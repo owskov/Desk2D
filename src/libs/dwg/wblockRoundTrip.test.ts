@@ -154,4 +154,29 @@ describe('WBLOCK → DWG R2000 round-trip', () => {
     expect(back.rotation).toBeCloseTo(0.5, 9);
     expect(back.attributes?.SEAT).toBe('4');
   });
+
+  it('visibility states still point at the same geometry when a patterned hatch is written as many lines', async () => {
+    const doc = office();
+    const blk = doc.blocks.SKRIVEBORD;
+    blk.entities = [
+      {
+        ...makeBaseProps(doc),
+        id: 'h',
+        type: 'hatch',
+        pattern: 'ANSI31',
+        angle: 0,
+        scale: 1,
+        loops: [[{ x: 0, y: 0 }, { x: 100, y: 0 }, { x: 100, y: 100 }, { x: 0, y: 100 }]],
+      } as unknown as BlockDefinition['entities'][number],
+      { ...makeBaseProps(doc), id: 'c', type: 'circle', center: { x: 500, y: 500 }, radius: 50 },
+    ];
+    blk.dynamicParams = [{ id: 'v', kind: 'visibility', name: 'Show', position: { x: 0, y: 0 }, states: { CircleOnly: [1], All: [0, 1] } }];
+    const wdoc = createWBlockDocument(doc, { kind: 'selection', entityIds: new Set(['t4']), basePoint: { x: 6000, y: 0 }, name: 'vis' });
+    const res = await parseDwg(writeDwgR2000(wdoc), 'vis.dwg');
+    const back = res.doc.blocks.SKRIVEBORD;
+    const states = back.dynamicParams?.find((p) => p.kind === 'visibility')?.states ?? {};
+    expect(back.entities.length).toBeGreaterThan(2); // the hatch became several lines
+    expect(states.CircleOnly?.map((i) => back.entities[i]?.type)).toEqual(['circle']);
+    expect(states.All).toHaveLength(back.entities.length);
+  });
 });

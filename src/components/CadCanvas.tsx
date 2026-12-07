@@ -710,7 +710,8 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
     let previewEntities: typeof doc.entities = [];
     let rubberBands: { p1: Point2D; p2: Point2D; color?: string; dashed?: boolean }[] = [];
 
-    const effectiveCursor = liveInference ? liveInference.point : snap ? snap.point : cursorWorld;
+    // On a layout the cursor is in paper millimetres (model snaps do not apply there).
+    const effectiveCursor = doc.activeSpace !== 'model' ? cursorWorld : liveInference ? liveInference.point : snap ? snap.point : cursorWorld;
     if (activeGrip && effectiveCursor) {
       const target = doc.entities.find((e) => e.id === activeGrip.entityId);
       if (target) {
@@ -1124,6 +1125,13 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
           panX: paperPanState.current!.startPanX + (sp.x - paperPanState.current!.startScreen.x),
           panY: paperPanState.current!.startPanY + (sp.y - paperPanState.current!.startScreen.y),
         }));
+      } else if (paperPickCommand) {
+        // Live ghost for field placement on a layout: the cursor in paper millimetres.
+        const layout = doc.layouts?.find((l) => l.id === doc.activeSpace);
+        if (layout) {
+          const pl = paperSheetPlacement(size.width, size.height, layout, paperView);
+          setCursorWorld({ x: (sp.x - pl.sx) / pl.pxPerMm, y: (pl.sy + pl.sheetH - sp.y) / pl.pxPerMm });
+        }
       }
       return;
     }

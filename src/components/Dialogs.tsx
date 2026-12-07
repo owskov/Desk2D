@@ -218,8 +218,19 @@ export const Dialogs: React.FC<DialogsProps> = (props) => {
       });
 
     const focusable = getVisibleFocusable();
-    const firstPreferred = focusable.find((el) => el.tagName !== 'BUTTON') ?? focusable[0] ?? card;
-    firstPreferred.focus();
+    // A panel can name its starting control with data-autofocus ("select" also selects its text).
+    const marked = focusable.find((el) => el.hasAttribute('data-autofocus'));
+    const firstPreferred = marked ?? focusable.find((el) => el.tagName !== 'BUTTON') ?? focusable[0] ?? card;
+    const focusStart = () => {
+      firstPreferred.focus();
+      if (marked instanceof HTMLInputElement && marked.dataset.autofocus === 'select') marked.select();
+    };
+    focusStart();
+    // A dialog opened from a canvas mouse-down loses focus to the browser's default mouse-down handling;
+    // put it back once (never moves focus that is already inside the dialog, so typing is never stolen).
+    const refocusRaf = window.requestAnimationFrame(() => {
+      if (!card.contains(document.activeElement)) focusStart();
+    });
 
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.key !== 'Tab') return;
@@ -236,7 +247,10 @@ export const Dialogs: React.FC<DialogsProps> = (props) => {
       }
     };
     card.addEventListener('keydown', onKeyDown);
-    return () => card.removeEventListener('keydown', onKeyDown);
+    return () => {
+      window.cancelAnimationFrame(refocusRaf);
+      card.removeEventListener('keydown', onKeyDown);
+    };
   }, [dialog, isOwnedDialog]);
 
   if (!dialog || dialog === 'v4Studio' || dialog === 'v5Studio' || dialog === 'nesting') return null;

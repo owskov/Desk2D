@@ -3328,6 +3328,9 @@ export const App: React.FC = () => {
       // Bind the attach to the drawing (and command state) it was started from: a large DWG can take a moment to parse.
       const startTabId = currentTabIdRef.current;
       const startCommand = activeCommandRef.current;
+      // Bind "reload which Xref" to THIS file choice before any await — a second pick must not steal it.
+      const reloadId = reloadXrefTargetIdRef.current;
+      reloadXrefTargetIdRef.current = null;
       try {
         const lower = file.name.toLowerCase();
         let refDoc: CadDocument;
@@ -3339,8 +3342,6 @@ export const App: React.FC = () => {
           refDoc = deserializeProject(await file.text(), file.name);
         }
 
-        const reloadId = reloadXrefTargetIdRef.current;
-        reloadXrefTargetIdRef.current = null;
         if (currentTabIdRef.current !== startTabId) {
           appendLogs([`XREF: "${file.name}" finished loading after you switched drawing — nothing was attached. Run XATTACH again in this drawing.`]);
           return;
@@ -3368,7 +3369,6 @@ export const App: React.FC = () => {
         setTimeout(() => cliInputRef.current?.focus(), 0);
         appendLogs([`XATTACH: Loaded "${file.name}" (${xr.entities.length} objects). ${placeState.prompt}`]);
       } catch (err) {
-        reloadXrefTargetIdRef.current = null;
         appendLogs([`XREF error: ${(err as Error).message}`]);
       }
     },
@@ -3961,6 +3961,8 @@ export const App: React.FC = () => {
         'COMPARE', 'DWGCOMPARE', 'DATAEXTRACTION', 'DX', ...(ENABLE_AI ? ['AICHAT'] : []),
         // Block fields only change block definitions / attribute values (title blocks usually sit on a layout).
         'ATTDEF', 'ATTEDIT', 'ATTSYNC',
+        // WBLOCK only reads: on a layout it saves the selected (title) block, otherwise it explains what to do.
+        'WBLOCK',
       ].includes(resolved);
       recordDiagnosticCommand(resolved);
       if (resolved === 'FEEDBACK') {
@@ -6461,6 +6463,12 @@ export const App: React.FC = () => {
         onExportPdf={handleExportPdf}
         onEnterBedit={handleEnterBedit}
         onStartCommandState={(state) => {
+          // Block copies are placed in Model Space (a layout click pans), so "Insert a Copy" from a layout switches first.
+          if (state.name === 'PLACEBLOCK' && doc.activeSpace !== 'model') {
+            setSelectedIds(new Set());
+            commitDocChange((d) => ({ ...d, activeSpace: 'model' }), false);
+            appendLogs(['Switched to Model Space to place the block copy.']);
+          }
           setActiveCommand(state);
           appendLogs([state.prompt]);
         }}

@@ -586,6 +586,32 @@ function jsonEedChunks(meta: Record<string, unknown>): string[] | null {
   return chunks;
 }
 
+/**
+ * Visibility states list block entity indices; when one entity is written as several objects (or skipped),
+ * map each index to the indices of the objects it became so the states still point at the same geometry.
+ */
+export function remapVisibilityStates(block: BlockDefinition, ranges: readonly (readonly [number, number])[]): BlockDefinition {
+  const params = block.dynamicParams;
+  if (!params?.some((p) => p.kind === 'visibility' && p.states)) return block;
+  const identity = ranges.every(([a, b], i) => a === i && b === i + 1);
+  if (identity) return block;
+  const mapIdx = (i: number): number[] => {
+    const r = ranges[i];
+    if (!r) return [];
+    const out: number[] = [];
+    for (let k = r[0]; k < r[1]; k++) out.push(k);
+    return out;
+  };
+  return {
+    ...block,
+    dynamicParams: params.map((p) =>
+      p.kind === 'visibility' && p.states
+        ? { ...p, states: Object.fromEntries(Object.entries(p.states).map(([name, idx]) => [name, idx.flatMap(mapIdx)])) }
+        : p,
+    ),
+  };
+}
+
 /** Serialize Desk2D block metadata into ASCII-only JSON chunks (non-ASCII as JSON `\uXXXX`). */
 function desk2dBlockMetaChunks(block: BlockDefinition): string[] | null {
   const meta: Record<string, unknown> = { v: 1 };
@@ -982,8 +1008,7 @@ class R2000Builder {
       out.anonymous = name.startsWith('*');
       out.hasAttDefs = (block.attDefs?.length ?? 0) > 0;
       out.description = block.description ? encodeText(block.description) : '';
-      const chunks = desk2dBlockMetaChunks(block);
-      if (chunks) out.eed.push(eedStrings(this.H_APPID_DESK2D, chunks));
+      // Desk2D metadata (grips etc.) is attached after lowering: visibility states need the written object indices.
       this.userBlocks.push(out);
       this.blockByName.set(key, out);
       const refs = new Set<string>();
@@ -1035,8 +1060,16 @@ class R2000Builder {
     for (const out of this.userBlocks) {
       const key = [...this.blockByName.entries()].find(([, v]) => v === out)?.[0] ?? out.name;
       const block = doc.blocks[key];
-      for (const e of block.entities) this.lowerSafe(out.prims, e, 0, key);
+      // Remember which written objects each block entity became (a patterned hatch becomes many lines).
+      const ranges: [number, number][] = [];
+      for (const e of block.entities) {
+        const start = out.prims.length;
+        this.lowerSafe(out.prims, e, 0, key);
+        ranges.push([start, out.prims.length]);
+      }
       for (const ad of block.attDefs ?? []) out.prims.push(this.attDefPrim(ad, block.basePoint ?? { x: 0, y: 0 }));
+      const chunks = desk2dBlockMetaChunks(remapVisibilityStates(block, ranges));
+      if (chunks) out.eed.push(eedStrings(this.H_APPID_DESK2D, chunks));
     }
   }
 

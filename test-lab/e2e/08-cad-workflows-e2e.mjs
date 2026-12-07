@@ -1242,7 +1242,7 @@ export async function runCadWorkflowsSuite({
         doc = await getActiveDoc(page);
         assert(
           doc.blocks['BRACKET_UX']?.attDefs?.some((a) => a.tag === 'PART_CODE' && a.defaultValue === 'BRK-01'),
-          'ATTDEF did not add PART_CODE attribute definition to BRACKET_UX',
+          `ATTDEF did not add PART_CODE attribute definition to BRACKET_UX (log: ${(await page.evaluate(() => Array.from(document.querySelectorAll('.cli-log-line')).map((n) => n.textContent || '').slice(-8).join(' | ')))})`,
         );
         assert(
           doc.entities.filter((e) => e.type === 'insert' && e.blockName === 'BRACKET_UX').every((e) => e.attributes?.PART_CODE === 'BRK-01'),

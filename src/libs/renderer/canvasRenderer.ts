@@ -949,6 +949,22 @@ function renderCadInternal(
     if (pass !== 'overlay') {
       renderPaperSpaceLayout(ctx, width, height, doc, activeLayout, overlay.paperView);
     }
+    // Ghost of a command that places on the sheet (e.g. a block field on a title block), in paper millimetres.
+    if (pass !== 'scene' && overlay.previewEntities.length > 0) {
+      const pl = paperSheetPlacement(width, height, activeLayout, overlay.paperView);
+      const paperToScreen = (p: Point2D) => ({ x: pl.sx + p.x * pl.pxPerMm, y: pl.sy + pl.sheetH - p.y * pl.pxPerMm });
+      for (const ghost of overlay.previewEntities) {
+        drawEntity(ctx, ghost, doc, {
+          toScreen: paperToScreen,
+          zoom: pl.pxPerMm,
+          theme: 'light',
+          selected: false,
+          hovered: false,
+          ghost: true,
+          viewDiagWorld: Math.hypot(pl.pw, pl.ph) * 2,
+        });
+      }
+    }
     return;
   }
 

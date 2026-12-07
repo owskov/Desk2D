@@ -331,7 +331,7 @@ export function tryStartBlockXrefCommand(
         };
       }
       if (doc.activeSpace !== 'model') {
-        return { nextState: null, logs: ['WBLOCK: On a layout only a selected block can be saved — select one block, or switch to Model Space for objects or the whole drawing.'] };
+        return { nextState: null, logs: ['WBLOCK: On a layout, WBLOCK saves the selected title block (it stays selected after Add Field / ATTEDIT). For another block, objects or the whole drawing, click the "Model" tab and run WBLOCK again.'] };
       }
       if (selected.length > 0) {
         return { nextState: wblockBaseState({ source: 'selection', entityIds: selected.map((e) => e.id) }, selected.length) };
@@ -341,6 +341,10 @@ export function tryStartBlockXrefCommand(
     case 'DYNBLOCKEDITOR': {
       // Noun-first: one block copy selected → go straight to placing a width grip (chips switch the grip type).
       const sel = doc.entities.filter((e) => selectedIds.has(e.id));
+      if (sel.length === 1 && sel[0].type === 'insert' && sel[0].blockName.startsWith('*')) {
+        // Unnamed blocks (*U…) are helper geometry from other programs: name them first, then add grips.
+        return { nextState: null, openDialog: 'bedit', dialogTab: 'anon', logs: [`DYNBLOCKEDITOR: "${sel[0].blockName}" has no name yet — give it a name here, then run Add Grips again.`] };
+      }
       if (sel.length === 1 && sel[0].type === 'insert' && Object.prototype.hasOwnProperty.call(doc.blocks, sel[0].blockName)) {
         const st = createDynGripPlaceState(sel[0].blockName, sel[0].id, GRIP_PRESETS.SX);
         return { nextState: st, logs: [st.prompt] };
@@ -433,13 +437,17 @@ export function tryHandleBlockXrefPoint(
         docPatch: (d) => syncBlockAttributes(addAttributeDefToBlock(d, blockName, def), blockName),
         pushUndo: true,
         selection: new Set([ref.id]),
-        logs: [`ATTDEF: Added field "${def.tag}" to every "${blockName}" (default "${def.defaultValue}"). Edit a copy's value in Properties.`],
+        logs: [
+          `ATTDEF: Added field "${def.tag}" to every "${blockName}" (default "${def.defaultValue}"). ${doc.activeSpace === 'model' ? "Edit a copy's value in Properties." : 'Edit its value with ATTEDIT.'}`,
+        ],
       };
     }
     case 'dyngrip': {
       // blockName '' = "the block I click" (verb-first): the clicked copy decides which block gets the grip.
-      const clicked = insertUnder(doc, pt, payload.blockName || undefined);
-      if (!clicked || clicked.blockName.startsWith('*')) {
+      // Same pick tolerance as other block picks, so a click just past the edge (or a snapped corner) still counts.
+      const hit = pickContaining(doc, pt, pickTol, (e) => e.type === 'insert' && (!payload.blockName || e.blockName === payload.blockName));
+      const clicked = hit && hit.type === 'insert' ? hit : undefined;
+      if (!clicked) {
         return {
           nextState: state,
           logs: [
@@ -449,9 +457,12 @@ export function tryHandleBlockXrefPoint(
           ],
         };
       }
+      if (clicked.blockName.startsWith('*')) {
+        return { nextState: state, logs: [`DYNBLOCKEDITOR: "${clicked.blockName}" has no name yet — name it with Insert › Name Blocks first, or click another block.`] };
+      }
       const gripBlockName = clicked.blockName;
       const blk = Object.prototype.hasOwnProperty.call(doc.blocks, gripBlockName) ? doc.blocks[gripBlockName] : undefined;
-      const ref = resolveRefInsert(doc, gripBlockName, payload.insertId, pt);
+      const ref = clicked;
       if (!blk || !ref) return { nextState: null, logs: ['DYNBLOCKEDITOR: The block (or its copy) no longer exists.'] };
       const local = unstretchLocal(worldToBlockLocal(ref, blk, pt), blk, ref);
       const position = { x: round4(local.x), y: round4(local.y) };

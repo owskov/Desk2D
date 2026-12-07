@@ -573,6 +573,18 @@ export default {
         await waitCmd('ATTDEF');
         await page.locator('[data-testid="paper-command-banner"]').waitFor({ state: 'visible', timeout: 4000 });
         const box = await page.locator('canvas').first().boundingBox();
+        // Live ghost of the field follows the mouse on the sheet (overlay canvas gets painted).
+        const overlayInk = () => page.evaluate(() => {
+          const c = document.querySelector('[data-testid="cad-overlay-canvas"]');
+          const d = c.getContext('2d').getImageData(0, 0, c.width, c.height).data;
+          let n = 0;
+          for (let i = 3; i < d.length; i += 4) if (d[i] > 0) n++;
+          return n;
+        });
+        await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2 + 20, { steps: 3 });
+        await waitRaf(page);
+        await waitRaf(page);
+        assert((await overlayInk()) > 0, 'Placing a field on a layout must show a live ghost on the sheet');
         // The title block covers most of the sheet, so the sheet centre is on the block.
         await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2 + 20);
         await waitRaf(page);
@@ -590,7 +602,15 @@ export default {
         assert((await page.locator('.modal-card').innerText()).includes('SHEET'), 'ATTEDIT on the layout must show the title block field');
         await page.keyboard.press('Escape');
         await waitNoModal();
-        return 'Layout: Add Field > SHEET > Enter > click title block (field inside TB); ATTEDIT opens its values (noun-first)';
+        // WBLOCK with the title block still selected saves it from the layout (no "switch to Model" refusal).
+        assert((await summary()).selectionIds?.length === 1, 'The title block must still be selected');
+        const dlP = page.waitForEvent('download', { timeout: 8000 });
+        await clickRibbonTool(page, /^WBlock$/i);
+        const dl = await dlP;
+        const tb = fs.readFileSync(await dl.path());
+        assert(tb.subarray(0, 6).toString('latin1') === 'AC1015' && dl.suggestedFilename() === 'TB.dwg', `WBLOCK on the layout must save TB.dwg as AC1015 (got ${dl.suggestedFilename()})`);
+        assert((await getActiveDoc(page)).activeSpace !== 'model', 'WBLOCK must not leave the layout');
+        return 'Layout: Add Field > SHEET > ghost > click title block (field inside TB); ATTEDIT opens its values; WBlock saves TB.dwg (AC1015)';
       });
 
       assert(guards.telemetry.pageErrors.length === 0 && guards.telemetry.consoleErrors.length === 0, `Console/page errors: ${JSON.stringify([...guards.telemetry.pageErrors, ...guards.telemetry.consoleErrors]).slice(0, 300)}`);

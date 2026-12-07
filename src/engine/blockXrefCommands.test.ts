@@ -180,7 +180,7 @@ describe('advanced_blocks_xref — attributes without extra clicks', () => {
     expect(wb.exportAction).toBe('wblock');
     expect(wb.wblockRequest).toEqual(expect.objectContaining({ source: 'block', blockName: 'SKRIVEBORD' }));
     // Without a block selected the layout explains what works instead of a bare refusal.
-    expect(startCommand('WBLOCK', paperDoc, new Set()).logs?.join(' ')).toMatch(/select one block, or switch to Model Space/);
+    expect(startCommand('WBLOCK', paperDoc, new Set()).logs?.join(' ')).toMatch(/click the "Model" tab/);
   });
 
   it('the paper sheet mapping round-trips a click to paper millimetres', () => {
@@ -243,6 +243,18 @@ describe('advanced_blocks_xref — dynamic grips placed with the mouse', () => {
     expect(apply(doc, hit).blocks.SKRIVEBORD.dynamicParams![0]).toEqual(
       expect.objectContaining({ kind: 'stretch', axis: 'x', position: { x: 1600, y: 400 } }),
     );
+    // A click 3 units past the right edge still counts (pick tolerance), noun-first included.
+    const nounFirst = startCommand('DYNBLOCKEDITOR', doc, new Set(['t1'])).nextState!;
+    expect(apply(doc, handleCommandPoint(nounFirst, { x: 1603, y: 400 }, doc, 5)).blocks.SKRIVEBORD.dynamicParams).toHaveLength(1);
+    // Unnamed *U blocks: noun-first goes to Name Blocks; a verb-first click explains instead of looping.
+    doc.blocks['*U1'] = { name: '*U1', basePoint: { x: 0, y: 0 }, entities: [{ ...makeBaseProps(doc), id: 'u-l', type: 'line', p1: { x: 0, y: 0 }, p2: { x: 500, y: 500 } }] };
+    const u = { ...(doc.entities[0] as InsertEntity), id: 'u1', blockName: '*U1', position: { x: 0, y: -2000 } };
+    const withU = { ...doc, entities: [...doc.entities, u] };
+    const anonStart = startCommand('DYNBLOCKEDITOR', withU, new Set(['u1']));
+    expect(anonStart.dialogTab).toBe('anon');
+    const anonClick = handleCommandPoint(verb.nextState!, { x: 250, y: -1750 }, withU, 5);
+    expect(anonClick.docPatch).toBeUndefined();
+    expect(anonClick.logs?.join(' ')).toMatch(/no name yet/);
     const empty = { ...doc, entities: [] };
     const res = startCommand('DYNBLOCKEDITOR', empty, new Set());
     expect(res.openDialog).toBe('bedit');

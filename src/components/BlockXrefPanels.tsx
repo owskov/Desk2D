@@ -67,12 +67,6 @@ export const AttributeValuesEditor: React.FC<AttributeValuesEditorProps> = ({
   useEffect(() => {
     setDrafts({});
   }, [insert.id]);
-  useEffect(() => {
-    if (!autoFocus) return;
-    // After the dialog's own focus handling (it focuses its first control on open), put the cursor in the first value.
-    const t = window.setTimeout(() => firstInputRef.current?.focus(), 30);
-    return () => window.clearTimeout(t);
-  }, [autoFocus, insert.id]);
 
   const outdatedCount = useMemo(() => {
     if (!onSyncBlock) return 0;
@@ -113,6 +107,8 @@ export const AttributeValuesEditor: React.FC<AttributeValuesEditorProps> = ({
           <input
             id={`attv-${insert.id}-${r.tag}`}
             ref={idx === 0 ? firstInputRef : undefined}
+            // The dialog focuses this on open and selects it, so typing "4" replaces the "?" default directly.
+            data-autofocus={idx === 0 && autoFocus ? 'select' : undefined}
             type="text"
             disabled={disabled}
             data-testid={`attr-value-${r.tag}`}
@@ -244,9 +240,6 @@ export const AttributesPanel: React.FC<AttributesPanelProps> = ({
     if (initialTab === 'define') {
       // Noun-first or verb-first: the cursor is ready in the field name box (saves a click).
       defineRef.current?.scrollIntoView({ block: 'nearest' });
-      // Deferred so the dialog's own "focus first control" on open does not take the cursor away again.
-      const t = window.setTimeout(() => tagInputRef.current?.focus(), 30);
-      return () => window.clearTimeout(t);
     }
     return undefined;
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -256,7 +249,11 @@ export const AttributesPanel: React.FC<AttributesPanelProps> = ({
   const tagExists = Boolean(blk?.attDefs?.some((a) => a.tag === cleanTag));
   const parsedHeight = parseFloat(heightRaw);
   const height = Number.isFinite(parsedHeight) && parsedHeight > 0 ? parsedHeight : autoHeight;
-  const refInsert = blk ? findReferenceInsert(doc, blkName, selectedIds) : undefined;
+  // Only copies in the space you are looking at can be clicked (a layout click never reaches Model Space).
+  const refInsert = blk
+    ? (spaceEnts.find((e): e is InsertEntity => e.type === 'insert' && e.blockName === blkName && selectedIds.has(e.id)) ??
+      spaceEnts.find((e): e is InsertEntity => e.type === 'insert' && e.blockName === blkName))
+    : undefined;
   const anyCopyPlaced = blkName ? Boolean(refInsert) : spaceEnts.some((e) => e.type === 'insert');
   const canPlace = Boolean(cleanTag) && anyCopyPlaced && Boolean(onStartCommandState);
 
@@ -406,7 +403,7 @@ export const AttributesPanel: React.FC<AttributesPanelProps> = ({
           <div className="grid-2" style={{ gap: 6 }}>
             <label>
               Field name (tag)
-              <input ref={tagInputRef} type="text" value={tag} placeholder="e.g. REV" data-testid="attdef-tag" onKeyDown={submitOnEnter} onChange={(e) => setTag(e.target.value.toUpperCase())} />
+              <input ref={tagInputRef} data-autofocus={initialTab === 'define' ? 'true' : undefined} type="text" value={tag} placeholder="e.g. REV" data-testid="attdef-tag" onKeyDown={submitOnEnter} onChange={(e) => setTag(e.target.value.toUpperCase())} />
             </label>
             <label>
               Default value
@@ -446,7 +443,11 @@ export const AttributesPanel: React.FC<AttributesPanelProps> = ({
           )}
           {!refInsert && blk && (
             <>
-              <p className="prop-hint">"{blkName}" is not placed in the drawing yet — insert a copy first, then add its fields.</p>
+              <p className="prop-hint">
+                {doc.activeSpace === 'model'
+                  ? `"${blkName}" is not placed in the drawing yet — insert a copy first, then add its fields.`
+                  : `"${blkName}" is not on this layout — insert a copy (this switches to Model Space), then add its fields there.`}
+              </p>
               {onStartCommandState && (
                 <button
                   type="button"
@@ -572,6 +573,14 @@ export const DynamicGripsSection: React.FC<DynamicGripsSectionProps> = ({
     setLinkTag('');
   }, [blockName]);
   if (!blk) return null;
+  if (blockName.startsWith('*')) {
+    // Unnamed helper blocks from other programs: name first (Name Blocks), then grips work like on any block.
+    return (
+      <p className="prop-hint" data-testid="dyngrip-anon-hint">
+        "{blockName}" has no name yet. Give it a name with Insert › Name Blocks first, then add grips.
+      </p>
+    );
+  }
   const ref = findReferenceInsert(doc, blockName, selectedIds);
   const params = blk.dynamicParams ?? [];
   const defaultName = kind === 'stretch' ? (axis === 'x' ? 'Width' : 'Depth') : kind === 'flip' ? 'Flip' : kind === 'rotate' ? 'Rotate' : 'Look';
