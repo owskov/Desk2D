@@ -216,7 +216,18 @@ function buildDxfStyleExportTable(doc: CadDocument): DxfStyleExportTable {
   return { standard, customEntries, byLowerName };
 }
 
+/** Single-line stroke font → standard SHX file so CAD/CAM software engraves centre-line text (FR-023). */
+const STROKE_FONT_TO_SHX: Record<string, string> = {
+  simplex: 'simplex.shx',
+  romans: 'romans.shx',
+  iso: 'isocp.shx',
+  gothic: 'gothice.shx',
+};
+
 function textStyleToDxfFont(ts: TextStyle): { file: string; family: string; ttFlags: number } {
+  if (ts.strokeFont && ts.strokeFont !== 'none' && STROKE_FONT_TO_SHX[ts.strokeFont]) {
+    return { file: STROKE_FONT_TO_SHX[ts.strokeFont], family: '', ttFlags: 0 };
+  }
   const b = Boolean(ts.bold);
   const it = Boolean(ts.italic);
   const ttFlags =
@@ -2265,9 +2276,12 @@ export function writeDxf(doc: CadDocument, options?: { version?: DxfExportVersio
     b.pair(42, ts.height > 0 ? ts.height : 2.5);
     b.pair(3, fontInfo.file);
     b.pair(4, '');
-    b.pair(1001, 'ACAD');
-    b.pair(1000, fontInfo.family);
-    b.pair(1071, fontInfo.ttFlags);
+    // SHX stroke fonts carry no TrueType XDATA (AutoCAD would otherwise treat the style as TrueType).
+    if (fontInfo.family) {
+      b.pair(1001, 'ACAD');
+      b.pair(1000, fontInfo.family);
+      b.pair(1071, fontInfo.ttFlags);
+    }
   };
   emitStyleRecord('Standard', styleTable.standard);
   for (const entry of styleTable.customEntries) {

@@ -99,6 +99,21 @@ export function inferTextStyleFontMeta(
   };
 }
 
+/**
+ * Map the standard single-line SHX font files back to Desk2D's built-in stroke fonts (engraving round trip).
+ * Only applied to Desk2D engraving styles (`ENGRAVE_*`) so ordinary SHX drawings keep their existing rendering.
+ */
+export function shxFileToStrokeFont(fontFile: string): TextStyle['strokeFont'] | undefined {
+  const f = (fontFile || '').trim().toLowerCase().replace(/^.*[\\/]/, '');
+  if (!f.endsWith('.shx') && f.includes('.')) return undefined;
+  const base = f.replace(/\.shx$/, '');
+  if (base === 'simplex') return 'simplex';
+  if (base === 'romans') return 'romans';
+  if (base === 'isocp' || base === 'iso' || base === 'isoct') return 'iso';
+  if (base === 'gothice' || base === 'gothicg' || base === 'gothici') return 'gothic';
+  return undefined;
+}
+
 const GDT_CHAR_TO_SYMBOL: Record<string, GdtSymbol> = {
   j: 'position',
   b: 'perpendicularity',
@@ -2971,8 +2986,10 @@ export function parseDxfWithStats(
             // Skip SHX shape-file records (bit 1 in flags) and empty style names
             if (sName && (sFlags & 1) === 0) {
               const fontMeta = inferTextStyleFontMeta(sFont, sTtFamily, sTtFlags);
+              const strokeFont = /^ENGRAVE_/i.test(sName) ? shxFileToStrokeFont(sFont) : undefined;
               textStylesMap.set(sName.toUpperCase(), {
                 name: sName,
+                ...(strokeFont ? { strokeFont } : {}),
                 fontFamily: fontMeta.fontFamily,
                 height: sHeight > 0 ? sHeight : 0,
                 widthFactor: sWf,

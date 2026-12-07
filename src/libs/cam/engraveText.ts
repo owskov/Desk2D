@@ -1,0 +1,1040 @@
+/**
+ * DXF engraving text engine (feature group `dxf_engrave_filename`).
+ *
+ * Puts the file name (or any template / free text) into a part drawing as single-line stroke text
+ * on a dedicated engraving layer / pen number (ACI colour), placed automatically INSIDE the part's
+ * outer contour with a clearance margin to every edge and hole. Pure TypeScript, no dependencies.
+ *
+ * Pipeline per file:  `renderEngraveTemplate` → `planEngraving` (placement search) → `applyEngravePlan`.
+ * All profile lengths are in millimetres and converted to the drawing's units per file, so a batch
+ * of mixed mm / inch drawings gets physically identical text.
+ */
+import type { Point2D } from '@geom/index';
+import { pt } from '@geom/index';
+import type { CurvePrimitive } from '@geom/types';
+import {
+  aciToHex,
+  createId,
+  entityToPrimitives,
+  type CadDocument,
+  type CadEntity,
+  type CadUnit,
+  type Layer,
+  type PolylineEntity,
+  type TextEntity,
+  type TextStyle,
+} from '@core/index';
+import { getBuiltInStrokeFont, layoutStrokeTextSegments, type StrokeFontFamily } from '@core/v4StrokeFonts';
+import { extractNestableParts } from './nestingEngine';
+
+// ───────────────────────────────────────────── Profile ─────────────────────────────────────────────
+
+export type EngraveOutputMode = 'text' | 'polylines';
+export type EngraveAlign = 'left' | 'center' | 'right';
+
+export interface EngraveProfile {
+  /** Display name of the saved preset. */
+  name: string;
+  /** Engraving layer name (kept separate from the cutting layer). */
+  layer: string;
+  /** Pen number = AutoCAD Colour Index 1..255 written to the layer and each engraving entity. */
+  aci: number;
+  /** Single-line stroke font (laser/CNC engraves the centre line, no outline text). */
+  font: StrokeFontFamily;
+  /** Preferred cap height in mm. */
+  textHeightMm: number;
+  /** Smallest acceptable cap height in mm when shrinking to fit. */
+  minTextHeightMm: number;
+  /** Optional max text block width in mm (0 = only limited by the part). */
+  maxWidthMm: number;
+  /** Clearance in mm from the text block to every edge and hole. */
+  marginMm: number;
+  /** `'auto'` tries horizontal, vertical and the part's long-edge direction; a number fixes the angle in degrees. */
+  rotation: 'auto' | number;
+  /** Horizontal alignment of the two lines inside the text block. */
+  align: EngraveAlign;
+  /** Template for the main line, e.g. `{base}`. */
+  template: string;
+  /** Template for the optional second (sub) line; empty = no sub line unless a file gives free text. */
+  subTemplate: string;
+  /** Sub line height as a fraction of the main line height. */
+  subLineRatio: number;
+  /** `'text'` writes TEXT entities with a stroke-font style; `'polylines'` explodes them for machines that ignore TEXT. */
+  output: EngraveOutputMode;
+  /** Remove existing objects on the engraving layer before adding the new text (re-run safe). */
+  replaceExisting: boolean;
+}
+
+export const DEFAULT_ENGRAVE_PROFILE: Readonly<EngraveProfile> = Object.freeze({
+  name: 'Laser engrave',
+  layer: 'ENGRAVE',
+  aci: 5,
+  font: 'simplex',
+  textHeightMm: 5,
+  minTextHeightMm: 2,
+  maxWidthMm: 0,
+  marginMm: 2,
+  rotation: 'auto',
+  align: 'center',
+  template: '{base}',
+  subTemplate: '',
+  subLineRatio: 0.7,
+  output: 'text',
+  replaceExisting: true,
+});
+
+const FONTS: readonly StrokeFontFamily[] = ['simplex', 'romans', 'iso', 'gothic'];
+
+function num(v: unknown, fallback: number, min: number, max: number): number {
+  const n = typeof v === 'number' ? v : typeof v === 'string' ? Number(v) : NaN;
+  return Number.isFinite(n) ? Math.min(max, Math.max(min, n)) : fallback;
+}
+
+/** Validate / clamp an untrusted (e.g. localStorage) profile into a safe `EngraveProfile`. */
+export function sanitizeEngraveProfile(raw: unknown): EngraveProfile {
+  const r = (raw && typeof raw === 'object' ? raw : {}) as Record<string, unknown>;
+  const d = DEFAULT_ENGRAVE_PROFILE;
+  const layer = typeof r.layer === 'string' && r.layer.trim() ? r.layer.trim().slice(0, 64) : d.layer;
+  const textHeightMm = num(r.textHeightMm, d.textHeightMm, 0.1, 1000);
+  const rot = r.rotation === 'auto' ? 'auto' : num(r.rotation, NaN, -360, 360);
+  return {
+    name: typeof r.name === 'string' && r.name.trim() ? r.name.trim().slice(0, 64) : d.name,
+    layer: layer.replace(/[<>/\\":;?*|=`]/g, '_'),
+    aci: Math.round(num(r.aci, d.aci, 1, 255)),
+    font: FONTS.includes(r.font as StrokeFontFamily) ? (r.font as StrokeFontFamily) : d.font,
+    textHeightMm,
+    minTextHeightMm: Math.min(textHeightMm, num(r.minTextHeightMm, d.minTextHeightMm, 0.05, 1000)),
+    maxWidthMm: num(r.maxWidthMm, d.maxWidthMm, 0, 100000),
+    marginMm: num(r.marginMm, d.marginMm, 0, 1000),
+    rotation: Number.isFinite(rot as number) || rot === 'auto' ? (rot as 'auto' | number) : d.rotation,
+    align: r.align === 'left' || r.align === 'right' || r.align === 'center' ? r.align : d.align,
+    template: typeof r.template === 'string' ? r.template.slice(0, 500) : d.template,
+    subTemplate: typeof r.subTemplate === 'string' ? r.subTemplate.slice(0, 500) : d.subTemplate,
+    subLineRatio: num(r.subLineRatio, d.subLineRatio, 0.2, 1.5),
+    output: r.output === 'polylines' ? 'polylines' : 'text',
+    replaceExisting: typeof r.replaceExisting === 'boolean' ? r.replaceExisting : d.replaceExisting,
+  };
+}
+
+// ───────────────────────────────────────────── Templates ─────────────────────────────────────────────
+
+export interface EngraveTemplateContext {
+  /** Original file name including extension, e.g. `PART-0042_rev-B.dxf`. */
+  fileName: string;
+  /** 1-based sequence number of the file in the batch. */
+  index: number;
+  /** Date used for `{date}` (defaults to now). */
+  date?: Date;
+}
+
+export const ENGRAVE_TEMPLATE_TOKENS: ReadonlyArray<{ token: string; help: string }> = [
+  { token: '{base}', help: 'File name without extension' },
+  { token: '{name}', help: 'File name with extension' },
+  { token: '{name-without-ext}', help: 'Same as {base}' },
+  { token: '{ext}', help: 'Extension without dot (DXF)' },
+  { token: '{n}', help: 'Sequence number; {n:3} pads to 001' },
+  { token: '{date}', help: 'Date YYYY-MM-DD; {date:YYMMDD} custom' },
+  { token: '{part:_:1}', help: 'Part 1 of the name split by "_" (-1 = last)' },
+  { token: '{re:\\d+}', help: 'First regex match (or first capture group)' },
+  { token: '{base|upper}', help: 'Filters: |upper |lower |trim' },
+];
+
+function splitName(fileName: string): { base: string; ext: string } {
+  const clean = fileName.replace(/^.*[\\/]/, '');
+  const dot = clean.lastIndexOf('.');
+  if (dot <= 0) return { base: clean, ext: '' };
+  return { base: clean.slice(0, dot), ext: clean.slice(dot + 1) };
+}
+
+function formatDate(d: Date, fmt: string): string {
+  const yyyy = String(d.getFullYear());
+  const mm = String(d.getMonth() + 1).padStart(2, '0');
+  const dd = String(d.getDate()).padStart(2, '0');
+  return fmt.replace(/YYYY/g, yyyy).replace(/YY/g, yyyy.slice(2)).replace(/MM/g, mm).replace(/DD/g, dd);
+}
+
+/** Error found while rendering a template (unknown token, bad regex …). */
+export interface EngraveTemplateResult {
+  text: string;
+  errors: string[];
+}
+
+function evalToken(body: string, ctx: EngraveTemplateContext, errors: string[]): string {
+  const { base, ext } = splitName(ctx.fileName);
+  // Filters are separated by `|` but a regex body may contain `|`, so only peel known filter names off the end.
+  const filters: string[] = [];
+  let core = body;
+  for (;;) {
+    const m = /\|(upper|lower|trim)$/i.exec(core);
+    if (!m) break;
+    filters.unshift(m[1].toLowerCase());
+    core = core.slice(0, m.index);
+  }
+  let out: string;
+  if (core === 'name') out = splitName(ctx.fileName).base + (ext ? `.${ext}` : '');
+  else if (core === 'base' || core === 'name-without-ext') out = base;
+  else if (core === 'ext') out = ext.toUpperCase();
+  else if (core === 'n' || core.startsWith('n:')) {
+    const pad = core.startsWith('n:') ? Math.max(0, Math.min(9, Number(core.slice(2)) || 0)) : 0;
+    out = String(ctx.index).padStart(pad, '0');
+  } else if (core === 'date' || core.startsWith('date:')) {
+    out = formatDate(ctx.date ?? new Date(), core.startsWith('date:') ? core.slice(5) : 'YYYY-MM-DD');
+  } else if (core.startsWith('part:')) {
+    // {part:SEP:IDX} — SEP may itself be ':' only via the escape `\:`; IDX is 1-based, negative from the end.
+    const rest = core.slice(5);
+    const lastColon = rest.lastIndexOf(':');
+    const sep = (lastColon > 0 ? rest.slice(0, lastColon) : rest).replace(/\\:/g, ':');
+    const idx = lastColon > 0 ? Number(rest.slice(lastColon + 1)) : 1;
+    const parts = sep ? base.split(sep) : [base];
+    const i = idx < 0 ? parts.length + idx : idx - 1;
+    if (!Number.isInteger(idx) || idx === 0) {
+      errors.push(`{${body}}: part index must be 1, 2, … or -1 for the last part`);
+      out = '';
+    } else out = parts[i] ?? '';
+  } else if (core.startsWith('re:')) {
+    try {
+      const m = new RegExp(core.slice(3)).exec(base);
+      out = m ? (m.length > 1 && m[1] !== undefined ? m[1] : m[0]) : '';
+    } catch {
+      errors.push(`{${body}}: invalid regular expression`);
+      out = '';
+    }
+  } else {
+    errors.push(`Unknown token {${body}}`);
+    return `{${body}}`;
+  }
+  for (const f of filters) {
+    if (f === 'upper') out = out.toUpperCase();
+    else if (f === 'lower') out = out.toLowerCase();
+    else if (f === 'trim') out = out.trim();
+  }
+  return out;
+}
+
+/** Expand a template such as `{part:_:1} {n:3}` for one file. Brace depth is tracked so regex quantifiers like `{3}` work. */
+export function renderEngraveTemplateDetailed(template: string, ctx: EngraveTemplateContext): EngraveTemplateResult {
+  const errors: string[] = [];
+  let out = '';
+  let i = 0;
+  while (i < template.length) {
+    const ch = template[i];
+    if (ch !== '{') {
+      out += ch;
+      i++;
+      continue;
+    }
+    let depth = 0;
+    let j = i;
+    for (; j < template.length; j++) {
+      if (template[j] === '\\') {
+        j++;
+        continue;
+      }
+      if (template[j] === '{') depth++;
+      else if (template[j] === '}') {
+        depth--;
+        if (depth === 0) break;
+      }
+    }
+    if (j >= template.length) {
+      errors.push('Unclosed "{" in template');
+      out += template.slice(i);
+      break;
+    }
+    out += evalToken(template.slice(i + 1, j), ctx, errors);
+    i = j + 1;
+  }
+  return { text: out.replace(/\s+/g, ' ').trim(), errors };
+}
+
+export function renderEngraveTemplate(template: string, ctx: EngraveTemplateContext): string {
+  return renderEngraveTemplateDetailed(template, ctx).text;
+}
+
+/** Characters the chosen stroke font cannot draw (they would silently disappear on the machine). */
+export function findUnsupportedEngraveChars(text: string, font: StrokeFontFamily): string[] {
+  const glyphs = getBuiltInStrokeFont(font).glyphs;
+  const bad = new Set<string>();
+  for (const ch of text) {
+    if (ch === ' ' || ch === '\n') continue;
+    if (!glyphs[ch] && !glyphs[ch.toUpperCase()]) bad.add(ch);
+  }
+  return [...bad];
+}
+
+// ───────────────────────────────────────────── Geometry helpers ─────────────────────────────────────────────
+
+const UNIT_TO_MM: Record<CadUnit, number> = { mm: 1, cm: 10, m: 1000, in: 25.4, ft: 304.8 };
+
+export function mmToDocUnits(doc: CadDocument, mm: number): number {
+  return mm / (UNIT_TO_MM[doc.settings.units] ?? 1);
+}
+
+interface Seg {
+  ax: number;
+  ay: number;
+  bx: number;
+  by: number;
+}
+
+function ringSegs(ring: readonly Point2D[], out: Seg[]): void {
+  for (let i = 0; i < ring.length; i++) {
+    const a = ring[i];
+    const b = ring[(i + 1) % ring.length];
+    if (a.x === b.x && a.y === b.y) continue;
+    out.push({ ax: a.x, ay: a.y, bx: b.x, by: b.y });
+  }
+}
+
+function pointInRing(x: number, y: number, ring: readonly Point2D[]): boolean {
+  let inside = false;
+  for (let i = 0, j = ring.length - 1; i < ring.length; j = i++) {
+    const a = ring[i];
+    const b = ring[j];
+    if (a.y > y !== b.y > y && x < ((b.x - a.x) * (y - a.y)) / (b.y - a.y) + a.x) inside = !inside;
+  }
+  return inside;
+}
+
+function distPointSeg(px: number, py: number, s: Seg): number {
+  const dx = s.bx - s.ax;
+  const dy = s.by - s.ay;
+  const l2 = dx * dx + dy * dy;
+  let t = l2 > 0 ? ((px - s.ax) * dx + (py - s.ay) * dy) / l2 : 0;
+  t = t < 0 ? 0 : t > 1 ? 1 : t;
+  const qx = s.ax + t * dx - px;
+  const qy = s.ay + t * dy - py;
+  return Math.sqrt(qx * qx + qy * qy);
+}
+
+/** Distance from an axis-aligned box [-hw,hw]×[-hh,hh] to a segment given in the box frame (0 if they touch). */
+function distBoxSeg(hw: number, hh: number, ax: number, ay: number, bx: number, by: number): number {
+  // Liang–Barsky clip: does the segment enter the box?
+  let t0 = 0;
+  let t1 = 1;
+  const dx = bx - ax;
+  const dy = by - ay;
+  const p = [-dx, dx, -dy, dy];
+  const q = [ax + hw, hw - ax, ay + hh, hh - ay];
+  let hit = true;
+  for (let k = 0; k < 4; k++) {
+    if (p[k] === 0) {
+      if (q[k] < 0) {
+        hit = false;
+        break;
+      }
+    } else {
+      const r = q[k] / p[k];
+      if (p[k] < 0) {
+        if (r > t1) {
+          hit = false;
+          break;
+        }
+        if (r > t0) t0 = r;
+      } else {
+        if (r < t0) {
+          hit = false;
+          break;
+        }
+        if (r < t1) t1 = r;
+      }
+    }
+  }
+  if (hit) return 0;
+  const boxPt = (x: number, y: number) => {
+    const ex = Math.max(Math.abs(x) - hw, 0);
+    const ey = Math.max(Math.abs(y) - hh, 0);
+    return Math.sqrt(ex * ex + ey * ey);
+  };
+  const s: Seg = { ax, ay, bx, by };
+  return Math.min(
+    boxPt(ax, ay),
+    boxPt(bx, by),
+    distPointSeg(-hw, -hh, s),
+    distPointSeg(hw, -hh, s),
+    distPointSeg(hw, hh, s),
+    distPointSeg(-hw, hh, s),
+  );
+}
+
+function primitiveSegs(p: CurvePrimitive, out: Seg[]): void {
+  if (p.kind === 'segment') {
+    out.push({ ax: p.p1.x, ay: p.p1.y, bx: p.p2.x, by: p.p2.y });
+    return;
+  }
+  if (p.kind === 'circle' || p.kind === 'arc') {
+    let a0 = p.kind === 'arc' ? p.startAngle : 0;
+    let sweep = Math.PI * 2;
+    if (p.kind === 'arc') {
+      const s = p.clockwise ? p.endAngle : p.startAngle;
+      const e = p.clockwise ? p.startAngle : p.endAngle;
+      a0 = s;
+      sweep = e - s;
+      while (sweep <= 0) sweep += Math.PI * 2;
+    }
+    const n = Math.max(8, Math.ceil((sweep / (Math.PI * 2)) * 48));
+    let px = p.center.x + p.radius * Math.cos(a0);
+    let py = p.center.y + p.radius * Math.sin(a0);
+    for (let i = 1; i <= n; i++) {
+      const a = a0 + (sweep * i) / n;
+      const qx = p.center.x + p.radius * Math.cos(a);
+      const qy = p.center.y + p.radius * Math.sin(a);
+      out.push({ ax: px, ay: py, bx: qx, by: qy });
+      px = qx;
+      py = qy;
+    }
+  }
+}
+
+// ───────────────────────────────────────────── Text block layout ─────────────────────────────────────────────
+
+interface BlockLayout {
+  /** Local strokes (block centred on 0,0, unrotated). */
+  strokes: Point2D[][];
+  width: number;
+  height: number;
+  /** Local baseline anchors of the main and sub lines (block centred on 0,0). */
+  mainAnchor: Point2D;
+  subAnchor: Point2D | null;
+}
+
+function layoutBlock(
+  text: string,
+  subText: string,
+  h: number,
+  subRatio: number,
+  font: StrokeFontFamily,
+  align: EngraveAlign,
+): BlockLayout {
+  const subH = h * subRatio;
+  const gap = h * 0.45;
+  const main = text ? layoutStrokeTextSegments(text, pt(0, 0), h, 0, font, 1, align) : [];
+  const subBase = -(gap + subH);
+  const sub = subText ? layoutStrokeTextSegments(subText, pt(0, subBase), subH, 0, font, 1, align) : [];
+  let minX = Infinity;
+  let minY = Infinity;
+  let maxX = -Infinity;
+  let maxY = -Infinity;
+  for (const s of [...main, ...sub]) {
+    for (const p of s) {
+      if (p.x < minX) minX = p.x;
+      if (p.x > maxX) maxX = p.x;
+      if (p.y < minY) minY = p.y;
+      if (p.y > maxY) maxY = p.y;
+    }
+  }
+  if (!Number.isFinite(minX)) {
+    // Nothing drawable: keep a small box so placement still reports something meaningful.
+    minX = 0;
+    maxX = h;
+    minY = 0;
+    maxY = h;
+  }
+  const cx = (minX + maxX) / 2;
+  const cy = (minY + maxY) / 2;
+  const shift = (pts: Point2D[][]) => pts.map((s) => s.map((p) => pt(p.x - cx, p.y - cy)));
+  return {
+    strokes: shift([...main, ...sub]),
+    width: maxX - minX,
+    height: maxY - minY,
+    mainAnchor: pt(-cx, -cy),
+    subAnchor: subText ? pt(-cx, subBase - cy) : null,
+  };
+}
+
+// ───────────────────────────────────────────── Planning ─────────────────────────────────────────────
+
+export type EngraveStatus =
+  /** Fits at the preferred height. */
+  | 'ok'
+  /** Fits after shrinking towards the minimum height. */
+  | 'scaled'
+  /** User-placed position (fits). */
+  | 'manual'
+  /** Does not fit inside the part even at the minimum height — placed at the best spot, needs attention. */
+  | 'no-fit'
+  /** No closed outer contour found — text placed at the drawing centre, needs attention. */
+  | 'no-contour'
+  /** Nothing to engrave (empty text). */
+  | 'empty';
+
+export interface EngraveFileInput {
+  fileName: string;
+  /** 1-based position in the batch. */
+  index: number;
+  /** Free text that replaces the template result for this file. */
+  textOverride?: string;
+  /** Free text for the sub line of this file (replaces the sub template). */
+  subTextOverride?: string;
+  /** Manual placement on canvas: centre of the text block (drawing units) and rotation in degrees. */
+  manual?: { center: Point2D; rotationDeg: number };
+}
+
+export interface EngravePlan {
+  fileName: string;
+  text: string;
+  subText: string;
+  status: EngraveStatus;
+  /** True when the plan can be written without the user looking at it. */
+  fits: boolean;
+  warnings: string[];
+  /** Text block centre (drawing units). */
+  center: Point2D;
+  rotationDeg: number;
+  /** Main line cap height in drawing units. */
+  height: number;
+  subHeight: number;
+  /** Rotated text-block rectangle in world coordinates (preview / ghost). */
+  box: Point2D[];
+  /** Single-line strokes in world coordinates (preview / polyline output). */
+  strokes: Point2D[][];
+  /** Smallest clearance from the block to any edge/hole (drawing units); negative = overlaps. */
+  clearance: number;
+  /** Outer contour used for placement (world), if any. */
+  outer: Point2D[] | null;
+  holeCount: number;
+  units: CadUnit;
+  /** Baseline anchors used for TEXT output. */
+  mainAnchor: Point2D;
+  subAnchor: Point2D | null;
+}
+
+export interface EngravePlanOptions {
+  date?: Date;
+}
+
+interface Region {
+  outer: Point2D[] | null;
+  holes: Point2D[][];
+  segs: Seg[];
+  bbox: { minX: number; minY: number; maxX: number; maxY: number };
+  partCount: number;
+  longEdgeDeg: number | null;
+}
+
+const ENGRAVE_STYLE_PREFIX = 'ENGRAVE_';
+
+function isEngraveEntity(e: CadEntity, layer: string): boolean {
+  return e.layer.toUpperCase() === layer.toUpperCase();
+}
+
+function buildRegion(doc: CadDocument, profile: EngraveProfile): Region {
+  // Old engraving that will be replaced must not block the new placement; kept engraving is an obstacle.
+  const model = profile.replaceExisting ? doc.entities.filter((e) => !isEngraveEntity(e, profile.layer)) : doc.entities;
+  const ids = model.map((e) => e.id);
+  let parts: ReturnType<typeof extractNestableParts>['parts'] = [];
+  try {
+    parts = extractNestableParts(doc, ids, { excludeNonCuttingLayers: true }).parts;
+  } catch {
+    parts = [];
+  }
+  const best = parts.reduce<(typeof parts)[number] | null>(
+    (acc, p) => (acc === null || p.grossArea > acc.grossArea ? p : acc),
+    null,
+  );
+  const segs: Seg[] = [];
+  let minX = Infinity;
+  let minY = Infinity;
+  let maxX = -Infinity;
+  let maxY = -Infinity;
+  const used = new Set<string>();
+  const holes: Point2D[][] = [];
+  let longEdgeDeg: number | null = null;
+  if (best) {
+    ringSegs(best.outerPolygon, segs);
+    for (const p of best.outerPolygon) {
+      if (p.x < minX) minX = p.x;
+      if (p.x > maxX) maxX = p.x;
+      if (p.y < minY) minY = p.y;
+      if (p.y > maxY) maxY = p.y;
+    }
+    for (const h of best.holes) {
+      ringSegs(h.polygon, segs);
+      holes.push(h.polygon);
+      for (const id of h.sourceEntityIds) used.add(id);
+    }
+    for (const id of best.sourceEntityIds) used.add(id);
+    let longest = 0;
+    const ring = best.outerPolygon;
+    for (let i = 0; i < ring.length; i++) {
+      const a = ring[i];
+      const b = ring[(i + 1) % ring.length];
+      const l = Math.hypot(b.x - a.x, b.y - a.y);
+      if (l > longest) {
+        longest = l;
+        longEdgeDeg = (Math.atan2(b.y - a.y, b.x - a.x) * 180) / Math.PI;
+      }
+    }
+    // A circle-ish outer has no meaningful long edge.
+    if (longest < Math.max(maxX - minX, maxY - minY) * 0.25) longEdgeDeg = null;
+  }
+  // Everything else inside the part (other parts, open lines, bend lines, existing text boxes) is an obstacle too.
+  for (const e of model) {
+    if (used.has(e.id)) continue;
+    let prims: CurvePrimitive[] = [];
+    try {
+      prims = entityToPrimitives(e, doc);
+    } catch {
+      prims = [];
+    }
+    for (const p of prims) primitiveSegs(p, segs);
+  }
+  if (!best) {
+    for (const s of segs) {
+      minX = Math.min(minX, s.ax, s.bx);
+      maxX = Math.max(maxX, s.ax, s.bx);
+      minY = Math.min(minY, s.ay, s.by);
+      maxY = Math.max(maxY, s.ay, s.by);
+    }
+  }
+  if (!Number.isFinite(minX)) {
+    minX = 0;
+    minY = 0;
+    maxX = 0;
+    maxY = 0;
+  }
+  return {
+    outer: best ? best.outerPolygon : null,
+    holes,
+    segs,
+    bbox: { minX, minY, maxX, maxY },
+    partCount: parts.length,
+    longEdgeDeg,
+  };
+}
+
+function normalizeReadableDeg(deg: number): number {
+  let d = ((deg % 360) + 360) % 360;
+  if (d > 90 && d <= 270) d -= 180;
+  if (d > 270) d -= 360;
+  return Math.abs(d) < 1e-9 ? 0 : d;
+}
+
+/** Clearance of a rotated w×h block centred at (cx,cy) to all segments (0 when touching). Early-outs below `need`. */
+function blockClearance(region: Region, cx: number, cy: number, hw: number, hh: number, rad: number, need: number): number {
+  const c = Math.cos(-rad);
+  const s = Math.sin(-rad);
+  const radius = Math.hypot(hw, hh);
+  let best = Infinity;
+  for (const g of region.segs) {
+    // Quick reject: a segment whose bbox lies outside the block's bounding circle grown by the current best
+    // distance cannot be closer than `best`.
+    if (best !== Infinity) {
+      const r = radius + best;
+      if (
+        Math.min(g.ax, g.bx) > cx + r ||
+        Math.max(g.ax, g.bx) < cx - r ||
+        Math.min(g.ay, g.by) > cy + r ||
+        Math.max(g.ay, g.by) < cy - r
+      ) {
+        continue;
+      }
+    }
+    const ax = (g.ax - cx) * c - (g.ay - cy) * s;
+    const ay = (g.ax - cx) * s + (g.ay - cy) * c;
+    const bx = (g.bx - cx) * c - (g.by - cy) * s;
+    const by = (g.bx - cx) * s + (g.by - cy) * c;
+    const d = distBoxSeg(hw, hh, ax, ay, bx, by);
+    if (d < best) best = d;
+    if (best < need) return best;
+  }
+  return best;
+}
+
+function insideMaterial(region: Region, x: number, y: number): boolean {
+  if (!region.outer) return true;
+  if (!pointInRing(x, y, region.outer)) return false;
+  for (const h of region.holes) if (pointInRing(x, y, h)) return false;
+  return true;
+}
+
+function blockCorners(cx: number, cy: number, hw: number, hh: number, rad: number): Point2D[] {
+  const c = Math.cos(rad);
+  const s = Math.sin(rad);
+  return [
+    [-hw, -hh],
+    [hw, -hh],
+    [hw, hh],
+    [-hw, hh],
+  ].map(([x, y]) => pt(cx + x * c - y * s, cy + x * s + y * c));
+}
+
+interface Candidate {
+  x: number;
+  y: number;
+  rotDeg: number;
+  clearance: number;
+  score: number;
+}
+
+/**
+ * Search the best centre/rotation for a w×h block inside the region. Maximises clearance (capped so the
+ * text does not drift into a far corner) and prefers the part centre on ties. Coarse grid + 2 refinements.
+ */
+function searchPlacement(
+  region: Region,
+  hw: number,
+  hh: number,
+  rotations: number[],
+  margin: number,
+): Candidate | null {
+  const { minX, minY, maxX, maxY } = region.bbox;
+  const W = maxX - minX;
+  const H = maxY - minY;
+  if (W <= 0 || H <= 0) return null;
+  const midX = (minX + maxX) / 2;
+  const midY = (minY + maxY) / 2;
+  const diag = Math.hypot(W, H);
+  const cap = margin + Math.max(hh, hw * 0.25);
+  let best: Candidate | null = null;
+  const evalAt = (x: number, y: number, rotDeg: number, requireFit: boolean): Candidate | null => {
+    if (!insideMaterial(region, x, y)) return null;
+    const clr = blockClearance(region, x, y, hw, hh, (rotDeg * Math.PI) / 180, requireFit ? margin : -Infinity);
+    if (requireFit && clr < margin) return null;
+    const centreBias = Math.hypot(x - midX, y - midY) / diag;
+    const rotPenalty = rotDeg === rotations[0] ? 0 : 0.02 * cap;
+    return { x, y, rotDeg, clearance: clr, score: Math.min(clr, cap) - centreBias * cap * 0.5 - rotPenalty };
+  };
+  const N = 26;
+  for (const rot of rotations) {
+    for (let i = 0; i <= N; i++) {
+      for (let j = 0; j <= N; j++) {
+        const c = evalAt(minX + (W * i) / N, minY + (H * j) / N, rot, true);
+        if (c && (!best || c.score > best.score)) best = c;
+      }
+    }
+    // also the exact centre (symmetric parts)
+    const c0 = evalAt(midX, midY, rot, true);
+    if (c0 && (!best || c0.score > best.score)) best = c0;
+  }
+  if (!best) return null;
+  let step = Math.max(W, H) / N;
+  for (let iter = 0; iter < 3; iter++) {
+    step /= 3;
+    const base: Candidate = best;
+    for (let i = -3; i <= 3; i++) {
+      for (let j = -3; j <= 3; j++) {
+        const c = evalAt(base.x + i * step, base.y + j * step, base.rotDeg, true);
+        if (c && c.score > best.score) best = c;
+      }
+    }
+  }
+  return best;
+}
+
+/** Best "least bad" spot when nothing fits: maximise clearance without the fit requirement. */
+function searchLeastBad(region: Region, hw: number, hh: number, rotations: number[]): Candidate | null {
+  const { minX, minY, maxX, maxY } = region.bbox;
+  const W = maxX - minX;
+  const H = maxY - minY;
+  let best: Candidate | null = null;
+  const N = 16;
+  for (const rot of rotations) {
+    for (let i = 0; i <= N; i++) {
+      for (let j = 0; j <= N; j++) {
+        const x = minX + (W * i) / N;
+        const y = minY + (H * j) / N;
+        if (!insideMaterial(region, x, y)) continue;
+        const clr = blockClearance(region, x, y, hw, hh, (rot * Math.PI) / 180, -Infinity);
+        if (!best || clr > best.clearance) best = { x, y, rotDeg: rot, clearance: clr, score: clr };
+      }
+    }
+  }
+  return best;
+}
+
+function fmtLen(v: number, units: CadUnit): string {
+  const prec = units === 'm' || units === 'ft' ? 4 : units === 'in' || units === 'cm' ? 3 : 1;
+  return `${Number(v.toFixed(prec))} ${units}`;
+}
+
+/**
+ * Plan the engraving for one drawing: resolve the text, find a placement inside the part and report
+ * status/warnings. Pure — never mutates `doc`.
+ */
+export function planEngraving(
+  doc: CadDocument,
+  input: EngraveFileInput,
+  profile: EngraveProfile,
+  options: EngravePlanOptions = {},
+): EngravePlan {
+  const units = doc.settings.units;
+  const warnings: string[] = [];
+  const ctx: EngraveTemplateContext = { fileName: input.fileName, index: input.index, date: options.date };
+  const mainRes = renderEngraveTemplateDetailed(profile.template, ctx);
+  const subRes = renderEngraveTemplateDetailed(profile.subTemplate, ctx);
+  const text = (input.textOverride ?? mainRes.text).trim();
+  const subText = (input.subTextOverride ?? subRes.text).trim();
+  if (input.textOverride === undefined) warnings.push(...mainRes.errors);
+  if (input.subTextOverride === undefined) warnings.push(...subRes.errors);
+  const bad = findUnsupportedEngraveChars(`${text}${subText}`, profile.font);
+  if (bad.length) warnings.push(`Font "${profile.font}" cannot draw: ${bad.join(' ')} — these characters will be missing.`);
+
+  const region = buildRegion(doc, profile);
+  const prefH = mmToDocUnits(doc, profile.textHeightMm);
+  const minH = Math.min(prefH, mmToDocUnits(doc, profile.minTextHeightMm));
+  const margin = mmToDocUnits(doc, profile.marginMm);
+  const maxW = profile.maxWidthMm > 0 ? mmToDocUnits(doc, profile.maxWidthMm) : Infinity;
+
+  const blank = (status: EngraveStatus): EngravePlan => ({
+    fileName: input.fileName,
+    text,
+    subText,
+    status,
+    fits: false,
+    warnings,
+    center: pt((region.bbox.minX + region.bbox.maxX) / 2, (region.bbox.minY + region.bbox.maxY) / 2),
+    rotationDeg: 0,
+    height: prefH,
+    subHeight: prefH * profile.subLineRatio,
+    box: [],
+    strokes: [],
+    clearance: 0,
+    outer: region.outer,
+    holeCount: region.holes.length,
+    units,
+    mainAnchor: pt(0, 0),
+    subAnchor: null,
+  });
+
+  if (!text && !subText) {
+    warnings.push('Nothing to engrave: the template gives an empty text. Type a text or change the template.');
+    return blank('empty');
+  }
+  if (region.partCount > 1) {
+    warnings.push(`${region.partCount} closed parts found — text placed in the largest one.`);
+  }
+
+  const finish = (
+    status: EngraveStatus,
+    cx: number,
+    cy: number,
+    rotDeg: number,
+    h: number,
+    layout: BlockLayout,
+    clearance: number,
+  ): EngravePlan => {
+    const rad = (rotDeg * Math.PI) / 180;
+    const c = Math.cos(rad);
+    const s = Math.sin(rad);
+    const tf = (p: Point2D) => pt(cx + p.x * c - p.y * s, cy + p.x * s + p.y * c);
+    return {
+      fileName: input.fileName,
+      text,
+      subText,
+      status,
+      fits: status === 'ok' || status === 'scaled' || status === 'manual',
+      warnings,
+      center: pt(cx, cy),
+      rotationDeg: rotDeg,
+      height: h,
+      subHeight: h * profile.subLineRatio,
+      box: blockCorners(cx, cy, layout.width / 2, layout.height / 2, rad),
+      strokes: layout.strokes.map((st) => st.map(tf)),
+      clearance,
+      outer: region.outer,
+      holeCount: region.holes.length,
+      units,
+      mainAnchor: tf(layout.mainAnchor),
+      subAnchor: layout.subAnchor ? tf(layout.subAnchor) : null,
+    };
+  };
+
+  const layoutAt = (h: number) => layoutBlock(text, subText, h, profile.subLineRatio, profile.font, profile.align);
+
+  // Respect max width first.
+  let h = prefH;
+  let layout = layoutAt(h);
+  if (layout.width > maxW) {
+    h = Math.max(minH, (h * maxW) / layout.width);
+    layout = layoutAt(h);
+    if (layout.width > maxW + 1e-9) {
+      warnings.push(`Text is wider than the max width ${fmtLen(maxW, units)} even at the minimum height.`);
+    }
+  }
+
+  if (input.manual) {
+    const rotDeg = input.manual.rotationDeg;
+    const clr = blockClearance(
+      region,
+      input.manual.center.x,
+      input.manual.center.y,
+      layout.width / 2,
+      layout.height / 2,
+      (rotDeg * Math.PI) / 180,
+      -Infinity,
+    );
+    const inside = insideMaterial(region, input.manual.center.x, input.manual.center.y);
+    const ok = inside && clr >= margin - 1e-9;
+    if (!ok) {
+      warnings.push(
+        inside
+          ? `Moved text is closer than the ${fmtLen(margin, units)} margin to an edge or hole.`
+          : 'Moved text is outside the part (or inside a hole).',
+      );
+    }
+    return finish(ok ? 'manual' : 'no-fit', input.manual.center.x, input.manual.center.y, rotDeg, h, layout, clr);
+  }
+
+  if (!region.outer) {
+    warnings.push('No closed outer contour found — text placed at the drawing centre. Move it on the canvas or close the contour (JOIN / PEDIT).');
+    const cx = (region.bbox.minX + region.bbox.maxX) / 2;
+    const cy = (region.bbox.minY + region.bbox.maxY) / 2;
+    const rot = typeof profile.rotation === 'number' ? profile.rotation : 0;
+    return finish('no-contour', cx, cy, rot, h, layout, 0);
+  }
+
+  const rotations: number[] = [];
+  if (typeof profile.rotation === 'number') rotations.push(profile.rotation);
+  else {
+    rotations.push(0);
+    if (region.longEdgeDeg !== null) {
+      const d = normalizeReadableDeg(region.longEdgeDeg);
+      if (!rotations.some((r) => Math.abs(r - d) < 0.5)) rotations.push(d);
+    }
+    if (!rotations.some((r) => Math.abs(r - 90) < 0.5)) rotations.push(90);
+  }
+
+  for (let iter = 0; iter < 40; iter++) {
+    const cand = searchPlacement(region, layout.width / 2, layout.height / 2, rotations, margin);
+    if (cand) {
+      const scaled = h < prefH - 1e-9;
+      if (scaled) {
+        warnings.push(
+          `Text shrunk from ${fmtLen(prefH, units)} to ${fmtLen(h, units)} to fit inside the part with a ${fmtLen(margin, units)} margin.`,
+        );
+      }
+      return finish(scaled ? 'scaled' : 'ok', cand.x, cand.y, cand.rotDeg, h, layout, cand.clearance);
+    }
+    if (h <= minH + 1e-9) break;
+    h = Math.max(minH, h * 0.88);
+    layout = layoutAt(h);
+  }
+  const lb = searchLeastBad(region, layout.width / 2, layout.height / 2, rotations);
+  warnings.push(
+    `Text does not fit inside the part even at the minimum height ${fmtLen(minH, units)} with a ${fmtLen(margin, units)} margin. Shorten the text, lower the minimum height or margin, or move it on the canvas.`,
+  );
+  if (!lb) {
+    return finish('no-fit', (region.bbox.minX + region.bbox.maxX) / 2, (region.bbox.minY + region.bbox.maxY) / 2, rotations[0], h, layout, -1);
+  }
+  return finish('no-fit', lb.x, lb.y, lb.rotDeg, h, layout, lb.clearance);
+}
+
+// ───────────────────────────────────────────── Apply ─────────────────────────────────────────────
+
+export interface EngraveApplyResult {
+  doc: CadDocument;
+  /** IDs of the new engraving entities. */
+  addedIds: string[];
+  /** Number of old objects removed from the engraving layer. */
+  removedCount: number;
+}
+
+function ensureLayer(layers: Layer[], profile: EngraveProfile): Layer[] {
+  const hex = aciToHex(profile.aci);
+  const idx = layers.findIndex((l) => l.name.toUpperCase() === profile.layer.toUpperCase());
+  if (idx >= 0) {
+    const next = layers.slice();
+    next[idx] = { ...layers[idx], color: hex, visible: true, frozen: false, printable: true };
+    return next;
+  }
+  return [
+    ...layers,
+    {
+      name: profile.layer,
+      color: hex,
+      linetype: 'CONTINUOUS',
+      lineweight: 0.25,
+      visible: true,
+      frozen: false,
+      locked: false,
+      printable: true,
+      description: 'Engraving (single-line text)',
+    },
+  ];
+}
+
+export function engraveTextStyleName(font: StrokeFontFamily): string {
+  return `${ENGRAVE_STYLE_PREFIX}${font.toUpperCase()}`;
+}
+
+function ensureStyle(styles: TextStyle[] | undefined, font: StrokeFontFamily): TextStyle[] {
+  const name = engraveTextStyleName(font);
+  const list = styles ? styles.slice() : [];
+  if (!list.some((s) => s.name.toUpperCase() === name)) {
+    list.push({
+      name,
+      fontFamily: 'sans',
+      strokeFont: font,
+      height: 0,
+      widthFactor: 1,
+      obliqueDeg: 0,
+      bold: false,
+      italic: false,
+    });
+  }
+  return list;
+}
+
+/** Add the planned engraving to a copy of `doc` (layer + stroke-font style created as needed). */
+export function applyEngravePlan(doc: CadDocument, plan: EngravePlan, profile: EngraveProfile): EngraveApplyResult {
+  const color = aciToHex(profile.aci);
+  const base = {
+    layer: profile.layer,
+    color,
+    colorAci: profile.aci,
+    linetype: 'BYLAYER' as const,
+    lineweight: -1,
+    ltscale: 1,
+    visible: true,
+  };
+  const removed = profile.replaceExisting ? doc.entities.filter((e) => isEngraveEntity(e, profile.layer)) : [];
+  const kept = removed.length ? doc.entities.filter((e) => !isEngraveEntity(e, profile.layer)) : doc.entities;
+  const added: CadEntity[] = [];
+  if (plan.status !== 'empty') {
+    if (profile.output === 'polylines') {
+      for (const s of plan.strokes) {
+        if (s.length < 2) continue;
+        const pl: PolylineEntity = {
+          ...base,
+          id: createId(),
+          type: 'polyline',
+          vertices: s.map((p) => ({ x: p.x, y: p.y })),
+          closed: false,
+        };
+        added.push(pl);
+      }
+    } else {
+      const rotation = (plan.rotationDeg * Math.PI) / 180;
+      const styleName = engraveTextStyleName(profile.font);
+      const mk = (text: string, anchor: Point2D, height: number): TextEntity => ({
+        ...base,
+        id: createId(),
+        type: 'text',
+        position: anchor,
+        text,
+        height,
+        rotation,
+        align: profile.align,
+        styleName,
+      });
+      if (plan.text) added.push(mk(plan.text, plan.mainAnchor, plan.height));
+      if (plan.subText && plan.subAnchor) added.push(mk(plan.subText, plan.subAnchor, plan.subHeight));
+    }
+  }
+  const next: CadDocument = {
+    ...doc,
+    layers: ensureLayer(doc.layers, profile),
+    textStyles: profile.output === 'text' ? ensureStyle(doc.textStyles, profile.font) : doc.textStyles,
+    entities: [...kept, ...added],
+    modifiedAt: new Date().toISOString(),
+  };
+  return { doc: next, addedIds: added.map((e) => e.id), removedCount: removed.length };
+}
+
+/** Output file name for a batch save: same name in a new folder (`suffix` empty) or `<base><suffix>.dxf`. */
+export function engravedOutputFileName(fileName: string, suffix: string): string {
+  const { base } = splitName(fileName);
+  const safeSuffix = suffix.replace(/[<>:"/\\|?*]/g, '_');
+  return `${base}${safeSuffix}.dxf`;
+}
