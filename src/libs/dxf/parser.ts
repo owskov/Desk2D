@@ -3646,7 +3646,7 @@ export function parseDxfWithStats(
       headerMeasurement === 1,
   );
   // A Desk2D DWG→DXF round trip may carry the code in $USERI5 ('F2' magic in $USERI4).
-  const declaredCode = rawInsunits ?? (headerUserI4 === 0x4632 && headerUserI5 !== undefined ? headerUserI5 : null);
+  const declaredCode = (rawInsunits !== null && rawInsunits !== 0 ? rawInsunits : null) ?? (headerUserI4 === 0x4632 && headerUserI5 !== undefined ? headerUserI5 : null);
   const badUnits = unsupportedInsunitsReason(declaredCode);
   if (badUnits) doc.settings = { ...doc.settings, unsupportedSourceUnits: badUnits, unsupportedSourceUnitsCode: declaredCode ?? undefined };
   const viaUserI = headerUserI4 === 0x4632 && headerUserI5 !== undefined && !!unitFromInsunitsCode(headerUserI5);

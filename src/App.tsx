@@ -5440,7 +5440,13 @@ export const App: React.FC = () => {
   // Settings & Layer updaters
   const updateSettings = useCallback(
     (patch: Partial<DrawingSettings>) => {
-      commitDocChange((d) => ({ ...d, settings: { ...d.settings, ...patch } }), false);
+      commitDocChange((d) => {
+        // Units CHANGED by the user (Options / Units dialog): import-time unit provenance no longer applies.
+        if (patch.units === undefined || patch.units === d.settings.units) return { ...d, settings: { ...d.settings, ...patch } };
+        const { unsupportedSourceUnits: _u, unsupportedSourceUnitsCode: _c, importUnitsNote: _n, ...rest } = d.settings;
+        const { unsupportedSourceUnits: _pu, unsupportedSourceUnitsCode: _pc, importUnitsNote: _pn, ...cleanPatch } = patch;
+        return { ...d, settings: { ...rest, ...cleanPatch } };
+      }, false);
     },
     [commitDocChange],
   );

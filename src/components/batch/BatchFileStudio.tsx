@@ -726,7 +726,18 @@ export function BatchFileStudio<R>(props: BatchFileStudioProps<R>): React.ReactE
         if (closedRef.current) throw new Error(CLOSED);
         if (!snapshotCurrent(snap)) throw new Error(STALE);
         const fh = await dir.getFileHandle(t.name, { create: true });
-        const w = await fh.createWritable();
+        // getFileHandle(create) already made an empty file: any failure before the commit removes it
+        // again when the name was free (never touch a confirmed, pre-existing file).
+        const dropNew = async () => {
+          if (!confirmed.has(t.name)) await dir.removeEntry?.(t.name).catch(() => undefined);
+        };
+        let w: Awaited<ReturnType<typeof fh.createWritable>>;
+        try {
+          w = await fh.createWritable();
+        } catch (err) {
+          await dropNew();
+          throw err;
+        }
         if (closedRef.current || !snapshotCurrent(snap)) {
           await (w as { abort?: () => Promise<void> }).abort?.();
           // getFileHandle(create) already made an empty file: remove it again when the name was
@@ -749,7 +760,14 @@ export function BatchFileStudio<R>(props: BatchFileStudioProps<R>): React.ReactE
           if (!confirmed.has(t.name)) await dir.removeEntry?.(t.name).catch(() => undefined);
           throw new Error(closedRef.current ? CLOSED : STALE);
         }
-        await w.close();
+        try {
+          // Chromium commits (and checks quota) in close(): a failure there must not leave a 0-byte file.
+          await w.close();
+        } catch (err) {
+          await (w as { abort?: () => Promise<void> }).abort?.().catch(() => undefined);
+          await dropNew();
+          throw err;
+        }
         written.push(t.name);
       }
       // An edit during the LAST write/close has no next iteration to catch it.

@@ -1798,3 +1798,47 @@ describe('DWG units provenance (council R9)', () => {
     expect(dwgDatabaseToCadDocument(db({ INSUNITS: 4 }), 'm').doc.settings.importUnitsNote).toBeUndefined();
   });
 });
+
+describe('council round 10 regressions', () => {
+  const rect = (x0: number, y0: number, x1: number, y1: number, layer = '0') => ({
+    t: 'LWPOLYLINE', layer, closed: true, pts: [[x0, y0], [x1, y0], [x1, y1], [x0, y1]],
+  });
+
+  it('multi-word title-block block names (TITLE_BLOCK, ISO_TitleBlock) are title blocks, TITLE_PLATE is not', () => {
+    const dxf = buildDxf({
+      blocks: [
+        { name: 'TITLE_BLOCK', entities: [rect(0, 0, 180, 50, 'Kontur')] },
+        { name: 'ISO_TitleBlock', entities: [rect(0, 0, 180, 50)] },
+        { name: 'TITLE_PLATE', entities: [rect(0, 0, 60, 30)] },
+      ],
+      entities: [
+        { t: 'INSERT', name: 'TITLE_BLOCK', layer: '0', p: [300, 0] },
+        { t: 'INSERT', name: 'ISO_TitleBlock', layer: '0', p: [300, 100] },
+        { t: 'INSERT', name: 'TITLE_PLATE', layer: '0', p: [0, 200] },
+        rect(0, 0, 100, 100),
+      ],
+    });
+    const { res } = clean(dxf);
+    expect(res.counts.titleblock).toBe(2);
+    expect(res.kept).toHaveLength(2);
+  });
+
+  it('$INSUNITS 0 does not hide an unsupported Desk2D $USERI5 code', () => {
+    const text = ['0', 'SECTION', '2', 'HEADER', '9', '$INSUNITS', '70', '0', '9', '$USERI4', '70', String(0x4632), '9', '$USERI5', '70', '10', '0', 'ENDSEC', '0', 'EOF', ''].join('\n');
+    expect(parseDxfWithStats(text, 't.dxf').doc.settings.unsupportedSourceUnits).toContain('yards');
+  });
+
+  it('a countersink ring around a drill hole drawn as two half arcs is removed (the arcs are the hole)', () => {
+    const dxf = buildDxf({
+      layers: [{ name: 'CSK', color: 3 }],
+      entities: [
+        rect(0, 0, 100, 100),
+        { t: 'ARC', layer: '0', c: [50, 50], r: 3.4, s: 0, e: 180 },
+        { t: 'ARC', layer: '0', c: [50, 50], r: 3.4, s: 180, e: 360 },
+        { t: 'CIRCLE', layer: 'CSK', c: [50, 50], r: 6 },
+      ],
+    });
+    const { res } = clean(dxf);
+    expect(circlesOf(res.kept).some((c) => Math.abs(c.radius - 6) < 1e-9)).toBe(false);
+  });
+});

@@ -2446,7 +2446,8 @@ class R2000Builder {
     const updated = julianDate(parseDateMs(doc.modifiedAt, now));
     const bb = this.bbox;
     const units = s?.units ?? 'mm';
-    const insUnits = units === 'in' ? 1 : units === 'ft' ? 2 : units === 'cm' ? 5 : units === 'm' ? 6 : 4;
+    // A drawing imported with units Desk2D cannot represent keeps its original code (never relabelled).
+    const insUnits = s?.unsupportedSourceUnitsCode ?? (units === 'in' ? 1 : units === 'ft' ? 2 : units === 'cm' ? 5 : units === 'm' ? 6 : 4);
     const pos = (v: number | undefined, d: number) => (typeof v === 'number' && Number.isFinite(v) && v >= 0 ? v : d);
 
     w.BD(412148564080.0);

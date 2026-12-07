@@ -869,9 +869,15 @@ function isItemKeep(ctx: ClassifyCtx, item: FlatItem): boolean {
   return patternLayers(item).some((l) => isKeepLayer(ctx, l));
 }
 
-/** A block name that is unmistakably a title block (TITLEBLOCK, SCHRIFTFELD…, not the ambiguous FRAME/RAMME). */
+/** Compound title-block words that never name a part (TITLE_BLOCK, ISO_TITLEBLOCK, DIN_SCHRIFTFELD…). */
+const STRONG_TITLE_COMPOUNDS = ['titleblock', 'titelblock', 'titelblok', 'schriftfeld', 'tegningshoved', 'zeichnungsrahmen', 'formatramme', 'drawingframe'];
+
+/** A block name that is unmistakably a title block (TITLEBLOCK, TITLE_BLOCK, SCHRIFTFELD…, not the ambiguous FRAME/RAMME/TITLE_PLATE). */
 function isStrongTitleBlockName(name: string): boolean {
-  return classifyCadName(name, true) === 'titleblock' && tokenizeCadName(name).some((t) => WORD_SETS.titleblock.has(t));
+  if (hasCutWord(name)) return false;
+  if (classifyCadName(name, true) === 'titleblock' && tokenizeCadName(name).some((t) => WORD_SETS.titleblock.has(t))) return true;
+  const squashed = name.toLowerCase().replace(/[^a-z0-9æøåäöüß]/g, '');
+  return STRONG_TITLE_COMPOUNDS.some((w) => squashed.includes(w));
 }
 
 /** True when a layer/block name carries an explicit cut word (CUT, KONTUR, LASER…). */
@@ -909,6 +915,9 @@ function classifyByNameRules(item: FlatItem, ctx: ClassifyCtx): LaserCategory | 
   // Title-block templates often draw on a visible-edge layer called KONTUR/OUTLINE: an unmistakable
   // title-block BLOCK name (SCHRIFTFELD, TITLEBLOCK…) still wins over that layer's cut word.
   else if (rules.titleblock && item.blocks.some(isStrongTitleBlockName)) return 'titleblock';
+  // Multi-word title-block block names (ISO_TITLE_BLOCK) fail the whole-name test below — they are
+  // unambiguous, so they count too.
+  if (rules.titleblock && item.blocks.some(isStrongTitleBlockName)) return 'titleblock';
   for (const [name, wholeOnly] of names) {
     const cat = classifyCadName(name, wholeOnly);
     if (!cat) continue;
@@ -1330,6 +1339,12 @@ function protectHoleCircles(items: FlatItem[], ctx: ClassifyCtx, notes: string[]
     .filter((it) => !it.dashed && !it.centerLt && (it.cat === null || named.includes(it)))
     .map((it) => ({ it, g: circ(it.e) }))
     .filter((x): x is { it: FlatItem; g: { c: Point2D; r: number } } => x.g !== null);
+  // A drill hole exported as loose half arcs (STEP/SolidWorks DXFs) is a hole too: kept arcs of at
+  // least half a turn count as the inner circle (they are joined later, after this pass).
+  for (const it of items) {
+    if (it.cat !== null || it.dashed || it.centerLt || it.e.type !== 'arc') continue;
+    if (arcCcw(it.e).sweep >= Math.PI - 1e-6) pool.push({ it, g: { c: it.e.center, r: it.e.radius } });
+  }
   let kept = 0;
   for (const it of named) {
     if (it.dashed || it.centerLt) continue; // a dashed/centre circle is a marking, never the hole
