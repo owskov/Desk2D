@@ -59,12 +59,12 @@ async function sha256Short(text: string): Promise<string | null> {
 
 type Translate = (en: string, da: string) => string;
 
-function dwgNotes(report: Omit<DwgR2000WriteReport, 'bytes'>, t: Translate): string[] {
+function dwgNotes(report: Omit<DwgR2000WriteReport, 'bytes'>, t: Translate, extension: '.dwg' | '.dwt' = '.dwg'): string[] {
   const { kept, trimmed, dropped } = report.layoutViewports;
   const notes: string[] = [];
   if (kept) notes.push(t(
-    `Desk2D reopens ${kept} saved viewports. Other CAD programs show the sheets without these viewports.`,
-    `Desk2D genåbner ${kept} gemte viewports. Andre CAD-programmer viser arkene uden disse viewports.`,
+    `Desk2D reopens ${kept} saved viewports from the ${extension} file. Other CAD programs show the sheets from this file without these viewports.`,
+    `Desk2D genåbner ${kept} gemte viewports fra ${extension}-filen. Andre CAD-programmer viser arkene fra denne fil uden disse viewports.`,
   ));
   if (trimmed || dropped) notes.push(t(
     `Viewport export limits: ${dropped} omitted, ${trimmed} saved without layer settings.`,
@@ -144,8 +144,17 @@ export const PackageExportDialog: React.FC<PackageExportDialogProps> = ({ doc, i
         save(new Blob([pkg.zip as unknown as BlobPart], { type: 'application/zip' }), zipName);
         setResult({
           mode,
-          rows: [{ name: zipName, detail: formatBytes(pkg.zip.length) }, ...pkg.files.map((f) => ({ name: `  ${f.name}`, detail: formatBytes(f.bytes) }))],
-          notes: [t('The .f2d file is the complete Desk2D drawing; DWG and DXF are exchange copies.', '.f2d-filen er hele Desk2D-tegningen; DWG og DXF er kopier til udveksling.')],
+          rows: [
+            { name: zipName, detail: formatBytes(pkg.zip.length) },
+            ...pkg.files.map((f) => ({
+              name: `  ${f.name}`,
+              detail: f.name === pkg.dwgName ? `${formatBytes(f.bytes)} · ${describeDwgVersion(pkg.dwgVersion)}` : formatBytes(f.bytes),
+            })),
+          ],
+          notes: [
+            t('The .f2d file is the complete Desk2D drawing. Use the DXF for paper-space viewports in other CAD programs.', '.f2d-filen er hele Desk2D-tegningen. Brug DXF-filen til viewports på arkene i andre CAD-programmer.'),
+            ...dwgNotes(pkg.dwgReport, t),
+          ],
         });
         onLog([`ETRANSMIT: Packaged ${pkg.files.length} file(s) into "${zipName}" (${pkg.zip.length} bytes).`]);
       } else if (mode === 'template') {
@@ -161,10 +170,20 @@ export const PackageExportDialog: React.FC<PackageExportDialogProps> = ({ doc, i
         ];
         if (includeF2dt) {
           const json = serializeTemplate(namedDoc, base);
+          const sheetCount = doc.layouts.length;
+          const blockCount = Object.keys(doc.blocks).length;
+          const penCount = (doc.ctbTable?.length ?? 0) + (doc.stbTable?.length ?? 0);
+          const stateCount = doc.layerStates?.length ?? 0;
+          const summary = [
+            `${sheetCount} ${t(sheetCount === 1 ? 'sheet' : 'sheets', 'ark')}`,
+            `${blockCount} ${t(blockCount === 1 ? 'block' : 'blocks', blockCount === 1 ? 'blok' : 'blokke')}`,
+            `${penCount} ${t(penCount === 1 ? 'pen rule' : 'pen rules', penCount === 1 ? 'penneregel' : 'penneregler')}`,
+            `${stateCount} ${t(stateCount === 1 ? 'layer state' : 'layer states', stateCount === 1 ? 'lagtilstand' : 'lagtilstande')}`,
+          ];
           save(new Blob([json], { type: 'application/json' }), `${base}.f2dt`);
           rows.push({
             name: `${base}.f2dt`,
-            detail: `${formatBytes(json.length)} · ${doc.layouts.length} ${t('sheets', 'ark')}, ${Object.keys(doc.blocks).length} ${t('blocks', 'blokke')}, ${(doc.ctbTable?.length ?? 0)} ${t('pen rules', 'penneregler')}, ${(doc.layerStates?.length ?? 0)} ${t('layer states', 'lagtilstande')}`,
+            detail: `${formatBytes(json.length)} · ${summary.join(', ')}`,
           });
         }
         setResult({
@@ -172,7 +191,7 @@ export const PackageExportDialog: React.FC<PackageExportDialogProps> = ({ doc, i
           rows,
           notes: [
             t('Open a template with File › Open: it becomes a NEW drawing with the template\'s layers and styles.', 'Åbn en skabelon med Filer › Åbn: den bliver en NY tegning med skabelonens lag og stile.'),
-            ...dwgNotes(report, t),
+            ...dwgNotes(report, t, '.dwt'),
             ...(includeF2dt ? [MULTI_DOWNLOAD_NOTE()] : []),
           ],
         });

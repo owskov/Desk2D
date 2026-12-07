@@ -35,6 +35,7 @@ import {
   createSheetSetProject,
   generateSheetSetTocTable,
   readDwgVersionMagic,
+  readZipArchiveEntries,
   refreshSheetSetDocument,
   attachOpenDrawing,
   openDrawingMatch,
@@ -836,6 +837,18 @@ describe('§7.4 — one focused UI per task', () => {
 });
 
 describe('RAPPORT §4 — eTransmit ships the pen table and hex colour fields accept typing', () => {
+  it('packages an R2000 DWG that reopens its viewports in Desk2D and records the actual version', async () => {
+    const pkg = createETransmitPackageWithListing(docWithViewports(1));
+    const entries = readZipArchiveEntries(pkg.zip);
+    const dwg = entries.get('Anneks.dwg')!;
+    expect(readDwgVersionMagic(dwg)).toBe('AC1015');
+    const reopened = await parseDwg(dwg, 'Anneks.dwg');
+    expect(reopened.doc?.layouts[0].viewports?.[0]).toMatchObject({ scale: 50, width: 150 });
+    const manifest = new TextDecoder().decode(entries.get('Anneks_manifest.txt'));
+    expect(manifest).toContain('Anneks.dwg: AC1015');
+    expect(manifest).toContain('native paper-space viewports');
+  });
+
   it('packages the CTB pen table as a real .ctb file next to the drawing', () => {
     const d = { ...createBlankDocument('Anneks', 'mm'), ctbTable: [{ sourceColor: '#ff3b30', outputColor: '#000000', lineweightMm: 0.5, screening: 100 }] };
     const pkg = createETransmitPackageWithListing(d, { extraFiles: [{ name: 'Anneks_sheets.pdf', data: new Uint8Array([37, 80, 68, 70]) }] });

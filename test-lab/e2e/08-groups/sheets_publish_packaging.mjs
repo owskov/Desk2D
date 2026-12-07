@@ -4,6 +4,24 @@
 import fs from 'node:fs';
 import path from 'node:path';
 
+// Desk2D writes ZIP entries in Store mode. Read the downloaded members by name.
+function storedZipEntries(zip) {
+  const entries = new Map();
+  let offset = 0;
+  while (offset + 30 <= zip.length && zip.readUInt32LE(offset) === 0x04034b50) {
+    if (zip.readUInt16LE(offset + 8) !== 0) throw new Error('Expected a stored ZIP entry');
+    const size = zip.readUInt32LE(offset + 18);
+    const nameStart = offset + 30;
+    const nameEnd = nameStart + zip.readUInt16LE(offset + 26);
+    const start = nameEnd + zip.readUInt16LE(offset + 28);
+    const end = start + size;
+    if (end > zip.length) throw new Error('Truncated ZIP entry');
+    entries.set(zip.toString('utf8', nameStart, nameEnd), zip.subarray(start, end));
+    offset = end;
+  }
+  return entries;
+}
+
 const GROUP_COMMANDS = [
   'LAYOUT', 'MVIEW', 'PAGESETUP', 'PUBLISH', 'SHEETSET', 'PLOTSTYLE', 'ETRANSMIT', 'TEMPLATE',
   'VPLAYER', 'LAYERSTATE', 'SAVEGIT', 'DWGOUTMODERN', 'ISOPLANE', 'VPORTS',
@@ -394,14 +412,20 @@ export default {
         await clickCmd('Output', 'ETRANSMIT');
         await page.waitForSelector('[data-testid="package-export-dialog"]', { timeout: 4000 });
         const [zip] = await withDownloads(1, () => page.locator('[data-testid="package-run"]').click());
-        const names = zip.bytes.toString('latin1');
-        assert(zip.bytes.subarray(0, 2).toString('latin1') === 'PK', 'Not a ZIP');
-        for (const want of ['.f2d', '.dxf', '.dwg', 'plotstyles/', '.ctb']) assert(names.includes(want), `ZIP lacks ${want}`);
+        const entries = storedZipEntries(zip.bytes);
+        const base = zip.name.replace(/_eTransmit\.zip$/, '');
+        for (const want of [`${base}.f2d`, `${base}.dxf`, `${base}.dwg`, `plotstyles/${base}.ctb`]) {
+          assert(entries.has(want), `ZIP lacks ${want}`);
+        }
+        const version = entries.get(`${base}.dwg`).toString('ascii', 0, 6);
+        assert(version === 'AC1015', `DWG packaged by eTransmit has header ${version}`);
+        const manifest = entries.get(`${base}_manifest.txt`)?.toString('utf8') ?? '';
+        assert(manifest.includes(`${base}.dwg: ${version}`), 'Manifest omits the packaged DWG version');
         const card = await page.locator('[data-testid="package-result"]').innerText();
-        assert(/\.zip/.test(card) && /\.ctb/.test(card), `Result card incomplete: ${card}`);
-        assert(names.includes('PIAFILEVERSION_2.0,CTBVER1'), 'ZIP does not contain a binary pen table');
+        assert(/\.zip/.test(card) && /\.ctb/.test(card) && card.includes(version), `Result card incomplete: ${card}`);
+        assert(entries.get(`plotstyles/${base}.ctb`).toString('ascii').startsWith('PIAFILEVERSION_2.0,CTBVER1'), 'ZIP does not contain a binary pen table');
         await capture('ETRANSMIT-result');
-        return `${zip.name}: f2d + dxf + dwg + .ctb listed in the visible result`;
+        return `${zip.name}: f2d + dxf + dwg (${version}) + .ctb listed in the visible result`;
       });
 
       await recordStep('Template: .dwt is a real DWG and opens as a new drawing', 'Package › Template', 'Correct outcome (file content)', async () => {
@@ -411,6 +435,7 @@ export default {
         const f2dt = files.find((f) => f.name.endsWith('.f2dt'));
         assert(dwt && dwt.bytes.subarray(0, 6).toString('latin1') === 'AC1015', `.dwt is not R2000: ${dwt?.bytes.subarray(0, 8).toString('latin1')}`);
         assert(f2dt && f2dt.bytes.toString('utf8').includes('"format": "Desk2D-Template"'), '.f2dt missing/wrong format');
+        assert(await page.getByText(/\b1 pen rule,/).isVisible(), 'The template result does not use singular for one pen rule');
         assert(await page.getByText(/Use \.f2dt in Desk2D/).isVisible(), 'Template choice is not explained');
         await capture('TEMPLATE-result');
         await closeModal();
@@ -481,7 +506,7 @@ export default {
         const magic = dwg.bytes.subarray(0, 6).toString('latin1');
         const card = await page.locator('[data-testid="package-result"]').innerText();
         assert(magic === 'AC1015' && card.includes(magic), `Expected R2000 DWG and matching report, got ${magic}: ${card}`);
-        assert(/Other CAD programs show the sheets without these viewports/.test(card), 'DWG viewport compatibility is unclear');
+        assert(/saved viewports from the \.dwg file/.test(card), 'DWG viewport compatibility is unclear');
         assert(!/Free2dCad/i.test(card), 'Result uses the old product name');
         const ascii = dxf?.bytes.toString('latin1') ?? '';
         assert(ascii.includes('AC1015') && ascii.includes('DESK2D_LAYOUTS_B64:') && !/FREE2DCAD_LAYOUTS/i.test(ascii), 'DXF version or layout metadata incorrect');
@@ -571,7 +596,11 @@ export default {
         assert(await page.getByRole('heading', { name: 'Pak og eksportér' }).isVisible(), 'Template dialog not translated');
         await capture('TEMPLATE-Danish');
         await closeModal();
-        return 'Danish labels checked in Plot Styles, CAD Standards and Template';
+        await submitCli(page, 'SHEETSET');
+        assert(await page.getByRole('heading', { name: 'Tegningssæt (SHEETSET)' }).isVisible(), 'Sheet Set heading not translated');
+        await capture('SHEETSET-Danish');
+        await closeModal();
+        return 'Danish labels checked in Plot Styles, CAD Standards, Template and Sheet Set';
       });
 
       assert(
