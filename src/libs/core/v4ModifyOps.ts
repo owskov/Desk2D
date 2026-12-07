@@ -1328,8 +1328,32 @@ export function updateAssociativeArray(
   const finalMeta: AssociativeArrayMeta = { ...meta, sourceIds: ids };
   const created: CadEntity[] = [...sources, ...copies].map((e) => ({ ...e, arrayMeta: finalMeta }));
 
+  // Keep the draw order: kept members are replaced where they were, removed ones drop out, and only new copies
+  // are inserted right after the array's last object (so a WIPEOUT above or below the array keeps its effect).
+  const createdById = new Map(created.map((e) => [e.id, e]));
+  const remainingById = new Map(keptRemaining.map((e) => [e.id, e]));
+  const memberIds = new Set(members.map((e) => e.id));
+  let lastMember = -1;
+  doc.entities.forEach((e, i) => {
+    if (memberIds.has(e.id)) lastMember = i;
+  });
+  const placed = new Set<string>();
+  const ordered: CadEntity[] = [];
+  doc.entities.forEach((e, i) => {
+    if (memberIds.has(e.id)) {
+      const next = createdById.get(e.id);
+      if (next) {
+        ordered.push(next);
+        placed.add(e.id);
+      }
+    } else {
+      ordered.push(remainingById.get(e.id) ?? e);
+    }
+    if (i === lastMember) for (const c of created) if (!placed.has(c.id) && !memberIds.has(c.id)) ordered.push(c);
+  });
+
   return {
-    doc: { ...doc, entities: [...keptRemaining, ...created] },
+    doc: { ...doc, entities: ordered },
     itemCount: created.length,
     ...(dependents
       ? { warning: `${dependents} dimension(s) or hatch(es) were attached to copies that this update removes; they keep their shape, and their link to those copies was removed.` }

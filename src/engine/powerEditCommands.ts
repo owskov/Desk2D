@@ -821,7 +821,7 @@ export function tryHandlePowerEditInput(
         logs: [
           conv.maxDeviation <= conv.tolerance * 1e-6
             ? `SPLINEDIT: Now edited as ${label} (${next.points.length} points). The shape is exactly the same.`
-            : `SPLINEDIT: Now edited as ${label} (${next.points.length} points). Fit points can only approximate this curve: it stays within ${fmtUpTo(conv.maxDeviation, doc)} of the original (at most 0.01 % of its size). Undo (Ctrl+Z) restores the exact curve.`,
+            : `SPLINEDIT: Now edited as ${label} (${next.points.length} points). Fit points can only approximate this curve: it stays within ${fmtUpTo(conv.maxDeviation, doc)} of the original (${((conv.maxDeviation / conv.tolerance) * 0.01).toPrecision(2)} % of its size; the limit is 0.01 %). Undo (Ctrl+Z) restores the exact curve.`,
         ],
       };
     }

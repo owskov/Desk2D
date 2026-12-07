@@ -149,7 +149,8 @@ export function convertSplineMode(sp: SplineEntity, target: 'fit' | 'cv'): Splin
   // 256 samples per span keeps the reference's own chord error (~r·(π/512)²/8 on a quarter arc) well below
   // the tolerance, so a real shape change (e.g. a rational arc approximated by fit points) cannot hide in it.
   const truth = splineSamples(sp, 256);
-  const tolerance = Math.max(1e-6, bboxDiagonal(truth) * 1e-4);
+  // Purely relative (0.01 % of the curve size), so the promise in the UI holds for tiny curves too.
+  const tolerance = Math.max(1e-12, bboxDiagonal(truth) * 1e-4);
   if (current === target) return { entity: sp, maxDeviation: 0, tolerance };
 
   if (target === 'cv') {

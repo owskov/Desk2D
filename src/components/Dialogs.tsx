@@ -647,6 +647,24 @@ const ArrayModal: React.FC<{
   // The fields show a rounded draft; what the user types is shown verbatim and used as typed.
   const [cxText, setCxText] = useState(() => String(Number(cx.toFixed(4))));
   const [cyText, setCyText] = useState(() => String(Number(cy.toFixed(4))));
+  // Number fields keep what the user typed; a blank or invalid field disables Generate/Update (never a silent 0 or 1).
+  const [drafts, setDrafts] = useState<Record<string, string>>({});
+  const fieldChecks: boolean[] = [];
+  const numField = (key: string, value: number, set: (n: number) => void, ok: (n: number) => boolean = () => true) => {
+    const raw = drafts[key];
+    const valid = raw === undefined || (raw.trim() !== '' && Number.isFinite(Number(raw)) && ok(Number(raw)));
+    fieldChecks.push(valid);
+    return {
+      value: raw ?? String(value),
+      'aria-invalid': valid ? undefined : true,
+      onChange: (e: React.ChangeEvent<HTMLInputElement>) => {
+        const v = e.target.value;
+        setDrafts((d) => ({ ...d, [key]: v }));
+        const n = Number(v);
+        if (v.trim() !== '' && Number.isFinite(n) && ok(n)) set(n);
+      },
+    };
+  };
   const [count, setCount] = useState(editMeta?.count ?? 6);
   const [fillDeg, setFillDeg] = useState(editMeta?.fillAngleDeg ?? 360);
   const [rotateItems, setRotateItems] = useState(editMeta?.rotateItems ?? true);
@@ -687,18 +705,18 @@ const ArrayModal: React.FC<{
       </div>
       {mode === 'rect' ? (
         <div className="modal-body grid-2">
-          <label>Rows<input type="number" min={1} max={100} value={rows} onChange={(e) => setRows(Number(e.target.value))} /></label>
-          <label>Columns<input type="number" min={1} max={100} value={cols} onChange={(e) => setCols(Number(e.target.value))} /></label>
-          <label>Row Spacing (ΔY)<input type="number" step="any" value={rowSp} onChange={(e) => setRowSp(Number(e.target.value))} /></label>
-          <label>Column Spacing (ΔX)<input type="number" step="any" value={colSp} onChange={(e) => setColSp(Number(e.target.value))} /></label>
+          <label>Rows<input type="number" min={1} max={100} {...numField('rows', rows, setRows, (n) => n >= 1)} /></label>
+          <label>Columns<input type="number" min={1} max={100} {...numField('cols', cols, setCols, (n) => n >= 1)} /></label>
+          <label>Row Spacing (ΔY)<input type="number" step="any" {...numField('rowSp', rowSp, setRowSp)} /></label>
+          <label>Column Spacing (ΔX)<input type="number" step="any" {...numField('colSp', colSp, setColSp)} /></label>
         </div>
       ) : mode === 'polar' ? (
         <div className="modal-body grid-2">
           {/* Shown rounded; the exact stored center is kept until the user edits the field. */}
           <label>Center X<input type="number" step="any" value={cxText} onChange={(e) => { setCxText(e.target.value); setCx(Number(e.target.value)); }} /></label>
           <label>Center Y<input type="number" step="any" value={cyText} onChange={(e) => { setCyText(e.target.value); setCy(Number(e.target.value)); }} /></label>
-          <label>Total Items<input type="number" min={2} max={360} value={count} onChange={(e) => setCount(Number(e.target.value))} /></label>
-          <label>Fill Angle (°)<input type="number" step="any" value={fillDeg} onChange={(e) => setFillDeg(Number(e.target.value))} /></label>
+          <label>Total Items<input type="number" min={2} max={360} {...numField('count', count, setCount, (n) => n >= 2)} /></label>
+          <label>Fill Angle (°)<input type="number" step="any" {...numField('fill', fillDeg, setFillDeg, (n) => n !== 0)} /></label>
           <label className="check-inline">
             <input type="checkbox" checked={rotateItems} onChange={(e) => setRotateItems(e.target.checked)} />
             Rotate items as copied
@@ -714,7 +732,7 @@ const ArrayModal: React.FC<{
           )}
           <label>
             {editByDistance ? 'Spacing distance' : 'Items per object (incl. the original)'}
-            <input type="number" min={editByDistance ? 0.001 : 2} step={editByDistance ? 'any' : 1} value={pathVal} onChange={(e) => setPathVal(Number(e.target.value))} />
+            <input type="number" min={editByDistance ? 0.001 : 2} step={editByDistance ? 'any' : 1} {...numField('pathVal', pathVal, setPathVal, (n) => n > 0)} />
           </label>
           <label className="check-inline span-2">
             <input type="checkbox" checked={pathAlign} onChange={(e) => setPathAlign(e.target.checked)} />
@@ -741,7 +759,7 @@ const ArrayModal: React.FC<{
           </label>
           <label>
             {pathMode === 'count' ? 'Item Count' : 'Spacing Distance'}
-            <input type="number" min={pathMode === 'count' ? 1 : 0.001} step="any" value={pathVal} onChange={(e) => setPathVal(Number(e.target.value))} />
+            <input type="number" min={pathMode === 'count' ? 1 : 0.001} step="any" {...numField('pathVal', pathVal, setPathVal, (n) => n > 0)} />
           </label>
           <label className="check-inline span-2">
             <input type="checkbox" checked={pathAlign} onChange={(e) => setPathAlign(e.target.checked)} />
@@ -749,12 +767,18 @@ const ArrayModal: React.FC<{
           </label>
         </div>
       )}
+      {fieldChecks.some((v) => !v) && (
+        <p role="alert" style={{ color: 'var(--danger, #f87171)', margin: '0 16px' }}>
+          Enter a valid number in every field (Rows/Columns at least 1, Total Items at least 2).
+        </p>
+      )}
       <div className="modal-footer">
         <button type="button" className="btn-secondary" onClick={onClose}>Cancel</button>
         <button
           type="button"
           className="btn-primary"
           disabled={
+            fieldChecks.some((v) => !v) ||
             (!editing && mode === 'path' && !pathId) ||
             (editing && editPathMissing) ||
             (mode === 'polar' && !(cxText.trim() !== '' && Number.isFinite(Number(cxText)) && cyText.trim() !== '' && Number.isFinite(Number(cyText))))

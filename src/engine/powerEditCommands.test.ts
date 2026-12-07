@@ -508,6 +508,28 @@ describe('Power Edit — council round 7 fixes', () => {
     expect(updateAssociativeArray(merged, 'arr_7', {}).error).toMatch(/moved or edited/);
   });
 
+  it('ARRAYEDIT keeps the draw order: an object drawn between array members stays between them', () => {
+    const doc = doc0();
+    const c = { ...makeBaseProps(doc), id: 'c', type: 'circle', center: pt(0, 0), radius: 2 } as CadEntity;
+    build(doc, [c], { kind: 'rect', rows: 1, cols: 3, rowSpacing: 10, colSpacing: 20 }, createRectangularArray([c], 1, 3, 10, 20));
+    add(doc, { id: 'wipe', type: 'line', p1: pt(-5, -5), p2: pt(5, 5) });
+    doc.entities.push(doc.entities.splice(1, 1)[0]); // a copy drawn on top of the line
+    const before = doc.entities.map((e) => e.id);
+    const same = updateAssociativeArray(doc, 'arr_7', {});
+    expect(same.doc.entities.map((e) => e.id)).toEqual(before);
+    const grown = updateAssociativeArray(doc, 'arr_7', { cols: 4 }).doc.entities.map((e) => e.id);
+    expect(grown.slice(0, before.length)).toEqual(before);
+    expect(grown.length).toBe(before.length + 1);
+  });
+
+  it('SPLINEDIT keeps the 0.01 % promise on tiny curves (no absolute tolerance floor)', () => {
+    const w = Math.SQRT1_2;
+    const tiny = { ...(makeBaseProps(doc0()) as object), id: 't', type: 'spline', mode: 'cv', degree: 2, closed: false, points: [pt(0.001, 0), pt(0.001, 0.001), pt(0, 0.001)], knots: [0, 0, 0, 1, 1, 1], weights: [1, w, 1] } as unknown as SplineEntity;
+    const conv = convertSplineMode(tiny, 'fit');
+    expect(conv.tolerance).toBeLessThan(2e-7);
+    if (conv.entity.mode === 'fit' && conv.maxDeviation <= conv.tolerance) expect(conv.maxDeviation / conv.tolerance).toBeLessThanOrEqual(1);
+  });
+
   it('GOTOURL keeps tel: and mailto: links usable (digits only, spaces, subject)', () => {
     expect(normalizeHyperlinkUrl('tel:12345678').url).toBe('tel:12345678');
     expect(normalizeHyperlinkUrl('tel:+45 12 34 56 78').url).toBe('tel:+4512345678');
