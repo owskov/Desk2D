@@ -1,0 +1,2972 @@
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import {
+  AppLanguage,
+  CadDocument,
+  extractDroppedFiles,
+  hasFileDragPayload,
+} from '@core/index';
+import {
+  analyzeSplitParts,
+  applySplitTextCleanupToDocument,
+  buildSplitBomAndManifest,
+  buildSplitPartDocument,
+  buildSplitPartsExportBatch,
+  BUILTIN_SPLIT_PROFILES,
+  cloneProfile,
+  countSplitCleanupTargets,
+  createDefaultSplitProfile,
+  getSplitAnalysisProfileKey,
+  parsePartMetadataFromTexts,
+  readCustomSplitProfiles,
+  remapOverridesAfterMerge,
+  renderSplitTemplate,
+  resolveSplitPartsForExport,
+  supportsSaveToDirectoryPicker,
+  validateSplitProfile,
+  writeCustomSplitProfiles,
+  type BrowserDirectoryHandle,
+  type DetectedFrameCandidate,
+  type DetectedTextItem,
+  type ResolvedSplitPartForExport,
+  type SplitBatchExportOutput,
+  type SplitCustomerProfile,
+  type SplitDetectionMode,
+  type SplitExportFormat,
+  type SplitManualOverrides,
+  type SplitOriginMode,
+  type SplitPartUserEdit,
+  type SplitSlotField,
+  type SplitTextAction,
+  type SplitTextAssociationDirection,
+  type SplitTextParseMode,
+} from '@export/index';
+import {
+  NESTING_FILE_ACCEPT,
+  NESTING_SUPPORTED_EXT_LABEL,
+  parseExternalCadFileForNesting,
+} from './nestingFileLoader';
+
+export interface SplitPartsDialogProps {
+  doc: CadDocument;
+  selectedIds: Set<string>;
+  uiLang?: AppLanguage;
+  onDownloadBinary: (fileName: string, data: Uint8Array, mime?: string) => void;
+  onDownloadText: (fileName: string, content: string, mime?: string) => void;
+  onOpenDocsAsTabs: (docs: Array<{ doc: CadDocument; fileName: string }>) => void;
+  onApplyCleanupToActiveDoc: (
+    updater: (d: CadDocument) => CadDocument,
+    logMsg: string,
+    onOutcome?: (applied: boolean) => void,
+  ) => void;
+  onLog: (lines: string[]) => void;
+  onClose: () => void;
+}
+
+type StudioTab = 'parts' | 'rules' | 'export';
+
+// Theme-aware high-contrast part palettes (>= 4.5:1 on both Dark #0c0f13 and Light #ffffff canvases)
+const PART_COLORS_DARK = [
+  '#38bdf8',
+  '#4ade80',
+  '#fbbf24',
+  '#f472b6',
+  '#a78bfa',
+  '#fb923c',
+  '#2dd4bf',
+  '#f87171',
+  '#818cf8',
+  '#a3e635',
+];
+
+const PART_COLORS_LIGHT = [
+  '#0369a1',
+  '#15803d',
+  '#b45309',
+  '#be185d',
+  '#6d28d9',
+  '#c2410c',
+  '#0f766e',
+  '#b91c1c',
+  '#4338ca',
+  '#4d7c0f',
+];
+
+const FREE_FIELD_TOKENS = ['{raw}', '{material}', '{thickness}', '{qty}', '{part}', '{remainder}', '{width}', '{height}'];
+const FILENAME_TOKENS = ['{part}', '{material}', '{thickness}', '{qty}', '{index02}', '{source}', '{free}'];
+
+const SLOT_OPTIONS: Array<{ value: SplitSlotField; labelEn: string; labelDa: string }> = [
+  { value: 'partName', labelEn: 'Part Name / Pos', labelDa: 'Emnenavn / Pos' },
+  { value: 'material', labelEn: 'Material', labelDa: 'Materiale' },
+  { value: 'thickness', labelEn: 'Thickness', labelDa: 'Tykkelse' },
+  { value: 'quantity', labelEn: 'Quantity', labelDa: 'Antal' },
+  { value: 'freeField', labelEn: 'Free Property Field', labelDa: 'Frit egenskabsfelt' },
+  { value: 'ignore', labelEn: 'Ignore', labelDa: 'Ignorér' },
+];
+
+const BUILTIN_PROFILE_DA: Record<string, string> = {
+  'builtin-smart-auto': 'Auto Smart (DK / EN / DE)',
+  'builtin-free-field-only': 'Flyt tekst til frit egenskabsfelt',
+  'builtin-clean-delete': 'Ren laserskæring (slet tekst helt)',
+  'builtin-block-parts': 'Blok-emner (INSERT + attributter)',
+  'builtin-proximity-open': 'Åbne profiler & bukkelinjer',
+};
+
+function formatTextActionLabel(action: SplitTextAction, da: boolean): string {
+  switch (action) {
+    case 'move-to-property':
+      return da ? 'Slet & flyt til egenskabsfelt' : 'Delete & move to property';
+    case 'delete-only':
+      return da ? 'Slet tekst helt' : 'Delete text only';
+    case 'move-to-layer':
+      return da ? 'Flyt til lag' : 'Move to layer';
+    case 'keep':
+      return da ? 'Behold tekst' : 'Keep text';
+  }
+}
+
+function formatMatchReasonLabel(reason: DetectedTextItem['matchReason'], da: boolean): string {
+  if (!da) return reason;
+  switch (reason) {
+    case 'inside': return 'inde i';
+    case 'leader': return 'pil';
+    case 'nearest': return 'nærmest';
+    case 'attrib': return 'attribut';
+    case 'stacked': return 'stablet';
+    case 'manual': return 'manuel';
+    default: return 'fri';
+  }
+}
+
+function formatFrameReason(frame: DetectedFrameCandidate, da: boolean): string {
+  if (!da) return frame.reason;
+  switch (frame.reasonCode) {
+    case 'border-layer':
+      return `Rammelag (${frame.reason.replace(/^Border layer\s*\(|\)$/g, '')})`;
+    case 'nested-parts':
+      return `Omslutter ${frame.enclosedPartCount} emner med huller`;
+    case 'labelled-parts':
+      return `Omslutter ${frame.enclosedPartCount} mærkede emner`;
+    case 'sparse-layout':
+      return `Mulig tegningsramme om ${frame.enclosedPartCount} former`;
+    case 'double-border':
+      return `Dobbelt tegningsramme om ${frame.enclosedPartCount} emner`;
+    case 'manual':
+      return 'Ignoreret manuelt';
+  }
+}
+
+function detectLightTheme(): boolean {
+  if (typeof document === 'undefined') return false;
+  return document.querySelector('.cad-app')?.getAttribute('data-theme') === 'light';
+}
+
+export const SplitPartsDialog: React.FC<SplitPartsDialogProps> = ({
+  doc,
+  selectedIds,
+  uiLang = 'en',
+  onDownloadBinary,
+  onDownloadText,
+  onOpenDocsAsTabs,
+  onApplyCleanupToActiveDoc,
+  onLog,
+  onClose,
+}) => {
+  const da = uiLang === 'da';
+  const canPickFolder = useMemo(() => supportsSaveToDirectoryPicker(), []);
+  const isLightTheme = useMemo(() => detectLightTheme(), []);
+  const partPalette = isLightTheme ? PART_COLORS_LIGHT : PART_COLORS_DARK;
+  const badgeBg = isLightTheme ? 'rgba(255, 255, 255, 0.94)' : 'rgba(15, 23, 42, 0.92)';
+  const unassignedColor = isLightTheme ? '#b45309' : '#fbbf24';
+
+  // Dialog focus management (W3C modal dialog pattern)
+  const cardRef = useRef<HTMLDivElement>(null);
+  const mapCanvasRef = useRef<HTMLDivElement>(null);
+  const partCardRefs = useRef<Map<string, HTMLDivElement>>(new Map());
+
+  useEffect(() => {
+    const prevFocus = document.activeElement as HTMLElement | null;
+    cardRef.current?.focus();
+    return () => {
+      prevFocus?.focus?.();
+    };
+  }, []);
+
+  // External dropped/loaded CAD files
+  const [externalDocs, setExternalDocs] = useState<Array<{ id: string; fileName: string; doc: CadDocument }>>([]);
+  const [activeSourceId, setActiveSourceId] = useState<'active-all' | 'active-selection' | string>(
+    selectedIds.size > 0 ? 'active-selection' : 'active-all',
+  );
+  const [statusNotice, setStatusNotice] = useState<{ level: 'info' | 'warn' | 'error'; text: string } | null>(null);
+  const [isDragOver, setIsDragOver] = useState(false);
+  const dragDepthRef = useRef(0);
+  const fileInputRef = useRef<HTMLInputElement>(null);
+  const profileImportRef = useRef<HTMLInputElement>(null);
+
+  // Customer profiles (built-in + localStorage persisted custom profiles)
+  const [customProfiles, setCustomProfiles] = useState<SplitCustomerProfile[]>(() => readCustomSplitProfiles());
+  const [profile, setProfile] = useState<SplitCustomerProfile>(() => createDefaultSplitProfile(da ? ';' : ','));
+  const [selectedProfileId, setSelectedProfileId] = useState<string>(BUILTIN_SPLIT_PROFILES[0].id);
+  const [saveProfileName, setSaveProfileName] = useState('');
+  const [showSaveProfileRow, setShowSaveProfileRow] = useState(false);
+
+  // Studio navigation, interactive selection & confirmation guards
+  const [activeTab, setActiveTab] = useState<StudioTab>('parts');
+  const [overrides, setOverrides] = useState<SplitManualOverrides>({});
+  const [partEdits, setPartEdits] = useState<Record<string, SplitPartUserEdit>>({});
+  const [autoFrozenOnly, setAutoFrozenOnly] = useState(false);
+  const [selectedPartIds, setSelectedPartIds] = useState<Set<string>>(new Set());
+  const [expandedPartId, setExpandedPartId] = useState<string | null>(null);
+  const [reassigningTextId, setReassigningTextId] = useState<string | null>(null);
+  const [showUnassignedDrawer, setShowUnassignedDrawer] = useState(true);
+  const [confirmClosePending, setConfirmClosePending] = useState(false);
+  const [confirmCleanPending, setConfirmCleanPending] = useState(false);
+  const [pendingFolderSave, setPendingFolderSave] = useState<{
+    dirHandle: BrowserDirectoryHandle;
+    batch: SplitBatchExportOutput;
+    enabledSnapshot: ResolvedSplitPartForExport[];
+    existingNames: string[];
+  } | null>(null);
+
+  // Visual map viewport state
+  const [showTextLinks, setShowTextLinks] = useState(true);
+  const [mapZoom, setMapZoom] = useState(1);
+  const mapZoomRef = useRef(mapZoom);
+  mapZoomRef.current = mapZoom;
+  const [mapPan, setMapPan] = useState<{ x: number; y: number }>({ x: 0, y: 0 });
+  const panDragRef = useRef<{ startX: number; startY: number; origX: number; origY: number } | null>(null);
+
+  // Resolve active working document & scope
+  const activeExtDoc = useMemo(
+    () => externalDocs.find((e) => e.id === activeSourceId) ?? null,
+    [activeSourceId, externalDocs],
+  );
+  const workingDoc = activeExtDoc ? activeExtDoc.doc : doc;
+  const scopedEntityIds = useMemo(() => {
+    if (activeExtDoc) return undefined;
+    if (activeSourceId === 'active-selection' && selectedIds.size > 0) {
+      return [...selectedIds];
+    }
+    return undefined;
+  }, [activeExtDoc, activeSourceId, selectedIds]);
+
+  const allProfiles = useMemo(
+    () => [...BUILTIN_SPLIT_PROFILES, ...customProfiles],
+    [customProfiles],
+  );
+
+  const selectedPreset = useMemo(
+    () => allProfiles.find((p) => p.id === selectedProfileId) ?? null,
+    [allProfiles, selectedProfileId],
+  );
+
+  const isProfileModified = useMemo(() => {
+    if (!selectedPreset) return false;
+    const stripMeta = (p: SplitCustomerProfile) => {
+      const { id: _id, name: _n, description: _d, builtIn: _b, ...rest } = p;
+      return JSON.stringify(rest);
+    };
+    return stripMeta(profile) !== stripMeta(selectedPreset);
+  }, [profile, selectedPreset]);
+
+  const hasUnsavedOverrides = useMemo(() => {
+    if (autoFrozenOnly) return false;
+    const hasMerges = (overrides.mergedGroups?.length ?? 0) > 0;
+    const hasTextAssigns = Object.keys(overrides.textAssignments ?? {}).length > 0;
+    const hasFrameOv = Object.keys(overrides.frameIgnoreOverrides ?? {}).length > 0;
+    const hasEdits = Object.keys(partEdits).length > 0;
+    return hasMerges || hasTextAssigns || hasFrameOv || hasEdits;
+  }, [autoFrozenOnly, overrides, partEdits]);
+
+  const requestClose = useCallback(
+    (force = false) => {
+      if (!force && hasUnsavedOverrides && !confirmClosePending) {
+        setConfirmClosePending(true);
+        return;
+      }
+      onClose();
+    },
+    [confirmClosePending, hasUnsavedOverrides, onClose],
+  );
+
+  // Reset overrides when switching source document
+  const switchSource = useCallback((nextId: string) => {
+    setActiveSourceId(nextId);
+    setOverrides({});
+    setPartEdits({});
+    setAutoFrozenOnly(false);
+    setSelectedPartIds(new Set());
+    setExpandedPartId(null);
+    setReassigningTextId(null);
+    setConfirmClosePending(false);
+    setConfirmCleanPending(false);
+    setPendingFolderSave(null);
+    setMapZoom(1);
+    setMapPan({ x: 0, y: 0 });
+  }, []);
+
+  // Memoize geometry/text analysis ONLY on detection/association/parsing profile fields
+  // (typing in Tab 3 filename/freeField templates NEVER re-runs geometry extraction!)
+  const analysisProfileKey = useMemo(() => getSplitAnalysisProfileKey(profile), [profile]);
+  const analysisProfileRef = useRef(profile);
+  analysisProfileRef.current = profile;
+
+  const analysis = useMemo(
+    () =>
+      analyzeSplitParts(workingDoc, analysisProfileRef.current, {
+        entityIds: scopedEntityIds,
+        overrides,
+      }),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [analysisProfileKey, overrides, scopedEntityIds, workingDoc],
+  );
+
+  const resolvedParts = useMemo(
+    () => resolveSplitPartsForExport(workingDoc, analysis, profile, partEdits),
+    [analysis, partEdits, profile, workingDoc],
+  );
+
+  const enabledParts = useMemo(
+    () => resolvedParts.filter((r) => r.enabled),
+    [resolvedParts],
+  );
+
+  const textById = useMemo(() => {
+    const map = new Map<string, DetectedTextItem>();
+    for (const t of analysis.texts) map.set(t.id, t);
+    return map;
+  }, [analysis.texts]);
+
+  const unassignedTexts = useMemo(
+    () => analysis.unassignedTextIds.map((id) => textById.get(id)).filter((t): t is DetectedTextItem => Boolean(t)),
+    [analysis.unassignedTextIds, textById],
+  );
+
+  // Escape key & modal Tab focus-trap handling (W3C ARIA dialog pattern)
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Tab' && cardRef.current) {
+        const focusable = Array.from(
+          cardRef.current.querySelectorAll<HTMLElement>(
+            'button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])',
+          ),
+        ).filter((el) => el.offsetParent !== null || el instanceof SVGElement);
+        if (focusable.length === 0) {
+          e.preventDefault();
+          cardRef.current.focus();
+          return;
+        }
+        const first = focusable[0];
+        const last = focusable[focusable.length - 1];
+        const active = document.activeElement as HTMLElement | null;
+        if (!active || !cardRef.current.contains(active)) {
+          e.preventDefault();
+          (e.shiftKey ? last : first).focus();
+          return;
+        }
+        if (e.shiftKey && (active === first || active === cardRef.current)) {
+          e.preventDefault();
+          last.focus();
+          return;
+        }
+        if (!e.shiftKey && active === last) {
+          e.preventDefault();
+          first.focus();
+          return;
+        }
+        return;
+      }
+
+      if (e.key === 'Escape') {
+        e.preventDefault();
+        e.stopPropagation();
+        if (reassigningTextId) {
+          setReassigningTextId(null);
+          return;
+        }
+        if (pendingFolderSave) {
+          setPendingFolderSave(null);
+          return;
+        }
+        if (confirmCleanPending) {
+          setConfirmCleanPending(false);
+          return;
+        }
+        if (confirmClosePending) {
+          setConfirmClosePending(false);
+          return;
+        }
+        requestClose(false);
+      }
+    };
+    window.addEventListener('keydown', onKeyDown, true);
+    return () => window.removeEventListener('keydown', onKeyDown, true);
+  }, [confirmCleanPending, confirmClosePending, pendingFolderSave, reassigningTextId, requestClose]);
+
+  // Visual SVG map viewBox computation
+  const mapGeometry = useMemo(() => {
+    const wb = analysis.worldBBox;
+    const w = Math.max(1e-3, wb.maxX - wb.minX);
+    const h = Math.max(1e-3, wb.maxY - wb.minY);
+    const pad = Math.max(w, h) * 0.12;
+    const baseW = w + pad * 2;
+    const baseH = h + pad * 2;
+    const cx = (wb.minX + wb.maxX) / 2;
+    const cy = (wb.minY + wb.maxY) / 2;
+    const vw = baseW / mapZoom;
+    const vh = baseH / mapZoom;
+    const vx = cx - vw / 2 - mapPan.x;
+    const vy = -(cy + vh / 2) - mapPan.y;
+    const strokeUnit = Math.max(vw, vh) * 0.0032;
+    const fontUnit = Math.max(vw, vh) * 0.022;
+    return {
+      viewBox: `${vx.toFixed(3)} ${vy.toFixed(3)} ${vw.toFixed(3)} ${vh.toFixed(3)}`,
+      vx,
+      vy,
+      vw,
+      vh,
+      strokeUnit,
+      fontUnit,
+    };
+  }, [analysis.worldBBox, mapPan.x, mapPan.y, mapZoom]);
+
+  const mapGeomRef = useRef(mapGeometry);
+  mapGeomRef.current = mapGeometry;
+
+  // Non-passive wheel listener for smooth cursor-centered zoom on the SVG map
+  useEffect(() => {
+    const el = mapCanvasRef.current;
+    if (!el) return;
+    const onWheel = (e: WheelEvent) => {
+      e.preventDefault();
+      const rect = el.getBoundingClientRect();
+      if (rect.width <= 0 || rect.height <= 0) return;
+      const factor = e.deltaY < 0 ? 1.18 : 1 / 1.18;
+      const nx = (e.clientX - rect.left) / rect.width - 0.5;
+      const ny = (e.clientY - rect.top) / rect.height - 0.5;
+      const g = mapGeomRef.current;
+      const prevZoom = mapZoomRef.current;
+      const nextZoom = Math.max(0.25, Math.min(24, prevZoom * factor));
+      const actualFactor = nextZoom / prevZoom;
+      if (Math.abs(actualFactor - 1) > 1e-6) {
+        mapZoomRef.current = nextZoom;
+        setMapZoom(nextZoom);
+        setMapPan((p) => ({
+          x: p.x - nx * g.vw * (1 - 1 / actualFactor),
+          y: p.y - ny * g.vh * (1 - 1 / actualFactor),
+        }));
+      }
+    };
+    el.addEventListener('wheel', onWheel, { passive: false });
+    return () => el.removeEventListener('wheel', onWheel);
+  }, []);
+
+  // Load external CAD files (drag-and-drop or file picker)
+  const loadExternalFiles = useCallback(async (files: File[]) => {
+    if (files.length === 0) return;
+    const loaded: Array<{ id: string; fileName: string; doc: CadDocument }> = [];
+    const errors: string[] = [];
+    for (const file of files) {
+      try {
+        const res = await parseExternalCadFileForNesting(file, doc.settings.units);
+        if (!res.ok) {
+          errors.push(`${file.name}: ${res.error}`);
+          continue;
+        }
+        loaded.push({
+          id: `ext-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
+          fileName: file.name,
+          doc: res.doc,
+        });
+      } catch (err) {
+        errors.push(`${file.name}: ${err instanceof Error ? err.message : String(err)}`);
+      }
+    }
+    if (loaded.length > 0) {
+      setExternalDocs((prev) => [...prev, ...loaded]);
+      switchSource(loaded[0].id);
+      setStatusNotice({
+        level: errors.length > 0 ? 'warn' : 'info',
+        text: da
+          ? `Indlæste ${loaded.length} fil(er)${errors.length > 0 ? ` (${errors.length} fejlede)` : ''}.`
+          : `Loaded ${loaded.length} file(s)${errors.length > 0 ? ` (${errors.length} failed)` : ''}.`,
+      });
+    } else if (errors.length > 0) {
+      setStatusNotice({ level: 'error', text: errors[0] });
+    }
+  }, [da, doc.settings.units, switchSource]);
+
+  const updateProfile = useCallback((patch: Partial<SplitCustomerProfile>) => {
+    setProfile((prev) => ({ ...prev, ...patch }));
+  }, []);
+
+  const updatePartEdit = useCallback((partId: string, patch: Partial<SplitPartUserEdit>) => {
+    setConfirmClosePending(false);
+    setAutoFrozenOnly(false);
+    setPartEdits((prev) => ({
+      ...prev,
+      [partId]: { ...(prev[partId] ?? {}), ...patch },
+    }));
+  }, []);
+
+  // Profile management
+  const handleSelectProfile = (id: string) => {
+    const found = allProfiles.find((p) => p.id === id);
+    if (!found) return;
+    setSelectedProfileId(found.id);
+    const cloned = cloneProfile(found);
+    if (found.builtIn && da) cloned.csvDelimiter = ';';
+    setProfile(cloned);
+    setStatusNotice({
+      level: 'info',
+      text: da
+        ? `Kundeprofil "${BUILTIN_PROFILE_DA[found.id] ?? found.name}" indlæst.`
+        : `Loaded profile "${found.name}".`,
+    });
+  };
+
+  const handleSaveCustomProfile = () => {
+    const name = saveProfileName.trim();
+    if (!name) return;
+    const existing = customProfiles.find((p) => p.name.toLowerCase() === name.toLowerCase());
+    const saved: SplitCustomerProfile = {
+      ...cloneProfile(profile),
+      id: existing ? existing.id : `custom-${Date.now().toString(36)}`,
+      name,
+      description: profile.description || (da ? 'Gemt kundeprofil' : 'Saved customer profile'),
+      builtIn: false,
+    };
+    const next = existing
+      ? customProfiles.map((p) => (p.id === existing.id ? saved : p))
+      : [...customProfiles, saved];
+    setCustomProfiles(next);
+    writeCustomSplitProfiles(next);
+    setSelectedProfileId(saved.id);
+    setProfile(cloneProfile(saved));
+    setSaveProfileName('');
+    setShowSaveProfileRow(false);
+    setStatusNotice({
+      level: 'info',
+      text: da ? `Kundeprofil "${name}" gemt.` : `Saved customer profile "${name}".`,
+    });
+  };
+
+  const handleDeleteCustomProfile = () => {
+    const cur = customProfiles.find((p) => p.id === selectedProfileId);
+    if (!cur) return;
+    const next = customProfiles.filter((p) => p.id !== cur.id);
+    setCustomProfiles(next);
+    writeCustomSplitProfiles(next);
+    setSelectedProfileId(BUILTIN_SPLIT_PROFILES[0].id);
+    setProfile(createDefaultSplitProfile(da ? ';' : ','));
+    setStatusNotice({
+      level: 'info',
+      text: da ? `Slettede profil "${cur.name}".` : `Deleted profile "${cur.name}".`,
+    });
+  };
+
+  const handleExportProfileJson = () => {
+    const safe = (profile.name || 'profile').replace(/[^a-zA-Z0-9._-]+/g, '_');
+    onDownloadText(`desk2d_split_profile_${safe}.json`, JSON.stringify(profile, null, 2) + '\n', 'application/json');
+  };
+
+  const handleImportProfileJson = async (file: File) => {
+    try {
+      const text = await file.text();
+      const parsed = JSON.parse(text);
+      const valid = validateSplitProfile(parsed);
+      if (!valid) {
+        setStatusNotice({ level: 'error', text: da ? 'Ugyldig profil-JSON.' : 'Invalid profile JSON.' });
+        return;
+      }
+      const imported: SplitCustomerProfile = {
+        ...valid,
+        id: `custom-${Date.now().toString(36)}`,
+        builtIn: false,
+      };
+      const next = [...customProfiles, imported];
+      setCustomProfiles(next);
+      writeCustomSplitProfiles(next);
+      setSelectedProfileId(imported.id);
+      setProfile(cloneProfile(imported));
+      setStatusNotice({
+        level: 'info',
+        text: da ? `Importerede profil "${imported.name}".` : `Imported profile "${imported.name}".`,
+      });
+    } catch {
+      setStatusNotice({ level: 'error', text: da ? 'Kunne ikke læse profilfil.' : 'Failed to read profile file.' });
+    }
+  };
+
+  // Interactive part selection + scroll card into view
+  const togglePartSelection = (partId: string, additive: boolean, scrollToCard = false) => {
+    setSelectedPartIds((prev) => {
+      const next = new Set(additive ? prev : []);
+      if (next.has(partId)) next.delete(partId);
+      else next.add(partId);
+      return next;
+    });
+    if (scrollToCard) {
+      setActiveTab('parts');
+      setExpandedPartId(partId);
+      requestAnimationFrame(() => {
+        partCardRefs.current.get(partId)?.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+      });
+    }
+  };
+
+  // Interactive part merge / unmerge (preserving manual text assignments!)
+  const handleMergeSelected = () => {
+    const ids = [...selectedPartIds].filter((id) => analysis.parts.some((p) => p.id === id));
+    if (ids.length < 2) return;
+    const expandedIds: string[] = [];
+    const existingGroups = overrides.mergedGroups ?? [];
+    const consumedGroups = new Set<number>();
+
+    for (const id of ids) {
+      const p = analysis.parts.find((x) => x.id === id);
+      if (p?.mergedFromIds && p.mergedFromIds.length > 0) {
+        for (const origId of p.mergedFromIds) expandedIds.push(origId);
+        existingGroups.forEach((g, gIdx) => {
+          if (g.some((mid) => p.mergedFromIds!.includes(mid))) consumedGroups.add(gIdx);
+        });
+      } else {
+        expandedIds.push(id);
+      }
+    }
+    const dedup = Array.from(new Set(expandedIds));
+    const newMergedId = `merged-${dedup.join('+')}`;
+    const keptGroups = existingGroups.filter((_, idx) => !consumedGroups.has(idx));
+
+    setAutoFrozenOnly(false);
+    setOverrides((prev) => {
+      const remapped = remapOverridesAfterMerge(prev, [...ids, ...dedup], newMergedId);
+      return {
+        ...remapped,
+        mergedGroups: [...keptGroups, dedup],
+      };
+    });
+    // Preserve complementary user-edited metadata across all merged members (first non-empty value per field wins)
+    setPartEdits((prev) => {
+      const memberEdits = ids
+        .map((id) => prev[id])
+        .filter((e): e is SplitPartUserEdit => Boolean(e && Object.keys(e).length > 0));
+      if (memberEdits.length === 0) return prev;
+      const combined: SplitPartUserEdit = {};
+      for (const e of memberEdits) {
+        if (combined.enabled === undefined && e.enabled !== undefined) combined.enabled = e.enabled;
+        if (!combined.partName && e.partName) combined.partName = e.partName;
+        if (!combined.material && e.material) combined.material = e.material;
+        if (!combined.thickness && e.thickness) combined.thickness = e.thickness;
+        if (combined.quantity === undefined && e.quantity !== undefined) combined.quantity = e.quantity;
+        if (!combined.freeFieldValue && e.freeFieldValue) combined.freeFieldValue = e.freeFieldValue;
+        if (!combined.textActionOverride && e.textActionOverride) combined.textActionOverride = e.textActionOverride;
+      }
+      return {
+        ...prev,
+        [newMergedId]: combined,
+      };
+    });
+    setSelectedPartIds(new Set([newMergedId]));
+    setStatusNotice({
+      level: 'info',
+      text: da ? `Samlede ${ids.length} emner til 1 fil.` : `Merged ${ids.length} parts into 1 output file.`,
+    });
+  };
+
+  const canUnmergeSelected = useMemo(() => {
+    for (const id of selectedPartIds) {
+      const p = analysis.parts.find((x) => x.id === id);
+      if (p?.mergedFromIds && p.mergedFromIds.length >= 2) return true;
+    }
+    return false;
+  }, [analysis.parts, selectedPartIds]);
+
+  const handleUnmergeSelected = () => {
+    const toRemove = new Set<string>();
+    const dissolvedMergedIds = new Set<string>();
+    for (const id of selectedPartIds) {
+      const p = analysis.parts.find((x) => x.id === id);
+      if (p?.mergedFromIds) {
+        dissolvedMergedIds.add(id);
+        for (const orig of p.mergedFromIds) toRemove.add(orig);
+      }
+    }
+    if (toRemove.size === 0) return;
+    setAutoFrozenOnly(false);
+    setOverrides((prev) => {
+      // Remove orphaned text assignments pointing to dissolved merged IDs so texts re-associate cleanly to their parts
+      const nextTextAssigns: Record<string, string | null> = {};
+      for (const [tid, pid] of Object.entries(prev.textAssignments ?? {})) {
+        if (pid && dissolvedMergedIds.has(pid)) continue;
+        nextTextAssigns[tid] = pid;
+      }
+      return {
+        ...prev,
+        mergedGroups: (prev.mergedGroups ?? []).filter((g) => !g.some((id) => toRemove.has(id))),
+        textAssignments: nextTextAssigns,
+      };
+    });
+    setSelectedPartIds(new Set());
+  };
+
+  const handleAssignText = (textId: string, targetPartId: string | null) => {
+    setConfirmClosePending(false);
+    setAutoFrozenOnly(false);
+    setOverrides((prev) => ({
+      ...prev,
+      textAssignments: {
+        ...(prev.textAssignments ?? {}),
+        [textId]: targetPartId,
+      },
+    }));
+    setReassigningTextId(null);
+  };
+
+  // Apply sheet-wide unassigned note (e.g. "ALL PARTS: S355 8mm") to all parts in 1 click!
+  const handleApplySheetNoteToAll = (textItem: DetectedTextItem) => {
+    const parsed = parsePartMetadataFromTexts([textItem], profile, 1);
+    setAutoFrozenOnly(false);
+    setPartEdits((prev) => {
+      const next: Record<string, SplitPartUserEdit> = { ...prev };
+      for (const r of resolvedParts) {
+        const cur = next[r.part.id] ?? {};
+        const patch: SplitPartUserEdit = { ...cur };
+        if (parsed.material) patch.material = parsed.material;
+        if (parsed.thickness) patch.thickness = parsed.thickness;
+        if (!parsed.material && !parsed.thickness) {
+          const existingFree = cur.freeFieldValue ?? r.freeFieldValue;
+          patch.freeFieldValue = existingFree ? `${existingFree}\n${textItem.cleanText}` : textItem.cleanText;
+        }
+        next[r.part.id] = patch;
+      }
+      return next;
+    });
+    setStatusNotice({
+      level: 'info',
+      text: da
+        ? `Anvendte "${textItem.cleanText.slice(0, 40)}" på alle ${resolvedParts.length} emner.`
+        : `Applied "${textItem.cleanText.slice(0, 40)}" across all ${resolvedParts.length} parts.`,
+    });
+  };
+
+  const handleToggleLayerExcluded = (layerName: string) => {
+    const up = layerName.toUpperCase();
+    setProfile((prev) => {
+      const exists = prev.excludedLayers.some((l) => l.toUpperCase() === up);
+      return {
+        ...prev,
+        excludedLayers: exists
+          ? prev.excludedLayers.filter((l) => l.toUpperCase() !== up)
+          : [...prev.excludedLayers, layerName],
+      };
+    });
+  };
+
+  // Export actions
+  const handleExportZip = () => {
+    if (enabledParts.length === 0) return;
+    try {
+      const batch = buildSplitPartsExportBatch(workingDoc, analysis, profile, partEdits);
+      if (!batch.zip) return;
+      onDownloadBinary(batch.zip.fileName, batch.zip.bytes, batch.zip.mimeType);
+      const freeName = profile.freeFieldName.trim() || 'PartInfo';
+      onLog([
+        `SPLITPARTS: Exported ${batch.artifacts.length} part file(s) (.${profile.exportFormat}) to "${batch.zip.fileName}" (${batch.zip.bytes.length} bytes).`,
+        `Text action: ${profile.textAction}${profile.textAction !== 'delete-only' ? ` (free property: "${freeName}")` : ''}.`,
+        ...batch.zip.notices.slice(0, 3).map((n) => `Split export notice: ${n}`),
+      ]);
+      setStatusNotice({
+        level: 'info',
+        text: da
+          ? `Eksporterede ${batch.artifacts.length} emner til "${batch.zip.fileName}".`
+          : `Exported ${batch.artifacts.length} parts to "${batch.zip.fileName}".`,
+      });
+    } catch (err) {
+      setStatusNotice({ level: 'error', text: err instanceof Error ? err.message : String(err) });
+    }
+  };
+
+  // Invalidate any pending folder-conflict banner if analysis, profile, or edits change while it is open
+  useEffect(() => {
+    setPendingFolderSave(null);
+  }, [analysis, partEdits, profile]);
+
+  const fileExistsInDir = async (dirHandle: BrowserDirectoryHandle, name: string): Promise<boolean> => {
+    try {
+      await dirHandle.getFileHandle(name, { create: false });
+      return true;
+    } catch {
+      return false;
+    }
+  };
+
+  const resolveUniqueDiskName = async (
+    dirHandle: BrowserDirectoryHandle,
+    desiredName: string,
+    claimedLower: Set<string>,
+    conflictMode: 'overwrite' | 'rename',
+  ): Promise<string> => {
+    if (conflictMode === 'overwrite') {
+      claimedLower.add(desiredName.toLowerCase());
+      return desiredName;
+    }
+    let candidate = desiredName;
+    if (!claimedLower.has(candidate.toLowerCase()) && !(await fileExistsInDir(dirHandle, candidate))) {
+      claimedLower.add(candidate.toLowerCase());
+      return candidate;
+    }
+    const dotIdx = desiredName.lastIndexOf('.');
+    const stem = dotIdx > 0 ? desiredName.slice(0, dotIdx) : desiredName;
+    const ext = dotIdx > 0 ? desiredName.slice(dotIdx) : '';
+    for (let suffix = 2; suffix <= 999; suffix++) {
+      candidate = `${stem}_${suffix}${ext}`;
+      if (!claimedLower.has(candidate.toLowerCase()) && !(await fileExistsInDir(dirHandle, candidate))) {
+        claimedLower.add(candidate.toLowerCase());
+        return candidate;
+      }
+    }
+    throw new Error(`All auto-rename slots (${stem}_2.._999${ext}) already exist in folder`);
+  };
+
+  const writeFilesToFolder = async (
+    dirHandle: BrowserDirectoryHandle,
+    batch: SplitBatchExportOutput,
+    enabledSnapshot: ResolvedSplitPartForExport[],
+    conflictMode: 'overwrite' | 'rename',
+  ) => {
+    setPendingFolderSave(null);
+    let written = 0;
+    let renamed = 0;
+    const failed: string[] = [];
+    const claimedLower = new Set<string>();
+    const writtenArtifacts: typeof batch.artifacts = [];
+    const writtenEnabled: ResolvedSplitPartForExport[] = [];
+    const writtenPartNames: string[] = [];
+
+    // 1. Write part files first, tracking ONLY successfully written parts for BOM/Manifest sidecars
+    for (let i = 0; i < batch.artifacts.length; i++) {
+      const art = batch.artifacts[i];
+      const origName = art.serialized.fileName;
+      try {
+        const targetName = await resolveUniqueDiskName(dirHandle, origName, claimedLower, conflictMode);
+        if (targetName !== origName) renamed++;
+        const fh = await dirHandle.getFileHandle(targetName, { create: true });
+        const ws = await fh.createWritable();
+        await ws.write(art.serialized.bytes);
+        await ws.close();
+        writtenArtifacts.push(art);
+        writtenEnabled.push(enabledSnapshot[i]);
+        writtenPartNames.push(targetName);
+        written++;
+      } catch (err) {
+        failed.push(`${origName}: ${err instanceof Error ? err.message : String(err)}`);
+      }
+    }
+
+    // 2. Rebuild BOM CSV & Manifest JSON ONLY from successfully written parts so sidecars NEVER point to old or missing files!
+    const sidecarFiles: Array<{ fileName: string; bytes: Uint8Array }> = [];
+    if (writtenArtifacts.length > 0) {
+      const sidecars = buildSplitBomAndManifest(workingDoc, profile, writtenArtifacts, writtenEnabled, writtenPartNames);
+      const encoder = new TextEncoder();
+      if (sidecars.bomCsv) {
+        sidecarFiles.push({ fileName: sidecars.bomCsv.fileName, bytes: encoder.encode(sidecars.bomCsv.content) });
+      }
+      if (sidecars.manifestJson) {
+        sidecarFiles.push({
+          fileName: sidecars.manifestJson.fileName,
+          bytes: encoder.encode(sidecars.manifestJson.content),
+        });
+      }
+    }
+
+    for (const sc of sidecarFiles) {
+      try {
+        const targetName = await resolveUniqueDiskName(dirHandle, sc.fileName, claimedLower, conflictMode);
+        if (targetName !== sc.fileName) renamed++;
+        const fh = await dirHandle.getFileHandle(targetName, { create: true });
+        const ws = await fh.createWritable();
+        await ws.write(sc.bytes);
+        await ws.close();
+        written++;
+      } catch (err) {
+        failed.push(`${sc.fileName}: ${err instanceof Error ? err.message : String(err)}`);
+      }
+    }
+
+    const expectedSidecars = (profile.includeBomCsv ? 1 : 0) + (profile.includeManifestJson ? 1 : 0);
+    const totalExpected = batch.artifacts.length + (writtenArtifacts.length > 0 ? expectedSidecars : 0);
+    onLog([
+      `SPLITPARTS: Saved ${written}/${totalExpected} file(s) to folder "${dirHandle.name || 'selected folder'}"${renamed > 0 ? ` (${renamed} auto-renamed to preserve existing files)` : ''}.`,
+      ...failed.slice(0, 3).map((e) => `Folder save error: ${e}`),
+    ]);
+    setStatusNotice({
+      level: failed.length > 0 ? 'warn' : 'info',
+      text:
+        failed.length > 0
+          ? da
+            ? `Gemte ${written}/${totalExpected} filer (${failed.length} fejlede).`
+            : `Saved ${written}/${totalExpected} files (${failed.length} failed).`
+          : da
+            ? `Gemte ${written} filer direkte i mappen "${dirHandle.name || ''}"${renamed > 0 ? ` (${renamed} omdøbt for at bevare eksisterende filer)` : ''}.`
+            : `Saved ${written} files directly to folder "${dirHandle.name || ''}"${renamed > 0 ? ` (${renamed} auto-renamed to preserve existing files)` : ''}.`,
+    });
+  };
+
+  const handleSaveToFolder = async () => {
+    if (enabledParts.length === 0) return;
+    const picker = (
+      window as unknown as {
+        showDirectoryPicker?: (opts?: { mode?: 'read' | 'readwrite' }) => Promise<BrowserDirectoryHandle>;
+      }
+    ).showDirectoryPicker;
+    if (typeof picker !== 'function') {
+      handleExportZip();
+      return;
+    }
+    try {
+      const dirHandle = await picker({ mode: 'readwrite' });
+      const batch = buildSplitPartsExportBatch(workingDoc, analysis, profile, partEdits, { skipZip: true });
+      const enabledSnapshot = [...enabledParts];
+      const plannedNames = [
+        ...batch.artifacts.map((a) => a.serialized.fileName),
+        ...(batch.bomCsv ? [batch.bomCsv.fileName] : []),
+        ...(batch.manifestJson ? [batch.manifestJson.fileName] : []),
+      ];
+
+      // Pre-check for existing files in the destination folder so source or prior drawings are NEVER silently overwritten!
+      const existingNames: string[] = [];
+      for (const name of plannedNames) {
+        if (await fileExistsInDir(dirHandle, name)) {
+          existingNames.push(name);
+        }
+      }
+      if (existingNames.length > 0) {
+        setPendingFolderSave({ dirHandle, batch, enabledSnapshot, existingNames });
+        return;
+      }
+
+      await writeFilesToFolder(dirHandle, batch, enabledSnapshot, 'overwrite');
+    } catch (err) {
+      if ((err as { name?: string })?.name === 'AbortError') return;
+      setStatusNotice({ level: 'error', text: err instanceof Error ? err.message : String(err) });
+    }
+  };
+
+  const handleOpenInTabs = () => {
+    if (enabledParts.length === 0) return;
+    const maxTabs = 20;
+    const slice = enabledParts.slice(0, maxTabs);
+    const docs = slice.map((item) => ({
+      doc: buildSplitPartDocument(workingDoc, item, profile),
+      fileName: item.fileName,
+    }));
+    onOpenDocsAsTabs(docs);
+    onLog([
+      `SPLITPARTS: Opened ${docs.length} split part(s) as Desk2D tabs${enabledParts.length > maxTabs ? ` (capped at ${maxTabs}; use Export ZIP for all ${enabledParts.length})` : ''}.`,
+    ]);
+    onClose();
+  };
+
+  // Lightweight O(N) preview of active drawing cleanup targets before applying
+  const cleanupPreview = useMemo(() => {
+    if (activeExtDoc || enabledParts.length === 0) {
+      return {
+        affectedTextCount: 0,
+        skippedLockedCount: 0,
+        blockedByPropertyLimit: false,
+        propertyLimitReason: undefined as 'count' | 'length' | undefined,
+      };
+    }
+    return countSplitCleanupTargets(workingDoc, resolvedParts, Boolean(analysis.scopedSelection));
+  }, [activeExtDoc, analysis.scopedSelection, enabledParts.length, resolvedParts, workingDoc]);
+
+  const handleConfirmCleanActiveDoc = () => {
+    if (activeExtDoc) return;
+    const res = applySplitTextCleanupToDocument(workingDoc, analysis, profile, partEdits);
+    setConfirmCleanPending(false);
+    if (res.blockedByPropertyLimit) {
+      setStatusNotice({
+        level: 'error',
+        text:
+          res.propertyLimitReason === 'length'
+            ? da
+              ? 'Rensning blokeret: En eller flere brugerdefinerede egenskaber overskrider længdegrænsen (256 tegn pr. nøgle / 16 KB pr. værdi) — forkort nøglen, teksten eller skabelonen først.'
+              : 'Cleanup blocked: One or more custom properties exceed the length limit (256-char key / 16 KB value) — shorten the key, text, or template first.'
+            : da
+              ? 'Rensning blokeret: Tegningen vil overskride grænsen på 256 brugerdefinerede egenskaber — slet overflødige egenskaber først for at undgå datatab.'
+              : 'Cleanup blocked: Drawing would exceed the 256 custom property limit — remove unused properties first so no text metadata is lost.',
+      });
+      return;
+    }
+    if (res.affectedTextCount === 0) {
+      setStatusNotice({
+        level: 'warn',
+        text:
+          res.skippedLockedCount > 0
+            ? da
+              ? `Ingen tekster ændret (${res.skippedLockedCount} ligger på låste lag).`
+              : `No texts modified (${res.skippedLockedCount} are on locked layers).`
+            : da
+              ? 'Ingen matchede tekster at slette eller flytte med den valgte teksthandling.'
+              : 'No matched text entities to delete or move under the current text action.',
+      });
+      return;
+    }
+
+    // Freeze current resolved metadata (including raw/remainder) AND frame classifications BEFORE source texts are removed,
+    // so exporting a ZIP immediately after cleaning NEVER loses parsed metadata or flips border-frame classification!
+    const frozenEdits: Record<string, SplitPartUserEdit> = { ...partEdits };
+    for (const r of resolvedParts) {
+      frozenEdits[r.part.id] = {
+        ...(frozenEdits[r.part.id] ?? {}),
+        enabled: r.enabled,
+        partName: r.partName,
+        material: r.material,
+        thickness: r.thickness,
+        quantity: r.quantity,
+        rawCombinedOverride: frozenEdits[r.part.id]?.rawCombinedOverride ?? r.part.parsed.rawCombined,
+        remainderOverride: frozenEdits[r.part.id]?.remainderOverride ?? r.part.parsed.remainder,
+      };
+    }
+    const frozenFrameOverrides: Record<string, boolean> = { ...(overrides.frameIgnoreOverrides ?? {}) };
+    for (const fr of analysis.frames) {
+      frozenFrameOverrides[fr.id] = fr.ignored;
+    }
+
+    const wasCleanBeforeFreeze = !hasUnsavedOverrides;
+
+    onApplyCleanupToActiveDoc(
+      () => res.doc,
+      `SPLITPARTS: Cleaned ${res.affectedTextCount} matched text object(s) (${profile.textAction})${res.skippedLockedCount > 0 ? `, skipped ${res.skippedLockedCount} on locked layers` : ''}.`,
+      (applied) => {
+        if (applied) {
+          if (wasCleanBeforeFreeze) setAutoFrozenOnly(true);
+          setPartEdits(frozenEdits);
+          if (analysis.frames.length > 0) {
+            setOverrides((prev) => ({
+              ...prev,
+              frameIgnoreOverrides: {
+                ...frozenFrameOverrides,
+                ...(prev.frameIgnoreOverrides ?? {}),
+              },
+            }));
+          }
+          setStatusNotice({
+            level: res.skippedLockedCount > 0 ? 'warn' : 'info',
+            text: da
+              ? `Rensede ${res.affectedTextCount} tekstobjekter i den aktive tegning${res.skippedLockedCount > 0 ? ` (${res.skippedLockedCount} sprunget over på låste lag)` : ''} — metadata bevaret (Ctrl+Z fortryder).`
+              : `Cleaned ${res.affectedTextCount} text object(s) in active drawing${res.skippedLockedCount > 0 ? ` (${res.skippedLockedCount} skipped on locked layers)` : ''} — metadata preserved (Ctrl+Z to undo).`,
+          });
+        } else {
+          setStatusNotice({
+            level: 'error',
+            text: da
+              ? 'Rensning afbrudt: Skift til Model Space uden aktiv Trace først.'
+              : 'Cleanup blocked: Switch to Model Space with no active Trace overlay first.',
+          });
+        }
+      },
+    );
+  };
+
+  const partIndexById = useMemo(() => {
+    const m = new Map<string, number>();
+    analysis.parts.forEach((p, idx) => m.set(p.id, idx));
+    return m;
+  }, [analysis.parts]);
+
+  // Live preview of freeFieldTemplate on Part #1 for Tab 3 (honors frozen raw/remainder after cleanup)
+  const freeFieldPreview = useMemo(() => {
+    const sample = resolvedParts[0];
+    if (!sample) return '';
+    const sampleEdit = partEdits[sample.part.id];
+    return renderSplitTemplate(profile.freeFieldTemplate || '{raw}', {
+      part: sample.partName,
+      index: sample.part.index,
+      material: sample.material,
+      thickness: sample.thickness,
+      qty: sample.quantity,
+      raw: sampleEdit?.rawCombinedOverride ?? sample.part.parsed.rawCombined,
+      remainder: sampleEdit?.remainderOverride ?? sample.part.parsed.remainder,
+      source: workingDoc.name,
+      width: sample.part.width,
+      height: sample.part.height,
+    });
+  }, [partEdits, profile.freeFieldTemplate, resolvedParts, workingDoc.name]);
+
+  // Live parser sample preview for Tab 2 (first part that has matched text)
+  const sampleParsedPart = useMemo(
+    () => analysis.parts.find((p) => p.parsed.rawCombined.length > 0) ?? analysis.parts[0] ?? null,
+    [analysis.parts],
+  );
+
+  const isCustomProfileSelected = customProfiles.some((p) => p.id === selectedProfileId);
+
+  const dwgFooterAlert: 'none' | 'loss-risk' | 'props-omitted' = useMemo(() => {
+    if (profile.exportFormat !== 'dwg' || profile.includeBomCsv || profile.includeManifestJson) return 'none';
+    const hasMoveToProp =
+      enabledParts.some((r) => r.textAction === 'move-to-property') ||
+      (enabledParts.length === 0 && profile.textAction === 'move-to-property');
+    if (hasMoveToProp) return 'loss-risk';
+    const hasOtherCustomProps =
+      enabledParts.some((r) => r.textAction !== 'delete-only' && Object.keys(r.customProperties).length > 0) ||
+      (enabledParts.length === 0 && profile.textAction !== 'delete-only');
+    return hasOtherCustomProps ? 'props-omitted' : 'none';
+  }, [enabledParts, profile.exportFormat, profile.includeBomCsv, profile.includeManifestJson, profile.textAction]);
+
+  return (
+    <div
+      className="modal-backdrop"
+      data-testid="split-parts-dialog"
+      onMouseDown={(e) => {
+        if (e.target === e.currentTarget) requestClose(false);
+      }}
+    >
+      <div
+        ref={cardRef}
+        tabIndex={-1}
+        className={`modal-card modal-split-parts${isDragOver ? ' is-drag-over' : ''}`}
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="split-parts-dialog-title"
+        onDragEnter={(e) => {
+          if (!hasFileDragPayload(e.dataTransfer)) return;
+          e.preventDefault();
+          e.stopPropagation();
+          dragDepthRef.current += 1;
+          setIsDragOver(true);
+        }}
+        onDragOver={(e) => {
+          if (!hasFileDragPayload(e.dataTransfer)) return;
+          e.preventDefault();
+          e.stopPropagation();
+          if (e.dataTransfer) e.dataTransfer.dropEffect = 'copy';
+        }}
+        onDragLeave={(e) => {
+          e.preventDefault();
+          e.stopPropagation();
+          dragDepthRef.current = Math.max(0, dragDepthRef.current - 1);
+          if (dragDepthRef.current === 0) setIsDragOver(false);
+        }}
+        onDrop={(e) => {
+          e.preventDefault();
+          e.stopPropagation();
+          dragDepthRef.current = 0;
+          setIsDragOver(false);
+          const dropped = extractDroppedFiles(e.dataTransfer);
+          if (dropped.files.length > 0) void loadExternalFiles(dropped.files);
+        }}
+      >
+        {/* Hidden file inputs */}
+        <input
+          ref={fileInputRef}
+          type="file"
+          multiple
+          accept={NESTING_FILE_ACCEPT}
+          style={{ display: 'none' }}
+          onChange={(e) => {
+            const list = e.target.files ? Array.from(e.target.files) : [];
+            e.target.value = '';
+            if (list.length > 0) void loadExternalFiles(list);
+          }}
+        />
+        <input
+          ref={profileImportRef}
+          type="file"
+          accept=".json,application/json"
+          style={{ display: 'none' }}
+          onChange={(e) => {
+            const f = e.target.files?.[0];
+            e.target.value = '';
+            if (f) void handleImportProfileJson(f);
+          }}
+        />
+
+        {/* Header */}
+        <div className="modal-header split-header">
+          <div className="split-header-left">
+            <h3 id="split-parts-dialog-title">
+              {da ? 'Opdel Emner til Filer (SPLITPARTS)' : 'Split Multi-Part Drawing (SPLITPARTS)'}
+            </h3>
+            <div className="split-header-pills">
+              <span className="split-pill accent" data-testid="split-part-count-pill">
+                {analysis.parts.length} {da ? (analysis.parts.length === 1 ? 'emne' : 'emner') : (analysis.parts.length === 1 ? 'part' : 'parts')}
+              </span>
+              <span className="split-pill">
+                {analysis.texts.length - unassignedTexts.length}/{analysis.texts.length} {da ? 'tekster matchet' : 'texts matched'}
+              </span>
+              {analysis.frames.length > 0 && (
+                <span className="split-pill warn">
+                  {analysis.frames.length} {da ? (analysis.frames.length === 1 ? 'ramme fundet' : 'rammer fundet') : (analysis.frames.length === 1 ? 'border frame' : 'border frames')}
+                </span>
+              )}
+            </div>
+          </div>
+
+          <div className="split-header-actions">
+            <label className="split-profile-picker" title={da ? 'Vælg kundeprofil' : 'Select customer profile'}>
+              <span>
+                {da ? 'Profil:' : 'Profile:'}
+                {isProfileModified ? ' *' : ''}
+              </span>
+              <select
+                data-testid="split-profile-select"
+                value={selectedProfileId}
+                onChange={(e) => handleSelectProfile(e.target.value)}
+              >
+                <optgroup label={da ? 'Indbyggede profiler' : 'Built-in Profiles'}>
+                  {BUILTIN_SPLIT_PROFILES.map((p) => (
+                    <option key={p.id} value={p.id}>
+                      {da ? BUILTIN_PROFILE_DA[p.id] ?? p.name : p.name}
+                    </option>
+                  ))}
+                </optgroup>
+                {customProfiles.length > 0 && (
+                  <optgroup label={da ? 'Gemte kundeprofiler' : 'Saved Customer Profiles'}>
+                    {customProfiles.map((p) => (
+                      <option key={p.id} value={p.id}>{p.name}</option>
+                    ))}
+                  </optgroup>
+                )}
+              </select>
+            </label>
+            <button
+              type="button"
+              className="mini-btn"
+              onClick={() => fileInputRef.current?.click()}
+              title={da ? `Indlæs kunde-CAD-fil (${NESTING_SUPPORTED_EXT_LABEL})` : `Load customer CAD file (${NESTING_SUPPORTED_EXT_LABEL})`}
+            >
+              + {da ? 'Indlæs fil…' : 'Load File…'}
+            </button>
+            <button type="button" className="dock-close" onClick={() => requestClose(false)} aria-label={da ? 'Luk' : 'Close'}>
+              ✕
+            </button>
+          </div>
+        </div>
+
+        {/* Unsaved Close Confirmation Banner */}
+        {confirmClosePending && (
+          <div className="split-confirm-bar" role="alert">
+            <span>
+              {da
+                ? 'Du har ugemte sammenlægninger eller rettelser i Split Parts. Vil du lukke og kassere dem?'
+                : 'You have manual merges, text reassignments, or edits in Split Parts. Discard and close?'}
+            </span>
+            <div style={{ display: 'flex', gap: 6 }}>
+              <button type="button" className="mini-btn" onClick={() => setConfirmClosePending(false)}>
+                {da ? 'Bliv her' : 'Keep Editing'}
+              </button>
+              <button type="button" className="btn-danger" onClick={() => onClose()}>
+                {da ? 'Kassér & luk' : 'Discard & Close'}
+              </button>
+            </div>
+          </div>
+        )}
+
+        {/* Active Drawing Cleanup Confirmation Banner */}
+        {confirmCleanPending && (
+          <div className="split-confirm-bar" role="alert">
+            <span>
+              {(() => {
+                const hasMove = enabledParts.some((r) => r.textAction === 'move-to-layer');
+                const hasDelete = enabledParts.some(
+                  (r) => r.textAction === 'delete-only' || r.textAction === 'move-to-property',
+                );
+                const verbDa =
+                  hasMove && hasDelete
+                    ? `slettet eller flyttet til "${profile.targetTextLayer}"`
+                    : hasMove
+                      ? `flyttet til "${profile.targetTextLayer}"`
+                      : 'slettet';
+                const verbEn =
+                  hasMove && hasDelete
+                    ? `deleted or moved to "${profile.targetTextLayer}"`
+                    : hasMove
+                      ? `moved to "${profile.targetTextLayer}"`
+                      : 'deleted';
+                return da
+                  ? `Rens aktiv tegning: ${cleanupPreview.affectedTextCount} tekst(er) vil blive ${verbDa}${cleanupPreview.skippedLockedCount > 0 ? ` (${cleanupPreview.skippedLockedCount} på låste lag bevares)` : ''}. Eksport-metadata bevares i studiet, og Ctrl+Z fortryder.`
+                  : `Clean Active Drawing: ${cleanupPreview.affectedTextCount} text(s) will be ${verbEn}${cleanupPreview.skippedLockedCount > 0 ? ` (${cleanupPreview.skippedLockedCount} on locked layers kept)` : ''}. Export metadata stays preserved in the studio, and Ctrl+Z undoes.`;
+              })()}
+            </span>
+            <div style={{ display: 'flex', gap: 6 }}>
+              <button type="button" className="mini-btn" onClick={() => setConfirmCleanPending(false)}>
+                {da ? 'Annuller' : 'Cancel'}
+              </button>
+              <button
+                type="button"
+                className="btn-primary"
+                data-testid="split-confirm-clean-btn"
+                onClick={handleConfirmCleanActiveDoc}
+              >
+                {da ? 'Bekræft rensning' : 'Confirm Cleanup'}
+              </button>
+            </div>
+          </div>
+        )}
+
+        {/* Folder Save Overwrite Protection Banner */}
+        {pendingFolderSave && (
+          <div className="split-confirm-bar" role="alert" data-testid="split-folder-conflict-bar">
+            <span>
+              {da
+                ? `${pendingFolderSave.existingNames.length} fil(er) findes allerede i "${pendingFolderSave.dirHandle.name || 'mappen'}" (${pendingFolderSave.existingNames.slice(0, 3).join(', ')}${pendingFolderSave.existingNames.length > 3 ? ', …' : ''}). Vil du omdøbe nye filer automatisk eller overskrive?`
+                : `${pendingFolderSave.existingNames.length} file(s) already exist in "${pendingFolderSave.dirHandle.name || 'selected folder'}" (${pendingFolderSave.existingNames.slice(0, 3).join(', ')}${pendingFolderSave.existingNames.length > 3 ? ', …' : ''}). Auto-rename new files or overwrite existing?`}
+            </span>
+            <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
+              <button type="button" className="mini-btn" onClick={() => setPendingFolderSave(null)}>
+                {da ? 'Annuller' : 'Cancel'}
+              </button>
+              <button
+                type="button"
+                className="btn-danger"
+                onClick={() =>
+                  void writeFilesToFolder(
+                    pendingFolderSave.dirHandle,
+                    pendingFolderSave.batch,
+                    pendingFolderSave.enabledSnapshot,
+                    'overwrite',
+                  )
+                }
+              >
+                {da ? 'Overskriv eksisterende' : 'Overwrite Existing'}
+              </button>
+              <button
+                type="button"
+                className="btn-primary"
+                onClick={() =>
+                  void writeFilesToFolder(
+                    pendingFolderSave.dirHandle,
+                    pendingFolderSave.batch,
+                    pendingFolderSave.enabledSnapshot,
+                    'rename',
+                  )
+                }
+              >
+                {da ? 'Behold eksisterende (omdøb _2)' : 'Keep Existing (Auto-rename _2)'}
+              </button>
+            </div>
+          </div>
+        )}
+
+        {/* Source Selector & Notice Strip */}
+        {(externalDocs.length > 0 || selectedIds.size > 0 || statusNotice || analysis.regexWarnings.length > 0 || analysis.skippedLooseGeoCount > 0 || cleanupPreview.blockedByPropertyLimit) && (
+          <div className="split-subbar">
+            <div className="split-source-chips">
+              <button
+                type="button"
+                className={`mini-btn${activeSourceId === 'active-all' ? ' accent' : ''}`}
+                onClick={() => switchSource('active-all')}
+              >
+                {da ? `Aktiv tegning (${doc.name})` : `Active Drawing (${doc.name})`}
+              </button>
+              {selectedIds.size > 0 && (
+                <button
+                  type="button"
+                  className={`mini-btn${activeSourceId === 'active-selection' ? ' accent' : ''}`}
+                  onClick={() => switchSource('active-selection')}
+                >
+                  {da ? `Markering (${selectedIds.size})` : `Selection (${selectedIds.size})`}
+                </button>
+              )}
+              {externalDocs.map((ext) => (
+                <span key={ext.id} className="split-ext-chip">
+                  <button
+                    type="button"
+                    className={`mini-btn${activeSourceId === ext.id ? ' accent' : ''}`}
+                    onClick={() => switchSource(ext.id)}
+                  >
+                    {ext.fileName}
+                  </button>
+                  <button
+                    type="button"
+                    className="split-chip-x"
+                    aria-label={`${da ? 'Fjern' : 'Remove'} ${ext.fileName}`}
+                    onClick={() => {
+                      setExternalDocs((prev) => prev.filter((x) => x.id !== ext.id));
+                      if (activeSourceId === ext.id) switchSource('active-all');
+                    }}
+                  >
+                    ×
+                  </button>
+                </span>
+              ))}
+            </div>
+            {analysis.skippedLooseGeoCount > 0 && (
+              <div className="split-notice warn">
+                <span>
+                  {da
+                    ? `${analysis.skippedLooseGeoCount} løse objekter uden for blokke udeladt.`
+                    : `${analysis.skippedLooseGeoCount} loose non-block entities omitted.`}
+                </span>
+                <button
+                  type="button"
+                  className="mini-btn"
+                  onClick={() => updateProfile({ detectionMode: 'contours-and-proximity', resolveBlocks: true })}
+                >
+                  {da ? 'Skift til Auto' : 'Switch to Auto'}
+                </button>
+              </div>
+            )}
+            {statusNotice && (
+              <div className={`split-notice ${statusNotice.level}`} role="status">
+                <span>{statusNotice.text}</span>
+                <button type="button" onClick={() => setStatusNotice(null)} aria-label={da ? 'Luk besked' : 'Dismiss'}>×</button>
+              </div>
+            )}
+            {cleanupPreview.blockedByPropertyLimit && (
+              <div className="split-notice warn" role="alert">
+                {cleanupPreview.propertyLimitReason === 'length'
+                  ? da
+                    ? 'Rens aktiv tegning er blokeret: En eller flere brugerdefinerede egenskaber overskrider længdegrænsen (256 tegn pr. nøgle / 16 KB pr. værdi).'
+                    : 'Clean Active Drawing blocked: One or more custom properties exceed the length limit (256-char key / 16 KB value).'
+                  : da
+                    ? 'Rens aktiv tegning er blokeret: Tegningen vil overskride grænsen på 256 brugerdefinerede egenskaber.'
+                    : 'Clean Active Drawing blocked: Drawing would exceed the 256 custom property limit.'}
+              </div>
+            )}
+            {analysis.regexWarnings.length > 0 && (
+              <div className="split-notice warn" role="alert">
+                {analysis.regexWarnings.join(' · ')}
+              </div>
+            )}
+          </div>
+        )}
+
+        {/* Main 2-Column Body */}
+        <div className="modal-body split-body">
+          {/* LEFT PANE: Interactive Visual Drawing Map */}
+          <div className="split-map-pane">
+            <div className="split-map-toolbar">
+              <div className="split-map-tools-left">
+                <button type="button" className="mini-btn" onClick={() => setMapZoom((z) => Math.min(24, z * 1.25))} title={da ? 'Zoom ind' : 'Zoom In'}>+</button>
+                <button type="button" className="mini-btn" onClick={() => setMapZoom((z) => Math.max(0.25, z / 1.25))} title={da ? 'Zoom ud' : 'Zoom Out'}>−</button>
+                <button type="button" className="mini-btn" onClick={() => { setMapZoom(1); setMapPan({ x: 0, y: 0 }); }} title={da ? 'Tilpas visning' : 'Fit All'}>
+                  {da ? 'Tilpas' : 'Fit'}
+                </button>
+                <label className="split-inline-check">
+                  <input
+                    type="checkbox"
+                    checked={showTextLinks}
+                    onChange={(e) => setShowTextLinks(e.target.checked)}
+                  />
+                  <span>{da ? 'Tekst-koblinger' : 'Text links'}</span>
+                </label>
+              </div>
+              <div className="split-map-tools-right">
+                <button
+                  type="button"
+                  className="mini-btn"
+                  data-testid="split-merge-btn"
+                  disabled={selectedPartIds.size < 2}
+                  onClick={handleMergeSelected}
+                  title={da ? 'Vælg 2+ emner (Ctrl/Shift-klik eller "Vælg"-knap) for at samle dem i én fil' : 'Select 2+ parts (Ctrl/Shift-click or Select button) to merge them into 1 file'}
+                >
+                  {da ? `Saml (${selectedPartIds.size})` : `Merge (${selectedPartIds.size})`}
+                </button>
+                {canUnmergeSelected && (
+                  <button type="button" className="mini-btn" onClick={handleUnmergeSelected}>
+                    {da ? 'Opdel gruppe' : 'Unmerge'}
+                  </button>
+                )}
+              </div>
+            </div>
+
+            {reassigningTextId && (
+              <div className="split-reassign-banner" data-testid="split-reassign-banner">
+                <span>
+                  {da
+                    ? `Klik på et emne på kortet for at tilknytte teksten "${textById.get(reassigningTextId)?.cleanText.slice(0, 42) ?? ''}"`
+                    : `Click any part on the map to assign text "${textById.get(reassigningTextId)?.cleanText.slice(0, 42) ?? ''}"`}
+                </span>
+                <div style={{ display: 'flex', gap: 6 }}>
+                  <button
+                    type="button"
+                    className="mini-btn"
+                    onClick={() => handleAssignText(reassigningTextId, null)}
+                  >
+                    {da ? 'Fjern kobling' : 'Unassign'}
+                  </button>
+                  <button type="button" className="mini-btn" onClick={() => setReassigningTextId(null)}>
+                    {da ? 'Annuller' : 'Cancel'}
+                  </button>
+                </div>
+              </div>
+            )}
+
+            <div
+              ref={mapCanvasRef}
+              className="split-map-canvas"
+              onMouseDown={(e) => {
+                const onBackground = e.target === e.currentTarget || (e.target as Element).tagName.toLowerCase() === 'svg';
+                if (e.button === 1 || (e.button === 0 && (e.altKey || onBackground))) {
+                  e.preventDefault();
+                  panDragRef.current = { startX: e.clientX, startY: e.clientY, origX: mapPan.x, origY: mapPan.y };
+                }
+              }}
+              onMouseMove={(e) => {
+                if (!panDragRef.current) return;
+                const rect = (e.currentTarget as HTMLDivElement).getBoundingClientRect();
+                const dx = ((e.clientX - panDragRef.current.startX) / Math.max(1, rect.width)) * mapGeometry.vw;
+                const dy = ((e.clientY - panDragRef.current.startY) / Math.max(1, rect.height)) * mapGeometry.vh;
+                setMapPan({ x: panDragRef.current.origX + dx, y: panDragRef.current.origY + dy });
+              }}
+              onMouseUp={() => {
+                panDragRef.current = null;
+              }}
+              onMouseLeave={() => {
+                panDragRef.current = null;
+              }}
+            >
+              {analysis.parts.length === 0 ? (
+                <div className="split-empty-map" data-testid="split-empty-state">
+                  <div className="split-empty-icon">⬡</div>
+                  <h4>{da ? 'Ingen emner fundet endnu' : 'No parts detected yet'}</h4>
+                  <p>
+                    {activeSourceId === 'active-selection'
+                      ? da
+                        ? 'Din markering indeholder ingen geometri-emner. Skift til hele den aktive tegning, eller indlæs en ekstern fil.'
+                        : 'Your selection contains no part geometry. Switch to the whole active drawing or load an external CAD file.'
+                      : da
+                        ? 'Træk en DXF/DWG/F2D/SVG-fil med flere emner hertil, eller tilpas lagfilter og gruppering under fanen "Detektion & Kunderegler".'
+                        : 'Drop a multi-part DXF/DWG/F2D/SVG customer file here, or adjust layer filters & grouping under "Detection & Rules".'}
+                  </p>
+                  <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', justifyContent: 'center' }}>
+                    {activeSourceId === 'active-selection' && (
+                      <button
+                        type="button"
+                        className="btn-primary"
+                        onClick={() => switchSource('active-all')}
+                      >
+                        {da ? 'Analysér hele tegningen' : 'Analyze Whole Drawing'}
+                      </button>
+                    )}
+                    <button
+                      type="button"
+                      className={activeSourceId === 'active-selection' ? 'btn-secondary' : 'btn-primary'}
+                      onClick={() => fileInputRef.current?.click()}
+                    >
+                      {da ? 'Indlæs CAD-fil(er)…' : 'Load CAD File(s)…'}
+                    </button>
+                  </div>
+                </div>
+              ) : (
+                <svg
+                  className="split-map-svg"
+                  viewBox={mapGeometry.viewBox}
+                  preserveAspectRatio="xMidYMid meet"
+                  role="img"
+                  aria-label={da ? 'Interaktivt kort over fundne emner og tekster' : 'Interactive map of detected parts and texts'}
+                >
+                  {/* Enclosing border frames */}
+                  {analysis.frames.map((frame) => (
+                    <g key={frame.id} className="split-svg-frame">
+                      <title>{formatFrameReason(frame, da)}</title>
+                      <rect
+                        x={frame.bbox.minX}
+                        y={-frame.bbox.maxY}
+                        width={Math.max(1e-3, frame.bbox.maxX - frame.bbox.minX)}
+                        height={Math.max(1e-3, frame.bbox.maxY - frame.bbox.minY)}
+                        fill="none"
+                        stroke={frame.ignored ? '#64748b' : partPalette[0]}
+                        strokeWidth={mapGeometry.strokeUnit * 1.1}
+                        strokeDasharray={`${mapGeometry.strokeUnit * 4} ${mapGeometry.strokeUnit * 3}`}
+                      />
+                    </g>
+                  ))}
+
+                  {/* Parts */}
+                  {resolvedParts.map((item, idx) => {
+                    const color = partPalette[idx % partPalette.length];
+                    const isSel = selectedPartIds.has(item.part.id);
+                    const b = item.part.bbox;
+                    const cx = (b.minX + b.maxX) / 2;
+                    const cy = -(b.minY + b.maxY) / 2;
+                    return (
+                      <g
+                        key={item.part.id}
+                        tabIndex={0}
+                        role="button"
+                        aria-label={`${da ? 'Emne' : 'Part'} #${item.part.index}: ${item.partName}`}
+                        aria-pressed={isSel}
+                        className={`split-svg-part${isSel ? ' selected' : ''}${!item.enabled ? ' disabled' : ''}`}
+                        style={{ cursor: reassigningTextId ? 'crosshair' : 'pointer' }}
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          if (reassigningTextId) {
+                            handleAssignText(reassigningTextId, item.part.id);
+                            return;
+                          }
+                          togglePartSelection(item.part.id, e.ctrlKey || e.metaKey || e.shiftKey, true);
+                        }}
+                        onKeyDown={(e) => {
+                          if (e.key === 'Enter' || e.key === ' ') {
+                            e.preventDefault();
+                            if (reassigningTextId) {
+                              handleAssignText(reassigningTextId, item.part.id);
+                            } else {
+                              togglePartSelection(item.part.id, e.ctrlKey || e.metaKey || e.shiftKey, true);
+                            }
+                          }
+                        }}
+                      >
+                        <title>
+                          {`#${item.part.index} ${item.partName} (${item.part.width.toFixed(1)}×${item.part.height.toFixed(1)} ${workingDoc.settings.units})`}
+                        </title>
+                        <rect
+                          x={b.minX}
+                          y={-b.maxY}
+                          width={Math.max(1e-3, b.maxX - b.minX)}
+                          height={Math.max(1e-3, b.maxY - b.minY)}
+                          fill={color}
+                          fillOpacity={isSel ? 0.2 : item.enabled ? 0.08 : 0.02}
+                          stroke={color}
+                          strokeOpacity={isSel ? 1 : item.enabled ? 0.5 : 0.22}
+                          strokeWidth={isSel ? mapGeometry.strokeUnit * 2.1 : mapGeometry.strokeUnit * 0.75}
+                          strokeDasharray={isSel ? undefined : `${mapGeometry.strokeUnit * 2} ${mapGeometry.strokeUnit * 2}`}
+                        />
+                        {item.part.previewPolylines.map((pl, pi) => {
+                          if (pl.length < 2) return null;
+                          const ptsAttr = pl.map((p) => `${p.x.toFixed(2)},${(-p.y).toFixed(2)}`).join(' ');
+                          return (
+                            <polyline
+                              key={pi}
+                              points={ptsAttr}
+                              fill="none"
+                              stroke={color}
+                              strokeOpacity={item.enabled ? 1 : 0.35}
+                              strokeWidth={isSel ? mapGeometry.strokeUnit * 2.1 : mapGeometry.strokeUnit * 1.35}
+                            />
+                          );
+                        })}
+                        {/* Numbered part badge */}
+                        <circle
+                          cx={cx}
+                          cy={cy}
+                          r={mapGeometry.fontUnit * 0.78}
+                          fill={isSel ? color : badgeBg}
+                          stroke={color}
+                          strokeWidth={mapGeometry.strokeUnit * 1.2}
+                        />
+                        <text
+                          x={cx}
+                          y={cy}
+                          textAnchor="middle"
+                          dominantBaseline="central"
+                          fill={isSel ? (isLightTheme ? '#ffffff' : '#0c0f13') : color}
+                          fontSize={mapGeometry.fontUnit * 0.72}
+                          fontWeight="700"
+                          fontFamily="monospace"
+                        >
+                          {item.part.index}
+                        </text>
+                      </g>
+                    );
+                  })}
+
+                  {/* Text links & clickable text markers */}
+                  {showTextLinks &&
+                    analysis.texts.map((t) => {
+                      const pIdx = t.assignedPartId ? partIndexById.get(t.assignedPartId) : undefined;
+                      const part = pIdx !== undefined ? analysis.parts[pIdx] : undefined;
+                      const color = pIdx !== undefined ? partPalette[pIdx % partPalette.length] : unassignedColor;
+                      const tx = t.anchor.x;
+                      const ty = -t.anchor.y;
+                      const isPickingThis = reassigningTextId === t.id;
+                      const pCx = part ? (part.bbox.minX + part.bbox.maxX) / 2 : tx;
+                      const pCy = part ? -(part.bbox.minY + part.bbox.maxY) / 2 : ty;
+                      const firstLine = t.cleanText.split('\n')[0];
+                      const previewShort = firstLine.length > 18 ? `${firstLine.slice(0, 17)}…` : firstLine;
+                      const pillW = Math.max(mapGeometry.fontUnit * 2.1, previewShort.length * mapGeometry.fontUnit * 0.38 + mapGeometry.fontUnit * 0.7);
+                      return (
+                        <g
+                          key={t.id}
+                          tabIndex={0}
+                          role="button"
+                          aria-label={`${da ? 'Tekst' : 'Text'}: ${t.cleanText}`}
+                          style={{ cursor: 'pointer' }}
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            setReassigningTextId((cur) => (cur === t.id ? null : t.id));
+                          }}
+                          onKeyDown={(e) => {
+                            if (e.key === 'Enter' || e.key === ' ') {
+                              e.preventDefault();
+                              setReassigningTextId((cur) => (cur === t.id ? null : t.id));
+                            }
+                          }}
+                        >
+                          <title>{t.cleanText}</title>
+                          {part && (
+                            <line
+                              x1={tx}
+                              y1={ty}
+                              x2={pCx}
+                              y2={pCy}
+                              stroke={color}
+                              strokeOpacity={0.75}
+                              strokeWidth={mapGeometry.strokeUnit * 0.95}
+                              strokeDasharray={`${mapGeometry.strokeUnit * 2.5} ${mapGeometry.strokeUnit * 2}`}
+                            />
+                          )}
+                          <rect
+                            x={tx - mapGeometry.fontUnit * 0.45}
+                            y={ty - mapGeometry.fontUnit * 0.48}
+                            width={pillW}
+                            height={mapGeometry.fontUnit * 0.98}
+                            rx={mapGeometry.fontUnit * 0.22}
+                            fill={isPickingThis ? unassignedColor : badgeBg}
+                            stroke={color}
+                            strokeWidth={mapGeometry.strokeUnit * (isPickingThis ? 1.8 : 1)}
+                          />
+                          <text
+                            x={tx - mapGeometry.fontUnit * 0.16}
+                            y={ty + mapGeometry.fontUnit * 0.03}
+                            dominantBaseline="central"
+                            fill={isPickingThis ? '#0c0f13' : color}
+                            fontSize={mapGeometry.fontUnit * 0.56}
+                            fontWeight="600"
+                            fontFamily="monospace"
+                          >
+                            {previewShort}
+                          </text>
+                        </g>
+                      );
+                    })}
+                </svg>
+              )}
+            </div>
+
+            {/* Frame toggles AND map interaction tip (both always visible!) */}
+            <div className="split-map-footer">
+              {analysis.frames.length > 0 && (
+                <div className="split-frame-bar" style={{ marginBottom: 4 }}>
+                  {analysis.frames.map((fr) => (
+                    <label key={fr.id} className="split-frame-chip">
+                      <input
+                        type="checkbox"
+                        checked={fr.ignored}
+                        onChange={(e) => {
+                          setAutoFrozenOnly(false);
+                          setOverrides((prev) => ({
+                            ...prev,
+                            frameIgnoreOverrides: {
+                              ...(prev.frameIgnoreOverrides ?? {}),
+                              [fr.id]: e.target.checked,
+                            },
+                          }));
+                        }}
+                      />
+                      <span>
+                        {fr.autoSuggested && !fr.ignored
+                          ? da ? 'Mulig yderramme (beholdt — afkryds for at ignorere)' : 'Possible border frame (kept — check to ignore)'
+                          : da ? 'Ignorér yderramme' : 'Ignore border frame'}{' '}
+                        ({formatFrameReason(fr, da)})
+                      </span>
+                    </label>
+                  ))}
+                </div>
+              )}
+              <span className="split-map-hint">
+                {da
+                  ? 'Tip: Rul for zoom · Træk baggrund for pan · Ctrl-klik 2+ emner for at samle · Klik på en tekstboks for at flytte den'
+                  : 'Tip: Scroll to zoom · Drag background to pan · Ctrl-click 2+ parts to merge · Click a text badge to reassign'}
+              </span>
+            </div>
+          </div>
+
+          {/* RIGHT PANE: Tabbed Workbench */}
+          <div className="split-work-pane">
+            <div className="split-tabs" role="tablist">
+              <button
+                type="button"
+                role="tab"
+                data-testid="split-tab-parts"
+                aria-selected={activeTab === 'parts'}
+                className={`split-tab-btn${activeTab === 'parts' ? ' active' : ''}`}
+                onClick={() => setActiveTab('parts')}
+              >
+                {da ? `1. Emner & Tekst (${analysis.parts.length})` : `1. Parts & Text (${analysis.parts.length})`}
+              </button>
+              <button
+                type="button"
+                role="tab"
+                data-testid="split-tab-rules"
+                aria-selected={activeTab === 'rules'}
+                className={`split-tab-btn${activeTab === 'rules' ? ' active' : ''}`}
+                onClick={() => setActiveTab('rules')}
+              >
+                {da ? '2. Detektion & Kunderegler' : '2. Detection & Rules'}
+              </button>
+              <button
+                type="button"
+                role="tab"
+                data-testid="split-tab-export"
+                aria-selected={activeTab === 'export'}
+                className={`split-tab-btn${activeTab === 'export' ? ' active' : ''}`}
+                onClick={() => setActiveTab('export')}
+              >
+                {da ? '3. Egenskaber & Eksport' : '3. Properties & Export'}
+              </button>
+            </div>
+
+            <div className="split-tab-content">
+              {/* TAB 1: PARTS & METADATA */}
+              {activeTab === 'parts' && (
+                <div className="split-parts-panel">
+                  <div className="split-quick-bar">
+                    <div className="split-quick-checks">
+                      <button
+                        type="button"
+                        className="mini-btn"
+                        onClick={() => {
+                          setAutoFrozenOnly(false);
+                          const next: Record<string, SplitPartUserEdit> = { ...partEdits };
+                          for (const p of analysis.parts) next[p.id] = { ...(next[p.id] ?? {}), enabled: true };
+                          setPartEdits(next);
+                        }}
+                      >
+                        {da ? 'Alle' : 'All'}
+                      </button>
+                      <button
+                        type="button"
+                        className="mini-btn"
+                        onClick={() => {
+                          setAutoFrozenOnly(false);
+                          const next: Record<string, SplitPartUserEdit> = { ...partEdits };
+                          for (const p of analysis.parts) next[p.id] = { ...(next[p.id] ?? {}), enabled: false };
+                          setPartEdits(next);
+                        }}
+                      >
+                        {da ? 'Ingen' : 'None'}
+                      </button>
+                      {hasUnsavedOverrides && (
+                        <button
+                          type="button"
+                          className="mini-btn"
+                          onClick={() => {
+                            setAutoFrozenOnly(false);
+                            setOverrides({});
+                            setPartEdits({});
+                            setSelectedPartIds(new Set());
+                            setConfirmClosePending(false);
+                          }}
+                          title={da ? 'Nulstil manuelle rettelser, sammenlægninger og tekstkoblinger' : 'Reset all manual edits, merges, and text reassignments'}
+                        >
+                          ↺ {da ? 'Nulstil' : 'Reset'}
+                        </button>
+                      )}
+                    </div>
+                    <label className="split-quick-action">
+                      <span>{da ? 'Tekst:' : 'Text:'}</span>
+                      <select
+                        data-testid="split-quick-text-action"
+                        value={profile.textAction}
+                        onChange={(e) => updateProfile({ textAction: e.target.value as SplitTextAction })}
+                      >
+                        <option value="move-to-property">
+                          {da ? `Slet & flyt til "${profile.freeFieldName || 'PartInfo'}"` : `Delete & move to "${profile.freeFieldName || 'PartInfo'}"`}
+                        </option>
+                        <option value="delete-only">
+                          {da ? 'Slet tekst helt (kun geometri)' : 'Delete text completely (geometry only)'}
+                        </option>
+                        <option value="move-to-layer">
+                          {da ? `Flyt tekst til lag "${profile.targetTextLayer}"` : `Move text to layer "${profile.targetTextLayer}"`}
+                        </option>
+                        <option value="keep">
+                          {da ? 'Behold tekst i tegningen' : 'Keep text in geometry'}
+                        </option>
+                      </select>
+                    </label>
+                  </div>
+
+                  <div className="split-parts-list" data-testid="split-parts-list">
+                    {resolvedParts.map((item, idx) => {
+                      const color = partPalette[idx % partPalette.length];
+                      const isSelected = selectedPartIds.has(item.part.id);
+                      const isExpanded = expandedPartId === item.part.id;
+                      const edit = partEdits[item.part.id];
+                      // Bind raw draft strings while typing so spaces & backspacing work seamlessly!
+                      const rawPartName = edit?.partName !== undefined ? edit.partName : item.part.parsed.partName;
+                      const rawMaterial = edit?.material !== undefined ? edit.material : item.part.parsed.material;
+                      const rawThickness = edit?.thickness !== undefined ? edit.thickness : item.part.parsed.thickness;
+                      const rawQty = edit?.quantityDraft !== undefined ? edit.quantityDraft : String(item.quantity);
+                      const rawFreeField = edit?.freeFieldValue !== undefined ? edit.freeFieldValue : item.freeFieldValue;
+                      const freeRows = Math.min(3, Math.max(1, rawFreeField.split('\n').length));
+                      const isDeleteOnly = item.textAction === 'delete-only';
+
+                      return (
+                        <div
+                          key={item.part.id}
+                          ref={(node) => {
+                            if (node) partCardRefs.current.set(item.part.id, node);
+                            else partCardRefs.current.delete(item.part.id);
+                          }}
+                          className={`split-part-card${isSelected ? ' selected' : ''}${!item.enabled ? ' disabled' : ''}`}
+                          data-testid={`split-part-row-${item.part.index}`}
+                          onClick={(e) => {
+                            if ((e.target as HTMLElement).closest('input, select, button, textarea')) return;
+                            togglePartSelection(item.part.id, e.ctrlKey || e.metaKey || e.shiftKey, false);
+                          }}
+                        >
+                          <div className="split-part-card-top">
+                            <input
+                              type="checkbox"
+                              checked={item.enabled}
+                              aria-label={`${da ? 'Medtag emne' : 'Include part'} ${item.part.index}`}
+                              onChange={(e) => updatePartEdit(item.part.id, { enabled: e.target.checked })}
+                            />
+                            <button
+                              type="button"
+                              className={`split-swatch-btn${isSelected ? ' selected' : ''}`}
+                              style={{ background: color }}
+                              aria-pressed={isSelected}
+                              title={da ? 'Vælg/fravælg til sammenlægning (Merge)' : 'Toggle selection for Merge'}
+                              onClick={() => togglePartSelection(item.part.id, true, false)}
+                            >
+                              {item.part.index}
+                            </button>
+                            <input
+                              type="text"
+                              className="split-input-name"
+                              aria-label={`${da ? 'Emnenavn' : 'Part name'} ${item.part.index}`}
+                              value={rawPartName}
+                              onChange={(e) => updatePartEdit(item.part.id, { partName: e.target.value })}
+                              onBlur={() => {
+                                if (edit?.partName !== undefined) {
+                                  const cleaned = edit.partName.trim();
+                                  updatePartEdit(item.part.id, {
+                                    partName: cleaned || `Part_${String(item.part.index).padStart(2, '0')}`,
+                                  });
+                                }
+                              }}
+                              placeholder={da ? 'Emnenavn' : 'Part name'}
+                            />
+                            <span className="split-dim-badge" title={da ? 'Mål (B × H)' : 'Bounding box size'}>
+                              {item.part.width.toFixed(1)}×{item.part.height.toFixed(1)} {workingDoc.settings.units}
+                              {item.part.holeCount > 0 ? ` · ${item.part.holeCount}h` : ''}
+                            </span>
+                            <button
+                              type="button"
+                              className="mini-btn"
+                              onClick={() => setExpandedPartId(isExpanded ? null : item.part.id)}
+                              title={da ? 'Vis tilknyttede tekster og egenskaber' : 'Show matched texts & properties'}
+                            >
+                              {item.matchedTexts.length} {da ? 'tekst' : 'txt'} {isExpanded ? '▾' : '▸'}
+                            </button>
+                          </div>
+
+                          <div className="split-part-fields">
+                            <label>
+                              <span>{da ? 'Materiale' : 'Material'}</span>
+                              <input
+                                type="text"
+                                value={rawMaterial}
+                                placeholder="S235 / 304 / Alu"
+                                onChange={(e) => updatePartEdit(item.part.id, { material: e.target.value })}
+                                onBlur={() => {
+                                  if (edit?.material !== undefined) {
+                                    updatePartEdit(item.part.id, { material: edit.material.trim() });
+                                  }
+                                }}
+                              />
+                            </label>
+                            <label className="narrow">
+                              <span>{da ? 'Tykkelse' : 'Thick.'}</span>
+                              <input
+                                type="text"
+                                value={rawThickness}
+                                placeholder="5mm"
+                                onChange={(e) => updatePartEdit(item.part.id, { thickness: e.target.value })}
+                                onBlur={() => {
+                                  if (edit?.thickness !== undefined) {
+                                    updatePartEdit(item.part.id, { thickness: edit.thickness.trim() });
+                                  }
+                                }}
+                              />
+                            </label>
+                            <label className="tiny">
+                              <span>{da ? 'Antal' : 'Qty'}</span>
+                              <input
+                                type="number"
+                                min={1}
+                                max={99999}
+                                value={rawQty}
+                                onChange={(e) => {
+                                  const raw = e.target.value;
+                                  const parsed = parseInt(raw, 10);
+                                  updatePartEdit(item.part.id, {
+                                    quantityDraft: raw,
+                                    ...(Number.isFinite(parsed) && parsed >= 1 ? { quantity: parsed } : {}),
+                                  });
+                                }}
+                                onBlur={() => {
+                                  const parsed = parseInt(rawQty, 10);
+                                  const valid = Number.isFinite(parsed) && parsed >= 1 ? parsed : 1;
+                                  updatePartEdit(item.part.id, { quantity: valid, quantityDraft: undefined });
+                                }}
+                              />
+                            </label>
+                          </div>
+
+                          {isDeleteOnly ? (
+                            <div className="split-muted" style={{ fontSize: 11 }}>
+                              {da
+                                ? 'Tekst slettes helt — intet frit egenskabsfelt skrives.'
+                                : 'Text deleted completely — no custom property field written.'}
+                            </div>
+                          ) : (
+                            <div className="split-part-free-row">
+                              <label>
+                                <span>{profile.freeFieldName.trim() || 'PartInfo'}</span>
+                                <textarea
+                                  rows={freeRows}
+                                  data-testid={`split-part-freefield-${item.part.index}`}
+                                  value={rawFreeField}
+                                  placeholder={da ? 'Frit egenskabsfelt…' : 'Free property field…'}
+                                  onChange={(e) => updatePartEdit(item.part.id, { freeFieldValue: e.target.value })}
+                                />
+                              </label>
+                            </div>
+                          )}
+
+                          <div className="split-part-filename" title={item.fileName}>
+                            <span>→</span>
+                            <code>{item.fileName}</code>
+                          </div>
+
+                          {isExpanded && (
+                            <div className="split-part-expanded">
+                              <div className="split-expanded-row">
+                                <span>{da ? 'Teksthandling for dette emne:' : 'Text action override:'}</span>
+                                <select
+                                  value={partEdits[item.part.id]?.textActionOverride ?? 'default'}
+                                  onChange={(e) =>
+                                    updatePartEdit(item.part.id, {
+                                      textActionOverride: e.target.value as SplitPartUserEdit['textActionOverride'],
+                                    })
+                                  }
+                                >
+                                  <option value="default">
+                                    {da
+                                      ? `Standard (${formatTextActionLabel(profile.textAction, true)})`
+                                      : `Default (${formatTextActionLabel(profile.textAction, false)})`}
+                                  </option>
+                                  <option value="move-to-property">{formatTextActionLabel('move-to-property', da)}</option>
+                                  <option value="delete-only">{formatTextActionLabel('delete-only', da)}</option>
+                                  <option value="move-to-layer">{formatTextActionLabel('move-to-layer', da)}</option>
+                                  <option value="keep">{formatTextActionLabel('keep', da)}</option>
+                                </select>
+                              </div>
+                              {item.matchedTexts.length === 0 ? (
+                                <div className="split-muted">
+                                  {da ? 'Ingen tekst tilknyttet dette emne.' : 'No text matched to this part.'}
+                                </div>
+                              ) : (
+                                <div className="split-matched-texts">
+                                  {item.matchedTexts.map((t) => (
+                                    <div key={t.id} className="split-text-item-row">
+                                      <span className="split-text-tag">{formatMatchReasonLabel(t.matchReason, da)}</span>
+                                      <span className="split-text-body" title={t.cleanText}>{t.cleanText}</span>
+                                      <select
+                                        aria-label={`${da ? 'Flyt tekst' : 'Reassign text'} ${t.cleanText}`}
+                                        value={item.part.id}
+                                        onChange={(e) =>
+                                          handleAssignText(t.id, e.target.value === '__UNASSIGN__' ? null : e.target.value)
+                                        }
+                                      >
+                                        <option value="__UNASSIGN__">{da ? '— Fjern kobling —' : '— Unassign —'}</option>
+                                        {analysis.parts.map((p) => (
+                                          <option key={p.id} value={p.id}>
+                                            #{p.index} {partEdits[p.id]?.partName ?? p.parsed.partName}
+                                          </option>
+                                        ))}
+                                      </select>
+                                    </div>
+                                  ))}
+                                </div>
+                              )}
+                            </div>
+                          )}
+                        </div>
+                      );
+                    })}
+                  </div>
+
+                  {/* Unassigned / Global Texts Drawer with 1-click "Apply to All" */}
+                  {unassignedTexts.length > 0 && (
+                    <div className="split-unassigned-box">
+                      <button
+                        type="button"
+                        className="split-unassigned-hdr"
+                        onClick={() => setShowUnassignedDrawer((v) => !v)}
+                      >
+                        <span>
+                          {da
+                            ? `Ikke-tilknyttede tekster / arknoter (${unassignedTexts.length})`
+                            : `Unassigned Texts / Sheet Notes (${unassignedTexts.length})`}
+                        </span>
+                        <span>{showUnassignedDrawer ? '▾' : '▸'}</span>
+                      </button>
+                      {showUnassignedDrawer && (
+                        <div className="split-unassigned-list">
+                          {unassignedTexts.map((t) => (
+                            <div key={t.id} className="split-text-item-row split-text-item-unassigned">
+                              <span className="split-text-tag warn">{t.layer}</span>
+                              <span className="split-text-body" title={t.cleanText}>{t.cleanText}</span>
+                              <div style={{ display: 'flex', gap: 4, alignItems: 'center' }}>
+                                {analysis.parts.length > 0 && (
+                                  <button
+                                    type="button"
+                                    className="mini-btn"
+                                    title={da ? 'Anvend materiale/tykkelse/note fra denne arknote på alle emner' : 'Apply material/thickness/note from this sheet note to all parts'}
+                                    onClick={() => handleApplySheetNoteToAll(t)}
+                                  >
+                                    {da ? 'Alle' : 'All'}
+                                  </button>
+                                )}
+                                <select
+                                  aria-label={`${da ? 'Tilknyt tekst' : 'Assign unassigned text'} ${t.cleanText}`}
+                                  value="__UNASSIGN__"
+                                  onChange={(e) =>
+                                    handleAssignText(t.id, e.target.value === '__UNASSIGN__' ? null : e.target.value)
+                                  }
+                                >
+                                  <option value="__UNASSIGN__">{da ? 'Ignoreret (arknote)' : 'Ignored (sheet note)'}</option>
+                                  {analysis.parts.map((p) => (
+                                    <option key={p.id} value={p.id}>
+                                      → #{p.index} {partEdits[p.id]?.partName ?? p.parsed.partName}
+                                    </option>
+                                  ))}
+                                </select>
+                              </div>
+                            </div>
+                          ))}
+                        </div>
+                      )}
+                    </div>
+                  )}
+                </div>
+              )}
+
+              {/* TAB 2: DETECTION & CUSTOMER RULES */}
+              {activeTab === 'rules' && (
+                <div className="split-settings-panel">
+                  {/* Customer Profile Save/Import/Export */}
+                  <div className="split-section">
+                    <div className="split-section-title">{da ? 'Kundeprofiler (genbrug pr. kunde)' : 'Customer Profiles (Save per Customer)'}</div>
+                    <div className="split-btn-row">
+                      <button type="button" className="mini-btn accent" onClick={() => setShowSaveProfileRow((v) => !v)}>
+                        {da ? 'Gem som kundeprofil…' : 'Save as Customer Profile…'}
+                      </button>
+                      {isCustomProfileSelected && (
+                        <button type="button" className="mini-btn" onClick={handleDeleteCustomProfile}>
+                          {da ? 'Slet profil' : 'Delete Profile'}
+                        </button>
+                      )}
+                      <button type="button" className="mini-btn" onClick={handleExportProfileJson}>
+                        {da ? 'Eksportér JSON' : 'Export JSON'}
+                      </button>
+                      <button type="button" className="mini-btn" onClick={() => profileImportRef.current?.click()}>
+                        {da ? 'Importér JSON' : 'Import JSON'}
+                      </button>
+                    </div>
+                    {showSaveProfileRow && (
+                      <div className="split-inline-save">
+                        <input
+                          type="text"
+                          data-testid="split-profile-name-input"
+                          placeholder={da ? 'Fx "Kunde A - Pos/Mat/Stk"' : 'e.g. "Customer A - Laser Sheet"'}
+                          value={saveProfileName}
+                          onChange={(e) => setSaveProfileName(e.target.value)}
+                          onKeyDown={(e) => {
+                            if (e.key === 'Enter') handleSaveCustomProfile();
+                          }}
+                        />
+                        <button type="button" className="btn-primary" disabled={!saveProfileName.trim()} onClick={handleSaveCustomProfile}>
+                          {da ? 'Gem' : 'Save'}
+                        </button>
+                      </div>
+                    )}
+                  </div>
+
+                  {/* Geometry Detection */}
+                  <div className="split-section">
+                    <div className="split-section-title">{da ? 'Emne-detektion & gruppering' : 'Part Detection & Grouping'}</div>
+                    <div className="split-form-grid">
+                      <label>
+                        <span>{da ? 'Grupperingsmetode' : 'Detection Mode'}</span>
+                        <select
+                          data-testid="split-detection-mode"
+                          value={profile.detectionMode}
+                          onChange={(e) => updateProfile({ detectionMode: e.target.value as SplitDetectionMode })}
+                        >
+                          <option value="contours-and-proximity">{da ? 'Auto: Konturer + Huller + Nærhed' : 'Auto: Contours + Holes + Proximity'}</option>
+                          <option value="proximity-clusters">{da ? 'Nærhedsklynger (åbne profiler / bukkelinjer)' : 'Proximity Clusters (open profiles / bend lines)'}</option>
+                          <option value="by-block">{da ? 'Pr. blok-indsættelse (INSERT)' : 'By Block Insert (INSERT)'}</option>
+                          <option value="by-layer">{da ? 'Pr. CAD-lag' : 'By CAD Layer'}</option>
+                        </select>
+                      </label>
+                      <label>
+                        <span>{da ? `Nærhedsafstand (${workingDoc.settings.units}, 0=auto)` : `Proximity Gap (${workingDoc.settings.units}, 0=auto)`}</span>
+                        <input
+                          type="number"
+                          min={0}
+                          step={0.5}
+                          value={profile.proximityGap}
+                          onChange={(e) => {
+                            const v = parseFloat(e.target.value);
+                            updateProfile({ proximityGap: Number.isFinite(v) && v >= 0 ? v : 0 });
+                          }}
+                        />
+                      </label>
+                    </div>
+                    <div className="split-check-grid">
+                      <label className="split-inline-check">
+                        <input type="checkbox" checked={profile.groupHoles} onChange={(e) => updateProfile({ groupHoles: e.target.checked })} />
+                        <span>{da ? 'Gruppér indre huller med ydre kontur' : 'Group interior holes with outer contour'}</span>
+                      </label>
+                      <label className="split-inline-check">
+                        <input type="checkbox" checked={profile.autoChainOpenContours} onChange={(e) => updateProfile({ autoChainOpenContours: e.target.checked })} />
+                        <span>{da ? 'Saml løse linjer/buer til lukkede emner' : 'Chain open LINE/ARC contours'}</span>
+                      </label>
+                      <label className="split-inline-check">
+                        <input type="checkbox" checked={profile.resolveBlocks} onChange={(e) => updateProfile({ resolveBlocks: e.target.checked })} />
+                        <span>{da ? 'Opløs blokke (INSERT)' : 'Resolve Block Inserts'}</span>
+                      </label>
+                      <label className="split-inline-check">
+                        <input type="checkbox" checked={profile.ignoreEnclosingFrames} onChange={(e) => updateProfile({ ignoreEnclosingFrames: e.target.checked })} />
+                        <span>{da ? 'Ignorér ydre tegningsramme automatisk' : 'Auto-ignore enclosing border frame'}</span>
+                      </label>
+                      <label className="split-inline-check">
+                        <input type="checkbox" checked={Boolean(profile.keepDimensions)} onChange={(e) => updateProfile({ keepDimensions: e.target.checked })} />
+                        <span>{da ? 'Behold målsætninger i eksporterede filer' : 'Keep dimension entities in exported parts'}</span>
+                      </label>
+                    </div>
+                  </div>
+
+                  {/* Layer Filter */}
+                  <div className="split-section">
+                    <div className="split-section-title">{da ? 'Lagfilter (klik for at inkludere/ekskludere geometri & tekst)' : 'Layer Filter (click to include/exclude geometry & text)'}</div>
+                    <div className="split-layer-chips">
+                      {analysis.layerStats.map((ls) => (
+                        <button
+                          key={ls.name}
+                          type="button"
+                          className={`split-layer-chip${ls.excluded ? ' excluded' : ''}`}
+                          onClick={() => handleToggleLayerExcluded(ls.name)}
+                        >
+                          <span>{ls.excluded ? '✕' : '✓'} {ls.name}</span>
+                          <small>{ls.entityCount}g / {ls.textCount}t</small>
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+
+                  {/* Text Association */}
+                  <div className="split-section">
+                    <div className="split-section-title">{da ? 'Tekst-kobling til emner' : 'Text-to-Part Association'}</div>
+                    <div className="split-form-grid">
+                      <label>
+                        <span>{da ? 'Retningspræference' : 'Direction Preference'}</span>
+                        <select
+                          value={profile.textDirection}
+                          onChange={(e) => updateProfile({ textDirection: e.target.value as SplitTextAssociationDirection })}
+                        >
+                          <option value="any">{da ? 'Alle retninger (nærmeste)' : 'Any direction (nearest)'}</option>
+                          <option value="inside">{da ? 'Kun inde i emnet' : 'Inside part only'}</option>
+                          <option value="below">{da ? 'Under emnet' : 'Below part'}</option>
+                          <option value="above">{da ? 'Over emnet' : 'Above part'}</option>
+                          <option value="right">{da ? 'Til højre for emnet' : 'Right of part'}</option>
+                          <option value="left">{da ? 'Til venstre for emnet' : 'Left of part'}</option>
+                        </select>
+                      </label>
+                      <label>
+                        <span>
+                          {da
+                            ? `Maks. søgeafstand (${workingDoc.settings.units})`
+                            : `Max Search Distance (${workingDoc.settings.units})`}
+                        </span>
+                        <div style={{ display: 'flex', gap: 6, alignItems: 'center' }}>
+                          <label className="split-inline-check" style={{ whiteSpace: 'nowrap' }}>
+                            <input
+                              type="checkbox"
+                              checked={profile.textSearchDistance === 'auto'}
+                              onChange={(e) =>
+                                updateProfile({
+                                  textSearchDistance: e.target.checked ? 'auto' : Math.round(analysis.effectiveSearchDistance),
+                                })
+                              }
+                            />
+                            <span>Auto ({analysis.effectiveSearchDistance.toFixed(0)})</span>
+                          </label>
+                          {profile.textSearchDistance !== 'auto' && (
+                            <input
+                              type="number"
+                              min={0}
+                              step={10}
+                              value={profile.textSearchDistance}
+                              onChange={(e) => {
+                                const v = parseFloat(e.target.value);
+                                updateProfile({ textSearchDistance: Number.isFinite(v) && v >= 0 ? v : 0 });
+                              }}
+                            />
+                          )}
+                        </div>
+                      </label>
+                    </div>
+                    <div className="split-check-grid">
+                      <label className="split-inline-check">
+                        <input
+                          type="checkbox"
+                          checked={profile.includeBlockAttributes}
+                          onChange={(e) => updateProfile({ includeBlockAttributes: e.target.checked })}
+                        />
+                        <span>{da ? 'Læs blok-attributter (ATTRIB)' : 'Read Block Attributes (ATTRIB)'}</span>
+                      </label>
+                      <label className="split-inline-check">
+                        <input
+                          type="checkbox"
+                          checked={profile.includeDimensionsAsText}
+                          onChange={(e) => updateProfile({ includeDimensionsAsText: e.target.checked })}
+                        />
+                        <span>{da ? 'Medtag målsætningstekst (overrides)' : 'Include dimension text overrides'}</span>
+                      </label>
+                      {activeSourceId === 'active-selection' && (
+                        <label className="split-inline-check">
+                          <input
+                            type="checkbox"
+                            checked={Boolean(profile.onlySelectedTexts)}
+                            onChange={(e) => updateProfile({ onlySelectedTexts: e.target.checked })}
+                          />
+                          <span>{da ? 'Kun tekster i markeringen' : 'Only texts inside selection'}</span>
+                        </label>
+                      )}
+                    </div>
+                  </div>
+
+                  {/* Customer Text Parsing Rules + Live Preview */}
+                  <div className="split-section">
+                    <div className="split-section-title">{da ? 'Tolkning af materiale & antal' : 'Material & Quantity Text Parser'}</div>
+                    <div className="split-form-grid">
+                      <label>
+                        <span>{da ? 'Tolkningsmetode' : 'Parse Mode'}</span>
+                        <select
+                          data-testid="split-parse-mode"
+                          value={profile.parseMode}
+                          onChange={(e) => updateProfile({ parseMode: e.target.value as SplitTextParseMode })}
+                        >
+                          <option value="smart-auto">Smart Auto (DK / EN / DE / ISO)</option>
+                          <option value="delimiter">{da ? 'Fast opdeling (linjer / separator)' : 'Fixed Delimiter / Line Order'}</option>
+                          <option value="custom-regex">{da ? 'Brugerdefineret Regex' : 'Custom Regex Rules'}</option>
+                        </select>
+                      </label>
+                      {profile.parseMode === 'delimiter' && (
+                        <label>
+                          <span>{da ? 'Separator' : 'Delimiter'}</span>
+                          <select
+                            value={profile.delimiter}
+                            onChange={(e) => updateProfile({ delimiter: e.target.value as SplitCustomerProfile['delimiter'] })}
+                          >
+                            <option value={'\n'}>{da ? 'Linjeskift (linje 1, 2, 3…)' : 'Newline (Line 1, 2, 3…)'}</option>
+                            <option value="/">{da ? 'Skråstreg ( / )' : 'Slash ( / )'}</option>
+                            <option value=";">{da ? 'Semikolon ( ; )' : 'Semicolon ( ; )'}</option>
+                            <option value=",">{da ? 'Komma ( , )' : 'Comma ( , )'}</option>
+                            <option value="|">{da ? 'Lodret streg ( | )' : 'Pipe ( | )'}</option>
+                            <option value="-">{da ? 'Bindestreg ( - )' : 'Dash ( - )'}</option>
+                          </select>
+                        </label>
+                      )}
+                    </div>
+
+                    {profile.parseMode === 'delimiter' && (
+                      <>
+                        <div className="split-slot-grid">
+                          {profile.delimiterSlots.map((slotVal, slotIdx) => (
+                            <label key={slotIdx}>
+                              <span>{da ? `Felt ${slotIdx + 1}` : `Slot ${slotIdx + 1}`}</span>
+                              <div style={{ display: 'flex', gap: 4 }}>
+                                <select
+                                  style={{ flex: 1 }}
+                                  value={slotVal}
+                                  onChange={(e) => {
+                                    const next = [...profile.delimiterSlots];
+                                    next[slotIdx] = e.target.value as SplitSlotField;
+                                    updateProfile({ delimiterSlots: next });
+                                  }}
+                                >
+                                  {SLOT_OPTIONS.map((opt) => (
+                                    <option key={opt.value} value={opt.value}>
+                                      {da ? opt.labelDa : opt.labelEn}
+                                    </option>
+                                  ))}
+                                </select>
+                                {profile.delimiterSlots.length > 1 && (
+                                  <button
+                                    type="button"
+                                    className="mini-btn"
+                                    aria-label={`Remove slot ${slotIdx + 1}`}
+                                    onClick={() =>
+                                      updateProfile({
+                                        delimiterSlots: profile.delimiterSlots.filter((_, i) => i !== slotIdx),
+                                      })
+                                    }
+                                  >
+                                    ×
+                                  </button>
+                                )}
+                              </div>
+                            </label>
+                          ))}
+                        </div>
+                        {profile.delimiterSlots.length < 8 && (
+                          <button
+                            type="button"
+                            className="mini-btn"
+                            style={{ marginTop: 6 }}
+                            onClick={() =>
+                              updateProfile({ delimiterSlots: [...profile.delimiterSlots, 'freeField'] })
+                            }
+                          >
+                            + {da ? 'Tilføj felt' : 'Add Slot'} ({profile.delimiterSlots.length}/8)
+                          </button>
+                        )}
+                      </>
+                    )}
+
+                    {profile.parseMode === 'custom-regex' && (
+                      <div className="split-form-grid" style={{ marginTop: 8 }}>
+                        <label>
+                          <span>{da ? 'Emnenavn Regex' : 'Part Name Regex'}</span>
+                          <input
+                            type="text"
+                            placeholder="Pos\s*(\d+)"
+                            value={profile.customRegex.partName}
+                            onChange={(e) => updateProfile({ customRegex: { ...profile.customRegex, partName: e.target.value } })}
+                          />
+                        </label>
+                        <label>
+                          <span>{da ? 'Materiale Regex' : 'Material Regex'}</span>
+                          <input
+                            type="text"
+                            placeholder="(S235|304L?|Alu\s*\d+)"
+                            value={profile.customRegex.material}
+                            onChange={(e) => updateProfile({ customRegex: { ...profile.customRegex, material: e.target.value } })}
+                          />
+                        </label>
+                        <label>
+                          <span>{da ? 'Tykkelse Regex' : 'Thickness Regex'}</span>
+                          <input
+                            type="text"
+                            placeholder="(\d+(?:[.,]\d+)?\s*mm)"
+                            value={profile.customRegex.thickness}
+                            onChange={(e) => updateProfile({ customRegex: { ...profile.customRegex, thickness: e.target.value } })}
+                          />
+                        </label>
+                        <label>
+                          <span>{da ? 'Antal Regex' : 'Quantity Regex'}</span>
+                          <input
+                            type="text"
+                            placeholder="(\d+)\s*(?:stk|x|pcs)"
+                            value={profile.customRegex.quantity}
+                            onChange={(e) => updateProfile({ customRegex: { ...profile.customRegex, quantity: e.target.value } })}
+                          />
+                        </label>
+                      </div>
+                    )}
+
+                    {sampleParsedPart && sampleParsedPart.parsed.rawCombined && (
+                      <div className="split-live-parse-box" data-testid="split-live-parse-preview">
+                        <div className="split-live-parse-raw">
+                          <strong>{da ? `Live-test (Emne #${sampleParsedPart.index}):` : `Live Test (Part #${sampleParsedPart.index}):`}</strong>{' '}
+                          <code>{sampleParsedPart.parsed.rawCombined.replace(/\n/g, ' ↵ ')}</code>
+                        </div>
+                        <div className="split-live-parse-out">
+                          <span>{da ? 'Navn' : 'Name'}: <b>{sampleParsedPart.parsed.partName}</b></span>
+                          <span>{da ? 'Mat.' : 'Mat'}: <b>{sampleParsedPart.parsed.material || '—'}</b></span>
+                          <span>{da ? 'Tyk.' : 'Thk'}: <b>{sampleParsedPart.parsed.thickness || '—'}</b></span>
+                          <span>{da ? 'Antal' : 'Qty'}: <b>{sampleParsedPart.parsed.quantity}</b></span>
+                        </div>
+                      </div>
+                    )}
+                  </div>
+                </div>
+              )}
+
+              {/* TAB 3: TEXT ACTION, PROPERTY FIELDS & EXPORT */}
+              {activeTab === 'export' && (
+                <div className="split-settings-panel">
+                  <div className="split-section">
+                    <div className="split-section-title">
+                      {da ? 'Handling for materiale- & antalstekst ved emnerne' : 'Action for Material & Quantity Text Next to Parts'}
+                    </div>
+                    <div className="split-radio-cards">
+                      {(
+                        [
+                          {
+                            id: 'move-to-property',
+                            titleEn: 'Delete from geometry & move to custom property field',
+                            titleDa: 'Slet fra geometri & flyt til frit egenskabsfelt',
+                            descEn: 'Produces 100% clean cutting geometry and stores extracted text in DXF $CUSTOMPROPERTY (R2010 AC1024) / F2D customProperties.',
+                            descDa: 'Giver helt ren skæregeometri og gemmer teksten i DXF $CUSTOMPROPERTY (R2010 AC1024) / F2D-egenskaber.',
+                          },
+                          {
+                            id: 'delete-only',
+                            titleEn: 'Delete text completely (clean geometry only)',
+                            titleDa: 'Slet tekst helt (kun ren skæregeometri)',
+                            descEn: 'Removes matched text entities without embedding custom properties.',
+                            descDa: 'Fjerner matchede tekster helt uden at skrive egenskabsfelter.',
+                          },
+                          {
+                            id: 'move-to-layer',
+                            titleEn: 'Move text to dedicated non-cutting / etch layer',
+                            titleDa: 'Flyt tekst til separat graverings-/infolag',
+                            descEn: 'Keeps text on a separate layer (e.g. ETCH) and still writes custom properties.',
+                            descDa: 'Beholder tekst på eget lag (fx ETCH) og gemmer også i egenskaber.',
+                          },
+                          {
+                            id: 'keep',
+                            titleEn: 'Keep text untouched in geometry',
+                            titleDa: 'Behold tekst uændret i tegningen',
+                            descEn: 'Keeps matched text as-is alongside the part.',
+                            descDa: 'Beholder matchede tekster på deres oprindelige plads.',
+                          },
+                        ] as const
+                      ).map((opt) => (
+                        <label
+                          key={opt.id}
+                          className={`split-radio-card${profile.textAction === opt.id ? ' active' : ''}`}
+                        >
+                          <input
+                            type="radio"
+                            name="split-text-action"
+                            checked={profile.textAction === opt.id}
+                            onChange={() => updateProfile({ textAction: opt.id })}
+                          />
+                          <div>
+                            <strong>{da ? opt.titleDa : opt.titleEn}</strong>
+                            <small>{da ? opt.descDa : opt.descEn}</small>
+                          </div>
+                        </label>
+                      ))}
+                    </div>
+
+                    {profile.textAction === 'move-to-layer' && (
+                      <div className="split-form-grid" style={{ marginTop: 8 }}>
+                        <label>
+                          <span>{da ? 'Mållag til tekst' : 'Target Text Layer'}</span>
+                          <input
+                            type="text"
+                            value={profile.targetTextLayer}
+                            onChange={(e) => updateProfile({ targetTextLayer: e.target.value })}
+                            placeholder="ETCH"
+                          />
+                        </label>
+                      </div>
+                    )}
+                  </div>
+
+                  {/* Free Property Field & Extra Custom Fields */}
+                  {profile.textAction !== 'delete-only' && (
+                    <div className="split-section">
+                      <div className="split-section-title">
+                        {da ? 'Frit egenskabsfelt (Custom Property)' : 'Free Property Field (Custom Property)'}
+                      </div>
+                      <div className="split-form-grid">
+                        <label>
+                          <span>{da ? 'Feltnavn (frit valg)' : 'Free Field Name'}</span>
+                          <input
+                            type="text"
+                            data-testid="split-free-field-name"
+                            value={profile.freeFieldName}
+                            onChange={(e) => updateProfile({ freeFieldName: e.target.value })}
+                            placeholder="PartInfo / Notes / KundeInfo"
+                          />
+                        </label>
+                        <label>
+                          <span>{da ? 'Indholdsskabelon' : 'Field Value Template'}</span>
+                          <input
+                            type="text"
+                            data-testid="split-free-field-template"
+                            value={profile.freeFieldTemplate}
+                            onChange={(e) => updateProfile({ freeFieldTemplate: e.target.value })}
+                            placeholder="{raw}"
+                          />
+                        </label>
+                      </div>
+                      <div className="split-token-row">
+                        {FREE_FIELD_TOKENS.map((tok) => (
+                          <button
+                            key={tok}
+                            type="button"
+                            className="split-token-chip"
+                            onClick={() =>
+                              updateProfile({
+                                freeFieldTemplate: profile.freeFieldTemplate
+                                  ? `${profile.freeFieldTemplate} ${tok}`
+                                  : tok,
+                              })
+                            }
+                          >
+                            {tok}
+                          </button>
+                        ))}
+                      </div>
+                      {freeFieldPreview && (
+                        <div className="split-preview-line">
+                          <span>{da ? 'Eksempel (Emne #1):' : 'Preview (Part #1):'}</span>
+                          <code>{profile.freeFieldName || 'PartInfo'} = {freeFieldPreview.replace(/\n/g, ' ↵ ')}</code>
+                        </div>
+                      )}
+                      <label className="split-inline-check" style={{ marginTop: 8 }}>
+                        <input
+                          type="checkbox"
+                          checked={profile.writeStructuredProperties}
+                          onChange={(e) => updateProfile({ writeStructuredProperties: e.target.checked })}
+                        />
+                        <span>
+                          {da
+                            ? 'Skriv også strukturerede felter (PartName, Material, Thickness, Quantity, PartSize)'
+                            : 'Also write structured fields (PartName, Material, Thickness, Quantity, PartSize)'}
+                        </span>
+                      </label>
+
+                      <div className="split-extra-props">
+                        <div className="split-extra-hdr">
+                          <span>{da ? 'Ekstra brugerdefinerede felter' : 'Extra Custom Properties'}</span>
+                          <button
+                            type="button"
+                            className="mini-btn"
+                            onClick={() =>
+                              updateProfile({
+                                extraProperties: [...profile.extraProperties, { key: '', value: '' }],
+                              })
+                            }
+                          >
+                            + {da ? 'Tilføj felt' : 'Add Field'}
+                          </button>
+                        </div>
+                        {profile.extraProperties.map((ep, idx) => (
+                          <div key={idx} className="split-extra-row">
+                            <input
+                              type="text"
+                              placeholder={da ? 'Feltnavn (fx Kunde)' : 'Field key (e.g. Customer)'}
+                              value={ep.key}
+                              onChange={(e) => {
+                                const next = profile.extraProperties.map((x, i) =>
+                                  i === idx ? { ...x, key: e.target.value } : x,
+                                );
+                                updateProfile({ extraProperties: next });
+                              }}
+                            />
+                            <input
+                              type="text"
+                              placeholder={da ? 'Værdi eller {token}' : 'Value or {token}'}
+                              value={ep.value}
+                              onChange={(e) => {
+                                const next = profile.extraProperties.map((x, i) =>
+                                  i === idx ? { ...x, value: e.target.value } : x,
+                                );
+                                updateProfile({ extraProperties: next });
+                              }}
+                            />
+                            <button
+                              type="button"
+                              className="mini-btn"
+                              aria-label={da ? 'Fjern ekstra felt' : 'Remove extra property'}
+                              onClick={() =>
+                                updateProfile({
+                                  extraProperties: profile.extraProperties.filter((_, i) => i !== idx),
+                                })
+                              }
+                            >
+                              ✕
+                            </button>
+                          </div>
+                        ))}
+                      </div>
+                    </div>
+                  )}
+
+                  {/* Format, Origin & Filename */}
+                  <div className="split-section">
+                    <div className="split-section-title">{da ? 'Filformat, nulpunkt & filnavne' : 'Format, Origin & Filenames'}</div>
+                    <div className="split-form-grid">
+                      <label>
+                        <span>{da ? 'Eksportformat' : 'Export Format'}</span>
+                        <select
+                          data-testid="split-export-format"
+                          value={profile.exportFormat}
+                          onChange={(e) => updateProfile({ exportFormat: e.target.value as SplitExportFormat })}
+                        >
+                          <option value="dxf">
+                            {da ? 'DXF (.dxf — med $CUSTOMPROPERTY)' : 'DXF (.dxf — with $CUSTOMPROPERTY)'}
+                          </option>
+                          <option value="dwg">
+                            {da ? 'DWG (.dwg — geometri uden $CUSTOMPROPERTY)' : 'DWG (.dwg — geometry only, no $CUSTOMPROPERTY)'}
+                          </option>
+                          <option value="f2d">
+                            {da ? 'Desk2D-projekt (.f2d — fulde egenskaber)' : 'Desk2D Project (.f2d — full properties)'}
+                          </option>
+                          <option value="svg">
+                            {da ? 'SVG-vektor (.svg — 1:1 med metadata)' : 'SVG Vector (.svg — 1:1 with metadata)'}
+                          </option>
+                        </select>
+                      </label>
+                      <label>
+                        <span>{da ? 'Koordinat-nulpunkt' : 'Part Origin Alignment'}</span>
+                        <select
+                          value={profile.originMode}
+                          onChange={(e) => updateProfile({ originMode: e.target.value as SplitOriginMode })}
+                        >
+                          <option value="origin-bottom-left">{da ? 'Flyt bund-venstre til (0, 0)' : 'Move bottom-left to (0, 0)'}</option>
+                          <option value="origin-center">{da ? 'Centrér på (0, 0)' : 'Center on (0, 0)'}</option>
+                          <option value="keep-world">{da ? 'Behold originale koordinater' : 'Keep original coordinates'}</option>
+                        </select>
+                      </label>
+                    </div>
+
+                    {(() => {
+                      // When the global footer banner is already showing (no sidecars), avoid rendering a duplicate Tab 3 banner
+                      if (profile.exportFormat !== 'dwg' || dwgFooterAlert !== 'none') return null;
+                      const hasAnyPropMeta =
+                        enabledParts.some((r) => r.textAction !== 'delete-only' && Object.keys(r.customProperties).length > 0) ||
+                        (enabledParts.length === 0 && profile.textAction !== 'delete-only');
+                      if (!hasAnyPropMeta) return null;
+                      return (
+                        <div className="split-notice warn" style={{ marginTop: 8 }} role="note">
+                          <span>
+                            {da
+                              ? 'Bemærk: Binær .dwg gemmer ikke brugerdefinerede egenskabsfelter indeni filen — egenskaber gemmes i BOM CSV / Manifest JSON.'
+                              : 'Note: Legacy binary .dwg does not embed custom property fields — custom properties are preserved in BOM CSV / Manifest JSON.'}
+                          </span>
+                        </div>
+                      );
+                    })()}
+
+                    <div className="split-form-grid" style={{ marginTop: 8 }}>
+                      <label style={{ gridColumn: '1 / -1' }}>
+                        <span>{da ? 'Filnavnsskabelon' : 'Filename Template'}</span>
+                        <input
+                          type="text"
+                          data-testid="split-filename-template"
+                          value={profile.fileNameTemplate}
+                          onChange={(e) => updateProfile({ fileNameTemplate: e.target.value })}
+                          placeholder="{part}_{material}_{thickness}_{qty}x"
+                        />
+                      </label>
+                    </div>
+                    <div className="split-token-row">
+                      {FILENAME_TOKENS.map((tok) => (
+                        <button
+                          key={tok}
+                          type="button"
+                          className="split-token-chip"
+                          onClick={() =>
+                            updateProfile({
+                              fileNameTemplate: profile.fileNameTemplate
+                                ? `${profile.fileNameTemplate}_${tok}`
+                                : tok,
+                            })
+                          }
+                        >
+                          {tok}
+                        </button>
+                      ))}
+                    </div>
+                    {enabledParts.length > 0 && (
+                      <div className="split-preview-line">
+                        <span>{da ? 'Eksempler:' : 'Preview:'}</span>
+                        <code>
+                          {enabledParts
+                            .slice(0, 3)
+                            .map((r) => r.fileName)
+                            .join(', ')}
+                          {enabledParts.length > 3 ? ` (+${enabledParts.length - 3})` : ''}
+                        </code>
+                      </div>
+                    )}
+
+                    <div className="split-check-grid" style={{ marginTop: 8 }}>
+                      <label className="split-inline-check">
+                        <input
+                          type="checkbox"
+                          checked={profile.includeBomCsv}
+                          onChange={(e) => updateProfile({ includeBomCsv: e.target.checked })}
+                        />
+                        <span>{da ? 'Medtag stykliste (parts_bom.csv til Excel)' : 'Include parts_bom.csv (Excel UTF-8)'}</span>
+                      </label>
+                      <label className="split-inline-check">
+                        <input
+                          type="checkbox"
+                          checked={profile.includeManifestJson}
+                          onChange={(e) => updateProfile({ includeManifestJson: e.target.checked })}
+                        />
+                        <span>{da ? 'Medtag parts_manifest.json' : 'Include parts_manifest.json'}</span>
+                      </label>
+                    </div>
+                    {profile.includeBomCsv && (
+                      <div className="split-form-grid" style={{ marginTop: 6 }}>
+                        <label>
+                          <span>{da ? 'CSV-separator (Excel)' : 'CSV Delimiter (Excel)'}</span>
+                          <select
+                            value={profile.csvDelimiter ?? ','}
+                            onChange={(e) => updateProfile({ csvDelimiter: e.target.value as ',' | ';' })}
+                          >
+                            <option value=";">{da ? 'Semikolon ( ; ) — Dansk / Europæisk Excel' : 'Semicolon ( ; ) — DK / DE / EU Excel'}</option>
+                            <option value=",">{da ? 'Komma ( , ) — International / US Excel' : 'Comma ( , ) — US / International Excel'}</option>
+                          </select>
+                        </label>
+                      </div>
+                    )}
+                  </div>
+                </div>
+              )}
+            </div>
+          </div>
+        </div>
+
+        {/* Global DWG metadata safeguard visible on ALL tabs right above the shared export footer */}
+        {dwgFooterAlert !== 'none' && (
+          <div className="split-confirm-bar" role="alert" data-testid="split-dwg-dataloss-bar">
+            <span>
+              {dwgFooterAlert === 'loss-risk'
+                ? da
+                  ? 'Advarsel: Binær .dwg gemmer ikke egenskabsfelter indeni filen, og BOM CSV / Manifest JSON er slået fra — valgt "flyt til egenskabsfelt" mister tekstmetadata ved eksport.'
+                  : 'Warning: Legacy binary .dwg cannot embed custom property fields and BOM CSV / Manifest JSON are off — parts using "move to property" will lose extracted text metadata on export.'
+                : da
+                  ? 'Bemærk: Binær .dwg gemmer ikke brugerdefinerede egenskabsfelter indeni filen, og BOM CSV / Manifest JSON er slået fra — egenskabsfelter udelades i eksporten.'
+                  : 'Note: Legacy binary .dwg does not embed custom property fields and BOM CSV / Manifest JSON are off — custom properties will be omitted from export.'}
+            </span>
+            <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
+              <button type="button" className="mini-btn" onClick={() => updateProfile({ includeBomCsv: true })}>
+                {da ? 'Aktivér BOM CSV' : 'Enable BOM CSV'}
+              </button>
+              <button type="button" className="btn-primary" onClick={() => updateProfile({ exportFormat: 'dxf' })}>
+                {da ? 'Skift til DXF' : 'Switch to DXF'}
+              </button>
+            </div>
+          </div>
+        )}
+
+        {/* Footer — Zero Dead-End Modal compliant */}
+        <div className="modal-footer split-footer">
+          <div className="split-footer-summary">
+            <strong>
+              {enabledParts.length}/{analysis.parts.length} {da ? 'emner valgt' : 'parts selected'}
+            </strong>
+            <span>·</span>
+            <span>{profile.exportFormat.toUpperCase()}</span>
+            <span>·</span>
+            <span>
+              {profile.textAction === 'move-to-property'
+                ? `${da ? 'Tekst → ' : 'Text → '}${profile.freeFieldName || 'PartInfo'}`
+                : profile.textAction === 'delete-only'
+                  ? da ? 'Slet tekst' : 'Delete text'
+                  : profile.textAction === 'move-to-layer'
+                    ? `${da ? 'Lag: ' : 'Layer: '}${profile.targetTextLayer}`
+                    : da ? 'Behold tekst' : 'Keep text'}
+            </span>
+          </div>
+
+          <div className="split-footer-buttons">
+            <button type="button" className="btn-secondary" onClick={() => requestClose(false)}>
+              {da ? 'Luk' : 'Close'}
+            </button>
+
+            {analysis.parts.length === 0 ? (
+              <>
+                {activeSourceId === 'active-selection' && (
+                  <button
+                    type="button"
+                    className="btn-secondary"
+                    onClick={() => switchSource('active-all')}
+                  >
+                    {da ? 'Analysér hele tegningen' : 'Analyze Whole Drawing'}
+                  </button>
+                )}
+                <button
+                  type="button"
+                  className="btn-primary"
+                  data-testid="split-load-files-cta"
+                  onClick={() => fileInputRef.current?.click()}
+                >
+                  {da ? 'Indlæs CAD-fil(er)…' : 'Load CAD File(s)…'}
+                </button>
+              </>
+            ) : (
+              <>
+                {!activeExtDoc && (
+                  <button
+                    type="button"
+                    className="btn-secondary"
+                    data-testid="split-clean-active-btn"
+                    disabled={
+                      enabledParts.length === 0 ||
+                      cleanupPreview.blockedByPropertyLimit ||
+                      cleanupPreview.affectedTextCount === 0
+                    }
+                    onClick={() => setConfirmCleanPending(true)}
+                    title={
+                      cleanupPreview.blockedByPropertyLimit
+                        ? cleanupPreview.propertyLimitReason === 'length'
+                          ? da
+                            ? 'Blokeret: En brugerdefineret egenskab overskrider længdegrænsen (256 tegn pr. nøgle / 16 KB pr. værdi).'
+                            : 'Blocked: A custom property exceeds the length limit (256-char key / 16 KB value).'
+                          : da
+                            ? 'Blokeret: Tegningen vil overskride grænsen på 256 brugerdefinerede egenskaber.'
+                            : 'Blocked: Drawing would exceed the 256 custom property limit.'
+                        : da
+                          ? 'Fjern eller flyt matchede tekster direkte i den aktive tegning (bevarer eksportmetadata)'
+                          : 'Delete or move matched texts directly in the active drawing (preserves export metadata)'
+                    }
+                  >
+                    {da ? `Rens aktiv tegning (${cleanupPreview.affectedTextCount})` : `Clean Active Drawing (${cleanupPreview.affectedTextCount})`}
+                  </button>
+                )}
+                <button
+                  type="button"
+                  className="btn-secondary"
+                  data-testid="split-open-tabs-btn"
+                  disabled={enabledParts.length === 0}
+                  onClick={handleOpenInTabs}
+                  title={
+                    enabledParts.length > 20
+                      ? da
+                        ? `Åbner de første 20 faner (brug Eksportér ZIP for alle ${enabledParts.length})`
+                        : `Opens first 20 tabs (use Export ZIP for all ${enabledParts.length})`
+                      : undefined
+                  }
+                >
+                  {da
+                    ? `Åbn i faner (${Math.min(20, enabledParts.length)}${enabledParts.length > 20 ? '/20 maks' : ''})`
+                    : `Open in Tabs (${Math.min(20, enabledParts.length)}${enabledParts.length > 20 ? ' max' : ''})`}
+                </button>
+                {canPickFolder && (
+                  <button
+                    type="button"
+                    className="btn-secondary"
+                    data-testid="split-save-folder-btn"
+                    disabled={enabledParts.length === 0}
+                    onClick={() => void handleSaveToFolder()}
+                  >
+                    {da ? 'Gem i mappe…' : 'Save to Folder…'}
+                  </button>
+                )}
+                <button
+                  type="button"
+                  className="btn-primary"
+                  data-testid="split-export-zip-btn"
+                  disabled={enabledParts.length === 0}
+                  onClick={handleExportZip}
+                >
+                  {da ? `Eksportér ZIP (${enabledParts.length})` : `Export ZIP (${enabledParts.length})`}
+                </button>
+              </>
+            )}
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+};

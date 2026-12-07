@@ -1,5 +1,6 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { parsePatFile, Point2D, pt } from '@geom/index';
+import { NumberInput } from './NumberInput';
+import { isBBoxValid, parsePatFile, Point2D, pt } from '@geom/index';
 import {
   addDynamicBlockParam,
   BlockDefinition,
@@ -184,8 +185,7 @@ export const SymbolLibraryBrowser: React.FC<{
         </select>
         <label style={{ display: 'flex', alignItems: 'center', gap: 4, fontSize: 11.5 }}>
           Scale
-          <input
-            type="number"
+          <NumberInput
             step="any"
             min={0.0001}
             style={{ width: 66 }}
@@ -201,8 +201,7 @@ export const SymbolLibraryBrowser: React.FC<{
         </label>
         <label style={{ display: 'flex', alignItems: 'center', gap: 4, fontSize: 11.5 }}>
           Rot (°)
-          <input
-            type="number"
+          <NumberInput
             step={15}
             style={{ width: 58 }}
             value={rotDeg}
@@ -274,8 +273,7 @@ export const SymbolLibraryBrowser: React.FC<{
                 {effectiveIsoView === 'side' && (
                   <label style={{ display: 'flex', alignItems: 'center', gap: 4 }}>
                     L (mm)
-                    <input
-                      type="number"
+                    <NumberInput
                       aria-label="ISO Fastener Length mm"
                       min={5}
                       max={500}
@@ -380,6 +378,7 @@ export const SymbolLibraryBrowser: React.FC<{
               <button
                 type="button"
                 data-testid={`symbol-place-${item.id}`}
+                data-commit=""
                 aria-label={`Place ${item.name} on canvas`}
                 className="mini-btn accent"
                 onClick={() => {
@@ -403,6 +402,7 @@ export const SymbolLibraryBrowser: React.FC<{
               <button
                 type="button"
                 data-testid={`symbol-place-${item.id}`}
+                data-commit=""
                 aria-label={`Place ${item.name} on canvas`}
                 className="mini-btn accent"
                 onClick={() => {
@@ -549,7 +549,7 @@ export const V4StudioDialog: React.FC<V4StudioDialogProps> = ({
           {(
             [
               ['dynblock', 'Dynamic Block Editor'],
-              ['styles', 'Section Styles, .PAT & SHX/LFF'],
+              ['styles', '.PAT & LFF Import'],
               ['symbols', `Symbol Library (${totalSymbolCount})`],
               ['js', 'JS Plugin Console'],
             ] as const
@@ -613,8 +613,8 @@ export const V4StudioDialog: React.FC<V4StudioDialogProps> = ({
                       <input value={linkTag} onChange={(e) => setLinkTag(e.target.value)} placeholder="Linked Attr Tag (opt)" />
                     </div>
                     <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr 2fr', gap: 8 }}>
-                      <label>Grip X<input type="number" value={gripX} onChange={(e) => setGripX(Number(e.target.value))} /></label>
-                      <label>Grip Y<input type="number" value={gripY} onChange={(e) => setGripY(Number(e.target.value))} /></label>
+                      <label>Grip X<NumberInput value={gripX} onChange={(e) => setGripX(Number(e.target.value))} /></label>
+                      <label>Grip Y<NumberInput value={gripY} onChange={(e) => setGripY(Number(e.target.value))} /></label>
                       {paramKind === 'visibility' && (
                         <label>
                           States (comma-separated)
@@ -624,6 +624,7 @@ export const V4StudioDialog: React.FC<V4StudioDialogProps> = ({
                     </div>
                     <button
                       type="button"
+                      data-commit=""
                       className="mini-btn accent"
                       onClick={() => {
                         const states =
@@ -683,109 +684,10 @@ export const V4StudioDialog: React.FC<V4StudioDialogProps> = ({
 
         {tab === 'styles' && (
           <div style={{ display: 'grid', gap: 10 }}>
-            <div style={{ display: 'grid', gridTemplateColumns: '2fr 1fr 1fr 1fr auto', gap: 8, alignItems: 'end' }}>
-              <label>Section Style Name<input value={styleName} onChange={(e) => setStyleName(e.target.value)} /></label>
-              <label>Stroke<input type="color" value={styleStroke} onChange={(e) => setStyleStroke(e.target.value)} /></label>
-              <label>Fill<input type="color" value={styleFill} onChange={(e) => setStyleFill(e.target.value)} /></label>
-              <label>LW (mm)<input type="number" step="0.05" value={styleLw} onChange={(e) => setStyleLw(Number(e.target.value))} /></label>
-              <button
-                type="button"
-                className="mini-btn accent"
-                onClick={() => {
-                  const st: SectionStyle = { id: createId('sec'), name: styleName, strokeColor: styleStroke, lineweight: styleLw, fillColor: styleFill, fillOpacity: 0.3 };
-                  onApplyDoc(
-                    (d) => ({ ...d, sectionStyles: [...(d.sectionStyles ?? []), st] }),
-                    `SECTIONSTYLE: Added "${styleName}".`,
-                    undefined,
-                    (applied) => {
-                      if (!mountedRef.current) return;
-                      setStyleMsg(applied ? `Added section style "${styleName}".` : 'Could not add section style (blocked or unchanged).');
-                    },
-                  );
-                }}
-              >
-                + Save Style
-              </button>
-            </div>
-            {(doc.sectionStyles ?? []).length > 0 && (
-              <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', alignItems: 'center' }}>
-                <span style={{ fontSize: 12, opacity: 0.75 }}>Assign to selection ({selectedIds.size}):</span>
-                {(doc.sectionStyles ?? []).map((st) => (
-                  <button
-                    key={st.id}
-                    type="button"
-                    className="mini-btn"
-                    disabled={selectedIds.size === 0}
-                    onClick={() => {
-                      const sel = new Set(selectedIds);
-                      onApplyDoc(
-                        (d) => ({
-                          ...d,
-                          entities: d.entities.map((e) => (sel.has(e.id) ? { ...e, sectionStyleId: st.id } : e)),
-                        }),
-                        `SECTIONSTYLE: Assigned "${st.name}" to ${sel.size} object(s).`,
-                        undefined,
-                        (applied) => {
-                          if (!mountedRef.current) return;
-                          setStyleMsg(
-                            applied
-                              ? `Assigned "${st.name}" to ${sel.size} object(s).`
-                              : 'Section style assignment blocked (active TRACE protection or document unchanged).',
-                          );
-                        },
-                      );
-                    }}
-                  >
-                    <span style={{ display: 'inline-block', width: 8, height: 8, borderRadius: 2, background: st.strokeColor, marginRight: 4 }} />
-                    {st.name}
-                  </button>
-                ))}
-              </div>
-            )}
-
-            <hr style={{ opacity: 0.2 }} />
-            <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
-              <label style={{ fontSize: 12 }}>
-                Active TextStyle Stroke Font (FR-023):{' '}
-                <select
-                  value={activeStrokeFam}
-                  onChange={(e) => setActiveStrokeFam(e.target.value as StrokeFontFamily | 'none')}
-                >
-                  <option value="none">None (TrueType/Sans)</option>
-                  <option value="simplex">Simplex (SHX)</option>
-                  <option value="romans">RomanS (Serif SHX)</option>
-                  <option value="iso">ISO (Italic SHX)</option>
-                  <option value="gothic">Gothic (Bold Stroke)</option>
-                </select>
-              </label>
-              <button
-                type="button"
-                className="mini-btn"
-                onClick={() => {
-                  const fam = activeStrokeFam;
-                  onApplyDoc(
-                    (d) => {
-                      const styleNameCur = d.currentTextStyle || 'Standard';
-                      const existing = d.textStyles ?? [];
-                      const found = existing.some((s) => s.name.toLowerCase() === styleNameCur.toLowerCase());
-                      const nextStyles = found
-                        ? existing.map((s) => (s.name.toLowerCase() === styleNameCur.toLowerCase() ? { ...s, strokeFont: fam } : s))
-                        : [...existing, { name: styleNameCur, fontFamily: 'sans' as const, height: d.settings.textHeight, widthFactor: 1, obliqueDeg: 0, bold: false, italic: false, strokeFont: fam }];
-                      return { ...d, textStyles: nextStyles };
-                    },
-                    `STROKEFONT: Set active text style strokeFont="${fam}".`,
-                    undefined,
-                    (applied) => {
-                      if (!mountedRef.current) return;
-                      setStyleMsg(applied ? `Updated active text style strokeFont to "${fam}".` : 'Could not update text style (blocked or unchanged).');
-                    },
-                  );
-                }}
-              >
-                Apply to Active Text Style
-              </button>
-            </div>
-
+            <p className="prop-hint" style={{ margin: 0 }}>
+              Section styles and text stroke fonts are managed in <strong>Annotate › Styles &amp; CTB</strong> (SECTIONSTYLE / STYLE).
+              This tab only imports custom .PAT hatch patterns and checks .LFF stroke fonts.
+            </p>
             <label>
               Import Custom `.PAT` Hatch Pattern:
               <textarea rows={3} value={patInput} onChange={(e) => setPatInput(e.target.value)} style={{ width: '100%', fontFamily: 'monospace' }} />

@@ -38,9 +38,10 @@ export type FeatureGroupId =
   | 'automation_scripting'
   | 'compare_data_qa'
   | 'power_edit_tools'
-  | 'sheets_publish_packaging';
+  | 'sheets_publish_packaging'
+  | 'view_drafting_aids';
 
-export type RibbonTabId = 'home' | 'insert' | 'annotate' | 'parametric' | 'view' | 'tools' | 'output';
+export type RibbonTabId = 'home' | 'insert' | 'annotate' | 'parametric' | 'view' | 'tools' | 'poweredit' | 'output';
 
 export interface FeatureGroupSpec {
   readonly id: FeatureGroupId;
@@ -108,7 +109,7 @@ export const FEATURE_REGISTRY: readonly FeatureGroupSpec[] = [
       'ORTHO', 'GRID', 'POLAR', 'OSNAP', 'OTRACK', 'DYNMODE', 'LWT',
       'PERSISTSEL', 'GRANULARUNDO', 'HPGAPTOL', 'HATCHLEAKS', 'UNITSWITCH',
       'NEW', 'PLOT', 'TILEDPLOT', 'DWGOUT', 'DXFOUT', 'SVGOUT', 'SAVE',
-      'SAVEAS', 'SAVEALL', 'EXPORTALLPDF', 'BATCHEXPORT', 'RENAMEDWG', 'DUPLICATETAB',
+      'SAVEAS', 'SAVEALL', 'EXPORTALLPDF', 'BATCHEXPORT', 'SPLITPARTS', 'RENAMEDWG', 'DUPLICATETAB',
       'CLOSE', 'CLOSEOTHERS', 'CLOSEALL',
       'PDFIMPORT', 'PDFATTACH', 'PDFCLIP', 'SVGIMPORT', 'IMAGETRACE', 'IMPORTPOINTS',
       'IMAGECLIP', 'STDPART', 'GEAR',
@@ -116,9 +117,9 @@ export const FEATURE_REGISTRY: readonly FeatureGroupSpec[] = [
     primaryCommands: [
       'LINE', 'PLINE', 'CIRCLE', 'MOVE', 'TRIM', 'OFFSET',
       'DIMLINEAR', 'TEXT', 'HATCH', 'BLOCK', 'INSERT', 'LAYER',
-      'PLOT', 'EXPORTALLPDF', 'BATCHEXPORT', 'STDPART', 'GEAR', 'SVGIMPORT', 'IMAGECLIP',
+      'PLOT', 'EXPORTALLPDF', 'BATCHEXPORT', 'SPLITPARTS', 'STDPART', 'GEAR', 'SVGIMPORT', 'IMAGECLIP',
     ],
-    ribbonTabs: ['home', 'insert', 'annotate', 'view', 'output'],
+    ribbonTabs: ['home', 'insert', 'annotate', 'view', 'tools', 'output'],
   },
   {
     id: 'parametric_constraints',
@@ -192,7 +193,7 @@ export const FEATURE_REGISTRY: readonly FeatureGroupSpec[] = [
   {
     id: 'regions_boolean_curves',
     label: 'Regions, 2D Booleans & Specialty Curves',
-    summary: '2D boolean union/subtract/intersect, gradient fills, helix/spiral, freehand sketch & NURBS CV splines.',
+    summary: 'Regions & 2D booleans (union/subtract/intersect), gradient fills, SuperHatch item fills, spiral, freehand sketch, CV splines, elliptical arcs & blends.',
     tier: 'preview',
     l3TestLabVerified: false,
     ownerApproved: false,
@@ -200,8 +201,8 @@ export const FEATURE_REGISTRY: readonly FeatureGroupSpec[] = [
       'GRADIENT', 'REGION', 'UNION', 'SUBTRACT', 'INTERSECT',
       'HELIX', 'SKETCH', 'ELLIPSEARC', 'SPLINECV', 'BLEND', 'SUPERHATCH',
     ],
-    primaryCommands: ['GRADIENT', 'REGION', 'UNION', 'BLEND', 'SPLINECV'],
-    ribbonTabs: ['insert', 'tools'],
+    primaryCommands: ['GRADIENT', 'SUPERHATCH', 'REGION', 'UNION', 'SUBTRACT', 'SKETCH', 'BLEND', 'SPLINECV'],
+    ribbonTabs: ['home', 'insert'],
   },
   {
     id: 'advanced_annotate_gdt',
@@ -249,7 +250,7 @@ export const FEATURE_REGISTRY: readonly FeatureGroupSpec[] = [
   {
     id: 'power_edit_tools',
     label: 'Power Edit & CAD Utilities',
-    summary: 'Break-at-point, reverse, oops, lasso/fence selection, text explode/burst/case, slots & curve fitting.',
+    summary: 'Power Select, Modify, Draw, Text & Blocks and Cleanup tools: lasso/fence/similar/by-layer selection, break-at-point, reverse, multi-stretch, slots, iso projection, nested copy, calibrate & simplify.',
     tier: 'preview',
     l3TestLabVerified: false,
     ownerApproved: false,
@@ -260,22 +261,42 @@ export const FEATURE_REGISTRY: readonly FeatureGroupSpec[] = [
       'SYMOFFSET', 'MIDLINE', 'SLOT', 'SLOTEQUAL', 'RESTORECORNER', 'FILLETRAD',
       'MSTRETCH', 'ARRAYEDIT', 'CALIBRATE', 'SIMPLIFYCURVES',
     ],
-    primaryCommands: ['BREAKATPOINT', 'REVERSE', 'OOPS', 'LASSO', 'FLATTEN', 'ISOPROJECT'],
-    ribbonTabs: ['tools'],
+    // Every Power Edit command has its own button on the Power Edit tab (POWER_EDIT_RIBBON_GROUPS in powerEditCatalog.ts);
+    // a separate tab keeps all 30 one-click buttons on screen at 1280 px without crowding the Tools tab.
+    primaryCommands: [
+      'BREAKATPOINT', 'REVERSE', 'OOPS', 'SPLINEDIT',
+      'LASSO', 'FENCE', 'SELECTSIMILAR', 'SELLAYER', 'SELOPENCRV', 'SELCLOSED', 'SELDUPLICATES', 'SELZERO',
+      'TXTEXP', 'BURST', 'TCASE', 'FLATTEN', 'NCOPY', 'ISOPROJECT', 'GOTOURL', 'PURE2D',
+      'SYMOFFSET', 'MIDLINE', 'SLOT', 'SLOTEQUAL', 'RESTORECORNER', 'FILLETRAD',
+      'MSTRETCH', 'ARRAYEDIT', 'CALIBRATE', 'SIMPLIFYCURVES',
+    ],
+    ribbonTabs: ['poweredit'],
   },
   {
     id: 'sheets_publish_packaging',
     label: 'Sheet Sets, Publish & Packaging',
-    summary: 'Multi-viewport paper space layouts, batch publish, eTransmit ZIP, .dwt templates & layer states.',
+    summary: 'Paper sheets with mouse-placed viewports, page setup, pen tables, PDF publish & sheet sets, eTransmit ZIP, DWG templates & layer states.',
     tier: 'preview',
     l3TestLabVerified: false,
     ownerApproved: false,
     commands: [
       'LAYOUT', 'MVIEW', 'PAGESETUP', 'PUBLISH', 'SHEETSET', 'PLOTSTYLE', 'ETRANSMIT', 'TEMPLATE',
-      'VPLAYER', 'VPORTS', 'ISOPLANE', 'LAYERSTATE', 'SAVEGIT', 'DWGOUTMODERN',
+      'VPLAYER', 'LAYERSTATE', 'SAVEGIT', 'DWGOUTMODERN',
     ],
-    primaryCommands: ['LAYOUT', 'PUBLISH', 'SHEETSET', 'ETRANSMIT', 'VPORTS', 'LAYERSTATE'],
+    primaryCommands: ['LAYOUT', 'MVIEW', 'PUBLISH', 'SHEETSET', 'ETRANSMIT', 'LAYERSTATE'],
     ribbonTabs: ['view', 'output'],
+  },
+  {
+    // Split out of `sheets_publish_packaging`: on-screen drafting aids, unrelated to paper sheets.
+    id: 'view_drafting_aids',
+    label: 'Isometric Grid & Split View',
+    summary: 'Isometric drafting grid (top/right/left planes) and split-screen model views.',
+    tier: 'preview',
+    l3TestLabVerified: false,
+    ownerApproved: false,
+    commands: ['ISOPLANE', 'VPORTS'],
+    primaryCommands: ['ISOPLANE', 'VPORTS'],
+    ribbonTabs: ['view'],
   },
 ];
 
@@ -359,6 +380,7 @@ export const RIBBON_TAB_ORDER: readonly RibbonTabId[] = [
   'parametric',
   'view',
   'tools',
+  'poweredit',
   'output',
 ];
 

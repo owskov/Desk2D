@@ -1,0 +1,209 @@
+import React, { useEffect, useImperativeHandle, useRef, useState } from 'react';
+import {
+  acceptNumberKeystroke,
+  commitNumberDraft,
+  formatNumberForInput,
+  isPartialNumberDraft,
+  parseNumberDraft,
+  stepNumber,
+} from './numberInputModel';
+
+/** Characters a (possibly mistyped / pasted) number can contain; anything else is rejected outright. */
+const NUMBERISH = /^[\s0-9.,+\-−eE]*$/;
+
+/**
+ * While a dialog has a number field holding text that is not a number (e.g. a pasted "1,25.5"), its primary
+ * buttons (Save / Apply / Place) do nothing and focus that field instead of silently using the old value.
+ */
+let guardInstalled = false;
+function installInvalidNumberGuard(): void {
+  if (guardInstalled || typeof document === 'undefined') return;
+  guardInstalled = true;
+  document.addEventListener(
+    'click',
+    (ev) => {
+      const target = ev.target as HTMLElement | null;
+      // Primary buttons, plus secondary actions that save a value (marked data-commit, e.g. INSERT's
+      // "Insert Block at X,Y"). Other secondary buttons (escape hatches like "Pick on Canvas") stay usable.
+      const btn = target?.closest?.('.modal-card .btn-primary, .modal-card [data-commit]');
+      // Close / Cancel must always work, even with a malformed field (English or Danish label, or data-cancel).
+      if (!btn || btn.hasAttribute('data-cancel') || /^(close|cancel|annuller|luk)\b/i.test((btn.textContent ?? '').trim())) return;
+      const bad = btn.closest('.modal-card')?.querySelector<HTMLInputElement>('input[data-number-invalid]');
+      if (!bad) return;
+      ev.preventDefault();
+      ev.stopPropagation();
+      bad.focus();
+      bad.select();
+      // Say why, visibly (and to screen readers), not only in a tooltip.
+      bad.setCustomValidity(bad.title);
+      bad.reportValidity();
+    },
+    true,
+  );
+}
+
+/** Minimal change-event shape: existing handlers only read `e.target.value`. */
+export interface NumberInputChange {
+  target: { value: string };
+  currentTarget: { value: string };
+}
+
+type NativeInputProps = Omit<React.InputHTMLAttributes<HTMLInputElement>, 'type' | 'value' | 'onChange' | 'min' | 'max' | 'step'>;
+
+export interface NumberInputProps extends NativeInputProps {
+  value: number | string;
+  /** Called only with complete numbers (normalised: "0,1" → "0.1", "−5" → "-5"). Never with "-" or "0.". */
+  onChange: (e: NumberInputChange) => void;
+  min?: number | string;
+  max?: number | string;
+  step?: number | string;
+}
+
+const toNum = (v: number | string | undefined): number | undefined => {
+  if (v === undefined || v === 'any') return undefined;
+  const n = typeof v === 'number' ? v : Number(v);
+  return Number.isFinite(n) ? n : undefined;
+};
+
+/**
+ * Shared numeric field for every dialog.
+ *
+ * Drop-in replacement for `<input type="number" value={n} onChange={(e) => set(Number(e.target.value))}>`.
+ * It keeps the typed draft locally, so a minus sign, a decimal point or a decimal comma (da-DK) is never
+ * swallowed while typing. The parent only sees complete numbers. On blur the field shows the stored value again.
+ */
+export const NumberInput = React.forwardRef<HTMLInputElement, NumberInputProps>(function NumberInput(
+  { value, onChange, onBlur, onFocus, onKeyDown, min, max, step, className, ...rest },
+  ref,
+) {
+  const numeric = typeof value === 'number' ? (Number.isFinite(value) ? value : null) : parseNumberDraft(String(value ?? ''));
+  const shown = numeric === null ? String(value ?? '') : formatNumberForInput(numeric);
+  const [draft, setDraft] = useState(shown);
+  // Set when Enter was pressed on an unfinished draft: the stored value is shown again and the field is flagged.
+  const [flagged, setFlagged] = useState(false);
+  const focusedRef = useRef(false);
+  const inputRef = useRef<HTMLInputElement>(null);
+  useImperativeHandle(ref, () => inputRef.current as HTMLInputElement);
+  // Text that can never become a number (not just an unfinished "-" or "0,"): kept visible and flagged.
+  // Set when the field was left holding an unfinished number ("1e", "-"): it stays visible and blocks saving,
+  // instead of silently falling back to the old value.
+  const [leftUnfinished, setLeftUnfinished] = useState(false);
+  const unparsed = draft.trim() !== '' && parseNumberDraft(draft) === null;
+  const bad = unparsed && (leftUnfinished || !isPartialNumberDraft(draft));
+  const invalid = flagged || bad;
+
+  useEffect(() => {
+    installInvalidNumberGuard();
+  }, []);
+
+  // The guard's "not a number" message must go once the field holds a number again (typing, arrows, parent reset).
+  useEffect(() => {
+    if (!bad) inputRef.current?.setCustomValidity('');
+  }, [bad]);
+
+  useEffect(() => {
+    // While the user is typing, keep their draft ("-", "0.", "12,", "0" on the way to "0.5") even when the
+    // parent clamps or substitutes a default. The stored value is shown again on blur.
+    if (focusedRef.current) return;
+    setDraft(shown);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [shown]);
+
+  const emit = (n: number) => {
+    const s = String(n);
+    onChange({ target: { value: s }, currentTarget: { value: s } });
+  };
+
+  return (
+    <input
+      {...rest}
+      ref={inputRef}
+      type="text"
+      inputMode="decimal"
+      autoComplete="off"
+      spellCheck={false}
+      data-number-input=""
+      className={className}
+      value={draft}
+      aria-invalid={invalid || undefined}
+      data-number-invalid={bad ? '' : undefined}
+      title={
+        bad
+          ? `"${draft}" is not a number — fix it before saving (the value ${shown || '(empty)'} is still in use)`
+          : invalid
+            ? `Not a complete number — the value ${shown || '(empty)'} is kept`
+            : rest.title
+      }
+      style={invalid ? { ...rest.style, borderColor: 'var(--red, #ef4444)', outlineColor: 'var(--red, #ef4444)' } : rest.style}
+      onFocus={(e) => {
+        focusedRef.current = true;
+        onFocus?.(e);
+      }}
+      onChange={(e) => {
+        const step1 = acceptNumberKeystroke(e.target.value);
+        if (!step1.accept) {
+          // Typed letters are rejected. A malformed paste ("1,25.5", "12 mm") is kept and flagged instead of
+          // vanishing, so Save cannot silently go on with the old value.
+          const inputType = (e.nativeEvent as InputEvent).inputType ?? '';
+          const pasted = inputType === 'insertFromPaste' || inputType === 'insertFromDrop';
+          // Deleting characters is always allowed, so a pasted "12 mm" can be fixed with Backspace.
+          // (Length check only where the browser gives no inputType; typing a letter over a selection stays rejected.)
+          const deleting = inputType.startsWith('delete') || (inputType === '' && e.target.value.length < draft.length);
+          if (!NUMBERISH.test(e.target.value) && !pasted && !deleting) return;
+          e.currentTarget.setCustomValidity('');
+          setDraft(e.target.value);
+          setFlagged(false);
+          setLeftUnfinished(false);
+          return;
+        }
+        e.currentTarget.setCustomValidity('');
+        setDraft(e.target.value);
+        setFlagged(false);
+        setLeftUnfinished(false);
+        if (step1.emit !== null) emit(step1.emit);
+      }}
+      onBlur={(e) => {
+        focusedRef.current = false;
+        const finished = unparsed ? commitNumberDraft(draft) : null;
+        if (finished !== null) {
+          // "12." / "12,": the trailing decimal mark is finished as typed.
+          emit(finished);
+          setDraft(formatNumberForInput(finished));
+        } else if (unparsed) {
+          setLeftUnfinished(true);
+        } else {
+          setDraft(shown);
+          setFlagged(false);
+        }
+        onBlur?.(e);
+      }}
+      onKeyDown={(e) => {
+        // Malformed text ("1,25.5") stays visible and flagged until it is fixed; only an unfinished draft falls back.
+        if (e.key === 'Enter' && parseNumberDraft(draft) === null && !bad) {
+          const finished = commitNumberDraft(draft);
+          if (finished !== null) {
+            emit(finished);
+            setDraft(formatNumberForInput(finished));
+          } else if (unparsed) {
+            // Unfinished ("1e", "-"): keep it visible and block saving, like leaving the field (never the old value).
+            setLeftUnfinished(true);
+          } else {
+            // Empty: show the value that will actually be used, and flag the field.
+            setDraft(shown);
+            setFlagged(true);
+          }
+        }
+        if ((e.key === 'ArrowUp' || e.key === 'ArrowDown') && !e.altKey && !e.ctrlKey && !e.metaKey) {
+          e.preventDefault();
+          const base = parseNumberDraft(draft) ?? numeric ?? 0;
+          const next = stepNumber(base, toNum(step) ?? 1, e.key === 'ArrowUp' ? 1 : -1, toNum(min), toNum(max));
+          setDraft(formatNumberForInput(next));
+          setFlagged(false);
+          setLeftUnfinished(false);
+          emit(next);
+        }
+        onKeyDown?.(e);
+      }}
+    />
+  );
+});

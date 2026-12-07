@@ -50,6 +50,7 @@ import {
   cloneEntity,
   createId,
   detectEnclosedLoops,
+  entityBBox,
   entityToPrimitives,
   joinEntities,
   makeBaseProps,
@@ -296,6 +297,7 @@ export function enforcePure2DDocument(doc: CadDocument): { doc: CadDocument; zVa
     }
   };
   for (const e of doc.entities) scan(e);
+  for (const b of Object.values(doc.blocks ?? {})) scan(b.entities);
   const flatDoc = flattenDocument2D(doc);
   flatDoc.settings = { ...flatDoc.settings, enforcePure2D: true };
   const report =
@@ -1350,49 +1352,345 @@ export function updateAssociativeArray(
   doc: CadDocument,
   arrayId: string,
   patch: Partial<AssociativeArrayMeta>,
-): { doc: CadDocument; itemCount: number } {
+): { doc: CadDocument; itemCount: number; error?: string; warning?: string; movedCenter?: Point2D } {
   const members = doc.entities.filter((e) => e.arrayMeta?.arrayId === arrayId);
   if (members.length === 0) return { doc, itemCount: 0 };
-  const seed = members[0];
-  const meta: AssociativeArrayMeta = { ...seed.arrayMeta!, ...patch, arrayId };
+  if (members.some((e) => isEntityLocked(e, doc))) {
+    return { doc, itemCount: members.length, error: 'This array is on a locked layer. Nothing was changed — unlock the layer first (Layers panel), then edit the array.' };
+  }
+  const oldMeta = members[0].arrayMeta!;
+  let meta: AssociativeArrayMeta = { ...oldMeta, ...patch, arrayId };
   const remaining = doc.entities.filter((e) => e.arrayMeta?.arrayId !== arrayId);
+  const strip = (e: CadEntity): CadEntity => ({ ...cloneEntity(e), arrayMeta: undefined });
 
-  let created: CadEntity[] = [];
-  const cleanSeed = { ...cloneEntity(seed), arrayMeta: undefined };
+  /** Copies (without the sources) for a source set — the same generators the Array dialog used. */
+  const generate = (srcs: CadEntity[], m: AssociativeArrayMeta): CadEntity[] | null => {
+    if (m.kind === 'rect') {
+      return createRectangularArray(srcs, Math.max(1, m.rows ?? 2), Math.max(1, m.cols ?? 2), m.rowSpacing ?? 20, m.colSpacing ?? 20);
+    }
+    if (m.kind === 'polar' && m.center) {
+      return createPolarArray(srcs, m.center, Math.max(2, m.count ?? 6), m.fillAngleDeg ?? 360, m.rotateItems ?? true, doc);
+    }
+    if (m.kind === 'path' && m.pathEntityId) {
+      const pathEnt = remaining.find((e) => e.id === m.pathEntityId);
+      if (!pathEnt) return null;
+      return m.pathMode === 'distance' && (m.pathSpacing ?? 0) > 0
+        ? createPathArray(srcs, pathEnt, doc, 'distance', m.pathSpacing!, m.rotateItems ?? true)
+        : createPathArray(srcs, pathEnt, doc, 'count', Math.max(2, m.count ?? 5), m.rotateItems ?? true);
+    }
+    return null;
+  };
 
-  if (meta.kind === 'rect') {
-    const rows = Math.max(1, meta.rows ?? 2);
-    const cols = Math.max(1, meta.cols ?? 2);
-    const rowSp = meta.rowSpacing ?? 20;
-    const colSp = meta.colSpacing ?? 20;
-    const copies = createRectangularArray([cleanSeed], rows, cols, rowSp, colSp);
-    created = [cleanSeed, ...copies].map((e) => ({ ...e, arrayMeta: meta }));
-  } else if (meta.kind === 'polar' && meta.center) {
-    const count = Math.max(2, meta.count ?? 6);
-    const fill = meta.fillAngleDeg ?? 360;
-    const copies = createPolarArray([cleanSeed], meta.center, count, fill, meta.rotateItems ?? true);
-    created = [cleanSeed, ...copies].map((e) => ({ ...e, arrayMeta: meta }));
-  } else if (meta.kind === 'path' && meta.pathEntityId) {
-    const pathEnt = remaining.find((e) => e.id === meta.pathEntityId);
-    if (pathEnt) {
-      const copies = createPathArray(
-        [cleanSeed],
-        pathEnt,
+  if (oldMeta.kind === 'path' && !oldMeta.pathMode) {
+    // Older path arrays did not record whether they were made by count (Divide) or spacing (Measure).
+    return {
+      doc,
+      itemCount: members.length,
+      error: 'This path array was made by an older version that did not record its spacing, so it cannot be rebuilt without moving items. Nothing was changed — use Array again on the objects to make a new path array.',
+    };
+  }
+  if (oldMeta.kind === 'path' && !remaining.some((e) => e.id === oldMeta.pathEntityId)) {
+    return { doc, itemCount: members.length, error: 'The path curve of this array was erased, so it cannot be rebuilt. Nothing was changed — undo the erase, or use Array again on the objects to make a new array.' };
+  }
+  // Member matching: full geometry and properties, tolerance from the array's own size plus a small allowance
+  // for coordinate precision far from the origin (a 5-unit edit at X = 10,000,000 still counts as an edit).
+  const boxes = members.map((e) => entityBBox(e, doc, 0, true));
+  const span = boxes.reduce(
+    (b, x) => ({ minX: Math.min(b.minX, x.minX), minY: Math.min(b.minY, x.minY), maxX: Math.max(b.maxX, x.maxX), maxY: Math.max(b.maxY, x.maxY) }),
+    { minX: Infinity, minY: Infinity, maxX: -Infinity, maxY: -Infinity },
+  );
+  const size = Number.isFinite(span.minX) ? Math.hypot(span.maxX - span.minX, span.maxY - span.minY) : 1;
+  const far = Number.isFinite(span.minX) ? Math.max(Math.abs(span.minX), Math.abs(span.minY), Math.abs(span.maxX), Math.abs(span.maxY)) : 0;
+  // Per value: copies come from the same generators, so only float noise is forgiven — relative to the array
+  // size, plus a few ulps of the value itself (far from the origin a 0.5-unit move is still an edit).
+  const numTol = (a: number, b: number) => 1e-9 * size + 64 * Number.EPSILON * Math.max(Math.abs(a), Math.abs(b)) + 1e-12;
+  const tol = 1e-6 * Math.max(size, 1e-3) + 1e-12 * far; // grid cell sizing only
+  // Files may add DXF handles; everything else (ids, group ids, associative references) is compared through a
+  // one-to-one map from regenerated ids to member ids, because the generator gives copies fresh ids each run.
+  const SKIP = new Set(['arrayMeta', 'handle', 'dxfHandle']);
+  let refs = new Set<string>();
+  let genGroups = new Set<string>();
+  let refMap = new Map<string, string>();
+  let refBack = new Map<string, string>();
+  let pend = new Map<string, string>();
+  // Groups owned by the originals or by objects outside the array can never be "the copy's own group".
+  const foreignGroups = new Set(
+    [...remaining, ...members.filter((e) => (oldMeta.sourceIds ?? []).includes(e.id))].flatMap((e) => (e.groupId ? [e.groupId] : [])),
+  );
+  const resetRefs = (gen: readonly CadEntity[]) => {
+    genGroups = new Set(gen.flatMap((e) => (e.groupId ? [e.groupId] : [])));
+    refs = new Set([...gen.map((e) => e.id), ...genGroups]);
+    refMap = new Map();
+    refBack = new Map();
+  };
+  const refOk = (mem: string, gen: string): boolean => {
+    if (genGroups.has(gen) && foreignGroups.has(mem)) return false;
+    const known = refMap.get(gen) ?? pend.get(gen);
+    if (known !== undefined) return known === mem;
+    const back = refBack.get(mem);
+    if (back !== undefined && back !== gen) return false;
+    for (const [g, m] of pend) if (m === mem && g !== gen) return false;
+    pend.set(gen, mem);
+    return true;
+  };
+  const same = (a: unknown, b: unknown, depth = 0): boolean => {
+    if (typeof a === 'number' && typeof b === 'number') return Math.abs(a - b) <= numTol(a, b) || (Number.isNaN(a) && Number.isNaN(b));
+    if (typeof a === 'string' && typeof b === 'string' && refs.has(b)) return refOk(a, b);
+    if (a === null || b === null || typeof a !== 'object' || typeof b !== 'object') return a === b;
+    if (depth > 6 || Array.isArray(a) !== Array.isArray(b)) return false;
+    const ka = Object.keys(a).filter((k) => !(depth === 0 && SKIP.has(k)) && (a as Record<string, unknown>)[k] !== undefined);
+    const kb = Object.keys(b).filter((k) => !(depth === 0 && SKIP.has(k)) && (b as Record<string, unknown>)[k] !== undefined);
+    if (ka.length !== kb.length) return false;
+    return ka.every((k) => same((a as Record<string, unknown>)[k], (b as Record<string, unknown>)[k], depth + 1));
+  };
+  // Spatial hash on bbox centres so matching stays near-linear.
+  const cell = Math.max(size * 1e-3, tol * 8, 1e-9);
+  const keyOf = (b: BBox) => [Math.floor((b.minX + b.maxX) / 2 / cell), Math.floor((b.minY + b.maxY) / 2 / cell)];
+  const grid = new Map<string, number[]>();
+  boxes.forEach((b, i) => {
+    const [gx, gy] = keyOf(b);
+    const k = `${gx},${gy}`;
+    (grid.get(k) ?? grid.set(k, []).get(k)!).push(i);
+  });
+  /** Index of an unused member identical to `g`, or -1. */
+  const findMember = (g: CadEntity, used: Set<number> | null): number => {
+    const [gx, gy] = keyOf(entityBBox(g, doc, 0, true));
+    for (let dx = -1; dx <= 1; dx++) {
+      for (let dy = -1; dy <= 1; dy++) {
+        for (const i of grid.get(`${gx + dx},${gy + dy}`) ?? []) {
+          if ((!used || !used.has(i)) && members[i].type === g.type) {
+            pend = new Map();
+            if (same(members[i], g)) {
+              for (const [gg, mm] of pend) {
+                refMap.set(gg, mm);
+                refBack.set(mm, gg);
+              }
+              return i;
+            }
+          }
+        }
+      }
+    }
+    return -1;
+  };
+
+  // Sources are identified by the ids stored when the array was made (draw order can change). Older arrays
+  // without stored ids: the sources are the members whose own copies all exist; the full layout is verified below.
+  const legacy = oldMeta.sourceIds ? undefined : inferLegacyArraySources();
+  const ids = oldMeta.sourceIds ?? legacy?.ids;
+  const byId = new Map(members.map((e) => [e.id, e]));
+  if (!ids || ids.length === 0 || !ids.every((id) => byId.has(id))) {
+    return {
+      doc,
+      itemCount: members.length,
+      error: oldMeta.sourceIds
+        ? 'The original object(s) of this array were erased, so it cannot be rebuilt safely. Nothing was changed — undo the erase, or use Array again on the objects to make a new array.'
+        : legacy?.ambiguous
+          ? 'This array was made by an older version and its layout fits more than one of its objects, so its original cannot be identified. Nothing was changed — use Array again on the objects to make a new array.'
+          : 'This array was made by an older version and its original object(s) can no longer be identified (objects were erased, moved, edited or added), so it cannot be rebuilt safely. Nothing was changed — use Array again on the objects to make a new array.',
+    };
+  }
+  const sources = ids.map((id) => byId.get(id)!).map(strip);
+  const nSrc = sources.length;
+  for (const s of sources) if (s.groupId) foreignGroups.add(s.groupId); // also for inferred (older) originals
+  // The stored layout must still regenerate EXACTLY the existing copies — an erased, added, moved or edited copy
+  // (or a moved path) would otherwise be silently restored, deleted or overwritten by Update.
+  // (An older array reduced to one object is rebuilt from it, as before: nothing is overwritten.)
+  let movedCenter: Point2D | undefined;
+  if (oldMeta.sourceIds || members.length > 1) {
+    const verify = (m: AssociativeArrayMeta): 'added' | 'erased' | 'changed' | null => {
+      const regenerated = generate(sources, m);
+      const expected = nSrc + (regenerated?.length ?? -1);
+      if (!regenerated) return 'changed';
+      resetRefs(regenerated);
+      if (members.length > expected) return 'added';
+      if (members.length < expected) return 'erased';
+      const used = new Set<number>(ids.map((id) => members.findIndex((e) => e.id === id)));
+      for (const g of regenerated) {
+        const i = findMember(g, used);
+        if (i < 0) return 'changed';
+        used.add(i);
+      }
+      return null;
+    };
+    let problem = verify(oldMeta);
+    // A polar array moved as a whole (MOVE does not update the stored center): find the moved center by
+    // matching the extents of the regenerated set to the members, and accept it only if EVERY copy then matches.
+    if (problem === 'changed' && oldMeta.kind === 'polar' && oldMeta.center) {
+      // A rotated copy is R·S + (I − R)·c: its position is LINEAR in the center c. Measure that 2×2 map on the
+      // first copy, then for each existing member of the same type solve for the center that puts the copy
+      // there, and keep the first center for which EVERY copy matches exactly (works for full circles and arcs).
+      const c0 = oldMeta.center;
+      const mid = (e: CadEntity) => {
+        const b = entityBBox(e, doc, 0, true);
+        return { x: (b.minX + b.maxX) / 2, y: (b.minY + b.maxY) / 2 };
+      };
+      const h = Math.max(size, 1);
+      const first = (c: Point2D) => generate(sources, { ...oldMeta, center: c })?.[0];
+      const g0 = first(c0);
+      const gx = first({ x: c0.x + h, y: c0.y });
+      const gy = first({ x: c0.x, y: c0.y + h });
+      if (g0 && gx && gy) {
+        const m0 = mid(g0);
+        const ax = mid(gx);
+        const ay = mid(gy);
+        const a11 = (ax.x - m0.x) / h, a12 = (ay.x - m0.x) / h, a21 = (ax.y - m0.y) / h, a22 = (ay.y - m0.y) / h;
+        const det = a11 * a22 - a12 * a21;
+        if (Math.abs(det) > 1e-12) {
+          const srcIds = new Set(ids);
+          // Try the members nearest to where the first copy is expected first (usually the first try wins),
+          // so large moved arrays do not run one full check per member.
+          const all0 = [...sources, ...(generate(sources, oldMeta) ?? [])].map((e) => entityBBox(e, doc, 0, true));
+          const sx = (span.minX + span.maxX) / 2 - (Math.min(...all0.map((b) => b.minX)) + Math.max(...all0.map((b) => b.maxX))) / 2;
+          const sy = (span.minY + span.maxY) / 2 - (Math.min(...all0.map((b) => b.minY)) + Math.max(...all0.map((b) => b.maxY))) / 2;
+          const want = { x: m0.x + sx, y: m0.y + sy };
+          const candidates = members
+            .filter((m) => !srcIds.has(m.id) && m.type === g0.type)
+            .map((m) => ({ m, d: Math.hypot(mid(m).x - want.x, mid(m).y - want.y) }))
+            .sort((p, q) => p.d - q.d)
+            .map((p) => p.m);
+          for (const m of candidates) {
+            const t = mid(m);
+            const rx = t.x - m0.x;
+            const ry = t.y - m0.y;
+            const c = { x: c0.x + (a22 * rx - a12 * ry) / det, y: c0.y + (-a21 * rx + a11 * ry) / det };
+            if (verify({ ...oldMeta, center: c }) === null) {
+              problem = null;
+              movedCenter = c;
+              break;
+            }
+          }
+        }
+      }
+      if (movedCenter) {
+        // The dialog always sends the center the user sees (it starts from the re-fitted one, so typing the old
+        // center back is honoured); callers without a center (CLI) keep the re-fitted one.
+        meta = { ...meta, center: patch.center ?? movedCenter };
+      }
+    }
+    if (problem) {
+      return {
         doc,
-        'count',
-        Math.max(2, meta.count ?? 5),
-        meta.rotateItems ?? true,
-      );
-      created = [cleanSeed, ...copies].map((e) => ({ ...e, arrayMeta: meta }));
-    } else {
-      return { doc, itemCount: members.length };
+        itemCount: members.length,
+        error:
+          problem === 'added'
+            ? 'Copies of objects in this array were added (copied or pasted), so it cannot be rebuilt safely. Nothing was changed — erase the extra copies, or use Array again on the objects to make a new array.'
+            : oldMeta.kind === 'path'
+              ? 'This array no longer matches its path (objects were erased, moved or edited, or the path curve was changed), so it cannot be rebuilt safely. Nothing was changed — undo that change, or use Array again on the objects to make a new array.'
+              : problem === 'erased'
+                ? 'Some objects of this array were erased, so it cannot be rebuilt safely. Nothing was changed — undo the erase, or use Array again on the objects to make a new array.'
+                : 'Some copies in this array were moved or edited — or the whole array was moved or rotated after it was made — and rebuilding would undo that. Nothing was changed — undo those edits, or use Array again on the objects to make a new array.',
+      };
     }
   }
+  const fresh = generate(sources, meta);
+  if (!fresh) return { doc, itemCount: members.length, error: 'This array cannot be rebuilt. Nothing was changed.' };
+  // Copies that stay where they are keep their ids (and group ids), so dimensions, hatches and links that point
+  // at them stay attached; only really new copies get new ids.
+  resetRefs(fresh);
+  const kept = new Set<number>(ids.map((id) => members.findIndex((e) => e.id === id)));
+  for (const g of fresh) {
+    const i = findMember(g, kept);
+    if (i >= 0) kept.add(i);
+  }
+  const rename = (s: string) => refMap.get(s) ?? s;
+  const copies = fresh.map((e): CadEntity => {
+    const c = { ...e, id: rename(e.id), ...(e.groupId ? { groupId: rename(e.groupId) } : {}) } as CadEntity;
+    if (c.type === 'dimension') {
+      const r = (ref: typeof c.assocRef1) => (ref ? { ...ref, entityId: rename(ref.entityId) } : ref);
+      return { ...c, assocRef1: r(c.assocRef1), assocRef2: r(c.assocRef2), assocRef3: r(c.assocRef3) };
+    }
+    if (c.type === 'hatch' && c.associativeIds) return { ...c, associativeIds: c.associativeIds.map((id) => (id ? rename(id) : id)) };
+    return c;
+  });
+  const removed = new Set(members.filter((_, i) => !kept.has(i)).map((e) => e.id));
+  // Dimensions/hatches attached to removed copies keep their shape; their links to the removed copies are cleared.
+  let dependents = 0;
+  const unlink = (e: CadEntity): CadEntity => {
+    if (e.type === 'dimension' && [e.assocRef1, e.assocRef2, e.assocRef3].some((r) => r && removed.has(r.entityId))) {
+      dependents++;
+      const r = (ref: typeof e.assocRef1) => (ref && removed.has(ref.entityId) ? undefined : ref);
+      return { ...e, assocRef1: r(e.assocRef1), assocRef2: r(e.assocRef2), assocRef3: r(e.assocRef3) };
+    }
+    if (e.type === 'hatch' && (e.associativeIds ?? []).some((id) => id && removed.has(id))) {
+      dependents++;
+      const ids2 = (e.associativeIds ?? []).map((id) => (id && removed.has(id) ? null : id));
+      return { ...e, associativeIds: ids2.some(Boolean) ? ids2 : undefined };
+    }
+    return e;
+  };
+  const keptRemaining = removed.size ? remaining.map(unlink) : remaining;
+  // Paper-space (layout) dimensions can point at model objects too — same rule there.
+  const layouts = removed.size
+    ? (doc.layouts ?? []).map((l) => {
+        if (!l.paperEntities?.length) return l;
+        const next = l.paperEntities.map(unlink);
+        return next.some((e, i) => e !== l.paperEntities![i]) ? { ...l, paperEntities: next } : l;
+      })
+    : doc.layouts;
+  const finalMeta: AssociativeArrayMeta = { ...meta, sourceIds: ids };
+  const created: CadEntity[] = [...sources, ...copies].map((e) => ({ ...e, arrayMeta: finalMeta }));
+
+  // Keep the draw order: kept members are replaced where they were, removed ones drop out, and only new copies
+  // are inserted right after the array's last object (so a WIPEOUT above or below the array keeps its effect).
+  const createdById = new Map(created.map((e) => [e.id, e]));
+  const remainingById = new Map(keptRemaining.map((e) => [e.id, e]));
+  const memberIds = new Set(members.map((e) => e.id));
+  let lastMember = -1;
+  doc.entities.forEach((e, i) => {
+    if (memberIds.has(e.id)) lastMember = i;
+  });
+  const placed = new Set<string>();
+  const ordered: CadEntity[] = [];
+  doc.entities.forEach((e, i) => {
+    if (memberIds.has(e.id)) {
+      const next = createdById.get(e.id);
+      if (next) {
+        ordered.push(next);
+        placed.add(e.id);
+      }
+    } else {
+      ordered.push(remainingById.get(e.id) ?? e);
+    }
+    if (i === lastMember) for (const c of created) if (!placed.has(c.id) && !memberIds.has(c.id)) ordered.push(c);
+  });
 
   return {
-    doc: { ...doc, entities: [...remaining, ...created] },
+    doc: { ...doc, entities: ordered, ...(layouts !== doc.layouts && layouts.some((l, i) => l !== doc.layouts[i]) ? { layouts } : {}) },
     itemCount: created.length,
+    ...(dependents
+      ? { warning: `${dependents} dimension(s) or hatch(es) were attached to copies that this update removes; they keep their shape, and their link to those copies was removed.` }
+      : {}),
+    ...(movedCenter ? { movedCenter } : {}),
   };
+
+  /**
+   * Arrays made before source ids were stored (also multi-object ones): a source is a member whose own
+   * regenerated copies all exist among the members — a copy always has a missing copy past the end of the
+   * layout. The caller then verifies the whole layout one-to-one. A full-circle polar array regenerates itself
+   * from ANY member, so there the first member in draw order is used (nothing is overwritten) when there is
+   * exactly one source per ring; otherwise it is ambiguous. Bounded for big arrays.
+   */
+  function inferLegacyArraySources(): { ids?: string[]; ambiguous?: boolean } {
+    if (members.length === 1) return { ids: [members[0].id] };
+    if (members.length > 400) return {};
+    const fullCircle = oldMeta.kind === 'polar' && Math.abs(oldMeta.fillAngleDeg ?? 360) >= 359.99;
+    const found: string[] = [];
+    let perSource = 0;
+    for (let s = 0; s < members.length; s++) {
+      const gen = generate([strip(members[s])], oldMeta);
+      if (!gen || gen.length === 0) continue;
+      perSource = gen.length + 1;
+      resetRefs(gen);
+      if (gen.every((g) => findMember(g, null) >= 0)) {
+        if (fullCircle && perSource === members.length) return { ids: [members[s].id] };
+        found.push(members[s].id);
+      }
+    }
+    if (found.length === 0 || perSource === 0) return {};
+    if (found.length * perSource !== members.length) return fullCircle ? { ambiguous: true } : {};
+    return { ids: found };
+  }
 }
 
 /**
@@ -3715,8 +4013,9 @@ export function detectEnclosedLoopsWithGapTol(
       if (!isEntityVisible(e, doc)) continue;
       let pts: Point2D[] | null = null;
       if (e.type === 'circle') {
-        pts = Array.from({ length: 32 }, (_, i) => {
-          const a = (i * Math.PI * 2) / 32;
+        // Same 64-point sampling as extractClosedLoop, so the island links back to its circle.
+        pts = Array.from({ length: 64 }, (_, i) => {
+          const a = (i * Math.PI * 2) / 64;
           return pt(e.center.x + e.radius * Math.cos(a), e.center.y + e.radius * Math.sin(a));
         });
       } else if (e.type === 'polyline' && e.closed && e.vertices.length >= 3) {

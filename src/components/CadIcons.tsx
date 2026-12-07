@@ -436,6 +436,16 @@ export const CadIcon: React.FC<IconProps> = ({ name, size = 18 }) => {
           <path d="M4 8h16M4 13h16M10 3v18" stroke={accent} />
         </svg>
       );
+    case 'SPLITPARTS':
+      return (
+        <svg {...s}>
+          <rect x="2.5" y="4" width="7.5" height="7" rx="1.2" fill="rgba(56, 189, 248, 0.25)" stroke={accent} />
+          <rect x="14" y="4" width="7.5" height="7" rx="1.2" fill="rgba(74, 222, 128, 0.25)" stroke={hi} />
+          <rect x="2.5" y="13.5" width="7.5" height="7" rx="1.2" fill="rgba(251, 191, 36, 0.22)" stroke={warn} />
+          <rect x="14" y="13.5" width="7.5" height="7" rx="1.2" fill="rgba(56, 189, 248, 0.18)" stroke={accent} />
+          <line x1="12" y1="2.5" x2="12" y2="21.5" strokeDasharray="2.2 2" />
+        </svg>
+      );
     default:
       return (
         <svg {...s}>

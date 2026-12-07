@@ -66,7 +66,9 @@ describe('Batch File Operations & File Menu Commands', () => {
 
     const dwt = serializeDrawingForFormat(doc, 'dwt', 'Flange_Template');
     expect(dwt.fileName).toBe('Flange_Template.dwt');
-    expect(new TextDecoder().decode(dwt.bytes)).toContain('Flange_Template');
+    // .dwt is a real binary DWG template (AC10xx magic), not JSON with a .dwt extension
+    expect(new TextDecoder().decode(dwt.bytes.slice(0, 4))).toBe('AC10');
+    expect(dwt.mimeType).toBe('application/octet-stream');
   });
 
   it('builds Save All artifacts & ZIP with format preservation, dirty filtering, and unique names', () => {

@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import ribbonSource from '../../components/Ribbon.tsx?raw';
+import { POWER_EDIT_TOOLS } from './powerEditCatalog';
 import { startCommand } from '../../engine/commandRunner';
 import {
   COMMAND_CATALOG,
@@ -245,9 +246,11 @@ describe('commandHints — formatting & alias truthfulness', () => {
     expect(isCommandStartRejected(startCommand('UNGROUP', emptyDoc, emptySel))).toBe(true);
     expect(isCommandStartRejected(startCommand('DIMCONTINUE', emptyDoc, emptySel))).toBe(true);
     expect(isCommandStartRejected(startCommand('DIMBASELINE', emptyDoc, emptySel))).toBe(true);
-    expect(isCommandStartRejected(startCommand('QDIM', emptyDoc, emptySel))).toBe(true);
+    // QDIM is verb-first (AGENTS.md §7.1): with nothing selected it asks for objects instead of rejecting.
+    expect(isCommandStartRejected(startCommand('QDIM', emptyDoc, emptySel))).toBe(false);
     expect(isCommandStartRejected(startCommand('LIST', emptyDoc, emptySel))).toBe(true);
-    expect(isCommandStartRejected(startCommand('REGION', emptyDoc, emptySel))).toBe(true);
+    // AGENTS.md §7.1: REGION/booleans now ask for a selection instead of stopping (verb-first).
+    expect(isCommandStartRejected(startCommand('REGION', emptyDoc, emptySel))).toBe(false);
 
     // Explicit rejected: true escape hatch
     expect(isCommandStartRejected({ nextState: null, executed: true, rejected: true })).toBe(true);
@@ -611,7 +614,7 @@ describe('commandHints — CLI to Ribbon resolution & visibility gating', () => 
     expect(stripIdx).toBeGreaterThan(0);
 
     // Split Ribbon.tsx into QAT/topbar section + each `{activeTab === '<tab>'` section
-    const tabOrder = ['home', 'insert', 'annotate', 'parametric', 'view', 'tools', 'output'] as const;
+    const tabOrder = ['home', 'insert', 'annotate', 'parametric', 'view', 'tools', 'poweredit', 'output'] as const;
     const sections: Array<{ location: 'qat' | (typeof tabOrder)[number]; body: string }> = [
       { location: 'qat', body: ribbonSource.slice(0, stripIdx) },
     ];
@@ -637,6 +640,13 @@ describe('commandHints — CLI to Ribbon resolution & visibility gating', () => 
         const cmd = cmdMatch[1].toUpperCase();
         if (!actualByCmd.has(cmd)) actualByCmd.set(cmd, new Set());
         actualByCmd.get(cmd)!.add(sec.location);
+      }
+      // Power Edit groups are rendered from the POWER_EDIT_RIBBON_GROUPS catalog (one ToolBtn per tool).
+      if (sec.body.includes('<PowerEditRibbonGroups')) {
+        for (const tool of POWER_EDIT_TOOLS) {
+          if (!actualByCmd.has(tool.cmd)) actualByCmd.set(tool.cmd, new Set());
+          actualByCmd.get(tool.cmd)!.add(sec.location);
+        }
       }
       for (const attrs of extractJsxTagAttrs(sec.body, 'RibbonHintButton')) {
         const cmdMatch = /\bhintCmd="([^"]+)"/.exec(attrs);
