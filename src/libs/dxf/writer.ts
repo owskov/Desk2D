@@ -56,6 +56,7 @@ import {
   getPdfUnderlayWorldEntities,
   resolveDynamicInsertEntities,
   sampleSplineEntity,
+  sanitizeCustomProperties,
   testWidePolylineInsidePolygons,
   TextStyle,
   transformEntityByMatrix,
@@ -572,7 +573,43 @@ function writeCommonProps(b: DxfBuilder, e: CadEntity, ownerHandle: string, inPa
   return handle;
 }
 
-function emitDxfSolidHatch(b: DxfBuilder, e: CadEntity, loops: readonly Point2D[][], ownerHandle: string, inPaperSpace = false): void {
+/** Registered application name for Desk2D XDATA (regions survive a DXF round trip). */
+export const DESK2D_APPID = 'DESK2D';
+
+function emitDesk2dXdata(b: DxfBuilder, tag: string, reals: readonly number[] = [], strings: readonly string[] = []): void {
+  b.pair(1001, DESK2D_APPID);
+  b.pair(1000, tag);
+  for (const t of strings) b.pair(1000, t);
+  for (const r of reals) b.pair(1040, r);
+}
+
+/**
+ * DXF version of the export in progress. Native gradient HATCH records (450–470) exist from R2004
+ * (AC1018) on; an AC1015 file gets a plain solid fill and Desk2D keeps the gradient in XDATA.
+ */
+let exportVersion: DxfExportVersion = 'AC1015';
+
+const GRADIENT_DXF_NAMES: Record<string, string> = {
+  linear: 'LINEAR',
+  radial: 'SPHERICAL',
+  spherical: 'SPHERICAL',
+  cylindrical: 'CYLINDER',
+};
+
+function emitDxfGradientColor(b: DxfBuilder, value: number, hex: string): void {
+  b.pair(463, value);
+  b.pair(63, hexToClosestAci(hex));
+  b.pair(421, hexToDxfTrueColor(hex));
+}
+
+function emitDxfSolidHatch(
+  b: DxfBuilder,
+  e: CadEntity,
+  loops: readonly Point2D[][],
+  ownerHandle: string,
+  inPaperSpace = false,
+  gradient?: { color1: string; color2: string; style: string; angleDeg: number },
+): void {
   const valid = loops.filter((l) => l.length >= 3);
   if (valid.length === 0) return;
   b.pair(0, 'HATCH');
@@ -606,6 +643,19 @@ function emitDxfSolidHatch(b: DxfBuilder, e: CadEntity, loops: readonly Point2D[
   b.pair(77, 0);
   b.pair(78, 0);
   b.pair(98, 0);
+  if (gradient) {
+    // AutoCAD two-colour gradient fill (AcDbHatch 450..470).
+    b.pair(450, 1);
+    b.pair(451, 0);
+    b.pair(452, 0);
+    b.pair(453, 2);
+    b.pair(460, (gradient.angleDeg * Math.PI) / 180);
+    b.pair(461, 0);
+    b.pair(462, 1);
+    emitDxfGradientColor(b, 0, gradient.color1);
+    emitDxfGradientColor(b, 1, gradient.color2);
+    b.pair(470, GRADIENT_DXF_NAMES[gradient.style] ?? 'LINEAR');
+  }
 }
 
 function emitDxfLine(
@@ -1674,13 +1724,33 @@ function writeEntity(
         }
       }
       const validLoops = loopsToWrite.filter((l) => l.length >= 3);
+      if (e.type === 'gradient') {
+        // Gradient HATCH (no extra outline: the boundary geometry is separate). Native gradient records
+        // only for R2004+ output; AC1015 gets a solid fill in colour 1. XDATA keeps the exact settings.
+        if (validLoops.length > 0) {
+          const opacity = e.opacity ?? 1;
+          const color1 = e.color1 || '#0ea5e9';
+          const color2 = e.color2 || '#1e3a8a';
+          const fillEnt: CadEntity = {
+            ...e,
+            color: color1,
+            ...(opacity < 0.999 ? { transparency: Math.min(0.9, 1 - opacity) } : {}),
+          };
+          const native =
+            exportVersion !== 'AC1015'
+              ? { color1, color2, style: e.gradientStyle, angleDeg: e.angle ?? 0 }
+              : undefined;
+          emitDxfSolidHatch(b, fillEnt, validLoops, ownerHandle, inPaperSpace, native);
+          emitDesk2dXdata(b, 'GRADIENT', [opacity, e.angle ?? 0], [e.gradientStyle || 'linear', color1, color2]);
+        }
+        break;
+      }
       if (validLoops.length > 0) {
-        // Preserve solid fill in AC1015 DXF (gradient color1 or region fill color) alongside boundary polylines!
-        const fillEnt: CadEntity =
-          e.type === 'gradient' && e.color1
-            ? { ...e, color: e.color1 }
-            : e;
+        // Region: translucent solid fill + outline, tagged so Desk2D reads it back as one region.
+        const fillOpacity = e.fillOpacity ?? 0.18;
+        const fillEnt: CadEntity = { ...e, transparency: Math.min(0.9, Math.max(0, 1 - fillOpacity)) };
         emitDxfSolidHatch(b, fillEnt, validLoops, ownerHandle, inPaperSpace);
+        emitDesk2dXdata(b, 'REGION', [fillOpacity]);
       }
       for (const loop of validLoops) {
         b.pair(0, 'LWPOLYLINE');
@@ -1692,6 +1762,7 @@ function writeEntity(
           b.pair(10, p.x);
           b.pair(20, p.y);
         }
+        emitDesk2dXdata(b, 'REGION_EDGE');
       }
       break;
     }
@@ -1817,7 +1888,11 @@ export type DxfExportVersion = 'AC1015' | 'AC1024' | 'AC1032';
  * Serialize a `CadDocument` to clean AC1015/AC1024/AC1032 ASCII DXF (compatible with AutoCAD, GNU LibreDWG, LibreCAD, QCAD, Fusion, Inkscape).
  */
 export function writeDxf(doc: CadDocument, options?: { version?: DxfExportVersion }): string {
-  const acadVer: DxfExportVersion = options?.version ?? 'AC1015';
+  const cleanCustomProps = sanitizeCustomProperties(doc.customProperties);
+  const customPropEntries = Object.entries(cleanCustomProps);
+  // $CUSTOMPROPERTYTAG / $CUSTOMPROPERTY were introduced in DXF R2004 (AC1018+); auto-upgrade default AC1015 -> AC1024 when custom properties are present
+  const acadVer: DxfExportVersion = options?.version ?? (customPropEntries.length > 0 ? 'AC1024' : 'AC1015');
+  exportVersion = acadVer;
   const reservedHandles = new Set<string>();
   const reserveList = (list?: readonly CadEntity[]) => {
     if (!list) return;
@@ -2137,6 +2212,26 @@ export function writeDxf(doc: CadDocument, options?: { version?: DxfExportVersio
     b.pair(9, '$DIMAPOST');
     b.pair(1, `<> ${encodeDxfSpecialChars(doc.dimStyle.altSuffix)}`);
   }
+  if (customPropEntries.length > 0 && acadVer !== 'AC1015') {
+    const encodeHeaderProp = (raw: string): string =>
+      raw
+        .replace(/\r\n?/g, '\n')
+        .replace(/\\(?=[uUmM]\+[0-9A-Fa-f]{4})/g, '\\U+005C')
+        .replace(/\n/g, '\\U+000A')
+        .replace(/\t/g, '\\U+0009')
+        .replace(/[^\x20-\x7e]/g, (ch) => {
+          const code = ch.charCodeAt(0);
+          return code >= 0x80 && code <= 0xffff
+            ? `\\U+${code.toString(16).toUpperCase().padStart(4, '0')}`
+            : ' ';
+        });
+    for (const [key, val] of customPropEntries) {
+      b.pair(9, '$CUSTOMPROPERTYTAG');
+      b.pair(1, encodeHeaderProp(key));
+      b.pair(9, '$CUSTOMPROPERTY');
+      b.pair(1, encodeHeaderProp(val));
+    }
+  }
   b.pair(0, 'ENDSEC');
 
   // TABLES
@@ -2314,13 +2409,15 @@ export function writeDxf(doc: CadDocument, options?: { version?: DxfExportVersio
   b.pair(2, 'APPID');
   b.pair(5, b.nextHandle());
   b.pair(100, 'AcDbSymbolTable');
-  b.pair(70, 1);
-  b.pair(0, 'APPID');
-  b.pair(5, b.nextHandle());
-  b.pair(100, 'AcDbSymbolTableRecord');
-  b.pair(100, 'AcDbRegAppTableRecord');
-  b.pair(2, 'ACAD');
-  b.pair(70, 0);
+  b.pair(70, 2);
+  for (const app of ['ACAD', DESK2D_APPID]) {
+    b.pair(0, 'APPID');
+    b.pair(5, b.nextHandle());
+    b.pair(100, 'AcDbSymbolTableRecord');
+    b.pair(100, 'AcDbRegAppTableRecord');
+    b.pair(2, app);
+    b.pair(70, 0);
+  }
   b.pair(0, 'ENDTAB');
 
   // DIMSTYLE Table

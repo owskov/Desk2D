@@ -6,6 +6,7 @@ import {
   makeBaseProps,
   TableEntity,
 } from '@core/index';
+import { defaultPublishLayouts, drawingBaseName, isPristineDefaultLayout, resolveSheetTitle } from '@core/paperSheet';
 import { exportMultiDocumentPdf, PdfExportOptions } from './multiPagePdf';
 import { deserializeProject } from './projectIO';
 
@@ -50,7 +51,8 @@ export function createSheetSetProject(
     format: 'Desk2DSheetSet',
     version: 1,
     name,
-    projectNumber: 'PRJ-001',
+    // Empty by default: the published PDF is named after the project/drawing, not a placeholder number.
+    projectNumber: '',
     client: '',
     author: 'Desk2D',
     numberingPrefix: 'A-',
@@ -75,14 +77,17 @@ export function addDocumentToSheetSet(
   fileName: string,
   doc: CadDocument,
 ): SheetSetProject {
-  const layouts = doc.layouts.length > 0 ? doc.layouts : [createDefaultLayouts()[0]];
+  // Never invent sheets: a drawing whose sheets are all untouched auto-sheets ("Layout 1 (A3)" +
+  // "Layout 2 (A4)", added to every new/imported drawing) contributes ONE sheet, not two.
+  const layouts = doc.layouts.length > 0 ? defaultPublishLayouts(doc.layouts) : [createDefaultLayouts()[0]];
+  const drawingName = drawingBaseName(fileName || doc.name);
   for (const lay of layouts) {
     const seq = project.numberingStart + project.sheets.length;
     const sheetNumber = `${project.numberingPrefix}${String(seq).padStart(project.numberingPad, '0')}`;
     project.sheets.push({
       id: createId(),
       sheetNumber,
-      sheetTitle: lay.title || doc.name || lay.name,
+      sheetTitle: resolveSheetTitle(lay, drawingName),
       fileName,
       layoutId: lay.id,
       layoutName: lay.name,
@@ -92,6 +97,150 @@ export function addDocumentToSheetSet(
   }
   project.updatedAt = new Date().toISOString();
   return project;
+}
+
+/**
+ * Re-sync the entries of one drawing with its current document, without fighting the user:
+ * existing entries are updated IN PLACE (order kept, typed titles kept), sheets deleted from the drawing
+ * disappear, sheets the user removed from the set stay removed, and only sheets that became new since
+ * `previousDoc` (added or edited from an automatic sheet) are appended after that drawing's last entry.
+ */
+export function refreshSheetSetDocument(
+  project: SheetSetProject,
+  fileName: string,
+  doc: CadDocument,
+  previousDoc?: CadDocument,
+): SheetSetProject {
+  const drawingName = drawingBaseName(fileName || doc.name);
+  const layoutById = new Map(doc.layouts.map((l) => [l.id, l]));
+  const wantedNow = new Set(defaultPublishLayouts(doc.layouts).map((l) => l.id));
+  let lastIdx = -1;
+  const updated: SheetSetEntry[] = [];
+  // With `previousDoc`, the live entries are exactly those that hold that document object (survives a
+  // rename and never captures a separate copy that happens to share the id); otherwise name + id.
+  const isLive = (s: SheetSetEntry) => (previousDoc ? s.doc === previousDoc || s.doc === doc : s.fileName === fileName && s.doc.id === doc.id);
+  for (const s of project.sheets) {
+    if (!isLive(s)) {
+      updated.push(s);
+      continue;
+    }
+    const lay = layoutById.get(s.layoutId);
+    if (!lay) continue; // sheet deleted from the drawing
+    if (isPristineDefaultLayout(lay) && !wantedNow.has(lay.id)) continue; // untouched auto-sheet, now that real sheets exist
+    const prevLay = s.doc.layouts.find((l) => l.id === s.layoutId) ?? lay;
+    // Compare against the title the entry would have had automatically (under its old file name).
+    const autoTitle = resolveSheetTitle(prevLay, drawingBaseName(s.fileName || s.doc.name));
+    const keepUserTitle = s.sheetTitle !== autoTitle;
+    // Revision follows the sheet unless it was changed in the set itself.
+    const keepUserRevision = s.revision !== (prevLay.revision || 'A');
+    updated.push({
+      ...s,
+      fileName,
+      sheetTitle: keepUserTitle ? s.sheetTitle : resolveSheetTitle(lay, drawingName),
+      revision: keepUserRevision ? s.revision : lay.revision || 'A',
+      layoutName: lay.name,
+      doc,
+    });
+    lastIdx = updated.length - 1;
+  }
+  const had = new Set(project.sheets.filter(isLive).map((s) => s.layoutId));
+  const wasWanted = new Set(previousDoc ? defaultPublishLayouts(previousDoc.layouts).map((l) => l.id) : []);
+  const wasPresent = new Set(previousDoc ? previousDoc.layouts.map((l) => l.id) : []);
+  const fresh = defaultPublishLayouts(doc.layouts).filter(
+    (l) => !had.has(l.id) && (!previousDoc || !wasPresent.has(l.id) || !wasWanted.has(l.id)),
+  );
+  if (fresh.length > 0 && (lastIdx >= 0 || project.sheets.some(isLive) || !previousDoc)) {
+    const added: SheetSetEntry[] = fresh.map((lay) => ({
+      id: createId(),
+      sheetNumber: '',
+      sheetTitle: resolveSheetTitle(lay, drawingName),
+      fileName,
+      layoutId: lay.id,
+      layoutName: lay.name,
+      revision: lay.revision || 'A',
+      doc,
+    }));
+    const at = lastIdx >= 0 ? lastIdx + 1 : updated.length;
+    updated.splice(at, 0, ...added);
+  }
+  project.sheets = updated;
+  autoNumberSheetSet(project);
+  return project;
+}
+
+/**
+ * Content fingerprint of a drawing: everything that can change the published sheets (layouts,
+ * geometry, layers, blocks, pen tables, styles, settings …), normalised through the project reader.
+ * Timestamps, the display name, view state (pan/zoom, active space/layer, UCS, tiled views — these
+ * change just by opening or looking at the drawing) and drafting aids / tool defaults are ignored.
+ */
+function drawingContentKey(doc: CadDocument): string {
+  const {
+    modifiedAt: _m,
+    createdAt: _c,
+    name: _n,
+    camera: _cam,
+    activeSpace: _sp,
+    currentLayer: _cl,
+    activeTraceId: _tr,
+    tiledVports: _tv,
+    ucs: _ucs,
+    settings,
+    ...content
+  } = deserializeProject(JSON.stringify(doc), doc.name);
+  // Of the settings, only those that change printed output count (not OSNAP/grid/ORTHO or tool defaults).
+  const printed = [settings.units, settings.precision, settings.ltscale, settings.pdmode, settings.pdsize, settings.showLineweights, settings.annotativeScale];
+  return JSON.stringify([content, printed]);
+}
+
+/**
+ * True when the set holds the open drawing (file name + id) only as a saved copy, i.e. it is not kept
+ * in sync — the user can choose to use the open drawing instead.
+ */
+export function isOpenDrawingDetached(project: SheetSetProject, fileName: string, doc: CadDocument): boolean {
+  return project.sheets.some((s) => s.fileName === fileName && s.doc.id === doc.id) && !project.sheets.some((s) => s.doc === doc);
+}
+
+/**
+ * How the open drawing relates to a loaded set: 'absent' (not in the set), 'same' (its content equals
+ * the copy saved in the set, so it is safe to keep in sync), or 'differs' (an older or newer version —
+ * which one cannot be told reliably, so the set keeps its saved copy until the user chooses).
+ */
+export function openDrawingMatch(project: SheetSetProject, fileName: string, doc: CadDocument): 'same' | 'differs' | 'absent' {
+  const mine = project.sheets.find((s) => s.fileName === fileName && s.doc.id === doc.id);
+  if (!mine) return 'absent';
+  return drawingContentKey(mine.doc) === drawingContentKey(doc) ? 'same' : 'differs';
+}
+
+/**
+ * After loading a saved set: if it contains the open drawing (same file name + drawing id), its
+ * entries are re-attached to the live document so later edits keep reaching the set. A set that does
+ * not contain the open drawing is returned unchanged (the drawing is not added behind the user's back).
+ * The saved snapshot is the baseline, so sheets the user removed from the set stay removed and only
+ * sheets added to the drawing since the save are appended. A differing drawing is only attached when
+ * the user explicitly chose it (`useOpenDrawing`).
+ */
+export function attachOpenDrawing(project: SheetSetProject, fileName: string, doc: CadDocument, useOpenDrawing = false): SheetSetProject {
+  const match = openDrawingMatch(project, fileName, doc);
+  if (match === 'absent' || (match === 'differs' && !useOpenDrawing)) return project;
+  const matches = (s: SheetSetEntry) => s.fileName === fileName && s.doc.id === doc.id;
+  const first = project.sheets.find(matches)!;
+  const snapshot = first.doc;
+  const shared = { ...project, sheets: project.sheets.map((s) => (matches(s) ? { ...s, doc: snapshot } : s)) };
+  return refreshSheetSetDocument(shared, fileName, doc, snapshot);
+}
+
+/**
+ * True when starting a new set would throw away anything: other drawings, project info, numbering,
+ * edited titles/numbers/revisions or a changed order, compared to a fresh set seeded from `doc`.
+ */
+export function isSheetSetModified(project: SheetSetProject, fileName: string, doc: CadDocument, freshName: string): boolean {
+  const fresh = createSheetSetProject(freshName, [{ fileName, doc }]);
+  const meta = (p: SheetSetProject) =>
+    JSON.stringify([p.name, p.projectNumber, p.client, p.author, p.numberingPrefix, p.numberingStart, p.numberingPad, p.customFields]);
+  const rows = (p: SheetSetProject) =>
+    JSON.stringify(p.sheets.map((s) => [s.doc === doc, s.fileName, s.layoutId, s.sheetNumber, s.sheetTitle, s.revision]));
+  return meta(project) !== meta(fresh) || rows(project) !== rows(fresh);
 }
 
 export function autoNumberSheetSet(
@@ -179,7 +328,7 @@ export function generateSheetSetTocTable(
     rowHeights: Array.from({ length: cells.length }, () => th * 2.5),
     cells,
     textHeight: th,
-    title: `${project.name} — SHEET INDEX (${project.projectNumber})`,
+    title: `${project.name} — SHEET INDEX${project.projectNumber ? ` (${project.projectNumber})` : ''}`,
   };
 }
 
@@ -204,7 +353,7 @@ export function publishSheetSetToPdf(
     }
     const patchedLayout: LayoutConfig = {
       ...foundLayout,
-      title: expandSheetFields(entry.sheetTitle || foundLayout.title, project, entry, idx),
+      title: expandSheetFields(entry.sheetTitle || resolveSheetTitle(foundLayout, entry.fileName), project, entry, idx),
       drawingNumber: entry.sheetNumber,
       author: project.author || foundLayout.author,
       revision: entry.revision || foundLayout.revision,
@@ -215,7 +364,7 @@ export function publishSheetSetToPdf(
   return exportMultiDocumentPdf(resolved, {
     includeLayers: options?.includeLayers,
     pdfA: options?.pdfA,
-    title: options?.title ?? `${project.projectNumber} - ${project.name}`,
+    title: options?.title ?? (project.projectNumber ? `${project.projectNumber} - ${project.name}` : project.name),
   });
 }
 
@@ -300,7 +449,7 @@ export function parseSheetSet(jsonText: string): SheetSetProject {
     format: 'Desk2DSheetSet',
     version: 1,
     name: typeof parsed.name === 'string' && parsed.name.trim() ? parsed.name : 'Sheet Set',
-    projectNumber: typeof parsed.projectNumber === 'string' ? parsed.projectNumber : 'PRJ-001',
+    projectNumber: typeof parsed.projectNumber === 'string' ? parsed.projectNumber : '',
     client: typeof parsed.client === 'string' ? parsed.client : '',
     author: typeof parsed.author === 'string' ? parsed.author : 'Desk2D',
     numberingPrefix: typeof parsed.numberingPrefix === 'string' ? parsed.numberingPrefix : 'A-',

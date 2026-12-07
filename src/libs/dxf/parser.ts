@@ -1227,6 +1227,36 @@ function parseDxfXdataDstyle(pairs: DxfPair[]): { dimTxt?: number; dimScale?: nu
   return { dimTxt, dimScale };
 }
 
+/** Desk2D XDATA tag (`1001 DESK2D` → first `1000` string), e.g. REGION / REGION_EDGE. */
+function desk2dXdata(pairs: readonly DxfPair[]): { tag: string; reals: number[]; strings: string[] } | null {
+  const i = pairs.findIndex((p) => p.code === 1001 && p.value.trim().toUpperCase() === 'DESK2D');
+  if (i < 0) return null;
+  let tag = '';
+  const reals: number[] = [];
+  const strings: string[] = [];
+  for (let k = i + 1; k < pairs.length && pairs[k].code !== 1001; k++) {
+    if (pairs[k].code === 1000 && !tag) tag = pairs[k].value.trim().toUpperCase();
+    else if (pairs[k].code === 1000) strings.push(pairs[k].value.trim());
+    else if (pairs[k].code === 1040) {
+      const v = parseFloat(pairs[k].value);
+      if (Number.isFinite(v)) reals.push(v);
+    }
+  }
+  return { tag, reals, strings };
+}
+
+const DXF_GRADIENT_STYLES: Record<string, 'linear' | 'radial' | 'cylindrical'> = {
+  LINEAR: 'linear',
+  SPHERICAL: 'radial',
+  HEMISPHERICAL: 'radial',
+  CURVED: 'radial',
+  CYLINDER: 'cylindrical',
+  INVCYLINDER: 'cylindrical',
+  INVSPHERICAL: 'radial',
+  INVHEMISPHERICAL: 'radial',
+  INVCURVED: 'radial',
+};
+
 function parseEntityRecord(rec: RawEntityBlock, skipPaperSpace = false, ctx?: ParseEntityCtx): CadEntity | null {
   const { type, pairs } = rec;
   let dxfHandle: string | undefined;
@@ -1308,6 +1338,8 @@ function parseEntityRecord(rec: RawEntityBlock, skipPaperSpace = false, ctx?: Pa
       };
 
     case 'LWPOLYLINE': {
+      // Outline written for a Desk2D region: the REGION hatch already carries the loops.
+      if (desk2dXdata(pairs)?.tag === 'REGION_EDGE') return null;
       const flags = Math.round(num(70, 0));
       const closed = (flags & 1) === 1;
       const constWidth = num(43, 0);
@@ -1714,6 +1746,52 @@ function parseEntityRecord(rec: RawEntityBlock, skipPaperSpace = false, ctx?: Pa
       if (loops.length === 0) return null;
       if (flipOcsX) {
         loops = loops.map((loop) => loop.map((pt) => ({ x: -pt.x, y: pt.y })));
+      }
+      const xd = desk2dXdata(pairs);
+      if (xd?.tag === 'REGION') {
+        const { transparency: _t, ...regionBase } = base;
+        void _t;
+        return { ...regionBase, type: 'region', loops, fillOpacity: xd.reals[0] ?? 0.18 };
+      }
+      if (xd?.tag === 'GRADIENT') {
+        // Desk2D's own gradient settings (exact opacity/angle; also for AC1015 files without native records).
+        const { transparency: _gt, ...gBase } = base;
+        void _gt;
+        const style = (xd.strings[0] ?? 'linear').toLowerCase();
+        return {
+          ...gBase,
+          type: 'gradient',
+          loops,
+          gradientStyle: style === 'radial' || style === 'cylindrical' ? style : 'linear',
+          color1: xd.strings[1] || '#0ea5e9',
+          color2: xd.strings[2] || xd.strings[1] || '#1e3a8a',
+          opacity: xd.reals[0] ?? 1,
+          angle: xd.reals[1] ?? 0,
+        };
+      }
+      if (num(450, 0) === 1) {
+        // Two-colour gradient fill: 463 value, then 63 ACI / 421 true colour per stop.
+        const stops: string[] = [];
+        for (let k = 0; k < pairs.length; k++) {
+          if (pairs[k].code !== 463) continue;
+          let hex: string | undefined;
+          for (let m = k + 1; m < pairs.length && pairs[m].code !== 463 && pairs[m].code !== 470; m++) {
+            if (pairs[m].code === 421) hex = dxfTrueColorToHex(parseInt(pairs[m].value, 10));
+            else if (pairs[m].code === 63 && !hex) hex = aciToHex(Math.abs(parseInt(pairs[m].value, 10) || 7));
+          }
+          if (hex) stops.push(hex);
+        }
+        const { transparency, ...gBase } = base;
+        return {
+          ...gBase,
+          type: 'gradient',
+          loops,
+          color1: stops[0] ?? '#0ea5e9',
+          color2: stops[1] ?? stops[0] ?? '#1e3a8a',
+          gradientStyle: DXF_GRADIENT_STYLES[str(470, 'LINEAR').trim().toUpperCase()] ?? 'linear',
+          angle: Number(((num(460, 0) * 180) / Math.PI).toFixed(6)),
+          ...(transparency !== undefined ? { opacity: Number((1 - transparency).toFixed(3)) } : {}),
+        };
       }
 
       return {
@@ -2654,6 +2732,8 @@ export function parseDxfWithStats(
   let headerDimTp: number | undefined;
   let headerDimTm: number | undefined;
   let headerLuprec: number | undefined;
+  const headerCustomProperties: Record<string, string> = {};
+  let pendingCustomPropTag: string | null = null;
   let storedLayoutMeta: StoredLayoutMeta | null = null;
   const blocks: Record<string, BlockDefinition> = {};
   let entities: CadEntity[] = [];
@@ -2707,11 +2787,20 @@ export function parseDxfWithStats(
         for (let k = 0; k < secPairs.length - 1; k++) {
           if (secPairs[k].code !== 9) continue;
           const varName = secPairs[k].value.toUpperCase();
+          if (varName !== '$CUSTOMPROPERTY' && varName !== '$CUSTOMPROPERTYTAG') {
+            pendingCustomPropTag = null;
+          }
           // Skip Autodesk DXF group 999 comment pairs that may legally appear between a variable name and its value
           let valIdx = k + 1;
           while (valIdx < secPairs.length && secPairs[valIdx].code === 999) valIdx++;
-          if (valIdx >= secPairs.length || secPairs[valIdx].code === 9) continue;
+          if (valIdx >= secPairs.length || secPairs[valIdx].code === 9) {
+            if (varName === '$CUSTOMPROPERTYTAG' || varName === '$CUSTOMPROPERTY') {
+              pendingCustomPropTag = null;
+            }
+            continue;
+          }
           const valStr = secPairs[valIdx].value;
+          const valCode = secPairs[valIdx].code;
           if (varName === '$INSUNITS') {
             const u = unitFromInsunitsCode(parseInt(valStr, 10));
             if (u) detectedUnits = u;
@@ -2817,6 +2906,21 @@ export function parseDxfWithStats(
           } else if (varName === '$DIMAPOST') {
             const suf = extractDxfDimPostSuffix(valStr);
             if (suf) headerDimPatch.altSuffix = suf;
+          } else if (varName === '$CUSTOMPROPERTYTAG') {
+            if (valCode === 1 || valCode === 3) {
+              const tag = decodeDxfSymbolName(valStr).trim().slice(0, 256);
+              pendingCustomPropTag =
+                tag && tag !== '__proto__' && tag !== 'constructor' && tag !== 'prototype' && !(tag in Object.prototype)
+                  ? tag
+                  : null;
+            } else {
+              pendingCustomPropTag = null;
+            }
+          } else if (varName === '$CUSTOMPROPERTY') {
+            if (pendingCustomPropTag && (valCode === 1 || valCode === 3) && Object.keys(headerCustomProperties).length < 256) {
+              headerCustomProperties[pendingCustomPropTag] = decodeDxfSymbolName(valStr).slice(0, 16384);
+            }
+            pendingCustomPropTag = null;
           }
         }
         if (headerDimLim === 1) {
@@ -3531,6 +3635,9 @@ export function parseDxfWithStats(
   );
   doc.blocks = blocks;
   doc.entities = entities;
+  if (Object.keys(headerCustomProperties).length > 0) {
+    doc.customProperties = headerCustomProperties;
+  }
   return {
     doc,
     skippedCount: skipped.count,

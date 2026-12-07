@@ -1,0 +1,3829 @@
+import {
+  bboxCenter,
+  bboxFromPoints,
+  bboxSize,
+  isBBoxValid,
+  Point2D,
+  pointInPolygon,
+  polygonArea,
+  sampleArc,
+  sampleEllipse,
+  sampleEllipticalArc,
+  samplePolyline,
+  type BBox,
+} from '@geom/index';
+import {
+  CadDocument,
+  CadEntity,
+  CadUnit,
+  cloneEntity,
+  createBlankDocument,
+  CUSTOM_PROPERTY_MAX_COUNT,
+  CUSTOM_PROPERTY_MAX_KEY_LEN,
+  CUSTOM_PROPERTY_MAX_VALUE_LEN,
+  entityBBox,
+  explodeEntity,
+  isEntityLocked,
+  isEntityVisible,
+  parseRichMText,
+  sampleSplineEntity,
+  sanitizeCustomProperties,
+  translateEntity,
+  type PreferenceStorageLike,
+} from '@core/index';
+import { extractNestableParts } from '@cam/index';
+import {
+  deduplicateBatchFileNames,
+  sanitizeDrawingBaseName,
+  serializeDrawingForFormat,
+  type BatchExportResult,
+  type SerializedDrawingFile,
+} from './batchFileOps';
+import { createZipArchive } from './zipPackager';
+
+// ============================================================================
+// Public Types
+// ============================================================================
+
+export type SplitDetectionMode =
+  | 'contours-and-proximity'
+  | 'proximity-clusters'
+  | 'by-block'
+  | 'by-layer';
+
+export type SplitTextAssociationDirection =
+  | 'any'
+  | 'inside'
+  | 'below'
+  | 'above'
+  | 'right'
+  | 'left';
+
+export type SplitTextParseMode = 'smart-auto' | 'delimiter' | 'custom-regex';
+
+export type SplitTextAction =
+  | 'move-to-property'
+  | 'delete-only'
+  | 'move-to-layer'
+  | 'keep';
+
+export type SplitOriginMode =
+  | 'origin-bottom-left'
+  | 'origin-center'
+  | 'keep-world';
+
+export type SplitExportFormat = 'dxf' | 'dwg' | 'f2d' | 'svg';
+
+export type SplitSlotField =
+  | 'partName'
+  | 'material'
+  | 'thickness'
+  | 'quantity'
+  | 'freeField'
+  | 'ignore';
+
+export interface SplitExtraProperty {
+  key: string;
+  value: string;
+}
+
+export interface SplitCustomRegexRules {
+  partName: string;
+  material: string;
+  thickness: string;
+  quantity: string;
+}
+
+export interface SplitCustomerProfile {
+  id: string;
+  name: string;
+  description: string;
+  builtIn?: boolean;
+  // Grouping / detection
+  detectionMode: SplitDetectionMode;
+  /** Proximity clustering gap in document units; <= 0 means auto unit-aware default. */
+  proximityGap: number;
+  groupHoles: boolean;
+  autoChainOpenContours: boolean;
+  resolveBlocks: boolean;
+  ignoreEnclosingFrames: boolean;
+  /** Layers excluded from geometric part detection AND candidate text matching (case-insensitive). */
+  excludedLayers: string[];
+  // Text association
+  /** Max search distance in document units, or 'auto'. */
+  textSearchDistance: number | 'auto';
+  textDirection: SplitTextAssociationDirection;
+  includeBlockAttributes: boolean;
+  includeDimensionsAsText: boolean;
+  /** When splitting a canvas selection, restrict text search strictly to selected texts (default false: scans nearby visible texts). */
+  onlySelectedTexts?: boolean;
+  /** Optionally preserve DIMENSION entities overlapping/belonging to each part in exported files. */
+  keepDimensions?: boolean;
+  // Metadata parsing
+  parseMode: SplitTextParseMode;
+  delimiter: '\n' | '/' | ';' | ',' | '|' | '-';
+  delimiterSlots: SplitSlotField[];
+  customRegex: SplitCustomRegexRules;
+  // Text disposition & custom property fields
+  textAction: SplitTextAction;
+  targetTextLayer: string;
+  /** User-configurable free property field name (e.g. "PartInfo", "Notes", "Provenu", "MaterialQty"). */
+  freeFieldName: string;
+  /** Template rendered into `freeFieldName`, supporting {raw}, {part}, {material}, {thickness}, {qty}, {remainder}, {width}, {height}, {source}, {index}. */
+  freeFieldTemplate: string;
+  /** Also write structured custom properties (`PartName`, `Material`, `Thickness`, `Quantity`). */
+  writeStructuredProperties: boolean;
+  /** Extra static custom properties added to every split file (e.g. Customer, OrderNo). */
+  extraProperties: SplitExtraProperty[];
+  // Export & naming
+  exportFormat: SplitExportFormat;
+  originMode: SplitOriginMode;
+  fileNameTemplate: string;
+  includeBomCsv: boolean;
+  csvDelimiter?: ',' | ';';
+  includeManifestJson: boolean;
+}
+
+export interface SplitManualOverrides {
+  /** Groups of detected part IDs merged together by the user: each inner array has >= 2 part IDs. */
+  mergedGroups?: string[][];
+  /** Text ID -> target part ID, or `null` to explicitly unassign (global/ignore). */
+  textAssignments?: Record<string, string | null>;
+  /** Frame candidate ID -> boolean (true = ignore frame, false = keep as part). */
+  frameIgnoreOverrides?: Record<string, boolean>;
+}
+
+export interface SplitPartUserEdit {
+  enabled?: boolean;
+  partName?: string;
+  material?: string;
+  thickness?: string;
+  quantity?: number;
+  /** Raw draft string for quantity input while typing (allows empty/intermediate typing). */
+  quantityDraft?: string;
+  freeFieldValue?: string;
+  /** Frozen raw combined text preserved after in-place active drawing cleanup so {raw} templates stay intact. */
+  rawCombinedOverride?: string;
+  /** Frozen remainder text preserved after in-place active drawing cleanup so {remainder} templates stay intact. */
+  remainderOverride?: string;
+  textActionOverride?: SplitTextAction | 'default';
+}
+
+export interface ParsedPartMetadata {
+  partName: string;
+  material: string;
+  thickness: string;
+  quantity: number;
+  quantityMatched: boolean;
+  remainder: string;
+  rawCombined: string;
+  warnings: string[];
+}
+
+export interface DetectedTextItem {
+  id: string;
+  sourceEntityId: string;
+  /** Non-null when this text came from inside an exploded INSERT block. */
+  sourceInsertId?: string | null;
+  kind: 'text' | 'mtext' | 'leader' | 'attrib' | 'dimension';
+  layer: string;
+  rawText: string;
+  cleanText: string;
+  bbox: BBox;
+  anchor: Point2D;
+  /** Exact CAD insertion point (for text/mtext) or leader arrow tip, unaffected by long text string overflow. */
+  origin?: Point2D;
+  /** Actual entity when exploded from a block (for keep/move-to-layer export). */
+  entity?: CadEntity;
+  assignedPartId: string | null;
+  distanceToPart: number | null;
+  matchReason: 'inside' | 'leader' | 'nearest' | 'attrib' | 'stacked' | 'manual' | 'unassigned';
+}
+
+export interface DetectedFrameCandidate {
+  id: string;
+  entityIds: string[];
+  bbox: BBox;
+  enclosedPartCount: number;
+  ignored: boolean;
+  /** True when the candidate is ambiguous (e.g. labelled cutouts) and requires explicit user opt-in to ignore. */
+  autoSuggested?: boolean;
+  reasonCode: 'border-layer' | 'nested-parts' | 'labelled-parts' | 'sparse-layout' | 'double-border' | 'manual';
+  reason: string;
+}
+
+export interface DetectedSplitPart {
+  id: string;
+  index: number;
+  entityIds: string[];
+  /** Exact CAD entities to export (preserving true curves & exploded block children). */
+  entities: CadEntity[];
+  textIds: string[];
+  bbox: BBox;
+  width: number;
+  height: number;
+  area: number;
+  holeCount: number;
+  layers: string[];
+  previewPolylines: Point2D[][];
+  parsed: ParsedPartMetadata;
+  mergedFromIds?: string[];
+}
+
+export interface SplitLayerStat {
+  name: string;
+  entityCount: number;
+  textCount: number;
+  excluded: boolean;
+}
+
+export interface SplitAnalysisResult {
+  parts: DetectedSplitPart[];
+  texts: DetectedTextItem[];
+  frames: DetectedFrameCandidate[];
+  unassignedTextIds: string[];
+  layerStats: SplitLayerStat[];
+  worldBBox: BBox;
+  regexWarnings: string[];
+  effectiveSearchDistance: number;
+  effectiveProximityGap: number;
+  /** Non-block geometric entities skipped when detectionMode === 'by-block'. */
+  skippedLooseGeoCount: number;
+  /** True when analysis was scoped to a subset of entities (selection mode). */
+  scopedSelection?: boolean;
+}
+
+export interface ResolvedSplitPartForExport {
+  part: DetectedSplitPart;
+  enabled: boolean;
+  partName: string;
+  material: string;
+  thickness: string;
+  quantity: number;
+  freeFieldValue: string;
+  textAction: SplitTextAction;
+  customProperties: Record<string, string>;
+  /** Set when raw un-sanitized properties exceeded count/key/value limits before truncation. */
+  propertyLimitViolation?: 'count' | 'length';
+  baseFileName: string;
+  fileName: string;
+  matchedTexts: DetectedTextItem[];
+}
+
+export interface SplitExportArtifact {
+  partId: string;
+  partIndex: number;
+  partName: string;
+  material: string;
+  thickness: string;
+  quantity: number;
+  freeFieldName: string;
+  freeFieldValue: string;
+  customProperties: Record<string, string>;
+  doc: CadDocument;
+  serialized: SerializedDrawingFile;
+}
+
+export interface SplitBatchExportOutput {
+  artifacts: SplitExportArtifact[];
+  bomCsv?: { fileName: string; content: string };
+  manifestJson?: { fileName: string; content: string };
+  zip?: BatchExportResult;
+}
+
+// ============================================================================
+// Constants & Built-in Customer Profiles
+// ============================================================================
+
+export const SPLIT_PROFILES_STORAGE_KEY = 'desk2d_split_parts_profiles_v1';
+
+const UNIT_TO_MM: Record<CadUnit, number> = {
+  mm: 1,
+  cm: 10,
+  m: 1000,
+  in: 25.4,
+  ft: 304.8,
+};
+
+const DEFAULT_EXCLUDED_LAYERS = ['DEFPOINTS', 'VIEWPORTS', 'TITLEBLOCK', 'GRID'];
+const FRAME_LAYER_RE = /^(BORDER|FRAME|TITLEBLOCK|SHEET|DRAWINGFRAME|FORMAT|RAMME|TEGNINGSHOVED|A[0-4])$/i;
+const TEXT_ENTITY_TYPES = new Set<CadEntity['type']>(['text', 'mtext', 'leader']);
+const NON_GEO_TYPES = new Set<CadEntity['type']>([
+  'text',
+  'mtext',
+  'leader',
+  'arctext',
+  'dimension',
+  'tolerance',
+  'table',
+  'wipeout',
+  'image',
+  'pdfunderlay',
+  'xline',
+  'ray',
+]);
+
+const WINDOWS_RESERVED_NAME_RE = /^(CON|PRN|AUX|NUL|COM[1-9]|LPT[1-9])(?:\.|$)/i;
+
+export function getDefaultProximityGapForUnits(units: CadUnit): number {
+  const mmVal = 1.5;
+  const raw = mmVal / (UNIT_TO_MM[units] ?? 1);
+  return Number(raw.toFixed(units === 'm' || units === 'ft' ? 4 : units === 'in' ? 3 : 2));
+}
+
+export const BUILTIN_SPLIT_PROFILES: readonly SplitCustomerProfile[] = [
+  {
+    id: 'builtin-smart-auto',
+    name: 'Auto Smart (DK / EN / DE)',
+    description: 'Auto-detects parts + holes, parses material/thickness/qty, deletes text from cutting geometry and moves it to custom properties.',
+    builtIn: true,
+    detectionMode: 'contours-and-proximity',
+    proximityGap: 0,
+    groupHoles: true,
+    autoChainOpenContours: true,
+    resolveBlocks: true,
+    ignoreEnclosingFrames: true,
+    excludedLayers: [...DEFAULT_EXCLUDED_LAYERS],
+    textSearchDistance: 'auto',
+    textDirection: 'any',
+    includeBlockAttributes: true,
+    includeDimensionsAsText: false,
+    onlySelectedTexts: false,
+    keepDimensions: false,
+    parseMode: 'smart-auto',
+    delimiter: '\n',
+    delimiterSlots: ['partName', 'material', 'thickness', 'quantity'],
+    customRegex: { partName: '', material: '', thickness: '', quantity: '' },
+    textAction: 'move-to-property',
+    targetTextLayer: 'ETCH',
+    freeFieldName: 'PartInfo',
+    freeFieldTemplate: '{raw}',
+    writeStructuredProperties: true,
+    extraProperties: [],
+    exportFormat: 'dxf',
+    originMode: 'origin-bottom-left',
+    fileNameTemplate: '{part}_{material}_{thickness}_{qty}x',
+    includeBomCsv: true,
+    csvDelimiter: ',',
+    includeManifestJson: true,
+  },
+  {
+    id: 'builtin-free-field-only',
+    name: 'Move Text to Free Property Field',
+    description: 'Deletes nearby text from geometry and moves the full raw label into one free property field (without extra structured keys).',
+    builtIn: true,
+    detectionMode: 'contours-and-proximity',
+    proximityGap: 0,
+    groupHoles: true,
+    autoChainOpenContours: true,
+    resolveBlocks: true,
+    ignoreEnclosingFrames: true,
+    excludedLayers: [...DEFAULT_EXCLUDED_LAYERS],
+    textSearchDistance: 'auto',
+    textDirection: 'any',
+    includeBlockAttributes: true,
+    includeDimensionsAsText: false,
+    onlySelectedTexts: false,
+    keepDimensions: false,
+    parseMode: 'smart-auto',
+    delimiter: '\n',
+    delimiterSlots: ['freeField', 'ignore', 'ignore', 'ignore'],
+    customRegex: { partName: '', material: '', thickness: '', quantity: '' },
+    textAction: 'move-to-property',
+    targetTextLayer: 'ETCH',
+    freeFieldName: 'PartInfo',
+    freeFieldTemplate: '{raw}',
+    writeStructuredProperties: false,
+    extraProperties: [],
+    exportFormat: 'dxf',
+    originMode: 'origin-bottom-left',
+    fileNameTemplate: '{part}_{qty}x',
+    includeBomCsv: true,
+    csvDelimiter: ',',
+    includeManifestJson: false,
+  },
+  {
+    id: 'builtin-clean-delete',
+    name: 'Clean Laser Cut (Delete Text)',
+    description: 'Strips all nearby material & quantity text completely for clean laser/plasma/waterjet cutting files.',
+    builtIn: true,
+    detectionMode: 'contours-and-proximity',
+    proximityGap: 0,
+    groupHoles: true,
+    autoChainOpenContours: true,
+    resolveBlocks: true,
+    ignoreEnclosingFrames: true,
+    excludedLayers: [...DEFAULT_EXCLUDED_LAYERS, 'DIMENSIONS', 'CENTER'],
+    textSearchDistance: 'auto',
+    textDirection: 'any',
+    includeBlockAttributes: true,
+    includeDimensionsAsText: false,
+    onlySelectedTexts: false,
+    keepDimensions: false,
+    parseMode: 'smart-auto',
+    delimiter: '\n',
+    delimiterSlots: ['partName', 'material', 'thickness', 'quantity'],
+    customRegex: { partName: '', material: '', thickness: '', quantity: '' },
+    textAction: 'delete-only',
+    targetTextLayer: 'ETCH',
+    freeFieldName: 'PartInfo',
+    freeFieldTemplate: '{raw}',
+    writeStructuredProperties: false,
+    extraProperties: [],
+    exportFormat: 'dxf',
+    originMode: 'origin-bottom-left',
+    fileNameTemplate: '{part}_{material}_{thickness}_{qty}x',
+    includeBomCsv: true,
+    csvDelimiter: ',',
+    includeManifestJson: false,
+  },
+  {
+    id: 'builtin-block-parts',
+    name: 'Block Parts (INSERT + Attributes)',
+    description: 'Splits one file per Block INSERT and extracts material/quantity from Block Attributes and adjacent callouts.',
+    builtIn: true,
+    detectionMode: 'by-block',
+    proximityGap: 0,
+    groupHoles: true,
+    autoChainOpenContours: false,
+    resolveBlocks: false,
+    ignoreEnclosingFrames: true,
+    excludedLayers: [...DEFAULT_EXCLUDED_LAYERS],
+    textSearchDistance: 'auto',
+    textDirection: 'any',
+    includeBlockAttributes: true,
+    includeDimensionsAsText: false,
+    onlySelectedTexts: false,
+    keepDimensions: false,
+    parseMode: 'smart-auto',
+    delimiter: '\n',
+    delimiterSlots: ['partName', 'material', 'thickness', 'quantity'],
+    customRegex: { partName: '', material: '', thickness: '', quantity: '' },
+    textAction: 'move-to-property',
+    targetTextLayer: 'ETCH',
+    freeFieldName: 'PartInfo',
+    freeFieldTemplate: '{raw}',
+    writeStructuredProperties: true,
+    extraProperties: [],
+    exportFormat: 'dxf',
+    originMode: 'origin-bottom-left',
+    fileNameTemplate: '{part}_{material}_{qty}x',
+    includeBomCsv: true,
+    csvDelimiter: ',',
+    includeManifestJson: true,
+  },
+  {
+    id: 'builtin-proximity-open',
+    name: 'Open Profiles & Bend Lines',
+    description: 'Uses spatial proximity clustering for drawings with open contours, etching marks, or bend lines next to profiles.',
+    builtIn: true,
+    detectionMode: 'proximity-clusters',
+    proximityGap: 5,
+    groupHoles: true,
+    autoChainOpenContours: true,
+    resolveBlocks: true,
+    ignoreEnclosingFrames: true,
+    excludedLayers: [...DEFAULT_EXCLUDED_LAYERS],
+    textSearchDistance: 'auto',
+    textDirection: 'any',
+    includeBlockAttributes: true,
+    includeDimensionsAsText: false,
+    onlySelectedTexts: false,
+    keepDimensions: false,
+    parseMode: 'smart-auto',
+    delimiter: '\n',
+    delimiterSlots: ['partName', 'material', 'thickness', 'quantity'],
+    customRegex: { partName: '', material: '', thickness: '', quantity: '' },
+    textAction: 'move-to-property',
+    targetTextLayer: 'ETCH',
+    freeFieldName: 'PartInfo',
+    freeFieldTemplate: '{raw}',
+    writeStructuredProperties: true,
+    extraProperties: [],
+    exportFormat: 'dxf',
+    originMode: 'origin-bottom-left',
+    fileNameTemplate: '{part}_{material}_{thickness}_{qty}x',
+    includeBomCsv: true,
+    csvDelimiter: ',',
+    includeManifestJson: true,
+  },
+];
+
+export function createDefaultSplitProfile(csvDelimiter: ',' | ';' = ','): SplitCustomerProfile {
+  const base = cloneProfile(BUILTIN_SPLIT_PROFILES[0]);
+  base.csvDelimiter = csvDelimiter;
+  return base;
+}
+
+export function cloneProfile(p: SplitCustomerProfile): SplitCustomerProfile {
+  return {
+    ...p,
+    excludedLayers: [...p.excludedLayers],
+    delimiterSlots: [...p.delimiterSlots],
+    customRegex: { ...p.customRegex },
+    extraProperties: p.extraProperties.map((e) => ({ ...e })),
+  };
+}
+
+/** Stable JSON signature of ONLY the profile fields that affect geometry detection, text association, or text parsing. */
+export function getSplitAnalysisProfileKey(p: SplitCustomerProfile): string {
+  return JSON.stringify({
+    detectionMode: p.detectionMode,
+    proximityGap: p.proximityGap,
+    groupHoles: p.groupHoles,
+    autoChainOpenContours: p.autoChainOpenContours,
+    resolveBlocks: p.resolveBlocks,
+    ignoreEnclosingFrames: p.ignoreEnclosingFrames,
+    excludedLayers: p.excludedLayers,
+    textSearchDistance: p.textSearchDistance,
+    textDirection: p.textDirection,
+    includeBlockAttributes: p.includeBlockAttributes,
+    includeDimensionsAsText: p.includeDimensionsAsText,
+    onlySelectedTexts: Boolean(p.onlySelectedTexts),
+    keepDimensions: Boolean(p.keepDimensions),
+    parseMode: p.parseMode,
+    delimiter: p.delimiter,
+    delimiterSlots: p.delimiterSlots,
+    customRegex: p.customRegex,
+  });
+}
+
+// ============================================================================
+// Profile Persistence (localStorage + JSON Import/Export)
+// ============================================================================
+
+function isPlainObj(v: unknown): v is Record<string, unknown> {
+  return Boolean(v && typeof v === 'object' && !Array.isArray(v));
+}
+
+export function validateSplitProfile(raw: unknown): SplitCustomerProfile | null {
+  if (!isPlainObj(raw)) return null;
+  const base = createDefaultSplitProfile();
+  const id = typeof raw.id === 'string' && raw.id.trim() ? raw.id.trim().slice(0, 80) : `custom-${Date.now()}`;
+  const name = typeof raw.name === 'string' && raw.name.trim() ? raw.name.trim().slice(0, 80) : 'Custom Profile';
+  const description = typeof raw.description === 'string' ? raw.description.slice(0, 240) : '';
+
+  const detModes: SplitDetectionMode[] = ['contours-and-proximity', 'proximity-clusters', 'by-block', 'by-layer'];
+  const dirs: SplitTextAssociationDirection[] = ['any', 'inside', 'below', 'above', 'right', 'left'];
+  const parseModes: SplitTextParseMode[] = ['smart-auto', 'delimiter', 'custom-regex'];
+  const actions: SplitTextAction[] = ['move-to-property', 'delete-only', 'move-to-layer', 'keep'];
+  const origins: SplitOriginMode[] = ['origin-bottom-left', 'origin-center', 'keep-world'];
+  const formats: SplitExportFormat[] = ['dxf', 'dwg', 'f2d', 'svg'];
+  const delims: Array<SplitCustomerProfile['delimiter']> = ['\n', '/', ';', ',', '|', '-'];
+  const slots: SplitSlotField[] = ['partName', 'material', 'thickness', 'quantity', 'freeField', 'ignore'];
+
+  const customRegexRaw = isPlainObj(raw.customRegex) ? raw.customRegex : {};
+  const extraPropsRaw = Array.isArray(raw.extraProperties) ? raw.extraProperties : [];
+  const extraProperties: SplitExtraProperty[] = [];
+  for (const item of extraPropsRaw.slice(0, 32)) {
+    if (isPlainObj(item) && typeof item.key === 'string' && typeof item.value === 'string') {
+      extraProperties.push({ key: item.key.slice(0, 64), value: item.value.slice(0, 256) });
+    }
+  }
+
+  return {
+    ...base,
+    id,
+    name,
+    description,
+    builtIn: false,
+    detectionMode: detModes.includes(raw.detectionMode as SplitDetectionMode)
+      ? (raw.detectionMode as SplitDetectionMode)
+      : base.detectionMode,
+    proximityGap:
+      typeof raw.proximityGap === 'number' && Number.isFinite(raw.proximityGap) && raw.proximityGap >= 0
+        ? Math.min(1e6, raw.proximityGap)
+        : base.proximityGap,
+    groupHoles: typeof raw.groupHoles === 'boolean' ? raw.groupHoles : base.groupHoles,
+    autoChainOpenContours:
+      typeof raw.autoChainOpenContours === 'boolean' ? raw.autoChainOpenContours : base.autoChainOpenContours,
+    resolveBlocks: typeof raw.resolveBlocks === 'boolean' ? raw.resolveBlocks : base.resolveBlocks,
+    ignoreEnclosingFrames:
+      typeof raw.ignoreEnclosingFrames === 'boolean' ? raw.ignoreEnclosingFrames : base.ignoreEnclosingFrames,
+    excludedLayers: Array.isArray(raw.excludedLayers)
+      ? raw.excludedLayers.filter((l): l is string => typeof l === 'string' && l.trim().length > 0).slice(0, 64)
+      : base.excludedLayers,
+    textSearchDistance:
+      raw.textSearchDistance === 'auto'
+        ? 'auto'
+        : typeof raw.textSearchDistance === 'number' && Number.isFinite(raw.textSearchDistance) && raw.textSearchDistance >= 0
+          ? Math.min(1e6, raw.textSearchDistance)
+          : base.textSearchDistance,
+    textDirection: dirs.includes(raw.textDirection as SplitTextAssociationDirection)
+      ? (raw.textDirection as SplitTextAssociationDirection)
+      : base.textDirection,
+    includeBlockAttributes:
+      typeof raw.includeBlockAttributes === 'boolean' ? raw.includeBlockAttributes : base.includeBlockAttributes,
+    includeDimensionsAsText:
+      typeof raw.includeDimensionsAsText === 'boolean' ? raw.includeDimensionsAsText : base.includeDimensionsAsText,
+    onlySelectedTexts:
+      typeof raw.onlySelectedTexts === 'boolean' ? raw.onlySelectedTexts : base.onlySelectedTexts,
+    keepDimensions:
+      typeof raw.keepDimensions === 'boolean' ? raw.keepDimensions : base.keepDimensions,
+    parseMode: parseModes.includes(raw.parseMode as SplitTextParseMode)
+      ? (raw.parseMode as SplitTextParseMode)
+      : base.parseMode,
+    delimiter: delims.includes(raw.delimiter as SplitCustomerProfile['delimiter'])
+      ? (raw.delimiter as SplitCustomerProfile['delimiter'])
+      : base.delimiter,
+    delimiterSlots: Array.isArray(raw.delimiterSlots) && raw.delimiterSlots.length > 0
+      ? raw.delimiterSlots
+          .slice(0, 8)
+          .map((s) => (slots.includes(s as SplitSlotField) ? (s as SplitSlotField) : 'ignore'))
+      : base.delimiterSlots,
+    customRegex: {
+      partName: typeof customRegexRaw.partName === 'string' ? customRegexRaw.partName.slice(0, 256) : '',
+      material: typeof customRegexRaw.material === 'string' ? customRegexRaw.material.slice(0, 256) : '',
+      thickness: typeof customRegexRaw.thickness === 'string' ? customRegexRaw.thickness.slice(0, 256) : '',
+      quantity: typeof customRegexRaw.quantity === 'string' ? customRegexRaw.quantity.slice(0, 256) : '',
+    },
+    textAction: actions.includes(raw.textAction as SplitTextAction) ? (raw.textAction as SplitTextAction) : base.textAction,
+    targetTextLayer:
+      typeof raw.targetTextLayer === 'string' && raw.targetTextLayer.trim()
+        ? raw.targetTextLayer.trim().slice(0, 64)
+        : base.targetTextLayer,
+    freeFieldName:
+      typeof raw.freeFieldName === 'string' && raw.freeFieldName.trim()
+        ? raw.freeFieldName.trim().slice(0, 64)
+        : base.freeFieldName,
+    freeFieldTemplate:
+      typeof raw.freeFieldTemplate === 'string' ? raw.freeFieldTemplate.slice(0, 256) : base.freeFieldTemplate,
+    writeStructuredProperties:
+      typeof raw.writeStructuredProperties === 'boolean'
+        ? raw.writeStructuredProperties
+        : base.writeStructuredProperties,
+    extraProperties,
+    exportFormat: formats.includes(raw.exportFormat as SplitExportFormat)
+      ? (raw.exportFormat as SplitExportFormat)
+      : base.exportFormat,
+    originMode: origins.includes(raw.originMode as SplitOriginMode) ? (raw.originMode as SplitOriginMode) : base.originMode,
+    fileNameTemplate:
+      typeof raw.fileNameTemplate === 'string' && raw.fileNameTemplate.trim()
+        ? raw.fileNameTemplate.trim().slice(0, 160)
+        : base.fileNameTemplate,
+    includeBomCsv: typeof raw.includeBomCsv === 'boolean' ? raw.includeBomCsv : base.includeBomCsv,
+    csvDelimiter: raw.csvDelimiter === ';' ? ';' : ',',
+    includeManifestJson: typeof raw.includeManifestJson === 'boolean' ? raw.includeManifestJson : base.includeManifestJson,
+  };
+}
+
+export function readCustomSplitProfiles(storage?: PreferenceStorageLike | null): SplitCustomerProfile[] {
+  try {
+    const store = storage === undefined ? (typeof window !== 'undefined' ? window.localStorage : null) : storage;
+    if (!store) return [];
+    const raw = store.getItem(SPLIT_PROFILES_STORAGE_KEY);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw);
+    if (!Array.isArray(parsed)) return [];
+    const out: SplitCustomerProfile[] = [];
+    for (const item of parsed.slice(0, 64)) {
+      const valid = validateSplitProfile(item);
+      if (valid) out.push(valid);
+    }
+    return out;
+  } catch {
+    return [];
+  }
+}
+
+export function writeCustomSplitProfiles(
+  profiles: readonly SplitCustomerProfile[],
+  storage?: PreferenceStorageLike | null,
+): void {
+  try {
+    const store = storage === undefined ? (typeof window !== 'undefined' ? window.localStorage : null) : storage;
+    if (!store) return;
+    const customOnly = profiles.filter((p) => !p.builtIn).slice(0, 64);
+    store.setItem(SPLIT_PROFILES_STORAGE_KEY, JSON.stringify(customOnly));
+  } catch {
+    // ignore storage quota errors
+  }
+}
+
+// ============================================================================
+// Geometry & BBox Utilities
+// ============================================================================
+
+function emptyBBox(): BBox {
+  return { minX: Infinity, minY: Infinity, maxX: -Infinity, maxY: -Infinity };
+}
+
+function mergeBBox(target: BBox, src: BBox): void {
+  if (!isBBoxValid(src)) return;
+  if (src.minX < target.minX) target.minX = src.minX;
+  if (src.minY < target.minY) target.minY = src.minY;
+  if (src.maxX > target.maxX) target.maxX = src.maxX;
+  if (src.maxY > target.maxY) target.maxY = src.maxY;
+}
+
+function bboxesOverlapWithGap(a: BBox, b: BBox, gap: number): boolean {
+  return !(
+    a.maxX + gap < b.minX ||
+    b.maxX + gap < a.minX ||
+    a.maxY + gap < b.minY ||
+    b.maxY + gap < a.minY
+  );
+}
+
+function bboxOverlapArea(a: BBox, b: BBox): number {
+  const ox = Math.min(a.maxX, b.maxX) - Math.max(a.minX, b.minX);
+  const oy = Math.min(a.maxY, b.maxY) - Math.max(a.minY, b.minY);
+  return ox > 0 && oy > 0 ? ox * oy : 0;
+}
+
+function bboxDistance(a: BBox, b: BBox): number {
+  const dx = a.maxX < b.minX ? b.minX - a.maxX : b.maxX < a.minX ? a.minX - b.maxX : 0;
+  const dy = a.maxY < b.minY ? b.minY - a.maxY : b.maxY < a.minY ? a.minY - b.maxY : 0;
+  return Math.hypot(dx, dy);
+}
+
+function pointToBBoxDistance(p: Point2D, b: BBox): number {
+  const dx = p.x < b.minX ? b.minX - p.x : p.x > b.maxX ? p.x - b.maxX : 0;
+  const dy = p.y < b.minY ? b.minY - p.y : p.y > b.maxY ? p.y - b.maxY : 0;
+  return Math.hypot(dx, dy);
+}
+
+function pointInBBox(p: Point2D, b: BBox, pad = 0): boolean {
+  return p.x >= b.minX - pad && p.x <= b.maxX + pad && p.y >= b.minY - pad && p.y <= b.maxY + pad;
+}
+
+function bboxContainsBBox(outer: BBox, inner: BBox, tol = 1e-4): boolean {
+  return (
+    inner.minX >= outer.minX - tol &&
+    inner.maxX <= outer.maxX + tol &&
+    inner.minY >= outer.minY - tol &&
+    inner.maxY <= outer.maxY + tol
+  );
+}
+
+function computeExactEntitiesBBox(entities: readonly CadEntity[], doc: CadDocument): BBox {
+  const bb = emptyBBox();
+  for (const e of entities) {
+    mergeBBox(bb, entityBBox(e, doc));
+  }
+  return bb;
+}
+
+function entityToPreviewPolylines(ent: CadEntity, doc: CadDocument): Point2D[][] {
+  switch (ent.type) {
+    case 'line':
+      return [[ent.p1, ent.p2]];
+    case 'polyline': {
+      const pts = samplePolyline(ent.vertices, ent.closed);
+      if (pts.length < 2) return [];
+      return [ent.closed ? [...pts, pts[0]] : pts];
+    }
+    case 'circle': {
+      const pts: Point2D[] = [];
+      const segs = 32;
+      for (let i = 0; i <= segs; i++) {
+        const a = (i / segs) * Math.PI * 2;
+        pts.push({ x: ent.center.x + Math.cos(a) * ent.radius, y: ent.center.y + Math.sin(a) * ent.radius });
+      }
+      return [pts];
+    }
+    case 'arc': {
+      const pts = sampleArc(ent, undefined, 20);
+      return pts.length >= 2 ? [pts] : [];
+    }
+    case 'ellipse': {
+      const isArc =
+        ent.startAngle !== undefined &&
+        ent.endAngle !== undefined &&
+        Math.abs(ent.endAngle - ent.startAngle) < Math.PI * 2 - 1e-4;
+      const pts = isArc ? sampleEllipticalArc(ent, 28) : sampleEllipse(ent, 32);
+      if (pts.length < 2) return [];
+      return [isArc ? pts : [...pts, pts[0]]];
+    }
+    case 'spline': {
+      const pts = sampleSplineEntity(ent, 24);
+      if (pts.length < 2) return [];
+      return [ent.closed ? [...pts, pts[0]] : pts];
+    }
+    case 'donut': {
+      const out: Point2D[][] = [];
+      const ring = (r: number) => {
+        const pts: Point2D[] = [];
+        for (let i = 0; i <= 28; i++) {
+          const a = (i / 28) * Math.PI * 2;
+          pts.push({ x: ent.center.x + Math.cos(a) * r, y: ent.center.y + Math.sin(a) * r });
+        }
+        return pts;
+      };
+      if (ent.outerRadius > 0) out.push(ring(ent.outerRadius));
+      if (ent.innerRadius > 0) out.push(ring(ent.innerRadius));
+      return out;
+    }
+    case 'insert': {
+      const exploded = explodeEntity(ent, doc);
+      if (!exploded) return [];
+      const out: Point2D[][] = [];
+      for (const child of exploded) {
+        if (NON_GEO_TYPES.has(child.type)) continue;
+        for (const pl of entityToPreviewPolylines(child, doc)) out.push(pl);
+      }
+      return out;
+    }
+    case 'hatch':
+      return ent.loops.filter((lp) => lp.length >= 3).map((lp) => [...lp, lp[0]]);
+    default: {
+      const bb = entityBBox(ent, doc);
+      if (!isBBoxValid(bb)) return [];
+      return [[
+        { x: bb.minX, y: bb.minY },
+        { x: bb.maxX, y: bb.minY },
+        { x: bb.maxX, y: bb.maxY },
+        { x: bb.minX, y: bb.maxY },
+        { x: bb.minX, y: bb.minY },
+      ]];
+    }
+  }
+}
+
+// ============================================================================
+// Text Normalization & Multi-Customer Metadata Parser
+// ============================================================================
+
+/** Strip CAD MTEXT control sequences & %% special codes into clean human-readable lines. */
+export function cleanCadAnnotationText(raw: string, preserveBlankLines = false): string {
+  if (!raw) return '';
+  let text = raw;
+  text = text
+    .replace(/\\P/g, '\n')
+    .replace(/\\N/g, '\n')
+    .replace(/\\~/g, ' ')
+    .replace(/%%[cC]/g, 'Ø')
+    .replace(/%%[dD]/g, '°')
+    .replace(/%%[pP]/g, '±')
+    .replace(/%%[uUoO]/g, '');
+
+  if (/\\[fFHWCQATSp]|[{]/.test(text)) {
+    try {
+      const lines = parseRichMText(raw);
+      const joined = lines
+        .map((line) => line.spans.map((r) => r.text).join(''))
+        .join('\n');
+      if (joined.trim().length > 0) {
+        text = joined
+          .replace(/%%[cC]/g, 'Ø')
+          .replace(/%%[dD]/g, '°')
+          .replace(/%%[pP]/g, '±');
+      }
+    } catch {
+      text = text.replace(/\\[A-Za-z][^;]*;/g, '').replace(/[{}]/g, '');
+    }
+  }
+
+  const normalizedLines = text
+    .replace(/\r\n?/g, '\n')
+    .split('\n')
+    .map((line) => line.replace(/\s+/g, ' ').trim());
+
+  if (preserveBlankLines) {
+    // Trim only leading/trailing blank lines while preserving interior blank lines for positional line-order parsing
+    let start = 0;
+    let end = normalizedLines.length;
+    while (start < end && normalizedLines[start].length === 0) start++;
+    while (end > start && normalizedLines[end - 1].length === 0) end--;
+    return normalizedLines.slice(start, end).join('\n');
+  }
+
+  return normalizedLines.filter((line) => line.length > 0).join('\n');
+}
+
+const MAX_SAFE_REGEX_LEN = 256;
+const MAX_REGEX_INPUT_LEN = 128;
+const MAX_REGEX_BOUND_REPEAT = 64;
+
+type RegexAtomKind = 'space' | 'digit' | 'word' | 'any';
+
+function classifyRegexAtom(atom: string): RegexAtomKind {
+  if (atom === '\\s') return 'space';
+  if (atom === '\\d' || atom === '[0-9]') return 'digit';
+  if (atom === '\\w') return 'word';
+  return 'any';
+}
+
+function areRegexAtomsDisjoint(a: RegexAtomKind, b: RegexAtomKind): boolean {
+  // Space + digit/word are disjoint; two consecutive `\s*` separated by optional punctuation (e.g. `Pos\s*[:=]?\s*(\w+)`)
+  // are bounded to O(n^2) on 128 chars (< 0.2ms) and common in customer labels!
+  return (
+    (a === 'space' && b === 'space') ||
+    (a === 'space' && (b === 'digit' || b === 'word')) ||
+    (b === 'space' && (a === 'digit' || a === 'word'))
+  );
+}
+
+/**
+ * Compile user-supplied regex safely using a strict paren-depth scanner that guarantees <= O(n^2) matching:
+ * - Rejects any repeating quantifier (`+`, `*`, `{m,n}`) applied to a group containing a quantifier or alternation
+ * - Rejects backreferences (`\1`..`\9`), lookbehinds (`(?<=`, `(?<!`), and `{m,n}` repeat counts above 64
+ * - Caps non-space repeating quantifiers at 2 (mathematically eliminating ALL cubic O(n^3) backtracking patterns!),
+ *   space repeating quantifiers (`\s*`/`\s+`) at 2, optional (`?`) quantifiers at 8, and wildcard quantifiers at 2
+ * - Rejects adjacent overlapping non-space repeating quantifiers
+ */
+export function compileSafeUserRegex(pattern: string): { regex: RegExp | null; error: string | null } {
+  const trimmed = pattern.trim();
+  if (!trimmed) return { regex: null, error: null };
+  if (trimmed.length > MAX_SAFE_REGEX_LEN) {
+    return { regex: null, error: `Regex exceeds ${MAX_SAFE_REGEX_LEN} characters.` };
+  }
+
+  let inClass = false;
+  let classStart = -1;
+  let lastAtom = '';
+  let prevRepeatAtom: RegexAtomKind | null = null;
+  let hadLiteralSinceRepeat = false;
+  let nonSpaceRepeats = 0;
+  let spaceRepeats = 0;
+  let optionalQuantifiers = 0;
+  let wildcardQuantifiers = 0;
+  const groupStack: Array<{ hasQuantifier: boolean; hasAlternation: boolean }> = [];
+
+  for (let i = 0; i < trimmed.length; i++) {
+    const ch = trimmed[i];
+    if (ch === '\\') {
+      const next = trimmed[i + 1];
+      if (!next) break;
+      if (!inClass && next >= '1' && next <= '9') {
+        return { regex: null, error: 'Backreferences (\\1..\\9) are disabled for regex safety.' };
+      }
+      if (!inClass) {
+        lastAtom = `\\${next}`;
+        const afterNext = trimmed[i + 2];
+        const nextIsRepeat = afterNext === '+' || afterNext === '*' || afterNext === '{';
+        if (!nextIsRepeat && afterNext !== '?') hadLiteralSinceRepeat = true;
+      }
+      i++;
+      continue;
+    }
+    if (ch === '[' && !inClass) {
+      inClass = true;
+      classStart = i;
+      continue;
+    }
+    if (ch === ']' && inClass) {
+      inClass = false;
+      lastAtom = trimmed.slice(classStart, i + 1);
+      const afterClass = trimmed[i + 1];
+      const nextIsRepeat = afterClass === '+' || afterClass === '*' || afterClass === '{';
+      if (!nextIsRepeat && afterClass !== '?') hadLiteralSinceRepeat = true;
+      continue;
+    }
+    if (inClass) continue;
+
+    if (ch === '(') {
+      if (trimmed.slice(i, i + 4) === '(?<=' || trimmed.slice(i, i + 4) === '(?<!') {
+        return { regex: null, error: 'Lookbehind assertions are disabled for regex safety.' };
+      }
+      groupStack.push({ hasQuantifier: false, hasAlternation: false });
+      lastAtom = '(';
+      if (trimmed[i + 1] === '?' && (trimmed[i + 2] === ':' || trimmed[i + 2] === '=' || trimmed[i + 2] === '!')) {
+        i += 2;
+      }
+      continue;
+    }
+    if (ch === '|') {
+      if (groupStack.length > 0) groupStack[groupStack.length - 1].hasAlternation = true;
+      prevRepeatAtom = null;
+      hadLiteralSinceRepeat = false;
+      lastAtom = '|';
+      continue;
+    }
+    if (ch === ')') {
+      const closed = groupStack.pop();
+      const next = trimmed[i + 1];
+      // Only repeating group quantifiers (+, *, {n,m}) can cause exponential backtracking; optional (? ) is safe
+      const repeatingQuant = next === '+' || next === '*' || next === '{';
+      if (closed && repeatingQuant && (closed.hasQuantifier || closed.hasAlternation)) {
+        return {
+          regex: null,
+          error: 'Quantified group containing nested quantifiers or alternation is blocked to prevent backtracking stalls.',
+        };
+      }
+      if (closed && groupStack.length > 0) {
+        const parent = groupStack[groupStack.length - 1];
+        if (closed.hasQuantifier || repeatingQuant || next === '?') parent.hasQuantifier = true;
+        if (closed.hasAlternation) parent.hasAlternation = true;
+      }
+      lastAtom = ')';
+      continue;
+    }
+
+    // Skip lazy modifier `?` immediately after `+`, `*`, `}`
+    const isLazyModifierQ = ch === '?' && i > 0 && (trimmed[i - 1] === '+' || trimmed[i - 1] === '*' || trimmed[i - 1] === '}');
+    if (isLazyModifierQ) continue;
+
+    const braceMatch = ch === '{' ? /^\{(\d+)(?:,(\d*))?\}/.exec(trimmed.slice(i)) : null;
+    const isQuant = ch === '+' || ch === '*' || ch === '?' || Boolean(braceMatch);
+    if (isQuant) {
+      if (ch === '?') {
+        optionalQuantifiers++;
+        if (optionalQuantifiers > 8) {
+          return { regex: null, error: 'Too many optional (?) quantifiers (max 8) in custom regex.' };
+        }
+      } else {
+        if (braceMatch) {
+          const minRep = parseInt(braceMatch[1], 10);
+          const maxRep = braceMatch[2] ? parseInt(braceMatch[2], 10) : minRep;
+          if (minRep > MAX_REGEX_BOUND_REPEAT || maxRep > MAX_REGEX_BOUND_REPEAT) {
+            return {
+              regex: null,
+              error: `Bounded quantifier exceeds maximum repeat count (${MAX_REGEX_BOUND_REPEAT}) in custom regex.`,
+            };
+          }
+          i += braceMatch[0].length - 1;
+        }
+        const curAtomKind = classifyRegexAtom(lastAtom);
+        if (curAtomKind === 'space') {
+          spaceRepeats++;
+          if (spaceRepeats > 2) {
+            return { regex: null, error: 'Too many whitespace repeating quantifiers (max 2) in custom regex.' };
+          }
+        } else {
+          nonSpaceRepeats++;
+          if (nonSpaceRepeats > 2) {
+            return { regex: null, error: 'Too many repeating quantifiers (max 2 non-whitespace) in custom regex.' };
+          }
+        }
+        if (prevRepeatAtom !== null && !hadLiteralSinceRepeat && !areRegexAtomsDisjoint(prevRepeatAtom, curAtomKind)) {
+          return {
+            regex: null,
+            error: 'Adjacent overlapping repeating quantifiers are blocked to prevent backtracking stalls.',
+          };
+        }
+        prevRepeatAtom = curAtomKind;
+        hadLiteralSinceRepeat = false;
+
+        if (lastAtom === '.' && (ch === '*' || ch === '+' || Boolean(braceMatch))) {
+          wildcardQuantifiers++;
+          if (wildcardQuantifiers > 2) {
+            return { regex: null, error: 'Too many wildcard quantifiers (.* / .+ / .{m,n}, max 2) in custom regex.' };
+          }
+        }
+      }
+      for (const g of groupStack) g.hasQuantifier = true;
+      continue;
+    }
+
+    // Ordinary character atom (bare wildcard `.` does NOT count as a fixed literal separator!)
+    lastAtom = ch;
+    const nextCh = trimmed[i + 1];
+    const nextIsRepeat = nextCh === '+' || nextCh === '*' || nextCh === '{';
+    if (ch !== '.' && !nextIsRepeat && nextCh !== '?') {
+      hadLiteralSinceRepeat = true;
+    }
+  }
+
+  try {
+    return { regex: new RegExp(trimmed, 'i'), error: null };
+  } catch (err) {
+    return { regex: null, error: err instanceof Error ? err.message : 'Invalid regex' };
+  }
+}
+
+// Dimension-chain patterns (e.g. "100 x 200", "100mm x 200mm", "5 x 100 x 200 mm", "100 x 50 x 5 mm")
+const DIMENSION_CHAIN_RE =
+  /(?:^|[\s,;:|/(\[])(\d+(?:[.,]\d+)?)\s*(mm|cm|in|")?\s*[x×]\s*(\d+(?:[.,]\d+)?)\s*(mm|cm|in|")?(?:\s*[x×]\s*(\d+(?:[.,]\d+)?)\s*(mm|cm|in|")?)?(?=$|[\s,;:|/)\]])/i;
+
+// Built-in smart matchers covering Danish, English, German, and ISO sheet-metal/CNC/wood conventions
+const QTY_PATTERNS: readonly RegExp[] = [
+  // Explicit labelled quantity (single-letter `n` strictly requires `:` or `=` so N101 / S355J2 N never match)
+  /(?:^|[\s,;:|/(\[])(?:(?:antal|qty|quantity|menge|st[ck]\.?|pcs\.?|count|num)\s*[:=#]?\s*|n\s*[:=]\s*)(\d{1,5})(?:\s*(?:stk\.?|pcs\.?|pc\.?|ea\.?|stck\.?|x|off))?(?=$|[\s,;:|/)\]])/i,
+  // Suffix unit quantity ("4 stk", "12 pcs", "6 off")
+  /(?:^|[\s,;:|/(\[])(\d{1,5})\s*(?:stk\.?|pcs\.?|pc\.?|ea\.?|stck\.?|st\.|off)(?=$|[\s,;:|/)\]])/i,
+  // Compact "4x" / "4 x" NOT followed by another digit (never matches "100 x 200")
+  /(?:^|[\s,;:|/(\[])(\d{1,5})\s*[x×](?!\s*\d)(?=$|[\s,;:|/)\]])/i,
+  // Compact "x4" / "x 4" NOT preceded by a digit (never matches "100 x 200")
+  /(?:^|[\s,;:|/(\[])[x×]\s*(\d{1,5})(?=$|[\s,;:|/)\]])/i,
+];
+
+const THICKNESS_PATTERNS: readonly RegExp[] = [
+  // Explicit labelled thickness (`t=`/`s=` require separator; keywords `thk`/`tykkelse`/`pl.`/`pl` accept space/separator)
+  /(?:^|[\s,;:|/(\[])(?:(?:t|s)\s*[:=]\s*|(?:thk\.?|thickness|tykkelse|gods(?:tykkelse)?|pl\.?)\s*[:=]?\s*)(\d+(?:[.,]\d+)?)\s*(mm|cm|in|")?(?=$|[\s,;:|/)\]])/i,
+  // Compact t5mm / s3mm (unit required so steel grades S235/S355 and tempers T6 never match)
+  /(?:^|[\s,;:|/(\[])(?:t|s)(\d+(?:[.,]\d+)?)\s*(mm|cm|in|")(?=$|[\s,;:|/)\]])/i,
+  // Fractional inch thickness FIRST so "3/16\"" matches "3/16in" instead of "16in"!
+  /(?:^|[\s,;:|/(\[])(\d+\/\d+)\s*(in|")(?=$|[\s,;:|/)\]])/i,
+  // Direct numeric thickness with unit (e.g. 5mm, 3.0 mm, 2,5mm, 0.25")
+  /(?:^|[\s,;:|/(\[])(\d+(?:[.,]\d+)?)\s*(mm|cm|in|")(?=$|[\s,;:|/)\]])/i,
+];
+
+const MATERIAL_PATTERNS: readonly RegExp[] = [
+  // Explicit labelled material: "Mat: S235", "Materiale: Rustfrit stål" (stops at comma too!)
+  /(?:^|[\s,;:|/])(?:mat(?:eriale?|erial)?|werkstoff)\s*[:=]\s*([^\n,;:|/]+)/i,
+  // Compound family + grade (e.g. "Rustfri 1.4301", "Rustfrit stål AISI 304L", "Stål S235JR", "Alu EN AW-5754")
+  /\b(?:rustfrit?\s*stål|rustfri|syrefast(?:\s*stål)?|stainless(?:\s*steel)?|edelstahl|sort\s*stål|galv(?:aniseret)?(?:\s*stål)?|stål|steel|stahl)\s+(?:(?:EN\s*)?1\.\d{4}|(?:AISI\s*)?(?:304L?|316L?|316Ti|321|430)|S(?:235|275|355|420|460|500|690|700)[A-Z0-9+]*|St\.?\s*(?:37|52)|DC0[1-6]|DD1[1-4]|DX5[1-4]D(?:\+Z\d*)?|Hardox\s*\d*|Domex\s*\d*|Corten(?:\s*[AB])?)\b/i,
+  // EN/DIN numeric stainless & alloy steels (e.g. 1.4301, 1.4404, EN 1.4301)
+  /\b(?:EN\s*)?1\.\d{4}\b/i,
+  // Structural / sheet steels
+  /\b(?:S(?:235|275|355|420|460|500|690|700)[A-Z0-9+]*|St\.?\s*(?:37|52)|DC0[1-6]|DD1[1-4]|DX5[1-4]D(?:\+Z\d*)?|Hardox\s*\d*|Domex\s*\d*|Corten(?:\s*[AB])?)\b/i,
+  // Stainless steel
+  /\b(?:AISI\s*)?(?:304L?|316L?|316Ti|321|430)\b|\b(?:rustfrit?\s*stål|rustfri|syrefast(?:\s*stål)?|stainless(?:\s*steel)?|edelstahl|V2A|V4A)\b/i,
+  // Aluminum alloys (keeps optional space/dash temper suffixes like H111, T6, T651, O attached to alloy)
+  /\b(?:EN\s*AW[-\s]?\d{4}(?:\s*[-]?\s*(?:[HTF]\d{1,3}|O)\b)?[A-Z0-9-]*|Alu(?:minium|minum)?(?:\s*(?:EN\s*)?(?:AW[-\s]?)?\d{4}(?:\s*[-]?\s*(?:[HTF]\d{1,3}|O)\b)?[A-Z0-9-]*)?|AlMg\d(?:\.\d)?(?:\s*[-]?\s*(?:[HTF]\d{1,3}|O)\b)?|AlSi\d[A-Za-z0-9]*|(?:5754|5083|6060|6061|6082|1050|7075)(?:\s*[-]?\s*(?:[HTF]\d{1,3}|O)\b)?)\b/i,
+  // Common metals & trade names
+  /\b(?:sort\s*stål|galv(?:aniseret)?(?:\s*stål)?|galvanized(?:\s*steel)?|mild\s*steel|carbon\s*steel|stål|steel|stahl|kobber|copper|kupfer|messing|brass|bronze)\b/i,
+  // Plastics & wood (`PC` guarded against part codes like `PC-01`)
+  /\b(?:POM(?:-C)?|PEHD|HDPE|PTFE|PE1000|PVC|PP|ABS|PMMA|acryl(?:ic)?|akryl|plexiglas|polycarbonat(?:e)?|PC(?!\s*[-#]?\d)|MDF|HDF|krydsfiner|plywood|birk(?:efin[eé]r)?|birch|eg|oak|fyr|pine|spånplade|melamin)\b/i,
+];
+
+// Word-bounded explicit part-name keywords with Nordic/German character support
+const PART_NAME_PATTERNS: readonly RegExp[] = [
+  /(?:^|[\s,;:|/])(?:pos|item|part|emne|del|nr|no|id|dwg|tegning)\b\.?\s*(?:[:=#]\s*|\s+(?=[A-Za-z0-9ÆØÅæøåÄÖÜäöüß]))([A-Za-z0-9ÆØÅæøåÄÖÜäöüß][A-Za-z0-9ÆØÅæøåÄÖÜäöüß._-]{0,36})/i,
+];
+
+// Process/finish/material keywords that must NEVER be auto-promoted to fallback partName
+const NON_PARTNAME_WORD_RE =
+  /^(?:galvaniseret|elgalv(?:aniseret)?|varmgalv(?:aniseret)?|galvanized|bukket|buk|bent|bend|malet|pulverlakeret|lakeret|painted|coated|anodiseret|anodized|laserskåret|laser|plasma|vandskåret|deburr|afgrat(?:et)?|svejset|welded|rustfri|rustfrit|syrefast|stål|steel|alu|aluminium|aluminum|finish|note|bemærk|obs|rev\.?\s*[a-z0-9]*)$/i;
+
+interface CompiledCustomRegexSet {
+  partName: RegExp | null;
+  material: RegExp | null;
+  thickness: RegExp | null;
+  quantity: RegExp | null;
+  warnings: string[];
+}
+
+function compileProfileCustomRegexes(rules: SplitCustomRegexRules): CompiledCustomRegexSet {
+  const warnings: string[] = [];
+  const compileOne = (pat: string, label: string): RegExp | null => {
+    const res = compileSafeUserRegex(pat);
+    if (res.error) warnings.push(`${label} regex: ${res.error}`);
+    return res.regex;
+  };
+  return {
+    partName: compileOne(rules.partName, 'Part Name'),
+    material: compileOne(rules.material, 'Material'),
+    thickness: compileOne(rules.thickness, 'Thickness'),
+    quantity: compileOne(rules.quantity, 'Quantity'),
+    warnings,
+  };
+}
+
+function stripMatchedSpan(source: string, match: RegExpExecArray): string {
+  const start = match.index;
+  const end = start + match[0].length;
+  return `${source.slice(0, start)} ${source.slice(end)}`.replace(/\s+/g, ' ').trim();
+}
+
+export function parsePartMetadataFromTexts(
+  texts: readonly DetectedTextItem[],
+  profile: SplitCustomerProfile,
+  partIndex: number,
+  defaultPrefix = 'Part',
+  precompiledRegex?: CompiledCustomRegexSet,
+): ParsedPartMetadata {
+  const defaultName = `${defaultPrefix}_${String(partIndex).padStart(2, '0')}`;
+  const rawCombined = texts
+    .map((t) => t.cleanText)
+    .filter((s) => s.length > 0)
+    .join('\n')
+    .trim();
+
+  if (!rawCombined) {
+    return {
+      partName: defaultName,
+      material: '',
+      thickness: '',
+      quantity: 1,
+      quantityMatched: false,
+      remainder: '',
+      rawCombined: '',
+      warnings: [],
+    };
+  }
+
+  // 1. Delimiter mode (preserves empty slots for BOTH newline and non-newline delimiters like "P01\n\n5mm\n3" or "P01;;5mm;3")
+  if (profile.parseMode === 'delimiter') {
+    const rawForDelim =
+      profile.delimiter === '\n'
+        ? texts
+            .map((t) => cleanCadAnnotationText(t.rawText, true))
+            .filter((s) => s.length > 0)
+            .join('\n')
+        : rawCombined;
+    const tokens =
+      profile.delimiter === '\n'
+        ? rawForDelim.split('\n').map((s) => s.trim())
+        : rawCombined
+            .replace(/\n/g, profile.delimiter)
+            .split(profile.delimiter)
+            .map((s) => s.trim());
+
+    let partName = '';
+    let material = '';
+    let thickness = '';
+    let quantity = 1;
+    let quantityMatched = false;
+    const freeParts: string[] = [];
+
+    for (let i = 0; i < tokens.length; i++) {
+      const tok = tokens[i];
+      if (!tok) continue; // Keep positional index `i` aligned with `delimiterSlots[i]`!
+      const slot = profile.delimiterSlots[i] ?? 'freeField';
+      if (slot === 'partName' && !partName) partName = tok;
+      else if (slot === 'material' && !material) material = tok;
+      else if (slot === 'thickness' && !thickness) thickness = tok;
+      else if (slot === 'quantity') {
+        const numMatch = /(\d{1,5})/.exec(tok);
+        if (numMatch) {
+          const q = parseInt(numMatch[1], 10);
+          if (Number.isFinite(q) && q > 0) {
+            quantity = q;
+            quantityMatched = true;
+          }
+        }
+      } else if (slot === 'freeField') {
+        freeParts.push(tok);
+      }
+    }
+
+    return {
+      partName: partName || defaultName,
+      material,
+      thickness,
+      quantity,
+      quantityMatched,
+      remainder: freeParts.join(' | '),
+      rawCombined,
+      warnings: [],
+    };
+  }
+
+  // 2. Custom Regex mode (uses precompiled safe regexes + bounded per-line matching to prevent UI stalls)
+  if (profile.parseMode === 'custom-regex') {
+    const compiled = precompiledRegex ?? compileProfileCustomRegexes(profile.customRegex);
+    const boundedLines = rawCombined
+      .split('\n')
+      .slice(0, 16)
+      .map((l) => l.slice(0, MAX_REGEX_INPUT_LEN));
+    const boundedCombined = rawCombined.slice(0, MAX_REGEX_INPUT_LEN);
+    const runRule = (re: RegExp | null): string => {
+      if (!re) return '';
+      for (const line of boundedLines) {
+        const m = re.exec(line);
+        if (m) return (m[1] ?? m[0] ?? '').trim();
+      }
+      const mAll = re.exec(boundedCombined);
+      if (!mAll) return '';
+      return (mAll[1] ?? mAll[0] ?? '').trim();
+    };
+
+    const partName = runRule(compiled.partName) || defaultName;
+    const material = runRule(compiled.material);
+    const thickness = runRule(compiled.thickness);
+    const qtyStr = runRule(compiled.quantity);
+    let quantity = 1;
+    let quantityMatched = false;
+    if (qtyStr) {
+      const qm = /(\d{1,5})/.exec(qtyStr);
+      if (qm) {
+        const parsedQ = parseInt(qm[1], 10);
+        if (Number.isFinite(parsedQ) && parsedQ > 0) {
+          quantity = parsedQ;
+          quantityMatched = true;
+        }
+      }
+    }
+
+    return {
+      partName,
+      material,
+      thickness,
+      quantity,
+      quantityMatched,
+      remainder: rawCombined,
+      rawCombined,
+      warnings: [...compiled.warnings],
+    };
+  }
+
+  // 3. Smart Auto mode (DK / EN / DE / ISO)
+  const firstLineRaw = rawCombined.split('\n')[0]?.trim() ?? '';
+  let work = rawCombined.replace(/\n/g, ' | ');
+  let partName = '';
+  let material = '';
+  let thickness = '';
+  let quantity = 1;
+  let quantityMatched = false;
+
+  // 3a. Guard dimension chains (e.g. "100 x 200", "100mm x 200mm", "5 x 100 x 200 mm", "100 x 50 x 5 mm")
+  // For 3D plate dimensions (L x W x T or T x W x L), pick the SMALLEST dimension as fallback thickness!
+  let dimFallbackThickness = '';
+  for (let guard = 0; guard < 4; guard++) {
+    const dm = DIMENSION_CHAIN_RE.exec(work);
+    if (!dm) break;
+    if (dm[5] && !dimFallbackThickness) {
+      const nums = [dm[1], dm[3], dm[5]]
+        .map((s) => ({ raw: s.replace(',', '.'), val: parseFloat(s.replace(',', '.')) }))
+        .filter((x) => Number.isFinite(x.val) && x.val > 0);
+      if (nums.length === 3) {
+        nums.sort((a, b) => a.val - b.val);
+        const rawUnit = dm[6] ?? dm[4] ?? dm[2] ?? 'mm';
+        const unit = rawUnit === '"' ? 'in' : rawUnit;
+        dimFallbackThickness = `${nums[0].raw}${unit}`;
+      }
+    }
+    work = stripMatchedSpan(work, dm);
+  }
+
+  // 3b. Extract explicit part/pos tag first so numbers like "Pos 101" don't confuse quantity
+  for (const re of PART_NAME_PATTERNS) {
+    const m = re.exec(work);
+    if (m && m[1]) {
+      partName = m[1].trim();
+      work = stripMatchedSpan(work, m);
+      break;
+    }
+  }
+
+  // 3c. Extract quantity
+  for (const re of QTY_PATTERNS) {
+    const m = re.exec(work);
+    if (m && m[1]) {
+      const q = parseInt(m[1], 10);
+      if (Number.isFinite(q) && q >= 1 && q <= 99999) {
+        quantity = q;
+        quantityMatched = true;
+        work = stripMatchedSpan(work, m);
+        break;
+      }
+    }
+  }
+
+  // 3d. Extract thickness
+  for (const re of THICKNESS_PATTERNS) {
+    const m = re.exec(work);
+    if (m && m[1]) {
+      const rawNum = m[1].replace(',', '.');
+      const unit = m[2] ? m[2] : 'mm';
+      thickness = `${rawNum}${unit === '"' ? 'in' : unit}`;
+      work = stripMatchedSpan(work, m);
+      break;
+    }
+  }
+  if (!thickness && dimFallbackThickness) {
+    thickness = dimFallbackThickness;
+  }
+
+  // 3e. Extract material (compound patterns first so "Rustfri 1.4301" stays together!)
+  for (const re of MATERIAL_PATTERNS) {
+    const m = re.exec(work);
+    if (m) {
+      const val = (m[1] ?? m[0] ?? '').trim();
+      if (val) {
+        material = val
+          .replace(/\b(?:antal|qty)\s*[:=#]?\s*\d+.*$/i, '')
+          .replace(/\s+\d+(?:[.,]\d+)?\s*(?:mm|cm|in|")\b/i, '')
+          .replace(/[,;:\s]+$/g, '')
+          .trim();
+        work = stripMatchedSpan(work, m);
+        break;
+      }
+    }
+  }
+
+  // Clean leftover separators
+  const remainderPieces = work
+    .split(/[|;,\n]+/)
+    .map((s) => s.replace(/^[-:/\s]+|[-:/\s]+$/g, '').trim())
+    .filter((s) => s.length > 0);
+
+  // 3f. Promote fallback part name ONLY if it is a clean identifier from the first line (not a finish/material word!)
+  if (!partName && remainderPieces.length > 0) {
+    const first = remainderPieces[0];
+    const onFirstLine = firstLineRaw.toLowerCase().includes(first.toLowerCase());
+    if (
+      onFirstLine &&
+      first.length <= 36 &&
+      !NON_PARTNAME_WORD_RE.test(first) &&
+      /^[A-Za-z0-9ÆØÅæøåÄÖÜäöüß][A-Za-z0-9ÆØÅæøåÄÖÜäöüß._\s-]*$/.test(first)
+    ) {
+      partName = first;
+      remainderPieces.shift();
+    }
+  }
+
+  return {
+    partName: partName || defaultName,
+    material,
+    thickness,
+    quantity,
+    quantityMatched,
+    remainder: remainderPieces.join(' | '),
+    rawCombined,
+    warnings: [],
+  };
+}
+
+// ============================================================================
+// Template Rendering & Filename Formatting
+// ============================================================================
+
+export interface TemplateContext {
+  part: string;
+  index: number;
+  material: string;
+  thickness: string;
+  qty: number;
+  raw: string;
+  remainder: string;
+  source: string;
+  width: number;
+  height: number;
+  free?: string;
+}
+
+export function renderSplitTemplate(template: string, ctx: TemplateContext): string {
+  const tokenMap: Record<string, string> = {
+    part: ctx.part,
+    index: String(ctx.index),
+    index02: String(ctx.index).padStart(2, '0'),
+    index03: String(ctx.index).padStart(3, '0'),
+    material: ctx.material,
+    thickness: ctx.thickness,
+    qty: String(ctx.qty),
+    raw: ctx.raw,
+    remainder: ctx.remainder,
+    source: ctx.source,
+    width: String(Number(ctx.width.toFixed(1))),
+    height: String(Number(ctx.height.toFixed(1))),
+    free: ctx.free ?? '',
+  };
+
+  return template.replace(/\{([a-z0-9_]+)\}/gi, (_, key: string) => {
+    const lower = key.toLowerCase();
+    return Object.prototype.hasOwnProperty.call(tokenMap, lower) ? tokenMap[lower] : '';
+  });
+}
+
+const MAX_FILENAME_STEM_LEN = 120;
+
+/** Render a safe, clean filename stem from a template, collapsing empty segments and guarding Windows device names. */
+export function renderSplitFileNameStem(template: string, ctx: TemplateContext): string {
+  const raw = renderSplitTemplate(template || '{part}', ctx);
+  const collapsed = raw
+    .replace(/\r?\n/g, '_')
+    .replace(/\s+/g, '_')
+    .replace(/[<>:"/\\|?*\x00-\x1f]+/g, '_')
+    .replace(/([_-])\1+/g, '$1')
+    .replace(/^[_.-]+|[_.-]+$/g, '')
+    .slice(0, MAX_FILENAME_STEM_LEN)
+    .replace(/[_.-]+$/g, '');
+  let safe = sanitizeDrawingBaseName(collapsed, `Part_${String(ctx.index).padStart(2, '0')}`);
+  if (WINDOWS_RESERVED_NAME_RE.test(safe)) {
+    safe = `_${safe}`;
+  }
+  return safe;
+}
+
+// ============================================================================
+// Core Part Detection & Text Association Engine
+// ============================================================================
+
+interface DisjointSet {
+  parent: number[];
+  find(x: number): number;
+  union(a: number, b: number): void;
+}
+
+function createDisjointSet(n: number): DisjointSet {
+  const parent = new Array<number>(n);
+  for (let i = 0; i < n; i++) parent[i] = i;
+  const find = (x: number): number => {
+    let cur = x;
+    while (parent[cur] !== cur) {
+      parent[cur] = parent[parent[cur]];
+      cur = parent[cur];
+    }
+    return cur;
+  };
+  const union = (a: number, b: number): void => {
+    const ra = find(a);
+    const rb = find(b);
+    if (ra !== rb) parent[rb] = ra;
+  };
+  return { parent, find, union };
+}
+
+function makeTextItemFromEntity(
+  ent: CadEntity,
+  doc: CadDocument,
+  idOverride?: string,
+  sourceInsertId?: string | null,
+): DetectedTextItem | null {
+  if (ent.type === 'text' || ent.type === 'mtext') {
+    const rawText = ent.text ?? '';
+    const cleanText = cleanCadAnnotationText(rawText);
+    if (!cleanText) return null;
+    const bb = entityBBox(ent, doc);
+    const safeBb = isBBoxValid(bb)
+      ? bb
+      : { minX: ent.position.x, minY: ent.position.y, maxX: ent.position.x, maxY: ent.position.y };
+    return {
+      id: idOverride ?? ent.id,
+      sourceEntityId: ent.id,
+      sourceInsertId: sourceInsertId ?? null,
+      kind: ent.type,
+      layer: ent.layer,
+      rawText,
+      cleanText,
+      bbox: safeBb,
+      anchor: bboxCenter(safeBb),
+      origin: ent.position,
+      entity: sourceInsertId ? ent : undefined,
+      assignedPartId: null,
+      distanceToPart: null,
+      matchReason: 'unassigned',
+    };
+  }
+  if (ent.type === 'leader') {
+    const rawText = ent.text ?? '';
+    const cleanText = cleanCadAnnotationText(rawText);
+    if (!cleanText) return null;
+    const bb = entityBBox(ent, doc);
+    const tip = ent.points[0] ?? { x: 0, y: 0 };
+    const safeBb = isBBoxValid(bb) ? bb : { minX: tip.x, minY: tip.y, maxX: tip.x, maxY: tip.y };
+    return {
+      id: idOverride ?? ent.id,
+      sourceEntityId: ent.id,
+      sourceInsertId: sourceInsertId ?? null,
+      kind: 'leader',
+      layer: ent.layer,
+      rawText,
+      cleanText,
+      bbox: safeBb,
+      anchor: tip,
+      origin: tip,
+      entity: sourceInsertId ? ent : undefined,
+      assignedPartId: null,
+      distanceToPart: null,
+      matchReason: 'unassigned',
+    };
+  }
+  return null;
+}
+
+function collectCandidateTexts(
+  doc: CadDocument,
+  scopeIds: Set<string> | null,
+  excludedSet: Set<string>,
+  profile: SplitCustomerProfile,
+  explodedBlockTexts: readonly DetectedTextItem[],
+): DetectedTextItem[] {
+  const out: DetectedTextItem[] = [];
+  const restrictToScope = Boolean(scopeIds && profile.onlySelectedTexts);
+
+  for (const ent of doc.entities) {
+    if (restrictToScope && scopeIds && !scopeIds.has(ent.id)) continue;
+    if (!isEntityVisible(ent, doc)) continue;
+    if (excludedSet.has(ent.layer.toUpperCase())) continue;
+
+    if (ent.type === 'text' || ent.type === 'mtext' || ent.type === 'leader') {
+      const item = makeTextItemFromEntity(ent, doc);
+      if (item) out.push(item);
+    } else if (ent.type === 'dimension' && profile.includeDimensionsAsText) {
+      const rawText = ent.textOverride ?? '';
+      const cleanText = cleanCadAnnotationText(rawText);
+      if (!cleanText) continue;
+      const bb = entityBBox(ent, doc);
+      if (!isBBoxValid(bb)) continue;
+      out.push({
+        id: ent.id,
+        sourceEntityId: ent.id,
+        kind: 'dimension',
+        layer: ent.layer,
+        rawText,
+        cleanText,
+        bbox: bb,
+        anchor: bboxCenter(bb),
+        assignedPartId: null,
+        distanceToPart: null,
+        matchReason: 'unassigned',
+      });
+    } else if (ent.type === 'insert' && profile.includeBlockAttributes) {
+      if (scopeIds && !scopeIds.has(ent.id)) continue;
+      // Collect attributes from this INSERT, non-overridden attDefs defaults, and nested INSERTs (once, zero duplication!)
+      const collectedAttrs: Array<[string, string]> = [];
+      const visitInsertAttrs = (ins: typeof ent, visitedBlocks: Set<string>) => {
+        const seenTags = new Set<string>();
+        if (ins.attributes) {
+          for (const [k, v] of Object.entries(ins.attributes)) {
+            seenTags.add(k.toUpperCase());
+            if (typeof v === 'string' && v.trim().length > 0) {
+              collectedAttrs.push([k, v.trim()]);
+            }
+          }
+        }
+        const bDef = doc.blocks[ins.blockName];
+        if (!bDef || visitedBlocks.has(ins.blockName)) return;
+        const nextVisited = new Set(visitedBlocks);
+        nextVisited.add(ins.blockName);
+        if (bDef.attDefs) {
+          for (const ad of bDef.attDefs) {
+            if (ad.invisible) continue;
+            if (seenTags.has(ad.tag.toUpperCase())) continue;
+            if (ad.layer && excludedSet.has(ad.layer.toUpperCase())) continue;
+            if (typeof ad.defaultValue === 'string' && ad.defaultValue.trim().length > 0) {
+              collectedAttrs.push([ad.tag, ad.defaultValue.trim()]);
+            }
+          }
+        }
+        for (const child of bDef.entities) {
+          if (child.type === 'insert' && isEntityVisible(child, doc) && !excludedSet.has(child.layer.toUpperCase())) {
+            visitInsertAttrs(child, nextVisited);
+          }
+        }
+      };
+      visitInsertAttrs(ent, new Set());
+      if (collectedAttrs.length > 0) {
+        const combined = collectedAttrs.map(([k, v]) => `${k}: ${v}`).join('\n');
+        const bb = entityBBox(ent, doc);
+        const safeBb = isBBoxValid(bb)
+          ? bb
+          : { minX: ent.position.x, minY: ent.position.y, maxX: ent.position.x, maxY: ent.position.y };
+        out.push({
+          id: `${ent.id}::attrib`,
+          sourceEntityId: ent.id,
+          sourceInsertId: ent.id,
+          kind: 'attrib',
+          layer: ent.layer,
+          rawText: combined,
+          cleanText: cleanCadAnnotationText(combined),
+          bbox: safeBb,
+          anchor: bboxCenter(safeBb),
+          assignedPartId: null,
+          distanceToPart: null,
+          matchReason: 'attrib',
+        });
+      }
+    }
+  }
+
+  for (const bt of explodedBlockTexts) {
+    if (!excludedSet.has(bt.layer.toUpperCase())) {
+      out.push(bt);
+    }
+  }
+
+  return out;
+}
+
+interface WorkingPartCluster {
+  id: string;
+  entityIds: string[];
+  entities: CadEntity[];
+  /** Original INSERT IDs contributing entities to this cluster (for O(1) ATTRIB ownership). */
+  sourceInsertIds: Set<string>;
+  bbox: BBox;
+  area: number;
+  holeCount: number;
+  outerPolygon?: Point2D[];
+  /** Hole polygons strictly inside outerPolygon (used so text inside a cutout is NOT treated as inside the outer part). */
+  holePolygons?: Point2D[][];
+  mergedFromIds?: string[];
+}
+
+/** O(N log N) sweep-and-prune proximity clustering along X with Y overlap check. */
+function buildProximityClusters(
+  doc: CadDocument,
+  entities: readonly CadEntity[],
+  gap: number,
+  idPrefix: string,
+  insertOriginByEntityId?: ReadonlyMap<string, string>,
+): WorkingPartCluster[] {
+  if (entities.length === 0) return [];
+  const validEntries: Array<{ idx: number; ent: CadEntity; bb: BBox }> = [];
+  for (let i = 0; i < entities.length; i++) {
+    const bb = entityBBox(entities[i], doc);
+    if (isBBoxValid(bb)) validEntries.push({ idx: validEntries.length, ent: entities[i], bb });
+  }
+  const n = validEntries.length;
+  if (n === 0) return [];
+
+  // Sort by minX for sweep-and-prune
+  const order = validEntries.map((_, i) => i).sort((a, b) => validEntries[a].bb.minX - validEntries[b].bb.minX);
+  const dsu = createDisjointSet(n);
+
+  for (let oi = 0; oi < n; oi++) {
+    const i = order[oi];
+    const bi = validEntries[i].bb;
+    const maxReachX = bi.maxX + gap;
+    for (let oj = oi + 1; oj < n; oj++) {
+      const j = order[oj];
+      const bj = validEntries[j].bb;
+      if (bj.minX > maxReachX) break; // All subsequent bboxes start even further right!
+      if (!(bi.maxY + gap < bj.minY || bj.maxY + gap < bi.minY)) {
+        dsu.union(i, j);
+      }
+    }
+  }
+
+  const groups = new Map<number, number[]>();
+  for (let i = 0; i < n; i++) {
+    const root = dsu.find(i);
+    const list = groups.get(root);
+    if (list) list.push(i);
+    else groups.set(root, [i]);
+  }
+
+  const clusters: WorkingPartCluster[] = [];
+  for (const [, idxs] of groups.entries()) {
+    const bb = emptyBBox();
+    const ents: CadEntity[] = [];
+    const ids: string[] = [];
+    const insertIds = new Set<string>();
+    for (const idx of idxs) {
+      const ent = validEntries[idx].ent;
+      ents.push(ent);
+      ids.push(ent.id);
+      const srcIns = insertOriginByEntityId?.get(ent.id);
+      if (srcIns) insertIds.add(srcIns);
+      mergeBBox(bb, validEntries[idx].bb);
+    }
+    if (!isBBoxValid(bb)) continue;
+    const sz = bboxSize(bb);
+    clusters.push({
+      id: `${idPrefix}-${ids[0]}`,
+      entityIds: ids,
+      entities: ents,
+      sourceInsertIds: insertIds,
+      bbox: bb,
+      area: Math.max(0, sz.width * sz.height),
+      holeCount: 0,
+    });
+  }
+  return clusters;
+}
+
+/**
+ * Helper to remap manual text assignments & user part edits when parts are merged
+ * so manual links never detach upon merging.
+ */
+export function remapOverridesAfterMerge(
+  overrides: SplitManualOverrides,
+  memberIds: readonly string[],
+  newMergedId: string,
+): SplitManualOverrides {
+  const memberSet = new Set(memberIds);
+  const nextTextAssignments: Record<string, string | null> = {};
+  for (const [tid, pid] of Object.entries(overrides.textAssignments ?? {})) {
+    nextTextAssignments[tid] = pid && memberSet.has(pid) ? newMergedId : pid;
+  }
+  return {
+    ...overrides,
+    textAssignments: nextTextAssignments,
+  };
+}
+
+/**
+ * Analyze a CadDocument and detect individual parts, enclosing sheet frames,
+ * and associated material/quantity/label text entities according to the customer profile.
+ */
+export function analyzeSplitParts(
+  doc: CadDocument,
+  profile: SplitCustomerProfile,
+  options?: {
+    entityIds?: readonly string[];
+    overrides?: SplitManualOverrides;
+  },
+): SplitAnalysisResult {
+  const scopeIds = options?.entityIds && options.entityIds.length > 0 ? new Set(options.entityIds) : null;
+  const overrides = options?.overrides ?? {};
+  const excludedSet = new Set(profile.excludedLayers.map((l) => l.trim().toUpperCase()));
+  const effectiveGap =
+    profile.proximityGap > 0 ? profile.proximityGap : getDefaultProximityGapForUnits(doc.settings.units);
+
+  // Layer stats across scoped entities
+  const layerMap = new Map<string, { entityCount: number; textCount: number }>();
+  for (const l of doc.layers) {
+    layerMap.set(l.name, { entityCount: 0, textCount: 0 });
+  }
+  for (const ent of doc.entities) {
+    if (scopeIds && !scopeIds.has(ent.id)) continue;
+    const entry = layerMap.get(ent.layer) ?? { entityCount: 0, textCount: 0 };
+    if (TEXT_ENTITY_TYPES.has(ent.type)) entry.textCount += 1;
+    else entry.entityCount += 1;
+    layerMap.set(ent.layer, entry);
+  }
+  const layerStats: SplitLayerStat[] = Array.from(layerMap.entries())
+    .filter(([, s]) => s.entityCount > 0 || s.textCount > 0)
+    .map(([name, s]) => ({
+      name,
+      entityCount: s.entityCount,
+      textCount: s.textCount,
+      excluded: excludedSet.has(name.toUpperCase()),
+    }))
+    .sort((a, b) => a.name.localeCompare(b.name));
+
+  // Pre-explode INSERT blocks ONCE up-front when resolveBlocks is active (not in by-block mode)
+  // so every internal contour, hole, bend line, AND internal text gets exact 1:1 identity!
+  const shouldPreExplodeBlocks =
+    profile.resolveBlocks && profile.detectionMode !== 'by-block';
+
+  const geoEntities: CadEntity[] = [];
+  const explodedBlockTexts: DetectedTextItem[] = [];
+  const insertOriginByEntityId = new Map<string, string>();
+  const workingEntById = new Map<string, CadEntity>();
+
+  // Shallow document with block attDefs stripped AND hidden/excluded block children marked `visible: false` IN PLACE
+  // (preserving array indices so dynamic block `visibilityStates` indices NEVER shift or select the wrong variant!).
+  const filteredBlocksForExplode: CadDocument['blocks'] = {};
+  for (const [bKey, bDef] of Object.entries(doc.blocks)) {
+    const maskedEnts = bDef.entities.map((child) =>
+      isEntityVisible(child, doc) && !excludedSet.has(child.layer.toUpperCase())
+        ? child
+        : { ...child, visible: false },
+    );
+    filteredBlocksForExplode[bKey] = {
+      ...bDef,
+      attDefs: [],
+      entities: maskedEnts,
+    };
+  }
+  const explodeDoc: CadDocument =
+    Object.keys(doc.blocks).length > 0 ? { ...doc, blocks: filteredBlocksForExplode } : doc;
+
+  const pushWorkingGeo = (ent: CadEntity, originInsertId?: string) => {
+    geoEntities.push(ent);
+    workingEntById.set(ent.id, ent);
+    if (originInsertId) insertOriginByEntityId.set(ent.id, originInsertId);
+  };
+
+  // In selection-scoped mode, collect unselected neighbour geometry so adjacent unselected labels
+  // belonging to neighbouring parts (or enclosing plates!) are NEVER stolen or deleted by the scoped selection,
+  // while open-LINE sheet borders chain cleanly into enclosing loops just like closed polylines!
+  const outOfScopeGeoEntities: CadEntity[] = [];
+
+  for (const ent of doc.entities) {
+    if (!isEntityVisible(ent, doc)) continue;
+    if (excludedSet.has(ent.layer.toUpperCase())) continue;
+
+    if (scopeIds && !scopeIds.has(ent.id)) {
+      if (!NON_GEO_TYPES.has(ent.type) && !TEXT_ENTITY_TYPES.has(ent.type) && !FRAME_LAYER_RE.test(ent.layer)) {
+        outOfScopeGeoEntities.push(ent);
+      }
+      continue;
+    }
+
+    if (ent.type === 'insert' && shouldPreExplodeBlocks) {
+      const exploded = explodeEntity(ent, explodeDoc);
+      if (exploded !== null) {
+        let childIdx = 0;
+        for (const child of exploded) {
+          childIdx++;
+          const syntheticId = `${ent.id}::blk::${childIdx}`;
+          const childWithId: CadEntity = { ...child, id: syntheticId };
+          if (!isEntityVisible(childWithId, doc)) continue;
+          if (excludedSet.has(childWithId.layer.toUpperCase())) continue;
+          if (TEXT_ENTITY_TYPES.has(childWithId.type)) {
+            const txtItem = makeTextItemFromEntity(childWithId, doc, syntheticId, ent.id);
+            if (txtItem) explodedBlockTexts.push(txtItem);
+          } else if (!NON_GEO_TYPES.has(childWithId.type)) {
+            pushWorkingGeo(childWithId, ent.id);
+          }
+        }
+        continue;
+      }
+    }
+
+    if (ent.type === 'insert' && profile.detectionMode === 'by-block') {
+      // Collect visible real internal text inside block definition for metadata extraction in by-block mode
+      const exploded = explodeEntity(ent, explodeDoc);
+      if (exploded) {
+        let childIdx = 0;
+        for (const child of exploded) {
+          childIdx++;
+          if (!isEntityVisible(child, doc)) continue;
+          if (TEXT_ENTITY_TYPES.has(child.type) && !excludedSet.has(child.layer.toUpperCase())) {
+            const syntheticId = `${ent.id}::blktxt::${childIdx}`;
+            const txtItem = makeTextItemFromEntity({ ...child, id: syntheticId }, doc, syntheticId, ent.id);
+            if (txtItem) explodedBlockTexts.push(txtItem);
+          }
+        }
+      }
+    }
+
+    if (NON_GEO_TYPES.has(ent.type)) continue;
+    pushWorkingGeo(ent);
+  }
+
+  // Collect candidate texts (respecting excludedLayers, noun-first geometry selection, and block-internal texts)
+  const texts = collectCandidateTexts(doc, scopeIds, excludedSet, profile, explodedBlockTexts);
+
+  // Build flat working document for contour extraction when blocks were exploded
+  const workingDoc: CadDocument = shouldPreExplodeBlocks
+    ? { ...doc, entities: geoEntities }
+    : doc;
+
+  let workingClusters: WorkingPartCluster[] = [];
+  const frames: DetectedFrameCandidate[] = [];
+  let skippedLooseGeoCount = 0;
+
+  if (profile.detectionMode === 'by-block') {
+    const remaining: CadEntity[] = [];
+    for (const ent of geoEntities) {
+      if (ent.type === 'insert') {
+        // Prefer geometry-only bounds inside the block (respecting excluded layers) so far-away labels don't inflate part size
+        let bb = emptyBBox();
+        const exploded = explodeEntity(ent, explodeDoc);
+        if (exploded) {
+          for (const child of exploded) {
+            if (!isEntityVisible(child, doc)) continue;
+            if (TEXT_ENTITY_TYPES.has(child.type) || NON_GEO_TYPES.has(child.type)) continue;
+            if (excludedSet.has(child.layer.toUpperCase())) continue;
+            mergeBBox(bb, entityBBox(child, doc));
+          }
+          // Skip blocks that have zero remaining visible, non-excluded cutting geometry
+          if (!isBBoxValid(bb)) continue;
+        } else {
+          bb = entityBBox(ent, doc);
+        }
+        if (!isBBoxValid(bb)) continue;
+        const sz = bboxSize(bb);
+        workingClusters.push({
+          id: `blk-${ent.id}`,
+          entityIds: [ent.id],
+          entities: [ent],
+          sourceInsertIds: new Set([ent.id]),
+          bbox: bb,
+          area: Math.max(0, sz.width * sz.height),
+          holeCount: 0,
+        });
+      } else {
+        remaining.push(ent);
+      }
+    }
+    if (workingClusters.length === 0 && remaining.length > 0) {
+      workingClusters.push(...buildProximityClusters(doc, remaining, effectiveGap, 'prox'));
+    } else {
+      skippedLooseGeoCount = remaining.length;
+    }
+  } else if (profile.detectionMode === 'by-layer') {
+    const byLayer = new Map<string, CadEntity[]>();
+    for (const ent of geoEntities) {
+      const list = byLayer.get(ent.layer);
+      if (list) list.push(ent);
+      else byLayer.set(ent.layer, [ent]);
+    }
+    for (const [layerName, list] of byLayer.entries()) {
+      const bb = computeExactEntitiesBBox(list, workingDoc);
+      if (!isBBoxValid(bb)) continue;
+      const sz = bboxSize(bb);
+      const insertIds = new Set<string>();
+      for (const e of list) {
+        const ins = insertOriginByEntityId.get(e.id);
+        if (ins) insertIds.add(ins);
+      }
+      workingClusters.push({
+        id: `layer-${layerName}`,
+        entityIds: list.map((e) => e.id),
+        entities: list,
+        sourceInsertIds: insertIds,
+        bbox: bb,
+        area: Math.max(0, sz.width * sz.height),
+        holeCount: 0,
+      });
+    }
+  } else if (profile.detectionMode === 'proximity-clusters') {
+    workingClusters = buildProximityClusters(
+      workingDoc,
+      geoEntities,
+      effectiveGap,
+      'prox',
+      insertOriginByEntityId,
+    );
+  } else {
+    // Smart Default: 'contours-and-proximity'
+    const extraction = extractNestableParts(
+      workingDoc,
+      geoEntities.map((e) => e.id),
+      {
+        groupHoles: false,
+        autoChainOpenContours: profile.autoChainOpenContours,
+        resolveBlocks: false, // Already exploded up-front with exact child IDs!
+        excludeNonCuttingLayers: false,
+      },
+    );
+
+    const loops = extraction.parts.map((p) => {
+      const bb = bboxFromPoints(p.outerPolygon);
+      return {
+        loop: p,
+        bbox: bb,
+        area: Math.abs(polygonArea(p.outerPolygon)),
+        parentIdx: -1,
+        children: [] as number[],
+      };
+    });
+
+    // Sort largest area first to build exact containment tree
+    loops.sort((a, b) => b.area - a.area);
+
+    for (let i = 0; i < loops.length; i++) {
+      const inner = loops[i];
+      const probe = inner.loop.outerPolygon[0];
+      if (!probe) continue;
+      for (let j = i - 1; j >= 0; j--) {
+        const outer = loops[j];
+        if (outer.area <= inner.area * 1.001) continue;
+        if (!bboxContainsBBox(outer.bbox, inner.bbox, 1e-3)) continue;
+        if (pointInPolygon(probe, outer.loop.outerPolygon)) {
+          inner.parentIdx = j;
+          outer.children.push(i);
+          break;
+        }
+      }
+    }
+
+    // Identify enclosing drawing border frames (including concentric double-line borders!)
+    // while NEVER misclassifying real mechanical plates with bolt holes, countersinks, or cutouts as frames!
+    const ignoredFrameLoopIdxs = new Set<number>();
+
+    /** True when `childIdx` is a small hole or concentric countersink/counterbore/tapped-hole pair (NOT a large ring cutout holding a nested part!). */
+    const isConcentricHoleFeature = (childIdx: number, outerSpan: number): boolean => {
+      const ch = loops[childIdx];
+      const chSpan = Math.max(ch.bbox.maxX - ch.bbox.minX, ch.bbox.maxY - ch.bbox.minY);
+      if (ch.loop.sourceKind !== 'circle' && !ch.loop.exactCircle) {
+        return ch.children.length === 0 && chSpan < outerSpan * 0.22;
+      }
+      if (ch.children.length === 0) return true;
+      // A true countersink/counterbore/tapped hole is small relative to the plate (< 28% span);
+      // a large circular cutout (>= 28% span) holding a concentric circle is a nested part inside a ring!
+      if (chSpan >= outerSpan * 0.28) return false;
+      const chCenter = bboxCenter(ch.bbox);
+      return ch.children.every((gIdx) => {
+        const g = loops[gIdx];
+        if (g.children.length > 0) return false;
+        if (g.loop.sourceKind !== 'circle' && !g.loop.exactCircle) return false;
+        const gCenter = bboxCenter(g.bbox);
+        return Math.hypot(gCenter.x - chCenter.x, gCenter.y - chCenter.y) <= Math.max(chSpan * 0.2, 1e-3);
+      });
+    };
+
+    const evaluateFrameCandidate = (
+      loopIdx: number,
+      allowDoubleWrapper = true,
+    ): {
+      isFrame: boolean;
+      autoSuggested?: boolean;
+      reasonCode: DetectedFrameCandidate['reasonCode'];
+      reason: string;
+      enclosedCount?: number;
+      childWrapperIdx?: number;
+    } => {
+      const node = loops[loopIdx];
+      const isFrameLayer = FRAME_LAYER_RE.test(node.loop.layer);
+
+      // Handle concentric double-line CAD sheet borders: single large child (>=70% area) that is itself a frame.
+      // Block double-border pairing ONLY when an explicit border layer wraps a non-border layer (so `BORDER` around a `CUT`
+      // plate peels only `BORDER` and leaves the plate intact); allow `BORDER`/`BORDER`, `0`/`BORDER`, and `0`/`0`!
+      if (allowDoubleWrapper && node.children.length === 1) {
+        const onlyChild = node.children[0];
+        const innerNode = loops[onlyChild];
+        const innerIsFrameLayer = FRAME_LAYER_RE.test(innerNode.loop.layer);
+        const ratio = node.area > 1e-9 ? innerNode.area / node.area : 0;
+        if (ratio >= 0.70 && !(isFrameLayer && !innerIsFrameLayer)) {
+          const innerEval = evaluateFrameCandidate(onlyChild, true);
+          if (innerEval.isFrame) {
+            const unambiguousDouble =
+              isFrameLayer ||
+              innerEval.reasonCode === 'border-layer' ||
+              (innerEval.reasonCode === 'double-border' && !innerEval.autoSuggested);
+            return {
+              isFrame: true,
+              autoSuggested: !unambiguousDouble,
+              reasonCode: 'double-border',
+              reason: `Outer sheet border wrapping ${innerNode.children.length} part(s)`,
+              enclosedCount: innerNode.children.length,
+              childWrapperIdx: onlyChild,
+            };
+          }
+        }
+      }
+
+      if (isFrameLayer && node.children.length >= 1) {
+        return {
+          isFrame: true,
+          reasonCode: 'border-layer',
+          reason: `Border layer (${node.loop.layer})`,
+          enclosedCount: node.children.length,
+        };
+      }
+
+      if (node.children.length < 2) {
+        return { isFrame: false, reasonCode: 'border-layer', reason: '' };
+      }
+
+      const outerSpan = Math.max(
+        1e-6,
+        node.bbox.maxX - node.bbox.minX,
+        node.bbox.maxY - node.bbox.minY,
+      );
+      const childrenTotalArea = node.children.reduce((acc, ci) => acc + loops[ci].area, 0);
+      const sparseRatio = node.area > 1e-9 ? childrenTotalArea / node.area : 1;
+
+      // Separate real multi-contour part children from simple holes & concentric countersinks/tapped holes
+      const nonHoleChildren = node.children.filter((ci) => !isConcentricHoleFeature(ci, outerSpan));
+
+      // Single-line geometry-only frame candidates on non-border layers are ALWAYS opt-in (`autoSuggested: true`)
+      // because the exact same geometry can be either a sheet border OR a real plate with cutouts holding nested blanks!
+      const nestedPartCount = nonHoleChildren.filter((ci) => loops[ci].children.length > 0).length;
+      if (nestedPartCount >= 1 && nonHoleChildren.length >= 2) {
+        return {
+          isFrame: true,
+          autoSuggested: true,
+          reasonCode: 'nested-parts',
+          reason: `Possible frame enclosing ${nonHoleChildren.length} shapes (${nestedPartCount} nested)`,
+          enclosedCount: nonHoleChildren.length,
+        };
+      }
+
+      // Ambiguous case: outer loop on normal layer enclosing >= 2 shapes (including small blanks or circular flanges
+      // on an A3 sheet!) that each have their own distinct nearby/interior label.
+      // NEVER auto-ignore (protects plates with cutouts/holes + notes); surface as an opt-in suggestion (`autoSuggested: true`)!
+      const labelCandidates = nonHoleChildren.length >= 2 ? nonHoleChildren : node.children;
+      if (labelCandidates.length >= 2 && sparseRatio < 0.75) {
+        const distinctLabelledChildren = new Set<number>();
+        for (const t of texts) {
+          if (!pointInPolygon(t.anchor, node.loop.outerPolygon)) continue;
+          let matchedChild = -1;
+          let bestDist = Infinity;
+          for (const ci of labelCandidates) {
+            const ch = loops[ci];
+            if (pointInPolygon(t.anchor, ch.loop.outerPolygon)) {
+              matchedChild = ci;
+              bestDist = 0;
+              break;
+            }
+            const d = bboxDistance(t.bbox, ch.bbox);
+            const chSpan = Math.max(ch.bbox.maxX - ch.bbox.minX, ch.bbox.maxY - ch.bbox.minY);
+            if (d < Math.max(chSpan * 0.9, 1e-3) && d < bestDist) {
+              bestDist = d;
+              matchedChild = ci;
+            }
+          }
+          if (matchedChild >= 0) {
+            distinctLabelledChildren.add(matchedChild);
+          }
+        }
+
+        if (distinctLabelledChildren.size >= 2) {
+          return {
+            isFrame: true,
+            autoSuggested: true,
+            reasonCode: 'labelled-parts',
+            reason: `Possible frame enclosing ${labelCandidates.length} labelled shapes`,
+            enclosedCount: labelCandidates.length,
+          };
+        }
+      }
+
+      // Sparse unlabelled sheet fallback: also check non-circle children so an A3 frame around small plain blanks (e.g. 45x45)
+      // still surfaces an opt-in suggestion chip (while plates with simple circular bolt holes remain untouched!)
+      const nonCircleChildren = node.children.filter(
+        (ci) => loops[ci].loop.sourceKind !== 'circle' && !loops[ci].loop.exactCircle,
+      );
+      if (sparseRatio < 0.45 && (nonHoleChildren.length >= 2 || nonCircleChildren.length >= 2)) {
+        const count = Math.max(nonHoleChildren.length, nonCircleChildren.length);
+        return {
+          isFrame: true,
+          autoSuggested: true,
+          reasonCode: 'sparse-layout',
+          reason: `Possible sheet border enclosing ${count} shapes`,
+          enclosedCount: count,
+        };
+      }
+
+      return { isFrame: false, reasonCode: 'labelled-parts', reason: '' };
+    };
+
+    const recordedFrameLoops = new Set<number>();
+    const registerFrame = (loopIdx: number, inheritedAutoIgnore = false) => {
+      if (recordedFrameLoops.has(loopIdx)) return;
+      const node = loops[loopIdx];
+      const frameId = `frame-${node.loop.id}`;
+      const manualIgnore = overrides.frameIgnoreOverrides?.[frameId];
+      const ev = evaluateFrameCandidate(loopIdx, true);
+
+      // Honor explicit user opt-in (`frameIgnoreOverrides[frameId] === true`) even after texts are cleaned
+      // from the active drawing and `labelled-parts` heuristics no longer fire!
+      if (!ev.isFrame) {
+        if (manualIgnore === true && node.children.length >= 1) {
+          recordedFrameLoops.add(loopIdx);
+          frames.push({
+            id: frameId,
+            entityIds: [...node.loop.sourceEntityIds],
+            bbox: node.bbox,
+            enclosedPartCount: node.children.length,
+            ignored: true,
+            autoSuggested: false,
+            reasonCode: 'manual',
+            reason: 'Ignored by user',
+          });
+          ignoredFrameLoopIdxs.add(loopIdx);
+          if (node.children.length === 1) {
+            registerFrame(node.children[0], false);
+          }
+        }
+        return;
+      }
+
+      recordedFrameLoops.add(loopIdx);
+      // Ambiguous `autoSuggested` candidates stay KEPT (`ignored: false`) until user explicitly checks them;
+      // when cascaded directly from an ignored outer `double-border` wrapper (`inheritedAutoIgnore === true`),
+      // peel the inner margin border too (even if `profile.ignoreEnclosingFrames` is off) unless user explicitly unchecked it!
+      const defaultIgnored = inheritedAutoIgnore
+        ? true
+        : ev.autoSuggested
+          ? false
+          : profile.ignoreEnclosingFrames;
+      const ignored = manualIgnore !== undefined ? manualIgnore : defaultIgnored;
+      frames.push({
+        id: frameId,
+        entityIds: [...node.loop.sourceEntityIds],
+        bbox: node.bbox,
+        enclosedPartCount: ev.enclosedCount ?? node.children.length,
+        ignored,
+        autoSuggested: Boolean(ev.autoSuggested && !inheritedAutoIgnore),
+        reasonCode: ev.reasonCode,
+        reason: ev.reason,
+      });
+      if (ignored) {
+        ignoredFrameLoopIdxs.add(loopIdx);
+        if (ev.childWrapperIdx !== undefined) {
+          // Peeling an outer double-border (whether auto-ignored on a border layer OR explicitly opted-in by user)
+          // also peels its concentric inner margin rectangle in 1 click!
+          registerFrame(ev.childWrapperIdx, ev.reasonCode === 'double-border');
+        } else if (node.children.length === 1) {
+          // When a `BORDER` layer wraps a single layer-0 inner loop (either a second border OR a `CUT` plate),
+          // evaluate that inner loop on its own WITHOUT inherited ignore so an inner border gets an opt-in chip
+          // while a `CUT` plate stays kept by default!
+          registerFrame(node.children[0], false);
+        }
+      }
+    };
+
+    for (let i = 0; i < loops.length; i++) {
+      if (loops[i].parentIdx === -1) {
+        registerFrame(i);
+      }
+    }
+
+    // Collect top-level parts from the containment tree (keeping concentric countersink inner circles attached to their parent plate!)
+    const consumedWorkingEntityIds = new Set<string>();
+    const collectSubtree = (rootIdx: number): number[] => {
+      if (!profile.groupHoles) return [rootIdx];
+      const outerSpan = Math.max(
+        1e-6,
+        loops[rootIdx].bbox.maxX - loops[rootIdx].bbox.minX,
+        loops[rootIdx].bbox.maxY - loops[rootIdx].bbox.minY,
+      );
+      const result = [rootIdx];
+      for (const ch of loops[rootIdx].children) {
+        if (ignoredFrameLoopIdxs.has(ch)) continue;
+        result.push(ch);
+        // Keep concentric inner circles of countersinks / counterbores / tapped holes with the plate!
+        if (loops[ch].children.length > 0 && isConcentricHoleFeature(ch, outerSpan)) {
+          for (const gIdx of loops[ch].children) {
+            if (!ignoredFrameLoopIdxs.has(gIdx)) result.push(gIdx);
+          }
+        }
+      }
+      return result;
+    };
+
+    const assignedLoopIdxs = new Set<number>();
+    const rootOrder: number[] = [];
+    const rootOrderSet = new Set<number>();
+    for (let i = 0; i < loops.length; i++) {
+      if (ignoredFrameLoopIdxs.has(i)) {
+        for (const sid of loops[i].loop.sourceEntityIds) consumedWorkingEntityIds.add(sid);
+        continue;
+      }
+      const pIdx = loops[i].parentIdx;
+      const isRoot = pIdx === -1 || ignoredFrameLoopIdxs.has(pIdx);
+      if (isRoot) {
+        rootOrder.push(i);
+        rootOrderSet.add(i);
+      }
+    }
+
+    // Also promote non-concentric loops nested inside large cutouts (part-in-hole nesting!) as independent parts
+    const ownedByRoot = new Set<number>();
+    for (const rIdx of rootOrder) {
+      for (const mIdx of collectSubtree(rIdx)) ownedByRoot.add(mIdx);
+    }
+    for (let i = 0; i < loops.length; i++) {
+      if (ignoredFrameLoopIdxs.has(i)) continue;
+      if (!rootOrderSet.has(i) && !ownedByRoot.has(i)) {
+        rootOrder.push(i);
+        rootOrderSet.add(i);
+      }
+    }
+
+    for (const rIdx of rootOrder) {
+      if (assignedLoopIdxs.has(rIdx)) continue;
+      const memberIdxs = collectSubtree(rIdx).filter((idx) => !assignedLoopIdxs.has(idx));
+      if (memberIdxs.length === 0) continue;
+
+      const partEntityIds: string[] = [];
+      const partEntities: CadEntity[] = [];
+      const insertIds = new Set<string>();
+      const seenOrigin = new Set<string>();
+      const holePolygons: Point2D[][] = [];
+
+      for (const idx of memberIdxs) {
+        assignedLoopIdxs.add(idx);
+        const lp = loops[idx].loop;
+        if (idx !== rIdx) {
+          holePolygons.push(lp.outerPolygon);
+        }
+        for (const sid of lp.sourceEntityIds) {
+          consumedWorkingEntityIds.add(sid);
+          if (seenOrigin.has(sid)) continue;
+          seenOrigin.add(sid);
+          const orig = workingEntById.get(sid);
+          if (orig) {
+            partEntityIds.push(orig.id);
+            partEntities.push(orig);
+            const srcIns = insertOriginByEntityId.get(orig.id);
+            if (srcIns) insertIds.add(srcIns);
+          }
+        }
+        if (lp.sourceEntityIds.length === 0) {
+          for (const e of lp.outerEntities) {
+            partEntities.push(e);
+            partEntityIds.push(e.id);
+          }
+        }
+      }
+
+      if (partEntities.length === 0) continue;
+      const exactBb = computeExactEntitiesBBox(partEntities, workingDoc);
+      if (!isBBoxValid(exactBb)) continue;
+      workingClusters.push({
+        id: `part-${loops[rIdx].loop.id}`,
+        entityIds: partEntityIds,
+        entities: partEntities,
+        sourceInsertIds: insertIds,
+        bbox: exactBb,
+        area: loops[rIdx].area,
+        holeCount: Math.max(0, memberIdxs.length - 1),
+        outerPolygon: loops[rIdx].loop.outerPolygon,
+        holePolygons,
+      });
+    }
+
+    // Attach remaining unconsumed geometric entities (bend lines, etch marks, centerlines, hatches)
+    // Prefer exact polygon containment, then highest overlap fraction (never attaching giant frame lines to tiny parts!)
+    const leftover: CadEntity[] = [];
+    for (const ent of geoEntities) {
+      if (consumedWorkingEntityIds.has(ent.id)) continue;
+      const bb = entityBBox(ent, workingDoc);
+      if (!isBBoxValid(bb)) continue;
+      const center = bboxCenter(bb);
+      const entSz = bboxSize(bb);
+      const entArea = Math.max(1e-9, entSz.width * entSz.height);
+
+      let bestClusterIdx = -1;
+      let bestScore = -Infinity;
+
+      for (let ci = 0; ci < workingClusters.length; ci++) {
+        const cl = workingClusters[ci];
+        const clSz = bboxSize(cl.bbox);
+        // Never let a giant stray line/border (much larger than a part) attach to a small part
+        if (
+          entSz.width > Math.max(clSz.width * 1.5, clSz.width + effectiveGap * 4) ||
+          entSz.height > Math.max(clSz.height * 1.5, clSz.height + effectiveGap * 4)
+        ) {
+          continue;
+        }
+        const insidePoly = cl.outerPolygon ? pointInPolygon(center, cl.outerPolygon) : false;
+        const nearBBox = bboxesOverlapWithGap(cl.bbox, bb, effectiveGap);
+        if (!insidePoly && !nearBBox) continue;
+
+        const overlapFrac = bboxOverlapArea(cl.bbox, bb) / entArea;
+        // Strongly prefer polygon containment + higher overlap fraction; break ties by smaller area
+        const score = (insidePoly ? 1000 : 0) + overlapFrac * 100 - Math.log10(Math.max(1, cl.area));
+        if (score > bestScore) {
+          bestScore = score;
+          bestClusterIdx = ci;
+        }
+      }
+
+      if (bestClusterIdx >= 0) {
+        const cl = workingClusters[bestClusterIdx];
+        cl.entityIds.push(ent.id);
+        cl.entities.push(ent);
+        const srcIns = insertOriginByEntityId.get(ent.id);
+        if (srcIns) cl.sourceInsertIds.add(srcIns);
+        mergeBBox(cl.bbox, bb);
+      } else {
+        leftover.push(ent);
+      }
+    }
+
+    if (leftover.length > 0) {
+      workingClusters.push(
+        ...buildProximityClusters(workingDoc, leftover, effectiveGap, 'open', insertOriginByEntityId),
+      );
+    }
+  }
+
+  // Optionally attach overlapping DIMENSION entities to their owning part when keepDimensions is enabled
+  if (profile.keepDimensions && workingClusters.length > 0) {
+    for (const ent of doc.entities) {
+      if (ent.type !== 'dimension') continue;
+      if (scopeIds && !scopeIds.has(ent.id)) continue;
+      if (!isEntityVisible(ent, doc) || excludedSet.has(ent.layer.toUpperCase())) continue;
+      const dbb = entityBBox(ent, doc);
+      if (!isBBoxValid(dbb)) continue;
+      let bestIdx = -1;
+      let bestDist = Infinity;
+      for (let ci = 0; ci < workingClusters.length; ci++) {
+        const d = bboxDistance(dbb, workingClusters[ci].bbox);
+        const clSpan = Math.max(
+          workingClusters[ci].bbox.maxX - workingClusters[ci].bbox.minX,
+          workingClusters[ci].bbox.maxY - workingClusters[ci].bbox.minY,
+        );
+        if (d <= Math.max(clSpan * 0.6, effectiveGap * 4) && d < bestDist) {
+          bestDist = d;
+          bestIdx = ci;
+        }
+      }
+      if (bestIdx >= 0) {
+        workingClusters[bestIdx].entityIds.push(ent.id);
+        workingClusters[bestIdx].entities.push(ent);
+      }
+    }
+  }
+
+  // Deterministic, boundary-stable reading-order sort: greedy top-to-bottom row clustering, left-to-right per row
+  if (workingClusters.length > 1) {
+    const heights = workingClusters.map((c) => Math.max(1e-6, c.bbox.maxY - c.bbox.minY)).sort((a, b) => a - b);
+    const rowBand = Math.max(1, heights[Math.floor(heights.length / 2)] * 0.55);
+    workingClusters.sort((a, b) => b.bbox.maxY - a.bbox.maxY || a.bbox.minX - b.bbox.minX);
+    const rows: WorkingPartCluster[][] = [];
+    for (const cl of workingClusters) {
+      const lastRow = rows[rows.length - 1];
+      if (lastRow && lastRow[0].bbox.maxY - cl.bbox.maxY <= rowBand) {
+        lastRow.push(cl);
+      } else {
+        rows.push([cl]);
+      }
+    }
+    const ordered: WorkingPartCluster[] = [];
+    for (const row of rows) {
+      row.sort((a, b) => a.bbox.minX - b.bbox.minX || b.bbox.maxY - a.bbox.maxY);
+      ordered.push(...row);
+    }
+    workingClusters = ordered;
+  }
+
+  // Apply user manual part merges (storing mergedFromIds explicitly so `+` in layer names never breaks!)
+  if (overrides.mergedGroups && overrides.mergedGroups.length > 0) {
+    const byId = new Map<string, WorkingPartCluster>();
+    for (const cl of workingClusters) byId.set(cl.id, cl);
+    const consumed = new Set<string>();
+    const nextClusters: WorkingPartCluster[] = [];
+
+    for (let gIdx = 0; gIdx < overrides.mergedGroups.length; gIdx++) {
+      const group = overrides.mergedGroups[gIdx];
+      const validMembers = group
+        .map((id) => byId.get(id))
+        .filter((c): c is WorkingPartCluster => Boolean(c && !consumed.has(c.id)));
+      if (validMembers.length < 2) continue;
+      const bb = emptyBBox();
+      const entityIds: string[] = [];
+      const entities: CadEntity[] = [];
+      const sourceInsertIds = new Set<string>();
+      const seenE = new Set<string>();
+      let area = 0;
+      let holeCount = 0;
+      for (const m of validMembers) {
+        consumed.add(m.id);
+        mergeBBox(bb, m.bbox);
+        area += m.area;
+        holeCount += m.holeCount;
+        for (const insId of m.sourceInsertIds) sourceInsertIds.add(insId);
+        for (let i = 0; i < m.entities.length; i++) {
+          const eid = m.entityIds[i] ?? m.entities[i].id;
+          if (seenE.has(eid)) continue;
+          seenE.add(eid);
+          entityIds.push(eid);
+          entities.push(m.entities[i]);
+        }
+      }
+      const memberIds = validMembers.map((m) => m.id);
+      nextClusters.push({
+        id: `merged-${memberIds.join('+')}`,
+        entityIds,
+        entities,
+        sourceInsertIds,
+        bbox: bb,
+        area,
+        holeCount,
+        mergedFromIds: memberIds,
+      });
+    }
+
+    for (const cl of workingClusters) {
+      if (!consumed.has(cl.id)) nextClusters.push(cl);
+    }
+    workingClusters = nextClusters;
+  }
+
+  // Compute effective auto text search distance from median part dimension
+  let effectiveSearchDistance: number;
+  if (profile.textSearchDistance === 'auto') {
+    if (workingClusters.length === 0) {
+      effectiveSearchDistance = 50 / (UNIT_TO_MM[doc.settings.units] ?? 1);
+    } else {
+      const spans = workingClusters
+        .map((c) => {
+          const sz = bboxSize(c.bbox);
+          return Math.max(sz.width, sz.height);
+        })
+        .sort((a, b) => a - b);
+      const med = spans[Math.floor(spans.length / 2)] || 100;
+      effectiveSearchDistance = Math.max(med * 0.85, 25 / (UNIT_TO_MM[doc.settings.units] ?? 1));
+    }
+  } else {
+    effectiveSearchDistance = profile.textSearchDistance;
+  }
+
+  // Build O(1) lookup maps for parts and block INSERT ownership
+  const partClusterById = new Map<string, WorkingPartCluster>();
+  const clusterByInsertId = new Map<string, WorkingPartCluster[]>();
+  for (const cl of workingClusters) {
+    partClusterById.set(cl.id, cl);
+    for (const insId of cl.sourceInsertIds) {
+      const list = clusterByInsertId.get(insId);
+      if (list) list.push(cl);
+      else clusterByInsertId.set(insId, [cl]);
+    }
+  }
+
+  const partTextMap = new Map<string, DetectedTextItem[]>();
+  for (const cl of workingClusters) partTextMap.set(cl.id, []);
+
+  // Build chained closed loops (with exact polygons) + remaining open bboxes for unselected out-of-scope geometry so:
+  // 1) 4 separate LINEs of a sheet border chain into ONE enclosing loop (never stealing adjacent labels!)
+  // 2) An unselected rectangular OR circular/non-rectangular cutout enclosing a selected nested part acts as a strict barrier against outer-plate labels!
+  const outOfScopeGeoShapes: Array<{ bbox: BBox; polygon?: Point2D[] }> = [];
+  if (scopeIds && outOfScopeGeoEntities.length > 0) {
+    const outChained = extractNestableParts(
+      { ...explodeDoc, entities: outOfScopeGeoEntities },
+      undefined,
+      {
+        groupHoles: false,
+        autoChainOpenContours: profile.autoChainOpenContours,
+        resolveBlocks: profile.resolveBlocks,
+        excludeNonCuttingLayers: false,
+      },
+    );
+    const outConsumedIds = new Set<string>();
+    for (const lp of outChained.parts) {
+      const lbb = bboxFromPoints(lp.outerPolygon);
+      if (isBBoxValid(lbb)) {
+        outOfScopeGeoShapes.push({
+          bbox: lbb,
+          polygon: lp.outerPolygon.length >= 3 ? lp.outerPolygon : undefined,
+        });
+      }
+      for (const sid of lp.sourceEntityIds) outConsumedIds.add(sid);
+    }
+    for (const ent of outOfScopeGeoEntities) {
+      if (outConsumedIds.has(ent.id)) continue;
+      const obb = entityBBox(ent, explodeDoc);
+      if (isBBoxValid(obb)) outOfScopeGeoShapes.push({ bbox: obb });
+    }
+  }
+
+  // Helper: returns true if an unselected text belongs to an unselected neighbour or outer enclosing plate!
+  const isCloserToUnselectedNeighbour = (
+    textItem: DetectedTextItem,
+    targetCluster: WorkingPartCluster,
+    distToTarget: number,
+  ): boolean => {
+    if (!scopeIds || outOfScopeGeoShapes.length === 0) return false;
+    // Texts explicitly in the selection (or exploded from a selected INSERT block) are never rejected as unselected
+    if (
+      scopeIds.has(textItem.sourceEntityId) ||
+      Boolean(textItem.sourceInsertId && scopeIds.has(textItem.sourceInsertId))
+    ) {
+      return false;
+    }
+    const targetCenter = bboxCenter(targetCluster.bbox);
+    const targetSamplePt = targetCluster.outerPolygon?.[0];
+    const originPt = textItem.origin ?? textItem.anchor;
+    // Nudge at most 1e-4 mm from CAD insertion origin toward bbox center so text anchored right on a cutout edge resolves cleanly,
+    // while labels just 0.1 mm outside a circular cutout (e.g. (89.9, 99)) NEVER drift across the arc!
+    const dxO = textItem.anchor.x - originPt.x;
+    const dyO = textItem.anchor.y - originPt.y;
+    const lenO = Math.hypot(dxO, dyO);
+    const epsNudge = lenO > 1e-6 ? Math.min(1e-4, lenO * 0.01) / lenO : 0;
+    const textOriginSample: Point2D = {
+      x: originPt.x + dxO * epsNudge,
+      y: originPt.y + dyO * epsNudge,
+    };
+    const targetAnchorDist = pointToBBoxDistance(textItem.anchor, targetCluster.bbox);
+    let minOutDist = Infinity;
+    let minOutAnchorDist = Infinity;
+    for (const shape of outOfScopeGeoShapes) {
+      const obb = shape.bbox;
+      const bboxWrapsTarget = bboxContainsBBox(obb, targetCluster.bbox, 1e-3);
+      const wrapsTarget =
+        bboxWrapsTarget &&
+        (!shape.polygon ||
+          pointInPolygon(targetCenter, shape.polygon) ||
+          (targetSamplePt !== undefined && pointInPolygon(targetSamplePt, shape.polygon)));
+      if (wrapsTarget) {
+        // If an unselected enclosing loop (e.g. a rectangular OR circular plate cutout!) wraps the selected nested part,
+        // a label placed OUTSIDE that exact loop polygon belongs to the outer plate — NEVER let it cross the cutout barrier!
+        const originInside =
+          pointInBBox(textOriginSample, obb, 1e-3) &&
+          (!shape.polygon || pointInPolygon(textOriginSample, shape.polygon));
+        if (!originInside) {
+          return true;
+        }
+        // If the label's insertion origin sits inside the enclosing wrapper (sheet border or cutout around the part + its label),
+        // don't let the wrapper compete against the part's own label!
+        continue;
+      }
+      const d =
+        textItem.kind === 'leader'
+          ? pointToBBoxDistance(textItem.anchor, obb)
+          : bboxDistance(textItem.bbox, obb);
+      const ad = pointToBBoxDistance(textItem.anchor, obb);
+      if (d < minOutDist) minOutDist = d;
+      if (ad < minOutAnchorDist) minOutAnchorDist = ad;
+    }
+    return (
+      minOutDist < distToTarget - 1e-6 ||
+      (minOutDist <= distToTarget + 1e-6 && minOutAnchorDist < targetAnchorDist - 1e-6)
+    );
+  };
+
+  const outOfScopeRejectedTextIds = new Set<string>();
+
+  // Associate texts to parts
+  for (const textItem of texts) {
+    // 1. Explicit manual override takes highest precedence
+    if (overrides.textAssignments && Object.prototype.hasOwnProperty.call(overrides.textAssignments, textItem.id)) {
+      const targetId = overrides.textAssignments[textItem.id];
+      if (targetId && partClusterById.has(targetId)) {
+        textItem.assignedPartId = targetId;
+        textItem.distanceToPart = bboxDistance(textItem.bbox, partClusterById.get(targetId)!.bbox);
+        textItem.matchReason = 'manual';
+        partTextMap.get(targetId)!.push(textItem);
+      } else {
+        textItem.assignedPartId = null;
+        textItem.distanceToPart = null;
+        textItem.matchReason = 'unassigned';
+      }
+      continue;
+    }
+
+    // 2. Block attribute or internal block text (in by-block mode) belongs directly to its INSERT's part
+    if (textItem.kind === 'attrib') {
+      const owners = clusterByInsertId.get(textItem.sourceEntityId);
+      if (owners && owners.length === 1) {
+        const ownerCluster = owners[0];
+        textItem.assignedPartId = ownerCluster.id;
+        textItem.distanceToPart = 0;
+        textItem.matchReason = 'attrib';
+        partTextMap.get(ownerCluster.id)!.push(textItem);
+        continue;
+      }
+    }
+    if (profile.detectionMode === 'by-block' && textItem.sourceInsertId) {
+      const owners = clusterByInsertId.get(textItem.sourceInsertId);
+      if (owners && owners.length === 1) {
+        const ownerCluster = owners[0];
+        textItem.assignedPartId = ownerCluster.id;
+        textItem.distanceToPart = bboxDistance(textItem.bbox, ownerCluster.bbox);
+        textItem.matchReason = 'nearest';
+        partTextMap.get(ownerCluster.id)!.push(textItem);
+        continue;
+      }
+    }
+
+    // 3. Spatial + directional matching
+    let bestPartId: string | null = null;
+    let bestScore = Infinity;
+    let bestOriginAnchorDist = Infinity;
+    let bestArea = Infinity;
+    let bestRawDist = Infinity;
+    let bestReason: DetectedTextItem['matchReason'] = 'unassigned';
+    let bestContainingHolePoly: Point2D[] | undefined;
+    const matchOriginPt = textItem.origin ?? textItem.anchor;
+
+    for (const cl of workingClusters) {
+      const rawDist =
+        textItem.kind === 'leader'
+          ? pointToBBoxDistance(textItem.anchor, cl.bbox)
+          : bboxDistance(textItem.bbox, cl.bbox);
+      const inOuter = cl.outerPolygon
+        ? pointInPolygon(textItem.anchor, cl.outerPolygon)
+        : pointInBBox(textItem.anchor, cl.bbox, 0);
+      // A text inside a cutout/hole of a ring part is NOT inside the outer ring's solid body (protects part-in-hole nesting!)
+      const containingHolePoly =
+        inOuter && cl.holePolygons && cl.holePolygons.length > 0
+          ? cl.holePolygons.find(
+              (hp) =>
+                pointInPolygon(textItem.anchor, hp) ||
+                (textItem.origin !== undefined && pointInPolygon(textItem.origin, hp)),
+            )
+          : undefined;
+      const inHole = Boolean(containingHolePoly);
+      const isInside = inOuter && !inHole;
+
+      if (profile.textDirection === 'inside' && !isInside) continue;
+      if (!isInside && rawDist > effectiveSearchDistance) continue;
+
+      const partCenter = bboxCenter(cl.bbox);
+      const dx = textItem.anchor.x - partCenter.x;
+      const dy = textItem.anchor.y - partCenter.y;
+      const xOverlap = Math.max(0, Math.min(textItem.bbox.maxX, cl.bbox.maxX) - Math.max(textItem.bbox.minX, cl.bbox.minX));
+      const yOverlap = Math.max(0, Math.min(textItem.bbox.maxY, cl.bbox.maxY) - Math.max(textItem.bbox.minY, cl.bbox.minY));
+
+      let dirPenalty = 1.0;
+      if (!isInside && profile.textDirection === 'below') {
+        if (textItem.anchor.y > cl.bbox.minY + (cl.bbox.maxY - cl.bbox.minY) * 0.25) continue;
+        dirPenalty = xOverlap > 0 ? 0.55 : dy <= 0 ? 0.85 : 2.5;
+      } else if (!isInside && profile.textDirection === 'above') {
+        if (textItem.anchor.y < cl.bbox.maxY - (cl.bbox.maxY - cl.bbox.minY) * 0.25) continue;
+        dirPenalty = xOverlap > 0 ? 0.55 : dy >= 0 ? 0.85 : 2.5;
+      } else if (!isInside && profile.textDirection === 'right') {
+        if (textItem.anchor.x < cl.bbox.maxX - (cl.bbox.maxX - cl.bbox.minX) * 0.25) continue;
+        dirPenalty = yOverlap > 0 ? 0.55 : dx >= 0 ? 0.85 : 2.5;
+      } else if (!isInside && profile.textDirection === 'left') {
+        if (textItem.anchor.x > cl.bbox.minX + (cl.bbox.maxX - cl.bbox.minX) * 0.25) continue;
+        dirPenalty = yOverlap > 0 ? 0.55 : dx <= 0 ? 0.85 : 2.5;
+      }
+
+      let score = rawDist * dirPenalty + (inHole ? 1e-2 : 0);
+      let reason: DetectedTextItem['matchReason'] = 'nearest';
+      if (textItem.kind === 'leader') {
+        // Leaders landing strictly inside a part prefer smallest containing part (handles L-notches & nested parts!)
+        score = isInside ? -2 / Math.max(1, cl.area) : rawDist * 0.5;
+        reason = 'leader';
+      } else if (isInside) {
+        score = -1 / Math.max(1, cl.area);
+        reason = 'inside';
+      }
+
+      // When two exterior parts tie on bbox distance (e.g. a wide label under Part 1 whose tail grazes Part 2),
+      // prefer the part closest to the text's CAD insertion origin + center BEFORE falling back to smaller area!
+      const originAnchorDist =
+        pointToBBoxDistance(matchOriginPt, cl.bbox) + pointToBBoxDistance(textItem.anchor, cl.bbox);
+      const scoreEps = score >= 0 && bestScore >= 0 ? 1e-6 : 1e-12;
+      const scoreBetter = score < bestScore - scoreEps;
+      const scoreTied = Math.abs(score - bestScore) <= scoreEps;
+      const tieBetter =
+        score >= 0
+          ? originAnchorDist < bestOriginAnchorDist - 1e-6 ||
+            (Math.abs(originAnchorDist - bestOriginAnchorDist) <= 1e-6 && cl.area < bestArea)
+          : cl.area < bestArea;
+
+      if (scoreBetter || (scoreTied && tieBetter)) {
+        bestScore = score;
+        bestOriginAnchorDist = originAnchorDist;
+        bestArea = cl.area;
+        bestRawDist = isInside ? 0 : rawDist;
+        bestPartId = cl.id;
+        bestReason = reason;
+        bestContainingHolePoly = containingHolePoly;
+      }
+    }
+
+    // In selection-scoped mode, NEVER steal an unselected text that belongs to an unselected neighbouring part,
+    // an outer plate across a cutout barrier, OR an unselected nested blank sitting inside a selected plate's cutout!
+    if (bestPartId) {
+      const bestCl = partClusterById.get(bestPartId);
+      const isExplicitlySelectedText =
+        Boolean(scopeIds?.has(textItem.sourceEntityId)) ||
+        Boolean(textItem.sourceInsertId && scopeIds?.has(textItem.sourceInsertId));
+      let stolenFromNestedBlankInHole = false;
+      if (bestContainingHolePoly && scopeIds && !isExplicitlySelectedText && outOfScopeGeoShapes.length > 0) {
+        const holeBBox = bboxFromPoints(bestContainingHolePoly);
+        stolenFromNestedBlankInHole = outOfScopeGeoShapes.some((shape) => {
+          if (!bboxContainsBBox(holeBBox, shape.bbox, 1e-3)) return false;
+          const sp = shape.polygon?.[0] ?? bboxCenter(shape.bbox);
+          return pointInPolygon(sp, bestContainingHolePoly!);
+        });
+      }
+      if (
+        stolenFromNestedBlankInHole ||
+        (bestCl && isCloserToUnselectedNeighbour(textItem, bestCl, bestRawDist))
+      ) {
+        outOfScopeRejectedTextIds.add(textItem.id);
+        bestPartId = null;
+      }
+    }
+
+    if (bestPartId) {
+      textItem.assignedPartId = bestPartId;
+      textItem.distanceToPart = bestRawDist;
+      textItem.matchReason = bestReason;
+      partTextMap.get(bestPartId)!.push(textItem);
+    }
+  }
+
+  // 4. Stacked single-line TEXT propagation (respects `textDirection !== 'inside'`, search distance cap, and unselected neighbour guard)
+  if (workingClusters.length > 0 && texts.length > 1 && profile.textDirection !== 'inside') {
+    const maxStackDist = effectiveSearchDistance * 1.35;
+    let changed = true;
+    let passes = 0;
+    while (changed && passes < 4) {
+      changed = false;
+      passes++;
+      for (const un of texts) {
+        if (un.assignedPartId) continue;
+        if (outOfScopeRejectedTextIds.has(un.id)) continue;
+        if (overrides.textAssignments && Object.prototype.hasOwnProperty.call(overrides.textAssignments, un.id)) {
+          continue; // Respect explicit user unassign
+        }
+        if (un.kind !== 'text' && un.kind !== 'mtext') continue;
+        const unH = Math.max(1e-3, un.bbox.maxY - un.bbox.minY);
+        let bestSeed: DetectedTextItem | null = null;
+        let bestGap = Infinity;
+
+        for (const seed of texts) {
+          if (!seed.assignedPartId || seed.id === un.id) continue;
+          if (seed.kind !== 'text' && seed.kind !== 'mtext') continue;
+          const seedH = Math.max(1e-3, seed.bbox.maxY - seed.bbox.minY);
+          const refH = Math.max(unH, seedH);
+          const vGap = un.bbox.maxY < seed.bbox.minY
+            ? seed.bbox.minY - un.bbox.maxY
+            : seed.bbox.maxY < un.bbox.minY
+              ? un.bbox.minY - seed.bbox.maxY
+              : 0;
+          if (vGap > refH * 2.2) continue;
+          const hOverlap = Math.min(un.bbox.maxX, seed.bbox.maxX) - Math.max(un.bbox.minX, seed.bbox.minX);
+          const leftAligned = Math.abs(un.bbox.minX - seed.bbox.minX) <= refH * 3;
+          if (hOverlap < 0 && !leftAligned) continue;
+          const targetCluster = partClusterById.get(seed.assignedPartId);
+          if (!targetCluster) continue;
+          const distToTarget = bboxDistance(un.bbox, targetCluster.bbox);
+          if (distToTarget > maxStackDist) continue;
+          if (isCloserToUnselectedNeighbour(un, targetCluster, distToTarget)) continue;
+          if (vGap < bestGap) {
+            bestGap = vGap;
+            bestSeed = seed;
+          }
+        }
+
+        if (bestSeed && bestSeed.assignedPartId) {
+          const targetCluster = partClusterById.get(bestSeed.assignedPartId);
+          if (targetCluster) {
+            un.assignedPartId = targetCluster.id;
+            un.distanceToPart = bboxDistance(un.bbox, targetCluster.bbox);
+            un.matchReason = 'stacked';
+            partTextMap.get(targetCluster.id)!.push(un);
+            changed = true;
+          }
+        }
+      }
+    }
+  }
+
+  // Pre-compile custom regexes ONCE before parsing all parts
+  const precompiledRegex =
+    profile.parseMode === 'custom-regex' ? compileProfileCustomRegexes(profile.customRegex) : undefined;
+
+  const regexWarningsSet = new Set<string>(precompiledRegex?.warnings ?? []);
+  const parts: DetectedSplitPart[] = workingClusters.map((cl, idx) => {
+    const associated = partTextMap.get(cl.id) ?? [];
+    associated.sort((a, b) => {
+      const dy = b.anchor.y - a.anchor.y;
+      if (Math.abs(dy) > 1e-3) return dy;
+      return a.anchor.x - b.anchor.x;
+    });
+
+    const parsed = parsePartMetadataFromTexts(associated, profile, idx + 1, 'Part', precompiledRegex);
+    for (const w of parsed.warnings) regexWarningsSet.add(w);
+
+    const sz = bboxSize(cl.bbox);
+    const layerSet = new Set<string>();
+    const previewPolylines: Point2D[][] = [];
+    for (const e of cl.entities) {
+      layerSet.add(e.layer);
+      for (const pl of entityToPreviewPolylines(e, workingDoc)) {
+        previewPolylines.push(pl);
+      }
+    }
+
+    return {
+      id: cl.id,
+      index: idx + 1,
+      entityIds: cl.entityIds,
+      entities: cl.entities,
+      textIds: associated.map((t) => t.id),
+      bbox: cl.bbox,
+      width: sz.width,
+      height: sz.height,
+      area: cl.area,
+      holeCount: cl.holeCount,
+      layers: Array.from(layerSet),
+      previewPolylines,
+      parsed,
+      mergedFromIds: cl.mergedFromIds,
+    };
+  });
+
+  const worldBBox = emptyBBox();
+  for (const p of parts) mergeBBox(worldBBox, p.bbox);
+  for (const f of frames) mergeBBox(worldBBox, f.bbox);
+  for (const t of texts) mergeBBox(worldBBox, t.bbox);
+  if (!isBBoxValid(worldBBox)) {
+    worldBBox.minX = 0;
+    worldBBox.minY = 0;
+    worldBBox.maxX = 100;
+    worldBBox.maxY = 100;
+  }
+
+  return {
+    parts,
+    texts,
+    frames,
+    unassignedTextIds: texts.filter((t) => !t.assignedPartId).map((t) => t.id),
+    layerStats,
+    worldBBox,
+    regexWarnings: Array.from(regexWarningsSet),
+    effectiveSearchDistance,
+    effectiveProximityGap: effectiveGap,
+    skippedLooseGeoCount,
+    scopedSelection: Boolean(scopeIds),
+  };
+}
+
+// ============================================================================
+// Resolution, Document Construction & Batch Export
+// ============================================================================
+
+export function resolveSplitPartsForExport(
+  doc: CadDocument,
+  analysis: SplitAnalysisResult,
+  profile: SplitCustomerProfile,
+  edits?: Readonly<Record<string, SplitPartUserEdit>>,
+): ResolvedSplitPartForExport[] {
+  const textById = new Map<string, DetectedTextItem>();
+  for (const t of analysis.texts) textById.set(t.id, t);
+  const sourceBase = sanitizeDrawingBaseName(doc.name, 'Drawing');
+
+  const resolvedDraft = analysis.parts.map((part) => {
+    const edit = edits?.[part.id];
+    const enabled = edit?.enabled ?? true;
+    const partName =
+      (edit?.partName !== undefined ? edit.partName : part.parsed.partName).trim() ||
+      `Part_${String(part.index).padStart(2, '0')}`;
+    const material = (edit?.material !== undefined ? edit.material : part.parsed.material).trim();
+    const thickness = (edit?.thickness !== undefined ? edit.thickness : part.parsed.thickness).trim();
+    const quantity =
+      edit?.quantity !== undefined && Number.isFinite(edit.quantity) && edit.quantity >= 1
+        ? Math.round(edit.quantity)
+        : part.parsed.quantity;
+    const textAction: SplitTextAction =
+      edit?.textActionOverride && edit.textActionOverride !== 'default'
+        ? edit.textActionOverride
+        : profile.textAction;
+
+    const matchedTexts = part.textIds
+      .map((id) => textById.get(id))
+      .filter((t): t is DetectedTextItem => Boolean(t));
+
+    const rawCombined =
+      edit?.rawCombinedOverride !== undefined ? edit.rawCombinedOverride : part.parsed.rawCombined;
+    const remainder =
+      edit?.remainderOverride !== undefined ? edit.remainderOverride : part.parsed.remainder;
+
+    const tmplCtx: TemplateContext = {
+      part: partName,
+      index: part.index,
+      material,
+      thickness,
+      qty: quantity,
+      raw: rawCombined,
+      remainder,
+      source: sourceBase,
+      width: part.width,
+      height: part.height,
+    };
+
+    const computedFree = renderSplitTemplate(profile.freeFieldTemplate || '{raw}', tmplCtx)
+      .replace(/\|\s*\|/g, '|')
+      .replace(/^\s*\|\s*|\s*\|\s*$/g, '')
+      .trim();
+    const freeFieldValue =
+      textAction === 'delete-only'
+        ? ''
+        : edit?.freeFieldValue !== undefined
+          ? edit.freeFieldValue
+          : computedFree;
+
+    const props: Record<string, string> = {};
+    if (textAction !== 'delete-only') {
+      // Write structured fields FIRST so the user's explicit freeFieldName & extraProperties NEVER get silently overwritten!
+      if (profile.writeStructuredProperties) {
+        props.PartName = partName;
+        if (material) props.Material = material;
+        if (thickness) props.Thickness = thickness;
+        props.Quantity = String(quantity);
+        props.SourceDrawing = doc.name;
+        props.PartSize = `${Number(part.width.toFixed(2))} x ${Number(part.height.toFixed(2))} ${doc.settings.units}`;
+      }
+      const freeKey = profile.freeFieldName.trim();
+      if (freeKey && freeFieldValue.trim()) {
+        props[freeKey] = freeFieldValue.trim();
+      }
+      for (const extra of profile.extraProperties) {
+        const k = extra.key.trim();
+        if (!k) continue;
+        props[k] = renderSplitTemplate(extra.value, { ...tmplCtx, free: freeFieldValue });
+      }
+    }
+
+    const baseFileName = renderSplitFileNameStem(profile.fileNameTemplate, {
+      ...tmplCtx,
+      free: freeFieldValue,
+    });
+
+    // Detect raw property truncation/overflow BEFORE sanitizeCustomProperties clamps keys/values to 256 / 16KB
+    // so Active Drawing Cleanup NEVER silently deletes source text while truncating archived metadata!
+    let propertyLimitViolation: 'count' | 'length' | undefined;
+    const rawEntries = Object.entries(props);
+    let nonEmptyRawCount = 0;
+    for (const [k, v] of rawEntries) {
+      const trimmedKey = k.trim();
+      if (!trimmedKey) continue;
+      // Check raw untrimmed value length (matching sanitizeCustomProperties which preserves leading/trailing whitespace!)
+      const rawVal = String(v);
+      if (trimmedKey.length > CUSTOM_PROPERTY_MAX_KEY_LEN || rawVal.length > CUSTOM_PROPERTY_MAX_VALUE_LEN) {
+        propertyLimitViolation = 'length';
+        break;
+      }
+      nonEmptyRawCount++;
+    }
+    if (!propertyLimitViolation && nonEmptyRawCount > CUSTOM_PROPERTY_MAX_COUNT) {
+      propertyLimitViolation = 'count';
+    }
+
+    return {
+      part,
+      enabled,
+      partName,
+      material,
+      thickness,
+      quantity,
+      freeFieldValue,
+      textAction,
+      customProperties: sanitizeCustomProperties(props),
+      propertyLimitViolation,
+      baseFileName,
+      fileName: `${baseFileName}.${profile.exportFormat}`,
+      matchedTexts,
+    };
+  });
+
+  // Deduplicate enabled parts FIRST so disabled parts NEVER steal clean filenames from enabled parts!
+  const enabledIndices: number[] = [];
+  for (let i = 0; i < resolvedDraft.length; i++) {
+    if (resolvedDraft[i].enabled) enabledIndices.push(i);
+  }
+  const enabledNames = deduplicateBatchFileNames(
+    enabledIndices.map((idx) => ({ baseName: resolvedDraft[idx].baseFileName, ext: profile.exportFormat })),
+  );
+  enabledIndices.forEach((idx, pos) => {
+    resolvedDraft[idx].fileName = enabledNames[pos];
+  });
+
+  return resolvedDraft;
+}
+
+/** Build a clean standalone CadDocument for one split part. */
+export function buildSplitPartDocument(
+  sourceDoc: CadDocument,
+  resolved: ResolvedSplitPartForExport,
+  profile: SplitCustomerProfile,
+): CadDocument {
+  const blank = createBlankDocument(resolved.partName, sourceDoc.settings.units);
+  const { part } = resolved;
+  const targetLayer = profile.targetTextLayer.trim() || 'ETCH';
+
+  const usedLayersByUpper = new Map<string, string>([['0', '0']]);
+  const registerLayer = (layerName: string) => {
+    const up = layerName.toUpperCase();
+    if (!usedLayersByUpper.has(up)) usedLayersByUpper.set(up, layerName);
+  };
+  const usedBlocks = new Set<string>();
+
+  const stripBlockText = resolved.textAction === 'delete-only' || resolved.textAction === 'move-to-property';
+  const moveBlockText = resolved.textAction === 'move-to-layer';
+  const excludedSet = new Set(profile.excludedLayers.map((l) => l.trim().toUpperCase()));
+
+  const collectReferencedBlocks = (ent: CadEntity) => {
+    if (ent.type === 'insert' && sourceDoc.blocks[ent.blockName] && !usedBlocks.has(ent.blockName)) {
+      usedBlocks.add(ent.blockName);
+      for (const child of sourceDoc.blocks[ent.blockName].entities) {
+        if (!isEntityVisible(child, sourceDoc)) continue;
+        if (excludedSet.has(child.layer.toUpperCase())) continue;
+        if (stripBlockText && TEXT_ENTITY_TYPES.has(child.type)) continue;
+        registerLayer(moveBlockText && TEXT_ENTITY_TYPES.has(child.type) ? targetLayer : child.layer);
+        collectReferencedBlocks(child);
+      }
+    }
+  };
+
+  for (const ent of part.entities) {
+    collectReferencedBlocks(ent);
+  }
+
+  // Build filtered block definitions first so origin alignment & exported geometry both respect excluded/hidden layers,
+  // while remapping dynamic block `visibility` state entity indices so dynamic blocks ALWAYS keep their active variant!
+  const remapDynamicParams = (
+    params: CadDocument['blocks'][string]['dynamicParams'],
+    indexMap: Map<number, number>,
+  ) =>
+    params?.map((p) =>
+      p.kind === 'visibility' && p.states
+        ? {
+            ...p,
+            states: Object.fromEntries(
+              Object.entries(p.states).map(([st, idxs]) => [
+                st,
+                idxs.map((oldI) => indexMap.get(oldI)).filter((ni): ni is number => ni !== undefined),
+              ]),
+            ),
+          }
+        : { ...p },
+    );
+
+  const blocks: CadDocument['blocks'] = {};
+  const bboxBlocks: CadDocument['blocks'] = {};
+  for (const bName of usedBlocks) {
+    const def = sourceDoc.blocks[bName];
+    if (!def) continue;
+    const filteredEntities: CadEntity[] = [];
+    const geoOnlyEntities: CadEntity[] = [];
+    const filteredIdxMap = new Map<number, number>();
+    const geoIdxMap = new Map<number, number>();
+    for (let origIdx = 0; origIdx < def.entities.length; origIdx++) {
+      const child = def.entities[origIdx];
+      if (!isEntityVisible(child, sourceDoc)) continue;
+      if (excludedSet.has(child.layer.toUpperCase())) continue;
+      if (stripBlockText && TEXT_ENTITY_TYPES.has(child.type)) continue;
+      const c = cloneEntity(child);
+      if (c.type === 'insert' && stripBlockText && c.attributes) {
+        delete c.attributes;
+      }
+      if (moveBlockText && TEXT_ENTITY_TYPES.has(c.type)) {
+        c.layer = targetLayer;
+      }
+      filteredIdxMap.set(origIdx, filteredEntities.length);
+      filteredEntities.push(c);
+      if (!TEXT_ENTITY_TYPES.has(c.type) && !NON_GEO_TYPES.has(c.type)) {
+        geoIdxMap.set(origIdx, geoOnlyEntities.length);
+        geoOnlyEntities.push(c);
+      }
+    }
+    blocks[bName] = {
+      ...def,
+      dynamicParams: remapDynamicParams(def.dynamicParams, filteredIdxMap),
+      attDefs: stripBlockText ? [] : def.attDefs ? def.attDefs.map((a) => ({ ...a })) : undefined,
+      entities: filteredEntities,
+    };
+    const useGeoOnly = geoOnlyEntities.length > 0;
+    bboxBlocks[bName] = {
+      ...def,
+      dynamicParams: remapDynamicParams(def.dynamicParams, useGeoOnly ? geoIdxMap : filteredIdxMap),
+      attDefs: [],
+      entities: useGeoOnly ? geoOnlyEntities : filteredEntities,
+    };
+  }
+
+  // Compute exact origin shift strictly from cutting geometry (excluding dimensions & stripped block text)
+  const cuttingEntities = part.entities.filter((e) => e.type !== 'dimension');
+  const bboxMeasureEntities = (cuttingEntities.length > 0 ? cuttingEntities : part.entities).map((e) => {
+    if (e.type === 'insert' && stripBlockText && e.attributes) {
+      const c = cloneEntity(e);
+      if (c.type === 'insert') delete c.attributes;
+      return c;
+    }
+    return e;
+  });
+  const bboxMeasureDoc: CadDocument = usedBlocks.size > 0 ? { ...sourceDoc, blocks: bboxBlocks } : sourceDoc;
+  const actualGeoBBox = computeExactEntitiesBBox(bboxMeasureEntities, bboxMeasureDoc);
+  const refBBox = isBBoxValid(actualGeoBBox) ? actualGeoBBox : part.bbox;
+
+  let dx = 0;
+  let dy = 0;
+  if (profile.originMode === 'origin-bottom-left') {
+    dx = -refBBox.minX;
+    dy = -refBBox.minY;
+  } else if (profile.originMode === 'origin-center') {
+    const c = bboxCenter(refBBox);
+    dx = -c.x;
+    dy = -c.y;
+  }
+
+  const outEntities: CadEntity[] = [];
+  const emittedEntityIds = new Set<string>();
+
+  for (const ent of part.entities) {
+    if (emittedEntityIds.has(ent.id)) continue;
+    const cloned = cloneEntity(ent);
+    // In by-block mode, strip INSERT attributes when textAction is delete-only / move-to-property
+    if (cloned.type === 'insert' && stripBlockText && cloned.attributes) {
+      delete cloned.attributes;
+    }
+    const shifted = Math.abs(dx) > 1e-12 || Math.abs(dy) > 1e-12 ? translateEntity(cloned, dx, dy) : cloned;
+    outEntities.push(shifted);
+    emittedEntityIds.add(shifted.id);
+    registerLayer(shifted.layer);
+  }
+
+  // Handle matched text entities according to textAction
+  if (resolved.textAction === 'keep' || resolved.textAction === 'move-to-layer') {
+    const entById = new Map<string, CadEntity>();
+    for (const e of sourceDoc.entities) entById.set(e.id, e);
+
+    const handledIds = new Set<string>();
+    for (const t of resolved.matchedTexts) {
+      if (t.kind === 'attrib') continue;
+      // In by-block mode, internal block texts stay inside the cloned BlockDefinition (already moved/kept there)
+      if (t.sourceInsertId && profile.detectionMode === 'by-block') continue;
+      const key = t.entity ? t.id : t.sourceEntityId;
+      if (handledIds.has(key)) continue;
+      handledIds.add(key);
+      const orig = t.entity ?? entById.get(t.sourceEntityId);
+      if (!orig || emittedEntityIds.has(orig.id)) continue;
+      const cloned = cloneEntity(orig);
+      const shifted = Math.abs(dx) > 1e-12 || Math.abs(dy) > 1e-12 ? translateEntity(cloned, dx, dy) : cloned;
+      if (resolved.textAction === 'move-to-layer') {
+        shifted.layer = targetLayer;
+      }
+      outEntities.push(shifted);
+      emittedEntityIds.add(shifted.id);
+      registerLayer(shifted.layer);
+    }
+  }
+
+  // Include only referenced layers (deduplicated case-insensitively)
+  const sourceLayerByUpper = new Map(sourceDoc.layers.map((l) => [l.name.toUpperCase(), l]));
+  const layers = Array.from(usedLayersByUpper.entries()).map(([up, layerName]) => {
+    const existing = sourceLayerByUpper.get(up);
+    if (existing) return { ...existing };
+    return {
+      name: layerName,
+      color: up === 'ETCH' ? '#fbbf24' : '#4ade80',
+      linetype: 'CONTINUOUS' as const,
+      lineweight: 0.18,
+      visible: true,
+      frozen: false,
+      locked: false,
+      printable: true,
+      description: layerName === targetLayer ? 'Split Part Engraving / Label Layer' : undefined,
+    };
+  });
+
+  const outBBox = {
+    minX: refBBox.minX + dx,
+    minY: refBBox.minY + dy,
+    maxX: refBBox.maxX + dx,
+    maxY: refBBox.maxY + dy,
+  };
+  const center = bboxCenter(outBBox);
+  const maxSpan = Math.max(1e-3, outBBox.maxX - outBBox.minX, outBBox.maxY - outBBox.minY);
+  const zoom = Math.max(0.01, Math.min(500, 420 / maxSpan));
+
+  return {
+    ...blank,
+    name: resolved.partName,
+    entities: outEntities,
+    layers,
+    currentLayer: layers[0]?.name ?? '0',
+    blocks,
+    dimStyle: { ...sourceDoc.dimStyle },
+    dimStyles: sourceDoc.dimStyles ? sourceDoc.dimStyles.map((d) => ({ ...d })) : blank.dimStyles,
+    textStyles: sourceDoc.textStyles ? sourceDoc.textStyles.map((ts) => ({ ...ts })) : blank.textStyles,
+    currentTextStyle: sourceDoc.currentTextStyle ?? blank.currentTextStyle,
+    settings: { ...sourceDoc.settings },
+    customProperties:
+      Object.keys(resolved.customProperties).length > 0 ? { ...resolved.customProperties } : undefined,
+    camera: { x: center.x, y: center.y, zoom },
+  };
+}
+
+/** RFC 4180 CSV cell escaper with OWASP CWE-1236 formula-injection neutralization. */
+export function escapeCsvCell(val: string, delimiter: ',' | ';' = ','): string {
+  let s = String(val ?? '');
+  // Neutralize spreadsheet formula triggers (=, +, -, @, leading tab/CR) on non-numeric strings
+  if (/^[\t\r ]*[=+@-]/.test(s) && !/^-?\d+(?:[.,]\d+)?$/.test(s.trim())) {
+    s = `'${s}`;
+  }
+  if (s.includes(delimiter) || /[",\r\n]/.test(s)) {
+    return `"${s.replace(/"/g, '""')}"`;
+  }
+  return s;
+}
+
+/** Build BOM CSV and Manifest JSON sidecars (accepting optional final disk filenames after folder auto-rename). */
+export function buildSplitBomAndManifest(
+  sourceDoc: CadDocument,
+  profile: SplitCustomerProfile,
+  artifacts: readonly SplitExportArtifact[],
+  enabledParts: readonly ResolvedSplitPartForExport[],
+  fileNameOverrides?: readonly string[],
+): {
+  bomCsv?: { fileName: string; content: string };
+  manifestJson?: { fileName: string; content: string };
+} {
+  const sourceBase = sanitizeDrawingBaseName(sourceDoc.name, 'Drawing');
+  const freeColName = profile.freeFieldName.trim() || 'PartInfo';
+  const csvDelim: ',' | ';' = profile.csvDelimiter === ';' ? ';' : ',';
+  const finalNameAt = (i: number) => fileNameOverrides?.[i] ?? artifacts[i].serialized.fileName;
+
+  let bomCsv: { fileName: string; content: string } | undefined;
+  if (profile.includeBomCsv) {
+    const includeFreeCol = enabledParts.some((e) => e.textAction !== 'delete-only');
+    const extraKeys = includeFreeCol ? profile.extraProperties.map((e) => e.key.trim()).filter(Boolean) : [];
+    const headers = [
+      'Index',
+      'FileName',
+      'PartName',
+      'Material',
+      'Thickness',
+      'Quantity',
+      `Width_${sourceDoc.settings.units}`,
+      `Height_${sourceDoc.settings.units}`,
+      ...(includeFreeCol ? [freeColName] : []),
+      ...extraKeys,
+    ];
+    const rows = artifacts.map((a, i) => {
+      const srcPart = enabledParts[i].part;
+      return [
+        String(a.partIndex),
+        finalNameAt(i),
+        a.partName,
+        a.material,
+        a.thickness,
+        String(a.quantity),
+        Number(srcPart.width.toFixed(2)).toString(),
+        Number(srcPart.height.toFixed(2)).toString(),
+        ...(includeFreeCol ? [a.freeFieldValue] : []),
+        ...extraKeys.map((k) => a.customProperties[k] ?? ''),
+      ]
+        .map((cell) => escapeCsvCell(cell, csvDelim))
+        .join(csvDelim);
+    });
+    const content =
+      '\uFEFF' + [headers.map((h) => escapeCsvCell(h, csvDelim)).join(csvDelim), ...rows].join('\r\n') + '\r\n';
+    bomCsv = { fileName: `${sourceBase}_parts_bom.csv`, content };
+  }
+
+  let manifestJson: { fileName: string; content: string } | undefined;
+  if (profile.includeManifestJson) {
+    const manifest = {
+      generator: 'Desk2D Split Parts Studio',
+      sourceDrawing: sourceDoc.name,
+      units: sourceDoc.settings.units,
+      profileName: profile.name,
+      exportedAt: new Date().toISOString(),
+      partCount: artifacts.length,
+      parts: artifacts.map((a, i) => ({
+        index: a.partIndex,
+        fileName: finalNameAt(i),
+        partName: a.partName,
+        material: a.material,
+        thickness: a.thickness,
+        quantity: a.quantity,
+        width: Number(enabledParts[i].part.width.toFixed(3)),
+        height: Number(enabledParts[i].part.height.toFixed(3)),
+        customProperties: a.customProperties,
+      })),
+    };
+    manifestJson = {
+      fileName: `${sourceBase}_parts_manifest.json`,
+      content: JSON.stringify(manifest, null, 2) + '\n',
+    };
+  }
+
+  return { bomCsv, manifestJson };
+}
+
+/** Export all enabled split parts into individual serialized files + optional BOM CSV & manifest JSON (+ optional ZIP archive). */
+export function buildSplitPartsExportBatch(
+  sourceDoc: CadDocument,
+  analysis: SplitAnalysisResult,
+  profile: SplitCustomerProfile,
+  edits?: Readonly<Record<string, SplitPartUserEdit>>,
+  options?: { skipZip?: boolean },
+): SplitBatchExportOutput {
+  const resolvedAll = resolveSplitPartsForExport(sourceDoc, analysis, profile, edits);
+  const enabled = resolvedAll.filter((r) => r.enabled);
+  if (enabled.length === 0) {
+    throw new Error('SPLITPARTS: Select at least one part to export.');
+  }
+
+  const artifacts: SplitExportArtifact[] = enabled.map((item) => {
+    const partDoc = buildSplitPartDocument(sourceDoc, item, profile);
+    const stem = item.fileName.replace(/\.[^.]+$/, '');
+    const serialized = serializeDrawingForFormat(partDoc, profile.exportFormat, stem);
+    return {
+      partId: item.part.id,
+      partIndex: item.part.index,
+      partName: item.partName,
+      material: item.material,
+      thickness: item.thickness,
+      quantity: item.quantity,
+      freeFieldName: profile.freeFieldName.trim() || 'PartInfo',
+      freeFieldValue: item.freeFieldValue,
+      customProperties: item.customProperties,
+      doc: partDoc,
+      serialized: {
+        ...serialized,
+        fileName: item.fileName,
+      },
+    };
+  });
+
+  const zipEntries: Array<{ name: string; data: Uint8Array | string }> = artifacts.map((a) => ({
+    name: a.serialized.fileName,
+    data: a.serialized.bytes,
+  }));
+
+  const sourceBase = sanitizeDrawingBaseName(sourceDoc.name, 'Drawing');
+  const { bomCsv, manifestJson } = buildSplitBomAndManifest(sourceDoc, profile, artifacts, enabled);
+  if (bomCsv) zipEntries.push({ name: bomCsv.fileName, data: bomCsv.content });
+  if (manifestJson) zipEntries.push({ name: manifestJson.fileName, data: manifestJson.content });
+
+  const notices: string[] = [];
+  for (const a of artifacts) {
+    for (const n of a.serialized.notices) {
+      notices.push(`${a.serialized.fileName}: ${n}`);
+    }
+  }
+
+  const zip: BatchExportResult | undefined = options?.skipZip
+    ? undefined
+    : {
+        bytes: createZipArchive(zipEntries),
+        fileName: `${sourceBase}_split_parts.zip`,
+        mimeType: 'application/zip',
+        count: artifacts.length,
+        notices,
+      };
+
+  return {
+    artifacts,
+    bomCsv,
+    manifestJson,
+    zip,
+  };
+}
+
+function buildCleanupPlan(
+  sourceDoc: CadDocument,
+  resolvedEnabled: readonly ResolvedSplitPartForExport[],
+  totalPartsInDoc: number,
+  isScopedSelection = false,
+): {
+  deleteIds: Set<string>;
+  moveIds: Set<string>;
+  affectedTextCount: number;
+  skippedLockedCount: number;
+  movedAny: boolean;
+  blockedByPropertyLimit: boolean;
+  propertyLimitReason?: 'count' | 'length';
+  mergedProps: Record<string, string> | undefined;
+} {
+  const deleteIds = new Set<string>();
+  const moveIds = new Set<string>();
+
+  // Only delete matched text for 'move-to-property' when at least one destination custom property will actually be stored!
+  for (const item of resolvedEnabled) {
+    const canSafelyMoveToProp =
+      item.textAction !== 'move-to-property' || Object.keys(item.customProperties).length > 0;
+    for (const t of item.matchedTexts) {
+      if (t.kind === 'attrib' || t.kind === 'dimension' || t.sourceInsertId) continue;
+      if (item.textAction === 'delete-only' || (item.textAction === 'move-to-property' && canSafelyMoveToProp)) {
+        deleteIds.add(t.sourceEntityId);
+      } else if (item.textAction === 'move-to-layer') {
+        moveIds.add(t.sourceEntityId);
+      }
+    }
+  }
+
+  let affectedTextCount = 0;
+  let skippedLockedCount = 0;
+  let movedAny = false;
+  const actuallyDeletedIds = new Set<string>();
+  if (deleteIds.size > 0 || moveIds.size > 0) {
+    for (const ent of sourceDoc.entities) {
+      if (deleteIds.has(ent.id)) {
+        if (isEntityLocked(ent, sourceDoc)) skippedLockedCount++;
+        else {
+          affectedTextCount++;
+          actuallyDeletedIds.add(ent.id);
+        }
+      } else if (moveIds.has(ent.id)) {
+        if (isEntityLocked(ent, sourceDoc)) skippedLockedCount++;
+        else {
+          affectedTextCount++;
+          movedAny = true;
+        }
+      }
+    }
+  }
+
+  // Only write custom properties for parts whose matched text is ACTUALLY being deleted/moved in this pass!
+  // This prevents reopened or selection-scoped Pass 2 cleanups from overwriting earlier archived summaries.
+  const baseProps = sanitizeCustomProperties(sourceDoc.customProperties);
+  const existingSplitNums = Object.keys(baseProps)
+    .map((k) => /^SplitPart_(\d+)$/.exec(k))
+    .filter((m): m is RegExpExecArray => Boolean(m))
+    .map((m) => parseInt(m[1], 10))
+    .filter((n) => Number.isFinite(n) && n >= 1);
+  const hasExistingSplitPartKeys = existingSplitNums.length > 0;
+  const hasPriorSinglePartProps =
+    Object.prototype.hasOwnProperty.call(baseProps, 'PartName') ||
+    Object.prototype.hasOwnProperty.call(baseProps, 'SourceDrawing');
+  let nextSplitPartSeq = existingSplitNums.length > 0 ? Math.max(...existingSplitNums) + 1 : 1;
+
+  const extraProps: Record<string, string> = {};
+  const movePropParts = resolvedEnabled.filter(
+    (r) =>
+      r.textAction === 'move-to-property' &&
+      Object.keys(r.customProperties).length > 0 &&
+      r.matchedTexts.some(
+        (t) => t.kind !== 'attrib' && t.kind !== 'dimension' && !t.sourceInsertId && actuallyDeletedIds.has(t.sourceEntityId),
+      ),
+  );
+  // Block before deleting any source text if any part's raw properties were truncated (>16KB / >256 keys) during resolution!
+  for (const item of movePropParts) {
+    if (item.propertyLimitViolation) {
+      return {
+        deleteIds,
+        moveIds,
+        affectedTextCount: 0,
+        skippedLockedCount,
+        movedAny: false,
+        blockedByPropertyLimit: true,
+        propertyLimitReason: item.propertyLimitViolation,
+        mergedProps: sourceDoc.customProperties,
+      };
+    }
+  }
+  const hasConflictingExistingKey =
+    movePropParts.length === 1 &&
+    Object.keys(movePropParts[0].customProperties).some((k) =>
+      Object.prototype.hasOwnProperty.call(baseProps, k),
+    );
+  const useIndexedSplitKeys =
+    totalPartsInDoc > 1 ||
+    movePropParts.length > 1 ||
+    isScopedSelection ||
+    hasExistingSplitPartKeys ||
+    hasPriorSinglePartProps ||
+    hasConflictingExistingKey;
+  if (!useIndexedSplitKeys && movePropParts.length === 1) {
+    Object.assign(extraProps, movePropParts[0].customProperties);
+  } else if (movePropParts.length >= 1) {
+    const claimedKeys = new Set<string>(Object.keys(baseProps));
+    for (const item of movePropParts) {
+      // Never overwrite an already-occupied SplitPart_NN slot from an earlier cleanup pass; allocate the next free slot!
+      let candidateKey = `SplitPart_${String(item.part.index).padStart(2, '0')}`;
+      if (claimedKeys.has(candidateKey)) {
+        while (claimedKeys.has(`SplitPart_${String(nextSplitPartSeq).padStart(2, '0')}`)) {
+          nextSplitPartSeq++;
+        }
+        candidateKey = `SplitPart_${String(nextSplitPartSeq++).padStart(2, '0')}`;
+      }
+      claimedKeys.add(candidateKey);
+      const freeSummary =
+        item.freeFieldValue && item.freeFieldValue !== item.partName
+          ? item.freeFieldValue.replace(/\n/g, ' | ').trim()
+          : '';
+      // Preserve ALL effective configured values in `item.customProperties` — even if a user mapped a free/extra field
+      // onto a standard name like `Material={raw}`, `PartSize={raw}`, or `PartName={raw}`! Skip only unmodified derived metadata.
+      const defaultPartSize = `${Number(item.part.width.toFixed(2))} x ${Number(item.part.height.toFixed(2))} ${sourceDoc.settings.units}`;
+      const defaultSourceDrawing = sourceDoc.name.replace(/\n/g, ' | ').trim();
+      const emittedBasics = new Map<string, string>([
+        ['PartName', item.partName],
+        ['Material', item.material],
+        ['Thickness', item.thickness],
+        ['Quantity', String(item.quantity)],
+        ['SourceDrawing', defaultSourceDrawing],
+        ['PartSize', defaultPartSize],
+      ]);
+      const extraSummaryParts: string[] = [];
+      for (const [propKey, propVal] of Object.entries(item.customProperties)) {
+        const cleanVal = propVal.replace(/\n/g, ' | ').trim();
+        if (!cleanVal) continue;
+        const basicVal = emittedBasics.get(propKey);
+        if (basicVal !== undefined && cleanVal === basicVal) continue;
+        if (cleanVal === item.partName || (freeSummary && cleanVal === freeSummary)) continue;
+        extraSummaryParts.push(`${propKey}=${cleanVal}`);
+      }
+      const summary = [
+        item.partName,
+        item.material,
+        item.thickness,
+        `${item.quantity}x`,
+        freeSummary,
+        ...extraSummaryParts,
+      ]
+        .filter(Boolean)
+        .join(' · ');
+      if (summary) extraProps[candidateKey] = summary;
+    }
+  }
+
+  // Validate raw extra property keys AND 16KB value length BEFORE sanitizeCustomProperties truncates anything,
+  // so neither 257+ parts nor >16KB summaries ever silently lose archived text while deleting source annotations!
+  const validExtraEntries: Array<[string, string]> = [];
+  let valueExceedsLimit = false;
+  for (const [k, v] of Object.entries(extraProps)) {
+    if (k.trim().length > CUSTOM_PROPERTY_MAX_KEY_LEN || v.length > CUSTOM_PROPERTY_MAX_VALUE_LEN) {
+      valueExceedsLimit = true;
+      break;
+    }
+    const single = sanitizeCustomProperties({ [k]: v });
+    const sk = Object.keys(single)[0];
+    if (sk) validExtraEntries.push([sk, single[sk]]);
+  }
+
+  if (valueExceedsLimit) {
+    return {
+      deleteIds,
+      moveIds,
+      affectedTextCount: 0,
+      skippedLockedCount,
+      movedAny: false,
+      blockedByPropertyLimit: true,
+      propertyLimitReason: 'length',
+      mergedProps: sourceDoc.customProperties,
+    };
+  }
+
+  if (validExtraEntries.length === 0) {
+    return {
+      deleteIds,
+      moveIds,
+      affectedTextCount,
+      skippedLockedCount,
+      movedAny,
+      blockedByPropertyLimit: false,
+      mergedProps: sourceDoc.customProperties,
+    };
+  }
+
+  const combinedKeys = new Set<string>(Object.keys(baseProps));
+  for (const [k] of validExtraEntries) combinedKeys.add(k);
+
+  if (combinedKeys.size > CUSTOM_PROPERTY_MAX_COUNT) {
+    return {
+      deleteIds,
+      moveIds,
+      affectedTextCount: 0,
+      skippedLockedCount,
+      movedAny: false,
+      blockedByPropertyLimit: true,
+      propertyLimitReason: 'count',
+      mergedProps: sourceDoc.customProperties,
+    };
+  }
+
+  const mergedCandidate: Record<string, string> = { ...baseProps };
+  for (const [k, v] of validExtraEntries) mergedCandidate[k] = v;
+  const mergedProps = sanitizeCustomProperties(mergedCandidate);
+
+  return {
+    deleteIds,
+    moveIds,
+    affectedTextCount,
+    skippedLockedCount,
+    movedAny,
+    blockedByPropertyLimit: false,
+    mergedProps: Object.keys(mergedProps).length > 0 ? mergedProps : sourceDoc.customProperties,
+  };
+}
+
+/** Lightweight O(N) preview of active-drawing text cleanup targets without cloning the document. */
+export function countSplitCleanupTargets(
+  sourceDoc: CadDocument,
+  resolvedParts: readonly ResolvedSplitPartForExport[],
+  isScopedSelection = false,
+): {
+  affectedTextCount: number;
+  skippedLockedCount: number;
+  blockedByPropertyLimit: boolean;
+  propertyLimitReason?: 'count' | 'length';
+} {
+  const enabled = resolvedParts.filter((r) => r.enabled);
+  const plan = buildCleanupPlan(sourceDoc, enabled, resolvedParts.length, isScopedSelection);
+  return {
+    affectedTextCount: plan.affectedTextCount,
+    skippedLockedCount: plan.skippedLockedCount,
+    blockedByPropertyLimit: plan.blockedByPropertyLimit,
+    propertyLimitReason: plan.propertyLimitReason,
+  };
+}
+
+/**
+ * In-place cleanup of matched text entities on the source document:
+ * - Respects locked layers (never deletes or modifies entities on locked layers).
+ * - Never deletes or moves DIMENSION entities.
+ * - Preserves per-part custom property metadata on the source drawing ONLY for `textAction === 'move-to-property'`
+ *   and blocks text deletion if adding new properties would exceed `CUSTOM_PROPERTY_MAX_COUNT` (256) or 16 KB value limits.
+ */
+export function applySplitTextCleanupToDocument(
+  sourceDoc: CadDocument,
+  analysis: SplitAnalysisResult,
+  profile: SplitCustomerProfile,
+  edits?: Readonly<Record<string, SplitPartUserEdit>>,
+): {
+  doc: CadDocument;
+  affectedTextCount: number;
+  skippedLockedCount: number;
+  blockedByPropertyLimit?: boolean;
+  propertyLimitReason?: 'count' | 'length';
+} {
+  const resolvedAll = resolveSplitPartsForExport(sourceDoc, analysis, profile, edits);
+  const resolved = resolvedAll.filter((r) => r.enabled);
+  const plan = buildCleanupPlan(sourceDoc, resolved, resolvedAll.length, Boolean(analysis.scopedSelection));
+
+  if (plan.blockedByPropertyLimit) {
+    return {
+      doc: sourceDoc,
+      affectedTextCount: 0,
+      skippedLockedCount: plan.skippedLockedCount,
+      blockedByPropertyLimit: true,
+      propertyLimitReason: plan.propertyLimitReason,
+    };
+  }
+
+  if (plan.affectedTextCount === 0) {
+    return {
+      doc: sourceDoc,
+      affectedTextCount: 0,
+      skippedLockedCount: plan.skippedLockedCount,
+      blockedByPropertyLimit: false,
+    };
+  }
+
+  const targetLayer = profile.targetTextLayer.trim() || 'ETCH';
+  const nextEntities: CadEntity[] = [];
+  for (const ent of sourceDoc.entities) {
+    if (plan.deleteIds.has(ent.id)) {
+      if (isEntityLocked(ent, sourceDoc)) {
+        nextEntities.push(ent);
+      }
+      continue;
+    }
+    if (plan.moveIds.has(ent.id)) {
+      if (isEntityLocked(ent, sourceDoc)) {
+        nextEntities.push(ent);
+      } else {
+        nextEntities.push({ ...ent, layer: targetLayer });
+      }
+      continue;
+    }
+    nextEntities.push(ent);
+  }
+
+  let layers = sourceDoc.layers;
+  if (plan.movedAny && !layers.some((l) => l.name.toUpperCase() === targetLayer.toUpperCase())) {
+    layers = [
+      ...layers,
+      {
+        name: targetLayer,
+        color: '#fbbf24',
+        linetype: 'CONTINUOUS',
+        lineweight: 0.18,
+        visible: true,
+        frozen: false,
+        locked: false,
+        printable: true,
+        description: 'Split Part Engraving / Label Layer',
+      },
+    ];
+  }
+
+  return {
+    doc: {
+      ...sourceDoc,
+      layers,
+      entities: nextEntities,
+      customProperties: plan.mergedProps,
+      modifiedAt: new Date().toISOString(),
+    },
+    affectedTextCount: plan.affectedTextCount,
+    skippedLockedCount: plan.skippedLockedCount,
+    blockedByPropertyLimit: false,
+  };
+}
