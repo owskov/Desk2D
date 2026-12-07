@@ -226,7 +226,7 @@ function runBoolean(cmd: 'UNION' | 'SUBTRACT' | 'INTERSECT', doc: CadDocument, o
   const baseArea = polygonBooleanArea(loopEntities[0].loops);
   if (resultLoops.length === 0) {
     if (cmd === 'INTERSECT') {
-      return { nextState: null, logs: ['INTERSECT: The shapes do not overlap, so they have nothing in common. Nothing was changed.'] };
+      return { nextState: null, logs: ['INTERSECT: The shapes do not overlap, so they have nothing in common. Nothing was changed.'], selection: new Set() };
     }
     if (cmd === 'SUBTRACT') {
       return {
@@ -235,15 +235,18 @@ function runBoolean(cmd: 'UNION' | 'SUBTRACT' | 'INTERSECT', doc: CadDocument, o
           'SUBTRACT: Nothing would be left — the first shape you picked (the one to cut FROM) lies completely inside the shape(s) you are removing. ' +
             'Wrong order? Pick the big shape first, then the hole(s). Nothing was changed.',
         ],
+        // Clear the picks so the next Subtract starts fresh instead of re-running the same wrong order noun-first.
+        selection: new Set(),
       };
     }
-    return { nextState: null, logs: [`${cmd}: The result is empty. Nothing was changed.`] };
+    return { nextState: null, logs: [`${cmd}: The result is empty. Nothing was changed.`], selection: new Set() };
   }
   const resultArea = polygonBooleanArea(resultLoops);
   if (cmd === 'SUBTRACT' && Math.abs(resultArea - baseArea) <= Math.max(1e-6, baseArea * 1e-6)) {
     return {
       nextState: null,
       logs: ['SUBTRACT: The shape(s) to remove do not overlap the first shape, so nothing was cut away. Nothing was changed.'],
+      selection: new Set(),
     };
   }
   const rmIds = new Set(loopEntities.map((x) => x.entity.id));

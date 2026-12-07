@@ -133,6 +133,8 @@ describe('REGION & 2D booleans — verb-first, keep originals, clear messages', 
     expect(res.docPatch).toBeUndefined();
     expect(res.logs?.[0]).toMatch(/Nothing would be left/);
     expect(res.logs?.[0]).toMatch(/Wrong order\? Pick the big shape first, then the hole/);
+    // The picks are cleared, so pressing Subtract again starts verb-first instead of repeating the wrong order.
+    expect(res.selection?.size).toBe(0);
   });
 
   it('SUBTRACT with a cutter outside the base does not delete anything', () => {
