@@ -3007,9 +3007,9 @@ export const App: React.FC = () => {
       } else if (request.source === 'selection' && request.entityIds && request.entityIds.length > 0) {
         wdoc = createWBlockDocument(doc, { kind: 'selection', entityIds: new Set(request.entityIds), basePoint: base, name: request.fileName || `${doc.name}_part` });
       } else if (Math.abs(base.x) > 1e-9 || Math.abs(base.y) > 1e-9) {
-        // Whole drawing moved to the picked base point: Model Space is shifted, layouts (paper space) are kept as they are.
-        const moved = createWBlockDocument(doc, { kind: 'selection', entityIds: new Set(doc.entities.map((e) => e.id)), basePoint: base, name: request.fileName || doc.name });
-        wdoc = { ...moved, blocks: { ...doc.blocks, ...moved.blocks }, layouts: doc.layouts };
+        // Whole drawing moved to the picked base point: only Model Space is shifted — layers, styles, blocks
+        // and layouts (paper space) stay exactly as in the drawing.
+        wdoc = { ...doc, entities: doc.entities.map((e) => translateEntity(e, -base.x, -base.y)) };
       } else {
         wdoc = doc;
       }
@@ -3027,7 +3027,10 @@ export const App: React.FC = () => {
           ? ` — ${simplifiedCount > 0 ? `${simplifiedCount} written as plain geometry (${Object.entries(simplified).map(([t, n]) => `${n} ${t}`).join(', ')})` : ''}${simplifiedCount > 0 && skipped > 0 ? ', ' : ''}${skipped > 0 ? `${skipped} skipped` : ''}`
           : '';
       const layoutNote = request.source === 'drawing' && (wdoc.layouts?.length ?? 0) > 0 ? `, ${wdoc.layouts.length} layout(s)` : '';
-      const msg = `Saved "${fileBase}.dwg" (${wdoc.entities.length} objects${fieldNote}${gripNote}${layoutNote}, DWG R2000 format${lossNote}) to your Downloads folder.`;
+      // Layout viewports (MVIEW) are not written yet — say so instead of dropping them silently.
+      const vpCount = request.source === 'drawing' ? (wdoc.layouts ?? []).reduce((n, l) => n + (l.viewports?.length ?? 0), 0) : 0;
+      const vpNote = vpCount > 0 ? `; ${vpCount} layout viewport(s) not included — recreate them with MVIEW` : '';
+      const msg = `Saved "${fileBase}.dwg" (${wdoc.entities.length} objects${fieldNote}${gripNote}${layoutNote}, DWG R2000 format${lossNote}${vpNote}) to your Downloads folder.`;
       setFileNotice(msg);
       appendLogs([`WBLOCK: ${msg}`]);
     } catch (err) {

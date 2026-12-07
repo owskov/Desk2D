@@ -623,7 +623,7 @@ export const Ribbon: React.FC<RibbonProps> = React.memo((props) => {
                 )}
                 {feat('advanced_blocks_xref') && (
                   <div className="ribbon-col">
-                    <ToolBtn cmd="ATTDEF" label="Attributes" icon="TEXT" />
+                    <ToolBtn cmd="ATTDEF" label="Add Field" icon="TEXT" />
                     <ToolBtn cmd="ATTSYNC" label="Sync Fields" icon="TEXT" />
                     <ToolBtn cmd="DYNBLOCKEDITOR" label="Add Grips" icon="BLOCK" />
                   </div>

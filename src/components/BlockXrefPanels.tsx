@@ -83,7 +83,7 @@ export const AttributeValuesEditor: React.FC<AttributeValuesEditorProps> = ({
   if (rows.length === 0) {
     return (
       <p className="prop-hint" data-testid="attr-values-empty">
-        Block "{insert.blockName}" has no fields yet. Add one with <strong>Place Field on Canvas</strong> (Insert › Attributes).
+        Block "{insert.blockName}" has no fields yet. Add one with <strong>Place Field on Canvas</strong> (Insert › Add Field).
       </p>
     );
   }
@@ -263,7 +263,8 @@ export const AttributesPanel: React.FC<AttributesPanelProps> = ({
   const buildDef = (): Omit<BlockAttributeDef, 'position'> => ({
     tag: cleanTag,
     prompt: prompt.trim() || `Enter ${cleanTag}`,
-    defaultValue: defVal,
+    // Empty default shows "?" on the drawing so an unfilled field is still visible (same as chained fields).
+    defaultValue: defVal || '?',
     // 0 = use the text height of whichever block gets clicked.
     height: blkName || Number.isFinite(parsedHeight) ? height : 0,
     ...(align !== 'left' ? { align } : {}),
@@ -409,7 +410,7 @@ export const AttributesPanel: React.FC<AttributesPanelProps> = ({
             </label>
             <label>
               Default value
-              <input type="text" value={defVal} placeholder="e.g. A" data-testid="attdef-default" onKeyDown={submitOnEnter} onChange={(e) => setDefVal(e.target.value)} />
+              <input type="text" value={defVal} placeholder="?" data-testid="attdef-default" onKeyDown={submitOnEnter} onChange={(e) => setDefVal(e.target.value)} />
             </label>
             <label className="span-2">
               Prompt (question shown when filling in)
@@ -435,6 +436,12 @@ export const AttributesPanel: React.FC<AttributesPanelProps> = ({
           {tagExists && (
             <p className="prop-hint" style={{ color: 'var(--red)' }}>
               "{cleanTag}" already exists on {blkName}; placing it again moves it and updates its settings.
+            </p>
+          )}
+          {!blkName && !anyCopyPlaced && (
+            <p className="prop-hint" data-testid="attdef-no-copies-hint">
+              No block is placed {doc.activeSpace === 'model' ? 'in Model Space' : 'on this layout'} yet — choose a block in the list above, then
+              use "Insert a Copy" to place it.
             </p>
           )}
           {!refInsert && blk && (
@@ -598,7 +605,14 @@ export const DynamicGripsSection: React.FC<DynamicGripsSectionProps> = ({
                       const cur = d.blocks[blockName];
                       if (!cur) return d;
                       // Copies stretched by this grip go back to the block's own size (no hidden offsets left behind).
-                      const prop = p.kind === 'stretch' ? (p.axis === 'y' ? 'stretchY' : 'stretchX') : p.kind === 'rotate' ? 'extraRotation' : null;
+                      const prop =
+                        p.kind === 'stretch'
+                          ? p.axis === 'y' ? 'stretchY' : 'stretchX'
+                          : p.kind === 'rotate'
+                            ? 'extraRotation'
+                            : p.kind === 'flip'
+                              ? p.axis === 'y' ? 'flipY' : 'flipX'
+                              : null;
                       const reset = (e: CadEntity): CadEntity => {
                         if (!prop || e.type !== 'insert' || e.blockName !== blockName || !e.dynamicValues?.[prop]) return e;
                         const { [prop]: _drop, ...rest } = e.dynamicValues;
@@ -672,7 +686,24 @@ export const DynamicGripsSection: React.FC<DynamicGripsSectionProps> = ({
           A block has one {axis === 'y' ? 'up/down' : 'left/right'} stretch grip — placing this one replaces "{replacesStretch.name}".
         </p>
       )}
-      {!ref && <p className="prop-hint">Insert a copy of {blockName} first so you can click where the grip goes.</p>}
+      {!ref && (
+        <>
+          <p className="prop-hint">Insert a copy of {blockName} first so you can click where the grip goes.</p>
+          {onStartCommandState && (
+            <button
+              type="button"
+              className="btn-secondary"
+              data-testid="dyngrip-insert-copy-btn"
+              onClick={() => {
+                onStartCommandState(createPlaceBlockCommandState(blockName));
+                onClose();
+              }}
+            >
+              Insert a Copy of {blockName} →
+            </button>
+          )}
+        </>
+      )}
       <button
         type="button"
         className="btn-primary"
@@ -726,8 +757,14 @@ export interface AnonBlocksSectionProps {
 /** RENAMEANONBLOCKS with a preview list: the user sees each *U… block and names (or confirms) it. */
 export const AnonBlocksSection: React.FC<AnonBlocksSectionProps> = ({ doc, onCommitDoc, onLog, onClose }) => {
   const anon = useMemo(() => {
+    // Copies anywhere: Model Space, every layout, and inside other blocks (nested).
     const counts = new Map<string, number>();
-    for (const e of doc.entities) if (e.type === 'insert' && e.blockName.startsWith('*')) counts.set(e.blockName, (counts.get(e.blockName) ?? 0) + 1);
+    const count = (list: readonly CadEntity[]) => {
+      for (const e of list) if (e.type === 'insert' && e.blockName.startsWith('*')) counts.set(e.blockName, (counts.get(e.blockName) ?? 0) + 1);
+    };
+    count(doc.entities);
+    for (const l of doc.layouts ?? []) count(l.paperEntities ?? []);
+    for (const b of Object.values(doc.blocks)) count(b.entities);
     return Object.keys(doc.blocks)
       .filter((n) => n.startsWith('*'))
       .map((n) => ({ name: n, copies: counts.get(n) ?? 0 }));

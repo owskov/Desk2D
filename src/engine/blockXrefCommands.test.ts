@@ -18,6 +18,7 @@ import {
   createXrefFromDocument,
 } from '@core/index';
 import { handleCommandInput, handleCommandPoint, startCommand, computeCommandPreview, isObjectPickStep } from './commandRunner';
+import { paperSheetPlacement } from '@renderer/index';
 import { createAttDefPlaceState, createDynGripPlaceState, createWBlockSelectState, createXrefPlaceState } from './blockXrefCommands';
 
 /** Synthetic office drawing mirroring the review fixture: SKRIVEBORD with field PLADS, table 4 from an old block version. */
@@ -174,6 +175,23 @@ describe('advanced_blocks_xref — attributes without extra clicks', () => {
     const next = apply(paperDoc, res);
     expect(next.blocks.SKRIVEBORD.attDefs!.find((a) => a.tag === 'SHEET')!.position).toEqual({ x: 100, y: 100 });
     expect(next.layouts.find((l) => l.id === layout.id)!.paperEntities!.find((e) => e.id === 'tb')).toEqual(expect.objectContaining({ attributes: expect.objectContaining({ SHEET: '1' }) }));
+    // WBLOCK of the selected title block works on the layout too (block definitions are space-independent).
+    const wb = startCommand('WBLOCK', paperDoc, new Set(['tb']));
+    expect(wb.exportAction).toBe('wblock');
+    expect(wb.wblockRequest).toEqual(expect.objectContaining({ source: 'block', blockName: 'SKRIVEBORD' }));
+    // Without a block selected the layout explains what works instead of a bare refusal.
+    expect(startCommand('WBLOCK', paperDoc, new Set()).logs?.join(' ')).toMatch(/select one block, or switch to Model Space/);
+  });
+
+  it('the paper sheet mapping round-trips a click to paper millimetres', () => {
+    const { doc } = makeOffice();
+    const layout = doc.layouts[0];
+    const pl = paperSheetPlacement(1200, 800, layout, { panX: 30, panY: -20, zoom: 1.5 });
+    const mm = { x: 123.4, y: 56.7 };
+    const screen = { x: pl.sx + mm.x * pl.pxPerMm, y: pl.sy + pl.sheetH - mm.y * pl.pxPerMm };
+    expect((screen.x - pl.sx) / pl.pxPerMm).toBeCloseTo(mm.x, 9);
+    expect((pl.sy + pl.sheetH - screen.y) / pl.pxPerMm).toBeCloseTo(mm.y, 9);
+    expect(pl.sheetW / pl.pxPerMm).toBeCloseTo(pl.pw, 9);
   });
 });
 
@@ -208,9 +226,25 @@ describe('advanced_blocks_xref — dynamic grips placed with the mouse', () => {
     expect(f.blocks.SKRIVEBORD.dynamicParams![0].position).toEqual({ x: 1600, y: 400 });
   });
 
-  it('DYNBLOCKEDITOR opens Block Editor on the Dynamic Grips tab (not Desk2D Studio); with a copy selected it places a width grip right away', () => {
+  it('DYNBLOCKEDITOR verb-first: click the block (no dropdown); only an empty drawing opens Block Editor › Dynamic Grips', () => {
     const { doc } = makeOffice();
-    const res = startCommand('DYNBLOCKEDITOR', doc, new Set());
+    const verb = startCommand('DYNBLOCKEDITOR', doc, new Set());
+    expect(verb.openDialog).toBeUndefined();
+    expect(verb.nextState?.blockXref).toEqual(expect.objectContaining({ kind: 'dyngrip', blockName: '' }));
+    // Clicking empty canvas is refused with guidance; the preview stays empty there.
+    const miss = handleCommandPoint(verb.nextState!, { x: 1800, y: 400 }, doc, 1);
+    expect(miss.nextState).toBe(verb.nextState);
+    expect(miss.docPatch).toBeUndefined();
+    expect(computeCommandPreview(verb.nextState!, { x: 1800, y: 400 }, doc)?.entities ?? []).toHaveLength(0);
+    // Clicking on table 2's right edge puts the width grip on SKRIVEBORD at its own right edge.
+    expect((computeCommandPreview(verb.nextState!, { x: 3600, y: 400 }, doc)?.entities ?? []).length).toBeGreaterThan(0);
+    const hit = handleCommandPoint(verb.nextState!, { x: 3600, y: 400 }, doc, 1);
+    expect([...(hit.selection ?? [])]).toEqual(['t2']);
+    expect(apply(doc, hit).blocks.SKRIVEBORD.dynamicParams![0]).toEqual(
+      expect.objectContaining({ kind: 'stretch', axis: 'x', position: { x: 1600, y: 400 } }),
+    );
+    const empty = { ...doc, entities: [] };
+    const res = startCommand('DYNBLOCKEDITOR', empty, new Set());
     expect(res.openDialog).toBe('bedit');
     expect(res.dialogTab).toBe('dynamic');
     const direct = startCommand('DYNBLOCKEDITOR', doc, new Set(['t1']));
@@ -287,6 +321,9 @@ describe('advanced_blocks_xref — XREF placement, clip & bind', () => {
     const c1 = handleCommandPoint(picked.nextState!, { x: 100, y: -100 }, doc, 5);
     const clipped = apply(doc, handleCommandPoint(c1.nextState!, { x: 3000, y: 100 }, doc, 5));
     expect((clipped.entities.find((e) => e.id === xr.id) as XrefEntity).clipPolygon).toHaveLength(4);
+    // Noun-first with the image AND the Xref selected: XCLIP clips the Xref, IMAGECLIP the image.
+    expect(startCommand('XCLIP', doc, new Set(['img', xr.id])).nextState?.entityIds).toEqual([xr.id]);
+    expect(startCommand('IMAGECLIP', doc, new Set([xr.id, 'img'])).nextState?.entityIds).toEqual(['img']);
 
     const bind = startCommand('XBIND', doc, new Set());
     expect(bind.nextState?.mode).toBe('PICKOBJ');

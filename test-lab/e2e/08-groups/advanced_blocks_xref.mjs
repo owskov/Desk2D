@@ -51,6 +51,25 @@ function makeArchitectDxf() {
   return L.join('\n') + '\n';
 }
 
+/** Synthetic sheet: title block TB (no fields yet) placed on the layout (paper space, group 67 = 1). */
+function makeSheetDxf() {
+  const L = [];
+  const p = (c, v) => L.push(String(c), String(v));
+  const line = (x1, y1, x2, y2) => { p(0, 'LINE'); p(8, '0'); p(10, x1); p(20, y1); p(30, 0); p(11, x2); p(21, y2); p(31, 0); };
+  p(0, 'SECTION'); p(2, 'HEADER'); p(9, '$INSUNITS'); p(70, 4); p(0, 'ENDSEC');
+  p(0, 'SECTION'); p(2, 'BLOCKS');
+  p(0, 'BLOCK'); p(8, '0'); p(2, 'TB'); p(70, 0); p(10, 0); p(20, 0); p(30, 0); p(3, 'TB');
+  line(0, 0, 400, 0); line(400, 0, 400, 270); line(400, 270, 0, 270); line(0, 270, 0, 0);
+  p(0, 'TEXT'); p(8, '0'); p(10, 20); p(20, 20); p(30, 0); p(40, 5); p(1, 'TITLE');
+  p(0, 'ENDBLK'); p(8, '0');
+  p(0, 'ENDSEC');
+  p(0, 'SECTION'); p(2, 'ENTITIES');
+  line(0, 0, 1000, 0);
+  p(0, 'INSERT'); p(8, '0'); p(67, 1); p(2, 'TB'); p(10, 10); p(20, 10); p(30, 0);
+  p(0, 'ENDSEC'); p(0, 'EOF');
+  return L.join('\n') + '\n';
+}
+
 export default {
   id: 'advanced_blocks_xref',
   title: 'Block Editor, Attributes & XREFs — fields, grips, WBLOCK (DWG R2000), Xref attach/clip/bind',
@@ -121,9 +140,9 @@ export default {
       await openOffice();
 
       // 1. Ribbon reachability + verb-first with 0 selection (no dead ends, actionable messages).
-      await recordStep('Blocks & Xref Ribbon (0 selection)', 'Insert > Block Editor / Attributes / Sync Fields / Add Grips / Name Blocks / WBlock / Xrefs / Clip Xref', 'Verb-First (0 selection)', async () => {
+      await recordStep('Blocks & Xref Ribbon (0 selection)', 'Insert > Block Editor / Add Field / Sync Fields / Add Grips / Name Blocks / WBlock / Xrefs / Clip Xref', 'Verb-First (0 selection)', async () => {
         await clickRibbonTab(page, 'Insert');
-        const labels = ['Block Editor', 'Attributes', 'Sync Fields', 'Add Grips', 'Name Blocks', 'WBlock', 'Xrefs', 'Attach Xref', 'Clip Xref'];
+        const labels = ['Block Editor', 'Add Field', 'Sync Fields', 'Add Grips', 'Name Blocks', 'WBlock', 'Xrefs', 'Attach Xref', 'Clip Xref'];
         for (const l of labels) {
           const n = await page.locator('.cad-ribbon-strip .cad-tool-btn', { hasText: new RegExp(`^${l}$`, 'i') }).count();
           assert(n >= 1, `Ribbon button "${l}" must be visible on Insert (Preview ON)`);
@@ -131,9 +150,8 @@ export default {
         const opened = [];
         for (const [label, expectTitle] of [
           [/^Block Editor$/i, /Block Editor/i],
-          [/^Attributes$/i, /Block Attributes/i],
+          [/^Add Field$/i, /Block Attributes/i],
           [/^Sync Fields$/i, /Block Attributes/i],
-          [/^Add Grips$/i, /Block Editor/i],
           [/^WBlock$/i, /Save as New Drawing File/i],
           [/^Xrefs$/i, /Xref/i],
         ]) {
@@ -146,6 +164,15 @@ export default {
           await page.keyboard.press('Escape');
           await waitNoModal();
         }
+        // Add Grips (0 selection) goes straight to the canvas: click the block; chips switch type or open the full dialog.
+        await escAll();
+        await clickRibbonTool(page, /^Add Grips$/i);
+        await waitCmd('DYNBLOCKEDITOR');
+        assert((await page.locator('.modal-card').count()) === 0, 'Add Grips must not open a dialog when a block is on screen');
+        assert((await page.locator('.cli-opt-chip', { hasText: /More options/ }).count()) >= 1, 'Add Grips must offer "More options…" (full grip dialog)');
+        await page.keyboard.press('Escape');
+        await waitNoCmd();
+        opened.push('Add Grips → canvas');
         // ATTSYNC with an out-of-date copy lists it before changing anything.
         await clickRibbonTool(page, /^Sync Fields$/i);
         const syncText = await page.locator('[data-testid="attsync-section"]').innerText();
@@ -225,10 +252,10 @@ export default {
       });
 
       // 4. ATTDEF: field placed with the mouse on the clicked block, at the block text height; chained second field; Esc/Undo.
-      await recordStep('Add a field (ATTDEF)', 'Insert > Attributes > type name > Enter > click block', 'Canvas Placement (ghost + snap)', async () => {
+      await recordStep('Add a field (ATTDEF)', 'Insert > Add Field > type name > Enter > click block', 'Canvas Placement (ghost + snap)', async () => {
         await escAll();
         await page.keyboard.press('Escape');
-        await clickRibbonTool(page, /^Attributes$/i);
+        await clickRibbonTool(page, /^Add Field$/i);
         await page.waitForFunction(() => document.activeElement?.getAttribute('data-testid') === 'attdef-tag', null, { timeout: 3000 });
         await page.keyboard.type('REV');
         await page.keyboard.press('Tab');
@@ -259,7 +286,7 @@ export default {
         doc = await getActiveDoc(page);
         assert(!doc.blocks.SKRIVEBORD.attDefs.some((a) => a.tag === 'DATE') && doc.blocks.SKRIVEBORD.attDefs.some((a) => a.tag === 'REV'), 'One undo must remove only the last field');
         // Esc during placement adds nothing.
-        await clickRibbonTool(page, /^Attributes$/i);
+        await clickRibbonTool(page, /^Add Field$/i);
         await waitFor('cursor in the field name box', () => document.activeElement?.getAttribute('data-testid') === 'attdef-tag', null);
         await page.keyboard.type('TMP');
         await page.keyboard.press('Enter');
@@ -285,12 +312,15 @@ export default {
         await undo();
         doc = await getActiveDoc(page);
         assert(!(doc.blocks.SKRIVEBORD.dynamicParams ?? []).length, 'One undo must remove the grip');
-        // Verb-first: dialog > Place Grip on Block > click a copy (Depth via chip).
+        // Verb-first: Add Grips > click the block (no dialog, no dropdown); Depth via chip.
         await escAll();
         await page.keyboard.press('Escape');
         await clickRibbonTool(page, /^Add Grips$/i);
-        await page.locator('[data-testid="dyngrip-place-btn"]').click();
-        await waitNoModal();
+        await waitCmd('DYNBLOCKEDITOR');
+        assert((await page.locator('.modal-card').count()) === 0, 'Verb-first Add Grips must go straight to the canvas');
+        // Clicking empty canvas is refused (stays in the command, nothing added).
+        await clickWorld(1800, 400);
+        assert(!((await getActiveDoc(page)).blocks.SKRIVEBORD.dynamicParams ?? []).length, 'A click beside the block must not add a grip');
         await waitCmd('DYNBLOCKEDITOR');
         await page.locator('.cli-opt-chip', { hasText: /Depth/ }).first().click();
         await clickWorld(2800, 800);
@@ -298,7 +328,15 @@ export default {
         const depth = doc.blocks.SKRIVEBORD.dynamicParams?.[0];
         assert(depth?.kind === 'stretch' && depth.axis === 'y' && Math.abs(depth.position.y - 800) < 1, `Depth grip wrong: ${JSON.stringify(depth)}`);
         await undo();
-        return 'Width grip at x=1600 in 3 clicks (no dialog); verb-first Depth grip via chip; undo verified';
+        // "More options…" still opens the full grip dialog (name, field link, auto-wipeout).
+        await escAll();
+        await clickRibbonTool(page, /^Add Grips$/i);
+        await waitCmd('DYNBLOCKEDITOR');
+        await page.locator('.cli-opt-chip', { hasText: /More options/ }).first().click();
+        await page.locator('[data-testid="dyngrip-place-btn"]').waitFor({ state: 'visible', timeout: 5000 });
+        await page.keyboard.press('Escape');
+        await waitNoModal();
+        return 'Width grip at x=1600 in 3 clicks (no dialog); verb-first: Add Grips > Depth chip > click block (3 clicks, miss refused); More options opens dialog; undo verified';
       });
 
       // 6. Name unnamed blocks with a preview list.
@@ -511,6 +549,48 @@ export default {
           `The reopened WBLOCK file must keep the field PLADS (blocks: ${Object.keys(doc.blocks).join(',')}; ${fieldDefs.length} field/text objects)`,
         );
         return `Reopened SKRIVEBORD.dwg: ${lines.length} outline objects, field PLADS present`;
+      });
+
+      // 13. Title blocks live on layouts: ATTDEF + ATTEDIT clicks land on the paper sheet (not a pan).
+      await recordStep('Fields on a layout title block (ATTDEF / ATTEDIT in paper space)', 'Layout tab > Add Field > type name > Enter > click title block; ATTEDIT', 'Paper Space Canvas Placement', async () => {
+        await escAll();
+        const sheetPath = path.join(tmpDir, 'Sheet.dxf');
+        fs.writeFileSync(sheetPath, makeSheetDxf());
+        const tabsBefore = (await summary()).tabCount;
+        await page.setInputFiles('[data-testid="file-open-input"]', sheetPath);
+        await page.waitForFunction((n) => window.__DESK2D_TEST__.getStateSummary().tabCount > n, tabsBefore, { timeout: 10000 });
+        await waitRaf(page);
+        await page.locator('[data-testid^="space-tab-"]:not([data-testid="space-tab-model"])').first().click();
+        await page.waitForFunction(() => window.__DESK2D_TEST__.getStateSummary().activeSpace !== 'model', null, { timeout: 4000 });
+        let doc = await getActiveDoc(page);
+        const layout = doc.layouts.find((l) => l.id === doc.activeSpace);
+        assert(layout?.paperEntities?.some((e) => e.type === 'insert' && e.blockName === 'TB'), 'The title block must be on the layout');
+        await clickRibbonTool(page, /^Add Field$/i);
+        await page.waitForFunction(() => document.activeElement?.getAttribute('data-testid') === 'attdef-tag', null, { timeout: 4000 });
+        await page.keyboard.type('SHEET');
+        await page.keyboard.press('Enter');
+        await waitNoModal();
+        await waitCmd('ATTDEF');
+        await page.locator('[data-testid="paper-command-banner"]').waitFor({ state: 'visible', timeout: 4000 });
+        const box = await page.locator('canvas').first().boundingBox();
+        // The title block covers most of the sheet, so the sheet centre is on the block.
+        await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2 + 20);
+        await waitRaf(page);
+        doc = await getActiveDoc(page);
+        const def = (doc.blocks.TB.attDefs ?? []).find((a) => a.tag === 'SHEET');
+        assert(def, `A click on the paper title block must add the field (log: ${(await logText()).slice(-300)})`);
+        assert(def.position.x > 0 && def.position.x < 400 && def.position.y > 0 && def.position.y < 270, `Field must land inside the title block: ${JSON.stringify(def.position)}`);
+        assert(doc.activeSpace !== 'model', 'Placing the field must not leave the layout');
+        await submitCli(page, '');
+        await waitNoCmd();
+        // ATTEDIT on the layout: the title block is still selected after placing, so its values open directly.
+        assert((await summary()).selectionIds?.length === 1, 'The title block must stay selected after adding its field');
+        await submitCli(page, 'ATTEDIT');
+        await page.locator('.modal-card').waitFor({ state: 'visible', timeout: 4000 });
+        assert((await page.locator('.modal-card').innerText()).includes('SHEET'), 'ATTEDIT on the layout must show the title block field');
+        await page.keyboard.press('Escape');
+        await waitNoModal();
+        return 'Layout: Add Field > SHEET > Enter > click title block (field inside TB); ATTEDIT opens its values (noun-first)';
       });
 
       assert(guards.telemetry.pageErrors.length === 0 && guards.telemetry.consoleErrors.length === 0, `Console/page errors: ${JSON.stringify([...guards.telemetry.pageErrors, ...guards.telemetry.consoleErrors]).slice(0, 300)}`);

@@ -1226,7 +1226,7 @@ export async function runCadWorkflowsSuite({
         assert(doc.blocks['BRACKET_UX']?.description === 'Machined Mounting Bracket', 'BEDIT did not persist updated description');
 
         // ATTDEF: add BOM field PART_CODE = BRK-01, placed with the mouse ON the block; every copy gets it
-        await clickRibbonTool(page, /^Attributes$/i);
+        await clickRibbonTool(page, /^Add Field$/i);
         await page.waitForSelector('[data-testid="attdef-place-btn"]', { timeout: 4000 });
         await page.locator('[data-testid="attdef-tag"]').fill('PART_CODE');
         await page.locator('[data-testid="attdef-default"]').fill('BRK-01');

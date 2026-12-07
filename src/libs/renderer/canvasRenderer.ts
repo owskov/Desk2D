@@ -2692,6 +2692,33 @@ function drawDynamicInputHud(
 /**
  * Paper Space / Plot Layout WYSIWYG Preview Sheet!
  */
+/**
+ * Screen placement of a layout's paper sheet (the same math `renderPaperSpaceLayout` draws with),
+ * so the canvas can map a click on the sheet to paper millimetres.
+ */
+export function paperSheetPlacement(
+  width: number,
+  height: number,
+  layout: LayoutConfig,
+  paperView?: PaperViewTransform,
+): { sx: number; sy: number; sheetW: number; sheetH: number; pxPerMm: number; pw: number; ph: number } {
+  const basePaper = PAPER_SIZES_MM[layout.paperSize] ?? PAPER_SIZES_MM.A3;
+  const pw = layout.orientation === 'landscape' ? Math.max(basePaper.width, basePaper.height) : Math.min(basePaper.width, basePaper.height);
+  const ph = layout.orientation === 'landscape' ? Math.min(basePaper.width, basePaper.height) : Math.max(basePaper.width, basePaper.height);
+  // Reserve room at top for Paper Space banner so the sheet's top border is never obscured!
+  const topPad = 54;
+  const sidePad = 36;
+  const bottomPad = 24;
+  const basePxPerMm = Math.min((width - sidePad * 2) / pw, (height - topPad - bottomPad) / ph);
+  const viewZoom = paperView?.zoom ?? 1;
+  const pxPerMm = Math.max(0.2, basePxPerMm * viewZoom);
+  const sheetW = pw * pxPerMm;
+  const sheetH = ph * pxPerMm;
+  const sx = (width - sheetW) * 0.5 + (paperView?.panX ?? 0);
+  const sy = topPad + (height - topPad - bottomPad - sheetH) * 0.5 + (paperView?.panY ?? 0);
+  return { sx, sy, sheetW, sheetH, pxPerMm, pw, ph };
+}
+
 function renderPaperSpaceLayout(
   ctx: CanvasRenderingContext2D,
   width: number,
@@ -2704,21 +2731,7 @@ function renderPaperSpaceLayout(
   ctx.fillStyle = '#242933';
   ctx.fillRect(0, 0, width, height);
 
-  const basePaper = PAPER_SIZES_MM[layout.paperSize] ?? PAPER_SIZES_MM.A3;
-  const pw = layout.orientation === 'landscape' ? Math.max(basePaper.width, basePaper.height) : Math.min(basePaper.width, basePaper.height);
-  const ph = layout.orientation === 'landscape' ? Math.min(basePaper.width, basePaper.height) : Math.max(basePaper.width, basePaper.height);
-
-  // Reserve room at top for Paper Space banner so the sheet's top border is never obscured!
-  const topPad = 54;
-  const sidePad = 36;
-  const bottomPad = 24;
-  const basePxPerMm = Math.min((width - sidePad * 2) / pw, (height - topPad - bottomPad) / ph);
-  const viewZoom = paperView?.zoom ?? 1;
-  const pxPerMm = Math.max(0.2, basePxPerMm * viewZoom);
-  const sheetW = pw * pxPerMm;
-  const sheetH = ph * pxPerMm;
-  const sx = (width - sheetW) * 0.5 + (paperView?.panX ?? 0);
-  const sy = topPad + (height - topPad - bottomPad - sheetH) * 0.5 + (paperView?.panY ?? 0);
+  const { sx, sy, sheetW, sheetH, pxPerMm, pw, ph } = paperSheetPlacement(width, height, layout, paperView);
 
   // Sheet shadow & crisp white paper
   ctx.save();

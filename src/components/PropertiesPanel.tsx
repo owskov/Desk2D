@@ -353,7 +353,7 @@ export const PropertiesPanel: React.FC<PropertiesPanelProps> = React.memo(({
                   />
                 </div>
               )}
-              {single && single.type === 'insert' && doc.blocks[single.blockName]?.dynamicParams && (
+              {single && single.type === 'insert' && (doc.blocks[single.blockName]?.dynamicParams?.length ?? 0) > 0 && (
                 <fieldset disabled={singleLocked} className="prop-section" style={{ marginTop: 6, border: 'none', padding: 0 }}>
                   <div className="prop-section-title">Dynamic Block</div>
                   {doc.blocks[single.blockName].dynamicParams!.map((param) => {
@@ -478,6 +478,11 @@ export const PropertiesPanel: React.FC<PropertiesPanelProps> = React.memo(({
                       else onUpdateEntities((e) => (e.type === 'insert' && e.blockName === name ? syncInsertAttributes(e, blk) : e));
                     }}
                   />
+                  {onAddBlockField && (
+                    <button type="button" className="mini-btn" data-testid="props-add-another-field-btn" style={{ marginTop: 4 }} onClick={onAddBlockField}>
+                      + Add Field…
+                    </button>
+                  )}
                 </fieldset>
               )}
               {single && (

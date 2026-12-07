@@ -237,7 +237,9 @@ export function createDynGripPlaceState(
     name: 'DYNBLOCKEDITOR',
     step: 0,
     mode: 'PLACE',
-    prompt: `DYNBLOCKEDITOR: Click on the block to place the ${what} (Esc = cancel):`,
+    prompt: blockName
+      ? `DYNBLOCKEDITOR: Click on the block to place the ${what} (Esc = cancel):`
+      : `DYNBLOCKEDITOR: Click on the block that should get a ${what} — where you click is where the grip goes (Esc = cancel):`,
     options: GRIP_OPTIONS,
     points: [],
     blockXref: { kind: 'dyngrip', blockName, ...(insertId ? { insertId } : {}), param, ...(linkTag ? { linkTag } : {}) },
@@ -299,7 +301,10 @@ export function tryStartBlockXrefCommand(
     }
     case 'XCLIP':
     case 'IMAGECLIP': {
-      const target = doc.entities.find((e) => selectedIds.has(e.id) && isXrefOrImage(e));
+      // Prefer what the command is named after (an Xref for XCLIP, an image for IMAGECLIP) when both are selected.
+      const want = cmd === 'IMAGECLIP' ? 'image' : 'xref';
+      const target =
+        doc.entities.find((e) => selectedIds.has(e.id) && e.type === want) ?? doc.entities.find((e) => selectedIds.has(e.id) && isXrefOrImage(e));
       if (target) return startClip(cmd as 'XCLIP' | 'IMAGECLIP', target);
       if (!doc.entities.some(isXrefOrImage)) {
         return { nextState: null, logs: [`${cmd}: There is no Xref or image in this drawing — attach one first (XATTACH / IMAGEATTACH).`] };
@@ -315,10 +320,8 @@ export function tryStartBlockXrefCommand(
       return { nextState: pickState('XBIND') };
     }
     case 'WBLOCK': {
-      if (doc.activeSpace !== 'model') {
-        return { nextState: null, logs: ['WBLOCK: Switch to Model Space first.'] };
-      }
-      const selected = doc.entities.filter((e) => selectedIds.has(e.id));
+      const selected = spaceEntities(doc).filter((e) => selectedIds.has(e.id));
+      // One block copy selected → save that block's definition (works on a layout too: the definition is space-independent).
       if (selected.length === 1 && selected[0].type === 'insert') {
         const blockName = selected[0].blockName;
         return {
@@ -326,6 +329,9 @@ export function tryStartBlockXrefCommand(
           exportAction: 'wblock',
           wblockRequest: { source: 'block', blockName, fileName: blockName },
         };
+      }
+      if (doc.activeSpace !== 'model') {
+        return { nextState: null, logs: ['WBLOCK: On a layout only a selected block can be saved — select one block, or switch to Model Space for objects or the whole drawing.'] };
       }
       if (selected.length > 0) {
         return { nextState: wblockBaseState({ source: 'selection', entityIds: selected.map((e) => e.id) }, selected.length) };
@@ -337,6 +343,11 @@ export function tryStartBlockXrefCommand(
       const sel = doc.entities.filter((e) => selectedIds.has(e.id));
       if (sel.length === 1 && sel[0].type === 'insert' && Object.prototype.hasOwnProperty.call(doc.blocks, sel[0].blockName)) {
         const st = createDynGripPlaceState(sel[0].blockName, sel[0].id, GRIP_PRESETS.SX);
+        return { nextState: st, logs: [st.prompt] };
+      }
+      // Verb-first: if any named block copy is on screen, just click the block (no dropdown first).
+      if (spaceEntities(doc).some((e) => e.type === 'insert' && !e.blockName.startsWith('*') && Object.prototype.hasOwnProperty.call(doc.blocks, e.blockName))) {
+        const st = createDynGripPlaceState('', undefined, GRIP_PRESETS.SX);
         return { nextState: st, logs: [st.prompt] };
       }
       return { nextState: null, openDialog: 'bedit', dialogTab: 'dynamic', logs: ['DYNBLOCKEDITOR: Opened Block Editor › Dynamic Grips.'] };
@@ -426,11 +437,21 @@ export function tryHandleBlockXrefPoint(
       };
     }
     case 'dyngrip': {
-      const blk = Object.prototype.hasOwnProperty.call(doc.blocks, payload.blockName) ? doc.blocks[payload.blockName] : undefined;
-      if (blk && !payload.insertId && !copyUnder(doc, payload.blockName, pt)) {
-        return { nextState: state, logs: [`DYNBLOCKEDITOR: Click on a copy of "${payload.blockName}" — that copy is used to position the grip.`] };
+      // blockName '' = "the block I click" (verb-first): the clicked copy decides which block gets the grip.
+      const clicked = insertUnder(doc, pt, payload.blockName || undefined);
+      if (!clicked || clicked.blockName.startsWith('*')) {
+        return {
+          nextState: state,
+          logs: [
+            payload.blockName
+              ? `DYNBLOCKEDITOR: Click on a copy of "${payload.blockName}" — the grip goes where you click on the block.`
+              : 'DYNBLOCKEDITOR: Click on the block that should get the grip.',
+          ],
+        };
       }
-      const ref = resolveRefInsert(doc, payload.blockName, payload.insertId, pt);
+      const gripBlockName = clicked.blockName;
+      const blk = Object.prototype.hasOwnProperty.call(doc.blocks, gripBlockName) ? doc.blocks[gripBlockName] : undefined;
+      const ref = resolveRefInsert(doc, gripBlockName, payload.insertId, pt);
       if (!blk || !ref) return { nextState: null, logs: ['DYNBLOCKEDITOR: The block (or its copy) no longer exists.'] };
       const local = unstretchLocal(worldToBlockLocal(ref, blk, pt), blk, ref);
       const position = { x: round4(local.x), y: round4(local.y) };
@@ -448,7 +469,7 @@ export function tryHandleBlockXrefPoint(
         payload.linkTag && payload.param.kind !== 'flip'
           ? { tag: payload.linkTag, prop: prop as 'stretchX' | 'stretchY' | 'extraRotation' | 'visibilityState', ...(baseValue !== undefined ? { baseValue } : {}) }
           : undefined;
-      const blockName = payload.blockName;
+      const blockName = gripBlockName;
       const param = { ...payload.param, position };
       const replaced = sameAxisStretch(blk.dynamicParams, payload.param);
       return {
@@ -626,8 +647,10 @@ export function tryComputeBlockXrefPreview(
       };
     }
     case 'dyngrip': {
-      const blk = Object.prototype.hasOwnProperty.call(doc.blocks, payload.blockName) ? doc.blocks[payload.blockName] : undefined;
-      const ref = resolveRefInsert(doc, payload.blockName, payload.insertId, cursor);
+      const name = payload.blockName || insertUnder(doc, cursor)?.blockName || '';
+      if (!name || name.startsWith('*')) return { entities: [], rubberBands: [] };
+      const blk = Object.prototype.hasOwnProperty.call(doc.blocks, name) ? doc.blocks[name] : undefined;
+      const ref = resolveRefInsert(doc, name, payload.insertId, cursor);
       if (!blk || !ref) return { entities: [], rubberBands: [] };
       return computeGripPreview(doc, blk, ref, payload.param, cursor);
     }
@@ -721,11 +744,6 @@ function computeGripPreview(
     rubberBands.push({ p1: cursor, p2: { x: cursor.x + (b.x - a.x), y: cursor.y + (b.y - a.y) }, color: '#f59e0b' });
   }
   return { entities, rubberBands };
-}
-
-/** Whether a visible copy of `blockName` (in the active space) contains `at`. */
-function copyUnder(doc: CadDocument, blockName: string, at: Point2D): boolean {
-  return Boolean(insertUnder(doc, at, blockName));
 }
 
 /** Smallest visible block copy (optionally of `blockName`) whose extents contain `at`, in the active space. */

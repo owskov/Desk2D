@@ -49,6 +49,7 @@ import {
   getCachedConstraintBadges,
   LassoMode,
   PaperViewTransform,
+  paperSheetPlacement,
   renderCadOverlay,
   renderCadScene,
   screenToWorld,
@@ -1312,6 +1313,11 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
     }
   };
 
+  const paperPickCommand =
+    doc.activeSpace !== 'model' &&
+    !!activeCommand &&
+    ((activeCommand.name === 'ATTEDIT' && activeCommand.blockXref?.kind === 'pick') || activeCommand.blockXref?.kind === 'attdef');
+
   const handleMouseDown = (e: React.MouseEvent) => {
     setContextMenu(null);
     setOsnapMenu(null);
@@ -1326,6 +1332,16 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
       if (e.button === 0 && activeCommand?.name === 'ZOOM') {
         onCommandPoint(sp, 1);
         return;
+      }
+      // Block fields on a layout (title blocks live here): ATTEDIT picks and ATTDEF placement get the
+      // click mapped to paper millimetres instead of starting a pan.
+      if (e.button === 0 && paperPickCommand) {
+        const layout = doc.layouts?.find((l) => l.id === doc.activeSpace);
+        if (layout) {
+          const pl = paperSheetPlacement(size.width, size.height, layout, paperView);
+          onCommandPoint({ x: (sp.x - pl.sx) / pl.pxPerMm, y: (pl.sy + pl.sheetH - sp.y) / pl.pxPerMm }, 6 / pl.pxPerMm);
+          return;
+        }
       }
       if (e.button === 1 || e.button === 0) {
         paperPanState.current = { startScreen: sp, startPanX: paperView.panX, startPanY: paperView.panY };
@@ -2102,7 +2118,16 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
           </div>
         )}
 
-        {doc.activeSpace !== 'model' && (
+        {paperPickCommand && activeCommand && (
+          <div className="canvas-command-banner" data-testid="paper-command-banner">
+            <span className="cmd-badge">{activeCommand.name}</span>
+            <span>{stripLeadingCommandName(activeCommand.name, activeCommand.prompt)}</span>
+            <button type="button" className="cmd-cancel-x" onClick={onCancelCommand} title="Cancel (Esc)">
+              ✕
+            </button>
+          </div>
+        )}
+        {doc.activeSpace !== 'model' && !paperPickCommand && (
           <div className="canvas-command-banner paper-banner">
             <span>Paper Space Layout ({Math.round(paperView.zoom * 100)}%) — Drag to Pan · Scroll to Zoom</span>
             {(paperView.zoom !== 1 || paperView.panX !== 0 || paperView.panY !== 0) && (
