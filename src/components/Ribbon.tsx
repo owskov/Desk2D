@@ -183,6 +183,70 @@ const ToolBtn: React.FC<{
   );
 });
 
+/**
+ * Panel slide-out (AutoCAD-style "Draw ▾"): the group title becomes a button that drops a small
+ * labelled tool list below the ribbon. Costs no ribbon width, so the 1280 px layout gate still holds.
+ * Fixed positioning escapes the strip's overflow clipping; closes on pick, outside click or Escape.
+ */
+const RibbonSlideOut: React.FC<{ title: string; testId: string; hint: string; children: React.ReactNode }> = ({
+  title,
+  testId,
+  hint,
+  children,
+}) => {
+  const [anchor, setAnchor] = useState<DOMRect | null>(null);
+  const btnRef = useRef<HTMLButtonElement>(null);
+  const popRef = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (!anchor) return;
+    const onDown = (e: PointerEvent) => {
+      const t = e.target as Node;
+      if (popRef.current?.contains(t) || btnRef.current?.contains(t)) return;
+      setAnchor(null);
+    };
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setAnchor(null);
+    };
+    window.addEventListener('pointerdown', onDown, true);
+    window.addEventListener('keydown', onKey, true);
+    return () => {
+      window.removeEventListener('pointerdown', onDown, true);
+      window.removeEventListener('keydown', onKey, true);
+    };
+  }, [anchor]);
+  return (
+    <>
+      <button
+        ref={btnRef}
+        type="button"
+        className="ribbon-group-title ribbon-group-expander"
+        data-testid={testId}
+        aria-expanded={anchor ? 'true' : 'false'}
+        aria-haspopup="true"
+        title={hint}
+        onClick={() => setAnchor(anchor ? null : (btnRef.current?.getBoundingClientRect() ?? null))}
+      >
+        {title} ▾
+      </button>
+      {anchor && (
+        <div
+          ref={popRef}
+          className="ribbon-slideout"
+          role="group"
+          aria-label={hint}
+          data-testid={`${testId}-panel`}
+          style={{ left: Math.max(4, anchor.left + anchor.width / 2 - 70), top: anchor.bottom + 4 }}
+          onClick={(e) => {
+            if ((e.target as HTMLElement).closest('.cad-tool-btn')) setAnchor(null);
+          }}
+        >
+          {children}
+        </div>
+      )}
+    </>
+  );
+};
+
 interface RibbonProps {
   doc: CadDocument;
   activeCommand: string | null;
@@ -505,7 +569,17 @@ export const Ribbon: React.FC<RibbonProps> = React.memo((props) => {
                   <ToolBtn cmd="WIPEOUT" label="Wipeout" icon="RECTANG" />
                 </div>
               </div>
-              <div className="ribbon-group-title">Draw</div>
+              {feat('regions_boolean_curves') ? (
+                <RibbonSlideOut title="Draw" testId="ribbon-draw-more" hint="More curves: Freehand, CV Spline, Ellip Arc, Blend, Spiral">
+                  <ToolBtn cmd="SKETCH" label="Freehand" icon="SPLINE" title="Freehand sketch: hold the mouse button and drag; the stroke is smoothed into a polyline (SKETCH)" />
+                  <ToolBtn cmd="SPLINECV" label="CV Spline" icon="SPLINE" title="Control-point spline: the curve is pulled towards the points but does not pass through them — unlike Spline, which passes through every point (SPLINECV)" />
+                  <ToolBtn cmd="ELLIPSEARC" label="Ellip Arc" icon="ELLIPSE" title="Elliptical arc: part of an ellipse — centre, axes, then start and end (ELLIPSEARC)" />
+                  <ToolBtn cmd="BLEND" label="Blend" icon="SPLINE" title="Blend: smooth curve that joins the ends of two open curves without a kink (BLEND)" />
+                  <ToolBtn cmd="HELIX" label="Spiral" icon="ARC" title="Flat 2D spiral: centre, inner and outer radius; choose turns and direction (HELIX / SPIRAL)" />
+                </RibbonSlideOut>
+              ) : (
+                <div className="ribbon-group-title">Draw</div>
+              )}
             </div>
 
             <div className="ribbon-group">
@@ -658,23 +732,23 @@ export const Ribbon: React.FC<RibbonProps> = React.memo((props) => {
                 <ToolBtn cmd="HATCH" label="Hatch" large />
                 {feat('regions_boolean_curves') && (
                   <>
-                    <ToolBtn cmd="GRADIENT" label="Gradient" icon="HATCH" large />
-                    <ToolBtn cmd="REGION" label="Region" icon="RECTANG" large />
+                    <ToolBtn cmd="GRADIENT" label="Gradient" icon="HATCH" large title="Gradient fill: click inside an area; same area detection and settings dialog as Hatch (GRADIENT)" />
+                    <ToolBtn cmd="SUPERHATCH" label="SuperHatch" icon="HATCH" large title="SuperHatch: fill an area with items — tiles, paving, plants or your own geometry — and get a count (SUPERHATCH)" />
+                    <ToolBtn cmd="REGION" label="Region" icon="RECTANG" large title="Region: turn closed shapes into filled areas you can combine and measure (REGION)" />
                     <div className="ribbon-col">
-                      <ToolBtn cmd="UNION" label="Union" icon="JOIN" />
-                      <ToolBtn cmd="SUBTRACT" label="Subtract" icon="TRIM" />
-                      <ToolBtn cmd="INTERSECT" label="Intersect" icon="FILLET" />
+                      <ToolBtn cmd="UNION" label="Union" icon="JOIN" title="Union: combine closed shapes into one region (UNION)" />
+                      <ToolBtn cmd="SUBTRACT" label="Subtract" icon="TRIM" title="Subtract: pick the shape to cut FROM first, then the hole(s) (SUBTRACT)" />
+                      <ToolBtn cmd="INTERSECT" label="Intersect" icon="FILLET" title="Intersect: keep only the overlap of closed shapes (INTERSECT)" />
                     </div>
                   </>
                 )}
                 <div className="ribbon-col">
                   <ToolBtn cmd="BOUNDARY" label="Boundary" icon="RECTANG" />
-                  {feat('regions_boolean_curves') && <ToolBtn cmd="HELIX" label="2D Helix" icon="ARC" />}
                   <ToolBtn cmd="REVCLOUD" label="RevCloud" />
                 </div>
               </div>
               <div className="ribbon-group-title">
-                {feat('regions_boolean_curves') ? 'Fills, Regions & Curves' : 'Fills & Boundaries'}
+                {feat('regions_boolean_curves') ? 'Fills & Regions' : 'Fills & Boundaries'}
               </div>
             </div>
             <div className="ribbon-group">
@@ -1047,31 +1121,10 @@ export const Ribbon: React.FC<RibbonProps> = React.memo((props) => {
                 <div className="ribbon-group-title">Automation, Compare & Data</div>
               </div>
             )}
-            {feat('regions_boolean_curves') && (
+            {feat('automation_scripting') && (
               <div className="ribbon-group">
                 <div className="ribbon-group-body">
-                  {feat('regions_boolean_curves') && (
-                    <>
-                      <ToolBtn cmd="BLEND" label="Blend" icon="SPLINE" large />
-                      <ToolBtn cmd="SPLINECV" label="CV Spline" icon="SPLINE" large />
-                      <ToolBtn cmd="ELLIPSEARC" label="Ellip Arc" icon="ELLIPSE" large />
-                    </>
-                  )}
-                </div>
-                <div className="ribbon-group-title">Advanced Edit & Select</div>
-              </div>
-            )}
-            {(feat('regions_boolean_curves') || feat('automation_scripting')) && (
-              <div className="ribbon-group">
-                <div className="ribbon-group-body">
-                  {feat('regions_boolean_curves') && (
-                    <div className="ribbon-col">
-                      <ToolBtn cmd="SUPERHATCH" label="SuperHatch" icon="HATCH" />
-                    </div>
-                  )}
-                  {feat('automation_scripting') && (
-                    <ToolBtn cmd="ALIASEDIT" label="Aliases" icon="UNITS" large onClick={() => props.onOpenDialog('aliases')} />
-                  )}
+                  <ToolBtn cmd="ALIASEDIT" label="Aliases" icon="UNITS" large onClick={() => props.onOpenDialog('aliases')} />
                 </div>
                 <div className="ribbon-group-title">Power Tools & Aliases</div>
               </div>

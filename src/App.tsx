@@ -196,10 +196,18 @@ import {
   DRAFTING_TOGGLE_COMMANDS,
   handleCommandInput,
   handleCommandPoint,
+  handleCommandStroke,
   startCommand,
   syncCommandStateWithDoc,
 } from './engine/commandRunner';
-import { DIRECT_DIM_CONSTRAINT_NAMES, DIRECT_GEOM_CONSTRAINT_NAMES } from './engine/v3Commands';
+import {
+  applySuperHatchFill,
+  createSuperHatchFillState,
+  createSuperHatchItemPickState,
+  DIRECT_DIM_CONSTRAINT_NAMES,
+  DIRECT_GEOM_CONSTRAINT_NAMES,
+  refreshGradientState,
+} from './engine/v3Commands';
 import { annotationLayerFor, cancelPlaceEntities, createVerbFirstPickState, PLACE_ENTITIES_CMD } from './engine/annotatePlacement';
 import { clearDialogDraft } from './components/dialogDrafts';
 import { createPlaceEntitiesState, sheetCommandCancelResult, SHEET_PAPER_SPACE_SAFE_COMMANDS } from './engine/sheetCommands';
@@ -878,6 +886,13 @@ export const App: React.FC = () => {
   const safeIdx = Math.min(activeTabIdx, tabs.length - 1);
   const currentTab = tabs[safeIdx];
   const doc = currentTab.doc;
+  // GRADIENT running while the Hatch & Gradient dialog changes colours/style: keep its prompt in step.
+  useEffect(() => {
+    if (activeCommand?.name !== 'GRADIENT') return;
+    const next = refreshGradientState(activeCommand, doc);
+    if (next !== activeCommand) setActiveCommand(next);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [currentTab.tabId, doc.settings.gradientStyle, doc.settings.gradientColor1, doc.settings.gradientColor2]);
   const selectedIds = currentTab.selectedIds;
 
   const getTabMutationBlockReason = useCallback((tab: DocTabState): string | null => {
@@ -4234,6 +4249,16 @@ export const App: React.FC = () => {
     [activeCommand, doc, applyActionResult],
   );
 
+  // Freehand drag strokes (SKETCH): world points + world units per screen pixel.
+  const handleCanvasStroke = useCallback(
+    (strokePts: Point2D[], pixelSize: number) => {
+      if (!activeCommand) return;
+      const res = handleCommandStroke(activeCommand, strokePts, doc, pixelSize);
+      if (res) applyActionResult(res);
+    },
+    [activeCommand, doc, applyActionResult],
+  );
+
   const handleCancel = useCallback(() => {
     setCancelToken((n) => n + 1);
     clearCliHint();
@@ -6198,6 +6223,7 @@ export const App: React.FC = () => {
           onSelectChange={setSelectedIds}
           onCommandPoint={handleCanvasPoint}
           onPowerTrim={handlePowerTrim}
+          onCommandStroke={handleCanvasStroke}
           onCommandInput={handleCliSubmit}
           onFinishOrRepeat={() => handleCliSubmit('')}
           onCancelCommand={handleCancel}
@@ -6688,6 +6714,39 @@ export const App: React.FC = () => {
         onStartPlaceSymbol={handleStartPlaceSymbol}
         onStartPlaceEntities={handleStartPlaceEntities}
         onStartSectionStylePick={handleStartSectionStylePick}
+        onStartSuperHatchFill={(opts, pending) => {
+          setDialog(null);
+          setDialogTab(undefined);
+          const st = createSuperHatchFillState(doc, opts, pending);
+          setActiveCommand(st);
+          appendLogs([st.prompt]);
+        }}
+        onStartSuperHatchPickItem={() => {
+          setDialog(null);
+          setDialogTab(undefined);
+          const st = createSuperHatchItemPickState();
+          setActiveCommand(st);
+          appendLogs([st.prompt]);
+        }}
+        onSuperHatchFillSelected={(opts, pending, areas) => {
+          setDialog(null);
+          setDialogTab(undefined);
+          const patches: ((d: CadDocument) => CadDocument)[] = [];
+          const logs: string[] = [];
+          let work = doc;
+          // One fill per area (outer shape + the selected shapes inside it as holes), as counted in the dialog.
+          for (const loops of areas) {
+            const res = applySuperHatchFill(work, loops, opts, pending);
+            logs.push(...(res.logs ?? []));
+            if (res.docPatch) {
+              patches.push(res.docPatch);
+              work = res.docPatch(work);
+            }
+          }
+          if (patches.length > 0) commitDocChange((d) => patches.reduce((acc, patch) => patch(acc), d), true);
+          setSelectedIds(new Set());
+          appendLogs(logs);
+        }}
         onStartConstrainPick={(spec: InteractiveConstraintPickSpec, preselectedIds?: readonly string[]) => {
           if (doc.activeSpace !== 'model') {
             appendLogs(['CONSTRAINT: Switch to Model Space before applying 2D constraints.']);
