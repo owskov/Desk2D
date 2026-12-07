@@ -2219,5 +2219,19 @@ describe('Split Parts Studio Engine (SPLITPARTS)', () => {
     expect(pass2.affectedTextCount).toBe(1);
     expect(pass2.doc.customProperties?.PartInfo).toContain('FIRST ARCHIVE');
     expect(pass2.doc.customProperties?.SplitPart_01).toContain('SECOND ARCHIVE');
+
+    // 5. Suite 08 L3 catch: Wide label starting under Part 1 whose tail grazes smaller Part 2 ties on bbox distance
+    //    and MUST stay attached to Part 1 (closest to insertion origin/anchor), never stolen by smaller Part 2!
+    const wideTieDoc = createBlankDocument('WideTextTieBreak', 'mm');
+    const wtP1 = addRect(wideTieDoc, 0, 0, 120, 80);
+    const wtP2 = addRect(wideTieDoc, 220, 0, 80, 60);
+    addText(wideTieDoc, 5, -18, 'Pos 101 - S355 8mm - 4 stk - Bukkes', '0', 10);
+    addText(wideTieDoc, 225, -18, 'Pos 102 - AISI 304 3mm - 2 pcs', '0', 10);
+    const wtRes = analyzeSplitParts(wideTieDoc, profile);
+    expect(wtRes.parts.length).toBe(2);
+    const wtPart1 = wtRes.parts.find((p) => p.entityIds.includes(wtP1))!;
+    const wtPart2 = wtRes.parts.find((p) => p.entityIds.includes(wtP2))!;
+    expect(wtPart1.parsed.partName).toBe('101');
+    expect(wtPart2.parsed.partName).toBe('102');
   });
 });

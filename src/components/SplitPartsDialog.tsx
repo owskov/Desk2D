@@ -213,6 +213,7 @@ export const SplitPartsDialog: React.FC<SplitPartsDialogProps> = ({
   const [activeTab, setActiveTab] = useState<StudioTab>('parts');
   const [overrides, setOverrides] = useState<SplitManualOverrides>({});
   const [partEdits, setPartEdits] = useState<Record<string, SplitPartUserEdit>>({});
+  const [autoFrozenOnly, setAutoFrozenOnly] = useState(false);
   const [selectedPartIds, setSelectedPartIds] = useState<Set<string>>(new Set());
   const [expandedPartId, setExpandedPartId] = useState<string | null>(null);
   const [reassigningTextId, setReassigningTextId] = useState<string | null>(null);
@@ -268,12 +269,13 @@ export const SplitPartsDialog: React.FC<SplitPartsDialogProps> = ({
   }, [profile, selectedPreset]);
 
   const hasUnsavedOverrides = useMemo(() => {
+    if (autoFrozenOnly) return false;
     const hasMerges = (overrides.mergedGroups?.length ?? 0) > 0;
     const hasTextAssigns = Object.keys(overrides.textAssignments ?? {}).length > 0;
     const hasFrameOv = Object.keys(overrides.frameIgnoreOverrides ?? {}).length > 0;
     const hasEdits = Object.keys(partEdits).length > 0;
     return hasMerges || hasTextAssigns || hasFrameOv || hasEdits;
-  }, [overrides, partEdits]);
+  }, [autoFrozenOnly, overrides, partEdits]);
 
   const requestClose = useCallback(
     (force = false) => {
@@ -291,6 +293,7 @@ export const SplitPartsDialog: React.FC<SplitPartsDialogProps> = ({
     setActiveSourceId(nextId);
     setOverrides({});
     setPartEdits({});
+    setAutoFrozenOnly(false);
     setSelectedPartIds(new Set());
     setExpandedPartId(null);
     setReassigningTextId(null);
@@ -498,6 +501,7 @@ export const SplitPartsDialog: React.FC<SplitPartsDialogProps> = ({
 
   const updatePartEdit = useCallback((partId: string, patch: Partial<SplitPartUserEdit>) => {
     setConfirmClosePending(false);
+    setAutoFrozenOnly(false);
     setPartEdits((prev) => ({
       ...prev,
       [partId]: { ...(prev[partId] ?? {}), ...patch },
@@ -633,6 +637,7 @@ export const SplitPartsDialog: React.FC<SplitPartsDialogProps> = ({
     const newMergedId = `merged-${dedup.join('+')}`;
     const keptGroups = existingGroups.filter((_, idx) => !consumedGroups.has(idx));
 
+    setAutoFrozenOnly(false);
     setOverrides((prev) => {
       const remapped = remapOverridesAfterMerge(prev, [...ids, ...dedup], newMergedId);
       return {
@@ -687,6 +692,7 @@ export const SplitPartsDialog: React.FC<SplitPartsDialogProps> = ({
       }
     }
     if (toRemove.size === 0) return;
+    setAutoFrozenOnly(false);
     setOverrides((prev) => {
       // Remove orphaned text assignments pointing to dissolved merged IDs so texts re-associate cleanly to their parts
       const nextTextAssigns: Record<string, string | null> = {};
@@ -705,6 +711,7 @@ export const SplitPartsDialog: React.FC<SplitPartsDialogProps> = ({
 
   const handleAssignText = (textId: string, targetPartId: string | null) => {
     setConfirmClosePending(false);
+    setAutoFrozenOnly(false);
     setOverrides((prev) => ({
       ...prev,
       textAssignments: {
@@ -718,6 +725,7 @@ export const SplitPartsDialog: React.FC<SplitPartsDialogProps> = ({
   // Apply sheet-wide unassigned note (e.g. "ALL PARTS: S355 8mm") to all parts in 1 click!
   const handleApplySheetNoteToAll = (textItem: DetectedTextItem) => {
     const parsed = parsePartMetadataFromTexts([textItem], profile, 1);
+    setAutoFrozenOnly(false);
     setPartEdits((prev) => {
       const next: Record<string, SplitPartUserEdit> = { ...prev };
       for (const r of resolvedParts) {
@@ -1025,11 +1033,14 @@ export const SplitPartsDialog: React.FC<SplitPartsDialogProps> = ({
       frozenFrameOverrides[fr.id] = fr.ignored;
     }
 
+    const wasCleanBeforeFreeze = !hasUnsavedOverrides;
+
     onApplyCleanupToActiveDoc(
       () => res.doc,
       `SPLITPARTS: Cleaned ${res.affectedTextCount} matched text object(s) (${profile.textAction})${res.skippedLockedCount > 0 ? `, skipped ${res.skippedLockedCount} on locked layers` : ''}.`,
       (applied) => {
         if (applied) {
+          if (wasCleanBeforeFreeze) setAutoFrozenOnly(true);
           setPartEdits(frozenEdits);
           if (analysis.frames.length > 0) {
             setOverrides((prev) => ({
@@ -1735,15 +1746,16 @@ export const SplitPartsDialog: React.FC<SplitPartsDialogProps> = ({
                       <input
                         type="checkbox"
                         checked={fr.ignored}
-                        onChange={(e) =>
+                        onChange={(e) => {
+                          setAutoFrozenOnly(false);
                           setOverrides((prev) => ({
                             ...prev,
                             frameIgnoreOverrides: {
                               ...(prev.frameIgnoreOverrides ?? {}),
                               [fr.id]: e.target.checked,
                             },
-                          }))
-                        }
+                          }));
+                        }}
                       />
                       <span>
                         {fr.autoSuggested && !fr.ignored
@@ -1808,6 +1820,7 @@ export const SplitPartsDialog: React.FC<SplitPartsDialogProps> = ({
                         type="button"
                         className="mini-btn"
                         onClick={() => {
+                          setAutoFrozenOnly(false);
                           const next: Record<string, SplitPartUserEdit> = { ...partEdits };
                           for (const p of analysis.parts) next[p.id] = { ...(next[p.id] ?? {}), enabled: true };
                           setPartEdits(next);
@@ -1819,6 +1832,7 @@ export const SplitPartsDialog: React.FC<SplitPartsDialogProps> = ({
                         type="button"
                         className="mini-btn"
                         onClick={() => {
+                          setAutoFrozenOnly(false);
                           const next: Record<string, SplitPartUserEdit> = { ...partEdits };
                           for (const p of analysis.parts) next[p.id] = { ...(next[p.id] ?? {}), enabled: false };
                           setPartEdits(next);
@@ -1831,6 +1845,7 @@ export const SplitPartsDialog: React.FC<SplitPartsDialogProps> = ({
                           type="button"
                           className="mini-btn"
                           onClick={() => {
+                            setAutoFrozenOnly(false);
                             setOverrides({});
                             setPartEdits({});
                             setSelectedPartIds(new Set());

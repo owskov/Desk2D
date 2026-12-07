@@ -2714,10 +2714,12 @@ export function analyzeSplitParts(
     // 3. Spatial + directional matching
     let bestPartId: string | null = null;
     let bestScore = Infinity;
+    let bestOriginAnchorDist = Infinity;
     let bestArea = Infinity;
     let bestRawDist = Infinity;
     let bestReason: DetectedTextItem['matchReason'] = 'unassigned';
     let bestContainingHolePoly: Point2D[] | undefined;
+    const matchOriginPt = textItem.origin ?? textItem.anchor;
 
     for (const cl of workingClusters) {
       const rawDist =
@@ -2774,8 +2776,22 @@ export function analyzeSplitParts(
         reason = 'inside';
       }
 
-      if (score < bestScore - 1e-9 || (Math.abs(score - bestScore) <= 1e-9 && cl.area < bestArea)) {
+      // When two exterior parts tie on bbox distance (e.g. a wide label under Part 1 whose tail grazes Part 2),
+      // prefer the part closest to the text's CAD insertion origin + center BEFORE falling back to smaller area!
+      const originAnchorDist =
+        pointToBBoxDistance(matchOriginPt, cl.bbox) + pointToBBoxDistance(textItem.anchor, cl.bbox);
+      const scoreEps = score >= 0 && bestScore >= 0 ? 1e-6 : 1e-12;
+      const scoreBetter = score < bestScore - scoreEps;
+      const scoreTied = Math.abs(score - bestScore) <= scoreEps;
+      const tieBetter =
+        score >= 0
+          ? originAnchorDist < bestOriginAnchorDist - 1e-6 ||
+            (Math.abs(originAnchorDist - bestOriginAnchorDist) <= 1e-6 && cl.area < bestArea)
+          : cl.area < bestArea;
+
+      if (scoreBetter || (scoreTied && tieBetter)) {
         bestScore = score;
+        bestOriginAnchorDist = originAnchorDist;
         bestArea = cl.area;
         bestRawDist = isInside ? 0 : rawDist;
         bestPartId = cl.id;
