@@ -1401,6 +1401,38 @@ describe('Symbol library & smart domain tools', () => {
     expect(handleCommandPoint(createPlaceBlockCommandState(lamp.block.name, 1, 1, 360, lamp.block), { x: 10, y: 10 }, d1, 2, snapped).docPatch).toBeUndefined();
   });
 
+  it('round 8 (Neon): room polylines inside an outline, columns + closet, an 800 mm corridor', () => {
+    const rect = (doc: CadDocument, x0: number, y0: number, x1: number, y1: number) => {
+      const o = { ...makeBaseProps(doc), id: createId(), type: 'polyline', closed: true, vertices: [{ x: x0, y: y0 }, { x: x1, y: y0 }, { x: x1, y: y1 }, { x: x0, y: y1 }] } as CadEntity;
+      doc.entities.push(o);
+      return o;
+    };
+    const tag = (doc: CadDocument, id: string) => handleCommandInput(startCommand('ROOMTAG', doc, new Set([id])).nextState!, 'Rum', doc, null, 2);
+    // two rooms drawn side by side as closed polylines inside the apartment outline
+    const a = createBlankDocument('Apt', 'mm');
+    const oa = rect(a, 0, 0, 8000, 5000);
+    rect(a, 0, 0, 5000, 5000);
+    rect(a, 5000, 0, 8000, 5000);
+    expect(tag(a, oa.id).docPatch).toBeUndefined();
+    // a corner bathroom drawn as a rectangle
+    const b2 = createBlankDocument('Bath', 'mm');
+    const ob = rect(b2, 0, 0, 5000, 4000);
+    rect(b2, 0, 0, 2000, 2000);
+    expect(tag(b2, ob.id).docPatch).toBeUndefined();
+    // a 0.9 m² closet and four free-standing columns: still two rooms
+    const k = createBlankDocument('Cols', 'mm');
+    const ok = rect(k, 0, 0, 5000, 4000);
+    lineAt(k, 0, 3100, 1100, 3100);
+    lineAt(k, 1000, 4000, 1000, 3100);
+    for (const [x, y] of [[2000, 1000], [3500, 1000], [2000, 2500], [3500, 2500]]) addInsert(k, 'ARCH-COLUMN-SQ', x, y, 10);
+    expect(tag(k, ok.id).docPatch).toBeUndefined();
+    // an 800 mm corridor behind a partition is a room
+    const c = createBlankDocument('Corr', 'mm');
+    const oc = rect(c, 0, 0, 5000, 4000);
+    lineAt(c, 4200, 0, 4200, 4000);
+    expect(tag(c, oc.id).docPatch).toBeUndefined();
+  });
+
   it('MLINE: a door moved off its wall leg reports that its opening was closed', () => {
     const { doc, wall } = mmWallDoc();
     const door = addInsert(doc, 'DOOR-SINGLE-90', 2000, 0, 10);

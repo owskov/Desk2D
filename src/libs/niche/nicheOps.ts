@@ -1141,6 +1141,16 @@ export function findRoomSeedInOutline(doc: CadDocument, outline: readonly Point2
     if (e.type !== 'insert' || roomBoundaryInsert(doc, e) !== 'structure') continue;
     const cb = entityBBox(e, doc);
     if (cb.maxX < bb.minX || cb.minX > bb.maxX || cb.maxY < bb.minY || cb.minY > bb.maxY) continue;
+    // only columns standing on the outline (against a wall): free-standing ones are islands, outside ones none
+    const corners = [pt(cb.minX, cb.minY), pt(cb.maxX, cb.minY), pt(cb.maxX, cb.maxY), pt(cb.minX, cb.maxY)];
+    const inCount = corners.filter((q) => pointInPolygon(q, outline as Point2D[])).length;
+    const ctol = Math.max(bb.maxX - bb.minX, bb.maxY - bb.minY) * 1e-4;
+    let onEdge = false;
+    for (let i = 0; i < outline.length && !onEdge; i++) {
+      const a = outline[i], c = outline[(i + 1) % outline.length];
+      if (Math.max(a.x, c.x) >= cb.minX - ctol && Math.min(a.x, c.x) <= cb.maxX + ctol && Math.max(a.y, c.y) >= cb.minY - ctol && Math.min(a.y, c.y) <= cb.maxY + ctol) onEdge = true;
+    }
+    if (!onEdge || inCount === 0) continue;
     columns += (cb.maxX - cb.minX) * (cb.maxY - cb.minY);
   }
   // a seed exactly on a wall line traces whichever side the tracer picks (e.g. the wall band): never use it
@@ -1209,7 +1219,8 @@ export function createOutlineRoomTag(
   }
   // arcs (bulges) are measured along the curve, not the chord
   const poly = samplePolyline(e.vertices, true);
-  const roomDoc = clipToBox(roomDetectionDoc(doc), bboxFromPoints(poly), 800 / mmPerUnit(doc.settings.units));
+  // only the drawing near the outline: room detection (openings, columns, crossed outlines) stays local
+  const roomDoc = roomDetectionDoc(clipToBox(doc, bboxFromPoints(poly), 800 / mmPerUnit(doc.settings.units)));
   const inside = roomsInsideOutline(doc, roomDoc, poly, outlineId);
   const seed = findRoomSeedInOutline(doc, poly, roomDoc);
   // the seed is in the room, not in a wall band whose trace runs along the outline round a smaller room
@@ -1229,7 +1240,7 @@ export function createOutlineRoomTag(
  * traces the region at each sample. Not rooms:
  * - the outline itself (or a wall ring traced along it);
  * - thin regions — wall bands, also when door/window jambs cut them into pieces, and opening pockets: no
- *   point is more than half a wall thickness (max 800 mm, a quarter of the room) from their sides;
+ *   point is more than half a wall thickness (max 500 mm, a quarter of the room) from their sides;
  * - the inside of a closed object (counter, cupboard) drawn as one closed polyline;
  * - islands: a region lying in a hole of another room (a table drawn with lines).
  */
@@ -1247,7 +1258,7 @@ function roomsInsideOutline(doc: CadDocument, roomDocIn: CadDocument, poly: read
   const minSide = Math.min(bb.maxX - bb.minX, bb.maxY - bb.minY);
   const eps = size * 0.002;
   const tol = size * 1e-4;
-  const wallMax = Math.min(800 / mmPerUnit(doc.settings.units), minSide * 0.25);
+  const wallMax = Math.min(500 / mmPerUnit(doc.settings.units), minSide * 0.25);
   const distToOutline = (q: Point2D): number => {
     let best = Infinity;
     for (let i = 0; i < P.length; i++) {
@@ -1321,9 +1332,24 @@ function roomsInsideOutline(doc: CadDocument, roomDocIn: CadDocument, poly: read
       if (e.type === 'polyline' && e.closed && vs.length >= 3) {
         const ob = bboxFromPoints(vs as Point2D[]);
         if (ob.maxX < bb.minX || ob.minX > bb.maxX || ob.maxY < bb.minY || ob.maxY > bb.maxY) continue;
-        objects.push({ area: polygonArea(vs as Point2D[]), ...ob });
-        // a free-standing object (not touching the outline) never splits the room: only its outside matters
-        if (!vs.some((v) => distToOutline(v) <= tol)) continue;
+        // an object (table, counter, cupboard): small and against one wall at most. A closed polyline drawn
+        // as a room (corner bathroom, rooms side by side) is a room like any other.
+        const pa = polygonArea(vs as Point2D[]);
+        const edgesTouched = new Set<number>();
+        for (const v of vs) {
+          for (let i = 0; i < P.length; i++) {
+            const a = P[i], c = P[(i + 1) % P.length];
+            const dx = c.x - a.x, dy = c.y - a.y;
+            const l2 = dx * dx + dy * dy;
+            const t = l2 > 0 ? Math.max(0, Math.min(1, ((v.x - a.x) * dx + (v.y - a.y) * dy) / l2)) : 0;
+            if (Math.hypot(a.x + t * dx - v.x, a.y + t * dy - v.y) <= tol) edgesTouched.add(i);
+          }
+        }
+        if (pa < outlineArea * 0.25 && edgesTouched.size <= 1) {
+          objects.push({ area: pa, ...ob });
+          // a free-standing object never splits the room: only its outside matters
+          if (edgesTouched.size === 0) continue;
+        }
       }
       const off = e.type === 'mline' ? e.width / 2 + eps : eps;
       const segs = e.closed ? vs.length : vs.length - 1;
