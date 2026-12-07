@@ -924,3 +924,17 @@ describe('council round 10 (Sol): crossings through vertices, straddling sibling
   });
 });
 
+describe('council round 10 (Neon): a courtyard snapped into the notch of a U', () => {
+  it('a rectangle that only touches the U (shares its notch corners) is not inside it', () => {
+    const d0 = createBlankDocument('r10n');
+    const U: Point2D[] = [{ x: 0, y: 0 }, { x: 100, y: 0 }, { x: 100, y: 100 }, { x: 70, y: 100 }, { x: 70, y: 30 }, { x: 30, y: 30 }, { x: 30, y: 100 }, { x: 0, y: 100 }];
+    const reg = { ...makeBaseProps(d0), id: 'u', type: 'region', loops: [U] } as CadEntity;
+    const court = { ...makeBaseProps(d0), id: 'c', type: 'polyline', closed: true, vertices: rectLoop(30, 30, 40, 70) } as CadEntity;
+    const res = detectFillArea({ ...d0, entities: [reg, court] }, { x: 50, y: 10 });
+    expect(Math.abs(polygonBooleanArea(res.loops!) - 7200)).toBeLessThan(1);
+    expect(pointInLoops({ x: 50, y: 70 }, res.loops!)).toBe(false);
+    const areas = groupSelectedFillAreas([reg, court]);
+    expect(countSelectedHoles([reg, court], areas)).toBe(0);
+  });
+});
+

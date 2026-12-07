@@ -683,13 +683,18 @@ export default {
       await recordStep('SPLINECV', 'Home › Draw ▾ › CV Spline', 'Clicks + Enter + Undo', async () => {
         await fresh([-50, -50, 350, 150]);
         await ribbon('draw', 'SPLINECV');
-        for (const p of ['0,0', '100,100', '200,0', '300,100']) await submitCli(page, p);
+        const cvs = [[0, 0], [100, 100], [200, 0], [300, 100]];
+        for (const [x, y] of cvs) {
+          await hoverW(x, y);
+          await clickW(x, y);
+        }
         await enter();
         const sp = await ents('spline');
         assert(sp.length === 1 && sp[0].points.length === 4 && sp[0].mode === 'cv', `CV spline wrong: ${JSON.stringify(sp[0] && { n: sp[0].points.length, m: sp[0].mode })}`);
+        assert(sp[0].points.every((p, i) => Math.hypot(p.x - cvs[i][0], p.y - cvs[i][1]) < 2), `CV spline vertices are not where the mouse clicked: ${JSON.stringify(sp[0].points)}`);
         await undo();
         assert((await ents('spline')).length === 0, 'Undo did not remove the CV spline');
-        return 'cv spline with 4 control points; Undo removes it';
+        return 'cv spline with 4 mouse-clicked control points; Undo removes it';
       });
 
       // 11. ELLIPSEARC: ghost in the steps, exact arc, Esc mid-way leaves nothing.
