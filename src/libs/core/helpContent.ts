@@ -280,10 +280,10 @@ export const HELP_ARTICLES: readonly HelpArticle[] = [
     keywords: ['block', 'blocks', 'insert', 'bedit', 'wblock', 'dynamic block', 'grip', 'stretch', 'attribute', 'field', 'attdef', 'attedit', 'attsync', 'burst', 'explode', 'xref', 'xattach', 'xclip', 'xbind', 'anonymous', 'ncopy', 'symbol'],
     steps: [
       'Select objects and run BLOCK (B) to store a reusable block definition with a base point, then place instances with INSERT (I).',
-      'Insert › Block Editor (BEDIT) › Edit Geometry in Canvas shows only the block; draw or erase, then click Save Block (BSAVE) to update every copy. The Dynamic Grips tab (DYNBLOCKEDITOR) adds stretch/flip/rotate grips: click Place Grip on Block and the preview shows what moves.',
+      'Insert › Block Editor (BEDIT) › Edit Geometry in Canvas shows only the block; draw or erase, then click Save Block (BSAVE) to update every copy. Add Grips (DYNBLOCKEDITOR) adds stretch/flip/rotate grips: select a copy and click Add Grips (or use the Dynamic Grips tab), then click on the block — the preview shows what moves.',
       'Fields: Insert › Attributes (ATTDEF) › Place Field on Canvas, then click on the block — the field uses the block’s own text height. To give one copy a value (e.g. table 4 → PLADS = 4), select it and type in Properties; missing fields are added to that copy automatically. Sync Fields (ATTSYNC) shows which copies are out of date before syncing.',
       'WBlock saves a block (with its fields and grips), selected objects or the whole drawing as a .DWG file (R2000 format, opens in other CAD programs); without a selection it asks what to save, the base point and the file name.',
-      'Attach Xref (XATTACH): pick the file, then click where it goes or press Enter for 0,0. Clip Xref (XCLIP) and XBIND ask you to click the Xref when nothing is selected; in the Xref Manager, Insert merges its layers into yours and Bind keeps them apart. Name Blocks (RENAMEANONBLOCKS) lets you name *U… blocks from other CAD programs.',
+      'Attach Xref (XATTACH): pick the file, then click where it goes or press Enter for 0,0. Clip Xref (XCLIP) and XBIND ask you to click the Xref when nothing is selected; in Insert › Xrefs (Xref Manager), Insert merges its layers into yours and Bind keeps them apart. Name Blocks (RENAMEANONBLOCKS) lets you name *U… blocks from other CAD programs.',
     ],
     relatedCommands: ['BLOCK', 'INSERT', 'BEDIT', 'ATTDEF', 'ATTEDIT', 'ATTSYNC', 'DYNBLOCKEDITOR', 'WBLOCK', 'XREF', 'XATTACH', 'XCLIP', 'XBIND', 'RENAMEANONBLOCKS', 'NCOPY', 'BURST'],
   },

@@ -1236,6 +1236,9 @@ export async function runCadWorkflowsSuite({
         await page.mouse.move(fieldPt.x, fieldPt.y, { steps: 2 });
         await page.mouse.click(fieldPt.x, fieldPt.y);
         await waitRaf(page);
+        // ATTDEF now offers the next field name right away (chained fields); Enter finishes.
+        await submitCli(page, '');
+        await page.waitForFunction(() => !window.__DESK2D_TEST__.getStateSummary().activeCommand, null, { timeout: 3000 });
         doc = await getActiveDoc(page);
         assert(
           doc.blocks['BRACKET_UX']?.attDefs?.some((a) => a.tag === 'PART_CODE' && a.defaultValue === 'BRK-01'),

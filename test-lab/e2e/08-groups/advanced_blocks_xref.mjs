@@ -69,14 +69,32 @@ export default {
 
     const summary = () => page.evaluate(() => window.__DESK2D_TEST__.getStateSummary());
     const activeName = async () => (await summary()).activeCommand?.name ?? null;
-    const waitCmd = (name) =>
-      page.waitForFunction((n) => window.__DESK2D_TEST__.getStateSummary().activeCommand?.name === n, name, { timeout: 4000 });
-    const waitNoCmd = () => page.waitForFunction(() => !window.__DESK2D_TEST__.getStateSummary().activeCommand, null, { timeout: 4000 });
-    const waitNoModal = () => page.waitForFunction(() => !document.querySelector('.modal-card'), null, { timeout: 4000 });
+    const logText0 = () => page.evaluate(() => Array.from(document.querySelectorAll('.cli-log-line')).map((n) => n.textContent || '').join(' ⏎ '));
+    /** Wait with a readable failure: what was expected and what the app actually shows. */
+    const waitFor = async (what, fn, arg) => {
+      try {
+        await page.waitForFunction(fn, arg, { timeout: 4000 });
+      } catch {
+        const st = await page.evaluate(() => {
+          const s = window.__DESK2D_TEST__.getStateSummary();
+          return { cmd: s.activeCommand?.name ?? null, prompt: s.activeCommand?.prompt ?? null, sel: s.selectionIds?.length ?? 0, modal: document.querySelector('.modal-card .modal-header h3')?.textContent ?? null };
+        });
+        throw new Error(`Timed out waiting for ${what}: ${JSON.stringify(st)} log: ${(await logText0()).slice(-300)}`);
+      }
+    };
+    const waitCmd = (name) => waitFor(`command ${name}`, (n) => window.__DESK2D_TEST__.getStateSummary().activeCommand?.name === n, name);
+    const waitNoCmd = () => waitFor('no active command', () => !window.__DESK2D_TEST__.getStateSummary().activeCommand, null);
+    const waitNoModal = () => waitFor('dialog to close', () => !document.querySelector('.modal-card'), null);
     const logText = () => page.evaluate(() => Array.from(document.querySelectorAll('.cli-log-line')).map((n) => n.textContent || '').join('\n'));
     const escAll = async () => {
       for (let i = 0; i < 3; i++) await page.keyboard.press('Escape');
       await waitRaf(page);
+      // Verb-first steps need 0 selection: click an empty spot of the drawing (as a user would).
+      if (!(await page.evaluate(() => window.__DESK2D_TEST__.getStateSummary().activeCommand)) && (await page.evaluate(() => window.__DESK2D_TEST__.getStateSummary().selectionIds?.length ?? 0)) > 0) {
+        const pt = await worldToPagePoint(page, 3000, -1000);
+        await page.mouse.click(pt.x, pt.y);
+        await waitRaf(page);
+      }
     };
     const clickWorld = async (x, y) => {
       const pt = await worldToPagePoint(page, x, y);
@@ -98,13 +116,14 @@ export default {
       await escAll();
     };
 
+    let wblockFile = null;
     try {
       await openOffice();
 
       // 1. Ribbon reachability + verb-first with 0 selection (no dead ends, actionable messages).
-      await recordStep('Blocks & Xref Ribbon (0 selection)', 'Insert > Block Editor / Attributes / Sync Fields / Dynamic Grips / Name Blocks / WBlock / Xref Manager / Clip Xref', 'Verb-First (0 selection)', async () => {
+      await recordStep('Blocks & Xref Ribbon (0 selection)', 'Insert > Block Editor / Attributes / Sync Fields / Add Grips / Name Blocks / WBlock / Xrefs / Clip Xref', 'Verb-First (0 selection)', async () => {
         await clickRibbonTab(page, 'Insert');
-        const labels = ['Block Editor', 'Attributes', 'Sync Fields', 'Dynamic Grips', 'Name Blocks', 'WBlock', 'Xref Manager', 'Attach Xref', 'Clip Xref'];
+        const labels = ['Block Editor', 'Attributes', 'Sync Fields', 'Add Grips', 'Name Blocks', 'WBlock', 'Xrefs', 'Attach Xref', 'Clip Xref'];
         for (const l of labels) {
           const n = await page.locator('.cad-ribbon-strip .cad-tool-btn', { hasText: new RegExp(`^${l}$`, 'i') }).count();
           assert(n >= 1, `Ribbon button "${l}" must be visible on Insert (Preview ON)`);
@@ -114,9 +133,9 @@ export default {
           [/^Block Editor$/i, /Block Editor/i],
           [/^Attributes$/i, /Block Attributes/i],
           [/^Sync Fields$/i, /Block Attributes/i],
-          [/^Dynamic Grips$/i, /Block Editor/i],
+          [/^Add Grips$/i, /Block Editor/i],
           [/^WBlock$/i, /Save as New Drawing File/i],
-          [/^Xref Manager$/i, /Xref/i],
+          [/^Xrefs$/i, /Xref/i],
         ]) {
           await escAll();
           await clickRibbonTool(page, label);
@@ -156,6 +175,8 @@ export default {
         let doc = await getActiveDoc(page);
         assert(tableAt(doc, 6000)?.attributes?.PLADS === '4', `Table 4 must get PLADS=4 (got ${JSON.stringify(tableAt(doc, 6000)?.attributes)})`);
         assert((await summary()).undoDepth - u0 === 1, 'One value edit must be exactly one undo step');
+        // Leave the text box (as a user does by moving to the drawing) — inside a text box Ctrl+Z undoes typing only.
+        await page.evaluate(() => document.activeElement instanceof HTMLElement && document.activeElement.blur());
         await undo();
         doc = await getActiveDoc(page);
         assert(tableAt(doc, 6000)?.attributes?.PLADS !== '4', 'Undo must revert the seat number');
@@ -167,13 +188,16 @@ export default {
         await submitCli(page, 'ATTEDIT');
         await waitCmd('ATTEDIT');
         await clickWorld(4800, 200); // inside table 3 (not on an edge)
-        await page.locator('[data-testid="attr-value-PLADS"]').first().waitFor({ state: 'visible', timeout: 3000 });
-        await page.locator('[data-testid="attr-value-PLADS"]').first().fill('33');
-        await page.locator('[data-testid="attr-value-PLADS"]').first().press('Enter');
+        const dlgInput = page.locator('.modal-card [data-testid="attr-value-PLADS"]');
+        await dlgInput.waitFor({ state: 'visible', timeout: 3000 });
+        await waitFor('the cursor in the first ATTEDIT value', () => document.activeElement?.closest('.modal-card') && document.activeElement?.getAttribute('data-testid') === 'attr-value-PLADS', null);
+        await dlgInput.fill('33');
+        await dlgInput.press('Enter');
         await waitNoModal();
         doc = await getActiveDoc(page);
         assert(tableAt(doc, 4000)?.attributes?.PLADS === '33', 'ATTEDIT must store the value on the clicked copy');
         // Esc cancels the pick without side effects
+        await escAll();
         await submitCli(page, 'ATTEDIT');
         await waitCmd('ATTEDIT');
         await page.keyboard.press('Escape');
@@ -190,7 +214,7 @@ export default {
         assert(tableAt(doc, 6000)?.attributes?.PLADS === undefined, 'Precondition: table 4 has no PLADS');
         await clickRibbonTool(page, /^Sync Fields$/i);
         await page.locator('[data-testid="attsync-all-btn"]').click();
-        await waitRaf(page);
+        await waitNoModal(); // result visible, not covered by the dialog
         doc = await getActiveDoc(page);
         assert(tableAt(doc, 6000)?.attributes?.PLADS === '?', `ATTSYNC must give table 4 the default "?" (got ${JSON.stringify(tableAt(doc, 6000)?.attributes)})`);
         assert(tableAt(doc, 0)?.attributes?.PLADS === '1', 'ATTSYNC must keep existing values');
@@ -213,13 +237,14 @@ export default {
         await waitNoModal();
         await waitCmd('ATTDEF');
         // Click outside every block: refused with guidance, nothing added.
-        await clickWorld(3000, 3000);
+        await clickWorld(3000, -1000);
         assert(/Click on the block/i.test(await logText()), 'A click beside the blocks must explain to click on a block');
         await clickWorld(2100, 650); // inside table 2
         let doc = await getActiveDoc(page);
         const rev = doc.blocks.SKRIVEBORD?.attDefs?.find((a) => a.tag === 'REV');
         assert(rev && Math.abs(rev.height - 120) < 1e-6, `REV must use the block text height 120 (got ${rev?.height})`);
-        assert(Math.abs(rev.position.x - 100) < 1 && Math.abs(rev.position.y - 650) < 1, `REV must land where clicked (block space 100,650), got ${JSON.stringify(rev.position)}`);
+        // ~2 screen pixels at this zoom (≈5 drawing units per pixel)
+        assert(Math.abs(rev.position.x - 100) < 12 && Math.abs(rev.position.y - 650) < 12, `REV must land where clicked (block space ≈100,650), got ${JSON.stringify(rev.position)}`);
         assert(inserts(doc).filter((e) => e.blockName === 'SKRIVEBORD').every((e) => e.attributes?.REV === 'A'), 'Every copy must get REV=A');
         // Chained: next field typed straight away.
         await submitCli(page, 'DATE=2026-12-07');
@@ -235,6 +260,7 @@ export default {
         assert(!doc.blocks.SKRIVEBORD.attDefs.some((a) => a.tag === 'DATE') && doc.blocks.SKRIVEBORD.attDefs.some((a) => a.tag === 'REV'), 'One undo must remove only the last field');
         // Esc during placement adds nothing.
         await clickRibbonTool(page, /^Attributes$/i);
+        await waitFor('cursor in the field name box', () => document.activeElement?.getAttribute('data-testid') === 'attdef-tag', null);
         await page.keyboard.type('TMP');
         await page.keyboard.press('Enter');
         await waitCmd('ATTDEF');
@@ -246,10 +272,10 @@ export default {
       });
 
       // 5. Dynamic grips: noun-first width grip in 3 clicks; verb-first via Block Editor tab; undo.
-      await recordStep('Make a table stretchable (DYNBLOCKEDITOR)', 'Click table > Dynamic Grips > click right edge', 'Noun-First + Canvas Placement', async () => {
+      await recordStep('Make a table stretchable (DYNBLOCKEDITOR)', 'Click table > Add Grips > click right edge', 'Noun-First + Canvas Placement', async () => {
         await escAll();
         await clickWorld(800, 0);
-        await clickRibbonTool(page, /^Dynamic Grips$/i);
+        await clickRibbonTool(page, /^Add Grips$/i);
         await waitCmd('DYNBLOCKEDITOR');
         assert((await page.locator('.modal-card').count()) === 0, 'Noun-first Dynamic Grips must not open a dialog');
         await clickWorld(1600, 400);
@@ -262,7 +288,7 @@ export default {
         // Verb-first: dialog > Place Grip on Block > click a copy (Depth via chip).
         await escAll();
         await page.keyboard.press('Escape');
-        await clickRibbonTool(page, /^Dynamic Grips$/i);
+        await clickRibbonTool(page, /^Add Grips$/i);
         await page.locator('[data-testid="dyngrip-place-btn"]').click();
         await waitNoModal();
         await waitCmd('DYNBLOCKEDITOR');
@@ -336,7 +362,8 @@ export default {
         let bytes = fs.readFileSync(await dl.path());
         assert(bytes.subarray(0, 6).toString('latin1') === 'AC1015', `WBLOCK must write DWG R2000 (AC1015), got "${bytes.subarray(0, 6).toString('latin1')}" (AC1004 no longer allowed)`);
         assert(dl.suggestedFilename() === 'SKRIVEBORD.dwg', `File name must be the block name (got ${dl.suggestedFilename()})`);
-        assert(bytes.includes(Buffer.from('PLADS', 'latin1')), 'The WBLOCK file must keep the block field PLADS');
+        wblockFile = path.join(tmpDir, 'SKRIVEBORD.dwg');
+        fs.writeFileSync(wblockFile, bytes); // reopened in Desk2D at the end (field + block checked after a real round trip)
         await page.locator('[data-testid="file-notice"]').waitFor({ state: 'visible', timeout: 3000 });
         assert(/SKRIVEBORD\.dwg/.test(await page.locator('[data-testid="file-notice"]').innerText()), 'An on-screen notice must name the saved file');
 
@@ -404,9 +431,9 @@ export default {
         await waitCmd('XATTACH');
         await page.locator('.cli-opt-chip', { hasText: /^Scale/ }).first().click();
         await submitCli(page, '0.5');
-        await clickWorld(10000, 0);
+        await clickWorld(5000, -1500);
         doc = await getActiveDoc(page);
-        const scaled = doc.entities.filter((e) => e.type === 'xref').find((x) => Math.abs(x.position.x - 10000) < 1);
+        const scaled = doc.entities.filter((e) => e.type === 'xref').find((x) => Math.abs(x.position.x - 5000) < 12 && Math.abs(x.position.y + 1500) < 12);
         assert(scaled && Math.abs(scaled.scaleX - 0.5) < 1e-9, `Scaled Xref must be placed at the click with scale 0.5 (got ${JSON.stringify(scaled && { p: scaled.position, s: scaled.scaleX })})`);
         await undo();
         doc = await getActiveDoc(page);
@@ -443,9 +470,9 @@ export default {
       });
 
       // 11. Xref Manager (XREF) + XBIND: Insert merges layers, Bind prefixes; verb-first XBIND pick.
-      await recordStep('Bind an Xref (XREF / XBIND)', 'Insert > Xref Manager > Insert; XBIND > click Xref > Bind', 'Verb-First + Dialog', async () => {
+      await recordStep('Bind an Xref (XREF / XBIND)', 'Insert > Xrefs > Insert; XBIND > click Xref > Bind', 'Verb-First + Dialog', async () => {
         await escAll();
-        await clickRibbonTool(page, /^Xref Manager$/i);
+        await clickRibbonTool(page, /^Xrefs$/i);
         await page.locator('.modal-card button', { hasText: /^Insert$/ }).first().click();
         await waitRaf(page);
         let doc = await getActiveDoc(page);
@@ -465,6 +492,25 @@ export default {
         doc = await getActiveDoc(page);
         assert(doc.layers.some((l) => /\$0\$A-WALL$/.test(l.name)), `Bind must keep layers apart as …$0$A-WALL (layers: ${doc.layers.map((l) => l.name).join(',')})`);
         return 'Xref Manager › Insert merges layers (undo ok); XBIND verb-first › Bind prefixes $0$';
+      });
+
+      // 12. Reopen the WBLOCK file in Desk2D: modern DWG round trip keeps the block geometry and its field.
+      await recordStep('Reopen the saved block file (WBLOCK → DWG R2000)', 'File > Open SKRIVEBORD.dwg', 'Round Trip', async () => {
+        assert(wblockFile, 'WBLOCK step did not produce a file');
+        await escAll();
+        const tabsBefore = (await summary()).tabCount;
+        await page.setInputFiles('[data-testid="file-open-input"]', wblockFile);
+        await page.waitForFunction((n) => window.__DESK2D_TEST__.getStateSummary().tabCount > n || /SKRIVEBORD/i.test(window.__DESK2D_TEST__.getStateSummary().activeTabName || ''), tabsBefore, { timeout: 10000 });
+        await waitRaf(page);
+        const doc = await getActiveDoc(page);
+        const lines = doc.entities.filter((e) => e.type === 'line' || e.type === 'polyline');
+        assert(lines.length >= 4, `The reopened file must contain the table outline (got ${doc.entities.map((e) => e.type).join(',')})`);
+        const fieldDefs = doc.blocks.SKRIVEBORD?.attDefs ?? [];
+        assert(
+          (doc.blocks.SKRIVEBORD?.attDefs ?? []).some((a) => a.tag === 'PLADS' && Math.abs(a.height - 120) < 1e-6),
+          `The reopened WBLOCK file must keep the field PLADS (blocks: ${Object.keys(doc.blocks).join(',')}; ${fieldDefs.length} field/text objects)`,
+        );
+        return `Reopened SKRIVEBORD.dwg: ${lines.length} outline objects, field PLADS present`;
       });
 
       assert(guards.telemetry.pageErrors.length === 0 && guards.telemetry.consoleErrors.length === 0, `Console/page errors: ${JSON.stringify([...guards.telemetry.pageErrors, ...guards.telemetry.consoleErrors]).slice(0, 300)}`);

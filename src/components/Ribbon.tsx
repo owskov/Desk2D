@@ -625,7 +625,7 @@ export const Ribbon: React.FC<RibbonProps> = React.memo((props) => {
                   <div className="ribbon-col">
                     <ToolBtn cmd="ATTDEF" label="Attributes" icon="TEXT" />
                     <ToolBtn cmd="ATTSYNC" label="Sync Fields" icon="TEXT" />
-                    <ToolBtn cmd="DYNBLOCKEDITOR" label="Dynamic Grips" icon="BLOCK" />
+                    <ToolBtn cmd="DYNBLOCKEDITOR" label="Add Grips" icon="BLOCK" />
                   </div>
                 )}
                 <div className="ribbon-col">
@@ -670,7 +670,7 @@ export const Ribbon: React.FC<RibbonProps> = React.memo((props) => {
               <div className="ribbon-group-body">
                 {feat('advanced_blocks_xref') && (
                   <div className="ribbon-col">
-                    <ToolBtn cmd="XREF" label="Xref Manager" icon="OPEN" onClick={() => props.onOpenDialog('xref')} />
+                    <ToolBtn cmd="XREF" label="Xrefs" icon="OPEN" onClick={() => props.onOpenDialog('xref')} />
                     <ToolBtn cmd="XATTACH" label="Attach Xref" icon="OPEN" />
                     <ToolBtn cmd="XCLIP" label="Clip Xref" icon="TRIM" />
                   </div>

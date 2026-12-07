@@ -68,7 +68,10 @@ export const AttributeValuesEditor: React.FC<AttributeValuesEditorProps> = ({
     setDrafts({});
   }, [insert.id]);
   useEffect(() => {
-    if (autoFocus) firstInputRef.current?.focus();
+    if (!autoFocus) return;
+    // After the dialog's own focus handling (it focuses its first control on open), put the cursor in the first value.
+    const t = window.setTimeout(() => firstInputRef.current?.focus(), 30);
+    return () => window.clearTimeout(t);
   }, [autoFocus, insert.id]);
 
   const outdatedCount = useMemo(() => {
@@ -241,8 +244,11 @@ export const AttributesPanel: React.FC<AttributesPanelProps> = ({
     if (initialTab === 'define') {
       // Noun-first or verb-first: the cursor is ready in the field name box (saves a click).
       defineRef.current?.scrollIntoView({ block: 'nearest' });
-      tagInputRef.current?.focus();
+      // Deferred so the dialog's own "focus first control" on open does not take the cursor away again.
+      const t = window.setTimeout(() => tagInputRef.current?.focus(), 30);
+      return () => window.clearTimeout(t);
     }
+    return undefined;
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
@@ -487,6 +493,7 @@ export const AttributesPanel: React.FC<AttributesPanelProps> = ({
                     onClick={() => {
                       onCommitDoc((d) => syncBlockAttributes(d, p.blockName), true);
                       onLog([`ATTSYNC: Synced ${p.outdatedInsertIds.length} "${p.blockName}" cop${p.outdatedInsertIds.length === 1 ? 'y' : 'ies'}.`]);
+                      if (syncPlan.length === 1) onClose(); // that was the last out-of-date block
                     }}
                   >
                     Sync
@@ -500,7 +507,9 @@ export const AttributesPanel: React.FC<AttributesPanelProps> = ({
                 style={{ width: '100%' }}
                 onClick={() => {
                   onCommitDoc((d) => syncAllBlockAttributes(d), true);
-                  onLog([`ATTSYNC: Synced ${outdatedTotal} cop${outdatedTotal === 1 ? 'y' : 'ies'} across ${syncPlan.length} block(s).`]);
+                  onLog([`ATTSYNC: Synced ${outdatedTotal} cop${outdatedTotal === 1 ? 'y' : 'ies'} across ${syncPlan.length} block(s). (Ctrl+Z undoes it.)`]);
+                  // Everything is in sync now: close so the updated copies are visible.
+                  onClose();
                 }}
               >
                 Sync All ({outdatedTotal} cop{outdatedTotal === 1 ? 'y' : 'ies'})
