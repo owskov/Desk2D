@@ -1171,6 +1171,50 @@ describe('Symbol library & smart domain tools', () => {
     expect(r2.logs?.[0]).toContain('gross');
   });
 
+  it('ROOMTAG noun-first refuses an outline holding a closet (overshoot or T) or an MLINE partition', () => {
+    const outlineOf = (doc: CadDocument, x0: number, y0: number, x1: number, y1: number) => {
+      const o = { ...makeBaseProps(doc), id: createId(), type: 'polyline', closed: true, vertices: [{ x: x0, y: y0 }, { x: x1, y: y0 }, { x: x1, y: y1 }, { x: x0, y: y1 }] } as CadEntity;
+      doc.entities.push(o);
+      return o;
+    };
+    const tag = (doc: CadDocument, id: string) => handleCommandInput(startCommand('ROOMTAG', doc, new Set([id])).nextState!, 'Stue', doc, null, 2);
+    for (const sideEndY of [2900, 3000]) {
+      // closet front line + side line overshooting it (2900) or ending on it (3000, T)
+      const doc = createBlankDocument('C', 'mm');
+      const o = outlineOf(doc, 0, 0, 5000, 4000);
+      lineAt(doc, 0, 3000, 1600, 3000);
+      lineAt(doc, 1500, 4000, 1500, sideEndY);
+      const r = tag(doc, o.id);
+      expect(r.docPatch).toBeUndefined();
+      expect(r.logs?.[0]).toContain('more than one room');
+      expect(createRoomAreaTag(doc, { x: 3000, y: 1500 }).area).toBeCloseTo(18.5, 6);
+    }
+    // closed MLINE 8000 x 5000 with an MLINE partition at x = 5000, outline on the outer faces
+    const d2 = createBlankDocument('M', 'mm');
+    d2.entities.push({ ...makeBaseProps(d2), id: createId(), type: 'mline', points: [{ x: 0, y: 0 }, { x: 8000, y: 0 }, { x: 8000, y: 5000 }, { x: 0, y: 5000 }], width: 150, justification: 'zero', closed: true, caps: true } as MLineEntity);
+    d2.entities.push({ ...makeBaseProps(d2), id: createId(), type: 'mline', points: [{ x: 5000, y: 0 }, { x: 5000, y: 5000 }], width: 150, justification: 'zero', closed: false, caps: true } as MLineEntity);
+    const o2 = outlineOf(d2, -75, -75, 8075, 5075);
+    expect(tag(d2, o2.id).docPatch).toBeUndefined();
+  });
+
+  it('ROOMTAG noun-first gross outline on the outer faces of LINE walls still tags with a door cut in', () => {
+    const doc = createBlankDocument('Lines', 'mm');
+    const L = (a: [number, number], c: [number, number]): CadEntity => ({ ...makeBaseProps(doc), id: createId(), type: 'line', p1: { x: a[0], y: a[1] }, p2: { x: c[0], y: c[1] } });
+    doc.entities.push(
+      L([0, 0], [4000, 0]), L([4000, 0], [4000, 3000]), L([4000, 3000], [0, 3000]), L([0, 3000], [0, 0]),
+      L([-150, -150], [4150, -150]), L([4150, -150], [4150, 3150]), L([4150, 3150], [-150, 3150]), L([-150, 3150], [-150, -150]),
+    );
+    const door = addInsert(doc, 'DOOR-SINGLE-90', 1500, -75, 10);
+    const cut = cutOpeningInLineWall(doc, doc.entities[0].id, door.id, { x: 1900, y: 0 });
+    expect(cut.partnerFound).toBe(true);
+    const d = cut.doc;
+    const o = { ...makeBaseProps(d), id: createId(), type: 'polyline', closed: true, vertices: [{ x: -150, y: -150 }, { x: 4150, y: -150 }, { x: 4150, y: 3150 }, { x: -150, y: 3150 }] } as CadEntity;
+    d.entities.push(o);
+    const r = handleCommandInput(startCommand('ROOMTAG', d, new Set([o.id])).nextState!, 'Stue', d, null, 2);
+    expect(r.docPatch).toBeDefined();
+    expect(r.logs?.[0]).toContain('gross');
+  });
+
   it('MLINE: a door moved off its wall leg reports that its opening was closed', () => {
     const { doc, wall } = mmWallDoc();
     const door = addInsert(doc, 'DOOR-SINGLE-90', 2000, 0, 10);

@@ -1085,22 +1085,28 @@ function outlineIsCrossed(polyIn: readonly Point2D[], self: CadEntity, entities:
       else parent[find(i)] = find(j);
     }
   });
-  // T-junctions: a free end lying on another piece (partition ending on another partition) joins that chain
+  // Pieces that touch or cross anywhere (T-junction, overshoot, X) are one chain
   const segTol = Math.max(tol * 10, 1e-9);
-  pieces.forEach((pc, i) => {
-    for (const [q, onOutline] of [[pc.p0, pc.b0], [pc.p1, pc.b1]] as const) {
-      if (onOutline) continue;
-      for (let j = 0; j < pieces.length; j++) {
-        if (j === i || find(j) === find(i)) continue;
-        const o = pieces[j];
-        const dx = o.p1.x - o.p0.x, dy = o.p1.y - o.p0.y;
-        const l2 = dx * dx + dy * dy;
-        if (l2 <= 0) continue;
-        const t = Math.max(0, Math.min(1, ((q.x - o.p0.x) * dx + (q.y - o.p0.y) * dy) / l2));
-        if (Math.hypot(o.p0.x + t * dx - q.x, o.p0.y + t * dy - q.y) <= segTol) parent[find(i)] = find(j);
-      }
+  const ptSeg = (q: Point2D, s0: Point2D, s1: Point2D): number => {
+    const dx = s1.x - s0.x, dy = s1.y - s0.y;
+    const l2 = dx * dx + dy * dy;
+    const t = l2 > 0 ? Math.max(0, Math.min(1, ((q.x - s0.x) * dx + (q.y - s0.y) * dy) / l2)) : 0;
+    return Math.hypot(s0.x + t * dx - q.x, s0.y + t * dy - q.y);
+  };
+  const cross = (o: Point2D, a: Point2D, c: Point2D): number => (a.x - o.x) * (c.y - o.y) - (a.y - o.y) * (c.x - o.x);
+  const segsTouch = (a0: Point2D, a1: Point2D, c0: Point2D, c1: Point2D): boolean => {
+    const d1 = cross(c0, c1, a0), d2 = cross(c0, c1, a1), d3 = cross(a0, a1, c0), d4 = cross(a0, a1, c1);
+    if (((d1 > 0 && d2 < 0) || (d1 < 0 && d2 > 0)) && ((d3 > 0 && d4 < 0) || (d3 < 0 && d4 > 0))) return true;
+    return ptSeg(a0, c0, c1) <= segTol || ptSeg(a1, c0, c1) <= segTol || ptSeg(c0, a0, a1) <= segTol || ptSeg(c1, a0, a1) <= segTol;
+  };
+  for (let i = 0; i < pieces.length; i++) {
+    const a = pieces[i];
+    for (let j = i + 1; j < pieces.length; j++) {
+      if (find(i) === find(j)) continue;
+      const c = pieces[j];
+      if (segsTouch(a.p0, a.p1, c.p0, c.p1)) parent[find(i)] = find(j);
     }
-  });
+  }
   const touches = new Map<number, number>();
   pieces.forEach((pc, i) => {
     const n = (pc.b0 ? 1 : 0) + (pc.b1 ? 1 : 0);
@@ -1114,11 +1120,11 @@ function outlineIsCrossed(polyIn: readonly Point2D[], self: CadEntity, entities:
  * Noun-first ROOMTAG: a point inside a selected closed outline (room boundary polyline) whose detected
  * room is that outline (not a column or inner room in it). Null when the outline is not a closed room.
  */
-export function findRoomSeedInOutline(doc: CadDocument, outline: readonly Point2D[]): Point2D | null {
+export function findRoomSeedInOutline(doc: CadDocument, outline: readonly Point2D[], roomDocIn?: CadDocument): Point2D | null {
   if (outline.length < 3) return null;
   const target = polygonArea(outline as Point2D[]);
   if (!(target > 1e-12)) return null;
-  const roomDoc = roomDetectionDoc(doc);
+  const roomDoc = roomDocIn ?? roomDetectionDoc(doc);
   const bb = bboxFromPoints(outline as Point2D[]);
   for (const f of [0.5, 0.37, 0.63, 0.25, 0.75, 0.13, 0.87]) {
     const y = bb.minY + (bb.maxY - bb.minY) * f;
@@ -1161,13 +1167,86 @@ export function createOutlineRoomTag(
   }
   // arcs (bulges) are measured along the curve, not the chord
   const poly = samplePolyline(e.vertices, true);
-  const seed = findRoomSeedInOutline(doc, poly);
-  if (seed) return { ...createRoomAreaTag(doc, seed, roomName, options), mode: 'room' };
   const roomDoc = roomDetectionDoc(doc);
-  if (outlineIsCrossed(poly, e, roomDoc.entities, doc)) return { doc, area: 0, formattedArea: '0', tagEntity: null, areaEntity: null, mode: 'crossed' };
+  const seed = findRoomSeedInOutline(doc, poly, roomDoc);
+  if (seed) return { ...createRoomAreaTag(doc, seed, roomName, { ...options, roomDoc }), mode: 'room' };
+  // Gross outline: refuse when it holds two or more rooms (partition wall-to-wall, MLINE partition, closet)
+  if (roomsInsideOutline(doc, roomDoc, poly) >= 2) return { doc, area: 0, formattedArea: '0', tagEntity: null, areaEntity: null, mode: 'crossed' };
   const inside = interiorPointOf(poly);
   if (!inside) return { doc, area: 0, formattedArea: '0', tagEntity: null, areaEntity: null, mode: 'invalid' };
   return { ...stampRoomTag(doc, [poly], inside, roomName, options), mode: 'outline' };
+}
+
+/**
+ * Distinct rooms found inside the outline: each over 1% of its area and smaller than the outline itself.
+ * Samples a grid plus both sides of every wall line inside (narrow rooms). The wall band between an
+ * outer-face outline and the inner faces (cut by door jambs) is not a room: it runs along almost the whole
+ * outline and is small. Nor is the pocket of a door/window opening between its jambs.
+ */
+function roomsInsideOutline(doc: CadDocument, roomDoc: CadDocument, poly: readonly Point2D[]): number {
+  const P = poly as Point2D[];
+  const outlineArea = polygonArea(P);
+  if (!(outlineArea > 1e-12)) return 0;
+  const bb = bboxFromPoints(P);
+  const size = Math.max(bb.maxX - bb.minX, bb.maxY - bb.minY);
+  const eps = size * 0.002;
+  const tol = size * 1e-4;
+  let perimeter = 0;
+  for (let i = 0; i < P.length; i++) perimeter += Math.hypot(P[(i + 1) % P.length].x - P[i].x, P[(i + 1) % P.length].y - P[i].y);
+  const onOutline = (q: Point2D): boolean => {
+    for (let i = 0; i < P.length; i++) {
+      const a = P[i], c = P[(i + 1) % P.length];
+      const dx = c.x - a.x, dy = c.y - a.y;
+      const l2 = dx * dx + dy * dy;
+      const t = l2 > 0 ? Math.max(0, Math.min(1, ((q.x - a.x) * dx + (q.y - a.y) * dy) / l2)) : 0;
+      if (Math.hypot(a.x + t * dx - q.x, a.y + t * dy - q.y) <= tol) return true;
+    }
+    return false;
+  };
+  const samples: Point2D[] = [];
+  const N = 9;
+  for (let iy = 1; iy < N; iy++) for (let ix = 1; ix < N; ix++) samples.push(pt(bb.minX + ((bb.maxX - bb.minX) * ix) / N, bb.minY + ((bb.maxY - bb.minY) * iy) / N));
+  const besideSeg = (a: Point2D, c: Point2D, off: number): void => {
+    const len = Math.hypot(c.x - a.x, c.y - a.y);
+    if (!(len > 0)) return;
+    const nx = -(c.y - a.y) / len, ny = (c.x - a.x) / len;
+    const m = pt((a.x + c.x) / 2, (a.y + c.y) / 2);
+    if (m.x < bb.minX || m.x > bb.maxX || m.y < bb.minY || m.y > bb.maxY) return;
+    samples.push(pt(m.x + nx * off, m.y + ny * off), pt(m.x - nx * off, m.y - ny * off));
+  };
+  for (const e of roomDoc.entities) {
+    if (e.type === 'line') besideSeg(e.p1, e.p2, eps);
+    else if (e.type === 'polyline' || e.type === 'mline') {
+      const vs = e.type === 'mline' ? e.points : e.vertices;
+      const off = e.type === 'mline' ? e.width / 2 + eps : eps;
+      const segs = e.closed ? vs.length : vs.length - 1;
+      for (let i = 0; i < segs; i++) besideSeg(vs[i], vs[(i + 1) % vs.length], off);
+    }
+  }
+  const openingCentres: Point2D[] = [];
+  for (const e of doc.entities) if (e.type === 'insert' && isOpeningBlockInsert(doc, e)) openingCentres.push(currentOpeningCenter(e, doc));
+  const seen: Point2D[][] = [];
+  let rooms = 0;
+  for (const q of samples) {
+    if (!pointInPolygon(q, P) || seen.some((l) => pointInPolygon(q, l))) continue;
+    const loops = detectEnclosedLoops(roomDoc, q);
+    if (!loops || loops.length === 0) continue;
+    const L = loops[0];
+    seen.push(L);
+    const a = polygonArea(L);
+    if (a >= outlineArea * 0.995 || a < outlineArea * 0.01) continue;
+    if (a < outlineArea * 0.25) {
+      if (openingCentres.some((c) => pointInPolygon(c, L))) continue; // door/window pocket in the wall
+      let shared = 0;
+      for (let i = 0; i < L.length; i++) {
+        const u = L[i], v = L[(i + 1) % L.length];
+        if (onOutline(u) && onOutline(v) && onOutline(pt((u.x + v.x) / 2, (u.y + v.y) / 2))) shared += Math.hypot(v.x - u.x, v.y - u.y);
+      }
+      if (shared >= perimeter * 0.8) continue; // wall band
+    }
+    if (++rooms >= 2) return rooms;
+  }
+  return rooms;
 }
 
 function interiorPointOf(poly: readonly Point2D[]): Point2D | null {
@@ -1204,9 +1283,9 @@ export function createRoomAreaTag(
   doc: CadDocument,
   seedPt: Point2D,
   roomName = 'ROOM',
-  options?: { decimalComma?: boolean; skipIfTagged?: boolean },
+  options?: { decimalComma?: boolean; skipIfTagged?: boolean; roomDoc?: CadDocument },
 ): RoomTagResult {
-  const loops = detectEnclosedLoops(roomDetectionDoc(doc), seedPt);
+  const loops = detectEnclosedLoops(options?.roomDoc ?? roomDetectionDoc(doc), seedPt);
   if (!loops || loops.length === 0) {
     return { doc, area: 0, formattedArea: '0', tagEntity: null, areaEntity: null };
   }

@@ -1376,7 +1376,7 @@ export const App: React.FC = () => {
                 const healed = healSmartWallOpenings(nextDoc);
                 nextDoc = healed.doc;
                 if (healed.detachedCount > 0) {
-                  warningSet.add('A door/window was moved off its wall leg — its opening was closed. Run WALLOPENING on it to cut the new opening (or Undo).');
+                  warningSet.add('A door/window is no longer on its wall leg (the door or the wall moved) — its opening was closed. Run WALLOPENING on it to cut the new opening (or Undo).');
                 }
                 if (healed.closedBlocked > 0) {
                   warningSet.add('A door/window no longer fits on its straight wall piece (corner or wall end) — its opening was closed. Move it back and run WALLOPENING again (or Undo).');

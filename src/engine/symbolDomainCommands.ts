@@ -301,8 +301,8 @@ function tagSelectedOutlines(doc: CadDocument, outlineIds: readonly string[], na
     probe = res.doc;
   }
   const notes =
-    (crossed > 0 ? ` ${plural(crossed, 'outline', 'outlines')} skipped (a wall line runs through it) — click inside the room you mean.` : '') +
-    (already > 0 ? ` ${plural(already, 'room was', 'rooms were')} already tagged (Undo or erase the tag to re-tag).` : '') +
+    (crossed > 0 ? ` ${plural(crossed, 'outline', 'outlines')} skipped (it holds more than one room — a wall line runs through it) — click inside the room you mean.` : '') +
+    (already > 0 ? ` ${plural(already, 'room was', 'rooms were')} already tagged (Undo or erase the tag to re-tag).${hiddenLayerNote(doc, ROOM_TAG_LAYER)}` : '') +
     (asDrawn > 0 ? ' Outline not on the inner wall faces: its own (gross) area was used — click inside the room for the net area.' : '');
   if (tagged.length === 0) {
     return {
@@ -539,7 +539,7 @@ export function handleSymbolDomainPoint(
       const opts = { decimalComma: useDecimalComma(), skipIfTagged: true };
       const res = createRoomAreaTag(doc, worldPt, name, opts);
       if (res.alreadyTagged) {
-        return { nextState: state, logs: ['ROOMTAG: This room is already tagged — click another room (Undo or erase its tag to re-tag it).'] };
+        return { nextState: state, logs: [`ROOMTAG: This room is already tagged — click another room (Undo or erase its tag to re-tag it).${hiddenLayerNote(doc, ROOM_TAG_LAYER)}`] };
       }
       if (!res.tagEntity) {
         return { nextState: state, logs: ['ROOMTAG: No closed room found here. Click inside an area closed by walls/lines (check for gaps).'] };
