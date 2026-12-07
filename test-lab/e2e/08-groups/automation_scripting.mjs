@@ -193,12 +193,22 @@ export default {
         await clickRibbonTab(page, 'Tools');
         await clickRibbonTool(page, /^LISP$/);
         await page.waitForFunction(() => document.querySelector('[data-testid="script-lang-lisp"]')?.getAttribute('aria-selected') === 'true', null, { timeout: 3000 });
-        await page.locator('[data-testid="script-file-input"]').setInputFiles({ name: 'nummerer.lsp', mimeType: 'text/plain', buffer: Buffer.from(FIX.numberLsp) });
-        await waitOut(page, /Loaded "nummerer\.lsp"/);
+        await page.locator('[data-testid="script-file-input"]').setInputFiles({
+          name: 'automation_scripting_nummerer.lsp',
+          mimeType: 'text/plain',
+          buffer: Buffer.from(FIX.numberLsp),
+        });
+        await waitOut(page, /Loaded "automation_scripting_nummerer\.lsp"/);
         await run();
         await page.waitForSelector('[data-testid="script-run-cmd-NUMMERER"]', { timeout: 3000 });
         assert(/New command ready: NUMMERER — type it in the command line or click Run below/.test(await out(page)), 'LISP must explain the new command');
         await assertReadableOutput({ allLines: true });
+        const startupOverflow = await page.getByTestId('script-startup-toggle').evaluate((checkbox) => {
+          const label = checkbox.closest('label').getBoundingClientRect();
+          const dock = checkbox.closest('.script-dock-body').getBoundingClientRect();
+          return Math.max(dock.top - label.top, label.bottom - dock.bottom, 0);
+        });
+        assert(startupOverflow <= 1, `LISP startup label must fit in the dock without scrolling (${startupOverflow}px clipped)`);
         await capture('APPLOAD-registered');
         await canvasEsc();
         const before = (await doc(page)).entities.length;

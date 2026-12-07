@@ -6343,7 +6343,7 @@ html, body, #root {
   border: 1px solid var(--border);
   border-radius: 4px;
   background: var(--bg-canvas);
-  min-height: 108px;
+  min-height: min(108px, 12vh);
   height: 38vh;
   overflow: hidden;
 }
@@ -6417,6 +6417,9 @@ html, body, #root {
   flex-wrap: wrap;
   gap: 6px;
   align-items: center;
+}
+.script-newcmds .check-inline {
+  display: inline-flex;
 }
 .script-details summary {
   cursor: pointer;
