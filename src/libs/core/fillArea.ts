@@ -251,6 +251,10 @@ function loopBox(l: readonly Point2D[]) {
 
 /** Same outline (within drawing tolerance): equal area and bounding box. */
 function sameLoop(a: readonly Point2D[], b: readonly Point2D[]): boolean {
+  // Fast paths: the same outline object, or the same vertices (any start, either direction) — the
+  // vertex-on-edge comparison below is O(n·m) and a 6000-vertex region compared with itself took ~1 s.
+  if (a === b) return true;
+  if (sameVertices(a, b)) return true;
   const aa = Math.abs(polygonArea(a));
   const ab = Math.abs(polygonArea(b));
   if (Math.abs(aa - ab) > Math.max(1e-6, aa * 0.005)) return false;
@@ -284,6 +288,19 @@ function distToLoop(p: Point2D, loop: readonly Point2D[]): number {
   return best;
 }
 
+function sameVertices(a: readonly Point2D[], b: readonly Point2D[]): boolean {
+  const n = a.length;
+  if (n === 0 || n !== b.length) return false;
+  let k = -1;
+  for (let i = 0; i < n; i++) if (b[i].x === a[0].x && b[i].y === a[0].y) { k = i; break; }
+  if (k < 0) return false;
+  let fwd = true;
+  for (let i = 1; i < n && fwd; i++) { const q = b[(k + i) % n]; fwd = q.x === a[i].x && q.y === a[i].y; }
+  if (fwd) return true;
+  for (let i = 1; i < n; i++) { const q = b[(k - i + n) % n]; if (q.x !== a[i].x || q.y !== a[i].y) return false; }
+  return true;
+}
+
 function verticesOnLoop(a: readonly Point2D[], b: readonly Point2D[], tol: number): boolean {
   for (const p of a) if (distToLoop(p, b) > tol) return false;
   return true;
@@ -293,11 +310,21 @@ function loopInside(inner: readonly Point2D[], outer: readonly Point2D[]): boole
   if (!inner.every((p) => pointInPolygon(p, outer) || outer.some((q) => dist(p, q) < 1e-9))) return false;
   // Vertices inside are not enough for a concave outer (a rectangle laid across the opening of a U has
   // all four corners in the arms): no edge of the inner loop may properly cross an edge of the outer.
-  return !loopsCross(inner, outer);
+  const c = loopsCross(inner, outer);
+  if (c === 'cross') return false;
+  if (c === 'none') return true;
+  // Edges touch (shared edges, or a crossing exactly through a vertex): decide by area — nothing of the
+  // inner loop may lie outside the outer one.
+  const ia = Math.abs(polygonArea(inner));
+  return polygonBooleanArea(booleanLoops2D([inner as Point2D[]], [outer as Point2D[]], 'subtract')) <= Math.max(1e-9, ia * 1e-6);
 }
 
-/** True when an edge of `a` properly crosses an edge of `b` (touching or shared edges do not count). */
-function loopsCross(a: readonly Point2D[], b: readonly Point2D[]): boolean {
+/**
+ * 'cross' when an edge of `a` properly crosses an edge of `b`, 'touch' when edges only meet (shared
+ * edges, a vertex on an edge — where a crossing through a vertex would hide), else 'none'.
+ */
+function loopsCross(a: readonly Point2D[], b: readonly Point2D[]): 'cross' | 'touch' | 'none' {
+  let touch = false;
   const na = a.length;
   const nb = b.length;
   for (let i = 0; i < na; i++) {
@@ -313,10 +340,15 @@ function loopsCross(a: readonly Point2D[], b: readonly Point2D[]): boolean {
       const d3 = cross3(p, q, r);
       const d4 = cross3(p, q, t);
       const e1 = 1e-9 * (Math.abs(t.x - r.x) + Math.abs(t.y - r.y)) * (Math.abs(q.x - p.x) + Math.abs(q.y - p.y));
-      if (((d1 > e1 && d2 < -e1) || (d1 < -e1 && d2 > e1)) && ((d3 > e1 && d4 < -e1) || (d3 < -e1 && d4 > e1))) return true;
+      const s1 = d1 > e1 ? 1 : d1 < -e1 ? -1 : 0;
+      const s2 = d2 > e1 ? 1 : d2 < -e1 ? -1 : 0;
+      const s3 = d3 > e1 ? 1 : d3 < -e1 ? -1 : 0;
+      const s4 = d4 > e1 ? 1 : d4 < -e1 ? -1 : 0;
+      if (s1 * s2 < 0 && s3 * s4 < 0) return 'cross';
+      if (s1 * s2 <= 0 && s3 * s4 <= 0) touch = true; // they meet at an end point or along a shared line
     }
   }
-  return false;
+  return touch ? 'touch' : 'none';
 }
 
 function cross3(o: Point2D, a: Point2D, b: Point2D): number {
@@ -525,14 +557,20 @@ function shapeArea(doc: CadDocument, shape: CadEntity, piece: FillComponent): Po
   if ((doc.settings.hatchIslandMode ?? 'normal') === 'ignore') return [outer, ...piece.holes];
   const outerBox = piece.box;
   const outerArea = Math.abs(polygonArea(outer));
-  const inner = doc.entities.filter((e) => {
-    if (e.id === shape.id || e.type === 'insert' || e.type === 'hatch' || e.type === 'gradient') return false;
-    if (!isEntityVisible(e, doc)) return false;
+  // Only the pieces (outline + own holes) that lie inside count as islands: piece 2 of a multi-piece
+  // region can lie inside while piece 1 straddles the outline, and a region's hole is never an island.
+  const inner: CadEntity[] = [];
+  for (const e of doc.entities) {
+    if (e.id === shape.id || e.type === 'insert' || e.type === 'hatch' || e.type === 'gradient') continue;
+    if (!isEntityVisible(e, doc)) continue;
     const l = entityFillLoops(e);
-    // Any piece inside counts (piece 2 of a multi-piece region can lie inside while piece 1 lies outside).
-    // Only piece outlines count, never a region's hole (a ring overlapping the shape is not inside it).
-    return Boolean(l && cachedComponents(l).some((c) => boxContains(outerBox, c.box) && c.area < outerArea && loopInside(c.outer, outer)));
-  });
+    if (!l) continue;
+    const comps = cachedComponents(l);
+    const ok = comps.filter((c) => boxContains(outerBox, c.box) && c.area < outerArea && loopInside(c.outer, outer));
+    if (ok.length === 0) continue;
+    if (ok.length === comps.length) inner.push(e);
+    else ok.forEach((c, k) => inner.push({ ...e, id: `${e.id}#${k}`, type: 'region', loops: [c.outer, ...c.holes] } as CadEntity));
+  }
   // The clicked area plus everything nested in it (islands inside holes are filled again), exactly as a
   // click inside would fill it.
   const all = groupSelectedFillAreas([shape, ...inner]);

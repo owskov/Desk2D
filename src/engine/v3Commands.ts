@@ -1329,7 +1329,14 @@ const shPreviewCache: {
   loops: Point2D[][] | null;
   inserts: CadEntity[];
   count: number;
+  /** Ghost inserts + outline, rebuilt only when either changes (not on every mouse move). */
+  combined: CadEntity[] | null;
+  combinedInserts: CadEntity[] | null;
+  combinedOutline: CadEntity[] | null;
 } = {
+  combined: null,
+  combinedInserts: null,
+  combinedOutline: null,
   payload: null,
   blocks: null,
   loops: null,
@@ -3138,7 +3145,12 @@ export function tryComputeV3Preview(
           shPreviewCache.inserts = [];
         }
       }
-      return { entities: [...shPreviewCache.inserts, ...outline], rubberBands: [] };
+      if (!shPreviewCache.combined || shPreviewCache.combinedInserts !== shPreviewCache.inserts || shPreviewCache.combinedOutline !== outline) {
+        shPreviewCache.combined = [...shPreviewCache.inserts, ...outline];
+        shPreviewCache.combinedInserts = shPreviewCache.inserts;
+        shPreviewCache.combinedOutline = outline;
+      }
+      return { entities: shPreviewCache.combined, rubberBands: [] };
     }
     return { entities: outline, rubberBands: [] };
   }

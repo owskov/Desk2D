@@ -871,3 +871,56 @@ describe('council round 10: a region hole is never taken for an island', () => {
   });
 });
 
+describe('council round 10 (Sol): crossings through vertices, straddling sibling pieces, long outlines', () => {
+  const d0 = createBlankDocument('r10s');
+  it('a rectangle across a U whose notch walls have vertices exactly at the crossings: no spill into the notch', () => {
+    // Notch walls x=30 and x=70 carry extra (collinear) vertices at y=60 and y=80, where the rectangle crosses.
+    const U: Point2D[] = [
+      { x: 0, y: 0 }, { x: 100, y: 0 }, { x: 100, y: 100 }, { x: 70, y: 100 }, { x: 70, y: 80 }, { x: 70, y: 60 }, { x: 70, y: 30 },
+      { x: 30, y: 30 }, { x: 30, y: 60 }, { x: 30, y: 80 }, { x: 30, y: 100 }, { x: 0, y: 100 },
+    ];
+    const reg = { ...makeBaseProps(d0), id: 'u', type: 'region', loops: [U] } as CadEntity;
+    const r = { ...makeBaseProps(d0), id: 'r', type: 'polyline', closed: true, vertices: rectLoop(10, 60, 80, 20) } as CadEntity;
+    const doc = { ...d0, entities: [reg, r] };
+    const res = detectFillArea(doc, { x: 50, y: 10 });
+    expect(res.loops).not.toBeNull();
+    expect(pointInLoops({ x: 50, y: 70 }, res.loops!)).toBe(false); // notch empty
+    expect(pointInLoops({ x: 15, y: 70 }, res.loops!)).toBe(true); // left arm filled
+    expect(pointInLoops({ x: 85, y: 70 }, res.loops!)).toBe(true); // right arm filled
+    const areas = groupSelectedFillAreas([reg, r]);
+    expect(areas).toHaveLength(1);
+    expect(pointInLoops({ x: 15, y: 70 }, areas[0])).toBe(true);
+    expect(pointInLoops({ x: 85, y: 70 }, areas[0])).toBe(true);
+  });
+
+  it('a region with one piece straddling the outline and one piece inside: the inside piece stays an island', () => {
+    const base = { ...makeBaseProps(d0), id: 'base', type: 'region', loops: [rectLoop(0, 0, 100, 100)] } as CadEntity;
+    const other = { ...makeBaseProps(d0), id: 'o', type: 'region', loops: [rectLoop(90, 40, 30, 20), rectLoop(20, 20, 10, 10)] } as CadEntity;
+    const doc = { ...d0, entities: [base, other] };
+    const res = detectFillArea(doc, { x: 50, y: 80 });
+    expect(res.loops).not.toBeNull();
+    expect(pointInLoops({ x: 25, y: 25 }, res.loops!)).toBe(false); // the 10 × 10 island is not filled
+    const plain = { ...makeBaseProps(d0), id: 'p', type: 'polyline', closed: true, vertices: rectLoop(0, 0, 100, 100) } as CadEntity;
+    const edge = fillAreaOfShape({ ...d0, entities: [plain, other] }, plain, { x: 0, y: 50 });
+    expect(edge).not.toBeNull();
+    expect(pointInLoops({ x: 25, y: 25 }, edge!)).toBe(false);
+    expect(pointInLoops({ x: 50, y: 80 }, edge!)).toBe(true);
+  });
+
+  it('first hover and click over one region with a 6000-vertex outline stay fast', () => {
+    const outline = circleLoop(0, 0, 1000, 6000);
+    const reg = { ...makeBaseProps(d0), id: 'big', type: 'region', loops: [outline] } as CadEntity;
+    const doc = { ...d0, entities: [reg] };
+    resetFillAreaHoverCache();
+    let t = performance.now();
+    expect(hoverFillArea(doc, { x: 1, y: 1 })).not.toBeNull();
+    const hoverMs = performance.now() - t;
+    t = performance.now();
+    expect(detectFillArea(doc, { x: 2, y: 2 }).loops).not.toBeNull();
+    const clickMs = performance.now() - t;
+    console.log(`6000-vertex region: hover ${hoverMs.toFixed(0)} ms, click ${clickMs.toFixed(0)} ms`);
+    expect(hoverMs).toBeLessThan(250);
+    expect(clickMs).toBeLessThan(250);
+  });
+});
+
