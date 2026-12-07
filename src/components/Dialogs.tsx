@@ -2,6 +2,8 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { HatchPatternName, Point2D } from '@geom/index';
 import {
   AppLanguage,
+  AppUpdateMode,
+  AppUpdateState,
   BlockDefinition,
   blockReferencesTarget,
   CAD_FILE_ASSOCIATION_DEFAULTS,
@@ -45,6 +47,7 @@ import { computeTiledPdfGrid } from '@export/index';
 import { V3DialogName, V3Dialogs } from './V3Dialogs';
 import type { StandardPartKind } from '@niche/index';
 import { FeedbackDialog } from './FeedbackDialog';
+import { UpdateDialog } from './UpdateDialog';
 
 export interface BlockCreateDraft {
   name: string;
@@ -78,6 +81,7 @@ export type ActiveDialog =
   | 'calc'
   | 'help'
   | 'feedback'
+  | 'update'
   | V3DialogName;
 
 const V3_DIALOG_SET = new Set<string>([
@@ -122,6 +126,14 @@ interface DialogsProps {
   onUpdateShowPreviewFeatures: (enabled: boolean) => void;
   commandLearningHints: boolean;
   onUpdateCommandLearningHints: (enabled: boolean) => void;
+  appUpdate?: AppUpdateState;
+  hasUnsavedWork?: boolean;
+  onUpdateAppUpdateMode?: (mode: AppUpdateMode) => void;
+  onCheckAppUpdates?: () => void;
+  onApplyAppUpdate?: () => void;
+  onSkipAppUpdate?: () => void;
+  onOpenUpdateDialog?: () => void;
+  onSaveAllDrawings?: () => void;
   uiLang?: AppLanguage;
   fileAssocStatus: FileAssociationStatusResponse | null;
   fileAssocLoading: boolean;
@@ -313,6 +325,7 @@ export const Dialogs: React.FC<DialogsProps> = (props) => {
             defaultDrawingFormat={props.defaultDrawingFormat}
             showPreviewFeatures={props.showPreviewFeatures}
             commandLearningHints={props.commandLearningHints}
+            appUpdate={props.appUpdate}
             uiLang={props.uiLang ?? 'en'}
             fileAssocStatus={props.fileAssocStatus}
             fileAssocLoading={props.fileAssocLoading}
@@ -323,6 +336,8 @@ export const Dialogs: React.FC<DialogsProps> = (props) => {
             onSaveDefaultDrawingFormat={props.onUpdateDefaultDrawingFormat}
             onSaveShowPreviewFeatures={props.onUpdateShowPreviewFeatures}
             onSaveCommandLearningHints={props.onUpdateCommandLearningHints}
+            onSaveAppUpdateMode={props.onUpdateAppUpdateMode}
+            onOpenUpdateDialog={props.onOpenUpdateDialog}
             onRefreshFileAssociations={props.onRefreshFileAssociations}
             onApplyFileAssociations={props.onApplyFileAssociations}
             onOpenWindowsDefaultApps={props.onOpenWindowsDefaultApps}
@@ -392,6 +407,19 @@ export const Dialogs: React.FC<DialogsProps> = (props) => {
             onClose={onClose}
             onRunCommand={props.onRunCommand}
             onOpenFeedback={props.onOpenFeedback}
+          />
+        )}
+        {dialog === 'update' && props.appUpdate && (
+          <UpdateDialog
+            updateState={props.appUpdate}
+            uiLang={props.uiLang ?? 'en'}
+            hasUnsavedWork={Boolean(props.hasUnsavedWork)}
+            onClose={onClose}
+            onCheckNow={() => props.onCheckAppUpdates?.()}
+            onApplyUpdate={() => props.onApplyAppUpdate?.()}
+            onSkipVersion={() => props.onSkipAppUpdate?.()}
+            onChangeMode={(m) => props.onUpdateAppUpdateMode?.(m)}
+            onSaveAllDrawings={props.onSaveAllDrawings}
           />
         )}
         {dialog === 'feedback' && (
@@ -1203,6 +1231,7 @@ const UnitsModal: React.FC<{
   defaultDrawingFormat: DefaultDrawingFormat;
   showPreviewFeatures: boolean;
   commandLearningHints: boolean;
+  appUpdate?: AppUpdateState;
   uiLang: AppLanguage;
   fileAssocStatus: FileAssociationStatusResponse | null;
   fileAssocLoading: boolean;
@@ -1213,6 +1242,8 @@ const UnitsModal: React.FC<{
   onSaveDefaultDrawingFormat: (format: DefaultDrawingFormat) => void;
   onSaveShowPreviewFeatures: (enabled: boolean) => void;
   onSaveCommandLearningHints: (enabled: boolean) => void;
+  onSaveAppUpdateMode?: (mode: AppUpdateMode) => void;
+  onOpenUpdateDialog?: () => void;
   onRefreshFileAssociations: () => void;
   onApplyFileAssociations: (
     extensions: CadAssociationExt[],
@@ -1228,6 +1259,7 @@ const UnitsModal: React.FC<{
   defaultDrawingFormat,
   showPreviewFeatures,
   commandLearningHints,
+  appUpdate,
   uiLang,
   fileAssocStatus,
   fileAssocLoading,
@@ -1238,6 +1270,8 @@ const UnitsModal: React.FC<{
   onSaveDefaultDrawingFormat,
   onSaveShowPreviewFeatures,
   onSaveCommandLearningHints,
+  onSaveAppUpdateMode,
+  onOpenUpdateDialog,
   onRefreshFileAssociations,
   onApplyFileAssociations,
   onOpenWindowsDefaultApps,
@@ -1250,6 +1284,7 @@ const UnitsModal: React.FC<{
   const [newFileFormat, setNewFileFormat] = useState<DefaultDrawingFormat>(defaultDrawingFormat);
   const [previewEnabled, setPreviewEnabled] = useState<boolean>(showPreviewFeatures);
   const [hintsEnabled, setHintsEnabled] = useState<boolean>(commandLearningHints);
+  const [updateMode, setUpdateMode] = useState<AppUpdateMode>(appUpdate?.mode ?? 'notify');
   const [suppressPrompt, setSuppressPrompt] = useState<boolean>(suppressDefaultAppPrompt);
   const graduationSummary = useMemo(() => getFeatureGraduationSummary(), []);
   const [assocSelected, setAssocSelected] = useState<Set<CadAssociationExt>>(
@@ -1372,6 +1407,43 @@ const UnitsModal: React.FC<{
               </tbody>
             </table>
           </details>
+        </div>
+
+        <div className="span-2 prop-section-title" style={{ marginTop: 6 }}>{tUi('settings.updates.section', uiLang)}</div>
+        <div className="span-2 feature-gate-box">
+          <div className="settings-update-row">
+            <label style={{ flex: 1, minWidth: 220 }}>
+              {tUi('settings.updates.modeLabel', uiLang)}
+              <select
+                data-testid="settings-update-mode"
+                value={updateMode}
+                onChange={(e) => setUpdateMode(e.target.value as AppUpdateMode)}
+              >
+                <option value="notify">{tUi('settings.updates.modeNotify', uiLang)}</option>
+                <option value="auto">{tUi('settings.updates.modeAuto', uiLang)}</option>
+                <option value="off">{tUi('settings.updates.modeOff', uiLang)}</option>
+              </select>
+            </label>
+            {onOpenUpdateDialog && (
+              <button
+                type="button"
+                className="mini-btn accent"
+                data-testid="settings-check-updates-btn"
+                onClick={() => {
+                  if (appUpdate && updateMode !== appUpdate.mode) {
+                    onSaveAppUpdateMode?.(updateMode);
+                  }
+                  onOpenUpdateDialog();
+                }}
+              >
+                {tUi('settings.updates.checkBtn', uiLang)}
+              </button>
+            )}
+          </div>
+          <p className="prop-hint" style={{ margin: '6px 0 0' }}>
+            {appUpdate ? `Desk2D v${appUpdate.currentVersion} · ` : ''}
+            {tUi('settings.updates.privacyHint', uiLang)}
+          </p>
         </div>
 
         <div className="span-2 prop-section-title" style={{ marginTop: 6 }}>Windows Default App & File Associations</div>
@@ -1526,6 +1598,9 @@ const UnitsModal: React.FC<{
             }
             if (hintsEnabled !== commandLearningHints) {
               onSaveCommandLearningHints(hintsEnabled);
+            }
+            if (appUpdate && updateMode !== appUpdate.mode) {
+              onSaveAppUpdateMode?.(updateMode);
             }
             if (suppressPrompt !== suppressDefaultAppPrompt) {
               onSaveSuppressDefaultAppPrompt(suppressPrompt);

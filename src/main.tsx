@@ -12,7 +12,8 @@ import {
   sanitizeDiagnosticText,
   submitFeedbackMultipart,
 } from './libs/core/diagnostics';
-import { initServiceWorkerUpdates } from './libs/core/swUpdate';
+import { initServiceWorkerUpdates, setSwUpdateMode } from './libs/core/swUpdate';
+import { getDefaultAppUpdateMode, readAppUpdateMode } from './libs/core/appPreferences';
 import './styles.css';
 
 installGlobalDiagnosticHandlers();
@@ -293,6 +294,7 @@ if (
   !(typeof window !== 'undefined' && '__TAURI_INTERNALS__' in window)
 ) {
   window.addEventListener('load', () => {
+    setSwUpdateMode(readAppUpdateMode(getDefaultAppUpdateMode('web')));
     initServiceWorkerUpdates();
   });
 }

@@ -90,6 +90,25 @@ async function main() {
   const cookiesDa = await fetchChecked('/da/cookies/');
   record(cookiesDa.status === 200 && cookiesDa.text.includes('d2d_consent'), 'GET /da/cookies/ returns HTTP 200 with Danish Cookie Policy', `HTTP ${cookiesDa.status}`);
 
+  // 1b) Public release manifest (/version.json) for in-app update checks
+  const verManifest = await fetchChecked('/version.json');
+  record(verManifest.status === 200, 'GET /version.json returns HTTP 200', `HTTP ${verManifest.status}`);
+  record(!verManifest.headers.get('set-cookie'), 'GET /version.json sets zero cookies');
+  const verCc = (verManifest.headers.get('cache-control') || '').toLowerCase();
+  record(
+    parsePositiveMaxAge(verCc) === 0 && verCc.includes('no-store'),
+    'GET /version.json is uncached (no-store)',
+    `Cache-Control: ${verCc || '(missing)'}`,
+  );
+  let verJsonOk = false;
+  try {
+    const parsed = JSON.parse(verManifest.text);
+    verJsonOk = parsed && parsed.version === expectVersion;
+  } catch {
+    verJsonOk = false;
+  }
+  record(verJsonOk, `GET /version.json matches version ${expectVersion}`);
+
   // 2) Online app shell (/app/)
   const app = await fetchChecked('/app/');
   record(app.status === 200, 'GET /app/ returns HTTP 200', `HTTP ${app.status}`);

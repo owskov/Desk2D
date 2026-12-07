@@ -743,6 +743,58 @@ function Handle-SingleHttpClient(
       return
     }
 
+    # Read-only Portable ZIP update manifest proxy (stateless, zero-cookie GET of https://desk2d.com/version.json)
+    if ($urlPath -eq '/__check-update') {
+      if ($method -ne 'GET' -and $method -ne 'HEAD') {
+        Send-HttpResponse $stream 405 'Method Not Allowed' 'text/plain; charset=utf-8' ([System.Text.Encoding]::UTF8.GetBytes('Method Not Allowed'))
+        return
+      }
+      if ($boundPort -gt 0 -and (-not (Test-LoopbackPeerSameSession $client $boundPort) -or -not (Test-AllowedLoopbackHost $headers $boundPort))) {
+        Send-HttpResponse $stream 403 'Forbidden' 'application/json; charset=utf-8' ([System.Text.Encoding]::UTF8.GetBytes('{"error":"Forbidden"}')) @{ 'Cache-Control' = 'no-store' }
+        return
+      }
+      if ($method -eq 'HEAD') {
+        Send-HttpResponse $stream 200 'OK' 'application/json; charset=utf-8' ([byte[]]@()) @{ 'Cache-Control' = 'no-store' }
+        return
+      }
+      try {
+        [System.Net.ServicePointManager]::SecurityProtocol = [System.Net.SecurityProtocolType]::Tls12
+        $req = [System.Net.HttpWebRequest]::Create('https://desk2d.com/version.json')
+        $req.Method = 'GET'
+        $req.Timeout = 5000
+        $req.ReadWriteTimeout = 5000
+        $req.AllowAutoRedirect = $false
+        $req.CookieContainer = $null
+        $req.Accept = 'application/json'
+        $req.UserAgent = 'Desk2D-Portable-Updater'
+        $resp = $req.GetResponse()
+        try {
+          $maxBytes = 131072
+          $respStream = $resp.GetResponseStream()
+          $ms = New-Object System.IO.MemoryStream
+          $buf = New-Object byte[] 4096
+          while ($true) {
+            $n = $respStream.Read($buf, 0, $buf.Length)
+            if ($n -le 0) { break }
+            if (($ms.Length + $n) -gt $maxBytes) {
+              throw 'Update manifest exceeds maximum allowed size.'
+            }
+            $ms.Write($buf, 0, $n)
+          }
+          $jsonText = [System.Text.Encoding]::UTF8.GetString($ms.ToArray())
+          $null = $jsonText | ConvertFrom-Json
+          $jsonBytes = [System.Text.Encoding]::UTF8.GetBytes($jsonText)
+          Send-HttpResponse $stream 200 'OK' 'application/json; charset=utf-8' $jsonBytes @{ 'Cache-Control' = 'no-store' }
+        } finally {
+          $resp.Close()
+        }
+      } catch {
+        $errBytes = [System.Text.Encoding]::UTF8.GetBytes('{"ok":false,"offline":true}')
+        Send-HttpResponse $stream 502 'Bad Gateway' 'application/json; charset=utf-8' $errBytes @{ 'Cache-Control' = 'no-store' }
+      }
+      return
+    }
+
     if ($method -ne 'GET' -and $method -ne 'HEAD') {
       Send-HttpResponse $stream 405 'Method Not Allowed' 'text/plain; charset=utf-8' ([System.Text.Encoding]::UTF8.GetBytes('Method Not Allowed'))
       return

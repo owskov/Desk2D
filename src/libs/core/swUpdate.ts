@@ -12,6 +12,8 @@
  *   UI renders a non-blocking "Reload to update" banner.
  */
 
+import type { AppUpdateMode } from './appPreferences';
+
 export const SW_SKIP_WAITING_MESSAGE = { type: 'DESK2D_SKIP_WAITING' } as const;
 const AUTO_RELOAD_GUARD_KEY = 'desk2d_sw_auto_reloaded_at';
 const AUTO_RELOAD_COOLDOWN_MS = 15_000;
@@ -25,6 +27,8 @@ export interface SwUpdateState {
 type Listener = (state: SwUpdateState) => void;
 
 let hasUnsavedWork = false;
+let updateMode: AppUpdateMode = 'auto';
+let activeRegistration: ServiceWorkerRegistration | null = null;
 let waitingWorker: ServiceWorker | null = null;
 let updateAvailable = false;
 let dismissed = false;
@@ -83,16 +87,16 @@ function handleWaitingWorker(worker: ServiceWorker | null): void {
   if (!worker) return;
   waitingWorker = worker;
 
-  // Auto-apply immediately when the user has not made unsaved edits yet,
+  // Auto-apply immediately ONLY when auto mode is active and the user has no unsaved edits,
   // guarded against reload loops via sessionStorage.
-  if (!hasUnsavedWork && canAutoReloadNow()) {
+  if (updateMode === 'auto' && !hasUnsavedWork && canAutoReloadNow()) {
     markAutoReloaded();
     reloadRequested = true;
     try {
       worker.postMessage(SW_SKIP_WAITING_MESSAGE);
       return;
     } catch {
-      // Fall back to showing the manual update banner
+      // Fall back to showing the manual update banner / button
     }
   }
 
@@ -103,6 +107,28 @@ function handleWaitingWorker(worker: ServiceWorker | null): void {
 
 export function setSwUpdateHasUnsavedWork(dirty: boolean): void {
   hasUnsavedWork = Boolean(dirty);
+}
+
+export function setSwUpdateMode(mode: AppUpdateMode): void {
+  updateMode = mode;
+}
+
+export function getSwUpdateMode(): AppUpdateMode {
+  return updateMode;
+}
+
+export async function checkSwUpdateNow(): Promise<boolean> {
+  if (!activeRegistration) return updateAvailable;
+  lastUpdateCheckAt = Date.now();
+  try {
+    await activeRegistration.update();
+    if (activeRegistration.waiting) {
+      handleWaitingWorker(activeRegistration.waiting);
+    }
+    return updateAvailable || Boolean(activeRegistration.waiting || activeRegistration.installing);
+  } catch {
+    return updateAvailable;
+  }
 }
 
 export function getSwUpdateState(): SwUpdateState {
@@ -156,7 +182,7 @@ export function initServiceWorkerUpdates(options?: InitSwUpdateOptions): void {
   sw.addEventListener('controllerchange', () => {
     // Never reload on first-ever SW activation (no previous controller).
     if (!hadControllerAtStart && !userRequestedReload) return;
-    if (reloadRequested || userRequestedReload || !hasUnsavedWork) {
+    if (reloadRequested || userRequestedReload || (updateMode === 'auto' && !hasUnsavedWork)) {
       if (!userRequestedReload && !canAutoReloadNow() && !reloadRequested) return;
       if (!reloadRequested) markAutoReloaded();
       triggerReloadOnce();
@@ -168,7 +194,9 @@ export function initServiceWorkerUpdates(options?: InitSwUpdateOptions): void {
   });
 
   const bindRegistration = (reg: ServiceWorkerRegistration) => {
+    activeRegistration = reg;
     const checkForUpdate = () => {
+      if (updateMode === 'off') return;
       const now = Date.now();
       if (now - lastUpdateCheckAt < VISIBILITY_UPDATE_INTERVAL_MS) return;
       lastUpdateCheckAt = now;
@@ -191,10 +219,12 @@ export function initServiceWorkerUpdates(options?: InitSwUpdateOptions): void {
       });
     });
 
-    lastUpdateCheckAt = Date.now();
-    reg.update().catch(() => {
-      // Ignore offline/network failures on initial check
-    });
+    if (updateMode !== 'off') {
+      lastUpdateCheckAt = Date.now();
+      reg.update().catch(() => {
+        // Ignore offline/network failures on initial check
+      });
+    }
 
     if (typeof document !== 'undefined') {
       document.addEventListener('visibilitychange', () => {
@@ -215,6 +245,8 @@ export function initServiceWorkerUpdates(options?: InitSwUpdateOptions): void {
 /** Test-only reset helper (no-op in app runtime). */
 export function _resetSwUpdateForTest(): void {
   hasUnsavedWork = false;
+  updateMode = 'auto';
+  activeRegistration = null;
   waitingWorker = null;
   updateAvailable = false;
   dismissed = false;

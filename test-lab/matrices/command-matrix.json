@@ -1,9 +1,9 @@
 {
-  "generatedAt": "2026-12-06T20:27:31.546Z",
+  "generatedAt": "2026-12-07T18:03:03.339Z",
   "totals": {
-    "declared": 288,
-    "v1Active": 287,
-    "v2Active": 288,
+    "declared": 289,
+    "v1Active": 288,
+    "v2Active": 289,
     "families": 11,
     "byFamily": {
       "draw": 28,
@@ -12,7 +12,7 @@
       "blocks": 22,
       "inquiry": 14,
       "view": 22,
-      "settings": 30,
+      "settings": 31,
       "layers": 16,
       "file": 32,
       "parametric": 24,
@@ -21,7 +21,7 @@
     "byMaturity": {
       "L0": 1,
       "L1": 243,
-      "L2": 26,
+      "L2": 27,
       "L3": 18
     }
   },
@@ -3397,6 +3397,34 @@
         "level": "L1",
         "l1Engine": true,
         "l2UiChrome": false,
+        "l3Workflow": false
+      }
+    },
+    {
+      "canonicalName": "CHECKUPDATE",
+      "aliases": [
+        "UPDATE",
+        "UPDATES"
+      ],
+      "label": "Check for Updates",
+      "category": "settings",
+      "v1Active": true,
+      "v2Active": true,
+      "entryPoints": [
+        "cli"
+      ],
+      "spacePolicy": {
+        "model": "supported",
+        "paper": "pan_no_op"
+      },
+      "inputPaths": [
+        "cli_coords"
+      ],
+      "oracleFamily": "settings",
+      "maturity": {
+        "level": "L2",
+        "l1Engine": true,
+        "l2UiChrome": true,
         "l3Workflow": false
       }
     },

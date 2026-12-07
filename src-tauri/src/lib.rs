@@ -5,8 +5,10 @@
 use serde::Serialize;
 use std::io::Read;
 use std::path::PathBuf;
-use std::sync::Mutex;
-use tauri::State;
+use std::sync::{Arc, Mutex};
+use tauri::{AppHandle, Manager, State};
+#[cfg(desktop)]
+use tauri_plugin_updater::UpdaterExt;
 
 /// Maximum file size (64 MiB) accepted from CLI file-association launch arguments.
 const MAX_OPEN_FILE_BYTES: u64 = 64 * 1024 * 1024;
@@ -47,6 +49,140 @@ pub struct FileAssociationStatus {
 }
 
 struct PendingFilesState(Mutex<Vec<PathBuf>>);
+
+#[derive(Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct DesktopUpdaterCapabilities {
+    pub configured: bool,
+    pub in_app_supported: bool,
+    pub platform: String,
+    pub arch: String,
+    pub bundle_kind: String,
+    pub current_version: String,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct DesktopUpdateCheckResult {
+    pub available: bool,
+    pub current_version: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub version: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub date: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub body: Option<String>,
+}
+
+#[derive(Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct DesktopUpdateProgress {
+    pub phase: String,
+    pub downloaded: u64,
+    pub total: Option<u64>,
+    pub version: Option<String>,
+    pub error: Option<String>,
+}
+
+impl Default for DesktopUpdateProgress {
+    fn default() -> Self {
+        Self {
+            phase: "idle".to_string(),
+            downloaded: 0,
+            total: None,
+            version: None,
+            error: None,
+        }
+    }
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct DesktopUpdateDownloadResult {
+    pub ok: bool,
+    pub version: String,
+    pub bytes: usize,
+}
+
+struct DesktopUpdaterState {
+    capabilities: DesktopUpdaterCapabilities,
+    progress: Arc<Mutex<DesktopUpdateProgress>>,
+    #[cfg(desktop)]
+    pending_update: Mutex<Option<tauri_plugin_updater::Update>>,
+    #[cfg(desktop)]
+    downloaded_bytes: Mutex<Option<(String, Vec<u8>)>>,
+}
+
+fn detect_desktop_bundle_kind() -> (&'static str, bool) {
+    #[cfg(target_os = "windows")]
+    {
+        ("windows", true)
+    }
+    #[cfg(target_os = "macos")]
+    {
+        ("macos", true)
+    }
+    #[cfg(target_os = "linux")]
+    {
+        if std::env::var_os("APPIMAGE").is_some() {
+            ("appimage", true)
+        } else {
+            ("deb", false)
+        }
+    }
+    #[cfg(not(any(target_os = "windows", target_os = "macos", target_os = "linux")))]
+    {
+        ("unknown", false)
+    }
+}
+
+fn is_valid_updater_plugin_config(cfg: &serde_json::Value) -> bool {
+    let obj = match cfg.as_object() {
+        Some(o) => o,
+        None => return false,
+    };
+    let pubkey = match obj.get("pubkey").and_then(|v| v.as_str()) {
+        Some(s) => s.trim(),
+        None => return false,
+    };
+    if pubkey.len() < 20
+        || pubkey.chars().any(|c| c.is_whitespace())
+        || pubkey.to_ascii_lowercase().contains("placeholder")
+        || pubkey.to_ascii_lowercase().contains("replace_me")
+    {
+        return false;
+    }
+    let endpoints = match obj.get("endpoints").and_then(|v| v.as_array()) {
+        Some(arr) if !arr.is_empty() => arr,
+        _ => return false,
+    };
+    endpoints.iter().all(|ep| {
+        ep.as_str()
+            .map(|s| s.trim().starts_with("https://") && s.trim().len() > 10)
+            .unwrap_or(false)
+    })
+}
+
+impl DesktopUpdaterState {
+    fn new(configured: bool, current_version: String) -> Self {
+        let (bundle_kind, bundle_supports_in_app) = detect_desktop_bundle_kind();
+        Self {
+            capabilities: DesktopUpdaterCapabilities {
+                configured,
+                in_app_supported: configured && bundle_supports_in_app,
+                platform: std::env::consts::OS.to_string(),
+                arch: std::env::consts::ARCH.to_string(),
+                bundle_kind: bundle_kind.to_string(),
+                current_version,
+            },
+            progress: Arc::new(Mutex::new(DesktopUpdateProgress::default())),
+            #[cfg(desktop)]
+            pending_update: Mutex::new(None),
+            #[cfg(desktop)]
+            downloaded_bytes: Mutex::new(None),
+        }
+    }
+}
 
 fn is_supported_cad_file(path: &std::path::Path) -> bool {
     let ext = match path.extension().and_then(|e| e.to_str()) {
@@ -713,13 +849,21 @@ fn is_allowed_external_url(raw: &str) -> bool {
     };
     let authority_end = rest.find(['/', '?', '#']).unwrap_or(rest.len());
     let authority = &rest[..authority_end];
+    let path_and_more = &rest[authority_end..];
     if authority.is_empty() || authority.contains('@') || authority.contains(':') {
         return false;
     }
-    matches!(
-        authority.to_ascii_lowercase().as_str(),
+    let host_lower = authority.to_ascii_lowercase();
+    if matches!(
+        host_lower.as_str(),
         "desk2d.com" | "www.desk2d.com" | "youtu.be" | "www.youtube.com" | "youtube.com"
-    )
+    ) {
+        return true;
+    }
+    if host_lower == "github.com" && path_and_more.starts_with("/owskov/Desk2D/") {
+        return true;
+    }
+    false
 }
 
 fn read_bounded_cad_file(path: &std::path::Path) -> Option<PendingOpenFile> {
@@ -792,6 +936,285 @@ fn open_external_url(url: String) -> bool {
     win_assoc::open_external_url_shell(trimmed)
 }
 
+#[tauri::command]
+fn get_updater_capabilities(state: State<'_, DesktopUpdaterState>) -> DesktopUpdaterCapabilities {
+    state.capabilities.clone()
+}
+
+#[tauri::command]
+fn get_desktop_update_progress(state: State<'_, DesktopUpdaterState>) -> DesktopUpdateProgress {
+    state
+        .progress
+        .lock()
+        .map(|g| g.clone())
+        .unwrap_or_default()
+}
+
+#[tauri::command]
+async fn check_desktop_update(
+    app: AppHandle,
+    state: State<'_, DesktopUpdaterState>,
+) -> Result<DesktopUpdateCheckResult, String> {
+    if !state.capabilities.configured || !state.capabilities.in_app_supported {
+        return Ok(DesktopUpdateCheckResult {
+            available: false,
+            current_version: state.capabilities.current_version.clone(),
+            version: None,
+            date: None,
+            body: None,
+        });
+    }
+
+    #[cfg(desktop)]
+    {
+        let updater = app
+            .updater()
+            .map_err(|e| format!("Updater is not initialized: {e}"))?;
+        let found = updater
+            .check()
+            .await
+            .map_err(|e| format!("Could not check for updates: {e}"))?;
+
+        if let Some(update) = found {
+            let version = update.version.clone();
+            let current_version = update.current_version.clone();
+            let date = update.date.map(|d| d.to_string());
+            let body = update.body.clone();
+            if let Ok(mut guard) = state.pending_update.lock() {
+                *guard = Some(update);
+            }
+            if let Ok(mut bytes_guard) = state.downloaded_bytes.lock() {
+                if bytes_guard.as_ref().map(|(v, _)| v != &version).unwrap_or(false) {
+                    *bytes_guard = None;
+                }
+            }
+            return Ok(DesktopUpdateCheckResult {
+                available: true,
+                current_version,
+                version: Some(version),
+                date,
+                body,
+            });
+        }
+
+        if let Ok(mut guard) = state.pending_update.lock() {
+            *guard = None;
+        }
+        return Ok(DesktopUpdateCheckResult {
+            available: false,
+            current_version: state.capabilities.current_version.clone(),
+            version: None,
+            date: None,
+            body: None,
+        });
+    }
+
+    #[cfg(not(desktop))]
+    {
+        let _ = app;
+        Ok(DesktopUpdateCheckResult {
+            available: false,
+            current_version: state.capabilities.current_version.clone(),
+            version: None,
+            date: None,
+            body: None,
+        })
+    }
+}
+
+#[tauri::command]
+async fn download_desktop_update(
+    app: AppHandle,
+    state: State<'_, DesktopUpdaterState>,
+) -> Result<DesktopUpdateDownloadResult, String> {
+    if !state.capabilities.configured || !state.capabilities.in_app_supported {
+        return Err("In-app updater is not enabled for this build.".to_string());
+    }
+
+    #[cfg(desktop)]
+    {
+        let mut update_opt = state
+            .pending_update
+            .lock()
+            .map_err(|_| "Updater state lock poisoned".to_string())?
+            .take();
+
+        if update_opt.is_none() {
+            let updater = app
+                .updater()
+                .map_err(|e| format!("Updater is not initialized: {e}"))?;
+            update_opt = updater
+                .check()
+                .await
+                .map_err(|e| format!("Could not check for updates: {e}"))?;
+        }
+
+        let update = match update_opt {
+            Some(u) => u,
+            None => return Err("No update is currently available.".to_string()),
+        };
+
+        let version = update.version.clone();
+        if let Ok(mut p) = state.progress.lock() {
+            *p = DesktopUpdateProgress {
+                phase: "downloading".to_string(),
+                downloaded: 0,
+                total: None,
+                version: Some(version.clone()),
+                error: None,
+            };
+        }
+
+        let progress_chunk = Arc::clone(&state.progress);
+        let progress_done = Arc::clone(&state.progress);
+
+        let download_res = update
+            .download(
+                move |chunk_length, content_length| {
+                    if let Ok(mut p) = progress_chunk.lock() {
+                        p.downloaded = p.downloaded.saturating_add(chunk_length as u64);
+                        if content_length.is_some() {
+                            p.total = content_length;
+                        }
+                    }
+                },
+                move || {
+                    if let Ok(mut p) = progress_done.lock() {
+                        p.phase = "downloaded".to_string();
+                    }
+                },
+            )
+            .await;
+
+        match download_res {
+            Ok(bytes) => {
+                let len = bytes.len();
+                if let Ok(mut bytes_guard) = state.downloaded_bytes.lock() {
+                    *bytes_guard = Some((version.clone(), bytes));
+                }
+                if let Ok(mut guard) = state.pending_update.lock() {
+                    *guard = Some(update);
+                }
+                if let Ok(mut p) = state.progress.lock() {
+                    p.phase = "downloaded".to_string();
+                    p.downloaded = len as u64;
+                    if p.total.is_none() {
+                        p.total = Some(len as u64);
+                    }
+                }
+                Ok(DesktopUpdateDownloadResult {
+                    ok: true,
+                    version,
+                    bytes: len,
+                })
+            }
+            Err(err) => {
+                let msg = format!("Update download or signature verification failed: {err}");
+                if let Ok(mut guard) = state.pending_update.lock() {
+                    *guard = Some(update);
+                }
+                if let Ok(mut p) = state.progress.lock() {
+                    p.phase = "error".to_string();
+                    p.error = Some(msg.clone());
+                }
+                Err(msg)
+            }
+        }
+    }
+
+    #[cfg(not(desktop))]
+    {
+        let _ = app;
+        Err("In-app updater is only available on desktop.".to_string())
+    }
+}
+
+#[tauri::command]
+async fn install_desktop_update(
+    app: AppHandle,
+    state: State<'_, DesktopUpdaterState>,
+) -> Result<(), String> {
+    if !state.capabilities.configured || !state.capabilities.in_app_supported {
+        return Err("In-app updater is not enabled for this build.".to_string());
+    }
+
+    #[cfg(desktop)]
+    {
+        let mut update_opt = state
+            .pending_update
+            .lock()
+            .map_err(|_| "Updater state lock poisoned".to_string())?
+            .take();
+
+        if update_opt.is_none() {
+            let updater = app
+                .updater()
+                .map_err(|e| format!("Updater is not initialized: {e}"))?;
+            update_opt = updater
+                .check()
+                .await
+                .map_err(|e| format!("Could not check for updates: {e}"))?;
+        }
+
+        let update = match update_opt {
+            Some(u) => u,
+            None => return Err("No update is currently available.".to_string()),
+        };
+
+        let staged_bytes = state
+            .downloaded_bytes
+            .lock()
+            .map_err(|_| "Updater state lock poisoned".to_string())?
+            .take()
+            .and_then(|(v, b)| if v == update.version { Some(b) } else { None });
+
+        if let Ok(mut p) = state.progress.lock() {
+            p.phase = "installing".to_string();
+            p.version = Some(update.version.clone());
+            p.error = None;
+        }
+
+        let bytes = match staged_bytes {
+            Some(b) => b,
+            None => {
+                let progress_chunk = Arc::clone(&state.progress);
+                let progress_done = Arc::clone(&state.progress);
+                update
+                    .download(
+                        move |chunk_length, content_length| {
+                            if let Ok(mut p) = progress_chunk.lock() {
+                                p.phase = "downloading".to_string();
+                                p.downloaded = p.downloaded.saturating_add(chunk_length as u64);
+                                if content_length.is_some() {
+                                    p.total = content_length;
+                                }
+                            }
+                        },
+                        move || {
+                            if let Ok(mut p) = progress_done.lock() {
+                                p.phase = "installing".to_string();
+                            }
+                        },
+                    )
+                    .await
+                    .map_err(|e| format!("Update download failed: {e}"))?
+            }
+        };
+
+        update
+            .install(bytes)
+            .map_err(|e| format!("Update installation failed: {e}"))?;
+
+        app.restart();
+    }
+
+    #[cfg(not(desktop))]
+    {
+        let _ = app;
+        Err("In-app updater is only available on desktop.".to_string())
+    }
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     let initial_files: Vec<PathBuf> = std::env::args_os()
@@ -801,13 +1224,37 @@ pub fn run() {
         .collect();
 
     tauri::Builder::default()
+        .setup(|app| {
+            let updater_configured = app
+                .config()
+                .plugins
+                .0
+                .get("updater")
+                .map(is_valid_updater_plugin_config)
+                .unwrap_or(false);
+            let current_version = app.package_info().version.to_string();
+
+            #[cfg(desktop)]
+            if updater_configured {
+                app.handle()
+                    .plugin(tauri_plugin_updater::Builder::new().build())?;
+            }
+
+            app.manage(DesktopUpdaterState::new(updater_configured, current_version));
+            Ok(())
+        })
         .manage(PendingFilesState(Mutex::new(initial_files)))
         .invoke_handler(tauri::generate_handler![
             take_pending_open_files,
             get_file_association_status,
             set_file_associations,
             open_windows_default_apps,
-            open_external_url
+            open_external_url,
+            get_updater_capabilities,
+            get_desktop_update_progress,
+            check_desktop_update,
+            download_desktop_update,
+            install_desktop_update
         ])
         .run(tauri::generate_context!())
         .expect("error while running Desk2D desktop application");
@@ -823,7 +1270,10 @@ mod tests {
         for ok in [
             "https://desk2d.com/v/tour",
             "https://desk2d.com/v/channel",
+            "https://desk2d.com/dl/win-setup",
+            "https://desk2d.com/changelog/",
             "https://www.desk2d.com/v/layers",
+            "https://github.com/owskov/Desk2D/releases/latest",
             "https://youtu.be/t9zdJVr1UDM",
             "https://www.youtube.com/watch?v=t9zdJVr1UDM",
             "https://youtube.com/channel/UCePlCw9bOBNfLISWrZNSdoQ",
@@ -836,6 +1286,8 @@ mod tests {
             "javascript:alert(1)",
             "file:///C:/Windows/System32/calc.exe",
             "https://evil.example/v/tour",
+            "https://github.com/other/repo",
+            "https://github.com/owskov/Desk2D-evil/releases",
             "https://desk2d.com.evil.example/v/tour",
             "https://desk2d.com@evil.example/v/tour",
             "https://desk2d.com:8443/v/tour",
@@ -844,6 +1296,25 @@ mod tests {
             "https://desk2d.com\\v\\tour",
         ] {
             assert!(!is_allowed_external_url(bad), "expected rejected: {bad}");
+        }
+    }
+
+    #[test]
+    fn updater_plugin_config_validation_guards_startup() {
+        let valid = serde_json::json!({
+            "pubkey": "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXkK",
+            "endpoints": ["https://github.com/owskov/Desk2D/releases/latest/download/latest.json"]
+        });
+        assert!(is_valid_updater_plugin_config(&valid));
+
+        for invalid in [
+            serde_json::json!({}),
+            serde_json::json!({ "pubkey": "", "endpoints": ["https://desk2d.com/latest.json"] }),
+            serde_json::json!({ "pubkey": "PLACEHOLDER_PUBKEY_VALUE_123456", "endpoints": ["https://desk2d.com/latest.json"] }),
+            serde_json::json!({ "pubkey": "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXkK", "endpoints": [] }),
+            serde_json::json!({ "pubkey": "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXkK", "endpoints": ["http://insecure.example/latest.json"] }),
+        ] {
+            assert!(!is_valid_updater_plugin_config(&invalid), "expected invalid: {invalid}");
         }
     }
 

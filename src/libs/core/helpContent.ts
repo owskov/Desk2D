@@ -386,12 +386,13 @@ export const HELP_ARTICLES: readonly HelpArticle[] = [
       'Web Mode (Desk2D-Web.cmd) opens Desk2D as a standard browser tab on local port 42740 (use Alt+N for a new blank drawing tab).',
       'To open .dwg, .dxf, .f2d, and .dwt files directly from Windows Explorer, open Settings (⚙ Settings or OPTIONS) -> Windows File Associations and click Set as Default App.',
       'No Administrator rights are required: both Start Menu shortcuts and file associations register cleanly per user under HKCU.',
+      'Check for new Desk2D releases or configure optional auto-updates via Settings (OPTIONS) -> App Updates & Auto-Update or the CHECKUPDATE (UPDATE) command. When a newer release is available, a compact update button appears in the top bar without interrupting unsaved drawings.',
       'When you close the last App Mode window, the local loopback backend automatically shuts down after 30 seconds of inactivity.',
     ],
     tips: [
       'If a file opens in another program after registering, click Open Windows Default Apps in Settings to confirm Windows 11 user choice.',
     ],
-    relatedCommands: ['OPTIONS', 'NEW', 'SAVE', 'DWGOUT'],
+    relatedCommands: ['OPTIONS', 'CHECKUPDATE', 'NEW', 'SAVE', 'DWGOUT'],
   },
   {
     id: 'dynamic-parametric-constraints',

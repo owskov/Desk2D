@@ -672,6 +672,14 @@ if (hasPrimaryDl) {
   registerDlTarget(primarySlug, primaryUrl);
   registerDlTarget(`${primarySlug}-sha256`, primarySha);
   registerDlTarget('source', primarySrc);
+  const ghReleaseBaseMatch = primaryUrl.match(/^(https:\/\/github\.com\/[^/\s]+\/[^/\s]+\/releases\/download\/v([^/\s]+))\//);
+  if (ghReleaseBaseMatch) {
+    const [, ghBase, ghVer] = ghReleaseBaseMatch;
+    registerDlTarget('win-msi', `${ghBase}/Desk2D-v${ghVer}-win-x64.msi`);
+    registerDlTarget('macos-dmg', `${ghBase}/Desk2D-v${ghVer}-macos.dmg`);
+    registerDlTarget('linux-appimage', `${ghBase}/Desk2D-v${ghVer}-linux-x86_64.AppImage`);
+    registerDlTarget('linux-deb', `${ghBase}/Desk2D-v${ghVer}-linux-amd64.deb`);
+  }
 } else if (primaryRedirectPath) {
   fail('site.config.json: "downloads.primary.redirectPath" cannot be set without "downloads.primary.url".');
 }
@@ -840,6 +848,39 @@ fs.writeFileSync(
   `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9" xmlns:xhtml="http://www.w3.org/1999/xhtml">\n${sitemapEntries.join('\n')}\n</urlset>\n`,
 );
 
+// Public static release manifest (/version.json) for Desk2D in-app update checks (zero cookies, zero tracking)
+const latestRelease = releasesData.releases[0];
+const siteBase = String(config.siteUrl || 'https://desk2d.com').replace(/\/+$/, '');
+const repoBase = String(config.links?.repository || 'https://github.com/owskov/Desk2D').replace(/\/+$/, '');
+const versionManifest = {
+  schemaVersion: 1,
+  version: latestRelease.version,
+  date: latestRelease.date,
+  status: latestRelease.status,
+  headlineEn: latestRelease.headlineEn,
+  headlineDa: latestRelease.headlineDa,
+  summaryEn: latestRelease.summaryEn,
+  summaryDa: latestRelease.summaryDa,
+  changelogUrl: `${siteBase}/changelog/`,
+  changelogUrlDa: `${siteBase}/da/changelog/`,
+  highlights: (latestRelease.highlights || []).map((h) => ({
+    tagEn: h.tagEn,
+    tagDa: h.tagDa,
+    en: h.en,
+    da: h.da,
+  })),
+  downloads: {
+    ...(downloadRedirectTargets['win-setup'] ? { windowsSetup: `${siteBase}/dl/win-setup` } : {}),
+    ...(downloadRedirectTargets['win-portable'] ? { windowsPortable: `${siteBase}/dl/win-portable` } : {}),
+    ...(downloadRedirectTargets['win-msi'] ? { windowsMsi: `${siteBase}/dl/win-msi` } : {}),
+    ...(downloadRedirectTargets['macos-dmg'] ? { macosDmg: `${siteBase}/dl/macos-dmg` } : {}),
+    ...(downloadRedirectTargets['linux-appimage'] ? { linuxAppImage: `${siteBase}/dl/linux-appimage` } : {}),
+    ...(downloadRedirectTargets['linux-deb'] ? { linuxDeb: `${siteBase}/dl/linux-deb` } : {}),
+    releasesPage: `${repoBase}/releases/latest`,
+  },
+};
+fs.writeFileSync(path.join(DIST, 'version.json'), `${JSON.stringify(versionManifest, null, 2)}\n`);
+
 // _headers
 const APP_PREFIX = '/app/';
 const headersFor = (text, url) => {
@@ -958,11 +999,17 @@ for (const file of appFiles) {
       const isFirstPartyFeedbackEndpoint = fullUrl === 'https://desk2d.com/api/feedback';
       // First-party user-clicked Help Center video tutorial redirect links (never fetched or embedded by /app/)
       const isFirstPartyHelpVideoLink = /^https:\/\/desk2d\.com\/v(?:\/[a-z0-9-]+)?$/i.test(fullUrl);
+      // First-party release manifest (Tauri desktop) & user-clicked changelog links for the in-app updater
+      const isFirstPartyUpdaterUrl =
+        fullUrl === 'https://desk2d.com/version.json' ||
+        fullUrl === 'https://desk2d.com/changelog/' ||
+        fullUrl === 'https://desk2d.com/da/changelog/';
       if (
         !/^(www\.w3\.org|react\.dev)$/i.test(host) &&
         !isStaticXmlNamespace &&
         !isFirstPartyFeedbackEndpoint &&
-        !isFirstPartyHelpVideoLink
+        !isFirstPartyHelpVideoLink &&
+        !isFirstPartyUpdaterUrl
       ) {
         problems.push(`${name}: references ${host}`);
       }
@@ -1077,7 +1124,7 @@ const SITE = {
   'connect-src': "'self'", 'manifest-src': "'none'", 'frame-src': "'none'", 'worker-src': "'none'", 'object-src': "'none'",
   'base-uri': "'none'", 'form-action': "'none'", 'frame-ancestors': "'none'",
 };
-const strictPaths = ['/', '/index.html', '/da/', '/features/', '/da/features/', '/changelog/', '/da/changelog/', '/cookies/', '/da/cookies/', '/404.html', '/no-such-page', '/assets/x.js', '/media/x.webp', '/fonts/x.woff2'];
+const strictPaths = ['/', '/index.html', '/da/', '/features/', '/da/features/', '/changelog/', '/da/changelog/', '/cookies/', '/da/cookies/', '/version.json', '/404.html', '/no-such-page', '/assets/x.js', '/media/x.webp', '/fonts/x.woff2'];
 if (demoUrl) strictPaths.push(`${demoUrl}no-such-page`, `${demoUrl}assets/x.js`, `${demoUrl}wasm/x.wasm`, `${demoUrl}source/`, `${demoUrl}source/index.html`);
 for (const p of strictPaths) {
   const d = policyOf(p);
@@ -1138,6 +1185,20 @@ for (const f of allFiles) {
   }
 }
 if (/Set-Cookie/i.test(headers)) problems.push('_headers: must not set cookies');
+const verHeaders = effectiveHeaders(headerRules, '/version.json');
+const verCache = (verHeaders.get('cache-control') || '').toLowerCase();
+for (const directive of ['no-cache', 'no-store', 'must-revalidate']) {
+  if (!verCache.includes(directive)) {
+    problems.push(`_headers: /version.json Cache-Control must include "${directive}" (gets "${verCache || 'nothing'}")`);
+  }
+}
+const verCdnCache = (verHeaders.get('cdn-cache-control') || '').toLowerCase();
+if (!verCdnCache.includes('no-store')) {
+  problems.push(`_headers: /version.json CDN-Cache-Control must include "no-store" (gets "${verCdnCache || 'nothing'}")`);
+}
+if ((verHeaders.get('access-control-allow-origin') || '').trim() !== '*') {
+  problems.push('_headers: /version.json must allow CORS (Access-Control-Allow-Origin: *) for Tauri desktop update checks');
+}
 for (const f of allFiles) if (fs.statSync(f).size > 25 * 1024 * 1024) problems.push(`${rel(f)} exceeds Cloudflare Pages 25 MiB limit`);
 
 if (problems.length) fail(`Privacy audit failed:\n  - ${problems.join('\n  - ')}`);

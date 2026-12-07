@@ -66,6 +66,7 @@ export const SUITE07_RIBBON_HOME_TOOLS = [
 
 export const SUITE07_MODAL_CLI_COMMANDS = [
   'OPTIONS',
+  'CHECKUPDATE',
   'PLOT',
   'BLOCK',
   'INSERT',

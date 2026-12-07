@@ -19,8 +19,11 @@ import { bboxCenter, bboxFromRect, bboxSize, DEG2RAD, isBBoxValid, Point2D } fro
 import {
   acquireInstanceWebLock,
   allocateUniqueTableHandle,
+  applyAppUpdate,
   applyDynamicGripAction,
   applyEntityGripMove,
+  AppUpdateMode,
+  AppUpdateState,
   AUTOSAVE_INDEX_KEY,
   BlockDefinition,
   blockReferencesTarget,
@@ -30,6 +33,7 @@ import {
   CadUnit,
   CameraState,
   CapturedSourceFile,
+  checkForAppUpdates,
   cloneEntity,
   cloneEntitySetWithRemap,
   createBlankDocument,
@@ -46,6 +50,14 @@ import {
   DefaultDrawingFormat,
   deleteAutosaveSlot,
   deleteLargeAutosaveIdb,
+  getAppUpdateState,
+  initAppUpdater,
+  notifyLoopbackLauncherAvailable,
+  setAppUpdateMode,
+  setAppUpdateSafetyContext,
+  skipAvailableAppUpdate,
+  subscribeAppUpdate,
+  syncSwUpdateToAppUpdater,
   detachOwnAutosaveForRecovery,
   detachOwnLargeAutosaveIdb,
   DimStyle,
@@ -1072,6 +1084,31 @@ export const App: React.FC = () => {
   const [swUpdate, setSwUpdate] = useState<SwUpdateState>({ updateAvailable: false, dismissed: false });
   useEffect(() => subscribeSwUpdate(setSwUpdate), []);
 
+  const [appUpdate, setAppUpdate] = useState<AppUpdateState>(() => getAppUpdateState());
+  useEffect(() => {
+    initAppUpdater({ currentVersion: APP_VERSION });
+    return subscribeAppUpdate(setAppUpdate);
+  }, []);
+  useEffect(() => {
+    syncSwUpdateToAppUpdater(swUpdate);
+  }, [swUpdate]);
+
+  const handleUpdateAppUpdateMode = useCallback((mode: AppUpdateMode) => {
+    setAppUpdateMode(mode);
+  }, []);
+
+  const handleCheckAppUpdates = useCallback(() => {
+    void checkForAppUpdates({ manual: true });
+  }, []);
+
+  const handleApplyAppUpdate = useCallback(() => {
+    void applyAppUpdate();
+  }, []);
+
+  const handleSkipAppUpdate = useCallback(() => {
+    skipAvailableAppUpdate();
+  }, []);
+
   // User-confirmed error reporting: an unexpected error only *offers* a report (throttled, session-scoped);
   // nothing leaves the machine unless the user reviews it in the Feedback dialog and clicks Send.
   const errorReportGateRef = useRef(createErrorReportPromptGate());
@@ -1090,7 +1127,14 @@ export const App: React.FC = () => {
   // Warn on browser unload when any drawing (or active BEDIT session) has unsaved edits
   useEffect(() => {
     const anyDirty = tabs.some((t) => t.dirty || Boolean(t.beditSession?.dirty));
+    const anyUserDrawingOpen = tabs.some(
+      (t) => t.dirty || t.doc.entities.length > 0 || Boolean(t.sourceFileName) || Boolean(t.beditSession),
+    );
     setSwUpdateHasUnsavedWork(anyDirty);
+    setAppUpdateSafetyContext({
+      hasUnsavedWork: anyDirty,
+      hasUserDrawingOpen: anyUserDrawingOpen,
+    });
     if (!anyDirty) return;
     const onBeforeUnload = (e: BeforeUnloadEvent) => {
       e.preventDefault();
@@ -2153,6 +2197,7 @@ export const App: React.FC = () => {
         }
         const parsed = normalizeFileAssociationStatus(await res.json());
         setFileAssocStatus(parsed);
+        notifyLoopbackLauncherAvailable(parsed.supported);
         return parsed;
       } finally {
         if (timer !== null) window.clearTimeout(timer);
@@ -3885,7 +3930,7 @@ export const App: React.FC = () => {
         'PLOT', 'PUBLISH', 'TILEDPLOT', 'SHEETSET', 'LANGUAGE', 'LAYOUT', 'MVIEW', 'PSPACE', 'MSPACE', 'PAGESETUP',
         'DWGOUT', 'DXFOUT', 'SVGOUT', 'SAVE', 'SAVEAS', 'SAVEALL', 'EXPORTALLPDF', 'BATCHEXPORT', 'RENAMEDWG',
         'DUPLICATETAB', 'CLOSE', 'CLOSEOTHERS', 'CLOSEALL',
-        'HELP', 'TEXTSCR', 'GRAPHSCR', 'FEEDBACK', 'UNITS', 'LAYER', '-LAYER', 'PROPERTIES', 'CAL',
+        'HELP', 'TEXTSCR', 'GRAPHSCR', 'FEEDBACK', 'CHECKUPDATE', 'UNITS', 'LAYER', '-LAYER', 'PROPERTIES', 'CAL',
         'UNDO', 'REDO', 'ZE', 'ZA', 'ZW', 'ZOOM', 'PAN', 'ISOPLANE',
         'ORTHO', 'GRID', 'POLAR', 'OSNAP', 'OTRACK', 'DYNMODE', 'LWT', 'CONSTRAINTINFER',
         'LIST', 'COUNT', 'DIST', 'ID', 'AREA', 'VIEW', 'REGEN', 'REDRAW',
@@ -3898,6 +3943,12 @@ export const App: React.FC = () => {
         const mode = upper === 'FEATUREREQUEST' ? 'feature' : 'bug';
         openModal('feedback', mode);
         appendLogs([`> ${upper}`, 'Opened Bug Report & Feature Request dialog.']);
+        return;
+      }
+      if (resolved === 'CHECKUPDATE') {
+        openModal('update');
+        void checkForAppUpdates({ manual: true });
+        appendLogs([`> ${upper}`, 'Opened Desk2D Software Update dialog and checked for updates.']);
         return;
       }
       if (ENABLE_AI && resolved === 'AICHAT') {
@@ -5999,6 +6050,7 @@ export const App: React.FC = () => {
         onToggleAiPanel={toggleAiPanel}
         onZoomExtents={handleZoomExtents}
         onZoomFactor={handleZoomFactor}
+        appUpdate={appUpdate}
       />
 
       {/* Multi-Document Tabs (scrollable tabs + pinned '+' and 'Restore Autosave' actions — never pushed off-screen!) */}
@@ -6743,6 +6795,19 @@ export const App: React.FC = () => {
         onUpdateShowPreviewFeatures={handleUpdateShowPreviewFeatures}
         commandLearningHints={commandLearningHints}
         onUpdateCommandLearningHints={handleUpdateCommandLearningHints}
+        appUpdate={appUpdate}
+        hasUnsavedWork={tabs.some((t) => t.dirty || Boolean(t.beditSession?.dirty))}
+        onUpdateAppUpdateMode={handleUpdateAppUpdateMode}
+        onCheckAppUpdates={handleCheckAppUpdates}
+        onApplyAppUpdate={handleApplyAppUpdate}
+        onSkipAppUpdate={handleSkipAppUpdate}
+        onOpenUpdateDialog={() => {
+          openModal('update');
+          void checkForAppUpdates({ manual: true });
+        }}
+        onSaveAllDrawings={() => {
+          handleSaveAll();
+        }}
         uiLang={uiLang}
         fileAssocStatus={fileAssocStatus}
         fileAssocLoading={fileAssocLoading}

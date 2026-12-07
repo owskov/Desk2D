@@ -1,11 +1,14 @@
 export type DefaultDrawingFormat = 'dwg' | 'dxf' | 'f2d';
 export type CadAssociationExt = '.dwg' | '.dxf' | '.f2d' | '.dwt';
+export type AppUpdateMode = 'notify' | 'auto' | 'off';
 
 export const DEFAULT_DRAWING_FORMAT_STORAGE_KEY = 'free2dcad_default_drawing_format_v1';
 export const DEFAULT_DRAWING_FORMAT_FALLBACK: DefaultDrawingFormat = 'dwg';
 export const DEFAULT_APP_PROMPT_SUPPRESSED_KEY = 'free2dcad_suppress_default_app_prompt_v1';
 export const SHOW_PREVIEW_FEATURES_STORAGE_KEY = 'desk2d_show_preview_features_v1';
 export const COMMAND_LEARNING_HINTS_STORAGE_KEY = 'desk2d_command_learning_hints_v1';
+export const APP_UPDATE_MODE_STORAGE_KEY = 'desk2d_app_update_mode_v1';
+export const APP_UPDATE_SKIPPED_VERSION_STORAGE_KEY = 'desk2d_app_update_skipped_version_v1';
 export const RECENT_SYMBOLS_STORAGE_KEY = 'desk2d_recent_symbols_v1';
 export const MAX_RECENT_SYMBOLS = 16;
 
@@ -204,6 +207,88 @@ export function writeCommandLearningHints(
     }
   }
   return next;
+}
+
+export function normalizeAppUpdateMode(value: unknown, fallback: AppUpdateMode = 'notify'): AppUpdateMode {
+  if (typeof value === 'string') {
+    const clean = value.trim().toLowerCase();
+    if (clean === 'notify' || clean === 'auto' || clean === 'off') {
+      return clean;
+    }
+  }
+  return fallback;
+}
+
+/**
+ * Default update mode by runtime:
+ * - Online web PWA (`/app/`): `'auto'` so returning visitors with clean tabs always receive fresh builds
+ *   (while tabs with unsaved drawings show the non-blocking update button/banner).
+ * - Native desktop & portable loopback: `'notify'` so a compact update button appears when a release is out
+ *   without restarting the desktop app unless the user explicitly enables `'auto'`.
+ */
+export function getDefaultAppUpdateMode(
+  runtime: 'web' | 'tauri' | 'desktop-loopback' | 'unknown' = 'unknown',
+): AppUpdateMode {
+  return runtime === 'web' ? 'auto' : 'notify';
+}
+
+export function readAppUpdateMode(
+  fallback: AppUpdateMode = 'notify',
+  storage?: PreferenceStorageLike | null,
+): AppUpdateMode {
+  const store = storage === undefined ? getDefaultStorage() : storage;
+  if (!store) return fallback;
+  try {
+    const raw = store.getItem(APP_UPDATE_MODE_STORAGE_KEY);
+    if (raw === null) return fallback;
+    return normalizeAppUpdateMode(raw, fallback);
+  } catch {
+    return fallback;
+  }
+}
+
+export function writeAppUpdateMode(
+  mode: AppUpdateMode,
+  storage?: PreferenceStorageLike | null,
+): AppUpdateMode {
+  const normalized = normalizeAppUpdateMode(mode, 'notify');
+  const store = storage === undefined ? getDefaultStorage() : storage;
+  if (store) {
+    try {
+      store.setItem(APP_UPDATE_MODE_STORAGE_KEY, normalized);
+    } catch {
+      // Ignore storage quota / privacy mode errors
+    }
+  }
+  return normalized;
+}
+
+export function readSkippedUpdateVersion(storage?: PreferenceStorageLike | null): string | null {
+  const store = storage === undefined ? getDefaultStorage() : storage;
+  if (!store) return null;
+  try {
+    const raw = store.getItem(APP_UPDATE_SKIPPED_VERSION_STORAGE_KEY);
+    const trimmed = typeof raw === 'string' ? raw.trim() : '';
+    return trimmed ? trimmed : null;
+  } catch {
+    return null;
+  }
+}
+
+export function writeSkippedUpdateVersion(
+  version: string | null,
+  storage?: PreferenceStorageLike | null,
+): string | null {
+  const cleaned = typeof version === 'string' ? version.trim() : '';
+  const store = storage === undefined ? getDefaultStorage() : storage;
+  if (store) {
+    try {
+      store.setItem(APP_UPDATE_SKIPPED_VERSION_STORAGE_KEY, cleaned);
+    } catch {
+      // Ignore storage quota / privacy mode errors
+    }
+  }
+  return cleaned || null;
 }
 
 /**
