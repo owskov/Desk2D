@@ -1090,10 +1090,14 @@ export interface ConstraintBadgeHit {
   anchorWorld: Point2D;
   /** Set on the "+N" pill that stands in for N further badges at a crowded anchor (clicking it selects the first). */
   overflowCount?: number;
+  /** Objects of the constraints hidden behind a "+N" pill (clicking it opens Parameters filtered to them). */
+  overflowEntityIds?: string[];
 }
 
 /** At most this many badges are drawn side by side at one anchor; the rest collapse into a "+N" pill. */
 export const MAX_BADGES_PER_ANCHOR = 4;
+/** Anchors within this many screen pixels share one badge row. */
+export const BADGE_CLUSTER_PX = 24;
 
 export interface DrawConstraintBadgesOptions {
   hoveredConstraintId?: string | null;
@@ -1203,23 +1207,36 @@ export function layoutConstraintBadges(
   const estimateW = measureWidth ?? ((txt: string) => txt.length * 6.2);
 
   const perKey = new Map<string, number>();
-  const overflow = new Map<string, { first: ParametricConstraint; count: number; anchor: Point2D; sy: number }>();
+  const overflow = new Map<string, { first: ParametricConstraint; count: number; anchor: Point2D; sy: number; ids: Set<string> }>();
+  // Anchors closer than CLUSTER_PX on screen share one badge row (a corner with 2 lines, a hole near an edge …)
+  // so their badges line up instead of stacking on top of each other.
+  const clusters: Array<{ x: number; y: number; key: string }> = [];
+  const clusterKey = (sx: number, sy: number): string => {
+    for (const cl of clusters) {
+      if (Math.abs(cl.x - sx) <= BADGE_CLUSTER_PX && Math.abs(cl.y - sy) <= BADGE_CLUSTER_PX) return cl.key;
+    }
+    const key = String(clusters.length);
+    clusters.push({ x: sx, y: sy, key });
+    return key;
+  };
   const place = (c: ParametricConstraint, anchor: Point2D, text: string, dimensional: boolean) => {
     const s = toScreen(anchor);
     if (!isFinitePoint(s)) return;
-    const key = `${Math.round(s.x / 8)}:${Math.round(s.y / 8)}`;
+    const key = clusterKey(s.x, s.y);
     const shown = perKey.get(key) ?? 0;
     if (shown >= MAX_BADGES_PER_ANCHOR) {
       const o = overflow.get(key);
       if (o) o.count++;
-      else overflow.set(key, { first: c, count: 1, anchor, sy: s.y });
+      else overflow.set(key, { first: c, count: 1, anchor, sy: s.y, ids: new Set() });
+      for (const id of c.entityIds) overflow.get(key)!.ids.add(id);
       return;
     }
     perKey.set(key, shown + 1);
     const w = Math.max(height, estimateW(text) + height * 0.7);
-    const x = rowEnd.get(key) ?? s.x + 8;
+    const x = rowEnd.get(key) ?? (clusters[Number(key)]?.x ?? s.x) + 8;
     rowEnd.set(key, x + w + 3);
-    const cy = s.y - 13;
+    const rowY = clusters[Number(key)]?.y ?? s.y;
+    const cy = rowY - 13;
     hits.push({
       constraint: c,
       text,
@@ -1266,11 +1283,11 @@ export function layoutConstraintBadges(
     const w = Math.max(height, estimateW(text) + height * 0.7);
     const x = rowEnd.get(key) ?? 0;
     rowEnd.set(key, x + w + 3);
-    const cy = o.sy - 13;
+    const cy = (clusters[Number(key)]?.y ?? o.sy) - 13;
     hits.push({
       constraint: o.first,
       text,
-      dimensional: false,
+      dimensional: o.first.category === 'dimensional',
       cx: x + w / 2,
       cy,
       x,
@@ -1279,6 +1296,7 @@ export function layoutConstraintBadges(
       h: height,
       anchorWorld: o.anchor,
       overflowCount: o.count,
+      overflowEntityIds: [...o.ids],
     });
   }
   return hits;

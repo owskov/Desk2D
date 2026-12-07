@@ -19,12 +19,13 @@ import {
   describeConstraint,
   describeEntity,
   getConstraintEntityBounds,
+  measureConstraintDefaultValue,
   type InteractiveConstraintPickSpec,
   isEntityCompatibleWithConstraint,
   paramMsg,
   anchorsForConstraints,
+  evalParamExpr,
   resolveParameters,
-  solveConstraints,
   solveConstraintsSafe,
   tryApplyConstraintSafely,
   validateConstraintEntities,
@@ -101,6 +102,8 @@ export const ConstraintBuilderPanel: React.FC<ParametricPanelProps> = ({
   const [gKind, setGKind] = useState<GeometricConstraintKind>('horizontal');
   const [dKind, setDKind] = useState<DimensionalConstraintKind>('distance');
   const [expr, setExpr] = useState('100');
+  /** Once the user types a value we never overwrite it with the measured one. */
+  const [exprTouched, setExprTouched] = useState(false);
   const [paramName, setParamName] = useState('');
   const [overwriteExistingParam, setOverwriteExistingParam] = useState(false);
   const [error, setError] = useState<{ message: string; removableId?: string } | null>(null);
@@ -161,6 +164,16 @@ export const ConstraintBuilderPanel: React.FC<ParametricPanelProps> = ({
       compatibilityWarning: warn,
     };
   }, [doc, selectedIds, cat, activeKind, bounds.min, bounds.max, uiLang]);
+
+  // Prefill the value with what the selection measures today (Ø8 stays 8 instead of jumping to 100).
+  const measuredText = useMemo(() => {
+    if (cat !== 'dimensional' || compatibleEntities.length < bounds.min) return null;
+    const m = measureConstraintDefaultValue(dKind, compatibleEntities);
+    return m !== null && Number.isFinite(m) ? String(Number(m.toFixed(doc.settings.precision))) : null;
+  }, [cat, dKind, compatibleEntities, bounds.min, doc.settings.precision]);
+  useEffect(() => {
+    if (!exprTouched && measuredText !== null) setExpr(measuredText);
+  }, [measuredText, exprTouched]);
 
   const canApplyDirect =
     compatibleEntities.length >= bounds.min && validateConstraintEntities(compatibleEntities, cat, activeKind, true).ok;
@@ -320,6 +333,7 @@ export const ConstraintBuilderPanel: React.FC<ParametricPanelProps> = ({
                 list="param-name-suggestions"
                 onChange={(e) => {
                   setExpr(e.target.value);
+                  setExprTouched(true);
                   setError(null);
                 }}
                 placeholder={t(uiLang, 'e.g. 100, width or width/2', 'fx 100, bredde eller bredde/2')}
@@ -420,8 +434,50 @@ export const ConstraintBuilderPanel: React.FC<ParametricPanelProps> = ({
 /* Parameters & constraints (PARAMETERS)                                                             */
 /* ------------------------------------------------------------------------------------------------ */
 
+/** Variable names that (transitively) depend on `name`, excluding `name` itself. */
+function dependentVariables(params: readonly UserParameter[], name: string): Set<string> {
+  const out = new Set<string>();
+  let frontier = [name];
+  while (frontier.length > 0) {
+    const next: string[] = [];
+    for (const p of params) {
+      if (out.has(p.name) || p.name === name) continue;
+      if (frontier.some((f) => new RegExp(`\\b${f}\\b`).test(p.expression))) {
+        out.add(p.name);
+        next.push(p.name);
+      }
+    }
+    frontier = next;
+  }
+  return out;
+}
+
+function constraintUsesAny(c: ParametricConstraint, names: ReadonlySet<string>): boolean {
+  if (c.category !== 'dimensional') return false;
+  if (c.parameterName && names.has(c.parameterName)) return true;
+  const expr = c.expression ?? '';
+  for (const n of names) if (new RegExp(`\\b${n}\\b`).test(expr)) return true;
+  return false;
+}
+
+/** resolveParameters() reports in English; translate the common cases for the Danish app. */
+function localizeParamErrors(errors: readonly string[], lang: AppLanguage): string {
+  if (lang !== 'da') return errors.join(' | ');
+  return errors
+    .map((e) =>
+      e
+        .replace(/Unknown parameter (\w+)/, 'Ukendt variabel $1')
+        .replace(/Circular dependency:/, 'Cirkulær afhængighed:')
+        .replace(/Duplicate parameter/, 'Variablen findes to gange')
+        .replace(/Invalid or reserved parameter name/, 'Ugyldigt eller reserveret variabelnavn'),
+    )
+    .join(' | ');
+}
+
 export const ParametersPanel: React.FC<ParametricPanelProps> = ({
   doc,
+  initialTab,
+  selectedIds,
   uiLang,
   selectedConstraintId,
   onClose,
@@ -431,19 +487,26 @@ export const ParametersPanel: React.FC<ParametricPanelProps> = ({
 }) => {
   const params = doc.parameters ?? [];
   const constraints = doc.constraints ?? [];
-  const { resolved, errors } = useMemo(() => resolveParameters(params), [params]);
+  const { resolved, values, errors } = useMemo(() => resolveParameters(params), [params]);
   const [newName, setNewName] = useState('');
   const [newExpr, setNewExpr] = useState('');
   const [formError, setFormError] = useState<string | null>(null);
   const [rowEdits, setRowEdits] = useState<Record<string, string>>({});
   const [rowErrors, setRowErrors] = useState<Record<string, string>>({});
-  const [onlySelected, setOnlySelected] = useState(false);
+  // "Only constraints on the selected objects" — also switched on when opened from a "+N" badge.
+  const [onlySelection, setOnlySelection] = useState(initialTab === 'selected');
+  useEffect(() => {
+    if (initialTab === 'selected') setOnlySelection(true);
+  }, [initialTab]);
+  const byId = useMemo(() => new Map(doc.entities.map((e) => [e.id, e])), [doc.entities]);
 
+  /** How many constraints and variables (directly or through other variables) use each variable. */
   const usage = useMemo(() => {
-    const map = new Map<string, number>();
-    for (const c of constraints) {
-      const text = `${c.expression ?? ''} ${c.parameterName ?? ''}`;
-      for (const p of params) if (new RegExp(`\\b${p.name}\\b`).test(text)) map.set(p.name, (map.get(p.name) ?? 0) + 1);
+    const map = new Map<string, { constraints: number; variables: number }>();
+    for (const p of params) {
+      const deps = dependentVariables(params, p.name);
+      const names = new Set([p.name, ...deps]);
+      map.set(p.name, { constraints: constraints.filter((c) => constraintUsesAny(c, names)).length, variables: deps.size });
     }
     return map;
   }, [constraints, params]);
@@ -456,7 +519,7 @@ export const ParametersPanel: React.FC<ParametricPanelProps> = ({
     }
     const clean = name.trim();
     if (!/^[A-Za-z_][A-Za-z0-9_]*$/.test(clean)) {
-      onError(t(uiLang, 'Name: letters, digits or _ (start with a letter), e.g. width.', 'Navn: bogstaver, tal eller _ (start med et bogstav), fx bredde.'));
+      onError(paramMsg('badParamName', { name: clean || '…' }, uiLang));
       return false;
     }
     const exprClean = expression.trim() || '0';
@@ -466,17 +529,18 @@ export const ParametersPanel: React.FC<ParametricPanelProps> = ({
       : [...params, { name: clean, expression: exprClean, value: 0 }];
     const validation = resolveParameters(candidate);
     if (validation.errors.length > 0) {
-      onError(validation.errors.join(' | '));
+      onError(localizeParamErrors(validation.errors, uiLang));
       return false;
     }
-    // Anchor the first object of every dimension that uses the variable, so only the driven side moves.
-    const nameRe = new RegExp(`\\b${clean}\\b`);
-    const driven = constraints.filter(
-      (c) => c.category === 'dimensional' && (nameRe.test(c.expression ?? '') || c.parameterName === clean),
-    );
+    // Every dimension driven by the variable — directly or through variables that use it — keeps its first object
+    // in place, and only the objects connected to those dimensions are re-solved (unrelated tangents etc. stay put).
+    const names = new Set([clean, ...dependentVariables(candidate, clean)]);
+    const driven = constraints.filter((c) => constraintUsesAny(c, names));
     const solved = solveConstraintsSafe(
       { ...doc, parameters: validation.resolved },
-      driven.length > 0 ? { minimalChange: anchorsForConstraints(driven) } : undefined,
+      driven.length > 0
+        ? { minimalChange: anchorsForConstraints(driven), scopeEntityIds: new Set(driven.flatMap((c) => c.entityIds)) }
+        : undefined,
     );
     if (solved.rolledBack || !Number.isFinite(solved.maxError) || (solved.totalCount > 0 && !solved.converged && solved.maxError > 0.5)) {
       const msg =
@@ -493,9 +557,7 @@ export const ParametersPanel: React.FC<ParametricPanelProps> = ({
   };
 
   const addVariable = () => {
-    if (
-      setVariable(newName, newExpr, (msg) => setFormError(msg))
-    ) {
+    if (setVariable(newName, newExpr, (msg) => setFormError(msg))) {
       setFormError(null);
       setNewName('');
       setNewExpr('');
@@ -517,29 +579,41 @@ export const ParametersPanel: React.FC<ParametricPanelProps> = ({
     }
   };
 
+  /**
+   * Delete a variable. Everything that used it — dimensions with formulas such as width/2 and variables such as
+   * h = width * 0.5 — keeps its current computed value, so nothing is left pointing at a missing name.
+   */
   const deleteVariable = (name: string) => {
-    const used = usage.get(name) ?? 0;
-    if (used > 0) {
+    const use = usage.get(name) ?? { constraints: 0, variables: 0 };
+    if (use.constraints + use.variables > 0) {
       const ok = window.confirm(
         t(
           uiLang,
-          `"${name}" is used by ${used} constraint(s). Delete it anyway? Those dimensions keep their last value.`,
-          `"${name}" bruges af ${used} binding(er). Slet alligevel? Målene beholder deres sidste værdi.`,
+          `"${name}" is used by ${use.constraints} constraint(s) and ${use.variables} other variable(s). Delete it anyway? They keep their current value.`,
+          `"${name}" bruges af ${use.constraints} binding(er) og ${use.variables} anden/andre variabel(er). Slet alligevel? De beholder deres nuværende værdi.`,
         ),
       );
       if (!ok) return;
     }
-    const value = resolved.find((p) => p.name === name)?.value;
+    const deps = dependentVariables(params, name);
+    const names = new Set([name, ...deps]);
+    const fmtVal = (v: number) => String(Number(v.toFixed(6)));
     onCommitDoc(
       (d) => ({
         ...d,
-        parameters: (d.parameters ?? []).filter((x) => x.name !== name),
-        // Freeze dimensions that referenced the variable at their current value instead of breaking them.
-        constraints: (d.constraints ?? []).map((c) =>
-          c.category === 'dimensional' && (c.expression?.trim() === name || c.parameterName === name) && value !== undefined
-            ? { ...c, expression: String(value), targetValue: value, parameterName: undefined }
-            : c,
-        ),
+        parameters: (d.parameters ?? [])
+          .filter((x) => x.name !== name)
+          .map((x) => (deps.has(x.name) && Number.isFinite(values[x.name]) ? { ...x, expression: fmtVal(values[x.name]), value: values[x.name] } : x)),
+        constraints: (d.constraints ?? []).map((c) => {
+          if (!constraintUsesAny(c, names)) return c;
+          const expr = c.expression?.trim() || c.parameterName || '';
+          const v = expr ? evalParamExpr(expr, values) : c.targetValue ?? null;
+          if (v === null || v === undefined || !Number.isFinite(v)) return c;
+          const frozen: ParametricConstraint = { ...c, expression: fmtVal(v), targetValue: v };
+          // A dimension that was saved as a surviving variable keeps that link.
+          if (frozen.parameterName && names.has(frozen.parameterName)) delete frozen.parameterName;
+          return frozen;
+        }),
       }),
       true,
     );
@@ -547,8 +621,8 @@ export const ParametersPanel: React.FC<ParametricPanelProps> = ({
   };
 
   const dof = useMemo(() => (constraints.length > 0 ? analyzeParametricDof(doc) : null), [doc, constraints.length]);
-  const visibleConstraints = onlySelected
-    ? constraints.filter((c) => c.id === selectedConstraintId)
+  const visibleConstraints = onlySelection
+    ? constraints.filter((c) => c.id === selectedConstraintId || c.entityIds.some((id) => selectedIds.has(id)))
     : constraints;
 
   return (
@@ -712,7 +786,6 @@ export const ParametersPanel: React.FC<ParametricPanelProps> = ({
                 </thead>
                 <tbody>
                   {visibleConstraints.map((c) => {
-                    const byId = new Map(doc.entities.map((e) => [e.id, e]));
                     const on = [...new Set(c.entityIds)]
                       .map((id) => describeEntity(byId.get(id), uiLang, doc.settings.precision))
                       .join(' + ');
@@ -766,8 +839,8 @@ export const ParametersPanel: React.FC<ParametricPanelProps> = ({
               </table>
             </div>
             <label className="check-inline" style={{ marginTop: 4, fontSize: 11 }}>
-              <input type="checkbox" checked={onlySelected} onChange={(e) => setOnlySelected(e.target.checked)} />
-              {t(uiLang, 'Only the selected constraint', 'Kun den markerede binding')}
+              <input type="checkbox" checked={onlySelection} onChange={(e) => setOnlySelection(e.target.checked)} />
+              {t(uiLang, 'Only constraints on the selected objects', 'Kun bindinger på de valgte objekter')}
             </label>
           </>
         )}
@@ -779,11 +852,14 @@ export const ParametersPanel: React.FC<ParametricPanelProps> = ({
             className="btn-secondary"
             title={t(uiLang, 'Re-solve every constraint in the drawing', 'Regn alle bindinger i tegningen om')}
             onClick={() => {
-              const res = solveConstraints(doc);
+              // Safe solve: on a conflict nothing changes and the message says why.
+              const res = solveConstraintsSafe(doc);
+              if (res.rolledBack) {
+                onLog([`SOLVER: ${res.warning ?? paramMsg('unstable', undefined, uiLang)}`]);
+                return;
+              }
               onCommitDoc(() => res.doc, true);
-              onLog([
-                `SOLVER: ${res.satisfiedCount}/${res.totalCount} ${t(uiLang, 'constraints satisfied', 'bindinger opfyldt')}.`,
-              ]);
+              onLog([`SOLVER: ${paramMsg('resolveAll', { ok: res.satisfiedCount, total: res.totalCount }, uiLang)}`]);
             }}
           >
             {t(uiLang, 'Re-solve all', 'Regn alt om')}

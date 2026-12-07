@@ -218,7 +218,8 @@ export const Dialogs: React.FC<DialogsProps> = (props) => {
     firstPreferred.focus();
 
     const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key !== 'Tab') return;
+      // Docked parametric panels are non-modal: no Tab focus trap.
+      if (e.key !== 'Tab' || dialog === 'parameters' || dialog === 'constraints') return;
       const items = getVisibleFocusable();
       if (items.length === 0) return;
       const first = items[0];

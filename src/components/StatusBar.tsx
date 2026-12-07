@@ -10,7 +10,7 @@ import {
   tUi,
   worldToUcs,
 } from '@core/index';
-import { getCachedParametricDof } from '@parametric/index';
+import { getCachedParametricDof, paramMsg } from '@parametric/index';
 
 interface StatusBarProps {
   doc: CadDocument;
@@ -327,13 +327,13 @@ export const StatusBar: React.FC<StatusBarProps> = React.memo(({
               setShowOsnapMenu(false);
               setShowPolarMenu(false);
             }}
-            title="Configure Dynamic Constraints & DOF Status"
+            title={uiLang === 'da' ? 'Indstil live-bindinger og DOF-status' : 'Configure Dynamic Constraints & DOF Status'}
           >
             ▾
           </button>
           {showConstrMenu && (
             <div className="st-popover constr-pop" data-testid="status-constr-popover">
-              <div className="st-pop-title">Dynamic Constraints (F6)</div>
+              <div className="st-pop-title">{uiLang === 'da' ? 'Live-bindinger (F6)' : 'Dynamic Constraints (F6)'}</div>
               <label className="st-check-row">
                 <input
                   type="checkbox"
@@ -349,7 +349,7 @@ export const StatusBar: React.FC<StatusBarProps> = React.memo(({
                     }
                   }}
                 />
-                <span>Live Infer while drawing</span>
+                <span>{uiLang === 'da' ? 'Find bindinger mens du tegner' : 'Live Infer while drawing'}</span>
               </label>
               <label className="st-check-row">
                 <input
@@ -357,7 +357,7 @@ export const StatusBar: React.FC<StatusBarProps> = React.memo(({
                   checked={s.autoDimConstraints !== false}
                   onChange={(e) => onUpdateSettings({ autoDimConstraints: e.target.checked })}
                 />
-                <span>Auto-Dim on typed input</span>
+                <span>{uiLang === 'da' ? 'Auto-mål ved tastede længder' : 'Auto-Dim on typed input'}</span>
               </label>
               <label className="st-check-row">
                 <input
@@ -365,10 +365,14 @@ export const StatusBar: React.FC<StatusBarProps> = React.memo(({
                   checked={s.showConstraints !== false}
                   onChange={(e) => onUpdateSettings({ showConstraints: e.target.checked })}
                 />
-                <span>Show Badges &amp; DOF Colors</span>
+                <span>{uiLang === 'da' ? 'Vis symboler og DOF-farver' : 'Show Badges & DOF Colors'}</span>
               </label>
               <div className="st-pop-dof">
-                {dofInfo ? dofInfo.summary : 'No constraints yet. Turn Live Infer ON and draw!'}
+                {dofInfo
+                  ? paramMsg('dofSummary', { full: dofInfo.fullyConstrainedIds.length, under: dofInfo.underConstrainedIds.length, over: dofInfo.overConstrainedIds.length }, uiLang)
+                  : uiLang === 'da'
+                    ? 'Ingen bindinger endnu. Slå live-bindinger til og tegn!'
+                    : 'No constraints yet. Turn Live Infer ON and draw!'}
               </div>
               {onRunCommand && (
                 <div className="st-pop-actions">
@@ -380,7 +384,7 @@ export const StatusBar: React.FC<StatusBarProps> = React.memo(({
                       setShowConstrMenu(false);
                     }}
                   >
-                    Parameters &amp; constraints…
+                    {uiLang === 'da' ? 'Parametre og bindinger…' : 'Parameters & constraints…'}
                   </button>
                 </div>
               )}

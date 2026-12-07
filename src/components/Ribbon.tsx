@@ -219,7 +219,7 @@ interface RibbonProps {
   onExportETransmit: () => void;
   onSaveTemplate: () => void;
   onToggleQuickMeasure: () => void;
-  onOpenDialog: (dlg: Exclude<ActiveDialog, null>) => void;
+  onOpenDialog: (dlg: Exclude<ActiveDialog, null>, tab?: string) => void;
   onUpdateSettings?: (patch: Partial<DrawingSettings>) => void;
   onSetCurrentLayer: (layerName: string) => void;
   onToggleTheme: () => void;
@@ -786,7 +786,7 @@ export const Ribbon: React.FC<RibbonProps> = React.memo((props) => {
                   hintCmd="CONSTRAINTINFER"
                   hintLabel={L(
                     'Live constraints: add Horizontal/Vertical/Coincident rules automatically while you draw',
-                    'Live-bindinger: tilføj Vandret/Lodret/Sammenfaldende automatisk mens du tegner',
+                    'Live-bindinger: tilføj Vandret/Lodret/Saml punkter automatisk mens du tegner',
                   )}
                   suppressHintOnClick={Boolean(doc.settings.inferConstraints)}
                   data-testid="ribbon-live-constr"
@@ -906,13 +906,14 @@ export const Ribbon: React.FC<RibbonProps> = React.memo((props) => {
                     cmd="GEOMCONSTRAINT"
                     label={L('Geom Constraint', 'Formregel…')}
                     icon="FILLET"
-                    onClick={() => props.onOpenDialog('constraints')}
+                    onClick={() => props.onOpenDialog('constraints', 'geom')}
                     desc={L('Choose a shape rule from a list with explanations', 'Vælg en formregel fra en liste med forklaringer')}
                   />
                   <ToolBtn
                     cmd="DIMCONSTRAINT"
                     label={L('Dim Constraint', 'Mål…')}
                     icon="DIMLINEAR"
+                    onClick={() => props.onOpenDialog('constraints', 'dim')}
                     desc={L(
                       'Add a dimension: a number, a variable (width) or a formula (width/2)',
                       'Tilføj et mål: et tal, en variabel (bredde) eller en formel (bredde/2)',

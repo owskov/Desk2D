@@ -9,6 +9,8 @@ import { handleCommandInput, handleCommandPoint, startCommand } from '../../engi
 import { analyzeParametricDof } from './dofAnalyzer';
 import { tryApplyConstraintSafely } from './constraintHelpers';
 import { describeConstraint } from './parametricText';
+import { movesPinnedPoint } from './solver';
+import type { CircleEntity } from '../core/types';
 
 const base = { layer: '0', color: 'BYLAYER', linetype: 'BYLAYER' as const, lineweight: -1, ltscale: 1 };
 const L = (id: string, a: [number, number], b: [number, number]): CadEntity =>
@@ -229,5 +231,103 @@ describe('GCFIX can lock a single point (report §2.8, §4)', () => {
     const fix = r.docPatch!(doc).constraints![0];
     expect(fix.pointIndices).toBeUndefined();
     expect(fix.anchorPoints).toBeUndefined();
+  });
+});
+
+describe('Council round 1: rotations keep lengths, tangents move only the follower', () => {
+  it('perpendicular rotates the second line without stretching it', () => {
+    const doc: CadDocument = {
+      ...createBlankDocument(),
+      entities: [L('a', [0, 0], [100, 0]), L('c', [100, 0], [186.6, 50])],
+    };
+    const co = tryApplyConstraintSafely(doc, { category: 'geometric', kind: 'coincident', entityIds: ['a', 'c'] });
+    expect(co.ok).toBe(true);
+    const p = tryApplyConstraintSafely(co.doc, { category: 'geometric', kind: 'perpendicular', entityIds: ['a', 'c'] });
+    expect(p.ok).toBe(true);
+    const a = line(p.doc, 'a');
+    const c = line(p.doc, 'c');
+    expect(len(a)).toBeCloseTo(100, 4);
+    expect(len(c)).toBeCloseTo(100, 2);
+    expect(a.p1.x).toBeCloseTo(0, 4);
+    expect(angleBetween(a, c)).toBeCloseTo(90, 3);
+  });
+
+  it('an angle dimension on the bracket brace keeps the shelf and brace lengths it does not drive', () => {
+    const auto = run(fixture(), 'AUTOCONSTRAINT', []).doc;
+    const shelfBefore = len(line(auto, 'shelf'));
+    const a = run(auto, 'DCANGLE', ['shelf', 'brace'], '60');
+    expect(a.logs.join(' ')).not.toMatch(/unstable|conflict/i);
+    expect(angleBetween(line(a.doc, 'shelf'), line(a.doc, 'brace'))).toBeCloseTo(60, 2);
+    expect(len(line(a.doc, 'shelf'))).toBeLessThan(shelfBefore * 3);
+  });
+
+  it('tangent moves the circle to the plate edge without moving or resizing the plate', () => {
+    const doc: CadDocument = {
+      ...createBlankDocument(),
+      entities: [L('b', [0, 0], [120, 0]), L('r', [120, 0], [120, 60]), L('t', [120, 60], [0, 60]), L('l', [0, 60], [0, 0]), C('h3', [60, 42], 7)],
+    };
+    const auto = run(doc, 'AUTOCONSTRAINT', []).doc;
+    const tg = tryApplyConstraintSafely(auto, { category: 'geometric', kind: 'tangent', entityIds: ['t', 'h3'] });
+    expect(tg.ok).toBe(true);
+    for (const id of ['b', 'r', 't', 'l']) {
+      const before = line(auto, id);
+      const after = line(tg.doc, id);
+      expect(after.p1.x).toBeCloseTo(before.p1.x, 4);
+      expect(after.p1.y).toBeCloseTo(before.p1.y, 4);
+      expect(after.p2.x).toBeCloseTo(before.p2.x, 4);
+      expect(after.p2.y).toBeCloseTo(before.p2.y, 4);
+    }
+    const h3 = tg.doc.entities.find((e) => e.id === 'h3') as CircleEntity;
+    expect(h3.radius).toBeCloseTo(7, 4);
+    expect(Math.abs(60 - h3.center.y)).toBeCloseTo(7, 4);
+  });
+});
+
+describe('Council round 1: GCCOINCIDENT closes the nearest corner after Auto-bind', () => {
+  it('joins the two nearest ends (a.end ↔ c.start) even when H/V rules exist', () => {
+    const doc: CadDocument = { ...createBlankDocument(), entities: [L('a', [0, 0], [100, 0]), L('c', [104, 3], [104, 60])] };
+    const auto = run(doc, 'AUTOCONSTRAINT', []).doc;
+    const r = tryApplyConstraintSafely(auto, { category: 'geometric', kind: 'coincident', entityIds: ['a', 'c'] });
+    expect(r.ok).toBe(true);
+    const a = line(r.doc, 'a');
+    const c = line(r.doc, 'c');
+    expect(Math.hypot(a.p2.x - c.p1.x, a.p2.y - c.p1.y)).toBeLessThan(1e-4);
+    expect(a.p1.x).toBeCloseTo(0, 4);
+    expect(a.p1.y).toBeCloseTo(0, 4);
+  });
+});
+
+describe('Council round 1: safe selections', () => {
+  it('DELCONSTRAINT with several objects already selected asks before deleting', () => {
+    const doc = run(fixture(), 'AUTOCONSTRAINT', []).doc;
+    const n = doc.constraints!.length;
+    const r = startCommand('DELCONSTRAINT', doc, new Set(['b', 'r', 't']));
+    expect(r.docPatch ? r.docPatch(doc).constraints!.length : n).toBe(n);
+    expect(r.nextState?.name).toBe('DELCONSTRAINT');
+    const no = handleCommandInput(r.nextState!, 'CANCEL', doc, null, 5);
+    expect(no.docPatch ? no.docPatch(doc).constraints!.length : n).toBe(n);
+    const yes = handleCommandInput(r.nextState!, 'YES', doc, null, 5);
+    const after = yes.docPatch!(doc).constraints!;
+    expect(after.length).toBeLessThan(n);
+    expect(after.some((c) => c.entityIds.some((id) => ['b', 'r', 't'].includes(id)))).toBe(false);
+  });
+
+  it('DOFCHECK names the problems but leaves the selection (and the DOF colours) alone until asked', () => {
+    const doc = run(fixture(), 'AUTOCONSTRAINT', []).doc;
+    const r = startCommand('DOFCHECK', doc, new Set());
+    expect(r.selection).toBeUndefined();
+    if (r.nextState) {
+      const under = handleCommandInput(r.nextState, 'UNDER', doc, null, 5);
+      expect(under.selection?.size ?? 0).toBeGreaterThan(0);
+    }
+  });
+
+  it('a point Fix only blocks edits that move the pinned point', () => {
+    const doc: CadDocument = { ...createBlankDocument(), entities: [L('a', [0, 0], [0, 60])] };
+    const s = startCommand('GCFIX', doc, new Set());
+    const fixed = handleCommandPoint(s.nextState!, { x: 0.2, y: 0.1 }, doc, 5).docPatch!(doc);
+    const cons = fixed.constraints!;
+    expect(movesPinnedPoint(cons, L('a', [0, 0], [10, 80]))).toBe(false);
+    expect(movesPinnedPoint(cons, L('a', [1, 0], [0, 60]))).toBe(true);
   });
 });

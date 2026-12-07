@@ -784,6 +784,68 @@ export async function runCadWorkflowsSuite({ recordHistory = false, releaseCandi
         return 'Badge + Delete removes 1 constraint, list row + Delete removes 1, DELCONSTRAINT w/o selection keeps all';
       });
 
+      await recordStep('2D Constraints: variable-driven dimension edited live in the docked Parameters panel', 'Ribbon Dim Constraint… -> Parameters table', 'Mouse-first + Undo while open', async () => {
+        await startBlankViaRibbon(page);
+        await submitCli(page, 'LINE');
+        await submitCli(page, '0,0');
+        await submitCli(page, '100,0');
+        await submitCli(page, '');
+        await submitCli(page, 'ZOOM');
+        await submitCli(page, 'W');
+        await submitCli(page, '-20,-60');
+        await submitCli(page, '220,60');
+        await page.keyboard.press('Escape');
+        // Variable first (Parameters panel), then a Length dimension that uses it (Ribbon "Dim Constraint…").
+        await clickRibbonTool(page, /^Parameters$/i);
+        await page.waitForSelector('[data-testid="param-new-name"]', { timeout: 4000 });
+        await page.locator('[data-testid="param-new-name"]').fill('w');
+        await page.locator('[data-testid="param-new-expr"]').fill('100');
+        await page.locator('[data-testid="param-set-btn"]').click();
+        await page.keyboard.press('Escape');
+        await waitRaf(page);
+        await submitCli(page, 'SELECTALL');
+        await clickRibbonTool(page, /^Dim Constraint$/i);
+        await page.waitForSelector('[data-testid="constraint-kind-distance"]', { timeout: 4000 });
+        await page.locator('[data-testid="constraint-kind-distance"]').click();
+        await page.locator('[data-testid="constraint-value-input"]').fill('w');
+        await page.locator('[data-testid="constraint-primary-btn"]').click();
+        await waitRaf(page);
+        let doc = await getActiveDoc(page);
+        const lenOf = (d) => {
+          const l = d.entities.find((e) => e.type === 'line');
+          return Math.hypot(l.p2.x - l.p1.x, l.p2.y - l.p1.y);
+        };
+        assert((doc.constraints ?? []).some((c) => c.kind === 'distance' && (c.expression ?? c.parameterName) === 'w'), 'Length dimension = w was not created from the Builder');
+        assert(Math.abs(lenOf(doc) - 100) < 1e-3, `Line should be 100 long, got ${lenOf(doc)}`);
+        if (await page.locator('.modal-card').count()) await page.keyboard.press('Escape');
+        await page.keyboard.press('Escape');
+        await waitRaf(page);
+
+        // Edit the variable inline in the table; the drawing updates while the panel stays open.
+        await clickRibbonTool(page, /^Parameters$/i);
+        const cell = page.locator('[data-testid="param-var-expr-w"]');
+        await cell.waitFor({ timeout: 4000 });
+        await cell.fill('150');
+        await cell.press('Enter');
+        await waitRaf(page);
+        doc = await getActiveDoc(page);
+        assert(Math.abs(lenOf(doc) - 150) < 1e-3, `Editing w = 150 should give a 150 line, got ${lenOf(doc)}`);
+        const line = doc.entities.find((e) => e.type === 'line');
+        assert(Math.abs(Math.min(line.p1.x, line.p2.x)) < 1e-3, 'The dimension moved the start of the line (it must stay at 0,0)');
+        assert(await page.locator('[data-testid="param-dof-summary"]').count() === 1, 'Parameters panel closed after editing a variable');
+
+        // Ctrl+Z works while the docked panel is open (focus outside a text field).
+        await page.locator('.modal-docked .modal-header h3').first().click();
+        await page.keyboard.press('Control+z');
+        await waitRaf(page);
+        doc = await getActiveDoc(page);
+        assert(Math.abs(lenOf(doc) - 100) < 1e-3, `Ctrl+Z with the Parameters panel open should restore 100, got ${lenOf(doc)}`);
+        await page.keyboard.press('Escape');
+        await waitRaf(page);
+        assert(guards.telemetry.pageErrors.length === 0 && guards.telemetry.consoleErrors.length === 0, 'Errors in variable workflow');
+        return 'Dim Constraint… = w, inline w = 150 updates live (start kept), Ctrl+Z restores 100 with the panel open';
+      });
+
       await context.close();
       return { ok: true };
     });

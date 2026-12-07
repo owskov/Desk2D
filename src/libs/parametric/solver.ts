@@ -769,6 +769,24 @@ export function isPointFix(c: ParametricConstraint): boolean {
   return c.kind === 'fix' && !!c.pointIndices?.length && c.anchorPoints?.length === c.pointIndices.length;
 }
 
+/** A `fix` that locks the whole entity (no anchored points; also legacy indexed fixes). */
+export function isWholeEntityFix(c: ParametricConstraint): boolean {
+  return c.kind === 'fix' && !isPointFix(c);
+}
+
+/** True when an edit moved a point that a point-level Fix pins (the edit must then be rejected). */
+export function movesPinnedPoint(constraints: readonly ParametricConstraint[], e: CadEntity, tol = 1e-7): boolean {
+  for (const c of constraints) {
+    if (!isPointFix(c) || c.entityIds[0] !== e.id) continue;
+    const pins = c.pointIndices!;
+    for (let k = 0; k < pins.length; k++) {
+      const p = point(e, pins[k]);
+      if (!p || dist(p, c.anchorPoints![k]) > tol) return true;
+    }
+  }
+  return false;
+}
+
 function compile(c: ParametricConstraint, entities: Map<string, CadEntity>, fixed: Set<string>,
   values: Record<string, number>, priority?: ReadonlySet<string>): Rule {
   const ids = c.entityIds;

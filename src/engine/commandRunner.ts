@@ -123,6 +123,10 @@ import {
   tryApplyConstraintSafely,
   upsertParametricConstraint,
   validateConstraintEntities,
+  constraintKindName,
+  entityTypeName,
+  isWholeEntityFix,
+  paramMsg,
 } from '@parametric/index';
 export {
   getConstraintEntityBounds,
@@ -135,6 +139,7 @@ export {
 import {
   DIRECT_DIM_CONSTRAINT_NAMES,
   DIRECT_GEOM_CONSTRAINT_NAMES,
+  conflictResolveState,
   tryComputeV3Preview,
   tryHandleV3CommandInput,
   tryHandleV3CommandPoint,
@@ -330,19 +335,20 @@ export function createConstrainPickCommandState(
   preselectedIds: readonly string[] = [],
 ): ActiveCommandState {
   const bounds = getConstraintEntityBounds(spec.category, spec.kind);
-  const label = `${spec.category === 'geometric' ? 'GEOMCONSTRAINT' : 'DIMCONSTRAINT'} (${String(spec.kind).toUpperCase()})`;
+  const label = constraintKindName(spec.kind);
   const existing = [...preselectedIds].slice(0, bounds.max);
   const canApplyNow = existing.length >= bounds.min;
-  const targetDesc =
+  const targetDesc = paramMsg(
     existing.length === 0
       ? bounds.max === 1
-        ? 'target object'
-        : '1st object'
+        ? 'tOnly'
+        : 'tFirst'
       : existing.length === 1
-        ? '2nd object'
+        ? 'tSecond'
         : spec.kind === 'symmetric'
-          ? 'optional 3rd axis line'
-          : 'optional 3rd object';
+          ? 'tAxis'
+          : 'tThird',
+  );
   return {
     name: 'CONSTRAIN_PICK',
     step: existing.length,
@@ -351,14 +357,14 @@ export function createConstrainPickCommandState(
     entityIds: existing,
     points: [],
     prompt: canApplyNow
-      ? `${label}: ${existing.length} object(s) picked — click ${targetDesc} or press Enter to apply:`
-      : `${label}: Click ${targetDesc} on canvas (${existing.length}/${bounds.min}):`,
+      ? paramMsg('pickReady', { label, n: existing.length, target: targetDesc })
+      : paramMsg('pickTarget', { label, target: targetDesc, n: existing.length, min: bounds.min }),
     options: canApplyNow
       ? [
-          { label: 'Apply Now', keyword: 'APPLY' },
-          { label: 'Cancel', keyword: 'CANCEL' },
+          { label: paramMsg('chipApply'), keyword: 'APPLY' },
+          { label: paramMsg('chipCancel'), keyword: 'CANCEL' },
         ]
-      : [{ label: 'Cancel', keyword: 'CANCEL' }],
+      : [{ label: paramMsg('chipCancel'), keyword: 'CANCEL' }],
   };
 }
 
@@ -2217,10 +2223,10 @@ export function handleCommandPoint(
   // Verb-first Interactive 2D Constraint Object Picking on Canvas (GEOMCONSTRAINT / DIMCONSTRAINT)
   if (state.name === 'CONSTRAIN_PICK') {
     if (doc.activeSpace !== 'model') {
-      return { nextState: null, logs: ['CONSTRAINT: Switch to Model Space before applying 2D constraints.'] };
+      return { nextState: null, logs: [`CONSTRAINT: ${paramMsg('pickModel')}`] };
     }
     if (doc.activeTraceId) {
-      return { nextState: null, logs: ['CONSTRAINT: Exit TRACE review mode before adding parametric constraints.'] };
+      return { nextState: null, logs: [`CONSTRAINT (TRACE): ${paramMsg('pickTrace')}`] };
     }
     let spec: InteractiveConstraintPickSpec | null = null;
     try {
@@ -2228,22 +2234,19 @@ export function handleCommandPoint(
     } catch {
       spec = null;
     }
-    if (!spec) return { nextState: null, logs: ['CONSTRAINT: Cancelled (invalid constraint state).'] };
+    if (!spec) return { nextState: null, logs: [`CONSTRAINT: ${paramMsg('pickCancelled')}`] };
     const bounds = getConstraintEntityBounds(spec.category, spec.kind);
-    const label = `${spec.category === 'geometric' ? 'GEOMCONSTRAINT' : 'DIMCONSTRAINT'} (${String(spec.kind).toUpperCase()})`;
+    const label = constraintKindName(spec.kind);
     const hit = pickEntityAt(doc, worldPt, pickTol);
     if (!hit) {
-      return {
-        nextState: state,
-        logs: [`${label}: No object found at click point — click directly on a compatible entity.`],
-      };
+      return { nextState: state, logs: [paramMsg('pickNone', { label })] };
     }
     if (isEntityLocked(hit, doc)) {
-      return { nextState: state, logs: [`${label}: Object is on a locked layer.`] };
+      return { nextState: state, logs: [paramMsg('pickLocked', { label })] };
     }
     const existing = state.entityIds ?? [];
     if (existing.includes(hit.id)) {
-      return { nextState: state, logs: [`${label}: Object already picked — click a different object.`] };
+      return { nextState: state, logs: [paramMsg('pickAgain', { label })] };
     }
     const nextIds = [...existing, hit.id];
     const byId = new Map(doc.entities.map((e) => [e.id, e]));
@@ -2252,38 +2255,29 @@ export function handleCommandPoint(
     if (!partialCheck.ok) {
       return {
         nextState: state,
-        logs: [`${label}: ${partialCheck.reason ?? 'Incompatible object.'} Pick a valid target instead.`],
+        logs: [paramMsg('pickInvalid', { label, reason: partialCheck.reason ?? '' })],
       };
     }
     if (nextIds.length < bounds.max) {
       const canApplyNow = nextIds.length >= bounds.min && validateConstraintEntities(pickedEntities, spec.category, spec.kind, true).ok;
-      const nextSlot =
-        nextIds.length === 1
-          ? '2nd object'
-          : spec.kind === 'symmetric'
-            ? 'optional 3rd axis line'
-            : 'optional 3rd object';
+      const nextSlot = paramMsg(nextIds.length === 1 ? 'tSecond' : spec.kind === 'symmetric' ? 'tAxis' : 'tThird');
       return {
         nextState: {
           ...state,
           step: nextIds.length,
           entityIds: nextIds,
           prompt: canApplyNow
-            ? `${label}: ${nextIds.length} object(s) picked (${hit.type.toUpperCase()}) — click ${nextSlot} or press Enter to apply:`
-            : `${label}: Picked ${hit.type.toUpperCase()} — click ${nextSlot} on canvas (${nextIds.length}/${bounds.min}):`,
+            ? paramMsg('pickReady', { label, n: nextIds.length, target: nextSlot })
+            : paramMsg('pickTarget', { label, target: nextSlot, n: nextIds.length, min: bounds.min }),
           options: canApplyNow
             ? [
-                { label: 'Apply Now', keyword: 'APPLY' },
-                { label: 'Cancel', keyword: 'CANCEL' },
+                { label: paramMsg('chipApply'), keyword: 'APPLY' },
+                { label: paramMsg('chipCancel'), keyword: 'CANCEL' },
               ]
-            : [{ label: 'Cancel', keyword: 'CANCEL' }],
+            : [{ label: paramMsg('chipCancel'), keyword: 'CANCEL' }],
         },
         selection: new Set(nextIds),
-        logs: [
-          canApplyNow
-            ? `${label}: Picked ${hit.type.toUpperCase()}. Click ${nextSlot} or press Enter to apply immediately.`
-            : `${label}: Picked ${hit.type.toUpperCase()}. Now click ${nextSlot}.`,
-        ],
+        logs: [paramMsg('pickedType', { label, type: entityTypeName(hit.type) })],
       };
     }
     const outcome = tryApplyConstraintSafely(doc, {
@@ -2296,8 +2290,8 @@ export function handleCommandPoint(
     });
     if (!outcome.ok) {
       return {
-        nextState: null,
-        logs: [`${label}: ${outcome.warning ?? 'Constraint could not be solved; drawing left unchanged.'}`],
+        nextState: conflictResolveState(label, doc, { spec, entityIds: nextIds }, outcome.removableIds),
+        logs: [`${label}: ${outcome.warning ?? ''}`],
       };
     }
     const solvedDoc = outcome.doc;
@@ -2306,9 +2300,7 @@ export function handleCommandPoint(
       docPatch: () => solvedDoc,
       pushUndo: true,
       selection: new Set(nextIds),
-      logs: [
-        `${label}: Applied to ${nextIds.length} object(s) and solved (${outcome.solveResult?.satisfiedCount ?? 0}/${outcome.solveResult?.totalCount ?? 0} satisfied).`,
-      ],
+      logs: [paramMsg('pickApplied', { label, n: nextIds.length })],
     };
   }
 
@@ -3593,7 +3585,7 @@ export function handleCommandPoint(
       if (isEntityLocked(hit, doc)) {
         return { nextState: state, logs: ['EXTEND: Object is on a locked layer.'] };
       }
-      if ((doc.constraints ?? []).some((c) => c.kind === 'fix' && c.entityIds.includes(hit.id))) {
+      if ((doc.constraints ?? []).some((c) => isWholeEntityFix(c) && c.entityIds.includes(hit.id))) {
         return { nextState: state, logs: ['EXTEND: Parametric FIX constraint prevents extending anchored object.'] };
       }
       const updated = extendEntityAtPoint(doc, hit, worldPt);
@@ -4362,7 +4354,7 @@ export function handleCommandPoint(
       if (isEntityLocked(hit, doc)) {
         return { nextState: state, logs: ['LENGTHEN: Object is on a locked layer.'] };
       }
-      if ((doc.constraints ?? []).some((c) => c.kind === 'fix' && c.entityIds.includes(hit.id))) {
+      if ((doc.constraints ?? []).some((c) => isWholeEntityFix(c) && c.entityIds.includes(hit.id))) {
         return { nextState: state, logs: ['LENGTHEN: Parametric FIX constraint prevents lengthening anchored object.'] };
       }
       const mode = (state.mode as 'delta' | 'percent' | 'total') ?? 'delta';
@@ -5099,15 +5091,15 @@ export function handleCommandInput(
       }
       const pickedIds = state.entityIds ?? [];
       if (!spec || pickedIds.length === 0) {
-        return { nextState: null, logs: ['CONSTRAINT: Cancelled object selection.'] };
+        return { nextState: null, logs: [`CONSTRAINT: ${paramMsg('pickCancelled')}`] };
       }
       if (doc.activeSpace !== 'model') {
-        return { nextState: null, logs: ['CONSTRAINT: Switch to Model Space before applying 2D constraints.'] };
+        return { nextState: null, logs: [`CONSTRAINT: ${paramMsg('pickModel')}`] };
       }
       if (doc.activeTraceId) {
-        return { nextState: null, logs: ['CONSTRAINT: Exit TRACE review mode before adding parametric constraints.'] };
+        return { nextState: null, logs: [`CONSTRAINT (TRACE): ${paramMsg('pickTrace')}`] };
       }
-      const label = `${spec.category === 'geometric' ? 'GEOMCONSTRAINT' : 'DIMCONSTRAINT'} (${String(spec.kind).toUpperCase()})`;
+      const label = constraintKindName(spec.kind);
       const outcome = tryApplyConstraintSafely(doc, {
         category: spec.category,
         kind: spec.kind,
@@ -5118,8 +5110,8 @@ export function handleCommandInput(
       });
       if (!outcome.ok) {
         return {
-          nextState: null,
-          logs: [`${label}: ${outcome.warning ?? 'Constraint could not be solved; drawing left unchanged.'}`],
+          nextState: conflictResolveState(label, doc, { spec, entityIds: pickedIds }, outcome.removableIds),
+          logs: [`${label}: ${outcome.warning ?? ''}`],
         };
       }
       const solvedDoc = outcome.doc;
@@ -5128,16 +5120,14 @@ export function handleCommandInput(
         docPatch: () => solvedDoc,
         pushUndo: true,
         selection: new Set(pickedIds),
-        logs: [
-          `${label}: Applied to ${pickedIds.length} object(s) and solved (${outcome.solveResult?.satisfiedCount ?? 0}/${outcome.solveResult?.totalCount ?? 0} satisfied).`,
-        ],
+        logs: [paramMsg('pickApplied', { label, n: pickedIds.length })],
       };
     }
     const coord = parseCadInput(trimmed, state.basePoint, cursorWorld, doc.ucs);
     if (coord.kind === 'point') {
       return handleCommandPoint(state, coord.point, doc, pickTol);
     }
-    return { nextState: state, logs: ['CONSTRAINT: Click target object(s) on canvas, press Enter to apply when ready, or Esc to cancel.'] };
+    return { nextState: state, logs: [`CONSTRAINT: ${paramMsg('pickHelp')}`] };
   }
 
   // Direct AutoCAD `ALL`, `L`/`LAST`, `P`/`PREVIOUS`, `W`/`WINDOW`, `C`/`CROSSING` keywords for ERASE & EXPLODE

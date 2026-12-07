@@ -1,13 +1,7 @@
 import type { CadDocument, CadEntity, ParametricConstraint } from '../core/types';
 import { isEntityLocked } from '../core/colors';
-import { DEG2RAD } from '../geom/index';
 import { evalParamExpr, resolveParameters } from './expressions';
-import {
-  evalConstraintEquations,
-  packFreeVariables,
-  readEdgeFromVars,
-  type VarLayout,
-} from './dofAnalyzer';
+import { evalConstraintEquations, packFreeVariables, type VarLayout } from './dofAnalyzer';
 import { isPointFix, solveConstraints } from './solver';
 
 /**
@@ -20,8 +14,13 @@ import { isPointFix, solveConstraints } from './solver';
  * "Anchors" get a large weight: the first point of a newly added dimension (its reference) and the first object of a
  * newly added pair constraint stay where they are whenever the constraints allow it.
  *
- * Returns `null` when the component uses a constraint kind without smooth equations here (tangent, symmetric,
- * smooth, splines) or is too large; callers then fall back to the classic solver.
+ * Only the sketches (connected constraint groups) that contain an anchor are solved; when no anchors are given the
+ * whole drawing is. Returns `null` when such a group uses a constraint kind without smooth equations here
+ * (symmetric, smooth, splines, bulged tangents) or is too large; callers then fall back to the classic solver.
+ *
+ * Rotations keep lengths: before solving, every line length and circle/arc radius that the constraints do not
+ * already determine is held at its current value (rank-tested, so it never over-constrains). If that is not
+ * possible the solve is repeated without those extra rows.
  */
 
 export interface MinimalChangeAnchors {
@@ -59,46 +58,8 @@ function wrapPi(a: number): number {
   return x;
 }
 
-/** Residuals for kinds the DOF analyzer does not model (angle, collinear). */
-function evalExtraEquations(
-  c: ParametricConstraint,
-  target: number | undefined,
-  layout: VarLayout,
-  vars: readonly number[],
-  entityMap: Map<string, CadEntity>,
-): number[] | null {
-  const [id0, id1] = c.entityIds;
-  const i0 = c.pointIndices?.[0];
-  const i1 = c.pointIndices?.[1];
-  if (c.kind === 'angle') {
-    if (target === undefined) return null;
-    const s = id1 ? readEdgeFromVars(id0, i0, undefined, layout, vars, entityMap) : readEdgeFromVars(id0, i0, i1, layout, vars, entityMap);
-    if (!s) return null;
-    const as = Math.atan2(s.q.y - s.p.y, s.q.x - s.p.x);
-    if (!id1) return [wrapPi(as - target * DEG2RAD)];
-    const t = readEdgeFromVars(id1, i1, undefined, layout, vars, entityMap);
-    if (!t) return null;
-    const at = Math.atan2(t.q.y - t.p.y, t.q.x - t.p.x);
-    return [wrapPi(at - as - target * DEG2RAD)];
-  }
-  if (c.kind === 'collinear') {
-    if (!id1) return null;
-    const s = readEdgeFromVars(id0, i0, undefined, layout, vars, entityMap);
-    const t = readEdgeFromVars(id1, i1, undefined, layout, vars, entityMap);
-    if (!s || !t) return null;
-    const dx = s.q.x - s.p.x, dy = s.q.y - s.p.y;
-    const l = Math.hypot(dx, dy);
-    if (l < 1e-12) return null;
-    const ux = dx / l, uy = dy / l;
-    return [ux * (t.p.y - s.p.y) - uy * (t.p.x - s.p.x), ux * (t.q.y - s.p.y) - uy * (t.q.x - s.p.x)];
-  }
-  return null;
-}
-
 function evalRow(row: Row, layout: VarLayout, vars: readonly number[], entityMap: Map<string, CadEntity>): number[] | null {
-  const { c, target } = row;
-  if (c.kind === 'angle' || c.kind === 'collinear') return evalExtraEquations(c, target, layout, vars, entityMap);
-  return evalConstraintEquations(c, target, layout, vars, entityMap);
+  return evalConstraintEquations(row.c, row.target, layout, vars, entityMap);
 }
 
 function unpack(layout: VarLayout, vars: readonly number[]): Map<string, CadEntity> {
@@ -143,7 +104,7 @@ function unpack(layout: VarLayout, vars: readonly number[]): Map<string, CadEnti
 
 const SUPPORTED_KINDS = new Set<ParametricConstraint['kind']>([
   'fix', 'horizontal', 'vertical', 'coincident', 'concentric', 'parallel', 'perpendicular', 'equal',
-  'distance', 'horizontalDist', 'verticalDist', 'radius', 'diameter', 'angle', 'collinear',
+  'distance', 'horizontalDist', 'verticalDist', 'radius', 'diameter', 'angle', 'collinear', 'tangent',
 ]);
 const SUPPORTED_TYPES = new Set<CadEntity['type']>(['point', 'line', 'circle', 'arc', 'polyline']);
 
@@ -174,22 +135,60 @@ function choleskySolve(a: Float64Array, n: number, b: Float64Array): boolean {
   return true;
 }
 
+/** Constraints in the connected groups (over free entities) that contain one of `seedIds`. */
+function constraintsInScope(
+  constraints: readonly ParametricConstraint[],
+  seedIds: ReadonlySet<string>,
+  fixed: ReadonlySet<string>,
+): ParametricConstraint[] {
+  const parent = new Map<string, string>();
+  const find = (x: string): string => {
+    let r = x;
+    while (parent.get(r) !== r) r = parent.get(r)!;
+    while (x !== r) {
+      const nx = parent.get(x)!;
+      parent.set(x, r);
+      x = nx;
+    }
+    return r;
+  };
+  for (const c of constraints) {
+    const free = c.entityIds.filter((id) => !fixed.has(id));
+    for (const id of free) if (!parent.has(id)) parent.set(id, id);
+    for (let k = 1; k < free.length; k++) {
+      const ra = find(free[0]), rb = find(free[k]);
+      if (ra !== rb) parent.set(ra, rb);
+    }
+  }
+  const roots = new Set<string>();
+  for (const id of seedIds) if (parent.has(id)) roots.add(find(id));
+  return constraints.filter((c) => c.entityIds.some((id) => parent.has(id) && roots.has(find(id))));
+}
+
 export function solveMinimalChange(
   doc: CadDocument,
   anchors?: MinimalChangeAnchors,
   maxIter = 40,
 ): MinimalChangeResult | null {
-  const constraints = doc.constraints ?? [];
+  const all = doc.constraints ?? [];
+  if (all.length === 0) return { doc, iterations: 0 };
+  const entityMap = new Map(doc.entities.map((e) => [e.id, e]));
+  const fixed = new Set<string>();
+  for (const c of all) if (c.kind === 'fix' && !isPointFix(c)) for (const id of c.entityIds) fixed.add(id);
+  for (const e of doc.entities) if (isEntityLocked(e, doc)) fixed.add(e.id);
+
+  // Scope to the sketches the change touches, so unrelated groups (with e.g. symmetric rules) cannot force a fallback.
+  const seeds = new Set<string>();
+  if (anchors?.entityIds) for (const id of anchors.entityIds) seeds.add(id);
+  if (anchors?.points) for (const p of anchors.points) seeds.add(p.entityId);
+  const constraints = seeds.size > 0 ? constraintsInScope(all, seeds, fixed) : all;
   if (constraints.length === 0) return { doc, iterations: 0 };
+
   for (const c of constraints) {
     if (!SUPPORTED_KINDS.has(c.kind)) return null;
     // Legacy indexed fixes (no anchor positions) are handled by the classic solver only.
     if (c.kind === 'fix' && (c.pointIndices?.length ?? 0) > 0 && !isPointFix(c)) return null;
   }
-  const entityMap = new Map(doc.entities.map((e) => [e.id, e]));
-  const fixed = new Set<string>();
-  for (const c of constraints) if (c.kind === 'fix' && !isPointFix(c)) for (const id of c.entityIds) fixed.add(id);
-  for (const e of doc.entities) if (isEntityLocked(e, doc)) fixed.add(e.id);
 
   const participating = new Set<string>();
   for (const c of constraints) {
@@ -256,8 +255,7 @@ export function solveMinimalChange(
   if (anchors?.entityIds) for (const id of anchors.entityIds) anchorEntity(id);
   if (anchors?.points) for (const p of anchors.points) anchorPoint(p.entityId, p.index);
 
-  // Active columns per row
-  const rowCols: number[][] = rows.map((r) => {
+  const colsOf = (r: Row): number[] => {
     const cols: number[] = [];
     for (const id of new Set(r.c.entityIds)) {
       const slot = layout.entityOffsets.get(id);
@@ -265,138 +263,236 @@ export function solveMinimalChange(
       for (let k = 0; k < slot.count; k++) cols.push(slot.start + k);
     }
     return cols;
-  });
-
-  const vars = layout.values.slice();
-  const evaluate = (x: readonly number[]): number[][] | null => {
-    const out: number[][] = [];
-    for (const r of rows) {
-      const eq = evalRow(r, layout, x, entityMap);
-      if (!eq || eq.some((v) => !Number.isFinite(v))) return null;
-      out.push(eq);
-    }
-    return out;
   };
   // Residual scaling: length-type equations divided by L, angular / normalized ones are already O(1).
   const scaleOf = (c: ParametricConstraint): number =>
     c.kind === 'parallel' || c.kind === 'perpendicular' || c.kind === 'angle' ? 1 : 1 / L;
-  const norm2 = (res: number[][]): number => {
-    let s = 0;
-    for (let i = 0; i < res.length; i++) {
-      const k = scaleOf(rows[i].c);
-      for (const v of res[i]) s += (v * k) * (v * k);
+
+  /** Scaled Jacobian rows of `r` at `x` (one per equation), plus the scaled residuals. */
+  const jacobianOf = (
+    r: Row,
+    cols: readonly number[],
+    x: number[],
+    base: readonly number[],
+  ): Float64Array[] | null => {
+    const k = scaleOf(r.c);
+    const derivs = base.map(() => new Float64Array(cols.length));
+    for (let ci = 0; ci < cols.length; ci++) {
+      const col = cols[ci];
+      const orig = x[col];
+      const h = layout.kinds[col] === 'angle' ? 1e-7 : Math.max(1e-8 * L, 1e-11 * Math.abs(orig));
+      x[col] = orig + h;
+      const plus = evalRow(r, layout, x, entityMap);
+      x[col] = orig - h;
+      const minus = evalRow(r, layout, x, entityMap);
+      x[col] = orig;
+      if (!plus || !minus) return null;
+      for (let e = 0; e < base.length; e++) {
+        let d = plus[e] - minus[e];
+        if (r.c.kind === 'angle') d = wrapPi(d);
+        derivs[e][ci] = (d / (2 * h)) * k;
+      }
     }
-    return s;
+    return derivs;
   };
 
-  let res = evaluate(vars);
-  if (!res) return null;
-  let f2 = norm2(res);
-  const tol2 = 1e-26;
-  let iter = 0;
-  for (; iter < maxIter && f2 > tol2; iter++) {
-    // Build scaled Jacobian rows (only active columns are non-zero)
-    const jRows: Array<{ cols: number[]; vals: Float64Array; f: number }> = [];
-    for (let ri = 0; ri < rows.length; ri++) {
-      const r = rows[ri];
-      const k = scaleOf(r.c);
-      const cols = rowCols[ri];
-      const base = res[ri];
-      const derivs = base.map(() => new Float64Array(cols.length));
-      for (let ci = 0; ci < cols.length; ci++) {
-        const col = cols[ci];
-        const orig = vars[col];
-        const h = layout.kinds[col] === 'angle' ? 1e-7 : Math.max(1e-8 * L, 1e-11 * Math.abs(orig));
-        vars[col] = orig + h;
-        const plus = evalRow(r, layout, vars, entityMap);
-        vars[col] = orig - h;
-        const minus = evalRow(r, layout, vars, entityMap);
-        vars[col] = orig;
-        if (!plus || !minus) return null;
-        for (let e = 0; e < base.length; e++) {
-          let d = plus[e] - minus[e];
-          if (r.c.kind === 'angle') d = wrapPi(d);
-          derivs[e][ci] = (d / (2 * h)) * k;
-        }
+  /** Damped Gauss-Newton with weighted minimum-norm steps over `rs`; returns the solved variables or null. */
+  const run = (rs: readonly Row[]): { vars: number[]; iter: number } | null => {
+    const rowCols = rs.map(colsOf);
+    const vars = layout.values.slice();
+    const evaluate = (x: readonly number[]): number[][] | null => {
+      const out: number[][] = [];
+      for (const r of rs) {
+        const eq = evalRow(r, layout, x, entityMap);
+        if (!eq || eq.some((v) => !Number.isFinite(v))) return null;
+        out.push(eq);
       }
-      for (let e = 0; e < base.length; e++) jRows.push({ cols, vals: derivs[e], f: base[e] * k });
-    }
-    const m = jRows.length;
-    if (m === 0) break;
-    if (m > MAX_ROWS) return null;
-    // A = J W^-1 J^T (m x m), sparse-aware dot products over active columns
-    const dense = jRows.map((row) => {
-      const d = new Map<number, number>();
-      row.cols.forEach((col, i) => d.set(col, (d.get(col) ?? 0) + row.vals[i]));
-      return d;
-    });
-    const A = new Float64Array(m * m);
-    let trace = 0;
-    for (let i = 0; i < m; i++) {
-      for (let j = 0; j <= i; j++) {
-        let s = 0;
-        const di = dense[i], dj = dense[j];
-        const [small, big] = di.size <= dj.size ? [di, dj] : [dj, di];
-        for (const [col, v] of small) {
-          const w = big.get(col);
-          if (w !== undefined) s += v * w * invW[col];
-        }
-        A[i * m + j] = s;
-        A[j * m + i] = s;
+      return out;
+    };
+    const norm2 = (res: number[][]): number => {
+      let s = 0;
+      for (let i = 0; i < res.length; i++) {
+        const k = scaleOf(rs[i].c);
+        for (const v of res[i]) s += (v * k) * (v * k);
       }
-      trace += A[i * m + i];
-    }
-    let lambda = Math.max(1e-14, 1e-10 * (trace / m));
-    let accepted = false;
-    for (let attempt = 0; attempt < 8 && !accepted; attempt++) {
-      const Ad = A.slice();
-      for (let i = 0; i < m; i++) Ad[i * m + i] += lambda;
-      const y = new Float64Array(m);
-      for (let i = 0; i < m; i++) y[i] = -jRows[i].f;
-      if (!choleskySolve(Ad, m, y)) {
-        lambda *= 100;
-        continue;
+      return s;
+    };
+    let res = evaluate(vars);
+    if (!res) return null;
+    let f2 = norm2(res);
+    const tol2 = 1e-26;
+    let iter = 0;
+    for (; iter < maxIter && f2 > tol2; iter++) {
+      const jRows: Array<{ cols: number[]; vals: Float64Array; f: number }> = [];
+      for (let ri = 0; ri < rs.length; ri++) {
+        const r = rs[ri];
+        const k = scaleOf(r.c);
+        const cols = rowCols[ri];
+        const base = res[ri];
+        const derivs = jacobianOf(r, cols, vars, base);
+        if (!derivs) return null;
+        for (let e = 0; e < base.length; e++) jRows.push({ cols, vals: derivs[e], f: base[e] * k });
       }
-      const delta = new Float64Array(n);
+      const m = jRows.length;
+      if (m === 0) break;
+      if (m > MAX_ROWS) return null;
+      // A = J W^-1 J^T (m x m), sparse-aware dot products over active columns
+      const dense = jRows.map((row) => {
+        const d = new Map<number, number>();
+        row.cols.forEach((col, i) => d.set(col, (d.get(col) ?? 0) + row.vals[i]));
+        return d;
+      });
+      const A = new Float64Array(m * m);
+      let trace = 0;
       for (let i = 0; i < m; i++) {
-        const row = jRows[i];
-        for (let c = 0; c < row.cols.length; c++) delta[row.cols[c]] += row.vals[c] * y[i];
-      }
-      for (let j = 0; j < n; j++) delta[j] *= invW[j];
-      // Backtracking line search on the scaled residual norm
-      let alpha = 1;
-      for (let ls = 0; ls < 12; ls++) {
-        const trial = vars.slice();
-        for (let j = 0; j < n; j++) trial[j] += alpha * delta[j];
-        let ok = true;
-        for (let j = 0; j < n; j++) {
-          if (layout.kinds[j] === 'radius' && !(trial[j] > 0)) { ok = false; break; }
-        }
-        const tRes = ok ? evaluate(trial) : null;
-        if (tRes) {
-          const t2 = norm2(tRes);
-          if (t2 < f2) {
-            for (let j = 0; j < n; j++) vars[j] = trial[j];
-            res = tRes;
-            f2 = t2;
-            accepted = true;
-            break;
+        for (let j = 0; j <= i; j++) {
+          let s = 0;
+          const di = dense[i], dj = dense[j];
+          const [small, big] = di.size <= dj.size ? [di, dj] : [dj, di];
+          for (const [col, v] of small) {
+            const w = big.get(col);
+            if (w !== undefined) s += v * w * invW[col];
           }
+          A[i * m + j] = s;
+          A[j * m + i] = s;
         }
-        alpha *= 0.5;
+        trace += A[i * m + i];
       }
-      if (!accepted) lambda *= 100;
+      let lambda = Math.max(1e-14, 1e-10 * (trace / m));
+      let accepted = false;
+      for (let attempt = 0; attempt < 8 && !accepted; attempt++) {
+        const Ad = A.slice();
+        for (let i = 0; i < m; i++) Ad[i * m + i] += lambda;
+        const y = new Float64Array(m);
+        for (let i = 0; i < m; i++) y[i] = -jRows[i].f;
+        if (!choleskySolve(Ad, m, y)) {
+          lambda *= 100;
+          continue;
+        }
+        const delta = new Float64Array(n);
+        for (let i = 0; i < m; i++) {
+          const row = jRows[i];
+          for (let c = 0; c < row.cols.length; c++) delta[row.cols[c]] += row.vals[c] * y[i];
+        }
+        for (let j = 0; j < n; j++) delta[j] *= invW[j];
+        // Backtracking line search on the scaled residual norm
+        let alpha = 1;
+        for (let ls = 0; ls < 12; ls++) {
+          const trial = vars.slice();
+          for (let j = 0; j < n; j++) trial[j] += alpha * delta[j];
+          let ok = true;
+          for (let j = 0; j < n; j++) {
+            if (layout.kinds[j] === 'radius' && !(trial[j] > 0)) { ok = false; break; }
+          }
+          const tRes = ok ? evaluate(trial) : null;
+          if (tRes) {
+            const t2 = norm2(tRes);
+            if (t2 < f2) {
+              for (let j = 0; j < n; j++) vars[j] = trial[j];
+              res = tRes;
+              f2 = t2;
+              accepted = true;
+              break;
+            }
+          }
+          alpha *= 0.5;
+        }
+        if (!accepted) lambda *= 100;
+      }
+      if (!accepted) break;
     }
-    if (!accepted) break;
-  }
-  if (!(f2 <= 1e-18)) return null;
+    return f2 <= 1e-18 ? { vars, iter } : null;
+  };
 
-  const solved = unpack(layout, vars);
+  const keepRows = n <= MAX_KEEP_VARS ? lengthKeepingRows(rows, layout, participating, entityMap, colsOf, jacobianOf) : [];
+  const solvedVars = (keepRows.length > 0 && rows.length + keepRows.length <= MAX_ROWS ? run([...rows, ...keepRows]) : null) ?? run(rows);
+  if (!solvedVars) return null;
+
+  const solved = unpack(layout, solvedVars.vars);
   const next: CadDocument = {
     ...doc,
     entities: doc.entities.map((e) => solved.get(e.id) ?? e),
   };
-  return { doc: next, iterations: iter };
+  return { doc: next, iterations: solvedVars.iter };
+}
+
+const MAX_KEEP_VARS = 240;
+
+/**
+ * "Keep this length" rows for every line length and circle/arc radius that the constraints leave free, selected by
+ * rank (Gram-Schmidt on the Jacobian at the current geometry) so they never over-constrain the sketch.
+ */
+function lengthKeepingRows(
+  rows: readonly Row[],
+  layout: VarLayout,
+  participating: ReadonlySet<string>,
+  entityMap: Map<string, CadEntity>,
+  colsOf: (r: Row) => number[],
+  jacobianOf: (r: Row, cols: readonly number[], x: number[], base: readonly number[]) => Float64Array[] | null,
+): Row[] {
+  const n = layout.values.length;
+  const x = layout.values.slice();
+  const basis: Float64Array[] = [];
+  /** Add a row to the orthonormal basis if it is independent; returns whether it was. */
+  const addIndependent = (cols: readonly number[], vals: Float64Array): boolean => {
+    const v = new Float64Array(n);
+    for (let i = 0; i < cols.length; i++) v[cols[i]] += vals[i];
+    let n0 = 0;
+    for (let j = 0; j < n; j++) n0 += v[j] * v[j];
+    if (!(n0 > 0)) return false;
+    for (let pass = 0; pass < 2; pass++) {
+      for (const b of basis) {
+        let d = 0;
+        for (let j = 0; j < n; j++) d += v[j] * b[j];
+        if (d !== 0) for (let j = 0; j < n; j++) v[j] -= d * b[j];
+      }
+    }
+    let n1 = 0;
+    for (let j = 0; j < n; j++) n1 += v[j] * v[j];
+    if (!(n1 > 1e-12 * n0)) return false;
+    const inv = 1 / Math.sqrt(n1);
+    for (let j = 0; j < n; j++) v[j] *= inv;
+    basis.push(v);
+    return true;
+  };
+  for (const r of rows) {
+    const base = evalRow(r, layout, x, entityMap);
+    if (!base) return [];
+    const cols = colsOf(r);
+    const derivs = jacobianOf(r, cols, x, base);
+    if (!derivs) return [];
+    for (const d of derivs) addIndependent(cols, d);
+  }
+  if (basis.length >= n) return [];
+  const candidates: Row[] = [];
+  // Radii first (a tangent line should move rather than a circle grow), then line lengths.
+  for (const id of participating) {
+    const slot = layout.entityOffsets.get(id);
+    const e = slot?.entity;
+    if (e && (e.type === 'circle' || e.type === 'arc')) {
+      candidates.push({ c: { id: `keep_r_${id}`, kind: 'radius', category: 'dimensional', entityIds: [id] } as ParametricConstraint, target: x[slot!.start + 2] });
+    }
+  }
+  for (const id of participating) {
+    const slot = layout.entityOffsets.get(id);
+    const e = slot?.entity;
+    if (e && e.type === 'line') {
+      const o = slot!.start;
+      const len = Math.hypot(x[o + 2] - x[o], x[o + 3] - x[o + 1]);
+      if (len > 1e-9) candidates.push({ c: { id: `keep_l_${id}`, kind: 'distance', category: 'dimensional', entityIds: [id] } as ParametricConstraint, target: len });
+    }
+  }
+  const out: Row[] = [];
+  for (const r of candidates) {
+    if (basis.length >= n) break;
+    const base = evalRow(r, layout, x, entityMap);
+    if (!base) continue;
+    const cols = colsOf(r);
+    const derivs = jacobianOf(r, cols, x, base);
+    if (!derivs || derivs.length !== 1) continue;
+    if (addIndependent(cols, derivs[0])) out.push(r);
+  }
+  return out;
 }
 
 /**
@@ -413,8 +509,8 @@ export function anchorsForConstraints(constraints: readonly ParametricConstraint
     if (second && second !== first) {
       entityIds.push(first);
     } else {
-      points.push({ entityId: first, index: c.pointIndices?.[0] ?? 0 });
-      if (c.kind === 'radius' || c.kind === 'diameter') points.push({ entityId: first, index: 2 });
+      // Circles/arcs keep their centre (one anchor); edges keep their first point.
+      points.push({ entityId: first, index: c.kind === 'radius' || c.kind === 'diameter' ? 2 : (c.pointIndices?.[0] ?? 0) });
     }
   }
   return { entityIds, points };

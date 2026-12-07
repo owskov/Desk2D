@@ -13,7 +13,7 @@ import { evalParamExpr, resolveParameters } from './expressions';
 import { solveConstraintsSafe, type SafeSolveResult } from './dofAnalyzer';
 import { anchorsForConstraints } from './minimalSolver';
 import { extractConstraintComponent } from './solver';
-import { describeConstraint, describeEntity, paramMsg } from './parametricText';
+import { constraintKindName, describeConstraint, describeEntity, entityTypeName, paramMsg } from './parametricText';
 import type { AppLanguage } from '../core/i18n';
 
 export interface InteractiveConstraintPickSpec {
@@ -89,7 +89,7 @@ export function isEntityCompatibleWithConstraint(
   if (kind === 'radius' || kind === 'diameter' || kind === 'concentric') {
     return isRoundEntity(ent)
       ? { ok: true }
-      : { ok: false, reason: `${String(kind).toUpperCase()} requires a Circle or Arc (got ${ent.type.toUpperCase()}).` };
+      : { ok: false, reason: paramMsg('needRound', { kind: constraintKindName(kind), type: entityTypeName(ent.type) }) };
   }
   if (
     kind === 'horizontal' ||
@@ -101,23 +101,23 @@ export function isEntityCompatibleWithConstraint(
   ) {
     return isEdgeEntity(ent)
       ? { ok: true }
-      : { ok: false, reason: `${String(kind).toUpperCase()} requires a Line or Polyline (got ${ent.type.toUpperCase()}).` };
+      : { ok: false, reason: paramMsg('needEdge', { kind: constraintKindName(kind), type: entityTypeName(ent.type) }) };
   }
   if (kind === 'equal') {
     return isRoundEntity(ent) || isEdgeEntity(ent)
       ? { ok: true }
-      : { ok: false, reason: `EQUAL requires Lines, Polylines, Circles, or Arcs (got ${ent.type.toUpperCase()}).` };
+      : { ok: false, reason: paramMsg('needEdgeOrRound', { kind: constraintKindName(kind), type: entityTypeName(ent.type) }) };
   }
   if (kind === 'tangent') {
     return isRoundEntity(ent) || isEdgeEntity(ent)
       ? { ok: true }
-      : { ok: false, reason: `TANGENT requires Lines, Polylines, Circles, or Arcs (got ${ent.type.toUpperCase()}).` };
+      : { ok: false, reason: paramMsg('needEdgeOrRound', { kind: constraintKindName(kind), type: entityTypeName(ent.type) }) };
   }
   // coincident, smooth, symmetric, distance, horizontalDist, verticalDist
   if (category === 'dimensional' || kind === 'coincident' || kind === 'smooth' || kind === 'symmetric') {
     return hasConstraintPoints(ent)
       ? { ok: true }
-      : { ok: false, reason: `${String(kind).toUpperCase()} cannot be applied to ${ent.type.toUpperCase()} entities.` };
+      : { ok: false, reason: paramMsg('cannotApply', { kind: constraintKindName(kind), type: entityTypeName(ent.type) }) };
   }
   return { ok: true };
 }
@@ -135,13 +135,13 @@ export function validateConstraintEntities(
 ): { ok: boolean; reason?: string } {
   const bounds = getConstraintEntityBounds(category, kind);
   if (isFinal && entities.length < bounds.min) {
-    return { ok: false, reason: `${String(kind).toUpperCase()} needs at least ${bounds.min} compatible object(s).` };
+    return { ok: false, reason: paramMsg('needCount', { kind: constraintKindName(kind), n: bounds.min }) };
   }
   for (let i = 0; i < entities.length; i++) {
     const ent = entities[i];
     if (kind === 'symmetric' && i === 2) {
       if (!isEdgeEntity(ent)) {
-        return { ok: false, reason: `SYMMETRIC axis (3rd object) must be a Line or Polyline (got ${ent.type.toUpperCase()}).` };
+        return { ok: false, reason: paramMsg('symAxis', { type: entityTypeName(ent.type) }) };
       }
       continue;
     }
@@ -153,7 +153,7 @@ export function validateConstraintEntities(
     if (e0.type !== 'line' && e0.type !== 'arc' && !(e0.type === 'polyline' && e0.vertices.length >= 2)) {
       return {
         ok: false,
-        reason: `Single-object ${String(kind).toUpperCase()} requires a Line, Arc, or Polyline — or pick 2 objects.`,
+        reason: paramMsg('singleDist', { kind: constraintKindName(kind) }),
       };
     }
   }
@@ -161,12 +161,12 @@ export function validateConstraintEntities(
     const r0 = isRoundEntity(entities[0]);
     const r1 = isRoundEntity(entities[1]);
     if (r0 !== r1) {
-      return { ok: false, reason: 'EQUAL requires two Circles/Arcs OR two Lines/Polylines (cannot mix line and circle).' };
+      return { ok: false, reason: paramMsg('equalMix') };
     }
   }
   if (entities.length >= 2 && kind === 'tangent') {
     if (!isRoundEntity(entities[0]) && !isRoundEntity(entities[1])) {
-      return { ok: false, reason: 'TANGENT requires at least one Circle or Arc.' };
+      return { ok: false, reason: paramMsg('tangentRound') };
     }
   }
   return { ok: true };
@@ -300,6 +300,82 @@ export function upsertParametricConstraint(
   return [...filtered, finalConstraint];
 }
 
+const CORNER_SAFE_KINDS = new Set<ParametricConstraint['kind']>([
+  'horizontal', 'vertical', 'parallel', 'perpendicular', 'collinear', 'angle',
+]);
+
+/**
+ * GCCOINCIDENT on two lines "closes the corner": both picked ends move to the intersection of the two lines
+ * (instead of dragging one line askew). The chosen end pair is stored on the constraint so every solver binds
+ * exactly those ends. Skipped when an end is held by other rules (fix, a dimension, another joint at that end).
+ */
+export function closeCornerForCoincident(
+  doc: CadDocument,
+  c: ParametricConstraint,
+): { doc: CadDocument; constraint: ParametricConstraint } {
+  const none = { doc, constraint: c };
+  if (c.kind !== 'coincident' || c.entityIds.length !== 2) return none;
+  const a = doc.entities.find((e) => e.id === c.entityIds[0]);
+  const b = doc.entities.find((e) => e.id === c.entityIds[1]);
+  if (!a || !b || a.type !== 'line' || b.type !== 'line' || a.id === b.id) return none;
+  const endsA = [a.p1, a.p2];
+  const endsB = [b.p1, b.p2];
+  let ia = c.pointIndices?.[0];
+  let ib = c.pointIndices?.[1];
+  if (ia === undefined || ib === undefined || ia > 1 || ib > 1) {
+    let best = Infinity;
+    for (let i = 0; i < 2; i++) {
+      for (let j = 0; j < 2; j++) {
+        const d = Math.hypot(endsA[i].x - endsB[j].x, endsA[i].y - endsB[j].y);
+        if (d < best) {
+          best = d;
+          ia = i;
+          ib = j;
+        }
+      }
+    }
+  }
+  if (ia === undefined || ib === undefined) return none;
+  const withEnds: ParametricConstraint = { ...c, pointIndices: [ia, ib] };
+  const keep = { doc, constraint: withEnds };
+  if (isEntityLocked(a, doc) || isEntityLocked(b, doc)) return keep;
+  // Other rules may only fix orientation, or hold the *other* end of the line.
+  const movingIdx = new Map([[a.id, ia], [b.id, ib]]);
+  for (const x of doc.constraints ?? []) {
+    for (let k = 0; k < x.entityIds.length; k++) {
+      const id = x.entityIds[k];
+      const mi = movingIdx.get(id);
+      if (mi === undefined) continue;
+      if (CORNER_SAFE_KINDS.has(x.kind)) continue;
+      if ((x.kind === 'coincident' || x.kind === 'smooth' || x.kind === 'tangent') && x.pointIndices?.[k] !== undefined && x.pointIndices[k] !== mi) continue;
+      return keep;
+    }
+  }
+  const dax = a.p2.x - a.p1.x, day = a.p2.y - a.p1.y;
+  const dbx = b.p2.x - b.p1.x, dby = b.p2.y - b.p1.y;
+  const den = dax * dby - day * dbx;
+  const la = Math.hypot(dax, day), lb = Math.hypot(dbx, dby);
+  if (la < 1e-12 || lb < 1e-12 || Math.abs(den) < 1e-6 * la * lb) return keep; // (nearly) parallel
+  const t = ((b.p1.x - a.p1.x) * dby - (b.p1.y - a.p1.y) * dbx) / den;
+  const x = { x: a.p1.x + t * dax, y: a.p1.y + t * day };
+  const fixedA = endsA[1 - ia], fixedB = endsB[1 - ib];
+  // Only when the corner is plausibly "the" corner: the moved ends stay on their own side and lines keep a length.
+  const newLa = Math.hypot(x.x - fixedA.x, x.y - fixedA.y);
+  const newLb = Math.hypot(x.x - fixedB.x, x.y - fixedB.y);
+  const moveA = Math.hypot(x.x - endsA[ia].x, x.y - endsA[ia].y);
+  const moveB = Math.hypot(x.x - endsB[ib].x, x.y - endsB[ib].y);
+  if (newLa < 1e-9 * la || newLb < 1e-9 * lb || moveA > la || moveB > lb) return keep;
+  const sameDirA = (x.x - fixedA.x) * (endsA[ia].x - fixedA.x) + (x.y - fixedA.y) * (endsA[ia].y - fixedA.y) > 0;
+  const sameDirB = (x.x - fixedB.x) * (endsB[ib].x - fixedB.x) + (x.y - fixedB.y) * (endsB[ib].y - fixedB.y) > 0;
+  if (!sameDirA || !sameDirB) return keep;
+  const movedA: CadEntity = ia === 0 ? { ...a, p1: x } : { ...a, p2: x };
+  const movedB: CadEntity = ib === 0 ? { ...b, p1: x } : { ...b, p2: x };
+  return {
+    doc: { ...doc, entities: doc.entities.map((e) => (e.id === a.id ? movedA : e.id === b.id ? movedB : e)) },
+    constraint: withEnds,
+  };
+}
+
 export interface SafeConstraintApplyOutcome {
   ok: boolean;
   doc: CadDocument;
@@ -334,10 +410,10 @@ export function tryApplyConstraintSafely(
   const targetEntities = spec.entityIds.map((id) => byId.get(id)).filter((e): e is CadEntity => Boolean(e));
   for (const ent of targetEntities) {
     if (!isEntityVisible(ent, doc)) {
-      return { ok: false, doc, warning: `Cannot constrain entity on a hidden or frozen layer ("${ent.layer}").` };
+      return { ok: false, doc, warning: paramMsg('hiddenLayer', { layer: ent.layer }, spec.lang) };
     }
     if (isEntityLocked(ent, doc)) {
-      return { ok: false, doc, warning: `Cannot constrain entity on locked layer "${ent.layer}". Unlock the layer first.` };
+      return { ok: false, doc, warning: paramMsg('lockedLayer', { layer: ent.layer }, spec.lang) };
     }
   }
   const valid = validateConstraintEntities(targetEntities, spec.category, spec.kind, true);
@@ -359,7 +435,7 @@ export function tryApplyConstraintSafely(
         return {
           ok: false,
           doc,
-          warning: `Invalid parameter name "${paramClean}" (use letters, digits, or underscore starting with a letter).`,
+          warning: paramMsg('badParamName', { name: paramClean }, spec.lang),
         };
       }
       const existingParam = (doc.parameters ?? []).find((p) => p.name === paramClean);
@@ -375,7 +451,7 @@ export function tryApplyConstraintSafely(
         ];
         const resolved = resolveParameters(candParams);
         if (resolved.errors.length > 0) {
-          return { ok: false, doc, warning: `Parameter error: ${resolved.errors.join(' | ')}` };
+          return { ok: false, doc, warning: paramMsg('paramError', { errors: resolved.errors.join(' | ') }, spec.lang) };
         }
         nextParams = resolved.resolved;
         resolvedValues = resolved.values;
@@ -388,6 +464,12 @@ export function tryApplyConstraintSafely(
       constraintExpr = rawVal;
       const evaluated = evalParamExpr(rawVal, resolvedValues);
       constraintTargetValue = evaluated !== null && Number.isFinite(evaluated) ? evaluated : undefined;
+      if (constraintTargetValue === undefined) {
+        // Say what is wrong with the value instead of letting the solver report "unstable geometry".
+        const names = Object.keys(resolvedValues);
+        const known = names.length > 0 ? paramMsg('knownVars', { list: names.join(', ') }, spec.lang) : '';
+        return { ok: false, doc, warning: paramMsg('badFormula', { expr: rawVal, known }, spec.lang) };
+      }
     }
   }
 
@@ -409,8 +491,11 @@ export function tryApplyConstraintSafely(
   const baseConstraints = removeSet.size > 0 ? (doc.constraints ?? []).filter((c) => !removeSet.has(c.id)) : doc.constraints;
   const upsertedConstraints = upsertParametricConstraint(baseConstraints, constraint, resolvedValues);
   const finalConstraint = upsertedConstraints[upsertedConstraints.length - 1];
+  // GCCOINCIDENT from the Builder closes the corner the same way as the direct command.
+  const corner = closeCornerForCoincident(doc, finalConstraint);
+  if (corner.constraint !== finalConstraint) upsertedConstraints[upsertedConstraints.length - 1] = corner.constraint;
   const candidateDoc: CadDocument = {
-    ...doc,
+    ...corner.doc,
     ...(nextParams ? { parameters: nextParams } : {}),
     constraints: upsertedConstraints,
   };
@@ -465,7 +550,16 @@ export function explainConstraintFailure(
   const existing = comp.constraints.filter((c) => !newSet.has(c.id));
   const removable: ParametricConstraint[] = [];
   if (existing.length <= maxTrials) {
-    for (const c of existing) {
+    // Budget: rules on the same objects are tried first; stop after a few hits or ~300 ms so a large sketch never
+    // freezes the UI while we look for the rule to suggest.
+    const touched = new Set(seeds);
+    const ordered = [...existing].sort(
+      (a, b) => Number(!a.entityIds.some((id) => touched.has(id))) - Number(!b.entityIds.some((id) => touched.has(id))),
+    );
+    const t0 = typeof performance !== 'undefined' ? performance.now() : Date.now();
+    const now = () => (typeof performance !== 'undefined' ? performance.now() : Date.now());
+    for (const c of ordered) {
+      if (removable.length >= 6 || now() - t0 > 300) break;
       const trial: CadDocument = { ...withNew, constraints: (withNew.constraints ?? []).filter((x) => x.id !== c.id) };
       const solved = solveConstraintsSafe(trial, {
         scopeEntityIds: new Set(seeds),

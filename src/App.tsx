@@ -171,10 +171,16 @@ import {
   pruneOrphanedConstraints,
   repairDimensionVertexRefs,
   resolveCoincidentPointIndices,
+  isPointFix,
+  isWholeEntityFix,
+  movesPinnedPoint,
   resolveGeometryEditRollback,
   resolveParameters,
   solveConstraintsSafe,
   anchorsForConstraints,
+  constraintKindName,
+  explainConstraintFailure,
+  paramMsg,
   syncAssociativeDimensions,
   syncAssociativeHatches,
 } from '@parametric/index';
@@ -800,7 +806,7 @@ export const App: React.FC = () => {
     notifyActiveCommandChanged(activeCommand?.name ?? null);
   }, [activeCommand?.name]);
   useEffect(() => {
-    notifyModalStateChanged(dialog !== null);
+    notifyModalStateChanged(dialog !== null && dialog !== 'parameters' && dialog !== 'constraints');
   }, [dialog]);
   const [blockCreateDraft, setBlockCreateDraft] = useState<BlockCreateDraft | null>(null);
   const [lastOpenedSourceFile, setLastOpenedSourceFile] = useState<CapturedSourceFile | null>(null);
@@ -1242,12 +1248,18 @@ export const App: React.FC = () => {
           const isTraceActive = Boolean(nextDoc.activeTraceId);
           const isPreFinalized = Boolean(opts?.preFinalized);
           if (!isPreFinalized) {
+            // Whole-entity Fix restores changed geometry; a point-level Fix only blocks edits that move its pinned point
+            // (e.g. MOVE of the line), so gripping/lengthening the free end still works.
             const prevFixIds = new Set(
               (tab.doc.constraints ?? []).filter((c) => c.kind === 'fix').flatMap((c) => c.entityIds),
             );
             const nextFixIds = new Set(
               (nextDoc.constraints ?? []).filter((c) => c.kind === 'fix').flatMap((c) => c.entityIds),
             );
+            const wholeFixIds = new Set(
+              (nextDoc.constraints ?? []).filter((c) => isWholeEntityFix(c)).flatMap((c) => c.entityIds),
+            );
+            const pointFixList = (nextDoc.constraints ?? []).filter((c) => isPointFix(c));
             if (!isTraceActive && !isUnitSwitch && prevFixIds.size > 0 && nextFixIds.size > 0) {
               const prevById = new Map(tab.doc.entities.map((e) => [e.id, e]));
               let blockedFix = false;
@@ -1255,6 +1267,11 @@ export const App: React.FC = () => {
                 if (!prevFixIds.has(e.id) || !nextFixIds.has(e.id)) return e;
                 const prevE = prevById.get(e.id);
                 if (!prevE || prevE === e) return e;
+                if (!wholeFixIds.has(e.id)) {
+                  if (!movesPinnedPoint(pointFixList, e)) return e;
+                  blockedFix = true;
+                  return prevE;
+                }
                 const restored = restoreFixedEntityGeometry(prevE, e);
                 if (JSON.stringify(restored) !== JSON.stringify(e)) {
                   blockedFix = true;
@@ -1280,7 +1297,7 @@ export const App: React.FC = () => {
             // BEFORE solving (catches STRETCH/grip collapse even when constraints like `coincident` would still converge,
             // while skipping UNITSWITCH scaling and leaving unconstrained geometry untouched!).
             if (!isTraceActive && !isUnitSwitch && hasCollapsedConstrainedEntity(tab.doc, nextDoc, true)) {
-              warningSet.add('Edit rejected: constrained geometry cannot collapse to zero length or radius.');
+              warningSet.add(paramMsg('collapseRejected'));
               recordOutcome(false, Array.from(warningSet), true);
               return prev;
             }
@@ -1302,7 +1319,7 @@ export const App: React.FC = () => {
                     !isUnitSwitch &&
                     (solved.collapsedDuringSolve || hasCollapsedConstrainedEntity(tab.doc, nextDoc, false))
                   ) {
-                    warningSet.add('Edit rejected: constrained geometry cannot collapse to zero length or radius.');
+                    warningSet.add(paramMsg('collapseRejected'));
                     recordOutcome(false, Array.from(warningSet), true);
                     return prev;
                   }
@@ -1311,7 +1328,7 @@ export const App: React.FC = () => {
                   if (!isUnitSwitch) {
                     const resolved = resolveGeometryEditRollback(tab.doc, nextDoc, solveScope.priorityEntityIds);
                     if (resolved.reject) {
-                      warningSet.add(solved.warning ?? 'Edit rejected: constrained geometry could not be satisfied.');
+                      warningSet.add(solved.warning ?? paramMsg('editRejected'));
                       recordOutcome(false, Array.from(warningSet), true);
                       return prev;
                     }
@@ -1327,7 +1344,7 @@ export const App: React.FC = () => {
                   }
                 } else {
                   if (!isUnitSwitch && hasCollapsedConstrainedEntity(nextDoc, solved.doc, true)) {
-                    warningSet.add('Edit rejected: constrained geometry cannot collapse to zero length or radius.');
+                    warningSet.add(paramMsg('collapseRejected'));
                     recordOutcome(false, Array.from(warningSet), true);
                     return prev;
                   }
@@ -4214,7 +4231,8 @@ export const App: React.FC = () => {
       setCloseConfirmState(null);
       return;
     }
-    if (dialog) {
+    // A docked parametric panel stays open while Escape cancels the command picked beside it.
+    if (dialog && !((dialog === 'parameters' || dialog === 'constraints') && activeCommand)) {
       setDialog(null);
       setDialogTab(undefined);
       setFileActionTargetTabIdx(null);
@@ -4434,7 +4452,8 @@ export const App: React.FC = () => {
           : {}),
       };
       // Validate synchronously against current doc so conflicts return `false` and keep Quick-Dim input open!
-      const quickScope = { scopeEntityIds: new Set(entityIds) };
+      // Minimal-change anchors: a new dimension keeps its first object in place (owner review §2.7).
+      const quickScope = { scopeEntityIds: new Set(entityIds), minimalChange: anchorsForConstraints([newConstraint]) };
       const preSolved = solveConstraintsSafe(
         {
           ...doc,
@@ -4444,7 +4463,12 @@ export const App: React.FC = () => {
         quickScope,
       );
       if (preSolved.rolledBack) {
-        appendLogs([`CONSTRAINT: ${preSolved.warning ?? 'Constraint conflict — not applied.'}`]);
+        const explained = explainConstraintFailure(
+          { ...doc, constraints: [...(doc.constraints ?? []), newConstraint] },
+          [newConstraint.id],
+          uiLang,
+        );
+        appendLogs([`CONSTRAINT: ${explained.message || preSolved.warning || ''}`]);
         return false;
       }
       let warningMsg: string | null = null;
@@ -4473,7 +4497,7 @@ export const App: React.FC = () => {
             if (warningMsg) appendLogs([`CONSTRAINT: ${warningMsg}`]);
             else if (applied) {
               appendLogs([
-                `CONSTRAINT: Applied ${kind}${expression ? ` = ${expression}` : ''} to ${entityIds.length} object(s) and solved.`,
+                `CONSTRAINT: ${paramMsg('pickApplied', { label: `${constraintKindName(kind, uiLang)}${expression ? ` = ${expression}` : ''}`, n: entityIds.length }, uiLang)}`,
               ]);
             }
           },
@@ -4481,7 +4505,7 @@ export const App: React.FC = () => {
       );
       return true;
     },
-    [currentTab.beditSession, doc, commitDocChange, appendLogs],
+    [currentTab.beditSession, doc, commitDocChange, appendLogs, uiLang],
   );
 
   // Open .dwg, .dxf, .pdf, .dwt, .f2d or dropped raster image
@@ -5330,7 +5354,10 @@ export const App: React.FC = () => {
         return;
       }
 
-      if (dialog) {
+      // Docked parametric panels are non-modal: canvas shortcuts (Ctrl+Z, Enter, Delete, F-keys, CLI typing) keep
+      // working while they are open; Escape cancels an active command first and closes the panel otherwise.
+      const dockedPanelOpen = dialog === 'parameters' || dialog === 'constraints';
+      if (dialog && !dockedPanelOpen) {
         if (e.key === 'Escape') {
           setDialog(null);
           setDialogTab(undefined);
@@ -5997,7 +6024,7 @@ export const App: React.FC = () => {
           setQuickMeasureActive(next);
           appendLogs([`MEASUREGEOM (Quick Measure): ${next ? 'ON' : 'OFF'}.`]);
         }}
-        onOpenDialog={(dlg) => openModal(dlg)}
+        onOpenDialog={(dlg, tab) => openModal(dlg, tab)}
         onUpdateSettings={updateSettings}
         onSetCurrentLayer={(layerName) => {
           commitDocChange((d) => ({ ...d, currentLayer: layerName }), false);
@@ -6157,9 +6184,11 @@ export const App: React.FC = () => {
               appendLogs(['TRACE mode active: base drawing is protected (read-only). Exit Trace to edit base geometry.']);
               return;
             }
-            const hasWholeFix = (doc.constraints ?? []).some(
-              (c) => c.kind === 'fix' && c.entityIds.includes(entityId),
-            );
+            const gripTarget = doc.entities.find((e) => e.id === entityId);
+            const hasWholeFix =
+              (doc.constraints ?? []).some((c) => isWholeEntityFix(c) && c.entityIds.includes(entityId)) ||
+              (gripTarget !== undefined &&
+                movesPinnedPoint(doc.constraints ?? [], applyEntityGripMove(gripTarget, gripId, newPos)));
             if (hasWholeFix) {
               appendLogs(['Parametric FIX constraint kept anchored entity fixed.']);
               return;
@@ -6209,6 +6238,10 @@ export const App: React.FC = () => {
           onDeleteConstraint={handleDeleteConstraint}
           constraintFocusRequest={constraintFocusRequest}
           onSelectedConstraintChange={setCanvasSelectedConstraintId}
+          onShowHiddenConstraints={(ids: string[]) => {
+            setSelectedIds(new Set(ids));
+            openModal('parameters', 'selected');
+          }}
           uiLang={uiLang}
           onQuickApplyConstraint={handleQuickApplyConstraint}
           onCursorMove={handleCursorMove}

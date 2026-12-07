@@ -7,6 +7,7 @@ import {
   hasCollapsedConstrainedEntity,
   hasCollapsedEntityGeometry,
   isPointFix,
+  movesPinnedPoint,
   resolveCoincidentPointIndices,
   solveConstraints,
   type SolveOptions,
@@ -302,9 +303,70 @@ export function evalConstraintEquations(
       if (r === null) return null;
       return [(c.kind === 'diameter' ? 2 * r : r) - target];
     }
+    case 'angle': {
+      if (target === undefined) return null;
+      const s = id1 ? readEdgeFromVars(id0, i0, undefined, layout, vars, entityMap) : readEdgeFromVars(id0, i0, i1, layout, vars, entityMap);
+      if (!s) return null;
+      const as = Math.atan2(s.q.y - s.p.y, s.q.x - s.p.x);
+      if (!id1) return [wrapPi(as - target * DEG2RAD_EQ)];
+      const t = readEdgeFromVars(id1, i1, undefined, layout, vars, entityMap);
+      if (!t) return null;
+      const at = Math.atan2(t.q.y - t.p.y, t.q.x - t.p.x);
+      return [wrapPi(at - as - target * DEG2RAD_EQ)];
+    }
+    case 'collinear': {
+      if (!id1) return null;
+      const s = readEdgeFromVars(id0, i0, undefined, layout, vars, entityMap);
+      const t = readEdgeFromVars(id1, i1, undefined, layout, vars, entityMap);
+      if (!s || !t) return null;
+      const dx = s.q.x - s.p.x, dy = s.q.y - s.p.y;
+      const l = Math.hypot(dx, dy);
+      if (l < 1e-12) return null;
+      const ux = dx / l, uy = dy / l;
+      return [ux * (t.p.y - s.p.y) - uy * (t.p.x - s.p.x), ux * (t.q.y - s.p.y) - uy * (t.q.x - s.p.x)];
+    }
+    case 'tangent': {
+      // Smooth tangency on the branch the geometry is closest to (external/internal, either side of the line).
+      // Bulged polyline segments are left to the classic solver.
+      if (!id1 || !e0 || !e1) return null;
+      if ((e0.type === 'polyline' && e0.vertices.some((v) => Math.abs(v.bulge ?? 0) > 1e-9)) ||
+          (e1.type === 'polyline' && e1.vertices.some((v) => Math.abs(v.bulge ?? 0) > 1e-9))) return null;
+      const round0 = e0.type === 'circle' || e0.type === 'arc';
+      const round1 = e1.type === 'circle' || e1.type === 'arc';
+      if (round0 && round1) {
+        const c0 = readPtFromVars(id0, 2, layout, vars, entityMap);
+        const c1 = readPtFromVars(id1, 2, layout, vars, entityMap);
+        const r0 = readRadiusFromVars(id0, layout, vars, entityMap);
+        const r1 = readRadiusFromVars(id1, layout, vars, entityMap);
+        if (!c0 || !c1 || r0 === null || r1 === null) return null;
+        const d = Math.hypot(c1.x - c0.x, c1.y - c0.y);
+        const ext = d - (r0 + r1);
+        const int = d - Math.abs(r0 - r1);
+        return [Math.abs(ext) <= Math.abs(int) ? ext : int];
+      }
+      if (round0 === round1) return null;
+      const roundId = round0 ? id0 : id1;
+      const segId = round0 ? id1 : id0;
+      const s = readEdgeFromVars(segId, round0 ? i1 : i0, undefined, layout, vars, entityMap);
+      const ctr = readPtFromVars(roundId, 2, layout, vars, entityMap);
+      const r = readRadiusFromVars(roundId, layout, vars, entityMap);
+      if (!s || !ctr || r === null) return null;
+      const dx = s.q.x - s.p.x, dy = s.q.y - s.p.y;
+      const l = Math.hypot(dx, dy);
+      if (l < 1e-12) return null;
+      return [Math.abs(dx * (ctr.y - s.p.y) - dy * (ctr.x - s.p.x)) / l - r];
+    }
     default:
       return null;
   }
+}
+
+const DEG2RAD_EQ = Math.PI / 180;
+function wrapPi(a: number): number {
+  let x = a % (2 * Math.PI);
+  if (x > Math.PI) x -= 2 * Math.PI;
+  if (x < -Math.PI) x += 2 * Math.PI;
+  return x;
 }
 
 const MAX_COMPONENT_JACOBIAN_VARS = 256;
@@ -1599,7 +1661,11 @@ export function compactPolylinesForSolve(
         nonCompactablePolys.add(eid);
         continue;
       }
-      if (c.kind === 'fix') continue;
+      if (c.kind === 'fix') {
+        // A point-level Fix pins a vertex index: never compact (re-index) that polyline.
+        if (isPointFix(c)) nonCompactablePolys.add(eid);
+        continue;
+      }
       if (c.entityIds.length === 1) {
         const i0 = c.pointIndices?.[0] ?? 0;
         let i1 = c.pointIndices?.[1] ?? i0 + 1;
@@ -2053,7 +2119,7 @@ export function solveConstraintsSafe(
       collapsedDuringSolve,
       dof: hasPostConflicts ? postDof : dof,
       warning: collapsedDuringSolve
-        ? 'Edit rejected: constrained geometry cannot collapse to zero length or radius.'
+        ? paramMsg('collapseRejected')
         : hasPostConflicts
           ? conflictWarning(doc, postDof.conflictingConstraintIds)
           : `${paramMsg('unstable')} ${paramMsg('rolledBack')}`,
@@ -2292,7 +2358,8 @@ export function solveGripPreviewComponent(
   const conList = doc.constraints ?? [];
   const hasFixOnTarget =
     isEntityLocked(target, doc) ||
-    conList.some((c) => c.kind === 'fix' && c.entityIds.includes(target.id));
+    conList.some((c) => c.kind === 'fix' && !isPointFix(c) && c.entityIds.includes(target.id)) ||
+    movesPinnedPoint(conList, moved);
   if (hasFixOnTarget) return [target];
   if (conList.length === 0 || !conList.some((c) => c.entityIds.includes(target.id))) {
     return [moved];

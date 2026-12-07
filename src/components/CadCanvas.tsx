@@ -33,6 +33,7 @@ import {
 } from '@core/index';
 import {
   computeApplicableConstraints,
+  constraintKindHelp,
   constraintKindName,
   describeConstraint,
   getCachedParametricDof,
@@ -127,6 +128,8 @@ interface CadCanvasProps {
   constraintFocusRequest?: { id: string; nonce: number } | null;
   /** Reports the constraint selected on the canvas (badge click / Esc / delete). */
   onSelectedConstraintChange?: (constraintId: string | null) => void;
+  /** "+N" badge pill clicked: show the hidden constraints of these objects (Parameters panel, filtered). */
+  onShowHiddenConstraints?: (entityIds: string[]) => void;
   uiLang?: AppLanguage;
   onQuickApplyConstraint?: (
     category: 'geometric' | 'dimensional',
@@ -176,6 +179,7 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
   onDeleteConstraint,
   constraintFocusRequest,
   onSelectedConstraintChange,
+  onShowHiddenConstraints,
   uiLang = 'en',
   onQuickApplyConstraint,
   onCursorMove,
@@ -454,15 +458,14 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
         setQuickDimPending(null);
         return;
       }
-      if ((e.key === 'Delete' || e.key === 'Backspace') && selectedConstraintHit && onDeleteConstraint) {
+      if (e.key === 'Delete' && selectedConstraintHit && onDeleteConstraint) {
         const ae = document.activeElement as HTMLElement | null;
-        // Delete removes the selected constraint (geometric or dimensional) unless the user is typing in a field —
-        // including the dimension's own inline value field.
-        const isTypingInNonEmptyInput =
-          ae instanceof HTMLInputElement || ae instanceof HTMLTextAreaElement
-            ? ae.classList.contains('constraint-inline-input') || ae.value.length > 0
-            : Boolean(ae?.isContentEditable);
-        if (!isTypingInNonEmptyInput) {
+        // Delete removes the selected constraint (geometric or dimensional) unless focus is in a text field.
+        // The only field that does not block it is the EMPTY command line (it holds focus by default).
+        // Backspace never deletes a constraint, so clearing a panel field cannot remove one by accident.
+        const isTextField = ae instanceof HTMLInputElement || ae instanceof HTMLTextAreaElement || Boolean(ae?.isContentEditable);
+        const isEmptyCli = ae instanceof HTMLInputElement && ae.classList.contains('cli-input') && ae.value.length === 0;
+        if (!isTextField || isEmptyCli) {
           e.preventDefault();
           e.stopImmediatePropagation();
           onDeleteConstraint(selectedConstraintHit.constraint.id);
@@ -1548,6 +1551,11 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
     // Interactive Constraint Badge click: edit dimensional value inline OR select/delete geometric constraint!
     const badgeHit = findConstraintBadgeAtScreen(sp, targetPane);
     if (badgeHit) {
+      if (badgeHit.overflowCount && badgeHit.overflowEntityIds?.length && onShowHiddenConstraints) {
+        setSelectedConstraintHit(null);
+        onShowHiddenConstraints(badgeHit.overflowEntityIds);
+        return;
+      }
       // Click = select the constraint (Delete removes it). Double-click a dimension (or click its field) to edit.
       const again = selectedConstraintHit?.constraint.id === badgeHit.constraint.id;
       setSelectedConstraintHit(badgeHit);
@@ -2521,20 +2529,20 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
         >
           <span
             className={`qc-dof-pill ${quickConstrainModel.status}`}
-            title="Parametric Degrees of Freedom status for selection"
+            title={uiLang === 'da' ? 'Frihedsgrader (DOF) for markeringen' : 'Parametric Degrees of Freedom status for selection'}
           >
             {quickConstrainModel.status === 'full'
-              ? '✓ Full'
+              ? uiLang === 'da' ? '✓ Bestemt' : '✓ Full'
               : quickConstrainModel.status === 'over'
-                ? '⚠ Over'
+                ? uiLang === 'da' ? '⚠ Overbestemt' : '⚠ Over'
                 : quickConstrainModel.status === 'under'
                   ? `DOF ${quickConstrainModel.remainingTotal}`
-                  : `${quickConstrainModel.entities.length} sel`}
+                  : uiLang === 'da' ? `${quickConstrainModel.entities.length} valgt` : `${quickConstrainModel.entities.length} sel`}
           </span>
 
           {quickDimPending ? (
             <div className="qc-dim-inline">
-              <span className="constraint-inline-kind">{quickDimPending.label}:</span>
+              <span className="constraint-inline-kind">{constraintKindName(quickDimPending.kind as ConstraintKind, uiLang)}:</span>
               <input
                 ref={quickDimInputRef}
                 className="constraint-inline-input"
@@ -2556,7 +2564,7 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
                 }}
               />
               <button type="button" className="mini-btn accent" onClick={commitQuickDim}>
-                Apply
+                {uiLang === 'da' ? 'Anvend' : 'Apply'}
               </button>
               <button type="button" className="mini-btn" onClick={() => setQuickDimPending(null)}>
                 ✕
@@ -2569,7 +2577,7 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
                   key={`${opt.category}-${opt.kind}`}
                   type="button"
                   className={`qc-btn ${opt.category === 'dimensional' ? 'dim' : ''}`}
-                  title={`${opt.label} constraint`}
+                  title={`${constraintKindName(opt.kind as ConstraintKind, uiLang)}: ${constraintKindHelp(opt.kind as ConstraintKind, uiLang)}`}
                   onClick={() => {
                     if (opt.category === 'geometric') {
                       onQuickApplyConstraint('geometric', opt.kind, quickConstrainModel.entityIds);
@@ -2594,7 +2602,7 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
                   }}
                 >
                   <span className="qc-glyph">{opt.glyph}</span>
-                  <span>{opt.shortLabel}</span>
+                  <span>{constraintKindName(opt.kind as ConstraintKind, uiLang)}</span>
                 </button>
               ))}
             </>

@@ -421,10 +421,26 @@ export function tryStartV4Command(
         );
       }
       logs.push(`DOFCHECK: ${paramMsg('dofLegend')}`);
+      // Do not select automatically: selection colour would hide the red/blue DOF colours and replace the user's
+      // selection (a later DELCONSTRAINT would act on it). Offer explicit "Select …" chips instead.
+      const options = [
+        ...(dof.overConstrainedIds.length > 0 ? [{ label: paramMsg('dofSelOver', { n: dof.overConstrainedIds.length }), keyword: 'OVER' }] : []),
+        ...(dof.underConstrainedIds.length > 0 ? [{ label: paramMsg('dofSelUnder', { n: dof.underConstrainedIds.length }), keyword: 'UNDER' }] : []),
+        { label: paramMsg('dofDone'), keyword: 'DONE' },
+      ];
       return {
-        nextState: null,
+        nextState:
+          mark.length > 0
+            ? {
+                name: 'DOFCHECK',
+                step: 1,
+                prompt: paramMsg('dofPrompt'),
+                options,
+                points: [],
+                pendingText: JSON.stringify({ over: dof.overConstrainedIds, under: dof.underConstrainedIds }),
+              }
+            : null,
         docPatch: (d) => ({ ...d, settings: { ...d.settings, showConstraints: true } }),
-        ...(mark.length > 0 ? { selection: new Set(mark) } : {}),
         logs,
       };
     }
@@ -1142,6 +1158,19 @@ export function tryHandleV4CommandInput(
   const up = rawInput.trim().toUpperCase();
 
   switch (state.name) {
+    case 'DOFCHECK': {
+      let lists: { over: string[]; under: string[] } = { over: [], under: [] };
+      try {
+        lists = state.pendingText ? JSON.parse(state.pendingText) : lists;
+      } catch {
+        /* keep empty */
+      }
+      if (up === 'OVER' || up === 'UNDER') {
+        const ids = (up === 'OVER' ? lists.over : lists.under).filter((id) => doc.entities.some((e) => e.id === id));
+        return { nextState: null, selection: new Set(ids) };
+      }
+      return { nextState: null };
+    }
     case 'SYMOFFSET': {
       if (up === 'LINE' || up === 'ARC' || up === 'NONE') {
         return { nextState: { ...state, mode: up }, logs: [`SYMOFFSET: End-cap mode set to ${up}. Pick object to offset.`] };
