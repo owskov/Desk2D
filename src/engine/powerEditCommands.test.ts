@@ -456,6 +456,18 @@ describe('Power Edit — council round 3 fixes', () => {
     expect(empty.logs?.join(' ')).toMatch(/None of those objects can be used/);
   });
 
+  it('a typo while picking keeps its own message; a broken array is explained before the dialog opens', () => {
+    const doc = plate();
+    const typo = input(startCommand('SPLINEDIT', doc, new Set()), 'xyz', doc);
+    expect(typo.logs?.join(' ')).not.toMatch(/None of those objects/);
+    const meta = { arrayId: 'arr_b', kind: 'rect' as const, rows: 1, cols: 3, rowSpacing: 10, colSpacing: 50, sourceCount: 1 };
+    add(doc, { id: 'b50', type: 'circle', center: pt(250, 0), radius: 1, arrayMeta: meta } as never);
+    add(doc, { id: 'b100', type: 'circle', center: pt(300, 0), radius: 1, arrayMeta: meta } as never);
+    const res = startCommand('ARRAYEDIT', doc, new Set(['b50']));
+    expect(res.openDialog).toBeUndefined();
+    expect(res.logs?.join(' ')).toMatch(/were erased/);
+  });
+
   it('ARRAYEDIT refuses older path arrays whose spacing mode was never recorded', () => {
     const doc = doc0();
     add(doc, { id: 'path', type: 'line', p1: pt(0, 0), p2: pt(95, 0) });

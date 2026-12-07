@@ -46,6 +46,7 @@ import {
   translateEntity,
   type CadDocument,
   type CadEntity,
+  updateAssociativeArray,
 } from '@core/index';
 import { calibrateEntitiesBy2Points, simplifyImportedMicroSegments } from '@export/index';
 import type { ActiveCommandState, CommandActionResult, CommandPreview } from './commandRunner';
@@ -176,6 +177,8 @@ export function filterPowerEditSelection(state: ActiveCommandState, res: Command
   if (next.mode !== 'SELECT') return res;
   const spec = POWER_EDIT_PICK_SPECS[state.name];
   const raw = next.entityIds ?? [];
+  // Nothing picked by a plain input (e.g. a typo): keep its own message. A finished empty window still re-asks below.
+  if (raw.length === 0 && state.mode === 'SELECT') return res;
   const kept = eligibleIds(spec, doc, new Set(raw));
   // Single-object commands: W / C / Last / Previous / ALL take the first usable object and go on.
   if (spec.single && kept.length > 0) return tryStartPowerEditCommand(state.name, doc, new Set([kept[0]])) ?? res;
@@ -458,7 +461,7 @@ export function tryStartPowerEditCommand(
 
     case 'ARRAYEDIT': {
       const member = doc.entities.find((e) => selectedIds.has(e.id) && e.arrayMeta);
-      if (member?.arrayMeta) return openArrayEditor(member.arrayMeta.arrayId);
+      if (member?.arrayMeta) return openArrayEditor(member.arrayMeta.arrayId, doc);
       return {
         nextState: { name: 'ARRAYEDIT', step: 0, prompt: 'ARRAYEDIT: Click any object of an array made with Array:', options: [], points: [] },
         logs: ['ARRAYEDIT: Click a member of the array — it opens in the Array dialog for editing.'],
@@ -470,7 +473,10 @@ export function tryStartPowerEditCommand(
   }
 }
 
-function openArrayEditor(arrayId: string): CommandActionResult {
+function openArrayEditor(arrayId: string, doc: CadDocument): CommandActionResult {
+  // Dry run first: an array that cannot be rebuilt safely is explained right away, not after editing the dialog.
+  const check = updateAssociativeArray(doc, arrayId, {});
+  if (check.error) return { nextState: null, logs: [`ARRAYEDIT: ${check.error}`] };
   return {
     nextState: null,
     openDialog: 'array',
@@ -628,7 +634,7 @@ export function tryHandlePowerEditPoint(
       if (!ent?.arrayMeta) {
         return { nextState: state, logs: ['ARRAYEDIT: That object is not part of an array made with Array — click an array member.'] };
       }
-      return openArrayEditor(ent.arrayMeta.arrayId);
+      return openArrayEditor(ent.arrayMeta.arrayId, doc);
     }
 
     case 'CALIBRATE': {
@@ -824,7 +830,8 @@ export function tryHandlePowerEditInput(
         const ghost: CadEntity[] = [];
         for (const e of doc.entities) {
           if (ghost.length >= GHOST_PREVIEW_LIMIT) break;
-          if (idSet.has(e.id)) ghost.push(scaleEntity(e, p1, factor));
+          // Hidden-layer objects are scaled too, but not flashed as ghosts.
+          if (idSet.has(e.id) && isEntityVisible(e, doc)) ghost.push(scaleEntity(e, p1, factor));
         }
         const gb = bboxOf(ghost, doc);
         const finite = [gb.minX, gb.minY, gb.maxX, gb.maxY].every(Number.isFinite);
