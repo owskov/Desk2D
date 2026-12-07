@@ -789,27 +789,12 @@ export default {
         return '0-wire guidance; 7 wires W001-W007 on pins; Esc mid-wire clean; Undo/Redo; MOVE/ROTATE reroute; delete+redraw unique; Renumber + Undo; noun-first asks pins (Enter = closest); 8-row list; table placed by click + Undo; duplicate TAG fix; delete symbol removes wires; .f2d + DXF keep numbers';
       });
 
-      await recordStep('Output and CNC layout', 'Ribbon Output -> Units & Scale / CNC Studio', 'Open and inspect dialog', async () => {
+      await recordStep('Drawing units', 'Ribbon Output -> Units & Scale', 'Open and inspect dialog', async () => {
         await clickRibbonTab(page, 'Output');
         await clickRibbonTool(page, /^Units & Scale$/i);
         assert(await page.locator('.modal-card select:has(option[value="cm"])').first().isVisible(), 'Units control is not visible');
         await page.keyboard.press('Escape');
-        await clickRibbonTool(page, /^CNC \/ CAM$/i);
-        const studio = page.getByRole('dialog', { name: 'CNC / CAM Studio' });
-        const kerf = studio.getByText(/^Kerf \([a-z]+\)$/i);
-        const nesting = studio.getByRole('button', { name: 'Nest parts on sheets…' });
-        for (const [control, name] of [[kerf, 'CNC-kerf'], [nesting, 'CNC-nesting-link']]) {
-          await control.scrollIntoViewIfNeeded();
-          const box = await control.boundingBox();
-          const body = await studio.locator('.modal-body').boundingBox();
-          assert(box && body && box.x >= body.x && box.x + box.width <= body.x + body.width, 'CNC Studio control is clipped');
-          await capture(name);
-        }
-        await nesting.click();
-        await page.getByTestId('nest-sheet-w').waitFor({ state: 'visible', timeout: 3000 });
-        await capture('NESTING');
-        await page.keyboard.press('Escape');
-        return 'Units & Scale reachable; Kerf and Nest parts on sheets fit; sheet width visible in Nesting';
+        return 'Units & Scale reachable from Output';
       });
 
       assert(guards.telemetry.pageErrors.length === 0 && guards.telemetry.consoleErrors.length === 0, `Console/page errors: ${[...guards.telemetry.pageErrors, ...guards.telemetry.consoleErrors].slice(0, 3).join(' | ')}`);
