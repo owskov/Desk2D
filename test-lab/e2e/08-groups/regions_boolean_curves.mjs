@@ -288,7 +288,20 @@ export default {
         await ribbon('insert', 'REGION');
         regions = await ents('region');
         assert(regions.length === 1 && (await active()) === null, 'Noun-first REGION did not convert the selection directly');
-        return 'verb-first 2 shapes → 2 regions (10000 / π·40²); Undo restores; noun-first converts at once';
+        // A large circle drawn on the region: a click inside it fills the circle, a click beside it the
+        // region band around it (the region must not win just because its net area is smaller).
+        await page.keyboard.press('Escape');
+        await circle(50, 50, 40);
+        await ribbon('insert', 'GRADIENT');
+        await hoverW(50, 50);
+        await clickW(50, 50);
+        await hoverW(3, 3);
+        await clickW(3, 3);
+        await enter();
+        const fills = (await ents('gradient')).map((g) => loopsArea(g.loops)).sort((x, y) => x - y);
+        const disk = Math.PI * 1600;
+        assert(fills.length === 2 && Math.abs(fills[0] - disk) / disk < 0.01 && Math.abs(fills[1] - (10000 - disk)) / (10000 - disk) < 0.01, `Fills in/around a circle on a region wrong: ${fills.map((a) => a.toFixed(0))}`);
+        return 'verb-first 2 shapes → 2 regions (10000 / π·40²); Undo restores; noun-first converts at once; circle on a region: fill inside = disk, beside = band';
       });
 
       // 3. UNION: terrace parts (overlapping) with "Keep originals"; separate shapes become one region in 2 pieces.

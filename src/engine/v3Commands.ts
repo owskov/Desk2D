@@ -327,7 +327,9 @@ function getEndpointAndTangent(ent: CadEntity, nearPt: Point2D): { point: Point2
       if (!c) return unitDir(b, a);
       const v = { x: 3 * a.x - 4 * b.x + c.x, y: 3 * a.y - 4 * b.y + c.y };
       const len = Math.hypot(v.x, v.y);
-      return len > 1e-12 ? { x: v.x / len, y: v.y / len } : unitDir(b, a);
+      // A doubled end CV makes the end slope zero: the estimate then follows a higher derivative
+      // (|v| ≪ |p1 − p0|, normally |v| ≈ |p1 − p0|), and the first chord is the better direction.
+      return len > 1e-12 && len >= 0.5 * dist(a, b) ? { x: v.x / len, y: v.y / len } : unitDir(b, a);
     };
     if (dist(nearPt, p0) <= dist(nearPt, pN)) {
       return { point: { x: p0.x, y: p0.y }, tangent: outward(p0, pts[1], pts[2]) };
