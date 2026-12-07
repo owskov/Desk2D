@@ -519,3 +519,26 @@ describe('advanced_annotate_gdt council round 5 fixes', () => {
     expect(res.logs?.[0]).toMatch(/does not fit/);
   });
 });
+
+describe('advanced_annotate_gdt council round 6 fixes', () => {
+  const txt = (id: string, text: string) =>
+    ({ ...base, id, layer: '0', type: 'text', position: { x: 0, y: 0 }, text, height: 5, rotation: 0, align: 'left' }) as CadEntity;
+
+  it('STROKEFONT never removes a text it cannot turn into strokes', () => {
+    const doc = createBlankDocument();
+    doc.entities.push(txt('sym', '©'), txt('ok', 'PUMP'));
+    const st = startCommand('STROKEFONT', doc, new Set(['sym', 'ok'])).nextState!;
+    const res = handleCommandInput(st, '', doc, null, 1);
+    const after = apply(doc, res);
+    expect(after.entities.find((e) => e.id === 'sym')?.layer).toBe('0');
+    expect(after.entities.find((e) => e.id === 'ok')?.layer).toBe('STROKEFONT-SOURCE');
+    expect(res.logs?.[0]).toMatch(/1 text\(s\) left unchanged/);
+
+    const only = createBlankDocument();
+    only.entities.push(txt('sym', '©'));
+    const st2 = startCommand('STROKEFONT', only, new Set(['sym'])).nextState!;
+    const res2 = handleCommandInput(st2, '', only, null, 1);
+    expect(res2.docPatch).toBeUndefined();
+    expect(res2.logs?.[0]).toMatch(/Nothing converted/);
+  });
+});

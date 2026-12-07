@@ -1592,7 +1592,9 @@ export function tryStartV3Command(
       };
     case 'DIMJOGGED': {
       // Noun-first: a preselected circle/arc is the one dimensioned; the click only marks the rim point.
-      const pre = [...selectedIds].map((id) => doc.entities.find((e) => e.id === id)).find((e) => e?.type === 'circle' || e?.type === 'arc');
+      const pre = [...selectedIds]
+        .map((id) => doc.entities.find((e) => e.id === id))
+        .find((e) => (e?.type === 'circle' || e?.type === 'arc') && isEntityVisible(e, doc));
       return {
         nextState: {
           name: 'DIMJOGGED',
@@ -1850,7 +1852,10 @@ export function tryHandleV3CommandPoint(
           .map((e) => ({ e, d: entityDistanceToPoint(e, pt, doc) }))
           .sort((a, b) => a.d - b.d)[0];
         if (!hit || hit.d > pickTol * 2.5 || (hit.e.type !== 'circle' && hit.e.type !== 'arc')) {
-          return { nextState: state, logs: ['DIMJOGGED: Pick a Circle or Arc.'] };
+          return {
+            nextState: state,
+            logs: [preId ? 'DIMJOGGED: Click on the rim of the selected circle/arc (Esc to start over and pick another).' : 'DIMJOGGED: Pick a Circle or Arc.'],
+          };
         }
         return {
           nextState: {

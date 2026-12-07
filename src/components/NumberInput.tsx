@@ -141,7 +141,9 @@ export const NumberInput = React.forwardRef<HTMLInputElement, NumberInputProps>(
           // vanishing, so Save cannot silently go on with the old value.
           const inputType = (e.nativeEvent as InputEvent).inputType ?? '';
           const pasted = inputType === 'insertFromPaste' || inputType === 'insertFromDrop';
-          if (!NUMBERISH.test(e.target.value) && !pasted) return;
+          // Deleting characters is always allowed, so a pasted "12 mm" can be fixed with Backspace.
+          const deleting = inputType.startsWith('delete') || e.target.value.length < draft.length;
+          if (!NUMBERISH.test(e.target.value) && !pasted && !deleting) return;
           e.currentTarget.setCustomValidity('');
           setDraft(e.target.value);
           setFlagged(false);

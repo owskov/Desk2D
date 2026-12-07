@@ -107,15 +107,23 @@ export function convertTextsToStrokes(
   textIds: readonly string[],
   family: StrokeFontFamily,
   keepCopy: boolean,
-): { doc: CadDocument; createdIds: string[] } {
+): { doc: CadDocument; createdIds: string[]; convertedCount: number; skippedCount: number } {
   const idSet = new Set(textIds);
   const created: CadEntity[] = [];
   const kept: CadEntity[] = [];
+  let skippedCount = 0;
   for (const e of d.entities) {
     if (!idSet.has(e.id) || e.type !== 'text') continue;
     const resolved = evaluateFieldText(e.fieldExpr || e.text, d, e);
     const groupId = createId('stroke');
-    created.push(...explodeStrokeTextToPolylines(e, family, resolved).map((p) => ({ ...p, groupId })));
+    const strokes = explodeStrokeTextToPolylines(e, family, resolved);
+    if (strokes.length === 0) {
+      // No stroke glyphs for these characters (e.g. "©"): leave the text exactly as it is.
+      idSet.delete(e.id);
+      skippedCount += 1;
+      continue;
+    }
+    created.push(...strokes.map((p) => ({ ...p, groupId })));
     if (keepCopy) kept.push({ ...e, layer: STROKEFONT_SOURCE_LAYER });
   }
   let layers = d.layers;
@@ -137,7 +145,12 @@ export function convertTextsToStrokes(
     if (!idSet.has(e.id) || e.type !== 'text') return [e];
     return keepCopy ? [kept.find((k) => k.id === e.id)!] : [];
   });
-  return { doc: { ...d, layers, entities: [...entities, ...created] }, createdIds: created.map((c) => c.id) };
+  return {
+    doc: { ...d, layers, entities: [...entities, ...created] },
+    createdIds: created.map((c) => c.id),
+    convertedCount: idSet.size,
+    skippedCount,
+  };
 }
 
 export function handleStrokeFontInput(state: ActiveCommandState, rawInput: string, doc: CadDocument): CommandActionResult {
@@ -148,6 +161,10 @@ export function handleStrokeFontInput(state: ActiveCommandState, rawInput: strin
   const up = rawInput.trim().toUpperCase();
   if (!up || up === 'CONVERT') {
     const preview = convertTextsToStrokes(doc, ids, family, keep);
+    const skipNote = preview.skippedCount > 0 ? ` ${preview.skippedCount} text(s) left unchanged — the ${FAMILY_LABEL[family]} font has no strokes for their characters.` : '';
+    if (preview.convertedCount === 0) {
+      return { nextState: state, logs: [`STROKEFONT: Nothing converted — the ${FAMILY_LABEL[family]} font has no strokes for these characters. Pick another font or Esc.`] };
+    }
     return {
       nextState: null,
       // Reuse the converted strokes so the selection matches the saved ids.
@@ -155,8 +172,9 @@ export function handleStrokeFontInput(state: ActiveCommandState, rawInput: strin
       pushUndo: true,
       selection: new Set(preview.createdIds),
       logs: [
-        `STROKEFONT: Converted ${ids.length} text object(s) into ${preview.createdIds.length} single-line stroke(s) (${FAMILY_LABEL[family]}).` +
-          (keep ? ` The editable text is kept on hidden layer "${STROKEFONT_SOURCE_LAYER}".` : ''),
+        `STROKEFONT: Converted ${preview.convertedCount} text object(s) into ${preview.createdIds.length} single-line stroke(s) (${FAMILY_LABEL[family]}).` +
+          (keep ? ` The editable text is kept on hidden layer "${STROKEFONT_SOURCE_LAYER}".` : '') +
+          skipNote,
       ],
     };
   }

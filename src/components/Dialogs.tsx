@@ -598,7 +598,7 @@ const PlotModal: React.FC<{
         )}
       </div>
       <div className="modal-footer">
-        <button type="button" className="btn-secondary" onClick={() => { onSaveLayout(cfg); onClose(); }}>
+        <button type="button" className="btn-secondary" data-commit="" onClick={() => { onSaveLayout(cfg); onClose(); }}>
           Update Layout Sheet
         </button>
         <button type="button" className="btn-primary" onClick={() => { onSaveLayout(cfg); onExportPdf(cfg); onClose(); }}>

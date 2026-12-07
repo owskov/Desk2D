@@ -425,6 +425,8 @@ export const V5StudioDialog: React.FC<V5StudioDialogProps> = ({
   const handleUploadDataLinkFile = async (file: File) => {
     const seq = ++dlUploadSeq.current;
     const stale = () => seq !== dlUploadSeq.current;
+    // On a failed read the dialog goes back to the previous file name, so name and rows always belong together.
+    const prevName = dlSourceName;
     setDlSourceName(file.name);
     // The target table is matched on file name + worksheet once the file is read (see the effect above).
     setDlTargetTableId('');
@@ -437,10 +439,8 @@ export const V5StudioDialog: React.FC<V5StudioDialogProps> = ({
         const probe = parseXlsxWorkbook(buf);
         const sheets = probe.sheetNames ?? (probe.sheetName ? [probe.sheetName] : []);
         if (sheets.length === 0) {
-          setDlBytes(null);
-          setDlSheetNames([]);
-          setDlSheetName('');
-          setStatusMsg(`Excel parse error: ${probe.warnings.join(' ') || 'No readable worksheets found.'}`);
+          setDlSourceName(prevName);
+          setStatusMsg(`Excel parse error in ${file.name}: ${probe.warnings.join(' ') || 'No readable worksheets found.'} Nothing was changed.`);
           return;
         }
         dlLastUploadOk.current = true;
@@ -466,8 +466,8 @@ export const V5StudioDialog: React.FC<V5StudioDialogProps> = ({
       }
     } catch (err) {
       if (stale()) return;
-      setDlBytes(null);
-      setStatusMsg(`Failed to load ${file.name}: ${err instanceof Error ? err.message : String(err)}`);
+      setDlSourceName(prevName);
+      setStatusMsg(`Failed to load ${file.name}: ${err instanceof Error ? err.message : String(err)} Nothing was changed.`);
     } finally {
       if (!stale()) setDlLoading(false);
     }
@@ -1098,6 +1098,7 @@ export const V5StudioDialog: React.FC<V5StudioDialogProps> = ({
               <button
                 type="button"
                 className={onStartPlaceSymbol ? 'btn-secondary' : 'btn-primary'}
+                data-commit=""
                 onClick={() => {
                   const res = insertStandardPartInDocument(
                     doc,
