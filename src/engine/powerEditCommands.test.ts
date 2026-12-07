@@ -23,6 +23,7 @@ import {
   type CadDocument,
   type CadEntity,
   type SplineEntity,
+  type TextEntity,
 } from '@core/index';
 import {
   computeCommandPreview,
@@ -160,6 +161,22 @@ describe('Power Edit — SPLINEDIT Fit/CV switch keeps the curve (RAPPORT 2.8)',
     mode: 'fit',
     closed,
     points: [pt(0, 0), pt(30, 40), pt(70, -10), pt(120, 30), pt(160, 0)],
+  });
+
+  it('explains why a locked spline cannot be edited in either selection order', () => {
+    const doc = doc0();
+    doc.layers.push({ ...doc.layers[0], name: 'LOCKED', locked: true });
+    const curve = { ...fitSpline(false), layer: 'LOCKED' };
+    doc.entities.push(curve);
+
+    const verbFirst = startCommand('SPLINEDIT', doc, new Set());
+    const clicked = handleCommandPoint(verbFirst.nextState!, pt(0, 0), doc, 2);
+    const nounFirst = startCommand('SPLINEDIT', doc, new Set([curve.id]));
+    for (const result of [clicked, nounFirst]) {
+      expect(result.logs?.join(' ')).toMatch(/on a locked layer.*Unlock its layer or pick an unlocked spline/);
+      expect(result.nextState?.mode).toBe('SELECT');
+      expect(result.docPatch).toBeUndefined();
+    }
   });
 
   it('Fit -> Control points is exact (open and closed)', () => {
@@ -478,6 +495,16 @@ describe('Power Edit — clear texts (RAPPORT §4)', () => {
       expect(Math.max(...ys) - Math.min(...ys)).toBe(10);
     }
     expect(strokes('25 μm')).toEqual(strokes('25 µm'));
+  });
+
+  it('TXTEXP preserves the insertion alignment of older text without an align field', () => {
+    const doc = doc0();
+    const legacy = { ...makeBaseProps(doc), id: 'legacy', type: 'text', text: 'TEST', position: pt(30, 20), height: 10, rotation: 0 } as const;
+    const vertices = (text: TextEntity) => explodeTextToPolylines(text).map((stroke) => stroke.vertices);
+    const oldStrokes = vertices(legacy as TextEntity);
+    expect(oldStrokes).toEqual(vertices({ ...legacy, align: 'left' }));
+    expect(oldStrokes[0][0].x).toBeGreaterThanOrEqual(legacy.position.x);
+    expect(vertices({ ...legacy, align: 'right' })[0][0].x).toBeLessThan(legacy.position.x);
   });
 });
 

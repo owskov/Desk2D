@@ -31,13 +31,12 @@ export function explodeTextToPolylines(entity: TextEntity | MTextEntity): Polyli
   const { height, position, rotation } = entity;
   const advance = height * 0.8;
   const spacing = entity.type === 'mtext' ? entity.lineSpacing : 1.2;
+  const align = entity.type === 'text' ? entity.align : undefined;
   const cs = Math.cos(rotation);
   const sn = Math.sin(rotation);
   text.split(/\r?\n/).forEach((line, row) => {
     const chars = [...line];
-    const shift = entity.type === 'text' && entity.align !== 'left'
-      ? -chars.length * advance / (entity.align === 'center' ? 2 : 1)
-      : 0;
+    const shift = align === 'center' ? -chars.length * advance / 2 : align === 'right' ? -chars.length * advance : 0;
     chars.forEach((ch, index) => {
       const glyph = strokeGlyph(ch);
       if (!glyph) return;

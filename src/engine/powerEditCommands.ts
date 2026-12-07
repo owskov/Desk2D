@@ -174,6 +174,12 @@ function startSelect(name: string, spec: PickSpec, hadSelection: boolean): Comma
   };
 }
 
+const LOCKED_SPLINE_GUIDANCE = 'SPLINEDIT: The spline is on a locked layer. Unlock its layer or pick an unlocked spline.';
+
+function isLockedSpline(entity: CadEntity, doc: CadDocument): boolean {
+  return entity.type === 'spline' && isEntityLocked(entity, doc);
+}
+
 /** True when `state` is a Power Edit verb-first SELECT step (generic Enter / W / C / ALL handling applies). */
 export function isPowerEditSelectState(state: ActiveCommandState): boolean {
   return (
@@ -200,7 +206,10 @@ export function filterPowerEditSelection(state: ActiveCommandState, res: Command
   if (spec.single && kept.length > 0) return tryStartPowerEditCommand(state.name, doc, new Set([kept[0]])) ?? res;
   if (spec.single) {
     const why = raw.length === 0 ? 'The window caught nothing' : 'None of those objects can be used';
-    return { ...res, nextState: selectState(state.name, spec), selection: new Set(), logs: [`${state.name}: ${why} — click ${spec.one ?? spec.noun}.`] };
+    const rawIds = new Set(raw);
+    const lockedSpline = state.name === 'SPLINEDIT' && doc.entities.some((e) => rawIds.has(e.id) && isLockedSpline(e, doc));
+    const message = lockedSpline ? LOCKED_SPLINE_GUIDANCE : `${state.name}: ${why} — click ${spec.one ?? spec.noun}.`;
+    return { ...res, nextState: selectState(state.name, spec), selection: new Set(), logs: [message] };
   }
   if (kept.length === raw.length) return res;
   const skipped = raw.length - kept.length;
@@ -329,7 +338,12 @@ export function tryStartPowerEditCommand(
   let ids: string[] = [];
   if (spec) {
     ids = eligibleIds(spec, doc, selectedIds);
-    if (ids.length === 0) return startSelect(name, spec, selectedIds.size > 0);
+    if (ids.length === 0) {
+      if (name === 'SPLINEDIT' && selectedIds.size > 0 && doc.entities.some((e) => selectedIds.has(e.id) && isLockedSpline(e, doc))) {
+        return { nextState: selectState(name, spec), selection: new Set(), logs: [LOCKED_SPLINE_GUIDANCE] };
+      }
+      return startSelect(name, spec, selectedIds.size > 0);
+    }
   }
 
   switch (name) {
@@ -656,6 +670,9 @@ export function tryHandlePowerEditPoint(
         const reason = isEntityLocked(any, doc) ? 'is on a locked layer' : 'is held by a Fix constraint';
         return { nextState: state, logs: [`CALIBRATE: That ${any.type} ${reason}. Pick an unlocked object without a Fix constraint.`] };
       }
+      if (any && state.name === 'SPLINEDIT' && isLockedSpline(any, doc)) {
+        return { nextState: state, logs: [LOCKED_SPLINE_GUIDANCE] };
+      }
       return {
         nextState: state,
         logs: [
@@ -866,7 +883,7 @@ export function tryHandlePowerEditInput(
             ghostEntities: [next],
           },
           logs: [
-            `SPLINEDIT: Preview uses ${next.points.length} editable grips. Estimated deviation: ${fmtUpTo(conv.maxDeviation, doc)} (${pctOfSize(conv.maxDeviation, conv.tolerance)} of the original size).`,
+            `SPLINEDIT: Apply to create ${next.points.length} editable grips. Estimated deviation: ${fmtUpTo(conv.maxDeviation, doc)} (${pctOfSize(conv.maxDeviation, conv.tolerance)} of the original size).`,
           ],
         };
       }

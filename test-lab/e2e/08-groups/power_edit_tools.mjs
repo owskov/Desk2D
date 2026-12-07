@@ -615,6 +615,35 @@ export default {
         return 'Fix constraint explained in the visible log and selection step stays open';
       });
 
+      await recordStep('Edit Spline explains a locked layer', 'Ribbon › Power Modify › Edit Spline', 'Both selection orders', async () => {
+        await esc();
+        await cli('-LAYER', 'M', 'SPLINE_REF', '');
+        await cli('SPLINE', '0,165', '30,185', '60,165', '');
+        await cli('LAYLCK');
+        await page.locator('.layer-dropdown').selectOption('0');
+        const doc = await getActiveDoc(page);
+        const spline = doc.entities.find((e) => e.type === 'spline' && e.layer === 'SPLINE_REF');
+        assert(spline && doc.layers.some((l) => l.name === 'SPLINE_REF' && l.locked), 'locked spline fixture');
+        const rev = (await summary()).docRevision;
+        const expectGuidance = async () => {
+          assert(/SPLINEDIT: The spline is on a locked layer\. Unlock its layer or pick an unlocked spline\./.test((await summary()).lastLogs.at(-1) ?? '')
+            && /on a locked layer/.test(await logLines()) && /Click a spline/.test(await prompt.innerText()),
+          'SPLINEDIT shows how to continue after a locked pick');
+          assert((await summary()).docRevision === rev, 'SPLINEDIT leaves the locked spline untouched');
+        };
+        await tool('SPLINEDIT');
+        await clickWorld(0, 165);
+        await expectGuidance();
+        await capture('SPLINEDIT-locked-verb-first');
+        await selectIds([[0, 165]]);
+        assert((await summary()).selectionIds.includes(spline.id), 'the user selected the locked spline before starting');
+        await tool('SPLINEDIT');
+        await expectGuidance();
+        await capture('SPLINEDIT-locked-noun-first');
+        await esc();
+        return 'Both selection orders show the locked-layer explanation and the way forward';
+      });
+
       assert(guards.telemetry.pageErrors.length === 0 && guards.telemetry.consoleErrors.length === 0, 'Console/page errors');
     } finally {
       await context.close();
