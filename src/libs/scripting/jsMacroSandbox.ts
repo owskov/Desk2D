@@ -15,7 +15,7 @@ import {
  * JSRUN — real JavaScript macros in an isolated Web Worker.
  *
  * Security model (the first layer is the boundary; the others are defence in depth):
- *  1. ORIGIN + CSP BOUNDARY (jsMacroHost.ts / jsMacroFrame.js): the macro runs in a blob: Worker created
+ *  1. ORIGIN + CSP BOUNDARY (jsMacroHost.ts / public/js-macro-frame.js): the macro runs in a blob: Worker created
  *     by an `<iframe sandbox="allow-scripts">` — an OPAQUE origin, so IndexedDB, Cache Storage,
  *     localStorage, cookies and the app's DOM are unreachable by construction — with the frame's own
  *     CSP (`default-src 'none'; connect-src 'none'; script-src <frame script only>`) that the worker

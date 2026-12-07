@@ -1,5 +1,4 @@
 import type { CadDocument } from '@core/index';
-import frameScriptUrl from './jsMacroFrame.js?url&no-inline';
 import {
   JS_MACRO_DEFAULT_TIMEOUT_MS,
   JS_MACRO_MAX_MESSAGE_CHARS,
@@ -17,6 +16,9 @@ export interface RunJsMacroOptions extends JsPluginOptions {
   timeoutMs?: number;
   signal?: AbortSignal;
 }
+
+/** The sandbox frame script (public/js-macro-frame.js). */
+export const JS_MACRO_FRAME_FILE = 'js-macro-frame.js';
 
 /** How long the sandbox frame may take to start before we report that it is blocked. */
 const FRAME_READY_TIMEOUT_MS = 5000;
@@ -87,7 +89,8 @@ export function runJsMacro(code: string, doc: CadDocument, opts: RunJsMacroOptio
 
   const { source, userLineOffset } = composeMacroSource(code);
   const snapshot = buildMacroSnapshot(doc, opts.selectedIds ?? []);
-  const frameUrl = new URL(frameScriptUrl, window.location.href).href;
+  // Static file from public/ (served next to index.html, precached by sw.js for offline use).
+  const frameUrl = new URL(JS_MACRO_FRAME_FILE, document.baseURI).href;
 
   return new Promise<JsPluginResult>((resolve) => {
     let settled = false;

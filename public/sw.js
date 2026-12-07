@@ -7,6 +7,7 @@ const BUILD_PRECACHE_ASSETS = Array.isArray(RAW_BUILD_ASSETS) ? RAW_BUILD_ASSETS
 
 const REQUIRED_STATIC_ASSETS = [
   './wasm/libredwg-web.wasm',
+  './js-macro-frame.js',
 ];
 
 const OPTIONAL_STATIC_ASSETS = [
