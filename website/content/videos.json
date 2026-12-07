@@ -428,7 +428,7 @@
       "posterSm": "/media/v4-joinery-dogbone-cutlist-poster-640.webp",
       "vttEn": "/media/v4-joinery-dogbone-cutlist.en.vtt",
       "vttDa": "/media/v4-joinery-dogbone-cutlist.da.vtt",
-      "commands": ["DOGBONE", "FINGERJOINT", "TABSLOT", "CUTLIST"],
+      "commands": ["DOGBONE", "CUTLIST"],
       "en": {
         "categoryLabel": "Woodworking & CNC",
         "title": "Dog-bone reliefs, finger-joints, tab-and-slot & woodworking cut list",

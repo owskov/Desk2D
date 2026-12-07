@@ -626,6 +626,9 @@ export function simplifyPolylineDP(points: readonly Point2D[], epsilon: number):
   return [{ ...first }, { ...last }];
 }
 
+/** Largest angle (radians) a single segment may subtend on its fitted circle to count as an arc "micro-segment". */
+const MAX_ARC_FIT_SEGMENT_SWEEP = Math.PI / 6;
+
 /**
  * FR-032: Fit circular arc bulges to runs of collinear-curvature micro-segments (e.g. from PDFIMPORT).
  */
@@ -652,12 +655,15 @@ export function fitArcsToMicroSegments(points: readonly Point2D[], tolerance = 0
             (c.x * c.x + c.y * c.y) * (b.x - a.x)) /
           d;
         const r = Math.hypot(a.x - ux, a.y - uy);
-        if (r > 1e-3 && r < 1e5) {
+        // Only true micro-segments may become an arc. Any polygon whose vertices happen to be concyclic
+        // (every rectangle's 4 corners lie on one circle!) must never be turned into a bulged "barrel".
+        const isMicroChord = (p: Point2D, q: Point2D) => dist(p, q) <= 2 * r * Math.sin(MAX_ARC_FIT_SEGMENT_SWEEP / 2) + 1e-9;
+        if (r > 1e-3 && r < 1e5 && isMicroChord(a, b) && isMicroChord(b, c)) {
           let end = i + 2;
           while (end + 1 < points.length) {
             const cand = points[end + 1];
             const err = Math.abs(Math.hypot(cand.x - ux, cand.y - uy) - r);
-            if (err <= tolerance) end++;
+            if (err <= tolerance && isMicroChord(points[end], cand)) end++;
             else break;
           }
           if (end - i >= 3) {

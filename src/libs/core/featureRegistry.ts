@@ -154,14 +154,12 @@ export const FEATURE_REGISTRY: readonly FeatureGroupSpec[] = [
   {
     id: 'cam_nesting',
     label: 'CAM & CNC Fabrication',
-    summary: 'Kerf compensation, dog-bone/finger-joint/tab-slot joinery, cut list, geometry doctor & G-code export.',
+    summary: 'Guided CNC workflow: geometry doctor, dog-bone corner reliefs, kerf offset, toolpath simulation & G-code export, plus a panel cut list.',
     tier: 'preview',
     l3TestLabVerified: false,
     ownerApproved: false,
-    commands: [
-      'GCODEOUT', 'KERFCOMP', 'DOGBONE', 'FINGERJOINT', 'TABSLOT', 'CUTLIST', 'GEOMDOCTOR',
-    ],
-    primaryCommands: ['GCODEOUT'],
+    commands: ['GCODEOUT', 'GEOMDOCTOR', 'DOGBONE', 'KERFCOMP', 'CUTLIST'],
+    primaryCommands: ['GCODEOUT', 'GEOMDOCTOR', 'DOGBONE', 'KERFCOMP', 'CUTLIST'],
     ribbonTabs: ['output'],
   },
   {

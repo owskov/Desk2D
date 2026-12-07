@@ -371,7 +371,7 @@ export {
 } from './nestingEngine';
 
 // ============================================================================
-// FR-039: True Circular-Arc Dog-Bone / T-Bone Fillets, Finger-Joints & Tab-and-Slot
+// FR-039: True Circular-Arc Dog-Bone / T-Bone Fillets
 // ============================================================================
 
 function computeArcBulgeThroughMid(center: Point2D, pStart: Point2D, pThrough: Point2D, pEnd: Point2D): number {
@@ -535,173 +535,21 @@ export function applyDogBoneFillets(
   return { entity: { ...pl, vertices: outVerts }, cornersModified };
 }
 
-export type FingerEdgePolarity = 'tabs' | 'slots' | 'flat';
-
 /**
- * FR-039: Generate a manifold laser/CNC finger-joint panel with crisp 90° corners,
- * zero duplicate vertices, monotonic edge progression, and configurable per-edge polarity.
+ * True when `ent` is a closed contour lying strictly inside another visible closed contour — i.e. a hole,
+ * pocket or slot cut out of a part (its material corners are the contour's convex corners).
  */
-export function generateFingerJointPanel(
-  width: number,
-  height: number,
-  materialThickness: number,
-  fingerCount: number,
-  kerfClearance: number,
-  doc: CadDocument,
-  origin: Point2D = pt(0, 0),
-  edgePolarity?: { bottom?: FingerEdgePolarity; right?: FingerEdgePolarity; top?: FingerEdgePolarity; left?: FingerEdgePolarity },
-): PolylineEntity {
-  const mmToDoc = (mm: number) => mm / (UNIT_TO_MM[doc.settings.units] ?? 1);
-  const w = Math.max(mmToDoc(1), width);
-  const h = Math.max(mmToDoc(1), height);
-  const n = Math.max(3, fingerCount % 2 === 0 ? fingerCount + 1 : fingerCount);
-  const t = Math.max(mmToDoc(0.5), materialThickness);
-  const k = Math.max(0, kerfClearance);
-  const rawVerts: Point2D[] = [];
-
-  const pushPt = (p: Point2D) => {
-    if (rawVerts.length === 0 || dist(rawVerts[rawVerts.length - 1], p) > 1e-6) {
-      rawVerts.push(p);
-    }
-  };
-
-  const addNotchedEdge = (p0: Point2D, p1: Point2D, outNormal: Point2D, mode: FingerEdgePolarity) => {
-    pushPt(p0);
-    if (mode === 'flat') {
-      pushPt(p1);
-      return;
-    }
-    const d = sub(p1, p0);
-    const L = len(d);
-    const u = scale(d, 1 / L);
-    const step = L / n;
-    // Clamp kerf so adjacent tabs/slots can never collide or reverse monotonicity
-    const effK = Math.min(k, step * 0.4);
-    const protrudeTabs = mode === 'tabs';
-    const dirSign = protrudeTabs ? 1 : -1;
-    // Emit ONLY notch transitions for odd indices; baseline spans connect monotonically between notches!
-    for (let i = 1; i < n; i += 2) {
-      const s0 = Math.max(1e-4, Math.min(L - 1e-4, i * step + (protrudeTabs ? -effK / 2 : effK / 2)));
-      const s1 = Math.max(s0 + 1e-4, Math.min(L - 1e-4, (i + 1) * step + (protrudeTabs ? effK / 2 : -effK / 2)));
-      const a = add(p0, scale(u, s0));
-      const b = add(p0, scale(u, s1));
-      pushPt(a);
-      pushPt(add(a, scale(outNormal, t * dirSign)));
-      pushPt(add(b, scale(outNormal, t * dirSign)));
-      pushPt(b);
-    }
-    pushPt(p1);
-  };
-
-  const c0 = origin;
-  const c1 = pt(origin.x + w, origin.y);
-  const c2 = pt(origin.x + w, origin.y + h);
-  const c3 = pt(origin.x, origin.y + h);
-
-  addNotchedEdge(c0, c1, pt(0, -1), edgePolarity?.bottom ?? 'tabs');
-  addNotchedEdge(c1, c2, pt(1, 0), edgePolarity?.right ?? 'tabs');
-  addNotchedEdge(c2, c3, pt(0, 1), edgePolarity?.top ?? 'tabs');
-  addNotchedEdge(c3, c0, pt(-1, 0), edgePolarity?.left ?? 'tabs');
-
-  const clean = dedupeRing(rawVerts, 1e-6);
-  return {
-    ...makeBaseProps(doc),
-    type: 'polyline',
-    closed: true,
-    vertices: clean.map((p) => ({ x: p.x, y: p.y })),
-  };
-}
-
-/**
- * FR-039: Generate an interlocking Tab-and-Slot pair with automatic geometry overlap validation.
- */
-export function generateTabAndSlotPair(
-  length: number,
-  materialThickness: number,
-  tabWidth: number,
-  tabCount: number,
-  clearance: number,
-  doc: CadDocument,
-  origin: Point2D = pt(0, 0),
-): { tabEdge: PolylineEntity; slots: PolylineEntity[]; feasible: boolean; error?: string } {
-  const mmToDoc = (mm: number) => mm / (UNIT_TO_MM[doc.settings.units] ?? 1);
-  const L = Math.max(0, length);
-  const th = Math.max(mmToDoc(0.5), materialThickness);
-  const cl = Math.max(0, clearance);
-  const minGap = mmToDoc(0.5);
-  const minTab = mmToDoc(0.5);
-  const base = makeBaseProps(doc);
-
-  // Explicit feasibility check: find the highest feasible tab count <= tabCount so every slot
-  // [cx - (tw+cl)/2, cx + (tw+cl)/2] stays strictly inside (0, L) AND separated from neighbors by >= minGap.
-  const requestedCount = Math.max(1, Math.floor(tabCount));
-  let count = 0;
-  let spacing = 0;
-  let maxSafeTabW = 0;
-  if (L > 0) {
-    for (let c = requestedCount; c >= 1; c--) {
-      const sp = L / (c + 1);
-      // For a single centered slot (c === 1), only panel end-margins apply; for c >= 2, also enforce inter-slot gap!
-      const safeW =
-        c === 1
-          ? 2 * (sp - minGap) - cl
-          : Math.min(sp - cl - minGap, 2 * (sp - minGap) - cl);
-      if (safeW >= minTab - 1e-6) {
-        count = c;
-        spacing = sp;
-        maxSafeTabW = safeW;
-        break;
-      }
-    }
+export function isContourInsideAnother(doc: CadDocument, ent: CadEntity): boolean {
+  const ring = entityToClosedPoints(ent);
+  if (!ring) return false;
+  const area = Math.abs(signedPolygonArea(ring));
+  for (const other of doc.entities) {
+    if (other.id === ent.id || !isEntityVisible(other, doc)) continue;
+    const oring = entityToClosedPoints(other);
+    if (!oring || Math.abs(signedPolygonArea(oring)) <= area) continue;
+    if (ringStrictlyInside(ring, oring)) return true;
   }
-  if (count < 1) {
-    const emptyEdge: PolylineEntity = {
-      ...base,
-      id: createId(),
-      type: 'polyline',
-      closed: false,
-      vertices: [pt(origin.x, origin.y), pt(origin.x + Math.max(mmToDoc(1), L), origin.y)],
-    };
-    return {
-      tabEdge: emptyEdge,
-      slots: [],
-      feasible: false,
-      error: `Infeasible tab-and-slot geometry: panel length ${L} with clearance ${cl} cannot fit a minimum slot (${minTab + cl} + ${2 * minGap} margins).`,
-    };
-  }
-  const tw = Math.min(Math.max(minTab, tabWidth), maxSafeTabW);
-
-  const verts: PolylineVertex[] = [pt(origin.x, origin.y)];
-  const slots: PolylineEntity[] = [];
-
-  for (let i = 1; i <= count; i++) {
-    const cx = origin.x + spacing * i;
-    const x0 = cx - tw / 2;
-    const x1 = cx + tw / 2;
-    verts.push(pt(x0, origin.y), pt(x0, origin.y - th), pt(x1, origin.y - th), pt(x1, origin.y));
-
-    const sx0 = x0 - cl / 2;
-    const sx1 = x1 + cl / 2;
-    const sy0 = origin.y + th * 3 - (th + cl) / 2;
-    const sy1 = origin.y + th * 3 + (th + cl) / 2;
-    slots.push({
-      ...base,
-      id: createId(),
-      type: 'polyline',
-      closed: true,
-      vertices: [pt(sx0, sy0), pt(sx1, sy0), pt(sx1, sy1), pt(sx0, sy1)],
-    });
-  }
-  verts.push(pt(origin.x + L, origin.y));
-
-  const tabEdge: PolylineEntity = {
-    ...base,
-    id: createId(),
-    type: 'polyline',
-    closed: false,
-    vertices: verts,
-  };
-  return { tabEdge, slots, feasible: true };
+  return false;
 }
 
 // ============================================================================
@@ -713,9 +561,6 @@ export interface CamUnitDefaults {
   sheetH: number;
   partSpacing: number;
   kerfW: number;
-  fingerW: number;
-  fingerH: number;
-  matThk: number;
   cutDepth: number;
   stepDown: number;
   feedRate: number;
@@ -734,9 +579,6 @@ export function getDefaultCamParamsForUnits(units: CadUnit): CamUnitDefaults {
         sheetH: 16,
         partSpacing: 0.2,
         kerfW: 0.006,
-        fingerW: 5,
-        fingerH: 3,
-        matThk: 0.125,
         cutDepth: 0.25,
         stepDown: 0.08,
         feedRate: 30,
@@ -748,9 +590,6 @@ export function getDefaultCamParamsForUnits(units: CadUnit): CamUnitDefaults {
         sheetH: 1.333,
         partSpacing: 0.02,
         kerfW: 0.0005,
-        fingerW: 0.4,
-        fingerH: 0.25,
-        matThk: 0.01,
         cutDepth: 6,
         stepDown: 2,
         feedRate: 800,
@@ -762,9 +601,6 @@ export function getDefaultCamParamsForUnits(units: CadUnit): CamUnitDefaults {
         sheetH: 40,
         partSpacing: 0.5,
         kerfW: 0.015,
-        fingerW: 12,
-        fingerH: 8,
-        matThk: 0.3,
         cutDepth: 6,
         stepDown: 2,
         feedRate: 800,
@@ -776,9 +612,6 @@ export function getDefaultCamParamsForUnits(units: CadUnit): CamUnitDefaults {
         sheetH: 0.4,
         partSpacing: 0.005,
         kerfW: 0.00015,
-        fingerW: 0.12,
-        fingerH: 0.08,
-        matThk: 0.003,
         cutDepth: 6,
         stepDown: 2,
         feedRate: 800,
@@ -791,9 +624,6 @@ export function getDefaultCamParamsForUnits(units: CadUnit): CamUnitDefaults {
         sheetH: 400,
         partSpacing: 5,
         kerfW: 0.15,
-        fingerW: 120,
-        fingerH: 80,
-        matThk: 3,
         cutDepth: 6,
         stepDown: 2,
         feedRate: 800,
@@ -825,8 +655,42 @@ export const CAM_TOOL_LIBRARY: readonly CamToolPreset[] = [
   { id: 'em-1.5mm', toolNumber: 3, name: '1.5mm 2F Detail Endmill (PCB/Acrylic)', kind: 'endmill', diameterMm: 1.5, flutes: 2, spindleRpm: 20000, feedRateMmMin: 450, plungeRateMmMin: 150, stepDownMm: 0.6 },
   { id: 'dr-5mm', toolNumber: 4, name: '5.0mm Twist Drill (HSS)', kind: 'drill', diameterMm: 5.0, flutes: 2, spindleRpm: 3000, feedRateMmMin: 200, plungeRateMmMin: 180, stepDownMm: 2.0 },
   { id: 'vb-60', toolNumber: 5, name: '60° V-Bit Engraving Cutter', kind: 'vbit', diameterMm: 6.0, flutes: 2, spindleRpm: 18000, feedRateMmMin: 600, plungeRateMmMin: 200, stepDownMm: 1.0 },
-  { id: 'laser-10w', toolNumber: 6, name: '10W Diode / CO2 Laser (0.2mm Kerf)', kind: 'laser', diameterMm: 0.2, flutes: 0, spindleRpm: 1000, feedRateMmMin: 1200, plungeRateMmMin: 1200, stepDownMm: 1.0 },
+  { id: 'laser-10w', toolNumber: 6, name: '10W Diode / CO2 Laser (0.15mm Kerf)', kind: 'laser', diameterMm: 0.15, flutes: 0, spindleRpm: 1000, feedRateMmMin: 1200, plungeRateMmMin: 1200, stepDownMm: 1.0 },
 ];
+
+export interface CamCutterPreset {
+  /** Short chip label, e.g. "Laser 0.15 mm" */
+  label: string;
+  /** Kerf width / bit diameter in DOCUMENT units */
+  width: number;
+  kind: 'laser' | 'plasma' | 'bit';
+}
+
+/**
+ * Single source of truth for the cut widths offered by KERFCOMP, DOGBONE and the CNC / CAM Studio.
+ * For a laser or plasma the kerf is the burnt-away strip; for a router the kerf IS the bit diameter.
+ */
+export function getCamCutterPresets(units: CadUnit): CamCutterPreset[] {
+  const toDoc = (mm: number) => Number((mm / (UNIT_TO_MM[units] ?? 1)).toPrecision(4));
+  const fmt = (v: number) => `${v} ${units}`;
+  if (units === 'in') {
+    return [
+      { label: `Laser ${fmt(0.006)}`, width: 0.006, kind: 'laser' },
+      { label: `Plasma ${fmt(0.05)}`, width: 0.05, kind: 'plasma' },
+      { label: 'Router bit Ø1/8" (0.125 in)', width: 0.125, kind: 'bit' },
+      { label: 'Router bit Ø1/4" (0.25 in)', width: 0.25, kind: 'bit' },
+    ];
+  }
+  const laser = Number(getDefaultCamParamsForUnits(units).kerfW.toPrecision(4));
+  const bits = CAM_TOOL_LIBRARY.filter((t) => t.kind === 'endmill')
+    .map((t) => t.diameterMm)
+    .sort((a, b) => b - a);
+  return [
+    { label: `Laser ${fmt(laser)}`, width: laser, kind: 'laser' },
+    { label: `Plasma ${fmt(toDoc(1.2))}`, width: toDoc(1.2), kind: 'plasma' },
+    ...bits.map((mm) => ({ label: `Router bit Ø${fmt(toDoc(mm))}`, width: toDoc(mm), kind: 'bit' as const })),
+  ];
+}
 
 export interface GcodeExportOptions {
   cutDepth: number;

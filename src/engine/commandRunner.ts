@@ -802,6 +802,7 @@ export interface CommandActionResult {
     | 'field'
     | 'attributes'
     | 'v4Studio'
+    | 'camStudio'
     | 'v5Studio'
     | 'nesting';
   zoomAction?: 'extents' | 'all' | { window: [Point2D, Point2D] } | { factor: number };

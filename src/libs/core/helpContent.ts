@@ -431,6 +431,28 @@ export const HELP_ARTICLES: readonly HelpArticle[] = [
     relatedCommands: ['NEST', 'DXFOUT', 'OVERKILL', 'JOIN', 'BOUNDARY'],
   },
   {
+    id: 'cnc-cam-workflow',
+    category: 'files-plot',
+    categoryLabel: HELP_CATEGORY_LABELS['files-plot'],
+    requiresFeatures: ['cam_nesting'],
+    title: 'CNC / Laser Workflow: Clean → Dog-bones → Kerf → G-code (Preview)',
+    summary: 'Prepare closed part outlines for a router, laser or plasma cutter in four steps, then simulate the toolpath and export G-code. Every step works on the selection, or on the whole drawing when nothing is selected.',
+    keywords: ['cnc', 'cam', 'router', 'laser', 'plasma', 'gcode', 'g-code', 'kerf', 'dogbone', 'dog-bone', 'tbone', 'geometry doctor', 'cut list', 'cutlist', 'grbl', 'toolpath', 'plywood'],
+    steps: [
+      'Open the Output tab -> CNC, Laser & Nesting group. The buttons follow the workflow: Geometry Doctor, Dog-bones, Kerf Offset, CNC / CAM (G-code) and Cut List.',
+      '1. Geometry Doctor (GEOMDOCTOR): removes duplicate and zero-length lines, closes tiny gaps and drops repeated corner points. It first shows what will change (affected objects highlighted, fixed shapes dashed) — choose Apply or Cancel. Ctrl+Z undoes it.',
+      '2. Dog-bones (DOGBONE, router only): select closed outlines, then type your bit diameter. Auto corners gives holes and pockets a relief in every corner and part outlines only in their inside corners, so square parts and tenons fit. Skip this step for laser or plasma.',
+      '3. Kerf Offset (KERFCOMP): the cutter removes a strip of material (the kerf) — a laser about 0.15 mm, plasma about 1.2 mm, a router the full bit diameter. Outer outlines move out and holes move in by half of it so parts come out true to size. The new toolpaths are selected for the next step.',
+      '4. CNC / CAM (GCODEOUT): pick the tool, machine, cut depth, depth per pass, feed and holding tabs, click Simulate 2D Toolpath to check the path (scroll to zoom, drag to pan) and the estimated machine time, then Export 2D CAM G-Code (.nc).',
+      'Cut List (CUTLIST): choose material and thickness, then click where to place the table. Holes inside a panel are counted for that panel, and open outlines are explained with a one-click Geometry Doctor fix.',
+    ],
+    tips: [
+      'Always dry-run new G-code above the sheet (Z raised) before the first real cut, and check zero point, feed and spindle speed for your material.',
+      'G-code is written in mm (G21) for metric drawings and in inches (G20) for inch drawings.',
+    ],
+    relatedCommands: ['GEOMDOCTOR', 'DOGBONE', 'KERFCOMP', 'GCODEOUT', 'CUTLIST', 'NEST'],
+  },
+  {
     id: 'v5-studio-production-tools',
     coreTitle: 'Image Tracing, 1:1 Tiled Print, PDF Underlays & ISO Parts',
     coreSummary: 'Trace attached blueprints, print 1:1 multi-sheet posters with crop marks, import survey points, attach live PDF underlays, and insert ISO/DIN standard parts.',

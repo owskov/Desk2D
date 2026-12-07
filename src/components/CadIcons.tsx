@@ -397,6 +397,45 @@ export const CadIcon: React.FC<IconProps> = ({ name, size = 18 }) => {
           <polygon points="11.5,18 11.5,13 15,13 15,7 19,7 19,18" fill="rgba(74, 222, 128, 0.25)" stroke={hi} />
         </svg>
       );
+    case 'GEOMDOCTOR':
+      return (
+        <svg {...s}>
+          <polyline points="4,15 4,5 16,5" />
+          <polyline points="20,9 20,19 8,19" strokeDasharray="2 2" />
+          <path d="M14 13l2 2 4-5" stroke={hi} />
+        </svg>
+      );
+    case 'DOGBONE':
+      return (
+        <svg {...s}>
+          <path d="M4 20V4h16" />
+          <path d="M8 20v-9a3 3 0 0 1 3-3h9" stroke={accent} />
+          <circle cx="9.2" cy="9.2" r="2.2" stroke={hi} />
+        </svg>
+      );
+    case 'KERFCOMP':
+      return (
+        <svg {...s}>
+          <rect x="7" y="7" width="10" height="10" />
+          <rect x="4" y="4" width="16" height="16" rx="1" stroke={accent} strokeDasharray="3 2" />
+        </svg>
+      );
+    case 'GCODEOUT':
+      return (
+        <svg {...s}>
+          <path d="M6 3v6M3 6h6" stroke={accent} />
+          <path d="M6 9l3 4" stroke={accent} />
+          <rect x="9" y="13" width="12" height="7" rx="1" />
+          <polyline points="11,18 14,15 17,18 19,16" stroke={hi} />
+        </svg>
+      );
+    case 'CUTLIST':
+      return (
+        <svg {...s}>
+          <rect x="4" y="3" width="16" height="18" rx="1.5" />
+          <path d="M4 8h16M4 13h16M10 3v18" stroke={accent} />
+        </svg>
+      );
     default:
       return (
         <svg {...s}>

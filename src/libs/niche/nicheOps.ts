@@ -19,6 +19,7 @@ import {
   detectEnclosedLoops,
   entityBBox,
   InsertEntity,
+  isEntityVisible,
   makeBaseProps,
   MLineEntity,
   PolylineEntity,
@@ -51,6 +52,8 @@ export interface CutListRow {
   grainAngleDeg: number;
   quantity: number;
   areaM2: number;
+  /** Closed contours (cut-outs) found inside this panel; they are listed here, never as separate panels. */
+  holeCount: number;
 }
 
 export interface CutListReport {
@@ -58,27 +61,133 @@ export interface CutListReport {
   totalParts: number;
   totalAreaM2: number;
   csv: string;
+  /** Total cut-outs assigned to panels. */
+  holeCount: number;
+  /** Open outlines (open polylines, lines, arcs, open splines) that could not be measured as panels. */
+  skippedOpenIds: string[];
+  material: string;
+  thicknessMm: number;
+}
+
+export interface CutListOptions {
+  /** Default material for panels without their own cutListMeta.material. */
+  material?: string;
+  /** Default panel thickness in DOCUMENT units for panels without their own cutListMeta.thickness. */
+  thickness?: number;
+}
+
+/** Default cut-list stock: 18 mm (or 3/4") plywood. */
+export function getDefaultCutListStock(units: CadDocument['settings']['units']): { material: string; thickness: number } {
+  const thickness = units === 'in' ? 0.75 : units === 'ft' ? 0.0625 : units === 'cm' ? 1.8 : units === 'm' ? 0.018 : 18;
+  return { material: 'Plywood', thickness };
+}
+
+interface CutContour {
+  ent: CadEntity;
+  ring: Point2D[];
+  area: number;
+  minX: number;
+  minY: number;
+  maxX: number;
+  maxY: number;
+}
+
+function circleRing(cx: number, cy: number, r: number, n = 32): Point2D[] {
+  const out: Point2D[] = [];
+  for (let i = 0; i < n; i++) {
+    const a = (2 * Math.PI * i) / n;
+    out.push(pt(cx + r * Math.cos(a), cy + r * Math.sin(a)));
+  }
+  return out;
+}
+
+function contourOf(e: CadEntity): CutContour | null {
+  let ring: Point2D[] | null = null;
+  if (e.type === 'polyline' && e.closed && e.vertices.length >= 3) ring = samplePolyline(e.vertices, true);
+  else if (e.type === 'circle' && e.radius > 0) ring = circleRing(e.center.x, e.center.y, e.radius);
+  if (!ring || ring.length < 3) return null;
+  const bb = bboxFromPoints(ring);
+  return { ent: e, ring, area: Math.abs(polygonArea(ring)), minX: bb.minX, minY: bb.minY, maxX: bb.maxX, maxY: bb.maxY };
+}
+
+function contourInside(inner: CutContour, outer: CutContour): boolean {
+  if (inner.area >= outer.area) return false;
+  if (inner.minX < outer.minX || inner.maxX > outer.maxX || inner.minY < outer.minY || inner.maxY > outer.maxY) return false;
+  // Every sampled point of the inner ring must lie inside the outer ring
+  return inner.ring.every((p) => pointInPolygon(p, outer.ring));
+}
+
+function isOpenOutline(e: CadEntity): boolean {
+  if (e.type === 'line' || e.type === 'arc') return true;
+  if (e.type === 'polyline') return !e.closed && e.vertices.length >= 2;
+  if (e.type === 'spline') return !e.closed;
+  return false;
 }
 
 /**
  * FR-041: Compute woodworking panel dimensions in the local grain-aligned coordinate frame (OBB)
- * so rotated boards report exact true length (along grain) & width (across grain)!
+ * so rotated boards report exact true length (along grain) & width (across grain).
+ * Closed contours nested inside another closed contour are treated as cut-outs (holes) of that panel,
+ * an island inside a hole is a panel again (even-odd nesting).
  */
 export function generateWoodworkingCutList(
   doc: CadDocument,
   entityIds?: readonly string[],
+  opts: CutListOptions = {},
 ): CutListReport {
   const idSet = entityIds ? new Set(entityIds) : null;
   const toMm =
     doc.settings.units === 'm' ? 1000 : doc.settings.units === 'cm' ? 10 : doc.settings.units === 'in' ? 25.4 : doc.settings.units === 'ft' ? 304.8 : 1;
+  const stock = getDefaultCutListStock(doc.settings.units);
+  const defaultMaterial = (opts.material ?? '').trim() || stock.material;
+  const defaultThickness = opts.thickness !== undefined && Number.isFinite(opts.thickness) && opts.thickness > 0 ? opts.thickness : stock.thickness;
+
+  const contours: CutContour[] = [];
+  const metaOnly: CadEntity[] = [];
+  const skippedOpenIds: string[] = [];
+  for (const e of doc.entities) {
+    if (idSet && !idSet.has(e.id)) continue;
+    if (!isEntityVisible(e, doc)) continue;
+    const c = contourOf(e);
+    if (c) contours.push(c);
+    else if (e.cutListMeta) metaOnly.push(e);
+    else if (isOpenOutline(e)) skippedOpenIds.push(e.id);
+  }
+
+  // Even-odd nesting: depth 0 = panel, 1 = hole in that panel, 2 = island panel inside a hole, ...
+  const byAreaDesc = [...contours].sort((a, b) => b.area - a.area);
+  const depth = new Map<CutContour, number>();
+  const parent = new Map<CutContour, CutContour | null>();
+  for (let i = 0; i < byAreaDesc.length; i++) {
+    const c = byAreaDesc[i];
+    let best: CutContour | null = null;
+    for (let j = i - 1; j >= 0; j--) {
+      const cand = byAreaDesc[j];
+      if (contourInside(c, cand) && (!best || cand.area < best.area)) best = cand;
+    }
+    parent.set(c, best);
+    depth.set(c, best ? (depth.get(best) ?? 0) + 1 : 0);
+  }
+  const holesByPanel = new Map<string, number>();
+  let holeCount = 0;
+  for (const c of contours) {
+    if ((depth.get(c) ?? 0) % 2 === 1 && !c.ent.cutListMeta) {
+      const p = parent.get(c);
+      if (p) {
+        holesByPanel.set(p.ent.id, (holesByPanel.get(p.ent.id) ?? 0) + 1);
+        holeCount++;
+      }
+    }
+  }
+  const panelEntities = new Set<CadEntity>([
+    ...contours.filter((c) => (depth.get(c) ?? 0) % 2 === 0 || c.ent.cutListMeta).map((c) => c.ent),
+    ...metaOnly,
+  ]);
 
   const rows: CutListRow[] = [];
   let idx = 1;
   for (const e of doc.entities) {
-    if (idSet && !idSet.has(e.id)) continue;
-    if (!e.cutListMeta && e.type !== 'polyline') continue;
-    if (e.type === 'polyline' && !e.closed && !e.cutListMeta) continue;
-
+    if (!panelEntities.has(e)) continue;
     const meta = e.cutListMeta ?? {};
     const grainDeg = meta.grainAngleDeg ?? 0;
     const grainRad = (grainDeg * Math.PI) / 180;
@@ -103,28 +212,29 @@ export function generateWoodworkingCutList(
 
     if (lengthMm < 1e-3 && widthMm < 1e-3) continue;
     const qty = Math.max(1, Math.floor(meta.quantity ?? 1));
-    const thicknessMm = Number(((meta.thickness ?? (doc.settings.units === 'in' ? 0.75 : 18)) * (meta.thickness !== undefined ? toMm : (doc.settings.units === 'in' ? 25.4 : 1))).toFixed(2));
+    const thicknessMm = Number(((meta.thickness ?? defaultThickness) * toMm).toFixed(2));
     const length = Number(lengthMm.toFixed(2));
     const width = Number(widthMm.toFixed(2));
     const areaM2 = Number(((length * width * qty) / 1_000_000).toFixed(4));
     rows.push({
       entityId: e.id,
       partName: meta.partName ?? `Panel ${idx++}`,
-      material: meta.material ?? 'Plywood',
+      material: meta.material ?? defaultMaterial,
       thicknessMm,
       length,
       width,
       grainAngleDeg: grainDeg,
       quantity: qty,
       areaM2,
+      holeCount: holesByPanel.get(e.id) ?? 0,
     });
   }
 
-  const header = ['Part', 'Material', 'Thickness (mm)', 'Length Along Grain (mm)', 'Width Across Grain (mm)', 'Grain (deg)', 'Qty', 'Area (m2)'];
+  const header = ['Part', 'Material', 'Thickness (mm)', 'Length Along Grain (mm)', 'Width Across Grain (mm)', 'Grain (deg)', 'Qty', 'Holes', 'Area (m2)'];
   const csvLines = [
     header.join(','),
     ...rows.map((r) =>
-      [r.partName, r.material, r.thicknessMm, r.length, r.width, r.grainAngleDeg, r.quantity, r.areaM2]
+      [r.partName, r.material, r.thicknessMm, r.length, r.width, r.grainAngleDeg, r.quantity, r.holeCount, r.areaM2]
         .map(csvSafeCell)
         .join(','),
     ),
@@ -135,13 +245,17 @@ export function generateWoodworkingCutList(
     totalParts: rows.reduce((s, r) => s + r.quantity, 0),
     totalAreaM2: Number(rows.reduce((s, r) => s + r.areaM2, 0).toFixed(4)),
     csv: csvLines.join('\r\n'),
+    holeCount,
+    skippedOpenIds,
+    material: defaultMaterial,
+    thicknessMm: Number((defaultThickness * toMm).toFixed(2)),
   };
 }
 
 export function cutListToTableEntity(report: CutListReport, doc: CadDocument, position: Point2D): TableEntity {
   const h = doc.settings.textHeight || 10;
   const cells: string[][] = [
-    ['Part', 'Material', 'Thk', 'Length', 'Width', 'Grain', 'Qty', 'm²'],
+    ['Part', 'Material', 'Thk (mm)', 'Length (mm)', 'Width (mm)', 'Grain', 'Qty', 'Holes', 'm²'],
     ...report.rows.map((r) => [
       r.partName,
       r.material,
@@ -150,17 +264,18 @@ export function cutListToTableEntity(report: CutListReport, doc: CadDocument, po
       String(r.width),
       `${r.grainAngleDeg}°`,
       String(r.quantity),
+      String(r.holeCount),
       String(r.areaM2),
     ]),
   ];
   return {
     ...makeBaseProps(doc),
     type: 'table',
-    title: `WOODWORKING CUT LIST (${report.totalParts} pcs, ${report.totalAreaM2} m²)`,
+    title: `CUT LIST — ${report.material} ${report.thicknessMm} mm (${report.totalParts} pcs, ${report.totalAreaM2} m²)`,
     position: { ...position },
     rows: cells.length,
-    cols: 8,
-    colWidths: [h * 12, h * 10, h * 5, h * 7, h * 7, h * 6, h * 5, h * 7],
+    cols: 9,
+    colWidths: [h * 12, h * 10, h * 6, h * 8, h * 8, h * 6, h * 5, h * 6, h * 7],
     rowHeights: cells.map(() => h * 2),
     cells,
     textHeight: h,

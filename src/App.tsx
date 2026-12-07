@@ -225,6 +225,7 @@ import {
   triggerCliRibbonSpotlight,
 } from './components/commandLearningStore';
 import { V4StudioDialog, type V4StudioTab } from './components/V4Dialogs';
+import { CamStudioDialog } from './components/CamStudioDialog';
 import { V5StudioDialog, type V5StudioTab } from './components/V5Dialogs';
 import { NestingDialog } from './components/NestingDialog';
 
@@ -6826,7 +6827,7 @@ export const App: React.FC = () => {
         <V4StudioDialog
           doc={doc}
           selectedIds={selectedIds}
-          initialTab={(dialogTab as V4StudioTab | undefined) ?? 'cam'}
+          initialTab={(dialogTab as V4StudioTab | undefined) ?? 'dynblock'}
           onApplyDoc={(updater, logMsg, nextSel, onOutcome) => {
             commitDocChange(updater, true, {
               onOutcome: (applied) => {
@@ -6846,6 +6847,31 @@ export const App: React.FC = () => {
             downloadBlob(new Blob([content], { type: mime }), fileName);
             appendLogs([`Exported "${fileName}".`]);
           }}
+          onOpenNesting={() => openModal('nesting')}
+          onClose={() => setDialog(null)}
+        />
+      )}
+      {dialog === 'camStudio' && (
+        <CamStudioDialog
+          doc={doc}
+          selectedIds={selectedIds}
+          onApplyDoc={(updater, logMsg, nextSel, onOutcome) => {
+            commitDocChange(updater, true, {
+              onOutcome: (applied) => {
+                if (applied) {
+                  if (nextSel) setSelectedIds(nextSel);
+                  appendLogs([logMsg]);
+                }
+                onOutcome?.(applied);
+              },
+            });
+          }}
+          onDownloadText={(fileName, content, mime = 'text/plain') => {
+            downloadBlob(new Blob([content], { type: mime }), fileName);
+            appendLogs([`Exported "${fileName}".`]);
+          }}
+          onRunCommand={runCommandByName}
+          onZoomWindow={handleZoomWindow}
           onOpenNesting={() => openModal('nesting')}
           onClose={() => setDialog(null)}
         />

@@ -837,6 +837,8 @@ export interface GeometryDoctorOptions {
   simplifyTolerance?: number;
   fitArcs?: boolean;
   autoFix?: boolean;
+  /** Limit every fix to these entity IDs (all other geometry is still used for connectivity checks but never edited). */
+  entityIds?: readonly string[];
 }
 
 export interface GeometryDoctorReport {
@@ -847,26 +849,125 @@ export interface GeometryDoctorReport {
   microGapsHealed: number;
   loopsClosed: number;
   polylinesSimplified: number;
+  /** Repeated / near-repeated polyline vertices removed (e.g. DXF rectangles whose last point repeats the first). */
+  verticesCleaned: number;
+  /** IDs of edited entities as they exist in `doc` after the fix (changed or newly created). */
+  changedIds: string[];
+  /** IDs of input entities that the fix deletes (zero-length, duplicates, merged originals). */
+  removedIds: string[];
   remainingOpenLoops: Point2D[];
   summary: string;
+}
+
+function plural(n: number, one: string, many = `${one}s`): string {
+  return `${n} ${n === 1 ? one : many}`;
+}
+
+/** Human-readable Geometry Doctor summary that lists only what actually changed. */
+export function formatGeometryDoctorSummary(r: Omit<GeometryDoctorReport, 'doc' | 'summary'>): string {
+  const parts: string[] = [];
+  if (r.zeroLengthRemoved > 0) parts.push(`removed ${plural(r.zeroLengthRemoved, 'zero-length object')}`);
+  if (r.duplicatesRemoved > 0) parts.push(`removed ${plural(r.duplicatesRemoved, 'duplicate')}`);
+  if (r.collinearMerged > 0) parts.push(`merged ${plural(r.collinearMerged, 'overlapping line')}`);
+  if (r.verticesCleaned > 0) parts.push(`removed ${plural(r.verticesCleaned, 'repeated corner point')}`);
+  if (r.microGapsHealed > 0) parts.push(`healed ${plural(r.microGapsHealed, 'micro-gap')}`);
+  if (r.loopsClosed > 0) parts.push(`closed ${plural(r.loopsClosed, 'nearly-closed outline')}`);
+  if (r.polylinesSimplified > 0) parts.push(`simplified ${plural(r.polylinesSimplified, 'noisy polyline')}`);
+  const fixes = parts.length > 0 ? parts.join(', ') : 'nothing to fix';
+  const open = r.remainingOpenLoops.length;
+  return `Geometry Doctor: ${fixes}. ${open === 0 ? 'No open endpoints remain.' : `${plural(open, 'open endpoint')} remain (join or close them before cutting).`}`;
+}
+
+/** Remove consecutive repeated vertices and a closing vertex that repeats the first one (within `closeTol`). */
+function cleanPolylineVertices(
+  verts: readonly PolylineVertex[],
+  closed: boolean,
+  dupTol: number,
+  closeTol: number,
+): { vertices: PolylineVertex[]; removed: number } {
+  const out: PolylineVertex[] = [];
+  for (const v of verts) {
+    const prev = out[out.length - 1];
+    if (prev && dist(prev, v) <= dupTol) {
+      // Zero-length segment prev→v: keep prev's position but continue with v's outgoing bulge
+      out[out.length - 1] = { ...prev, bulge: v.bulge };
+      continue;
+    }
+    out.push({ ...v });
+  }
+  if (closed) {
+    while (out.length > 3 && dist(out[0], out[out.length - 1]) <= closeTol) {
+      out.pop();
+    }
+  }
+  return { vertices: out, removed: verts.length - out.length };
+}
+
+/**
+ * IDs of `candidates` LINEs that lie completely on a straight edge of another visible polyline
+ * (both endpoints within `tol` of the same straight segment) — redundant duplicates for cutting.
+ */
+function selectLinesCoveredByPolylineEdges(
+  candidates: readonly CadEntity[],
+  others: readonly CadEntity[],
+  tol: number,
+): Set<string> {
+  const out = new Set<string>();
+  const lines = candidates.filter((e): e is LineEntity => e.type === 'line');
+  if (lines.length === 0) return out;
+  const edges: Array<{ ownerId: string; p1: Point2D; p2: Point2D; minX: number; minY: number; maxX: number; maxY: number }> = [];
+  for (const ent of others) {
+    if (ent.type !== 'polyline' || ent.vertices.length < 2) continue;
+    for (const pc of decomposePolyline(ent.vertices, ent.closed)) {
+      if (pc.kind !== 'line') continue;
+      edges.push({
+        ownerId: ent.id,
+        p1: pc.p1,
+        p2: pc.p2,
+        minX: Math.min(pc.p1.x, pc.p2.x) - tol,
+        minY: Math.min(pc.p1.y, pc.p2.y) - tol,
+        maxX: Math.max(pc.p1.x, pc.p2.x) + tol,
+        maxY: Math.max(pc.p1.y, pc.p2.y) + tol,
+      });
+    }
+  }
+  if (edges.length === 0) return out;
+  const inBox = (p: Point2D, e: (typeof edges)[number]) => p.x >= e.minX && p.x <= e.maxX && p.y >= e.minY && p.y <= e.maxY;
+  for (const ln of lines) {
+    if (dist(ln.p1, ln.p2) <= tol) continue;
+    for (const ed of edges) {
+      if (ed.ownerId === ln.id || !inBox(ln.p1, ed) || !inBox(ln.p2, ed)) continue;
+      if (distPointToSegment(ln.p1, ed.p1, ed.p2) <= tol && distPointToSegment(ln.p2, ed.p1, ed.p2) <= tol) {
+        out.add(ln.id);
+        break;
+      }
+    }
+  }
+  return out;
 }
 
 export function runGeometryDoctor(doc: CadDocument, opts: GeometryDoctorOptions = {}): GeometryDoctorReport {
   const gapTol = opts.gapTolerance ?? 0.05;
   const autoFix = opts.autoFix ?? true;
+  const scope = opts.entityIds ? new Set(opts.entityIds) : null;
+  const originalIds = new Set(doc.entities.map((e) => e.id));
   let working = structuredClone(doc);
+  // Editable = unlocked AND (no scope, inside the chosen scope, or created by an earlier fix step)
+  const canEdit = (e: CadEntity): boolean =>
+    !isEntityLocked(e, working) && (!scope || scope.has(e.id) || !originalIds.has(e.id));
   let zeroLengthRemoved = 0;
   let duplicatesRemoved = 0;
   let collinearMerged = 0;
   let microGapsHealed = 0;
   let loopsClosed = 0;
   let polylinesSimplified = 0;
+  let verticesCleaned = 0;
 
-  // 1. Remove zero-length / degenerate entities (never mutate locked entities!)
+  // 1. Remove zero-length / degenerate entities (never mutate locked or out-of-scope entities!)
   const zeroIds = new Set(
     selectZeroLengthEntities(working, 1e-5).filter((id) => {
       const ent = working.entities.find((x) => x.id === id);
-      return ent ? !isEntityLocked(ent, working) : false;
+      return ent ? canEdit(ent) : false;
     }),
   );
   zeroLengthRemoved = zeroIds.size;
@@ -876,8 +977,8 @@ export function runGeometryDoctor(doc: CadDocument, opts: GeometryDoctorOptions 
 
   // 2. Run OVERKILL + bulge/direction-aware duplicate detection on UNLOCKED entities only
   if (opts.removeDuplicates ?? true) {
-    const lockedEntities = working.entities.filter((e) => isEntityLocked(e, working));
-    const unlockedEntities = working.entities.filter((e) => !isEntityLocked(e, working));
+    const lockedEntities = working.entities.filter((e) => !canEdit(e));
+    const unlockedEntities = working.entities.filter((e) => canEdit(e));
     const unlockedDoc: CadDocument = { ...working, entities: unlockedEntities };
     const ov = overkillDocument(unlockedDoc, Math.min(gapTol, 1e-3));
     duplicatesRemoved = ov.removedCount;
@@ -892,6 +993,16 @@ export function runGeometryDoctor(doc: CadDocument, opts: GeometryDoctorOptions 
       duplicatesRemoved += dupIds.size;
       nextUnlocked = nextUnlocked.filter((e) => !dupIds.has(e.id));
     }
+    // Catch editable LINEs drawn exactly on top of a straight polyline edge (e.g. a stray duplicate of a panel's top edge)
+    const coveredIds = selectLinesCoveredByPolylineEdges(
+      nextUnlocked,
+      [...lockedEntities, ...nextUnlocked].filter((e) => isEntityVisible(e, working)),
+      Math.min(gapTol, 1e-3),
+    );
+    if (coveredIds.size > 0) {
+      duplicatesRemoved += coveredIds.size;
+      nextUnlocked = nextUnlocked.filter((e) => !coveredIds.has(e.id));
+    }
     if (autoFix) {
       working = { ...working, entities: [...lockedEntities, ...nextUnlocked] };
     }
@@ -899,18 +1010,30 @@ export function runGeometryDoctor(doc: CadDocument, opts: GeometryDoctorOptions 
 
   // 3. Heal micro-gaps on open polylines and snap near-touching dangling line endpoints (skip locked!)
   if (opts.healMicroGaps ?? true) {
-    // Close open polylines whose start/end are within gapTol
+    // Clean repeated vertices, drop a closing vertex that repeats the start (DXF "closed rectangle with 5 points"),
+    // and close open polylines whose start/end are within gapTol — the near-duplicate end point is dropped so the
+    // closing segment lands exactly on the start corner instead of leaving a micro-edge.
     working.entities = working.entities.map((e) => {
-      if (!isEntityLocked(e, working) && e.type === 'polyline' && !e.closed && e.vertices.length >= 3) {
-        const d = dist(e.vertices[0], e.vertices[e.vertices.length - 1]);
-        if (d <= gapTol) {
-          loopsClosed++;
-          if (autoFix) {
-            const verts = d < 1e-5 ? e.vertices.slice(0, -1) : [...e.vertices];
-            return { ...e, vertices: verts, closed: true };
-          }
-        }
+      if (!canEdit(e) || e.type !== 'polyline' || e.vertices.length < 2) return e;
+      let closed = e.closed;
+      let verts: PolylineVertex[] = e.vertices;
+      let changed = false;
+      let closedNow = false;
+      if (!closed && verts.length >= 3 && dist(verts[0], verts[verts.length - 1]) <= gapTol) {
+        loopsClosed++;
+        closed = true;
+        closedNow = true;
+        changed = true;
       }
+      const cleaned = cleanPolylineVertices(verts, closed, 1e-6, closed ? gapTol : 0);
+      // Never collapse a closed outline below a triangle
+      if (cleaned.removed > 0 && (!closed || cleaned.vertices.length >= 3)) {
+        // The near-duplicate end point dropped while closing an open outline is part of "closed", not a separate fix
+        verticesCleaned += closedNow ? Math.max(0, cleaned.removed - 1) : cleaned.removed;
+        verts = cleaned.vertices;
+        changed = true;
+      }
+      if (changed && autoFix) return { ...e, vertices: verts, closed };
       return e;
     });
 
@@ -948,8 +1071,8 @@ export function runGeometryDoctor(doc: CadDocument, opts: GeometryDoctorOptions 
       return false;
     };
 
-    // Snap only UNLOCKED dangling/open line endpoints within gapTol
-    const lines = working.entities.filter((e): e is LineEntity => e.type === 'line' && !isEntityLocked(e, working));
+    // Snap only editable dangling/open line endpoints within gapTol
+    const lines = working.entities.filter((e): e is LineEntity => e.type === 'line' && canEdit(e));
     const isConnected = (lineIdx: number, key: 'p1' | 'p2'): boolean => {
       const selfId = lines[lineIdx].id;
       const p = lines[lineIdx][key];
@@ -1000,7 +1123,7 @@ export function runGeometryDoctor(doc: CadDocument, opts: GeometryDoctorOptions 
       const postZero = new Set(
         selectZeroLengthEntities(working, 1e-5).filter((id) => {
           const ent = working.entities.find((x) => x.id === id);
-          return ent ? !isEntityLocked(ent, working) : false;
+          return ent ? canEdit(ent) : false;
         }),
       );
       if (postZero.size > 0) {
@@ -1013,7 +1136,7 @@ export function runGeometryDoctor(doc: CadDocument, opts: GeometryDoctorOptions 
   // 4. Optional Douglas-Peucker simplification & arc fitting on UNLOCKED noisy polylines
   if (opts.simplifyTolerance && opts.simplifyTolerance > 0) {
     working.entities = working.entities.map((e) => {
-      if (!isEntityLocked(e, working) && e.type === 'polyline' && e.vertices.length >= 5 && e.vertices.every((v) => !v.bulge)) {
+      if (canEdit(e) && e.type === 'polyline' && e.vertices.length >= 5 && e.vertices.every((v) => !v.bulge)) {
         const simp = simplifyPolylineDP(e.vertices, opts.simplifyTolerance!);
         const nextVerts = opts.fitArcs ? fitArcsToMicroSegments(simp, opts.simplifyTolerance!) : simp.map((p) => ({ x: p.x, y: p.y }));
         if (nextVerts.length < e.vertices.length) {
@@ -1032,18 +1155,30 @@ export function runGeometryDoctor(doc: CadDocument, opts: GeometryDoctorOptions 
   }
   const remainingOpenLoops = findBoundaryLeakPoints(prims, Math.min(gapTol * 0.25, 1e-3));
 
-  const summary = `Geometry Doctor: ${zeroLengthRemoved} zero-len, ${duplicatesRemoved} duplicates, ${collinearMerged} collinear merged, ${microGapsHealed} micro-gaps healed, ${loopsClosed} loops closed, ${polylinesSimplified} simplified, ${remainingOpenLoops.length} open endpoint(s) remaining.`;
-  return {
-    doc: autoFix ? working : doc,
+  // Diff against the input so callers can preview exactly what will change before committing
+  const beforeById = new Map(doc.entities.map((e) => [e.id, e]));
+  const afterIds = new Set(working.entities.map((e) => e.id));
+  const removedIds = doc.entities.filter((e) => !afterIds.has(e.id)).map((e) => e.id);
+  const changedIds = working.entities
+    .filter((e) => {
+      const before = beforeById.get(e.id);
+      return !before || JSON.stringify(before) !== JSON.stringify(e);
+    })
+    .map((e) => e.id);
+
+  const counts = {
     zeroLengthRemoved,
     duplicatesRemoved,
     collinearMerged,
     microGapsHealed,
     loopsClosed,
     polylinesSimplified,
+    verticesCleaned,
+    changedIds: autoFix ? changedIds : [],
+    removedIds: autoFix ? removedIds : [],
     remainingOpenLoops,
-    summary,
   };
+  return { doc: autoFix ? working : doc, ...counts, summary: formatGeometryDoctorSummary(counts) };
 }
 
 // ============================================================================
