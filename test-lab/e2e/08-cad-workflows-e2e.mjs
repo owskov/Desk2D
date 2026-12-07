@@ -245,7 +245,29 @@ function writeFrictionAuditArtifacts(scorecard, runnerSummary) {
   return { jsonPath, mdPath };
 }
 
-export async function runCadWorkflowsSuite({ recordHistory = false, releaseCandidate = false } = {}) {
+/**
+ * Loads every `./08-groups/*.mjs` section. Each module default-exports
+ * `{ id, title, commands: string[], run(ctx) }` — one file per feature group so parallel
+ * branches never edit the same lines of this suite.
+ */
+export async function loadGroupSections() {
+  const dir = path.join(__dirname, '08-groups');
+  if (!fs.existsSync(dir)) return [];
+  const files = fs.readdirSync(dir).filter((f) => f.endsWith('.mjs')).sort();
+  const sections = [];
+  for (const f of files) {
+    const mod = (await import(new URL(`./08-groups/${f}`, import.meta.url).href)).default;
+    assert(mod && typeof mod.id === 'string' && typeof mod.run === 'function', `08-groups/${f} must default-export { id, title, commands, run }`);
+    sections.push(mod);
+  }
+  return sections;
+}
+
+export async function runCadWorkflowsSuite({
+  recordHistory = false,
+  releaseCandidate = false,
+  only = process.env.SUITE08_ONLY || null,
+} = {}) {
   const verifiedBuild = verifyBuildManifestArtifacts(['v1-test'], {
     requireLiveWorktreeMatch: releaseCandidate,
   });
@@ -263,6 +285,17 @@ export async function runCadWorkflowsSuite({ recordHistory = false, releaseCandi
       buildManifestSha256: verifiedBuild.buildManifestSha256,
     },
   });
+
+  // `--only <groupId>` / SUITE08_ONLY=<groupId>: run just that 8.G group section (fast per-branch loop).
+  // `--only core` runs only the built-in 8.1–8.x tests. Default: everything.
+  if (only) {
+    const runTest = runner.test.bind(runner);
+    runner.test = (name, fn, opts) => {
+      const isGroup = name.startsWith('8.G[');
+      const wanted = only === 'core' ? !isGroup : name.startsWith(`8.G[${only}]`);
+      return wanted ? runTest(name, fn, opts) : Promise.resolve();
+    };
+  }
 
   console.log('\n=== Suite 08: Interactive CAD Workflows, Verb-First Ergonomics & UX Friction Gate ===');
   const srv = await startStaticAppServer({ distDir: path.join(BUILDS, 'dist-v1-test') });
@@ -1470,121 +1503,26 @@ export async function runCadWorkflowsSuite({ recordHistory = false, releaseCandi
       return { workflowsAudited: scorecard.length };
     });
 
-    // 8.6 SHEETS & PUBLISH / PACKAGE L3 WORKFLOW (sheets_publish_packaging preview review, RAPPORT §2–§4)
-    // Kept as its own block so parallel branches editing 8.1–8.5 merge cleanly.
-    await runner.test('8.6 Sheets & Publish: MVIEW mouse placement with ghost, VPLAYER from Ribbon, Sheets/Publish/Package dialogs with visible results, group titles in strip, Layer States tab', async () => {
-      const { context, page, guards } = await openWorkflowPage(browser, srv.baseUrl);
-      await startBlankViaRibbon(page);
-      await submitCli(page, 'RECTANG');
-      await submitCli(page, '0,0');
-      await submitCli(page, '200,120');
-      await waitRaf(page);
-      const sheetsSteps = [];
-
-      await recordStep('Output group titles inside the Ribbon strip', 'Ribbon Output', 'L2 Layout Gate', async () => {
-        await clickRibbonTab(page, 'Output');
-        const bad = await page.evaluate(() => {
-          const strip = document.querySelector('.cad-ribbon-strip');
-          if (!strip) return ['no .cad-ribbon-strip'];
-          const sb = strip.getBoundingClientRect();
-          return [...strip.querySelectorAll('.ribbon-group-title')]
-            .filter((el) => {
-              const r = el.getBoundingClientRect();
-              return r.height === 0 || r.bottom > sb.bottom + 1 || r.top < sb.top - 1;
-            })
-            .map((el) => (el.textContent || '').trim());
-        });
-        assert(bad.length === 0, `Ribbon group titles outside the strip: ${bad.join(', ')}`);
-        return 'Every Output group title (Plot & Print, Sheets & Publish, Package & Exchange…) is visible inside the strip';
-      });
-
-      await recordStep('MVIEW viewport placed with the mouse', 'Ribbon Output › + Viewport', 'L3 Mouse Workflow', async () => {
-        await clickRibbonTool(page, /^\+ Viewport$/i);
-        await page.waitForFunction(() => window.__DESK2D_TEST__.getStateSummary().activeCommand?.name === 'MVIEW', null, { timeout: 4000 });
-        await page.waitForFunction(() => window.__DESK2D_TEST__.getStateSummary().activeSpace !== 'model', null, { timeout: 4000 });
-        await waitRaf(page);
-        const box = await page.locator('[data-testid="cad-viewport"]').boundingBox();
-        assert(box, 'cad-viewport missing');
-        const p1 = { x: box.x + box.width * 0.3, y: box.y + box.height * 0.3 };
-        const p2 = { x: box.x + box.width * 0.62, y: box.y + box.height * 0.62 };
-        await page.mouse.move(p1.x, p1.y);
-        await page.mouse.click(p1.x, p1.y);
-        await page.mouse.move(p2.x, p2.y, { steps: 4 });
-        await page.waitForSelector('[data-testid="mview-ghost"]', { timeout: 3000 });
-        await page.mouse.click(p2.x, p2.y);
-        await waitRaf(page);
-        const doc = await getActiveDoc(page);
-        const lay = doc.layouts.find((l) => l.id === doc.activeSpace);
-        assert(lay && (lay.viewports ?? []).length === 1, `MVIEW did not add exactly one viewport: ${JSON.stringify(lay?.viewports ?? null)}`);
-        const vp = lay.viewports[0];
-        assert(vp.width > 20 && vp.height > 20, `MVIEW viewport too small: ${vp.width}x${vp.height}`);
-        const stillActive = await page.evaluate(() => window.__DESK2D_TEST__.getStateSummary().activeCommand?.name ?? null);
-        assert(stillActive === 'MVIEW', 'MVIEW should keep stamping until Esc/Enter');
-        await page.keyboard.press('Escape');
-        await page.waitForFunction(() => window.__DESK2D_TEST__.getStateSummary().activeCommand === null, null, { timeout: 3000 });
-        sheetsSteps.push(`MVIEW ${vp.width.toFixed(0)}x${vp.height.toFixed(0)} mm`);
-        return `Two clicks with live ghost placed a ${vp.width.toFixed(0)}x${vp.height.toFixed(0)} mm viewport; Esc ends`;
-      });
-
-      await recordStep('VPLAYER hides a layer in one viewport', 'Ribbon Output › VP Layers', 'L3 Workflow (paper space)', async () => {
-        await clickRibbonTool(page, /^VP Layers$/i);
-        await page.waitForFunction(() => window.__DESK2D_TEST__.getStateSummary().activeCommand?.name === 'VPLAYER', null, { timeout: 4000 });
-        await submitCli(page, '0');
-        await waitRaf(page);
-        const doc = await getActiveDoc(page);
-        const vp = doc.layouts.find((l) => l.id === doc.activeSpace).viewports[0];
-        assert(vp.layerOverrides?.['0']?.visible === false, `VPLAYER did not hide layer 0 in the viewport: ${JSON.stringify(vp.layerOverrides ?? null)}`);
-        await page.keyboard.press('Escape');
-        return 'VPLAYER runs on the sheet (no "only in Paper Space" dead end) and hides layer 0 in viewport 1 only';
-      });
-
-      await recordStep('Sheets dialog + Publish with visible result', 'Ribbon Output › Sheets / Publish PDF', 'L3 Workflow', async () => {
-        await clickRibbonTool(page, /^Sheets$/i);
-        await page.waitForSelector('[data-testid="sheets-place-viewport"]', { timeout: 4000 });
-        await page.keyboard.press('Escape');
-        await page.waitForFunction(() => !document.querySelector('.modal-card'), null, { timeout: 3000 });
-        await clickRibbonTool(page, /^Publish PDF$/i);
-        await page.waitForSelector('[data-testid="sheets-publish"]', { timeout: 4000 });
-        const btn = page.locator('[data-testid="sheets-publish-btn"]');
-        assert(await btn.isEnabled(), 'Publish button disabled with a placed viewport');
-        await btn.click();
-        await page.waitForSelector('[data-testid="sheets-publish"] [role="status"]', { timeout: 8000 });
-        const msg = (await page.locator('[data-testid="sheets-publish"] [role="status"]').innerText()).trim();
-        await page.keyboard.press('Escape');
-        await page.waitForFunction(() => !document.querySelector('.modal-card'), null, { timeout: 3000 });
-        return `Publish result shown: "${msg.slice(0, 80)}"`;
-      });
-
-      await recordStep('Package & Export dialogs show what was written', 'Ribbon Output › Send as ZIP / DWG + DXF', 'L3 Workflow', async () => {
-        await clickRibbonTool(page, /^Send as ZIP$/i);
-        await page.waitForSelector('[data-testid="package-export-dialog"]', { timeout: 4000 });
-        await page.locator('[data-testid="package-run"]').click();
-        await page.waitForSelector('[data-testid="package-result"]', { timeout: 8000 });
-        const zipText = await page.locator('[data-testid="package-result"]').innerText();
-        assert(/\.zip/i.test(zipText), `eTransmit result does not list the ZIP: ${zipText}`);
-        await page.locator('[data-testid="package-mode-dwg"]').click();
-        await page.locator('[data-testid="package-run"]').click();
-        await page.waitForFunction(() => /AC10\d\d/.test(document.querySelector('[data-testid="package-result"]')?.textContent || ''), null, { timeout: 8000 });
-        await page.keyboard.press('Escape');
-        await page.waitForFunction(() => !document.querySelector('.modal-card'), null, { timeout: 3000 });
-        return 'ZIP contents and the real DWG version are shown after export (no silent downloads)';
-      });
-
-      await recordStep('View › Layer States opens the Layer States tab', 'Ribbon View › Layer States', 'L3 Routing', async () => {
-        await page.click('[data-testid="space-tab-model"]');
-        await clickRibbonTab(page, 'View');
-        await clickRibbonTool(page, /^Layer States$/i);
-        await page.waitForSelector('.modal-card', { timeout: 4000 });
-        const title = (await page.locator('.modal-card .modal-header').innerText()).trim();
-        assert(/Layer States/i.test(title), `Layer States button opened "${title}"`);
-        await page.keyboard.press('Escape');
-        return `Opened "${title}"`;
-      });
-
-      assert(guards.telemetry.pageErrors.length === 0 && guards.telemetry.consoleErrors.length === 0, `Errors in Sheets & Publish workflow: ${JSON.stringify(guards.telemetry).slice(0, 400)}`);
-      await context.close();
-      return { sheetsSteps };
-    });
+    // 8.G PER-FEATURE-GROUP L3 WORKFLOW SECTIONS (one file per group in ./08-groups/, see README.md there)
+    const groupCtx = {
+      browser,
+      baseUrl: srv.baseUrl,
+      assert,
+      submitCli,
+      recordStep,
+      openWorkflowPage: (opts = {}) => openWorkflowPage(browser, srv.baseUrl, opts.viewport, { enablePreview: opts.enablePreview ?? true }),
+      ensurePreviewFeaturesEnabled,
+      startBlankViaRibbon,
+      getActiveDoc,
+      worldToPagePoint,
+      clickRibbonTab,
+      clickRibbonTool,
+      waitRaf,
+      inspectOpenModalForDeadEnd,
+    };
+    for (const group of await loadGroupSections()) {
+      await runner.test(`8.G[${group.id}] ${group.title}`, () => group.run(groupCtx));
+    }
   } finally {
     await browser.close();
     await srv.close();
@@ -1628,6 +1566,8 @@ export async function runCadWorkflowsSuite({ recordHistory = false, releaseCandi
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
   const recordHistory = process.argv.includes('--record-history');
   const releaseCandidate = process.argv.includes('--release-candidate');
-  const res = await runCadWorkflowsSuite({ recordHistory, releaseCandidate });
+  const onlyIdx = process.argv.indexOf('--only');
+  const only = onlyIdx > 0 ? process.argv[onlyIdx + 1] : undefined;
+  const res = await runCadWorkflowsSuite({ recordHistory, releaseCandidate, ...(only ? { only } : {}) });
   process.exit(res.ok ? 0 : 1);
 }
