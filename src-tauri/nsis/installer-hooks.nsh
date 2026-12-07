@@ -29,6 +29,10 @@ Var Desk2DNsisGlobalMutex
 Var Desk2DNsisLocalMutex
 Var Desk2DUninstGlobalMutex
 Var Desk2DUninstLocalMutex
+Var Desk2DNsisRegRoot
+Var Desk2DNsisRegPid
+Var Desk2DUninstRegRoot
+Var Desk2DUninstRegPid
 
 ; Normalizes a directory path on top of the stack by stripping surrounding quotes and trailing
 ; path separators ('\' and '/'). Preserves all registers.
@@ -599,48 +603,63 @@ desk2d_atom_done:
   Pop $1
 FunctionEnd
 
-; Reads the canonical NTFS Volume Serial + 64-bit File ID ("<VOL8HEX>:<HI8HEX>:<LO8HEX>") of a
-; file via GetFileInformationByHandle (BY_HANDLE_FILE_INFORMATION = 52 bytes, identical layout on
-; x86/x64/arm64). Every newly created file gets a unique NTFS File ID, providing an exact inode-
-; level commit discriminator that distinguishes pre-swap vs committed binaries even on equal-
-; version retries or stale DisplayVersion.
+; Reads the canonical 128-bit File ID ("<6x 8-hex-digit DWORDs separated by ':'>", 53 chars) via
+; GetFileInformationByHandleEx(FileIdInfo = 18, 24 bytes: identical layout on x86/x64/arm64,
+; unique on BOTH NTFS and ReFS). Distinguishes confirmed absence ("MISSING" on error 2/3) from
+; access/I/O lookup failures ("ERR", setting $Desk2DLastCopyErr).
 ; Stack in:  Push path; Call Desk2DGetFileId; Pop $id
-; Stack out: "<VOL>:<HI>:<LO>" on success, "" on failure. Preserves $0-$6.
+; Stack out: 53-char hex ID, "MISSING", or "ERR". Preserves $0-$9.
 Function Desk2DGetFileId
   Exch $0 ; $0 = path
   Push $1 ; hFile
-  Push $2 ; 52-byte BY_HANDLE_FILE_INFORMATION buffer
-  Push $3 ; API result
-  Push $4 ; dwVolumeSerialNumber
-  Push $5 ; nFileIndexHigh
-  Push $6 ; nFileIndexLow
+  Push $2 ; 24-byte FILE_ID_INFO buffer
+  Push $3 ; API result / GetLastError
+  Push $4 ; DWORD 0 (VolSerial low)
+  Push $5 ; DWORD 1 (VolSerial high)
+  Push $6 ; DWORD 2 (Id[0..3])
+  Push $7 ; DWORD 3 (Id[4..7])
+  Push $8 ; DWORD 4 (Id[8..11])
+  Push $9 ; DWORD 5 (Id[12..15])
 
   StrCpy $1 -1
   StrCpy $2 0
   ; FILE_READ_ATTRIBUTES (0x80), FILE_SHARE_READ|WRITE|DELETE (7), OPEN_EXISTING (3),
   ; FILE_FLAG_OPEN_REPARSE_POINT (0x00200000)
-  System::Call 'kernel32::CreateFileW(w r0, i 0x80, i 7, p 0, i 3, i 0x00200000, p 0) p .r1'
-  StrCmp $1 "-1" desk2d_fid_fail
-  StrCmp $1 "0" desk2d_fid_fail
+  System::Call 'kernel32::CreateFileW(w r0, i 0x80, i 7, p 0, i 3, i 0x00200000, p 0) p .r1 ?e'
+  Pop $3
+  StrCmp $1 "-1" desk2d_fid_open_err
+  StrCmp $1 "0" desk2d_fid_open_err
 
-  System::Alloc 52
+  System::Alloc 24
   Pop $2
-  StrCmp $2 "0" desk2d_fid_fail
-  StrCmp $2 "" desk2d_fid_fail
+  StrCmp $2 "0" desk2d_fid_io_err
+  StrCmp $2 "" desk2d_fid_io_err
 
-  System::Call 'kernel32::GetFileInformationByHandle(p r1, p r2) i .r3'
-  IntCmp $3 0 desk2d_fid_fail
-  ; BY_HANDLE_FILE_INFORMATION (13 DWORDs = 52 bytes):
-  ; +0..+24 (7 DWORDs: attrs + 3 FILETIMEs), +28 volSerial, +32..+40 (3 DWORDs), +44 idxHi, +48 idxLo
-  System::Call '*$2(i, i, i, i, i, i, i, i .r4, i, i, i, i .r5, i .r6)'
+  ; FileIdInfo = 18, sizeof(FILE_ID_INFO) = 24 bytes (6 DWORDs)
+  System::Call 'kernel32::GetFileInformationByHandleEx(p r1, i 18, p r2, i 24) i .r3 ?e'
+  Pop $Desk2DLastCopyErr
+  IntCmp $3 0 desk2d_fid_err_keep
+  System::Call '*$2(i .r4, i .r5, i .r6, i .r7, i .r8, i .r9)'
   IntFmt $4 "%08X" $4
   IntFmt $5 "%08X" $5
   IntFmt $6 "%08X" $6
-  StrCpy $0 "$4:$5:$6"
+  IntFmt $7 "%08X" $7
+  IntFmt $8 "%08X" $8
+  IntFmt $9 "%08X" $9
+  StrCpy $0 "$4:$5:$6:$7:$8:$9"
   Goto desk2d_fid_cleanup
 
-desk2d_fid_fail:
-  StrCpy $0 ""
+desk2d_fid_open_err:
+  StrCpy $Desk2DLastCopyErr $3
+  IntCmp $3 2 desk2d_fid_missing
+  IntCmp $3 3 desk2d_fid_missing desk2d_fid_err_keep desk2d_fid_err_keep
+desk2d_fid_missing:
+  StrCpy $0 "MISSING"
+  Goto desk2d_fid_cleanup
+desk2d_fid_io_err:
+  StrCpy $Desk2DLastCopyErr 14 ; ERROR_OUTOFMEMORY
+desk2d_fid_err_keep:
+  StrCpy $0 "ERR"
 
 desk2d_fid_cleanup:
   StrCmp $2 "0" desk2d_fid_close
@@ -651,6 +670,9 @@ desk2d_fid_close:
   StrCmp $1 "0" desk2d_fid_pop
   System::Call 'kernel32::CloseHandle(p r1)'
 desk2d_fid_pop:
+  Pop $9
+  Pop $8
+  Pop $7
   Pop $6
   Pop $5
   Pop $4
@@ -660,15 +682,66 @@ desk2d_fid_pop:
   Exch $0
 FunctionEnd
 
-; Atomically writes and flushes the /UPDATE write-ahead transaction marker ($INSTDIR\desk2d.txn)
-; containing the staged "$INSTDIR\desk2d.exe.new" NTFS File ID ("<VOL>:<HI>:<LO>") via
+; Validates that the string on top of the stack is a canonical 53-char 128-bit File ID
+; ("XXXXXXXX:XXXXXXXX:XXXXXXXX:XXXXXXXX:XXXXXXXX:XXXXXXXX" with uppercase hex digits).
+; Stack in:  Push str; Call Desk2DIsValidFileId; Pop $ok
+; Stack out: "1" if valid, "0" otherwise. Preserves $0-$3.
+Function Desk2DIsValidFileId
+  Exch $0
+  Push $1
+  Push $2
+  Push $3
+
+  StrLen $1 $0
+  IntCmp $1 53 0 desk2d_vfid_no desk2d_vfid_no
+  StrCpy $1 0
+desk2d_vfid_loop:
+  IntCmp $1 53 desk2d_vfid_yes 0 desk2d_vfid_yes
+  StrCpy $2 $0 1 $1
+  ; Colons required at indices 8, 17, 26, 35, 44 (pos % 9 == 8)
+  IntOp $3 $1 % 9
+  IntCmp $3 8 desk2d_vfid_colon
+  StrCmpS $2 "0" desk2d_vfid_next
+  StrCmpS $2 "1" desk2d_vfid_next
+  StrCmpS $2 "2" desk2d_vfid_next
+  StrCmpS $2 "3" desk2d_vfid_next
+  StrCmpS $2 "4" desk2d_vfid_next
+  StrCmpS $2 "5" desk2d_vfid_next
+  StrCmpS $2 "6" desk2d_vfid_next
+  StrCmpS $2 "7" desk2d_vfid_next
+  StrCmpS $2 "8" desk2d_vfid_next
+  StrCmpS $2 "9" desk2d_vfid_next
+  StrCmpS $2 "A" desk2d_vfid_next
+  StrCmpS $2 "B" desk2d_vfid_next
+  StrCmpS $2 "C" desk2d_vfid_next
+  StrCmpS $2 "D" desk2d_vfid_next
+  StrCmpS $2 "E" desk2d_vfid_next
+  StrCmpS $2 "F" desk2d_vfid_next desk2d_vfid_no
+desk2d_vfid_colon:
+  StrCmp $2 ":" desk2d_vfid_next desk2d_vfid_no
+desk2d_vfid_next:
+  IntOp $1 $1 + 1
+  Goto desk2d_vfid_loop
+
+desk2d_vfid_yes:
+  StrCpy $0 "1"
+  Goto desk2d_vfid_done
+desk2d_vfid_no:
+  StrCpy $0 "0"
+desk2d_vfid_done:
+  Pop $3
+  Pop $2
+  Pop $1
+  Exch $0
+FunctionEnd
+
+; Atomically writes and flushes an ASCII payload string to $INSTDIR\desk2d.txn via
 ; desk2d.txn.d2dtmp + FlushFileBuffers + MoveFileExW(..., MOVEFILE_REPLACE_EXISTING|WRITE_THROUGH=9)
-; with retry. Written AFTER uninstall.exe.preupdate is durably published and BEFORE MoveFileExW
-; replaces uninstall.exe; deleted ONLY AFTER NSIS_HOOK_POSTINSTALL byte verification succeeds or
-; uninstall.exe rollback succeeds.
+; with 12x250ms retry.
+; Stack in:  Push payload; Call Desk2DWriteTxnString; Pop $ok
 ; Stack out: "1" on success, "0" on failure (sets $Desk2DLastCopyErr). Preserves $0-$6.
-Function Desk2DWriteTxnMarker
-  Push $0 ; committed file ID string (pure ASCII)
+Function Desk2DWriteTxnString
+  Exch $0 ; $0 = ASCII payload
   Push $1 ; hFile
   Push $2 ; byte len
   Push $3 ; bytesWritten
@@ -676,11 +749,8 @@ Function Desk2DWriteTxnMarker
   Push $5 ; tmp path
   Push $6 ; retry counter
 
-  Push "$INSTDIR\desk2d.exe.new"
-  Call Desk2DGetFileId
-  Pop $0
   StrLen $2 $0
-  IntCmp $2 0 desk2d_txn_fail desk2d_txn_fail
+  IntCmp $2 0 desk2d_txns_fail desk2d_txns_fail
 
   StrCpy $5 "$INSTDIR\desk2d.txn.d2dtmp"
   Push $5
@@ -691,45 +761,45 @@ Function Desk2DWriteTxnMarker
   ; FILE_ATTRIBUTE_HIDDEN (0x2) | FILE_FLAG_OPEN_REPARSE_POINT (0x00200000) = 0x00200002
   System::Call 'kernel32::CreateFileW(w r5, i 0x40000000, i 0, p 0, i 1, i 0x00200002, p 0) p .r1 ?e'
   Pop $Desk2DLastCopyErr
-  StrCmp $1 "-1" desk2d_txn_fail
-  StrCmp $1 "0" desk2d_txn_fail
+  StrCmp $1 "-1" desk2d_txns_fail
+  StrCmp $1 "0" desk2d_txns_fail
 
   System::Call 'kernel32::WriteFile(p r1, m r0, i r2, *i .r3, p 0) i .r4 ?e'
   Pop $Desk2DLastCopyErr
-  IntCmp $4 0 desk2d_txn_close_fail
-  IntCmp $3 $2 0 desk2d_txn_close_fail desk2d_txn_close_fail
+  IntCmp $4 0 desk2d_txns_close_fail
+  IntCmp $3 $2 0 desk2d_txns_close_fail desk2d_txns_close_fail
 
   System::Call 'kernel32::FlushFileBuffers(p r1) i .r4 ?e'
   Pop $Desk2DLastCopyErr
-  IntCmp $4 0 desk2d_txn_close_fail
+  IntCmp $4 0 desk2d_txns_close_fail
 
   System::Call 'kernel32::CloseHandle(p r1)'
   StrCpy $6 0
-desk2d_txn_move_retry:
+desk2d_txns_move_retry:
   Push "$INSTDIR\desk2d.txn"
   Call Desk2DClearReadOnlySafe
   ; MOVEFILE_REPLACE_EXISTING (0x1) | MOVEFILE_WRITE_THROUGH (0x8) = 0x9
   System::Call 'kernel32::MoveFileExW(w r5, w "$INSTDIR\desk2d.txn", i 9) i .r4 ?e'
   Pop $Desk2DLastCopyErr
-  IntCmp $4 0 desk2d_txn_move_next desk2d_txn_ok desk2d_txn_ok
-desk2d_txn_move_next:
+  IntCmp $4 0 desk2d_txns_move_next desk2d_txns_ok desk2d_txns_ok
+desk2d_txns_move_next:
   IntOp $6 $6 + 1
-  IntCmp $6 12 desk2d_txn_del_fail
+  IntCmp $6 12 desk2d_txns_del_fail
   Sleep 250
-  Goto desk2d_txn_move_retry
+  Goto desk2d_txns_move_retry
 
-desk2d_txn_ok:
+desk2d_txns_ok:
   StrCpy $Desk2DLastCopyErr 0
   StrCpy $0 "1"
-  Goto desk2d_txn_done
+  Goto desk2d_txns_done
 
-desk2d_txn_close_fail:
+desk2d_txns_close_fail:
   System::Call 'kernel32::CloseHandle(p r1)'
-desk2d_txn_del_fail:
+desk2d_txns_del_fail:
   System::Call 'kernel32::DeleteFileW(w r5)'
-desk2d_txn_fail:
+desk2d_txns_fail:
   StrCpy $0 "0"
-desk2d_txn_done:
+desk2d_txns_done:
   Pop $6
   Pop $5
   Pop $4
@@ -739,25 +809,57 @@ desk2d_txn_done:
   Exch $0
 FunctionEnd
 
+; Publishes the staged "$INSTDIR\desk2d.exe.new" 128-bit File ID to $INSTDIR\desk2d.txn.
+; Stack out: "1" on success, "0" on failure (sets $Desk2DLastCopyErr). Preserves $0-$1.
+Function Desk2DWriteTxnMarker
+  Push $0
+  Push $1
+  Push "$INSTDIR\desk2d.exe.new"
+  Call Desk2DGetFileId
+  Pop $0
+  Push $0
+  Call Desk2DIsValidFileId
+  Pop $1
+  StrCmp $1 "1" 0 desk2d_txn_bad_id
+  Push $0
+  Call Desk2DWriteTxnString
+  Pop $0
+  Goto desk2d_txn_done
+desk2d_txn_bad_id:
+  IntCmp $Desk2DLastCopyErr 0 0 +2 +2
+    StrCpy $Desk2DLastCopyErr 87 ; ERROR_INVALID_PARAMETER fallback so dialog never says error 0
+  StrCpy $0 "0"
+desk2d_txn_done:
+  Pop $1
+  Exch $0
+FunctionEnd
+
 ; Reconciles any leftover WAL marker ($INSTDIR\desk2d.txn) from an earlier interrupted /UPDATE
-; (e.g. a per-machine install where unelevated Rust startup could not modify Program Files)
-; BEFORE this installer stages or backs up any files.
-; Compares the File ID recorded in desk2d.txn against live $INSTDIR\desk2d.exe:
-;   - If live File ID != committed File ID and uninstall.exe.preupdate exists: atomically
-;     restores uninstall.exe.preupdate -> uninstall.exe (failing closed if restore fails).
-;   - Once reconciled (or if live File ID == committed File ID), removes desk2d.txn.
-; Stack out: "1" on clean/reconciled, "0" on unreadable journal or failed restore. Preserves $0-$5.
+; or interrupted rollback under desk2d.lck BEFORE this installer stages or backs up any files.
+; Fails closed ("0") on ANY ambiguous file lookup, corrupt/empty journal, failed restore, or
+; failed journal deletion so backups are never silently discarded.
+; Stack out: "1" on clean/reconciled, "0" on fail-closed error. Preserves $0-$6.
 Function Desk2DReconcilePriorTxn
-  Push $0 ; txn file ID
+  Push $0 ; txn payload
   Push $1 ; live file ID / hFile
   Push $2 ; buffer / retry counter
-  Push $3 ; bytesRead / API result
+  Push $3 ; bytesRead / GetLastError
   Push $4 ; API result
   Push $5 ; scratch
+  Push $6 ; scratch
 
-  IfFileExists "$INSTDIR\desk2d.txn" 0 desk2d_rec_ok
+  ; Distinguish confirmed absence of desk2d.txn (error 2/3) from access/I/O errors (fail closed).
+  System::Call 'kernel32::GetFileAttributesW(w "$INSTDIR\desk2d.txn") i .r4 ?e'
+  Pop $3
+  IntCmp $4 -1 0 desk2d_rec_read_txn desk2d_rec_read_txn
+  IntCmp $3 2 desk2d_rec_ok
+  IntCmp $3 3 desk2d_rec_ok desk2d_rec_fail desk2d_rec_fail
 
-  ; Read ASCII File ID from desk2d.txn (fail closed on read error so journal is never lost).
+desk2d_rec_read_txn:
+  ; Reject if desk2d.txn is a reparse point (0x0400) before reading.
+  IntOp $5 $4 & 0x0400
+  IntCmp $5 0 0 desk2d_rec_fail desk2d_rec_fail
+  ; Read ASCII payload from desk2d.txn (fail closed on read error so journal is never lost).
   System::Call 'kernel32::CreateFileW(w "$INSTDIR\desk2d.txn", i 0x80000000, i 1, p 0, i 3, i 0x00200000, p 0) p .r1'
   StrCmp $1 "-1" desk2d_rec_fail
   StrCmp $1 "0" desk2d_rec_fail
@@ -777,14 +879,51 @@ Function Desk2DReconcilePriorTxn
   System::Call '*$2(&m65 .r0)'
   System::Free $2
 
-  ; Compare against live desk2d.exe File ID (empty if desk2d.exe missing -> differs -> restores!).
+  ; Strict validation: desk2d.txn MUST be exact "ROLLBACK" or a valid 53-char File ID.
+  StrCmpS $0 "ROLLBACK" desk2d_rec_rollback_both
+  Push $0
+  Call Desk2DIsValidFileId
+  Pop $4
+  StrCmp $4 "1" 0 desk2d_rec_fail
+
+  ; Valid 53-char committed File ID: inspect live desk2d.exe (fail closed on "ERR").
   Push "$INSTDIR\desk2d.exe"
   Call Desk2DGetFileId
   Pop $1
-  StrCmp $0 $1 desk2d_rec_clear_txn
+  StrCmp $1 "ERR" desk2d_rec_fail
+  StrCmp $0 $1 desk2d_rec_committed
 
-  ; Prior swap did NOT commit (or rolled back): restore original uninstall.exe.preupdate if present.
-  IfFileExists "$INSTDIR\uninstall.exe.preupdate" 0 desk2d_rec_clear_txn
+  ; Prior swap did NOT commit (live != committed, or live == "MISSING"): restore uninstall.exe.preupdate.
+  Goto desk2d_rec_restore_uninst
+
+desk2d_rec_rollback_both:
+  ; Interrupted rollback: restore desk2d.exe.preupdate FIRST if present (distinguishing confirmed
+  ; absence from lookup errors), then restore uninstall.exe.preupdate.
+  System::Call 'kernel32::GetFileAttributesW(w "$INSTDIR\desk2d.exe.preupdate") i .r4 ?e'
+  Pop $3
+  IntCmp $4 -1 0 desk2d_rec_do_main desk2d_rec_do_main
+  IntCmp $3 2 desk2d_rec_restore_uninst
+  IntCmp $3 3 desk2d_rec_restore_uninst desk2d_rec_fail desk2d_rec_fail
+desk2d_rec_do_main:
+  StrCpy $2 0
+desk2d_rec_main_retry:
+  Push "$INSTDIR\desk2d.exe"
+  Call Desk2DClearReadOnlySafe
+  System::Call 'kernel32::MoveFileExW(w "$INSTDIR\desk2d.exe.preupdate", w "$INSTDIR\desk2d.exe", i 9) i .r4'
+  IntCmp $4 0 desk2d_rec_main_next desk2d_rec_restore_uninst desk2d_rec_restore_uninst
+desk2d_rec_main_next:
+  IntOp $2 $2 + 1
+  IntCmp $2 8 desk2d_rec_fail
+  Sleep 250
+  Goto desk2d_rec_main_retry
+
+desk2d_rec_restore_uninst:
+  System::Call 'kernel32::GetFileAttributesW(w "$INSTDIR\uninstall.exe.preupdate") i .r4 ?e'
+  Pop $3
+  IntCmp $4 -1 0 desk2d_rec_do_uninst desk2d_rec_do_uninst
+  IntCmp $3 2 desk2d_rec_clear_txn
+  IntCmp $3 3 desk2d_rec_clear_txn desk2d_rec_fail desk2d_rec_fail
+desk2d_rec_do_uninst:
   StrCpy $2 0
 desk2d_rec_restore_retry:
   Push "$INSTDIR\uninstall.exe"
@@ -797,8 +936,32 @@ desk2d_rec_restore_next:
   Sleep 250
   Goto desk2d_rec_restore_retry
 
+desk2d_rec_committed:
+  ; Prior swap ALREADY committed: remove superseded .preupdate backups before clearing journal.
+  Push "$INSTDIR\uninstall.exe.preupdate"
+  Call Desk2DClearReadOnlySafe
+  System::Call 'kernel32::DeleteFileW(w "$INSTDIR\uninstall.exe.preupdate")'
+  Push "$INSTDIR\desk2d.exe.preupdate"
+  Call Desk2DClearReadOnlySafe
+  System::Call 'kernel32::DeleteFileW(w "$INSTDIR\desk2d.exe.preupdate")'
+
 desk2d_rec_clear_txn:
-  Delete "$INSTDIR\desk2d.txn"
+  ; Clear read-only, retry DeleteFileW, and confirm desk2d.txn is actually absent (fail closed if stuck).
+  StrCpy $2 0
+desk2d_rec_del_retry:
+  Push "$INSTDIR\desk2d.txn"
+  Call Desk2DClearReadOnlySafe
+  System::Call 'kernel32::DeleteFileW(w "$INSTDIR\desk2d.txn") i .r4 ?e'
+  Pop $3
+  IntCmp $4 0 0 desk2d_rec_del_done desk2d_rec_del_done
+  IntCmp $3 2 desk2d_rec_del_done
+  IntCmp $3 3 desk2d_rec_del_done
+  IntOp $2 $2 + 1
+  IntCmp $2 8 desk2d_rec_fail
+  Sleep 250
+  Goto desk2d_rec_del_retry
+
+desk2d_rec_del_done:
   Delete "$INSTDIR\desk2d.txn.d2dtmp"
 desk2d_rec_ok:
   StrCpy $0 "1"
@@ -812,6 +975,7 @@ desk2d_rec_close_fail:
 desk2d_rec_fail:
   StrCpy $0 "0"
 desk2d_rec_done:
+  Pop $6
   Pop $5
   Pop $4
   Pop $3
@@ -943,14 +1107,14 @@ Function Desk2DHasWixOrMsiConflict
   Push $4
 
   ; Check 1: Active Windows Installer session (SYNCHRONIZE = 0x00100000).
-  ; Non-zero handle OR GetLastError()==5 (ERROR_ACCESS_DENIED) proves Global\_MSIExecute exists.
+  ; Fail closed on ANY error other than ERROR_FILE_NOT_FOUND (2) (matches WiX guard).
   System::Call 'kernel32::OpenMutexW(i 0x00100000, i 0, w "Global\_MSIExecute") p .r0 ?e'
   Pop $1
   IntCmp $0 0 desk2d_wixchk_mtx1_err
   System::Call 'kernel32::CloseHandle(p r0)'
   Goto desk2d_wixchk_msi_active
 desk2d_wixchk_mtx1_err:
-  IntCmp $1 5 desk2d_wixchk_msi_active
+  IntCmp $1 2 0 desk2d_wixchk_msi_active desk2d_wixchk_msi_active
 
   ; Pass 1: native registry view (64-bit on x64 via context.nsh, 32-bit on x86)
   StrCpy $0 0
@@ -986,14 +1150,14 @@ desk2d_wixchk_try32:
     SetRegView lastused
   ${EndIf}
 
-  ; Check 2: Re-check Global\_MSIExecute after scanning Uninstall to catch an MSI that started mid-scan.
+  ; Check 2: Re-check Global\_MSIExecute after scanning Uninstall (fail closed on any error != 2).
   System::Call 'kernel32::OpenMutexW(i 0x00100000, i 0, w "Global\_MSIExecute") p .r0 ?e'
   Pop $1
   IntCmp $0 0 desk2d_wixchk_mtx2_err
   System::Call 'kernel32::CloseHandle(p r0)'
   Goto desk2d_wixchk_msi_active
 desk2d_wixchk_mtx2_err:
-  IntCmp $1 5 desk2d_wixchk_msi_active
+  IntCmp $1 2 0 desk2d_wixchk_msi_active desk2d_wixchk_msi_active
 
   StrCpy $0 "0"
   Goto desk2d_wixchk_done
@@ -1095,15 +1259,41 @@ desk2d_preguard_quit:
   Quit
 FunctionEnd
 
-; Acquires the shared NSIS active kernel mutexes (Global\Desk2D_NsisActive required when Admin,
-; Local\Desk2D_NsisActive required when non-Admin) so WiX MSI's deferred InstallExecuteSequence
-; guards always observe an in-progress NSIS install/update regardless of install directory.
-; Fails closed ("0") if the required visibility-scope mutex cannot be created/opened (e.g.
-; name occupied by a non-mutex kernel object).
-; Stack out: "1" on success, "0" on fail-closed error. Preserves $0-$1.
+; Acquires machine-visible cross-installer activity signals BEFORE checking Global\_MSIExecute:
+;   1. Creates/registers a VOLATILE registry value "<PID>" = "$INSTDIR" under
+;      Software\Desk2D_NsisActive (HKLM for Admin, HKCU for non-Admin — machine-visible to SYSTEM
+;      across ALL sessions via HKEY_USERS\S-1-5-21-* and automatically cleared on reboot!).
+;   2. Acquires the shared kernel mutex (Global\Desk2D_NsisActive required for Admin; Local\ for non-Admin).
+; Fails closed ("0") if either the volatile registry registration or required mutex fails.
+; Stack out: "1" on success, "0" on fail-closed error. Preserves $0-$4.
 Function Desk2DAcquireNsisMutex
   Push $0
   Push $1
+  Push $2
+  Push $3
+  Push $4
+
+  UserInfo::GetAccountType
+  Pop $1
+
+  ; 1. Machine-visible volatile registry registration (REG_OPTION_VOLATILE = 1, KEY_SET_VALUE|WOW64_64 = 0x0102).
+  System::Call 'kernel32::GetCurrentProcessId() i .r2'
+  StrCpy $3 "-2147483647" ; HKEY_CURRENT_USER (sign-extended on x64)
+  StrCmp $1 "Admin" 0 desk2d_acq_reg_create
+  StrCpy $3 "-2147483646" ; HKEY_LOCAL_MACHINE (sign-extended on x64)
+desk2d_acq_reg_create:
+  System::Call 'advapi32::RegCreateKeyExW(p r3, w "Software\Desk2D_NsisActive", i 0, p 0, i 1, i 0x0102, p 0, *p .r4, p 0) i .r0'
+  IntCmp $0 0 0 desk2d_acq_fail desk2d_acq_fail
+  StrLen $0 $INSTDIR
+  IntOp $0 $0 + 1
+  IntOp $0 $0 * 2
+  System::Call 'advapi32::RegSetValueExW(p r4, w r2, i 0, i 1, w "$INSTDIR", i r0) i .r0'
+  System::Call 'advapi32::RegCloseKey(p r4)'
+  IntCmp $0 0 0 desk2d_acq_fail desk2d_acq_fail
+  StrCpy $Desk2DNsisRegRoot $3
+  StrCpy $Desk2DNsisRegPid $2
+
+  ; 2. Acquire shared kernel mutexes.
   StrCmp $Desk2DNsisGlobalMutex "0" 0 desk2d_acq_local_mtx
   System::Call 'kernel32::CreateMutexW(p 0, i 0, w "Global\Desk2D_NsisActive") p .r0'
   StrCmp $0 "0" desk2d_acq_local_mtx
@@ -1116,14 +1306,12 @@ desk2d_acq_local_mtx:
   StrCmp $0 "-1" desk2d_acq_verify
   StrCpy $Desk2DNsisLocalMutex $0
 desk2d_acq_verify:
-  UserInfo::GetAccountType
-  Pop $1
   StrCmp $1 "Admin" desk2d_acq_req_global
-  ; Non-admin: require Local\Desk2D_NsisActive (or Global\ if granted).
+  ; Non-admin: require Local\Desk2D_NsisActive (alongside HKCU volatile registration above).
   StrCmp $Desk2DNsisLocalMutex "0" 0 desk2d_acq_ok
   StrCmp $Desk2DNsisGlobalMutex "0" desk2d_acq_fail desk2d_acq_ok
 desk2d_acq_req_global:
-  ; Elevated Admin: require Global\Desk2D_NsisActive (machine-visible across all sessions).
+  ; Elevated Admin: require Global\Desk2D_NsisActive (alongside HKLM volatile registration above).
   StrCmp $Desk2DNsisGlobalMutex "0" desk2d_acq_fail desk2d_acq_ok
 desk2d_acq_fail:
   Call Desk2DReleaseNsisMutex
@@ -1132,11 +1320,27 @@ desk2d_acq_fail:
 desk2d_acq_ok:
   StrCpy $0 "1"
 desk2d_acq_done:
+  Pop $4
+  Pop $3
+  Pop $2
   Pop $1
   Exch $0
 FunctionEnd
 
 Function Desk2DReleaseNsisMutex
+  Push $0
+  Push $1
+  StrCmp $Desk2DNsisRegPid "" desk2d_rel_global_mtx
+  StrCmp $Desk2DNsisRegRoot "" desk2d_rel_global_mtx
+  StrCmp $Desk2DNsisRegRoot "0" desk2d_rel_global_mtx
+  System::Call 'advapi32::RegOpenKeyExW(p $Desk2DNsisRegRoot, w "Software\Desk2D_NsisActive", i 0, i 0x0102, *p .r0) i .r1'
+  IntCmp $1 0 0 desk2d_rel_clear_reg desk2d_rel_clear_reg
+  System::Call 'advapi32::RegDeleteValueW(p r0, w "$Desk2DNsisRegPid")'
+  System::Call 'advapi32::RegCloseKey(p r0)'
+desk2d_rel_clear_reg:
+  StrCpy $Desk2DNsisRegRoot 0
+  StrCpy $Desk2DNsisRegPid ""
+desk2d_rel_global_mtx:
   StrCmp $Desk2DNsisGlobalMutex "" desk2d_rel_local_mtx
   StrCmp $Desk2DNsisGlobalMutex "0" desk2d_rel_local_mtx
   StrCmp $Desk2DNsisGlobalMutex "-1" desk2d_rel_local_mtx
@@ -1149,6 +1353,8 @@ desk2d_rel_local_mtx:
   System::Call 'kernel32::CloseHandle(p $Desk2DNsisLocalMutex)'
   StrCpy $Desk2DNsisLocalMutex 0
 desk2d_rel_mtx_done:
+  Pop $1
+  Pop $0
 FunctionEnd
 
 ; Release-only helper for preflight rejections BEFORE this installer has staged or swapped
@@ -1159,15 +1365,16 @@ Function Desk2DReleaseUpdateLockOnly
   IntCmp $Desk2DUpdateLockHandle -1 desk2d_relonly_done
   System::Call 'kernel32::CloseHandle(p $Desk2DUpdateLockHandle)'
   StrCpy $Desk2DUpdateLockHandle 0
-  StrCpy $Desk2DNsisGlobalMutex 0
-  StrCpy $Desk2DNsisLocalMutex 0
 desk2d_relonly_done:
 FunctionEnd
 
 ; Idempotent synchronous rollback + DisplayVersion restore + lock release helper.
-; Completes ALL file rollback (desk2d.exe & uninstall.exe) FIRST, updates/removes the WAL
-; marker (desk2d.txn) ONLY once uninstall.exe restore succeeds, cleans up staging files,
-; restores DisplayVersion, and releases desk2d.lck + NSIS mutexes BEFORE displaying any dialog.
+; 0. During /UPDATE when either binary was swapped, persists "ROLLBACK" into desk2d.txn BEFORE
+;    restoring either binary so an interrupted rollback never misclassifies as committed.
+; 1. Restores desk2d.exe.preupdate FIRST, then uninstall.exe.preupdate SECOND.
+; 2. Restores DisplayVersion BEFORE removing desk2d.txn.
+; 3. Deletes desk2d.txn ONLY for /UPDATE runs AND ONLY when BOTH binaries AND DisplayVersion
+;    restored cleanly; releases desk2d.lck + NSIS mutexes/volatile registration BEFORE any dialog.
 Function Desk2DRollbackAndReleaseLock
   ; Never touch staging/backup files if this installer does not currently own the directory lock.
   IntCmp $Desk2DUpdateLockHandle 0 desk2d_rollback_done
@@ -1177,41 +1384,24 @@ Function Desk2DRollbackAndReleaseLock
   StrCpy $Desk2DRollbackMsgKind ""
   StrCpy $Desk2DVerRestoreFailed ""
 
-  ; 1. Restore uninstall.exe.preupdate FIRST (before deleting desk2d.txn or .new files) so an
-  ;    interrupted or failed rollback leaves desk2d.txn + uninstall.exe.preupdate intact for
-  ;    Rust startup recovery to complete.
   StrCmp $Desk2DIsUpdateRun "1" 0 desk2d_rollback_cleanup_staging
-  IfFileExists "$INSTDIR\uninstall.exe.preupdate" 0 desk2d_rollback_check_exe
-  StrCmp $Desk2DUninstSwapped "1" desk2d_rollback_do_uninst
-  IfFileExists "$INSTDIR\uninstall.exe" desk2d_rollback_check_exe desk2d_rollback_do_uninst
 
-desk2d_rollback_do_uninst:
+  ; 0. Persist "ROLLBACK" in desk2d.txn BEFORE restoring either binary so an interrupted rollback
+  ;    (e.g. killed after restoring one file) never looks committed on next startup/retry.
+  StrCmp $Desk2DPreupdateSwapped "1" desk2d_rollback_mark_wal
+  StrCmp $Desk2DUninstSwapped "1" desk2d_rollback_mark_wal desk2d_rollback_check_exe
+desk2d_rollback_mark_wal:
   Push $0
-  Push $1
-  StrCpy $0 0
-desk2d_rollback_uninst_retry:
-  ; Single atomic NTFS rename (MOVEFILE_REPLACE_EXISTING = 0x1) works whether uninstall.exe
-  ; exists or not and can never leave uninstall.exe absent.
-  Push "$INSTDIR\uninstall.exe"
-  Call Desk2DClearReadOnlySafe
-  System::Call 'kernel32::MoveFileExW(w "$INSTDIR\uninstall.exe.preupdate", w "$INSTDIR\uninstall.exe", i 1) i .r1'
-  IntCmp $1 0 desk2d_rollback_uninst_next desk2d_rollback_uninst_ok desk2d_rollback_uninst_ok
-desk2d_rollback_uninst_next:
-  IntOp $0 $0 + 1
-  IntCmp $0 8 desk2d_rollback_uninst_pop
-  Sleep 250
-  Goto desk2d_rollback_uninst_retry
-desk2d_rollback_uninst_ok:
-  StrCpy $Desk2DUninstSwapped ""
-desk2d_rollback_uninst_pop:
-  Pop $1
+  Push "ROLLBACK"
+  Call Desk2DWriteTxnString
+  Pop $0
   Pop $0
 
 desk2d_rollback_check_exe:
-  ; 2. Roll back desk2d.exe.preupdate during /UPDATE runs if swapped or missing.
-  IfFileExists "$INSTDIR\desk2d.exe.preupdate" 0 desk2d_rollback_cleanup_staging
+  ; 1. Restore desk2d.exe.preupdate FIRST during /UPDATE runs if swapped or missing.
+  IfFileExists "$INSTDIR\desk2d.exe.preupdate" 0 desk2d_rollback_check_uninst
   StrCmp $Desk2DPreupdateSwapped "1" desk2d_rollback_do_restore
-  IfFileExists "$INSTDIR\desk2d.exe" desk2d_rollback_cleanup_staging desk2d_rollback_do_restore
+  IfFileExists "$INSTDIR\desk2d.exe" desk2d_rollback_check_uninst desk2d_rollback_do_restore
 
 desk2d_rollback_do_restore:
   Push $0
@@ -1220,7 +1410,7 @@ desk2d_rollback_do_restore:
 desk2d_rollback_retry:
   Push "$INSTDIR\desk2d.exe"
   Call Desk2DClearReadOnlySafe
-  System::Call 'kernel32::MoveFileExW(w "$INSTDIR\desk2d.exe.preupdate", w "$INSTDIR\desk2d.exe", i 1) i .r1'
+  System::Call 'kernel32::MoveFileExW(w "$INSTDIR\desk2d.exe.preupdate", w "$INSTDIR\desk2d.exe", i 9) i .r1'
   IntCmp $1 0 desk2d_rollback_next desk2d_rollback_restored desk2d_rollback_restored
 
 desk2d_rollback_next:
@@ -1236,13 +1426,37 @@ desk2d_rollback_pop:
   Pop $1
   Pop $0
 
+desk2d_rollback_check_uninst:
+  ; 2. Restore uninstall.exe.preupdate SECOND during /UPDATE runs — ONLY if desk2d.exe is NOT
+  ;    still stuck on the new build (if desk2d.exe restore failed, keep uninstall.exe paired with
+  ;    desk2d.exe and preserve desk2d.txn = "ROLLBACK" + both .preupdate backups for next retry).
+  StrCmp $Desk2DPreupdateSwapped "1" desk2d_rollback_cleanup_staging
+  IfFileExists "$INSTDIR\uninstall.exe.preupdate" 0 desk2d_rollback_cleanup_staging
+  StrCmp $Desk2DUninstSwapped "1" desk2d_rollback_do_uninst
+  IfFileExists "$INSTDIR\uninstall.exe" desk2d_rollback_cleanup_staging desk2d_rollback_do_uninst
+
+desk2d_rollback_do_uninst:
+  Push $0
+  Push $1
+  StrCpy $0 0
+desk2d_rollback_uninst_retry:
+  Push "$INSTDIR\uninstall.exe"
+  Call Desk2DClearReadOnlySafe
+  System::Call 'kernel32::MoveFileExW(w "$INSTDIR\uninstall.exe.preupdate", w "$INSTDIR\uninstall.exe", i 9) i .r1'
+  IntCmp $1 0 desk2d_rollback_uninst_next desk2d_rollback_uninst_ok desk2d_rollback_uninst_ok
+desk2d_rollback_uninst_next:
+  IntOp $0 $0 + 1
+  IntCmp $0 8 desk2d_rollback_uninst_pop
+  Sleep 250
+  Goto desk2d_rollback_uninst_retry
+desk2d_rollback_uninst_ok:
+  StrCpy $Desk2DUninstSwapped ""
+desk2d_rollback_uninst_pop:
+  Pop $1
+  Pop $0
+
 desk2d_rollback_cleanup_staging:
-  ; 3. Delete WAL marker desk2d.txn ONLY for /UPDATE runs AND ONLY if uninstall.exe rollback
-  ;    succeeded (a cancelled manual install NEVER deletes an earlier crashed /UPDATE's WAL!).
-  StrCmp $Desk2DIsUpdateRun "1" 0 desk2d_rollback_skip_txn_del
-  StrCmp $Desk2DUninstSwapped "1" desk2d_rollback_skip_txn_del
-  Delete "$INSTDIR\desk2d.txn"
-desk2d_rollback_skip_txn_del:
+  ; Clean up transient staging files (desk2d.txn is deleted ONLY AFTER DisplayVersion check below!).
   Delete "$INSTDIR\desk2d.txn.d2dtmp"
   Delete "$INSTDIR\desk2d.exe.preupdate.d2dtmp"
   Delete "$INSTDIR\uninstall.exe.preupdate.d2dtmp"
@@ -1257,10 +1471,9 @@ desk2d_rollback_del_new:
 
 desk2d_rollback_check_outcome:
   ; Capture outcome flags under the lock; show any modal dialog ONLY AFTER DisplayVersion
-  ; restoration and lock release complete.
+  ; restoration, conditional WAL cleanup, and lock release complete.
   StrCmp $Desk2DPreupdateSwapped "1" desk2d_rollback_mark_failed
   StrCmp $Desk2DUninstSwapped "1" desk2d_rollback_mark_failed
-  ; Also fail-report if uninstall.exe is missing while .preupdate still sits unrecovered.
   StrCmp $Desk2DIsUpdateRun "1" 0 desk2d_rollback_check_missing_flag
   IfFileExists "$INSTDIR\uninstall.exe" desk2d_rollback_check_missing_flag
   IfFileExists "$INSTDIR\uninstall.exe.preupdate" desk2d_rollback_mark_failed
@@ -1279,11 +1492,11 @@ desk2d_rollback_mark_failed:
   StrCpy $Desk2DRollbackMsgKind "failed"
 
 desk2d_rollback_restore_ver:
-  ; Restore prior DisplayVersion while STILL holding the lock, ONLY if we pre-updated it and
-  ; desk2d.exe is back on the old build.
-  StrCmp $Desk2DDisplayVersionUpdated "1" 0 desk2d_rollback_release_lock
-  StrCmp $Desk2DPreupdateSwapped "1" desk2d_rollback_release_lock
-  IfFileExists "$INSTDIR\desk2d.exe" 0 desk2d_rollback_release_lock
+  ; 3. Restore prior DisplayVersion while STILL holding the lock, ONLY if we pre-updated it and
+  ;    desk2d.exe is back on the old build.
+  StrCmp $Desk2DDisplayVersionUpdated "1" 0 desk2d_rollback_maybe_del_txn
+  StrCmp $Desk2DPreupdateSwapped "1" desk2d_rollback_maybe_del_txn
+  IfFileExists "$INSTDIR\desk2d.exe" 0 desk2d_rollback_maybe_del_txn
   ClearErrors
   StrCmp $Desk2DPrevDisplayVersion "" desk2d_rollback_del_ver
   WriteRegStr SHCTX "Software\Microsoft\Windows\CurrentVersion\Uninstall\Desk2D" "DisplayVersion" "$Desk2DPrevDisplayVersion"
@@ -1293,17 +1506,26 @@ desk2d_rollback_del_ver:
 desk2d_rollback_ver_check:
   IfErrors desk2d_rollback_mark_ver_err
   StrCpy $Desk2DDisplayVersionUpdated ""
-  Goto desk2d_rollback_release_lock
+  Goto desk2d_rollback_maybe_del_txn
 
 desk2d_rollback_mark_ver_err:
   StrCpy $Desk2DVerRestoreFailed "1"
+
+desk2d_rollback_maybe_del_txn:
+  ; 4. Delete desk2d.txn ONLY for /UPDATE runs AND ONLY when BOTH binaries AND DisplayVersion
+  ;    agree (otherwise retain desk2d.txn = "ROLLBACK" + .preupdate so next startup/retry heals).
+  StrCmp $Desk2DIsUpdateRun "1" 0 desk2d_rollback_release_lock
+  StrCmp $Desk2DPreupdateSwapped "1" desk2d_rollback_release_lock
+  StrCmp $Desk2DUninstSwapped "1" desk2d_rollback_release_lock
+  StrCmp $Desk2DVerRestoreFailed "1" desk2d_rollback_release_lock
+  Push "$INSTDIR\desk2d.txn"
+  Call Desk2DClearReadOnlySafe
+  Delete "$INSTDIR\desk2d.txn"
 
 desk2d_rollback_release_lock:
   Call Desk2DReleaseNsisMutex
   System::Call 'kernel32::CloseHandle(p $Desk2DUpdateLockHandle)'
   StrCpy $Desk2DUpdateLockHandle 0
-  StrCpy $Desk2DNsisGlobalMutex 0
-  StrCpy $Desk2DNsisLocalMutex 0
 
   ; Now that executable rollback, uninstaller rollback, DisplayVersion restoration, and lock
   ; release have all finished, display any captured recovery guidance to the user.
@@ -1341,8 +1563,21 @@ Function .onInstFailed
   Call Desk2DRollbackAndReleaseLock
 FunctionEnd
 
-; Idempotent uninstaller lock + mutex release helper (called in POSTUNINSTALL, UninstFiles Leave, and un.onUninstFailed).
+; Idempotent uninstaller lock + mutex + volatile registry release helper.
 Function un.Desk2DReleaseUninstLock
+  Push $0
+  Push $1
+  StrCmp $Desk2DUninstRegPid "" desk2d_un_rel_global_mtx
+  StrCmp $Desk2DUninstRegRoot "" desk2d_un_rel_global_mtx
+  StrCmp $Desk2DUninstRegRoot "0" desk2d_un_rel_global_mtx
+  System::Call 'advapi32::RegOpenKeyExW(p $Desk2DUninstRegRoot, w "Software\Desk2D_NsisActive", i 0, i 0x0102, *p .r0) i .r1'
+  IntCmp $1 0 0 desk2d_un_rel_clear_reg desk2d_un_rel_clear_reg
+  System::Call 'advapi32::RegDeleteValueW(p r0, w "$Desk2DUninstRegPid")'
+  System::Call 'advapi32::RegCloseKey(p r0)'
+desk2d_un_rel_clear_reg:
+  StrCpy $Desk2DUninstRegRoot 0
+  StrCpy $Desk2DUninstRegPid ""
+desk2d_un_rel_global_mtx:
   StrCmp $Desk2DUninstGlobalMutex "" desk2d_un_rel_local_mtx
   StrCmp $Desk2DUninstGlobalMutex "0" desk2d_un_rel_local_mtx
   StrCmp $Desk2DUninstGlobalMutex "-1" desk2d_un_rel_local_mtx
@@ -1360,6 +1595,8 @@ desk2d_un_rel_file_lck:
   System::Call 'kernel32::CloseHandle(p $Desk2DUninstLockHandle)'
   StrCpy $Desk2DUninstLockHandle 0
 desk2d_un_releaselock_done:
+  Pop $1
+  Pop $0
 FunctionEnd
 
 Function un.Desk2DOnUninstFilesLeave
@@ -1396,6 +1633,8 @@ FunctionEnd
   StrCpy $Desk2DUpdateLockHandle 0
   StrCpy $Desk2DNsisGlobalMutex 0
   StrCpy $Desk2DNsisLocalMutex 0
+  StrCpy $Desk2DNsisRegRoot 0
+  StrCpy $Desk2DNsisRegPid ""
   StrCpy $Desk2DPrevDisplayVersion ""
   StrCpy $Desk2DDisplayVersionUpdated ""
   StrCpy $Desk2DMissingExeAbort ""
@@ -2154,16 +2393,41 @@ desk2d_postinstall_unlock_only:
   StrCpy $Desk2DUninstLockHandle 0
   StrCpy $Desk2DUninstGlobalMutex 0
   StrCpy $Desk2DUninstLocalMutex 0
+  StrCpy $Desk2DUninstRegRoot 0
+  StrCpy $Desk2DUninstRegPid ""
   IfFileExists "$INSTDIR\*.*" 0 desk2d_preuninstall_lock_done
   Push $0
+  Push $1
   Push $2
+  Push $3
   System::Call 'kernel32::CreateFileW(w "$INSTDIR\desk2d.lck", i 0x40000000, i 0, p 0, i 2, i 0x04200002, p 0) p .r0 ?e'
   Pop $2
   IntCmp $0 -1 desk2d_preuninstall_lock_err
   IntCmp $0 0 desk2d_preuninstall_lock_err
   StrCpy $Desk2DUninstLockHandle $0
-  ; Hold Global\ and Local\ Desk2D_NsisActive mutexes alongside desk2d.lck so WiX MSI detects
-  ; in-progress uninstallation regardless of install directory (fail closed if required scope fails).
+
+  ; Machine-visible volatile registry registration + Global/Local mutexes (fail closed if required).
+  UserInfo::GetAccountType
+  Pop $1
+  System::Call 'kernel32::GetCurrentProcessId() i .r2'
+  StrCpy $3 "-2147483647"
+  StrCmp $1 "Admin" 0 desk2d_un_reg_create
+  StrCpy $3 "-2147483646"
+desk2d_un_reg_create:
+  System::Call 'advapi32::RegCreateKeyExW(p r3, w "Software\Desk2D_NsisActive", i 0, p 0, i 1, i 0x0102, p 0, *p .r0, p 0) i .r2'
+  IntCmp $2 0 0 desk2d_preuninstall_mtx_err desk2d_preuninstall_mtx_err
+  System::Call 'kernel32::GetCurrentProcessId() i .r2'
+  Push $4
+  StrLen $4 $INSTDIR
+  IntOp $4 $4 + 1
+  IntOp $4 $4 * 2
+  System::Call 'advapi32::RegSetValueExW(p r0, w r2, i 0, i 1, w "$INSTDIR", i r4) i .r4'
+  System::Call 'advapi32::RegCloseKey(p r0)'
+  IntCmp $4 0 0 desk2d_preuninstall_reg_fail desk2d_preuninstall_reg_fail
+  Pop $4
+  StrCpy $Desk2DUninstRegRoot $3
+  StrCpy $Desk2DUninstRegPid $2
+
   System::Call 'kernel32::CreateMutexW(p 0, i 0, w "Global\Desk2D_NsisActive") p .r0'
   StrCmp $0 "0" +3
   StrCmp $0 "-1" +2
@@ -2172,9 +2436,7 @@ desk2d_postinstall_unlock_only:
   StrCmp $0 "0" +3
   StrCmp $0 "-1" +2
   StrCpy $Desk2DUninstLocalMutex $0
-  UserInfo::GetAccountType
-  Pop $0
-  StrCmp $0 "Admin" desk2d_preuninstall_req_global
+  StrCmp $1 "Admin" desk2d_preuninstall_req_global
   StrCmp $Desk2DUninstLocalMutex "0" 0 desk2d_preuninstall_chk_msi
   StrCmp $Desk2DUninstGlobalMutex "0" desk2d_preuninstall_mtx_err desk2d_preuninstall_chk_msi
 desk2d_preuninstall_req_global:
@@ -2182,18 +2444,22 @@ desk2d_preuninstall_req_global:
 
 desk2d_preuninstall_chk_msi:
   ; Bidirectional mutual exclusion with Windows Installer (Global\_MSIExecute):
-  ; AFTER acquiring desk2d.lck and Desk2D_NsisActive, abort cleanly if an MSI session is active.
+  ; AFTER acquiring desk2d.lck, volatile registration, and Desk2D_NsisActive, fail closed on any error != 2.
   System::Call 'kernel32::OpenMutexW(i 0x00100000, i 0, w "Global\_MSIExecute") p .r0 ?e'
   Pop $2
   IntCmp $0 0 desk2d_preuninstall_msi_err
   System::Call 'kernel32::CloseHandle(p r0)'
   Goto desk2d_preuninstall_msi_busy
 desk2d_preuninstall_msi_err:
-  IntCmp $2 5 desk2d_preuninstall_msi_busy
+  IntCmp $2 2 0 desk2d_preuninstall_msi_busy desk2d_preuninstall_msi_busy
+  Pop $3
   Pop $2
+  Pop $1
   Pop $0
   Goto desk2d_preuninstall_lock_done
 
+desk2d_preuninstall_reg_fail:
+  Pop $4
 desk2d_preuninstall_mtx_err:
   Call un.Desk2DReleaseUninstLock
   IfSilent desk2d_preuninstall_lock_abort
@@ -2221,7 +2487,9 @@ desk2d_preuninstall_lock_busy:
     "Another Desk2D installer or updater is currently running.$\r$\n$\r$\nPlease wait for it to finish before uninstalling."
 
 desk2d_preuninstall_lock_abort:
+  Pop $3
   Pop $2
+  Pop $1
   Pop $0
   Abort
 

@@ -566,32 +566,110 @@ fn is_root_rename_or_acl_mask(mask: u32) -> bool {
     (mask & ROOT_DANGEROUS_MASK) != 0
 }
 
-/// Decides whether startup recovery should restore `uninstall.exe.preupdate` over `uninstall.exe`.
-/// NSIS writes the staged `desk2d.exe.new` NTFS File ID (`"<VOL>:<HI>:<LO>"`) to the write-ahead
-/// transaction marker `desk2d.txn` ONLY AFTER atomically publishing and flushing
-/// `uninstall.exe.preupdate`, BEFORE replacing `uninstall.exe`, and removes `desk2d.txn` ONLY
-/// AFTER `NSIS_HOOK_POSTINSTALL` byte-for-byte verification succeeds or `uninstall.exe` rollback
-/// completes. Because every newly created `desk2d.exe.new` receives a distinct NTFS File ID,
-/// comparing `live_main_file_id` against `txn_committed_file_id` distinguishes pre-swap / rolled-
-/// back states from committed swaps even on equal-version `/UPDATE` retries or stale `DisplayVersion`.
+/// Validates a canonical 53-char 128-bit NTFS/ReFS File ID
+/// (`"XXXXXXXX:XXXXXXXX:XXXXXXXX:XXXXXXXX:XXXXXXXX:XXXXXXXX"` with uppercase hex digits),
+/// matching NSIS `Desk2DIsValidFileId` / `Desk2DGetFileId` (`GetFileInformationByHandleEx(FileIdInfo)`).
 #[cfg_attr(not(windows), allow(dead_code))]
-fn should_restore_uninst_backup(
-    txn_committed_file_id: Option<&str>,
+fn is_valid_file_id_128(s: &str) -> bool {
+    let bytes = s.as_bytes();
+    if bytes.len() != 53 {
+        return false;
+    }
+    for (idx, &b) in bytes.iter().enumerate() {
+        if idx % 9 == 8 {
+            if b != b':' {
+                return false;
+            }
+        } else if !(b.is_ascii_digit() || matches!(b, b'A'..=b'F')) {
+            return false;
+        }
+    }
+    true
+}
+
+#[cfg_attr(not(windows), allow(dead_code))]
+#[derive(Debug, Clone, PartialEq, Eq)]
+enum TxnMarker {
+    Absent,
+    Rollback,
+    CommittedId(String),
+    Invalid,
+}
+
+#[cfg_attr(not(windows), allow(dead_code))]
+fn parse_txn_marker(raw: Option<&str>) -> TxnMarker {
+    match raw {
+        None => TxnMarker::Absent,
+        Some("ROLLBACK") => TxnMarker::Rollback,
+        Some(s) if is_valid_file_id_128(s) => TxnMarker::CommittedId(s.to_string()),
+        Some(_) => TxnMarker::Invalid,
+    }
+}
+
+#[cfg_attr(not(windows), allow(dead_code))]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum StartupRecoveryAction {
+    AbortPreserveArtifacts,
+    CleanUpOnly,
+    RestoreUninstOnly,
+    RestoreBoth,
+}
+
+/// Decides how startup recovery should reconcile `desk2d.txn` and `.preupdate` backups:
+/// - `Invalid` (empty/truncated/corrupt `desk2d.txn`): fail closed and preserve ALL artifacts.
+/// - `Rollback` (persisted by `Desk2DRollbackAndReleaseLock` BEFORE restoring either binary):
+///   if `desk2d.exe.preupdate` still exists, require restoring `desk2d.exe` FIRST and
+///   `uninstall.exe` SECOND (`RestoreBoth` — which fails safely on a running `desk2d.exe` and
+///   preserves all artifacts for elevated NSIS `Desk2DReconcilePriorTxn`); if `desk2d.exe` was
+///   already restored and only `uninstall.exe.preupdate` remains, restore `uninstall.exe`.
+/// - `CommittedId(id)`: compare live `desk2d.exe` 128-bit File ID against `id` (fail closed if
+///   unreadable); restore `uninstall.exe.preupdate` when `live != id` (pre-swap crash) or when
+///   `uninstall.exe` is missing, and never overwrite `uninstall.exe` when `live == id`.
+/// - `Absent`: heal missing `uninstall.exe` from `uninstall.exe.preupdate` if present; otherwise
+///   clean up stale artifacts only after `DisplayVersion` reconciliation succeeds.
+#[cfg_attr(not(windows), allow(dead_code))]
+fn decide_startup_recovery(
+    marker: &TxnMarker,
     live_main_file_id: Option<&str>,
     uninst_exists: bool,
     uninst_pre_exists: bool,
-) -> bool {
-    if !uninst_pre_exists {
-        return false;
+    main_pre_exists: bool,
+) -> StartupRecoveryAction {
+    match marker {
+        TxnMarker::Invalid => StartupRecoveryAction::AbortPreserveArtifacts,
+        TxnMarker::Rollback => {
+            if main_pre_exists {
+                StartupRecoveryAction::RestoreBoth
+            } else if uninst_pre_exists {
+                StartupRecoveryAction::RestoreUninstOnly
+            } else {
+                StartupRecoveryAction::CleanUpOnly
+            }
+        }
+        TxnMarker::CommittedId(committed) => {
+            let Some(live) = live_main_file_id else {
+                return StartupRecoveryAction::AbortPreserveArtifacts;
+            };
+            if live == committed.as_str() {
+                if !uninst_exists && uninst_pre_exists {
+                    StartupRecoveryAction::RestoreUninstOnly
+                } else {
+                    StartupRecoveryAction::CleanUpOnly
+                }
+            } else if uninst_pre_exists {
+                StartupRecoveryAction::RestoreUninstOnly
+            } else {
+                StartupRecoveryAction::CleanUpOnly
+            }
+        }
+        TxnMarker::Absent => {
+            if !uninst_exists && uninst_pre_exists {
+                StartupRecoveryAction::RestoreUninstOnly
+            } else {
+                StartupRecoveryAction::CleanUpOnly
+            }
+        }
     }
-    if !uninst_exists {
-        return true;
-    }
-    txn_committed_file_id
-        .map(str::trim)
-        .filter(|id| !id.is_empty())
-        .map(|committed| live_main_file_id != Some(committed))
-        .unwrap_or(false)
 }
 
 #[cfg(windows)]
@@ -619,7 +697,7 @@ mod win_assoc {
     const REG_EXPAND_SZ: DWORD = 2;
     const ERROR_SUCCESS: LSTATUS = 0;
     const ERROR_FILE_NOT_FOUND: LSTATUS = 2;
-    const ERROR_ACCESS_DENIED: DWORD = 5;
+    const ERROR_PATH_NOT_FOUND: DWORD = 3;
     const ERROR_NO_MORE_ITEMS: LSTATUS = 259;
     const TOKEN_QUERY: DWORD = 0x0008;
     const TOKEN_ELEVATION_TYPE_CLASS: DWORD = 18;
@@ -801,9 +879,11 @@ mod win_assoc {
             dw_flags_and_attributes: DWORD,
             h_template_file: isize,
         ) -> isize;
-        fn GetFileInformationByHandle(
+        fn GetFileInformationByHandleEx(
             h_file: isize,
+            file_information_class: DWORD,
             lp_file_information: *mut core::ffi::c_void,
+            dw_buffer_size: DWORD,
         ) -> i32;
         fn LocalFree(h_mem: *mut core::ffi::c_void) -> *mut core::ffi::c_void;
     }
@@ -1012,7 +1092,8 @@ mod win_assoc {
             }
             return true;
         }
-        unsafe { GetLastError() == ERROR_ACCESS_DENIED }
+        // Fail closed on ANY error other than ERROR_FILE_NOT_FOUND (2) (matches NSIS & WiX guards).
+        unsafe { GetLastError() != (ERROR_FILE_NOT_FOUND as DWORD) }
     }
 
     fn query_token_elevation_capability() -> super::WinTokenElevation {
@@ -1486,30 +1567,36 @@ mod win_assoc {
         all_ok
     }
 
-    /// Reads the canonical NTFS Volume Serial + 64-bit File ID (`"<VOL8HEX>:<HI8HEX>:<LO8HEX>"`)
-    /// matching NSIS `Desk2DGetFileId`.
-    fn get_ntfs_file_id(path: &std::path::Path) -> Option<String> {
+    fn clear_readonly_if_not_reparse(path: &std::path::Path) {
+        const INVALID_FILE_ATTRIBUTES: DWORD = 0xFFFF_FFFF;
+        const FILE_ATTRIBUTE_REPARSE_POINT: DWORD = 0x0400;
+        const FILE_ATTRIBUTE_NORMAL: DWORD = 0x80;
+
+        let path_w = path_to_wide(path);
+        let attr = unsafe { GetFileAttributesW(path_w.as_ptr()) };
+        if attr != INVALID_FILE_ATTRIBUTES && (attr & FILE_ATTRIBUTE_REPARSE_POINT) == 0 {
+            unsafe {
+                SetFileAttributesW(path_w.as_ptr(), FILE_ATTRIBUTE_NORMAL);
+            }
+        }
+    }
+
+    /// Reads the canonical 128-bit NTFS/ReFS Volume Serial + File ID
+    /// (`"XXXXXXXX:XXXXXXXX:XXXXXXXX:XXXXXXXX:XXXXXXXX:XXXXXXXX"`, 53 chars) via
+    /// `GetFileInformationByHandleEx(FileIdInfo = 18)`, matching NSIS `Desk2DGetFileId`.
+    /// Returns `Ok(Some(id))` on success, `Ok(None)` ONLY on confirmed absence (error 2/3),
+    /// and `Err(())` on any other open/query error (fail closed).
+    fn get_file_id_128(path: &std::path::Path) -> Result<Option<String>, ()> {
         const FILE_READ_ATTRIBUTES: DWORD = 0x0080;
         const FILE_SHARE_ALL: DWORD = 7;
         const OPEN_EXISTING: DWORD = 3;
         const FILE_FLAG_OPEN_REPARSE_POINT: DWORD = 0x0020_0000;
         const INVALID_HANDLE_VALUE: isize = -1;
+        const FILE_ID_INFO_CLASS: DWORD = 18;
 
         #[repr(C)]
-        struct ByHandleFileInformation {
-            dw_file_attributes: DWORD,
-            ft_creation_low: DWORD,
-            ft_creation_high: DWORD,
-            ft_last_access_low: DWORD,
-            ft_last_access_high: DWORD,
-            ft_last_write_low: DWORD,
-            ft_last_write_high: DWORD,
-            dw_volume_serial_number: DWORD,
-            n_file_size_high: DWORD,
-            n_file_size_low: DWORD,
-            n_number_of_links: DWORD,
-            n_file_index_high: DWORD,
-            n_file_index_low: DWORD,
+        struct FileIdInfoRaw {
+            words: [u32; 6],
         }
 
         let path_w = path_to_wide(path);
@@ -1525,56 +1612,59 @@ mod win_assoc {
             )
         };
         if h == INVALID_HANDLE_VALUE || h == 0 {
-            return None;
+            let err = unsafe { GetLastError() };
+            return if err == (ERROR_FILE_NOT_FOUND as DWORD) || err == ERROR_PATH_NOT_FOUND {
+                Ok(None)
+            } else {
+                Err(())
+            };
         }
-        let mut info = ByHandleFileInformation {
-            dw_file_attributes: 0,
-            ft_creation_low: 0,
-            ft_creation_high: 0,
-            ft_last_access_low: 0,
-            ft_last_access_high: 0,
-            ft_last_write_low: 0,
-            ft_last_write_high: 0,
-            dw_volume_serial_number: 0,
-            n_file_size_high: 0,
-            n_file_size_low: 0,
-            n_number_of_links: 0,
-            n_file_index_high: 0,
-            n_file_index_low: 0,
-        };
+        let mut raw = FileIdInfoRaw { words: [0u32; 6] };
         let ok = unsafe {
-            GetFileInformationByHandle(
+            GetFileInformationByHandleEx(
                 h,
-                (&mut info as *mut ByHandleFileInformation) as *mut core::ffi::c_void,
+                FILE_ID_INFO_CLASS,
+                (&mut raw as *mut FileIdInfoRaw) as *mut core::ffi::c_void,
+                std::mem::size_of::<FileIdInfoRaw>() as DWORD,
             )
         };
         unsafe {
             CloseHandle(h);
         }
         if ok == 0 {
-            return None;
+            return Err(());
         }
-        Some(format!(
-            "{:08X}:{:08X}:{:08X}",
-            info.dw_volume_serial_number, info.n_file_index_high, info.n_file_index_low
-        ))
+        Ok(Some(format!(
+            "{:08X}:{:08X}:{:08X}:{:08X}:{:08X}:{:08X}",
+            raw.words[0], raw.words[1], raw.words[2], raw.words[3], raw.words[4], raw.words[5]
+        )))
     }
 
     /// Best-effort startup recovery serialized via the shared `desk2d.lck` (only acquires the
     /// lock when a leftover lock, WAL marker `desk2d.txn`, `.new`, `.d2dtmp`, or `.preupdate` file
-    /// is present; silently skips when unelevated in Program Files or when an installer holds
-    /// `desk2d.lck` with `share_mode(0)`):
-    /// 1. Reads `desk2d.txn` fail-closed (preserves all artifacts on any non-NotFound read error)
-    ///    and compares its recorded `desk2d.exe.new` NTFS File ID against live `desk2d.exe`.
-    /// 2. Restores `uninstall.exe.preupdate` iff `uninstall.exe` is missing OR `desk2d.txn` is
-    ///    present and live `desk2d.exe` does NOT match the committed File ID.
-    /// 3. Reconciles the matching Uninstall `DisplayVersion` registry value back to `running_ver`.
-    /// 4. Only after both steps succeed, removes `desk2d.txn`, `.new`, `.preupdate`, and `.d2dtmp`.
+    /// is present or cannot be confirmed absent; silently skips when unelevated in Program Files
+    /// or when an installer holds `desk2d.lck` with `share_mode(0)`):
+    /// 1. Reads `desk2d.txn` fail-closed (rejects reparse points, non-NotFound I/O errors, and any
+    ///    payload other than exact `"ROLLBACK"` or a valid 53-char 128-bit NTFS/ReFS File ID).
+    /// 2. Uses `try_exists()` (never `.is_file()`) for `uninstall.exe`, `uninstall.exe.preupdate`,
+    ///    and `desk2d.exe.preupdate` so transient I/O/permission errors fail closed and preserve
+    ///    all recovery artifacts.
+    /// 3. Executes `decide_startup_recovery`:
+    ///    - `RestoreBoth` (`"ROLLBACK"` with `desk2d.exe.preupdate` still present): restores
+    ///      `desk2d.exe.preupdate` FIRST (fails safely on a running `desk2d.exe` and preserves all
+    ///      artifacts for elevated NSIS `Desk2DReconcilePriorTxn`), then `uninstall.exe.preupdate`.
+    ///    - `RestoreUninstOnly`: restores `uninstall.exe.preupdate` over `uninstall.exe`.
+    /// 4. Reconciles Uninstall `DisplayVersion` back to `running_ver`.
+    /// 5. Only after all required restores AND `DisplayVersion` reconciliation succeed, clears
+    ///    read-only and removes `desk2d.txn`, `.new`, `.preupdate`, and `.d2dtmp`.
     pub fn reconcile_startup_recovery(dir: &std::path::Path, running_ver: &str) {
         use std::os::windows::fs::OpenOptionsExt;
         // FILE_FLAG_DELETE_ON_CLOSE (0x0400_0000) | FILE_FLAG_OPEN_REPARSE_POINT (0x0020_0000) |
         // FILE_ATTRIBUTE_HIDDEN (0x0000_0002)
         const LOCK_FLAGS: u32 = 0x0420_0002;
+        const INVALID_FILE_ATTRIBUTES: DWORD = 0xFFFF_FFFF;
+        const FILE_ATTRIBUTE_REPARSE_POINT: DWORD = 0x0400;
+
         let lock_file = dir.join("desk2d.lck");
         let txn_file = dir.join("desk2d.txn");
         let txn_tmp = dir.join("desk2d.txn.d2dtmp");
@@ -1589,17 +1679,22 @@ mod win_assoc {
         let main_tmp = dir.join("desk2d.exe.d2dtmp");
         let uninst_new = dir.join("uninstall.exe.new");
 
-        let needs_cleanup = matches!(lock_file.try_exists(), Ok(true))
-            || txn_file.is_file()
-            || txn_tmp.is_file()
-            || main_new.is_file()
-            || main_tmp.is_file()
-            || uninst_new.is_file()
-            || uninst_tmp.is_file()
-            || uninst_pre.is_file()
-            || uninst_pre_tmp.is_file()
-            || main_pre.is_file()
-            || main_pre_tmp.is_file();
+        let candidates = [
+            &lock_file,
+            &txn_file,
+            &txn_tmp,
+            &main_new,
+            &main_tmp,
+            &uninst_new,
+            &uninst_tmp,
+            &uninst_pre,
+            &uninst_pre_tmp,
+            &main_pre,
+            &main_pre_tmp,
+        ];
+        let needs_cleanup = candidates
+            .iter()
+            .any(|p| !matches!(p.try_exists(), Ok(false)));
         if !needs_cleanup {
             return;
         }
@@ -1617,52 +1712,84 @@ mod win_assoc {
             return;
         };
 
+        // Reject reparse point on desk2d.txn before reading.
+        let txn_attr = unsafe { GetFileAttributesW(path_to_wide(&txn_file).as_ptr()) };
+        if txn_attr != INVALID_FILE_ATTRIBUTES && (txn_attr & FILE_ATTRIBUTE_REPARSE_POINT) != 0 {
+            return;
+        }
+
         // Fail closed on any non-NotFound read error so transient I/O errors never discard backups.
-        let txn_committed_id = match std::fs::read_to_string(&txn_file) {
+        let txn_raw = match std::fs::read_to_string(&txn_file) {
             Ok(s) => Some(s),
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => None,
             Err(_) => return,
         };
+        let marker = super::parse_txn_marker(txn_raw.as_deref());
+
         let Ok(uninst_exists) = uninst.try_exists() else {
             return;
         };
-        let uninst_pre_exists = uninst_pre.is_file();
-        let live_main_id = if txn_committed_id.is_some() {
-            match get_ntfs_file_id(&main_exe) {
-                Some(id) => Some(id),
-                None => return,
+        let Ok(uninst_pre_exists) = uninst_pre.try_exists() else {
+            return;
+        };
+        let Ok(main_pre_exists) = main_pre.try_exists() else {
+            return;
+        };
+
+        let live_main_id = if matches!(marker, super::TxnMarker::CommittedId(_)) {
+            match get_file_id_128(&main_exe) {
+                Ok(id_opt) => id_opt,
+                Err(()) => return,
             }
         } else {
             None
         };
 
-        let uninst_ok = if super::should_restore_uninst_backup(
-            txn_committed_id.as_deref(),
+        match super::decide_startup_recovery(
+            &marker,
             live_main_id.as_deref(),
             uninst_exists,
             uninst_pre_exists,
+            main_pre_exists,
         ) {
-            move_file_replace(&uninst_pre, &uninst)
-        } else {
-            true
-        };
-        let ver_ok = reconcile_display_version_for_dir(dir, running_ver);
-        if uninst_ok && ver_ok {
-            for stale in [
-                &txn_file,
-                &txn_tmp,
-                &main_new,
-                &main_tmp,
-                &uninst_new,
-                &uninst_tmp,
-                &main_pre,
-                &main_pre_tmp,
-                &uninst_pre,
-                &uninst_pre_tmp,
-            ] {
-                if stale.is_file() {
-                    let _ = std::fs::remove_file(stale);
+            super::StartupRecoveryAction::AbortPreserveArtifacts => return,
+            super::StartupRecoveryAction::RestoreBoth => {
+                // Restore desk2d.exe.preupdate FIRST; on a running desk2d.exe this fails safely
+                // so we NEVER overwrite uninstall.exe or discard desk2d.txn/.preupdate artifacts.
+                if !move_file_replace(&main_pre, &main_exe) {
+                    return;
                 }
+                if uninst_pre_exists && !move_file_replace(&uninst_pre, &uninst) {
+                    return;
+                }
+            }
+            super::StartupRecoveryAction::RestoreUninstOnly => {
+                if !move_file_replace(&uninst_pre, &uninst) {
+                    return;
+                }
+            }
+            super::StartupRecoveryAction::CleanUpOnly => {}
+        }
+
+        if !reconcile_display_version_for_dir(dir, running_ver) {
+            return;
+        }
+
+        for stale in [
+            &txn_file,
+            &txn_tmp,
+            &main_new,
+            &main_tmp,
+            &uninst_new,
+            &uninst_tmp,
+            &main_pre,
+            &main_pre_tmp,
+            &uninst_pre,
+            &uninst_pre_tmp,
+        ] {
+            if matches!(stale.try_exists(), Ok(true)) {
+                clear_readonly_if_not_reparse(stale);
+                let _ = std::fs::remove_file(stale);
             }
         }
     }
@@ -3112,39 +3239,93 @@ mod tests {
         assert!(is_root_rename_or_acl_mask(0x4000_0000));  // GENERIC_WRITE
         assert!(is_root_rename_or_acl_mask(0x1000_0000));  // GENERIC_ALL
 
-        // 15. Startup recovery WAL (desk2d.txn NTFS File ID) backup-restoration decision matrix:
-        // a) Interrupted manual repair or pre-WAL crash (no desk2d.txn) + stale .preupdate -> DO NOT overwrite live uninstaller!
-        assert!(!should_restore_uninst_backup(None, Some("ABCD1234:00000001:00000001"), true, true));
-        // b) Interrupted /UPDATE (before desk2d.exe swap): live File ID (A) != committed File ID (B) -> RESTORE!
-        assert!(should_restore_uninst_backup(
-            Some("ABCD1234:00000001:00000002"),
-            Some("ABCD1234:00000001:00000001"),
-            true,
-            true
-        ));
-        // c) Post-swap verification rollback restored desk2d.exe.preupdate (File ID C != B) while uninst restore failed -> RESTORE!
-        assert!(should_restore_uninst_backup(
-            Some("ABCD1234:00000001:00000002"),
-            Some("ABCD1234:00000001:00000003"),
-            true,
-            true
-        ));
-        // d) Power loss right after desk2d.exe swap (even equal-version retry!): live File ID (B) == committed File ID (B) -> DO NOT restore!
-        assert!(!should_restore_uninst_backup(
-            Some("ABCD1234:00000001:00000002"),
-            Some("ABCD1234:00000001:00000002"),
-            true,
-            true
-        ));
-        // e) Missing uninstall.exe + .preupdate present -> RESTORE even without desk2d.txn!
-        assert!(should_restore_uninst_backup(None, None, false, true));
-        // f) No .preupdate present -> cannot restore.
-        assert!(!should_restore_uninst_backup(
-            Some("ABCD1234:00000001:00000002"),
-            Some("ABCD1234:00000001:00000001"),
-            false,
-            false
-        ));
+        // 15. 128-bit NTFS/ReFS File ID validation & startup recovery WAL decision matrix:
+        let id_old = "80D3DB94:5480D3F5:00398C5A:00020000:00000000:00000000";
+        let id_new = "80D3DB94:5480D3F5:00398C5B:00020000:00000000:00000000";
+        let id_alt = "80D3DB94:5480D3F5:00398C5C:00020000:00000000:00000000";
+        assert!(is_valid_file_id_128(id_old));
+        assert!(!is_valid_file_id_128(""));
+        assert!(!is_valid_file_id_128("ABCD1234:00000001:00000002")); // old 64-bit format rejected
+        assert!(!is_valid_file_id_128("80d3db94:5480d3f5:00398c5a:00020000:00000000:00000000")); // lowercase rejected
+        assert!(!is_valid_file_id_128("80D3DB94-5480D3F5:00398C5A:00020000:00000000:00000000")); // wrong separator
+
+        assert_eq!(parse_txn_marker(None), TxnMarker::Absent);
+        assert_eq!(parse_txn_marker(Some("ROLLBACK")), TxnMarker::Rollback);
+        assert_eq!(parse_txn_marker(Some(id_new)), TxnMarker::CommittedId(id_new.to_string()));
+        assert_eq!(parse_txn_marker(Some("")), TxnMarker::Invalid);
+        assert_eq!(parse_txn_marker(Some("   ")), TxnMarker::Invalid);
+        assert_eq!(parse_txn_marker(Some("CORRUPT")), TxnMarker::Invalid);
+
+        // a) Corrupt/empty desk2d.txn -> MUST fail closed and preserve ALL artifacts!
+        assert_eq!(
+            decide_startup_recovery(&TxnMarker::Invalid, Some(id_old), true, true, true),
+            StartupRecoveryAction::AbortPreserveArtifacts
+        );
+        // b) Interrupted rollback ("ROLLBACK") with desk2d.exe.preupdate still present ->
+        //    RestoreBoth (which fails safely on running desk2d.exe and preserves all artifacts for NSIS!).
+        assert_eq!(
+            decide_startup_recovery(&TxnMarker::Rollback, Some(id_new), true, true, true),
+            StartupRecoveryAction::RestoreBoth
+        );
+        // c) Interrupted rollback ("ROLLBACK") after desk2d.exe restored (main_pre gone) -> RestoreUninstOnly!
+        assert_eq!(
+            decide_startup_recovery(&TxnMarker::Rollback, Some(id_old), true, true, false),
+            StartupRecoveryAction::RestoreUninstOnly
+        );
+        // d) Interrupted /UPDATE before desk2d.exe swap: live (old) != committed (new) -> RestoreUninstOnly!
+        assert_eq!(
+            decide_startup_recovery(
+                &TxnMarker::CommittedId(id_new.to_string()),
+                Some(id_old),
+                true,
+                true,
+                true
+            ),
+            StartupRecoveryAction::RestoreUninstOnly
+        );
+        // e) Post-swap rollback restored desk2d.exe (alt != new) while uninst restore failed -> RestoreUninstOnly!
+        assert_eq!(
+            decide_startup_recovery(
+                &TxnMarker::CommittedId(id_new.to_string()),
+                Some(id_alt),
+                true,
+                true,
+                false
+            ),
+            StartupRecoveryAction::RestoreUninstOnly
+        );
+        // f) Power loss right after desk2d.exe swap: live (new) == committed (new) -> CleanUpOnly (DO NOT restore!).
+        assert_eq!(
+            decide_startup_recovery(
+                &TxnMarker::CommittedId(id_new.to_string()),
+                Some(id_new),
+                true,
+                true,
+                true
+            ),
+            StartupRecoveryAction::CleanUpOnly
+        );
+        // g) CommittedId with missing/unreadable live desk2d.exe -> fail closed!
+        assert_eq!(
+            decide_startup_recovery(
+                &TxnMarker::CommittedId(id_new.to_string()),
+                None,
+                true,
+                true,
+                true
+            ),
+            StartupRecoveryAction::AbortPreserveArtifacts
+        );
+        // h) No desk2d.txn + live uninstall.exe present + stale .preupdate -> CleanUpOnly (DO NOT overwrite!).
+        assert_eq!(
+            decide_startup_recovery(&TxnMarker::Absent, Some(id_old), true, true, true),
+            StartupRecoveryAction::CleanUpOnly
+        );
+        // i) Missing uninstall.exe + .preupdate present -> RestoreUninstOnly even without desk2d.txn!
+        assert_eq!(
+            decide_startup_recovery(&TxnMarker::Absent, None, false, true, false),
+            StartupRecoveryAction::RestoreUninstOnly
+        );
     }
 
     #[cfg(windows)]
