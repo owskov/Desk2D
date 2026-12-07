@@ -1054,3 +1054,130 @@ describe('CNC / CAM council round 8 regressions (borders, layers, comp, tabs)', 
     expect(rep.outlinesJoined).toBe(1);
   });
 });
+
+describe('CNC / CAM council round 9 regressions', () => {
+  const NL = String.fromCharCode(10);
+  const circle = (doc: CadDocument, x: number, y: number, r: number) => ({ ...makeBaseProps(doc), type: 'circle' as const, center: pt(x, y), radius: r });
+  const fine = (vs: readonly PolylineVertex[]) =>
+    decomposePolyline(vs, true).flatMap((pc) => (pc.kind === 'line' ? [pc.p1] : sampleArc(pc.arc, 720).slice(0, -1)));
+  const clearance = (path: PolylineEntity, src: readonly PolylineVertex[] | Array<{ x: number; y: number }>) => {
+    const ring = fine(path.vertices);
+    const s = fine(src as PolylineVertex[]);
+    let best = Infinity;
+    for (const p of ring) for (let k = 0; k < s.length; k++) best = Math.min(best, distPointToSegment(p, s[k], s[(k + 1) % s.length]));
+    return best;
+  };
+
+  it('a tenon shoulder or an import jog shallower than the bit radius still gets a toolpath (part and hole)', () => {
+    const doc = createBlankDocument('d', 'mm');
+    for (const [pts, bit] of [
+      [[[0, 0], [400, 0], [400, 2], [420, 2], [420, 198], [400, 198], [400, 200], [0, 200]], 6],
+      [[[0, 0], [400, 0], [400, 3], [420, 3], [420, 197], [400, 197], [400, 200], [0, 200]], 6.35],
+      [[[0, 0], [200, 0], [200, 100], [100, 100], [100, 100.01], [0, 100.01]], 6],
+    ] as Array<[Array<[number, number]>, number]>) {
+      const part = poly(doc, pts);
+      const plan = planKerfToolpaths({ ...doc, entities: [part] }, [part.id], bit);
+      expect(plan.result.collapsedIds).toEqual([]);
+      expect(clearance(plan.result.createdEntities[0] as PolylineEntity, part.vertices)).toBeGreaterThan((bit / 2) * (1 - 2e-3));
+    }
+    const plate = rect(doc, -100, -100, 500, 400);
+    const hole = poly(doc, [[0, 0], [200, 0], [200, 100], [100, 100], [100, 100.05], [0, 100.05]]);
+    const plan = planKerfToolpaths({ ...doc, entities: [plate, hole] }, [hole.id], 6);
+    expect(plan.result.collapsedIds).toEqual([]);
+    expect(clearance(plan.result.createdEntities[0] as PolylineEntity, hole.vertices)).toBeGreaterThan(3 * (1 - 2e-3));
+  });
+
+  it('a big ellipse kerf path keeps half the bit from the real curve (tolerance sampling)', () => {
+    const doc = createBlankDocument('d', 'mm');
+    const el = { ...makeBaseProps(doc), type: 'ellipse' as const, center: pt(0, 0), rx: 500, ry: 400, rotation: 0 };
+    const plan = planKerfToolpaths({ ...doc, entities: [el] }, [el.id], 6);
+    const path = plan.result.createdEntities[0] as PolylineEntity;
+    let worst = Infinity;
+    const ring = fine(path.vertices);
+    // distance to the true ellipse: sample it very densely
+    const ell: Array<{ x: number; y: number }> = [];
+    for (let k = 0; k < 20000; k++) ell.push({ x: 500 * Math.cos((2 * Math.PI * k) / 20000), y: 400 * Math.sin((2 * Math.PI * k) / 20000) });
+    for (let k = 0; k < ring.length; k += 3) {
+      const p = ring[k];
+      for (const q of ell) worst = Math.min(worst, Math.hypot(p.x - q.x, p.y - q.y));
+    }
+    expect(worst).toBeGreaterThan(3 - 0.02);
+  });
+
+  it('G41: the comp-off plunge never gouges a small hole; too-small holes are refused with guidance', () => {
+    const doc = createBlankDocument('d', 'mm');
+    for (const dia of [7, 8, 9, 10, 12]) {
+      const plate = rect(doc, 0, 0, 100, 60);
+      const hole = circle(doc, 50, 30, dia / 2);
+      const res = exportDocumentToGcode({ ...doc, entities: [plate, hole] }, undefined, { cutDepth: 3, stepDown: 3, holdingTabs: 0, units: 'mm', toolDiameter: 6, cutterComp: 'G41', postProcessor: 'linuxcnc' });
+      if (res.error) {
+        expect(res.error).toContain('step 3 kerf toolpaths');
+        continue;
+      }
+      // every comp-off position (the G0 before G41 and the G40 return) clears the hole wall by the tool radius
+      for (const l of res.gcode.split(NL).filter((x) => /^G40 G1 X/.test(x))) {
+        const m = /X(-?[0-9.]+) Y(-?[0-9.]+)/.exec(l)!;
+        const dc = Math.hypot(Number(m[1]) - 50, Number(m[2]) - 30);
+        const inHole = dc < dia / 2;
+        if (inHole) expect(dia / 2 - dc).toBeGreaterThanOrEqual(3 - 1e-3);
+      }
+    }
+  });
+
+  it('G41: parts closer than the bit diameter are refused (the compensated cutter would cut the neighbour)', () => {
+    const doc = createBlankDocument('d', 'mm');
+    const a = rect(doc, 0, 0, 100, 40);
+    const b = rect(doc, 104, -20, 100, 40);
+    const res = exportDocumentToGcode({ ...doc, entities: [a, b] }, undefined, { cutDepth: 3, stepDown: 3, holdingTabs: 0, units: 'mm', toolDiameter: 6, cutterComp: 'G41', postProcessor: 'linuxcnc' });
+    expect(res.error).toMatch(/closer than the .*bit|cannot be applied/);
+    const far = rect(doc, 120, -20, 100, 40);
+    expect(exportDocumentToGcode({ ...doc, entities: [a, far] }, undefined, { cutDepth: 3, stepDown: 3, holdingTabs: 0, units: 'mm', toolDiameter: 6, cutterComp: 'G41', postProcessor: 'linuxcnc' }).error).toBeUndefined();
+  });
+
+  it('a drill point on a holding tab blocks the export (one profile is enough)', () => {
+    const doc = createBlankDocument('d', 'mm');
+    const part = rect(doc, 0, 0, 100, 40);
+    const opts = { cutDepth: 6, stepDown: 6, holdingTabs: 2, tabWidth: 4, tabHeight: 1.5, toolDiameter: 6, units: 'mm' as const, drillCycle: 'G81' as const, postProcessor: 'linuxcnc' as const };
+    const alone = exportDocumentToGcode({ ...doc, entities: [part] }, undefined, opts);
+    let z = 5, x = 0, y = 0;
+    let mid: { x: number; y: number } | null = null;
+    for (const l of alone.gcode.split(NL)) {
+      const mz = /^G1 Z(-?[0-9.]+)/.exec(l);
+      if (mz) { z = Number(mz[1]); continue; }
+      const m = /^G[01] X(-?[0-9.]+) Y(-?[0-9.]+)/.exec(l);
+      if (m) {
+        const nx = Number(m[1]), ny = Number(m[2]);
+        if (!mid && Math.abs(z + 4.5) < 1e-6) mid = { x: (x + nx) / 2, y: (y + ny) / 2 };
+        x = nx; y = ny;
+      }
+    }
+    const drill = { ...makeBaseProps(doc), type: 'point' as const, position: pt(mid!.x, mid!.y) };
+    expect(exportDocumentToGcode({ ...doc, entities: [part, drill] }, undefined, opts).error).toContain('drilled through');
+    const away = { ...makeBaseProps(doc), type: 'point' as const, position: pt(50, 20) };
+    expect(exportDocumentToGcode({ ...doc, entities: [part, away] }, undefined, opts).error).toBeUndefined();
+  });
+
+  it('GEOMDOCTOR never joins a CONSTRUCTION edge into a part, nor deletes part edges lying on a DEFPOINTS border', () => {
+    const doc = createBlankDocument('d', 'mm');
+    const d0 = { ...doc, layers: [...doc.layers, { ...doc.layers[0], name: 'CONSTRUCTION' }] };
+    const three = [line(d0, 0, 0, 100, 0), line(d0, 100, 0, 100, 40), line(d0, 0, 40, 0, 0)];
+    const top = { ...line(d0, 100, 40, 0, 40), layer: 'CONSTRUCTION' };
+    const rep = runGeometryDoctor({ ...d0, entities: [...three, top] }, { gapTolerance: 0.05, autoFix: true });
+    expect(rep.outlinesJoined).toBe(0);
+    const sheet = { ...rect(d0, 0, 0, 1220, 2440), layer: 'DEFPOINTS' };
+    const panel = [line(d0, 0, 0, 300, 0), line(d0, 300, 0, 300, 200), line(d0, 300, 200, 0, 200), line(d0, 0, 200, 0, 0)];
+    const rep2 = runGeometryDoctor({ ...d0, entities: [sheet, ...panel] }, { gapTolerance: 0.05, autoFix: true });
+    expect(rep2.duplicatesRemoved).toBe(0);
+    expect(rep2.outlinesJoined).toBe(1);
+  });
+
+  it('a face frame with two openings is not mistaken for a sheet border', () => {
+    const doc = createBlankDocument('d', 'mm');
+    const frame = rect(doc, 0, 0, 800, 720);
+    const o1 = rect(doc, 45, 45, 335, 630);
+    const o2 = rect(doc, 420, 45, 335, 630);
+    const d = { ...doc, entities: [frame, o1, o2] };
+    expect(findLikelySheetBorders(d)).toEqual([]);
+    expect(findLikelySheetBorders(d, [frame.id])).toEqual([]);
+  });
+});

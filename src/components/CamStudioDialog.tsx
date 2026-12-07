@@ -304,7 +304,8 @@ export const CamStudioDialog: React.FC<CamStudioDialogProps> = ({
     const bb = e ? entityBBox(e, doc) : null;
     const size = bb && isBBoxValid(bb) ? `${Number((bb.maxX - bb.minX).toPrecision(5))} × ${Number((bb.maxY - bb.minY).toPrecision(5))} ${units}` : '';
     const locked = !!e && !!doc.layers.find((l) => l.name === e.layer)?.locked;
-    return { id, size, locked, layer: e?.layer ?? '' };
+    const at = bb && isBBoxValid(bb) ? `at ${Number(bb.minX.toPrecision(6))}, ${Number(bb.minY.toPrecision(6))}` : '';
+    return { id, size, at, locked, layer: e?.layer ?? '' };
   });
   const movableBorders = borderInfo.filter((b) => !b.locked).map((b) => b.id);
   const moveBordersToDefpoints = (ids: string[]) =>
@@ -609,7 +610,7 @@ export const CamStudioDialog: React.FC<CamStudioDialogProps> = ({
         : '';
     const roundNote =
       res.roundedIds.length > 0
-        ? ` ${res.roundedIds.length} outline(s) have a curve or corner tighter than the cutter — it comes out at the cutter radius (DOGBONE for square inside corners).`
+        ? ` ${res.roundedIds.length} outline(s) have an inside corner, step or curve the cutter cannot follow exactly — it comes out at the cutter radius (DOGBONE for square inside corners).`
         : '';
     onApplyDoc(
       (d) => ({ ...applyKerfToolpathPlan(d, plan), modifiedAt: new Date().toISOString() }),
@@ -733,8 +734,15 @@ export const CamStudioDialog: React.FC<CamStudioDialogProps> = ({
               </label>
             </div>
             <div>
-              {effectiveMode === 'selection' && partIds.length === 0 && openIds.length === 0 && (
-                <>The selection contains nothing that can be cut — select part outlines, or choose "All parts in the drawing". </>
+              {effectiveMode === 'selection' && partIds.length === 0 && openIds.length === 0 && pointIds.length === 0 && (
+                <>
+                  {selectedDrillPoints > 0
+                    ? `The selection holds ${selectedDrillPoints} drill point(s): choose a Drill cycle (G81 / G83) in step 4 to drill them. `
+                    : 'The selection contains nothing that can be cut — select part outlines, or choose "All parts in the drawing". '}
+                </>
+              )}
+              {effectiveMode === 'selection' && partIds.length === 0 && openIds.length === 0 && pointIds.length > 0 && (
+                <>The selection holds {pointIds.length} drill point(s) — they are drilled with the {camDrill} cycle. </>
               )}
               {effectiveMode === 'selection' && scopeData.addedHoles > 0 && <>The {scopeData.addedHoles} hole(s) inside the selected parts are included. </>}
               <strong>{partIds.length - holeCount}</strong> part outline(s){holeCount > 0 ? <> + <strong>{holeCount}</strong> hole(s)</> : null}
@@ -752,19 +760,24 @@ export const CamStudioDialog: React.FC<CamStudioDialogProps> = ({
                   {' '}
                   <strong>
                     ⚠ {borderInfo.length === 1 ? `The outline ${borderInfo[0].size} encloses` : `${borderInfo.length} outlines (${borderInfo.map((b) => b.size).join(', ')}) enclose`} your parts, so they
-                    are cut as holes (smaller, no holding tabs). {borderInfo.length === 1 ? 'Is it the sheet border?' : 'Are they sheet borders?'}
+                    are cut as holes (smaller, no holding tabs). If {borderInfo.length === 1 ? 'it is a sheet border' : 'they are sheet borders'} — not a part
+                    with openings such as a face frame — move {borderInfo.length === 1 ? 'it' : 'them'} out of the cut:
                   </strong>{' '}
-                  {borderInfo.length > 1 &&
+                  {movableBorders.length > 1 &&
                     borderInfo.map((b, i) =>
                       b.locked ? null : (
                         <button key={b.id} type="button" className="mini-btn" data-testid={`cam-border-move-${i}`} onClick={() => moveBordersToDefpoints([b.id])}>
-                          Move {b.size}
+                          Move {b.size} {b.at}
                         </button>
                       ),
                     )}{' '}
                   {movableBorders.length > 0 && (
                     <button type="button" className="mini-btn" data-testid="cam-border-to-defpoints" onClick={() => moveBordersToDefpoints(movableBorders)}>
-                      {borderInfo.length === 1 ? 'Move border to DEFPOINTS (never cut)' : `Move all ${movableBorders.length} to DEFPOINTS (never cut)`}
+                      {movableBorders.length === 1
+                        ? borderInfo.length === 1
+                          ? 'Move border to DEFPOINTS (never cut)'
+                          : `Move ${borderInfo.find((b) => !b.locked)!.size} ${borderInfo.find((b) => !b.locked)!.at} to DEFPOINTS (never cut)`
+                        : `Move all ${movableBorders.length} to DEFPOINTS (never cut)`}
                     </button>
                   )}
                   {borderInfo.some((b) => b.locked) && (

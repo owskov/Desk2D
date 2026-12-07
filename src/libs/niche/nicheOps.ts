@@ -123,7 +123,7 @@ function contourOf(e: CadEntity): CutContour | null {
   )
     ring = sampleEllipse(e, 48);
   else if (e.type === 'spline' && e.closed && e.points.length >= 3) ring = sampleSplineEntity(e, 256);
-  if (!ring || ring.length < 3) return null;
+  if (!ring || ring.length < 3 || !(Math.abs(polygonArea(ring)) > 0)) return null;
   const bb = bboxFromPoints(ring);
   return { ent: e, ring, area: Math.abs(polygonArea(ring)), minX: bb.minX, minY: bb.minY, maxX: bb.maxX, maxY: bb.maxY };
 }

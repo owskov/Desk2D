@@ -980,6 +980,10 @@ export function runGeometryDoctor(doc: CadDocument, opts: GeometryDoctorOptions 
   // Editable = unlocked AND (no scope, inside the chosen scope, or created by an earlier fix step)
   const canEdit = (e: CadEntity): boolean =>
     !isEntityLocked(e, working) && (!scope || scope.has(e.id) || !originalIds.has(e.id));
+  // Reference geometry (non-printing layers, DEFPOINTS, dimension / centre / construction layers…) is never merged
+  // with, de-duplicated against, joined into or treated as a divider of part geometry.
+  const noPrintLayers = new Set(doc.layers.filter((l) => l.printable === false).map((l) => l.name));
+  const isRef = (e: CadEntity): boolean => noPrintLayers.has(e.layer) || NON_PART_LAYER_RE.test(e.layer);
   let zeroLengthRemoved = 0;
   let duplicatesRemoved = 0;
   let collinearMerged = 0;
@@ -1004,8 +1008,8 @@ export function runGeometryDoctor(doc: CadDocument, opts: GeometryDoctorOptions 
 
   // 2. Run OVERKILL + bulge/direction-aware duplicate detection on UNLOCKED entities only
   if (opts.removeDuplicates ?? true) {
-    const lockedEntities = working.entities.filter((e) => !canEdit(e));
-    const unlockedEntities = working.entities.filter((e) => canEdit(e));
+    const lockedEntities = working.entities.filter((e) => !canEdit(e) || isRef(e));
+    const unlockedEntities = working.entities.filter((e) => canEdit(e) && !isRef(e));
     const unlockedDoc: CadDocument = { ...working, entities: unlockedEntities };
     const ov = overkillDocument(unlockedDoc, Math.min(gapTol, 1e-3));
     duplicatesRemoved = ov.removedCount;
@@ -1023,7 +1027,7 @@ export function runGeometryDoctor(doc: CadDocument, opts: GeometryDoctorOptions 
     // Catch editable LINEs drawn exactly on top of a straight polyline edge (e.g. a stray duplicate of a panel's top edge)
     const coveredIds = selectLinesCoveredByPolylineEdges(
       nextUnlocked,
-      [...lockedEntities, ...nextUnlocked].filter((e) => isEntityVisible(e, working)),
+      [...lockedEntities, ...nextUnlocked].filter((e) => isEntityVisible(e, working) && !isRef(e)),
       Math.min(gapTol, 1e-3),
     );
     if (coveredIds.size > 0) {
@@ -1068,7 +1072,7 @@ export function runGeometryDoctor(doc: CadDocument, opts: GeometryDoctorOptions 
 
     // Check exact point-to-curve distance against ALL other visible curves so endpoints resting on
     // the interior of an arc, circle, polyline edge, or spline are NEVER treated as dangling and pulled off!
-    const visibleEntities = working.entities.filter((ent) => isEntityVisible(ent, working));
+    const visibleEntities = working.entities.filter((ent) => isEntityVisible(ent, working) && !isRef(ent));
     const pointTouchesEntity = (p: Point2D, ent: CadEntity, tol = 1e-4): boolean => {
       if (ent.type === 'line') {
         return distPointToSegment(p, ent.p1, ent.p2) <= tol;
@@ -1101,7 +1105,7 @@ export function runGeometryDoctor(doc: CadDocument, opts: GeometryDoctorOptions 
     };
 
     // Snap only editable dangling/open line endpoints within gapTol
-    const lines = working.entities.filter((e): e is LineEntity => e.type === 'line' && canEdit(e));
+    const lines = working.entities.filter((e): e is LineEntity => e.type === 'line' && canEdit(e) && !isRef(e));
     const isConnected = (lineIdx: number, key: 'p1' | 'p2'): boolean => {
       const selfId = lines[lineIdx].id;
       const p = lines[lineIdx][key];
@@ -1167,6 +1171,7 @@ export function runGeometryDoctor(doc: CadDocument, opts: GeometryDoctorOptions 
       (e) =>
         canEdit(e) &&
         isEntityVisible(e, working) &&
+        !isRef(e) &&
         (e.type === 'line' || e.type === 'arc' || (e.type === 'polyline' && !e.closed)),
     );
     if (joinCandidates.length >= 2) {
@@ -1185,12 +1190,10 @@ export function runGeometryDoctor(doc: CadDocument, opts: GeometryDoctorOptions 
         return [];
       };
       // Reference geometry (non-printing layers, DEFPOINTS, dimension / centre / construction layers…) never blocks a join
-      const noPrint = new Set(working.layers.filter((l) => l.printable === false).map((l) => l.name));
       const probes = working.entities.filter(
         (e) =>
           isEntityVisible(e, working) &&
-          !noPrint.has(e.layer) &&
-          !NON_PART_LAYER_RE.test(e.layer) &&
+          !isRef(e) &&
           (e.type === 'line' || e.type === 'arc' || (e.type === 'polyline' && !e.closed)),
       );
       const endsById = new Map<string, Point2D[]>();

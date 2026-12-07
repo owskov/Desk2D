@@ -142,6 +142,31 @@ function camClosedRing(ent: CadEntity, tol: number): Point2D[] | null {
     const pts = dedupeRing(samplePolylineFine(ent.vertices, true, tol));
     return pts.length >= 3 ? pts : null;
   }
+  // Ellipses and splines are sampled to the same chord tolerance (a fixed count lets a big ellipse stray
+  // ~0.5 mm from its chords, and a kerf path offset from the chords would gouge the real curve)
+  if (ent.type === 'ellipse' && entityToClosedPoints(ent)) {
+    const rMax = Math.max(ent.rx, ent.ry);
+    const step = rMax > tol ? 2 * Math.acos(Math.max(-1, 1 - tol / rMax)) : Math.PI / 4;
+    const n = Math.min(20000, Math.max(72, Math.ceil((2 * Math.PI) / step)));
+    return dedupeRing(sampleEllipse(ent, n));
+  }
+  if (ent.type === 'spline' && ent.closed && ent.points.length >= 3) {
+    let segs = 16;
+    let pts = sampleSplineEntity(ent, segs);
+    while (segs < 1024) {
+      const finer = sampleSplineEntity(ent, segs * 2);
+      // every new midpoint against the chord it splits
+      let dev = 0;
+      for (let k = 1; k < finer.length - 1; k += 2) {
+        dev = Math.max(dev, distPointToSegment(finer[k], finer[k - 1], finer[k + 1]));
+      }
+      pts = finer;
+      segs *= 2;
+      if (dev <= tol) break;
+    }
+    const ring = dedupeRing(pts);
+    return ring.length >= 3 ? ring : null;
+  }
   return entityToClosedPoints(ent);
 }
 
@@ -263,7 +288,7 @@ function isStandardSheet(doc: CadDocument, id: string): boolean {
  * Outlines that look like a drawn sheet / stock border rather than a part. Everything inside such a border is
  * cut as a hole (smaller, no tabs), so the UI must say so. A top-level outline is flagged when
  *  (a) it encloses a "hole" that has holes of its own (a panel with holes drawn inside the sheet), or
- *  (b) it encloses two or more outlines covering at least a quarter of it (panels laid out on a sheet), or
+ *  (b) it is sheet-sized (long side ≥ 1 m) and encloses two or more outlines covering at least a quarter of it, or
  *  (c) it is a standard sheet size (4×8 ft, 2500×1250…) with anything inside.
  * With a scope only the outlines around the scope are considered, plus (d) the scope holds nothing but "holes"
  * (the user picked the panels) of a real size (≥ 5 % of the outline) — a part's own small holes do not count.
@@ -283,6 +308,13 @@ export function findLikelySheetBorders(doc: CadDocument, scopeIds?: readonly str
     }
     return areaMemo.get(id)!;
   };
+  const longSideMm = (id: string) => {
+    const e = byId.get(id);
+    const r = e ? camClosedRing(e, tol) : null;
+    if (!r) return 0;
+    const bb = bboxFromPoints(r);
+    return Math.max(bb.maxX - bb.minX, bb.maxY - bb.minY) * (UNIT_TO_MM[doc.settings.units] ?? 1);
+  };
   const rootOf = (id: string) => {
     let cur = id;
     while (tree.get(cur)?.parent) cur = tree.get(cur)!.parent!;
@@ -292,7 +324,8 @@ export function findLikelySheetBorders(doc: CadDocument, scopeIds?: readonly str
     const kids = children.get(root) ?? [];
     if (kids.length === 0) return false;
     if (kids.some((k) => (children.get(k) ?? []).length > 0)) return true;
-    if (kids.length >= 2 && kids.reduce((s, k) => s + areaOf(k), 0) >= 0.25 * areaOf(root)) return true;
+    // (b) only at sheet scale (long side ≥ 1 m): a face frame or a panel with openings is a part, not a sheet
+    if (kids.length >= 2 && longSideMm(root) >= 1000 && kids.reduce((s, k) => s + areaOf(k), 0) >= 0.25 * areaOf(root)) return true;
     return isStandardSheet(doc, root);
   };
   const inScope = scopeIds && scopeIds.length > 0 ? scopeIds.filter((id) => tree.has(id)) : null;
@@ -556,11 +589,12 @@ export interface KerfCompOptions {
 
 /**
  * The cutter-centre path of a cutter of radius |d| running along the left side (d > 0) of the closed ring `pts`.
- * Every edge is offset by d; adjacent offsets meet with a ROUND join where the path goes around a corner (the cutter
- * sweeps about the corner, so an acute outside corner is never gouged) and at the line intersection where it goes
- * into a corner. An edge whose offset reverses (a curve or notch tighter than the cutter) is dropped and its
- * neighbours are intersected instead, so such a corner comes out at the cutter radius. Returns null when the
- * offset cannot be built (e.g. parallel sides closer than the cutter). The caller validates the result.
+ * Built from elements: every edge offset by d, plus a round arc (radius |d| about the corner) at every corner the
+ * path goes around, so an acute outside corner is never gouged. Neighbouring elements are joined at their true
+ * intersection (line–line, line–arc, arc–arc). An element whose join points pass each other (a curve, step or
+ * notch tighter than the cutter) is dropped and its neighbours are re-joined, so a step shallower than the cutter
+ * radius is followed by the arc around its corner and a tight inside curve comes out at the cutter radius.
+ * Returns null when no consistent path exists; the caller validates the result.
  */
 function offsetRingTrimmed(
   pts: readonly Point2D[],
@@ -568,102 +602,169 @@ function offsetRingTrimmed(
 ): { vertices: PolylineVertex[]; maxDroppedRun: number; dropped: number } | null {
   const n = pts.length;
   if (n < 3) return null;
+  const R = Math.abs(d);
+  type El =
+    | { kind: 'line'; p: Point2D; u: Point2D; len: number; s: number; e: number }
+    | { kind: 'arc'; c: Point2D; a0: number; dir: number; sweep: number; s: number; e: number };
+  const els: El[] = [];
   const dirs: Point2D[] = [];
   const lens: number[] = [];
-  const norms: Point2D[] = [];
-  const starts: Point2D[] = [];
   for (let i = 0; i < n; i++) {
-    const e = sub(pts[(i + 1) % n], pts[i]);
-    const l = Math.hypot(e.x, e.y);
+    const v = sub(pts[(i + 1) % n], pts[i]);
+    const l = Math.hypot(v.x, v.y);
     if (l < 1e-12) return null;
-    dirs.push(pt(e.x / l, e.y / l));
+    dirs.push(pt(v.x / l, v.y / l));
     lens.push(l);
-    norms.push(pt((-e.y / l) * d, (e.x / l) * d));
-    starts.push(pt(pts[i].x + norms[i].x, pts[i].y + norms[i].y));
   }
-  const prev = Array.from({ length: n }, (_, i) => (i - 1 + n) % n);
-  const next = Array.from({ length: n }, (_, i) => (i + 1) % n);
-  const alive = new Array<boolean>(n).fill(true);
-  // Join between active edge i and the active edge after it: [end param on i, start param on next, arc bulge or 0]
-  const tEnd = new Array<number>(n).fill(0);
-  const tStart = new Array<number>(n).fill(0);
-  const bulge = new Array<number>(n).fill(0);
-  const eps = Math.abs(d) * 1e-9 + 1e-12;
-  const join = (i: number): boolean => {
-    const j = next[i];
-    bulge[i] = 0;
-    if (j === (i + 1) % n) {
-      const a = pt(starts[i].x + dirs[i].x * lens[i], starts[i].y + dirs[i].y * lens[i]);
-      const b = starts[j];
-      const cross = norms[i].x * norms[j].y - norms[i].y * norms[j].x;
-      const theta = Math.atan2(cross, norms[i].x * norms[j].x + norms[i].y * norms[j].y);
-      const diverging = (b.x - a.x) * dirs[i].x + (b.y - a.y) * dirs[i].y > eps;
-      if (diverging || Math.abs(theta) < 1e-9) {
-        tEnd[i] = lens[i];
-        tStart[j] = 0;
-        if (diverging && Math.abs(theta) > 1e-9) bulge[i] = Math.tan(theta / 4);
-        return true;
-      }
+  const nrm = (i: number) => pt(-dirs[i].y * d, dirs[i].x * d);
+  // Elements in order: line(edge i), then the arc at the corner pts[i+1] when the path goes around it
+  const srcLen: number[] = [];
+  for (let i = 0; i < n; i++) {
+    const ni = nrm(i);
+    els.push({ kind: 'line', p: pt(pts[i].x + ni.x, pts[i].y + ni.y), u: dirs[i], len: lens[i], s: 0, e: lens[i] });
+    srcLen.push(lens[i]);
+    const j = (i + 1) % n;
+    const nj = nrm(j);
+    const theta = Math.atan2(ni.x * nj.y - ni.y * nj.x, ni.x * nj.x + ni.y * nj.y);
+    // Diverging: the next offset line starts ahead of where this one ends → the cutter swings around the corner
+    const gap = (pts[j].x + nj.x - (pts[j].x + ni.x)) * dirs[i].x + (pts[j].y + nj.y - (pts[j].y + ni.y)) * dirs[i].y;
+    if (gap > R * 1e-9 && Math.abs(theta) > 1e-9) {
+      els.push({ kind: 'arc', c: pts[j], a0: Math.atan2(ni.y, ni.x), dir: Math.sign(theta), sweep: Math.abs(theta), s: 0, e: Math.abs(theta) });
+      srcLen.push(0);
     }
-    const den = dirs[i].x * dirs[j].y - dirs[i].y * dirs[j].x;
-    if (Math.abs(den) < 1e-12) return false;
-    const wx = starts[j].x - starts[i].x;
-    const wy = starts[j].y - starts[i].y;
-    tEnd[i] = (wx * dirs[j].y - wy * dirs[j].x) / den;
-    tStart[j] = (wx * dirs[i].y - wy * dirs[i].x) / den;
+  }
+  const m = els.length;
+  const at = (el: El, t: number): Point2D =>
+    el.kind === 'line'
+      ? pt(el.p.x + el.u.x * t, el.p.y + el.u.y * t)
+      : pt(el.c.x + R * Math.cos(el.a0 + el.dir * t), el.c.y + R * Math.sin(el.a0 + el.dir * t));
+  const paramOf = (el: El, q: Point2D): number => {
+    if (el.kind === 'line') return (q.x - el.p.x) * el.u.x + (q.y - el.p.y) * el.u.y;
+    let a = el.dir * (Math.atan2(q.y - el.c.y, q.x - el.c.x) - el.a0) - el.sweep / 2;
+    a = Math.atan2(Math.sin(a), Math.cos(a)); // wrap to (−π, π] about the arc middle
+    return a + el.sweep / 2;
+  };
+  const extent = (el: El) => (el.kind === 'line' ? el.e - el.s : (el.e - el.s) * R);
+  const intersections = (a: El, b: El): Point2D[] => {
+    if (a.kind === 'line' && b.kind === 'line') {
+      const den = a.u.x * b.u.y - a.u.y * b.u.x;
+      if (Math.abs(den) < 1e-12) return [];
+      const t = ((b.p.x - a.p.x) * b.u.y - (b.p.y - a.p.y) * b.u.x) / den;
+      return [at(a, t)];
+    }
+    if (a.kind === 'arc' && b.kind === 'arc') {
+      const dx = b.c.x - a.c.x, dy = b.c.y - a.c.y;
+      const dd = Math.hypot(dx, dy);
+      if (dd < 1e-12 || dd > 2 * R) return [];
+      const h = Math.sqrt(Math.max(0, R * R - (dd / 2) * (dd / 2)));
+      const mx = a.c.x + dx / 2, my = a.c.y + dy / 2;
+      return [pt(mx - (dy / dd) * h, my + (dx / dd) * h), pt(mx + (dy / dd) * h, my - (dx / dd) * h)];
+    }
+    const ln = (a.kind === 'line' ? a : b) as Extract<El, { kind: 'line' }>;
+    const ar = (a.kind === 'arc' ? a : b) as Extract<El, { kind: 'arc' }>;
+    const t0 = (ar.c.x - ln.p.x) * ln.u.x + (ar.c.y - ln.p.y) * ln.u.y;
+    const foot = at(ln, t0);
+    const off = Math.hypot(foot.x - ar.c.x, foot.y - ar.c.y);
+    if (off > R) return [];
+    const h = Math.sqrt(Math.max(0, R * R - off * off));
+    return [at(ln, t0 - h), at(ln, t0 + h)];
+  };
+  const prev = Array.from({ length: m }, (_, i) => (i - 1 + m) % m);
+  const next = Array.from({ length: m }, (_, i) => (i + 1) % m);
+  const alive = new Array<boolean>(m).fill(true);
+  const eps = R * 1e-9 + 1e-12;
+  // Initial joins: arcs meet their lines exactly; two lines meet at their intersection (a corner the path goes into)
+  const joinLL = (i: number): boolean => {
+    const a = els[i], b = els[next[i]];
+    const hits = intersections(a, b);
+    if (hits.length === 0) return false;
+    a.e = paramOf(a, hits[0]);
+    b.s = paramOf(b, hits[0]);
     return true;
   };
-  for (let i = 0; i < n; i++) if (!join(i)) return null;
-  let active = n;
+  for (let i = 0; i < m; i++) {
+    const a = els[i], b = els[next[i]];
+    if (a.kind === 'line' && b.kind === 'line') {
+      // a straight continuation (no turn) keeps the nominal ends
+      if (Math.abs(a.u.x * b.u.y - a.u.y * b.u.x) < 1e-12 && a.u.x * b.u.x + a.u.y * b.u.y > 0) continue;
+      if (!joinLL(i)) return null;
+    }
+  }
+  // Re-join two elements after the ones between them were dropped: the first point where `a` meets `b`
+  const rejoin = (i: number, droppedMid: Point2D): boolean => {
+    const a = els[i], b = els[next[i]];
+    const hits = intersections(a, b);
+    if (hits.length === 0) return false;
+    let best: Point2D | null = null;
+    let bestT = Infinity;
+    for (const h of hits) {
+      const ta = paramOf(a, h), tb = paramOf(b, h);
+      if (ta >= a.s - eps && tb <= b.e + eps && ta < bestT) {
+        bestT = ta;
+        best = h;
+      }
+    }
+    if (!best) {
+      // none keeps both alive: take the one nearest the dropped piece and let the loop drop further
+      best = hits.reduce((p, q) => (dist(q, droppedMid) < dist(p, droppedMid) ? q : p));
+    }
+    a.e = paramOf(a, best);
+    b.s = paramOf(b, best);
+    return true;
+  };
+  let active = m;
   let dropped = 0;
-  for (;;) {
+  for (let guard = 0; guard < 4 * m + 8; guard++) {
     let worst = -1;
     let worstLen = -eps;
-    for (let i = 0; i < n; i++) {
+    for (let i = 0; i < m; i++) {
       if (!alive[i]) continue;
-      const len = tEnd[i] - tStart[i];
-      if (len < worstLen) {
-        worstLen = len;
+      const ext = extent(els[i]);
+      if (ext < worstLen) {
+        worstLen = ext;
         worst = i;
       }
     }
     if (worst < 0) break;
     if (active <= 3) return null;
+    const mid = at(els[worst], (els[worst].s + els[worst].e) / 2);
     alive[worst] = false;
     active--;
-    dropped++;
+    if (els[worst].kind === 'line') dropped++;
     const p = prev[worst];
     const q = next[worst];
     next[p] = q;
     prev[q] = p;
-    if (!join(p)) return null;
+    if (!rejoin(p, mid)) return null;
   }
+  if (els.some((el, i) => alive[i] && extent(el) < -eps)) return null;
   // Longest run of consecutive dropped source edges (by source length): a long one means a whole feature is skipped
   let maxDroppedRun = 0;
-  if (dropped > 0) {
-    const first = alive.indexOf(true);
-    let run = 0;
-    for (let k = 1; k <= n; k++) {
-      const i = (first + k) % n;
-      if (alive[i]) run = 0;
-      else {
-        run += lens[i];
-        if (run > maxDroppedRun) maxDroppedRun = run;
-      }
+  const first = alive.indexOf(true);
+  if (first < 0) return null;
+  let run = 0;
+  for (let k = 1; k <= m; k++) {
+    const i = (first + k) % m;
+    if (alive[i]) run = 0;
+    else {
+      run += srcLen[i];
+      if (run > maxDroppedRun) maxDroppedRun = run;
     }
   }
   const out: PolylineVertex[] = [];
-  const first = alive.indexOf(true);
   let i = first;
   do {
-    const s = pt(starts[i].x + dirs[i].x * tStart[i], starts[i].y + dirs[i].y * tStart[i]);
-    out.push({ x: s.x, y: s.y });
-    if (bulge[i] !== 0) {
-      out.push({ x: starts[i].x + dirs[i].x * tEnd[i], y: starts[i].y + dirs[i].y * tEnd[i], bulge: bulge[i] });
+    const el = els[i];
+    const s = at(el, el.s);
+    if (el.kind === 'arc') {
+      const sw = el.e - el.s;
+      if (sw * R > 1e-9) out.push({ x: s.x, y: s.y, bulge: Math.tan((el.dir * sw) / 4) });
+    } else if (el.e - el.s > 1e-9) {
+      out.push({ x: s.x, y: s.y });
     }
     i = next[i];
   } while (i !== first);
-  return { vertices: out, maxDroppedRun, dropped };
+  return out.length >= 2 ? { vertices: out, maxDroppedRun, dropped } : null;
 }
 
 /** Chord ring of a bulged closed path with arcs split every ≤4° (chords then dip < 0.07 % of the radius). */
@@ -694,6 +795,22 @@ function sampleToolpathRing(vertices: readonly PolylineVertex[]): Point2D[] {
     }
   }
   return dedupeRing(out, 1e-9);
+}
+
+/** True when some segment of closed ring `a` comes closer than `limit` to some segment of closed ring `b`. */
+function ringsCloserThan(a: readonly Point2D[], b: readonly Point2D[], limit: number): boolean {
+  for (let i = 0; i < a.length; i++) {
+    const a1 = a[i], a2 = a[(i + 1) % a.length];
+    const minX = Math.min(a1.x, a2.x) - limit, maxX = Math.max(a1.x, a2.x) + limit;
+    const minY = Math.min(a1.y, a2.y) - limit, maxY = Math.max(a1.y, a2.y) + limit;
+    for (let j = 0; j < b.length; j++) {
+      const b1 = b[j], b2 = b[(j + 1) % b.length];
+      if (Math.max(b1.x, b2.x) < minX || Math.min(b1.x, b2.x) > maxX || Math.max(b1.y, b2.y) < minY || Math.min(b1.y, b2.y) > maxY) continue;
+      if (segmentsIntersectInclusive(a1, a2, b1, b2)) return true;
+      if (Math.min(distPointToSegment(a1, b1, b2), distPointToSegment(a2, b1, b2), distPointToSegment(b1, a1, a2), distPointToSegment(b2, a1, a2)) < limit) return true;
+    }
+  }
+  return false;
 }
 
 /** True when every segment of `path` stays at least `minDist` from every segment of `ring`. */
@@ -1920,6 +2037,17 @@ export function exportDocumentToGcode(
               }
             }
           }
+          // 3. Cutter compensation: the bit plunges at the lead point with comp OFF (and returns there on G40), so the
+          //    whole cutter (radius = bit / 2) must clear this outline and every other one there — no plunge gouge.
+          if (safe && pathMinCompLead > 0 && toolDia) {
+            const clr = toolDia / 2 - 1e-4;
+            const tooClose = (ring: readonly Point2D[], closed: boolean) => {
+              const k = closed ? ring.length : ring.length - 1;
+              for (let ei = 0; ei < k; ei++) if (distPointToSegment(cand, ring[ei], ring[(ei + 1) % ring.length]) < clr) return true;
+              return false;
+            };
+            if (tooClose(path.pts, path.closed) || qAllPaths.some((qo) => qo.ref !== path && tooClose(qo.ref.pts, qo.ref.closed))) safe = false;
+          }
           if (safe) {
             leadPt = cand;
             hasLeadMove = true;
@@ -2066,9 +2194,43 @@ export function exportDocumentToGcode(
         passCount: 0,
         skippedCount,
         error: `${effectiveCutterComp} radius compensation cannot be applied to profile #${bad.pIdx + 1} (${
-          !(toolDia && toolDia > 0) ? 'the tool diameter is unknown' : 'no room for a lead-in of at least the tool radius — a neighbouring outline is too close'
+          !(toolDia && toolDia > 0) ? 'the tool diameter is unknown' : 'no room for a lead-in longer than the tool diameter whose plunge point clears every outline by the tool radius (a small hole or a neighbouring outline is too close)'
         }); it would be cut on the line and come out the wrong size. Set Radius compensation to None and use step 3 kerf toolpaths instead.`,
       };
+    }
+    // The controller runs the bit centre half a bit outside every outline (on its waste side): two outlines that
+    // share the same waste area (parts side by side, an island and its hole) closer than the bit diameter would be
+    // cut into by each other's cutter. Same rule as the kerf toolpath interference check.
+    if (toolDia && toolDia > 0) {
+      const closed = planned.filter((pl) => pl.path.closed).map((pl) => pl.path);
+      const parentOf = new Map<typeof closed[number], typeof closed[number] | null>();
+      for (const c of closed) {
+        let best: typeof closed[number] | null = null;
+        for (const o of closed) {
+          if (o === c || o.area <= c.area + 1e-9) continue;
+          if ((!best || o.area < best.area) && ringStrictlyInside(c.pts, o.pts)) best = o;
+        }
+        parentOf.set(c, best);
+      }
+      const wasteOf = (c: typeof closed[number]) => (c.isOuter ? parentOf.get(c) ?? null : c);
+      const reach = toolDia * (1 - 1e-3);
+      const boxes = closed.map((c) => bboxFromPoints(c.pts));
+      for (let a = 0; a < closed.length; a++) {
+        for (let b = a + 1; b < closed.length; b++) {
+          if (wasteOf(closed[a]) !== wasteOf(closed[b])) continue;
+          const A = boxes[a], B = boxes[b];
+          if (A.maxX + reach < B.minX || B.maxX + reach < A.minX || A.maxY + reach < B.minY || B.maxY + reach < A.minY) continue;
+          if (ringsCloserThan(closed[a].pts, closed[b].pts, reach)) {
+            return {
+              gcode: '',
+              pathCount: 0,
+              passCount: 0,
+              skippedCount,
+              error: `${effectiveCutterComp}: profiles #${paths.indexOf(closed[a]) + 1} and #${paths.indexOf(closed[b]) + 1} are closer than the Ø${fmt(toolDia)} ${outUnits} bit, so the compensated cutter would cut into the neighbouring part. Move them apart (at least the bit diameter), or use step 3 kerf toolpaths (the Studio shows the clash).`,
+            };
+          }
+        }
+      }
     }
   }
 
@@ -2076,7 +2238,7 @@ export function exportDocumentToGcode(
   // runs so close to a raised holding tab that its cutter eats the bridge — with a known bit: centre lines closer
   // than the bit diameter over the bridge part of the span (the ends of the span are cut by the ramps anyway);
   // without one: coincident / duplicate contours cutting away each other's tabs.
-  if (tabCount > 0 && planned.length > 1) {
+  if (tabCount > 0 && (planned.length > 1 || (drillCycle !== 'none' && drillHoles.length > 0))) {
     const reach = toolDia ? toolDia * (1 - 1e-3) : 1e-4;
     const trim = toolDia ? toolDia / 2 : 0;
     const pathBoxes = planned.map((pl) => bboxFromPoints(pl.path.pts));
@@ -2129,6 +2291,20 @@ export function exportDocumentToGcode(
     for (let i = 0; i < planned.length; i++) {
       const tabsI = pathSegs[i].tabSegs;
       if (tabsI.length === 0) continue;
+      // A full-depth drill plunge (bit-size hole) on or next to a tab bridge cuts it through as well
+      if (drillCycle !== 'none') {
+        for (const h of drillHoles) {
+          if (tabsI.some(([ta, tb]) => distPointToSegment(h, ta, tb) < reach)) {
+            return {
+              gcode: '',
+              pathCount: 0,
+              passCount: 0,
+              skippedCount,
+              error: `Holding tabs on outer profile #${i + 1} would be drilled through by the drill hole at X${fmt(h.x)} Y${fmt(h.y)}. Move the drill point away from the part edge, or set Holding Tabs to 0.`,
+            };
+          }
+        }
+      }
       const bi = pathBoxes[i];
       for (let j = 0; j < planned.length; j++) {
         if (i === j) continue;
@@ -2237,7 +2413,7 @@ export function exportDocumentToGcode(
         ? 'open path has no closed side orientation'
         : !(toolDia && toolDia > 0)
           ? 'tool diameter is unknown'
-          : 'could not place safe lead-in >= tool radius';
+          : 'could not place safe lead-in > tool diameter';
       lines.push(comment(`WARNING: ${effectiveCutterComp} skipped for Path ${pIdx + 1} (${reason}) to prevent controller alarm`));
     }
     for (let passIdx = 0; passIdx < passes.length; passIdx++) {

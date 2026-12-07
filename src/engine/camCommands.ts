@@ -505,7 +505,7 @@ function handleDogboneInput(state: ActiveCommandState, raw: string, up: string, 
   if (up === 'CONCAVE') return withMode(curStyle, 'concave');
   if (up === 'ALL') return withMode(curStyle, 'all');
   const dia = Number(raw.trim().replace(',', '.'));
-  if (!(dia > 0)) return { nextState: state, logs: [`DOGBONE: Enter a positive router bit diameter (${u}).`] };
+  if (!Number.isFinite(dia) || !(dia > 0)) return { nextState: state, logs: [`DOGBONE: Enter a positive router bit diameter (${u}).`] };
   const idSet = new Set(ids);
   const holeIds = new Set(curCorner === 'auto' ? ids.filter((id) => {
     const e = doc.entities.find((x) => x.id === id);
@@ -578,7 +578,7 @@ function startKerfComp(doc: CadDocument, rawSelectedIds: ReadonlySet<string>): C
 
 function handleKerfCompInput(state: ActiveCommandState, raw: string, doc: CadDocument): CommandActionResult {
   const val = Number(raw.trim().replace(',', '.'));
-  if (!(val > 0)) return { nextState: state, logs: ['KERFCOMP: Enter a positive kerf width (or pick a preset).'] };
+  if (!Number.isFinite(val) || !(val > 0)) return { nextState: state, logs: ['KERFCOMP: Enter a positive kerf width (or pick a preset).'] };
   const scopeIds = scopeOf(state);
   // Compute ONCE and commit those exact created entities so `selection` matches committed IDs 100%!
   const plan = planKerfToolpaths(doc, scopeIds, val);
@@ -603,7 +603,7 @@ function handleKerfCompInput(state: ActiveCommandState, raw: string, doc: CadDoc
         ? `KERFCOMP: Nothing offset — ${plural(res.collapsedIds.length, 'outline')} narrower than a ${val} ${doc.settings.units} cutter; removed ${plural(plan.replacedKerfIds.length, 'earlier kerf path')} so they cannot be cut by mistake. Use a smaller cutter (or drill holes that are exactly the bit size).`
         : `KERFCOMP (${val} ${doc.settings.units}): ${plural(res.outerCompensated, 'outer outline')} +${val / 2} and ${plural(res.innerCompensated, 'hole')} −${val / 2} on layer ${CAM_KERF_LAYER}${
         plan.replacedKerfIds.length > 0 ? ` (replaced ${plural(plan.replacedKerfIds.length, 'earlier kerf path')})` : ''
-      }${plan.exactFitIds.length > 0 ? `; ${plural(plan.exactFitIds.length, 'outline')} with a slot, notch or hole exactly the cutter width cut as an exact fit (0.01 % clearance)` : ''}${res.collapsedIds.length > 0 ? `; ${plural(res.collapsedIds.length, 'outline')} narrower than the cutter got no toolpath (use a smaller cutter for them)` : ''}${res.roundedIds.length > 0 ? `; ${plural(res.roundedIds.length, 'outline')} with a curve or corner tighter than the cutter: it comes out at the cutter radius (DOGBONE for square inside corners)` : ''}. CNC / CAM Studio cuts these paths instead of the outlines.`,
+      }${plan.exactFitIds.length > 0 ? `; ${plural(plan.exactFitIds.length, 'outline')} with a slot, notch or hole exactly the cutter width cut as an exact fit (0.01 % clearance)` : ''}${res.collapsedIds.length > 0 ? `; ${plural(res.collapsedIds.length, 'outline')} narrower than the cutter got no toolpath (use a smaller cutter for them)` : ''}${res.roundedIds.length > 0 ? `; ${plural(res.roundedIds.length, 'outline')} with an inside corner, step or curve the cutter cannot follow exactly: it comes out at the cutter radius (DOGBONE for square inside corners)` : ''}. CNC / CAM Studio cuts these paths instead of the outlines.`,
     ],
   };
 }
