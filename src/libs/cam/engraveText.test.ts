@@ -685,6 +685,23 @@ describe('engrave apply + DXF output', () => {
     expect(minD).toBeGreaterThanOrEqual(2 - 1e-6);
   });
 
+  it('finds narrow strips on the right edge and next to a wider (too short) pocket', () => {
+    const right = plateDoc(rect(260, 40));
+    right.entities.push({ ...base, id: 'slot', type: 'polyline', closed: true, vertices: [{ x: 1, y: 1 }, { x: 245, y: 1 }, { x: 245, y: 39 }, { x: 1, y: 39 }] } as CadEntity);
+    const prof = P({ textHeightMm: 12, minTextHeightMm: 12, marginMm: 1, rotation: 0 });
+    const r = planEngraving(right, { fileName: 'H.dxf', index: 1 }, prof);
+    expect(r.fits).toBe(true);
+    expect(r.center.x).toBeGreaterThan(250);
+    // 200×200 plate: a 45×45 pocket (too short for the label) and a 14 mm wide, 180 mm long strip where it fits.
+    const doc = plateDoc(rect(200, 200));
+    const box = (id: string, x0: number, y0: number, x1: number, y1: number) =>
+      ({ ...base, id, type: 'polyline', closed: true, vertices: [{ x: x0, y: y0 }, { x: x1, y: y0 }, { x: x1, y: y1 }, { x: x0, y: y1 }] }) as CadEntity;
+    // Material left: pocket x 150..195,y 150..195 region and a strip y 5..19 along the bottom; the rest is cut away.
+    doc.entities.push(box('a', 5, 19, 150, 195), box('b', 150, 19, 195, 150), box('c', 195.5, 5, 199, 199));
+    const plan = planEngraving(doc, { fileName: 'X.dxf', index: 1, textOverride: 'LONG-LABEL-60' }, P({ textHeightMm: 5, minTextHeightMm: 5, marginMm: 2, rotation: 0 }));
+    expect(plan.fits).toBe(true);
+  });
+
   it('replaces exploded text but keeps a bend line next to it', () => {
     const prof = P({ output: 'polylines' });
     const doc = plateDoc(rect(200, 100));

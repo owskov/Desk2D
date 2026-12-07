@@ -1070,8 +1070,7 @@ function buildRegion(
   };
   for (const e of visible) {
     if (e.type !== 'insert' || isEngraveEntity(e, profile.layer)) continue;
-    const a = entityAnchor(e, doc);
-    if (best && a && !pointInRing(a.x, a.y, best.outerPolygon)) continue;
+    // Any insert in the drawing (its bbox centre can lie outside a concave part, so no position filter).
     if (blockHasEngraveCut((e as { blockName: string }).blockName, 0)) layerConflict = true;
   }
   if (engr.some((e) => !replaceable.has(e.id))) {
@@ -1275,8 +1274,8 @@ interface Candidate {
   score: number;
 }
 
-// Ridge points of the material (local maxima of point clearance), climbed from the 12 most open seeds of a coarse
-// grid. Cached per region: the shrink loop asks again at every height.
+// Ridge points of the material (local maxima of point clearance), climbed from the local maxima of a cell-centre
+// grid (at most 48). Cached per region: the shrink loop asks again at every height.
 const peaksCache = new WeakMap<Region, Array<{ x: number; y: number }>>();
 function climbPeaks(region: Region): Array<{ x: number; y: number }> {
   const hit = peaksCache.get(region);
@@ -1285,20 +1284,35 @@ function climbPeaks(region: Region): Array<{ x: number; y: number }> {
   const W = maxX - minX;
   const H = maxY - minY;
   const pointClr = (x: number, y: number) => (insideMaterial(region, x, y) ? blockClearance(region, x, y, 0, 0, 0, -Infinity) : -Infinity);
-  const M = 10;
+  // Cell-centre samples (never on the outline, where point-in-ring is ambiguous) and every local maximum of the
+  // grid as a seed, so each separate pocket/strip is climbed — not 12 seeds all in the widest pocket.
+  const M = 18;
+  const grid: number[][] = [];
+  for (let i = 0; i < M; i++) {
+    grid.push([]);
+    for (let j = 0; j < M; j++) grid[i].push(pointClr(minX + (W * (i + 0.5)) / M, minY + (H * (j + 0.5)) / M));
+  }
   const seeds: Array<{ x: number; y: number; c: number }> = [];
-  for (let i = 0; i <= M; i++) {
-    for (let j = 0; j <= M; j++) {
-      const x = minX + (W * i) / M;
-      const y = minY + (H * j) / M;
-      const c = pointClr(x, y);
-      if (Number.isFinite(c)) seeds.push({ x, y, c });
+  for (let i = 0; i < M; i++) {
+    for (let j = 0; j < M; j++) {
+      const c = grid[i][j];
+      if (!Number.isFinite(c)) continue;
+      let peak = true;
+      for (let di = -1; di <= 1 && peak; di++) {
+        for (let dj = -1; dj <= 1; dj++) {
+          if ((di || dj) && grid[i + di]?.[j + dj] !== undefined && grid[i + di][j + dj] > c) {
+            peak = false;
+            break;
+          }
+        }
+      }
+      if (peak) seeds.push({ x: minX + (W * (i + 0.5)) / M, y: minY + (H * (j + 0.5)) / M, c });
     }
   }
-  seeds.sort((p, q) => q.c - p.c);
+  seeds.sort((p, q) => q.c - p.c); // bounded below: a long ridge can yield many equal peaks
   const out: Array<{ x: number; y: number }> = [];
   const seen = new Set<string>();
-  for (const sd of seeds.slice(0, 12)) {
+  for (const sd of seeds.slice(0, 48)) {
     let { x, y, c } = sd;
     let st = Math.max(W, H) / M / 2;
     for (let iter = 0; iter < 8; iter++, st /= 2) {
