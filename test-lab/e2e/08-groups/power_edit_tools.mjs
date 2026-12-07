@@ -620,7 +620,6 @@ export default {
         await cli('-LAYER', 'M', 'SPLINE_REF', '');
         await cli('SPLINE', '0,165', '30,185', '60,165', '');
         await cli('LAYLCK');
-        await page.locator('.layer-dropdown').selectOption('0');
         const doc = await getActiveDoc(page);
         const spline = doc.entities.find((e) => e.type === 'spline' && e.layer === 'SPLINE_REF');
         assert(spline && doc.layers.some((l) => l.name === 'SPLINE_REF' && l.locked), 'locked spline fixture');
