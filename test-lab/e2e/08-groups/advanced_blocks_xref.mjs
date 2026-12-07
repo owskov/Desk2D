@@ -474,6 +474,8 @@ export default {
         await submitCli(page, '');
         await page.locator('button', { hasText: /^Save Block \(BSAVE\)$/ }).first().click();
         await waitRaf(page);
+        assert(await page.evaluate(() => window.__DESK2D_TEST__.getOverlayState().selectionBox) === null,
+          'Clicking Save Block must not start a canvas selection box');
         let doc = await getActiveDoc(page);
         assert(doc.blocks.SKRIVEBORD.entities.length === before + 1, `BSAVE must add the line to the block (${before} → ${doc.blocks.SKRIVEBORD.entities.length})`);
         const savedField = doc.blocks.SKRIVEBORD.attDefs.find((a) => a.tag === 'PLADS');

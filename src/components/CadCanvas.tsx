@@ -2179,7 +2179,12 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
         }`}
       >
         {activeBeditBlock && (
-          <div className="canvas-command-banner paper-banner" style={{ borderColor: '#22c55e' }}>
+          <div
+            className="canvas-command-banner paper-banner"
+            style={{ borderColor: '#22c55e' }}
+            onMouseDown={(e) => e.stopPropagation()}
+            onMouseUp={(e) => e.stopPropagation()}
+          >
             <span className="cmd-badge" style={{ background: '#22c55e' }}>BEDIT</span>
             <span>Editing "{activeBeditBlock}"{blockEditorFields?.size ? ' · Select a field and move its grip' : ''}</span>
             {beditCloseConfirm ? (
