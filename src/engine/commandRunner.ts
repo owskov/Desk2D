@@ -208,6 +208,8 @@ export interface ActiveCommandState {
   pendingText?: string;
   /** Deferred block definition for live PLACEBLOCK ghost preview (registered atomically on first stamp!) */
   pendingBlockDef?: BlockDefinition;
+  /** PLACEBLOCK started from the Symbol Library palette: when it ends nothing stays selected (the next smart tool starts verb-first). */
+  fromSymbolLibrary?: boolean;
   /** Payload for Block Editor / Attributes / XREF canvas flows (blockXrefCommands.ts). */
   blockXref?: BlockXrefPayload;
   /** PLACEENTITIES: prepared annotation entities that follow the cursor as a ghost until clicked.
@@ -5283,8 +5285,9 @@ function handleCommandInputInner(
     if (!trimmed || upper === 'DONE' || upper === 'D') {
       return {
         nextState: null,
-        // Leave nothing selected so the next tool (e.g. WALLOPENING) starts verb-first, not on the last stamp
-        selection: new Set<string>(),
+        // Symbol Library stamping: leave nothing selected so the next tool (e.g. WALLOPENING) starts verb-first,
+        // not on the last stamp. A plain Insert Block keeps the last copy selected (ATTDEF/Properties use it).
+        ...(state.fromSymbolLibrary ? { selection: new Set<string>() } : {}),
         logs: [state.step > 0 ? `PLACEBLOCK: Finished placing ${state.step} "${blockName}" instance(s).` : 'PLACEBLOCK: Cancelled.'],
       };
     }

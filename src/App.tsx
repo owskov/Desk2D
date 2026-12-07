@@ -1756,11 +1756,11 @@ export const App: React.FC = () => {
       setPlacingSymbol({ key: blockKey, label: displayName, sourceName: block.name });
       if (cur?.name === 'PLACEBLOCK') {
         // Palette stays open: switch symbol without leaving placement (rotation/flip carry over)
-        setActiveCommand(switchPlaceBlockSymbol(cur, blockKey, scale, pendingDef));
+        setActiveCommand({ ...switchPlaceBlockSymbol(cur, blockKey, scale, pendingDef), fromSymbolLibrary: true });
         appendLogs([`SYMBOLS: Now placing "${displayName}" — keep clicking on the canvas (R rotate 90° · F flip · Esc/Enter done).`]);
         return;
       }
-      setActiveCommand(createPlaceBlockCommandState(blockKey, scale, scale, rotDeg, pendingDef));
+      setActiveCommand({ ...createPlaceBlockCommandState(blockKey, scale, scale, rotDeg, pendingDef), fromSymbolLibrary: true });
       appendLogs([`SYMBOLS: Click on the canvas to place "${displayName}" (live preview & OSNAP · R rotate 90° · F flip · Esc/Enter done).`]);
     },
     [doc.activeSpace, doc.activeTraceId, doc.blocks, currentTab.beditSession, appendLogs],
@@ -4482,7 +4482,7 @@ export const App: React.FC = () => {
         appendLogs([`*Cancel transparent ${activeCommand.name}* — Resuming ${resumed.name}: ${resumed.prompt}`]);
       } else {
         setActiveCommand(null);
-        if (activeCommand.name === 'PLACEBLOCK') setSelectedIds(new Set());
+        if (activeCommand.name === 'PLACEBLOCK' && activeCommand.fromSymbolLibrary) setSelectedIds(new Set());
         const back = sheetCommandCancelResult(activeCommand);
         if (back) commitDocChange(back.docPatch, false);
         appendLogs(

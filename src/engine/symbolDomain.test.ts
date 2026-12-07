@@ -205,15 +205,20 @@ describe('Symbol library & smart domain tools', () => {
     expect(nf.nextState?.name).toBe('WALLOPENING');
   });
 
-  it('finishing PLACEBLOCK clears the selection (the last stamp is not handed to the next tool)', () => {
+  it('finishing Symbol Library stamping clears the selection; a plain Insert Block keeps the last copy selected', () => {
     const doc = createBlankDocument('P', 'mm');
     const lamp = sym('ELEC-LAMP-PILOT');
-    const st = createPlaceBlockCommandState(lamp.block.name, 1, 1, 0, lamp.block);
+    const st = { ...createPlaceBlockCommandState(lamp.block.name, 1, 1, 0, lamp.block), fromSymbolLibrary: true };
     const r1 = handleCommandPoint(st, { x: 0, y: 0 }, doc, 2);
     expect(r1.selection?.size).toBe(1);
     const done = handleCommandInput(r1.nextState!, '', r1.docPatch!(doc), null, 2);
     expect(done.nextState).toBeNull();
     expect(done.selection?.size).toBe(0);
+    // Insert Block -> Place on Canvas: the placed copy stays selected for ATTDEF / Properties
+    const plain = handleCommandPoint(createPlaceBlockCommandState(lamp.block.name, 1, 1, 0, lamp.block), { x: 0, y: 0 }, doc, 2);
+    const plainDone = handleCommandInput(plain.nextState!, '', plain.docPatch!(doc), null, 2);
+    expect(plainDone.nextState).toBeNull();
+    expect(plainDone.selection).toBeUndefined();
   });
 
   it('wire numbers stay unique after deleting a wire and drawing a new one', () => {
