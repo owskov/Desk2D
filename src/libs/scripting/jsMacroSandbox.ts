@@ -181,8 +181,11 @@ export const JS_MACRO_MAX_MESSAGE_CHARS = 6_000_000;
 const PRELUDE = String.raw`"use strict";
 const __desk2dMacro = (() => {
   const G = globalThis;
-  const rawPost = G.postMessage.bind(G);
-  const listen = G.addEventListener.bind(G);
+  // Take postMessage/addEventListener from the worker's PROTOTYPE (where browsers define them), never from G
+  // itself: a hoisted "function postMessage() {}" in user code becomes an own property of G and must not be used.
+  const GP = G.__proto__;
+  const rawPost = (GP && typeof GP.postMessage === 'function' ? GP.postMessage : G.postMessage).bind(G);
+  const listen = (GP && typeof GP.addEventListener === 'function' ? GP.addEventListener : G.addEventListener).bind(G);
   // Nothing before the strip below may CALL a replaceable global: user code could hoist e.g.
   // "function Set() {…}" above the prelude and would then run with the unstripped scope.
   // Only syntax-level intrinsics (literals, typeof, property reads) are used until stripping is done.
@@ -258,7 +261,7 @@ const __desk2dMacro = (() => {
   // this prelude, so the whole script must stop here before it can touch a capability that survived stripping.
   if (leaked.length) {
     post({ type: 'error', name: 'SecurityError', message: 'Sandbox could not isolate these globals: ' + leaked.join(', ') + '. Macro not run.', logs: [] });
-    throw new Error('Desk2D sandbox isolation failed; macro not run.');
+    throw 'Desk2D sandbox isolation failed; macro not run.'; // a primitive: no user-replaceable constructor runs
   }
 
   const MAX_LOGS = 500, MAX_LOG_CHARS = 64000, MAX_OPS = 20000, MAX_PTS = 20000, MAX_IDS = 20000;

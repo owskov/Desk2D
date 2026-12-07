@@ -486,3 +486,16 @@ describe('council round 4 — live layers and nested work', () => {
     expect(applyMacroOps(doc, moves).error).toMatch(/too much geometry/);
   });
 });
+
+describe('council round 4 — hoisted postMessage', () => {
+  it('a hoisted postMessage never becomes the prelude sender (even while failing closed)', async () => {
+    const { doc } = docWithHoles();
+    let touched = false;
+    const code = '});\nfunction postMessage(m) { return secretStore; }\n(function () {\n';
+    const run = await runInFakeWorker(code, doc, [], (proto) => {
+      Object.defineProperty(proto, 'secretStore', { get: () => { touched = true; return {}; }, configurable: false });
+    });
+    expect(touched).toBe(false);
+    expect(String(run.messages[0]?.message)).toMatch(/could not isolate/);
+  });
+});

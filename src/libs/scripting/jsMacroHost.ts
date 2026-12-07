@@ -20,6 +20,20 @@ export interface RunJsMacroOptions extends JsPluginOptions {
 /** The sandbox frame script (public/js-macro-frame.js). */
 export const JS_MACRO_FRAME_FILE = 'js-macro-frame.js';
 
+// The isolated (opaque-origin) frame cannot use the app's offline cache, so the web version needs a connection.
+const OFFLINE_MESSAGE =
+  'JavaScript macros need a connection in the browser version: their isolated sandbox cannot use the offline cache. You are offline — LISP and .scr scripts still work.';
+
+/** Desktop builds serve the app from the machine itself, so being offline does not matter there. */
+function isLocalAppUrl(url: string): boolean {
+  try {
+    const u = new URL(url);
+    return u.protocol === 'tauri:' || u.hostname === 'tauri.localhost' || u.hostname === 'localhost' || u.hostname === '127.0.0.1' || u.hostname === '[::1]';
+  } catch {
+    return false;
+  }
+}
+
 /** How long the sandbox frame may take to start before we report that it is blocked. */
 const FRAME_READY_TIMEOUT_MS = 5000;
 
@@ -103,6 +117,11 @@ export function runJsMacro(code: string, doc: CadDocument, opts: RunJsMacroOptio
     );
   }
 
+  // Known offline up front: say so at once instead of after the 5 s start timeout.
+  if (typeof navigator !== 'undefined' && navigator.onLine === false && !isLocalAppUrl(frameUrl)) {
+    return Promise.resolve(fail(OFFLINE_MESSAGE));
+  }
+
   return new Promise<JsPluginResult>((resolve) => {
     let settled = false;
     let started = false;
@@ -145,8 +164,7 @@ export function runJsMacro(code: string, doc: CadDocument, opts: RunJsMacroOptio
         finish(() =>
           fail(
             typeof navigator !== 'undefined' && navigator.onLine === false
-              ? // The isolated (opaque-origin) frame cannot use the app's offline cache, so the web version needs a connection.
-                'JavaScript macros need a connection in the browser version: their isolated sandbox cannot use the offline cache. You are offline — LISP and .scr scripts still work.'
+              ? OFFLINE_MESSAGE
               : 'Could not start the JavaScript sandbox: its file (js-macro-frame.js) did not load — the server or this app’s security settings blocked it. LISP and .scr scripts still work.',
           ),
         ),

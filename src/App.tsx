@@ -995,7 +995,8 @@ export const App: React.FC = () => {
     setTabs((prev) =>
       prev.map((t) => {
         const startup = loaded.get(t.tabId);
-        if (!startup || Object.keys(startup.commands).length === 0) return t;
+        // Also files with only helper (defun …) functions and no c: commands.
+        if (!startup || (Object.keys(startup.commands).length === 0 && startup.env.size === 0)) return t;
         const env = new Map(startup.env);
         t.lispEnv.forEach((v, k) => env.set(k, v)); // what the user defined in this session wins
         return { ...t, lispCommands: { ...startup.commands, ...t.lispCommands }, lispEnv: env };
@@ -3894,14 +3895,7 @@ export const App: React.FC = () => {
       const registeredLisp = fromCli ? (lookupLisp(lispCmdKey) ?? (aliasTarget ? lookupLisp(aliasTarget) : undefined)) : undefined;
       if (registeredLisp) {
         clearRibbonHighlight();
-        if (doc.activeSpace !== 'model' && !currentTab.beditSession) {
-          const layoutName = doc.layouts.find((l) => l.id === doc.activeSpace)?.name ?? 'Paper Space';
-          appendLogs([
-            `> ${upper}`,
-            `Paper Space is active ("${layoutName}"): LISP command ${registeredLisp.replace(/^c:/i, '').toUpperCase()} changes Model Space geometry. Switch to Model Space (click "Model" or type MSPACE) first.`,
-          ]);
-          return;
-        }
+        // Paper Space is guarded per command inside the LISP engine ((command …), entmake/entmod/entdel).
         const invokeExpr = `(c:${registeredLisp.replace(/^c:/i, '')})`;
         const hostHist: HostHistoryState = currentTab.beditSession
           ? {

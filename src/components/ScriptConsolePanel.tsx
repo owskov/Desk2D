@@ -209,6 +209,18 @@ export const ScriptConsolePanel: React.FC<ScriptConsolePanelProps> = (props) => 
     return () => window.removeEventListener('keydown', onKey, true);
   }, [jsBusy]);
 
+  // The language can also change from outside (Ribbon button, typed SCRIPT/APPLOAD/JSRUN while open):
+  // never leave the previous tab's output under the new editor.
+  const prevLangRef = useRef(lang);
+  useEffect(() => {
+    if (prevLangRef.current === lang) return;
+    prevLangRef.current = lang;
+    if (jsBusy) return; // a running macro reports into its own result
+    setOutput([]);
+    setNewCommands([]);
+    taRef.current?.focus({ preventScroll: true });
+  }, [lang, jsBusy]);
+
   const switchLang = (l: ScriptLang) => {
     if (l === lang) return;
     setOutput([]);
@@ -248,7 +260,7 @@ export const ScriptConsolePanel: React.FC<ScriptConsolePanelProps> = (props) => 
   const paperSpaceProblem = (): string | null => {
     if (doc.activeSpace === 'model') return null;
     const layoutName = doc.layouts.find((l) => l.id === doc.activeSpace)?.name ?? 'Paper Space';
-    return `Paper Space is active ("${layoutName}"): scripts change Model Space geometry. Switch to Model Space (click "Model" or type MSPACE) and run again.`;
+    return `Paper Space is active ("${layoutName}"): JavaScript macros change Model Space geometry. Switch to Model Space (click "Model" or type MSPACE) and run again.`;
   };
 
   /** Show the result: bring new AND changed objects into view, and step aside on narrow screens. */
@@ -261,12 +273,8 @@ export const ScriptConsolePanel: React.FC<ScriptConsolePanelProps> = (props) => 
     }
   };
 
+  // LISP and .scr guard Paper Space per command in their engines (PLOT, -LAYER, MSPACE… still work on a layout).
   const runLisp = (codeOverride?: string, label = 'LISP') => {
-    const ps = paperSpaceProblem();
-    if (ps) {
-      reportError(ps);
-      return;
-    }
     const code = codeOverride ?? buf.code;
     const res = runAutoLisp(code, doc, props.lispEnv, props.hostHistory, { selection: selectedIds });
     if (res.error) {
@@ -313,11 +321,6 @@ export const ScriptConsolePanel: React.FC<ScriptConsolePanelProps> = (props) => 
   const runNewCommand = (name: string) => runLisp(`(c:${name})`, name);
 
   const runScr = () => {
-    const ps = paperSpaceProblem();
-    if (ps) {
-      reportError(ps);
-      return;
-    }
     const res = runCadScript(buf.code, doc, props.hostHistory, props.lispEnv, selectedIds, props.aliases);
     const undoMeta = res.undoMetaMutated
       ? { undoGroupStarts: res.undoGroupStarts, undoMarks: res.undoMarks, undoControl: res.undoControl, undoAuto: res.undoAuto }

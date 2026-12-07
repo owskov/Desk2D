@@ -39,7 +39,8 @@ export const AliasEditor: React.FC<AliasEditorProps> = ({ doc, userAliases, user
   const [pendingImport, setPendingImport] = useState<{ file: string; ok: Record<string, string>; overrides: Array<{ alias: string; target: string; current: string }>; note: string } | null>(null);
   const pgpRef = useRef<HTMLInputElement>(null);
   const drawingAliases = doc.customAliases ?? {};
-  const merged = useMemo(() => ({ ...userAliases, ...drawingAliases }), [userAliases, drawingAliases]);
+  // Only shortcuts that are active right now count for warnings and override checks.
+  const merged = useMemo(() => (userAliasesActive ? { ...userAliases, ...drawingAliases } : { ...drawingAliases }), [userAliasesActive, userAliases, drawingAliases]);
   const lispNames = Object.keys(lispCommands).map((k) => k.replace(/^C:/, ''));
   const builtins = useMemo(() => listBuiltinAliases(), []);
   const shownBuiltins = useMemo(() => {
@@ -295,7 +296,13 @@ export const AliasEditor: React.FC<AliasEditorProps> = ({ doc, userAliases, user
             <p className="prop-hint" style={{ margin: '4px 0' }}>None yet.</p>
           ) : (
             rows.map(({ a, t, from }) => {
-              const unknown = !validateAliasBinding(a, t, { lispCommands }).ok;
+              // The shortcut's own name is now a loaded LISP command: the LISP command wins when typed.
+              const clash = Boolean(lispCommands[a] ?? lispCommands[`C:${a}`]);
+              const lispTarget = /^C:/i.test(t) ? t.slice(2).toUpperCase() : null;
+              const unknown = lispTarget
+                ? !(lispCommands[lispTarget] ?? lispCommands[`C:${lispTarget}`])
+                : !clash && !validateAliasBinding(a, t, { lispCommands }).ok;
+              const inactive = from === 'user' && !userAliasesActive;
               const shadowed = from === 'user' && drawingAliases[a] !== undefined && drawingAliases[a] !== t;
               return (
                 <div key={`${from}-${a}`} className="layer-card" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 4 }}>
@@ -303,6 +310,13 @@ export const AliasEditor: React.FC<AliasEditorProps> = ({ doc, userAliases, user
                     <code>{a}</code> → <code>{t}</code>{' '}
                     <span className="prop-hint" style={{ margin: 0 }}>{from === 'user' ? 'all drawings' : 'this drawing'}</span>
                     {unknown && <span style={{ color: 'var(--amber)', fontSize: 11 }}> · command not loaded</span>}
+                    {clash && <span style={{ color: 'var(--amber)', fontSize: 11 }}> · a loaded LISP command has the same name and wins</span>}
+                    {inactive && (
+                      <span style={{ color: 'var(--amber)', fontSize: 11 }} data-testid={`alias-inactive-${a}`}>
+                        {' '}
+                        · inactive (turn on Scripts &amp; Macros in Preview features)
+                      </span>
+                    )}
                     {shadowed && (
                       <span style={{ color: 'var(--amber)', fontSize: 11 }} data-testid={`alias-shadowed-${a}`}>
                         {' '}
