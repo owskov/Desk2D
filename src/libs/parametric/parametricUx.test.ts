@@ -5,7 +5,7 @@
 import { describe, expect, it } from 'vitest';
 import panelSource from '../../components/ParametricPanels.tsx?raw';
 import { createBlankDocument, type CadDocument, type CadEntity, type LineEntity } from '../core/types';
-import { handleCommandInput, handleCommandPoint, startCommand } from '../../engine/commandRunner';
+import { createConstrainPickCommandState, handleCommandInput, handleCommandPoint, startCommand } from '../../engine/commandRunner';
 import { analyzeParametricDof } from './dofAnalyzer';
 import { tryApplyConstraintSafely } from './constraintHelpers';
 import { describeConstraint } from './parametricText';
@@ -329,5 +329,123 @@ describe('Council round 1: safe selections', () => {
     const cons = fixed.constraints!;
     expect(movesPinnedPoint(cons, L('a', [0, 0], [10, 80]))).toBe(false);
     expect(movesPinnedPoint(cons, L('a', [1, 0], [0, 60]))).toBe(true);
+  });
+});
+
+describe('Council round 2', () => {
+  const rectDoc = (): CadDocument => ({
+    ...createBlankDocument(),
+    entities: [L('b', [0, 0], [120, 0]), L('r', [120, 0], [120, 60]), L('t', [120, 60], [0, 60]), L('l', [0, 60], [0, 0])],
+  });
+
+  it('a conflicting dimension suggests the other dimension, not tearing a corner open', () => {
+    let doc = run(rectDoc(), 'AUTOCONSTRAINT', []).doc;
+    doc = run(doc, 'DCDISTANCE', ['b'], '120').doc;
+    doc = run(doc, 'DCDISTANCE', ['r'], '60').doc;
+    const top = tryApplyConstraintSafely(doc, { category: 'dimensional', kind: 'distance', entityIds: ['t'], expression: '100', lang: 'en' });
+    expect(top.ok).toBe(false);
+    const first = doc.constraints!.find((c) => c.id === top.removableIds![0])!;
+    expect(first.kind).toBe('distance');
+    expect(first.entityIds).toEqual(['b']);
+  });
+
+  it('a Builder dimension picked on the canvas without a typed value keeps what the object measures', () => {
+    const doc: CadDocument = { ...createBlankDocument(), entities: [C('hole', [50, 50], 4)] };
+    const state = createConstrainPickCommandState({ category: 'dimensional', kind: 'diameter' });
+    const picked = handleCommandPoint(state, { x: 54, y: 50 }, doc, 5);
+    let d = picked.docPatch ? picked.docPatch(doc) : doc;
+    let st = picked.nextState ?? null;
+    if (st?.name === 'CONSTRAIN_PICK') {
+      const applied = handleCommandInput(st, 'APPLY', d, null, 5);
+      if (applied.docPatch) d = applied.docPatch(d);
+      st = applied.nextState ?? null;
+    }
+    const hole = d.entities[0] as CircleEntity;
+    expect(hole.radius).toBeCloseTo(4, 6);
+    expect((d.constraints ?? []).find((c) => c.kind === 'diameter')?.expression).toBe('8');
+  });
+
+  it('switching units scales a point Fix anchor with the geometry', async () => {
+    const { switchDocumentUnits } = await import('../core/v4BlockAndDataOps');
+    const doc: CadDocument = { ...createBlankDocument(), entities: [L('a', [100, 20], [200, 20])] };
+    const s = startCommand('GCFIX', doc, new Set());
+    const fixed = handleCommandPoint(s.nextState!, { x: 100.2, y: 20.1 }, doc, 5).docPatch!(doc);
+    const cm = switchDocumentUnits(fixed, 'cm', true).doc;
+    const fix = cm.constraints!.find((c) => c.kind === 'fix')!;
+    expect(fix.anchorPoints![0].x).toBeCloseTo(10, 6);
+    expect(fix.anchorPoints![0].y).toBeCloseTo(2, 6);
+    const d = run(cm, 'DCDISTANCE', ['a'], '12');
+    const a = line(d.doc, 'a');
+    expect(a.p1.x).toBeCloseTo(10, 6);
+    expect(len(a)).toBeCloseTo(12, 4);
+  });
+
+  it('a dimension from a Fixed edge to a hole moves only the hole (minimal-change solve still runs)', () => {
+    const doc0: CadDocument = { ...rectDoc(), entities: [...rectDoc().entities, C('h', [25, 30], 5)] };
+    let doc = run(doc0, 'AUTOCONSTRAINT', []).doc;
+    doc = tryApplyConstraintSafely(doc, { category: 'geometric', kind: 'fix', entityIds: ['l'] }).doc;
+    const r = tryApplyConstraintSafely(doc, { category: 'dimensional', kind: 'horizontalDist', entityIds: ['l', 'h'], expression: '20' });
+    expect(r.ok).toBe(true);
+    for (const id of ['b', 'r', 't', 'l']) expect(line(r.doc, id)).toEqual(line(doc, id));
+    const h = r.doc.entities.find((e) => e.id === 'h') as CircleEntity;
+    expect(h.center.x).toBeCloseTo(20, 4);
+    expect(h.center.y).toBeCloseTo(30, 4);
+    expect(h.radius).toBeCloseTo(5, 6);
+  });
+
+  it('overwriting a variable from the Builder keeps every sketch it drives anchored', () => {
+    let doc: CadDocument = { ...rectDoc(), entities: [...rectDoc().entities, L('s', [300, 0], [380, 0])] };
+    doc = run(doc, 'AUTOCONSTRAINT', []).doc;
+    doc = tryApplyConstraintSafely(doc, { category: 'dimensional', kind: 'distance', entityIds: ['b'], expression: '120', parameterName: 'width' }).doc;
+    const r = tryApplyConstraintSafely(doc, {
+      category: 'dimensional',
+      kind: 'distance',
+      entityIds: ['s'],
+      expression: '150',
+      parameterName: 'width',
+      overwriteExistingParam: true,
+    });
+    expect(r.ok).toBe(true);
+    const b = line(r.doc, 'b');
+    expect(len(b)).toBeCloseTo(150, 4);
+    expect(Math.min(b.p1.x, b.p2.x)).toBeCloseTo(0, 4);
+    expect(len(line(r.doc, 'l'))).toBeCloseTo(60, 4);
+  });
+
+  it('badges of nearby anchors never overlap', async () => {
+    const { layoutConstraintBadges } = await import('../renderer/advancedDraw');
+    let doc: CadDocument = { ...createBlankDocument(), entities: [C('c1', [0, 0], 10), C('c2', [13, 0], 10)] };
+    doc = tryApplyConstraintSafely(doc, { category: 'dimensional', kind: 'diameter', entityIds: ['c1'], expression: '20' }).doc;
+    doc = tryApplyConstraintSafely(doc, { category: 'dimensional', kind: 'diameter', entityIds: ['c2'], expression: '20' }).doc;
+    const hits = layoutConstraintBadges(doc, (p) => ({ x: 400 + p.x * 2, y: 300 - p.y * 2 }), 2, undefined, { width: 800, height: 600 });
+    expect(hits.length).toBeGreaterThanOrEqual(2);
+    for (let i = 0; i < hits.length; i++)
+      for (let j = i + 1; j < hits.length; j++) {
+        const a = hits[i], b = hits[j];
+        const overlap = a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h;
+        expect(overlap).toBe(false);
+      }
+  });
+
+  it('a variable driving both width and (via a formula) height can change: anchors that must move are softened', async () => {
+    const { resolveParameters } = await import('./expressions');
+    const { solveConstraintsSafe } = await import('./dofAnalyzer');
+    const { anchorsForConstraints } = await import('./minimalSolver');
+    let doc: CadDocument = { ...rectDoc(), entities: [...rectDoc().entities, C('h', [25, 30], 5)] };
+    doc = run(doc, 'AUTOCONSTRAINT', []).doc;
+    const s = startCommand('GCFIX', doc, new Set());
+    doc = handleCommandPoint(s.nextState!, { x: 0, y: 0.5 }, doc, 5).docPatch!(doc);
+    doc = { ...doc, parameters: resolveParameters([{ name: 'bredde', expression: '150', value: 0 }, { name: 'hh', expression: 'bredde * 0.5', value: 0 }]).resolved };
+    doc = run(doc, 'DCDISTANCE', ['b'], 'bredde').doc;
+    doc = run(doc, 'DCVERT', ['r'], 'hh').doc;
+    doc = run(doc, 'DCHORIZ', ['l', 'h'], '20').doc;
+    const params = resolveParameters([{ name: 'bredde', expression: '200', value: 0 }, { name: 'hh', expression: 'bredde * 0.5', value: 0 }]).resolved;
+    const driven = doc.constraints!.filter((c) => c.expression === 'bredde' || c.expression === 'hh');
+    const sol = solveConstraintsSafe({ ...doc, parameters: params }, { minimalChange: anchorsForConstraints(driven), scopeEntityIds: new Set(driven.flatMap((c) => c.entityIds)) });
+    expect(sol.rolledBack).toBe(false);
+    expect(len(line(sol.doc, 'b'))).toBeCloseTo(200, 4);
+    expect(len(line(sol.doc, 'r'))).toBeCloseTo(100, 4);
+    expect(Math.min(line(sol.doc, 'b').p1.x, line(sol.doc, 'b').p2.x)).toBeCloseTo(0, 4);
+    expect((sol.doc.entities.find((e) => e.id === 'h') as CircleEntity).center.x).toBeCloseTo(20, 4);
   });
 });

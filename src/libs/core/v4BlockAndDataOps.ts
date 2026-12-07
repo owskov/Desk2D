@@ -927,6 +927,14 @@ export function switchDocumentUnits(
   const constraints = doc.constraints
     ? doc.constraints.map((c) => {
         if (!rescaleGeometry) return c;
+        // Point-level Fix: its stored anchors scale with the geometry (same origin & factor), or the solver would
+        // pull the pinned point back to its old millimetre position.
+        if (c.kind === 'fix' && c.anchorPoints?.length) {
+          return {
+            ...c,
+            anchorPoints: c.anchorPoints.map((p) => ({ x: origin.x + (p.x - origin.x) * factor, y: origin.y + (p.y - origin.y) * factor })),
+          };
+        }
         if (linearConstraintKinds.has(c.kind)) {
           const nextExpr =
             c.expression && c.expression.trim()

@@ -574,14 +574,16 @@ function applyAutoConstraintsFast(
 
 function applyDirectConstraintPatch(
   originalDoc: CadDocument,
-  constraintsToAdd: ParametricConstraint[],
+  inputConstraints: readonly ParametricConstraint[],
 ): { doc: CadDocument; warning?: string; rolledBack: boolean; redundant?: boolean; removableIds?: string[] } {
-  const newIds = new Set(constraintsToAdd.map((c) => c.id));
+  const newIds = new Set(inputConstraints.map((c) => c.id));
   let doc = originalDoc;
-  for (let k = 0; k < constraintsToAdd.length; k++) {
-    const closed = closeCornerForCoincident(doc, constraintsToAdd[k]);
+  // Work on a copy: the same array is replayed by docPatch, so it must not be changed here.
+  const constraintsToAdd: ParametricConstraint[] = [];
+  for (const c of inputConstraints) {
+    const closed = closeCornerForCoincident(doc, c);
     doc = closed.doc;
-    constraintsToAdd[k] = closed.constraint;
+    constraintsToAdd.push(closed.constraint);
   }
   const withCon: CadDocument = {
     ...doc,
@@ -640,6 +642,8 @@ interface ConflictPending {
   /** Builder canvas-pick path (CONSTRAIN_PICK): re-run the safe apply with the blocking rule removed. */
   spec?: InteractiveConstraintPickSpec;
   entityIds?: string[];
+  /** Editing an existing dimension (badge value): apply this patch to that constraint. */
+  update?: { id: string; patch: Partial<ParametricConstraint> };
   /** DC value step: "Change value" (or typing a new value) returns here. */
   back?: ActiveCommandState;
   /** Repeating commands continue here after Remove & apply / Cancel. */
@@ -653,7 +657,12 @@ interface ConflictPending {
 export function conflictResolveState(
   cmdName: string,
   doc: CadDocument,
-  payload: { constraints?: ParametricConstraint[]; spec?: InteractiveConstraintPickSpec; entityIds?: string[] },
+  payload: {
+    constraints?: ParametricConstraint[];
+    spec?: InteractiveConstraintPickSpec;
+    entityIds?: string[];
+    update?: { id: string; patch: Partial<ParametricConstraint> };
+  },
   removableIds: readonly string[] | undefined,
   opts: { back?: ActiveCommandState; next?: ActiveCommandState } = {},
 ): ActiveCommandState | null {
@@ -709,8 +718,15 @@ function buildGeomConstraintForSingle(
   }
   if (kind === 'fix' && clickPt && pointFixTol !== undefined && pointFixTol > 0) {
     let best: { index: number; p: Point2D } | null = null;
-    let bestD = pointFixTol;
-    for (const cand of fixablePoints(e)) {
+    // Only a click clearly at an end pins that point: within the pick tolerance AND within a quarter of the
+    // shortest segment, so on a short line (or zoomed out) a click on the line still locks the whole object.
+    const cands = fixablePoints(e);
+    let minSeg = Infinity;
+    for (let k = 1; k < cands.length; k++) {
+      minSeg = Math.min(minSeg, Math.hypot(cands[k].p.x - cands[k - 1].p.x, cands[k].p.y - cands[k - 1].p.y));
+    }
+    let bestD = Number.isFinite(minSeg) ? Math.min(pointFixTol, minSeg / 4) : pointFixTol;
+    for (const cand of cands) {
       const d = Math.hypot(cand.p.x - clickPt.x, cand.p.y - clickPt.y);
       if (d <= bestD) {
         bestD = d;
@@ -744,7 +760,15 @@ function buildGeomConstraintForPair(
   if ((kind === 'coincident' || kind === 'smooth') && p1 && p2) {
     const i1 = closestEndpointIndex(e1, p1, kind === 'coincident');
     const i2 = closestEndpointIndex(e2, p2, kind === 'coincident');
-    if (i1 !== undefined && i2 !== undefined) pointIndices = [i1, i2];
+    // Two lines clicked somewhere along their length (not clearly at an end): join the nearest pair of ends — a
+    // click in the middle must never swing a line across the drawing to its far end.
+    const clearlyAtEnd = (e: CadEntity, p: Point2D, i: number | undefined): boolean => {
+      if (e.type !== 'line' || i === undefined) return true;
+      const end = i === 0 ? e.p1 : e.p2;
+      return Math.hypot(p.x - end.x, p.y - end.y) <= Math.hypot(e.p2.x - e.p1.x, e.p2.y - e.p1.y) / 4;
+    };
+    const vague = kind === 'coincident' && e1.type === 'line' && e2.type === 'line' && !(clearlyAtEnd(e1, p1, i1) && clearlyAtEnd(e2, p2, i2));
+    if (i1 !== undefined && i2 !== undefined && !vague) pointIndices = [i1, i2];
   } else if (
     (kind === 'parallel' || kind === 'perpendicular' || kind === 'collinear' || kind === 'equal' || kind === 'tangent') &&
     (e1.type === 'polyline' || e2.type === 'polyline') &&
@@ -1220,8 +1244,9 @@ export function tryStartV3Command(
         const removed = deleteConstraintsForEntities(doc, ids);
         const n = total - (removed.constraints?.length ?? 0);
         if (n === 0) return { nextState: null, logs: [paramMsg('delNone')] };
-        // A selection can be left over (e.g. from DOF Check): confirm before removing more than one rule.
-        if (n > 1) {
+        // Several preselected objects can be a left-over selection (e.g. from DOF Check): confirm first. One object
+        // the user just marked runs directly (noun-first) and is one Ctrl+Z away.
+        if (ids.length > 1 && n > 1) {
           const da = paramLang() === 'da';
           return {
             nextState: {
@@ -2308,6 +2333,19 @@ export function tryHandleV3CommandInput(
         });
         if (!outcome.ok) return { nextState: pending.next ?? null, logs: [`${cmd}: ${outcome.warning ?? ''}`] };
         const solvedDoc = outcome.doc;
+        return { nextState: pending.next ?? null, docPatch: () => solvedDoc, pushUndo: true, logs: [doneLog] };
+      }
+      if (pending.update) {
+        const { id, patch } = pending.update;
+        const target = (doc.constraints ?? []).find((c) => c.id === id);
+        if (!target) return { nextState: pending.next ?? null };
+        const trial: CadDocument = {
+          ...doc,
+          constraints: (doc.constraints ?? []).filter((c) => c.id !== removeId).map((c) => (c.id === id ? { ...c, ...patch } : c)),
+        };
+        const solved = solveConstraintsSafe(trial, { minimalChange: anchorsForConstraints([{ ...target, ...patch }]) });
+        if (solved.rolledBack) return { nextState: pending.next ?? null, logs: [`${cmd}: ${solved.warning ?? ''}`] };
+        const solvedDoc = solved.doc;
         return { nextState: pending.next ?? null, docPatch: () => solvedDoc, pushUndo: true, logs: [doneLog] };
       }
       const constraints = pending.constraints ?? [];

@@ -95,6 +95,8 @@ export interface Desk2dTestHookApi {
   worldToScreen: (wx: number, wy: number, paneIdx?: number) => { x: number; y: number } | null;
   screenToWorld: (sx: number, sy: number, paneIdx?: number) => { x: number; y: number } | null;
   getPaneRects: () => Array<{ index: number; x: number; y: number; w: number; h: number }>;
+  /** Constraint badges of the active pane in viewport-element coordinates (Suite 08 badge clicks). */
+  getConstraintBadges: () => Array<{ constraintId: string; text: string; x: number; y: number; w: number; h: number; overflowCount?: number }>;
   getEntityGeometry: (id: string) => unknown;
   findNonFiniteGeometry: () => NonFiniteGeometryFinding[];
   serializeActiveProject: () => string | null;
@@ -113,6 +115,7 @@ export interface TestHookProviders {
   worldToScreen?: (wx: number, wy: number, paneIdx?: number) => { x: number; y: number } | null;
   screenToWorld?: (sx: number, sy: number, paneIdx?: number) => { x: number; y: number } | null;
   getPaneRects?: () => Array<{ index: number; x: number; y: number; w: number; h: number }>;
+  getConstraintBadges?: () => Array<{ constraintId: string; text: string; x: number; y: number; w: number; h: number; overflowCount?: number }>;
   getEntityGeometry?: (id: string) => unknown;
   findNonFiniteGeometry?: () => NonFiniteGeometryFinding[];
   serializeActiveProject?: () => string | null;
@@ -298,6 +301,7 @@ export function ensureWindowTestApi(): void {
     worldToScreen: (wx, wy, paneIdx = 0) => providers.worldToScreen?.(wx, wy, paneIdx) ?? null,
     screenToWorld: (sx, sy, paneIdx = 0) => providers.screenToWorld?.(sx, sy, paneIdx) ?? null,
     getPaneRects: () => providers.getPaneRects?.() ?? [],
+    getConstraintBadges: () => providers.getConstraintBadges?.() ?? [],
     getEntityGeometry: (id) => providers.getEntityGeometry?.(id) ?? null,
     findNonFiniteGeometry: () => providers.findNonFiniteGeometry?.() ?? [],
     serializeActiveProject: () => providers.serializeActiveProject?.() ?? null,

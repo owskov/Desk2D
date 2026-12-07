@@ -830,8 +830,8 @@ export const Ribbon: React.FC<RibbonProps> = React.memo((props) => {
                     label={L('DOF Check', 'Tjek frihed')}
                     icon="UNITS"
                     desc={L(
-                      'Lists which objects can still move (under-defined) or have too many rules (over-defined) and selects them',
-                      'Viser hvilke objekter der stadig kan flytte sig (underbestemt) eller har for mange regler (overbestemt), og markerer dem',
+                      'Lists which objects can still move (under-defined) or have too many rules (over-defined); chips select them on request',
+                      'Viser hvilke objekter der stadig kan flytte sig (underbestemt) eller har for mange regler (overbestemt); knapper markerer dem, hvis du vil',
                     )}
                   />
                 </div>

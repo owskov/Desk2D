@@ -122,14 +122,14 @@ interface CadCanvasProps {
   onUpdateConstraint?: (
     constraintId: string,
     patch: { expression?: string; targetValue?: number; parameterName?: string },
-  ) => boolean | void;
+  ) => boolean | string | void;
   onDeleteConstraint?: (constraintId: string) => void;
   /** Select a constraint badge from outside (e.g. the Parameters list). `nonce` re-triggers the same id. */
   constraintFocusRequest?: { id: string; nonce: number } | null;
   /** Reports the constraint selected on the canvas (badge click / Esc / delete). */
   onSelectedConstraintChange?: (constraintId: string | null) => void;
-  /** "+N" badge pill clicked: show the hidden constraints of these objects (Parameters panel, filtered). */
-  onShowHiddenConstraints?: (entityIds: string[]) => void;
+  /** "+N" badge pill clicked: show these hidden constraints (Parameters panel, filtered; selection untouched). */
+  onShowHiddenConstraints?: (constraintIds: string[]) => void;
   uiLang?: AppLanguage;
   onQuickApplyConstraint?: (
     category: 'geometric' | 'dimensional',
@@ -451,6 +451,9 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
       }
       if (e.type !== 'keydown') return;
       if (e.key === 'Escape' && (selectedConstraintHit || quickDimPending)) {
+        // Escape typed in a panel field belongs to that field, not to the canvas badge.
+        const ae0 = document.activeElement as HTMLElement | null;
+        if (ae0?.closest('.modal-docked') && (ae0 instanceof HTMLInputElement || ae0 instanceof HTMLTextAreaElement) && ae0.value.length > 0) return;
         e.preventDefault();
         e.stopImmediatePropagation();
         setSelectedConstraintHit(null);
@@ -463,7 +466,11 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
         // Delete removes the selected constraint (geometric or dimensional) unless focus is in a text field.
         // The only field that does not block it is the EMPTY command line (it holds focus by default).
         // Backspace never deletes a constraint, so clearing a panel field cannot remove one by accident.
-        const isTextField = ae instanceof HTMLInputElement || ae instanceof HTMLTextAreaElement || Boolean(ae?.isContentEditable);
+        const NON_TEXT = new Set(['checkbox', 'radio', 'button', 'submit', 'reset', 'range', 'color', 'file', 'image']);
+        const isTextField =
+          (ae instanceof HTMLInputElement && !NON_TEXT.has((ae.type || 'text').toLowerCase())) ||
+          ae instanceof HTMLTextAreaElement ||
+          Boolean(ae?.isContentEditable);
         const isEmptyCli = ae instanceof HTMLInputElement && ae.classList.contains('cli-input') && ae.value.length === 0;
         if (!isTextField || isEmptyCli) {
           e.preventDefault();
@@ -745,6 +752,19 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
         return paneScreenToWorld({ x: sx, y: sy }, pane);
       },
       getPaneRects: () => getPanes().map((p) => ({ index: p.index, x: p.x, y: p.y, w: p.w, h: p.h })),
+      getConstraintBadges: () => {
+        const pane = getActivePane();
+        const paneCam = getPaneCamera(pane);
+        return getCachedConstraintBadges(doc, paneCam, pane.w, pane.h, (p) => worldToScreen(p, paneCam, pane.w, pane.h)).map((h) => ({
+          constraintId: h.constraint.id,
+          text: h.text,
+          x: h.x + pane.x,
+          y: h.y + pane.y,
+          w: h.w,
+          h: h.h,
+          overflowCount: h.overflowCount,
+        }));
+      },
     });
   });
 
@@ -1551,9 +1571,9 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
     // Interactive Constraint Badge click: edit dimensional value inline OR select/delete geometric constraint!
     const badgeHit = findConstraintBadgeAtScreen(sp, targetPane);
     if (badgeHit) {
-      if (badgeHit.overflowCount && badgeHit.overflowEntityIds?.length && onShowHiddenConstraints) {
+      if (badgeHit.overflowCount && badgeHit.overflowConstraintIds?.length && onShowHiddenConstraints) {
         setSelectedConstraintHit(null);
-        onShowHiddenConstraints(badgeHit.overflowEntityIds);
+        onShowHiddenConstraints(badgeHit.overflowConstraintIds);
         return;
       }
       // Click = select the constraint (Delete removes it). Double-click a dimension (or click its field) to edit.
@@ -1880,14 +1900,14 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
     if (!selectedConstraintHit || !onUpdateConstraint) return;
     const expr = badgeEditExpr.trim();
     if (!expr) {
-      setBadgeEditError('Enter a value or formula');
+      setBadgeEditError(uiLang === 'da' ? 'Skriv en værdi eller formel' : 'Enter a value or formula');
       return;
     }
     const num = Number(expr);
     const isNumericLiteral = Number.isFinite(num);
     const kind = selectedConstraintHit.constraint.kind;
     if (isNumericLiteral && kind !== 'angle' && num <= 0) {
-      setBadgeEditError('Value must be > 0');
+      setBadgeEditError(uiLang === 'da' ? 'Værdien skal være > 0' : 'Value must be > 0');
       return;
     }
     const prevParam = selectedConstraintHit.constraint.parameterName?.trim();
@@ -1897,8 +1917,13 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
       // Only keep parameterName if the user kept the exact parameter reference; changing to a number or another formula clears stale labels!
       parameterName: prevParam && expr === prevParam ? prevParam : undefined,
     });
+    if (typeof result === 'string') {
+      // Plain-language reason; for a conflict the command line now offers "Remove … & apply" / a new value.
+      setBadgeEditError(result);
+      return;
+    }
     if (result === false) {
-      setBadgeEditError('Invalid or conflicting value');
+      setBadgeEditError(uiLang === 'da' ? 'Ugyldig eller modstridende værdi' : 'Invalid or conflicting value');
       return;
     }
     setBadgeEditError(null);
@@ -1909,12 +1934,12 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
     if (!quickDimPending || !quickConstrainModel || !onQuickApplyConstraint) return;
     const expr = quickDimPending.value.trim();
     if (!expr) {
-      setQuickDimPending({ ...quickDimPending, error: 'Enter a value' });
+      setQuickDimPending({ ...quickDimPending, error: uiLang === 'da' ? 'Skriv en værdi' : 'Enter a value' });
       return;
     }
     const res = onQuickApplyConstraint('dimensional', quickDimPending.kind, quickConstrainModel.entityIds, expr);
     if (res === false) {
-      setQuickDimPending({ ...quickDimPending, error: 'Invalid or conflicting value' });
+      setQuickDimPending({ ...quickDimPending, error: uiLang === 'da' ? 'Modstrid — se kommandolinjen for en løsning' : 'Conflict — see the command line for a fix' });
       return;
     }
     setQuickDimPending(null);

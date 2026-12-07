@@ -25,6 +25,7 @@ import {
   paramMsg,
   anchorsForConstraints,
   evalParamExpr,
+  explainConstraintFailure,
   resolveParameters,
   solveConstraintsSafe,
   tryApplyConstraintSafely,
@@ -193,7 +194,9 @@ export const ConstraintBuilderPanel: React.FC<ParametricPanelProps> = ({
   const dimSpec = () =>
     cat === 'dimensional'
       ? {
-          expression: expr.trim() || '50',
+          // Untouched value: use what the objects measure (picked on the canvas later, if nothing is selected yet),
+          // so a verb-first Ø8 hole stays Ø8 instead of jumping to a default.
+          expression: exprTouched ? expr.trim() || measuredText || undefined : measuredText ?? undefined,
           parameterName: paramName.trim() || undefined,
           overwriteExistingParam: Boolean(existingParam && overwriteExistingParam),
         }
@@ -496,8 +499,13 @@ export const ParametersPanel: React.FC<ParametricPanelProps> = ({
   // "Only constraints on the selected objects" — also switched on when opened from a "+N" badge.
   const [onlySelection, setOnlySelection] = useState(initialTab === 'selected');
   useEffect(() => {
-    if (initialTab === 'selected') setOnlySelection(true);
+    setOnlySelection(initialTab === 'selected' || Boolean(initialTab?.startsWith('ids:')));
   }, [initialTab]);
+  // "+N" badge: show exactly the hidden constraints (the drawing selection is left alone).
+  const focusIds = useMemo(
+    () => (initialTab?.startsWith('ids:') ? new Set(initialTab.slice(4).split(',').filter(Boolean)) : null),
+    [initialTab],
+  );
   const byId = useMemo(() => new Map(doc.entities.map((e) => [e.id, e])), [doc.entities]);
 
   /** How many constraints and variables (directly or through other variables) use each variable. */
@@ -536,6 +544,13 @@ export const ParametersPanel: React.FC<ParametricPanelProps> = ({
     // in place, and only the objects connected to those dimensions are re-solved (unrelated tangents etc. stay put).
     const names = new Set([clean, ...dependentVariables(candidate, clean)]);
     const driven = constraints.filter((c) => constraintUsesAny(c, names));
+    if (driven.length === 0) {
+      // Nothing uses it yet: store the variable without re-solving the drawing.
+      const resolvedParams = validation.resolved;
+      onCommitDoc((d) => ({ ...d, parameters: resolvedParams }), true);
+      onLog([`PARAMETERS: ${clean} = ${exprClean}`]);
+      return true;
+    }
     const solved = solveConstraintsSafe(
       { ...doc, parameters: validation.resolved },
       driven.length > 0
@@ -543,8 +558,11 @@ export const ParametersPanel: React.FC<ParametricPanelProps> = ({
         : undefined,
     );
     if (solved.rolledBack || !Number.isFinite(solved.maxError) || (solved.totalCount > 0 && !solved.converged && solved.maxError > 0.5)) {
+      // Name the rule that blocks the new value (e.g. a Fix or another dimension), like the DC commands do.
+      const explained = explainConstraintFailure({ ...doc, parameters: validation.resolved }, driven.map((c) => c.id), uiLang);
       const msg =
-        solved.warning ??
+        explained.message ||
+        solved.warning ||
         t(uiLang, `Could not satisfy the constraints with ${clean} = ${exprClean}; drawing left unchanged.`, `Bindingerne kan ikke opfyldes med ${clean} = ${exprClean}; tegningen er uændret.`);
       onError(msg);
       onLog([`PARAMETERS: ${msg}`]);
@@ -595,8 +613,10 @@ export const ParametersPanel: React.FC<ParametricPanelProps> = ({
       );
       if (!ok) return;
     }
-    const deps = dependentVariables(params, name);
-    const names = new Set([name, ...deps]);
+    // Variables that use `name` directly keep their current value (so formulas built on THEM keep working);
+    // dimensions that use `name` directly are frozen to their value. Links to surviving variables are untouched.
+    const deps = new Set(params.filter((x) => x.name !== name && new RegExp(`\\b${name}\\b`).test(x.expression)).map((x) => x.name));
+    const names = new Set([name]);
     const fmtVal = (v: number) => String(Number(v.toFixed(6)));
     onCommitDoc(
       (d) => ({
@@ -610,8 +630,7 @@ export const ParametersPanel: React.FC<ParametricPanelProps> = ({
           const v = expr ? evalParamExpr(expr, values) : c.targetValue ?? null;
           if (v === null || v === undefined || !Number.isFinite(v)) return c;
           const frozen: ParametricConstraint = { ...c, expression: fmtVal(v), targetValue: v };
-          // A dimension that was saved as a surviving variable keeps that link.
-          if (frozen.parameterName && names.has(frozen.parameterName)) delete frozen.parameterName;
+          if (frozen.parameterName === name) delete frozen.parameterName;
           return frozen;
         }),
       }),
@@ -622,7 +641,9 @@ export const ParametersPanel: React.FC<ParametricPanelProps> = ({
 
   const dof = useMemo(() => (constraints.length > 0 ? analyzeParametricDof(doc) : null), [doc, constraints.length]);
   const visibleConstraints = onlySelection
-    ? constraints.filter((c) => c.id === selectedConstraintId || c.entityIds.some((id) => selectedIds.has(id)))
+    ? constraints.filter((c) =>
+        focusIds ? focusIds.has(c.id) : c.id === selectedConstraintId || c.entityIds.some((id) => selectedIds.has(id)),
+      )
     : constraints;
 
   return (
@@ -743,7 +764,7 @@ export const ParametersPanel: React.FC<ParametricPanelProps> = ({
             {t(uiLang, '+ Set', '+ Sæt')}
           </button>
         </div>
-        {(formError || errors.length > 0) && <div className="param-alert">{[formError, ...errors].filter(Boolean).join(' | ')}</div>}
+        {(formError || errors.length > 0) && <div className="param-alert">{[formError, errors.length > 0 ? localizeParamErrors(errors, uiLang) : null].filter(Boolean).join(' | ')}</div>}
 
         <div className="prop-section-title" style={{ marginTop: 10 }}>
           {t(uiLang, 'Constraints', 'Bindinger')} ({constraints.length})
@@ -785,6 +806,13 @@ export const ParametersPanel: React.FC<ParametricPanelProps> = ({
                   </tr>
                 </thead>
                 <tbody>
+                  {onlySelection && visibleConstraints.length === 0 && (
+                    <tr>
+                      <td colSpan={3} className="param-empty">
+                        {t(uiLang, 'No constraints on the selected objects. Untick the filter to see all.', 'Ingen bindinger på de valgte objekter. Fjern fluebenet for at se alle.')}
+                      </td>
+                    </tr>
+                  )}
                   {visibleConstraints.map((c) => {
                     const on = [...new Set(c.entityIds)]
                       .map((id) => describeEntity(byId.get(id), uiLang, doc.settings.precision))
@@ -804,8 +832,12 @@ export const ParametersPanel: React.FC<ParametricPanelProps> = ({
                         tabIndex={0}
                         onClick={() => onFocusConstraint?.(c.id)}
                         onKeyDown={(e) => {
+                          // Only the row itself: Enter/Space on the × button must delete, not select the row.
+                          if (e.target !== e.currentTarget) return;
                           if (e.key === 'Enter' || e.key === ' ') {
                             e.preventDefault();
+                            e.stopPropagation();
+                            e.nativeEvent.stopImmediatePropagation();
                             onFocusConstraint?.(c.id);
                           }
                         }}

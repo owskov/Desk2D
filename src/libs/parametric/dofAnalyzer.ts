@@ -430,8 +430,8 @@ function computeComponentScale(
 }
 
 function equationSatisfiedTol(c: ParametricConstraint, componentScale: number): number {
-  if (c.kind === 'parallel' || c.kind === 'perpendicular') {
-    return 1e-6; // dimensionless normalized direction cross/dot products
+  if (c.kind === 'parallel' || c.kind === 'perpendicular' || c.kind === 'angle') {
+    return 1e-6; // dimensionless: normalized direction cross/dot products, angles in radians
   }
   return Math.max(1e-9, 1e-6 * componentScale);
 }
@@ -477,7 +477,7 @@ function computeConstraintRowsAt(
     perturbed[col] = orig;
     if (!plus || !minus) continue;
     for (let r = 0; r < baseEqs.length; r++) {
-      rows[r][col] = (plus[r] - minus[r]) / step;
+      rows[r][col] = (c.kind === 'angle' ? wrapPi(plus[r] - minus[r]) : plus[r] - minus[r]) / step;
     }
   }
   return { baseEqs, rows };
@@ -703,6 +703,55 @@ function analyzeJacobianRedundancy(
     dependentIds,
     dependentConflictIds,
   };
+}
+
+const LOCAL_RANK_VARS = 160;
+
+/** Rank test of one candidate against the constraints around it (bounded neighbourhood; see caller). */
+function localCandidateIndependent(
+  cand: ParametricConstraint,
+  around: readonly ParametricConstraint[],
+  entityMap: Map<string, CadEntity>,
+  fixed: ReadonlySet<string>,
+  evalTarget: (c: ParametricConstraint) => number | undefined,
+): boolean {
+  const set = new Set<string>();
+  let vars = 0;
+  const tryAdd = (id: string): void => {
+    if (set.has(id) || fixed.has(id)) return;
+    const e = entityMap.get(id);
+    if (!e) return;
+    const n = entityBaseDof(e);
+    if (vars + n > LOCAL_RANK_VARS) return;
+    set.add(id);
+    vars += n;
+  };
+  for (const id of cand.entityIds) tryAdd(id);
+  if (set.size === 0) return false;
+  // Two rings of neighbours through the existing constraints.
+  for (let ring = 0; ring < 2; ring++) {
+    const snapshot = [...set];
+    for (const c of around) if (c.entityIds.some((id) => snapshot.includes(id))) for (const id of c.entityIds) tryAdd(id);
+  }
+  const layout = packFreeVariables(entityMap, set, fixed as Set<string>);
+  if (layout.values.length === 0) return false;
+  const touching = around.filter((c) => c.entityIds.some((id) => set.has(id)));
+  const scale = computeComponentScale([...set], [...touching, cand], entityMap, evalTarget);
+  const basis: Array<{ pivotCol: number; row: Float64Array }> = [];
+  for (const c of touching) {
+    const rows = computeConstraintRowsAt(c, evalTarget(c), layout, layout.values, entityMap, scale);
+    if (rows) for (const r of rows.rows) tryInsertBasisRow(basis, r);
+  }
+  const rows = computeConstraintRowsAt(cand, evalTarget(cand), layout, layout.values, entityMap, scale);
+  if (!rows) return true; // not modelled numerically: the conflict-safe apply step validates it
+  let independent = false;
+  for (const r of rows.rows) {
+    let n2 = 0;
+    for (let k = 0; k < r.length; k++) n2 += r[k] * r[k];
+    if (n2 < 1e-18) continue;
+    if (tryInsertBasisRow(basis, r)) independent = true;
+  }
+  return independent;
 }
 
 function entityBaseDof(e: CadEntity): number {
@@ -2546,8 +2595,17 @@ export function filterIndependentConstraints(
     const layout = packFreeVariables(entityMap, g.ents, fixed);
     if (layout.values.length === 0) continue;
     if (layout.values.length > MAX_COMPONENT_JACOBIAN_VARS * 4) {
-      // Too large for a dense rank test: keep candidates (the conflict-safe apply step still validates them).
-      for (const c of g.cands) keptIds.add(c.id);
+      // Too large for one dense rank test (e.g. a plate joined to a 500-point polyline): test each candidate in its
+      // local neighbourhood instead — its objects plus nearby objects up to a variable budget, the rest held still.
+      // Holding outside objects still can only make a candidate look MORE dependent, so this never lets a
+      // redundant rule through (at worst a borderline rule is skipped).
+      const local = [...g.base];
+      for (const c of g.cands) {
+        if (localCandidateIndependent(c, local, entityMap, fixed, evalTarget)) {
+          keptIds.add(c.id);
+          local.push(c);
+        }
+      }
       continue;
     }
     const compScale = computeComponentScale([...g.ents], [...g.base, ...g.cands], entityMap, evalTarget);

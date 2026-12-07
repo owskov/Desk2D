@@ -1,0 +1,584 @@
+/**
+ * Suite 08 · 8.G[parametric_constraints] — Parametric & 2D Constraints (Preview group).
+ *
+ * Mouse-first L3 workflows for every command of the group, built from the owner review checklist
+ * (internal review report §6): Ribbon reachability, verb-first (0 selection), noun-first, visible and
+ * geometrically correct outcome, actionable errors and Esc/Undo — plus the owner's wish that a constraint
+ * can be deleted by clicking its badge and pressing Delete.
+ */
+
+const COMMANDS = [
+  'GEOMCONSTRAINT', 'DIMCONSTRAINT', 'PARAMETERS', 'AUTOCONSTRAINT', 'DELCONSTRAINT', 'DOFCHECK',
+  'CONSTRAINTINFER',
+  'GCHORIZONTAL', 'GCVERTICAL', 'GCFIX', 'GCCOINCIDENT', 'GCPARALLEL', 'GCPERPENDICULAR',
+  'GCTANGENT', 'GCCONCENTRIC', 'GCEQUAL', 'GCCOLLINEAR', 'GCSYMMETRIC', 'GCSMOOTH',
+  'DCDISTANCE', 'DCHORIZ', 'DCVERT', 'DCRADIUS', 'DCDIAMETER', 'DCANGLE',
+];
+
+const PICK_COMMANDS = COMMANDS.filter((c) => /^(GC|DC)/.test(c));
+const PANEL_COMMANDS = ['GEOMCONSTRAINT', 'DIMCONSTRAINT', 'PARAMETERS'];
+
+const near = (a, b, tol = 1e-3) => Math.abs(a - b) <= tol;
+const mid = (doc, id) => {
+  const l = doc.entities.find((e) => e.id === id);
+  return [(l.p1.x + l.p2.x) / 2, (l.p1.y + l.p2.y) / 2];
+};
+const len = (l) => Math.hypot(l.p2.x - l.p1.x, l.p2.y - l.p1.y);
+const dirAngle = (l) => (Math.atan2(l.p2.y - l.p1.y, l.p2.x - l.p1.x) * 180) / Math.PI;
+const angleBetween = (a, b) => {
+  const u = { x: a.p2.x - a.p1.x, y: a.p2.y - a.p1.y };
+  const v = { x: b.p2.x - b.p1.x, y: b.p2.y - b.p1.y };
+  const cos = Math.abs(u.x * v.x + u.y * v.y) / (Math.hypot(u.x, u.y) * Math.hypot(v.x, v.y));
+  return (Math.acos(Math.min(1, cos)) * 180) / Math.PI;
+};
+const sameLine = (a, b, tol = 1e-6) =>
+  near(a.p1.x, b.p1.x, tol) && near(a.p1.y, b.p1.y, tol) && near(a.p2.x, b.p2.x, tol) && near(a.p2.y, b.p2.y, tol);
+
+export default {
+  id: 'parametric_constraints',
+  title: 'Parametric & 2D Constraints: every GC/DC rule mouse-first, Auto-bind, variables, badge + Delete, safe delete, DOF Check & Undo',
+  commands: COMMANDS,
+  async run(ctx) {
+    const { assert, submitCli, recordStep, getActiveDoc, worldToPagePoint, clickRibbonTab, waitRaf, inspectOpenModalForDeadEnd } = ctx;
+    const { page, context, guards } = await ctx.openWorkflowPage();
+
+    const summary = () => page.evaluate(() => window.__DESK2D_TEST__.getStateSummary());
+    const ent = (doc, id) => doc.entities.find((e) => e.id === id);
+    const cons = (doc) => doc.constraints ?? [];
+    const escapeAll = async () => {
+      for (let i = 0; i < 3; i++) await page.keyboard.press('Escape');
+      await waitRaf(page);
+    };
+    const ribbon = async (cmd) => {
+      await clickRibbonTab(page, 'Parametric');
+      const btn = page.locator(`.cad-ribbon-strip [data-ribbon-cmd="${cmd}"]`).first();
+      await btn.waitFor({ state: 'visible', timeout: 4000 });
+      await btn.click();
+      await waitRaf(page);
+    };
+    const clickWorld = async (x, y) => {
+      const p = await worldToPagePoint(page, x, y);
+      await page.mouse.click(p.x, p.y);
+      await waitRaf(page);
+    };
+    const waitCommand = async (name) => {
+      await page.waitForFunction((n) => window.__DESK2D_TEST__.getStateSummary().activeCommand?.name === n, name, { timeout: 4000 });
+    };
+    /** Fresh blank drawing with the given CLI drawing commands, zoomed to the window; returns entity ids in order. */
+    const sketch = async (draw, win = ['-40,-60', '260,140']) => {
+      await escapeAll();
+      await ctx.startBlankViaRibbon(page);
+      for (const seq of draw) for (const s of seq) await submitCli(page, s);
+      await submitCli(page, 'ZOOM');
+      await submitCli(page, 'W');
+      await submitCli(page, win[0]);
+      await submitCli(page, win[1]);
+      await escapeAll();
+      const doc = await getActiveDoc(page);
+      return doc.entities.map((e) => e.id);
+    };
+    const line = (a, b) => ['LINE', a, b, ''];
+    const circle = (c, r) => ['CIRCLE', c, String(r)];
+    /** Ctrl+Z with focus on the canvas side (not in a text field). */
+    const undo = async () => {
+      await page.locator('[data-testid="cad-viewport"]').hover();
+      await page.keyboard.press('Control+z');
+      await waitRaf(page);
+    };
+    /** Verb-first pick of 1–3 objects for a GC/DC command, then an optional typed value. */
+    const pick = async (cmd, points, value) => {
+      await ribbon(cmd);
+      await waitCommand(cmd);
+      for (const [x, y] of points) await clickWorld(x, y);
+      if (value !== undefined) await submitCli(page, value);
+      await waitRaf(page);
+      await escapeAll();
+      return getActiveDoc(page);
+    };
+
+    try {
+      // ── 1. Ribbon reachability + verb-first for all 25 commands ──────────────────────────────
+      await recordStep('Parametric: every command on the Ribbon, verb-first with 0 selection', 'Ribbon > Parametric > each button', 'Verb-First (0 selection) + Esc', async () => {
+        await sketch([line('0,0', '120,0'), circle('60,60', 10)]);
+        await clickRibbonTab(page, 'Parametric');
+        const missing = [];
+        for (const cmd of COMMANDS) {
+          if ((await page.locator(`.cad-ribbon-strip [data-ribbon-cmd="${cmd}"]`).count()) === 0) missing.push(cmd);
+        }
+        assert(missing.length === 0, `Commands without a Parametric Ribbon button: ${missing.join(', ')}`);
+
+        for (const cmd of PICK_COMMANDS) {
+          await ribbon(cmd);
+          const s = await summary();
+          assert(s.selectionIds.length === 0, `${cmd}: selection changed by starting the command`);
+          assert(s.activeCommand?.name === cmd && (s.activeCommand.prompt ?? '').length > 5, `${cmd} (0 selection) did not ask for objects: ${JSON.stringify(s.activeCommand)}`);
+          const modal = await inspectOpenModalForDeadEnd(page);
+          assert(!modal.open || !modal.isDeadEnd, `${cmd} opened a dead-end modal`);
+          await escapeAll();
+          const after = await summary();
+          assert(after.activeCommand === null, `${cmd}: Esc did not cancel`);
+        }
+        for (const cmd of PANEL_COMMANDS) {
+          await ribbon(cmd);
+          const modal = await inspectOpenModalForDeadEnd(page);
+          assert(modal.open && !modal.isDeadEnd, `${cmd} (0 selection): panel missing or dead-end ${JSON.stringify(modal)}`);
+          await escapeAll();
+          assert((await summary()).openModal === null, `${cmd}: Esc did not close the panel`);
+        }
+        // DELCONSTRAINT with nothing selected asks for objects; DOFCHECK / AUTOCONSTRAINT explain themselves.
+        await ribbon('DELCONSTRAINT');
+        let s = await summary();
+        assert(s.activeCommand?.name === 'DELCONSTRAINT' || s.lastLogs.some((l) => /DELCONSTRAINT/.test(l)), 'Delete Constr on a drawing without rules said nothing');
+        await escapeAll();
+        await ribbon('DOFCHECK');
+        s = await summary();
+        assert(s.lastLogs.some((l) => /DOFCHECK/i.test(l)), 'DOF Check on a drawing without constraints said nothing');
+        await escapeAll();
+        const infer0 = Boolean((await getActiveDoc(page)).settings?.inferConstraints);
+        await ribbon('CONSTRAINTINFER');
+        assert(Boolean((await getActiveDoc(page)).settings?.inferConstraints) !== infer0, 'Live Constr button did not toggle');
+        await ribbon('CONSTRAINTINFER');
+        assert(Boolean((await getActiveDoc(page)).settings?.inferConstraints) === infer0, 'Live Constr button did not toggle back');
+        const doc = await getActiveDoc(page);
+        assert(cons(doc).length === 0 && doc.entities.length === 2, 'Verb-first sweep created constraints or orphan entities');
+        return `${COMMANDS.length} commands on the Ribbon; ${PICK_COMMANDS.length} pick commands ask for objects, 3 panels open with an escape hatch, Esc cancels`;
+      });
+
+      // ── 2. Rectangle: Auto Constrain (noun-first), DOF Check, Undo ──────────────────────────
+      let rect;
+      await recordStep('Auto Constrain a rectangle without redundant rules, DOF Check names objects, one Undo', 'Select → Parametric > Auto Constrain / DOF Check', 'Noun-First + Undo', async () => {
+        rect = await sketch([line('0,0', '120,0'), line('120,0', '120,60'), line('120,60', '0,60'), line('0,60', '0,0')]);
+        await submitCli(page, 'SELECTALL');
+        const undoBefore = (await summary()).undoDepth;
+        await ribbon('AUTOCONSTRAINT');
+        let doc = await getActiveDoc(page);
+        const kinds = cons(doc).map((c) => c.kind).sort();
+        assert(kinds.filter((k) => k === 'coincident').length === 4, `Expected 4 corners, got ${kinds}`);
+        assert(kinds.filter((k) => k === 'horizontal').length === 2 && kinds.filter((k) => k === 'vertical').length === 2, `Expected 2 H + 2 V, got ${kinds}`);
+        assert(!kinds.includes('parallel') && !kinds.includes('perpendicular'), `Redundant ∥/⊥ added: ${kinds}`);
+        assert((await summary()).undoDepth === undoBefore + 1, 'Auto Constrain should be one undo step');
+        await escapeAll();
+        await ribbon('DOFCHECK');
+        const s = await summary();
+        const log = s.lastLogs.join(' ');
+        assert(!/over-?constrained: [1-9]|overbestemt: [1-9]/i.test(log), `DOF Check reports over-constrained right after Auto Constrain: ${log}`);
+        assert(s.selectionIds.length === 0 || s.activeCommand?.name === 'DOFCHECK', 'DOF Check replaced the selection by itself');
+        await escapeAll();
+        await undo();
+        doc = await getActiveDoc(page);
+        assert(cons(doc).length === 0, 'One Ctrl+Z did not remove the whole Auto Constrain result');
+        await ribbon('AUTOCONSTRAINT'); // nothing selected: works on the drawing (adds rules only, nothing is deleted)
+        doc = await getActiveDoc(page);
+        assert(cons(doc).length === 8, `Auto Constrain without selection should describe the rectangle (8 rules), got ${cons(doc).length}`);
+        return `4 corners + 2 H + 2 V, no ∥/⊥, DOF Check clean, one Undo reverts`;
+      });
+
+      // ── 3. Dimension keeps the reference end; Fix; badge + Delete ──────────────────────────
+      await recordStep('Length dimension grows only to the right, height stays; badge click + Delete removes one rule', 'Parametric > Distance → click edge → type 150; badge → Delete', 'Verb-First + Canvas badge', async () => {
+        let doc = await pick('DCDISTANCE', [[60, 0]], '150');
+        const [b, r, t, l] = rect.map((id) => ent(doc, id));
+        assert(near(len(b), 150), `Bottom should be 150, got ${len(b)}`);
+        assert(near(Math.min(b.p1.x, b.p2.x), 0), `Left end moved: ${JSON.stringify(b)}`);
+        assert(near(len(r), 60) && near(len(l), 60), `Height changed: ${len(r)} / ${len(l)}`);
+        assert(near(Math.abs(t.p2.x - t.p1.x), 150), 'Top edge did not follow');
+        const dim = cons(doc).find((c) => c.kind === 'distance');
+        assert(dim, 'No distance constraint stored');
+        const n = cons(doc).length;
+        // Badge of the dimension: drawn at the edge midpoint, 8 px right / 13 px up.
+        const mid = await worldToPagePoint(page, 75, 0);
+        await page.mouse.click(mid.x + 20, mid.y - 13);
+        await waitRaf(page);
+        await page.keyboard.press('Escape'); // leaves inline edit, keeps the badge marked
+        await page.mouse.click(mid.x + 20, mid.y - 13);
+        await waitRaf(page);
+        await page.locator('[data-testid="cad-viewport"]').hover();
+        await page.keyboard.press('Delete');
+        await waitRaf(page);
+        doc = await getActiveDoc(page);
+        assert(doc.entities.length === 4, 'Badge + Delete deleted geometry');
+        assert(cons(doc).length === n - 1, `Badge + Delete should remove exactly one rule (${n} → ${cons(doc).length})`);
+        await undo();
+        doc = await getActiveDoc(page);
+        assert(cons(doc).length === n, 'Ctrl+Z did not restore the deleted rule');
+        // Fix the left edge: a click in its middle locks the whole line; a value change then grows to the right only.
+        doc = await pick('GCFIX', [[0, 30]]);
+        const fix = cons(doc).find((c) => c.kind === 'fix');
+        assert(fix && !fix.pointIndices, 'GCFIX in the middle should lock the whole edge');
+        return 'd=150 grows right only (height 60 kept), badge + Delete removes 1 rule, Ctrl+Z restores it, Fix locks the left edge';
+      });
+
+      // ── 4. Fixed edge: actionable error ─────────────────────────────────────────────────────
+      await recordStep('Dimension on a Fixed edge explains the lock and offers a fix', 'Parametric > Distance on the fixed edge', 'Actionable error', async () => {
+        const before = await getActiveDoc(page);
+        await ribbon('DCDISTANCE');
+        await clickWorld(0, 30);
+        await submitCli(page, '80');
+        await waitRaf(page);
+        const s = await summary();
+        const text = `${s.lastLogs.join(' ')} ${s.activeCommand?.prompt ?? ''}`;
+        assert(/fix|lås/i.test(text), `No plain-language Fixed explanation: ${text}`);
+        assert(!/con_|unstable geometry/i.test(text), `Internal ids / vague error: ${text}`);
+        const resolve = s.activeCommand;
+        assert(resolve?.name === 'CONSTRAINT_RESOLVE', `No one-click fix offered on the fixed edge: ${JSON.stringify(resolve)}`);
+        assert(/fix/i.test(resolve.prompt ?? ''), `The offered fix does not name the Fix lock: ${resolve.prompt}`);
+        await escapeAll();
+        const after = await getActiveDoc(page);
+        assert(sameLine(ent(after, rect[3]), ent(before, rect[3])), 'Fixed edge moved');
+        return `Fixed lock explained; offered: ${resolve.prompt}; Esc leaves the edge untouched`;
+      });
+
+      // ── 5. Variables: bredde, formula, live update, hole follows ───────────────────────────
+      await recordStep('Variables drive dimensions; formula h = bredde * 0.5; hole keeps dx 20 to the edge', 'Parametric > Parameters / Dim Constraint… / dx Horiz', 'Docked panel, live result + Undo', async () => {
+        const ids = await sketch([line('0,0', '120,0'), line('120,0', '120,60'), line('120,60', '0,60'), line('0,60', '0,0'), circle('25,30', 5)]);
+        await submitCli(page, 'SELECTALL');
+        await ribbon('AUTOCONSTRAINT');
+        await escapeAll();
+        // Pin only the bottom-left corner (click at the end): the plate may grow up and right from there.
+        await ribbon('GCFIX');
+        await clickWorld(0, 1);
+        await escapeAll();
+        const pin = cons(await getActiveDoc(page)).find((c) => c.kind === 'fix');
+        assert(pin && pin.pointIndices?.length === 1, `GCFIX at the end should pin one point: ${JSON.stringify(pin)}`);
+        await ribbon('PARAMETERS');
+        await page.locator('[data-testid="param-new-name"]').fill('bredde');
+        await page.locator('[data-testid="param-new-expr"]').fill('150');
+        await page.locator('[data-testid="param-set-btn"]').click();
+        await page.locator('[data-testid="param-new-name"]').fill('h');
+        await page.locator('[data-testid="param-new-expr"]').fill('bredde * 0.5');
+        await page.locator('[data-testid="param-set-btn"]').click();
+        await escapeAll();
+        let doc = await pick('DCDISTANCE', [[60, 0]], 'bredde');
+        doc = await pick('DCVERT', [[150, 30]], 'h');
+        doc = await pick('DCHORIZ', [[0, 30], [30, 30]], '20');
+        let b = ent(doc, ids[0]);
+        let hole = ent(doc, ids[4]);
+        assert(near(len(b), 150), `bredde = 150 not applied: ${len(b)}`);
+        assert(near(len(ent(doc, ids[1])), 75), `h = bredde*0.5 = 75 not applied: ${len(ent(doc, ids[1]))} ${JSON.stringify(doc.parameters)} ${(await summary()).lastLogs.slice(-6).join(' / ')}`);
+        assert(near(hole.center.x, 20), `Hole dx 20 not applied: ${hole.center.x}`);
+        await ribbon('PARAMETERS');
+        const cell = page.locator('[data-testid="param-var-expr-bredde"]');
+        await cell.fill('200');
+        await cell.press('Enter');
+        await waitRaf(page);
+        doc = await getActiveDoc(page);
+        b = ent(doc, ids[0]);
+        hole = ent(doc, ids[4]);
+        assert(near(len(b), 200), `Changing bredde to 200 did not update the drawing: ${len(b)}`);
+        assert(near(len(ent(doc, ids[1])), 100), `h did not follow bredde: ${len(ent(doc, ids[1]))}`);
+        assert(near(hole.center.x, 20) && near(Math.min(b.p1.x, b.p2.x), 0), `Hole lost its 20 mm to the pinned edge: ${hole.center.x}`);
+        assert((await summary()).openModal === 'parameters', 'Parameters panel closed while editing');
+        await page.locator('.modal-docked .modal-header h3').first().click();
+        await page.keyboard.press('Control+z');
+        await waitRaf(page);
+        doc = await getActiveDoc(page);
+        assert(near(len(ent(doc, ids[0])), 150), 'Ctrl+Z with the panel open did not restore bredde = 150');
+        await escapeAll();
+        return 'bredde 150→200 live (h = 100, hole stays 20 from the fixed edge), Ctrl+Z → 150 with the panel open';
+      });
+
+      // ── 6. Orientation rules on slanted lines: the SECOND object moves, lengths are kept ───
+      await recordStep('H / V / ∥ / ⊥ / Collinear: the second line turns, the first stays, lengths kept', 'Parametric > H, V, Par, Perp, Collin → click lines', 'Verb-First pick', async () => {
+        const ids = await sketch([line('0,0', '100,8'), line('0,40', '100,52'), line('150,0', '160,80'), line('0,100', '100,108'), line('130,104', '200,112')], ['-40,-40', '260,160']);
+        let doc0 = await getActiveDoc(page);
+        let doc = await pick('GCHORIZONTAL', [[50, 4]]);
+        let a = ent(doc, ids[0]);
+        assert(near(a.p1.y, a.p2.y) && near(len(a), len(ent(doc0, ids[0])), 1e-2), `GCHORIZONTAL: ${JSON.stringify(a)}`);
+        doc = await pick('GCVERTICAL', [mid(doc, ids[2])]);
+        const v = ent(doc, ids[2]);
+        assert(near(v.p1.x, v.p2.x), `GCVERTICAL: ${JSON.stringify(v)}`);
+        doc0 = doc;
+        doc = await pick('GCPARALLEL', [mid(doc, ids[0]), mid(doc, ids[1])]);
+        assert(angleBetween(ent(doc, ids[0]), ent(doc, ids[1])) < 1e-3, 'GCPARALLEL not parallel');
+        assert(sameLine(ent(doc, ids[0]), ent(doc0, ids[0]), 1e-4), 'GCPARALLEL moved the first (reference) line');
+        assert(near(len(ent(doc, ids[1])), len(ent(doc0, ids[1])), 1e-2), 'GCPARALLEL changed the length of the second line');
+        doc0 = doc;
+        doc = await pick('GCPERPENDICULAR', [mid(doc, ids[0]), mid(doc, ids[3])]);
+        assert(near(angleBetween(ent(doc, ids[0]), ent(doc, ids[3])), 90, 1e-3), 'GCPERPENDICULAR not 90°');
+        assert(sameLine(ent(doc, ids[0]), ent(doc0, ids[0]), 1e-4), 'GCPERPENDICULAR moved the reference line');
+        assert(near(len(ent(doc, ids[3])), len(ent(doc0, ids[3])), 1e-2), `GCPERPENDICULAR stretched the turned line ${len(ent(doc0, ids[3]))} → ${len(ent(doc, ids[3]))}`);
+        doc0 = doc;
+        doc = await pick('GCCOLLINEAR', [mid(doc, ids[1]), mid(doc, ids[4])]);
+        const p = ent(doc, ids[1]);
+        const q = ent(doc, ids[4]);
+        const cross = (pt) => (p.p2.x - p.p1.x) * (pt.y - p.p1.y) - (p.p2.y - p.p1.y) * (pt.x - p.p1.x);
+        assert(Math.abs(cross(q.p1)) / len(p) < 1e-3 && Math.abs(cross(q.p2)) / len(p) < 1e-3, 'GCCOLLINEAR: not on one line');
+        assert(sameLine(ent(doc, ids[1]), ent(doc0, ids[1]), 1e-4), 'GCCOLLINEAR moved the reference line');
+        return 'H, V, ∥, ⊥ (length kept), collinear: reference stays, follower turns';
+      });
+
+      // ── 7. Coincident closes the corner; Concentric; Equal circles & lines ────────────────
+      await recordStep('Coincident closes the nearest corner; Concentric and Equal on circles and lines', 'Parametric > Coinc / Conc / Equal', 'Verb-First pick', async () => {
+        const ids = await sketch([line('0,0', '100,0'), line('104,3', '104,60'), circle('170,30', 10), circle('190,40', 16), line('0,90', '60,90'), line('100,90', '190,90')], ['-40,-40', '260,140']);
+        let doc = await pick('GCCOINCIDENT', [[50, 0], [104, 40]]);
+        const a = ent(doc, ids[0]);
+        const c = ent(doc, ids[1]);
+        assert(Math.hypot(a.p2.x - c.p1.x, a.p2.y - c.p1.y) < 1e-4, `Corner not closed: a.p2=${JSON.stringify(a.p2)} c.p1=${JSON.stringify(c.p1)}`);
+        assert(near(a.p1.x, 0, 1e-4) && near(a.p1.y, 0, 1e-4), 'The far end of the first line moved');
+        doc = await pick('GCCONCENTRIC', [[180, 30], [206, 40]]);
+        let c1 = ent(doc, ids[2]);
+        let c2 = ent(doc, ids[3]);
+        assert(Math.hypot(c1.center.x - c2.center.x, c1.center.y - c2.center.y) < 1e-4, 'GCCONCENTRIC: centres differ');
+        assert(near(c1.center.x, 170, 1e-4) && near(c1.center.y, 30, 1e-4), 'GCCONCENTRIC moved the first circle');
+        doc = await pick('GCEQUAL', [[180, 30], [170 + 16, 30]]);
+        c1 = ent(doc, ids[2]);
+        c2 = ent(doc, ids[3]);
+        assert(near(c1.radius, c2.radius, 1e-4) && near(c1.radius, 10, 1e-4), `GCEQUAL circles: ${c1.radius} / ${c2.radius}`);
+        doc = await pick('GCEQUAL', [[30, 90], [150, 90]]);
+        assert(near(len(ent(doc, ids[4])), len(ent(doc, ids[5])), 1e-3) && near(len(ent(doc, ids[4])), 60, 1e-3), 'GCEQUAL lines: lengths differ or reference changed');
+        return 'Corner a.end↔c.start closed, concentric/equal keep the first object, equal lines 60';
+      });
+
+      // ── 8. Tangent (line+circle, circle+circle), Smooth (line+arc), Symmetric ──────────────
+      await recordStep('Tangent moves only the circle; circle-circle tangent; Smooth; Symmetric with axis and midpoint axis', 'Parametric > Tan / Smooth / Symm', 'Verb-First pick + Enter option', async () => {
+        const ids = await sketch([
+          line('0,60', '120,60'), circle('60,40', 7), circle('180,30', 10), circle('215,30', 12),
+          line('0,0', '60,0'), ['ARC', '62,2', '80,15', '90,35'],
+          line('100,100', '100,140'), circle('80,120', 5), circle('124,122', 5), circle('160,110', 4), circle('210,114', 4),
+        ], ['-40,-20', '260,160']);
+        const doc0 = await getActiveDoc(page);
+        let doc = await pick('GCTANGENT', [[30, 60], [60, 33]]);
+        const t = ent(doc, ids[0]);
+        const h = ent(doc, ids[1]);
+        assert(sameLine(t, ent(doc0, ids[0]), 1e-4), 'GCTANGENT moved the line');
+        assert(near(h.radius, 7, 1e-4) && near(Math.abs(60 - h.center.y), 7, 1e-3), `GCTANGENT: circle not tangent (${JSON.stringify(h.center)}, r ${h.radius})`);
+        doc = await pick('GCTANGENT', [[190, 30], [227, 30]]);
+        const k1 = ent(doc, ids[2]);
+        const k2 = ent(doc, ids[3]);
+        const d = Math.hypot(k2.center.x - k1.center.x, k2.center.y - k1.center.y);
+        assert(near(d, k1.radius + k2.radius, 1e-3) || near(d, Math.abs(k1.radius - k2.radius), 1e-3), `Circle-circle tangent: d=${d}`);
+        doc = await pick('GCSMOOTH', [[30, 0], [80, 15]]);
+        assert(cons(doc).some((c) => c.kind === 'smooth'), 'GCSMOOTH: no smooth rule stored');
+        const lineEnd = ent(doc, ids[4]).p2;
+        const arc = ent(doc, ids[5]);
+        const arcEnds = [arc.startAngle, arc.endAngle].map((a) => ({ x: arc.center.x + arc.radius * Math.cos(a), y: arc.center.y + arc.radius * Math.sin(a) }));
+        const lineStart = ent(doc, ids[4]).p1;
+        const joined = arcEnds.some((q) => [lineEnd, lineStart].some((p) => Math.hypot(p.x - q.x, p.y - q.y) < 1e-3));
+        assert(joined, `GCSMOOTH: line and arc not joined (line ${JSON.stringify([lineStart, lineEnd])}, arc ends ${JSON.stringify(arcEnds)})`);
+        // Symmetric about a picked axis line
+        doc = await pick('GCSYMMETRIC', [[80, 125], [124, 127], [100, 120]]);
+        const s1 = ent(doc, ids[7]);
+        const s2 = ent(doc, ids[8]);
+        assert(near(s1.center.x + s2.center.x, 200, 1e-3) && near(s1.center.y, s2.center.y, 1e-3), `GCSYMMETRIC (axis): ${JSON.stringify([s1.center, s2.center])}`);
+        // Midpoint axis via Enter instead of picking an axis
+        await ribbon('GCSYMMETRIC');
+        await clickWorld(160, 114);
+        await clickWorld(210, 118);
+        await submitCli(page, '');
+        await waitRaf(page);
+        await escapeAll();
+        doc = await getActiveDoc(page);
+        assert(cons(doc).filter((c) => c.kind === 'symmetric').length === 2, 'GCSYMMETRIC with Enter (midpoint axis) stored no rule');
+        return 'Tangent line+circle (line untouched), circle+circle, smooth join, symmetric with axis and with Enter';
+      });
+
+      // ── 9. Dimensions: vertical, diameter, radius, angle; bracket in both orders ─────────
+      await recordStep('dy / Ø / R / ∠ dimensions and the 45° bracket solve without "unstable geometry"', 'Parametric > Vert, Diam, Radius, Angle', 'Verb-First pick + typed value', async () => {
+        const ids = await sketch([line('0,0', '0,50'), circle('60,25', 8), circle('110,25', 6), line('-150,30', '-150,100'), line('-150,100', '-70,100'), line('-150,30', '-70,100')], ['-180,-20', '160,130']);
+        let doc = await pick('DCVERT', [[0, 25]], '70');
+        assert(near(Math.abs(ent(doc, ids[0]).p2.y - ent(doc, ids[0]).p1.y), 70), 'DCVERT 70 not applied');
+        assert(near(ent(doc, ids[0]).p1.y, 0, 1e-4), 'DCVERT moved the reference end');
+        doc = await pick('DCDIAMETER', [[68, 25]], '20');
+        assert(near(ent(doc, ids[1]).radius, 10), 'DCDIAMETER 20 not applied');
+        assert(near(ent(doc, ids[1]).center.x, 60, 1e-4), 'DCDIAMETER moved the centre');
+        doc = await pick('DCRADIUS', [[116, 25]], '9');
+        assert(near(ent(doc, ids[2]).radius, 9), 'DCRADIUS 9 not applied');
+        await submitCli(page, 'SELECTALL');
+        await escapeAll();
+        // Bracket: Auto Constrain, angle 45 between shelf and brace, then shelf 100.
+        await page.locator('[data-testid="cad-viewport"]').hover();
+        await clickWorld(-150, 60);
+        await page.keyboard.down('Shift');
+        await clickWorld(-110, 100);
+        await clickWorld(-110, 65);
+        await page.keyboard.up('Shift');
+        await ribbon('AUTOCONSTRAINT');
+        await escapeAll();
+        doc = await pick('DCANGLE', [[-110, 100], [-110, 65]], '45');
+        let log = (await summary()).lastLogs.join(' ');
+        assert(!/unstable|ustabil/i.test(log), `Angle 45 → unstable: ${log}`);
+        doc = await pick('DCDISTANCE', [[-120, 100]], '100');
+        log = (await summary()).lastLogs.join(' ');
+        assert(!/unstable|ustabil|con_/i.test(log), `Shelf 100 after angle → error: ${log}`);
+        const shelf = ent(doc, ids[4]);
+        const brace = ent(doc, ids[5]);
+        assert(near(len(shelf), 100), `Shelf should be 100, got ${len(shelf)}`);
+        assert(near(angleBetween(shelf, brace), 45, 1e-2), `Brace angle should be 45, got ${angleBetween(shelf, brace)}`);
+        const labels = cons(doc).filter((c) => c.category === 'dimensional').map((c) => c.kind);
+        assert(['verticalDist', 'diameter', 'radius', 'angle', 'distance'].every((k) => labels.includes(k)), `Missing stored dimensions: ${labels}`);
+        return `dy 70, Ø20, R9, ∠45 + shelf 100 (${dirAngle(brace).toFixed(1)}° brace), no "unstable"`;
+      });
+
+      // ── 10. Builder panel verb-first escape hatch + DIMCONSTRAINT naming a variable ────────
+      await recordStep('Builder without selection offers "Pick on canvas"; DIMCONSTRAINT Diameter with a name creates a variable', 'Parametric > Geom Constraint… / Dim Constraint…', 'Escape hatch + Noun-First', async () => {
+        const ids = await sketch([line('0,0', '100,10'), circle('60,60', 10)]);
+        await ribbon('GEOMCONSTRAINT');
+        await page.locator('[data-testid="constraint-kind-horizontal"]').click();
+        const primary = page.locator('[data-testid="constraint-primary-btn"]');
+        assert(await primary.isEnabled(), 'Builder primary button disabled with 0 selection (dead end)');
+        await primary.click();
+        await waitRaf(page);
+        const s = await summary();
+        assert(s.openModal === null || s.openModal === 'constraints', 'Builder did not hand over to canvas picking');
+        assert(s.activeCommand !== null, 'Builder "Pick on canvas" did not start a canvas pick');
+        await clickWorld(50, 5);
+        await waitRaf(page);
+        await escapeAll();
+        let doc = await getActiveDoc(page);
+        const l0 = ent(doc, ids[0]);
+        assert(near(l0.p1.y, l0.p2.y), `Builder pick-on-canvas did not apply Horizontal: ${JSON.stringify(l0)}`);
+        // Noun-first: select the circle, Dim Constraint…, Diameter, named variable.
+        await clickWorld(70, 60);
+        assert((await summary()).selectionIds.includes(ids[1]), 'Circle not selected by click');
+        await ribbon('DIMCONSTRAINT');
+        await page.locator('[data-testid="constraint-kind-diameter"]').click();
+        await page.locator('[data-testid="constraint-value-input"]').fill('24');
+        await page.locator('[data-testid="constraint-param-name-input"]').fill('hul');
+        await page.locator('[data-testid="constraint-primary-btn"]').click();
+        await waitRaf(page);
+        await escapeAll();
+        doc = await getActiveDoc(page);
+        assert(near(ent(doc, ids[1]).radius, 12), `Diameter 24 not applied: r=${ent(doc, ids[1]).radius}`);
+        assert((doc.parameters ?? []).some((p) => p.name === 'hul' && near(Number(p.value ?? p.expression), 24)), 'Named variable "hul" missing in Parameters');
+        await ribbon('PARAMETERS');
+        assert(await page.locator('[data-testid="param-var-expr-hul"]').count() === 1, 'Variable "hul" not listed in the Parameters panel');
+        await escapeAll();
+        return 'Builder 0-selection → canvas pick → Horizontal; Ø24 named "hul" listed in Parameters';
+      });
+
+      // ── 11. Live Constr (CONSTRAINTINFER) ──────────────────────────────────────────────────
+      await recordStep('Live Constr adds Horizontal (and a length) while drawing a nearly level line', 'Parametric > Live Constr → LINE', 'Toggle + draw', async () => {
+        await sketch([]);
+        const wasOn = async () => (await getActiveDoc(page)).settings?.inferConstraints === true;
+        await ribbon('CONSTRAINTINFER');
+        if (!(await wasOn())) await ribbon('CONSTRAINTINFER');
+        assert(await wasOn(), 'Live Constr did not switch on');
+        // Mouse-drawn, nearly level line (like the review checklist): the inference snaps it level and adds H.
+        await submitCli(page, 'LINE');
+        await clickWorld(0, 0);
+        await clickWorld(100, 0.6);
+        await submitCli(page, '');
+        await escapeAll();
+        const doc = await getActiveDoc(page);
+        const drawn = doc.entities.find((e) => e.type === 'line');
+        assert(drawn && near(drawn.p1.y, drawn.p2.y, 1e-6), `Live Constr line is not level: ${JSON.stringify(drawn)}`);
+        assert(cons(doc).some((c) => c.kind === 'horizontal'), `Live Constr did not infer Horizontal: ${cons(doc).map((c) => c.kind)}`);
+        await ribbon('CONSTRAINTINFER');
+        assert(!(await wasOn()), 'Live Constr did not switch off');
+        return `Inferred: ${cons(doc).map((c) => c.kind).join(', ')}`;
+      });
+
+      // ── 12. DELCONSTRAINT: one object only, nothing without selection, ALL needs Yes, Undo ─
+      await recordStep('Delete Constraints removes only the picked object\'s rules; nothing without selection; Ctrl+Z', 'Parametric > Delete Constr', 'Verb-First + Noun-First + Confirm + Undo', async () => {
+        rect = await sketch([line('0,0', '120,0'), line('120,0', '120,60'), line('120,60', '0,60'), line('0,60', '0,0')]);
+        await ribbon('AUTOCONSTRAINT');
+        await escapeAll();
+        let doc = await getActiveDoc(page);
+        const n = cons(doc).length;
+        // Noun-first: one line selected
+        await clickWorld(60, 0);
+        const sel1 = (await summary()).selectionIds;
+        await ribbon('DELCONSTRAINT');
+        const afterDel = await summary();
+        await escapeAll();
+        doc = await getActiveDoc(page);
+        assert(cons(doc).length < n && cons(doc).length > 0 && !cons(doc).some((c) => c.entityIds.includes(rect[0])), `Noun-first delete: ${n} → ${cons(doc).length} (sel ${sel1}, cmd ${JSON.stringify(afterDel.activeCommand)}, ${afterDel.lastLogs.slice(-2).join(' / ')})`);
+        await undo();
+        doc = await getActiveDoc(page);
+        assert(cons(doc).length === n, 'Ctrl+Z did not restore the deleted rules');
+        // Verb-first: nothing selected → asks, Enter deletes nothing; ALL then NO deletes nothing
+        await escapeAll();
+        await ribbon('DELCONSTRAINT');
+        await waitCommand('DELCONSTRAINT');
+        await submitCli(page, '');
+        await escapeAll();
+        assert(cons(await getActiveDoc(page)).length === n, 'DELCONSTRAINT without selection deleted rules');
+        await ribbon('DELCONSTRAINT');
+        await submitCli(page, 'ALL');
+        await submitCli(page, 'NO');
+        await escapeAll();
+        assert(cons(await getActiveDoc(page)).length === n, 'ALL + NO deleted rules');
+        await ribbon('DELCONSTRAINT');
+        await submitCli(page, 'ALL');
+        await submitCli(page, 'YES');
+        await escapeAll();
+        assert(cons(await getActiveDoc(page)).length === 0, 'ALL + YES did not delete');
+        await undo();
+        assert(cons(await getActiveDoc(page)).length === n, 'One Ctrl+Z did not restore ALL');
+        return `Noun-first removed only the bottom edge's rules, verb-first asked, ALL needs Yes, Undo restores ${n}`;
+      });
+
+      // ── 13. Council round 2: "+N" never selects geometry; Builder Ø on a picked hole keeps Ø8; conflict fix chip ─
+      await recordStep('"+N" opens the hidden rules without touching the selection; verb-first Builder Ø keeps the hole; conflict one-click fix', 'Canvas "+N" pill / Dim Constraint… / CLI chip', 'Mouse-first + Delete safety', async () => {
+        const ids = await sketch([line('0,0', '120,0'), line('0,40', '120,40'), circle('60,90', 4)], ['-40,-40', '200,130']);
+        // Five rules on the lower line's midpoint → 4 badges + a "+1" pill.
+        let doc = await pick('DCDISTANCE', [[60, 0]], '120');
+        doc = await pick('GCHORIZONTAL', [[60, 0]]);
+        doc = await pick('GCPARALLEL', [[60, 0], [60, 40]]);
+        doc = await pick('GCEQUAL', [[60, 0], [60, 40]]);
+        doc = await pick('GCFIX', [[60, 0]]);
+        const nRules = cons(doc).length;
+        assert(nRules >= 5, `Expected ≥5 rules, got ${nRules}`);
+        await waitRaf(page);
+        const badges = await page.evaluate(() => window.__DESK2D_TEST__.getConstraintBadges());
+        const pill = badges.find((b) => b.overflowCount);
+        assert(pill, `No "+N" pill among ${badges.length} badges: ${badges.map((b) => b.text).join(' ')}`);
+        const vp = await page.locator('[data-testid="cad-viewport"]').boundingBox();
+        const selBefore = (await summary()).selectionIds;
+        await page.mouse.click(vp.x + pill.x + pill.w / 2, vp.y + pill.y + pill.h / 2);
+        await waitRaf(page);
+        let st = await summary();
+        assert(st.openModal === 'parameters', '"+N" did not open the Parameters panel');
+        assert(JSON.stringify(st.selectionIds) === JSON.stringify(selBefore), `"+N" changed the drawing selection: ${st.selectionIds}`);
+        const rows = await page.locator('[data-testid="param-constraint-row"]').count();
+        assert(rows === pill.overflowCount, `Filtered panel should list the ${pill.overflowCount} hidden rule(s), lists ${rows}`);
+        await page.locator('.modal-docked .modal-header h3').first().click();
+        await escapeAll();
+        await page.locator('[data-testid="cad-viewport"]').hover();
+        await page.keyboard.press('Delete');
+        await waitRaf(page);
+        doc = await getActiveDoc(page);
+        assert(doc.entities.length === 3, 'Delete after "+N" erased geometry!');
+
+        // Builder Ø with nothing selected: pick the Ø8 hole on the canvas, value untouched → stays Ø8.
+        await escapeAll();
+        await ribbon('DIMCONSTRAINT');
+        await page.locator('[data-testid="constraint-kind-diameter"]').click();
+        await page.locator('[data-testid="constraint-primary-btn"]').click();
+        await waitRaf(page);
+        await clickWorld(64, 90);
+        await waitRaf(page);
+        st = await summary();
+        if (st.activeCommand?.name === 'CONSTRAIN_PICK') await submitCli(page, 'APPLY');
+        await escapeAll();
+        doc = await getActiveDoc(page);
+        const hole = ent(doc, ids[2]);
+        assert(near(hole.radius, 4, 1e-6), `Verb-first Builder Ø changed the hole: r=${hole.radius}`);
+        assert(cons(doc).some((c) => c.kind === 'diameter' && Number(c.expression) === 8), 'Ø8 lock not stored');
+
+        // Conflict: the upper line is Equal to the fixed 120 line → 90 is impossible; the command line offers a
+        // one-click fix (remove the blocking rule) that works.
+        await ribbon('DCDISTANCE');
+        await clickWorld(30, 40);
+        await submitCli(page, '90');
+        await waitRaf(page);
+        st = await summary();
+        assert(st.activeCommand?.name === 'CONSTRAINT_RESOLVE', `No one-click fix offered: ${JSON.stringify(st.activeCommand)} ${st.lastLogs.slice(-2).join(' / ')}`);
+        await submitCli(page, 'REMOVE');
+        await escapeAll();
+        doc = await getActiveDoc(page);
+        const up = ent(doc, ids[1]);
+        assert(near(len(up), 90, 1e-3), `Remove & apply did not give 90: ${len(up)}`);
+        assert(near(len(ent(doc, ids[0])), 120, 1e-6), 'Remove & apply changed the fixed line');
+        await undo();
+        doc = await getActiveDoc(page);
+        assert(near(len(ent(doc, ids[1])), 120, 1e-3), 'One Ctrl+Z did not revert Remove & apply');
+        return `"+${pill.overflowCount}" lists the hidden rules, selection + geometry kept; Ø8 kept; conflict fixed in one click, Undo reverts`;
+      });
+
+      assert(guards.telemetry.pageErrors.length === 0, `Page errors: ${guards.telemetry.pageErrors.slice(0, 3).join(' | ')}`);
+      assert(guards.telemetry.consoleErrors.length === 0, `Console errors: ${guards.telemetry.consoleErrors.slice(0, 3).join(' | ')}`);
+    } finally {
+      await context.close();
+    }
+  },
+};

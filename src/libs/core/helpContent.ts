@@ -409,7 +409,7 @@ export const HELP_ARTICLES: readonly HelpArticle[] = [
       'Click a constraint badge on canvas to select it and press Delete to remove just that one; click a dimension badge again to edit its value. Many rules on one spot fold into a "+N" badge.',
       'Parameters (Parametric tab) lists variables and every constraint with the object it sits on: edit a variable in the table and the drawing updates beside the panel; click a row to select that constraint on the canvas.',
       'A dimension value can be a number, a variable (width) or a formula (width/2 + 10). When a new rule conflicts, the message names the rule in the way and offers to remove it in one click.',
-      'Delete Constr (DELCONSTRAINT) removes the constraints of the objects you pick; deleting all of them asks for confirmation first. DOF Check lists and selects the objects that can still move or have too many rules.',
+      'Delete Constr (DELCONSTRAINT) removes the constraints of the objects you pick; deleting all of them asks for confirmation first. DOF Check names the objects that can still move or have too many rules (red/blue on the canvas); its chips select them when you want to.',
     ],
     tips: [
       'Constrained geometry is color-coded by degrees of freedom: light blue = can still move, green = fully defined, red = over-defined/conflict (toggle with Badges).',

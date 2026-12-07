@@ -489,21 +489,42 @@ export function tryApplyConstraintSafely(
 
   const removeSet = new Set(spec.removeConstraintIds ?? []);
   const baseConstraints = removeSet.size > 0 ? (doc.constraints ?? []).filter((c) => !removeSet.has(c.id)) : doc.constraints;
-  const upsertedConstraints = upsertParametricConstraint(baseConstraints, constraint, resolvedValues);
+  // GCCOINCIDENT from the Builder closes the corner the same way as the direct command — decided BEFORE the upsert
+  // (so an existing identical corner is recognised) and without the rules the user chose to remove.
+  const baseDoc: CadDocument = { ...doc, constraints: baseConstraints };
+  const corner = closeCornerForCoincident(baseDoc, constraint);
+  const upsertedConstraints = upsertParametricConstraint(baseConstraints, corner.constraint, resolvedValues);
   const finalConstraint = upsertedConstraints[upsertedConstraints.length - 1];
-  // GCCOINCIDENT from the Builder closes the corner the same way as the direct command.
-  const corner = closeCornerForCoincident(doc, finalConstraint);
-  if (corner.constraint !== finalConstraint) upsertedConstraints[upsertedConstraints.length - 1] = corner.constraint;
   const candidateDoc: CadDocument = {
     ...corner.doc,
     ...(nextParams ? { parameters: nextParams } : {}),
     constraints: upsertedConstraints,
   };
 
-  // A (re)defined parameter can drive other constraints too: solve the whole drawing then.
+  // A (re)defined variable can drive other dimensions too: solve the whole drawing then, but keep the reference end
+  // of every dimension it drives (directly or through other variables) in place, so other sketches do not wander.
+  const anchorCons: ParametricConstraint[] = [finalConstraint];
+  if (nextParams && nextParams !== doc.parameters && paramClean) {
+    const names = new Set([paramClean]);
+    for (let grew = true; grew; ) {
+      grew = false;
+      for (const p of nextParams) {
+        if (names.has(p.name)) continue;
+        if ([...names].some((n) => new RegExp(`\\b${n}\\b`).test(p.expression))) {
+          names.add(p.name);
+          grew = true;
+        }
+      }
+    }
+    for (const c of upsertedConstraints) {
+      if (c === finalConstraint || c.category !== 'dimensional') continue;
+      const ex = c.expression ?? '';
+      if ((c.parameterName && names.has(c.parameterName)) || [...names].some((n) => new RegExp(`\\b${n}\\b`).test(ex))) anchorCons.push(c);
+    }
+  }
   const solved = solveConstraintsSafe(candidateDoc, {
     ...(nextParams === doc.parameters ? { scopeEntityIds: new Set(finalConstraint.entityIds) } : {}),
-    minimalChange: anchorsForConstraints([finalConstraint]),
+    minimalChange: anchorsForConstraints(anchorCons),
   });
   if (solved.rolledBack || !Number.isFinite(solved.maxError) || (solved.totalCount > 0 && !solved.converged && solved.maxError > 0.5)) {
     const why = explainConstraintFailure(candidateDoc, [finalConstraint.id], spec.lang);
@@ -531,7 +552,7 @@ export interface ConstraintFailureExplanation {
   removableIds: string[];
 }
 
-const SUGGEST_ORDER: Record<string, number> = { geometric: 0, fix: 1, dimensional: 2 };
+const ORIENTATION_KINDS = new Set<ParametricConstraint['kind']>(['horizontal', 'vertical', 'parallel', 'perpendicular', 'collinear', 'equal', 'symmetric']);
 
 /**
  * Explain why `withNew` (= `before` + the constraints in `newIds`) cannot be solved, in words a CAD user understands,
@@ -541,7 +562,7 @@ export function explainConstraintFailure(
   withNew: CadDocument,
   newIds: readonly string[],
   lang?: AppLanguage,
-  maxTrials = 40,
+  maxTrials = 60,
 ): ConstraintFailureExplanation {
   const newSet = new Set(newIds);
   const newCons = (withNew.constraints ?? []).filter((c) => newSet.has(c.id));
@@ -549,30 +570,30 @@ export function explainConstraintFailure(
   const comp = extractConstraintComponent(withNew, seeds);
   const existing = comp.constraints.filter((c) => !newSet.has(c.id));
   const removable: ParametricConstraint[] = [];
-  if (existing.length <= maxTrials) {
-    // Budget: rules on the same objects are tried first; stop after a few hits or ~300 ms so a large sketch never
-    // freezes the UI while we look for the rule to suggest.
-    const touched = new Set(seeds);
-    const ordered = [...existing].sort(
-      (a, b) => Number(!a.entityIds.some((id) => touched.has(id))) - Number(!b.entityIds.some((id) => touched.has(id))),
-    );
-    const t0 = typeof performance !== 'undefined' ? performance.now() : Date.now();
-    const now = () => (typeof performance !== 'undefined' ? performance.now() : Date.now());
-    for (const c of ordered) {
-      if (removable.length >= 6 || now() - t0 > 300) break;
-      const trial: CadDocument = { ...withNew, constraints: (withNew.constraints ?? []).filter((x) => x.id !== c.id) };
-      const solved = solveConstraintsSafe(trial, {
-        scopeEntityIds: new Set(seeds),
-        minimalChange: anchorsForConstraints(newCons),
-      });
-      if (!solved.rolledBack) removable.push(c);
-    }
+  // Suggest what a CAD user would change: another dimension driving the same thing first, then direction rules,
+  // then a Fix — and only last a rule that would tear the outline open (corner joins, tangency, concentric).
+  const newDimKinds = new Set(newCons.filter((c) => c.category === 'dimensional').map((c) => c.kind));
+  const touched = new Set(seeds);
+  const rank = (c: ParametricConstraint): number => {
+    const near = c.entityIds.some((id) => touched.has(id)) ? 0 : 0.5;
+    if (c.category === 'dimensional') return (newDimKinds.has(c.kind) ? 0 : 1) + near;
+    if (ORIENTATION_KINDS.has(c.kind)) return 2 + near;
+    if (c.kind === 'fix') return 3 + near;
+    return 4 + near;
+  };
+  const ordered = [...existing].sort((a, b) => rank(a) - rank(b)).slice(0, maxTrials);
+  // Budget: stop after a few hits or ~300 ms so a large sketch never freezes the UI.
+  const now = () => (typeof performance !== 'undefined' ? performance.now() : Date.now());
+  const t0 = now();
+  for (const c of ordered) {
+    if (removable.length >= 4 || now() - t0 > 300) break;
+    const trial: CadDocument = { ...withNew, constraints: (withNew.constraints ?? []).filter((x) => x.id !== c.id) };
+    const solved = solveConstraintsSafe(trial, {
+      scopeEntityIds: new Set(seeds),
+      minimalChange: anchorsForConstraints(newCons),
+    });
+    if (!solved.rolledBack) removable.push(c);
   }
-  removable.sort((a, b) => {
-    const ka = a.kind === 'fix' ? 'fix' : a.category;
-    const kb = b.kind === 'fix' ? 'fix' : b.category;
-    return (SUGGEST_ORDER[ka] ?? 3) - (SUGGEST_ORDER[kb] ?? 3);
-  });
   const byId = new Map(withNew.entities.map((e) => [e.id, e]));
   const fixedTouch = existing.find(
     (c) => c.kind === 'fix' && c.entityIds.some((id) => newCons.some((n) => n.entityIds.includes(id))),

@@ -161,7 +161,16 @@ function constraintsInScope(
     }
   }
   const roots = new Set<string>();
-  for (const id of seedIds) if (parent.has(id)) roots.add(find(id));
+  for (const id of seedIds) {
+    if (parent.has(id)) roots.add(find(id));
+    else if (fixed.has(id)) {
+      // A Fixed (or locked) reference object: scope the sketches of the free objects constrained to it.
+      for (const c of constraints) {
+        if (!c.entityIds.includes(id)) continue;
+        for (const other of c.entityIds) if (parent.has(other)) roots.add(find(other));
+      }
+    }
+  }
   return constraints.filter((c) => c.entityIds.some((id) => parent.has(id) && roots.has(find(id))));
 }
 
@@ -233,27 +242,32 @@ export function solveMinimalChange(
   }
   const L = Math.max(Number.isFinite(minX) ? Math.hypot(maxX - minX, maxY - minY) : 0, maxR, 1e-9) || 1;
 
-  // Inverse weights (W^-1). Anchored variables get a tiny inverse weight.
+  // Inverse weights (W^-1). Anchored variables get a tiny inverse weight. When an anchor has to move anyway (e.g. the
+  // reference end of a dimension whose variable also drives the width), a huge weight makes the system too stiff
+  // to converge, so the solve is retried with softer anchor weights before giving up.
   const invW = new Float64Array(n);
-  for (let j = 0; j < n; j++) invW[j] = layout.kinds[j] === 'angle' ? 1 / (L * L) : 1;
-  const anchorEntity = (id: string) => {
-    const slot = layout.entityOffsets.get(id);
-    if (!slot) return;
-    for (let k = 0; k < slot.count; k++) invW[slot.start + k] /= ANCHOR_WEIGHT;
+  const setWeights = (anchorWeight: number) => {
+    for (let j = 0; j < n; j++) invW[j] = layout.kinds[j] === 'angle' ? 1 / (L * L) : 1;
+    const anchorEntity = (id: string) => {
+      const slot = layout.entityOffsets.get(id);
+      if (!slot) return;
+      for (let k = 0; k < slot.count; k++) invW[slot.start + k] /= anchorWeight;
+    };
+    const anchorPoint = (id: string, index: number) => {
+      const slot = layout.entityOffsets.get(id);
+      if (!slot) return;
+      const e = slot.entity;
+      const o = slot.start;
+      let cols: number[] = [];
+      if (e.type === 'line') cols = index === 1 ? [o + 2, o + 3] : [o, o + 1];
+      else if (e.type === 'polyline') cols = index >= 0 && 2 * index + 1 < slot.count ? [o + 2 * index, o + 2 * index + 1] : [];
+      else if (e.type === 'circle' || e.type === 'arc' || e.type === 'point') cols = [o, o + 1];
+      for (const col of cols) invW[col] /= anchorWeight;
+    };
+    if (anchors?.entityIds) for (const id of anchors.entityIds) anchorEntity(id);
+    if (anchors?.points) for (const p of anchors.points) anchorPoint(p.entityId, p.index);
   };
-  const anchorPoint = (id: string, index: number) => {
-    const slot = layout.entityOffsets.get(id);
-    if (!slot) return;
-    const e = slot.entity;
-    const o = slot.start;
-    let cols: number[] = [];
-    if (e.type === 'line') cols = index === 1 ? [o + 2, o + 3] : [o, o + 1];
-    else if (e.type === 'polyline') cols = index >= 0 && 2 * index + 1 < slot.count ? [o + 2 * index, o + 2 * index + 1] : [];
-    else if (e.type === 'circle' || e.type === 'arc' || e.type === 'point') cols = [o, o + 1];
-    for (const col of cols) invW[col] /= ANCHOR_WEIGHT;
-  };
-  if (anchors?.entityIds) for (const id of anchors.entityIds) anchorEntity(id);
-  if (anchors?.points) for (const p of anchors.points) anchorPoint(p.entityId, p.index);
+  setWeights(ANCHOR_WEIGHT);
 
   const colsOf = (r: Row): number[] => {
     const cols: number[] = [];
@@ -405,7 +419,14 @@ export function solveMinimalChange(
   };
 
   const keepRows = n <= MAX_KEEP_VARS ? lengthKeepingRows(rows, layout, participating, entityMap, colsOf, jacobianOf) : [];
-  const solvedVars = (keepRows.length > 0 && rows.length + keepRows.length <= MAX_ROWS ? run([...rows, ...keepRows]) : null) ?? run(rows);
+  const useKeep = keepRows.length > 0 && rows.length + keepRows.length <= MAX_ROWS;
+  const hasAnchors = Boolean(anchors?.entityIds || anchors?.points);
+  let solvedVars: { vars: number[]; iter: number } | null = null;
+  for (const w of hasAnchors ? [ANCHOR_WEIGHT, 1e5, 1e2] : [ANCHOR_WEIGHT]) {
+    if (w !== ANCHOR_WEIGHT) setWeights(w);
+    solvedVars = (useKeep ? run([...rows, ...keepRows]) : null) ?? run(rows);
+    if (solvedVars) break;
+  }
   if (!solvedVars) return null;
 
   const solved = unpack(layout, solvedVars.vars);

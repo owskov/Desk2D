@@ -1090,8 +1090,8 @@ export interface ConstraintBadgeHit {
   anchorWorld: Point2D;
   /** Set on the "+N" pill that stands in for N further badges at a crowded anchor (clicking it selects the first). */
   overflowCount?: number;
-  /** Objects of the constraints hidden behind a "+N" pill (clicking it opens Parameters filtered to them). */
-  overflowEntityIds?: string[];
+  /** Constraints hidden behind a "+N" pill (clicking it opens Parameters filtered to them). */
+  overflowConstraintIds?: string[];
 }
 
 /** At most this many badges are drawn side by side at one anchor; the rest collapse into a "+N" pill. */
@@ -1156,7 +1156,7 @@ export function getCachedConstraintBadges(
       return entry.hits;
     }
   }
-  const hits = layoutConstraintBadges(doc, toScreen, camera.zoom, measureWidth);
+  const hits = layoutConstraintBadges(doc, toScreen, camera.zoom, measureWidth, { width, height });
   BADGE_LAYOUT_CACHE.unshift({
     entities: doc.entities,
     layers: doc.layers,
@@ -1186,6 +1186,8 @@ export function layoutConstraintBadges(
   toScreen: ToScreen,
   zoom: number,
   measureWidth?: (text: string) => number,
+  /** Screen size: anchors outside it get no badge (keeps pan/zoom frames cheap on large drawings). */
+  viewport?: { width: number; height: number },
 ): ConstraintBadgeHit[] {
   const constraints = doc.constraints ?? [];
   if (doc.settings.showConstraints === false || constraints.length === 0) return [];
@@ -1207,36 +1209,90 @@ export function layoutConstraintBadges(
   const estimateW = measureWidth ?? ((txt: string) => txt.length * 6.2);
 
   const perKey = new Map<string, number>();
-  const overflow = new Map<string, { first: ParametricConstraint; count: number; anchor: Point2D; sy: number; ids: Set<string> }>();
+  const overflow = new Map<string, { first: ParametricConstraint; count: number; anchor: Point2D; sy: number; ids: string[] }>();
   // Anchors closer than CLUSTER_PX on screen share one badge row (a corner with 2 lines, a hole near an edge …)
-  // so their badges line up instead of stacking on top of each other.
-  const clusters: Array<{ x: number; y: number; key: string }> = [];
+  // so their badges line up instead of stacking. Clusters and placed boxes live in grid hashes, so layout stays
+  // linear in the number of badges (the layout is recomputed on every pan/zoom frame).
+  const clusters: Array<{ x: number; y: number }> = [];
+  const clusterGrid = new Map<string, number[]>();
+  const cellOf = (v: number, size: number) => Math.floor(v / size);
   const clusterKey = (sx: number, sy: number): string => {
-    for (const cl of clusters) {
-      if (Math.abs(cl.x - sx) <= BADGE_CLUSTER_PX && Math.abs(cl.y - sy) <= BADGE_CLUSTER_PX) return cl.key;
+    const cx = cellOf(sx, BADGE_CLUSTER_PX), cy = cellOf(sy, BADGE_CLUSTER_PX);
+    for (let dx = -1; dx <= 1; dx++) {
+      for (let dy = -1; dy <= 1; dy++) {
+        const list = clusterGrid.get(`${cx + dx}:${cy + dy}`);
+        if (!list) continue;
+        for (const k of list) {
+          const cl = clusters[k];
+          if (Math.abs(cl.x - sx) <= BADGE_CLUSTER_PX && Math.abs(cl.y - sy) <= BADGE_CLUSTER_PX) return String(k);
+        }
+      }
     }
-    const key = String(clusters.length);
-    clusters.push({ x: sx, y: sy, key });
-    return key;
+    const k = clusters.length;
+    clusters.push({ x: sx, y: sy });
+    const gk = `${cx}:${cy}`;
+    const list = clusterGrid.get(gk);
+    if (list) list.push(k);
+    else clusterGrid.set(gk, [k]);
+    return String(k);
   };
+  // Placed badge boxes, for collision avoidance between neighbouring rows.
+  const BOX_CELL = 48;
+  const boxGrid = new Map<string, number[]>();
+  const overlapping = (x: number, y: number, w: number, h: number): ConstraintBadgeHit | null => {
+    for (let gx = cellOf(x, BOX_CELL); gx <= cellOf(x + w, BOX_CELL); gx++) {
+      for (let gy = cellOf(y, BOX_CELL); gy <= cellOf(y + h, BOX_CELL); gy++) {
+        const list = boxGrid.get(`${gx}:${gy}`);
+        if (!list) continue;
+        for (const i of list) {
+          const o = hits[i];
+          if (x < o.x + o.w + 1 && o.x < x + w + 1 && y < o.y + o.h + 1 && o.y < y + h + 1) return o;
+        }
+      }
+    }
+    return null;
+  };
+  const addBox = (i: number) => {
+    const o = hits[i];
+    for (let gx = cellOf(o.x, BOX_CELL); gx <= cellOf(o.x + o.w, BOX_CELL); gx++) {
+      for (let gy = cellOf(o.y, BOX_CELL); gy <= cellOf(o.y + o.h, BOX_CELL); gy++) {
+        const gk = `${gx}:${gy}`;
+        const list = boxGrid.get(gk);
+        if (list) list.push(i);
+        else boxGrid.set(gk, [i]);
+      }
+    }
+  };
+  /** Slide right past any box already drawn there (at most a few hops). */
+  const freeX = (x: number, top: number, w: number): number => {
+    let nx = x;
+    for (let tries = 0; tries < 6; tries++) {
+      const o = overlapping(nx, top, w, height);
+      if (!o) break;
+      nx = o.x + o.w + 3;
+    }
+    return nx;
+  };
+  const inView = (p: Point2D) =>
+    !viewport || (p.x > -120 && p.y > -40 && p.x < viewport.width + 40 && p.y < viewport.height + 40);
   const place = (c: ParametricConstraint, anchor: Point2D, text: string, dimensional: boolean) => {
     const s = toScreen(anchor);
-    if (!isFinitePoint(s)) return;
+    if (!isFinitePoint(s) || !inView(s)) return;
     const key = clusterKey(s.x, s.y);
     const shown = perKey.get(key) ?? 0;
     if (shown >= MAX_BADGES_PER_ANCHOR) {
       const o = overflow.get(key);
       if (o) o.count++;
-      else overflow.set(key, { first: c, count: 1, anchor, sy: s.y, ids: new Set() });
-      for (const id of c.entityIds) overflow.get(key)!.ids.add(id);
+      else overflow.set(key, { first: c, count: 1, anchor, sy: s.y, ids: [] });
+      overflow.get(key)!.ids.push(c.id);
       return;
     }
     perKey.set(key, shown + 1);
     const w = Math.max(height, estimateW(text) + height * 0.7);
-    const x = rowEnd.get(key) ?? (clusters[Number(key)]?.x ?? s.x) + 8;
-    rowEnd.set(key, x + w + 3);
     const rowY = clusters[Number(key)]?.y ?? s.y;
     const cy = rowY - 13;
+    const x = freeX(rowEnd.get(key) ?? (clusters[Number(key)]?.x ?? s.x) + 8, cy - height / 2, w);
+    rowEnd.set(key, x + w + 3);
     hits.push({
       constraint: c,
       text,
@@ -1249,6 +1305,7 @@ export function layoutConstraintBadges(
       h: height,
       anchorWorld: anchor,
     });
+    addBox(hits.length - 1);
   };
 
   for (const c of constraints) {
@@ -1281,9 +1338,9 @@ export function layoutConstraintBadges(
   for (const [key, o] of overflow) {
     const text = `+${o.count}`;
     const w = Math.max(height, estimateW(text) + height * 0.7);
-    const x = rowEnd.get(key) ?? 0;
-    rowEnd.set(key, x + w + 3);
     const cy = (clusters[Number(key)]?.y ?? o.sy) - 13;
+    const x = freeX(rowEnd.get(key) ?? 0, cy - height / 2, w);
+    rowEnd.set(key, x + w + 3);
     hits.push({
       constraint: o.first,
       text,
@@ -1296,7 +1353,7 @@ export function layoutConstraintBadges(
       h: height,
       anchorWorld: o.anchor,
       overflowCount: o.count,
-      overflowEntityIds: [...o.ids],
+      overflowConstraintIds: [...new Set(o.ids)],
     });
   }
   return hits;

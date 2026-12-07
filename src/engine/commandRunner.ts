@@ -126,6 +126,7 @@ import {
   constraintKindName,
   entityTypeName,
   isWholeEntityFix,
+  measureConstraintDefaultValue,
   paramMsg,
 } from '@parametric/index';
 export {
@@ -2280,11 +2281,18 @@ export function handleCommandPoint(
         logs: [paramMsg('pickedType', { label, type: entityTypeName(hit.type) })],
       };
     }
+    // No value given (Builder value untouched, nothing selected beforehand): lock what the picked objects measure.
+    let pickExpression = spec.expression;
+    if (spec.category === 'dimensional' && !pickExpression?.trim()) {
+      const picked = nextIds.map((id) => doc.entities.find((e) => e.id === id)).filter((e): e is CadEntity => Boolean(e));
+      const m = measureConstraintDefaultValue(spec.kind as DimensionalConstraintKind, picked);
+      pickExpression = m !== null && Number.isFinite(m) ? String(Number(m.toFixed(doc.settings.precision))) : undefined;
+    }
     const outcome = tryApplyConstraintSafely(doc, {
       category: spec.category,
       kind: spec.kind,
       entityIds: nextIds,
-      expression: spec.expression,
+      expression: pickExpression,
       parameterName: spec.parameterName,
       overwriteExistingParam: spec.overwriteExistingParam,
     });
@@ -3452,7 +3460,7 @@ export function handleCommandPoint(
       if (isEntityLocked(hit, doc)) {
         return { nextState: state, logs: ['TRIM: Object is on a locked layer.'] };
       }
-      if ((doc.constraints ?? []).some((c) => c.kind === 'fix' && c.entityIds.includes(hit.id))) {
+      if ((doc.constraints ?? []).some((c) => isWholeEntityFix(c) && c.entityIds.includes(hit.id))) {
         return { nextState: state, logs: ['TRIM: Parametric FIX constraint prevents trimming anchored object.'] };
       }
       if (hit.type === 'ellipse' || hit.type === 'spline') {
@@ -3644,7 +3652,7 @@ export function handleCommandPoint(
         if (!hit || hit.type !== 'polyline') {
           return { nextState: state, logs: ['FILLET (Polyline): Click a Polyline to round all corners.'] };
         }
-        if ((doc.constraints ?? []).some((c) => c.kind === 'fix' && c.entityIds.includes(hit.id))) {
+        if ((doc.constraints ?? []).some((c) => isWholeEntityFix(c) && c.entityIds.includes(hit.id))) {
           return {
             nextState: null,
             logs: ['FILLET (Polyline): Parametric FIX constraint prevents filleting anchored polyline.'],
@@ -3704,7 +3712,7 @@ export function handleCommandPoint(
       const first = doc.entities.find((e) => e.id === state.entityIds![0]);
       if (!first || (first.type !== 'line' && first.type !== 'arc')) return { nextState: null };
       if (first.type === 'line' && hit.type === 'line') {
-        if ((doc.constraints ?? []).some((c) => c.kind === 'fix' && (c.entityIds.includes(first.id) || c.entityIds.includes(hit.id)))) {
+        if ((doc.constraints ?? []).some((c) => isWholeEntityFix(c) && (c.entityIds.includes(first.id) || c.entityIds.includes(hit.id)))) {
           return {
             nextState: { ...state, step: 0, entityIds: [], clickPoints: [] },
             logs: ['FILLET: Parametric FIX constraint prevents filleting anchored line.'],
@@ -3768,7 +3776,7 @@ export function handleCommandPoint(
         };
       }
       if ((first.type === 'line' && hit.type === 'arc') || (first.type === 'arc' && hit.type === 'line')) {
-        if ((doc.constraints ?? []).some((c) => c.kind === 'fix' && (c.entityIds.includes(first.id) || c.entityIds.includes(hit.id)))) {
+        if ((doc.constraints ?? []).some((c) => isWholeEntityFix(c) && (c.entityIds.includes(first.id) || c.entityIds.includes(hit.id)))) {
           return {
             nextState: { ...state, step: 0, entityIds: [], clickPoints: [] },
             logs: ['FILLET: Parametric FIX constraint prevents filleting anchored object.'],
@@ -3867,7 +3875,7 @@ export function handleCommandPoint(
       if (hit.id === state.entityIds[0]) return { nextState: state };
       const line1 = doc.entities.find((e) => e.id === state.entityIds![0]);
       if (!line1 || line1.type !== 'line') return { nextState: null };
-      if ((doc.constraints ?? []).some((c) => c.kind === 'fix' && (c.entityIds.includes(line1.id) || c.entityIds.includes(hit.id)))) {
+      if ((doc.constraints ?? []).some((c) => isWholeEntityFix(c) && (c.entityIds.includes(line1.id) || c.entityIds.includes(hit.id)))) {
         return {
           nextState: { ...state, step: 0, entityIds: [], clickPoints: [] },
           logs: ['CHAMFER: Parametric FIX constraint prevents chamfering anchored line.'],
@@ -3967,7 +3975,7 @@ export function handleCommandPoint(
         if (!hit || (hit.type !== 'line' && hit.type !== 'polyline' && hit.type !== 'circle' && hit.type !== 'arc')) {
           return { nextState: state, logs: ['BREAK: Select a line, polyline, circle, or arc.'] };
         }
-        if ((doc.constraints ?? []).some((c) => c.kind === 'fix' && c.entityIds.includes(hit.id))) {
+        if ((doc.constraints ?? []).some((c) => isWholeEntityFix(c) && c.entityIds.includes(hit.id))) {
           return { nextState: state, logs: ['BREAK: Parametric FIX constraint prevents breaking anchored object.'] };
         }
         return {
