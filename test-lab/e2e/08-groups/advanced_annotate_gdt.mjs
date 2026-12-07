@@ -381,15 +381,32 @@ async function runWorkflow(ctx, page) {
     return 'QuickDim verb-first (4 clicks) and noun-first (circle selected -> asked for more -> edge -> Done -> place), both placed where clicked';
   });
 
-  // 15. DIMAUTOSPACE: one click, crowded labels moved outward, no modal.
-  await recordStep('DIMAUTOSPACE', 'Ribbon Annotate -> Auto Space', 'One-click', async () => {
+  // 15. DIMAUTOSPACE: nothing selected -> ghost + confirm; labels move outward (below), one Undo reverts.
+  await recordStep('DIMAUTOSPACE', 'Ribbon Annotate -> Auto Space (0 selected)', 'Confirm chip + ghost + Undo', async () => {
     await annotate();
+    const before = await idsOf('dimension');
+    // Two dimensions below a feature with labels on top of each other.
+    await cli('DIMLINEAR', '200,-40', '250,-40', '225,-52');
+    await cli('DIMLINEAR', '205,-40', '245,-40', '225,-53');
+    await page.keyboard.press('Escape');
+    const crowded = await newest('dimension', before);
+    assert(crowded.length === 2, 'Setup: expected 2 crowded dimensions');
     await clickRibbonTool(page, /^Auto Space$/i);
-    await waitRaf(page);
+    await waitForCommand(page, 'DIMAUTOSPACE');
     assert(!(await inspectOpenModalForDeadEnd(page)).open, 'DIMAUTOSPACE must not open a modal');
-    assert(!(await page.evaluate(() => window.__DESK2D_TEST__.getStateSummary().activeCommand)), 'DIMAUTOSPACE left a command running');
-    assert(/DIMAUTOSPACE/.test(await lastLogs()), 'DIMAUTOSPACE gave no feedback in the log');
-    return 'Auto Space ran in one click with feedback and no modal';
+    await clickChip(page, /^Move all/);
+    await waitForNoCommand(page);
+    const moved = await Promise.all(crowded.map((d) => byId(d.id)));
+    const lowest = Math.min(...moved.map((d) => d.textPos.y));
+    assert(lowest < -53 - 1, `Crowded label not moved outward (down): ${moved.map((d) => d.textPos.y).join(', ')}`);
+    assert(moved.every((d) => d.textPos.y <= -52 + 1e-6), 'A label moved up into the part');
+    await page.keyboard.press('Control+Z');
+    await waitRaf(page);
+    const undone = await Promise.all(crowded.map((d) => byId(d.id)));
+    assert(undone.every((d, k) => Math.abs(d.textPos.y - crowded[k].textPos.y) < 1e-6), 'One Undo did not restore the label positions');
+    await page.keyboard.press('Control+Y');
+    await waitRaf(page);
+    return 'Auto Space -> ghost + "Move all" (2 clicks); labels moved outward below the part; one Undo reverts';
   });
 
   // 16. GD&T frame: no X/Y, leader tip + placement click.

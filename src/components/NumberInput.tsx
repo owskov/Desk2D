@@ -2,9 +2,38 @@ import React, { useEffect, useRef, useState } from 'react';
 import {
   acceptNumberKeystroke,
   formatNumberForInput,
+  isPartialNumberDraft,
   parseNumberDraft,
   stepNumber,
 } from './numberInputModel';
+
+/** Characters a (possibly mistyped / pasted) number can contain; anything else is rejected outright. */
+const NUMBERISH = /^[\s0-9.,+\-−eE]*$/;
+
+/**
+ * While a dialog has a number field holding text that is not a number (e.g. a pasted "1,25.5"), its primary
+ * buttons (Save / Apply / Place) do nothing and focus that field instead of silently using the old value.
+ */
+let guardInstalled = false;
+function installInvalidNumberGuard(): void {
+  if (guardInstalled || typeof document === 'undefined') return;
+  guardInstalled = true;
+  document.addEventListener(
+    'click',
+    (ev) => {
+      const target = ev.target as HTMLElement | null;
+      const btn = target?.closest?.('.modal-card .btn-primary');
+      if (!btn) return;
+      const bad = btn.closest('.modal-card')?.querySelector<HTMLInputElement>('input[data-number-invalid]');
+      if (!bad) return;
+      ev.preventDefault();
+      ev.stopPropagation();
+      bad.focus();
+      bad.select();
+    },
+    true,
+  );
+}
 
 /** Minimal change-event shape: existing handlers only read `e.target.value`. */
 export interface NumberInputChange {
@@ -46,7 +75,13 @@ export const NumberInput = React.forwardRef<HTMLInputElement, NumberInputProps>(
   // Set when Enter was pressed on an unfinished draft: the stored value is shown again and the field is flagged.
   const [flagged, setFlagged] = useState(false);
   const focusedRef = useRef(false);
-  const invalid = flagged || (draft.trim() !== '' && parseNumberDraft(draft) === null);
+  // Text that can never become a number (not just an unfinished "-" or "0,"): kept visible and flagged.
+  const bad = draft.trim() !== '' && parseNumberDraft(draft) === null && !isPartialNumberDraft(draft);
+  const invalid = flagged || bad;
+
+  useEffect(() => {
+    installInvalidNumberGuard();
+  }, []);
 
   useEffect(() => {
     // While the user is typing, keep their draft ("-", "0.", "12,", "0" on the way to "0.5") even when the
@@ -73,7 +108,14 @@ export const NumberInput = React.forwardRef<HTMLInputElement, NumberInputProps>(
       className={className}
       value={draft}
       aria-invalid={invalid || undefined}
-      title={invalid ? `Not a complete number — the value ${shown || '(empty)'} is kept` : rest.title}
+      data-number-invalid={bad ? '' : undefined}
+      title={
+        bad
+          ? `"${draft}" is not a number — fix it before saving (the value ${shown || '(empty)'} is still in use)`
+          : invalid
+            ? `Not a complete number — the value ${shown || '(empty)'} is kept`
+            : rest.title
+      }
       style={invalid ? { ...rest.style, borderColor: 'var(--red, #ef4444)', outlineColor: 'var(--red, #ef4444)' } : rest.style}
       onFocus={(e) => {
         focusedRef.current = true;
@@ -81,15 +123,23 @@ export const NumberInput = React.forwardRef<HTMLInputElement, NumberInputProps>(
       }}
       onChange={(e) => {
         const step1 = acceptNumberKeystroke(e.target.value);
-        if (!step1.accept) return; // reject letters etc.
+        if (!step1.accept) {
+          // Letters are rejected; a malformed number (e.g. pasted "1,25.5") is kept and flagged instead of vanishing.
+          if (!NUMBERISH.test(e.target.value)) return;
+          setDraft(e.target.value);
+          setFlagged(false);
+          return;
+        }
         setDraft(e.target.value);
         setFlagged(false);
         if (step1.emit !== null) emit(step1.emit);
       }}
       onBlur={(e) => {
         focusedRef.current = false;
-        setDraft(shown);
-        setFlagged(false);
+        if (!bad) {
+          setDraft(shown);
+          setFlagged(false);
+        }
         onBlur?.(e);
       }}
       onKeyDown={(e) => {

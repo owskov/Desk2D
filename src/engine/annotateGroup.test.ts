@@ -55,8 +55,13 @@ describe('advanced_annotate_gdt review fixes', () => {
     const d50 = res.doc.entities.find((e) => e.id === 'd50');
     expect(d120?.type === 'dimension' && d120.textPos.y).toBeLessThan(-13); // further below
     expect(d50?.type === 'dimension' && d50.textPos.x).toBeLessThan(-16); // further left, not into the plate (x ≥ 0)
+    // Nothing selected: ask before changing the whole drawing, with a ghost of what moves.
     const started = startCommand('DIMAUTOSPACE', doc, new Set());
-    expect(started.selection && [...started.selection]).toEqual(expect.arrayContaining(['d120', 'd50']));
+    expect(started.docPatch).toBeUndefined();
+    expect(started.nextState?.options?.map((o) => o.keyword)).toEqual(['ALL', 'PICK', 'CANCEL']);
+    expect(computeCommandPreview(started.nextState!, null, doc).entities.length).toBeGreaterThan(0);
+    const all = handleCommandInput(started.nextState!, 'ALL', doc, null, 1);
+    expect(all.selection && [...all.selection]).toEqual(expect.arrayContaining(['d120', 'd50']));
   });
 
   it('2.10 ARCTEXT uses normal letter spacing (centred) instead of spreading over the whole arc', () => {
@@ -352,5 +357,56 @@ describe('advanced_annotate_gdt QDIM with nothing to chain', () => {
     expect(res.nextState?.entityIds).toEqual(['c3']);
     expect(res.logs?.join(' ')).toMatch(/fewer than 2 positions/);
     expect(startCommand('QDIM', doc, new Set(['c1', 'c2'])).nextState?.step).toBe(1);
+  });
+});
+
+describe('advanced_annotate_gdt council round 2 fixes', () => {
+  it('DIMAUTOSPACE with a selection moves only the selected dimensions; locked layers never move', () => {
+    const doc = flangeDoc();
+    const res = startCommand('DIMAUTOSPACE', doc, new Set(['d50']));
+    const after = apply(doc, res);
+    expect(after.entities.find((e) => e.id === 'd120')).toBe(doc.entities.find((e) => e.id === 'd120'));
+    expect(after.entities.find((e) => e.id === 'd50')).not.toBe(doc.entities.find((e) => e.id === 'd50'));
+    const locked = flangeDoc();
+    locked.layers = locked.layers.map((l) => (l.name === 'MAAL' ? { ...l, locked: true } : l));
+    const none = startCommand('DIMAUTOSPACE', locked, new Set());
+    expect(none.docPatch).toBeUndefined();
+    expect(none.nextState).toBeNull();
+  });
+
+  it('DIMBREAK breaks the preselected dimension, even where another dimension line is closer', () => {
+    const doc = flangeDoc();
+    const st = startCommand('DIMBREAK', doc, new Set(['d120'])).nextState!;
+    expect(st.entityIds).toEqual(['d120']);
+    const res = apply(doc, handleCommandPoint(st, { x: 30, y: -12.5 }, doc, 1));
+    const d120 = res.entities.find((e) => e.id === 'd120');
+    const d160 = res.entities.find((e) => e.id === 'd160');
+    expect(d120?.type === 'dimension' && d120.breaks?.length).toBe(1);
+    expect(d160?.type === 'dimension' && (d160.breaks ?? []).length).toBe(0);
+  });
+
+  it('placement: Cancel closes and forgets the dialog values, Back returns to the dialog', () => {
+    const doc = createBlankDocument();
+    const ent = { ...base, id: 'f1', layer: '0', type: 'text', position: { x: 0, y: 0 }, text: 'F', height: 3, rotation: 0, align: 'left' } as CadEntity;
+    const st = createPlaceEntitiesCommandState({ label: 'TABLE', entities: [ent], anchor: { x: 0, y: 0 }, returnTo: { dialog: 'table', draftKey: 'TABLE' } });
+    const cancel = handleCommandInput(st, 'CANCEL', doc, null, 1);
+    expect(cancel.openDialog).toBeUndefined();
+    expect(cancel.clearDialogDraft).toBe('TABLE');
+    expect(handleCommandInput(st, 'BACK', doc, null, 1).openDialog).toBe('table');
+  });
+
+  it('annotation layer falls back to a visible layer when 0 and the current layer are hidden', () => {
+    const doc = createBlankDocument();
+    doc.layers = doc.layers.map((l) => ({ ...l, visible: false }));
+    doc.layers.push({ name: 'NOTES2', color: '#ffffff', linetype: 'CONTINUOUS', lineweight: 0.25, visible: true, frozen: false, locked: false, printable: true });
+    expect(annotationLayerFor(doc, 'text')).toBe('NOTES2');
+  });
+
+  it('QDIM Auto uses the only direction that gives a chain (holes on one horizontal line)', () => {
+    const doc = flangeDoc();
+    const st = startCommand('QDIM', doc, new Set(['c1', 'c2'])).nextState!;
+    // Cursor to the side would normally mean vertical; there is nothing to chain vertically.
+    const ghost = computeCommandPreview(st, { x: 200, y: 20 }, doc);
+    expect(ghost.entities.length).toBeGreaterThan(0);
   });
 });

@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   acceptNumberKeystroke,
+  isPartialNumberDraft,
   formatNumberForInput,
   normalizeNumberDraft,
   parseNumberDraft,
@@ -88,5 +89,13 @@ describe('NumberInput model: pasted numbers with thousands separators (council R
     expect(parseNumberDraft('0,1')).toBe(0.1);
     expect(parseNumberDraft('1.250')).toBe(1.25);
     expect(simulateNumberTyping('1.250,5')).toEqual({ draft: '1.250,5', value: 1250.5 });
+  });
+});
+
+describe('NumberInput model: malformed numbers are not mistaken for unfinished ones (council R2)', () => {
+  it('"1,25.5" can never become a number; "-" and "0," still can', () => {
+    expect(isPartialNumberDraft('1,25.5')).toBe(false);
+    expect(isPartialNumberDraft('-')).toBe(true);
+    expect(isPartialNumberDraft('0,')).toBe(true);
   });
 });

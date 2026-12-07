@@ -24,8 +24,12 @@ import { createId, entityBBox, getEntityMetrics, makeBaseProps, resolveDimStyle,
 export function resolveDimensionCollisions(
   doc: CadDocument,
   minSpacing?: number,
+  /** Only these dimensions may move; the others stay put and act as obstacles (default: all move). */
+  movable?: (d: DimensionEntity) => boolean,
 ): { doc: CadDocument; adjustedCount: number; unresolvedCount: number } {
-  const dims = doc.entities.filter((e): e is DimensionEntity => e.type === 'dimension');
+  const all = doc.entities.filter((e): e is DimensionEntity => e.type === 'dimension');
+  // Fixed dimensions are placed first so the movable ones make room around them.
+  const dims = movable ? [...all.filter((d) => !movable(d)), ...all.filter((d) => movable(d))] : all;
   if (dims.length < 2) return { doc, adjustedCount: 0, unresolvedCount: 0 };
 
   const placed: Array<{ id: string; x: number; y: number; w: number; h: number }> = [];
@@ -56,6 +60,10 @@ export function resolveDimensionCollisions(
 
     let moved = false;
     let resolved = false;
+    if (movable && !movable(d)) {
+      placed.push({ id: d.id, x: tx, y: ty, w, h });
+      continue;
+    }
     for (let guard = 0; guard < 32; guard++) {
       const collides = placed.some(
         (p) => Math.abs(tx - p.x) < (w + p.w) * 0.5 && Math.abs(ty - p.y) < (h + p.h) * 0.5,

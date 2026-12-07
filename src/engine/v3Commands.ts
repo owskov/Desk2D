@@ -1601,16 +1601,22 @@ export function tryStartV3Command(
           entityIds: [],
         },
       };
-    case 'DIMBREAK':
+    case 'DIMBREAK': {
+      // Noun-first: a preselected dimension is the one that gets the gap, even at a crossing.
+      const pre = pickedOfType(doc, selectedIds, 'dimension')[0];
       return {
         nextState: {
           name: 'DIMBREAK',
           step: 0,
-          prompt: 'DIMBREAK: Click on a dimension line where you want a visual break gap:',
+          prompt: pre
+            ? 'DIMBREAK: Click on the selected dimension line where the break gap goes:'
+            : 'DIMBREAK: Click on a dimension line where you want a visual break gap:',
           options: [],
           points: [],
+          ...(pre ? { entityIds: [pre] } : {}),
         },
       };
+    }
     case 'XCLIP':
     case 'IMAGECLIP': {
       const target = doc.entities.find(
@@ -1880,7 +1886,10 @@ export function tryHandleV3CommandPoint(
     case 'DIMBREAK': {
       // Prefer the dimension whose *dimension line* is nearest: at a crossing, another dimension's extension
       // line is often just as close and used to steal the break (RAPPORT 2.3 / §4).
-      const dims = doc.entities.filter((e): e is DimensionEntity => isEntityVisible(e, doc) && e.type === 'dimension');
+      const onlyId = state.entityIds?.[0];
+      const dims = doc.entities.filter(
+        (e): e is DimensionEntity => isEntityVisible(e, doc) && e.type === 'dimension' && (!onlyId || e.id === onlyId),
+      );
       const lineDist = (e: DimensionEntity) => {
         const g = computeDimensionGeometry(e, doc);
         return g.arc ? closestPointOnArc(pt, g.arc).dist : distPointToSegment(pt, g.dimLineStart, g.dimLineEnd);

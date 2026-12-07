@@ -264,8 +264,56 @@ export function computeWorksheetPreview(state: ActiveCommandState, cursor: Point
 // DIMAUTOSPACE: report exactly what moved and select it
 // ---------------------------------------------------------------------------------------------
 
-export function startDimAutoSpace(doc: CadDocument): CommandActionResult {
-  const res = resolveDimensionCollisions(doc);
+/** Dimensions DIMAUTOSPACE may move: on a visible, unlocked, unfrozen layer and (if given) in the picked set. */
+function autoSpaceMovable(doc: CadDocument, onlyIds?: ReadonlySet<string>) {
+  return (d: { id: string; layer: string }) => {
+    if (onlyIds && !onlyIds.has(d.id)) return false;
+    const l = doc.layers.find((x) => x.name === d.layer);
+    return !l || (l.visible !== false && !l.frozen && !l.locked);
+  };
+}
+
+/**
+ * Noun-first: space out the selected dimensions. Nothing selected: show what would move (ghost) and ask
+ * before changing the whole drawing — [Move all N] / [Pick dimensions] / [Cancel].
+ */
+export function startDimAutoSpace(doc: CadDocument, selectedIds: ReadonlySet<string> = new Set()): CommandActionResult {
+  const picked = new Set([...selectedIds].filter((id) => doc.entities.some((e) => e.id === id && e.type === 'dimension')));
+  if (picked.size > 0) return applyDimAutoSpace(doc, picked);
+  const preview = resolveDimensionCollisions(doc, undefined, autoSpaceMovable(doc));
+  if (preview.adjustedCount === 0) return applyDimAutoSpace(doc, undefined);
+  return {
+    nextState: {
+      name: 'DIMAUTOSPACE',
+      step: 0,
+      prompt: `DIMAUTOSPACE: ${preview.adjustedCount} crowded dimension label(s) in the drawing (ghost shows where they go). Move them all outward, or pick which ones:`,
+      options: [
+        { label: `Move all ${preview.adjustedCount}`, keyword: 'ALL' },
+        { label: 'Pick dimensions', keyword: 'PICK' },
+        { label: 'Cancel', keyword: 'CANCEL' },
+      ],
+      points: [],
+      entityIds: [],
+    },
+  };
+}
+
+export function handleDimAutoSpaceInput(state: ActiveCommandState, rawInput: string, doc: CadDocument): CommandActionResult {
+  const up = rawInput.trim().toUpperCase();
+  if (up === 'CANCEL') return { nextState: null, logs: ['DIMAUTOSPACE: Cancelled — nothing moved.'] };
+  if (up === 'PICK') return createVerbFirstPickState('DIMAUTOSPACE', 'the dimensions to space out');
+  if (!up || up === 'ALL') return applyDimAutoSpace(doc, undefined);
+  return { nextState: state, logs: ['DIMAUTOSPACE: Choose Move all, Pick dimensions or Cancel.'] };
+}
+
+export function computeDimAutoSpacePreview(doc: CadDocument): CommandPreview {
+  const res = resolveDimensionCollisions(doc, undefined, autoSpaceMovable(doc));
+  const entities = res.doc.entities.filter((e, i) => e.type === 'dimension' && e !== doc.entities[i]);
+  return { entities, rubberBands: [] };
+}
+
+function applyDimAutoSpace(doc: CadDocument, onlyIds: ReadonlySet<string> | undefined): CommandActionResult {
+  const res = resolveDimensionCollisions(doc, undefined, autoSpaceMovable(doc, onlyIds));
   const movedIds = res.doc.entities
     .filter((e, i) => e.type === 'dimension' && e !== doc.entities[i])
     .map((e) => e.id);
@@ -279,7 +327,7 @@ export function startDimAutoSpace(doc: CadDocument): CommandActionResult {
   return {
     nextState: null,
     executed: true,
-    docPatch: (d) => resolveDimensionCollisions(d).doc,
+    docPatch: (d) => resolveDimensionCollisions(d, undefined, autoSpaceMovable(d, onlyIds)).doc,
     pushUndo: true,
     selection: new Set(movedIds),
     logs: [

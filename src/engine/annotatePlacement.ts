@@ -83,7 +83,10 @@ export function annotationLayerFor(doc: CadDocument, kind: 'dim' | 'text'): stri
     const hit = doc.layers.find((l) => l.name.toUpperCase() === n);
     if (hit && layerOk(hit.name)) return hit.name;
   }
-  return doc.currentLayer && layerOk(doc.currentLayer) ? doc.currentLayer : '0';
+  if (doc.currentLayer && layerOk(doc.currentLayer)) return doc.currentLayer;
+  if (layerOk('0')) return '0';
+  // Last resort: any visible, editable layer, so the placed object never disappears on placement.
+  return doc.layers.find((l) => layerOk(l.name))?.name ?? '0';
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -212,7 +215,15 @@ export function handlePlaceEntitiesInput(
   const label = state.pendingText ?? 'PLACE';
   const trimmed = rawInput.trim();
   const upper = trimmed.toUpperCase();
-  if (!trimmed || upper === 'CANCEL' || upper === 'BACK') return cancelPlaceEntities(state);
+  if (upper === 'BACK') return cancelPlaceEntities(state);
+  if (!trimmed || upper === 'CANCEL') {
+    // Cancel = give up: close and forget the dialog values (Back / Esc keep them).
+    return {
+      nextState: null,
+      ...(state.placeReturn?.draftKey ? { clearDialogDraft: state.placeReturn.draftKey } : {}),
+      logs: [`${label}: Cancelled — nothing was placed.`],
+    };
+  }
   if (upper === 'LEADER' || upper === 'L') {
     const on = state.mode !== 'LEADER';
     return {
@@ -297,6 +308,10 @@ function selectionBox(doc: CadDocument, ids: readonly string[]) {
 export function qdimOrientation(state: ActiveCommandState, doc: CadDocument, cursor: Point2D): 'horizontal' | 'vertical' {
   if (state.mode === 'H') return 'horizontal';
   if (state.mode === 'V') return 'vertical';
+  // Auto with only one usable direction (e.g. holes on one horizontal line): use it, never an empty chain.
+  const axes = countDistinctAxisPositions(doc, state.entityIds ?? []);
+  if (axes.x > 0 && axes.y === 0) return 'horizontal';
+  if (axes.y > 0 && axes.x === 0) return 'vertical';
   const box = selectionBox(doc, state.entityIds ?? []);
   if (!box) return 'horizontal';
   const outX = cursor.x < box.minX ? box.minX - cursor.x : cursor.x > box.maxX ? cursor.x - box.maxX : 0;

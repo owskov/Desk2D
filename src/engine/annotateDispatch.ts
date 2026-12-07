@@ -19,7 +19,9 @@ import {
   PLACE_ENTITIES_CMD,
 } from './annotatePlacement';
 import {
+  computeDimAutoSpacePreview,
   computeStrokeFontPreview,
+  handleDimAutoSpaceInput,
   computeWorksheetPreview,
   handleStrokeFontInput,
   handleWorksheetFilterInput,
@@ -45,6 +47,7 @@ export function tryHandleAnnotateInput(state: ActiveCommandState, rawInput: stri
   if (state.name === 'MLEADERALIGN' && state.step === 1) return handleMleaderAlignInput(state, rawInput, doc, cursorWorld);
   if (state.name === 'ARCTEXT') return handleArcTextInput(state, rawInput, doc);
   if (state.name === 'STROKEFONT' && state.step === 1) return handleStrokeFontInput(state, rawInput, doc);
+  if (state.name === 'DIMAUTOSPACE' && state.step === 0) return handleDimAutoSpaceInput(state, rawInput, doc);
   return handleWorksheetFilterInput(state, rawInput, doc);
 }
 
@@ -52,6 +55,7 @@ export function tryHandleAnnotateInput(state: ActiveCommandState, rawInput: stri
 export function tryComputeCursorFreeAnnotatePreview(state: ActiveCommandState, doc: CadDocument): CommandPreview | null {
   if (state.name === 'ARCTEXT') return computeArcTextPreview(state, doc);
   if (state.name === 'STROKEFONT' && state.step === 1) return computeStrokeFontPreview(state, doc);
+  if (state.name === 'DIMAUTOSPACE' && state.step === 0) return computeDimAutoSpacePreview(doc);
   return null;
 }
 
@@ -61,5 +65,6 @@ export function tryComputeAnnotatePreview(state: ActiveCommandState, cursor: Poi
   if (state.name === 'MLEADERALIGN' && state.step === 1) return computeMleaderAlignPreview(state, cursor, doc);
   if (state.name === 'ARCTEXT') return computeArcTextPreview(state, doc);
   if (state.name === 'STROKEFONT' && state.step === 1) return computeStrokeFontPreview(state, doc);
+  if (state.name === 'DIMAUTOSPACE' && state.step === 0) return computeDimAutoSpacePreview(doc);
   return computeWorksheetPreview(state, cursor, doc);
 }

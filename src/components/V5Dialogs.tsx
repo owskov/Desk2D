@@ -399,7 +399,7 @@ export const V5StudioDialog: React.FC<V5StudioDialogProps> = ({
     setDlSourceName(file.name);
     // Re-uploading a file that is already linked updates that table in place (no extra "Update:" pick).
     const linked = existingTables.find((t) => t.dataLinkMeta?.sourceName === file.name);
-    if (linked) setDlTargetTableId(linked.id);
+    setDlTargetTableId(linked ? linked.id : '');
     try {
       if (file.name.toLowerCase().endsWith('.xlsx')) {
         const buf = new Uint8Array(await file.arrayBuffer());

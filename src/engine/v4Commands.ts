@@ -409,7 +409,7 @@ export function tryStartV4Command(
 
     // --- FR-020: Auto-Space Colliding Dimensions ---
     case 'DIMAUTOSPACE':
-      return startDimAutoSpace(doc);
+      return startDimAutoSpace(doc, selectedIds);
 
     // --- FR-021: Auto-Numbering (TCOUNT) ---
     case 'TCOUNT':
@@ -1243,7 +1243,7 @@ export function tryHandleV4CommandInput(
           nextState: {
             ...state,
             mode: 'EDIT_CELL',
-            prompt: 'WORKSHEET EDIT: Enter rowIndex,colIndex,newValue (e.g. "1,2,WALLS"):',
+            prompt: 'WORKSHEET EDIT: Enter row,column,new value — column 0 = Type, 1 = Layer (e.g. "1,1,WALLS"):',
           },
           expectText: true,
         };
