@@ -188,6 +188,21 @@ const ToolBtn: React.FC<{
  * labelled tool list below the ribbon. Costs no ribbon width, so the 1280 px layout gate still holds.
  * Fixed positioning escapes the strip's overflow clipping; closes on pick, outside click or Escape.
  */
+/** True below 1400 px wide: the full Annotate tab no longer fits, so Rooms & Wiring collapses to a slide-out. */
+function useNarrowRibbon(): boolean {
+  const query = '(max-width: 1399px)';
+  const [narrow, setNarrow] = useState(() => typeof window !== 'undefined' && !!window.matchMedia?.(query).matches);
+  useEffect(() => {
+    const mq = window.matchMedia?.(query);
+    if (!mq) return;
+    const on = () => setNarrow(mq.matches);
+    on();
+    mq.addEventListener('change', on);
+    return () => mq.removeEventListener('change', on);
+  }, []);
+  return narrow;
+}
+
 const RibbonSlideOut: React.FC<{
   title: string;
   testId: string;
@@ -329,6 +344,7 @@ export const Ribbon: React.FC<RibbonProps> = React.memo((props) => {
     }
   }, [tab, visibleTabs]);
   const feat = (id: FeatureGroupId) => isFeatureEnabled(id, showPreview);
+  const narrowRibbon = useNarrowRibbon();
   const uiLang: AppLanguage = props.uiLang ?? 'en';
   const toolCtx = useMemo(
     () => ({
@@ -887,18 +903,20 @@ export const Ribbon: React.FC<RibbonProps> = React.memo((props) => {
               <div className="ribbon-group" data-testid="ribbon-group-smart-tools">
                 <div className="ribbon-group-body">
                   {/* wide screens: the five tools; narrower than 1400 px: one button with the same tools in a slide-out */}
-                  <div className="ribbon-smart-wide">
-                    <div className="ribbon-col">
-                      <ToolBtn cmd="WALLOPENING" label="Wall Opening" title="Set a door/window into a wall and cut the opening (click the door; the wall is found automatically)" />
-                      <ToolBtn cmd="ROOMTAG" label="Room Tag" title="Click inside rooms to tag name + area (type a name like Kitchen first)" />
+                  {!narrowRibbon && (
+                    <div className="ribbon-smart-wide">
+                      <div className="ribbon-col">
+                        <ToolBtn cmd="WALLOPENING" label="Wall Opening" title="Set a door/window into a wall and cut the opening (click the door; the wall is found automatically)" />
+                        <ToolBtn cmd="ROOMTAG" label="Room Tag" title="Click inside rooms to tag name + area (type a name like Kitchen first)" />
+                      </div>
+                      <div className="ribbon-col">
+                        <ToolBtn cmd="WIRECONNECT" label="Connect Wire" title="Click two pin ends of Electrical symbols to draw a numbered wire" />
+                        <ToolBtn cmd="WIREREPORT" label="Wire List" title="Wire list with CSV download — place it as a table on the drawing" />
+                        <ToolBtn cmd="AUTOWIRENUM" label="Renumber" title="Renumber all wires W001, W002 … in drawing order" />
+                      </div>
                     </div>
-                    <div className="ribbon-col">
-                      <ToolBtn cmd="WIRECONNECT" label="Connect Wire" title="Click two pin ends of Electrical symbols to draw a numbered wire" />
-                      <ToolBtn cmd="WIREREPORT" label="Wire List" title="Wire list with CSV download — place it as a table on the drawing" />
-                      <ToolBtn cmd="AUTOWIRENUM" label="Renumber" title="Renumber all wires W001, W002 … in drawing order" />
-                    </div>
-                  </div>
-                  <div className="ribbon-smart-narrow">
+                  )}
+                  {narrowRibbon && (
                     <RibbonSlideOut
                       title="Rooms"
                       icon="ROOMTAG"
@@ -911,12 +929,9 @@ export const Ribbon: React.FC<RibbonProps> = React.memo((props) => {
                       <ToolBtn cmd="WIREREPORT" label="Wire List" title="Wire list with CSV download — place it as a table on the drawing" />
                       <ToolBtn cmd="AUTOWIRENUM" label="Renumber" title="Renumber all wires W001, W002 … in drawing order" />
                     </RibbonSlideOut>
-                  </div>
+                  )}
                 </div>
-                <div className="ribbon-group-title">
-                  <span className="ribbon-smart-wide">Rooms &amp; Wiring</span>
-                  <span className="ribbon-smart-narrow">Wiring</span>
-                </div>
+                <div className="ribbon-group-title">{narrowRibbon ? 'Wiring' : 'Rooms & Wiring'}</div>
               </div>
             )}
           </>
