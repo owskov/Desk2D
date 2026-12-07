@@ -14,14 +14,20 @@ import {
 /**
  * JSRUN — real JavaScript macros in an isolated Web Worker.
  *
- * Security model (two independent layers):
- *  1. The macro runs in a dedicated blob: Worker (no DOM, no window, no localStorage, no cookies).
- *     The Worker inherits the app's CSP, so `connect-src` already blocks every external host and
- *     `script-src 'self'` blocks eval/new Function and foreign scripts.
+ * Security model (the first layer is the boundary; the others are defence in depth):
+ *  1. ORIGIN + CSP BOUNDARY (jsMacroHost.ts / jsMacroFrame.js): the macro runs in a blob: Worker created
+ *     by an `<iframe sandbox="allow-scripts">` — an OPAQUE origin, so IndexedDB, Cache Storage,
+ *     localStorage, cookies and the app's DOM are unreachable by construction — with the frame's own
+ *     CSP (`default-src 'none'; connect-src 'none'; script-src <frame script only>`) that the worker
+ *     inherits. fetch/XHR/WebSocket/EventSource, `import()` and `importScripts` to ANY URL (including
+ *     Desk2D's own origin) and eval/new Function are blocked, even when the host page has no CSP.
+ *     Because this boundary does not depend on the prelude, user code that breaks out of the wrapper
+ *     (e.g. starting with `});`) gains nothing.
  *  2. Before any macro code runs, the prelude below deletes EVERY global that is not on a small
- *     allowlist of plain ECMAScript built-ins (no fetch, XMLHttpRequest, WebSocket, EventSource,
- *     indexedDB, caches, navigator, BroadcastChannel, importScripts, Worker, location, …). If any
- *     non-allowlisted global survives, the prelude refuses to run the macro (fail closed).
+ *     allowlist of plain ECMAScript built-ins and fails closed if an accessor, object or function on a
+ *     non-allowlisted name (or a probed capability such as fetch) survives.
+ *  3. Bounded output: per-call and per-run limits in the worker, a size cap on the single result
+ *     message (checked in the frame before it reaches the app), and full re-validation on the host.
  *
  * The macro never touches the live drawing: it receives a plain-data snapshot and returns a list
  * of drawing operations. The main thread re-validates every operation ({@link applyMacroOps})
@@ -153,135 +159,297 @@ export const JS_MACRO_ALLOWED_GLOBALS: readonly string[] = [
   'parseInt', 'parseFloat', 'isNaN', 'isFinite',
   'encodeURI', 'encodeURIComponent', 'decodeURI', 'decodeURIComponent', 'escape', 'unescape',
   'setTimeout', 'clearTimeout', 'setInterval', 'clearInterval', 'queueMicrotask', 'structuredClone',
-  'TextEncoder', 'TextDecoder', 'addEventListener', 'removeEventListener', 'dispatchEvent',
+  'TextEncoder', 'TextDecoder',
   'console', 'cad',
 ];
+
+/**
+ * Capabilities that must be gone before user code runs. Probed by name as well (not only via own
+ * keys), so lazily-created or prototype-accessor globals cannot slip through the leak check.
+ */
+export const JS_MACRO_FORBIDDEN_PROBES: readonly string[] = [
+  'fetch', 'XMLHttpRequest', 'WebSocket', 'WebSocketStream', 'EventSource', 'WebTransport', 'Request', 'Response',
+  'importScripts', 'indexedDB', 'caches', 'navigator', 'location', 'BroadcastChannel', 'MessageChannel', 'Worker',
+  'SharedWorker', 'postMessage', 'close', 'onmessage', 'Blob', 'File', 'FileReader', 'URL', 'crypto', 'performance',
+  'WebAssembly', 'Notification', 'addEventListener', 'removeEventListener', 'dispatchEvent', 'scheduler', 'storage',
+];
+
+/** Upper bound for one worker -> host message (JSON characters). The frame enforces the same cap. */
+export const JS_MACRO_MAX_MESSAGE_CHARS = 6_000_000;
 
 const PRELUDE = String.raw`"use strict";
 const __desk2dMacro = (() => {
   const G = globalThis;
-  const post = G.postMessage.bind(G);
+  const rawPost = G.postMessage.bind(G);
   const listen = G.addEventListener.bind(G);
   const SELF_URL = String((G.location && G.location.href) || '');
   const ETP = typeof G.EventTarget === 'function' ? G.EventTarget.prototype : null;
   const OP = Object.prototype;
   const ALLOW = new Set(__ALLOW__);
+  const PROBES = __PROBES__;
   const getProto = Object.getPrototypeOf, ownKeys = Reflect.ownKeys, defProp = Object.defineProperty;
-  const hasOwn = (o, k) => Object.prototype.hasOwnProperty.call(o, k);
-  const JSONs = JSON.stringify, MathMin = Math.min, isArr = Array.isArray, NumFinite = Number.isFinite;
-  const freeze = Object.freeze, StringC = String;
+  const getDesc = Reflect.getOwnPropertyDescriptor, apply = Reflect.apply;
+  const JSONs = JSON.stringify, JSONp = JSON.parse, isArr = Array.isArray, NumFinite = Number.isFinite;
+  const freeze = Object.freeze, StringC = String, NumberC = Number, BooleanC = Boolean;
+  const strSlice = String.prototype.slice, strTrim = String.prototype.trim, strLower = String.prototype.toLowerCase;
+  const strSplit = String.prototype.split, strIndexOf = String.prototype.lastIndexOf, reExec = RegExp.prototype.exec;
+  const mapGet = Map.prototype.get, mapSet = Map.prototype.set, mapDelete = Map.prototype.delete, setHas = Set.prototype.has;
+  const mCos = Math.cos, mSin = Math.sin, mAbs = Math.abs, mMin = Math.min, mMax = Math.max, PI = Math.PI;
+  const MapC = Map;
+  const slice = (s, a, b) => apply(strSlice, s, [a, b]);
+  const allowed = (k) => apply(setHas, ALLOW, [k]);
+  const MAX_MSG = __MAX_MSG__;
+
+  // 1) Strip every non-allowlisted global along the worker's prototype chain (incl. EventTarget).
   const chain = [];
-  for (let p = G; p && p !== OP && p !== ETP; p = getProto(p)) chain.push(p);
-  for (const obj of chain) {
-    for (const k of ownKeys(obj)) {
-      if (typeof k !== 'string' || ALLOW.has(k)) continue;
-      try { delete obj[k]; } catch (e) { /* ignore */ }
-      if (hasOwn(obj, k)) {
-        try { defProp(obj, k, { value: undefined, writable: false, configurable: false, enumerable: false }); } catch (e) { /* ignore */ }
-      }
+  for (let p = G; p && p !== OP; p = getProto(p)) chain[chain.length] = p;
+  const strip = (obj, k) => {
+    try { delete obj[k]; } catch (e) { /* ignore */ }
+    if (getDesc(obj, k)) {
+      try { defProp(obj, k, { value: undefined, writable: false, configurable: false, enumerable: false }); } catch (e) { /* ignore */ }
+    }
+  };
+  for (let i = 0; i < chain.length; i++) {
+    const obj = chain[i];
+    const keys = ownKeys(obj);
+    for (let j = 0; j < keys.length; j++) {
+      const k = keys[j];
+      if (typeof k !== 'string') continue;
+      if (obj === ETP ? k === 'constructor' : allowed(k)) continue;
+      strip(obj, k);
     }
   }
+  // 2) Fail closed: any surviving accessor, object or function on a non-allowlisted name is a capability.
   const leaked = [];
-  for (const obj of chain) {
-    for (const k of ownKeys(obj)) {
-      if (typeof k !== 'string' || ALLOW.has(k)) continue;
-      let v;
-      try { v = obj[k]; } catch (e) { v = undefined; }
-      // Primitive constants (e.g. TEMPORARY/PERSISTENT = 0/1 in Chromium) are harmless; objects and functions are capabilities.
-      if (v !== null && (typeof v === 'object' || typeof v === 'function')) leaked.push(k);
+  for (let i = 0; i < chain.length; i++) {
+    const obj = chain[i];
+    const keys = ownKeys(obj);
+    for (let j = 0; j < keys.length; j++) {
+      const k = keys[j];
+      if (typeof k !== 'string' || (obj === ETP ? k === 'constructor' : allowed(k))) continue;
+      const d = getDesc(obj, k);
+      if (!d) continue;
+      // Primitive constants (e.g. TEMPORARY/PERSISTENT in Chromium) are harmless.
+      if (d.get || d.set || (d.value !== null && (typeof d.value === 'object' || typeof d.value === 'function'))) leaked[leaked.length] = k;
     }
+  }
+  for (let i = 0; i < PROBES.length; i++) {
+    let t;
+    try { t = typeof G[PROBES[i]]; } catch (e) { t = 'error'; }
+    if (t !== 'undefined') leaked[leaked.length] = PROBES[i];
   }
 
-  const MAX_LOGS = 500, MAX_LOG_CHARS = 64000, MAX_OPS = 20000, MAX_PTS = 20000;
+  const post = (msg) => {
+    let s;
+    try { s = JSONs(msg); } catch (e) { s = undefined; }
+    if (typeof s !== 'string') s = JSONs({ type: 'error', name: 'Error', message: 'The macro result could not be read.', logs: [] });
+    if (s.length > MAX_MSG) {
+      s = JSONs({ type: 'error', name: 'RangeError', message: 'The macro produced too much data (' + (s.length / 1e6).toFixed(1) + ' MB). Create fewer or simpler objects.', logs: [] });
+    }
+    rawPost(s);
+  };
+
+  const MAX_LOGS = 500, MAX_LOG_CHARS = 64000, MAX_OPS = 20000, MAX_PTS = 20000, MAX_IDS = 20000;
+  const TOTAL_PTS = 200000, TOTAL_IDS = 200000, MAX_COORD = 1e9;
   const logs = [];
   const ops = [];
-  let logChars = 0, created = 0, layer = null, color = 'BYLAYER', snap = null;
+  let logChars = 0, created = 0, layer = null, color = 'BYLAYER', snap = null, byId = null, ptTotal = 0, idTotal = 0;
   const fmt = (v) => {
     if (typeof v === 'string') return v;
     if (typeof v === 'number' || typeof v === 'boolean' || v === null || v === undefined || typeof v === 'bigint') return StringC(v);
-    try { const s = JSONs(v); return s === undefined ? StringC(v) : s; } catch (e) { return StringC(v); }
+    try { const s = JSONs(v); return s === undefined ? StringC(v) : s; } catch (e) { try { return StringC(v); } catch (e2) { return '[object]'; } }
   };
   const log = (...args) => {
     if (logs.length >= MAX_LOGS) return;
-    let line = args.map(fmt).join(' ');
-    if (line.length > 2000) line = line.slice(0, 2000) + ' …';
+    let line = '';
+    for (let i = 0; i < args.length && line.length <= 2000; i++) line += (i ? ' ' : '') + fmt(args[i]);
+    if (line.length > 2000) line = slice(line, 0, 2000) + ' …';
     logChars += line.length;
-    if (logChars > MAX_LOG_CHARS) { logs.push('… (log truncated)'); logs.length = MAX_LOGS; return; }
-    logs.push(line);
+    if (logChars > MAX_LOG_CHARS) { logs[logs.length] = '… (log truncated)'; logs.length = MAX_LOGS; return; }
+    logs[logs.length] = line;
   };
   const num = (v, label) => {
-    const n = Number(v);
+    const n = NumberC(v);
     if (!NumFinite(n)) throw new TypeError(label + ' must be a finite number (got ' + fmt(v) + ')');
+    if (mAbs(n) > MAX_COORD) throw new RangeError(label + ' is too large (limit ±1e9)');
     return n;
   };
   const pushOp = (op) => {
     if (ops.length >= MAX_OPS) throw new RangeError('Too many drawing operations (max ' + MAX_OPS + ')');
     ops[ops.length] = op;
   };
+  const COLOR_RE = /^#[0-9a-f]{6}$/i;
+  const SHORT_COLOR_RE = /^#([0-9a-f])([0-9a-f])([0-9a-f])$/i;
+  const LAYER_BAD_RE = /[<>\/\\":;?*|=,` + '`' + String.raw`\x00-\x1f]/;
+  const normColor = (c) => {
+    const s = apply(strTrim, StringC(c == null ? '' : c), []);
+    if (!s) return 'BYLAYER';
+    const up = apply(String.prototype.toUpperCase, s, []);
+    if (up === 'BYLAYER' || up === 'BYBLOCK') return up;
+    if (apply(reExec, COLOR_RE, [s])) return apply(strLower, s, []);
+    const m = apply(reExec, SHORT_COLOR_RE, [s]);
+    if (m) return apply(strLower, '#' + m[1] + m[1] + m[2] + m[2] + m[3] + m[3], []);
+    throw new TypeError('setColor: use "#rrggbb" (e.g. "#ff0000") or "BYLAYER" (got ' + fmt(c) + ')');
+  };
+  // Keep the macro's own read model in sync with the operations it queued.
+  const index = () => {
+    if (byId) return byId;
+    byId = new MapC();
+    for (let i = 0; i < snap.entities.length; i++) apply(mapSet, byId, [snap.entities[i].id, snap.entities[i]]);
+    return byId;
+  };
+  const xy = (e, kx, ky, f) => { if (typeof e[kx] === 'number' && typeof e[ky] === 'number') { const p = f(e[kx], e[ky]); e[kx] = p[0]; e[ky] = p[1]; } };
+  const transformSnap = (ids, f, extra) => {
+    const m = index();
+    for (let i = 0; i < ids.length; i++) {
+      const e = apply(mapGet, m, [ids[i]]);
+      if (!e) continue;
+      xy(e, 'x1', 'y1', f); xy(e, 'x2', 'y2', f); xy(e, 'cx', 'cy', f); xy(e, 'x', 'y', f);
+      if (isArr(e.points)) for (let j = 0; j < e.points.length; j++) { const p = f(e.points[j].x, e.points[j].y); e.points[j] = { x: p[0], y: p[1] }; }
+      e.bbox = null;
+      if (extra) extra(e);
+    }
+  };
   const add = (kind, geom) => {
     created += 1;
     const tmp = 'new:' + created;
     pushOp(freeze({ op: 'add', tmp, kind, layer, color, ...geom }));
     if (snap) {
-      snap.entities[snap.entities.length] = freeze({ id: tmp, type: kind === 'rect' ? 'polyline' : kind, layer: layer || snap.currentLayer, color, selected: false, bbox: null, ...geom });
+      let g = geom;
+      if (kind === 'rect') g = { points: [{ x: geom.x, y: geom.y }, { x: geom.x + geom.w, y: geom.y }, { x: geom.x + geom.w, y: geom.y + geom.h }, { x: geom.x, y: geom.y + geom.h }], closed: true };
+      const ent = { ...g, id: tmp, type: kind === 'rect' ? 'polyline' : kind, layer: layer || snap.currentLayer, color, selected: false, bbox: null };
+      snap.entities[snap.entities.length] = ent;
+      if (byId) apply(mapSet, byId, [tmp, ent]);
     }
     return tmp;
   };
   const idList = (ids, label) => {
     if (typeof ids === 'string') ids = [ids];
-    if (ids && !isArr(ids) && typeof ids === 'object' && typeof ids.id === 'string') ids = [ids.id];
+    else if (ids && !isArr(ids) && typeof ids === 'object' && typeof ids.id === 'string') ids = [ids.id];
     if (!isArr(ids)) throw new TypeError(label + ' expects an id, an entity or an array of ids/entities');
-    if (ids.length > MAX_PTS) throw new RangeError(label + ': too many ids (max ' + MAX_PTS + ')');
-    return ids.map((x) => (x && typeof x === 'object' ? StringC(x.id) : StringC(x)));
+    const n = ids.length;
+    if (!(n <= MAX_IDS)) throw new RangeError(label + ': too many ids (max ' + MAX_IDS + ')');
+    if (idTotal + n > TOTAL_IDS) throw new RangeError(label + ': the macro changes too many objects in total (max ' + TOTAL_IDS + ')');
+    idTotal += n;
+    const out = [];
+    for (let i = 0; i < n; i++) {
+      const x = ids[i];
+      out[i] = slice(x && typeof x === 'object' ? StringC(x.id) : StringC(x), 0, 64);
+    }
+    return out;
   };
   const pts = (points) => {
-    if (!isArr(points) || points.length < 2) throw new TypeError('addPolyline needs an array of at least 2 points');
-    if (points.length > MAX_PTS) throw new RangeError('addPolyline: too many points (max ' + MAX_PTS + ')');
-    return points.map((p, i) => isArr(p) ? { x: num(p[0], 'points[' + i + '][0]'), y: num(p[1], 'points[' + i + '][1]') }
-      : { x: num(p && p.x, 'points[' + i + '].x'), y: num(p && p.y, 'points[' + i + '].y') });
+    if (!isArr(points)) throw new TypeError('addPolyline needs an array of at least 2 points');
+    const n = points.length;
+    if (!(n >= 2)) throw new TypeError('addPolyline needs an array of at least 2 points');
+    if (n > MAX_PTS) throw new RangeError('addPolyline: too many points (max ' + MAX_PTS + ')');
+    if (ptTotal + n > TOTAL_PTS) throw new RangeError('addPolyline: too many points in total (max ' + TOTAL_PTS + ' per run)');
+    ptTotal += n;
+    const out = [];
+    for (let i = 0; i < n; i++) {
+      const p = points[i];
+      out[i] = isArr(p) ? { x: num(p[0], 'points[' + i + '][0]'), y: num(p[1], 'points[' + i + '][1]') }
+        : { x: num(p && p.x, 'points[' + i + '].x'), y: num(p && p.y, 'points[' + i + '].y') };
+    }
+    return out;
   };
-  const copyEnt = (e) => JSON.parse(JSONs(e));
+  const copyEnt = (e) => JSONp(JSONs(e));
+  const pick = (filter) => {
+    const f = filter && typeof filter === 'object' ? filter : {};
+    const type = f.type ? apply(strLower, StringC(f.type), []) : null;
+    const lay = f.layer ? StringC(f.layer) : null;
+    const sel = f.selected === undefined ? null : BooleanC(f.selected);
+    const out = [];
+    for (let i = 0; i < snap.entities.length; i++) {
+      const e = snap.entities[i];
+      if ((type === null || type === e.type) && (lay === null || lay === e.layer) && (sel === null || sel === e.selected)) out[out.length] = copyEnt(e);
+    }
+    return out;
+  };
   const cad = freeze({
     log,
-    setLayer(name) { const s = StringC(name == null ? '' : name).trim(); if (!s) throw new TypeError('setLayer needs a layer name'); layer = s.slice(0, 128); },
-    setColor(c) { const s = StringC(c == null ? '' : c).trim(); color = s ? s.slice(0, 32) : 'BYLAYER'; },
+    setLayer(name) {
+      const s = apply(strTrim, StringC(name == null ? '' : name), []);
+      if (!s) throw new TypeError('setLayer needs a layer name');
+      if (s.length > 255 || apply(reExec, LAYER_BAD_RE, [s])) throw new TypeError('setLayer: "' + slice(s, 0, 40) + '" is not a valid layer name (no < > / \\ " : ; ? * | = , or backtick)');
+      layer = s;
+    },
+    setColor(c) { color = normColor(c); },
     addLine(x1, y1, x2, y2) { return add('line', { x1: num(x1, 'x1'), y1: num(y1, 'y1'), x2: num(x2, 'x2'), y2: num(y2, 'y2') }); },
     addCircle(cx, cy, r) { const rr = num(r, 'radius'); if (!(rr > 0)) throw new RangeError('addCircle: radius must be > 0'); return add('circle', { cx: num(cx, 'cx'), cy: num(cy, 'cy'), r: rr }); },
     addArc(cx, cy, r, startDeg, endDeg) { const rr = num(r, 'radius'); if (!(rr > 0)) throw new RangeError('addArc: radius must be > 0'); return add('arc', { cx: num(cx, 'cx'), cy: num(cy, 'cy'), r: rr, startDeg: num(startDeg, 'startDeg'), endDeg: num(endDeg, 'endDeg') }); },
     addRect(x, y, w, h) { return add('rect', { x: num(x, 'x'), y: num(y, 'y'), w: num(w, 'width'), h: num(h, 'height') }); },
-    addPolyline(points, closed) { return add('polyline', { points: pts(points), closed: Boolean(closed) }); },
+    addPolyline(points, closed) { return add('polyline', { points: pts(points), closed: BooleanC(closed) }); },
     addText(x, y, text, height) {
       const t = StringC(text == null ? '' : text);
       if (t.length > 4096) throw new RangeError('addText: text is longer than 4096 characters');
-      return add('text', { x: num(x, 'x'), y: num(y, 'y'), text: t, height: height === undefined ? null : num(height, 'height') });
+      const h = height === undefined || height === null ? null : num(height, 'height');
+      if (h !== null && !(h > 0)) throw new RangeError('addText: height must be > 0');
+      return add('text', { x: num(x, 'x'), y: num(y, 'y'), text: t, height: h });
     },
-    translate(ids, dx, dy) { pushOp(freeze({ op: 'translate', ids: idList(ids, 'translate'), dx: num(dx, 'dx'), dy: num(dy, 'dy') })); },
+    translate(ids, dx, dy) {
+      const list = idList(ids, 'move'), ddx = num(dx, 'dx'), ddy = num(dy, 'dy');
+      pushOp(freeze({ op: 'translate', ids: list, dx: ddx, dy: ddy }));
+      transformSnap(list, (x, y) => [x + ddx, y + ddy]);
+    },
     move(ids, dx, dy) { cad.translate(ids, dx, dy); },
-    rotate(ids, cx, cy, angleDeg) { pushOp(freeze({ op: 'rotate', ids: idList(ids, 'rotate'), cx: num(cx, 'cx'), cy: num(cy, 'cy'), angleDeg: num(angleDeg, 'angleDeg') })); },
-    scale(ids, cx, cy, factor) { const f = num(factor, 'factor'); if (f === 0) throw new RangeError('scale: factor cannot be 0'); pushOp(freeze({ op: 'scale', ids: idList(ids, 'scale'), cx: num(cx, 'cx'), cy: num(cy, 'cy'), factor: f })); },
-    deleteEntities(ids) { const list = idList(ids, 'deleteEntities'); pushOp(freeze({ op: 'delete', ids: list })); return list.length; },
-    getEntities(filter) {
-      const f = filter && typeof filter === 'object' ? filter : {};
-      return snap.entities.filter((e) => (!f.type || StringC(f.type).toLowerCase() === e.type) && (!f.layer || StringC(f.layer) === e.layer) && (f.selected === undefined || Boolean(f.selected) === e.selected)).map(copyEnt);
+    rotate(ids, cx, cy, angleDeg) {
+      const list = idList(ids, 'rotate'), ccx = num(cx, 'cx'), ccy = num(cy, 'cy'), deg = num(angleDeg, 'angleDeg');
+      pushOp(freeze({ op: 'rotate', ids: list, cx: ccx, cy: ccy, angleDeg: deg }));
+      const c = mCos((deg * PI) / 180), s = mSin((deg * PI) / 180);
+      transformSnap(list, (x, y) => [ccx + (x - ccx) * c - (y - ccy) * s, ccy + (x - ccx) * s + (y - ccy) * c], (e) => {
+        if (typeof e.startDeg === 'number') { e.startDeg += deg; e.endDeg += deg; }
+        if (typeof e.rotationDeg === 'number') e.rotationDeg += deg;
+      });
     },
-    getSelection() { return snap.entities.filter((e) => e.selected).map(copyEnt); },
-    getInfo() { return { name: snap.name, units: snap.units, currentLayer: snap.currentLayer, layers: snap.layers.slice(), entityCount: snap.entities.length, selectedCount: snap.selectedIds.length }; },
+    scale(ids, cx, cy, factor) {
+      const f = num(factor, 'factor');
+      if (f === 0) throw new RangeError('scale: factor cannot be 0');
+      if (mAbs(f) > 1e6 || mAbs(f) < 1e-6) throw new RangeError('scale: factor must be between 0.000001 and 1000000');
+      const list = idList(ids, 'scale'), ccx = num(cx, 'cx'), ccy = num(cy, 'cy');
+      pushOp(freeze({ op: 'scale', ids: list, cx: ccx, cy: ccy, factor: f }));
+      const af = mAbs(f);
+      transformSnap(list, (x, y) => [ccx + (x - ccx) * f, ccy + (y - ccy) * f], (e) => {
+        for (const k of ['r', 'rx', 'ry', 'height', 'length']) if (typeof e[k] === 'number') e[k] *= af;
+      });
+    },
+    deleteEntities(ids) {
+      const list = idList(ids, 'deleteEntities');
+      pushOp(freeze({ op: 'delete', ids: list }));
+      const gone = new Set(list);
+      const keep = [];
+      for (let i = 0; i < snap.entities.length; i++) if (!apply(setHas, gone, [snap.entities[i].id])) keep[keep.length] = snap.entities[i];
+      snap.entities = keep;
+      byId = null;
+      return list.length;
+    },
+    getEntities(filter) { return pick(filter); },
+    getSelection() { return pick({ selected: true }); },
+    getInfo() {
+      let selectedCount = 0;
+      for (let i = 0; i < snap.entities.length; i++) if (snap.entities[i].selected) selectedCount++;
+      return { name: snap.name, units: snap.units, currentLayer: snap.currentLayer, layers: snap.layers.slice(), entityCount: snap.entities.length, selectedCount };
+    },
   });
   const con = freeze({ log, info: log, warn: (...a) => log('Warning:', ...a), error: (...a) => log('Error:', ...a), debug: log });
   try { defProp(G, 'console', { value: con, writable: false, configurable: false }); } catch (e) { /* ignore */ }
 
   const where = (err) => {
-    const stack = err && typeof err.stack === 'string' ? err.stack : '';
     const frames = [];
-    if (!SELF_URL) return frames;
-    for (const lineTxt of stack.split('\n')) {
-      const at = lineTxt.lastIndexOf(SELF_URL);
+    let stack = '';
+    try { stack = err && typeof err.stack === 'string' ? err.stack : ''; } catch (e) { stack = ''; }
+    if (!SELF_URL || !stack) return frames;
+    const lines = apply(strSplit, stack, ['\n']);
+    for (let i = 0; i < lines.length && frames.length < 32; i++) {
+      const lineTxt = lines[i];
+      const at = apply(strIndexOf, lineTxt, [SELF_URL]);
       if (at < 0) continue;
-      const m = /:(\d+):(\d+)\)?\s*$/.exec(lineTxt.slice(at + SELF_URL.length));
-      if (m && frames.length < 32) frames.push({ line: Number(m[1]), column: Number(m[2]) });
+      const m = apply(reExec, /:(\d+):(\d+)\)?\s*$/, [slice(lineTxt, at + SELF_URL.length)]);
+      if (m) frames[frames.length] = { line: NumberC(m[1]), column: NumberC(m[2]) };
     }
     return frames;
   };
+  const safeText = (get) => { try { const v = get(); return v === undefined ? '' : slice(StringC(v), 0, 2000); } catch (e) { return ''; } };
 
   let started = false;
   let userFn = null;
@@ -289,18 +457,20 @@ const __desk2dMacro = (() => {
     if (started) return;
     started = true;
     if (leaked.length) {
-      post({ type: 'error', message: 'Sandbox could not isolate these globals: ' + leaked.join(', ') + '. Macro not run.', logs: [] });
+      post({ type: 'error', name: 'SecurityError', message: 'Sandbox could not isolate these globals: ' + leaked.join(', ') + '. Macro not run.', logs: [] });
       return;
     }
     snap = snapshot;
     layer = null;
     try {
+      if (typeof userFn !== 'function') throw new Error('The macro did not load.');
       await userFn(cad, con);
       post({ type: 'done', ops, logs });
     } catch (err) {
-      const name = err && err.name ? StringC(err.name) : 'Error';
-      const message = err && err.message !== undefined ? StringC(err.message) : StringC(err);
-      post({ type: 'error', name, message, at: where(err), logs });
+      const isObj = err !== null && (typeof err === 'object' || typeof err === 'function');
+      const name = (isObj && safeText(() => err.name)) || 'Error';
+      const message = isObj ? (safeText(() => err.message) || safeText(() => err) || 'Macro failed') : safeText(() => err);
+      post({ type: 'error', name, message, at: isObj ? where(err) : [], logs });
     }
   };
   listen('message', (ev) => {
@@ -324,7 +494,9 @@ export interface ComposedMacro {
 
 /** Wrap user JavaScript in the hardening prelude. The result is the full worker script. */
 export function composeMacroSource(userCode: string): ComposedMacro {
-  const prelude = PRELUDE.replace('__ALLOW__', JSON.stringify(JS_MACRO_ALLOWED_GLOBALS));
+  const prelude = PRELUDE.replace('__ALLOW__', JSON.stringify(JS_MACRO_ALLOWED_GLOBALS))
+    .replace('__PROBES__', JSON.stringify(JS_MACRO_FORBIDDEN_PROBES))
+    .replace('__MAX_MSG__', String(JS_MACRO_MAX_MESSAGE_CHARS));
   const userLineOffset = prelude.split('\n').length - 1;
   // A trailing line comment in user code must not swallow the closing "});".
   return { source: `${prelude}${userCode}${POSTLUDE}`, userLineOffset };
@@ -343,11 +515,32 @@ export function mapMacroLine(blobLine: number | undefined | null, userLineOffset
  * Operations (worker -> main thread). Everything below re-validates untrusted worker output.
  * ---------------------------------------------------------------------------------------------- */
 
+/** Largest coordinate/size a macro may use (keeps results renderable and zoomable). */
+export const JS_MACRO_MAX_COORD = 1e9;
+const RESULT_LIMIT = 1e12;
 const finite = (v: unknown, label: string): number => {
   if (typeof v !== 'number' || !Number.isFinite(v)) throw new Error(`Invalid macro operation: ${label} is not a finite number`);
+  if (Math.abs(v) > JS_MACRO_MAX_COORD) throw new Error(`Invalid macro operation: ${label} is outside ±1e9`);
   return v;
 };
 const str = (v: unknown, max: number): string => (typeof v === 'string' ? v.slice(0, max) : '');
+const DXF_INVALID_LAYER_RE = /[<>/\\":;?*|=,`\x00-\x1f]/;
+export function isValidMacroLayerName(name: string): boolean {
+  return name.length > 0 && name.length <= 255 && !DXF_INVALID_LAYER_RE.test(name);
+}
+/** Normalise a macro colour: BYLAYER / BYBLOCK / #rrggbb (#rgb expanded). Returns null when invalid. */
+export function normalizeMacroColor(raw: unknown): string | null {
+  const s = typeof raw === 'string' ? raw.trim() : '';
+  if (!s) return 'BYLAYER';
+  const up = s.toUpperCase();
+  if (up === 'BYLAYER' || up === 'BYBLOCK') return up;
+  if (/^#[0-9a-f]{6}$/i.test(s)) return s.toLowerCase();
+  const m = /^#([0-9a-f])([0-9a-f])([0-9a-f])$/i.exec(s);
+  return m ? `#${m[1]}${m[1]}${m[2]}${m[2]}${m[3]}${m[3]}`.toLowerCase() : null;
+}
+const MAX_IDS_PER_OP = 20_000;
+const MAX_ID_REFS_TOTAL = 200_000;
+const MAX_VERTICES_TOTAL = 200_000;
 
 function newLayerFrom(doc: CadDocument, name: string): Layer {
   const base = doc.layers.find((l) => l.name === '0') ?? doc.layers[0];
@@ -391,9 +584,14 @@ export function applyMacroOps(
   const lockedLayers = new Set(doc.layers.filter((l) => l.locked).map((l) => l.name));
   const working = { ...doc, entities: doc.entities };
   let steps = 0;
+  let idRefs = 0;
+  let vertexTotal = 0;
 
   const resolveIds = (ids: unknown): string[] => {
     if (!Array.isArray(ids)) throw new Error('Invalid macro operation: ids must be an array');
+    if (ids.length > MAX_IDS_PER_OP) throw new Error(`Too many ids in one operation (max ${MAX_IDS_PER_OP})`);
+    idRefs += ids.length;
+    if (idRefs > MAX_ID_REFS_TOTAL) throw new Error(`The macro changes too many objects in total (max ${MAX_ID_REFS_TOTAL})`);
     const out: string[] = [];
     for (const raw of ids) {
       const id = typeof raw === 'string' ? (tmpToId.get(raw) ?? raw) : '';
@@ -412,13 +610,17 @@ export function applyMacroOps(
       steps++;
       if (op.op === 'add') {
         if (createdIds.length >= maxCreated) throw new Error(`Entity quota exceeded (max ${maxCreated} new objects)`);
-        const layerName = str(op.layer, 128).trim() || doc.currentLayer || '0';
+        const layerName = str(op.layer, 256).trim() || doc.currentLayer || '0';
+        if (!layerNames.has(layerName) && !isValidMacroLayerName(layerName)) throw new Error(`"${layerName.slice(0, 40)}" is not a valid layer name`);
+        if (lockedLayers.has(layerName)) throw new Error(`Layer "${layerName}" is locked. Unlock it or pick another layer.`);
+        const color = normalizeMacroColor(op.color);
+        if (!color) throw new Error(`Invalid colour "${str(op.color, 32)}". Use "#rrggbb" or "BYLAYER".`);
         if (!layerNames.has(layerName)) {
           const nl = newLayerFrom(doc, layerName);
           addedLayers.push(nl);
           layerNames.add(layerName);
         }
-        const base = { ...makeBaseProps(working), id: createId(), layer: layerName, color: str(op.color, 32).trim() || 'BYLAYER' };
+        const base = { ...makeBaseProps(working), id: createId(), layer: layerName, color };
         let ent: CadEntity;
         switch (op.kind) {
           case 'line':
@@ -455,6 +657,8 @@ export function applyMacroOps(
           }
           case 'polyline': {
             if (!Array.isArray(op.points) || op.points.length < 2 || op.points.length > 20000) throw new Error('Invalid polyline points');
+            vertexTotal += op.points.length;
+            if (vertexTotal > MAX_VERTICES_TOTAL) throw new Error(`Too many polyline points in total (max ${MAX_VERTICES_TOTAL} per run)`);
             const vertices = op.points.map((p: unknown, i: number) => {
               const q = (p ?? {}) as Record<string, unknown>;
               return { x: finite(q.x, `points[${i}].x`), y: finite(q.y, `points[${i}].y`) };
@@ -498,11 +702,16 @@ export function applyMacroOps(
         } else {
           const c = pt(finite(op.cx, 'cx'), finite(op.cy, 'cy'));
           const f = finite(op.factor, 'factor');
-          if (f === 0) throw new Error('Scale factor cannot be 0');
+          if (f === 0 || Math.abs(f) > 1e6 || Math.abs(f) < 1e-6) throw new Error('Scale factor must be between 0.000001 and 1000000');
           fn = (e) => scaleEntity(e, c, f);
         }
         for (const id of ids) {
-          byId.set(id, fn(byId.get(id)!));
+          const next = fn(byId.get(id)!);
+          const bb = entityBBox(next, working);
+          if ([bb.minX, bb.minY, bb.maxX, bb.maxY].some((v) => Number.isFinite(v) && Math.abs(v) > RESULT_LIMIT) || Number.isNaN(bb.minX)) {
+            throw new Error('The result would lie too far from the origin (beyond ±1e12). Use smaller moves or scale factors.');
+          }
+          byId.set(id, next);
           if (!createdSet.has(id)) modified.add(id);
         }
       } else if (op.op === 'delete') {
@@ -579,6 +788,18 @@ export function tryApplyJsPluginDelta(
           conflictReason: 'Macro result discarded: an object it changed was edited while the macro was running.',
         };
       }
+    }
+  }
+  // Layers may have been locked while the macro ran: never write to a locked layer.
+  const lockedNow = new Set(liveDoc.layers.filter((l) => l.locked).map((l) => l.name));
+  if (lockedNow.size) {
+    const liveLayerOf = new Map(liveDoc.entities.map((e) => [e.id, e.layer]));
+    const hitsLocked =
+      externalDeletedIds.some((id) => lockedNow.has(liveLayerOf.get(id) ?? '')) ||
+      externalModified.some((e) => lockedNow.has(liveLayerOf.get(e.id) ?? '') || lockedNow.has(e.layer)) ||
+      (res.addedEntities ?? []).some((e) => lockedNow.has(e.layer));
+    if (hitsLocked) {
+      return { applied: false, doc: liveDoc, conflictReason: 'Macro result discarded: it would change a locked layer. Unlock the layer and run again.' };
     }
   }
   const delSet = new Set(externalDeletedIds);

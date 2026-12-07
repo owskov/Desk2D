@@ -123,6 +123,35 @@ function lineRange(code: string, line: number): [number, number] {
   return [start, end < 0 ? code.length : end];
 }
 
+export interface DrawingDiff {
+  created: string[];
+  changed: number;
+  deleted: number;
+}
+
+/** What a run did to the drawing (new, changed and deleted objects). */
+export function diffDrawing(before: CadDocument, after: CadDocument): DrawingDiff {
+  const prev = new Map(before.entities.map((e) => [e.id, e]));
+  const created: string[] = [];
+  let changed = 0;
+  for (const e of after.entities) {
+    const old = prev.get(e.id);
+    if (!old) created.push(e.id);
+    else if (old !== e) changed++;
+    prev.delete(e.id);
+  }
+  return { created, changed, deleted: prev.size };
+}
+
+export function describeDrawingDiff(d: { created: number; changed: number; deleted: number; layers?: number }): string {
+  const parts: string[] = [];
+  if (d.created) parts.push(`${d.created} new object${d.created === 1 ? '' : 's'}`);
+  if (d.changed) parts.push(`${d.changed} changed`);
+  if (d.deleted) parts.push(`${d.deleted} deleted`);
+  if (d.layers) parts.push(`${d.layers} new layer${d.layers === 1 ? '' : 's'}`);
+  return parts.length ? parts.join(', ') : 'no drawing changes';
+}
+
 function errorLineOf(msg: string): number | null {
   const m = /^Line (\d+):/.exec(msg) ?? /script line (\d+)/.exec(msg);
   return m ? Number(m[1]) : null;
@@ -153,15 +182,20 @@ export const ScriptConsolePanel: React.FC<ScriptConsolePanelProps> = (props) => 
       jsAbortRef.current?.abort();
     };
   }, []);
-  useEffect(() => {
+  const switchLang = (l: ScriptLang) => {
+    if (l === lang) return;
     setOutput([]);
     setNewCommands([]);
-  }, [lang]);
+    props.onLangChange(l);
+  };
 
   const lineCount = useMemo(() => Math.max(1, buf.code.split('\n').length), [buf.code]);
   const selCount = useMemo(() => doc.entities.reduce((n, e) => n + (selectedIds.has(e.id) ? 1 : 0), 0), [doc.entities, selectedIds]);
-  const startupName = buf.fileName ?? 'console.lsp';
-  const inStartup = startupNames.some((n) => n.toLowerCase() === startupName.toLowerCase());
+  // Unsaved console code is stored under its first command's name, so two different commands never overwrite each other.
+  const startupNameFor = (cmds: string[]) => buf.fileName ?? (cmds[0] ? `${cmds[0].toLowerCase()}.lsp` : 'console.lsp');
+  const startupName = startupNameFor(newCommands);
+  const isInStartup = (name: string) => startupNames.some((n) => n.toLowerCase() === name.toLowerCase());
+  const inStartup = isInStartup(startupName);
 
   const setCode = (code: string, fileName = buf.fileName) => props.onBufferChange(lang, { code, fileName });
 
@@ -181,22 +215,32 @@ export const ScriptConsolePanel: React.FC<ScriptConsolePanelProps> = (props) => 
     focusLine(errorLineOf(msg));
   };
 
-  const newIdsBetween = (before: CadDocument, after: CadDocument): string[] => {
-    const had = new Set(before.entities.map((e) => e.id));
-    return after.entities.filter((e) => !had.has(e.id)).map((e) => e.id);
+  /** Scripts change Model Space geometry: refuse in Paper Space with a 1-step remedy (same rule as the command line). */
+  const paperSpaceProblem = (): string | null => {
+    if (doc.activeSpace === 'model') return null;
+    const layoutName = doc.layouts.find((l) => l.id === doc.activeSpace)?.name ?? 'Paper Space';
+    return `Paper Space is active ("${layoutName}"): scripts change Model Space geometry. Switch to Model Space (click "Model" or type MSPACE) and run again.`;
   };
 
-  const describeResult = (created: number, changed: number) => {
-    const parts: string[] = [];
-    if (created) parts.push(`${created} new object${created === 1 ? '' : 's'}`);
-    if (changed) parts.push(`${changed} changed`);
-    return parts.length ? parts.join(', ') : 'no drawing changes';
+  const finishRun = (changedDrawing: boolean, revealDoc: CadDocument, created: string[]) => {
+    if (created.length) props.onRevealEntities(revealDoc, created);
+    // Phones / narrow windows: the dock overlays the canvas, so step aside to show the result.
+    if (changedDrawing && typeof window !== 'undefined' && window.innerWidth <= 720) {
+      props.onLog(['Script console closed to show the result — your code is kept (Tools → LISP / Run Script / JS Macro).']);
+      props.onClose();
+    }
   };
 
-  const runLisp = () => {
-    const res = runAutoLisp(buf.code, doc, props.lispEnv, props.hostHistory, { selection: selectedIds });
+  const runLisp = (codeOverride?: string, label = 'LISP') => {
+    const ps = paperSpaceProblem();
+    if (ps) {
+      reportError(ps);
+      return;
+    }
+    const code = codeOverride ?? buf.code;
+    const res = runAutoLisp(code, doc, props.lispEnv, props.hostHistory, { selection: selectedIds });
     if (res.error) {
-      reportError(res.error, res.output);
+      reportError(codeOverride ? `${label}: ${res.error}` : res.error, res.output);
       return;
     }
     const undoMeta = res.undoMetaMutated
@@ -213,22 +257,37 @@ export const ScriptConsolePanel: React.FC<ScriptConsolePanelProps> = (props) => 
     props.onRegisterLispCommands(cmdMap, res.env as Map<string, unknown>);
     const hostActions = res.requestedHostActions ?? (res.requestedActions ?? []).map((a) => ({ action: a, doc: res.doc, keepDirty: false }));
     for (const ha of hostActions) props.onRunHostAction(ha.action, ha.doc, ha.keepDirty);
-    const created = newIdsBetween(doc, res.doc);
+    const diff = diffDrawing(doc, res.doc);
     const lines: OutputLine[] = res.output.map((t) => ({ kind: 'info', text: t }));
-    lines.push({ kind: 'ok', text: `LISP finished: ${describeResult(created.length, 0)}.` });
-    if (res.registeredCommands.length) {
+    lines.push({ kind: 'ok', text: `${label} finished: ${describeDrawingDiff({ ...diff, created: diff.created.length })}.` });
+    const registered = res.registeredCommands.map((c) => c.toUpperCase());
+    if (registered.length) {
       lines.push({
         kind: 'ok',
-        text: `New command${res.registeredCommands.length > 1 ? 's' : ''} ready: ${res.registeredCommands.map((c) => c.toUpperCase()).join(', ')} — type it in the command line or click Run below.`,
+        text: `New command${registered.length > 1 ? 's' : ''} ready: ${registered.join(', ')} — type it in the command line or click Run below.`,
       });
+      // Keep a startup copy in sync with the code that just ran.
+      const name = startupNameFor(registered);
+      if (!codeOverride && isInStartup(name)) {
+        const r = upsertStartupLisp(name, code);
+        if (r.ok) lines.push({ kind: 'info', text: `Startup copy "${name}" updated.` });
+      }
     }
     setOutput(lines);
-    setNewCommands(res.registeredCommands.map((c) => c.toUpperCase()));
+    if (!codeOverride) setNewCommands(registered);
     props.onLog(lines.map((l) => l.text));
-    if (created.length) props.onRevealEntities(res.doc, created);
+    finishRun(res.doc !== doc, res.doc, diff.created);
   };
 
+  /** "Run NAME" button: runs the new LISP command right here, with its output and result in the console. */
+  const runNewCommand = (name: string) => runLisp(`(c:${name})`, name);
+
   const runScr = () => {
+    const ps = paperSpaceProblem();
+    if (ps) {
+      reportError(ps);
+      return;
+    }
     const res = runCadScript(buf.code, doc, props.hostHistory, props.lispEnv, selectedIds);
     const undoMeta = res.undoMetaMutated
       ? { undoGroupStarts: res.undoGroupStarts, undoMarks: res.undoMarks, undoControl: res.undoControl, undoAuto: res.undoAuto }
@@ -248,23 +307,28 @@ export const ScriptConsolePanel: React.FC<ScriptConsolePanelProps> = (props) => 
       const hostActions = res.requestedHostActions ?? (res.requestedActions ?? []).map((a) => ({ action: a, doc: res.doc, keepDirty: false }));
       for (const ha of hostActions) props.onRunHostAction(ha.action, ha.doc, ha.keepDirty);
     }
-    const created = newIdsBetween(doc, res.doc);
+    const diff = diffDrawing(doc, res.doc);
     if (res.error) {
       reportError(`${res.error}${res.commandsExecuted ? ` (${res.commandsExecuted} command(s) ran before the error)` : ''}`, res.logs.slice(-6));
-      if (created.length) props.onRevealEntities(res.doc, created);
+      if (diff.created.length) props.onRevealEntities(res.doc, diff.created);
       return;
     }
     const lines: OutputLine[] = [
-      { kind: 'ok', text: `Script finished: ${res.commandsExecuted} command(s), ${describeResult(created.length, 0)}.` },
+      { kind: 'ok', text: `Script finished: ${res.commandsExecuted} command(s), ${describeDrawingDiff({ ...diff, created: diff.created.length })}.` },
       ...res.logs.slice(-8).map((t) => ({ kind: 'info' as const, text: t })),
     ];
     setOutput(lines);
     setNewCommands([]);
     props.onLog([lines[0].text]);
-    if (created.length) props.onRevealEntities(res.doc, created);
+    finishRun(res.doc !== doc, res.doc, diff.created);
   };
 
   const runJs = () => {
+    const ps = paperSpaceProblem();
+    if (ps) {
+      reportError(ps);
+      return;
+    }
     const jobId = ++jobRef.current;
     const snapDoc = doc;
     jsAbortRef.current?.abort();
@@ -284,17 +348,25 @@ export const ScriptConsolePanel: React.FC<ScriptConsolePanelProps> = (props) => 
           reportError(check.conflictReason ?? 'Macro result discarded because the drawing changed.', res.logs);
           return;
         }
-        const created = res.createdIds.length;
-        const changed = (res.modifiedEntities?.length ?? 0) + (res.deletedIds?.length ?? 0);
-        props.onCommitDoc((d) => applyJsPluginDelta(d, res, snapDoc), true, {
-          onOutcome: (applied) => {
-            if (!applied && mountedRef.current) reportError('Macro result discarded because the drawing changed while it ran.');
-          },
-        });
-        const summary = `JavaScript finished: ${describeResult(created, changed)}.`;
+        const counts = {
+          created: res.createdIds.length,
+          changed: res.modifiedEntities?.length ?? 0,
+          deleted: res.deletedIds?.length ?? 0,
+          layers: res.addedLayers?.length ?? 0,
+        };
+        const changedDrawing = counts.created + counts.changed + counts.deleted + counts.layers > 0;
+        // A read-only macro (e.g. only cad.log) must not dirty the drawing or add an empty undo step.
+        if (changedDrawing) {
+          props.onCommitDoc((d) => applyJsPluginDelta(d, res, snapDoc), true, {
+            onOutcome: (applied) => {
+              if (!applied && mountedRef.current) reportError('Macro result discarded because the drawing changed while it ran.');
+            },
+          });
+        }
+        const summary = `JavaScript finished: ${describeDrawingDiff(counts)}.`;
         setOutput([...res.logs.map((t) => ({ kind: 'info' as const, text: t })), { kind: 'ok', text: summary }]);
         props.onLog([summary]);
-        if (created) props.onRevealEntities(check.doc, res.createdIds);
+        finishRun(changedDrawing, check.doc, res.createdIds);
       })
       .finally(() => {
         if (mountedRef.current && jobRef.current === jobId) setJsBusy(false);
@@ -322,7 +394,10 @@ export const ScriptConsolePanel: React.FC<ScriptConsolePanelProps> = (props) => 
     const target: ScriptLang = lower.endsWith('.scr') ? 'scr' : lower.endsWith('.lsp') ? 'lisp' : lower.endsWith('.js') ? 'js' : lang;
     void f.text().then((txt) => {
       props.onBufferChange(target, { code: txt, fileName: f.name });
-      if (target !== lang) props.onLangChange(target);
+      if (target !== lang) {
+        setNewCommands([]);
+        props.onLangChange(target);
+      }
       setOutput([{ kind: 'info', text: `Loaded "${f.name}" (${txt.split('\n').length} lines). Press ${SCRIPT_LANG_INFO[target].run} to run it.` }]);
       requestAnimationFrame(() => {
         if (taRef.current) taRef.current.scrollTop = 0;
@@ -360,14 +435,26 @@ export const ScriptConsolePanel: React.FC<ScriptConsolePanelProps> = (props) => 
   };
 
   return (
-    <aside className="cad-dock-panel right-dock script-dock" data-testid="script-console" aria-label="Scripts and macros">
+    <aside
+      className="cad-dock-panel right-dock script-dock"
+      data-testid="script-console"
+      aria-label="Scripts and macros"
+      onKeyDown={(e) => {
+        // Esc: stop a running macro first, otherwise close the console (the code is kept).
+        if (e.key !== 'Escape' || e.defaultPrevented) return;
+        e.preventDefault();
+        e.stopPropagation();
+        if (jsBusy) cancelJs();
+        else props.onClose();
+      }}
+    >
       <div className="dock-header">
         <span>Scripts &amp; Macros</span>
         <span style={{ display: 'inline-flex', gap: 4 }}>
           <button type="button" className="dock-close" title="Help for this language (F1)" aria-label="Help" onClick={() => props.onOpenHelp(info.help)}>
             ?
           </button>
-          <button type="button" className="dock-close" title="Close (your code is kept)" aria-label="Close script console" onClick={props.onClose}>
+          <button type="button" className="dock-close" title="Close (Esc) — your code is kept" aria-label="Close script console" onClick={props.onClose}>
             ✕
           </button>
         </span>
@@ -382,7 +469,7 @@ export const ScriptConsolePanel: React.FC<ScriptConsolePanelProps> = (props) => 
               aria-selected={lang === l}
               data-testid={`script-lang-${l}`}
               className={`mini-btn ${lang === l ? 'accent' : ''}`}
-              onClick={() => props.onLangChange(l)}
+              onClick={() => switchLang(l)}
             >
               {SCRIPT_LANG_INFO[l].tab}
             </button>
@@ -495,7 +582,7 @@ export const ScriptConsolePanel: React.FC<ScriptConsolePanelProps> = (props) => 
         {lang === 'lisp' && newCommands.length > 0 && (
           <div className="script-newcmds">
             {newCommands.map((c) => (
-              <button key={c} type="button" className="mini-btn accent" data-testid={`script-run-cmd-${c}`} onClick={() => props.onRunCommand(c, true)}>
+              <button key={c} type="button" className="mini-btn accent" data-testid={`script-run-cmd-${c}`} onClick={() => runNewCommand(c)}>
                 Run {c}
               </button>
             ))}

@@ -15,7 +15,7 @@ export const SCRIPTING_HELP_ARTICLES: readonly HelpArticle[] = [
       'The Script Console runs three kinds of automation: command scripts (.scr), CAD LISP (.lsp) and JavaScript macros (.js). It opens as a side panel so your drawing stays visible.',
     keywords: ['script', 'macro', 'automation', 'console', 'lisp', 'scr', 'javascript', 'js', 'appload', 'jsrun', 'batch'],
     steps: [
-      'Open Tools → Scripts & Macros and pick a button: LISP, Run Script (.scr) or JS Macro. You can also type APPLOAD, SCRIPT or JSRUN.',
+      'On the Tools tab, in the group “Automation, Compare & Data”, click LISP, Run Script (.scr) or JS Macro. You can also type APPLOAD, SCRIPT or JSRUN.',
       'Pick the language tab at the top of the panel. Each tab keeps its own text, so switching never mixes LISP and script code.',
       'Use Load… to open a file, Example for a working sample, and Save… to download your code.',
       'Select objects first if the code should work on them: LISP (ssget) / (ssget "I") and JavaScript cad.getSelection() get the current selection.',
@@ -102,7 +102,7 @@ export const SCRIPTING_HELP_ARTICLES: readonly HelpArticle[] = [
     summary: 'Make a short name for any command, e.g. HUL → CIRCLE, or a shortcut for your own LISP command.',
     keywords: ['alias', 'aliasedit', 'shortcut', 'pgp', 'acad.pgp', 'cui'],
     steps: [
-      'Open Tools → Aliases (or type ALIASEDIT). Type the shortcut and pick the command from the list.',
+      'On the Tools tab, in the group “Power Tools & Aliases”, click Aliases (or type ALIASEDIT). Type the shortcut and pick the command from the list.',
       'Desk2D checks the command exists. A LISP command must be loaded first.',
       'If the shortcut already means something (for example L = LINE), you are asked before it is changed.',
       'Choose "All drawings" to keep the shortcut on this computer for every drawing, or "This drawing" to save it in the .f2d file only.',

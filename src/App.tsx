@@ -94,6 +94,7 @@ import {
   readDefaultDrawingFormat,
   readLiveInstances,
   readShowPreviewFeatures,
+  isFeatureEnabled,
   readSuppressDefaultAppPrompt,
   reconcileLiveInstancesWithLocks,
   recordDiagnosticCommand,
@@ -382,9 +383,15 @@ function nextUntitledDrawingName(tabs: readonly DocTabState[]): string {
   return `Drawing${n}`;
 }
 
+/** Startup-LISP load errors waiting to be shown once in the command log (see App effect). */
+const pendingStartupLispErrors: string[] = [];
+
 function makeFreshTab(doc: CadDocument, sourceFileName?: string): DocTabState {
   // LISP files the user chose to "load in every drawing" (definitions only; the drawing is never changed).
-  const startup = loadStartupLisp(doc);
+  // Preview group: only active while Scripts & Macros is enabled, so it can always be managed in the UI.
+  const scriptingOn = isFeatureEnabled('automation_scripting', readShowPreviewFeatures());
+  const startup = scriptingOn ? loadStartupLisp(doc) : { env: new Map<string, unknown>(), commands: {}, errors: [] as string[] };
+  for (const e of startup.errors) if (!pendingStartupLispErrors.includes(e)) pendingStartupLispErrors.push(e);
   return {
     tabId: createId('tab'),
     doc,
@@ -908,7 +915,11 @@ export const App: React.FC = () => {
   const currentTab = tabs[safeIdx];
   const doc = currentTab.doc;
   const selectedIds = currentTab.selectedIds;
-  const effectiveAliases = useMemo(() => mergeAliases(userAliases, doc.customAliases), [userAliases, doc.customAliases]);
+  const scriptingEnabled = isFeatureEnabled('automation_scripting', showPreviewFeatures);
+  const effectiveAliases = useMemo(
+    () => mergeAliases(scriptingEnabled ? userAliases : undefined, doc.customAliases),
+    [scriptingEnabled, userAliases, doc.customAliases],
+  );
 
   const getTabMutationBlockReason = useCallback((tab: DocTabState): string | null => {
     if (tab.beditSession) {
@@ -961,6 +972,11 @@ export const App: React.FC = () => {
     if (!lines || lines.length === 0) return;
     setLogs((prev) => [...prev.slice(-500), ...lines]);
   }, []);
+  useEffect(() => {
+    if (pendingStartupLispErrors.length === 0) return;
+    const lines = pendingStartupLispErrors.splice(0).map((e) => `Startup LISP not loaded — ${e}. Fix it in Scripts & Macros (Tools → LISP) or untick "Load in every drawing".`);
+    appendLogs(lines);
+  }, [currentTab.tabId, appendLogs]);
 
   const clearLogs = useCallback(() => {
     setLogs([]);
@@ -3850,6 +3866,14 @@ export const App: React.FC = () => {
       const registeredLisp = fromCli ? (lookupLisp(lispCmdKey) ?? (aliasTarget ? lookupLisp(aliasTarget) : undefined)) : undefined;
       if (registeredLisp) {
         clearRibbonHighlight();
+        if (doc.activeSpace !== 'model' && !currentTab.beditSession) {
+          const layoutName = doc.layouts.find((l) => l.id === doc.activeSpace)?.name ?? 'Paper Space';
+          appendLogs([
+            `> ${upper}`,
+            `Paper Space is active ("${layoutName}"): LISP command ${registeredLisp.replace(/^c:/i, '').toUpperCase()} changes Model Space geometry. Switch to Model Space (click "Model" or type MSPACE) first.`,
+          ]);
+          return;
+        }
         const invokeExpr = `(c:${registeredLisp.replace(/^c:/i, '')})`;
         const hostHist: HostHistoryState = currentTab.beditSession
           ? {
@@ -3883,6 +3907,9 @@ export const App: React.FC = () => {
           }
           mutateTab((tab) => ({ ...tab, lispEnv: res.env }));
           appendLogs([`> ${upper}`, ...res.output, `CAD LISP c:${registeredLisp.replace(/^c:/i, '')} finished.`]);
+          const hadIds = new Set(doc.entities.map((e) => e.id));
+          const createdIds = res.doc.entities.filter((e) => !hadIds.has(e.id)).map((e) => e.id);
+          if (createdIds.length) handleRevealEntities(res.doc, createdIds);
           const hostActions =
             res.requestedHostActions ?? (res.requestedActions ?? []).map((a) => ({ action: a, doc: res.doc, keepDirty: false }));
           for (const ha of hostActions) handleRunHostAction(ha.action, ha.doc, ha.keepDirty);
@@ -4104,6 +4131,7 @@ export const App: React.FC = () => {
       openModal,
       showPreviewFeatures,
       effectiveAliases,
+      handleRevealEntities,
     ],
   );
 

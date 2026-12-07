@@ -509,7 +509,7 @@ type Token =
 
 const NUMBER_RE = /^[+-]?(?:\d+\.?\d*|\.\d+)(?:[eE][+-]?\d+)?$/;
 
-function tokenizeLisp(code: string, starts?: number[]): Token[] {
+function tokenizeLisp(code: string, starts?: number[], cursor?: { at: number }): Token[] {
   const tokens: Token[] = [];
   let i = 0;
   const n = code.length;
@@ -522,6 +522,7 @@ function tokenizeLisp(code: string, starts?: number[]): Token[] {
   while (i < n) {
     const ch = code[i];
     tokStart = i;
+    if (cursor) cursor.at = i;
 
     // Whitespace
     if (ch === ' ' || ch === '\t' || ch === '\r' || ch === '\n') {
@@ -649,13 +650,13 @@ function lineOfOffset(code: string, offset: number): number {
 
 function parseLisp(code: string, formLines?: number[]): LispAst[] {
   const starts: number[] = [];
+  const cursor = { at: 0 };
   let tokens: Token[];
   try {
-    tokens = tokenizeLisp(code, starts);
+    tokens = tokenizeLisp(code, starts, cursor);
   } catch (err) {
-    // Tokenizer errors (unterminated string/comment) point at the last token that started.
-    const at = starts.length ? starts[starts.length - 1] : 0;
-    throw new LispError(`Line ${lineOfOffset(code, at)}: ${(err as Error).message}`);
+    // Tokenizer errors (unterminated string/comment, bad number) point at the token being read.
+    throw new LispError(`Line ${lineOfOffset(code, cursor.at)}: ${(err as Error).message}`);
   }
   let pos = 0;
 

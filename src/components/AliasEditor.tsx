@@ -32,6 +32,7 @@ export const AliasEditor: React.FC<AliasEditorProps> = ({ doc, userAliases, onSe
   const [pendingOverride, setPendingOverride] = useState<AliasValidation | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [filter, setFilter] = useState('');
+  const [pendingImport, setPendingImport] = useState<{ file: string; ok: Record<string, string>; overrides: Array<{ alias: string; target: string; current: string }>; note: string } | null>(null);
   const pgpRef = useRef<HTMLInputElement>(null);
   const drawingAliases = doc.customAliases ?? {};
   const merged = useMemo(() => ({ ...userAliases, ...drawingAliases }), [userAliases, drawingAliases]);
@@ -49,11 +50,16 @@ export const AliasEditor: React.FC<AliasEditorProps> = ({ doc, userAliases, onSe
     if (scope === 'user') {
       onSetUserAliases({ ...userAliases, [v.alias]: v.target });
     } else {
-      onCommitDoc((d) => ({ ...d, customAliases: { ...(d.customAliases ?? {}), [v.alias]: v.target } }), false);
+      onCommitDoc((d) => ({ ...d, customAliases: { ...(d.customAliases ?? {}), [v.alias]: v.target } }), true);
     }
     const where = scope === 'user' ? 'all drawings' : 'this drawing';
+    const shadow = scope === 'user' && drawingAliases[v.alias] && drawingAliases[v.alias] !== v.target ? drawingAliases[v.alias] : null;
     onLog([`ALIASEDIT: ${v.alias} now runs ${v.target}${v.targetKind === 'lisp' ? ' (LISP command)' : ''} in ${where}.`]);
-    setNotice(`Saved: type ${v.alias} to run ${v.target} (${where}).`);
+    setNotice(
+      shadow
+        ? `Saved for all drawings — but this drawing has its own ${v.alias} → ${shadow}, which still wins here. Remove it below to use ${v.target}.`
+        : `Saved: type ${v.alias} to run ${v.target} (${where}).`,
+    );
     setAlias('');
     setTarget('');
     setProblem(null);
@@ -86,7 +92,7 @@ export const AliasEditor: React.FC<AliasEditorProps> = ({ doc, userAliases, onSe
         const next = { ...(d.customAliases ?? {}) };
         delete next[a];
         return { ...d, customAliases: next };
-      }, false);
+      }, true);
     }
     onLog([`ALIASEDIT: Removed shortcut ${a}.`]);
   };
@@ -99,16 +105,45 @@ export const AliasEditor: React.FC<AliasEditorProps> = ({ doc, userAliases, onSe
       const { aliases, skipped } = parsePgp(txt);
       const ok: Record<string, string> = {};
       const bad: string[] = [];
+      const overrides: Array<{ alias: string; target: string; current: string }> = [];
+      let same = 0;
       for (const [a, t] of Object.entries(aliases)) {
-        const v = validateAliasBinding(a, t, { lispCommands });
-        if (v.ok) ok[v.alias] = v.target;
-        else bad.push(`${a}→${t}`);
+        const v = validateAliasBinding(a, t, { customAliases: merged, lispCommands });
+        if (!v.ok) {
+          bad.push(`${a}→${t}`);
+          continue;
+        }
+        const current = merged[v.alias] ?? builtinMeaningOf(v.alias);
+        if (current && current.toUpperCase() === v.target) {
+          same++; // already does exactly this — nothing to import
+          continue;
+        }
+        if (v.overrides) overrides.push({ alias: v.alias, target: v.target, current: v.overrides.current });
+        else ok[v.alias] = v.target;
       }
-      onSetUserAliases({ ...userAliases, ...ok });
-      const msg = `Imported ${Object.keys(ok).length} shortcut(s) from ${f.name}${bad.length || skipped ? ` — skipped ${bad.length + skipped} (unknown command or unreadable line${bad.length ? `: ${bad.slice(0, 5).join(', ')}${bad.length > 5 ? ' …' : ''}` : ''})` : ''}.`;
-      setNotice(msg);
-      onLog([`ALIASEDIT: ${msg}`]);
+      const skippedTotal = bad.length + skipped;
+      const note = [
+        same ? `${same} already set the same way` : '',
+        skippedTotal ? `skipped ${skippedTotal} (unknown command or unreadable line${bad.length ? `: ${bad.slice(0, 5).join(', ')}${bad.length > 5 ? ' …' : ''}` : ''})` : '',
+      ]
+        .filter(Boolean)
+        .join('; ');
+      if (overrides.length) {
+        // Changing existing / built-in shortcuts always needs an explicit OK (same rule as adding one by hand).
+        setPendingImport({ file: f.name, ok, overrides, note });
+        setNotice(null);
+        return;
+      }
+      finishImport(f.name, ok, note);
     });
+  };
+
+  const finishImport = (file: string, add: Record<string, string>, note: string) => {
+    onSetUserAliases({ ...userAliases, ...add });
+    const msg = `Imported ${Object.keys(add).length} shortcut(s) from ${file}${note ? ` — ${note}` : ''}.`;
+    setNotice(msg);
+    setPendingImport(null);
+    onLog([`ALIASEDIT: ${msg}`]);
   };
 
   const rows: Array<{ a: string; t: string; from: Scope }> = [
@@ -211,6 +246,36 @@ export const AliasEditor: React.FC<AliasEditorProps> = ({ doc, userAliases, onSe
             </div>
           </div>
         )}
+        {pendingImport && (
+          <div role="alert" data-testid="alias-import-confirm" style={{ border: '1px solid var(--amber)', borderRadius: 4, padding: 8, fontSize: 12 }}>
+            {pendingImport.file} would change {pendingImport.overrides.length} existing shortcut{pendingImport.overrides.length === 1 ? '' : 's'}:{' '}
+            {pendingImport.overrides.slice(0, 8).map((o) => `${o.alias} (${o.current} → ${o.target})`).join(', ')}
+            {pendingImport.overrides.length > 8 ? ' …' : ''}
+            <div className="mini-row" style={{ marginTop: 6 }}>
+              <button
+                type="button"
+                className="mini-btn accent"
+                data-testid="alias-import-all"
+                onClick={() =>
+                  finishImport(pendingImport.file, { ...pendingImport.ok, ...Object.fromEntries(pendingImport.overrides.map((o) => [o.alias, o.target])) }, pendingImport.note)
+                }
+              >
+                Import all, change them
+              </button>
+              <button
+                type="button"
+                className="mini-btn"
+                data-testid="alias-import-skip"
+                onClick={() => finishImport(pendingImport.file, pendingImport.ok, [pendingImport.note, `kept ${pendingImport.overrides.length} existing`].filter(Boolean).join('; '))}
+              >
+                Import the rest, keep existing
+              </button>
+              <button type="button" className="mini-btn" onClick={() => setPendingImport(null)}>
+                Cancel
+              </button>
+            </div>
+          </div>
+        )}
         {notice && <div className="prop-hint" style={{ margin: 0, color: 'var(--green)' }} role="status">{notice}</div>}
 
         <div>
@@ -220,12 +285,19 @@ export const AliasEditor: React.FC<AliasEditorProps> = ({ doc, userAliases, onSe
           ) : (
             rows.map(({ a, t, from }) => {
               const unknown = !validateAliasBinding(a, t, { lispCommands }).ok;
+              const shadowed = from === 'user' && drawingAliases[a] !== undefined && drawingAliases[a] !== t;
               return (
                 <div key={`${from}-${a}`} className="layer-card" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 4 }}>
                   <span>
                     <code>{a}</code> → <code>{t}</code>{' '}
                     <span className="prop-hint" style={{ margin: 0 }}>{from === 'user' ? 'all drawings' : 'this drawing'}</span>
                     {unknown && <span style={{ color: 'var(--amber)', fontSize: 11 }}> · command not loaded</span>}
+                    {shadowed && (
+                      <span style={{ color: 'var(--amber)', fontSize: 11 }} data-testid={`alias-shadowed-${a}`}>
+                        {' '}
+                        · this drawing uses {a} → {drawingAliases[a]}
+                      </span>
+                    )}
                   </span>
                   <button type="button" className="mini-btn" style={{ flex: '0 0 auto' }} aria-label={`Remove shortcut ${a}`} onClick={() => removeAlias(a, from)}>
                     ×

@@ -149,3 +149,23 @@ describe('§4 LISP commands survive new drawings (startup suite)', () => {
     expect(readStartupLisp(st)).toEqual([]);
   });
 });
+
+describe('council round 1 — LISP line numbers and result text', () => {
+  it('tokenizer errors name the line of the broken token, not the previous one', () => {
+    const res = runAutoLisp('(setq a 1)\n(setq b 2)\n(princ "abc)\n', beslag());
+    expect(res.error).toMatch(/^Line 3:/);
+  });
+});
+
+describe('council round 1 — result summary counts every kind of change', async () => {
+  const { diffDrawing, describeDrawingDiff } = await import('../../components/ScriptConsolePanel');
+  it('reports new, changed and deleted objects (not "no drawing changes" after a move/delete)', () => {
+    const before = beslag();
+    const after = { ...before, entities: before.entities.slice(1).map((e, i) => (i === 0 ? { ...e } : e)) };
+    after.entities.push({ ...before.entities[0], id: 'n1' });
+    const d = diffDrawing(before, after);
+    expect(d).toEqual({ created: ['n1'], changed: 1, deleted: 1 });
+    expect(describeDrawingDiff({ created: 1, changed: 1, deleted: 1 })).toBe('1 new object, 1 changed, 1 deleted');
+    expect(describeDrawingDiff({ created: 0, changed: 0, deleted: 0 })).toBe('no drawing changes');
+  });
+});

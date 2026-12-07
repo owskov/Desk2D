@@ -350,7 +350,7 @@ export const HELP_ARTICLES: readonly HelpArticle[] = [
     summary: 'Automate repetitive drafting tasks, compare drawing revisions visually, and repair damaged imports.',
     keywords: ['lisp', 'cadlisp', 'appload', 'script', 'scr', 'macro', 'automation', 'compare', 'dwgcompare', 'revision', 'trace', 'audit', 'recover', 'alias', 'aliasedit'],
     steps: [
-      'Type any CAD LISP expression starting with ( directly in the Command Line, or open APPLOAD (LISP) on the Tools tab to load and run .lsp and .scr files.',
+      'Type any CAD LISP expression starting with ( directly in the Command Line. For longer code use the Script Console (Tools → LISP, Run Script or JS Macro) — see “Scripts & Macros: repeat work automatically”.',
       'Use DWGCOMPARE to visually overlay two drawings (red/green differences + revision clouds) and inspect changes between revisions.',
       'Use TRACE to add non-destructive review markups on top of a protected base drawing without modifying original geometry.',
       'Customize your own command shortcuts with ALIASEDIT and run AUDIT to check and repair drawing database integrity.',

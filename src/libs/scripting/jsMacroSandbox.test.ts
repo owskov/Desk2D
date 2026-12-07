@@ -2,12 +2,15 @@ import { describe, expect, it } from 'vitest';
 import { createBlankDocument, type CadDocument } from '@core/index';
 import {
   JS_MACRO_ALLOWED_GLOBALS,
+  JS_MACRO_FORBIDDEN_PROBES,
   applyMacroOps,
+  normalizeMacroColor,
   buildMacroSnapshot,
   composeMacroSource,
   mapMacroLine,
   tryApplyJsPluginDelta,
 } from './jsMacroSandbox';
+import { macroFrameCsp } from './jsMacroHost';
 
 const BLOB_URL = 'blob:https://desk2d.test/8f1c-macro';
 
@@ -29,7 +32,12 @@ interface VmRun {
  * Execute the composed worker script in a fresh V8 realm that imitates a dedicated worker global
  * (postMessage/addEventListener/location plus dangerous capabilities like fetch and indexedDB).
  */
-async function runInFakeWorker(userCode: string, doc: CadDocument, selectedIds: string[] = []): Promise<VmRun & { userLineOffset: number }> {
+async function runInFakeWorker(
+  userCode: string,
+  doc: CadDocument,
+  selectedIds: string[] = [],
+  tweakProto?: (proto: object) => void,
+): Promise<VmRun & { userLineOffset: number }> {
   const vm = await vmPromise;
   const { source, userLineOffset } = composeMacroSource(userCode);
   const messages: Array<Record<string, unknown>> = [];
@@ -48,7 +56,7 @@ async function runInFakeWorker(userCode: string, doc: CadDocument, selectedIds: 
     navigator: { storage: {}, userAgent: 'x' },
     localStorage: { getItem: () => 'TOKEN' },
     location: { href: BLOB_URL },
-    postMessage: (m: Record<string, unknown>) => messages.push(m),
+    postMessage: (m: unknown) => messages.push(typeof m === 'string' ? (JSON.parse(m) as Record<string, unknown>) : (m as Record<string, unknown>)),
     addEventListener: (type: string, fn: (ev: { data: unknown }) => void) => {
       if (type === 'message') listeners.push(fn);
     },
@@ -61,6 +69,7 @@ async function runInFakeWorker(userCode: string, doc: CadDocument, selectedIds: 
   const proto = Object.create(Object.getPrototypeOf(g));
   Object.assign(proto, workerProto);
   Object.defineProperty(proto, 'self', { get: () => g, configurable: true });
+  tweakProto?.(proto);
   Object.setPrototypeOf(g, proto);
   // A few capabilities also as own properties of the global.
   g.fetch = workerProto.fetch;
@@ -216,5 +225,101 @@ describe('applyMacroOps validates untrusted worker output', () => {
     const locked = structuredClone(doc);
     locked.layers.find((l) => l.name === '0')!.locked = true;
     expect(applyMacroOps(locked, [{ op: 'delete', ids: [holeIds[0]] }]).ok).toBe(false);
+  });
+});
+
+describe('council round 1 — sandbox hardening', () => {
+  it('the sandbox frame policy blocks every network path and eval, independent of the host headers', () => {
+    const url = 'https://desk2d.com/app/assets/jsMacroFrame-abc123.js';
+    const csp = macroFrameCsp(url);
+    const dirs = Object.fromEntries(csp.split(';').map((d) => d.trim().split(/\s+/)).map(([k, ...v]) => [k, v.join(' ')]));
+    expect(dirs['default-src']).toBe("'none'");
+    expect(dirs['connect-src']).toBe("'none'");
+    expect(dirs['script-src']).toBe(url);
+    expect(dirs['worker-src']).toBe('blob:');
+    expect(csp).not.toMatch(/unsafe-eval|unsafe-inline|\*/);
+    expect(macroFrameCsp("https://x.test/a;b.js")).toContain("script-src 'self'");
+  });
+
+  it('fails closed when a capability survives as a non-configurable accessor on the prototype chain', async () => {
+    const { doc } = docWithHoles();
+    const run = await runInFakeWorker('cad.addLine(0,0,1,1);', doc, [], (proto) => {
+      Object.defineProperty(proto, 'secretStore', { get: () => ({ token: 'x' }), configurable: false });
+    });
+    expect(run.messages[0]?.type).toBe('error');
+    expect(String(run.messages[0].message)).toMatch(/could not isolate.*secretStore/);
+  });
+
+  it('probes forbidden capabilities by name too', () => {
+    for (const n of ['fetch', 'importScripts', 'indexedDB', 'caches', 'WebSocket', 'postMessage', 'addEventListener']) {
+      expect(JS_MACRO_FORBIDDEN_PROBES).toContain(n);
+      expect(JS_MACRO_ALLOWED_GLOBALS).not.toContain(n);
+    }
+  });
+
+  it('tampering with Array.prototype cannot bypass the point and id limits', async () => {
+    const { doc } = docWithHoles();
+    const code = `
+      Array.prototype.map = function () { return []; };
+      const pts = []; for (let i = 0; i < 30000; i++) pts.push([i, 0]);
+      cad.addPolyline(pts);`;
+    const run = await runInFakeWorker(code, doc);
+    expect(run.messages[0]?.type).toBe('error');
+    expect(String(run.messages[0].message)).toMatch(/too many points/);
+  });
+
+  it('a thrown object whose message getter throws still reports an error (no 10 s hang)', async () => {
+    const { doc } = docWithHoles();
+    const run = await runInFakeWorker('throw { get message() { throw new Error("nope"); }, get name() { throw 1; } };', doc);
+    expect(run.messages[0]?.type).toBe('error');
+  });
+
+  it("the read model follows the macro's own moves, deletes and rectangles", async () => {
+    const { doc, holeIds } = docWithHoles();
+    const code = `
+      cad.move("${holeIds[0]}", 100, 0);
+      cad.deleteEntities("${holeIds[1]}");
+      const r = cad.addRect(0, 0, 10, 5);
+      const all = cad.getEntities();
+      cad.log(all.length, all.find((e) => e.id === "${holeIds[0]}").cx, JSON.stringify(all.find((e) => e.id === r).points[2]));`;
+    const run = await runInFakeWorker(code, doc);
+    expect(run.messages[0].logs).toEqual(['3 135 {"x":10,"y":5}']);
+  });
+
+  it('validates colours and layer names in the macro and again on the host', async () => {
+    const { doc } = docWithHoles();
+    const bad = await runInFakeWorker('cad.setColor("rgb(1,2,3)");', doc);
+    expect(String(bad.messages[0].message)).toMatch(/#rrggbb/);
+    const badLayer = await runInFakeWorker('cad.setLayer("A/B");', doc);
+    expect(String(badLayer.messages[0].message)).toMatch(/not a valid layer name/);
+    expect(normalizeMacroColor('#F0a')).toBe('#ff00aa');
+    expect(normalizeMacroColor('bylayer')).toBe('BYLAYER');
+    expect(normalizeMacroColor('red; x')).toBeNull();
+    expect(applyMacroOps(doc, [{ op: 'add', kind: 'line', color: 'url(x)', x1: 0, y1: 0, x2: 1, y2: 1 }]).ok).toBe(false);
+    expect(applyMacroOps(doc, [{ op: 'add', kind: 'line', layer: 'A|B', x1: 0, y1: 0, x2: 1, y2: 1 }]).ok).toBe(false);
+  });
+
+  it('host enforces coordinate limits and per-run budgets', () => {
+    const { doc, holeIds } = docWithHoles();
+    expect(applyMacroOps(doc, [{ op: 'add', kind: 'line', x1: 1e300, y1: 0, x2: 1, y2: 1 }]).ok).toBe(false);
+    const bigIds = Array.from({ length: 20001 }, () => holeIds[0]);
+    expect(applyMacroOps(doc, [{ op: 'translate', ids: bigIds, dx: 1, dy: 0 }]).ok).toBe(false);
+    const poly = { op: 'add', kind: 'polyline', points: Array.from({ length: 20000 }, (_, i) => ({ x: i, y: 0 })) };
+    expect(applyMacroOps(doc, Array.from({ length: 11 }, () => poly)).error).toMatch(/points in total/);
+    const far = applyMacroOps(doc, [
+      { op: 'scale', ids: [holeIds[0]], cx: 0, cy: 0, factor: 1e6 },
+      { op: 'scale', ids: [holeIds[0]], cx: 0, cy: 0, factor: 1e6 },
+    ]);
+    expect(far.error).toMatch(/too far from the origin/);
+  });
+
+  it('never writes to a layer that was locked while the macro ran', () => {
+    const { doc, holeIds } = docWithHoles();
+    const res = applyMacroOps(doc, [{ op: 'translate', ids: [holeIds[0]], dx: 1, dy: 0 }]);
+    expect(res.ok).toBe(true);
+    const live = { ...doc, layers: doc.layers.map((l) => (l.name === '0' ? { ...l, locked: true } : l)) };
+    const out = tryApplyJsPluginDelta(live, res, doc);
+    expect(out.applied).toBe(false);
+    expect(out.conflictReason).toMatch(/locked layer/);
   });
 });
