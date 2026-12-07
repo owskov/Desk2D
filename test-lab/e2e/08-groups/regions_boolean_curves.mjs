@@ -1,0 +1,763 @@
+/**
+ * Suite 08 · 8.G[regions_boolean_curves] — Regions, 2D Booleans & Specialty Curves (L3, mouse-first).
+ *
+ * Covers every command of the group (REGION, UNION, SUBTRACT, INTERSECT, GRADIENT, SUPERHATCH, HELIX,
+ * SKETCH, SPLINECV, ELLIPSEARC, BLEND) along the 7 points of README.md and the owner checklist in the
+ * group's internal review (terrace + tree hole, bed ∩ sprinkler, pool gradient, path blend …).
+ * Synthetic geometry only (no customer drawings).
+ */
+
+const GROUP_CMDS = [
+  ['insert', 'REGION'],
+  ['insert', 'UNION'],
+  ['insert', 'SUBTRACT'],
+  ['insert', 'INTERSECT'],
+  ['insert', 'GRADIENT'],
+  ['insert', 'SUPERHATCH'],
+  ['draw', 'HELIX'],
+  ['draw', 'SKETCH'],
+  ['draw', 'SPLINECV'],
+  ['draw', 'ELLIPSEARC'],
+  ['draw', 'BLEND'],
+];
+
+function polyArea(loop) {
+  let s = 0;
+  for (let i = 0, j = loop.length - 1; i < loop.length; j = i++) s += loop[j].x * loop[i].y - loop[i].x * loop[j].y;
+  return s / 2;
+}
+function pointInPoly(p, loop) {
+  let inside = false;
+  for (let i = 0, j = loop.length - 1; i < loop.length; j = i++) {
+    const a = loop[i];
+    const b = loop[j];
+    if (a.y > p.y !== b.y > p.y && p.x < ((b.x - a.x) * (p.y - a.y)) / (b.y - a.y) + a.x) inside = !inside;
+  }
+  return inside;
+}
+/** Nesting depth of each loop (how many other loops contain it): even = filled piece, odd = hole. */
+function loopDepths(loops) {
+  return loops.map((l, i) => loops.filter((o, j) => j !== i && Math.abs(polyArea(o)) > Math.abs(polyArea(l)) && pointInPoly(l[0], o)).length);
+}
+/** Region/fill net area by even-odd nesting (pieces added, holes subtracted). */
+function loopsArea(loops) {
+  const d = loopDepths(loops);
+  return loops.reduce((sum, l, i) => sum + (d[i] % 2 === 0 ? 1 : -1) * Math.abs(polyArea(l)), 0);
+}
+/** World bounding box of a block (lines, circles, arcs, polylines, ellipses, splines, nested inserts). */
+function blockBox(doc, name, seen = new Set()) {
+  const b = doc.blocks[name];
+  const box = { x0: Infinity, y0: Infinity, x1: -Infinity, y1: -Infinity };
+  if (!b || seen.has(name)) return box;
+  seen.add(name);
+  const add = (x, y) => {
+    box.x0 = Math.min(box.x0, x - b.basePoint.x);
+    box.y0 = Math.min(box.y0, y - b.basePoint.y);
+    box.x1 = Math.max(box.x1, x - b.basePoint.x);
+    box.y1 = Math.max(box.y1, y - b.basePoint.y);
+  };
+  for (const e of b.entities) {
+    if (e.type === 'line') { add(e.p1.x, e.p1.y); add(e.p2.x, e.p2.y); }
+    else if (e.type === 'circle' || e.type === 'arc') { add(e.center.x - e.radius, e.center.y - e.radius); add(e.center.x + e.radius, e.center.y + e.radius); }
+    else if (e.type === 'ellipse') { const r = Math.max(e.rx, e.ry); add(e.center.x - r, e.center.y - r); add(e.center.x + r, e.center.y + r); }
+    else if (e.type === 'polyline') e.vertices.forEach((v) => add(v.x, v.y));
+    else if (e.type === 'spline') (e.points ?? e.controlPoints ?? []).forEach((v) => add(v.x, v.y));
+    else if (e.type === 'insert') {
+      const k = blockBox(doc, e.blockName, seen);
+      if (Number.isFinite(k.x0)) {
+        const r = Math.max(Math.abs(k.x0), Math.abs(k.x1), Math.abs(k.y0), Math.abs(k.y1)) * Math.max(Math.abs(e.scaleX ?? 1), Math.abs(e.scaleY ?? 1));
+        add(e.position.x - r, e.position.y - r); add(e.position.x + r, e.position.y + r);
+      }
+    }
+  }
+  return box;
+}
+/**
+ * SuperHatch items that reach into a circular hole: a whole item whose footprint box overlaps the circle,
+ * or a cut item whose clip outline covers the circle's centre or has a corner inside it.
+ */
+function itemsInHole(doc, inserts, c, r) {
+  const tol = 0.5;
+  return inserts.filter((e) => {
+    if (e.clipPolygon) {
+      // Inside if it covers the centre or any clip EDGE (not only a corner) passes through the circle.
+      const cp = e.clipPolygon;
+      const segDist = (a, b) => {
+        const dx = b.x - a.x;
+        const dy = b.y - a.y;
+        const l2 = dx * dx + dy * dy;
+        const t = l2 > 0 ? Math.max(0, Math.min(1, ((c.x - a.x) * dx + (c.y - a.y) * dy) / l2)) : 0;
+        return Math.hypot(c.x - (a.x + t * dx), c.y - (a.y + t * dy));
+      };
+      return pointInPoly(c, cp) || cp.some((v, i) => segDist(v, cp[(i + 1) % cp.length]) < r - tol);
+    }
+    const k = blockBox(doc, e.blockName);
+    if (!Number.isFinite(k.x0)) return false;
+    const sx = Math.abs(e.scaleX ?? 1);
+    const sy = Math.abs(e.scaleY ?? 1);
+    let x0 = e.position.x + k.x0 * sx, x1 = e.position.x + k.x1 * sx, y0 = e.position.y + k.y0 * sy, y1 = e.position.y + k.y1 * sy;
+    if (Math.abs(e.rotation ?? 0) > 1e-9) {
+      const rr = Math.max(Math.hypot(k.x0 * sx, k.y0 * sy), Math.hypot(k.x1 * sx, k.y1 * sy), Math.hypot(k.x0 * sx, k.y1 * sy), Math.hypot(k.x1 * sx, k.y0 * sy));
+      x0 = e.position.x - rr; x1 = e.position.x + rr; y0 = e.position.y - rr; y1 = e.position.y + rr;
+    }
+    const nx = Math.max(x0, Math.min(c.x, x1));
+    const ny = Math.max(y0, Math.min(c.y, y1));
+    return Math.hypot(nx - c.x, ny - c.y) < r - tol;
+  });
+}
+
+export default {
+  id: 'regions_boolean_curves',
+  title: 'Regions, booleans, fills & curves: Ribbon reach, verb/noun-first, ghosts, correct geometry, errors, Esc/Undo',
+  commands: GROUP_CMDS.map(([, c]) => c),
+  async run(ctx) {
+    const { assert, submitCli, recordStep, getActiveDoc, worldToPagePoint, clickRibbonTab, waitRaf, inspectOpenModalForDeadEnd } = ctx;
+    const { page, context, guards } = await ctx.openWorkflowPage();
+    const summary = () => page.evaluate(() => window.__DESK2D_TEST__.getStateSummary());
+    const active = async () => (await summary()).activeCommand;
+    const lastLogs = async () => (await summary()).lastLogs.join('\n');
+    const ents = async (type) => (await getActiveDoc(page)).entities.filter((e) => !type || e.type === type);
+    /** Last pointer position (page px) — ghost checks ignore the crosshair drawn there. */
+    let mouse = null;
+    const clickW = async (x, y) => {
+      const p = await worldToPagePoint(page, x, y);
+      mouse = p;
+      await page.mouse.click(p.x, p.y);
+      await waitRaf(page);
+    };
+    const hoverW = async (x, y) => {
+      const p = await worldToPagePoint(page, x, y);
+      await page.mouse.move(p.x - 4, p.y - 4);
+      await waitRaf(page);
+      await page.mouse.move(p.x, p.y);
+      await page.waitForTimeout(140); // fill-area hover detection is time-throttled (90 ms)
+      await page.mouse.move(p.x + 1, p.y + 1);
+      mouse = { x: p.x + 1, y: p.y + 1 };
+      await waitRaf(page);
+    };
+    /** Non-empty overlay (ghost) pixels inside a world-space box. */
+    const ghostPixels = async (x0, y0, x1, y1, mode = 'count') => {
+      const a = await worldToPagePoint(page, x0, y0);
+      const b = await worldToPagePoint(page, x1, y1);
+      return page.evaluate(({ a, b, m, mode }) => {
+        const ov = document.querySelector('[data-testid="cad-overlay-canvas"]');
+        if (!ov) return 0;
+        const r = ov.getBoundingClientRect();
+        const k = ov.width / r.width;
+        const x = Math.round((Math.min(a.x, b.x) - r.left) * k);
+        const y = Math.round((Math.min(a.y, b.y) - r.top) * k);
+        const w = Math.max(1, Math.round(Math.abs(b.x - a.x) * k));
+        const h = Math.max(1, Math.round(Math.abs(b.y - a.y) * k));
+        const d = ov.getContext('2d').getImageData(x, y, w, h).data;
+        // The full-width crosshair (and pick box/snap marker) is not a ghost: skip the cursor's row and
+        // column bands and a box around the pointer.
+        const cx = m ? (m.x - r.left) * k - x : -1e9;
+        const cy = m ? (m.y - r.top) * k - y : -1e9;
+        const band = 4 * k;
+        const box = 16 * k;
+        // mode 'snap' remembers the box; 'diff' counts pixels that changed since the snap (e.g. a solid arc
+        // drawn over a reference ellipse changes their colour even where it adds no new pixels).
+        const prev = mode === 'diff' ? window.__ghostSnap : null;
+        if (mode === 'snap') window.__ghostSnap = d;
+        let n = 0;
+        for (let py = 0; py < h; py++) {
+          if (Math.abs(py - cy) <= band) continue;
+          for (let px = 0; px < w; px++) {
+            if (Math.abs(px - cx) <= band || (Math.abs(px - cx) <= box && Math.abs(py - cy) <= box)) continue;
+            const i = (py * w + px) * 4;
+            if (prev) {
+              if (Math.abs(d[i] - prev[i]) + Math.abs(d[i + 1] - prev[i + 1]) + Math.abs(d[i + 2] - prev[i + 2]) + Math.abs(d[i + 3] - prev[i + 3]) > 60) n++;
+            } else if (d[i + 3] > 20) n++;
+          }
+        }
+        return n;
+      }, { a, b, m: mouse, mode });
+    };
+    const fresh = async (zoom) => {
+      await ctx.startBlankViaRibbon(page);
+      if (zoom) {
+        await submitCli(page, 'ZOOM');
+        await submitCli(page, 'W');
+        await submitCli(page, `${zoom[0]},${zoom[1]}`);
+        await submitCli(page, `${zoom[2]},${zoom[3]}`);
+      }
+      await page.keyboard.press('Escape');
+      await waitRaf(page);
+    };
+    const rect = async (x0, y0, x1, y1) => {
+      await submitCli(page, 'RECTANG');
+      await submitCli(page, `${x0},${y0}`);
+      await submitCli(page, `${x1},${y1}`);
+    };
+    const circle = async (cx, cy, r) => {
+      await submitCli(page, 'CIRCLE');
+      await submitCli(page, `${cx},${cy}`);
+      await submitCli(page, String(r));
+    };
+    const line = async (x0, y0, x1, y1) => {
+      await submitCli(page, 'LINE');
+      await submitCli(page, `${x0},${y0}`);
+      await submitCli(page, `${x1},${y1}`);
+      await submitCli(page, '');
+    };
+    /** Click the group's Ribbon button: Insert › Fills & Regions, or Home › Draw ▾ slide-out. */
+    const ribbon = async (where, cmd) => {
+      // Esc only ends a running command; it would also clear a noun-first selection, which a user keeps.
+      if ((await active()) !== null) await page.keyboard.press('Escape');
+      if (where === 'draw') {
+        await clickRibbonTab(page, 'Home');
+        await page.locator('[data-testid="ribbon-draw-more"]').click();
+        const btn = page.locator(`[data-testid="ribbon-draw-more-panel"] [data-ribbon-cmd="${cmd}"]`);
+        await btn.waitFor({ state: 'visible', timeout: 3000 });
+        await btn.click();
+      } else {
+        await clickRibbonTab(page, 'Insert');
+        const btn = page.locator(`.cad-ribbon-strip [data-ribbon-cmd="${cmd}"]`).first();
+        await btn.waitFor({ state: 'visible', timeout: 3000 });
+        await btn.click();
+      }
+      await waitRaf(page);
+    };
+    const chip = async (re) => {
+      await page.locator('.cli-opt-chip', { hasText: re }).first().click();
+      await waitRaf(page);
+    };
+    const enter = async () => {
+      await submitCli(page, '');
+      await waitRaf(page);
+    };
+    /** One Ctrl+Z, exactly as the result messages tell the user (typed UNDO is AutoCAD's multi-step prompt). */
+    const undo = async () => {
+      await page.keyboard.press('Escape');
+      await page.locator('[data-testid="cad-overlay-canvas"]').focus().catch(() => {});
+      await page.keyboard.press('Control+z');
+      await waitRaf(page);
+    };
+
+    try {
+      // 1. Every command has a visible Ribbon button that starts it (Preview ON); Esc leaves nothing behind.
+      await recordStep('Regions & Curves', 'Home › Draw ▾ / Insert › Fills & Regions', 'Ribbon reach (all 11)', async () => {
+        await fresh();
+        for (const [where, cmd] of GROUP_CMDS) {
+          await ribbon(where, cmd);
+          if (cmd === 'SUPERHATCH') {
+            await page.waitForSelector('[data-testid="sh-fill-canvas"]', { timeout: 3000 });
+            const m = await inspectOpenModalForDeadEnd(page);
+            assert(!m.isDeadEnd, `SuperHatch dialog is a dead end: ${JSON.stringify(m)}`);
+            await page.keyboard.press('Escape');
+            await page.waitForFunction(() => !document.querySelector('.modal-card'), null, { timeout: 3000 });
+          } else {
+            const a = await active();
+            assert(a?.name === cmd, `Ribbon ${cmd} did not start ${cmd} (active: ${JSON.stringify(a)})`);
+            assert(a.prompt && a.prompt.length > 10, `${cmd} gives no prompt`);
+            await page.keyboard.press('Escape');
+            await page.keyboard.press('Escape');
+            assert((await active()) === null, `Esc did not cancel ${cmd}`);
+          }
+        }
+        assert((await ents()).length === 0, 'Starting and cancelling the tools left objects behind');
+        return `11/11 commands start from the Ribbon; Esc cancels each with 0 orphans`;
+      });
+
+      // 2. REGION: verb-first asks for shapes (explains what a region is), Enter converts; one Undo reverts;
+      //    noun-first converts the selection at once.
+      await recordStep('REGION', 'Insert › Region', 'Verb-first + Noun-first + Undo', async () => {
+        await fresh([-50, -150, 450, 250]);
+        await rect(0, 0, 100, 100);
+        await circle(300, 50, 40);
+        await ribbon('insert', 'REGION');
+        const a = await active();
+        assert(a?.name === 'REGION' && /region/i.test(a.prompt), `REGION did not ask for shapes: ${JSON.stringify(a)}`);
+        await clickW(100, 50);
+        await clickW(340, 50);
+        await enter();
+        let regions = await ents('region');
+        assert(regions.length === 2, `REGION made ${regions.length} regions (expected 2)`);
+        assert((await ents('polyline')).length === 0 && (await ents('circle')).length === 0, 'REGION left the source shapes');
+        const areas = regions.map((r) => loopsArea(r.loops)).sort((x, y) => x - y);
+        const depthBefore = (await summary()).undoDepth;
+        assert(Math.abs(areas[1] - 10000) < 1 && Math.abs(areas[0] - Math.PI * 1600) / (Math.PI * 1600) < 0.01, `Wrong region areas ${areas}`);
+        await undo();
+        {
+          const types = (await ents()).map((e) => e.type).join(',');
+          assert((await ents('region')).length === 0 && (await ents('polyline')).length === 1 && (await ents('circle')).length === 1, `One Undo did not revert REGION (now: ${types}; undoDepth ${depthBefore}→${(await summary()).undoDepth}; logs: ${JSON.stringify((await summary()).lastLogs.slice(-3))})`);
+        }
+        // Noun-first: click the square (no command), then the Ribbon button.
+        await clickW(100, 50);
+        assert((await summary()).selectionIds.length === 1, 'Could not select the square');
+        await ribbon('insert', 'REGION');
+        regions = await ents('region');
+        assert(regions.length === 1 && (await active()) === null, 'Noun-first REGION did not convert the selection directly');
+        // A large circle drawn on the region: a click inside it fills the circle, a click beside it the
+        // region band around it (the region must not win just because its net area is smaller).
+        await page.keyboard.press('Escape');
+        await circle(50, 50, 40);
+        await ribbon('insert', 'GRADIENT');
+        await hoverW(50, 50);
+        await clickW(50, 50);
+        await hoverW(3, 3);
+        await clickW(3, 3);
+        await enter();
+        // One fill is the disk (centre filled, corner empty), the other the band (corner filled, centre
+        // empty) — never two disks or two bands. New fills go behind existing geometry, so the entity order
+        // is not the click order: match by content.
+        const gs = await ents('gradient');
+        const disk = Math.PI * 1600;
+        const filledAt = (g, p) => g.loops.filter((l) => pointInPoly(p, l)).length % 2 === 1;
+        const diskFill = gs.find((g) => filledAt(g, { x: 50, y: 50 }) && !filledAt(g, { x: 3, y: 3 }));
+        const bandFill = gs.find((g) => filledAt(g, { x: 3, y: 3 }) && !filledAt(g, { x: 50, y: 50 }));
+        assert(
+          gs.length === 2 && diskFill && bandFill &&
+            Math.abs(loopsArea(diskFill.loops) - disk) / disk < 0.01 && Math.abs(loopsArea(bandFill.loops) - (10000 - disk)) / (10000 - disk) < 0.01,
+          `Fills in/around a circle on a region wrong: areas ${gs.map((g) => loopsArea(g.loops).toFixed(0))}, centre ${gs.map((g) => filledAt(g, { x: 50, y: 50 }))}, corner ${gs.map((g) => filledAt(g, { x: 3, y: 3 }))}`,
+        );
+        return 'verb-first 2 shapes → 2 regions (10000 / π·40²); Undo restores; noun-first converts at once; circle on a region: fill inside = disk, beside = band';
+      });
+
+      // 3. UNION: terrace parts (overlapping) with "Keep originals"; separate shapes become one region in 2 pieces.
+      await recordStep('UNION', 'Insert › Union', 'Verb-first + Keep originals + separate shapes', async () => {
+        await fresh([-50, -50, 950, 400]);
+        await rect(0, 0, 400, 300);
+        await rect(300, 0, 650, 180);
+        await ribbon('insert', 'UNION');
+        await chip(/Keep originals: Off/);
+        assert((await page.locator('.cli-opt-chip', { hasText: /Keep originals: On/ }).count()) === 1, 'Keep originals chip did not switch on');
+        await clickW(0, 150);
+        await clickW(650, 90);
+        await enter();
+        const reg = await ents('region');
+        assert(reg.length === 1 && Math.abs(loopsArea(reg[0].loops) - 165000) < 1, `UNION area wrong: ${reg.map((r) => loopsArea(r.loops))}`);
+        assert((await ents('polyline')).length === 2, 'Keep originals: the two terrace parts were deleted');
+        assert(/kept/i.test(await lastLogs()), 'UNION log does not say the originals were kept');
+        // Separate shapes: one region with two pieces, and the log says so.
+        await rect(800, 0, 900, 100);
+        await ribbon('insert', 'UNION');
+        await clickW(400, 250);
+        await clickW(900, 50);
+        await enter();
+        assert(/2 separate pieces/.test(await lastLogs()), `UNION of separate shapes not explained: ${await lastLogs()}`);
+        {
+          const two = (await ents('region')).at(-1);
+          const depths = loopDepths(two.loops);
+          const pieces = two.loops.filter((_, i) => depths[i] === 0).map((l) => Math.abs(polyArea(l))).sort((x, y) => x - y);
+          assert(
+            pieces.length === 2 && Math.abs(pieces[0] - 10000) < 1 && [120000, 165000].some((a) => Math.abs(pieces[1] - a) < 1),
+            `UNION of separate shapes: expected 2 pieces (10000 + terrace), got ${pieces}`,
+          );
+        }
+        await undo();
+        assert((await ents('region')).length === 1, 'One Ctrl+Z did not remove the separate-shapes UNION');
+        return 'L-terrace 165000 (16.5 m² in cm), originals kept; separate shapes → "2 separate pieces"; Ctrl+Z reverts';
+      });
+
+      // 4. SUBTRACT: wrong order is explained and changes nothing; base → hole cuts the tree hole; Undo.
+      await recordStep('SUBTRACT', 'Insert › Subtract', 'Verb-first base→hole + wrong order + Undo', async () => {
+        await fresh([-50, -50, 450, 350]);
+        await rect(0, 0, 400, 300);
+        await circle(150, 200, 40);
+        await ribbon('insert', 'SUBTRACT');
+        assert(/step 1 of 2/.test((await active())?.prompt ?? ''), 'SUBTRACT does not ask for the base first');
+        await clickW(190, 200); // tree as base = wrong order
+        await clickW(0, 150);
+        await enter();
+        assert(/Wrong order|Nothing would be left/i.test(await lastLogs()), `Wrong order not explained: ${await lastLogs()}`);
+        assert((await ents('region')).length === 0 && (await ents()).length === 2, 'Wrong-order SUBTRACT changed the drawing');
+        await ribbon('insert', 'SUBTRACT');
+        await clickW(0, 150);
+        await clickW(190, 200);
+        await clickW(0, 150); // clicking the base again keeps it as the base
+        await enter();
+        const reg = await ents('region');
+        const expected = 120000 - Math.PI * 1600;
+        assert(reg.length === 1 && reg[0].loops.length === 2 && Math.abs(loopsArea(reg[0].loops) - expected) / expected < 0.002, `SUBTRACT did not cut the tree hole (regions ${reg.length}, loops ${reg[0]?.loops.length}, area ${reg[0] && loopsArea(reg[0].loops)}, all ${(await ents()).map((e) => e.type)}; logs: ${(await summary()).lastLogs.slice(-6).join(' | ')})`);
+        await undo();
+        assert((await ents('region')).length === 0 && (await ents()).length === 2, 'One Undo did not revert SUBTRACT');
+        // Noun-first: base first, Shift+click the hole, then the Ribbon button (runs at once, right order).
+        await page.keyboard.press('Escape');
+        await clickW(0, 150);
+        await page.keyboard.down('Shift');
+        await clickW(190, 200);
+        await page.keyboard.up('Shift');
+        assert((await summary()).selectionIds.length === 2, `Noun-first: could not select base + hole (${(await summary()).selectionIds.length})`);
+        await ribbon('insert', 'SUBTRACT');
+        const nf = await ents('region');
+        assert(nf.length === 1 && nf[0].loops.length === 2 && Math.abs(loopsArea(nf[0].loops) - expected) / expected < 0.002, 'Noun-first SUBTRACT did not cut the hole');
+        await undo();
+        assert((await ents('region')).length === 0 && (await ents()).length === 2, 'One Ctrl+Z did not revert the noun-first SUBTRACT');
+        return `wrong order explained, nothing changed; terrace − tree = ${expected.toFixed(0)} verb-first and noun-first; Ctrl+Z restores`;
+      });
+
+      // 5. INTERSECT: noun-first on bed ∩ sprinkler (two circles here: exact lens area); no overlap explained.
+      await recordStep('INTERSECT', 'Insert › Intersect', 'Noun-first + no-overlap error', async () => {
+        await fresh([-150, -150, 450, 150]);
+        await circle(0, 0, 100);
+        await circle(100, 0, 100);
+        await circle(350, 0, 30);
+        await clickW(-100, 0);
+        await clickW(200, 0);
+        assert((await summary()).selectionIds.length === 2, 'Could not select the two circles');
+        await ribbon('insert', 'INTERSECT');
+        const reg = await ents('region');
+        const lens = 2 * 10000 * Math.acos(0.5) - 50 * Math.sqrt(30000);
+        assert(reg.length === 1 && Math.abs(loopsArea(reg[0].loops) - lens) / lens < 0.01, `INTERSECT area ${reg.map((r) => loopsArea(r.loops))} ≠ ${lens}`);
+        assert((await ents('circle')).length === 1 && /replaced/.test(await lastLogs()), 'INTERSECT did not say the originals were replaced');
+        // The result stays selected (so the user sees it); Esc clears it before a fresh verb-first pick.
+        await page.keyboard.press('Escape');
+        assert((await summary()).selectionIds.length === 0, 'Esc did not clear the selection');
+        await ribbon('insert', 'INTERSECT');
+        await clickW(50, 0);
+        await clickW(380, 0);
+        await enter();
+        assert(/do not overlap/.test(await lastLogs()) && (await ents('region')).length === 1, `No-overlap INTERSECT not explained (regions ${(await ents('region')).length}; logs: ${(await summary()).lastLogs.slice(-6).join(' | ')})`);
+        await undo();
+        assert((await ents('region')).length === 0 && (await ents('circle')).length === 3, 'One Ctrl+Z did not restore the intersected circles');
+        return `lens area ${lens.toFixed(0)} ±1%; originals replaced (said so); no overlap explained; Ctrl+Z restores`;
+      });
+
+      // 6. GRADIENT: area outline + ghost before the click, Radial chip, sensible layer, associative (follows MOVE), Undo.
+      await recordStep('GRADIENT', 'Insert › Gradient', 'Ghost before click + associative + error', async () => {
+        await fresh([-50, -50, 450, 250]);
+        await rect(0, 0, 300, 140);
+        const poolId = (await ents('polyline'))[0].id;
+        await ribbon('insert', 'GRADIENT');
+        await hoverW(150, 70);
+        assert((await ghostPixels(100, 40, 200, 100)) > 50, 'GRADIENT shows no fill preview before the click');
+        await chip(/^Radial$/);
+        await clickW(400, 200); // outside every closed area
+        assert(/No closed|closed area/i.test(await lastLogs()) && (await ents('gradient')).length === 0, 'Click outside gave no guidance');
+        await clickW(150, 70);
+        await enter();
+        const g = await ents('gradient');
+        assert(g.length === 1 && g[0].gradientStyle === 'radial' && g[0].layer !== '0', `Gradient wrong: ${JSON.stringify(g[0] && { s: g[0].gradientStyle, l: g[0].layer })}`);
+        assert((g[0].associativeIds ?? []).includes(poolId), 'Gradient is not associative to the pool outline');
+        await clickW(300, 70);
+        {
+          const sel = (await summary()).selectionIds;
+          assert(sel.length === 1 && sel[0] === poolId, `The edge click did not select the pool outline (${JSON.stringify(sel)})`);
+        }
+        await submitCli(page, 'MOVE');
+        await submitCli(page, '0,0');
+        await submitCli(page, '50,0');
+        const moved = (await ents('gradient'))[0];
+        assert(Math.min(...moved.loops[0].map((p) => p.x)) > 49, 'Gradient did not follow the moved outline');
+        await undo(); // the MOVE
+        await undo(); // the gradient
+        assert((await ents('gradient')).length === 0 && (await ents('polyline')).length === 1, 'Ctrl+Z did not remove the gradient');
+        // Noun-first: select the pool outline, then the Ribbon button → filled at once, associative.
+        await clickW(300, 70);
+        await ribbon('insert', 'GRADIENT');
+        const nf = await ents('gradient');
+        assert(nf.length === 1 && (nf[0].associativeIds ?? []).includes(poolId), 'Noun-first GRADIENT missing or not associative');
+        await page.keyboard.press('Escape');
+        await undo();
+        assert((await ents('gradient')).length === 0, 'One Ctrl+Z did not remove the noun-first gradient');
+        // Keep originals + select everything (region over its kept outlines) → the gradient is a real area,
+        // not an even-odd cancel-out.
+        await circle(150, 70, 20);
+        await ribbon('insert', 'SUBTRACT');
+        await chip(/Keep originals: Off/);
+        await clickW(300, 70);
+        await clickW(170, 70);
+        await enter();
+        assert((await ents('region')).length === 1 && (await ents('polyline')).length === 1, 'Keep-originals SUBTRACT did not keep the outlines');
+        await page.locator('[data-testid="cad-overlay-canvas"]').focus().catch(() => {});
+        await page.keyboard.press('Control+a');
+        await waitRaf(page);
+        assert((await summary()).selectionIds.length === 3, `Select all did not pick region + 2 outlines (${(await summary()).selectionIds.length})`);
+        await ribbon('insert', 'GRADIENT');
+        const all = await ents('gradient');
+        const expectedPool = 300 * 140 - Math.PI * 400;
+        assert(all.length === 1 && Math.abs(loopsArea(all[0].loops) - expectedPool) / expectedPool < 0.01, `Select-all GRADIENT area ${all[0] && loopsArea(all[0].loops)} ≠ ${expectedPool.toFixed(0)}`);
+        return 'outline + ghost before click; Radial; layer ≠ 0; follows MOVE (associative); outside click explained; noun-first associative; Ctrl+Z; keep-originals select-all gives the real area';
+      });
+
+      // 7. SUPERHATCH: terrace with a tree hole — verb-first SUBTRACT, library item with live material list,
+      //    fill selected, canvas fill with a NEW library symbol (ghost before click), own geometry as item, Undo.
+      await recordStep('SUPERHATCH', 'Insert › SuperHatch', 'Library + own item + hole + Undo', async () => {
+        await fresh([-40, -40, 700, 340]);
+        await rect(0, 0, 400, 300);
+        await circle(200, 150, 40);
+        await circle(600, 150, 10); // the item we will draw ourselves
+        await ribbon('insert', 'SUBTRACT');
+        await clickW(400, 100);
+        await clickW(240, 150);
+        await enter();
+        const region = (await ents('region'))[0];
+        assert(region?.loops.length === 2, 'SUBTRACT did not make the terrace region with a hole');
+        // Library item, fill the selected region.
+        await clickW(400, 100);
+        await ribbon('insert', 'SUPERHATCH');
+        await page.waitForSelector('[data-testid="sh-tab-library"]', { timeout: 3000 });
+        await page.locator('[data-testid="sh-tab-library"]').click();
+        await page.locator('[data-testid="sh-search"]').fill('plant');
+        await waitRaf(page);
+        await page.locator('[data-testid="sh-card"]').first().click();
+        await page.locator('[data-testid="sh-spacing-x"]').fill('20');
+        await waitRaf(page);
+        const result = await page.locator('[data-testid="sh-result"]').innerText();
+        const m = /(\d+) × (\S+) \((\d+) whole \+ (\d+) cut\)/.exec(result);
+        assert(m, `No live material list: "${result}"`);
+        await page.locator('[data-testid="sh-fill-selected"]').click();
+        await page.waitForFunction(() => !document.querySelector('.modal-card'), null, { timeout: 3000 });
+        const first = (await ents('insert'));
+        assert(first.length === Number(m[1]), `Dialog promised ${m[1]} items, the fill placed ${first.length}`);
+        assert(first.every((e) => e.layer !== '0'), 'SuperHatch items on layer 0');
+        {
+          const bad = itemsInHole(await getActiveDoc(page), first, { x: 200, y: 150 }, 40);
+          assert(bad.length === 0, `${bad.length} item(s) (whole or cut) reach into the tree hole`);
+        }
+        // One Undo removes the whole fill, Redo-free re-fill via canvas with a new library symbol.
+        await undo();
+        assert((await ents('insert')).length === 0, 'One Undo did not remove the whole SuperHatch fill');
+        await page.keyboard.press('Escape');
+        await ribbon('insert', 'SUPERHATCH');
+        await page.locator('[data-testid="sh-tab-library"]').click();
+        await page.locator('[data-testid="sh-search"]').fill('column');
+        await waitRaf(page);
+        await page.locator('[data-testid="sh-card"]').first().click();
+        await page.locator('[data-testid="sh-fill-canvas"]').click();
+        await page.waitForFunction(() => /Click inside an area/.test(window.__DESK2D_TEST__.getStateSummary().activeCommand?.prompt || ''), null, { timeout: 3000 });
+        await hoverW(30, 30);
+        const ghost = await ghostPixels(80, 200, 140, 260);
+        assert(ghost > 20, `No ghost items before the click for a new library symbol (${ghost} px)`);
+        await clickW(30, 30);
+        await enter();
+        const second = await ents('insert');
+        assert(second.length > 10, `Canvas fill placed only ${second.length} items`);
+        {
+          const bad = itemsInHole(await getActiveDoc(page), second, { x: 200, y: 150 }, 40);
+          assert(bad.length === 0, `Canvas fill: ${bad.length} item(s) (whole or cut) reach into the tree hole`);
+        }
+        await undo();
+        assert((await ents('insert')).length === 0, 'One Ctrl+Z did not remove the canvas SuperHatch fill');
+        // Own geometry: select the small circle, use it as the item, fill on canvas.
+        await page.keyboard.press('Escape');
+        await clickW(610, 150);
+        await ribbon('insert', 'SUPERHATCH');
+        await page.locator('[data-testid="sh-tab-own"]').click();
+        await page.locator('button', { hasText: /Use the 1 selected object/ }).click();
+        await waitRaf(page);
+        const doc = await getActiveDoc(page);
+        const own = Object.keys(doc.blocks).find((n) => /^SH_ITEM_/.test(n));
+        assert(own && doc.entities.some((e) => e.type === 'circle' && e.radius === 10), 'Own geometry did not become an item (or the original vanished)');
+        await page.locator('[data-testid="sh-fill-canvas"]').click();
+        await hoverW(30, 280);
+        await clickW(30, 280);
+        await enter();
+        const ownFill = (await ents('insert')).filter((e) => e.blockName === own);
+        assert(ownFill.length > 0, 'Own item was not placed');
+        {
+          const bad = itemsInHole(await getActiveDoc(page), ownFill, { x: 200, y: 150 }, 40);
+          assert(bad.length === 0, `Own-item fill: ${bad.length} item(s) reach into the tree hole`);
+        }
+        await undo();
+        assert(!(await ents('insert')).some((e) => e.blockName === own), 'One Ctrl+Z did not remove the own-item fill');
+        return `material list ${m[1]} × ${m[2]} = placed; hole empty; 1 Undo removes the fill; new library ghost ${ghost} px; own item ${own} placed`;
+      });
+
+      // 7b. SUPERHATCH verb-first item pick (nothing selected → Pick Objects on Canvas), the item then found
+      //     under "Blocks in drawing" by search, joint ⇄ centre-to-centre spacing measured on the result.
+      await recordStep('SUPERHATCH', 'Insert › SuperHatch', 'Pick item on canvas + drawing blocks + spacing modes', async () => {
+        await fresh([-40, -40, 700, 340]);
+        await rect(0, 0, 400, 300);
+        await circle(600, 150, 10);
+        await page.keyboard.press('Escape');
+        await ribbon('insert', 'SUPERHATCH');
+        await page.locator('[data-testid="sh-tab-own"]').click();
+        await page.locator('.sh-own button', { hasText: /Pick Objects on Canvas/ }).click();
+        await page.waitForFunction(() => /ONE item/.test(window.__DESK2D_TEST__.getStateSummary().activeCommand?.prompt || ''), null, { timeout: 3000 });
+        await clickW(610, 150);
+        await enter();
+        await page.waitForSelector('[data-testid="sh-fill-canvas"]', { timeout: 3000 });
+        let doc = await getActiveDoc(page);
+        const item = Object.keys(doc.blocks).find((n) => /^SH_ITEM_/.test(n));
+        assert(item && doc.entities.some((e) => e.type === 'circle'), 'Canvas pick did not make an item block (or removed the original)');
+        // Close and reopen: the item is a drawing block now — find it by search.
+        await page.keyboard.press('Escape');
+        await page.waitForFunction(() => !document.querySelector('.modal-card'), null, { timeout: 3000 });
+        await ribbon('insert', 'SUPERHATCH');
+        await page.locator('[role="tab"]', { hasText: /Blocks in drawing/ }).click();
+        const cards = page.locator('[data-testid="sh-card"]');
+        await page.locator('[data-testid="sh-search"]').fill('zz-no-such-block');
+        await waitRaf(page);
+        assert((await cards.count()) === 0, 'Search for a name that does not exist still shows blocks');
+        assert(await page.locator('.sh-grid', { hasText: /No blocks match/ }).isVisible(), 'An empty block search shows no "No blocks match" hint');
+        await page.locator('[data-testid="sh-search"]').fill(item.toLowerCase());
+        await waitRaf(page);
+        assert((await cards.count()) === 1, `Search for ${item} did not show exactly that block (${await cards.count()} cards)`);
+        await cards.first().click();
+        // Joint 5 → Centre-to-centre shows 25 (5 + 20 item); type 30 c/c; fill; neighbours 30 apart.
+        await page.locator('[data-testid="sh-spacing-x"]').fill('5');
+        await page.locator('label', { hasText: /Centre-to-centre/ }).locator('input').check();
+        await waitRaf(page);
+        const cc = Number(await page.locator('[data-testid="sh-spacing-x"]').inputValue());
+        assert(Math.abs(cc - 25) < 0.01, `Joint 5 did not convert to centre-to-centre 25 (got ${cc})`);
+        await page.locator('[data-testid="sh-spacing-x"]').fill('30');
+        await page.locator('[data-testid="sh-fill-canvas"]').click();
+        await hoverW(30, 30);
+        await clickW(30, 30);
+        await enter();
+        doc = await getActiveDoc(page);
+        const xs = [...new Set(doc.entities.filter((e) => e.type === 'insert' && e.blockName === item && !e.clipPolygon).map((e) => Math.round(e.position.x * 1000) / 1000))].sort((a, b) => a - b);
+        const steps = xs.slice(1).map((x, i) => x - xs[i]);
+        assert(xs.length > 5 && steps.every((d) => Math.abs(d - 30) < 0.01), `Centre-to-centre 30 not kept: ${steps.slice(0, 5)}`);
+        await undo();
+        assert(!(await ents('insert')).length, 'One Ctrl+Z did not remove the fill');
+        return `canvas pick → ${item}; found under Blocks in drawing; joint 5 ⇄ c/c 25; fill at c/c 30 (${xs.length} columns)`;
+      });
+
+      // 7c. GRADIENT shares the Hatch & Gradient dialog: colours set there are used by the next fill.
+      await recordStep('GRADIENT', 'Insert › Gradient › Colours & angle…', 'Shared settings dialog', async () => {
+        await fresh([-50, -50, 450, 250]);
+        await rect(0, 0, 300, 140);
+        await ribbon('insert', 'GRADIENT');
+        await chip(/Colours & angle/);
+        await page.waitForSelector('.modal-card', { timeout: 3000 });
+        const color1 = page.locator('.modal-card label', { hasText: /Colour 1/ }).locator('input');
+        await color1.fill('#ff0000');
+        await page.locator('.modal-card button', { hasText: /^Apply$/ }).click();
+        await page.waitForFunction(() => !document.querySelector('.modal-card'), null, { timeout: 3000 });
+        assert((await active())?.name === 'GRADIENT' && /#ff0000/i.test((await active())?.prompt ?? ''), `GRADIENT prompt does not show the new colour: ${(await active())?.prompt}`);
+        await clickW(150, 70);
+        await enter();
+        const g = (await ents('gradient'))[0];
+        assert(g && /^#ff0000$/i.test(g.color1), `The fill did not use the dialog colour (${g && g.color1})`);
+        return 'Colours & angle… opens the shared Hatch & Gradient dialog; colour 1 #ff0000 shown in the prompt and used by the fill';
+      });
+
+      // 8. HELIX (2D spiral): turns + direction chips, typed radii, exact geometry.
+      await recordStep('HELIX', 'Home › Draw ▾ › Spiral', 'Turns/direction + radii', async () => {
+        await fresh([-150, -150, 150, 150]);
+        await ribbon('draw', 'HELIX');
+        assert(/SPIRAL/.test((await active())?.prompt ?? ''), 'HELIX prompt is not in 2D spiral language');
+        await chip(/Turns:/);
+        await submitCli(page, '2');
+        await chip(/Direction/);
+        await submitCli(page, '0,0');
+        await submitCli(page, '20');
+        await submitCli(page, '100');
+        const sp = (await ents('polyline'))[0];
+        assert(sp, 'No spiral polyline');
+        const v = sp.vertices;
+        const r0 = Math.hypot(v[0].x, v[0].y);
+        const r1 = Math.hypot(v[v.length - 1].x, v[v.length - 1].y);
+        let sweep = 0;
+        for (let i = 1; i < v.length; i++) {
+          let d = Math.atan2(v[i].y, v[i].x) - Math.atan2(v[i - 1].y, v[i - 1].x);
+          if (d > Math.PI) d -= 2 * Math.PI;
+          if (d < -Math.PI) d += 2 * Math.PI;
+          sweep += d;
+        }
+        assert(Math.abs(r0 - 20) < 0.01 && Math.abs(r1 - 100) < 0.01, `Spiral radii ${r0}/${r1}`);
+        assert(Math.abs(Math.abs(sweep) - 4 * Math.PI) < 0.05 && sweep < 0, `Spiral sweep ${sweep} (expected 2 clockwise turns)`);
+        await undo();
+        assert((await ents()).length === 0, 'One Ctrl+Z did not remove the spiral');
+        return `R 20→100, 2 turns clockwise (sweep ${(sweep / Math.PI).toFixed(2)}π); Ctrl+Z removes it`;
+      });
+
+      // 9. SKETCH: real freehand — drag with the mouse, smoothed into a polyline.
+      await recordStep('SKETCH', 'Home › Draw ▾ › Freehand', 'Mouse drag', async () => {
+        await fresh([-20, -100, 420, 100]);
+        await ribbon('draw', 'SKETCH');
+        const s = await worldToPagePoint(page, 0, 0);
+        await page.mouse.move(s.x, s.y);
+        await page.mouse.down();
+        for (let i = 1; i <= 80; i++) {
+          const p = await worldToPagePoint(page, i * 5, Math.sin(i / 8) * 60);
+          await page.mouse.move(p.x, p.y);
+        }
+        await page.mouse.up();
+        await waitRaf(page);
+        await enter();
+        const pl = await ents('polyline');
+        assert(pl.length === 1, `Freehand drag made ${pl.length} polylines`);
+        const n = pl[0].vertices.length;
+        const end = pl[0].vertices[n - 1];
+        assert(n >= 6 && n < 80 && Math.abs(end.x - 400) < 6, `Freehand stroke not smoothed/complete (${n} vertices, end ${end.x})`);
+        await undo();
+        assert((await ents()).length === 0, 'One Ctrl+Z did not remove the freehand stroke');
+        return `drag of 80 samples → polyline with ${n} vertices; Ctrl+Z removes it`;
+      });
+
+      // 10. SPLINECV: control-point spline from clicks; Undo.
+      await recordStep('SPLINECV', 'Home › Draw ▾ › CV Spline', 'Clicks + Enter + Undo', async () => {
+        await fresh([-50, -50, 350, 150]);
+        await ribbon('draw', 'SPLINECV');
+        const cvs = [[0, 0], [100, 100], [200, 0], [300, 100]];
+        for (const [x, y] of cvs) {
+          await hoverW(x, y);
+          await clickW(x, y);
+        }
+        await enter();
+        const sp = await ents('spline');
+        assert(sp.length === 1 && sp[0].points.length === 4 && sp[0].mode === 'cv', `CV spline wrong: ${JSON.stringify(sp[0] && { n: sp[0].points.length, m: sp[0].mode })}`);
+        assert(sp[0].points.every((p, i) => Math.hypot(p.x - cvs[i][0], p.y - cvs[i][1]) < 2), `CV spline vertices are not where the mouse clicked: ${JSON.stringify(sp[0].points)}`);
+        await undo();
+        assert((await ents('spline')).length === 0, 'Undo did not remove the CV spline');
+        return 'cv spline with 4 mouse-clicked control points; Undo removes it';
+      });
+
+      // 11. ELLIPSEARC: ghost in the steps, exact arc, Esc mid-way leaves nothing.
+      await recordStep('ELLIPSEARC', 'Home › Draw ▾ › Ellip Arc', 'Ghost every step + Esc', async () => {
+        await fresh([-150, -150, 150, 150]);
+        await ribbon('draw', 'ELLIPSEARC');
+        await clickW(0, 0);
+        await hoverW(100, 30); // off the axis, so the crosshair band does not cover the ghost
+        assert((await ghostPixels(-5, -5, 105, 35)) > 10, 'No axis ghost in step 2');
+        await clickW(100, 0);
+        await hoverW(0, 50);
+        assert((await ghostPixels(-105, -55, 105, 55)) > 50, 'No ellipse ghost in step 3');
+        await page.keyboard.press('Escape');
+        await page.keyboard.press('Escape');
+        assert((await ents()).length === 0 && (await active()) === null, 'Esc mid-ELLIPSEARC left something behind');
+        await ribbon('draw', 'ELLIPSEARC');
+        await clickW(0, 0);
+        await clickW(100, 0);
+        await clickW(0, 50);
+        // Before the start angle only the dashed reference ellipse shows; afterwards the solid arc is drawn
+        // over it, so the same box must gain pixels (the reference ellipse alone cannot pass).
+        await hoverW(0, 50);
+        const refOnly = await ghostPixels(-5, 5, 105, 55, 'snap');
+        await clickW(100, 0);
+        await hoverW(0, 50);
+        const changed = await ghostPixels(-5, 5, 105, 55, 'diff');
+        assert(changed > 40, `No arc ghost over the reference ellipse (${changed} px changed of ${refOnly})`);
+        await clickW(0, 50);
+        const e = (await ents('ellipse'))[0];
+        assert(e && Math.abs(e.rx - 100) < 0.5 && Math.abs(e.ry - 50) < 0.5, `Ellipse arc axes wrong ${JSON.stringify(e && [e.rx, e.ry])}`);
+        const sweep = ((e.endAngle - e.startAngle) + 2 * Math.PI) % (2 * Math.PI);
+        assert(Math.abs(sweep - Math.PI / 2) < 0.02, `Ellipse arc sweep ${sweep}`);
+        await undo();
+        assert((await ents()).length === 0, 'One Ctrl+Z did not remove the ellipse arc');
+        return 'ghost in steps 2/3/5 (arc over the reference ellipse); rx 100 ry 50, quarter arc; Esc leaves nothing; Ctrl+Z removes it';
+      });
+
+      // 12. BLEND: ghost before the 2nd click, exact end points, closed/same-end picks explained.
+      await recordStep('BLEND', 'Home › Draw ▾ › Blend', 'Ghost + exact ends + errors', async () => {
+        await fresh([-50, -100, 400, 250]);
+        await line(0, 0, 100, 0);
+        await line(200, 100, 300, 100);
+        await rect(0, -80, 60, -40);
+        await ribbon('draw', 'BLEND');
+        await clickW(60, -60); // closed rectangle
+        assert(/closed|not an open curve/i.test(await lastLogs()), 'Closed pick not explained');
+        await clickW(99, 0);
+        await clickW(98, 0); // same end again
+        assert(/same end/i.test(await lastLogs()), 'Same-end pick not explained');
+        await hoverW(201, 100);
+        assert((await ghostPixels(110, 10, 190, 90)) > 10, 'No blend ghost before the 2nd click');
+        await clickW(201, 100);
+        const sp = (await ents('spline'))[0];
+        const pts = sp?.points ?? [];
+        assert(pts.length >= 2 && Math.hypot(pts[0].x - 100, pts[0].y) < 1e-6 && Math.hypot(pts[pts.length - 1].x - 200, pts[pts.length - 1].y - 100) < 1e-6, 'Blend ends are not the curve ends');
+        await undo();
+        assert((await ents('spline')).length === 0 && (await ents('line')).length === 2, 'One Ctrl+Z did not remove the blend');
+        return 'ghost before 2nd click; blend (100,0)→(200,100); closed and same-end picks explained; Ctrl+Z removes it';
+      });
+
+      assert(guards.telemetry.pageErrors.length === 0 && guards.telemetry.consoleErrors.length === 0, `Console/page errors: ${JSON.stringify(guards.telemetry).slice(0, 400)}`);
+    } finally {
+      await context.close();
+    }
+  },
+};

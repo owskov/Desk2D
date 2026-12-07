@@ -1,4 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { NumberInput } from './NumberInput';
 import {
   BlockDefinition,
   CadDocument,
@@ -351,8 +352,7 @@ export const SymbolLibraryBrowser: React.FC<SymbolLibraryBrowserProps> = ({
               {isoSearch.effectiveView === 'side' && (
                 <label>
                   L (mm)
-                  <input
-                    type="number"
+                  <NumberInput
                     aria-label="ISO Fastener Length mm"
                     min={5}
                     max={500}

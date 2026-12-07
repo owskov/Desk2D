@@ -1,4 +1,7 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { NumberInput } from './NumberInput';
+import { stashDialogDraft, useDialogDraft } from './dialogDrafts';
+import { placementBlockedReason, type PlaceEntitiesRequest } from '../engine/annotatePlacement';
 import { HatchPatternName, Point2D } from '@geom/index';
 import {
   AppLanguage,
@@ -28,6 +31,7 @@ import {
   HELP_VIDEO_CHANNEL_URL,
   HelpArticleCategory,
   isCommandVisibleInUi,
+  isFeatureEnabled,
   isFeatureGraduated,
   LayoutConfig,
   NamedView,
@@ -47,6 +51,8 @@ import { computeTiledPdfGrid } from '@export/index';
 import { V3DialogName, V3Dialogs } from './V3Dialogs';
 import type { StandardPartKind } from '@niche/index';
 import { FeedbackDialog } from './FeedbackDialog';
+import { SuperHatchDialog } from './SuperHatchDialog';
+import type { SuperHatchOptions } from '@core/index';
 import { PackageExportDialog } from './PackageExportDialog';
 
 export interface BlockCreateDraft {
@@ -82,6 +88,7 @@ export type ActiveDialog =
   | 'calc'
   | 'help'
   | 'feedback'
+  | 'superhatch'
   | 'package'
   | V3DialogName;
 
@@ -112,6 +119,10 @@ interface DialogsProps {
   onInsertBlock: (name: string, pos: Point2D, scaleX: number, scaleY: number, rotDeg: number) => void;
   onStartPlaceBlock?: (name: string, scaleX: number, scaleY: number, rotDeg: number) => void;
   onStartPlaceSymbol?: (block: BlockDefinition, displayName: string, scale: number, rotDeg: number) => void;
+  /** Canvas-first placement with ghost + OSNAP for annotation objects built in a dialog. */
+  onStartPlaceEntities?: (req: PlaceEntitiesRequest) => void;
+  /** Section Styles: "Select Objects on Canvas →" pick, then the Section tab reopens. */
+  onStartSectionStylePick?: () => void;
   onStartConstrainPick?: (spec: InteractiveConstraintPickSpec, preselectedIds?: readonly string[]) => void;
   onStartBlockPick?: (draft?: BlockCreateDraft) => void;
   blockCreateDraft?: BlockCreateDraft | null;
@@ -153,6 +164,10 @@ interface DialogsProps {
   onDeleteView: (id: string) => void;
   onCommitDoc: (patch: (d: CadDocument) => CadDocument, pushUndo?: boolean) => void;
   onLog: (lines: string[]) => void;
+  /** SUPERHATCH dialog → canvas steps (fill areas / pick item geometry) and direct fill of selected shapes. */
+  onStartSuperHatchFill?: (opts: SuperHatchOptions, pending: Record<string, BlockDefinition>) => void;
+  onStartSuperHatchPickItem?: () => void;
+  onSuperHatchFillSelected?: (opts: SuperHatchOptions, pending: Record<string, BlockDefinition>, areas: Point2D[][][]) => void;
   onAttachXrefFile: () => void;
   onReloadXrefFile: (xrefId: string) => void;
   lispEnv?: Map<string, unknown>;
@@ -245,7 +260,7 @@ export const Dialogs: React.FC<DialogsProps> = (props) => {
     <div className="modal-backdrop" onMouseDown={onClose}>
       <div
         ref={cardRef}
-        className={`modal-card${dialog === 'help' ? ' modal-help' : ''}${dialog === 'feedback' ? ' modal-feedback' : ''}${dialog === 'palettes' ? ' modal-palettes' : ''}`}
+        className={`modal-card${dialog === 'help' ? ' modal-help' : ''}${dialog === 'feedback' ? ' modal-feedback' : ''}${dialog === 'palettes' ? ' modal-palettes' : ''}${dialog === 'superhatch' ? ' modal-superhatch' : ''}`}
         role="dialog"
         aria-modal="true"
         tabIndex={-1}
@@ -311,8 +326,24 @@ export const Dialogs: React.FC<DialogsProps> = (props) => {
         {dialog === 'hatch' && (
           <HatchModal
             settings={doc.settings}
+            initialTab={props.dialogTab === 'gradient' ? 'gradient' : 'pattern'}
+            showGradient={isFeatureEnabled('regions_boolean_curves', props.showPreviewFeatures)}
             onClose={onClose}
             onSave={props.onUpdateSettings}
+          />
+        )}
+        {dialog === 'superhatch' && (
+          <SuperHatchDialog
+            doc={doc}
+            selectedIds={selectedIds}
+            initialTab={props.dialogTab}
+            onClose={onClose}
+            onCommitDoc={props.onCommitDoc}
+            onLog={props.onLog}
+            onSelectIds={props.onSelectIds}
+            onStartFill={(opts, pending) => props.onStartSuperHatchFill?.(opts, pending)}
+            onStartPickItem={() => props.onStartSuperHatchPickItem?.()}
+            onFillSelected={(opts, pending, areas) => props.onSuperHatchFillSelected?.(opts, pending, areas)}
           />
         )}
         {dialog === 'units' && (
@@ -374,6 +405,7 @@ export const Dialogs: React.FC<DialogsProps> = (props) => {
           <TableModal
             defaultPos={cursorWorld}
             defaultHeight={doc.settings.textHeight}
+            doc={doc}
             onClose={onClose}
             onCreate={props.onCreateTable}
           />
@@ -457,6 +489,9 @@ export const Dialogs: React.FC<DialogsProps> = (props) => {
             onRunHostAction={props.onRunHostAction}
             onEnterBedit={props.onEnterBedit}
             onStartPlaceSymbol={props.onStartPlaceSymbol}
+            onStartPlaceEntities={props.onStartPlaceEntities}
+            onStartSectionStylePick={props.onStartSectionStylePick}
+            onRunCommand={props.onRunCommand}
             onStartConstrainPick={props.onStartConstrainPick}
             onOpenSymbolLibrary={props.onOpenSymbolLibrary}
             onOpenStandardParts={props.onOpenStandardParts}
@@ -464,7 +499,6 @@ export const Dialogs: React.FC<DialogsProps> = (props) => {
             activeBeditBlock={props.activeBeditBlock ?? null}
             exportDoc={props.exportDoc}
             uiLang={props.uiLang ?? 'en'}
-            onRunCommand={props.onRunCommand}
           />
         )}
       </div>
@@ -530,8 +564,7 @@ const PlotModal: React.FC<{
         </label>
         <label>
           Plot Scale (0 = Fit to Paper, or 1:N)
-          <input
-            type="number"
+          <NumberInput
             min={0}
             step={1}
             value={cfg.scale}
@@ -580,8 +613,7 @@ const PlotModal: React.FC<{
           <>
             <label>
               Tiled Scale (1:N, 1 = true 1:1)
-              <input
-                type="number"
+              <NumberInput
                 min={0.1}
                 step={0.5}
                 value={cfg.tileScale ?? 1}
@@ -590,8 +622,7 @@ const PlotModal: React.FC<{
             </label>
             <label>
               Tile Overlap (mm)
-              <input
-                type="number"
+              <NumberInput
                 min={0}
                 max={40}
                 step={1}
@@ -612,7 +643,7 @@ const PlotModal: React.FC<{
         )}
       </div>
       <div className="modal-footer">
-        <button type="button" className="btn-secondary" onClick={() => { onSaveLayout(cfg); onClose(); }}>
+        <button type="button" className="btn-secondary" data-commit="" onClick={() => { onSaveLayout(cfg); onClose(); }}>
           Update Layout Sheet
         </button>
         <button type="button" className="btn-primary" onClick={() => { onSaveLayout(cfg); onExportPdf(cfg); onClose(); }}>
@@ -673,7 +704,7 @@ const ArrayModal: React.FC<{
     return {
       value: raw ?? String(value),
       'aria-invalid': valid ? undefined : true,
-      onChange: (e: React.ChangeEvent<HTMLInputElement>) => {
+      onChange: (e: { target: { value: string } }) => {
         const v = e.target.value;
         setDrafts((d) => ({ ...d, [key]: v }));
         const n = Number(v);
@@ -721,18 +752,18 @@ const ArrayModal: React.FC<{
       </div>
       {mode === 'rect' ? (
         <div className="modal-body grid-2">
-          <label>Rows<input type="number" min={1} max={100} {...numField('rows', rows, setRows, (n) => Number.isInteger(n) && n >= 1 && n <= 100)} /></label>
-          <label>Columns<input type="number" min={1} max={100} {...numField('cols', cols, setCols, (n) => Number.isInteger(n) && n >= 1 && n <= 100)} /></label>
-          <label>Row Spacing (ΔY)<input type="number" step="any" {...numField('rowSp', rowSp, setRowSp)} /></label>
-          <label>Column Spacing (ΔX)<input type="number" step="any" {...numField('colSp', colSp, setColSp)} /></label>
+          <label>Rows<NumberInput min={1} max={100} {...numField('rows', rows, setRows, (n) => Number.isInteger(n) && n >= 1 && n <= 100)} /></label>
+          <label>Columns<NumberInput min={1} max={100} {...numField('cols', cols, setCols, (n) => Number.isInteger(n) && n >= 1 && n <= 100)} /></label>
+          <label>Row Spacing (ΔY)<NumberInput step="any" {...numField('rowSp', rowSp, setRowSp)} /></label>
+          <label>Column Spacing (ΔX)<NumberInput step="any" {...numField('colSp', colSp, setColSp)} /></label>
         </div>
       ) : mode === 'polar' ? (
         <div className="modal-body grid-2">
           {/* Shown rounded; the exact stored center is kept until the user edits the field. */}
-          <label>Center X<input type="number" step="any" aria-invalid={centerOk(cxText) ? undefined : true} value={cxText} onChange={(e) => { setCxText(e.target.value); setCx(Number(e.target.value)); }} /></label>
-          <label>Center Y<input type="number" step="any" aria-invalid={centerOk(cyText) ? undefined : true} value={cyText} onChange={(e) => { setCyText(e.target.value); setCy(Number(e.target.value)); }} /></label>
-          <label>Total Items<input type="number" min={2} max={360} {...numField('count', count, setCount, (n) => Number.isInteger(n) && n >= 2 && n <= 360)} /></label>
-          <label>Fill Angle (°)<input type="number" step="any" {...numField('fill', fillDeg, setFillDeg, (n) => n !== 0)} /></label>
+          <label>Center X<NumberInput step="any" aria-invalid={centerOk(cxText) ? undefined : true} value={cxText} onChange={(e) => { setCxText(e.target.value); setCx(Number(e.target.value)); }} /></label>
+          <label>Center Y<NumberInput step="any" aria-invalid={centerOk(cyText) ? undefined : true} value={cyText} onChange={(e) => { setCyText(e.target.value); setCy(Number(e.target.value)); }} /></label>
+          <label>Total Items<NumberInput min={2} max={360} {...numField('count', count, setCount, (n) => Number.isInteger(n) && n >= 2 && n <= 360)} /></label>
+          <label>Fill Angle (°)<NumberInput step="any" {...numField('fill', fillDeg, setFillDeg, (n) => n !== 0)} /></label>
           <label className="check-inline">
             <input type="checkbox" checked={rotateItems} onChange={(e) => setRotateItems(e.target.checked)} />
             Rotate items as copied
@@ -748,7 +779,7 @@ const ArrayModal: React.FC<{
           )}
           <label>
             {editByDistance ? 'Spacing distance' : 'Items per object (incl. the original)'}
-            <input type="number" min={editByDistance ? undefined : 2} step={editByDistance ? 'any' : 1} {...numField('pathVal', pathVal, setPathVal, (n) => (editByDistance ? n > 0 : Number.isInteger(n) && n >= 2))} />
+            <NumberInput min={editByDistance ? undefined : 2} step={editByDistance ? 'any' : 1} {...numField('pathVal', pathVal, setPathVal, (n) => (editByDistance ? n > 0 : Number.isInteger(n) && n >= 2))} />
           </label>
           <label className="check-inline span-2">
             <input type="checkbox" checked={pathAlign} onChange={(e) => setPathAlign(e.target.checked)} />
@@ -775,7 +806,7 @@ const ArrayModal: React.FC<{
           </label>
           <label>
             {pathMode === 'count' ? 'Item Count' : 'Spacing Distance'}
-            <input type="number" min={pathMode === 'count' ? 1 : 0.001} step="any" {...numField('pathVal', pathVal, setPathVal, (n) => n > 0)} />
+            <NumberInput min={pathMode === 'count' ? 1 : 0.001} step="any" {...numField('pathVal', pathVal, setPathVal, (n) => n > 0)} />
           </label>
           <label className="check-inline span-2">
             <input type="checkbox" checked={pathAlign} onChange={(e) => setPathAlign(e.target.checked)} />
@@ -877,8 +908,8 @@ const BlockCreateModal: React.FC<{
           Description
           <input type="text" value={desc} onChange={(e) => setDesc(e.target.value)} placeholder="Optional notes..." />
         </label>
-        <label>Base Point X<input type="number" step="any" value={bx} onChange={(e) => setBx(Number(e.target.value))} /></label>
-        <label>Base Point Y<input type="number" step="any" value={by} onChange={(e) => setBy(Number(e.target.value))} /></label>
+        <label>Base Point X<NumberInput step="any" value={bx} onChange={(e) => setBx(Number(e.target.value))} /></label>
+        <label>Base Point Y<NumberInput step="any" value={by} onChange={(e) => setBy(Number(e.target.value))} /></label>
         <label className="check-inline span-2">
           <input type="checkbox" checked={convert} onChange={(e) => setConvert(e.target.checked)} />
           Convert selected {selectedCount} object(s) into a Block Insert
@@ -961,11 +992,11 @@ const BlockInsertModal: React.FC<{
                 ))}
               </select>
             </label>
-            <label>Insert X (for X,Y mode)<input type="number" value={px} onChange={(e) => setPx(Number(e.target.value))} /></label>
-            <label>Insert Y (for X,Y mode)<input type="number" value={py} onChange={(e) => setPy(Number(e.target.value))} /></label>
-            <label>Scale X<input type="number" step={0.1} value={sx} onChange={(e) => setSx(Number(e.target.value))} /></label>
-            <label>Scale Y<input type="number" step={0.1} value={sy} onChange={(e) => setSy(Number(e.target.value))} /></label>
-            <label className="span-2">Rotation (degrees)<input type="number" step={15} value={rot} onChange={(e) => setRot(Number(e.target.value))} /></label>
+            <label>Insert X (for X,Y mode)<NumberInput value={px} onChange={(e) => setPx(Number(e.target.value))} /></label>
+            <label>Insert Y (for X,Y mode)<NumberInput value={py} onChange={(e) => setPy(Number(e.target.value))} /></label>
+            <label>Scale X<NumberInput step={0.1} value={sx} onChange={(e) => setSx(Number(e.target.value))} /></label>
+            <label>Scale Y<NumberInput step={0.1} value={sy} onChange={(e) => setSy(Number(e.target.value))} /></label>
+            <label className="span-2">Rotation (degrees)<NumberInput step={15} value={rot} onChange={(e) => setRot(Number(e.target.value))} /></label>
           </>
         )}
       </div>
@@ -989,6 +1020,7 @@ const BlockInsertModal: React.FC<{
               <button
                 type="button"
                 className="btn-secondary"
+                data-commit=""
                 onClick={() => {
                   onInsert(selected, { x: px, y: py }, sx || 1, sy || 1, rot);
                   onClose();
@@ -1021,48 +1053,116 @@ const BlockInsertModal: React.FC<{
 
 const HatchModal: React.FC<{
   settings: DrawingSettings;
+  initialTab?: 'pattern' | 'gradient';
+  showGradient?: boolean;
   onClose: () => void;
   onSave: (p: Partial<DrawingSettings>) => void;
-}> = ({ settings, onClose, onSave }) => {
+}> = ({ settings, initialTab = 'pattern', showGradient = false, onClose, onSave }) => {
+  const [tab, setTab] = useState<'pattern' | 'gradient'>(showGradient ? initialTab : 'pattern');
   const [pattern, setPattern] = useState<HatchPatternName>(settings.hatchPattern);
   const [scale, setScale] = useState(settings.hatchScale);
   const [angle, setAngle] = useState(settings.hatchAngle);
+  const [gStyle, setGStyle] = useState(settings.gradientStyle ?? 'linear');
+  const [gColor1, setGColor1] = useState(settings.gradientColor1 ?? '#0ea5e9');
+  const [gColor2, setGColor2] = useState(settings.gradientColor2 ?? '#1e3a8a');
+  const [gAngle, setGAngle] = useState(settings.gradientAngle ?? 45);
+  const [gOpacity, setGOpacity] = useState(Math.round((settings.gradientOpacity ?? 0.65) * 100));
 
   return (
     <>
       <div className="modal-header">
-        <h3>Hatch Pattern Settings (HATCH)</h3>
+        <h3>{showGradient ? 'Hatch & Gradient Settings (HATCH / GRADIENT)' : 'Hatch Pattern Settings (HATCH)'}</h3>
         <button type="button" onClick={onClose} aria-label="Close dialog" title="Close (Esc)">✕</button>
       </div>
-      <div className="modal-body">
-        <div className="hatch-grid">
-          {HATCH_PATTERNS.map((pat) => (
-            <button
-              key={pat}
-              type="button"
-              className={`hatch-tile ${pattern === pat ? 'active' : ''}`}
-              onClick={() => setPattern(pat)}
-            >
-              {pat}
-            </button>
-          ))}
+      {showGradient && (
+        <div className="modal-tabs" role="tablist">
+          <button type="button" role="tab" aria-selected={tab === 'pattern'} className={tab === 'pattern' ? 'active' : ''} onClick={() => setTab('pattern')}>
+            Pattern (HATCH)
+          </button>
+          <button type="button" role="tab" aria-selected={tab === 'gradient'} className={tab === 'gradient' ? 'active' : ''} onClick={() => setTab('gradient')}>
+            Gradient (GRADIENT)
+          </button>
         </div>
-        <div className="grid-2" style={{ marginTop: 12 }}>
-          <label>Pattern Scale<input type="number" step="any" min={0.001} value={scale} onChange={(e) => setScale(Number(e.target.value))} /></label>
-          <label>Pattern Angle (°)<input type="number" step={15} value={angle} onChange={(e) => setAngle(Number(e.target.value))} /></label>
+      )}
+      {tab === 'pattern' ? (
+        <div className="modal-body">
+          <div className="hatch-grid">
+            {HATCH_PATTERNS.map((pat) => (
+              <button
+                key={pat}
+                type="button"
+                className={`hatch-tile ${pattern === pat ? 'active' : ''}`}
+                onClick={() => setPattern(pat)}
+              >
+                {pat}
+              </button>
+            ))}
+          </div>
+          <div className="grid-2" style={{ marginTop: 12 }}>
+            <label>Pattern Scale<NumberInput step="any" min={0.001} value={scale} onChange={(e) => setScale(Number(e.target.value))} /></label>
+            <label>Pattern Angle (°)<NumberInput step={15} value={angle} onChange={(e) => setAngle(Number(e.target.value))} /></label>
+          </div>
         </div>
-      </div>
+      ) : (
+        <div className="modal-body">
+          <p className="prop-hint" style={{ marginTop: 0 }}>
+            Used by the next GRADIENT fills. Both commands find the area the same way: click inside it, holes are kept, and the fill follows its outline when the shape is edited.
+          </p>
+          <div
+            aria-hidden="true"
+            style={{
+              height: 36,
+              borderRadius: 6,
+              opacity: Math.max(0.15, gOpacity / 100),
+              background:
+                gStyle === 'radial'
+                  ? `radial-gradient(circle, ${gColor1}, ${gColor2})`
+                  : gStyle === 'cylindrical'
+                    ? `linear-gradient(${90 - gAngle}deg, ${gColor2}, ${gColor1}, ${gColor2})`
+                    : `linear-gradient(${90 - gAngle}deg, ${gColor1}, ${gColor2})`,
+            }}
+          />
+          <div className="grid-2" style={{ marginTop: 12 }}>
+            <label>
+              Style
+              <select value={gStyle} onChange={(e) => setGStyle(e.target.value as typeof gStyle)}>
+                <option value="linear">Linear</option>
+                <option value="radial">Radial</option>
+                <option value="cylindrical">Cylindrical</option>
+              </select>
+            </label>
+            <label>Angle (°)<input type="number" step={15} value={gAngle} onChange={(e) => setGAngle(Number(e.target.value))} /></label>
+            <label>Colour 1<input type="color" value={gColor1} onChange={(e) => setGColor1(e.target.value)} /></label>
+            <label>Colour 2<input type="color" value={gColor2} onChange={(e) => setGColor2(e.target.value)} /></label>
+            <label>Opacity (%)<input type="number" min={5} max={100} step={5} value={gOpacity} onChange={(e) => setGOpacity(Number(e.target.value))} /></label>
+          </div>
+        </div>
+      )}
       <div className="modal-footer">
         <button type="button" className="btn-secondary" onClick={onClose}>Cancel</button>
         <button
           type="button"
           className="btn-primary"
           onClick={() => {
-            onSave({ hatchPattern: pattern, hatchScale: Math.max(0.001, scale), hatchAngle: angle });
+            // Save both tabs: edits on the tab not shown are never lost.
+            onSave({
+              hatchPattern: pattern,
+              hatchScale: Math.max(0.001, scale),
+              hatchAngle: angle,
+              ...(showGradient
+                ? {
+                    gradientStyle: gStyle,
+                    gradientColor1: gColor1,
+                    gradientColor2: gColor2,
+                    gradientAngle: Number.isFinite(gAngle) ? gAngle : 45,
+                    gradientOpacity: Math.min(1, Math.max(0.05, (Number.isFinite(gOpacity) ? gOpacity : 65) / 100)),
+                  }
+                : {}),
+            });
             onClose();
           }}
         >
-          Apply Hatch Settings
+          {showGradient ? 'Apply' : 'Apply Hatch Settings'}
         </button>
       </div>
     </>
@@ -1556,10 +1656,10 @@ const UnitsModal: React.FC<{
             <option value="ft">Feet (ft)</option>
           </select>
         </label>
-        <label>Display Precision (decimals)<input type="number" min={0} max={6} value={s.precision} onChange={(e) => { const v = Number(e.target.value); setS({ ...s, precision: Number.isFinite(v) ? Math.max(0, Math.min(6, Math.round(v))) : 2 }); }} /></label>
-        <label>Grid Spacing<input type="number" min={0.001} max={1000000000} step="any" value={s.gridSpacing} onChange={(e) => { const v = Number(e.target.value); setS({ ...s, gridSpacing: Number.isFinite(v) ? Math.max(0.001, Math.min(1e9, v)) : s.gridSpacing }); }} /></label>
-        <label>Grid Snap Spacing<input type="number" min={0.001} max={1000000000} step="any" value={s.snapSpacing} onChange={(e) => { const v = Number(e.target.value); setS({ ...s, snapSpacing: Number.isFinite(v) ? Math.max(0.001, Math.min(1e9, v)) : s.snapSpacing }); }} /></label>
-        <label>Global LTSCALE<input type="number" step="any" min={0.001} max={1000000} value={s.ltscale} onChange={(e) => { const v = Number(e.target.value); setS({ ...s, ltscale: Number.isFinite(v) ? Math.max(0.001, Math.min(1e6, v)) : s.ltscale }); }} /></label>
+        <label>Display Precision (decimals)<NumberInput min={0} max={6} value={s.precision} onChange={(e) => { const v = Number(e.target.value); setS({ ...s, precision: Number.isFinite(v) ? Math.max(0, Math.min(6, Math.round(v))) : 2 }); }} /></label>
+        <label>Grid Spacing<NumberInput min={0.001} max={1000000000} step="any" value={s.gridSpacing} onChange={(e) => { const v = Number(e.target.value); setS({ ...s, gridSpacing: Number.isFinite(v) ? Math.max(0.001, Math.min(1e9, v)) : s.gridSpacing }); }} /></label>
+        <label>Grid Snap Spacing<NumberInput min={0.001} max={1000000000} step="any" value={s.snapSpacing} onChange={(e) => { const v = Number(e.target.value); setS({ ...s, snapSpacing: Number.isFinite(v) ? Math.max(0.001, Math.min(1e9, v)) : s.snapSpacing }); }} /></label>
+        <label>Global LTSCALE<NumberInput step="any" min={0.001} max={1000000} value={s.ltscale} onChange={(e) => { const v = Number(e.target.value); setS({ ...s, ltscale: Number.isFinite(v) ? Math.max(0.001, Math.min(1e6, v)) : s.ltscale }); }} /></label>
         <label>
           Point Marker Style (PDMODE)
           <select value={s.pdmode} onChange={(e) => setS({ ...s, pdmode: Math.max(0, Math.min(100, Math.round(Number(e.target.value) || 0))) })}>
@@ -1571,8 +1671,8 @@ const UnitsModal: React.FC<{
         </label>
 
         <div className="span-2 prop-section-title" style={{ marginTop: 8 }}>Dimension Style ({ds.name})</div>
-        <label>Dim Text Height<input type="number" min={0.001} max={1000000000} step="any" value={ds.textHeight} onChange={(e) => { const v = Number(e.target.value); setDs({ ...ds, textHeight: Number.isFinite(v) ? Math.max(0.001, Math.min(1e9, v)) : ds.textHeight }); }} /></label>
-        <label>Arrow / Tick Size<input type="number" min={0.001} max={1000000000} step="any" value={ds.arrowSize} onChange={(e) => { const v = Number(e.target.value); setDs({ ...ds, arrowSize: Number.isFinite(v) ? Math.max(0.001, Math.min(1e9, v)) : ds.arrowSize }); }} /></label>
+        <label>Dim Text Height<NumberInput min={0.001} max={1000000000} step="any" value={ds.textHeight} onChange={(e) => { const v = Number(e.target.value); setDs({ ...ds, textHeight: Number.isFinite(v) ? Math.max(0.001, Math.min(1e9, v)) : ds.textHeight }); }} /></label>
+        <label>Arrow / Tick Size<NumberInput min={0.001} max={1000000000} step="any" value={ds.arrowSize} onChange={(e) => { const v = Number(e.target.value); setDs({ ...ds, arrowSize: Number.isFinite(v) ? Math.max(0.001, Math.min(1e9, v)) : ds.arrowSize }); }} /></label>
         <label>
           Dimension Tick Style
           <select value={ds.tickStyle} onChange={(e) => setDs({ ...ds, tickStyle: e.target.value as DimStyle['tickStyle'] })}>
@@ -1581,9 +1681,9 @@ const UnitsModal: React.FC<{
             <option value="dot">Dot</option>
           </select>
         </label>
-        <label>Dim Precision<input type="number" min={0} max={8} value={ds.precision} onChange={(e) => { const v = Number(e.target.value); setDs({ ...ds, precision: Number.isFinite(v) ? Math.max(0, Math.min(8, Math.round(v))) : 2 }); }} /></label>
+        <label>Dim Precision<NumberInput min={0} max={8} value={ds.precision} onChange={(e) => { const v = Number(e.target.value); setDs({ ...ds, precision: Number.isFinite(v) ? Math.max(0, Math.min(8, Math.round(v))) : 2 }); }} /></label>
         <label>Dim Unit Suffix<input type="text" placeholder={s.units === 'in' ? 'e.g. in' : 'e.g. mm'} value={ds.unitSuffix} onChange={(e) => setDs({ ...ds, unitSuffix: e.target.value })} /></label>
-        <label>Overall Dim Scale<input type="number" step="any" min={0.001} max={1000000} value={ds.scale} onChange={(e) => { const v = Number(e.target.value); setDs({ ...ds, scale: Number.isFinite(v) ? Math.max(0.001, Math.min(1e6, v)) : ds.scale }); }} /></label>
+        <label>Overall Dim Scale<NumberInput step="any" min={0.001} max={1000000} value={ds.scale} onChange={(e) => { const v = Number(e.target.value); setDs({ ...ds, scale: Number.isFinite(v) ? Math.max(0.001, Math.min(1e6, v)) : ds.scale }); }} /></label>
       </div>
       <div className="modal-footer">
         <button type="button" className="btn-secondary" onClick={onClose}>Cancel</button>
@@ -1756,11 +1856,11 @@ const MTextModal: React.FC<{
           Text Content (supports CAD \L, \f|b1|i1;, \Snum/den; & bullets)
           <textarea ref={textareaRef} rows={4} value={text} onChange={(e) => setText(e.target.value)} />
         </label>
-        <label>Position X<input type="number" step="any" value={px} onChange={(e) => setPx(Number(e.target.value))} /></label>
-        <label>Position Y<input type="number" step="any" value={py} onChange={(e) => setPy(Number(e.target.value))} /></label>
-        <label>Text Height<input type="number" min={0.001} step="any" value={height} onChange={(e) => setHeight(Number(e.target.value))} /></label>
-        <label>Box Width<input type="number" min={0.001} step="any" value={width} onChange={(e) => setWidth(Number(e.target.value))} /></label>
-        <label className="span-2">Rotation (°)<input type="number" step="any" value={rot} onChange={(e) => setRot(Number(e.target.value))} /></label>
+        <label>Position X<NumberInput step="any" value={px} onChange={(e) => setPx(Number(e.target.value))} /></label>
+        <label>Position Y<NumberInput step="any" value={py} onChange={(e) => setPy(Number(e.target.value))} /></label>
+        <label>Text Height<NumberInput min={0.001} step="any" value={height} onChange={(e) => setHeight(Number(e.target.value))} /></label>
+        <label>Box Width<NumberInput min={0.001} step="any" value={width} onChange={(e) => setWidth(Number(e.target.value))} /></label>
+        <label className="span-2">Rotation (°)<NumberInput step="any" value={rot} onChange={(e) => setRot(Number(e.target.value))} /></label>
       </div>
       <div className="modal-footer">
         <button type="button" className="btn-secondary" onClick={onClose}>Cancel</button>
@@ -2287,21 +2387,25 @@ const HelpModal: React.FC<{
 const TableModal: React.FC<{
   defaultPos: Point2D;
   defaultHeight: number;
+  doc: CadDocument;
   onClose: () => void;
   onCreate: (table: Omit<TableEntity, 'id' | 'type' | 'layer' | 'color' | 'linetype' | 'lineweight' | 'ltscale'>) => void;
-}> = ({ defaultPos, defaultHeight, onClose, onCreate }) => {
-  const [title, setTitle] = useState('BILL OF MATERIALS');
-  const [rows, setRows] = useState(4);
-  const [cols, setCols] = useState(3);
-  const [px, setPx] = useState(Number(defaultPos.x.toFixed(3)));
-  const [py, setPy] = useState(Number(defaultPos.y.toFixed(3)));
+}> = ({ defaultPos, defaultHeight, doc, onClose, onCreate }) => {
+  // Start from an empty parts list (header + numbered rows) instead of sample data that must be overwritten.
+  const draft = useDialogDraft<{ title: string; rows: number; cols: number; th: number; cells: string[][] }>('TABLE');
+  const [title, setTitle] = useState(draft.title ?? '');
+  const [placeBlock, setPlaceBlock] = useState('');
+  const [rows, setRows] = useState(draft.rows ?? 4);
+  const [cols, setCols] = useState(draft.cols ?? 3);
+  const px = Number(defaultPos.x.toFixed(3));
+  const py = Number(defaultPos.y.toFixed(3));
   const initTh = defaultHeight > 0 ? Number((defaultHeight * 0.8).toFixed(4)) : 8;
-  const [th, setTh] = useState(initTh);
-  const [cells, setCells] = useState<string[][]>([
+  const [th, setTh] = useState(draft.th ?? initTh);
+  const [cells, setCells] = useState<string[][]>(draft.cells ?? [
     ['ITEM', 'DESCRIPTION', 'QTY'],
-    ['01', 'Mounting Flange DN80', '1'],
-    ['02', 'Hex Bolt M12x40', '8'],
-    ['03', 'Gasket EPDM', '1'],
+    ['1', '', ''],
+    ['2', '', ''],
+    ['3', '', ''],
   ]);
 
   const resizeCells = (r: number, c: number) => {
@@ -2323,15 +2427,13 @@ const TableModal: React.FC<{
         <button type="button" onClick={onClose} aria-label="Close dialog" title="Close (Esc)">✕</button>
       </div>
       <div className="modal-body grid-2">
-        <label className="span-2">Title<input type="text" value={title} onChange={(e) => setTitle(e.target.value)} /></label>
-        <label>Rows<input type="number" min={1} max={20} value={rows} onChange={(e) => resizeCells(Number(e.target.value), cols)} /></label>
-        <label>Columns<input type="number" min={1} max={10} value={cols} onChange={(e) => resizeCells(rows, Number(e.target.value))} /></label>
-        <label>Insert X<input type="number" step="any" value={px} onChange={(e) => setPx(Number(e.target.value))} /></label>
-        <label>Insert Y<input type="number" step="any" value={py} onChange={(e) => setPy(Number(e.target.value))} /></label>
+        <label className="span-2">Title (optional)<input type="text" placeholder="e.g. PARTS LIST" value={title} onChange={(e) => setTitle(e.target.value)} /></label>
+        <label>Rows<NumberInput min={1} max={20} value={rows} onChange={(e) => resizeCells(Number(e.target.value), cols)} /></label>
+        <label>Columns<NumberInput min={1} max={10} value={cols} onChange={(e) => resizeCells(rows, Number(e.target.value))} /></label>
         <label className="span-2">
           Text Height (cells support formulas like <code>=SUM(C2:C4)</code>)
           <div style={{ display: 'flex', gap: 6 }}>
-            <input type="number" min={0.001} step="any" style={{ width: 90 }} value={th} onChange={(e) => setTh(Number(e.target.value))} />
+            <NumberInput min={0.001} step="any" style={{ width: 90 }} value={th} onChange={(e) => setTh(Number(e.target.value))} />
             <label className="mini-btn" style={{ display: 'inline-flex', alignItems: 'center', justifyContent: 'center', cursor: 'pointer' }}>
               Import CSV (DATALINK)
               <input
@@ -2379,10 +2481,23 @@ const TableModal: React.FC<{
       </div>
       <div className="modal-footer">
         <button type="button" className="btn-secondary" onClick={onClose}>Cancel</button>
+        {placeBlock && (
+          <p className="prop-hint" role="alert" style={{ margin: 0, color: 'var(--red, #ef4444)' }}>
+            {placeBlock}
+          </p>
+        )}
         <button
           type="button"
           className="btn-primary"
           onClick={() => {
+            // Placement needs the Model tab and no TRACE overlay: say so here and keep the dialog open.
+            const blocked = placementBlockedReason(doc);
+            if (blocked) {
+              // Keep the values for when the dialog is opened again from the Model tab.
+              stashDialogDraft('TABLE', { title, rows, cols, th, cells });
+              setPlaceBlock(blocked);
+              return;
+            }
             const effTh = Math.max(0.001, th);
             const rawTbl = {
               id: 'tmp',
@@ -2406,6 +2521,7 @@ const TableModal: React.FC<{
               const maxChars = Math.max(4, ...evaluated.cells.map((row) => (row[ci] ?? '').length));
               return Number(Math.max(effTh * 6, maxChars * effTh * 0.78 + effTh * 2.2).toFixed(4));
             });
+            stashDialogDraft('TABLE', { title, rows, cols, th, cells });
             onCreate({
               position: { x: px, y: py },
               rows,
@@ -2419,8 +2535,9 @@ const TableModal: React.FC<{
             });
             onClose();
           }}
+          title="Close the dialog and place the table on the canvas (ghost preview + OSNAP)"
         >
-          Insert Table
+          Place on Canvas →
         </button>
       </div>
     </>
@@ -2487,8 +2604,8 @@ const BlockEditorModal: React.FC<{
               </p>
             )}
             <label className="span-2">Description<input type="text" value={desc} onChange={(e) => setDesc(e.target.value)} /></label>
-            <label>Base Point X<input type="number" value={bx} onChange={(e) => setBx(Number(e.target.value))} /></label>
-            <label>Base Point Y<input type="number" value={by} onChange={(e) => setBy(Number(e.target.value))} /></label>
+            <label>Base Point X<NumberInput value={bx} onChange={(e) => setBx(Number(e.target.value))} /></label>
+            <label>Base Point Y<NumberInput value={by} onChange={(e) => setBy(Number(e.target.value))} /></label>
             <p className="span-2 prop-hint">
               Entities inside block: <strong>{blk?.entities.length ?? 0}</strong> · Active inserts in drawing: <strong>{insertCount}</strong>. Updating base point or name updates all inserts live.
             </p>
@@ -2711,7 +2828,7 @@ const CalculatorModal: React.FC<{ onClose: () => void }> = ({ onClose }) => {
         </div>
 
         <div className="span-2 prop-section-title" style={{ marginTop: 8 }}>Engineering Unit Converter</div>
-        <label>Value<input type="number" value={uVal} onChange={(e) => setUVal(Number(e.target.value))} /></label>
+        <label>Value<NumberInput value={uVal} onChange={(e) => setUVal(Number(e.target.value))} /></label>
         <label>
           From
           <select value={fromU} onChange={(e) => setFromU(e.target.value as CadUnit)}>

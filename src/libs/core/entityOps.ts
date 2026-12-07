@@ -393,7 +393,7 @@ export function getPdfUnderlayWorldEntities(
  * Shared across `clipEntitiesToPolygon`, DXF, DWG, SVG, and PDF so curved text exports faithfully everywhere!
  */
 export function arctextGlyphs(
-  e: Pick<ArcTextEntity, 'center' | 'radius' | 'startAngle' | 'endAngle' | 'text' | 'height' | 'side' | 'offsetFromArc'>,
+  e: Pick<ArcTextEntity, 'center' | 'radius' | 'startAngle' | 'endAngle' | 'text' | 'height' | 'side' | 'offsetFromArc' | 'align'>,
   overrideText?: string,
 ): Array<{ char: string; pos: Point2D; rotation: number }> {
   const chars = Array.from(overrideText ?? e.text);
@@ -403,11 +403,16 @@ export function arctextGlyphs(
   const offset = e.offsetFromArc ?? 0;
   const r = concave ? e.radius - offset : e.radius + offset;
   if (!(r > 1e-6)) return [];
+  // Normal letter spacing (≈ 0.85 × height per character, measured along the text baseline radius).
+  const advance = (Math.max(1e-9, e.height) * 0.85) / r;
+  const natural = advance * chars.length;
+  const useFit = !e.align || e.align === 'fit' || natural >= sweep;
+  const startOffset = useFit ? 0 : e.align === 'left' ? 0 : e.align === 'right' ? sweep - natural : (sweep - natural) / 2;
   const out: Array<{ char: string; pos: Point2D; rotation: number }> = [];
   for (let idx = 0; idx < chars.length; idx++) {
     const ch = chars[idx];
     if (ch.trim() === '') continue;
-    const along = sweep * ((idx + 0.5) / chars.length);
+    const along = useFit ? sweep * ((idx + 0.5) / chars.length) : startOffset + advance * (idx + 0.5);
     const a = concave ? e.startAngle + along : e.endAngle - along;
     out.push({
       char: ch,
@@ -2877,6 +2882,21 @@ export function entityDistanceToPoint(entity: CadEntity, p: Point2D, doc: CadDoc
         best = Math.min(best, closestPointOnArc(p, g.arc).dist);
       }
       best = Math.min(best, dist(p, g.textPoint));
+      // The label is a real click target at any zoom level (e.g. a Ø40 text placed away from its leader line).
+      if (g.label) {
+        const ds = resolveDimStyle(entity, doc);
+        const th = Math.max(1e-9, ds.textHeight * (entity.dimScale ?? ds.scale ?? 1));
+        const halfW = Math.max(th, Array.from(g.label).length * th * 0.36);
+        const c = Math.cos(-g.textAngle);
+        const sn = Math.sin(-g.textAngle);
+        const dx = p.x - g.textPoint.x;
+        const dy = p.y - g.textPoint.y;
+        const lx = dx * c - dy * sn;
+        const ly = dx * sn + dy * c;
+        // Inside the label box the dimension wins (as text drawn on top does). A fixed positive distance would
+        // fall outside the pick tolerance when zoomed in and bring back RAPPORT 2.4 (Ø label not clickable).
+        if (Math.abs(lx) <= halfW && Math.abs(ly) <= th) best = 0;
+      }
       return best;
     }
     case 'leader': {

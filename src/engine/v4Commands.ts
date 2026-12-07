@@ -50,6 +50,7 @@ import {
   getDefaultCamParamsForUnits,
   nestParts2D,
 } from '@cam/index';
+import { handleWorksheetPoint, startDimAutoSpace, startStrokeFont, startTcount, startWorksheet } from './annotateDataFlows';
 import {
   autoNumberWireNets,
   connectBlockPinsWithWire,
@@ -393,7 +394,14 @@ export function tryStartV4Command(
 
     // --- FR-015: Section & Graphic Styles ---
     case 'SECTIONSTYLE':
-      return { nextState: null, openDialog: 'v4Studio', dialogTab: 'styles', logs: ['SECTIONSTYLE: Opened Section Styles & .PAT Pattern Manager.'] };
+      // Focused Section Styles tab in Annotate › Styles & CTB (not the shared CNC/Block studio).
+      return {
+        nextState: null,
+        openDialog: 'styles',
+        dialogTab: 'section',
+        ...(selectedIds.size > 0 ? { selection: new Set(selectedIds) } : {}),
+        logs: [`SECTIONSTYLE: Section styles — ${selectedIds.size} object(s) selected for assignment.`],
+      };
 
     // --- FR-019: Parametric DOF Analysis ---
     case 'DOFCHECK': {
@@ -406,104 +414,20 @@ export function tryStartV4Command(
     }
 
     // --- FR-020: Auto-Space Colliding Dimensions ---
-    case 'DIMAUTOSPACE': {
-      const res = resolveDimensionCollisions(doc);
-      return {
-        nextState: null,
-        executed: true,
-        docPatch: res.adjustedCount > 0 ? (d) => resolveDimensionCollisions(d).doc : undefined,
-        pushUndo: res.adjustedCount > 0,
-        logs: [
-          `DIMAUTOSPACE: Resolved ${res.adjustedCount} overlapping dimension label(s)${
-            res.unresolvedCount > 0 ? ` (${res.unresolvedCount} still crowded)` : ''
-          }.`,
-        ],
-      };
-    }
+    case 'DIMAUTOSPACE':
+      return startDimAutoSpace(doc, selectedIds);
 
     // --- FR-021: Auto-Numbering (TCOUNT) ---
-    case 'TCOUNT': {
-      // Require explicit selection so unrelated title-block text is never overwritten by accident
-      const targets = [...selectedIds].filter((id) => {
-        const e = doc.entities.find((x) => x.id === id);
-        return e && (e.type === 'text' || e.type === 'mtext' || e.type === 'leader' || e.type === 'insert');
-      });
-      if (targets.length === 0) {
-        return { nextState: null, logs: ['TCOUNT: Select text, leaders, or blocks first before running TCOUNT.'] };
-      }
-      return {
-        nextState: {
-          name: 'TCOUNT',
-          step: 0,
-          prompt: `TCOUNT (${targets.length} objects): Enter prefix,start,step[,pad,suffix,order] (e.g. "D-,1,1,2,,x"):`,
-          options: [
-            { label: '1,2,3 (X-order)', keyword: ',1,1' },
-            { label: 'D-01,D-02', keyword: 'D-,1,1,2' },
-            { label: 'P-1,P-2 (Y-order)', keyword: 'P-,1,1,0,,y' },
-          ],
-          points: [],
-          entityIds: targets,
-        },
-        expectText: true,
-      };
-    }
+    case 'TCOUNT':
+      return startTcount(doc, selectedIds);
 
     // --- FR-022: Bidirectional Live Worksheet (Insert / Refresh / Edit) ---
-    case 'WORKSHEET': {
-      const selWs = [...selectedIds].find((id) => {
-        const e = doc.entities.find((x) => x.id === id);
-        return e?.type === 'table' && Boolean(e.worksheetBinding);
-      });
-      return {
-        nextState: {
-          name: 'WORKSHEET',
-          step: 0,
-          prompt: selWs
-            ? 'WORKSHEET: Pick insertion point for new worksheet, or choose [Refresh/Edit]:'
-            : 'WORKSHEET: Pick insertion point for bidirectional Live Worksheet table [Refresh]:',
-          options: [
-            { label: 'Refresh All', keyword: 'REFRESH' },
-            ...(selWs ? [{ label: 'Edit Cell (r,c,val)', keyword: 'EDIT' }] : []),
-          ],
-          points: [],
-          entityIds: selWs ? [selWs] : undefined,
-        },
-      };
-    }
+    case 'WORKSHEET':
+      return startWorksheet(doc, selectedIds);
 
     // --- FR-023: Single-Line Stroke Font Explode ---
-    case 'STROKEFONT': {
-      const textIds = [...selectedIds].filter((id) => doc.entities.find((e) => e.id === id)?.type === 'text');
-      if (textIds.length === 0) {
-        return { nextState: null, logs: ['STROKEFONT: Select one or more TEXT entities first.'] };
-      }
-      const idSet = new Set(textIds);
-      const explodeAll = (d: CadDocument): { doc: CadDocument; createdIds: string[] } => {
-        const created: CadEntity[] = [];
-        for (const e of d.entities) {
-          if (idSet.has(e.id) && e.type === 'text') {
-            const style = e.styleName
-              ? d.textStyles?.find((s) => s.name.toLowerCase() === e.styleName!.toLowerCase())
-              : undefined;
-            const fam = style?.strokeFont && style.strokeFont !== 'none' ? style.strokeFont : 'simplex';
-            const resolved = evaluateFieldText(e.fieldExpr || e.text, d, e);
-            created.push(...explodeStrokeTextToPolylines(e, fam, resolved));
-          }
-        }
-        return {
-          doc: { ...d, entities: [...d.entities.filter((e) => !idSet.has(e.id)), ...created] },
-          createdIds: created.map((c) => c.id),
-        };
-      };
-      const preview = explodeAll(doc);
-      return {
-        nextState: null,
-        docPatch: (d) => explodeAll(d).doc,
-        pushUndo: true,
-        selection: new Set(preview.createdIds),
-        logs: [`STROKEFONT: Converted ${textIds.length} text object(s) into ${preview.createdIds.length} CNC single-line stroke polyline(s).`],
-      };
-    }
+    case 'STROKEFONT':
+      return startStrokeFont(doc, selectedIds);
 
     // --- FR-024: Seamless Unit Switcher ---
     case 'UNITSWITCH':
@@ -915,16 +839,8 @@ export function tryHandleV4CommandPoint(
       };
     }
 
-    case 'WORKSHEET': {
-      const tbl = createLiveWorksheet(doc, worldPt);
-      return {
-        nextState: null,
-        docPatch: (d) => ({ ...d, entities: [...d.entities, tbl] }),
-        pushUndo: true,
-        selection: new Set([tbl.id]),
-        logs: [`WORKSHEET: Inserted bidirectional Live Worksheet (${tbl.rows - 1} rows).`],
-      };
-    }
+    case 'WORKSHEET':
+      return handleWorksheetPoint(state, worldPt, doc);
 
     case 'CALIBRATE': {
       if (state.step === 0) {
@@ -1190,7 +1106,7 @@ export function tryHandleV4CommandInput(
           nextState: {
             ...state,
             mode: 'EDIT_CELL',
-            prompt: 'WORKSHEET EDIT: Enter rowIndex,colIndex,newValue (e.g. "1,2,WALLS"):',
+            prompt: 'WORKSHEET EDIT: Enter row,column,new value — column 0 = Type, 1 = Layer (e.g. "1,1,WALLS"):',
           },
           expectText: true,
         };
