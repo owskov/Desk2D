@@ -1,5 +1,7 @@
 import {
   angleBetweenPoints,
+  arcEndpoints,
+  arcToBulge,
   blendControlPoints,
   booleanLoops2D,
   BooleanOp,
@@ -9,6 +11,7 @@ import {
   generateHelix2D,
   matBlockTransform,
   Point2D,
+  PolylineVertex,
   polygonBooleanArea,
   reversePoints,
   reversePolylineVertices,
@@ -68,7 +71,6 @@ import {
   getLayerMap,
   isEntityLocked,
   isEntityVisible,
-  joinEntities,
   layerDeleteForce,
   layerFreezeByEntity,
   layerMakeCurrent,
@@ -77,6 +79,7 @@ import {
   makeBaseProps,
   ParametricConstraint,
   pickBestEntity,
+  PolylineEntity,
   RegionEntity,
   resolveDynamicInsertEntities,
   selectEntitiesByFence,
@@ -1272,17 +1275,72 @@ function blendSourceWidth(entity: CadEntity): number {
   return entity.type === 'polyline' ? Math.max(0, entity.width ?? 0) : 0;
 }
 
+function blendPathVertices(entity: CadEntity): readonly PolylineVertex[] {
+  switch (entity.type) {
+    case 'line':
+      return [entity.p1, entity.p2];
+    case 'arc': {
+      const { start, end } = arcEndpoints(entity);
+      return [{ ...start, bulge: arcToBulge(entity.startAngle, entity.endAngle, entity.clockwise) }, end];
+    }
+    case 'polyline':
+      return entity.vertices;
+    case 'spline': {
+      const segmentsPerSpan = Math.max(4, Math.min(128, Math.floor(8192 / (entity.points.length - 1))));
+      return sampleSplineEntity(entity, segmentsPerSpan);
+    }
+    default:
+      return [];
+  }
+}
+
+function orientBlendPath(vertices: readonly PolylineVertex[], attachment: Point2D, attachAtStart: boolean): readonly PolylineVertex[] {
+  const nearerStart = dist(attachment, vertices[0]) <= dist(attachment, vertices[vertices.length - 1]);
+  return nearerStart === attachAtStart ? vertices : reversePolylineVertices(vertices, false);
+}
+
 function joinBlendedCurves(first: CadEntity, blend: SplineEntity, second: CadEntity, width: number): CommandActionResult | null {
-  const asJoinPiece = (e: CadEntity): CadEntity => {
-    if (e.type !== 'spline') return e;
-    const segmentsPerSpan = Math.max(4, Math.min(128, Math.floor(8192 / (e.points.length - 1))));
-    return { ...e, type: 'polyline', vertices: sampleSplineEntity(e, segmentsPerSpan), closed: false };
+  const sameSource = first.id === second.id;
+  const firstPath = blendPathVertices(first);
+  const secondPath = sameSource ? firstPath : blendPathVertices(second);
+  const bridge = blendPathVertices(blend);
+  if (firstPath.length < 2 || secondPath.length < 2 || bridge.length < 2) return null;
+
+  // Follow the picked ends in order. Other coincident endpoints can belong to
+  // an earlier part of the path and must not take precedence over the blend.
+  const start = orientBlendPath(firstPath, bridge[0], false);
+  const vertices = start.slice(0, -1).map((vertex) => ({ ...vertex }));
+  if (sameSource) {
+    vertices.push(...bridge);
+  } else {
+    const end = orientBlendPath(secondPath, bridge[bridge.length - 1], true);
+    vertices.push(...bridge.slice(0, -1));
+    for (const vertex of end) vertices.push({ ...vertex });
+  }
+  const closed = dist(vertices[0], vertices[vertices.length - 1]) <= 1e-8;
+  if (closed) vertices.pop();
+
+  const ent: PolylineEntity = {
+    id: createId(),
+    type: 'polyline',
+    layer: first.layer,
+    color: first.color,
+    colorAci: first.colorAci,
+    colorTrueColor: first.colorTrueColor,
+    linetype: first.linetype,
+    ltscale: first.ltscale,
+    lineweight: first.lineweight,
+    transparency: first.transparency,
+    url: first.url,
+    annotative: first.annotative,
+    sectionStyleId: first.sectionStyleId,
+    plotStyleName: first.plotStyleName,
+    groupId: first.groupId === second.groupId ? first.groupId : undefined,
+    vertices,
+    closed,
+    width: width || undefined,
   };
-  const pieces = [asJoinPiece(first), asJoinPiece(blend)];
-  if (second.id !== first.id) pieces.push(asJoinPiece(second));
-  const { joined, consumedIds } = joinEntities(pieces, 1e-8);
-  if (joined.length !== 1 || consumedIds.size !== pieces.length) return null;
-  const ent = { ...joined[0], layer: first.layer, color: first.color, linetype: first.linetype, ltscale: first.ltscale, lineweight: first.lineweight, width: width || undefined };
+  const consumedIds = new Set([first.id, second.id]);
   return {
     nextState: null,
     docPatch: (d) => pruneOrphanedConstraints({ ...d, entities: [...d.entities.filter((e) => !consumedIds.has(e.id)), ent] }),
@@ -2421,7 +2479,8 @@ export function tryHandleV3CommandPoint(
       if (!ent) return { nextState: state, logs: ['BLEND: Both objects must be open curves (Line, Arc, open Polyline, or Spline).'] };
       if (state.mode === 'JOIN') {
         const width = blendSourceWidth(first);
-        if (width !== blendSourceWidth(hit.e)) {
+        const secondWidth = blendSourceWidth(hit.e);
+        if (Math.abs(width - secondWidth) > 1e-9 * Math.max(width, secondWidth)) {
           return {
             nextState: state,
             logs: ['BLEND: A joined polyline needs the same width on both source curves. Pick a matching curve or switch to Blend spline only to keep both source widths.'],

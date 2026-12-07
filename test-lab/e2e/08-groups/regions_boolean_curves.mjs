@@ -158,6 +158,20 @@ export default {
         const w = Math.max(1, Math.round(Math.abs(b.x - a.x) * k));
         const h = Math.max(1, Math.round(Math.abs(b.y - a.y) * k));
         const d = ov.getContext('2d').getImageData(x, y, w, h).data;
+        if (mode === 'solid-arc') {
+          // The bright active stroke must span the box without the gaps of the reference ellipse.
+          let columns = 0;
+          for (let px = 0; px < w; px++) {
+            for (let py = 0; py < h; py++) {
+              const i = (py * w + px) * 4;
+              if (d[i] >= 95 && d[i + 1] >= 190 && d[i + 2] >= 230 && d[i + 3] >= 190) {
+                columns++;
+                break;
+              }
+            }
+          }
+          return columns / w;
+        }
         // The full-width crosshair (and pick box/snap marker) is not a ghost: skip the cursor's row and
         // column bands and a box around the pointer.
         const cx = m ? (m.x - r.left) * k - x : -1e9;
@@ -820,6 +834,8 @@ export default {
         const changed = await ghostPixels(-5, 5, 105, 55, 'diff');
         await still('10-ellipse-arc-ghost');
         assert(changed > 40, `No arc ghost over the reference ellipse (${changed} px changed of ${refOnly})`);
+        const solidCoverage = await ghostPixels(40, 22, 87, 51, 'solid-arc');
+        assert(solidCoverage >= 0.95, `Active arc is broken or missing over the dashed reference (coverage ${solidCoverage})`);
         await clickW(0, 50);
         const e = (await ents('ellipse'))[0];
         const centrePx = await worldToPagePoint(page, 0, 0);
@@ -906,6 +922,27 @@ export default {
         const restored = await ents('polyline');
         assert(restored.length === 2 && restored.every((e) => e.width === 12), 'Undo did not restore both wide polylines');
         return 'One continuous path stays 12 units wide. Undo restores both wide sources.';
+      });
+
+      await recordStep('BLEND', 'Home › Draw · More curves › Blend', 'Join follows picked ends at a shared vertex', async () => {
+        await fresh([-100, -90, 200, 150]);
+        await line(0, 0, 100, 0);
+        await line(100, 0, 100, 100);
+        await ghostPixels(20, -25, 80, -3, 'scene-snap');
+        await ribbon('draw', 'BLEND');
+        await chip(/Result: Blend spline only/);
+        await clickW(5, 0);
+        await clickW(100, 10);
+        const [path] = await ents('polyline');
+        assert(path && !path.closed && (await ents('line')).length === 0, 'Shared endpoint prevented BLEND from joining the picked ends');
+        const startsAtShared = Math.hypot(path.vertices[0].x - 100, path.vertices[0].y) < 1e-8;
+        const last = path.vertices.at(-1);
+        assert(startsAtShared && Math.hypot(last.x - 100, last.y - 100) < 1e-8, 'Joined path did not follow the picked orientation');
+        assert((await ghostPixels(20, -25, 80, -3, 'scene-diff')) > 20, 'The join omitted the visible blend between the picked ends');
+        await still('11-blend-join-shared-endpoint');
+        await undo();
+        assert((await ents('line')).length === 2, 'Undo did not restore the two paths sharing an endpoint');
+        return 'The joined path follows the selected ends even when the source paths already meet.';
       });
 
       await recordStep('Boolean aliases', 'Command line', 'Explicit abbreviations', async () => {

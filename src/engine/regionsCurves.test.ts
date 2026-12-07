@@ -377,7 +377,7 @@ describe('GRADIENT — shared area detection, preview and associativity', () => 
 
 describe('DXF round trip — regions, gradient, SuperHatch result', () => {
   it('keeps regions (with holes), gradients and SuperHatch items', async () => {
-    const { writeDxf, parseDxf } = await import('@dxf/index');
+    const { writeDxf, parseDxfWithStats } = await import('@dxf/index');
     let doc = gardenDoc();
     // Region with a hole (SUBTRACT) on its own layer.
     doc = apply(doc, finishPickedBoolean('SUBTRACT', doc, ['terrace', 'tree']));
@@ -395,7 +395,9 @@ describe('DXF round trip — regions, gradient, SuperHatch result', () => {
 
     const text = writeDxf(doc);
     expect(text).toContain('DESK2D');
-    const back = parseDxf(text, 'rt.dxf');
+    const { doc: back, skippedCount, skippedTypes } = parseDxfWithStats(text, 'rt.dxf');
+    expect(skippedCount).toBe(0);
+    expect(skippedTypes).toEqual([]);
     const regions = back.entities.filter((e) => e.type === 'region');
     expect(regions).toHaveLength(1);
     expect(regions[0].type === 'region' && regions[0].loops.length).toBe(2);
@@ -638,7 +640,7 @@ describe('council round 4: SUBTRACT keeps tiny holes', () => {
 });
 
 describe('BLEND joined polyline', () => {
-  it.each([12, 8, 0])('preserves matching source widths and rejects a different width (%s)', (width) => {
+  it.each([[12, true], [12 + 1e-12, true], [8, false], [0, false]])('preserves matching source widths and rejects a different width (%s)', (width, matches) => {
     const doc = gardenDoc();
     doc.entities = [
       { ...base, id: 'a', type: 'polyline', closed: false, width: 12, vertices: [{ x: 0, y: 0 }, { x: 100, y: 0 }] },
@@ -648,7 +650,7 @@ describe('BLEND joined polyline', () => {
     state = handleCommandInput(state, 'JOIN', doc, null, 2).nextState!;
     state = handleCommandPoint(state, { x: 100, y: 0 }, doc, 2).nextState!;
     const result = handleCommandPoint(state, { x: 200, y: 100 }, doc, 2);
-    if (width !== 12) {
+    if (!matches) {
       expect(result.docPatch).toBeUndefined();
       expect(result.nextState).toBe(state);
       expect(result.logs?.[0]).toContain('same width');
@@ -657,6 +659,41 @@ describe('BLEND joined polyline', () => {
     const after = apply(doc, result);
     expect(result.pushUndo).toBe(true);
     expect(after.entities).toEqual([expect.objectContaining({ type: 'polyline', width: 12 })]);
+  });
+
+  it.each([false, true])('joins the picked ends when the source paths share another endpoint (reverse first: %s)', (reverseFirst) => {
+    const doc = gardenDoc();
+    const shared = { x: 100, y: 0 };
+    const nearOrigin = { x: 0, y: 0 };
+    const last = { x: 100, y: 100 };
+    const style = { color: '#ffffff', colorAci: 255, transparency: 0.5, url: 'https://example.com/path', groupId: 'path' };
+    doc.entities = [
+      { ...base, ...style, id: 'a', type: 'line', p1: reverseFirst ? shared : nearOrigin, p2: reverseFirst ? nearOrigin : shared },
+      { ...base, groupId: 'path', id: 'b', type: 'line', p1: shared, p2: last },
+    ];
+    let state = startCommand('BLEND', doc, new Set()).nextState!;
+    state = handleCommandInput(state, 'JOIN', doc, null, 2).nextState!;
+    state = handleCommandPoint(state, { x: 5, y: 0 }, doc, 2).nextState!;
+    const result = handleCommandPoint(state, { x: 100, y: 10 }, doc, 2);
+    const after = apply(doc, result);
+    expect(result.pushUndo).toBe(true);
+    expect(after.entities).toEqual([expect.objectContaining({ type: 'polyline', closed: false, ...style })]);
+    const path = after.entities[0];
+    if (path.type !== 'polyline') return;
+    expect(path.vertices.slice(0, 2)).toEqual([shared, nearOrigin]);
+    expect(path.vertices.slice(-2)).toEqual([shared, last]);
+  });
+
+  it('can close one open curve by blending its two ends', () => {
+    const doc = gardenDoc();
+    doc.entities = [
+      { ...base, id: 'one', type: 'polyline', width: 5, closed: false, vertices: [{ x: 0, y: 0 }, { x: 50, y: 50 }, { x: 100, y: 0 }] },
+    ];
+    let state = startCommand('BLEND', doc, new Set()).nextState!;
+    state = handleCommandInput(state, 'JOIN', doc, null, 2).nextState!;
+    state = handleCommandPoint(state, { x: 2, y: 2 }, doc, 2).nextState!;
+    const result = handleCommandPoint(state, { x: 98, y: 2 }, doc, 2);
+    expect(apply(doc, result).entities).toEqual([expect.objectContaining({ type: 'polyline', closed: true, width: 5 })]);
   });
 
   it('joins a spline to an arc in one editable polyline and preserves the arc bulge', () => {

@@ -1322,8 +1322,6 @@ function parseEntityRecord(rec: RawEntityBlock, skipPaperSpace = false, ctx?: Pa
       };
 
     case 'LWPOLYLINE': {
-      // Outline written for a Desk2D region: the REGION hatch already carries the loops.
-      if (desk2dXdata(pairs)?.tag === 'REGION_EDGE') return null;
       const flags = Math.round(num(70, 0));
       const closed = (flags & 1) === 1;
       const constWidth = num(43, 0);
@@ -2467,6 +2465,9 @@ function parseEntitySequence(pairs: DxfPair[], opts: EntitySeqOptions = {}): Cad
       }
       continue;
     }
+    // The tagged REGION hatch already carries these companion outlines.
+    // Skip them before reporting unsupported entities.
+    if (type === 'LWPOLYLINE' && desk2dXdata(body)?.tag === 'REGION_EDGE') continue;
     const isPaper = body.some((p) => p.code === 67 && parseInt(p.value, 10) === 1);
     const targetList = isPaper && paperOut ? paperOut : entities;
     const effectiveCtx: ParseEntityCtx | undefined = opts.budget
