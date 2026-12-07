@@ -660,18 +660,24 @@ export function saveBlockEditorSession(
   const existing = doc.blocks[blockName];
   const clonedEntities: CadEntity[] = [];
   const attDefs: BlockAttributeDef[] = [];
+  const fieldEdits = new Map<string, { before: BlockAttributeDef; after: BlockAttributeDef }>();
   for (const entity of editedEntities) {
     const def = editingFields?.get(entity.id);
     if (!def) {
       clonedEntities.push(cloneEntity(entity, false));
     } else if (entity.type === 'text') {
-      attDefs.push({
+      const after = {
         ...def,
         position: pt(entity.position.x - basePoint.x, entity.position.y - basePoint.y),
         height: entity.height,
         rotation: entity.rotation,
         align: entity.align,
-      });
+      };
+      attDefs.push(after);
+      if (def.position.x !== after.position.x || def.position.y !== after.position.y ||
+          def.height !== after.height || (def.rotation ?? 0) !== after.rotation) {
+        fieldEdits.set(def.tag, { before: def, after });
+      }
     }
   }
   const remappedDynParams = existing?.dynamicParams
@@ -739,11 +745,73 @@ export function saveBlockEditorSession(
     }
   }
 
-  return {
+  const savedDoc = {
     ...doc,
     layers: extraLayers.length > 0 ? [...updatedExistingLayers, ...extraLayers] : updatedExistingLayers,
     blocks: mergedBlocks,
     modifiedAt: new Date().toISOString(),
+  };
+  return moveStoredAttributes(savedDoc, blockName, fieldEdits);
+}
+
+/** Imported ATTRIBs can store absolute placement. Carry their offsets from the old field to its new geometry. */
+function moveStoredAttributes(
+  doc: CadDocument,
+  blockName: string,
+  fieldEdits: ReadonlyMap<string, { before: BlockAttributeDef; after: BlockAttributeDef }>,
+): CadDocument {
+  if (fieldEdits.size === 0) return doc;
+  const origin = pt(0, 0);
+  const moveOnInsert = (entity: CadEntity): CadEntity => {
+    if (entity.type !== 'insert' || entity.blockName !== blockName || !entity.attributeOverrides) return entity;
+    const dyn = entity.dynamicValues;
+    const linear = matBlockTransform(
+      origin,
+      entity.rotation + (dyn?.extraRotation ?? 0),
+      entity.scaleX * (dyn?.flipX ? -1 : 1),
+      entity.scaleY * (dyn?.flipY ? -1 : 1),
+      origin,
+    );
+    const transformedAngle = (angle: number): number =>
+      angleBetweenPoints(origin, matApply(linear, pt(Math.cos(angle), Math.sin(angle))));
+    let updated: InsertEntity['attributeOverrides'];
+    for (const [tag, { before, after }] of fieldEdits) {
+      if (!Object.prototype.hasOwnProperty.call(entity.attributeOverrides, tag)) continue;
+      const old = entity.attributeOverrides[tag];
+      const angleBefore = before.rotation ?? 0;
+      const angleAfter = after.rotation ?? 0;
+      const dx = after.position.x - before.position.x;
+      const dy = after.position.y - before.position.y;
+      const patch: typeof old = {};
+      if (old.position && (dx !== 0 || dy !== 0)) {
+        const delta = matApply(linear, pt(dx, dy));
+        patch.position = pt(old.position.x + delta.x, old.position.y + delta.y);
+      }
+      if (old.height !== undefined && before.height > 0 && after.height !== before.height) {
+        patch.height = old.height * (after.height / before.height);
+      }
+      if (old.rotation !== undefined && angleAfter !== angleBefore) {
+        patch.rotation = normalizeAngle(old.rotation + transformedAngle(angleAfter) - transformedAngle(angleBefore));
+      }
+      if (Object.keys(patch).length > 0) {
+        (updated ??= { ...entity.attributeOverrides })[tag] = { ...old, ...patch };
+      }
+    }
+    return updated ? { ...entity, attributeOverrides: updated } : entity;
+  };
+  const blocks = { ...doc.blocks };
+  for (const [name, block] of Object.entries(doc.blocks)) {
+    const entities = block.entities.map(moveOnInsert);
+    if (entities.some((entity, index) => entity !== block.entities[index])) blocks[name] = { ...block, entities };
+  }
+  return {
+    ...doc,
+    blocks,
+    entities: doc.entities.map(moveOnInsert),
+    layouts: doc.layouts.map((layout) => layout.paperEntities
+      ? { ...layout, paperEntities: layout.paperEntities.map(moveOnInsert) }
+      : layout),
+    ...(doc.traces ? { traces: doc.traces.map((trace) => ({ ...trace, entities: trace.entities.map(moveOnInsert) })) } : {}),
   };
 }
 

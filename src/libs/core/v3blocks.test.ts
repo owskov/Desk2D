@@ -316,21 +316,45 @@ describe('Free2dCad v3.0 — Blocks, Attributes, Dynamic Blocks, XREFs & Symbol 
       type: 'insert',
       blockName: 'TITLE',
       position: { x: 500, y: 600 },
-      scaleX: 1,
-      scaleY: 1,
-      rotation: 0,
+      scaleX: 2,
+      scaleY: 3,
+      rotation: Math.PI / 2,
       attributes: { REV: 'A' },
+      attributeOverrides: {
+        REV: { position: { x: 443, y: 616 }, height: 13, rotation: Math.PI / 2 + 0.2, color: '#334455' },
+      },
     };
-    doc.entities = [copy];
+    const olderCopy = { ...copy, id: 'old-title', attributes: undefined, attributeOverrides: undefined };
+    doc.entities = [copy, olderCopy];
+    doc.layouts[0].paperEntities = [{ ...copy, id: 'paper-title' }];
+    doc.blocks.SHEET_FRAME = { name: 'SHEET_FRAME', basePoint: { x: 0, y: 0 }, entities: [{ ...copy, id: 'nested-title' }] };
 
     const session = enterBlockEditorSession(doc, 'TITLE')!;
     const label = session.editingEntities[0] as TextEntity;
     expect(label).toMatchObject({ type: 'text', text: 'REV', position: { x: 110, y: 220 }, visible: true });
     label.position = { x: 120, y: 235 };
+    label.height = 10;
+    label.rotation = Math.PI / 2;
     const saved = saveBlockEditorSession(doc, 'TITLE', session.editingEntities, session.basePoint, undefined, undefined, session.fields);
     expect(saved.blocks.TITLE.entities).toEqual([]);
-    expect(saved.blocks.TITLE.attDefs).toEqual([expect.objectContaining({ ...def, position: { x: 20, y: 35 } })]);
-    expect(saved.entities).toEqual([copy]);
+    expect(saved.blocks.TITLE.attDefs).toEqual([expect.objectContaining({
+      ...def,
+      position: { x: 20, y: 35 },
+      height: 10,
+      rotation: Math.PI / 2,
+    })]);
+    const updated = saved.entities[0] as InsertEntity;
+    const override = updated.attributeOverrides?.REV;
+    expect(updated.attributes).toEqual({ REV: 'A' });
+    expect(override?.position?.x).toBeCloseTo(398);
+    expect(override?.position?.y).toBeCloseTo(636);
+    expect(override?.height).toBe(26);
+    expect(override?.rotation).toBeCloseTo(Math.PI + 0.2);
+    expect(override?.color).toBe('#334455');
+    expect(saved.entities[1]).toBe(olderCopy);
+    expect(saved.layouts[0].paperEntities?.[0]).toMatchObject({ attributes: { REV: 'A' }, attributeOverrides: { REV: override } });
+    expect(saved.blocks.SHEET_FRAME.entities[0]).toMatchObject({ attributes: { REV: 'A' }, attributeOverrides: { REV: override } });
+    expect(doc.entities[0]).toBe(copy);
     expect(doc.blocks.TITLE.attDefs).toEqual([def]);
   });
 

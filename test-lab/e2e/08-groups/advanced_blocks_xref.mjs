@@ -442,8 +442,13 @@ export default {
         assert(await inspector.locator('textarea, input[type="text"], select').count() === 0, 'Properties must not offer text or formatting edits that BSAVE cannot keep');
         assert(await inspector.locator('input[type="number"]').count() === 4, 'Properties must expose position, height, and rotation');
         await capture('bedit-field-properties');
-        await clickWorld(800, 400); // grab the field anchor
-        await clickWorld(450, 185); // place it at an unobstructed point
+        const anchor = await worldToPagePoint(page, 800, 400);
+        const destination = await worldToPagePoint(page, 450, 185);
+        await page.mouse.move(anchor.x, anchor.y);
+        await page.mouse.down();
+        await page.mouse.move(destination.x, destination.y, { steps: 6 });
+        await page.mouse.up();
+        await waitRaf(page);
         const moved = await geometry(field.id);
         assert(Math.abs(moved.position.x - 450) < 5 && Math.abs(moved.position.y - 185) < 5, 'The field grip must follow the mouse');
         await page.keyboard.press('Escape');
@@ -461,6 +466,15 @@ export default {
         assert(doc.blocks.SKRIVEBORD.entities.length === before + 1, `BSAVE must add the line to the block (${before} → ${doc.blocks.SKRIVEBORD.entities.length})`);
         const savedField = doc.blocks.SKRIVEBORD.attDefs.find((a) => a.tag === 'PLADS');
         assert(savedField?.position.x === moved.position.x && savedField.position.y === moved.position.y && savedField.defaultValue === '?', 'BSAVE must store the position on the field definition and keep the default');
+        for (const [index, x] of [0, 2000, 4000].entries()) {
+          const copy = tableAt(doc, x);
+          const position = copy?.attributeOverrides?.PLADS?.position;
+          assert(copy?.attributes?.PLADS === String(index + 1), 'BSAVE must preserve each imported attribute value');
+          assert(position && Math.abs(position.x - x - moved.position.x) < 1e-6 && Math.abs(position.y - moved.position.y) < 1e-6,
+            `BSAVE must move the imported value on table ${index + 1}, got ${JSON.stringify(position)}`);
+        }
+        assert(!tableAt(doc, 6000)?.attributeOverrides?.PLADS?.position, 'The older copy must still inherit its field position');
+        await capture('bsave-field-positions-on-all-copies');
         assert(!doc.blocks.SKRIVEBORD.entities.some((e) => e.type === 'text' && e.text === 'PLADS'), 'The BEDIT label must not become loose text in the definition');
         // BCLOSE with unsaved changes asks in the bar; Discard keeps the block unchanged.
         await escAll();

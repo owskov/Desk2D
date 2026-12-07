@@ -6335,7 +6335,7 @@ export const App: React.FC = () => {
           zoomSignal={zoomSignal}
           onActiveZoomChange={setActivePaneZoom}
           onSaveBedit={handleSaveBedit}
-          beditHasFields={Boolean(currentTab.beditSession?.fields.size)}
+          blockEditorFields={currentTab.beditSession?.fields}
           onCloseBedit={() => handleCloseBedit()}
           beditCloseConfirm={beditCloseConfirm}
           onConfirmCloseBedit={(discard) => {
@@ -6389,7 +6389,10 @@ export const App: React.FC = () => {
               {
                 priorityEntityIds: new Set([entityId]),
                 onOutcome: (applied) => {
-                  if (applied) appendLogs([`Grip edited on ${entityId}.`]);
+                  if (applied) {
+                    const field = currentTab.beditSession?.fields.get(entityId);
+                    appendLogs([field ? `BEDIT: Moved field "${field.tag}".` : `Grip edited on ${entityId}.`]);
+                  }
                 },
               },
             );
