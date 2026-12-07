@@ -1529,25 +1529,58 @@ export async function runCadWorkflowsSuite({ recordHistory = false, releaseCandi
         const centresInHole = filled.filter((e) => !e.clipPolygon && Math.hypot(e.position.x - 200, e.position.y - 150) < 30);
         assert(centresInHole.length === 0, `SuperHatch put ${centresInHole.length} whole item(s) inside the hole`);
 
-        // Canvas fill path: reopen, "Click Areas on Canvas", hover preview, click inside, Enter.
+        // Canvas fill path with a NEW library symbol (not yet a drawing block): reopen, "Click Areas on Canvas",
+        // the ghost items must be visible before the click, click inside the region, Enter.
         await page.keyboard.press('Escape');
         await clickRibbonTool(page, /^SuperHatch$/i);
         await page.waitForSelector('[data-testid="sh-fill-canvas"]', { timeout: 4000 });
+        await page.locator('[data-testid="sh-tab-library"]').click();
+        await page.locator('[data-testid="sh-search"]').fill('column');
+        await waitRaf(page);
+        assert((await page.locator('[data-testid="sh-card"]').count()) >= 1, 'Symbol library search found no column items');
+        await page.locator('[data-testid="sh-card"]').first().click();
         await page.locator('[data-testid="sh-fill-canvas"]').click();
         await page.waitForFunction(() => window.__DESK2D_TEST__.getStateSummary().activeCommand?.name === 'SUPERHATCH' && /Click inside an area/.test(window.__DESK2D_TEST__.getStateSummary().activeCommand?.prompt || ''), null, { timeout: 3000 });
+        const blocksBefore = Object.keys((await getActiveDoc(page)).blocks ?? {}).length;
         const inside = await worldToPagePoint(page, 30, 30);
-        await page.mouse.move(inside.x, inside.y);
+        await page.mouse.move(inside.x - 3, inside.y - 3);
         await waitRaf(page);
+        await page.mouse.move(inside.x, inside.y);
+        await page.waitForTimeout(150); // hover detection is time-throttled
+        await page.mouse.move(inside.x + 1, inside.y + 1);
+        await waitRaf(page);
+        // Ghost pixels well inside the region (away from the dashed outline) = the items themselves.
+        const a = await worldToPagePoint(page, 80, 200);
+        const b = await worldToPagePoint(page, 140, 260);
+        const ghostPixels = await page.evaluate(({ a, b }) => {
+          const ov = document.querySelector('[data-testid="cad-overlay-canvas"]');
+          if (!ov) return 0;
+          const r = ov.getBoundingClientRect();
+          const k = ov.width / r.width;
+          const x0 = Math.round((Math.min(a.x, b.x) - r.left) * k);
+          const y0 = Math.round((Math.min(a.y, b.y) - r.top) * k);
+          const w = Math.max(1, Math.round(Math.abs(b.x - a.x) * k));
+          const h = Math.max(1, Math.round(Math.abs(b.y - a.y) * k));
+          const d = ov.getContext('2d').getImageData(x0, y0, w, h).data;
+          let n = 0;
+          for (let i = 3; i < d.length; i += 4) if (d[i] > 20) n++;
+          return n;
+        }, { a, b });
+        assert(ghostPixels > 20, `No ghost items visible before the click for a new library symbol (${ghostPixels} px)`);
         await page.mouse.click(inside.x, inside.y);
         await waitRaf(page);
         await page.keyboard.press('Enter');
         doc = await getActiveDoc(page);
+        assert(Object.keys(doc.blocks ?? {}).length === blocksBefore + 1, 'The library symbol was not registered as a block on first fill');
         const after = doc.entities.filter((e) => e.type === 'insert').length;
         assert(after > filled.length, 'Canvas fill step did not add items');
         const groups = Object.values(doc.groups ?? {}).filter((g) => /^SUPERHATCH_/.test(g.name));
         assert(groups.length === 2, `Expected 2 SuperHatch groups, got ${groups.length}`);
-        details = { firstFill: filled.length, total: after };
-        return `SUBTRACT verb-first (4 clicks) -> region with hole; SuperHatch library item: ${filled.length} items, 0 whole items in the hole; canvas fill -> ${after} items in 2 groups`;
+        const second = doc.entities.filter((e) => e.type === 'insert' && e.groupId === groups[1].id);
+        const secondInHole = second.filter((e) => !e.clipPolygon && Math.hypot(e.position.x - 200, e.position.y - 150) < 30);
+        assert(second.length > 0 && secondInHole.length === 0, `Canvas fill: ${secondInHole.length} whole item(s) inside the hole`);
+        details = { firstFill: filled.length, total: after, ghostPixels };
+        return `SUBTRACT verb-first (4 clicks) -> region with hole; SuperHatch library item: ${filled.length} items, 0 whole items in the hole; canvas fill with new library symbol (ghost ${ghostPixels} px before click) -> ${after} items in 2 groups, hole empty`;
       });
       assert(guards.telemetry.pageErrors.length === 0 && guards.telemetry.consoleErrors.length === 0, 'Errors in Regions & SuperHatch workflow');
       await context.close();
