@@ -259,3 +259,14 @@ describe('council round 7 — "." also skips shortcuts with inline options', () 
     expect(resolveCommandName('.MYZOOM E', { MYZOOM: 'ZOOM' })).toBeNull();
   });
 });
+
+describe('council round 8 — .pgp files over 500 lines and LISP env keys', () => {
+  it('parsePgp keeps more than 500 entries so the importer can report the limit itself', () => {
+    const text = Array.from({ length: 550 }, (_, i) => `A${i}, *LINE`).join('\n');
+    expect(Object.keys(parsePgp(text).aliases)).toHaveLength(550);
+  });
+  it('a defun c:NAME is stored under C:NAME (the console Run buttons check this key)', () => {
+    const lsp = runAutoLisp('(defun c:nummerer () (princ))', beslag());
+    expect((lsp.env as Map<string, unknown>).has('C:NUMMERER')).toBe(true);
+  });
+});

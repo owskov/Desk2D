@@ -156,7 +156,7 @@ export function buildMacroSnapshot(doc: CadDocument, selectedIds: Iterable<strin
     layers: doc.layers.map((l) => l.name),
     hiddenLayers: doc.layers.filter((l) => l.frozen || l.visible === false).map((l) => l.name),
     entities,
-    selectedIds: doc.entities.filter((e) => sel.has(e.id)).map((e) => e.id),
+    selectedIds: entities.filter((e) => e.selected).map((e) => e.id), // hidden objects are not part of the macro view
   };
 }
 

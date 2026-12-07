@@ -243,6 +243,8 @@ export const ScriptConsolePanel: React.FC<ScriptConsolePanelProps> = (props) => 
   const selCount = useMemo(() => doc.entities.reduce((n, e) => n + (selectedIds.has(e.id) ? 1 : 0), 0), [doc.entities, selectedIds]);
   // Unsaved console code is stored under its first command's name, so two different commands never overwrite each other.
   const startupNameFor = (cmds: string[]) => buf.fileName ?? (cmds[0] ? `${cmds[0].toLowerCase()}.lsp` : 'console.lsp');
+  // Only commands loaded in THIS drawing get a Run button (switching drawing tabs keeps the console open).
+  const loadedNewCommands = newCommands.filter((c) => props.lispEnv.has(`C:${c}`));
   const startupName = startupNameFor(newCommands);
   const isInStartup = (name: string) => startupNames.some((n) => n.toLowerCase() === name.toLowerCase());
   const inStartup = isInStartup(startupName);
@@ -656,10 +658,10 @@ export const ScriptConsolePanel: React.FC<ScriptConsolePanelProps> = (props) => 
             ))}
           </div>
         )}
-        {lang === 'lisp' && newCommands.length > 0 && (
+        {lang === 'lisp' && loadedNewCommands.length > 0 && (
           <div className="script-newcmds">
-            {newCommands.map((c) => (
-              <button key={c} type="button" className="mini-btn accent" data-testid={`script-run-cmd-${c}`} onClick={() => runNewCommand(c)}>
+            {loadedNewCommands.map((c) => (
+              <button key={c} type="button" className="mini-btn accent" data-testid={`script-run-cmd-${c}`} disabled={jsBusy} onClick={() => runNewCommand(c)}>
                 Run {c}
               </button>
             ))}

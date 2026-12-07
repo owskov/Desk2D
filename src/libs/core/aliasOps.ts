@@ -10,6 +10,8 @@ export const USER_ALIASES_STORAGE_KEY = 'desk2d_user_aliases_v1';
 const MAX_ALIASES = 500;
 /** Most shortcuts kept for all drawings (extra ones would be dropped when saved). */
 export const MAX_USER_ALIASES = MAX_ALIASES;
+/** Upper bound for one .pgp file (a real acad.pgp has a few hundred lines). */
+const MAX_PGP_ENTRIES = 10_000;
 const ALIAS_RE = /^[A-Z0-9][A-Z0-9_-]{0,31}$/;
 
 export interface BuiltinAliasRow {
@@ -139,12 +141,12 @@ function defaultStorage(): PreferenceStorageLike | null {
   return null;
 }
 
-function cleanAliasMap(raw: unknown): Record<string, string> {
+function cleanAliasMap(raw: unknown, max = MAX_ALIASES): Record<string, string> {
   const out: Record<string, string> = {};
   if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return out;
   let n = 0;
   for (const [k, v] of Object.entries(raw as Record<string, unknown>)) {
-    if (n >= MAX_ALIASES) break;
+    if (n >= max) break;
     const a = String(k).trim().toUpperCase();
     const t = typeof v === 'string' ? v.trim().toUpperCase() : '';
     if (!ALIAS_RE.test(a) || !t || t.length > 64 || a === '__PROTO__' || a === 'CONSTRUCTOR') continue;
@@ -215,7 +217,11 @@ export function parsePgp(text: string): { aliases: Record<string, string>; skipp
     }
     aliases[a] = m[2].toUpperCase();
   }
-  return { aliases: cleanAliasMap(aliases), skipped };
+  // Not capped at the all-drawings limit here: the importer applies that limit per scope and reports it.
+  const all = Object.keys(aliases).length;
+  const clean = cleanAliasMap(aliases, MAX_PGP_ENTRIES);
+  if (all > MAX_PGP_ENTRIES) skipped += all - MAX_PGP_ENTRIES;
+  return { aliases: clean, skipped };
 }
 
 export function formatPgp(aliases: Record<string, string>): string {
