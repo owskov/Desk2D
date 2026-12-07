@@ -1231,6 +1231,9 @@ export const Ribbon: React.FC<RibbonProps> = React.memo((props) => {
                   {feat('nesting_2d') && (
                     <ToolBtn cmd="NEST" label="2D Nesting" icon="NEST" onClick={() => props.onOpenDialog('nesting')} title={da ? 'Placér emner på plader (NEST)' : '2D True-Shape Sheet Nesting Studio (NEST)'} />
                   )}
+                  {feat('dxf_laser_cleanup') && (
+                    <ToolBtn cmd="LASERCLEAN" label={da ? 'Laserrens' : 'Laser Clean'} icon="LASERCLEAN" title={da ? 'Rens en eller flere DXF-tegninger til laserskæring (LASERCLEAN)' : 'DXF Laser Cleanup — strip title block, text, dimensions, bend lines… from one drawing or a batch of files (LASERCLEAN)'} />
+                  )}
                 </div>
                 {feat('cam_nesting') && (
                   <>
@@ -1247,7 +1250,11 @@ export const Ribbon: React.FC<RibbonProps> = React.memo((props) => {
                 )}
               </div>
               <div className="ribbon-group-title">
-                {feat('cam_nesting') ? (da ? 'CNC, laser og nesting' : 'CNC, Laser & Nesting') : (da ? 'Emner og nesting' : 'Parts & Nesting')}
+                {feat('cam_nesting')
+                  ? (da ? 'CNC, laser og nesting' : 'CNC, Laser & Nesting')
+                  : feat('dxf_laser_cleanup')
+                    ? (da ? 'Emner, laser og nesting' : 'Parts, Laser & Nesting')
+                    : (da ? 'Emner og nesting' : 'Parts & Nesting')}
               </div>
             </div>
             <div className="ribbon-group">

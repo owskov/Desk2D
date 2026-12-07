@@ -5445,6 +5445,137 @@ html, body, #root {
   cursor: pointer;
 }
 
+/* ===== Shared Batch File Studio (src/components/batch/BatchFileStudio.tsx) ===== */
+.bfs-modal {
+  width: min(1480px, 97vw);
+  max-width: 97vw;
+  height: min(920px, 94vh);
+  max-height: 94vh;
+  position: relative;
+  outline: none;
+}
+.bfs-modal.drag-over { border-color: var(--accent); }
+.bfs-modal .mini-btn { flex: 0 0 auto; height: 24px; font-size: 11.5px; white-space: nowrap; }
+.bfs-title { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.bfs-subtitle { font-size: 11.5px; color: var(--text-muted); }
+.bfs-toolbar {
+  display: flex; flex-wrap: wrap; align-items: center; gap: 6px;
+  padding: 8px 14px; border-bottom: 1px solid var(--border);
+}
+.bfs-search {
+  flex: 0 1 240px; min-width: 140px; padding: 4px 8px; font-size: 12px;
+  background: var(--bg-panel-alt); color: var(--text-main);
+  border: 1px solid var(--border); border-radius: 4px;
+}
+.bfs-search:focus-visible, .bfs-note:focus-visible, .bfs-table-wrap:focus-visible { outline: 2px solid var(--focus); outline-offset: -2px; }
+.bfs-chips { display: flex; flex-wrap: wrap; gap: 4px; }
+.bfs-chip {
+  font-size: 11.5px; padding: 3px 8px; border-radius: 12px; cursor: pointer;
+  border: 1px solid var(--border); background: transparent; color: var(--text-dim);
+}
+.bfs-chip.active { background: var(--accent-strong); color: var(--text-on-strong); border-color: var(--accent); }
+.bfs-settings { padding: 8px 14px; border-bottom: 1px solid var(--border); background: var(--bg-panel-alt); max-height: 34vh; overflow: auto; }
+.bfs-banner {
+  display: flex; align-items: center; gap: 8px; padding: 6px 14px; font-size: 12px;
+  border-bottom: 1px solid var(--border);
+}
+.bfs-banner > span { flex: 1; }
+.bfs-banner-info { background: var(--accent-subtle); color: var(--text-main); }
+.bfs-banner-ok { background: var(--green-strong); color: var(--text-on-strong); }
+.bfs-banner-warn { background: var(--amber-strong); color: var(--text-on-strong); }
+.bfs-banner-error { background: var(--red-strong); color: var(--text-on-strong); }
+.bfs-body { flex: 1; min-height: 0; display: grid; grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr); }
+.bfs-list-pane { display: flex; flex-direction: column; min-height: 0; border-right: 1px solid var(--border); }
+.bfs-table-wrap { flex: 1; overflow: auto; min-height: 0; scroll-padding-block-start: 28px; }
+.bfs-table { width: 100%; border-collapse: collapse; font-size: 12px; }
+.bfs-th { position: sticky; top: 0; z-index: 1; background: var(--bg-panel); border-bottom: 1px solid var(--border); text-align: left; padding: 0; white-space: nowrap; }
+.bfs-th-plain { padding: 0 6px; }
+.bfs-sort-btn { width: 100%; text-align: inherit; padding: 5px 6px; border: none; background: transparent; color: var(--text-dim); font-weight: 600; font-size: 11.5px; cursor: pointer; }
+.bfs-row td { padding: 3px 6px; border-bottom: 1px solid var(--border-subtle); vertical-align: middle; }
+.bfs-row { cursor: pointer; }
+.bfs-row:hover { background: var(--bg-hover); }
+.bfs-row.selected { background: var(--bg-active); box-shadow: inset 3px 0 0 var(--accent); }
+.bfs-row.excluded td { opacity: 0.55; }
+.bfs-right { text-align: right; }
+.bfs-center { text-align: center; }
+.bfs-dim { color: var(--text-muted); }
+.bfs-file { max-width: 210px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.bfs-file-name { color: var(--text-main); }
+.bfs-saved { color: var(--green); font-size: 11px; }
+.bfs-unseen { color: var(--accent); margin-left: 4px; font-size: 9px; }
+.bfs-status { display: inline-block; padding: 1px 6px; border-radius: 9px; font-size: 11px; border: 1px solid var(--border); }
+.bfs-status-pill-ready { color: var(--green); border-color: var(--green); }
+.bfs-status-pill-warning { color: var(--amber); border-color: var(--amber); }
+.bfs-status-pill-error { color: var(--red); border-color: var(--red); }
+.bfs-status-pill-queued, .bfs-status-pill-processing { color: var(--text-muted); }
+.bfs-warn-cell { color: var(--amber); max-width: 160px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.bfs-err-text { color: var(--red); }
+.bfs-note { width: 100%; min-width: 120px; padding: 2px 5px; font-size: 12px; background: var(--bg-panel-alt); color: var(--text-main); border: 1px solid var(--border); border-radius: 3px; }
+.bfs-remove { border: none; background: transparent; color: var(--text-muted); cursor: pointer; font-size: 12px; }
+.bfs-remove:hover { color: var(--red); }
+.bfs-list-hint { padding: 4px 10px; font-size: 11px; border-top: 1px solid var(--border-subtle); }
+.bfs-empty { margin: auto; max-width: 420px; text-align: center; padding: 28px; font-size: 12.5px; color: var(--text-dim); display: flex; flex-direction: column; gap: 10px; }
+.bfs-empty-title { font-size: 15px; font-weight: 600; color: var(--text-main); }
+.bfs-empty-actions { display: flex; gap: 6px; justify-content: center; flex-wrap: wrap; }
+.bfs-preview-pane { display: flex; flex-direction: column; min-height: 0; overflow: auto; padding: 8px 10px; gap: 8px; }
+.bfs-preview-bar { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; position: sticky; top: -8px; z-index: 2; background: var(--bg-panel); padding: 4px 0; }
+.bfs-preview-name { flex: 1; min-width: 80px; font-size: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.bfs-seg { display: inline-flex; border: 1px solid var(--border); border-radius: 4px; overflow: hidden; }
+.bfs-seg-btn { border: none; background: transparent; color: var(--text-dim); font-size: 11.5px; padding: 3px 8px; cursor: pointer; }
+.bfs-seg-btn.active { background: var(--accent-strong); color: var(--text-on-strong); }
+.bfs-preview-empty { margin: 40px auto; text-align: center; display: flex; flex-direction: column; gap: 10px; font-size: 12.5px; }
+.bfs-compare-side { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.bfs-fig { margin: 0; display: flex; flex-direction: column; gap: 3px; min-width: 0; }
+.bfs-fig figcaption { font-size: 11px; font-weight: 600; color: var(--text-dim); }
+.bfs-canvas { position: relative; height: clamp(150px, 32vh, 420px); background: var(--bg-canvas); border: 1px solid var(--border); border-radius: 4px; overflow: hidden; }
+.bfs-canvas svg { width: 100%; height: 100%; display: block; }
+.bfs-compare-slider { display: flex; flex-direction: column; gap: 4px; }
+.bfs-slider-stack { height: clamp(190px, 44vh, 560px); }
+.bfs-layer { position: absolute; inset: 0; }
+.bfs-layer-after { background: var(--bg-canvas); }
+.bfs-slider-line { position: absolute; top: 0; bottom: 0; width: 2px; background: var(--accent); pointer-events: none; }
+.bfs-slider-tag { position: absolute; top: 4px; font-size: 10.5px; padding: 1px 5px; border-radius: 3px; background: var(--bg-banner); color: var(--text-dim); }
+.bfs-slider-tag-l { left: 4px; }
+.bfs-slider-tag-r { right: 4px; }
+.bfs-details { font-size: 12px; display: flex; flex-direction: column; gap: 4px; }
+.bfs-warn-list { margin: 0; padding-left: 4px; list-style: none; color: var(--amber); font-size: 12px; }
+.bfs-overrides { font-size: 12px; border: 1px solid var(--border); border-radius: 4px; padding: 4px 8px; }
+.bfs-overrides summary { cursor: pointer; color: var(--text-dim); font-weight: 600; }
+.bfs-override-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(170px, 1fr)); gap: 3px 10px; padding-top: 6px; }
+.bfs-override { display: flex; align-items: center; gap: 5px; }
+.bfs-override.overridden { color: var(--amber); }
+.bfs-footer { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; }
+.bfs-save-opts { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; font-size: 12px; color: var(--text-dim); }
+.bfs-save-opts select, .bfs-suffix { font-size: 12px; padding: 2px 4px; background: var(--bg-panel-alt); color: var(--text-main); border: 1px solid var(--border); border-radius: 3px; }
+.bfs-suffix { width: 80px; }
+.bfs-footer-actions { display: flex; gap: 6px; flex-wrap: wrap; }
+.bfs-drop-overlay { position: absolute; inset: 0; z-index: 5; display: flex; align-items: center; justify-content: center; background: rgba(var(--accent-rgb), 0.12); border: 2px dashed var(--accent); pointer-events: none; }
+.bfs-drop-card { padding: 18px 26px; background: var(--bg-panel); border-radius: 6px; font-weight: 600; }
+@media (max-width: 900px) {
+  .bfs-body { grid-template-columns: 1fr; grid-template-rows: minmax(0, 1fr) auto; }
+  .bfs-list-pane { border-right: none; border-bottom: 1px solid var(--border); }
+}
+
+/* ===== DXF Laser Cleanup (src/components/LaserCleanupDialog.tsx) ===== */
+.laser-settings { display: flex; flex-direction: column; gap: 6px; font-size: 12px; color: var(--text-dim); }
+.laser-settings-row { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; }
+.laser-settings input[type="text"], .laser-settings input[type="number"], .laser-settings select {
+  font-size: 12px; padding: 2px 5px; background: var(--bg-panel); color: var(--text-main);
+  border: 1px solid var(--border); border-radius: 3px;
+}
+.laser-settings input[type="text"] { width: 150px; }
+.laser-settings input.laser-short { width: 64px; }
+.laser-rules { display: flex; flex-wrap: wrap; gap: 4px 12px; align-items: center; }
+.laser-rules-title { font-weight: 600; color: var(--text-main); }
+.laser-rule { display: inline-flex; align-items: center; gap: 4px; }
+.laser-sep { width: 1px; height: 16px; background: var(--border); }
+.laser-details { display: flex; flex-direction: column; gap: 4px; }
+.laser-legend { display: flex; flex-wrap: wrap; gap: 4px 10px; color: var(--text-muted); font-size: 11px; }
+.laser-legend-item { display: inline-flex; align-items: center; gap: 4px; }
+.laser-swatch { width: 10px; height: 3px; border-radius: 1px; display: inline-block; }
+.laser-thumb { display: inline-block; width: 64px; height: 30px; vertical-align: middle; }
+.laser-thumb svg { width: 100%; height: 100%; display: block; }
+.laser-notes { margin: 2px 0 0; padding-left: 0; list-style: none; color: var(--text-muted); font-size: 11.5px; }
 /* ============================================================================
    Properties Panel — Drawing Custom Properties (DWGPROPS / Split Parts)
    ============================================================================ */

@@ -247,6 +247,7 @@ import { V4StudioDialog, type V4StudioTab } from './components/V4Dialogs';
 import { CamStudioDialog } from './components/CamStudioDialog';
 import { V5StudioDialog, type V5StudioTab } from './components/V5Dialogs';
 import { NestingDialog } from './components/NestingDialog';
+import { LaserCleanupDialog } from './components/LaserCleanupDialog';
 import { SplitPartsDialog } from './components/SplitPartsDialog';
 
 interface BeditTabSession {
@@ -565,6 +566,17 @@ function layersViewFlagsDiffer(prevLayers: readonly Layer[], nextLayers: readonl
   return false;
 }
 
+/** Source-unit declarations describe drawing data even when Undo preserves current drafting settings. */
+function restoreSourceUnitDeclaration(settings: DrawingSettings, historical: DrawingSettings): DrawingSettings {
+  const { unsupportedSourceUnits, unsupportedSourceUnitsCode, importUnitsNote } = historical;
+  if (
+    settings.unsupportedSourceUnits === unsupportedSourceUnits &&
+    settings.unsupportedSourceUnitsCode === unsupportedSourceUnitsCode &&
+    settings.importUnitsNote === importUnitsNote
+  ) return settings;
+  return { ...settings, unsupportedSourceUnits, unsupportedSourceUnitsCode, importUnitsNote };
+}
+
 /** Shared Undo transition enforcing BEDIT isolation, active TRACE base protection, and view-only layer flag preservation. */
 function applyUndoOnTab(tab: DocTabState): { tab: DocTabState; outcome: 'ok' | 'empty' | 'blocked_trace' } {
   // Inside BEDIT: undo ONLY inside the block editor stack (never revert back into main model!)
@@ -578,7 +590,7 @@ function applyUndoOnTab(tab: DocTabState): { tab: DocTabState; outcome: 'ok' | '
         doc: {
           ...previous,
           camera: tab.doc.camera,
-          settings: tab.doc.settings,
+          settings: restoreSourceUnitDeclaration(tab.doc.settings, previous.settings),
           activeSpace: tab.doc.activeSpace,
           tiledVports: tab.doc.tiledVports,
         },
@@ -664,7 +676,7 @@ function applyUndoOnTab(tab: DocTabState): { tab: DocTabState; outcome: 'ok' | '
         layers: preserveViewFlags ? preserveViewLayerFlags(previous.layers, tab.doc.layers) : previous.layers,
         activeTraceId: tab.doc.activeTraceId ?? null,
         camera: granular ? tab.doc.camera : previous.camera,
-        settings: nextSettings,
+        settings: restoreSourceUnitDeclaration(nextSettings, previous.settings),
         activeSpace: nextActiveSpace,
         tiledVports: tab.doc.tiledVports,
       },
@@ -1529,7 +1541,7 @@ export const App: React.FC = () => {
           doc: {
             ...next,
             camera: tab.doc.camera,
-            settings: tab.doc.settings,
+            settings: restoreSourceUnitDeclaration(tab.doc.settings, next.settings),
             activeSpace: tab.doc.activeSpace,
             tiledVports: tab.doc.tiledVports,
           },
@@ -1616,7 +1628,7 @@ export const App: React.FC = () => {
           layers: preserveViewFlags ? preserveViewLayerFlags(next.layers, tab.doc.layers) : next.layers,
           activeTraceId: tab.doc.activeTraceId ?? null,
           camera: granularRedo ? tab.doc.camera : next.camera,
-          settings: nextSettings,
+          settings: restoreSourceUnitDeclaration(nextSettings, next.settings),
           activeSpace: nextActiveSpace,
           tiledVports: tab.doc.tiledVports,
         },
@@ -4773,6 +4785,9 @@ export const App: React.FC = () => {
           const text = await file.text();
           opened = deserializeProject(text, file.name.replace(/\.f2d$/i, ''));
         }
+        if (opened.settings.unsupportedSourceUnits) {
+          appendLogs([`Warning: "${file.name}" — ${opened.settings.unsupportedSourceUnits.replace(' Nothing was changed.', '')} Laser Cleanup asks you to resolve the unit declaration.`]);
+        }
         const canvas = canvasRef.current;
         opened.camera = fitCameraForDoc(opened, canvas?.clientWidth || 900, canvas?.clientHeight || 600);
         setTabs((prev) => {
@@ -5436,7 +5451,13 @@ export const App: React.FC = () => {
   // Settings & Layer updaters
   const updateSettings = useCallback(
     (patch: Partial<DrawingSettings>) => {
-      commitDocChange((d) => ({ ...d, settings: { ...d.settings, ...patch } }), false);
+      commitDocChange((d) => {
+        // Units CHANGED by the user (Options / Units dialog): import-time unit provenance no longer applies.
+        if (patch.units === undefined || patch.units === d.settings.units) return { ...d, settings: { ...d.settings, ...patch } };
+        const { unsupportedSourceUnits: _u, unsupportedSourceUnitsCode: _c, importUnitsNote: _n, ...rest } = d.settings;
+        const { unsupportedSourceUnits: _pu, unsupportedSourceUnitsCode: _pc, importUnitsNote: _pn, ...cleanPatch } = patch;
+        return { ...d, settings: { ...rest, ...cleanPatch } };
+      }, false);
     },
     [commitDocChange],
   );
@@ -5941,23 +5962,23 @@ export const App: React.FC = () => {
       className="cad-app"
       data-theme={theme}
       onDragEnter={(e) => {
-        if (dialog === 'nesting' || dialog === 'splitParts' || !hasFileDragPayload(e.dataTransfer)) return;
+        if (dialog === 'nesting' || dialog === 'splitParts' || dialog === 'laserClean' || !hasFileDragPayload(e.dataTransfer)) return;
         e.preventDefault();
         fileDragDepthRef.current += 1;
         setIsFileDragActive(true);
       }}
       onDragOver={(e) => {
-        if (dialog === 'nesting' || dialog === 'splitParts' || !hasFileDragPayload(e.dataTransfer)) return;
+        if (dialog === 'nesting' || dialog === 'splitParts' || dialog === 'laserClean' || !hasFileDragPayload(e.dataTransfer)) return;
         e.preventDefault();
         if (e.dataTransfer) e.dataTransfer.dropEffect = 'copy';
       }}
       onDragLeave={(e) => {
-        if (dialog === 'nesting' || dialog === 'splitParts' || !hasFileDragPayload(e.dataTransfer)) return;
+        if (dialog === 'nesting' || dialog === 'splitParts' || dialog === 'laserClean' || !hasFileDragPayload(e.dataTransfer)) return;
         fileDragDepthRef.current = Math.max(0, fileDragDepthRef.current - 1);
         if (fileDragDepthRef.current === 0) setIsFileDragActive(false);
       }}
       onDrop={(e) => {
-        if (dialog === 'nesting' || dialog === 'splitParts') return;
+        if (dialog === 'nesting' || dialog === 'splitParts' || dialog === 'laserClean') return;
         e.preventDefault();
         fileDragDepthRef.current = 0;
         setIsFileDragActive(false);
@@ -7179,6 +7200,29 @@ export const App: React.FC = () => {
             downloadBlob(new Blob([content], { type: mime }), fileName);
             appendLogs([`Exported "${fileName}".`]);
           }}
+          onClose={() => setDialog(null)}
+        />
+      )}
+      {dialog === 'laserClean' && (
+        <LaserCleanupDialog
+          doc={doc}
+          selectedIds={selectedIds}
+          onApplyDoc={(updater, logMsg) => {
+            commitDocChange(updater, true, {
+              onOutcome: (applied) => {
+                if (applied) {
+                  setSelectedIds(new Set());
+                  appendLogs([logMsg]);
+                  handleZoomExtents();
+                }
+              },
+            });
+          }}
+          onDownload={(blob, fileName) => {
+            downloadBlob(blob, fileName);
+            appendLogs([`Exported "${fileName}".`]);
+          }}
+          onLog={(msg) => appendLogs([msg])}
           onClose={() => setDialog(null)}
         />
       )}

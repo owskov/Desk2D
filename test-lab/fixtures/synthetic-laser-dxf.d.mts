@@ -1,0 +1,21 @@
+export interface SyntheticExpect {
+  closedContours: number;
+  openContours: number;
+  circles: Array<{ c: [number, number]; r: number }>;
+  outline: { w: number; h: number };
+  slot: Array<[number, number, number]>;
+}
+export function buildDxf(spec: {
+  units?: number | null;
+  layers?: Array<{ name: string; color?: number; ltype?: string }>;
+  ltypes?: string[];
+  blocks?: Array<{ name: string; base?: [number, number]; entities: unknown[]; attdefs?: unknown[] }>;
+  entities?: unknown[];
+}): string;
+export function makeSheetMetalDrawing(o?: {
+  w?: number;
+  h?: number;
+  frame?: 'geometry' | 'block' | 'layer' | 'none';
+  openGap?: boolean;
+}): { dxf: string; expect: SyntheticExpect };
+export function makeSyntheticBatch(n?: number): Array<{ name: string; dxf: string; expect: SyntheticExpect }>;

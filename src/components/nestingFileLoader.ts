@@ -1,5 +1,5 @@
 import type { CadDocument, CadUnit } from '@core/index';
-import { decodeDxfBytes, parseDxfWithStats } from '@dxf/index';
+import { decodeDxfBytes, parseDxfWithStats, unsupportedDxfUnitsReason } from '@dxf/index';
 import { parseDwg } from '@dwg/index';
 import {
   deserializeProject,
@@ -65,6 +65,7 @@ export type ParsedNestFileResult =
 export async function parseExternalCadFileForNesting(
   file: File,
   targetUnits: CadUnit,
+  { keepUnsupportedUnitDeclaration = false } = {},
 ): Promise<ParsedNestFileResult> {
   const fileName = file.name || 'part.dxf';
   const lower = fileName.toLowerCase();
@@ -96,9 +97,14 @@ export async function parseExternalCadFileForNesting(
     if (lower.endsWith('.dwg')) {
       const buf = await file.arrayBuffer();
       const res = await parseDwg(buf, fileName);
+      // Declared units Desk2D cannot represent are refused, never silently relabelled.
+      if (res.doc.settings.unsupportedSourceUnits && !keepUnsupportedUnitDeclaration) return { ok: false, fileName, error: res.doc.settings.unsupportedSourceUnits };
       if (res.recoveredWithError) {
         warnings.push(`DWG recovered with warning/error ${res.recoveredWithError}`);
       }
+      // Objects the DWG reader could not convert (ACIS regions/solids, proxies…) — a part may be incomplete.
+      if (res.unknownEntityCount > 0) warnings.push(`${res.unknownEntityCount} DWG object(s) could not be read (e.g. ACIS regions/solids, proxy objects) — check that no contour is missing`);
+      if (res.doc.settings.importUnitsNote && !res.doc.settings.unsupportedSourceUnits) warnings.push(res.doc.settings.importUnitsNote);
       return { ok: true, fileName, doc: res.doc, originalUnits: res.doc.settings.units, warnings };
     }
 
@@ -107,28 +113,38 @@ export async function parseExternalCadFileForNesting(
       const bytes = new Uint8Array(buf);
       if (looksLikeBinaryDwg(bytes)) {
         const res = await parseDwg(buf, fileName);
+        // Declared units Desk2D cannot represent are refused, never silently relabelled.
+        if (res.doc.settings.unsupportedSourceUnits && !keepUnsupportedUnitDeclaration) return { ok: false, fileName, error: res.doc.settings.unsupportedSourceUnits };
         if (res.recoveredWithError) {
           warnings.push(`Binary DWG inside .dxf recovered with error ${res.recoveredWithError}`);
         }
+        // Objects the DWG reader could not convert (ACIS regions/solids, proxies…) — a part may be incomplete.
+        if (res.unknownEntityCount > 0) warnings.push(`${res.unknownEntityCount} DWG object(s) could not be read (e.g. ACIS regions/solids, proxy objects) — check that no contour is missing`);
+        if (res.doc.settings.importUnitsNote && !res.doc.settings.unsupportedSourceUnits) warnings.push(res.doc.settings.importUnitsNote);
         return { ok: true, fileName, doc: res.doc, originalUnits: res.doc.settings.units, warnings };
       }
       const text = decodeDxfBytes(bytes);
+      // Declared units Desk2D cannot represent are refused, never silently relabelled.
+      const badUnits = unsupportedDxfUnitsReason(text);
+      if (badUnits && !keepUnsupportedUnitDeclaration) return { ok: false, fileName, error: badUnits };
       const res = parseDxfWithStats(text, fileName);
+      if (res.doc.settings.unsupportedSourceUnits && !keepUnsupportedUnitDeclaration) return { ok: false, fileName, error: res.doc.settings.unsupportedSourceUnits };
+      if (res.unitsInferred && !res.doc.settings.unsupportedSourceUnits) warnings.push(`units not declared by $INSUNITS — read as ${res.doc.settings.units} from $MEASUREMENT/$LUNITS; check the size before cutting`);
       if (res.skippedCount > 0) {
         warnings.push(`${res.skippedCount} unsupported DXF entity(s) skipped`);
       }
       const explicitUnits = res.hasExplicitUnits;
       const originalUnits: CadUnit = explicitUnits ? res.doc.settings.units : targetUnits;
       const outDoc: CadDocument =
-        explicitUnits || res.doc.settings.units === targetUnits
+        explicitUnits || res.doc.settings.unsupportedSourceUnits || res.doc.settings.units === targetUnits
           ? res.doc
-          : { ...res.doc, settings: { ...res.doc.settings, units: targetUnits } };
+          : { ...res.doc, settings: { ...res.doc.settings, units: targetUnits, importUnitsNote: `The DXF does not declare units — read as ${targetUnits}; check the size before cutting.` } };
       return {
         ok: true,
         fileName,
         doc: outDoc,
         originalUnits,
-        unitAssumed: !explicitUnits,
+        unitAssumed: !explicitUnits && !res.doc.settings.unsupportedSourceUnits,
         warnings,
       };
     }
@@ -138,6 +154,8 @@ export async function parseExternalCadFileForNesting(
       const bytes = new Uint8Array(buf);
       if (looksLikeBinaryDwg(bytes)) {
         const res = await parseDwg(buf, fileName);
+        // Declared units Desk2D cannot represent are refused, never silently relabelled.
+        if (res.doc.settings.unsupportedSourceUnits) return { ok: false, fileName, error: res.doc.settings.unsupportedSourceUnits };
         return { ok: true, fileName, doc: res.doc, originalUnits: res.doc.settings.units, warnings };
       }
       const text = new TextDecoder().decode(bytes);
