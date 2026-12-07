@@ -426,6 +426,66 @@ describe('Power Edit — Ribbon catalog (RAPPORT §3 7.4 / 2.11)', () => {
   });
 });
 
+describe('Power Edit — council round 6 fixes', () => {
+  const rect = (cols: number, extra: Partial<{ sourceIds: string[] }> = {}, x0 = 0) => {
+    const doc = doc0();
+    const meta = { arrayId: 'arr_6', kind: 'rect' as const, rows: 1, cols, rowSpacing: 10, colSpacing: 50, ...extra };
+    for (let i = 0; i < cols; i++) add(doc, { id: `m${i}`, type: 'line', p1: pt(x0 + i * 50, 0), p2: pt(x0 + i * 50 + 10, 10), arrayMeta: meta } as never);
+    return doc;
+  };
+
+  it('ARRAYEDIT never overwrites an edited copy, also with stored source ids; an untouched array updates', () => {
+    const ok = rect(3, { sourceIds: ['m0'] });
+    expect(updateAssociativeArray(ok, 'arr_6', {}).error).toBeUndefined();
+    const edited = rect(3, { sourceIds: ['m0'] });
+    edited.entities[2] = { ...edited.entities[2], color: '#ff0000' } as CadEntity;
+    const out = updateAssociativeArray(edited, 'arr_6', { cols: 4 });
+    expect(out.error).toMatch(/moved or edited/);
+    expect(out.doc).toBe(edited);
+  });
+
+  it('ARRAYEDIT tolerance follows the array size, not the distance from the origin', () => {
+    const far = rect(3, {}, 10_000_000);
+    expect(updateAssociativeArray(far, 'arr_6', {}).error).toBeUndefined();
+    const edited = rect(3, {}, 10_000_000);
+    const l = edited.entities[1] as CadEntity & { p2: { x: number; y: number } };
+    edited.entities[1] = { ...l, p2: pt(l.p2.x + 5, l.p2.y) } as CadEntity;
+    expect(updateAssociativeArray(edited, 'arr_6', {}).error).toMatch(/older version/);
+  });
+
+  it('ARRAYEDIT identifies the originals of an older multi-object array', () => {
+    const doc = doc0();
+    const meta = { arrayId: 'arr_2', kind: 'rect' as const, rows: 1, cols: 3, rowSpacing: 10, colSpacing: 50 };
+    for (let i = 0; i < 3; i++) {
+      add(doc, { id: `a${i}`, type: 'line', p1: pt(i * 50, 0), p2: pt(i * 50 + 10, 0), arrayMeta: meta } as never);
+      add(doc, { id: `b${i}`, type: 'circle', center: pt(i * 50, 20), radius: 3, arrayMeta: meta } as never);
+    }
+    doc.entities.reverse();
+    const out = updateAssociativeArray(doc, 'arr_2', { cols: 4 });
+    expect(out.error).toBeUndefined();
+    expect(out.itemCount).toBe(8);
+    expect([...(out.doc.entities[0].arrayMeta?.sourceIds ?? [])].sort()).toEqual(['a0', 'b0']);
+  });
+
+  it('GOTOURL rejects incomplete web addresses', () => {
+    expect(normalizeHyperlinkUrl('https://').url).toBeNull();
+    expect(normalizeHyperlinkUrl('https://bad host').url).toBeNull();
+    expect(normalizeHyperlinkUrl('mailto:').url).toBeNull();
+    expect(normalizeHyperlinkUrl('example.com').url).toBe('https://example.com');
+  });
+
+  it('NCOPY leaves out xref children whose layer is off in this drawing (a copy would not show)', () => {
+    const doc = doc0();
+    doc.layers.push({ ...doc.layers[0], name: 'HOSTOFF', visible: false });
+    const kid = { ...makeBaseProps(doc), id: 'k', type: 'circle', layer: 'HOSTOFF', center: pt(0, 0), radius: 5 } as CadEntity;
+    const vis = { ...makeBaseProps(doc), id: 'v', type: 'circle', center: pt(20, 0), radius: 5 } as CadEntity;
+    add(doc, { id: 'xr', type: 'xref', name: 'R', fileName: 'r.dxf', position: pt(0, 0), scaleX: 1, scaleY: 1, rotation: 0, opacity: 1, loaded: true, layerOverrides: { HOSTOFF: { visible: true } }, entities: [kid, vis] } as never);
+    const res = startCommand('NCOPY', doc, new Set(['xr']));
+    expect(res.nextState?.ghostEntities?.length).toBe(1);
+    expect(res.logs?.join(' ')).toMatch(/off or frozen in this drawing/);
+  });
+});
+
 describe('Power Edit — council round 5 fixes', () => {
   it('ARRAYEDIT on an older array refuses when a copy was edited (same extents, different geometry)', () => {
     const doc = doc0();
@@ -503,7 +563,7 @@ describe('Power Edit — council round 4 fixes', () => {
     const res = startCommand('NCOPY', doc, new Set(['ins']));
     expect(res.nextState?.mode).toBe('BASE');
     expect(res.nextState?.ghostEntities?.map((e) => e.type)).toEqual(['circle']);
-    expect(res.logs?.join(' ')).toMatch(/1 visible object.*1 hidden object\(s\) \(layer off or frozen\) are left out/);
+    expect(res.logs?.join(' ')).toMatch(/1 visible object.*1 object\(s\) on layers that are off or frozen in this drawing are left out/);
   });
 
   it('SPLINEDIT converts a 48-point spline quickly and exactly (Fit -> CV) without a quadratic check', () => {
@@ -520,16 +580,19 @@ describe('Power Edit — council round 4 fixes', () => {
 });
 
 describe('Power Edit — council round 3 fixes', () => {
-  it('SPLINEDIT refuses Fit points for a rational arc it cannot represent within tolerance (measured densely)', () => {
+  it('SPLINEDIT measures densely: a rational arc and a tight S-curve convert to Fit points only within tolerance', () => {
+    // Round 3: the arc used to pass on a coarse check while drifting 0.145 (> tol 0.141). Round 6: finer
+    // fit-point levels now really reach the tolerance (measured on 256 samples/span), so the shape is kept.
     const w = Math.SQRT1_2;
     const doc = doc0();
     add(doc, { id: 'arc', type: 'spline', mode: 'cv', degree: 2, closed: false, points: [pt(1000, 0), pt(1000, 1000), pt(0, 1000)], knots: [0, 0, 0, 1, 1, 1], weights: [1, w, 1] } as never);
     const conv = convertSplineMode(doc.entities[0] as SplineEntity, 'fit');
-    expect(conv.maxDeviation).toBeGreaterThan(conv.tolerance);
+    expect(conv.maxDeviation).toBeLessThanOrEqual(conv.tolerance);
+    const s = { ...(doc.entities[0] as SplineEntity), degree: 3, points: [pt(0, 0), pt(33, 100), pt(66, -100), pt(100, 0)], knots: [0, 0, 0, 0, 1, 1, 1, 1], weights: undefined };
+    const sc = convertSplineMode(s, 'fit');
+    expect(sc.maxDeviation).toBeLessThanOrEqual(sc.tolerance);
     const st = startCommand('SPLINEDIT', doc, new Set(['arc']));
-    const res = input(st, 'FIT', doc);
-    expect(res.docPatch).toBeUndefined();
-    expect(res.logs?.join(' ')).toMatch(/kept as it is/);
+    expect(input(st, 'FIT', doc).docPatch).toBeDefined();
   });
 
   it('typing W keeps asking for the window corners (single-pick commands too)', () => {

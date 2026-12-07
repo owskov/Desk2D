@@ -166,7 +166,11 @@ export function convertSplineMode(sp: SplineEntity, target: 'fit' | 'cv'): Splin
   const eps = tolerance * 1e-3;
   let best: SplineEntity | null = null;
   let bestDev = Infinity;
-  for (const per of [1, 2, 4, 8, 16, 32]) {
+  // Fit splines lose accuracy at open ends (the end tangent is extrapolated), which shrinks only as O(h²) —
+  // a tight S-curve needs ~128 fit points per span. Finer levels only run when coarser ones fail.
+  const spans = Math.max(1, sp.points.length - (sp.degree ?? 3));
+  for (const per of [1, 2, 4, 8, 16, 32, 64, 128]) {
+    if (per > 32 && spans * per > 20000) break;
     const raw = sampleNurbsCurve(sp.points, sp.degree ?? 3, sp.knots, sp.weights, sp.closed, Math.max(2, per));
     const picked = per === 1 ? raw.filter((_, i) => i % 2 === 0 || i === raw.length - 1) : raw;
     let fitPts = dedupeConsecutive(picked, eps);
@@ -207,10 +211,28 @@ export function normalizeHyperlinkUrl(raw: string): { url: string | null; error?
     if (!SAFE_URL_SCHEMES.has(s)) {
       return { url: null, error: `"${s}" links cannot be opened. Use an https://, http://, mailto: or tel: address.` };
     }
-    return { url: text };
+    return checkParsedUrl(text);
   }
   if (/\s/.test(text)) return { url: null, error: 'A web address cannot contain spaces.' };
-  return { url: `https://${text}` };
+  return checkParsedUrl(`https://${text}`);
+}
+
+/** The address must actually parse: a web link needs a host without spaces, mailto:/tel: need something after the colon. */
+function checkParsedUrl(url: string): { url: string | null; error?: string } {
+  const bad = { url: null, error: `"${url}" is not a complete address. Example: https://example.com` };
+  if (/\s/.test(url)) return { url: null, error: 'A web address cannot contain spaces.' };
+  let parsed: URL;
+  try {
+    parsed = new URL(url);
+  } catch {
+    return bad;
+  }
+  if (parsed.protocol === 'http:' || parsed.protocol === 'https:') {
+    if (!parsed.hostname || !/^\/\//.test(url.slice(parsed.protocol.length))) return bad;
+  } else if (url.slice(parsed.protocol.length).trim().length === 0) {
+    return bad;
+  }
+  return { url };
 }
 
 // ---------------------------------------------------------------------------

@@ -1096,10 +1096,51 @@ export function updateAssociativeArray(
   if (oldMeta.kind === 'path' && !remaining.some((e) => e.id === oldMeta.pathEntityId)) {
     return { doc, itemCount: members.length, error: 'The path curve of this array was erased, so it cannot be rebuilt. Nothing was changed — undo the erase, or use Array again on the objects to make a new array.' };
   }
+  // Member matching: full geometry and properties, tolerance from the array's own size plus a small allowance
+  // for coordinate precision far from the origin (a 5-unit edit at X = 10,000,000 still counts as an edit).
+  const boxes = members.map((e) => entityBBox(e, doc, 0, true));
+  const span = boxes.reduce(
+    (b, x) => ({ minX: Math.min(b.minX, x.minX), minY: Math.min(b.minY, x.minY), maxX: Math.max(b.maxX, x.maxX), maxY: Math.max(b.maxY, x.maxY) }),
+    { minX: Infinity, minY: Infinity, maxX: -Infinity, maxY: -Infinity },
+  );
+  const size = Number.isFinite(span.minX) ? Math.hypot(span.maxX - span.minX, span.maxY - span.minY) : 1;
+  const far = Number.isFinite(span.minX) ? Math.max(Math.abs(span.minX), Math.abs(span.minY), Math.abs(span.maxX), Math.abs(span.maxY)) : 0;
+  const tol = 1e-6 * Math.max(size, 1e-3) + 1e-12 * far;
+  const SKIP = new Set(['id', 'arrayMeta', 'handle', 'groupId']);
+  const same = (a: unknown, b: unknown, depth = 0): boolean => {
+    if (typeof a === 'number' && typeof b === 'number') return Math.abs(a - b) <= tol || (Number.isNaN(a) && Number.isNaN(b));
+    if (a === null || b === null || typeof a !== 'object' || typeof b !== 'object') return a === b;
+    if (depth > 6 || Array.isArray(a) !== Array.isArray(b)) return false;
+    const ka = Object.keys(a).filter((k) => !(depth === 0 && SKIP.has(k)) && (a as Record<string, unknown>)[k] !== undefined);
+    const kb = Object.keys(b).filter((k) => !(depth === 0 && SKIP.has(k)) && (b as Record<string, unknown>)[k] !== undefined);
+    if (ka.length !== kb.length) return false;
+    return ka.every((k) => same((a as Record<string, unknown>)[k], (b as Record<string, unknown>)[k], depth + 1));
+  };
+  // Spatial hash on bbox centres so matching stays near-linear.
+  const cell = Math.max(size * 1e-3, tol * 8, 1e-9);
+  const keyOf = (b: BBox) => [Math.floor((b.minX + b.maxX) / 2 / cell), Math.floor((b.minY + b.maxY) / 2 / cell)];
+  const grid = new Map<string, number[]>();
+  boxes.forEach((b, i) => {
+    const [gx, gy] = keyOf(b);
+    const k = `${gx},${gy}`;
+    (grid.get(k) ?? grid.set(k, []).get(k)!).push(i);
+  });
+  /** Index of an unused member identical to `g`, or -1. */
+  const findMember = (g: CadEntity, used: Set<number> | null): number => {
+    const [gx, gy] = keyOf(entityBBox(g, doc, 0, true));
+    for (let dx = -1; dx <= 1; dx++) {
+      for (let dy = -1; dy <= 1; dy++) {
+        for (const i of grid.get(`${gx + dx},${gy + dy}`) ?? []) {
+          if ((!used || !used.has(i)) && members[i].type === g.type && same(members[i], g)) return i;
+        }
+      }
+    }
+    return -1;
+  };
+
   // Sources are identified by the ids stored when the array was made (draw order can change). Older arrays
-  // without stored ids (single-source arrays from the released app): find the one member whose regenerated
-  // copies land exactly on all the other members; anything else is refused.
-  const legacy = oldMeta.sourceIds ? undefined : inferLegacyArraySource(members);
+  // without stored ids: the sources are the members whose own copies all exist; the full layout is verified below.
+  const legacy = oldMeta.sourceIds ? undefined : inferLegacyArraySources();
   const ids = oldMeta.sourceIds ?? legacy?.ids;
   const byId = new Map(members.map((e) => [e.id, e]));
   if (!ids || ids.length === 0 || !ids.every((id) => byId.has(id))) {
@@ -1110,25 +1151,46 @@ export function updateAssociativeArray(
         ? 'The original object(s) of this array were erased, so it cannot be rebuilt safely. Nothing was changed — undo the erase, or use Array again on the objects to make a new array.'
         : legacy?.ambiguous
           ? 'This array was made by an older version and its layout fits more than one of its objects, so its original cannot be identified. Nothing was changed — use Array again on the objects to make a new array.'
-          : 'This array was made by an older version and its original object can no longer be identified (objects were erased, moved, edited or added), so it cannot be rebuilt safely. Nothing was changed — use Array again on the objects to make a new array.',
+          : 'This array was made by an older version and its original object(s) can no longer be identified (objects were erased, moved, edited or added), so it cannot be rebuilt safely. Nothing was changed — use Array again on the objects to make a new array.',
     };
   }
   const sources = ids.map((id) => byId.get(id)!).map(strip);
   const nSrc = sources.length;
-  // Stored layout must still be complete: an erased (or added) copy would otherwise be silently restored (or deleted).
-  const expected = nSrc + (generate(sources, oldMeta)?.length ?? -1);
-  // (An older array reduced to one object is rebuilt from it, as before.)
-  if ((oldMeta.sourceIds || members.length > 1) && members.length !== expected) {
-    const added = members.length > expected && expected > nSrc;
-    return {
-      doc,
-      itemCount: members.length,
-      error: added
-        ? 'Copies of objects in this array were added (copied or pasted), so it cannot be rebuilt safely. Nothing was changed — erase the extra copies, or use Array again on the objects to make a new array.'
-        : oldMeta.kind === 'path'
-          ? 'This array no longer matches its path (objects were erased or the path curve was changed), so it cannot be rebuilt safely. Nothing was changed — undo that change, or use Array again on the objects to make a new array.'
-          : 'Some objects of this array were erased, so it cannot be rebuilt safely. Nothing was changed — undo the erase, or use Array again on the objects to make a new array.',
-    };
+  // The stored layout must still regenerate EXACTLY the existing copies — an erased, added, moved or edited copy
+  // (or a moved path) would otherwise be silently restored, deleted or overwritten by Update.
+  // (An older array reduced to one object is rebuilt from it, as before: nothing is overwritten.)
+  if (oldMeta.sourceIds || members.length > 1) {
+    const regenerated = generate(sources, oldMeta);
+    const expected = nSrc + (regenerated?.length ?? -1);
+    let problem: 'added' | 'erased' | 'changed' | null = null;
+    if (!regenerated) problem = 'changed';
+    else if (members.length > expected) problem = 'added';
+    else if (members.length < expected) problem = 'erased';
+    else {
+      const used = new Set<number>(ids.map((id) => members.findIndex((e) => e.id === id)));
+      for (const g of regenerated) {
+        const i = findMember(g, used);
+        if (i < 0) {
+          problem = 'changed';
+          break;
+        }
+        used.add(i);
+      }
+    }
+    if (problem) {
+      return {
+        doc,
+        itemCount: members.length,
+        error:
+          problem === 'added'
+            ? 'Copies of objects in this array were added (copied or pasted), so it cannot be rebuilt safely. Nothing was changed — erase the extra copies, or use Array again on the objects to make a new array.'
+            : oldMeta.kind === 'path'
+              ? 'This array no longer matches its path (objects were erased, moved or edited, or the path curve was changed), so it cannot be rebuilt safely. Nothing was changed — undo that change, or use Array again on the objects to make a new array.'
+              : problem === 'erased'
+                ? 'Some objects of this array were erased, so it cannot be rebuilt safely. Nothing was changed — undo the erase, or use Array again on the objects to make a new array.'
+                : 'Some copies in this array were moved or edited, and rebuilding would undo that. Nothing was changed — undo those edits, or use Array again on the objects to make a new array.',
+      };
+    }
   }
   const copies = generate(sources, meta);
   if (!copies) return { doc, itemCount: members.length, error: 'This array cannot be rebuilt. Nothing was changed.' };
@@ -1141,51 +1203,30 @@ export function updateAssociativeArray(
   };
 
   /**
-   * Arrays made before source ids were stored: try each member as the single source. Accept it only if the
-   * stored layout regenerates exactly the other members — full geometry and properties, each matched once — so
-   * a draw-order change cannot pick a copy, and an erased/moved/edited/added member refuses (nothing is ever
-   * overwritten). A lone surviving member is kept as is and the copies are re-created from it. Bounded.
+   * Arrays made before source ids were stored (also multi-object ones): a source is a member whose own
+   * regenerated copies all exist among the members — a copy always has a missing copy past the end of the
+   * layout. The caller then verifies the whole layout one-to-one. A full-circle polar array regenerates itself
+   * from ANY member, so there the first member in draw order is used (nothing is overwritten) when there is
+   * exactly one source per ring; otherwise it is ambiguous. Bounded for big arrays.
    */
-  function inferLegacyArraySource(all: CadEntity[]): { ids?: string[]; ambiguous?: boolean } {
-    if (all.length === 1) return { ids: [all[0].id] };
-    if (all.length > 400) return {};
-    // A full-circle polar array regenerates itself from ANY member, so every fit rebuilds exactly the existing
-    // set (nothing is overwritten): take the first in draw order. Elsewhere two fits are ambiguous → refuse.
+  function inferLegacyArraySources(): { ids?: string[]; ambiguous?: boolean } {
+    if (members.length === 1) return { ids: [members[0].id] };
+    if (members.length > 400) return {};
     const fullCircle = oldMeta.kind === 'polar' && Math.abs(oldMeta.fillAngleDeg ?? 360) >= 359.99;
-    const boxes = all.map((e) => entityBBox(e, doc, 0, true));
-    const ext = boxes.reduce((m, b) => Math.max(m, Math.abs(b.minX), Math.abs(b.minY), Math.abs(b.maxX), Math.abs(b.maxY)), 1);
-    const tol = 1e-6 * ext;
-    const SKIP = new Set(['id', 'arrayMeta', 'handle', 'groupId']);
-    const same = (a: unknown, b: unknown, depth = 0): boolean => {
-      if (typeof a === 'number' && typeof b === 'number') return Math.abs(a - b) <= tol || (Number.isNaN(a) && Number.isNaN(b));
-      if (a === null || b === null || typeof a !== 'object' || typeof b !== 'object') return a === b;
-      if (depth > 6 || Array.isArray(a) !== Array.isArray(b)) return false;
-      const ka = Object.keys(a).filter((k) => !(depth === 0 && SKIP.has(k)) && (a as Record<string, unknown>)[k] !== undefined);
-      const kb = Object.keys(b).filter((k) => !(depth === 0 && SKIP.has(k)) && (b as Record<string, unknown>)[k] !== undefined);
-      if (ka.length !== kb.length) return false;
-      return ka.every((k) => same((a as Record<string, unknown>)[k], (b as Record<string, unknown>)[k], depth + 1));
-    };
-    let found: string | undefined;
-    for (let s = 0; s < all.length; s++) {
-      const gen = generate([strip(all[s])], oldMeta);
-      if (!gen || gen.length !== all.length - 1) continue;
-      const used = new Set<number>([s]);
-      const ok = gen.every((g) => {
-        for (let k = 0; k < all.length; k++) {
-          if (!used.has(k) && all[k].type === g.type && same(all[k], g)) {
-            used.add(k);
-            return true;
-          }
-        }
-        return false;
-      });
-      if (ok) {
-        if (fullCircle) return { ids: [all[s].id] };
-        if (found) return { ambiguous: true };
-        found = all[s].id;
+    const found: string[] = [];
+    let perSource = 0;
+    for (let s = 0; s < members.length; s++) {
+      const gen = generate([strip(members[s])], oldMeta);
+      if (!gen || gen.length === 0) continue;
+      perSource = gen.length + 1;
+      if (gen.every((g) => findMember(g, null) >= 0)) {
+        if (fullCircle && perSource === members.length) return { ids: [members[s].id] };
+        found.push(members[s].id);
       }
     }
-    return found ? { ids: [found] } : {};
+    if (found.length === 0 || perSource === 0) return {};
+    if (found.length * perSource !== members.length) return fullCircle ? { ambiguous: true } : {};
+    return { ids: found };
   }
 }
 
