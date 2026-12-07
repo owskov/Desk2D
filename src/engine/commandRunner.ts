@@ -153,6 +153,21 @@ import {
   tryHandleV5CommandPoint,
   tryStartV5Command,
 } from './v5Commands';
+import {
+  tryComputeSheetPreview,
+  tryHandleSheetCommandInput,
+  tryHandleSheetCommandPoint,
+  tryStartSheetCommand,
+} from './sheetCommands';
+import {
+  isPowerEditSelectState,
+  filterPowerEditSelection,
+  powerEditObjectPick,
+  tryComputePowerEditPreview,
+  tryHandlePowerEditInput,
+  tryHandlePowerEditPoint,
+  tryStartPowerEditCommand,
+} from './powerEditCommands';
 
 export interface CommandOptionChip {
   label: string;
@@ -179,6 +194,8 @@ export interface ActiveCommandState {
   pendingText?: string;
   /** Deferred block definition for live PLACEBLOCK ghost preview (registered atomically on first stamp!) */
   pendingBlockDef?: BlockDefinition;
+  /** Ready-made entities for one-shot PLACEENTS canvas placement (e.g. Sheet Set Index Table). */
+  pendingEntities?: CadEntity[];
   /** Base point for rubber-band / ortho / polar / direct-distance */
   basePoint?: Point2D | null;
   /** Snap metadata captured at command start (for >400 entity coincident/concentric parity) */
@@ -222,6 +239,8 @@ export interface ActiveCommandState {
     savedPrompt: string;
     savedBasePoint: Point2D | null;
   };
+  /** Power Edit: pre-computed result entities that follow the cursor as a ghost (ISOPROJECT / NCOPY). */
+  ghostEntities?: CadEntity[];
 }
 
 /** Clear an active transparent point modifier (M2P / FROM) and restore the command's saved prompt and basePoint. */
@@ -747,6 +766,8 @@ function appendEntityWithInferredConstraints(
 export function isObjectPickStep(state: ActiveCommandState | null): boolean {
   if (!state || state.pointModifier) return false;
   if (state.mode === 'SELECT') return true;
+  const powerPick = powerEditObjectPick(state);
+  if (powerPick !== undefined) return powerPick;
   if (DIRECT_GEOM_CONSTRAINT_NAMES.has(state.name) && state.mode === 'PICK') {
     return true;
   }
@@ -859,8 +880,12 @@ export interface CommandActionResult {
     | 'attributes'
     | 'v4Studio'
     | 'v5Studio'
-    | 'nesting';
+    | 'nesting'
+    | 'splitParts'
+    | 'package';
   zoomAction?: 'extents' | 'all' | { window: [Point2D, Point2D] } | { factor: number };
+  /** Open this (already normalized, safe-scheme) hyperlink in a new browser tab (GOTOURL › Open link). */
+  openUrl?: string;
   exportAction?:
     | 'new'
     | 'dwg'
@@ -1053,6 +1078,10 @@ export function startCommand(
   selectedIds: ReadonlySet<string>,
 ): CommandActionResult {
   const name = cmdName.toUpperCase();
+  const sheetStart = tryStartSheetCommand(name, doc, selectedIds);
+  if (sheetStart) return sheetStart;
+  const powerStart = tryStartPowerEditCommand(name, doc, selectedIds);
+  if (powerStart) return powerStart;
   const v3Start = tryStartV3Command(name, doc, selectedIds);
   if (v3Start) return v3Start;
   const v4Start = tryStartV4Command(name, doc, selectedIds);
@@ -1173,6 +1202,8 @@ export function startCommand(
       return { nextState: null, exportAction: 'batchExportPdf' };
     case 'BATCHEXPORT':
       return { nextState: null, exportAction: 'batchExportCad' };
+    case 'SPLITPARTS':
+      return { nextState: null, openDialog: 'splitParts' };
     case 'RENAMEDWG':
       return { nextState: null, openDialog: 'renameDrawing' };
     case 'DUPLICATETAB':
@@ -2218,6 +2249,8 @@ export function handleCommandPoint(
   pickTol: number,
   pointMeta?: CommandPointMeta,
 ): CommandActionResult {
+  const sheetPt = tryHandleSheetCommandPoint(state, worldPt, doc);
+  if (sheetPt) return sheetPt;
   // Interactive Symbol & Block Canvas Placement (click to stamp, OSNAP + live ghost preview!)
   if (state.name === 'PLACEBLOCK') {
     if (doc.activeSpace !== 'model') {
@@ -2391,6 +2424,13 @@ export function handleCommandPoint(
         `${label}: Applied to ${nextIds.length} object(s) and solved (${outcome.solveResult?.satisfiedCount ?? 0}/${outcome.solveResult?.totalCount ?? 0} satisfied).`,
       ],
     };
+  }
+
+  const powerPt = tryHandlePowerEditPoint(state, worldPt, doc, pickTol);
+  if (powerPt) return powerPt;
+  if (isPowerEditSelectState(state) && state.mode !== 'SELECT') {
+    // Window / Crossing corner clicks after W / C: same as typing the corner in world coordinates.
+    return handleCommandInput(state, `#${worldPt.x},${worldPt.y}`, doc, worldPt, pickTol);
   }
 
   // Verb-noun object selection step for MOVE/COPY/ROTATE/SCALE/MIRROR/ALIGN/JOIN/ARRAY/BLOCK_PICK!
@@ -4674,12 +4714,32 @@ export function handleCommandInput(
   prevSelectionIds?: Set<string>,
   inputMeta?: CommandPointMeta,
 ): CommandActionResult {
-  const v3In = tryHandleV3CommandInput(state, rawInput, doc);
-  if (v3In) return v3In;
-  const v4In = tryHandleV4CommandInput(state, rawInput, doc);
-  if (v4In) return v4In;
-  const v5In = tryHandleV5CommandInput(state, rawInput, doc);
-  if (v5In) return v5In;
+  const res = handleCommandInputInner(state, rawInput, doc, cursorWorld, pickTol, prevSelectionIds, inputMeta);
+  return isPowerEditSelectState(state) ? filterPowerEditSelection(state, res, doc) : res;
+}
+
+function handleCommandInputInner(
+  state: ActiveCommandState,
+  rawInput: string,
+  doc: CadDocument,
+  cursorWorld: Point2D | null,
+  pickTol: number,
+  prevSelectionIds?: Set<string>,
+  inputMeta?: CommandPointMeta,
+): CommandActionResult {
+  const sheetIn = tryHandleSheetCommandInput(state, rawInput, doc);
+  if (sheetIn) return sheetIn;
+  const powerIn = tryHandlePowerEditInput(state, rawInput, doc, cursorWorld, pickTol);
+  if (powerIn) return powerIn;
+  // Power Edit verb-first SELECT steps use the generic Enter / W / C / ALL handling below (never the command's own runner).
+  if (!isPowerEditSelectState(state)) {
+    const v3In = tryHandleV3CommandInput(state, rawInput, doc);
+    if (v3In) return v3In;
+    const v4In = tryHandleV4CommandInput(state, rawInput, doc);
+    if (v4In) return v4In;
+    const v5In = tryHandleV5CommandInput(state, rawInput, doc);
+    if (v5In) return v5In;
+  }
   const trimmed = rawInput.trim();
   const upper = trimmed.toUpperCase();
   const base = () => makeBaseProps(doc);
@@ -6841,7 +6901,12 @@ export function computeCommandPreview(
   /** Zoom of the view the cursor is in (split viewports): pick-box sized previews match the click there */
   viewZoom?: number,
 ): CommandPreview {
-  if (!state || !cursor) return { entities: [], rubberBands: [] };
+  if (!state) return { entities: [], rubberBands: [] };
+  const powerPrev = tryComputePowerEditPreview(state, cursor, doc);
+  if (powerPrev) return powerPrev;
+  if (!cursor) return { entities: [], rubberBands: [] };
+  const sheetPrev = tryComputeSheetPreview(state, cursor);
+  if (sheetPrev) return sheetPrev;
   const v3Prev = tryComputeV3Preview(state, cursor, doc);
   if (v3Prev) return v3Prev;
   const v4Prev = tryComputeV4Preview(state, cursor, doc, viewZoom);

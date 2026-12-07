@@ -2,16 +2,22 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { DEG2RAD, HatchPatternName, RAD2DEG } from '@geom/index';
 import {
   ALL_LINETYPES,
+  AppLanguage,
   CAD_SWATCH_PALETTE,
   CadDocument,
   CadEntity,
   cloneEntity,
+  CUSTOM_PROPERTY_MAX_COUNT,
+  CUSTOM_PROPERTY_MAX_KEY_LEN,
+  CUSTOM_PROPERTY_MAX_VALUE_LEN,
   GDT_SYMBOL_CHAR,
   GdtSymbol,
   getEntityMetrics,
   isEntityLocked,
   LinetypeName,
+  sanitizeCustomProperties,
   STANDARD_LINEWEIGHTS,
+  normalizeHyperlinkUrl,
 } from '@core/index';
 import { evaluateTableFormulas, exportTableToCsv } from '@scripting/index';
 
@@ -80,7 +86,9 @@ const DraftNumberInput: React.FC<{
 interface PropertiesPanelProps {
   doc: CadDocument;
   selectedIds: Set<string>;
+  uiLang?: AppLanguage;
   onUpdateEntities: (updater: (e: CadEntity) => CadEntity) => void;
+  onUpdateCustomProperties?: (next: Record<string, string>) => void;
   onSelectIds: (ids: Set<string>) => void;
   onClose: () => void;
 }
@@ -104,10 +112,43 @@ const HATCH_PATTERNS: HatchPatternName[] = [
 export const PropertiesPanel: React.FC<PropertiesPanelProps> = React.memo(({
   doc,
   selectedIds,
+  uiLang = 'en',
   onUpdateEntities,
+  onUpdateCustomProperties,
   onSelectIds,
   onClose,
 }) => {
+  const da = uiLang === 'da';
+  const [newPropKey, setNewPropKey] = useState('');
+  const [newPropVal, setNewPropVal] = useState('');
+  const [propNotice, setPropNotice] = useState<string | null>(null);
+  const customPropEntries = useMemo(
+    () => Object.entries(doc.customProperties ?? {}),
+    [doc.customProperties],
+  );
+  const tryAddCustomProp = () => {
+    if (!onUpdateCustomProperties) return;
+    const key = newPropKey.trim();
+    if (!key) return;
+    if (key === '__proto__' || key === 'constructor' || key === 'prototype' || key in Object.prototype) {
+      setPropNotice(da ? `Feltnavnet "${key}" er reserveret og kan ikke bruges.` : `Field name "${key}" is reserved and cannot be used.`);
+      return;
+    }
+    const existing = doc.customProperties ?? {};
+    if (!Object.prototype.hasOwnProperty.call(existing, key) && Object.keys(existing).length >= CUSTOM_PROPERTY_MAX_COUNT) {
+      setPropNotice(
+        da
+          ? `Maksimum ${CUSTOM_PROPERTY_MAX_COUNT} brugerdefinerede egenskaber nået.`
+          : `Maximum of ${CUSTOM_PROPERTY_MAX_COUNT} custom properties reached.`,
+      );
+      return;
+    }
+    const next = sanitizeCustomProperties({ ...existing, [key]: newPropVal });
+    onUpdateCustomProperties(next);
+    setNewPropKey('');
+    setNewPropVal('');
+    setPropNotice(null);
+  };
   const selected = useMemo(
     () => (selectedIds.size === 0 ? [] : doc.entities.filter((e) => selectedIds.has(e.id))),
     [doc.entities, selectedIds],
@@ -186,6 +227,114 @@ export const PropertiesPanel: React.FC<PropertiesPanelProps> = React.memo(({
             <div className="prop-kv"><span>Parameters</span><strong>{doc.parameters?.length ?? 0}</strong></div>
             <div className="prop-kv"><span>Units</span><strong>{doc.settings.units}</strong></div>
             <div className="prop-kv"><span>Grid Spacing</span><strong>{doc.settings.gridSpacing}</strong></div>
+
+            <div className="prop-section" style={{ marginTop: 10 }} data-testid="doc-custom-properties">
+              <div className="prop-section-title">
+                {da ? 'Brugerdefinerede egenskaber' : 'Custom Properties'}
+              </div>
+              {customPropEntries.length === 0 ? (
+                <p className="prop-hint" style={{ margin: '4px 0 8px' }}>
+                  {da
+                    ? 'Ingen brugerdefinerede egenskaber endnu. Brug Opdel Emner eller tilføj frie metadatafelter (fx Material, Quantity, PartInfo).'
+                    : 'No custom properties yet. Split Parts or add free metadata fields (e.g. Material, Quantity, PartInfo).'}
+                </p>
+              ) : (
+                <div className="prop-custom-list">
+                  {customPropEntries.map(([k, v]) => {
+                    const lineCount = Math.min(4, Math.max(1, v.split('\n').length));
+                    return (
+                      <div className="prop-custom-row" key={k}>
+                        <span className="prop-custom-key" title={k}>{k}</span>
+                        {onUpdateCustomProperties ? (
+                          <>
+                            <textarea
+                              className="prop-custom-val"
+                              aria-label={`${da ? 'Egenskab' : 'Property'} ${k}`}
+                              rows={lineCount}
+                              maxLength={CUSTOM_PROPERTY_MAX_VALUE_LEN}
+                              defaultValue={v}
+                              key={`${k}:${v}`}
+                              onBlur={(e) => {
+                                const nextVal = e.target.value.replace(/\r\n?/g, '\n');
+                                if (nextVal === v.replace(/\r\n?/g, '\n')) return;
+                                onUpdateCustomProperties(
+                                  sanitizeCustomProperties({ ...(doc.customProperties ?? {}), [k]: nextVal }),
+                                );
+                              }}
+                              onKeyDown={(e) => {
+                                if (e.key === 'Enter' && !e.shiftKey) {
+                                  e.preventDefault();
+                                  (e.currentTarget as HTMLTextAreaElement).blur();
+                                } else if (e.key === 'Escape') {
+                                  e.preventDefault();
+                                  e.stopPropagation();
+                                  (e.currentTarget as HTMLTextAreaElement).value = v;
+                                  (e.currentTarget as HTMLTextAreaElement).blur();
+                                }
+                              }}
+                            />
+                            <button
+                              type="button"
+                              className="prop-custom-del"
+                              title={da ? `Fjern egenskab "${k}"` : `Remove property "${k}"`}
+                              aria-label={da ? `Fjern ${k}` : `Remove ${k}`}
+                              onClick={() => {
+                                const copy = { ...(doc.customProperties ?? {}) };
+                                delete copy[k];
+                                onUpdateCustomProperties(sanitizeCustomProperties(copy));
+                              }}
+                            >
+                              ✕
+                            </button>
+                          </>
+                        ) : (
+                          <strong className="prop-custom-val-ro" title={v}>{v}</strong>
+                        )}
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
+              {onUpdateCustomProperties && (
+                <div className="prop-custom-add">
+                  <input
+                    type="text"
+                    maxLength={CUSTOM_PROPERTY_MAX_KEY_LEN}
+                    placeholder={da ? 'Feltnavn' : 'Field name'}
+                    value={newPropKey}
+                    onChange={(e) => setNewPropKey(e.target.value)}
+                    aria-label={da ? 'Nyt egenskabsnavn' : 'New custom property name'}
+                  />
+                  <input
+                    type="text"
+                    maxLength={CUSTOM_PROPERTY_MAX_VALUE_LEN}
+                    placeholder={da ? 'Værdi' : 'Value'}
+                    value={newPropVal}
+                    onChange={(e) => setNewPropVal(e.target.value)}
+                    aria-label={da ? 'Ny egenskabsværdi' : 'New custom property value'}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter' && newPropKey.trim()) {
+                        tryAddCustomProp();
+                      }
+                    }}
+                  />
+                  <button
+                    type="button"
+                    className="mini-btn"
+                    disabled={!newPropKey.trim()}
+                    onClick={tryAddCustomProp}
+                  >
+                    + {da ? 'Tilføj' : 'Add'}
+                  </button>
+                </div>
+              )}
+              {propNotice && (
+                <p className="prop-hint" role="alert" style={{ color: 'var(--amber)', marginTop: 4 }}>
+                  {propNotice}
+                </p>
+              )}
+            </div>
+
             <p className="prop-hint">
               Click any object or drag a selection box (Left→Right = Blue Window, Right→Left = Green Crossing) to inspect & edit exact geometry.
             </p>
@@ -466,20 +615,24 @@ export const PropertiesPanel: React.FC<PropertiesPanelProps> = React.memo(({
                       value={single.url ?? ''}
                       onChange={(e) => updateSingle((c) => { c.url = e.target.value.trim() || undefined; })}
                     />
-                    {single.url && (
-                      <button
-                        type="button"
-                        className="mini-btn"
-                        style={{ flex: '0 0 auto' }}
-                        onClick={() => {
-                          const safeUrl = /^https?:\/\//i.test(single.url!) ? single.url! : `https://${single.url!}`;
-                          window.open(safeUrl, '_blank', 'noopener,noreferrer');
-                        }}
-                        title="Open Hyperlink"
-                      >
-                        ↗
-                      </button>
-                    )}
+                    {single.url && (() => {
+                      const link = normalizeHyperlinkUrl(single.url);
+                      return (
+                        <button
+                          type="button"
+                          className="mini-btn"
+                          style={{ flex: '0 0 auto' }}
+                          disabled={!link.url}
+                          onClick={() => {
+                            if (link.url) window.open(link.url, '_blank', 'noopener,noreferrer');
+                          }}
+                          title={link.url ? `Open ${link.url} in a new tab` : link.error ?? 'This link cannot be opened'}
+                          aria-label="Open hyperlink"
+                        >
+                          ↗
+                        </button>
+                      );
+                    })()}
                   </div>
                 </div>
               )}
