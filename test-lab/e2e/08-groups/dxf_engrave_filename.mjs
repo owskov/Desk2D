@@ -4,8 +4,12 @@
 // 100+ synthetic DXF files (list, edit text + free-text sub line, sort/search/filter, keyboard browsing,
 // before/after, drag-to-move, template change, Save to ZIP and verification of every written DXF).
 
+import { readFileSync, mkdirSync } from 'node:fs';
+import path from 'node:path';
+
 const PEN = 3;
 const LAYER = 'GRAVUR';
+const PEN_RGB = 0x34c759;
 
 /** Minimal ASCII DXF (mm): a W×H plate drawn as 4 LINEs plus optional circular holes, on layer CUT. */
 function plateDxf(w, h, holes = [], frame = null) {
@@ -86,27 +90,77 @@ function readStoredZip(buf) {
   return out;
 }
 
-/** DXF group pairs → TEXT / LINE / CIRCLE summaries. */
-function dxfEntities(text) {
+/** Return the actual on-disk records, including repeated vertex and XDATA groups. */
+function dxfRecords(text, section) {
   const lines = text.split(/\r?\n/);
   const pairs = [];
   for (let i = 0; i + 1 < lines.length; i += 2) pairs.push([Number(lines[i].trim()), lines[i + 1].trim()]);
   const ents = [];
-  let inEntities = false;
+  let inSection = false;
   let cur = null;
   for (let i = 0; i < pairs.length; i++) {
     const [c, v] = pairs[i];
-    if (c === 2 && v === 'ENTITIES' && pairs[i - 1]?.[1] === 'SECTION') inEntities = true;
-    if (!inEntities) continue;
+    if (c === 2 && v === section && pairs[i - 1]?.[1] === 'SECTION') inSection = true;
+    if (!inSection) continue;
     if (c === 0) {
       if (cur) ents.push(cur);
       if (v === 'ENDSEC') break;
-      cur = { type: v, g: {} };
+      cur = { type: v, g: {}, pairs: [] };
       continue;
     }
-    if (cur && !(c in cur.g)) cur.g[c] = v;
+    if (cur) {
+      cur.pairs.push([c, v]);
+      if (!(c in cur.g)) cur.g[c] = v;
+    }
   }
   return ents;
+}
+
+const dxfEntities = (text) => dxfRecords(text, 'ENTITIES').filter(({ g }) => g[67] !== '1');
+
+async function canvasColourPixels(page, overlay = false) {
+  const testId = overlay ? 'cad-overlay-canvas' : 'cad-scene-canvas';
+  const rgb = overlay ? [56, 189, 248] : [52, 199, 89];
+  return page.getByTestId(testId).evaluate((canvas, [r, g, b]) => {
+    const data = canvas.getContext('2d').getImageData(0, 0, canvas.width, canvas.height).data;
+    let count = 0;
+    for (let i = 0; i < data.length; i += 4) {
+      if (data[i + 3] > 45 && Math.abs(data[i] - r) <= 5 && Math.abs(data[i + 1] - g) <= 5 && Math.abs(data[i + 2] - b) <= 5) count++;
+    }
+    return count;
+  }, rgb);
+}
+
+async function previewPenPixels(page, side) {
+  const screenshot = await page.getByTestId(`eng-preview-${side}`).screenshot({ scale: 'css' });
+  return page.evaluate(async (png) => {
+    const blob = new Blob([Uint8Array.from(atob(png), (ch) => ch.charCodeAt(0))], { type: 'image/png' });
+    const bitmap = await createImageBitmap(blob);
+    const canvas = new OffscreenCanvas(bitmap.width, bitmap.height);
+    const ctx = canvas.getContext('2d');
+    ctx.drawImage(bitmap, 0, 0);
+    const data = ctx.getImageData(0, 0, canvas.width, canvas.height).data;
+    bitmap.close();
+    let count = 0;
+    for (let i = 0; i < data.length; i += 4) {
+      if (data[i + 1] - data[i] > 40 && data[i + 1] - data[i + 2] > 30) count++;
+    }
+    return count;
+  }, screenshot.toString('base64'));
+}
+
+function machiningGeometry(entities) {
+  return entities.filter(({ g }) => g[8] !== LAYER).map(({ type, g }) =>
+    JSON.stringify([type, g[8], ...[10, 20, 11, 21, 40].map((code) => g[code] === undefined ? null : Number(g[code]))]),
+  ).sort();
+}
+
+function segmentClearance(a, b, point) {
+  const dx = b.x - a.x;
+  const dy = b.y - a.y;
+  const lengthSquared = dx * dx + dy * dy;
+  const t = lengthSquared ? Math.max(0, Math.min(1, ((point.x - a.x) * dx + (point.y - a.y) * dy) / lengthSquared)) : 0;
+  return Math.hypot(a.x + t * dx - point.x, a.y + t * dy - point.y);
 }
 
 export default {
@@ -114,9 +168,19 @@ export default {
   title: 'Engrave File Name: open drawing (verb/noun-first, Apply+Undo, canvas place w/ ghost+OSNAP+R+Esc) and 100+ file batch (edit, browse, before/after, drag, Save ZIP + DXF check)',
   commands: ['ENGRAVETEXT'],
   async run(ctx) {
-    const { page, context, guards } = await ctx.openWorkflowPage();
+    const screenshotDir = process.env.ENGRAVE_SCREENSHOTS;
+    const width = Number(process.env.ENGRAVE_VIEWPORT_WIDTH) || 1440;
+    const viewport = { width, height: width === 1280 ? 720 : width === 1920 ? 1080 : 900 };
+    const { page, context, guards } = await ctx.openWorkflowPage({ viewport });
     const { assert, submitCli, recordStep, getActiveDoc, worldToPagePoint, clickRibbonTab, clickRibbonTool, waitRaf } = ctx;
     const studio = '[data-testid="batch-file-studio"][data-operation="engrave"]';
+    const downloads = [];
+    page.on('download', (download) => downloads.push(download));
+    const capture = async (stage) => {
+      if (!screenshotDir) return;
+      mkdirSync(screenshotDir, { recursive: true });
+      await page.screenshot({ path: path.join(screenshotDir, `engrave-${width}-${stage}.png`) });
+    };
     const openStudio = async () => {
       await clickRibbonTab(page, 'Output');
       await clickRibbonTool(page, /^Engrave Name$/i);
@@ -153,6 +217,7 @@ export default {
       await page.keyboard.press('Escape');
       await submitCli(page, 'ZE');
       await waitRaf(page);
+      const cleanScenePixels = await canvasColourPixels(page);
 
       await recordStep('Engrave Name', 'Ribbon > Output > Engrave Name', 'Verb-First (0 selection) → studio, no dead end', async () => {
         await openStudio();
@@ -166,23 +231,32 @@ export default {
         const after = page.locator('[data-testid="eng-preview-after"] [data-testid="eng-preview-text"]');
         assert((await after.count()) === 1, 'After preview must show the engraving');
         assert((await page.locator('[data-testid="eng-preview-before"] [data-testid="eng-preview-text"]').count()) === 0, 'Before preview must not show the engraving');
-        return 'studio opened with the drawing row, fit OK, before/after rendered';
+        assert(await previewPenPixels(page, 'before') === 0, 'Before must display only the unengraved part');
+        const afterPixels = await previewPenPixels(page, 'after');
+        assert(afterPixels > 5, `After must visibly render engraving in the pen colour, got ${afterPixels} pixels`);
+        return `studio opened with the drawing row, fit OK, After shows ${afterPixels} engraving pixels`;
       });
 
       await recordStep('Engrave Name', 'Studio > Apply to Drawing', 'Visible outcome + one Undo', async () => {
+        const sourceName = await page.getByTestId('bfs-row').first().getAttribute('data-file');
         await page.locator('[data-testid="bfs-apply-drawing"]').click();
         await page.waitForFunction(() => !document.querySelector('[data-testid="batch-file-studio"]'), null, { timeout: 4000 });
+        await waitRaf(page);
         const ents = await engraveEnts();
         assert(ents.length === 1 && ents[0].type === 'text', `Expected 1 TEXT on ${LAYER}, got ${ents.length}`);
         const t = ents[0];
         assert(t.colorAci === PEN, `pen ${t.colorAci} ≠ ${PEN}`);
         assert(t.position.x > 0 && t.position.x < 200 && t.position.y > 0 && t.position.y < 100, 'Text must be inside the plate');
         assert(Math.hypot(t.position.x - 100, t.position.y - 50) > 20, 'Text anchor must not be in the hole');
-        assert(/blank|Drawing/i.test(t.text) || t.text.length > 0, 'Text is the file name');
+        assert(t.text === sourceName.replace(/\.[^.]+$/, '').toUpperCase(), `Open drawing should be engraved with its file base name, got ${t.text}`);
+        const scenePixels = await canvasColourPixels(page);
+        assert(scenePixels - cleanScenePixels > 10, `Applied engraving must be visible on canvas, got ${scenePixels - cleanScenePixels} added pen pixels`);
+        await capture('applied');
         await page.keyboard.press('Control+z');
         await waitRaf(page);
         assert((await engraveEnts()).length === 0, 'One Ctrl+Z must remove the whole engraving');
-        return `TEXT "${t.text}" on ${LAYER} pen ${PEN} inside the plate; Ctrl+Z removed it`;
+        assert(await canvasColourPixels(page) === cleanScenePixels, 'Undo must also clear the visible engraving');
+        return `TEXT "${t.text}" on ${LAYER} pen ${PEN} inside the plate, ${scenePixels - cleanScenePixels} visible pen pixels; Ctrl+Z clears it`;
       });
 
       await recordStep('Engrave Name', 'Studio > Place on Canvas', 'Canvas placement: ghost + OSNAP (exact corner) + red spot refused + R + click, then Esc cancels', async () => {
@@ -213,6 +287,9 @@ export default {
         const target = await worldToPagePoint(page, 30, 50);
         await page.mouse.move(target.x, target.y, { steps: 6 });
         await waitRaf(page);
+        const ghostPixels = await canvasColourPixels(page, true);
+        assert(ghostPixels > 10, `Expected visible text ghost before clicking, got ${ghostPixels} ghost pixels`);
+        await capture('canvas-ghost');
         await page.mouse.click(target.x, target.y);
         await waitRaf(page);
         const ents = await engraveEnts();
@@ -361,6 +438,7 @@ export default {
         assert(fitEdited === 'ok' || fitEdited === 'scaled', `edited text must still fit (ok/scaled), got ${fitEdited}`);
         assert((await row.locator('[data-testid="bfs-reset-text"]').count()) === 1, 'reset button for the edited text');
         await row.locator('[data-testid="bfs-note-input"]').fill('rush order');
+        await capture('batch-review');
         return `text overridden to "ORDER 4711" + sub line "S235 4MM" + note; fit=${fitEdited}`;
       });
 
@@ -481,11 +559,11 @@ export default {
       });
 
       await recordStep('Engrave Name', 'Footer > Save (ZIP)', 'Nothing written before Save; DXF verified', async () => {
+        assert(downloads.length === 0, 'Adding, editing and reviewing files must not download outputs');
         const dlPromise = page.waitForEvent('download', { timeout: 30000 });
         await page.locator('[data-testid="bfs-save"]').click();
         const dl = await dlPromise;
         const zipPath = await dl.path();
-        const { readFileSync } = await import('node:fs');
         const zip = readStoredZip(readFileSync(zipPath));
         const names = Object.keys(zip);
         const dxfNames = names.filter((n) => n.endsWith('.dxf'));
@@ -501,11 +579,17 @@ export default {
           assert(/simplex\.shx/i.test(txt), `${n}: engraving style must use simplex.shx`);
           const ents = dxfEntities(txt);
           const texts = ents.filter((e) => e.type === 'TEXT');
-          const cuts = ents.filter((e) => e.g[8] === 'CUT');
+          const layer = dxfRecords(txt, 'TABLES').find(({ type, g }) => type === 'LAYER' && g[2] === LAYER);
           assert(texts.length >= 1 && texts.every((t) => t.g[8] === LAYER && Number(t.g[62]) === PEN), `${n}: TEXT must be on ${LAYER} pen ${PEN}`);
-          assert(cuts.length >= 4 && cuts.every((e) => e.type !== 'TEXT'), `${n}: cutting geometry must stay on CUT`);
-          const src = files.find((f) => n.startsWith(f.name.replace(/\.dxf$/, '')));
+          assert(Number(layer?.g[62]) === PEN, `${n}: layer table must declare the selected ACI colour ${PEN}`);
+          assert(texts.every(({ g }) => g[420] === undefined || Number(g[420]) === PEN_RGB), `${n}: true colour must not override the green pen`);
+          const src = files.find((f) => n === f.name.replace(/\.dxf$/, '_engraved.dxf'));
           const srcEnts = dxfEntities(src.buffer.toString('utf8'));
+          const outputGeometry = machiningGeometry(ents);
+          const sourceGeometry = machiningGeometry(srcEnts);
+          assert(JSON.stringify(outputGeometry) === JSON.stringify(sourceGeometry), `${n}: expected ${sourceGeometry.join(', ')}; wrote ${outputGeometry.join(', ')}`);
+          const originalMarks = srcEnts.filter(({ g }) => g[8] === LAYER && g[40] !== undefined);
+          assert(originalMarks.every(({ type, g }) => ents.some((e) => e.type === type && e.g[8] === LAYER && [10, 20, 40].every((c) => Number(e.g[c]) === Number(g[c])))), `${n}: confirmed marks must stay in the output`);
           const xs = srcEnts.filter((e) => e.type === 'LINE').flatMap((e) => [Number(e.g[10]), Number(e.g[11])]);
           const ys = srcEnts.filter((e) => e.type === 'LINE').flatMap((e) => [Number(e.g[20]), Number(e.g[21])]);
           const W = Math.max(...xs);
@@ -532,6 +616,53 @@ export default {
         return `ZIP with ${dxfNames.length} DXF + CSV/JSON; ${checked} files checked (layer ${LAYER}, pen ${PEN}, inside plate, clear of holes); too-small part reported`;
       });
 
+      await recordStep('Engrave Name', 'Rules & Output > Exploded lines > Save', 'Machine-readable strokes, true clearance and cut geometry preserved', async () => {
+        await page.getByTestId('eng-output').selectOption('polylines');
+        await waitIdle();
+        const download = page.waitForEvent('download', { timeout: 30000 });
+        await page.getByTestId('bfs-save').click();
+        const zip = readStoredZip(readFileSync(await (await download).path()));
+        const names = Object.keys(zip).filter((name) => name.endsWith('.dxf'));
+        assert(names.length === 103, `expected 103 engraved DXFs with strokes, got ${names.length}`);
+        let segmentCount = 0;
+        for (const name of names) {
+          const text = zip[name].toString('utf8');
+          const ents = dxfEntities(text);
+          const layer = dxfRecords(text, 'TABLES').find(({ type, g }) => type === 'LAYER' && g[2] === LAYER);
+          assert(Number(layer?.g[62]) === PEN, `${name}: wrong stroke layer ACI`);
+          assert(!ents.some(({ type }) => type === 'TEXT' || type === 'MTEXT'), `${name}: exploded mode must produce geometry`);
+          const strokes = ents.filter(({ type, g }) => type === 'LWPOLYLINE' && g[8] === LAYER);
+          assert(strokes.length > 0, `${name}: no minted engraving on ${LAYER}`);
+          const source = files.find((f) => name === f.name.replace(/\.dxf$/, '_engraved.dxf'));
+          const originals = dxfEntities(source.buffer.toString('utf8'));
+          assert(JSON.stringify(machiningGeometry(ents)) === JSON.stringify(machiningGeometry(originals)), `${name}: cut geometry changed`);
+          const contour = originals.filter(({ type, g }) => type === 'LINE' && g[8] === 'CUT');
+          const width = Math.max(...contour.map(({ g }) => Number(g[10])));
+          const height = Math.max(...contour.map(({ g }) => Number(g[20])));
+          const holes = originals.filter(({ type }) => type === 'CIRCLE').map(({ g }) => ({ x: Number(g[10]), y: Number(g[20]), r: Number(g[40]) }));
+          for (const { g, pairs } of strokes) {
+            assert(Number(g[62]) === PEN && (g[420] === undefined || Number(g[420]) === PEN_RGB), `${name}: stroke pen/colour mismatch`);
+            assert(Number(g[70]) === 0 && g[1001] === 'DESK2D' && g[1000] === 'ENGRAVING_STROKE', `${name}: expected an open, replaceable engraving stroke`);
+            const vertices = [];
+            for (const [code, value] of pairs) {
+              if (code === 10) vertices.push({ x: Number(value) });
+              if (code === 20) vertices.at(-1).y = Number(value);
+            }
+            assert(vertices.length >= 2 && Number(g[90]) === vertices.length, `${name}: wrong vertex count`);
+            for (let i = 0; i < vertices.length; i++) {
+              const v = vertices[i];
+              assert(v.x >= 1.99 && v.x <= width - 1.99 && v.y >= 1.99 && v.y <= height - 1.99, `${name}: stroke violates edge margin`);
+              if (i === 0) continue;
+              for (const hole of holes) {
+                assert(segmentClearance(vertices[i - 1], v, hole) >= hole.r + 1.98, `${name}: stroke violates hole margin`);
+              }
+              segmentCount++;
+            }
+          }
+        }
+        return `${names.length} DXFs with ${segmentCount} single-line segments, validated against the cut boundaries and hole margins`;
+      });
+
       await recordStep('Engrave Name', 'Drawing row > Place on Canvas (batch kept)', 'Studio parks during canvas placement and comes back', async () => {
         await page.locator(`${studio} [data-testid="bfs-row"]`).first().click({ position: { x: 40, y: 8 } });
         await page.locator('[data-testid="eng-place-canvas"]').click();
@@ -554,6 +685,30 @@ export default {
         await waitRaf(page);
         assert((await engraveEnts()).length === 0, 'one Undo removes the canvas placement');
         return 'Esc closed the saved studio; open drawing only has the canvas placement, Undo removed it';
+      });
+
+      await recordStep('Engrave Name', 'Details > Save anyway for all such files', 'Unreadable objects require confirmation for the current batch', async () => {
+        await openStudio();
+        const lossyFile = (name) => ({
+          name,
+          mimeType: 'application/dxf',
+          buffer: Buffer.from(plateDxf(180, 90).replace('0\nENDSEC\n0\nEOF', '0\nREGION\n8\nCUT\n0\nENDSEC\n0\nEOF')),
+        });
+        const fileInput = page.getByTestId('bfs-file-input');
+        const row = (name) => page.locator(`${studio} [data-testid="bfs-row"][data-file="${name}"]`);
+        const blocked = (name) => row(name).getByTestId('bfs-blocked');
+        await fileInput.setInputFiles(['LOSSY-A.dxf', 'LOSSY-B.dxf'].map(lossyFile));
+        await blocked('LOSSY-A.dxf').waitFor();
+        await blocked('LOSSY-B.dxf').waitFor();
+        await row('LOSSY-A.dxf').click({ position: { x: 65, y: 8 } });
+        await page.getByTestId('eng-lossy-ok-all').click();
+        await blocked('LOSSY-A.dxf').waitFor({ state: 'hidden' });
+        await blocked('LOSSY-B.dxf').waitFor({ state: 'hidden' });
+        await fileInput.setInputFiles(lossyFile('LOSSY-C.dxf'));
+        await blocked('LOSSY-C.dxf').waitFor();
+        await page.keyboard.press('Escape');
+        await page.getByTestId('bfs-confirm-discard').click();
+        return 'Two previously checked files were confirmed together; a later file stayed blocked.';
       });
 
       ctx.assert(guards.telemetry.pageErrors.length === 0 && guards.telemetry.consoleErrors.length === 0, `Console/page errors: ${JSON.stringify([...guards.telemetry.pageErrors, ...guards.telemetry.consoleErrors]).slice(0, 400)}`);

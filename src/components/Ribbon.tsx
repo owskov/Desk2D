@@ -1204,27 +1204,32 @@ export const Ribbon: React.FC<RibbonProps> = React.memo((props) => {
             )}
             <div className="ribbon-group">
               <div className="ribbon-group-body">
-                <ToolBtn cmd="DWGOUT" label="Export DWG" icon="SAVE" large onClick={props.onExportDwg} />
-                <ToolBtn cmd="DXFOUT" label="Export DXF" icon="SAVE" large onClick={props.onExportDxf} />
-                <ToolBtn cmd="SAVE" hintCmd={null} label="Save .f2d" icon="SAVE" large onClick={props.onSaveF2d} title="Save native Desk2D .f2d project" />
-                <ToolBtn cmd="SVGOUT" label="Export SVG" icon="SAVE" large onClick={props.onExportSvg} />
-                <ToolBtn cmd="PNG" hintCmd={null} label="Export PNG" icon="SAVE" large onClick={props.onExportPng} />
+                <div className="ribbon-col">
+                  <ToolBtn cmd="DWGOUT" label="Export DWG" icon="SAVE" onClick={props.onExportDwg} />
+                  <ToolBtn cmd="DXFOUT" label="Export DXF" icon="SAVE" onClick={props.onExportDxf} />
+                  <ToolBtn cmd="SAVE" hintCmd={null} label="Save .f2d" icon="SAVE" onClick={props.onSaveF2d} title="Save native Desk2D .f2d project" />
+                </div>
+                <div className="ribbon-col">
+                  <ToolBtn cmd="SVGOUT" label="Export SVG" icon="SAVE" onClick={props.onExportSvg} />
+                  <ToolBtn cmd="PNG" hintCmd={null} label="Export PNG" icon="SAVE" onClick={props.onExportPng} />
+                </div>
               </div>
               <div className="ribbon-group-title">CAD & Vector Export</div>
             </div>
             <div className="ribbon-group">
               <div className="ribbon-group-body">
-                <ToolBtn
-                  cmd="SPLITPARTS"
-                  label={props.uiLang === 'da' ? 'Opdel Emner' : 'Split Parts'}
-                  icon="SPLITPARTS"
-                  large
-                  onClick={() => props.onOpenDialog('splitParts')}
-                  title="Split multi-part drawing into individual CAD files with material/qty text cleanup & custom properties (SPLITPARTS)"
-                />
-                {feat('nesting_2d') && (
-                  <ToolBtn cmd="NEST" label="2D Nesting" icon="NEST" large onClick={() => props.onOpenDialog('nesting')} title="2D True-Shape Sheet Nesting Studio (NEST)" />
-                )}
+                <div className="ribbon-col">
+                  <ToolBtn
+                    cmd="SPLITPARTS"
+                    label={props.uiLang === 'da' ? 'Opdel Emner' : 'Split Parts'}
+                    icon="SPLITPARTS"
+                    onClick={() => props.onOpenDialog('splitParts')}
+                    title="Split multi-part drawing into individual CAD files with material/qty text cleanup & custom properties (SPLITPARTS)"
+                  />
+                  {feat('nesting_2d') && (
+                    <ToolBtn cmd="NEST" label="2D Nesting" icon="NEST" onClick={() => props.onOpenDialog('nesting')} title="2D True-Shape Sheet Nesting Studio (NEST)" />
+                  )}
+                </div>
                 {feat('cam_nesting') && (
                   <>
                     <div className="ribbon-col">
@@ -1233,17 +1238,17 @@ export const Ribbon: React.FC<RibbonProps> = React.memo((props) => {
                       <ToolBtn cmd="KERFCOMP" label="Kerf Offset" title="CNC step 3 — offset outlines by half the kerf / bit diameter" />
                     </div>
                     <ToolBtn cmd="GCODEOUT" label="CNC / CAM" large onClick={() => props.onOpenDialog('camStudio')} title="CNC step 4 — CNC / CAM Studio: guided workflow, toolpath simulation & G-code export" />
-                    <div className="ribbon-col">
-                      <ToolBtn cmd="CUTLIST" label="Cut List" title="Panel cut list table (holes counted inside their panel)" />
-                    </div>
                   </>
                 )}
-                {feat('dxf_laser_cleanup') && (
-                  <ToolBtn cmd="LASERCLEAN" label="Laser Clean" icon="LASERCLEAN" large title="DXF Laser Cleanup — strip title block, text, dimensions, bend lines… from one drawing or a batch of files (LASERCLEAN)" />
-                )}
-                {feat('dxf_engrave_filename') && (
-                  <ToolBtn cmd="ENGRAVETEXT" label="Engrave Name" icon="TEXT" large title="Engrave the file name / free text inside the part on an engraving layer & pen — open drawing or batch of DXF files (ENGRAVETEXT)" />
-                )}
+                <div className="ribbon-col">
+                  {feat('cam_nesting') && <ToolBtn cmd="CUTLIST" label="Cut List" title="Panel cut list table (holes counted inside their panel)" />}
+                  {feat('dxf_laser_cleanup') && (
+                    <ToolBtn cmd="LASERCLEAN" label="Laser Clean" icon="LASERCLEAN" title="DXF Laser Cleanup — strip title block, text, dimensions, bend lines… from one drawing or a batch of files (LASERCLEAN)" />
+                  )}
+                  {feat('dxf_engrave_filename') && (
+                    <ToolBtn cmd="ENGRAVETEXT" label="Engrave Name" icon="TEXT" title="Engrave the file name / free text inside the part on an engraving layer & pen — open drawing or batch of DXF files (ENGRAVETEXT)" />
+                  )}
+                </div>
               </div>
               <div className="ribbon-group-title">
                 {feat('cam_nesting') && (feat('dxf_laser_cleanup') || feat('dxf_engrave_filename'))
@@ -1257,9 +1262,11 @@ export const Ribbon: React.FC<RibbonProps> = React.memo((props) => {
             </div>
             <div className="ribbon-group">
               <div className="ribbon-group-body">
-                <ToolBtn cmd="PURGE" label="Purge" icon="ERASE" large />
-                <ToolBtn cmd="OVERKILL" label="Overkill" icon="TRIM" large />
-                <ToolBtn cmd="UNITS" label="Units & Scale" large onClick={() => props.onOpenDialog('units')} />
+                <div className="ribbon-col">
+                  <ToolBtn cmd="PURGE" label="Purge" icon="ERASE" />
+                  <ToolBtn cmd="OVERKILL" label="Overkill" icon="TRIM" />
+                  <ToolBtn cmd="UNITS" label="Units & Scale" onClick={() => props.onOpenDialog('units')} />
+                </div>
               </div>
               <div className="ribbon-group-title">Cleanup & Setup</div>
             </div>

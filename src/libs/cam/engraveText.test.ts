@@ -332,7 +332,7 @@ describe('engrave placement inside the contour', () => {
     expect(forced.status).toBe('layer-conflict');
   });
 
-  it('replaces its own exploded engraving after Replace is turned on (no stale proof cache)', () => {
+  it('replaces its own exploded engraving after Replace is turned on', () => {
     const doc = plateDoc(rect(140, 60));
     const off = P({ replaceExisting: false, output: 'polylines' });
     const plan = planEngraving(doc, { fileName: 'DOOD-0.dxf', index: 1 }, off);
@@ -562,9 +562,10 @@ describe('engrave apply + DXF output', () => {
     const doc = plateDoc(rect(160, 60));
     const prof = P({ output: 'polylines' });
     const first = applyEngravePlan(doc, planEngraving(doc, { fileName: 'O-80.dxf', index: 1 }, prof), prof).doc;
-    const oldIds = first.entities.filter((e) => e.layer === 'ENGRAVE').map((e) => e.id);
+    const reopened = parseDxf(writeDxf(first), 'O-80.dxf');
+    const oldIds = reopened.entities.filter((e) => e.type === 'polyline' && e.engravingStroke).map((e) => e.id);
     expect(oldIds.length).toBeGreaterThan(3);
-    const plan2 = planEngraving(first, { fileName: 'O-80.dxf', index: 1 }, prof);
+    const plan2 = planEngraving(reopened, { fileName: 'O-80.dxf', index: 1 }, prof);
     expect(plan2.status).not.toBe('layer-conflict');
     expect([...plan2.removeIds].sort()).toEqual([...oldIds].sort());
   });
@@ -664,10 +665,12 @@ describe('engrave apply + DXF output', () => {
     const prof = P({ output: 'polylines' });
     const doc = plateDoc(rect(200, 100));
     const first = applyEngravePlan(doc, planEngraving(doc, { fileName: 'HH.dxf', index: 1 }, prof), prof).doc;
-    // Remove one stroke of the first old "H": its other two strokes are no longer provably text.
+    // Simulate older input whose remaining first-letter strokes carry no Desk2D metadata.
     const old = first.entities.filter((e) => e.layer === 'ENGRAVE');
     expect(old).toHaveLength(6);
-    first.entities = first.entities.filter((e) => e.id !== old[0].id);
+    first.entities = first.entities.filter((e) => e.id !== old[0].id).map((e) =>
+      e.type === 'polyline' && (e.id === old[1].id || e.id === old[2].id) ? { ...e, engravingStroke: undefined } : e,
+    );
     const plan = planEngraving(first, { fileName: 'HH.dxf', index: 1 }, prof);
     expect(plan.removeIds).toHaveLength(3);
     expect(plan.warnings.join(' ')).toMatch(/look like old engraving/);
@@ -689,6 +692,7 @@ describe('engrave apply + DXF output', () => {
     const first = applyEngravePlan(doc, planEngraving(doc, { fileName: 'O.dxf', index: 1 }, prof), prof).doc;
     const oct = first.entities.filter((e) => e.layer === 'ENGRAVE');
     expect(oct).toHaveLength(1);
+    for (const e of oct) if (e.type === 'polyline') delete e.engravingStroke;
     const plan = planEngraving(first, { fileName: 'O.dxf', index: 1 }, prof);
     expect(plan.status).toBe('layer-conflict');
     expect(plan.removeIds).toHaveLength(0);
@@ -740,9 +744,33 @@ describe('engrave apply + DXF output', () => {
     const doc = plateDoc(rect(200, 100));
     const first = applyEngravePlan(doc, planEngraving(doc, { fileName: 'OO.dxf', index: 1 }, prof), prof).doc;
     expect(first.entities.filter((e) => e.layer === 'ENGRAVE')).toHaveLength(2);
+    for (const e of first.entities) if (e.type === 'polyline') delete e.engravingStroke;
     const plan = planEngraving(first, { fileName: 'OO.dxf', index: 1 }, prof);
     expect(plan.status).toBe('layer-conflict');
     expect(plan.removeIds).toHaveLength(0);
+  });
+
+  it('preserves an untagged O cut-out alongside tagged letters through DXF and replacement', () => {
+    const profile = P({ output: 'polylines' });
+    const doc = plateDoc(rect(200, 100));
+    const input = { fileName: 'HO.dxf', index: 1 };
+    const engraved = applyEngravePlan(doc, planEngraving(doc, input, profile), profile).doc;
+    const ring = engraved.entities.find((e) => e.type === 'polyline' && e.engravingStroke &&
+      e.vertices.length > 4 && e.vertices.at(-1)?.x === e.vertices[0].x && e.vertices.at(-1)?.y === e.vertices[0].y);
+    if (!ring || ring.type !== 'polyline') throw new Error('Expected the O stroke to be a closed ring');
+    delete ring.engravingStroke; // This geometrically identical stroke is a cut-out.
+    const reloaded = parseDxf(writeDxf(engraved), input.fileName);
+    const cutout = reloaded.entities.find((e) => e.type === 'polyline' && e.layer === profile.layer && !e.engravingStroke)!;
+    const blocked = planEngraving(reloaded, input, profile);
+    expect(blocked.status).toBe('layer-conflict');
+    expect(blocked.conflictIds).toEqual([cutout.id]);
+    expect(applyEngravePlan(reloaded, blocked, profile).doc).toBe(reloaded);
+    // If the operator identifies the ring as a mark, it still stays; only tagged strokes are replaced.
+    const confirmed = planEngraving(reloaded, { ...input, marksOk: { layer: profile.layer, ids: [cutout.id] } }, profile);
+    expect(confirmed.fits).toBe(true);
+    expect(confirmed.removeIds).toHaveLength(3);
+    const output = applyEngravePlan(reloaded, confirmed, profile).doc;
+    expect(output.entities).toContain(cutout);
   });
 
   it('blocks when a block in the part has its hole on the engraving layer', () => {

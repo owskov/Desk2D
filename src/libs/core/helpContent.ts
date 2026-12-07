@@ -500,6 +500,7 @@ export const HELP_ARTICLES: readonly HelpArticle[] = [
     tips: [
       'Text that does not fit at the minimum height, or that has no closed contour, is marked "To check" and is not saved until you move it or change the settings.',
       'Choose "Exploded lines" when the laser/CAM software does not read TEXT entities. TEXT uses the matching SHX single-line font (simplex.shx, romans.shx …).',
+      'Replace old engraving removes text and identified Desk2D engraving strokes in the part. Untagged lines and polylines are kept, including strokes from older exports.',
       'The engraving layer is kept separate from the cutting layer, so the machine can map it to a marking pen. If a drawing already has its cut contour on that layer, the row is blocked until you pick another layer.',
       'The built-in single-line fonts are capitals only, so the text is shown and written in capitals. Characters the font cannot draw block the row until the text is edited.',
     ],

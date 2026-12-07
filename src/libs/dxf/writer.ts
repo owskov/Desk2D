@@ -884,6 +884,7 @@ function writeEntity(
           b.pair(42, v.bulge);
         }
       }
+      if (e.engravingStroke) emitDesk2dXdata(b, 'ENGRAVING_STROKE');
       break;
 
     case 'circle':

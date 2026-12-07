@@ -108,7 +108,7 @@ const REV_KEY = '_rev';
 
 /** Reader warnings meaning the saved file would lack objects of the original. */
 function lossyWarning(warnings: readonly string[]): string | null {
-  return warnings.find((w) => /skipped|recovered with/i.test(w)) ?? null;
+  return warnings.find((w) => /skipped|recovered with|could not be read/i.test(w)) ?? null;
 }
 
 interface ManualField {
@@ -372,8 +372,7 @@ export function EngraveDialog(props: EngraveDialogProps): React.ReactElement {
   const fileRowsRef = useRef(0);
   // Parsed batch files live in a module cache while the studio is mounted; drop them when it unmounts.
   useEffect(() => () => docCache.clear(), []);
-  /** "Save anyway without them" for every lossy file of this session (the batch-wide form of the row button). */
-  const [lossyOkAll, setLossyOkAll] = useState(false);
+  const [confirmedLossyIds, setConfirmedLossyIds] = useState<ReadonlySet<string>>(() => new Set());
   const [lastFocusedTemplate, setLastFocusedTemplate] = useState<'template' | 'subTemplate'>('template');
 
   const setProfile = (patch: Partial<EngraveProfile>) => {
@@ -402,7 +401,7 @@ export function EngraveDialog(props: EngraveDialogProps): React.ReactElement {
       const st = item.result?.plan.status;
       // Only the file reader's own warnings mean lost objects (never the placement warnings).
       const lossy = item.source.kind === 'custom' ? null : lossyWarning(docCache.get(item.id)?.warnings ?? []);
-      if (lossy && item.result && !item.fields?.[LOSSY_OK_KEY] && !lossyOkAll) return 'objects could not be read and would be missing — confirm in the details';
+      if (lossy && item.result && !item.fields?.[LOSSY_OK_KEY] && !confirmedLossyIds.has(item.id)) return 'objects could not be read and would be missing — confirm in the details';
       if (!st || item.result?.plan.fits) return null;
       switch (st) {
         case 'no-contour':
@@ -636,7 +635,7 @@ export function EngraveDialog(props: EngraveDialogProps): React.ReactElement {
             <option value="polylines">Exploded lines (no TEXT, exact margins)</option>
           </select>
         </label>
-        <label title="Remove what is already on the engraving layer, so running twice does not double the text">
+        <label title="Replaces text and strokes created by Engrave Name in this part. Unmarked strokes are kept.">
           <input type="checkbox" data-testid="eng-replace" checked={profile.replaceExisting} onChange={(e) => setProfile({ replaceExisting: e.target.checked })} /> Replace old engraving
         </label>
         <label title="Layers (comma separated) whose closed shapes are only reference frames, never cut-outs — the text may sit inside them in every file">
@@ -767,6 +766,7 @@ export function EngraveDialog(props: EngraveDialogProps): React.ReactElement {
     defaultSuffix: '_engraved',
     // Only what changes the result re-processes the batch (not the preset name).
     configKey: JSON.stringify({ ...profile, name: '' }),
+    outputKey: JSON.stringify([...confirmedLossyIds]),
     // The open drawing is changed in place (Apply to Drawing / Place on Canvas), never written by batch Save.
     saveCustomSources: false,
     process: async (item) => {
@@ -958,8 +958,8 @@ export function EngraveDialog(props: EngraveDialogProps): React.ReactElement {
           {lossy && (
             <div className="bfs-err-text eng-lossy" data-testid="eng-lossy">
               {lossy} — those objects cannot be written back and would be MISSING from the saved file.{' '}
-              {item.fields?.[LOSSY_OK_KEY] || lossyOkAll ? (
-                <span>Confirmed: saved without them{lossyOkAll ? ' (all files)' : ''}.</span>
+              {item.fields?.[LOSSY_OK_KEY] || confirmedLossyIds.has(item.id) ? (
+                <span>Confirmed: Save will omit these unreadable objects.</span>
               ) : (
                 <>
                   <button type="button" className="mini-btn" data-testid="eng-lossy-ok" onClick={() => api.setFields({ [LOSSY_OK_KEY]: '1' })}>
@@ -969,8 +969,11 @@ export function EngraveDialog(props: EngraveDialogProps): React.ReactElement {
                     type="button"
                     className="mini-btn"
                     data-testid="eng-lossy-ok-all"
-                    title="Every file in this list whose objects could not all be read is saved without them"
-                    onClick={() => setLossyOkAll(true)}
+                    title="Confirm saving without unreadable objects for the files already checked"
+                    onClick={() => {
+                      const ids = [...docCache].filter(([, entry]) => lossyWarning(entry.warnings)).map(([id]) => id);
+                      setConfirmedLossyIds((previous) => new Set([...previous, ...ids]));
+                    }}
                   >
                     …for all such files
                   </button>

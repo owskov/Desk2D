@@ -1360,7 +1360,8 @@ function parseEntityRecord(rec: RawEntityBlock, skipPaperSpace = false, ctx?: Pa
 
     case 'LWPOLYLINE': {
       // Outline written for a Desk2D region: the REGION hatch already carries the loops.
-      if (desk2dXdata(pairs)?.tag === 'REGION_EDGE') return null;
+      const tag = desk2dXdata(pairs)?.tag;
+      if (tag === 'REGION_EDGE') return null;
       const flags = Math.round(num(70, 0));
       const closed = (flags & 1) === 1;
       const constWidth = num(43, 0);
@@ -1385,7 +1386,7 @@ function parseEntityRecord(rec: RawEntityBlock, skipPaperSpace = false, ctx?: Pa
       if (vertices.length < 2) return null;
       const rawWidth = constWidth > 0 ? constWidth : vertWidth;
       const width = rawWidth > 0 ? rawWidth : undefined;
-      return { ...base, type: 'polyline', vertices, closed, width };
+      return { ...base, type: 'polyline', vertices, closed, width, ...(tag === 'ENGRAVING_STROKE' ? { engravingStroke: true as const } : {}) };
     }
 
     case 'CIRCLE': {
@@ -2437,6 +2438,7 @@ function parseEntitySequence(pairs: DxfPair[], opts: EntitySeqOptions = {}): Cad
           vertices,
           closed,
           ...(width ? { width } : {}),
+          ...(desk2dXdata(polyPairs)?.tag === 'ENGRAVING_STROKE' ? { engravingStroke: true as const } : {}),
         };
         if (isPaper && paperOut) paperOut.push(plEnt);
         else entities.push(plEnt);
