@@ -1,0 +1,247 @@
+/**
+ * Regression tests for the internal review of preview group `advanced_annotate_gdt`
+ * (Tables, GD&T, Fields & Styles). Each block names the review item it covers.
+ */
+import { describe, expect, it } from 'vitest';
+import {
+  arctextGlyphs,
+  CadDocument,
+  CadEntity,
+  createBlankDocument,
+  entityDistanceToPoint,
+  resolveDimensionCollisions,
+  spellCheckDocument,
+} from '@core/index';
+import { computeCommandPreview, handleCommandInput, handleCommandPoint, startCommand } from './commandRunner';
+import { annotationLayerFor, createPlaceEntitiesCommandState } from './annotatePlacement';
+
+const base = { color: 'BYLAYER', linetype: 'BYLAYER' as const, lineweight: -1, ltscale: 1, visible: true };
+
+/** Synthetic flange plate like the review fixture: 160×80 plate, holes, dims below and left. */
+function flangeDoc(): CadDocument {
+  const doc = createBlankDocument();
+  doc.layers.push(
+    { name: 'KONTUR', color: '#ffffff', linetype: 'CONTINUOUS', lineweight: 0.5, visible: true, frozen: false, locked: false, printable: true },
+    { name: 'MAAL', color: '#00ff00', linetype: 'CONTINUOUS', lineweight: 0.25, visible: true, frozen: false, locked: false, printable: true },
+  );
+  const ents: CadEntity[] = [
+    { ...base, id: 'l1', layer: 'KONTUR', type: 'line', p1: { x: 0, y: 0 }, p2: { x: 160, y: 0 } },
+    { ...base, id: 'l2', layer: 'KONTUR', type: 'line', p1: { x: 0, y: 0 }, p2: { x: 0, y: 80 } },
+    { ...base, id: 'c1', layer: 'KONTUR', type: 'circle', center: { x: 20, y: 20 }, radius: 5 },
+    { ...base, id: 'c2', layer: 'KONTUR', type: 'circle', center: { x: 140, y: 20 }, radius: 5 },
+    { ...base, id: 'c3', layer: 'KONTUR', type: 'circle', center: { x: 80, y: 40 }, radius: 20 },
+    // Two horizontal dims below the plate, labels overlapping
+    { ...base, id: 'd160', layer: 'MAAL', type: 'dimension', dimType: 'linear', linearDir: 'horizontal', p1: { x: 0, y: 0 }, p2: { x: 160, y: 0 }, textPos: { x: 80, y: -12 } },
+    { ...base, id: 'd120', layer: 'MAAL', type: 'dimension', dimType: 'linear', linearDir: 'horizontal', p1: { x: 20, y: 20 }, p2: { x: 140, y: 20 }, textPos: { x: 80, y: -13 } },
+    // Two vertical dims left of the plate, labels overlapping
+    { ...base, id: 'd80', layer: 'MAAL', type: 'dimension', dimType: 'linear', linearDir: 'vertical', p1: { x: 0, y: 0 }, p2: { x: 0, y: 80 }, textPos: { x: -15, y: 40 } },
+    { ...base, id: 'd50', layer: 'MAAL', type: 'dimension', dimType: 'linear', linearDir: 'vertical', p1: { x: 20, y: 20 }, p2: { x: 20, y: 70 }, textPos: { x: -16, y: 42 } },
+  ];
+  doc.entities.push(...ents);
+  return doc;
+}
+
+function apply(doc: CadDocument, res: { docPatch?: (d: CadDocument) => CadDocument }): CadDocument {
+  return res.docPatch ? res.docPatch(doc) : doc;
+}
+
+describe('advanced_annotate_gdt review fixes', () => {
+  it('2.9 DIMAUTOSPACE moves crowded labels outward, never into the part', () => {
+    const doc = flangeDoc();
+    const res = resolveDimensionCollisions(doc);
+    expect(res.adjustedCount).toBeGreaterThan(0);
+    const d120 = res.doc.entities.find((e) => e.id === 'd120');
+    const d50 = res.doc.entities.find((e) => e.id === 'd50');
+    expect(d120?.type === 'dimension' && d120.textPos.y).toBeLessThan(-13); // further below
+    expect(d50?.type === 'dimension' && d50.textPos.x).toBeLessThan(-16); // further left, not into the plate (x ≥ 0)
+    const started = startCommand('DIMAUTOSPACE', doc, new Set());
+    expect(started.selection && [...started.selection]).toEqual(expect.arrayContaining(['d120', 'd50']));
+  });
+
+  it('2.10 ARCTEXT uses normal letter spacing (centred) instead of spreading over the whole arc', () => {
+    const arc = { center: { x: 0, y: 0 }, radius: 220, startAngle: Math.PI / 4, endAngle: (3 * Math.PI) / 4, text: 'PUMP SIDE', height: 3.5, side: 'convex' as const, offsetFromArc: 1 };
+    const fit = arctextGlyphs(arc);
+    const centred = arctextGlyphs({ ...arc, align: 'center' });
+    const span = (g: typeof fit) => Math.hypot(g[0].pos.x - g[g.length - 1].pos.x, g[0].pos.y - g[g.length - 1].pos.y);
+    expect(span(centred)).toBeLessThan(span(fit) / 4);
+    expect(span(centred)).toBeGreaterThan(3.5 * 0.85 * 6); // about 8 letter advances
+    // Text longer than the arc falls back to fit
+    expect(arctextGlyphs({ ...arc, radius: 5, align: 'center' })).toHaveLength(8);
+  });
+
+  it('2.11 SPELL suggests EDGES for EGDES, accepts Danish compounds, ignores P-1 and fields', () => {
+    const doc = createBlankDocument();
+    const t = (id: string, text: string, extra: Partial<CadEntity> = {}): CadEntity =>
+      ({ ...base, id, layer: '0', type: 'text', position: { x: 0, y: 0 }, text, height: 3.5, rotation: 0, align: 'left', ...extra }) as CadEntity;
+    doc.entities.push(
+      t('n', 'NOTE: CHAMFER ALL EGDES'),
+      t('title', 'FLANGEPLADE'),
+      t('p1', 'P-1'),
+      t('f', 'advanced_annotate_gdt_flangeplade.dxf', { fieldExpr: '%<\\AcVar Filename>%' } as Partial<CadEntity>),
+    );
+    const issues = spellCheckDocument(doc);
+    expect(issues.map((i) => i.word)).toEqual(['EGDES']);
+    expect(issues[0].suggestions[0]).toBe('EDGES');
+    expect(issues[0].suggestions.length).toBeLessThanOrEqual(6);
+  });
+
+  it('2.3 / §4 DIMBREAK breaks the dimension whose line was clicked, not a neighbour via its extension line', () => {
+    const doc = flangeDoc();
+    // d120 extension line at x=20 runs from y≈20 down to y=-13; d160 line at y=-12. Click on d160's line next to x=20.
+    const st = startCommand('DIMBREAK', doc, new Set()).nextState!;
+    const res = handleCommandPoint(st, { x: 20.2, y: -12 }, doc, 1);
+    const after = apply(doc, res);
+    const d160 = after.entities.find((e) => e.id === 'd160');
+    const d120 = after.entities.find((e) => e.id === 'd120');
+    expect(d160?.type === 'dimension' && d160.breaks?.length).toBe(1);
+    expect(d120?.type === 'dimension' && d120.breaks).toBeUndefined();
+  });
+
+  it('§4 a dimension label is clickable anywhere on its text at any zoom', () => {
+    const doc = createBlankDocument();
+    const dia: CadEntity = { ...base, id: 'dd', layer: '0', type: 'dimension', dimType: 'diameter', p1: { x: 80, y: 40 }, p2: { x: 100, y: 40 }, textPos: { x: 130, y: 60 } } as CadEntity;
+    doc.entities.push(dia);
+    const th = doc.dimStyle.textHeight;
+    // A point on the label but away from its centre point and from the drawn line
+    const d = entityDistanceToPoint(dia, { x: 130 + th * 0.9, y: 60 + th * 0.3 }, doc);
+    expect(d).toBe(0);
+  });
+
+  it('§7.1 verb-first: the seven commands ask for objects instead of stopping', () => {
+    const doc = flangeDoc();
+    for (const cmd of ['DIMSPACE', 'QDIM', 'DIMINSPECT', 'MLEADERALIGN', 'TCOUNT', 'STROKEFONT']) {
+      const res = startCommand(cmd, doc, new Set());
+      expect(res.nextState?.name, cmd).toBe(cmd);
+      expect(res.nextState?.mode, cmd).toBe('SELECT');
+    }
+    const arc = startCommand('ARCTEXT', doc, new Set());
+    expect(arc.nextState?.name).toBe('ARCTEXT');
+    expect(arc.nextState?.entityIds).toEqual([]);
+  });
+
+  it('§7.1 DIMSPACE: pick on canvas, Enter, dimensions get spaced', () => {
+    const doc = flangeDoc();
+    let st = startCommand('DIMSPACE', doc, new Set()).nextState!;
+    st = handleCommandPoint(st, { x: 10, y: -12 }, doc, 0.3).nextState!; // d160 dim line (outside d120's span)
+    st = handleCommandPoint(st, { x: 130, y: -13 }, doc, 0.3).nextState!; // d120 dim line
+    expect(st.entityIds?.length).toBe(2);
+    const done = handleCommandInput(st, '', doc, null, 1);
+    expect(done.docPatch).toBeTruthy();
+    expect(done.nextState).toBeNull();
+  });
+
+  it('§7.1 TCOUNT: Enter in the pick step finishes the pick (not read as numbering options)', () => {
+    const doc = createBlankDocument();
+    doc.entities.push({ ...base, id: 'ld', layer: '0', type: 'leader', points: [{ x: 0, y: 0 }, { x: 10, y: 10 }], text: '', textHeight: 3.5 } as CadEntity);
+    let st = startCommand('TCOUNT', doc, new Set()).nextState!;
+    st = handleCommandPoint(st, { x: 5, y: 5 }, doc, 1).nextState!;
+    const next = handleCommandInput(st, '', doc, null, 1);
+    expect(next.nextState?.name).toBe('TCOUNT');
+    expect(next.nextState?.mode).toBeUndefined();
+    expect(next.nextState?.options.map((o) => o.label).join(' ')).toMatch(/top → bottom/);
+  });
+
+  it('§7.2 QDIM places the chain where the user clicks, with a ghost, on the dimension layer', () => {
+    const doc = flangeDoc();
+    const st = startCommand('QDIM', doc, new Set(['c1', 'c2', 'c3'])).nextState!;
+    expect(st.step).toBe(1);
+    const ghost = computeCommandPreview(st, { x: 80, y: -30 }, doc);
+    expect(ghost.entities.length).toBe(2);
+    const res = handleCommandPoint(st, { x: 80, y: -30 }, doc, 1);
+    const after = apply(doc, res);
+    const dims = after.entities.filter((e) => e.type === 'dimension' && !['d160', 'd120', 'd80', 'd50'].includes(e.id));
+    expect(dims).toHaveLength(2);
+    for (const d of dims) {
+      expect(d.layer).toBe('MAAL');
+      expect(d.type === 'dimension' && d.textPos.y).toBeCloseTo(-30);
+    }
+    // Cursor beside the parts → vertical chain
+    const vGhost = computeCommandPreview(st, { x: -40, y: 30 }, doc);
+    expect(vGhost.entities.every((e) => e.type === 'dimension' && e.linearDir === 'vertical')).toBe(true);
+  });
+
+  it('§7.2 PLACEENTITIES: ghost follows the cursor, click places, Esc/Enter places nothing, leader optional', () => {
+    const doc = flangeDoc();
+    const tol: CadEntity = {
+      ...base, id: 'gdt', layer: annotationLayerFor(doc, 'dim'), type: 'tolerance', position: { x: 0, y: 0 }, height: 3.5,
+      symbol: 'position', diameterSymbol: true, toleranceValue: '0.05', materialCondition: '', datum1: 'A', datum2: 'B',
+    } as CadEntity;
+    const st = createPlaceEntitiesCommandState({ label: 'TOLERANCE', entities: [tol], anchor: { x: 0, y: 0 }, allowLeader: true, noun: 'GD&T frame' });
+    const ghost = computeCommandPreview(st, { x: -88, y: -12.5 }, doc);
+    expect(ghost.entities[0].type === 'tolerance' && ghost.entities[0].position).toEqual({ x: -88, y: -12.5 });
+    expect(handleCommandInput(st, '', doc, null, 1).docPatch).toBeUndefined();
+    const placed = apply(doc, handleCommandInput(st, '-88,-12.5', doc, null, 1));
+    const t = placed.entities.find((e) => e.id === 'gdt');
+    expect(t?.type === 'tolerance' && t.position).toEqual({ x: -88, y: -12.5 });
+    expect(t?.layer).toBe('MAAL');
+    // Leader: first click on the hole, second click where the frame goes
+    let lst = handleCommandInput(st, 'LEADER', doc, null, 1).nextState!;
+    lst = handleCommandPoint(lst, { x: 25, y: 20 }, doc, 1).nextState!;
+    const withLeader = apply(doc, handleCommandPoint(lst, { x: 60, y: 100 }, doc, 1));
+    const leader = withLeader.entities.find((e) => e.type === 'leader');
+    expect(leader?.type === 'leader' && leader.points[0]).toEqual({ x: 25, y: 20 });
+  });
+
+  it('§4 DIMINSPECT asks for label, rate and shape and marks every picked dimension', () => {
+    const doc = flangeDoc();
+    let st = startCommand('DIMINSPECT', doc, new Set(['d160', 'd120'])).nextState!;
+    st = handleCommandInput(st, 'KONTROL,25%', doc, null, 1).nextState!;
+    st = handleCommandInput(st, 'ANGULAR', doc, null, 1).nextState!;
+    const after = apply(doc, handleCommandInput(st, '', doc, null, 1));
+    for (const id of ['d160', 'd120']) {
+      const d = after.entities.find((e) => e.id === id);
+      expect(d?.type === 'dimension' && d.inspection).toEqual({ shape: 'angular', label: 'KONTROL', rate: '25%' });
+    }
+  });
+
+  it('§4 MLEADERALIGN aligns to the clicked line', () => {
+    const doc = createBlankDocument();
+    const ld = (id: string, x: number, y: number): CadEntity => ({ ...base, id, layer: '0', type: 'leader', points: [{ x: 0, y }, { x, y: y + 5 }], text: 'P', textHeight: 3.5 }) as CadEntity;
+    doc.entities.push(ld('a', 30, 0), ld('b', 45, 20), ld('c', 38, 40));
+    const st = startCommand('MLEADERALIGN', doc, new Set(['a', 'b', 'c'])).nextState!;
+    const after = apply(doc, handleCommandPoint(st, { x: 60, y: 10 }, doc, 1));
+    for (const id of ['a', 'b', 'c']) {
+      const l = after.entities.find((e) => e.id === id);
+      expect(l?.type === 'leader' && l.points[l.points.length - 1].x).toBe(60);
+    }
+  });
+
+  it('§4 STROKEFONT asks for the font and keeps an editable copy on a hidden layer', () => {
+    const doc = createBlankDocument();
+    doc.entities.push({ ...base, id: 'tx', layer: '0', type: 'text', position: { x: 0, y: 0 }, text: 'PUMP', height: 5, rotation: 0, align: 'left' } as CadEntity);
+    let st = startCommand('STROKEFONT', doc, new Set(['tx'])).nextState!;
+    st = handleCommandInput(st, 'ROMANS', doc, null, 1).nextState!;
+    expect(st.prompt).toMatch(/RomanS/);
+    const after = apply(doc, handleCommandInput(st, '', doc, null, 1));
+    const src = after.entities.find((e) => e.id === 'tx');
+    expect(src?.layer).toBe('STROKEFONT-SOURCE');
+    expect(after.layers.find((l) => l.name === 'STROKEFONT-SOURCE')?.visible).toBe(false);
+    expect(after.entities.filter((e) => e.type === 'polyline').length).toBeGreaterThan(3);
+  });
+
+  it('§4 WORKSHEET lists geometry only by default, without internal IDs, placed with a ghost', () => {
+    const doc = flangeDoc();
+    const st = startCommand('WORKSHEET', doc, new Set()).nextState!;
+    const ghost = computeCommandPreview(st, { x: 200, y: 0 }, doc);
+    const tbl = ghost.entities[0];
+    expect(tbl.type).toBe('table');
+    if (tbl.type === 'table') {
+      expect(tbl.cells[0]).not.toContain('ID');
+      expect(tbl.rows - 1).toBe(5); // 2 lines + 3 circles, no dimensions
+    }
+    const all = handleCommandInput(st, 'ALLOBJECTS', doc, null, 1).nextState!;
+    const allTbl = computeCommandPreview(all, { x: 0, y: 0 }, doc).entities[0];
+    expect(allTbl.type === 'table' && allTbl.rows - 1).toBe(9);
+  });
+
+  it('§4 annotation layer follows the drawing (dimensions → MAAL), not layer 0', () => {
+    const doc = flangeDoc();
+    expect(annotationLayerFor(doc, 'dim')).toBe('MAAL');
+    const st = startCommand('DIMJOGGED', doc, new Set()).nextState!;
+    const s1 = handleCommandPoint(st, { x: 100, y: 40 }, doc, 1).nextState!;
+    const s2 = handleCommandPoint(s1, { x: 110, y: 50 }, doc, 1).nextState!;
+    const after = apply(doc, handleCommandPoint(s2, { x: 120, y: 60 }, doc, 1));
+    const jog = after.entities.find((e) => e.type === 'dimension' && e.dimType === 'jogged');
+    expect(jog?.layer).toBe('MAAL');
+  });
+});

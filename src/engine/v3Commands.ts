@@ -79,7 +79,7 @@ import {
   solveConstraintsSafe,
 } from '@parametric/index';
 import type { ActiveCommandState, CommandActionResult, CommandPreview } from './commandRunner';
-import { createDimInspectOptionsState, createQdimPlaceState, createVerbFirstPickState } from './annotatePlacement';
+import { annotationLayerFor, createDimInspectOptionsState, createQdimPlaceState, createVerbFirstPickState } from './annotatePlacement';
 
 function entityToClosedLoops(ent: CadEntity): Point2D[][] | null {
   if (ent.type === 'region' || ent.type === 'hatch' || ent.type === 'gradient') {
@@ -1804,7 +1804,7 @@ export function tryHandleV3CommandPoint(
       const [center, rim, jogCenter] = state.points;
       const rawDim = createJoggedRadiusDim(doc, center, rim, jogCenter, pt);
       const dim = bindDimensionAssociations(
-        { ...rawDim, ...(doc.dimStyle.name ? { styleName: doc.dimStyle.name } : {}) },
+        { ...rawDim, layer: annotationLayerFor(doc, 'dim'), ...(doc.dimStyle.name ? { styleName: doc.dimStyle.name } : {}) },
         doc,
         1e-2,
         state.entityIds?.[0],

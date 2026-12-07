@@ -303,8 +303,11 @@ export const HELP_ARTICLES: readonly HelpArticle[] = [
       'Place single-line TEXT (DT), wrapped multi-line MTEXT (MT), or callout leaders with LEADER / MLEADER.',
       'Use ARCTEXT to place text along an arc.',
       'Insert BOM schedules with TABLE (supports live formulas such as =SUM(C2:C4) and CSV import via DATALINK) and engineering GD&T feature frames with TOLERANCE.',
+      'TABLE, FIELD, TOLERANCE and DATALINK place on the canvas: after the dialog the object follows the cursor as a ghost with OSNAP, click to place (or type x,y), Esc cancels. A GD&T frame can draw a leader arrow — click the hole or edge first, then where the frame goes.',
+      'QDIM, DIMSPACE, DIMINSPECT, MLEADERALIGN, TCOUNT, ARCTEXT and STROKEFONT work with or without a selection: with nothing selected they ask you to pick objects on the canvas and press Enter. QDIM then shows the chained dimensions as a ghost until you click where the dimension line goes.',
+      'Annotate › Dim, Leader & Data Tools: Dim Break (DIMBREAK, click on the dimension line), Inspect Dim (DIMINSPECT, choose label, rate and shape), Auto Space (DIMAUTOSPACE, moves crowded labels outward), Align Leaders (MLEADERALIGN, click the line to align to), Number Items (TCOUNT), Engrave Text (STROKEFONT, keeps an editable copy on a hidden layer) and Worksheet (WORKSHEET, geometry only by default).',
     ],
-    relatedCommands: ['DIMLINEAR', 'DIMALIGNED', 'DIMRADIUS', 'DIMSTYLE', 'MTEXT', 'LEADER', 'TABLE', 'TOLERANCE'],
+    relatedCommands: ['DIMLINEAR', 'DIMALIGNED', 'DIMRADIUS', 'DIMSTYLE', 'MTEXT', 'LEADER', 'TABLE', 'TOLERANCE', 'QDIM', 'DIMBREAK', 'DIMINSPECT', 'TCOUNT'],
   },
   {
     id: 'parametric-constraints',

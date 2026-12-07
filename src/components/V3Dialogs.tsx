@@ -2209,20 +2209,34 @@ const SpellModal: React.FC<V3DialogsProps> = ({ doc, onClose, onCommitDoc, onLog
                     className="mini-btn"
                     style={{ flex: '0 0 auto' }}
                     onClick={() => setIgnored((prev) => [...prev, iss.word])}
+                    title={`Skip every "${iss.word}" in this drawing until you close the checker (any upper/lower case)`}
                   >
-                    Ignore
+                    Ignore all “{iss.word}”
                   </button>
                 </div>
                 <div style={{ display: 'flex', gap: 4, marginTop: 4, flexWrap: 'wrap' }}>
-                  {iss.suggestions.length === 0 ? (
-                    <span style={{ fontSize: 10, color: 'var(--text-dim)' }}>No suggestions</span>
-                  ) : (
-                    iss.suggestions.map((s) => (
-                      <button key={s} type="button" className="mini-btn accent" style={{ flex: '0 0 auto' }} onClick={() => replaceWord(iss.entityId, iss.word, s)}>
-                        → {s}
-                      </button>
-                    ))
-                  )}
+                  {iss.suggestions.map((s) => (
+                    <button key={s} type="button" className="mini-btn accent" style={{ flex: '0 0 auto' }} onClick={() => replaceWord(iss.entityId, iss.word, s)}>
+                      → {s}
+                    </button>
+                  ))}
+                  <form
+                    style={{ display: 'flex', gap: 4 }}
+                    onSubmit={(e) => {
+                      e.preventDefault();
+                      const v = (new FormData(e.currentTarget).get('fix') as string | null)?.trim();
+                      if (v) replaceWord(iss.entityId, iss.word, v);
+                    }}
+                  >
+                    <input
+                      name="fix"
+                      type="text"
+                      aria-label={`Correct "${iss.word}"`}
+                      placeholder={iss.suggestions.length === 0 ? 'No suggestion — type the fix' : 'or type the fix'}
+                      style={{ width: 150, padding: '2px 5px', fontSize: 11 }}
+                    />
+                    <button type="submit" className="mini-btn" style={{ flex: '0 0 auto' }}>Replace</button>
+                  </form>
                 </div>
               </div>
             ))}

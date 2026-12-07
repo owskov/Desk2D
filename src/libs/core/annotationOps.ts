@@ -303,7 +303,28 @@ const CAD_WORDS = `
   roi rpm sch sds sld svg ucs ul un unf unc upd uv wcs weld wip wll mm cm km ft in lbs lb kg hz kw ac dc xy xyz typ npt fov rcp dwgs
 `;
 
-const DICTIONARY = new Set(`${ENGLISH_WORDS} ${CAD_WORDS}`.trim().split(/\s+/));
+/** Common Danish drawing and workshop words (Desk2D ships in English and Danish). */
+const DANISH_WORDS = `
+  af alle allerede altid andet andre antal arbejde ark bag bagside bemærk bemærkning beskrivelse bestykning blad bolt bolte boring
+  boringer brug bruges bund bøjning dato del dele denne der det detalje detaljer dimension disse dybde efter eller emne en end er et
+  fase fasen faset fra fri flange flanger forside fra før færdig gevind godkendt grat afgrat afgrates afgratet gælder hjørne hjørner
+  hul huller højde i ikke ind inden indvendig kant kanter kontrol kontrolleret kontrolmål konstruktør kunde længde maks mat materiale
+  med mellem min mod montage montering møtrik møtrikker navn note noter nr og om omkring op over overflade overflader pakning
+  plade plader position positioner pos projekt pumpe radius rev revision rustfri set side sider sidst skal skala skive skiver skrue
+  skruer snit som stk stykliste stykke stål svejs svejses svejsning svejsninger tegnet tegning tegninger tegningsnummer til tolerance
+  tolerancer tryk tykkelse udvendig uden under vægt vinkel værksted ø
+`;
+
+const DICTIONARY = new Set(`${ENGLISH_WORDS} ${CAD_WORDS} ${DANISH_WORDS}`.trim().split(/\s+/));
+/** Suggestion candidates also include simple plurals so a typo like "EGDES" can be corrected to "EDGES". */
+const SUGGESTION_POOL: readonly string[] = (() => {
+  const pool = new Set<string>(DICTIONARY);
+  for (const w of DICTIONARY) {
+    if (w.length < 3 || w.includes("'")) continue;
+    pool.add(/(s|x|z|ch|sh)$/.test(w) ? `${w}es` : `${w}s`);
+  }
+  return [...pool];
+})();
 
 function normalizeWord(word: string): string {
   return word.toLowerCase().replace(/’/g, "'");
@@ -311,6 +332,14 @@ function normalizeWord(word: string): string {
 
 function isKnownWord(word: string, dictionary: ReadonlySet<string>): boolean {
   if (dictionary.has(word)) return true;
+  // Danish (and German-style) compounds: FLANGEPLADE = FLANGE + PLADE, optionally joined by -s- or -e-.
+  if (word.length >= 7) {
+    for (let i = 3; i <= word.length - 3; i++) {
+      const head = word.slice(0, i);
+      const tail = word.slice(i);
+      if (dictionary.has(tail) && (dictionary.has(head) || (/[se]$/.test(head) && dictionary.has(head.slice(0, -1))))) return true;
+    }
+  }
   const stemCandidates = [
     [/'s$/, ''], [/ies$/, 'y'], [/(s|x|z|ch|sh)es$/, '$1'], [/s$/, ''],
     [/ied$/, 'y'], [/ed$/, ''], [/ed$/, 'e'], [/ing$/, ''], [/ing$/, 'e'],
@@ -325,14 +354,20 @@ function isKnownWord(word: string, dictionary: ReadonlySet<string>): boolean {
 function editDistance(a: string, b: string): number {
   if (Math.abs(a.length - b.length) > 2) return Infinity;
   let previous = Array.from({ length: b.length + 1 }, (_, index) => index);
+  let beforePrevious: number[] = [];
   for (let i = 1; i <= a.length; i++) {
     const current = [i];
     let best = i;
     for (let j = 1; j <= b.length; j++) {
       current[j] = Math.min(previous[j] + 1, current[j - 1] + 1, previous[j - 1] + Number(a[i - 1] !== b[j - 1]));
+      // Swapped neighbours ("egdes" → "edges") count as one edit (Damerau).
+      if (i > 1 && j > 1 && a[i - 1] === b[j - 2] && a[i - 2] === b[j - 1]) {
+        current[j] = Math.min(current[j], (beforePrevious[j - 2] ?? Infinity) + 1);
+      }
       best = Math.min(best, current[j]);
     }
     if (best > 2) return Infinity;
+    beforePrevious = previous;
     previous = current;
   }
   return previous[b.length];
@@ -373,18 +408,25 @@ export function spellCheckDocument(doc: CadDocument, customWords: readonly strin
   const issues: SpellIssue[] = [];
   const suggestions = new Map<string, string[]>();
   for (const entity of doc.entities) {
+    // Field text (file name, date …) is generated, not typed: never flag it.
+    if ((entity.type === 'text' || entity.type === 'mtext') && entity.fieldExpr) continue;
     for (const text of textForSpelling(entity)) {
       const unformatted = text.replace(/%<[\s\S]*?>%|\\[ACcFfHhQqTtWw][^;]*;|%%[cdop]|\\[LlOoKk~{}]/gi, ' ');
       for (const context of unformatted.split(/\r?\n|\\P/)) {
         const tokens = context.matchAll(/(?<![\p{L}\p{N}_])[\p{L}]+(?:['’][\p{L}]+)*(?![\p{L}\p{N}_])/gu);
         for (const [word] of tokens) {
           const normalized = normalizeWord(word);
+          // Single letters (P in "P-1", A/B datums) and position marks are labels, not words.
+          if (normalized.length < 2) continue;
           if (isKnownWord(normalized, dictionary)) continue;
           let matches = suggestions.get(normalized);
           if (!matches) {
-            matches = [...dictionary].map((candidate) => ({ candidate, distance: editDistance(normalized, candidate) }))
-              .filter(({ distance }) => distance <= 2)
-              .sort((a, b) => a.distance - b.distance || a.candidate.localeCompare(b.candidate))
+            const pool = customWords.length ? [...new Set([...SUGGESTION_POOL, ...dictionary])] : SUGGESTION_POOL;
+            const maxDistance = normalized.length <= 3 ? 1 : 2;
+            matches = pool.map((candidate) => ({ candidate, distance: editDistance(normalized, candidate) }))
+              .filter(({ distance }) => distance <= maxDistance)
+              .sort((a, b) => a.distance - b.distance || Math.abs(a.candidate.length - normalized.length) - Math.abs(b.candidate.length - normalized.length) || a.candidate.localeCompare(b.candidate))
+              .slice(0, 6)
               .map(({ candidate }) => candidate);
             suggestions.set(normalized, matches);
           }
