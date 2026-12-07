@@ -1136,27 +1136,34 @@ export function updateAssociativeArray(
 
   /**
    * Arrays made before source ids were stored: try each member as the single source. Accept it only if the
-   * stored layout regenerates exactly the other members (same type and extents, each matched once) — so a
-   * draw-order change cannot pick a copy, and an erased/moved/added member refuses. Bounded for big arrays.
+   * stored layout regenerates exactly the other members — full geometry and properties, each matched once — so
+   * a draw-order change cannot pick a copy, and an erased/moved/edited/added member refuses (nothing is ever
+   * overwritten). A lone surviving member is kept as is and the copies are re-created from it. Bounded.
    */
   function inferLegacyArraySource(all: CadEntity[]): string[] | undefined {
     if (all.length === 1) return [all[0].id];
     if (all.length > 400) return undefined;
-    const box = (e: CadEntity) => entityBBox(e, doc, 0, true);
-    const boxes = all.map(box);
+    const boxes = all.map((e) => entityBBox(e, doc, 0, true));
     const ext = boxes.reduce((m, b) => Math.max(m, Math.abs(b.minX), Math.abs(b.minY), Math.abs(b.maxX), Math.abs(b.maxY)), 1);
     const tol = 1e-6 * ext;
-    const same = (a: BBox, b: BBox) =>
-      Math.abs(a.minX - b.minX) <= tol && Math.abs(a.minY - b.minY) <= tol && Math.abs(a.maxX - b.maxX) <= tol && Math.abs(a.maxY - b.maxY) <= tol;
+    const SKIP = new Set(['id', 'arrayMeta', 'handle', 'groupId']);
+    const same = (a: unknown, b: unknown, depth = 0): boolean => {
+      if (typeof a === 'number' && typeof b === 'number') return Math.abs(a - b) <= tol || (Number.isNaN(a) && Number.isNaN(b));
+      if (a === null || b === null || typeof a !== 'object' || typeof b !== 'object') return a === b;
+      if (depth > 6 || Array.isArray(a) !== Array.isArray(b)) return false;
+      const ka = Object.keys(a).filter((k) => !(depth === 0 && SKIP.has(k)) && (a as Record<string, unknown>)[k] !== undefined);
+      const kb = Object.keys(b).filter((k) => !(depth === 0 && SKIP.has(k)) && (b as Record<string, unknown>)[k] !== undefined);
+      if (ka.length !== kb.length) return false;
+      return ka.every((k) => same((a as Record<string, unknown>)[k], (b as Record<string, unknown>)[k], depth + 1));
+    };
     let found: string | undefined;
     for (let s = 0; s < all.length; s++) {
       const gen = generate([strip(all[s])], oldMeta);
       if (!gen || gen.length !== all.length - 1) continue;
       const used = new Set<number>([s]);
       const ok = gen.every((g) => {
-        const gb = box(g);
         for (let k = 0; k < all.length; k++) {
-          if (!used.has(k) && all[k].type === g.type && same(boxes[k], gb)) {
+          if (!used.has(k) && all[k].type === g.type && same(all[k], g)) {
             used.add(k);
             return true;
           }

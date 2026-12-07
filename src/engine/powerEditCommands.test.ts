@@ -426,6 +426,43 @@ describe('Power Edit — Ribbon catalog (RAPPORT §3 7.4 / 2.11)', () => {
   });
 });
 
+describe('Power Edit — council round 5 fixes', () => {
+  it('ARRAYEDIT on an older array refuses when a copy was edited (same extents, different geometry)', () => {
+    const doc = doc0();
+    const meta = { arrayId: 'arr_l', kind: 'rect' as const, rows: 1, cols: 3, rowSpacing: 10, colSpacing: 50 };
+    add(doc, { id: 'd0', type: 'line', p1: pt(0, 0), p2: pt(10, 10), arrayMeta: meta } as never);
+    add(doc, { id: 'd50', type: 'line', p1: pt(50, 10), p2: pt(60, 0), arrayMeta: meta } as never); // mirrored by the user
+    add(doc, { id: 'd100', type: 'line', p1: pt(100, 0), p2: pt(110, 10), arrayMeta: meta } as never);
+    const out = updateAssociativeArray(doc, 'arr_l', { cols: 4 });
+    expect(out.error).toMatch(/older version/);
+    expect(out.doc).toBe(doc);
+  });
+
+  it('NCOPY follows the canvas for xrefs: unloaded references and layers hidden by the xref copy nothing', () => {
+    const doc = doc0();
+    const child = { ...makeBaseProps(doc), id: 'xc', type: 'circle', center: pt(0, 0), radius: 5 } as CadEntity;
+    const xref = { id: 'xr', type: 'xref', name: 'R', fileName: 'r.dxf', position: pt(0, 0), scaleX: 1, scaleY: 1, rotation: 0, opacity: 1, entities: [child] };
+    add(doc, { ...xref, loaded: false } as never);
+    expect(startCommand('NCOPY', doc, new Set(['xr'])).logs?.join(' ')).toMatch(/Nothing visible to copy/);
+    const doc2 = doc0();
+    add(doc2, { ...xref, loaded: true, layerOverrides: { [child.layer]: { visible: false } } } as never);
+    expect(startCommand('NCOPY', doc2, new Set(['xr'])).nextState).toBeNull();
+    const doc3 = doc0();
+    add(doc3, { ...xref, loaded: true } as never);
+    expect(startCommand('NCOPY', doc3, new Set(['xr'])).nextState?.mode).toBe('BASE');
+  });
+
+  it('SPLINEDIT stays fast on long splines (384 fit points)', () => {
+    const pts = Array.from({ length: 384 }, (_, i) => pt(i * 10, Math.sin(i * 0.7) * 30));
+    const sp = { ...makeBaseProps(doc0()), id: 'long', type: 'spline', mode: 'fit', closed: false, points: pts } as unknown as SplineEntity;
+    const t0 = performance.now();
+    const cv = convertSplineMode(sp, 'cv');
+    const back = convertSplineMode(cv.entity, 'fit');
+    expect(performance.now() - t0).toBeLessThan(4000);
+    expect(back.maxDeviation).toBeLessThanOrEqual(back.tolerance);
+  });
+});
+
 describe('Power Edit — council round 4 fixes', () => {
   it('NCOPY ghost and copy leave out block children on hidden layers, and say so', () => {
     const doc = doc0();

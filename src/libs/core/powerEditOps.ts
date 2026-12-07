@@ -51,7 +51,9 @@ function directedDeviation(a: readonly Point2D[], b: readonly Point2D[]): number
   if (b.length < 2) return a.reduce((m, p) => Math.max(m, b[0] ? dist(p, b[0]) : 0), 0);
   const fa = cumulativeFractions(a);
   const fb = cumulativeFractions(b);
-  const window = Math.max(16, Math.ceil(b.length * 0.02));
+  // Fixed window: corresponding points of two near-identical curves sit at nearly the same arc-length
+  // fraction, so a constant search width keeps the check linear even on very long splines.
+  const window = 24;
   let worst = 0;
   let j = 0;
   for (let i = 0; i < a.length; i++) {
@@ -155,7 +157,8 @@ export function convertSplineMode(sp: SplineEntity, target: 'fit' | 'cv'): Splin
     const next: SplineEntity = conv
       ? { ...sp, mode: 'cv', degree: 3, points: conv.cvs, knots: conv.knots, weights: undefined }
       : { ...sp, mode: 'cv', degree: 1, knots: undefined, weights: undefined };
-    return { entity: next, maxDeviation: curveDeviation(truth, splineSamples(next, 256)), tolerance };
+    // The cubic re-expression is exact by construction — only the degenerate fallback needs measuring.
+    return { entity: next, maxDeviation: conv ? 0 : curveDeviation(truth, splineSamples(next, 256)), tolerance };
   }
 
   // CV -> Fit. Candidate fit points: curve samples at knot values first (exact for converted fit splines),

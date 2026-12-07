@@ -636,8 +636,9 @@ const ArrayModal: React.FC<{
   const [cols, setCols] = useState(editMeta?.cols ?? 4);
   const [rowSp, setRowSp] = useState(editMeta?.rowSpacing ?? defaultArrSp);
   const [colSp, setColSp] = useState(editMeta?.colSpacing ?? defaultArrSp);
-  const [cx, setCx] = useState(Number((editMeta?.center?.x ?? defaultCenter.x).toFixed(2)));
-  const [cy, setCy] = useState(Number((editMeta?.center?.y ?? defaultCenter.y).toFixed(2)));
+  // Editing keeps the stored center at full precision, so an unchanged Update never shifts the array.
+  const [cx, setCx] = useState(editMeta?.center ? editMeta.center.x : Number(defaultCenter.x.toFixed(2)));
+  const [cy, setCy] = useState(editMeta?.center ? editMeta.center.y : Number(defaultCenter.y.toFixed(2)));
   const [count, setCount] = useState(editMeta?.count ?? 6);
   const [fillDeg, setFillDeg] = useState(editMeta?.fillAngleDeg ?? 360);
   const [rotateItems, setRotateItems] = useState(editMeta?.rotateItems ?? true);

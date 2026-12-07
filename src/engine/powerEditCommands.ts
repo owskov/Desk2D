@@ -38,6 +38,7 @@ import {
   pickBestEntity,
   projectEntities2D,
   resolveDynamicInsertEntities,
+  resolveEffectiveLayerStyle,
   scaleEntity,
   selectByLayer,
   selectSimilarByCriteria,
@@ -240,9 +241,12 @@ function nestedWorldChildren(parent: CadEntity, doc: CadDocument): { children: C
     all = resolveDynamicInsertEntities(parent, doc, { applyLayerVisibility: false });
     visible = resolveDynamicInsertEntities(parent, doc).filter((c) => isEntityVisible(c, doc));
   } else if (parent.type === 'xref') {
+    // Same rules as the canvas: nothing is drawn until the reference is loaded, and the xref's own layer overrides apply.
     const m = matBlockTransform(parent.position, parent.rotation, parent.scaleX, parent.scaleY, { x: 0, y: 0 });
     all = parent.entities.map((c) => transformEntityByMatrix(c, m));
-    visible = all.filter((c) => isEntityVisible(c, doc));
+    const overrides = parent.layerOverrides;
+    const xrefDoc = overrides && Object.keys(overrides).length > 0 ? { ...doc, layers: doc.layers.map((l) => resolveEffectiveLayerStyle(l, overrides)) } : doc;
+    visible = parent.loaded ? all.filter((c) => isEntityVisible(c, xrefDoc)) : [];
   } else {
     return { children: [], hidden: 0 };
   }
