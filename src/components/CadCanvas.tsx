@@ -104,7 +104,7 @@ interface CadCanvasProps {
   activeBeditBlock?: string | null;
   activeTraceName?: string | null;
   cancelToken?: number;
-  zoomSignal?: { id: number; kind: 'extents' | 'window'; p1?: Point2D; p2?: Point2D } | null;
+  zoomSignal?: { id: number; kind: 'extents' | 'window'; p1?: Point2D; p2?: Point2D; onlyIfClipped?: boolean } | null;
   onActiveZoomChange?: (zoom: number) => void;
   onSaveBedit?: () => void;
   onCloseBedit?: () => void;
@@ -347,6 +347,12 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
       const sz = bboxSize(bb);
       const c = bboxCenter(bb);
       if (sz.width < 1e-3 || sz.height < 1e-3) return;
+      if (zoomSignal.onlyIfClipped) {
+        const cam = pane.index === 0 ? doc.camera : (paneCameras[pane.index] ?? pane.defaultCamera);
+        const topLeft = worldToScreen({ x: bb.minX, y: bb.maxY }, cam, pane.w, pane.h);
+        const bottomRight = worldToScreen({ x: bb.maxX, y: bb.minY }, cam, pane.w, pane.h);
+        if (topLeft.x >= 2 && topLeft.y >= 2 && bottomRight.x <= pane.w - 2 && bottomRight.y <= pane.h - 2) return;
+      }
       const zoom = Math.max(
         MIN_CAMERA_ZOOM,
         Math.min(MAX_CAMERA_ZOOM, Math.min(pane.w / sz.width, pane.h / sz.height) * 0.92),
@@ -368,7 +374,7 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
     }
     if (pane.index === 0) onCamChangeRef.current(nextCam);
     else setPaneCameras((prev) => ({ ...prev, [pane.index]: nextCam }));
-  }, [zoomSignal, doc, activePaneIdx, size.width, size.height]);
+  }, [zoomSignal, doc, activePaneIdx, paneCameras, size.width, size.height]);
 
   // Escape / cancel signal from App clears any active grip drag, badge editor, or selection box immediately!
   useEffect(() => {

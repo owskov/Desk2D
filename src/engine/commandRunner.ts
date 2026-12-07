@@ -44,6 +44,7 @@ import {
   aciToHex,
   alignEntities2Point,
   allocateUniqueTableHandle,
+  type AppLanguage,
   BlockDefinition,
   breakEntityAtPoints,
   CadDocument,
@@ -204,6 +205,8 @@ export interface ActiveCommandState {
   numbers?: number[];
   /** Pending text content for TEXT/LEADER */
   pendingText?: string;
+  /** CUTLIST table language, captured once for both the canvas ghost and the placed table. */
+  cutListLanguage?: AppLanguage;
   /** Deferred block definition for live PLACEBLOCK ghost preview (registered atomically on first stamp!) */
   pendingBlockDef?: BlockDefinition;
   /** Payload for Block Editor / Attributes / XREF canvas flows (blockXrefCommands.ts). */
@@ -871,7 +874,7 @@ export interface CommandActionResult {
     | 'superhatch'
     | 'splitParts'
     | 'package';
-  zoomAction?: 'extents' | 'all' | { window: [Point2D, Point2D] } | { factor: number };
+  zoomAction?: 'extents' | 'all' | { window: [Point2D, Point2D]; onlyIfClipped?: boolean } | { factor: number };
   /** Open this (already normalized, safe-scheme) hyperlink in a new browser tab (GOTOURL › Open link). */
   openUrl?: string;
   exportAction?:

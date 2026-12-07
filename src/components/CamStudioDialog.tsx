@@ -95,6 +95,10 @@ export function formatMachineTime(sec: number): string {
   return `${s} s`;
 }
 
+function formatToolpathCount(paths: number, passes: number): string {
+  return `${paths} toolpath${paths === 1 ? '' : 's'}, ${passes} ${passes === 1 ? 'pass' : 'passes'}`;
+}
+
 const stepCard: React.CSSProperties = {
   border: '1px solid var(--border)',
   borderRadius: 8,
@@ -524,7 +528,7 @@ export const CamStudioDialog: React.FC<CamStudioDialogProps> = ({
     }
     const sim = runSimulation(res.gcode);
     setCamMsg(
-      `Simulated ${res.pathCount} toolpath(s) in ${res.passCount} pass(es): cut ${sim.totalCutDistance.toFixed(0)} ${sim.units}, rapid moves ${sim.totalRapidDistance.toFixed(0)} ${sim.units}.${onTheLine ? ` ⚠ Parts are ${onTheLineMsg}.` : ''}`,
+      `Simulated ${formatToolpathCount(res.pathCount, res.passCount)}: cut ${sim.totalCutDistance.toFixed(0)} ${sim.units}, rapid moves ${sim.totalRapidDistance.toFixed(0)} ${sim.units}.${onTheLine ? ` ⚠ Parts are ${onTheLineMsg}.` : ''}`,
     );
     revealResult();
   };
@@ -548,7 +552,7 @@ export const CamStudioDialog: React.FC<CamStudioDialogProps> = ({
     runSimulation(res.gcode);
     const arcCount = (res.gcode.match(/^G[23] /gm) ?? []).length;
     setCamMsg(
-      `Exported ${camPost.toUpperCase()} G-code (${camGcodeUnit === 'in' ? 'G20 inch' : 'G21 mm'}): ${res.pathCount} toolpath(s), ${res.passCount} pass(es)${
+      `Exported ${camPost.toUpperCase()} G-code (${camGcodeUnit === 'in' ? 'G20 inch' : 'G21 mm'}): ${formatToolpathCount(res.pathCount, res.passCount)}${
         arcCount > 0 ? `, ${arcCount} G2/G3 arc move(s)` : ''
       }${tooSmall.skip.length > 0 ? `. ${tooSmall.skip.length} outline(s) narrower than the cutter are NOT in the file` : ''}${tooSmall.drill.length > 0 ? `. ${tooSmall.drill.length} round hole(s) the bit size (±0.5 %) are drilled (${camDrill})` : ''}${onTheLine ? `. ⚠ Parts are ${onTheLineMsg}` : ''}. The preview below shows this file. Dry-run it above the sheet before the first real cut.`,
     );
@@ -1159,7 +1163,7 @@ export const CamStudioDialog: React.FC<CamStudioDialogProps> = ({
               Also: <button type="button" className="mini-btn" onClick={() => runCanvasCommand('CUTLIST')}>Cut List…</button>
               {onOpenNesting && (
                 <button type="button" className="mini-btn" data-testid="open-nesting-studio-btn" onClick={onOpenNesting} title="Arrange the parts on sheets before cutting (2D Nesting)">
-                  Nest parts on sheets…
+                  2D Nesting…
                 </button>
               )}
             </span>

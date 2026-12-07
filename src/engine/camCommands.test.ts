@@ -393,6 +393,18 @@ describe('CNC / CAM council round 2 regressions', () => {
     expect(tbl.cells[1][2]).toBe('0.75');
     expect(tbl.title).toContain('ft²');
   });
+
+  it('formats the Danish table title, headings and numbers while preserving the report data', () => {
+    const doc = createBlankDocument('d', 'mm');
+    const d = { ...doc, entities: [rect(doc, 0, 0, 300, 200)] };
+    const report = generateWoodworkingCutList(d, undefined, { material: 'Birk', thickness: 18.5 });
+    const table = cutListToTableEntity(report, d, pt(0, 0), 'da');
+    expect(table.title).toBe('Skæreliste — Birk 18,5 mm · 1 emne · 0,06 m²');
+    expect(table.cells[0]).toContain('Huller');
+    expect(table.cells[1][2]).toBe('18,5');
+    expect(table.cells[1][8]).toBe('0,06');
+    expect(report.totalAreaM2).toBe(0.06);
+  });
 });
 
 describe('CNC / CAM council round 3 regressions', () => {

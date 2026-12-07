@@ -1242,14 +1242,16 @@ export const Ribbon: React.FC<RibbonProps> = React.memo((props) => {
                 )}
               </div>
               <div className="ribbon-group-title">
-                {feat('cam_nesting') ? 'Parts, CNC & Nesting' : 'Parts & Nesting'}
+                {feat('cam_nesting') ? 'CNC, Laser & Nesting' : 'Parts & Nesting'}
               </div>
             </div>
             <div className="ribbon-group">
               <div className="ribbon-group-body">
-                <ToolBtn cmd="PURGE" label="Purge" icon="ERASE" large />
-                <ToolBtn cmd="OVERKILL" label="Overkill" icon="TRIM" large />
-                <ToolBtn cmd="UNITS" label="Units & Scale" large onClick={() => props.onOpenDialog('units')} />
+                <div className="ribbon-col">
+                  <ToolBtn cmd="PURGE" label="Purge" icon="ERASE" />
+                  <ToolBtn cmd="OVERKILL" label="Overkill" icon="TRIM" />
+                  <ToolBtn cmd="UNITS" label="Units & Scale" onClick={() => props.onOpenDialog('units')} />
+                </div>
               </div>
               <div className="ribbon-group-title">Cleanup & Setup</div>
             </div>

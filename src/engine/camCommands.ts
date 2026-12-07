@@ -8,7 +8,7 @@
  * - open outlines are always explained with a 1-click Geometry Doctor remediation.
  */
 import { Point2D, sampleArc, samplePolyline } from '@geom/index';
-import { CadDocument, GEOMETRY_DOCTOR_BRANCH_NOTE, isEntityLocked, isEntityVisible, runGeometryDoctor, type GeometryDoctorOptions, type GeometryDoctorReport } from '@core/index';
+import { CadDocument, GEOMETRY_DOCTOR_BRANCH_NOTE, entityBBox, isEntityLocked, isEntityVisible, readAppLanguage, runGeometryDoctor, type GeometryDoctorOptions, type GeometryDoctorReport } from '@core/index';
 import {
   applyDogBoneFillets,
   applyKerfToolpathPlan,
@@ -311,6 +311,7 @@ function placeCutListState(state: ActiveCommandState, material: string, thicknes
     mode: 'PLACE',
     pendingText: material,
     numbers: [thickness],
+    cutListLanguage: readAppLanguage(),
     prompt: `CUTLIST (${material} ${thickness} ${units}): Click where to place the table (top-left corner) [Cancel]:`,
     options: [{ label: 'Cancel', keyword: 'CANCEL' }],
   };
@@ -365,13 +366,17 @@ function handleCutListPoint(state: ActiveCommandState, worldPt: Point2D, doc: Ca
   const thickness = state.numbers?.[0] ?? stock.thickness;
   const report = cutListReport(doc, scopeIds, material, thickness);
   if (report.rows.length === 0) return { nextState: null, logs: ['CUTLIST: The panels changed — nothing left to list.'] };
-  const tbl = cutListToTableEntity(report, doc, worldPt);
+  const tbl = cutListToTableEntity(report, doc, worldPt, state.cutListLanguage);
+  const { minX, minY, maxX, maxY } = entityBBox(tbl, doc);
   const openNote = report.skippedOpenIds.length > 0 ? ` ${openOutlineNote(report.skippedOpenIds.length)}: run GEOMDOCTOR, then CUTLIST again.` : '';
   return {
     nextState: null,
     docPatch: (d) => ({ ...d, entities: [...d.entities, tbl] }),
     pushUndo: true,
     selection: new Set([tbl.id]),
+    ...(doc.activeSpace === 'model' ? {
+      zoomAction: { window: [{ x: minX, y: minY }, { x: maxX, y: maxY }], onlyIfClipped: true },
+    } : {}),
     logs: [
       `CUTLIST: Placed cut list (${plural(report.totalParts, 'panel')}${report.holeCount > 0 ? `, ${plural(report.holeCount, 'hole')}` : ''}, ${
         doc.settings.units === 'in' || doc.settings.units === 'ft' ? `${Number((report.totalAreaM2 * 10.7639).toFixed(2))} ft²` : `${report.totalAreaM2} m²`
@@ -385,7 +390,7 @@ function cutListPreview(state: ActiveCommandState, cursor: Point2D, doc: CadDocu
   const stock = getDefaultCutListStock(doc.settings.units);
   const report = cutListReport(doc, scopeOf(state), state.pendingText ?? stock.material, state.numbers?.[0] ?? stock.thickness);
   if (report.rows.length === 0) return null;
-  return { entities: [cutListToTableEntity(report, doc, cursor)], rubberBands: [] };
+  return { entities: [cutListToTableEntity(report, doc, cursor, state.cutListLanguage)], rubberBands: [] };
 }
 
 // ============================================================================
