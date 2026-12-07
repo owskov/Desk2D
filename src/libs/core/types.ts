@@ -287,6 +287,10 @@ export interface BaseEntity {
     sourceId: string;
     width: number;
     sourceSig: string;
+    /** Geometry signature of the toolpath itself when it was made (a moved, copied or edited path is out of date). */
+    pathSig: string;
+    /** True when the source was an outer outline (offset outwards); a hole that became a part is out of date. */
+    outer: boolean;
   };
   /** Optional woodworking Cut List / BOM part metadata (FR-041) */
   cutListMeta?: {

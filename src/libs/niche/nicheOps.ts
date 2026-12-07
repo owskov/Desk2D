@@ -10,6 +10,7 @@ import {
   polygonArea,
   pt,
   rotatePoint,
+  sampleEllipse,
   samplePolyline,
 } from '@geom/index';
 import {
@@ -23,6 +24,7 @@ import {
   makeBaseProps,
   MLineEntity,
   PolylineEntity,
+  sampleSplineEntity,
   TableEntity,
   TextEntity,
   TraceOverlay,
@@ -105,6 +107,15 @@ function contourOf(e: CadEntity): CutContour | null {
   let ring: Point2D[] | null = null;
   if (e.type === 'polyline' && e.closed && e.vertices.length >= 3) ring = samplePolyline(e.vertices, true);
   else if (e.type === 'circle' && e.radius > 0) ring = circleRing(e.center.x, e.center.y, e.radius);
+  else if (
+    e.type === 'ellipse' &&
+    (e.startAngle === undefined ||
+      e.endAngle === undefined ||
+      Math.abs(e.endAngle - e.startAngle) < 1e-6 ||
+      Math.abs(Math.abs(e.endAngle - e.startAngle) - Math.PI * 2) < 1e-3)
+  )
+    ring = sampleEllipse(e, 48);
+  else if (e.type === 'spline' && e.closed && e.points.length >= 3) ring = sampleSplineEntity(e, 48);
   if (!ring || ring.length < 3) return null;
   const bb = bboxFromPoints(ring);
   return { ent: e, ring, area: Math.abs(polygonArea(ring)), minX: bb.minX, minY: bb.minY, maxX: bb.maxX, maxY: bb.maxY };

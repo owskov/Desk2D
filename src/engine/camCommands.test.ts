@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { pt } from '@geom/index';
-import { createBlankDocument, makeBaseProps, type CadDocument, type LineEntity, type PolylineEntity, type TableEntity } from '@core/index';
+import { createBlankDocument, createId, makeBaseProps, runGeometryDoctor, translateEntity, type CadDocument, type LineEntity, type PolylineEntity, type TableEntity } from '@core/index';
 import { cutListToTableEntity, generateWoodworkingCutList } from '@niche/index';
 import {
   CAM_KERF_LAYER,
@@ -367,6 +367,14 @@ describe('CNC / CAM council round 2 regressions', () => {
     expect(s2.nextState?.name).toBe('CUTLIST');
     expect(s2.nextState?.prompt).toContain('1 panel');
     expect(s2.nextState?.prompt).not.toContain('2 panels');
+    // …and the table can really be placed on the repaired drawing (same ids as the cut list was started with)
+    const fixed = s2.docPatch!(d);
+    const s3 = handleCommandInput(s2.nextState!, 'Birch 18', fixed, null, 2);
+    expect(computeCommandPreview(s3.nextState!, pt(800, 0), fixed).entities).toHaveLength(1);
+    const s4 = handleCommandPoint(s3.nextState!, pt(800, 0), fixed, 2);
+    expect(s4.logs?.[0]).toContain('Placed cut list (1 panel');
+    const tbl = s4.docPatch!(fixed).entities.at(-1) as TableEntity;
+    expect(tbl.rows).toBe(2);
   });
 
   it('inch drawings get an inch cut-list table (G20 drawings never show mm columns)', () => {
@@ -378,6 +386,86 @@ describe('CNC / CAM council round 2 regressions', () => {
     expect(tbl.cells[1][3]).toBe('24');
     expect(tbl.cells[1][2]).toBe('0.75');
     expect(tbl.title).toContain('ft²');
+  });
+});
+
+describe('CNC / CAM council round 3 regressions', () => {
+  const kerfAll = (d: CadDocument, w: string, sel = new Set<string>()) => {
+    const s0 = startCommand('KERFCOMP', d, sel);
+    return handleCommandInput(s0.nextState!, w, d, null, 2);
+  };
+
+  it('re-running the kerf on a hole now too small for the cutter removes its old toolpath', () => {
+    const doc = createBlankDocument('d', 'mm');
+    const plate = rect(doc, 0, 0, 200, 100);
+    const tiny = rect(doc, 150, 40, 4, 4);
+    const d = { ...doc, entities: [plate, tiny] };
+    const d1 = kerfAll(d, '2').docPatch!(d);
+    expect(getKerfPaths(d1).has(tiny.id)).toBe(true);
+    const r = kerfAll(d1, '6', new Set([tiny.id]));
+    expect(r.logs?.[0]).toContain('removed 1 earlier kerf path');
+    const d2 = r.docPatch!(d1);
+    expect(getKerfPaths(d2).has(tiny.id)).toBe(false);
+    expect(getKerfPaths(d2).get(plate.id)?.fresh).toBe(true);
+  });
+
+  it('a copied, moved or re-classified kerf toolpath is never trusted', () => {
+    const doc = createBlankDocument('d', 'mm');
+    const plate = rect(doc, 0, 0, 200, 100);
+    const slot = rect(doc, 50, 30, 40, 40);
+    const d = { ...doc, entities: [plate, slot] };
+    const d1 = kerfAll(d, '6').docPatch!(d);
+    const kPlate = d1.entities.find((e) => e.camKerf?.sourceId === plate.id)!;
+    // COPY part + its toolpath: both toolpaths claim the original part
+    const copyPart = { ...translateEntity(plate, 300, 0), id: createId() };
+    const copyKerf = { ...translateEntity(kPlate, 300, 0), id: createId() };
+    const dCopy = { ...d1, entities: [...d1.entities, copyPart, copyKerf] };
+    expect(getKerfPaths(dCopy).get(plate.id)?.fresh).toBe(false);
+    expect(findKerfPathsFor(dCopy, [plate.id]).size).toBe(0);
+    // MOVE only the toolpath
+    const dMove = { ...d1, entities: d1.entities.map((e) => (e.id === kPlate.id ? translateEntity(e, 5, 0) : e)) };
+    expect(getKerfPaths(dMove).get(plate.id)?.fresh).toBe(false);
+    // Delete the plate: the slot is a part now, its inward toolpath is wrong
+    const dNoPlate = { ...d1, entities: d1.entities.filter((e) => e.id !== plate.id) };
+    expect(getKerfPaths(dNoPlate).get(slot.id)?.fresh).toBe(false);
+    // Untouched drawing: both fresh
+    expect([...getKerfPaths(d1).values()].every((k) => k.fresh)).toBe(true);
+  });
+
+  it('GEOMDOCTOR keeps a closed 20 × 0.03 sliver a 4-corner rectangle', () => {
+    const doc = createBlankDocument('d', 'mm');
+    const sliver = rect(doc, 0, 0, 20, 0.03);
+    const res = runGeometryDoctor({ ...doc, entities: [sliver] }, { gapTolerance: 0.05, autoFix: true });
+    const out = res.doc.entities.find((e) => e.id === sliver.id) as PolylineEntity;
+    expect(out.vertices).toHaveLength(4);
+  });
+
+  it('CUTLIST counts an ellipse cut-out as a hole and never as a panel', () => {
+    const doc = createBlankDocument('d', 'mm');
+    const plate = rect(doc, 0, 0, 200, 100);
+    const oval = { ...makeBaseProps(doc), type: 'ellipse' as const, center: pt(100, 50), rx: 30, ry: 15, rotation: 0, cutListMeta: { partName: 'x' } };
+    const rep = generateWoodworkingCutList({ ...doc, entities: [plate, oval] as CadDocument['entities'] });
+    expect(rep.totalParts).toBe(1);
+    expect(rep.rows[0].holeCount).toBe(1);
+  });
+
+  it('the G-code simulator reads G91.1 as arc-centre mode, not incremental moves', () => {
+    const sim = simulateGcodeToolpath(['G21', 'G90', 'G91.1', 'G1 X10 Y10 F500', 'G1 X20 Y10'].join(String.fromCharCode(10)));
+    expect(sim.bbox.maxX).toBeCloseTo(20, 6);
+    expect(sim.bbox.maxY).toBeCloseTo(10, 6);
+  });
+
+  it('DOGBONE on loose lines offers a 1-click Geometry Doctor repair of exactly those lines', () => {
+    const doc = createBlankDocument('d', 'mm');
+    const ls = [line(doc, 0, 0, 100, 0), line(doc, 100, 0, 100, 50), line(doc, 100, 50, 0, 50), line(doc, 0, 50, 0, 0)];
+    const other = rect(doc, 300, 0, 50, 50);
+    const d = { ...doc, entities: [...ls, other] };
+    const s0 = startCommand('DOGBONE', d, new Set(ls.map((l) => l.id)));
+    expect(s0.nextState?.options.some((o) => o.keyword === 'GEOMDOCTOR')).toBe(true);
+    const s1 = handleCommandInput(s0.nextState!, 'GEOMDOCTOR', d, null, 2);
+    expect(s1.nextState?.name).toBe('GEOMDOCTOR');
+    expect(s1.nextState?.prompt).toContain('4 selected objects');
+    expect(s1.nextState?.prompt).toContain('join loose lines into 1 closed outline');
   });
 });
 

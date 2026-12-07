@@ -4034,6 +4034,8 @@ export const App: React.FC = () => {
       showPreviewFeatures,
     ],
   );
+  const runCommandByNameRef = useRef(runCommandByName);
+  runCommandByNameRef.current = runCommandByName;
 
   const handleCliSubmit = useCallback(
     (rawInput: string, inputMeta?: CommandPointMeta) => {
@@ -6872,7 +6874,12 @@ export const App: React.FC = () => {
             downloadBlob(new Blob([content], { type: mime }), fileName);
             appendLogs([`Exported "${fileName}".`]);
           }}
-          onRunCommand={runCommandByName}
+          onRunCommand={(cmd, scopeIds) => {
+            // The Studio's own scope (selection or whole drawing) becomes the canvas command's noun-first scope
+            if (!scopeIds) return runCommandByName(cmd);
+            setSelectedIds(new Set(scopeIds));
+            setTimeout(() => runCommandByNameRef.current(cmd), 0);
+          }}
           onZoomWindow={handleZoomWindow}
           onOpenNesting={() => openModal('nesting')}
           onClose={() => setDialog(null)}

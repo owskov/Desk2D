@@ -1029,7 +1029,9 @@ export function runGeometryDoctor(doc: CadDocument, opts: GeometryDoctorOptions 
         closedNow = true;
         changed = true;
       }
-      const cleaned = cleanPolylineVertices(verts, closed, 1e-6, closed ? gapTol : 0);
+      // Only an outline closed right now loses its near-duplicate end point (gap tolerance); an outline that was already
+      // closed only drops an exactly repeated closing vertex — a real short edge (e.g. a 0.03 mm sliver) is kept.
+      const cleaned = cleanPolylineVertices(verts, closed, 1e-6, closedNow ? gapTol : closed ? 1e-6 : 0);
       // Never collapse a closed outline below a triangle
       if (cleaned.removed > 0 && (!closed || cleaned.vertices.length >= 3)) {
         // The near-duplicate end point dropped while closing an open outline is part of "closed", not a separate fix

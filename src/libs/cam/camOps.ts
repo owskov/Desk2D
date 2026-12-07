@@ -324,7 +324,11 @@ export interface KerfPathInfo {
   kerfId: string;
   /** Cutter width the path was generated for (document units). */
   width: number;
-  /** False when the source outline changed after the kerf step (e.g. dog-bones added later). */
+  /**
+   * False when the path no longer matches its outline: the outline changed after the kerf step (e.g. dog-bones added),
+   * the path itself was moved / copied / edited, a hole became a part (or the other way round), or several paths claim
+   * the same outline.
+   */
   fresh: boolean;
 }
 
@@ -335,13 +339,24 @@ export function getKerfPaths(doc: CadDocument): Map<string, KerfPathInfo> {
   const hit = kerfInfoMemo.get(doc);
   if (hit) return hit;
   const byId = new Map(doc.entities.map((e) => [e.id, e]));
+  const depths = getContourDepths(doc);
   const out = new Map<string, KerfPathInfo>();
+  const claims = new Map<string, number>();
   for (const e of doc.entities) {
     if (!e.camKerf || e.layer.toUpperCase() !== CAM_KERF_LAYER || !isEntityVisible(e, doc)) continue;
-    const src = byId.get(e.camKerf.sourceId);
+    const k = e.camKerf;
+    const src = byId.get(k.sourceId);
     if (!src) continue;
-    out.set(e.camKerf.sourceId, { kerfId: e.id, width: e.camKerf.width, fresh: camGeometrySignature(src) === e.camKerf.sourceSig });
+    claims.set(k.sourceId, (claims.get(k.sourceId) ?? 0) + 1);
+    const fresh =
+      camGeometrySignature(src) === k.sourceSig &&
+      camGeometrySignature(e) === k.pathSig &&
+      depths.has(k.sourceId) &&
+      ((depths.get(k.sourceId) ?? 0) % 2 === 0) === k.outer;
+    out.set(k.sourceId, { kerfId: e.id, width: k.width, fresh });
   }
+  // A copied part brought its toolpath along: neither copy can be trusted for this outline any more
+  for (const [id, n] of claims) if (n > 1) out.set(id, { ...out.get(id)!, fresh: false });
   kerfInfoMemo.set(doc, out);
   return out;
 }
@@ -522,9 +537,21 @@ export function planKerfToolpaths(doc: CadDocument, requestedIds: readonly strin
     e.color = 'BYLAYER';
     const srcId = result.sourceIdsOfCreated[i];
     const src = byId.get(srcId);
-    if (src) e.camKerf = { sourceId: srcId, width: kerfWidth, sourceSig: camGeometrySignature(src) };
+    if (src)
+      e.camKerf = {
+        sourceId: srcId,
+        width: kerfWidth,
+        sourceSig: camGeometrySignature(src),
+        pathSig: camGeometrySignature(e),
+        outer: (depths.get(srcId) ?? 0) % 2 === 0,
+      };
   });
   return { result, sourceIds, replacedKerfIds };
+}
+
+/** True when a kerf run changes the drawing (new toolpaths, or old ones dropped because their hole is now too small). */
+export function kerfPlanChangesDoc(plan: KerfToolpathPlan): boolean {
+  return plan.result.createdEntities.length > 0 || plan.replacedKerfIds.length > 0;
 }
 
 /** Commit a {@link planKerfToolpaths} result: ensure the CAM_KERF layer exists, drop replaced paths, add the new ones. */
@@ -1926,6 +1953,8 @@ export function simulateGcodeToolpath(gcode: string, rapidRate?: number): GcodeS
       const val = parseFloat(tok.slice(1));
       if (!Number.isFinite(val)) continue;
       if (code === 'G') {
+        // Sub-codes such as G91.1 (arc centre mode) or G64.1 are not the integer code — never treat G91.1 as G91
+        if (Math.abs(val - Math.round(val)) > 1e-6) continue;
         const g = Math.round(val);
         if (g === 0) modalMotion = 'G0';
         else if (g === 1) modalMotion = 'G1';

@@ -12,6 +12,7 @@ import { CadDocument, isEntityVisible, runGeometryDoctor, type GeometryDoctorOpt
 import {
   applyDogBoneFillets,
   applyKerfToolpathPlan,
+  kerfPlanChangesDoc,
   CAM_KERF_LAYER,
   expandPartsWithHoles,
   getCamCutterPresets,
@@ -157,7 +158,8 @@ function handleGeometryDoctorInput(state: ActiveCommandState, up: string, doc: C
     const next = startCutList(report.doc, nextScope);
     return {
       ...next,
-      docPatch: (d) => runGeometryDoctor(d, doctorOptions(d, scopeIds)).doc,
+      // Commit exactly the repaired drawing the cut list was started on (re-running the repair would mint new ids)
+      docPatch: (d) => (d === doc ? report.doc : runGeometryDoctor(d, doctorOptions(d, scopeIds)).doc),
       pushUndo: true,
       selection: next.selection ?? new Set(),
       logs: [...logs, ...(next.logs ?? [])],
@@ -360,7 +362,9 @@ function handleCutListPoint(state: ActiveCommandState, worldPt: Point2D, doc: Ca
     pushUndo: true,
     selection: new Set([tbl.id]),
     logs: [
-      `CUTLIST: Placed cut list (${plural(report.totalParts, 'panel')}${report.holeCount > 0 ? `, ${plural(report.holeCount, 'hole')}` : ''}, ${report.totalAreaM2} m², ${material} ${thickness} ${doc.settings.units}).${openNote}`,
+      `CUTLIST: Placed cut list (${plural(report.totalParts, 'panel')}${report.holeCount > 0 ? `, ${plural(report.holeCount, 'hole')}` : ''}, ${
+        doc.settings.units === 'in' || doc.settings.units === 'ft' ? `${Number((report.totalAreaM2 * 10.7639).toFixed(2))} ft²` : `${report.totalAreaM2} m²`
+      }, ${material} ${thickness} ${doc.settings.units}).${openNote}`,
     ],
   };
 }
@@ -414,25 +418,30 @@ function dogboneOptions(u: CadDocument['settings']['units'], style: DogboneStyle
 function startDogbone(doc: CadDocument, selectedIds: ReadonlySet<string>): CommandActionResult {
   const ids = [...selectedIds].filter((id) => isClosedPolyline(doc, id));
   if (ids.length === 0) {
-    const openSel = [...selectedIds].filter((id) => {
+    const openIds = [...selectedIds].filter((id) => {
       const e = doc.entities.find((x) => x.id === id);
-      return e && e.type === 'polyline' && !e.closed;
-    }).length;
+      return e && (e.type === 'line' || e.type === 'arc' || (e.type === 'polyline' && !e.closed));
+    });
+    const openSel = openIds.length;
     return {
       nextState: {
         name: 'DOGBONE',
         step: -1,
         mode: 'SELECT',
         prompt: 'DOGBONE Select the closed pockets, slots or part outlines to relieve (click, W/C window, Enter when done):',
-        options: [{ label: 'Done', keyword: 'DONE' }],
+        options: [
+          { label: 'Done', keyword: 'DONE' },
+          ...(openSel > 0 ? [{ label: 'Close the selected outlines first (Geometry Doctor)', keyword: 'GEOMDOCTOR' }] : []),
+        ],
         points: [],
         entityIds: [],
+        ...(openSel > 0 ? { pendingText: openIds.join(',') } : {}),
       },
       selection: new Set(),
       logs:
         selectedIds.size > 0
           ? [
-              `DOGBONE: The selection has no closed polylines${openSel > 0 ? ` (${plural(openSel, 'open outline')} — close it with GEOMDOCTOR first)` : ''}. Select closed outlines.`,
+              `DOGBONE: The selection has no closed outlines${openSel > 0 ? ` (${plural(openSel, 'open outline')} — click "Close the selected outlines first" to repair them)` : ''}. Select closed outlines.`,
             ]
           : ['DOGBONE: Select the closed outlines to add router-bit corner reliefs to.'],
     };
@@ -453,6 +462,10 @@ function startDogbone(doc: CadDocument, selectedIds: ReadonlySet<string>): Comma
 }
 
 function handleDogboneInput(state: ActiveCommandState, raw: string, up: string, doc: CadDocument): CommandActionResult | null {
+  if (state.mode?.startsWith('SELECT') && up === 'GEOMDOCTOR' && state.pendingText) {
+    // 1-click remediation: repair the loose outlines the user had selected (preview + Apply as usual)
+    return startGeometryDoctor(doc, new Set(state.pendingText.split(',').filter((id) => doc.entities.some((e) => e.id === id))));
+  }
   if (state.mode?.startsWith('SELECT')) return null; // generic verb-noun selection handles clicks, W/C, ALL and Enter
   const [curStyle, curCorner] = (state.mode ?? 'dogbone:auto').split(':') as [DogboneStyle, DogboneCorners];
   const u = doc.settings.units;
@@ -532,8 +545,7 @@ function handleKerfCompInput(state: ActiveCommandState, raw: string, doc: CadDoc
   // Compute ONCE and commit those exact created entities so `selection` matches committed IDs 100%!
   const plan = planKerfToolpaths(doc, scopeIds, val);
   const res = plan.result;
-  const createdEnts = res.createdEntities;
-  if (createdEnts.length === 0) {
+  if (!kerfPlanChangesDoc(plan)) {
     return {
       nextState: null,
       logs: [
@@ -549,7 +561,9 @@ function handleKerfCompInput(state: ActiveCommandState, raw: string, doc: CadDoc
     pushUndo: true,
     selection: new Set(res.createdIds),
     logs: [
-      `KERFCOMP (${val} ${doc.settings.units}): ${plural(res.outerCompensated, 'outer outline')} +${val / 2} and ${plural(res.innerCompensated, 'hole')} −${val / 2} on layer ${CAM_KERF_LAYER}${
+      res.createdEntities.length === 0
+        ? `KERFCOMP: Nothing offset — ${plural(res.collapsedIds.length, 'hole')} too small for a ${val} ${doc.settings.units} kerf; removed ${plural(plan.replacedKerfIds.length, 'earlier kerf path')} so they cannot be cut by mistake. Drill these holes or use a smaller cutter.`
+        : `KERFCOMP (${val} ${doc.settings.units}): ${plural(res.outerCompensated, 'outer outline')} +${val / 2} and ${plural(res.innerCompensated, 'hole')} −${val / 2} on layer ${CAM_KERF_LAYER}${
         plan.replacedKerfIds.length > 0 ? ` (replaced ${plural(plan.replacedKerfIds.length, 'earlier kerf path')})` : ''
       }${res.collapsedIds.length > 0 ? `; ${plural(res.collapsedIds.length, 'hole')} too small, skipped` : ''}. CNC / CAM Studio cuts these paths instead of the outlines.`,
     ],
