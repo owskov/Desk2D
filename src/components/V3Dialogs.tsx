@@ -130,6 +130,8 @@ export interface V3DialogsProps {
   exportDoc?: CadDocument;
   /** ALIASEDIT: shortcuts saved for every drawing, and loaded LISP commands (valid alias targets). */
   userAliases?: Record<string, string>;
+  /** False while Scripts & Macros (Preview) is off: "all drawings" shortcuts are dormant then. */
+  userAliasesActive?: boolean;
   onSetUserAliases?: (next: Record<string, string>) => void;
   lispCommands?: Record<string, string>;
 }
@@ -2056,10 +2058,11 @@ const SpellModal: React.FC<V3DialogsProps> = ({ doc, onClose, onCommitDoc, onLog
   );
 };
 
-const AliasesModal: React.FC<V3DialogsProps> = ({ doc, onClose, onCommitDoc, onLog, onDownloadBlob, userAliases, onSetUserAliases, lispCommands }) => (
+const AliasesModal: React.FC<V3DialogsProps> = ({ doc, onClose, onCommitDoc, onLog, onDownloadBlob, userAliases, userAliasesActive, onSetUserAliases, lispCommands }) => (
   <AliasEditor
     doc={doc}
     userAliases={userAliases ?? {}}
+    userAliasesActive={userAliasesActive !== false}
     onSetUserAliases={onSetUserAliases ?? (() => undefined)}
     lispCommands={lispCommands ?? {}}
     onCommitDoc={onCommitDoc}

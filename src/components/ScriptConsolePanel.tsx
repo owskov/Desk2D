@@ -31,6 +31,8 @@ export interface ScriptConsolePanelProps {
   onBufferChange: (lang: ScriptLang, next: ScriptBuffer) => void;
   doc: CadDocument;
   selectedIds: ReadonlySet<string>;
+  /** Command shortcuts in effect, so a .scr can use them like the command line. */
+  aliases?: Record<string, string>;
   lispEnv: Map<string, unknown>;
   hostHistory: HostHistoryState;
   onApplyScriptHistory: (doc: CadDocument, undoStack: CadDocument[], redoStack: CadDocument[], undoMeta?: UndoMeta) => void;
@@ -220,7 +222,9 @@ export const ScriptConsolePanel: React.FC<ScriptConsolePanelProps> = (props) => 
   const isInStartup = (name: string) => startupNames.some((n) => n.toLowerCase() === name.toLowerCase());
   const inStartup = isInStartup(startupName);
 
-  const setCode = (code: string, fileName = buf.fileName) => props.onBufferChange(lang, { code, fileName });
+  // `fileName` null = a new unnamed buffer (e.g. an example), so it never overwrites a startup copy of the previous file.
+  const setCode = (code: string, fileName: string | null | undefined = buf.fileName) =>
+    props.onBufferChange(lang, { code, fileName: fileName ?? undefined });
 
   const focusLine = (line: number | null) => {
     const ta = taRef.current;
@@ -312,7 +316,7 @@ export const ScriptConsolePanel: React.FC<ScriptConsolePanelProps> = (props) => 
       reportError(ps);
       return;
     }
-    const res = runCadScript(buf.code, doc, props.hostHistory, props.lispEnv, selectedIds);
+    const res = runCadScript(buf.code, doc, props.hostHistory, props.lispEnv, selectedIds, props.aliases);
     const undoMeta = res.undoMetaMutated
       ? { undoGroupStarts: res.undoGroupStarts, undoMarks: res.undoMarks, undoControl: res.undoControl, undoAuto: res.undoAuto }
       : undefined;
@@ -333,10 +337,15 @@ export const ScriptConsolePanel: React.FC<ScriptConsolePanelProps> = (props) => 
     }
     const diff = diffDrawing(doc, res.doc);
     if (res.error) {
-      reportError(`${res.error}${res.commandsExecuted ? ` (${res.commandsExecuted} command(s) ran before the error)` : ''}`, res.logs.slice(-6));
-      // Partial result before the error: show it (the dock stays open so the error can be read).
+      const errText = `${res.error}${res.commandsExecuted ? ` (${res.commandsExecuted} command(s) ran before the error)` : ''}`;
+      reportError(errText, res.logs.slice(-6));
+      // Partial result before the error: show it. On narrow screens the dock steps aside like after a
+      // successful run, so the error also goes to the command log where it stays readable.
       const touched = [...diff.created, ...diff.changedIds];
-      if (touched.length) props.onRevealEntities(res.doc, touched);
+      if (touched.length) {
+        props.onLog([`Script stopped: ${errText}`]);
+        finishRun(res.doc !== doc, res.doc, touched);
+      }
       return;
     }
     const lines: OutputLine[] = [
@@ -533,7 +542,7 @@ export const ScriptConsolePanel: React.FC<ScriptConsolePanelProps> = (props) => 
             onChange={(e) => {
               const ex = SCRIPT_EXAMPLES[lang][Number(e.target.value)];
               if (ex) {
-                setCode(ex.code, undefined);
+                setCode(ex.code, null);
                 setOutput([{ kind: 'info', text: `Example "${ex.label}" inserted. Press ${info.run}.` }]);
               }
             }}

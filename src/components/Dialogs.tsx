@@ -152,6 +152,7 @@ interface DialogsProps {
   lispEnv?: Map<string, unknown>;
   /** ALIASEDIT: user-wide shortcuts + loaded LISP commands. */
   userAliases?: Record<string, string>;
+  userAliasesActive?: boolean;
   onSetUserAliases?: (next: Record<string, string>) => void;
   lispCommands?: Record<string, string>;
   undoStack?: CadDocument[];
@@ -451,6 +452,7 @@ export const Dialogs: React.FC<DialogsProps> = (props) => {
             activeBeditBlock={props.activeBeditBlock ?? null}
             exportDoc={props.exportDoc}
             userAliases={props.userAliases}
+            userAliasesActive={props.userAliasesActive}
             onSetUserAliases={props.onSetUserAliases}
             lispCommands={props.lispCommands}
           />

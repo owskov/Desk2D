@@ -2,6 +2,7 @@ import { pt } from '@geom/index';
 import {
   CadDocument,
   CadEntity,
+  InsertEntity,
   Layer,
   createId,
   entityBBox,
@@ -306,11 +307,19 @@ const __desk2dMacro = (() => {
   const xy = (e, kx, ky, f) => { if (typeof e[kx] === 'number' && typeof e[ky] === 'number') { const p = f(e[kx], e[ky]); e[kx] = p[0]; e[ky] = p[1]; } };
   const transformSnap = (ids, f, extra) => {
     const m = index();
+    const seen = { __proto__: null }; // the same object twice in one call moves once (like the host)
     for (let i = 0; i < ids.length; i++) {
+      if (seen['#' + ids[i]] === true) continue;
+      seen['#' + ids[i]] = true;
       const e = m['#' + ids[i]];
       if (!e) continue;
       xy(e, 'x1', 'y1', f); xy(e, 'x2', 'y2', f); xy(e, 'cx', 'cy', f); xy(e, 'x', 'y', f);
-      if (isArr(e.points)) for (let j = 0; j < e.points.length; j++) { const p = f(e.points[j].x, e.points[j].y); e.points[j] = { x: p[0], y: p[1] }; }
+      if (isArr(e.points)) {
+        // Always a NEW array: the queued add op must keep its original points (the host replays the move).
+        const np = [];
+        for (let j = 0; j < e.points.length; j++) { const p = f(e.points[j].x, e.points[j].y); np[j] = { x: p[0], y: p[1] }; }
+        e.points = np;
+      }
       e.bbox = null;
       if (extra) extra(e);
     }
@@ -322,6 +331,7 @@ const __desk2dMacro = (() => {
     if (snap) {
       let g = geom;
       if (kind === 'rect') g = { points: [{ x: geom.x, y: geom.y }, { x: geom.x + geom.w, y: geom.y }, { x: geom.x + geom.w, y: geom.y + geom.h }, { x: geom.x, y: geom.y + geom.h }], closed: true };
+      if (isArr(g.points)) { const cp = []; for (let i = 0; i < g.points.length; i++) cp[i] = { x: g.points[i].x, y: g.points[i].y }; g = { ...g, points: cp }; }
       const ent = { ...g, id: tmp, type: kind === 'rect' ? 'polyline' : kind, layer: layer || snap.currentLayer, color, selected: false, bbox: null };
       snap.entities[snap.entities.length] = ent;
       if (byId) byId['#' + tmp] = ent;
@@ -550,8 +560,10 @@ const MAX_VERTICES_TOTAL = 200_000;
 /** Total geometry work for move/rotate/scale (sum of vertices touched), so repeated transforms of a huge polyline stay bounded. */
 const MAX_TRANSFORM_COST = 2_000_000;
 function transformCostOf(e: CadEntity): number {
-  const anyE = e as unknown as { vertices?: unknown[]; points?: unknown[]; fitPoints?: unknown[] };
-  return 1 + (anyE.vertices?.length ?? 0) + (anyE.points?.length ?? 0) + (anyE.fitPoints?.length ?? 0);
+  const anyE = e as unknown as { vertices?: unknown[]; points?: unknown[]; fitPoints?: unknown[]; controlPoints?: unknown[]; loops?: unknown[][]; clipPolygon?: unknown[] };
+  let cost = 1 + (anyE.vertices?.length ?? 0) + (anyE.points?.length ?? 0) + (anyE.fitPoints?.length ?? 0) + (anyE.controlPoints?.length ?? 0) + (anyE.clipPolygon?.length ?? 0);
+  if (Array.isArray(anyE.loops)) for (const l of anyE.loops) cost += Array.isArray(l) ? l.length : 0;
+  return cost;
 }
 
 function newLayerFrom(doc: CadDocument, name: string): Layer {
@@ -600,6 +612,41 @@ export function applyMacroOps(
   let steps = 0;
   let idRefs = 0;
   let transformCost = 0;
+  // Block extents (relative to the base point), measured once per block and charged to the transform budget.
+  // Inserts are checked from their own transformed placement, never from a cached scene index of the old drawing.
+  const blockExtent = new Map<string, number>();
+  const extentOfBlock = (name: string): number => {
+    const known = blockExtent.get(name);
+    if (known !== undefined) return known;
+    const def = working.blocks?.[name];
+    let ext = 0;
+    if (def) {
+      transformCost += def.entities.length;
+      if (transformCost > MAX_TRANSFORM_COST) {
+        throw new Error(`The macro moves/rotates/scales too much geometry in total (max ${MAX_TRANSFORM_COST} points per run). Transform once instead of in many small steps.`);
+      }
+      for (const c of def.entities) {
+        const b = entityBBox(c, working, 1, true);
+        for (const v of [b.minX - def.basePoint.x, b.maxX - def.basePoint.x, b.minY - def.basePoint.y, b.maxY - def.basePoint.y]) {
+          if (Number.isFinite(v)) ext = Math.max(ext, Math.abs(v));
+        }
+      }
+    }
+    blockExtent.set(name, ext);
+    return ext;
+  };
+  const resultTooFar = (e: CadEntity): boolean => {
+    if (e.type === 'insert') {
+      const ins = e as InsertEntity;
+      const dyn = ins.dynamicValues;
+      const stretch = Math.max(1, Math.abs(dyn?.stretchX ?? 1), Math.abs(dyn?.stretchY ?? 1));
+      const reach = Math.max(Math.abs(ins.scaleX), Math.abs(ins.scaleY)) * stretch * extentOfBlock(ins.blockName) * Math.SQRT2;
+      const far = Math.max(Math.abs(ins.position.x), Math.abs(ins.position.y)) + reach;
+      return !Number.isFinite(far) || far > RESULT_LIMIT;
+    }
+    const bb = entityBBox(e, working, 0, true);
+    return [bb.minX, bb.minY, bb.maxX, bb.maxY].some((v) => Number.isFinite(v) && Math.abs(v) > RESULT_LIMIT) || Number.isNaN(bb.minX);
+  };
   let vertexTotal = 0;
 
   const resolveIds = (ids: unknown): string[] => {
@@ -737,8 +784,7 @@ export function applyMacroOps(
             throw new Error(`The macro moves/rotates/scales too much geometry in total (max ${MAX_TRANSFORM_COST} points per run). Transform once instead of in many small steps.`);
           }
           const next = fn(byId.get(id)!);
-          const bb = entityBBox(next, working);
-          if ([bb.minX, bb.minY, bb.maxX, bb.maxY].some((v) => Number.isFinite(v) && Math.abs(v) > RESULT_LIMIT) || Number.isNaN(bb.minX)) {
+          if (resultTooFar(next)) {
             throw new Error('The result would lie too far from the origin (beyond ±1e12). Use smaller moves or scale factors.');
           }
           byId.set(id, next);
@@ -830,14 +876,36 @@ export function tryApplyJsPluginDelta(
       }
     }
   }
-  // Layers may have been locked while the macro ran: never write to a locked layer.
+  // Layers may have changed while the macro ran. DXF layer names are case-insensitive, so a layer the macro
+  // creates ("WALLS") that the user meanwhile created as "walls" is the same layer: use the live one.
+  const liveByUpper = new Map(liveDoc.layers.map((l) => [l.name.toUpperCase(), l]));
+  const renamed = new Map<string, string>();
+  for (const l of res.addedLayers ?? []) {
+    const live = liveByUpper.get(l.name.toUpperCase());
+    if (live && live.name !== l.name) renamed.set(l.name, live.name);
+  }
+  const addedEntities = renamed.size
+    ? (res.addedEntities ?? []).map((e) => (renamed.has(e.layer) ? { ...e, layer: renamed.get(e.layer)! } : e))
+    : (res.addedEntities ?? []);
+  // New objects must not land on a layer that was frozen or turned off meanwhile (they would be invisible).
+  for (const e of addedEntities) {
+    const live = liveByUpper.get(e.layer.toUpperCase());
+    if (live && (live.frozen || live.visible === false)) {
+      return {
+        applied: false,
+        doc: liveDoc,
+        conflictReason: `Macro result discarded: layer "${live.name}" was ${live.frozen ? 'frozen' : 'turned off'} while the macro ran, so the new objects would be invisible. ${live.frozen ? 'Thaw' : 'Turn on'} it and run again.`,
+      };
+    }
+  }
+  // Never write to a layer that is locked now.
   const lockedNow = new Set(liveDoc.layers.filter((l) => l.locked).map((l) => l.name));
   if (lockedNow.size) {
     const liveLayerOf = new Map(liveDoc.entities.map((e) => [e.id, e.layer]));
     const hitsLocked =
       externalDeletedIds.some((id) => lockedNow.has(liveLayerOf.get(id) ?? '')) ||
       externalModified.some((e) => lockedNow.has(liveLayerOf.get(e.id) ?? '') || lockedNow.has(e.layer)) ||
-      (res.addedEntities ?? []).some((e) => lockedNow.has(e.layer));
+      addedEntities.some((e) => lockedNow.has(e.layer));
     if (hitsLocked) {
       return { applied: false, doc: liveDoc, conflictReason: 'Macro result discarded: it would change a locked layer. Unlock the layer and run again.' };
     }
@@ -850,11 +918,10 @@ export function tryApplyJsPluginDelta(
     if (delSet.has(e.id)) continue;
     nextEntities.push(modMap.get(e.id) ?? e);
   }
-  for (const added of res.addedEntities ?? []) {
+  for (const added of addedEntities) {
     if (!existingIds.has(added.id)) nextEntities.push(added);
   }
-  const liveLayerNames = new Set(liveDoc.layers.map((l) => l.name));
-  const newLayers = (res.addedLayers ?? []).filter((l) => !liveLayerNames.has(l.name));
+  const newLayers = (res.addedLayers ?? []).filter((l) => !liveByUpper.has(l.name.toUpperCase()));
   return {
     applied: true,
     doc: {

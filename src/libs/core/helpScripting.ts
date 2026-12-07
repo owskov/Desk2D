@@ -90,6 +90,7 @@ export const SCRIPTING_HELP_ARTICLES: readonly HelpArticle[] = [
     tips: [
       'Example – number the selected holes: cad.getSelection().filter((e) => e.type === "circle").forEach((h, i) => cad.addText(h.cx - 3, h.cy + 12, `${i + 1}`, 8));',
       'Load… opens .js files and Save… downloads your macro.',
+      'In the browser version JavaScript macros need a connection (their sandbox cannot use the offline cache); LISP and .scr work offline.',
     ],
     relatedCommands: ['JSRUN'],
   },

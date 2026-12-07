@@ -335,6 +335,8 @@ export function runCadScript(
   initialLispEnv?: LispEnv,
   /** Objects selected before the script ran (PICKFIRST): used by MOVE/COPY/ERASE etc. and `(ssget "I")`. */
   initialSelection?: Iterable<string>,
+  /** Command shortcuts in effect (ALIASEDIT / drawing aliases), applied to command words like on the command line. */
+  aliases?: Record<string, string>,
 ): CadScriptResult {
   const { tokens, lines, error: lexError } = tokenizeScript(scriptText);
   if (lexError) {
@@ -588,7 +590,7 @@ export function runCadScript(
     }
 
     const tok = tokens[i];
-    const token = tok.value;
+    let token = tok.value;
 
     // Inline AutoLISP evaluation (persists lispEnv & undo marks/groups across lines AND feeds return value to active commands!)
     if (tok.isLisp) {
@@ -674,6 +676,9 @@ export function runCadScript(
       if (token.trim() === '') {
         continue;
       }
+      // A command word may be a user shortcut (e.g. HUL → CIRCLE), exactly as typed on the command line.
+      const aliasHit = aliases?.[token.trim().toUpperCase().replace(/^'?[_.]*/, '')];
+      if (aliasHit && /^[A-Za-z0-9_:\-]+$/.test(aliasHit)) token = aliasHit;
       const rawUp = token.trim().toUpperCase();
       // Support bare invocation of AutoLISP `c:*` commands defined earlier in the script or session!
       const lispCmdKey = rawUp.startsWith('C:') ? rawUp : `C:${rawUp}`;

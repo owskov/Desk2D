@@ -51,8 +51,6 @@ function stampSwCacheVersion(): Plugin {
           .update(builtAssets.join('\n'))
           .update('\n')
           .update(swSrc)
-          // Unhashed static files that sw.js serves cache-first must also roll the cache version.
-          .update(fs.existsSync(path.join(resolvedOut, 'js-macro-frame.js')) ? fs.readFileSync(path.join(resolvedOut, 'js-macro-frame.js')) : '')
           .digest('hex')
           .slice(0, 12);
         swSrc = swSrc.replace(/__FREE2DCAD_SW_VERSION__/g, `v4-${hash}`);

@@ -213,7 +213,7 @@ import {
 import { CadCanvas } from './components/CadCanvas';
 import { PropertiesPanel } from './components/PropertiesPanel';
 import { LayerManager } from './components/LayerManager';
-import { ScriptConsolePanel, SCRIPT_EXAMPLES, type ScriptBuffer, type ScriptLang } from './components/ScriptConsolePanel';
+import { ScriptConsolePanel, SCRIPT_EXAMPLES, diffDrawing, type ScriptBuffer, type ScriptLang } from './components/ScriptConsolePanel';
 import {
   AiAssistantPanel,
   type ApplyAgentDocumentRequest,
@@ -3937,9 +3937,10 @@ export const App: React.FC = () => {
           }
           mutateTab((tab) => ({ ...tab, lispEnv: res.env }));
           appendLogs([`> ${upper}`, ...res.output, `CAD LISP c:${registeredLisp.replace(/^c:/i, '')} finished.`]);
-          const hadIds = new Set(doc.entities.map((e) => e.id));
-          const createdIds = res.doc.entities.filter((e) => !hadIds.has(e.id)).map((e) => e.id);
-          if (createdIds.length) handleRevealEntities(res.doc, createdIds);
+          // Bring new AND changed objects into view (a moved object may have left the screen).
+          const lispDiff = diffDrawing(doc, res.doc);
+          const touchedIds = [...lispDiff.created, ...lispDiff.changedIds];
+          if (touchedIds.length) handleRevealEntities(res.doc, touchedIds);
           const hostActions =
             res.requestedHostActions ?? (res.requestedActions ?? []).map((a) => ({ action: a, doc: res.doc, keepDirty: false }));
           for (const ha of hostActions) handleRunHostAction(ha.action, ha.doc, ha.keepDirty);
@@ -6424,6 +6425,7 @@ export const App: React.FC = () => {
             onBufferChange={(lang, next) => setScriptBuffers((b) => ({ ...b, [lang]: next }))}
             doc={doc}
             selectedIds={selectedIds}
+            aliases={effectiveAliases}
             lispEnv={currentTab.lispEnv}
             hostHistory={
               currentTab.beditSession
@@ -6573,6 +6575,7 @@ export const App: React.FC = () => {
         }}
         lispEnv={currentTab.lispEnv}
         userAliases={userAliases}
+        userAliasesActive={scriptingEnabled}
         onSetUserAliases={setUserAliases}
         lispCommands={currentTab.lispCommands}
         undoStack={currentTab.beditSession ? currentTab.beditSession.undoStack : currentTab.undoStack}

@@ -7,7 +7,6 @@ const BUILD_PRECACHE_ASSETS = Array.isArray(RAW_BUILD_ASSETS) ? RAW_BUILD_ASSETS
 
 const REQUIRED_STATIC_ASSETS = [
   './wasm/libredwg-web.wasm',
-  './js-macro-frame.js',
 ];
 
 const OPTIONAL_STATIC_ASSETS = [
@@ -64,9 +63,7 @@ function isFree2dCadAssetPath(pathname, scopePath) {
   if (isFree2dCadAppShellPath(pathname, scopePath)) return true;
   if (
     pathname === `${scopePath}favicon.svg` ||
-    pathname === `${scopePath}manifest.webmanifest` ||
-    // JSRUN sandbox frame bootstrap (loaded by an opaque-origin srcdoc frame; must work offline too)
-    pathname === `${scopePath}js-macro-frame.js`
+    pathname === `${scopePath}manifest.webmanifest`
   ) {
     return true;
   }

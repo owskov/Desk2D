@@ -177,3 +177,12 @@ describe('council round 2 — startup files without browser storage', () => {
     expect(res.error).toMatch(/does not allow saving/);
   });
 });
+
+describe('council round 3 — .scr uses command shortcuts', () => {
+  it('runs a user alias like the command line does', () => {
+    const before = beslag().entities.length;
+    const res = runCadScript('HUL 20,20 5\n', beslag(), undefined, undefined, undefined, { HUL: 'CIRCLE' });
+    expect(res.error).toBeUndefined();
+    expect(res.doc.entities.length).toBe(before + 1);
+  });
+});

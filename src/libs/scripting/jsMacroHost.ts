@@ -94,7 +94,8 @@ export function runJsMacro(code: string, doc: CadDocument, opts: RunJsMacroOptio
 
   const { source, userLineOffset } = composeMacroSource(code);
   const snapshot = buildMacroSnapshot(doc, opts.selectedIds ?? []);
-  // Static file from public/ (served next to index.html, precached by sw.js for offline use).
+  // Static file from public/, served next to index.html. Not served from the service-worker cache: browsers never let a
+  // service worker answer requests from an opaque-origin frame, so the web version needs a connection for JSRUN.
   const frameUrl = new URL(JS_MACRO_FRAME_FILE, document.baseURI).href;
   if (!isCspSafeUrl(frameUrl)) {
     return Promise.resolve(
@@ -144,7 +145,8 @@ export function runJsMacro(code: string, doc: CadDocument, opts: RunJsMacroOptio
         finish(() =>
           fail(
             typeof navigator !== 'undefined' && navigator.onLine === false
-              ? 'Could not start the JavaScript sandbox: you are offline and its file (js-macro-frame.js) is not available yet. Connect once and try again. LISP and .scr scripts still work.'
+              ? // The isolated (opaque-origin) frame cannot use the app's offline cache, so the web version needs a connection.
+                'JavaScript macros need a connection in the browser version: their isolated sandbox cannot use the offline cache. You are offline — LISP and .scr scripts still work.'
               : 'Could not start the JavaScript sandbox: its file (js-macro-frame.js) did not load — the server or this app’s security settings blocked it. LISP and .scr scripts still work.',
           ),
         ),

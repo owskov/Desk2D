@@ -375,3 +375,56 @@ describe('council round 2 — fixes', () => {
     expect(out.conflictReason).toMatch(/Paper Space/);
   });
 });
+
+describe('council round 3 — fixes', () => {
+  it('moving a new polyline is applied once (read model and queued op do not share points)', async () => {
+    const { doc } = docWithHoles();
+    const code = `
+      const p = cad.addPolyline([[0, 0], [5, 0]], false);
+      cad.move(p, 10, 0);
+      cad.log(cad.getEntities().find((e) => e.id === p).points[0].x);`;
+    const run = await runInFakeWorker(code, doc);
+    const msg = run.messages[0];
+    expect(msg.logs).toEqual(['10']);
+    const res = applyMacroOps(doc, msg.ops);
+    expect(res.ok).toBe(true);
+    expect((res.addedEntities![0] as unknown as { vertices: Array<{ x: number }> }).vertices[0].x).toBe(10);
+  });
+
+  it('the same id twice in one call moves the read model once, like the host', async () => {
+    const { doc, holeIds } = docWithHoles();
+    const run = await runInFakeWorker(`cad.move(["${holeIds[0]}", "${holeIds[0]}"], 10, 0); cad.log(cad.getEntities().find((e) => e.id === "${holeIds[0]}").cx);`, doc);
+    expect(run.messages[0].logs).toEqual(['45']);
+  });
+
+  it('checks transformed blocks from their own placement, also in large indexed drawings', () => {
+    const doc = createBlankDocument('Blocks', 'mm');
+    doc.blocks = {
+      B: { name: 'B', basePoint: { x: 0, y: 0 }, entities: [{ id: 'b1', type: 'line', layer: '0', color: 'BYLAYER', linetype: 'BYLAYER', lineweight: -1, ltscale: 1, visible: true, p1: { x: 0, y: 0 }, p2: { x: 1e6, y: 0 } } as never] },
+    };
+    for (let i = 0; i < 200; i++) {
+      doc.entities.push({ id: `i${i}`, type: 'insert', blockName: 'B', position: { x: i, y: 0 }, scaleX: 1, scaleY: 1, rotation: 0, layer: '0', color: 'BYLAYER', linetype: 'BYLAYER', lineweight: -1, ltscale: 1, visible: true } as never);
+    }
+    const res = applyMacroOps(doc, [
+      { op: 'scale', ids: ['i0'], cx: 0, cy: 0, factor: 1e6 },
+      { op: 'scale', ids: ['i0'], cx: 0, cy: 0, factor: 10 },
+    ]);
+    expect(res.error).toMatch(/too far from the origin/);
+  });
+
+  it('rechecks destination layers against the live drawing (off/frozen, case-insensitive locked)', () => {
+    const { doc } = docWithHoles();
+    const res = applyMacroOps(doc, [{ op: 'add', kind: 'line', layer: 'WALLS', x1: 0, y1: 0, x2: 1, y2: 1 }]);
+    expect(res.ok).toBe(true);
+    const lay = (name: string, extra: object) => ({ name, color: '#fff', linetype: 'CONTINUOUS', lineweight: 0.25, visible: true, frozen: false, locked: false, printable: true, ...extra }) as never;
+    const off = { ...doc, layers: [...doc.layers, lay('WALLS', { visible: false })] };
+    expect(tryApplyJsPluginDelta(off, res, doc).conflictReason).toMatch(/turned off/);
+    const lockedLower = { ...doc, layers: [...doc.layers, lay('walls', { locked: true })] };
+    expect(tryApplyJsPluginDelta(lockedLower, res, doc).conflictReason).toMatch(/locked/);
+    const plainLower = { ...doc, layers: [...doc.layers, lay('walls', {})] };
+    const merged = tryApplyJsPluginDelta(plainLower, res, doc);
+    expect(merged.applied).toBe(true);
+    expect(merged.doc.layers.filter((l) => l.name.toUpperCase() === 'WALLS').length).toBe(1);
+    expect(merged.doc.entities.at(-1)!.layer).toBe('walls');
+  });
+});

@@ -13,6 +13,8 @@ import {
 export interface AliasEditorProps {
   doc: CadDocument;
   userAliases: Record<string, string>;
+  /** False while Scripts & Macros (Preview) is off: "all drawings" shortcuts only work with the group on. */
+  userAliasesActive?: boolean;
   onSetUserAliases: (next: Record<string, string>) => void;
   lispCommands: Record<string, string>;
   onCommitDoc: (patch: (d: CadDocument) => CadDocument, pushUndo?: boolean) => void;
@@ -24,10 +26,11 @@ export interface AliasEditorProps {
 type Scope = 'user' | 'drawing';
 
 /** ALIASEDIT: create, check and manage command shortcuts. */
-export const AliasEditor: React.FC<AliasEditorProps> = ({ doc, userAliases, onSetUserAliases, lispCommands, onCommitDoc, onLog, onDownloadBlob, onClose }) => {
+export const AliasEditor: React.FC<AliasEditorProps> = ({ doc, userAliases, userAliasesActive = true, onSetUserAliases, lispCommands, onCommitDoc, onLog, onDownloadBlob, onClose }) => {
   const [alias, setAlias] = useState('');
   const [target, setTarget] = useState('');
-  const [scope, setScope] = useState<Scope>('user');
+  // With Preview off only drawing shortcuts are active, so never offer a save that would not work.
+  const [scope, setScope] = useState<Scope>(userAliasesActive ? 'user' : 'drawing');
   const [problem, setProblem] = useState<AliasValidation | null>(null);
   const [pendingOverride, setPendingOverride] = useState<AliasValidation | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
@@ -209,7 +212,8 @@ export const AliasEditor: React.FC<AliasEditorProps> = ({ doc, userAliases, onSe
         </div>
         <div className="mini-row" role="radiogroup" aria-label="Where to save">
           <label className="check-inline">
-            <input type="radio" name="alias-scope" checked={scope === 'user'} onChange={() => setScope('user')} /> All drawings (this computer)
+            <input type="radio" name="alias-scope" data-testid="alias-scope-user" checked={scope === 'user'} disabled={!userAliasesActive} onChange={() => setScope('user')} /> All drawings (this computer)
+            {!userAliasesActive && <span className="prop-hint"> — needs Scripts &amp; Macros (Settings → Preview features)</span>}
           </label>
           <label className="check-inline">
             <input type="radio" name="alias-scope" checked={scope === 'drawing'} onChange={() => setScope('drawing')} /> This drawing only (saved in .f2d)
