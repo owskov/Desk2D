@@ -431,8 +431,10 @@ export function tryApplyConstraintSafely(
 
   if (spec.category === 'dimensional') {
     // No value typed: lock what the objects measure today (never an arbitrary default that would resize them).
+    // Measured only when the value is actually used (reusing an existing variable needs none).
+    const reusesVariable = Boolean(paramClean) && !spec.overwriteExistingParam && (doc.parameters ?? []).some((p) => p.name === paramClean);
     let rawVal = exprClean;
-    if (!rawVal) {
+    if (!rawVal && !reusesVariable) {
       const m = measureConstraintDefaultValue(spec.kind as DimensionalConstraintKind, targetEntities);
       if (m === null || !Number.isFinite(m)) return { ok: false, doc, warning: paramMsg('needValue', undefined, spec.lang) };
       rawVal = String(Number(m.toFixed(6)));

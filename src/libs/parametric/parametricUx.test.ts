@@ -514,20 +514,28 @@ describe('Council round 4: blank values, scoped remedies, precise variable delet
     },
   );
 
-  it('a conflict retry reuses the measured value instead of a default', async () => {
-    const doc0: CadDocument = { ...createBlankDocument(), entities: [L('a', [0, 0], [120, 0])] };
-    let doc = tryApplyConstraintSafely(doc0, { category: 'dimensional', kind: 'distance', entityIds: ['a'], expression: '120' }).doc;
-    doc = tryApplyConstraintSafely(doc, { category: 'geometric', kind: 'fix', entityIds: ['a'] }).doc;
+  it('a conflict retry reuses the measured value instead of a default', () => {
+    // An old, unsatisfied 100 rule on the 120 line: locking the measured 120 must conflict with it.
+    const doc: CadDocument = {
+      ...createBlankDocument(),
+      entities: [L('a', [0, 0], [120, 0])],
+      constraints: [{ id: 'old', category: 'dimensional', kind: 'distance', entityIds: ['a'], expression: '100', targetValue: 100 }],
+    };
     const state = createConstrainPickCommandState({ category: 'dimensional', kind: 'horizontalDist' });
     const picked = handleCommandPoint(state, { x: 60, y: 0 }, doc, 5);
-    const st = picked.nextState!;
-    const r = handleCommandInput(st, 'APPLY', doc, null, 5);
-    // Same size → no conflict at all; whatever happens, the line keeps its 120.
-    const d = r.docPatch ? r.docPatch(doc) : doc;
-    expect(len(line(d, 'a'))).toBeCloseTo(120, 6);
-    if (r.nextState?.name === 'CONSTRAINT_RESOLVE') {
-      expect(JSON.parse(r.nextState.pendingText!).spec.expression).toBe('120');
+    let d = picked.docPatch ? picked.docPatch(doc) : doc;
+    let st = picked.nextState!;
+    if (st.name === 'CONSTRAIN_PICK') {
+      const r = handleCommandInput(st, 'APPLY', d, null, 5);
+      if (r.docPatch) d = r.docPatch(d);
+      st = r.nextState!;
     }
+    expect(st?.name).toBe('CONSTRAINT_RESOLVE');
+    expect(JSON.parse(st.pendingText!).spec.expression).toBe('120');
+    const fixed = handleCommandInput(st, 'REMOVE', d, null, 5);
+    const after = fixed.docPatch!(d);
+    expect(len(line(after, 'a'))).toBeCloseTo(120, 6);
+    expect(after.constraints!.some((c) => c.id === 'old')).toBe(false);
   });
 
   /** A fixed Ø8 hole beside an independent 15 mm line whose old dimension (25) was never satisfied. */
@@ -577,12 +585,42 @@ describe('Council round 4: blank values, scoped remedies, precise variable delet
     expect(len(line(r.doc, 'z'))).toBeCloseTo(15, 6);
   });
 
-  it('deleting a variable keeps full precision and is validated first', async () => {
-    const { evalParamExpr } = await import('./expressions');
-    // What the panel substitutes for step = 1e-7: String(1e-7) round-trips, toFixed(6) would give 0.
-    expect(evalParamExpr(`${String(1e-7)}/2`, {})).toBeCloseTo(5e-8, 20);
-    expect(panelSource).toContain('String(values[name])');
-    expect(panelSource).toMatch(/was not deleted/);
+  describe('planVariableDelete', () => {
+    const P = (name: string, expression: string) => ({ name, expression, value: 0 });
+    it('substitutes the value inside formulas and keeps links to surviving variables', async () => {
+      const { planVariableDelete } = await import('./variableDelete');
+      const params = [P('width', '120'), P('h', '30'), P('half', 'width/2 + h')];
+      const cons = [
+        { id: 'd1', category: 'dimensional' as const, kind: 'distance' as const, entityIds: ['a'], expression: 'width', parameterName: 'width', targetValue: 120 },
+        { id: 'd2', category: 'dimensional' as const, kind: 'distance' as const, entityIds: ['b'], expression: 'half', targetValue: 90 },
+      ];
+      const plan = planVariableDelete(params, cons, 'width');
+      expect(plan.ok).toBe(true);
+      if (!plan.ok) return;
+      expect(plan.parameters.map((p) => p.name)).toEqual(['h', 'half']);
+      expect(plan.parameters.find((p) => p.name === 'half')!.expression).toBe('120/2 + h');
+      const d1 = plan.constraints.find((c) => c.id === 'd1')!;
+      expect(d1.expression).toBe('120');
+      expect(d1.targetValue).toBe(120);
+      expect(d1.parameterName).toBeUndefined();
+      expect(plan.constraints.find((c) => c.id === 'd2')).toBe(cons[1]); // untouched: still follows "half"
+    });
+    it('wraps negative values and keeps full precision (1e-7 never becomes 0)', async () => {
+      const { planVariableDelete } = await import('./variableDelete');
+      const neg = planVariableDelete([P('off', '-5'), P('x', '10 - off')], [], 'off');
+      expect(neg.ok && neg.parameters[0].expression).toBe('10 - (-5)');
+      expect(neg.ok && neg.parameters[0].value).toBe(15);
+      const tiny = planVariableDelete([P('step', '1e-7'), P('halfStep', 'step/2'), P('span', '1/halfStep')], [], 'step');
+      expect(tiny.ok).toBe(true);
+      expect(tiny.ok && tiny.parameters.find((p) => p.name === 'halfStep')!.expression).toBe('1e-7/2');
+    });
+    it('refuses a delete that would leave a dimension non-positive and changes nothing', async () => {
+      const { planVariableDelete } = await import('./variableDelete');
+      const cons = [{ id: 'd', category: 'dimensional' as const, kind: 'distance' as const, entityIds: ['a'], expression: 'w - 10', targetValue: 0 }];
+      const plan = planVariableDelete([P('w', '10')], cons, 'w', 'da');
+      expect(plan.ok).toBe(false);
+      expect(!plan.ok && plan.error).toMatch(/blev ikke slettet/);
+    });
   });
 
   it('a row of 24 holes gets collision-free badges inside the viewport; nothing is lost', async () => {

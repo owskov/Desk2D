@@ -228,7 +228,6 @@ export interface ActiveCommandState {
   };
 }
 
-/** Clear an active transparent point modifier (M2P / FROM) and restore the command's saved prompt and basePoint. */
 /**
  * Resolve a blank dimensional value to what the picked objects measure now (exact, 6 decimals), so click-to-finish,
  * Enter/Apply and a later conflict retry all lock the same size instead of falling back to a default.
@@ -244,6 +243,7 @@ function withMeasuredExpression(
   return m !== null && Number.isFinite(m) ? { ...spec, expression: String(Number(m.toFixed(6))) } : spec;
 }
 
+/** Clear an active transparent point modifier (M2P / FROM) and restore the command's saved prompt and basePoint. */
 export function clearCommandPointModifier(state: ActiveCommandState | null): ActiveCommandState | null {
   if (!state?.pointModifier) return state;
   return {

@@ -24,12 +24,14 @@ import {
   isEntityCompatibleWithConstraint,
   paramMsg,
   anchorsForConstraints,
-  evalParamExpr,
   explainConstraintFailure,
   resolveParameters,
   solveConstraintsSafe,
   tryApplyConstraintSafely,
   validateConstraintEntities,
+  constraintUsesAny,
+  localizeParamErrors,
+  planVariableDelete,
 } from '@parametric/index';
 
 /**
@@ -171,7 +173,7 @@ export const ConstraintBuilderPanel: React.FC<ParametricPanelProps> = ({
     if (cat !== 'dimensional' || compatibleEntities.length < bounds.min) return null;
     const m = measureConstraintDefaultValue(dKind, compatibleEntities);
     return m !== null && Number.isFinite(m) ? String(Number(m.toFixed(6))) : null;
-  }, [cat, dKind, compatibleEntities, bounds.min, doc.settings.precision]);
+  }, [cat, dKind, compatibleEntities, bounds.min]);
   useEffect(() => {
     // Untouched: always show what the current selection measures (empty = "the size you pick"), never a stale number.
     if (!exprTouched) setExpr(measuredText ?? '');
@@ -460,28 +462,6 @@ function dependentVariables(params: readonly UserParameter[], name: string): Set
   return out;
 }
 
-function constraintUsesAny(c: ParametricConstraint, names: ReadonlySet<string>): boolean {
-  if (c.category !== 'dimensional') return false;
-  if (c.parameterName && names.has(c.parameterName)) return true;
-  const expr = c.expression ?? '';
-  for (const n of names) if (new RegExp(`\\b${n}\\b`).test(expr)) return true;
-  return false;
-}
-
-/** resolveParameters() reports in English; translate the common cases for the Danish app. */
-function localizeParamErrors(errors: readonly string[], lang: AppLanguage): string {
-  if (lang !== 'da') return errors.join(' | ');
-  return errors
-    .map((e) =>
-      e
-        .replace(/Unknown parameter (\w+)/, 'Ukendt variabel $1')
-        .replace(/Circular dependency:/, 'Cirkulær afhængighed:')
-        .replace(/Duplicate parameter/, 'Variablen findes to gange')
-        .replace(/Invalid or reserved parameter name/, 'Ugyldigt eller reserveret variabelnavn'),
-    )
-    .join(' | ');
-}
-
 export const ParametersPanel: React.FC<ParametricPanelProps> = ({
   doc,
   initialTab,
@@ -525,7 +505,6 @@ export const ParametersPanel: React.FC<ParametricPanelProps> = ({
     return map;
   }, [constraints, params]);
 
-  /** Set (add or change) a variable and re-solve with the minimal-change solver; the panel stays open. */
   /** The panel stays docked while modes change: never edit the base drawing during Trace or in the Block Editor. */
   const blockedReason = (): string | null => {
     if (doc.activeTraceId) return t(uiLang, 'Exit Trace review mode first.', 'Afslut Trace-gennemgang først.');
@@ -540,6 +519,7 @@ export const ParametersPanel: React.FC<ParametricPanelProps> = ({
     return Boolean(why);
   };
 
+  /** Set (add or change) a variable and re-solve with the minimal-change solver; the panel stays open. */
   const setVariable = (name: string, expression: string, onError: (msg: string) => void): boolean => {
     const blocked = blockedReason();
     if (blocked) {
@@ -635,61 +615,14 @@ export const ParametersPanel: React.FC<ParametricPanelProps> = ({
       );
       if (!ok) return;
     }
-    // Variables that use `name` directly keep their current value (so formulas built on THEM keep working);
-    // dimensions that use `name` directly are frozen to their value. Links to surviving variables are untouched.
-    const deps = new Set(params.filter((x) => x.name !== name && new RegExp(`\\b${name}\\b`).test(x.expression)).map((x) => x.name));
-    const names = new Set([name]);
-    // Full precision (shortest round-trip text), so tiny values such as 1e-7 never collapse to 0.
-    const valueText = Number.isFinite(values[name]) ? String(values[name]) : '0';
-    const substitute = (expr: string): string => {
-      if (expr.trim() === name) return valueText;
-      return expr.replace(new RegExp(`\\b${name}\\b`, 'g'), Number(valueText) < 0 ? `(${valueText})` : valueText);
-    };
-    // The deleted name is replaced by its current value inside every formula, so "width/2 + h" becomes
-    // "60 + h" and keeps following h.
-    const nextParams = params
-      .filter((x) => x.name !== name)
-      .map((x) => {
-        if (!deps.has(x.name)) return x;
-        const expression = substitute(x.expression);
-        const v = evalParamExpr(expression, values);
-        return { ...x, expression, value: v !== null && Number.isFinite(v) ? v : x.value };
-      });
-    // Validate everything that survives before committing: no formula may end up broken or non-finite.
-    const check = resolveParameters(nextParams);
-    if (check.errors.length > 0 || nextParams.some((x) => !Number.isFinite(check.values[x.name]))) {
-      setFormError(
-        t(uiLang, `"${name}" was not deleted: `, `"${name}" blev ikke slettet: `) +
-          (check.errors.length > 0 ? localizeParamErrors(check.errors, uiLang) : t(uiLang, 'a formula would become invalid.', 'en formel ville blive ugyldig.')),
-      );
+    // Everything that used it keeps its current value (full precision); nothing is changed if a formula would break.
+    const plan = planVariableDelete(params, constraints, name, uiLang);
+    if (!plan.ok) {
+      setFormError(plan.error);
       return;
     }
-    const nextConstraints: ParametricConstraint[] = [];
-    for (const c of constraints) {
-      if (!constraintUsesAny(c, names)) {
-        nextConstraints.push(c);
-        continue;
-      }
-      const raw = c.expression?.trim() || c.parameterName || '';
-      if (!raw) {
-        nextConstraints.push(c);
-        continue;
-      }
-      const expression = substitute(raw);
-      const v = evalParamExpr(expression, check.values);
-      if (v === null || !Number.isFinite(v) || (c.kind !== 'angle' && v <= 0)) {
-        setFormError(
-          t(uiLang, `"${name}" was not deleted: `, `"${name}" blev ikke slettet: `) +
-            paramMsg('badFormula', { expr: expression, known: '' }, uiLang),
-        );
-        return;
-      }
-      const next: ParametricConstraint = { ...c, expression, targetValue: v };
-      if (next.parameterName === name) delete next.parameterName;
-      nextConstraints.push(next);
-    }
     setFormError(null);
-    onCommitDoc((d) => ({ ...d, parameters: nextParams, constraints: nextConstraints }), true);
+    onCommitDoc((d) => ({ ...d, parameters: plan.parameters, constraints: plan.constraints }), true);
     onLog([`PARAMETERS: ${t(uiLang, 'Deleted variable', 'Slettede variablen')} ${name}.`]);
   };
 

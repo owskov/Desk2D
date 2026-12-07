@@ -652,15 +652,15 @@ interface ConflictPending {
   next?: ActiveCommandState;
 }
 
-/**
- * One-click conflict remedy shared by every constraint entry point: offers "Remove <blocking rule> & apply",
- * "Change value" (dimensions) and Cancel. Returns null when there is no single removable rule to offer.
- */
 /** Cheap fingerprint of the constraint list (ids + values) to detect a stale conflict offer. */
 function constraintsStamp(doc: CadDocument): string {
   return (doc.constraints ?? []).map((c) => `${c.id}:${c.expression ?? ''}:${c.targetValue ?? ''}:${c.parameterName ?? ''}`).join('|');
 }
 
+/**
+ * One-click conflict remedy shared by every constraint entry point: offers "Remove <blocking rule> & apply",
+ * "Change value" (dimensions) and Cancel. Returns null when there is no single removable rule to offer.
+ */
 export function conflictResolveState(
   cmdName: string,
   doc: CadDocument,
@@ -2331,7 +2331,7 @@ export function tryHandleV3CommandInput(
       const { cmd, removeId } = pending;
       if (pending.stamp !== undefined && pending.stamp !== constraintsStamp(doc)) {
         return {
-          nextState: null,
+          nextState: pending.next ?? null,
           logs: [da ? `${cmd}: Bindingerne er ændret siden — intet fjernet.` : `${cmd}: The constraints changed since — nothing removed.`],
         };
       }

@@ -7,3 +7,4 @@ export * from './constraintHelpers';
 export * from './minimalSolver';
 export * from './autoConstrain';
 export * from './parametricText';
+export * from './variableDelete';

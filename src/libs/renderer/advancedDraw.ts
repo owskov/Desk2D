@@ -1297,7 +1297,10 @@ export function layoutConstraintBadges(
     }
     return null;
   };
-  const inView = (p: Point2D) => !viewport || (p.x >= 0 && p.y >= 0 && p.x <= viewport.width && p.y <= viewport.height);
+  // Anchors a little off-screen (a long line whose midpoint just left the view) still get a badge; `fitsView` keeps
+  // the badge itself on screen.
+  const inView = (p: Point2D) =>
+    !viewport || (p.x > -120 && p.y > -40 && p.x < viewport.width + 40 && p.y < viewport.height + 40);
   const fold = (key: string, c: ParametricConstraint, anchor: Point2D, sy: number) => {
     const o = overflow.get(key);
     if (o) o.count++;
@@ -1366,7 +1369,7 @@ export function layoutConstraintBadges(
       for (const a of anchors) place(c, a, text, false);
     }
   }
-  const pills: ConstraintBadgeHit[] = [];
+  const pills: number[] = []; // indices into `hits`
   for (const [key, o] of overflow) {
     const cl = clusters[Number(key)];
     const ax = cl?.x ?? toScreen(o.anchor).x;
@@ -1380,21 +1383,24 @@ export function layoutConstraintBadges(
     const spot = findSpot(ax, ay, pill.w, rowEnd.get(key));
     if (!spot) {
       // Even the "+N" pill has no room: merge into the nearest pill so every hidden rule stays reachable.
-      let best: ConstraintBadgeHit | null = null;
-      let bestD = Infinity;
-      for (const p of pills) {
-        const d = Math.hypot(p.cx - ax, p.cy - ay);
-        if (d < bestD) {
+      // Only a pill close to the hidden rules qualifies, so "+N" never lists rules far away from it.
+      let best = -1;
+      let bestD = MAX_REACH;
+      for (const i of pills) {
+        const d = Math.hypot(hits[i].cx - ax, hits[i].cy - ay);
+        if (d <= bestD) {
           bestD = d;
-          best = p;
+          best = i;
         }
       }
-      if (best) {
-        best.overflowCount = (best.overflowCount ?? 0) + o.count;
-        best.overflowConstraintIds = [...new Set([...(best.overflowConstraintIds ?? []), ...ids])];
-        best.text = `+${best.overflowCount}`;
-        best.w = makePill(best.overflowCount).w;
-        best.cx = best.x + best.w / 2;
+      if (best >= 0) {
+        const p = hits[best];
+        p.overflowCount = (p.overflowCount ?? 0) + o.count;
+        p.overflowConstraintIds = [...new Set([...(p.overflowConstraintIds ?? []), ...ids])];
+        p.text = `+${p.overflowCount}`;
+        p.w = makePill(p.overflowCount).w;
+        p.cx = p.x + p.w / 2;
+        addBox(best); // re-register the (possibly wider) box so later pills avoid it
         continue;
       }
     }
@@ -1417,7 +1423,7 @@ export function layoutConstraintBadges(
     };
     hits.push(hit);
     addBox(hits.length - 1);
-    pills.push(hit);
+    pills.push(hits.length - 1);
   }
   return hits;
 }

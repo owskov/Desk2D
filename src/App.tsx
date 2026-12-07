@@ -4344,7 +4344,8 @@ export const App: React.FC = () => {
         const storedPatch: Record<string, unknown> = {};
         for (const [k, v] of Object.entries(patch)) storedPatch[k] = v === undefined ? null : v;
         const resolve = conflictResolveState(kindLabel, doc, { update: { id: constraintId, patch: storedPatch } }, explained.removableIds);
-        if (resolve && (!activeCommand || activeCommand.name === 'CONSTRAINT_RESOLVE')) setActiveCommand(resolve);
+        const cur = activeCommandRef.current;
+        if (resolve && (!cur || cur.name === 'CONSTRAINT_RESOLVE')) setActiveCommand(resolve);
         return msg;
       }
       let warningMsg: string | null = null;
@@ -4382,7 +4383,7 @@ export const App: React.FC = () => {
       setActiveCommand((cur) => (cur?.name === 'CONSTRAINT_RESOLVE' ? null : cur));
       return true;
     },
-    [currentTab.beditSession, doc, commitDocChange, appendLogs, uiLang, activeCommand],
+    [currentTab.beditSession, doc, commitDocChange, appendLogs, uiLang],
   );
 
   const handleDeleteConstraint = useCallback(
@@ -4491,8 +4492,13 @@ export const App: React.FC = () => {
         );
         appendLogs([`CONSTRAINT: ${explained.message || preSolved.warning || ''}`]);
         const resolve = conflictResolveState(constraintKindName(kind, uiLang), doc, { constraints: [newConstraint] }, explained.removableIds);
-        if (resolve && (!activeCommand || activeCommand.name === 'CONSTRAINT_RESOLVE')) setActiveCommand(resolve);
-        return false;
+        const cur = activeCommandRef.current;
+        if (resolve && (!cur || cur.name === 'CONSTRAINT_RESOLVE')) {
+          setActiveCommand(resolve);
+          return false; // a real one-click fix now waits on the command line
+        }
+        // No single rule to remove (or another command is running): say what is wrong right at the value box.
+        return explained.message || preSolved.warning || paramMsg('unstable', undefined, uiLang);
       }
       let warningMsg: string | null = null;
       commitDocChange(
@@ -4531,7 +4537,7 @@ export const App: React.FC = () => {
       setActiveCommand((cur) => (cur?.name === 'CONSTRAINT_RESOLVE' ? null : cur));
       return true;
     },
-    [currentTab.beditSession, doc, commitDocChange, appendLogs, uiLang, activeCommand],
+    [currentTab.beditSession, doc, commitDocChange, appendLogs, uiLang],
   );
 
   // Open .dwg, .dxf, .pdf, .dwt, .f2d or dropped raster image
