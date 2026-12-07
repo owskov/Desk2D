@@ -44,7 +44,7 @@ export interface WBlockRequest {
 }
 
 export type BlockXrefPayload =
-  | { kind: 'pick'; target: 'ATTEDIT' | 'XCLIP' | 'IMAGECLIP' | 'XBIND' }
+  | { kind: 'pick'; target: 'ATTEDIT' | 'XCLIP' | 'IMAGECLIP' | 'XBIND' | 'WBLOCK' }
   | { kind: 'xbind'; xrefId: string }
   | { kind: 'attdef'; blockName: string; insertId?: string; def: Omit<BlockAttributeDef, 'position'> }
   | {
@@ -62,9 +62,10 @@ const PICK_PROMPTS: Record<string, string> = {
   XCLIP: 'XCLIP: Click the Xref (or image) to clip:',
   IMAGECLIP: 'IMAGECLIP: Click the image (or Xref) to clip:',
   XBIND: 'XBIND: Click the Xref to bind into this drawing:',
+  WBLOCK: 'WBLOCK: Click the block on the sheet to save as a file (Esc = cancel):',
 };
 
-function pickState(target: 'ATTEDIT' | 'XCLIP' | 'IMAGECLIP' | 'XBIND'): ActiveCommandState {
+function pickState(target: 'ATTEDIT' | 'XCLIP' | 'IMAGECLIP' | 'XBIND' | 'WBLOCK'): ActiveCommandState {
   return {
     name: target,
     step: 0,
@@ -331,7 +332,12 @@ export function tryStartBlockXrefCommand(
         };
       }
       if (doc.activeSpace !== 'model') {
-        return { nextState: null, logs: ['WBLOCK: On a layout, WBLOCK saves the selected title block (it stays selected after Add Field / ATTEDIT). For another block, objects or the whole drawing, click the "Model" tab and run WBLOCK again.'] };
+        // Layout: click the block on the sheet; objects / whole drawing are saved from Model Space.
+        if (spaceEntities(doc).some((e) => e.type === 'insert')) {
+          const st = pickState('WBLOCK');
+          return { nextState: st, logs: [`${st.prompt} For objects or the whole drawing, click the "Model" tab and run WBLOCK again.`] };
+        }
+        return { nextState: null, logs: ['WBLOCK: There is no block on this layout. For objects or the whole drawing, click the "Model" tab and run WBLOCK again.'] };
       }
       if (selected.length > 0) {
         return { nextState: wblockBaseState({ source: 'selection', entityIds: selected.map((e) => e.id) }, selected.length) };
@@ -353,6 +359,10 @@ export function tryStartBlockXrefCommand(
       if (spaceEntities(doc).some((e) => e.type === 'insert' && !e.blockName.startsWith('*') && Object.prototype.hasOwnProperty.call(doc.blocks, e.blockName))) {
         const st = createDynGripPlaceState('', undefined, GRIP_PRESETS.SX);
         return { nextState: st, logs: [st.prompt] };
+      }
+      // Only unnamed *U copies on screen: naming them comes first (saves a detour through the grips tab).
+      if (spaceEntities(doc).some((e) => e.type === 'insert' && e.blockName.startsWith('*'))) {
+        return { nextState: null, openDialog: 'bedit', dialogTab: 'anon', logs: ['DYNBLOCKEDITOR: The blocks here have no names yet — name them first, then run Add Grips again.'] };
       }
       return { nextState: null, openDialog: 'bedit', dialogTab: 'dynamic', logs: ['DYNBLOCKEDITOR: Opened Block Editor › Dynamic Grips.'] };
     }
@@ -387,6 +397,17 @@ export function tryHandleBlockXrefPoint(
           selection: new Set([hit.id]),
           openDialog: 'attributes',
           dialogTab: 'values',
+        };
+      }
+      if (payload.target === 'WBLOCK') {
+        // Layout: click the title block → its definition is saved (same as WBLOCK with it selected).
+        const hit = pickContaining(doc, pt, pickTol, (e) => e.type === 'insert');
+        if (!hit || hit.type !== 'insert') return { nextState: state, logs: ['WBLOCK: No block there — click on or inside a block.'] };
+        return {
+          nextState: null,
+          selection: new Set([hit.id]),
+          exportAction: 'wblock',
+          wblockRequest: { source: 'block', blockName: hit.blockName, fileName: hit.blockName },
         };
       }
       if (payload.target === 'XBIND') {
@@ -445,7 +466,10 @@ export function tryHandleBlockXrefPoint(
     case 'dyngrip': {
       // blockName '' = "the block I click" (verb-first): the clicked copy decides which block gets the grip.
       // Same pick tolerance as other block picks, so a click just past the edge (or a snapped corner) still counts.
-      const hit = pickContaining(doc, pt, pickTol, (e) => e.type === 'insert' && (!payload.blockName || e.blockName === payload.blockName));
+      // Same rule as the preview: the smallest block under the cursor; only a click just outside uses the pick tolerance.
+      const hit =
+        insertUnder(doc, pt, payload.blockName || undefined) ??
+        pickContaining(doc, pt, pickTol, (e) => e.type === 'insert' && (!payload.blockName || e.blockName === payload.blockName));
       const clicked = hit && hit.type === 'insert' ? hit : undefined;
       if (!clicked) {
         return {

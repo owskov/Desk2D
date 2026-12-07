@@ -873,6 +873,9 @@ export const App: React.FC = () => {
   const currentTabIdRef = useRef(currentTab.tabId);
   currentTabIdRef.current = currentTab.tabId;
   const doc = currentTab.doc;
+  // Live drawing for async handlers (a file can finish loading after the user switched space or edited).
+  const liveDocRef = useRef(doc);
+  liveDocRef.current = doc;
   const selectedIds = currentTab.selectedIds;
 
   const getTabMutationBlockReason = useCallback((tab: DocTabState): string | null => {
@@ -3353,8 +3356,9 @@ export const App: React.FC = () => {
           return;
         }
 
-        if (doc.activeSpace !== 'model') {
-          appendLogs(['XATTACH: Switch to Model Space before attaching an Xref.']);
+        const liveDoc = liveDocRef.current;
+        if (liveDoc.activeSpace !== 'model') {
+          appendLogs([`XATTACH: "${file.name}" loaded, but a layout is active now — click the "Model" tab and run XATTACH again.`]);
           return;
         }
         if (activeCommandRef.current !== startCommand) {
@@ -3362,7 +3366,7 @@ export const App: React.FC = () => {
           return;
         }
         // Mouse-first placement with ghost + OSNAP; Enter puts it at 0,0 so drawings sharing coordinates line up.
-        const xr = createXrefFromDocument(doc, refDoc, file.name, { x: 0, y: 0 });
+        const xr = createXrefFromDocument(liveDoc, refDoc, file.name, { x: 0, y: 0 });
         const placeState = createXrefPlaceState(xr, file.name);
         setActiveCommand(placeState);
         // Move focus off the Ribbon/file picker so a plain Enter means "0,0" and never re-opens the picker.

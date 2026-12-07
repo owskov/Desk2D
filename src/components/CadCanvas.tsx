@@ -288,6 +288,8 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
   // Reset Paper Space pan/zoom when switching layouts
   useEffect(() => {
     setPaperView({ panX: 0, panY: 0, zoom: 1 });
+    // The last cursor belongs to the other space (model units vs paper mm): drop it until the mouse moves here.
+    setCursorWorld(null);
   }, [doc.id, doc.activeSpace]);
 
   // Keep StatusBar zoom readout synced to the currently active pane (or Paper Space sheet zoom)!
@@ -724,7 +726,8 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
         }
         rubberBands = [{ p1: activeGrip.point, p2: effectiveCursor, color: '#f59e0b' }];
       }
-    } else if (activeCommand && effectiveCursor) {
+    } else if (activeCommand && effectiveCursor && (doc.activeSpace === 'model' || paperPickCommand)) {
+      // On a layout only sheet-placing commands have a ghost (their cursor is in paper mm; ZOOM etc. use pixels).
       const prev = computeCommandPreview(activeCommand, effectiveCursor, doc);
       previewEntities = prev.entities;
       rubberBands = prev.rubberBands;
@@ -1324,7 +1327,8 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
   const paperPickCommand =
     doc.activeSpace !== 'model' &&
     !!activeCommand &&
-    ((activeCommand.name === 'ATTEDIT' && activeCommand.blockXref?.kind === 'pick') || activeCommand.blockXref?.kind === 'attdef');
+    (((activeCommand.name === 'ATTEDIT' || activeCommand.name === 'WBLOCK') && activeCommand.blockXref?.kind === 'pick') ||
+      activeCommand.blockXref?.kind === 'attdef');
 
   const handleMouseDown = (e: React.MouseEvent) => {
     setContextMenu(null);

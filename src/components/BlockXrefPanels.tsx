@@ -61,7 +61,6 @@ export const AttributeValuesEditor: React.FC<AttributeValuesEditorProps> = ({
   const rows = useMemo(() => getInsertAttributeRows(insert, doc), [insert, doc]);
   const [drafts, setDrafts] = useState<Record<string, string>>({});
   const cancelBlurRef = useRef(false);
-  const firstInputRef = useRef<HTMLInputElement>(null);
 
   // A different copy (or an external change) resets unsaved drafts.
   useEffect(() => {
@@ -106,7 +105,6 @@ export const AttributeValuesEditor: React.FC<AttributeValuesEditorProps> = ({
           </label>
           <input
             id={`attv-${insert.id}-${r.tag}`}
-            ref={idx === 0 ? firstInputRef : undefined}
             // The dialog focuses this on open and selects it, so typing "4" replaces the "?" default directly.
             data-autofocus={idx === 0 && autoFocus ? 'select' : undefined}
             type="text"
@@ -233,7 +231,6 @@ export const AttributesPanel: React.FC<AttributesPanelProps> = ({
   const outdatedTotal = syncPlan.reduce((s, p) => s + p.outdatedInsertIds.length, 0);
   const syncRef = useRef<HTMLDivElement>(null);
   const defineRef = useRef<HTMLDivElement>(null);
-  const tagInputRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
     if (initialTab === 'sync') syncRef.current?.scrollIntoView({ block: 'nearest' });
@@ -403,7 +400,7 @@ export const AttributesPanel: React.FC<AttributesPanelProps> = ({
           <div className="grid-2" style={{ gap: 6 }}>
             <label>
               Field name (tag)
-              <input ref={tagInputRef} data-autofocus={initialTab === 'define' ? 'true' : undefined} type="text" value={tag} placeholder="e.g. REV" data-testid="attdef-tag" onKeyDown={submitOnEnter} onChange={(e) => setTag(e.target.value.toUpperCase())} />
+              <input data-autofocus={initialTab === 'define' ? 'true' : undefined} type="text" value={tag} placeholder="e.g. REV" data-testid="attdef-tag" onKeyDown={submitOnEnter} onChange={(e) => setTag(e.target.value.toUpperCase())} />
             </label>
             <label>
               Default value
@@ -475,7 +472,7 @@ export const AttributesPanel: React.FC<AttributesPanelProps> = ({
             Place Field on Canvas →
           </button>
           <p className="prop-hint" style={{ margin: '4px 0 0' }}>
-            The dialog closes; click on {blkName ? `a copy of ${blkName}` : 'the block'} where the field goes (with snaps), then type the next
+            The dialog closes; click on {blkName ? `a copy of ${blkName}` : 'the block'} where the field goes ({doc.activeSpace === 'model' ? 'with snaps' : 'live preview; snaps work in Model Space only'}), then type the next
             field name or press Enter. Every copy of the block gets the field.
           </p>
         </section>

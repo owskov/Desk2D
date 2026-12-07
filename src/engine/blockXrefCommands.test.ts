@@ -180,7 +180,14 @@ describe('advanced_blocks_xref — attributes without extra clicks', () => {
     expect(wb.exportAction).toBe('wblock');
     expect(wb.wblockRequest).toEqual(expect.objectContaining({ source: 'block', blockName: 'SKRIVEBORD' }));
     // Without a block selected the layout explains what works instead of a bare refusal.
-    expect(startCommand('WBLOCK', paperDoc, new Set()).logs?.join(' ')).toMatch(/click the "Model" tab/);
+    // Nothing selected on the layout: click the title block on the sheet → that block is saved.
+    const pick = startCommand('WBLOCK', paperDoc, new Set());
+    expect(pick.nextState?.blockXref).toEqual({ kind: 'pick', target: 'WBLOCK' });
+    expect(pick.logs?.join(' ')).toMatch(/click the "Model" tab/);
+    expect(handleCommandPoint(pick.nextState!, { x: 5000, y: 5000 }, paperDoc, 1).exportAction).toBeUndefined();
+    const picked = handleCommandPoint(pick.nextState!, { x: 110, y: 110 }, paperDoc, 1);
+    expect(picked.exportAction).toBe('wblock');
+    expect(picked.wblockRequest).toEqual(expect.objectContaining({ source: 'block', blockName: 'SKRIVEBORD' }));
   });
 
   it('the paper sheet mapping round-trips a click to paper millimetres', () => {
@@ -255,6 +262,15 @@ describe('advanced_blocks_xref — dynamic grips placed with the mouse', () => {
     const anonClick = handleCommandPoint(verb.nextState!, { x: 250, y: -1750 }, withU, 5);
     expect(anonClick.docPatch).toBeUndefined();
     expect(anonClick.logs?.join(' ')).toMatch(/no name yet/);
+    // Only *U copies on screen: verb-first goes straight to naming them.
+    expect(startCommand('DYNBLOCKEDITOR', { ...withU, entities: [u] }, new Set()).dialogTab).toBe('anon');
+    // Overlapping blocks: preview and click agree on the smallest block under the cursor.
+    doc.blocks.SMALL = { name: 'SMALL', basePoint: { x: 0, y: 0 }, entities: [{ ...makeBaseProps(doc), id: 's-l', type: 'line', p1: { x: 0, y: 0 }, p2: { x: 200, y: 200 } }] };
+    const small = { ...(doc.entities[0] as InsertEntity), id: 'sm', blockName: 'SMALL', position: { x: 1300, y: 300 } };
+    const overlap = { ...doc, entities: [...doc.entities, small] };
+    const click = handleCommandPoint(verb.nextState!, { x: 1400, y: 400 }, overlap, 50);
+    expect([...(click.selection ?? [])]).toEqual(['sm']);
+    expect(apply(overlap, click).blocks.SMALL.dynamicParams).toHaveLength(1);
     const empty = { ...doc, entities: [] };
     const res = startCommand('DYNBLOCKEDITOR', empty, new Set());
     expect(res.openDialog).toBe('bedit');
