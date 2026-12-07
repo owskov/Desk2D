@@ -791,6 +791,8 @@ export const App: React.FC = () => {
       const narrow = typeof window !== 'undefined' && window.innerWidth <= 720;
       if (!(forResult === true && narrow)) setShowLayersPanel(true);
     }
+    // Phone width: the Properties drawer overlays the canvas too, so it steps aside for the result as well.
+    if (forResult === true && typeof window !== 'undefined' && window.innerWidth <= 720) setShowPropsPanel(false);
   }, []);
   // ALIASEDIT shortcuts saved for every drawing on this computer (acad.pgp equivalent).
   const [userAliases, setUserAliasesState] = useState<Record<string, string>>(() => readUserAliases());

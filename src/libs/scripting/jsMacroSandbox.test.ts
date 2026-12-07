@@ -587,3 +587,14 @@ describe('council round 8 — hidden layers are matched without case', () => {
     expect(run.messages[0]?.logs).toEqual(['1']);
   });
 });
+
+describe('council round 8 — layer visibility changed during the run', () => {
+  it('refuses a result built from what the macro could see when another layer was turned off meanwhile', () => {
+    const { doc } = docWithHoles();
+    doc.layers.push({ name: 'Holes', color: '#fff', linetype: 'CONTINUOUS', lineweight: 0.25, visible: true, frozen: false, locked: false, printable: true } as never);
+    const res = applyMacroOps(doc, [{ op: 'add', kind: 'text', x: 0, y: 0, text: '3 holes', height: 3 }]);
+    expect(res.ok).toBe(true);
+    const off = { ...doc, layers: doc.layers.map((l) => (l.name === 'Holes' ? { ...l, visible: false } : l)) };
+    expect(tryApplyJsPluginDelta(off, res, doc).conflictReason).toMatch(/layer "Holes" was turned off/);
+  });
+});

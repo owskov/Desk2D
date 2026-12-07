@@ -40,6 +40,8 @@ export const AliasEditor: React.FC<AliasEditorProps> = ({ doc, userAliases, user
   const [pendingImport, setPendingImport] = useState<{ file: string; ok: Record<string, string>; overrides: Array<{ alias: string; target: string; current: string }>; note: string } | null>(null);
   const pgpRef = useRef<HTMLInputElement>(null);
   const mountedRef = useRef(true);
+  const scopeRef = useRef<Scope>(scope);
+  scopeRef.current = scope;
   useEffect(() => {
     mountedRef.current = true;
     return () => {
@@ -136,8 +138,14 @@ export const AliasEditor: React.FC<AliasEditorProps> = ({ doc, userAliases, user
     const f = e.target.files?.[0];
     e.target.value = '';
     if (!f) return;
+    const importScope = scope;
     void f.text().then((txt) => {
       if (!mountedRef.current) return; // ALIASEDIT was closed while the file was read: import nothing
+      if (scopeRef.current !== importScope) {
+        // The scope changed while the file was read: never validate for one scope and save into another.
+        setNotice(`Import of ${f.name} cancelled because "Where to save" changed. Pick the file again.`);
+        return;
+      }
       const { aliases, skipped } = parsePgp(txt);
       const ok: Record<string, string> = {};
       const bad: string[] = [];

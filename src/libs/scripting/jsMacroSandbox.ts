@@ -960,6 +960,23 @@ export function tryApplyJsPluginDelta(
         conflictReason: 'Macro result discarded: the drawing was edited while the macro was running, so its result may be out of date. Run it again.',
       };
     }
+    // Which objects the macro could see depends on layer visibility too: if that changed, its counts and
+    // positions may be stale (e.g. it labelled "1 circle" and that circle's layer was just turned off).
+    const snapLayerByUpper = new Map(snapshotDoc.layers.map((l) => [l.name.toUpperCase(), l]));
+    for (const l of liveDoc.layers) {
+      const before = snapLayerByUpper.get(l.name.toUpperCase());
+      if (!before) continue;
+      const verb =
+        !before.frozen && l.frozen ? 'frozen' : before.frozen && !l.frozen ? 'thawed'
+          : before.visible !== false && l.visible === false ? 'turned off' : before.visible === false && l.visible !== false ? 'turned on' : null;
+      if (verb) {
+        return {
+          applied: false,
+          doc: liveDoc,
+          conflictReason: `Macro result discarded: layer "${l.name}" was ${verb} while the macro ran, which changes the objects it could see. Run it again.`,
+        };
+      }
+    }
     const snapById = new Map(snapshotDoc.entities.map((e) => [e.id, e]));
     const liveById = new Map(liveDoc.entities.map((e) => [e.id, e]));
     const touchedIds = new Set<string>([...externalDeletedIds, ...externalModified.map((e) => e.id)]);
