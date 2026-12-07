@@ -162,7 +162,13 @@ function withRegion(doc: CadDocument, pt: Point2D, traced: Point2D[][] | null): 
   if (!pointInLoops(pt, regionLoops)) return traced;
   // The region is only the tighter boundary when it lies inside the traced outline; a region that
   // merely overlaps the clicked shape (and reaches far outside it) never replaces it.
-  if (!loopNearlyInside(outerOf(regionLoops), outerOf(traced))) return traced;
+  const rOuter = outerOf(regionLoops);
+  const tOuter = outerOf(traced);
+  if (!loopNearlyInside(rOuter, tOuter)) return traced;
+  // Vertices inside are not enough for a concave outline (a frame laid across the notch of a U): the
+  // region must not reach outside the traced outline anywhere.
+  const rArea = Math.abs(polygonArea(rOuter));
+  if (polygonBooleanArea(booleanLoops2D([rOuter], [tOuter], 'subtract')) > rArea * 1e-3) return traced;
   const tracedNet = polygonBooleanArea(traced);
   const regionNet = polygonBooleanArea(regionLoops);
   return tracedNet <= regionNet * (1 + 1e-6) + 1e-9 ? traced : regionLoops;
@@ -393,9 +399,15 @@ export function groupSelectedFillAreas(ents: readonly CadEntity[]): Point2D[][][
     });
     if (!best) return;
     const host: FillComponent = best;
-    // Already a hole of that piece (e.g. the kept cutter circle of a SUBTRACT): nothing to add.
-    if (host.holes.some((h) => sameLoop(h, c.outer))) return;
-    areas.get(host)!.push(c.outer);
+    // The cutter's own holes are islands inside the cutout (a selected ring cuts a ring, not a disk).
+    // Already a hole of that piece (e.g. the kept cutter circle of a SUBTRACT): only its islands are new.
+    if (!host.holes.some((h) => sameLoop(h, c.outer))) areas.get(host)!.push(c.outer);
+    // (An island that is also its own selected piece is already filled once: not added twice.)
+    for (const h of c.holes) {
+      const hb = loopBox(h);
+      const tol = Math.max(1e-9, Math.hypot(hb.x1 - hb.x0, hb.y1 - hb.y0) * 1e-6);
+      if (!comps.some((o) => boxContains(o.box, hb, tol) && boxContains(hb, o.box, tol) && sameLoop(o.outer, h))) areas.get(host)!.push(h);
+    }
   });
   return [...areas.values()].map(normalizeFillLoops);
 }

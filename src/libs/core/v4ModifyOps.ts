@@ -3419,8 +3419,9 @@ export function detectEnclosedLoopsWithGapTol(
       if (!isEntityVisible(e, doc)) continue;
       let pts: Point2D[] | null = null;
       if (e.type === 'circle') {
-        pts = Array.from({ length: 32 }, (_, i) => {
-          const a = (i * Math.PI * 2) / 32;
+        // Same 64-point sampling as extractClosedLoop, so the island links back to its circle.
+        pts = Array.from({ length: 64 }, (_, i) => {
+          const a = (i * Math.PI * 2) / 64;
           return pt(e.center.x + e.radius * Math.cos(a), e.center.y + e.radius * Math.sin(a));
         });
       } else if (e.type === 'polyline' && e.closed && e.vertices.length >= 3) {

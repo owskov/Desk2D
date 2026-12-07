@@ -20,6 +20,7 @@ import {
   addDimensionBreak,
   alignMultileaders,
   ArcTextEntity,
+  SplineEntity,
   auditAndRecoverDocument,
   bindXrefIntoDocument,
   breakEntityAtPoints,
@@ -282,7 +283,45 @@ function runBoolean(cmd: 'UNION' | 'SUBTRACT' | 'INTERSECT', doc: CadDocument, o
   };
 }
 
-const splineEndSamples = new WeakMap<CadEntity, Point2D[]>();
+const splineEnds = new WeakMap<CadEntity, { p0: Point2D; t0: Point2D; p1: Point2D; t1: Point2D } | null>();
+
+/**
+ * End points and outward end directions of an open spline, exact where the definition gives them:
+ * a fit-point spline (centripetal Catmull-Rom with reflected end points) leaves along the chord to the
+ * next distinct fit point, a clamped CV spline along its first distinct control leg (however short).
+ * An unclamped CV spline (imported knots) does not start on a vertex: its ends come from dense samples
+ * and the chord to the first distinct sample.
+ */
+function splineEndsOf(ent: SplineEntity): { p0: Point2D; t0: Point2D; p1: Point2D; t1: Point2D } | null {
+  const pts = ent.points;
+  const n = pts.length;
+  let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
+  for (const q of pts) {
+    x0 = Math.min(x0, q.x); y0 = Math.min(y0, q.y); x1 = Math.max(x1, q.x); y1 = Math.max(y1, q.y);
+  }
+  const eps = Math.max(1e-12, Math.hypot(x1 - x0, y1 - y0) * 1e-12);
+  const leg = (list: readonly Point2D[], from: number, step: number): Point2D | null => {
+    for (let i = from + step; i >= 0 && i < list.length; i += step) if (dist(list[i], list[from]) > eps) return unitDir(list[i], list[from]);
+    return null;
+  };
+  const deg = Math.max(1, Math.min(Math.round(ent.degree ?? 3), n - 1));
+  const k = ent.knots;
+  const clamped =
+    ent.mode !== 'cv' ||
+    !k ||
+    k.length < n + deg + 1 ||
+    (k.slice(0, deg + 1).every((v: number) => Math.abs(v - k[0]) < 1e-12) && k.slice(k.length - deg - 1).every((v: number) => Math.abs(v - k[k.length - 1]) < 1e-12));
+  if (clamped) {
+    const t0 = leg(pts, 0, 1);
+    const t1 = leg(pts, n - 1, -1);
+    return t0 && t1 ? { p0: pts[0], t0, p1: pts[n - 1], t1 } : null;
+  }
+  const s = sampleSplineEntity(ent, Math.max(16, Math.min(256, Math.floor(65536 / Math.max(1, n)))));
+  if (s.length < 2) return null;
+  const t0 = leg(s, 0, 1);
+  const t1 = leg(s, s.length - 1, -1);
+  return t0 && t1 ? { p0: s[0], t0, p1: s[s.length - 1], t1 } : null;
+}
 
 function getEndpointAndTangent(ent: CadEntity, nearPt: Point2D): { point: Point2D; tangent: Point2D } | null {
   if (ent.type === 'line') {
@@ -308,34 +347,15 @@ function getEndpointAndTangent(ent: CadEntity, nearPt: Point2D): { point: Point2
     return { point: { x: vN.x, y: vN.y }, tangent: turn(unitDir(prev, vN), th / 2) };
   }
   if (ent.type === 'spline' && !ent.closed && ent.points.length >= 2) {
-    // Direction of the drawn curve at its ends (fit-point splines bend away from the first chord).
-    // The evaluated curve ends (an imported unclamped CV spline does not start at its first vertex).
     // Cached per spline: the BLEND preview asks for it on every mouse move.
-    let pts = splineEndSamples.get(ent);
-    if (!pts) {
-      // Dense enough that the second-order end estimate below is exact to a fraction of a degree, also
-      // for a CV spline whose first span bends sharply (sampled once per spline at BLEND pick time).
-      pts = sampleSplineEntity(ent, Math.max(16, Math.min(256, Math.floor(65536 / Math.max(1, ent.points.length)))));
-      splineEndSamples.set(ent, pts);
+    let ends = splineEnds.get(ent);
+    if (!ends) {
+      ends = splineEndsOf(ent);
+      splineEnds.set(ent, ends);
     }
-    if (pts.length < 2) return null;
-    const p0 = pts[0];
-    const pN = pts[pts.length - 1];
-    // Second-order end direction from three samples (3·p0 − 4·p1 + p2 points outward), so a sharply bent
-    // first span does not tilt the blend by the chord angle; two samples fall back to the chord.
-    const outward = (a: Point2D, b: Point2D, c: Point2D | undefined) => {
-      if (!c) return unitDir(b, a);
-      const v = { x: 3 * a.x - 4 * b.x + c.x, y: 3 * a.y - 4 * b.y + c.y };
-      const len = Math.hypot(v.x, v.y);
-      // A doubled end CV makes the end slope zero: the estimate then follows a higher derivative
-      // (|v| ≪ |p1 − p0|, normally |v| ≈ |p1 − p0|), and the first chord is the better direction.
-      return len > 1e-12 && len >= 0.5 * dist(a, b) ? { x: v.x / len, y: v.y / len } : unitDir(b, a);
-    };
-    if (dist(nearPt, p0) <= dist(nearPt, pN)) {
-      return { point: { x: p0.x, y: p0.y }, tangent: outward(p0, pts[1], pts[2]) };
-    }
-    const n = pts.length;
-    return { point: { x: pN.x, y: pN.y }, tangent: outward(pN, pts[n - 2], pts[n - 3]) };
+    if (!ends) return null;
+    if (dist(nearPt, ends.p0) <= dist(nearPt, ends.p1)) return { point: { ...ends.p0 }, tangent: ends.t0 };
+    return { point: { ...ends.p1 }, tangent: ends.t1 };
   }
   if (ent.type === 'arc') {
     const pStart = {

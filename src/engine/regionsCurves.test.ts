@@ -788,6 +788,58 @@ describe('council round 8: BLEND on a spline with a doubled end control point', 
   });
 });
 
+describe('council round 8 (Sol): bridged HATCH links, concave outlines, ring cutters, short spline handles', () => {
+  const line = (id: string, x1: number, y1: number, x2: number, y2: number) => ({ ...base, id, type: 'line', p1: { x: x1, y: y1 }, p2: { x: x2, y: y2 } }) as CadEntity;
+
+  it('core HATCH with a bridged gap keeps the circular hole linked to its circle', () => {
+    const d = gardenDoc();
+    const doc: CadDocument = {
+      ...d,
+      settings: { ...d.settings, hatchGapTolerance: 0.02 },
+      entities: [line('a', 0, 0, 3, 0), line('b', 3, 0, 3, 3), line('c', 3, 3, 0, 3), line('d', 0, 3, 0, 0.01), circle('hole', 1.5, 1.5, 0.4)],
+    };
+    const res = handleCommandPoint(startCommand('HATCH', doc, new Set()).nextState!, { x: 0.3, y: 0.3 }, doc, 0.01);
+    const h = apply(doc, res).entities.find((e) => e.type === 'hatch');
+    expect(h && h.type === 'hatch' ? h.associativeIds ?? [] : []).toContain('hole');
+  });
+
+  it('a region laid across the notch of a U does not replace the U (no fill across the notch)', () => {
+    const u = { ...base, id: 'u', type: 'polyline', closed: true, vertices: [{ x: 0, y: 0 }, { x: 100, y: 0 }, { x: 100, y: 100 }, { x: 70, y: 100 }, { x: 70, y: 30 }, { x: 30, y: 30 }, { x: 30, y: 100 }, { x: 0, y: 100 }] } as CadEntity;
+    const frame = { ...base, id: 'f', type: 'region', loops: [[{ x: 10, y: 60 }, { x: 90, y: 60 }, { x: 90, y: 80 }, { x: 10, y: 80 }], [{ x: 12, y: 62 }, { x: 12, y: 78 }, { x: 88, y: 78 }, { x: 88, y: 62 }]] } as CadEntity;
+    const doc: CadDocument = { ...gardenDoc(), entities: [u, frame] };
+    const res = handleCommandPoint(startCommand('GRADIENT', doc, new Set()).nextState!, { x: 11, y: 70 }, doc, 0.1);
+    const g = apply(doc, res).entities.find((e) => e.type === 'gradient');
+    expect(g).toBeTruthy();
+    const loops = g && g.type === 'gradient' ? g.loops : [];
+    const inside = (p: { x: number; y: number }) => loops.reduce((acc, l) => {
+      let c = false;
+      for (let i = 0, j = l.length - 1; i < l.length; j = i++) if ((l[i].y > p.y) !== (l[j].y > p.y) && p.x < ((l[j].x - l[i].x) * (p.y - l[i].y)) / (l[j].y - l[i].y) + l[i].x) c = !c;
+      return c ? !acc : acc;
+    }, false);
+    expect(inside({ x: 50, y: 61 })).toBe(false); // the notch stays empty
+  });
+
+  it('a selected ring as cutter cuts a ring: its centre stays filled (6800, like SUBTRACT)', () => {
+    const ring = { ...base, id: 'ring', type: 'region', loops: [[{ x: 20, y: 20 }, { x: 80, y: 20 }, { x: 80, y: 80 }, { x: 20, y: 80 }], [{ x: 40, y: 40 }, { x: 40, y: 60 }, { x: 60, y: 60 }, { x: 60, y: 40 }]] } as CadEntity;
+    const doc: CadDocument = { ...gardenDoc(), entities: [rect('r', 0, 0, 100, 100), ring] };
+    const g = apply(doc, startCommand('GRADIENT', doc, new Set(['r', 'ring']))).entities.find((e) => e.type === 'gradient');
+    expect(g && g.type === 'gradient' ? polygonBooleanArea(g.loops) : 0).toBeCloseTo(6800, 3);
+  });
+
+  for (const handle of [0.002, 0.1, 1]) {
+    it(`BLEND follows a clamped CV spline with a ${handle}-unit end handle (no kink)`, () => {
+      const spl = { ...base, id: 's', type: 'spline', mode: 'cv', degree: 3, closed: false, points: [{ x: 0, y: 0 }, { x: handle, y: 0 }, { x: 0, y: 100 }, { x: 100, y: 100 }] } as CadEntity;
+      const doc: CadDocument = { ...gardenDoc(), entities: [spl, line('l', -100, -50, -200, -50)] };
+      let st = startCommand('BLEND', doc, new Set()).nextState!;
+      st = handleCommandPoint(st, { x: 0, y: 0 }, doc, 3).nextState!;
+      const sp = apply(doc, handleCommandPoint(st, { x: -101, y: -50 }, doc, 3)).entities.find((e) => e.type === 'spline' && e.id !== 's') as SplineEntity;
+      const atStart = Math.hypot(sp.points[0].x, sp.points[0].y) < 1e-6;
+      const leg = atStart ? { x: sp.points[1].x - sp.points[0].x, y: sp.points[1].y - sp.points[0].y } : { x: sp.points[2].x - sp.points[3].x, y: sp.points[2].y - sp.points[3].y };
+      expect(Math.abs(Math.abs((Math.atan2(leg.y, leg.x) * 180) / Math.PI) - 180)).toBeLessThan(0.01);
+    });
+  }
+});
+
 describe('council round 6: gradient message counts pieces and holes', () => {
   it('two separate selected shapes are "2 separate areas", not "an area with 1 hole"', () => {
     const doc: CadDocument = { ...gardenDoc(), entities: [rect('a', 0, 0, 100, 100), rect('b', 300, 0, 100, 100)] };
