@@ -306,7 +306,9 @@ export function LaserCleanupDialog(props: LaserCleanupDialogProps): React.ReactE
 
   // Output layer/colour only affect writing, not the cleanup → no re-processing of 100 files.
   const profileKey = JSON.stringify(profile);
-  const configKey = JSON.stringify({ ...profile, name: '', output: { format: profile.output.format } });
+  // Only what changes the cleanup result: saving the same settings as a named profile (new id/name,
+  // builtIn false) must not re-process the batch and wipe the review marks.
+  const configKey = JSON.stringify({ ...profile, id: '', name: '', builtIn: false, output: { format: profile.output.format } });
 
   const operation = useMemo<BatchOperation<LaserItemResult>>(
     () => ({

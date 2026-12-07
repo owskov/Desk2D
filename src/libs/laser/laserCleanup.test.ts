@@ -1122,3 +1122,205 @@ describe('council round 4 regressions', () => {
     expect(/\n\s*62\r?\n\s*255\r?\n/.test(r2000)).toBe(true);
   });
 });
+
+describe('council round 5 regressions', () => {
+  const rect = (x0: number, y0: number, x1: number, y1: number, layer = '0') => ({
+    t: 'LWPOLYLINE', layer, closed: true, pts: [[x0, y0], [x1, y0], [x1, y1], [x0, y1]],
+  });
+  const tol = (mm: number) => {
+    const p = getDefaultLaserProfile();
+    p.joinToleranceMm = mm;
+    return p;
+  };
+  const ellipse = (id: string, extra: Record<string, unknown>) =>
+    ({ id, type: 'ellipse', layer: '0', color: 'BYLAYER', linetype: 'BYLAYER', lineweight: -1, ltscale: 1, center: { x: 0, y: 0 }, rx: 20, ry: 10, rotation: 0, ...extra }) as unknown as CadEntity;
+
+  it('ISO linetypes from metric templates are not read as solid lines', () => {
+    const dxf = buildDxf({
+      ltypes: ['ACAD_ISO04W100', 'ACAD_ISO02W100', 'DASHDOT2'],
+      entities: [rect(0, 0, 100, 50), { t: 'LINE', layer: '0', ltype: 'ACAD_ISO04W100', a: [50, 0], b: [50, 50] }],
+    });
+    const { doc, res } = clean(dxf);
+    expect(res.counts.centerline).toBe(1);
+    expect(res.kept).toHaveLength(1);
+    const types = parseDxf(buildDxf({ ltypes: ['ACAD_ISO02W100', 'DASHDOT2'], entities: [
+      { t: 'LINE', layer: '0', ltype: 'ACAD_ISO02W100', a: [0, 0], b: [1, 0] },
+      { t: 'LINE', layer: '0', ltype: 'DASHDOT2', a: [0, 1], b: [1, 1] },
+    ] }), 't.dxf').entities.map((e) => e.linetype);
+    expect(types).toEqual(['DASHED', 'DASHDOT']);
+    expect(doc.entities.length).toBeGreaterThan(0);
+  });
+
+  const titleFrame = (grid: Array<Record<string, unknown>>, extra: Array<Record<string, unknown>> = []) =>
+    buildDxf({
+      entities: [
+        rect(0, 0, 420, 297),
+        rect(20, 10, 410, 287),
+        ...grid,
+        { t: 'TEXT', layer: '0', p: [240, 30], text: 'SCALE 1:1' },
+        { t: 'TEXT', layer: '0', p: [330, 30], text: 'MATERIAL S235' },
+        rect(100, 100, 200, 200),
+        ...extra,
+      ],
+    });
+  const lineGrid = [
+    { t: 'LINE', layer: '0', a: [230, 10], b: [230, 50] },
+    { t: 'LINE', layer: '0', a: [230, 50], b: [410, 50] },
+    { t: 'LINE', layer: '0', a: [320, 10], b: [320, 50] },
+  ];
+
+  it('a plot stamp outside the border does not hide the title block', () => {
+    const { res } = clean(titleFrame(lineGrid, [{ t: 'TEXT', layer: '0', p: [200, 300], text: 'Rev A plotted' }]));
+    expect(res.counts.titleblock).toBeGreaterThan(0);
+    expect(res.kept).toHaveLength(1);
+  });
+
+  it('a title grid drawn as rectangle cells is recognised', () => {
+    const { res } = clean(titleFrame([rect(230, 10, 320, 50), rect(320, 10, 410, 50)]));
+    expect(res.counts.titleblock).toBeGreaterThan(0);
+    expect(res.kept).toHaveLength(1);
+  });
+
+  it('a drill hole drawn as a bulged polyline on a CSK layer is kept', () => {
+    const dxf = buildDxf({
+      layers: [{ name: 'CSK', color: 7 }],
+      entities: [
+        rect(0, 0, 50, 50),
+        { t: 'LWPOLYLINE', layer: 'CSK', closed: true, pts: [[20, 25, 1], [30, 25, 1]] },
+        { t: 'LWPOLYLINE', layer: 'CSK', closed: true, pts: [[15, 25, 1], [35, 25, 1]] },
+      ],
+    });
+    const { res } = clean(dxf);
+    const holes = polysOf(res.kept).filter((p) => p.vertices.length === 2);
+    expect(holes).toHaveLength(1);
+    expect(holes[0].vertices.map((v) => v.x).sort((a, b) => a - b)).toEqual([20, 30]);
+  });
+
+  it('a leader moves its CSK text to the hole it points at', () => {
+    const dxf = buildDxf({
+      entities: [
+        rect(0, 0, 200, 100),
+        { t: 'CIRCLE', layer: '0', c: [50, 50], r: 10 },
+        { t: 'CIRCLE', layer: '0', c: [50, 50], r: 5 },
+        { t: 'CIRCLE', layer: '0', c: [120, 50], r: 10 },
+        { t: 'CIRCLE', layer: '0', c: [120, 50], r: 5 },
+        { t: 'TEXT', layer: '0', p: [60, 62], text: 'CSK 90°' },
+        { t: 'LEADER', layer: '0', pts: [[127, 57], [62, 62]] },
+      ],
+    });
+    const { res } = clean(dxf);
+    expect(res.counts.countersink).toBe(2);
+    expect(res.warnings.some((w) => w.startsWith('1 countersink ring(s)'))).toBe(true);
+  });
+
+  it('a block reference on a frozen layer warns and can be kept with Construction off', () => {
+    const dxf = buildDxf({
+      layers: [{ name: 'OFF', color: -7 }],
+      blocks: [{ name: 'HOLE', entities: [{ t: 'CIRCLE', layer: '0', c: [0, 0], r: 3 }] }],
+      entities: [rect(0, 0, 50, 50), { t: 'INSERT', name: 'HOLE', layer: 'OFF', p: [25, 25] }],
+    });
+    const off = clean(dxf).res;
+    expect(circlesOf(off.kept)).toHaveLength(0);
+    expect(off.warnings.some((w) => w.includes('switched-off/frozen'))).toBe(true);
+    const keep = clean(dxf, getDefaultLaserProfile(), { construction: false }).res;
+    expect(circlesOf(keep.kept)).toHaveLength(1);
+  });
+
+  it('a frozen part outline drawn as loose lines is warned about', () => {
+    const dxf = buildDxf({
+      layers: [{ name: 'OFF', color: -7 }],
+      entities: [
+        rect(100, 0, 150, 50),
+        { t: 'LINE', layer: 'OFF', a: [0, 0], b: [50, 0] },
+        { t: 'LINE', layer: 'OFF', a: [50, 0], b: [50, 50] },
+        { t: 'LINE', layer: 'OFF', a: [50, 50], b: [0, 50] },
+        { t: 'LINE', layer: 'OFF', a: [0, 50], b: [0, 0] },
+      ],
+    });
+    expect(clean(dxf).res.warnings.some((w) => w.startsWith('1 closed shape(s) on switched-off/frozen'))).toBe(true);
+  });
+
+  it('identical ellipses are duplicates', () => {
+    const { doc } = parseDxfForLaser(buildDxf({ entities: [rect(-50, -50, 50, 50)] }), 't.dxf');
+    doc.entities.push(ellipse('e1', {}), ellipse('e2', {}), ellipse('e3', { rotation: Math.PI }));
+    const res = cleanDocumentForLaser(doc, getDefaultLaserProfile());
+    expect(res.counts.duplicates).toBe(2);
+    expect(res.kept.filter((e) => e.type === 'ellipse')).toHaveLength(1);
+  });
+
+  it('a near-full ellipse with a visible gap stays open (not silently closed by the writer)', () => {
+    const { doc } = parseDxfForLaser(buildDxf({ entities: [] }), 't.dxf');
+    doc.entities.push(ellipse('e1', { startAngle: 0, endAngle: 2 * Math.PI - 0.025 }));
+    const res = cleanDocumentForLaser(doc, getDefaultLaserProfile());
+    expect(res.openContours).toBe(1);
+    const out = writeLaserDxf(res, { format: 'R2000', layerName: 'CUT', colorAci: 7 }).text;
+    const back = parseDxf(out, 'o.dxf').entities.find((e) => e.type === 'ellipse') as unknown as { startAngle?: number; endAngle?: number };
+    expect(back.endAngle! - back.startAngle!).toBeLessThan(2 * Math.PI - 0.02);
+    // With a join tolerance that covers the 0.5 mm gap, a real bridge line closes it.
+    const { doc: d2 } = parseDxfForLaser(buildDxf({ entities: [] }), 't.dxf');
+    d2.entities.push(ellipse('e1', { startAngle: 0, endAngle: 2 * Math.PI - 0.025 }));
+    const joined = cleanDocumentForLaser(d2, tol(1));
+    expect(joined.closedContours).toBe(1);
+    expect(joined.kept.filter((e) => e.type === 'line')).toHaveLength(1);
+  });
+
+  it('gaps around an open ellipse are bridged in the output, not only in the report', () => {
+    const { doc } = parseDxfForLaser(buildDxf({ entities: [{ t: 'LINE', layer: '0', a: [-10.05, 0], b: [10.05, 0] }] }), 't.dxf');
+    doc.entities.push(ellipse('half', { rx: 10, ry: 5, startAngle: 0, endAngle: Math.PI }));
+    const res = cleanDocumentForLaser(doc, tol(0.1));
+    expect(res.closedContours).toBe(1);
+    expect(res.openContours).toBe(0);
+    const bridges = res.kept.filter((e) => e.type === 'line' && Math.hypot(e.p2.x - e.p1.x, e.p2.y - e.p1.y) < 0.1);
+    expect(bridges).toHaveLength(2);
+    const once = applyLaserCleanupToDocument(doc, res);
+    expect(applyLaserCleanupToDocument(once, res).entities).toHaveLength(once.entities.length);
+  });
+
+  it('sub-micron mismatches join without nano bridge segments', () => {
+    const dxf = buildDxf({
+      entities: [
+        { t: 'LINE', layer: '0', a: [0, 0], b: [10.000002, 0] },
+        { t: 'ARC', layer: '0', c: [10, 5], r: 5, s: -90, e: 90 },
+        { t: 'LINE', layer: '0', a: [10, 10], b: [0, 10] },
+        { t: 'LINE', layer: '0', a: [0, 10], b: [0, 0] },
+      ],
+    });
+    const { res } = clean(dxf, tol(0.1));
+    expect(res.closedContours).toBe(1);
+    expect(polysOf(res.kept)[0].vertices).toHaveLength(4);
+    expect(res.notes.some((n) => n.startsWith('Closed gap'))).toBe(false);
+  });
+
+  it('a wide polyline merged into a joined contour still reports its width', () => {
+    const { doc } = parseDxfForLaser(
+      buildDxf({ entities: [{ t: 'LWPOLYLINE', layer: '0', closed: false, pts: [[0, 0], [50, 0], [50, 20], [0, 20]] }, { t: 'LINE', layer: '0', a: [0, 20], b: [0, 0] }] }),
+      't.dxf',
+    );
+    (doc.entities[0] as PolylineEntity).width = 1;
+    const res = cleanDocumentForLaser(doc, getDefaultLaserProfile());
+    expect(res.closedContours).toBe(1);
+    expect(res.warnings.some((w) => w.includes('line width'))).toBe(true);
+  });
+
+  it('R12 text keeps æ/ø/Ø readable via \\U+ escapes', () => {
+    const { res } = clean(buildDxf({ entities: [rect(0, 0, 50, 20), { t: 'TEXT', layer: '0', p: [5, 5], text: 'Ø10 bøjle' }] }), getDefaultLaserProfile(), { text: false });
+    const out = writeLaserDxf(res, { format: 'R12', layerName: 'CUT', colorAci: 7 }).text;
+    expect(out).toContain('\\U+00D810 b\\U+00F8jle');
+    expect(/[^\x00-\x7f]/.test(out)).toBe(false);
+    const back = parseDxf(out, 'o.dxf').entities.find((e) => e.type === 'text') as unknown as { text: string };
+    expect(back.text).toBe('Ø10 bøjle');
+  });
+
+  it('a centre circle through one countersunk hole is not a pitch circle', () => {
+    const dxf = buildDxf({
+      ltypes: ['CENTER'],
+      entities: [
+        rect(0, 0, 100, 100),
+        { t: 'CIRCLE', layer: '0', ltype: 'CENTER', c: [50, 50], r: 20 },
+        { t: 'CIRCLE', layer: '0', c: [70, 50], r: 3 },
+        { t: 'CIRCLE', layer: '0', c: [70, 50], r: 6 },
+      ],
+    });
+    expect(clean(dxf).res.warnings.some((w) => w.includes('dashed/centre linetype'))).toBe(true);
+  });
+});

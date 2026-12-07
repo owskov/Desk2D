@@ -748,6 +748,16 @@ function parseLinetype(raw?: string): LinetypeName {
   if (u === 'BYLAYER') return 'BYLAYER';
   if (u === 'BYBLOCK') return 'BYBLOCK' as LinetypeName;
   if ((ALL_LINETYPES as string[]).includes(u)) return u as LinetypeName;
+  // ISO 128 linetypes from the metric templates (ACAD_ISO02W100 … ACAD_ISO15W100, JIS/ISO variants).
+  const iso = /ISO0?(\d{1,2})W\d+/.exec(u);
+  if (iso) {
+    const n = Number(iso[1]);
+    if (n === 2 || n === 3) return 'DASHED';
+    if (n === 4 || n === 8 || n === 10 || n === 11 || n === 12) return 'CENTER';
+    if (n === 7) return 'DOT';
+    if (n >= 5 && n <= 15) return 'PHANTOM';
+  }
+  if (u.includes('DASHDOT') || u.includes('DOTDASH') || u.includes('DASH_DOT')) return 'DASHDOT';
   if (u.includes('CENTER')) return 'CENTER';
   if (u.includes('HIDDEN')) return 'HIDDEN';
   if (u.includes('DASH')) return 'DASHED';

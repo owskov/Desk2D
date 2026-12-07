@@ -905,7 +905,7 @@ function writeEntity(
       const isFull =
         e.startAngle === undefined ||
         e.endAngle === undefined ||
-        Math.abs(e.endAngle - e.startAngle) >= Math.PI * 2 - 1e-4;
+        Math.abs(e.endAngle - e.startAngle) >= Math.PI * 2 - 1e-9;
       let pStart = 0;
       let pEnd = Math.PI * 2;
       if (!isFull) {

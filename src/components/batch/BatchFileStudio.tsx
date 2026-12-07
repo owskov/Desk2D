@@ -134,6 +134,8 @@ interface SaveSnapshotState {
   rev: number;
   configKey: string;
   outputKey: string;
+  /** Naming / report / target choice the snapshot was built with. */
+  deps: string;
 }
 
 interface BrowserFileHandle {
@@ -384,7 +386,10 @@ export function BatchFileStudio<R>(props: BatchFileStudioProps<R>): React.ReactE
     [items, canSave],
   );
   const itemVerb = operation.itemVerb ?? 'processed';
-  const unsaved = summary.saveable > 0 && editRev > lastSaveRev;
+  // Unsaved work = saveable output, or notes typed on rows that are still processing.
+  const unsaved =
+    editRev > lastSaveRev &&
+    (summary.saveable > 0 || items.some((it) => (it.status === 'queued' || it.status === 'processing') && Boolean(it.note?.trim())));
 
   // Opened on a source the user chose (e.g. the open drawing): that row is what they look at.
   useEffect(() => {
@@ -539,6 +544,8 @@ export function BatchFileStudio<R>(props: BatchFileStudioProps<R>): React.ReactE
         return { ...it, status: 'queued' };
       }),
     );
+    // Recovered files are new, unsaved output (Close asks again; an open overwrite prompt is stale).
+    setEditRev((r) => r + 1);
   };
 
   // ---- report + save ----
@@ -615,12 +622,16 @@ export function BatchFileStudio<R>(props: BatchFileStudioProps<R>): React.ReactE
       });
       reports = buildReports(savedItems, op, failed);
     }
-    return { files, itemIds, failed, reports, rev: revAtStart, configKey: configAtStart, outputKey: outputAtStart };
+    return { files, itemIds, failed, reports, rev: revAtStart, configKey: configAtStart, outputKey: outputAtStart, deps: depsAtStart };
   };
 
   /** Does the snapshot still describe what the studio would write now? */
   const snapshotCurrent = (snap: SaveSnapshot) =>
-    snap.rev === editRevRef.current && snap.configKey === opRef.current.configKey && snap.outputKey === (opRef.current.outputKey ?? '');
+    snap.rev === editRevRef.current &&
+    snap.configKey === opRef.current.configKey &&
+    snap.outputKey === (opRef.current.outputKey ?? '') &&
+    snap.deps === saveDepsRef.current;
+  const STALE = 'settings, names or files changed during the save';
 
   const markSaved = (snap: SaveSnapshot, onlyNames?: ReadonlySet<string>) => {
     const byId = new Map(
@@ -675,6 +686,8 @@ export function BatchFileStudio<R>(props: BatchFileStudioProps<R>): React.ReactE
         } else if ((await existingIn(dir, [t.name])).length > 0) {
           throw new Error(`“${t.name}” appeared in the folder after the check and was NOT overwritten`);
         }
+        // Every await above can let an edit in: never write a snapshot that no longer holds.
+        if (!snapshotCurrent(snap)) throw new Error(STALE);
         const fh = await dir.getFileHandle(t.name, { create: true });
         const w = await fh.createWritable();
         await w.write(t.data);
@@ -733,6 +746,10 @@ export function BatchFileStudio<R>(props: BatchFileStudioProps<R>): React.ReactE
           return;
         }
         const existing = await existingIn(dir, snapshotTargets(snap).map((t) => t.name));
+        if (!snapshotCurrent(snap)) {
+          setBanner({ kind: 'info', text: 'Something changed while the folder was checked — nothing was written. Press Save again.' });
+          return;
+        }
         if (existing.length > 0) {
           // "Overwrite" writes exactly this snapshot and only these names — nothing is recomputed.
           setOverwritePrompt({ dir, snap, existing });
@@ -771,6 +788,10 @@ export function BatchFileStudio<R>(props: BatchFileStudioProps<R>): React.ReactE
         return;
       }
       const now = await existingIn(p.dir, snapshotTargets(p.snap).map((t) => t.name));
+      if (!snapshotCurrent(p.snap)) {
+        setBanner({ kind: 'info', text: 'Something changed while the folder was checked — nothing was written. Press Save again.' });
+        return;
+      }
       const confirmed = new Set(p.existing);
       if (now.some((n) => !confirmed.has(n))) {
         setOverwritePrompt({ ...p, existing: now });

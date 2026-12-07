@@ -34,12 +34,16 @@ engrave filename/text, …). Do **not** build a second list/preview/save UI — 
   changes. Each target name is re-checked right before it is written; the File System Access API has no atomic
   create-only write, so a file created by another program in that last instant can still be replaced — the
   re-check narrows, but cannot close, that window. A folder-read error other than "not found" stops the save.
+  After every await (folder picker, folder check, each write) the snapshot is compared with the current
+  edit revision, `configKey`, `outputKey` and naming/report/target choice; a change stops the save before
+  the next write. "Retry failed files" and notes typed on rows still processing count as unsaved work.
   Output names = original + suffix (default) or same name.
   Optional report (`<id>-report.csv` + `.json`) with the generic columns + your `reportFields`.
 - Optional `applyToDrawing` action for `custom` sources (e.g. the open drawing → one Undo step). `apply` must
   not close the studio: the studio closes itself when nothing else is open, otherwise it stays open with a
   banner (Apply never discards unsaved batch work). Apply waits for pending note edits and is **one-shot** per
-  item: after Apply the button is disabled ("Already applied") until the item is re-processed.
+  item: after Apply the button stays disabled ("Already applied") for the rest of the session — the source
+  still holds the pre-Apply drawing, so a second Apply could never be correct.
 
 ## Operation contract
 
