@@ -1324,3 +1324,156 @@ describe('council round 5 regressions', () => {
     expect(clean(dxf).res.warnings.some((w) => w.includes('dashed/centre linetype'))).toBe(true);
   });
 });
+
+describe('council round 6 regressions', () => {
+  const rect = (x0: number, y0: number, x1: number, y1: number, layer = '0') => ({
+    t: 'LWPOLYLINE', layer, closed: true, pts: [[x0, y0], [x1, y0], [x1, y1], [x0, y1]],
+  });
+  const tol = (mm: number) => {
+    const p = getDefaultLaserProfile();
+    p.joinToleranceMm = mm;
+    return p;
+  };
+  const base = { layer: '0', color: 'BYLAYER', linetype: 'BYLAYER', lineweight: -1, ltscale: 1 };
+  const ellipse = (id: string, extra: Record<string, unknown>) =>
+    ({ id, type: 'ellipse', ...base, center: { x: 0, y: 0 }, rx: 20, ry: 10, rotation: 0, ...extra }) as unknown as CadEntity;
+  const spline = (id: string) =>
+    ({ id, type: 'spline', ...base, mode: 'cv', degree: 3, closed: false, points: [{ x: 0, y: 0 }, { x: 10, y: 10 }, { x: 50, y: 10 }, { x: 60, y: 0 }], knots: [0, 1, 2, 3, 4, 5, 6, 7] }) as unknown as CadEntity;
+  const emptyDoc = () => parseDxfForLaser(buildDxf({ entities: [] }), 't.dxf').doc;
+  const ellipseDxf = (start: number, end: number) =>
+    ['0', 'SECTION', '2', 'ENTITIES', '0', 'ELLIPSE', '8', '0', '10', '0', '20', '0', '30', '0', '11', '1000', '21', '0', '31', '0', '40', '0.5', '41', String(start), '42', String(end), '0', 'ENDSEC', '0', 'EOF', ''].join('\n');
+
+  it('DXF import keeps a near-full ellipse open (0.05 mm gap on a 1000 mm ellipse)', () => {
+    const gap = 0.05 / 1000;
+    const { doc } = parseDxfForLaser(ellipseDxf(0, 2 * Math.PI - gap), 't.dxf');
+    const e = doc.entities[0] as unknown as { startAngle?: number; endAngle?: number };
+    expect(e.endAngle).toBeDefined();
+    const p = getDefaultLaserProfile();
+    p.joinContours = false;
+    expect(cleanDocumentForLaser(doc, p).openContours).toBe(1);
+  });
+
+  it('a wrapped 359.4° elliptical arc (start 3.0, end 2.99 rad) closes with one bridge', () => {
+    const doc = emptyDoc();
+    doc.entities.push(ellipse('w', { startAngle: 3.0, endAngle: 2.99 }));
+    const res = cleanDocumentForLaser(doc, tol(1));
+    expect(res.closedContours).toBe(1);
+    expect(res.kept.filter((e) => e.type === 'line')).toHaveLength(1);
+  });
+
+  it('spline ends are the evaluated curve ends, not the control vertices', () => {
+    const doc = emptyDoc();
+    doc.entities.push(spline('s'));
+    doc.entities.push({ id: 'l', type: 'line', ...base, p1: { x: 0, y: 0 }, p2: { x: 60, y: 0 } } as unknown as CadEntity);
+    const res = cleanDocumentForLaser(doc, tol(1));
+    expect(res.closedContours).toBe(0);
+    expect(res.openContours).toBe(2);
+  });
+
+  it('identical splines with knot vectors are duplicates', () => {
+    const doc = emptyDoc();
+    doc.entities.push(spline('a'), spline('b'));
+    const res = cleanDocumentForLaser(doc, getDefaultLaserProfile());
+    expect(res.counts.duplicates).toBe(1);
+  });
+
+  const titleFrame = (grid: Array<Record<string, unknown>>, extra: Array<Record<string, unknown>> = [], layers: Array<{ name: string; color: number }> = []) =>
+    buildDxf({
+      layers,
+      entities: [
+        rect(0, 0, 420, 297),
+        rect(20, 10, 410, 287),
+        ...grid,
+        { t: 'TEXT', layer: '0', p: [240, 30], text: 'SCALE 1:1' },
+        { t: 'TEXT', layer: '0', p: [330, 30], text: 'MATERIAL S235' },
+        rect(100, 100, 200, 200),
+        ...extra,
+      ],
+    });
+  const lineGrid = [
+    { t: 'LINE', layer: '0', a: [230, 10], b: [230, 50] },
+    { t: 'LINE', layer: '0', a: [230, 50], b: [410, 50] },
+    { t: 'LINE', layer: '0', a: [320, 10], b: [320, 50] },
+  ];
+
+  it('removed construction lines / frozen geometry outside the border do not hide the title block', () => {
+    const constr = clean(titleFrame(lineGrid, [{ t: 'LINE', layer: 'CONSTRUCTION', a: [-30, 150], b: [450, 150] }])).res;
+    expect(constr.counts.titleblock).toBeGreaterThan(0);
+    expect(constr.kept).toHaveLength(1);
+    const frozen = clean(titleFrame(lineGrid, [rect(500, 0, 600, 50, 'OLD')], [{ name: 'OLD', color: -7 }])).res;
+    expect(frozen.counts.titleblock).toBeGreaterThan(0);
+    expect(frozen.kept).toHaveLength(1);
+  });
+
+  it('one title box on the frame, subdivided by a line, is a title block', () => {
+    const { res } = clean(titleFrame([rect(230, 10, 410, 50), { t: 'LINE', layer: '0', a: [320, 10], b: [320, 50] }]));
+    expect(res.counts.titleblock).toBeGreaterThan(0);
+    expect(res.kept).toHaveLength(1);
+  });
+
+  it('a frozen TITLEBLOCK layer is a title block, not a "frozen part" warning', () => {
+    const dxf = buildDxf({
+      layers: [{ name: 'TITLEBLOCK', color: -7 }],
+      entities: [rect(0, 0, 50, 50), rect(-100, -100, 200, 200, 'TITLEBLOCK')],
+    });
+    const { res } = clean(dxf);
+    expect(res.counts.titleblock).toBe(1);
+    expect(res.warnings.some((w) => w.includes('switched-off/frozen'))).toBe(false);
+  });
+
+  it('the frozen-layer warning names the layer of the frozen block reference', () => {
+    const dxf = buildDxf({
+      layers: [{ name: 'OFF', color: -7 }, { name: 'CUT', color: 7 }],
+      blocks: [{ name: 'HOLE', entities: [{ t: 'CIRCLE', layer: 'CUT', c: [0, 0], r: 3 }] }],
+      entities: [rect(0, 0, 50, 50), { t: 'INSERT', name: 'HOLE', layer: 'OFF', p: [25, 25] }],
+    });
+    const w = clean(dxf).res.warnings.find((x) => x.includes('switched-off/frozen'));
+    expect(w).toContain('(OFF)');
+  });
+
+  it('curve chains: no sub-micron bridge lines, and no bridges with Join off', () => {
+    const doc = emptyDoc();
+    doc.entities.push({ id: 'l', type: 'line', ...base, p1: { x: -10.00005, y: 0 }, p2: { x: 10.00005, y: 0 } } as unknown as CadEntity);
+    doc.entities.push(ellipse('half', { rx: 10, ry: 5, startAngle: 0, endAngle: Math.PI }));
+    const res = cleanDocumentForLaser(doc, tol(0.1));
+    expect(res.closedContours).toBe(1);
+    expect(res.kept.filter((e) => e.type === 'line')).toHaveLength(1);
+    expect(res.notes.some((n) => n.includes('sub-micron'))).toBe(true);
+    const doc2 = emptyDoc();
+    doc2.entities.push({ id: 'l', type: 'line', ...base, p1: { x: -10.05, y: 0 }, p2: { x: 10.05, y: 0 } } as unknown as CadEntity);
+    doc2.entities.push(ellipse('half', { rx: 10, ry: 5, startAngle: 0, endAngle: Math.PI }));
+    const off = getDefaultLaserProfile();
+    off.joinContours = false;
+    off.joinToleranceMm = 0.1;
+    const r2 = cleanDocumentForLaser(doc2, off);
+    expect(r2.joinedCreated).toHaveLength(0);
+  });
+
+  it('an MLEADER text vouches for the hole its arrow points at', () => {
+    const { doc } = parseDxfForLaser(
+      buildDxf({ entities: [rect(0, 0, 200, 100), { t: 'CIRCLE', layer: '0', c: [50, 50], r: 10 }, { t: 'CIRCLE', layer: '0', c: [50, 50], r: 5 }] }),
+      't.dxf',
+    );
+    doc.entities.push({ id: 'ml', type: 'leader', ...base, points: [{ x: 57, y: 57 }, { x: 90, y: 80 }], text: 'CSK 90°', textHeight: 3 } as unknown as CadEntity);
+    const res = cleanDocumentForLaser(doc, getDefaultLaserProfile());
+    expect(res.counts.countersink).toBe(1);
+    expect(res.warnings.some((w) => w.includes('countersink'))).toBe(false);
+  });
+
+  it('more linetype names: BORDER2, DIVIDEX2, CENTRE, JIS_08_11, JIS_02_0.7', () => {
+    const names = ['BORDER2', 'DIVIDEX2', 'CENTRE', 'JIS_08_11', 'JIS_02_0.7'];
+    const doc = parseDxf(
+      buildDxf({ ltypes: names, entities: names.map((n, i) => ({ t: 'LINE', layer: '0', ltype: n, a: [0, i], b: [1, i] })) }),
+      't.dxf',
+    );
+    expect(doc.entities.map((e) => e.linetype)).toEqual(['BORDER', 'DIVIDE', 'CENTER', 'CENTER', 'DASHED']);
+  });
+
+  it('R12 text keeps literal %% and survives characters outside the BMP', () => {
+    const { res } = clean(buildDxf({ entities: [rect(0, 0, 50, 20), { t: 'TEXT', layer: '0', p: [5, 5], text: '50%% Ø' }] }), getDefaultLaserProfile(), { text: false });
+    (res.kept.find((e) => e.type === 'text') as unknown as { text: string }).text = '50%% Ø 😀';
+    const out = writeLaserDxf(res, { format: 'R12', layerName: 'CUT', colorAci: 7 }).text;
+    expect(/[^\x00-\x7f]/.test(out)).toBe(false);
+    expect(out).not.toContain('U+1F6');
+  });
+});

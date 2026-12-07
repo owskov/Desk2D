@@ -263,6 +263,14 @@ export function BatchFileStudio<R>(props: BatchFileStudioProps<R>): React.ReactE
   const editRevRef = useRef(editRev);
   editRevRef.current = editRev;
   const savingRef = useRef(false);
+  /** Set when the studio unmounts: a save still running stops before its next write. */
+  const closedRef = useRef(false);
+  useEffect(() => {
+    closedRef.current = false; // (StrictMode re-mount)
+    return () => {
+      closedRef.current = true;
+    };
+  }, []);
   /** Everything a Save depends on besides the items — compared before anything is written. */
   const saveDepsRef = useRef('');
   saveDepsRef.current = JSON.stringify([naming, includeReport, saveTarget]);
@@ -389,7 +397,8 @@ export function BatchFileStudio<R>(props: BatchFileStudioProps<R>): React.ReactE
   // Unsaved work = saveable output, or notes typed on rows that are still processing.
   const unsaved =
     editRev > lastSaveRev &&
-    (summary.saveable > 0 || items.some((it) => (it.status === 'queued' || it.status === 'processing') && Boolean(it.note?.trim())));
+    (summary.saveable > 0 || items.some((it) => Boolean(it.note?.trim())));
+  const notedCount = items.filter((it) => Boolean(it.note?.trim())).length;
 
   // Opened on a source the user chose (e.g. the open drawing): that row is what they look at.
   useEffect(() => {
@@ -453,7 +462,8 @@ export function BatchFileStudio<R>(props: BatchFileStudioProps<R>): React.ReactE
         const base = autoExcluded > 0 ? prev.map((it) => (it.source.kind === 'custom' ? { ...it, include: false } : it)) : prev;
         return [...base, ...added.filter((a) => !known.has(a.id) && addedIds.has(a.id))];
       });
-      setEditRev((r) => r + 1);
+      // Only a real change makes the batch "unsaved" (a dropped .png or duplicate changes nothing).
+      if (added.length > 0 || autoExcluded > 0) setEditRev((r) => r + 1);
       const parts: string[] = [];
       if (res.added.length > 0) parts.push(`Added ${res.added.length} file(s).`);
       if (autoExcluded > 0) parts.push('The open drawing is not part of the batch save (tick its row to include it).');
@@ -632,6 +642,7 @@ export function BatchFileStudio<R>(props: BatchFileStudioProps<R>): React.ReactE
     snap.outputKey === (opRef.current.outputKey ?? '') &&
     snap.deps === saveDepsRef.current;
   const STALE = 'settings, names or files changed during the save';
+  const CLOSED = 'the studio was closed';
 
   const markSaved = (snap: SaveSnapshot, onlyNames?: ReadonlySet<string>) => {
     const byId = new Map(
@@ -686,16 +697,25 @@ export function BatchFileStudio<R>(props: BatchFileStudioProps<R>): React.ReactE
         } else if ((await existingIn(dir, [t.name])).length > 0) {
           throw new Error(`“${t.name}” appeared in the folder after the check and was NOT overwritten`);
         }
-        // Every await above can let an edit in: never write a snapshot that no longer holds.
+        // Every await can let an edit (or Discard & Close) in: never write a snapshot that no longer
+        // holds — checked again right before the bytes go out.
+        if (closedRef.current) throw new Error(CLOSED);
         if (!snapshotCurrent(snap)) throw new Error(STALE);
         const fh = await dir.getFileHandle(t.name, { create: true });
         const w = await fh.createWritable();
+        if (closedRef.current || !snapshotCurrent(snap)) {
+          await (w as { abort?: () => Promise<void> }).abort?.();
+          throw new Error(closedRef.current ? CLOSED : STALE);
+        }
         await w.write(t.data);
         await w.close();
         written.push(t.name);
       }
     } catch (err) {
-      markSaved(snap, new Set(written));
+      const msg0 = err instanceof Error ? err.message : String(err);
+      if (msg0 === CLOSED) return; // nothing to show: the studio is gone
+      // Files written from a snapshot that is no longer current are NOT marked "✓ saved".
+      if (msg0 !== STALE) markSaved(snap, new Set(written));
       const shown = written.slice(0, 5).join(', ') + (written.length > 5 ? '…' : '');
       const text = `Save stopped: ${err instanceof Error ? err.message : String(err)}. ${
         written.length > 0 ? `Written before the stop: ${written.length} file(s) (${shown}).` : 'Nothing was written.'
@@ -1408,7 +1428,10 @@ export function BatchFileStudio<R>(props: BatchFileStudioProps<R>): React.ReactE
         {confirmClose && (
           <div className="bfs-banner bfs-banner-warn" role="alertdialog" data-testid="bfs-confirm-close">
             <span>
-              {summary.saveable} {itemVerb} file(s) are not saved yet. Close anyway?
+              {summary.saveable > 0
+                ? `${summary.saveable} ${itemVerb} file(s) are not saved yet.`
+                : `Your notes on ${notedCount} file(s) are not saved in a report yet.`}{' '}
+              Close anyway?
             </span>
             <button type="button" className="mini-btn" data-testid="bfs-confirm-discard" onClick={onClose}>
               Discard & Close

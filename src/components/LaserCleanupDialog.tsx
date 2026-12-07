@@ -397,11 +397,19 @@ export function LaserCleanupDialog(props: LaserCleanupDialogProps): React.ReactE
       applyToDrawing: {
         label: 'Apply to Drawing',
         canApply: (item) =>
-          item.source.kind === 'custom' && Boolean(item.result) && ((item.result?.res.removedTotal ?? 0) > 0 || (item.result?.res.joinedSources.length ?? 0) > 0),
+          item.source.kind === 'custom' && Boolean(item.result) && ((item.result?.res.removedTotal ?? 0) > 0 ||
+            (item.result?.res.joinedSources.length ?? 0) > 0 ||
+            (item.result?.res.joinedCreated.length ?? 0) > 0), // bridge lines alone are a change too
         apply: (item) => {
           if (!item.result) return;
           const r = item.result.res;
-          const joinedTxt = r.joinedSources.length > 0 ? `, joined ${r.joinedSources.length} segment(s) into contours` : '';
+          const bridgeOnly = r.joinedCreated.filter((e) => e.type === 'line').length;
+          const joinedTxt =
+            r.joinedSources.length > 0
+              ? `, joined ${r.joinedSources.length} segment(s) into contours`
+              : bridgeOnly > 0
+                ? `, closed ${bridgeOnly} gap(s) with bridge line(s)`
+                : '';
           onApplyDoc(
             (d) => applyLaserCleanupToDocument(d, r),
             `LASERCLEAN: Removed ${r.removedTotal} object(s) (${summarizeLaserCounts(r.counts)})${joinedTxt}. Undo with Ctrl+Z.`,

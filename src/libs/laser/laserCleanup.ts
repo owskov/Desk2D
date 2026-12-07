@@ -32,7 +32,7 @@ import {
   type PolylineEntity,
   type SplineEntity,
 } from '@core/index';
-import { parseDxfWithStats, writeDxf } from '@dxf/index';
+import { encodeDxfSpecialChars, parseDxfWithStats, writeDxf } from '@dxf/index';
 import type { Point2D, PolylineVertex } from '@geom/index';
 
 // ---------------------------------------------------------------------------------------------
@@ -649,6 +649,8 @@ interface FlatItem {
   dashed?: boolean;
   /** CENTER / DASHDOT linetype (removed as a centre line in pass 1). */
   centerLt?: boolean;
+  /** Hidden because the top-level block reference sits on this switched-off/frozen layer. */
+  hiddenVia?: string;
   /** Came from a non-uniformly scaled block reference: how the explode had to convert it. */
   scaled?: 'bulge' | 'wide' | 'curve';
 }
@@ -727,6 +729,7 @@ function flattenEntities(doc: CadDocument, scope: ReadonlySet<string> | null, ou
   // `rootHidden`: the reference itself sits on a switched-off/frozen layer — its contents are
   // exploded anyway (so they can be warned about and rescued), but count as hidden.
   const pushInsert = (ins: CadEntity, sourceId: string, rootHidden = false) => {
+    const via = rootHidden ? { hiddenVia: ins.layer } : {};
     if (ins.type !== 'insert') return;
     const chain = [ins.blockName];
     let children: CadEntity[] | null = null;
@@ -770,7 +773,7 @@ function flattenEntities(doc: CadDocument, scope: ReadonlySet<string> | null, ou
     for (const raw of children) {
       const { e: c, path, hidden, scaled } = takePath(raw, chain);
       if (c.visible === false) continue;
-      out.push({ e: c, sourceId, blocks: path, exploded: true, hiddenLayer: rootHidden || hidden || isOnHiddenLayer(c, doc), cat: null, ...(scaled ? { scaled } : {}) });
+      out.push({ e: c, sourceId, blocks: path, exploded: true, hiddenLayer: rootHidden || hidden || isOnHiddenLayer(c, doc), cat: null, ...via, ...(scaled ? { scaled } : {}) });
     }
   };
 
@@ -855,8 +858,6 @@ function classifyByTypeAndName(item: FlatItem, ctx: ClassifyCtx): LaserCategory 
   if (isCenterLinetype(lt)) item.centerLt = true;
 
   if (isKeepLayer(ctx, e.layer)) return null;
-  // Layer switched off / frozen in the source drawing: not meant to be seen, so not cut.
-  if (item.hiddenLayer && rules.construction) return 'construction';
 
   // Custom profile rules first (explicit user intent).
   if (ctx.profile.removeLayers.trim() && matchesLayerPatterns(e.layer, ctx.profile.removeLayers)) return 'custom';
@@ -875,6 +876,9 @@ function classifyByTypeAndName(item: FlatItem, ctx: ClassifyCtx): LaserCategory 
     const rule = nameCatToRule(cat);
     if (rules[rule]) return rule;
   }
+  // Layer switched off / frozen in the source drawing: not meant to be seen, so not cut. (A named
+  // layer — TITLEBLOCK, DIM… — keeps its own category above, so it never looks like a frozen part.)
+  if (item.hiddenLayer && rules.construction) return 'construction';
   // Linetypes are explicit drawing intent — they apply with or without geometry rules. Dashed:
   // bend vs hidden/construction is decided in pass 2.
   if (item.centerLt) return rules.centerline ? 'centerline' : null;
@@ -989,7 +993,7 @@ function closedOutline(e: CadEntity): Point2D[] | null {
     }
     return pts;
   }
-  if (e.type === 'ellipse' && (e.startAngle === undefined || Math.abs((e.endAngle ?? TWO_PI) - (e.startAngle ?? 0)) >= TWO_PI - 1e-9)) {
+  if (e.type === 'ellipse' && ellipseSweep(e) >= TWO_PI - 1e-9) {
     return getCachedEllipsePoints(e, 48);
   }
   if (e.type === 'spline' && e.closed && e.points.length > 2) return getCachedSplinePoints(e, 8);
@@ -1078,8 +1082,9 @@ function detectFrame(items: FlatItem[], all: FlatItem[], ctx: ClassifyCtx): Flat
   const H = outer.maxY - outer.minY;
   const inside = (p: Point2D, r: BBox, pad = tol) => p.x >= r.minX - pad && p.x <= r.maxX + pad && p.y >= r.minY - pad && p.y <= r.maxY + pad;
   // Must enclose all other geometry. Annotations (plot stamps, revision notes, file paths outside
-  // the border) do not count — only objects that would be cut.
-  const others = all.filter((it) => !outer.items.includes(it) && CUT_TYPES.has(it.e.type));
+  // the border) and objects already removed (frozen layers, construction, debris) do not count —
+  // only objects that would be cut.
+  const others = all.filter((it) => !outer.items.includes(it) && it.cat === null && CUT_TYPES.has(it.e.type));
   if (!others.every((it) => entityPoints(it.e).every((p) => inside(p, outer, tol * 10)))) return [];
 
   let score = 0;
@@ -1107,10 +1112,18 @@ function detectFrame(items: FlatItem[], all: FlatItem[], ctx: ClassifyCtx): Flat
   });
   const touchesFrame = (p: Point2D) =>
     Math.abs(p.x - frameBox.minX) <= tol || Math.abs(p.x - frameBox.maxX) <= tol || Math.abs(p.y - frameBox.minY) <= tol || Math.abs(p.y - frameBox.maxY) <= tol;
+  // Title boxes drawn as one rectangle resting on the frame (often subdivided by LINEs inside).
+  const cellOnFrame = (r: BBox) =>
+    Math.abs(r.minX - frameBox.minX) <= tol || Math.abs(r.maxX - frameBox.maxX) <= tol || Math.abs(r.minY - frameBox.minY) <= tol;
+  const bandRects = rects.filter((r) => r !== outer && r !== inner && inside({ x: r.minX, y: r.minY }, band) && inside({ x: r.maxX, y: r.maxY }, band));
+  const frameBoxes = bandRects.filter(cellOnFrame);
+  const onFrameBox = (p: Point2D) => frameBoxes.find((r) => r.items.some((it) => distToEntity(p, it.e) <= tol));
   // Connected groups of candidate lines; a group belongs to the title grid when it touches the frame
-  // and every line end rests on the frame or on another line of the group (no free ends).
+  // (or a title box on it) and every line end rests on the frame, a title box or another line of the
+  // group (no free ends).
   const grid: FlatItem[] = [];
   const gridComps: FlatItem[][] = [];
+  let boxGrids = 0;
   const touchesOther = (p: Point2D, self: FlatItem, pool: FlatItem[]) => pool.some((g) => g !== self && distToEntity(p, g.e) <= tol);
   const seen = new Set<FlatItem>();
   for (const seed of candidates) {
@@ -1128,21 +1141,27 @@ function detectFrame(items: FlatItem[], all: FlatItem[], ctx: ClassifyCtx): Flat
         }
       }
     }
-    const anchored = comp.some((c) => touchesFrame((c.e as LineEntity).p1) || touchesFrame((c.e as LineEntity).p2));
+    const anchorOf = (q: Point2D) => touchesFrame(q) || onFrameBox(q) !== undefined;
+    const anchored = comp.some((c) => anchorOf((c.e as LineEntity).p1) || anchorOf((c.e as LineEntity).p2));
     const noFreeEnds = comp.every((c) => {
       const l = c.e as LineEntity;
-      return [l.p1, l.p2].every((q) => touchesFrame(q) || touchesOther(q, c, comp));
+      return [l.p1, l.p2].every((q) => anchorOf(q) || touchesOther(q, c, comp));
     });
     if (anchored && noFreeEnds) {
-      grid.push(...comp);
-      gridComps.push(comp);
+      const boxes = new Set<Rect>();
+      for (const c of comp) for (const q of [(c.e as LineEntity).p1, (c.e as LineEntity).p2]) {
+        const b = onFrameBox(q);
+        if (b) boxes.add(b);
+      }
+      const withBoxes = [...comp, ...[...boxes].flatMap((b) => b.items.filter((it) => !comp.includes(it)))];
+      grid.push(...withBoxes.filter((it) => !grid.includes(it)));
+      gridComps.push(withBoxes);
+      if (boxes.size > 0) boxGrids += 1;
     }
   }
   // Title cells drawn as rectangles (LWPOLYLINE boxes): groups of cells in the band that touch each
   // other, at least one of them resting on the frame.
-  const cells = rects.filter((r) => r !== outer && r !== inner && inside({ x: r.minX, y: r.minY }, band) && inside({ x: r.maxX, y: r.maxY }, band) && !r.items.every((it) => grid.includes(it)));
-  const cellOnFrame = (r: BBox) =>
-    Math.abs(r.minX - frameBox.minX) <= tol || Math.abs(r.maxX - frameBox.maxX) <= tol || Math.abs(r.minY - frameBox.minY) <= tol;
+  const cells = bandRects.filter((r) => !r.items.every((it) => grid.includes(it)));
   const cellsTouch = (a: BBox, b: BBox) => a.minX <= b.maxX + tol && b.minX <= a.maxX + tol && a.minY <= b.maxY + tol && b.minY <= a.maxY + tol;
   const cellSeen = new Set<(typeof cells)[number]>();
   let cellGrids = 0;
@@ -1165,7 +1184,7 @@ function detectFrame(items: FlatItem[], all: FlatItem[], ctx: ClassifyCtx): Flat
   }
   // A title grid (≥ 3 connected, frame-anchored lines with no free ends) is mandatory: a part with
   // a rectangular cut-out and a few notes (gasket, door frame, bezel) has none.
-  if (grid.length < 3 && cellGrids === 0) return [];
+  if (grid.length < 3 && cellGrids === 0 && boxGrids === 0) return [];
   score += 2;
   // One box per title-grid component (a revision block bottom-left and a title block bottom-right
   // must not span the whole bottom edge and swallow a part in between).
@@ -1202,7 +1221,7 @@ function protectHoleCircles(items: FlatItem[], ctx: ClassifyCtx, notes: string[]
   /** Circle of a CIRCLE or of a closed polyline made only of arcs of one circle (a hole drawn as 2 half arcs). */
   const circ = (e: CadEntity): { c: Point2D; r: number } | null =>
     e.type === 'circle' ? { c: e.center, r: e.radius } : e.type === 'polyline' && e.closed ? polylineAsCircle(e.vertices) : null;
-  const named = items.filter((it) => (it.cat === 'thread' || it.cat === 'countersink') && circ(it.e) !== null);
+  const named = items.filter((it) => (it.cat === 'thread' || it.cat === 'countersink') && !it.hiddenLayer && circ(it.e) !== null);
   if (named.length === 0) return;
   const eps = exactEps(ctx.units);
   // Dashed/centre-linetype circles are markings themselves — they never count as "the hole".
@@ -1362,17 +1381,28 @@ function classifyByGeometry(items: FlatItem[], all: FlatItem[], ctx: ClassifyCtx
   }
   // A text at a leader's tail speaks for the feature at the leader's TIP only — its own position
   // (often right beside another hole) no longer counts.
+  // A text belongs to the NEAREST leader tail only (a neighbouring label is never stolen).
+  // MLEADER-style leaders carry their own text: it speaks for every arrow tip.
   const base = callouts.length;
+  const leaders = all.flatMap((it) => (it.e.type === 'leader' && it.e.points.length >= 2 ? [it.e] : []));
   const ledBy = new Set<number>();
-  for (const it of all) {
-    if (it.e.type !== 'leader' || it.e.points.length < 2) continue;
-    const tail = it.e.points[it.e.points.length - 1];
-    const tip = it.e.points[0];
-    for (let i = 0; i < base; i++) {
-      if (dist(callouts[i].p, tail) > mm(15)) continue;
-      callouts.push({ p: tip, t: callouts[i].t });
-      ledBy.add(i);
+  for (let i = 0; i < base; i++) {
+    let bestLeader: (typeof leaders)[number] | null = null;
+    let bestD = mm(15);
+    for (const l of leaders) {
+      const d = dist(callouts[i].p, l.points[l.points.length - 1]);
+      if (d <= bestD) {
+        bestD = d;
+        bestLeader = l;
+      }
     }
+    if (!bestLeader) continue;
+    for (const pts of [bestLeader.points, ...(bestLeader.extraLeaders ?? [])]) if (pts.length > 0) callouts.push({ p: pts[0], t: callouts[i].t });
+    ledBy.add(i);
+  }
+  for (const l of leaders) {
+    if (!l.text?.trim()) continue;
+    for (const pts of [l.points, ...(l.extraLeaders ?? [])]) if (pts.length > 0) callouts.push({ p: pts[0], t: l.text });
   }
   for (const i of [...ledBy].sort((a, b) => b - a)) callouts.splice(i, 1);
   const featureCentres = ref()
@@ -1686,10 +1716,22 @@ function duplicateKey(e: CadEntity, eps: number): string | null {
   }
   if (e.type === 'spline') {
     const p = e.points;
-    // Only plain splines (no explicit knots/weights): the same point list is the same curve.
-    if (p.length < 2 || e.knots || (e as { weights?: number[] }).weights) return null;
-    const fwd = `${e.mode ?? 'fit'}${e.degree ?? 3}:` + p.map(pt).join(';');
-    const rev = `${e.mode ?? 'fit'}${e.degree ?? 3}:` + [...p].reverse().map(pt).join(';');
+    if (p.length < 2) return null;
+    // Same points, degree, knots (normalised to 0…1) and weights = same curve. Reversed: points and
+    // weights reversed, knots mirrored (k → 1 − k, reversed).
+    const w = (e as { weights?: number[] }).weights;
+    const k = e.knots;
+    const kq = (x: number) => Math.round(x * 1e9);
+    let kn: number[] | null = null;
+    if (k && k.length > 1) {
+      const k0 = k[0];
+      const span = k[k.length - 1] - k0 || 1;
+      kn = k.map((x) => (x - k0) / span);
+    }
+    const sig = (pts: Point2D[], ws: number[] | undefined, ks: number[] | null) =>
+      `${e.mode ?? 'fit'}${e.degree ?? 3}:${pts.map(pt).join(';')}|${ws ? ws.map((x) => kq(x)).join(',') : ''}|${ks ? ks.map(kq).join(',') : ''}`;
+    const fwd = sig(p, w, kn);
+    const rev = sig([...p].reverse(), w ? [...w].reverse() : undefined, kn ? kn.map((x) => 1 - x).reverse() : null);
     return `S${e.closed ? 'c' : 'o'}${fwd < rev ? fwd : rev}`;
   }
   return null;
@@ -1743,10 +1785,26 @@ interface JoinOutcome {
   openEnds: Point2D[];
   joinedSegments: number;
   maxGap: number;
+  nanoJoins: number;
   /** Input entities replaced in `entities` (merged into a chain or normalised to closed). */
   consumed: CadEntity[];
   /** Entities created here (joined / normalised polylines). */
   created: CadEntity[];
+}
+
+/** Counter-clockwise parametric sweep of an ellipse (2π when full; a wrapped 3.0 → 2.99 rad arc is ≈ 2π − 0.01). */
+function ellipseSweep(e: EllipseEntity): number {
+  if (e.startAngle === undefined || e.endAngle === undefined) return TWO_PI;
+  const raw = e.endAngle - e.startAngle;
+  if (Math.abs(raw) >= TWO_PI - 1e-12) return TWO_PI;
+  return ((raw % TWO_PI) + TWO_PI) % TWO_PI;
+}
+
+/** Where the cut really starts and ends: the evaluated curve, not the first/last control vertex. */
+function splineEnds(e: SplineEntity): Point2D[] {
+  if (e.points.length < 2) return [];
+  const pts = getCachedSplinePoints(e, 8);
+  return pts.length >= 2 ? [pts[0], pts[pts.length - 1]] : [e.points[0], e.points[e.points.length - 1]];
 }
 
 function isClosedEntity(e: CadEntity, tol: number): boolean {
@@ -1755,8 +1813,12 @@ function isClosedEntity(e: CadEntity, tol: number): boolean {
   if (e.type === 'polyline') return e.closed || (e.vertices.length > 2 && dist(e.vertices[0], e.vertices[e.vertices.length - 1]) <= tol);
   // Same threshold as the DXF writer: only a true full turn is closed; a near-full ellipse with a
   // physical gap is an open curve (joined by the graph, or reported open).
-  if (e.type === 'ellipse') return e.startAngle === undefined || Math.abs((e.endAngle ?? TWO_PI) - (e.startAngle ?? 0)) >= TWO_PI - 1e-9;
-  if (e.type === 'spline') return e.closed || (e.points.length > 2 && dist(e.points[0], e.points[e.points.length - 1]) <= tol);
+  if (e.type === 'ellipse') return ellipseSweep(e) >= TWO_PI - 1e-9;
+  if (e.type === 'spline') {
+    if (e.closed) return true;
+    const ends = splineEnds(e);
+    return e.points.length > 2 && ends.length === 2 && dist(ends[0], ends[1]) <= tol;
+  }
   return false;
 }
 
@@ -1767,7 +1829,7 @@ function openEndpoints(e: CadEntity): Point2D[] {
     return [start, end];
   }
   if (e.type === 'polyline') return [e.vertices[0], e.vertices[e.vertices.length - 1]];
-  if (e.type === 'spline') return [e.points[0], e.points[e.points.length - 1]];
+  if (e.type === 'spline') return splineEnds(e);
   if (e.type === 'ellipse') {
     const pts = getCachedEllipsePoints(e, 16);
     return [pts[0], pts[pts.length - 1]];
@@ -1800,6 +1862,8 @@ function joinContours(entities: CadEntity[], tol: number, doJoin: boolean, eps =
   const exact = Math.max(eps, 1e-12);
   let closed = 0;
   let maxGap = 0;
+  /** Sub-micron (≤ 1e-4 mm) mismatches joined without a bridge segment. */
+  let nanoJoins = 0;
   const nonDegenerate = (verts: readonly PolylineVertex[]) => verts.length >= 3 || (verts.length === 2 && verts.some((q) => q.bulge));
   for (const e of entities) {
     if (isClosedEntity(e, exact) && !(e.type === 'polyline' && !e.closed)) {
@@ -1867,7 +1931,7 @@ function joinContours(entities: CadEntity[], tol: number, doJoin: boolean, eps =
     if (p.kind === 'arc') return p.sweep >= TWO_PI - 0.1; // a hole drawn as a 354°+ arc
     if (p.kind === 'poly') return p.verts.length >= 4 || (p.verts.length === 3 && p.verts.some((q) => q.bulge));
     // A near-full ellipse (e.g. 359.9°) may close onto itself with a bridge.
-    if (p.kind === 'curve' && p.src.type === 'ellipse') return Math.abs((p.src.endAngle ?? TWO_PI) - (p.src.startAngle ?? 0)) >= TWO_PI - 0.1;
+    if (p.kind === 'curve' && p.src.type === 'ellipse') return ellipseSweep(p.src) >= TWO_PI - 0.1;
     return false;
   };
 
@@ -1963,9 +2027,11 @@ function joinContours(entities: CadEntity[], tol: number, doJoin: boolean, eps =
       const next = i + 1 < chain.length ? chain[i + 1] : isClosed ? chain[0] : null;
       const e = endOf(chain[i]);
       if (next && dist(e, startOf(next)) > exact) {
-        bridges.push([e, startOf(next)]);
-        // (A lone self-closing piece always gets its bridge vertex — it needs ≥ 2 vertices.)
-        if (dist(e, startOf(next)) > nano || chain.length === 1) verts.push({ x: e.x, y: e.y, bulge: 0 });
+        // (A lone self-closing piece always gets its bridge — it needs ≥ 2 vertices.)
+        if (dist(e, startOf(next)) > nano || chain.length === 1) {
+          bridges.push([e, startOf(next)]);
+          verts.push({ x: e.x, y: e.y, bulge: 0 });
+        } else nanoJoins += 1;
         bridged = Math.max(bridged, dist(e, startOf(next)));
       }
     }
@@ -1984,9 +2050,10 @@ function joinContours(entities: CadEntity[], tol: number, doJoin: boolean, eps =
       // Ellipses/splines stay native. Gaps the graph closed get explicit straight bridge LINEs, so the
       // written file really is closed where the report says "closed".
       keepSources(chain);
+      if (!doJoin) return; // Join off: nothing is added (gaps this small were merged exactly)
       for (const [a, b] of bridges) {
         const src = chain[0].p.src;
-        const ln = { id: createId(), type: 'line', layer: src.layer, color: src.color, linetype: src.linetype, lineweight: src.lineweight, p1: { x: a.x, y: a.y }, p2: { x: b.x, y: b.y } } as CadEntity;
+        const ln = { id: createId(), type: 'line', layer: src.layer, color: src.color, linetype: src.linetype, lineweight: src.lineweight, ltscale: src.ltscale, p1: { x: a.x, y: a.y }, p2: { x: b.x, y: b.y } } as CadEntity;
         out.push(ln);
         created.push(ln);
       }
@@ -2046,7 +2113,7 @@ function joinContours(entities: CadEntity[], tol: number, doJoin: boolean, eps =
     const { chain, endNode } = walk(i, false, startNode);
     emit(chain, startNode, endNode, endNode === startNode);
   }
-  return { entities: out, closed, open, openEnds, joinedSegments: doJoin ? joinedSegments : 0, maxGap, consumed, created };
+  return { entities: out, closed, open, openEnds, joinedSegments: doJoin ? joinedSegments : 0, maxGap, nanoJoins: doJoin ? nanoJoins : 0, consumed, created };
 }
 
 /**
@@ -2218,6 +2285,9 @@ export function cleanDocumentForLaser(
   if (overlaps > 0) warnings.push(`${overlaps} overlapping line(s)/arc(s) — the laser would cut twice.`);
   if (counts.unsupported > 0) warnings.push(`${counts.unsupported} unsupported object(s) removed (e.g. external references, multilines) — check the preview.`);
   // Rounding gaps (6-decimal exports) are a note; a visible gap the join bridged is worth a check.
+  if (joined.nanoJoins > 0) {
+    notes.push(`${joined.nanoJoins} sub-micron mismatch(es) (≤ 0.0001 mm, e.g. rounded arc angles) joined without a bridge segment — no near-zero segments for CAM.`);
+  }
   if (joined.maxGap > exactEps(units) * 100) {
     const gapMm = joined.maxGap * mmPerUnit(units);
     (gapMm > 0.01 ? warnings : notes).push(`Closed gap(s) up to ${gapMm.toPrecision(2)} mm while joining.`);
@@ -2243,7 +2313,7 @@ export function cleanDocumentForLaser(
   const hiddenCut = flat.filter((it) => it.hiddenLayer && it.cat === 'construction' && CUT_TYPES.has(it.e.type)).map((it) => it.e);
   const hiddenClosed = hiddenCut.length > 0 ? joinContours(hiddenCut, ctx.tol, true, exactEps(units)).closed : 0;
   if (hiddenClosed > 0) {
-    const layers = [...new Set(flat.filter((it) => it.hiddenLayer && it.cat === 'construction').map((it) => it.e.layer))].slice(0, 4).join(', ');
+    const layers = [...new Set(flat.filter((it) => it.hiddenLayer && it.cat === 'construction').map((it) => it.hiddenVia ?? it.e.layer))].slice(0, 4).join(', ');
     warnings.push(`${hiddenClosed} closed shape(s) on switched-off/frozen layer(s) (${layers}) were removed — check that no part layer is frozen (Exceptions → Construction off keeps them).`);
   }
   const unwritable = joined.entities.filter((e) => !laserWritable(e, profile.output.format));
@@ -2470,13 +2540,9 @@ export function writeLaserDxfR12(entities: readonly CadEntity[], units: CadUnit,
         p(20, e.position.y);
         p(30, 0);
         p(40, e.height || 2.5);
-        // R12 readers assume the ANSI code page: write non-ASCII characters (æ ø å Ø °) as \U+XXXX.
-        p(
-          1,
-          (e.text ?? '')
-            .replace(/\s*[\r\n]+\s*/g, ' ')
-            .replace(/[^\x20-\x7e]/gu, (ch) => `\\U+${ch.codePointAt(0)!.toString(16).toUpperCase().padStart(4, '0')}`),
-        );
+        // R12 readers assume the ANSI code page: the shared encoder writes non-ASCII as \U+XXXX and
+        // keeps literal %% / \U+ sequences literal (same as the main DXF writer).
+        p(1, encodeDxfSpecialChars((e.text ?? '').replace(/\s*[\r\n]+\s*/g, ' ')));
         if (e.rotation) p(50, deg(e.rotation));
         if (e.widthFactor && Math.abs(e.widthFactor - 1) > 1e-9) p(41, e.widthFactor);
         if (e.obliqueDeg && Math.abs(e.obliqueDeg) > 1e-4) p(51, e.obliqueDeg);

@@ -36,7 +36,10 @@ engrave filename/text, …). Do **not** build a second list/preview/save UI — 
   re-check narrows, but cannot close, that window. A folder-read error other than "not found" stops the save.
   After every await (folder picker, folder check, each write) the snapshot is compared with the current
   edit revision, `configKey`, `outputKey` and naming/report/target choice; a change stops the save before
-  the next write. "Retry failed files" and notes typed on rows still processing count as unsaved work.
+  the next write (also right after the file is opened for writing, before any byte goes out), and closing
+  the studio stops a running save. Files written before such a stop are listed but not marked "✓ saved".
+  "Retry failed files" and any typed note count as unsaved work (notes go into the report); adding nothing
+  (duplicates, unsupported files) does not.
   Output names = original + suffix (default) or same name.
   Optional report (`<id>-report.csv` + `.json`) with the generic columns + your `reportFields`.
 - Optional `applyToDrawing` action for `custom` sources (e.g. the open drawing → one Undo step). `apply` must

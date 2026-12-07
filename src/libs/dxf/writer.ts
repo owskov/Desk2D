@@ -430,7 +430,7 @@ function emitPaperSpaceViewports(
 }
 
 /** Encode TEXT strings as pure 7-bit ASCII (`\U+XXXX`) while preserving literal `%%`, `%%%`, `\U+XXXX`, `\M+nXXXX`, `^I`/`^J`/`^M`, and `%`-adjacent symbols. */
-function encodeDxfSpecialChars(s: string): string {
+export function encodeDxfSpecialChars(s: string): string {
   return s
     .replace(/\\(?=[uUmM]\+[0-9A-Fa-f]{4})/g, '\\U+005C')
     .replace(/%(?=%)/g, '\\U+0025')
@@ -905,6 +905,8 @@ function writeEntity(
       const isFull =
         e.startAngle === undefined ||
         e.endAngle === undefined ||
+        // Counter-clockwise sweep (a wrapped 3.0 → 2.99 rad ellipse is a 359.4° arc, not a sliver).
+        (((e.endAngle - e.startAngle) % (Math.PI * 2)) + Math.PI * 2) % (Math.PI * 2) >= Math.PI * 2 - 1e-9 ||
         Math.abs(e.endAngle - e.startAngle) >= Math.PI * 2 - 1e-9;
       let pStart = 0;
       let pEnd = Math.PI * 2;
