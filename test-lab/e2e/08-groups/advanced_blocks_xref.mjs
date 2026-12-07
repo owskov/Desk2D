@@ -512,17 +512,18 @@ export default {
       await recordStep('Save a block as a file (WBLOCK)', 'Click table > WBlock; WBlock > Objects I pick > Enter > base point', 'Noun-First + Verb-First', async () => {
         await escAll();
         await clickWorld(2800, 0);
-        let dlP = page.waitForEvent('download', { timeout: 8000 });
-        await clickRibbonTool(page, /^WBlock$/i);
-        let dl = await dlP;
+        // The notice expires on its own. Observe it when the save fires, before reading the downloaded file.
+        const notice = page.getByTestId('file-notice').filter({ hasText: 'SKRIVEBORD.dwg' });
+        let [dl] = await Promise.all([
+          page.waitForEvent('download', { timeout: 8000 }),
+          notice.waitFor({ state: 'visible', timeout: 8000 }).then(() => capture('wblock-download-notice')),
+          clickRibbonTool(page, /^WBlock$/i),
+        ]);
         let bytes = fs.readFileSync(await dl.path());
         assert(bytes.subarray(0, 6).toString('latin1') === 'AC1015', `WBLOCK must write DWG R2000 (AC1015), got "${bytes.subarray(0, 6).toString('latin1')}" (AC1004 no longer allowed)`);
         assert(dl.suggestedFilename() === 'SKRIVEBORD.dwg', `File name must be the block name (got ${dl.suggestedFilename()})`);
         wblockFile = path.join(tmpDir, 'SKRIVEBORD.dwg');
         fs.writeFileSync(wblockFile, bytes); // reopened in Desk2D at the end (field + block checked after a real round trip)
-        await page.locator('[data-testid="file-notice"]').waitFor({ state: 'visible', timeout: 3000 });
-        assert(/SKRIVEBORD\.dwg/.test(await page.locator('[data-testid="file-notice"]').innerText()), 'An on-screen notice must name the saved file');
-        await capture('wblock-download-notice');
 
         // Verb-first: nothing selected → dialog → pick objects on canvas → Enter → click base point.
         await escAll();
@@ -536,7 +537,7 @@ export default {
         await clickWorld(800, 0);
         await clickWorld(2800, 0);
         await submitCli(page, '');
-        dlP = page.waitForEvent('download', { timeout: 8000 });
+        const dlP = page.waitForEvent('download', { timeout: 8000 });
         await clickWorld(0, 0);
         dl = await dlP;
         bytes = fs.readFileSync(await dl.path());
