@@ -157,6 +157,7 @@ import {
   tryHandleV4CommandPoint,
   tryStartV4Command,
 } from './v4Commands';
+import { tryComputeCursorFreeCamPreview } from './camCommands';
 import {
   tryHandleV5CommandInput,
   tryHandleV5CommandPoint,
@@ -883,6 +884,7 @@ export interface CommandActionResult {
     | 'field'
     | 'attributes'
     | 'v4Studio'
+    | 'camStudio'
     | 'v5Studio'
     | 'nesting'
     | 'superhatch'
@@ -4707,6 +4709,11 @@ function handleCommandInputInner(
   // Exception: the region / boolean / SUPERHATCH pick steps own their SELECT step (KEEP toggle, Done builds the result).
   const ownsSelectStep = SELECT_STEP_OWNERS.has(state.name);
   const inObjectPick = inGenericObjectPick && !ownsSelectStep;
+  // DOGBONE's verb-first pick offers one keyword of its own: the 1-click Geometry Doctor repair of selected loose lines
+  if (inObjectPick && state.name === 'DOGBONE' && rawInput.trim().toUpperCase() === 'GEOMDOCTOR') {
+    const camIn = tryHandleV4CommandInput(state, rawInput, doc);
+    if (camIn) return camIn;
+  }
   if (!inObjectPick && !isPowerEditSelectState(state)) {
     const v3In = tryHandleV3CommandInput(state, rawInput, doc);
     if (v3In) return v3In;
@@ -6887,9 +6894,11 @@ export function computeCommandPreview(
   if (!state) return { entities: [], rubberBands: [] };
   const powerPrev = tryComputePowerEditPreview(state, cursor, doc);
   if (powerPrev) return powerPrev;
-  // Option steps whose ghost does not follow the cursor (ARCTEXT / STROKEFONT / DIMAUTOSPACE) stay visible while
-  // the mouse is over the command-line chips.
-  if (!cursor) return tryComputeCursorFreeAnnotatePreview(state, doc) ?? { entities: [], rubberBands: [] };
+  // Cursor-independent previews (GEOMDOCTOR "Apply?", ARCTEXT / STROKEFONT / DIMAUTOSPACE options) stay visible while
+  // the mouse is over the Ribbon or the command-line chips.
+  if (!cursor) {
+    return tryComputeCursorFreeCamPreview(state, doc) ?? tryComputeCursorFreeAnnotatePreview(state, doc) ?? { entities: [], rubberBands: [] };
+  }
   const annotatePrev = tryComputeAnnotatePreview(state, cursor, doc);
   if (annotatePrev) return annotatePrev;
   const sheetPrev = tryComputeSheetPreview(state, cursor);

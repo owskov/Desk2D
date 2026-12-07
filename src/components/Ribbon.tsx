@@ -1299,7 +1299,17 @@ export const Ribbon: React.FC<RibbonProps> = React.memo((props) => {
                   <ToolBtn cmd="NEST" label="2D Nesting" icon="NEST" large onClick={() => props.onOpenDialog('nesting')} title="2D True-Shape Sheet Nesting Studio (NEST)" />
                 )}
                 {feat('cam_nesting') && (
-                  <ToolBtn cmd="GCODEOUT" label="CNC / CAM" icon="UNITS" large onClick={() => props.onOpenDialog('v4Studio')} title="CNC / Laser Kerf, Joinery & G-Code Studio (GCODEOUT)" />
+                  <>
+                    <div className="ribbon-col">
+                      <ToolBtn cmd="GEOMDOCTOR" label="Geometry Doctor" title="CNC step 1 — clean duplicates, close tiny gaps (preview before apply)" />
+                      <ToolBtn cmd="DOGBONE" label="Dog-bones" title="CNC step 2 (router) — round corner reliefs so square parts fit" />
+                      <ToolBtn cmd="KERFCOMP" label="Kerf Offset" title="CNC step 3 — offset outlines by half the kerf / bit diameter" />
+                    </div>
+                    <ToolBtn cmd="GCODEOUT" label="CNC / CAM" large onClick={() => props.onOpenDialog('camStudio')} title="CNC step 4 — CNC / CAM Studio: guided workflow, toolpath simulation & G-code export" />
+                    <div className="ribbon-col">
+                      <ToolBtn cmd="CUTLIST" label="Cut List" title="Panel cut list table (holes counted inside their panel)" />
+                    </div>
+                  </>
                 )}
               </div>
               <div className="ribbon-group-title">

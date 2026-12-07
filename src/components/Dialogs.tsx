@@ -70,6 +70,7 @@ export type ActiveDialog =
   | 'batchExport'
   | 'renameDrawing'
   | 'v4Studio'
+  | 'camStudio'
   | 'v5Studio'
   | 'nesting'
   | 'splitParts'
@@ -212,8 +213,8 @@ export const Dialogs: React.FC<DialogsProps> = (props) => {
   const openerRef = useRef<HTMLElement | null>(null);
 
   // Accessible modal focus management: focus first control inside modal, trap Tab, restore focus on close!
-  // Note: 'v4Studio', 'v5Studio', and 'nesting' are rendered exclusively by their own dedicated dialog components.
-  const isOwnedDialog = Boolean(dialog && dialog !== 'v4Studio' && dialog !== 'v5Studio' && dialog !== 'nesting');
+  // Note: 'v4Studio', 'camStudio', 'v5Studio', and 'nesting' are rendered exclusively by their own dedicated dialog components.
+  const isOwnedDialog = Boolean(dialog && dialog !== 'v4Studio' && dialog !== 'camStudio' && dialog !== 'v5Studio' && dialog !== 'nesting');
   useEffect(() => {
     if (!isOwnedDialog) {
       if (openerRef.current && document.contains(openerRef.current)) {
@@ -258,7 +259,7 @@ export const Dialogs: React.FC<DialogsProps> = (props) => {
     return () => card.removeEventListener('keydown', onKeyDown);
   }, [dialog, isOwnedDialog]);
 
-  if (!dialog || dialog === 'v4Studio' || dialog === 'v5Studio' || dialog === 'nesting' || dialog === 'splitParts') return null;
+  if (!dialog || dialog === 'v4Studio' || dialog === 'camStudio' || dialog === 'v5Studio' || dialog === 'nesting' || dialog === 'splitParts') return null;
 
   // Parametric panels stay docked & non-modal so the drawing (and its live re-solve) stays visible and clickable.
   const docked = dialog === 'parameters' || dialog === 'constraints';

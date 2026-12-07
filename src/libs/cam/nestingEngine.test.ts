@@ -812,6 +812,7 @@ describe('True-Shape 2D Nesting Engine (nestingEngine.ts)', () => {
       feedRate: 600,
       holdingTabs: 0,
       units: 'mm',
+      arcs: false, // the bbox check below reads G1 end points only
     });
     expect(gc.error).toBeUndefined();
     expect(gc.pathCount).toBe(3);
