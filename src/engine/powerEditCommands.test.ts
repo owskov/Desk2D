@@ -470,7 +470,7 @@ describe('Power Edit — council round 7 fixes', () => {
   });
 
   it('ARRAYEDIT also finds the center of a moved partial polar array (arc)', () => {
-    for (const [fill, count] of [[90, 4], [180, 3], [270, 5], [90, 2]]) {
+    for (const [fill, count] of [[90, 4], [180, 3], [270, 5], [90, 2], [360, 3], [90, 3], [60, 3], [180, 4]]) {
       const doc = doc0();
       const l = { ...makeBaseProps(doc), id: 'pl', type: 'line', p1: pt(40, 0), p2: pt(50, 0) } as CadEntity;
       build(doc, [l], { kind: 'polar', center: pt(0, 0), count, fillAngleDeg: fill, rotateItems: true }, createPolarArray([l], pt(0, 0), count, fill, true, doc));
@@ -480,6 +480,30 @@ describe('Power Edit — council round 7 fixes', () => {
       expect(out.movedCenter?.x).toBeCloseTo(100, 6);
       expect(out.movedCenter?.y).toBeCloseTo(-30, 6);
     }
+  });
+
+  it('ARRAYEDIT keeps the ids of copies that stay, so dimensions on them stay attached; warns when they are removed', () => {
+    const doc = doc0();
+    const c = { ...makeBaseProps(doc), id: 'c', type: 'circle', center: pt(0, 0), radius: 2 } as CadEntity;
+    build(doc, [c], { kind: 'rect', rows: 1, cols: 3, rowSpacing: 10, colSpacing: 20 }, createRectangularArray([c], 1, 3, 10, 20));
+    const lastCopy = doc.entities[2];
+    add(doc, { id: 'dim', type: 'dimension', dimType: 'radius', p1: pt(40, 0), p2: pt(42, 0), textPos: pt(45, 5), assocRef1: { entityId: lastCopy.id, pointRole: 'center' } } as never);
+    const same = updateAssociativeArray(doc, 'arr_7', {});
+    expect(same.doc.entities.some((e) => e.id === lastCopy.id)).toBe(true);
+    expect(same.warning).toBeUndefined();
+    const grown = updateAssociativeArray(doc, 'arr_7', { cols: 5 });
+    expect(grown.doc.entities.some((e) => e.id === lastCopy.id)).toBe(true);
+    const shrunk = updateAssociativeArray(doc, 'arr_7', { cols: 2 });
+    expect(shrunk.warning).toMatch(/1 dimension\(s\) or hatch\(es\).*no longer associative/);
+  });
+
+  it('ARRAYEDIT refuses a copy moved into the group of the original', () => {
+    const doc = doc0();
+    const c = { ...makeBaseProps(doc), id: 'g0', type: 'circle', center: pt(0, 0), radius: 2, groupId: 'grp_src' } as CadEntity;
+    build(doc, [c], { kind: 'rect', rows: 1, cols: 3, rowSpacing: 10, colSpacing: 20 }, createRectangularArray([c], 1, 3, 10, 20));
+    expect(updateAssociativeArray(doc, 'arr_7', {}).error).toBeUndefined();
+    const merged = { ...doc, entities: doc.entities.map((e, i) => (i === 1 ? { ...e, groupId: 'grp_src' } : e)) };
+    expect(updateAssociativeArray(merged, 'arr_7', {}).error).toMatch(/moved or edited/);
   });
 
   it('GOTOURL keeps tel: and mailto: links usable (digits only, spaces, subject)', () => {

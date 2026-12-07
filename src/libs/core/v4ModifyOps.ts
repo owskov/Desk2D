@@ -1056,7 +1056,7 @@ export function updateAssociativeArray(
   doc: CadDocument,
   arrayId: string,
   patch: Partial<AssociativeArrayMeta>,
-): { doc: CadDocument; itemCount: number; error?: string; movedCenter?: Point2D } {
+): { doc: CadDocument; itemCount: number; error?: string; warning?: string; movedCenter?: Point2D } {
   const members = doc.entities.filter((e) => e.arrayMeta?.arrayId === arrayId);
   if (members.length === 0) return { doc, itemCount: 0 };
   if (members.some((e) => isEntityLocked(e, doc))) {
@@ -1113,15 +1113,22 @@ export function updateAssociativeArray(
   // one-to-one map from regenerated ids to member ids, because the generator gives copies fresh ids each run.
   const SKIP = new Set(['arrayMeta', 'handle', 'dxfHandle']);
   let refs = new Set<string>();
+  let genGroups = new Set<string>();
   let refMap = new Map<string, string>();
   let refBack = new Map<string, string>();
   let pend = new Map<string, string>();
+  // Groups owned by the originals or by objects outside the array can never be "the copy's own group".
+  const foreignGroups = new Set(
+    [...remaining, ...members.filter((e) => (oldMeta.sourceIds ?? []).includes(e.id))].flatMap((e) => (e.groupId ? [e.groupId] : [])),
+  );
   const resetRefs = (gen: readonly CadEntity[]) => {
-    refs = new Set(gen.flatMap((e) => (e.groupId ? [e.id, e.groupId] : [e.id])));
+    genGroups = new Set(gen.flatMap((e) => (e.groupId ? [e.groupId] : [])));
+    refs = new Set([...gen.map((e) => e.id), ...genGroups]);
     refMap = new Map();
     refBack = new Map();
   };
   const refOk = (mem: string, gen: string): boolean => {
+    if (genGroups.has(gen) && foreignGroups.has(mem)) return false;
     const known = refMap.get(gen) ?? pend.get(gen);
     if (known !== undefined) return known === mem;
     const back = refBack.get(mem);
@@ -1268,14 +1275,43 @@ export function updateAssociativeArray(
       };
     }
   }
-  const copies = generate(sources, meta);
-  if (!copies) return { doc, itemCount: members.length, error: 'This array cannot be rebuilt. Nothing was changed.' };
+  const fresh = generate(sources, meta);
+  if (!fresh) return { doc, itemCount: members.length, error: 'This array cannot be rebuilt. Nothing was changed.' };
+  // Copies that stay where they are keep their ids (and group ids), so dimensions, hatches and links that point
+  // at them stay attached; only really new copies get new ids.
+  resetRefs(fresh);
+  const kept = new Set<number>(ids.map((id) => members.findIndex((e) => e.id === id)));
+  for (const g of fresh) {
+    const i = findMember(g, kept);
+    if (i >= 0) kept.add(i);
+  }
+  const rename = (s: string) => refMap.get(s) ?? s;
+  const copies = fresh.map((e): CadEntity => {
+    const c = { ...e, id: rename(e.id), ...(e.groupId ? { groupId: rename(e.groupId) } : {}) } as CadEntity;
+    if (c.type === 'dimension') {
+      const r = (ref: typeof c.assocRef1) => (ref ? { ...ref, entityId: rename(ref.entityId) } : ref);
+      return { ...c, assocRef1: r(c.assocRef1), assocRef2: r(c.assocRef2), assocRef3: r(c.assocRef3) };
+    }
+    if (c.type === 'hatch' && c.associativeIds) return { ...c, associativeIds: c.associativeIds.map((id) => (id ? rename(id) : id)) };
+    return c;
+  });
+  const removed = new Set(members.filter((_, i) => !kept.has(i)).map((e) => e.id));
+  const dependents = removed.size
+    ? remaining.filter(
+        (e) =>
+          (e.type === 'dimension' && [e.assocRef1, e.assocRef2, e.assocRef3].some((r) => r && removed.has(r.entityId))) ||
+          (e.type === 'hatch' && (e.associativeIds ?? []).some((id) => id && removed.has(id))),
+      ).length
+    : 0;
   const finalMeta: AssociativeArrayMeta = { ...meta, sourceIds: ids };
   const created: CadEntity[] = [...sources, ...copies].map((e) => ({ ...e, arrayMeta: finalMeta }));
 
   return {
     doc: { ...doc, entities: [...remaining, ...created] },
     itemCount: created.length,
+    ...(dependents
+      ? { warning: `${dependents} dimension(s) or hatch(es) were attached to copies that this update removes; they keep their shape but are no longer associative.` }
+      : {}),
     ...(movedCenter ? { movedCenter } : {}),
   };
 

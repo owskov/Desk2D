@@ -6490,7 +6490,7 @@ export const App: React.FC = () => {
             return;
           }
           commitDocChange((d) => updateAssociativeArray(d, arrayId, patch).doc, true);
-          appendLogs([`ARRAYEDIT: Updated the array (${check.itemCount} items).`]);
+          appendLogs([`ARRAYEDIT: Updated the array (${check.itemCount} items).`, ...(check.warning ? [`ARRAYEDIT: Note — ${check.warning}`] : [])]);
         }}
         onApplyPathArray={(pathEntityId, mode, value, align) => {
           const pathEnt = doc.entities.find((e) => e.id === pathEntityId);

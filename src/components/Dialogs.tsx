@@ -38,6 +38,7 @@ import {
   searchHelpContent,
   TableEntity,
   tUi,
+  updateAssociativeArray,
 } from '@core/index';
 import type { AssociativeArrayMeta } from '@core/index';
 import { evaluateTableFormulas, HostHistoryState, parseCsvToTableData, UndoControlMode } from '@scripting/index';
@@ -637,8 +638,12 @@ const ArrayModal: React.FC<{
   const [rowSp, setRowSp] = useState(editMeta?.rowSpacing ?? defaultArrSp);
   const [colSp, setColSp] = useState(editMeta?.colSpacing ?? defaultArrSp);
   // Editing keeps the stored center at full precision, so an unchanged Update never shifts the array.
-  const [cx, setCx] = useState(editMeta?.center ? editMeta.center.x : Number(defaultCenter.x.toFixed(2)));
-  const [cy, setCy] = useState(editMeta?.center ? editMeta.center.y : Number(defaultCenter.y.toFixed(2)));
+  // A polar array moved as a whole starts from its real (re-fitted) center; Cancel leaves the drawing untouched.
+  const [startCenter] = useState(() =>
+    editArrayId && editMeta?.kind === 'polar' ? (updateAssociativeArray(doc, editArrayId, {}).movedCenter ?? editMeta.center) : editMeta?.center,
+  );
+  const [cx, setCx] = useState(startCenter ? startCenter.x : Number(defaultCenter.x.toFixed(2)));
+  const [cy, setCy] = useState(startCenter ? startCenter.y : Number(defaultCenter.y.toFixed(2)));
   // The fields show a rounded draft; what the user types is shown verbatim and used as typed.
   const [cxText, setCxText] = useState(() => String(Number(cx.toFixed(4))));
   const [cyText, setCyText] = useState(() => String(Number(cy.toFixed(4))));

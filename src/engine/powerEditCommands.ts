@@ -503,20 +503,11 @@ function openArrayEditor(arrayId: string, doc: CadDocument): CommandActionResult
   const moved = check.movedCenter;
   return {
     nextState: null,
-    // The polar array was moved as a whole: record its real center so the dialog shows (and keeps) it.
-    ...(moved
-      ? {
-          docPatch: (d: CadDocument) => ({
-            ...d,
-            entities: d.entities.map((e) => (e.arrayMeta?.arrayId === arrayId ? { ...e, arrayMeta: { ...e.arrayMeta, center: moved } } : e)),
-          }),
-          pushUndo: true,
-        }
-      : {}),
+    // A polar array moved as a whole: the dialog starts from its real center (a draft — Cancel changes nothing).
     openDialog: 'array',
     dialogTab: `edit:${arrayId}`,
     logs: [
-      ...(moved ? [`ARRAYEDIT: This array was moved after it was made — its center is now ${moved.x.toFixed(2)}, ${moved.y.toFixed(2)}.`] : []),
+      ...(moved ? [`ARRAYEDIT: This array was moved after it was made — the dialog uses its real center ${moved.x.toFixed(2)}, ${moved.y.toFixed(2)}.`] : []),
       'ARRAYEDIT: Edit rows, columns, spacing or count in the Array dialog, then click Update Array.',
     ],
   };
@@ -820,7 +811,11 @@ export function tryHandlePowerEditInput(
         docPatch: (d) => ({ ...d, entities: d.entities.map((e) => (e.id === next.id ? next : e)) }),
         pushUndo: true,
         selection: new Set([next.id]),
-        logs: [`SPLINEDIT: Now edited as ${label} (${next.points.length} points). The shape is unchanged (max deviation ${fmt(conv.maxDeviation, doc)}).`],
+        logs: [
+          conv.maxDeviation <= conv.tolerance * 1e-6
+            ? `SPLINEDIT: Now edited as ${label} (${next.points.length} points). The shape is exactly the same.`
+            : `SPLINEDIT: Now edited as ${label} (${next.points.length} points). Fit points can only approximate this curve: it stays within ${fmt(conv.maxDeviation, doc)} of the original (at most 0.01 % of its size). Undo (Ctrl+Z) restores the exact curve.`,
+        ],
       };
     }
 

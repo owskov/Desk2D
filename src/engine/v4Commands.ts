@@ -1253,7 +1253,10 @@ export function tryHandleV4CommandInput(
           nextState: null,
           docPatch: check.itemCount > 0 && !check.error ? (d) => updateAssociativeArray(d, arrayId, patch).doc : undefined,
           pushUndo: check.itemCount > 0 && !check.error,
-          logs: [check.error ? `ARRAYEDIT: ${check.error}` : `ARRAYEDIT: Updated the array (${check.itemCount} items).`],
+          logs: [
+            check.error ? `ARRAYEDIT: ${check.error}` : `ARRAYEDIT: Updated the array (${check.itemCount} items).`,
+            ...(!check.error && check.warning ? [`ARRAYEDIT: Note — ${check.warning}`] : []),
+          ],
         };
       }
       return null;
