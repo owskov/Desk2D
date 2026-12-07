@@ -1203,15 +1203,11 @@ export const Ribbon: React.FC<RibbonProps> = React.memo((props) => {
             )}
             <div className="ribbon-group">
               <div className="ribbon-group-body">
-                <div className="ribbon-col">
-                  <ToolBtn cmd="DWGOUT" label="Export DWG" icon="SAVE" onClick={props.onExportDwg} />
-                  <ToolBtn cmd="DXFOUT" label="Export DXF" icon="SAVE" onClick={props.onExportDxf} />
-                  <ToolBtn cmd="SAVE" hintCmd={null} label="Save .f2d" icon="SAVE" onClick={props.onSaveF2d} title="Save native Desk2D .f2d project" />
-                </div>
-                <div className="ribbon-col">
-                  <ToolBtn cmd="SVGOUT" label="Export SVG" icon="SAVE" onClick={props.onExportSvg} />
-                  <ToolBtn cmd="PNG" hintCmd={null} label="Export PNG" icon="SAVE" onClick={props.onExportPng} />
-                </div>
+                <ToolBtn cmd="DWGOUT" label="Export DWG" icon="SAVE" large onClick={props.onExportDwg} />
+                <ToolBtn cmd="DXFOUT" label="Export DXF" icon="SAVE" large onClick={props.onExportDxf} />
+                <ToolBtn cmd="SAVE" hintCmd={null} label="Save .f2d" icon="SAVE" large onClick={props.onSaveF2d} title="Save native Desk2D .f2d project" />
+                <ToolBtn cmd="SVGOUT" label="Export SVG" icon="SAVE" large onClick={props.onExportSvg} />
+                <ToolBtn cmd="PNG" hintCmd={null} label="Export PNG" icon="SAVE" large onClick={props.onExportPng} />
               </div>
               <div className="ribbon-group-title">CAD & Vector Export</div>
             </div>
@@ -1248,11 +1244,9 @@ export const Ribbon: React.FC<RibbonProps> = React.memo((props) => {
             </div>
             <div className="ribbon-group">
               <div className="ribbon-group-body">
-                <div className="ribbon-col">
-                  <ToolBtn cmd="PURGE" label="Purge" icon="ERASE" />
-                  <ToolBtn cmd="OVERKILL" label="Overkill" icon="TRIM" />
-                  <ToolBtn cmd="UNITS" label="Units & Scale" onClick={() => props.onOpenDialog('units')} />
-                </div>
+                <ToolBtn cmd="PURGE" label="Purge" icon="ERASE" large />
+                <ToolBtn cmd="OVERKILL" label="Overkill" icon="TRIM" large />
+                <ToolBtn cmd="UNITS" label="Units & Scale" large onClick={() => props.onOpenDialog('units')} />
               </div>
               <div className="ribbon-group-title">Cleanup & Setup</div>
             </div>

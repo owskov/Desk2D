@@ -65,6 +65,7 @@ import {
   GeometricConstraintKind,
   BlockDefinition,
   GradientEntity,
+  getLayerMap,
   isEntityLocked,
   isEntityVisible,
   joinEntities,
@@ -1080,8 +1081,15 @@ function spiralStepPrompt(state: ActiveCommandState): string {
 }
 
 function curveLayer(doc: CadDocument): string {
-  if (doc.currentLayer && doc.currentLayer !== '0') return doc.currentLayer;
-  return doc.layers.find((layer) => layer.name.toUpperCase() === 'CURVES')?.name ?? 'CURVES';
+  const layers = getLayerMap(doc);
+  const current = layers.get(doc.currentLayer.toLowerCase());
+  if (current && current.name !== '0' && current.visible && !current.frozen && !current.locked) return current.name;
+  for (let index = 1; ; index++) {
+    const name = index === 1 ? 'CURVES' : `CURVES-${index}`;
+    const layer = layers.get(name.toLowerCase());
+    if (!layer) return name;
+    if (layer.visible && !layer.frozen && !layer.locked) return layer.name;
+  }
 }
 
 function appendCurve(doc: CadDocument, ent: CadEntity): CadDocument {
@@ -1256,11 +1264,15 @@ function blendPrompt(step: number, join: boolean): string {
   const pick = step === 0
     ? 'Click near the first open curve end.'
     : 'Hover at the second curve end to preview, then click.';
-  const effect = join ? 'Replaces the sources with one polyline.' : 'Adds a blend spline.';
+  const effect = join ? 'Replaces curves of equal width with one polyline.' : 'Adds a blend spline.';
   return `BLEND: ${pick} ${effect}`;
 }
 
-function joinBlendedCurves(first: CadEntity, blend: SplineEntity, second: CadEntity): CommandActionResult | null {
+function blendSourceWidth(entity: CadEntity): number {
+  return entity.type === 'polyline' ? Math.max(0, entity.width ?? 0) : 0;
+}
+
+function joinBlendedCurves(first: CadEntity, blend: SplineEntity, second: CadEntity, width: number): CommandActionResult | null {
   const asJoinPiece = (e: CadEntity): CadEntity => {
     if (e.type !== 'spline') return e;
     const segmentsPerSpan = Math.max(4, Math.min(128, Math.floor(8192 / (e.points.length - 1))));
@@ -1270,7 +1282,7 @@ function joinBlendedCurves(first: CadEntity, blend: SplineEntity, second: CadEnt
   if (second.id !== first.id) pieces.push(asJoinPiece(second));
   const { joined, consumedIds } = joinEntities(pieces, 1e-8);
   if (joined.length !== 1 || consumedIds.size !== pieces.length) return null;
-  const ent = { ...joined[0], layer: first.layer, color: first.color, linetype: first.linetype, ltscale: first.ltscale, lineweight: first.lineweight };
+  const ent = { ...joined[0], layer: first.layer, color: first.color, linetype: first.linetype, ltscale: first.ltscale, lineweight: first.lineweight, width: width || undefined };
   return {
     nextState: null,
     docPatch: (d) => pruneOrphanedConstraints({ ...d, entities: [...d.entities.filter((e) => !consumedIds.has(e.id)), ent] }),
@@ -2408,7 +2420,14 @@ export function tryHandleV3CommandPoint(
       const ent = blendSpline(doc, first, state.clickPoints?.[0] ?? pt, hit.e, pt);
       if (!ent) return { nextState: state, logs: ['BLEND: Both objects must be open curves (Line, Arc, open Polyline, or Spline).'] };
       if (state.mode === 'JOIN') {
-        return joinBlendedCurves(first, ent, hit.e) ?? {
+        const width = blendSourceWidth(first);
+        if (width !== blendSourceWidth(hit.e)) {
+          return {
+            nextState: state,
+            logs: ['BLEND: A joined polyline needs the same width on both source curves. Pick a matching curve or switch to Blend spline only to keep both source widths.'],
+          };
+        }
+        return joinBlendedCurves(first, ent, hit.e, width) ?? {
           nextState: state,
           logs: ['BLEND: Could not join these ends into one polyline. Pick another end or switch the result back to a blend spline.'],
         };

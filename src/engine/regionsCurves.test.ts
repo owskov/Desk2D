@@ -8,6 +8,7 @@ import {
   createBlankDocument,
   DEFAULT_SUPERHATCH_OPTIONS,
   InsertEntity,
+  isEntityVisible,
   resetFillAreaHoverCache,
   resolveInsertEntities,
   sampleSplineEntity,
@@ -637,6 +638,27 @@ describe('council round 4: SUBTRACT keeps tiny holes', () => {
 });
 
 describe('BLEND joined polyline', () => {
+  it.each([12, 8, 0])('preserves matching source widths and rejects a different width (%s)', (width) => {
+    const doc = gardenDoc();
+    doc.entities = [
+      { ...base, id: 'a', type: 'polyline', closed: false, width: 12, vertices: [{ x: 0, y: 0 }, { x: 100, y: 0 }] },
+      { ...base, id: 'b', type: 'polyline', closed: false, width, vertices: [{ x: 200, y: 100 }, { x: 300, y: 100 }] },
+    ];
+    let state = startCommand('BLEND', doc, new Set()).nextState!;
+    state = handleCommandInput(state, 'JOIN', doc, null, 2).nextState!;
+    state = handleCommandPoint(state, { x: 100, y: 0 }, doc, 2).nextState!;
+    const result = handleCommandPoint(state, { x: 200, y: 100 }, doc, 2);
+    if (width !== 12) {
+      expect(result.docPatch).toBeUndefined();
+      expect(result.nextState).toBe(state);
+      expect(result.logs?.[0]).toContain('same width');
+      return;
+    }
+    const after = apply(doc, result);
+    expect(result.pushUndo).toBe(true);
+    expect(after.entities).toEqual([expect.objectContaining({ type: 'polyline', width: 12 })]);
+  });
+
   it('joins a spline to an arc in one editable polyline and preserves the arc bulge', () => {
     const doc = gardenDoc();
     const base = doc.entities[0];
@@ -657,6 +679,28 @@ describe('BLEND joined polyline', () => {
     expect(joined.vertices.some((v) => Math.abs(Math.abs(v.bulge ?? 0) - Math.tan(Math.PI / 8)) < 1e-10)).toBe(true);
     expect(joined.vertices.some((v) => Math.hypot(v.x - 100, v.y) < 1e-8)).toBe(true);
     expect(joined.vertices.some((v) => Math.hypot(v.x - 200, v.y - 100) < 1e-8)).toBe(true);
+  });
+});
+
+describe('Specialty curve layers', () => {
+  it('creates a visible layer without changing hidden, frozen or locked layers', () => {
+    const doc = gardenDoc();
+    const layer0 = doc.layers[0];
+    doc.layers = [
+      ...doc.layers,
+      { ...layer0, name: 'Curves', visible: false },
+      { ...layer0, name: 'CURVES-2', frozen: true },
+      { ...layer0, name: 'Curves-3', locked: true },
+    ];
+    let state = startCommand('SPIRAL', doc, new Set()).nextState!;
+    state = handleCommandPoint(state, { x: 0, y: 0 }, doc, 2).nextState!;
+    state = handleCommandInput(state, '20', doc, null, 2).nextState!;
+    const after = apply(doc, handleCommandInput(state, '100', doc, null, 2));
+    const curve = after.entities.at(-1)!;
+    expect(curve.layer).toBe('CURVES-4');
+    expect(isEntityVisible(curve, after)).toBe(true);
+    expect(after.layers.slice(0, -1)).toEqual(doc.layers);
+    expect(after.currentLayer).toBe(doc.currentLayer);
   });
 });
 

@@ -144,10 +144,10 @@ export default {
       await waitRaf(page);
     };
     /** Pixels in a world-space box. Overlay counts ghosts, scene mode compares committed geometry. */
-    const ghostPixels = async (x0, y0, x1, y1, mode = 'count') => {
+    const ghostPixels = async (x0, y0, x1, y1, mode = 'count', sample = '') => {
       const a = await worldToPagePoint(page, x0, y0);
       const b = await worldToPagePoint(page, x1, y1);
-      return page.evaluate(({ a, b, m, mode }) => {
+      return page.evaluate(({ a, b, m, mode, sample }) => {
         const scene = mode.startsWith('scene-');
         const ov = document.querySelector(scene ? '[data-testid="cad-scene-canvas"]' : '[data-testid="cad-overlay-canvas"]');
         if (!ov) return 0;
@@ -166,7 +166,7 @@ export default {
         const box = 16 * k;
         // mode 'snap' remembers the box; 'diff' counts pixels that changed since the snap (e.g. a solid arc
         // drawn over a reference ellipse changes their colour even where it adds no new pixels).
-        const snapKey = scene ? '__regionsSceneSnap' : '__regionsGhostSnap';
+        const snapKey = (scene ? '__regionsSceneSnap' : '__regionsGhostSnap') + sample;
         const prev = mode.endsWith('diff') ? window[snapKey] : null;
         if (mode.endsWith('snap')) window[snapKey] = d;
         let n = 0;
@@ -182,7 +182,7 @@ export default {
           }
         }
         return n;
-      }, { a, b, m: mouse, mode });
+      }, { a, b, m: mouse, mode, sample });
     };
     const fresh = async (zoom) => {
       await ctx.startBlankViaRibbon(page);
@@ -380,6 +380,7 @@ export default {
         await rect(0, 0, 400, 300);
         await circle(150, 200, 40);
         await ghostPixels(125, 180, 170, 220, 'scene-snap');
+        await ghostPixels(40, 40, 120, 110, 'scene-snap', 'subtractMaterial');
         await ribbon('insert', 'SUBTRACT');
         assert(/step 1 of 2/.test((await active())?.prompt ?? ''), 'SUBTRACT does not ask for the base first');
         await clickW(190, 200); // tree as base = wrong order
@@ -396,6 +397,7 @@ export default {
         const expected = 120000 - Math.PI * 1600;
         assert(reg.length === 1 && reg[0].loops.length === 2 && Math.abs(loopsArea(reg[0].loops) - expected) / expected < 0.002, `SUBTRACT did not cut the tree hole (regions ${reg.length}, loops ${reg[0]?.loops.length}, area ${reg[0] && loopsArea(reg[0].loops)}, all ${(await ents()).map((e) => e.type)}; logs: ${(await summary()).lastLogs.slice(-6).join(' | ')})`);
         assert((await ghostPixels(125, 180, 170, 220, 'scene-diff')) < 5, 'The tree hole was visibly filled');
+        assert((await ghostPixels(40, 40, 120, 110, 'scene-diff', 'subtractMaterial')) > 50, 'The material around the hole was not visibly filled');
         await still('03-subtract');
         await undo();
         assert((await ents('region')).length === 0 && (await ents()).length === 2, 'One Undo did not revert SUBTRACT');
@@ -719,6 +721,29 @@ export default {
         return `R 20→100, 2 turns clockwise (sweep ${(sweep / Math.PI).toFixed(2)}π); Ctrl+Z removes it`;
       });
 
+      await recordStep('SPIRAL', 'Home › Draw · More curves › Spiral', 'Visible layer when CURVES is off', async () => {
+        await fresh([-150, -150, 150, 150]);
+        const layerDock = page.getByTestId('layer-manager');
+        await layerDock.getByTestId('layer-add-input').fill('CURVES');
+        await layerDock.getByTestId('layer-add-btn').click();
+        const curves = layerDock.locator('.layer-card').filter({ has: page.locator('.layer-name', { hasText: /^CURVES$/ }) });
+        const zero = layerDock.locator('.layer-card').filter({ has: page.locator('.layer-name', { hasText: /^0$/ }) });
+        await zero.getByTitle('Set as Current Layer').click();
+        await curves.getByTitle('Hide Layer (On)').click();
+        await waitRaf(page);
+        assert(await curves.getByTitle('Show Layer (Off)').isVisible(), 'The source CURVES layer did not turn off');
+        await ghostPixels(-100, -100, 100, 100, 'scene-snap');
+        await ribbon('draw', 'SPIRAL');
+        await submitCli(page, '0,0');
+        await submitCli(page, '20');
+        await submitCli(page, '100');
+        const [spiral] = await ents('polyline');
+        assert(spiral?.layer === 'CURVES-2' && await curves.getByTitle('Show Layer (Off)').isVisible(), 'The spiral did not find an available CURVES layer');
+        assert((await ghostPixels(-100, -100, 100, 100, 'scene-diff')) > 50, 'The spiral is invisible with CURVES turned off');
+        await still('07-spiral-layer-fallback');
+        return 'The spiral appears on CURVES-2 while CURVES remains off';
+      });
+
       // 9. SKETCH: real freehand — drag with the mouse, smoothed into a polyline.
       await recordStep('SKETCH', 'Home › Draw ▾ › Freehand', 'Mouse drag', async () => {
         await fresh([-20, -100, 420, 100]);
@@ -772,6 +797,7 @@ export default {
       await recordStep('ELLIPSEARC', 'Home › Draw ▾ › Ellip Arc', 'Ghost every step + Esc', async () => {
         await fresh([-150, -150, 150, 150]);
         await ribbon('draw', 'ELLIPSEARC');
+        await ghostPixels(-5, 5, 105, 55, 'scene-snap');
         await clickW(0, 0);
         await hoverW(100, 30); // off the axis, so the crosshair band does not cover the ghost
         assert((await ghostPixels(-5, -5, 105, 35)) > 10, 'No axis ghost in step 2');
@@ -798,6 +824,7 @@ export default {
         const e = (await ents('ellipse'))[0];
         assert(e && Math.abs(e.rx - 100) < 0.5 && Math.abs(e.ry - 50) < 0.5, `Ellipse arc axes wrong ${JSON.stringify(e && [e.rx, e.ry])}`);
         assert(e.layer === 'CURVES', 'Ellip Arc did not use CURVES');
+        assert((await ghostPixels(-5, 5, 105, 55, 'scene-diff')) > 30, 'Ellipse arc is missing from the scene canvas');
         await still('10-ellipse-arc');
         const sweep = ((e.endAngle - e.startAngle) + 2 * Math.PI) % (2 * Math.PI);
         assert(Math.abs(sweep - Math.PI / 2) < 0.02, `Ellipse arc sweep ${sweep}`);
@@ -812,6 +839,7 @@ export default {
         await line(0, 0, 100, 0);
         await line(200, 100, 300, 100);
         await rect(0, -80, 60, -40);
+        await ghostPixels(110, 10, 190, 90, 'scene-snap');
         await ribbon('draw', 'BLEND');
         await clickW(60, -60); // closed rectangle
         assert(/closed|not an open curve/i.test(await lastLogs()), 'Closed pick not explained');
@@ -824,12 +852,13 @@ export default {
         const sp = (await ents('spline'))[0];
         const pts = sp?.points ?? [];
         assert(pts.length >= 2 && Math.hypot(pts[0].x - 100, pts[0].y) < 1e-6 && Math.hypot(pts[pts.length - 1].x - 200, pts[pts.length - 1].y - 100) < 1e-6, 'Blend ends are not the curve ends');
+        assert((await ghostPixels(110, 10, 190, 90, 'scene-diff')) > 20, 'The blend spline is missing on the scene canvas');
         await undo();
         assert((await ents('spline')).length === 0 && (await ents('line')).length === 2, 'One Ctrl+Z did not remove the blend');
         await ribbon('draw', 'BLEND');
         await chip(/Result: Blend spline only/);
         assert(await page.getByRole('button', { name: 'Result: Joined polyline' }).isVisible(), 'Joined polyline mode is not visible');
-        assert((await active()).prompt.includes('Replaces the sources'), 'Join mode does not warn it replaces the two curves');
+        assert((await active()).prompt.includes('Replaces curves of equal width'), 'Join mode does not warn it replaces the two curves');
         await ghostPixels(110, 10, 190, 90, 'scene-snap');
         await clickW(99, 0);
         await hoverW(201, 100);
@@ -844,6 +873,36 @@ export default {
         await undo();
         assert((await ents('line')).length === 2 && (await ents('polyline')).length === 1, 'One Ctrl+Z did not restore the source curves');
         return 'Tangent spline mode with ghost and exact ends. Join mode visibly produces one polyline. Ctrl+Z restores both sources.';
+      });
+
+      await recordStep('BLEND', 'Home › Draw · More curves › Blend', 'Retains polyline width and Undo', async () => {
+        await fresh([-50, -100, 400, 250]);
+        await ghostPixels(20, 3, 80, 5, 'scene-snap');
+        for (const [x, y] of [[0, 0], [200, 100]]) {
+          await submitCli(page, 'PLINE');
+          await submitCli(page, `${x},${y}`);
+          await submitCli(page, `${x + 100},${y}`);
+          await enter();
+          await page.keyboard.press('Escape');
+          await clickW(x + 50, y);
+          await submitCli(page, 'PEDIT');
+          await submitCli(page, 'W');
+          await submitCli(page, '12');
+          await page.keyboard.press('Escape');
+        }
+        assert((await ents('polyline')).every((e) => e.width === 12), 'The two source paths must have width 12');
+        await ribbon('draw', 'BLEND');
+        await chip(/Result: Blend spline only/);
+        await clickW(99, 0);
+        await clickW(201, 100);
+        const paths = await ents('polyline');
+        assert(paths.length === 1 && paths[0].width === 12, 'Blend Join did not retain the polyline width');
+        assert((await ghostPixels(20, 3, 80, 5, 'scene-diff')) > 10, 'Joined path no longer has visible width away from its centreline');
+        await still('11-blend-join-width');
+        await undo();
+        const restored = await ents('polyline');
+        assert(restored.length === 2 && restored.every((e) => e.width === 12), 'Undo did not restore both wide polylines');
+        return 'One continuous path stays 12 units wide. Undo restores both wide sources.';
       });
 
       await recordStep('Boolean aliases', 'Command line', 'Explicit abbreviations', async () => {

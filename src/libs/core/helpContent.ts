@@ -252,10 +252,10 @@ export const HELP_ARTICLES: readonly HelpArticle[] = [
       'Click inside areas on the drawing: holes and islands are left empty, the preview shows the result first, and the command line lists the count (whole + cut) and the area — use "Copy material list" in the dialog for a spreadsheet.',
       'GRADIENT uses the same area detection as HATCH: the dashed outline shows what will be filled, holes are kept, and the fill follows its boundary when the shape is edited. Colours and angle are on the Gradient tab of the Hatch & Gradient settings.',
       'Home › Draw · More curves: Freehand (SKETCH — hold the mouse button and drag), CV Spline (control-point spline), Ellip Arc (part of an ellipse), Blend (smooth transition between open curve ends) and Spiral (flat 2D spiral with turns and direction).',
-      'Blend adds a tangent spline by default. Choose "Result: Joined polyline" to replace both source curves with one editable path. Spline portions are approximated by polyline segments.',
+      'Blend adds a tangent spline by default. Choose "Result: Joined polyline" to replace two curves of equal width with one editable path of that width. Spline portions are approximated by polyline segments.',
     ],
     tips: [
-      'Fills and specialty curves use the current layer. When layer 0 is current, fills use HATCH and Freehand, CV Spline, Ellip Arc and Spiral use CURVES. Blend takes the layer of the first curve.',
+      'When layer 0 is current, fills use HATCH. Freehand, CV Spline, Ellip Arc and Spiral use a visible, unlocked current layer or fall back to CURVES. If CURVES is unavailable, they use a numbered CURVES layer. Blend takes the layer of the first curve.',
       'A SuperHatch fill is one group: click one item to select the whole fill. In DXF, whole items stay block references and cut items are exported clipped.',
       'Aliases: REG, UNI, SUB, ISECT, GD, SHATCH, FREEHAND, HELIX, ELA, SPLCV, BLD (change them with ALIASEDIT).',
     ],
