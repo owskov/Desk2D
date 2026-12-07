@@ -514,8 +514,8 @@ const SAVE_AS_FORMAT_OPTIONS: ReadonlyArray<{
     ext: '.dwt',
     titleEn: 'CAD Template',
     titleDa: 'CAD-skabelon',
-    descEn: 'Reusable drawing template',
-    descDa: 'Genbrugelig tegningsskabelon',
+    descEn: 'Layers, styles & blocks for AutoCAD — pen tables need Package → Template (.f2dt)',
+    descDa: 'Lag, stilarter og blokke til AutoCAD — pennetabeller kræver Pakke → Skabelon (.f2dt)',
   },
 ];
 

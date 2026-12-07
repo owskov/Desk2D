@@ -26,6 +26,7 @@ import {
   publishSheetSetToPdf,
   refreshSheetSetDocument,
   attachOpenDrawing,
+  openDrawingMatch,
   isSheetSetModified,
   removeSheetSetEntry,
   reorderSheetSetEntry,
@@ -667,8 +668,17 @@ export const V5StudioDialog: React.FC<V5StudioDialogProps> = ({
                       const f = inputEl.files?.[0];
                       if (!f) return;
                       try {
-                        setSheetSet(attachOpenDrawing(parseSheetSet(await f.text()), currentSheetFileRef.current, doc));
-                        setStatusMsg(`Loaded sheet set ${f.name} (embedded drawing snapshots verified).`);
+                        const loadedSet = parseSheetSet(await f.text());
+                        const match = openDrawingMatch(loadedSet, currentSheetFileRef.current, doc);
+                        setSheetSet(attachOpenDrawing(loadedSet, currentSheetFileRef.current, doc));
+                        setStatusMsg(
+                          match === 'older'
+                            ? tss(
+                                `Loaded ${f.name}. The open drawing looks older than the copy saved in the set, so the set keeps its saved copy (not updated live).`,
+                                `Indlæste ${f.name}. Den åbne tegning ser ældre ud end kopien i sættet, så sættet beholder sin gemte kopi (opdateres ikke automatisk).`,
+                              )
+                            : tss(`Loaded sheet set ${f.name}.`, `Indlæste tegningssættet ${f.name}.`),
+                        );
                       } catch (err) {
                         setStatusMsg(err instanceof Error ? err.message : String(err));
                       } finally {

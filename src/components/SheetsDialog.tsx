@@ -114,6 +114,9 @@ export const SheetsDialog: React.FC<SheetsDialogProps> = ({
   const [publishName, setPublishName] = useState(sanitizeFileBase(drawingBaseName(publishDoc.name)));
   const [publishLayers, setPublishLayers] = useState(true);
   const [publishResult, setPublishResult] = useState<string | null>(null);
+  // Arrange outcome shown in the dialog itself (the command log is hidden behind the modal).
+  const [arrangeMsg, setArrangeMsg] = useState<string | null>(null);
+  useEffect(() => setArrangeMsg(null), [selId, section]);
 
   const updateLayout = (layoutId: string, patch: (l: LayoutConfig) => LayoutConfig, pushUndo = true) => {
     onCommitDoc((d) => ({ ...d, layouts: d.layouts.map((l) => (l.id === layoutId ? patch(l) : l)) }), pushUndo);
@@ -187,19 +190,26 @@ export const SheetsDialog: React.FC<SheetsDialogProps> = ({
     onRunCommand?.('MVIEW');
   };
 
+  const offPaper = activeLayout ? viewportsOffPaper(activeLayout) : [];
+  const offPaperLocked = offPaper.filter((v) => v.locked).length;
+  const offPaperFree = offPaper.length - offPaperLocked;
+
   const autoArrange = () => {
     if (!activeLayout) return;
     const free = (activeLayout.viewports ?? []).filter((v) => !v.locked).length;
     if (free === 0) {
+      setArrangeMsg(t('All viewports on this sheet are locked — untick Lock to arrange one.', 'Alle viewports på arket er låst — fjern fluebenet Lås for at arrangere en.'));
       onLog(['MVIEW: All viewports on this sheet are locked — unlock one to arrange it.']);
       return;
     }
     const arranged = arrangeViewports(activeLayout);
     if (!arranged) {
+      setArrangeMsg(t('No room to arrange around the locked viewports — unlock or move them first.', 'Der er ikke plads omkring de låste viewports — lås dem op eller flyt dem først.'));
       onLog(['MVIEW: No room to arrange around the locked viewports — unlock or move them first.']);
       return;
     }
     updateLayout(activeLayout.id, (l) => ({ ...l, viewports: arrangeViewports(l) ?? l.viewports }));
+    setArrangeMsg(t(`Arranged ${free} viewport(s).`, `Arrangerede ${free} viewport(s).`));
     onLog([`MVIEW: Arranged ${free} viewport(s) to fill the drawing area of "${activeLayout.name}" (locked viewports stay in place).`]);
   };
 
@@ -458,18 +468,33 @@ export const SheetsDialog: React.FC<SheetsDialogProps> = ({
           </>
         )}
 
-        {section === 'page' && activeLayout && viewportsOffPaper(activeLayout).length > 0 && (
-          <div role="status" data-testid="sheets-off-paper" style={{ display: 'flex', gap: 8, alignItems: 'center', marginBottom: 8, color: 'var(--warning, #b45309)' }}>
-            <span>
-              {t(
-                `${viewportsOffPaper(activeLayout).length} viewport(s) now reach outside the paper and would be cut off when plotted.`,
-                `${viewportsOffPaper(activeLayout).length} viewport(s) går nu ud over papiret og bliver skåret af ved plot.`,
-              )}
-            </span>
-            <button type="button" className="mini-btn" style={{ flex: '0 0 auto' }} onClick={autoArrange}>
-              {t('Auto-arrange to fit', 'Auto-arrangér, så de passer')}
-            </button>
+        {section === 'page' && activeLayout && offPaper.length > 0 && (
+          <div role="status" data-testid="sheets-off-paper" style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap', marginBottom: 8, color: 'var(--warning, #b45309)' }}>
+            {offPaperFree > 0 && (
+              <>
+                <span>
+                  {t(
+                    `${offPaperFree} viewport(s) now reach outside the paper and would be cut off when plotted.`,
+                    `${offPaperFree} viewport(s) går nu ud over papiret og bliver skåret af ved plot.`,
+                  )}
+                </span>
+                <button type="button" className="mini-btn" style={{ flex: '0 0 auto' }} onClick={autoArrange}>
+                  {t('Auto-arrange to fit', 'Auto-arrangér, så de passer')}
+                </button>
+              </>
+            )}
+            {offPaperLocked > 0 && (
+              <span>
+                {t(
+                  `${offPaperLocked} locked viewport(s) reach outside the paper — untick Lock under Sheets & viewports to arrange them.`,
+                  `${offPaperLocked} låst(e) viewport(s) går ud over papiret — fjern fluebenet Lås under Ark og viewports for at arrangere dem.`,
+                )}
+              </span>
+            )}
           </div>
+        )}
+        {arrangeMsg && (section === 'page' || section === 'sheets') && (
+          <p className="prop-hint" role="status" data-testid="sheets-arrange-msg" style={{ margin: '0 0 8px' }}>{arrangeMsg}</p>
         )}
         {section === 'page' && activeLayout && (
           <div className="grid-2" data-testid="sheets-page-setup">

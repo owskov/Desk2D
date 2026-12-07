@@ -34,6 +34,7 @@ import {
   readDwgVersionMagic,
   refreshSheetSetDocument,
   attachOpenDrawing,
+  openDrawingMatch,
   isSheetSetModified,
   parseSheetSet,
   serializeSheetSet,
@@ -485,6 +486,27 @@ describe('Council R4 — Sheet Set load and rename', () => {
     const grown: CadDocument = { ...live, layouts: [...live.layouts, { ...d.layouts[1], id: 'new', name: 'A3 Snit', viewports: [vp('v4')] }] };
     const again = attachOpenDrawing(parseSheetSet(saved), 'Plan.f2d', grown);
     expect(again.sheets.map((s) => s.layoutName)).toEqual(['A3 Plan', 'A3 Facade', 'A3 Snit']);
+  });
+
+  it('R6: loading a set while an OLDER version of the drawing is open keeps the saved sheets', () => {
+    const d = createBlankDocument('Plan', 'mm');
+    const newer: CadDocument = {
+      ...d,
+      layouts: [
+        { ...d.layouts[0], name: 'A3 Plan', viewports: [vp('v1')] },
+        { ...d.layouts[1], id: 'detail', name: 'A3 Detalje', viewports: [vp('v2')] },
+      ],
+    };
+    const saved = serializeSheetSet(createSheetSetProject('Projekt', [{ fileName: 'Plan.f2d', doc: newer }]));
+    const older: CadDocument = { ...d, layouts: [{ ...d.layouts[0], name: 'A3 Plan', viewports: [vp('v1')] }] };
+    const loadedSet = parseSheetSet(saved);
+    expect(openDrawingMatch(loadedSet, 'Plan.f2d', older)).toBe('older');
+    const loaded = attachOpenDrawing(loadedSet, 'Plan.f2d', older);
+    expect(loaded.sheets.map((s) => s.layoutName)).toEqual(['A3 Plan', 'A3 Detalje']);
+    expect(loaded.sheets.every((s) => s.doc !== older)).toBe(true);
+    const datedOlder: CadDocument = { ...newer, modifiedAt: '2000-01-01T00:00:00.000Z' };
+    expect(openDrawingMatch(parseSheetSet(saved), 'Plan.f2d', datedOlder)).toBe('older');
+    expect(openDrawingMatch(parseSheetSet(saved), 'Plan.f2d', newer)).toBe('live');
   });
 
   it('a loaded .f2dst without the open drawing is left as it is', () => {
