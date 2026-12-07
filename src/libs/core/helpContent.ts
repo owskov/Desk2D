@@ -1,4 +1,5 @@
 import { getTauriInvoke } from './appPreferences';
+import { POWER_EDIT_RIBBON_GROUPS, POWER_EDIT_TOOLS } from './powerEditCatalog';
 import type { CommandMeta } from './commands';
 import {
   getVisibleRibbonTabs,
@@ -341,6 +342,28 @@ export const HELP_ARTICLES: readonly HelpArticle[] = [
     relatedCommands: ['LAYOUT', 'MVIEW', 'PLOT', 'PUBLISH', 'SVGOUT', 'PNG', 'ETRANSMIT'],
   },
   {
+    id: 'sheets-publish-package',
+    requiresFeatures: ['sheets_publish_packaging'],
+    category: 'files-plot',
+    categoryLabel: HELP_CATEGORY_LABELS['files-plot'],
+    title: 'Sheets, Viewports, Publish & Package (Output › Sheets & Publish)',
+    summary: 'Make print sheets with scaled viewports, hide layers per viewport, publish several sheets to one PDF, and package or exchange the drawing.',
+    keywords: ['sheet', 'layout', 'viewport', 'mview', 'vplayer', 'vp freeze', 'page setup', 'publish', 'sheet set', 'index table', 'plotstyle', 'ctb', 'stb', 'pen table', 'etransmit', 'zip', 'template', 'dwt', 'f2dt', 'dwg', 'git'],
+    steps: [
+      'Output › Sheets & Publish › Sheets (LAYOUT) lists your sheets. Desk2D starts every drawing with two automatic sheets; rename one or add a viewport and it becomes your own.',
+      'MVIEW places a viewport with the mouse: click two corners on the sheet. Corners snap to the sheet edge, margin, title block and other viewports. Type 50 for 1:50 or FIT for automatic scale; ARRANGE fills the sheet with even viewports. Enter or Esc ends.',
+      'VPLAYER hides or shows a layer in one viewport only: type the layer name (e.g. FURNITURE). Type it again to show it. Works from Model Space too — Desk2D switches to the sheet.',
+      'PAGESETUP sets paper size, orientation, scale, title block, sheet title and drawing number. PLOTSTYLE sets the pen table: screen colour → paper colour and pen thickness.',
+      'PUBLISH saves the sheets you tick as one PDF (with PDF layers). SHEETSET does the same across several drawings, numbers the sheets and can place an index table on the canvas.',
+      'Package & Exchange: ETRANSMIT makes a ZIP with the drawing, DXF, pen tables and a file list; TEMPLATE saves a .dwt (DWG template) and optionally a .f2dt; SAVEGIT saves a text format for version control (never commits); DWGOUTMODERN saves DWG + DXF and shows the DWG version written.',
+    ],
+    tips: [
+      'Every export shows what it wrote (files, sizes, DWG version) — nothing downloads silently.',
+      'Open a .dwt or .f2dt with Open to start a new drawing from the template.',
+    ],
+    relatedCommands: ['LAYOUT', 'MVIEW', 'VPLAYER', 'PAGESETUP', 'PLOTSTYLE', 'PUBLISH', 'SHEETSET', 'ETRANSMIT', 'TEMPLATE', 'SAVEGIT', 'DWGOUTMODERN', 'LAYERSTATE'],
+  },
+  {
     id: 'scripting-automation',
     requiresFeatures: ['automation_scripting', 'compare_data_qa'],
     category: 'desktop-tips',
@@ -453,6 +476,45 @@ export const HELP_ARTICLES: readonly HelpArticle[] = [
       'LANGUAGE toggles the core UI between English and Danish while keeping all international CAD commands active.',
     ],
     relatedCommands: ['IMAGETRACE', 'TILEDPLOT', 'TRIM', 'IMPORTPOINTS', 'PDFATTACH', 'PDFCLIP', 'PLOTSTYLE', 'SHEETSET', 'ISOPROJECT', 'DATALINK', 'STDPART', 'GEAR', 'GCODEOUT', 'LANGUAGE'],
+  },
+  {
+    id: 'split-parts-to-files',
+    category: 'files-plot',
+    categoryLabel: HELP_CATEGORY_LABELS['files-plot'],
+    title: 'Split Multi-Part Drawings into Individual Files',
+    summary: 'Automatically split customer sheets containing multiple parts into separate DXF/DWG/F2D/SVG files while deleting or moving material & quantity text into free custom property fields.',
+    keywords: [
+      'split', 'splitparts', 'parts', 'multi-part', 'emner', 'opdel', 'material', 'quantity',
+      'antal', 'custom property', 'provenu', 'dwgprops', 'customer profile', 'bom', 'zip', 'laser', 'cnc',
+    ],
+    steps: [
+      'Open a multi-part drawing (or click Output / Tools → Split Parts, or type SPLITPARTS / SPLIT) and optionally drop external customer DXF/DWG/F2D/SVG files straight into the studio.',
+      'Review detected parts and color-coded text links on the interactive visual map. Ctrl-click 2+ parts to merge them, click any text badge to reassign it, or toggle enclosing drawing borders/frames.',
+      'Under Detection & Rules, tune grouping (Auto Contours + Holes, Proximity Clusters, Block Inserts, or By Layer), layer filters, text search direction, and parsing mode (Smart Auto DK/EN/DE, Delimiter, or Custom Regex) — then save reusable Customer Profiles.',
+      'Under Properties & Export, choose whether material & quantity text next to parts should be deleted completely, deleted from cutting geometry and moved into your chosen free custom property field (stored in DXF $CUSTOMPROPERTY and F2D customProperties), or moved onto an engraving layer.',
+      'Customize the filename template (e.g. {part}_{material}_{thickness}_{qty}x), origin alignment (0,0), and export as a ZIP archive with Excel BOM CSV, save directly to a local folder, or open split parts as Desk2D tabs.',
+    ],
+    tips: [
+      'When you open a split DXF or F2D file back in Desk2D with nothing selected, its free custom property fields appear in the Properties Inspector under Custom Properties.',
+      'Use Save as Customer Profile and Export/Import JSON to standardize splitting rules across different customers.',
+    ],
+    relatedCommands: ['SPLITPARTS', 'NEST', 'BATCHEXPORT', 'DXFOUT', 'PROPERTIES'],
+  },
+  {
+    id: 'power-edit-tools',
+    category: 'editing',
+    categoryLabel: HELP_CATEGORY_LABELS.editing,
+    title: 'Power Edit Tools: When to Use Each One',
+    summary: 'Power Edit tab › Power Select, Power Modify, Power Draw, Text, Blocks & Links and Cleanup & Scale — what each tool does and when it helps.',
+    keywords: ['power edit', 'lasso', 'fence', 'similar', 'duplicates', 'zero', 'reverse', 'direction', 'oops', 'unerase', 'slot', 'calibrate', 'scale pdf', 'simplify', 'flatten', 'z', 'iso', 'projection', 'ncopy', 'nested', 'burst', 'hyperlink', 'url', 'spline', 'fit', 'cv', 'array edit', 'fillet radius'],
+    requiresFeatures: ['power_edit_tools'],
+    steps: POWER_EDIT_RIBBON_GROUPS.flatMap((g) => g.columns.flat().map((t) => `${g.title} › ${t.label} (${t.cmd}): ${t.when}`)),
+    tips: [
+      'Every tool works both ways: select objects first and click the button, or click the button first and pick the objects on the canvas when asked.',
+      'Calibrate Scale never scales the whole drawing silently: choose objects (or Whole drawing explicitly) and confirm the previewed result with Apply.',
+      'Iso Projection and Copy Nested follow the mouse as a ghost — click to place, or press Enter to put the projection beside the original.',
+    ],
+    relatedCommands: POWER_EDIT_TOOLS.map((t) => t.cmd),
   },
 ];
 
@@ -792,6 +854,7 @@ const RIBBON_TAB_LABELS: Record<string, string> = {
   parametric: 'Parametric',
   view: 'View',
   tools: 'Tools',
+  poweredit: 'Power Edit',
   output: 'Output',
 };
 

@@ -55,6 +55,7 @@ import {
   wrapDimLabel,
 } from '@core/index';
 import { resolvePlotColorSafe } from './v4Export';
+import { resolveSheetTitle } from '@core/paperSheet';
 import {
   classifyCjkPdfFont,
   classifyUax9CodePoint,
@@ -2518,7 +2519,7 @@ function renderTitleBlock(
     ops.push(textOp(value, x, ly, size, bold));
   };
 
-  const titleText = layout.title || doc.name;
+  const titleText = resolveSheetTitle(layout, doc.name);
   const maxTitlePt = Math.max(40, col1 - (MARGIN_PT + 8) - 8);
   const estTitleW = Math.max(1, titleText.length) * 13 * 0.6;
   const fittedTitlePt = estTitleW > maxTitlePt ? Math.max(6.5, 13 * (maxTitlePt / estTitleW)) : 13;

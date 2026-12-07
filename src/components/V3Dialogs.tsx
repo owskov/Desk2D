@@ -2,14 +2,14 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { DEG2RAD, Point2D } from '@geom/index';
 import {
   compareResultToCsv,
-  exportMultiLayoutPdf,
   filterCompareResult,
   parseAutoCadPlotStyleFile,
   serializeCtbFile,
   serializeStbFile,
-  summarizePdfExportSimplifications,
 } from '@export/index';
 import {
+  addAttributeDefToBlock,
+  AppLanguage,
   applyTextStyleToDoc,
   bindXrefIntoDocument,
   BlockDefinition,
@@ -34,9 +34,6 @@ import {
   isEntityVisible,
   LayoutConfig,
   makeBaseProps,
-  PAPER_SIZES_MM,
-  PaperSizeName,
-  PaperViewport,
   PlotStyleEntry,
   restoreLayerState,
   saveLayerState,
@@ -65,6 +62,8 @@ import { SymbolLibraryBrowser } from './V4Dialogs';
 import { AttributesPanel, WBlockPanel } from './BlockXrefPanels';
 import type { ActiveCommandState } from '../engine/commandRunner';
 import { createClipState, type WBlockRequest } from '../engine/blockXrefCommands';
+import { SheetsDialog } from './SheetsDialog';
+import { PlotStyleHelpRow } from './ColorHexInput';
 import type { StandardPartKind } from '@niche/index';
 
 export type V3DialogName =
@@ -130,6 +129,8 @@ export interface V3DialogsProps {
   onStartCommandState?: (state: ActiveCommandState) => void;
   /** Write a WBLOCK file from the WBLOCK dialog. */
   onWBlockExport?: (req: WBlockRequest) => void;
+  uiLang?: AppLanguage;
+  onRunCommand?: (cmd: string) => void;
 }
 
 const GEOM_KINDS: GeometricConstraintKind[] = [
@@ -153,7 +154,7 @@ export const V3Dialogs: React.FC<V3DialogsProps> = (props) => {
     case 'styles': return <StylesModal {...props} />;
     case 'xref': return <XrefModal {...props} />;
     case 'trace': return <TraceModal {...props} />;
-    case 'layouts': return <LayoutsModal {...props} />;
+    case 'layouts': return <SheetsDialog {...props} />;
     case 'spell': return <SpellModal {...props} />;
     case 'aliases': return <AliasesModal {...props} />;
     case 'field': return <FieldModal {...props} />;
@@ -1163,7 +1164,11 @@ const ToleranceModal: React.FC<V3DialogsProps> = ({ doc, onClose, onCommitDoc, o
   );
 };
 
-const StylesModal: React.FC<V3DialogsProps> = ({ initialTab, doc, onClose, onCommitDoc, onLog, onDownloadBlob }) => {
+const StylesModal: React.FC<V3DialogsProps> = ({ initialTab, doc, onClose, onCommitDoc, onLog, onDownloadBlob, uiLang }) => {
+  const da = uiLang === 'da';
+  const tr = (en: string, dk: string) => (da ? dk : en);
+  // LAYERSTATE and PLOTSTYLE open a focused window for their one task (no text/dim style tabs around it).
+  const focusedTask: 'layerState' | 'ctb' | null = initialTab === 'states' ? 'layerState' : initialTab === 'ctb' ? 'ctb' : null;
   const initTab: 'text' | 'dim' | 'layerState' | 'ctb' =
     initialTab === 'dim' ? 'dim' : initialTab === 'states' ? 'layerState' : initialTab === 'ctb' ? 'ctb' : 'text';
   const [tab, setTab] = useState<'text' | 'dim' | 'layerState' | 'ctb'>(initTab);
@@ -1204,16 +1209,24 @@ const StylesModal: React.FC<V3DialogsProps> = ({ initialTab, doc, onClose, onCom
   return (
     <>
       <div className="modal-header">
-        <h3>CAD Standards: Text/Dim Styles, Layer States & CTB</h3>
+        <h3>
+          {focusedTask === 'layerState'
+            ? tr('Layer States (LAYERSTATE)', 'Lagtilstande (LAYERSTATE)')
+            : focusedTask === 'ctb'
+              ? tr('Plot Styles — pen table (PLOTSTYLE)', 'Plot-stile — pennetabel (PLOTSTYLE)')
+              : 'CAD Standards: Text/Dim Styles, Layer States & CTB'}
+        </h3>
         <button type="button" onClick={onClose} aria-label="Close dialog" title="Close (Esc)">✕</button>
       </div>
       <div className="modal-body">
+        {!focusedTask && (
         <div className="mini-row" style={{ marginBottom: 10 }}>
           <button type="button" className={`mini-btn ${tab === 'text' ? 'accent' : ''}`} onClick={() => setTab('text')}>Text Styles</button>
           <button type="button" className={`mini-btn ${tab === 'dim' ? 'accent' : ''}`} onClick={() => setTab('dim')}>Dim Styles</button>
           <button type="button" className={`mini-btn ${tab === 'layerState' ? 'accent' : ''}`} onClick={() => setTab('layerState')}>Layer States</button>
           <button type="button" className={`mini-btn ${tab === 'ctb' ? 'accent' : ''}`} onClick={() => setTab('ctb')}>CTB Plot Styles</button>
         </div>
+        )}
 
         {tab === 'text' && (
           <div className="grid-2">
@@ -1332,8 +1345,14 @@ const StylesModal: React.FC<V3DialogsProps> = ({ initialTab, doc, onClose, onCom
 
         {tab === 'layerState' && (
           <div>
+            <p className="prop-hint" style={{ marginTop: 0 }}>
+              {tr(
+                'A layer state is a snapshot of which layers are on, off, frozen or locked. Save one, change layers, then click Restore to get the snapshot back.',
+                'En lagtilstand er et øjebliksbillede af, hvilke lag der er tændt, slukket, frosset eller låst. Gem en, ændr lagene, og klik Gendan for at få øjebliksbilledet tilbage.',
+              )}
+            </p>
             <div style={{ display: 'flex', gap: 6, marginBottom: 8 }}>
-              <input type="text" style={{ flex: 1 }} value={lsName} onChange={(e) => setLsName(e.target.value)} placeholder="Layer state name..." />
+              <input type="text" style={{ flex: 1 }} value={lsName} onChange={(e) => setLsName(e.target.value)} placeholder={tr('Layer state name…', 'Navn på lagtilstand…')} />
               <button
                 type="button"
                 className="btn-primary"
@@ -1343,15 +1362,15 @@ const StylesModal: React.FC<V3DialogsProps> = ({ initialTab, doc, onClose, onCom
                   onLog([`LAYERSTATE: Saved snapshot "${lsName}".`]);
                 }}
               >
-                + Save Snapshot
+                {tr('+ Save snapshot', '+ Gem øjebliksbillede')}
               </button>
             </div>
             {layerStates.length === 0 ? (
-              <p className="prop-hint">No saved layer states yet.</p>
+              <p className="prop-hint">{tr('No saved layer states yet.', 'Ingen gemte lagtilstande endnu.')}</p>
             ) : (
               layerStates.map((ls) => (
                 <div key={ls.id} className="layer-card" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 4 }}>
-                  <span><strong>{ls.name}</strong> ({ls.layers.length} layers)</span>
+                  <span><strong>{ls.name}</strong> ({ls.layers.length} {tr('layers', 'lag')})</span>
                   <button
                     type="button"
                     className="mini-btn accent"
@@ -1361,7 +1380,7 @@ const StylesModal: React.FC<V3DialogsProps> = ({ initialTab, doc, onClose, onCom
                       onLog([`LAYERSTATE: Restored "${ls.name}".`]);
                     }}
                   >
-                    Restore
+                    {tr('Restore', 'Gendan')}
                   </button>
                 </div>
               ))
@@ -1371,15 +1390,23 @@ const StylesModal: React.FC<V3DialogsProps> = ({ initialTab, doc, onClose, onCom
 
         {tab === 'ctb' && (
           <div className="grid-2">
+            <PlotStyleHelpRow
+              uiLang={uiLang}
+              isStbMode={isStbMode}
+              layers={doc.layers}
+              srcColor={isStbMode ? null : ctbSrc}
+              outColor={isStbMode ? stbOut : ctbOut}
+              onSrcColor={setCtbSrc}
+              onOutColor={isStbMode ? setStbOut : setCtbOut}
+            />
             {isStbMode ? (
               <>
-                <label>Named Style<input type="text" value={stbName} onChange={(e) => setStbName(e.target.value)} /></label>
-                <label>Plot Output Color<input type="color" value={stbOut} onChange={(e) => setStbOut(e.target.value)} /></label>
+                <label>{tr('Style name', 'Stilnavn')}<input type="text" value={stbName} onChange={(e) => setStbName(e.target.value)} /></label>
                 <label>Plot Pen Weight (mm)<input type="number" step={0.05} value={stbLw} onChange={(e) => setStbLw(Number(e.target.value) || 0.25)} /></label>
                 <label>Screening (%)<input type="number" min={0} max={100} step={5} value={stbScreen} onChange={(e) => setStbScreen(Math.max(0, Math.min(100, Number(e.target.value))))} /></label>
                 <label className="check-inline span-2">
                   <input type="checkbox" checked={stbGrayscale} onChange={(e) => setStbGrayscale(e.target.checked)} />
-                  Convert to Grayscale
+                  {tr('Convert to grayscale', 'Konvertér til gråtoner')}
                 </label>
                 <button
                   type="button"
@@ -1404,13 +1431,11 @@ const StylesModal: React.FC<V3DialogsProps> = ({ initialTab, doc, onClose, onCom
                     onLog([`STB: Saved named plot style "${cleanName}" (${stbOut}, ${stbLw} mm, ${stbScreen}% screen).`]);
                   }}
                 >
-                  + Add / Update Named Style (.STB)
+                  {tr('+ Add / update named style (.STB)', '+ Tilføj/opdatér navngiven stil (.STB)')}
                 </button>
               </>
             ) : (
               <>
-                <label>Source Color<input type="color" value={ctbSrc} onChange={(e) => setCtbSrc(e.target.value)} /></label>
-                <label>Plot Output Color<input type="color" value={ctbOut} onChange={(e) => setCtbOut(e.target.value)} /></label>
                 <label>Plot Pen Weight (mm)<input type="number" step={0.05} value={ctbLw} onChange={(e) => setCtbLw(Number(e.target.value) || 0.25)} /></label>
                 <label>Screening (%)<input type="number" min={0} max={100} step={5} value={ctbScreen} onChange={(e) => setCtbScreen(Math.max(0, Math.min(100, Number(e.target.value))))} /></label>
                 <button
@@ -1422,13 +1447,13 @@ const StylesModal: React.FC<V3DialogsProps> = ({ initialTab, doc, onClose, onCom
                     onLog([`CTB: Mapped ${ctbSrc} -> ${ctbOut} (${ctbLw} mm, ${ctbScreen}% screen).`]);
                   }}
                 >
-                  + Add Pen Rule (.CTB)
+                  {tr('+ Add pen rule (.CTB)', '+ Tilføj penneregel (.CTB)')}
                 </button>
               </>
             )}
             <div className="span-2" style={{ display: 'flex', flexWrap: 'wrap', gap: 6, alignItems: 'center' }}>
               <label className="mini-btn" style={{ cursor: 'pointer', flex: '0 0 auto' }}>
-                Import .CTB / .STB
+                {tr('Import .CTB / .STB', 'Importér .CTB / .STB')}
                 <input
                   type="file"
                   accept=".ctb,.stb"
@@ -1486,7 +1511,7 @@ const StylesModal: React.FC<V3DialogsProps> = ({ initialTab, doc, onClose, onCom
                   onLog(['PLOTSTYLE: Exported standard .ctb binary plot style table.']);
                 }}
               >
-                Export .CTB
+                {tr('Export .CTB', 'Eksportér .CTB')}
               </button>
               <button
                 type="button"
@@ -1498,30 +1523,38 @@ const StylesModal: React.FC<V3DialogsProps> = ({ initialTab, doc, onClose, onCom
                   onLog(['PLOTSTYLE: Exported standard .stb named plot style table.']);
                 }}
               >
-                Export .STB
+                {tr('Export .STB', 'Eksportér .STB')}
               </button>
-              <button
-                type="button"
-                className="mini-btn"
-                style={{ flex: '0 0 auto' }}
-                onClick={() => {
-                  const nextMode = isStbMode ? 'ctb' : 'stb';
-                  onCommitDoc(
-                    (d) => ({
-                      ...d,
-                      plotStyleMode: nextMode,
-                      stbTable:
-                        nextMode === 'stb' && (!d.stbTable || d.stbTable.length === 0)
-                          ? [{ name: 'Normal', outputColor: 'OBJECT', lineweightMm: -1, screening: 100 }]
-                          : d.stbTable,
-                    }),
-                    true,
-                  );
-                  onLog([`PLOTSTYLE: Switched active plot style mode to ${nextMode.toUpperCase()}.`]);
-                }}
-              >
-                Mode: {(doc.plotStyleMode ?? 'ctb').toUpperCase()}
-              </button>
+              <span role="radiogroup" aria-label={tr('Pen table type', 'Type pennetabel')} style={{ display: 'inline-flex', alignItems: 'center', gap: 4, flex: '0 0 auto' }}>
+                <span style={{ fontSize: 11, color: 'var(--text-dim)' }}>{tr('Pen table type:', 'Type pennetabel:')}</span>
+                {(['ctb', 'stb'] as const).map((mode) => (
+                  <button
+                    key={mode}
+                    type="button"
+                    role="radio"
+                    aria-checked={(doc.plotStyleMode ?? 'ctb') === mode}
+                    className={`mini-btn ${(doc.plotStyleMode ?? 'ctb') === mode ? 'accent' : ''}`}
+                    style={{ flex: '0 0 auto' }}
+                    onClick={() => {
+                      if ((doc.plotStyleMode ?? 'ctb') === mode) return;
+                      onCommitDoc(
+                        (d) => ({
+                          ...d,
+                          plotStyleMode: mode,
+                          stbTable:
+                            mode === 'stb' && (!d.stbTable || d.stbTable.length === 0)
+                              ? [{ name: 'Normal', outputColor: 'OBJECT', lineweightMm: -1, screening: 100 }]
+                              : d.stbTable,
+                        }),
+                        true,
+                      );
+                      onLog([`PLOTSTYLE: Switched active plot style mode to ${mode.toUpperCase()}.`]);
+                    }}
+                  >
+                    {mode === 'ctb' ? tr('CTB · by colour', 'CTB · efter farve') : tr('STB · named styles', 'STB · navngivne stile')}
+                  </button>
+                ))}
+              </span>
             </div>
             <div className="span-2">
               {isStbMode ? (
@@ -1562,7 +1595,7 @@ const StylesModal: React.FC<V3DialogsProps> = ({ initialTab, doc, onClose, onCom
         )}
       </div>
       <div className="modal-footer">
-        <button type="button" className="btn-primary" onClick={onClose}>Close</button>
+        <button type="button" className="btn-primary" onClick={onClose}>{tr('Close', 'Luk')}</button>
       </div>
     </>
   );
@@ -1771,405 +1804,7 @@ const TraceModal: React.FC<V3DialogsProps> = ({ doc, onClose, onCommitDoc, onLog
   );
 };
 
-const VIEWPORT_SCALE_PRESETS = [0, 1, 2, 5, 10, 20, 25, 50, 100, 200, 500];
-
-const formatViewportNumber = (n: number): string => {
-  if (!Number.isFinite(n)) return '0';
-  return Number(n.toFixed(4)).toString();
-};
-
-const ViewportNumberInput: React.FC<{
-  label: string;
-  value: number;
-  min?: number;
-  max?: number;
-  onCommit: (next: number) => void;
-}> = ({ label, value, min, max, onCommit }) => {
-  const [draft, setDraft] = useState(() => formatViewportNumber(value));
-  const cancelOnBlurRef = useRef(false);
-  const skipNextBlurRef = useRef(false);
-
-  useEffect(() => {
-    setDraft(formatViewportNumber(value));
-  }, [value]);
-
-  const commit = () => {
-    if (cancelOnBlurRef.current) {
-      cancelOnBlurRef.current = false;
-      setDraft(formatViewportNumber(value));
-      return;
-    }
-    const trimmed = draft.trim().replace(',', '.');
-    const parsed = Number(trimmed);
-    if (!trimmed || !Number.isFinite(parsed)) {
-      setDraft(formatViewportNumber(value));
-      return;
-    }
-    let next = parsed;
-    if (min !== undefined && next < min) next = min;
-    if (max !== undefined && next > max) next = max;
-    setDraft(formatViewportNumber(next));
-    if (Math.abs(next - value) > 1e-6) {
-      onCommit(next);
-    }
-  };
-
-  return (
-    <label style={{ fontSize: 10, display: 'flex', flexDirection: 'column', gap: 2, minWidth: 0 }}>
-      <span>{label}</span>
-      <input
-        type="text"
-        inputMode="decimal"
-        aria-label={label}
-        style={{ width: '100%', boxSizing: 'border-box', minWidth: 0 }}
-        value={draft}
-        onChange={(e) => setDraft(e.target.value)}
-        onBlur={() => {
-          if (skipNextBlurRef.current) {
-            skipNextBlurRef.current = false;
-            return;
-          }
-          commit();
-        }}
-        onKeyDown={(e) => {
-          if (e.key === 'Enter') {
-            e.preventDefault();
-            cancelOnBlurRef.current = false;
-            commit();
-            skipNextBlurRef.current = true;
-            e.currentTarget.blur();
-          } else if (e.key === 'Escape') {
-            e.stopPropagation();
-            cancelOnBlurRef.current = true;
-            setDraft(formatViewportNumber(value));
-            e.currentTarget.blur();
-          }
-        }}
-      />
-    </label>
-  );
-};
-
-const LayoutsModal: React.FC<V3DialogsProps> = ({ doc, exportDoc, onClose, onCommitDoc, onLog, onDownloadBlob }) => {
-  const initialLayoutId =
-    doc.activeSpace !== 'model' && doc.layouts.some((l) => l.id === doc.activeSpace)
-      ? doc.activeSpace
-      : doc.layouts[0]?.id ?? '';
-  const [selId, setSelId] = useState(initialLayoutId);
-  const defaultSize: PaperSizeName = doc.settings.units === 'in' || doc.settings.units === 'ft' ? 'ArchD' : 'A3';
-  const [newName, setNewName] = useState(`Layout ${doc.layouts.length + 1} (${defaultSize})`);
-  const [newSize, setNewSize] = useState<PaperSizeName>(defaultSize);
-  const [newOrientation, setNewOrientation] = useState<'landscape' | 'portrait'>('landscape');
-  const activeLayout = doc.layouts.find((l) => l.id === selId) ?? doc.layouts[0];
-  const [renameDraft, setRenameDraft] = useState(activeLayout?.name ?? '');
-
-  useEffect(() => {
-    setRenameDraft(activeLayout?.name ?? '');
-  }, [activeLayout?.id, activeLayout?.name]);
-
-  const addViewport = () => {
-    if (!activeLayout) return;
-    const existing = activeLayout.viewports ?? [];
-    const base = PAPER_SIZES_MM[activeLayout.paperSize] ?? PAPER_SIZES_MM.A3;
-    const pw = activeLayout.orientation === 'landscape' ? Math.max(base.width, base.height) : Math.min(base.width, base.height);
-    const ph = activeLayout.orientation === 'landscape' ? Math.min(base.width, base.height) : Math.max(base.width, base.height);
-    const idx = existing.length;
-    const availW = Math.max(80, pw - 34);
-    const availH = Math.max(80, ph - 50);
-    // Tile cleanly in non-overlapping 2-column × 2-row grid!
-    const col = idx % 2;
-    const row = Math.floor(idx / 2) % 2;
-    const cellW = Math.floor((availW - 8) * 0.5);
-    const cellH = Math.floor((availH - 8) * 0.5);
-    const vp: PaperViewport = {
-      id: createId('vp'),
-      x: 15 + col * (cellW + 8),
-      y: 36 + (1 - row) * (cellH + 8),
-      width: cellW,
-      height: cellH,
-      camera: { ...doc.camera },
-      scale: idx === 0 ? 0 : 50,
-      locked: false,
-      frozenLayers: [],
-    };
-    onCommitDoc(
-      (d) => ({
-        ...d,
-        layouts: d.layouts.map((l) => (l.id === activeLayout.id ? { ...l, viewports: [...(l.viewports ?? []), vp] } : l)),
-      }),
-      true,
-    );
-    onLog([`MVIEW: Added viewport #${idx + 1} (${cellW}×${cellH} mm) at (${vp.x}, ${vp.y}) on "${activeLayout.name}".`]);
-  };
-
-  const updateViewport = (vpId: string, updater: (vp: PaperViewport) => PaperViewport) => {
-    if (!activeLayout) return;
-    onCommitDoc(
-      (d) => ({
-        ...d,
-        layouts: d.layouts.map((l) =>
-          l.id === activeLayout.id
-            ? { ...l, viewports: (l.viewports ?? []).map((v) => (v.id === vpId ? updater(v) : v)) }
-            : l,
-        ),
-      }),
-      true,
-    );
-  };
-
-  const commitLayoutRename = () => {
-    if (!activeLayout) return;
-    const trimmed = renameDraft.trim();
-    if (!trimmed) {
-      setRenameDraft(activeLayout.name);
-      return;
-    }
-    if (trimmed === activeLayout.name) return;
-    onCommitDoc(
-      (d) => ({
-        ...d,
-        layouts: d.layouts.map((l) => (l.id === activeLayout.id ? { ...l, name: trimmed } : l)),
-      }),
-      true,
-    );
-    onLog([`LAYOUT: Renamed "${activeLayout.name}" to "${trimmed}".`]);
-  };
-
-  const deleteActiveLayout = () => {
-    if (!activeLayout || doc.layouts.length <= 1) return;
-    const remaining = doc.layouts.filter((l) => l.id !== activeLayout.id);
-    const fallback = remaining[0];
-    onCommitDoc(
-      (d) => {
-        const nextLayouts = d.layouts.filter((l) => l.id !== activeLayout.id);
-        return {
-          ...d,
-          layouts: nextLayouts,
-          activeSpace: d.activeSpace === activeLayout.id ? (nextLayouts[0]?.id ?? 'model') : d.activeSpace,
-        };
-      },
-      true,
-    );
-    if (fallback) setSelId(fallback.id);
-    onLog([`LAYOUT: Deleted paper space sheet "${activeLayout.name}".`]);
-  };
-
-  return (
-    <>
-      <div className="modal-header">
-        <h3>Layouts, MVIEW Viewports & Multi-Sheet Publish (LAYOUT / MV / PUBLISH)</h3>
-        <button type="button" onClick={onClose} aria-label="Close dialog" title="Close (Esc)">✕</button>
-      </div>
-      <div className="modal-body">
-        <div style={{ display: 'flex', gap: 6, marginBottom: 10, flexWrap: 'wrap' }}>
-          <input type="text" style={{ flex: '1 1 140px', minWidth: 0 }} value={newName} onChange={(e) => setNewName(e.target.value)} />
-          <select value={newSize} onChange={(e) => setNewSize(e.target.value as PaperSizeName)}>
-            {(Object.keys(PAPER_SIZES_MM) as PaperSizeName[]).map((s) => <option key={s} value={s}>{s}</option>)}
-          </select>
-          <select value={newOrientation} onChange={(e) => setNewOrientation(e.target.value as 'landscape' | 'portrait')}>
-            <option value="landscape">Landscape</option>
-            <option value="portrait">Portrait</option>
-          </select>
-          <button
-            type="button"
-            className="btn-primary"
-            onClick={() => {
-              const nl: LayoutConfig = {
-                id: createId('layout'),
-                name: newName.trim() || `Layout ${doc.layouts.length + 1}`,
-                paperSize: newSize,
-                orientation: newOrientation,
-                scale: 0,
-                monochrome: false,
-                showTitleBlock: true,
-                title: doc.name,
-                author: 'Desk2D User',
-                drawingNumber: `DWG-00${doc.layouts.length + 1}`,
-                revision: 'A',
-              };
-              onCommitDoc((d) => ({ ...d, layouts: [...d.layouts, nl], activeSpace: nl.id }), true);
-              setSelId(nl.id);
-              setNewName(`Layout ${doc.layouts.length + 2} (${newSize})`);
-              onLog([`LAYOUT: Created paper space sheet "${nl.name}".`]);
-            }}
-          >
-            + Add Layout
-          </button>
-        </div>
-
-        <div className="mini-row" style={{ marginBottom: 8, flexWrap: 'wrap' }}>
-          {doc.layouts.map((l) => (
-            <button
-              key={l.id}
-              type="button"
-              className={`mini-btn ${activeLayout?.id === l.id ? 'accent' : ''}`}
-              onClick={() => {
-                setSelId(l.id);
-                onCommitDoc((d) => ({ ...d, activeSpace: l.id }), false);
-              }}
-            >
-              {l.name} ({l.viewports?.length ?? 1} VP)
-            </button>
-          ))}
-        </div>
-
-        {activeLayout && (
-          <div className="layer-card">
-            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 6, flexWrap: 'wrap', marginBottom: 6 }}>
-              <div style={{ display: 'flex', alignItems: 'center', gap: 6, flex: '1 1 200px', minWidth: 0 }}>
-                <input
-                  type="text"
-                  aria-label="Layout name"
-                  style={{ flex: '1 1 120px', minWidth: 0, fontWeight: 600 }}
-                  value={renameDraft}
-                  onChange={(e) => setRenameDraft(e.target.value)}
-                  onBlur={commitLayoutRename}
-                  onKeyDown={(e) => {
-                    if (e.key === 'Enter') {
-                      e.preventDefault();
-                      commitLayoutRename();
-                      e.currentTarget.blur();
-                    }
-                  }}
-                />
-                <span style={{ fontSize: 11, color: 'var(--text-dim)', whiteSpace: 'nowrap' }}>
-                  {activeLayout.paperSize} ({activeLayout.orientation})
-                </span>
-              </div>
-              <div style={{ display: 'flex', gap: 4, flexShrink: 0 }}>
-                <button
-                  type="button"
-                  className="mini-btn"
-                  style={{ flex: '0 0 auto' }}
-                  onClick={() => {
-                    const nextOrient: 'landscape' | 'portrait' = activeLayout.orientation === 'landscape' ? 'portrait' : 'landscape';
-                    onCommitDoc(
-                      (d) => ({
-                        ...d,
-                        layouts: d.layouts.map((l) => (l.id === activeLayout.id ? { ...l, orientation: nextOrient } : l)),
-                      }),
-                      true,
-                    );
-                  }}
-                  title="Toggle Portrait / Landscape"
-                >
-                  {activeLayout.orientation === 'landscape' ? 'Portrait' : 'Landscape'}
-                </button>
-                {doc.layouts.length > 1 && (
-                  <button
-                    type="button"
-                    className="mini-btn"
-                    style={{ flex: '0 0 auto' }}
-                    onClick={deleteActiveLayout}
-                  >
-                    Delete Sheet
-                  </button>
-                )}
-                <button type="button" className="mini-btn accent" style={{ flex: '0 0 auto' }} onClick={addViewport}>
-                  + Add MVIEW Viewport
-                </button>
-              </div>
-            </div>
-            {(activeLayout.viewports ?? []).length === 0 ? (
-              <p className="prop-hint">Using default single auto-fit sheet viewport. Click "+ Add MVIEW Viewport" for multi-scale detail sheets.</p>
-            ) : (
-              (activeLayout.viewports ?? []).map((vp, idx) => {
-                const scaleOptions = VIEWPORT_SCALE_PRESETS.includes(vp.scale)
-                  ? VIEWPORT_SCALE_PRESETS
-                  : [...VIEWPORT_SCALE_PRESETS, vp.scale].sort((a, b) => a - b);
-                return (
-                  <div key={vp.id} style={{ borderTop: '1px solid var(--border)', paddingTop: 6, marginTop: 6, fontSize: 11 }}>
-                    <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
-                      <strong>VP #{idx + 1}</strong>
-                      <select
-                        value={vp.scale}
-                        onChange={(e) => updateViewport(vp.id, (v) => ({ ...v, scale: Number(e.target.value) }))}
-                      >
-                        {scaleOptions.map((sc) => (
-                          <option key={sc} value={sc}>
-                            {sc === 0 ? 'Fit' : `1:${formatViewportNumber(sc)}`}
-                          </option>
-                        ))}
-                      </select>
-                      <label style={{ display: 'inline-flex', flexDirection: 'row', alignItems: 'center', gap: 3 }}>
-                        <input type="checkbox" checked={vp.locked} onChange={(e) => updateViewport(vp.id, (v) => ({ ...v, locked: e.target.checked }))} />
-                        Lock
-                      </label>
-                      <button
-                        type="button"
-                        className="mini-btn"
-                        style={{ flex: '0 0 auto', marginLeft: 'auto' }}
-                        onClick={() =>
-                          onCommitDoc((d) => ({
-                            ...d,
-                            layouts: d.layouts.map((l) =>
-                              l.id === activeLayout.id ? { ...l, viewports: (l.viewports ?? []).filter((v) => v.id !== vp.id) } : l,
-                            ),
-                          }), true)
-                        }
-                      >
-                        Remove
-                      </button>
-                    </div>
-                    <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, minmax(0, 1fr))', gap: 6, marginTop: 6 }}>
-                      <ViewportNumberInput label="X" value={vp.x} min={-5000} max={5000} onCommit={(next) => updateViewport(vp.id, (v) => ({ ...v, x: next }))} />
-                      <ViewportNumberInput label="Y" value={vp.y} min={-5000} max={5000} onCommit={(next) => updateViewport(vp.id, (v) => ({ ...v, y: next }))} />
-                      <ViewportNumberInput label="W" value={vp.width} min={5} max={5000} onCommit={(next) => updateViewport(vp.id, (v) => ({ ...v, width: next }))} />
-                      <ViewportNumberInput label="H" value={vp.height} min={5} max={5000} onCommit={(next) => updateViewport(vp.id, (v) => ({ ...v, height: next }))} />
-                      <ViewportNumberInput label="Cam X" value={vp.camera.x} onCommit={(next) => updateViewport(vp.id, (v) => ({ ...v, camera: { ...v.camera, x: next } }))} />
-                      <ViewportNumberInput label="Cam Y" value={vp.camera.y} onCommit={(next) => updateViewport(vp.id, (v) => ({ ...v, camera: { ...v.camera, y: next } }))} />
-                    </div>
-                    <div style={{ display: 'flex', alignItems: 'center', gap: 4, marginTop: 6, flexWrap: 'wrap' }}>
-                      <span style={{ fontSize: 10, color: 'var(--text-dim)' }}>VP Freeze:</span>
-                      {doc.layers.map((l) => {
-                        const frozen = vp.frozenLayers.includes(l.name);
-                        return (
-                          <button
-                            key={l.name}
-                            type="button"
-                            className={`mini-btn ${frozen ? 'accent' : ''}`}
-                            style={{ flex: '0 0 auto', fontSize: 9.5, height: 18, padding: '0 5px' }}
-                            onClick={() =>
-                              updateViewport(vp.id, (v) => ({
-                                ...v,
-                                frozenLayers: frozen ? v.frozenLayers.filter((n) => n !== l.name) : [...v.frozenLayers, l.name],
-                              }))
-                            }
-                          >
-                            {l.name}
-                          </button>
-                        );
-                      })}
-                    </div>
-                  </div>
-                );
-              })
-            )}
-          </div>
-        )}
-      </div>
-      <div className="modal-footer">
-        <button
-          type="button"
-          className="btn-primary"
-          onClick={() => {
-            const targetDoc = exportDoc ?? doc;
-            const bytes = exportMultiLayoutPdf(targetDoc);
-            const pdfNotices = summarizePdfExportSimplifications(targetDoc);
-            onDownloadBlob(new Blob([bytes as unknown as BlobPart], { type: 'application/pdf' }), `${targetDoc.name}_SheetSet.pdf`);
-            onLog([
-              `PUBLISH: Exported ${targetDoc.layouts.length}-sheet Vector PDF "${targetDoc.name}_SheetSet.pdf".`,
-              ...(pdfNotices.length > 0 ? [`PDF export notice: ${pdfNotices.join('; ')}.`] : []),
-            ]);
-          }}
-        >
-          Publish All {(exportDoc ?? doc).layouts.length} Sheets to PDF
-        </button>
-        <button type="button" className="btn-secondary" onClick={onClose}>Close</button>
-      </div>
-    </>
-  );
-};
+// LAYOUT / PAGESETUP / MVIEW / PUBLISH live in ./SheetsDialog (sheets_publish_packaging preview group).
 
 const SpellModal: React.FC<V3DialogsProps> = ({ doc, onClose, onCommitDoc, onLog }) => {
   const [ignored, setIgnored] = useState<string[]>([]);

@@ -449,7 +449,10 @@ describe('Desk2D v4.1 / v5.0 Competitor-Gap Suite (GAP-01 – GAP-15)', () => {
 
     const st = startCommand('ISOPROJECT', doc, new Set([cId, lId]));
     expect(st.nextState?.name).toBe('ISOPROJECT');
-    const step = handleCommandInput(st.nextState!, 'RIGHT', doc, null, 5);
+    const place = handleCommandInput(st.nextState!, 'RIGHT', doc, null, 5);
+    expect(place.nextState?.mode).toBe('PLACE');
+    // Enter = place the projection beside the original (never on top of it)
+    const step = handleCommandInput(place.nextState!, '', doc, null, 5);
     const nextDoc = step.docPatch!(doc);
     const projectedEllipse = nextDoc.entities.find((e) => e.type === 'ellipse');
     expect(projectedEllipse).toBeDefined();
