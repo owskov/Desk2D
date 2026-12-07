@@ -127,9 +127,12 @@ export const CompareResultsPanel: React.FC<CompareResultsPanelProps> = ({
   const shown = filterCompareResult(session.raw, session.filter);
   const moved = shown.moved ?? [];
   // The confirmation is bound to the exact list it was computed for; any change (filter, run, drawing) resets it.
-  const [importPreview, setImportPreview] = useState<{ res: ReturnType<typeof importCompareEntitiesSafe>; list: CadEntity[] } | null>(null);
   // (Not on doc itself: zoom and pan change doc.camera and must not drop the confirmation.)
-  useEffect(() => setImportPreview(null), [session.raw, session.filter, doc.entities, doc.blocks, doc.layers, comparedDoc?.entities, comparedDoc?.blocks, comparedDoc?.layers]);
+  const previewBasis = [session.raw, session.filter, doc.entities, doc.blocks, doc.layers, comparedDoc?.entities, comparedDoc?.blocks, comparedDoc?.layers] as const;
+  const [storedPreview, setImportPreview] = useState<{ res: ReturnType<typeof importCompareEntitiesSafe>; list: CadEntity[]; basis: readonly unknown[] } | null>(null);
+  useEffect(() => setImportPreview(null), previewBasis);
+  // Checked while rendering too, so a stale confirmation is never shown for even one frame after a change.
+  const importPreview = storedPreview && storedPreview.basis.every((v, i) => v === previewBasis[i]) ? storedPreview : null;
   // The compared drawing was edited after this comparison: copying would mix old results with new content.
   const sourceChanged = useMemo(() => {
     if (!comparedDoc) return false;
@@ -234,7 +237,7 @@ export const CompareResultsPanel: React.FC<CompareResultsPanelProps> = ({
           className="btn-secondary compare-import-btn"
           disabled={Boolean(copyBlockedReason)}
           title={copyBlockedReason ?? undefined}
-          onClick={() => comparedDoc && !copyBlockedReason && setImportPreview({ res: importCompareEntitiesSafe(doc, comparedDoc, shown.onlyInB), list: shown.onlyInB })}
+          onClick={() => comparedDoc && !copyBlockedReason && setImportPreview({ res: importCompareEntitiesSafe(doc, comparedDoc, shown.onlyInB), list: shown.onlyInB, basis: previewBasis })}
         >
           {newer
             ? `Copy ${shown.onlyInB.length} removed object(s) back into this drawing…`
