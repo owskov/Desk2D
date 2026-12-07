@@ -339,8 +339,6 @@ export const V5StudioDialog: React.FC<V5StudioDialogProps> = ({
     [partKind, partSize, partView, partLen, gearMod, gearTeeth, gearBore, gearKeyway],
   );
 
-  // --- GAP-10: 2D Projection state ---
-
   const handleUploadPointsFile = (file: File) => {
     const reader = new FileReader();
     reader.onload = () => {

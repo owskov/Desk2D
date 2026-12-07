@@ -40,7 +40,7 @@ export type FeatureGroupId =
   | 'power_edit_tools'
   | 'sheets_publish_packaging';
 
-export type RibbonTabId = 'home' | 'insert' | 'annotate' | 'parametric' | 'view' | 'tools' | 'output';
+export type RibbonTabId = 'home' | 'insert' | 'annotate' | 'parametric' | 'view' | 'tools' | 'poweredit' | 'output';
 
 export interface FeatureGroupSpec {
   readonly id: FeatureGroupId;
@@ -262,7 +262,8 @@ export const FEATURE_REGISTRY: readonly FeatureGroupSpec[] = [
       'SYMOFFSET', 'MIDLINE', 'SLOT', 'SLOTEQUAL', 'RESTORECORNER', 'FILLETRAD',
       'MSTRETCH', 'ARRAYEDIT', 'CALIBRATE', 'SIMPLIFYCURVES',
     ],
-    // Every Power Edit command has its own Tools-tab button (POWER_EDIT_RIBBON_GROUPS in powerEditCatalog.ts).
+    // Every Power Edit command has its own button on the Power Edit tab (POWER_EDIT_RIBBON_GROUPS in powerEditCatalog.ts);
+    // a separate tab keeps all 30 one-click buttons on screen at 1280 px without crowding the Tools tab.
     primaryCommands: [
       'BREAKATPOINT', 'REVERSE', 'OOPS', 'SPLINEDIT',
       'LASSO', 'FENCE', 'SELECTSIMILAR', 'SELLAYER', 'SELOPENCRV', 'SELCLOSED', 'SELDUPLICATES', 'SELZERO',
@@ -270,7 +271,7 @@ export const FEATURE_REGISTRY: readonly FeatureGroupSpec[] = [
       'SYMOFFSET', 'MIDLINE', 'SLOT', 'SLOTEQUAL', 'RESTORECORNER', 'FILLETRAD',
       'MSTRETCH', 'ARRAYEDIT', 'CALIBRATE', 'SIMPLIFYCURVES',
     ],
-    ribbonTabs: ['tools'],
+    ribbonTabs: ['poweredit'],
   },
   {
     id: 'sheets_publish_packaging',
@@ -368,6 +369,7 @@ export const RIBBON_TAB_ORDER: readonly RibbonTabId[] = [
   'parametric',
   'view',
   'tools',
+  'poweredit',
   'output',
 ];
 

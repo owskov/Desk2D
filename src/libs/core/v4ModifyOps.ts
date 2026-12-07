@@ -1055,7 +1055,7 @@ export function updateAssociativeArray(
   doc: CadDocument,
   arrayId: string,
   patch: Partial<AssociativeArrayMeta>,
-): { doc: CadDocument; itemCount: number } {
+): { doc: CadDocument; itemCount: number; error?: string } {
   const members = doc.entities.filter((e) => e.arrayMeta?.arrayId === arrayId);
   if (members.length === 0) return { doc, itemCount: 0 };
   const oldMeta = members[0].arrayMeta!;
@@ -1069,23 +1069,39 @@ export function updateAssociativeArray(
       return createRectangularArray(srcs, Math.max(1, m.rows ?? 2), Math.max(1, m.cols ?? 2), m.rowSpacing ?? 20, m.colSpacing ?? 20);
     }
     if (m.kind === 'polar' && m.center) {
-      return createPolarArray(srcs, m.center, Math.max(2, m.count ?? 6), m.fillAngleDeg ?? 360, m.rotateItems ?? true);
+      return createPolarArray(srcs, m.center, Math.max(2, m.count ?? 6), m.fillAngleDeg ?? 360, m.rotateItems ?? true, doc);
     }
     if (m.kind === 'path' && m.pathEntityId) {
       const pathEnt = remaining.find((e) => e.id === m.pathEntityId);
       if (!pathEnt) return null;
-      return createPathArray(srcs, pathEnt, doc, 'count', Math.max(2, m.count ?? 5), m.rotateItems ?? true);
+      return m.pathMode === 'distance' && (m.pathSpacing ?? 0) > 0
+        ? createPathArray(srcs, pathEnt, doc, 'distance', m.pathSpacing!, m.rotateItems ?? true)
+        : createPathArray(srcs, pathEnt, doc, 'count', Math.max(2, m.count ?? 5), m.rotateItems ?? true);
     }
     return null;
   };
 
-  // The source set is the first members (they existed before the copies were appended). An array of
-  // N source objects has N × (copies per source + 1) members — keep every source, not just the first.
-  const perSourceCopies = generate([strip(members[0])], oldMeta)?.length ?? 0;
-  const nSrc = members.length % (perSourceCopies + 1) === 0 ? members.length / (perSourceCopies + 1) : 1;
-  const sources = members.slice(0, Math.max(1, nSrc)).map(strip);
+  if (oldMeta.kind === 'path' && !remaining.some((e) => e.id === oldMeta.pathEntityId)) {
+    return { doc, itemCount: members.length, error: 'The path curve of this array was erased, so it cannot be rebuilt. Undo the erase, or explode the array and create a new one.' };
+  }
+  // The source set is the first members (they existed before the copies were appended). Arrays store
+  // how many sources they have; for older arrays it is inferred only when the member count is unambiguous.
+  let nSrc = oldMeta.sourceCount ?? 0;
+  if (!nSrc) {
+    const k = generate([strip(members[0])], oldMeta)?.length ?? 0;
+    if (members.length === 1 || members.length === k + 1) nSrc = 1;
+    else if (k > 0 && members.length % (k + 1) === 0) nSrc = members.length / (k + 1);
+  }
+  if (!nSrc || nSrc > members.length) {
+    return {
+      doc,
+      itemCount: members.length,
+      error: 'This array cannot be rebuilt safely (some of its objects were erased, or it was made by an older version). Nothing was changed — explode it and create a new array.',
+    };
+  }
+  const sources = members.slice(0, nSrc).map(strip);
   const copies = generate(sources, meta);
-  if (!copies) return { doc, itemCount: members.length };
+  if (!copies) return { doc, itemCount: members.length, error: 'This array cannot be rebuilt. Nothing was changed.' };
   const created: CadEntity[] = [...sources, ...copies].map((e) => ({ ...e, arrayMeta: meta }));
 
   return {

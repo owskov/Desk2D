@@ -612,7 +612,7 @@ describe('commandHints — CLI to Ribbon resolution & visibility gating', () => 
     expect(stripIdx).toBeGreaterThan(0);
 
     // Split Ribbon.tsx into QAT/topbar section + each `{activeTab === '<tab>'` section
-    const tabOrder = ['home', 'insert', 'annotate', 'parametric', 'view', 'tools', 'output'] as const;
+    const tabOrder = ['home', 'insert', 'annotate', 'parametric', 'view', 'tools', 'poweredit', 'output'] as const;
     const sections: Array<{ location: 'qat' | (typeof tabOrder)[number]; body: string }> = [
       { location: 'qat', body: ribbonSource.slice(0, stripIdx) },
     ];

@@ -252,6 +252,11 @@ export interface AssociativeArrayMeta {
   fillAngleDeg?: number;
   rotateItems?: boolean;
   pathEntityId?: string;
+  /** Number of source objects (stored since ARRAYEDIT keeps multi-object arrays intact). */
+  sourceCount?: number;
+  /** Path arrays: how items were distributed (Divide by count or Measure by spacing) and the spacing. */
+  pathMode?: 'count' | 'distance';
+  pathSpacing?: number;
 }
 
 export interface BaseEntity {

@@ -4,7 +4,7 @@ import { POWER_EDIT_RIBBON_GROUPS } from '@core/index';
 type RibbonButton = React.ComponentType<{ cmd: string; label: string; icon?: string; describe?: string }>;
 
 /**
- * Tools tab › Power Edit groups (preview group `power_edit_tools`). Rendered from `POWER_EDIT_RIBBON_GROUPS`
+ * Power Edit tab (preview group `power_edit_tools`). Rendered from `POWER_EDIT_RIBBON_GROUPS`
  * so every one of the 30 commands has exactly one discoverable button with a full-word label and a
  * plain-language tooltip; columns hold at most 3 compact buttons so group titles stay inside the Ribbon.
  */

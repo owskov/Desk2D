@@ -650,7 +650,9 @@ const ArrayModal: React.FC<{
   );
   const [pathId, setPathId] = useState(pathCandidates[0]?.id ?? '');
   const [pathMode, setPathMode] = useState<'count' | 'distance'>('count');
-  const [pathVal, setPathVal] = useState(editMeta?.kind === 'path' ? editMeta.count ?? 8 : 8);
+  const editByDistance = editMeta?.kind === 'path' && editMeta.pathMode === 'distance';
+  const [pathVal, setPathVal] = useState(editMeta?.kind === 'path' ? (editByDistance ? editMeta.pathSpacing ?? 10 : editMeta.count ?? 8) : 8);
+  const editPathMissing = editMeta?.kind === 'path' && !doc.entities.some((e) => e.id === editMeta.pathEntityId);
   const [pathAlign, setPathAlign] = useState(editMeta?.rotateItems ?? true);
 
   return (
@@ -695,9 +697,14 @@ const ArrayModal: React.FC<{
       ) : editing ? (
         // Editing a path array: only what Update Array can change (path and spacing mode stay as created).
         <div className="modal-body grid-2">
+          {editPathMissing && (
+            <p className="span-2" role="alert" style={{ color: "var(--danger, #f87171)", margin: 0 }}>
+              The path curve of this array was erased, so it cannot be updated. Undo the erase, or explode the array and create a new one.
+            </p>
+          )}
           <label>
-            Items per object (incl. the original)
-            <input type="number" min={2} step={1} value={pathVal} onChange={(e) => setPathVal(Number(e.target.value))} />
+            {editByDistance ? 'Spacing distance' : 'Items per object (incl. the original)'}
+            <input type="number" min={editByDistance ? 0.001 : 2} step={editByDistance ? 'any' : 1} value={pathVal} onChange={(e) => setPathVal(Number(e.target.value))} />
           </label>
           <label className="check-inline span-2">
             <input type="checkbox" checked={pathAlign} onChange={(e) => setPathAlign(e.target.checked)} />
@@ -737,11 +744,12 @@ const ArrayModal: React.FC<{
         <button
           type="button"
           className="btn-primary"
-          disabled={!editing && mode === 'path' && !pathId}
+          disabled={(!editing && mode === 'path' && !pathId) || (editing && editPathMissing)}
           onClick={() => {
             if (editing && editArrayId && onUpdate) {
               if (mode === 'rect') onUpdate(editArrayId, { rows: Math.max(1, Math.round(rows)), cols: Math.max(1, Math.round(cols)), rowSpacing: rowSp, colSpacing: colSp });
               else if (mode === 'polar') onUpdate(editArrayId, { center: { x: cx, y: cy }, count: Math.max(2, Math.round(count)), fillAngleDeg: fillDeg, rotateItems });
+              else if (editByDistance) onUpdate(editArrayId, { pathSpacing: Math.max(0.001, pathVal), rotateItems: pathAlign });
               else onUpdate(editArrayId, { count: Math.max(2, Math.round(pathVal)), rotateItems: pathAlign });
               onClose();
               return;

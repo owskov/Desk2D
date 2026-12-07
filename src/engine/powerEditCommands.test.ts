@@ -102,22 +102,35 @@ describe('Power Edit — CALIBRATE never scales the whole drawing silently (RAPP
     expect(l1?.type === 'line' && l1.p2.x).toBeCloseTo(200, 6);
   });
 
-  it('Whole drawing really is the whole drawing, incl. hidden and locked layers, and says so', () => {
+  it('Whole drawing includes hidden layers, skips locked layers (like every modify command), and says so', () => {
     const doc = plate();
     doc.layers.push({ ...doc.layers[0], name: 'OFFLAYER', visible: false }, { ...doc.layers[0], name: 'LOCKED', locked: true });
     add(doc, { id: 'h1', type: 'line', layer: 'OFFLAYER', p1: pt(0, 10), p2: pt(10, 10) });
     add(doc, { id: 'k1', type: 'line', layer: 'LOCKED', p1: pt(0, 20), p2: pt(10, 20) });
     let res = input(startCommand('CALIBRATE', doc, new Set()), 'ALL', doc);
-    expect(res.nextState?.entityIds).toHaveLength(7);
-    expect(res.nextState?.prompt).toMatch(/7 objects incl\. 2 on hidden\/locked layers/);
+    expect(res.nextState?.entityIds).toHaveLength(6);
+    expect(res.nextState?.prompt).toMatch(/6 objects, incl\. 1 on hidden layers, 1 on locked layers skipped/);
     res = handleCommandPoint(res.nextState!, pt(0, 0), doc, 1);
     res = handleCommandPoint(res.nextState!, pt(100, 0), doc, 1);
     res = input(res, '200', doc);
-    const after = input(res, 'Y', doc).docPatch!(doc);
+    const applied = input(res, 'Y', doc);
+    const after = applied.docPatch!(doc);
     const h1 = after.entities.find((e) => e.id === 'h1');
     const k1 = after.entities.find((e) => e.id === 'k1');
     expect(h1?.type === 'line' && h1.p2.x).toBeCloseTo(20, 6);
-    expect(k1?.type === 'line' && k1.p2.y).toBeCloseTo(40, 6);
+    expect(k1?.type === 'line' && k1.p2.y).toBeCloseTo(20, 6); // locked: untouched
+    expect(applied.selection?.has('h1')).toBe(false); // hidden objects are not left selected
+  });
+
+  it('refuses out-of-range factors instead of writing broken coordinates', () => {
+    const doc = plate();
+    let res = startCommand('CALIBRATE', doc, new Set(['l1']));
+    res = handleCommandPoint(res.nextState!, pt(0, 0), doc, 1);
+    res = handleCommandPoint(res.nextState!, pt(100, 0), doc, 1);
+    const huge = input(res, '1e308', doc);
+    expect(huge.nextState?.step).toBe(2);
+    expect(huge.logs?.join(' ')).toMatch(/out of range/);
+    expect(input(res, '1e-12', doc).nextState?.step).toBe(2);
   });
 
   it('noun-first scales only the selected objects', () => {
@@ -402,7 +415,7 @@ describe('Power Edit — Ribbon catalog (RAPPORT §3 7.4 / 2.11)', () => {
     expect(new Set(cmds).size).toBe(cmds.length);
     expect([...cmds].sort()).toEqual([...group.commands].sort());
     for (const g of POWER_EDIT_RIBBON_GROUPS) for (const col of g.columns) expect(col.length).toBeLessThanOrEqual(3);
-    for (const c of cmds) expect(RIBBON_COMMAND_LOCATIONS[c]?.[0]).toEqual({ location: 'tools', feature: 'power_edit_tools' });
+    for (const c of cmds) expect(RIBBON_COMMAND_LOCATIONS[c]?.[0]).toEqual({ location: 'poweredit', feature: 'power_edit_tools' });
   });
 
   it('labels are full words (no Break1Pt / TxtExp / SelSimilar abbreviations) and tooltips say when to use the tool', () => {
@@ -410,6 +423,73 @@ describe('Power Edit — Ribbon catalog (RAPPORT §3 7.4 / 2.11)', () => {
       expect(t.label).not.toMatch(/1Pt|TxtExp|SelSimilar|NCopy|IsoProj/);
       expect(t.when.length).toBeGreaterThan(30);
     }
+  });
+});
+
+describe('Power Edit — council round 2 fixes', () => {
+  it('ARRAYEDIT refuses (and changes nothing) when an older multi-object array cannot be identified safely', () => {
+    const doc = doc0();
+    add(doc, { id: 'path', type: 'line', p1: pt(0, 0), p2: pt(100, 0) });
+    // legacy path array: 2 sources, count stored the old way (copies of both + 1)
+    const meta = { arrayId: 'arr_p', kind: 'path' as const, pathEntityId: 'path', count: 7, rotateItems: true };
+    add(doc, { id: 's1', type: 'line', p1: pt(0, 5), p2: pt(2, 5), arrayMeta: meta } as never);
+    add(doc, { id: 's2', type: 'circle', center: pt(0, 10), radius: 1, arrayMeta: meta } as never);
+    for (let i = 1; i <= 3; i++) {
+      add(doc, { id: `l${i}`, type: 'line', p1: pt(i * 33, 5), p2: pt(i * 33 + 2, 5), arrayMeta: meta } as never);
+      add(doc, { id: `c${i}`, type: 'circle', center: pt(i * 33, 10), radius: 1, arrayMeta: meta } as never);
+    }
+    const out = updateAssociativeArray(doc, 'arr_p', {});
+    expect(out.error).toMatch(/cannot be rebuilt safely/);
+    expect(out.doc).toBe(doc);
+  });
+
+  it('ARRAYEDIT with a stored source count rebuilds a Measure path array by its spacing', () => {
+    const doc = doc0();
+    add(doc, { id: 'path', type: 'line', p1: pt(0, 0), p2: pt(90, 0) });
+    const meta = { arrayId: 'arr_d', kind: 'path' as const, pathEntityId: 'path', count: 4, rotateItems: false, sourceCount: 1, pathMode: 'distance' as const, pathSpacing: 30 };
+    add(doc, { id: 's', type: 'circle', center: pt(0, 0), radius: 1, arrayMeta: meta } as never);
+    const out = updateAssociativeArray(doc, 'arr_d', { pathSpacing: 45 });
+    expect(out.error).toBeUndefined();
+    const xs = out.doc.entities.filter((e) => e.type === 'circle').map((e) => (e.type === 'circle' ? Math.round(e.center.x) : 0)).sort((a, b) => a - b);
+    expect(xs).toEqual([0, 45, 90]);
+  });
+
+  it('ARRAYEDIT explains an erased path curve instead of claiming success', () => {
+    const doc = doc0();
+    const meta = { arrayId: 'arr_m', kind: 'path' as const, pathEntityId: 'gone', count: 3, sourceCount: 1 };
+    add(doc, { id: 's', type: 'circle', center: pt(0, 0), radius: 1, arrayMeta: meta } as never);
+    expect(updateAssociativeArray(doc, 'arr_m', { count: 5 }).error).toMatch(/path curve .* erased/);
+  });
+
+  it('a click on a grouped object picks its whole group (filtered to usable objects)', () => {
+    const doc = plate();
+    for (const e of doc.entities) if (e.id === 'l1' || e.id === 'l2' || e.id === 'c1') (e as { groupId?: string }).groupId = 'g1';
+    const st = startCommand('REVERSE', doc, new Set());
+    const res = handleCommandPoint(st.nextState!, pt(30, 0), doc, 1);
+    expect(res.nextState?.entityIds?.sort()).toEqual(['l1', 'l2']);
+  });
+
+  it('ISOPROJECT does not offer Replace for locked originals; NCOPY works on a locked block', () => {
+    const doc = plate();
+    doc.layers.push({ ...doc.layers[0], name: 'LOCKED', locked: true });
+    add(doc, { id: 'k', type: 'line', layer: 'LOCKED', p1: pt(0, 70), p2: pt(10, 70) });
+    let res = startCommand('ISOPROJECT', doc, new Set(['k']));
+    res = input(res, 'TOP', doc);
+    expect(res.nextState?.mode).toBe('PLACE');
+    expect(res.nextState?.options.map((o) => o.keyword)).not.toContain('REPLACE');
+    doc.blocks.HOLE = { name: 'HOLE', basePoint: pt(0, 0), entities: [{ ...makeBaseProps(doc), id: 'bc', type: 'circle', center: pt(0, 0), radius: 5 } as CadEntity] } as never;
+    add(doc, { id: 'ins', type: 'insert', layer: 'LOCKED', blockName: 'HOLE', position: pt(80, 80), scaleX: 1, scaleY: 1, rotation: 0 } as never);
+    expect(startCommand('NCOPY', doc, new Set(['ins'])).nextState?.mode).toBe('BASE');
+  });
+
+  it('PURE2D reports NaN repairs; tooltips never advertise a command name re-mapped by a custom alias', () => {
+    const doc = doc0();
+    add(doc, { id: 'bad', type: 'line', p1: pt(0, 0), p2: { x: Number.NaN, y: 0 } });
+    const res = startCommand('PURE2D', doc, new Set());
+    expect(res.logs?.join(' ')).toMatch(/repaired 1 invalid number/);
+    const t = { label: 'Lasso', cmd: 'LASSO', when: 'Select with a free-form outline.' };
+    expect(formatPowerEditTooltip(t, true, { LASSO: 'LINE' })).toBe('Lasso — Select with a free-form outline.');
+    expect(formatPowerEditTooltip(t, true, { LASSO: 'LINE', LS: 'LASSO' })).toMatch(/\(Type LS\)$/);
   });
 });
 

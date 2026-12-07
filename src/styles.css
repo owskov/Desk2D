@@ -315,6 +315,23 @@ html, body, #root {
   white-space: nowrap;
   cursor: pointer;
 }
+/* Preview-only Power Edit tab: compact the top bar slightly so it still fits at 1440 px (same rules as ≤1380 px). */
+@media (max-width: 1500px) {
+  .cad-topbar:has([data-ribbon-tab='poweredit']) .cad-license-pill {
+    display: none;
+  }
+  .cad-topbar:has([data-ribbon-tab='poweredit']) .ribbon-tab-btn {
+    padding: 0 6px;
+  }
+}
+@media (max-width: 1380px) {
+  .cad-topbar:has([data-ribbon-tab='poweredit']) .ribbon-tab-btn {
+    padding: 0 4px;
+  }
+  .cad-topbar:has([data-ribbon-tab='poweredit']) .cad-ribbon-tabs {
+    gap: 1px;
+  }
+}
 .ribbon-tab-btn:hover {
   color: var(--text-main);
   background: rgba(255,255,255,0.04);
@@ -364,13 +381,13 @@ html, body, #root {
   display: flex;
   align-items: stretch;
   gap: 4px;
-  padding: 5px 8px 3px;
+  padding: 4px 8px 1px;
   background: var(--bg-panel);
   overflow-x: auto;
   overflow-y: hidden;
-  /* Grows by the scrollbar on wide tabs, so a horizontal scrollbar never covers the group titles. */
-  height: auto;
-  min-height: 86px;
+  /* Same height on every tab, with room reserved for a thin horizontal scrollbar under the group titles. */
+  height: 92px;
+  min-height: 92px;
   scrollbar-width: thin;
 }
 

@@ -55,8 +55,10 @@ import type { ActiveCommandState, CommandActionResult, CommandPreview } from './
 // ---------------------------------------------------------------------------
 
 interface PickSpec {
-  /** Plain-language noun for prompts ("text objects"). */
+  /** Plain-language plural noun, no article, for prompts ("text objects"). */
   noun: string;
+  /** Single-object phrase with article for click prompts of `single` commands ("a spline"). */
+  one?: string;
   filter: (e: CadEntity, doc: CadDocument) => boolean;
   /** Finish selection after the first valid pick. */
   single?: boolean;
@@ -71,17 +73,23 @@ const ofTypes =
     types.includes(e.type) && unlocked(e, doc);
 
 export const POWER_EDIT_PICK_SPECS: Readonly<Record<string, PickSpec>> = {
-  SELECTSIMILAR: { noun: 'one example object', filter: () => true, single: true },
+  SELECTSIMILAR: { noun: 'example objects', one: 'one example object', filter: () => true, single: true },
   REVERSE: { noun: 'lines, arcs, polylines or splines', filter: ofTypes('line', 'arc', 'polyline', 'spline') },
   TCASE: { noun: 'text objects', filter: ofTypes('text', 'mtext', 'leader', 'arctext', 'table') },
   TXTEXP: { noun: 'TEXT or MTEXT objects', filter: ofTypes('text', 'mtext') },
   BURST: { noun: 'block inserts', filter: ofTypes('insert') },
-  NCOPY: { noun: 'a block or xref', filter: ofTypes('insert', 'xref'), single: true },
-  GOTOURL: { noun: 'the object to link', filter: unlocked, single: true },
-  SPLINEDIT: { noun: 'a spline', filter: ofTypes('spline'), single: true },
+  // Copying out of a block never changes it, so locked underlays / xrefs are fine (only visible ones).
+  NCOPY: {
+    noun: 'blocks or xrefs',
+    one: 'a block or xref',
+    filter: (e, d) => (e.type === 'insert' || e.type === 'xref') && isEntityVisible(e, d),
+    single: true,
+  },
+  GOTOURL: { noun: 'objects to link', one: 'the object to link', filter: unlocked, single: true },
+  SPLINEDIT: { noun: 'splines', one: 'a spline', filter: ofTypes('spline'), single: true },
   SLOTEQUAL: { noun: 'slots (made with Slot)', filter: (e, d) => e.type === 'polyline' && Boolean(e.slotMeta) && unlocked(e, d) },
-  CALIBRATE: { noun: 'the objects to scale (e.g. the imported PDF/image)', filter: unlocked, allowAll: true },
-  ISOPROJECT: { noun: 'the objects to project', filter: (e, d) => isEntityVisible(e, d) },
+  CALIBRATE: { noun: 'objects to scale (e.g. the imported PDF/image)', filter: unlocked, allowAll: true },
+  ISOPROJECT: { noun: 'objects to project', filter: (e, d) => isEntityVisible(e, d) },
   SIMPLIFYCURVES: {
     noun: 'imported polylines to clean up',
     filter: (e, d) => e.type === 'polyline' && unlocked(e, d),
@@ -89,9 +97,11 @@ export const POWER_EDIT_PICK_SPECS: Readonly<Record<string, PickSpec>> = {
   },
 };
 
-/** "Whole drawing" for an allowAll command: CALIBRATE takes literally every object; others every eligible one. */
+/**
+ * "Whole drawing" for an allowAll command: every eligible object. For CALIBRATE that includes objects on
+ * hidden layers (so the drawing never ends up at two scales); locked layers are skipped like in every modify command.
+ */
 function wholeDrawingIds(name: string, doc: CadDocument): string[] {
-  if (name === 'CALIBRATE') return doc.entities.map((e) => e.id);
   const spec = POWER_EDIT_PICK_SPECS[name];
   return doc.entities.filter((e) => spec.filter(e, doc)).map((e) => e.id);
 }
@@ -109,8 +119,10 @@ function calibrateScope(state: ActiveCommandState, doc: CadDocument): string {
   const ids = new Set(state.entityIds ?? []);
   const n = ids.size;
   if (state.mode !== 'ALL') return `${n} selected object${n === 1 ? '' : 's'}`;
-  const hidden = doc.entities.filter((e) => ids.has(e.id) && (!isEntityVisible(e, doc) || isEntityLocked(e, doc))).length;
-  return `WHOLE drawing, ${n} object${n === 1 ? '' : 's'}${hidden ? ` incl. ${hidden} on hidden/locked layers` : ''}`;
+  const hidden = doc.entities.filter((e) => ids.has(e.id) && !isEntityVisible(e, doc)).length;
+  const locked = doc.entities.filter((e) => isEntityLocked(e, doc)).length;
+  const extras = [hidden ? `incl. ${hidden} on hidden layers` : '', locked ? `${locked} on locked layers skipped` : ''].filter(Boolean);
+  return `WHOLE drawing, ${n} object${n === 1 ? '' : 's'}${extras.length ? `, ${extras.join(', ')}` : ''}`;
 }
 
 function eligibleIds(spec: PickSpec, doc: CadDocument, ids: ReadonlySet<string>): string[] {
@@ -126,7 +138,7 @@ function selectState(name: string, spec: PickSpec): ActiveCommandState {
     step: -1,
     mode: 'SELECT',
     prompt: spec.single
-      ? `${name}: Click ${spec.noun}:`
+      ? `${name}: Click ${spec.one ?? spec.noun}:`
       : `${name}: Select ${spec.noun} (click, or W / C for a window), then Enter:`,
     options,
     points: [],
@@ -165,6 +177,9 @@ export function filterPowerEditSelection(state: ActiveCommandState, res: Command
   const kept = eligibleIds(spec, doc, new Set(raw));
   // Single-object commands: W / C / Last / Previous / ALL take the first usable object and go on.
   if (spec.single && kept.length > 0) return tryStartPowerEditCommand(state.name, doc, new Set([kept[0]])) ?? res;
+  if (spec.single) {
+    return { ...res, nextState: selectState(state.name, spec), selection: new Set(), logs: [`${state.name}: None of those objects can be used — click ${spec.one ?? spec.noun}.`] };
+  }
   if (kept.length === raw.length) return res;
   const skipped = raw.length - kept.length;
   return {
@@ -464,14 +479,16 @@ function openArrayEditor(arrayId: string): CommandActionResult {
 
 function applyPure2D(doc: CadDocument): CommandActionResult {
   const res = enforcePure2DDocument(doc);
+  const z = countDocumentZ(doc); // same scope as FLATTEN (model + block definitions, NaN repairs)
   return {
     nextState: null,
     docPatch: (d) => enforcePure2DDocument(d).doc,
     pushUndo: true,
     logs: [
       res.zValuesFound > 0
-        ? `PURE2D: Removed ${res.zValuesFound} Z value(s). The drawing is flat (Z = 0).`
+        ? `PURE2D: Removed ${res.zValuesFound} Z value(s)${z.inBlocks ? ` (${z.inBlocks} object(s) inside block definitions)` : ''}. The drawing is flat (Z = 0).`
         : 'PURE2D: No Z heights found — the drawing is already flat.',
+      ...(z.nonFinite ? [`PURE2D: Also repaired ${z.nonFinite} invalid number(s) (NaN/Infinity) to 0.`] : []),
       'PURE2D: Setting "Enforce pure 2D" is now ON — future SVG imports are flattened too. Run PURE2D again and choose Turn Off to stop.',
     ],
   };
@@ -573,15 +590,22 @@ export function tryHandlePowerEditPoint(
         nextState: state,
         logs: [
           any
-            ? `${state.name}: That ${any.type} cannot be used here — click ${spec.noun}.`
-            : `${state.name}: No object there — click ${spec.noun}${spec.single ? '' : ', or press Enter when done'}.`,
+            ? `${state.name}: That ${any.type} cannot be used here — click ${spec.one ?? spec.noun}.`
+            : `${state.name}: No object there — click ${spec.one ?? spec.noun}${spec.single ? '' : ', or press Enter when done'}.`,
         ],
       };
     }
     if (spec.single) return tryStartPowerEditCommand(state.name, doc, new Set([hit.id]));
     const current = new Set(state.entityIds ?? []);
-    if (current.has(hit.id)) current.delete(hit.id);
-    else current.add(hit.id);
+    // Like the core SELECT step: a click on a grouped object (e.g. an imported PDF) takes its whole group.
+    const picked = hit.groupId
+      ? doc.entities.filter((e) => e.groupId === hit.groupId && spec.filter(e, doc)).map((e) => e.id)
+      : [hit.id];
+    const removing = current.has(hit.id);
+    for (const id of picked) {
+      if (removing) current.delete(id);
+      else current.add(id);
+    }
     const arr = [...current];
     return {
       nextState: { ...state, entityIds: arr, prompt: `${state.name} (${arr.length} selected): Click more ${spec.noun}, or press Enter to continue:` },
@@ -791,13 +815,30 @@ export function tryHandlePowerEditInput(
         const target = trimmed ? parseNumberExpr(trimmed) : null;
         if (target === null || !(target > 0)) return { nextState: state, logs: ['CALIBRATE: Type a positive distance, e.g. 250.'] };
         const ids = state.entityIds ?? [];
+        const [p1] = state.points;
         const factor = target / dist(state.points[0], state.points[1]);
+        // Same numbers as the commit: refuse factors that would collapse or blow up the coordinates.
+        const idSet = new Set(ids);
+        const ghost: CadEntity[] = [];
+        for (const e of doc.entities) {
+          if (ghost.length >= GHOST_PREVIEW_LIMIT) break;
+          if (idSet.has(e.id)) ghost.push(scaleEntity(e, p1, factor));
+        }
+        const gb = bboxOf(ghost, doc);
+        const finite = [gb.minX, gb.minY, gb.maxX, gb.maxY].every(Number.isFinite);
+        if (!(target > 1e-9) || !Number.isFinite(factor) || factor < 1e-6 || factor > 1e6 || (ghost.length > 0 && !finite)) {
+          return {
+            nextState: state,
+            logs: [`CALIBRATE: A scale of ×${Number.isFinite(factor) ? factor.toPrecision(3) : '∞'} is out of range (1e-6 … 1e6) — check the distance you typed and the two points.`],
+          };
+        }
         const scope = calibrateScope(state, doc);
         return {
           nextState: {
             ...state,
             step: 3,
             numbers: [target],
+            ghostEntities: ghost,
             prompt: `CALIBRATE: Scale ${scope} by ×${factor.toPrecision(6)} around the first point? (preview shown) [Apply/Cancel]:`,
             options: [
               { label: 'Apply', keyword: 'APPLY' },
@@ -817,11 +858,13 @@ export function tryHandlePowerEditInput(
         const [p1, p2] = state.points;
         const target = state.numbers?.[0] ?? 0;
         const check = calibrateEntitiesBy2Points(doc, ids, p1, p2, target);
+        if (check.calibratedCount === 0) return { nextState: null, logs: ['CALIBRATE: Nothing was scaled (the objects no longer exist).'] };
         return {
           nextState: null,
           docPatch: (d) => calibrateEntitiesBy2Points(d, ids, p1, p2, target).doc,
           pushUndo: true,
-          selection: new Set(ids),
+          // Select what the user can see and edit (hidden-layer objects were scaled too, but stay unselected).
+          selection: new Set(doc.entities.filter((e) => ids.includes(e.id) && isEntityVisible(e, doc) && !isEntityLocked(e, doc)).map((e) => e.id)),
           logs: [`CALIBRATE: Scaled ${check.calibratedCount} object(s) by ×${check.scaleFactor.toPrecision(6)} (Ctrl+Z to undo).`],
         };
       }
@@ -854,6 +897,9 @@ export function tryHandlePowerEditInput(
         if (up === 'REPLACE') {
           const mode = (state.pendingText as Projection2DMode | undefined) ?? 'iso-top';
           const res = projectEntities2D(doc, ids, { mode, keepOriginal: false, cylinderRadius: state.numbers?.[0] });
+          if (res.projectedCount === 0) {
+            return { nextState: state, logs: ['ISOPROJECT: The originals are on locked layers and cannot be replaced — click to place a copy instead.'] };
+          }
           return {
             nextState: null,
             docPatch: () => res.doc,
@@ -965,7 +1011,8 @@ function isoPlaceState(
       prompt: `ISOPROJECT (${label}): Click where to place the projection (Enter = beside the original):`,
       options: [
         { label: 'Beside original', keyword: 'BESIDE' },
-        { label: 'Replace original', keyword: 'REPLACE' },
+        // Replacing changes the originals: only offered when at least one of them is editable.
+        ...(doc.entities.some((e) => ids.includes(e.id) && !isEntityLocked(e, doc)) ? [{ label: 'Replace original', keyword: 'REPLACE' }] : []),
       ],
     },
     logs: [
@@ -1016,12 +1063,7 @@ export function tryComputePowerEditPreview(state: ActiveCommandState, cursor: Po
         const [p1, p2] = state.points;
         const target = state.numbers?.[0] ?? 0;
         const factor = target / dist(p1, p2);
-        const idSet = new Set(state.entityIds ?? []);
-        const ents: CadEntity[] = [];
-        for (const e of doc.entities) {
-          if (ents.length >= GHOST_PREVIEW_LIMIT) break;
-          if (idSet.has(e.id)) ents.push(scaleEntity(e, p1, factor));
-        }
+        const ents = state.ghostEntities ?? []; // computed once when the distance was typed
         const p2s = { x: p1.x + (p2.x - p1.x) * factor, y: p1.y + (p2.y - p1.y) * factor };
         return { entities: ents, rubberBands: [{ p1, p2: p2s, dashed: true }] };
       }

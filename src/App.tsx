@@ -6445,8 +6445,8 @@ export const App: React.FC = () => {
         }}
         onApplyRectArray={(rows, cols, rowSp, colSp) => {
           const arrayId = createId('arr');
-          const meta = { arrayId, kind: 'rect' as const, rows, cols, rowSpacing: rowSp, colSpacing: colSp };
           const srcIds = new Set(selectedIds);
+          const meta = { arrayId, kind: 'rect' as const, rows, cols, rowSpacing: rowSp, colSpacing: colSp, sourceCount: doc.entities.filter((e) => srcIds.has(e.id)).length };
           const src = doc.entities.filter((e) => srcIds.has(e.id));
           const created = createRectangularArray(src, rows, cols, rowSp, colSp).map((e) => ({ ...e, arrayMeta: meta }));
           commitDocChange(
@@ -6463,8 +6463,8 @@ export const App: React.FC = () => {
         }}
         onApplyPolarArray={(center, count, fillDeg, rotateItems) => {
           const arrayId = createId('arr');
-          const meta = { arrayId, kind: 'polar' as const, center: { ...center }, count, fillAngleDeg: fillDeg, rotateItems };
           const srcIds = new Set(selectedIds);
+          const meta = { arrayId, kind: 'polar' as const, center: { ...center }, count, fillAngleDeg: fillDeg, rotateItems, sourceCount: doc.entities.filter((e) => srcIds.has(e.id)).length };
           const src = doc.entities.filter((e) => srcIds.has(e.id));
           const created = createPolarArray(src, center, count, fillDeg, rotateItems, doc).map((e) => ({ ...e, arrayMeta: meta }));
           commitDocChange(
@@ -6485,6 +6485,10 @@ export const App: React.FC = () => {
             appendLogs(['ARRAYEDIT: The array no longer exists.']);
             return;
           }
+          if (check.error) {
+            appendLogs([`ARRAYEDIT: ${check.error}`]);
+            return;
+          }
           commitDocChange((d) => updateAssociativeArray(d, arrayId, patch).doc, true);
           appendLogs([`ARRAYEDIT: Updated the array (${check.itemCount} items).`]);
         }}
@@ -6499,7 +6503,16 @@ export const App: React.FC = () => {
           const arrayId = createId('arr');
           const createdRaw = createPathArray(src, pathEnt, doc, mode, value, align);
           // count = items per source object (incl. the source), so ARRAYEDIT regenerates the same layout.
-          const meta = { arrayId, kind: 'path' as const, pathEntityId, count: Math.round(createdRaw.length / src.length) + 1, rotateItems: align };
+          const meta = {
+            arrayId,
+            kind: 'path' as const,
+            pathEntityId,
+            count: Math.round(createdRaw.length / src.length) + 1,
+            rotateItems: align,
+            sourceCount: src.length,
+            pathMode: mode,
+            ...(mode === 'distance' ? { pathSpacing: value } : {}),
+          };
           const created = createdRaw.map((e) => ({ ...e, arrayMeta: meta }));
           commitDocChange(
             (d) => ({

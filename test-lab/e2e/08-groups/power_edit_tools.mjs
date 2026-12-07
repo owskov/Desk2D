@@ -97,8 +97,8 @@ export default {
       const C1 = id((e) => e.type === 'circle' && near(e.radius, 5));
       assert(L1 && L2 && C1, 'fixture ids');
 
-      await recordStep('Ribbon: 30 buttons in 5 Power Edit groups', 'Ribbon › Tools', 'Discoverability', async () => {
-        await clickRibbonTab(page, 'Tools');
+      await recordStep('Ribbon: 30 buttons in 5 Power Edit groups', 'Ribbon › Power Edit', 'Discoverability', async () => {
+        await clickRibbonTab(page, 'Power Edit');
         const seen = new Set();
         for (const g of GROUPS) {
           const grp = page.locator(`[data-ribbon-group="${g}"]`);
@@ -114,6 +114,15 @@ export default {
           });
           assert(!clipped, `title of ${g} hidden (pushed out of the Ribbon or under its scrollbar — RAPPORT 2.11)`);
         }
+        // All 30 buttons on screen without scrolling at the two audited desktop sizes (Suite 07 ergonomics).
+        for (const vp of [{ width: 1280, height: 720 }, { width: 1440, height: 900 }]) {
+          await page.setViewportSize(vp);
+          await waitRaf(page);
+          const off = await page.locator('.cad-ribbon-strip .cad-tool-btn').evaluateAll((els, w) =>
+            els.filter((e) => e.getBoundingClientRect().right > w + 2).map((e) => e.getAttribute('data-ribbon-cmd')), vp.width);
+          assert(off.length === 0, `at ${vp.width}px these buttons are off-screen: ${off.join(', ')}`);
+        }
+        await cli('ZOOM', 'W', '-80,-80', '440,220'); // restore the fixture view after the resize
         const missing = COMMANDS.filter((c) => !seen.has(c));
         assert(missing.length === 0 && seen.size === 30, `commands without a button: ${missing.join(', ')}`);
         const tip = await page.locator('[data-ribbon-cmd="LASSO"]').first().getAttribute('title');
@@ -121,7 +130,7 @@ export default {
         return '30/30 commands have a button; group titles inside the Ribbon; tooltips explain when to use';
       });
 
-      await recordStep('Verb-first sweep of all 30 buttons', 'Ribbon › Tools (0 selection)', 'Verb-First + Esc', async () => {
+      await recordStep('Verb-first sweep of all 30 buttons', 'Ribbon › Power Edit (0 selection)', 'Verb-First + Esc', async () => {
         const problems = [];
         for (const cmd of COMMANDS) {
           await esc();
@@ -282,7 +291,7 @@ export default {
         await waitRaf(page);
         let members = (await ents()).filter((e) => e.arrayMeta);
         assert(members.length === 12, `Array 3x4 => 12, got ${members.length}`);
-        await clickRibbonTab(page, 'Tools');
+        await clickRibbonTab(page, 'Power Edit');
         await esc();
         await tool('ARRAYEDIT');
         await clickWorld(55, 25);
@@ -384,7 +393,7 @@ export default {
         await chip(/^Done$/);
         await page.locator('.modal-card button.btn-primary', { hasText: /Create Block/i }).click();
         await page.waitForFunction(() => !document.querySelector('.modal-card'), null, { timeout: 3000 });
-        await clickRibbonTab(page, 'Tools');
+        await clickRibbonTab(page, 'Power Edit');
         await esc(); // Create Block leaves the new insert selected — clear it to exercise verb-first
         await tool('NCOPY');
         assert((await summary()).activeCommand?.mode === 'SELECT', 'Copy Nested asks for the block first');
@@ -410,8 +419,10 @@ export default {
         const pl = (await ents()).find((e) => e.type === 'polyline' && e.vertices.length === 41);
         assert(pl, 'micro-segment polyline fixture');
         await tool('SIMPLIFYCURVES');
-        assert((await summary()).docRevision === (await summary()).docRevision && (await summary()).activeCommand?.mode === 'SELECT', 'Simplify asks first');
+        const simpBefore = await summary();
+        assert(simpBefore.activeCommand?.mode === 'SELECT', 'Simplify Curves asks for polylines first (or an explicit Whole drawing)');
         await chip(/^Whole drawing$/);
+        assert((await summary()).docRevision > simpBefore.docRevision, 'Whole drawing ran the simplification');
         const simp = (await ents()).find((e) => e.id === pl.id);
         assert(simp.vertices.length < 10, `Simplify Curves reduced 41 vertices, now ${simp.vertices.length}`);
         await tool('FLATTEN');

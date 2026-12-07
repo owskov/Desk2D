@@ -460,7 +460,7 @@ export const HELP_ARTICLES: readonly HelpArticle[] = [
     category: 'editing',
     categoryLabel: HELP_CATEGORY_LABELS.editing,
     title: 'Power Edit Tools: When to Use Each One',
-    summary: 'Tools tab › Power Select, Power Modify, Power Draw, Text, Blocks & Links and Cleanup & Scale — what each tool does and when it helps.',
+    summary: 'Power Edit tab › Power Select, Power Modify, Power Draw, Text, Blocks & Links and Cleanup & Scale — what each tool does and when it helps.',
     keywords: ['power edit', 'lasso', 'fence', 'similar', 'duplicates', 'zero', 'reverse', 'direction', 'oops', 'unerase', 'slot', 'calibrate', 'scale pdf', 'simplify', 'flatten', 'z', 'iso', 'projection', 'ncopy', 'nested', 'burst', 'hyperlink', 'url', 'spline', 'fit', 'cv', 'array edit', 'fillet radius'],
     requiresFeatures: ['power_edit_tools'],
     steps: POWER_EDIT_RIBBON_GROUPS.flatMap((g) => g.columns.flat().map((t) => `${g.title} › ${t.label} (${t.cmd}): ${t.when}`)),
@@ -809,6 +809,7 @@ const RIBBON_TAB_LABELS: Record<string, string> = {
   parametric: 'Parametric',
   view: 'View',
   tools: 'Tools',
+  poweredit: 'Power Edit',
   output: 'Output',
 };
 

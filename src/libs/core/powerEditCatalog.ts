@@ -1,7 +1,7 @@
 /**
  * Single source of truth for the Power Edit & CAD Utilities preview group (`power_edit_tools`):
  * Ribbon groups, button labels, plain-language tooltips and the F1 "when to use" help.
- * `featureRegistry.test.ts` / `powerEditCatalog.test.ts` keep it aligned with the feature registry.
+ * `commandHints.test.ts` and `src/engine/powerEditCommands.test.ts` keep it aligned with the feature registry.
  */
 
 export interface PowerEditTool {
@@ -128,8 +128,10 @@ export function formatPowerEditTooltip(
 ): string {
   const base = `${tool.label} — ${tool.when}`;
   if (!hintsEnabled) return base;
-  const mine = Object.entries(customAliases ?? {})
-    .filter(([alias, target]) => target.trim().toUpperCase() === tool.cmd && alias.toUpperCase() !== tool.cmd)
-    .map(([alias]) => alias.toUpperCase());
-  return `${base} (Type ${tool.cmd}${mine.length ? ` or ${mine.join(' / ')}` : ''})`;
+  const aliases = Object.entries(customAliases ?? {}).map(([a, t]) => [a.trim().toUpperCase(), t.trim().toUpperCase()] as const);
+  const mine = aliases.filter(([alias, target]) => target === tool.cmd && alias !== tool.cmd).map(([alias]) => alias);
+  // A custom alias can re-map the command name itself (e.g. LASSO → LINE): then only show tokens that really start the tool.
+  const nameShadowed = aliases.some(([alias, target]) => alias === tool.cmd && target !== tool.cmd);
+  const tokens = [...(nameShadowed ? [] : [tool.cmd]), ...mine];
+  return tokens.length ? `${base} (Type ${tokens.join(' or ')})` : base;
 }

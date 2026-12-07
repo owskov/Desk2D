@@ -372,9 +372,10 @@ export const Ribbon: React.FC<RibbonProps> = React.memo((props) => {
               parametric: 'Parametrisk',
               view: 'Visning',
               tools: 'Værktøjer',
+              poweredit: 'Power Edit',
               output: 'Output',
             };
-            const lbl = props.uiLang === 'da' ? daTabLabels[t] : t.charAt(0).toUpperCase() + t.slice(1);
+            const lbl = props.uiLang === 'da' ? daTabLabels[t] : t === 'poweredit' ? 'Power Edit' : t.charAt(0).toUpperCase() + t.slice(1);
             return (
               <RibbonTabButton
                 key={t}
@@ -995,7 +996,6 @@ export const Ribbon: React.FC<RibbonProps> = React.memo((props) => {
                 <div className="ribbon-group-title">Advanced Edit & Select</div>
               </div>
             )}
-            {feat('power_edit_tools') && <PowerEditRibbonGroups Btn={ToolBtn} />}
             {(feat('regions_boolean_curves') || feat('automation_scripting')) && (
               <div className="ribbon-group">
                 <div className="ribbon-group-body">
@@ -1013,6 +1013,8 @@ export const Ribbon: React.FC<RibbonProps> = React.memo((props) => {
             )}
           </>
         )}
+
+        {activeTab === 'poweredit' && feat('power_edit_tools') && <PowerEditRibbonGroups Btn={ToolBtn} />}
 
         {activeTab === 'output' && (
           <>
