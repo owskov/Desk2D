@@ -806,6 +806,8 @@ function drawDocumentEntitiesFast(
   const layerMap = getLayerMap(doc);
   const useIndex = isLargeDocumentForIndex(doc);
   const sceneIdx: DocumentSceneIndex | null = useIndex ? getDocumentSceneIndex(doc) : null;
+  // The batched fast path must honour DOF colours too (previously only `drawEntity` applied them).
+  const dofEntities = dcBase.monochrome ? undefined : getCachedDof(doc)?.entities;
 
   const drawOneTopEntity = (idx: number) => {
     const entity = doc.entities[idx];
@@ -855,7 +857,8 @@ function drawDocumentEntitiesFast(
           maxY = sceneIdx.topBounds[i4 + 3];
         }
       }
-      if (batcher.tryAddEntity(ctx, entity, undefined, minX, minY, maxX, maxY)) {
+      const dofColor = dofEntities ? dofStatusColor(dofEntities[entity.id]?.status) : undefined;
+      if (batcher.tryAddEntity(ctx, entity, undefined, minX, minY, maxX, maxY, dofColor)) {
         return;
       }
     }
@@ -1539,6 +1542,11 @@ interface DrawCtx {
   isPaperSpace?: boolean;
 }
 
+/** FR-019 DOF colours: red = over-defined, green = fully defined, light blue = can still move. */
+function dofStatusColor(status: 'under' | 'full' | 'over' | undefined): string | undefined {
+  return status === 'over' ? '#ef4444' : status === 'full' ? '#22c55e' : status === 'under' ? '#38bdf8' : undefined;
+}
+
 function getCachedDof(doc: CadDocument): ParametricDofAnalysis | null {
   if (doc.settings.showConstraints === false || !doc.constraints || doc.constraints.length === 0) return null;
   return getCachedParametricDof(doc);
@@ -1560,14 +1568,7 @@ function drawEntity(
   const rawColor = secStyle?.strokeColor ?? resolveEntityColor(entity, doc, dc.theme, dc.parentColor);
   // FR-019: Color-code constrained entities by parametric DOF status when showConstraints is enabled
   const dofReport = !dc.ghost && !dc.selected && !dc.monochrome ? getCachedDof(doc)?.entities[entity.id] : undefined;
-  const dofColor =
-    dofReport?.status === 'over'
-      ? '#ef4444'
-      : dofReport?.status === 'full'
-        ? '#22c55e'
-        : dofReport?.status === 'under'
-          ? '#38bdf8'
-          : undefined;
+  const dofColor = dofStatusColor(dofReport?.status);
   const color = dc.ghost
     ? '#38bdf8'
     : dc.selected

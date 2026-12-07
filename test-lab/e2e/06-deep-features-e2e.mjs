@@ -807,8 +807,8 @@ export async function runDeepFeaturesSuite({ recordHistory = false, releaseCandi
       await submitCli(page, 'SELECTALL');
       await submitCli(page, 'GEOMCONSTRAINT');
       await page.waitForSelector('.modal-card', { timeout: 4000 });
-      await page.locator('.modal-card select').first().selectOption('horizontal');
-      await page.locator('.modal-card button', { hasText: /Apply & Solve/i }).first().click();
+      await page.locator('[data-testid=\"constraint-kind-horizontal\"]').click();
+      await page.locator('[data-testid="constraint-primary-btn"]').click();
       await page.waitForFunction(() => !document.querySelector('.modal-card'), null, { timeout: 4000 });
       doc = await getActiveDoc(page);
       const solvedLine = doc.entities.find((e) => e.type === 'line');
@@ -826,9 +826,9 @@ export async function runDeepFeaturesSuite({ recordHistory = false, releaseCandi
       await submitCli(page, '10');
       await submitCli(page, 'PARAMETERS');
       await page.waitForSelector('.modal-card', { timeout: 4000 });
-      const nameInput = page.locator('.modal-card input[placeholder="Name"]');
-      const exprInput = page.locator('.modal-card input[placeholder*="Expression"]');
-      const setBtn = page.locator('.modal-card button', { hasText: /^\+ Set$/ });
+      const nameInput = page.locator('[data-testid="param-new-name"]');
+      const exprInput = page.locator('[data-testid="param-new-expr"]');
+      const setBtn = page.locator('[data-testid="param-set-btn"]');
       await nameInput.fill('W');
       await exprInput.fill('80');
       await setBtn.click();
@@ -845,9 +845,9 @@ export async function runDeepFeaturesSuite({ recordHistory = false, releaseCandi
       await submitCli(page, 'SELECTALL');
       await submitCli(page, 'DIMCONSTRAINT');
       await page.waitForSelector('.modal-card', { timeout: 4000 });
-      await page.locator('.modal-card select').first().selectOption('radius');
-      await page.locator('.modal-card input[placeholder*="100"]').fill('H');
-      await page.locator('.modal-card button', { hasText: /Apply & Solve/i }).first().click();
+      await page.locator('[data-testid=\"constraint-kind-radius\"]').click();
+      await page.locator('[data-testid="constraint-value-input"]').fill('H');
+      await page.locator('[data-testid="constraint-primary-btn"]').click();
       await page.waitForFunction(() => !document.querySelector('.modal-card'), null, { timeout: 4000 });
       doc = await getActiveDoc(page);
       const solvedCir = doc.entities.find((e) => e.type === 'circle');

@@ -106,6 +106,9 @@ interface DialogsProps {
   onStartPlaceBlock?: (name: string, scaleX: number, scaleY: number, rotDeg: number) => void;
   onStartPlaceSymbol?: (block: BlockDefinition, displayName: string, scale: number, rotDeg: number) => void;
   onStartConstrainPick?: (spec: InteractiveConstraintPickSpec, preselectedIds?: readonly string[]) => void;
+  /** Parametric panels: constraint selected on canvas, and selecting one from a list. */
+  selectedConstraintId?: string | null;
+  onFocusConstraint?: (constraintId: string) => void;
   onStartBlockPick?: (draft?: BlockCreateDraft) => void;
   blockCreateDraft?: BlockCreateDraft | null;
   onOpenSymbolLibrary?: () => void;
@@ -234,13 +237,15 @@ export const Dialogs: React.FC<DialogsProps> = (props) => {
 
   if (!dialog || dialog === 'v4Studio' || dialog === 'v5Studio' || dialog === 'nesting') return null;
 
+  // Parametric panels stay docked & non-modal so the drawing (and its live re-solve) stays visible and clickable.
+  const docked = dialog === 'parameters' || dialog === 'constraints';
   return (
-    <div className="modal-backdrop" onMouseDown={onClose}>
+    <div className={`modal-backdrop${docked ? ' modal-docked-host' : ''}`} onMouseDown={docked ? undefined : onClose}>
       <div
         ref={cardRef}
-        className={`modal-card${dialog === 'help' ? ' modal-help' : ''}${dialog === 'feedback' ? ' modal-feedback' : ''}${dialog === 'palettes' ? ' modal-palettes' : ''}`}
+        className={`modal-card${dialog === 'help' ? ' modal-help' : ''}${dialog === 'feedback' ? ' modal-feedback' : ''}${dialog === 'palettes' ? ' modal-palettes' : ''}${docked ? ' modal-docked' : ''}`}
         role="dialog"
-        aria-modal="true"
+        aria-modal={docked ? 'false' : 'true'}
         tabIndex={-1}
         onMouseDown={(e) => e.stopPropagation()}
       >
@@ -439,6 +444,9 @@ export const Dialogs: React.FC<DialogsProps> = (props) => {
             onEnterBedit={props.onEnterBedit}
             onStartPlaceSymbol={props.onStartPlaceSymbol}
             onStartConstrainPick={props.onStartConstrainPick}
+            selectedConstraintId={props.selectedConstraintId ?? null}
+            onFocusConstraint={props.onFocusConstraint}
+            uiLang={props.uiLang ?? 'en'}
             onOpenSymbolLibrary={props.onOpenSymbolLibrary}
             onOpenStandardParts={props.onOpenStandardParts}
             onOpenCreateBlock={props.onOpenCreateBlock}

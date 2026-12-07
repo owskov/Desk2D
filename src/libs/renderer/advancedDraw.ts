@@ -1088,7 +1088,12 @@ export interface ConstraintBadgeHit {
   w: number;
   h: number;
   anchorWorld: Point2D;
+  /** Set on the "+N" pill that stands in for N further badges at a crowded anchor (clicking it selects the first). */
+  overflowCount?: number;
 }
+
+/** At most this many badges are drawn side by side at one anchor; the rest collapse into a "+N" pill. */
+export const MAX_BADGES_PER_ANCHOR = 4;
 
 export interface DrawConstraintBadgesOptions {
   hoveredConstraintId?: string | null;
@@ -1197,10 +1202,20 @@ export function layoutConstraintBadges(
   const height = 14;
   const estimateW = measureWidth ?? ((txt: string) => txt.length * 6.2);
 
+  const perKey = new Map<string, number>();
+  const overflow = new Map<string, { first: ParametricConstraint; count: number; anchor: Point2D; sy: number }>();
   const place = (c: ParametricConstraint, anchor: Point2D, text: string, dimensional: boolean) => {
     const s = toScreen(anchor);
     if (!isFinitePoint(s)) return;
     const key = `${Math.round(s.x / 8)}:${Math.round(s.y / 8)}`;
+    const shown = perKey.get(key) ?? 0;
+    if (shown >= MAX_BADGES_PER_ANCHOR) {
+      const o = overflow.get(key);
+      if (o) o.count++;
+      else overflow.set(key, { first: c, count: 1, anchor, sy: s.y });
+      return;
+    }
+    perKey.set(key, shown + 1);
     const w = Math.max(height, estimateW(text) + height * 0.7);
     const x = rowEnd.get(key) ?? s.x + 8;
     rowEnd.set(key, x + w + 3);
@@ -1246,6 +1261,26 @@ export function layoutConstraintBadges(
       for (const a of anchors) place(c, a, text, false);
     }
   }
+  for (const [key, o] of overflow) {
+    const text = `+${o.count}`;
+    const w = Math.max(height, estimateW(text) + height * 0.7);
+    const x = rowEnd.get(key) ?? 0;
+    rowEnd.set(key, x + w + 3);
+    const cy = o.sy - 13;
+    hits.push({
+      constraint: o.first,
+      text,
+      dimensional: false,
+      cx: x + w / 2,
+      cy,
+      x,
+      y: cy - height / 2,
+      w,
+      h: height,
+      anchorWorld: o.anchor,
+      overflowCount: o.count,
+    });
+  }
   return hits;
 }
 
@@ -1270,6 +1305,16 @@ export function drawConstraintBadges(
     const isConflict = Boolean(options?.conflictIds?.has(h.constraint.id));
     const isActive =
       options?.selectedConstraintId === h.constraint.id || options?.hoveredConstraintId === h.constraint.id;
+    if (h.overflowCount) {
+      drawPill(ctx, h.text, h.cx, h.cy, {
+        font,
+        height: h.h,
+        fill: 'rgba(51, 65, 85, 0.92)',
+        stroke: isActive ? '#facc15' : '#94a3b8',
+        text: '#e2e8f0',
+      });
+      continue;
+    }
     drawPill(ctx, h.text, h.cx, h.cy, {
       font,
       height: h.h,

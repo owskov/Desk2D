@@ -6,6 +6,7 @@ import {
   extractConstraintComponent,
   hasCollapsedConstrainedEntity,
   hasCollapsedEntityGeometry,
+  isPointFix,
   resolveCoincidentPointIndices,
   solveConstraints,
   type SolveOptions,
@@ -210,6 +211,18 @@ export function evalConstraintEquations(
   const def0 = defaultPointIndex(e0);
   const def1 = defaultPointIndex(e1);
   switch (c.kind) {
+    case 'fix': {
+      // Point-level Fix: each pinned point stays at its anchor (whole-entity fixes are removed from the variables).
+      const at = c.anchorPoints;
+      if (!c.pointIndices?.length || !at || at.length !== c.pointIndices.length) return null;
+      const out: number[] = [];
+      for (let k = 0; k < c.pointIndices.length; k++) {
+        const p = readPtFromVars(id0, c.pointIndices[k], layout, vars, entityMap);
+        if (!p) return null;
+        out.push(p.x - at[k].x, p.y - at[k].y);
+      }
+      return out;
+    }
     case 'horizontal': {
       const p = id1 ? readPtFromVars(id0, i0 ?? def0, layout, vars, entityMap) : readEdgeFromVars(id0, i0, i1, layout, vars, entityMap)?.p;
       const q = id1 ? readPtFromVars(id1, i1 ?? def1, layout, vars, entityMap) : readEdgeFromVars(id0, i0, i1, layout, vars, entityMap)?.q;
@@ -508,7 +521,7 @@ function analyzeJacobianRedundancy(
 
   const activeConstraints: ParametricConstraint[] = [];
   for (const c of constraints) {
-    if (c.kind === 'fix' || redundantSet.has(c.id) || conflictSet.has(c.id)) continue;
+    if ((c.kind === 'fix' && !isPointFix(c)) || redundantSet.has(c.id) || conflictSet.has(c.id)) continue;
     const freeParticipants = c.entityIds.filter((id) => parent.has(id));
     if (freeParticipants.length === 0) continue;
     activeConstraints.push(c);
@@ -2384,7 +2397,7 @@ export function filterIndependentConstraints(
   if (candidates.length === 0) return [];
   const entityMap = new Map(doc.entities.map((e) => [e.id, e]));
   const fixed = new Set<string>();
-  for (const c of base) if (c.kind === 'fix') for (const id of c.entityIds) fixed.add(id);
+  for (const c of base) if (c.kind === 'fix' && !isPointFix(c)) for (const id of c.entityIds) fixed.add(id);
   for (const e of doc.entities) if (isEntityLocked(e, doc)) fixed.add(e.id);
   const { values } = resolveParameters(doc.parameters ?? []);
   const evalTarget = (c: ParametricConstraint): number | undefined => {
@@ -2417,7 +2430,7 @@ export function filterIndependentConstraints(
       if (a !== b) parent.set(a, b);
     }
   };
-  const activeBase = base.filter((c) => c.kind !== 'fix');
+  const activeBase = base.filter((c) => c.kind !== 'fix' || isPointFix(c));
   for (const c of candidates) link(c);
   // Base constraints may chain further entities into a candidate component
   let grew = true;

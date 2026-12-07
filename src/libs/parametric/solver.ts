@@ -764,13 +764,37 @@ function symmetry(a: CadEntity, b: CadEntity, axis: Edge, put: Put): number {
   return error;
 }
 
+/** A `fix` that pins only some points (GCFIX clicked near an end) instead of the whole entity. */
+export function isPointFix(c: ParametricConstraint): boolean {
+  return c.kind === 'fix' && !!c.pointIndices?.length && c.anchorPoints?.length === c.pointIndices.length;
+}
+
 function compile(c: ParametricConstraint, entities: Map<string, CadEntity>, fixed: Set<string>,
   values: Record<string, number>, priority?: ReadonlySet<string>): Rule {
   const ids = c.entityIds;
   if (!ids.length || ids.some(id => !entities.has(id))) return invalid;
   const first = entities.get(ids[0])!;
   const second = entities.get(ids[1]);
-  if (c.kind === 'fix') return () => 0;
+  if (c.kind === 'fix') {
+    if (!isPointFix(c)) return () => 0;
+    const pins = c.pointIndices!;
+    const at = c.anchorPoints!;
+    return (write) => {
+      const cur = entities.get(ids[0])!;
+      const put = fixed.has(cur.id) ? measure : write;
+      let next = cur;
+      let error = 0;
+      for (let k = 0; k < pins.length; k++) {
+        const p = point(next, pins[k]);
+        if (!p) return Infinity;
+        const d = dist(p, at[k]);
+        if (d > error) error = d;
+        if (d > 0 && put !== measure) next = withPoint(next, pins[k], { x: at[k].x, y: at[k].y });
+      }
+      if (next !== cur) put(next);
+      return error;
+    };
+  }
   let selected = c.pointIndices ?? [];
   if (second && (c.kind === 'coincident' || c.kind === 'smooth')) {
     selected = closestIndices(first, second, selected, c.kind === 'coincident');
@@ -1300,7 +1324,7 @@ export function remapConstraintsAfterReverse(
 export function solveConstraints(doc: CadDocument, maxIter = 160, tol = 1e-6, options?: SolveOptions): SolveResult {
   const { resolved, values } = resolveParameters(doc.parameters ?? []);
   const constraints = doc.constraints ?? [];
-  const fixed = new Set(constraints.filter(c => c.kind === 'fix').flatMap(c => c.entityIds));
+  const fixed = new Set(constraints.filter(c => c.kind === 'fix' && !isPointFix(c)).flatMap(c => c.entityIds));
   for (const e of doc.entities) {
     if (isEntityLocked(e, doc)) fixed.add(e.id);
   }

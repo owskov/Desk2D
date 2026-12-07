@@ -376,34 +376,12 @@ export const StatusBar: React.FC<StatusBarProps> = React.memo(({
                     type="button"
                     className="st-pop-opt"
                     onClick={() => {
-                      onRunCommand('AUTOCONSTRAINT');
-                      setShowConstrMenu(false);
-                    }}
-                  >
-                    Auto-Constrain Selection/All
-                  </button>
-                  <button
-                    type="button"
-                    className="st-pop-opt"
-                    onClick={() => {
                       onRunCommand('PARAMETERS');
                       setShowConstrMenu(false);
                     }}
                   >
-                    Parameters &amp; Solver...
+                    Parameters &amp; constraints…
                   </button>
-                  {constraintCount > 0 && (
-                    <button
-                      type="button"
-                      className="st-pop-opt"
-                      onClick={() => {
-                        onRunCommand('DELCONSTRAINT');
-                        setShowConstrMenu(false);
-                      }}
-                    >
-                      Clear Constraints
-                    </button>
-                  )}
                 </div>
               )}
             </div>

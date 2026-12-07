@@ -718,6 +718,7 @@ export function isObjectPickStep(state: ActiveCommandState | null): boolean {
     case 'NCOPY':
     case 'SYMOFFSET':
     case 'RESTORECORNER':
+    case 'DELCONSTRAINT':
     case 'WALLOPENING':
     case 'WIRECONNECT':
       return true;

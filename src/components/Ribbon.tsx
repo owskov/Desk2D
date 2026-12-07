@@ -12,6 +12,7 @@ import {
   RibbonTabId,
 } from '@core/index';
 import { CadIcon } from './CadIcons';
+import { constraintKindHelp, constraintKindName } from '@parametric/parametricText';
 import { ActiveDialog } from './Dialogs';
 import {
   notifyRibbonToolActivated,
@@ -122,7 +123,9 @@ const ToolBtn: React.FC<{
   title?: string;
   hintCmd?: string | null;
   suppressHintOnClick?: boolean;
-}> = React.memo(({ cmd, label, icon, large, onClick, title, hintCmd, suppressHintOnClick }) => {
+  /** Plain-language explanation shown in the tooltip before the command hint. */
+  desc?: string;
+}> = React.memo(({ cmd, label, icon, large, onClick, title, hintCmd, suppressHintOnClick, desc }) => {
   const { activeCommand, uiLang, customAliases, lispCommands, onRunCommand } = useContext(RibbonToolContext);
   const learningEnabled = useCommandLearningEnabled();
   const effectiveHintCmd = hintCmd === undefined ? cmd : hintCmd;
@@ -135,7 +138,7 @@ const ToolBtn: React.FC<{
         ? 'cli-hint-match'
         : '';
   const computedTitle = formatRibbonButtonTitle(
-    label,
+    desc ? `${label}: ${desc}` : label,
     effectiveHintCmd,
     uiLang,
     customAliases,
@@ -767,20 +770,31 @@ export const Ribbon: React.FC<RibbonProps> = React.memo((props) => {
           </>
         )}
 
-        {activeTab === 'parametric' && feat('parametric_constraints') && (
+        {activeTab === 'parametric' && feat('parametric_constraints') && (() => {
+          // Owner review 2026-12: plain names + explanatory tooltips, one place per action, Danish when the app is Danish.
+          const da = props.uiLang === 'da';
+          const L = (en: string, dk: string) => (da ? dk : en);
+          const nGeom = doc.constraints?.filter((c) => c.category === 'geometric').length ?? 0;
+          const nDim = doc.constraints?.filter((c) => c.category === 'dimensional').length ?? 0;
+          const kn = (kind: Parameters<typeof constraintKindName>[0]) => constraintKindName(kind, props.uiLang);
+          const kh = (kind: Parameters<typeof constraintKindName>[0]) => constraintKindHelp(kind, props.uiLang);
+          return (
           <>
             <div className="ribbon-group">
               <div className="ribbon-group-body">
                 <RibbonHintButton
                   hintCmd="CONSTRAINTINFER"
-                  hintLabel="Live Constraints"
+                  hintLabel={L(
+                    'Live constraints: add Horizontal/Vertical/Coincident rules automatically while you draw',
+                    'Live-bindinger: tilføj Vandret/Lodret/Sammenfaldende automatisk mens du tegner',
+                  )}
                   suppressHintOnClick={Boolean(doc.settings.inferConstraints)}
                   data-testid="ribbon-live-constr"
                   className={`cad-tool-btn large ${doc.settings.inferConstraints ? 'active' : ''}`}
                   onClick={() => onRunCommand('CONSTRAINTINFER')}
                 >
                   <CadIcon name="JOIN" size={20} />
-                  <span>{doc.settings.inferConstraints ? 'Live: ON' : 'Live Constr'}</span>
+                  <span>{doc.settings.inferConstraints ? L('Live: ON', 'Live: TIL') : L('Live Constr', 'Live-bind')}</span>
                 </RibbonHintButton>
                 <div className="ribbon-col">
                   <button
@@ -789,9 +803,13 @@ export const Ribbon: React.FC<RibbonProps> = React.memo((props) => {
                     onClick={() =>
                       props.onUpdateSettings?.({ autoDimConstraints: doc.settings.autoDimConstraints === false })
                     }
-                    title="Auto-attach driving dimensions when typing exact length/radius"
+                    aria-pressed={doc.settings.autoDimConstraints !== false}
+                    title={L(
+                      'Auto-Dim (on/off): when you type an exact length or radius while drawing, keep it as a dimension. Different from Auto Constrain, which adds shape rules to existing geometry.',
+                      'Auto-mål (til/fra): når du taster en præcis længde eller radius mens du tegner, gemmes den som et mål. Forskelligt fra Auto-bind, som tilføjer formregler til eksisterende geometri.',
+                    )}
                   >
-                    <span>Auto-Dim</span>
+                    <span>{L('Auto-Dim', 'Auto-mål')}</span>
                   </button>
                   <button
                     type="button"
@@ -799,68 +817,125 @@ export const Ribbon: React.FC<RibbonProps> = React.memo((props) => {
                     onClick={() =>
                       props.onUpdateSettings?.({ showConstraints: doc.settings.showConstraints === false })
                     }
-                    title="Show or hide constraint badges and DOF colors on canvas"
+                    aria-pressed={doc.settings.showConstraints !== false}
+                    title={L(
+                      'Show/hide constraint symbols and colours (blue = free, green = fully defined, red = over-defined). Click a symbol to select it; Delete removes it.',
+                      'Vis/skjul bindingssymboler og farver (blå = fri, grøn = fuldt bestemt, rød = overbestemt). Klik på et symbol for at markere det; Delete fjerner det.',
+                    )}
                   >
-                    <span>Badges</span>
+                    <span>{L('Badges', 'Symboler')}</span>
                   </button>
-                  <ToolBtn cmd="DOFCHECK" label="DOF Check" icon="UNITS" />
+                  <ToolBtn
+                    cmd="DOFCHECK"
+                    label={L('DOF Check', 'Tjek frihed')}
+                    icon="UNITS"
+                    desc={L(
+                      'Lists which objects can still move (under-defined) or have too many rules (over-defined) and selects them',
+                      'Viser hvilke objekter der stadig kan flytte sig (underbestemt) eller har for mange regler (overbestemt), og markerer dem',
+                    )}
+                  />
                 </div>
               </div>
-              <div className="ribbon-group-title">Dynamic Mode</div>
+              <div className="ribbon-group-title">{L('Dynamic Mode', 'Dynamisk')}</div>
             </div>
             <div className="ribbon-group">
               <div className="ribbon-group-body">
                 <div className="ribbon-col">
-                  <ToolBtn cmd="GCCOINCIDENT" label="● Coinc" icon="POINT" />
-                  <ToolBtn cmd="GCHORIZONTAL" label="H Horiz" icon="LINE" />
-                  <ToolBtn cmd="GCVERTICAL" label="V Vert" icon="LINE" />
+                  <ToolBtn cmd="GCCOINCIDENT" label={kn('coincident')} icon="POINT" desc={kh('coincident')} />
+                  <ToolBtn cmd="GCHORIZONTAL" label={kn('horizontal')} icon="LINE" desc={kh('horizontal')} />
+                  <ToolBtn cmd="GCVERTICAL" label={kn('vertical')} icon="LINE" desc={kh('vertical')} />
                 </div>
                 <div className="ribbon-col">
-                  <ToolBtn cmd="GCPERPENDICULAR" label="⊥ Perp" icon="FILLET" />
-                  <ToolBtn cmd="GCPARALLEL" label="∥ Par" icon="OFFSET" />
-                  <ToolBtn cmd="GCTANGENT" label="T Tan" icon="CIRCLE" />
+                  <ToolBtn cmd="GCPERPENDICULAR" label={kn('perpendicular')} icon="FILLET" desc={kh('perpendicular')} />
+                  <ToolBtn cmd="GCPARALLEL" label={kn('parallel')} icon="OFFSET" desc={kh('parallel')} />
+                  <ToolBtn cmd="GCTANGENT" label={kn('tangent')} icon="CIRCLE" desc={kh('tangent')} />
                 </div>
                 <div className="ribbon-col">
-                  <ToolBtn cmd="GCCONCENTRIC" label="◎ Conc" icon="CIRCLE" />
-                  <ToolBtn cmd="GCEQUAL" label="= Equal" icon="JOIN" />
-                  <ToolBtn cmd="GCFIX" label="🔒 Fix" icon="LAYER" />
+                  <ToolBtn cmd="GCCONCENTRIC" label={kn('concentric')} icon="CIRCLE" desc={kh('concentric')} />
+                  <ToolBtn cmd="GCEQUAL" label={kn('equal')} icon="JOIN" desc={kh('equal')} />
+                  <ToolBtn cmd="GCFIX" label={kn('fix')} icon="LAYER" desc={kh('fix')} />
                 </div>
                 <div className="ribbon-col">
-                  <ToolBtn cmd="GCCOLLINEAR" label="╱ Collin" icon="LINE" />
-                  <ToolBtn cmd="GCSYMMETRIC" label="⋈ Symm" icon="MIRROR" />
-                  <ToolBtn cmd="GCSMOOTH" label="≈ Smooth" icon="SPLINE" />
+                  <ToolBtn cmd="GCCOLLINEAR" label={kn('collinear')} icon="LINE" desc={kh('collinear')} />
+                  <ToolBtn cmd="GCSYMMETRIC" label={kn('symmetric')} icon="MIRROR" desc={kh('symmetric')} />
+                  <ToolBtn cmd="GCSMOOTH" label={kn('smooth')} icon="SPLINE" desc={kh('smooth')} />
                 </div>
               </div>
-              <div className="ribbon-group-title">Geometric ({doc.constraints?.filter((c) => c.category === 'geometric').length ?? 0})</div>
+              <div className="ribbon-group-title">{L('Shape rules', 'Formregler')} ({nGeom})</div>
             </div>
             <div className="ribbon-group">
               <div className="ribbon-group-body">
                 <div className="ribbon-col">
-                  <ToolBtn cmd="DCDISTANCE" label="d Dist" icon="DIMLINEAR" />
-                  <ToolBtn cmd="DCHORIZ" label="dx Horiz" icon="DIMLINEAR" />
-                  <ToolBtn cmd="DCVERT" label="dy Vert" icon="DIMLINEAR" />
+                  <ToolBtn cmd="DCDISTANCE" label={kn('distance')} icon="DIMLINEAR" desc={kh('distance')} />
+                  <ToolBtn cmd="DCHORIZ" label={kn('horizontalDist')} icon="DIMLINEAR" desc={kh('horizontalDist')} />
+                  <ToolBtn cmd="DCVERT" label={kn('verticalDist')} icon="DIMLINEAR" desc={kh('verticalDist')} />
                 </div>
                 <div className="ribbon-col">
-                  <ToolBtn cmd="DCRADIUS" label="R Radius" icon="DIMRADIUS" />
-                  <ToolBtn cmd="DCDIAMETER" label="Ø Diam" icon="DIMDIAMETER" />
-                  <ToolBtn cmd="DCANGLE" label="∠ Angle" icon="DIMANGULAR" />
+                  <ToolBtn cmd="DCRADIUS" label={kn('radius')} icon="DIMRADIUS" desc={kh('radius')} />
+                  <ToolBtn cmd="DCDIAMETER" label={kn('diameter')} icon="DIMDIAMETER" desc={kh('diameter')} />
+                  <ToolBtn cmd="DCANGLE" label={kn('angle')} icon="DIMANGULAR" desc={kh('angle')} />
                 </div>
               </div>
-              <div className="ribbon-group-title">Dimensional ({doc.constraints?.filter((c) => c.category === 'dimensional').length ?? 0})</div>
+              <div className="ribbon-group-title">{L('Dimensions', 'Mål')} ({nDim})</div>
             </div>
             <div className="ribbon-group">
               <div className="ribbon-group-body">
-                <ToolBtn cmd="AUTOCONSTRAINT" label="Auto Constrain" icon="JOIN" large />
-                <ToolBtn cmd="PARAMETERS" label="Parameters" icon="UNITS" large onClick={() => props.onOpenDialog('parameters')} />
+                <ToolBtn
+                  cmd="AUTOCONSTRAINT"
+                  label={L('Auto Constrain', 'Auto-bind')}
+                  icon="JOIN"
+                  large
+                  desc={L(
+                    'Adds the shape rules the selected geometry already follows (corners, horizontal, parallel …) without duplicates. Not the same as Auto-Dim.',
+                    'Tilføjer de formregler den valgte geometri allerede følger (hjørner, vandret, parallel …) uden dubletter. Ikke det samme som Auto-mål.',
+                  )}
+                />
+                <ToolBtn
+                  cmd="PARAMETERS"
+                  label={L('Parameters', 'Parametre')}
+                  icon="UNITS"
+                  large
+                  onClick={() => props.onOpenDialog('parameters')}
+                  desc={L(
+                    'Variables (e.g. width = 120) and the list of all constraints; the drawing updates while the panel is open',
+                    'Variabler (fx bredde = 120) og listen over alle bindinger; tegningen opdateres mens panelet er åbent',
+                  )}
+                />
                 <div className="ribbon-col">
-                  <ToolBtn cmd="GEOMCONSTRAINT" label="Builder..." icon="FILLET" onClick={() => props.onOpenDialog('constraints')} />
-                  <ToolBtn cmd="DELCONSTRAINT" label="Delete" icon="ERASE" />
+                  <ToolBtn
+                    cmd="GEOMCONSTRAINT"
+                    label={L('Geom Constraint', 'Formregel…')}
+                    icon="FILLET"
+                    onClick={() => props.onOpenDialog('constraints')}
+                    desc={L('Choose a shape rule from a list with explanations', 'Vælg en formregel fra en liste med forklaringer')}
+                  />
+                  <ToolBtn
+                    cmd="DIMCONSTRAINT"
+                    label={L('Dim Constraint', 'Mål…')}
+                    icon="DIMLINEAR"
+                    desc={L(
+                      'Add a dimension: a number, a variable (width) or a formula (width/2)',
+                      'Tilføj et mål: et tal, en variabel (bredde) eller en formel (bredde/2)',
+                    )}
+                  />
+                  <ToolBtn
+                    cmd="DELCONSTRAINT"
+                    label={L('Delete Constr', 'Slet bindinger')}
+                    icon="ERASE"
+                    desc={L(
+                      'Removes the constraints on the objects you pick (asks before deleting all). Tip: click one symbol and press Delete.',
+                      'Fjerner bindingerne på de objekter du vælger (spørger før alle slettes). Tip: klik på ét symbol og tryk Delete.',
+                    )}
+                  />
                 </div>
               </div>
-              <div className="ribbon-group-title">Manage ({doc.constraints?.length ?? 0} · {doc.parameters?.length ?? 0} var)</div>
+              <div className="ribbon-group-title">
+                {L('Manage', 'Styr')} ({doc.constraints?.length ?? 0} · {doc.parameters?.length ?? 0} {L('var', 'var')})
+              </div>
             </div>
           </>
-        )}
+          );
+        })()}
 
         {activeTab === 'view' && (
           <>

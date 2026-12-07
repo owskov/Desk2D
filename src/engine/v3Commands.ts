@@ -66,6 +66,7 @@ import {
   anchorsForConstraints,
   autoConstrainEntities,
   explainConstraintFailure,
+  constraintKindName,
   describeConstraint,
   paramLang,
   planMinimalAutoConstraints,
@@ -567,11 +568,65 @@ function applyAutoConstraintsFast(
   };
 }
 
+/**
+ * "Close the corner nicely": when two free LINES get a coincident constraint at their end points, first extend/trim
+ * both to the intersection of their infinite lines (like FILLET radius 0) so neither line is skewed.
+ * Falls back to the solver's default (2nd end point moves) when the lines are parallel or the corner is far away.
+ */
+function closeCornerForCoincident(doc: CadDocument, c: ParametricConstraint): CadDocument {
+  if (c.kind !== 'coincident' || c.entityIds.length !== 2) return doc;
+  const a = doc.entities.find((e) => e.id === c.entityIds[0]);
+  const b = doc.entities.find((e) => e.id === c.entityIds[1]);
+  if (!a || !b || a.type !== 'line' || b.type !== 'line' || a.id === b.id) return doc;
+  if (isEntityLocked(a, doc) || isEntityLocked(b, doc)) return doc;
+  if ((doc.constraints ?? []).some((x) => x.entityIds.includes(a.id) || x.entityIds.includes(b.id))) return doc;
+  const endsA = [a.p1, a.p2];
+  const endsB = [b.p1, b.p2];
+  let ia = c.pointIndices?.[0];
+  let ib = c.pointIndices?.[1];
+  if (ia === undefined || ib === undefined || ia > 1 || ib > 1) {
+    let best = Infinity;
+    for (let i = 0; i < 2; i++) {
+      for (let j = 0; j < 2; j++) {
+        const d = Math.hypot(endsA[i].x - endsB[j].x, endsA[i].y - endsB[j].y);
+        if (d < best) {
+          best = d;
+          ia = i;
+          ib = j;
+        }
+      }
+    }
+  }
+  if (ia === undefined || ib === undefined) return doc;
+  const dax = a.p2.x - a.p1.x, day = a.p2.y - a.p1.y;
+  const dbx = b.p2.x - b.p1.x, dby = b.p2.y - b.p1.y;
+  const den = dax * dby - day * dbx;
+  const la = Math.hypot(dax, day), lb = Math.hypot(dbx, dby);
+  if (la < 1e-12 || lb < 1e-12 || Math.abs(den) < 1e-6 * la * lb) return doc; // (nearly) parallel
+  const t = ((b.p1.x - a.p1.x) * dby - (b.p1.y - a.p1.y) * dbx) / den;
+  const x = { x: a.p1.x + t * dax, y: a.p1.y + t * day };
+  const fixedA = endsA[1 - ia], fixedB = endsB[1 - ib];
+  // Only when the corner is plausibly "the" corner: the moved ends stay on their own side and lines keep a length.
+  const newLa = Math.hypot(x.x - fixedA.x, x.y - fixedA.y);
+  const newLb = Math.hypot(x.x - fixedB.x, x.y - fixedB.y);
+  const moveA = Math.hypot(x.x - endsA[ia].x, x.y - endsA[ia].y);
+  const moveB = Math.hypot(x.x - endsB[ib].x, x.y - endsB[ib].y);
+  if (newLa < 1e-9 * la || newLb < 1e-9 * lb || moveA > la || moveB > lb) return doc;
+  const sameDirA = (x.x - fixedA.x) * (endsA[ia].x - fixedA.x) + (x.y - fixedA.y) * (endsA[ia].y - fixedA.y) > 0;
+  const sameDirB = (x.x - fixedB.x) * (endsB[ib].x - fixedB.x) + (x.y - fixedB.y) * (endsB[ib].y - fixedB.y) > 0;
+  if (!sameDirA || !sameDirB) return doc;
+  const movedA: CadEntity = ia === 0 ? { ...a, p1: x } : { ...a, p2: x };
+  const movedB: CadEntity = ib === 0 ? { ...b, p1: x } : { ...b, p2: x };
+  return { ...doc, entities: doc.entities.map((e) => (e.id === a.id ? movedA : e.id === b.id ? movedB : e)) };
+}
+
 function applyDirectConstraintPatch(
-  doc: CadDocument,
+  originalDoc: CadDocument,
   constraintsToAdd: ParametricConstraint[],
 ): { doc: CadDocument; warning?: string; rolledBack: boolean; redundant?: boolean; removableIds?: string[] } {
   const newIds = new Set(constraintsToAdd.map((c) => c.id));
+  let doc = originalDoc;
+  for (const c of constraintsToAdd) doc = closeCornerForCoincident(doc, c);
   const withCon: CadDocument = {
     ...doc,
     constraints: [...(doc.constraints ?? []), ...constraintsToAdd],
@@ -580,7 +635,7 @@ function applyDirectConstraintPatch(
   const dof = analyzeParametricDof(withCon);
   const nonRedundant = constraintsToAdd.filter((c) => !dof.redundantConstraintIds.includes(c.id));
   if (nonRedundant.length === 0 && newIds.size > 0) {
-    return { doc, warning: paramMsg('redundantSkip'), rolledBack: true, redundant: true };
+    return { doc: originalDoc, warning: paramMsg('redundantSkip'), rolledBack: true, redundant: true };
   }
   const cleanDoc: CadDocument =
     nonRedundant.length === constraintsToAdd.length
@@ -595,9 +650,31 @@ function applyDirectConstraintPatch(
   );
   if (solved.rolledBack) {
     const why = explainConstraintFailure(cleanDoc, nonRedundant.map((c) => c.id));
-    return { doc, warning: why.message, rolledBack: true, removableIds: why.removableIds };
+    return { doc: originalDoc, warning: why.message, rolledBack: true, removableIds: why.removableIds };
   }
   return { doc: solved.doc, rolledBack: false };
+}
+
+function delConstraintPickState(total: number, entityIds: string[] = []): ActiveCommandState {
+  const da = paramLang() === 'da';
+  return {
+    name: 'DELCONSTRAINT',
+    step: 0,
+    mode: 'PICK',
+    prompt:
+      entityIds.length > 0
+        ? da
+          ? `DELCONSTRAINT: ${entityIds.length} objekt(er) valgt — klik flere, eller Enter for at fjerne deres bindinger:`
+          : `DELCONSTRAINT: ${entityIds.length} object(s) picked — click more, or Enter to remove their constraints:`
+        : paramMsg('delPrompt', { n: total }),
+    options: [
+      ...(entityIds.length > 0 ? [{ label: da ? 'Fjern bindinger' : 'Remove constraints', keyword: 'DONE' }] : []),
+      { label: da ? `Alle ${total}…` : `All ${total}…`, keyword: 'ALL' },
+      { label: da ? 'Fortryd' : 'Cancel', keyword: 'CANCEL' },
+    ],
+    points: [],
+    entityIds,
+  };
 }
 
 /**
@@ -629,14 +706,49 @@ function conflictResolveState(
   };
 }
 
+/** End/vertex points a point-level Fix can pin (index → position). */
+function fixablePoints(e: CadEntity): Array<{ index: number; p: Point2D }> {
+  switch (e.type) {
+    case 'line':
+      return [{ index: 0, p: e.p1 }, { index: 1, p: e.p2 }];
+    case 'arc':
+      return [
+        { index: 0, p: { x: e.center.x + e.radius * Math.cos(e.startAngle), y: e.center.y + e.radius * Math.sin(e.startAngle) } },
+        { index: 1, p: { x: e.center.x + e.radius * Math.cos(e.endAngle), y: e.center.y + e.radius * Math.sin(e.endAngle) } },
+      ];
+    case 'polyline':
+      return e.vertices.map((v, index) => ({ index, p: { x: v.x, y: v.y } }));
+    default:
+      return [];
+  }
+}
+
 function buildGeomConstraintForSingle(
   kind: GeometricConstraintKind,
   e: CadEntity,
   clickPt?: Point2D,
+  /** GCFIX: a click within this distance of an end/vertex locks only that point. */
+  pointFixTol?: number,
 ): ParametricConstraint {
   let pointIndices: number[] | undefined;
+  let anchorPoints: Array<{ x: number; y: number }> | undefined;
   if ((kind === 'horizontal' || kind === 'vertical') && e.type === 'polyline' && clickPt) {
     pointIndices = closestPolylineEdgeIndices(e, clickPt);
+  }
+  if (kind === 'fix' && clickPt && pointFixTol !== undefined && pointFixTol > 0) {
+    let best: { index: number; p: Point2D } | null = null;
+    let bestD = pointFixTol;
+    for (const cand of fixablePoints(e)) {
+      const d = Math.hypot(cand.p.x - clickPt.x, cand.p.y - clickPt.y);
+      if (d <= bestD) {
+        bestD = d;
+        best = cand;
+      }
+    }
+    if (best) {
+      pointIndices = [best.index];
+      anchorPoints = [{ x: best.p.x, y: best.p.y }];
+    }
   }
   return {
     id: createId('con'),
@@ -644,6 +756,7 @@ function buildGeomConstraintForSingle(
     kind,
     entityIds: [e.id],
     ...(pointIndices ? { pointIndices } : {}),
+    ...(anchorPoints ? { anchorPoints } : {}),
   };
 }
 
@@ -807,9 +920,11 @@ export function tryStartV3Command(
         step: 0,
         mode: 'PICK',
         prompt:
-          gcSpec.arity === 1
-            ? `${cmd}: Click object to constrain ${gcSpec.label} (Esc/Enter to finish):`
-            : `${cmd}: Select first object for ${gcSpec.label} constraint:`,
+          gcSpec.kind === 'fix'
+            ? paramMsg('gcFixClick', { cmd })
+            : gcSpec.arity === 1
+            ? paramMsg('gcClickOne', { cmd, label: constraintKindName(gcSpec.kind) })
+            : paramMsg('gcFirst', { cmd, label: constraintKindName(gcSpec.kind) }),
         options: [],
         points: [],
         entityIds: [],
@@ -837,8 +952,8 @@ export function tryStartV3Command(
             entityIds: orderedSel.map((e) => e.id),
             numbers: [measured],
             points: [],
-            prompt: `${cmd} (${dcSpec.label}): Enter value or formula <${measured.toFixed(prec)}> (Enter to lock):`,
-            options: [{ label: `Lock ${measured.toFixed(prec)}`, keyword: String(Number(measured.toFixed(prec))) }],
+            prompt: paramMsg('dcValue', { cmd, label: constraintKindName(dcSpec.kind), val: measured.toFixed(prec) }),
+            options: [{ label: paramMsg('lockChip', { val: measured.toFixed(prec) }), keyword: String(Number(measured.toFixed(prec))) }],
           },
         };
       }
@@ -849,8 +964,8 @@ export function tryStartV3Command(
         step: 0,
         mode: 'PICK',
         prompt: dcSpec.allowTwo
-          ? `${cmd}: Click first object for ${dcSpec.label} constraint:`
-          : `${cmd}: Click circle or arc for ${dcSpec.label} constraint:`,
+          ? paramMsg('dcFirst', { cmd, label: constraintKindName(dcSpec.kind) })
+          : paramMsg('dcCircle', { cmd, label: constraintKindName(dcSpec.kind) }),
         options: [],
         points: [],
         entityIds: [],
@@ -1123,13 +1238,22 @@ export function tryStartV3Command(
       };
     }
     case 'DELCONSTRAINT': {
-      const ids = selectedIds.size > 0 ? [...selectedIds] : undefined;
-      return {
-        nextState: null,
-        docPatch: (d) => deleteConstraintsForEntities(d, ids),
-        pushUndo: true,
-        logs: [ids ? `DELCONSTRAINT: Removed constraints on ${ids.length} object(s).` : 'DELCONSTRAINT: Cleared all constraints in drawing.'],
-      };
+      const total = doc.constraints?.length ?? 0;
+      if (total === 0) return { nextState: null, logs: [paramMsg('delNothing')] };
+      if (selectedIds.size > 0) {
+        const ids = [...selectedIds];
+        const removed = deleteConstraintsForEntities(doc, ids);
+        const n = total - (removed.constraints?.length ?? 0);
+        if (n === 0) return { nextState: null, logs: [paramMsg('delNone')] };
+        return {
+          nextState: null,
+          docPatch: (d) => deleteConstraintsForEntities(d, ids),
+          pushUndo: true,
+          logs: [paramMsg('delSome', { n, m: ids.length })],
+        };
+      }
+      // Verb-first: never wipe everything silently — ask for objects, or an explicit ALL + confirmation.
+      return { nextState: delConstraintPickState(total) };
     }
     case 'REVERSE': {
       if (selectedIds.size === 0) return { nextState: null, logs: ['REVERSE: Select line(s), arc(s), polyline(s), or spline(s) first.'] };
@@ -1629,6 +1753,22 @@ export function tryHandleV3CommandPoint(
   pickTol: number,
 ): CommandActionResult | null {
   switch (state.name) {
+    case 'DELCONSTRAINT': {
+      if (state.step !== 0) return { nextState: state };
+      const constrained = new Set((doc.constraints ?? []).flatMap((c) => c.entityIds));
+      const hit = pickBestEntity(doc, pt, pickTol, (e) => constrained.has(e.id));
+      if (!hit) {
+        return {
+          nextState: state,
+          logs: [paramLang() === 'da' ? 'DELCONSTRAINT: Klik på et objekt med bindinger.' : 'DELCONSTRAINT: Click an object that has constraints.'],
+        };
+      }
+      const cur = new Set(state.entityIds ?? []);
+      if (cur.has(hit.id)) cur.delete(hit.id);
+      else cur.add(hit.id);
+      const ids = [...cur];
+      return { nextState: delConstraintPickState(doc.constraints?.length ?? 0, ids), selection: new Set(ids) };
+    }
     case 'GRADIENT': {
       const loops = detectEnclosedLoops(doc, pt);
       if (!loops) return { nextState: state, logs: ['GRADIENT: No closed boundary found at that point.'] };
@@ -1905,7 +2045,7 @@ export function tryHandleV3CommandPoint(
           };
         }
         if (gcSpec.arity === 1) {
-          const c = buildGeomConstraintForSingle(gcSpec.kind, hit, pt);
+          const c = buildGeomConstraintForSingle(gcSpec.kind, hit, pt, pickTol * 1.5);
           const res = applyDirectConstraintPatch(doc, [c]);
           if (res.rolledBack) {
             return { nextState: state, logs: [`${state.name}: ${res.warning ?? 'Constraint conflict — skipped.'}`] };
@@ -1926,7 +2066,7 @@ export function tryHandleV3CommandPoint(
               step: 1,
               entityIds: ids,
               clickPoints: clicks,
-              prompt: `${state.name}: Select second object for ${gcSpec.label} constraint:`,
+              prompt: paramMsg('gcSecond', { cmd: state.name, label: constraintKindName(gcSpec.kind) }),
             },
           };
         }
@@ -1953,7 +2093,7 @@ export function tryHandleV3CommandPoint(
         if (res.rolledBack) {
           const resolve = conflictResolveState(state.name, doc, [c], res.removableIds);
           return {
-            nextState: resolve ?? { ...state, step: 0, entityIds: [], clickPoints: [], prompt: `${state.name}: Select first object for ${gcSpec.label} constraint:` },
+            nextState: resolve ?? { ...state, step: 0, entityIds: [], clickPoints: [], prompt: paramMsg('gcFirst', { cmd: state.name, label: constraintKindName(gcSpec.kind) }) },
             logs: [`${state.name}: ${res.warning ?? 'Constraint conflict — skipped.'}`],
           };
         }
@@ -1964,7 +2104,7 @@ export function tryHandleV3CommandPoint(
             entityIds: [],
             clickPoints: [],
             options: [],
-            prompt: `${state.name}: Select first object for next ${gcSpec.label} (Esc/Enter to finish):`,
+            prompt: paramMsg('gcNext', { cmd: state.name, label: constraintKindName(gcSpec.kind) }),
           },
           docPatch: (d) => applyDirectConstraintPatch(d, [c]).doc,
           pushUndo: true,
@@ -2011,8 +2151,8 @@ export function tryHandleV3CommandPoint(
                 entityIds: [hit.id],
                 clickPoints: clicks1,
                 numbers: [val],
-                prompt: `${state.name} (${dcSpec.label}): Enter value or formula <${val.toFixed(prec)}> (Enter to lock):`,
-                options: [{ label: `Lock ${val.toFixed(prec)}`, keyword: String(Number(val.toFixed(prec))) }],
+                prompt: paramMsg('dcValue', { cmd: state.name, label: constraintKindName(dcSpec.kind), val: val.toFixed(prec) }),
+                options: [{ label: paramMsg('lockChip', { val: val.toFixed(prec) }), keyword: String(Number(val.toFixed(prec))) }],
               },
             };
           }
@@ -2025,8 +2165,8 @@ export function tryHandleV3CommandPoint(
                 entityIds: [hit.id],
                 clickPoints: clicks1,
                 numbers: [measured1],
-                prompt: `${state.name} (${dcSpec.label}): Enter value/formula <${measured1.toFixed(prec)}> or click second object:`,
-                options: [{ label: `Lock ${measured1.toFixed(prec)}`, keyword: String(Number(measured1.toFixed(prec))) }],
+                prompt: paramMsg('dcValueOrSecond', { cmd: state.name, label: constraintKindName(dcSpec.kind), val: measured1.toFixed(prec) }),
+                options: [{ label: paramMsg('lockChip', { val: measured1.toFixed(prec) }), keyword: String(Number(measured1.toFixed(prec))) }],
               },
             };
           }
@@ -2037,7 +2177,7 @@ export function tryHandleV3CommandPoint(
               mode: 'PICK',
               entityIds: [hit.id],
               clickPoints: clicks1,
-              prompt: `${state.name}: Click second object for ${dcSpec.label} constraint:`,
+              prompt: paramMsg('dcSecond', { cmd: state.name, label: constraintKindName(dcSpec.kind) }),
             },
           };
         }
@@ -2058,8 +2198,8 @@ export function tryHandleV3CommandPoint(
               entityIds: [e1.id, hit.id],
               clickPoints: clicks2,
               numbers: [measured2],
-              prompt: `${state.name} (${dcSpec.label}): Enter value or formula <${measured2.toFixed(prec)}> (Enter to lock):`,
-              options: [{ label: `Lock ${measured2.toFixed(prec)}`, keyword: String(Number(measured2.toFixed(prec))) }],
+              prompt: paramMsg('dcValue', { cmd: state.name, label: constraintKindName(dcSpec.kind), val: measured2.toFixed(prec) }),
+              options: [{ label: paramMsg('lockChip', { val: measured2.toFixed(prec) }), keyword: String(Number(measured2.toFixed(prec))) }],
             },
           };
         }
@@ -2078,6 +2218,49 @@ export function tryHandleV3CommandInput(
 ): CommandActionResult | null {
   const kw = rawInput.trim().toUpperCase();
   switch (state.name) {
+    case 'DELCONSTRAINT': {
+      const total = doc.constraints?.length ?? 0;
+      const da = paramLang() === 'da';
+      if (state.step === 1) {
+        if (kw === 'YES' || kw === 'JA' || kw === 'Y' || kw === 'J') {
+          return {
+            nextState: null,
+            docPatch: (d) => deleteConstraintsForEntities(d),
+            pushUndo: true,
+            logs: [paramMsg('delAllDone', { n: total })],
+          };
+        }
+        return { nextState: null, logs: [paramMsg('delCancelled')] };
+      }
+      if (kw === 'ALL' || kw === 'ALLE' || kw === 'A') {
+        return {
+          nextState: {
+            ...state,
+            step: 1,
+            mode: 'CONFIRM',
+            prompt: paramMsg('delAllConfirmPrompt', { n: total }),
+            options: [
+              { label: da ? `Ja, slet alle ${total}` : `Yes, delete all ${total}`, keyword: 'YES' },
+              { label: da ? 'Fortryd' : 'Cancel', keyword: 'CANCEL' },
+            ],
+          },
+        };
+      }
+      const picked = state.entityIds ?? [];
+      if ((kw === '' || kw === 'DONE') && picked.length > 0) {
+        const removed = deleteConstraintsForEntities(doc, picked);
+        const n = total - (removed.constraints?.length ?? 0);
+        if (n === 0) return { nextState: null, logs: [paramMsg('delNone')] };
+        return {
+          nextState: null,
+          docPatch: (d) => deleteConstraintsForEntities(d, picked),
+          pushUndo: true,
+          selection: new Set<string>(),
+          logs: [paramMsg('delSome', { n, m: picked.length })],
+        };
+      }
+      return { nextState: null, logs: [paramMsg('delCancelled')] };
+    }
     case 'CONSTRAINT_RESOLVE': {
       let pending: { cmd: string; removeId: string; constraints: ParametricConstraint[] } | null = null;
       try {

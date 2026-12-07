@@ -849,6 +849,11 @@ export interface ParametricConstraint {
   entityIds: string[];
   /** Optional endpoint indices (0=p1/start, 1=p2/end, 2=center) */
   pointIndices?: number[];
+  /**
+   * Point-level Fix: world positions the points in `pointIndices` are locked to (same order). Without it a `fix`
+   * locks the whole entity (legacy behaviour, also for indexed fixes from older drawings).
+   */
+  anchorPoints?: Array<{ x: number; y: number }>;
   /** For dimensional constraints */
   parameterName?: string;
   expression?: string;

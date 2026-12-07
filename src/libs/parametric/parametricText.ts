@@ -65,7 +65,7 @@ export const CONSTRAINT_KIND_HELP: Record<AppLanguage, Record<Kind, string>> = {
     equal: 'Makes two lines equally long or two circles equally big.',
     symmetric: 'Mirrors two objects about a centre line (3rd pick, or Enter for the midpoint).',
     smooth: 'Joins a line and an arc/spline without a kink.',
-    fix: 'Locks an object (or one point) where it is, so the solver never moves it.',
+    fix: 'Locks an object where it is, so the solver never moves it. With GCFIX, click near an end to lock only that point.',
     distance: 'Locks a length or the distance between two points.',
     horizontalDist: 'Locks the horizontal (X) distance, e.g. edge to hole centre.',
     verticalDist: 'Locks the vertical (Y) distance.',
@@ -85,7 +85,7 @@ export const CONSTRAINT_KIND_HELP: Record<AppLanguage, Record<Kind, string>> = {
     equal: 'Gør to streger lige lange eller to cirkler lige store.',
     symmetric: 'Spejler to objekter om en midterlinje (3. klik, eller Enter for midten).',
     smooth: 'Samler en streg og en bue/spline uden knæk.',
-    fix: 'Låser et objekt (eller ét punkt), så solveren aldrig flytter det.',
+    fix: 'Låser et objekt, så solveren aldrig flytter det. Med GCFIX: klik nær et endepunkt for kun at låse det punkt.',
     distance: 'Låser en længde eller afstanden mellem to punkter.',
     horizontalDist: 'Låser den vandrette (X) afstand, fx kant til hulcentrum.',
     verticalDist: 'Låser den lodrette (Y) afstand.',
@@ -122,6 +122,20 @@ const MESSAGES: Record<AppLanguage, Record<string, string>> = {
     dofUnder: 'Can still move: {list}.',
     dofOver: 'Over-defined / in conflict: {list}.',
     dofMarked: 'Marked on the canvas: {what}.',
+    dofWhatOver: 'the over-defined objects (red)',
+    dofWhatUnder: 'the objects that can still move (light blue)',
+    dcValue: '{cmd} ({label}): type a number, a variable (e.g. width) or a formula (width/2) <{val}> — Enter keeps it:',
+    dcValueOrSecond: '{cmd} ({label}): type a number, a variable (e.g. width) or a formula <{val}>, or click a second object:',
+    dcSecond: '{cmd}: click the second object for {label}:',
+    gcFirst: '{cmd}: select the first object for {label}:',
+    gcSecond: '{cmd}: select the second object for {label}:',
+    gcNext: '{cmd}: select the first object for the next {label} (Esc/Enter to finish):',
+    lockChip: 'Keep {val}',
+    gcClickOne: '{cmd}: click an object to make it {label} (Esc/Enter to finish):',
+    dcFirst: '{cmd}: click the first object for {label}:',
+    dcCircle: '{cmd}: click a circle or arc for {label}:',
+    gcFixClick: '{cmd}: click near an end to lock only that point, or elsewhere on an object to lock all of it (Esc/Enter to finish):',
+    dofLegend: 'Colours: green = fully defined · light blue = can still move · red = over-defined.',
   },
   da: {
     autoNone: 'Ingen nye bindinger nødvendige — markeringen er allerede beskrevet (eller intet flugter præcist).',
@@ -149,6 +163,20 @@ const MESSAGES: Record<AppLanguage, Record<string, string>> = {
     dofUnder: 'Kan stadig flytte sig: {list}.',
     dofOver: 'Overbestemt / i konflikt: {list}.',
     dofMarked: 'Markeret på tegningen: {what}.',
+    dofWhatOver: 'de overbestemte objekter (røde)',
+    dofWhatUnder: 'de objekter, der stadig kan flytte sig (lyseblå)',
+    dcValue: '{cmd} ({label}): skriv et tal, en variabel (fx bredde) eller en formel (bredde/2) <{val}> — Enter beholder den:',
+    dcValueOrSecond: '{cmd} ({label}): skriv et tal, en variabel (fx bredde) eller en formel <{val}>, eller klik på et objekt mere:',
+    dcSecond: '{cmd}: klik på det andet objekt til {label}:',
+    gcFirst: '{cmd}: vælg det første objekt til {label}:',
+    gcSecond: '{cmd}: vælg det andet objekt til {label}:',
+    gcNext: '{cmd}: vælg det første objekt til næste {label} (Esc/Enter afslutter):',
+    lockChip: 'Behold {val}',
+    gcClickOne: '{cmd}: klik på et objekt for at gøre det {label} (Esc/Enter afslutter):',
+    dcFirst: '{cmd}: klik på det første objekt til {label}:',
+    dcCircle: '{cmd}: klik på en cirkel eller bue til {label}:',
+    gcFixClick: '{cmd}: klik nær et endepunkt for kun at låse det punkt, eller et andet sted på objektet for at låse det hele (Esc/Enter afslutter):',
+    dofLegend: 'Farver: grøn = helt bestemt · lyseblå = kan stadig flytte sig · rød = overbestemt.',
   },
 };
 
@@ -204,7 +232,9 @@ export function describeConstraint(c: ParametricConstraint, doc: CadDocument, la
   const l = paramLang(lang);
   const byId = new Map(doc.entities.map((e) => [e.id, e]));
   const objects = [...new Set(c.entityIds)].map((id) => describeEntity(byId.get(id), l, doc.settings.precision)).join(' + ');
-  return `${constraintKindName(c.kind, l)}${constraintValueText(c, doc)} · ${objects}`;
+  const pointNote =
+    c.kind === 'fix' && c.anchorPoints?.length ? (l === 'da' ? ' (kun ét punkt)' : ' (one point only)') : '';
+  return `${constraintKindName(c.kind, l)}${pointNote}${constraintValueText(c, doc)} · ${objects}`;
 }
 
 /** " = 150" or " = bredde (150)" for dimensional constraints, "" otherwise. */

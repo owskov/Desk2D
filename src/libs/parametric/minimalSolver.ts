@@ -8,7 +8,7 @@ import {
   readEdgeFromVars,
   type VarLayout,
 } from './dofAnalyzer';
-import { solveConstraints } from './solver';
+import { isPointFix, solveConstraints } from './solver';
 
 /**
  * Minimal-change parametric solve (damped Gauss-Newton, weighted minimum-norm steps).
@@ -183,12 +183,12 @@ export function solveMinimalChange(
   if (constraints.length === 0) return { doc, iterations: 0 };
   for (const c of constraints) {
     if (!SUPPORTED_KINDS.has(c.kind)) return null;
-    // Point-level fixes are handled by the classic solver only.
-    if (c.kind === 'fix' && (c.pointIndices?.length ?? 0) > 0) return null;
+    // Legacy indexed fixes (no anchor positions) are handled by the classic solver only.
+    if (c.kind === 'fix' && (c.pointIndices?.length ?? 0) > 0 && !isPointFix(c)) return null;
   }
   const entityMap = new Map(doc.entities.map((e) => [e.id, e]));
   const fixed = new Set<string>();
-  for (const c of constraints) if (c.kind === 'fix') for (const id of c.entityIds) fixed.add(id);
+  for (const c of constraints) if (c.kind === 'fix' && !isPointFix(c)) for (const id of c.entityIds) fixed.add(id);
   for (const e of doc.entities) if (isEntityLocked(e, doc)) fixed.add(e.id);
 
   const participating = new Set<string>();
@@ -208,7 +208,7 @@ export function solveMinimalChange(
   const { values } = resolveParameters(doc.parameters ?? []);
   const rows: Row[] = [];
   for (const c of constraints) {
-    if (c.kind === 'fix') continue;
+    if (c.kind === 'fix' && !isPointFix(c)) continue;
     const target = constraintTarget(c, values);
     if (c.category === 'dimensional' && (target === undefined || !Number.isFinite(target))) return null;
     if (!c.entityIds.some((id) => layout.entityOffsets.has(id))) continue;

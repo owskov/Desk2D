@@ -321,6 +321,7 @@ export const RIBBON_COMMAND_LOCATIONS: Readonly<Record<string, readonly RibbonCo
   AUTOCONSTRAINT: [{ location: 'parametric', feature: 'parametric_constraints' }],
   PARAMETERS: [{ location: 'parametric', feature: 'parametric_constraints' }],
   GEOMCONSTRAINT: [{ location: 'parametric', feature: 'parametric_constraints' }],
+  DIMCONSTRAINT: [{ location: 'parametric', feature: 'parametric_constraints' }],
   DELCONSTRAINT: [{ location: 'parametric', feature: 'parametric_constraints' }],
 
   // View

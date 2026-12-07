@@ -174,6 +174,7 @@ import {
   resolveGeometryEditRollback,
   resolveParameters,
   solveConstraintsSafe,
+  anchorsForConstraints,
   syncAssociativeDimensions,
   syncAssociativeHatches,
 } from '@parametric/index';
@@ -842,6 +843,9 @@ export const App: React.FC = () => {
   const pdfAttachInputRef = useRef<HTMLInputElement>(null);
   const svgImportInputRef = useRef<HTMLInputElement>(null);
   const [uiLang, setUiLang] = useState<AppLanguage>(() => readAppLanguage());
+  // Parametric: constraint selected on the canvas, and requests to select one from the Parameters list
+  const [canvasSelectedConstraintId, setCanvasSelectedConstraintId] = useState<string | null>(null);
+  const [constraintFocusRequest, setConstraintFocusRequest] = useState<{ id: string; nonce: number } | null>(null);
   const redlinesInputRef = useRef<HTMLInputElement>(null);
   const xrefInputRef = useRef<HTMLInputElement>(null);
   const reloadXrefTargetIdRef = useRef<string | null>(null);
@@ -4300,7 +4304,11 @@ export const App: React.FC = () => {
         ...doc,
         constraints: (doc.constraints ?? []).map((c) => (c.id === constraintId ? { ...c, ...patch } : c)),
       };
-      const preSolved = solveConstraintsSafe(preTrial, { scopeEntityIds: new Set(existing.entityIds) });
+      const patchedAnchor = anchorsForConstraints([{ ...existing, ...patch }]);
+      const preSolved = solveConstraintsSafe(preTrial, {
+        scopeEntityIds: new Set(existing.entityIds),
+        minimalChange: patchedAnchor,
+      });
       if (preSolved.rolledBack) {
         appendLogs([`CONSTRAINT: ${preSolved.warning ?? 'Constraint value conflicts with existing constraints — kept previous value.'}`]);
         return false;
@@ -4315,7 +4323,9 @@ export const App: React.FC = () => {
           const trial = { ...d, constraints: nextConstraints };
           const solved = solveConstraintsSafe(
             trial,
-            targetCon ? { scopeEntityIds: new Set(targetCon.entityIds) } : undefined,
+            targetCon
+              ? { scopeEntityIds: new Set(targetCon.entityIds), minimalChange: anchorsForConstraints([{ ...targetCon, ...patch }]) }
+              : undefined,
           );
           if (solved.rolledBack) {
             warningMsg = solved.warning ?? 'Constraint value invalid or conflicting — kept previous value.';
@@ -6197,6 +6207,9 @@ export const App: React.FC = () => {
           }}
           onUpdateConstraint={handleUpdateConstraint}
           onDeleteConstraint={handleDeleteConstraint}
+          constraintFocusRequest={constraintFocusRequest}
+          onSelectedConstraintChange={setCanvasSelectedConstraintId}
+          uiLang={uiLang}
           onQuickApplyConstraint={handleQuickApplyConstraint}
           onCursorMove={handleCursorMove}
           onZoomExtents={handleZoomExtents}
@@ -6604,6 +6617,8 @@ export const App: React.FC = () => {
           appendLogs([`PLACEBLOCK: Click on canvas to place "${name}" (R90 to rotate +90°, Esc to finish).`]);
         }}
         onStartPlaceSymbol={handleStartPlaceSymbol}
+        selectedConstraintId={canvasSelectedConstraintId}
+        onFocusConstraint={(id: string) => setConstraintFocusRequest({ id, nonce: Date.now() })}
         onStartConstrainPick={(spec: InteractiveConstraintPickSpec, preselectedIds?: readonly string[]) => {
           if (doc.activeSpace !== 'model') {
             appendLogs(['CONSTRAINT: Switch to Model Space before applying 2D constraints.']);
