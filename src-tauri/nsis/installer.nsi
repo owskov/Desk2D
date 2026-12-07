@@ -2,9 +2,11 @@
 ; Derived from Tauri v2.13.0 tauri-bundler installer.nsi
 ; Copyright (c) 2017 - Present Tauri Apps Contributors -- MIT License (full notice in src-tauri/nsis/LICENSE-TAURI-MIT.txt)
 ; Desk2D customizations:
-;   1. Desk2DPageReinstall skips PageReinstall/PageLeaveReinstall during in-app /UPDATE runs so msiexec is unreachable.
-;   2. Under /UPDATE, skips CheckIfAppIsRunning (no RmForceShutdown), extracts to desk2d.exe.new with AllowSkipFiles off, and atomically swaps via ReplaceFileW.
-;   3. Cleans up updater backup/staging files (.preupdate, .new, .desk2d-update.lock) on uninstall.
+;   1. Desk2DPageReinstall skips PageReinstall/PageLeaveReinstall during in-app /UPDATE runs so msiexec is unreachable,
+;      and desk2d-reinstall.nsh serializes post-uninstall cleanup of uninstall.exe under the directory lock.
+;   2. Under /UPDATE, skips CheckIfAppIsRunning (no RmForceShutdown), extracts to desk2d.exe.new with AllowSkipFiles off,
+;      revalidates the Rust-verified /DESK2D_TARGET directory, and atomically swaps via ReplaceFileW.
+;   3. Cleans up updater backup/staging files (.preupdate, .new, .desk2d-update.lock) under lock on uninstall.
 Target {{installer_target}}
 Unicode {{unicode}}
 ManifestDPIAware true
@@ -134,7 +136,7 @@ Var VersionCompareResult
 !include "console.nsh"
 !include "context.nsh"
 !include "dpi.nsh"
-!include "process.nsh"
+!include "${TAURIDIR}\nsis\desk2d-process.nsh"
 !include "shell.nsh"
 
 ; Functions built on top of the macros above
@@ -248,7 +250,7 @@ VIAddVersionKey "ProductVersion" "${VERSION}"
 
 ; 4. Custom page to ask user if he wants to reinstall/uninstall
 ;    only if a previous installation was detected
-!include "pages\reinstall.nsh"
+!include "${TAURIDIR}\nsis\desk2d-reinstall.nsh"
 Function Desk2DPageReinstall
   ; During in-app /UPDATE upgrades, never enter PageReinstall/PageLeaveReinstall
   ; (which could invoke msiexec if a WiX MSI entry appeared concurrently).
@@ -432,18 +434,20 @@ Section Install
     ClearErrors
     File "/oname=${MAINBINARYNAME}.exe.new" "${MAINBINARYSRCPATH}"
     AllowSkipFiles on
-    IfErrors 0 +2
+    IfErrors 0 +3
+      Call Desk2DRollbackAndReleaseLock
       Abort "Failed to extract ${MAINBINARYNAME}.exe"
     !insertmacro Desk2DAtomicSwapMainBinary
   ${Else}
-    !insertmacro CheckIfAppIsRunning "$INSTDIR\${MAINBINARYNAME}.exe" "${PRODUCTNAME}"
+    !insertmacro CheckIfAppIsRunning "$INSTDIR\${MAINBINARYNAME}.exe" "${PRODUCTNAME}" Desk2DRollbackAndReleaseLock
 
     ; Copy main executable (non-skippable so Ignore can never leave Desk2D without a valid binary)
     AllowSkipFiles off
     ClearErrors
     File "${MAINBINARYSRCPATH}"
     AllowSkipFiles on
-    IfErrors 0 +2
+    IfErrors 0 +3
+      Call Desk2DRollbackAndReleaseLock
       Abort "Failed to extract ${MAINBINARYNAME}.exe"
   ${EndIf}
 
@@ -596,7 +600,7 @@ Section Uninstall
     !insertmacro NSIS_HOOK_PREUNINSTALL
   !endif
 
-  !insertmacro CheckIfAppIsRunning "$INSTDIR\${MAINBINARYNAME}.exe" "${PRODUCTNAME}"
+  !insertmacro CheckIfAppIsRunning "$INSTDIR\${MAINBINARYNAME}.exe" "${PRODUCTNAME}" un.Desk2DReleaseUninstLock
 
   ; Delete the app directory and its content from disk
   ; Copy main executable

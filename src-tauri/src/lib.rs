@@ -419,11 +419,36 @@ where
 {
     for arg in args {
         let lower = arg.as_ref().to_ascii_lowercase();
-        if lower.contains("/currentuser") || lower.contains("/allusers") || lower.contains("/d=") {
+        if lower.contains("/currentuser")
+            || lower.contains("/allusers")
+            || lower.contains("/d=")
+            || lower.contains("/desk2d_target=")
+        {
             return true;
         }
     }
     false
+}
+
+#[cfg(any(windows, test))]
+fn clean_win_dir_preserve_case(raw: &str) -> Option<String> {
+    let trimmed = raw
+        .trim()
+        .trim_matches('"')
+        .trim_end_matches(['\\', '/']);
+    let cleaned = if let Some(rest) = trimmed.strip_prefix("\\\\?\\UNC\\") {
+        format!("\\\\{rest}")
+    } else {
+        trimmed.trim_start_matches("\\\\?\\").to_string()
+    };
+    if cleaned.is_empty()
+        || cleaned.contains('"')
+        || cleaned.contains('\r')
+        || cleaned.contains('\n')
+    {
+        return None;
+    }
+    Some(cleaned)
 }
 
 #[cfg(any(windows, test))]
@@ -952,42 +977,38 @@ mod win_assoc {
             .ok()
             .map(|p| p.to_string_lossy().into_owned())
             .unwrap_or_else(|| trimmed.to_string());
-        resolved
-            .trim()
-            .trim_matches('"')
-            .trim_start_matches("\\\\?\\")
-            .trim_end_matches(['\\', '/'])
+        super::clean_win_dir_preserve_case(&resolved)
+            .unwrap_or_default()
             .to_lowercase()
     }
 
-    /// Detects whether Tauri's passive NSIS MultiUser installer (`MULTIUSER_EXECUTIONLEVEL Highest`)
-    /// would target a different install scope or directory than the currently running `desk2d.exe`
-    /// (e.g., a standard non-admin user running a per-machine `Program Files` install, or diverged
-    /// `MANUPRODUCTKEY` vs `Uninstall\Desk2D\InstallLocation`). Uses `TokenElevationType` so UAC
-    /// split-token administrators (`TokenElevationTypeLimited`) running a `Program Files` install
-    /// are accurately recognized as elevating to `AllUsers`.
-    pub fn has_nsis_scope_mismatch() -> bool {
+    /// Resolves and returns the exact verified Windows installation directory (case-preserved,
+    /// quote/separator-cleaned) when Tauri's passive NSIS MultiUser installer
+    /// (`MULTIUSER_EXECUTIONLEVEL Highest`) is guaranteed to target the currently running
+    /// `desk2d.exe` installation. Returns `None` on any scope mismatch, missing/divergent
+    /// registry entry, forwarded scope override argument, or unsafe path character.
+    pub fn resolve_verified_nsis_target_dir() -> Option<String> {
         const DESK2D_UNINST_KEY: &str = "Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\Desk2D";
         const DESK2D_MANU_KEY: &str = "Software\\desk2d\\Desk2D";
 
         // Tauri's passive updater forwards process launch args after /ARGS, and NSIS MultiUser.nsh
         // scans the entire $CMDLINE (including quoted paths) for /CurrentUser or /AllUsers (and NSIS
-        // honors /D=). Fail closed if any forwarded arg could override the verified scope/target.
+        // honors /D=, while our hook validates /DESK2D_TARGET=). Fail closed if any forwarded arg
+        // could override or spoof the verified scope/target.
         let forwarded_args: Vec<String> = std::env::args_os()
             .skip(1)
             .map(|a| a.to_string_lossy().into_owned())
             .collect();
         if super::has_forwarded_nsis_scope_override_arg(&forwarded_args) {
-            return true;
+            return None;
         }
 
-        let exe_dir = match std::env::current_exe()
+        let exe_dir = std::env::current_exe()
             .ok()
             .and_then(|p| p.parent().map(|d| d.to_string_lossy().into_owned()))
-        {
-            Some(d) if !d.is_empty() => canonicalize_win_dir(&d),
-            _ => return true,
-        };
+            .filter(|d| !d.is_empty())
+            .map(|d| canonicalize_win_dir(&d))
+            .filter(|d| !d.is_empty())?;
 
         let elevation = query_token_elevation_capability();
         let sam64 = KEY_READ | KEY_WOW64_64KEY;
@@ -1008,8 +1029,9 @@ mod win_assoc {
         .map(|v| !v.trim().is_empty())
         .unwrap_or(false);
 
-        let hklm_manu = reg_read_string_with_sam(HKEY_LOCAL_MACHINE, DESK2D_MANU_KEY, None, sam64)
-            .map(|s| canonicalize_win_dir(&s));
+        let hklm_manu_raw = reg_read_string_with_sam(HKEY_LOCAL_MACHINE, DESK2D_MANU_KEY, None, sam64);
+        let hkcu_manu_raw = reg_read_string_with_sam(HKEY_CURRENT_USER, DESK2D_MANU_KEY, None, sam64);
+        let hklm_manu = hklm_manu_raw.as_deref().map(canonicalize_win_dir);
         let hklm_uninst = reg_read_string_with_sam(
             HKEY_LOCAL_MACHINE,
             DESK2D_UNINST_KEY,
@@ -1017,8 +1039,7 @@ mod win_assoc {
             sam64,
         )
         .map(|s| canonicalize_win_dir(&s));
-        let hkcu_manu = reg_read_string_with_sam(HKEY_CURRENT_USER, DESK2D_MANU_KEY, None, sam64)
-            .map(|s| canonicalize_win_dir(&s));
+        let hkcu_manu = hkcu_manu_raw.as_deref().map(canonicalize_win_dir);
         let hkcu_uninst = reg_read_string_with_sam(
             HKEY_CURRENT_USER,
             DESK2D_UNINST_KEY,
@@ -1027,7 +1048,7 @@ mod win_assoc {
         )
         .map(|s| canonicalize_win_dir(&s));
 
-        !super::evaluate_nsis_scope_match(
+        if !super::evaluate_nsis_scope_match(
             elevation,
             hklm_has_current_user_flag,
             hkcu_has_current_user_flag,
@@ -1036,7 +1057,25 @@ mod win_assoc {
             hklm_uninst.as_deref(),
             hkcu_manu.as_deref(),
             hkcu_uninst.as_deref(),
-        )
+        ) {
+            return None;
+        }
+
+        let switches_to_current_user = !hklm_has_current_user_flag && hkcu_has_current_user_flag;
+        let target_is_all_users =
+            elevation == super::WinTokenElevation::AdminCapable && !switches_to_current_user;
+        let selected_raw = if target_is_all_users {
+            hklm_manu_raw.as_deref()?
+        } else {
+            hkcu_manu_raw.as_deref()?
+        };
+        super::clean_win_dir_preserve_case(selected_raw)
+    }
+
+    /// Detects whether Tauri's passive NSIS MultiUser installer (`MULTIUSER_EXECUTIONLEVEL Highest`)
+    /// would target a different install scope or directory than the currently running `desk2d.exe`.
+    pub fn has_nsis_scope_mismatch() -> bool {
+        resolve_verified_nsis_target_dir().is_none()
     }
 
     /// Detects whether a Desk2D WiX/MSI installation is registered under HKLM Uninstall
@@ -1634,9 +1673,30 @@ async fn check_desktop_update(
 
     #[cfg(desktop)]
     {
-        let updater = app
+        #[cfg_attr(not(windows), allow(unused_mut))]
+        let mut updater_builder = app
             .updater_builder()
-            .timeout(Duration::from_secs(20))
+            .timeout(Duration::from_secs(20));
+        #[cfg(windows)]
+        {
+            let Some(verified_target) = win_assoc::resolve_verified_nsis_target_dir() else {
+                return Ok(DesktopUpdateCheckResult {
+                    available: false,
+                    current_version: state.capabilities.current_version.clone(),
+                    running_instance_count: probe.total_count,
+                    same_session_instance_count: probe.same_session_count,
+                    other_session_instance_count: probe.other_session_count,
+                    instance_probe_failed: probe.probe_failed,
+                    other_instances_running: probe.blocks_in_app_install().is_some(),
+                    version: None,
+                    date: None,
+                    body: None,
+                });
+            };
+            updater_builder = updater_builder
+                .installer_arg(format!("/DESK2D_TARGET=\"{verified_target}\""));
+        }
+        let updater = updater_builder
             .build()
             .map_err(|e| format!("Updater is not initialized: {e}"))?;
         let found = updater
@@ -2016,7 +2076,7 @@ pub fn run() {
     if let Ok(exe_path) = std::env::current_exe() {
         if let Some(dir) = exe_path.parent() {
             let lock_file = dir.join(".desk2d-update.lock");
-            if !lock_file.exists() {
+            if matches!(lock_file.try_exists(), Ok(false)) {
                 let stale_staged = dir.join("desk2d.exe.new");
                 if stale_staged.is_file() {
                     let _ = std::fs::remove_file(stale_staged);
@@ -2365,11 +2425,29 @@ mod tests {
             None,
         ));
 
-        // 11. Forwarded launch arguments containing /CurrentUser, /AllUsers, or /D= could override
-        // NSIS MultiUser.nsh scope even inside quoted file paths -> MUST be detected and blocked.
+        // 11. Forwarded launch arguments containing /CurrentUser, /AllUsers, /D=, or /DESK2D_TARGET=
+        // could override or spoof NSIS MultiUser.nsh scope/target even inside quoted file paths -> MUST block.
         assert!(has_forwarded_nsis_scope_override_arg(["C:\\drawings\\/CurrentUser\\plan.dwg"]));
         assert!(has_forwarded_nsis_scope_override_arg(["/AllUsers"]));
         assert!(has_forwarded_nsis_scope_override_arg(["/D=C:\\Other"]));
+        assert!(has_forwarded_nsis_scope_override_arg(["/DESK2D_TARGET=\"C:\\Other\""]));
         assert!(!has_forwarded_nsis_scope_override_arg(["C:\\drawings\\house_plan.dwg"]));
+
+        // 12. Target directory cleaning preserves case, strips outer quotes & trailing separators,
+        // handles \\?\ and \\?\UNC\ prefixes, and rejects embedded quotes/newlines.
+        assert_eq!(
+            clean_win_dir_preserve_case("\"C:\\Program Files\\Desk2D\\\"").as_deref(),
+            Some("C:\\Program Files\\Desk2D")
+        );
+        assert_eq!(
+            clean_win_dir_preserve_case("\\\\?\\C:\\Program Files\\Desk2D\\").as_deref(),
+            Some("C:\\Program Files\\Desk2D")
+        );
+        assert_eq!(
+            clean_win_dir_preserve_case("\\\\?\\UNC\\server\\share\\Desk2D\\").as_deref(),
+            Some("\\\\server\\share\\Desk2D")
+        );
+        assert_eq!(clean_win_dir_preserve_case("C:\\Bad\"Dir\\Desk2D"), None);
+        assert_eq!(clean_win_dir_preserve_case("C:\\Bad\nDir\\Desk2D"), None);
     }
 }
