@@ -1372,7 +1372,11 @@ export const App: React.FC = () => {
             }
             if (nextDoc.entities !== tab.doc.entities) {
               if (nextDoc.entities.some((e) => e.type === 'mline' && (e.openings?.length ?? 0) > 0)) {
-                nextDoc = healSmartWallOpenings(nextDoc).doc;
+                const healed = healSmartWallOpenings(nextDoc);
+                nextDoc = healed.doc;
+                if (healed.blockedCount > 0) {
+                  warningSet.add('A door/window now runs into a wall corner or past a wall end — its opening stays where it was. Move it back along the wall.');
+                }
               }
               if ((nextDoc.wireNets?.length ?? 0) > 0) {
                 const rerouted = rerouteConnectedWires(nextDoc);

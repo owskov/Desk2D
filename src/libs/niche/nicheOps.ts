@@ -288,14 +288,33 @@ export function currentOpeningCenter(ins: InsertEntity, doc: CadDocument): Point
 }
 
 /**
- * FR-042: Align a door/window INSERT to the nearest segment of an MLINE wall and cut an automatic opening.
- * The opening is centred on the door/window itself (jamb to jamb), not on its insertion (hinge) point.
+ * Straight, corner-free part of MLINE segment `seg` along its reference line (offsets from points[seg]):
+ * an opening must stay between these on BOTH faces (never eat a corner or run past a wall end).
+ */
+function mlineClearRange(wall: MLineEntity, outlines: { left: Point2D[]; right: Point2D[] }, seg: number): { from: number; to: number } | null {
+  const a = wall.points[seg];
+  const j = (seg + 1) % wall.points.length;
+  const b = wall.points[j];
+  const { left, right } = outlines;
+  if (!a || !b || !left[seg] || !right[seg] || !left[j] || !right[j]) return null;
+  const len = dist(a, b);
+  if (len < 1e-12) return null;
+  const ux = (b.x - a.x) / len, uy = (b.y - a.y) / len;
+  const along = (p: Point2D) => (p.x - a.x) * ux + (p.y - a.y) * uy;
+  return { from: Math.max(along(left[seg]), along(right[seg])), to: Math.min(along(left[j]), along(right[j])) };
+}
+
+/**
+ * FR-042: Align a door/window INSERT to an MLINE wall segment and cut an automatic opening: the leg the
+ * user clicked (`pickPt`), else the leg nearest the door. The opening is centred on the door/window itself
+ * (jamb to jamb), not on its insertion (hinge) point.
  */
 export function insertSmartWallOpening(
   doc: CadDocument,
   wallId: string,
   insertId: string,
   openingWidth?: number,
+  pickPt?: Point2D,
 ): { doc: CadDocument; aligned: boolean; reason?: string } {
   const wall = doc.entities.find((e): e is MLineEntity => e.id === wallId && e.type === 'mline');
   const ins = doc.entities.find((e): e is InsertEntity => e.id === insertId && e.type === 'insert');
@@ -303,6 +322,7 @@ export function insertSmartWallOpening(
   if (isEntityLocked(ins, doc)) return { doc, aligned: false, reason: 'That door/window is on a locked layer — unlock it first.' };
 
   const probe = currentOpeningCenter(ins, doc);
+  const segProbe = pickPt ?? probe;
   let bestSeg = -1, bestDist = Infinity;
   const segCount = wall.closed ? wall.points.length : wall.points.length - 1;
   const { left, right } = computeMLineOutlines(wall.points, wall.width, wall.justification, wall.closed);
@@ -320,8 +340,8 @@ export function insertSmartWallOpening(
     const dx = b.x - a.x, dy = b.y - a.y;
     const l2 = dx * dx + dy * dy;
     if (l2 < 1e-9) continue;
-    const t = Math.max(0, Math.min(1, ((probe.x - a.x) * dx + (probe.y - a.y) * dy) / l2));
-    const d = Math.hypot(a.x + t * dx - probe.x, a.y + t * dy - probe.y);
+    const t = Math.max(0, Math.min(1, ((segProbe.x - a.x) * dx + (segProbe.y - a.y) * dy) / l2));
+    const d = Math.hypot(a.x + t * dx - segProbe.x, a.y + t * dy - segProbe.y);
     if (d < bestDist) {
       bestDist = d; bestSeg = i;
     }
@@ -340,14 +360,11 @@ export function insertSmartWallOpening(
   const span = computeOpeningSpan(alignedIns, doc, a, b);
   if (!span) return { doc, aligned: false };
   // Both jambs must fit on the straight part of BOTH faces (never eat a corner or run past a wall end)
-  const j = (bestSeg + 1) % wall.points.length;
-  const along = (p: Point2D) => (p.x - a.x) * ux + (p.y - a.y) * uy;
-  const clearFrom = Math.max(along(left[bestSeg]), along(right[bestSeg]));
-  const clearTo = Math.min(along(left[j]), along(right[j]));
+  const clear = mlineClearRange(wall, { left, right }, bestSeg);
   const eps = 1e-6 * Math.max(1, segLen);
   const s1 = span.center - span.width / 2;
   const s2 = span.center + span.width / 2;
-  if (s1 < clearFrom - eps || s2 > clearTo + eps) {
+  if (!clear || s1 < clear.from - eps || s2 > clear.to + eps) {
     return { doc, aligned: false, reason: 'The door/window is wider than the straight wall piece here (corner or wall end) — move it along the wall first.' };
   }
   const opening = {
@@ -377,18 +394,25 @@ export function insertSmartWallOpening(
 /**
  * FR-042: Re-project openings when doors slide along a wall (MOVE / stretch / flip), and heal openings
  * when doors are deleted or detached. Uses wall-width-relative tolerance so every unit works identically.
+ * A door moved/stretched past the straight wall piece (into a corner or past a wall end) keeps its previous
+ * opening (`blockedCount`), so the hole never wraps a corner; moving it back re-projects it again.
  */
-export function healSmartWallOpenings(doc: CadDocument, maxDetachmentMultiplier = 1.5): { doc: CadDocument; healedCount: number; reprojectedCount: number } {
+export function healSmartWallOpenings(
+  doc: CadDocument,
+  maxDetachmentMultiplier = 1.5,
+): { doc: CadDocument; healedCount: number; reprojectedCount: number; blockedCount: number } {
   const insertMap = new Map<string, InsertEntity>();
   for (const e of doc.entities) if (e.type === 'insert') insertMap.set(e.id, e);
   let healedCount = 0;
   let reprojectedCount = 0;
+  let blockedCount = 0;
 
   const entities = doc.entities.map((e) => {
     if (e.type !== 'mline' || !e.openings || e.openings.length === 0) return e;
     const detachTol = Math.max(1e-3, e.width * maxDetachmentMultiplier);
     const nextOpenings: NonNullable<MLineEntity['openings']> = [];
     let changed = false;
+    let outlines: { left: Point2D[]; right: Point2D[] } | null = null;
     for (const op of e.openings) {
       const ins = insertMap.get(op.insertId);
       const a = e.points[op.segmentIndex];
@@ -408,6 +432,14 @@ export function healSmartWallOpenings(doc: CadDocument, maxDetachmentMultiplier 
         continue;
       }
       if (Math.abs(span.center - op.offsetAlong) > 1e-4 || Math.abs(span.width - op.width) > 1e-4) {
+        outlines ??= computeMLineOutlines(e.points, e.width, e.justification, e.closed);
+        const clear = mlineClearRange(e, outlines, op.segmentIndex);
+        const eps = 1e-6 * Math.max(1, segLen);
+        if (clear && (span.center - span.width / 2 < clear.from - eps || span.center + span.width / 2 > clear.to + eps)) {
+          blockedCount++;
+          nextOpenings.push(op);
+          continue;
+        }
         reprojectedCount++;
         changed = true;
         nextOpenings.push({ ...op, offsetAlong: span.center, width: span.width });
@@ -417,8 +449,8 @@ export function healSmartWallOpenings(doc: CadDocument, maxDetachmentMultiplier 
     }
     return changed ? { ...e, openings: nextOpenings } : e;
   });
-  if (healedCount === 0 && reprojectedCount === 0) return { doc, healedCount, reprojectedCount };
-  return { doc: { ...doc, entities }, healedCount, reprojectedCount };
+  if (healedCount === 0 && reprojectedCount === 0) return { doc, healedCount, reprojectedCount, blockedCount };
+  return { doc: { ...doc, entities }, healedCount, reprojectedCount, blockedCount };
 }
 
 interface StraightSeg {
@@ -501,7 +533,8 @@ function lineWallOpenings(doc: CadDocument): LineWallOpening[] {
         const lk = list[k];
         const wx = lk.p2.x - lk.p1.x, wy = lk.p2.y - lk.p1.y;
         const lenK = Math.hypot(wx, wy);
-        if (Math.abs(lenK - lenI) > 1e-6 * Math.max(1, lenI) || Math.abs(vx * wy - vy * wx) > 1e-6 * lenI * lenK) continue;
+        // Both jambs of one cut run square to the picked face (lengths differ when the other face is slightly angled)
+        if (Math.abs(vx * wy - vy * wx) > 1e-6 * lenI * lenK) continue;
         // Partner jamb of the same opening: its ends lie on the same two wall faces, at most ~3 m away
         const q = dist(li.p1, lk.p1) <= dist(li.p1, lk.p2) ? lk.p1 : lk.p2;
         const along = Math.abs((q.x - li.p1.x) * vx + (q.y - li.p1.y) * vy) / Math.max(lenI, 1e-12);
@@ -600,15 +633,16 @@ export function isInsertInLineWallOpening(doc: CadDocument, insertId: string): b
  * The picked face and its parallel partner face (≤ 80 cm away, on the door's side) are broken jamb to
  * jamb and closed with tagged jamb lines; the door is centred in the wall. This is a one-time cut: unlike
  * MLINE walls, the hole does not follow the door when it is moved later.
- * When the door sits on the picked face with parallel lines on both sides, the partner is ambiguous:
- * `ambiguous` is returned and the caller asks for the other face (`partnerHint`).
+ * When the partner is not certain (parallel lines on both sides, several full-length lines, or the door
+ * beside the face) `ambiguous` is returned and the caller asks the user to click the other face
+ * (`partnerPick`: that click and the entity clicked — only that entity is then used).
  */
 export function cutOpeningInLineWall(
   doc: CadDocument,
   wallEntityId: string,
   insertId: string,
   pickPt?: Point2D,
-  partnerHint?: Point2D,
+  partnerPick?: { point: Point2D; entityId: string },
 ): { doc: CadDocument; aligned: boolean; partnerFound: boolean; alreadyOpen?: boolean; ambiguous?: boolean; reason?: string } {
   const wallEnt = doc.entities.find((e) => e.id === wallEntityId && (e.type === 'line' || e.type === 'polyline'));
   const ins = doc.entities.find((e): e is InsertEntity => e.id === insertId && e.type === 'insert');
@@ -635,10 +669,14 @@ export function cutOpeningInLineWall(
 
   // Nearest parallel partner face that overlaps the door position, on the door's side of the picked face
   let partner: StraightSeg | null = null;
+  // partner offset from the picked face at s1 / s2 (a partner that is not perfectly parallel is followed exactly)
+  let partnerT0 = 0, partnerT1 = 1, partnerOff0 = 0, partnerOff1 = 0;
   let partnerOff = 0;
   let partnerFull = false;
+  let fullCount = 0;
   let sidesSeen = 0; // bit 1 = +side candidate, bit 2 = -side candidate
   let hintBest = Infinity;
+  const partnerHint = partnerPick?.point;
   // Half the door/window width (jamb to jamb), to prefer a partner face that runs past the whole opening
   const insEnds = blockWallLineEndpoints(ins, doc);
   const insBlk = doc.blocks[ins.blockName];
@@ -646,6 +684,7 @@ export function cutOpeningInLineWall(
     insEnds && insBlk ? dist(transformLocalBlockPoint(insEnds.l, insBlk, ins, doc), transformLocalBlockPoint(insEnds.r, insBlk, ins, doc)) / 2 : 0;
   for (const e of doc.entities) {
     if (e.type !== 'line' && e.type !== 'polyline') continue;
+    if (partnerPick && e.id !== partnerPick.entityId) continue;
     if (!isEntityVisible(e, doc) || isEntityLocked(e, doc)) continue;
     for (const s of straightSegmentsOf(e)) {
       if (s.entityId === face.entityId && s.index === face.index) continue;
@@ -653,11 +692,13 @@ export function cutOpeningInLineWall(
       if (sl < 1e-9) continue;
       const vx = (s.b.x - s.a.x) / sl, vy = (s.b.y - s.a.y) / sl;
       if (Math.abs(ux * vy - uy * vx) > 0.01) continue;
-      const off = (s.a.x - face.a.x) * nx + (s.a.y - face.a.y) * ny;
-      if (Math.abs(off) < 1e-6 || Math.abs(off) > maxThk) continue;
       const t0 = (s.a.x - face.a.x) * ux + (s.a.y - face.a.y) * uy;
       const t1 = (s.b.x - face.a.x) * ux + (s.b.y - face.a.y) * uy;
       if (sProbe < Math.min(t0, t1) - 1e-6 || sProbe > Math.max(t0, t1) + 1e-6) continue;
+      const o0 = (s.a.x - face.a.x) * nx + (s.a.y - face.a.y) * ny;
+      const o1 = (s.b.x - face.a.x) * nx + (s.b.y - face.a.y) * ny;
+      const off = Math.abs(t1 - t0) > 1e-12 ? o0 + ((o1 - o0) * (sProbe - t0)) / (t1 - t0) : o0;
+      if (Math.abs(off) < 1e-6 || Math.abs(off) > maxThk) continue;
       sidesSeen |= off > 0 ? 1 : 2;
       if (doorSide !== 0 && Math.sign(off) !== doorSide && !partnerHint) continue;
       if (partnerHint) {
@@ -668,23 +709,35 @@ export function cutOpeningInLineWall(
           hintBest = d;
           partner = s;
           partnerOff = off;
+          partnerT0 = t0; partnerT1 = t1; partnerOff0 = o0; partnerOff1 = o1;
         }
         continue;
       }
       // A short sill/trim line between the faces must not mask the real face that spans the whole opening
       const full = Math.min(t0, t1) <= sProbe - halfW + 1e-6 && Math.max(t0, t1) >= sProbe + halfW - 1e-6;
+      if (full) fullCount++;
       if (!partner || (full && !partnerFull) || (full === partnerFull && Math.abs(off) < Math.abs(partnerOff))) {
         partner = s;
         partnerOff = off;
         partnerFull = full;
+        partnerT0 = t0; partnerT1 = t1; partnerOff0 = o0; partnerOff1 = o1;
       }
     }
   }
-  // Door placed a little off the wall, or parallel lines on both sides: never guess — ask for the other face
-  const otherSideOnly = !partner && doorSide !== 0 && sidesSeen !== 0;
-  if (!partnerHint && ((doorSide === 0 && sidesSeen === 3) || otherSideOnly)) {
-    return { doc, aligned: false, partnerFound: false, ambiguous: true, reason: 'There are parallel lines on both sides of this wall line — click the OTHER face of the wall.' };
+  if (partnerPick && !partner) {
+    return { doc, aligned: false, partnerFound: false, ambiguous: true, reason: 'That line is not a parallel wall face within 80 cm along the door — click the OTHER face line of this wall.' };
   }
+  // Never guess the other face: door beside the face with lines only on the far side, lines on both
+  // sides, or several full-length parallel lines (guide/hatch lines) — ask the user to click it
+  if (!partnerPick) {
+    let reason: string | null = null;
+    if (!partner && doorSide !== 0 && sidesSeen !== 0) reason = 'The door/window sits beside this wall line — click the OTHER face of the wall (or move the door onto the wall).';
+    else if (doorSide === 0 && sidesSeen === 3) reason = 'There are parallel lines on both sides of this wall line — click the OTHER face of the wall.';
+    else if (fullCount > 1) reason = 'Several parallel lines could be the other face of this wall — click the OTHER face of the wall.';
+    if (reason) return { doc, aligned: false, partnerFound: false, ambiguous: true, reason };
+  }
+  const partnerOffAt = (s: number) =>
+    Math.abs(partnerT1 - partnerT0) > 1e-12 ? partnerOff0 + ((partnerOff1 - partnerOff0) * (s - partnerT0)) / (partnerT1 - partnerT0) : partnerOff0;
 
   const half = partner ? partnerOff / 2 : 0;
   const ca = pt(face.a.x + nx * half, face.a.y + ny * half);
@@ -739,11 +792,14 @@ export function cutOpeningInLineWall(
   };
   entities = breakNear(entities, face.entityId, onFace(s1, 0), onFace(s2, 0));
   if (partner) {
-    entities = breakNear(entities, partner.entityId, onFace(s1, partnerOff), onFace(s2, partnerOff));
+    // Jambs run square to the picked face and end exactly on the partner line (even if it is slightly angled)
+    const q1 = onFace(s1, partnerOffAt(s1));
+    const q2 = onFace(s2, partnerOffAt(s2));
+    entities = breakNear(entities, partner.entityId, q1, q2);
     const style = { layer: wallEnt.layer, color: wallEnt.color, linetype: wallEnt.linetype, lineweight: wallEnt.lineweight, ltscale: wallEnt.ltscale, visible: true };
     const wallJamb = createId();
-    const jamb1: LineEntity = { ...style, id: createId(), type: 'line', p1: onFace(s1, 0), p2: onFace(s1, partnerOff), wallJamb };
-    const jamb2: LineEntity = { ...style, id: createId(), type: 'line', p1: onFace(s2, 0), p2: onFace(s2, partnerOff), wallJamb };
+    const jamb1: LineEntity = { ...style, id: createId(), type: 'line', p1: onFace(s1, 0), p2: q1, wallJamb };
+    const jamb2: LineEntity = { ...style, id: createId(), type: 'line', p1: onFace(s2, 0), p2: q2, wallJamb };
     entities = [...entities, jamb1, jamb2];
   }
   // Strip the internal marker
@@ -844,7 +900,6 @@ export function findRoomSeedInOutline(doc: CadDocument, outline: readonly Point2
   if (!(target > 1e-12)) return null;
   const roomDoc = roomDetectionDoc(doc);
   const bb = bboxFromPoints(outline as Point2D[]);
-  let firstInside: Point2D | null = null;
   for (const f of [0.5, 0.37, 0.63, 0.25, 0.75, 0.13, 0.87]) {
     const y = bb.minY + (bb.maxY - bb.minY) * f;
     const xs: number[] = [];
@@ -858,13 +913,13 @@ export function findRoomSeedInOutline(doc: CadDocument, outline: readonly Point2
       for (const g of [0.5, 0.25, 0.75, 0.1, 0.9]) {
         const cand = pt(xs[k] + (xs[k + 1] - xs[k]) * g, y);
         if (!pointInPolygon(cand, outline as Point2D[])) continue;
-        firstInside ??= cand;
         const loops = detectEnclosedLoops(roomDoc, cand);
         if (loops && loops.length > 0 && Math.abs(polygonArea(loops[0]) - target) <= target * 0.02) return cand;
       }
     }
   }
-  return firstInside && detectEnclosedLoops(roomDoc, firstInside) ? firstInside : null;
+  // No room matches the outline (a partition splits it, or it has gaps): never tag a different area silently
+  return null;
 }
 
 /**

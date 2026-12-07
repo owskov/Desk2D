@@ -189,7 +189,7 @@ function runWallCut(
   insId: string,
   count: number,
   pickPt?: Point2D,
-  partnerHint?: Point2D,
+  partnerPick?: { point: Point2D; entityId: string },
 ): CommandActionResult {
   const wall = doc.entities.find((e) => e.id === wallId);
   if (!wall) return { nextState: wallOpeningState(count), logs: ['WALLOPENING: That wall no longer exists.'] };
@@ -199,21 +199,22 @@ function runWallCut(
     return { nextState: wallOpeningState(count), logs: ['WALLOPENING: That door/window is on a locked layer — unlock it first.'] };
   }
   if (wall.type === 'mline') {
-    const check = insertSmartWallOpening(doc, wallId, insId);
+    // the leg the user clicked (wall-first or WALL step), else the leg nearest the door
+    const check = insertSmartWallOpening(doc, wallId, insId, undefined, pickPt);
     if (!check.aligned) return { nextState: wallOpeningState(count), logs: [`WALLOPENING: ${check.reason ?? 'Could not align the door/window to that wall.'}`] };
     return {
       nextState: wallOpeningState(count + 1),
-      docPatch: (d) => insertSmartWallOpening(d, wallId, insId).doc,
+      docPatch: (d) => insertSmartWallOpening(d, wallId, insId, undefined, pickPt).doc,
       pushUndo: true,
       selection: new Set([insId]),
       logs: ['WALLOPENING: Door/window centred in the MLINE wall and opening cut (it follows the door on MOVE and closes on delete).'],
     };
   }
-  const check = cutOpeningInLineWall(doc, wallId, insId, pickPt, partnerHint);
+  const check = cutOpeningInLineWall(doc, wallId, insId, pickPt, partnerPick);
   if (check.alreadyOpen) return { nextState: wallOpeningState(count), logs: ['WALLOPENING: This door/window already has its opening.'] };
   if (check.ambiguous) {
     return {
-      nextState: wallOpeningState(count, 'WALLOPENING: Click the OTHER face of this wall (there are parallel lines on both sides):', {
+      nextState: wallOpeningState(count, 'WALLOPENING: Click the OTHER face line of this wall · Esc = cancel:', {
         step: 1,
         mode: 'PARTNER',
         entityIds: [insId, wallId],
@@ -225,7 +226,7 @@ function runWallCut(
   if (!check.aligned) return { nextState: wallOpeningState(count), logs: [`WALLOPENING: ${check.reason ?? 'Could not cut that LINE/PLINE wall.'}`] };
   return {
     nextState: wallOpeningState(count + 1),
-    docPatch: (d) => cutOpeningInLineWall(d, wallId, insId, pickPt, partnerHint).doc,
+    docPatch: (d) => cutOpeningInLineWall(d, wallId, insId, pickPt, partnerPick).doc,
     pushUndo: true,
     selection: new Set([insId]),
     logs: [
@@ -262,11 +263,15 @@ function tagSelectedOutlines(doc: CadDocument, outlineIds: readonly string[], na
   const seeds: Point2D[] = [];
   const areas: string[] = [];
   let probe = doc;
+  let skipped = 0;
   for (const id of outlineIds) {
     const e = probe.entities.find((x) => x.id === id);
     if (!e || e.type !== 'polyline') continue;
     const seed = findRoomSeedInOutline(probe, e.vertices);
-    if (!seed) continue;
+    if (!seed) {
+      skipped++;
+      continue;
+    }
     const res = createRoomAreaTag(probe, seed, name, opts);
     if (!res.tagEntity) continue;
     seeds.push(seed);
@@ -276,14 +281,15 @@ function tagSelectedOutlines(doc: CadDocument, outlineIds: readonly string[], na
   if (seeds.length === 0) {
     return {
       nextState: roomTagState(name, count),
-      logs: ['ROOMTAG: Could not measure the selected outline as a room — click inside the room instead (check for gaps).'],
+      logs: ['ROOMTAG: The selected outline is not one room (a wall line crosses it, or it has gaps) — click inside the room you mean.'],
     };
   }
+  const skippedNote = skipped > 0 ? ` ${plural(skipped, 'outline', 'outlines')} skipped (crossed by a wall line or open) — click inside those rooms.` : '';
   return {
     nextState: roomTagState(name, count + seeds.length),
     docPatch: (d) => seeds.reduce((acc, seed) => createRoomAreaTag(acc, seed, name, opts).doc, d),
     pushUndo: true,
-    logs: [`ROOMTAG: Tagged "${name}" — ${areas.join(', ')}. Type the next room name or click another room.`],
+    logs: [`ROOMTAG: Tagged "${name}" — ${areas.join(', ')}.${skippedNote} Type the next room name or click another room.`],
   };
 }
 
@@ -352,8 +358,9 @@ export function startSymbolDomainCommand(
         const auto = findNearbyMlineWall(doc, insertCenter(ins, doc)) ?? findNearbyLineWall(doc, insertCenter(ins, doc), new Set([ins.id]));
         if (auto) {
           const res = runWallCut(doc, auto, ins.id, 0);
-          // Already cut / not cuttable: start verb-first instead of a dead end
-          return res.docPatch ? res : { nextState: wallOpeningState(0), logs: res.logs };
+          // Other face unclear: keep the "click the other face" step; already cut / not cuttable: start
+          // verb-first instead of a dead end
+          return res.docPatch || res.nextState?.mode === 'PARTNER' ? res : { nextState: wallOpeningState(0), logs: res.logs };
         }
         return {
           nextState: wallOpeningState(0, 'WALLOPENING: No wall near the selected door/window — click the wall to cut:', { step: 1, mode: 'WALL', entityIds: [ins.id] }),
@@ -403,7 +410,7 @@ export function startSymbolDomainCommand(
             entityIds: [pair.from.insertId, pair.to.insertId],
             pendingText: `${pair.from.pinId}\u0000${pair.to.pinId}`,
             prompt: `WIRECONNECT: Click the FIRST pin, or Enter = closest pins (${auto}) · Esc = cancel:`,
-            options: [{ label: `Closest pins (${auto})`, keyword: 'AUTO' }, DONE_CHIP],
+            options: [{ label: `Closest pins (${auto})`, keyword: 'AUTO' }, { label: 'Cancel (Esc)', keyword: 'DONE' }],
           }),
           selection: new Set(),
           logs: [`WIRECONNECT: ${selInserts.length} symbols selected — click the pins to connect, or press Enter for the closest pins (${auto}).`],
@@ -462,11 +469,12 @@ export function handleSymbolDomainPoint(
         const [insId, wallId] = state.entityIds ?? [];
         const face = pickBestEntity(doc, worldPt, pickTol, (e) => (e.type === 'line' || e.type === 'polyline') && isWallCandidate(e, doc));
         if (!insId || !wallId || !face) return { nextState: state, logs: ['WALLOPENING: Click the other face line of the wall (or Esc).'] };
-        return runWallCut(doc, wallId, insId, count, state.points[0], worldPt);
+        return runWallCut(doc, wallId, insId, count, state.points[0], { point: worldPt, entityId: face.id });
       }
       if (state.step === 1 && state.mode === 'DOOR') {
         const wallId = state.entityIds?.[0];
-        const ins = pickBestEntity(doc, worldPt, pickTol, (e) => isOpeningSymbol(doc, e));
+        // a click inside the swing area / window outline counts, like door-first
+        const ins = pickBestEntity(doc, worldPt, pickTol, (e) => isOpeningSymbol(doc, e)) ?? openingSymbolAround(doc, worldPt);
         if (!ins || !wallId) return { nextState: state, logs: ['WALLOPENING: Click a door or window symbol.'] };
         return runWallCut(doc, wallId, ins.id, count, state.points[0]);
       }
@@ -681,11 +689,13 @@ export function computeSymbolDomainPreview(state: ActiveCommandState, cursor: Po
   }
   if (state.name !== 'WIRECONNECT') return null;
   const zoom = Math.max(doc.camera?.zoom ?? 1, 1e-9);
-  const tol = 16 / zoom;
   const r = 5 / zoom;
   const entities: CadEntity[] = [];
   const rubberBands: CommandPreview['rubberBands'] = [];
-  const hover = findPinNearPoint(doc, cursor, tol);
+  // Same resolver and pick box as the click (10 px), incl. "symbol body → its nearest pin": the lit pin
+  // and the ghost route are exactly the wire a click there draws
+  const picked = pickPin(doc, cursor, 10 / zoom);
+  const hover = picked && !('error' in picked) ? picked : null;
   if (hover) entities.push(pinMarker(doc, hover.point, r));
   if (state.step === 1 && state.points[0]) {
     const start = state.points[0];

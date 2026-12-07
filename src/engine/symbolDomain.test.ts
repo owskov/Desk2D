@@ -4,6 +4,7 @@ import {
   CadEntity,
   CadUnit,
   computeMLineOutlineSegments,
+  entityBBox as entityBBoxOf,
   createBlankDocument,
   createId,
   describeSymbolSize,
@@ -27,6 +28,7 @@ import {
   generateElectricalCrossRefReport,
   healSmartWallOpenings,
   insertSmartWallOpening,
+  isInsertInLineWallOpening,
   nextFreeWireNumber,
   rerouteConnectedWires,
   resolveBlockPinWorldPosition,
@@ -789,6 +791,155 @@ describe('Symbol library & smart domain tools', () => {
     const r = handleCommandPoint(st, { x: 1500, y: 2 }, doc, 40);
     expect(r.nextState?.mode).toBe('DOOR');
     expect(r.nextState?.entityIds).toEqual([f1.id]);
+  });
+
+  it('WALLOPENING PARTNER step cuts exactly the face line the user clicked; a perpendicular line is refused', () => {
+    const doc = createBlankDocument('Lines', 'mm');
+    const f1 = lineAt(doc, 0, 0, 12000, 0);
+    const f2 = lineAt(doc, 0, 150, 12000, 150);
+    const guide = lineAt(doc, 0, -30, 12000, -30);
+    const cross = lineAt(doc, 3000, -400, 3000, 400);
+    const door = addInsert(doc, 'DOOR-SINGLE-90', 1500, 0, 10);
+    const st = startCommand('WALLOPENING', doc, new Set([door.id, f1.id])).nextState!;
+    expect(st.mode).toBe('PARTNER');
+    const bad = handleCommandPoint(st, { x: 3000, y: 300 }, doc, 20);
+    expect(bad.docPatch).toBeUndefined();
+    expect(bad.nextState?.mode).toBe('PARTNER');
+    expect(bad.logs?.[0]).toContain('not a parallel wall face');
+    // the user may also pick the guide on purpose: then only the guide is cut, never f2
+    const g = handleCommandPoint(st, { x: 6000, y: -30 }, doc, 20).docPatch!(doc);
+    expect(g.entities.some((e) => e.id === guide.id)).toBe(false);
+    expect(g.entities.find((e) => e.id === f2.id)).toEqual(f2);
+    expect(g.entities.find((e) => e.id === cross.id)).toEqual(cross);
+  });
+
+  it('WALLOPENING asks instead of guessing when several full-length lines could be the other face', () => {
+    const doc = createBlankDocument('Lines', 'mm');
+    const f1 = lineAt(doc, 0, 0, 12000, 0);
+    lineAt(doc, 0, 35, 12000, 35); // full-length guide inside the wall
+    lineAt(doc, 0, 150, 12000, 150);
+    const door = addInsert(doc, 'DOOR-SINGLE-90', 1500, 75, 10);
+    const res = cutOpeningInLineWall(doc, f1.id, door.id, { x: 1900, y: 0 });
+    expect(res.ambiguous).toBe(true);
+    expect(res.reason).toContain('Several parallel lines');
+  });
+
+  it('WALLOPENING: a slightly angled other face gets jambs that end exactly on it (no open corners)', () => {
+    const doc = createBlankDocument('Lines', 'mm');
+    const f1 = lineAt(doc, 0, 0, 5000, 0);
+    lineAt(doc, 0, 150, 5000, 175);
+    const door = addInsert(doc, 'DOOR-SINGLE-90', 1500, 75, 10);
+    const res = cutOpeningInLineWall(doc, f1.id, door.id, { x: 1900, y: 0 });
+    expect(res.aligned).toBe(true);
+    const onPartner = (p: { x: number; y: number }) => Math.abs(p.y - (150 + (25 * p.x) / 5000)) < 1e-6;
+    const jambs = res.doc.entities.filter((e): e is LineEntity => e.type === 'line' && Boolean(e.wallJamb));
+    expect(jambs).toHaveLength(2);
+    expect(jambs.every((j) => onPartner(j.p2) && Math.abs(j.p1.y) < 1e-9 && Math.abs(j.p1.x - j.p2.x) < 1e-9)).toBe(true);
+    // the cut ends of the partner coincide with the jamb ends
+    const partnerPieces = res.doc.entities.filter((e): e is LineEntity => e.type === 'line' && !e.wallJamb && e.id !== f1.id && (onPartner(e.p1) && onPartner(e.p2)));
+    const pieceEnds = partnerPieces.flatMap((l) => [l.p1, l.p2]);
+    for (const j of jambs) expect(pieceEnds.some((q) => Math.hypot(q.x - j.p2.x, q.y - j.p2.y) < 1e-6)).toBe(true);
+    expect(isInsertInLineWallOpening(res.doc, door.id)).toBe(true);
+  });
+
+  it('WALLOPENING noun-first keeps the "click the other face" step when the face is unclear', () => {
+    const doc = createBlankDocument('Lines', 'mm');
+    lineAt(doc, 0, 0, 12000, 0);
+    lineAt(doc, 0, 150, 12000, 150);
+    lineAt(doc, 0, -30, 12000, -30);
+    const door = addInsert(doc, 'DOOR-SINGLE-90', 1500, 0, 10);
+    const st = startCommand('WALLOPENING', doc, new Set([door.id]));
+    expect(st.nextState?.mode).toBe('PARTNER');
+    expect(st.nextState?.step).toBe(1);
+  });
+
+  it('WALLOPENING wall-first: a click inside the door swing (not on its lines) picks the door', () => {
+    const { doc, wall } = mmWallDoc();
+    const door = addInsert(doc, 'DOOR-SINGLE-90', 2000, 0, 10);
+    const st = startCommand('WALLOPENING', doc, new Set()).nextState!;
+    const w = handleCommandPoint(st, { x: 4000, y: 75 }, doc, 20);
+    expect(w.nextState?.mode).toBe('DOOR');
+    const c = currentOpeningCenter(door, doc);
+    const bb = entityBBoxOf(door, doc);
+    const inside = { x: c.x, y: (bb.minY + bb.maxY) / 2 };
+    const r = handleCommandPoint(w.nextState!, inside, doc, 1);
+    expect(r.docPatch).toBeDefined();
+    const after = r.docPatch!(doc).entities.find((e) => e.id === wall.id) as MLineEntity;
+    expect(after.openings?.[0]?.insertId).toBe(door.id);
+  });
+
+  it('MLINE: the wall leg the user clicked is used; MOVE into the corner keeps the old opening', () => {
+    const doc = createBlankDocument('L', 'mm');
+    const wall = { ...makeBaseProps(doc), id: createId(), type: 'mline', points: [{ x: 0, y: 0 }, { x: 5000, y: 0 }, { x: 5000, y: 4000 }], width: 150, justification: 'zero', closed: false, caps: true } as MLineEntity;
+    doc.entities.push(wall);
+    const door = addInsert(doc, 'DOOR-SINGLE-90', 3800, 700, 10);
+    expect((insertSmartWallOpening(doc, wall.id, door.id).doc.entities.find((e) => e.id === wall.id) as MLineEntity).openings?.[0].segmentIndex).toBe(0);
+    const picked = insertSmartWallOpening(doc, wall.id, door.id, undefined, { x: 5000, y: 2000 });
+    expect(picked.aligned).toBe(true);
+    const leg = (picked.doc.entities.find((e) => e.id === wall.id) as MLineEntity).openings![0];
+    expect(leg.segmentIndex).toBe(1);
+
+    // straight wall with a corner: moving the door into the corner keeps the previous opening
+    const d2 = createBlankDocument('L2', 'mm');
+    const w2 = { ...makeBaseProps(d2), id: createId(), type: 'mline', points: [{ x: 0, y: 0 }, { x: 5000, y: 0 }, { x: 5000, y: 4000 }], width: 150, justification: 'zero', closed: false, caps: true } as MLineEntity;
+    d2.entities.push(w2);
+    const door2 = addInsert(d2, 'DOOR-SINGLE-90', 2000, 0, 10);
+    const cut = insertSmartWallOpening(d2, w2.id, door2.id).doc;
+    const before = (cut.entities.find((e) => e.id === w2.id) as MLineEntity).openings![0];
+    const moved = { ...cut, entities: cut.entities.map((e) => (e.id === door2.id && e.type === 'insert' ? { ...e, position: { x: e.position.x + 2600, y: e.position.y } } : e)) };
+    const healed = healSmartWallOpenings(moved);
+    expect(healed.blockedCount).toBe(1);
+    expect((healed.doc.entities.find((e) => e.id === w2.id) as MLineEntity).openings![0]).toEqual(before);
+    // a normal move still follows the door
+    const ok = { ...cut, entities: cut.entities.map((e) => (e.id === door2.id && e.type === 'insert' ? { ...e, position: { x: e.position.x + 1000, y: e.position.y } } : e)) };
+    const h2 = healSmartWallOpenings(ok);
+    expect(h2.blockedCount).toBe(0);
+    expect((h2.doc.entities.find((e) => e.id === w2.id) as MLineEntity).openings![0].offsetAlong).toBeCloseTo(before.offsetAlong + 1000, 6);
+  });
+
+  it('ROOMTAG noun-first never tags a different area when a wall line splits the selected outline', () => {
+    const doc = createBlankDocument('Split', 'mm');
+    const outline = { ...makeBaseProps(doc), id: createId(), type: 'polyline', closed: true, vertices: [{ x: 0, y: 0 }, { x: 4000, y: 0 }, { x: 4000, y: 3000 }, { x: 0, y: 3000 }] } as CadEntity;
+    doc.entities.push(outline);
+    lineAt(doc, 2100, 0, 2100, 3000);
+    const st = startCommand('ROOMTAG', doc, new Set([outline.id])).nextState!;
+    const r = handleCommandInput(st, 'Office', doc, null, 2);
+    expect(r.docPatch).toBeUndefined();
+    expect(r.logs?.[0]).toContain('not one room');
+  });
+
+  it('WIRECONNECT: the pin lit under the cursor is the pin a click there connects (also over the symbol body)', () => {
+    const doc = createBlankDocument('Elec', 'mm');
+    doc.camera = { ...doc.camera, zoom: 1 };
+    addInsert(doc, 'ELEC-FUSE', 0, 0);
+    addInsert(doc, 'ELEC-LAMP-PILOT', 100, 0);
+    const st = startCommand('WIRECONNECT', doc, new Set()).nextState!;
+    let hits = 0;
+    for (const cur of [{ x: 104, y: 3 }, { x: 116, y: 1 }, { x: 96, y: -2 }]) {
+      const click = handleCommandPoint(st, cur, doc, 10);
+      const prev = computeSymbolDomainPreview(st, cur, doc);
+      if (click.nextState?.step !== 1) {
+        expect(prev?.entities ?? []).toHaveLength(0);
+        continue;
+      }
+      const marker = prev!.entities[0] as CadEntity & { center: { x: number; y: number } };
+      expect(marker.center.x).toBeCloseTo(click.nextState.points[0].x, 9);
+      expect(marker.center.y).toBeCloseTo(click.nextState.points[0].y, 9);
+      hits++;
+    }
+    expect(hits).toBeGreaterThanOrEqual(2);
+  });
+
+  it('PLACEBLOCK: an OSNAP click onto an identical stamp from an earlier session is skipped too', () => {
+    const doc = createBlankDocument('Elec', 'mm');
+    const lamp = sym('ELEC-LAMP-PILOT');
+    const first = createPlaceBlockCommandState(lamp.block.name, 1, 1, 0, lamp.block);
+    const d1 = handleCommandPoint(first, { x: 10, y: 10 }, doc, 2).docPatch!(doc);
+    const fresh = createPlaceBlockCommandState(lamp.block.name, 1, 1, 0, lamp.block);
+    const snapped = { endSnap: { point: { x: 10, y: 10 }, kind: 'insertion', label: 'Insertion', guides: [] } } as unknown as CommandPointMeta;
+    const r = handleCommandPoint(fresh, { x: 10, y: 10 }, d1, 2, snapped);
+    expect(r.docPatch).toBeUndefined();
+    expect(r.logs?.[0]).toContain('Skipped');
   });
 
   it('symbol search matches word starts and lists name/tag hits before description-only hits', () => {
