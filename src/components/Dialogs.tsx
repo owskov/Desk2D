@@ -1,5 +1,6 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { NumberInput } from './NumberInput';
+import type { PlaceEntitiesRequest } from '../engine/annotatePlacement';
 import { HatchPatternName, Point2D } from '@geom/index';
 import {
   AppLanguage,
@@ -106,6 +107,8 @@ interface DialogsProps {
   onInsertBlock: (name: string, pos: Point2D, scaleX: number, scaleY: number, rotDeg: number) => void;
   onStartPlaceBlock?: (name: string, scaleX: number, scaleY: number, rotDeg: number) => void;
   onStartPlaceSymbol?: (block: BlockDefinition, displayName: string, scale: number, rotDeg: number) => void;
+  /** Canvas-first placement with ghost + OSNAP for annotation objects built in a dialog. */
+  onStartPlaceEntities?: (req: PlaceEntitiesRequest) => void;
   onStartConstrainPick?: (spec: InteractiveConstraintPickSpec, preselectedIds?: readonly string[]) => void;
   onStartBlockPick?: (draft?: BlockCreateDraft) => void;
   blockCreateDraft?: BlockCreateDraft | null;
@@ -439,6 +442,7 @@ export const Dialogs: React.FC<DialogsProps> = (props) => {
             onRunHostAction={props.onRunHostAction}
             onEnterBedit={props.onEnterBedit}
             onStartPlaceSymbol={props.onStartPlaceSymbol}
+            onStartPlaceEntities={props.onStartPlaceEntities}
             onStartConstrainPick={props.onStartConstrainPick}
             onOpenSymbolLibrary={props.onOpenSymbolLibrary}
             onOpenStandardParts={props.onOpenStandardParts}
@@ -2193,18 +2197,19 @@ const TableModal: React.FC<{
   onClose: () => void;
   onCreate: (table: Omit<TableEntity, 'id' | 'type' | 'layer' | 'color' | 'linetype' | 'lineweight' | 'ltscale'>) => void;
 }> = ({ defaultPos, defaultHeight, onClose, onCreate }) => {
-  const [title, setTitle] = useState('BILL OF MATERIALS');
+  // Start from an empty parts list (header + numbered rows) instead of sample data that must be overwritten.
+  const [title, setTitle] = useState('');
   const [rows, setRows] = useState(4);
   const [cols, setCols] = useState(3);
-  const [px, setPx] = useState(Number(defaultPos.x.toFixed(3)));
-  const [py, setPy] = useState(Number(defaultPos.y.toFixed(3)));
+  const px = Number(defaultPos.x.toFixed(3));
+  const py = Number(defaultPos.y.toFixed(3));
   const initTh = defaultHeight > 0 ? Number((defaultHeight * 0.8).toFixed(4)) : 8;
   const [th, setTh] = useState(initTh);
   const [cells, setCells] = useState<string[][]>([
     ['ITEM', 'DESCRIPTION', 'QTY'],
-    ['01', 'Mounting Flange DN80', '1'],
-    ['02', 'Hex Bolt M12x40', '8'],
-    ['03', 'Gasket EPDM', '1'],
+    ['1', '', ''],
+    ['2', '', ''],
+    ['3', '', ''],
   ]);
 
   const resizeCells = (r: number, c: number) => {
@@ -2226,11 +2231,9 @@ const TableModal: React.FC<{
         <button type="button" onClick={onClose} aria-label="Close dialog" title="Close (Esc)">✕</button>
       </div>
       <div className="modal-body grid-2">
-        <label className="span-2">Title<input type="text" value={title} onChange={(e) => setTitle(e.target.value)} /></label>
+        <label className="span-2">Title (optional)<input type="text" placeholder="e.g. PARTS LIST" value={title} onChange={(e) => setTitle(e.target.value)} /></label>
         <label>Rows<NumberInput min={1} max={20} value={rows} onChange={(e) => resizeCells(Number(e.target.value), cols)} /></label>
         <label>Columns<NumberInput min={1} max={10} value={cols} onChange={(e) => resizeCells(rows, Number(e.target.value))} /></label>
-        <label>Insert X<NumberInput step="any" value={px} onChange={(e) => setPx(Number(e.target.value))} /></label>
-        <label>Insert Y<NumberInput step="any" value={py} onChange={(e) => setPy(Number(e.target.value))} /></label>
         <label className="span-2">
           Text Height (cells support formulas like <code>=SUM(C2:C4)</code>)
           <div style={{ display: 'flex', gap: 6 }}>
@@ -2322,8 +2325,9 @@ const TableModal: React.FC<{
             });
             onClose();
           }}
+          title="Close the dialog and place the table on the canvas (ghost preview + OSNAP)"
         >
-          Insert Table
+          Place on Canvas →
         </button>
       </div>
     </>

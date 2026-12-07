@@ -1,5 +1,6 @@
 import React, { useDeferredValue, useEffect, useMemo, useRef, useState } from 'react';
 import { NumberInput } from './NumberInput';
+import type { PlaceEntitiesRequest } from '../engine/annotatePlacement';
 import { arcEndpoints, arcSweepCCW, Projection2DMode, pt } from '@geom/index';
 import {
   AppLanguage,
@@ -56,6 +57,8 @@ interface V5StudioDialogProps {
   onDownloadText: (fileName: string, content: string, mime?: string) => void;
   onDownloadBlob: (fileName: string, bytes: Uint8Array, mime: string) => void;
   onStartPlaceSymbol?: (block: BlockDefinition, displayName: string, scale: number, rotDeg: number) => void;
+  /** Canvas-first placement with ghost + OSNAP for a new linked table (AGENTS.md §7.2). */
+  onStartPlaceEntities?: (req: PlaceEntitiesRequest) => void;
   onAttachImage?: () => void;
   onClose: () => void;
 }
@@ -150,6 +153,7 @@ export const V5StudioDialog: React.FC<V5StudioDialogProps> = ({
   onDownloadText,
   onDownloadBlob,
   onStartPlaceSymbol,
+  onStartPlaceEntities,
   onAttachImage,
   onClose,
 }) => {
@@ -391,6 +395,9 @@ export const V5StudioDialog: React.FC<V5StudioDialogProps> = ({
 
   const handleUploadDataLinkFile = async (file: File) => {
     setDlSourceName(file.name);
+    // Re-uploading a file that is already linked updates that table in place (no extra "Update:" pick).
+    const linked = existingTables.find((t) => t.dataLinkMeta?.sourceName === file.name);
+    if (linked) setDlTargetTableId(linked.id);
     try {
       if (file.name.toLowerCase().endsWith('.xlsx')) {
         const buf = new Uint8Array(await file.arrayBuffer());
@@ -409,7 +416,7 @@ export const V5StudioDialog: React.FC<V5StudioDialogProps> = ({
         setStatusMsg(
           probe.rows.length === 0 && sheets.length > 1
             ? `Loaded ${file.name} (${sheets.length} sheets; "${sheets[0]}" is empty — pick another worksheet below).`
-            : `Loaded Excel workbook ${file.name} (${sheets.length} sheet(s), ${probe.rows.length} rows). Click Apply Data Link.`,
+            : `Loaded Excel workbook ${file.name} (${sheets.length} sheet(s), ${probe.rows.length} rows).`,
         );
       } else {
         const txt = await file.text();
@@ -745,6 +752,10 @@ export const V5StudioDialog: React.FC<V5StudioDialogProps> = ({
                   </label>
                 )}
               </div>
+              <p className="prop-hint" style={{ margin: 0 }}>
+                The browser cannot watch the file for changes. After editing it, choose the same file again: a file that is
+                already linked updates its table in place.
+              </p>
               {!dlBytes && (
                 <label>
                   CSV / TSV Content ({dlSourceName})
@@ -966,6 +977,16 @@ export const V5StudioDialog: React.FC<V5StudioDialogProps> = ({
                   setStatusMsg(res.warnings.join(' ') || 'No rows found.');
                   return;
                 }
+                const newTable = !dlTargetTableId ? res.doc.entities.find((e) => e.id === res.tableId) : undefined;
+                if (newTable && newTable.type === 'table' && onStartPlaceEntities) {
+                  if (doc.activeTraceId) {
+                    setStatusMsg('Drawing is currently protected (e.g. active TRACE overlay).');
+                    return;
+                  }
+                  onStartPlaceEntities({ label: 'DATALINK', entities: [newTable], anchor: newTable.position, noun: `linked table (${res.rows}×${res.cols})` });
+                  onClose();
+                  return;
+                }
                 const applied = onApplyDoc(
                   () => res.doc,
                   `DATALINK: Linked ${res.rows}×${res.cols} table from "${dlSourceName}"${dlSheetName ? ` [${dlSheetName}]` : ''}.`,
@@ -975,7 +996,7 @@ export const V5StudioDialog: React.FC<V5StudioDialogProps> = ({
                 else setStatusMsg('Drawing is currently protected (e.g. active TRACE overlay).');
               }}
             >
-              Apply Data Link
+              {dlTargetTableId ? 'Update Linked Table' : 'Place Table on Canvas →'}
             </button>
           )}
           {tab === 'stdpart' && (

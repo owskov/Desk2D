@@ -1,5 +1,6 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { NumberInput } from './NumberInput';
+import { annotationLayerFor, type PlaceEntitiesRequest } from '../engine/annotatePlacement';
 import { DEG2RAD, Point2D } from '@geom/index';
 import {
   compareResultToCsv,
@@ -122,6 +123,8 @@ export interface V3DialogsProps {
   onRunHostAction?: (action: string, overrideDoc?: CadDocument, keepDirty?: boolean) => void;
   onEnterBedit?: (blockName: string) => void;
   onStartPlaceSymbol?: (block: BlockDefinition, displayName: string, scale: number, rotDeg: number) => void;
+  /** Canvas-first placement with ghost + OSNAP for annotation objects built in a dialog. */
+  onStartPlaceEntities?: (req: PlaceEntitiesRequest) => void;
   onStartConstrainPick?: (spec: InteractiveConstraintPickSpec, preselectedIds?: readonly string[]) => void;
   onOpenSymbolLibrary?: () => void;
   onOpenStandardParts?: (kind?: StandardPartKind) => void;
@@ -1068,7 +1071,7 @@ const PalettesModal: React.FC<V3DialogsProps> = ({
   );
 };
 
-const ToleranceModal: React.FC<V3DialogsProps> = ({ doc, onClose, onCommitDoc, onLog, onSelectIds }) => {
+const ToleranceModal: React.FC<V3DialogsProps> = ({ doc, onClose, onCommitDoc, onLog, onSelectIds, onStartPlaceEntities }) => {
   const defaultTolVal = doc.settings.units === 'in' ? '0.002' : doc.settings.units === 'm' ? '0.001' : '0.05';
   const defaultTolH = doc.dimStyle.textHeight > 0 ? doc.dimStyle.textHeight : doc.settings.textHeight > 0 ? doc.settings.textHeight : 0.125;
   const [symbol, setSymbol] = useState<GdtSymbol>('position');
@@ -1079,8 +1082,7 @@ const ToleranceModal: React.FC<V3DialogsProps> = ({ doc, onClose, onCommitDoc, o
   const [d2, setD2] = useState('B');
   const [d3, setD3] = useState('');
   const [h, setH] = useState(defaultTolH);
-  const [px, setPx] = useState(Math.round(doc.camera.x));
-  const [py, setPy] = useState(Math.round(doc.camera.y));
+  const [withLeader, setWithLeader] = useState(true);
 
   return (
     <>
@@ -1111,11 +1113,13 @@ const ToleranceModal: React.FC<V3DialogsProps> = ({ doc, onClose, onCommitDoc, o
           </select>
         </label>
         <label>Height<NumberInput min={0.001} step="any" value={h} onChange={(e) => setH(Number(e.target.value) || defaultTolH)} /></label>
-        <label>Insert X<NumberInput step="any" value={px} onChange={(e) => setPx(Number(e.target.value) || 0)} /></label>
-        <label>Insert Y<NumberInput step="any" value={py} onChange={(e) => setPy(Number(e.target.value) || 0)} /></label>
-        <label className="check-inline span-2">
+        <label className="check-inline">
           <input type="checkbox" checked={dia} onChange={(e) => setDia(e.target.checked)} />
           Include Diameter Symbol (Ø)
+        </label>
+        <label className="check-inline span-2">
+          <input type="checkbox" checked={withLeader} onChange={(e) => setWithLeader(e.target.checked)} />
+          Leader arrow to the feature (click the hole/edge first, then where the frame goes)
         </label>
         <label>Primary Datum<input type="text" maxLength={3} value={d1} onChange={(e) => setD1(e.target.value.toUpperCase())} /></label>
         <label>Secondary Datum<input type="text" maxLength={3} value={d2} onChange={(e) => setD2(e.target.value.toUpperCase())} /></label>
@@ -1127,24 +1131,34 @@ const ToleranceModal: React.FC<V3DialogsProps> = ({ doc, onClose, onCommitDoc, o
           type="button"
           className="btn-primary"
           onClick={() => {
-            const ent: ToleranceEntity = createToleranceEntity(doc, {
-              position: { x: px, y: py },
-              height: h,
-              symbol,
-              diameterSymbol: dia,
-              toleranceValue: val,
-              materialCondition: mc,
-              datum1: d1 || undefined,
-              datum2: d2 || undefined,
-              datum3: d3 || undefined,
-            });
+            const anchor = { x: Math.round(doc.camera.x), y: Math.round(doc.camera.y) };
+            const ent: ToleranceEntity = {
+              ...createToleranceEntity(doc, {
+                position: anchor,
+                height: h,
+                symbol,
+                diameterSymbol: dia,
+                toleranceValue: val,
+                materialCondition: mc,
+                datum1: d1 || undefined,
+                datum2: d2 || undefined,
+                datum3: d3 || undefined,
+              }),
+              layer: annotationLayerFor(doc, 'dim'),
+            };
+            if (onStartPlaceEntities) {
+              onStartPlaceEntities({ label: 'TOLERANCE', entities: [ent], anchor, noun: 'GD&T frame', allowLeader: true, startWithLeader: withLeader });
+              onClose();
+              return;
+            }
             onCommitDoc((d) => ({ ...d, entities: [...d.entities, ent] }), true);
             onSelectIds(new Set([ent.id]));
-            onLog([`TOLERANCE: Placed GD&T frame (${GDT_SYMBOL_CHAR[symbol]} ${val}) at (${px}, ${py}).`]);
+            onLog([`TOLERANCE: Placed GD&T frame (${GDT_SYMBOL_CHAR[symbol]} ${val}) at the view centre.`]);
             onClose();
           }}
+          title="Close the dialog and place the frame on the canvas (ghost preview + OSNAP)"
         >
-          Place GD&T Frame
+          Place on Canvas →
         </button>
       </div>
     </>
@@ -2282,11 +2296,11 @@ const AliasesModal: React.FC<V3DialogsProps> = ({ doc, onClose, onCommitDoc, onL
   );
 };
 
-const FieldModal: React.FC<V3DialogsProps> = ({ doc, onClose, onCommitDoc, onLog }) => {
+const FieldModal: React.FC<V3DialogsProps> = ({ doc, onClose, onCommitDoc, onLog, onStartPlaceEntities }) => {
   const [tpl, setTpl] = useState('%<\\AcVar Filename>% — %<\\AcVar Date>%');
   const [h, setH] = useState(doc.settings.textHeight || 12);
-  const [px, setPx] = useState(Math.round(doc.camera.x));
-  const [py, setPy] = useState(Math.round(doc.camera.y));
+  const px = Math.round(doc.camera.x);
+  const py = Math.round(doc.camera.y);
   const preview = evaluateFieldText(tpl, doc);
 
   return (
@@ -2308,8 +2322,6 @@ const FieldModal: React.FC<V3DialogsProps> = ({ doc, onClose, onCommitDoc, onLog
           ))}
         </div>
         <label className="span-2">Field Expression<input type="text" value={tpl} onChange={(e) => setTpl(e.target.value)} /></label>
-        <label>Insert X<NumberInput step="any" value={px} onChange={(e) => setPx(Number(e.target.value) || 0)} /></label>
-        <label>Insert Y<NumberInput step="any" value={py} onChange={(e) => setPy(Number(e.target.value) || 0)} /></label>
         <label>Text Height<NumberInput min={0.001} step="any" value={h} onChange={(e) => setH(Number(e.target.value) || doc.settings.textHeight || 0.125)} /></label>
         <div className="prop-kv" style={{ alignSelf: 'end', padding: '6px 8px', background: 'var(--bg-chrome)', border: '1px solid var(--border)', borderRadius: 4 }}>
           <span>Live Value</span>
@@ -2336,7 +2348,7 @@ const FieldModal: React.FC<V3DialogsProps> = ({ doc, onClose, onCommitDoc, onLog
               : undefined;
             const ent: CadEntity = {
               ...makeBaseProps(doc),
-              layer: doc.layers.some((l) => l.name === 'TEXT') ? 'TEXT' : doc.currentLayer,
+              layer: annotationLayerFor(doc, 'text'),
               type: 'text',
               position: { x: px, y: py },
               text: preview,
@@ -2354,12 +2366,18 @@ const FieldModal: React.FC<V3DialogsProps> = ({ doc, onClose, onCommitDoc, onLog
               ...(activeStyle?.italic ? { italic: true } : {}),
               ...(activeStyle?.annotative ? { annotative: true } : {}),
             };
+            if (onStartPlaceEntities) {
+              onStartPlaceEntities({ label: 'FIELD', entities: [ent], anchor: { x: px, y: py }, noun: `field "${preview}"` });
+              onClose();
+              return;
+            }
             onCommitDoc((d) => ({ ...d, entities: [...d.entities, ent] }), true);
-            onLog([`FIELD: Placed dynamic field "${preview}" at (${px}, ${py}).`]);
+            onLog([`FIELD: Placed dynamic field "${preview}" at the view centre.`]);
             onClose();
           }}
+          title="Close the dialog and place the field text on the canvas (ghost preview + OSNAP)"
         >
-          Insert Field
+          Place on Canvas →
         </button>
       </div>
     </>

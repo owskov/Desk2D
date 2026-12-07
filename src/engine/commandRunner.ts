@@ -151,6 +151,7 @@ import {
   tryHandleV5CommandPoint,
   tryStartV5Command,
 } from './v5Commands';
+import { tryComputeAnnotatePreview, tryHandleAnnotateInput, tryHandleAnnotatePoint } from './annotateDispatch';
 
 export interface CommandOptionChip {
   label: string;
@@ -177,6 +178,12 @@ export interface ActiveCommandState {
   pendingText?: string;
   /** Deferred block definition for live PLACEBLOCK ghost preview (registered atomically on first stamp!) */
   pendingBlockDef?: BlockDefinition;
+  /** PLACEENTITIES: prepared annotation entities that follow the cursor as a ghost until clicked. */
+  pendingEntities?: CadEntity[];
+  /** PLACEENTITIES: reference point of `pendingEntities` that lands on the picked point. */
+  placeAnchor?: Point2D;
+  /** PLACEENTITIES: what is being placed, for prompts ("table", "GD&T frame"). */
+  placeNoun?: string;
   /** Base point for rubber-band / ortho / polar / direct-distance */
   basePoint?: Point2D | null;
   /** Snap metadata captured at command start (for >400 entity coincident/concentric parity) */
@@ -295,6 +302,8 @@ function formatScaleLabel(sx: number, sy: number): string {
   const fy = Number(sy.toPrecision(4)).toString();
   return Math.abs(sx) === Math.abs(sy) && sx > 0 && sy > 0 ? fx : `${fx}×${fy}`;
 }
+
+export { createPlaceEntitiesCommandState, type PlaceEntitiesRequest } from './annotatePlacement';
 
 export function createPlaceBlockCommandState(
   blockName: string,
@@ -2162,6 +2171,9 @@ export function handleCommandPoint(
   pickTol: number,
   pointMeta?: CommandPointMeta,
 ): CommandActionResult {
+  // Canvas-first annotation placement (TABLE / FIELD / TOLERANCE / DATALINK ghost) and QDIM dimension-line pick
+  const annotatePt = tryHandleAnnotatePoint(state, worldPt, doc, pickTol);
+  if (annotatePt) return annotatePt;
   // Interactive Symbol & Block Canvas Placement (click to stamp, OSNAP + live ghost preview!)
   if (state.name === 'PLACEBLOCK') {
     if (doc.activeSpace !== 'model') {
@@ -4584,12 +4596,19 @@ export function handleCommandInput(
   prevSelectionIds?: Set<string>,
   inputMeta?: CommandPointMeta,
 ): CommandActionResult {
-  const v3In = tryHandleV3CommandInput(state, rawInput, doc);
-  if (v3In) return v3In;
-  const v4In = tryHandleV4CommandInput(state, rawInput, doc);
-  if (v4In) return v4In;
-  const v5In = tryHandleV5CommandInput(state, rawInput, doc);
-  if (v5In) return v5In;
+  const annotateIn = tryHandleAnnotateInput(state, rawInput, doc, cursorWorld);
+  if (annotateIn) return annotateIn;
+  // Verb-first object picking (mode SELECT) is always finished by the shared selection handler below,
+  // never by a command's own text parser (e.g. TCOUNT would read Enter as numbering options).
+  const inObjectPick = state.mode === 'SELECT' || state.mode === 'SELECT_W' || state.mode === 'SELECT_C';
+  if (!inObjectPick) {
+    const v3In = tryHandleV3CommandInput(state, rawInput, doc);
+    if (v3In) return v3In;
+    const v4In = tryHandleV4CommandInput(state, rawInput, doc);
+    if (v4In) return v4In;
+    const v5In = tryHandleV5CommandInput(state, rawInput, doc);
+    if (v5In) return v5In;
+  }
   const trimmed = rawInput.trim();
   const upper = trimmed.toUpperCase();
   const base = () => makeBaseProps(doc);
@@ -6749,6 +6768,8 @@ export function computeCommandPreview(
   doc: CadDocument,
 ): CommandPreview {
   if (!state || !cursor) return { entities: [], rubberBands: [] };
+  const annotatePrev = tryComputeAnnotatePreview(state, cursor, doc);
+  if (annotatePrev) return annotatePrev;
   const v3Prev = tryComputeV3Preview(state, cursor, doc);
   if (v3Prev) return v3Prev;
   const v4Prev = tryComputeV4Preview(state, cursor, doc);

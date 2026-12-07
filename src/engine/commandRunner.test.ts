@@ -274,8 +274,11 @@ describe('Command Engine — Interactive AutoCAD Workflows', () => {
       expect(revLine.p1.x).toBeGreaterThan(revLine.p2.x);
     }
 
+    // QDIM now asks where the dimension line goes (ghost preview) before adding the chain.
     const qdRes = startCommand('QDIM', doc, new Set(['hl1', 'gbox']));
-    doc = qdRes.docPatch!(doc);
+    expect(qdRes.nextState?.name).toBe('QDIM');
+    const qdPlaced = handleCommandPoint(qdRes.nextState!, { x: 0, y: -500 }, doc, 5);
+    doc = qdPlaced.docPatch!(doc);
     expect(doc.entities.some((e) => e.type === 'dimension')).toBe(true);
 
     // ISOPLANE, VPORTS, CANNOSCALE, AUDIT

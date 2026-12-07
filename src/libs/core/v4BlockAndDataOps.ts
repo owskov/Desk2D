@@ -48,6 +48,12 @@ export function resolveDimensionCollisions(
       d.linearDir === 'vertical' ||
       (d.linearDir !== 'horizontal' && Math.abs(d.p2.y - d.p1.y) > Math.abs(d.p2.x - d.p1.x) * 1.5);
 
+    // Always move outward, away from the measured geometry: a label below its feature moves further down,
+    // a label left of it moves further left (never into the part — RAPPORT 2.9).
+    const midX = (d.p1.x + d.p2.x) / 2;
+    const midY = (d.p1.y + d.p2.y) / 2;
+    const outward = isVert ? Math.sign(tx - midX) || 1 : Math.sign(ty - midY) || 1;
+
     let moved = false;
     let resolved = false;
     for (let guard = 0; guard < 32; guard++) {
@@ -59,8 +65,8 @@ export function resolveDimensionCollisions(
         break;
       }
       moved = true;
-      if (isVert) tx += step;
-      else ty += step;
+      if (isVert) tx += step * outward;
+      else ty += step * outward;
     }
     if (!resolved) unresolvedCount++;
 

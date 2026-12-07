@@ -1,0 +1,58 @@
+/** Routes annotation-group command states (see annotatePlacement / annotateDataFlows) for commandRunner. */
+import { Point2D } from '@geom/index';
+import { CadDocument } from '@core/index';
+import type { ActiveCommandState, CommandActionResult, CommandPreview } from './commandRunner';
+import {
+  computeArcTextPreview,
+  computeMleaderAlignPreview,
+  computePlaceEntitiesPreview,
+  computeQdimPreview,
+  handleArcTextInput,
+  handleArcTextPoint,
+  handleDimInspectInput,
+  handleMleaderAlignInput,
+  handleMleaderAlignPoint,
+  handlePlaceEntitiesInput,
+  handlePlaceEntitiesPoint,
+  handleQdimInput,
+  handleQdimPoint,
+  PLACE_ENTITIES_CMD,
+} from './annotatePlacement';
+import {
+  computeStrokeFontPreview,
+  computeWorksheetPreview,
+  handleStrokeFontInput,
+  handleWorksheetFilterInput,
+} from './annotateDataFlows';
+
+// ---------------------------------------------------------------------------------------------
+// Dispatchers (called by commandRunner before the generic handlers)
+// ---------------------------------------------------------------------------------------------
+
+export function tryHandleAnnotatePoint(state: ActiveCommandState, worldPt: Point2D, doc: CadDocument, pickTol: number): CommandActionResult | null {
+  if (state.pointModifier) return null;
+  if (state.name === PLACE_ENTITIES_CMD) return handlePlaceEntitiesPoint(state, worldPt, doc);
+  if (state.name === 'QDIM' && state.step === 1) return handleQdimPoint(state, worldPt, doc);
+  if (state.name === 'MLEADERALIGN' && state.step === 1) return handleMleaderAlignPoint(state, worldPt, doc);
+  if (state.name === 'ARCTEXT') return handleArcTextPoint(state, worldPt, doc, pickTol);
+  return null;
+}
+
+export function tryHandleAnnotateInput(state: ActiveCommandState, rawInput: string, doc: CadDocument, cursorWorld: Point2D | null): CommandActionResult | null {
+  if (state.name === PLACE_ENTITIES_CMD) return handlePlaceEntitiesInput(state, rawInput, doc, cursorWorld);
+  if (state.name === 'QDIM' && state.step === 1) return handleQdimInput(state, rawInput, doc, cursorWorld);
+  if (state.name === 'DIMINSPECT' && state.step === 1) return handleDimInspectInput(state, rawInput, doc);
+  if (state.name === 'MLEADERALIGN' && state.step === 1) return handleMleaderAlignInput(state, rawInput, doc, cursorWorld);
+  if (state.name === 'ARCTEXT') return handleArcTextInput(state, rawInput, doc);
+  if (state.name === 'STROKEFONT' && state.step === 1) return handleStrokeFontInput(state, rawInput, doc);
+  return handleWorksheetFilterInput(state, rawInput, doc);
+}
+
+export function tryComputeAnnotatePreview(state: ActiveCommandState, cursor: Point2D, doc: CadDocument): CommandPreview | null {
+  if (state.name === PLACE_ENTITIES_CMD) return computePlaceEntitiesPreview(state, cursor, doc);
+  if (state.name === 'QDIM' && state.step === 1) return computeQdimPreview(state, cursor, doc);
+  if (state.name === 'MLEADERALIGN' && state.step === 1) return computeMleaderAlignPreview(state, cursor, doc);
+  if (state.name === 'ARCTEXT') return computeArcTextPreview(state, doc);
+  if (state.name === 'STROKEFONT' && state.step === 1) return computeStrokeFontPreview(state, doc);
+  return computeWorksheetPreview(state, cursor, doc);
+}

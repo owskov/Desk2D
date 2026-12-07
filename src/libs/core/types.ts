@@ -542,6 +542,12 @@ export interface ArcTextEntity extends BaseEntity {
   height: number;
   side: 'convex' | 'concave';
   offsetFromArc?: number;
+  /**
+   * Letter layout along the arc. `fit` (also when undefined, for older drawings) spreads the letters over the
+   * whole arc; `center` / `left` / `right` use normal letter spacing and fall back to `fit` when the text is
+   * longer than the arc.
+   */
+  align?: 'fit' | 'center' | 'left' | 'right';
 }
 
 export interface LeaderEntity extends BaseEntity {

@@ -1,0 +1,295 @@
+/**
+ * Annotation data flows for TCOUNT, STROKEFONT, WORKSHEET and DIMAUTOSPACE (preview group
+ * `advanced_annotate_gdt`). Each flow starts verb-first (asks for objects when nothing is selected),
+ * explains its choices in plain words and shows a ghost where something is placed.
+ */
+import { Point2D } from '@geom/index';
+import {
+  CadDocument,
+  CadEntity,
+  createId,
+  createLiveWorksheet,
+  EntityType,
+  explodeStrokeTextToPolylines,
+  Layer,
+  resolveDimensionCollisions,
+  StrokeFontFamily,
+} from '@core/index';
+import { evaluateFieldText } from '@scripting/index';
+import type { ActiveCommandState, CommandActionResult, CommandPreview } from './commandRunner';
+import { annotationLayerFor, createVerbFirstPickState } from './annotatePlacement';
+
+// ---------------------------------------------------------------------------------------------
+// TCOUNT
+// ---------------------------------------------------------------------------------------------
+
+const TCOUNT_TYPES = new Set(['text', 'mtext', 'leader', 'insert']);
+
+export function startTcount(doc: CadDocument, selectedIds: ReadonlySet<string>): CommandActionResult {
+  const targets = [...selectedIds].filter((id) => {
+    const e = doc.entities.find((x) => x.id === id);
+    return Boolean(e && TCOUNT_TYPES.has(e.type));
+  });
+  if (targets.length === 0) {
+    return createVerbFirstPickState(
+      'TCOUNT',
+      'the texts, leaders or blocks to number',
+      selectedIds.size > 0 ? 'TCOUNT: The selection has no text, leader or block — pick the ones to number.' : undefined,
+    );
+  }
+  return {
+    nextState: {
+      name: 'TCOUNT',
+      step: 0,
+      prompt: `TCOUNT (${targets.length} objects): Pick a numbering below, or type prefix,start,step[,digits,suffix,x|y] (x = left→right, y = top→bottom):`,
+      options: [
+        { label: '1, 2, 3 … left → right', keyword: ',1,1' },
+        { label: 'D-01, D-02 … left → right', keyword: 'D-,1,1,2' },
+        { label: 'P-1, P-2 … top → bottom', keyword: 'P-,1,1,0,,y' },
+        { label: '1, 2, 3 … in pick order', keyword: ',1,1,0,,select' },
+      ],
+      points: [],
+      entityIds: targets,
+    },
+    expectText: true,
+  };
+}
+
+// ---------------------------------------------------------------------------------------------
+// STROKEFONT: ask for the font and keep an editable copy of the source text (RAPPORT §4)
+// ---------------------------------------------------------------------------------------------
+
+export const STROKEFONT_SOURCE_LAYER = 'STROKEFONT-SOURCE';
+const STROKE_FAMILIES: readonly StrokeFontFamily[] = ['simplex', 'romans', 'iso', 'gothic'];
+const FAMILY_LABEL: Record<StrokeFontFamily, string> = { simplex: 'Simplex', romans: 'RomanS', iso: 'ISO', gothic: 'Gothic' };
+
+function defaultFamily(doc: CadDocument, textIds: readonly string[]): StrokeFontFamily {
+  const first = doc.entities.find((e) => e.id === textIds[0]);
+  if (first?.type === 'text' && first.styleName) {
+    const style = doc.textStyles?.find((s) => s.name.toLowerCase() === first.styleName!.toLowerCase());
+    if (style?.strokeFont && style.strokeFont !== 'none') return style.strokeFont as StrokeFontFamily;
+  }
+  return 'simplex';
+}
+
+function strokeFontState(textIds: readonly string[], family: StrokeFontFamily, keepCopy: boolean): ActiveCommandState {
+  return {
+    name: 'STROKEFONT',
+    step: 1,
+    mode: `${family}|${keepCopy ? 'keep' : 'drop'}`,
+    entityIds: [...textIds],
+    points: [],
+    prompt: `STROKEFONT (${textIds.length} text${textIds.length === 1 ? '' : 's'}): font ${FAMILY_LABEL[family]} · ${
+      keepCopy ? `editable copy kept on hidden layer "${STROKEFONT_SOURCE_LAYER}"` : 'no editable copy'
+    } — press Enter to convert:`,
+    options: [
+      { label: 'Convert', keyword: 'CONVERT' },
+      ...STROKE_FAMILIES.map((f) => ({ label: FAMILY_LABEL[f], keyword: f.toUpperCase() })),
+      { label: keepCopy ? 'Do not keep a copy' : 'Keep editable copy', keyword: 'COPY' },
+    ],
+  };
+}
+
+export function startStrokeFont(doc: CadDocument, selectedIds: ReadonlySet<string>): CommandActionResult {
+  const textIds = [...selectedIds].filter((id) => doc.entities.find((e) => e.id === id)?.type === 'text');
+  if (textIds.length === 0) {
+    return createVerbFirstPickState(
+      'STROKEFONT',
+      'the single-line TEXT objects to turn into engraving strokes',
+      selectedIds.size > 0 ? 'STROKEFONT: The selection has no single-line TEXT (MText is not supported).' : undefined,
+    );
+  }
+  return { nextState: strokeFontState(textIds, defaultFamily(doc, textIds), true) };
+}
+
+export function convertTextsToStrokes(
+  d: CadDocument,
+  textIds: readonly string[],
+  family: StrokeFontFamily,
+  keepCopy: boolean,
+): { doc: CadDocument; createdIds: string[] } {
+  const idSet = new Set(textIds);
+  const created: CadEntity[] = [];
+  const kept: CadEntity[] = [];
+  for (const e of d.entities) {
+    if (!idSet.has(e.id) || e.type !== 'text') continue;
+    const resolved = evaluateFieldText(e.fieldExpr || e.text, d, e);
+    const groupId = createId('stroke');
+    created.push(...explodeStrokeTextToPolylines(e, family, resolved).map((p) => ({ ...p, groupId })));
+    if (keepCopy) kept.push({ ...e, layer: STROKEFONT_SOURCE_LAYER });
+  }
+  let layers = d.layers;
+  if (keepCopy && kept.length > 0 && !layers.some((l) => l.name === STROKEFONT_SOURCE_LAYER)) {
+    const src: Layer = {
+      name: STROKEFONT_SOURCE_LAYER,
+      color: '#9ca3af',
+      linetype: 'CONTINUOUS',
+      lineweight: 0.25,
+      visible: false,
+      frozen: false,
+      locked: false,
+      printable: false,
+      description: 'Editable source text kept by STROKEFONT (turn on to edit and convert again).',
+    };
+    layers = [...layers, src];
+  }
+  const entities = d.entities.flatMap((e) => {
+    if (!idSet.has(e.id) || e.type !== 'text') return [e];
+    return keepCopy ? [kept.find((k) => k.id === e.id)!] : [];
+  });
+  return { doc: { ...d, layers, entities: [...entities, ...created] }, createdIds: created.map((c) => c.id) };
+}
+
+export function handleStrokeFontInput(state: ActiveCommandState, rawInput: string, doc: CadDocument): CommandActionResult {
+  const ids = state.entityIds ?? [];
+  const [fam0, keep0] = (state.mode ?? 'simplex|keep').split('|');
+  let family = (STROKE_FAMILIES.includes(fam0 as StrokeFontFamily) ? fam0 : 'simplex') as StrokeFontFamily;
+  let keep = keep0 !== 'drop';
+  const up = rawInput.trim().toUpperCase();
+  if (!up || up === 'CONVERT') {
+    const preview = convertTextsToStrokes(doc, ids, family, keep);
+    return {
+      nextState: null,
+      docPatch: (d) => convertTextsToStrokes(d, ids, family, keep).doc,
+      pushUndo: true,
+      selection: new Set(preview.createdIds),
+      logs: [
+        `STROKEFONT: Converted ${ids.length} text object(s) into ${preview.createdIds.length} single-line stroke(s) (${FAMILY_LABEL[family]}).` +
+          (keep ? ` The editable text is kept on hidden layer "${STROKEFONT_SOURCE_LAYER}".` : ''),
+      ],
+    };
+  }
+  if (up === 'COPY') keep = !keep;
+  else if (STROKE_FAMILIES.includes(up.toLowerCase() as StrokeFontFamily)) family = up.toLowerCase() as StrokeFontFamily;
+  else return { nextState: state, logs: ['STROKEFONT: Choose a font, toggle the copy, or press Enter to convert.'] };
+  return { nextState: strokeFontState(ids, family, keep) };
+}
+
+export function computeStrokeFontPreview(state: ActiveCommandState, doc: CadDocument): CommandPreview {
+  const [fam] = (state.mode ?? 'simplex').split('|');
+  const family = (STROKE_FAMILIES.includes(fam as StrokeFontFamily) ? fam : 'simplex') as StrokeFontFamily;
+  const ids = new Set(state.entityIds ?? []);
+  const entities: CadEntity[] = [];
+  for (const e of doc.entities) {
+    if (ids.has(e.id) && e.type === 'text') entities.push(...explodeStrokeTextToPolylines(e, family, evaluateFieldText(e.fieldExpr || e.text, doc, e)));
+  }
+  return { entities, rubberBands: [] };
+}
+
+// ---------------------------------------------------------------------------------------------
+// WORKSHEET: filter what is listed and place it with a ghost (RAPPORT §4: 34 rows incl. dims & IDs)
+// ---------------------------------------------------------------------------------------------
+
+export const WORKSHEET_COLUMNS = ['Type', 'Layer', 'Label', 'Length', 'Area'];
+const GEOMETRY_TYPES: EntityType[] = ['line', 'polyline', 'circle', 'arc', 'ellipse', 'spline', 'insert', 'region', 'donut', 'mline', 'hatch'];
+
+type WorksheetFilter = 'geometry' | 'all' | 'layer';
+
+function worksheetOptions(state: ActiveCommandState, doc: CadDocument) {
+  const filter = (state.mode as WorksheetFilter) || 'geometry';
+  if (filter === 'all') return { title: 'LIVE WORKSHEET', columns: WORKSHEET_COLUMNS };
+  if (filter === 'layer') return { title: `LIVE WORKSHEET — ${doc.currentLayer}`, filterLayer: doc.currentLayer, columns: WORKSHEET_COLUMNS };
+  return { title: 'LIVE WORKSHEET — GEOMETRY', filterTypes: GEOMETRY_TYPES, columns: WORKSHEET_COLUMNS };
+}
+
+function strokeFreeDoc(doc: CadDocument): CadDocument {
+  // Engraving strokes from STROKEFONT are text, not parts: keep them out of the worksheet.
+  return { ...doc, entities: doc.entities.filter((e) => !(e.groupId && e.groupId.startsWith('stroke'))) };
+}
+
+export function buildWorksheetAt(state: ActiveCommandState, doc: CadDocument, at: Point2D) {
+  const tbl = createLiveWorksheet(strokeFreeDoc(doc), at, worksheetOptions(state, doc));
+  return { ...tbl, layer: annotationLayerFor(doc, 'text') };
+}
+
+function worksheetPrompt(filter: WorksheetFilter, rows: number, hasSel: boolean): string {
+  const what = filter === 'all' ? 'all objects' : filter === 'layer' ? 'objects on the current layer' : 'geometry only (no dimensions or text)';
+  return `WORKSHEET: ${rows} row(s) — ${what}. Click where the table goes${hasSel ? ', or choose [Refresh/Edit]' : ''}:`;
+}
+
+export function startWorksheet(doc: CadDocument, selectedIds: ReadonlySet<string>): CommandActionResult {
+  const selWs = [...selectedIds].find((id) => {
+    const e = doc.entities.find((x) => x.id === id);
+    return e?.type === 'table' && Boolean(e.worksheetBinding);
+  });
+  const base: ActiveCommandState = {
+    name: 'WORKSHEET',
+    step: 0,
+    mode: 'geometry',
+    prompt: '',
+    options: worksheetChips('geometry', Boolean(selWs)),
+    points: [],
+    entityIds: selWs ? [selWs] : undefined,
+  };
+  const rows = buildWorksheetAt(base, doc, { x: 0, y: 0 }).rows - 1;
+  return { nextState: { ...base, prompt: worksheetPrompt('geometry', rows, Boolean(selWs)) } };
+}
+
+function worksheetChips(filter: WorksheetFilter, hasSel: boolean) {
+  return [
+    { label: `${filter === 'geometry' ? '● ' : ''}Geometry only`, keyword: 'GEOMETRY' },
+    { label: `${filter === 'all' ? '● ' : ''}All objects`, keyword: 'ALLOBJECTS' },
+    { label: `${filter === 'layer' ? '● ' : ''}Current layer`, keyword: 'LAYERONLY' },
+    { label: 'Refresh all worksheets', keyword: 'REFRESH' },
+    ...(hasSel ? [{ label: 'Edit cell (row,col,value)', keyword: 'EDIT' }] : []),
+  ];
+}
+
+/** Filter chips for WORKSHEET step 0; returns null for other input (handled by the existing v4 handler). */
+export function handleWorksheetFilterInput(state: ActiveCommandState, rawInput: string, doc: CadDocument): CommandActionResult | null {
+  if (state.name !== 'WORKSHEET' || state.step !== 0 || (state.mode && !['geometry', 'all', 'layer'].includes(state.mode))) return null;
+  const up = rawInput.trim().toUpperCase();
+  const map: Record<string, WorksheetFilter> = { GEOMETRY: 'geometry', ALLOBJECTS: 'all', LAYERONLY: 'layer' };
+  const filter = map[up];
+  if (!filter) return null;
+  const hasSel = Boolean(state.entityIds?.[0]);
+  const next = { ...state, mode: filter, options: worksheetChips(filter, hasSel) };
+  const rows = buildWorksheetAt(next, doc, { x: 0, y: 0 }).rows - 1;
+  return { nextState: { ...next, prompt: worksheetPrompt(filter, rows, hasSel) } };
+}
+
+export function handleWorksheetPoint(state: ActiveCommandState, worldPt: Point2D, doc: CadDocument): CommandActionResult {
+  const tbl = buildWorksheetAt(state, doc, worldPt);
+  return {
+    nextState: null,
+    docPatch: (d) => ({ ...d, entities: [...d.entities, tbl] }),
+    pushUndo: true,
+    selection: new Set([tbl.id]),
+    logs: [`WORKSHEET: Inserted a Live Worksheet with ${tbl.rows - 1} row(s). Run WORKSHEET › Refresh after changing the drawing.`],
+  };
+}
+
+export function computeWorksheetPreview(state: ActiveCommandState, cursor: Point2D, doc: CadDocument): CommandPreview | null {
+  if (state.name !== 'WORKSHEET' || state.step !== 0 || state.mode === 'EDIT_CELL') return null;
+  return { entities: [buildWorksheetAt(state, doc, cursor)], rubberBands: [] };
+}
+
+// ---------------------------------------------------------------------------------------------
+// DIMAUTOSPACE: report exactly what moved and select it
+// ---------------------------------------------------------------------------------------------
+
+export function startDimAutoSpace(doc: CadDocument): CommandActionResult {
+  const res = resolveDimensionCollisions(doc);
+  const movedIds = res.doc.entities
+    .filter((e, i) => e.type === 'dimension' && e !== doc.entities[i])
+    .map((e) => e.id);
+  if (res.adjustedCount === 0) {
+    return {
+      nextState: null,
+      executed: true,
+      logs: [res.unresolvedCount > 0 ? `DIMAUTOSPACE: ${res.unresolvedCount} dimension label(s) are still crowded — move them with grips.` : 'DIMAUTOSPACE: No overlapping dimension labels found.'],
+    };
+  }
+  return {
+    nextState: null,
+    executed: true,
+    docPatch: (d) => resolveDimensionCollisions(d).doc,
+    pushUndo: true,
+    selection: new Set(movedIds),
+    logs: [
+      `DIMAUTOSPACE: Moved ${res.adjustedCount} overlapping dimension(s) outward, away from the geometry (now selected; Ctrl+Z undoes)${
+        res.unresolvedCount > 0 ? `; ${res.unresolvedCount} still crowded` : ''
+      }.`,
+    ],
+  };
+}

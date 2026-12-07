@@ -188,6 +188,8 @@ import {
   createBlockPickCommandState,
   createConstrainPickCommandState,
   createPlaceBlockCommandState,
+  createPlaceEntitiesCommandState,
+  type PlaceEntitiesRequest,
   DRAFTING_TOGGLE_COMMANDS,
   handleCommandInput,
   handleCommandPoint,
@@ -195,6 +197,7 @@ import {
   syncCommandStateWithDoc,
 } from './engine/commandRunner';
 import { DIRECT_DIM_CONSTRAINT_NAMES, DIRECT_GEOM_CONSTRAINT_NAMES } from './engine/v3Commands';
+import { annotationLayerFor } from './engine/annotatePlacement';
 import type { InteractiveConstraintPickSpec } from '@parametric/index';
 import { Ribbon } from './components/Ribbon';
 import {
@@ -1685,6 +1688,21 @@ export const App: React.FC = () => {
       appendLogs([`SYMBOLS: Click on canvas to place "${displayName}" with live preview & OSNAP (R90 to rotate +90°, Esc to finish).`]);
     },
     [doc.activeSpace, doc.activeTraceId, doc.blocks, currentTab.beditSession, appendLogs],
+  );
+
+  /** Canvas-first annotation placement (TABLE / FIELD / TOLERANCE / DATALINK) with ghost preview + OSNAP. */
+  const handleStartPlaceEntities = useCallback(
+    (req: PlaceEntitiesRequest) => {
+      if (doc.activeTraceId) {
+        appendLogs([`TRACE mode active: exit Trace before placing ${req.noun ?? 'objects'}.`]);
+        return;
+      }
+      const next = createPlaceEntitiesCommandState(req);
+      setActiveCommand(next);
+      setDialog(null);
+      appendLogs([next.prompt]);
+    },
+    [doc.activeTraceId, appendLogs],
   );
 
   const handleZoomExtents = useCallback(() => {
@@ -6604,6 +6622,7 @@ export const App: React.FC = () => {
           appendLogs([`PLACEBLOCK: Click on canvas to place "${name}" (R90 to rotate +90°, Esc to finish).`]);
         }}
         onStartPlaceSymbol={handleStartPlaceSymbol}
+        onStartPlaceEntities={handleStartPlaceEntities}
         onStartConstrainPick={(spec: InteractiveConstraintPickSpec, preselectedIds?: readonly string[]) => {
           if (doc.activeSpace !== 'model') {
             appendLogs(['CONSTRAINT: Switch to Model Space before applying 2D constraints.']);
@@ -6783,13 +6802,11 @@ export const App: React.FC = () => {
         onCreateTable={(tableProps: Omit<TableEntity, 'id' | 'type' | 'layer' | 'color' | 'linetype' | 'lineweight' | 'ltscale'>) => {
           const ent: TableEntity = {
             ...makeBaseProps(doc),
-            layer: doc.layers.some((l) => l.name === 'TEXT') ? 'TEXT' : doc.currentLayer,
+            layer: annotationLayerFor(doc, 'text'),
             type: 'table',
             ...tableProps,
           };
-          commitDocChange((d) => ({ ...d, entities: [...d.entities, ent] }), true);
-          setSelectedIds(new Set([ent.id]));
-          appendLogs([`TABLE placed (${ent.rows}×${ent.cols}).`]);
+          handleStartPlaceEntities({ label: 'TABLE', entities: [ent], anchor: ent.position, noun: `table (${ent.rows}×${ent.cols})` });
         }}
         onFindReplace={(query, replacement, caseSensitive) => {
           if (doc.activeTraceId) {
@@ -6894,6 +6911,7 @@ export const App: React.FC = () => {
           }
           uiLang={uiLang}
           onStartPlaceSymbol={handleStartPlaceSymbol}
+          onStartPlaceEntities={handleStartPlaceEntities}
           onApplyDoc={(updater, logMsg, nextSel) => {
             if (doc.activeTraceId || doc.activeSpace !== 'model') return false;
             commitDocChange(updater, true, {

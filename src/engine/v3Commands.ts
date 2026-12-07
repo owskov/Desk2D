@@ -3,7 +3,9 @@ import {
   blendCurves,
   booleanLoops2D,
   BooleanOp,
+  closestPointOnArc,
   dist,
+  distPointToSegment,
   generateHelix2D,
   matBlockTransform,
   Point2D,
@@ -16,6 +18,8 @@ import {
 } from '@geom/index';
 import {
   addDimensionBreak,
+  computeDimensionGeometry,
+  type DimensionEntity,
   alignMultileaders,
   ArcTextEntity,
   auditAndRecoverDocument,
@@ -75,6 +79,7 @@ import {
   solveConstraintsSafe,
 } from '@parametric/index';
 import type { ActiveCommandState, CommandActionResult, CommandPreview } from './commandRunner';
+import { createDimInspectOptionsState, createQdimPlaceState, createVerbFirstPickState } from './annotatePlacement';
 
 function entityToClosedLoops(ent: CadEntity): Point2D[][] | null {
   if (ent.type === 'region' || ent.type === 'hatch' || ent.type === 'gradient') {
@@ -1301,13 +1306,22 @@ export function tryStartV3Command(
     case 'ARCTEXT': {
       const arc = doc.entities.find((e) => selectedIds.has(e.id) && e.type === 'arc');
       if (!arc || arc.type !== 'arc') {
-        return { nextState: null, logs: ['ARCTEXT: Select an Arc first, then run ARCTEXT.'] };
+        return {
+          nextState: {
+            name: 'ARCTEXT',
+            step: 0,
+            prompt: 'ARCTEXT: Click the arc to write along:',
+            options: [],
+            points: [],
+            entityIds: [],
+          },
+        };
       }
       return {
         nextState: {
           name: 'ARCTEXT',
           step: 0,
-          prompt: 'ARCTEXT: Type text to place along the selected arc:',
+          prompt: 'ARCTEXT: Type the text to place along the arc, then press Enter:',
           options: [],
           points: [],
           entityIds: [arc.id],
@@ -1373,49 +1387,53 @@ export function tryStartV3Command(
       };
     }
     case 'QDIM': {
-      if (selectedIds.size === 0) return { nextState: null, logs: ['QDIM: Select geometry objects first.'] };
-      const dims = createQuickDimensions(doc, [...selectedIds], doc.dimStyle.textHeight * 3, 'horizontal').map((dim) =>
-        bindDimensionAssociations({ ...dim, ...(doc.dimStyle.name ? { styleName: doc.dimStyle.name } : {}) }, doc, 1e-2),
-      );
-      if (dims.length === 0) return { nextState: null, logs: ['QDIM: Need at least 2 distinct X positions in selection.'] };
-      return {
-        nextState: null,
-        docPatch: (d) => ({ ...d, entities: [...d.entities, ...dims] }),
-        pushUndo: true,
-        logs: [`QDIM: Created ${dims.length} chained associative horizontal dimension(s).`],
-      };
+      const ids = [...selectedIds].filter((id) => doc.entities.some((e) => e.id === id && e.type !== 'dimension'));
+      if (ids.length === 0) return createVerbFirstPickState('QDIM', 'the objects to dimension (holes, lines, edges)');
+      return { nextState: createQdimPlaceState(ids, doc), logs: ['QDIM: Move the cursor to place the chained dimensions (ghost preview), then click.'] };
     }
     case 'DIMSPACE': {
       const dims = doc.entities.filter((e) => selectedIds.has(e.id) && e.type === 'dimension').map((e) => e.id);
-      if (dims.length < 2) return { nextState: null, logs: ['DIMSPACE: Select 2 or more dimensions first.'] };
+      if (dims.length < 2) {
+        return createVerbFirstPickState(
+          'DIMSPACE',
+          '2 or more parallel dimensions (the first one stays put)',
+          selectedIds.size > 0 ? `DIMSPACE: ${dims.length} dimension(s) in the selection — pick at least 2.` : undefined,
+        );
+      }
       return {
         nextState: null,
         docPatch: (d) => spaceDimensionsEvenly(d, dims, d.dimStyle.textHeight * 2.5),
         pushUndo: true,
-        logs: [`DIMSPACE: Evenly spaced ${dims.length} dimensions.`],
+        selection: new Set(dims),
+        logs: [`DIMSPACE: Evenly spaced ${dims.length} dimensions (${(doc.dimStyle.textHeight * 2.5).toFixed(doc.settings.precision)} apart).`],
       };
     }
     case 'DIMINSPECT': {
-      const dim = doc.entities.find((e) => selectedIds.has(e.id) && e.type === 'dimension');
-      if (!dim) return { nextState: null, logs: ['DIMINSPECT: Select a dimension first.'] };
-      return {
-        nextState: null,
-        docPatch: (d) => setDimensionInspection(d, dim.id, { shape: 'round', label: 'INSP', rate: '100%' }),
-        pushUndo: true,
-        logs: ['DIMINSPECT: Added 100% inspection capsule to dimension.'],
-      };
+      const dims = doc.entities.filter((e) => selectedIds.has(e.id) && e.type === 'dimension').map((e) => e.id);
+      if (dims.length === 0) return createVerbFirstPickState('DIMINSPECT', 'the dimension(s) the workshop must inspect');
+      return { nextState: createDimInspectOptionsState(dims) };
     }
     case 'MLEADERALIGN': {
       const leaders = doc.entities.filter((e): e is Extract<CadEntity, { type: 'leader' }> => selectedIds.has(e.id) && e.type === 'leader');
-      if (leaders.length < 2) return { nextState: null, logs: ['MLEADERALIGN: Select 2 or more Leaders first.'] };
+      if (leaders.length < 2) {
+        return createVerbFirstPickState(
+          'MLEADERALIGN',
+          '2 or more leaders (balloon arrows)',
+          selectedIds.size > 0 ? `MLEADERALIGN: ${leaders.length} leader(s) in the selection — pick at least 2.` : undefined,
+        );
+      }
       const firstPts = leaders[0].points;
-      const alignX = firstPts.length > 0 ? firstPts[firstPts.length - 1].x : 0;
-      const leaderIds = leaders.map((e) => e.id);
+      const firstX = firstPts.length > 0 ? firstPts[firstPts.length - 1].x : 0;
       return {
-        nextState: null,
-        docPatch: (d) => alignMultileaders(d, leaderIds, alignX),
-        pushUndo: true,
-        logs: [`MLEADERALIGN: Aligned ${leaderIds.length} leaders cleanly to X=${alignX.toFixed(1)}.`],
+        nextState: {
+          name: 'MLEADERALIGN',
+          step: 1,
+          mode: 'ALIGNX',
+          prompt: `MLEADERALIGN (${leaders.length} leaders): Click the vertical line to align the text ends to, or press Enter to use the first leader (X=${firstX.toFixed(doc.settings.precision)}):`,
+          options: [{ label: `First leader (X=${firstX.toFixed(doc.settings.precision)})`, keyword: 'FIRST' }],
+          points: [],
+          entityIds: leaders.map((e) => e.id),
+        },
       };
     }
     case 'GOTOURL': {
@@ -1800,11 +1818,19 @@ export function tryHandleV3CommandPoint(
     }
 
     case 'DIMBREAK': {
-      const hit = doc.entities
-        .filter((e) => isEntityVisible(e, doc) && e.type === 'dimension')
-        .map((e) => ({ e, d: entityDistanceToPoint(e, pt, doc) }))
-        .sort((a, b) => a.d - b.d)[0];
-      if (!hit || hit.d > pickTol * 3) return { nextState: state, logs: ['DIMBREAK: Click closer to a dimension line.'] };
+      // Prefer the dimension whose *dimension line* is nearest: at a crossing, another dimension's extension
+      // line is often just as close and used to steal the break (RAPPORT 2.3 / §4).
+      const dims = doc.entities.filter((e): e is DimensionEntity => isEntityVisible(e, doc) && e.type === 'dimension');
+      const lineDist = (e: DimensionEntity) => {
+        const g = computeDimensionGeometry(e, doc);
+        return g.arc ? closestPointOnArc(pt, g.arc).dist : distPointToSegment(pt, g.dimLineStart, g.dimLineEnd);
+      };
+      const byLine = dims.map((e) => ({ e, d: lineDist(e) })).sort((a, b) => a.d - b.d)[0];
+      const hit =
+        byLine && byLine.d <= pickTol * 3
+          ? byLine
+          : dims.map((e) => ({ e, d: entityDistanceToPoint(e, pt, doc) })).sort((a, b) => a.d - b.d)[0];
+      if (!hit || hit.d > pickTol * 3) return { nextState: state, logs: ['DIMBREAK: Click on the dimension line where the gap should go.'] };
       return {
         nextState: null,
         docPatch: (d) => addDimensionBreak(d, hit.e.id, pt),
