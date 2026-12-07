@@ -98,6 +98,8 @@ function entityToClosedPoints(ent: CadEntity): Point2D[] | null {
 
 /** Chord length whose sagitta on radius r equals tol. */
 function chordForSagitta(r: number, tol: number): number {
+  // A circle smaller than the tolerance is within tolerance of any chord (exact-fit micro paths): never oversample it
+  if (tol >= r) return Math.max(1e-9, 2 * r);
   return Math.max(1e-9, 2 * Math.sqrt(Math.max(0, 2 * r * tol - tol * tol)));
 }
 
@@ -128,7 +130,7 @@ function camClosedRing(ent: CadEntity, tol: number): Point2D[] | null {
     return sampleArc(
       { center: ent.center, radius: ent.radius, startAngle: 0, endAngle: Math.PI * 2, clockwise: false },
       chordForSagitta(ent.radius, tol),
-      48,
+      ent.radius <= tol ? 8 : 48,
     ).slice(0, -1);
   }
   if (
@@ -220,10 +222,53 @@ export function ringStrictlyInside(inner: readonly Point2D[], outer: readonly Po
 /** Layer that receives kerf-compensated toolpaths, so the design outlines stay untouched and are never cut twice. */
 export const CAM_KERF_LAYER = 'CAM_KERF';
 
+/** Layers that never hold parts (sheet frames, title blocks, construction / centre lines, annotations…). */
+export const CAM_NON_PART_LAYER_RE =
+  /^(DEFPOINTS|DIMENSIONS?|DIMS?|CENTER|CENTERLINES?|HATCH|TEXT|ANNOT(ATION)?|NOTES?|TITLEBLOCK|VIEWPORTS?|CONSTRUCTION|GRID|SHEETS?|BORDERS?|FRAMES?|STOCK)$/i;
+
+/**
+ * Outlines that look like a drawn sheet / stock border rather than a part: a top-level outline that encloses
+ * a "hole" which has holes of its own (a panel with holes drawn inside the sheet), or — for a scope — the
+ * top-level outline around a scope that contains holes but no part outline (the user selected the panel).
+ * Everything inside such a border is cut as a hole (smaller, no tabs), so the UI must say so.
+ */
+export function findLikelySheetBorders(doc: CadDocument, scopeIds?: readonly string[]): string[] {
+  const tree = getContourTree(doc);
+  const hasChildren = new Set<string>();
+  for (const node of tree.values()) if (node.parent) hasChildren.add(node.parent);
+  const borders = new Set<string>();
+  for (const [id, node] of tree) {
+    if (node.depth === 1 && hasChildren.has(id) && node.parent) borders.add(node.parent);
+  }
+  if (scopeIds && scopeIds.length > 0) {
+    const inScope = scopeIds.filter((id) => tree.has(id));
+    if (inScope.length > 0 && inScope.every((id) => tree.get(id)!.depth % 2 === 1)) {
+      for (const id of inScope) {
+        let cur = id;
+        while (tree.get(cur)?.parent) cur = tree.get(cur)!.parent!;
+        if (cur !== id) borders.add(cur);
+      }
+    }
+  }
+  return [...borders];
+}
+
+/** Move outlines to the non-printing DEFPOINTS layer (created when missing), so they stop counting as parts. */
+export function moveToDefpoints(doc: CadDocument, ids: readonly string[]): CadDocument {
+  const idSet = new Set(ids);
+  const has = doc.layers.some((l) => l.name.toUpperCase() === 'DEFPOINTS');
+  const base = doc.layers[0];
+  return {
+    ...doc,
+    layers: has || !base ? doc.layers : [...doc.layers, { ...base, name: 'DEFPOINTS', printable: false, locked: false, visible: true, frozen: false, description: 'Sheet frames and reference geometry (never cut)' }],
+    entities: doc.entities.map((e) => (idSet.has(e.id) ? { ...e, layer: 'DEFPOINTS' } : e)),
+  };
+}
+
 /** True for geometry that can be a real part outline: visible, printable, not a sheet frame (DEFPOINTS) and not a kerf toolpath. */
 export function isCamPartCandidate(doc: CadDocument, ent: CadEntity): boolean {
   const layer = ent.layer.toUpperCase();
-  if (layer === 'DEFPOINTS' || layer === CAM_KERF_LAYER) return false;
+  if (layer === CAM_KERF_LAYER || CAM_NON_PART_LAYER_RE.test(layer)) return false;
   // A generated kerf toolpath stays a toolpath even when it is moved to another layer
   if (ent.camKerf) return false;
   if (!isEntityVisible(ent, doc)) return false;
@@ -444,6 +489,50 @@ export interface KerfCompOptions {
   keepOriginal?: boolean;
 }
 
+/**
+ * Offset a closed ring by `d` along each edge's left normal with ROUND joins at the corners the offset goes around
+ * (the cutter centre sweeps an arc about the corner, so an acute outside corner is never gouged by a clamped miter)
+ * and exact line intersections at the corners it goes into. Returns polyline vertices (bulge = arc to the next one).
+ */
+function offsetRingRoundJoins(pts: readonly Point2D[], d: number): PolylineVertex[] | null {
+  const n = pts.length;
+  if (n < 3) return null;
+  const dirs: Point2D[] = [];
+  const norms: Point2D[] = [];
+  for (let i = 0; i < n; i++) {
+    const e = sub(pts[(i + 1) % n], pts[i]);
+    const l = Math.hypot(e.x, e.y);
+    if (l < 1e-12) return null;
+    dirs.push(pt(e.x / l, e.y / l));
+    norms.push(pt((-e.y / l) * d, (e.x / l) * d));
+  }
+  const out: PolylineVertex[] = [];
+  for (let i = 0; i < n; i++) {
+    const ip = (i - 1 + n) % n;
+    const p = pts[i];
+    const a = pt(p.x + norms[ip].x, p.y + norms[ip].y);
+    const b = pt(p.x + norms[i].x, p.y + norms[i].y);
+    const va = sub(a, p);
+    const vb = sub(b, p);
+    const theta = Math.atan2(va.x * vb.y - va.y * vb.x, va.x * vb.x + va.y * vb.y);
+    const diverging = (b.x - a.x) * dirs[ip].x + (b.y - a.y) * dirs[ip].y > 1e-12;
+    if (diverging && Math.abs(theta) > 0.02) {
+      out.push({ x: a.x, y: a.y, bulge: Math.tan(theta / 4) });
+      out.push({ x: b.x, y: b.y });
+      continue;
+    }
+    // Lines a + t·dirPrev and b + s·dirNext
+    const den = dirs[ip].x * dirs[i].y - dirs[ip].y * dirs[i].x;
+    if (Math.abs(den) < 1e-12) {
+      out.push({ x: b.x, y: b.y });
+      continue;
+    }
+    const t = ((b.x - a.x) * dirs[i].y - (b.y - a.y) * dirs[i].x) / den;
+    out.push({ x: a.x + dirs[ip].x * t, y: a.y + dirs[ip].y * t });
+  }
+  return out;
+}
+
 export interface KerfCompResult {
   doc: CadDocument;
   outerCompensated: number;
@@ -547,6 +636,14 @@ export function applyKerfCompensation(
       continue;
     }
 
+    // The miter offset above proves the toolpath is valid; the path actually written rounds the outside corners so
+    // the cutter keeps exactly half its width from every edge (a clamped miter would gouge an acute corner).
+    const round = offsetRingRoundJoins(pts, signedOffset);
+    const roundChords = round ? dedupeRing(round.map((v) => pt(v.x, v.y))) : null;
+    const vertices =
+      round && roundChords && roundChords.length >= 3 && !hasSelfIntersection(roundChords)
+        ? round
+        : offsetPts.map((p) => ({ x: p.x, y: p.y }));
     const id = createId();
     createdIds.push(id);
     sourceIdsOfCreated.push(ent.id);
@@ -558,7 +655,7 @@ export function applyKerfCompensation(
       color: ent.color,
       type: 'polyline',
       closed: true,
-      vertices: offsetPts.map((p) => ({ x: p.x, y: p.y })),
+      vertices,
     });
     if (isOuter) outerCompensated++;
     else innerCompensated++;
@@ -575,6 +672,14 @@ export function applyKerfCompensation(
     replacedIds: [...replacedIds],
     collapsedIds,
   };
+}
+
+/** Drill tolerance: a round hole within ±0.5 % of the bit is drilled to size (unit rounding), anything else is milled. */
+export const DRILL_DIAMETER_TOLERANCE = 0.005;
+
+/** The ONE rule (Studio + exporter) for "this hole is the bit size and can be drilled". */
+export function isDrillableDiameter(holeDia: number, toolDia: number): boolean {
+  return toolDia > 0 && Math.abs(holeDia - toolDia) <= toolDia * DRILL_DIAMETER_TOLERANCE;
 }
 
 /** Relative clearance used to toolpath a slot / notch / hole that is exactly the cutter width. */
@@ -646,9 +751,9 @@ export function applyKerfToolpathPlan(doc: CadDocument, plan: KerfToolpathPlan):
   const hasLayer = doc.layers.some((l) => l.name.toUpperCase() === CAM_KERF_LAYER);
   return {
     ...doc,
-    // A hidden / frozen CAM_KERF layer would silently ignore the new toolpaths: an explicit kerf run shows it again
+    // A hidden / frozen / non-printing CAM_KERF layer would silently ignore the new toolpaths: an explicit kerf run shows it again
     layers: hasLayer
-      ? doc.layers.map((l) => (l.name.toUpperCase() === CAM_KERF_LAYER && (!l.visible || l.frozen) ? { ...l, visible: true, frozen: false } : l))
+      ? doc.layers.map((l) => (l.name.toUpperCase() === CAM_KERF_LAYER && (!l.visible || l.frozen || l.printable === false) ? { ...l, visible: true, frozen: false, printable: true } : l))
       : [
           ...doc.layers,
           {
@@ -1350,7 +1455,7 @@ export function exportDocumentToGcode(
       e.type === 'circle' &&
       !e.camKerf &&
       toolDia !== undefined &&
-      Math.abs(e.radius * 2 * docToOut - toolDia) <= toolDia * 0.02 &&
+      isDrillableDiameter(e.radius * 2 * docToOut, toolDia) &&
       ((options.depthById?.get(e.id) ?? getContourDepths(doc).get(e.id) ?? 0) % 2 === 1)
     ) {
       drillHoles.push(scalePt(e.center));
@@ -1659,7 +1764,19 @@ export function exportDocumentToGcode(
           error: `Cannot place ${tabCount} holding tab(s) on outer profile #${pIdx + 1}: perimeter (${fmt(perim)} ${outUnits}) is too small at 0.001 ${outUnits} precision. Set Holding Tabs to 0 or enlarge geometry.`,
         };
       }
-      let effW = Math.min(tabWidth, (perim / tabCount) * 0.5);
+      // The cutter eats half its diameter into each end of a raised span: the span is the bridge left standing
+      // (tabWidth) PLUS the bit diameter, otherwise the full-depth cuts on both sides meet and the part drops loose.
+      const bitDia = toolDia ?? 0;
+      // (with an unknown bit the old span-only rule applies)
+      const minBridge = bitDia > 0 ? (outUnits === 'in' ? 0.04 : 1) : 0;
+      let effW = Math.min(tabWidth + bitDia, (perim / tabCount) * 0.5);
+      if (bitDia > 0 && effW - bitDia < minBridge) {
+        return {
+          moves: [],
+          ok: false,
+          error: `Outer profile #${pIdx + 1} is too small for ${tabCount} holding tab(s) with a Ø${fmt(bitDia)} ${outUnits} bit (each tab needs the bit diameter + at least ${minBridge} ${outUnits} of bridge). Reduce Holding Tabs or set Holding Tabs to 0.`,
+        };
+      }
       for (let attempt = 0; attempt < 8; attempt++) {
         if (effW < 1e-3) break;
         const candMoves = subdivideLoopWithTabs(path.pts, tabCount, effW);
@@ -1719,6 +1836,7 @@ export function exportDocumentToGcode(
 
         if (
           !hasZeroLengthFullBetweenTabs &&
+          effW - bitDia >= minBridge &&
           qTab > 1e-6 &&
           distinctNonZeroTabs >= tabCount &&
           qTab <= qFull + 1e-9
@@ -1757,6 +1875,23 @@ export function exportDocumentToGcode(
     }
 
     planned.push({ pIdx, path, startPt, leadPt, hasLeadMove, moves });
+  }
+
+  // Requested radius compensation that cannot be applied to a closed profile would cut it ON the line (wrong size):
+  // refuse instead of silently falling back.
+  if (effectiveCutterComp !== 'none') {
+    const bad = planned.find((pl) => pl.path.closed && !(pl.hasLeadMove && toolDia && toolDia > 0));
+    if (bad) {
+      return {
+        gcode: '',
+        pathCount: 0,
+        passCount: 0,
+        skippedCount,
+        error: `${effectiveCutterComp} radius compensation cannot be applied to profile #${bad.pIdx + 1} (${
+          !(toolDia && toolDia > 0) ? 'the tool diameter is unknown' : 'no room for a lead-in of at least the tool radius — a neighbouring outline is too close'
+        }); it would be cut on the line and come out the wrong size. Set Radius compensation to None and use step 3 kerf toolpaths instead.`,
+      };
+    }
   }
 
   // Cross-path holding-tab integrity check: refuse export if another toolpath's full-depth cut
@@ -1927,7 +2062,8 @@ export function exportDocumentToGcode(
           // Not safely expressible as G2/G3 after rounding: cut the original points instead
           for (const v of mv.arc.via) lines.push(`G1 X${fmt(v.x)} Y${fmt(v.y)} F${fmt(feed)}`);
           lines.push(`G1 X${fmt(mv.p.x)} Y${fmt(mv.p.y)} F${fmt(feed)}`);
-        } else {
+        } else if (fmt(mv.p.x) !== fmt(prevXY.x) || fmt(mv.p.y) !== fmt(prevXY.y)) {
+          // (a zero-length move after rounding, e.g. around an exact-fit hole path, is never written)
           lines.push(`G1 X${fmt(mv.p.x)} Y${fmt(mv.p.y)} F${fmt(feed)}`);
         }
         prevXY = mv.p;

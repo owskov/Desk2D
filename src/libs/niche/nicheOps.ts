@@ -33,7 +33,7 @@ import {
   WirePinRef,
 } from '@core/index';
 import { exportDocumentToSvg } from '@export/index';
-import { ringStrictlyInside } from '@cam/index';
+import { getContourTree, isCamPartCandidate } from '@cam/index';
 
 function csvSafeCell(v: unknown): string {
   let s = String(v ?? '');
@@ -122,13 +122,6 @@ function contourOf(e: CadEntity): CutContour | null {
   return { ent: e, ring, area: Math.abs(polygonArea(ring)), minX: bb.minX, minY: bb.minY, maxX: bb.maxX, maxY: bb.maxY };
 }
 
-function contourInside(inner: CutContour, outer: CutContour): boolean {
-  if (inner.area >= outer.area) return false;
-  if (inner.minX < outer.minX || inner.maxX > outer.maxX || inner.minY < outer.minY || inner.maxY > outer.maxY) return false;
-  // Same strict rule as the CAM contour tree (no edge crossings), so cut list and G-code agree on part vs hole
-  return ringStrictlyInside(inner.ring, outer.ring);
-}
-
 function isOpenOutline(e: CadEntity): boolean {
   if (e.type === 'line' || e.type === 'arc') return true;
   if (e.type === 'ellipse') return !contourOf(e);
@@ -155,37 +148,28 @@ export function generateWoodworkingCutList(
   const defaultMaterial = (opts.material ?? '').trim() || stock.material;
   const defaultThickness = opts.thickness !== undefined && Number.isFinite(opts.thickness) && opts.thickness > 0 ? opts.thickness : stock.thickness;
 
-  // Holes are classified against EVERY visible contour (not only the selection), so selecting just a cut-out
-  // never lists it as a panel. Sheet frames (DEFPOINTS), non-printing layers and kerf toolpaths (CAM_KERF) are no parts.
-  const noPartLayers = new Set(doc.layers.filter((l) => l.printable === false).map((l) => l.name.toUpperCase()));
-  noPartLayers.add('DEFPOINTS');
-  noPartLayers.add('CAM_KERF');
+  // Part / hole classification is the CAM contour tree itself (same eligibility, containment and depth as the
+  // kerf step and the G-code), always against the WHOLE drawing, so selecting just a cut-out never lists it as a panel.
+  const tree = getContourTree(doc);
   const contours: CutContour[] = [];
   const metaOnly: CadEntity[] = [];
   const skippedOpenIds: string[] = [];
   for (const e of doc.entities) {
-    if (!isEntityVisible(e, doc) || noPartLayers.has(e.layer.toUpperCase()) || e.camKerf) continue;
-    const c = contourOf(e);
-    if (c) contours.push(c);
-    else if (idSet && !idSet.has(e.id)) continue;
-    else if (e.cutListMeta) metaOnly.push(e);
+    if (tree.has(e.id)) {
+      const c = contourOf(e);
+      contours.push(c ?? { ent: e, ring: [], area: 0, minX: 0, minY: 0, maxX: 0, maxY: 0 });
+      continue;
+    }
+    if (!isCamPartCandidate(doc, e)) continue;
+    if (idSet && !idSet.has(e.id)) continue;
+    if (e.cutListMeta) metaOnly.push(e);
     else if (isOpenOutline(e)) skippedOpenIds.push(e.id);
   }
-
-  // Even-odd nesting: depth 0 = panel, 1 = hole in that panel, 2 = island panel inside a hole, ...
-  const byAreaDesc = [...contours].sort((a, b) => b.area - a.area);
-  const depth = new Map<CutContour, number>();
-  const parent = new Map<CutContour, CutContour | null>();
-  for (let i = 0; i < byAreaDesc.length; i++) {
-    const c = byAreaDesc[i];
-    let best: CutContour | null = null;
-    for (let j = i - 1; j >= 0; j--) {
-      const cand = byAreaDesc[j];
-      if (contourInside(c, cand) && (!best || cand.area < best.area)) best = cand;
-    }
-    parent.set(c, best);
-    depth.set(c, best ? (depth.get(best) ?? 0) + 1 : 0);
-  }
+  const byEntId = new Map(contours.map((c) => [c.ent.id, c]));
+  const depth = new Map<CutContour, number>(contours.map((c) => [c, tree.get(c.ent.id)?.depth ?? 0]));
+  const parent = new Map<CutContour, CutContour | null>(
+    contours.map((c) => [c, byEntId.get(tree.get(c.ent.id)?.parent ?? '') ?? null]),
+  );
   const holesByPanel = new Map<string, number>();
   let holeCount = 0;
   for (const c of contours) {
@@ -208,7 +192,7 @@ export function generateWoodworkingCutList(
   ]);
 
   // Every closed panel (polyline, circle, ellipse, closed spline) is measured in the grain frame from its outline
-  const ringByEnt = new Map(contours.map((c) => [c.ent, c.ring]));
+  const ringByEnt = new Map(contours.filter((c) => c.ring.length >= 3).map((c) => [c.ent, c.ring]));
   const rows: CutListRow[] = [];
   let idx = 1;
   for (const e of doc.entities) {

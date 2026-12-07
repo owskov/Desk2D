@@ -448,6 +448,11 @@ export default {
           .filter(Boolean)
           .map((m) => Number(m[1]));
         assert(xs2.some((x) => near(x, 298.5, 0.01)) && xs2.some((x) => near(x, 351.5, 0.01)), `1-click kerf: G-code not on the Ø3 kerf path (X ${[...new Set(xs2)].slice(0, 12).join(', ')})`);
+        // The laser / plasma file of the same scope holds exactly that one kerf toolpath, at drawing scale
+        const [dxf] = await Promise.all([page.waitForEvent('download', { timeout: 6000 }), page.locator('[data-testid="cam-export-dxf"]').click()]);
+        const dxfText = fs.readFileSync(await dxf.path(), 'utf8');
+        assert(/Exported 1 cut path\(s\) as DXF \(kerf-compensated toolpaths\)/.test(await page.locator('[data-testid="cam-status"]').innerText()), 'DXF export outcome not shown');
+        assert(/CAM_KERF/.test(dxfText) && /298\.5/.test(dxfText), 'DXF does not contain the kerf toolpath at drawing scale');
         // Hand-off: step 2 closes the Studio and runs Dog-bones on the same part (straight to the bit prompt)
         await page.locator('[data-testid="cam-run-dogbone"]').click();
         await waitPrompt(page, /router bit diameter/);
@@ -486,6 +491,32 @@ export default {
         const sel = doc.entities.filter((e) => selIds.includes(e.id)).map(bbox).sort((a, b) => a.minX - b.minX);
         assert(sel.length === 2 && near(sel[0].minX, 0) && near(sel[1].minX, 200), `wrong parts shown: ${JSON.stringify(sel)}`);
         return 'edge-to-edge parts → "2 outlines closer than the cutter" blocks G-code and DXF → "Show them" selects exactly those 2';
+      });
+
+      // 9d. A drawn sheet border makes the panel inside it a "hole" → warned, 1-click move to DEFPOINTS makes it a part
+      await recordStep('CNC / CAM Studio', 'Canvas click → Ribbon > CNC / CAM (sheet border)', 'Sheet-border trap explained + 1-click fix', async () => {
+        await startBlankViaRibbon(page);
+        await rect(0, 0, 1220, 2440);
+        await rect(20, 20, 620, 420);
+        await zoomExtents();
+        await clearSelection();
+        await clickWorld(320, 20);
+        await clickRibbonTab(page, 'Output');
+        await clickRibbonTool(page, /^CNC \/ CAM$/i);
+        const warn = page.locator('[data-testid="cam-border-warning"]');
+        await warn.waitFor({ state: 'visible', timeout: 4000 });
+        assert(/1220 × 2440 mm encloses your parts, so they are cut as holes/.test(await warn.innerText()), `border warning unclear: ${await warn.innerText()}`);
+        assert(/0<\/strong> part outline/.test(await page.locator('[data-testid="cam-scope-status"]').innerHTML()), 'panel inside the border should show as a hole before the fix');
+        await page.locator('[data-testid="cam-border-to-defpoints"]').click();
+        await page.waitForFunction(() => !document.querySelector('[data-testid="cam-border-warning"]'), null, { timeout: 4000 });
+        assert(/<strong>1<\/strong> part outline/.test(await page.locator('[data-testid="cam-scope-status"]').innerHTML()), 'panel is not a part after moving the border');
+        const doc = await getActiveDoc(page);
+        assert(doc.entities.some((e) => e.layer === 'DEFPOINTS' && near(bbox(e).w, 1220)), 'border not on DEFPOINTS');
+        await page.keyboard.press('Escape');
+        await page.waitForFunction(() => !document.querySelector('.modal-card'), null, { timeout: 3000 });
+        await undo();
+        assert((await getActiveDoc(page)).entities.every((e) => e.layer !== 'DEFPOINTS'), 'Undo did not restore the border layer');
+        return 'selected panel inside a 1220×2440 border → "cut as holes" warning → Move border to DEFPOINTS → 1 part; Undo restores';
       });
 
       // 10. GCODEOUT inch drawing → G20 + G2/G3 arcs; empty drawing → actionable message (no blind export)

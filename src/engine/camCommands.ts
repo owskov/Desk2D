@@ -15,6 +15,7 @@ import {
   kerfPlanChangesDoc,
   CAM_KERF_LAYER,
   expandPartsWithHoles,
+  findLikelySheetBorders,
   getCamCutterPresets,
   getKerfPaths,
   isCamPartCandidate,
@@ -232,6 +233,11 @@ function startCutList(doc: CadDocument, selectedIds: ReadonlySet<string>): Comma
   const stock = getDefaultCutListStock(doc.settings.units);
   const report = cutListReport(doc, scopeIds, stock.material, stock.thickness);
   const openIds = report.skippedOpenIds;
+  const borders = findLikelySheetBorders(doc, scopeIds);
+  const borderNote =
+    borders.length > 0
+      ? ` ⚠ ${plural(borders.length, 'outline')} enclose${borders.length === 1 ? 's' : ''} other panels, so those count as holes — if it is the sheet border, put it on layer DEFPOINTS.`
+      : '';
   if (report.rows.length === 0) {
     if (openIds.length > 0) {
       return {
@@ -253,7 +259,8 @@ function startCutList(doc: CadDocument, selectedIds: ReadonlySet<string>): Comma
     }
     return {
       nextState: null,
-      logs: ['CUTLIST: No panels found. Draw each panel as a closed polyline, rectangle or circle — cut-outs inside a panel are counted as its holes automatically.'],
+      ...(borders.length > 0 ? { selection: new Set(borders) } : {}),
+      logs: [`CUTLIST: No panels found. Draw each panel as a closed polyline, rectangle or circle — cut-outs inside a panel are counted as its holes automatically.${borderNote}`],
     };
   }
   const u = doc.settings.units;
@@ -264,7 +271,7 @@ function startCutList(doc: CadDocument, selectedIds: ReadonlySet<string>): Comma
       name: 'CUTLIST',
       step: 0,
       mode: 'MATERIAL',
-      prompt: `CUTLIST: ${found}${openPart}. Material and thickness (${u}) <${stock.material} ${stock.thickness}>, e.g. "Birch 9":`,
+      prompt: `CUTLIST: ${found}${openPart}.${borderNote} Material and thickness (${u}) <${stock.material} ${stock.thickness}>, e.g. "Birch 9":`,
       options: [
         ...cutListStockOptions(u),
         ...(openIds.length > 0 ? [{ label: `Fix ${plural(openIds.length, 'open outline')} first`, keyword: 'FIX' }] : []),

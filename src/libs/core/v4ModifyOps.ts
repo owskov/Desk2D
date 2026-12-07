@@ -16,6 +16,7 @@ import {
   findBoundaryLeakPoints,
   fitArcsToMicroSegments,
   intersectInfiniteLines,
+  intersectSegments,
   isAngleOnArc,
   midpointLineEndpoints,
   normalizeAngleSigned,
@@ -27,6 +28,7 @@ import {
   polygonArea,
   PolylineVertex,
   pt,
+  sampleArc,
   samplePolyline,
   simplifyPolylineDP,
   sub,
@@ -1180,6 +1182,17 @@ export function runGeometryDoctor(doc: CadDocument, opts: GeometryDoctorOptions 
       );
       const endsById = new Map<string, Point2D[]>();
       const allEnds: Array<{ p: Point2D; id: string }> = [];
+      // Each probe as a polyline (for dividers that cross an outline instead of ending on it)
+      const probePaths = probes.map((e) => {
+        const path: Point2D[] =
+          e.type === 'line' ? [e.p1, e.p2] : e.type === 'arc' ? sampleArc(e, undefined, 8) : e.type === 'polyline' ? samplePolyline(e.vertices, false) : [];
+        let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
+        for (const q of path) {
+          minX = Math.min(minX, q.x); maxX = Math.max(maxX, q.x);
+          minY = Math.min(minY, q.y); maxY = Math.max(maxY, q.y);
+        }
+        return { id: e.id, path, minX, minY, maxX, maxY };
+      });
       // Spatial hash on a gapTol grid: degree lookups stay O(1) on large imports
       const cell = Math.max(gapTol, 1e-9);
       const grid = new Map<string, Point2D[]>();
@@ -1216,11 +1229,19 @@ export function runGeometryDoctor(doc: CadDocument, opts: GeometryDoctorOptions 
           minX = Math.min(minX, q.x); maxX = Math.max(maxX, q.x);
           minY = Math.min(minY, q.y); maxY = Math.max(maxY, q.y);
         }
-        return allEnds.some(
+        const endsOnRing = allEnds.some(
           ({ p, id }) =>
             !c.ids.has(id) &&
             p.x >= minX - gapTol && p.x <= maxX + gapTol && p.y >= minY - gapTol && p.y <= maxY + gapTol &&
             ring.some((a, k) => distPointToSegment(p, a, ring[(k + 1) % ring.length]) <= gapTol),
+        );
+        if (endsOnRing) return true;
+        // A line that runs ACROSS the outline (e.g. a divider drawn slightly too long) splits it as well
+        return probePaths.some(
+          (pr) =>
+            !c.ids.has(pr.id) &&
+            pr.maxX >= minX && pr.minX <= maxX && pr.maxY >= minY && pr.minY <= maxY &&
+            pr.path.some((q, j) => j > 0 && ring.some((a, k) => intersectSegments(pr.path[j - 1], q, a, ring[(k + 1) % ring.length]) !== null)),
         );
       };
       const chains = closedChains.filter((c) => !touchesJunction(c.ids) && !dividedBy(c));

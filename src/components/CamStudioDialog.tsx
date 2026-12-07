@@ -20,6 +20,9 @@ import {
   kerfPlanChangesDoc,
   isCamPartCandidate,
   findCutterInterference,
+  findLikelySheetBorders,
+  moveToDefpoints,
+  isDrillableDiameter,
   planKerfToolpaths,
   simulateGcodeToolpath,
 } from '@cam/index';
@@ -290,6 +293,26 @@ export const CamStudioDialog: React.FC<CamStudioDialogProps> = ({
   const cutOpen = effectiveMode === 'selection' || includeOpen;
   const depths = getContourDepths(doc);
   const holeCount = partIds.filter((id) => (depths.get(id) ?? 0) % 2 === 1).length;
+  // A drawn sheet / stock border makes every part inside it a "hole" (cut smaller, no tabs): say so, 1-click fix
+  const borders = useMemo(
+    () => findLikelySheetBorders(doc, effectiveMode === 'selection' ? partIds : undefined),
+    [doc, effectiveMode, partIds],
+  );
+  const borderSize = (() => {
+    const e = doc.entities.find((x) => x.id === borders[0]);
+    if (!e) return '';
+    const bb = entityBBox(e, doc);
+    return isBBoxValid(bb) ? `${Number((bb.maxX - bb.minX).toPrecision(5))} × ${Number((bb.maxY - bb.minY).toPrecision(5))} ${units}` : '';
+  })();
+  const moveBordersToDefpoints = () =>
+    onApplyDoc(
+      (d) => ({ ...moveToDefpoints(d, borders), modifiedAt: new Date().toISOString() }),
+      `CNC / CAM: moved ${borders.length} sheet border outline(s) to layer DEFPOINTS — the parts inside are cut as parts again.`,
+      undefined,
+      (applied) => {
+        if (mountedRef.current && applied) setCamMsg(`Moved ${borders.length} border outline(s) to layer DEFPOINTS (never cut). The parts inside are now parts.`);
+      },
+    );
   const freshKerf = partIds.filter((id) => scopeData.kerfInfo.get(id)?.fresh);
   const staleKerf = partIds.filter((id) => scopeData.kerfInfo.has(id) && !scopeData.kerfInfo.get(id)!.fresh);
   const kerfCount = freshKerf.length;
@@ -301,7 +324,7 @@ export const CamStudioDialog: React.FC<CamStudioDialogProps> = ({
     if (camDrill === 'none' || !(toolDiaDoc > 0)) return [] as string[];
     return partIds.filter((id) => {
       const e = doc.entities.find((x) => x.id === id);
-      return (depths.get(id) ?? 0) % 2 === 1 && e?.type === 'circle' && Math.abs(e.radius * 2 - toolDiaDoc) <= toolDiaDoc * 0.02;
+      return (depths.get(id) ?? 0) % 2 === 1 && e?.type === 'circle' && isDrillableDiameter(e.radius * 2, toolDiaDoc);
     });
   }, [camDrill, toolDiaDoc, partIds, doc, depths]);
   // Outlines that cannot be cut to size because (part of) them is narrower than the cutter — asked from the kerf
@@ -342,7 +365,7 @@ export const CamStudioDialog: React.FC<CamStudioDialogProps> = ({
   const fileKerfBlocker = staleMsg ?? (noKerfFile.length > 0 ? missingMsg(noKerfFile.length) : null) ?? interferenceMsg;
   const onLineCount = partIds.filter((id) => !scopeData.kerfInfo.get(id)?.fresh && !drillSet.has(id) && !tooSmall.skip.includes(id)).length;
   /** Router without kerf toolpaths and without G41/G42: the bit runs ON the outline, so parts come out undersized. */
-  const onTheLine = kerfCount === 0 && !kerfMode && (camComp === 'none' || !compSupported) && partIds.length > 0;
+  const onTheLine = kerfCount === 0 && !kerfMode && (camComp === 'none' || !compSupported) && onLineCount > 0;
   const onTheLineMsg = `cut ON the line: parts come out ${toolDiaDoc} ${units} smaller and holes ${toolDiaDoc} ${units} bigger — apply step 3 for the Ø${toolDiaDoc} ${units} bit first for true-size parts`;
   const kerfWidthsInScope = freshKerf.map((id) => scopeData.kerfInfo.get(id)!.width);
   const fmtW = (ws: number[]) => [...new Set(ws.map((w) => Number(w.toPrecision(4))))].join(' / ');
@@ -517,7 +540,7 @@ export const CamStudioDialog: React.FC<CamStudioDialogProps> = ({
     setCamMsg(
       `Exported ${camPost.toUpperCase()} G-code (${camGcodeUnit === 'in' ? 'G20 inch' : 'G21 mm'}): ${res.pathCount} toolpath(s), ${res.passCount} pass(es)${
         arcCount > 0 ? `, ${arcCount} G2/G3 arc move(s)` : ''
-      }${tooSmall.skip.length > 0 ? `. ${tooSmall.skip.length} outline(s) narrower than the cutter are NOT in the file` : ''}${tooSmall.drill.length > 0 ? `. ${tooSmall.drill.length} round hole(s) the bit size are drilled (${camDrill})` : ''}${onTheLine ? `. ⚠ Parts are ${onTheLineMsg}` : ''}. The preview below shows this file. Dry-run it above the sheet before the first real cut.`,
+      }${tooSmall.skip.length > 0 ? `. ${tooSmall.skip.length} outline(s) narrower than the cutter are NOT in the file` : ''}${tooSmall.drill.length > 0 ? `. ${tooSmall.drill.length} round hole(s) the bit size (±0.5 %) are drilled (${camDrill})` : ''}${onTheLine ? `. ⚠ Parts are ${onTheLineMsg}` : ''}. The preview below shows this file. Dry-run it above the sheet before the first real cut.`,
     );
     revealResult();
   };
@@ -568,7 +591,7 @@ export const CamStudioDialog: React.FC<CamStudioDialogProps> = ({
     const smallNote =
       res.collapsedIds.length > 0
         ? ` ${res.collapsedIds.length} outline(s) are narrower than the cutter and get no toolpath — they are left out of the cut. Use a smaller cutter for them${
-            camDrill === 'none' ? '' : ' (round holes exactly the bit size are drilled)'
+            camDrill === 'none' ? '' : ' (round holes the bit size, ±0.5 %, are drilled)'
           }.`
         : '';
     onApplyDoc(
@@ -707,6 +730,17 @@ export const CamStudioDialog: React.FC<CamStudioDialogProps> = ({
                 <> · cut on the line (no kerf toolpaths yet — step 3)</>
               ) : null}
               .
+              {borders.length > 0 && (
+                <span data-testid="cam-border-warning" style={{ color: 'var(--amber)' }}>
+                  {' '}
+                  <strong>
+                    ⚠ The outline {borderSize} encloses your parts, so they are cut as holes (smaller, no holding tabs). Is it the sheet border?
+                  </strong>{' '}
+                  <button type="button" className="mini-btn" data-testid="cam-border-to-defpoints" onClick={moveBordersToDefpoints}>
+                    Move border to DEFPOINTS (never cut)
+                  </button>
+                </span>
+              )}
               {kerfBlocker && (
                 <strong data-testid="cam-kerf-blocker" style={{ color: 'var(--amber)' }}>
                   {' '}
@@ -717,11 +751,11 @@ export const CamStudioDialog: React.FC<CamStudioDialogProps> = ({
                 <>
                   {' '}
                   <button type="button" className="mini-btn" data-testid="cam-show-interference" onClick={() => showOnCanvas(interference)}>
-                    Show them on the canvas
+                    Show the clashing parts on the canvas
                   </button>
                 </>
               )}
-              {tooSmall.drill.length > 0 && <> {tooSmall.drill.length} round hole(s) exactly the bit size are drilled ({camDrill}).</>}
+              {tooSmall.drill.length > 0 && <> {tooSmall.drill.length} round hole(s) the bit size (±0.5 %) are drilled ({camDrill}).</>}
               {tooSmall.skip.length > 0 && (
                 <strong data-testid="cam-small-holes" style={{ color: 'var(--amber)' }}>
                   {' '}
@@ -896,7 +930,7 @@ export const CamStudioDialog: React.FC<CamStudioDialogProps> = ({
                       </select>
                     </label>
                     <label style={field}>
-                      Drill cycle (points + round holes matching the bit size)
+                      Drill cycle (points + round holes the bit size, ±0.5 %)
                       <select style={control} value={camDrill} onChange={(e) => setCamDrill(e.target.value as CamDrillCycle)}>
                         <option value="none">None</option>
                         <option value="G81">G81 (standard drill)</option>

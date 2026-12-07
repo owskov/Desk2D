@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { pt } from '@geom/index';
+import { distPointToSegment, pt, samplePolyline } from '@geom/index';
 import { createBlankDocument, createId, makeBaseProps, runGeometryDoctor, translateEntity, type CadDocument, type LineEntity, type PolylineEntity, type TableEntity } from '@core/index';
 import { cutListToTableEntity, generateWoodworkingCutList } from '@niche/index';
 import {
@@ -7,6 +7,8 @@ import {
   expandPartsWithHoles,
   exportDocumentToGcode,
   findCutterInterference,
+  findLikelySheetBorders,
+  moveToDefpoints,
   findKerfPathsFor,
   getContourDepths,
   getKerfPaths,
@@ -686,6 +688,120 @@ describe('CNC / CAM council round 6 regressions', () => {
     const apart = { ...doc, entities: [a, { ...b, vertices: b.vertices.map((v) => ({ x: v.x + 6, y: v.y })) }] };
     const d2 = kerf(apart, '6').docPatch!(apart);
     expect(findCutterInterference(d2, [a.id, b.id])).toEqual([]);
+  });
+});
+
+describe('CNC / CAM council round 7 regressions', () => {
+  const circle = (doc: CadDocument, x: number, y: number, r: number) => ({ ...makeBaseProps(doc), type: 'circle' as const, center: pt(x, y), radius: r });
+  const kerf = (d: CadDocument, w: string) => handleCommandInput(startCommand('KERFCOMP', d, new Set()).nextState!, w, d, null, 2);
+  const NL = String.fromCharCode(10);
+
+  it('a drawn sheet border is detected (parts inside it would be cut as holes) and DEFPOINTS fixes it', () => {
+    const doc = createBlankDocument('d', 'mm');
+    const sheet = rect(doc, 0, 0, 1220, 2440);
+    const panel = rect(doc, 20, 20, 600, 400);
+    const hole = circle(doc, 300, 200, 20);
+    const d = { ...doc, entities: [sheet, panel, hole] };
+    expect(findLikelySheetBorders(d)).toEqual([sheet.id]);
+    const plain = { ...doc, entities: [sheet, panel] };
+    expect(findLikelySheetBorders(plain)).toEqual([]);
+    expect(findLikelySheetBorders(plain, [panel.id])).toEqual([sheet.id]);
+    const fixed = moveToDefpoints(plain, [sheet.id]);
+    expect(getContourDepths(fixed).get(panel.id)).toBe(0);
+    expect(getContourDepths(fixed).has(sheet.id)).toBe(false);
+    const titled = { ...plain, layers: [...plain.layers, { ...plain.layers[0], name: 'TITLEBLOCK' }], entities: [{ ...sheet, layer: 'TITLEBLOCK' }, panel] };
+    expect(getContourDepths(titled).get(panel.id)).toBe(0);
+    const cl = startCommand('CUTLIST', plain, new Set([panel.id]));
+    expect(cl.logs?.[0]).toContain('DEFPOINTS');
+  });
+
+  it('holding tabs leave a real bridge: each raised span is the tab width plus the bit diameter', () => {
+    const doc = createBlankDocument('d', 'mm');
+    const part = rect(doc, 0, 0, 100, 40);
+    const res = exportDocumentToGcode({ ...doc, entities: [part] }, undefined, { cutDepth: 6, stepDown: 6, holdingTabs: 2, tabWidth: 4, tabHeight: 1.5, toolDiameter: 6, units: 'mm' });
+    expect(res.error).toBeUndefined();
+    let z = 5, x = 0, y = 0, tab = 0;
+    for (const l of res.gcode.split(NL)) {
+      const mz = /^G1 Z(-?[0-9.]+)/.exec(l);
+      if (mz) { z = Number(mz[1]); continue; }
+      const m = /^G[01] X(-?[0-9.]+) Y(-?[0-9.]+)/.exec(l);
+      if (m) {
+        const nx = Number(m[1]), ny = Number(m[2]);
+        if (Math.abs(z + 4.5) < 1e-6) tab += Math.hypot(nx - x, ny - y);
+        x = nx; y = ny;
+      }
+    }
+    expect(tab).toBeGreaterThanOrEqual(2 * (4 + 6) - 1e-3);
+    const tiny = exportDocumentToGcode({ ...doc, entities: [rect(doc, 0, 0, 10, 6)] }, undefined, { cutDepth: 6, stepDown: 6, holdingTabs: 4, toolDiameter: 6, units: 'mm' });
+    expect(tiny.error).toContain('too small for 4 holding tab');
+  });
+
+  it('the kerf toolpath of an acute outside corner keeps half the cutter from the part (round join, no gouge)', () => {
+    const doc = createBlankDocument('d', 'mm');
+    const tri = poly(doc, [[0, 0], [100, -10], [100, 10]]);
+    const d = { ...doc, entities: [tri] };
+    const d1 = kerf(d, '6').docPatch!(d);
+    const path = d1.entities.find((e) => e.camKerf) as PolylineEntity;
+    const ring = samplePolyline(path.vertices, true);
+    const src = [pt(0, 0), pt(100, -10), pt(100, 10)];
+    const minD = Math.min(...ring.map((p) => Math.min(...src.map((a, k) => distPointToSegment(p, a, src[(k + 1) % 3])))));
+    expect(minD).toBeGreaterThan(3 - 0.01);
+  });
+
+  it('G41/G42 that cannot be applied blocks the export instead of cutting on the line', () => {
+    const doc = createBlankDocument('d', 'mm');
+    const a = rect(doc, 20, 20, 100, 50);
+    const b = rect(doc, 10, 10, 9, 20);
+    const res = exportDocumentToGcode({ ...doc, entities: [a, b] }, undefined, { cutDepth: 3, stepDown: 3, holdingTabs: 0, units: 'mm', toolDiameter: 6, cutterComp: 'G41', postProcessor: 'linuxcnc' });
+    expect(res.error).toContain('cannot be applied');
+  });
+
+  it('only holes within ±0.5 % of the bit are drilled; 5.9 / 6.1 mm holes are not', () => {
+    const doc = createBlankDocument('d', 'mm');
+    const plate = rect(doc, 0, 0, 200, 100);
+    const h59 = circle(doc, 40, 50, 2.95);
+    const h60 = circle(doc, 100, 50, 3);
+    const h61 = circle(doc, 160, 50, 3.05);
+    const res = exportDocumentToGcode({ ...doc, entities: [plate, h59, h60, h61] }, undefined, { cutDepth: 6, stepDown: 6, holdingTabs: 0, units: 'mm', toolDiameter: 6, drillCycle: 'G81', postProcessor: 'linuxcnc' });
+    const drills = res.gcode.split(NL).filter((l) => /G81/.test(l) && /X/.test(l));
+    expect(drills).toHaveLength(1);
+    expect(drills[0]).toContain('X100');
+  });
+
+  it('an exact-fit hole path never floods the G-code with zero-length moves', () => {
+    const doc = createBlankDocument('d', 'mm');
+    const plate = rect(doc, 0, 0, 600, 400);
+    const hole = circle(doc, 100, 100, 3);
+    const d = { ...doc, entities: [plate, hole] };
+    const d1 = kerf(d, '6').docPatch!(d);
+    const k = d1.entities.find((e) => e.camKerf?.sourceId === hole.id)!;
+    const res = exportDocumentToGcode(d1, [k.id], { cutDepth: 18, stepDown: 3, holdingTabs: 0, units: 'mm', toolDiameter: 6, depthById: new Map([[k.id, 1]]) });
+    const lines = res.gcode.split(NL);
+    expect(lines.filter((l) => /^G1 X100(\.0+)? Y100(\.0+)? /.test(l)).length).toBeLessThanOrEqual(6);
+    for (let i = 1; i < lines.length; i++) if (/^G1 X/.test(lines[i])) expect(lines[i]).not.toBe(lines[i - 1]);
+  });
+
+  it('GEOMDOCTOR does not join across a (locked) divider that runs past the outline', () => {
+    const doc = { ...createBlankDocument('d', 'mm') };
+    const d0 = { ...doc, layers: [...doc.layers, { ...doc.layers[0], name: 'LOCKED', locked: true }] };
+    const perim = [line(d0, 0, 0, 200, 0), line(d0, 200, 0, 200, 60), line(d0, 200, 60, 0, 60), line(d0, 0, 60, 0, 0)];
+    const divider = { ...line(d0, 100, -1, 100, 61), layer: 'LOCKED' };
+    const rep = runGeometryDoctor({ ...d0, entities: [...perim, divider] }, { gapTolerance: 0.05, autoFix: true });
+    expect(rep.outlinesJoined).toBe(0);
+  });
+
+  it('CUTLIST uses the CAM contour tree: same parts and holes, touching-ends polylines are panels', () => {
+    const doc = createBlankDocument('d', 'mm');
+    const big = circle(doc, 0, 0, 1000);
+    const a = (5.625 * Math.PI) / 180;
+    const pin = circle(doc, 997 * Math.cos(a), 997 * Math.sin(a), 1.6);
+    const openRect = poly(doc, [[3000, 0], [3100, 0], [3100, 50], [3000, 50], [3000, 0]], false);
+    const d = { ...doc, entities: [big, pin, openRect] };
+    const depths = getContourDepths(d);
+    const rep = generateWoodworkingCutList(d);
+    const camParts = [...depths].filter(([, k]) => k % 2 === 0).map(([id]) => id).sort();
+    expect(rep.rows.map((r) => r.entityId).sort()).toEqual(camParts);
+    expect(rep.skippedOpenIds).not.toContain(openRect.id);
   });
 });
 
