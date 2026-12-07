@@ -716,9 +716,15 @@ describe('Symbol library & smart domain tools', () => {
     const h1 = addInsert(doc, 'ELEC-LAMP-PILOT', 100, 0);
     doc = connectBlockPinsWithWire(doc, { insertId: f1.id, pinId: '2' }, { insertId: h1.id, pinId: 'X1' }).doc;
     const net = doc.wireNets![0];
-    const after = rerouteConnectedWires({ ...doc, entities: doc.entities.filter((e) => e.id !== h1.id) }).doc;
+    const res = rerouteConnectedWires({ ...doc, entities: doc.entities.filter((e) => e.id !== h1.id) });
+    const after = res.doc;
     expect(after.wireNets).toHaveLength(0);
     expect(after.entities.some((e) => e.id === net.entityId || e.id === net.labelEntityId)).toBe(false);
+    expect(res.removedWithComponentCount).toBe(1);
+    // erasing only the wire itself is not "removed with a component" (no misleading warning)
+    const wireOnly = rerouteConnectedWires({ ...doc, entities: doc.entities.filter((e) => e.id !== net.entityId) });
+    expect(wireOnly.prunedCount).toBe(1);
+    expect(wireOnly.removedWithComponentCount).toBe(0);
   });
 
   it('wire stubs are 2–12 mm in real size, also in a metre drawing', () => {
@@ -883,18 +889,35 @@ describe('Symbol library & smart domain tools', () => {
     const d2 = createBlankDocument('L2', 'mm');
     const w2 = { ...makeBaseProps(d2), id: createId(), type: 'mline', points: [{ x: 0, y: 0 }, { x: 5000, y: 0 }, { x: 5000, y: 4000 }], width: 150, justification: 'zero', closed: false, caps: true } as MLineEntity;
     d2.entities.push(w2);
-    const door2 = addInsert(d2, 'DOOR-SINGLE-90', 2000, 0, 10);
+    const door2 = addInsert(d2, 'DOOR-SINGLE-90', 3550, 0, 10); // opening 3550–4450, corner clear to 4925
     const cut = insertSmartWallOpening(d2, w2.id, door2.id).doc;
     const before = (cut.entities.find((e) => e.id === w2.id) as MLineEntity).openings![0];
-    const moved = { ...cut, entities: cut.entities.map((e) => (e.id === door2.id && e.type === 'insert' ? { ...e, position: { x: e.position.x + 2600, y: e.position.y } } : e)) };
-    const healed = healSmartWallOpenings(moved);
+    const moveBy = (dx: number) => ({ ...cut, entities: cut.entities.map((e) => (e.id === door2.id && e.type === 'insert' ? { ...e, position: { x: e.position.x + dx, y: e.position.y } } : e)) });
+    // partly into the corner: the old hole (still on the door) stays
+    const healed = healSmartWallOpenings(moveBy(600));
     expect(healed.blockedCount).toBe(1);
+    expect(healed.blocked).toEqual([{ insertId: door2.id, wallId: w2.id }]);
     expect((healed.doc.entities.find((e) => e.id === w2.id) as MLineEntity).openings![0]).toEqual(before);
+    // the wall start dragged through the door: never a stray hole beside the door — the opening closes
+    const dragged = { ...cut, entities: cut.entities.map((e) => (e.id === w2.id && e.type === 'mline' ? { ...e, points: [{ x: 3800, y: 0 }, ...e.points.slice(1)] } : e)) };
+    const hd = healSmartWallOpenings(dragged);
+    expect(hd.closedBlocked).toBe(1);
+    expect((hd.doc.entities.find((e) => e.id === w2.id) as MLineEntity).openings ?? []).toHaveLength(0);
     // a normal move still follows the door
-    const ok = { ...cut, entities: cut.entities.map((e) => (e.id === door2.id && e.type === 'insert' ? { ...e, position: { x: e.position.x + 1000, y: e.position.y } } : e)) };
-    const h2 = healSmartWallOpenings(ok);
+    const h2 = healSmartWallOpenings(moveBy(-1000));
     expect(h2.blockedCount).toBe(0);
-    expect((h2.doc.entities.find((e) => e.id === w2.id) as MLineEntity).openings![0].offsetAlong).toBeCloseTo(before.offsetAlong + 1000, 6);
+    expect((h2.doc.entities.find((e) => e.id === w2.id) as MLineEntity).openings![0].offsetAlong).toBeCloseTo(before.offsetAlong - 1000, 6);
+  });
+
+  it('WALLOPENING on the wrong piece of a split LINE wall explains instead of claiming the opening exists', () => {
+    const doc = createBlankDocument('Lines', 'mm');
+    const a = lineAt(doc, 0, 0, 3000, 0);
+    lineAt(doc, 3000, 0, 8000, 0);
+    lineAt(doc, 0, 150, 8000, 150);
+    const door = addInsert(doc, 'DOOR-SINGLE-90', 4500, 75, 10);
+    const r = cutOpeningInLineWall(doc, a.id, door.id, { x: 1000, y: 0 });
+    expect(r.alreadyOpen).toBeFalsy();
+    expect(r.reason).toContain('past the end of this wall line');
   });
 
   it('ROOMTAG noun-first never tags a different area when a wall line splits the selected outline', () => {
@@ -905,7 +928,7 @@ describe('Symbol library & smart domain tools', () => {
     const st = startCommand('ROOMTAG', doc, new Set([outline.id])).nextState!;
     const r = handleCommandInput(st, 'Office', doc, null, 2);
     expect(r.docPatch).toBeUndefined();
-    expect(r.logs?.[0]).toContain('not one room');
+    expect(r.logs?.[0]).toContain('a wall line runs through it');
   });
 
   it('WIRECONNECT: the pin lit under the cursor is the pin a click there connects (also over the symbol body)', () => {
@@ -1021,6 +1044,64 @@ describe('Symbol library & smart domain tools', () => {
     const prev = computeSymbolDomainPreview(st, cur, doc, 0.1)!;
     const marker = prev.entities[0] as CadEntity & { center: { x: number; y: number } };
     expect(marker.center).toEqual(click.nextState!.points[0]);
+  });
+
+  it('ROOMTAG never stacks a second tag in a room that is already tagged', () => {
+    const doc = createBlankDocument('Room', 'mm');
+    lineAt(doc, 0, 0, 4000, 0); lineAt(doc, 4000, 0, 4000, 3000); lineAt(doc, 4000, 3000, 0, 3000); lineAt(doc, 0, 3000, 0, 0);
+    const st = startCommand('ROOMTAG', doc, new Set()).nextState!;
+    const first = handleCommandPoint(st, { x: 1000, y: 1000 }, doc, 2);
+    const d1 = first.docPatch!(doc);
+    const again = handleCommandPoint(first.nextState!, { x: 3000, y: 2000 }, d1, 2);
+    expect(again.docPatch).toBeUndefined();
+    expect(again.logs?.[0]).toContain('already tagged');
+  });
+
+  it('ROOMTAG noun-first on an outline drawn on the wall centre lines tags its own (gross) area', () => {
+    const doc = createBlankDocument('Gross', 'mm');
+    const pts = [{ x: 0, y: 0 }, { x: 5000, y: 0 }, { x: 5000, y: 5000 }, { x: 0, y: 5000 }];
+    doc.entities.push({ ...makeBaseProps(doc), id: createId(), type: 'mline', points: pts, width: 150, justification: 'zero', closed: true, caps: true } as MLineEntity);
+    const outline = { ...makeBaseProps(doc), id: createId(), type: 'polyline', closed: true, vertices: pts.map((p) => ({ ...p })) } as CadEntity;
+    doc.entities.push(outline);
+    const st = startCommand('ROOMTAG', doc, new Set([outline.id])).nextState!;
+    const r = handleCommandInput(st, 'Stue', doc, null, 2);
+    expect(r.logs?.[0]).toContain('25.00 m²');
+    expect(r.logs?.[0]).toContain('gross');
+    const texts = r.docPatch!(doc).entities.filter((e): e is TextEntity => e.type === 'text').map((t) => t.text);
+    expect(texts).toEqual(['Stue', '25.00 m²']);
+  });
+
+  it('ROOMTAG noun-first measures an outline with an arc along the curve', () => {
+    const doc = createBlankDocument('Bay', 'mm');
+    const outline = {
+      ...makeBaseProps(doc), id: createId(), type: 'polyline', closed: true,
+      vertices: [{ x: 0, y: 0 }, { x: 4000, y: 0, bulge: 0.5 }, { x: 4000, y: 3000 }, { x: 0, y: 3000 }],
+    } as CadEntity;
+    doc.entities.push(outline);
+    const byClick = createRoomAreaTag(doc, { x: 1000, y: 1500 }).area;
+    expect(byClick).toBeGreaterThan(12.2);
+    const st = startCommand('ROOMTAG', doc, new Set([outline.id])).nextState!;
+    const r = handleCommandInput(st, 'Bay', doc, null, 2);
+    expect(r.docPatch).toBeDefined();
+    const area = r.docPatch!(doc).entities.filter((e): e is TextEntity => e.type === 'text')[1].text;
+    expect(area).toBe(`${byClick.toFixed(2)} m²`);
+  });
+
+  it('ROOMTAG / WIRECONNECT say so when their layer is off (the result would be invisible)', () => {
+    const doc = createBlankDocument('Room', 'mm');
+    lineAt(doc, 0, 0, 4000, 0); lineAt(doc, 4000, 0, 4000, 3000); lineAt(doc, 4000, 3000, 0, 3000); lineAt(doc, 0, 3000, 0, 0);
+    doc.layers = [...doc.layers, { name: 'A-ROOM', color: '#22c55e', linetype: 'CONTINUOUS', lineweight: 0.25, visible: false, frozen: false, locked: false, printable: true }];
+    const st = startCommand('ROOMTAG', doc, new Set()).nextState!;
+    expect(handleCommandPoint(st, { x: 1000, y: 1000 }, doc, 2).logs?.[0]).toContain('layer A-ROOM is off');
+  });
+
+  it('a WINDOW-120 that lost its wall centre line in a DXF round trip still centres on the built-in centre line', () => {
+    const doc = createBlankDocument('Win', 'mm');
+    const win = addInsert(doc, 'WINDOW-120', 1000, 0, 10);
+    const withCentre = currentOpeningCenter(win, doc);
+    const { wallCenterY: _drop, ...stripped } = doc.blocks[win.blockName];
+    doc.blocks[win.blockName] = stripped;
+    expect(currentOpeningCenter(win, doc)).toEqual(withCentre);
   });
 
   it('symbol search matches word starts and lists name/tag hits before description-only hits', () => {

@@ -1375,15 +1375,21 @@ export const App: React.FC = () => {
               if (nextDoc.entities.some((e) => e.type === 'mline' && (e.openings?.length ?? 0) > 0)) {
                 const healed = healSmartWallOpenings(nextDoc);
                 nextDoc = healed.doc;
-                if (healed.blockedCount > 0) {
+                if (healed.closedBlocked > 0) {
+                  warningSet.add('A door/window no longer fits on its straight wall piece (corner or wall end) — its opening was closed. Move it back and run WALLOPENING again (or Undo).');
+                }
+                // Warn once, when this edit touched the blocked door or its wall (not on every later edit)
+                const prevEntities = tab.doc.entities;
+                const touched = (id: string) => prevEntities.find((p) => p.id === id) !== nextDoc.entities.find((p) => p.id === id);
+                if (healed.blocked.some((bl) => touched(bl.insertId) || touched(bl.wallId))) {
                   warningSet.add('A door/window now runs into a wall corner or past a wall end — its opening stays where it was. Move it back along the wall.');
                 }
               }
               if ((nextDoc.wireNets?.length ?? 0) > 0) {
                 const rerouted = rerouteConnectedWires(nextDoc);
                 nextDoc = rerouted.doc;
-                if (rerouted.prunedCount > 0) {
-                  warningSet.add(`${rerouted.prunedCount} wire(s) removed with the deleted component (Undo restores them).`);
+                if (rerouted.removedWithComponentCount > 0) {
+                  warningSet.add(`${rerouted.removedWithComponentCount} wire(s) removed with the deleted component (Undo restores them).`);
                 }
               }
             }

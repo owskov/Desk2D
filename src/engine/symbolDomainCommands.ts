@@ -33,7 +33,9 @@ import {
   cutOpeningInLineWall,
   isInsertInLineWallOpening,
   findNearestBlockPin,
-  findRoomSeedInOutline,
+  createOutlineRoomTag,
+  ROOM_TAG_LAYER,
+  WIRE_LAYER,
   findPinNearPoint,
   generateElectricalCrossRefReport,
   insertSmartWallOpening,
@@ -269,39 +271,47 @@ function roomTagState(name: string, count: number, mode: 'PICK' | 'NAME' = 'PICK
   };
 }
 
+/** A tag/wire layer that is off or frozen: the result would be invisible — say so (AGENTS.md §7.3). */
+function hiddenLayerNote(doc: CadDocument, layerName: string): string {
+  const l = doc.layers.find((x) => x.name.toLowerCase() === layerName.toLowerCase());
+  if (!l || (l.visible && !l.frozen)) return '';
+  return ` Note: layer ${l.name} is ${l.frozen ? 'frozen' : 'off'} — turn it on (Layers) to see the result.`;
+}
+
 /** Tag each selected closed outline with `name` + its area (one undo step), then keep tagging by click. */
 function tagSelectedOutlines(doc: CadDocument, outlineIds: readonly string[], name: string, count: number): CommandActionResult {
-  const opts = { decimalComma: useDecimalComma() };
-  const seeds: Point2D[] = [];
+  const opts = { decimalComma: useDecimalComma(), skipIfTagged: true };
+  const tagged: string[] = [];
   const areas: string[] = [];
   let probe = doc;
-  let skipped = 0;
+  let crossed = 0;
+  let already = 0;
+  let asDrawn = 0;
   for (const id of outlineIds) {
-    const e = probe.entities.find((x) => x.id === id);
-    if (!e || e.type !== 'polyline') continue;
-    const seed = findRoomSeedInOutline(probe, e.vertices);
-    if (!seed) {
-      skipped++;
-      continue;
-    }
-    const res = createRoomAreaTag(probe, seed, name, opts);
+    const res = createOutlineRoomTag(probe, id, name, opts);
+    if (res.alreadyTagged) already++;
+    else if (res.mode === 'crossed' || res.mode === 'invalid') crossed++;
     if (!res.tagEntity) continue;
-    seeds.push(seed);
+    if (res.mode === 'outline') asDrawn++;
+    tagged.push(id);
     areas.push(res.formattedArea);
     probe = res.doc;
   }
-  if (seeds.length === 0) {
+  const notes =
+    (crossed > 0 ? ` ${plural(crossed, 'outline', 'outlines')} skipped (a wall line runs through it) — click inside the room you mean.` : '') +
+    (already > 0 ? ` ${plural(already, 'room was', 'rooms were')} already tagged (Undo or erase the tag to re-tag).` : '') +
+    (asDrawn > 0 ? ' Outline not on the inner wall faces: its own (gross) area was used — click inside the room for the net area.' : '');
+  if (tagged.length === 0) {
     return {
       nextState: roomTagState(name, count),
-      logs: ['ROOMTAG: The selected outline is not one room (a wall line crosses it, or it has gaps) — click inside the room you mean.'],
+      logs: [`ROOMTAG: Nothing tagged.${notes || ' The selected outline is not a closed room.'}`],
     };
   }
-  const skippedNote = skipped > 0 ? ` ${plural(skipped, 'outline', 'outlines')} skipped (crossed by a wall line or open) — click inside those rooms.` : '';
   return {
-    nextState: roomTagState(name, count + seeds.length),
-    docPatch: (d) => seeds.reduce((acc, seed) => createRoomAreaTag(acc, seed, name, opts).doc, d),
+    nextState: roomTagState(name, count + tagged.length),
+    docPatch: (d) => tagged.reduce((acc, id) => createOutlineRoomTag(acc, id, name, opts).doc, d),
     pushUndo: true,
-    logs: [`ROOMTAG: Tagged "${name}" — ${areas.join(', ')}.${skippedNote} Type the next room name or click another room.`],
+    logs: [`ROOMTAG: Tagged "${name}" — ${areas.join(', ')}.${notes}${hiddenLayerNote(doc, ROOM_TAG_LAYER)} Type the next room name or click another room.`],
   };
 }
 
@@ -523,8 +533,11 @@ export function handleSymbolDomainPoint(
     case 'ROOMTAG': {
       const name = state.pendingText || defaultRoomName();
       const count = state.numbers?.[0] ?? 0;
-      const opts = { decimalComma: useDecimalComma() };
+      const opts = { decimalComma: useDecimalComma(), skipIfTagged: true };
       const res = createRoomAreaTag(doc, worldPt, name, opts);
+      if (res.alreadyTagged) {
+        return { nextState: state, logs: ['ROOMTAG: This room is already tagged — click another room (Undo or erase its tag to re-tag it).'] };
+      }
       if (!res.tagEntity) {
         return { nextState: state, logs: ['ROOMTAG: No closed room found here. Click inside an area closed by walls/lines (check for gaps).'] };
       }
@@ -532,7 +545,7 @@ export function handleSymbolDomainPoint(
         nextState: roomTagState(name, count + 1),
         docPatch: (d) => createRoomAreaTag(d, worldPt, name, opts).doc,
         pushUndo: true,
-        logs: [`ROOMTAG: Tagged "${name}" — ${res.formattedArea}. Type the next room name or click another room.`],
+        logs: [`ROOMTAG: Tagged "${name}" — ${res.formattedArea}.${hiddenLayerNote(doc, ROOM_TAG_LAYER)} Type the next room name or click another room.`],
       };
     }
 
@@ -585,7 +598,7 @@ export function handleSymbolDomainPoint(
         nextState: wireState(count + 1),
         docPatch: (d) => connectBlockPinsWithWire(d, fromRef, toRef).doc,
         pushUndo: true,
-        logs: [`WIRECONNECT: ${check.wireNet.wireNumber} ${componentLabel(doc, idA, designators)}:${pinA} → ${label}. Click the next first pin, or Enter/Esc when done.`],
+        logs: [`WIRECONNECT: ${check.wireNet.wireNumber} ${componentLabel(doc, idA, designators)}:${pinA} → ${label}.${hiddenLayerNote(doc, WIRE_LAYER)} Click the next first pin, or Enter/Esc when done.`],
       };
     }
     default:
@@ -632,7 +645,7 @@ export function handleSymbolDomainInput(
         docPatch: (d) => connectBlockPinsWithWire(d, fromRef, toRef).doc,
         pushUndo: true,
         logs: [
-          `WIRECONNECT: ${res.wireNet.wireNumber} ${componentLabel(doc, idA, designators)}:${pinA} → ${componentLabel(doc, idB, designators)}:${pinB} (closest free pins). Click more pins, or Enter/Esc when done.`,
+          `WIRECONNECT: ${res.wireNet.wireNumber} ${componentLabel(doc, idA, designators)}:${pinA} → ${componentLabel(doc, idB, designators)}:${pinB} (closest free pins).${hiddenLayerNote(doc, WIRE_LAYER)} Click more pins, or Enter/Esc when done.`,
         ],
       };
     }

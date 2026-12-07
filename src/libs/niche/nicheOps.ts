@@ -217,8 +217,19 @@ function blockWallLineEndpoints(ins: InsertEntity, doc: CadDocument): { l: Point
   const lb = computeBlockLocalBounds(blk);
   if (!Number.isFinite(lb.minX) || !Number.isFinite(lb.maxX) || lb.maxX - lb.minX < 1e-9) return null;
   const bx = blk.basePoint?.x ?? 0;
-  const cy = blk.wallCenterY ?? blk.basePoint?.y ?? 0;
+  const cy = blk.wallCenterY ?? builtInWallCenterY(blk.name) ?? blk.basePoint?.y ?? 0;
   return { l: pt(bx + lb.minX, cy), r: pt(bx + lb.maxX, cy) };
+}
+
+let builtInWallCentres: Map<string, number> | null = null;
+
+/** Wall centre line of a built-in door/window by block name (DXF does not keep `wallCenterY`, e.g. WINDOW-120). */
+function builtInWallCenterY(name: string): number | undefined {
+  if (!builtInWallCentres) {
+    builtInWallCentres = new Map();
+    for (const s of getAllBuiltInSymbols()) if (s.block.wallCenterY !== undefined) builtInWallCentres.set(s.block.name.toUpperCase(), s.block.wallCenterY);
+  }
+  return builtInWallCentres.get(name.replace(/_\d+$/, '').toUpperCase());
 }
 
 function computeOpeningSpan(ins: InsertEntity, doc: CadDocument, a: Point2D, b: Point2D): OpeningSpan | null {
@@ -402,18 +413,28 @@ export function insertSmartWallOpening(
 /**
  * FR-042: Re-project openings when doors slide along a wall (MOVE / stretch / flip), and heal openings
  * when doors are deleted or detached. Uses wall-width-relative tolerance so every unit works identically.
- * A door moved/stretched past the straight wall piece (into a corner or past a wall end) keeps its previous
- * opening (`blockedCount`), so the hole never wraps a corner; moving it back re-projects it again.
+ * A door moved/stretched partly past the straight wall piece (into a corner or past a wall end) keeps its
+ * previous opening while that still overlaps the door (`blocked`), so the hole never wraps a corner and
+ * moving the door back re-projects it. When the kept hole would no longer sit on the door (door moved
+ * far into the corner, or the wall end dragged through the door) the opening is closed (`closedBlocked`).
  */
 export function healSmartWallOpenings(
   doc: CadDocument,
   maxDetachmentMultiplier = 1.5,
-): { doc: CadDocument; healedCount: number; reprojectedCount: number; blockedCount: number } {
+): {
+  doc: CadDocument;
+  healedCount: number;
+  reprojectedCount: number;
+  blockedCount: number;
+  blocked: Array<{ insertId: string; wallId: string }>;
+  closedBlocked: number;
+} {
   const insertMap = new Map<string, InsertEntity>();
   for (const e of doc.entities) if (e.type === 'insert') insertMap.set(e.id, e);
   let healedCount = 0;
   let reprojectedCount = 0;
-  let blockedCount = 0;
+  const blocked: Array<{ insertId: string; wallId: string }> = [];
+  let closedBlocked = 0;
 
   const entities = doc.entities.map((e) => {
     if (e.type !== 'mline' || !e.openings || e.openings.length === 0) return e;
@@ -444,8 +465,17 @@ export function healSmartWallOpenings(
         const clear = mlineClearRange(e, outlines, op.segmentIndex);
         const eps = 1e-6 * Math.max(1, segLen);
         if (clear && (span.center - span.width / 2 < clear.from - eps || span.center + span.width / 2 > clear.to + eps)) {
-          blockedCount++;
-          nextOpenings.push(op);
+          const keptFits = op.offsetAlong - op.width / 2 >= clear.from - eps && op.offsetAlong + op.width / 2 <= clear.to + eps;
+          const keptOnDoor = Math.abs(op.offsetAlong - span.center) < (op.width + span.width) / 2;
+          if (keptFits && keptOnDoor) {
+            blocked.push({ insertId: op.insertId, wallId: e.id });
+            nextOpenings.push(op);
+          } else {
+            // the kept hole would sit beside the door (or off the wall): close it instead of a stray hole
+            closedBlocked++;
+            healedCount++;
+            changed = true;
+          }
           continue;
         }
         reprojectedCount++;
@@ -457,8 +487,9 @@ export function healSmartWallOpenings(
     }
     return changed ? { ...e, openings: nextOpenings } : e;
   });
-  if (healedCount === 0 && reprojectedCount === 0) return { doc, healedCount, reprojectedCount, blockedCount };
-  return { doc: { ...doc, entities }, healedCount, reprojectedCount, blockedCount };
+  const blockedCount = blocked.length;
+  if (healedCount === 0 && reprojectedCount === 0) return { doc, healedCount, reprojectedCount, blockedCount, blocked, closedBlocked };
+  return { doc: { ...doc, entities }, healedCount, reprojectedCount, blockedCount, blocked, closedBlocked };
 }
 
 interface StraightSeg {
@@ -773,9 +804,12 @@ export function cutOpeningInLineWall(
   if (!span) return { doc, aligned: false, partnerFound: false };
   const s1 = span.center - span.width / 2;
   const s2 = span.center + span.width / 2;
-  // The door already sits in a gap of this face (opening cut before): never cut twice or add duplicate jambs.
+  // The door lies beyond the end of this wall line (another piece of a split wall, or a gap): never cut here.
+  // (Doors already in a recorded opening were caught above by isInsertInLineWallOpening.)
   const eps = 1e-6 * Math.max(1, len);
-  if (s1 >= len - eps || s2 <= eps) return { doc, aligned: false, partnerFound: false, alreadyOpen: true };
+  if (s1 >= len - eps || s2 <= eps) {
+    return { doc, aligned: false, partnerFound: false, reason: 'The door/window is past the end of this wall line — click the wall line it sits on, or move it along the wall.' };
+  }
   if (s1 < -eps || s2 > len + eps) {
     return { doc, aligned: false, partnerFound: false, reason: 'The door/window is wider than the straight wall piece here (corner or wall end) — move it along the wall first.' };
   }
@@ -929,7 +963,10 @@ function splitCrossedOutlines(entities: readonly CadEntity[], doc: CadDocument, 
   for (let k = 0; k < entities.length; k++) {
     const p = entities[k];
     // a column's own outline (with its X lines) stays one closed loop, so it is still subtracted
-    const parts = p.type === 'polyline' && p.closed && !keep?.has(p) && outlineIsCrossed(p, entities, doc) ? explodeEntity(p, doc) : null;
+    const parts =
+      p.type === 'polyline' && p.closed && !keep?.has(p) && p.vertices.length >= 3 && isEntityVisible(p, doc) && outlineIsCrossed(p.vertices, p, entities, doc)
+        ? explodeEntity(p, doc)
+        : null;
     if (parts) {
       out ??= entities.slice(0, k);
       out.push(...parts);
@@ -938,9 +975,11 @@ function splitCrossedOutlines(entities: readonly CadEntity[], doc: CadDocument, 
   return out;
 }
 
-function outlineIsCrossed(p: PolylineEntity, entities: readonly CadEntity[], doc: CadDocument): boolean {
-  if (p.vertices.length < 3 || !isEntityVisible(p, doc)) return false;
-  const poly = p.vertices as Point2D[];
+/** Open linework (LINE, open PLINE, MLINE wall) runs through the inside of `poly` (the outline `self`). */
+function outlineIsCrossed(polyIn: readonly Point2D[], self: CadEntity, entities: readonly CadEntity[], doc: CadDocument): boolean {
+  if (polyIn.length < 3) return false;
+  const poly = polyIn as Point2D[];
+  const p = self;
   const bb = bboxFromPoints(poly);
   const tol = 1e-6 * Math.max(1, bb.maxX - bb.minX, bb.maxY - bb.minY);
   const strictlyInside = (q: Point2D): boolean => {
@@ -958,9 +997,12 @@ function outlineIsCrossed(p: PolylineEntity, entities: readonly CadEntity[], doc
     if (e === p || !isEntityVisible(e, doc)) continue;
     if (e.type === 'line') {
       if (strictlyInside(pt((e.p1.x + e.p2.x) / 2, (e.p1.y + e.p2.y) / 2))) return true;
-    } else if (e.type === 'polyline' && !e.closed) {
-      for (let i = 0; i + 1 < e.vertices.length; i++) {
-        if (strictlyInside(pt((e.vertices[i].x + e.vertices[i + 1].x) / 2, (e.vertices[i].y + e.vertices[i + 1].y) / 2))) return true;
+    } else if ((e.type === 'polyline' && !e.closed) || e.type === 'mline') {
+      const vs = e.type === 'mline' ? e.points : e.vertices;
+      const segs = e.type === 'mline' && e.closed ? vs.length : vs.length - 1;
+      for (let i = 0; i < segs; i++) {
+        const v = vs[i], w = vs[(i + 1) % vs.length];
+        if (strictlyInside(pt((v.x + w.x) / 2, (v.y + w.y) / 2))) return true;
       }
     }
   }
@@ -1000,22 +1042,101 @@ export function findRoomSeedInOutline(doc: CadDocument, outline: readonly Point2
 }
 
 /**
+ * Noun-first ROOMTAG on a selected closed outline:
+ * - `room`: the outline is a room boundary (wall faces) → the detected room is tagged (net area, minus columns);
+ * - `outline`: nothing runs through the outline but it is not on the wall faces (e.g. drawn on the wall
+ *   centre lines for a gross area) → the outline's own area is tagged, as drawn;
+ * - `crossed`: a wall line runs through it (two or more rooms) → nothing is tagged.
+ */
+export function createOutlineRoomTag(
+  doc: CadDocument,
+  outlineId: string,
+  roomName: string,
+  options?: { decimalComma?: boolean; skipIfTagged?: boolean },
+): RoomTagResult & { mode: 'room' | 'outline' | 'crossed' | 'invalid' } {
+  const e = doc.entities.find((x) => x.id === outlineId);
+  if (!e || e.type !== 'polyline' || !e.closed || e.vertices.length < 3) {
+    return { doc, area: 0, formattedArea: '0', tagEntity: null, areaEntity: null, mode: 'invalid' };
+  }
+  // arcs (bulges) are measured along the curve, not the chord
+  const poly = samplePolyline(e.vertices, true);
+  const seed = findRoomSeedInOutline(doc, poly);
+  if (seed) return { ...createRoomAreaTag(doc, seed, roomName, options), mode: 'room' };
+  const roomDoc = roomDetectionDoc(doc);
+  if (outlineIsCrossed(poly, e, roomDoc.entities, doc)) return { doc, area: 0, formattedArea: '0', tagEntity: null, areaEntity: null, mode: 'crossed' };
+  const inside = interiorPointOf(poly);
+  if (!inside) return { doc, area: 0, formattedArea: '0', tagEntity: null, areaEntity: null, mode: 'invalid' };
+  return { ...stampRoomTag(doc, [poly], inside, roomName, options), mode: 'outline' };
+}
+
+function interiorPointOf(poly: readonly Point2D[]): Point2D | null {
+  const bb = bboxFromPoints(poly as Point2D[]);
+  for (const f of [0.5, 0.37, 0.63, 0.25, 0.75]) {
+    const y = bb.minY + (bb.maxY - bb.minY) * f;
+    const xs: number[] = [];
+    for (let i = 0; i < poly.length; i++) {
+      const a = poly[i];
+      const b = poly[(i + 1) % poly.length];
+      if ((a.y <= y && b.y > y) || (b.y <= y && a.y > y)) xs.push(a.x + ((y - a.y) / (b.y - a.y)) * (b.x - a.x));
+    }
+    xs.sort((u, v) => u - v);
+    if (xs.length >= 2) return pt((xs[0] + xs[1]) / 2, y);
+  }
+  return null;
+}
+
+/**
  * FR-042: Detect an enclosed room around `seedPt` and stamp a Room Name + Area tag guaranteed INSIDE the room.
  * The tag is two centred TEXT lines (name, area) on layer `A-ROOM`, sized to the room so it is readable.
  */
+export interface RoomTagResult {
+  doc: CadDocument;
+  area: number;
+  formattedArea: string;
+  tagEntity: TextEntity | null;
+  areaEntity: TextEntity | null;
+  /** `skipIfTagged`: the room already has a room tag (text on A-ROOM) inside it — nothing was added */
+  alreadyTagged?: boolean;
+}
+
 export function createRoomAreaTag(
   doc: CadDocument,
   seedPt: Point2D,
   roomName = 'ROOM',
-  options?: { decimalComma?: boolean },
-): { doc: CadDocument; area: number; formattedArea: string; tagEntity: TextEntity | null; areaEntity: TextEntity | null } {
+  options?: { decimalComma?: boolean; skipIfTagged?: boolean },
+): RoomTagResult {
   const loops = detectEnclosedLoops(roomDetectionDoc(doc), seedPt);
   if (!loops || loops.length === 0) {
     return { doc, area: 0, formattedArea: '0', tagEntity: null, areaEntity: null };
   }
+  return stampRoomTag(doc, loops, seedPt, roomName, options);
+}
+
+/** A visible room tag text (layer A-ROOM) already inside the room `loops` (outer minus islands). */
+function roomAlreadyTagged(doc: CadDocument, loops: readonly Point2D[][]): boolean {
+  const bb = bboxFromPoints(loops[0] as Point2D[]);
+  for (const e of doc.entities) {
+    if ((e.type !== 'text' && e.type !== 'mtext') || e.layer.toLowerCase() !== ROOM_TAG_LAYER.toLowerCase() || !isEntityVisible(e, doc)) continue;
+    const q = e.position;
+    if (q.x < bb.minX || q.x > bb.maxX || q.y < bb.minY || q.y > bb.maxY) continue;
+    if (pointInPolygon(q, loops[0] as Point2D[]) && !loops.slice(1).some((h) => pointInPolygon(q, h as Point2D[]))) return true;
+  }
+  return false;
+}
+
+function stampRoomTag(
+  doc: CadDocument,
+  loops: readonly Point2D[][],
+  seedPt: Point2D,
+  roomName: string,
+  options?: { decimalComma?: boolean; skipIfTagged?: boolean },
+): RoomTagResult {
+  if (options?.skipIfTagged && roomAlreadyTagged(doc, loops)) {
+    return { doc, area: 0, formattedArea: '0', tagEntity: null, areaEntity: null, alreadyTagged: true };
+  }
   const rawArea = Math.max(
     0,
-    polygonArea(loops[0]) - loops.slice(1).reduce((s, l) => s + polygonArea(l), 0),
+    polygonArea(loops[0] as Point2D[]) - loops.slice(1).reduce((s, l) => s + polygonArea(l as Point2D[]), 0),
   );
   const unit = doc.settings.units;
   let displayVal = rawArea;
@@ -1030,11 +1151,11 @@ export function createRoomAreaTag(
   }
   const formattedArea = `${formatDecimal(displayVal, 2, Boolean(options?.decimalComma))} ${unitLbl}`;
 
-  const bb = bboxFromPoints(loops[0]);
+  const bb = bboxFromPoints(loops[0] as Point2D[]);
   const aabbCenter = pt((bb.minX + bb.maxX) / 2, (bb.minY + bb.maxY) / 2);
   // Guarantee tag lands INSIDE concave / L-shaped rooms by checking pointInPolygon!
-  const insideOuter = pointInPolygon(aabbCenter, loops[0]);
-  const insideHole = loops.slice(1).some((h) => pointInPolygon(aabbCenter, h));
+  const insideOuter = pointInPolygon(aabbCenter, loops[0] as Point2D[]);
+  const insideHole = loops.slice(1).some((h) => pointInPolygon(aabbCenter, h as Point2D[]));
   const tagPos = insideOuter && !insideHole ? aabbCenter : { ...seedPt };
   const h = computeRoomTagTextHeight(bb.maxX - bb.minX, bb.maxY - bb.minY, unit);
   const layers = ensureNamedLayer(doc.layers, ROOM_TAG_LAYER, '#22c55e');
@@ -1596,9 +1717,9 @@ export function connectBlockPinsWithWire(
 export function rerouteConnectedWires(
   doc: CadDocument,
   movedInsertIds?: ReadonlySet<string>,
-): { doc: CadDocument; reroutedCount: number; prunedCount: number } {
+): { doc: CadDocument; reroutedCount: number; prunedCount: number; removedWithComponentCount: number } {
   const nets = doc.wireNets ?? [];
-  if (nets.length === 0) return { doc, reroutedCount: 0, prunedCount: 0 };
+  if (nets.length === 0) return { doc, reroutedCount: 0, prunedCount: 0, removedWithComponentCount: 0 };
 
   const entityIds = new Set<string>();
   for (const e of doc.entities) entityIds.add(e.id);
@@ -1608,6 +1729,7 @@ export function rerouteConnectedWires(
   const keptNets: WireNet[] = [];
   let reroutedCount = 0;
   let prunedCount = 0;
+  let removedWithComponentCount = 0; // wires that still existed but lost a component (not erased wires)
 
   for (const net of nets) {
     const wireExists = entityIds.has(net.entityId);
@@ -1617,7 +1739,10 @@ export function rerouteConnectedWires(
       prunedCount++;
       if (net.labelEntityId) removeLabels.add(net.labelEntityId);
       // A component was deleted: its wire goes too (same undo step), never an orphan polyline off the list
-      if (wireExists) removeLabels.add(net.entityId);
+      if (wireExists) {
+        removeLabels.add(net.entityId);
+        removedWithComponentCount++;
+      }
       continue;
     }
     keptNets.push(net);
@@ -1630,7 +1755,7 @@ export function rerouteConnectedWires(
     reroutedCount++;
   }
 
-  if (reroutedCount === 0 && prunedCount === 0) return { doc, reroutedCount: 0, prunedCount: 0 };
+  if (reroutedCount === 0 && prunedCount === 0) return { doc, reroutedCount: 0, prunedCount: 0, removedWithComponentCount: 0 };
   const entities: CadEntity[] = [];
   let changed = prunedCount > 0;
   for (const e of doc.entities) {
@@ -1656,8 +1781,8 @@ export function rerouteConnectedWires(
     }
     entities.push(e);
   }
-  if (!changed) return { doc, reroutedCount, prunedCount };
-  return { doc: { ...doc, entities, wireNets: prunedCount > 0 ? keptNets : nets }, reroutedCount, prunedCount };
+  if (!changed) return { doc, reroutedCount, prunedCount, removedWithComponentCount };
+  return { doc: { ...doc, entities, wireNets: prunedCount > 0 ? keptNets : nets }, reroutedCount, prunedCount, removedWithComponentCount };
 }
 
 /** Renumber all wire nets W001, W002 … in drawing order and update the wire-number labels on the drawing. */
