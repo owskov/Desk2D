@@ -308,7 +308,9 @@ const UNIT_TO_MM: Record<CadUnit, number> = {
 
 const DEFAULT_EXCLUDED_LAYERS = ['DEFPOINTS', 'VIEWPORTS', 'TITLEBLOCK', 'GRID'];
 const FRAME_LAYER_RE = /^(BORDER|FRAME|TITLEBLOCK|SHEET|DRAWINGFRAME|FORMAT|RAMME|TEGNINGSHOVED|A[0-4])$/i;
-const TITLE_FIELD_RE = /^(?:kunde|customer|client|tegn\.?\s*nr\.?|drawing\s*(?:no\.?|number)|skala|scale|målestok|maßstab|revision|revisionstand|sheet\s*no\.?)\s*(?=[:#]|\d|\s)/i;
+const TITLE_FIELD_RE = /^(?:kunde|customer|client|tegn\.?\s*nr\.?|drawing\s*(?:no\.?|number)|skala|scale|målestok|maßstab|dato|date|rev\.?|revision|revisionstand|sheet\s*no\.?)\s*(?=[:#]|\d|\s)/i;
+const TITLE_DRAWING_FIELD_RE = /^(?:tegning|dwg\.?)\s*(?=[:#])/i;
+const POSITION_FIELD_RE = /^(?:pos|item|part)\b/i;
 const SHEET_NOTE_RE = /^(?:(?:alle|all)\s+(?:emner|dele|parts|items|teile)\b|(?:arknote|sheet\s+note|general\s+note|allgemeine\s+hinweise)\s*:)/i;
 const EDGE_NOTE_RE = /^(?:alle|all)\s+(?:kanter|edges|kanten)\b/i;
 const LOCAL_NOTE_RE = /^(?:note|bemærk|hinweis)\s*:/i;
@@ -760,6 +762,34 @@ function bboxContainsBBox(outer: BBox, inner: BBox, tol = 1e-4): boolean {
     inner.minY >= outer.minY - tol &&
     inner.maxY <= outer.maxY + tol
   );
+}
+
+type SheetSegment = { layer: string; bbox: BBox };
+
+function findOpenCornerBoxes(
+  sheet: BBox,
+  horizontal: readonly SheetSegment[],
+  vertical: readonly SheetSegment[],
+): Array<{ layer: string; bbox: BBox }> {
+  const tolerance = 1e-3;
+  const near = (a: number, b: number) => Math.abs(a - b) <= tolerance;
+  const boxes: Array<{ layer: string; bbox: BBox }> = [];
+  for (const { layer, bbox: h } of horizontal) {
+    if (!bboxContainsBBox(sheet, h, tolerance)) continue;
+    const touchesLeft = near(h.minX, sheet.minX);
+    const touchesRight = near(h.maxX, sheet.maxX);
+    if (touchesLeft === touchesRight) continue;
+    const joinX = touchesLeft ? h.maxX : h.minX;
+    for (const { layer: verticalLayer, bbox: v } of vertical) {
+      if (layer !== verticalLayer || !near(v.minX, joinX)) continue;
+      const closesAtBottom = near(v.minY, sheet.minY) && near(v.maxY, h.minY);
+      const closesAtTop = near(v.maxY, sheet.maxY) && near(v.minY, h.minY);
+      if (closesAtBottom || closesAtTop) {
+        boxes.push({ layer, bbox: { minX: h.minX, maxX: h.maxX, minY: v.minY, maxY: v.maxY } });
+      }
+    }
+  }
+  return boxes;
 }
 
 function computeExactEntitiesBBox(entities: readonly CadEntity[], doc: CadDocument): BBox {
@@ -1945,6 +1975,16 @@ export function analyzeSplitParts(
   const workingDoc: CadDocument = shouldPreExplodeBlocks
     ? { ...doc, entities: geoEntities }
     : doc;
+  const outOfScopeContours = outOfScopeGeoEntities.length === 0 ? [] : extractNestableParts(
+    { ...explodeDoc, entities: outOfScopeGeoEntities },
+    undefined,
+    {
+      groupHoles: false,
+      autoChainOpenContours: profile.autoChainOpenContours,
+      resolveBlocks: profile.resolveBlocks,
+      excludeNonCuttingLayers: false,
+    },
+  ).parts;
 
   let workingClusters: WorkingPartCluster[] = [];
   const frames: DetectedFrameCandidate[] = [];
@@ -2058,7 +2098,13 @@ export function analyzeSplitParts(
         if (!bboxContainsBBox(outer.bbox, inner.bbox, 1e-3)) continue;
         // A title block can share the side and bottom edges of the sheet.
         // Classify the contour independently of the first vertex recorded in the file.
-        if (inner.loop.outerPolygon.every((point) => pointInsideOrOnPolygon(point, outer.loop.outerPolygon))) {
+        const innerPolygon = inner.loop.outerPolygon;
+        const outerPolygon = outer.loop.outerPolygon;
+        if (innerPolygon.every((point, index) => {
+          const next = innerPolygon[(index + 1) % innerPolygon.length];
+          return pointInsideOrOnPolygon(point, outerPolygon) &&
+            pointInsideOrOnPolygon({ x: (point.x + next.x) / 2, y: (point.y + next.y) / 2 }, outerPolygon);
+        })) {
           inner.parentIdx = j;
           outer.children.push(i);
           break;
@@ -2231,13 +2277,29 @@ export function analyzeSplitParts(
     const ignoredTitleBlocks: BBox[] = [];
     const hiddenFrameEntityIds: string[] = [];
     const titleEvidence = [...texts];
+    const horizontalTitleLines: SheetSegment[] = [];
+    const verticalTitleLines: SheetSegment[] = [];
     for (const entity of doc.entities) {
+      // Open dividers can share two edges with the sheet. Include their segments
+      // even when a layer or selection hides the geometry from export.
+      const points = entity.type === 'line' ? [entity.p1, entity.p2] :
+        entity.type === 'polyline' && !entity.closed && entity.vertices.length === 3 &&
+          entity.vertices.every((vertex) => !vertex.bulge) ? entity.vertices : [];
+      for (let i = 1; i < points.length; i++) {
+        const bbox = bboxFromPoints([points[i - 1], points[i]]);
+        const { width, height } = bboxSize(bbox);
+        if (!isBBoxValid(bbox)) continue;
+        const segment = { layer: entity.layer.toUpperCase(), bbox };
+        if (width > 1e-3 && height <= 1e-3) horizontalTitleLines.push(segment);
+        if (height > 1e-3 && width <= 1e-3) verticalTitleLines.push(segment);
+      }
       const excluded = excludedSet.has(entity.layer.toUpperCase());
       const outsideSelection = scopeIds !== null && !scopeIds.has(entity.id);
-      if ((!excluded && !outsideSelection) || !isEntityVisible(entity, doc)) continue;
+      const invisible = !isEntityVisible(entity, doc);
+      if (!excluded && !outsideSelection && !invisible) continue;
       if (TEXT_ENTITY_TYPES.has(entity.type)) {
-        // Filtered text can identify a title block but must never become part text.
-        if (excluded || profile.onlySelectedTexts) {
+        // Hidden text can identify a title block without becoming part text.
+        if (excluded || invisible || profile.onlySelectedTexts) {
           const item = makeTextItemFromEntity(entity, doc);
           if (item) titleEvidence.push(item);
         }
@@ -2259,26 +2321,38 @@ export function analyzeSplitParts(
       const size = bboxSize(bbox);
       return area >= size.width * size.height * 0.98;
     };
-    const hiddenSheetBounds = hiddenContours.filter(isRectangular).map(({ bbox }) => bbox);
-    const isTitleBlockInSheet = ({ bbox, area, loop }: (typeof hiddenContours)[number], sheetBounds: BBox) => {
+    const contextualSheetBounds = [...hiddenContours, ...outOfScopeContours.map((loop) => ({
+      bbox: bboxFromPoints(loop.outerPolygon), area: Math.abs(polygonArea(loop.outerPolygon)),
+    }))].filter(isRectangular).map(({ bbox }) => bbox);
+    const isTitleBlockInSheet = (bbox: BBox, layer: string, sheetBounds: BBox, area: number) => {
       const size = bboxSize(bbox);
       const sheetSize = bboxSize(sheetBounds);
       if (!bboxContainsBBox(sheetBounds, bbox, 1e-3) || area > sheetSize.width * sheetSize.height * 0.22 ||
           size.width < size.height || !isRectangular({ bbox, area })) return false;
-      if (FRAME_LAYER_RE.test(loop.layer)) return true;
-      if (bbox.minY - sheetBounds.minY > sheetSize.height * 0.15) return false;
+      if (Math.min(bbox.minY - sheetBounds.minY, sheetBounds.maxY - bbox.maxY) > sheetSize.height * 0.15) return false;
       if (Math.min(bbox.minX - sheetBounds.minX, sheetBounds.maxX - bbox.maxX) > sheetSize.width * 0.15) return false;
       const titleFields = new Set<string>();
+      let hasPartLabel = false;
       for (const t of titleEvidence) {
         if (!pointInBBox(t.origin ?? t.anchor, bbox, 0)) continue;
-        for (const line of t.cleanText.split('\n')) {
-          const field = TITLE_FIELD_RE.exec(line.trim())?.[0].trim().toLowerCase();
+        for (const rawLine of t.cleanText.split('\n')) {
+          const line = rawLine.trim();
+          const field = (TITLE_FIELD_RE.exec(line) ?? TITLE_DRAWING_FIELD_RE.exec(line))?.[0].trim().toLowerCase();
           if (field) titleFields.add(field);
-          else if (PART_NAME_PATTERNS.some((re) => re.test(line))) return false;
+          else if (PART_NAME_PATTERNS.some((re) => re.test(line))) {
+            if (POSITION_FIELD_RE.test(line)) return false;
+            hasPartLabel = true;
+          }
         }
       }
-      return titleFields.size >= 2;
+      return titleFields.size >= 2 || (FRAME_LAYER_RE.test(layer) && !hasPartLabel && size.width >= 1.35 * size.height);
     };
+    const openTitleBlocksInSheet = (sheet: BBox) => findOpenCornerBoxes(
+      sheet, horizontalTitleLines, verticalTitleLines,
+    ).filter(({ bbox, layer }) => {
+      const { width, height } = bboxSize(bbox);
+      return isTitleBlockInSheet(bbox, layer, sheet, width * height);
+    }).map(({ bbox }) => bbox);
 
     const recordedFrameLoops = new Set<number>();
     const registerTitleBlock = (idx: number, ignoreByDefault: boolean) => {
@@ -2309,15 +2383,20 @@ export function analyzeSplitParts(
       const node = loops[loopIdx];
       const frameId = `frame-${node.loop.id}`;
       const manualIgnore = overrides.frameIgnoreOverrides?.[frameId];
-      if (hiddenSheetBounds.some((sheet) => isTitleBlockInSheet(node, sheet))) {
+      if (contextualSheetBounds.some((sheet) => isTitleBlockInSheet(node.bbox, node.loop.layer, sheet, node.area))) {
         registerTitleBlock(loopIdx, profile.ignoreEnclosingFrames);
         return;
       }
-      const titleBlocks = node.children.filter((idx) => isTitleBlockInSheet(loops[idx], node.bbox));
+      const titleBlocks = node.children.filter((idx) => {
+        const child = loops[idx];
+        return isTitleBlockInSheet(child.bbox, child.loop.layer, node.bbox, child.area);
+      });
+      const openTitleBlocks = isRectangular(node) ? openTitleBlocksInSheet(node.bbox) : [];
       const ev = evaluateFrameCandidate(loopIdx, true);
       // On an unlabelled layer, a title block with distinct drawing fields identifies a sheet.
       // Geometry alone still requires the user's opt-in before peeling a possible plate.
-      if (titleBlocks.length > 0 && node.children.length > titleBlocks.length && isRectangular(node)) {
+      if ((titleBlocks.length > 0 || openTitleBlocks.length > 0) &&
+          node.children.length > titleBlocks.length && isRectangular(node)) {
         ev.isFrame = true;
         ev.autoSuggested = false;
         if (ev.reasonCode !== 'border-layer' || !ev.reason) {
@@ -2371,6 +2450,7 @@ export function analyzeSplitParts(
       });
       if (ignored) {
         ignoredFrameLoopIdxs.add(loopIdx);
+        ignoredTitleBlocks.push(...openTitleBlocks);
         for (const titleIdx of titleBlocks) registerTitleBlock(titleIdx, true);
         if (ev.childWrapperIdx !== undefined) {
           // Peeling an outer double-border (whether auto-ignored on a border layer OR explicitly opted-in by user)
@@ -2391,11 +2471,12 @@ export function analyzeSplitParts(
       }
     }
     if (profile.ignoreEnclosingFrames) {
-      const sheetBounds = [...hiddenSheetBounds, ...frames.filter((frame) =>
+      const sheetBounds = [...contextualSheetBounds, ...frames.filter((frame) =>
         frame.ignored && frame.reasonCode !== 'title-block').map((frame) => frame.bbox)];
-      for (const contour of hiddenContours) {
-        if (sheetBounds.some((sheet) => isTitleBlockInSheet(contour, sheet))) ignoredTitleBlocks.push(contour.bbox);
+      for (const { bbox, area, loop } of hiddenContours) {
+        if (sheetBounds.some((sheet) => isTitleBlockInSheet(bbox, loop.layer, sheet, area))) ignoredTitleBlocks.push(bbox);
       }
+      for (const sheet of contextualSheetBounds) ignoredTitleBlocks.push(...openTitleBlocksInSheet(sheet));
     }
     if (ignoredTitleBlocks.length > 0) {
       texts = texts.filter((t) => !ignoredTitleBlocks.some((bb) => pointInBBox(t.origin ?? t.anchor, bb, 0)));
@@ -2514,10 +2595,6 @@ export function analyzeSplitParts(
       const bb = entityBBox(ent, workingDoc);
       if (!isBBoxValid(bb)) continue;
       if (ignoredTitleBlocks.some((title) => bboxContainsBBox(title, bb, 1e-3))) continue;
-      // Loose sheet-layer linework inside an ignored border is not a cutting part.
-      if (ent.type === 'line' && FRAME_LAYER_RE.test(ent.layer) && frames.some((frame) =>
-        frame.ignored && frame.reasonCode === 'border-layer' && bboxContainsBBox(frame.bbox, bb, 1e-3) &&
-        frame.entityIds.some((id) => workingEntById.get(id)?.layer.toUpperCase() === ent.layer.toUpperCase()))) continue;
       const center = bboxCenter(bb);
       const entSz = bboxSize(bb);
       const entArea = Math.max(1e-9, entSz.width * entSz.height);
@@ -2708,19 +2785,9 @@ export function analyzeSplitParts(
   // 1) 4 separate LINEs of a sheet border chain into ONE enclosing loop (never stealing adjacent labels!)
   // 2) An unselected rectangular OR circular/non-rectangular cutout enclosing a selected nested part acts as a strict barrier against outer-plate labels!
   const outOfScopeGeoShapes: Array<{ bbox: BBox; polygon?: Point2D[] }> = [];
-  if (scopeIds && outOfScopeGeoEntities.length > 0) {
-    const outChained = extractNestableParts(
-      { ...explodeDoc, entities: outOfScopeGeoEntities },
-      undefined,
-      {
-        groupHoles: false,
-        autoChainOpenContours: profile.autoChainOpenContours,
-        resolveBlocks: profile.resolveBlocks,
-        excludeNonCuttingLayers: false,
-      },
-    );
+  if (outOfScopeGeoEntities.length > 0) {
     const outConsumedIds = new Set<string>();
-    for (const lp of outChained.parts) {
+    for (const lp of outOfScopeContours) {
       const lbb = bboxFromPoints(lp.outerPolygon);
       if (isBBoxValid(lbb)) {
         outOfScopeGeoShapes.push({
@@ -2806,7 +2873,8 @@ export function analyzeSplitParts(
   const sheetNoteIds = new Set(texts.filter((t) =>
     (t.kind === 'text' || t.kind === 'mtext') && (
       SHEET_NOTE_RE.test(t.cleanText) ||
-      (profile.ignoreEnclosingFrames && FRAME_LAYER_RE.test(t.layer) && TITLE_FIELD_RE.test(t.cleanText))
+      (profile.ignoreEnclosingFrames && FRAME_LAYER_RE.test(t.layer) &&
+        t.cleanText.split('\n').some((line) => TITLE_FIELD_RE.test(line.trim())))
     ),
   ).map((t) => t.id));
   const detachedHeadings: Array<{ text: DetectedTextItem; partId: string; distance: number }> = [];
@@ -2864,15 +2932,12 @@ export function analyzeSplitParts(
     let bestReason: DetectedTextItem['matchReason'] = 'unassigned';
     let bestContainingHolePoly: Point2D[] | undefined;
     const matchOriginPt = textItem.origin ?? textItem.anchor;
+    const isLeader = textItem.kind === 'leader';
 
     for (const cl of workingClusters) {
-      const rawDist =
-        textItem.kind === 'leader'
-          ? pointToBBoxDistance(textItem.anchor, cl.bbox)
-          : bboxDistance(textItem.bbox, cl.bbox);
-      const inOuter = cl.outerPolygon
-        ? pointInPolygon(textItem.anchor, cl.outerPolygon)
-        : pointInBBox(textItem.anchor, cl.bbox, 0);
+      const rawDist = isLeader ? pointToBBoxDistance(textItem.anchor, cl.bbox) : bboxDistance(textItem.bbox, cl.bbox);
+      const containsAnchor = isLeader ? pointInsideOrOnPolygon : pointInPolygon;
+      const inOuter = cl.outerPolygon ? containsAnchor(textItem.anchor, cl.outerPolygon) : pointInBBox(textItem.anchor, cl.bbox);
       // A text inside a cutout/hole of a ring part is NOT inside the outer ring's solid body (protects part-in-hole nesting!)
       const containingHolePoly =
         inOuter && cl.holePolygons && cl.holePolygons.length > 0
@@ -2883,7 +2948,7 @@ export function analyzeSplitParts(
             )
           : undefined;
       const inHole = Boolean(containingHolePoly);
-      const isInside = inOuter && !inHole;
+      const isInside = inOuter && (!inHole || isLeader);
 
       if (profile.textDirection === 'inside' && !isInside) continue;
       if (!isInside && rawDist > effectiveSearchDistance) continue;
@@ -2911,8 +2976,8 @@ export function analyzeSplitParts(
 
       let score = rawDist * dirPenalty + (inHole ? 1e-2 : 0);
       let reason: DetectedTextItem['matchReason'] = 'nearest';
-      if (textItem.kind === 'leader') {
-        // Leaders landing strictly inside a part prefer smallest containing part (handles L-notches & nested parts!)
+      if (isLeader) {
+        // A leader can point to an edge or hole. Prefer the smallest containing part.
         score = isInside ? -2 / Math.max(1, cl.area) : rawDist * 0.5;
         reason = 'leader';
       } else if (isInside) {
