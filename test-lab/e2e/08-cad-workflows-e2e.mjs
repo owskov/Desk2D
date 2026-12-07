@@ -12,6 +12,7 @@ import { LabSuiteRunner, assert } from '../harness/runner.mjs';
 import { verifyBuildManifestArtifacts } from '../scripts/build-profiles.mjs';
 import { appendHistoryEntry, readAppVersionInfo } from '../harness/historyLedger.mjs';
 import { pointDistance } from '../oracle/geomInvariants.mjs';
+import { runPowerEditWorkflows } from './08-power-edit-workflows.mjs';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const REPO_ROOT = path.resolve(__dirname, '../..');
@@ -1468,6 +1469,12 @@ export async function runCadWorkflowsSuite({ recordHistory = false, releaseCandi
       assert(guards.telemetry.pageErrors.length === 0 && guards.telemetry.consoleErrors.length === 0, 'Errors in All-Feature workflow audit');
       await context.close();
       return { workflowsAudited: scorecard.length };
+    });
+
+    // 8.6 Power Edit & CAD Utilities (preview) — separate module to keep parallel branches merge-friendly
+    await runPowerEditWorkflows({
+      runner, browser, srv, recordStep, openWorkflowPage, startBlankViaRibbon, getActiveDoc,
+      worldToPagePoint, clickRibbonTab, clickRibbonTool, waitRaf, submitCli, assert,
     });
   } finally {
     await browser.close();
