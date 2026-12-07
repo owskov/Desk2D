@@ -538,8 +538,8 @@ export interface EngraveFileInput {
    * not cut geometry: keep them (the text avoids them) and engrave instead of blocking with a layer clash.
    */
   marksOk?: EngraveMarksConfirmation;
-  /** The user confirmed that the large closed shapes on this layer are only reference frames (not cut-outs). */
-  frameOk?: string;
+  /** The user confirmed that this one closed shape (layer + its objects) is only a reference frame, not a cut-out. */
+  frameOk?: EngraveMarksConfirmation;
   /** Engraving just added to this drawing by this row (Replace off): not an obstacle for the row's own re-check. */
   ownIds?: readonly string[];
 }
@@ -585,8 +585,10 @@ export interface EngravePlan {
   conflictConfirmable: boolean;
   /** A valid marks confirmation is in effect for this row. */
   marksConfirmed: boolean;
-  /** Set when the text only fits inside a large closed shape on this layer (confirm it is only a frame). */
+  /** Set when the text only fits inside a "cut-out or frame?" shape on this layer (confirm it is only a frame). */
   frameLayer?: string;
+  /** The objects of that shape (what a row confirmation is bound to). */
+  frameIds?: string[];
 }
 
 export interface EngravePlanOptions {
@@ -607,7 +609,7 @@ interface Region {
   /** Strokes on the engraving layer inside the part that look like engraving but are not proven text (kept). */
   keptLookalikes: number;
   /** Large closed rings (in `holes`) that may be a cut-out or only a reference frame. */
-  ambiguous: Array<{ ring: Point2D[]; layer: string }>;
+  ambiguous: Array<{ ring: Point2D[]; layer: string; ids: string[] }>;
   /** Closed shapes on the engraving layer (or inside blocks) and a short description of each kind. */
   conflictIds: string[];
   conflictKinds: string[];
@@ -1117,11 +1119,15 @@ function buildRegion(
   // Blocks keep their inner objects' own layers in the DXF: a block on CUT whose hole circle sits on the
   // engraving layer would put cut geometry on the engraving layer. Inserts in this part are checked for closed
   // shapes on that layer.
-  const blockHasEngraveCut = (name: string, depth: number): boolean => {
+  // Objects on layer 0 inside a block take the layer of the insert that places them (nested: the inner insert's
+  // effective layer), so they are checked on that effective layer.
+  const blockHasEngraveCut = (name: string, depth: number, inherit: string): boolean => {
     const def = doc.blocks?.[name];
     if (!def || depth > 8) return false;
-    if (def.entities.some((c) => c.type === 'insert' && blockHasEngraveCut((c as { blockName: string }).blockName, depth + 1))) return true;
-    const onLayer = def.entities.filter((c) => c.type !== 'insert' && c.type !== 'text' && c.type !== 'mtext' && isEngraveEntity(c, profile.layer));
+    const eff = (c: CadEntity) => (c.layer === '0' ? inherit : c.layer);
+    if (def.entities.some((c) => c.type === 'insert' && blockHasEngraveCut((c as { blockName: string }).blockName, depth + 1, eff(c)))) return true;
+    const want = profile.layer.toUpperCase();
+    const onLayer = def.entities.filter((c) => c.type !== 'insert' && c.type !== 'text' && c.type !== 'mtext' && eff(c).toUpperCase() === want);
     if (onLayer.length === 0) return false;
     // Closed shapes, or open pieces (lines, arcs, polylines) that chain into a closed loop, are cut geometry;
     // a logo or exploded text kept in a block is fine.
@@ -1132,14 +1138,15 @@ function buildRegion(
       perLayer = new Map();
       blockLoopCache.set(def, perLayer);
     }
-    let loops = perLayer.get(profile.layer.toUpperCase());
+    const cacheKey = `${want}|${def.entities.some((c) => c.layer === '0') ? inherit.toUpperCase() : ''}`;
+    let loops = perLayer.get(cacheKey);
     if (loops === undefined) {
       try {
         loops = extractNestableParts({ ...doc, entities: onLayer }, onLayer.map((c) => c.id), { excludeNonCuttingLayers: false }).parts.length > 0;
       } catch {
         loops = false;
       }
-      perLayer.set(profile.layer.toUpperCase(), loops);
+      perLayer.set(cacheKey, loops);
     }
     return loops;
   };
@@ -1157,7 +1164,7 @@ function buildRegion(
     if (e.type !== 'insert' || isEngraveEntity(e, profile.layer)) continue;
     // Any insert in the drawing (its bbox centre can lie outside a concave part, so no position filter).
     const bn = (e as { blockName: string }).blockName;
-    if (blockHasEngraveCut(bn, 0)) {
+    if (blockHasEngraveCut(bn, 0, e.layer)) {
       conflictIds.add(e.id);
       kind(`closed shape inside block ${bn}`);
       // Block contents cannot be confirmed piecewise: explode the block or pick another layer.
@@ -1223,7 +1230,7 @@ function buildRegion(
   let maxX = -Infinity;
   let maxY = -Infinity;
   const holes: Point2D[][] = [];
-  const ambiguous: Array<{ ring: Point2D[]; layer: string }> = [];
+  const ambiguous: Array<{ ring: Point2D[]; layer: string; ids: string[] }> = [];
   let longEdgeDeg: number | null = null;
   if (best) {
     ringSegs(best.outerPolygon, segs);
@@ -1259,31 +1266,39 @@ function buildRegion(
       return x.every((v, i) => Math.abs(v - y[i]) <= tolB);
     };
     const others = doc.entities.filter((e) => !isEngraveEntity(e, profile.layer) && e.visible !== false).map((e) => e.id);
+    const bestIds = new Set(best.sourceEntityIds);
     for (const p of safeParts(doc, others, false)) {
-      for (const ring of [p.outerPolygon, ...p.holes.map((h) => h.polygon)]) {
+      // Each ring with its OWN source objects (the outline's, or one hole's).
+      const holeIds = new Set(p.holes.flatMap((h) => h.sourceEntityIds));
+      const rings = [
+        { ring: p.outerPolygon, ids: p.sourceEntityIds.filter((id) => !holeIds.has(id)) },
+        ...p.holes.map((h) => ({ ring: h.polygon, ids: h.sourceEntityIds })),
+      ];
+      for (const { ring, ids } of rings) {
         if (ring.length < 3 || sameBox(ring, best.outerPolygon) || holes.some((h) => sameBox(h, ring))) continue;
         if (!ring.every((q) => pointInRing(q.x, q.y, best!.outerPolygon))) continue;
         // Edges from the source curves at 0.02 mm (the polygon is a coarse inscribed one — not conservative).
-        for (const id of p.sourceEntityIds) {
+        for (const id of ids) {
           const src = doc.entities.find((x) => x.id === id);
           if (src) for (const g of entitySegs(src, doc, mmToDocUnits(doc, 0.02))) segs.push(g);
         }
         ringSegs(ring, segs);
         // A ring that CROSSES a real hole (a bolt circle / centre line through the hole centres) is only an edge the
-        // text keeps clear of. Every other ring is a cut-out first. One that encloses real holes, or covers most of
-        // the part, may instead be a reference frame: it stays a hole, and the row asks for a one-click "only a
-        // frame" confirmation when the text only fits inside it (auto or manual) — never placed there silently.
+        // text keeps clear of — unless it covers most of the part (a big cut-out a pilot hole happens to cross).
+        // Every other ring is a cut-out first. One that encloses real holes, or covers most of the part, may
+        // instead be a reference frame: it stays a hole, and the row asks for a one-click "only a frame"
+        // confirmation when the text only fits inside it (auto or manual) — never placed there silently.
+        const large = Math.abs(ringArea(ring)) >= 0.8 * Math.abs(ringArea(best.outerPolygon));
         const crossesHole = best.holes.some(
           (h) => h.polygon.some((q) => pointInRing(q.x, q.y, ring)) && h.polygon.some((q) => !pointInRing(q.x, q.y, ring)),
         );
-        if (crossesHole) continue;
+        if (crossesHole && !large) continue;
         const enclosesHole = best.holes.some((h) => h.polygon.every((q) => pointInRing(q.x, q.y, ring)));
         holes.push(ring);
-        if (enclosesHole || Math.abs(ringArea(ring)) >= 0.8 * Math.abs(ringArea(best.outerPolygon))) {
-          const own = new Set(best.sourceEntityIds);
-          const srcId = p.sourceEntityIds.find((id) => !own.has(id)) ?? p.sourceEntityIds[0];
+        if (enclosesHole || large || crossesHole) {
+          const srcId = ids.find((id) => !bestIds.has(id)) ?? ids[0];
           const src = doc.entities.find((x) => x.id === srcId);
-          ambiguous.push({ ring, layer: src?.layer ?? '?' });
+          ambiguous.push({ ring, layer: src?.layer ?? '?', ids: [...ids].sort() });
         }
       }
     }
@@ -1627,11 +1642,18 @@ export function planEngraving(
     // Only with Replace off: with Replace on, the row's own earlier engraving is replaced like any old one.
     ownIds: !profile.replaceExisting && input.ownIds?.length ? new Set(input.ownIds) : undefined,
   });
-  // Confirmed reference frames (this row, or the batch-wide frame layers) are not cut-outs (still edges for the margin).
-  const frameOk = new Set(
-    [input.frameOk ?? '', ...profile.frameLayers.split(',')].map((s) => s.trim().toUpperCase()).filter(Boolean),
+  // Confirmed reference frames are not cut-outs (still edges for the margin): every such shape on the batch-wide
+  // frame layers, or the one shape this row confirmed (same layer AND same objects — another shape asks again).
+  const frameLayers = new Set(profile.frameLayers.split(',').map((s) => s.trim().toUpperCase()).filter(Boolean));
+  const rowFrame = input.frameOk;
+  const framed = region.ambiguous.filter(
+    (a) =>
+      frameLayers.has(a.layer.toUpperCase()) ||
+      (!!rowFrame &&
+        rowFrame.layer.toUpperCase() === a.layer.toUpperCase() &&
+        rowFrame.ids.length === a.ids.length &&
+        a.ids.every((id) => rowFrame.ids.includes(id))),
   );
-  const framed = region.ambiguous.filter((a) => frameOk.has(a.layer.toUpperCase()));
   if (framed.length > 0) {
     const drop = new Set(framed.map((a) => a.ring));
     region = { ...region, holes: region.holes.filter((h) => !drop.has(h)), ambiguous: region.ambiguous.filter((a) => !drop.has(a.ring)) };
@@ -1686,6 +1708,16 @@ export function planEngraving(
   }
   if (region.marksConfirmed) {
     warnings.push(`${region.conflictIds.length} closed shape(s) on layer "${profile.layer}" kept as marks (confirmed) — the text keeps clear of them.`);
+  }
+  {
+    // Each engraving object carries the pen itself; an existing layer keeps its own colour (other objects on it
+    // follow that colour), so say so when they differ instead of silently writing two different pens.
+    const lay = doc.layers.find((l) => l.name.toUpperCase() === profile.layer.toUpperCase());
+    if (lay && typeof lay.colorAci === 'number' && lay.colorAci !== profile.aci) {
+      warnings.push(
+        `Layer "${lay.name}" already exists with colour ${lay.colorAci}: the engraving objects get pen ${profile.aci} themselves, the layer keeps colour ${lay.colorAci}. If your CAM program reads the pen from the layer, choose pen ${lay.colorAci} or another layer.`,
+      );
+    }
   }
   if (region.keptLookalikes > 0) {
     warnings.push(
@@ -1796,7 +1828,7 @@ export function planEngraving(
       warnings.push(
         `This spot is inside a closed shape on layer "${inFrame.layer}" that is treated as a cut-out. If it is only a reference frame, confirm “Only a frame — engrave inside” in the details.`,
       );
-      return { ...finish('no-fit', center.x, center.y, rotDeg, h, layout, clr), frameLayer: inFrame.layer };
+      return { ...finish('no-fit', center.x, center.y, rotDeg, h, layout, clr), frameLayer: inFrame.layer, frameIds: inFrame.ids };
     }
     return finish(ok ? 'manual' : 'no-fit', center.x, center.y, rotDeg, h, layout, clr);
   }
@@ -1847,11 +1879,16 @@ export function planEngraving(
         (acc, a) => (!acc || Math.abs(ringArea(a.ring)) < Math.abs(ringArea(acc.ring)) ? a : acc),
         undefined,
       );
-      const fl = inFrame?.layer ?? region.ambiguous[0].layer;
+      const frame = inFrame ?? region.ambiguous[0];
+      const fl = frame.layer;
       warnings.push(
         `Text only fits inside a closed shape on layer "${fl}" (large, or around the part's holes) — it is treated as a cut-out. If it is only a reference frame, confirm “Only a frame — engrave inside” in the details.`,
       );
-      return { ...finish('no-fit', inner.cand.x, inner.cand.y, inner.cand.rotDeg, inner.h, inner.layout, inner.cand.clearance), frameLayer: fl };
+      return {
+        ...finish('no-fit', inner.cand.x, inner.cand.y, inner.cand.rotDeg, inner.h, inner.layout, inner.cand.clearance),
+        frameLayer: fl,
+        frameIds: frame.ids,
+      };
     }
   }
   if (found) {

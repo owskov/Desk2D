@@ -28,8 +28,8 @@ export interface EngravePlacePayload {
   rotationDeg?: number;
   /** The user confirmed the closed shapes on the engraving layer are marks, not cuts (studio row). */
   marksOk?: EngraveMarksConfirmation;
-  /** Layer whose large closed shapes the user confirmed as reference frames. */
-  frameOk?: string;
+  /** The one closed shape the user confirmed as a reference frame (layer + its objects). */
+  frameOk?: EngraveMarksConfirmation;
   /** Engraving this row already added (Replace off): not an obstacle. */
   ownIds?: string[];
 }
@@ -50,7 +50,10 @@ function readPayload(state: ActiveCommandState): EngravePlacePayload | null {
         raw.marksOk && typeof raw.marksOk.layer === 'string' && Array.isArray(raw.marksOk.ids)
           ? { layer: raw.marksOk.layer, ids: raw.marksOk.ids.filter((x): x is string => typeof x === 'string') }
           : undefined,
-      frameOk: typeof raw.frameOk === 'string' ? raw.frameOk : undefined,
+      frameOk:
+        raw.frameOk && typeof raw.frameOk.layer === 'string' && Array.isArray(raw.frameOk.ids)
+          ? { layer: raw.frameOk.layer, ids: raw.frameOk.ids.filter((x): x is string => typeof x === 'string') }
+          : undefined,
       ownIds: Array.isArray(raw.ownIds) ? raw.ownIds.filter((x): x is string => typeof x === 'string') : undefined,
     };
   } catch {

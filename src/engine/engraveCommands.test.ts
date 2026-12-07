@@ -96,7 +96,7 @@ describe('ENGRAVEPLACE canvas placement', () => {
     const click = handleCommandPoint(createEngravePlaceState(payload), { x: 60, y: 30 }, doc, 1);
     expect(click.docPatch).toBeUndefined();
     expect(click.logs?.join(' ')).toMatch(/REF/);
-    const ok = handleCommandPoint(createEngravePlaceState({ ...payload, frameOk: 'REF' }), { x: 60, y: 30 }, doc, 1);
+    const ok = handleCommandPoint(createEngravePlaceState({ ...payload, frameOk: { layer: 'REF', ids: ['f'] } }), { x: 60, y: 30 }, doc, 1);
     expect(ok.docPatch).toBeDefined();
   });
 

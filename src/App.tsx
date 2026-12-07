@@ -807,11 +807,21 @@ export const App: React.FC = () => {
   useEffect(() => {
     notifyModalStateChanged(dialog !== null);
   }, [dialog]);
+  /** Single-drawing placement: the studio is parked too (row edits kept) but only comes back when Esc cancels. */
+  const engraveParkRef = useRef<{ single: boolean; doc: unknown } | null>(null);
   useEffect(() => {
     if (!engraveParked || activeCommand?.name === ENGRAVE_PLACE_COMMAND) return;
-    // Placement finished or cancelled: show the parked batch studio again (unless another dialog took over).
+    // Placement finished or cancelled: show the parked studio again (unless another dialog took over). With only
+    // the open drawing, a committed placement closes it so the result is visible on the canvas.
+    const park = engraveParkRef.current;
+    engraveParkRef.current = null;
     setEngraveParked(false);
+    if (park?.single && park.doc !== doc) {
+      setEngraveTabId(null);
+      return;
+    }
     if (dialog === null) setDialog('engrave');
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [engraveParked, activeCommand?.name, dialog]);
   const [blockCreateDraft, setBlockCreateDraft] = useState<BlockCreateDraft | null>(null);
   const [lastOpenedSourceFile, setLastOpenedSourceFile] = useState<CapturedSourceFile | null>(null);
@@ -6909,8 +6919,10 @@ export const App: React.FC = () => {
               appendLogs(['ENGRAVE: Switch to Model Space before placing engraving text.']);
               return;
             }
-            // With other files in the studio, park it (rows and edits are kept) and bring it back after placing.
-            if (keepStudio) setEngraveParked(true);
+            // Park the studio (rows and edits are kept). With other files it comes back after placing; with only
+            // the open drawing it comes back on Esc (a committed placement closes it to show the result).
+            engraveParkRef.current = { single: !keepStudio, doc };
+            setEngraveParked(true);
             setDialog(null);
             setActiveCommand(createEngravePlaceState(payload));
             appendLogs([

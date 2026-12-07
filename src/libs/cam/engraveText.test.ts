@@ -891,8 +891,52 @@ describe('engrave apply + DXF output', () => {
     const placed = planEngraving(plate, { fileName: 'AB.dxf', index: 1, manual }, P());
     expect(placed.fits).toBe(false);
     expect(placed.frameLayer).toBe('HIDDENREF');
-    const confirmed = planEngraving(plate, { fileName: 'AB.dxf', index: 1, manual, frameOk: 'HIDDENREF' }, P());
+    expect(placed.frameIds).toEqual(['frame']);
+    const confirmed = planEngraving(plate, { fileName: 'AB.dxf', index: 1, manual, frameOk: { layer: 'HIDDENREF', ids: ['frame'] } }, P());
     expect(confirmed.status).toBe('manual');
+  });
+
+  it('treats a big hidden cut-out that a hole crosses as a cut-out, and a frame confirmation covers only that shape', () => {
+    const doc = plateDoc(rect(100, 100), [{ x: 4, y: 50, r: 2 }]);
+    doc.layers.push({ name: 'CUT_INNER', color: '#ffffff', linetype: 'CONTINUOUS', lineweight: 0.25, visible: false, frozen: false, locked: false, printable: true });
+    doc.entities.push({ ...base, layer: 'CUT_INNER', id: 'in', type: 'polyline', closed: true, vertices: [{ x: 4, y: 4 }, { x: 96, y: 4 }, { x: 96, y: 96 }, { x: 4, y: 96 }] } as CadEntity);
+    const plan = planEngraving(doc, { fileName: 'AB.dxf', index: 1 }, P());
+    expect(plan.fits).toBe(false);
+    expect(plan.frameIds).toEqual(['in']);
+    // Two shapes on one layer: confirming the first never clears the second.
+    const two = plateDoc(rect(200, 100), [{ x: 50, y: 50, r: 1.5 }, { x: 150, y: 50, r: 1.5 }]);
+    two.layers.push({ name: 'REF', color: '#ffffff', linetype: 'CONTINUOUS', lineweight: 0.25, visible: false, frozen: false, locked: false, printable: true });
+    const sq = (id: string, x0: number) =>
+      ({ ...base, layer: 'REF', id, type: 'polyline', closed: true, vertices: [{ x: x0, y: 5 }, { x: x0 + 90, y: 5 }, { x: x0 + 90, y: 95 }, { x: x0, y: 95 }] }) as CadEntity;
+    two.entities.push(sq('fA', 5), sq('fB', 105));
+    const inB = { center: { x: 130, y: 70 }, rotationDeg: 0 };
+    const onlyA = planEngraving(two, { fileName: 'AB.dxf', index: 1, manual: inB, frameOk: { layer: 'REF', ids: ['fA'] } }, P());
+    expect(onlyA.fits).toBe(false);
+    expect(onlyA.frameIds).toEqual(['fB']);
+  });
+
+  it('warns when an existing engraving layer has another colour than the pen', () => {
+    const doc = plateDoc(rect(120, 60));
+    doc.layers.push({ name: 'ENGRAVE', color: '#ff0000', colorAci: 1, linetype: 'CONTINUOUS', lineweight: 0.25, visible: true, frozen: false, locked: false, printable: true });
+    const plan = planEngraving(doc, { fileName: 'A.dxf', index: 1 }, P({ aci: 5 }));
+    expect(plan.fits).toBe(true);
+    expect(plan.warnings.join(' ')).toMatch(/colour 1.*pen 5/);
+    expect(planEngraving(doc, { fileName: 'A.dxf', index: 1 }, P({ aci: 1 })).warnings.join(' ')).not.toMatch(/already exists with colour/);
+  });
+
+  it('checks closed shapes in nested blocks on their effective (inherited) layer', () => {
+    const doc = plateDoc(rect(120, 60));
+    doc.blocks = {
+      ...(doc.blocks ?? {}),
+      INNER: { name: 'INNER', basePoint: { x: 0, y: 0 }, entities: [{ ...base, layer: '0', id: 'c', type: 'circle', center: { x: 0, y: 0 }, radius: 3 } as CadEntity] },
+      OUTER: {
+        name: 'OUTER',
+        basePoint: { x: 0, y: 0 },
+        entities: [{ ...base, layer: 'ENGRAVE', id: 'ni', type: 'insert', blockName: 'INNER', position: { x: 0, y: 0 }, scaleX: 1, scaleY: 1, rotation: 0 } as CadEntity],
+      },
+    };
+    doc.entities.push({ ...base, id: 'ins', type: 'insert', blockName: 'OUTER', position: { x: 30, y: 30 }, scaleX: 1, scaleY: 1, rotation: 0 } as CadEntity);
+    expect(planEngraving(doc, { fileName: 'A.dxf', index: 1 }, P()).status).toBe('layer-conflict');
   });
 
   it('keeps a hidden cut-out that encloses a visible pilot hole a cut-out (never Fits on scrap)', () => {
@@ -919,8 +963,9 @@ describe('engrave apply + DXF output', () => {
     expect(plan.fits).toBe(false);
     expect(plan.frameLayer).toBe('CUT_INNER');
     // One click per row confirms it is only a frame; a confirmation for another layer does nothing.
-    expect(planEngraving(doc, { fileName: 'AB.dxf', index: 1, frameOk: 'OTHER' }, P()).fits).toBe(false);
-    const ok = planEngraving(doc, { fileName: 'AB.dxf', index: 1, frameOk: 'cut_inner' }, P());
+    expect(planEngraving(doc, { fileName: 'AB.dxf', index: 1, frameOk: { layer: 'OTHER', ids: ['in'] } }, P()).fits).toBe(false);
+    expect(planEngraving(doc, { fileName: 'AB.dxf', index: 1, frameOk: { layer: 'CUT_INNER', ids: ['other'] } }, P()).fits).toBe(false);
+    const ok = planEngraving(doc, { fileName: 'AB.dxf', index: 1, frameOk: { layer: 'cut_inner', ids: plan.frameIds ?? [] } }, P());
     expect(ok.fits).toBe(true);
     expect(ok.frameLayer).toBeUndefined();
     expect(ok.warnings.join(' ')).toMatch(/reference frame/);

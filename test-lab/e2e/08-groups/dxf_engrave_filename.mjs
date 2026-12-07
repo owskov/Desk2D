@@ -219,8 +219,12 @@ export default {
         assert(Math.abs(ents[0].rotation - Math.PI / 2) < 1e-6, 'R must rotate the text 90°');
         assert(ents[0].position.x > 15 && ents[0].position.x < 45, `placed x ${ents[0].position.x}`);
         assert((await page.evaluate(() => window.__DESK2D_TEST__.getStateSummary().activeCommand)) === null, 'Command ends after placing');
-        // Esc cancels without orphans
+        // Esc cancels without orphans and brings the studio back with the row's edits (only the open drawing listed).
         await openStudio();
+        await waitIdle();
+        const drawText = page.locator(`${studio} [data-testid="bfs-row"]`).first().locator('[data-testid="bfs-edit-text"]');
+        await drawText.fill('EDITED 1');
+        await drawText.press('Enter');
         await waitIdle();
         await page.locator('[data-testid="eng-place-canvas"]').click();
         await page.waitForFunction(() => window.__DESK2D_TEST__.getStateSummary().activeCommand?.name === 'ENGRAVEPLACE', null, { timeout: 3000 });
@@ -228,10 +232,18 @@ export default {
         await waitRaf(page);
         assert((await page.evaluate(() => window.__DESK2D_TEST__.getStateSummary().activeCommand)) === null, 'Esc must end ENGRAVEPLACE');
         assert((await engraveEnts()).length === 1, 'Esc must not add or remove engraving');
+        await page.waitForSelector(studio, { state: 'visible', timeout: 3000 });
+        const kept = await page.locator(`${studio} [data-testid="bfs-row"]`).first().locator('[data-testid="bfs-edit-text"]').inputValue();
+        assert(kept === 'EDITED 1', `Esc must bring the studio back with the row edit, got "${kept}"`);
+        await page.locator(`${studio} [data-testid="bfs-row"]`).first().locator('[data-testid="bfs-reset-text"]').click();
+        await page.locator('[data-testid="bfs-list"]').focus();
+        await page.keyboard.press('Escape');
+        if (await page.locator('[data-testid="bfs-confirm-discard"]').isVisible().catch(() => false)) await page.locator('[data-testid="bfs-confirm-discard"]').click();
+        await page.waitForSelector(studio, { state: 'detached', timeout: 3000 });
         await page.keyboard.press('Control+z');
         await waitRaf(page);
         assert((await engraveEnts()).length === 0, 'Undo removes the canvas-placed text');
-        return 'OSNAP corner click refused (red ghost) with guidance, R rotated 90°, green click committed inside the part; Esc left no orphans; Undo clean';
+        return 'OSNAP corner click refused (red ghost) with guidance, R rotated 90°, green click committed inside the part; Esc left no orphans and brought the studio back with the row edit; Undo clean';
       });
 
       await recordStep('Engrave Name', 'Select part + Ribbon > Engrave Name', 'Noun-First (selected part only)', async () => {

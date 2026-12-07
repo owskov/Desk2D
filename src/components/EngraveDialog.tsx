@@ -129,9 +129,9 @@ function readManual(item: BatchItem<EngraveResult>): ManualField | null {
     return null;
   }
 }
-/** The row's marks confirmation (layer + the exact shapes confirmed), or undefined. */
-function readMarks(item: BatchItem<EngraveResult>): EngraveMarksConfirmation | undefined {
-  const raw = item.fields?.[MARKS_OK_KEY];
+/** The row's marks (or frame) confirmation (layer + the exact shapes confirmed), or undefined. */
+function readMarks(item: BatchItem<EngraveResult>, key = MARKS_OK_KEY): EngraveMarksConfirmation | undefined {
+  const raw = item.fields?.[key];
   if (!raw) return undefined;
   try {
     const v = JSON.parse(raw) as { layer?: unknown; ids?: unknown };
@@ -435,7 +435,7 @@ export function EngraveDialog(props: EngraveDialogProps): React.ReactElement {
       manual: m ? { center: { x: m.x, y: m.y }, rotationDeg: m.r, height: m.h } : undefined,
       entityIds: data?.entityIds,
       marksOk: readMarks(item),
-      frameOk: item.fields?.[FRAME_OK_KEY] || undefined,
+      frameOk: readMarks(item, FRAME_OK_KEY),
       ownIds: data ? liveOwnIds() : undefined,
     };
   };
@@ -447,8 +447,10 @@ export function EngraveDialog(props: EngraveDialogProps): React.ReactElement {
   const ownIdsRef = useRef<Set<string>>(new Set());
   const awaitingApplyRef = useRef(false);
   const liveOwnIds = (): string[] => {
-    const live = new Set(liveDocRef.current.entities.map((e) => e.id));
-    return [...ownIdsRef.current].filter((id) => live.has(id)); // Undo drops them again
+    // Only what is still in the drawing (Undo drops it) and on the current engraving layer.
+    const lay = profile.layer.toUpperCase();
+    const live = new Set(liveDocRef.current.entities.filter((e) => e.layer.toUpperCase() === lay).map((e) => e.id));
+    return [...ownIdsRef.current].filter((id) => live.has(id));
   };
   // The open-drawing row follows the live drawing (after Apply / Place on Canvas) while its tab is active.
   const liveDocRef = useRef(props.doc);
@@ -605,7 +607,7 @@ export function EngraveDialog(props: EngraveDialogProps): React.ReactElement {
           Layer{' '}
           <DraftInput type="text" className="eng-w-md" data-testid="eng-layer" value={profile.layer} onCommit={(v) => setProfile({ layer: v })} />
         </label>
-        <label title="Pen number = AutoCAD colour index 1–255 written to the layer and each engraving object">
+        <label title="Pen number = AutoCAD colour index 1–255, written to each engraving object (and to the layer when Desk2D creates it — an existing layer keeps its colour and the row warns if it differs)">
           Pen / colour{' '}
           <DraftInput type="number" className="eng-w-sm" min={1} max={255} data-testid="eng-pen" value={profile.aci} onCommit={(v) => Number.isFinite(num(v)) && setProfile({ aci: num(v) })} />
           <span className="eng-swatch" style={{ background: aciToHex(profile.aci) }} aria-hidden="true" />
@@ -892,8 +894,8 @@ export function EngraveDialog(props: EngraveDialogProps): React.ReactElement {
           {(p.frameLayer || item.fields?.[FRAME_OK_KEY]) && (
             <div className={p.frameLayer ? 'bfs-err-text' : 'bfs-dim'} data-testid="eng-frame">
               {p.frameLayer
-                ? `The text only fits inside a large closed shape on layer ${p.frameLayer} (treated as a cut-out). `
-                : `✓ Closed shapes on layer ${item.fields?.[FRAME_OK_KEY]} treated as reference frames. `}
+                ? `The text only fits inside a closed shape on layer ${p.frameLayer} — large, or around the part's holes, so it is treated as a cut-out. `
+                : `✓ The closed shape on layer ${readMarks(item, FRAME_OK_KEY)?.layer ?? '?'} is treated as a reference frame (this shape only). `}
               {p.frameLayer ? (
                 <>
                   <button
@@ -901,7 +903,7 @@ export function EngraveDialog(props: EngraveDialogProps): React.ReactElement {
                     className="mini-btn"
                     data-testid="eng-frame-ok"
                     title="Only if that shape is a drawing/reference frame — if it is a cut-out, the engraving would land on scrap."
-                    onClick={() => api.setFields({ [FRAME_OK_KEY]: p.frameLayer! })}
+                    onClick={() => api.setFields({ [FRAME_OK_KEY]: JSON.stringify({ layer: p.frameLayer!, ids: p.frameIds ?? [] }) })}
                   >
                     Only a frame — engrave inside
                   </button>{' '}
@@ -1052,7 +1054,7 @@ export function EngraveDialog(props: EngraveDialogProps): React.ReactElement {
                       height: p.height,
                       rotationDeg: p.rotationDeg,
                       marksOk: readMarks(item),
-                      frameOk: item.fields?.[FRAME_OK_KEY] || undefined,
+                      frameOk: readMarks(item, FRAME_OK_KEY),
                       ownIds: liveOwnIds(),
                     },
                     api.itemCount > 1,
