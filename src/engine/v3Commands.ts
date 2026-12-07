@@ -961,7 +961,7 @@ export function makeSelectedTextAnnotative(state: ActiveCommandState, doc: CadDo
     docPatch: markText,
     pushUndo: true,
     selection: ids,
-    logs: [`CANNOSCALE: ${ids.size} ${ids.size === 1 ? 'object is' : 'objects are'} now annotative and follow 1:${doc.settings.annotativeScale ?? 1}.`],
+    logs: [`CANNOSCALE: ${ids.size === 1 ? '1 object is now annotative and follows' : `${ids.size} objects are now annotative and follow`} 1:${doc.settings.annotativeScale ?? 1}.`],
   };
 }
 
