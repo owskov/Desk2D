@@ -688,7 +688,7 @@ export async function runDeepFeaturesSuite({ recordHistory = false, releaseCandi
       await submitCli(page, 'AUDIT');
       const auditLogs = await getLastLogs(page, 3);
       assert(
-        auditLogs.some((l) => /AUDIT:\s*Checked\s+\d+\s+objects\s+—\s+0\s+error\(s\)\s+found,\s+0\s+repaired/i.test(l)),
+        auditLogs.some((l) => /^AUDIT: Checked \d+ objects?\. Found 0 errors, repaired 0\.$/.test(l)),
         `AUDIT expected clean zero-error summary in logs: ${JSON.stringify(auditLogs)}`,
       );
 
