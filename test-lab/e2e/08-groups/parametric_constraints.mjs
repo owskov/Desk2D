@@ -56,9 +56,12 @@ export default {
     const summary = () => page.evaluate(() => window.__DESK2D_TEST__.getStateSummary());
     const ent = (doc, id) => doc.entities.find((e) => e.id === id);
     const cons = (doc) => doc.constraints ?? [];
+    const capture = async (label) => {
+      if (evidenceDir) await page.screenshot({ path: path.join(evidenceDir, `${label}.png`), animations: 'disabled' });
+    };
     const recordVisible = async (cmd) => {
       if (visuallyVerified.has(cmd)) return;
-      if (evidenceDir) await page.screenshot({ path: path.join(evidenceDir, `${cmd}.png`), animations: 'disabled' });
+      await capture(cmd);
       visuallyVerified.add(cmd);
     };
     const scene = page.getByTestId('cad-scene-canvas');
@@ -494,6 +497,7 @@ export default {
         await page.locator('[data-testid="constraint-kind-horizontal"]').click();
         const primary = page.locator('[data-testid="constraint-primary-btn"]');
         assert(await primary.isEnabled(), 'Builder primary button disabled with 0 selection (dead end)');
+        await capture('GEOMCONSTRAINT-panel');
         await primary.click();
         await waitRaf(page);
         const s = await summary();
@@ -514,6 +518,7 @@ export default {
         await page.locator('[data-testid="constraint-kind-diameter"]').click();
         await page.locator('[data-testid="constraint-value-input"]').fill('24');
         await page.locator('[data-testid="constraint-param-name-input"]').fill('hul');
+        await capture('DIMCONSTRAINT-panel');
         await page.locator('[data-testid="constraint-primary-btn"]').click();
         await waitRaf(page);
         await escapeAll();

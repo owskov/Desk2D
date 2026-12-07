@@ -365,7 +365,7 @@ export const ConstraintBuilderPanel: React.FC<ParametricPanelProps> = ({
                   setExprTouched(true);
                   setError(null);
                 }}
-                placeholder={t(uiLang, 'Empty = current size · or 100, width, width/2', 'Tom = nuværende mål · eller 100, bredde, bredde/2')}
+                placeholder={t(uiLang, 'Empty uses current size', 'Tomt felt bruger nuværende mål')}
               />
             </label>
             <label>
@@ -379,7 +379,7 @@ export const ConstraintBuilderPanel: React.FC<ParametricPanelProps> = ({
                   setOverwriteExistingParam(false);
                   setError(null);
                 }}
-                placeholder={t(uiLang, 'e.g. width', 'fx width / bredde')}
+                placeholder={t(uiLang, 'e.g. width', 'fx bredde')}
               />
             </label>
             <datalist id="param-name-suggestions">
@@ -818,7 +818,7 @@ export const ParametersPanel: React.FC<ParametricPanelProps> = ({
                 addVariable();
               } else escapeNewDraft(e);
             }}
-            placeholder={t(uiLang, 'Value or formula, e.g. 120 or width * 0.5', 'Værdi eller formel, fx 120 eller bredde * 0.5')}
+            placeholder={t(uiLang, 'e.g. 120 or width/2', 'fx 120 eller bredde/2')}
           />
           <button
             type="button"
