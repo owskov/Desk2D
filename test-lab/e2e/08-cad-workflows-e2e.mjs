@@ -12,7 +12,6 @@ import { LabSuiteRunner, assert } from '../harness/runner.mjs';
 import { verifyBuildManifestArtifacts } from '../scripts/build-profiles.mjs';
 import { appendHistoryEntry, readAppVersionInfo } from '../harness/historyLedger.mjs';
 import { pointDistance } from '../oracle/geomInvariants.mjs';
-import { runScriptingWorkflow } from './08-scripting-workflow.mjs';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const REPO_ROOT = path.resolve(__dirname, '../..');
@@ -246,7 +245,29 @@ function writeFrictionAuditArtifacts(scorecard, runnerSummary) {
   return { jsonPath, mdPath };
 }
 
-export async function runCadWorkflowsSuite({ recordHistory = false, releaseCandidate = false } = {}) {
+/**
+ * Loads every `./08-groups/*.mjs` section. Each module default-exports
+ * `{ id, title, commands: string[], run(ctx) }` — one file per feature group so parallel
+ * branches never edit the same lines of this suite.
+ */
+export async function loadGroupSections() {
+  const dir = path.join(__dirname, '08-groups');
+  if (!fs.existsSync(dir)) return [];
+  const files = fs.readdirSync(dir).filter((f) => f.endsWith('.mjs')).sort();
+  const sections = [];
+  for (const f of files) {
+    const mod = (await import(new URL(`./08-groups/${f}`, import.meta.url).href)).default;
+    assert(mod && typeof mod.id === 'string' && typeof mod.run === 'function', `08-groups/${f} must default-export { id, title, commands, run }`);
+    sections.push(mod);
+  }
+  return sections;
+}
+
+export async function runCadWorkflowsSuite({
+  recordHistory = false,
+  releaseCandidate = false,
+  only = process.env.SUITE08_ONLY || null,
+} = {}) {
   const verifiedBuild = verifyBuildManifestArtifacts(['v1-test'], {
     requireLiveWorktreeMatch: releaseCandidate,
   });
@@ -264,6 +285,17 @@ export async function runCadWorkflowsSuite({ recordHistory = false, releaseCandi
       buildManifestSha256: verifiedBuild.buildManifestSha256,
     },
   });
+
+  // `--only <groupId>` / SUITE08_ONLY=<groupId>: run just that 8.G group section (fast per-branch loop).
+  // `--only core` runs only the built-in 8.1–8.x tests. Default: everything.
+  if (only) {
+    const runTest = runner.test.bind(runner);
+    runner.test = (name, fn, opts) => {
+      const isGroup = name.startsWith('8.G[');
+      const wanted = only === 'core' ? !isGroup : name.startsWith(`8.G[${only}]`);
+      return wanted ? runTest(name, fn, opts) : Promise.resolve();
+    };
+  }
 
   console.log('\n=== Suite 08: Interactive CAD Workflows, Verb-First Ergonomics & UX Friction Gate ===');
   const srv = await startStaticAppServer({ distDir: path.join(BUILDS, 'dist-v1-test') });
@@ -1471,17 +1503,26 @@ export async function runCadWorkflowsSuite({ recordHistory = false, releaseCandi
       return { workflowsAudited: scorecard.length };
     });
 
-    await runner.test('8.6 Scripts & Macros: docked console, .scr/LISP/JS from Ribbon, LISP on preselection, JS sandbox isolation, line-numbered errors, aliases', async () => {
-      const { context, page, guards } = await openWorkflowPage(browser, srv.baseUrl);
-      let clicks = null;
-      await recordStep('Scripts & Macros', 'Ribbon Tools', 'Mouse/Ribbon', async () => {
-        clicks = await runScriptingWorkflow(page, { clickRibbonTab, clickRibbonTool, startBlank: startBlankViaRibbon });
-        return `clicks ${JSON.stringify(clicks)}`;
-      });
-      assert(guards.telemetry.pageErrors.length === 0 && guards.telemetry.consoleErrors.length === 0, 'Errors in Scripts & Macros workflow');
-      await context.close();
-      return { clicks };
-    });
+    // 8.G PER-FEATURE-GROUP L3 WORKFLOW SECTIONS (one file per group in ./08-groups/, see README.md there)
+    const groupCtx = {
+      browser,
+      baseUrl: srv.baseUrl,
+      assert,
+      submitCli,
+      recordStep,
+      openWorkflowPage: (opts = {}) => openWorkflowPage(browser, srv.baseUrl, opts.viewport, { enablePreview: opts.enablePreview ?? true }),
+      ensurePreviewFeaturesEnabled,
+      startBlankViaRibbon,
+      getActiveDoc,
+      worldToPagePoint,
+      clickRibbonTab,
+      clickRibbonTool,
+      waitRaf,
+      inspectOpenModalForDeadEnd,
+    };
+    for (const group of await loadGroupSections()) {
+      await runner.test(`8.G[${group.id}] ${group.title}`, () => group.run(groupCtx));
+    }
   } finally {
     await browser.close();
     await srv.close();
@@ -1525,6 +1566,8 @@ export async function runCadWorkflowsSuite({ recordHistory = false, releaseCandi
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
   const recordHistory = process.argv.includes('--record-history');
   const releaseCandidate = process.argv.includes('--release-candidate');
-  const res = await runCadWorkflowsSuite({ recordHistory, releaseCandidate });
+  const onlyIdx = process.argv.indexOf('--only');
+  const only = onlyIdx > 0 ? process.argv[onlyIdx + 1] : undefined;
+  const res = await runCadWorkflowsSuite({ recordHistory, releaseCandidate, ...(only ? { only } : {}) });
   process.exit(res.ok ? 0 : 1);
 }
