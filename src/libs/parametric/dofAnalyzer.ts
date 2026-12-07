@@ -7,6 +7,7 @@ import {
   hasCollapsedConstrainedEntity,
   hasCollapsedEntityGeometry,
   isPointFix,
+  isWholeEntityFix,
   movesPinnedPoint,
   resolveCoincidentPointIndices,
   solveConstraints,
@@ -1019,7 +1020,7 @@ export function analyzeParametricDof(
   // Identify entities completely anchored by a whole-entity `fix` constraint OR on a locked layer (matches solver.ts!)
   const fixedEntityIds = new Set<string>();
   for (const c of constraints) {
-    if (c.kind === 'fix' && (!c.pointIndices || c.pointIndices.length === 0)) {
+    if (isWholeEntityFix(c)) {
       for (const id of c.entityIds) {
         if (entityMap.has(id)) fixedEntityIds.add(id);
       }
@@ -1156,12 +1157,14 @@ export function analyzeParametricDof(
           : constraintDofCost(c, denom === 1 ? ent : undefined);
         removed += cost / denom;
       }
-      roundedRemoved = Math.round(removed * 100) / 100;
+      // Sharing independent equations across their participants can assign too much to one
+      // edge of a solved sketch. Only detected contradictions are evidence of a conflict.
+      roundedRemoved = Math.min(initDof, Math.round(removed * 100) / 100);
       remaining = Math.round((initDof - roundedRemoved) * 100) / 100;
     }
 
     let status: EntityDofStatus;
-    if (hasConflict || remaining < -1e-6) {
+    if (hasConflict) {
       status = 'over';
       overConstrainedIds.push(eid);
     } else if (Math.abs(remaining) <= 1e-6) {

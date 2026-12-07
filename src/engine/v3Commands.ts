@@ -1966,7 +1966,7 @@ export function tryStartV3Command(
       if (selectedIds.size === 0) return { nextState: null, logs: ['REVERSE: Select line(s), arc(s), polyline(s), or spline(s) first.'] };
       const applyReverse = (d: CadDocument): { doc: CadDocument; count: number; skippedFix: number } => {
         const fixedIds = new Set(
-          (d.constraints ?? []).filter((c) => c.kind === 'fix').flatMap((c) => c.entityIds),
+          (d.constraints ?? []).filter(isWholeEntityFix).flatMap((c) => c.entityIds),
         );
         const reversedBefore: CadEntity[] = [];
         let skippedFix = 0;

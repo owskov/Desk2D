@@ -1180,7 +1180,14 @@ export function remapConstraintsAfterReverse(
     let localChanged = false;
 
     if (nextIdx.length > 0) {
-      if (c.entityIds.length === 1 && nextIdx.length >= 2) {
+      if (isPointFix(c)) {
+        // A Fix can pin multiple points on the same entity. Keep each anchor paired with its index.
+        const ent = revById.get(c.entityIds[0]);
+        if (ent) {
+          nextIdx = nextIdx.map((idx) => mapPointIndex(ent, idx, true));
+          localChanged = nextIdx.some((idx, i) => idx !== c.pointIndices![i]);
+        }
+      } else if (c.entityIds.length === 1 && nextIdx.length >= 2) {
         const ent = revById.get(c.entityIds[0]);
         // `edge()` hardcodes line start index to 0, so a line `angle` constraint with `[0, 1]` must keep `[0, 1]` and shift by +180°.
         if (ent && !(ent.type === 'line' && c.kind === 'angle')) {

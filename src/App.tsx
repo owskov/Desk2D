@@ -1273,7 +1273,9 @@ export const App: React.FC = () => {
           // 1. Active Trace non-destructive routing & base-drawing protection (no-op undo prevented on block!)
           const traceRes = routeAndProtectActiveTrace(tab.doc, nextDoc);
           if (traceRes.blockedBaseEdit) {
-            warningSet.add('TRACE mode active: base drawing is protected (read-only). Exit Trace to edit base geometry.');
+            warningSet.add(uiLang === 'da'
+              ? 'Trace er aktiv: Grundtegningen er skrivebeskyttet. Afslut Trace for at redigere geometrien.'
+              : 'TRACE mode active: base drawing is protected (read-only). Exit Trace to edit base geometry.');
             recordOutcome(false, Array.from(warningSet), true);
             return prev;
           }
@@ -1452,7 +1454,7 @@ export const App: React.FC = () => {
       // Tagged in the EXACT same React lane/transition as setTabs; keeps any still-undrained IDs regardless of commit order!
       setSettledCommitIds((prev) => [...prev.filter((id) => pendingCallbacksRef.current.has(id)), reqId]);
     },
-    [currentTab.tabId],
+    [currentTab.tabId, uiLang],
   );
 
   const handleUndo = useCallback(
@@ -2420,7 +2422,7 @@ export const App: React.FC = () => {
           ];
         } else if (saveFormat === 'dxf') {
           const dxf = writeDxf(targetDoc);
-          const simplifications = summarizeDxfExportSimplifications(targetDoc);
+          const simplifications = summarizeDxfExportSimplifications(targetDoc, uiLang);
           isLossySave = simplifications.length > 0;
           downloadBlob(new Blob([dxf], { type: 'application/dxf' }), savedName);
           saveLogs = [
@@ -2428,7 +2430,9 @@ export const App: React.FC = () => {
               ? `Saved pre-BEDIT ASCII DXF "${savedName}". (Use BSAVE to commit pending block edits.)`
               : `Saved ASCII DXF "${savedName}" (${targetDoc.entities.length} entities, ${targetDoc.layers.length} layers).`,
             ...(simplifications.length > 0
-              ? [`DXF save notice (AC1015 compatibility): ${simplifications.join('; ')}. Unsaved Desk2D metadata kept in autosave — save as .f2d to keep full Desk2D metadata.`]
+              ? [uiLang === 'da'
+                ? `DXF-format (AC1015): ${simplifications.join('; ')}. Gem som .f2d for at bevare alle Desk2D-data.`
+                : `DXF save notice (AC1015 compatibility): ${simplifications.join('; ')}. Unsaved Desk2D metadata kept in autosave — save as .f2d to keep full Desk2D metadata.`]
               : []),
           ];
         } else {
@@ -2517,6 +2521,7 @@ export const App: React.FC = () => {
       safeIdx,
       mutateTab,
       appendLogs,
+      uiLang,
     ],
   );
 
@@ -2553,16 +2558,18 @@ export const App: React.FC = () => {
           ? overrideDoc
           : exportableDoc;
       const dxf = writeDxf(targetDoc);
-      const simplifications = summarizeDxfExportSimplifications(targetDoc);
+      const simplifications = summarizeDxfExportSimplifications(targetDoc, uiLang);
       downloadBlob(new Blob([dxf], { type: 'application/dxf' }), `${targetDoc.name}.dxf`);
       appendLogs([
         `Exported ASCII DXF "${targetDoc.name}.dxf" (${targetDoc.entities.length} entities, ${targetDoc.layers.length} layers).`,
         ...(simplifications.length > 0
-          ? [`DXF export notice (AC1015 compatibility): ${simplifications.join('; ')}. Save as .f2d to keep full Desk2D metadata.`]
+          ? [uiLang === 'da'
+            ? `DXF-format (AC1015): ${simplifications.join('; ')}. Gem som .f2d for at bevare alle Desk2D-data.`
+            : `DXF export notice (AC1015 compatibility): ${simplifications.join('; ')}. Save as .f2d to keep full Desk2D metadata.`]
           : []),
       ]);
     },
-    [exportableDoc, currentTab.beditSession, appendLogs],
+    [exportableDoc, currentTab.beditSession, appendLogs, uiLang],
   );
 
   const handleAttachImageFile = useCallback(
@@ -4503,15 +4510,16 @@ export const App: React.FC = () => {
         }
       }
       // Validate synchronously against current doc so solver conflicts immediately return `false` and keep the badge editor open!
-      const preTrial: CadDocument = {
-        ...doc,
-        constraints: (doc.constraints ?? []).map((c) => (c.id === constraintId ? { ...c, ...patch } : c)),
+      const prepare = (d: CadDocument, target: ParametricConstraint) => {
+        const updated = { ...target, ...patch };
+        const trial = { ...d, constraints: (d.constraints ?? []).map((c) => c.id === constraintId ? updated : c) };
+        const solved = solveConstraintsSafe(trial, {
+          scopeEntityIds: new Set(target.entityIds),
+          minimalChange: anchorsForConstraints([updated]),
+        });
+        return { trial, solved };
       };
-      const patchedAnchor = anchorsForConstraints([{ ...existing, ...patch }]);
-      const preSolved = solveConstraintsSafe(preTrial, {
-        scopeEntityIds: new Set(existing.entityIds),
-        minimalChange: patchedAnchor,
-      });
+      const { trial: preTrial, solved: preSolved } = prepare(doc, existing);
       if (preSolved.rolledBack) {
         // Same plain-language explanation and one-click fix as the DC commands ("Remove … & apply" / new value).
         const explained = explainConstraintFailure(preTrial, [constraintId], uiLang);
@@ -4529,17 +4537,9 @@ export const App: React.FC = () => {
       let warningMsg: string | null = null;
       commitDocChange(
         (d) => {
-          const targetCon = (d.constraints ?? []).find((c) => c.id === constraintId);
-          const nextConstraints = (d.constraints ?? []).map((c) =>
-            c.id === constraintId ? { ...c, ...patch } : c,
-          );
-          const trial = { ...d, constraints: nextConstraints };
-          const solved = solveConstraintsSafe(
-            trial,
-            targetCon
-              ? { scopeEntityIds: new Set(targetCon.entityIds), minimalChange: anchorsForConstraints([{ ...targetCon, ...patch }]) }
-              : undefined,
-          );
+          const target = (d.constraints ?? []).find((c) => c.id === constraintId);
+          if (!target) return d;
+          const solved = d === doc ? preSolved : prepare(d, target).solved;
           if (solved.rolledBack) {
             warningMsg = solved.warning ?? `${paramMsg('unstable', undefined, uiLang)} ${paramMsg('rolledBack', undefined, uiLang)}`;
             return d;
@@ -4651,21 +4651,23 @@ export const App: React.FC = () => {
           ? { expression: expression.trim(), ...(isPlainNum ? { targetValue: num } : {}) }
           : {}),
       };
-      // "Join points" from the quick bar closes the nearest corner exactly like GCCOINCIDENT.
-      const withCorner = (d: CadDocument) =>
-        kind === 'coincident' ? closeCornerForCoincident(d, rawConstraint) : { doc: d, constraint: rawConstraint };
-      const newConstraint = withCorner(doc).constraint;
-      // Validate synchronously against current doc so conflicts return `false` and keep Quick-Dim input open!
       // Minimal-change anchors: a new dimension keeps its first object in place (owner review §2.7).
-      const quickScope = { scopeEntityIds: new Set(entityIds), minimalChange: anchorsForConstraints([newConstraint]) };
-      const preSolved = solveConstraintsSafe(
-        {
-          ...withCorner(doc).doc,
-          constraints: [...(doc.constraints ?? []), newConstraint],
-          settings: { ...doc.settings, showConstraints: true },
-        },
-        quickScope,
-      );
+      const scopeEntityIds = new Set(entityIds);
+      const prepare = (d: CadDocument) => {
+        const cornered = kind === 'coincident' ? closeCornerForCoincident(d, rawConstraint) : { doc: d, constraint: rawConstraint };
+        const trial = {
+          ...cornered.doc,
+          constraints: [...(d.constraints ?? []), cornered.constraint],
+          settings: { ...d.settings, showConstraints: true },
+        };
+        const solved = solveConstraintsSafe(trial, {
+          scopeEntityIds,
+          minimalChange: anchorsForConstraints([cornered.constraint]),
+        });
+        return { constraint: cornered.constraint, solved };
+      };
+      // Validate synchronously so conflicts keep Quick-Dim input open.
+      const { constraint: newConstraint, solved: preSolved } = prepare(doc);
       if (preSolved.rolledBack) {
         const explained = explainConstraintFailure(
           { ...doc, constraints: [...(doc.constraints ?? []), newConstraint] },
@@ -4689,13 +4691,8 @@ export const App: React.FC = () => {
             warningMsg = paramMsg('duplicateRule', { what: constraintKindName(kind, uiLang) }, uiLang);
             return d;
           }
-          const cornered = withCorner(d);
-          const trial: CadDocument = {
-            ...cornered.doc,
-            constraints: [...(d.constraints ?? []), cornered.constraint],
-            settings: { ...d.settings, showConstraints: true },
-          };
-          const solved = solveConstraintsSafe(trial, quickScope);
+          if (entityIds.some((id) => !d.entities.some((e) => e.id === id))) return d;
+          const solved = d === doc ? preSolved : prepare(d).solved;
           if (solved.rolledBack) {
             warningMsg = solved.warning ?? paramMsg('unstable', undefined, uiLang);
             return d;

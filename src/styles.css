@@ -332,6 +332,17 @@ html, body, #root {
     gap: 1px;
   }
 }
+@media (max-width: 1320px) {
+  .cad-topbar:has([data-ribbon-tab='poweredit']) .qat-btn {
+    padding-inline: 3px;
+  }
+  .cad-topbar:has([data-ribbon-tab='poweredit']) .cad-topbar-right {
+    gap: 2px;
+  }
+  .cad-topbar:has([data-ribbon-tab='poweredit']) .sample-select {
+    max-width: 108px;
+  }
+}
 .ribbon-tab-btn:hover {
   color: var(--text-main);
   background: rgba(255,255,255,0.04);

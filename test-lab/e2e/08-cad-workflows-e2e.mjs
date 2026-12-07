@@ -290,12 +290,17 @@ export async function runCadWorkflowsSuite({
   });
 
   // `--only <groupId>` / SUITE08_ONLY=<groupId>: run just that 8.G group section (fast per-branch loop).
-  // `--only core` runs only the built-in 8.1–8.x tests. Default: everything.
+  // `--only core` runs the built-in tests; `--only groups` runs all 8.G sections. Default: everything.
+  const groups = await loadGroupSections();
+  if (only === 'groups' && groups.length === 0) throw new Error('No Suite 08 groups found');
+  if (only && only !== 'core' && only !== 'groups' && !groups.some((group) => group.id === only)) {
+    throw new Error(`Unknown Suite 08 section: ${only}`);
+  }
   if (only) {
     const runTest = runner.test.bind(runner);
     runner.test = (name, fn, opts) => {
       const isGroup = name.startsWith('8.G[');
-      const wanted = only === 'core' ? !isGroup : name.startsWith(`8.G[${only}]`);
+      const wanted = only === 'core' ? !isGroup : isGroup && (only === 'groups' || name.startsWith(`8.G[${only}]`));
       return wanted ? runTest(name, fn, opts) : Promise.resolve();
     };
   }
@@ -1664,7 +1669,7 @@ export async function runCadWorkflowsSuite({
       waitRaf,
       inspectOpenModalForDeadEnd,
     };
-    for (const group of await loadGroupSections()) {
+    for (const group of groups) {
       await runner.test(`8.G[${group.id}] ${group.title}`, () => group.run(groupCtx));
     }
   } finally {

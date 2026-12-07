@@ -232,6 +232,27 @@ describe('GCFIX can lock a single point (report §2.8, §4)', () => {
     expect(fix.pointIndices).toBeUndefined();
     expect(fix.anchorPoints).toBeUndefined();
   });
+
+  it('REVERSE remaps every pinned vertex and still protects whole-object Fix', () => {
+    const vertices = [{ x: 0, y: 0 }, { x: 20, y: 0 }, { x: 20, y: 10 }, { x: 10, y: 10 }];
+    const anchors = [vertices[0], vertices[1], vertices[3]];
+    const doc: CadDocument = {
+      ...createBlankDocument(),
+      entities: [
+        { ...base, id: 'poly', type: 'polyline', vertices, closed: false },
+        L('whole', [0, 20], [20, 20]),
+      ],
+      constraints: [
+        { id: 'points', category: 'geometric', kind: 'fix', entityIds: ['poly'], pointIndices: [0, 1, 3], anchorPoints: anchors },
+        { id: 'fixed', category: 'geometric', kind: 'fix', entityIds: ['whole'] },
+      ],
+    };
+    const reversed = run(doc, 'REVERSE', ['poly', 'whole']).doc;
+    expect(reversed.entities[0]).toMatchObject({ vertices: [...vertices].reverse() });
+    expect(reversed.entities[1]).toBe(doc.entities[1]);
+    expect(reversed.constraints?.[0]).toMatchObject({ pointIndices: [3, 2, 0], anchorPoints: anchors });
+    expect(movesPinnedPoint(reversed.constraints ?? [], reversed.entities[0])).toBe(false);
+  });
 });
 
 describe('Council round 1: rotations keep lengths, tangents move only the follower', () => {

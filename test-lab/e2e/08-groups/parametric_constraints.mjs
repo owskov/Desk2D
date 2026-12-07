@@ -7,6 +7,9 @@
  * can be deleted by clicking its badge and pressing Delete.
  */
 
+import { mkdir, readFile } from 'node:fs/promises';
+import path from 'node:path';
+
 const COMMANDS = [
   'GEOMCONSTRAINT', 'DIMCONSTRAINT', 'PARAMETERS', 'AUTOCONSTRAINT', 'DELCONSTRAINT', 'DOFCHECK',
   'CONSTRAINTINFER',
@@ -40,17 +43,69 @@ export default {
   commands: COMMANDS,
   async run(ctx) {
     const { assert, submitCli, recordStep, getActiveDoc, worldToPagePoint, clickRibbonTab, waitRaf, inspectOpenModalForDeadEnd } = ctx;
-    const { page, context, guards } = await ctx.openWorkflowPage();
+    const reviewWidth = Number(process.env.PARAMETRIC_REVIEW_WIDTH);
+    const viewport = reviewWidth === 1280 ? { width: 1280, height: 720 }
+      : reviewWidth === 1920 ? { width: 1920, height: 1080 } : undefined;
+    const evidenceDir = process.env.PARAMETRIC_REVIEW_DIR && viewport
+      ? path.join(process.env.PARAMETRIC_REVIEW_DIR, String(viewport.width)) : null;
+    const { page, context, guards } = await ctx.openWorkflowPage({ viewport });
+    const danishReview = Boolean(evidenceDir);
+    const parametricTab = danishReview ? 'Parametrisk' : 'Parametric';
+    const visuallyVerified = new Set();
 
     const summary = () => page.evaluate(() => window.__DESK2D_TEST__.getStateSummary());
     const ent = (doc, id) => doc.entities.find((e) => e.id === id);
     const cons = (doc) => doc.constraints ?? [];
+    const recordVisible = async (cmd) => {
+      if (visuallyVerified.has(cmd)) return;
+      if (evidenceDir) await page.screenshot({ path: path.join(evidenceDir, `${cmd}.png`), animations: 'disabled' });
+      visuallyVerified.add(cmd);
+    };
+    const scene = page.getByTestId('cad-scene-canvas');
+    const scenePixels = () => scene.evaluate((canvas) => canvas.toDataURL());
+    const visibleDofEdge = async () => {
+      const { x, y } = await page.evaluate(() => window.__DESK2D_TEST__.worldToScreen(30, 0, 0));
+     const hasCyan = await scene.evaluate((canvas, { x, y }) => {
+        const px = Math.round(x * canvas.width / canvas.clientWidth);
+        const py = Math.round(y * canvas.height / canvas.clientHeight);
+        const { data } = canvas.getContext('2d').getImageData(px - 3, py - 3, 7, 7);
+        for (let i = 0; i < data.length; i += 4) {
+          if (data[i + 2] > 170 && data[i + 1] > 100 && data[i + 1] > data[i] + 45) return true;
+        }
+        return false;
+      }, { x, y });
+      assert(hasCyan, 'DOF Check reported a movable edge, but the edge is missing the cyan DOF colour');
+    };
+    const visibleBadge = async (constraintIds) => {
+      const badge = (await page.evaluate(() => window.__DESK2D_TEST__.getConstraintBadges()))
+        .find((hit) => constraintIds.includes(hit.constraintId) && !hit.overflowCount);
+      assert(badge, `No individual drawing badge for ${constraintIds.join(', ')}`);
+      const tinted = await scene.evaluate((canvas, { x, y, w, h }) => {
+        if (x < 0 || y < 0 || x + w > canvas.clientWidth || y + h > canvas.clientHeight) return 0;
+        const sx = canvas.width / canvas.clientWidth;
+        const sy = canvas.height / canvas.clientHeight;
+        const { data } = canvas.getContext('2d').getImageData(
+          Math.floor(x * sx), Math.floor(y * sy), Math.ceil(w * sx), Math.ceil(h * sy),
+        );
+        let count = 0;
+        for (let i = 0; i < data.length; i += 4) {
+          // Both fills are dark saturated blue/cyan. Grid, neutral strokes and the bright DOF stroke don't qualify.
+          if (data[i + 2] < 170 && data[i + 2] > data[i] + 35 && data[i + 3] > 220) count++;
+        }
+        return count;
+      }, badge);
+      assert(tinted >= 12, `The ${badge.text} badge exists in layout but is missing from canvas pixels (${tinted})`);
+    };
+    const visibleLog = async (pattern) => {
+      const entry = page.getByTestId('cli-history').locator('.cli-log-line').filter({ hasText: pattern }).last();
+      assert(await entry.isVisible(), `Command line feedback missing: ${pattern}`);
+    };
     const escapeAll = async () => {
       for (let i = 0; i < 3; i++) await page.keyboard.press('Escape');
       await waitRaf(page);
     };
     const ribbon = async (cmd) => {
-      await clickRibbonTab(page, 'Parametric');
+      await clickRibbonTab(page, parametricTab);
       const btn = page.locator(`.cad-ribbon-strip [data-ribbon-cmd="${cmd}"]`).first();
       await btn.waitFor({ state: 'visible', timeout: 4000 });
       await btn.click();
@@ -87,20 +142,34 @@ export default {
     };
     /** Verb-first pick of 1–3 objects for a GC/DC command, then an optional typed value. */
     const pick = async (cmd, points, value) => {
+      const checkPixels = !visuallyVerified.has(cmd);
+      const before = checkPixels ? new Set(cons(await getActiveDoc(page)).map((c) => c.id)) : null;
       await ribbon(cmd);
       await waitCommand(cmd);
       for (const [x, y] of points) await clickWorld(x, y);
       if (value !== undefined) await submitCli(page, value);
       await waitRaf(page);
       await escapeAll();
-      return getActiveDoc(page);
+      const after = await getActiveDoc(page);
+      if (before) {
+        await visibleBadge(cons(after).filter((c) => !before.has(c.id)).map((c) => c.id));
+        await recordVisible(cmd);
+      }
+      return after;
     };
 
     try {
+      if (evidenceDir) {
+        await mkdir(evidenceDir, { recursive: true });
+        await page.getByTestId('lang-toggle-btn').click();
+        await waitRaf(page);
+        const feedback = await page.getByTestId('ribbon-feedback').boundingBox();
+        assert(feedback && feedback.x + feedback.width <= viewport.width, 'Danish preview top bar clips the Feedback button');
+      }
       // ── 1. Ribbon reachability + verb-first for all 25 commands ──────────────────────────────
       await recordStep('Parametric: every command on the Ribbon, verb-first with 0 selection', 'Ribbon > Parametric > each button', 'Verb-First (0 selection) + Esc', async () => {
         await sketch([line('0,0', '120,0'), circle('60,60', 10)]);
-        await clickRibbonTab(page, 'Parametric');
+        await clickRibbonTab(page, parametricTab);
         const missing = [];
         for (const cmd of COMMANDS) {
           if ((await page.locator(`.cad-ribbon-strip [data-ribbon-cmd="${cmd}"]`).count()) === 0) missing.push(cmd);
@@ -158,11 +227,16 @@ export default {
         assert(!kinds.includes('parallel') && !kinds.includes('perpendicular'), `Redundant ∥/⊥ added: ${kinds}`);
         assert((await summary()).undoDepth === undoBefore + 1, 'Auto Constrain should be one undo step');
         await escapeAll();
+        await visibleBadge(cons(doc).filter((c) => c.kind === 'horizontal').map((c) => c.id));
+        await recordVisible('AUTOCONSTRAINT');
         await ribbon('DOFCHECK');
         const s = await summary();
         const log = s.lastLogs.join(' ');
         assert(!/over-?constrained: [1-9]|overbestemt: [1-9]/i.test(log), `DOF Check reports over-constrained right after Auto Constrain: ${log}`);
         assert(s.selectionIds.length === 0 || s.activeCommand?.name === 'DOFCHECK', 'DOF Check replaced the selection by itself');
+        await visibleLog(/(?:Can still move:.*Line|Kan stadig flytte sig:.*Linje) .*\(/i);
+        await visibleDofEdge();
+        await recordVisible('DOFCHECK');
         await escapeAll();
         await undo();
         doc = await getActiveDoc(page);
@@ -220,7 +294,7 @@ export default {
         assert(!/con_|unstable geometry/i.test(text), `Internal ids / vague error: ${text}`);
         const resolve = s.activeCommand;
         assert(resolve?.name === 'CONSTRAINT_RESOLVE', `No one-click fix offered on the fixed edge: ${JSON.stringify(resolve)}`);
-        assert(/fix/i.test(resolve.prompt ?? ''), `The offered fix does not name the Fix lock: ${resolve.prompt}`);
+        assert(/fix|lås/i.test(resolve.prompt ?? ''), `The offered fix does not name the Fix lock: ${resolve.prompt}`);
         await escapeAll();
         const after = await getActiveDoc(page);
         assert(sameLine(ent(after, rect[3]), ent(before, rect[3])), 'Fixed edge moved');
@@ -257,6 +331,7 @@ export default {
         assert(near(hole.center.x, 20), `Hole dx 20 not applied: ${hole.center.x}`);
         await ribbon('PARAMETERS');
         const cell = page.locator('[data-testid="param-var-expr-bredde"]');
+        const beforeUpdate = await scenePixels();
         await cell.fill('200');
         await cell.press('Enter');
         await waitRaf(page);
@@ -267,6 +342,10 @@ export default {
         assert(near(len(ent(doc, ids[1])), 100), `h did not follow bredde: ${len(ent(doc, ids[1]))}`);
         assert(near(hole.center.x, 20) && near(Math.min(b.p1.x, b.p2.x), 0), `Hole lost its 20 mm to the pinned edge: ${hole.center.x}`);
         assert((await summary()).openModal === 'parameters', 'Parameters panel closed while editing');
+        assert(await cell.isVisible() && await scenePixels() !== beforeUpdate, 'Parameters did not show the variable and live drawing together');
+        assert(/0 (over-defined|overbestemt)/i.test(await page.locator('.modal-docked').innerText()),
+          'Parameters reports a conflict on the solved plate');
+        await recordVisible('PARAMETERS');
         await page.locator('.modal-docked .modal-header h3').first().click();
         await page.keyboard.press('Control+z');
         await waitRaf(page);
@@ -426,6 +505,8 @@ export default {
         let doc = await getActiveDoc(page);
         const l0 = ent(doc, ids[0]);
         assert(near(l0.p1.y, l0.p2.y), `Builder pick-on-canvas did not apply Horizontal: ${JSON.stringify(l0)}`);
+        await visibleBadge(cons(doc).filter((c) => c.kind === 'horizontal').map((c) => c.id));
+        await recordVisible('GEOMCONSTRAINT');
         // Noun-first: select the circle, Dim Constraint…, Diameter, named variable.
         await clickWorld(70, 60);
         assert((await summary()).selectionIds.includes(ids[1]), 'Circle not selected by click');
@@ -439,6 +520,8 @@ export default {
         doc = await getActiveDoc(page);
         assert(near(ent(doc, ids[1]).radius, 12), `Diameter 24 not applied: r=${ent(doc, ids[1]).radius}`);
         assert((doc.parameters ?? []).some((p) => p.name === 'hul' && near(Number(p.value ?? p.expression), 24)), 'Named variable "hul" missing in Parameters');
+        await visibleBadge(cons(doc).filter((c) => c.kind === 'diameter').map((c) => c.id));
+        await recordVisible('DIMCONSTRAINT');
         await ribbon('PARAMETERS');
         assert(await page.locator('[data-testid="param-var-expr-hul"]').count() === 1, 'Variable "hul" not listed in the Parameters panel');
         await escapeAll();
@@ -449,21 +532,47 @@ export default {
       await recordStep('Live Constr adds Horizontal (and a length) while drawing a nearly level line', 'Parametric > Live Constr → LINE', 'Toggle + draw', async () => {
         await sketch([]);
         const wasOn = async () => (await getActiveDoc(page)).settings?.inferConstraints === true;
+        await clickRibbonTab(page, parametricTab);
+        const autoDim = page.locator('.cad-ribbon-strip button[aria-pressed]').filter({ hasText: /^(Auto-Dim|Auto-mål)$/ });
+        const autoConstrain = page.locator('.cad-ribbon-strip [data-ribbon-cmd="AUTOCONSTRAINT"]');
+        assert(await autoDim.evaluate((button) => !button.closest('.ribbon-group').querySelector('[data-ribbon-cmd="AUTOCONSTRAINT"]')),
+          'Auto-Dim and Auto Constrain share a Ribbon group');
+        assert(await autoConstrain.isVisible(), 'Auto Constrain is missing');
+        if (await autoDim.getAttribute('aria-pressed') === 'false') await autoDim.click();
         await ribbon('CONSTRAINTINFER');
         if (!(await wasOn())) await ribbon('CONSTRAINTINFER');
         assert(await wasOn(), 'Live Constr did not switch on');
-        // Mouse-drawn, nearly level line (like the review checklist): the inference snaps it level and adds H.
+        // Keep the pointer over the direction of travel while entering the exact length.
         await submitCli(page, 'LINE');
         await clickWorld(0, 0);
-        await clickWorld(100, 0.6);
+        const pointer = await worldToPagePoint(page, 100, 0.6);
+        await page.mouse.move(pointer.x, pointer.y);
+        await waitRaf(page);
+        const cli = page.getByTestId('cli-input');
+        await cli.fill('50');
+        await cli.press('Enter');
         await submitCli(page, '');
         await escapeAll();
         const doc = await getActiveDoc(page);
         const drawn = doc.entities.find((e) => e.type === 'line');
-        assert(drawn && near(drawn.p1.y, drawn.p2.y, 1e-6), `Live Constr line is not level: ${JSON.stringify(drawn)}`);
+        assert(drawn && near(drawn.p1.y, drawn.p2.y, 1e-6) && near(drawn.p2.x - drawn.p1.x, 50),
+          `Live Constr did not draw 50 to the right: ${JSON.stringify(drawn)}`);
         assert(cons(doc).some((c) => c.kind === 'horizontal'), `Live Constr did not infer Horizontal: ${cons(doc).map((c) => c.kind)}`);
-        await ribbon('CONSTRAINTINFER');
-        assert(!(await wasOn()), 'Live Constr did not switch off');
+        assert(cons(doc).some((c) => c.kind === 'distance' && Number(c.expression ?? c.targetValue) === 50), 'Auto-Dim did not infer a 50-unit length');
+        await visibleBadge(cons(doc).filter((c) => c.kind === 'horizontal').map((c) => c.id));
+        await visibleBadge(cons(doc).filter((c) => c.kind === 'distance').map((c) => c.id));
+        await recordVisible('CONSTRAINTINFER');
+        await submitCli(page, 'LINE');
+        await clickWorld(0, 30);
+        await page.keyboard.down('Control');
+        try { await clickWorld(100, 30.6); } finally { await page.keyboard.up('Control'); }
+        await submitCli(page, '');
+        await escapeAll();
+        const next = await getActiveDoc(page);
+        assert(next.entities.length === 2 && cons(next).length === cons(doc).length, 'Ctrl did not suppress the inferred constraint on the second line');
+        await page.keyboard.press('F6');
+        await waitRaf(page);
+        assert(!(await wasOn()), 'F6 did not switch Live Constr off');
         return `Inferred: ${cons(doc).map((c) => c.kind).join(', ')}`;
       });
 
@@ -508,9 +617,13 @@ export default {
         assert(cons(await getActiveDoc(page)).length === n, 'ALL + NO deleted rules');
         await ribbon('DELCONSTRAINT');
         await submitCli(page, 'ALL');
+        const beforeDelete = await scenePixels();
         await submitCli(page, 'YES');
         await escapeAll();
         assert(cons(await getActiveDoc(page)).length === 0, 'ALL + YES did not delete');
+        await visibleLog(/DELCONSTRAINT: (?:Deleted all \d+ constraints|Slettede alle \d+ bindinger)/i);
+        assert(await scenePixels() !== beforeDelete, 'Deleting all rules left the same drawing badges visible');
+        await recordVisible('DELCONSTRAINT');
         await undo();
         assert(cons(await getActiveDoc(page)).length === n, 'One Ctrl+Z did not restore ALL');
         return `Noun-first asked, then removed only the bottom edge's rules, verb-first asked, ALL needs Yes, Undo restores ${n}`;
@@ -579,7 +692,7 @@ export default {
         assert(edgeChecked >= 2, `No geometric badge edge was checked (${badges.map((b) => b.text).join(' ')})`);
         await escapeAll();
         // Badges switched off: picking a rule in the Parameters list (Delete would act on it) still marks its objects.
-        await clickRibbonTab(page, 'Parametric');
+        await clickRibbonTab(page, parametricTab);
         const badgeToggle = page.locator('.cad-ribbon-strip button[aria-pressed]', { hasText: /^(Badges|Symboler)$/ }).first();
         await badgeToggle.click();
         await waitRaf(page);
@@ -597,7 +710,7 @@ export default {
         assert(!shotBefore.equals(shotAfter), 'With badges off, a rule picked in the list is not marked on the canvas');
         await page.locator('.modal-docked .modal-header h3').first().click();
         await escapeAll();
-        await clickRibbonTab(page, 'Parametric');
+        await clickRibbonTab(page, parametricTab);
         await badgeToggle.click();
         await waitRaf(page);
         assert((await getActiveDoc(page)).settings.showConstraints !== false, 'Badges toggle did not show the symbols again');
@@ -821,6 +934,62 @@ export default {
         return 'Old unmet rule on B left alone by Builder save, variable edit and delete; Builder and Parameters fixes withdrawn on selection change / Escape';
       });
 
+      await recordStep('Reverse keeps the pinned end; inch conversion and file reopening preserve the intended data', 'Fix → Reverse → Parameters → Switch Units → Save .f2d / Export DXF', 'Canvas + file round-trip', async () => {
+        const [id] = await sketch([line('0,0', '101.6,0')]);
+        let doc = await pick('GCFIX', [[0, 0]]);
+        assert(cons(doc).some((c) => c.kind === 'fix' && c.pointIndices?.[0] === 0), 'Fix did not pin the start point');
+        await clickWorld(50, 0);
+        await submitCli(page, 'REVERSE');
+        await escapeAll();
+        doc = await getActiveDoc(page);
+        assert(near(ent(doc, id).p1.x, 101.6) && near(ent(doc, id).p2.x, 0), 'REVERSE did not reverse the line');
+        assert(cons(doc).some((c) => c.kind === 'fix' && c.pointIndices?.[0] === 1 && c.anchorPoints?.[0]?.x === 0), 'REVERSE moved the pin to the other physical end');
+
+        await ribbon('PARAMETERS');
+        await page.getByTestId('param-new-name').fill('bredde');
+        await page.getByTestId('param-new-expr').fill('101.6');
+        await page.getByTestId('param-set-btn').click();
+        await escapeAll();
+        await pick('DCDISTANCE', [[50, 0]], 'bredde');
+        await submitCli(page, 'UNITSWITCH');
+        await submitCli(page, 'in');
+        await escapeAll();
+        doc = await getActiveDoc(page);
+        assert(doc.settings.units === 'in' && near(len(ent(doc, id)), 4), '101.6 mm did not become 4 in');
+        await ribbon('PARAMETERS');
+        const cell = page.getByTestId('param-var-expr-bredde');
+        await cell.fill('5');
+        await cell.press('Enter');
+        await waitRaf(page);
+        doc = await getActiveDoc(page);
+        assert(near(len(ent(doc, id)), 5) && near(ent(doc, id).p2.x, 0), 'Variable in inches failed to resize from the pinned point');
+        await escapeAll();
+
+        const reopenDownload = async (label, mimeType, expectedConstraints) => {
+          await clickRibbonTab(page, 'Output');
+          const [download] = await Promise.all([
+            page.waitForEvent('download'),
+            page.locator('.cad-ribbon-strip').getByRole('button', { name: label, exact: true }).click(),
+          ]);
+          if (mimeType === 'application/dxf') await visibleLog(/(?:DXF contains the solved geometry.*constraints and variables|DXF indeholder den beregnede geometri.*bindinger og variabler).*\.f2d/i);
+          const buffer = await readFile(await download.path());
+          await ctx.startBlankViaRibbon(page);
+          await page.getByTestId('file-open-input').setInputFiles({ name: download.suggestedFilename(), mimeType, buffer });
+          await page.waitForFunction(() => window.__DESK2D_TEST__.getStateSummary().entityCount === 1, null, { timeout: 8000 });
+          const reopened = await getActiveDoc(page);
+          assert(reopened.settings.units === 'in' && near(len(reopened.entities[0]), 5), `${label}: reopened drawing lost the inch geometry`);
+          assert(cons(reopened).length === expectedConstraints, `${label}: reopened drawing has unexpected rules`);
+          return reopened;
+        };
+        const native = await reopenDownload('Save .f2d', 'application/json', 2);
+        assert(native.parameters?.some((p) => p.name === 'bredde' && Number(p.expression) === 5), '.f2d lost bredde');
+        assert(cons(native).some((c) => c.expression === 'bredde'), '.f2d lost the dimension formula');
+        const dxf = await reopenDownload('Export DXF', 'application/dxf', 0);
+        assert(!dxf.parameters?.length, 'DXF imported native variables that were not in the file');
+        return 'Fixed end survived REVERSE and 101.6 mm → 4 in; changed to 5 in; .f2d has formula and rules; DXF has 5 in geometry and a loss notice';
+      });
+
+      assert(COMMANDS.every((cmd) => visuallyVerified.has(cmd)), `Missing visible outcome: ${COMMANDS.filter((cmd) => !visuallyVerified.has(cmd)).join(', ')}`);
       assert(guards.telemetry.pageErrors.length === 0, `Page errors: ${guards.telemetry.pageErrors.slice(0, 3).join(' | ')}`);
       assert(guards.telemetry.consoleErrors.length === 0, `Console errors: ${guards.telemetry.consoleErrors.slice(0, 3).join(' | ')}`);
     } finally {

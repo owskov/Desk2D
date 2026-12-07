@@ -1,3 +1,4 @@
+import type { Point2D } from '@geom/index';
 import type { CadDocument, CadEntity, ParametricConstraint } from '../core/types';
 import { readAppLanguage, type AppLanguage } from '../core/i18n';
 import { evalParamExpr, resolveParameters } from './expressions';
@@ -369,25 +370,29 @@ export function entityTypeName(type: string, lang?: AppLanguage): string {
   return n ? n[da ? 1 : 0] : type;
 }
 
-/** Short, human description of an entity, e.g. "Line 120" / "Linje 120", "Circle Ø8" / "Cirkel Ø8". */
+/** Use position as well as size to distinguish objects of the same type. */
 export function describeEntity(e: CadEntity | undefined, lang?: AppLanguage, prec = 2): string {
   const da = paramLang(lang) === 'da';
   if (!e) return da ? '(slettet objekt)' : '(deleted object)';
+  const at = (p: Point2D | undefined) => p ? ` (${fmt(p.x, prec)}, ${fmt(p.y, prec)})` : '';
   switch (e.type) {
     case 'line':
-      return `${da ? 'Linje' : 'Line'} ${fmt(Math.hypot(e.p2.x - e.p1.x, e.p2.y - e.p1.y), prec)}`;
+      return `${da ? 'Linje' : 'Line'} ${fmt(Math.hypot(e.p2.x - e.p1.x, e.p2.y - e.p1.y), prec)}${at({
+        x: (e.p1.x + e.p2.x) / 2,
+        y: (e.p1.y + e.p2.y) / 2,
+      })}`;
     case 'circle':
-      return `${da ? 'Cirkel' : 'Circle'} Ø${fmt(e.radius * 2, prec)}`;
+      return `${da ? 'Cirkel' : 'Circle'} Ø${fmt(e.radius * 2, prec)}${at(e.center)}`;
     case 'arc':
-      return `${da ? 'Bue' : 'Arc'} R${fmt(e.radius, prec)}`;
+      return `${da ? 'Bue' : 'Arc'} R${fmt(e.radius, prec)}${at(e.center)}`;
     case 'polyline':
-      return `${da ? 'Polylinje' : 'Polyline'} (${e.vertices.length} ${da ? 'pkt.' : 'pts'})`;
+      return `${da ? 'Polylinje' : 'Polyline'} (${e.vertices.length} ${da ? 'pkt.' : 'pts'})${at(e.vertices[0])}`;
     case 'point':
-      return da ? 'Punkt' : 'Point';
+      return `${da ? 'Punkt' : 'Point'}${at(e.position)}`;
     case 'ellipse':
-      return da ? 'Ellipse' : 'Ellipse';
+      return `Ellipse${at(e.center)}`;
     case 'spline':
-      return 'Spline';
+      return `Spline${at(e.points[0])}`;
     default:
       return e.type;
   }
