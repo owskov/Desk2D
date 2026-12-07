@@ -1272,6 +1272,10 @@ html, body, #root {
   background: var(--accent);
   color: var(--text-on-accent);
 }
+.cli-opt-chip[aria-pressed='true'] {
+  border-color: var(--text-main);
+  font-weight: 700;
+}
 
 .cli-input {
   flex: 1;

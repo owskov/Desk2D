@@ -430,7 +430,14 @@ export const CommandBar: React.FC<CommandBarProps> = ({
                 key={opt.keyword}
                 type="button"
                 className="cli-opt-chip"
-                onClick={() => onOptionClick(opt.keyword)}
+                aria-pressed={opt.pressed}
+                onClick={() => {
+                  // Return keyboard control to the command before the option can open another UI.
+                  inputRef.current?.focus({ preventScroll: true });
+                  setText('');
+                  setHistIdx(-1);
+                  onOptionClick(opt.keyword);
+                }}
               >
                 {opt.label}
               </button>

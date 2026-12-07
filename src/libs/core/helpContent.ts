@@ -564,6 +564,7 @@ export const HELP_ARTICLES: readonly HelpArticle[] = [
     tips: [
       'Every tool works both ways: select objects first and click the button, or click the button first and pick the objects on the canvas when asked.',
       'Calibrate Scale never scales the whole drawing silently: choose objects (or Whole drawing explicitly) and confirm the previewed result with Apply.',
+      'Edit Spline previews a fit approximation and shows how many editing grips it needs before you apply it. Cancel keeps the original control points.',
       'Iso Projection and Copy Nested follow the mouse as a ghost — click to place, or press Enter to put the projection beside the original.',
     ],
     relatedCommands: POWER_EDIT_TOOLS.map((t) => t.cmd),

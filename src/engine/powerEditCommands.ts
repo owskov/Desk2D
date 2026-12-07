@@ -61,6 +61,8 @@ interface PickSpec {
   noun: string;
   /** Single-object phrase with article for click prompts of `single` commands ("a spline"). */
   one?: string;
+  /** Why an object is skipped, when that is not obvious from the noun ("locked or held by a Fix constraint"). */
+  skipWhy?: string;
   filter: (e: CadEntity, doc: CadDocument) => boolean;
   /** Finish selection after the first valid pick. */
   single?: boolean;
@@ -91,7 +93,7 @@ export const POWER_EDIT_PICK_SPECS: Readonly<Record<string, PickSpec>> = {
   SPLINEDIT: { noun: 'splines', one: 'a spline', filter: ofTypes('spline'), single: true },
   SLOTEQUAL: { noun: 'slots (made with Slot)', filter: (e, d) => e.type === 'polyline' && Boolean(e.slotMeta) && unlocked(e, d) },
   // Objects pinned by a Fix constraint are never scaled (the app restores them), so they are not offered either.
-  CALIBRATE: { noun: 'objects to scale (unlocked, not held by a Fix constraint)', filter: (e, d) => unlocked(e, d) && !isFixConstrained(e, d), allowAll: true },
+  CALIBRATE: { noun: 'objects to scale', skipWhy: 'on a locked layer or held by a Fix constraint', filter: (e, d) => unlocked(e, d) && !isFixConstrained(e, d), allowAll: true },
   ISOPROJECT: { noun: 'objects to project', filter: (e, d) => isEntityVisible(e, d) },
   SIMPLIFYCURVES: {
     noun: 'imported polylines to clean up',
@@ -117,15 +119,17 @@ function calibrateStart(doc: CadDocument, ids: string[], mode: 'ALL' | 'SEL'): C
   const state: ActiveCommandState = { name: 'CALIBRATE', step: 0, mode, prompt: '', options: [], points: [], entityIds: ids };
   const scope = calibrateScope(state, doc);
   return {
-    nextState: { ...state, prompt: `CALIBRATE (${scope}): Pick the first point of a distance you know:` },
+    nextState: { ...state, prompt: `CALIBRATE (${calibrateScope(state, doc, true)}): Pick the first point of a distance you know:` },
     logs: [`CALIBRATE: ${scope} will be scaled. Click two points whose true distance you know, then type that distance — you confirm with Apply after the preview.`],
   };
 }
 
-function calibrateScope(state: ActiveCommandState, doc: CadDocument): string {
+/** Full scope for the log; `short` keeps prompts to one line ("WHOLE drawing, 61 objects"). */
+function calibrateScope(state: ActiveCommandState, doc: CadDocument, short = false): string {
   const ids = new Set(state.entityIds ?? []);
   const n = ids.size;
   if (state.mode !== 'ALL') return `${n} selected object${n === 1 ? '' : 's'}`;
+  if (short) return `WHOLE drawing, ${n} object${n === 1 ? '' : 's'}`;
   const hidden = doc.entities.filter((e) => ids.has(e.id) && !isEntityVisible(e, doc)).length;
   const locked = doc.entities.filter((e) => isEntityLocked(e, doc)).length;
   const fixed = doc.entities.filter((e) => !isEntityLocked(e, doc) && isFixConstrained(e, doc)).length;
@@ -159,12 +163,13 @@ function selectState(name: string, spec: PickSpec): ActiveCommandState {
 }
 
 function startSelect(name: string, spec: PickSpec, hadSelection: boolean): CommandActionResult {
+  const guidance = spec.single ? `Click ${spec.one ?? spec.noun}` : `Select ${spec.noun}`;
   return {
     nextState: selectState(name, spec),
     logs: [
       hadSelection
-        ? `${name}: The current selection has no ${spec.noun}. Select ${spec.noun} on the canvas (Esc cancels).`
-        : `${name}: Select ${spec.noun} on the canvas (Esc cancels).`,
+        ? `${name}: The current selection has no ${spec.noun}. ${guidance} on the canvas (Esc cancels).`
+        : `${name}: ${guidance} on the canvas (Esc cancels).`,
     ],
   };
 }
@@ -203,7 +208,7 @@ export function filterPowerEditSelection(state: ActiveCommandState, res: Command
     ...res,
     nextState: { ...next, entityIds: kept, prompt: `${state.name} (${kept.length} selected): Click more ${spec.noun}, or press Enter to continue:` },
     selection: new Set(kept),
-    logs: [`${state.name}: ${kept.length} object(s) selected (${skipped} skipped — not ${spec.noun}).`],
+    logs: [`${state.name}: ${kept.length} object(s) selected (${skipped} skipped — ${spec.skipWhy ?? `not ${spec.noun}`}).`],
   };
 }
 
@@ -341,7 +346,7 @@ export function tryStartPowerEditCommand(
         nextState: {
           name: 'SELLAYER',
           step: 0,
-          prompt: `SELLAYER: Click an object to select everything on its layer, or choose a layer (Enter = current "${doc.currentLayer}"):`,
+          prompt: `SELLAYER: Click an object on the layer, or choose a layer (Enter = "${doc.currentLayer}"):`,
           options: top.map((l) => ({ label: `${l.name} (${l.count})`, keyword: l.name })),
           points: [],
         },
@@ -352,12 +357,15 @@ export function tryStartPowerEditCommand(
     case 'SPLINEDIT': {
       const sp = doc.entities.find((e) => e.id === ids[0]);
       if (!sp || sp.type !== 'spline') return null;
-      const modeLabel = sp.mode === 'cv' ? 'Control points (CV)' : 'Fit points';
+      const modeLabel = sp.mode === 'cv' ? 'Control points' : 'Fit points';
       return {
+        logs: [
+          'SPLINEDIT: The curve passes through fit points. Control points pull it toward them. A fit approximation must stay within 0.01% of the original size.',
+        ],
         nextState: {
           name: 'SPLINEDIT',
           step: 0,
-          prompt: `SPLINEDIT (${modeLabel}, ${sp.closed ? 'closed' : 'open'}): Fit points = the curve passes through them · Control points = the curve is pulled towards them. The shape is kept when switching (exactly, or within 0.01 % for Control → Fit points):`,
+          prompt: `SPLINEDIT (${modeLabel}, ${sp.closed ? 'closed' : 'open'}): Choose how to edit the spline:`,
           options: [
             { label: sp.mode === 'cv' ? 'Edit as Fit points' : 'Edit as Control points', keyword: sp.mode === 'cv' ? 'FIT' : 'CV' },
             { label: sp.closed ? 'Open' : 'Close', keyword: 'CLOSE' },
@@ -578,10 +586,10 @@ function runSelectSimilar(
       options: [
         // "Same size" only where the object type has a defined size (radius, length, height, scale…).
         ...(doc.entities.some((e) => seeds.includes(e.id) && entitySizeKey(e) !== null)
-          ? [{ label: `Same size: ${onOff(c.size)}`, keyword: 'SIZE' }]
+          ? [{ label: `Same size: ${onOff(c.size)}`, keyword: 'SIZE', pressed: c.size }]
           : []),
-        { label: `Same color: ${onOff(c.color)}`, keyword: 'COLOR' },
-        { label: `Same layer: ${onOff(c.layer)}`, keyword: 'LAYER' },
+        { label: `Same color: ${onOff(c.color)}`, keyword: 'COLOR', pressed: c.color },
+        { label: `Same layer: ${onOff(c.layer)}`, keyword: 'LAYER', pressed: c.layer },
         { label: 'Done', keyword: 'DONE' },
       ],
       points: [],
@@ -599,7 +607,7 @@ function ncopyBaseState(label: string, children: CadEntity[], chosen: string[]):
     name: 'NCOPY',
     step: 0,
     mode: 'BASE',
-    prompt: `NCOPY (${n} of ${children.length} object${children.length === 1 ? '' : 's'} from ${label}): Specify base point:`,
+    prompt: `NCOPY (${n} of ${children.length} from ${label}): Click a base point:`,
     options: [
       { label: 'Pick objects…', keyword: 'PICK' },
       { label: 'In place', keyword: 'INPLACE' },
@@ -738,7 +746,8 @@ export function tryHandlePowerEditPoint(
       }
       if (state.mode === 'BASE') {
         return {
-          nextState: { ...state, mode: 'DEST', step: 1, points: [worldPt], basePoint: worldPt, prompt: 'NCOPY: Specify second point (where the copy goes):' },
+          // The Pick objects / In place chips belong to the base-point step only.
+          nextState: { ...state, mode: 'DEST', step: 1, points: [worldPt], basePoint: worldPt, options: [], prompt: 'NCOPY: Specify second point (where the copy goes):' },
         };
       }
       if (state.mode === 'DEST') {
@@ -807,6 +816,21 @@ export function tryHandlePowerEditInput(
     }
 
     case 'SPLINEDIT': {
+      if (state.mode === 'CONFIRM_FIT') {
+        if (up === 'CANCEL') {
+          return { nextState: null, logs: ['SPLINEDIT: Conversion cancelled.'] };
+        }
+        if (up !== 'APPLY') return { nextState: state, logs: ['SPLINEDIT: Choose Apply or Cancel.'] };
+        const [fit] = state.ghostEntities ?? [];
+        if (fit?.type !== 'spline') return { nextState: null };
+        return {
+          nextState: null,
+          docPatch: (d) => ({ ...d, entities: d.entities.map((e) => (e.id === fit.id ? fit : e)) }),
+          pushUndo: true,
+          selection: new Set([fit.id]),
+          logs: [`SPLINEDIT: Converted to ${fit.points.length} fit points. Undo restores the original spline.`],
+        };
+      }
       if (up !== 'CV' && up !== 'FIT') return null; // Close / Reverse: existing runner
       const id = state.entityIds?.[0];
       const sp = doc.entities.find((e) => e.id === id);
@@ -828,16 +852,26 @@ export function tryHandlePowerEditInput(
         };
       }
       const next = conv.entity;
+      if (target === 'fit' && (conv.maxDeviation > conv.tolerance * 1e-6 || next.points.length > sp.points.length)) {
+        return {
+          nextState: {
+            ...state,
+            mode: 'CONFIRM_FIT',
+            prompt: `SPLINEDIT: ${sp.points.length} control points → ${next.points.length} fit points. Apply conversion?`,
+            options: [{ label: 'Apply', keyword: 'APPLY' }, { label: 'Cancel', keyword: 'CANCEL' }],
+            ghostEntities: [next],
+          },
+          logs: [
+            `SPLINEDIT: Preview uses ${next.points.length} editable grips. Estimated deviation: ${fmtUpTo(conv.maxDeviation, doc)} (${pctOfSize(conv.maxDeviation, conv.tolerance)} of the original size).`,
+          ],
+        };
+      }
       return {
         nextState: null,
         docPatch: (d) => ({ ...d, entities: d.entities.map((e) => (e.id === next.id ? next : e)) }),
         pushUndo: true,
         selection: new Set([next.id]),
-        logs: [
-          conv.maxDeviation <= conv.tolerance * 1e-6
-            ? `SPLINEDIT: Now edited as ${label} (${next.points.length} points). The shape is exactly the same.`
-            : `SPLINEDIT: Now edited as ${label} (${next.points.length} points). Fit points can only approximate this curve: it stays within ${fmtUpTo(conv.maxDeviation, doc)} of the original (${pctOfSize(conv.maxDeviation, conv.tolerance)} of its size; the limit is 0.01 %). Undo (Ctrl+Z) restores the exact curve.`,
-        ],
+        logs: [`SPLINEDIT: Now edited as ${label} (${next.points.length} points). The shape is exactly the same.`],
       };
     }
 
@@ -895,14 +929,15 @@ export function tryHandlePowerEditInput(
             logs: [`CALIBRATE: A scale of ×${Number.isFinite(factor) ? factor.toPrecision(3) : '∞'} is out of range (1e-6 … 1e6) — check the distance you typed and the two points.`],
           };
         }
-        const scope = calibrateScope(state, doc);
+        const scope = calibrateScope(state, doc, true);
         return {
+          logs: [`CALIBRATE: Preview shown — ${calibrateScope(state, doc)} would be scaled by ×${factor.toPrecision(6)} around the first point. Apply or Cancel.`],
           nextState: {
             ...state,
             step: 3,
             numbers: [target],
             ghostEntities: ghost,
-            prompt: `CALIBRATE: Scale ${scope} by ×${factor.toPrecision(6)} around the first point? (preview shown) [Apply/Cancel]:`,
+            prompt: `CALIBRATE: Scale ${scope} by ×${factor.toPrecision(6)}? [Apply/Cancel]:`,
             options: [
               { label: 'Apply', keyword: 'APPLY' },
               { label: 'Cancel', keyword: 'CANCEL' },
@@ -997,7 +1032,7 @@ export function tryHandlePowerEditInput(
             nextState: {
               ...state,
               mode: 'NESTED',
-              prompt: `NCOPY: Click the objects inside ${label} to copy (${state.entityIds?.length ?? 0} chosen), Enter when done:`,
+              prompt: `NCOPY: Click objects inside ${label} (${state.entityIds?.length ?? 0} chosen), Enter when done:`,
               options: [
                 { label: 'All objects', keyword: 'ALL' },
                 { label: 'Done', keyword: 'DONE' },
@@ -1099,6 +1134,8 @@ function isoPlaceState(
  */
 export function tryComputePowerEditPreview(state: ActiveCommandState, cursor: Point2D | null, doc: CadDocument): CommandPreview | null {
   switch (state.name) {
+    case 'SPLINEDIT':
+      return state.mode === 'CONFIRM_FIT' ? { entities: state.ghostEntities ?? [], rubberBands: [] } : null;
     case 'ISOPROJECT': {
       if (!cursor || state.mode !== 'PLACE' || !state.ghostEntities || !state.basePoint) return null;
       return {

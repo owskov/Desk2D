@@ -111,7 +111,8 @@ describe('Power Edit — CALIBRATE never scales the whole drawing silently (RAPP
     add(doc, { id: 'k1', type: 'line', layer: 'LOCKED', p1: pt(0, 20), p2: pt(10, 20) });
     let res = input(startCommand('CALIBRATE', doc, new Set()), 'ALL', doc);
     expect(res.nextState?.entityIds).toHaveLength(6);
-    expect(res.nextState?.prompt).toMatch(/6 objects, incl\. 1 on hidden layers, 1 on locked layers skipped/);
+    expect(res.nextState?.prompt).toMatch(/WHOLE drawing, 6 objects/);
+    expect(res.logs?.join(' ')).toMatch(/6 objects, incl\. 1 on hidden layers, 1 on locked layers skipped/);
     res = handleCommandPoint(res.nextState!, pt(0, 0), doc, 1);
     res = handleCommandPoint(res.nextState!, pt(100, 0), doc, 1);
     res = input(res, '200', doc);
@@ -188,12 +189,30 @@ describe('Power Edit — SPLINEDIT Fit/CV switch keeps the curve (RAPPORT 2.8)',
     expect(pick.nextState?.mode).toBe('SELECT');
     const st = handleCommandPoint(pick.nextState!, pt(0, 0), doc, 2);
     expect(st.nextState?.name).toBe('SPLINEDIT');
-    expect(st.nextState?.prompt).toMatch(/curve passes through/);
-    const res = input(st, 'FIT', doc);
+    expect(st.nextState?.prompt).toMatch(/Choose how to edit the spline/);
+    expect(st.logs?.join(' ')).toMatch(/curve passes through fit points/);
+    const preview = input(st, 'FIT', doc);
+    expect(preview.nextState?.prompt).toMatch(/5 control points → \d+ fit points/);
+    expect(preview.docPatch).toBeUndefined();
+    expect(input(preview, '', doc).docPatch).toBeUndefined();
+    expect(input(preview, 'CANCEL', doc).docPatch).toBeUndefined();
+    expect(computeCommandPreview(preview.nextState!, null, doc).entities).toHaveLength(1);
+    const res = input(preview, 'APPLY', doc);
     const after = res.docPatch!(doc).entities.find((e) => e.id === 'sp') as SplineEntity;
     const before = sampleNurbsCurve(doc.entities[0].type === 'spline' ? doc.entities[0].points : [], 3, undefined, undefined, false, 128);
     const now = sampleSpline(after.points, false, 32);
     expect(curveDeviation(before, now)).toBeLessThan(0.02); // 0.01 % of a 170 mm curve
+  });
+
+  it('refines the ends of the five-control-point review curve with fewer grips', () => {
+    const curve: SplineEntity = {
+      ...fitSpline(false), mode: 'cv', degree: 3,
+      points: [pt(400, 300), pt(450, 360), pt(520, 290), pt(580, 350), pt(640, 310)],
+      knots: [0, 0, 0, 0, 0.5, 1, 1, 1, 1],
+    };
+    const result = convertSplineMode(curve, 'fit');
+    expect(result.maxDeviation).toBeLessThanOrEqual(result.tolerance);
+    expect(result.entity.points.length).toBeLessThan(65);
   });
 });
 
@@ -252,6 +271,7 @@ describe('Power Edit — ISOPROJECT and NCOPY place results with a ghost (RAPPOR
     res = input(res, '', doc);
     expect(isObjectPickStep(res.nextState)).toBe(false); // base point: OSNAP on
     res = handleCommandPoint(res.nextState!, pt(100, 100), doc, 1);
+    expect(res.nextState?.options).toEqual([]);
     const ghost = computeCommandPreview(res.nextState, pt(300, 100), doc);
     expect(ghost.entities).toHaveLength(1);
     const done = handleCommandPoint(res.nextState!, pt(300, 100), doc, 1);
@@ -405,8 +425,19 @@ describe('Power Edit — clear texts (RAPPORT §4)', () => {
   });
 
   it('TXTEXP has Danish letters and warns about characters it cannot draw', () => {
-    expect(missingStrokeGlyphs('æøå ÆØÅ')).toEqual([]);
+    expect(missingStrokeGlyphs('æøa\u030a ÆØÅ ×²³µ')).toEqual([]);
     expect(missingStrokeGlyphs('A©B')).toEqual(['©']);
+    const doc = doc0();
+    const style = { type: 'text', position: pt(0, 0), height: 5, rotation: 0, align: 'left' } as const;
+    add(doc, { ...style, id: 'supported', text: 'æøå ÆØÅ ×²³µ' });
+    add(doc, { ...style, id: 'unsupported', text: 'A©B' });
+    add(doc, { ...style, id: 'blank', text: '\t\n' });
+    const res = startCommand('TXTEXP', doc, new Set(['supported', 'unsupported', 'blank']));
+    const after = res.docPatch!(doc);
+    expect(res.logs?.join(' ')).toMatch(/Kept text with unsupported characters \("©"\)/);
+    expect(after.entities.filter((e) => e.type === 'text').map((e) => e.id)).toEqual(['unsupported', 'blank']);
+    expect(after.entities.filter((e) => e.type === 'polyline').length).toBeGreaterThan(15);
+    expect(startCommand('TXTEXP', doc, new Set(['unsupported'])).docPatch).toBeUndefined();
   });
 });
 
@@ -728,7 +759,7 @@ describe('Power Edit — council round 3 fixes', () => {
     const sc = convertSplineMode(s, 'fit');
     expect(sc.maxDeviation).toBeLessThanOrEqual(sc.tolerance);
     const st = startCommand('SPLINEDIT', doc, new Set(['arc']));
-    expect(input(st, 'FIT', doc).docPatch).toBeDefined();
+    expect(input(input(st, 'FIT', doc), 'APPLY', doc).docPatch).toBeDefined();
   });
 
   it('typing W keeps asking for the window corners (single-pick commands too)', () => {

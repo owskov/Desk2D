@@ -184,6 +184,7 @@ import {
 export interface CommandOptionChip {
   label: string;
   keyword: string;
+  pressed?: boolean;
 }
 
 export interface ActiveCommandState {

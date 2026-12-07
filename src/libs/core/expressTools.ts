@@ -3,20 +3,58 @@ import { createId, explodeEntity, transformEntityByMatrix } from './entityOps';
 import { auditAndRecoverDocument } from './analysisOps';
 import type { ArcTextEntity, CadDocument, CadEntity, InsertEntity, MTextEntity, PolylineEntity, TextEntity, XrefEntity } from './types';
 
-// Single-line font: each digit pair is a point on a 4 by 6 grid, slash separates strokes.
+// Single-line font: each digit pair is a point on a 6 by 6 grid, slash separates strokes.
 const font: Record<string,string> = {
  A:'06 30 66/15 55',B:'06 00 40 51 52 43 03/43 54 55 46 06',C:'60 10 01 05 16 66',D:'06 00 40 61 65 46 06',E:'60 00 06 66/03 43',F:'06 00 60/03 43',G:'60 10 01 05 16 66 63 43',H:'00 06/60 66/03 63',I:'00 60/30 36/06 66',J:'60 66 16 05',K:'00 06/60 03 66',L:'00 06 66',M:'06 00 33 60 66',N:'06 00 66 60',O:'10 50 61 65 56 16 05 01 10',P:'06 00 50 61 62 53 03',Q:'10 50 61 65 56 16 05 01 10/44 66',R:'06 00 50 61 62 53 03/33 66',S:'60 10 01 02 13 53 64 65 56 06',T:'00 60/30 36',U:'00 05 16 56 65 60',V:'00 36 60',W:'00 16 33 56 60',X:'00 66/60 06',Y:'00 33 60/33 36',Z:'00 60 06 66',
  '0':'10 50 61 65 56 16 05 01 10/05 61','1':'20 30 36/16 56','2':'00 50 61 62 06 66','3':'00 50 61 52 33/52 63 65 56 06','4':'50 03 63/50 56','5':'60 00 03 53 64 65 56 06','6':'60 10 01 05 16 56 65 64 53 03','7':'00 60 26','8':'10 50 61 52 13 01 10/13 04 05 16 56 65 64 53 13','9':'63 13 02 01 10 50 61 65 56 06',
  '+':'13 53/30 36','-':'13 53','*':'00 66/60 06/03 63','/':'06 60','.':'35 36','=':'12 52/14 54',',':'35 26',':':'31 32/35 36',';':'31 32/35 26','(':'40 21 25 46',')':'20 41 45 26','[':'40 20 26 46',']':'20 40 46 26','<':'50 13 56','>':'10 53 16','Ø':'10 50 61 65 56 16 05 01 10/06 60','°':'20 40 41 21 20','±':'12 52/30 34/06 66','%':'00 66/10 20 21 11 10/45 55 56 46 45','_':'06 66','!':'30 34/36 36','?':'00 50 61 62 33 34/36 36','&':'66 11 10 20 31 35 26 16 05 04 60','#':'20 16/50 46/02 62/04 64',
  // Nordic / German / French letters for engraving Danish text (TXTEXP).
- 'Æ':'06 30 60/30 36 66/33 53/14 34','Å':'06 32 66/15 55/20 40 41 21 20','Ä':'06 32 66/15 55/10 11/50 51','Ö':'12 52 63 65 56 16 05 03 12/10 11/50 51','Ü':'02 05 16 56 65 62/10 11/50 51','É':'62 02 06 66/04 44/30 41',"'":'30 32','"':'20 22/40 42','@':'53 33 34 54 51 10 01 05 16 56'
+ 'Æ':'06 30 60/30 36 66/33 53/14 34','Å':'06 32 66/15 55/20 40 41 21 20','Ä':'06 32 66/15 55/10 11/50 51','Ö':'12 52 63 65 56 16 05 03 12/10 11/50 51','Ü':'02 05 16 56 65 62/10 11/50 51','É':'62 02 06 66/04 44/30 41',"'":'30 32','"':'20 22/40 42','@':'53 33 34 54 51 10 01 05 16 56',
+ 'æ':'13 23 34 36/34 14 05 16 36/34 43 53 64 34/34 45 56 66',
+ 'ø':'13 53 64 65 56 16 05 04 13/06 63','å':'13 53 64 66/64 14 05 16 56 65/20 40 41 21 20',
+ '×':'12 54/52 14','²':'10 40 51 13 53','³':'10 50 31 52 43 13','µ':'03 06/04 15 35 44 43/44 45 55',
 };
-/** Characters of `text` that have no single-stroke glyph and would be drawn as a crossed box by TXTEXP. */
-export function missingStrokeGlyphs(text: string): string[] { return [...new Set([...text].filter((ch) => !/\s/.test(ch) && font[ch.toUpperCase()] === undefined))]; }
+
+function strokeGlyph(ch: string): string | undefined {
+  return font[ch] ?? font[ch.toUpperCase()];
+}
+
+/** Characters for which the engraving font has no single-stroke glyph. */
+export function missingStrokeGlyphs(text: string): string[] {
+  return [...new Set([...text.normalize('NFC')].filter((ch) => !/\s/u.test(ch) && !strokeGlyph(ch)))];
+}
+
 export function explodeTextToPolylines(entity: TextEntity | MTextEntity): PolylineEntity[] {
- const out:PolylineEntity[]=[], lines=entity.text.split('\n'), h=entity.height, advance=h*0.8, rot=entity.rotation, cs=Math.cos(rot), sn=Math.sin(rot);
- lines.forEach((line,row)=>{ const shift=entity.type==='text'?(entity.align==='center'?-line.length*advance/2:entity.align==='right'?-line.length*advance:0):0;
- [...line].forEach((ch,i)=>{if(ch===' ') return; const glyph=font[ch.toUpperCase()] ?? '00 60 66 06 00/00 66'; for(const stroke of glyph.split('/')) { const vertices=stroke.trim().split(/\s+/).map(pair=>{const x=shift+i*advance+Number(pair[0])*h/10, y=-row*h*(entity.type==='mtext'?entity.lineSpacing:1.2)+(6-Number(pair[1]))*h/6; return {x:entity.position.x+x*cs-y*sn,y:entity.position.y+x*sn+y*cs};}); out.push({id:createId(),type:'polyline',layer:entity.layer,color:entity.color,linetype:entity.linetype,lineweight:entity.lineweight,ltscale:entity.ltscale,vertices,closed:false}); } }); }); return out;
+  const text = entity.text.normalize('NFC');
+  if (missingStrokeGlyphs(text).length > 0) return [];
+  const out: PolylineEntity[] = [];
+  const { height, position, rotation } = entity;
+  const advance = height * 0.8;
+  const spacing = entity.type === 'mtext' ? entity.lineSpacing : 1.2;
+  const cs = Math.cos(rotation);
+  const sn = Math.sin(rotation);
+  text.split(/\r?\n/).forEach((line, row) => {
+    const chars = [...line];
+    const shift = entity.type === 'text' && entity.align !== 'left'
+      ? -chars.length * advance / (entity.align === 'center' ? 2 : 1)
+      : 0;
+    chars.forEach((ch, index) => {
+      const glyph = strokeGlyph(ch);
+      if (!glyph) return;
+      for (const stroke of glyph.split('/')) {
+        const vertices = stroke.split(' ').map((pair) => {
+          const x = shift + index * advance + Number(pair[0]) * height / 10;
+          const y = -row * height * spacing + (6 - Number(pair[1])) * height / 6;
+          return { x: position.x + x * cs - y * sn, y: position.y + x * sn + y * cs };
+        });
+        out.push({
+          id: createId(), type: 'polyline', layer: entity.layer, color: entity.color, linetype: entity.linetype,
+          lineweight: entity.lineweight, ltscale: entity.ltscale, vertices, closed: false,
+        });
+      }
+    });
+  });
+  return out;
 }
 export function burstBlockInsert(insert: InsertEntity, doc: CadDocument): CadEntity[] { const block=doc.blocks[insert.blockName]; if(!block) return []; return explodeEntity(insert,doc) ?? []; }
 export type TextCase = 'upper' | 'lower' | 'sentence' | 'title' | 'toggle';
