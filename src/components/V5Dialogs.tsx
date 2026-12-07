@@ -425,13 +425,16 @@ export const V5StudioDialog: React.FC<V5StudioDialogProps> = ({
   const handleUploadDataLinkFile = async (file: File) => {
     const seq = ++dlUploadSeq.current;
     const stale = () => seq !== dlUploadSeq.current;
-    // On a failed read the dialog goes back to the previous file name, so name and rows always belong together.
-    const prevName = dlSourceName;
-    setDlSourceName(file.name);
-    // The target table is matched on file name + worksheet once the file is read (see the effect above).
-    setDlTargetTableId('');
-    dlLastUploadOk.current = false;
+    // Nothing in the dialog changes until this file has been read and parsed: a failed or outdated read leaves
+    // file name, rows, worksheet and target table exactly as they were. Update is disabled while reading.
     setDlLoading(true);
+    const loaded = () => {
+      setDlSourceName(file.name);
+      // The target table is re-matched on file name + worksheet (see the effect above).
+      setDlTargetTableId('');
+      dlLastUploadOk.current = true;
+      setDlUploads((n) => n + 1);
+    };
     try {
       if (file.name.toLowerCase().endsWith('.xlsx')) {
         const buf = new Uint8Array(await file.arrayBuffer());
@@ -439,12 +442,10 @@ export const V5StudioDialog: React.FC<V5StudioDialogProps> = ({
         const probe = parseXlsxWorkbook(buf);
         const sheets = probe.sheetNames ?? (probe.sheetName ? [probe.sheetName] : []);
         if (sheets.length === 0) {
-          setDlSourceName(prevName);
           setStatusMsg(`Excel parse error in ${file.name}: ${probe.warnings.join(' ') || 'No readable worksheets found.'} Nothing was changed.`);
           return;
         }
-        dlLastUploadOk.current = true;
-        setDlUploads((n) => n + 1);
+        loaded();
         setDlBytes(buf);
         setDlSheetNames(sheets);
         setDlSheetName(probe.sheetName ?? sheets[0] ?? '');
@@ -456,17 +457,15 @@ export const V5StudioDialog: React.FC<V5StudioDialogProps> = ({
       } else {
         const txt = await file.text();
         if (stale()) return;
+        loaded();
         setDlBytes(null);
         setDlSheetNames([]);
         setDlSheetName('');
         setDlText(txt);
-        dlLastUploadOk.current = true;
-        setDlUploads((n) => n + 1);
         setStatusMsg(`Loaded delimited table ${file.name}.`);
       }
     } catch (err) {
       if (stale()) return;
-      setDlSourceName(prevName);
       setStatusMsg(`Failed to load ${file.name}: ${err instanceof Error ? err.message : String(err)} Nothing was changed.`);
     } finally {
       if (!stale()) setDlLoading(false);

@@ -542,3 +542,15 @@ describe('advanced_annotate_gdt council round 6 fixes', () => {
     expect(res2.logs?.[0]).toMatch(/Nothing converted/);
   });
 });
+
+describe('advanced_annotate_gdt council round 7 fixes', () => {
+  it('STROKEFONT leaves a mixed label with an undrawable character unchanged and names the character', () => {
+    const doc = createBlankDocument();
+    doc.entities.push({ ...base, id: 'mix', layer: '0', type: 'text', position: { x: 0, y: 0 }, text: 'PUMP ©', height: 5, rotation: 0, align: 'left' } as CadEntity);
+    const st = startCommand('STROKEFONT', doc, new Set(['mix'])).nextState!;
+    const res = handleCommandInput(st, 'COPY', doc, null, 1); // no copy: the original would be deleted
+    const res2 = handleCommandInput(res.nextState!, '', doc, null, 1);
+    expect(res2.docPatch).toBeUndefined();
+    expect(res2.logs?.[0]).toMatch(/"©"/);
+  });
+});

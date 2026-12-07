@@ -1323,7 +1323,7 @@ export function tryStartV3Command(
       };
     }
     case 'ARCTEXT': {
-      const arc = doc.entities.find((e) => selectedIds.has(e.id) && e.type === 'arc');
+      const arc = doc.entities.find((e) => selectedIds.has(e.id) && e.type === 'arc' && isEntityVisible(e, doc));
       if (!arc || arc.type !== 'arc') {
         return {
           nextState: {

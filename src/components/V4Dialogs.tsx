@@ -704,6 +704,7 @@ export const V4StudioDialog: React.FC<V4StudioDialogProps> = ({
                   {nestCandidates.openIds.length >= 2 && (
                     <button
                       type="button"
+                      data-commit=""
                       data-testid="nest-auto-join-btn"
                       className="mini-btn"
                       disabled={camBusy}
@@ -769,6 +770,7 @@ export const V4StudioDialog: React.FC<V4StudioDialogProps> = ({
                 <>
               <button
                 type="button"
+                data-commit=""
                 data-testid="nest-run-btn"
                 className="mini-btn accent"
                 disabled={camBusy}
@@ -923,6 +925,7 @@ export const V4StudioDialog: React.FC<V4StudioDialogProps> = ({
               </label>
               <button
                 type="button"
+                data-commit=""
                 className="mini-btn"
                 disabled={camBusy}
                 onClick={() => {
@@ -970,6 +973,7 @@ export const V4StudioDialog: React.FC<V4StudioDialogProps> = ({
             <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
               <button
                 type="button"
+                data-commit=""
                 className="mini-btn"
                 disabled={camBusy}
                 onClick={() => {
@@ -993,6 +997,7 @@ export const V4StudioDialog: React.FC<V4StudioDialogProps> = ({
               </button>
               <button
                 type="button"
+                data-commit=""
                 className="mini-btn"
                 disabled={camBusy}
                 onClick={() => {
@@ -1088,6 +1093,7 @@ export const V4StudioDialog: React.FC<V4StudioDialogProps> = ({
             <div style={{ display: 'flex', gap: 8 }}>
               <button
                 type="button"
+                data-commit=""
                 className="mini-btn"
                 disabled={camBusy}
                 onClick={() => {
@@ -1123,6 +1129,7 @@ export const V4StudioDialog: React.FC<V4StudioDialogProps> = ({
               </button>
               <button
                 type="button"
+                data-commit=""
                 className="mini-btn accent"
                 disabled={camBusy}
                 onClick={() => {
@@ -1264,6 +1271,7 @@ export const V4StudioDialog: React.FC<V4StudioDialogProps> = ({
                     </div>
                     <button
                       type="button"
+                      data-commit=""
                       className="mini-btn accent"
                       onClick={() => {
                         const states =

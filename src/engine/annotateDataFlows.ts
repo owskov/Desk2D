@@ -11,6 +11,7 @@ import {
   createLiveWorksheet,
   EntityType,
   explodeStrokeTextToPolylines,
+  missingStrokeGlyphs,
   Layer,
   resolveDimensionCollisions,
   StrokeFontFamily,
@@ -107,22 +108,27 @@ export function convertTextsToStrokes(
   textIds: readonly string[],
   family: StrokeFontFamily,
   keepCopy: boolean,
-): { doc: CadDocument; createdIds: string[]; convertedCount: number; skippedCount: number } {
+): { doc: CadDocument; createdIds: string[]; convertedCount: number; skippedCount: number; missingChars: string[] } {
   const idSet = new Set(textIds);
   const created: CadEntity[] = [];
   const kept: CadEntity[] = [];
   let skippedCount = 0;
+  let convertedCount = 0;
+  const missingChars = new Set<string>();
   for (const e of d.entities) {
     if (!idSet.has(e.id) || e.type !== 'text') continue;
     const resolved = evaluateFieldText(e.fieldExpr || e.text, d, e);
     const groupId = createId('stroke');
-    const strokes = explodeStrokeTextToPolylines(e, family, resolved);
+    const missing = missingStrokeGlyphs(resolved, family);
+    const strokes = missing.length > 0 ? [] : explodeStrokeTextToPolylines(e, family, resolved);
     if (strokes.length === 0) {
-      // No stroke glyphs for these characters (e.g. "©"): leave the text exactly as it is.
+      // A character the font cannot draw (e.g. "©" in "PUMP ©") would silently vanish: leave the text as it is.
+      missing.forEach((c) => missingChars.add(c));
       idSet.delete(e.id);
       skippedCount += 1;
       continue;
     }
+    convertedCount += 1;
     created.push(...strokes.map((p) => ({ ...p, groupId })));
     if (keepCopy) kept.push({ ...e, layer: STROKEFONT_SOURCE_LAYER });
   }
@@ -148,8 +154,9 @@ export function convertTextsToStrokes(
   return {
     doc: { ...d, layers, entities: [...entities, ...created] },
     createdIds: created.map((c) => c.id),
-    convertedCount: idSet.size,
+    convertedCount,
     skippedCount,
+    missingChars: [...missingChars],
   };
 }
 
@@ -161,9 +168,16 @@ export function handleStrokeFontInput(state: ActiveCommandState, rawInput: strin
   const up = rawInput.trim().toUpperCase();
   if (!up || up === 'CONVERT') {
     const preview = convertTextsToStrokes(doc, ids, family, keep);
-    const skipNote = preview.skippedCount > 0 ? ` ${preview.skippedCount} text(s) left unchanged — the ${FAMILY_LABEL[family]} font has no strokes for their characters.` : '';
+    const chars = preview.missingChars.length ? ` (${preview.missingChars.map((c) => `"${c}"`).join(' ')})` : '';
+    const skipNote =
+      preview.skippedCount > 0
+        ? ` ${preview.skippedCount} text(s) left unchanged — the ${FAMILY_LABEL[family]} font cannot draw some of their characters${chars}.`
+        : '';
     if (preview.convertedCount === 0) {
-      return { nextState: state, logs: [`STROKEFONT: Nothing converted — the ${FAMILY_LABEL[family]} font has no strokes for these characters. Pick another font or Esc.`] };
+      return {
+        nextState: state,
+        logs: [`STROKEFONT: Nothing converted — the ${FAMILY_LABEL[family]} font cannot draw some characters${chars}. Pick another font, edit the text, or Esc.`],
+      };
     }
     return {
       nextState: null,

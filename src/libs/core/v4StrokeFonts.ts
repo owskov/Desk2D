@@ -271,6 +271,17 @@ export function parseLffFont(lffText: string, name = 'custom_lff'): ParsedStroke
 /**
  * FR-023: Convert text into single-line engraving strokes (world coordinates) using any built-in or parsed LFF font.
  */
+/** Characters of `text` (other than whitespace) that the built-in stroke font cannot draw, without duplicates. */
+export function missingStrokeGlyphs(text: string, family: StrokeFontFamily): string[] {
+  const font = getBuiltInStrokeFont(family);
+  const missing = new Set<string>();
+  for (const ch of Array.from(text)) {
+    if (/\s/.test(ch)) continue;
+    if (!font.glyphs[ch] && !font.glyphs[ch.toUpperCase()]) missing.add(ch);
+  }
+  return [...missing];
+}
+
 export function layoutStrokeTextSegments(
   text: string,
   position: Point2D,

@@ -142,7 +142,8 @@ export const NumberInput = React.forwardRef<HTMLInputElement, NumberInputProps>(
           const inputType = (e.nativeEvent as InputEvent).inputType ?? '';
           const pasted = inputType === 'insertFromPaste' || inputType === 'insertFromDrop';
           // Deleting characters is always allowed, so a pasted "12 mm" can be fixed with Backspace.
-          const deleting = inputType.startsWith('delete') || e.target.value.length < draft.length;
+          // (Length check only where the browser gives no inputType; typing a letter over a selection stays rejected.)
+          const deleting = inputType.startsWith('delete') || (inputType === '' && e.target.value.length < draft.length);
           if (!NUMBERISH.test(e.target.value) && !pasted && !deleting) return;
           e.currentTarget.setCustomValidity('');
           setDraft(e.target.value);
