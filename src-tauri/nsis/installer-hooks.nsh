@@ -1,14 +1,16 @@
 ; Desk2D NSIS Installer Hooks (GPL-3.0-or-later)
 ; 1. Guards in-app /UPDATE upgrades against WiX MSI coexistence and active Windows Installer
 ;    sessions BEFORE PageReinstall runs.
-; 2. Prevents duplicate side-by-side /UPDATE installs into mismatched scopes, eliminates
-;    Restart Manager RmForceShutdown TOCTOU races, and restores desk2d.exe (even over a
-;    partial/0-byte extraction) in .onInstFailed if an upgrade aborts mid-install.
+; 2. Serializes /UPDATE via a cross-session directory lock, enforces anti-downgrade, extracts
+;    to desk2d.exe.new while desk2d.exe stays launchable, swaps via ReplaceFileW (handling
+;    error 1177 recovery), and rolls back under the lock in .onInstFailed on failure.
 ; 3. Registers Desk2D ProgIDs + Windows Default Apps Capabilities and interactively
 ;    asks the user whether to associate .DWG and .DXF drawing files with Desk2D.
 
 Var Desk2DPreupdateSwapped
 Var Desk2DUpdateLockHandle
+Var Desk2DPrevDisplayVersion
+Var Desk2DDisplayVersionUpdated
 
 ; Runs BEFORE MUI_PAGE_WELCOME and BEFORE Tauri's PageReinstall/PageLeaveReinstall.
 ; On normal installs (without /UPDATE), aborts immediately to skip this page with zero UI.
@@ -106,33 +108,60 @@ FunctionEnd
 
 Page custom Desk2DPreUpdateWixGuard
 
-; Safety net: if an in-app /UPDATE fails or aborts at any stage, delete any staged
-; desk2d.exe.new, atomically restore desk2d.exe.preupdate via ReplaceFileW if the swap
-; already occurred, and ONLY THEN release the cross-session directory lock handle.
+; Safety net: ONLY when THIS installer owns $Desk2DUpdateLockHandle, clean up staged
+; desk2d.exe.new, restore desk2d.exe.preupdate (both post-swap and partial-move error 1177),
+; restore DisplayVersion if it was pre-updated, and ONLY THEN release the lock handle.
 Function .onInstFailed
+  ; Never touch staging/backup files if this installer never acquired the directory lock
+  ; (e.g. second concurrent installer that hit lock_busy, or normal non-/UPDATE install).
+  IntCmp $Desk2DUpdateLockHandle 0 desk2d_oninstfailed_done
+  IntCmp $Desk2DUpdateLockHandle -1 desk2d_oninstfailed_done
+
   Delete "$INSTDIR\desk2d.exe.new"
-  StrCmp $Desk2DPreupdateSwapped "1" 0 desk2d_oninstfailed_release_lock
-  IfFileExists "$INSTDIR\desk2d.exe.preupdate" 0 desk2d_oninstfailed_release_lock
+
+  ; Case 1: Swap succeeded ($Desk2DPreupdateSwapped=="1") -> swap .preupdate back over desk2d.exe.
+  ; Case 2: ReplaceFileW hit error 1177 (desk2d.exe missing, .preupdate present) -> Rename back.
+  IfFileExists "$INSTDIR\desk2d.exe.preupdate" 0 desk2d_oninstfailed_restore_ver
+  StrCmp $Desk2DPreupdateSwapped "1" desk2d_oninstfailed_do_restore
+  IfFileExists "$INSTDIR\desk2d.exe" desk2d_oninstfailed_restore_ver desk2d_oninstfailed_do_restore
+
+desk2d_oninstfailed_do_restore:
   Push $0
   Push $1
   StrCpy $0 0
 desk2d_oninstfailed_retry:
-  ; REPLACEFILE_WRITE_THROUGH = 0x00000001
-  System::Call 'kernel32::ReplaceFileW(w "$INSTDIR\desk2d.exe", w "$INSTDIR\desk2d.exe.preupdate", p 0, i 1, p 0, p 0) i .r1'
+  IfFileExists "$INSTDIR\desk2d.exe" desk2d_oninstfailed_replace_back
+  ; desk2d.exe is absent (error 1177 partial-move recovery) -> Rename .preupdate directly.
+  ClearErrors
+  Rename "$INSTDIR\desk2d.exe.preupdate" "$INSTDIR\desk2d.exe"
+  IfErrors desk2d_oninstfailed_next desk2d_oninstfailed_restored
+
+desk2d_oninstfailed_replace_back:
+  ; REPLACEFILE_IGNORE_MERGE_ERRORS = 0x00000002
+  System::Call 'kernel32::ReplaceFileW(w "$INSTDIR\desk2d.exe", w "$INSTDIR\desk2d.exe.preupdate", p 0, i 2, p 0, p 0) i .r1'
   IntCmp $1 0 desk2d_oninstfailed_next desk2d_oninstfailed_restored desk2d_oninstfailed_restored
+
 desk2d_oninstfailed_next:
   IntOp $0 $0 + 1
   IntCmp $0 8 desk2d_oninstfailed_pop
   Sleep 250
   Goto desk2d_oninstfailed_retry
+
 desk2d_oninstfailed_restored:
   StrCpy $Desk2DPreupdateSwapped ""
 desk2d_oninstfailed_pop:
   Pop $1
   Pop $0
+
+desk2d_oninstfailed_restore_ver:
+  ; Restore prior DisplayVersion ONLY if we pre-updated it and desk2d.exe is back on the old build.
+  StrCmp $Desk2DDisplayVersionUpdated "1" 0 desk2d_oninstfailed_release_lock
+  StrCmp $Desk2DPreupdateSwapped "1" desk2d_oninstfailed_release_lock
+  StrCmp $Desk2DPrevDisplayVersion "" desk2d_oninstfailed_release_lock
+  WriteRegStr SHCTX "Software\Microsoft\Windows\CurrentVersion\Uninstall\Desk2D" "DisplayVersion" "$Desk2DPrevDisplayVersion"
+  StrCpy $Desk2DDisplayVersionUpdated ""
+
 desk2d_oninstfailed_release_lock:
-  IntCmp $Desk2DUpdateLockHandle 0 desk2d_oninstfailed_done
-  IntCmp $Desk2DUpdateLockHandle -1 desk2d_oninstfailed_done
   System::Call 'kernel32::CloseHandle(p $Desk2DUpdateLockHandle)'
   StrCpy $Desk2DUpdateLockHandle 0
 desk2d_oninstfailed_done:
@@ -141,19 +170,20 @@ FunctionEnd
 !macro NSIS_HOOK_PREINSTALL
   ; During in-app /UPDATE upgrades:
   ; 0. Acquire an exclusive cross-session directory lock file ($INSTDIR\.desk2d-update.lock,
-  ;    FILE_ATTRIBUTE_HIDDEN | FILE_FLAG_DELETE_ON_CLOSE) so concurrent /UPDATE installers in
-  ;    the same OR different Windows/RDS sessions cannot race over $INSTDIR.
+  ;    FILE_ATTRIBUTE_HIDDEN | FILE_FLAG_DELETE_ON_CLOSE; a power-loss leftover is reopened
+  ;    cleanly via CREATE_ALWAYS on the next update and deleted on close/uninstall).
   ;    The lock stays held until NSIS_HOOK_POSTINSTALL (commit) or .onInstFailed (rollback).
   ; 1. Under the lock, enforce SemVer anti-downgrade against SHCTX "${UNINSTKEY}\DisplayVersion"
   ;    so a delayed older /UPDATE installer can never overwrite a newer installed version.
-  ; 2. Verify an existing $INSTDIR\desk2d.exe is present (preventing duplicate side-by-side
-  ;    installs into an empty mismatched-scope directory) and poll up to 3s (12x250ms) to
-  ;    confirm no Desk2D instance in any session holds it locked.
-  ; 3. Leave the working $INSTDIR\desk2d.exe COMPLETELY UNTOUCHED on disk while installer.nsi
-  ;    extracts the full replacement to $INSTDIR\desk2d.exe.new, then Desk2DAtomicSwapMainBinary
-  ;    performs a single kernel ReplaceFileW swap (zero window without a launchable binary!).
+  ; 2. If a prior power loss or error 1177 left desk2d.exe missing beside desk2d.exe.preupdate,
+  ;    restore desk2d.exe first; otherwise require an existing desk2d.exe in $INSTDIR so
+  ;    /UPDATE never creates a duplicate install in a mismatched directory.
+  ; 3. Poll up to 3s (12x250ms) to confirm no Desk2D instance holds desk2d.exe locked, while
+  ;    leaving desk2d.exe untouched on disk during extraction of desk2d.exe.new.
   StrCpy $Desk2DPreupdateSwapped ""
   StrCpy $Desk2DUpdateLockHandle 0
+  StrCpy $Desk2DPrevDisplayVersion ""
+  StrCpy $Desk2DDisplayVersionUpdated ""
   StrCmp $UpdateMode 1 0 desk2d_preinstall_done
 
   Push $0
@@ -171,14 +201,21 @@ FunctionEnd
 
   ; Anti-downgrade guard under the serialized directory lock (independent of allowDowngrades).
   ReadRegStr $0 SHCTX "${UNINSTKEY}" "DisplayVersion"
+  StrCpy $Desk2DPrevDisplayVersion $0
   StrCmp $0 "" desk2d_preinstall_ver_ok
   nsis_tauri_utils::SemverCompare "${VERSION}" $0
   Pop $1
   IntCmp $1 -1 desk2d_preinstall_downgrade_abort
 desk2d_preinstall_ver_ok:
 
-  ; Require an existing Desk2D executable in $INSTDIR so /UPDATE never creates a duplicate install.
+  ; Self-heal if an earlier power loss or ReplaceFileW error 1177 left .preupdate without desk2d.exe.
   IfFileExists "$INSTDIR\desk2d.exe" desk2d_preinstall_has_exe
+  IfFileExists "$INSTDIR\desk2d.exe.preupdate" 0 desk2d_preinstall_missing_exe
+  ClearErrors
+  Rename "$INSTDIR\desk2d.exe.preupdate" "$INSTDIR\desk2d.exe"
+  IfErrors desk2d_preinstall_access_denied desk2d_preinstall_has_exe
+
+desk2d_preinstall_missing_exe:
   IfSilent desk2d_preinstall_abort_pop
   MessageBox MB_OK|MB_ICONEXCLAMATION \
     "No existing Desk2D installation was found in the target folder for this in-app update.$\r$\n$\r$\nDesk2D was not updated. Please download and run the installer directly."
@@ -248,25 +285,53 @@ desk2d_preinstall_done:
 !macroend
 
 !macro Desk2DAtomicSwapMainBinary
-  ; Atomically swap the fully extracted $INSTDIR\desk2d.exe.new over $INSTDIR\desk2d.exe
-  ; via ReplaceFileW (REPLACEFILE_WRITE_THROUGH = 1), saving the previous working binary to
-  ; $INSTDIR\desk2d.exe.preupdate. If any Desk2D instance started during extraction, both the
-  ; exclusive CreateFileW probe and ReplaceFileW fail cleanly while leaving desk2d.exe untouched!
+  ; Swap the fully extracted $INSTDIR\desk2d.exe.new over $INSTDIR\desk2d.exe via
+  ; ReplaceFileW (REPLACEFILE_IGNORE_MERGE_ERRORS = 2), saving the previous working binary
+  ; to $INSTDIR\desk2d.exe.preupdate.
+  ; 1. Poll exclusive CreateFileW on desk2d.exe first so we abort cleanly without killing
+  ;    any Desk2D window that opened during extraction.
+  ; 2. Pre-record DisplayVersion = ${VERSION} right before ReplaceFileW (restored on rollback
+  ;    in .onInstFailed) so a kill immediately after ReplaceFileW can never leave DisplayVersion
+  ;    behind the newer on-disk binary and allow a delayed older installer to downgrade it.
+  ; 3. If ReplaceFileW returns ERROR_UNABLE_TO_MOVE_REPLACEMENT_2 (1177) leaving desk2d.exe
+  ;    absent while .preupdate exists, immediately restore desk2d.exe via Rename before retry/abort.
   Push $0
   Push $1
   Push $2
   StrCpy $1 0
   StrCpy $2 0
 desk2d_swap_loop:
+  ; Recover immediately if a prior ReplaceFileW attempt left desk2d.exe missing (error 1177).
+  IfFileExists "$INSTDIR\desk2d.exe" desk2d_swap_probe
+  IfFileExists "$INSTDIR\desk2d.exe.preupdate" 0 desk2d_swap_abort
+  ClearErrors
+  Rename "$INSTDIR\desk2d.exe.preupdate" "$INSTDIR\desk2d.exe"
+  IfErrors desk2d_swap_retry
+
+desk2d_swap_probe:
   System::Call 'kernel32::CreateFileW(w "$INSTDIR\desk2d.exe", i 0x40000000, i 0, p 0, i 3, i 0, p 0) p .r0 ?e'
   Pop $2
   IntCmp $0 -1 desk2d_swap_retry
   IntCmp $0 0 desk2d_swap_retry
   System::Call 'kernel32::CloseHandle(p r0)'
 
-  System::Call 'kernel32::ReplaceFileW(w "$INSTDIR\desk2d.exe", w "$INSTDIR\desk2d.exe.new", w "$INSTDIR\desk2d.exe.preupdate", i 1, p 0, p 0) i .r0 ?e'
+  ; Advance DisplayVersion before swap so a hard kill right after swap still blocks downgrades
+  ; (retrying ${VERSION} remains allowed since SemverCompare returns 0; .onInstFailed restores on abort).
+  WriteRegStr SHCTX "${UNINSTKEY}" "DisplayVersion" "${VERSION}"
+  StrCpy $Desk2DDisplayVersionUpdated "1"
+
+  ; REPLACEFILE_IGNORE_MERGE_ERRORS = 0x00000002
+  System::Call 'kernel32::ReplaceFileW(w "$INSTDIR\desk2d.exe", w "$INSTDIR\desk2d.exe.new", w "$INSTDIR\desk2d.exe.preupdate", i 2, p 0, p 0) i .r0 ?e'
   Pop $2
-  IntCmp $0 0 desk2d_swap_retry desk2d_swap_ok desk2d_swap_ok
+  IntCmp $0 0 desk2d_swap_check_1177 desk2d_swap_ok desk2d_swap_ok
+
+desk2d_swap_check_1177:
+  ; If ReplaceFileW moved desk2d.exe to .preupdate and failed to move .new (error 1177),
+  ; restore desk2d.exe immediately so retries and abort never leave the folder without an exe.
+  IfFileExists "$INSTDIR\desk2d.exe" desk2d_swap_retry
+  IfFileExists "$INSTDIR\desk2d.exe.preupdate" 0 desk2d_swap_retry
+  ClearErrors
+  Rename "$INSTDIR\desk2d.exe.preupdate" "$INSTDIR\desk2d.exe"
 
 desk2d_swap_retry:
   IntOp $1 $1 + 1
@@ -312,6 +377,7 @@ desk2d_swap_done:
   IntCmp $0 0 desk2d_postinstall_keep_backup
   System::Call 'kernel32::CloseHandle(p r0)'
   StrCpy $Desk2DPreupdateSwapped ""
+  StrCpy $Desk2DDisplayVersionUpdated ""
   Delete "$INSTDIR\desk2d.exe.preupdate"
   Delete "$INSTDIR\desk2d.exe.new"
 desk2d_postinstall_keep_backup:

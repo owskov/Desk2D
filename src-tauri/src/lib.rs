@@ -412,6 +412,21 @@ enum WinTokenElevation {
 }
 
 #[cfg(any(windows, test))]
+fn has_forwarded_nsis_scope_override_arg<I, S>(args: I) -> bool
+where
+    I: IntoIterator<Item = S>,
+    S: AsRef<str>,
+{
+    for arg in args {
+        let lower = arg.as_ref().to_ascii_lowercase();
+        if lower.contains("/currentuser") || lower.contains("/allusers") || lower.contains("/d=") {
+            return true;
+        }
+    }
+    false
+}
+
+#[cfg(any(windows, test))]
 fn evaluate_nsis_scope_match(
     elevation: WinTokenElevation,
     hklm_has_current_user_flag: bool,
@@ -954,6 +969,17 @@ mod win_assoc {
     pub fn has_nsis_scope_mismatch() -> bool {
         const DESK2D_UNINST_KEY: &str = "Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\Desk2D";
         const DESK2D_MANU_KEY: &str = "Software\\desk2d\\Desk2D";
+
+        // Tauri's passive updater forwards process launch args after /ARGS, and NSIS MultiUser.nsh
+        // scans the entire $CMDLINE (including quoted paths) for /CurrentUser or /AllUsers (and NSIS
+        // honors /D=). Fail closed if any forwarded arg could override the verified scope/target.
+        let forwarded_args: Vec<String> = std::env::args_os()
+            .skip(1)
+            .map(|a| a.to_string_lossy().into_owned())
+            .collect();
+        if super::has_forwarded_nsis_scope_override_arg(&forwarded_args) {
+            return true;
+        }
 
         let exe_dir = match std::env::current_exe()
             .ok()
@@ -1983,19 +2009,17 @@ async fn install_desktop_update(
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
-    // Best-effort cleanup of any stale desk2d.exe.preupdate / desk2d.exe.new left behind if a
-    // previous successful /UPDATE could not transiently unlink its backup (e.g. AV lock),
-    // skipping whenever an active .desk2d-update.lock file is present in the install directory.
+    // Best-effort cleanup of any orphaned desk2d.exe.new staging file left by a killed
+    // /UPDATE installer (never touches desk2d.exe.preupdate, which ReplaceFileW overwrites
+    // cleanly on the next successful update, and skips whenever .desk2d-update.lock exists).
     #[cfg(windows)]
     if let Ok(exe_path) = std::env::current_exe() {
         if let Some(dir) = exe_path.parent() {
             let lock_file = dir.join(".desk2d-update.lock");
             if !lock_file.exists() {
-                for stale_name in ["desk2d.exe.preupdate", "desk2d.exe.new"] {
-                    let stale_path = dir.join(stale_name);
-                    if stale_path.is_file() {
-                        let _ = std::fs::remove_file(stale_path);
-                    }
+                let stale_staged = dir.join("desk2d.exe.new");
+                if stale_staged.is_file() {
+                    let _ = std::fs::remove_file(stale_staged);
                 }
             }
         }
@@ -2340,5 +2364,12 @@ mod tests {
             None,
             None,
         ));
+
+        // 11. Forwarded launch arguments containing /CurrentUser, /AllUsers, or /D= could override
+        // NSIS MultiUser.nsh scope even inside quoted file paths -> MUST be detected and blocked.
+        assert!(has_forwarded_nsis_scope_override_arg(["C:\\drawings\\/CurrentUser\\plan.dwg"]));
+        assert!(has_forwarded_nsis_scope_override_arg(["/AllUsers"]));
+        assert!(has_forwarded_nsis_scope_override_arg(["/D=C:\\Other"]));
+        assert!(!has_forwarded_nsis_scope_override_arg(["C:\\drawings\\house_plan.dwg"]));
     }
 }
