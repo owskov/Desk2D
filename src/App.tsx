@@ -132,6 +132,7 @@ import {
   writeLargeAutosaveIdb,
   writeShowPreviewFeatures,
   writeSuppressDefaultAppPrompt,
+  entityFillLoops,
 } from '@core/index';
 import { exportDocumentToDwgModern, parseDwg, summarizeDwgExportSimplifications, writeDwg } from '@dwg/index';
 import { decodeDxfBytes, parseDxf, parseDxfWithStats, summarizeDxfExportSimplifications, writeDxf } from '@dxf/index';
@@ -191,10 +192,17 @@ import {
   DRAFTING_TOGGLE_COMMANDS,
   handleCommandInput,
   handleCommandPoint,
+  handleCommandStroke,
   startCommand,
   syncCommandStateWithDoc,
 } from './engine/commandRunner';
-import { DIRECT_DIM_CONSTRAINT_NAMES, DIRECT_GEOM_CONSTRAINT_NAMES } from './engine/v3Commands';
+import {
+  applySuperHatchFill,
+  createSuperHatchFillState,
+  createSuperHatchItemPickState,
+  DIRECT_DIM_CONSTRAINT_NAMES,
+  DIRECT_GEOM_CONSTRAINT_NAMES,
+} from './engine/v3Commands';
 import type { InteractiveConstraintPickSpec } from '@parametric/index';
 import { Ribbon } from './components/Ribbon';
 import {
@@ -4202,6 +4210,16 @@ export const App: React.FC = () => {
     [activeCommand, doc, applyActionResult],
   );
 
+  // Freehand drag strokes (SKETCH): world points + world units per screen pixel.
+  const handleCanvasStroke = useCallback(
+    (strokePts: Point2D[], pixelSize: number) => {
+      if (!activeCommand) return;
+      const res = handleCommandStroke(activeCommand, strokePts, doc, pixelSize);
+      if (res) applyActionResult(res);
+    },
+    [activeCommand, doc, applyActionResult],
+  );
+
   const handleCancel = useCallback(() => {
     setCancelToken((n) => n + 1);
     clearCliHint();
@@ -6139,6 +6157,7 @@ export const App: React.FC = () => {
           onSelectChange={setSelectedIds}
           onCommandPoint={handleCanvasPoint}
           onPowerTrim={handlePowerTrim}
+          onCommandStroke={handleCanvasStroke}
           onCommandInput={handleCliSubmit}
           onFinishOrRepeat={() => handleCliSubmit('')}
           onCancelCommand={handleCancel}
@@ -6604,6 +6623,41 @@ export const App: React.FC = () => {
           appendLogs([`PLACEBLOCK: Click on canvas to place "${name}" (R90 to rotate +90°, Esc to finish).`]);
         }}
         onStartPlaceSymbol={handleStartPlaceSymbol}
+        onStartSuperHatchFill={(opts, pending) => {
+          setDialog(null);
+          setDialogTab(undefined);
+          const st = createSuperHatchFillState(doc, opts, pending);
+          setActiveCommand(st);
+          appendLogs([st.prompt]);
+        }}
+        onStartSuperHatchPickItem={() => {
+          setDialog(null);
+          setDialogTab(undefined);
+          const st = createSuperHatchItemPickState();
+          setActiveCommand(st);
+          appendLogs([st.prompt]);
+        }}
+        onSuperHatchFillSelected={(opts, pending, ids) => {
+          setDialog(null);
+          setDialogTab(undefined);
+          const patches: ((d: CadDocument) => CadDocument)[] = [];
+          const logs: string[] = [];
+          let work = doc;
+          for (const id of ids) {
+            const ent = work.entities.find((e) => e.id === id);
+            const loops = ent ? entityFillLoops(ent) : null;
+            if (!loops) continue;
+            const res = applySuperHatchFill(work, loops, opts, pending);
+            logs.push(...(res.logs ?? []));
+            if (res.docPatch) {
+              patches.push(res.docPatch);
+              work = res.docPatch(work);
+            }
+          }
+          if (patches.length > 0) commitDocChange((d) => patches.reduce((acc, patch) => patch(acc), d), true);
+          setSelectedIds(new Set());
+          appendLogs(logs);
+        }}
         onStartConstrainPick={(spec: InteractiveConstraintPickSpec, preselectedIds?: readonly string[]) => {
           if (doc.activeSpace !== 'model') {
             appendLogs(['CONSTRAINT: Switch to Model Space before applying 2D constraints.']);

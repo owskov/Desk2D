@@ -39,6 +39,7 @@ import {
   unitDir,
 } from '@geom/index';
 import {
+  matchLoopsToSources,
   aciToHex,
   alignEntities2Point,
   allocateUniqueTableHandle,
@@ -139,6 +140,8 @@ import {
   tryHandleV3CommandInput,
   tryHandleV3CommandPoint,
   tryStartV3Command,
+  handleV3CommandStroke,
+  v3SelectPrompt,
 } from './v3Commands';
 import {
   tryComputeV4Preview,
@@ -713,6 +716,9 @@ export function isObjectPickStep(state: ActiveCommandState | null): boolean {
     case 'CENTERLINE':
     case 'MATCHPROP':
     case 'BLEND':
+      return true;
+    case 'SUBTRACT':
+      return state.mode === 'PICK_BASE';
     case 'BREAKATPOINT':
     case 'DIMBREAK':
     case 'NCOPY':
@@ -803,7 +809,8 @@ export interface CommandActionResult {
     | 'attributes'
     | 'v4Studio'
     | 'v5Studio'
-    | 'nesting';
+    | 'nesting'
+    | 'superhatch';
   zoomAction?: 'extents' | 'all' | { window: [Point2D, Point2D] } | { factor: number };
   exportAction?:
     | 'new'
@@ -2332,7 +2339,9 @@ export function handleCommandPoint(
       nextState: {
         ...state,
         entityIds: nextIds,
-        prompt: `${state.name} (${nextIds.length} selected) Click more objects or press Enter to continue:`,
+        prompt:
+          v3SelectPrompt(state, nextIds.length, doc) ??
+          `${state.name} (${nextIds.length} selected) Click more objects or press Enter to continue:`,
       },
       selection: current,
     };
@@ -3181,21 +3190,8 @@ export function handleCommandPoint(
           logs: [`HATCH: No closed boundary found around click point.${leakHint}`],
         };
       }
-      // Match outer & island loops back to closed source entities while preserving exact loop index alignment!
-      const closedSources = doc.entities
-        .filter((e) => isEntityVisible(e, doc) && e.type !== 'hatch' && e.type !== 'gradient')
-        .map((e) => ({ id: e.id, loop: extractClosedLoop(e) }))
-        .filter((x): x is { id: string; loop: Point2D[] } => !!x.loop && x.loop.length >= 3);
-      const assocIds: (string | null)[] = loops.map((l) => {
-        const lArea = Math.abs(polygonArea(l));
-        const match = closedSources.find((src) => {
-          const sArea = Math.abs(polygonArea(src.loop));
-          if (Math.abs(sArea - lArea) > Math.max(1e-2, lArea * 0.02)) return false;
-          // Require all source vertices to lie closely on this detected loop (never confuse outer boundary with island!)
-          return src.loop.every((p) => l.some((q) => dist(p, q) < 0.25));
-        });
-        return match ? match.id : null;
-      });
+      // Match outer & island loops back to closed source entities (shared with GRADIENT / SUPERHATCH).
+      const assocIds: (string | null)[] = matchLoopsToSources(doc, loops);
       const hasAnyAssoc = assocIds.some((id) => id !== null);
       const customPatName = state.pendingText;
       const ent: CadEntity = {
@@ -6743,6 +6739,16 @@ function executeAlign(state: ActiveCommandState, doc: CadDocument, doScale: bool
 /**
  * Compute live ghost entities & rubber-band guide lines for the current mouse position!
  */
+/** Freehand stroke (mouse drag) for commands that draw by dragging (SKETCH). */
+export function handleCommandStroke(
+  state: ActiveCommandState,
+  strokePts: Point2D[],
+  doc: CadDocument,
+  pixelSize: number,
+): CommandActionResult | null {
+  return handleV3CommandStroke(state, strokePts, doc, pixelSize);
+}
+
 export function computeCommandPreview(
   state: ActiveCommandState | null,
   cursor: Point2D | null,

@@ -1,0 +1,407 @@
+import React, { useMemo, useState } from 'react';
+import {
+  BlockDefinition,
+  CadDocument,
+  computeSuperHatch,
+  DEFAULT_SUPERHATCH_OPTIONS,
+  entityFillLoops,
+  formatSuperHatchSummary,
+  getLastSuperHatchOptions,
+  getLastSuperHatchPendingDefs,
+  isEntityLocked,
+  makeSuperHatchItemBlock,
+  searchSymbolLibrary,
+  setLastSuperHatchOptions,
+  superHatchItemSize,
+  superHatchMaterialListTsv,
+  SuperHatchOptions,
+} from '@core/index';
+import { SymbolSvgPreview } from './SymbolPreview';
+import './SuperHatchDialog.css';
+
+type Source = 'drawing' | 'library' | 'selection';
+
+export interface SuperHatchDialogProps {
+  doc: CadDocument;
+  selectedIds: Set<string>;
+  /** `item:<blockName>` preselects a freshly made item. */
+  initialTab?: string;
+  onClose: () => void;
+  onCommitDoc: (patch: (d: CadDocument) => CadDocument, pushUndo?: boolean) => void;
+  onLog: (lines: string[]) => void;
+  onSelectIds: (ids: Set<string>) => void;
+  /** Continue on canvas: click inside areas to fill. */
+  onStartFill: (opts: SuperHatchOptions, pending: Record<string, BlockDefinition>) => void;
+  /** Continue on canvas: pick the geometry that becomes the item. */
+  onStartPickItem: () => void;
+  /** Fill the selected closed shapes now (no canvas step). */
+  onFillSelected: (opts: SuperHatchOptions, pending: Record<string, BlockDefinition>, ids: string[]) => void;
+}
+
+function fmt(n: number): string {
+  return Number.isInteger(n) ? String(n) : n.toFixed(2);
+}
+
+/**
+ * SuperHatch (SUPERHATCH): pick any item — a block in the drawing, a symbol from the library, or
+ * geometry on the canvas — then the pattern, spacing and edge rule, and see the material list.
+ */
+export const SuperHatchDialog: React.FC<SuperHatchDialogProps> = ({
+  doc,
+  selectedIds,
+  initialTab,
+  onClose,
+  onCommitDoc,
+  onLog,
+  onSelectIds,
+  onStartFill,
+  onStartPickItem,
+  onFillSelected,
+}) => {
+  const units = doc.settings.units;
+  const last = getLastSuperHatchOptions();
+  const lastPending = getLastSuperHatchPendingDefs();
+  const madeItem = initialTab?.startsWith('item:') ? initialTab.slice(5) : null;
+
+  const drawingBlocks = useMemo(
+    () => Object.values(doc.blocks).filter((b) => !b.name.startsWith('*') && b.entities.length > 0),
+    [doc.blocks],
+  );
+
+  // Closed shapes in the current selection → "Fill the N selected shapes" (noun-first).
+  const selectedAreas = useMemo(
+    () =>
+      doc.entities.filter(
+        (e) => selectedIds.has(e.id) && e.type !== 'insert' && !isEntityLocked(e, doc) && entityFillLoops(e) !== null,
+      ),
+    [doc, selectedIds],
+  );
+  const selectedOther = selectedIds.size - selectedAreas.length;
+
+  const [pending, setPending] = useState<Record<string, BlockDefinition>>(() => ({ ...lastPending }));
+  const allBlocks = useMemo(() => ({ ...pending, ...doc.blocks }), [pending, doc.blocks]);
+
+  const [items, setItems] = useState<string[]>(() => {
+    if (madeItem) return [madeItem];
+    const keep = (last?.items ?? []).filter((n) => doc.blocks[n] || lastPending[n]);
+    if (keep.length > 0) return keep;
+    return drawingBlocks[0] ? [drawingBlocks[0].name] : [];
+  });
+  const [source, setSource] = useState<Source>(() =>
+    madeItem || drawingBlocks.length > 0 ? 'drawing' : selectedOther > 0 ? 'selection' : 'library',
+  );
+  const [query, setQuery] = useState('');
+
+  const base = last ?? { ...DEFAULT_SUPERHATCH_OPTIONS, items: [] };
+  const [spacingMode, setSpacingMode] = useState(base.spacingMode);
+  const [spacingX, setSpacingX] = useState(base.spacingX);
+  const [spacingY, setSpacingY] = useState(base.spacingY);
+  const [linked, setLinked] = useState(base.spacingX === base.spacingY);
+  const [pattern, setPattern] = useState(base.pattern);
+  const [angleDeg, setAngleDeg] = useState(base.angleDeg);
+  const [edge, setEdge] = useState(base.edge);
+  const [align, setAlign] = useState(base.align);
+  const [mix, setMix] = useState(base.mix);
+  const [randomRotation, setRandomRotation] = useState(Boolean(base.randomRotation));
+  const [copied, setCopied] = useState(false);
+
+  const opts: SuperHatchOptions = {
+    items,
+    mix,
+    spacingMode,
+    spacingX: Math.max(0, spacingX || 0),
+    spacingY: Math.max(0, (linked ? spacingX : spacingY) || 0),
+    pattern,
+    angleDeg: angleDeg || 0,
+    edge,
+    align,
+    randomRotation: randomRotation && edge !== 'cut',
+    seed: base.seed ?? 1,
+  };
+  const usedPending = useMemo(() => {
+    const out: Record<string, BlockDefinition> = {};
+    for (const n of items) if (!doc.blocks[n] && pending[n]) out[n] = pending[n];
+    return out;
+  }, [items, pending, doc.blocks]);
+
+  const firstSize = items[0] && allBlocks[items[0]] ? superHatchItemSize(allBlocks[items[0]]) : null;
+
+  // Live material list for the selected shapes (the area the user will most likely fill).
+  const liveStats = useMemo(() => {
+    if (items.length === 0 || selectedAreas.length === 0) return null;
+    const loops = selectedAreas.flatMap((e) => entityFillLoops(e) ?? []);
+    const res = computeSuperHatch(doc, loops, opts, allBlocks);
+    return res;
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [doc, selectedAreas, allBlocks, JSON.stringify(opts)]);
+
+  const libraryResults = useMemo(
+    () => (source === 'library' ? searchSymbolLibrary(query).slice(0, 60) : []),
+    [source, query],
+  );
+  const filteredDrawing = useMemo(() => {
+    const q = query.trim().toLowerCase();
+    return q ? drawingBlocks.filter((b) => b.name.toLowerCase().includes(q) || (b.description ?? '').toLowerCase().includes(q)) : drawingBlocks;
+  }, [drawingBlocks, query]);
+
+  const choose = (name: string, def: BlockDefinition | null, additive: boolean) => {
+    if (def && !doc.blocks[name]) setPending((p) => ({ ...p, [name]: def }));
+    setItems((cur) => {
+      if (!additive) return [name];
+      return cur.includes(name) ? (cur.length > 1 ? cur.filter((n) => n !== name) : cur) : [...cur, name];
+    });
+  };
+
+  const remember = () => setLastSuperHatchOptions(opts, usedPending);
+
+  const useSelectionAsItem = () => {
+    const made = makeSuperHatchItemBlock(doc, selectedIds);
+    if (!made) return;
+    onCommitDoc((d) => ({ ...d, blocks: { ...d.blocks, [made.name]: made.def } }), true);
+    onSelectIds(new Set());
+    setItems([made.name]);
+    setSource('drawing');
+    onLog([
+      `SUPERHATCH: Made item "${made.name}" (${fmt(made.width)} × ${fmt(made.height)} ${units}) from ${made.count} selected object(s); the originals stay in place.`,
+    ]);
+  };
+
+  const card = (name: string, def: BlockDefinition, label: string, sub?: string) => {
+    const size = superHatchItemSize(def);
+    const active = items.includes(name);
+    return (
+      <button
+        type="button"
+        key={`${source}:${name}`}
+        className={`sh-card${active ? ' active' : ''}`}
+        aria-pressed={active}
+        title={`${label} — ${fmt(size.width)} × ${fmt(size.height)} ${units}. Click to use; Ctrl+click to mix with other items.`}
+        onClick={(e) => choose(name, source === 'library' ? def : null, e.ctrlKey || e.metaKey || e.shiftKey)}
+      >
+        <SymbolSvgPreview block={def} height={56} />
+        <span className="sh-card-name">{label}</span>
+        <span className="sh-card-size">
+          {fmt(size.width)} × {fmt(size.height)} {units}
+          {sub ? ` · ${sub}` : ''}
+        </span>
+      </button>
+    );
+  };
+
+  const spacingLabel = spacingMode === 'joint' ? 'Joint (gap between items)' : 'Centre-to-centre distance';
+  const canFill = items.length > 0;
+  const summary = liveStats && !liveStats.error ? formatSuperHatchSummary(liveStats.stats, units) : null;
+
+  return (
+    <>
+      <div className="modal-header">
+        <h3>SuperHatch — fill an area with items (SUPERHATCH)</h3>
+        <button type="button" onClick={onClose} aria-label="Close dialog" title="Close (Esc)">✕</button>
+      </div>
+      <div className="modal-body sh-body">
+        <section className="sh-items" aria-label="Item to fill with">
+          <div className="modal-tabs" role="tablist">
+            <button type="button" role="tab" aria-selected={source === 'drawing'} className={source === 'drawing' ? 'active' : ''} onClick={() => setSource('drawing')}>
+              Blocks in drawing ({drawingBlocks.length})
+            </button>
+            <button type="button" role="tab" aria-selected={source === 'library'} className={source === 'library' ? 'active' : ''} onClick={() => setSource('library')}>
+              Symbol library
+            </button>
+            <button type="button" role="tab" aria-selected={source === 'selection'} className={source === 'selection' ? 'active' : ''} onClick={() => setSource('selection')}>
+              Your own geometry
+            </button>
+          </div>
+          {source !== 'selection' && (
+            <input
+              type="search"
+              className="sh-search"
+              placeholder={source === 'library' ? 'Search symbols (e.g. plant, tree, chair)…' : 'Search blocks…'}
+              value={query}
+              aria-label="Search items"
+              onChange={(e) => setQuery(e.target.value)}
+            />
+          )}
+          {source === 'drawing' && (
+            <div className="sh-grid">
+              {filteredDrawing.map((b) => card(b.name, b, b.name))}
+              {drawingBlocks.length === 0 && (
+                <p className="prop-hint sh-empty">
+                  No blocks in this drawing yet. Use a symbol from the library, or draw the item yourself and pick it.
+                  <span className="sh-empty-actions">
+                    <button type="button" className="btn-secondary" onClick={() => setSource('library')}>Browse Symbol Library →</button>
+                    <button type="button" className="btn-secondary" onClick={() => { remember(); onStartPickItem(); }}>Pick Objects on Canvas →</button>
+                  </span>
+                </p>
+              )}
+            </div>
+          )}
+          {source === 'library' && (
+            <div className="sh-grid">
+              {libraryResults.map((s) => card(s.block.name, s.block, s.name, s.category))}
+              {libraryResults.length === 0 && <p className="prop-hint sh-empty">No symbols match “{query}”.</p>}
+            </div>
+          )}
+          {source === 'selection' && (
+            <div className="sh-own">
+              <p className="prop-hint">
+                Draw one item (a tile, a paving stone, a plant…) and use it as the fill item. A block is made automatically; your drawing is not changed.
+              </p>
+              {selectedIds.size > 0 && (
+                <button type="button" className="btn-primary" onClick={useSelectionAsItem}>
+                  Use the {selectedIds.size} selected object{selectedIds.size === 1 ? '' : 's'} as the item
+                </button>
+              )}
+              <button type="button" className="btn-secondary" onClick={() => { remember(); onStartPickItem(); }}>
+                Pick Objects on Canvas →
+              </button>
+            </div>
+          )}
+          <p className="prop-hint sh-tip">Tip: Ctrl+click several items to mix them (e.g. two plant types or two tile colours).</p>
+        </section>
+
+        <section className="sh-layout" aria-label="Pattern and spacing">
+          <div className="sh-chosen" aria-live="polite">
+            <strong>Item{items.length > 1 ? 's' : ''}:</strong>{' '}
+            {items.length === 0 ? <em>choose one on the left</em> : items.join(' + ')}
+            {firstSize && (
+              <span className="sh-size">
+                {' '}
+                ({fmt(firstSize.width)} × {fmt(firstSize.height)} {units})
+              </span>
+            )}
+          </div>
+
+          <fieldset className="sh-fieldset">
+            <legend>Spacing ({units})</legend>
+            <div className="sh-radio-row">
+              <label><input type="radio" name="sh-spacing" checked={spacingMode === 'joint'} onChange={() => setSpacingMode('joint')} /> Joint (gap)</label>
+              <label><input type="radio" name="sh-spacing" checked={spacingMode === 'center'} onChange={() => setSpacingMode('center')} /> Centre-to-centre</label>
+            </div>
+            <div className="grid-2">
+              <label>
+                {spacingLabel} {linked ? '' : 'along rows'} ({units})
+                <input type="number" min={0} step="any" value={spacingX} onChange={(e) => setSpacingX(Number(e.target.value))} />
+              </label>
+              {!linked && (
+                <label>
+                  Across rows ({units})
+                  <input type="number" min={0} step="any" value={spacingY} onChange={(e) => setSpacingY(Number(e.target.value))} />
+                </label>
+              )}
+            </div>
+            <label className="sh-check">
+              <input type="checkbox" checked={linked} onChange={(e) => setLinked(e.target.checked)} /> Same both ways
+            </label>
+            {firstSize && (
+              <p className="prop-hint">
+                {spacingMode === 'joint'
+                  ? `Item ${fmt(firstSize.width)} + joint ${fmt(opts.spacingX)} = ${fmt(firstSize.width + opts.spacingX)} ${units} centre-to-centre.`
+                  : opts.spacingX < firstSize.width
+                    ? `Warning: ${fmt(opts.spacingX)} ${units} is less than the item width (${fmt(firstSize.width)}), so items overlap.`
+                    : `Gap between items: ${fmt(opts.spacingX - firstSize.width)} ${units}.`}
+              </p>
+            )}
+          </fieldset>
+
+          <div className="grid-2">
+            <label>
+              Pattern
+              <select value={pattern} onChange={(e) => setPattern(e.target.value as SuperHatchOptions['pattern'])}>
+                <option value="grid">Grid (stack bond)</option>
+                <option value="running">Running bond (½ offset)</option>
+                <option value="third">⅓ offset bond</option>
+              </select>
+            </label>
+            <label>
+              Rotation (°)
+              <input type="number" step={15} value={angleDeg} onChange={(e) => setAngleDeg(Number(e.target.value))} />
+            </label>
+            <label>
+              At the edge
+              <select value={edge} onChange={(e) => setEdge(e.target.value as SuperHatchOptions['edge'])}>
+                <option value="cut">Cut items to the edge (tiles, paving)</option>
+                <option value="whole">Only whole items</option>
+                <option value="center">Every item whose centre is inside (plants)</option>
+              </select>
+            </label>
+            <label>
+              Start from
+              <select value={align} onChange={(e) => setAlign(e.target.value as SuperHatchOptions['align'])}>
+                <option value="corner">Lower-left corner of the area</option>
+                <option value="center">Centre of the area</option>
+              </select>
+            </label>
+            {items.length > 1 && (
+              <label>
+                Mix
+                <select value={mix} onChange={(e) => setMix(e.target.value as SuperHatchOptions['mix'])}>
+                  <option value="alternate">Alternate</option>
+                  <option value="random">Random</option>
+                </select>
+              </label>
+            )}
+            {edge !== 'cut' && (
+              <label className="sh-check">
+                <input type="checkbox" checked={randomRotation} onChange={(e) => setRandomRotation(e.target.checked)} /> Random rotation (natural look)
+              </label>
+            )}
+          </div>
+
+          {selectedAreas.length > 0 && (
+            <div className="sh-result" aria-live="polite">
+              <strong>Result for the {selectedAreas.length} selected shape{selectedAreas.length === 1 ? '' : 's'}:</strong>{' '}
+              {liveStats?.error ? <span className="sh-error">{liveStats.error}</span> : summary ?? '—'}
+              {liveStats && !liveStats.error && (
+                <button
+                  type="button"
+                  className="btn-secondary sh-copy"
+                  onClick={() => {
+                    void navigator.clipboard?.writeText(superHatchMaterialListTsv(liveStats.stats, units)).then(
+                      () => setCopied(true),
+                      () => setCopied(false),
+                    );
+                  }}
+                >
+                  {copied ? 'Copied ✓' : 'Copy material list'}
+                </button>
+              )}
+            </div>
+          )}
+        </section>
+      </div>
+      <div className="modal-footer">
+        <button type="button" className="btn-secondary" onClick={onClose}>Cancel</button>
+        {!canFill && (
+          <button type="button" className="btn-secondary" onClick={() => { remember(); onStartPickItem(); }}>
+            Pick Objects on Canvas →
+          </button>
+        )}
+        {selectedAreas.length > 0 && (
+          <button
+            type="button"
+            className="btn-primary"
+            disabled={!canFill}
+            onClick={() => {
+              remember();
+              onFillSelected(opts, usedPending, selectedAreas.map((e) => e.id));
+            }}
+          >
+            Fill {selectedAreas.length} selected shape{selectedAreas.length === 1 ? '' : 's'}
+          </button>
+        )}
+        <button
+          type="button"
+          className={selectedAreas.length > 0 ? 'btn-secondary' : 'btn-primary'}
+          disabled={!canFill}
+          title={canFill ? 'Close this dialog and click inside areas on the drawing' : 'Choose an item first'}
+          onClick={() => {
+            remember();
+            onStartFill(opts, usedPending);
+          }}
+        >
+          Click Areas on Canvas →
+        </button>
+      </div>
+    </>
+  );
+};

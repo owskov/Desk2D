@@ -247,7 +247,8 @@ describe('commandHints — formatting & alias truthfulness', () => {
     expect(isCommandStartRejected(startCommand('DIMBASELINE', emptyDoc, emptySel))).toBe(true);
     expect(isCommandStartRejected(startCommand('QDIM', emptyDoc, emptySel))).toBe(true);
     expect(isCommandStartRejected(startCommand('LIST', emptyDoc, emptySel))).toBe(true);
-    expect(isCommandStartRejected(startCommand('REGION', emptyDoc, emptySel))).toBe(true);
+    // AGENTS.md §7.1: REGION/booleans now ask for a selection instead of stopping (verb-first).
+    expect(isCommandStartRejected(startCommand('REGION', emptyDoc, emptySel))).toBe(false);
 
     // Explicit rejected: true escape hatch
     expect(isCommandStartRejected({ nextState: null, executed: true, rejected: true })).toBe(true);

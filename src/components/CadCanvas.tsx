@@ -110,6 +110,8 @@ interface CadCanvasProps {
   onSelectChange: (ids: Set<string>) => void;
   onCommandPoint: (worldPt: Point2D, pickTol: number, pointMeta?: CommandPointMeta) => void;
   onPowerTrim?: (strokePts: Point2D[], extendMode: boolean) => void;
+  /** Freehand drag stroke for SKETCH (world points, world units per screen pixel). */
+  onCommandStroke?: (strokePts: Point2D[], pixelSize: number) => void;
   onCommandInput?: (input: string, inputMeta?: CommandPointMeta) => void;
   onFinishOrRepeat: () => void;
   onCancelCommand: () => void;
@@ -159,6 +161,7 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
   onSelectChange,
   onCommandPoint,
   onPowerTrim,
+  onCommandStroke,
   onCommandInput,
   onFinishOrRepeat,
   onCancelCommand,
@@ -218,8 +221,10 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
     extendMode: boolean;
     moved: boolean;
     paneId: number;
+    /** 'sketch' = SKETCH freehand stroke (same drag plumbing as PowerTrim). */
+    kind?: 'trim' | 'sketch';
   } | null>(null);
-  const [powerTrimTrail, setPowerTrimTrail] = useState<{ screenPts: Point2D[]; extendMode: boolean } | null>(null);
+  const [powerTrimTrail, setPowerTrimTrail] = useState<{ screenPts: Point2D[]; extendMode: boolean; sketch?: boolean } | null>(null);
   const cameraRef = useRef<CameraState>(doc.camera);
   cameraRef.current = doc.camera;
   const onCameraChangeRef = useRef(onCameraChange);
@@ -1154,10 +1159,11 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
       if (!st.moved && Math.hypot(sp.x - st.startScreen.x, sp.y - st.startScreen.y) >= 6) {
         st.moved = true;
       }
-      if (st.moved && Math.hypot(sp.x - lastSp.x, sp.y - lastSp.y) >= 3) {
+      const sampleStep = st.kind === 'sketch' ? 1.5 : 3;
+      if (st.moved && Math.hypot(sp.x - lastSp.x, sp.y - lastSp.y) >= sampleStep) {
         st.pts.push(lockedWp);
         st.screenPts.push(sp);
-        setPowerTrimTrail({ screenPts: [...st.screenPts], extendMode: st.extendMode });
+        setPowerTrimTrail({ screenPts: [...st.screenPts], extendMode: st.extendMode, sketch: st.kind === 'sketch' });
       }
       onCursorMove(lockedWp);
       return;
@@ -1394,6 +1400,20 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
 
     // Active command click
     if (activeCommand) {
+      // SKETCH: hold the left button and drag to draw freehand; a plain click still adds a point.
+      if (activeCommand.name === 'SKETCH' && !activeCommand.mode && onCommandStroke) {
+        powerTrimRef.current = {
+          pts: [wp],
+          screenPts: [sp],
+          startScreen: sp,
+          pickTol,
+          extendMode: false,
+          moved: false,
+          paneId: clickedPane.index,
+          kind: 'sketch',
+        };
+        return;
+      }
       // GAP-03: In TRIM (outside FENCE mode), arm PowerTrim drag so click trims single segment & drag trims continuously!
       if (activeCommand.name === 'TRIM' && activeCommand.mode !== 'FENCE' && onPowerTrim) {
         powerTrimRef.current = {
@@ -1555,7 +1575,10 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
       const allPanes = computeTiledViewportRects(doc.tiledVports, size.width, size.height, doc);
       const pane = allPanes.find((p) => p.index === st.paneId) ?? getActivePane();
       const wp = paneScreenToWorld(sp, pane);
-      if (st.moved && onPowerTrim) {
+      if (st.kind === 'sketch') {
+        if (st.moved && onCommandStroke) onCommandStroke([...st.pts, wp], st.pickTol / 10);
+        else onCommandPoint(st.pts[0], st.pickTol);
+      } else if (st.moved && onPowerTrim) {
         onPowerTrim([...st.pts, wp], st.extendMode || e.shiftKey);
       } else {
         onCommandPoint(st.pts[0], st.pickTol);
@@ -2030,9 +2053,9 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
           <polyline
             points={powerTrimTrail.screenPts.map((p) => `${p.x.toFixed(1)},${p.y.toFixed(1)}`).join(' ')}
             fill="none"
-            stroke={powerTrimTrail.extendMode ? '#22c55e' : '#ef4444'}
+            stroke={powerTrimTrail.sketch ? '#38bdf8' : powerTrimTrail.extendMode ? '#22c55e' : '#ef4444'}
             strokeWidth={2.2}
-            strokeDasharray="6 3"
+            strokeDasharray={powerTrimTrail.sketch ? undefined : '6 3'}
             strokeLinecap="round"
             strokeLinejoin="round"
           />

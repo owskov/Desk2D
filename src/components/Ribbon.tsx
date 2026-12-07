@@ -486,8 +486,21 @@ export const Ribbon: React.FC<RibbonProps> = React.memo((props) => {
                   <ToolBtn cmd="BOUNDARY" label="Bound" icon="RECTANG" />
                   <ToolBtn cmd="WIPEOUT" label="Wipeout" icon="RECTANG" />
                 </div>
+                {feat('regions_boolean_curves') && (
+                  <>
+                    <div className="ribbon-col">
+                      <ToolBtn cmd="SKETCH" label="Freehand" icon="SPLINE" title="Freehand sketch: hold the mouse button and drag; the stroke is smoothed into a polyline (SKETCH)" />
+                      <ToolBtn cmd="SPLINECV" label="CV Spline" icon="SPLINE" title="Control-point spline: the curve is pulled towards the points but does not pass through them — unlike Spline, which passes through every point (SPLINECV)" />
+                      <ToolBtn cmd="ELLIPSEARC" label="Ellip Arc" icon="ELLIPSE" title="Elliptical arc: part of an ellipse — centre, axes, then start and end (ELLIPSEARC)" />
+                    </div>
+                    <div className="ribbon-col">
+                      <ToolBtn cmd="BLEND" label="Blend" icon="SPLINE" title="Blend: smooth curve that joins the ends of two open curves without a kink (BLEND)" />
+                      <ToolBtn cmd="HELIX" label="Spiral" icon="ARC" title="Flat 2D spiral: centre, inner and outer radius; choose turns and direction (HELIX / SPIRAL)" />
+                    </div>
+                  </>
+                )}
               </div>
-              <div className="ribbon-group-title">Draw</div>
+              <div className="ribbon-group-title">{feat('regions_boolean_curves') ? 'Draw & Curves' : 'Draw'}</div>
             </div>
 
             <div className="ribbon-group">
@@ -640,23 +653,23 @@ export const Ribbon: React.FC<RibbonProps> = React.memo((props) => {
                 <ToolBtn cmd="HATCH" label="Hatch" large />
                 {feat('regions_boolean_curves') && (
                   <>
-                    <ToolBtn cmd="GRADIENT" label="Gradient" icon="HATCH" large />
-                    <ToolBtn cmd="REGION" label="Region" icon="RECTANG" large />
+                    <ToolBtn cmd="GRADIENT" label="Gradient" icon="HATCH" large title="Gradient fill: click inside an area; same area detection and settings dialog as Hatch (GRADIENT)" />
+                    <ToolBtn cmd="SUPERHATCH" label="SuperHatch" icon="HATCH" large title="SuperHatch: fill an area with items — tiles, paving, plants or your own geometry — and get a count (SUPERHATCH)" />
+                    <ToolBtn cmd="REGION" label="Region" icon="RECTANG" large title="Region: turn closed shapes into filled areas you can combine and measure (REGION)" />
                     <div className="ribbon-col">
-                      <ToolBtn cmd="UNION" label="Union" icon="JOIN" />
-                      <ToolBtn cmd="SUBTRACT" label="Subtract" icon="TRIM" />
-                      <ToolBtn cmd="INTERSECT" label="Intersect" icon="FILLET" />
+                      <ToolBtn cmd="UNION" label="Union" icon="JOIN" title="Union: combine closed shapes into one region (UNION)" />
+                      <ToolBtn cmd="SUBTRACT" label="Subtract" icon="TRIM" title="Subtract: pick the shape to cut FROM first, then the hole(s) (SUBTRACT)" />
+                      <ToolBtn cmd="INTERSECT" label="Intersect" icon="FILLET" title="Intersect: keep only the overlap of closed shapes (INTERSECT)" />
                     </div>
                   </>
                 )}
                 <div className="ribbon-col">
                   <ToolBtn cmd="BOUNDARY" label="Boundary" icon="RECTANG" />
-                  {feat('regions_boolean_curves') && <ToolBtn cmd="HELIX" label="2D Helix" icon="ARC" />}
                   <ToolBtn cmd="REVCLOUD" label="RevCloud" />
                 </div>
               </div>
               <div className="ribbon-group-title">
-                {feat('regions_boolean_curves') ? 'Fills, Regions & Curves' : 'Fills & Boundaries'}
+                {feat('regions_boolean_curves') ? 'Fills & Regions' : 'Fills & Boundaries'}
               </div>
             </div>
             <div className="ribbon-group">
@@ -983,16 +996,9 @@ export const Ribbon: React.FC<RibbonProps> = React.memo((props) => {
                 <div className="ribbon-group-title">Automation, Compare & Data</div>
               </div>
             )}
-            {(feat('regions_boolean_curves') || feat('power_edit_tools')) && (
+            {feat('power_edit_tools') && (
               <div className="ribbon-group">
                 <div className="ribbon-group-body">
-                  {feat('regions_boolean_curves') && (
-                    <>
-                      <ToolBtn cmd="BLEND" label="Blend" icon="SPLINE" large />
-                      <ToolBtn cmd="SPLINECV" label="CV Spline" icon="SPLINE" large />
-                      <ToolBtn cmd="ELLIPSEARC" label="Ellip Arc" icon="ELLIPSE" large />
-                    </>
-                  )}
                   {feat('power_edit_tools') && (
                     <>
                       <div className="ribbon-col">
@@ -1011,7 +1017,7 @@ export const Ribbon: React.FC<RibbonProps> = React.memo((props) => {
                 <div className="ribbon-group-title">Advanced Edit & Select</div>
               </div>
             )}
-            {(feat('power_edit_tools') || feat('regions_boolean_curves') || feat('automation_scripting')) && (
+            {(feat('power_edit_tools') || feat('automation_scripting')) && (
               <div className="ribbon-group">
                 <div className="ribbon-group-body">
                   {feat('power_edit_tools') && (
@@ -1021,16 +1027,11 @@ export const Ribbon: React.FC<RibbonProps> = React.memo((props) => {
                       <ToolBtn cmd="TCASE" label="TextCase" icon="TEXT" />
                     </div>
                   )}
-                  {(feat('regions_boolean_curves') || feat('power_edit_tools')) && (
+                  {feat('power_edit_tools') && (
                     <div className="ribbon-col">
-                      {feat('regions_boolean_curves') && <ToolBtn cmd="SUPERHATCH" label="SuperHatch" icon="HATCH" />}
-                      {feat('power_edit_tools') && (
-                        <>
-                          <ToolBtn cmd="FLATTEN" label="Flatten" icon="MOVE" />
-                          <ToolBtn cmd="NCOPY" label="NCopy" icon="COPY" />
-                          <ToolBtn cmd="ISOPROJECT" label="IsoProj" icon="GRID" />
-                        </>
-                      )}
+                      <ToolBtn cmd="FLATTEN" label="Flatten" icon="MOVE" />
+                      <ToolBtn cmd="NCOPY" label="NCopy" icon="COPY" />
+                      <ToolBtn cmd="ISOPROJECT" label="IsoProj" icon="GRID" />
                     </div>
                   )}
                   {feat('automation_scripting') && (

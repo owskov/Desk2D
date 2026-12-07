@@ -28,6 +28,7 @@ import {
   HELP_VIDEO_CHANNEL_URL,
   HelpArticleCategory,
   isCommandVisibleInUi,
+  isFeatureEnabled,
   isFeatureGraduated,
   LayoutConfig,
   NamedView,
@@ -45,6 +46,8 @@ import { computeTiledPdfGrid } from '@export/index';
 import { V3DialogName, V3Dialogs } from './V3Dialogs';
 import type { StandardPartKind } from '@niche/index';
 import { FeedbackDialog } from './FeedbackDialog';
+import { SuperHatchDialog } from './SuperHatchDialog';
+import type { SuperHatchOptions } from '@core/index';
 
 export interface BlockCreateDraft {
   name: string;
@@ -78,6 +81,7 @@ export type ActiveDialog =
   | 'calc'
   | 'help'
   | 'feedback'
+  | 'superhatch'
   | V3DialogName;
 
 const V3_DIALOG_SET = new Set<string>([
@@ -146,6 +150,10 @@ interface DialogsProps {
   onDeleteView: (id: string) => void;
   onCommitDoc: (patch: (d: CadDocument) => CadDocument, pushUndo?: boolean) => void;
   onLog: (lines: string[]) => void;
+  /** SUPERHATCH dialog → canvas steps (fill areas / pick item geometry) and direct fill of selected shapes. */
+  onStartSuperHatchFill?: (opts: SuperHatchOptions, pending: Record<string, BlockDefinition>) => void;
+  onStartSuperHatchPickItem?: () => void;
+  onSuperHatchFillSelected?: (opts: SuperHatchOptions, pending: Record<string, BlockDefinition>, ids: string[]) => void;
   onAttachXrefFile: () => void;
   onReloadXrefFile: (xrefId: string) => void;
   lispEnv?: Map<string, unknown>;
@@ -238,7 +246,7 @@ export const Dialogs: React.FC<DialogsProps> = (props) => {
     <div className="modal-backdrop" onMouseDown={onClose}>
       <div
         ref={cardRef}
-        className={`modal-card${dialog === 'help' ? ' modal-help' : ''}${dialog === 'feedback' ? ' modal-feedback' : ''}${dialog === 'palettes' ? ' modal-palettes' : ''}`}
+        className={`modal-card${dialog === 'help' ? ' modal-help' : ''}${dialog === 'feedback' ? ' modal-feedback' : ''}${dialog === 'palettes' ? ' modal-palettes' : ''}${dialog === 'superhatch' ? ' modal-superhatch' : ''}`}
         role="dialog"
         aria-modal="true"
         tabIndex={-1}
@@ -302,8 +310,24 @@ export const Dialogs: React.FC<DialogsProps> = (props) => {
         {dialog === 'hatch' && (
           <HatchModal
             settings={doc.settings}
+            initialTab={props.dialogTab === 'gradient' ? 'gradient' : 'pattern'}
+            showGradient={isFeatureEnabled('regions_boolean_curves', props.showPreviewFeatures)}
             onClose={onClose}
             onSave={props.onUpdateSettings}
+          />
+        )}
+        {dialog === 'superhatch' && (
+          <SuperHatchDialog
+            doc={doc}
+            selectedIds={selectedIds}
+            initialTab={props.dialogTab}
+            onClose={onClose}
+            onCommitDoc={props.onCommitDoc}
+            onLog={props.onLog}
+            onSelectIds={props.onSelectIds}
+            onStartFill={(opts, pending) => props.onStartSuperHatchFill?.(opts, pending)}
+            onStartPickItem={() => props.onStartSuperHatchPickItem?.()}
+            onFillSelected={(opts, pending, ids) => props.onSuperHatchFillSelected?.(opts, pending, ids)}
           />
         )}
         {dialog === 'units' && (
@@ -926,48 +950,112 @@ const BlockInsertModal: React.FC<{
 
 const HatchModal: React.FC<{
   settings: DrawingSettings;
+  initialTab?: 'pattern' | 'gradient';
+  showGradient?: boolean;
   onClose: () => void;
   onSave: (p: Partial<DrawingSettings>) => void;
-}> = ({ settings, onClose, onSave }) => {
+}> = ({ settings, initialTab = 'pattern', showGradient = false, onClose, onSave }) => {
+  const [tab, setTab] = useState<'pattern' | 'gradient'>(showGradient ? initialTab : 'pattern');
   const [pattern, setPattern] = useState<HatchPatternName>(settings.hatchPattern);
   const [scale, setScale] = useState(settings.hatchScale);
   const [angle, setAngle] = useState(settings.hatchAngle);
+  const [gStyle, setGStyle] = useState(settings.gradientStyle ?? 'linear');
+  const [gColor1, setGColor1] = useState(settings.gradientColor1 ?? '#0ea5e9');
+  const [gColor2, setGColor2] = useState(settings.gradientColor2 ?? '#1e3a8a');
+  const [gAngle, setGAngle] = useState(settings.gradientAngle ?? 45);
+  const [gOpacity, setGOpacity] = useState(Math.round((settings.gradientOpacity ?? 0.65) * 100));
 
   return (
     <>
       <div className="modal-header">
-        <h3>Hatch Pattern Settings (HATCH)</h3>
+        <h3>{showGradient ? 'Hatch & Gradient Settings (HATCH / GRADIENT)' : 'Hatch Pattern Settings (HATCH)'}</h3>
         <button type="button" onClick={onClose} aria-label="Close dialog" title="Close (Esc)">✕</button>
       </div>
-      <div className="modal-body">
-        <div className="hatch-grid">
-          {HATCH_PATTERNS.map((pat) => (
-            <button
-              key={pat}
-              type="button"
-              className={`hatch-tile ${pattern === pat ? 'active' : ''}`}
-              onClick={() => setPattern(pat)}
-            >
-              {pat}
-            </button>
-          ))}
+      {showGradient && (
+        <div className="modal-tabs" role="tablist">
+          <button type="button" role="tab" aria-selected={tab === 'pattern'} className={tab === 'pattern' ? 'active' : ''} onClick={() => setTab('pattern')}>
+            Pattern (HATCH)
+          </button>
+          <button type="button" role="tab" aria-selected={tab === 'gradient'} className={tab === 'gradient' ? 'active' : ''} onClick={() => setTab('gradient')}>
+            Gradient (GRADIENT)
+          </button>
         </div>
-        <div className="grid-2" style={{ marginTop: 12 }}>
-          <label>Pattern Scale<input type="number" step="any" min={0.001} value={scale} onChange={(e) => setScale(Number(e.target.value))} /></label>
-          <label>Pattern Angle (°)<input type="number" step={15} value={angle} onChange={(e) => setAngle(Number(e.target.value))} /></label>
+      )}
+      {tab === 'pattern' ? (
+        <div className="modal-body">
+          <div className="hatch-grid">
+            {HATCH_PATTERNS.map((pat) => (
+              <button
+                key={pat}
+                type="button"
+                className={`hatch-tile ${pattern === pat ? 'active' : ''}`}
+                onClick={() => setPattern(pat)}
+              >
+                {pat}
+              </button>
+            ))}
+          </div>
+          <div className="grid-2" style={{ marginTop: 12 }}>
+            <label>Pattern Scale<input type="number" step="any" min={0.001} value={scale} onChange={(e) => setScale(Number(e.target.value))} /></label>
+            <label>Pattern Angle (°)<input type="number" step={15} value={angle} onChange={(e) => setAngle(Number(e.target.value))} /></label>
+          </div>
         </div>
-      </div>
+      ) : (
+        <div className="modal-body">
+          <p className="prop-hint" style={{ marginTop: 0 }}>
+            Used by the next GRADIENT fills. Both commands find the area the same way: click inside it, holes are kept, and the fill follows its outline when the shape is edited.
+          </p>
+          <div
+            aria-hidden="true"
+            style={{
+              height: 36,
+              borderRadius: 6,
+              opacity: Math.max(0.15, gOpacity / 100),
+              background:
+                gStyle === 'radial'
+                  ? `radial-gradient(circle, ${gColor1}, ${gColor2})`
+                  : gStyle === 'cylindrical'
+                    ? `linear-gradient(${90 - gAngle}deg, ${gColor2}, ${gColor1}, ${gColor2})`
+                    : `linear-gradient(${90 - gAngle}deg, ${gColor1}, ${gColor2})`,
+            }}
+          />
+          <div className="grid-2" style={{ marginTop: 12 }}>
+            <label>
+              Style
+              <select value={gStyle} onChange={(e) => setGStyle(e.target.value as typeof gStyle)}>
+                <option value="linear">Linear</option>
+                <option value="radial">Radial</option>
+                <option value="cylindrical">Cylindrical</option>
+              </select>
+            </label>
+            <label>Angle (°)<input type="number" step={15} value={gAngle} onChange={(e) => setGAngle(Number(e.target.value))} /></label>
+            <label>Colour 1<input type="color" value={gColor1} onChange={(e) => setGColor1(e.target.value)} /></label>
+            <label>Colour 2<input type="color" value={gColor2} onChange={(e) => setGColor2(e.target.value)} /></label>
+            <label>Opacity (%)<input type="number" min={5} max={100} step={5} value={gOpacity} onChange={(e) => setGOpacity(Number(e.target.value))} /></label>
+          </div>
+        </div>
+      )}
       <div className="modal-footer">
         <button type="button" className="btn-secondary" onClick={onClose}>Cancel</button>
         <button
           type="button"
           className="btn-primary"
           onClick={() => {
-            onSave({ hatchPattern: pattern, hatchScale: Math.max(0.001, scale), hatchAngle: angle });
+            if (tab === 'pattern') {
+              onSave({ hatchPattern: pattern, hatchScale: Math.max(0.001, scale), hatchAngle: angle });
+            } else {
+              onSave({
+                gradientStyle: gStyle,
+                gradientColor1: gColor1,
+                gradientColor2: gColor2,
+                gradientAngle: Number.isFinite(gAngle) ? gAngle : 45,
+                gradientOpacity: Math.min(1, Math.max(0.05, (Number.isFinite(gOpacity) ? gOpacity : 65) / 100)),
+              });
+            }
             onClose();
           }}
         >
-          Apply Hatch Settings
+          {tab === 'pattern' ? 'Apply Hatch Settings' : 'Apply Gradient Settings'}
         </button>
       </div>
     </>

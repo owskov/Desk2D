@@ -28,3 +28,5 @@ export * from './i18n';
 export * from './richMtext';
 export * from './v5Ops';
 export * from './commandHints';
+export * from './fillArea';
+export * from './superHatch';

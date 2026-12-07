@@ -226,6 +226,14 @@ export interface DrawingSettings {
   dimAvoidOverlap?: boolean;
   /** Palm rejection: stylus draws while touch fingers pan/zoom only (FR-018) */
   stylusOnlyDraw?: boolean;
+  /** REGION/UNION/SUBTRACT/INTERSECT keep the picked shapes instead of replacing them (like AutoCAD DELOBJ=0). */
+  keepBooleanSources?: boolean;
+  /** GRADIENT defaults (edited in the shared Hatch & Gradient dialog). */
+  gradientStyle?: GradientStyle;
+  gradientColor1?: string;
+  gradientColor2?: string;
+  gradientAngle?: number;
+  gradientOpacity?: number;
 }
 
 export interface UcsState {
@@ -451,6 +459,8 @@ export interface GradientEntity extends BaseEntity {
   gradientStyle: GradientStyle;
   angle: number; // degrees
   opacity?: number;
+  /** Associative boundary source entity IDs per loop (null = loop traced from loose segments), shared with HATCH. */
+  associativeIds?: (string | null)[];
 }
 
 export interface RegionEntity extends BaseEntity {
