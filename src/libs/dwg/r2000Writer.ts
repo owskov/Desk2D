@@ -681,6 +681,25 @@ export interface DwgR2000WriteReport {
    * and the block definitions are counted, not the pieces they are lowered to.
    */
   simplified: Record<string, number>;
+  /**
+   * Layout MVIEW viewports, stored as DESK2D XDATA (restored when Desk2D reopens the file; other programs do
+   * not show them). `trimmed` were kept without their frozen-layer / layer-override lists to fit the XDATA
+   * size limit; `dropped` did not fit at all.
+   */
+  layoutViewports: { kept: number; trimmed: number; dropped: number };
+}
+
+/** One sentence for the user about layout viewports in an R2000 file, or '' when there were none. */
+export function describeLayoutViewportReport(r: DwgR2000WriteReport['layoutViewports']): string {
+  const parts: string[] = [];
+  if (r.kept > 0) {
+    parts.push(
+      `${r.kept} layout viewport(s) are kept for reopening in Desk2D but are not native DWG viewports yet — other CAD programs show those layouts without them` +
+        (r.trimmed > 0 ? ` (${r.trimmed} without their frozen-layer lists, which were too large to store)` : ''),
+    );
+  }
+  if (r.dropped > 0) parts.push(`${r.dropped} layout viewport(s) were too large to store and are not in the file`);
+  return parts.length ? `${parts.join('; ')}.` : '';
 }
 
 /**
@@ -690,7 +709,13 @@ export interface DwgR2000WriteReport {
 export function writeDwgR2000WithReport(doc: CadDocument, opts: WriteDwgR2000Options = {}): DwgR2000WriteReport {
   const builder = new R2000Builder(doc, opts);
   const bytes = builder.build();
-  return { bytes, skipped: builder.skipped, skippedByType: builder.skippedByType, simplified: builder.simplified };
+  return {
+    bytes,
+    skipped: builder.skipped,
+    skippedByType: builder.skippedByType,
+    simplified: builder.simplified,
+    layoutViewports: { ...builder.layoutViewports },
+  };
 }
 
 interface BlockOut {
@@ -781,6 +806,7 @@ class R2000Builder {
   skipped = 0;
   readonly skippedByType: Record<string, number> = {};
   readonly simplified: Record<string, number> = {};
+  readonly layoutViewports = { kept: 0, trimmed: 0, dropped: 0 };
   private readonly blockRefs = new Map<string, Set<string>>();
   private layouts: LayoutOut[] = [];
 
@@ -1000,9 +1026,23 @@ class R2000Builder {
       // MVIEW viewports are not written as native VIEWPORT entities yet: keep them as DESK2D XDATA on the
       // layout's paper block so Desk2D restores them on reopen (other programs show the sheet without them).
       if (src?.viewports?.length) {
-        const chunks = jsonEedChunks({ v: 1, layoutName: lyt.name, layoutViewports: src.viewports });
+        const n = src.viewports.length;
+        let chunks = jsonEedChunks({ v: 1, layoutName: lyt.name, layoutViewports: src.viewports });
+        if (chunks) {
+          this.layoutViewports.kept += n;
+        } else {
+          // Too big for one object's XDATA (long frozen-layer lists): keep the frames and views, drop the lists.
+          const lean = src.viewports.map(({ layerOverrides: _o, ...vp }) => ({ ...vp, frozenLayers: [] as string[] }));
+          chunks = jsonEedChunks({ v: 1, layoutName: lyt.name, layoutViewports: lean });
+          if (chunks) {
+            this.layoutViewports.kept += n;
+            this.layoutViewports.trimmed += n;
+          } else {
+            this.layoutViewports.dropped += n;
+            for (const vp of src.viewports) this.noteSkipped({ type: 'viewport', id: vp.id } as unknown as CadEntity);
+          }
+        }
         if (chunks) out.eed.push(eedStrings(this.H_APPID_DESK2D, chunks));
-        else for (const vp of src.viewports) this.noteSkipped({ type: 'viewport', id: vp.id } as unknown as CadEntity);
       }
     }
 

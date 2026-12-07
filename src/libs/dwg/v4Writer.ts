@@ -2,7 +2,7 @@ import { documentBBox, entityBBox, type CadDocument, type CadEntity } from '@cor
 import { isBBoxValid } from '@geom/index';
 import { parseDwg } from './reader';
 import { writeDwg } from './writer';
-import { writeDwgR2000 } from './r2000Writer';
+import { describeLayoutViewportReport, writeDwgR2000WithReport } from './r2000Writer';
 import { parseDxf, writeDxf, type DxfExportVersion } from '@dxf/index';
 
 /**
@@ -609,18 +609,21 @@ export async function exportDocumentToDwgModern(
 
   // Pure-TS fallback: modern targets get the R2000 (AC1015) writer (shared with WBLOCK); AC1004 only on request.
   const modern = requestedVersion !== 'AC1004';
-  const viewportCount = (doc.layouts ?? []).reduce((n, l) => n + (l.viewports?.length ?? 0), 0);
-  if (modern && viewportCount > 0) {
-    warnings.push(
-      `${viewportCount} layout viewport(s) are kept for reopening in Desk2D but are not native DWG viewports yet — other CAD programs show those layouts without them.`,
-    );
-  }
   if (modern) {
     warnings.push(
       `${requestedVersion === 'AC1015' ? '' : `Binary ${requestedVersion} DWG encoding requires a native write-enabled DWG encoder (e.g. GNU LibreDWG dxf2dwg); `}exported verified R2000 (AC1015) binary .dwg — dimensions, hatches and splines are written as plain geometry${options.includeCompanionDxf ? `; ${dxfVersion} companion .dxf keeps them editable (v4-only metadata such as section fills/worksheets is simplified in DXF)` : ''}.`,
     );
   }
-  const bytes = modern ? writeDwgR2000(doc) : writeDwg(doc);
+  let bytes: Uint8Array;
+  if (modern) {
+    const report = writeDwgR2000WithReport(doc);
+    bytes = report.bytes;
+    // Say exactly what happened to layout viewports (kept for Desk2D / trimmed / dropped) — never more than was written.
+    const vpNote = describeLayoutViewportReport(report.layoutViewports);
+    if (vpNote) warnings.push(vpNote);
+  } else {
+    bytes = writeDwg(doc);
+  }
   return {
     bytes,
     requestedVersion,

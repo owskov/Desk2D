@@ -200,6 +200,16 @@ describe('advanced_blocks_xref — attributes without extra clicks', () => {
     expect([...(res.selection ?? [])]).toEqual(['t1']);
   });
 
+  it('in Model Space a click right on a block outline inside a big border block picks the block, not the border', () => {
+    const { doc } = makeOffice();
+    doc.blocks.BORDER = { name: 'BORDER', basePoint: { x: 0, y: 0 }, entities: [{ ...makeBaseProps(doc), id: 'b-l', type: 'line', p1: { x: -5000, y: -5000 }, p2: { x: 15000, y: 5000 } }] };
+    const border = { ...(doc.entities[0] as InsertEntity), id: 'border', blockName: 'BORDER', position: { x: 0, y: 0 }, attributes: {} };
+    const d2 = { ...doc, entities: [border, ...doc.entities] };
+    // 2 units right of table 1's right edge (x = 1600): outside t1's box, inside the border's box.
+    const res = handleCommandPoint(startCommand('ATTEDIT', d2, new Set()).nextState!, { x: 1602, y: 400 }, d2, 5);
+    expect([...(res.selection ?? [])]).toEqual(['t1']);
+  });
+
   it('the paper sheet mapping round-trips a click to paper millimetres', () => {
     const { doc } = makeOffice();
     const layout = doc.layouts[0];

@@ -552,6 +552,23 @@ describe('Desk2D v4.1 / v5.0 Competitor-Gap Suite (GAP-01 – GAP-15)', () => {
       expect.objectContaining({ id: 'vp1', x: 20, y: 20, width: 200, height: 150 }),
     ]);
 
+    // Danish layout name (stored escaped in the file) + a viewport whose frozen-layer list is too big for XDATA.
+    const vpBase = withVp.layouts[0].viewports![0];
+    const danish = {
+      ...withVp,
+      layouts: withVp.layouts.map((l, i) =>
+        i === 0
+          ? { ...l, name: 'Plan Øst', viewports: [{ ...vpBase, id: 'big', frozenLayers: Array.from({ length: 900 }, (_, k) => `LAYER_WITH_A_LONG_NAME_${k}`) }] }
+          : l,
+      ),
+    };
+    const dRes = await exportDocumentToDwgModern(danish, { version: 'AC1032' });
+    expect(dRes.warnings.join(' ')).toMatch(/1 layout viewport\(s\) are kept .*1 without their frozen-layer lists/);
+    const dBack = await parseDwg(dRes.bytes, 'dk.dwg');
+    expect(dBack.doc.layouts.find((l) => l.name === 'Plan Øst')?.viewports).toEqual([
+      expect.objectContaining({ id: 'big', frozenLayers: [] }),
+    ]);
+
     // With native encoder bridge: requires REAL GNU LibreDWG WASM readback + geometry/extents verification (using real public corpus DWGs!)
     const fsModName = 'node:fs';
     const fsMod = (await import(/* @vite-ignore */ fsModName)) as { readFileSync: (p: string) => Uint8Array };

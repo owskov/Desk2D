@@ -134,7 +134,7 @@ import {
   writeShowPreviewFeatures,
   writeSuppressDefaultAppPrompt,
 } from '@core/index';
-import { exportDocumentToDwgModern, parseDwg, summarizeDwgExportSimplifications, writeDwg, writeDwgR2000WithReport } from '@dwg/index';
+import { exportDocumentToDwgModern, parseDwg, summarizeDwgExportSimplifications, writeDwg, writeDwgR2000WithReport, describeLayoutViewportReport } from '@dwg/index';
 import { decodeDxfBytes, parseDxf, parseDxfWithStats, summarizeDxfExportSimplifications, writeDxf } from '@dxf/index';
 import {
   BatchExportFormat,
@@ -3012,14 +3012,23 @@ export const App: React.FC = () => {
       } else if (Math.abs(base.x) > 1e-9 || Math.abs(base.y) > 1e-9) {
         // Whole drawing moved to the picked base point: only Model Space is shifted — layers, styles, blocks
         // and layouts (paper space) stay exactly as in the drawing.
-        wdoc = { ...doc, entities: doc.entities.map((e) => translateEntity(e, -base.x, -base.y)) };
+        // Layout viewports look at model coordinates, so their view centres move with the geometry.
+        wdoc = {
+          ...doc,
+          entities: doc.entities.map((e) => translateEntity(e, -base.x, -base.y)),
+          layouts: (doc.layouts ?? []).map((l) =>
+            l.viewports?.length
+              ? { ...l, viewports: l.viewports.map((vp) => ({ ...vp, camera: { ...vp.camera, x: vp.camera.x - base.x, y: vp.camera.y - base.y } })) }
+              : l,
+          ),
+        };
       } else {
         wdoc = doc;
       }
       // Strip characters that are illegal in file names (e.g. an unnamed block "*U1").
       const fileBase = (request.fileName || wdoc.name || 'WBlock').replace(/\.dwg$/i, '').replace(/[<>:"/\\|?*]/g, '_').replace(/^_+/, '') || 'WBlock';
       // R2000 (AC1015): keeps the block definition with its fields + dynamic grips (Desk2D xdata), and loose field definitions.
-      const { bytes, skipped, simplified } = writeDwgR2000WithReport(wdoc, { modelSpaceAttDefs });
+      const { bytes, skipped, simplified, layoutViewports } = writeDwgR2000WithReport(wdoc, { modelSpaceAttDefs });
       downloadBlob(new Blob([bytes as unknown as BlobPart], { type: 'application/octet-stream' }), `${fileBase}.dwg`);
       const fieldNote = modelSpaceAttDefs.length > 0 ? `, ${modelSpaceAttDefs.length} field(s)` : '';
       const gripCount = request.source === 'block' && request.blockName ? (doc.blocks[request.blockName]?.dynamicParams?.length ?? 0) : 0;
@@ -3030,9 +3039,9 @@ export const App: React.FC = () => {
           ? ` — ${simplifiedCount > 0 ? `${simplifiedCount} written as plain geometry (${Object.entries(simplified).map(([t, n]) => `${n} ${t}`).join(', ')})` : ''}${simplifiedCount > 0 && skipped > 0 ? ', ' : ''}${skipped > 0 ? `${skipped} skipped` : ''}`
           : '';
       const layoutNote = request.source === 'drawing' && (wdoc.layouts?.length ?? 0) > 0 ? `, ${wdoc.layouts.length} layout(s)` : '';
-      // Layout viewports (MVIEW) travel as Desk2D data (restored on reopen) — say other programs won't show them.
-      const vpCount = request.source === 'drawing' ? (wdoc.layouts ?? []).reduce((n, l) => n + (l.viewports?.length ?? 0), 0) : 0;
-      const vpNote = vpCount > 0 ? `; ${vpCount} layout viewport(s) kept for Desk2D only — other CAD programs show those layouts without them` : '';
+      // Layout viewports: exactly what the writer stored (kept for Desk2D / trimmed / dropped).
+      const vpText = describeLayoutViewportReport(layoutViewports);
+      const vpNote = vpText ? `; ${vpText.replace(/\.$/, '')}` : '';
       const msg = `Saved "${fileBase}.dwg" (${wdoc.entities.length} objects${fieldNote}${gripNote}${layoutNote}, DWG R2000 format${lossNote}${vpNote}) to your Downloads folder.`;
       setFileNotice(msg);
       appendLogs([`WBLOCK: ${msg}`]);

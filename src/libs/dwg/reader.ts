@@ -1829,9 +1829,22 @@ function applyDesk2dBlockMetadata(doc: CadDocument, metaMap: Map<string, Record<
   // Layout viewports written by writeDwgR2000 (no native VIEWPORT entities yet): restore by layout name.
   for (const meta of metaMap.values()) {
     if (typeof meta.layoutName !== 'string' || !Array.isArray(meta.layoutViewports)) continue;
-    const want = meta.layoutName.toUpperCase();
-    const layout = doc.layouts?.find((l) => l.name.toUpperCase() === want);
-    if (layout && !(layout.viewports?.length)) layout.viewports = meta.layoutViewports as PaperViewport[];
+    // The file stores the layout name escaped (non-ASCII as U+ escapes), like the layout record itself.
+    const want = decodeDxfSymbolName(meta.layoutName).trim().toUpperCase();
+    const layout = doc.layouts?.find((l) => l.name.trim().toUpperCase() === want);
+    if (!layout || layout.viewports?.length) continue;
+    // Only well-formed viewports (a malformed payload must not reach the renderer).
+    const num = (v: unknown) => typeof v === 'number' && Number.isFinite(v);
+    const vps = (meta.layoutViewports as unknown[])
+      .filter((v): v is PaperViewport => {
+        const o = v as Partial<PaperViewport> | null;
+        return Boolean(
+          o && typeof o === 'object' && typeof o.id === 'string' && num(o.x) && num(o.y) && num(o.width) && num(o.height) && num(o.scale) &&
+            o.camera && num(o.camera.x) && num(o.camera.y) && num(o.camera.zoom),
+        );
+      })
+      .map((v) => ({ ...v, locked: Boolean(v.locked), frozenLayers: Array.isArray(v.frozenLayers) ? v.frozenLayers.filter((n) => typeof n === 'string') : [] }));
+    if (vps.length > 0) layout.viewports = vps;
   }
   for (const [key, block] of Object.entries(doc.blocks)) {
     const meta = metaMap.get(key.toUpperCase());

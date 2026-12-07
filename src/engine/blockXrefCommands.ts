@@ -129,17 +129,24 @@ function pickContaining(
     const raw = entityBBox(e, doc);
     if (!isBBoxValid(raw) || pt.x < raw.minX || pt.x > raw.maxX || pt.y < raw.minY || pt.y > raw.maxY) continue;
     const area = (raw.maxX - raw.minX) * (raw.maxY - raw.minY);
-    if (area <= bestArea) {
+    // Same tie-break as insertUnder (first of equal size wins), so preview and click pick the same copy.
+    if (area < bestArea) {
       best = e;
       bestArea = area;
     }
   }
-  if (best) return best;
-  // 2. Only when nothing contains the point: a click just outside an edge (pick tolerance) still counts.
+  // 2. Model Space: a click right ON a smaller object's outline (e.g. a block's edge inside a big border
+  //    block) picks that smaller object — its outline is its bounding box, so half such clicks fall outside.
   if (doc.activeSpace === 'model') {
     const edgeHit = pickBestEntity(doc, pt, pickTol, (e) => filter(e) && isEntityVisible(e, doc));
-    if (edgeHit) return edgeHit;
+    if (edgeHit) {
+      const eb = entityBBox(edgeHit, doc);
+      const edgeArea = isBBoxValid(eb) ? (eb.maxX - eb.minX) * (eb.maxY - eb.minY) : Infinity;
+      if (!best || edgeArea < bestArea) return edgeHit;
+    }
   }
+  if (best) return best;
+  // 3. Only when nothing contains the point: a click just outside an edge (pick tolerance) still counts.
   for (const e of spaceEntities(doc)) {
     if (!filter(e) || !isEntityVisible(e, doc)) continue;
     const raw = entityBBox(e, doc);
@@ -147,7 +154,7 @@ function pickContaining(
     const bb = bboxExpand(raw, pickTol);
     if (pt.x < bb.minX || pt.x > bb.maxX || pt.y < bb.minY || pt.y > bb.maxY) continue;
     const area = (raw.maxX - raw.minX) * (raw.maxY - raw.minY);
-    if (area <= bestArea) {
+    if (area < bestArea) {
       best = e;
       bestArea = area;
     }
@@ -360,7 +367,7 @@ export function tryStartBlockXrefCommand(
     case 'DYNBLOCKEDITOR': {
       // Noun-first: one block copy selected → go straight to placing a width grip (chips switch the grip type).
       const sel = doc.entities.filter((e) => selectedIds.has(e.id));
-      if (sel.length === 1 && sel[0].type === 'insert' && sel[0].blockName.startsWith('*')) {
+      if (sel.length === 1 && sel[0].type === 'insert' && sel[0].blockName.startsWith('*') && Object.prototype.hasOwnProperty.call(doc.blocks, sel[0].blockName)) {
         // Unnamed blocks (*U…) are helper geometry from other programs: name them first, then add grips.
         return { nextState: null, openDialog: 'bedit', dialogTab: 'anon', logs: [`DYNBLOCKEDITOR: "${sel[0].blockName}" has no name yet — give it a name here, then run Add Grips again.`] };
       }
