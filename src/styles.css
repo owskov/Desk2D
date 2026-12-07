@@ -5487,7 +5487,7 @@ html, body, #root {
 .bfs-status-pill-queued, .bfs-status-pill-processing { color: var(--text-muted); }
 .bfs-warn-cell { color: var(--amber); max-width: 160px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .bfs-err-text { color: var(--red); }
-.bfs-note { width: 100%; min-width: 110px; padding: 2px 5px; font-size: 12px; background: var(--bg-panel-alt); color: var(--text-main); border: 1px solid var(--border); border-radius: 3px; }
+.bfs-note { width: 100%; min-width: 120px; padding: 2px 5px; font-size: 12px; background: var(--bg-panel-alt); color: var(--text-main); border: 1px solid var(--border); border-radius: 3px; }
 .bfs-edit-cell { white-space: nowrap; }
 .bfs-edit-cell .bfs-edit { width: calc(100% - 22px); min-width: 120px; }
 .bfs-edit.bfs-edited { border-color: var(--accent, #38bdf8); font-weight: 600; }
@@ -5560,6 +5560,28 @@ html, body, #root {
 @media (max-width: 900px) {
   .bfs-body { grid-template-columns: 1fr; grid-template-rows: minmax(0, 1fr) auto; }
   .bfs-list-pane { border-right: none; border-bottom: 1px solid var(--border); }
+}
+
+/* ===== DXF Laser Cleanup (src/components/LaserCleanupDialog.tsx) ===== */
+.laser-settings { display: flex; flex-direction: column; gap: 6px; font-size: 12px; color: var(--text-dim); }
+.laser-settings-row { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; }
+.laser-settings input[type="text"], .laser-settings input[type="number"], .laser-settings select {
+  font-size: 12px; padding: 2px 5px; background: var(--bg-panel); color: var(--text-main);
+  border: 1px solid var(--border); border-radius: 3px;
+}
+.laser-settings input[type="text"] { width: 150px; }
+.laser-settings input.laser-short { width: 64px; }
+.laser-rules { display: flex; flex-wrap: wrap; gap: 4px 12px; align-items: center; }
+.laser-rules-title { font-weight: 600; color: var(--text-main); }
+.laser-rule { display: inline-flex; align-items: center; gap: 4px; }
+.laser-sep { width: 1px; height: 16px; background: var(--border); }
+.laser-details { display: flex; flex-direction: column; gap: 4px; }
+.laser-legend { display: flex; flex-wrap: wrap; gap: 4px 10px; color: var(--text-muted); font-size: 11px; }
+.laser-legend-item { display: inline-flex; align-items: center; gap: 4px; }
+.laser-swatch { width: 10px; height: 3px; border-radius: 1px; display: inline-block; }
+.laser-thumb { display: inline-block; width: 64px; height: 30px; vertical-align: middle; }
+.laser-thumb svg { width: 100%; height: 100%; display: block; }
+.laser-notes { margin: 2px 0 0; padding-left: 0; list-style: none; color: var(--text-muted); font-size: 11.5px; }
 /* ============================================================================
    Properties Panel — Drawing Custom Properties (DWGPROPS / Split Parts)
    ============================================================================ */
@@ -6440,24 +6462,3 @@ html, body, #root {
 .split-svg-part:focus-visible {
   outline: 2px solid var(--focus);
 }
-
-/* ===== DXF Laser Cleanup (src/components/LaserCleanupDialog.tsx) ===== */
-.laser-settings { display: flex; flex-direction: column; gap: 6px; font-size: 12px; color: var(--text-dim); }
-.laser-settings-row { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; }
-.laser-settings input[type="text"], .laser-settings input[type="number"], .laser-settings select {
-  font-size: 12px; padding: 2px 5px; background: var(--bg-panel); color: var(--text-main);
-  border: 1px solid var(--border); border-radius: 3px;
-}
-.laser-settings input[type="text"] { width: 150px; }
-.laser-settings input.laser-short { width: 64px; }
-.laser-rules { display: flex; flex-wrap: wrap; gap: 4px 12px; align-items: center; }
-.laser-rules-title { font-weight: 600; color: var(--text-main); }
-.laser-rule { display: inline-flex; align-items: center; gap: 4px; }
-.laser-sep { width: 1px; height: 16px; background: var(--border); }
-.laser-details { display: flex; flex-direction: column; gap: 4px; }
-.laser-legend { display: flex; flex-wrap: wrap; gap: 4px 10px; color: var(--text-muted); font-size: 11px; }
-.laser-legend-item { display: inline-flex; align-items: center; gap: 4px; }
-.laser-swatch { width: 10px; height: 3px; border-radius: 1px; display: inline-block; }
-.laser-thumb { display: inline-block; width: 64px; height: 30px; vertical-align: middle; }
-.laser-thumb svg { width: 100%; height: 100%; display: block; }
-.laser-notes { margin: 2px 0 0; padding-left: 0; list-style: none; color: var(--text-muted); font-size: 11.5px; }

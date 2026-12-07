@@ -156,6 +156,16 @@ export interface OsnapModes {
 
 export interface DrawingSettings {
   units: CadUnit;
+  /**
+   * Set on import when the source file DECLARED units Desk2D cannot represent (yards, µm…): the
+   * drawing is shown in `units` but its numbers are not real `units`. Tools that write
+   * dimensioned output (laser cleanup) refuse such a drawing. Reason text for the user.
+   */
+  unsupportedSourceUnits?: string;
+  /** The original unsupported `$INSUNITS` code — written back on DXF/DWG save so units are never laundered into `units`. */
+  unsupportedSourceUnitsCode?: number;
+  /** Set on import when units were not declared by `$INSUNITS` (assumed or inferred): shown before dimensioned output. */
+  importUnitsNote?: string;
   precision: number;
   gridVisible: boolean;
   gridSpacing: number;
@@ -297,6 +307,16 @@ export interface BaseEntity {
   sectionStyleId?: string;
   /** Optional named STB plot style override on this entity (GAP-08) */
   plotStyleName?: string;
+  /** Kerf toolpath bookkeeping (KERFCOMP): which outline it was generated from, for which cutter width, and that outline's geometry signature. */
+  camKerf?: {
+    sourceId: string;
+    width: number;
+    sourceSig: string;
+    /** Geometry signature of the toolpath itself when it was made (a moved, copied or edited path is out of date). */
+    pathSig: string;
+    /** True when the source was an outer outline (offset outwards); a hole that became a part is out of date. */
+    outer: boolean;
+  };
   /** Optional woodworking Cut List / BOM part metadata (FR-041) */
   cutListMeta?: {
     partName?: string;

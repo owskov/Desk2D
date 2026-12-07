@@ -1,0 +1,637 @@
+// Suite 08 · 8.G[advanced_blocks_xref] — Block Editor, Attributes & XREFs (L3, mouse-first).
+//
+// Test cases = the group's internal review checklist (owner flows):
+//   give table 4 a seat number · add a field to a block · attach the architect's plan at 0,0 · clip an Xref ·
+//   make a table stretchable · save a block as a file (modern DWG, not AC1004) · sync fields · name *U blocks ·
+//   edit/save/cancel a block in the canvas · bind an Xref.
+// Every command of the group is covered for Ribbon reachability, verb-first, noun-first, canvas placement,
+// correct outcome (data asserted), actionable errors and Esc/Undo (see ./README.md).
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+
+/** Synthetic public drawing (no customer data): desk block SKRIVEBORD with field PLADS; table 4 is an old copy
+ *  without the ATTRIB; plus one unnamed block *U7 as created by other CAD programs. */
+function makeOfficeDxf() {
+  const L = [];
+  const p = (c, v) => L.push(String(c), String(v));
+  const line = (x1, y1, x2, y2) => { p(0, 'LINE'); p(8, '0'); p(10, x1); p(20, y1); p(30, 0); p(11, x2); p(21, y2); p(31, 0); };
+  p(0, 'SECTION'); p(2, 'HEADER'); p(9, '$INSUNITS'); p(70, 4); p(0, 'ENDSEC');
+  p(0, 'SECTION'); p(2, 'BLOCKS');
+  p(0, 'BLOCK'); p(8, '0'); p(2, 'SKRIVEBORD'); p(70, 2); p(10, 0); p(20, 0); p(30, 0); p(3, 'SKRIVEBORD');
+  line(0, 0, 1600, 0); line(1600, 0, 1600, 800); line(1600, 800, 0, 800); line(0, 800, 0, 0);
+  p(0, 'ATTDEF'); p(8, '0'); p(10, 800); p(20, 400); p(30, 0); p(40, 120); p(1, '?'); p(3, 'Plads'); p(2, 'PLADS'); p(70, 0);
+  p(0, 'ENDBLK'); p(8, '0');
+  p(0, 'BLOCK'); p(8, '0'); p(2, '*U7'); p(70, 1); p(10, 0); p(20, 0); p(30, 0); p(3, '*U7');
+  line(0, 0, 500, 0); line(500, 0, 500, 500); line(500, 500, 0, 500); line(0, 500, 0, 0);
+  p(0, 'ENDBLK'); p(8, '0');
+  p(0, 'ENDSEC');
+  p(0, 'SECTION'); p(2, 'ENTITIES');
+  [0, 2000, 4000, 6000].forEach((x, i) => {
+    const hasAttr = i < 3;
+    p(0, 'INSERT'); p(8, '0'); if (hasAttr) p(66, 1); p(2, 'SKRIVEBORD'); p(10, x); p(20, 0); p(30, 0);
+    if (hasAttr) {
+      p(0, 'ATTRIB'); p(8, '0'); p(10, x + 800); p(20, 400); p(30, 0); p(40, 120); p(1, String(i + 1)); p(2, 'PLADS'); p(70, 0);
+      p(0, 'SEQEND'); p(8, '0');
+    }
+  });
+  p(0, 'INSERT'); p(8, '0'); p(2, '*U7'); p(10, 0); p(20, -2000); p(30, 0);
+  p(0, 'ENDSEC'); p(0, 'EOF');
+  return L.join('\n') + '\n';
+}
+
+/** Synthetic architect plan in the same coordinate system (walls around the four tables). */
+function makeArchitectDxf() {
+  const L = [];
+  const p = (c, v) => L.push(String(c), String(v));
+  const line = (x1, y1, x2, y2) => { p(0, 'LINE'); p(8, 'A-WALL'); p(10, x1); p(20, y1); p(30, 0); p(11, x2); p(21, y2); p(31, 0); };
+  p(0, 'SECTION'); p(2, 'ENTITIES');
+  line(-200, -200, 8200, -200); line(8200, -200, 8200, 4200); line(8200, 4200, -200, 4200); line(-200, 4200, -200, -200);
+  p(0, 'ENDSEC'); p(0, 'EOF');
+  return L.join('\n') + '\n';
+}
+
+/** Synthetic sheet: title block TB (no fields yet) placed on the layout (paper space, group 67 = 1). */
+function makeSheetDxf() {
+  const L = [];
+  const p = (c, v) => L.push(String(c), String(v));
+  const line = (x1, y1, x2, y2) => { p(0, 'LINE'); p(8, '0'); p(10, x1); p(20, y1); p(30, 0); p(11, x2); p(21, y2); p(31, 0); };
+  p(0, 'SECTION'); p(2, 'HEADER'); p(9, '$INSUNITS'); p(70, 4); p(0, 'ENDSEC');
+  p(0, 'SECTION'); p(2, 'BLOCKS');
+  p(0, 'BLOCK'); p(8, '0'); p(2, 'TB'); p(70, 0); p(10, 0); p(20, 0); p(30, 0); p(3, 'TB');
+  line(0, 0, 400, 0); line(400, 0, 400, 270); line(400, 270, 0, 270); line(0, 270, 0, 0);
+  p(0, 'TEXT'); p(8, '0'); p(10, 20); p(20, 20); p(30, 0); p(40, 5); p(1, 'TITLE');
+  p(0, 'ENDBLK'); p(8, '0');
+  p(0, 'ENDSEC');
+  p(0, 'SECTION'); p(2, 'ENTITIES');
+  line(0, 0, 1000, 0);
+  p(0, 'INSERT'); p(8, '0'); p(67, 1); p(2, 'TB'); p(10, 10); p(20, 10); p(30, 0);
+  p(0, 'ENDSEC'); p(0, 'EOF');
+  return L.join('\n') + '\n';
+}
+
+export default {
+  id: 'advanced_blocks_xref',
+  title: 'Block Editor, Attributes & XREFs — fields, grips, WBLOCK (DWG R2000), Xref attach/clip/bind',
+  commands: [
+    'BEDIT', 'BSAVE', 'BCLOSE', 'WBLOCK', 'ATTDEF', 'ATTEDIT', 'ATTSYNC',
+    'XREF', 'XATTACH', 'XCLIP', 'XBIND', 'DYNBLOCKEDITOR', 'RENAMEANONBLOCKS',
+  ],
+  async run(ctx) {
+    const { assert, submitCli, recordStep, getActiveDoc, worldToPagePoint, clickRibbonTab, clickRibbonTool, waitRaf, inspectOpenModalForDeadEnd } = ctx;
+    const { page, context, guards } = await ctx.openWorkflowPage();
+    const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'desk2d-8g-blocks-'));
+    const officePath = path.join(tmpDir, 'Office.dxf');
+    const archPath = path.join(tmpDir, 'Architect.dxf');
+    fs.writeFileSync(officePath, makeOfficeDxf());
+    fs.writeFileSync(archPath, makeArchitectDxf());
+
+    const summary = () => page.evaluate(() => window.__DESK2D_TEST__.getStateSummary());
+    const activeName = async () => (await summary()).activeCommand?.name ?? null;
+    const logText0 = () => page.evaluate(() => Array.from(document.querySelectorAll('.cli-log-line')).map((n) => n.textContent || '').join(' ⏎ '));
+    /** Wait with a readable failure: what was expected and what the app actually shows. */
+    const waitFor = async (what, fn, arg) => {
+      try {
+        await page.waitForFunction(fn, arg, { timeout: 4000 });
+      } catch {
+        const st = await page.evaluate(() => {
+          const s = window.__DESK2D_TEST__.getStateSummary();
+          return { cmd: s.activeCommand?.name ?? null, prompt: s.activeCommand?.prompt ?? null, sel: s.selectionIds?.length ?? 0, modal: document.querySelector('.modal-card .modal-header h3')?.textContent ?? null };
+        });
+        throw new Error(`Timed out waiting for ${what}: ${JSON.stringify(st)} log: ${(await logText0()).slice(-300)}`);
+      }
+    };
+    const waitCmd = (name) => waitFor(`command ${name}`, (n) => window.__DESK2D_TEST__.getStateSummary().activeCommand?.name === n, name);
+    const waitNoCmd = () => waitFor('no active command', () => !window.__DESK2D_TEST__.getStateSummary().activeCommand, null);
+    const waitNoModal = () => waitFor('dialog to close', () => !document.querySelector('.modal-card'), null);
+    const logText = () => page.evaluate(() => Array.from(document.querySelectorAll('.cli-log-line')).map((n) => n.textContent || '').join('\n'));
+    const escAll = async () => {
+      for (let i = 0; i < 3; i++) await page.keyboard.press('Escape');
+      await waitRaf(page);
+      // Verb-first steps need 0 selection: click an empty spot of the drawing (as a user would).
+      if (!(await page.evaluate(() => window.__DESK2D_TEST__.getStateSummary().activeCommand)) && (await page.evaluate(() => window.__DESK2D_TEST__.getStateSummary().selectionIds?.length ?? 0)) > 0) {
+        const pt = await worldToPagePoint(page, 3000, -1000);
+        await page.mouse.click(pt.x, pt.y);
+        await waitRaf(page);
+      }
+    };
+    const clickWorld = async (x, y) => {
+      const pt = await worldToPagePoint(page, x, y);
+      await page.mouse.move(pt.x, pt.y, { steps: 2 });
+      await page.mouse.click(pt.x, pt.y);
+      await waitRaf(page);
+    };
+    const inserts = (doc) => doc.entities.filter((e) => e.type === 'insert');
+    const tableAt = (doc, x) => inserts(doc).find((e) => e.blockName === 'SKRIVEBORD' && Math.abs(e.position.x - x) < 1e-6);
+    const undo = async () => {
+      await page.keyboard.press('Control+z');
+      await waitRaf(page);
+    };
+    const openOffice = async () => {
+      await page.setInputFiles('[data-testid="file-open-input"]', officePath);
+      await page.waitForFunction(() => (window.__DESK2D_TEST__.getStateSummary().entityCountsByType?.insert ?? 0) === 5, null, { timeout: 8000 });
+      await submitCli(page, 'ZE');
+      await waitRaf(page);
+      await escAll();
+    };
+
+    let wblockFile = null;
+    try {
+      await openOffice();
+
+      // 1. Ribbon reachability + verb-first with 0 selection (no dead ends, actionable messages).
+      await recordStep('Blocks & Xref Ribbon (0 selection)', 'Insert > Block Editor / Add Field / Sync Fields / Add Grips / Name Blocks / WBlock / Xrefs / Clip Xref', 'Verb-First (0 selection)', async () => {
+        await clickRibbonTab(page, 'Insert');
+        const labels = ['Block Editor', 'Add Field', 'Sync Fields', 'Add Grips', 'Name Blocks', 'WBlock', 'Xrefs', 'Attach Xref', 'Clip Xref'];
+        for (const l of labels) {
+          const n = await page.locator('.cad-ribbon-strip .cad-tool-btn', { hasText: new RegExp(`^${l}$`, 'i') }).count();
+          assert(n >= 1, `Ribbon button "${l}" must be visible on Insert (Preview ON)`);
+        }
+        const opened = [];
+        for (const [label, expectTitle] of [
+          [/^Block Editor$/i, /Block Editor/i],
+          [/^Add Field$/i, /Block Attributes/i],
+          [/^Sync Fields$/i, /Block Attributes/i],
+          [/^WBlock$/i, /Save as New Drawing File/i],
+          [/^Xrefs$/i, /Xref/i],
+        ]) {
+          await escAll();
+          await clickRibbonTool(page, label);
+          const st = await inspectOpenModalForDeadEnd(page);
+          assert(st.open && expectTitle.test(st.title), `${label} must open its dialog (got ${JSON.stringify(st)})`);
+          assert(!st.deadEnd, `${label} opened a dead-end modal: ${JSON.stringify(st)}`);
+          opened.push(st.title);
+          await page.keyboard.press('Escape');
+          await waitNoModal();
+        }
+        // Add Grips (0 selection) goes straight to the canvas: click the block; chips switch type or open the full dialog.
+        await escAll();
+        await clickRibbonTool(page, /^Add Grips$/i);
+        await waitCmd('DYNBLOCKEDITOR');
+        assert((await page.locator('.modal-card').count()) === 0, 'Add Grips must not open a dialog when a block is on screen');
+        assert((await page.locator('.cli-opt-chip', { hasText: /More options/ }).count()) >= 1, 'Add Grips must offer "More options…" (full grip dialog)');
+        await page.keyboard.press('Escape');
+        await waitNoCmd();
+        opened.push('Add Grips → canvas');
+        // ATTSYNC with an out-of-date copy lists it before changing anything.
+        await clickRibbonTool(page, /^Sync Fields$/i);
+        const syncText = await page.locator('[data-testid="attsync-section"]').innerText();
+        assert(/SKRIVEBORD/.test(syncText) && /1 of 4/.test(syncText) && /PLADS/.test(syncText), `ATTSYNC must preview "1 of 4 copies lack PLADS" (got "${syncText.slice(0, 160)}")`);
+        await page.keyboard.press('Escape');
+        await waitNoModal();
+        // Clip Xref with no Xref in the drawing → clear message, no command left running.
+        await clickRibbonTool(page, /^Clip Xref$/i);
+        assert(/attach one first/i.test(await logText()), 'Clip Xref without an Xref must say how to fix it (attach one first)');
+        assert((await activeName()) === null, 'Clip Xref without an Xref must not leave a command running');
+        return `Opened: ${opened.join(' | ')}; ATTSYNC preview + XCLIP guidance verified`;
+      });
+
+      // 2. Table 4 (no ATTRIB) gets a seat number — Properties (noun-first, 2 clicks) and ATTEDIT (verb-first pick).
+      await recordStep('Edit attribute values (ATTEDIT / Properties)', 'Click table > Properties field > Enter; ATTEDIT > click block', 'Noun-First + Verb-First', async () => {
+        await escAll();
+        await clickWorld(6800, 0);
+        if ((await page.locator('[data-testid="attr-value-PLADS"]').count()) === 0) await page.keyboard.press('Control+1');
+        const input = page.locator('[data-testid="attr-value-PLADS"]').first();
+        await input.waitFor({ state: 'visible', timeout: 3000 });
+        assert((await page.locator('[data-testid="attr-values-missing-hint"]').count()) >= 1, 'Properties must explain that table 4 has no stored PLADS yet');
+        const u0 = (await summary()).undoDepth;
+        await input.click();
+        await input.fill('4');
+        await input.press('Enter');
+        await waitRaf(page);
+        let doc = await getActiveDoc(page);
+        assert(tableAt(doc, 6000)?.attributes?.PLADS === '4', `Table 4 must get PLADS=4 (got ${JSON.stringify(tableAt(doc, 6000)?.attributes)})`);
+        assert((await summary()).undoDepth - u0 === 1, 'One value edit must be exactly one undo step');
+        // Leave the text box (as a user does by moving to the drawing) — inside a text box Ctrl+Z undoes typing only.
+        await page.evaluate(() => document.activeElement instanceof HTMLElement && document.activeElement.blur());
+        await undo();
+        doc = await getActiveDoc(page);
+        assert(tableAt(doc, 6000)?.attributes?.PLADS !== '4', 'Undo must revert the seat number');
+        await page.keyboard.press('Control+y');
+        await waitRaf(page);
+
+        // ATTEDIT verb-first: asks to click the block, then the values dialog opens on that copy; Save closes it.
+        await escAll();
+        await submitCli(page, 'ATTEDIT');
+        await waitCmd('ATTEDIT');
+        await clickWorld(4800, 200); // inside table 3 (not on an edge)
+        const dlgInput = page.locator('.modal-card [data-testid="attr-value-PLADS"]');
+        await dlgInput.waitFor({ state: 'visible', timeout: 3000 });
+        await waitFor('the cursor in the first ATTEDIT value', () => document.activeElement?.closest('.modal-card') && document.activeElement?.getAttribute('data-testid') === 'attr-value-PLADS', null);
+        await dlgInput.fill('33');
+        await dlgInput.press('Enter');
+        await waitNoModal();
+        doc = await getActiveDoc(page);
+        assert(tableAt(doc, 4000)?.attributes?.PLADS === '33', 'ATTEDIT must store the value on the clicked copy');
+        // Esc cancels the pick without side effects
+        await escAll();
+        await submitCli(page, 'ATTEDIT');
+        await waitCmd('ATTEDIT');
+        await page.keyboard.press('Escape');
+        await waitNoCmd();
+        return 'Table 4 PLADS via Properties (1 undo step, undo/redo ok); ATTEDIT click-inside pick + Save closes; Esc cancels';
+      });
+
+      // 3. ATTSYNC one click.
+      await recordStep('Sync fields (ATTSYNC)', 'Insert > Sync Fields > Sync All', 'Verb-First', async () => {
+        await escAll();
+        await undo(); // back to table 4 without PLADS (undo ATTEDIT 33, then seat number)
+        await undo();
+        let doc = await getActiveDoc(page);
+        assert(tableAt(doc, 6000)?.attributes?.PLADS === undefined, 'Precondition: table 4 has no PLADS');
+        await clickRibbonTool(page, /^Sync Fields$/i);
+        await page.locator('[data-testid="attsync-all-btn"]').click();
+        await waitNoModal(); // result visible, not covered by the dialog
+        doc = await getActiveDoc(page);
+        assert(tableAt(doc, 6000)?.attributes?.PLADS === '?', `ATTSYNC must give table 4 the default "?" (got ${JSON.stringify(tableAt(doc, 6000)?.attributes)})`);
+        assert(tableAt(doc, 0)?.attributes?.PLADS === '1', 'ATTSYNC must keep existing values');
+        await undo();
+        doc = await getActiveDoc(page);
+        assert(tableAt(doc, 6000)?.attributes?.PLADS === undefined, 'One undo must revert ATTSYNC');
+        return 'Sync All gives table 4 PLADS="?", keeps 1/2/3; one undo reverts';
+      });
+
+      // 4. ATTDEF: field placed with the mouse on the clicked block, at the block text height; chained second field; Esc/Undo.
+      await recordStep('Add a field (ATTDEF)', 'Insert > Add Field > type name > Enter > click block', 'Canvas Placement (ghost + snap)', async () => {
+        await escAll();
+        await page.keyboard.press('Escape');
+        await clickRibbonTool(page, /^Add Field$/i);
+        await page.waitForFunction(() => document.activeElement?.getAttribute('data-testid') === 'attdef-tag', null, { timeout: 3000 });
+        await page.keyboard.type('REV');
+        await page.keyboard.press('Tab');
+        await page.keyboard.type('A');
+        await page.keyboard.press('Enter');
+        await waitNoModal();
+        await waitCmd('ATTDEF');
+        // Click outside every block: refused with guidance, nothing added.
+        await clickWorld(3000, -1000);
+        assert(/Click on the block/i.test(await logText()), 'A click beside the blocks must explain to click on a block');
+        await clickWorld(2100, 650); // inside table 2
+        let doc = await getActiveDoc(page);
+        const rev = doc.blocks.SKRIVEBORD?.attDefs?.find((a) => a.tag === 'REV');
+        assert(rev && Math.abs(rev.height - 120) < 1e-6, `REV must use the block text height 120 (got ${rev?.height})`);
+        // ~2 screen pixels at this zoom (≈5 drawing units per pixel)
+        assert(Math.abs(rev.position.x - 100) < 12 && Math.abs(rev.position.y - 650) < 12, `REV must land where clicked (block space ≈100,650), got ${JSON.stringify(rev.position)}`);
+        assert(inserts(doc).filter((e) => e.blockName === 'SKRIVEBORD').every((e) => e.attributes?.REV === 'A'), 'Every copy must get REV=A');
+        // Chained: next field typed straight away.
+        await submitCli(page, 'DATE=2026-12-07');
+        await clickWorld(2100, 500);
+        await submitCli(page, '');
+        await waitNoCmd();
+        doc = await getActiveDoc(page);
+        const date = doc.blocks.SKRIVEBORD?.attDefs?.find((a) => a.tag === 'DATE');
+        assert(date && date.defaultValue === '2026-12-07' && Math.abs(date.height - 120) < 1e-6, `Chained DATE field wrong: ${JSON.stringify(date)}`);
+        // Undo removes exactly the last field.
+        await undo();
+        doc = await getActiveDoc(page);
+        assert(!doc.blocks.SKRIVEBORD.attDefs.some((a) => a.tag === 'DATE') && doc.blocks.SKRIVEBORD.attDefs.some((a) => a.tag === 'REV'), 'One undo must remove only the last field');
+        // Esc during placement adds nothing.
+        await clickRibbonTool(page, /^Add Field$/i);
+        await waitFor('cursor in the field name box', () => document.activeElement?.getAttribute('data-testid') === 'attdef-tag', null);
+        await page.keyboard.type('TMP');
+        await page.keyboard.press('Enter');
+        await waitCmd('ATTDEF');
+        await page.keyboard.press('Escape');
+        await waitNoCmd();
+        doc = await getActiveDoc(page);
+        assert(!doc.blocks.SKRIVEBORD.attDefs.some((a) => a.tag === 'TMP'), 'Esc must not add the field');
+        return 'REV placed by click at 100,650 height 120 on all copies; chained DATE=…; undo/Esc verified';
+      });
+
+      // 5. Dynamic grips: noun-first width grip in 3 clicks; verb-first via Block Editor tab; undo.
+      await recordStep('Make a table stretchable (DYNBLOCKEDITOR)', 'Click table > Add Grips > click right edge', 'Noun-First + Canvas Placement', async () => {
+        await escAll();
+        await clickWorld(800, 0);
+        await clickRibbonTool(page, /^Add Grips$/i);
+        await waitCmd('DYNBLOCKEDITOR');
+        assert((await page.locator('.modal-card').count()) === 0, 'Noun-first Dynamic Grips must not open a dialog');
+        await clickWorld(1600, 400);
+        let doc = await getActiveDoc(page);
+        const grip = doc.blocks.SKRIVEBORD.dynamicParams?.[0];
+        assert(grip?.kind === 'stretch' && grip.axis === 'x' && Math.abs(grip.position.x - 1600) < 1, `Width grip must sit on the right edge: ${JSON.stringify(grip)}`);
+        await undo();
+        doc = await getActiveDoc(page);
+        assert(!(doc.blocks.SKRIVEBORD.dynamicParams ?? []).length, 'One undo must remove the grip');
+        // Verb-first: Add Grips > click the block (no dialog, no dropdown); Depth via chip.
+        await escAll();
+        await page.keyboard.press('Escape');
+        await clickRibbonTool(page, /^Add Grips$/i);
+        await waitCmd('DYNBLOCKEDITOR');
+        assert((await page.locator('.modal-card').count()) === 0, 'Verb-first Add Grips must go straight to the canvas');
+        // Clicking empty canvas is refused (stays in the command, nothing added).
+        await clickWorld(1800, 400);
+        assert(!((await getActiveDoc(page)).blocks.SKRIVEBORD.dynamicParams ?? []).length, 'A click beside the block must not add a grip');
+        await waitCmd('DYNBLOCKEDITOR');
+        await page.locator('.cli-opt-chip', { hasText: /Depth/ }).first().click();
+        await clickWorld(2800, 800);
+        doc = await getActiveDoc(page);
+        const depth = doc.blocks.SKRIVEBORD.dynamicParams?.[0];
+        assert(depth?.kind === 'stretch' && depth.axis === 'y' && Math.abs(depth.position.y - 800) < 1, `Depth grip wrong: ${JSON.stringify(depth)}`);
+        await undo();
+        // "More options…" still opens the full grip dialog (name, field link, auto-wipeout).
+        await escAll();
+        await clickRibbonTool(page, /^Add Grips$/i);
+        await waitCmd('DYNBLOCKEDITOR');
+        await page.locator('.cli-opt-chip', { hasText: /More options/ }).first().click();
+        await page.locator('[data-testid="dyngrip-place-btn"]').waitFor({ state: 'visible', timeout: 5000 });
+        await page.keyboard.press('Escape');
+        await waitNoModal();
+        return 'Width grip at x=1600 in 3 clicks (no dialog); verb-first: Add Grips > Depth chip > click block (3 clicks, miss refused); More options opens dialog; undo verified';
+      });
+
+      // 6. Name unnamed blocks with a preview list.
+      await recordStep('Name unnamed blocks (RENAMEANONBLOCKS)', 'Insert > Name Blocks > type name > Rename', 'Verb-First', async () => {
+        await escAll();
+        await clickRibbonTool(page, /^Name Blocks$/i);
+        await page.locator('[data-testid="anon-name-0"]').fill('shelf');
+        await page.locator('[data-testid="anon-rename-btn"]').click();
+        await waitNoModal();
+        let doc = await getActiveDoc(page);
+        assert(doc.blocks.SHELF && !doc.blocks['*U7'], `*U7 must become SHELF (blocks: ${Object.keys(doc.blocks).join(',')})`);
+        assert(inserts(doc).some((e) => e.blockName === 'SHELF'), 'The copy must follow the new name');
+        await undo();
+        doc = await getActiveDoc(page);
+        assert(doc.blocks['*U7'], 'Undo must restore *U7');
+        return '*U7 → SHELF incl. its copy; undo restores';
+      });
+
+      // 7. BEDIT / BSAVE / BCLOSE in the canvas.
+      await recordStep('Edit a block in the canvas (BEDIT/BSAVE/BCLOSE)', 'Click table > Block Editor > Edit Geometry in Canvas > Save / Cancel', 'Noun-First', async () => {
+        await escAll();
+        await clickWorld(800, 0);
+        await clickRibbonTool(page, /^Block Editor$/i);
+        await page.locator('[data-testid="bedit-edit-geometry-btn"]').click();
+        await waitNoModal();
+        const before = (await getActiveDoc(page)).blocks.SKRIVEBORD.entities.length;
+        await submitCli(page, 'LINE');
+        await submitCli(page, '100,100');
+        await submitCli(page, '300,100');
+        await submitCli(page, '');
+        await page.locator('button', { hasText: /^Save Block \(BSAVE\)$/ }).first().click();
+        await waitRaf(page);
+        let doc = await getActiveDoc(page);
+        assert(doc.blocks.SKRIVEBORD.entities.length === before + 1, `BSAVE must add the line to the block (${before} → ${doc.blocks.SKRIVEBORD.entities.length})`);
+        // BCLOSE with unsaved changes asks in the bar; Discard keeps the block unchanged.
+        await escAll();
+        await clickWorld(800, 0);
+        await clickRibbonTool(page, /^Block Editor$/i);
+        await page.locator('[data-testid="bedit-edit-geometry-btn"]').click();
+        await waitNoModal();
+        await submitCli(page, 'LINE');
+        await submitCli(page, '100,200');
+        await submitCli(page, '300,200');
+        await submitCli(page, '');
+        await page.locator('button', { hasText: /^Cancel \(BCLOSE\)$/ }).first().click();
+        await page.locator('[data-testid="bclose-confirm"]').waitFor({ state: 'visible', timeout: 3000 });
+        await page.locator('[data-testid="bclose-discard-btn"]').click();
+        await waitRaf(page);
+        doc = await getActiveDoc(page);
+        assert(doc.blocks.SKRIVEBORD.entities.length === before + 1, 'BCLOSE › Discard must keep the saved block unchanged');
+        return `BSAVE added 1 line to all copies; BCLOSE asked and discarded (${before + 1} block objects)`;
+      });
+
+      // 8. WBLOCK: noun-first block → download is a modern DWG (AC1015) with the block field; verb-first pick + base point; Esc.
+      await recordStep('Save a block as a file (WBLOCK)', 'Click table > WBlock; WBlock > Objects I pick > Enter > base point', 'Noun-First + Verb-First', async () => {
+        await escAll();
+        await clickWorld(2800, 0);
+        let dlP = page.waitForEvent('download', { timeout: 8000 });
+        await clickRibbonTool(page, /^WBlock$/i);
+        let dl = await dlP;
+        let bytes = fs.readFileSync(await dl.path());
+        assert(bytes.subarray(0, 6).toString('latin1') === 'AC1015', `WBLOCK must write DWG R2000 (AC1015), got "${bytes.subarray(0, 6).toString('latin1')}" (AC1004 no longer allowed)`);
+        assert(dl.suggestedFilename() === 'SKRIVEBORD.dwg', `File name must be the block name (got ${dl.suggestedFilename()})`);
+        wblockFile = path.join(tmpDir, 'SKRIVEBORD.dwg');
+        fs.writeFileSync(wblockFile, bytes); // reopened in Desk2D at the end (field + block checked after a real round trip)
+        await page.locator('[data-testid="file-notice"]').waitFor({ state: 'visible', timeout: 3000 });
+        assert(/SKRIVEBORD\.dwg/.test(await page.locator('[data-testid="file-notice"]').innerText()), 'An on-screen notice must name the saved file');
+
+        // Verb-first: nothing selected → dialog → pick objects on canvas → Enter → click base point.
+        await escAll();
+        await clickRibbonTool(page, /^WBlock$/i);
+        await page.locator('[data-testid="wblock-src-selection"]').check();
+        await page.locator('[data-testid="wblock-filename"]').fill('two-tables');
+        await page.locator('[data-testid="wblock-pick-objects-btn"]').click();
+        await waitNoModal();
+        await waitCmd('WBLOCK');
+        await clickWorld(800, 0);
+        await clickWorld(2800, 0);
+        await submitCli(page, '');
+        dlP = page.waitForEvent('download', { timeout: 8000 });
+        await clickWorld(0, 0);
+        dl = await dlP;
+        bytes = fs.readFileSync(await dl.path());
+        assert(dl.suggestedFilename() === 'two-tables.dwg' && bytes.subarray(0, 6).toString('latin1') === 'AC1015', `Picked objects must save as two-tables.dwg (AC1015), got ${dl.suggestedFilename()}`);
+        // Esc at the base-point step writes nothing.
+        await escAll();
+        await clickWorld(800, 0);
+        await page.keyboard.down('Shift');
+        await clickWorld(2800, 0);
+        await page.keyboard.up('Shift');
+        await submitCli(page, 'WBLOCK');
+        await waitCmd('WBLOCK');
+        let downloaded = false;
+        const onDl = () => { downloaded = true; };
+        page.on('download', onDl);
+        await page.keyboard.press('Escape');
+        await waitNoCmd();
+        await page.waitForTimeout(300);
+        page.off('download', onDl);
+        assert(!downloaded, 'Esc at the WBLOCK base point must not save a file');
+        return 'SKRIVEBORD.dwg = AC1015 with PLADS + notice; picked objects → two-tables.dwg; Esc writes nothing';
+      });
+
+      // 9. XATTACH: ghost placement, Enter = 0,0; scale chip + click; Esc; undo.
+      await recordStep("Attach the architect's plan (XATTACH)", 'Insert > Attach Xref > file > Enter', 'Canvas Placement (ghost, Enter = 0,0)', async () => {
+        await escAll();
+        let chooserP = page.waitForEvent('filechooser', { timeout: 5000 });
+        await clickRibbonTool(page, /^Attach Xref$/i);
+        await (await chooserP).setFiles(archPath);
+        await waitCmd('XATTACH');
+        assert((await summary()).activeCommand?.prompt?.includes('Enter for 0,0'), 'XATTACH must offer Enter = 0,0');
+        await page.keyboard.press('Enter'); // focus is on the command line already
+        await waitNoCmd();
+        let doc = await getActiveDoc(page);
+        const xrs = doc.entities.filter((e) => e.type === 'xref');
+        assert(xrs.length === 1 && xrs[0].position.x === 0 && xrs[0].position.y === 0, `Xref must land at 0,0 (got ${JSON.stringify(xrs.map((x) => x.position))})`);
+        // Second attach: Esc places nothing.
+        chooserP = page.waitForEvent('filechooser', { timeout: 5000 });
+        await clickRibbonTool(page, /^Attach Xref$/i);
+        await (await chooserP).setFiles(archPath);
+        await waitCmd('XATTACH');
+        await page.keyboard.press('Escape');
+        await waitNoCmd();
+        doc = await getActiveDoc(page);
+        assert(doc.entities.filter((e) => e.type === 'xref').length === 1, 'Esc during XATTACH placement must not attach');
+        // Scale chip + click place.
+        chooserP = page.waitForEvent('filechooser', { timeout: 5000 });
+        await clickRibbonTool(page, /^Attach Xref$/i);
+        await (await chooserP).setFiles(archPath);
+        await waitCmd('XATTACH');
+        await page.locator('.cli-opt-chip', { hasText: /^Scale/ }).first().click();
+        await submitCli(page, '0.5');
+        await clickWorld(5000, -1500);
+        doc = await getActiveDoc(page);
+        const scaled = doc.entities.filter((e) => e.type === 'xref').find((x) => Math.abs(x.position.x - 5000) < 12 && Math.abs(x.position.y + 1500) < 12);
+        assert(scaled && Math.abs(scaled.scaleX - 0.5) < 1e-9, `Scaled Xref must be placed at the click with scale 0.5 (got ${JSON.stringify(scaled && { p: scaled.position, s: scaled.scaleX })})`);
+        await undo();
+        doc = await getActiveDoc(page);
+        assert(doc.entities.filter((e) => e.type === 'xref').length === 1, 'One undo must remove the last attach');
+        return 'Enter → 0,0; Esc attaches nothing; Scale 0.5 + click; undo';
+      });
+
+      // 10. XCLIP: verb-first pick + two corners; noun-first; Off.
+      await recordStep('Clip an Xref (XCLIP)', 'Insert > Clip Xref > click Xref > 2 corners', 'Verb-First + Noun-First', async () => {
+        await escAll();
+        await clickRibbonTool(page, /^Clip Xref$/i);
+        await waitCmd('XCLIP');
+        await clickWorld(3000, -200); // on the wall line of the Xref
+        await clickWorld(-500, -500);
+        await clickWorld(4200, 1500);
+        let doc = await getActiveDoc(page);
+        let xr = doc.entities.find((e) => e.type === 'xref');
+        assert(xr?.clipPolygon?.length === 4, 'XCLIP must clip the Xref to 4 corners');
+        assert(Math.min(...xr.clipPolygon.map((p) => p.x)) <= -499 && Math.max(...xr.clipPolygon.map((p) => p.x)) >= 4199, `Clip corners wrong: ${JSON.stringify(xr.clipPolygon)}`);
+        // Noun-first: Xref selected → corners straight away; Off removes the clip.
+        await escAll();
+        await clickWorld(3000, -200);
+        await clickRibbonTool(page, /^Clip Xref$/i);
+        await waitCmd('XCLIP');
+        await page.locator('.cli-opt-chip', { hasText: /Off/ }).first().click();
+        await waitRaf(page);
+        doc = await getActiveDoc(page);
+        xr = doc.entities.find((e) => e.type === 'xref');
+        assert(!xr?.clipPolygon, 'XCLIP › Off must remove the clip');
+        await undo();
+        doc = await getActiveDoc(page);
+        assert(doc.entities.find((e) => e.type === 'xref')?.clipPolygon?.length === 4, 'Undo must restore the clip');
+        return 'Verb-first pick + corners; noun-first Off; undo restores';
+      });
+
+      // 11. Xref Manager (XREF) + XBIND: Insert merges layers, Bind prefixes; verb-first XBIND pick.
+      await recordStep('Bind an Xref (XREF / XBIND)', 'Insert > Xrefs > Insert; XBIND > click Xref > Bind', 'Verb-First + Dialog', async () => {
+        await escAll();
+        await clickRibbonTool(page, /^Xrefs$/i);
+        await page.locator('.modal-card button', { hasText: /^Insert$/ }).first().click();
+        await waitRaf(page);
+        let doc = await getActiveDoc(page);
+        assert(!doc.entities.some((e) => e.type === 'xref'), 'Insert must turn the Xref into a block');
+        assert(doc.layers.some((l) => l.name === 'A-WALL') && !doc.layers.some((l) => l.name.includes('$0$')), 'Insert must merge the Xref layers into this drawing');
+        await page.keyboard.press('Escape');
+        await waitNoModal();
+        await undo();
+        doc = await getActiveDoc(page);
+        assert(doc.entities.some((e) => e.type === 'xref'), 'Undo must bring the Xref back');
+        await escAll();
+        await submitCli(page, 'XBIND');
+        await waitCmd('XBIND');
+        await clickWorld(3000, -200);
+        await page.locator('.cli-opt-chip', { hasText: /^Bind/ }).first().click();
+        await waitNoCmd();
+        doc = await getActiveDoc(page);
+        assert(doc.layers.some((l) => /\$0\$A-WALL$/.test(l.name)), `Bind must keep layers apart as …$0$A-WALL (layers: ${doc.layers.map((l) => l.name).join(',')})`);
+        return 'Xref Manager › Insert merges layers (undo ok); XBIND verb-first › Bind prefixes $0$';
+      });
+
+      // 12. Reopen the WBLOCK file in Desk2D: modern DWG round trip keeps the block geometry and its field.
+      await recordStep('Reopen the saved block file (WBLOCK → DWG R2000)', 'File > Open SKRIVEBORD.dwg', 'Round Trip', async () => {
+        assert(wblockFile, 'WBLOCK step did not produce a file');
+        await escAll();
+        const tabsBefore = (await summary()).tabCount;
+        await page.setInputFiles('[data-testid="file-open-input"]', wblockFile);
+        await page.waitForFunction((n) => window.__DESK2D_TEST__.getStateSummary().tabCount > n || /SKRIVEBORD/i.test(window.__DESK2D_TEST__.getStateSummary().activeTabName || ''), tabsBefore, { timeout: 10000 });
+        await waitRaf(page);
+        const doc = await getActiveDoc(page);
+        const lines = doc.entities.filter((e) => e.type === 'line' || e.type === 'polyline');
+        assert(lines.length >= 4, `The reopened file must contain the table outline (got ${doc.entities.map((e) => e.type).join(',')})`);
+        const fieldDefs = doc.blocks.SKRIVEBORD?.attDefs ?? [];
+        assert(
+          (doc.blocks.SKRIVEBORD?.attDefs ?? []).some((a) => a.tag === 'PLADS' && Math.abs(a.height - 120) < 1e-6),
+          `The reopened WBLOCK file must keep the field PLADS (blocks: ${Object.keys(doc.blocks).join(',')}; ${fieldDefs.length} field/text objects)`,
+        );
+        return `Reopened SKRIVEBORD.dwg: ${lines.length} outline objects, field PLADS present`;
+      });
+
+      // 13. Title blocks live on layouts: ATTDEF + ATTEDIT clicks land on the paper sheet (not a pan).
+      await recordStep('Fields on a layout title block (ATTDEF / ATTEDIT in paper space)', 'Layout tab > Add Field > type name > Enter > click title block; ATTEDIT', 'Paper Space Canvas Placement', async () => {
+        await escAll();
+        const sheetPath = path.join(tmpDir, 'Sheet.dxf');
+        fs.writeFileSync(sheetPath, makeSheetDxf());
+        const tabsBefore = (await summary()).tabCount;
+        await page.setInputFiles('[data-testid="file-open-input"]', sheetPath);
+        await page.waitForFunction((n) => window.__DESK2D_TEST__.getStateSummary().tabCount > n, tabsBefore, { timeout: 10000 });
+        await waitRaf(page);
+        await page.locator('[data-testid^="space-tab-"]:not([data-testid="space-tab-model"])').first().click();
+        await page.waitForFunction(() => window.__DESK2D_TEST__.getStateSummary().activeSpace !== 'model', null, { timeout: 4000 });
+        let doc = await getActiveDoc(page);
+        const layout = doc.layouts.find((l) => l.id === doc.activeSpace);
+        assert(layout?.paperEntities?.some((e) => e.type === 'insert' && e.blockName === 'TB'), 'The title block must be on the layout');
+        await clickRibbonTool(page, /^Add Field$/i);
+        await page.waitForFunction(() => document.activeElement?.getAttribute('data-testid') === 'attdef-tag', null, { timeout: 4000 });
+        await page.keyboard.type('SHEET');
+        await page.keyboard.press('Enter');
+        await waitNoModal();
+        await waitCmd('ATTDEF');
+        await page.locator('[data-testid="paper-command-banner"]').waitFor({ state: 'visible', timeout: 4000 });
+        const box = await page.locator('canvas').first().boundingBox();
+        // Live ghost of the field follows the mouse on the sheet (overlay canvas gets painted).
+        const overlayInk = () => page.evaluate(() => {
+          const c = document.querySelector('[data-testid="cad-overlay-canvas"]');
+          const d = c.getContext('2d').getImageData(0, 0, c.width, c.height).data;
+          let n = 0;
+          for (let i = 3; i < d.length; i += 4) if (d[i] > 0) n++;
+          return n;
+        });
+        await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2 + 20, { steps: 3 });
+        await waitRaf(page);
+        await waitRaf(page);
+        assert((await overlayInk()) > 0, 'Placing a field on a layout must show a live ghost on the sheet');
+        // The title block covers most of the sheet, so the sheet centre is on the block.
+        await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2 + 20);
+        await waitRaf(page);
+        doc = await getActiveDoc(page);
+        const def = (doc.blocks.TB.attDefs ?? []).find((a) => a.tag === 'SHEET');
+        assert(def, `A click on the paper title block must add the field (log: ${(await logText()).slice(-300)})`);
+        assert(def.position.x > 0 && def.position.x < 400 && def.position.y > 0 && def.position.y < 270, `Field must land inside the title block: ${JSON.stringify(def.position)}`);
+        assert(doc.activeSpace !== 'model', 'Placing the field must not leave the layout');
+        await submitCli(page, '');
+        await waitNoCmd();
+        // ATTEDIT on the layout: the title block is still selected after placing, so its values open directly.
+        assert((await summary()).selectionIds?.length === 1, 'The title block must stay selected after adding its field');
+        await submitCli(page, 'ATTEDIT');
+        await page.locator('.modal-card').waitFor({ state: 'visible', timeout: 4000 });
+        assert((await page.locator('.modal-card').innerText()).includes('SHEET'), 'ATTEDIT on the layout must show the title block field');
+        await page.keyboard.press('Escape');
+        await waitNoModal();
+        // Noun-first on a layout with the mouse: a click on empty desk clears, a click on the title block selects it
+        // (a drag still pans the sheet).
+        await page.mouse.click(box.x + 6, box.y + 6);
+        await waitRaf(page);
+        assert(((await summary()).selectionIds?.length ?? 0) === 0, 'A click beside the sheet must clear the selection');
+        const tbId = (await getActiveDoc(page)).layouts.find((l) => l.id === doc.activeSpace).paperEntities.find((e) => e.type === 'insert' && e.blockName === 'TB').id;
+        await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2 + 20);
+        await waitRaf(page);
+        assert(JSON.stringify((await summary()).selectionIds) === JSON.stringify([tbId]), `A click on the title block on the sheet must select it (got ${JSON.stringify((await summary()).selectionIds)})`);
+        // Selected first, then ATTEDIT: its values open directly.
+        await submitCli(page, 'ATTEDIT');
+        await page.locator('.modal-card').waitFor({ state: 'visible', timeout: 4000 });
+        assert((await page.locator('.modal-card').innerText()).includes('SHEET'), 'ATTEDIT after clicking the title block must show its field');
+        await page.keyboard.press('Escape');
+        await waitNoModal();
+        // WBLOCK with the title block still selected saves it from the layout (no "switch to Model" refusal).
+        assert((await summary()).selectionIds?.length === 1, 'The title block must still be selected');
+        const dlP = page.waitForEvent('download', { timeout: 8000 });
+        await clickRibbonTool(page, /^WBlock$/i);
+        const dl = await dlP;
+        const tb = fs.readFileSync(await dl.path());
+        assert(tb.subarray(0, 6).toString('latin1') === 'AC1015' && dl.suggestedFilename() === 'TB.dwg', `WBLOCK on the layout must save TB.dwg as AC1015 (got ${dl.suggestedFilename()})`);
+        assert((await getActiveDoc(page)).activeSpace !== 'model', 'WBLOCK must not leave the layout');
+        return 'Layout: Add Field > SHEET > ghost > click title block (field inside TB); ATTEDIT opens its values; click-select the title block on the sheet > ATTEDIT; WBlock saves TB.dwg (AC1015)';
+      });
+
+      assert(guards.telemetry.pageErrors.length === 0 && guards.telemetry.consoleErrors.length === 0, `Console/page errors: ${JSON.stringify([...guards.telemetry.pageErrors, ...guards.telemetry.consoleErrors]).slice(0, 300)}`);
+    } finally {
+      await context.close();
+      fs.rmSync(tmpDir, { recursive: true, force: true });
+    }
+  },
+};

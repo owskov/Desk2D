@@ -240,7 +240,10 @@ export function LaserCleanupDialog(props: LaserCleanupDialogProps): React.ReactE
     if (!parsed) {
       if (item.source.kind === 'custom') {
         const data = item.source.data as DrawingSourceData;
-        parsed = { doc: data.doc, warnings: [] };
+        // The open drawing came from a file with units Desk2D cannot represent: its numbers are not mm.
+        parsed = data.doc.settings.unsupportedSourceUnits
+          ? { error: data.doc.settings.unsupportedSourceUnits }
+          : { doc: data.doc, warnings: data.doc.settings.importUnitsNote ? [data.doc.settings.importUnitsNote] : [] };
       } else {
         const file = item.source.file as File;
         const res = await parseExternalCadFileForNesting(file, 'mm');
@@ -314,6 +317,12 @@ export function LaserCleanupDialog(props: LaserCleanupDialogProps): React.ReactE
     () => ({
       id: 'laser-clean',
       title: 'DXF Laser Cleanup',
+      emptyHint: (
+        <>
+          One drawing with many parts? Split it first with <b>Split Parts</b> (SPLITPARTS), save the parts as DXF files and drop
+          them here.
+        </>
+      ),
       accept: '.dxf,.dwg',
       acceptLabel: '.DXF/.DWG',
       outputExt: '.dxf',

@@ -62,6 +62,7 @@ import {
   transformEntityByMatrix,
 } from '@core/index';
 import { evaluateFieldText } from '@scripting/index';
+import { isFullEllipseSweep } from './declaredUnits';
 
 interface HandleSeq {
   next: bigint;
@@ -966,9 +967,9 @@ function writeEntity(
       const isFull =
         e.startAngle === undefined ||
         e.endAngle === undefined ||
-        // Counter-clockwise sweep (a wrapped 3.0 → 2.99 rad ellipse is a 359.4° arc, not a sliver).
-        (((e.endAngle - e.startAngle) % (Math.PI * 2)) + Math.PI * 2) % (Math.PI * 2) >= Math.PI * 2 - 1e-9 ||
-        Math.abs(e.endAngle - e.startAngle) >= Math.PI * 2 - 1e-9;
+        // Counter-clockwise sweep (a wrapped 3.0 → 2.99 rad ellipse is a 359.4° arc, not a sliver;
+        // a wrapped 2π − 5e-7 → 1e-7 one is a sliver, not a full ellipse).
+        isFullEllipseSweep(e.startAngle, e.endAngle);
       let pStart = 0;
       let pEnd = Math.PI * 2;
       if (!isFull) {
@@ -2122,8 +2123,10 @@ export function writeDxf(doc: CadDocument, options?: { version?: DxfExportVersio
   b.pair(3, 'ANSI_1252');
   b.reserveHandseed();
   b.pair(9, '$INSUNITS');
+  // A drawing imported with units Desk2D cannot represent keeps its original code (never relabelled).
   const unitCode =
-    doc.settings.units === 'in'
+    doc.settings.unsupportedSourceUnitsCode ??
+    (doc.settings.units === 'in'
       ? 1
       : doc.settings.units === 'ft'
         ? 2
@@ -2131,7 +2134,7 @@ export function writeDxf(doc: CadDocument, options?: { version?: DxfExportVersio
           ? 5
           : doc.settings.units === 'm'
             ? 6
-            : 4;
+            : 4);
   b.pair(70, unitCode);
   b.pair(9, '$MEASUREMENT');
   b.pair(70, doc.settings.units === 'in' || doc.settings.units === 'ft' ? 0 : 1);

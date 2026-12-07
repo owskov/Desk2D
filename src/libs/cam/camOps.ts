@@ -2,11 +2,11 @@ import {
   add,
   angleBetweenPoints,
   bboxFromPoints,
+  decomposePolyline,
   dist,
   distPointToSegment,
   len,
   normalizeAngle,
-  offsetVertexChain,
   perp,
   Point2D,
   pointInPolygon,
@@ -28,6 +28,7 @@ import {
   isEntityLocked,
   isEntityVisible,
   makeBaseProps,
+  NON_PART_LAYER_RE,
   PolylineEntity,
   sampleSplineEntity,
   translateEntity,
@@ -95,6 +96,110 @@ function entityToClosedPoints(ent: CadEntity): Point2D[] | null {
   return null;
 }
 
+/** Chord length whose sagitta on radius r equals tol. */
+function chordForSagitta(r: number, tol: number): number {
+  // A circle smaller than the tolerance is within tolerance of any chord (exact-fit micro paths): never oversample it
+  if (tol >= r) return Math.max(1e-9, 2 * r);
+  return Math.max(1e-9, 2 * Math.sqrt(Math.max(0, 2 * r * tol - tol * tol)));
+}
+
+/** Points along polyline pieces with arcs sampled finely enough that no chord strays more than `tol` from the true arc. */
+function samplePolylineFine(vertices: readonly PolylineVertex[], closed: boolean, tol: number): Point2D[] {
+  const pieces = decomposePolyline(vertices, closed);
+  if (pieces.length === 0) return vertices.map((v) => pt(v.x, v.y));
+  const pts: Point2D[] = [];
+  for (let i = 0; i < pieces.length; i++) {
+    const pc = pieces[i];
+    if (pc.kind === 'line') {
+      if (i === 0) pts.push(pc.p1);
+      pts.push(pc.p2);
+    } else {
+      const arcPts = sampleArc(pc.arc, chordForSagitta(pc.arc.radius, tol), 4);
+      for (let j = i === 0 ? 0 : 1; j < arcPts.length; j++) pts.push(arcPts[j]);
+    }
+  }
+  return pts;
+}
+
+/**
+ * CAM-grade closed ring: like entityToClosedPoints, but circles and polyline arcs are sampled so every chord stays
+ * within `tol` of the true curve — the G-code exporter can then rebuild exact G2/G3 arcs from them.
+ */
+function camClosedRing(ent: CadEntity, tol: number): Point2D[] | null {
+  if (ent.type === 'circle') {
+    return sampleArc(
+      { center: ent.center, radius: ent.radius, startAngle: 0, endAngle: Math.PI * 2, clockwise: false },
+      chordForSagitta(ent.radius, tol),
+      ent.radius <= tol ? 8 : 48,
+    ).slice(0, -1);
+  }
+  if (
+    ent.type === 'polyline' &&
+    ent.vertices.length >= 2 &&
+    ent.vertices.some((v) => Math.abs(v.bulge ?? 0) > 1e-9) &&
+    (ent.closed || dist(ent.vertices[0], ent.vertices[ent.vertices.length - 1]) < 1e-3)
+  ) {
+    const pts = dedupeRing(samplePolylineFine(ent.vertices, true, tol));
+    return pts.length >= 3 ? pts : null;
+  }
+  // Ellipses and splines are sampled to the same chord tolerance (a fixed count lets a big ellipse stray
+  // ~0.5 mm from its chords, and a kerf path offset from the chords would gouge the real curve)
+  if (ent.type === 'ellipse' && entityToClosedPoints(ent)) {
+    const rMax = Math.max(ent.rx, ent.ry);
+    const step = rMax > tol ? 2 * Math.acos(Math.max(-1, 1 - tol / rMax)) : Math.PI / 4;
+    const n = Math.min(20000, Math.max(72, Math.ceil((2 * Math.PI) / step)));
+    return dedupeRing(sampleEllipse(ent, n));
+  }
+  if (ent.type === 'spline' && ent.closed && ent.points.length >= 3) {
+    let segs = 16;
+    let pts = sampleSplineEntity(ent, segs);
+    while (segs < 1024) {
+      const finer = sampleSplineEntity(ent, segs * 2);
+      // every new midpoint against the chord it splits
+      let dev = 0;
+      for (let k = 1; k < finer.length - 1; k += 2) {
+        dev = Math.max(dev, distPointToSegment(finer[k], finer[k - 1], finer[k + 1]));
+      }
+      pts = finer;
+      segs *= 2;
+      if (dev <= tol) break;
+    }
+    const ring = dedupeRing(pts);
+    return ring.length >= 3 ? ring : null;
+  }
+  return entityToClosedPoints(ent);
+}
+
+/**
+ * Curves of a laser / plasma SVG cut file as polylines within the 0.002 mm CAM chord tolerance (the general SVG
+ * exporter flattens arcs coarsely — on a 500 mm radius that is ~0.6 mm, more than a laser kerf). Circles and lines
+ * stay native. Closed curves stay closed.
+ */
+export function densifyCurvesForCutFile(doc: CadDocument, entities: readonly CadEntity[]): CadEntity[] {
+  const tol = camChordTol(doc);
+  return entities.map((e): CadEntity => {
+    const asPoly = (pts: Point2D[], closed: boolean): CadEntity =>
+      ({ ...makeBaseProps(doc), id: e.id, layer: e.layer, color: e.color, type: 'polyline', closed, vertices: pts.map((p) => ({ x: p.x, y: p.y })) }) as CadEntity;
+    if (e.type === 'polyline' && e.vertices.some((v) => Math.abs(v.bulge ?? 0) > 1e-9)) {
+      const pts = samplePolylineFine(e.vertices, e.closed, tol);
+      return asPoly(e.closed ? dedupeRing(pts) : pts, e.closed);
+    }
+    if (e.type === 'arc') {
+      return asPoly(sampleArc(e, chordForSagitta(e.radius, tol), 8), false);
+    }
+    if (e.type === 'ellipse' || (e.type === 'spline' && e.closed)) {
+      const ring = camClosedRing(e, tol);
+      if (ring) return asPoly(ring, true);
+    }
+    return e;
+  });
+}
+
+/** 0.002 mm in document units: the chord tolerance used when sampling curves for CAM. */
+function camChordTol(doc: CadDocument): number {
+  return 0.002 / (UNIT_TO_MM[doc.settings.units] ?? 1);
+}
+
 function segmentsIntersectInclusive(a1: Point2D, a2: Point2D, b1: Point2D, b2: Point2D, eps = 1e-9): boolean {
   const orient = (p: Point2D, q: Point2D, r: Point2D) => (q.x - p.x) * (r.y - p.y) - (q.y - p.y) * (r.x - p.x);
   const onSeg = (p: Point2D, q: Point2D, r: Point2D) =>
@@ -123,9 +228,12 @@ function hasSelfIntersection(pts: readonly Point2D[]): boolean {
   if (n < 4) return false;
   for (let i = 0; i < n; i++) {
     const a1 = pts[i], a2 = pts[(i + 1) % n];
+    const minX = Math.min(a1.x, a2.x) - 1e-9, maxX = Math.max(a1.x, a2.x) + 1e-9;
+    const minY = Math.min(a1.y, a2.y) - 1e-9, maxY = Math.max(a1.y, a2.y) + 1e-9;
     for (let j = i + 2; j < n; j++) {
       if (i === 0 && j === n - 1) continue;
       const b1 = pts[j], b2 = pts[(j + 1) % n];
+      if (Math.max(b1.x, b2.x) < minX || Math.min(b1.x, b2.x) > maxX || Math.max(b1.y, b2.y) < minY || Math.min(b1.y, b2.y) > maxY) continue;
       if (segmentsIntersectInclusive(a1, a2, b1, b2)) return true;
     }
   }
@@ -145,7 +253,8 @@ function ringEdgesIntersect(a: readonly Point2D[], b: readonly Point2D[]): boole
   return false;
 }
 
-function ringStrictlyInside(inner: readonly Point2D[], outer: readonly Point2D[]): boolean {
+/** Strict part-in-part containment (no edge crossings or touching): the ONE rule CAM and the cut list share. */
+export function ringStrictlyInside(inner: readonly Point2D[], outer: readonly Point2D[]): boolean {
   if (inner.length < 3 || outer.length < 3) return false;
   // A contour that crosses or touches the outer boundary is NOT a strict interior hole!
   if (ringEdgesIntersect(inner, outer)) return false;
@@ -160,6 +269,340 @@ function ringStrictlyInside(inner: readonly Point2D[], outer: readonly Point2D[]
 }
 
 // ============================================================================
+// Shared part / hole classification for KERFCOMP, DOGBONE, CUTLIST and the CNC / CAM Studio
+// ============================================================================
+
+/** Layer that receives kerf-compensated toolpaths, so the design outlines stay untouched and are never cut twice. */
+export const CAM_KERF_LAYER = 'CAM_KERF';
+
+/**
+ * Layers that never hold parts (title blocks, construction / centre lines, annotations…). Deliberately NOT
+ * FRAME / STOCK / SHEET / BORDER: woodworkers draw real parts (face frames, stock panels) on such layers.
+ */
+export const CAM_NON_PART_LAYER_RE = NON_PART_LAYER_RE;
+
+/** Closed outlines that are ignored as parts because of their layer name (DEFPOINTS excluded): say so in the UI. */
+export function referenceLayerOutlines(doc: CadDocument): Array<{ layer: string; count: number }> {
+  const byLayer = new Map<string, number>();
+  const tol = camChordTol(doc);
+  for (const e of doc.entities) {
+    if (e.layer.toUpperCase() === 'DEFPOINTS' || !CAM_NON_PART_LAYER_RE.test(e.layer) || !isEntityVisible(e, doc)) continue;
+    if (!camClosedRing(e, tol)) continue;
+    byLayer.set(e.layer, (byLayer.get(e.layer) ?? 0) + 1);
+  }
+  return [...byLayer].map(([layer, count]) => ({ layer, count }));
+}
+
+/** Common sheet goods sizes in mm (4×8 ft, 4×4 ft, 5×10 ft and metric boards); either orientation. */
+const STANDARD_SHEETS_MM: ReadonlyArray<readonly [number, number]> = [
+  [1220, 2440], [1220, 1220], [1250, 2500], [1500, 3000], [1525, 1525], [1525, 3050], [1830, 2440], [2070, 2800], [1000, 2000],
+];
+
+function isStandardSheet(doc: CadDocument, id: string): boolean {
+  const ent = doc.entities.find((e) => e.id === id);
+  const ring = ent ? camClosedRing(ent, camChordTol(doc)) : null;
+  if (!ring) return false;
+  const bb = bboxFromPoints(ring);
+  const w = bb.maxX - bb.minX;
+  const h = bb.maxY - bb.minY;
+  if (Math.abs(signedPolygonArea(ring)) < 0.98 * w * h) return false; // a rectangle
+  const mm = UNIT_TO_MM[doc.settings.units] ?? 1;
+  const a = Math.min(w, h) * mm;
+  const b = Math.max(w, h) * mm;
+  return STANDARD_SHEETS_MM.some(([s, l]) => Math.abs(a - s) <= s * 0.005 && Math.abs(b - l) <= l * 0.005);
+}
+
+/**
+ * Outlines that look like a drawn sheet / stock border rather than a part. Everything inside such a border is
+ * cut as a hole (smaller, no tabs), so the UI must say so. A top-level outline is flagged when
+ *  (a) it encloses a "hole" that has holes of its own (a panel with holes drawn inside the sheet), or
+ *  (b) it encloses two or more outlines covering at least a quarter of it (panels on a sheet or offcut — a face
+ *      frame matches as well, which is why the UI asks instead of acting), or
+ *  (c) it is a standard sheet size (4×8 ft, 2500×1250…) with anything inside.
+ * With a scope only the outlines around the scope are considered, plus (d) the scope holds nothing but "holes"
+ * (the user picked the panels) of a real size (≥ 5 % of the outline) — a part's own small holes do not count.
+ */
+export function findLikelySheetBorders(doc: CadDocument, scopeIds?: readonly string[]): string[] {
+  const tree = getContourTree(doc);
+  const children = new Map<string, string[]>();
+  for (const [id, node] of tree) if (node.parent) children.set(node.parent, [...(children.get(node.parent) ?? []), id]);
+  const areaMemo = new Map<string, number>();
+  const tol = camChordTol(doc);
+  const byId = new Map(doc.entities.map((e) => [e.id, e]));
+  const areaOf = (id: string) => {
+    if (!areaMemo.has(id)) {
+      const e = byId.get(id);
+      const r = e ? camClosedRing(e, tol) : null;
+      areaMemo.set(id, r ? Math.abs(signedPolygonArea(r)) : 0);
+    }
+    return areaMemo.get(id)!;
+  };
+  const rootOf = (id: string) => {
+    let cur = id;
+    while (tree.get(cur)?.parent) cur = tree.get(cur)!.parent!;
+    return cur;
+  };
+  const looksLikeBorder = (root: string) => {
+    const kids = children.get(root) ?? [];
+    if (kids.length === 0) return false;
+    if (kids.some((k) => (children.get(k) ?? []).length > 0)) return true;
+    // (b) also offcuts / small stock: a missed border makes every part inside it undersized. A face frame with
+    // openings matches too, so the UI only ASKS ("if it is a sheet border — not a part with openings…").
+    if (kids.length >= 2 && kids.reduce((s, k) => s + areaOf(k), 0) >= 0.25 * areaOf(root)) return true;
+    return isStandardSheet(doc, root);
+  };
+  const inScope = scopeIds && scopeIds.length > 0 ? scopeIds.filter((id) => tree.has(id)) : null;
+  const roots = inScope
+    ? [...new Set(inScope.map(rootOf))]
+    : [...tree].filter(([, n]) => n.depth === 0).map(([id]) => id);
+  const borders = new Set(roots.filter(looksLikeBorder));
+  if (inScope && inScope.length > 0 && inScope.every((id) => tree.get(id)!.depth % 2 === 1)) {
+    for (const id of inScope) {
+      const root = rootOf(id);
+      if (root !== id && (areaOf(id) >= 0.05 * areaOf(root) || isStandardSheet(doc, root))) borders.add(root);
+    }
+  }
+  return [...borders];
+}
+
+/**
+ * Move outlines to the non-printing DEFPOINTS layer (reusing an existing one whatever its case, created when
+ * missing) so they stop counting as parts. Outlines on locked layers are left alone.
+ */
+export function moveToDefpoints(doc: CadDocument, ids: readonly string[]): CadDocument {
+  const locked = new Set(doc.layers.filter((l) => l.locked).map((l) => l.name));
+  const idSet = new Set(ids.filter((id) => {
+    const e = doc.entities.find((x) => x.id === id);
+    return e && !locked.has(e.layer);
+  }));
+  if (idSet.size === 0) return doc;
+  const existing = doc.layers.find((l) => l.name.toUpperCase() === 'DEFPOINTS');
+  const base = doc.layers[0];
+  const name = existing?.name ?? 'DEFPOINTS';
+  return {
+    ...doc,
+    layers: existing || !base ? doc.layers : [...doc.layers, { ...base, name, printable: false, locked: false, visible: true, frozen: false, description: 'Sheet frames and reference geometry (never cut)' }],
+    entities: doc.entities.map((e) => (idSet.has(e.id) ? { ...e, layer: name } : e)),
+  };
+}
+
+/** True for geometry that can be a real part outline: visible, printable, not a sheet frame (DEFPOINTS) and not a kerf toolpath. */
+export function isCamPartCandidate(doc: CadDocument, ent: CadEntity): boolean {
+  const layer = ent.layer.toUpperCase();
+  if (layer === CAM_KERF_LAYER || CAM_NON_PART_LAYER_RE.test(layer)) return false;
+  // A generated kerf toolpath stays a toolpath even when it is moved to another layer
+  if (ent.camKerf) return false;
+  if (!isEntityVisible(ent, doc)) return false;
+  const lay = doc.layers.find((l) => l.name === ent.layer);
+  return !lay || lay.printable !== false;
+}
+
+interface ClassifiedRing {
+  id: string;
+  ring: Point2D[];
+  area: number;
+  minX: number;
+  minY: number;
+  maxX: number;
+  maxY: number;
+}
+
+function toClassifiedRing(ent: CadEntity, tol: number): ClassifiedRing | null {
+  // CAM-precision ring: a hole close to a big curved edge must not cross a coarse chord and become a "part"
+  const ring = camClosedRing(ent, tol);
+  if (!ring) return null;
+  const bb = bboxFromPoints(ring);
+  return { id: ent.id, ring, area: Math.abs(signedPolygonArea(ring)), minX: bb.minX, minY: bb.minY, maxX: bb.maxX, maxY: bb.maxY };
+}
+
+export interface ContourNode {
+  /** 0 = part outline, 1 = hole / pocket, 2 = island part inside a hole, … */
+  depth: number;
+  /** Smallest closed contour that contains this one (null for top-level parts). */
+  parent: string | null;
+}
+
+const contourTreeMemo = new WeakMap<CadDocument, Map<string, ContourNode>>();
+
+/** Even-odd containment tree of every closed part-candidate contour in the WHOLE drawing. */
+export function getContourTree(doc: CadDocument): Map<string, ContourNode> {
+  const hit = contourTreeMemo.get(doc);
+  if (hit) return hit;
+  const rings: ClassifiedRing[] = [];
+  const tol = camChordTol(doc);
+  for (const e of doc.entities) {
+    if (!isCamPartCandidate(doc, e)) continue;
+    const r = toClassifiedRing(e, tol);
+    if (r && r.area > 0) rings.push(r);
+  }
+  rings.sort((a, b) => b.area - a.area);
+  const depthByIdx: number[] = new Array(rings.length).fill(0);
+  const out = new Map<string, ContourNode>();
+  for (let i = 0; i < rings.length; i++) {
+    const c = rings[i];
+    let parent = -1;
+    for (let j = i - 1; j >= 0; j--) {
+      const o = rings[j];
+      if (o.area <= c.area) continue;
+      if (c.minX < o.minX || c.maxX > o.maxX || c.minY < o.minY || c.maxY > o.maxY) continue;
+      if (ringStrictlyInside(c.ring, o.ring) && (parent < 0 || o.area < rings[parent].area)) parent = j;
+    }
+    depthByIdx[i] = parent >= 0 ? depthByIdx[parent] + 1 : 0;
+    out.set(c.id, { depth: depthByIdx[i], parent: parent >= 0 ? rings[parent].id : null });
+  }
+  contourTreeMemo.set(doc, out);
+  return out;
+}
+
+const contourDepthMemo = new WeakMap<CadDocument, Map<string, number>>();
+
+/**
+ * Even-odd nesting depth of every closed part-candidate contour in the drawing:
+ * 0 = part outline, 1 = hole / pocket in a part, 2 = island part inside a hole, …
+ * Always computed against the WHOLE drawing, so a selected hole is still recognised as a hole.
+ */
+export function getContourDepths(doc: CadDocument): Map<string, number> {
+  const hit = contourDepthMemo.get(doc);
+  if (hit) return hit;
+  const out = new Map<string, number>();
+  for (const [id, n] of getContourTree(doc)) out.set(id, n.depth);
+  contourDepthMemo.set(doc, out);
+  return out;
+}
+
+/** Add the holes / pockets of every selected part outline, so "cut this part" always includes its cut-outs. */
+export function expandPartsWithHoles(doc: CadDocument, ids: readonly string[]): string[] {
+  const tree = getContourTree(doc);
+  const chosen = new Set(ids);
+  const out = [...ids];
+  for (const [id, n] of tree) {
+    if (chosen.has(id) || !n.parent || !chosen.has(n.parent)) continue;
+    if ((tree.get(n.parent)?.depth ?? 0) % 2 === 0 && n.depth % 2 === 1) out.push(id);
+  }
+  return out;
+}
+
+/** Geometry-only signature of an outline (ignores id, layer, colour…) so kerf toolpaths can tell when their source changed. */
+export function camGeometrySignature(ent: CadEntity): string {
+  const { id: _id, layer: _l, color: _c, colorAci: _ca, colorTrueColor: _ct, linetype: _lt, lineweight: _lw, ltscale: _ls, visible: _v, transparency: _t, cutListMeta: _m, camKerf: _k, dxfHandle: _h, groupId: _g, url: _u, ...geom } = ent as CadEntity & Record<string, unknown>;
+  const json = JSON.stringify(geom);
+  let h = 5381;
+  for (let i = 0; i < json.length; i++) h = ((h << 5) + h + json.charCodeAt(i)) | 0;
+  return `${json.length}:${(h >>> 0).toString(36)}`;
+}
+
+export interface KerfPathInfo {
+  kerfId: string;
+  /** Cutter width the path was generated for (document units). */
+  width: number;
+  /**
+   * False when the path no longer matches its outline: the outline changed after the kerf step (e.g. dog-bones added),
+   * the path itself was moved / copied / edited, a hole became a part (or the other way round), or several paths claim
+   * the same outline.
+   */
+  fresh: boolean;
+}
+
+const kerfInfoMemo = new WeakMap<CadDocument, Map<string, KerfPathInfo>>();
+
+/** Kerf toolpaths on {@link CAM_KERF_LAYER}, keyed by the id of the outline they were generated from. */
+export function getKerfPaths(doc: CadDocument): Map<string, KerfPathInfo> {
+  const hit = kerfInfoMemo.get(doc);
+  if (hit) return hit;
+  const byId = new Map(doc.entities.map((e) => [e.id, e]));
+  const depths = getContourDepths(doc);
+  const out = new Map<string, KerfPathInfo>();
+  const claims = new Map<string, number>();
+  for (const e of doc.entities) {
+    if (!e.camKerf || e.layer.toUpperCase() !== CAM_KERF_LAYER || !isEntityVisible(e, doc)) continue;
+    const k = e.camKerf;
+    const src = byId.get(k.sourceId);
+    if (!src) continue;
+    claims.set(k.sourceId, (claims.get(k.sourceId) ?? 0) + 1);
+    const fresh =
+      camGeometrySignature(src) === k.sourceSig &&
+      camGeometrySignature(e) === k.pathSig &&
+      depths.has(k.sourceId) &&
+      ((depths.get(k.sourceId) ?? 0) % 2 === 0) === k.outer;
+    out.set(k.sourceId, { kerfId: e.id, width: k.width, fresh });
+  }
+  // A copied part brought its toolpath along: neither copy can be trusted for this outline any more
+  for (const [id, n] of claims) if (n > 1) out.set(id, { ...out.get(id)!, fresh: false });
+  kerfInfoMemo.set(doc, out);
+  return out;
+}
+
+/** Map each closed source outline to its up-to-date kerf toolpath on {@link CAM_KERF_LAYER} (stale paths are left out). */
+export function findKerfPathsFor(doc: CadDocument, sourceIds: readonly string[]): Map<string, string> {
+  const info = getKerfPaths(doc);
+  const out = new Map<string, string>();
+  for (const id of sourceIds) {
+    const k = info.get(id);
+    if (k && k.fresh) out.set(id, k.kerfId);
+  }
+  return out;
+}
+
+/**
+ * Parts whose kerf toolpath runs closer than the cutter radius to ANOTHER outline: the cutter would cut into
+ * that neighbour (e.g. two panels drawn edge to edge, or parts nested with less spacing than the cutter).
+ * Returns the source outline ids of both sides of every clash.
+ */
+export function findCutterInterference(doc: CadDocument, sourceIds: readonly string[]): string[] {
+  const info = getKerfPaths(doc);
+  const depths = getContourDepths(doc);
+  const tol = camChordTol(doc);
+  const byId = new Map(doc.entities.map((e) => [e.id, e]));
+  const rings = new Map<string, { ring: Point2D[]; minX: number; minY: number; maxX: number; maxY: number }>();
+  const ringOf = (id: string) => {
+    if (rings.has(id)) return rings.get(id)!;
+    const e = byId.get(id);
+    const ring = e ? camClosedRing(e, tol) : null;
+    if (!ring) return null;
+    const bb = bboxFromPoints(ring);
+    const r = { ring, minX: bb.minX, minY: bb.minY, maxX: bb.maxX, maxY: bb.maxY };
+    rings.set(id, r);
+    return r;
+  };
+  const ringDist = (a: Point2D[], b: Point2D[], limit: number) => {
+    let best = Infinity;
+    for (let i = 0; i < a.length; i++) {
+      const a1 = a[i], a2 = a[(i + 1) % a.length];
+      for (let j = 0; j < b.length; j++) {
+        const b1 = b[j], b2 = b[(j + 1) % b.length];
+        if (segmentsIntersectInclusive(a1, a2, b1, b2)) return 0;
+        const d = Math.min(distPointToSegment(a1, b1, b2), distPointToSegment(b1, a1, a2));
+        if (d < best) {
+          best = d;
+          if (best < limit) return best;
+        }
+      }
+    }
+    return best;
+  };
+  const clash = new Set<string>();
+  const others = [...depths.keys()];
+  for (const id of sourceIds) {
+    const k = info.get(id);
+    if (!k?.fresh) continue;
+    const path = ringOf(k.kerfId);
+    if (!path) continue;
+    const r = k.width / 2;
+    const limit = r - Math.max(r * 1e-3, 1e-6);
+    for (const other of others) {
+      if (other === id) continue;
+      const o = ringOf(other);
+      if (!o || o.maxX < path.minX - r || o.minX > path.maxX + r || o.maxY < path.minY - r || o.minY > path.maxY + r) continue;
+      if (ringDist(path.ring, o.ring, limit) < limit) {
+        clash.add(id);
+        clash.add(other);
+      }
+    }
+  }
+  return [...clash];
+}
+
+// ============================================================================
 // FR-037: Kerf & Tool Diameter Compensation (KERFCOMP)
 // ============================================================================
 
@@ -169,14 +612,263 @@ export interface KerfCompOptions {
   keepOriginal?: boolean;
 }
 
+/**
+ * The cutter-centre path of a cutter of radius |d| running along the left side (d > 0) of the closed ring `pts`.
+ * Built from elements: every edge offset by d, plus a round arc (radius |d| about the corner) at every corner the
+ * path goes around, so an acute outside corner is never gouged. Neighbouring elements are joined at their true
+ * intersection (line–line, line–arc, arc–arc). An element whose join points pass each other (a curve, step or
+ * notch tighter than the cutter) is dropped and its neighbours are re-joined, so a step shallower than the cutter
+ * radius is followed by the arc around its corner and a tight inside curve comes out at the cutter radius.
+ * Returns null when no consistent path exists; the caller validates the result.
+ */
+function offsetRingTrimmed(
+  pts: readonly Point2D[],
+  d: number,
+): { vertices: PolylineVertex[]; maxDroppedRun: number; dropped: number } | null {
+  const n = pts.length;
+  if (n < 3) return null;
+  const R = Math.abs(d);
+  type El =
+    | { kind: 'line'; p: Point2D; u: Point2D; len: number; s: number; e: number }
+    | { kind: 'arc'; c: Point2D; a0: number; dir: number; sweep: number; s: number; e: number };
+  const els: El[] = [];
+  const dirs: Point2D[] = [];
+  const lens: number[] = [];
+  for (let i = 0; i < n; i++) {
+    const v = sub(pts[(i + 1) % n], pts[i]);
+    const l = Math.hypot(v.x, v.y);
+    if (l < 1e-12) return null;
+    dirs.push(pt(v.x / l, v.y / l));
+    lens.push(l);
+  }
+  const nrm = (i: number) => pt(-dirs[i].y * d, dirs[i].x * d);
+  // Elements in order: line(edge i), then the arc at the corner pts[i+1] when the path goes around it
+  const srcLen: number[] = [];
+  for (let i = 0; i < n; i++) {
+    const ni = nrm(i);
+    els.push({ kind: 'line', p: pt(pts[i].x + ni.x, pts[i].y + ni.y), u: dirs[i], len: lens[i], s: 0, e: lens[i] });
+    srcLen.push(lens[i]);
+    const j = (i + 1) % n;
+    const nj = nrm(j);
+    const theta = Math.atan2(ni.x * nj.y - ni.y * nj.x, ni.x * nj.x + ni.y * nj.y);
+    // Diverging: the next offset line starts ahead of where this one ends → the cutter swings around the corner
+    const gap = (pts[j].x + nj.x - (pts[j].x + ni.x)) * dirs[i].x + (pts[j].y + nj.y - (pts[j].y + ni.y)) * dirs[i].y;
+    if (gap > R * 1e-9 && Math.abs(theta) > 1e-9) {
+      els.push({ kind: 'arc', c: pts[j], a0: Math.atan2(ni.y, ni.x), dir: Math.sign(theta), sweep: Math.abs(theta), s: 0, e: Math.abs(theta) });
+      srcLen.push(0);
+    }
+  }
+  const m = els.length;
+  const at = (el: El, t: number): Point2D =>
+    el.kind === 'line'
+      ? pt(el.p.x + el.u.x * t, el.p.y + el.u.y * t)
+      : pt(el.c.x + R * Math.cos(el.a0 + el.dir * t), el.c.y + R * Math.sin(el.a0 + el.dir * t));
+  const paramOf = (el: El, q: Point2D): number => {
+    if (el.kind === 'line') return (q.x - el.p.x) * el.u.x + (q.y - el.p.y) * el.u.y;
+    let a = el.dir * (Math.atan2(q.y - el.c.y, q.x - el.c.x) - el.a0) - el.sweep / 2;
+    a = Math.atan2(Math.sin(a), Math.cos(a)); // wrap to (−π, π] about the arc middle
+    return a + el.sweep / 2;
+  };
+  const extent = (el: El) => (el.kind === 'line' ? el.e - el.s : (el.e - el.s) * R);
+  const intersections = (a: El, b: El): Point2D[] => {
+    if (a.kind === 'line' && b.kind === 'line') {
+      const den = a.u.x * b.u.y - a.u.y * b.u.x;
+      if (Math.abs(den) < 1e-12) return [];
+      const t = ((b.p.x - a.p.x) * b.u.y - (b.p.y - a.p.y) * b.u.x) / den;
+      return [at(a, t)];
+    }
+    if (a.kind === 'arc' && b.kind === 'arc') {
+      const dx = b.c.x - a.c.x, dy = b.c.y - a.c.y;
+      const dd = Math.hypot(dx, dy);
+      if (dd < 1e-12 || dd > 2 * R * (1 + 1e-9)) return [];
+      const h = Math.sqrt(Math.max(0, R * R - (dd / 2) * (dd / 2)));
+      const mx = a.c.x + dx / 2, my = a.c.y + dy / 2;
+      return [pt(mx - (dy / dd) * h, my + (dx / dd) * h), pt(mx + (dy / dd) * h, my - (dx / dd) * h)];
+    }
+    const ln = (a.kind === 'line' ? a : b) as Extract<El, { kind: 'line' }>;
+    const ar = (a.kind === 'arc' ? a : b) as Extract<El, { kind: 'arc' }>;
+    const t0 = (ar.c.x - ln.p.x) * ln.u.x + (ar.c.y - ln.p.y) * ln.u.y;
+    const foot = at(ln, t0);
+    const off = Math.hypot(foot.x - ar.c.x, foot.y - ar.c.y);
+    if (off > R * (1 + 1e-9)) return [];
+    const h = Math.sqrt(Math.max(0, R * R - off * off));
+    return [at(ln, t0 - h), at(ln, t0 + h)];
+  };
+  const prev = Array.from({ length: m }, (_, i) => (i - 1 + m) % m);
+  const next = Array.from({ length: m }, (_, i) => (i + 1) % m);
+  const alive = new Array<boolean>(m).fill(true);
+  const eps = R * 1e-9 + 1e-12;
+  // Initial joins: arcs meet their lines exactly; two lines meet at their intersection (a corner the path goes into)
+  const joinLL = (i: number): boolean => {
+    const a = els[i], b = els[next[i]];
+    const hits = intersections(a, b);
+    if (hits.length === 0) return false;
+    a.e = paramOf(a, hits[0]);
+    b.s = paramOf(b, hits[0]);
+    return true;
+  };
+  for (let i = 0; i < m; i++) {
+    const a = els[i], b = els[next[i]];
+    if (a.kind === 'line' && b.kind === 'line') {
+      // a straight continuation (no turn) keeps the nominal ends
+      if (Math.abs(a.u.x * b.u.y - a.u.y * b.u.x) < 1e-12 && a.u.x * b.u.x + a.u.y * b.u.y > 0) continue;
+      if (!joinLL(i)) return null;
+    }
+  }
+  // Re-join two elements after the ones between them were dropped: the first point where `a` meets `b`
+  const rejoin = (i: number, droppedMid: Point2D): boolean => {
+    const a = els[i], b = els[next[i]];
+    const hits = intersections(a, b);
+    if (hits.length === 0) return false;
+    let best: Point2D | null = null;
+    let bestT = Infinity;
+    for (const h of hits) {
+      const ta = paramOf(a, h), tb = paramOf(b, h);
+      if (ta >= a.s - eps && tb <= b.e + eps && ta < bestT) {
+        bestT = ta;
+        best = h;
+      }
+    }
+    if (!best) {
+      // none keeps both alive: take the one nearest the dropped piece and let the loop drop further
+      best = hits.reduce((p, q) => (dist(q, droppedMid) < dist(p, droppedMid) ? q : p));
+    }
+    a.e = paramOf(a, best);
+    b.s = paramOf(b, best);
+    return true;
+  };
+  let active = m;
+  let dropped = 0;
+  for (let guard = 0; guard < 4 * m + 8; guard++) {
+    let worst = -1;
+    let worstLen = -eps;
+    for (let i = 0; i < m; i++) {
+      if (!alive[i]) continue;
+      const ext = extent(els[i]);
+      if (ext < worstLen) {
+        worstLen = ext;
+        worst = i;
+      }
+    }
+    if (worst < 0) break;
+    if (active <= 3) return null;
+    const mid = at(els[worst], (els[worst].s + els[worst].e) / 2);
+    alive[worst] = false;
+    active--;
+    if (els[worst].kind === 'line') dropped++;
+    const p = prev[worst];
+    const q = next[worst];
+    next[p] = q;
+    prev[q] = p;
+    if (!rejoin(p, mid)) return null;
+  }
+  if (els.some((el, i) => alive[i] && extent(el) < -eps)) return null;
+  // Longest run of consecutive dropped source edges (by source length): a long one means a whole feature is skipped
+  let maxDroppedRun = 0;
+  const first = alive.indexOf(true);
+  if (first < 0) return null;
+  let run = 0;
+  for (let k = 1; k <= m; k++) {
+    const i = (first + k) % m;
+    if (alive[i]) run = 0;
+    else {
+      run += srcLen[i];
+      if (run > maxDroppedRun) maxDroppedRun = run;
+    }
+  }
+  const out: PolylineVertex[] = [];
+  let i = first;
+  do {
+    const el = els[i];
+    const s = at(el, el.s);
+    if (el.kind === 'arc') {
+      const sw = el.e - el.s;
+      if (sw * R > 1e-9) out.push({ x: s.x, y: s.y, bulge: Math.tan((el.dir * sw) / 4) });
+    } else if (el.e - el.s > 1e-9) {
+      out.push({ x: s.x, y: s.y });
+    }
+    i = next[i];
+  } while (i !== first);
+  return out.length >= 2 ? { vertices: out, maxDroppedRun, dropped } : null;
+}
+
+/** Chord ring of a bulged closed path with arcs split every ≤4° (chords then dip < 0.07 % of the radius). */
+function sampleToolpathRing(vertices: readonly PolylineVertex[]): Point2D[] {
+  const out: Point2D[] = [];
+  const n = vertices.length;
+  for (let k = 0; k < n; k++) {
+    const a = vertices[k];
+    const b = vertices[(k + 1) % n];
+    out.push(pt(a.x, a.y));
+    const bu = a.bulge ?? 0;
+    if (Math.abs(bu) < 1e-12) continue;
+    const theta = 4 * Math.atan(bu);
+    const chord = Math.hypot(b.x - a.x, b.y - a.y);
+    if (chord < 1e-12) continue;
+    const r = chord / (2 * Math.sin(Math.abs(theta) / 2));
+    const mx = (a.x + b.x) / 2;
+    const my = (a.y + b.y) / 2;
+    const h = r * Math.cos(Math.abs(theta) / 2) * Math.sign(theta);
+    // centre lies to the left of a→b for a CCW (positive bulge) arc
+    const cx = mx - ((b.y - a.y) / chord) * h;
+    const cy = my + ((b.x - a.x) / chord) * h;
+    const a0 = Math.atan2(a.y - cy, a.x - cx);
+    const steps = Math.max(1, Math.ceil(Math.abs(theta) / (Math.PI / 45)));
+    for (let s = 1; s < steps; s++) {
+      const ang = a0 + (theta * s) / steps;
+      out.push(pt(cx + r * Math.cos(ang), cy + r * Math.sin(ang)));
+    }
+  }
+  return dedupeRing(out, 1e-9);
+}
+
+/** True when some segment of closed ring `a` comes closer than `limit` to some segment of closed ring `b`. */
+function ringsCloserThan(a: readonly Point2D[], b: readonly Point2D[], limit: number): boolean {
+  for (let i = 0; i < a.length; i++) {
+    const a1 = a[i], a2 = a[(i + 1) % a.length];
+    const minX = Math.min(a1.x, a2.x) - limit, maxX = Math.max(a1.x, a2.x) + limit;
+    const minY = Math.min(a1.y, a2.y) - limit, maxY = Math.max(a1.y, a2.y) + limit;
+    for (let j = 0; j < b.length; j++) {
+      const b1 = b[j], b2 = b[(j + 1) % b.length];
+      if (Math.max(b1.x, b2.x) < minX || Math.min(b1.x, b2.x) > maxX || Math.max(b1.y, b2.y) < minY || Math.min(b1.y, b2.y) > maxY) continue;
+      if (segmentsIntersectInclusive(a1, a2, b1, b2)) return true;
+      if (Math.min(distPointToSegment(a1, b1, b2), distPointToSegment(a2, b1, b2), distPointToSegment(b1, a1, a2), distPointToSegment(b2, a1, a2)) < limit) return true;
+    }
+  }
+  return false;
+}
+
+/** True when every segment of `path` stays at least `minDist` from every segment of `ring`. */
+function ringClearanceAtLeast(path: readonly Point2D[], ring: readonly Point2D[], minDist: number): boolean {
+  const np = path.length;
+  const nr = ring.length;
+  for (let i = 0; i < np; i++) {
+    const a1 = path[i], a2 = path[(i + 1) % np];
+    const aMinX = Math.min(a1.x, a2.x) - minDist, aMaxX = Math.max(a1.x, a2.x) + minDist;
+    const aMinY = Math.min(a1.y, a2.y) - minDist, aMaxY = Math.max(a1.y, a2.y) + minDist;
+    for (let j = 0; j < nr; j++) {
+      const b1 = ring[j], b2 = ring[(j + 1) % nr];
+      if (Math.max(b1.x, b2.x) < aMinX || Math.min(b1.x, b2.x) > aMaxX || Math.max(b1.y, b2.y) < aMinY || Math.min(b1.y, b2.y) > aMaxY) continue;
+      if (segmentsIntersectInclusive(a1, a2, b1, b2)) return false;
+      const dd = Math.min(distPointToSegment(a1, b1, b2), distPointToSegment(a2, b1, b2), distPointToSegment(b1, a1, a2), distPointToSegment(b2, a1, a2));
+      if (dd < minDist) return false;
+    }
+  }
+  return true;
+}
+
 export interface KerfCompResult {
   doc: CadDocument;
   outerCompensated: number;
   innerCompensated: number;
   createdIds: string[];
   createdEntities: CadEntity[];
+  /** For each created entity (same index), the id of the outline it was offset from. */
+  sourceIdsOfCreated: string[];
   replacedIds: string[];
   collapsedIds: string[];
+  /** Outlines with a curve or notch tighter than the cutter: the toolpath rounds it at the cutter radius. */
+  roundedIds: string[];
 }
 
 export function applyKerfCompensation(
@@ -186,23 +878,29 @@ export function applyKerfCompensation(
 ): KerfCompResult {
   const halfKerf = options.kerfWidth / 2;
   if (!(halfKerf > 1e-6)) {
-    return { doc, outerCompensated: 0, innerCompensated: 0, createdIds: [], createdEntities: [], replacedIds: [], collapsedIds: [] };
+    return { doc, outerCompensated: 0, innerCompensated: 0, createdIds: [], createdEntities: [], sourceIdsOfCreated: [], replacedIds: [], collapsedIds: [], roundedIds: [] };
   }
 
   const idSet = new Set(entityIds);
-  const items: Array<{ ent: CadEntity; pts: Point2D[]; area: number }> = [];
+  // Part vs hole is decided against the WHOLE drawing (even-odd), so offsetting only a selected hole still shrinks it
+  const depths = getContourDepths(doc);
+  const items: Array<{ ent: CadEntity; pts: Point2D[]; area: number; depth: number }> = [];
   for (const ent of doc.entities) {
     if (!idSet.has(ent.id)) continue;
-    const pts = entityToClosedPoints(ent);
-    if (pts) items.push({ ent, pts, area: Math.abs(signedPolygonArea(pts)) });
+    const depth = depths.get(ent.id);
+    if (depth === undefined) continue; // hidden, sheet frame, non-printing or an existing kerf toolpath
+    const pts = camClosedRing(ent, camChordTol(doc));
+    if (pts) items.push({ ent, pts, area: Math.abs(signedPolygonArea(pts)), depth });
   }
   if (items.length === 0) {
-    return { doc, outerCompensated: 0, innerCompensated: 0, createdIds: [], createdEntities: [], replacedIds: [], collapsedIds: [] };
+    return { doc, outerCompensated: 0, innerCompensated: 0, createdIds: [], createdEntities: [], sourceIdsOfCreated: [], replacedIds: [], collapsedIds: [], roundedIds: [] };
   }
 
   const created: CadEntity[] = [];
   const createdIds: string[] = [];
+  const sourceIdsOfCreated: string[] = [];
   const collapsedIds: string[] = [];
+  const roundedIds: string[] = [];
   const replacedIds = new Set<string>();
   let outerCompensated = 0;
   let innerCompensated = 0;
@@ -212,12 +910,7 @@ export function applyKerfCompensation(
   const areaEps = 1e-6 * unitScale * unitScale;
 
   for (let i = 0; i < items.length; i++) {
-    const { ent, pts, area } = items[i];
-    let depth = 0;
-    for (let j = 0; j < items.length; j++) {
-      if (i === j || items[j].area <= area + areaEps) continue;
-      if (ringStrictlyInside(pts, items[j].pts)) depth++;
-    }
+    const { ent, pts, area, depth } = items[i];
     const isOuter = depth % 2 === 0;
     const layer = options.targetLayer ?? ent.layer;
 
@@ -226,6 +919,7 @@ export function applyKerfCompensation(
       if (nextR > 1e-5 * unitScale) {
         const id = createId();
         createdIds.push(id);
+        sourceIdsOfCreated.push(ent.id);
         replacedIds.add(ent.id);
         created.push({ ...ent, id, layer, radius: nextR });
         if (isOuter) outerCompensated++;
@@ -240,37 +934,35 @@ export function applyKerfCompensation(
     const isCCW = origSignedArea >= 0;
     const outwardSign = isCCW ? -1 : 1;
     const signedOffset = (isOuter ? outwardSign : -outwardSign) * halfKerf;
-    const offsetPts = dedupeRing(offsetVertexChain(pts, signedOffset, true));
-    const nextSignedArea = offsetPts.length >= 3 ? signedPolygonArea(offsetPts) : 0;
-
-    // Reject collapsed, inverted-winding, double-inverted (flipped past center), or self-intersecting offsets!
+    // Validate the path that is actually WRITTEN (never a fallback): same winding, right side of the outline,
+    // no self-crossing, and the cutter keeps half its width from every edge (no gouge anywhere). A curve or notch
+    // tighter than the cutter comes out at the cutter radius; skipping more than half a cutter circumference of
+    // outline (a whole feature the cutter cannot enter) is refused instead.
+    const trimmed = offsetRingTrimmed(pts, signedOffset);
+    const ring = trimmed ? sampleToolpathRing(trimmed.vertices) : null;
+    const nextSignedArea = ring && ring.length >= 3 ? signedPolygonArea(ring) : 0;
     const sameSign =
       (origSignedArea >= 0 && nextSignedArea > minValidArea) ||
       (origSignedArea < 0 && nextSignedArea < -minValidArea);
-    const nextAbsArea = Math.abs(nextSignedArea);
-    let edgesAligned = true;
-    if (offsetPts.length === pts.length) {
-      for (let k = 0; k < pts.length; k++) {
-        const oa = pts[k], ob = pts[(k + 1) % pts.length];
-        const na = offsetPts[k], nb = offsetPts[(k + 1) % offsetPts.length];
-        const dot = (ob.x - oa.x) * (nb.x - na.x) + (ob.y - oa.y) * (nb.y - na.y);
-        if (dot <= 1e-12 * unitScale * unitScale) {
-          edgesAligned = false;
-          break;
-        }
-      }
-    }
-    const containmentOk = isOuter
-      ? nextAbsArea > area + areaEps
-      : nextAbsArea < area - areaEps && offsetPts.every((p) => pointInPolygon(p, pts));
-    const valid = offsetPts.length >= 3 && sameSign && edgesAligned && containmentOk && !hasSelfIntersection(offsetPts);
+    const valid =
+      !!trimmed &&
+      !!ring &&
+      sameSign &&
+      trimmed.maxDroppedRun <= Math.PI * options.kerfWidth &&
+      (isOuter
+        ? Math.abs(nextSignedArea) > area + areaEps && pointInPolygon(pts[0], ring)
+        : Math.abs(nextSignedArea) < area - areaEps && pointInPolygon(ring[0], pts)) &&
+      !hasSelfIntersection(ring) &&
+      ringClearanceAtLeast(ring, pts, halfKerf * (1 - 1e-3));
     if (!valid) {
       collapsedIds.push(ent.id);
       continue;
     }
-
+    if (trimmed.dropped > 0) roundedIds.push(ent.id);
+    const vertices = trimmed.vertices;
     const id = createId();
     createdIds.push(id);
+    sourceIdsOfCreated.push(ent.id);
     replacedIds.add(ent.id);
     created.push({
       ...base,
@@ -279,7 +971,7 @@ export function applyKerfCompensation(
       color: ent.color,
       type: 'polyline',
       closed: true,
-      vertices: offsetPts.map((p) => ({ x: p.x, y: p.y })),
+      vertices,
     });
     if (isOuter) outerCompensated++;
     else innerCompensated++;
@@ -292,8 +984,109 @@ export function applyKerfCompensation(
     innerCompensated,
     createdIds,
     createdEntities: created,
+    sourceIdsOfCreated,
     replacedIds: [...replacedIds],
     collapsedIds,
+    roundedIds,
+  };
+}
+
+/** Drill tolerance: a round hole within ±0.5 % of the bit is drilled to size (unit rounding), anything else is milled. */
+export const DRILL_DIAMETER_TOLERANCE = 0.005;
+
+/** The ONE rule (Studio + exporter) for "this hole is the bit size and can be drilled". */
+export function isDrillableDiameter(holeDia: number, toolDia: number): boolean {
+  return toolDia > 0 && Math.abs(holeDia - toolDia) <= toolDia * DRILL_DIAMETER_TOLERANCE;
+}
+
+/** Relative clearance used to toolpath a slot / notch / hole that is exactly the cutter width. */
+export const EXACT_FIT_CLEARANCE = 1e-4;
+
+/** A kerf run that writes toolpaths to {@link CAM_KERF_LAYER} and replaces earlier kerf paths of the same outlines. */
+export interface KerfToolpathPlan {
+  result: KerfCompResult;
+  /** Closed part / hole outlines that were offset. */
+  sourceIds: string[];
+  /** Earlier kerf toolpaths of these outlines that the run replaces (re-running never stacks offsets). */
+  replacedKerfIds: string[];
+  /** Outlines with a slot, notch or hole exactly the cutter width: offset at 99.99 % of the width so the part is still cut. */
+  exactFitIds: string[];
+}
+
+export function planKerfToolpaths(doc: CadDocument, requestedIds: readonly string[] | undefined, kerfWidth: number): KerfToolpathPlan {
+  const depths = getContourDepths(doc);
+  const sourceIds = (requestedIds ?? doc.entities.map((e) => e.id)).filter((id) => depths.has(id));
+  const srcSet = new Set(sourceIds);
+  // Every earlier toolpath of these outlines is replaced — also when the new cutter is too big for a hole,
+  // so an old path can never be cut by mistake.
+  const replacedKerfIds = doc.entities.filter((e) => e.camKerf && srcSet.has(e.camKerf.sourceId)).map((e) => e.id);
+  const result = applyKerfCompensation(doc, sourceIds, { kerfWidth, keepOriginal: true, targetLayer: CAM_KERF_LAYER });
+  // A slot, notch or hole exactly the cutter width makes the offset touch itself (zero-width) and the whole
+  // outline would be dropped. The cutter does fit, so retry those outlines a hair narrower (0.01 %, far below
+  // machine resolution: a 6 mm bit is offset 0.0003 mm less) — a feature even 0.1 % narrower is still rejected.
+  const exactFitIds: string[] = [];
+  if (result.collapsedIds.length > 0) {
+    const retry = applyKerfCompensation(doc, result.collapsedIds, { kerfWidth: kerfWidth * (1 - EXACT_FIT_CLEARANCE), keepOriginal: true, targetLayer: CAM_KERF_LAYER });
+    if (retry.createdEntities.length > 0) {
+      const fitted = new Set(retry.sourceIdsOfCreated);
+      exactFitIds.push(...fitted);
+      result.createdEntities.push(...retry.createdEntities);
+      result.createdIds.push(...retry.createdIds);
+      result.sourceIdsOfCreated.push(...retry.sourceIdsOfCreated);
+      result.replacedIds.push(...retry.replacedIds);
+      result.outerCompensated += retry.outerCompensated;
+      result.innerCompensated += retry.innerCompensated;
+      result.collapsedIds = result.collapsedIds.filter((id) => !fitted.has(id));
+      result.roundedIds.push(...retry.roundedIds);
+      result.doc = { ...result.doc, entities: [...result.doc.entities, ...retry.createdEntities] };
+    }
+  }
+  const byId = new Map(doc.entities.map((e) => [e.id, e]));
+  result.createdEntities.forEach((e, i) => {
+    e.color = 'BYLAYER';
+    const srcId = result.sourceIdsOfCreated[i];
+    const src = byId.get(srcId);
+    if (src)
+      e.camKerf = {
+        sourceId: srcId,
+        width: kerfWidth,
+        sourceSig: camGeometrySignature(src),
+        pathSig: camGeometrySignature(e),
+        outer: (depths.get(srcId) ?? 0) % 2 === 0,
+      };
+  });
+  return { result, sourceIds, replacedKerfIds, exactFitIds };
+}
+
+/** True when a kerf run changes the drawing (new toolpaths, or old ones dropped because their hole is now too small). */
+export function kerfPlanChangesDoc(plan: KerfToolpathPlan): boolean {
+  return plan.result.createdEntities.length > 0 || plan.replacedKerfIds.length > 0;
+}
+
+/** Commit a {@link planKerfToolpaths} result: ensure the CAM_KERF layer exists, drop replaced paths, add the new ones. */
+export function applyKerfToolpathPlan(doc: CadDocument, plan: KerfToolpathPlan): CadDocument {
+  const drop = new Set(plan.replacedKerfIds);
+  const hasLayer = doc.layers.some((l) => l.name.toUpperCase() === CAM_KERF_LAYER);
+  return {
+    ...doc,
+    // A hidden / frozen / non-printing CAM_KERF layer would silently ignore the new toolpaths: an explicit kerf run shows it again
+    layers: hasLayer
+      ? doc.layers.map((l) => (l.name.toUpperCase() === CAM_KERF_LAYER && (!l.visible || l.frozen || l.printable === false) ? { ...l, visible: true, frozen: false, printable: true } : l))
+      : [
+          ...doc.layers,
+          {
+            name: CAM_KERF_LAYER,
+            color: '#ff00ff',
+            linetype: 'CONTINUOUS',
+            lineweight: 0.25,
+            visible: true,
+            frozen: false,
+            locked: false,
+            printable: true,
+            description: 'Kerf-compensated CNC / laser toolpaths (generated by KERFCOMP)',
+          },
+        ],
+    entities: [...doc.entities.filter((e) => !drop.has(e.id)), ...plan.result.createdEntities],
   };
 }
 
@@ -371,7 +1164,7 @@ export {
 } from './nestingEngine';
 
 // ============================================================================
-// FR-039: True Circular-Arc Dog-Bone / T-Bone Fillets, Finger-Joints & Tab-and-Slot
+// FR-039: True Circular-Arc Dog-Bone / T-Bone Fillets
 // ============================================================================
 
 function computeArcBulgeThroughMid(center: Point2D, pStart: Point2D, pThrough: Point2D, pEnd: Point2D): number {
@@ -535,173 +1328,13 @@ export function applyDogBoneFillets(
   return { entity: { ...pl, vertices: outVerts }, cornersModified };
 }
 
-export type FingerEdgePolarity = 'tabs' | 'slots' | 'flat';
-
 /**
- * FR-039: Generate a manifold laser/CNC finger-joint panel with crisp 90° corners,
- * zero duplicate vertices, monotonic edge progression, and configurable per-edge polarity.
+ * True when `ent` is a closed contour lying strictly inside another visible closed contour — i.e. a hole,
+ * pocket or slot cut out of a part (its material corners are the contour's convex corners).
  */
-export function generateFingerJointPanel(
-  width: number,
-  height: number,
-  materialThickness: number,
-  fingerCount: number,
-  kerfClearance: number,
-  doc: CadDocument,
-  origin: Point2D = pt(0, 0),
-  edgePolarity?: { bottom?: FingerEdgePolarity; right?: FingerEdgePolarity; top?: FingerEdgePolarity; left?: FingerEdgePolarity },
-): PolylineEntity {
-  const mmToDoc = (mm: number) => mm / (UNIT_TO_MM[doc.settings.units] ?? 1);
-  const w = Math.max(mmToDoc(1), width);
-  const h = Math.max(mmToDoc(1), height);
-  const n = Math.max(3, fingerCount % 2 === 0 ? fingerCount + 1 : fingerCount);
-  const t = Math.max(mmToDoc(0.5), materialThickness);
-  const k = Math.max(0, kerfClearance);
-  const rawVerts: Point2D[] = [];
-
-  const pushPt = (p: Point2D) => {
-    if (rawVerts.length === 0 || dist(rawVerts[rawVerts.length - 1], p) > 1e-6) {
-      rawVerts.push(p);
-    }
-  };
-
-  const addNotchedEdge = (p0: Point2D, p1: Point2D, outNormal: Point2D, mode: FingerEdgePolarity) => {
-    pushPt(p0);
-    if (mode === 'flat') {
-      pushPt(p1);
-      return;
-    }
-    const d = sub(p1, p0);
-    const L = len(d);
-    const u = scale(d, 1 / L);
-    const step = L / n;
-    // Clamp kerf so adjacent tabs/slots can never collide or reverse monotonicity
-    const effK = Math.min(k, step * 0.4);
-    const protrudeTabs = mode === 'tabs';
-    const dirSign = protrudeTabs ? 1 : -1;
-    // Emit ONLY notch transitions for odd indices; baseline spans connect monotonically between notches!
-    for (let i = 1; i < n; i += 2) {
-      const s0 = Math.max(1e-4, Math.min(L - 1e-4, i * step + (protrudeTabs ? -effK / 2 : effK / 2)));
-      const s1 = Math.max(s0 + 1e-4, Math.min(L - 1e-4, (i + 1) * step + (protrudeTabs ? effK / 2 : -effK / 2)));
-      const a = add(p0, scale(u, s0));
-      const b = add(p0, scale(u, s1));
-      pushPt(a);
-      pushPt(add(a, scale(outNormal, t * dirSign)));
-      pushPt(add(b, scale(outNormal, t * dirSign)));
-      pushPt(b);
-    }
-    pushPt(p1);
-  };
-
-  const c0 = origin;
-  const c1 = pt(origin.x + w, origin.y);
-  const c2 = pt(origin.x + w, origin.y + h);
-  const c3 = pt(origin.x, origin.y + h);
-
-  addNotchedEdge(c0, c1, pt(0, -1), edgePolarity?.bottom ?? 'tabs');
-  addNotchedEdge(c1, c2, pt(1, 0), edgePolarity?.right ?? 'tabs');
-  addNotchedEdge(c2, c3, pt(0, 1), edgePolarity?.top ?? 'tabs');
-  addNotchedEdge(c3, c0, pt(-1, 0), edgePolarity?.left ?? 'tabs');
-
-  const clean = dedupeRing(rawVerts, 1e-6);
-  return {
-    ...makeBaseProps(doc),
-    type: 'polyline',
-    closed: true,
-    vertices: clean.map((p) => ({ x: p.x, y: p.y })),
-  };
-}
-
-/**
- * FR-039: Generate an interlocking Tab-and-Slot pair with automatic geometry overlap validation.
- */
-export function generateTabAndSlotPair(
-  length: number,
-  materialThickness: number,
-  tabWidth: number,
-  tabCount: number,
-  clearance: number,
-  doc: CadDocument,
-  origin: Point2D = pt(0, 0),
-): { tabEdge: PolylineEntity; slots: PolylineEntity[]; feasible: boolean; error?: string } {
-  const mmToDoc = (mm: number) => mm / (UNIT_TO_MM[doc.settings.units] ?? 1);
-  const L = Math.max(0, length);
-  const th = Math.max(mmToDoc(0.5), materialThickness);
-  const cl = Math.max(0, clearance);
-  const minGap = mmToDoc(0.5);
-  const minTab = mmToDoc(0.5);
-  const base = makeBaseProps(doc);
-
-  // Explicit feasibility check: find the highest feasible tab count <= tabCount so every slot
-  // [cx - (tw+cl)/2, cx + (tw+cl)/2] stays strictly inside (0, L) AND separated from neighbors by >= minGap.
-  const requestedCount = Math.max(1, Math.floor(tabCount));
-  let count = 0;
-  let spacing = 0;
-  let maxSafeTabW = 0;
-  if (L > 0) {
-    for (let c = requestedCount; c >= 1; c--) {
-      const sp = L / (c + 1);
-      // For a single centered slot (c === 1), only panel end-margins apply; for c >= 2, also enforce inter-slot gap!
-      const safeW =
-        c === 1
-          ? 2 * (sp - minGap) - cl
-          : Math.min(sp - cl - minGap, 2 * (sp - minGap) - cl);
-      if (safeW >= minTab - 1e-6) {
-        count = c;
-        spacing = sp;
-        maxSafeTabW = safeW;
-        break;
-      }
-    }
-  }
-  if (count < 1) {
-    const emptyEdge: PolylineEntity = {
-      ...base,
-      id: createId(),
-      type: 'polyline',
-      closed: false,
-      vertices: [pt(origin.x, origin.y), pt(origin.x + Math.max(mmToDoc(1), L), origin.y)],
-    };
-    return {
-      tabEdge: emptyEdge,
-      slots: [],
-      feasible: false,
-      error: `Infeasible tab-and-slot geometry: panel length ${L} with clearance ${cl} cannot fit a minimum slot (${minTab + cl} + ${2 * minGap} margins).`,
-    };
-  }
-  const tw = Math.min(Math.max(minTab, tabWidth), maxSafeTabW);
-
-  const verts: PolylineVertex[] = [pt(origin.x, origin.y)];
-  const slots: PolylineEntity[] = [];
-
-  for (let i = 1; i <= count; i++) {
-    const cx = origin.x + spacing * i;
-    const x0 = cx - tw / 2;
-    const x1 = cx + tw / 2;
-    verts.push(pt(x0, origin.y), pt(x0, origin.y - th), pt(x1, origin.y - th), pt(x1, origin.y));
-
-    const sx0 = x0 - cl / 2;
-    const sx1 = x1 + cl / 2;
-    const sy0 = origin.y + th * 3 - (th + cl) / 2;
-    const sy1 = origin.y + th * 3 + (th + cl) / 2;
-    slots.push({
-      ...base,
-      id: createId(),
-      type: 'polyline',
-      closed: true,
-      vertices: [pt(sx0, sy0), pt(sx1, sy0), pt(sx1, sy1), pt(sx0, sy1)],
-    });
-  }
-  verts.push(pt(origin.x + L, origin.y));
-
-  const tabEdge: PolylineEntity = {
-    ...base,
-    id: createId(),
-    type: 'polyline',
-    closed: false,
-    vertices: verts,
-  };
-  return { tabEdge, slots, feasible: true };
+export function isContourInsideAnother(doc: CadDocument, ent: CadEntity): boolean {
+  // Even-odd: an island inside a hole is a part again; sheet frames (DEFPOINTS) and kerf toolpaths never count
+  return (getContourDepths(doc).get(ent.id) ?? 0) % 2 === 1;
 }
 
 // ============================================================================
@@ -713,9 +1346,6 @@ export interface CamUnitDefaults {
   sheetH: number;
   partSpacing: number;
   kerfW: number;
-  fingerW: number;
-  fingerH: number;
-  matThk: number;
   cutDepth: number;
   stepDown: number;
   feedRate: number;
@@ -734,9 +1364,6 @@ export function getDefaultCamParamsForUnits(units: CadUnit): CamUnitDefaults {
         sheetH: 16,
         partSpacing: 0.2,
         kerfW: 0.006,
-        fingerW: 5,
-        fingerH: 3,
-        matThk: 0.125,
         cutDepth: 0.25,
         stepDown: 0.08,
         feedRate: 30,
@@ -748,9 +1375,6 @@ export function getDefaultCamParamsForUnits(units: CadUnit): CamUnitDefaults {
         sheetH: 1.333,
         partSpacing: 0.02,
         kerfW: 0.0005,
-        fingerW: 0.4,
-        fingerH: 0.25,
-        matThk: 0.01,
         cutDepth: 6,
         stepDown: 2,
         feedRate: 800,
@@ -762,9 +1386,6 @@ export function getDefaultCamParamsForUnits(units: CadUnit): CamUnitDefaults {
         sheetH: 40,
         partSpacing: 0.5,
         kerfW: 0.015,
-        fingerW: 12,
-        fingerH: 8,
-        matThk: 0.3,
         cutDepth: 6,
         stepDown: 2,
         feedRate: 800,
@@ -776,9 +1397,6 @@ export function getDefaultCamParamsForUnits(units: CadUnit): CamUnitDefaults {
         sheetH: 0.4,
         partSpacing: 0.005,
         kerfW: 0.00015,
-        fingerW: 0.12,
-        fingerH: 0.08,
-        matThk: 0.003,
         cutDepth: 6,
         stepDown: 2,
         feedRate: 800,
@@ -791,9 +1409,6 @@ export function getDefaultCamParamsForUnits(units: CadUnit): CamUnitDefaults {
         sheetH: 400,
         partSpacing: 5,
         kerfW: 0.15,
-        fingerW: 120,
-        fingerH: 80,
-        matThk: 3,
         cutDepth: 6,
         stepDown: 2,
         feedRate: 800,
@@ -822,11 +1437,47 @@ export interface CamToolPreset {
 export const CAM_TOOL_LIBRARY: readonly CamToolPreset[] = [
   { id: 'em-3mm', toolNumber: 1, name: '3.0mm 2F Flat Endmill (Wood/Alu)', kind: 'endmill', diameterMm: 3.0, flutes: 2, spindleRpm: 16000, feedRateMmMin: 900, plungeRateMmMin: 300, stepDownMm: 1.5 },
   { id: 'em-6mm', toolNumber: 2, name: '6.0mm 2F Flat Endmill (Plywood/MDF)', kind: 'endmill', diameterMm: 6.0, flutes: 2, spindleRpm: 14000, feedRateMmMin: 1400, plungeRateMmMin: 400, stepDownMm: 3.0 },
+  { id: 'em-1-8in', toolNumber: 7, name: '1/8" (3.175mm) 2F Flat Endmill (Wood)', kind: 'endmill', diameterMm: 3.175, flutes: 2, spindleRpm: 16000, feedRateMmMin: 1000, plungeRateMmMin: 300, stepDownMm: 1.6 },
+  { id: 'em-1-4in', toolNumber: 8, name: '1/4" (6.35mm) 2F Flat Endmill (Plywood/MDF)', kind: 'endmill', diameterMm: 6.35, flutes: 2, spindleRpm: 14000, feedRateMmMin: 1500, plungeRateMmMin: 400, stepDownMm: 3.2 },
   { id: 'em-1.5mm', toolNumber: 3, name: '1.5mm 2F Detail Endmill (PCB/Acrylic)', kind: 'endmill', diameterMm: 1.5, flutes: 2, spindleRpm: 20000, feedRateMmMin: 450, plungeRateMmMin: 150, stepDownMm: 0.6 },
   { id: 'dr-5mm', toolNumber: 4, name: '5.0mm Twist Drill (HSS)', kind: 'drill', diameterMm: 5.0, flutes: 2, spindleRpm: 3000, feedRateMmMin: 200, plungeRateMmMin: 180, stepDownMm: 2.0 },
   { id: 'vb-60', toolNumber: 5, name: '60° V-Bit Engraving Cutter', kind: 'vbit', diameterMm: 6.0, flutes: 2, spindleRpm: 18000, feedRateMmMin: 600, plungeRateMmMin: 200, stepDownMm: 1.0 },
-  { id: 'laser-10w', toolNumber: 6, name: '10W Diode / CO2 Laser (0.2mm Kerf)', kind: 'laser', diameterMm: 0.2, flutes: 0, spindleRpm: 1000, feedRateMmMin: 1200, plungeRateMmMin: 1200, stepDownMm: 1.0 },
+  { id: 'laser-10w', toolNumber: 6, name: '10W Diode / CO2 Laser (0.15mm Kerf)', kind: 'laser', diameterMm: 0.15, flutes: 0, spindleRpm: 1000, feedRateMmMin: 1200, plungeRateMmMin: 1200, stepDownMm: 1.0 },
 ];
+
+export interface CamCutterPreset {
+  /** Short chip label, e.g. "Laser 0.15 mm" */
+  label: string;
+  /** Kerf width / bit diameter in DOCUMENT units */
+  width: number;
+  kind: 'laser' | 'plasma' | 'bit';
+}
+
+/**
+ * Single source of truth for the cut widths offered by KERFCOMP, DOGBONE and the CNC / CAM Studio.
+ * For a laser or plasma the kerf is the burnt-away strip; for a router the kerf IS the bit diameter.
+ */
+export function getCamCutterPresets(units: CadUnit): CamCutterPreset[] {
+  const toDoc = (mm: number) => Number((mm / (UNIT_TO_MM[units] ?? 1)).toPrecision(4));
+  const fmt = (v: number) => `${v} ${units}`;
+  if (units === 'in') {
+    return [
+      { label: `Laser ${fmt(0.006)}`, width: 0.006, kind: 'laser' },
+      { label: `Plasma ${fmt(0.05)}`, width: 0.05, kind: 'plasma' },
+      { label: 'Router bit Ø1/8" (0.125 in)', width: 0.125, kind: 'bit' },
+      { label: 'Router bit Ø1/4" (0.25 in)', width: 0.25, kind: 'bit' },
+    ];
+  }
+  const laser = Number(getDefaultCamParamsForUnits(units).kerfW.toPrecision(4));
+  const bits = CAM_TOOL_LIBRARY.filter((t) => t.kind === 'endmill')
+    .map((t) => t.diameterMm)
+    .sort((a, b) => b - a);
+  return [
+    { label: `Laser ${fmt(laser)}`, width: laser, kind: 'laser' },
+    { label: `Plasma ${fmt(toDoc(1.2))}`, width: toDoc(1.2), kind: 'plasma' },
+    ...bits.map((mm) => ({ label: `Router bit Ø${fmt(toDoc(mm))}`, width: toDoc(mm), kind: 'bit' as const })),
+  ];
+}
 
 export interface GcodeExportOptions {
   cutDepth: number;
@@ -859,6 +1510,87 @@ export interface GcodeExportOptions {
   coolant?: boolean;
   /** Program number O<n> for Fanuc post-processor (default 1001) */
   programNumber?: number;
+  /**
+   * Write circular stretches (circles, arcs, dog-bone reliefs, rounded kerf offsets) as true G2/G3 arcs
+   * instead of many short G1 lines (default true). Smoother motion and far smaller files.
+   */
+  arcs?: boolean;
+  /**
+   * Part / hole depth per entity id, classified against the WHOLE drawing (see getContourDepths). Without it the
+   * exporter classifies only the exported subset, so a hole exported on its own would be treated as a part.
+   */
+  depthById?: ReadonlyMap<string, number>;
+}
+
+type ToolMove = { p: Point2D; isTab: boolean };
+type EmitMove = ToolMove & { arc?: { center: Point2D; cw: boolean; via: Point2D[] } };
+
+/**
+ * Merge runs of ≥ 4 consecutive moves that lie on one circle (within `tol`, each step ≤ 15° and turning the same way)
+ * into single arc moves. Moves with a different `isTab` flag never merge, so holding tabs stay exact.
+ */
+export function fitArcMoves(start: Point2D, moves: readonly ToolMove[], tol: number): EmitMove[] {
+  const out: EmitMove[] = [];
+  const pts: Point2D[] = [start, ...moves.map((m) => m.p)];
+  const maxStep = Math.PI / 12;
+  const circleThrough = (a: Point2D, b: Point2D, c: Point2D): { center: Point2D; r: number } | null => {
+    const d = 2 * (a.x * (b.y - c.y) + b.x * (c.y - a.y) + c.x * (a.y - b.y));
+    if (Math.abs(d) < 1e-12) return null;
+    const a2 = a.x * a.x + a.y * a.y;
+    const b2 = b.x * b.x + b.y * b.y;
+    const c2 = c.x * c.x + c.y * c.y;
+    const ux = (a2 * (b.y - c.y) + b2 * (c.y - a.y) + c2 * (a.y - b.y)) / d;
+    const uy = (a2 * (c.x - b.x) + b2 * (a.x - c.x) + c2 * (b.x - a.x)) / d;
+    const center = pt(ux, uy);
+    return { center, r: dist(center, a) };
+  };
+  // Does pts[i..j] form one arc?
+  const tryArc = (i: number, j: number): { center: Point2D; cw: boolean } | null => {
+    const tab = moves[i].isTab; // moves[i] ends at pts[i + 1]
+    for (let k = i; k < j; k++) if (moves[k].isTab !== tab) return null;
+    const c = circleThrough(pts[i], pts[Math.floor((i + j) / 2)], pts[j]);
+    if (!c || c.r < tol * 10 || c.r > 1e5) return null;
+    let turn = 0;
+    let sweep = 0;
+    for (let k = i; k <= j; k++) {
+      if (Math.abs(dist(pts[k], c.center) - c.r) > tol) return null;
+      if (k === i) continue;
+      const a0 = Math.atan2(pts[k - 1].y - c.center.y, pts[k - 1].x - c.center.x);
+      const a1 = Math.atan2(pts[k].y - c.center.y, pts[k].x - c.center.x);
+      let da = a1 - a0;
+      while (da > Math.PI) da -= 2 * Math.PI;
+      while (da < -Math.PI) da += 2 * Math.PI;
+      if (Math.abs(da) < 1e-9 || Math.abs(da) > maxStep) return null;
+      const sgn = Math.sign(da);
+      if (turn !== 0 && sgn !== turn) return null;
+      turn = sgn;
+      sweep += Math.abs(da);
+      // Every drawn chord must lie within `tol` of the arc that replaces it: a deliberate polygon (whose facets are
+      // the design) never qualifies, only finely sampled true curves do.
+      if (c.r * (1 - Math.cos(Math.abs(da) / 2)) > tol) return null;
+    }
+    if (sweep > Math.PI * 1.9) return null;
+    return { center: c.center, cw: turn < 0 };
+  };
+  let i = 0;
+  while (i < moves.length) {
+    let best: { j: number; arc: { center: Point2D; cw: boolean } } | null = null;
+    for (let j = i + 4; j <= moves.length && j - i <= 400; j++) {
+      const arc = tryArc(i, j);
+      if (arc) best = { j, arc };
+      else if (best) break;
+      else if (j - i >= 4) break;
+    }
+    if (best) {
+      const end = moves[best.j - 1];
+      out.push({ p: end.p, isTab: end.isTab, arc: { ...best.arc, via: moves.slice(i, best.j - 1).map((m) => m.p) } });
+      i = best.j;
+    } else {
+      out.push(moves[i]);
+      i++;
+    }
+  }
+  return out;
 }
 
 function subdivideLoopWithTabs(
@@ -993,7 +1725,8 @@ export function exportDocumentToGcode(
   const noPrintLayers = new Set(doc.layers.filter((l) => !l.printable).map((l) => l.name.toUpperCase()));
   noPrintLayers.add('DEFPOINTS');
 
-  const paths: Array<{ pts: Point2D[]; closed: boolean; area: number; isOuter: boolean; depth: number }> = [];
+  const paths: Array<{ id: string; pts: Point2D[]; closed: boolean; area: number; isOuter: boolean; depth: number }> = [];
+  const chordTol = camChordTol(doc);
   const drillHoles: Point2D[] = [];
   let skippedCount = 0;
 
@@ -1015,9 +1748,11 @@ export function exportDocumentToGcode(
   const drillCycle: CamDrillCycle = options.drillCycle ?? 'none';
   const toolDia = options.toolDiameter && options.toolDiameter > 0 ? options.toolDiameter : undefined;
   const compMargin = outUnits === 'in' ? 0.01 : 0.25;
+  // G41/G42 entry and G40 exit moves longer than the cutter DIAMETER (+ margin): LinuxCNC / Fanuc reject a comp
+  // move that does not clear the cutter, and a shorter exit swings the cutter into the part.
   const minCompLead =
     effectiveCutterComp !== 'none' && toolDia
-      ? Math.max(minUnitClamp, toolDia * 0.5 + compMargin)
+      ? Math.max(minUnitClamp, toolDia + compMargin)
       : 0;
   const effectiveLeadIn =
     effectiveCutterComp !== 'none'
@@ -1033,34 +1768,35 @@ export function exportDocumentToGcode(
       drillHoles.push(scalePt(e.position));
       continue;
     }
+    // Drill only a drawn HOLE (odd depth: inside a part) that IS the bit size: a kerf toolpath circle, a bigger /
+    // smaller hole, or a free-standing round PART of that size is milled (drilling it would ruin the part).
     if (
       drillCycle !== 'none' &&
       e.type === 'circle' &&
+      !e.camKerf &&
       toolDia !== undefined &&
-      e.radius * 2 * docToOut <= toolDia * 1.15
+      isDrillableDiameter(e.radius * 2 * docToOut, toolDia) &&
+      ((options.depthById?.get(e.id) ?? getContourDepths(doc).get(e.id) ?? 0) % 2 === 1)
     ) {
       drillHoles.push(scalePt(e.center));
       continue;
     }
 
-    const closedPts = entityToClosedPoints(e);
+    const closedPts = camClosedRing(e, chordTol);
+    const open = (pts: Point2D[]) => ({ id: e.id, pts, closed: false, area: 0, isOuter: false, depth: Number.POSITIVE_INFINITY });
     if (closedPts) {
       const sp = closedPts.map(scalePt);
-      paths.push({ pts: sp, closed: true, area: Math.abs(polygonArea(sp)), isOuter: true, depth: 0 });
+      paths.push({ id: e.id, pts: sp, closed: true, area: Math.abs(polygonArea(sp)), isOuter: true, depth: 0 });
     } else if (e.type === 'line') {
-      paths.push({ pts: [scalePt(e.p1), scalePt(e.p2)], closed: false, area: 0, isOuter: false, depth: Number.POSITIVE_INFINITY });
+      paths.push(open([scalePt(e.p1), scalePt(e.p2)]));
     } else if (e.type === 'arc') {
-      const sp = sampleArc(e, 32).map(scalePt);
-      paths.push({ pts: sp, closed: false, area: 0, isOuter: false, depth: Number.POSITIVE_INFINITY });
+      paths.push(open(sampleArc(e, chordForSagitta(e.radius, chordTol), 8).map(scalePt)));
     } else if (e.type === 'ellipse') {
-      const sp = sampleEllipticalArc(e, 32).map(scalePt);
-      paths.push({ pts: sp, closed: false, area: 0, isOuter: false, depth: Number.POSITIVE_INFINITY });
+      paths.push(open(sampleEllipticalArc(e, 32).map(scalePt)));
     } else if (e.type === 'spline' && e.points.length >= 2) {
-      const sp = sampleSplineEntity(e, 32).map(scalePt);
-      paths.push({ pts: sp, closed: false, area: 0, isOuter: false, depth: Number.POSITIVE_INFINITY });
+      paths.push(open(sampleSplineEntity(e, 32).map(scalePt)));
     } else if (e.type === 'polyline' && e.vertices.length >= 2) {
-      const sp = samplePolyline(e.vertices, false).map(scalePt);
-      paths.push({ pts: sp, closed: false, area: 0, isOuter: false, depth: Number.POSITIVE_INFINITY });
+      paths.push(open(samplePolylineFine(e.vertices, false, chordTol).map(scalePt)));
     } else {
       skippedCount++;
     }
@@ -1082,6 +1818,12 @@ export function exportDocumentToGcode(
   // Cutting strictly deepest-first guarantees parts nested inside a hole are cut BEFORE the enclosing hole detaches them!
   const closedPaths = paths.filter((p) => p.closed);
   for (let i = 0; i < closedPaths.length; i++) {
+    const known = options.depthById?.get(closedPaths[i].id);
+    if (known !== undefined) {
+      closedPaths[i].depth = known;
+      closedPaths[i].isOuter = known % 2 === 0;
+      continue;
+    }
     let depth = 0;
     for (let j = 0; j < closedPaths.length; j++) {
       if (i === j || closedPaths[j].area <= closedPaths[i].area + 1e-6) continue;
@@ -1106,6 +1848,40 @@ export function exportDocumentToGcode(
       if (isCCW !== wantCCW) {
         p.pts = [p.pts[0], ...p.pts.slice(1).reverse()];
       }
+      // Start in the middle of the longest edge: a straight (180°) waste side there, so the perpendicular comp
+      // lead-in never lies along a neighbouring edge (rectangular holes) and the G41 entry / G40 exit never cut
+      // into the corner next to the start (a vertex start would gouge an inside corner).
+      let best = -1;
+      let bestLen = 0;
+      for (let k = 0; k < p.pts.length; k++) {
+        const l = dist(p.pts[k], p.pts[(k + 1) % p.pts.length]);
+        if (l > bestLen) {
+          bestLen = l;
+          best = k;
+        }
+      }
+      if (best >= 0 && bestLen > 1e-6) {
+        const a = p.pts[best], b = p.pts[(best + 1) % p.pts.length];
+        const mid = pt((a.x + b.x) / 2, (a.y + b.y) / 2);
+        p.pts = [mid, ...p.pts.slice(best + 1), ...p.pts.slice(0, best + 1)];
+      }
+    }
+  }
+
+  // With G41/G42 the cutter runs outside the drawn line: outlines NOT in this job (outside the selection) are
+  // still on the sheet, so plunge points and neighbour clearance are checked against them too.
+  const compSheet: Array<{ pts: Point2D[]; isOuter: boolean; area: number }> = [];
+  if (effectiveCutterComp !== 'none' && toolDia && idSet) {
+    const inJob = new Set(paths.map((p) => p.id));
+    const kerfSources = new Set(doc.entities.filter((e) => inJob.has(e.id) && e.camKerf).map((e) => e.camKerf!.sourceId));
+    const byId = new Map(doc.entities.map((e) => [e.id, e]));
+    for (const [id, node] of getContourTree(doc)) {
+      if (inJob.has(id) || kerfSources.has(id)) continue;
+      const e = byId.get(id);
+      const r = e ? camClosedRing(e, chordTol) : null;
+      if (!r) continue;
+      const sp = r.map(scalePt);
+      compSheet.push({ pts: sp, isOuter: node.depth % 2 === 0, area: Math.abs(polygonArea(sp)) });
     }
   }
 
@@ -1173,6 +1949,11 @@ export function exportDocumentToGcode(
     return s;
   };
   const qPt = (p: Point2D): Point2D => pt(Number(p.x.toFixed(3)), Number(p.y.toFixed(3)));
+  const fmt4 = (n: number) => {
+    const s = Number(n.toFixed(4)).toString();
+    if (caps.requireDecimal && !s.includes('.')) return `${s}.`;
+    return s;
+  };
   const qAllPaths = paths.map((p) => ({ ref: p, pts: p.pts.map(qPt) }));
   const comment = (txt: string) => (caps.parenComments ? `(${txt.replace(/[()]/g, '')})` : `; ${txt}`);
   const withComment = (code: string, txt: string) =>
@@ -1201,6 +1982,7 @@ export function exportDocumentToGcode(
   }
   if (postProcessor === 'fanuc' || postProcessor === 'linuxcnc' || postProcessor === 'mach3') {
     lines.push('G17 G40 G80 G94');
+    if (options.arcs !== false && postProcessor !== 'fanuc') lines.push(withComment('G91.1', 'Arc centre I/J relative to the arc start'));
   } else if (postProcessor === 'marlin') {
     lines.push(withComment('G17', 'XY plane'));
   } else {
@@ -1314,6 +2096,22 @@ export function exportDocumentToGcode(
               }
             }
           }
+          // 3. Cutter compensation: the bit plunges at the lead point with comp OFF (and returns there on G40), so the
+          //    whole cutter (radius = bit / 2) must clear this outline and every other one there — no plunge gouge.
+          if (safe && pathMinCompLead > 0 && toolDia) {
+            const clr = toolDia / 2 - 1e-4;
+            const tooClose = (ring: readonly Point2D[], closed: boolean) => {
+              const k = closed ? ring.length : ring.length - 1;
+              for (let ei = 0; ei < k; ei++) if (distPointToSegment(cand, ring[ei], ring[(ei + 1) % ring.length]) < clr) return true;
+              return false;
+            };
+            if (
+              tooClose(path.pts, path.closed) ||
+              qAllPaths.some((qo) => qo.ref !== path && tooClose(qo.ref.pts, qo.ref.closed)) ||
+              compSheet.some((o) => tooClose(o.pts, true))
+            )
+              safe = false;
+          }
           if (safe) {
             leadPt = cand;
             hasLeadMove = true;
@@ -1336,7 +2134,19 @@ export function exportDocumentToGcode(
           error: `Cannot place ${tabCount} holding tab(s) on outer profile #${pIdx + 1}: perimeter (${fmt(perim)} ${outUnits}) is too small at 0.001 ${outUnits} precision. Set Holding Tabs to 0 or enlarge geometry.`,
         };
       }
-      let effW = Math.min(tabWidth, (perim / tabCount) * 0.5);
+      // The cutter eats half its diameter into each end of a raised span: the span is the bridge left standing
+      // (tabWidth) PLUS the bit diameter, otherwise the full-depth cuts on both sides meet and the part drops loose.
+      const bitDia = toolDia ?? 0;
+      // (with an unknown bit the old span-only rule applies)
+      const minBridge = bitDia > 0 ? (outUnits === 'in' ? 0.04 : 1) : 0;
+      let effW = Math.min(tabWidth + bitDia, (perim / tabCount) * 0.5);
+      if (bitDia > 0 && effW - bitDia < minBridge) {
+        return {
+          moves: [],
+          ok: false,
+          error: `Outer profile #${pIdx + 1} is too small for ${tabCount} holding tab(s) with a Ø${fmt(bitDia)} ${outUnits} bit (each tab needs the bit diameter + at least ${minBridge} ${outUnits} of bridge). Reduce Holding Tabs or set Holding Tabs to 0.`,
+        };
+      }
       for (let attempt = 0; attempt < 8; attempt++) {
         if (effW < 1e-3) break;
         const candMoves = subdivideLoopWithTabs(path.pts, tabCount, effW);
@@ -1396,6 +2206,7 @@ export function exportDocumentToGcode(
 
         if (
           !hasZeroLengthFullBetweenTabs &&
+          effW - bitDia >= minBridge &&
           qTab > 1e-6 &&
           distinctNonZeroTabs >= tabCount &&
           qTab <= qFull + 1e-9
@@ -1436,45 +2247,166 @@ export function exportDocumentToGcode(
     planned.push({ pIdx, path, startPt, leadPt, hasLeadMove, moves });
   }
 
-  // Cross-path holding-tab integrity check: refuse export if another toolpath's full-depth cut
-  // passes directly over a raised holding tab span (e.g. coincident/duplicate contours cutting away each other's tabs!)
-  if (tabCount > 0 && planned.length > 1) {
+  // Requested radius compensation that cannot be applied to a closed profile would cut it ON the line (wrong size):
+  // refuse instead of silently falling back.
+  if (effectiveCutterComp !== 'none') {
+    const bad = planned.find((pl) => pl.path.closed && !(pl.hasLeadMove && toolDia && toolDia > 0));
+    if (bad) {
+      return {
+        gcode: '',
+        pathCount: 0,
+        passCount: 0,
+        skippedCount,
+        error: `${effectiveCutterComp} radius compensation cannot be applied to profile #${bad.pIdx + 1} (${
+          !(toolDia && toolDia > 0) ? 'the tool diameter is unknown' : 'no room for a lead-in longer than the tool diameter whose plunge point clears every outline by the tool radius (a small hole or a neighbouring outline is too close)'
+        }); it would be cut on the line and come out the wrong size. Set Radius compensation to None and use step 3 kerf toolpaths instead.`,
+      };
+    }
+    // The controller runs the bit centre half a bit outside every outline (on its waste side): two outlines that
+    // share the same waste area (parts side by side, an island and its hole) closer than the bit diameter would be
+    // cut into by each other's cutter. Same rule as the kerf toolpath interference check.
+    if (toolDia && toolDia > 0) {
+      type Ring = { pts: Point2D[]; isOuter: boolean; area: number; job: number };
+      // Job profiles + every other part / hole on the sheet (a neighbour outside the selection is still cut into)
+      const closed: Ring[] = [
+        ...planned.filter((pl) => pl.path.closed).map((pl) => ({ pts: pl.path.pts, isOuter: pl.path.isOuter, area: pl.path.area, job: paths.indexOf(pl.path) + 1 })),
+        ...compSheet.map((s) => ({ ...s, job: 0 })),
+      ];
+      const parentOf = new Map<Ring, Ring | null>();
+      for (const c of closed) {
+        let best: Ring | null = null;
+        for (const o of closed) {
+          if (o === c || o.area <= c.area + 1e-9) continue;
+          if ((!best || o.area < best.area) && ringStrictlyInside(c.pts, o.pts)) best = o;
+        }
+        parentOf.set(c, best);
+      }
+      const wasteOf = (c: Ring) => (c.isOuter ? parentOf.get(c) ?? null : c);
+      const reach = toolDia * (1 - 1e-3);
+      const boxes = closed.map((c) => bboxFromPoints(c.pts));
+      for (let a = 0; a < closed.length; a++) {
+        for (let b = a + 1; b < closed.length; b++) {
+          if (!closed[a].job && !closed[b].job) continue;
+          if (wasteOf(closed[a]) !== wasteOf(closed[b])) continue;
+          const A = boxes[a], B = boxes[b];
+          if (A.maxX + reach < B.minX || B.maxX + reach < A.minX || A.maxY + reach < B.minY || B.maxY + reach < A.minY) continue;
+          if (ringsCloserThan(closed[a].pts, closed[b].pts, reach)) {
+            const who = closed[b].job ? `profiles #${closed[a].job} and #${closed[b].job} are` : `profile #${closed[a].job} and an outline outside the selection are`;
+            return {
+              gcode: '',
+              pathCount: 0,
+              passCount: 0,
+              skippedCount,
+              error: `${effectiveCutterComp}: ${who} closer than the Ø${fmt(toolDia)} ${outUnits} bit, so the compensated cutter would cut into the neighbouring part. Move them apart (at least the bit diameter), or use step 3 kerf toolpaths (the Studio shows the clash).`,
+            };
+          }
+        }
+      }
+    }
+  }
+
+  // Cross-path holding-tab integrity check: refuse export if another toolpath's full-depth cut (closed OR open path)
+  // runs so close to a raised holding tab that its cutter eats the bridge — with a known bit: centre lines closer
+  // than the bit diameter over the bridge part of the span (the ends of the span are cut by the ramps anyway);
+  // without one: coincident / duplicate contours cutting away each other's tabs.
+  if (tabCount > 0 && (planned.length > 1 || (drillCycle !== 'none' && drillHoles.length > 0))) {
+    const reach = toolDia ? toolDia * (1 - 1e-3) : 1e-4;
+    const trim = toolDia ? toolDia / 2 : 0;
     const pathBoxes = planned.map((pl) => bboxFromPoints(pl.path.pts));
     const pathSegs = planned.map((pl) => {
-      const tabSegs: Array<[Point2D, Point2D]> = [];
+      const tabRuns: Point2D[][] = [];
       const fullSegs: Array<[Point2D, Point2D]> = [];
       let prev = qPt(pl.startPt);
+      let run: Point2D[] | null = null;
       for (const mv of pl.moves) {
         const next = qPt(mv.p);
         if (dist(prev, next) > 1e-6) {
-          if (mv.isTab) tabSegs.push([prev, next]);
-          else fullSegs.push([prev, next]);
+          if (mv.isTab) {
+            if (!run) {
+              run = [prev];
+              tabRuns.push(run);
+            }
+            run.push(next);
+          } else {
+            run = null;
+            fullSegs.push([prev, next]);
+          }
         }
         prev = next;
       }
+      // The bridge: each raised run without the first / last half bit
+      const tabSegs: Array<[Point2D, Point2D]> = [];
+      for (const r of tabRuns) {
+        let total = 0;
+        for (let k = 1; k < r.length; k++) total += dist(r[k - 1], r[k]);
+        const from = Math.min(trim, total / 2 - 1e-6);
+        const to = total - from;
+        let acc = 0;
+        for (let k = 1; k < r.length; k++) {
+          const l = dist(r[k - 1], r[k]);
+          const s0 = Math.max(from, acc);
+          const s1 = Math.min(to, acc + l);
+          if (s1 > s0 && l > 0) {
+            const at = (s: number) => pt(r[k - 1].x + ((r[k].x - r[k - 1].x) * (s - acc)) / l, r[k - 1].y + ((r[k].y - r[k - 1].y) * (s - acc)) / l);
+            tabSegs.push([at(s0), at(s1)]);
+          }
+          acc += l;
+        }
+      }
+      // With G41/G42 the controller runs the bit centre half a bit to the waste side (G41: left of the motion,
+      // G42: right; windings were normalised above) — measure tabs and cuts where the cutter really goes.
+      if (effectiveCutterComp !== 'none' && toolDia && pl.path.closed) {
+        const side = effectiveCutterComp === 'G41' ? 1 : -1;
+        const shift = ([a, b]: [Point2D, Point2D]): [Point2D, Point2D] => {
+          const l = dist(a, b);
+          if (l < 1e-12) return [a, b];
+          const nx = (-(b.y - a.y) / l) * side * (toolDia / 2);
+          const ny = ((b.x - a.x) / l) * side * (toolDia / 2);
+          return [pt(a.x + nx, a.y + ny), pt(b.x + nx, b.y + ny)];
+        };
+        return { tabSegs: tabSegs.map(shift), fullSegs: fullSegs.map(shift) };
+      }
       return { tabSegs, fullSegs };
     });
+    const segDist = (a1: Point2D, a2: Point2D, b1: Point2D, b2: Point2D) =>
+      segmentsIntersectInclusive(a1, a2, b1, b2)
+        ? 0
+        : Math.min(distPointToSegment(a1, b1, b2), distPointToSegment(a2, b1, b2), distPointToSegment(b1, a1, a2), distPointToSegment(b2, a1, a2));
     for (let i = 0; i < planned.length; i++) {
       const tabsI = pathSegs[i].tabSegs;
       if (tabsI.length === 0) continue;
+      // A full-depth drill plunge (bit-size hole) on or next to a tab bridge cuts it through as well
+      if (drillCycle !== 'none') {
+        for (const h of drillHoles) {
+          if (tabsI.some(([ta, tb]) => distPointToSegment(h, ta, tb) < reach)) {
+            return {
+              gcode: '',
+              pathCount: 0,
+              passCount: 0,
+              skippedCount,
+              error: `Holding tabs on outer profile #${i + 1} would be drilled through by the drill hole at X${fmt(h.x)} Y${fmt(h.y)}. Move the drill point away from the part edge, or set Holding Tabs to 0.`,
+            };
+          }
+        }
+      }
       const bi = pathBoxes[i];
       for (let j = 0; j < planned.length; j++) {
         if (i === j) continue;
         const bj = pathBoxes[j];
-        if (bi.maxX + 1e-3 < bj.minX || bj.maxX + 1e-3 < bi.minX || bi.maxY + 1e-3 < bj.minY || bj.maxY + 1e-3 < bi.minY) {
+        const m = reach + 1e-3 + (effectiveCutterComp !== 'none' && toolDia ? toolDia : 0);
+        if (bi.maxX + m < bj.minX || bj.maxX + m < bi.minX || bi.maxY + m < bj.minY || bj.maxY + m < bi.minY) {
           continue;
         }
         const fullJ = pathSegs[j].fullSegs;
         for (const [ta, tb] of tabsI) {
-          const tMid = pt((ta.x + tb.x) * 0.5, (ta.y + tb.y) * 0.5);
           for (const [fa, fb] of fullJ) {
-            if (distPointToSegment(tMid, fa, fb) <= 1e-4 && (distPointToSegment(ta, fa, fb) <= 1e-4 || distPointToSegment(tb, fa, fb) <= 1e-4)) {
+            if (segDist(ta, tb, fa, fb) < reach) {
               return {
                 gcode: '',
                 pathCount: 0,
                 passCount: 0,
                 skippedCount,
-                error: `Holding tabs on outer profile #${i + 1} would be cut away at full depth by overlapping toolpath #${j + 1}. Remove duplicate/coincident contours (OVERKILL / GEOMDOCTOR) or set Holding Tabs to 0.`,
+                error: `Holding tabs on outer profile #${i + 1} would be cut away at full depth by toolpath #${j + 1}${toolDia ? ` (it passes within the Ø${fmt(toolDia)} ${outUnits} bit of the tab)` : ''}. Move that cut or the part apart, remove duplicate contours (OVERKILL / GEOMDOCTOR), or set Holding Tabs to 0.`,
               };
             }
           }
@@ -1485,8 +2417,9 @@ export function exportDocumentToGcode(
 
   // Optional drilling cycle (native G81/G83 on Fanuc/LinuxCNC/Mach3; expanded portable G0/G1 on Grbl/Marlin)
   if (drillHoles.length > 0 && drillCycle !== 'none') {
-    const retractZ = Math.max(0.5, Math.min(safeZ, options.retractZ ?? safeZ * 0.5));
-    const peckQ = Math.max(0.1, options.peckDepth ?? rawStepDown);
+    // R must stay below the initial Z (safeZ) — inch jobs use inch-sized minimums
+    const retractZ = Math.min(safeZ, Math.max(outUnits === 'in' ? 0.02 : 0.5, options.retractZ ?? safeZ * 0.5));
+    const peckQ = Math.max(outUnits === 'in' ? 0.004 : 0.1, options.peckDepth ?? rawStepDown);
     const drillZ = -cutDepth;
     lines.push(comment(`Drilling Cycle ${drillCycle} (${drillHoles.length} hole(s))`));
     lines.push(`G0 Z${fmt(safeZ)}`);
@@ -1523,7 +2456,40 @@ export function exportDocumentToGcode(
     }
   }
 
+  const arcTol = outUnits === 'in' ? 0.0004 : 0.01;
+  /**
+   * G2/G3 with I/J measured from the ROUNDED start and the centre moved onto the bisector of the rounded end points,
+   * so start and end radius are identical for the controller (GRBL error 33 safe). Returns null — caller writes G1 —
+   * when rounding collapses the move, the radius vanishes, or the rounded arc would sweep the other way.
+   */
+  const formatArcMove = (from: Point2D, to: Point2D, arc: { center: Point2D; cw: boolean }): string | null => {
+    const qa = qPt(from);
+    const qb = qPt(to);
+    const chord = sub(qb, qa);
+    const cl = len(chord);
+    if (cl <= 2e-3) return null;
+    const mid = pt((qa.x + qb.x) / 2, (qa.y + qb.y) / 2);
+    const nrm = scale(perp(chord), 1 / cl);
+    const toC = sub(arc.center, mid);
+    const c = add(mid, scale(nrm, toC.x * nrm.x + toC.y * nrm.y));
+    const i = Number((c.x - qa.x).toFixed(4));
+    const j = Number((c.y - qa.y).toFixed(4));
+    const r = Math.hypot(i, j);
+    if (!(r > 1e-3) || r < cl / 2 - 1e-4) return null;
+    // Directed sweep of the rounded arc must match the fitted one (same side of the chord)
+    const sweepOf = (center: Point2D, a: Point2D, b: Point2D, cw: boolean) => {
+      let d = Math.atan2(b.y - center.y, b.x - center.x) - Math.atan2(a.y - center.y, a.x - center.x);
+      if (cw) d = -d;
+      while (d <= 0) d += 2 * Math.PI;
+      return d;
+    };
+    const want = sweepOf(arc.center, from, to, arc.cw);
+    const got = sweepOf(pt(qa.x + i, qa.y + j), qa, qb, arc.cw);
+    if (Math.abs(want - got) > 0.05) return null;
+    return `${arc.cw ? 'G2' : 'G3'} X${fmt(qb.x)} Y${fmt(qb.y)} I${fmt4(i)} J${fmt4(j)} F${fmt(feed)}`;
+  };
   for (const { pIdx, path, startPt, leadPt, hasLeadMove, moves } of planned) {
+    const emitMoves: EmitMove[] = options.arcs === false ? moves : fitArcMoves(startPt, moves, arcTol);
     lines.push(comment(`Path ${pIdx + 1} (${path.closed ? (path.isOuter ? 'Outer Profile' : 'Inner Cutout') : 'Open'})`));
     const canApplyComp = effectiveCutterComp !== 'none' && path.closed && hasLeadMove && Boolean(toolDia && toolDia > 0);
     if (effectiveCutterComp !== 'none' && !canApplyComp) {
@@ -1531,7 +2497,7 @@ export function exportDocumentToGcode(
         ? 'open path has no closed side orientation'
         : !(toolDia && toolDia > 0)
           ? 'tool diameter is unknown'
-          : 'could not place safe lead-in >= tool radius';
+          : 'could not place safe lead-in > tool diameter';
       lines.push(comment(`WARNING: ${effectiveCutterComp} skipped for Path ${pIdx + 1} (${reason}) to prevent controller alarm`));
     }
     for (let passIdx = 0; passIdx < passes.length; passIdx++) {
@@ -1547,7 +2513,8 @@ export function exportDocumentToGcode(
       }
 
       let curMils = zMils;
-      for (const mv of moves) {
+      let prevXY = startPt;
+      for (const mv of emitMoves) {
         // Lift to tabZ on EVERY pass that cuts deeper than the tab top, and step down in <= maxStepMils increments when exiting tabs!
         const targetMils = mv.isTab && zMils < tabZMils ? tabZMils : zMils;
         if (targetMils !== curMils) {
@@ -1562,7 +2529,18 @@ export function exportDocumentToGcode(
           lines.push(mv.isTab ? withComment(zMove, 'Holding tab') : zMove);
           curMils = targetMils;
         }
-        lines.push(`G1 X${fmt(mv.p.x)} Y${fmt(mv.p.y)} F${fmt(feed)}`);
+        const arcLine = mv.arc ? formatArcMove(prevXY, mv.p, mv.arc) : null;
+        if (arcLine) {
+          lines.push(arcLine);
+        } else if (mv.arc) {
+          // Not safely expressible as G2/G3 after rounding: cut the original points instead
+          for (const v of mv.arc.via) lines.push(`G1 X${fmt(v.x)} Y${fmt(v.y)} F${fmt(feed)}`);
+          lines.push(`G1 X${fmt(mv.p.x)} Y${fmt(mv.p.y)} F${fmt(feed)}`);
+        } else if (fmt(mv.p.x) !== fmt(prevXY.x) || fmt(mv.p.y) !== fmt(prevXY.y)) {
+          // (a zero-length move after rounding, e.g. around an exact-fit hole path, is never written)
+          lines.push(`G1 X${fmt(mv.p.x)} Y${fmt(mv.p.y)} F${fmt(feed)}`);
+        }
+        prevXY = mv.p;
       }
       if (canApplyComp) {
         lines.push(`G40 G1 X${fmt(leadPt.x)} Y${fmt(leadPt.y)} F${fmt(feed)}`);
@@ -1679,6 +2657,8 @@ export function simulateGcodeToolpath(gcode: string, rapidRate?: number): GcodeS
       const val = parseFloat(tok.slice(1));
       if (!Number.isFinite(val)) continue;
       if (code === 'G') {
+        // Sub-codes such as G91.1 (arc centre mode) or G64.1 are not the integer code — never treat G91.1 as G91
+        if (Math.abs(val - Math.round(val)) > 1e-6) continue;
         const g = Math.round(val);
         if (g === 0) modalMotion = 'G0';
         else if (g === 1) modalMotion = 'G1';

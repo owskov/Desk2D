@@ -56,6 +56,7 @@ import {
   PaperViewport,
   TextStyle,
 } from '@core/index';
+import { isFullEllipseSweep, unsupportedInsunitsReason } from './declaredUnits';
 
 /** Infer font family + bold/italic from a DXF/DWG STYLE font filename and optional ACAD TrueType XDATA (`1000` family / `1071` flags). */
 export function inferTextStyleFontMeta(
@@ -1417,7 +1418,8 @@ function parseEntityRecord(rec: RawEntityBlock, skipPaperSpace = false, ctx?: Pa
     case 'ELLIPSE': {
       const cx = num(10), cy = num(20);
       const mx = num(11, 10), my = num(21, 0);
-      const ratio = Math.max(0.01, num(40, 0.5));
+      // Never widen a narrow ellipse (a 1000 × 1 mm slot must stay 1 mm): only guard against 0.
+      const ratio = Math.max(1e-6, num(40, 0.5));
       const rx = Math.hypot(mx, my);
       if (rx <= 1e-6) return null;
       const ry = rx * ratio;
@@ -1425,7 +1427,9 @@ function parseEntityRecord(rec: RawEntityBlock, skipPaperSpace = false, ctx?: Pa
       const startParam = num(41, 0);
       const endParam = num(42, Math.PI * 2);
       // Only a true full turn is a full ellipse: a near-full one keeps its (physical) gap.
-      const isFull = Math.abs(endParam - startParam) >= Math.PI * 2 - 1e-9;
+      // (1e-6 rad = the curve sampler's threshold; 7-digit exporters write 6.283185.)
+      // Counter-clockwise: a wrapped (2π − 5e-7) → 1e-7 sliver is a tiny arc, not a full ellipse.
+      const isFull = isFullEllipseSweep(startParam, endParam);
       return {
         ...base,
         type: 'ellipse',
@@ -2701,7 +2705,16 @@ function unitFromInsunitsCode(uCode: number): CadUnit | null {
 export function parseDxfWithStats(
   dxfText: string,
   fileName = 'Imported_DXF',
-): { doc: CadDocument; skippedCount: number; skippedTypes: string[]; hasExplicitUnits: boolean } {
+): {
+  doc: CadDocument;
+  skippedCount: number;
+  skippedTypes: string[];
+  hasExplicitUnits: boolean;
+  /** Raw `$INSUNITS` code (null = not present). */
+  insunitsCode: number | null;
+  /** Units were only inferred from `$MEASUREMENT` / `$LUNITS`, not declared by `$INSUNITS`. */
+  unitsInferred: boolean;
+} {
   if (!dxfText || !dxfText.trim()) {
     throw new Error(`Failed to parse DXF "${fileName}": file is empty.`);
   }
@@ -2742,6 +2755,7 @@ export function parseDxfWithStats(
   const headerDimPatch: Partial<DimStyle> = {};
   const headerSettingsPatch: Partial<DrawingSettings> = {};
   let detectedUnits: CadUnit | null = null;
+  let rawInsunits: number | null = null;
   let headerMeasurement: number | undefined;
   let headerClayer = '';
   let headerUserI4: number | undefined;
@@ -2823,7 +2837,9 @@ export function parseDxfWithStats(
           const valStr = secPairs[valIdx].value;
           const valCode = secPairs[valIdx].code;
           if (varName === '$INSUNITS') {
-            const u = unitFromInsunitsCode(parseInt(valStr, 10));
+            const codeNum = parseInt(valStr, 10);
+            if (Number.isFinite(codeNum)) rawInsunits = codeNum;
+            const u = unitFromInsunitsCode(codeNum);
             if (u) detectedUnits = u;
           } else if (varName === '$MEASUREMENT') {
             headerMeasurement = parseInt(valStr, 10);
@@ -3654,6 +3670,17 @@ export function parseDxfWithStats(
       headerMeasurement === 0 ||
       headerMeasurement === 1,
   );
+  // A Desk2D DWG→DXF round trip may carry the code in $USERI5 ('F2' magic in $USERI4).
+  const declaredCode = (rawInsunits !== null && rawInsunits !== 0 ? rawInsunits : null) ?? (headerUserI4 === 0x4632 && headerUserI5 !== undefined ? headerUserI5 : null);
+  const badUnits = unsupportedInsunitsReason(declaredCode);
+  if (badUnits) doc.settings = { ...doc.settings, unsupportedSourceUnits: badUnits, unsupportedSourceUnitsCode: declaredCode ?? undefined };
+  const viaUserI = headerUserI4 === 0x4632 && headerUserI5 !== undefined && !!unitFromInsunitsCode(headerUserI5);
+  const unitsInferred = hasExplicitUnits && !detectedUnits && !viaUserI;
+  if (!badUnits && unitsInferred) {
+    doc.settings = { ...doc.settings, importUnitsNote: `Units not declared by $INSUNITS — read as ${doc.settings.units} from $MEASUREMENT/$LUNITS; check the size before cutting.` };
+  } else if (!badUnits && !hasExplicitUnits) {
+    doc.settings = { ...doc.settings, importUnitsNote: `The DXF does not declare units — read as ${doc.settings.units}; check the size before cutting.` };
+  }
   doc.blocks = blocks;
   doc.entities = entities;
   if (Object.keys(headerCustomProperties).length > 0) {
@@ -3664,6 +3691,8 @@ export function parseDxfWithStats(
     skippedCount: skipped.count,
     skippedTypes: Array.from(skipped.types),
     hasExplicitUnits,
+    insunitsCode: rawInsunits,
+    unitsInferred,
   };
 }
 

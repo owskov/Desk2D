@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { parseDxf } from '@dxf/index';
+import { isFullEllipseSweep, parseDxf, parseDxfWithStats, unsupportedDxfUnitsReason, writeDxf } from '@dxf/index';
+import { sampleEllipse } from '@geom/index';
 import { aciToHex, type CadEntity, type CircleEntity, type PolylineEntity } from '@core/index';
 import {
   applyLaserCleanupToDocument,
@@ -1475,5 +1476,369 @@ describe('council round 6 regressions', () => {
     const out = writeLaserDxf(res, { format: 'R12', layerName: 'CUT', colorAci: 7 }).text;
     expect(/[^\x00-\x7f]/.test(out)).toBe(false);
     expect(out).not.toContain('U+1F6');
+  });
+});
+
+describe('council round 7 regressions', () => {
+  const rect = (x0: number, y0: number, x1: number, y1: number, layer = '0') => ({
+    t: 'LWPOLYLINE', layer, closed: true, pts: [[x0, y0], [x1, y0], [x1, y1], [x0, y1]],
+  });
+  const base = { layer: '0', color: 'BYLAYER', linetype: 'BYLAYER', lineweight: -1, ltscale: 1 };
+  const ellipse = (id: string, extra: Record<string, unknown>) =>
+    ({ id, type: 'ellipse', ...base, center: { x: 0, y: 0 }, rx: 20, ry: 10, rotation: 0, ...extra }) as unknown as CadEntity;
+  const emptyDoc = () => parseDxfForLaser(buildDxf({ entities: [] }), 't.dxf').doc;
+  const ellipseDxf = (ratio: number, start: number, end: number, header = '') =>
+    [...(header ? ['0', 'SECTION', '2', 'HEADER', ...header.split('|'), '0', 'ENDSEC'] : []),
+      '0', 'SECTION', '2', 'ENTITIES', '0', 'ELLIPSE', '8', '0', '10', '0', '20', '0', '30', '0', '11', '1000', '21', '0', '31', '0', '40', String(ratio), '41', String(start), '42', String(end), '0', 'ENDSEC', '0', 'EOF', ''].join('\n');
+
+  it('a narrow ellipse (1000 × 1 mm) keeps its minor axis', () => {
+    const { doc } = parseDxfForLaser(ellipseDxf(0.001, 0, 2 * Math.PI), 't.dxf');
+    const e = doc.entities[0] as unknown as { rx: number; ry: number };
+    expect(e.rx).toBeCloseTo(1000, 9);
+    expect(e.ry).toBeCloseTo(1, 9);
+  });
+
+  it('a 7-digit full ellipse (42 = 6.283185) is full — no open arc, no bridge line', () => {
+    const { doc } = parseDxfForLaser(ellipseDxf(0.5, 0, 6.283185), 't.dxf');
+    const res = cleanDocumentForLaser(doc, getDefaultLaserProfile());
+    expect(res.closedContours).toBe(1);
+    expect(res.kept.map((e) => e.type)).toEqual(['ellipse']);
+  });
+
+  it('declared units Desk2D cannot convert are refused, never relabelled as mm', () => {
+    const dxf = ellipseDxf(0.5, 0, 2 * Math.PI, '9|$INSUNITS|70|10');
+    expect(unsupportedDxfUnitsReason(dxf)).toContain('yards');
+    expect(() => parseDxfForLaser(dxf, 't.dxf')).toThrow(/yards/);
+    expect(unsupportedDxfUnitsReason(ellipseDxf(0.5, 0, 2 * Math.PI, '9|$INSUNITS|70|4'))).toBeNull();
+  });
+
+  it('a generic block inserted on a TITLEBLOCK layer is removed as title block', () => {
+    const dxf = buildDxf({
+      blocks: [{ name: 'SHEET', entities: [rect(0, 0, 420, 297, 'A-GEN')] }],
+      entities: [{ t: 'INSERT', name: 'SHEET', layer: 'TITLEBLOCK', p: [-10, -10] }, rect(100, 100, 200, 200)],
+    });
+    const { res } = clean(dxf);
+    expect(res.counts.titleblock).toBe(1);
+    expect(res.kept).toHaveLength(1);
+  });
+
+  it('a nested block reference on a frozen layer is named in the warning', () => {
+    const dxf = buildDxf({
+      layers: [{ name: 'OFF', color: -7 }, { name: 'CUT', color: 7 }],
+      blocks: [
+        { name: 'HOLE', entities: [{ t: 'CIRCLE', layer: 'CUT', c: [0, 0], r: 3 }] },
+        { name: 'PART', entities: [rect(0, 0, 50, 50, 'CUT'), { t: 'INSERT', name: 'HOLE', layer: 'OFF', p: [25, 25] }] },
+      ],
+      entities: [{ t: 'INSERT', name: 'PART', layer: '0', p: [0, 0] }],
+    });
+    const w = clean(dxf).res.warnings.find((x) => x.includes('switched-off/frozen'));
+    expect(w).toContain('(OFF)');
+  });
+
+  it('overlapping spans on the same ellipse are reported (also identical ellipses with Duplicates off)', () => {
+    const doc = emptyDoc();
+    doc.entities.push(ellipse('a', { startAngle: 0, endAngle: Math.PI }), ellipse('b', { startAngle: Math.PI / 2, endAngle: 1.5 * Math.PI }));
+    expect(cleanDocumentForLaser(doc, getDefaultLaserProfile()).overlaps).toBeGreaterThan(0);
+    const doc2 = emptyDoc();
+    doc2.entities.push(ellipse('a', {}), ellipse('b', { rotation: Math.PI }));
+    const r2 = cleanDocumentForLaser(doc2, getDefaultLaserProfile(), { overrides: { duplicates: false } });
+    expect(r2.overlaps).toBeGreaterThan(0);
+    // Same ellipse drawn with swapped axes: a 0–90° span at rotation 0 = a −90…0° span at rotation 90°.
+    const doc3 = emptyDoc();
+    doc3.entities.push(ellipse('a', { startAngle: 0, endAngle: Math.PI / 2 }), ellipse('b', { rx: 10, ry: 20, rotation: -Math.PI / 2, startAngle: Math.PI / 2, endAngle: Math.PI }));
+    expect(cleanDocumentForLaser(doc3, getDefaultLaserProfile(), { overrides: { duplicates: false } }).overlaps).toBeGreaterThan(0);
+  });
+
+  it('"2x CSK" with two converging leaders vouches for both holes', () => {
+    const dxf = buildDxf({
+      entities: [
+        rect(0, 0, 200, 120),
+        { t: 'CIRCLE', layer: '0', c: [50, 50], r: 10 },
+        { t: 'CIRCLE', layer: '0', c: [50, 50], r: 5 },
+        { t: 'CIRCLE', layer: '0', c: [150, 50], r: 10 },
+        { t: 'CIRCLE', layer: '0', c: [150, 50], r: 5 },
+        { t: 'TEXT', layer: '0', p: [95, 100], text: '2x CSK 90°' },
+        { t: 'LEADER', layer: '0', pts: [[57, 57], [100, 98]] },
+        { t: 'LEADER', layer: '0', pts: [[143, 57], [100.4, 98]] },
+      ],
+    });
+    const { res } = clean(dxf);
+    expect(res.counts.countersink).toBe(2);
+    expect(res.warnings.some((w) => w.includes('countersink'))).toBe(false);
+  });
+
+  it('an MLEADER with its own text never takes a free label from its hole', () => {
+    const { doc } = parseDxfForLaser(
+      buildDxf({
+        entities: [rect(0, 0, 200, 100), { t: 'CIRCLE', layer: '0', c: [50, 50], r: 10 }, { t: 'CIRCLE', layer: '0', c: [50, 50], r: 5 }, { t: 'TEXT', layer: '0', p: [58, 60], text: 'CSK 90°' }],
+      }),
+      't.dxf',
+    );
+    doc.entities.push({ id: 'ml', type: 'leader', ...base, points: [{ x: 150, y: 50 }, { x: 60, y: 62 }], text: 'see note', textHeight: 3 } as unknown as CadEntity);
+    const res = cleanDocumentForLaser(doc, getDefaultLaserProfile());
+    expect(res.counts.countersink).toBe(1);
+    expect(res.warnings.some((w) => w.includes('countersink'))).toBe(false);
+  });
+
+  const sheet = (grid: Array<Record<string, unknown>>, texts = true) =>
+    buildDxf({
+      entities: [
+        rect(0, 0, 420, 297),
+        rect(20, 10, 410, 287),
+        ...grid,
+        ...(texts ? [{ t: 'TEXT', layer: '0', p: [240, 30], text: 'SCALE 1:1' }, { t: 'TEXT', layer: '0', p: [330, 30], text: 'MATERIAL S235' }] : []),
+        rect(100, 150, 200, 250),
+      ],
+    });
+
+  it('a plain title cell next to a subdivided title box is removed too', () => {
+    const { res } = clean(sheet([rect(230, 10, 320, 50), { t: 'LINE', layer: '0', a: [275, 10], b: [275, 50] }, rect(320, 10, 410, 50)]));
+    expect(res.counts.titleblock).toBeGreaterThan(0);
+    expect(res.kept).toHaveLength(1);
+  });
+
+  it('a nesting sheet with a slotted part on the margin is not a title block (no title texts)', () => {
+    const { res } = clean(sheet([rect(20, 10, 120, 60), { t: 'LINE', layer: '0', a: [70, 10], b: [70, 60] }], false));
+    expect(res.counts.titleblock).toBe(0);
+  });
+});
+
+describe('council round 8 regressions', () => {
+  const rect = (x0: number, y0: number, x1: number, y1: number, layer = '0') => ({
+    t: 'LWPOLYLINE', layer, closed: true, pts: [[x0, y0], [x1, y0], [x1, y1], [x0, y1]],
+  });
+  const base = { layer: '0', color: 'BYLAYER', linetype: 'BYLAYER', lineweight: -1, ltscale: 1 };
+  const emptyDoc = () => parseDxfForLaser(buildDxf({ entities: [] }), 't.dxf').doc;
+  const header = (vars: string) =>
+    ['0', 'SECTION', '2', 'HEADER', ...vars.split('|'), '0', 'ENDSEC', '0', 'SECTION', '2', 'ENTITIES', '0', 'LINE', '8', '0', '10', '0', '20', '0', '30', '0', '11', '10', '21', '0', '31', '0', '0', 'ENDSEC', '0', 'EOF', ''].join('\n');
+
+  it('a text whose own rule is off still obeys the name dictionary (TITLEBLOCK layer)', () => {
+    const dxf = buildDxf({ entities: [rect(0, 0, 100, 100), { t: 'TEXT', layer: 'TITLEBLOCK', p: [10, 10], text: 'DRAWN BY' }] });
+    const { res } = clean(dxf, getDefaultLaserProfile(), { text: false });
+    expect(res.counts.titleblock).toBe(1);
+    expect(res.kept.some((e) => e.type === 'text')).toBe(false);
+  });
+
+  it('an explicit cut word on the object layer wins over the insert layer', () => {
+    const dxf = buildDxf({
+      blocks: [{ name: 'SHEET', entities: [rect(0, 0, 100, 100, 'CUT')] }],
+      entities: [{ t: 'INSERT', name: 'SHEET', layer: 'TITLEBLOCK', p: [0, 0] }],
+    });
+    const { res } = clean(dxf);
+    expect(res.counts.titleblock).toBe(0);
+    expect(res.kept).toHaveLength(1);
+  });
+
+  it('Keep and Remove layer patterns also match the layer of the enclosing block reference', () => {
+    const dxf = buildDxf({
+      blocks: [{ name: 'P', entities: [rect(0, 0, 50, 50, 'DIM')] }],
+      entities: [{ t: 'INSERT', name: 'P', layer: 'KEEPME', p: [0, 0] }, { t: 'INSERT', name: 'P', layer: 'JIG1', p: [100, 0] }],
+    });
+    const profile = { ...getDefaultLaserProfile(), keepLayers: 'KEEPME', removeLayers: 'JIG*' };
+    const { res } = clean(dxf, profile);
+    expect(res.kept).toHaveLength(1);
+    expect(res.counts.custom).toBe(1);
+  });
+
+  it('$INSUNITS is read case-insensitively and across 999 comments; inferred units are flagged', () => {
+    expect(unsupportedDxfUnitsReason(header('9|$insunits|999|exported by X|70|10'))).toContain('yards');
+    const parsed = parseDxfWithStats(header('9|$INSUNITS|999|note|70|13'), 't.dxf');
+    expect(parsed.insunitsCode).toBe(13);
+    expect(parsed.doc.settings.unsupportedSourceUnits).toContain('micrometres');
+    expect(parseDxfWithStats(header('9|$MEASUREMENT|70|1'), 't.dxf').unitsInferred).toBe(true);
+    expect(parseDxfWithStats(header('9|$INSUNITS|70|4'), 't.dxf').unitsInferred).toBe(false);
+  });
+
+  it('the full-ellipse test is counter-clockwise: a wrapped sliver is not a full ellipse', () => {
+    expect(isFullEllipseSweep(2 * Math.PI - 5e-7, 1e-7)).toBe(false);
+    expect(isFullEllipseSweep(0, 6.283185)).toBe(true);
+    expect(isFullEllipseSweep(3, 2.99)).toBe(false);
+    expect(isFullEllipseSweep(0, 2 * Math.PI)).toBe(true);
+    const dxf = ['0', 'SECTION', '2', 'ENTITIES', '0', 'ELLIPSE', '8', '0', '10', '0', '20', '0', '30', '0', '11', '100', '21', '0', '31', '0', '40', '0.5', '41', String(2 * Math.PI - 5e-7), '42', '1e-7', '0', 'ENDSEC', '0', 'EOF', ''].join('\n');
+    const e = parseDxf(dxf, 't.dxf').entities[0] as unknown as { startAngle?: number };
+    expect(e.startAngle).toBeDefined();
+  });
+
+  it('a near-full arc (within 1e-6 rad) is a closed contour and is written as a CIRCLE', () => {
+    const doc = emptyDoc();
+    doc.entities.push({ id: 'a', type: 'arc', ...base, center: { x: 0, y: 0 }, radius: 25, startAngle: 0, endAngle: 2 * Math.PI - 5e-7 } as unknown as CadEntity);
+    const res = cleanDocumentForLaser(doc, getDefaultLaserProfile());
+    expect(res.closedContours).toBe(1);
+    expect(res.warnings.some((w) => w.includes('open contour'))).toBe(false);
+    const { text } = writeLaserDxf(res, { ...getDefaultLaserProfile().output, format: 'R2000' });
+    expect(text).toMatch(/\n\s*CIRCLE\r?\n/);
+    expect(text).not.toMatch(/\n\s*ARC\r?\n/);
+  });
+
+  it('a REGION is cut along its loops (outline + hole), and removed with its layer', () => {
+    const doc = emptyDoc();
+    const loops = [
+      [{ x: 0, y: 0 }, { x: 100, y: 0 }, { x: 100, y: 60 }, { x: 0, y: 60 }],
+      [{ x: 40, y: 20 }, { x: 60, y: 20 }, { x: 60, y: 40 }, { x: 40, y: 40 }],
+    ];
+    doc.entities.push({ id: 'r', type: 'region', ...base, loops } as unknown as CadEntity);
+    doc.entities.push({ id: 't', type: 'region', ...base, layer: 'TITLEBLOCK', loops: [loops[0].map((q) => ({ x: q.x + 300, y: q.y }))] } as unknown as CadEntity);
+    const res = cleanDocumentForLaser(doc, getDefaultLaserProfile());
+    expect(res.closedContours).toBe(2);
+    expect(polysOf(res.kept)).toHaveLength(2);
+    expect(res.counts.unsupported).toBe(0);
+    expect(res.removedTopLevelIds).toContain('t');
+    // Fully kept: the region stays a region on apply.
+    expect(applyLaserCleanupToDocument(doc, res).entities.map((e) => e.id)).toEqual(['r']);
+  });
+
+  it('paths that only meet at T/X junctions are reported, never "0 closed / 0 open" in silence', () => {
+    const L = (a: number[], b: number[]) => ({ t: 'LINE', layer: '0', a, b });
+    const dxf = buildDxf({
+      entities: [L([0, 0], [50, 0]), L([50, 0], [100, 0]), L([100, 0], [100, 100]), L([100, 100], [50, 100]), L([50, 100], [0, 100]), L([0, 100], [0, 0]), L([50, 0], [50, 100])],
+    });
+    const { res } = clean(dxf);
+    expect(res.warnings.some((w) => w.includes('T/X junctions'))).toBe(true);
+  });
+
+  it('an ellipse rotated a hair below 2π overlaps the same ellipse at rotation 0', () => {
+    const doc = emptyDoc();
+    const el = (id: string, rotation: number) =>
+      ({ id, type: 'ellipse', ...base, center: { x: 0, y: 0 }, rx: 20, ry: 10, rotation, startAngle: 0, endAngle: Math.PI / 2 }) as unknown as CadEntity;
+    doc.entities.push(el('a', 0), el('b', 2 * Math.PI - 1e-10));
+    expect(cleanDocumentForLaser(doc, getDefaultLaserProfile(), { overrides: { duplicates: false } }).overlaps).toBeGreaterThan(0);
+  });
+});
+
+describe('council round 9 regressions', () => {
+  const rect = (x0: number, y0: number, x1: number, y1: number, layer = '0') => ({
+    t: 'LWPOLYLINE', layer, closed: true, pts: [[x0, y0], [x1, y0], [x1, y1], [x0, y1]],
+  });
+  const base = { layer: '0', color: 'BYLAYER', linetype: 'BYLAYER', lineweight: -1, ltscale: 1 };
+  const emptyDoc = () => parseDxfForLaser(buildDxf({ entities: [] }), 't.dxf').doc;
+
+  it('a SCHRIFTFELD block drawn on a "Kontur" layer is still a title block', () => {
+    const dxf = buildDxf({
+      blocks: [{ name: 'SCHRIFTFELD', entities: [rect(0, 0, 180, 50, 'Kontur'), { t: 'LINE', layer: 'Kontur', a: [90, 0], b: [90, 50] }] }],
+      entities: [{ t: 'INSERT', name: 'SCHRIFTFELD', layer: '0', p: [300, 0] }, rect(0, 0, 100, 100, 'Kontur')],
+    });
+    const { res } = clean(dxf);
+    expect(res.counts.titleblock).toBe(2);
+    expect(res.kept).toHaveLength(1);
+  });
+
+  it('Remove / Keep layer patterns see the insert layer even when the child layer has a cut word', () => {
+    const dxf = buildDxf({
+      blocks: [{ name: 'LOGO', entities: [rect(0, 0, 20, 20, 'LASER')] }],
+      entities: [{ t: 'INSERT', name: 'LOGO', layer: 'GRAVUR', p: [200, 0] }, rect(0, 0, 100, 100, 'LASER')],
+    });
+    const { res } = clean(dxf, { ...getDefaultLaserProfile(), removeLayers: 'GRAVUR' });
+    expect(res.counts.custom).toBe(1);
+    expect(res.kept).toHaveLength(1);
+  });
+
+  it('Keep on the insert layer protects block contents from the geometry / linetype passes', () => {
+    const dxf = buildDxf({
+      blocks: [{ name: 'P', entities: [rect(0, 0, 80, 80, 'DETAIL'), { t: 'CIRCLE', layer: 'DETAIL', c: [40, 40], r: 10, lt: 'DASHED' }] }],
+      entities: [{ t: 'INSERT', name: 'P', layer: 'KEEPME', p: [0, 0] }],
+    });
+    const base0 = clean(dxf).res;
+    const kept = clean(dxf, { ...getDefaultLaserProfile(), keepLayers: 'KEEPME' }).res;
+    expect(kept.kept.length).toBeGreaterThanOrEqual(base0.kept.length);
+    expect(circlesOf(kept.kept).length + kept.kept.filter((e) => e.type === 'arc').length).toBe(1);
+  });
+
+  it('the units probe ignores a 999 comment outside HEADER; units provenance travels with the drawing', () => {
+    const body = ['0', 'SECTION', '2', 'ENTITIES', '0', 'LWPOLYLINE', '8', '0', '999', '$INSUNITS', '70', '129', '90', '0', '0', 'ENDSEC', '0', 'EOF', ''].join('\n');
+    expect(unsupportedDxfUnitsReason(body)).toBeNull();
+    const assumed = parseDxfForLaser(buildDxf({ units: 0, entities: [rect(0, 0, 10, 10)] }), 't.dxf');
+    expect(assumed.doc.settings.importUnitsNote ?? '').toMatch(/does not declare units/);
+  });
+
+  it('a DXF saved from a drawing with unsupported source units keeps the original $INSUNITS code', () => {
+    const doc = emptyDoc();
+    doc.settings = { ...doc.settings, unsupportedSourceUnits: 'yards', unsupportedSourceUnitsCode: 10 };
+    const text = writeDxf(doc, { version: 'AC1015' });
+    expect(unsupportedDxfUnitsReason(text)).toContain('yards');
+  });
+
+  it('a wrapped elliptical sliver is sampled as a sliver, not a full ellipse', () => {
+    const pts = sampleEllipse({ center: { x: 0, y: 0 }, rx: 100, ry: 50, rotation: 0, startAngle: 2 * Math.PI - 5e-7, endAngle: 1e-7 } as never);
+    const span = Math.max(...pts.map((p) => p.y)) - Math.min(...pts.map((p) => p.y));
+    expect(span).toBeLessThan(1e-3);
+  });
+
+  it('a near-full arc with a real (8 µm) gap stays open; rounding noise still closes', () => {
+    const doc = emptyDoc();
+    doc.entities.push({ id: 'big', type: 'arc', ...base, center: { x: 0, y: 0 }, radius: 10000, startAngle: 0, endAngle: 2 * Math.PI - 8e-7 } as unknown as CadEntity);
+    const res = cleanDocumentForLaser(doc, { ...getDefaultLaserProfile(), joinContours: false });
+    expect(res.closedContours).toBe(0);
+    const { text } = writeLaserDxf(res, { ...getDefaultLaserProfile().output, format: 'R2000' });
+    expect(text).not.toMatch(/\n\s*CIRCLE\r?\n/);
+  });
+
+  it('identical splines kept with Duplicates off are reported as overlaps; XLINEs never reach the file', () => {
+    const doc = emptyDoc();
+    const sp = (id: string) =>
+      ({ id, type: 'spline', ...base, mode: 'cv', degree: 3, closed: false, points: [{ x: 0, y: 0 }, { x: 10, y: 10 }, { x: 50, y: 10 }, { x: 60, y: 0 }], knots: [0, 0, 0, 0, 1, 1, 1, 1] }) as unknown as CadEntity;
+    doc.entities.push(sp('a'), sp('b'));
+    doc.entities.push({ id: 'x', type: 'xline', ...base, base: { x: 0, y: 0 }, direction: { x: 1, y: 0 } } as unknown as CadEntity);
+    const res = cleanDocumentForLaser(doc, getDefaultLaserProfile(), { overrides: { duplicates: false, construction: false } });
+    expect(res.overlaps).toBeGreaterThan(0);
+    const { text } = writeLaserDxf(res, { ...getDefaultLaserProfile().output, format: 'R2000' });
+    expect(text).not.toMatch(/\n\s*XLINE\r?\n/);
+  });
+});
+
+describe('DWG units provenance (council R9)', () => {
+  it('flags unsupported DWG units after the settings are rebuilt, and notes inferred units', async () => {
+    const { dwgDatabaseToCadDocument } = await import('../dwg/reader');
+    const db = (header: Record<string, unknown>) => ({ header, tables: {}, entities: [], objects: {} }) as never;
+    const yards = dwgDatabaseToCadDocument(db({ INSUNITS: 10 }), 'y').doc;
+    expect(yards.settings.unsupportedSourceUnits).toContain('yards');
+    expect(yards.settings.unsupportedSourceUnitsCode).toBe(10);
+    const inferred = dwgDatabaseToCadDocument(db({ INSUNITS: 0, LUNITS: 4 }), 'i').doc;
+    expect(inferred.settings.unsupportedSourceUnits).toBeUndefined();
+    expect(inferred.settings.importUnitsNote).toMatch(/inches from LUNITS/);
+    expect(dwgDatabaseToCadDocument(db({ INSUNITS: 4 }), 'm').doc.settings.importUnitsNote).toBeUndefined();
+  });
+});
+
+describe('council round 10 regressions', () => {
+  const rect = (x0: number, y0: number, x1: number, y1: number, layer = '0') => ({
+    t: 'LWPOLYLINE', layer, closed: true, pts: [[x0, y0], [x1, y0], [x1, y1], [x0, y1]],
+  });
+
+  it('multi-word title-block block names (TITLE_BLOCK, ISO_TitleBlock) are title blocks, TITLE_PLATE is not', () => {
+    const dxf = buildDxf({
+      blocks: [
+        { name: 'TITLE_BLOCK', entities: [rect(0, 0, 180, 50, 'Kontur')] },
+        { name: 'ISO_TitleBlock', entities: [rect(0, 0, 180, 50)] },
+        { name: 'TITLE_PLATE', entities: [rect(0, 0, 60, 30)] },
+      ],
+      entities: [
+        { t: 'INSERT', name: 'TITLE_BLOCK', layer: '0', p: [300, 0] },
+        { t: 'INSERT', name: 'ISO_TitleBlock', layer: '0', p: [300, 100] },
+        { t: 'INSERT', name: 'TITLE_PLATE', layer: '0', p: [0, 200] },
+        rect(0, 0, 100, 100),
+      ],
+    });
+    const { res } = clean(dxf);
+    expect(res.counts.titleblock).toBe(2);
+    expect(res.kept).toHaveLength(2);
+  });
+
+  it('$INSUNITS 0 does not hide an unsupported Desk2D $USERI5 code', () => {
+    const text = ['0', 'SECTION', '2', 'HEADER', '9', '$INSUNITS', '70', '0', '9', '$USERI4', '70', String(0x4632), '9', '$USERI5', '70', '10', '0', 'ENDSEC', '0', 'EOF', ''].join('\n');
+    expect(parseDxfWithStats(text, 't.dxf').doc.settings.unsupportedSourceUnits).toContain('yards');
+  });
+
+  it('a countersink ring around a drill hole drawn as two half arcs is removed (the arcs are the hole)', () => {
+    const dxf = buildDxf({
+      layers: [{ name: 'CSK', color: 3 }],
+      entities: [
+        rect(0, 0, 100, 100),
+        { t: 'ARC', layer: '0', c: [50, 50], r: 3.4, s: 0, e: 180 },
+        { t: 'ARC', layer: '0', c: [50, 50], r: 3.4, s: 180, e: 360 },
+        { t: 'CIRCLE', layer: 'CSK', c: [50, 50], r: 6 },
+      ],
+    });
+    const { res } = clean(dxf);
+    expect(circlesOf(res.kept).some((c) => Math.abs(c.radius - 6) < 1e-9)).toBe(false);
   });
 });

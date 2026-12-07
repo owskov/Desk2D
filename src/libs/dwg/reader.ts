@@ -58,6 +58,7 @@ import {
   DrawingSettings,
   dxfTrueColorToHex,
   EntityColor,
+  InsertEntity,
   Layer,
   LayoutConfig,
   LinetypeName,
@@ -76,6 +77,7 @@ import {
   parseDxf,
   parseGdtControlFrameText,
   unwrapPeriodicSpline,
+  unsupportedInsunitsReason,
 } from '@dxf/index';
 
 let libreDwgPromise: Promise<LibreDwg> | null = null;
@@ -275,6 +277,97 @@ function parseDwgXdataDimScale(xdata?: unknown): number | undefined {
     }
   }
   return undefined;
+}
+
+/** DESK2D XDATA on the INSERT of an anonymous (`*U`) dynamic-block instance written by `writeDwgR2000`. */
+interface Desk2dDynamicInsertMeta {
+  block: string;
+  dynamicValues: NonNullable<InsertEntity['dynamicValues']>;
+  attributeOverrides?: InsertEntity['attributeOverrides'];
+}
+
+/**
+ * Inserts read from `*U` blocks that carry Desk2D dynamic-copy metadata; resolved against the finished
+ * block table by `restoreDesk2dDynamicInserts` (keyed by object so no extra field leaks onto entities).
+ */
+const desk2dDynamicInsertMeta = new WeakMap<InsertEntity, Desk2dDynamicInsertMeta>();
+
+function parseDesk2dDynamicInsertXdata(xdata: unknown): Desk2dDynamicInsertMeta | undefined {
+  if (!Array.isArray(xdata)) return undefined;
+  for (const app of xdata as Array<{ appName?: unknown; value?: Array<{ code?: number; value?: unknown }> }>) {
+    if (normalizeXdataAppName(app?.appName) !== 'DESK2D' || !Array.isArray(app.value)) continue;
+    const json = app.value
+      .filter((v) => v?.code === 1000)
+      .map((v) => String(v.value ?? ''))
+      .join('');
+    try {
+      const meta = JSON.parse(json);
+      const ins = meta && typeof meta === 'object' && meta.v === 1 ? meta.insert : undefined;
+      if (!ins || typeof ins !== 'object' || typeof ins.block !== 'string' || !ins.block) continue;
+      const dvRaw = ins.dynamicValues && typeof ins.dynamicValues === 'object' ? ins.dynamicValues : {};
+      const dynamicValues: Desk2dDynamicInsertMeta['dynamicValues'] = {};
+      for (const k of ['stretchX', 'stretchY', 'extraRotation'] as const) {
+        const n = Number(dvRaw[k]);
+        if (dvRaw[k] !== undefined && Number.isFinite(n)) dynamicValues[k] = n;
+      }
+      if (typeof dvRaw.flipX === 'boolean') dynamicValues.flipX = dvRaw.flipX;
+      if (typeof dvRaw.flipY === 'boolean') dynamicValues.flipY = dvRaw.flipY;
+      if (typeof dvRaw.visibilityState === 'string') dynamicValues.visibilityState = dvRaw.visibilityState;
+      const out: Desk2dDynamicInsertMeta = { block: ins.block, dynamicValues };
+      if (ins.attributeOverrides && typeof ins.attributeOverrides === 'object' && !Array.isArray(ins.attributeOverrides)) {
+        const ovs: NonNullable<InsertEntity['attributeOverrides']> = {};
+        for (const [tag, ov] of Object.entries(ins.attributeOverrides as Record<string, unknown>)) {
+          if (tag === '__proto__' || tag === 'constructor' || tag === 'prototype') continue;
+          if (ov && typeof ov === 'object') ovs[tag] = ov as NonNullable<InsertEntity['attributeOverrides']>[string];
+        }
+        out.attributeOverrides = ovs;
+      }
+      return out;
+    } catch {
+      // Malformed/foreign DESK2D payload: ignore
+    }
+  }
+  return undefined;
+}
+
+/**
+ * A stretched / visibility-state copy is written as an INSERT of an anonymous `*U` block holding the
+ * resolved geometry (so other CAD programs show the right shape) plus DESK2D XDATA. Turn such inserts back
+ * into editable copies of the original block (dynamic values, attribute values, grips) and drop `*U` blocks
+ * that were only used for that.
+ */
+function restoreDesk2dDynamicInserts(doc: CadDocument): void {
+  const restoredAnon = new Set<string>();
+  const stillUsed = new Set<string>();
+  const visit = (list: readonly CadEntity[] | undefined): void => {
+    for (const e of list ?? []) {
+      if (e.type !== 'insert') continue;
+      const meta = desk2dDynamicInsertMeta.get(e);
+      const original = meta ? decodeDxfSymbolName(meta.block) : '';
+      if (meta && original && original !== e.blockName && Object.prototype.hasOwnProperty.call(doc.blocks, original)) {
+        const dv = meta.dynamicValues;
+        restoredAnon.add(e.blockName);
+        e.blockName = original;
+        // The writer put flips into the INSERT scale sign and the extra rotation into its rotation.
+        e.scaleX = (e.scaleX || 1) * (dv.flipX ? -1 : 1);
+        e.scaleY = (e.scaleY || 1) * (dv.flipY ? -1 : 1);
+        e.rotation = (e.rotation || 0) - (dv.extraRotation ?? 0);
+        e.dynamicValues = { ...dv };
+        if (meta.attributeOverrides && Object.keys(meta.attributeOverrides).length > 0) {
+          e.attributeOverrides = meta.attributeOverrides;
+        } else {
+          delete e.attributeOverrides;
+        }
+      }
+      stillUsed.add(e.blockName);
+    }
+  };
+  visit(doc.entities);
+  for (const l of doc.layouts ?? []) visit(l.paperEntities);
+  for (const b of Object.values(doc.blocks)) visit(b?.entities);
+  for (const name of restoredAnon) {
+    if (!stillUsed.has(name)) delete doc.blocks[name];
+  }
 }
 
 interface Ang2LnRawData {
@@ -842,6 +935,7 @@ function convertDwgEntity(
         }
         if (Object.keys(ovs).length > 0) attrOverrides = ovs;
       }
+      const dynMeta = rows === 1 && cols === 1 ? parseDesk2dDynamicInsertXdata((e as { xdata?: unknown }).xdata) : undefined;
       for (let r = 0; r < rows; r++) {
         for (let c = 0; c < cols; c++) {
           const lx = (flipOcsX ? -1 : 1) * c * (e.columnSpacing || 0);
@@ -863,6 +957,7 @@ function convertDwgEntity(
           });
         }
       }
+      if (dynMeta && out.length === 1) desk2dDynamicInsertMeta.set(out[0] as InsertEntity, dynMeta);
       return out;
     }
 
@@ -1667,6 +1762,160 @@ function extractStyleExtrasMap(
   return map;
 }
 
+/**
+ * LibreDWG-web decodes pre-R2007 (8-bit) XDATA application names as UTF-16, so `DESK2D` can surface as
+ * `䕄䭓䐲`. Re-split any wide code units back into their little-endian byte pairs before comparing.
+ */
+function normalizeXdataAppName(raw: unknown): string {
+  const s = String(raw ?? '');
+  if (!/[\u0100-\uffff]/.test(s)) return s.trim().toUpperCase();
+  let out = '';
+  for (let i = 0; i < s.length; i++) {
+    const c = s.charCodeAt(i);
+    out += String.fromCharCode(c & 0xff);
+    if (c > 0xff) out += String.fromCharCode(c >>> 8);
+  }
+  return out.replace(/\0+$/, '').trim().toUpperCase();
+}
+
+/**
+ * Desk2D block metadata (dynamic parameters, attribute links, auto-wipeout, connection pins, description)
+ * written by `writeDwgR2000` as `DESK2D` XDATA (JSON in 1000-group strings). It is stored on the
+ * BLOCK_HEADER record and mirrored on its BLOCK (AcDbBlockBegin) entity; LibreDWG-web only exposes entity
+ * XDATA, so read it from the BLOCK entity. Keyed by upper-case decoded block name.
+ */
+function extractDesk2dBlockMetaMap(libredwg: LibreDwg, dwgPtr: number): Map<string, Record<string, unknown>> {
+  const map = new Map<string, Record<string, unknown>>();
+  try {
+    const ld = libredwg as any;
+    const numObjs = Number(ld.dwg_get_num_objects?.(dwgPtr) ?? 0);
+    for (let i = 0; i < numObjs; i++) {
+      const obj = ld.dwg_get_object(dwgPtr, i);
+      if (!obj || ld.dwg_object_get_fixedtype(obj) !== 49) continue; // DWG_TYPE_BLOCK_HEADER = 49
+      const tio = ld.dwg_object_to_object_tio?.(obj);
+      if (!tio) continue;
+      const name = decodeDxfSymbolName(String(ld.dwg_dynapi_entity_data?.(tio, 'name') ?? '').trim());
+      // User blocks, plus layout paper blocks (*Paper_Space…) that carry Desk2D layout viewports.
+      if (!name || (name.startsWith('*') && !/^\*PAPER_SPACE\d*$/i.test(name))) continue;
+      const ref = ld.dwg_dynapi_entity_data?.(tio, 'block_entity');
+      const blockObj = ref ? ld.dwg_ref_get_object?.(ref) : null;
+      if (!blockObj || ld.dwg_object_get_fixedtype(blockObj) !== 4) continue; // DWG_TYPE_BLOCK = 4
+      const ent = ld.dwg_object_to_entity?.(blockObj);
+      const xdata = ent ? ld.dwg_object_entity_get_xdata?.(ent) : null;
+      if (!Array.isArray(xdata)) continue;
+      for (const app of xdata as Array<{ appName?: unknown; value?: Array<{ code?: number; value?: unknown }> }>) {
+        if (normalizeXdataAppName(app?.appName) !== 'DESK2D') continue;
+        const json = (app.value ?? [])
+          .filter((v) => v?.code === 1000)
+          .map((v) => String(v.value ?? ''))
+          .join('');
+        try {
+          const meta = JSON.parse(json);
+          if (meta && typeof meta === 'object' && !Array.isArray(meta) && meta.v === 1) {
+            map.set(name.toUpperCase(), meta as Record<string, unknown>);
+          }
+        } catch {
+          // Malformed/foreign DESK2D payload: ignore
+        }
+      }
+    }
+  } catch {
+    // Graceful fallback
+  }
+  return map;
+}
+
+function applyDesk2dBlockMetadata(doc: CadDocument, metaMap: Map<string, Record<string, unknown>>): void {
+  if (metaMap.size === 0) return;
+  // Layout viewports written by writeDwgR2000 (no native VIEWPORT entities yet): restore by layout name.
+  for (const meta of metaMap.values()) {
+    if (typeof meta.layoutName !== 'string' || !Array.isArray(meta.layoutViewports)) continue;
+    // The file stores the layout name escaped (non-ASCII as U+ escapes), like the layout record itself.
+    const want = decodeDxfSymbolName(meta.layoutName).trim().toUpperCase();
+    const layout = doc.layouts?.find((l) => l.name.trim().toUpperCase() === want);
+    if (!layout || layout.viewports?.length) continue;
+    // Only well-formed viewports (a malformed payload must not reach the renderer).
+    const num = (v: unknown) => typeof v === 'number' && Number.isFinite(v);
+    const vps = (meta.layoutViewports as unknown[])
+      .filter((v): v is PaperViewport => {
+        const o = v as Partial<PaperViewport> | null;
+        return Boolean(
+          o && typeof o === 'object' && typeof o.id === 'string' && num(o.x) && num(o.y) && num(o.width) && (o.width as number) > 0 &&
+            num(o.height) && (o.height as number) > 0 && num(o.scale) &&
+            o.camera && num(o.camera.x) && num(o.camera.y) && num(o.camera.zoom) && o.camera.zoom > 0,
+        );
+      })
+      .map((v) => {
+        // Optional parts are kept only when well-formed (a bad clip outline / override map is dropped, not rendered).
+        const clipOk =
+          Array.isArray(v.clipPolygon) &&
+          v.clipPolygon.length >= 3 &&
+          v.clipPolygon.every((p) => p && typeof p === 'object' && num(p.x) && num(p.y));
+        const ov = v.layerOverrides;
+        const ovOk =
+          ov !== null && typeof ov === 'object' && !Array.isArray(ov) &&
+          Object.entries(ov).every(([k, o]) => {
+            if (k === '__proto__' || k === 'constructor' || k === 'prototype' || o === null || typeof o !== 'object' || Array.isArray(o)) return false;
+            const r = o as Record<string, unknown>;
+            return (
+              (r.color === undefined || typeof r.color === 'string') &&
+              (r.linetype === undefined || typeof r.linetype === 'string') &&
+              (r.lineweight === undefined || num(r.lineweight)) &&
+              (r.visible === undefined || typeof r.visible === 'boolean')
+            );
+          });
+        const { clipPolygon: _c, layerOverrides: _l, ...rest } = v;
+        return {
+          ...rest,
+          ...(clipOk ? { clipPolygon: v.clipPolygon } : {}),
+          ...(ovOk ? { layerOverrides: ov } : {}),
+          locked: Boolean(v.locked),
+          frozenLayers: Array.isArray(v.frozenLayers) ? v.frozenLayers.filter((n) => typeof n === 'string') : [],
+        };
+      });
+    if (vps.length > 0) layout.viewports = vps;
+  }
+  for (const [key, block] of Object.entries(doc.blocks)) {
+    const meta = metaMap.get(key.toUpperCase());
+    if (!meta) continue;
+    if (Array.isArray(meta.dynamicParams)) block.dynamicParams = meta.dynamicParams as BlockDefinition['dynamicParams'];
+    if (Array.isArray(meta.attrParamLinks)) block.attrParamLinks = meta.attrParamLinks as BlockDefinition['attrParamLinks'];
+    if (typeof meta.autoWipeout === 'boolean') block.autoWipeout = meta.autoWipeout;
+    if (typeof meta.wipeoutPadding === 'number' && Number.isFinite(meta.wipeoutPadding)) {
+      block.wipeoutPadding = meta.wipeoutPadding;
+    }
+    if (Array.isArray(meta.connectionPins)) block.connectionPins = meta.connectionPins as BlockDefinition['connectionPins'];
+    if (typeof meta.description === 'string' && meta.description) block.description = meta.description;
+  }
+}
+
+/**
+ * A layer that is switched OFF stores a negative ACI color index. LibreDWG-web's `convertEx` reports such
+ * layers as color 256 and `off: false`, so read the signed index via dynapi and restore color + visibility.
+ */
+function applyOffLayerColors(doc: CadDocument, libredwg: LibreDwg, dwgPtr: number): void {
+  try {
+    const ld = libredwg as any;
+    const byName = new Map(doc.layers.map((l) => [l.name.toUpperCase(), l]));
+    const numObjs = Number(ld.dwg_get_num_objects?.(dwgPtr) ?? 0);
+    for (let i = 0; i < numObjs; i++) {
+      const obj = ld.dwg_get_object(dwgPtr, i);
+      if (!obj || ld.dwg_object_get_fixedtype(obj) !== 51) continue; // DWG_TYPE_LAYER = 51
+      const tio = ld.dwg_object_to_object_tio?.(obj);
+      if (!tio) continue;
+      const idx = Number(ld.dwg_dynapi_entity_data?.(tio, 'color')?.index);
+      if (!Number.isFinite(idx) || idx >= 0 || idx < -255) continue;
+      const name = decodeDxfSymbolName(String(ld.dwg_dynapi_entity_data?.(tio, 'name') ?? '').trim());
+      const layer = byName.get(name.toUpperCase());
+      if (!layer) continue;
+      layer.visible = false;
+      layer.color = aciToHex(-idx);
+    }
+  } catch {
+    // Graceful fallback
+  }
+}
+
 const DWG_AUX_ENTITY_TYPES = new Set(['VIEWPORT', 'ATTDEF', 'ATTRIB', 'SEQEND', 'VERTEX', 'ENDBLK']);
 
 function unitFromDwgCode(uCode: unknown): CadUnit | null {
@@ -1721,6 +1970,19 @@ export function dwgDatabaseToCadDocument(
     ...hdrSettings,
     units: detectedUnits,
   };
+  // Units provenance (set AFTER the settings are rebuilt above). A declared code Desk2D cannot
+  // represent is flagged and kept for save; units that were only inferred / assumed get a note.
+  const insCode = typeof hdr?.INSUNITS === 'number' && hdr.INSUNITS !== 0 ? hdr.INSUNITS : hdr?.USERI4 === 0x4632 && typeof hdr?.USERI5 === 'number' ? hdr.USERI5 : null;
+  const badUnits = unsupportedInsunitsReason(insCode, 'DWG');
+  if (badUnits) {
+    doc.settings.unsupportedSourceUnits = badUnits;
+    doc.settings.unsupportedSourceUnitsCode = insCode ?? undefined;
+  } else if (!unitFromDwgCode(hdr?.INSUNITS) && !(hdr?.USERI4 === 0x4632 && unitFromDwgCode(hdr?.USERI5))) {
+    doc.settings.importUnitsNote =
+      hdr?.LUNITS === 3 || hdr?.LUNITS === 4
+        ? 'Units not declared by INSUNITS — read as inches from LUNITS; check the size before cutting.'
+        : 'The DWG does not declare units — read as millimetres; check the size before cutting.';
+  }
 
   // Parse DIMSTYLE table entries (named styles, tolerances, limits, alt units, unitSuffix, ticks, scale/unit/rounding)
   const dimStylesMap = new Map<string, DimStyle>();
@@ -1875,8 +2137,11 @@ export function dwgDatabaseToCadDocument(
     const lHandle = String((entry as any).handle ?? '').toUpperCase();
     if (lHandle) layerHandleToName.set(lHandle, layerName);
     const lt = mapLinetype(entry.lineType);
+    // R13–R2000 LAYER colors are ACI-only (CMC = BS index); LibreDWG-web still reports `color: 0xFFFFFF`
+    // for them, which would turn every layer white. Only trust the true color from R2004 (AC1018) on.
+    const layerHasTrueColor = !/^AC10(0[2-9]|1[0-5])$/.test(verStr) && !/^MC0\./.test(verStr);
     const col =
-      entry.color && entry.color > 0
+      layerHasTrueColor && entry.color && entry.color > 0
         ? dxfTrueColorToHex(entry.color)
         : aciToHex(Math.abs(entry.colorIndex || 7));
     layerMap.set(layerName.toUpperCase(), {
@@ -2248,6 +2513,7 @@ export function dwgDatabaseToCadDocument(
   doc.layers = Array.from(layerMap.values());
   doc.blocks = blocks;
   doc.entities = entities;
+  restoreDesk2dDynamicInserts(doc);
   return { doc, droppedCount };
 }
 
@@ -2448,6 +2714,8 @@ export function convertLibreDwgPtrToCadDocument(
     styleExtrasMap,
     versionHint,
   );
+  applyDesk2dBlockMetadata(doc, extractDesk2dBlockMetaMap(libredwg, dwgPtr));
+  applyOffLayerColors(doc, libredwg, dwgPtr);
   // Count 3D/ACIS/proxy entities (such as HELIX, 3DSOLID, REGION, BODY, SURFACE, MESH, OLE2FRAME) owned directly
   // by *Model_Space or *Paper_Space* that LibreDWG's convertEx omits from both database.entities and stats.unknownEntityCount.
   // Note: LibreDWG's raw POLYLINE_3D converts to POLYLINE3D and IS imported by Desk2D, so it is intentionally excluded here.
