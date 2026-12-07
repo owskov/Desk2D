@@ -42,6 +42,7 @@ import {
   getPdfUnderlayWorldEntities,
   getToleranceDisplayRows,
   hexToClosestAci,
+  layerColorAci,
   InsertEntity,
   Layer,
   LayoutConfig,
@@ -1806,7 +1807,7 @@ class R2000Builder {
       const flags =
         (layer.frozen ? 1 : 0) | (layer.locked ? 8 : 0) | (layer.printable !== false ? 16 : 0) | ((lwIdx & 0x1f) << 5);
       w.BS(flags);
-      const aci = hexToClosestAci(layer.color || '#ffffff') || 7;
+      const aci = layerColorAci(layer);
       w.CMC(layer.visible === false ? -aci : aci);
       this.tableHandles(w, sizePos, this.H_LAYER_CONTROL);
       w.H(5, this.H_PLACEHOLDER); // plot style
@@ -2446,7 +2447,8 @@ class R2000Builder {
     const updated = julianDate(parseDateMs(doc.modifiedAt, now));
     const bb = this.bbox;
     const units = s?.units ?? 'mm';
-    const insUnits = units === 'in' ? 1 : units === 'ft' ? 2 : units === 'cm' ? 5 : units === 'm' ? 6 : 4;
+    // A drawing imported with units Desk2D cannot represent keeps its original code (never relabelled).
+    const insUnits = s?.unsupportedSourceUnitsCode ?? (units === 'in' ? 1 : units === 'ft' ? 2 : units === 'cm' ? 5 : units === 'm' ? 6 : 4);
     const pos = (v: number | undefined, d: number) => (typeof v === 'number' && Number.isFinite(v) && v >= 0 ? v : d);
 
     w.BD(412148564080.0);
