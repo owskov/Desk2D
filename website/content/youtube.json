@@ -484,6 +484,126 @@
         "title": "Saml, bryd og ret polylinjer",
         "summary": "En grænse fra en DXF, der består af løse linjer? Gør den til én lukket polylinje med JOIN, skær en åbning med BREAK, og giv den en bredde med PEDIT."
       }
+    },
+    {
+      "id": "minute-select",
+      "featured": false,
+      "status": "live",
+      "youtubeId": "O05AfnsXMxk",
+      "duration": "1:09",
+      "poster": "/media/yt-p3-select-1280.webp",
+      "posterSm": "/media/yt-p3-select-640.webp",
+      "posterW": 1280,
+      "posterH": 720,
+      "commands": ["QSELECT", "ISOLATEOBJECTS", "UNISOLATEOBJECTS"],
+      "en": {
+        "kicker": "Desk2D in 1 Minute",
+        "langBadge": "Audio + subtitles in 9 languages",
+        "title": "Find and Isolate What You Need",
+        "summary": "A busy plan, and you only need the doors? Select exactly the right objects with QSELECT, hide everything else with ISOLATEOBJECTS, and bring the whole drawing back with UNISOLATEOBJECTS."
+      },
+      "da": {
+        "kicker": "Desk2D på 1 minut",
+        "langBadge": "Lyd + undertekster på 9 sprog",
+        "title": "Find og isolér det, du skal bruge",
+        "summary": "En fyldt plan, og du skal kun bruge dørene? Vælg præcis de rigtige objekter med QSELECT, skjul alt andet med ISOLATEOBJECTS, og få hele tegningen tilbage med UNISOLATEOBJECTS."
+      }
+    },
+    {
+      "id": "minute-points",
+      "featured": false,
+      "status": "live",
+      "youtubeId": "o3lx-QYJWbY",
+      "duration": "1:12",
+      "poster": "/media/yt-p3-points-1280.webp",
+      "posterSm": "/media/yt-p3-points-640.webp",
+      "posterW": 1280,
+      "posterH": 720,
+      "commands": ["IMPORTPOINTS", "PLINE", "POINT"],
+      "en": {
+        "kicker": "Desk2D in 1 Minute",
+        "langBadge": "Audio + subtitles in 9 languages",
+        "title": "Import Survey Points from a CSV or TXT File",
+        "summary": "Got a survey point file (CSV or TXT with number, X, Y, height and code)? Bring it in with IMPORTPOINTS, draw the boundary on the points with PLINE and OSNAP, and add your own points with POINT."
+      },
+      "da": {
+        "kicker": "Desk2D på 1 minut",
+        "langBadge": "Lyd + undertekster på 9 sprog",
+        "title": "Importér opmålingspunkter fra en CSV- eller TXT-fil",
+        "summary": "Har du fået en punktfil fra landmåleren (CSV eller TXT med nummer, X, Y, kote og kode)? Hent den ind med IMPORTPOINTS, tegn skellet på punkterne med PLINE og OSNAP, og tilføj dine egne punkter med POINT."
+      }
+    },
+    {
+      "id": "minute-units",
+      "featured": false,
+      "status": "live",
+      "youtubeId": "WMIkfPW6ykw",
+      "duration": "1:14",
+      "poster": "/media/yt-p3-units-1280.webp",
+      "posterSm": "/media/yt-p3-units-640.webp",
+      "posterW": 1280,
+      "posterH": 720,
+      "commands": ["UNITS", "UNITSWITCH", "CAL"],
+      "en": {
+        "kicker": "Desk2D in 1 Minute",
+        "langBadge": "Audio + subtitles in 9 languages",
+        "title": "Convert an Inch Drawing to Millimeters",
+        "summary": "Got a drawing in inches, but you work in millimeters? Check the units with UNITS, convert the whole drawing with UNITSWITCH and do quick conversions with CAL."
+      },
+      "da": {
+        "kicker": "Desk2D på 1 minut",
+        "langBadge": "Lyd + undertekster på 9 sprog",
+        "title": "Konvertér en tommetegning til millimeter",
+        "summary": "Har du fået en tegning i tommer, men arbejder du i millimeter? Tjek enhederne med UNITS, konvertér hele tegningen med UNITSWITCH, og regn hurtigt om med CAL."
+      }
+    },
+    {
+      "id": "minute-nest",
+      "featured": false,
+      "status": "live",
+      "youtubeId": "8DKKBvDAEdM",
+      "duration": "1:12",
+      "poster": "/media/yt-p3-nest-1280.webp",
+      "posterSm": "/media/yt-p3-nest-640.webp",
+      "posterW": 1280,
+      "posterH": 720,
+      "commands": ["NEST"],
+      "en": {
+        "kicker": "Desk2D in 1 Minute",
+        "langBadge": "Audio + subtitles in 9 languages",
+        "title": "Nest Parts on One Sheet and Cut Less Scrap",
+        "summary": "Need to cut a batch of parts from one sheet with as little scrap as possible? 2D Nesting on the Output tab packs them for you, shows how much of the sheet is used and exports the sheet as DXF."
+      },
+      "da": {
+        "kicker": "Desk2D på 1 minut",
+        "langBadge": "Lyd + undertekster på 9 sprog",
+        "title": "Nest emner på én plade og spild mindre materiale",
+        "summary": "Skal du skære en række emner ud af én plade med så lidt spild som muligt? 2D Nesting på fanen Output pakker dem for dig, viser hvor meget af pladen der bliver brugt, og eksporterer pladen som DXF."
+      }
+    },
+    {
+      "id": "deep-nestdeep",
+      "featured": false,
+      "status": "live",
+      "youtubeId": "iJOsL-Dpr7o",
+      "duration": "3:27",
+      "poster": "/media/yt-p3-nestdeep-1280.webp",
+      "posterSm": "/media/yt-p3-nestdeep-640.webp",
+      "posterW": 1280,
+      "posterH": 720,
+      "commands": ["NEST"],
+      "en": {
+        "kicker": "In depth · 3 min",
+        "langBadge": "Audio + subtitles in 9 languages",
+        "title": "2D Nesting in Depth — Sheet Size, Gap, Rotation and DXF",
+        "summary": "A real workshop job with many different parts, nested step by step: whole drawing or selection, what happens to open outlines, quantities, sheet size, gap and margin, rotation and grain direction, and a clean DXF of the sheet for the CNC."
+      },
+      "da": {
+        "kicker": "Dybdegående · 3 min",
+        "langBadge": "Lyd + undertekster på 9 sprog",
+        "title": "2D-nesting i dybden — pladestørrelse, afstand, rotation, DXF",
+        "summary": "En rigtig værkstedsopgave med mange forskellige emner, nestet trin for trin: hele tegningen eller en markering, hvad der sker med åbne konturer, antal, pladestørrelse, afstand og kant, rotation og åretegning, og en ren DXF af pladen til CNC’en."
+      }
     }
   ]
 }

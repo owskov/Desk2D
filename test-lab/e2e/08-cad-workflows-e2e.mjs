@@ -37,7 +37,6 @@ export const SUITE08_VERIFIED_COMMANDS = [
   'DIMCONSTRAINT',
   'PARAMETERS',
   'NEST',
-  'SPLITPARTS',
   'MTEXT',
   'LAYER',
   'PROPERTIES',
@@ -246,7 +245,29 @@ function writeFrictionAuditArtifacts(scorecard, runnerSummary) {
   return { jsonPath, mdPath };
 }
 
-export async function runCadWorkflowsSuite({ recordHistory = false, releaseCandidate = false } = {}) {
+/**
+ * Loads every `./08-groups/*.mjs` section. Each module default-exports
+ * `{ id, title, commands: string[], run(ctx) }` — one file per feature group so parallel
+ * branches never edit the same lines of this suite.
+ */
+export async function loadGroupSections() {
+  const dir = path.join(__dirname, '08-groups');
+  if (!fs.existsSync(dir)) return [];
+  const files = fs.readdirSync(dir).filter((f) => f.endsWith('.mjs')).sort();
+  const sections = [];
+  for (const f of files) {
+    const mod = (await import(new URL(`./08-groups/${f}`, import.meta.url).href)).default;
+    assert(mod && typeof mod.id === 'string' && typeof mod.run === 'function', `08-groups/${f} must default-export { id, title, commands, run }`);
+    sections.push(mod);
+  }
+  return sections;
+}
+
+export async function runCadWorkflowsSuite({
+  recordHistory = false,
+  releaseCandidate = false,
+  only = process.env.SUITE08_ONLY || null,
+} = {}) {
   const verifiedBuild = verifyBuildManifestArtifacts(['v1-test'], {
     requireLiveWorktreeMatch: releaseCandidate,
   });
@@ -264,6 +285,17 @@ export async function runCadWorkflowsSuite({ recordHistory = false, releaseCandi
       buildManifestSha256: verifiedBuild.buildManifestSha256,
     },
   });
+
+  // `--only <groupId>` / SUITE08_ONLY=<groupId>: run just that 8.G group section (fast per-branch loop).
+  // `--only core` runs only the built-in 8.1–8.x tests. Default: everything.
+  if (only) {
+    const runTest = runner.test.bind(runner);
+    runner.test = (name, fn, opts) => {
+      const isGroup = name.startsWith('8.G[');
+      const wanted = only === 'core' ? !isGroup : name.startsWith(`8.G[${only}]`);
+      return wanted ? runTest(name, fn, opts) : Promise.resolve();
+    };
+  }
 
   console.log('\n=== Suite 08: Interactive CAD Workflows, Verb-First Ergonomics & UX Friction Gate ===');
   const srv = await startStaticAppServer({ distDir: path.join(BUILDS, 'dist-v1-test') });
@@ -1471,194 +1503,26 @@ export async function runCadWorkflowsSuite({ recordHistory = false, releaseCandi
       return { workflowsAudited: scorecard.length };
     });
 
-    // ------------------------------------------------------------------------
-    // 8.6 Split Multi-Part Drawing to Individual Files & Free Property Fields
-    // ------------------------------------------------------------------------
-    await runner.test('8.6 Split Parts Studio: multi-part detection, text cleanup -> free property field, ZIP & tab export', async () => {
-      const { context, page, guards } = await openWorkflowPage(browser, srv.baseUrl, { width: 1440, height: 900 }, { enablePreview: false });
-      await startBlankViaRibbon(page);
-
-      // 1. Verb-first blank check: Split Parts is visible in Core mode on Output tab and NEVER a dead-end when empty
-      await clickRibbonTab(page, 'Output');
-      await clickRibbonTool(page, /^Split Parts$/i);
-      await page.waitForSelector('[data-testid="split-parts-dialog"]', { timeout: 4000 });
-      const blankAudit = await inspectOpenModalForDeadEnd(page);
-      assert(blankAudit.open && !blankAudit.deadEnd, `Split Parts modal on blank drawing was flagged as dead-end: ${JSON.stringify(blankAudit)}`);
-      await page.keyboard.press('Escape');
-      await page.waitForFunction(() => !document.querySelector('[data-testid="split-parts-dialog"]'), null, { timeout: 3000 });
-
-      // 2. Build a 2-part customer sheet with bolt hole + material & quantity text beside each part
-      await submitCli(page, 'RECTANG');
-      await submitCli(page, '0,0');
-      await submitCli(page, '120,80');
-      await submitCli(page, 'CIRCLE');
-      await submitCli(page, '60,40');
-      await submitCli(page, '12');
-      await submitCli(page, 'TEXT');
-      await submitCli(page, '5,-18');
-      await submitCli(page, 'Pos 101 - S235 5mm - 4 stk');
-
-      await submitCli(page, 'RECTANG');
-      await submitCli(page, '220,0');
-      await submitCli(page, '310,70');
-      await submitCli(page, 'TEXT');
-      await submitCli(page, '225,-18');
-      await submitCli(page, 'Pos 102 - 304L 3mm - 8x');
-      await submitCli(page, 'ZE');
-
-      // 3. Launch Split Parts Studio from Output Ribbon in Core mode
-      await clickRibbonTab(page, 'Output');
-      await clickRibbonTool(page, /^Split Parts$/i);
-      await page.waitForSelector('[data-testid="split-parts-dialog"]', { timeout: 4000 });
-
-      const countText = await page.locator('[data-testid="split-part-count-pill"]').textContent();
-      assert(countText && /^2\s+parts/i.test(countText.trim()), `Expected 2 detected parts, got "${countText}"`);
-
-      // 4. Configure a custom free property field name under Properties & Export tab
-      await page.locator('[data-testid="split-tab-export"]').click();
-      const freeNameInput = page.locator('[data-testid="split-free-field-name"]');
-      await freeNameInput.fill('KundeProvenu');
-      await waitRaf(page);
-
-      // 5. Verify ZIP export downloads a REAL ZIP archive and inspect its actual DXF + BOM CSV contents!
-      const [download] = await Promise.all([
-        page.waitForEvent('download', { timeout: 8000 }),
-        page.locator('[data-testid="split-export-zip-btn"]').click(),
-      ]);
-      assert(download.suggestedFilename().endsWith('_split_parts.zip'), `Unexpected ZIP filename: ${download.suggestedFilename()}`);
-      const zipPath = await download.path();
-      assert(zipPath && fs.existsSync(zipPath), `Downloaded ZIP path missing on disk: ${zipPath}`);
-      const zipBytes = fs.readFileSync(zipPath);
-      // Parse PKZIP local entries (method 0 Store) to verify real DXF geometry, origin (0,0), AC1024 $CUSTOMPROPERTY & BOM CSV!
-      const zipFiles = new Map();
-      let off = 0;
-      while (off + 30 <= zipBytes.length && zipBytes.readUInt32LE(off) === 0x04034b50) {
-        const compSize = zipBytes.readUInt32LE(off + 18);
-        const nameLen = zipBytes.readUInt16LE(off + 26);
-        const extraLen = zipBytes.readUInt16LE(off + 28);
-        const name = zipBytes.subarray(off + 30, off + 30 + nameLen).toString('utf8');
-        const dataStart = off + 30 + nameLen + extraLen;
-        zipFiles.set(name, zipBytes.subarray(dataStart, dataStart + compSize).toString('utf8'));
-        off = dataStart + compSize;
-      }
-      const dxfEntries = [...zipFiles.entries()].filter(([n]) => n.toLowerCase().endsWith('.dxf'));
-      const bomEntry = [...zipFiles.entries()].find(([n]) => n.toLowerCase().endsWith('_parts_bom.csv'));
-      assert(dxfEntries.length === 2, `Expected 2 DXF files inside downloaded ZIP, got ${dxfEntries.length}: ${[...zipFiles.keys()].join(', ')}`);
-      assert(bomEntry && bomEntry[1].startsWith('\uFEFF') && bomEntry[1].includes('KundeProvenu'), 'Expected UTF-8 BOM CSV with KundeProvenu column in ZIP');
-
-      // Inspect ACTUAL exported DXF geometry (LWPOLYLINE vertices, CIRCLE center/radius, origin (0,0)) & exact $CUSTOMPROPERTY pairs!
-      const parseDxfSummary = (dxfText) => {
-        const lines = dxfText.split(/\r?\n/);
-        const props = {};
-        let pendingTag = null;
-        let inHeader = false;
-        let inEntities = false;
-        const polys = [];
-        const circles = [];
-        let curType = null;
-        let curPoly = null;
-        let curCircle = null;
-        for (let i = 0; i + 1 < lines.length; i += 2) {
-          const code = lines[i].trim();
-          const val = lines[i + 1].trim();
-          if (code === '0' && val === 'SECTION') {
-            const nextVal = (lines[i + 3] || '').trim();
-            inHeader = nextVal === 'HEADER';
-            inEntities = nextVal === 'ENTITIES';
-            continue;
-          }
-          if (code === '0' && val === 'ENDSEC') {
-            if (curPoly) { polys.push(curPoly); curPoly = null; }
-            if (curCircle) { circles.push(curCircle); curCircle = null; }
-            inHeader = false;
-            inEntities = false;
-            continue;
-          }
-          if (inHeader && code === '9') {
-            const vCode = (lines[i + 2] || '').trim();
-            const vVal = (lines[i + 3] || '').trim();
-            if (val === '$CUSTOMPROPERTYTAG' && (vCode === '1' || vCode === '3')) {
-              pendingTag = vVal;
-            } else if (val === '$CUSTOMPROPERTY' && (vCode === '1' || vCode === '3') && pendingTag) {
-              props[pendingTag] = vVal;
-              pendingTag = null;
-            } else {
-              pendingTag = null;
-            }
-          }
-          if (inEntities) {
-            if (code === '0') {
-              if (curPoly) { polys.push(curPoly); curPoly = null; }
-              if (curCircle) { circles.push(curCircle); curCircle = null; }
-              curType = val;
-              if (val === 'LWPOLYLINE') curPoly = [];
-              else if (val === 'CIRCLE') curCircle = { x: 0, y: 0, r: 0 };
-            } else if (curType === 'LWPOLYLINE' && curPoly) {
-              if (code === '10') curPoly.push({ x: parseFloat(val), y: 0 });
-              else if (code === '20' && curPoly.length > 0) curPoly[curPoly.length - 1].y = parseFloat(val);
-            } else if (curType === 'CIRCLE' && curCircle) {
-              if (code === '10') curCircle.x = parseFloat(val);
-              else if (code === '20') curCircle.y = parseFloat(val);
-              else if (code === '40') curCircle.r = parseFloat(val);
-            }
-          }
-        }
-        const allPts = polys.flat();
-        const minX = allPts.length ? Math.min(...allPts.map((p) => p.x)) : NaN;
-        const maxX = allPts.length ? Math.max(...allPts.map((p) => p.x)) : NaN;
-        const minY = allPts.length ? Math.min(...allPts.map((p) => p.y)) : NaN;
-        const maxY = allPts.length ? Math.max(...allPts.map((p) => p.y)) : NaN;
-        return { props, polys, circles, minX, maxX, minY, maxY };
-      };
-
-      const dxfSummaries = [];
-      for (const [fname, dxfContent] of dxfEntries) {
-        assert(dxfContent.includes('AC1024'), `Expected AC1024 header in ${fname}`);
-        assert(!/\r?\n0\r?\nTEXT\r?\n/.test(dxfContent) && !/\r?\n0\r?\nMTEXT\r?\n/.test(dxfContent), `Matched text leaked into exported cutting DXF ${fname}`);
-        const s = parseDxfSummary(dxfContent);
-        assert(Math.abs(s.minX) < 0.05 && Math.abs(s.minY) < 0.05, `Expected ${fname} shifted to bottom-left (0,0), got (${s.minX}, ${s.minY})`);
-        dxfSummaries.push({ fname, ...s });
-      }
-      const plate1 = dxfSummaries.find((s) => s.props.Material === 'S235');
-      const plate2 = dxfSummaries.find((s) => s.props.Material === '304L');
-      assert(plate1 && plate2, `Expected both S235 and 304L parts in ZIP DXFs: ${JSON.stringify(dxfSummaries.map((s) => s.props))}`);
-      assert(Math.abs(plate1.maxX - 120) < 0.05 && Math.abs(plate1.maxY - 80) < 0.05, `Expected S235 plate 120x80, got ${plate1.maxX}x${plate1.maxY}`);
-      assert(plate1.circles.length === 1 && Math.abs(plate1.circles[0].x - 60) < 0.05 && Math.abs(plate1.circles[0].y - 40) < 0.05 && Math.abs(plate1.circles[0].r - 12) < 0.05, `Expected S235 bolt hole r=12 at (60,40), got ${JSON.stringify(plate1.circles)}`);
-      assert(plate1.props.Quantity === '4' && plate1.props.KundeProvenu?.includes('Pos 101'), `Unexpected S235 custom properties: ${JSON.stringify(plate1.props)}`);
-      assert(Math.abs(plate2.maxX - 90) < 0.05 && Math.abs(plate2.maxY - 70) < 0.05 && plate2.circles.length === 0, `Expected 304L plate 90x70 with 0 holes, got ${plate2.maxX}x${plate2.maxY} circles=${plate2.circles.length}`);
-      assert(plate2.props.Quantity === '8' && plate2.props.KundeProvenu?.includes('Pos 102'), `Unexpected 304L custom properties: ${JSON.stringify(plate2.props)}`);
-
-      // 6. Open split parts as Desk2D tabs -> verify geometry is text-free and custom property is preserved!
-      await page.locator('[data-testid="split-open-tabs-btn"]').click();
-      await page.waitForFunction(() => !document.querySelector('[data-testid="split-parts-dialog"]'), null, { timeout: 4000 });
-      await waitRaf(page);
-
-      const splitDoc = await getActiveDoc(page);
-      const hasTextInSplit = splitDoc.entities.some((e) => e.type === 'text' || e.type === 'mtext');
-      assert(!hasTextInSplit, 'Expected matched material/qty text to be deleted from exported part geometry!');
-      assert(
-        splitDoc.customProperties && typeof splitDoc.customProperties.KundeProvenu === 'string' && splitDoc.customProperties.KundeProvenu.length > 0,
-        `Expected custom free property "KundeProvenu" on split part tab, got ${JSON.stringify(splitDoc.customProperties)}`,
-      );
-
-      // Verify custom property is visible in Properties Inspector when nothing is selected
-      await page.keyboard.press('Escape');
-      const propsVisible = (await page.locator('[data-testid="doc-custom-properties"]').count()) > 0;
-      if (!propsVisible) {
-        await submitCli(page, 'PROPERTIES');
-        await page.waitForSelector('[data-testid="doc-custom-properties"]', { timeout: 4000 });
-      }
-      const propsPanelText = await page.locator('[data-testid="doc-custom-properties"]').textContent();
-      assert(propsPanelText && propsPanelText.includes('KundeProvenu'), `Custom property KundeProvenu missing from PropertiesPanel: ${propsPanelText}`);
-
-      assert(guards.telemetry.pageErrors.length === 0 && guards.telemetry.consoleErrors.length === 0, 'Errors in Split Parts L3 workflow');
-      await context.close();
-      return {
-        zipFileName: download.suggestedFilename(),
-        splitPartName: splitDoc.name,
-        customProperties: splitDoc.customProperties,
-      };
-    });
+    // 8.G PER-FEATURE-GROUP L3 WORKFLOW SECTIONS (one file per group in ./08-groups/, see README.md there)
+    const groupCtx = {
+      browser,
+      baseUrl: srv.baseUrl,
+      assert,
+      submitCli,
+      recordStep,
+      openWorkflowPage: (opts = {}) => openWorkflowPage(browser, srv.baseUrl, opts.viewport, { enablePreview: opts.enablePreview ?? true }),
+      ensurePreviewFeaturesEnabled,
+      startBlankViaRibbon,
+      getActiveDoc,
+      worldToPagePoint,
+      clickRibbonTab,
+      clickRibbonTool,
+      waitRaf,
+      inspectOpenModalForDeadEnd,
+    };
+    for (const group of await loadGroupSections()) {
+      await runner.test(`8.G[${group.id}] ${group.title}`, () => group.run(groupCtx));
+    }
   } finally {
     await browser.close();
     await srv.close();
@@ -1702,6 +1566,8 @@ export async function runCadWorkflowsSuite({ recordHistory = false, releaseCandi
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
   const recordHistory = process.argv.includes('--record-history');
   const releaseCandidate = process.argv.includes('--release-candidate');
-  const res = await runCadWorkflowsSuite({ recordHistory, releaseCandidate });
+  const onlyIdx = process.argv.indexOf('--only');
+  const only = onlyIdx > 0 ? process.argv[onlyIdx + 1] : undefined;
+  const res = await runCadWorkflowsSuite({ recordHistory, releaseCandidate, ...(only ? { only } : {}) });
   process.exit(res.ok ? 0 : 1);
 }
