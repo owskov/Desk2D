@@ -151,7 +151,7 @@ function isAssociativeDimension(entity: CadEntity): boolean {
 }
 
 function isAssociativeHatch(entity: CadEntity): boolean {
-  return entity.type === 'hatch' && Boolean(entity.associativeIds?.length);
+  return (entity.type === 'hatch' || entity.type === 'gradient') && Boolean(entity.associativeIds?.length);
 }
 
 export function repairDimensionVertexRefs(prevDoc: CadDocument, nextDoc: CadDocument): CadDocument {
@@ -387,7 +387,7 @@ export function syncAssociativeDimensions(doc: CadDocument): CadDocument {
 
 export function syncAssociativeHatches(doc: CadDocument): CadDocument {
   return syncEntities(doc, isAssociativeHatch, (entity, get) => {
-    if (entity.type !== 'hatch' || !entity.associativeIds?.length) return entity;
+    if ((entity.type !== 'hatch' && entity.type !== 'gradient') || !entity.associativeIds?.length) return entity;
     if (isEntityLocked(entity, doc)) return entity;
     // Keep islands and their exact loop index alignment; skip null/empty slots for unmatched loops.
     const loops = entity.loops.slice();

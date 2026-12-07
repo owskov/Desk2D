@@ -191,13 +191,26 @@ import {
   createBlockPickCommandState,
   createConstrainPickCommandState,
   createPlaceBlockCommandState,
+  createPlaceEntitiesCommandState,
+  isCommandTextStep,
+  type PlaceEntitiesRequest,
   DRAFTING_TOGGLE_COMMANDS,
   handleCommandInput,
   handleCommandPoint,
+  handleCommandStroke,
   startCommand,
   syncCommandStateWithDoc,
 } from './engine/commandRunner';
-import { DIRECT_DIM_CONSTRAINT_NAMES, DIRECT_GEOM_CONSTRAINT_NAMES } from './engine/v3Commands';
+import {
+  applySuperHatchFill,
+  createSuperHatchFillState,
+  createSuperHatchItemPickState,
+  DIRECT_DIM_CONSTRAINT_NAMES,
+  DIRECT_GEOM_CONSTRAINT_NAMES,
+  refreshGradientState,
+} from './engine/v3Commands';
+import { annotationLayerFor, cancelPlaceEntities, createVerbFirstPickState, PLACE_ENTITIES_CMD } from './engine/annotatePlacement';
+import { clearDialogDraft } from './components/dialogDrafts';
 import { createXrefPlaceState, type WBlockRequest } from './engine/blockXrefCommands';
 import { createPlaceEntitiesState, sheetCommandCancelResult, SHEET_PAPER_SPACE_SAFE_COMMANDS } from './engine/sheetCommands';
 import type { InteractiveConstraintPickSpec } from '@parametric/index';
@@ -880,6 +893,13 @@ export const App: React.FC = () => {
   // Live drawing for async handlers (a file can finish loading after the user switched space or edited).
   const liveDocRef = useRef(doc);
   liveDocRef.current = doc;
+  // GRADIENT running while the Hatch & Gradient dialog changes colours/style: keep its prompt in step.
+  useEffect(() => {
+    if (activeCommand?.name !== 'GRADIENT') return;
+    const next = refreshGradientState(activeCommand, doc);
+    if (next !== activeCommand) setActiveCommand(next);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [currentTab.tabId, doc.settings.gradientStyle, doc.settings.gradientColor1, doc.settings.gradientColor2]);
   const selectedIds = currentTab.selectedIds;
 
   const getTabMutationBlockReason = useCallback((tab: DocTabState): string | null => {
@@ -1697,6 +1717,34 @@ export const App: React.FC = () => {
     },
     [doc.activeSpace, doc.activeTraceId, doc.blocks, currentTab.beditSession, appendLogs],
   );
+
+  /** Canvas-first annotation placement (TABLE / FIELD / TOLERANCE / DATALINK) with ghost preview + OSNAP. */
+  const handleStartPlaceEntities = useCallback(
+    (req: PlaceEntitiesRequest) => {
+      if (doc.activeTraceId) {
+        appendLogs([`TRACE mode active: exit Trace before placing ${req.noun ?? 'objects'}.`]);
+        return;
+      }
+      if (doc.activeSpace !== 'model') {
+        // The dialog stays open with its values; annotation is placed in Model Space.
+        appendLogs([`${req.label}: Switch to the Model tab to place the ${req.noun ?? 'object'}, then open the dialog again (your values are kept).`]);
+        return;
+      }
+      const next = createPlaceEntitiesCommandState(req);
+      setActiveCommand(next);
+      setDialog(null);
+      appendLogs([next.prompt]);
+    },
+    [doc.activeTraceId, doc.activeSpace, appendLogs],
+  );
+
+  const handleStartSectionStylePick = useCallback(() => {
+    const next = createVerbFirstPickState('SECTIONSTYLE', 'the closed areas to give a section style').nextState;
+    if (!next) return;
+    setActiveCommand(next);
+    setDialog(null);
+    appendLogs([next.prompt]);
+  }, [appendLogs]);
 
   const handleZoomExtents = useCallback(() => {
     setZoomSignal((prev) => ({ id: (prev?.id ?? 0) + 1, kind: 'extents' }));
@@ -3765,6 +3813,7 @@ export const App: React.FC = () => {
       else if (res.textScreenAction === 'close') setCliHistoryExpanded(false);
       else if (res.textScreenAction === 'toggle') setCliHistoryExpanded((v) => !v);
 
+      if (res.clearDialogDraft) clearDialogDraft(res.clearDialogDraft);
       if (res.openDialog) {
         if (res.openDialog === 'layers') openLayersPanel();
         else openModal(res.openDialog, res.dialogTab);
@@ -4298,6 +4347,16 @@ export const App: React.FC = () => {
     [activeCommand, doc, applyActionResult],
   );
 
+  // Freehand drag strokes (SKETCH): world points + world units per screen pixel.
+  const handleCanvasStroke = useCallback(
+    (strokePts: Point2D[], pixelSize: number) => {
+      if (!activeCommand) return;
+      const res = handleCommandStroke(activeCommand, strokePts, doc, pixelSize);
+      if (res) applyActionResult(res);
+    },
+    [activeCommand, doc, applyActionResult],
+  );
+
   const handleCancel = useCallback(() => {
     setCancelToken((n) => n + 1);
     clearCliHint();
@@ -4316,6 +4375,14 @@ export const App: React.FC = () => {
       if (activeCommand.name === 'BLOCK_PICK') {
         setBlockCreateDraft(null);
       }
+      // Esc while placing a dialog's object: back to that dialog with its values (nothing is placed).
+      if (activeCommand.name === PLACE_ENTITIES_CMD && activeCommand.placeReturn) {
+        const back = cancelPlaceEntities(activeCommand);
+        setActiveCommand(null);
+        if (back.openDialog && back.openDialog !== 'layers') openModal(back.openDialog, back.dialogTab);
+        appendLogs(back.logs ?? []);
+        return;
+      }
       if (suspendedStack.length > 0) {
         const resumed = suspendedStack[suspendedStack.length - 1];
         setSuspendedStack((prev) => prev.slice(0, -1));
@@ -4332,7 +4399,7 @@ export const App: React.FC = () => {
     } else if (cliHistoryExpanded) {
       setCliHistoryExpanded(false);
     }
-  }, [closeConfirmState, dialog, activeCommand, suspendedStack, selectedIds.size, cliHistoryExpanded, setSelectedIds, appendLogs, commitDocChange]);
+  }, [closeConfirmState, dialog, activeCommand, suspendedStack, selectedIds.size, cliHistoryExpanded, setSelectedIds, appendLogs, openModal, commitDocChange]);
 
   const handleEraseSelected = useCallback(() => {
     if (activeCommand || selectedIds.size === 0) return;
@@ -5568,6 +5635,12 @@ export const App: React.FC = () => {
           return;
         }
         // Skip Enter/Space when inside CLI since CommandBar's own onKeyDown submits them directly.
+        // While a command waits for typed text (TEXT / ARCTEXT / GOTOURL), a space belongs to the text:
+        // move focus to the command line and let the space be typed there instead of acting as Enter.
+        if (e.key === ' ' && !onInteractiveControl && !inCli && isCommandTextStep(activeCommandRef.current)) {
+          cliInputRef.current?.focus();
+          return;
+        }
         if ((e.key === ' ' || e.key === 'Enter') && !onInteractiveControl && !inCli) {
           e.preventDefault();
           handleCliSubmit('');
@@ -6263,6 +6336,7 @@ export const App: React.FC = () => {
           onSelectChange={setSelectedIds}
           onCommandPoint={handleCanvasPoint}
           onPowerTrim={handlePowerTrim}
+          onCommandStroke={handleCanvasStroke}
           onCommandInput={handleCliSubmit}
           onFinishOrRepeat={() => handleCliSubmit('')}
           onCancelCommand={handleCancel}
@@ -6763,6 +6837,41 @@ export const App: React.FC = () => {
           appendLogs([`PLACEBLOCK: Click on canvas to place "${name}" (R90 to rotate +90°, Esc to finish).`]);
         }}
         onStartPlaceSymbol={handleStartPlaceSymbol}
+        onStartPlaceEntities={handleStartPlaceEntities}
+        onStartSectionStylePick={handleStartSectionStylePick}
+        onStartSuperHatchFill={(opts, pending) => {
+          setDialog(null);
+          setDialogTab(undefined);
+          const st = createSuperHatchFillState(doc, opts, pending);
+          setActiveCommand(st);
+          appendLogs([st.prompt]);
+        }}
+        onStartSuperHatchPickItem={() => {
+          setDialog(null);
+          setDialogTab(undefined);
+          const st = createSuperHatchItemPickState();
+          setActiveCommand(st);
+          appendLogs([st.prompt]);
+        }}
+        onSuperHatchFillSelected={(opts, pending, areas) => {
+          setDialog(null);
+          setDialogTab(undefined);
+          const patches: ((d: CadDocument) => CadDocument)[] = [];
+          const logs: string[] = [];
+          let work = doc;
+          // One fill per area (outer shape + the selected shapes inside it as holes), as counted in the dialog.
+          for (const loops of areas) {
+            const res = applySuperHatchFill(work, loops, opts, pending);
+            logs.push(...(res.logs ?? []));
+            if (res.docPatch) {
+              patches.push(res.docPatch);
+              work = res.docPatch(work);
+            }
+          }
+          if (patches.length > 0) commitDocChange((d) => patches.reduce((acc, patch) => patch(acc), d), true);
+          setSelectedIds(new Set());
+          appendLogs(logs);
+        }}
         onStartConstrainPick={(spec: InteractiveConstraintPickSpec, preselectedIds?: readonly string[]) => {
           if (doc.activeSpace !== 'model') {
             appendLogs(['CONSTRAINT: Switch to Model Space before applying 2D constraints.']);
@@ -6942,13 +7051,17 @@ export const App: React.FC = () => {
         onCreateTable={(tableProps: Omit<TableEntity, 'id' | 'type' | 'layer' | 'color' | 'linetype' | 'lineweight' | 'ltscale'>) => {
           const ent: TableEntity = {
             ...makeBaseProps(doc),
-            layer: doc.layers.some((l) => l.name === 'TEXT') ? 'TEXT' : doc.currentLayer,
+            layer: annotationLayerFor(doc, 'text'),
             type: 'table',
             ...tableProps,
           };
-          commitDocChange((d) => ({ ...d, entities: [...d.entities, ent] }), true);
-          setSelectedIds(new Set([ent.id]));
-          appendLogs([`TABLE placed (${ent.rows}×${ent.cols}).`]);
+          handleStartPlaceEntities({
+            label: 'TABLE',
+            entities: [ent],
+            anchor: ent.position,
+            noun: `table (${ent.rows}×${ent.cols})`,
+            returnTo: { dialog: 'table', draftKey: 'TABLE' },
+          });
         }}
         onFindReplace={(query, replacement, caseSensitive) => {
           if (doc.activeTraceId) {
@@ -7097,6 +7210,7 @@ export const App: React.FC = () => {
           }
           uiLang={uiLang}
           onStartPlaceSymbol={handleStartPlaceSymbol}
+          onStartPlaceEntities={handleStartPlaceEntities}
           onStartPlaceSheetIndex={(label, entities, anchor, logTemplate) => {
             if (doc.activeTraceId) {
               return 'A review TRACE is active, so the drawing is protected. Exit Trace (View › Review Trace) and try again.';

@@ -1,0 +1,122 @@
+/* SuperHatch dialog (SUPERHATCH) — item picker + pattern/spacing + material list */
+.modal-card.modal-superhatch {
+  width: 920px;
+  max-width: 96vw;
+  max-height: 90vh;
+}
+.sh-body {
+  display: grid;
+  grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr);
+  gap: 16px;
+  overflow: auto;
+}
+@media (max-width: 760px) {
+  .sh-body {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+.sh-items,
+.sh-layout {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-width: 0;
+}
+.sh-search {
+  width: 100%;
+}
+.sh-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(104px, 1fr));
+  gap: 8px;
+  max-height: 340px;
+  overflow: auto;
+  padding: 2px;
+}
+.sh-card {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+  padding: 6px;
+  border: 1px solid var(--border-bright);
+  border-radius: 6px;
+  background: var(--bg-panel-alt);
+  color: var(--text-main);
+  cursor: pointer;
+  min-width: 0;
+}
+.sh-card:hover,
+.sh-card:focus-visible {
+  border-color: var(--accent);
+}
+.sh-card.active {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 2px var(--accent) inset;
+}
+.sh-card-name {
+  font-size: 12px;
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.sh-card-size {
+  font-size: 11px;
+  color: var(--text-dim);
+}
+.sh-empty {
+  grid-column: 1 / -1;
+}
+.sh-empty-actions,
+.sh-own {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 6px;
+}
+.sh-own {
+  flex-direction: column;
+  align-items: flex-start;
+}
+.sh-tip {
+  margin: 0;
+}
+.sh-chosen {
+  font-size: 13px;
+}
+.sh-size {
+  color: var(--text-dim);
+}
+.sh-fieldset {
+  border: 1px solid var(--border-bright);
+  border-radius: 6px;
+  padding: 6px 10px 8px;
+  margin: 0;
+}
+.sh-radio-row {
+  display: flex;
+  gap: 16px;
+  flex-wrap: wrap;
+  margin-bottom: 6px;
+}
+.sh-check {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.sh-result {
+  padding: 8px 10px;
+  border-radius: 6px;
+  background: var(--bg-panel-alt);
+  border: 1px solid var(--border-bright);
+  font-size: 12.5px;
+  line-height: 1.45;
+}
+.sh-copy {
+  margin-top: 6px;
+  display: block;
+}
+.sh-error {
+  color: var(--danger, #ef4444);
+}

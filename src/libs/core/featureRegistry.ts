@@ -195,7 +195,7 @@ export const FEATURE_REGISTRY: readonly FeatureGroupSpec[] = [
   {
     id: 'regions_boolean_curves',
     label: 'Regions, 2D Booleans & Specialty Curves',
-    summary: '2D boolean union/subtract/intersect, gradient fills, helix/spiral, freehand sketch & NURBS CV splines.',
+    summary: 'Regions & 2D booleans (union/subtract/intersect), gradient fills, SuperHatch item fills, spiral, freehand sketch, CV splines, elliptical arcs & blends.',
     tier: 'preview',
     l3TestLabVerified: false,
     ownerApproved: false,
@@ -203,8 +203,8 @@ export const FEATURE_REGISTRY: readonly FeatureGroupSpec[] = [
       'GRADIENT', 'REGION', 'UNION', 'SUBTRACT', 'INTERSECT',
       'HELIX', 'SKETCH', 'ELLIPSEARC', 'SPLINECV', 'BLEND', 'SUPERHATCH',
     ],
-    primaryCommands: ['GRADIENT', 'REGION', 'UNION', 'BLEND', 'SPLINECV'],
-    ribbonTabs: ['insert', 'tools'],
+    primaryCommands: ['GRADIENT', 'SUPERHATCH', 'REGION', 'UNION', 'SUBTRACT', 'SKETCH', 'BLEND', 'SPLINECV'],
+    ribbonTabs: ['home', 'insert'],
   },
   {
     id: 'advanced_annotate_gdt',
