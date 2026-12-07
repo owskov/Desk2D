@@ -2,7 +2,7 @@ import { documentBBox, entityBBox, type CadDocument, type CadEntity } from '@cor
 import { isBBoxValid } from '@geom/index';
 import { parseDwg } from './reader';
 import { writeDwg } from './writer';
-import { describeLayoutViewportReport, writeDwgR2000WithReport } from './r2000Writer';
+import { describeBlockMetaDropped, describeLayoutViewportReport, writeDwgR2000WithReport } from './r2000Writer';
 import { parseDxf, writeDxf, type DxfExportVersion } from '@dxf/index';
 
 /**
@@ -621,6 +621,8 @@ export async function exportDocumentToDwgModern(
     // Say exactly what happened to layout viewports (kept for Desk2D / trimmed / dropped) — never more than was written.
     const vpNote = describeLayoutViewportReport(report.layoutViewports);
     if (vpNote) warnings.push(vpNote);
+    const metaNote = describeBlockMetaDropped(report.blockMetaDropped);
+    if (metaNote) warnings.push(metaNote);
   } else {
     bytes = writeDwg(doc);
   }

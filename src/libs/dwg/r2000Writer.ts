@@ -613,7 +613,7 @@ export function remapVisibilityStates(block: BlockDefinition, ranges: readonly (
 }
 
 /** Serialize Desk2D block metadata into ASCII-only JSON chunks (non-ASCII as JSON `\uXXXX`). */
-function desk2dBlockMetaChunks(block: BlockDefinition): string[] | null {
+function desk2dBlockMetaChunks(block: BlockDefinition): string[] | null | 'tooLarge' {
   const meta: Record<string, unknown> = { v: 1 };
   let any = false;
   if (block.dynamicParams && block.dynamicParams.length > 0) {
@@ -641,7 +641,7 @@ function desk2dBlockMetaChunks(block: BlockDefinition): string[] | null {
     any = true;
   }
   if (!any) return null;
-  return jsonEedChunks(meta);
+  return jsonEedChunks(meta) ?? 'tooLarge';
 }
 
 /**
@@ -687,6 +687,11 @@ export interface DwgR2000WriteReport {
    * size limit; `dropped` did not fit at all.
    */
   layoutViewports: { kept: number; trimmed: number; dropped: number };
+  /**
+   * Blocks whose Desk2D data (grips, field links, visibility states, …) was too large for one object's XDATA
+   * and is NOT in the file: the geometry and fields are written, the grips are not.
+   */
+  blockMetaDropped: string[];
 }
 
 /** One sentence for the user about layout viewports in an R2000 file, or '' when there were none. */
@@ -695,11 +700,18 @@ export function describeLayoutViewportReport(r: DwgR2000WriteReport['layoutViewp
   if (r.kept > 0) {
     parts.push(
       `${r.kept} layout viewport(s) are kept for reopening in Desk2D but are not native DWG viewports yet — other CAD programs show those layouts without them` +
-        (r.trimmed > 0 ? ` (${r.trimmed} without their frozen-layer lists, which were too large to store)` : ''),
+        (r.trimmed > 0 ? ` (${r.trimmed} without their frozen-layer lists / layer overrides, which were too large to store)` : ''),
     );
   }
   if (r.dropped > 0) parts.push(`${r.dropped} layout viewport(s) were too large to store and are not in the file`);
   return parts.length ? `${parts.join('; ')}.` : '';
+}
+
+/** One sentence about blocks whose grips / Desk2D data did not fit in the file, or '' when none. */
+export function describeBlockMetaDropped(names: readonly string[]): string {
+  if (names.length === 0) return '';
+  const list = names.slice(0, 3).map((n) => `"${n}"`).join(', ') + (names.length > 3 ? ` and ${names.length - 3} more` : '');
+  return `The grips and other Desk2D block data of ${list} were too large to store and are not in the file (geometry and fields are).`;
 }
 
 /**
@@ -715,6 +727,7 @@ export function writeDwgR2000WithReport(doc: CadDocument, opts: WriteDwgR2000Opt
     skippedByType: builder.skippedByType,
     simplified: builder.simplified,
     layoutViewports: { ...builder.layoutViewports },
+    blockMetaDropped: [...builder.blockMetaDropped],
   };
 }
 
@@ -807,6 +820,7 @@ class R2000Builder {
   readonly skippedByType: Record<string, number> = {};
   readonly simplified: Record<string, number> = {};
   readonly layoutViewports = { kept: 0, trimmed: 0, dropped: 0 };
+  readonly blockMetaDropped: string[] = [];
   private readonly blockRefs = new Map<string, Set<string>>();
   private layouts: LayoutOut[] = [];
 
@@ -1032,14 +1046,21 @@ class R2000Builder {
           this.layoutViewports.kept += n;
         } else {
           // Too big for one object's XDATA (long frozen-layer lists): keep the frames and views, drop the lists.
-          const lean = src.viewports.map(({ layerOverrides: _o, ...vp }) => ({ ...vp, frozenLayers: [] as string[] }));
+          // Only viewports that actually had such lists count as trimmed.
+          const hasLists = (vp: (typeof src.viewports)[number]) =>
+            (vp.frozenLayers?.length ?? 0) > 0 || Object.keys(vp.layerOverrides ?? {}).length > 0;
+          const lean = src.viewports.map((vp) => {
+            if (!hasLists(vp)) return vp;
+            const { layerOverrides: _o, ...rest } = vp;
+            return { ...rest, frozenLayers: [] as string[] };
+          });
           chunks = jsonEedChunks({ v: 1, layoutName: lyt.name, layoutViewports: lean });
           if (chunks) {
             this.layoutViewports.kept += n;
-            this.layoutViewports.trimmed += n;
+            this.layoutViewports.trimmed += src.viewports.filter(hasLists).length;
           } else {
+            // Reported once, via layoutViewports.dropped (not also as "skipped" objects).
             this.layoutViewports.dropped += n;
-            for (const vp of src.viewports) this.noteSkipped({ type: 'viewport', id: vp.id } as unknown as CadEntity);
           }
         }
         if (chunks) out.eed.push(eedStrings(this.H_APPID_DESK2D, chunks));
@@ -1116,7 +1137,8 @@ class R2000Builder {
       }
       for (const ad of block.attDefs ?? []) out.prims.push(this.attDefPrim(ad, block.basePoint ?? { x: 0, y: 0 }));
       const chunks = desk2dBlockMetaChunks(remapVisibilityStates(block, ranges));
-      if (chunks) out.eed.push(eedStrings(this.H_APPID_DESK2D, chunks));
+      if (chunks === 'tooLarge') this.blockMetaDropped.push(key);
+      else if (chunks) out.eed.push(eedStrings(this.H_APPID_DESK2D, chunks));
     }
   }
 

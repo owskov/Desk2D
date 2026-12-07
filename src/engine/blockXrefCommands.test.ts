@@ -19,7 +19,7 @@ import {
 } from '@core/index';
 import { handleCommandInput, handleCommandPoint, startCommand, computeCommandPreview, isObjectPickStep } from './commandRunner';
 import { paperSheetPlacement } from '@renderer/index';
-import { createAttDefPlaceState, createDynGripPlaceState, createWBlockSelectState, createXrefPlaceState } from './blockXrefCommands';
+import { createAttDefPlaceState, createDynGripPlaceState, createWBlockSelectState, createXrefPlaceState, pickPaperBlockAt } from './blockXrefCommands';
 
 /** Synthetic office drawing mirroring the review fixture: SKRIVEBORD with field PLADS, table 4 from an old block version. */
 function makeOffice(): { doc: CadDocument; t1: InsertEntity; t4: InsertEntity } {
@@ -165,6 +165,17 @@ describe('advanced_blocks_xref — attributes without extra clicks', () => {
     expect(res.nextState?.blockXref).toEqual(expect.objectContaining({ blockName: 'SKRIVEBORD', insertId: 't2' }));
   });
 
+  it('a plain click on a layout sheet picks the title block under it (noun-first selection)', () => {
+    const { doc } = makeOffice();
+    const layout = doc.layouts[0];
+    const tb = { ...(doc.entities[0] as InsertEntity), id: 'tb', position: { x: 10, y: 10 } };
+    const paperDoc: CadDocument = { ...doc, activeSpace: layout.id, layouts: doc.layouts.map((l) => (l.id === layout.id ? { ...l, paperEntities: [tb] } : l)) };
+    expect(pickPaperBlockAt(paperDoc, { x: 110, y: 110 }, 1)?.id).toBe('tb');
+    expect(pickPaperBlockAt(paperDoc, { x: 5000, y: 5000 }, 1)).toBeUndefined();
+    // Model Space is never answered by the sheet picker.
+    expect(pickPaperBlockAt({ ...paperDoc, activeSpace: 'model' }, { x: 110, y: 110 }, 1)).toBeUndefined();
+  });
+
   it('ATTDEF works on a title block that sits on a layout (paper space)', () => {
     const { doc } = makeOffice();
     const layout = doc.layouts[0];
@@ -208,6 +219,20 @@ describe('advanced_blocks_xref — attributes without extra clicks', () => {
     // 2 units right of table 1's right edge (x = 1600): outside t1's box, inside the border's box.
     const res = handleCommandPoint(startCommand('ATTEDIT', d2, new Set()).nextState!, { x: 1602, y: 400 }, d2, 5);
     expect([...(res.selection ?? [])]).toEqual(['t1']);
+  });
+
+  it('ATTDEF ("the block I click") puts the field in the block containing the click, even right next to a smaller block edge', () => {
+    const { doc } = makeOffice();
+    doc.blocks.BORDER = { name: 'BORDER', basePoint: { x: 0, y: 0 }, entities: [{ ...makeBaseProps(doc), id: 'b-l', type: 'line', p1: { x: -5000, y: -5000 }, p2: { x: 15000, y: 5000 } }] };
+    const border = { ...(doc.entities[0] as InsertEntity), id: 'border', blockName: 'BORDER', position: { x: 0, y: 0 }, attributes: {} };
+    const d2 = { ...doc, entities: [border, ...doc.entities] };
+    const st = createAttDefPlaceState('', { tag: 'DRAWN_BY', prompt: 'Drawn by', defaultValue: '?', height: 0 });
+    // 2 units right of table 1's edge: the ghost follows the border (the block containing the point) — so must the field.
+    const res = handleCommandPoint(st, { x: 1602, y: 400 }, d2, 5);
+    expect(res.nextState?.blockXref).toEqual(expect.objectContaining({ blockName: 'BORDER', insertId: 'border' }));
+    const next = apply(d2, res);
+    expect(next.blocks.BORDER.attDefs?.some((a) => a.tag === 'DRAWN_BY')).toBe(true);
+    expect(next.blocks.SKRIVEBORD.attDefs?.some((a) => a.tag === 'DRAWN_BY') ?? false).toBe(false);
   });
 
   it('the paper sheet mapping round-trips a click to paper millimetres', () => {

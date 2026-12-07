@@ -949,10 +949,26 @@ function renderCadInternal(
     if (pass !== 'overlay') {
       renderPaperSpaceLayout(ctx, width, height, doc, activeLayout, overlay.paperView);
     }
-    // Ghost of a command that places on the sheet (e.g. a block field on a title block), in paper millimetres.
-    if (pass !== 'scene' && overlay.previewEntities.length > 0) {
+    const hasSelection = overlay.selectedIds.size > 0 && (activeLayout.paperEntities?.length ?? 0) > 0;
+    if (pass !== 'scene' && (overlay.previewEntities.length > 0 || hasSelection)) {
       const pl = paperSheetPlacement(width, height, activeLayout, overlay.paperView);
       const paperToScreen = (p: Point2D) => ({ x: pl.sx + p.x * pl.pxPerMm, y: pl.sy + pl.sheetH - p.y * pl.pxPerMm });
+      // Selected objects on the sheet (e.g. a title block clicked before ATTEDIT / WBLOCK) are highlighted.
+      if (hasSelection) {
+        for (const pe of activeLayout.paperEntities!) {
+          if (!overlay.selectedIds.has(pe.id)) continue;
+          drawEntity(ctx, pe, doc, {
+            toScreen: paperToScreen,
+            zoom: pl.pxPerMm,
+            theme: 'light',
+            selected: true,
+            hovered: false,
+            ghost: false,
+            viewDiagWorld: Math.hypot(pl.pw, pl.ph) * 2,
+          });
+        }
+      }
+      // Ghost of a command that places on the sheet (e.g. a block field on a title block), in paper millimetres.
       for (const ghost of overlay.previewEntities) {
         drawEntity(ctx, ghost, doc, {
           toScreen: paperToScreen,

@@ -1839,11 +1839,30 @@ function applyDesk2dBlockMetadata(doc: CadDocument, metaMap: Map<string, Record<
       .filter((v): v is PaperViewport => {
         const o = v as Partial<PaperViewport> | null;
         return Boolean(
-          o && typeof o === 'object' && typeof o.id === 'string' && num(o.x) && num(o.y) && num(o.width) && num(o.height) && num(o.scale) &&
-            o.camera && num(o.camera.x) && num(o.camera.y) && num(o.camera.zoom),
+          o && typeof o === 'object' && typeof o.id === 'string' && num(o.x) && num(o.y) && num(o.width) && (o.width as number) > 0 &&
+            num(o.height) && (o.height as number) > 0 && num(o.scale) &&
+            o.camera && num(o.camera.x) && num(o.camera.y) && num(o.camera.zoom) && o.camera.zoom > 0,
         );
       })
-      .map((v) => ({ ...v, locked: Boolean(v.locked), frozenLayers: Array.isArray(v.frozenLayers) ? v.frozenLayers.filter((n) => typeof n === 'string') : [] }));
+      .map((v) => {
+        // Optional parts are kept only when well-formed (a bad clip outline / override map is dropped, not rendered).
+        const clipOk =
+          Array.isArray(v.clipPolygon) &&
+          v.clipPolygon.length >= 3 &&
+          v.clipPolygon.every((p) => p && typeof p === 'object' && num(p.x) && num(p.y));
+        const ov = v.layerOverrides;
+        const ovOk =
+          ov !== null && typeof ov === 'object' && !Array.isArray(ov) &&
+          Object.entries(ov).every(([k, o]) => k !== '__proto__' && k !== 'constructor' && k !== 'prototype' && o !== null && typeof o === 'object' && !Array.isArray(o));
+        const { clipPolygon: _c, layerOverrides: _l, ...rest } = v;
+        return {
+          ...rest,
+          ...(clipOk ? { clipPolygon: v.clipPolygon } : {}),
+          ...(ovOk ? { layerOverrides: ov } : {}),
+          locked: Boolean(v.locked),
+          frozenLayers: Array.isArray(v.frozenLayers) ? v.frozenLayers.filter((n) => typeof n === 'string') : [],
+        };
+      });
     if (vps.length > 0) layout.viewports = vps;
   }
   for (const [key, block] of Object.entries(doc.blocks)) {

@@ -63,6 +63,7 @@ import {
   computeCommandPreview,
   isObjectPickStep,
 } from '../engine/commandRunner';
+import { pickPaperBlockAt } from '../engine/blockXrefCommands';
 
 const MIN_CAMERA_ZOOM = 1e-5;
 const MAX_CAMERA_ZOOM = 10000;
@@ -259,7 +260,7 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
 
   // Refs for smooth drag interactions & proportional resize scaling
   const panState = useRef<{ paneIdx: number; startScreen: Point2D; startCam: CameraState } | null>(null);
-  const paperPanState = useRef<{ startScreen: Point2D; startPanX: number; startPanY: number } | null>(null);
+  const paperPanState = useRef<{ startScreen: Point2D; startPanX: number; startPanY: number; selectOnClick?: boolean } | null>(null);
   const trackedPoints = useRef<Point2D[]>([]);
   const hoveredLineRef = useRef<LineEntity | null>(null);
   const lastMiddleClickTime = useRef<number>(0);
@@ -1356,7 +1357,8 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
         }
       }
       if (e.button === 1 || e.button === 0) {
-        paperPanState.current = { startScreen: sp, startPanX: paperView.panX, startPanY: paperView.panY };
+        // Left drag pans the sheet; a left click without a drag selects the block under it (noun-first title block).
+        paperPanState.current = { startScreen: sp, startPanX: paperView.panX, startPanY: paperView.panY, selectOnClick: e.button === 0 && !activeCommand };
       }
       return;
     }
@@ -1596,7 +1598,16 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
       return;
     }
     if (paperPanState.current) {
+      const st = paperPanState.current;
       paperPanState.current = null;
+      const sp = getLocalScreenPt(e);
+      const layout = doc.layouts?.find((l) => l.id === doc.activeSpace);
+      if (st.selectOnClick && e.button === 0 && layout && Math.hypot(sp.x - st.startScreen.x, sp.y - st.startScreen.y) < 4) {
+        const pl = paperSheetPlacement(size.width, size.height, layout, paperView);
+        const mm = { x: (sp.x - pl.sx) / pl.pxPerMm, y: (pl.sy + pl.sheetH - sp.y) / pl.pxPerMm };
+        const hit = pickPaperBlockAt(doc, mm, 6 / pl.pxPerMm);
+        onSelectChange(hit ? new Set([hit.id]) : new Set());
+      }
       return;
     }
     if (panState.current) {

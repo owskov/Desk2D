@@ -134,7 +134,7 @@ import {
   writeShowPreviewFeatures,
   writeSuppressDefaultAppPrompt,
 } from '@core/index';
-import { exportDocumentToDwgModern, parseDwg, summarizeDwgExportSimplifications, writeDwg, writeDwgR2000WithReport, describeLayoutViewportReport } from '@dwg/index';
+import { exportDocumentToDwgModern, parseDwg, summarizeDwgExportSimplifications, writeDwg, writeDwgR2000WithReport, describeLayoutViewportReport, describeBlockMetaDropped } from '@dwg/index';
 import { decodeDxfBytes, parseDxf, parseDxfWithStats, summarizeDxfExportSimplifications, writeDxf } from '@dxf/index';
 import {
   BatchExportFormat,
@@ -3002,9 +3002,16 @@ export const App: React.FC = () => {
             ? { source: 'selection', entityIds: [...selectedIds], basePoint: { x: 0, y: 0 } }
             : { source: 'drawing' });
       const base = request.basePoint ?? { x: 0, y: 0 };
+      // A block export never falls back to "the whole drawing": that would share far more than the user picked.
+      if (request.source === 'block' && (!request.blockName || !Object.prototype.hasOwnProperty.call(doc.blocks, request.blockName))) {
+        const msg = `WBLOCK: Block "${request.blockName ?? ''}" has no definition in this drawing — nothing was saved.`;
+        setFileNotice(msg);
+        appendLogs([msg]);
+        return;
+      }
       let wdoc: CadDocument;
       let modelSpaceAttDefs: ReturnType<typeof getWBlockModelSpaceAttDefs> = [];
-      if (request.source === 'block' && request.blockName && doc.blocks[request.blockName]) {
+      if (request.source === 'block' && request.blockName) {
         wdoc = createWBlockDocument(doc, { kind: 'block', blockName: request.blockName });
         modelSpaceAttDefs = getWBlockModelSpaceAttDefs(doc, request.blockName);
       } else if (request.source === 'selection' && request.entityIds && request.entityIds.length > 0) {
@@ -3028,10 +3035,14 @@ export const App: React.FC = () => {
       // Strip characters that are illegal in file names (e.g. an unnamed block "*U1").
       const fileBase = (request.fileName || wdoc.name || 'WBlock').replace(/\.dwg$/i, '').replace(/[<>:"/\\|?*]/g, '_').replace(/^_+/, '') || 'WBlock';
       // R2000 (AC1015): keeps the block definition with its fields + dynamic grips (Desk2D xdata), and loose field definitions.
-      const { bytes, skipped, simplified, layoutViewports } = writeDwgR2000WithReport(wdoc, { modelSpaceAttDefs });
+      const { bytes, skipped, simplified, layoutViewports, blockMetaDropped } = writeDwgR2000WithReport(wdoc, { modelSpaceAttDefs });
       downloadBlob(new Blob([bytes as unknown as BlobPart], { type: 'application/octet-stream' }), `${fileBase}.dwg`);
       const fieldNote = modelSpaceAttDefs.length > 0 ? `, ${modelSpaceAttDefs.length} field(s)` : '';
-      const gripCount = request.source === 'block' && request.blockName ? (doc.blocks[request.blockName]?.dynamicParams?.length ?? 0) : 0;
+      // Count grips only when the writer actually stored them.
+      const gripCount =
+        request.source === 'block' && request.blockName && !blockMetaDropped.includes(request.blockName)
+          ? (doc.blocks[request.blockName]?.dynamicParams?.length ?? 0)
+          : 0;
       const gripNote = gripCount > 0 ? `, ${gripCount} grip(s)` : '';
       const simplifiedCount = Object.values(simplified).reduce((a, b) => a + b, 0);
       const lossNote =
@@ -3042,7 +3053,9 @@ export const App: React.FC = () => {
       // Layout viewports: exactly what the writer stored (kept for Desk2D / trimmed / dropped).
       const vpText = describeLayoutViewportReport(layoutViewports);
       const vpNote = vpText ? `; ${vpText.replace(/\.$/, '')}` : '';
-      const msg = `Saved "${fileBase}.dwg" (${wdoc.entities.length} objects${fieldNote}${gripNote}${layoutNote}, DWG R2000 format${lossNote}${vpNote}) to your Downloads folder.`;
+      const metaText = describeBlockMetaDropped(blockMetaDropped);
+      const metaNote = metaText ? `; ${metaText.replace(/\.$/, '')}` : '';
+      const msg = `Saved "${fileBase}.dwg" (${wdoc.entities.length} objects${fieldNote}${gripNote}${layoutNote}, DWG R2000 format${lossNote}${vpNote}${metaNote}) to your Downloads folder.`;
       setFileNotice(msg);
       appendLogs([`WBLOCK: ${msg}`]);
     } catch (err) {

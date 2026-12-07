@@ -8,7 +8,7 @@ import {
   makeBaseProps,
 } from '@core/index';
 import { getLibreDwg } from './reader';
-import { detectDwgVersion, parseDwg, writeDwgR2000 } from './index';
+import { describeBlockMetaDropped, detectDwgVersion, parseDwg, writeDwgR2000, writeDwgR2000WithReport } from './index';
 
 /** Optional: `DESK2D_DWG_TEST_OUT=<dir>` keeps the generated files for external validation (dwgread, AutoCAD, …). */
 const OUT_DIR = (globalThis as { process?: { env?: Record<string, string | undefined> } }).process?.env
@@ -178,5 +178,18 @@ describe('WBLOCK → DWG R2000 round-trip', () => {
     expect(back.entities.length).toBeGreaterThan(2); // the hatch became several lines
     expect(states.CircleOnly?.map((i) => back.entities[i]?.type)).toEqual(['circle']);
     expect(states.All).toHaveLength(back.entities.length);
+  });
+  it('block data too large for the file is reported, never claimed as saved', async () => {
+    const doc = office();
+    // A description this long pushes the block's Desk2D data over the XDATA size limit.
+    doc.blocks.SKRIVEBORD.description = 'x'.repeat(20000);
+    const wdoc = createWBlockDocument(doc, { kind: 'block', blockName: 'SKRIVEBORD' });
+    const report = writeDwgR2000WithReport(wdoc, { modelSpaceAttDefs: getWBlockModelSpaceAttDefs(doc, 'SKRIVEBORD') });
+    expect(report.blockMetaDropped).toEqual(['SKRIVEBORD']);
+    expect(describeBlockMetaDropped(report.blockMetaDropped)).toMatch(/grips .*"SKRIVEBORD".*not in the file/);
+    const res = await parseDwg(report.bytes, 'SKRIVEBORD.dwg');
+    // Geometry and fields still travel; the grips honestly do not.
+    expect(res.doc.blocks.SKRIVEBORD.attDefs?.map((a) => a.tag)).toEqual(['SEAT']);
+    expect(res.doc.blocks.SKRIVEBORD.dynamicParams ?? []).toHaveLength(0);
   });
 });

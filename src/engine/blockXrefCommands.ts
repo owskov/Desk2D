@@ -115,6 +115,16 @@ function spaceEntities(doc: CadDocument): readonly CadEntity[] {
 }
 
 /** Topmost visible entity whose bounding box contains `pt` (so clicking INSIDE a block/xref picks it). */
+/**
+ * The block copy a plain click on a layout sheet selects (paper millimetres): the smallest visible block that
+ * contains the point, else one just outside its edge. Lets a title block be selected first, then ATTEDIT / WBLOCK.
+ */
+export function pickPaperBlockAt(doc: CadDocument, pt: Point2D, pickTol: number): InsertEntity | undefined {
+  if (doc.activeSpace === 'model') return undefined;
+  const hit = pickContaining(doc, pt, pickTol, (e) => e.type === 'insert');
+  return hit && hit.type === 'insert' ? hit : undefined;
+}
+
 function pickContaining(
   doc: CadDocument,
   pt: Point2D,
@@ -450,7 +460,11 @@ export function tryHandleBlockXrefPoint(
         ref = resolveRefInsert(doc, blockName, payload.insertId, pt);
       } else {
         // No copy chosen yet: the clicked block (or copy of the chosen block) decides where the field goes.
-        const hit = pickContaining(doc, pt, pickTol, (e) => e.type === 'insert' && (!blockName || e.blockName === blockName));
+        // The click is the field's position, not an outline pick: same rule as the ghost preview (the smallest
+        // block containing the point), so a click near a logo's edge inside a title block still lands in the title block.
+        const hit =
+          insertUnder(doc, pt, blockName || undefined) ??
+          pickContaining(doc, pt, pickTol, (e) => e.type === 'insert' && (!blockName || e.blockName === blockName));
         if (!hit || hit.type !== 'insert') {
           return {
             nextState: state,
