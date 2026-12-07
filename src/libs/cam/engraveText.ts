@@ -449,15 +449,14 @@ function layoutBlock(
     }
   }
   if (shxPad && Number.isFinite(minX)) {
-    // TEXT output is drawn by the reader's real SHX font: brackets, commas, "|" and "_" reach about 0.3 × height
-    // below the baseline (and brackets a little above the caps) there, while the built-in glyphs stay on the line.
+    // TEXT output is drawn by the reader's real SHX font: brackets reach about 0.3 × height below the baseline and
+    // a little above the caps there, commas/semicolons hang below it, while the built-in glyphs stay on the line.
     // Reserve that room so a green "Fits" also holds for the SHX rendering.
-    const DESC = /[(){}[\],;|_]/;
-    if (DESC.test(text)) {
-      minY = Math.min(minY, -0.3 * h);
-      maxY = Math.max(maxY, 1.15 * h);
-    }
-    if (subText && DESC.test(subText)) minY = Math.min(minY, subBase - 0.3 * subH);
+    const BRACKET = /[(){}[\]]/;
+    const TAIL = /[,;]/;
+    if (BRACKET.test(text) || TAIL.test(text)) minY = Math.min(minY, -0.3 * h);
+    if (BRACKET.test(text)) maxY = Math.max(maxY, 1.15 * h);
+    if (subText && (BRACKET.test(subText) || TAIL.test(subText))) minY = Math.min(minY, subBase - 0.3 * subH);
   }
   if (!Number.isFinite(minX)) {
     // Nothing drawable: keep a small box so placement still reports something meaningful.

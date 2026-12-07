@@ -5415,7 +5415,8 @@ html, body, #root {
 .bfs-file { max-width: 260px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .bfs-file-name { color: var(--text-main); }
 .bfs-saved { color: var(--green); font-size: 11px; }
-.bfs-blocked { margin-left: 2px; font-size: 11px; cursor: help; }
+.bfs-save-cell { white-space: nowrap; }
+.bfs-blocked { margin-left: 2px; font-size: 10px; cursor: help; vertical-align: middle; }
 .bfs-inplace { color: var(--text-muted); font-size: 12px; cursor: help; }
 .bfs-unseen { color: var(--accent); margin-left: 4px; font-size: 9px; }
 .bfs-status { display: inline-block; padding: 1px 6px; border-radius: 9px; font-size: 11px; border: 1px solid var(--border); }

@@ -911,7 +911,7 @@ export function BatchFileStudio<R>(props: BatchFileStudioProps<R>): React.ReactE
                           className={`bfs-row ${isSel ? 'selected' : ''} ${it.include ? '' : 'excluded'} bfs-status-${it.status}`}
                           onMouseDown={() => setSelectedId(it.id)}
                         >
-                          <td className="bfs-center">
+                          <td className="bfs-center bfs-save-cell">
                             {isSaveExcluded(it) ? (
                               <span
                                 className="bfs-inplace"
