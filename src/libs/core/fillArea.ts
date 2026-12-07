@@ -530,7 +530,8 @@ function shapeArea(doc: CadDocument, shape: CadEntity, piece: FillComponent): Po
     if (!isEntityVisible(e, doc)) return false;
     const l = entityFillLoops(e);
     // Any piece inside counts (piece 2 of a multi-piece region can lie inside while piece 1 lies outside).
-    return Boolean(l && l.some((x) => boxContains(outerBox, loopBox(x)) && Math.abs(polygonArea(x)) < outerArea && loopInside(x, outer)));
+    // Only piece outlines count, never a region's hole (a ring overlapping the shape is not inside it).
+    return Boolean(l && cachedComponents(l).some((c) => boxContains(outerBox, c.box) && c.area < outerArea && loopInside(c.outer, outer)));
   });
   // The clicked area plus everything nested in it (islands inside holes are filled again), exactly as a
   // click inside would fill it.

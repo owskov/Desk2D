@@ -852,3 +852,22 @@ describe('council round 9 (Neon): multi-piece region as an island', () => {
   });
 });
 
+describe('council round 10: a region hole is never taken for an island', () => {
+  const d0 = createBlankDocument('r10');
+  const rectE = { ...makeBaseProps(d0), id: 'r', type: 'polyline', closed: true, vertices: rectLoop(0, 0, 100, 100) } as CadEntity;
+  it('a ring region overlapping the rectangle: an edge click still fills the rectangle', () => {
+    const ring = { ...makeBaseProps(d0), id: 'ring', type: 'region', loops: [rectLoop(50, 20, 150, 60), rectLoop(60, 30, 30, 40).reverse()] } as CadEntity;
+    const doc = { ...d0, entities: [rectE, ring] };
+    const loops = fillAreaOfShape(doc, rectE, { x: -0.5, y: 50 });
+    expect(loops).not.toBeNull();
+    expect(pointInLoops({ x: 10, y: 50 }, loops!)).toBe(true);
+  });
+  it('a rectangle drawn on a region plate around the plate hole: the edge click fills the rectangle', () => {
+    const plate = { ...makeBaseProps(d0), id: 'plate', type: 'region', loops: [rectLoop(-100, -100, 300, 300), circleLoop(50, 50, 5).reverse()] } as CadEntity;
+    const doc = { ...d0, entities: [plate, rectE] };
+    const loops = fillAreaOfShape(doc, rectE, { x: 0, y: 50 });
+    expect(loops).not.toBeNull();
+    expect(pointInLoops({ x: 10, y: 50 }, loops!)).toBe(true);
+  });
+});
+
