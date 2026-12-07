@@ -440,7 +440,7 @@ export const HELP_ARTICLES: readonly HelpArticle[] = [
     steps: [
       'Open Output -> Engrave Name (or type ENGRAVETEXT / ENGRAVE). Select a part first to limit the text to that part; otherwise the largest closed contour of the open drawing is used.',
       'Under Rules & Output pick the engraving layer, pen number (colour), single-line font, text height, minimum height, margin and rotation. Save it as a preset for the next time.',
-      'Set the text template, e.g. {base} for the file name, {part:_:1} for the first part of the name, {re:\d+} for the first number, {n:3} for a running number. Add a sub line with free text if needed.',
+      'Set the text template, e.g. {base} for the file name, {part:_:1} for the first part of the name, {re:\\d+} for the first number, {n:3} for a running number. Add a sub line with free text if needed.',
       'Click + Add Files or + Add Folder (or drop files) to add a batch. Each row shows the file name, the text that will be engraved (edit it in place), the sub line, height, fit and warnings.',
       'Browse with the arrow keys or Prev/Next and compare Before / After. Drag the text in the After view to move it for one file; Rotate 90° and Auto place are under the preview.',
       'For the open drawing click Apply to Drawing (one Undo step) or Place on Canvas to click the position yourself with ghost preview and object snaps (a red box is not placed; R rotates, Esc cancels and brings the batch back). The open drawing is changed in place only. For the batch files click Save: nothing is written before that, originals are never overwritten without asking, and a report (CSV/JSON) is included.',

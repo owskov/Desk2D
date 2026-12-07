@@ -612,7 +612,7 @@ describe('engrave apply + DXF output', () => {
     for (const font of ['simplex', 'iso', 'romans', 'gothic'] as const) {
       const prof = P({ output: 'polylines', font });
       const doc = plateDoc(rect(400, 60));
-      for (const all of ['ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789', 'OOO', 'DDD', 'B0B', 'BRACKET-2', 'PART_1-C', '47', '777', 'OO', 'A', 'R', 'H_CO']) {
+      for (const all of ['ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789', 'OOO', 'DDD', 'B0B', 'BRACKET-2', 'PART_1-C', '47', '777', 'OO', 'A', 'R', 'H_CO', 'BEND 90°', '100%', '%', '2D', '0', 'D', 'NO']) {
         const first = applyEngravePlan(doc, planEngraving(doc, { fileName: 'X.dxf', index: 1, textOverride: all }, prof), prof).doc;
         const plan2 = planEngraving(first, { fileName: 'X.dxf', index: 1, textOverride: all }, prof);
         expect(plan2.status, `${font} ${all}`).not.toBe('layer-conflict');

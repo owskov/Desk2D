@@ -819,7 +819,8 @@ function glyphRefs(n: number): GlyphRef[] {
         if (strokes.length === 0) continue;
         // One stroke of ≤ 3 points ("-", "1", "V", "7", "L") could be any mark: such glyphs only count in a text line.
         const oneSimple = strokes.length === 1 && strokes[0].length <= 3;
-        const strong = /[\p{L}\p{N}]/u.test(ch) && !oneSimple;
+        // "%" (two boxes + slash) is distinctive enough on its own; other punctuation (+, =, °) needs a text line.
+        const strong = (/[\p{L}\p{N}]/u.test(ch) || ch === '%') && !oneSimple;
         strokes.forEach((s, j) => {
           const sig = strokeSignature(s);
           if (!sig) return;
