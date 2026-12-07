@@ -6,9 +6,9 @@
 ;      /DESK2D_TARGET binding and WiX/MSI guards across GUI, /P, and /S modes, and desk2d-reinstall.nsh
 ;      serializes post-uninstall cleanup of uninstall.exe under the directory lock.
 ;   2. Stages all compressed payloads and pre-extracts plugin DLLs into $PLUGINSDIR\stage BEFORE
-;      acquiring desk2d.lck, then copies via Win32 CopyFileW and atomically swaps
-;      uninstall.exe followed by DisplayVersion + desk2d.exe via CopyFileW -> .preupdate + single
-;      atomic NTFS MoveFileExW(MOVEFILE_REPLACE_EXISTING=1) so desk2d.exe can never become absent.
+;      acquiring desk2d.lck, then copies via reparse-safe CreateFileW(CREATE_NEW) + FlushFileBuffers
+;      and atomically swaps uninstall.exe followed by DisplayVersion + desk2d.exe via single atomic
+;      NTFS MoveFileExW(MOVEFILE_REPLACE_EXISTING=1) so desk2d.exe can never become absent.
 ;   3. Cleans up updater backup/staging files (.preupdate, .new, desk2d.lck) under lock on uninstall.
 Target {{installer_target}}
 Unicode {{unicode}}
@@ -80,6 +80,9 @@ ${StrLoc}
 !define UNINSTALLERICON "{{uninstaller_icon}}"
 !define UNINSTALLERHEADERIMAGE "{{uninstaller_header_image}}"
 !define MAINBINARYNAME "{{main_binary_name}}"
+!if "${MAINBINARYNAME}" != "desk2d"
+  !error "installer-hooks.nsh hardcodes desk2d.exe; update hooks and Rust recovery if MAINBINARYNAME changes."
+!endif
 !define MAINBINARYSRCPATH "{{main_binary_path}}"
 !define BUNDLEID "{{bundle_id}}"
 !define COPYRIGHT "{{copyright}}"
@@ -443,6 +446,8 @@ Section Install
   InitPluginsDir
   nsis_tauri_utils::SemverCompare "0.0.0" "0.0.0"
   Pop $0
+  UserInfo::GetAccountType
+  Pop $0
   System::Call 'kernel32::GetCurrentProcessId() i .r0'
   CreateDirectory "$PLUGINSDIR\stage"
   SetOutPath "$PLUGINSDIR\stage"
@@ -475,11 +480,16 @@ Section Install
     !insertmacro NSIS_HOOK_PREINSTALL
   !endif
 
-  ; Phase 3: Copy staged files into $INSTDIR using Win32 CopyFileW (never displays a blocking
-  ; NSIS modal dialog while holding the lock; on any write/disk-full failure, rolls back and
-  ; releases desk2d.lck synchronously BEFORE Abort).
+  ; Phase 3: Copy staged files into $INSTDIR using reparse-safe CreateFileW(CREATE_NEW) +
+  ; FlushFileBuffers (never displays a blocking NSIS modal dialog while holding the lock and never
+  ; follows destination symlinks; on any write/disk-full failure, rolls back and releases
+  ; desk2d.lck synchronously BEFORE Abort).
   ${If} $UpdateMode = 1
     ; Under in-app /UPDATE, NEVER call CheckIfAppIsRunning (which invokes RmForceShutdown).
+    ; Verify desk2d.exe is not held open by a reopened window BEFORE copying any resources,
+    ; external binaries, or staging files so a locked executable cancels with ZERO mutations.
+    !insertmacro Desk2DPrecheckMainExeFree
+
     ; Copy resources, external binaries, uninstall.exe.new, and desk2d.exe.new while live
     ; desk2d.exe, uninstall.exe, and DisplayVersion remain untouched, then atomically swap!
     {{#each resources_dirs}}
@@ -523,8 +533,8 @@ Section Install
   ${Else}
     !insertmacro CheckIfAppIsRunning "$INSTDIR\${MAINBINARYNAME}.exe" "${PRODUCTNAME}" Desk2DRollbackAndReleaseLock
 
-    ; Copy main executable, resources, external binaries, and uninstaller via CopyFileW with
-    ; read-only clearing and retry (no NSIS modal dialog while holding the lock).
+    ; Copy main executable, resources, external binaries, and uninstaller via reparse-safe
+    ; CreateFileW(CREATE_NEW) + FlushFileBuffers with retry (no NSIS modal dialog under lock).
     Push "$PLUGINSDIR\stage\${MAINBINARYNAME}.exe"
     Push "$INSTDIR\${MAINBINARYNAME}.exe"
     Call Desk2DCopyFileWithRetry

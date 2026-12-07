@@ -1,18 +1,27 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <!--
   Desk2D WiX MSI Conflict Guard (GPL-3.0-or-later)
-  Prevents the per-machine Desk2D WiX MSI from installing concurrently into %ProgramFiles%\Desk2D
-  while a per-machine NSIS Desk2D installation or active NSIS update lock (desk2d.lck)
-  is present. Always permits uninstalling (REMOVE) or maintaining an already-installed MSI.
+  1. Blocks MSI installation in AppSearch/LaunchConditions whenever a per-machine OR per-user
+     NSIS Desk2D installation (HKLM/HKCU Uninstall\Desk2D\UninstallString) or active NSIS update
+     lock (desk2d.lck in Program Files or LocalAppData) is present. Always permits maintaining
+     an already-installed MSI (Installed) or full uninstallation (REMOVE="ALL").
+  2. Runs a live deferred InstallExecuteSequence check (Before="RemoveFiles", after
+     InstallInitialize while Windows Installer holds Global\_MSIExecute) against the resolved
+     [INSTALLDIR] (desk2d.lck & uninstall.exe) and HKLM Uninstall\Desk2D\UninstallString,
+     completing bidirectional mutual exclusion with NSIS even if a GUI MSI paused on the UI
+     sequence after AppSearch.
 -->
 <?if $(sys.BUILDARCH)="x86"?>
     <?define Desk2DProgramFilesFolder = "ProgramFilesFolder" ?>
+    <?define Desk2DSystemFolder = "SystemFolder" ?>
     <?define Desk2DIs64Bit = "no" ?>
 <?elseif $(sys.BUILDARCH)="x64"?>
     <?define Desk2DProgramFilesFolder = "ProgramFiles64Folder" ?>
+    <?define Desk2DSystemFolder = "System64Folder" ?>
     <?define Desk2DIs64Bit = "yes" ?>
 <?elseif $(sys.BUILDARCH)="arm64"?>
     <?define Desk2DProgramFilesFolder = "ProgramFiles64Folder" ?>
+    <?define Desk2DSystemFolder = "System64Folder" ?>
     <?define Desk2DIs64Bit = "yes" ?>
 <?else?>
     <?error Unsupported value of sys.BUILDARCH=$(sys.BUILDARCH)?>
@@ -29,6 +38,14 @@
                             Type="raw"
                             Win64="yes" />
         </Property>
+        <Property Id="DESK2D_NSIS_UNINST_CU64" Secure="yes">
+            <RegistrySearch Id="Desk2DNsisUninstCu64"
+                            Root="HKCU"
+                            Key="Software\Microsoft\Windows\CurrentVersion\Uninstall\Desk2D"
+                            Name="UninstallString"
+                            Type="raw"
+                            Win64="yes" />
+        </Property>
         <?endif?>
         <Property Id="DESK2D_NSIS_UNINST32" Secure="yes">
             <RegistrySearch Id="Desk2DNsisUninst32"
@@ -38,15 +55,49 @@
                             Type="raw"
                             Win64="no" />
         </Property>
-        <Property Id="DESK2D_UPDATE_LOCK_EXISTS" Secure="yes">
-            <DirectorySearch Id="Desk2DLockDir" Path="[$(var.Desk2DProgramFilesFolder)]Desk2D" Depth="0">
-                <FileSearch Id="Desk2DLockFile" Name="desk2d.lck" />
+        <Property Id="DESK2D_NSIS_UNINST_CU32" Secure="yes">
+            <RegistrySearch Id="Desk2DNsisUninstCu32"
+                            Root="HKCU"
+                            Key="Software\Microsoft\Windows\CurrentVersion\Uninstall\Desk2D"
+                            Name="UninstallString"
+                            Type="raw"
+                            Win64="no" />
+        </Property>
+        <Property Id="DESK2D_UPDATE_LOCK_PM" Secure="yes">
+            <DirectorySearch Id="Desk2DLockDirPm" Path="[$(var.Desk2DProgramFilesFolder)]Desk2D" Depth="0">
+                <FileSearch Id="Desk2DLockFilePm" Name="desk2d.lck" />
+            </DirectorySearch>
+        </Property>
+        <Property Id="DESK2D_UPDATE_LOCK_CU" Secure="yes">
+            <DirectorySearch Id="Desk2DLockDirCu" Path="[LocalAppDataFolder]Desk2D" Depth="0">
+                <FileSearch Id="Desk2DLockFileCu" Name="desk2d.lck" />
             </DirectorySearch>
         </Property>
 
         <Condition Message="An existing Desk2D NSIS installation or active Desk2D update was detected on this machine. Please uninstall the NSIS edition of Desk2D (or wait for the running update to finish) before installing the MSI package.">
-            <![CDATA[Installed OR REMOVE OR (NOT DESK2D_NSIS_UNINST64 AND NOT DESK2D_NSIS_UNINST32 AND NOT DESK2D_UPDATE_LOCK_EXISTS)]]>
+            <![CDATA[Installed OR REMOVE="ALL" OR (NOT DESK2D_NSIS_UNINST64 AND NOT DESK2D_NSIS_UNINST32 AND NOT DESK2D_NSIS_UNINST_CU64 AND NOT DESK2D_NSIS_UNINST_CU32 AND NOT DESK2D_UPDATE_LOCK_PM AND NOT DESK2D_UPDATE_LOCK_CU)]]>
         </Condition>
+
+        <!--
+          Deferred live check executed AFTER InstallInitialize (while Windows Installer holds
+          Global\_MSIExecute) and BEFORE RemoveFiles/InstallFiles. All literal '[', ']', '{', '}'
+          are escaped per Windows Installer Formatted string rules so only [System(64)Folder] and
+          [INSTALLDIR] expand. [INSTALLDIR] sits strictly after the PowerShell '#' comment marker
+          and is read verbatim via [Environment]::CommandLine so special path characters can never
+          be evaluated as PowerShell syntax.
+        -->
+        <CustomAction Id="Desk2DCheckNsisConflictDeferred"
+                      Directory="TARGETDIR"
+                      ExeCommand="&quot;[$(var.Desk2DSystemFolder)]WindowsPowerShell\v1.0\powershell.exe&quot; -NoProfile -NonInteractive -WindowStyle Hidden -Command &quot;$d='';try[\{]$c=[\[]Environment[\]]::CommandLine;$m=[\[]char[\]]35+'D2D:';$i=$c.LastIndexOf($m);if($i -ge 0)[\{]$d=$c.Substring($i+$m.Length).Trim().TrimEnd([\[]char[\]]34).TrimEnd('.')[\}][\}]catch[\{][\}];if(-not $d)[\{]$d=Join-Path $env:ProgramFiles 'Desk2D'[\}];if((Test-Path -LiteralPath (Join-Path $d 'desk2d.lck')) -or (Test-Path -LiteralPath (Join-Path $d 'uninstall.exe')))[\{]exit 1[\}];$k='Software\Microsoft\Windows\CurrentVersion\Uninstall\Desk2D';$k32='Software\WOW6432Node\Microsoft\Windows\CurrentVersion\Uninstall\Desk2D';foreach($p in ('HKLM:\'+$k),('HKLM:\'+$k32))[\{]if(Test-Path -LiteralPath $p)[\{]$v=Get-ItemProperty -LiteralPath $p -Name 'UninstallString' -ErrorAction SilentlyContinue;if($v -and $v.UninstallString)[\{]exit 1[\}][\}][\}];exit 0 #D2D:[INSTALLDIR].&quot;"
+                      Execute="deferred"
+                      Impersonate="no"
+                      Return="check" />
+
+        <InstallExecuteSequence>
+            <Custom Action="Desk2DCheckNsisConflictDeferred" Before="RemoveFiles">
+                <![CDATA[NOT Installed AND NOT REMOVE="ALL"]]>
+            </Custom>
+        </InstallExecuteSequence>
 
         <ComponentGroup Id="Desk2DNsisConflictGuard" />
     </Fragment>

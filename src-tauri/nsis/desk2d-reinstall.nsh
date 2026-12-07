@@ -286,7 +286,7 @@ Function PageLeaveReinstall
       IfFileExists "$PreviousInstallDir\*.*" 0 desk2d_reinst_cleanup_done
       Push $0
       Push $1
-      System::Call 'kernel32::CreateFileW(w "$PreviousInstallDir\desk2d.lck", i 0x40000000, i 0, p 0, i 2, i 0x04000002, p 0) p .r0 ?e'
+      System::Call 'kernel32::CreateFileW(w "$PreviousInstallDir\desk2d.lck", i 0x40000000, i 0, p 0, i 2, i 0x04200002, p 0) p .r0 ?e'
       Pop $1
       IntCmp $0 -1 desk2d_reinst_cleanup_pop
       IntCmp $0 0 desk2d_reinst_cleanup_pop

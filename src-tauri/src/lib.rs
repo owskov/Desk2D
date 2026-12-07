@@ -543,6 +543,18 @@ fn is_supported_cad_file(path: &std::path::Path) -> bool {
     matches!(ext.as_str(), "f2d" | "dwt" | "dxf" | "dwg" | "pdf" | "svg")
 }
 
+/// Returns true if a Windows NTFS ACCESS_MASK grants any write, create, append, delete,
+/// attribute/EA modification, DACL modification, or take-ownership right.
+#[cfg_attr(not(windows), allow(dead_code))]
+fn is_write_access_mask(mask: u32) -> bool {
+    // GENERIC_WRITE (0x4000_0000) | GENERIC_ALL (0x1000_0000) | DELETE (0x0001_0000) |
+    // WRITE_DAC (0x0004_0000) | WRITE_OWNER (0x0008_0000) | FILE_WRITE_DATA (0x0002) |
+    // FILE_APPEND_DATA (0x0004) | FILE_WRITE_EA (0x0010) | FILE_DELETE_CHILD (0x0040) |
+    // FILE_WRITE_ATTRIBUTES (0x0100)
+    const WRITE_MASK: u32 = 0x500D_0156;
+    (mask & WRITE_MASK) != 0
+}
+
 #[cfg(windows)]
 mod win_assoc {
     use super::{FileAssociationItem, FileAssociationStatus};
@@ -688,6 +700,40 @@ mod win_assoc {
             token_information_length: DWORD,
             return_length: *mut DWORD,
         ) -> i32;
+
+        fn GetNamedSecurityInfoW(
+            p_object_name: *const u16,
+            object_type: DWORD,
+            security_info: DWORD,
+            ppsid_owner: *mut *mut core::ffi::c_void,
+            ppsid_group: *mut *mut core::ffi::c_void,
+            pp_dacl: *mut *mut core::ffi::c_void,
+            pp_sacl: *mut *mut core::ffi::c_void,
+            pp_security_descriptor: *mut *mut core::ffi::c_void,
+        ) -> DWORD;
+
+        fn GetAclInformation(
+            p_acl: *mut core::ffi::c_void,
+            p_acl_information: *mut core::ffi::c_void,
+            n_acl_information_length: DWORD,
+            dw_acl_information_class: DWORD,
+        ) -> i32;
+
+        fn GetAce(
+            p_acl: *mut core::ffi::c_void,
+            dw_ace_index: DWORD,
+            p_ace: *mut *mut core::ffi::c_void,
+        ) -> i32;
+
+        fn ConvertStringSidToSidW(
+            string_sid: *const u16,
+            sid: *mut *mut core::ffi::c_void,
+        ) -> i32;
+
+        fn EqualSid(
+            p_sid1: *mut core::ffi::c_void,
+            p_sid2: *mut core::ffi::c_void,
+        ) -> i32;
     }
 
     #[link(name = "kernel32")]
@@ -700,6 +746,14 @@ mod win_assoc {
         ) -> isize;
         fn GetLastError() -> DWORD;
         fn CloseHandle(h_object: isize) -> i32;
+        fn GetFileAttributesW(lp_file_name: *const u16) -> DWORD;
+        fn SetFileAttributesW(lp_file_name: *const u16, dw_file_attributes: DWORD) -> i32;
+        fn MoveFileExW(
+            lp_existing_file_name: *const u16,
+            lp_new_file_name: *const u16,
+            dw_flags: DWORD,
+        ) -> i32;
+        fn LocalFree(h_mem: *mut core::ffi::c_void) -> *mut core::ffi::c_void;
     }
 
     #[link(name = "shell32")]
@@ -1073,7 +1127,365 @@ mod win_assoc {
         } else {
             hkcu_manu_raw.as_deref()?
         };
-        super::clean_win_dir_preserve_case(selected_raw)
+        let cleaned = super::clean_win_dir_preserve_case(selected_raw)?;
+        let cleaned_path = std::path::Path::new(&cleaned);
+        if !has_no_reparse_points_in_path(cleaned_path) {
+            return None;
+        }
+        // Any update run under an AdminCapable token elevates via MULTIUSER_EXECUTIONLEVEL Highest.
+        // Refuse elevated in-app updates into directories writable by non-admin principals or
+        // containing reparse points so a less-privileged account cannot redirect or tamper with
+        // staged/backup binaries.
+        if elevation == super::WinTokenElevation::AdminCapable
+            && !is_trusted_elevated_install_dir(cleaned_path)
+        {
+            return None;
+        }
+        Some(cleaned)
+    }
+
+    struct LocalFreeGuard(*mut core::ffi::c_void);
+    impl Drop for LocalFreeGuard {
+        fn drop(&mut self) {
+            if !self.0.is_null() {
+                unsafe {
+                    LocalFree(self.0);
+                }
+            }
+        }
+    }
+
+    fn path_to_wide(p: &std::path::Path) -> Vec<u16> {
+        p.as_os_str()
+            .encode_wide()
+            .chain(std::iter::once(0))
+            .collect()
+    }
+
+    fn has_no_reparse_points_in_path(dir: &std::path::Path) -> bool {
+        const INVALID_FILE_ATTRIBUTES: DWORD = 0xFFFF_FFFF;
+        const FILE_ATTRIBUTE_REPARSE_POINT: DWORD = 0x0400;
+
+        let dir_attr = unsafe { GetFileAttributesW(path_to_wide(dir).as_ptr()) };
+        if dir_attr == INVALID_FILE_ATTRIBUTES || (dir_attr & FILE_ATTRIBUTE_REPARSE_POINT) != 0 {
+            return false;
+        }
+        for anc in dir.ancestors().skip(1) {
+            if anc.as_os_str().is_empty() {
+                continue;
+            }
+            let attr = unsafe { GetFileAttributesW(path_to_wide(anc).as_ptr()) };
+            if attr != INVALID_FILE_ATTRIBUTES && (attr & FILE_ATTRIBUTE_REPARSE_POINT) != 0 {
+                return false;
+            }
+        }
+        for file_name in ["desk2d.exe", "uninstall.exe"] {
+            let candidate = dir.join(file_name);
+            let attr = unsafe { GetFileAttributesW(path_to_wide(&candidate).as_ptr()) };
+            if attr != INVALID_FILE_ATTRIBUTES && (attr & FILE_ATTRIBUTE_REPARSE_POINT) != 0 {
+                return false;
+            }
+        }
+        true
+    }
+
+    fn sid_matches_str(sid: *mut core::ffi::c_void, sid_str: &str) -> bool {
+        if sid.is_null() {
+            return false;
+        }
+        let sid_w = to_wide(sid_str);
+        let mut target_sid: *mut core::ffi::c_void = ptr::null_mut();
+        let ok = unsafe { ConvertStringSidToSidW(sid_w.as_ptr(), &mut target_sid) };
+        if ok == 0 || target_sid.is_null() {
+            return false;
+        }
+        let _guard = LocalFreeGuard(target_sid);
+        unsafe { EqualSid(sid, target_sid) != 0 }
+    }
+
+    fn is_trusted_admin_sid(sid: *mut core::ffi::c_void, allow_creator_owner: bool) -> bool {
+        if sid_matches_str(sid, "S-1-5-18")
+            || sid_matches_str(sid, "S-1-5-32-544")
+            || sid_matches_str(
+                sid,
+                "S-1-5-80-956008885-3418522649-1831038044-1853292631-2271478464",
+            )
+        {
+            return true;
+        }
+        allow_creator_owner && sid_matches_str(sid, "S-1-3-0")
+    }
+
+    /// Verifies that an elevated update target directory (and every non-root ancestor directory):
+    /// 1. Has zero reparse points along the entire path.
+    /// 2. Has an admin-only Owner (SYSTEM / BUILTIN\Administrators / TrustedInstaller), a non-null
+    ///    DACL, and zero write/modify/create/delete/DACL/owner permissions granted to non-admin SIDs.
+    pub fn is_trusted_elevated_install_dir(dir: &std::path::Path) -> bool {
+        const SE_FILE_OBJECT: DWORD = 1;
+        const OWNER_AND_DACL_SECURITY_INFORMATION: DWORD = 0x0000_0005;
+        const ACL_SIZE_INFORMATION_CLASS: DWORD = 2;
+        const ACCESS_ALLOWED_ACE_TYPE: u8 = 0;
+        const ACCESS_ALLOWED_OBJECT_ACE_TYPE: u8 = 5;
+        const ACCESS_ALLOWED_CALLBACK_ACE_TYPE: u8 = 9;
+        const ACCESS_ALLOWED_CALLBACK_OBJECT_ACE_TYPE: u8 = 11;
+        const INHERIT_ONLY_ACE: u8 = 0x08;
+
+        #[repr(C)]
+        struct AclSizeInformation {
+            ace_count: DWORD,
+            acl_bytes_in_use: DWORD,
+            acl_bytes_free: DWORD,
+        }
+
+        #[repr(C)]
+        struct AccessAllowedAceHeader {
+            ace_type: u8,
+            ace_flags: u8,
+            ace_size: u16,
+            mask: DWORD,
+        }
+
+        if !has_no_reparse_points_in_path(dir) {
+            return false;
+        }
+
+        let mut checked_any_non_root = false;
+        for anc in dir.ancestors() {
+            // Stop at drive root (e.g. C:\ has no parent). Drive root itself was already checked
+            // for reparse points above; non-root components must have admin-only Owner + DACL.
+            if anc.parent().is_none() || anc.as_os_str().is_empty() {
+                break;
+            }
+            checked_any_non_root = true;
+
+            let anc_w = path_to_wide(anc);
+            let mut owner_sid: *mut core::ffi::c_void = ptr::null_mut();
+            let mut dacl: *mut core::ffi::c_void = ptr::null_mut();
+            let mut sd: *mut core::ffi::c_void = ptr::null_mut();
+            let rc = unsafe {
+                GetNamedSecurityInfoW(
+                    anc_w.as_ptr(),
+                    SE_FILE_OBJECT,
+                    OWNER_AND_DACL_SECURITY_INFORMATION,
+                    &mut owner_sid,
+                    ptr::null_mut(),
+                    &mut dacl,
+                    ptr::null_mut(),
+                    &mut sd,
+                )
+            };
+            let _sd_guard = LocalFreeGuard(sd);
+            if rc != 0 || owner_sid.is_null() || dacl.is_null() {
+                return false;
+            }
+            if !is_trusted_admin_sid(owner_sid, false) {
+                return false;
+            }
+
+            let mut info = AclSizeInformation {
+                ace_count: 0,
+                acl_bytes_in_use: 0,
+                acl_bytes_free: 0,
+            };
+            let ok_info = unsafe {
+                GetAclInformation(
+                    dacl,
+                    (&mut info as *mut AclSizeInformation) as *mut core::ffi::c_void,
+                    std::mem::size_of::<AclSizeInformation>() as DWORD,
+                    ACL_SIZE_INFORMATION_CLASS,
+                )
+            };
+            if ok_info == 0 {
+                return false;
+            }
+
+            for idx in 0..info.ace_count {
+                let mut ace_ptr: *mut core::ffi::c_void = ptr::null_mut();
+                let ok_ace = unsafe { GetAce(dacl, idx, &mut ace_ptr) };
+                if ok_ace == 0 || ace_ptr.is_null() {
+                    return false;
+                }
+                let hdr = unsafe { &*(ace_ptr as *const AccessAllowedAceHeader) };
+                if matches!(
+                    hdr.ace_type,
+                    ACCESS_ALLOWED_OBJECT_ACE_TYPE
+                        | ACCESS_ALLOWED_CALLBACK_ACE_TYPE
+                        | ACCESS_ALLOWED_CALLBACK_OBJECT_ACE_TYPE
+                ) {
+                    return false;
+                }
+                if hdr.ace_type != ACCESS_ALLOWED_ACE_TYPE {
+                    continue;
+                }
+                if !super::is_write_access_mask(hdr.mask) {
+                    continue;
+                }
+                let ace_sid = unsafe { (ace_ptr as *mut u8).add(8) as *mut core::ffi::c_void };
+                let allow_co = (hdr.ace_flags & INHERIT_ONLY_ACE) != 0;
+                if !is_trusted_admin_sid(ace_sid, allow_co) {
+                    return false;
+                }
+            }
+        }
+
+        checked_any_non_root
+    }
+
+    fn move_file_replace(src: &std::path::Path, dst: &std::path::Path) -> bool {
+        const INVALID_FILE_ATTRIBUTES: DWORD = 0xFFFF_FFFF;
+        const FILE_ATTRIBUTE_REPARSE_POINT: DWORD = 0x0400;
+        const FILE_ATTRIBUTE_NORMAL: DWORD = 0x80;
+        const MOVEFILE_REPLACE_EXISTING: DWORD = 0x1;
+
+        let src_w = path_to_wide(src);
+        let dst_w = path_to_wide(dst);
+        let dst_attr = unsafe { GetFileAttributesW(dst_w.as_ptr()) };
+        if dst_attr != INVALID_FILE_ATTRIBUTES && (dst_attr & FILE_ATTRIBUTE_REPARSE_POINT) == 0 {
+            unsafe {
+                SetFileAttributesW(dst_w.as_ptr(), FILE_ATTRIBUTE_NORMAL);
+            }
+        }
+        unsafe { MoveFileExW(src_w.as_ptr(), dst_w.as_ptr(), MOVEFILE_REPLACE_EXISTING) != 0 }
+    }
+
+    fn reconcile_display_version_for_dir(dir: &std::path::Path, running_ver: &str) -> bool {
+        const DESK2D_UNINST_KEY: &str =
+            "Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\Desk2D";
+        let target_canon = canonicalize_win_dir(&dir.to_string_lossy());
+        if target_canon.is_empty() {
+            return true;
+        }
+        let sam_read = KEY_READ | KEY_WOW64_64KEY;
+        let sam_write = KEY_SET_VALUE | KEY_WOW64_64KEY;
+        let mut all_ok = true;
+
+        for root in [HKEY_CURRENT_USER, HKEY_LOCAL_MACHINE] {
+            let Some(loc) = reg_read_string_with_sam(
+                root,
+                DESK2D_UNINST_KEY,
+                Some("InstallLocation"),
+                sam_read,
+            ) else {
+                continue;
+            };
+            if canonicalize_win_dir(&loc) != target_canon {
+                continue;
+            }
+            let current_reg = reg_read_string_with_sam(
+                root,
+                DESK2D_UNINST_KEY,
+                Some("DisplayVersion"),
+                sam_read,
+            );
+            if current_reg.as_deref() == Some(running_ver) {
+                continue;
+            }
+            let sub_w = to_wide(DESK2D_UNINST_KEY);
+            let mut hkey: HKEY = 0;
+            let rc = unsafe { RegOpenKeyExW(root, sub_w.as_ptr(), 0, sam_write, &mut hkey) };
+            if rc != ERROR_SUCCESS {
+                all_ok = false;
+                continue;
+            }
+            let val_name_w = to_wide("DisplayVersion");
+            let val_data_w = to_wide(running_ver);
+            let rc_set = unsafe {
+                RegSetValueExW(
+                    hkey,
+                    val_name_w.as_ptr(),
+                    0,
+                    REG_SZ,
+                    val_data_w.as_ptr() as *const u8,
+                    (val_data_w.len() * 2) as DWORD,
+                )
+            };
+            unsafe {
+                RegCloseKey(hkey);
+            }
+            if rc_set != ERROR_SUCCESS {
+                all_ok = false;
+            }
+        }
+        all_ok
+    }
+
+    /// Best-effort startup recovery serialized via the shared `desk2d.lck` (only acquires the
+    /// lock when a leftover lock, `.new`, or `.preupdate` file is present; silently skips when
+    /// unelevated in Program Files or when an installer holds `desk2d.lck` with `share_mode(0)`):
+    /// 1. If `desk2d.exe.new` still exists (interrupted before final `desk2d.exe` swap), restores
+    ///    `uninstall.exe.preupdate -> uninstall.exe` AND reconciles matching `DisplayVersion` back
+    ///    to `running_ver` BEFORE discarding `.new`/`.preupdate` files.
+    /// 2. If `desk2d.exe.new` is absent (swap already committed or leftover `.preupdate`), heals
+    ///    missing `uninstall.exe`, reconciles `DisplayVersion` to `running_ver`, and cleans up
+    ///    stale `.new`/`.preupdate` artifacts.
+    pub fn reconcile_startup_recovery(dir: &std::path::Path, running_ver: &str) {
+        use std::os::windows::fs::OpenOptionsExt;
+        // FILE_FLAG_DELETE_ON_CLOSE (0x0400_0000) | FILE_FLAG_OPEN_REPARSE_POINT (0x0020_0000) |
+        // FILE_ATTRIBUTE_HIDDEN (0x0000_0002)
+        const LOCK_FLAGS: u32 = 0x0420_0002;
+        let lock_file = dir.join("desk2d.lck");
+        let uninst = dir.join("uninstall.exe");
+        let uninst_pre = dir.join("uninstall.exe.preupdate");
+        let main_new = dir.join("desk2d.exe.new");
+        let main_pre = dir.join("desk2d.exe.preupdate");
+        let uninst_new = dir.join("uninstall.exe.new");
+
+        let needs_cleanup = matches!(lock_file.try_exists(), Ok(true))
+            || main_new.is_file()
+            || uninst_new.is_file()
+            || uninst_pre.is_file()
+            || main_pre.is_file();
+        if !needs_cleanup {
+            return;
+        }
+        if !has_no_reparse_points_in_path(dir) {
+            return;
+        }
+
+        let Ok(_lock_guard) = std::fs::OpenOptions::new()
+            .write(true)
+            .create(true)
+            .share_mode(0)
+            .custom_flags(LOCK_FLAGS)
+            .open(&lock_file)
+        else {
+            return;
+        };
+
+        let update_aborted_before_swap = main_new.is_file();
+        if update_aborted_before_swap {
+            // Interrupted before final desk2d.exe swap: reconcile uninstall.exe & DisplayVersion
+            // back to the live running desk2d.exe BEFORE deleting staged/backup files.
+            let uninst_ok = if uninst_pre.is_file() {
+                move_file_replace(&uninst_pre, &uninst)
+            } else {
+                true
+            };
+            let ver_ok = reconcile_display_version_for_dir(dir, running_ver);
+            if uninst_ok && ver_ok {
+                for stale in [&main_new, &uninst_new, &main_pre, &uninst_pre] {
+                    if stale.is_file() {
+                        let _ = std::fs::remove_file(stale);
+                    }
+                }
+            }
+        } else {
+            // Final desk2d.exe swap already committed (or no staged main binary): heal missing
+            // uninstall.exe, reconcile DisplayVersion to running_ver, and clean up backups.
+            let uninst_ok = if matches!(uninst.try_exists(), Ok(false)) && uninst_pre.is_file() {
+                move_file_replace(&uninst_pre, &uninst)
+            } else {
+                true
+            };
+            let ver_ok = reconcile_display_version_for_dir(dir, running_ver);
+            if uninst_ok && ver_ok {
+                for stale in [&uninst_new, &main_pre, &uninst_pre] {
+                    if stale.is_file() {
+                        let _ = std::fs::remove_file(stale);
+                    }
+                }
+            }
+        }
     }
 
     /// Detects whether Tauri's passive NSIS MultiUser installer (`MULTIUSER_EXECUTIONLEVEL Highest`)
@@ -1665,6 +2077,10 @@ async fn check_desktop_update(
         if let Ok(mut guard) = state.pending_update.lock() {
             *guard = None;
         }
+        #[cfg(desktop)]
+        if let Ok(mut bytes_guard) = state.downloaded_bytes.lock() {
+            *bytes_guard = None;
+        }
         #[cfg(all(desktop, windows))]
         if let Ok(mut target_guard) = state.pending_target_dir.lock() {
             *target_guard = None;
@@ -1694,6 +2110,9 @@ async fn check_desktop_update(
             let Some(target) = win_assoc::resolve_verified_nsis_target_dir() else {
                 if let Ok(mut guard) = state.pending_update.lock() {
                     *guard = None;
+                }
+                if let Ok(mut bytes_guard) = state.downloaded_bytes.lock() {
+                    *bytes_guard = None;
                 }
                 if let Ok(mut target_guard) = state.pending_target_dir.lock() {
                     *target_guard = None;
@@ -1765,6 +2184,9 @@ async fn check_desktop_update(
 
         if let Ok(mut guard) = state.pending_update.lock() {
             *guard = None;
+        }
+        if let Ok(mut bytes_guard) = state.downloaded_bytes.lock() {
+            *bytes_guard = None;
         }
         #[cfg(windows)]
         if let Ok(mut target_guard) = state.pending_target_dir.lock() {
@@ -2115,44 +2537,10 @@ async fn install_desktop_update(
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
-    // Best-effort startup recovery serialized via the shared desk2d.lck (only opens the
-    // lock when a leftover lock or staging/backup file is present; silently skips when unelevated
-    // in Program Files or when an installer holds the lock with share_mode(0)):
-    // 1. Reopening a power-loss orphaned desk2d.lck with FILE_FLAG_DELETE_ON_CLOSE clears it.
-    // 2. Self-heals uninstall.exe from uninstall.exe.preupdate if uninstall.exe is absent.
-    // 3. Cleans up orphaned desk2d.exe.new / uninstall.exe.new staging files.
     #[cfg(windows)]
     if let Ok(exe_path) = std::env::current_exe() {
         if let Some(dir) = exe_path.parent() {
-            use std::os::windows::fs::OpenOptionsExt;
-            const FILE_ATTRIBUTE_HIDDEN_AND_DELETE_ON_CLOSE: u32 = 0x0400_0002;
-            let lock_file = dir.join("desk2d.lck");
-            let uninst = dir.join("uninstall.exe");
-            let uninst_pre = dir.join("uninstall.exe.preupdate");
-            let main_new = dir.join("desk2d.exe.new");
-            let uninst_new = dir.join("uninstall.exe.new");
-            let needs_cleanup = matches!(lock_file.try_exists(), Ok(true))
-                || (matches!(uninst.try_exists(), Ok(false)) && uninst_pre.is_file())
-                || main_new.is_file()
-                || uninst_new.is_file();
-            if needs_cleanup {
-                if let Ok(_lock_guard) = std::fs::OpenOptions::new()
-                    .write(true)
-                    .create(true)
-                    .share_mode(0)
-                    .custom_flags(FILE_ATTRIBUTE_HIDDEN_AND_DELETE_ON_CLOSE)
-                    .open(&lock_file)
-                {
-                    if matches!(uninst.try_exists(), Ok(false)) && uninst_pre.is_file() {
-                        let _ = std::fs::rename(&uninst_pre, &uninst);
-                    }
-                    for stale_staged in [&main_new, &uninst_new] {
-                        if stale_staged.is_file() {
-                            let _ = std::fs::remove_file(stale_staged);
-                        }
-                    }
-                }
-            }
+            win_assoc::reconcile_startup_recovery(dir, env!("CARGO_PKG_VERSION"));
         }
     }
 
@@ -2520,5 +2908,33 @@ mod tests {
         );
         assert_eq!(clean_win_dir_preserve_case("C:\\Bad\"Dir\\Desk2D"), None);
         assert_eq!(clean_win_dir_preserve_case("C:\\Bad\nDir\\Desk2D"), None);
+
+        // 13. NTFS write-mask classification: Read&Execute / GENERIC_READ|EXECUTE must NOT be
+        // flagged as write, while any write/create/delete/DACL/owner/generic-write bit MUST be.
+        assert!(!is_write_access_mask(0x0012_00A9)); // FILE_GENERIC_READ | FILE_GENERIC_EXECUTE
+        assert!(!is_write_access_mask(0xA000_0000)); // GENERIC_READ | GENERIC_EXECUTE
+        assert!(is_write_access_mask(0x0000_0002));  // FILE_WRITE_DATA
+        assert!(is_write_access_mask(0x0000_0004));  // FILE_APPEND_DATA
+        assert!(is_write_access_mask(0x0000_0040));  // FILE_DELETE_CHILD
+        assert!(is_write_access_mask(0x0001_0000));  // DELETE
+        assert!(is_write_access_mask(0x0004_0000));  // WRITE_DAC
+        assert!(is_write_access_mask(0x0008_0000));  // WRITE_OWNER
+        assert!(is_write_access_mask(0x4000_0000));  // GENERIC_WRITE
+        assert!(is_write_access_mask(0x1000_0000));  // GENERIC_ALL
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn windows_elevated_dir_trust_checks_standard_paths() {
+        // %TEMP% is owned/writable by the current user, NOT admin-only -> MUST be rejected.
+        let temp_dir = std::env::temp_dir();
+        assert!(!win_assoc::is_trusted_elevated_install_dir(&temp_dir));
+        // %ProgramFiles% is owned by TrustedInstaller and writable only by SYSTEM/Admins -> MUST pass.
+        if let Ok(pf) = std::env::var("ProgramFiles") {
+            let pf_path = std::path::PathBuf::from(pf);
+            if pf_path.is_dir() {
+                assert!(win_assoc::is_trusted_elevated_install_dir(&pf_path));
+            }
+        }
     }
 }
