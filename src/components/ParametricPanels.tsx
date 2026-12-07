@@ -514,9 +514,18 @@ export const ParametersPanel: React.FC<ParametricPanelProps> = ({
       if (!cur) return cur;
       // Bound to the draft it was computed for: editing it, or Escape (which drops the draft), withdraws the offer.
       const typed = cur.source === 'row' ? rowEdits[cur.name] : newName.trim() === cur.name ? newExpr : undefined;
-      return typed === undefined || (typed.trim() || '0') !== cur.expression ? null : cur;
+      return typed === undefined || typed.trim() !== cur.expression ? null : cur;
     });
   }, [rowEdits, newName, newExpr]);
+  /** Escape in the "new variable" boxes: the first press drops a pending fix offer / error for that draft (the panel stays open). */
+  const escapeNewDraft = (e: React.KeyboardEvent<HTMLInputElement>) => {
+    if (e.key !== 'Escape') return;
+    const hasOffer = fixOffer?.source === 'new';
+    if (!hasOffer && !formError) return; // nothing to withdraw: let Escape close the panel as usual
+    e.stopPropagation();
+    if (hasOffer) setFixOffer(null);
+    setFormError(null);
+  };
   // "Only constraints on the selected objects" — also switched on when opened from a "+N" badge.
   const [onlySelection, setOnlySelection] = useState(initialTab === 'selected');
   useEffect(() => {
@@ -786,6 +795,7 @@ export const ParametersPanel: React.FC<ParametricPanelProps> = ({
               setNewName(e.target.value);
               setFormError(null);
             }}
+            onKeyDown={escapeNewDraft}
             data-testid="param-new-name"
             placeholder={t(uiLang, 'Name', 'Navn')}
           />
@@ -803,7 +813,7 @@ export const ParametersPanel: React.FC<ParametricPanelProps> = ({
               if (e.key === 'Enter') {
                 e.preventDefault();
                 addVariable();
-              }
+              } else escapeNewDraft(e);
             }}
             placeholder={t(uiLang, 'Value or formula, e.g. 120 or width * 0.5', 'Værdi eller formel, fx 120 eller bredde * 0.5')}
           />
@@ -831,10 +841,16 @@ export const ParametersPanel: React.FC<ParametricPanelProps> = ({
                 onMouseDown={(e) => e.preventDefault()}
                 onClick={() => {
                   if (guard()) return;
-                  if (setVariable(fixOffer.name, fixOffer.expression, (msg) => setFormError(msg), [fixOffer.removeId])) {
+                  const offer = fixOffer;
+                  if (setVariable(offer.name, offer.expression, (msg) => setFormError(msg), [offer.removeId])) {
                     setFormError(null);
-                    setRowEdits(({ [fixOffer.name]: _drop, ...rest }) => rest);
-                    setRowErrors(({ [fixOffer.name]: _drop, ...rest }) => rest);
+                    setRowEdits(({ [offer.name]: _drop, ...rest }) => rest);
+                    setRowErrors(({ [offer.name]: _drop, ...rest }) => rest);
+                    if (offer.source === 'new') {
+                      // Same as a normal "Add": the new-variable box is emptied once the variable exists.
+                      setNewName('');
+                      setNewExpr('');
+                    }
                   }
                 }}
               >

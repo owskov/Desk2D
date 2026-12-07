@@ -10,7 +10,7 @@ import { analyzeParametricDof } from './dofAnalyzer';
 import { tryApplyConstraintSafely } from './constraintHelpers';
 import { describeConstraint } from './parametricText';
 import { movesPinnedPoint } from './solver';
-import type { CircleEntity } from '../core/types';
+import type { CircleEntity, ParametricConstraint } from '../core/types';
 
 const base = { layer: '0', color: 'BYLAYER', linetype: 'BYLAYER' as const, lineweight: -1, ltscale: 1 };
 const L = (id: string, a: [number, number], b: [number, number]): CadEntity =>
@@ -808,5 +808,153 @@ describe('Council round 5', () => {
       expect(h.x).toBeGreaterThanOrEqual(0);
       expect(h.x + h.w).toBeLessThanOrEqual(vp.width);
     }
+  });
+});
+
+describe('Council round 6', () => {
+  it('DELCONSTRAINT by picked objects (and ALL) commits without solving: nothing moves', () => {
+    const doc: CadDocument = {
+      ...createBlankDocument(),
+      entities: [L('a', [0, 0], [120, 0]), L('b', [0, 40], [15, 40])],
+      constraints: [
+        { id: 'par', category: 'geometric', kind: 'parallel', entityIds: ['a', 'b'] },
+        { id: 'old', category: 'dimensional', kind: 'distance', entityIds: ['b'], expression: '25', targetValue: 25 },
+      ],
+    };
+    // One object preselected: deleted at once (no confirmation), committed without a solve.
+    const r = startCommand('DELCONSTRAINT', doc, new Set(['a']));
+    expect(r.docPatch).toBeDefined();
+    expect(r.preSolved).toBe(true);
+    const picked = { doc: r.docPatch!(doc) };
+    expect(picked.doc.constraints!.some((c) => c.id === 'par')).toBe(false);
+    expect(len(line(picked.doc, 'b'))).toBeCloseTo(15, 9);
+    const all = startCommand('DELCONSTRAINT', doc, new Set());
+    const allConfirm = handleCommandInput(all.nextState!, 'ALL', doc, null, 5);
+    const allDone = handleCommandInput(allConfirm.nextState!, 'YES', doc, null, 5);
+    expect(allDone.preSolved).toBe(true);
+  });
+
+  it('a Builder pick that finishes on the last click is committed as already solved', () => {
+    const doc: CadDocument = { ...createBlankDocument(), entities: [C('hole', [50, 50], 4)] };
+    const state = createConstrainPickCommandState({ category: 'dimensional', kind: 'diameter', expression: '10', parameterName: 'dia' });
+    const r = handleCommandPoint(state, { x: 54, y: 50 }, doc, 5);
+    expect(r.docPatch).toBeDefined();
+    expect(r.preSolved).toBe(true);
+    expect((r.docPatch!(doc).entities[0] as CircleEntity).radius).toBeCloseTo(5, 6);
+  });
+});
+
+describe('Council round 6 (Sol): a shared variable keeps the reference of each sketch', () => {
+  it('width drives the plate and a separate symmetric sketch: the plate still grows to the right only', async () => {
+    const { resolveParameters } = await import('./expressions');
+    const { solveConstraintsSafe } = await import('./dofAnalyzer');
+    const { anchorsForConstraints } = await import('./minimalSolver');
+    let doc: CadDocument = {
+      ...createBlankDocument(),
+      parameters: resolveParameters([{ name: 'width', expression: '120', value: 0 }]).resolved,
+      entities: [
+        L('b', [0, 0], [120, 0]), L('r', [120, 0], [120, 60]), L('t', [120, 60], [0, 60]), L('l', [0, 60], [0, 0]),
+        // separate sketch: two lines symmetric about an axis, one driven by width
+        L('s1', [300, 0], [420, 0]), L('s2', [300, 40], [420, 40]), L('ax', [290, 20], [430, 20]),
+      ],
+    };
+    doc = run(doc, 'AUTOCONSTRAINT', ['b', 'r', 't', 'l']).doc;
+    doc = run(doc, 'DCDISTANCE', ['b'], 'width').doc;
+    doc = tryApplyConstraintSafely(doc, { category: 'geometric', kind: 'symmetric', entityIds: ['s1', 's2', 'ax'] }).doc;
+    doc = tryApplyConstraintSafely(doc, { category: 'dimensional', kind: 'distance', entityIds: ['s1'], expression: 'width' }).doc;
+    expect(len(line(doc, 'b'))).toBeCloseTo(120, 4);
+    const params = resolveParameters([{ name: 'width', expression: '150', value: 0 }]).resolved;
+    const driven = doc.constraints!.filter((c) => c.expression === 'width');
+    expect(driven.length).toBe(2);
+    const sol = solveConstraintsSafe(
+      { ...doc, parameters: params },
+      { minimalChange: anchorsForConstraints(driven), scopeEntityIds: new Set(driven.flatMap((c) => c.entityIds)) },
+    );
+    expect(sol.rolledBack).toBe(false);
+    const b = line(sol.doc, 'b');
+    expect(len(b)).toBeCloseTo(150, 4);
+    expect(Math.min(b.p1.x, b.p2.x)).toBeCloseTo(0, 4);
+    expect(len(line(sol.doc, 's1'))).toBeCloseTo(150, 4);
+  });
+});
+
+describe('Council round 6 (Sol): overwriting a variable names the dimension it would break', () => {
+  it('a Builder overwrite that makes another driven length <= 0 is refused with that dimension, before any solve', () => {
+    let doc: CadDocument = {
+      ...createBlankDocument(),
+      entities: [L('b', [0, 0], [120, 0]), L('r', [120, 0], [120, 60]), L('t', [120, 60], [0, 60]), L('l', [0, 60], [0, 0]), L('s', [300, 0], [380, 0]), L('u', [300, 50], [400, 50])],
+    };
+    doc = run(doc, 'AUTOCONSTRAINT', ['b', 'r', 't', 'l']).doc;
+    doc = tryApplyConstraintSafely(doc, { category: 'dimensional', kind: 'distance', entityIds: ['b'], expression: '120', parameterName: 'width' }).doc;
+    doc = tryApplyConstraintSafely(doc, { category: 'dimensional', kind: 'distance', entityIds: ['u'], expression: 'width - 20' }).doc;
+    expect(doc.constraints!.some((c) => c.expression === 'width - 20')).toBe(true);
+    const before = JSON.stringify(doc);
+    const r = tryApplyConstraintSafely(doc, {
+      category: 'dimensional',
+      kind: 'horizontalDist',
+      entityIds: ['s'],
+      expression: '10',
+      parameterName: 'width',
+      overwriteExistingParam: true,
+      lang: 'en',
+    });
+    expect(r.ok).toBe(false);
+    expect(r.warning).toMatch(/width - 20/);
+    expect(r.warning).toMatch(/greater than 0/);
+    expect(r.solveResult).toBeUndefined();
+    expect(JSON.stringify(r.doc)).toBe(before);
+  });
+});
+
+describe('Council round 6 (Sol): a crowded view never covers a badge with "+N"', () => {
+  it.each([700, 2000])('%s rules in a 500x300 view: no overlaps, everything on screen, every rule reachable once', async (n) => {
+    const { layoutConstraintBadges } = await import('../renderer/advancedDraw');
+    const entities: CadEntity[] = [];
+    const constraints: ParametricConstraint[] = [];
+    let seed = 7;
+    const rnd = () => ((seed = (seed * 16807) % 2147483647) / 2147483647);
+    for (let i = 0; i < n; i++) {
+      const x = rnd() * 185, y = rnd() * 115;
+      entities.push(L(`e${i}`, [x, y], [x + 4 + rnd() * 6, y]));
+      constraints.push(
+        i % 3 === 0
+          ? { id: `k${i}`, category: 'dimensional', kind: 'distance', entityIds: [`e${i}`], expression: '5', targetValue: 5 }
+          : { id: `k${i}`, category: 'geometric', kind: 'horizontal', entityIds: [`e${i}`] },
+      );
+    }
+    const doc: CadDocument = { ...createBlankDocument(), entities, constraints };
+    const vp = { width: 500, height: 300 };
+    const hits = layoutConstraintBadges(doc, (p) => ({ x: p.x * 2.5, y: 300 - p.y * 2.5 }), 2.5, undefined, vp);
+    for (let i = 0; i < hits.length; i++)
+      for (let j = i + 1; j < hits.length; j++) {
+        const a = hits[i], b = hits[j];
+        expect(a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h).toBe(false);
+      }
+    for (const h of hits) {
+      expect(h.x).toBeGreaterThanOrEqual(0);
+      expect(h.y).toBeGreaterThanOrEqual(0);
+      expect(h.x + h.w).toBeLessThanOrEqual(vp.width);
+      expect(h.y + h.h).toBeLessThanOrEqual(vp.height);
+      if (h.overflowCount) expect(h.overflowCount).toBe(new Set(h.overflowConstraintIds).size);
+    }
+    const shown = new Set<string>();
+    for (const h of hits) for (const id of h.overflowConstraintIds ?? [h.constraint.id]) shown.add(id);
+    expect(shown.size).toBe(n);
+  });
+});
+
+describe('Council round 6 (Neon): signed dx / dy match the solver', () => {
+  it('a negative horizontal / vertical offset is a signed equation (the mirror side is NOT satisfied); 0 stays smooth', async () => {
+    const { evalConstraintEquations, packFreeVariables } = await import('./dofAnalyzer');
+    const a = L('a', [0, 0], [20, 20]);
+    const map = new Map<string, CadEntity>([['a', a]]);
+    const layout = packFreeVariables(map, ['a'], new Set());
+    const res = (kind: 'horizontalDist' | 'verticalDist', target: number) =>
+      evalConstraintEquations({ id: 'k', category: 'dimensional', kind, entityIds: ['a'] }, target, layout, layout.values, map)![0];
+    expect(res('horizontalDist', 20)).toBeCloseTo(0, 9);
+    expect(Math.abs(res('horizontalDist', -20))).toBeGreaterThan(1); // +20 on screen is not the requested -20
+    expect(Math.abs(res('verticalDist', -20))).toBeGreaterThan(1);
+    // Zero offset: the residual moves linearly with the gap (no |x| kink with a vanishing derivative).
+    expect(res('horizontalDist', 0)).toBeCloseTo(20, 9);
   });
 });

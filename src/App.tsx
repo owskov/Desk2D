@@ -4367,7 +4367,7 @@ export const App: React.FC = () => {
               : undefined,
           );
           if (solved.rolledBack) {
-            warningMsg = solved.warning ?? 'Constraint value invalid or conflicting — kept previous value.';
+            warningMsg = solved.warning ?? `${paramMsg('unstable', undefined, uiLang)} ${paramMsg('rolledBack', undefined, uiLang)}`;
             return d;
           }
           return solved.doc;
@@ -6714,15 +6714,15 @@ export const App: React.FC = () => {
         onFocusConstraint={(id: string) => setConstraintFocusRequest({ id, nonce: Date.now() })}
         onStartConstrainPick={(spec: InteractiveConstraintPickSpec, preselectedIds?: readonly string[]) => {
           if (doc.activeSpace !== 'model') {
-            appendLogs(['CONSTRAINT: Switch to Model Space before applying 2D constraints.']);
+            appendLogs([paramMsg('pickNeedsModel', undefined, uiLang)]);
             return;
           }
           if (doc.activeTraceId) {
-            appendLogs(['TRACE mode active: exit Trace before applying parametric constraints.']);
+            appendLogs([paramMsg('traceBlocked', { cmd: 'CONSTRAINT' }, uiLang)]);
             return;
           }
           if (currentTab.beditSession) {
-            appendLogs([`BEDIT active ("${currentTab.beditSession.blockName}"): close Block Editor before adding drawing-level constraints.`]);
+            appendLogs([paramMsg('pickInBedit', { name: currentTab.beditSession.blockName }, uiLang)]);
             return;
           }
           const nextCmd = createConstrainPickCommandState(spec, preselectedIds);

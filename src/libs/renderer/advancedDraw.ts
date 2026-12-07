@@ -1239,12 +1239,31 @@ export function layoutConstraintBadges(
   // Placed badge boxes, for collision avoidance between neighbouring rows.
   const BOX_CELL = 48;
   const boxGrid = new Map<string, number[]>();
+  /** Badges folded into a last-resort "+N" pill after they were placed (dropped from the result at the end). */
+  const removed = new Set<number>();
+  /** Indices of every placed badge overlapping a box (cold path: only for a last-resort pill). */
+  const overlappingAll = (x: number, y: number, w: number, h: number): number[] => {
+    const out: number[] = [];
+    for (let gx = cellOf(x, BOX_CELL); gx <= cellOf(x + w, BOX_CELL); gx++) {
+      for (let gy = cellOf(y, BOX_CELL); gy <= cellOf(y + h, BOX_CELL); gy++) {
+        const list = boxGrid.get(`${gx}:${gy}`);
+        if (!list) continue;
+        for (const i of list) {
+          if (removed.has(i) || out.includes(i)) continue;
+          const o = hits[i];
+          if (x < o.x + o.w + 1 && o.x < x + w + 1 && y < o.y + o.h + 1 && o.y < y + h + 1) out.push(i);
+        }
+      }
+    }
+    return out;
+  };
   const overlapping = (x: number, y: number, w: number, h: number): ConstraintBadgeHit | null => {
     for (let gx = cellOf(x, BOX_CELL); gx <= cellOf(x + w, BOX_CELL); gx++) {
       for (let gy = cellOf(y, BOX_CELL); gy <= cellOf(y + h, BOX_CELL); gy++) {
         const list = boxGrid.get(`${gx}:${gy}`);
         if (!list) continue;
         for (const i of list) {
+          if (removed.has(i)) continue;
           const o = hits[i];
           if (x < o.x + o.w + 1 && o.x < x + w + 1 && y < o.y + o.h + 1 && o.y < y + h + 1) return o;
         }
@@ -1306,7 +1325,9 @@ export function layoutConstraintBadges(
   const findSpotWide = (ax: number, ay: number, w: number): { x: number; cy: number } | null => {
     const stepX = 24;
     const stepY = height + 3;
-    for (let ring = 1; ring <= 10; ring++) {
+    // At most ~5 rings (≈120 px sideways, ≈85 px up/down): a pill must stay near the rules it stands for — beyond
+    // that the merge-into-the-nearest-pill fallback takes over.
+    for (let ring = 1; ring <= 5; ring++) {
       for (let iy = -ring; iy <= ring; iy++) {
         for (let ix = -ring; ix <= ring; ix++) {
           if (Math.max(Math.abs(ix), Math.abs(iy)) !== ring) continue;
@@ -1390,17 +1411,43 @@ export function layoutConstraintBadges(
     }
   }
   const pills: number[] = []; // indices into `hits`
+  // Pills reserve room for "+99" up front, so merging more hidden rules in rarely widens one.
+  const makePill = (count: number) => {
+    const text = `+${count}`;
+    return { text, w: Math.max(height, estimateW(count > 99 ? text : '+99') + height * 0.7) };
+  };
+  /**
+   * Add hidden rules to pill `pi` and keep it from covering anything: whatever lies under it (it can widen past
+   * "+99", or be a last-resort pill) is folded into it — single badges and other pills alike — so every rule stays
+   * reachable through exactly one "+N" list. Cold path: only runs when a pill has no free spot.
+   */
+  const settlePill = (pi: number, extra: readonly string[]) => {
+    const p = hits[pi];
+    const ids = new Set([...(p.overflowConstraintIds ?? []), ...extra]);
+    for (let guard = 0; guard < 64; guard++) {
+      const next = makePill(ids.size);
+      p.text = next.text;
+      p.w = next.w;
+      if (viewport) p.x = Math.min(p.x, Math.max(0, viewport.width - p.w));
+      p.cx = p.x + p.w / 2;
+      const under = overlappingAll(p.x, p.y, p.w, p.h).filter((i) => i !== pi);
+      if (under.length === 0) break;
+      for (const i of under) {
+        removed.add(i);
+        for (const id of hits[i].overflowConstraintIds ?? [hits[i].constraint.id]) ids.add(id);
+      }
+    }
+    p.overflowConstraintIds = [...ids];
+    p.overflowCount = ids.size;
+    p.text = `+${p.overflowCount}`;
+    addBox(pi); // re-register the (possibly wider) box so later pills avoid it
+  };
   for (const [key, o] of overflow) {
     const cl = clusters[Number(key)];
     const ax = cl?.x ?? toScreen(o.anchor).x;
     const ay = cl?.y ?? o.sy;
-    const ids = [...new Set(o.ids)];
-    // Pills reserve room for "+99" up front, so merging more hidden rules in never widens one into a neighbour.
-    const makePill = (count: number) => {
-      const text = `+${count}`;
-      return { text, w: Math.max(height, estimateW(count > 99 ? text : '+99') + height * 0.7) };
-    };
     // Count unique rules: a two-object rule folded at both of its anchors is still one hidden rule.
+    const ids = [...new Set(o.ids)];
     const pill = makePill(ids.length);
     // Search from the anchor as seen on screen: an anchor just outside the view is clamped to its edge first.
     const sax = viewport ? Math.min(Math.max(ax, 0), viewport.width) : ax;
@@ -1412,6 +1459,7 @@ export function layoutConstraintBadges(
       let best = -1;
       let bestD = MAX_REACH;
       for (const i of pills) {
+        if (removed.has(i)) continue;
         const d = Math.hypot(hits[i].cx - ax, hits[i].cy - ay);
         if (d <= bestD) {
           bestD = d;
@@ -1419,13 +1467,7 @@ export function layoutConstraintBadges(
         }
       }
       if (best >= 0) {
-        const p = hits[best];
-        p.overflowConstraintIds = [...new Set([...(p.overflowConstraintIds ?? []), ...ids])];
-        p.overflowCount = p.overflowConstraintIds.length;
-        p.text = `+${p.overflowCount}`;
-        p.w = makePill(p.overflowCount).w;
-        p.cx = p.x + p.w / 2;
-        addBox(best); // re-register the (possibly wider) box so later pills avoid it
+        settlePill(best, ids);
         continue;
       }
     }
@@ -1452,10 +1494,11 @@ export function layoutConstraintBadges(
       overflowConstraintIds: ids,
     };
     hits.push(hit);
-    addBox(hits.length - 1);
     pills.push(hits.length - 1);
+    if (spot) addBox(hits.length - 1);
+    else settlePill(hits.length - 1, []); // never on top of another badge: fold what is underneath into this pill
   }
-  return hits;
+  return removed.size > 0 ? hits.filter((_, i) => !removed.has(i)) : hits;
 }
 
 export function drawConstraintBadges(

@@ -533,6 +533,15 @@ export default {
         assert(rows === pill.overflowCount, `Filtered panel should list the ${pill.overflowCount} hidden rule(s), lists ${rows}`);
         await page.locator('.modal-docked .modal-header h3').first().click();
         await escapeAll();
+        // Right-click on "+N" opens the same list — it never selects one of the hidden rules.
+        await page.mouse.click(vp.x + pill.x + pill.w / 2, vp.y + pill.y + pill.h / 2, { button: 'right' });
+        await waitRaf(page);
+        st = await summary();
+        assert(st.openModal === 'parameters', 'Right-click on "+N" did not open the hidden-rule list');
+        assert(JSON.stringify(st.selectionIds) === JSON.stringify(selBefore), `Right-click on "+N" changed the selection: ${st.selectionIds}`);
+        assert(await page.locator('[data-testid="param-constraint-row"]').count() === pill.overflowCount, 'Right-click "+N" list has the wrong rule count');
+        await page.locator('.modal-docked .modal-header h3').first().click();
+        await escapeAll();
         await page.locator('[data-testid="cad-viewport"]').hover();
         await page.keyboard.press('Delete');
         await waitRaf(page);
@@ -722,7 +731,25 @@ export default {
         doc = await getActiveDoc(page);
         assert(cons(doc).some((c) => c.kind === 'fix' && c.entityIds.includes(ids[0])), "A lost its Fix");
         assert(near(lenB(), 15, 1e-6), `B changed: ${lenB()}`);
-        return 'Old unmet rule on B left alone by Builder save, variable edit and delete; Builder fix withdrawn on selection change';
+
+        // Parameters "new variable" box: bLen = 70 is blocked by A's Fix → a fix is offered; Escape withdraws it
+        // (panel stays open), nothing changes.
+        await ribbon('PARAMETERS');
+        await page.locator('[data-testid="param-new-name"]').fill('bLen');
+        const newExpr = page.locator('[data-testid="param-new-expr"]');
+        await newExpr.fill('70');
+        await newExpr.press('Enter');
+        await waitRaf(page);
+        const paramFix = page.locator('[data-testid="param-remove-conflict-btn"]');
+        assert((await paramFix.count()) === 1, 'Parameters offered no fix for bLen = 70 on the fixed line');
+        await newExpr.press('Escape');
+        await waitRaf(page);
+        assert((await paramFix.count()) === 0, 'Escape in the new-variable box did not withdraw the fix offer');
+        assert((await summary()).openModal === 'parameters', 'The first Escape should only withdraw the offer, not close the panel');
+        await escapeAll();
+        doc = await getActiveDoc(page);
+        assert(near(len(ent(doc, ids[0])), 80, 1e-4), `Withdrawn offer still changed A: ${len(ent(doc, ids[0]))}`);
+        return 'Old unmet rule on B left alone by Builder save, variable edit and delete; Builder and Parameters fixes withdrawn on selection change / Escape';
       });
 
       assert(guards.telemetry.pageErrors.length === 0, `Page errors: ${guards.telemetry.pageErrors.slice(0, 3).join(' | ')}`);

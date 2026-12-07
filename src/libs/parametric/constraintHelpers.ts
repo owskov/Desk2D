@@ -540,6 +540,19 @@ export function tryApplyConstraintSafely(
       const ex = c.expression ?? '';
       if ((c.parameterName && names.has(c.parameterName)) || [...names].some((n) => exprUsesVariable(ex, n))) anchorCons.push(c);
     }
+    // The overwritten value must also be valid for every other dimension it drives: name that dimension precisely
+    // instead of a generic solver failure.
+    for (const c of anchorCons) {
+      if (c === finalConstraint || !dimensionValueMustBePositive(c.kind)) continue;
+      const v = evalParamExpr((c.expression ?? '').trim() || c.parameterName || '', resolvedValues);
+      if (v !== null && Number.isFinite(v) && v <= 0) {
+        return {
+          ok: false,
+          doc,
+          warning: paramMsg('mustBePositive', { what: `${constraintKindName(c.kind, spec.lang)} (${c.expression ?? c.parameterName})`, v }, spec.lang),
+        };
+      }
+    }
   }
   const solved = solveConstraintsSafe(candidateDoc, {
     scopeEntityIds: new Set(anchorCons.flatMap((c) => c.entityIds)),

@@ -780,8 +780,9 @@ export interface CommandActionResult {
   nextState: ActiveCommandState | null;
   docPatch?: (doc: CadDocument) => CadDocument;
   /**
-   * The patch is an already solved (and scope-limited) constraint result: the central commit must store it as is and
-   * not re-solve — a variable change would otherwise trigger a full solve that moves unrelated sketches.
+   * The patch is an already solved (and scope-limited) constraint result — or only removes rules — so the central
+   * commit must store it as is and not re-solve: a variable change or a removed two-object rule would otherwise trigger
+   * a wider solve that moves unrelated sketches.
    */
   preSolved?: boolean;
   pushUndo?: boolean;

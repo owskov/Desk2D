@@ -288,13 +288,15 @@ export function evalConstraintEquations(
       if (target === undefined) return null;
       const p = id1 ? readPtFromVars(id0, i0 ?? def0, layout, vars, entityMap) : readEdgeFromVars(id0, i0, i1, layout, vars, entityMap)?.p;
       const q = id1 ? readPtFromVars(id1, i1 ?? def1, layout, vars, entityMap) : readEdgeFromVars(id0, i0, i1, layout, vars, entityMap)?.q;
-      return p && q ? [Math.abs(q.x - p.x) - Math.abs(target)] : null;
+      // Like solver.ts: a positive offset keeps the order, 0 / negative is a signed offset (smooth at 0).
+      return p && q ? [target <= 0 ? q.x - p.x - target : Math.abs(q.x - p.x) - target] : null;
     }
     case 'verticalDist': {
       if (target === undefined) return null;
       const p = id1 ? readPtFromVars(id0, i0 ?? def0, layout, vars, entityMap) : readEdgeFromVars(id0, i0, i1, layout, vars, entityMap)?.p;
       const q = id1 ? readPtFromVars(id1, i1 ?? def1, layout, vars, entityMap) : readEdgeFromVars(id0, i0, i1, layout, vars, entityMap)?.q;
-      return p && q ? [Math.abs(q.y - p.y) - Math.abs(target)] : null;
+      // Like solver.ts: a positive offset keeps the order, 0 / negative is a signed offset (smooth at 0).
+      return p && q ? [target <= 0 ? q.y - p.y - target : Math.abs(q.y - p.y) - target] : null;
     }
     case 'radius':
     case 'diameter': {
@@ -2044,6 +2046,57 @@ export function solveConstraintsSafe(
   const scopeSeeds = new Set<string>();
   if (priority) for (const id of priority) scopeSeeds.add(id);
   if (options?.scopeEntityIds) for (const id of options.scopeEntityIds) scopeSeeds.add(id);
+
+  // Several separate sketches in scope (e.g. one variable drives a plate and another sketch): solve each sketch on its
+  // own, so a sketch that needs the classic fallback (symmetric …) never drags the others out of the minimal-change
+  // solve (whose anchors keep their reference edges in place). The result is only used when every sketch succeeds.
+  if (options?.minimalChange && scopeSeeds.size > 1 && !priority) {
+    const groups: string[][] = [];
+    const seen = new Set<string>();
+    for (const id of scopeSeeds) {
+      if (seen.has(id)) continue;
+      const comp = extractConstraintComponent(doc, [id]);
+      const group = [id];
+      seen.add(id);
+      for (const other of scopeSeeds) {
+        if (!seen.has(other) && comp.entityIds.has(other)) {
+          group.push(other);
+          seen.add(other);
+        }
+      }
+      groups.push(group);
+    }
+    if (groups.length > 1) {
+      let cur = doc;
+      let satisfied = 0;
+      let total = 0;
+      let iterations = 0;
+      let maxError = 0;
+      let allConverged = true;
+      for (const group of groups) {
+        const part = solveConstraintsSafe(cur, { ...options, scopeEntityIds: new Set(group) });
+        const failed =
+          part.rolledBack || !Number.isFinite(part.maxError) || (part.totalCount > 0 && !part.converged && part.maxError > 0.5);
+        if (failed) return { ...part, doc, rolledBack: true, warning: part.warning };
+        cur = part.doc;
+        allConverged = allConverged && part.converged;
+        satisfied += part.satisfiedCount;
+        total += part.totalCount;
+        iterations += part.iterations;
+        maxError = Math.max(maxError, part.maxError);
+      }
+      return {
+        doc: cur,
+        converged: allConverged,
+        iterations,
+        maxError,
+        satisfiedCount: satisfied,
+        totalCount: total,
+        rolledBack: false,
+        dof: analyzeParametricDof(cur),
+      };
+    }
+  }
 
   let solveDoc = doc;
   let componentScoped = false;

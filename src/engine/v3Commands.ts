@@ -64,7 +64,6 @@ import {
 import {
   analyzeParametricDof,
   anchorsForConstraints,
-  autoConstrainEntities,
   explainConstraintFailure,
   constraintKindName,
   describeConstraint,
@@ -1278,6 +1277,7 @@ export function tryStartV3Command(
         return {
           nextState: null,
           docPatch: (d) => deleteConstraintsForEntities(d, ids),
+          preSolved: true, // removing rules never moves anything
           pushUndo: true,
           logs: [paramMsg('delSome', { n, m: ids.length })],
         };
@@ -2263,6 +2263,7 @@ export function tryHandleV3CommandInput(
           return {
             nextState: null,
             docPatch: (d) => deleteConstraintsForEntities(d, ids),
+            preSolved: true, // removing rules never moves anything
             pushUndo: true,
             logs: [paramMsg('delSome', { n, m: ids.length })],
           };
@@ -2277,6 +2278,7 @@ export function tryHandleV3CommandInput(
           return {
             nextState: null,
             docPatch: (d) => deleteConstraintsForEntities(d),
+            preSolved: true, // removing rules never moves anything
             pushUndo: true,
             logs: [paramMsg('delAllDone', { n: total })],
           };
@@ -2305,6 +2307,7 @@ export function tryHandleV3CommandInput(
         return {
           nextState: null,
           docPatch: (d) => deleteConstraintsForEntities(d, picked),
+          preSolved: true, // removing rules never moves anything
           pushUndo: true,
           selection: new Set<string>(),
           logs: [paramMsg('delSome', { n, m: picked.length })],

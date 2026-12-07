@@ -1371,7 +1371,7 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
     onCursorMove(wp);
     const badgeHit = findConstraintBadgeAtScreen(sp, pane);
     if (badgeHit) {
-      setHoveredConstraintId(badgeHit.constraint.id);
+      setHoveredConstraintId(badgeHit.overflowCount ? null : badgeHit.constraint.id);
       setHoveredGrip(null);
       setHoveredId(null);
       return;
@@ -1819,6 +1819,12 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
       const pane = getPaneAtScreen(sp);
       const badgeHit = findConstraintBadgeAtScreen(sp, pane);
       if (badgeHit) {
+        // "+N" stands for several hidden rules: right-click opens the same list as a left click, never one hidden rule.
+        if (badgeHit.overflowCount) {
+          setSelectedConstraintHit(null);
+          if (badgeHit.overflowConstraintIds?.length && onShowHiddenConstraints) onShowHiddenConstraints(badgeHit.overflowConstraintIds);
+          return;
+        }
         setSelectedConstraintHit(badgeHit);
         setBadgeEditError(null);
         if (badgeHit.dimensional) {
