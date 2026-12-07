@@ -1,5 +1,4 @@
 import fs from 'node:fs';
-import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import {
@@ -13,7 +12,6 @@ import { LabSuiteRunner, assert } from '../harness/runner.mjs';
 import { verifyBuildManifestArtifacts } from '../scripts/build-profiles.mjs';
 import { appendHistoryEntry, readAppVersionInfo } from '../harness/historyLedger.mjs';
 import { pointDistance } from '../oracle/geomInvariants.mjs';
-import { makeMeetingRoomDxf } from '../fixtures/compareDataQaFixture.mjs';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const REPO_ROOT = path.resolve(__dirname, '../..');
@@ -43,11 +41,6 @@ export const SUITE08_VERIFIED_COMMANDS = [
   'LAYER',
   'PROPERTIES',
   'LAYOUT',
-  'DWGCOMPARE',
-  'COUNT',
-  'DATAEXTRACTION',
-  'PREEXPORTAUDIT',
-  'TRACE',
 ];
 
 async function ensurePreviewFeaturesEnabled(page) {
@@ -252,7 +245,29 @@ function writeFrictionAuditArtifacts(scorecard, runnerSummary) {
   return { jsonPath, mdPath };
 }
 
-export async function runCadWorkflowsSuite({ recordHistory = false, releaseCandidate = false } = {}) {
+/**
+ * Loads every `./08-groups/*.mjs` section. Each module default-exports
+ * `{ id, title, commands: string[], run(ctx) }` — one file per feature group so parallel
+ * branches never edit the same lines of this suite.
+ */
+export async function loadGroupSections() {
+  const dir = path.join(__dirname, '08-groups');
+  if (!fs.existsSync(dir)) return [];
+  const files = fs.readdirSync(dir).filter((f) => f.endsWith('.mjs')).sort();
+  const sections = [];
+  for (const f of files) {
+    const mod = (await import(new URL(`./08-groups/${f}`, import.meta.url).href)).default;
+    assert(mod && typeof mod.id === 'string' && typeof mod.run === 'function', `08-groups/${f} must default-export { id, title, commands, run }`);
+    sections.push(mod);
+  }
+  return sections;
+}
+
+export async function runCadWorkflowsSuite({
+  recordHistory = false,
+  releaseCandidate = false,
+  only = process.env.SUITE08_ONLY || null,
+} = {}) {
   const verifiedBuild = verifyBuildManifestArtifacts(['v1-test'], {
     requireLiveWorktreeMatch: releaseCandidate,
   });
@@ -270,6 +285,17 @@ export async function runCadWorkflowsSuite({ recordHistory = false, releaseCandi
       buildManifestSha256: verifiedBuild.buildManifestSha256,
     },
   });
+
+  // `--only <groupId>` / SUITE08_ONLY=<groupId>: run just that 8.G group section (fast per-branch loop).
+  // `--only core` runs only the built-in 8.1–8.x tests. Default: everything.
+  if (only) {
+    const runTest = runner.test.bind(runner);
+    runner.test = (name, fn, opts) => {
+      const isGroup = name.startsWith('8.G[');
+      const wanted = only === 'core' ? !isGroup : name.startsWith(`8.G[${only}]`);
+      return wanted ? runTest(name, fn, opts) : Promise.resolve();
+    };
+  }
 
   console.log('\n=== Suite 08: Interactive CAD Workflows, Verb-First Ergonomics & UX Friction Gate ===');
   const srv = await startStaticAppServer({ distDir: path.join(BUILDS, 'dist-v1-test') });
@@ -1477,127 +1503,26 @@ export async function runCadWorkflowsSuite({ recordHistory = false, releaseCandi
       return { workflowsAudited: scorecard.length };
     });
 
-    // 8.6 Compare, Count, Parts List (BOM), Pre-Export Check & Review Trace (preview group compare_data_qa).
-    // Synthetic two-revision meeting room (test-lab/fixtures/compareDataQaFixture.mjs) written to a temp dir at runtime.
-    await runner.test('8.6 Compare/BOM/Review workflow: auto-target compare + moved + non-blocking panel, stacked-copy count, BOM CSV + ghost table, preflight fix, Trace Exit no click-through', async () => {
-      const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'd2d-s08-compare-'));
-      const fileA = path.join(tmpDir, 'MeetingRoom_revA.dxf');
-      const fileB = path.join(tmpDir, 'MeetingRoom_revB.dxf');
-      fs.writeFileSync(fileA, makeMeetingRoomDxf('A'));
-      fs.writeFileSync(fileB, makeMeetingRoomDxf('B'));
-      const { context, page, guards } = await openWorkflowPage(browser, srv.baseUrl);
-      try {
-        await page.locator('[data-testid="file-open-input"]').setInputFiles(fileB);
-        await page.waitForFunction(() => (window.__DESK2D_TEST__.getStateSummary().entityCount ?? 0) > 10, null, { timeout: 10000 });
-        await page.locator('[data-testid="file-open-input"]').setInputFiles(fileA);
-        await page.waitForFunction(() => document.querySelector('.doc-tab.active')?.textContent?.includes('revA'), null, { timeout: 10000 });
-        await waitRaf(page);
-
-        await recordStep('DWG Compare', 'Tools -> DWG Compare (verb-first)', 'L3 UX Workflow', async () => {
-          await clickRibbonTab(page, 'Tools');
-          await clickRibbonTool(page, /^DWG Compare$/i);
-          const target = await page.locator('[data-testid="compare-target-select"] option:checked').innerText();
-          assert(/revB/.test(target), `Compare did not auto-pick the other revision (got "${target}")`);
-          await page.locator('[data-testid="compare-run-btn"]').click();
-          await page.waitForSelector('[data-testid="compare-results-panel"]', { timeout: 4000 });
-          assert((await page.locator('.modal-card').count()) === 0, 'Compare left a blocking modal over the result (§7.3)');
-          const removed = Number(await page.locator('[data-testid="compare-count-removed"]').innerText());
-          const added = Number(await page.locator('[data-testid="compare-count-added"]').innerText());
-          const moved = Number(await page.locator('[data-testid="compare-count-moved"]').innerText());
-          assert(moved === 1, `Moved plant not reported as moved (moved=${moved}, removed=${removed}, added=${added})`);
-          assert(removed === 1 && added === 7, `Unexpected compare counts removed=${removed} added=${added}`);
-          // The result card must not cover the changes: every change box sits left of the card.
-          const panel = await page.locator('[data-testid="compare-results-panel"]').boundingBox();
-          const plantNew = await worldToPagePoint(page, 5450, 550);
-          const plantOld = await worldToPagePoint(page, 5450, 3450);
-          assert(plantNew.x + 5 < panel.x && plantOld.x + 5 < panel.x, `Compare result card covers changed objects (plant x=${Math.round(plantOld.x)}, card x=${Math.round(panel.x)})`);
-          return `Auto-target revB; ${removed} removed / ${added} added / ${moved} moved; non-blocking card beside the changes`;
-        });
-
-        await page.locator('.doc-tab', { hasText: /revB/ }).first().click();
-        await page.waitForFunction(() => document.querySelector('.doc-tab.active')?.textContent?.includes('revB'), null, { timeout: 4000 });
-        await waitRaf(page);
-
-        await recordStep('Count', 'Tools -> Count -> Select the extra copies', 'L3 UX Workflow', async () => {
-          await clickRibbonTool(page, /^Count$/i);
-          await page.waitForSelector('[data-testid="count-select-duplicates"]', { timeout: 4000 });
-          await page.locator('[data-testid="count-select-duplicates"]').click();
-          await waitRaf(page);
-          const sel = (await page.evaluate(() => window.__DESK2D_TEST__.getStateSummary().selectionIds)) ?? [];
-          assert(sel.length === 1 && (await page.locator('.modal-card').count()) === 0, `Stacked copy not selected on canvas (selection=${sel.length})`);
-          const before = (await getActiveDoc(page)).entities.length;
-          await page.keyboard.press('Delete');
-          await waitRaf(page);
-          assert((await getActiveDoc(page)).entities.length === before - 1, 'Delete did not remove the stacked copy');
-          return 'Stacked STOL copy found, selected on canvas and deleted (3 clicks + Delete)';
-        });
-
-        await recordStep('Parts List (BOM)', 'Tools -> Parts List (BOM) -> CSV + Place Table', 'L3 UX Workflow', async () => {
-          await clickRibbonTool(page, /^Parts List/i);
-          await page.waitForSelector('[data-testid="bom-table"]', { timeout: 4000 });
-          const tableText = (await page.locator('[data-testid="bom-table"]').innerText()).replace(/\s+/g, ' ');
-          assert(/VARENR/.test(tableText) && /STOL 10 ST-100/.test(tableText), `BOM missing attribute column or grouped qty: ${tableText.slice(0, 200)}`);
-          const dl = page.waitForEvent('download', { timeout: 5000 });
-          await page.locator('.modal-card button', { hasText: /Download CSV/ }).first().click();
-          const download = await dl;
-          assert(/_parts_list\.csv$/.test(download.suggestedFilename()), `Unexpected CSV name ${download.suggestedFilename()}`);
-          await page.locator('[data-testid="bom-place-table"]').click();
-          await waitRaf(page);
-          assert((await page.locator('.modal-card').count()) === 0, 'Place Table kept the modal open');
-          const cmd = await page.evaluate(() => window.__DESK2D_TEST__.getStateSummary().activeCommand?.name ?? null);
-          assert(cmd === 'PLACETABLE', `Expected PLACETABLE ghost placement, got ${cmd}`);
-          const vb = await page.locator('[data-testid="cad-viewport"]').boundingBox();
-          const pt = { x: vb.x + vb.width * 0.3, y: vb.y + vb.height * 0.3 };
-          await page.mouse.move(pt.x - 20, pt.y - 20);
-          await page.mouse.move(pt.x, pt.y);
-          await waitRaf(page);
-          const tablesBefore = (await getActiveDoc(page)).entities.filter((e) => e.type === 'table').length;
-          await page.mouse.click(pt.x, pt.y);
-          await waitRaf(page);
-          const tables = (await getActiveDoc(page)).entities.filter((e) => e.type === 'table');
-          assert(tables.length === tablesBefore + 1, 'Parts list table was not placed at the clicked point');
-          assert((await page.evaluate(() => window.__DESK2D_TEST__.getStateSummary().activeCommand)) === null, 'PLACETABLE did not finish after the click');
-          return 'Grouped BOM with attribute columns, CSV download, ghost table placed where clicked';
-        });
-
-        await recordStep('Pre-Export Check', 'Tools -> Pre-Export Check -> Delete zero-length', 'L3 UX Workflow', async () => {
-          await clickRibbonTool(page, /^Pre-Export Check$/i);
-          await page.waitForSelector('[data-testid="preflight-zeroLength"]', { timeout: 4000 });
-          const before = (await getActiveDoc(page)).entities.length;
-          await page.locator('[data-testid="preflight-zeroLength"] .mini-btn.accent').click();
-          await waitRaf(page);
-          assert((await getActiveDoc(page)).entities.length === before - 1, 'Zero-length fix did not delete the object');
-          assert(/✓/.test(await page.locator('[data-testid="preflight-zeroLength"] .preflight-badge').innerText()), 'Preflight list did not refresh after the fix');
-          await page.keyboard.press('Escape');
-          await page.waitForFunction(() => !document.querySelector('.modal-card'), null, { timeout: 3000 });
-          return 'Zero-length object found and deleted from the check list';
-        });
-
-        await recordStep('Review Trace', 'View -> Review Trace -> New & Start -> Exit Trace', 'L3 UX Workflow', async () => {
-          await clickRibbonTab(page, 'View');
-          await clickRibbonTool(page, /^Review Trace$/i);
-          await page.locator('[data-testid="trace-new-btn"]').click();
-          await waitRaf(page);
-          assert((await page.locator('.modal-card').count()) === 0, 'Trace dialog did not close after New & Start');
-          assert(Boolean((await getActiveDoc(page)).activeTraceId), 'Trace not active after New & Start');
-          const exitBtn = page.locator('[data-testid="trace-exit-btn"]');
-          const eb = await exitBtn.boundingBox();
-          await exitBtn.click();
-          await page.mouse.move(eb.x + 220, eb.y + 220, { steps: 6 });
-          await waitRaf(page);
-          const st = await page.evaluate(() => window.__DESK2D_TEST__.getStateSummary());
-          assert(!(await getActiveDoc(page)).activeTraceId, 'Exit Trace did not leave trace mode');
-          assert(!st.overlayState?.selectionBox, 'Exit Trace click leaked through to the canvas (selection box started)');
-          assert(st.activeCommand === null, 'Exit Trace click started a canvas command');
-          return 'Trace started in 2 clicks; Exit Trace leaves trace mode with no click-through';
-        });
-
-        assert(guards.telemetry.pageErrors.length === 0 && guards.telemetry.consoleErrors.length === 0, 'Errors in Compare/BOM/Review workflow');
-      } finally {
-        await context.close();
-        fs.rmSync(tmpDir, { recursive: true, force: true });
-      }
-    });
+    // 8.G PER-FEATURE-GROUP L3 WORKFLOW SECTIONS (one file per group in ./08-groups/, see README.md there)
+    const groupCtx = {
+      browser,
+      baseUrl: srv.baseUrl,
+      assert,
+      submitCli,
+      recordStep,
+      openWorkflowPage: (opts = {}) => openWorkflowPage(browser, srv.baseUrl, opts.viewport, { enablePreview: opts.enablePreview ?? true }),
+      ensurePreviewFeaturesEnabled,
+      startBlankViaRibbon,
+      getActiveDoc,
+      worldToPagePoint,
+      clickRibbonTab,
+      clickRibbonTool,
+      waitRaf,
+      inspectOpenModalForDeadEnd,
+    };
+    for (const group of await loadGroupSections()) {
+      await runner.test(`8.G[${group.id}] ${group.title}`, () => group.run(groupCtx));
+    }
   } finally {
     await browser.close();
     await srv.close();
@@ -1641,6 +1566,8 @@ export async function runCadWorkflowsSuite({ recordHistory = false, releaseCandi
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
   const recordHistory = process.argv.includes('--record-history');
   const releaseCandidate = process.argv.includes('--release-candidate');
-  const res = await runCadWorkflowsSuite({ recordHistory, releaseCandidate });
+  const onlyIdx = process.argv.indexOf('--only');
+  const only = onlyIdx > 0 ? process.argv[onlyIdx + 1] : undefined;
+  const res = await runCadWorkflowsSuite({ recordHistory, releaseCandidate, ...(only ? { only } : {}) });
   process.exit(res.ok ? 0 : 1);
 }
