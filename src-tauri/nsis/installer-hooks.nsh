@@ -8,6 +8,7 @@
 ;    asks the user whether to associate .DWG and .DXF drawing files with Desk2D.
 
 Var Desk2DPreupdateMoved
+Var Desk2DUpdateMutex
 
 ; Runs BEFORE MUI_PAGE_WELCOME and BEFORE Tauri's PageReinstall/PageLeaveReinstall.
 ; On normal installs (without /UPDATE), aborts immediately to skip this page with zero UI.
@@ -105,12 +106,13 @@ FunctionEnd
 
 Page custom Desk2DPreUpdateWixGuard
 
-; Safety net: if an in-app /UPDATE moved $INSTDIR\desk2d.exe to .preupdate and installation
-; subsequently aborts or fails (including disk-full / partial File extraction), delete any
-; partially written $INSTDIR\desk2d.exe and restore the working previous binary.
+; Safety net: if an in-app /UPDATE moved $INSTDIR\desk2d.exe to .preupdate (or preserved
+; an existing known-good .preupdate on retry) and installation subsequently aborts or fails
+; (including disk-full / partial File extraction), delete any partially written
+; $INSTDIR\desk2d.exe, restore the working previous binary, and release the update mutex.
 Function .onInstFailed
-  StrCmp $Desk2DPreupdateMoved "1" 0 desk2d_oninstfailed_done
-  IfFileExists "$INSTDIR\desk2d.exe.preupdate" 0 desk2d_oninstfailed_done
+  StrCmp $Desk2DPreupdateMoved "1" 0 desk2d_oninstfailed_release_mtx
+  IfFileExists "$INSTDIR\desk2d.exe.preupdate" 0 desk2d_oninstfailed_release_mtx
   Push $0
   StrCpy $0 0
 desk2d_oninstfailed_retry:
@@ -126,37 +128,96 @@ desk2d_oninstfailed_restored:
   StrCpy $Desk2DPreupdateMoved ""
 desk2d_oninstfailed_pop:
   Pop $0
+desk2d_oninstfailed_release_mtx:
+  IntCmp $Desk2DUpdateMutex 0 desk2d_oninstfailed_done
+  System::Call 'kernel32::CloseHandle(p $Desk2DUpdateMutex)'
+  StrCpy $Desk2DUpdateMutex 0
 desk2d_oninstfailed_done:
 FunctionEnd
 
 !macro NSIS_HOOK_PREINSTALL
   ; During in-app /UPDATE upgrades:
-  ; 0. Verify $INSTDIR actually contains an existing Desk2D install (or .preupdate from an
-  ;    interrupted attempt) so a scope mismatch can never create a duplicate side-by-side copy.
-  ; 1. Poll up to 3s (12x250ms) for an exclusive write handle on $INSTDIR\desk2d.exe.
-  ;    Any running desk2d.exe in any Windows/RDS session holds an image lock and makes
-  ;    CreateFileW(..., dwShareMode=0) fail -> abort safely without killing anything.
-  ; 2. Atomically move $INSTDIR\desk2d.exe -> $INSTDIR\desk2d.exe.preupdate, mark
-  ;    $Desk2DPreupdateMoved="1", then immediately re-verify an exclusive write handle on
-  ;    .preupdate (rolling back the rename with retries if a process snuck in during the gap).
-  ; 3. With $INSTDIR\desk2d.exe absent from disk, no new instance can launch before
-  ;    CheckIfAppIsRunning runs (RmGetList sees 0 processes -> RmForceShutdown unreachable).
-  ;    Tauri's File directive immediately installs the new desk2d.exe, NSIS_HOOK_POSTINSTALL
-  ;    cleans up $INSTDIR\desk2d.exe.preupdate, and .onInstFailed restores it on any abort.
+  ; 0. Acquire Local\Desk2D_NSIS_Update_Lock so two concurrent /UPDATE installers cannot race
+  ;    over $INSTDIR or .preupdate.
+  ; 1. If $INSTDIR\desk2d.exe.preupdate ALREADY exists (interrupted prior update), PRESERVE it
+  ;    as the last-known-good binary (NEVER overwrite it with a potentially truncated desk2d.exe!),
+  ;    arm $Desk2DPreupdateMoved="1", exclusively verify & remove any partial desk2d.exe beside
+  ;    it, and verify exclusive lock on .preupdate.
+  ; 2. Otherwise verify $INSTDIR\desk2d.exe exists (preventing duplicate side-by-side installs
+  ;    into an empty mismatched-scope directory), poll up to 3s (12x250ms) for an exclusive
+  ;    write handle, rename desk2d.exe -> desk2d.exe.preupdate, arm $Desk2DPreupdateMoved="1",
+  ;    and immediately re-verify exclusive lock on .preupdate (rolling back with retries if a
+  ;    sibling process snuck in during the microsecond gap).
+  ; 3. With $INSTDIR\desk2d.exe absent from disk, CheckIfAppIsRunning sees 0 processes
+  ;    (RmForceShutdown unreachable), File writes the new desk2d.exe, NSIS_HOOK_POSTINSTALL
+  ;    cleans up .preupdate & mutex, and .onInstFailed restores .preupdate on any failure.
   StrCpy $Desk2DPreupdateMoved ""
+  StrCpy $Desk2DUpdateMutex 0
   StrCmp $UpdateMode 1 0 desk2d_preinstall_done
-  IfFileExists "$INSTDIR\desk2d.exe" desk2d_preinstall_has_exe
-  IfFileExists "$INSTDIR\desk2d.exe.preupdate" desk2d_preinstall_done
-  IfSilent desk2d_preinstall_scope_abort
-  MessageBox MB_OK|MB_ICONEXCLAMATION \
-    "No existing Desk2D installation was found in the target folder for this in-app update.$\r$\n$\r$\nDesk2D was not updated. Please download and run the installer directly."
-desk2d_preinstall_scope_abort:
-  Abort
 
-desk2d_preinstall_has_exe:
   Push $0
   Push $1
   Push $2
+
+  ; Acquire named update mutex (ERROR_ALREADY_EXISTS = 183)
+  System::Call 'kernel32::CreateMutexW(p 0, i 0, w "Local\Desk2D_NSIS_Update_Lock") p .r0 ?e'
+  Pop $2
+  IntCmp $0 0 desk2d_preinstall_mutex_busy
+  IntCmp $2 183 desk2d_preinstall_mutex_close_busy
+  StrCpy $Desk2DUpdateMutex $0
+
+  ; Branch A: Known-good .preupdate already exists from a previously interrupted update.
+  ; Preserve it untouched and arm .onInstFailed recovery!
+  IfFileExists "$INSTDIR\desk2d.exe.preupdate" 0 desk2d_preinstall_normal_branch
+  StrCpy $Desk2DPreupdateMoved "1"
+
+  ; If a partial/leftover desk2d.exe sits beside .preupdate, verify no process holds it and delete it.
+  IfFileExists "$INSTDIR\desk2d.exe" 0 desk2d_preinstall_verify_existing_preupdate
+  StrCpy $1 0
+  StrCpy $2 0
+desk2d_preinstall_partial_loop:
+  System::Call 'kernel32::CreateFileW(w "$INSTDIR\desk2d.exe", i 0x40000000, i 0, p 0, i 3, i 0, p 0) p .r0 ?e'
+  Pop $2
+  IntCmp $0 -1 desk2d_preinstall_partial_locked
+  IntCmp $0 0 desk2d_preinstall_partial_locked
+  System::Call 'kernel32::CloseHandle(p r0)'
+  ClearErrors
+  Delete "$INSTDIR\desk2d.exe"
+  IfErrors desk2d_preinstall_partial_del_err
+  Goto desk2d_preinstall_verify_existing_preupdate
+desk2d_preinstall_partial_del_err:
+  StrCpy $2 5
+desk2d_preinstall_partial_locked:
+  IntOp $1 $1 + 1
+  IntCmp $1 12 desk2d_preinstall_abort
+  Sleep 250
+  Goto desk2d_preinstall_partial_loop
+
+desk2d_preinstall_verify_existing_preupdate:
+  StrCpy $1 0
+  StrCpy $2 0
+desk2d_preinstall_existing_preupdate_loop:
+  System::Call 'kernel32::CreateFileW(w "$INSTDIR\desk2d.exe.preupdate", i 0x40000000, i 0, p 0, i 3, i 0, p 0) p .r0 ?e'
+  Pop $2
+  IntCmp $0 -1 desk2d_preinstall_existing_preupdate_locked
+  IntCmp $0 0 desk2d_preinstall_existing_preupdate_locked
+  System::Call 'kernel32::CloseHandle(p r0)'
+  Goto desk2d_preinstall_pop_done
+desk2d_preinstall_existing_preupdate_locked:
+  IntOp $1 $1 + 1
+  IntCmp $1 12 desk2d_preinstall_abort
+  Sleep 250
+  Goto desk2d_preinstall_existing_preupdate_loop
+
+  ; Branch B: Normal update (no existing .preupdate); require desk2d.exe to exist in $INSTDIR.
+desk2d_preinstall_normal_branch:
+  IfFileExists "$INSTDIR\desk2d.exe" desk2d_preinstall_has_exe
+  IfSilent desk2d_preinstall_abort_pop
+  MessageBox MB_OK|MB_ICONEXCLAMATION \
+    "No existing Desk2D installation was found in the target folder for this in-app update.$\r$\n$\r$\nDesk2D was not updated. Please download and run the installer directly."
+  Goto desk2d_preinstall_abort_pop
+
+desk2d_preinstall_has_exe:
   StrCpy $1 0
   StrCpy $2 0
 desk2d_preinstall_wait_loop:
@@ -167,8 +228,6 @@ desk2d_preinstall_wait_loop:
   IntCmp $0 0 desk2d_preinstall_locked
   System::Call 'kernel32::CloseHandle(p r0)'
 
-  ; Clear any leftover .preupdate file from a previously interrupted run, then move desk2d.exe aside.
-  Delete "$INSTDIR\desk2d.exe.preupdate"
   ClearErrors
   Rename "$INSTDIR\desk2d.exe" "$INSTDIR\desk2d.exe.preupdate"
   IfErrors desk2d_preinstall_rename_err
@@ -212,6 +271,14 @@ desk2d_preinstall_locked:
   Sleep 250
   Goto desk2d_preinstall_wait_loop
 
+desk2d_preinstall_mutex_close_busy:
+  System::Call 'kernel32::CloseHandle(p r0)'
+desk2d_preinstall_mutex_busy:
+  IfSilent desk2d_preinstall_abort_pop
+  MessageBox MB_OK|MB_ICONEXCLAMATION \
+    "Another Desk2D update installer is already running.$\r$\n$\r$\nPlease wait for it to finish before retrying."
+  Goto desk2d_preinstall_abort_pop
+
 desk2d_preinstall_abort:
   IntCmp $2 5 desk2d_preinstall_access_denied
   IfSilent desk2d_preinstall_abort_pop
@@ -225,6 +292,10 @@ desk2d_preinstall_access_denied:
     "Desk2D could not lock its installation folder for updating (access denied).$\r$\n$\r$\nThe update was cancelled safely without closing any open drawings. Please re-run the installer with permission to update this folder."
 
 desk2d_preinstall_abort_pop:
+  IntCmp $Desk2DUpdateMutex 0 desk2d_preinstall_abort_no_mtx
+  System::Call 'kernel32::CloseHandle(p $Desk2DUpdateMutex)'
+  StrCpy $Desk2DUpdateMutex 0
+desk2d_preinstall_abort_no_mtx:
   Pop $2
   Pop $1
   Pop $0
@@ -238,9 +309,13 @@ desk2d_preinstall_done:
 !macroend
 
 !macro NSIS_HOOK_POSTINSTALL
-  ; Clean up temporary previous-binary backup moved aside during NSIS_HOOK_PREINSTALL /UPDATE lock.
+  ; Clean up temporary previous-binary backup & update mutex held during /UPDATE.
   StrCpy $Desk2DPreupdateMoved ""
   Delete "$INSTDIR\desk2d.exe.preupdate"
+  IntCmp $Desk2DUpdateMutex 0 desk2d_postinstall_no_mtx
+  System::Call 'kernel32::CloseHandle(p $Desk2DUpdateMutex)'
+  StrCpy $Desk2DUpdateMutex 0
+desk2d_postinstall_no_mtx:
 
   ; 1. Register Desk2D Windows Default Apps Capabilities & ProgIDs under SHCTX
   ;    (HKCU for per-user installs, HKLM for all-users installs).

@@ -92,6 +92,8 @@ function makeJsonResponse(body: unknown, ok = true, status = 200): Response {
 describe('appUpdater SemVer, manifest & URL allowlist', () => {
   it('compares SemVer 2.0.0 versions accurately including numeric prereleases', () => {
     expect(parseSemver('v1.0.0-beta.5')).toEqual({ major: 1n, minor: 0n, patch: 0n, prerelease: ['beta', 5n] });
+    expect(parseSemver('V1.0.0-beta.5')).toEqual({ major: 1n, minor: 0n, patch: 0n, prerelease: ['beta', 5n] });
+    expect(compareSemver('V1.0.0', '1.0.0')).toBe(0);
     expect(parseSemver('not-a-version')).toBeNull();
     // Strict SemVer 2.0.0: reject leading zeros and empty build metadata
     expect(parseSemver('01.0.0')).toBeNull();

@@ -398,16 +398,70 @@ fn is_valid_updater_plugin_config(cfg: &serde_json::Value) -> bool {
     })
 }
 
+#[cfg(any(windows, test))]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum WinTokenElevation {
+    /// Already elevated OR UAC split-token administrator (TokenElevationTypeFull / Limited):
+    /// a `highestAvailable` NSIS installer spawned via ShellExecute will elevate to Admin.
+    AdminCapable,
+    /// Standard non-admin user (TokenElevationTypeDefault with TokenElevation == 0):
+    /// a `highestAvailable` NSIS installer runs unelevated as CurrentUser.
+    StandardUser,
+    /// Elevation query failed: fail closed.
+    Unknown,
+}
+
+#[cfg(any(windows, test))]
+fn evaluate_nsis_scope_match(
+    elevation: WinTokenElevation,
+    hkcu_has_current_user_flag: bool,
+    exe_dir_norm: &str,
+    hklm_manu_dir_norm: Option<&str>,
+    hklm_uninst_dir_norm: Option<&str>,
+    hkcu_manu_dir_norm: Option<&str>,
+    hkcu_uninst_dir_norm: Option<&str>,
+    default_all_users_dir_norm: Option<&str>,
+    default_current_user_dir_norm: Option<&str>,
+) -> bool {
+    if exe_dir_norm.is_empty() {
+        return false;
+    }
+    let will_elevate = match elevation {
+        WinTokenElevation::AdminCapable => true,
+        WinTokenElevation::StandardUser => false,
+        WinTokenElevation::Unknown => return false,
+    };
+    // Exact mirror of NSIS MultiUser.nsh with MULTIUSER_EXECUTIONLEVEL Highest +
+    // MULTIUSER_INSTALLMODE_DEFAULT_REGISTRY_VALUENAME "CurrentUser":
+    let target_is_all_users = will_elevate && !hkcu_has_current_user_flag;
+    let (manu_dir, uninst_dir, default_dir) = if target_is_all_users {
+        (hklm_manu_dir_norm, hklm_uninst_dir_norm, default_all_users_dir_norm)
+    } else {
+        (hkcu_manu_dir_norm, hkcu_uninst_dir_norm, default_current_user_dir_norm)
+    };
+
+    // Exact mirror of RestorePreviousInstallLocation: MANUPRODUCTKEY overrides default $INSTDIR.
+    let predicted_instdir = manu_dir
+        .filter(|s| !s.is_empty())
+        .or_else(|| default_dir.filter(|s| !s.is_empty()));
+    let registered_uninst = uninst_dir.filter(|s| !s.is_empty());
+
+    match (predicted_instdir, registered_uninst) {
+        (Some(pred), Some(uninst)) => pred == exe_dir_norm && uninst == exe_dir_norm,
+        _ => false,
+    }
+}
+
 impl DesktopUpdaterState {
     fn new(configured: bool, current_version: String) -> Self {
         let (bundle_kind, bundle_supports_in_app) = detect_desktop_bundle_kind();
         let probe = probe_running_desk2d_instances();
-        let host_blocks_in_app =
-            win_assoc::has_conflicting_wix_msi_install() || win_assoc::has_nsis_scope_mismatch();
         Self {
             capabilities: DesktopUpdaterCapabilities {
                 configured,
-                in_app_supported: configured && bundle_supports_in_app && !host_blocks_in_app,
+                // Store static build/bundle capability here; transient host state (active MSI mutex,
+                // WiX coexistence, NSIS MultiUser scope) is evaluated dynamically per check/install.
+                in_app_supported: configured && bundle_supports_in_app,
                 platform: std::env::consts::OS.to_string(),
                 arch: std::env::consts::ARCH.to_string(),
                 bundle_kind: bundle_kind.to_string(),
@@ -425,6 +479,13 @@ impl DesktopUpdaterState {
             #[cfg(desktop)]
             downloaded_bytes: Mutex::new(None),
         }
+    }
+
+    fn effective_in_app_supported(&self) -> bool {
+        self.capabilities.configured
+            && self.capabilities.in_app_supported
+            && !win_assoc::has_conflicting_wix_msi_install()
+            && !win_assoc::has_nsis_scope_mismatch()
     }
 }
 
@@ -464,7 +525,11 @@ mod win_assoc {
     const ERROR_ACCESS_DENIED: DWORD = 5;
     const ERROR_NO_MORE_ITEMS: LSTATUS = 259;
     const TOKEN_QUERY: DWORD = 0x0008;
+    const TOKEN_ELEVATION_TYPE_CLASS: DWORD = 18;
     const TOKEN_ELEVATION_CLASS: DWORD = 20;
+    const TOKEN_ELEVATION_TYPE_DEFAULT: DWORD = 1;
+    const TOKEN_ELEVATION_TYPE_FULL: DWORD = 2;
+    const TOKEN_ELEVATION_TYPE_LIMITED: DWORD = 3;
     const SYNCHRONIZE: DWORD = 0x0010_0000;
     const SHCNE_ASSOCCHANGED: i32 = 0x0800_0000;
     const SHCNF_IDLIST: u32 = 0x0000;
@@ -798,61 +863,105 @@ mod win_assoc {
         unsafe { GetLastError() == ERROR_ACCESS_DENIED }
     }
 
-    fn is_current_process_elevated() -> Option<bool> {
+    fn query_token_elevation_capability() -> super::WinTokenElevation {
+        use super::WinTokenElevation;
         let mut token: isize = 0;
         let ok_open = unsafe { OpenProcessToken(GetCurrentProcess(), TOKEN_QUERY, &mut token) };
         if ok_open == 0 || token == 0 {
-            return None;
+            return WinTokenElevation::Unknown;
         }
-        let mut elevation: DWORD = 0;
+        let mut elev_type: DWORD = 0;
         let mut ret_len: DWORD = 0;
-        let ok_info = unsafe {
+        let ok_type = unsafe {
             GetTokenInformation(
                 token,
-                TOKEN_ELEVATION_CLASS,
-                &mut elevation as *mut DWORD as *mut core::ffi::c_void,
+                TOKEN_ELEVATION_TYPE_CLASS,
+                &mut elev_type as *mut DWORD as *mut core::ffi::c_void,
                 std::mem::size_of::<DWORD>() as DWORD,
                 &mut ret_len,
             )
         };
+        if ok_type == 0 {
+            unsafe {
+                CloseHandle(token);
+            }
+            return WinTokenElevation::Unknown;
+        }
+        if elev_type == TOKEN_ELEVATION_TYPE_FULL || elev_type == TOKEN_ELEVATION_TYPE_LIMITED {
+            unsafe {
+                CloseHandle(token);
+            }
+            return WinTokenElevation::AdminCapable;
+        }
+        if elev_type == TOKEN_ELEVATION_TYPE_DEFAULT {
+            let mut elevation: DWORD = 0;
+            let mut ret_len2: DWORD = 0;
+            let ok_elev = unsafe {
+                GetTokenInformation(
+                    token,
+                    TOKEN_ELEVATION_CLASS,
+                    &mut elevation as *mut DWORD as *mut core::ffi::c_void,
+                    std::mem::size_of::<DWORD>() as DWORD,
+                    &mut ret_len2,
+                )
+            };
+            unsafe {
+                CloseHandle(token);
+            }
+            if ok_elev == 0 {
+                return WinTokenElevation::Unknown;
+            }
+            return if elevation != 0 {
+                WinTokenElevation::AdminCapable
+            } else {
+                WinTokenElevation::StandardUser
+            };
+        }
         unsafe {
             CloseHandle(token);
         }
-        if ok_info == 0 {
-            return None;
-        }
-        Some(elevation != 0)
+        WinTokenElevation::Unknown
     }
 
-    fn normalize_win_dir(raw: &str) -> String {
+    fn canonicalize_win_dir(raw: &str) -> String {
         let trimmed = raw
             .trim()
             .trim_matches('"')
-            .trim_start_matches("\\\\?\\")
             .trim_end_matches(['\\', '/']);
-        trimmed.to_ascii_lowercase()
+        if trimmed.is_empty() {
+            return String::new();
+        }
+        let resolved = std::fs::canonicalize(trimmed)
+            .ok()
+            .map(|p| p.to_string_lossy().into_owned())
+            .unwrap_or_else(|| trimmed.to_string());
+        resolved
+            .trim()
+            .trim_matches('"')
+            .trim_start_matches("\\\\?\\")
+            .trim_end_matches(['\\', '/'])
+            .to_lowercase()
     }
 
     /// Detects whether Tauri's passive NSIS MultiUser installer (`MULTIUSER_EXECUTIONLEVEL Highest`)
     /// would target a different install scope or directory than the currently running `desk2d.exe`
-    /// (e.g., a standard user running a per-machine `Program Files` install, or an elevated admin
-    /// running a per-user install without matching `CurrentUser` scope). When mismatched, in-app
-    /// updates are disabled so the user uses the full interactive installer instead of creating a
-    /// duplicate side-by-side Desk2D installation.
+    /// (e.g., a standard non-admin user running a per-machine `Program Files` install, or diverged
+    /// `MANUPRODUCTKEY` vs `Uninstall\Desk2D\InstallLocation`). Uses `TokenElevationType` so UAC
+    /// split-token administrators (`TokenElevationTypeLimited`) running a `Program Files` install
+    /// are accurately recognized as elevating to `AllUsers`.
     pub fn has_nsis_scope_mismatch() -> bool {
         const DESK2D_UNINST_KEY: &str = "Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\Desk2D";
+        const DESK2D_MANU_KEY: &str = "Software\\desk2d\\Desk2D";
+
         let exe_dir = match std::env::current_exe()
             .ok()
             .and_then(|p| p.parent().map(|d| d.to_string_lossy().into_owned()))
         {
-            Some(d) if !d.is_empty() => normalize_win_dir(&d),
+            Some(d) if !d.is_empty() => canonicalize_win_dir(&d),
             _ => return true,
         };
-        let is_elevated = match is_current_process_elevated() {
-            Some(v) => v,
-            None => return true, // fail closed if token elevation cannot be queried
-        };
 
+        let elevation = query_token_elevation_capability();
         let sam64 = KEY_READ | KEY_WOW64_64KEY;
         let hkcu_has_current_user_flag = reg_read_string_with_sam(
             HKEY_CURRENT_USER,
@@ -863,25 +972,45 @@ mod win_assoc {
         .map(|v| !v.trim().is_empty())
         .unwrap_or(false);
 
-        // Exact mirror of NSIS MultiUser.nsh with MULTIUSER_EXECUTIONLEVEL Highest +
-        // MULTIUSER_INSTALLMODE_DEFAULT_REGISTRY_VALUENAME "CurrentUser":
-        let target_is_all_users = is_elevated && !hkcu_has_current_user_flag;
-        let target_root = if target_is_all_users {
-            HKEY_LOCAL_MACHINE
-        } else {
-            HKEY_CURRENT_USER
-        };
-
-        let registered_loc = reg_read_string_with_sam(
-            target_root,
+        let hklm_manu = reg_read_string_with_sam(HKEY_LOCAL_MACHINE, DESK2D_MANU_KEY, None, sam64)
+            .map(|s| canonicalize_win_dir(&s));
+        let hklm_uninst = reg_read_string_with_sam(
+            HKEY_LOCAL_MACHINE,
             DESK2D_UNINST_KEY,
             Some("InstallLocation"),
             sam64,
         )
-        .map(|s| normalize_win_dir(&s))
-        .unwrap_or_default();
+        .map(|s| canonicalize_win_dir(&s));
+        let hkcu_manu = reg_read_string_with_sam(HKEY_CURRENT_USER, DESK2D_MANU_KEY, None, sam64)
+            .map(|s| canonicalize_win_dir(&s));
+        let hkcu_uninst = reg_read_string_with_sam(
+            HKEY_CURRENT_USER,
+            DESK2D_UNINST_KEY,
+            Some("InstallLocation"),
+            sam64,
+        )
+        .map(|s| canonicalize_win_dir(&s));
 
-        registered_loc.is_empty() || registered_loc != exe_dir
+        let default_all_users = std::env::var("ProgramFiles")
+            .ok()
+            .filter(|s| !s.trim().is_empty())
+            .map(|pf| canonicalize_win_dir(&format!("{}\\Desk2D", pf.trim_end_matches(['\\', '/']))));
+        let default_current_user = std::env::var("LOCALAPPDATA")
+            .ok()
+            .filter(|s| !s.trim().is_empty())
+            .map(|la| canonicalize_win_dir(&format!("{}\\Desk2D", la.trim_end_matches(['\\', '/']))));
+
+        !super::evaluate_nsis_scope_match(
+            elevation,
+            hkcu_has_current_user_flag,
+            &exe_dir,
+            hklm_manu.as_deref(),
+            hklm_uninst.as_deref(),
+            hkcu_manu.as_deref(),
+            hkcu_uninst.as_deref(),
+            default_all_users.as_deref(),
+            default_current_user.as_deref(),
+        )
     }
 
     /// Detects whether a Desk2D WiX/MSI installation is registered under HKLM Uninstall
@@ -1430,11 +1559,7 @@ fn open_external_url(url: String) -> bool {
 #[tauri::command]
 fn get_updater_capabilities(state: State<'_, DesktopUpdaterState>) -> DesktopUpdaterCapabilities {
     let mut caps = state.capabilities.clone();
-    if caps.in_app_supported
-        && (win_assoc::has_conflicting_wix_msi_install() || win_assoc::has_nsis_scope_mismatch())
-    {
-        caps.in_app_supported = false;
-    }
+    caps.in_app_supported = state.effective_in_app_supported();
     let probe = probe_running_desk2d_instances();
     caps.running_instance_count = probe.total_count;
     caps.same_session_instance_count = probe.same_session_count;
@@ -1464,7 +1589,7 @@ async fn check_desktop_update(
     state: State<'_, DesktopUpdaterState>,
 ) -> Result<DesktopUpdateCheckResult, String> {
     let probe = probe_running_desk2d_instances();
-    if !state.capabilities.configured || !state.capabilities.in_app_supported {
+    if !state.effective_in_app_supported() {
         return Ok(DesktopUpdateCheckResult {
             available: false,
             current_version: state.capabilities.current_version.clone(),
@@ -1570,7 +1695,7 @@ async fn download_desktop_update(
     state: State<'_, DesktopUpdaterState>,
     expected_version: Option<String>,
 ) -> Result<DesktopUpdateDownloadResult, String> {
-    if !state.capabilities.configured || !state.capabilities.in_app_supported {
+    if !state.effective_in_app_supported() {
         return Err("In-app updater is not enabled for this build.".to_string());
     }
 
@@ -2056,5 +2181,116 @@ mod tests {
             probe_failed: true,
         };
         assert_eq!(failed.blocks_in_app_install(), Some("INSTANCE_PROBE_FAILED"));
+    }
+
+    #[test]
+    fn nsis_scope_match_decision_table_covers_uac_and_diverged_registry() {
+        let pf = "c:\\program files\\desk2d";
+        let la = "c:\\users\\alice\\appdata\\local\\desk2d";
+        let custom = "d:\\cad\\desk2d";
+
+        // 1. Default Windows home/pro PC: UAC split-token admin running per-machine Program Files install -> MATCH
+        assert!(evaluate_nsis_scope_match(
+            WinTokenElevation::AdminCapable,
+            false,
+            pf,
+            Some(pf),
+            Some(pf),
+            None,
+            None,
+            Some(pf),
+            Some(la),
+        ));
+
+        // 2. UAC split-token admin running per-user install WITH HKCU CurrentUser flag -> MATCH
+        assert!(evaluate_nsis_scope_match(
+            WinTokenElevation::AdminCapable,
+            true,
+            la,
+            None,
+            None,
+            Some(la),
+            Some(la),
+            Some(pf),
+            Some(la),
+        ));
+
+        // 3. UAC split-token admin running per-user install WITHOUT HKCU CurrentUser flag -> MISMATCH (installer elevates to AllUsers)
+        assert!(!evaluate_nsis_scope_match(
+            WinTokenElevation::AdminCapable,
+            false,
+            la,
+            Some(pf),
+            Some(pf),
+            Some(la),
+            Some(la),
+            Some(pf),
+            Some(la),
+        ));
+
+        // 4. Standard non-admin user running per-machine Program Files install -> MISMATCH (installer targets CurrentUser)
+        assert!(!evaluate_nsis_scope_match(
+            WinTokenElevation::StandardUser,
+            false,
+            pf,
+            Some(pf),
+            Some(pf),
+            None,
+            None,
+            Some(pf),
+            Some(la),
+        ));
+
+        // 5. Standard non-admin user running per-user install -> MATCH
+        assert!(evaluate_nsis_scope_match(
+            WinTokenElevation::StandardUser,
+            true,
+            la,
+            None,
+            None,
+            Some(la),
+            Some(la),
+            Some(pf),
+            Some(la),
+        ));
+
+        // 6. Diverged MANUPRODUCTKEY vs Uninstall InstallLocation -> MISMATCH
+        assert!(!evaluate_nsis_scope_match(
+            WinTokenElevation::AdminCapable,
+            false,
+            pf,
+            Some(custom),
+            Some(pf),
+            None,
+            None,
+            Some(pf),
+            Some(la),
+        ));
+
+        // 7. Custom install folder where BOTH MANUPRODUCTKEY and InstallLocation match -> MATCH
+        assert!(evaluate_nsis_scope_match(
+            WinTokenElevation::AdminCapable,
+            false,
+            custom,
+            Some(custom),
+            Some(custom),
+            None,
+            None,
+            Some(pf),
+            Some(la),
+        ));
+
+        // 8. Unknown elevation query -> fail closed (MISMATCH)
+        assert!(!evaluate_nsis_scope_match(
+            WinTokenElevation::Unknown,
+            false,
+            pf,
+            Some(pf),
+            Some(pf),
+            None,
+            None,
+            Some(pf),
+            Some(la),
+        ));
     }
 }
