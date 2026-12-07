@@ -609,6 +609,12 @@ export async function exportDocumentToDwgModern(
 
   // Pure-TS fallback: modern targets get the R2000 (AC1015) writer (shared with WBLOCK); AC1004 only on request.
   const modern = requestedVersion !== 'AC1004';
+  const viewportCount = (doc.layouts ?? []).reduce((n, l) => n + (l.viewports?.length ?? 0), 0);
+  if (modern && viewportCount > 0) {
+    warnings.push(
+      `${viewportCount} layout viewport(s) are kept for reopening in Desk2D but are not native DWG viewports yet — other CAD programs show those layouts without them.`,
+    );
+  }
   if (modern) {
     warnings.push(
       `${requestedVersion === 'AC1015' ? '' : `Binary ${requestedVersion} DWG encoding requires a native write-enabled DWG encoder (e.g. GNU LibreDWG dxf2dwg); `}exported verified R2000 (AC1015) binary .dwg — dimensions, hatches and splines are written as plain geometry${options.includeCompanionDxf ? `; ${dxfVersion} companion .dxf keeps them editable (v4-only metadata such as section fills/worksheets is simplified in DXF)` : ''}.`,

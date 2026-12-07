@@ -121,12 +121,25 @@ function pickContaining(
   pickTol: number,
   filter: (e: CadEntity) => boolean,
 ): CadEntity | null {
+  // 1. The smallest object whose extents really contain the point (what the preview shows under the cursor).
+  let best: CadEntity | null = null;
+  let bestArea = Infinity;
+  for (const e of spaceEntities(doc)) {
+    if (!filter(e) || !isEntityVisible(e, doc)) continue;
+    const raw = entityBBox(e, doc);
+    if (!isBBoxValid(raw) || pt.x < raw.minX || pt.x > raw.maxX || pt.y < raw.minY || pt.y > raw.maxY) continue;
+    const area = (raw.maxX - raw.minX) * (raw.maxY - raw.minY);
+    if (area <= bestArea) {
+      best = e;
+      bestArea = area;
+    }
+  }
+  if (best) return best;
+  // 2. Only when nothing contains the point: a click just outside an edge (pick tolerance) still counts.
   if (doc.activeSpace === 'model') {
     const edgeHit = pickBestEntity(doc, pt, pickTol, (e) => filter(e) && isEntityVisible(e, doc));
     if (edgeHit) return edgeHit;
   }
-  let best: CadEntity | null = null;
-  let bestArea = Infinity;
   for (const e of spaceEntities(doc)) {
     if (!filter(e) || !isEntityVisible(e, doc)) continue;
     const raw = entityBBox(e, doc);
@@ -333,7 +346,7 @@ export function tryStartBlockXrefCommand(
       }
       if (doc.activeSpace !== 'model') {
         // Layout: click the block on the sheet; objects / whole drawing are saved from Model Space.
-        if (spaceEntities(doc).some((e) => e.type === 'insert')) {
+        if (spaceEntities(doc).some((e) => e.type === 'insert' && isEntityVisible(e, doc))) {
           const st = pickState('WBLOCK');
           return { nextState: st, logs: [`${st.prompt} For objects or the whole drawing, click the "Model" tab and run WBLOCK again.`] };
         }
@@ -361,7 +374,7 @@ export function tryStartBlockXrefCommand(
         return { nextState: st, logs: [st.prompt] };
       }
       // Only unnamed *U copies on screen: naming them comes first (saves a detour through the grips tab).
-      if (spaceEntities(doc).some((e) => e.type === 'insert' && e.blockName.startsWith('*'))) {
+      if (spaceEntities(doc).some((e) => e.type === 'insert' && e.blockName.startsWith('*') && Object.prototype.hasOwnProperty.call(doc.blocks, e.blockName))) {
         return { nextState: null, openDialog: 'bedit', dialogTab: 'anon', logs: ['DYNBLOCKEDITOR: The blocks here have no names yet — name them first, then run Add Grips again.'] };
       }
       return { nextState: null, openDialog: 'bedit', dialogTab: 'dynamic', logs: ['DYNBLOCKEDITOR: Opened Block Editor › Dynamic Grips.'] };

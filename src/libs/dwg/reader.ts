@@ -1794,7 +1794,8 @@ function extractDesk2dBlockMetaMap(libredwg: LibreDwg, dwgPtr: number): Map<stri
       const tio = ld.dwg_object_to_object_tio?.(obj);
       if (!tio) continue;
       const name = decodeDxfSymbolName(String(ld.dwg_dynapi_entity_data?.(tio, 'name') ?? '').trim());
-      if (!name || name.startsWith('*')) continue;
+      // User blocks, plus layout paper blocks (*Paper_Space…) that carry Desk2D layout viewports.
+      if (!name || (name.startsWith('*') && !/^\*PAPER_SPACE\d*$/i.test(name))) continue;
       const ref = ld.dwg_dynapi_entity_data?.(tio, 'block_entity');
       const blockObj = ref ? ld.dwg_ref_get_object?.(ref) : null;
       if (!blockObj || ld.dwg_object_get_fixedtype(blockObj) !== 4) continue; // DWG_TYPE_BLOCK = 4
@@ -1825,6 +1826,13 @@ function extractDesk2dBlockMetaMap(libredwg: LibreDwg, dwgPtr: number): Map<stri
 
 function applyDesk2dBlockMetadata(doc: CadDocument, metaMap: Map<string, Record<string, unknown>>): void {
   if (metaMap.size === 0) return;
+  // Layout viewports written by writeDwgR2000 (no native VIEWPORT entities yet): restore by layout name.
+  for (const meta of metaMap.values()) {
+    if (typeof meta.layoutName !== 'string' || !Array.isArray(meta.layoutViewports)) continue;
+    const want = meta.layoutName.toUpperCase();
+    const layout = doc.layouts?.find((l) => l.name.toUpperCase() === want);
+    if (layout && !(layout.viewports?.length)) layout.viewports = meta.layoutViewports as PaperViewport[];
+  }
   for (const [key, block] of Object.entries(doc.blocks)) {
     const meta = metaMap.get(key.toUpperCase());
     if (!meta) continue;

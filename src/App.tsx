@@ -3030,9 +3030,9 @@ export const App: React.FC = () => {
           ? ` — ${simplifiedCount > 0 ? `${simplifiedCount} written as plain geometry (${Object.entries(simplified).map(([t, n]) => `${n} ${t}`).join(', ')})` : ''}${simplifiedCount > 0 && skipped > 0 ? ', ' : ''}${skipped > 0 ? `${skipped} skipped` : ''}`
           : '';
       const layoutNote = request.source === 'drawing' && (wdoc.layouts?.length ?? 0) > 0 ? `, ${wdoc.layouts.length} layout(s)` : '';
-      // Layout viewports (MVIEW) are not written yet — say so instead of dropping them silently.
+      // Layout viewports (MVIEW) travel as Desk2D data (restored on reopen) — say other programs won't show them.
       const vpCount = request.source === 'drawing' ? (wdoc.layouts ?? []).reduce((n, l) => n + (l.viewports?.length ?? 0), 0) : 0;
-      const vpNote = vpCount > 0 ? `; ${vpCount} layout viewport(s) not included — recreate them with MVIEW` : '';
+      const vpNote = vpCount > 0 ? `; ${vpCount} layout viewport(s) kept for Desk2D only — other CAD programs show those layouts without them` : '';
       const msg = `Saved "${fileBase}.dwg" (${wdoc.entities.length} objects${fieldNote}${gripNote}${layoutNote}, DWG R2000 format${lossNote}${vpNote}) to your Downloads folder.`;
       setFileNotice(msg);
       appendLogs([`WBLOCK: ${msg}`]);
@@ -3376,7 +3376,7 @@ export const App: React.FC = () => {
         appendLogs([`XREF error: ${(err as Error).message}`]);
       }
     },
-    [doc, commitDocChange, appendLogs],
+    [commitDocChange, appendLogs],
   );
 
   // Cross-drawing Clipboard operations (preserves referenced blocks, layers, associative links & staggered offset!)
@@ -3965,7 +3965,7 @@ export const App: React.FC = () => {
         'COMPARE', 'DWGCOMPARE', 'DATAEXTRACTION', 'DX', ...(ENABLE_AI ? ['AICHAT'] : []),
         // Block fields only change block definitions / attribute values (title blocks usually sit on a layout).
         'ATTDEF', 'ATTEDIT', 'ATTSYNC',
-        // WBLOCK only reads: on a layout it saves the selected (title) block, otherwise it explains what to do.
+        // WBLOCK only reads: on a layout it saves the selected (title) block, or lets you click one on the sheet.
         'WBLOCK',
       ].includes(resolved);
       recordDiagnosticCommand(resolved);
@@ -6428,7 +6428,8 @@ export const App: React.FC = () => {
         onRunCommand={runCommandByName}
         onSwitchSpace={(space) => {
           clearAllCommands();
-          if (space !== 'model') setSelectedIds(new Set());
+          // A selection belongs to one space (a layout title block is not in Model Space and vice versa).
+          if (space !== doc.activeSpace) setSelectedIds(new Set());
           commitDocChange((d) => ({ ...d, activeSpace: space }), false);
         }}
         onOpenUnits={() => openModal('units')}

@@ -536,6 +536,22 @@ describe('Desk2D v4.1 / v5.0 Competitor-Gap Suite (GAP-01 – GAP-15)', () => {
     expect(fallbackRes.companionDxfVersion).toBe('AC1032');
     expect(fallbackRes.warnings.length).toBeGreaterThan(0);
 
+    // Layout viewports (MVIEW): kept as Desk2D data in the R2000 file (restored on reopen), with a specific warning.
+    const withVp = {
+      ...doc,
+      layouts: doc.layouts.map((l, i) =>
+        i === 0 ? { ...l, viewports: [{ id: 'vp1', x: 20, y: 20, width: 200, height: 150, camera: doc.camera, scale: 0, locked: false, frozenLayers: [] }] } : l,
+      ),
+    };
+    const vpRes = await exportDocumentToDwgModern(withVp, { version: 'AC1032' });
+    expect(vpRes.actualVersion).toBe('AC1015');
+    expect(vpRes.encoderBackend).toBe('pure-ts-ac1015');
+    expect(vpRes.warnings.join(' ')).toMatch(/1 layout viewport\(s\) are kept for reopening in Desk2D/);
+    const vpBack = await parseDwg(vpRes.bytes, 'vp.dwg');
+    expect(vpBack.doc.layouts.find((l) => l.name === withVp.layouts[0].name)?.viewports).toEqual([
+      expect.objectContaining({ id: 'vp1', x: 20, y: 20, width: 200, height: 150 }),
+    ]);
+
     // With native encoder bridge: requires REAL GNU LibreDWG WASM readback + geometry/extents verification (using real public corpus DWGs!)
     const fsModName = 'node:fs';
     const fsMod = (await import(/* @vite-ignore */ fsModName)) as { readFileSync: (p: string) => Uint8Array };

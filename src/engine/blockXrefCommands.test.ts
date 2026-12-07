@@ -190,6 +190,16 @@ describe('advanced_blocks_xref — attributes without extra clicks', () => {
     expect(picked.wblockRequest).toEqual(expect.objectContaining({ source: 'block', blockName: 'SKRIVEBORD' }));
   });
 
+  it('a click inside a big title block picks it, not a smaller block just outside the click (same rule as the preview)', () => {
+    const { doc } = makeOffice();
+    // STAMP (small) sits 2 units right of the click; the click is inside table t1 (big).
+    doc.blocks.STAMP = { name: 'STAMP', basePoint: { x: 0, y: 0 }, entities: [{ ...makeBaseProps(doc), id: 'st-l', type: 'line', p1: { x: 0, y: 0 }, p2: { x: 100, y: 100 } }] };
+    const stamp = { ...(doc.entities[0] as InsertEntity), id: 'stamp', blockName: 'STAMP', position: { x: 1002, y: 300 }, attributes: {} };
+    const d2 = { ...doc, entities: [...doc.entities, stamp] };
+    const res = handleCommandPoint(startCommand('ATTEDIT', d2, new Set()).nextState!, { x: 1000, y: 350 }, d2, 5);
+    expect([...(res.selection ?? [])]).toEqual(['t1']);
+  });
+
   it('the paper sheet mapping round-trips a click to paper millimetres', () => {
     const { doc } = makeOffice();
     const layout = doc.layouts[0];

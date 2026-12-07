@@ -997,6 +997,13 @@ class R2000Builder {
       out.layout = lyt.handle;
       this.layouts.push(lyt);
       this.paperSizeByLayout.set(lyt.handle, this.paperSizeOf(src));
+      // MVIEW viewports are not written as native VIEWPORT entities yet: keep them as DESK2D XDATA on the
+      // layout's paper block so Desk2D restores them on reopen (other programs show the sheet without them).
+      if (src?.viewports?.length) {
+        const chunks = jsonEedChunks({ v: 1, layoutName: lyt.name, layoutViewports: src.viewports });
+        if (chunks) out.eed.push(eedStrings(this.H_APPID_DESK2D, chunks));
+        else for (const vp of src.viewports) this.noteSkipped({ type: 'viewport', id: vp.id } as unknown as CadEntity);
+      }
     }
 
     const used = this.usedBlockNames;
