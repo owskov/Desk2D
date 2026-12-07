@@ -1516,6 +1516,44 @@ describe('Symbol library & smart domain tools', () => {
     expect(small.nextState?.name).toBe('ZOOM');
   });
 
+  it('round 9 (Opus): corner fixtures as closed polylines tag the room; a tile grid stays fast', () => {
+    const rect = (doc: CadDocument, x0: number, y0: number, x1: number, y1: number) => {
+      const o = { ...makeBaseProps(doc), id: createId(), type: 'polyline', closed: true, vertices: [{ x: x0, y: y0 }, { x: x1, y: y0 }, { x: x1, y: y1 }, { x: x0, y: y1 }] } as CadEntity;
+      doc.entities.push(o);
+      return o;
+    };
+    const tag = (doc: CadDocument, id: string) => handleCommandInput(startCommand('ROOMTAG', doc, new Set([id])).nextState!, 'Rum', doc, null, 2);
+    const cases: Array<[string, [number, number], Array<[number, number, number, number]>]> = [
+      ['bath + corner shower', [2500, 2000], [[1600, 1100, 2500, 2000]]],
+      ['corner cupboard', [5000, 4000], [[4400, 3400, 5000, 4000]]],
+      ['corner counter', [4000, 3000], [[0, 2400, 2400, 3000], [0, 0, 600, 2400]]],
+      ['full-length counter', [4000, 3000], [[0, 2400, 4000, 3000]]],
+      ['counter on one wall', [3500, 3500], [[0, 0, 2000, 600]]],
+      ['bed against a wall', [4000, 3500], [[1200, 1500, 2800, 3500]]],
+    ];
+    for (const [label, [w, h], fixtures] of cases) {
+      const d = createBlankDocument(label, 'mm');
+      const o = rect(d, 0, 0, w, h);
+      for (const [x0, y0, x1, y1] of fixtures) rect(d, x0, y0, x1, y1);
+      expect(tag(d, o.id).docPatch, label).toBeDefined();
+    }
+    // a 100 x 100 tile grid drawn as plain lines inside a 10 x 10 m room
+    const g = createBlankDocument('Tiles', 'mm');
+    const og = rect(g, 0, 0, 10000, 10000);
+    for (let i = 1; i < 100; i++) {
+      lineAt(g, i * 100, 0, i * 100, 10000);
+      lineAt(g, 0, i * 100, 10000, i * 100);
+    }
+    const t0 = performance.now();
+    tag(g, og.id);
+    expect(performance.now() - t0).toBeLessThan(3000);
+    // a dangling line touching the outline once is no partition (the outline's own edges count once)
+    const s = createBlankDocument('Stub', 'mm');
+    const os = rect(s, 0, 0, 6000, 4000);
+    lineAt(s, 3000, 0, 3000, 2000);
+    expect(tag(s, os.id).docPatch).toBeDefined();
+  });
+
   it('MLINE: a door moved off its wall leg reports that its opening was closed', () => {
     const { doc, wall } = mmWallDoc();
     const door = addInsert(doc, 'DOOR-SINGLE-90', 2000, 0, 10);

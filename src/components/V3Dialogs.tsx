@@ -63,7 +63,6 @@ import {
 } from '@parametric/index';
 import { evaluateFieldText, HostHistoryState, refreshDocumentFields, runAutoLisp, runCadScript, UndoControlMode } from '@scripting/index';
 import { WireReportDialog } from './WireReportDialog';
-import { SymbolLibraryBrowser } from './V4Dialogs';
 import { SheetsDialog } from './SheetsDialog';
 import { PlotStyleHelpRow } from './ColorHexInput';
 import type { StandardPartKind } from '@niche/index';

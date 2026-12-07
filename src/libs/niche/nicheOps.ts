@@ -1148,7 +1148,8 @@ export function findRoomSeedInOutline(doc: CadDocument, outline: readonly Point2
     let onEdge = false;
     for (let i = 0; i < outline.length && !onEdge; i++) {
       const a = outline[i], c = outline[(i + 1) % outline.length];
-      if (Math.max(a.x, c.x) >= cb.minX - ctol && Math.min(a.x, c.x) <= cb.maxX + ctol && Math.max(a.y, c.y) >= cb.minY - ctol && Math.min(a.y, c.y) <= cb.maxY + ctol) onEdge = true;
+      // the edge itself passes through (or touches) the column box — not just its bounding box (sloped walls)
+      if (segmentTouchesBox(a, c, cb.minX - ctol, cb.minY - ctol, cb.maxX + ctol, cb.maxY + ctol)) onEdge = true;
     }
     if (!onEdge || inCount === 0) continue;
     columns += (cb.maxX - cb.minX) * (cb.maxY - cb.minY);
@@ -1248,9 +1249,8 @@ function roomsInsideOutline(doc: CadDocument, roomDocIn: CadDocument, poly: read
   const P = poly as Point2D[];
   // the selected outline as plain edges: tracing then finds the regions inside it, not the outline itself
   const self = outlineId ? roomDocIn.entities.find((e) => e.id === outlineId) : undefined;
-  const roomDoc = self
-    ? { ...roomDocIn, entities: roomDocIn.entities.flatMap((e) => (e === self ? explodeEntity(e, roomDocIn) ?? [e] : [e])) }
-    : roomDocIn;
+  const selfParts = new Set<CadEntity>(self ? (explodeEntity(self, roomDocIn) ?? [self]) : []);
+  const roomDoc = self ? { ...roomDocIn, entities: roomDocIn.entities.flatMap((e) => (e === self ? [...selfParts] : [e])) } : roomDocIn;
   const outlineArea = polygonArea(P);
   if (!(outlineArea > 1e-12)) return { count: 0, rooms: [] };
   const bb = bboxFromPoints(P);
@@ -1275,14 +1275,18 @@ function roomsInsideOutline(doc: CadDocument, roomDocIn: CadDocument, poly: read
   // a coarse grid (curved walls); rooms are found beside the lines that can bound one (below)
   const N = 4;
   for (let iy = 1; iy < N; iy++) for (let ix = 1; ix < N; ix++) samples.push(pt(bb.minX + ((bb.maxX - bb.minX) * ix) / N, bb.minY + ((bb.maxY - bb.minY) * iy) / N));
+  // Side samples sit half a wall thickness off the line: anything narrower is thin (never a room), so a
+  // sample with another line closer than that is skipped (tile/parquet grids are not traced one by one)
+  const sideOff = wallMax / 2 + eps;
   const besideSeg = (a: Point2D, c: Point2D, off: number): void => {
     const len = Math.hypot(c.x - a.x, c.y - a.y);
     if (!(len > 0)) return;
     const nx = -(c.y - a.y) / len, ny = (c.x - a.x) / len;
     const m = pt((a.x + c.x) / 2, (a.y + c.y) / 2);
     if (m.x < bb.minX || m.x > bb.maxX || m.y < bb.minY || m.y > bb.maxY) return;
-    samples.push(pt(m.x + nx * off, m.y + ny * off), pt(m.x - nx * off, m.y - ny * off));
+    sideSamples.push(pt(m.x + nx * off, m.y + ny * off), pt(m.x - nx * off, m.y - ny * off));
   };
+  const sideSamples: Point2D[] = [];
   // straight pieces of linework: only those touching or crossing two or more others (or the outline) can bound
   // a room — free hatching/detail lines never do, and are not traced (dense drawings stay fast)
   // (`s`: sampled here; the outline, MLINE wall faces and closed polylines only count as contacts)
@@ -1290,7 +1294,7 @@ function roomsInsideOutline(doc: CadDocument, roomDocIn: CadDocument, poly: read
   const nOutline = P.length;
   for (let i = 0; i < P.length; i++) segs.push({ a: P[i], c: P[(i + 1) % P.length], s: false });
   for (const e of roomDoc.entities) {
-    if (e === self) continue;
+    if (e === self || selfParts.has(e)) continue; // the outline's own edges are already in (once)
     if (e.type === 'line') segs.push({ a: e.p1, c: e.p2, s: true });
     else if (e.type === 'polyline') {
       const n = e.closed ? e.vertices.length : e.vertices.length - 1;
@@ -1334,9 +1338,16 @@ function roomsInsideOutline(doc: CadDocument, roomDocIn: CadDocument, poly: read
       }
     }
   }
-  for (let i = nOutline; i < segs.length; i++) if (segs[i].s && touches[i] >= 2) besideSeg(segs[i].a, segs[i].c, eps);
+  for (let i = nOutline; i < segs.length; i++) if (segs[i].s && touches[i] >= 2) besideSeg(segs[i].a, segs[i].c, sideOff);
   for (const e of roomDoc.entities) {
-    if (e === self || e.type === 'line' || (e.type === 'polyline' && !e.closed)) continue;
+    if (e === self || selfParts.has(e) || e.type === 'line' || (e.type === 'polyline' && !e.closed)) continue;
+    if (e.type === 'arc' || e.type === 'circle') {
+      // curved walls: sample both sides at the middle of the curve
+      const r = e.radius;
+      const mid = e.type === 'arc' ? (e.startAngle + (((e.endAngle - e.startAngle) % (2 * Math.PI)) + 2 * Math.PI) % (2 * Math.PI) / 2) : 0;
+      for (const rr of [r - sideOff, r + sideOff]) if (rr > 0) samples.push(pt(e.center.x + rr * Math.cos(mid), e.center.y + rr * Math.sin(mid)));
+      continue;
+    }
     if (e.type === 'polyline' || e.type === 'mline') {
       const vs = e.type === 'mline' ? e.points : e.vertices;
       if (e.type === 'polyline' && e.closed && vs.length >= 3) {
@@ -1355,14 +1366,32 @@ function roomsInsideOutline(doc: CadDocument, roomDocIn: CadDocument, poly: read
             if (Math.hypot(a.x + t * dx - v.x, a.y + t * dy - v.y) <= tol) edgesTouched.add(i);
           }
         }
-        // fixture-sized: under 10 % of the outline and at most 1.2 m deep
-        if (pa < outlineArea * 0.1 && Math.min(ob.maxX - ob.minX, ob.maxY - ob.minY) <= 1200 / mmPerUnit(doc.settings.units) && edgesTouched.size <= 1) {
+        // fixture-sized (counter, cupboard, shower, bath, bed): at most 1.6 m deep and under a quarter of the
+        // outline, in a corner or against one wall — never a wider strip from wall to opposite wall
+        let opposite = false;
+        const touched = [...edgesTouched];
+        for (let x = 0; x < touched.length && !opposite; x++) {
+          for (let y = x + 1; y < touched.length; y++) {
+            const i = touched[x], j = touched[y];
+            if ((i + 1) % P.length === j || (j + 1) % P.length === i) continue; // adjacent: a corner
+            const ux = P[(i + 1) % P.length].x - P[i].x, uy = P[(i + 1) % P.length].y - P[i].y;
+            const vx = P[(j + 1) % P.length].x - P[j].x, vy = P[(j + 1) % P.length].y - P[j].y;
+            if (Math.abs(ux * vy - uy * vx) <= 0.1 * Math.hypot(ux, uy) * Math.hypot(vx, vy)) {
+              opposite = true;
+              break;
+            }
+          }
+        }
+        // (a counter run from wall to opposite wall, up to 750 mm deep, is still a fixture)
+        const depth = Math.min(ob.maxX - ob.minX, ob.maxY - ob.minY);
+        const perMm = 1 / mmPerUnit(doc.settings.units);
+        if (pa < outlineArea * 0.25 && depth <= 1600 * perMm && (!opposite || depth <= 750 * perMm)) {
           objects.push({ area: pa, ...ob });
           // a free-standing object never splits the room: only its outside matters
           if (edgesTouched.size === 0) continue;
         }
       }
-      const off = e.type === 'mline' ? e.width / 2 + eps : eps;
+      const off = e.type === 'mline' ? e.width / 2 + sideOff : sideOff;
       const segs = e.closed ? vs.length : vs.length - 1;
       for (let i = 0; i < segs; i++) besideSeg(vs[i], vs[(i + 1) % vs.length], off);
     }
@@ -1370,6 +1399,38 @@ function roomsInsideOutline(doc: CadDocument, roomDocIn: CadDocument, poly: read
   // structural columns: their inside (or the triangles of their X lines) is never a room
   const columnBoxes: Array<{ minX: number; minY: number; maxX: number; maxY: number }> = [];
   for (const e of doc.entities) if (e.type === 'insert' && roomBoundaryInsert(doc, e) === 'structure') columnBoxes.push(entityBBox(e, doc));
+  {
+    // uniform grid over all segments: a side sample with a line within half a wall thickness is dropped
+    const r = wallMax / 2;
+    const cell = Math.max(r * 4, size / 256);
+    const gridMap = new Map<string, number[]>();
+    const key = (ix: number, iy: number) => `${ix},${iy}`;
+    segs.forEach((s, i) => {
+      const x0 = Math.floor(Math.min(s.a.x, s.c.x) / cell), x1 = Math.floor(Math.max(s.a.x, s.c.x) / cell);
+      const y0 = Math.floor(Math.min(s.a.y, s.c.y) / cell), y1 = Math.floor(Math.max(s.a.y, s.c.y) / cell);
+      if ((x1 - x0 + 1) * (y1 - y0 + 1) > 4096) return; // very long lines: never near enough to matter here
+      for (let ix = x0; ix <= x1; ix++) for (let iy = y0; iy <= y1; iy++) {
+        const k = key(ix, iy);
+        const list = gridMap.get(k);
+        if (list) list.push(i);
+        else gridMap.set(k, [i]);
+      }
+    });
+    const near = (q: Point2D): boolean => {
+      const cx = Math.floor(q.x / cell), cy = Math.floor(q.y / cell);
+      for (let ix = cx - 1; ix <= cx + 1; ix++) for (let iy = cy - 1; iy <= cy + 1; iy++) {
+        for (const i of gridMap.get(key(ix, iy)) ?? []) {
+          const s = segs[i];
+          const dx = s.c.x - s.a.x, dy = s.c.y - s.a.y;
+          const l2 = dx * dx + dy * dy;
+          const t = l2 > 0 ? Math.max(0, Math.min(1, ((q.x - s.a.x) * dx + (q.y - s.a.y) * dy) / l2)) : 0;
+          if (Math.hypot(s.a.x + t * dx - q.x, s.a.y + t * dy - q.y) < r) return true;
+        }
+      }
+      return false;
+    };
+    for (const q of sideSamples) if (pointInPolygon(q, P) && !near(q)) samples.push(q);
+  }
   const inRegion = (q: Point2D, loops: readonly Point2D[][]): boolean =>
     pointInPolygon(q, loops[0] as Point2D[]) && !loops.slice(1).some((h) => pointInPolygon(q, h as Point2D[]));
   const seen: Point2D[][][] = [];
@@ -1397,6 +1458,27 @@ function roomsInsideOutline(doc: CadDocument, roomDocIn: CadDocument, poly: read
     found.push({ loops, inner: label.point });
   }
   return { count: found.length, rooms: found.map((r) => r.loops[0]) };
+}
+
+/** Segment a→c passes through or touches the box (Liang–Barsky). */
+function segmentTouchesBox(a: Point2D, c: Point2D, x0: number, y0: number, x1: number, y1: number): boolean {
+  let t0 = 0, t1 = 1;
+  const dx = c.x - a.x, dy = c.y - a.y;
+  for (const [p, q] of [[-dx, a.x - x0], [dx, x1 - a.x], [-dy, a.y - y0], [dy, y1 - a.y]] as const) {
+    if (p === 0) {
+      if (q < 0) return false;
+    } else {
+      const r = q / p;
+      if (p < 0) {
+        if (r > t1) return false;
+        if (r > t0) t0 = r;
+      } else {
+        if (r < t0) return false;
+        if (r < t1) t1 = r;
+      }
+    }
+  }
+  return t0 <= t1;
 }
 
 /** Only the entities near the box (room tracing inside an outline never needs the rest of the drawing). */
