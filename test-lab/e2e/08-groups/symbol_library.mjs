@@ -600,6 +600,13 @@ export default {
         await esc();
         doc = await getActiveDoc(page);
         assert((await activeName()) === null && doc.entities.length === nBefore, 'Esc mid-wire left an orphan or kept the tool');
+        await annotateTool(/^Connect Wire$/i);
+        await clickWorld(h7end.x, h7end.y);
+        await submitCli(page, 'WIREREPORT');
+        await page.getByTestId('wire-report-table').waitFor({ state: 'visible', timeout: 3000 });
+        assert((await getActiveDoc(page)).entities.length === nBefore && !/Invalid input/i.test(await lastLogs(3)), 'WIREREPORT did not cleanly interrupt wire picking');
+        await page.keyboard.press('Escape');
+        await page.waitForFunction(() => !document.querySelector('.modal-card'));
         let nets = doc.wireNets || [];
         assert(nets.length === 7, `Expected 7 wires, got ${nets.length}`);
         assert(JSON.stringify(nets.map((n) => n.wireNumber)) === JSON.stringify(['W001', 'W002', 'W003', 'W004', 'W005', 'W006', 'W007']), `Numbers: ${nets.map((n) => n.wireNumber)}`);

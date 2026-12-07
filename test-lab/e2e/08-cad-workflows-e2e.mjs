@@ -271,6 +271,10 @@ export async function runCadWorkflowsSuite({
   releaseCandidate = false,
   only = process.env.SUITE08_ONLY || null,
 } = {}) {
+  const groups = await loadGroupSections();
+  if (only && only !== 'core') {
+    assert(only === 'groups' ? groups.length > 0 : groups.some((group) => group.id === only), `No Suite 08 group matches --only ${only}`);
+  }
   const verifiedBuild = verifyBuildManifestArtifacts(['v1-test'], {
     requireLiveWorktreeMatch: releaseCandidate,
   });
@@ -1697,7 +1701,7 @@ export async function runCadWorkflowsSuite({
       waitRaf,
       inspectOpenModalForDeadEnd,
     };
-    for (const group of await loadGroupSections()) {
+    for (const group of groups) {
       await runner.test(`8.G[${group.id}] ${group.title}`, () => group.run(groupCtx));
     }
   } finally {
