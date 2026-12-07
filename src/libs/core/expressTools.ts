@@ -7,8 +7,12 @@ import type { ArcTextEntity, CadDocument, CadEntity, InsertEntity, MTextEntity, 
 const font: Record<string,string> = {
  A:'06 30 66/15 55',B:'06 00 40 51 52 43 03/43 54 55 46 06',C:'60 10 01 05 16 66',D:'06 00 40 61 65 46 06',E:'60 00 06 66/03 43',F:'06 00 60/03 43',G:'60 10 01 05 16 66 63 43',H:'00 06/60 66/03 63',I:'00 60/30 36/06 66',J:'60 66 16 05',K:'00 06/60 03 66',L:'00 06 66',M:'06 00 33 60 66',N:'06 00 66 60',O:'10 50 61 65 56 16 05 01 10',P:'06 00 50 61 62 53 03',Q:'10 50 61 65 56 16 05 01 10/44 66',R:'06 00 50 61 62 53 03/33 66',S:'60 10 01 02 13 53 64 65 56 06',T:'00 60/30 36',U:'00 05 16 56 65 60',V:'00 36 60',W:'00 16 33 56 60',X:'00 66/60 06',Y:'00 33 60/33 36',Z:'00 60 06 66',
  '0':'10 50 61 65 56 16 05 01 10/05 61','1':'20 30 36/16 56','2':'00 50 61 62 06 66','3':'00 50 61 52 33/52 63 65 56 06','4':'50 03 63/50 56','5':'60 00 03 53 64 65 56 06','6':'60 10 01 05 16 56 65 64 53 03','7':'00 60 26','8':'10 50 61 52 13 01 10/13 04 05 16 56 65 64 53 13','9':'63 13 02 01 10 50 61 65 56 06',
- '+':'13 53/30 36','-':'13 53','*':'00 66/60 06/03 63','/':'06 60','.':'35 36','=':'12 52/14 54',',':'35 26',':':'31 32/35 36',';':'31 32/35 26','(':'40 21 25 46',')':'20 41 45 26','[':'40 20 26 46',']':'20 40 46 26','<':'50 13 56','>':'10 53 16','Ø':'10 50 61 65 56 16 05 01 10/06 60','°':'20 40 41 21 20','±':'12 52/30 34/06 66','%':'00 66/10 20 21 11 10/45 55 56 46 45','_':'06 66','!':'30 34/36 36','?':'00 50 61 62 33 34/36 36','&':'66 11 10 20 31 35 26 16 05 04 60','#':'20 16/50 46/02 62/04 64'
+ '+':'13 53/30 36','-':'13 53','*':'00 66/60 06/03 63','/':'06 60','.':'35 36','=':'12 52/14 54',',':'35 26',':':'31 32/35 36',';':'31 32/35 26','(':'40 21 25 46',')':'20 41 45 26','[':'40 20 26 46',']':'20 40 46 26','<':'50 13 56','>':'10 53 16','Ø':'10 50 61 65 56 16 05 01 10/06 60','°':'20 40 41 21 20','±':'12 52/30 34/06 66','%':'00 66/10 20 21 11 10/45 55 56 46 45','_':'06 66','!':'30 34/36 36','?':'00 50 61 62 33 34/36 36','&':'66 11 10 20 31 35 26 16 05 04 60','#':'20 16/50 46/02 62/04 64',
+ // Nordic / German / French letters for engraving Danish text (TXTEXP).
+ 'Æ':'06 30 60/30 36 66/33 53/14 34','Å':'06 32 66/15 55/20 40 41 21 20','Ä':'06 32 66/15 55/10 11/50 51','Ö':'12 52 63 65 56 16 05 03 12/10 11/50 51','Ü':'02 05 16 56 65 62/10 11/50 51','É':'62 02 06 66/04 44/30 41',"'":'30 32','"':'20 22/40 42','@':'53 33 34 54 51 10 01 05 16 56'
 };
+/** Characters of `text` that have no single-stroke glyph and would be drawn as a crossed box by TXTEXP. */
+export function missingStrokeGlyphs(text: string): string[] { return [...new Set([...text].filter((ch) => !/\s/.test(ch) && font[ch.toUpperCase()] === undefined))]; }
 export function explodeTextToPolylines(entity: TextEntity | MTextEntity): PolylineEntity[] {
  const out:PolylineEntity[]=[], lines=entity.text.split('\n'), h=entity.height, advance=h*0.8, rot=entity.rotation, cs=Math.cos(rot), sn=Math.sin(rot);
  lines.forEach((line,row)=>{ const shift=entity.type==='text'?(entity.align==='center'?-line.length*advance/2:entity.align==='right'?-line.length*advance:0):0;
@@ -37,6 +41,8 @@ export function flattenDocument2D(doc: CadDocument): CadDocument {
     }
   };
   for (const e of clone.entities) sanitize(e);
+  // Block definitions are part of the drawing too: an insert of a block with Z would otherwise stay 3D.
+  for (const b of Object.values(clone.blocks ?? {})) sanitize(b.entities);
   return clone;
 }
 export function copyNestedBlockEntity(parent: InsertEntity | XrefEntity, childId: string, doc: CadDocument): CadEntity | null { const block=parent.type==='insert'?doc.blocks[parent.blockName]:undefined, children=parent.type==='insert'?block?.entities:parent.entities, child=children?.find(e=>e.id===childId); if(!child) return null; const m=matBlockTransform(parent.position,parent.rotation,parent.scaleX,parent.scaleY,block?.basePoint ?? {x:0,y:0}); return {...transformEntityByMatrix(child,m),id:createId()}; }

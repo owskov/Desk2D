@@ -13,7 +13,7 @@ import { exportMultiDocumentPdf, PdfExportOptions, summarizePdfExportSimplificat
 import { exportDocumentToPdf } from './pdfExporter';
 import { deserializeProject, serializeProject } from './projectIO';
 import { exportDocumentToSvg } from './svgExporter';
-import { serializeTemplate } from './templateIO';
+import { serializeTemplateDwt } from './templateIO';
 import { createZipArchive } from './zipPackager';
 
 export type SaveAsFormat = DefaultDrawingFormat | 'svg' | 'dwt';
@@ -130,14 +130,14 @@ export function serializeDrawingForFormat(
     };
   }
   if (format === 'dwt') {
+    // A real .dwt is a binary DWG template (shared DWG writer), so other CAD programs can open it.
     const templateDoc = baseName !== doc.name ? { ...doc, name: baseName } : doc;
-    const json = serializeTemplate(templateDoc, baseName);
     return {
       fileName: `${baseName}.dwt`,
-      bytes: textEncoder.encode(json),
-      mimeType: 'application/json',
+      bytes: serializeTemplateDwt(templateDoc),
+      mimeType: 'application/octet-stream',
       format: 'dwt',
-      notices: [],
+      notices: summarizeDwgExportSimplifications(templateDoc),
     };
   }
   const f2dDoc = baseName !== doc.name ? { ...doc, name: baseName } : doc;

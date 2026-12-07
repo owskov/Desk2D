@@ -66,7 +66,7 @@ export interface TestStateSummary {
   entityCountsByType: Record<string, number>;
   entityCountsByLayer: Record<string, number>;
   selectionIds: string[];
-  activeCommand: { name: string; step: number; prompt: string } | null;
+  activeCommand: { name: string; step: number; prompt: string; mode?: string } | null;
   openModal: string | null;
   dirty: boolean;
   undoDepth: number;
