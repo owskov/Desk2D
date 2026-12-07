@@ -301,7 +301,7 @@ function tagSelectedOutlines(doc: CadDocument, outlineIds: readonly string[], na
     probe = res.doc;
   }
   const notes =
-    (crossed > 0 ? ` ${plural(crossed, 'outline', 'outlines')} skipped (it holds more than one room — a wall line runs through it) — click inside the room you mean.` : '') +
+    (crossed > 0 ? ` ${plural(crossed, 'outline', 'outlines')} skipped (it encloses more than one area — a partition, closet or furniture drawn as lines) — click inside the room you mean.` : '') +
     (already > 0 ? ` ${plural(already, 'room was', 'rooms were')} already tagged (Undo or erase the tag to re-tag).` : '') +
     (asDrawn > 0 ? ' Outline not on the inner wall faces: its own (gross) area was used — click inside the room for the net area.' : '');
   if (tagged.length === 0) {
@@ -363,7 +363,7 @@ function pickPin(
 /** Noun-first pair: until its first wire is drawn, only pins of the two selected symbols can be picked. */
 function pairOnly(state: ActiveCommandState): readonly string[] | null {
   if (state.step === 0 && state.mode === 'PAIR' && state.entityIds && state.entityIds.length >= 2) return state.entityIds;
-  if (state.step === 1 && state.entityIds && state.entityIds.length >= 2) return [state.entityIds[1]];
+  if (state.step === 1 && state.entityIds && state.entityIds.length >= 2) return state.entityIds.slice(1);
   return null;
 }
 
@@ -445,7 +445,8 @@ export function startSymbolDomainCommand(
         return {
           nextState: wireState(0, {
             mode: 'PAIR',
-            entityIds: [pair.from.insertId, pair.to.insertId],
+            // the auto pair first (Enter), then any other selected symbol: picks stay on the selection
+            entityIds: [pair.from.insertId, pair.to.insertId, ...selInserts.map((s) => s.id).filter((id) => id !== pair.from.insertId && id !== pair.to.insertId)],
             pendingText: `${pair.from.pinId}\u0000${pair.to.pinId}`,
             prompt: `WIRECONNECT: Click the FIRST pin, or Enter = closest pins (${auto}) · Esc = cancel:`,
             options: [{ label: `Closest pins (${auto})`, keyword: 'AUTO' }, { label: 'Cancel (Esc)', keyword: 'DONE' }],
@@ -600,7 +601,7 @@ export function handleSymbolDomainPoint(
           nextState: wireState(count, {
             step: 1,
             // a noun-first pair: the second pin is on the other selected symbol
-            entityIds: only && only.length >= 2 ? [hit.insertId, ...only.filter((id) => id !== hit.insertId).slice(0, 1)] : [hit.insertId],
+            entityIds: only && only.length >= 2 ? [hit.insertId, ...only.filter((id) => id !== hit.insertId)] : [hit.insertId],
             mode: hit.pinId,
             points: [hit.point],
             basePoint: hit.point,

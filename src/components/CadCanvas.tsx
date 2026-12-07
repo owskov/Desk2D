@@ -690,6 +690,10 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
   const drawOverlayRef = useRef<(camOverride?: CameraState | null) => void>(() => {});
   /** Pane under the mouse (index + zoom), updated on every pointer move */
   const hoverPaneRef = useRef<{ index: number; zoom: number } | null>(null);
+  // a command started from the keyboard (no mouse move yet) never inherits the last session's pane
+  useEffect(() => {
+    hoverPaneRef.current = null;
+  }, [activeCommand?.name]);
   drawOverlayRef.current = (camOverride?: CameraState | null) => {
     const overlayCanvas = overlayCanvasRef.current;
     if (!overlayCanvas) return;

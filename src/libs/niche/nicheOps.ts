@@ -1331,8 +1331,8 @@ function roomsInsideOutline(doc: CadDocument, roomDocIn: CadDocument, poly: read
       const vs = e.type === 'mline' ? e.points : e.vertices;
       if (e.type === 'polyline' && e.closed && vs.length >= 3) {
         const ob = bboxFromPoints(vs as Point2D[]);
-        if (ob.maxX < bb.minX || ob.minX > bb.maxX || ob.maxY < bb.minY || ob.maxY > bb.maxY) continue;
-        // an object (table, counter, cupboard): small and against one wall at most. A closed polyline drawn
+        if (ob.maxX < bb.minX || ob.minX > bb.maxX || ob.maxY < bb.minY || ob.minY > bb.maxY) continue;
+        // an object (table, counter, cupboard): fixture-sized and against one wall at most. A closed polyline drawn
         // as a room (corner bathroom, rooms side by side) is a room like any other.
         const pa = polygonArea(vs as Point2D[]);
         const edgesTouched = new Set<number>();
@@ -1345,7 +1345,8 @@ function roomsInsideOutline(doc: CadDocument, roomDocIn: CadDocument, poly: read
             if (Math.hypot(a.x + t * dx - v.x, a.y + t * dy - v.y) <= tol) edgesTouched.add(i);
           }
         }
-        if (pa < outlineArea * 0.25 && edgesTouched.size <= 1) {
+        // fixture-sized: under 10 % of the outline and at most 1.2 m deep
+        if (pa < outlineArea * 0.1 && Math.min(ob.maxX - ob.minX, ob.maxY - ob.minY) <= 1200 / mmPerUnit(doc.settings.units) && edgesTouched.size <= 1) {
           objects.push({ area: pa, ...ob });
           // a free-standing object never splits the room: only its outside matters
           if (edgesTouched.size === 0) continue;

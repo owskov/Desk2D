@@ -931,7 +931,7 @@ describe('Symbol library & smart domain tools', () => {
     const st = startCommand('ROOMTAG', doc, new Set([outline.id])).nextState!;
     const r = handleCommandInput(st, 'Office', doc, null, 2);
     expect(r.docPatch).toBeUndefined();
-    expect(r.logs?.[0]).toContain('a wall line runs through it');
+    expect(r.logs?.[0]).toContain('more than one area');
   });
 
   it('WIRECONNECT: the pin lit under the cursor is the pin a click there connects (also over the symbol body)', () => {
@@ -1193,7 +1193,7 @@ describe('Symbol library & smart domain tools', () => {
       lineAt(doc, 1500, 4000, 1500, sideEndY);
       const r = tag(doc, o.id);
       expect(r.docPatch).toBeUndefined();
-      expect(r.logs?.[0]).toContain('more than one room');
+      expect(r.logs?.[0]).toContain('more than one area');
       expect(createRoomAreaTag(doc, { x: 3000, y: 1500 }).area).toBeCloseTo(18.5, 6);
     }
     // closed MLINE 8000 x 5000 with an MLINE partition at x = 5000, outline on the outer faces
@@ -1431,6 +1431,42 @@ describe('Symbol library & smart domain tools', () => {
     const oc = rect(c, 0, 0, 5000, 4000);
     lineAt(c, 4200, 0, 4200, 4000);
     expect(tag(c, oc.id).docPatch).toBeUndefined();
+  });
+
+  it('round 8 (Opus): half-room polylines (flush or overshooting), 1 m strip, 4 selected lamps, loose linework stays fast', () => {
+    const rect = (doc: CadDocument, x0: number, y0: number, x1: number, y1: number) => {
+      const o = { ...makeBaseProps(doc), id: createId(), type: 'polyline', closed: true, vertices: [{ x: x0, y: y0 }, { x: x1, y: y0 }, { x: x1, y: y1 }, { x: x0, y: y1 }] } as CadEntity;
+      doc.entities.push(o);
+      return o;
+    };
+    const tag = (doc: CadDocument, id: string) => handleCommandInput(startCommand('ROOMTAG', doc, new Set([id])).nextState!, 'Rum', doc, null, 2);
+    for (const top of [4000, 4100]) {
+      const d = createBlankDocument('Half', 'mm');
+      const o = rect(d, 0, 0, 6000, 4000);
+      rect(d, 0, 0, 3000, top);
+      expect(tag(d, o.id).docPatch, `top ${top}`).toBeUndefined();
+    }
+    const s = createBlankDocument('Strip', 'mm');
+    const os = rect(s, 0, 0, 10000, 10000);
+    rect(s, 0, 0, 1000, 10000);
+    expect(tag(s, os.id).docPatch).toBeUndefined();
+    // four lamps selected: a pin of any of them can start the wire
+    const e = createBlankDocument('Elec', 'mm');
+    const lamps = [0, 1, 2, 3].map((i) => addInsert(e, 'ELEC-LAMP-PILOT', 100 * i, 0));
+    const st = startCommand('WIRECONNECT', e, new Set(lamps.map((l) => l.id))).nextState!;
+    const p4 = resolveBlockPinWorldPosition(e, { insertId: lamps[3].id, pinId: 'X1' })!.point;
+    const r = handleCommandPoint(st, p4, e, 2);
+    expect(r.nextState?.step).toBe(1);
+    const p3 = resolveBlockPinWorldPosition(e, { insertId: lamps[2].id, pinId: 'X2' })!.point;
+    expect(handleCommandPoint(r.nextState!, p3, e, 2).docPatch).toBeDefined();
+    // an outline on the inner wall faces with 2000 loose detail lines inside tags quickly
+    const f = createBlankDocument('Dense', 'mm');
+    const of = rect(f, 0, 0, 10000, 10000);
+    for (let i = 0; i < 2000; i++) lineAt(f, 200 + (i % 45) * 210, 200 + Math.floor(i / 45) * 210, 300 + (i % 45) * 210, 200 + Math.floor(i / 45) * 210);
+    const t0 = performance.now();
+    const rf = tag(f, of.id);
+    expect(performance.now() - t0).toBeLessThan(3000);
+    expect(rf.logs?.[0]).toContain('100.00 m²');
   });
 
   it('MLINE: a door moved off its wall leg reports that its opening was closed', () => {
