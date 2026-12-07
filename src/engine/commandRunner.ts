@@ -29,6 +29,7 @@ import {
   Point2D,
   pointInPolygon,
   polygonArea,
+  polygonBooleanArea,
   polygonFromEdge,
   PolylineVertex,
   RAD2DEG,
@@ -39,6 +40,7 @@ import {
   unitDir,
 } from '@geom/index';
 import {
+  detectFillArea,
   aciToHex,
   alignEntities2Point,
   allocateUniqueTableHandle,
@@ -146,6 +148,8 @@ import {
   tryHandleV3CommandInput,
   tryHandleV3CommandPoint,
   tryStartV3Command,
+  handleV3CommandStroke,
+  v3SelectPrompt,
 } from './v3Commands';
 import {
   tryComputeV4Preview,
@@ -158,6 +162,7 @@ import {
   tryHandleV5CommandPoint,
   tryStartV5Command,
 } from './v5Commands';
+import { tryComputeAnnotatePreview, tryComputeCursorFreeAnnotatePreview, tryHandleAnnotateInput, tryHandleAnnotatePoint } from './annotateDispatch';
 import {
   tryComputeSheetPreview,
   tryHandleSheetCommandInput,
@@ -199,8 +204,15 @@ export interface ActiveCommandState {
   pendingText?: string;
   /** Deferred block definition for live PLACEBLOCK ghost preview (registered atomically on first stamp!) */
   pendingBlockDef?: BlockDefinition;
-  /** Ready-made entities for one-shot PLACEENTS canvas placement (e.g. Sheet Set Index Table). */
+  /** PLACEENTITIES: prepared annotation entities that follow the cursor as a ghost until clicked.
+   *  PLACEENTS (sheets): ready-made entities for one-shot canvas placement (e.g. Sheet Set Index Table). */
   pendingEntities?: CadEntity[];
+  /** PLACEENTITIES: reference point of `pendingEntities` that lands on the picked point. */
+  placeAnchor?: Point2D;
+  /** PLACEENTITIES: what is being placed, for prompts ("table", "GD&T frame"). */
+  placeNoun?: string;
+  /** PLACEENTITIES: dialog to reopen (with its stashed values) when placement is cancelled. */
+  placeReturn?: { dialog: string; tab?: string; draftKey?: string };
   /** Base point for rubber-band / ortho / polar / direct-distance */
   basePoint?: Point2D | null;
   /** Snap metadata captured at command start (for >400 entity coincident/concentric parity) */
@@ -336,6 +348,8 @@ function formatScaleLabel(sx: number, sy: number): string {
   const fy = Number(sy.toPrecision(4)).toString();
   return Math.abs(sx) === Math.abs(sy) && sx > 0 && sy > 0 ? fx : `${fx}×${fy}`;
 }
+
+export { createPlaceEntitiesCommandState, type PlaceEntitiesRequest } from './annotatePlacement';
 
 export function createPlaceBlockCommandState(
   blockName: string,
@@ -734,6 +748,17 @@ function appendEntityWithInferredConstraints(
  * rather than specify a geometric coordinate. In object-pick steps, OSNAP/Polar/Ortho/Grid snap
  * MUST be bypassed so rim clicks on circles/arcs and TRIM/OFFSET/DIMRADIUS picks are never hijacked.
  */
+/** True while a command expects free text, where a space is part of the text and never acts as Enter. */
+export function isCommandTextStep(state: ActiveCommandState | null): boolean {
+  if (!state) return false;
+  if (state.name === 'TEXT' && state.step === 1) return true;
+  if (state.name === 'GOTOURL' || state.mode === 'TEXT') return true;
+  return state.name === 'ARCTEXT' && state.step === 0 && (state.entityIds?.length ?? 0) > 0;
+}
+
+/** Commands whose verb-first SELECT step is finished by their own input parser (see handleCommandInputInner). */
+const SELECT_STEP_OWNERS: ReadonlySet<string> = new Set(['REGION', 'UNION', 'SUBTRACT', 'INTERSECT', 'SUPERHATCH']);
+
 export function isObjectPickStep(state: ActiveCommandState | null): boolean {
   if (!state || state.pointModifier) return false;
   if (state.mode === 'SELECT') return true;
@@ -757,6 +782,9 @@ export function isObjectPickStep(state: ActiveCommandState | null): boolean {
     case 'CENTERLINE':
     case 'MATCHPROP':
     case 'BLEND':
+      return true;
+    case 'SUBTRACT':
+      return state.mode === 'PICK_BASE';
     case 'BREAKATPOINT':
     case 'DIMBREAK':
     case 'NCOPY':
@@ -815,6 +843,8 @@ export interface CommandActionResult {
   erasedConstraints?: ParametricConstraint[];
   /** Optional initial sub-tab when opening tabbed dialogs like styles / constraints */
   dialogTab?: string;
+  /** Forget the stashed values of a dialog (its object was placed; see components/dialogDrafts.ts). */
+  clearDialogDraft?: string;
   openDialog?:
     | 'array'
     | 'block'
@@ -855,6 +885,7 @@ export interface CommandActionResult {
     | 'v4Studio'
     | 'v5Studio'
     | 'nesting'
+    | 'superhatch'
     | 'splitParts'
     | 'package';
   zoomAction?: 'extents' | 'all' | { window: [Point2D, Point2D] } | { factor: number };
@@ -2221,6 +2252,9 @@ export function handleCommandPoint(
   pickTol: number,
   pointMeta?: CommandPointMeta,
 ): CommandActionResult {
+  // Canvas-first annotation placement (TABLE / FIELD / TOLERANCE / DATALINK ghost) and QDIM dimension-line pick
+  const annotatePt = tryHandleAnnotatePoint(state, worldPt, doc, pickTol);
+  if (annotatePt) return annotatePt;
   const sheetPt = tryHandleSheetCommandPoint(state, worldPt, doc);
   if (sheetPt) return sheetPt;
   // Interactive Symbol & Block Canvas Placement (click to stamp, OSNAP + live ghost preview!)
@@ -2378,6 +2412,13 @@ export function handleCommandPoint(
     const groupIds = hit.groupId
       ? doc.entities.filter((e) => e.groupId === hit.groupId && isEntityVisible(e, doc) && !isEntityLocked(e, doc)).map((e) => e.id)
       : [hit.id];
+    // SUBTRACT step 2: the shape to cut FROM stays fixed; clicking it again must not swap the roles.
+    if (state.name === 'SUBTRACT' && state.entityIds?.[0] && groupIds.includes(state.entityIds[0])) {
+      return {
+        nextState: state,
+        logs: ['SUBTRACT: That is the shape you cut FROM (picked first). Click the hole(s), or Esc to start over.'],
+      };
+    }
     const current = new Set(state.entityIds ?? []);
     const allIn = groupIds.every((id) => current.has(id));
     for (const id of groupIds) {
@@ -2389,7 +2430,9 @@ export function handleCommandPoint(
       nextState: {
         ...state,
         entityIds: nextIds,
-        prompt: `${state.name} (${nextIds.length} selected) Click more objects or press Enter to continue:`,
+        prompt:
+          v3SelectPrompt(state, nextIds.length, doc) ??
+          `${state.name} (${nextIds.length} selected) Click more objects or press Enter to continue:`,
       },
       selection: current,
     };
@@ -3226,9 +3269,10 @@ export function handleCommandPoint(
 
     case 'HATCH': {
       const islandMode = doc.settings.hatchIslandMode ?? 'normal';
-      const detected = detectEnclosedLoopsWithGapTol(doc, worldPt, doc.settings.hatchGapTolerance ?? 0, islandMode);
-      const loops = detected.loops;
-      if (!loops) {
+      // Shared with GRADIENT / SUPERHATCH: gap tolerance + island mode, regions count as areas and
+      // SuperHatch items never act as boundaries.
+      const detected = detectFillArea(doc, worldPt);
+      if (!detected.loops) {
         const leakHint =
           detected.leakPoints.length > 0
             ? ` Found ${detected.leakPoints.length} boundary gap(s) near (${detected.leakPoints[0].x.toFixed(2)}, ${detected.leakPoints[0].y.toFixed(2)}). Try HPGAPTOL.`
@@ -3238,21 +3282,8 @@ export function handleCommandPoint(
           logs: [`HATCH: No closed boundary found around click point.${leakHint}`],
         };
       }
-      // Match outer & island loops back to closed source entities while preserving exact loop index alignment!
-      const closedSources = doc.entities
-        .filter((e) => isEntityVisible(e, doc) && e.type !== 'hatch' && e.type !== 'gradient')
-        .map((e) => ({ id: e.id, loop: extractClosedLoop(e) }))
-        .filter((x): x is { id: string; loop: Point2D[] } => !!x.loop && x.loop.length >= 3);
-      const assocIds: (string | null)[] = loops.map((l) => {
-        const lArea = Math.abs(polygonArea(l));
-        const match = closedSources.find((src) => {
-          const sArea = Math.abs(polygonArea(src.loop));
-          if (Math.abs(sArea - lArea) > Math.max(1e-2, lArea * 0.02)) return false;
-          // Require all source vertices to lie closely on this detected loop (never confuse outer boundary with island!)
-          return src.loop.every((p) => l.some((q) => dist(p, q) < 0.25));
-        });
-        return match ? match.id : null;
-      });
+      const loops = detected.loops;
+      const assocIds: (string | null)[] = detected.associativeIds;
       const hasAnyAssoc = assocIds.some((id) => id !== null);
       const customPatName = state.pendingText;
       const ent: CadEntity = {
@@ -4283,7 +4314,17 @@ export function handleCommandPoint(
     case 'AREA': {
       if (state.mode === 'O') {
         const hit = pickEntityAt(doc, worldPt, pickTol);
-        if (!hit) return { nextState: state, logs: ['AREA: Click a closed circle, polyline, ellipse, or hatch.'] };
+        if (!hit) return { nextState: state, logs: ['AREA: Click a closed circle, polyline, ellipse, region or hatch.'] };
+        if (hit.type === 'region' && hit.loops.length > 0) {
+          // Net area (holes subtracted, all pieces added); perimeter of every boundary, holes included.
+          const area = polygonBooleanArea(hit.loops);
+          let perim = 0;
+          for (const l of hit.loops) for (let i = 0; i < l.length; i++) perim += dist(l[i], l[(i + 1) % l.length]);
+          return {
+            nextState: null,
+            logs: [`AREA (Region, ${hit.loops.length} boundary loop(s)): Area = ${area.toFixed(prec)} ${doc.settings.units}² | Perimeter = ${perim.toFixed(prec)} ${doc.settings.units}`],
+          };
+        }
         const loop = extractClosedLoop(hit);
         if (!loop) return { nextState: state, logs: ['AREA: Object is not a closed boundary.'] };
         const area = polygonArea(loop);
@@ -4658,8 +4699,15 @@ function handleCommandInputInner(
   if (sheetIn) return sheetIn;
   const powerIn = tryHandlePowerEditInput(state, rawInput, doc, cursorWorld, pickTol);
   if (powerIn) return powerIn;
-  // Power Edit verb-first SELECT steps use the generic Enter / W / C / ALL handling below (never the command's own runner).
-  if (!isPowerEditSelectState(state)) {
+  const annotateIn = tryHandleAnnotateInput(state, rawInput, doc, cursorWorld);
+  if (annotateIn) return annotateIn;
+  // Verb-first object picking (mode SELECT, and Power Edit SELECT steps) is always finished by the shared
+  // selection handler below, never by a command's own text parser (e.g. TCOUNT would read Enter as options).
+  const inGenericObjectPick = state.mode === 'SELECT' || state.mode === 'SELECT_W' || state.mode === 'SELECT_C';
+  // Exception: the region / boolean / SUPERHATCH pick steps own their SELECT step (KEEP toggle, Done builds the result).
+  const ownsSelectStep = SELECT_STEP_OWNERS.has(state.name);
+  const inObjectPick = inGenericObjectPick && !ownsSelectStep;
+  if (!inObjectPick && !isPowerEditSelectState(state)) {
     const v3In = tryHandleV3CommandInput(state, rawInput, doc);
     if (v3In) return v3In;
     const v4In = tryHandleV4CommandInput(state, rawInput, doc);
@@ -6700,7 +6748,7 @@ function handleCommandInputInner(
   // AREA options
   if (state.name === 'AREA') {
     if (upper === 'O' || upper === 'OBJECT') {
-      return { nextState: { ...state, mode: 'O', prompt: 'AREA Select closed object (circle, polyline, ellipse, hatch):', options: [] } };
+      return { nextState: { ...state, mode: 'O', prompt: 'AREA Select closed object (circle, polyline, ellipse, region, hatch):', options: [] } };
     }
     if (upper === 'CALC' && state.points.length >= 3) {
       const a = polygonArea(state.points);
@@ -6821,6 +6869,16 @@ function executeAlign(state: ActiveCommandState, doc: CadDocument, doScale: bool
 /**
  * Compute live ghost entities & rubber-band guide lines for the current mouse position!
  */
+/** Freehand stroke (mouse drag) for commands that draw by dragging (SKETCH). */
+export function handleCommandStroke(
+  state: ActiveCommandState,
+  strokePts: Point2D[],
+  doc: CadDocument,
+  pixelSize: number,
+): CommandActionResult | null {
+  return handleV3CommandStroke(state, strokePts, doc, pixelSize);
+}
+
 export function computeCommandPreview(
   state: ActiveCommandState | null,
   cursor: Point2D | null,
@@ -6829,7 +6887,11 @@ export function computeCommandPreview(
   if (!state) return { entities: [], rubberBands: [] };
   const powerPrev = tryComputePowerEditPreview(state, cursor, doc);
   if (powerPrev) return powerPrev;
-  if (!cursor) return { entities: [], rubberBands: [] };
+  // Option steps whose ghost does not follow the cursor (ARCTEXT / STROKEFONT / DIMAUTOSPACE) stay visible while
+  // the mouse is over the command-line chips.
+  if (!cursor) return tryComputeCursorFreeAnnotatePreview(state, doc) ?? { entities: [], rubberBands: [] };
+  const annotatePrev = tryComputeAnnotatePreview(state, cursor, doc);
+  if (annotatePrev) return annotatePrev;
   const sheetPrev = tryComputeSheetPreview(state, cursor);
   if (sheetPrev) return sheetPrev;
   const v3Prev = tryComputeV3Preview(state, cursor, doc);
