@@ -795,6 +795,12 @@ export function EngraveDialog(props: EngraveDialogProps): React.ReactElement {
             {p.clearance === Infinity ? '—' : p.clearance < 0 ? 'overlaps an edge/hole' : `${(p.clearance * toMm).toFixed(1)} mm`} · layer <b>{profile.layer}</b> pen <b>{profile.aci}</b>
             {p.holeCount > 0 ? ` · ${p.holeCount} hole(s) avoided` : ''}
           </div>
+          {profile.output === 'text' && p.fits && (
+            <div className="bfs-dim" data-testid="eng-shx-note">
+              Fit measured with Desk2D’s single-line {profile.font.toUpperCase()} — the file stores TEXT with an SHX font reference. A CAM program that
+              draws it with another font can come out wider; choose Output “Exploded lines” for exact geometry.
+            </div>
+          )}
           {!isDrawing && blockReason(item) && (
             <div className="bfs-err-text" data-testid="eng-blocked">
               Not included in Save until fixed: {blockReason(item)}.

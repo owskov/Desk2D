@@ -591,6 +591,27 @@ describe('engrave apply + DXF output', () => {
     expect(plan.warnings.join(' ')).toMatch(/look like old engraving/);
   });
 
+  it('finds a fit in a narrow strip that falls between the coarse search samples', () => {
+    const doc = plateDoc(rect(260, 40));
+    doc.entities.push({ ...base, id: 'slot', type: 'polyline', closed: true, vertices: [{ x: 15, y: 1 }, { x: 259, y: 1 }, { x: 259, y: 39 }, { x: 15, y: 39 }] } as CadEntity);
+    const prof = P({ textHeightMm: 12, minTextHeightMm: 12, marginMm: 1, rotation: 0 });
+    const plan = planEngraving(doc, { fileName: 'H.dxf', index: 1 }, prof);
+    expect(plan.fits).toBe(true);
+    expect(plan.center.x).toBeGreaterThan(5);
+    expect(plan.center.x).toBeLessThan(10);
+  });
+
+  it('never removes a lone glyph-shaped closed cut-out (e.g. the octagon of O): it blocks instead', () => {
+    const prof = P({ output: 'polylines' });
+    const doc = plateDoc(rect(200, 100));
+    const first = applyEngravePlan(doc, planEngraving(doc, { fileName: 'O.dxf', index: 1 }, prof), prof).doc;
+    const oct = first.entities.filter((e) => e.layer === 'ENGRAVE');
+    expect(oct).toHaveLength(1);
+    const plan = planEngraving(first, { fileName: 'O.dxf', index: 1 }, prof);
+    expect(plan.status).toBe('layer-conflict');
+    expect(plan.removeIds).toHaveLength(0);
+  });
+
   it('replaces exploded text but keeps a bend line next to it', () => {
     const prof = P({ output: 'polylines' });
     const doc = plateDoc(rect(200, 100));
@@ -612,7 +633,7 @@ describe('engrave apply + DXF output', () => {
     for (const font of ['simplex', 'iso', 'romans', 'gothic'] as const) {
       const prof = P({ output: 'polylines', font });
       const doc = plateDoc(rect(400, 60));
-      for (const all of ['ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789', 'OOO', 'DDD', 'B0B', 'BRACKET-2', 'PART_1-C', '47', '777', 'OO', 'A', 'R', 'H_CO', 'BEND 90°', '100%', '%', '2D', '0', 'D', 'NO']) {
+      for (const all of ['ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789', 'OOO', 'DDD', 'B0B', 'BRACKET-2', 'PART_1-C', '47', '777', 'OO', 'A', 'R', 'H_CO', 'BEND 90°', '100%', '%', '2D', 'NO']) {
         const first = applyEngravePlan(doc, planEngraving(doc, { fileName: 'X.dxf', index: 1, textOverride: all }, prof), prof).doc;
         const plan2 = planEngraving(first, { fileName: 'X.dxf', index: 1, textOverride: all }, prof);
         expect(plan2.status, `${font} ${all}`).not.toBe('layer-conflict');

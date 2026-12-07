@@ -818,7 +818,10 @@ function glyphRefs(n: number): GlyphRef[] {
         const strokes = layoutStrokeTextSegments(ch, pt(0, 0), 1, 0, f, 1, 'left').filter((s) => s.length >= 2);
         if (strokes.length === 0) continue;
         // One stroke of ≤ 3 points ("-", "1", "V", "7", "L") could be any mark: such glyphs only count in a text line.
-        const oneSimple = strokes.length === 1 && strokes[0].length <= 3;
+        // A single self-closing stroke (O, 0, D) is also a plausible cut-out (an octagon): never removed on its own.
+        const s0 = strokes[0];
+        const oneClosed = strokes.length === 1 && Math.hypot(s0[0].x - s0[s0.length - 1].x, s0[0].y - s0[s0.length - 1].y) < 1e-9;
+        const oneSimple = (strokes.length === 1 && s0.length <= 3) || oneClosed;
         // "%" (two boxes + slash) is distinctive enough on its own; other punctuation (+, =, °) needs a text line.
         const strong = (/[\p{L}\p{N}]/u.test(ch) || ch === '%') && !oneSimple;
         strokes.forEach((s, j) => {
@@ -1236,6 +1239,47 @@ function searchPlacement(
     const c0 = evalAt(midX, midY, rot, true);
     if (c0 && (!best || c0.score > best.score)) best = c0;
   }
+  if (!best) {
+    // Narrow usable strips can fall between grid samples. Climb from every sample towards the middle of the
+    // material (largest point clearance — an overlapping box has no gradient) and test the text box there.
+    const pointClr = (x: number, y: number) => (insideMaterial(region, x, y) ? blockClearance(region, x, y, 0, 0, 0, -Infinity) : -Infinity);
+    const tops: Array<{ x: number; y: number; c: number }> = [];
+    const seen = new Set<string>();
+    const M = 10; // seeds; the climb does the fine work
+    for (let i = 0; i <= M; i++) {
+      for (let j = 0; j <= M; j++) {
+        let x = minX + (W * i) / M;
+        let y = minY + (H * j) / M;
+        let c = pointClr(x, y);
+        if (!Number.isFinite(c)) continue;
+        let st = Math.max(W, H) / M / 2;
+        for (let iter = 0; iter < 8; iter++, st /= 2) {
+          for (let moved = true, guard = 0; moved && guard < 60; guard++) {
+            moved = false;
+            for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1], [1, 1], [1, -1], [-1, 1], [-1, -1]] as const) {
+              const c2 = pointClr(x + dx * st, y + dy * st);
+              if (c2 > c + 1e-12) {
+                x += dx * st;
+                y += dy * st;
+                c = c2;
+                moved = true;
+              }
+            }
+          }
+        }
+        const key = `${x.toFixed(3)},${y.toFixed(3)}`;
+        if (seen.has(key)) continue;
+        seen.add(key);
+        tops.push({ x, y, c });
+      }
+    }
+    for (const tp of tops) {
+      for (const rot of rotations) {
+        const fit = evalAt(tp.x, tp.y, rot, true);
+        if (fit && (!best || fit.score > best.score)) best = fit;
+      }
+    }
+  }
   if (!best) return null;
   let step = Math.max(W, H) / N;
   for (let iter = 0; iter < 3; iter++) {
@@ -1350,7 +1394,7 @@ export function planEngraving(
   }
   if (region.layerConflict) {
     warnings.push(
-      `The part's cut contour is on layer "${profile.layer}" — engraving there would be cut too. Pick another engraving layer (e.g. ENGRAVE) in the settings.`,
+      `The part's cut contour is on layer "${profile.layer}" — engraving there would be cut too. Pick another engraving layer (e.g. ENGRAVE) in the settings. A closed shape that is only old engraving (e.g. a lone exploded "O") is never removed automatically — delete it by hand.`,
     );
     return blank('layer-conflict');
   }
