@@ -9755,7 +9755,9 @@ describe('Council R36 Regression Suite — Huge-Radius Analytic Arc Clipping, Na
       rotation: 0,
       clipPolygon: [{ x: 0, y: -5 }, { x: 40, y: -5 }, { x: 40, y: 5 }, { x: 0, y: 5 }],
     });
-    const ncRes = startCommand('NCOPY', ncopyDoc, new Set(['ins_nc']));
+    const ncStart = startCommand('NCOPY', ncopyDoc, new Set(['ins_nc']));
+    // NCOPY now places the copy (base point -> second point); "In place" keeps the original coordinates.
+    const ncRes = handleCommandInput(ncStart.nextState!, 'INPLACE', ncopyDoc, null, 1);
     const afterNc = ncRes.docPatch ? ncRes.docPatch(ncopyDoc) : ncopyDoc;
     const copiedLine = afterNc.entities.find((e) => e.type === 'line');
     expect(copiedLine?.type === 'line' && copiedLine.p2.x).toBeCloseTo(40, 4);

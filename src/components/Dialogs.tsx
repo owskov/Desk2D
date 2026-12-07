@@ -39,13 +39,16 @@ import {
   HELP_ARTICLES,
   TableEntity,
   tUi,
+  updateAssociativeArray,
 } from '@core/index';
+import type { AssociativeArrayMeta } from '@core/index';
 import { evaluateTableFormulas, HostHistoryState, parseCsvToTableData, UndoControlMode } from '@scripting/index';
 import type { InteractiveConstraintPickSpec } from '@parametric/index';
 import { computeTiledPdfGrid } from '@export/index';
 import { V3DialogName, V3Dialogs } from './V3Dialogs';
 import type { StandardPartKind } from '@niche/index';
 import { FeedbackDialog } from './FeedbackDialog';
+import { PackageExportDialog } from './PackageExportDialog';
 
 export interface BlockCreateDraft {
   name: string;
@@ -64,6 +67,7 @@ export type ActiveDialog =
   | 'v4Studio'
   | 'v5Studio'
   | 'nesting'
+  | 'splitParts'
   | 'array'
   | 'block'
   | 'insert'
@@ -79,6 +83,7 @@ export type ActiveDialog =
   | 'calc'
   | 'help'
   | 'feedback'
+  | 'package'
   | V3DialogName;
 
 const V3_DIALOG_SET = new Set<string>([
@@ -102,6 +107,8 @@ interface DialogsProps {
   onApplyRectArray: (rows: number, cols: number, rowSp: number, colSp: number) => void;
   onApplyPolarArray: (center: Point2D, count: number, fillDeg: number, rotateItems: boolean) => void;
   onApplyPathArray: (pathEntityId: string, mode: 'count' | 'distance', value: number, align: boolean) => void;
+  /** ARRAYEDIT: update an existing associative array from the same Array dialog (dialogTab `edit:<arrayId>`). */
+  onUpdateArray?: (arrayId: string, patch: Partial<AssociativeArrayMeta>) => void;
   onCreateBlock: (name: string, description: string, basePoint: Point2D, convertSelection: boolean, allowRedefine?: boolean) => void;
   onInsertBlock: (name: string, pos: Point2D, scaleX: number, scaleY: number, rotDeg: number) => void;
   onStartPlaceBlock?: (name: string, scaleX: number, scaleY: number, rotDeg: number) => void;
@@ -238,7 +245,7 @@ export const Dialogs: React.FC<DialogsProps> = (props) => {
     return () => card.removeEventListener('keydown', onKeyDown);
   }, [dialog, isOwnedDialog]);
 
-  if (!dialog || dialog === 'v4Studio' || dialog === 'v5Studio' || dialog === 'nesting') return null;
+  if (!dialog || dialog === 'v4Studio' || dialog === 'v5Studio' || dialog === 'nesting' || dialog === 'splitParts') return null;
 
   return (
     <div className="modal-backdrop" onMouseDown={onClose}>
@@ -269,6 +276,8 @@ export const Dialogs: React.FC<DialogsProps> = (props) => {
             onRect={props.onApplyRectArray}
             onPolar={props.onApplyPolarArray}
             onPath={props.onApplyPathArray}
+            editArrayId={props.dialogTab?.startsWith('edit:') ? props.dialogTab.slice(5) : undefined}
+            onUpdate={props.onUpdateArray}
           />
         )}
         {dialog === 'block' && (
@@ -419,6 +428,16 @@ export const Dialogs: React.FC<DialogsProps> = (props) => {
             onClose={onClose}
           />
         )}
+        {dialog === 'package' && (
+          <PackageExportDialog
+            doc={props.exportDoc ?? doc}
+            initialTab={props.dialogTab}
+            uiLang={props.uiLang ?? 'en'}
+            onClose={onClose}
+            onDownloadBlob={props.onDownloadBlob}
+            onLog={props.onLog}
+          />
+        )}
         {V3_DIALOG_SET.has(dialog) && (
           <V3Dialogs
             dialog={dialog as V3DialogName}
@@ -455,6 +474,8 @@ export const Dialogs: React.FC<DialogsProps> = (props) => {
             userAliasesActive={props.userAliasesActive}
             onSetUserAliases={props.onSetUserAliases}
             lispCommands={props.lispCommands}
+            uiLang={props.uiLang ?? 'en'}
+            onRunCommand={props.onRunCommand}
           />
         )}
       </div>
@@ -622,7 +643,11 @@ const ArrayModal: React.FC<{
   onRect: (rows: number, cols: number, rowSp: number, colSp: number) => void;
   onPolar: (center: Point2D, count: number, fillDeg: number, rotateItems: boolean) => void;
   onPath: (pathEntityId: string, mode: 'count' | 'distance', value: number, align: boolean) => void;
-}> = ({ doc, selectedIds, selectedCount, defaultCenter, onClose, onRect, onPolar, onPath }) => {
+  editArrayId?: string;
+  onUpdate?: (arrayId: string, patch: Partial<AssociativeArrayMeta>) => void;
+}> = ({ doc, selectedIds, selectedCount, defaultCenter, onClose, onRect, onPolar, onPath, editArrayId, onUpdate }) => {
+  const editMembers = editArrayId ? doc.entities.filter((e) => e.arrayMeta?.arrayId === editArrayId) : [];
+  const editMeta = editMembers[0]?.arrayMeta;
   const defaultArrSp =
     doc.settings.units === 'in'
       ? 2
@@ -633,16 +658,44 @@ const ArrayModal: React.FC<{
           : doc.settings.units === 'cm'
             ? 5
             : 50;
-  const [mode, setMode] = useState<'rect' | 'polar' | 'path'>('rect');
-  const [rows, setRows] = useState(3);
-  const [cols, setCols] = useState(4);
-  const [rowSp, setRowSp] = useState(defaultArrSp);
-  const [colSp, setColSp] = useState(defaultArrSp);
-  const [cx, setCx] = useState(Number(defaultCenter.x.toFixed(2)));
-  const [cy, setCy] = useState(Number(defaultCenter.y.toFixed(2)));
-  const [count, setCount] = useState(6);
-  const [fillDeg, setFillDeg] = useState(360);
-  const [rotateItems, setRotateItems] = useState(true);
+  const [mode, setMode] = useState<'rect' | 'polar' | 'path'>(editMeta?.kind ?? 'rect');
+  const [rows, setRows] = useState(editMeta?.rows ?? 3);
+  const [cols, setCols] = useState(editMeta?.cols ?? 4);
+  const [rowSp, setRowSp] = useState(editMeta?.rowSpacing ?? defaultArrSp);
+  const [colSp, setColSp] = useState(editMeta?.colSpacing ?? defaultArrSp);
+  // Editing keeps the stored center at full precision, so an unchanged Update never shifts the array.
+  // A polar array moved as a whole starts from its real (re-fitted) center; Cancel leaves the drawing untouched.
+  const [startCenter] = useState(() =>
+    editArrayId && editMeta?.kind === 'polar' ? (updateAssociativeArray(doc, editArrayId, {}).movedCenter ?? editMeta.center) : editMeta?.center,
+  );
+  const [cx, setCx] = useState(startCenter ? startCenter.x : Number(defaultCenter.x.toFixed(2)));
+  const [cy, setCy] = useState(startCenter ? startCenter.y : Number(defaultCenter.y.toFixed(2)));
+  // The fields show a rounded draft; what the user types is shown verbatim and used as typed.
+  const [cxText, setCxText] = useState(() => String(Number(cx.toFixed(4))));
+  const [cyText, setCyText] = useState(() => String(Number(cy.toFixed(4))));
+  // Number fields keep what the user typed; a blank or invalid field disables Generate/Update (never a silent 0 or 1).
+  const [drafts, setDrafts] = useState<Record<string, string>>({});
+  const fieldChecks: boolean[] = [];
+  const centerOk = (t: string) => t.trim() !== '' && Number.isFinite(Number(t));
+  const numField = (key: string, value: number, set: (n: number) => void, ok: (n: number) => boolean = () => true) => {
+    const raw = drafts[key];
+    const valid = raw === undefined || (raw.trim() !== '' && Number.isFinite(Number(raw)) && ok(Number(raw)));
+    fieldChecks.push(valid);
+    return {
+      value: raw ?? String(value),
+      'aria-invalid': valid ? undefined : true,
+      onChange: (e: React.ChangeEvent<HTMLInputElement>) => {
+        const v = e.target.value;
+        setDrafts((d) => ({ ...d, [key]: v }));
+        const n = Number(v);
+        if (v.trim() !== '' && Number.isFinite(n) && ok(n)) set(n);
+      },
+    };
+  };
+  const [count, setCount] = useState(editMeta?.count ?? 6);
+  const [fillDeg, setFillDeg] = useState(editMeta?.fillAngleDeg ?? 360);
+  const [rotateItems, setRotateItems] = useState(editMeta?.rotateItems ?? true);
+  const editing = Boolean(editMeta && editArrayId && onUpdate);
 
   const pathCandidates = doc.entities.filter(
     (e) =>
@@ -651,42 +704,66 @@ const ArrayModal: React.FC<{
   );
   const [pathId, setPathId] = useState(pathCandidates[0]?.id ?? '');
   const [pathMode, setPathMode] = useState<'count' | 'distance'>('count');
-  const [pathVal, setPathVal] = useState(8);
-  const [pathAlign, setPathAlign] = useState(true);
+  const editByDistance = editMeta?.kind === 'path' && editMeta.pathMode === 'distance';
+  const [pathVal, setPathVal] = useState(editMeta?.kind === 'path' ? (editByDistance ? editMeta.pathSpacing ?? 10 : editMeta.count ?? 8) : 8);
+  const editPathMissing = editMeta?.kind === 'path' && !doc.entities.some((e) => e.id === editMeta.pathEntityId);
+  const [pathAlign, setPathAlign] = useState(editMeta?.rotateItems ?? true);
 
   return (
     <>
       <div className="modal-header">
-        <h3>Array ({selectedCount} selected object{selectedCount === 1 ? '' : 's'})</h3>
+        <h3>
+          {editing
+            ? `Edit Array (${editMembers.length} items)`
+            : `Array (${selectedCount} selected object${selectedCount === 1 ? '' : 's'})`}
+        </h3>
         <button type="button" onClick={onClose} aria-label="Close dialog" title="Close (Esc)">✕</button>
       </div>
       <div className="modal-tabs">
-        <button type="button" className={mode === 'rect' ? 'active' : ''} onClick={() => setMode('rect')}>
+        <button type="button" className={mode === 'rect' ? 'active' : ''} disabled={editing && mode !== 'rect'} onClick={() => setMode('rect')}>
           Rectangular
         </button>
-        <button type="button" className={mode === 'polar' ? 'active' : ''} onClick={() => setMode('polar')}>
+        <button type="button" className={mode === 'polar' ? 'active' : ''} disabled={editing && mode !== 'polar'} onClick={() => setMode('polar')}>
           Polar
         </button>
-        <button type="button" className={mode === 'path' ? 'active' : ''} onClick={() => setMode('path')}>
+        <button type="button" className={mode === 'path' ? 'active' : ''} disabled={editing && mode !== 'path'} onClick={() => setMode('path')}>
           Path Array
         </button>
       </div>
       {mode === 'rect' ? (
         <div className="modal-body grid-2">
-          <label>Rows<input type="number" min={1} max={100} value={rows} onChange={(e) => setRows(Number(e.target.value))} /></label>
-          <label>Columns<input type="number" min={1} max={100} value={cols} onChange={(e) => setCols(Number(e.target.value))} /></label>
-          <label>Row Spacing (ΔY)<input type="number" step="any" value={rowSp} onChange={(e) => setRowSp(Number(e.target.value))} /></label>
-          <label>Column Spacing (ΔX)<input type="number" step="any" value={colSp} onChange={(e) => setColSp(Number(e.target.value))} /></label>
+          <label>Rows<input type="number" min={1} max={100} {...numField('rows', rows, setRows, (n) => Number.isInteger(n) && n >= 1 && n <= 100)} /></label>
+          <label>Columns<input type="number" min={1} max={100} {...numField('cols', cols, setCols, (n) => Number.isInteger(n) && n >= 1 && n <= 100)} /></label>
+          <label>Row Spacing (ΔY)<input type="number" step="any" {...numField('rowSp', rowSp, setRowSp)} /></label>
+          <label>Column Spacing (ΔX)<input type="number" step="any" {...numField('colSp', colSp, setColSp)} /></label>
         </div>
       ) : mode === 'polar' ? (
         <div className="modal-body grid-2">
-          <label>Center X<input type="number" value={cx} onChange={(e) => setCx(Number(e.target.value))} /></label>
-          <label>Center Y<input type="number" value={cy} onChange={(e) => setCy(Number(e.target.value))} /></label>
-          <label>Total Items<input type="number" min={2} max={360} value={count} onChange={(e) => setCount(Number(e.target.value))} /></label>
-          <label>Fill Angle (°)<input type="number" value={fillDeg} onChange={(e) => setFillDeg(Number(e.target.value))} /></label>
+          {/* Shown rounded; the exact stored center is kept until the user edits the field. */}
+          <label>Center X<input type="number" step="any" aria-invalid={centerOk(cxText) ? undefined : true} value={cxText} onChange={(e) => { setCxText(e.target.value); setCx(Number(e.target.value)); }} /></label>
+          <label>Center Y<input type="number" step="any" aria-invalid={centerOk(cyText) ? undefined : true} value={cyText} onChange={(e) => { setCyText(e.target.value); setCy(Number(e.target.value)); }} /></label>
+          <label>Total Items<input type="number" min={2} max={360} {...numField('count', count, setCount, (n) => Number.isInteger(n) && n >= 2 && n <= 360)} /></label>
+          <label>Fill Angle (°)<input type="number" step="any" {...numField('fill', fillDeg, setFillDeg, (n) => n !== 0)} /></label>
           <label className="check-inline">
             <input type="checkbox" checked={rotateItems} onChange={(e) => setRotateItems(e.target.checked)} />
             Rotate items as copied
+          </label>
+        </div>
+      ) : editing ? (
+        // Editing a path array: only what Update Array can change (path and spacing mode stay as created).
+        <div className="modal-body grid-2">
+          {editPathMissing && (
+            <p className="span-2" role="alert" style={{ color: "var(--danger, #f87171)", margin: 0 }}>
+              The path curve of this array was erased, so it cannot be updated. Undo the erase, or use Array again on the objects to make a new array.
+            </p>
+          )}
+          <label>
+            {editByDistance ? 'Spacing distance' : 'Items per object (incl. the original)'}
+            <input type="number" min={editByDistance ? undefined : 2} step={editByDistance ? 'any' : 1} {...numField('pathVal', pathVal, setPathVal, (n) => (editByDistance ? n > 0 : Number.isInteger(n) && n >= 2))} />
+          </label>
+          <label className="check-inline span-2">
+            <input type="checkbox" checked={pathAlign} onChange={(e) => setPathAlign(e.target.checked)} />
+            Align items tangent to path curve
           </label>
         </div>
       ) : (
@@ -709,7 +786,7 @@ const ArrayModal: React.FC<{
           </label>
           <label>
             {pathMode === 'count' ? 'Item Count' : 'Spacing Distance'}
-            <input type="number" min={pathMode === 'count' ? 1 : 0.001} step="any" value={pathVal} onChange={(e) => setPathVal(Number(e.target.value))} />
+            <input type="number" min={pathMode === 'count' ? 1 : 0.001} step="any" {...numField('pathVal', pathVal, setPathVal, (n) => n > 0)} />
           </label>
           <label className="check-inline span-2">
             <input type="checkbox" checked={pathAlign} onChange={(e) => setPathAlign(e.target.checked)} />
@@ -717,20 +794,38 @@ const ArrayModal: React.FC<{
           </label>
         </div>
       )}
+      {(fieldChecks.some((v) => !v) || (mode === 'polar' && !(centerOk(cxText) && centerOk(cyText)))) && (
+        <p role="alert" style={{ color: 'var(--danger, #f87171)', margin: '0 16px' }}>
+          Enter a valid number in every field: Rows/Columns a whole number 1–100, Total Items a whole number 2–360, items per object a whole number of at least 2, spacing above 0, Center X/Y a number, Fill Angle not 0.
+        </p>
+      )}
       <div className="modal-footer">
         <button type="button" className="btn-secondary" onClick={onClose}>Cancel</button>
         <button
           type="button"
           className="btn-primary"
-          disabled={mode === 'path' && !pathId}
+          disabled={
+            fieldChecks.some((v) => !v) ||
+            (!editing && mode === 'path' && !pathId) ||
+            (editing && editPathMissing) ||
+            (mode === 'polar' && !(cxText.trim() !== '' && Number.isFinite(Number(cxText)) && cyText.trim() !== '' && Number.isFinite(Number(cyText))))
+          }
           onClick={() => {
+            if (editing && editArrayId && onUpdate) {
+              if (mode === 'rect') onUpdate(editArrayId, { rows: Math.max(1, Math.round(rows)), cols: Math.max(1, Math.round(cols)), rowSpacing: rowSp, colSpacing: colSp });
+              else if (mode === 'polar') onUpdate(editArrayId, { center: { x: cx, y: cy }, count: Math.max(2, Math.round(count)), fillAngleDeg: fillDeg, rotateItems });
+              else if (editByDistance) onUpdate(editArrayId, { pathSpacing: pathVal, rotateItems: pathAlign }); // exactly as shown (validated > 0)
+              else onUpdate(editArrayId, { count: Math.max(2, Math.round(pathVal)), rotateItems: pathAlign });
+              onClose();
+              return;
+            }
             if (mode === 'rect') onRect(rows, cols, rowSp, colSp);
             else if (mode === 'polar') onPolar({ x: cx, y: cy }, count, fillDeg, rotateItems);
             else if (pathId) onPath(pathId, pathMode, pathVal, pathAlign);
             onClose();
           }}
         >
-          Generate Array
+          {editing ? 'Update Array' : 'Generate Array'}
         </button>
       </div>
     </>

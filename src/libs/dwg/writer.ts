@@ -1425,6 +1425,9 @@ export function summarizeDwgExportSimplifications(doc: CadDocument): string[] {
   if ((doc.layouts ?? []).some((l) => (l.viewports?.length ?? 0) > 0)) {
     notes.push('Paper Space MVIEW viewports omitted as native DWG VIEWPORT records (AC1004 predates Paper Space viewports; preserved for Free2dCad reopen only)');
   }
+  if (doc.customProperties && Object.keys(doc.customProperties).length > 0) {
+    notes.push('document custom properties omitted in legacy binary .dwg (use .dxf or .f2d to preserve custom property fields)');
+  }
   const isExactAciColor = (color: string | undefined): boolean => {
     if (!color || color === 'BYLAYER' || color === 'BYBLOCK') return true;
     const norm = color.trim().toLowerCase();

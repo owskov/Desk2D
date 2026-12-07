@@ -337,7 +337,7 @@ export async function runUiUxExperienceSuite({ recordHistory = false, releaseCan
           `Default Core ribbon tabs mismatch: expected [${expectedDefaultTabs.join(', ')}], got [${defaultTabNames.join(', ')}]`,
         );
 
-        // 2. Enable Preview Features via Settings (OPTIONS) so all 7 Ribbon tabs are audited across 2x2 matrix
+        // 2. Enable Preview Features via Settings (OPTIONS) so all 8 Ribbon tabs (incl. preview-only Power Edit) are audited across 2x2 matrix
         await page.locator('[data-testid="ribbon-settings"]').click();
         await page.waitForSelector('[data-testid="settings-preview-features-toggle"]', { timeout: 4000 });
         await page.locator('[data-testid="settings-preview-features-toggle"]').check();
@@ -345,7 +345,7 @@ export async function runUiUxExperienceSuite({ recordHistory = false, releaseCan
         await page.waitForFunction(() => !document.querySelector('.modal-card'), null, { timeout: 3000 });
 
         const tabCount = await tabs.count();
-        assert(tabCount === 7, `Expected 7 ribbon tabs with Preview Features enabled, got ${tabCount}`);
+        assert(tabCount === 8, `Expected 8 ribbon tabs with Preview Features enabled, got ${tabCount}`);
 
         for (const theme of ['dark', 'light']) {
           if (theme === 'light') {

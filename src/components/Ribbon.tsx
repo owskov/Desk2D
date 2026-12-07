@@ -7,11 +7,13 @@ import {
   DrawingSettings,
   FeatureGroupId,
   formatRibbonButtonTitle,
+  formatPowerEditTooltip,
   getVisibleRibbonTabs,
   isFeatureEnabled,
   RibbonTabId,
 } from '@core/index';
 import { CadIcon } from './CadIcons';
+import { PowerEditRibbonGroups } from './PowerEditRibbonGroups';
 import { ActiveDialog } from './Dialogs';
 import {
   notifyRibbonToolActivated,
@@ -113,6 +115,25 @@ const RibbonHintButton: React.FC<
   },
 );
 
+/** Plain-language labels for the isometric grid & split-view toggles (RAPPORT §4: "VP:single" / "Iso Grid"). */
+function isoGridLabel(on: boolean | undefined, plane: string | undefined, lang: string | undefined): string {
+  const da = lang === 'da';
+  if (!on) return da ? 'Iso-gitter' : 'Iso Grid';
+  const p = plane ?? 'top';
+  const names: Record<string, [string, string]> = { top: ['Top', 'Top'], right: ['Right', 'Højre'], left: ['Left', 'Venstre'] };
+  return `Iso: ${(names[p] ?? names.top)[da ? 1 : 0]}`;
+}
+
+function splitViewLabel(mode: string | undefined, lang: string | undefined): string {
+  const da = lang === 'da';
+  switch (mode) {
+    case '2v': return da ? 'Delt: 2 ◫' : 'Split: 2 ◫';
+    case '2h': return da ? 'Delt: 2 ⊟' : 'Split: 2 ⊟';
+    case '4': return da ? 'Delt: 4 ⊞' : 'Split: 4 ⊞';
+    default: return da ? 'Delt: 1 ▢' : 'Split: 1 ▢';
+  }
+}
+
 const ToolBtn: React.FC<{
   cmd: string;
   label: string;
@@ -120,9 +141,11 @@ const ToolBtn: React.FC<{
   large?: boolean;
   onClick?: () => void;
   title?: string;
+  /** Plain-language "when to use" text; the tooltip then follows the learning-hint setting and custom aliases. */
+  describe?: string;
   hintCmd?: string | null;
   suppressHintOnClick?: boolean;
-}> = React.memo(({ cmd, label, icon, large, onClick, title, hintCmd, suppressHintOnClick }) => {
+}> = React.memo(({ cmd, label, icon, large, onClick, title, describe, hintCmd, suppressHintOnClick }) => {
   const { activeCommand, uiLang, customAliases, lispCommands, onRunCommand } = useContext(RibbonToolContext);
   const learningEnabled = useCommandLearningEnabled();
   const effectiveHintCmd = hintCmd === undefined ? cmd : hintCmd;
@@ -134,15 +157,9 @@ const ToolBtn: React.FC<{
       : highlight === 'preview'
         ? 'cli-hint-match'
         : '';
-  const computedTitle = formatRibbonButtonTitle(
-    label,
-    effectiveHintCmd,
-    uiLang,
-    customAliases,
-    title,
-    learningEnabled,
-    lispCommands,
-  );
+  const computedTitle = describe
+    ? formatPowerEditTooltip({ label, cmd, when: describe }, learningEnabled, customAliases)
+    : formatRibbonButtonTitle(label, effectiveHintCmd, uiLang, customAliases, title, learningEnabled, lispCommands);
   return (
     <button
       type="button"
@@ -376,9 +393,10 @@ export const Ribbon: React.FC<RibbonProps> = React.memo((props) => {
               parametric: 'Parametrisk',
               view: 'Visning',
               tools: 'Værktøjer',
+              poweredit: 'Power Edit',
               output: 'Output',
             };
-            const lbl = props.uiLang === 'da' ? daTabLabels[t] : t.charAt(0).toUpperCase() + t.slice(1);
+            const lbl = props.uiLang === 'da' ? daTabLabels[t] : t === 'poweredit' ? 'Power Edit' : t.charAt(0).toUpperCase() + t.slice(1);
             return (
               <RibbonTabButton
                 key={t}
@@ -873,17 +891,31 @@ export const Ribbon: React.FC<RibbonProps> = React.memo((props) => {
                 <ToolBtn cmd="VIEW" label="Named Views" icon="ZOOM" large onClick={() => props.onOpenDialog('views')} />
                 <ToolBtn cmd="UCS" label="2D UCS" icon="MOVE" large />
                 <div className="ribbon-col">
-                  {feat('sheets_publish_packaging') && (
+                  {feat('view_drafting_aids') && (
                     <>
-                      <ToolBtn cmd="ISOPLANE" label={doc.settings.isometricSnap ? `Iso:${doc.settings.isoplane ?? 'top'}` : 'Iso Grid'} icon="GRID" />
-                      <ToolBtn cmd="VPORTS" label={`VP:${doc.tiledVports ?? '1'}`} icon="RECTANG" />
+                      <ToolBtn
+                        cmd="ISOPLANE"
+                        label={isoGridLabel(doc.settings.isometricSnap, doc.settings.isoplane, props.uiLang)}
+                        icon="GRID"
+                        title={props.uiLang === 'da'
+                          ? 'Isometrisk gitter: klik skifter top → højre → venstre → fra. Slå ORTHO (F8) til for at låse stregerne til 30°/90°/150°.'
+                          : 'Isometric grid: each click cycles top → right → left → off. Turn on ORTHO (F8) to lock lines to 30°/90°/150°.'}
+                      />
+                      <ToolBtn
+                        cmd="VPORTS"
+                        label={splitViewLabel(doc.tiledVports, props.uiLang)}
+                        icon="RECTANG"
+                        title={props.uiLang === 'da'
+                          ? 'Delt skærm (kun visning): klik skifter 1 → 2 side om side → 2 over hinanden → 4 → 1.'
+                          : 'Split screen (view only): each click cycles 1 → 2 side by side → 2 stacked → 4 → 1.'}
+                      />
                     </>
                   )}
                   <ToolBtn cmd="REGEN" label="Regen" />
                 </div>
               </div>
               <div className="ribbon-group-title">
-                {feat('sheets_publish_packaging') ? 'Navigate, UCS & Viewports' : 'Navigate & UCS'}
+                {feat('view_drafting_aids') ? 'Navigate, UCS & Split View' : 'Navigate & UCS'}
               </div>
             </div>
             <div className="ribbon-group">
@@ -940,7 +972,7 @@ export const Ribbon: React.FC<RibbonProps> = React.memo((props) => {
                   <ToolBtn cmd="ID" label="ID Point" icon="POINT" />
                   <ToolBtn cmd="LIST" label="List Info" icon="TEXT" />
                   {feat('sheets_publish_packaging') && (
-                    <ToolBtn cmd="LAYERSTATE" label="LayerStates" icon="LAYER" onClick={() => props.onOpenDialog('styles')} />
+                    <ToolBtn cmd="LAYERSTATE" label={props.uiLang === 'da' ? 'Lagtilstande' : 'Layer States'} icon="LAYER" />
                   )}
                 </div>
               </div>
@@ -982,6 +1014,14 @@ export const Ribbon: React.FC<RibbonProps> = React.memo((props) => {
                   {feat('nesting_2d') && (
                     <ToolBtn cmd="NEST" label="2D Nesting" icon="NEST" large onClick={() => props.onOpenDialog('nesting')} title="2D True-Shape Sheet Nesting Studio (NEST)" />
                   )}
+                  <ToolBtn
+                    cmd="SPLITPARTS"
+                    label={props.uiLang === 'da' ? 'Opdel Emner' : 'Split Parts'}
+                    icon="SPLITPARTS"
+                    large
+                    onClick={() => props.onOpenDialog('splitParts')}
+                    title="Split multi-part drawing into individual CAD files with material/qty text cleanup & custom properties (SPLITPARTS)"
+                  />
                   {feat('compare_data_qa') && (
                     <ToolBtn cmd="AUDIT" label="Audit & Fix" icon="UNITS" large />
                   )}
@@ -989,7 +1029,7 @@ export const Ribbon: React.FC<RibbonProps> = React.memo((props) => {
                 <div className="ribbon-group-title">Automation, Compare & Data</div>
               </div>
             )}
-            {(feat('regions_boolean_curves') || feat('power_edit_tools')) && (
+            {feat('regions_boolean_curves') && (
               <div className="ribbon-group">
                 <div className="ribbon-group-body">
                   {feat('regions_boolean_curves') && (
@@ -999,44 +1039,16 @@ export const Ribbon: React.FC<RibbonProps> = React.memo((props) => {
                       <ToolBtn cmd="ELLIPSEARC" label="Ellip Arc" icon="ELLIPSE" large />
                     </>
                   )}
-                  {feat('power_edit_tools') && (
-                    <>
-                      <div className="ribbon-col">
-                        <ToolBtn cmd="BREAKATPOINT" label="Break1Pt" icon="TRIM" />
-                        <ToolBtn cmd="REVERSE" label="Reverse" icon="MIRROR" />
-                        <ToolBtn cmd="OOPS" label="Oops" icon="UNDO" />
-                      </div>
-                      <div className="ribbon-col">
-                        <ToolBtn cmd="LASSO" label="Lasso" icon="SPLINE" />
-                        <ToolBtn cmd="FENCE" label="Fence" icon="LINE" />
-                        <ToolBtn cmd="SELECTSIMILAR" label="SelSimilar" icon="QSELECT" />
-                      </div>
-                    </>
-                  )}
                 </div>
                 <div className="ribbon-group-title">Advanced Edit & Select</div>
               </div>
             )}
-            {(feat('power_edit_tools') || feat('regions_boolean_curves') || feat('automation_scripting')) && (
+            {(feat('regions_boolean_curves') || feat('automation_scripting')) && (
               <div className="ribbon-group">
                 <div className="ribbon-group-body">
-                  {feat('power_edit_tools') && (
+                  {feat('regions_boolean_curves') && (
                     <div className="ribbon-col">
-                      <ToolBtn cmd="TXTEXP" label="TxtExp" icon="EXPLODE" />
-                      <ToolBtn cmd="BURST" label="Burst" icon="EXPLODE" />
-                      <ToolBtn cmd="TCASE" label="TextCase" icon="TEXT" />
-                    </div>
-                  )}
-                  {(feat('regions_boolean_curves') || feat('power_edit_tools')) && (
-                    <div className="ribbon-col">
-                      {feat('regions_boolean_curves') && <ToolBtn cmd="SUPERHATCH" label="SuperHatch" icon="HATCH" />}
-                      {feat('power_edit_tools') && (
-                        <>
-                          <ToolBtn cmd="FLATTEN" label="Flatten" icon="MOVE" />
-                          <ToolBtn cmd="NCOPY" label="NCopy" icon="COPY" />
-                          <ToolBtn cmd="ISOPROJECT" label="IsoProj" icon="GRID" />
-                        </>
-                      )}
+                      <ToolBtn cmd="SUPERHATCH" label="SuperHatch" icon="HATCH" />
                     </div>
                   )}
                   {feat('automation_scripting') && (
@@ -1049,13 +1061,12 @@ export const Ribbon: React.FC<RibbonProps> = React.memo((props) => {
           </>
         )}
 
+        {activeTab === 'poweredit' && feat('power_edit_tools') && <PowerEditRibbonGroups Btn={ToolBtn} />}
+
         {activeTab === 'output' && (
           <>
             <div className="ribbon-group">
               <div className="ribbon-group-body">
-                {feat('sheets_publish_packaging') && (
-                  <ToolBtn cmd="LAYOUT" label="Layouts & MVIEW" icon="RECTANG" large onClick={() => props.onOpenDialog('layouts')} />
-                )}
                 <ToolBtn cmd="PLOT" label="Plot PDF" large onClick={() => props.onOpenDialog('plot')} />
                 <ToolBtn
                   cmd="EXPORTALLPDF"
@@ -1074,21 +1085,41 @@ export const Ribbon: React.FC<RibbonProps> = React.memo((props) => {
                     onClick={props.onOpenBatchExport}
                     title="Batch export all open drawings as DWG, DXF, F2D, SVG, or PDF (BATCHEXPORT)"
                   />
-                  {feat('sheets_publish_packaging') && (
-                    <>
-                      <ToolBtn cmd="SHEETSET" label="Sheet Set" icon="PLOT" />
-                      <ToolBtn cmd="ETRANSMIT" label="eTransmit" icon="SAVE" onClick={props.onExportETransmit} />
-                    </>
-                  )}
                 </div>
-                {feat('sheets_publish_packaging') && (
-                  <ToolBtn cmd="PUBLISH" label="Publish Set" icon="PLOT" large onClick={() => props.onOpenDialog('layouts')} />
-                )}
               </div>
-              <div className="ribbon-group-title">
-                {feat('sheets_publish_packaging') ? 'Sheets, Publish & Package' : 'Plot & Print'}
-              </div>
+              <div className="ribbon-group-title">Plot & Print</div>
             </div>
+            {feat('sheets_publish_packaging') && (
+              <div className="ribbon-group" data-ribbon-group="sheets-publish">
+                <div className="ribbon-group-body">
+                  <ToolBtn cmd="LAYOUT" label={props.uiLang === 'da' ? 'Ark' : 'Sheets'} icon="RECTANG" large />
+                  <div className="ribbon-col">
+                    <ToolBtn cmd="MVIEW" label={props.uiLang === 'da' ? '+ Viewport' : '+ Viewport'} icon="RECTANG" />
+                    <ToolBtn cmd="PAGESETUP" label={props.uiLang === 'da' ? 'Sideopsætning' : 'Page Setup'} icon="UNITS" />
+                    <ToolBtn cmd="VPLAYER" label={props.uiLang === 'da' ? 'VP-lag' : 'VP Layers'} icon="LAYER" />
+                  </div>
+                  <div className="ribbon-col">
+                    <ToolBtn cmd="PUBLISH" label={props.uiLang === 'da' ? 'Publicér PDF' : 'Publish PDF'} icon="PLOT" />
+                    <ToolBtn cmd="SHEETSET" label={props.uiLang === 'da' ? 'Tegningssæt' : 'Sheet Set'} icon="PLOT" />
+                    <ToolBtn cmd="PLOTSTYLE" label={props.uiLang === 'da' ? 'Plot-stile' : 'Plot Styles'} icon="HATCH" />
+                  </div>
+                </div>
+                <div className="ribbon-group-title">{props.uiLang === 'da' ? 'Ark og publicering' : 'Sheets & Publish'}</div>
+              </div>
+            )}
+            {feat('sheets_publish_packaging') && (
+              <div className="ribbon-group" data-ribbon-group="package-exchange">
+                <div className="ribbon-group-body">
+                  <ToolBtn cmd="ETRANSMIT" label={props.uiLang === 'da' ? 'Send som ZIP' : 'Send as ZIP'} icon="SAVE" large />
+                  <div className="ribbon-col">
+                    <ToolBtn cmd="TEMPLATE" label={props.uiLang === 'da' ? 'Skabelon' : 'Template'} icon="SAVE" />
+                    <ToolBtn cmd="SAVEGIT" label={props.uiLang === 'da' ? 'Git .f2d' : 'Git .f2d'} icon="SAVE" />
+                    <ToolBtn cmd="DWGOUTMODERN" label="DWG + DXF" icon="SAVE" />
+                  </div>
+                </div>
+                <div className="ribbon-group-title">{props.uiLang === 'da' ? 'Pak og udveksl' : 'Package & Exchange'}</div>
+              </div>
+            )}
             <div className="ribbon-group">
               <div className="ribbon-group-body">
                 <ToolBtn cmd="DWGOUT" label="Export DWG" icon="SAVE" large onClick={props.onExportDwg} />
@@ -1096,27 +1127,30 @@ export const Ribbon: React.FC<RibbonProps> = React.memo((props) => {
                 <ToolBtn cmd="SAVE" hintCmd={null} label="Save .f2d" icon="SAVE" large onClick={props.onSaveF2d} title="Save native Desk2D .f2d project" />
                 <ToolBtn cmd="SVGOUT" label="Export SVG" icon="SAVE" large onClick={props.onExportSvg} />
                 <ToolBtn cmd="PNG" hintCmd={null} label="Export PNG" icon="SAVE" large onClick={props.onExportPng} />
-                {feat('sheets_publish_packaging') && (
-                  <ToolBtn cmd="TEMPLATE" label="Save .dwt" icon="SAVE" large onClick={props.onSaveTemplate} />
-                )}
               </div>
               <div className="ribbon-group-title">CAD & Vector Export</div>
             </div>
-            {(feat('nesting_2d') || feat('cam_nesting')) && (
-              <div className="ribbon-group">
-                <div className="ribbon-group-body">
-                  {feat('nesting_2d') && (
-                    <ToolBtn cmd="NEST" label="2D Nesting" icon="NEST" large onClick={() => props.onOpenDialog('nesting')} title="2D True-Shape Sheet Nesting Studio (NEST)" />
-                  )}
-                  {feat('cam_nesting') && (
-                    <ToolBtn cmd="GCODEOUT" label="CNC / CAM" icon="UNITS" large onClick={() => props.onOpenDialog('v4Studio')} title="CNC / Laser Kerf, Joinery & G-Code Studio (GCODEOUT)" />
-                  )}
-                </div>
-                <div className="ribbon-group-title">
-                  {feat('cam_nesting') ? 'CNC, Laser & Nesting' : '2D Nesting'}
-                </div>
+            <div className="ribbon-group">
+              <div className="ribbon-group-body">
+                <ToolBtn
+                  cmd="SPLITPARTS"
+                  label={props.uiLang === 'da' ? 'Opdel Emner' : 'Split Parts'}
+                  icon="SPLITPARTS"
+                  large
+                  onClick={() => props.onOpenDialog('splitParts')}
+                  title="Split multi-part drawing into individual CAD files with material/qty text cleanup & custom properties (SPLITPARTS)"
+                />
+                {feat('nesting_2d') && (
+                  <ToolBtn cmd="NEST" label="2D Nesting" icon="NEST" large onClick={() => props.onOpenDialog('nesting')} title="2D True-Shape Sheet Nesting Studio (NEST)" />
+                )}
+                {feat('cam_nesting') && (
+                  <ToolBtn cmd="GCODEOUT" label="CNC / CAM" icon="UNITS" large onClick={() => props.onOpenDialog('v4Studio')} title="CNC / Laser Kerf, Joinery & G-Code Studio (GCODEOUT)" />
+                )}
               </div>
-            )}
+              <div className="ribbon-group-title">
+                {feat('cam_nesting') ? 'Parts, CNC & Nesting' : 'Parts & Nesting'}
+              </div>
+            </div>
             <div className="ribbon-group">
               <div className="ribbon-group-body">
                 <ToolBtn cmd="PURGE" label="Purge" icon="ERASE" large />
@@ -1149,6 +1183,7 @@ export const Ribbon: React.FC<RibbonProps> = React.memo((props) => {
         onOpenPlot={() => props.onOpenDialog('plot')}
         onOpenBatchPdf={props.onOpenBatchPdf}
         onOpenBatchExport={props.onOpenBatchExport}
+        onOpenSplitParts={() => props.onOpenDialog('splitParts')}
         onExportDwg={props.onExportDwg}
         onExportDxf={props.onExportDxf}
         onExportSvg={props.onExportSvg}

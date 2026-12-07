@@ -1,0 +1,1143 @@
+/**
+ * Power Edit & CAD Utilities (`power_edit_tools`) — AGENTS.md §7 interaction layer.
+ *
+ * - §7.1 verb-first: every command that needs objects asks for them on the canvas (filtered picks) instead of
+ *   ending with "select … first".
+ * - §7.2/7.3: ISOPROJECT and NCOPY place their result with a live ghost; CALIBRATE confirms with a scaled ghost.
+ * - Shape-preserving SPLINEDIT Fit/CV switch, SELLAYER layer choice, SELECTSIMILAR refinement, safe GOTOURL.
+ *
+ * Hooks are called first by `commandRunner` (start / point / input / preview / object-pick); returning `null`
+ * hands control back to the existing v3/v4/v5 runners unchanged.
+ */
+import {
+  bboxCenter,
+  bboxUnion,
+  dist,
+  emptyBBox,
+  isBBoxValid,
+  matBlockTransform,
+  type BBox,
+  type Point2D,
+  type Projection2DMode,
+} from '@geom/index';
+import {
+  clipEntitiesToPolygon,
+  cloneEntity,
+  convertSplineMode,
+  countDocumentZ,
+  describeSimilarCriteria,
+  entityBBox,
+  enforcePure2DDocument,
+  flattenDocument2D,
+  isEntityLocked,
+  isEntityVisible,
+  layersWithVisibleObjects,
+  normalizeHyperlinkUrl,
+  parseCadInput,
+  parseNumberExpr,
+  pickBestEntity,
+  projectEntities2D,
+  resolveDynamicInsertEntities,
+  resolveEffectiveLayerStyle,
+  scaleEntity,
+  selectByLayer,
+  selectSimilarByCriteria,
+  entitySizeKey,
+  transformEntityByMatrix,
+  translateEntity,
+  type CadDocument,
+  type CadEntity,
+  updateAssociativeArray,
+} from '@core/index';
+import { calibrateEntitiesBy2Points, simplifyImportedMicroSegments } from '@export/index';
+import type { ActiveCommandState, CommandActionResult, CommandPreview } from './commandRunner';
+
+// ---------------------------------------------------------------------------
+// §7.1 Verb-first selection specs
+// ---------------------------------------------------------------------------
+
+interface PickSpec {
+  /** Plain-language plural noun, no article, for prompts ("text objects"). */
+  noun: string;
+  /** Single-object phrase with article for click prompts of `single` commands ("a spline"). */
+  one?: string;
+  filter: (e: CadEntity, doc: CadDocument) => boolean;
+  /** Finish selection after the first valid pick. */
+  single?: boolean;
+  /** Offer an explicit "Whole drawing" chip (never the silent default). */
+  allowAll?: boolean;
+}
+
+const unlocked = (e: CadEntity, doc: CadDocument) => !isEntityLocked(e, doc);
+const ofTypes =
+  (...types: CadEntity['type'][]) =>
+  (e: CadEntity, doc: CadDocument) =>
+    types.includes(e.type) && unlocked(e, doc);
+
+export const POWER_EDIT_PICK_SPECS: Readonly<Record<string, PickSpec>> = {
+  SELECTSIMILAR: { noun: 'example objects', one: 'one example object', filter: () => true, single: true },
+  REVERSE: { noun: 'lines, arcs, polylines or splines', filter: ofTypes('line', 'arc', 'polyline', 'spline') },
+  TCASE: { noun: 'text objects', filter: ofTypes('text', 'mtext', 'leader', 'arctext', 'table') },
+  TXTEXP: { noun: 'TEXT or MTEXT objects', filter: ofTypes('text', 'mtext') },
+  BURST: { noun: 'block inserts', filter: ofTypes('insert') },
+  // Copying out of a block never changes it, so locked underlays / xrefs are fine (only visible ones).
+  NCOPY: {
+    noun: 'blocks or xrefs',
+    one: 'a block or xref',
+    filter: (e, d) => (e.type === 'insert' || e.type === 'xref') && isEntityVisible(e, d),
+    single: true,
+  },
+  GOTOURL: { noun: 'objects to link', one: 'the object to link', filter: unlocked, single: true },
+  SPLINEDIT: { noun: 'splines', one: 'a spline', filter: ofTypes('spline'), single: true },
+  SLOTEQUAL: { noun: 'slots (made with Slot)', filter: (e, d) => e.type === 'polyline' && Boolean(e.slotMeta) && unlocked(e, d) },
+  // Objects pinned by a Fix constraint are never scaled (the app restores them), so they are not offered either.
+  CALIBRATE: { noun: 'objects to scale (unlocked, not held by a Fix constraint)', filter: (e, d) => unlocked(e, d) && !isFixConstrained(e, d), allowAll: true },
+  ISOPROJECT: { noun: 'objects to project', filter: (e, d) => isEntityVisible(e, d) },
+  SIMPLIFYCURVES: {
+    noun: 'imported polylines to clean up',
+    filter: (e, d) => e.type === 'polyline' && unlocked(e, d),
+    allowAll: true,
+  },
+};
+
+/**
+ * "Whole drawing" for an allowAll command: every eligible object. For CALIBRATE that includes objects on
+ * hidden layers (so the drawing never ends up at two scales); locked layers are skipped like in every modify command.
+ */
+function isFixConstrained(e: CadEntity, doc: CadDocument): boolean {
+  return (doc.constraints ?? []).some((c) => c.kind === 'fix' && c.entityIds.includes(e.id));
+}
+
+function wholeDrawingIds(name: string, doc: CadDocument): string[] {
+  const spec = POWER_EDIT_PICK_SPECS[name];
+  return doc.entities.filter((e) => spec.filter(e, doc)).map((e) => e.id);
+}
+
+function calibrateStart(doc: CadDocument, ids: string[], mode: 'ALL' | 'SEL'): CommandActionResult {
+  const state: ActiveCommandState = { name: 'CALIBRATE', step: 0, mode, prompt: '', options: [], points: [], entityIds: ids };
+  const scope = calibrateScope(state, doc);
+  return {
+    nextState: { ...state, prompt: `CALIBRATE (${scope}): Pick the first point of a distance you know:` },
+    logs: [`CALIBRATE: ${scope} will be scaled. Click two points whose true distance you know, then type that distance — you confirm with Apply after the preview.`],
+  };
+}
+
+function calibrateScope(state: ActiveCommandState, doc: CadDocument): string {
+  const ids = new Set(state.entityIds ?? []);
+  const n = ids.size;
+  if (state.mode !== 'ALL') return `${n} selected object${n === 1 ? '' : 's'}`;
+  const hidden = doc.entities.filter((e) => ids.has(e.id) && !isEntityVisible(e, doc)).length;
+  const locked = doc.entities.filter((e) => isEntityLocked(e, doc)).length;
+  const fixed = doc.entities.filter((e) => !isEntityLocked(e, doc) && isFixConstrained(e, doc)).length;
+  const extras = [
+    hidden ? `incl. ${hidden} on hidden layers` : '',
+    locked ? `${locked} on locked layers skipped` : '',
+    fixed ? `${fixed} held by a Fix constraint skipped` : '',
+  ].filter(Boolean);
+  return `WHOLE drawing, ${n} object${n === 1 ? '' : 's'}${extras.length ? `, ${extras.join(', ')}` : ''}`;
+}
+
+function eligibleIds(spec: PickSpec, doc: CadDocument, ids: ReadonlySet<string>): string[] {
+  if (ids.size === 0) return [];
+  return doc.entities.filter((e) => ids.has(e.id) && spec.filter(e, doc)).map((e) => e.id);
+}
+
+function selectState(name: string, spec: PickSpec): ActiveCommandState {
+  const options = spec.single ? [] : [{ label: 'Done', keyword: 'DONE' }];
+  if (spec.allowAll) options.push({ label: 'Whole drawing', keyword: 'ALL' });
+  return {
+    name,
+    step: -1,
+    mode: 'SELECT',
+    prompt: spec.single
+      ? `${name}: Click ${spec.one ?? spec.noun}:`
+      : `${name}: Select ${spec.noun} (click, or W / C for a window), then Enter:`,
+    options,
+    points: [],
+    entityIds: [],
+  };
+}
+
+function startSelect(name: string, spec: PickSpec, hadSelection: boolean): CommandActionResult {
+  return {
+    nextState: selectState(name, spec),
+    logs: [
+      hadSelection
+        ? `${name}: The current selection has no ${spec.noun}. Select ${spec.noun} on the canvas (Esc cancels).`
+        : `${name}: Select ${spec.noun} on the canvas (Esc cancels).`,
+    ],
+  };
+}
+
+/** True when `state` is a Power Edit verb-first SELECT step (generic Enter / W / C / ALL handling applies). */
+export function isPowerEditSelectState(state: ActiveCommandState): boolean {
+  return (
+    (state.mode === 'SELECT' || state.mode === 'SELECT_W' || state.mode === 'SELECT_C') &&
+    Object.prototype.hasOwnProperty.call(POWER_EDIT_PICK_SPECS, state.name)
+  );
+}
+
+/**
+ * Window / Crossing / ALL in a Power Edit SELECT step: keep only objects the command can use, so the
+ * highlighted set and its count match what will actually be processed.
+ */
+export function filterPowerEditSelection(state: ActiveCommandState, res: CommandActionResult, doc: CadDocument): CommandActionResult {
+  const next = res.nextState;
+  if (!next || !isPowerEditSelectState(next) || next.name !== state.name) return res;
+  // Typing W / C (or the first corner) is not a finished pick yet — filter once the window is complete.
+  if (next.mode !== 'SELECT') return res;
+  const spec = POWER_EDIT_PICK_SPECS[state.name];
+  const raw = next.entityIds ?? [];
+  // Nothing picked by a plain input (e.g. a typo): keep its own message. A finished empty window still re-asks below.
+  if (raw.length === 0 && state.mode === 'SELECT') return res;
+  const kept = eligibleIds(spec, doc, new Set(raw));
+  // Single-object commands: W / C / Last / Previous / ALL take the first usable object and go on.
+  if (spec.single && kept.length > 0) return tryStartPowerEditCommand(state.name, doc, new Set([kept[0]])) ?? res;
+  if (spec.single) {
+    const why = raw.length === 0 ? 'The window caught nothing' : 'None of those objects can be used';
+    return { ...res, nextState: selectState(state.name, spec), selection: new Set(), logs: [`${state.name}: ${why} — click ${spec.one ?? spec.noun}.`] };
+  }
+  if (kept.length === raw.length) return res;
+  const skipped = raw.length - kept.length;
+  return {
+    ...res,
+    nextState: { ...next, entityIds: kept, prompt: `${state.name} (${kept.length} selected): Click more ${spec.noun}, or press Enter to continue:` },
+    selection: new Set(kept),
+    logs: [`${state.name}: ${kept.length} object(s) selected (${skipped} skipped — not ${spec.noun}).`],
+  };
+}
+
+/** Object-pick override for `isObjectPickStep` (OSNAP off while picking objects, on while placing). */
+export function powerEditObjectPick(state: ActiveCommandState): boolean | undefined {
+  if (state.name === 'NCOPY') return state.mode === 'NESTED' || state.mode === 'SELECT';
+  if (state.name === 'SELLAYER') return true;
+  if (state.name === 'ARRAYEDIT' && state.step === 0) return true;
+  return undefined;
+}
+
+// ---------------------------------------------------------------------------
+// Small helpers
+// ---------------------------------------------------------------------------
+
+function bboxOf(entities: readonly CadEntity[], doc: CadDocument): BBox {
+  let bb = emptyBBox();
+  for (const e of entities) {
+    const eb = entityBBox(e, doc);
+    if (isBBoxValid(eb)) bb = bboxUnion(bb, eb);
+  }
+  return bb;
+}
+
+function fmt(v: number, doc: CadDocument): string {
+  return v.toFixed(Math.max(0, Math.min(6, doc.settings.precision ?? 3)));
+}
+
+/** Deviation as % of the curve size (tolerance = 0.01 % of size); empty for a zero-size curve. */
+function pctOfSize(dev: number, tolerance: number): string {
+  return tolerance > 0 ? `${((dev / tolerance) * 0.01).toPrecision(2)} %` : 'n/a';
+}
+
+/** An upper bound that never rounds a small non-zero value down to "0.000" (then: "less than 0.001"). */
+function fmtUpTo(v: number, doc: CadDocument): string {
+  const p = Math.max(0, Math.min(6, doc.settings.precision ?? 3));
+  const step = 10 ** -p;
+  return v > 0 && v < step / 2 ? `less than ${step.toFixed(p)}` : fmt(v, doc);
+}
+
+const GHOST_PREVIEW_LIMIT = 2500;
+
+function ghostPreview(entities: readonly CadEntity[], dx: number, dy: number): CadEntity[] {
+  const out: CadEntity[] = [];
+  for (let i = 0; i < entities.length && i < GHOST_PREVIEW_LIMIT; i++) out.push(translateEntity(entities[i], dx, dy));
+  return out;
+}
+
+/**
+ * World-space children of a block/xref that are VISIBLE in the drawing (same layer rules as the canvas), so the ghost
+ * and the copy match what the user sees. `hidden` counts children left out because their layer is off/frozen.
+ */
+function nestedWorldChildren(parent: CadEntity, doc: CadDocument): { children: CadEntity[]; hidden: number } {
+  let all: CadEntity[];
+  let visible: CadEntity[];
+  if (parent.type === 'insert') {
+    all = resolveDynamicInsertEntities(parent, doc, { applyLayerVisibility: false });
+    visible = resolveDynamicInsertEntities(parent, doc).filter((c) => isEntityVisible(c, doc));
+  } else if (parent.type === 'xref') {
+    // Same rules as the canvas: nothing is drawn until the reference is loaded, and the xref's own layer overrides apply.
+    const m = matBlockTransform(parent.position, parent.rotation, parent.scaleX, parent.scaleY, { x: 0, y: 0 });
+    all = parent.entities.map((c) => transformEntityByMatrix(c, m));
+    const overrides = parent.layerOverrides;
+    const xrefDoc = overrides && Object.keys(overrides).length > 0 ? { ...doc, layers: doc.layers.map((l) => resolveEffectiveLayerStyle(l, overrides)) } : doc;
+    // A copy lands on the child's layer in THIS drawing, so it must be visible there too (else it would vanish).
+    visible = parent.loaded ? all.filter((c) => isEntityVisible(c, xrefDoc) && isEntityVisible(c, doc)) : [];
+  } else {
+    return { children: [], hidden: 0 };
+  }
+  const hidden = Math.max(0, all.length - visible.length);
+  if (parent.clipPolygon && parent.clipPolygon.length >= 3) {
+    visible = clipEntitiesToPolygon(visible, parent.clipPolygon, doc);
+  }
+  return { children: visible.map((c) => cloneEntity(c, true)), hidden };
+}
+
+const PROJ_MODES: Record<string, Projection2DMode> = {
+  TOP: 'iso-top',
+  T: 'iso-top',
+  LEFT: 'iso-left',
+  L: 'iso-left',
+  RIGHT: 'iso-right',
+  R: 'iso-right',
+  DIMETRIC: 'dimetric',
+  D: 'dimetric',
+  CABINET: 'cabinet',
+  CAB: 'cabinet',
+  CAVALIER: 'cavalier',
+  CAV: 'cavalier',
+  CYLINDER: 'cylinder',
+  CYL: 'cylinder',
+};
+
+const PROJ_LABEL: Record<Projection2DMode, string> = {
+  'iso-top': 'Iso Top',
+  'iso-left': 'Iso Left',
+  'iso-right': 'Iso Right',
+  dimetric: 'Dimetric',
+  cabinet: 'Cabinet',
+  cavalier: 'Cavalier',
+  cylinder: 'Cylinder',
+};
+
+function isoLabel(state: ActiveCommandState): string {
+  return PROJ_LABEL[(state.pendingText as Projection2DMode) ?? 'iso-top'] ?? 'Iso Top';
+}
+
+// ---------------------------------------------------------------------------
+// START
+// ---------------------------------------------------------------------------
+
+export function tryStartPowerEditCommand(
+  name: string,
+  doc: CadDocument,
+  selectedIds: ReadonlySet<string>,
+): CommandActionResult | null {
+  const spec = POWER_EDIT_PICK_SPECS[name];
+  let ids: string[] = [];
+  if (spec) {
+    ids = eligibleIds(spec, doc, selectedIds);
+    if (ids.length === 0) return startSelect(name, spec, selectedIds.size > 0);
+  }
+
+  switch (name) {
+    case 'SELECTSIMILAR':
+      return runSelectSimilar(doc, ids, { layer: true, color: false, size: false });
+
+    case 'SELLAYER': {
+      if (selectedIds.size > 0) {
+        const layers = [...new Set(doc.entities.filter((e) => selectedIds.has(e.id)).map((e) => e.layer))];
+        return selectLayersResult(doc, layers);
+      }
+      const top = layersWithVisibleObjects(doc).slice(0, 6);
+      return {
+        nextState: {
+          name: 'SELLAYER',
+          step: 0,
+          prompt: `SELLAYER: Click an object to select everything on its layer, or choose a layer (Enter = current "${doc.currentLayer}"):`,
+          options: top.map((l) => ({ label: `${l.name} (${l.count})`, keyword: l.name })),
+          points: [],
+        },
+        logs: ['SELLAYER: Click any object on the layer you want, pick a layer chip, or type a layer name.'],
+      };
+    }
+
+    case 'SPLINEDIT': {
+      const sp = doc.entities.find((e) => e.id === ids[0]);
+      if (!sp || sp.type !== 'spline') return null;
+      const modeLabel = sp.mode === 'cv' ? 'Control points (CV)' : 'Fit points';
+      return {
+        nextState: {
+          name: 'SPLINEDIT',
+          step: 0,
+          prompt: `SPLINEDIT (${modeLabel}, ${sp.closed ? 'closed' : 'open'}): Fit points = the curve passes through them · Control points = the curve is pulled towards them. The shape is kept when switching (exactly, or within 0.01 % for Control → Fit points):`,
+          options: [
+            { label: sp.mode === 'cv' ? 'Edit as Fit points' : 'Edit as Control points', keyword: sp.mode === 'cv' ? 'FIT' : 'CV' },
+            { label: sp.closed ? 'Open' : 'Close', keyword: 'CLOSE' },
+            { label: 'Reverse direction', keyword: 'REVERSE' },
+          ],
+          points: [],
+          entityIds: [sp.id],
+        },
+      };
+    }
+
+    case 'GOTOURL': {
+      const ent = doc.entities.find((e) => e.id === ids[0]);
+      if (!ent) return null;
+      if (ent.url) {
+        return {
+          nextState: {
+            name: 'GOTOURL',
+            step: 0,
+            prompt: `GOTOURL: Link is ${ent.url} — Open it, Remove it, or type a new web address:`,
+            options: [
+              { label: 'Open link ↗', keyword: 'OPEN' },
+              { label: 'Remove link', keyword: 'REMOVE' },
+            ],
+            points: [],
+            entityIds: [ent.id],
+          },
+          expectText: true,
+        };
+      }
+      return {
+        nextState: {
+          name: 'GOTOURL',
+          step: 0,
+          prompt: 'GOTOURL: Type the web address to attach (e.g. https://example.com):',
+          options: [],
+          points: [],
+          entityIds: [ent.id],
+        },
+        expectText: true,
+      };
+    }
+
+    case 'CALIBRATE': {
+      return calibrateStart(doc, ids, 'SEL');
+    }
+
+    case 'ISOPROJECT':
+      return {
+        nextState: {
+          name: 'ISOPROJECT',
+          step: 0,
+          mode: 'MODE',
+          prompt: `ISOPROJECT (${ids.length} object${ids.length === 1 ? '' : 's'}): Choose projection (Enter = Iso Top):`,
+          options: [
+            { label: 'Iso Top', keyword: 'TOP' },
+            { label: 'Iso Left', keyword: 'LEFT' },
+            { label: 'Iso Right', keyword: 'RIGHT' },
+            { label: 'Dimetric', keyword: 'DIMETRIC' },
+            { label: 'Cabinet', keyword: 'CABINET' },
+            { label: 'Cavalier', keyword: 'CAVALIER' },
+            { label: 'Cylinder', keyword: 'CYLINDER' },
+          ],
+          points: [],
+          entityIds: ids,
+        },
+      };
+
+    case 'NCOPY': {
+      const parent = doc.entities.find((e) => e.id === ids[0]);
+      if (!parent) return null;
+      if (parent.type === 'xref' && !parent.loaded) {
+        return { nextState: null, logs: [`NCOPY: The external reference "${parent.name}" is not loaded — load it first (Xref Manager), then run NCOPY again.`] };
+      }
+      const { children, hidden } = nestedWorldChildren(parent, doc);
+      const label = parent.type === 'insert' ? `block "${parent.blockName}"` : parent.type === 'xref' ? `xref "${parent.name}"` : 'object';
+      const hiddenNote = hidden ? ` ${hidden} object(s) on layers that are off or frozen are left out (a copy there would not show).` : '';
+      if (children.length === 0) {
+        return {
+          nextState: null,
+          logs: [hidden ? `NCOPY: Nothing visible to copy — all ${hidden} object(s) in the ${label} are on layers that are off or frozen. Turn those layers on first.` : 'NCOPY: The block has no geometry to copy.'],
+        };
+      }
+      return {
+        nextState: ncopyBaseState(label, children, []),
+        logs: [`NCOPY: ${children.length} visible object(s) in ${label}.${hiddenNote} Click a base point and then where the copy goes, or choose Pick objects / In place.`],
+      };
+    }
+
+    case 'FLATTEN': {
+      const z = countDocumentZ(doc);
+      if (z.zValues === 0 && z.nonFinite === 0) {
+        return {
+          nextState: null,
+          logs: ['FLATTEN: Nothing to flatten — no object has a Z height (DXF/DWG import already stores 2D only).'],
+        };
+      }
+      const flat = flattenDocument2D(doc);
+      return {
+        nextState: null,
+        docPatch: () => flat,
+        pushUndo: true,
+        logs: [
+          z.zValues > 0
+            ? `FLATTEN: Removed ${z.zValues} Z value(s) from ${z.objects} object(s)${z.inBlocks ? ` (${z.inBlocks} inside block definitions)` : ''}. The drawing is now flat (Z = 0).`
+            : 'FLATTEN: No Z heights found.',
+          ...(z.nonFinite ? [`FLATTEN: Also repaired ${z.nonFinite} invalid number(s) (NaN/Infinity) to 0.`] : []),
+        ],
+      };
+    }
+
+    case 'PURE2D': {
+      if (doc.settings.enforcePure2D) {
+        return {
+          nextState: {
+            name: 'PURE2D',
+            step: 0,
+            prompt: 'PURE2D: "Enforce pure 2D" is ON (future SVG imports are flattened). Apply again (Enter) or turn Off:',
+            options: [
+              { label: 'Apply again', keyword: 'APPLY' },
+              { label: 'Turn Off', keyword: 'OFF' },
+            ],
+            points: [],
+          },
+        };
+      }
+      return applyPure2D(doc);
+    }
+
+    case 'SIMPLIFYCURVES': {
+      const res = simplifyImportedMicroSegments(doc, ids, 0.05);
+      if (res.simplifiedCount === 0) {
+        return {
+          nextState: null,
+          logs: [`SIMPLIFYCURVES: Checked ${ids.length} polyline(s) — none had micro-segments to merge (nothing changed).`],
+        };
+      }
+      return {
+        nextState: null,
+        docPatch: (d) => simplifyImportedMicroSegments(d, ids, 0.05).doc,
+        pushUndo: true,
+        selection: new Set(ids),
+        logs: [`SIMPLIFYCURVES: Simplified ${res.simplifiedCount} of ${ids.length} polyline(s), removed ${res.verticesSaved} tiny vertices (Ctrl+Z to undo).`],
+      };
+    }
+
+    case 'ARRAYEDIT': {
+      const member = doc.entities.find((e) => selectedIds.has(e.id) && e.arrayMeta);
+      if (member?.arrayMeta) return openArrayEditor(member.arrayMeta.arrayId, doc);
+      return {
+        nextState: { name: 'ARRAYEDIT', step: 0, prompt: 'ARRAYEDIT: Click any object of an array made with Array:', options: [], points: [] },
+        logs: ['ARRAYEDIT: Click a member of the array — it opens in the Array dialog for editing.'],
+      };
+    }
+
+    default:
+      return null; // REVERSE / TCASE / TXTEXP / BURST / SLOTEQUAL: gating passed, existing runners do the work.
+  }
+}
+
+function openArrayEditor(arrayId: string, doc: CadDocument): CommandActionResult {
+  // Dry run first: an array that cannot be rebuilt safely is explained right away, not after editing the dialog.
+  const check = updateAssociativeArray(doc, arrayId, {});
+  if (check.error) return { nextState: null, logs: [`ARRAYEDIT: ${check.error}`] };
+  const moved = check.movedCenter;
+  return {
+    nextState: null,
+    // A polar array moved as a whole: the dialog starts from its real center (a draft — Cancel changes nothing).
+    openDialog: 'array',
+    dialogTab: `edit:${arrayId}`,
+    logs: [
+      ...(moved ? [`ARRAYEDIT: This array was moved after it was made — the dialog uses its real center ${moved.x.toFixed(2)}, ${moved.y.toFixed(2)}.`] : []),
+      'ARRAYEDIT: Edit rows, columns, spacing or count in the Array dialog, then click Update Array.',
+    ],
+  };
+}
+
+function applyPure2D(doc: CadDocument): CommandActionResult {
+  const res = enforcePure2DDocument(doc);
+  const z = countDocumentZ(doc); // same scope as FLATTEN (model + block definitions, NaN repairs)
+  return {
+    nextState: null,
+    docPatch: (d) => enforcePure2DDocument(d).doc,
+    pushUndo: true,
+    logs: [
+      res.zValuesFound > 0
+        ? `PURE2D: Removed ${res.zValuesFound} Z value(s)${z.inBlocks ? ` (${z.inBlocks} object(s) inside block definitions)` : ''}. The drawing is flat (Z = 0).`
+        : 'PURE2D: No Z heights found — the drawing is already flat.',
+      ...(z.nonFinite ? [`PURE2D: Also repaired ${z.nonFinite} invalid number(s) (NaN/Infinity) to 0.`] : []),
+      'PURE2D: Setting "Enforce pure 2D" is now ON — future SVG imports are flattened too. Run PURE2D again and choose Turn Off to stop.',
+    ],
+  };
+}
+
+function selectLayersResult(doc: CadDocument, layers: string[]): CommandActionResult {
+  const ids = new Set<string>();
+  for (const l of layers) for (const id of selectByLayer(doc, l)) ids.add(id);
+  return {
+    nextState: null,
+    selection: ids,
+    logs: [`SELLAYER: Selected ${ids.size} object(s) on layer ${layers.map((l) => `"${l}"`).join(', ')}.`],
+  };
+}
+
+function runSelectSimilar(
+  doc: CadDocument,
+  seeds: string[],
+  c: { layer: boolean; color: boolean; size: boolean },
+): CommandActionResult {
+  const sel = selectSimilarByCriteria(doc, new Set(seeds), c);
+  const onOff = (v: boolean) => (v ? 'on' : 'off');
+  return {
+    nextState: {
+      name: 'SELECTSIMILAR',
+      step: 0,
+      mode: 'REFINE',
+      prompt: `SELECTSIMILAR: ${sel.size} selected (same ${describeSimilarCriteria(c)}). Refine, or Enter to finish:`,
+      options: [
+        // "Same size" only where the object type has a defined size (radius, length, height, scale…).
+        ...(doc.entities.some((e) => seeds.includes(e.id) && entitySizeKey(e) !== null)
+          ? [{ label: `Same size: ${onOff(c.size)}`, keyword: 'SIZE' }]
+          : []),
+        { label: `Same color: ${onOff(c.color)}`, keyword: 'COLOR' },
+        { label: `Same layer: ${onOff(c.layer)}`, keyword: 'LAYER' },
+        { label: 'Done', keyword: 'DONE' },
+      ],
+      points: [],
+      entityIds: seeds,
+      numbers: [c.layer ? 1 : 0, c.color ? 1 : 0, c.size ? 1 : 0],
+    },
+    selection: sel,
+    logs: [`SELECTSIMILAR: Selected ${sel.size} object(s) with the same ${describeSimilarCriteria(c)}.`],
+  };
+}
+
+function ncopyBaseState(label: string, children: CadEntity[], chosen: string[]): ActiveCommandState {
+  const n = chosen.length > 0 ? chosen.length : children.length;
+  return {
+    name: 'NCOPY',
+    step: 0,
+    mode: 'BASE',
+    prompt: `NCOPY (${n} of ${children.length} object${children.length === 1 ? '' : 's'} from ${label}): Specify base point:`,
+    options: [
+      { label: 'Pick objects…', keyword: 'PICK' },
+      { label: 'In place', keyword: 'INPLACE' },
+    ],
+    points: [],
+    entityIds: chosen,
+    ghostEntities: children,
+    pendingText: label,
+  };
+}
+
+function ncopyChosen(state: ActiveCommandState): CadEntity[] {
+  const all = state.ghostEntities ?? [];
+  const chosen = new Set(state.entityIds ?? []);
+  return chosen.size > 0 ? all.filter((e) => chosen.has(e.id)) : all;
+}
+
+function commitCopies(entities: CadEntity[], dx: number, dy: number, log: string): CommandActionResult {
+  const placed = entities.map((e) => translateEntity(cloneEntity(e, true), dx, dy));
+  return {
+    nextState: null,
+    docPatch: (d) => ({ ...d, entities: [...d.entities, ...placed] }),
+    pushUndo: true,
+    selection: new Set(placed.map((e) => e.id)),
+    logs: [log],
+  };
+}
+
+// ---------------------------------------------------------------------------
+// POINT
+// ---------------------------------------------------------------------------
+
+export function tryHandlePowerEditPoint(
+  state: ActiveCommandState,
+  worldPt: Point2D,
+  doc: CadDocument,
+  pickTol: number,
+): CommandActionResult | null {
+  if (isPowerEditSelectState(state) && state.mode !== 'SELECT') return null; // W / C corner: commandRunner
+  if (isPowerEditSelectState(state) && state.mode === 'SELECT') {
+    const spec = POWER_EDIT_PICK_SPECS[state.name];
+    const hit = pickBestEntity(doc, worldPt, pickTol, (e) => spec.filter(e, doc));
+    if (!hit) {
+      const any = pickBestEntity(doc, worldPt, pickTol);
+      return {
+        nextState: state,
+        logs: [
+          any
+            ? `${state.name}: That ${any.type} cannot be used here — click ${spec.one ?? spec.noun}.`
+            : `${state.name}: No object there — click ${spec.one ?? spec.noun}${spec.single ? '' : ', or press Enter when done'}.`,
+        ],
+      };
+    }
+    if (spec.single) return tryStartPowerEditCommand(state.name, doc, new Set([hit.id]));
+    const current = new Set(state.entityIds ?? []);
+    // Like the core SELECT step: a click on a grouped object (e.g. an imported PDF) takes its whole group.
+    const picked = hit.groupId
+      ? doc.entities.filter((e) => e.groupId === hit.groupId && spec.filter(e, doc)).map((e) => e.id)
+      : [hit.id];
+    const removing = current.has(hit.id);
+    for (const id of picked) {
+      if (removing) current.delete(id);
+      else current.add(id);
+    }
+    const arr = [...current];
+    return {
+      nextState: { ...state, entityIds: arr, prompt: `${state.name} (${arr.length} selected): Click more ${spec.noun}, or press Enter to continue:` },
+      selection: current,
+    };
+  }
+
+  switch (state.name) {
+    case 'SELLAYER': {
+      const hit = pickBestEntity(doc, worldPt, pickTol);
+      if (!hit) return { nextState: state, logs: ['SELLAYER: No object there — click an object on the layer you want.'] };
+      return selectLayersResult(doc, [hit.layer]);
+    }
+
+    case 'ARRAYEDIT': {
+      if (state.step !== 0) return null;
+      const ent = pickBestEntity(doc, worldPt, pickTol, (e) => Boolean(e.arrayMeta));
+      if (!ent?.arrayMeta) {
+        return { nextState: state, logs: ['ARRAYEDIT: That object is not part of an array made with Array — click an array member.'] };
+      }
+      return openArrayEditor(ent.arrayMeta.arrayId, doc);
+    }
+
+    case 'CALIBRATE': {
+      if (state.step === 0) {
+        return { nextState: { ...state, step: 1, points: [worldPt], basePoint: worldPt, prompt: 'CALIBRATE: Pick the second point of the known distance:' } };
+      }
+      if (state.step === 1) {
+        const measured = dist(state.points[0], worldPt);
+        if (!(measured > 1e-9)) return { nextState: state, logs: ['CALIBRATE: The two points must be different.'] };
+        return {
+          nextState: {
+            ...state,
+            step: 2,
+            points: [state.points[0], worldPt],
+            basePoint: null,
+            prompt: `CALIBRATE (measured ${fmt(measured, doc)}): Type the TRUE distance between the two points:`,
+          },
+          expectText: true,
+        };
+      }
+      return { nextState: state };
+    }
+
+    case 'ISOPROJECT': {
+      if (state.mode !== 'PLACE') return { nextState: state, logs: ['ISOPROJECT: Choose a projection first (chips or type TOP/LEFT/…).'] };
+      const ghost = state.ghostEntities ?? [];
+      const base = state.basePoint ?? worldPt;
+      return commitCopies(
+        ghost,
+        worldPt.x - base.x,
+        worldPt.y - base.y,
+        `ISOPROJECT (${isoLabel(state)}): Placed ${ghost.length} projected object(s).`,
+      );
+    }
+
+    case 'NCOPY': {
+      if (state.mode === 'NESTED') {
+        const pool = state.ghostEntities ?? [];
+        const hit = pickBestEntity({ ...doc, entities: pool }, worldPt, pickTol);
+        if (!hit) return { nextState: state, logs: ['NCOPY: No object of the block there — click inside the block.'] };
+        const chosen = new Set(state.entityIds ?? []);
+        if (chosen.has(hit.id)) chosen.delete(hit.id);
+        else chosen.add(hit.id);
+        return {
+          nextState: {
+            ...state,
+            entityIds: [...chosen],
+            prompt: `NCOPY: ${chosen.size} object(s) chosen — click more objects inside the block, or Enter when done:`,
+          },
+        };
+      }
+      if (state.mode === 'BASE') {
+        return {
+          nextState: { ...state, mode: 'DEST', step: 1, points: [worldPt], basePoint: worldPt, prompt: 'NCOPY: Specify second point (where the copy goes):' },
+        };
+      }
+      if (state.mode === 'DEST') {
+        const base = state.points[0] ?? worldPt;
+        const items = ncopyChosen(state);
+        return commitCopies(items, worldPt.x - base.x, worldPt.y - base.y, `NCOPY: Copied ${items.length} object(s) out of ${state.pendingText ?? 'the block'}; the block is unchanged.`);
+      }
+      return null;
+    }
+
+    default:
+      return null;
+  }
+}
+
+// ---------------------------------------------------------------------------
+// INPUT (typed text, chips, Enter)
+// ---------------------------------------------------------------------------
+
+export function tryHandlePowerEditInput(
+  state: ActiveCommandState,
+  rawInput: string,
+  doc: CadDocument,
+  cursorWorld: Point2D | null = null,
+  pickTol = 1,
+): CommandActionResult | null {
+  const trimmed = rawInput.trim();
+  const up = trimmed.toUpperCase();
+  if (isPowerEditSelectState(state)) {
+    // Explicit "Whole drawing" chip: start straight away (no extra Done) with the full, stated scope.
+    const spec = POWER_EDIT_PICK_SPECS[state.name];
+    if (spec.allowAll && state.mode === 'SELECT' && up === 'ALL') {
+      const ids = wholeDrawingIds(state.name, doc);
+      if (ids.length === 0) return { nextState: state, logs: [`${state.name}: The drawing has no ${spec.noun}.`] };
+      if (state.name === 'CALIBRATE') return calibrateStart(doc, ids, 'ALL');
+      return tryStartPowerEditCommand(state.name, doc, new Set(ids));
+    }
+    return null; // generic SELECT handling (Enter/W/C/ALL) in commandRunner, filtered by filterPowerEditSelection
+  }
+  /** Typed coordinates (x,y / @dx,dy / polar) on a point step behave exactly like a click. */
+  const typedPoint = (): CommandActionResult | null => {
+    if (!trimmed) return null;
+    const parsed = parseCadInput(trimmed, state.basePoint ?? null, cursorWorld, doc.ucs);
+    return parsed.kind === 'point' ? tryHandlePowerEditPoint(state, parsed.point, doc, pickTol) : null;
+  };
+
+  switch (state.name) {
+    case 'SELECTSIMILAR': {
+      if (state.mode !== 'REFINE') return null;
+      if (!up || up === 'DONE' || up === 'D') {
+        return { nextState: null, logs: ['SELECTSIMILAR: Done.'] };
+      }
+      const [l = 1, c = 0, s = 0] = state.numbers ?? [];
+      const next = { layer: l === 1, color: c === 1, size: s === 1 };
+      if (up === 'SIZE' || up === 'S') next.size = !next.size;
+      else if (up === 'COLOR' || up === 'C') next.color = !next.color;
+      else if (up === 'LAYER' || up === 'L') next.layer = !next.layer;
+      else return { nextState: state, logs: ['SELECTSIMILAR: Choose Same size, Same color, Same layer, or press Enter.'] };
+      return runSelectSimilar(doc, state.entityIds ?? [], next);
+    }
+
+    case 'SELLAYER': {
+      const target = trimmed ? doc.layers.find((l) => l.name.toLowerCase() === trimmed.toLowerCase())?.name : doc.currentLayer;
+      if (!target) return { nextState: state, logs: [`SELLAYER: No layer named "${trimmed}".`] };
+      return selectLayersResult(doc, [target]);
+    }
+
+    case 'SPLINEDIT': {
+      if (up !== 'CV' && up !== 'FIT') return null; // Close / Reverse: existing runner
+      const id = state.entityIds?.[0];
+      const sp = doc.entities.find((e) => e.id === id);
+      if (!sp || sp.type !== 'spline') return { nextState: null, logs: ['SPLINEDIT: The spline no longer exists.'] };
+      const target = up === 'CV' ? 'cv' : 'fit';
+      const label = target === 'cv' ? 'Control points (CV)' : 'Fit points';
+      if ((sp.mode === 'cv' ? 'cv' : 'fit') === target) return { nextState: null, logs: [`SPLINEDIT: The spline already uses ${label}.`] };
+      if ((doc.constraints ?? []).some((c) => c.entityIds.includes(sp.id))) {
+        return {
+          nextState: null,
+          logs: ['SPLINEDIT: This spline has parametric constraints on its points; remove them first (DELCONSTRAINT), because switching changes the point list.'],
+        };
+      }
+      const conv = convertSplineMode(sp, target);
+      if (!(conv.maxDeviation <= conv.tolerance)) {
+        return {
+          nextState: null,
+          logs: [`SPLINEDIT: Could not switch to ${label} without changing the shape (deviation ${fmtUpTo(conv.maxDeviation, doc)}, ${pctOfSize(conv.maxDeviation, conv.tolerance)} of its size; the limit is 0.01 %). The spline was kept as it is.`],
+        };
+      }
+      const next = conv.entity;
+      return {
+        nextState: null,
+        docPatch: (d) => ({ ...d, entities: d.entities.map((e) => (e.id === next.id ? next : e)) }),
+        pushUndo: true,
+        selection: new Set([next.id]),
+        logs: [
+          conv.maxDeviation <= conv.tolerance * 1e-6
+            ? `SPLINEDIT: Now edited as ${label} (${next.points.length} points). The shape is exactly the same.`
+            : `SPLINEDIT: Now edited as ${label} (${next.points.length} points). Fit points can only approximate this curve: it stays within ${fmtUpTo(conv.maxDeviation, doc)} of the original (${pctOfSize(conv.maxDeviation, conv.tolerance)} of its size; the limit is 0.01 %). Undo (Ctrl+Z) restores the exact curve.`,
+        ],
+      };
+    }
+
+    case 'GOTOURL': {
+      if (state.step !== 0) return null;
+      const id = state.entityIds?.[0];
+      const ent = doc.entities.find((e) => e.id === id);
+      if (!ent) return { nextState: null, logs: ['GOTOURL: The object no longer exists.'] };
+      if (up === 'OPEN' && ent.url) {
+        const norm = normalizeHyperlinkUrl(ent.url);
+        if (!norm.url) return { nextState: null, logs: [`GOTOURL: ${norm.error ?? 'The link cannot be opened.'}`] };
+        return { nextState: null, openUrl: norm.url, logs: [`GOTOURL: Opening ${norm.url} in a new browser tab.`] };
+      }
+      if (up === 'REMOVE' || (!trimmed && !ent.url)) {
+        if (!ent.url) return { nextState: null, logs: ['GOTOURL: Cancelled (no address typed).'] };
+        return {
+          nextState: null,
+          docPatch: (d) => ({ ...d, entities: d.entities.map((e) => (e.id === id ? { ...e, url: undefined } : e)) }),
+          pushUndo: true,
+          logs: ['GOTOURL: Link removed.'],
+        };
+      }
+      if (!trimmed) return { nextState: null, logs: ['GOTOURL: Link kept unchanged.'] };
+      const norm = normalizeHyperlinkUrl(trimmed);
+      if (!norm.url) return { nextState: state, logs: [`GOTOURL: ${norm.error ?? 'Invalid address.'}`] };
+      const url = norm.url;
+      return {
+        nextState: null,
+        docPatch: (d) => ({ ...d, entities: d.entities.map((e) => (e.id === id ? { ...e, url } : e)) }),
+        pushUndo: true,
+        logs: [`GOTOURL: Linked ${url}. To open it: select the object and click Hyperlink again (Open link), or ↗ in Properties › Hyperlink.`],
+      };
+    }
+
+    case 'CALIBRATE': {
+      if (state.step === 2) {
+        const target = trimmed ? parseNumberExpr(trimmed) : null;
+        if (target === null || !(target > 0)) return { nextState: state, logs: ['CALIBRATE: Type a positive distance, e.g. 250.'] };
+        const ids = state.entityIds ?? [];
+        const [p1] = state.points;
+        const factor = target / dist(state.points[0], state.points[1]);
+        // Same numbers as the commit: refuse factors that would collapse or blow up the coordinates.
+        const idSet = new Set(ids);
+        const ghost: CadEntity[] = [];
+        for (const e of doc.entities) {
+          if (ghost.length >= GHOST_PREVIEW_LIMIT) break;
+          // Hidden-layer objects are scaled too, but not flashed as ghosts.
+          if (idSet.has(e.id) && isEntityVisible(e, doc)) ghost.push(scaleEntity(e, p1, factor));
+        }
+        const gb = bboxOf(ghost, doc);
+        const finite = [gb.minX, gb.minY, gb.maxX, gb.maxY].every(Number.isFinite);
+        if (!(target > 1e-9) || !Number.isFinite(factor) || factor < 1e-6 || factor > 1e6 || (ghost.length > 0 && !finite)) {
+          return {
+            nextState: state,
+            logs: [`CALIBRATE: A scale of ×${Number.isFinite(factor) ? factor.toPrecision(3) : '∞'} is out of range (1e-6 … 1e6) — check the distance you typed and the two points.`],
+          };
+        }
+        const scope = calibrateScope(state, doc);
+        return {
+          nextState: {
+            ...state,
+            step: 3,
+            numbers: [target],
+            ghostEntities: ghost,
+            prompt: `CALIBRATE: Scale ${scope} by ×${factor.toPrecision(6)} around the first point? (preview shown) [Apply/Cancel]:`,
+            options: [
+              { label: 'Apply', keyword: 'APPLY' },
+              { label: 'Cancel', keyword: 'CANCEL' },
+            ],
+          },
+        };
+      }
+      if (state.step === 3) {
+        if (up === 'CANCEL' || up === 'C' || up === 'N' || up === 'NO') {
+          return { nextState: null, logs: ['CALIBRATE: Cancelled — nothing was scaled.'] };
+        }
+        if (up !== 'APPLY' && up !== 'A' && up !== 'Y' && up !== 'YES') {
+          return { nextState: state, logs: ['CALIBRATE: Nothing scaled yet — click Apply (or type Y) to scale, or Cancel.'] };
+        }
+        const ids = state.entityIds ?? [];
+        const [p1, p2] = state.points;
+        const target = state.numbers?.[0] ?? 0;
+        const check = calibrateEntitiesBy2Points(doc, ids, p1, p2, target);
+        if (check.calibratedCount === 0) return { nextState: null, logs: ['CALIBRATE: Nothing was scaled (the objects no longer exist).'] };
+        return {
+          nextState: null,
+          docPatch: (d) => calibrateEntitiesBy2Points(d, ids, p1, p2, target).doc,
+          pushUndo: true,
+          // Select what the user can see and edit (hidden-layer objects were scaled too, but stay unselected).
+          selection: (() => {
+            const idSet = new Set(ids); // O(n) even for a 100k-object PDF import
+            return new Set(doc.entities.filter((e) => idSet.has(e.id) && isEntityVisible(e, doc) && !isEntityLocked(e, doc)).map((e) => e.id));
+          })(),
+          logs: [`CALIBRATE: Scaled ${check.calibratedCount} object(s) by ×${check.scaleFactor.toPrecision(6)} (Ctrl+Z to undo).`],
+        };
+      }
+      return typedPoint() ?? { nextState: state, logs: ['CALIBRATE: Click the points on the canvas (or type x,y).'] };
+    }
+
+    case 'ISOPROJECT': {
+      if (state.mode === 'MODE') {
+        const mode: Projection2DMode | undefined = up === '' ? 'iso-top' : PROJ_MODES[up];
+        if (!mode) {
+          return { nextState: state, logs: [`ISOPROJECT: Unknown projection "${trimmed}". Use TOP, LEFT, RIGHT, DIMETRIC, CABINET, CAVALIER or CYLINDER.`] };
+        }
+        if (mode === 'cylinder') {
+          const bb = bboxOf(doc.entities.filter((e) => (state.entityIds ?? []).includes(e.id)), doc);
+          const def = isBBoxValid(bb) ? Number(Math.max(1, (bb.maxX - bb.minX) / Math.PI).toPrecision(3)) : 100;
+          return {
+            nextState: { ...state, mode: 'CYLR', numbers: [def], prompt: `ISOPROJECT (Cylinder): Cylinder radius <${def}>:`, options: [] },
+          };
+        }
+        return isoPlaceState(state, doc, mode, undefined);
+      }
+      if (state.mode === 'CYLR') {
+        const r = trimmed ? parseNumberExpr(trimmed) : state.numbers?.[0] ?? 100;
+        if (r === null || !(r > 0)) return { nextState: state, logs: ['ISOPROJECT: Type a positive radius.'] };
+        return isoPlaceState(state, doc, 'cylinder', r);
+      }
+      if (state.mode === 'PLACE') {
+        const ids = state.entityIds ?? [];
+        const ghost = state.ghostEntities ?? [];
+        if (up === 'REPLACE') {
+          const mode = (state.pendingText as Projection2DMode | undefined) ?? 'iso-top';
+          const res = projectEntities2D(doc, ids, { mode, keepOriginal: false, cylinderRadius: state.numbers?.[0] });
+          if (res.projectedCount === 0) {
+            return { nextState: state, logs: ['ISOPROJECT: The originals are on locked layers and cannot be replaced — click to place a copy instead.'] };
+          }
+          return {
+            nextState: null,
+            docPatch: () => res.doc,
+            pushUndo: true,
+            selection: new Set(res.createdIds),
+            logs: [`ISOPROJECT (${isoLabel(state)}): Replaced ${res.projectedCount} object(s) with their projection.`],
+          };
+        }
+        if (!up || up === 'BESIDE' || up === 'B') {
+          const src = bboxOf(doc.entities.filter((e) => ids.includes(e.id)), doc);
+          const gb = bboxOf(ghost, doc);
+          if (!isBBoxValid(src) || !isBBoxValid(gb)) return { nextState: null, logs: ['ISOPROJECT: Nothing to place.'] };
+          const gap = Math.max(src.maxX - src.minX, src.maxY - src.minY, 1) * 0.15;
+          const dx = src.maxX + gap - gb.minX;
+          const dy = bboxCenter(src).y - bboxCenter(gb).y;
+          return commitCopies(ghost, dx, dy, `ISOPROJECT (${isoLabel(state)}): Placed ${ghost.length} projected object(s) beside the original.`);
+        }
+        return typedPoint() ?? { nextState: state, logs: ['ISOPROJECT: Click to place, Enter = beside the original, or Replace original.'] };
+      }
+      return null;
+    }
+
+    case 'NCOPY': {
+      const label = state.pendingText ?? 'the block';
+      const all = state.ghostEntities ?? [];
+      if (state.mode === 'BASE') {
+        if (up === 'PICK' || up === 'P') {
+          return {
+            nextState: {
+              ...state,
+              mode: 'NESTED',
+              prompt: `NCOPY: Click the objects inside ${label} to copy (${state.entityIds?.length ?? 0} chosen), Enter when done:`,
+              options: [
+                { label: 'All objects', keyword: 'ALL' },
+                { label: 'Done', keyword: 'DONE' },
+              ],
+            },
+          };
+        }
+        if (up === 'INPLACE' || up === 'I') {
+          const items = ncopyChosen(state);
+          return commitCopies(items, 0, 0, `NCOPY: Copied ${items.length} object(s) in place — they lie exactly on top of ${label} and are selected (use Move to shift them).`);
+        }
+        return typedPoint() ?? { nextState: state, logs: ['NCOPY: Click a base point, or choose Pick objects / In place.'] };
+      }
+      if (state.mode === 'NESTED') {
+        if (up === 'ALL' || up === 'A') return { nextState: ncopyBaseState(label, all, []) };
+        if (!up || up === 'DONE' || up === 'D') {
+          // An empty pick never silently means "whole block" — the user must choose All objects explicitly.
+          if ((state.entityIds?.length ?? 0) === 0) {
+            return { nextState: state, logs: [`NCOPY: No object chosen yet — click objects inside ${label}, or choose All objects.`] };
+          }
+          return { nextState: ncopyBaseState(label, all, state.entityIds ?? []) };
+        }
+        return { nextState: state, logs: ['NCOPY: Click objects inside the block, All, or Enter.'] };
+      }
+      if (state.mode === 'DEST') {
+        return typedPoint() ?? { nextState: state, logs: ['NCOPY: Click (or type x,y / @dx,dy) where the copy goes.'] };
+      }
+      return null;
+    }
+
+    case 'PURE2D': {
+      if (up === 'OFF') {
+        return {
+          nextState: null,
+          docPatch: (d) => ({ ...d, settings: { ...d.settings, enforcePure2D: false } }),
+          pushUndo: true,
+          logs: ['PURE2D: "Enforce pure 2D" is now OFF — future SVG imports keep their Z values.'],
+        };
+      }
+      if (!up || up === 'APPLY' || up === 'A') return applyPure2D(doc);
+      return { nextState: state, logs: ['PURE2D: Choose Apply again or Turn Off.'] };
+    }
+
+    default:
+      return null;
+  }
+}
+
+function isoPlaceState(
+  state: ActiveCommandState,
+  doc: CadDocument,
+  mode: Projection2DMode,
+  cylinderRadius: number | undefined,
+): CommandActionResult {
+  const ids = state.entityIds ?? [];
+  const res = projectEntities2D(doc, ids, { mode, keepOriginal: true, ...(cylinderRadius ? { cylinderRadius } : {}) });
+  if (res.createdIds.length === 0) {
+    return {
+      nextState: null,
+      logs: [`ISOPROJECT: The selected objects could not be projected${res.skippedTypes.length ? ` (unsupported: ${res.skippedTypes.join(', ')})` : ''}.`],
+    };
+  }
+  const created = new Set(res.createdIds);
+  const ghost = res.doc.entities.filter((e) => created.has(e.id));
+  const gb = bboxOf(ghost, doc);
+  const base = isBBoxValid(gb) ? bboxCenter(gb) : { x: 0, y: 0 };
+  const label = `${PROJ_LABEL[mode]}`;
+  return {
+    nextState: {
+      ...state,
+      mode: 'PLACE',
+      step: 1,
+      ghostEntities: ghost,
+      basePoint: base,
+      numbers: cylinderRadius ? [cylinderRadius] : [],
+      pendingText: mode,
+      prompt: `ISOPROJECT (${label}): Click where to place the projection (Enter = beside the original):`,
+      options: [
+        { label: 'Beside original', keyword: 'BESIDE' },
+        // Replacing changes the originals: only offered when at least one of them is editable AND projectable.
+        ...(projectEntities2D(doc, ids, { mode, keepOriginal: false, ...(cylinderRadius ? { cylinderRadius } : {}) }).projectedCount > 0
+          ? [{ label: 'Replace original', keyword: 'REPLACE' }]
+          : []),
+      ],
+    },
+    logs: [
+      `ISOPROJECT (${label}): ${ghost.length} projected object(s) follow the mouse${res.skippedCount > 0 ? ` (${res.skippedCount} skipped: ${res.skippedTypes.join(', ')})` : ''}. Click to place.`,
+    ],
+  };
+}
+
+// ---------------------------------------------------------------------------
+// PREVIEW (ghosts)
+// ---------------------------------------------------------------------------
+
+/**
+ * `cursor` is null while the mouse is off the canvas (e.g. on the Apply / Cancel chips): the static previews
+ * (CALIBRATE confirm ghost, NCOPY chosen objects) still render; cursor-following ghosts need the cursor.
+ */
+export function tryComputePowerEditPreview(state: ActiveCommandState, cursor: Point2D | null, doc: CadDocument): CommandPreview | null {
+  switch (state.name) {
+    case 'ISOPROJECT': {
+      if (!cursor || state.mode !== 'PLACE' || !state.ghostEntities || !state.basePoint) return null;
+      return {
+        entities: ghostPreview(state.ghostEntities, cursor.x - state.basePoint.x, cursor.y - state.basePoint.y),
+        rubberBands: [],
+      };
+    }
+    case 'NCOPY': {
+      if (!state.ghostEntities) return null;
+      if (state.mode === 'DEST' && state.points[0]) {
+        if (!cursor) return null;
+        const b = state.points[0];
+        return {
+          entities: ghostPreview(ncopyChosen(state), cursor.x - b.x, cursor.y - b.y),
+          rubberBands: [{ p1: b, p2: cursor, dashed: true }],
+        };
+      }
+      if (state.mode === 'NESTED' || state.mode === 'BASE') {
+        const chosen = new Set(state.entityIds ?? []);
+        return { entities: ghostPreview(state.mode === 'NESTED' ? state.ghostEntities.filter((e) => chosen.has(e.id)) : ncopyChosen(state), 0, 0), rubberBands: [] };
+      }
+      return null;
+    }
+    case 'CALIBRATE': {
+      if (state.step === 1 && state.points[0]) return cursor ? { entities: [], rubberBands: [{ p1: state.points[0], p2: cursor }] } : null;
+      if (state.step === 2 && state.points.length >= 2) {
+        return { entities: [], rubberBands: [{ p1: state.points[0], p2: state.points[1], dashed: true }] };
+      }
+      if (state.step === 3 && state.points.length >= 2) {
+        const [p1, p2] = state.points;
+        const target = state.numbers?.[0] ?? 0;
+        const factor = target / dist(p1, p2);
+        const ents = state.ghostEntities ?? []; // computed once when the distance was typed
+        const p2s = { x: p1.x + (p2.x - p1.x) * factor, y: p1.y + (p2.y - p1.y) * factor };
+        return { entities: ents, rubberBands: [{ p1, p2: p2s, dashed: true }] };
+      }
+      return null;
+    }
+    default:
+      return null;
+  }
+}

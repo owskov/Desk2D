@@ -37,6 +37,7 @@ export interface FileMenuActions {
   onOpenPlot: () => void;
   onOpenBatchPdf: () => void;
   onOpenBatchExport: () => void;
+  onOpenSplitParts?: () => void;
   onExportDwg: () => void;
   onExportDxf: () => void;
   onExportSvg: () => void;
@@ -210,6 +211,14 @@ export const FileMenuDropdown: React.FC<FileMenuDropdownProps> = ({
         </span>
         <span className="file-menu-shortcut">ZIP</span>
       </button>
+      {actions.onOpenSplitParts && (
+        <button type="button" role="menuitem" data-testid="file-menu-split-parts" onClick={run(actions.onOpenSplitParts)}>
+          <span className="file-menu-item-label">
+            {da ? 'Opdel emner til individuelle filer…' : 'Split Parts to Individual Files…'}
+          </span>
+          <span className="file-menu-shortcut">SPLIT</span>
+        </button>
+      )}
       <div className="file-menu-inline-row" role="group" aria-label={da ? 'Hurtig eksport af aktiv tegning' : 'Quick export active drawing'}>
         <button type="button" role="menuitem" onClick={run(actions.onExportDwg)} title="Export active drawing as binary .dwg">
           DWG
@@ -514,8 +523,8 @@ const SAVE_AS_FORMAT_OPTIONS: ReadonlyArray<{
     ext: '.dwt',
     titleEn: 'CAD Template',
     titleDa: 'CAD-skabelon',
-    descEn: 'Reusable drawing template',
-    descDa: 'Genbrugelig tegningsskabelon',
+    descEn: 'Layers, styles & blocks for AutoCAD — pen tables need Package → Template (.f2dt)',
+    descDa: 'Lag, stilarter og blokke til AutoCAD — pennetabeller kræver Pakke → Skabelon (.f2dt)',
   },
 ];
 
@@ -951,7 +960,7 @@ export const BatchExportDialog: React.FC<BatchExportDialogProps> = ({
                   </label>
                   <label className="check-row">
                     <input type="checkbox" checked={pdfA} onChange={(e) => setPdfA(e.target.checked)} />
-                    <span>{da ? 'PDF/A arkiv-metadata' : 'PDF/A Archival Metadata'}</span>
+                    <span>{da ? 'sRGB-farveprofil + dokumentinfo (ikke certificeret PDF/A)' : 'sRGB colour profile + document info (not certified PDF/A)'}</span>
                   </label>
                   <label className="check-row">
                     <input
