@@ -456,6 +456,7 @@ export const ScriptConsolePanel: React.FC<ScriptConsolePanelProps> = (props) => 
     const lower = f.name.toLowerCase();
     const target: ScriptLang = lower.endsWith('.scr') ? 'scr' : lower.endsWith('.lsp') ? 'lisp' : lower.endsWith('.js') ? 'js' : lang;
     void f.text().then((txt) => {
+      if (!mountedRef.current) return; // the console was closed while the file was read
       props.onBufferChange(target, { code: txt, fileName: f.name });
       if (target !== lang) {
         setNewCommands([]);

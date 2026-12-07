@@ -4018,7 +4018,7 @@ export const App: React.FC = () => {
         appendLogs([
           `> ${upper}`,
           shortcutTarget
-            ? `${rawCmd.trim().toUpperCase()} runs ${shortcutTarget.toUpperCase()}, a LISP command that is not loaded in this drawing. Load it in Tools → LISP (or tick "Load in every drawing" there).`
+            ? `${rawCmd.trim().toUpperCase()} runs ${shortcutTarget.toUpperCase().replace(/^C:/, '')}, a LISP command that is not loaded in this drawing. Load it in Tools → LISP (or tick "Load in every drawing" there).`
             : `Unknown command "${rawCmd.trim()}". Type HELP for all 155+ commands.`,
         ]);
         return;

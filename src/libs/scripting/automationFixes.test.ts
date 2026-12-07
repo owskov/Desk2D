@@ -240,3 +240,14 @@ describe('council round 6 — "." forces the built-in on the command line too', 
     expect(resolveCommandName('_.CIRCLE', aliases)).toBe('CIRCLE');
   });
 });
+
+describe('council round 6 — startup files on a drawing saved on a layout', () => {
+  it('keeps the definitions even when top-level code draws', () => {
+    const st = memStorage();
+    upsertStartupLisp('nummerer.lsp', `${NUMMERER_I}\n(command "CIRCLE" '(0 0) 5)`, st);
+    const doc = { ...createBlankDocument('Drawing1', 'mm'), activeSpace: 'layout-1' };
+    const loaded = loadStartupLisp(doc, readStartupLisp(st));
+    expect(loaded.errors).toEqual([]);
+    expect(loaded.commands).toEqual({ NUMMERER: 'NUMMERER' });
+  });
+});

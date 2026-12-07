@@ -172,6 +172,16 @@ export default {
         return 'Unterminated string reported on line 3';
       });
 
+      await recordStep('Scripts & Macros', 'Script Console > Load… (other language)', 'Tab follows the file; each tab keeps its own result', async () => {
+        await page.locator('[data-testid="script-file-input"]').setInputFiles({ name: 'cross.scr', mimeType: 'text/plain', buffer: Buffer.from('CIRCLE 0,0 1\n') });
+        await page.waitForFunction(() => document.querySelector('[data-testid="script-lang-scr"]')?.getAttribute('aria-selected') === 'true', null, { timeout: 3000 });
+        await waitOut(page, /Loaded "cross\.scr"/);
+        await page.locator('[data-testid="script-lang-lisp"]').click();
+        await waitOut(page, /^Line 3:/);
+        assert(!/cross\.scr/.test(await out(page)), 'The .scr load message must not show under the LISP tab');
+        return 'Loading a .scr from the LISP tab shows "Loaded" on the .scr tab; the LISP error is still there';
+      });
+
       await recordStep('APPLOAD (LISP)', 'Script Console > layer picker', 'Outcome on the chosen layer', async () => {
         await page.locator('[data-testid="script-lang-scr"]').click();
         await editor.fill('-LAYER\nM\nHULLER\n\n');

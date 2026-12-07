@@ -90,7 +90,8 @@ export function loadStartupLisp(
   const errors: string[] = [];
   if (files.length === 0) return { env, commands, errors };
   // Only the definitions are kept, so top-level code runs against an empty model (cheap on large drawings).
-  const scratch: CadDocument = { ...doc, entities: [] };
+  // Model Space too, so a file saved on a layout never trips the Paper Space guard and loses its definitions.
+  const scratch: CadDocument = { ...doc, entities: [], activeSpace: 'model' };
   for (const f of files) {
     const res = runAutoLisp(f.code, scratch, env);
     if (res.error) {

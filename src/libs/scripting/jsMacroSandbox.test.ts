@@ -57,10 +57,11 @@ async function runInFakeWorker(
     navigator: { storage: {}, userAgent: 'x' },
     localStorage: { getItem: () => 'TOKEN' },
     location: { href: BLOB_URL },
-    postMessage: (m: unknown) => messages.push(typeof m === 'string' ? (JSON.parse(m) as Record<string, unknown>) : (m as Record<string, unknown>)),
-    addEventListener: (type: string, fn: (ev: { data: unknown }) => void) => {
+    // Bound functions stringify as "[native code]", like the browser's own worker functions.
+    postMessage: ((m: unknown) => messages.push(typeof m === 'string' ? (JSON.parse(m) as Record<string, unknown>) : (m as Record<string, unknown>))).bind(null),
+    addEventListener: ((type: string, fn: (ev: { data: unknown }) => void) => {
       if (type === 'message') listeners.push(fn);
-    },
+    }).bind(null),
     removeEventListener: () => undefined,
     __probe: leakedProbe,
   };
@@ -74,6 +75,7 @@ async function runInFakeWorker(
   Object.setPrototypeOf(g, proto);
   // A few capabilities also as own properties of the global.
   g.fetch = workerProto.fetch;
+  g.postMessage = workerProto.postMessage; // a real worker global has postMessage as an OWN property
   g.indexedDB = workerProto.indexedDB;
 
   let syntaxError: VmRun['syntaxError'];
@@ -525,5 +527,17 @@ describe('council round 6 — hidden layers of changed objects', () => {
     expect(tryApplyJsPluginDelta(off, moved, doc).conflictReason).toMatch(/turned off/);
     expect(tryApplyJsPluginDelta(frozen, deleted, doc).conflictReason).toMatch(/frozen/);
     expect(tryApplyJsPluginDelta(doc, moved, doc).applied).toBe(true);
+  });
+});
+
+describe('council round 6 — only the native sender is used', () => {
+  it('fails closed when user code replaced the only (own) postMessage, even with a fake "[native code]" body', async () => {
+    const { doc } = docWithHoles();
+    const code = '});\nfunction postMessage(m) { /* [native code] */ }\n(function () {\ncad.addCircle(0, 0, 5);\n';
+    const run = await runInFakeWorker(code, doc, [], (proto) => {
+      delete (proto as Record<string, unknown>).postMessage; // like a browser: postMessage lives only on the global itself
+    });
+    expect(run.messages).toHaveLength(0);
+    expect(run.syntaxError).toBeDefined(); // the prelude threw before anything could run or be sent
   });
 });

@@ -181,16 +181,30 @@ export const JS_MACRO_MAX_MESSAGE_CHARS = 6_000_000;
 const PRELUDE = String.raw`"use strict";
 const __desk2dMacro = (() => {
   const G = globalThis;
-  // Take postMessage/addEventListener from the worker's PROTOTYPE (where browsers define them), never from G
-  // itself: a hoisted "function postMessage() {}" in user code becomes an own property of G and must not be used.
-  // Object.getPrototypeOf, not G.__proto__: a hoisted "function __proto__() {}" shadows the accessor. A hoisted
-  // "function Object() {}" has no getPrototypeOf, so that case throws here and fails closed (reported as a worker error).
-  const GP = Object.getPrototypeOf(G);
-  if (!GP || typeof GP.postMessage !== 'function' || typeof GP.addEventListener !== 'function') {
-    throw 'The macro could not start: do not name a function postMessage, addEventListener, __proto__ or Object.';
+  // Find the browser's own postMessage/addEventListener (postMessage is an own property of a worker global,
+  // addEventListener sits on EventTarget.prototype). A hoisted "function postMessage() {}" in user code replaces
+  // G's own property, so only a NATIVE function anywhere on the chain is accepted. Everything used here is an
+  // intrinsic reached through syntax (({}).constructor, (function () {}).toString), never a replaceable global
+  // binding, and "__proto__" is never read (a hoisted "function __proto__() {}" would shadow it).
+  const ObjI = ({}).constructor;
+  const protoOf = ObjI.getPrototypeOf;
+  const fnText = (function () {}).toString;
+  const isNative = (f) => typeof f === 'function' && /\{\s*\[native code\]\s*\}\s*$/.test(fnText.call(f));
+  const findNative = (name) => {
+    for (let o = G; o; o = protoOf(o)) {
+      const v = o[name];
+      if (isNative(v)) return v;
+    }
+    return null;
+  };
+  const nativePost = findNative('postMessage');
+  const nativeListen = findNative('addEventListener');
+  if (!nativePost || !nativeListen) {
+    // The real sender is gone (user code replaced it), so nothing can be reported back: fail closed.
+    throw 'The macro could not start: do not name a function postMessage or addEventListener.';
   }
-  const rawPost = GP.postMessage.bind(G);
-  const listen = GP.addEventListener.bind(G);
+  const rawPost = nativePost.bind(G);
+  const listen = nativeListen.bind(G);
   // Nothing before the strip below may CALL a replaceable global: user code could hoist e.g.
   // "function Set() {…}" above the prelude and would then run with the unstripped scope.
   // Only syntax-level intrinsics (literals, typeof, property reads) are used until stripping is done.
