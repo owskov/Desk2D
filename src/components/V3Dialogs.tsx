@@ -1418,7 +1418,7 @@ const StylesModal: React.FC<V3DialogsProps> = ({ initialTab, doc, selectedIds, o
               <>
                 <label>Upper Tol<NumberInput step={0.01} value={dsTolUp} onChange={(e) => setDsTolUp(Number(e.target.value) || 0)} /></label>
                 <label>Lower Tol<NumberInput step={0.01} value={dsTolLo} onChange={(e) => setDsTolLo(Number(e.target.value) || 0)} /></label>
-                <p className="prop-hint span-2">Tolerances use Precision and show extra digits when a nonzero tolerance would round to zero.</p>
+                <p className="prop-hint span-2">Tolerances use Precision and show extra digits when rounding would change the tolerance or limits.</p>
               </>
             )}
             <label className="check-inline span-2">

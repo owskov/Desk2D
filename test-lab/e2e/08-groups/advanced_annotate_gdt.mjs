@@ -402,7 +402,15 @@ async function runWorkflow(ctx, page) {
     await waitRaf(page);
     const label = (await renderedText()).find((text) => /±0\.1(?!\d)/.test(text.label));
     assert(label && !(await renderedText()).some((text) => /±0\.10/.test(text.label)), 'Visible tolerance did not follow one-decimal precision');
-    return 'Dim Style rejects a malformed number, applies to one picked dimension and draws tolerance ±0.1';
+    await clickRibbonTool(page, /^Dim Style$/i);
+    await page.locator('.modal-card label', { hasText: /^Style Name/ }).locator('input').fill('ISO-TOL');
+    await up.fill('0.05');
+    await page.locator('.modal-card button.btn-primary', { hasText: /Save & Set Current DimStyle/i }).click();
+    await page.keyboard.press('Escape');
+    await waitForNoModal(page);
+    await waitRaf(page);
+    assert((await renderedText()).some((text) => /±0\.05(?!\d)/.test(text.label)), 'Precision 1 changed a visible ±0.05 tolerance');
+    return 'Dim Style applies to one picked dimension and displays both ±0.1 and ±0.05 accurately';
   });
 
   // 13. CANNOSCALE: scale list instead of a silent cycle.
@@ -592,10 +600,15 @@ async function runWorkflow(ctx, page) {
     const before = await idsOf('table');
     await page.evaluate(() => {
       window.annotateSourceRows = 'ITEM,PART,QTY\n1,BOLT M6,4\n2,ZZPARTTOKEN,4';
+      window.annotatePickedSource = 'parts.csv';
       window.annotatePickerCalls = 0;
       window.showOpenFilePicker = async () => {
         window.annotatePickerCalls++;
-        return [{ getFile: async () => new File([window.annotateSourceRows], 'parts.csv', { type: 'text/csv' }) }];
+        const name = window.annotatePickedSource;
+        return [{ getFile: async () => new File(
+          [name === 'parts.csv' ? window.annotateSourceRows : 'ITEM,PART,QTY\n1,NUT M20,20'],
+          name, { type: 'text/csv' },
+        ) }];
       };
     });
     await clickRibbonTool(page, /^Data Link$/i);
@@ -632,7 +645,28 @@ async function runWorkflow(ctx, page) {
     assert(await page.evaluate(() => window.annotatePickerCalls) === 1, 'Refreshing opened the file picker again');
     await waitRaf(page);
     assert((await renderedText()).some((draw) => draw.label === 'BOLT M8'), 'Refreshed table values are not drawn');
-    return 'Data Link has its own dialog, draws at text height 2 and can refresh the original table without opening the file picker';
+
+    await page.evaluate(() => { window.annotatePickedSource = 'alternate.csv'; });
+    await clickRibbonTool(page, /^Data Link$/i);
+    await dialog.getByRole('button', { name: /Choose CSV/ }).click();
+    await dialog.getByRole('status').filter({ hasText: 'Loaded alternate.csv' }).waitFor({ timeout: 3000 });
+    await dialog.getByLabel('Target Table').selectOption(tbl.id);
+    await updateBtn.click();
+    await waitForNoModal(page);
+    assert((await byId(tbl.id)).dataLinkMeta.sourceName === 'alternate.csv', 'The table did not switch to the chosen source');
+    await page.keyboard.press('Control+Z');
+    await waitRaf(page);
+    assert((await byId(tbl.id)).dataLinkMeta.sourceName === 'parts.csv', 'Undo did not restore the original file link');
+    await page.evaluate(() => { window.annotateSourceRows = 'ITEM,PART,QTY\n1,BOLT M10,8\n2,ZZPARTTOKEN,6'; });
+    await clickRibbonTool(page, /^Data Link$/i);
+    await dialog.getByRole('button', { name: 'Read Changes from Linked File' }).click();
+    await dialog.getByRole('status').filter({ hasText: 'Loaded parts.csv' }).waitFor({ timeout: 3000 });
+    await updateBtn.click();
+    await waitForNoModal(page);
+    await waitRaf(page);
+    assert((await renderedText()).some((draw) => draw.label === 'BOLT M10'), 'Refresh after Undo did not draw data from the restored file');
+    assert(await page.evaluate(() => window.annotatePickerCalls) === 2, 'The restored source required choosing the file again');
+    return 'Data Link draws the chosen text height, refreshes in place and reads the correct file after Undo';
   });
 
   // 19. WORKSHEET: geometry-only table placed with a click, no internal IDs.
@@ -651,12 +685,21 @@ async function runWorkflow(ctx, page) {
     assert(types.some((t) => /circle/.test(t)) && types.some((t) => /arc/.test(t)), `WORKSHEET missed geometry: ${types.join(',')}`);
     await waitRaf(page);
     assert((await renderedText()).some((draw) => draw.label === 'Length'), 'WORKSHEET did not draw its measurement headings');
+    await page.keyboard.press('Escape');
+    await clickWorld(100, 34);
+    await page.getByTestId('cutlist-meta').getByPlaceholder(/Panel 1/).fill('Flange plate');
+    await clickRibbonTool(page, /^Worksheet$/i);
+    await clickChip(page, /^Refresh all worksheets/i);
+    await waitForNoCommand(page);
+    const refreshed = await byId(ws.id);
+    assert(refreshed.cells[0].join('|') === 'Type|Layer|Length|Area|Label', 'Refresh did not reveal the new Label column');
+    await page.waitForFunction(() => window.annotateDrawnText.some((draw) => draw.label === 'Flange plate'), null, { timeout: 3000 });
     await clickRibbonTool(page, /^Spell$/i);
     await page.getByRole('heading', { name: /Drawing Spell Checker/ }).waitFor({ timeout: 3000 });
     assert(!/ZZPARTTOKEN|\bType\b/.test(await page.getByRole('dialog').textContent()), 'SPELL is reporting generated worksheet or imported table cells');
     await page.keyboard.press('Escape');
     await waitForNoModal(page);
-    return 'Worksheet -> click (2 clicks); geometry only, readable columns';
+    return 'Worksheet omits an empty Label column; Refresh draws a new part label without moving the existing columns';
   });
 
   // 20. SECTIONSTYLE: save, Select Objects on Canvas, Assign & Close.

@@ -633,6 +633,29 @@ describe('advanced_annotate_gdt control film round 2', () => {
     expect(labeled.cells.at(-1)?.[2]).toBe('Flange');
   });
 
+  it('reveals worksheet labels on refresh without moving existing columns', () => {
+    const doc = flangeDoc();
+    const columns = ['Type', 'Layer', 'Label', 'Length', 'Area'];
+    const table = createLiveWorksheet(doc, { x: 0, y: 0 }, { columns, omitEmptyLabel: true });
+    table.colWidths[2] = 123;
+    expect(table.cells[0]).toEqual(['Type', 'Layer', 'Length', 'Area']);
+    const linked = { ...doc, entities: [...doc.entities, table] };
+    const emptyRefresh = refreshLiveWorksheet(linked, table.id);
+    expect(emptyRefresh.entities.find((e) => e.id === table.id)).toMatchObject({ cells: table.cells });
+    const withPartName = {
+      ...linked,
+      entities: linked.entities.map((entity) =>
+        entity.id === 'c1' ? { ...entity, cutListMeta: { partName: 'Flange' } } : entity),
+    };
+    const refreshedTable = refreshLiveWorksheet(withPartName, table.id).entities.find((e) => e.id === table.id);
+    expect(refreshedTable).toMatchObject({
+      cells: expect.arrayContaining([['Type', 'Layer', 'Length', 'Area', 'Label'], expect.arrayContaining(['Flange'])]),
+      colWidths: expect.arrayContaining([123]),
+    });
+    if (refreshedTable?.type !== 'table') throw new Error('Expected the refreshed worksheet');
+    expect(refreshedTable.colWidths.slice(0, 4)).toEqual(table.colWidths);
+  });
+
   it('checks drawing text and leaves data imported into tables out of SPELL', () => {
     const doc = createBlankDocument();
     doc.entities.push({ ...base, id: 'note', layer: '0', type: 'text', position: { x: 0, y: 0 }, text: 'EGDES', height: 3, rotation: 0, align: 'left' });
@@ -640,7 +663,7 @@ describe('advanced_annotate_gdt control film round 2', () => {
     expect(spellCheckDocument(linked.doc).map((issue) => issue.word)).toEqual(['EGDES']);
   });
 
-  it('uses dimension precision for tolerance, while preserving small engineering values', () => {
+  it('uses dimension precision without rounding away tolerance or limit values', () => {
     const doc = flangeDoc();
     const dim = doc.entities.find((e) => e.type === 'dimension')!;
     doc.dimStyle = { ...doc.dimStyle, precision: 1, toleranceMode: 'symmetrical', toleranceUpper: 0.1 };
@@ -648,6 +671,23 @@ describe('advanced_annotate_gdt control film round 2', () => {
     expect(computeDimensionGeometry(dim, doc).label).toMatch(/±0\.1$/);
     doc.dimStyle.toleranceUpper = 0.004;
     expect(computeDimensionGeometry(dim, doc).label).toMatch(/±0\.004$/);
+    doc.dimStyle.toleranceUpper = 0.05;
+    expect(computeDimensionGeometry(dim, doc).label).toMatch(/±0\.05$/);
+    doc.dimStyle.toleranceUpper = 0.15;
+    expect(computeDimensionGeometry(dim, doc).label).toMatch(/±0\.15$/);
+    doc.dimStyle.precision = 0;
+    doc.dimStyle.toleranceUpper = 0.25;
+    expect(computeDimensionGeometry(dim, doc).label).toMatch(/±0\.25$/);
+    doc.dimStyle.toleranceUpper = 0.5;
+    expect(computeDimensionGeometry(dim, doc).label).toMatch(/±0\.5$/);
+    doc.dimStyle.precision = 1;
+    doc.dimStyle.toleranceMode = 'deviation';
+    doc.dimStyle.toleranceUpper = 0.05;
+    doc.dimStyle.toleranceLower = 0.1;
+    expect(computeDimensionGeometry(dim, doc).label).toMatch(/\+0\.05\/-0\.10$/);
+    doc.dimStyle.toleranceMode = 'limits';
+    doc.dimStyle.toleranceLower = 0.05;
+    expect(computeDimensionGeometry(dim, doc).label).toBe('160.05/159.95');
   });
 
   it('keeps new and existing dimensions separate when setting a current style, including unstyled imports', () => {
@@ -660,6 +700,23 @@ describe('advanced_annotate_gdt control film round 2', () => {
     expect(updated.dimStyle.name).toBe('Toleranced');
     expect(existing.styleName).toBe(doc.dimStyle.name);
     expect(computeDimensionGeometry(existing, updated).label).toBe(before);
+  });
+
+  it('keeps the active fallback and a divergent named library style intact after switching styles', () => {
+    const doc = flangeDoc();
+    const named = { ...doc.dimStyle, precision: 2 };
+    doc.dimStyles = [named];
+    doc.dimStyle = { ...named, precision: 1 };
+    doc.entities = doc.entities.map((e) => {
+      if (e.type !== 'dimension') return e;
+      return { ...e, styleName: e.id === 'd160' ? undefined : named.name };
+    });
+    const updated = setCurrentDimStyle(doc, { ...named, name: 'New dimension style', precision: 3 });
+    const previousLabels = doc.entities.filter((e) => e.type === 'dimension').map((dim) => computeDimensionGeometry(dim, doc).label);
+    const currentLabels = updated.entities.filter((e) => e.type === 'dimension').map((dim) => computeDimensionGeometry(dim, updated).label);
+    expect(updated.dimStyle.name).toBe('New dimension style');
+    expect(updated.dimStyles?.find((style) => style.name === named.name)).toBe(named);
+    expect(currentLabels).toEqual(previousLabels);
   });
 
   it('keeps linked table position and proportions when refreshing or setting a different text height', () => {

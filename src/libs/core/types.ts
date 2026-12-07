@@ -667,6 +667,8 @@ export interface TableEntity extends BaseEntity {
     filterTypes?: EntityType[];
     filterLayer?: string;
     columns: string[];
+    /** A Label column was omitted because no row had a label when the worksheet was created. */
+    deferredLabel?: boolean;
     bidirectional: boolean;
     rowEntityIds: string[];
   };

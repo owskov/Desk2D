@@ -212,14 +212,38 @@ export function upsertDimStyle(doc: CadDocument, style: DimStyle, setCurrent = f
 /** A new current style applies to new dimensions. Keep legacy dimensions on their previous style. */
 export function setCurrentDimStyle(doc: CadDocument, style: DimStyle): CadDocument {
   const previous = doc.dimStyle;
-  if (previous.name.toLowerCase() === style.name.toLowerCase()) return upsertDimStyle(doc, style, true);
-  const names = new Set((doc.dimStyles ?? []).map((item) => item.name));
+  const library = doc.dimStyles ?? [];
+  const names = new Set(library.map((item) => item.name));
+  const usesFallback = (entity: CadEntity) => entity.type === 'dimension' && !names.has(entity.styleName ?? '');
+  const previousKey = previous.name.toLowerCase();
+  const sameName = style.name.toLowerCase() === previousKey;
+  if (!doc.entities.some(usesFallback) || (sameName && sameDimStyleDefinition(previous, style))) return upsertDimStyle(doc, style, true);
+
+  const savedPrevious = library.find((item) => item.name.toLowerCase() === previousKey);
+  let preservedName = savedPrevious?.name ?? previous.name;
+  let base = doc;
+  if (sameName || (savedPrevious && !sameDimStyleDefinition(savedPrevious, previous))) {
+    // A named style can have a different definition from the active fallback with the same name.
+    // Keep the named style intact and give the fallback its own library entry before switching.
+    const reserved = new Set([...library.map((item) => item.name.toLowerCase()), style.name.toLowerCase()]);
+    preservedName = `${previous.name}-previous`;
+    for (let suffix = 2; reserved.has(preservedName.toLowerCase()); suffix++) {
+      preservedName = `${previous.name}-previous-${suffix}`;
+    }
+    base = upsertDimStyle(doc, { ...previous, name: preservedName });
+  } else if (!savedPrevious) {
+    base = upsertDimStyle(doc, previous);
+  }
   const entities = doc.entities.map((entity) =>
-    entity.type === 'dimension' && (!entity.styleName || !names.has(entity.styleName))
-      ? { ...entity, styleName: previous.name }
+    entity.type === 'dimension' && usesFallback(entity)
+      ? { ...entity, styleName: preservedName }
       : entity);
-  const base = names.has(previous.name) ? doc : upsertDimStyle(doc, previous);
   return upsertDimStyle({ ...base, entities }, style, true);
+}
+
+function sameDimStyleDefinition(first: DimStyle, second: DimStyle): boolean {
+  const keys = new Set([...Object.keys(first), ...Object.keys(second)] as Array<keyof DimStyle>);
+  return [...keys].every((key) => key === 'name' || first[key] === second[key]);
 }
 
 export function getAnnotativeScaleFactor(doc: CadDocument, entity: CadEntity): number {

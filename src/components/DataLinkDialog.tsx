@@ -22,7 +22,8 @@ type FilePicker = (options: {
   types: { description: string; accept: Record<string, string[]> }[];
 }) => Promise<SourceHandle[]>;
 
-const sessionHandles = new Map<string, SourceHandle>();
+// Undo/Redo restores the binding object, including its original file association.
+const sessionHandles = new WeakMap<NonNullable<TableEntity['dataLinkMeta']>, SourceHandle>();
 
 interface Props {
   doc: CadDocument;
@@ -55,7 +56,8 @@ export function DataLinkDialog({ doc, selectedIds, onClose, onCommitDoc, onStart
   }, []);
   const fileInput = useRef<HTMLInputElement>(null);
   const picker = (window as Window & { showOpenFilePicker?: FilePicker }).showOpenFilePicker;
-  const handle = targetId ? sessionHandles.get(targetId) : undefined;
+  const binding = target?.dataLinkMeta;
+  const handle = binding ? sessionHandles.get(binding) : undefined;
   const defaultHeight = Number((doc.settings.textHeight * 0.8).toFixed(4)) || 2.5;
 
   const matches = (file: SourceFile, sheetName: string) => {
@@ -117,13 +119,15 @@ export function DataLinkDialog({ doc, selectedIds, onClose, onCommitDoc, onStart
   };
 
   const refresh = () => {
-    if (!handle || !target) return;
+    if (!handle || !target || !binding) return;
     void readFile(async () => {
       // Start the permission request directly from the click so the browser can show its prompt.
       if (handle.requestPermission && await handle.requestPermission() !== 'granted') {
         throw new Error('Allow access to the linked file, or choose it again.');
       }
-      await loadFile(await handle.getFile(), handle, target);
+      const file = await handle.getFile();
+      if (file.name !== binding.sourceName) throw new Error('Choose the source file for this linked table again.');
+      await loadFile(file, handle, target);
     });
   };
 
@@ -150,18 +154,16 @@ export function DataLinkDialog({ doc, selectedIds, onClose, onCommitDoc, onStart
       setStatus(result.warnings.join(' ') || 'No readable rows.');
       return;
     }
+    if (source.handle && table.dataLinkMeta) sessionHandles.set(table.dataLinkMeta, source.handle);
     if (target) {
       onCommitDoc((drawing) => ({
         ...drawing,
         entities: drawing.entities.map((entity) => entity.id === target.id ? table : entity),
       }), true);
       onLog([`DATALINK: Updated ${result.rows}×${result.cols} table from “${source.name}”.`]);
-      if (source.handle) sessionHandles.set(target.id, source.handle);
-      else sessionHandles.delete(target.id);
       onClose();
     } else if (onStartPlaceEntities) {
       stashDialogDraft('DATALINK', { source, sheet, height });
-      if (source.handle) sessionHandles.set(table.id, source.handle);
       onStartPlaceEntities({
         label: 'DATALINK',
         entities: [{ ...table, layer: annotationLayerFor(doc, 'text') }],

@@ -1709,15 +1709,19 @@ function formatNumberWithDimStyle(val: number, ds: CadDocument['dimStyle'], prec
   return s;
 }
 
-/** Follow Precision, adding digits when it would round a nonzero tolerance away. */
-function dimensionTolerancePrecision(ds: CadDocument['dimStyle']): number {
-  const { precision, toleranceMode, toleranceUpper, toleranceLower } = ds;
-  if (!toleranceMode || toleranceMode === 'none') return precision;
-  const upper = Math.abs(toleranceUpper ?? 0);
-  const lower = toleranceMode === 'symmetrical' ? 0 : Math.abs(toleranceLower ?? 0);
-  const smallest = Math.min(upper || Infinity, lower || Infinity);
-  if (Number(smallest.toFixed(precision)) !== 0) return precision;
-  return Math.max(precision, Math.min(15, Math.ceil(-Math.log10(smallest))));
+function preservesTolerance(value: number, precision: number): boolean {
+  const rounded = Number(value.toFixed(precision));
+  return rounded === value || Math.abs(rounded - value) <= Math.abs(value) * Number.EPSILON;
+}
+
+/** Match the dimension precision unless rounding would change a tolerance or a limit. */
+function formatDimensionTolerances(precision: number, values: readonly number[]): string[] {
+  for (const value of values) {
+    if (preservesTolerance(value, precision) || !preservesTolerance(value, 15)) continue;
+    while (!preservesTolerance(value, precision)) precision++;
+  }
+  return values.map((value) =>
+    preservesTolerance(value, precision) ? value.toFixed(precision) : value.toExponential());
 }
 
 function formatDimMeasurement(val: number, ds: CadDocument['dimStyle'], prefix = ''): string {
@@ -1729,16 +1733,16 @@ function formatDimMeasurement(val: number, ds: CadDocument['dimStyle'], prefix =
   }
   const suffix = ds.unitSuffix ? ` ${ds.unitSuffix}` : '';
   let main = `${prefix}${formatNumberWithDimStyle(scaled, ds, prec)}${suffix}`;
-  const tolPrec = dimensionTolerancePrecision(ds);
+  const upper = Math.abs(ds.toleranceUpper ?? 0);
+  const lower = Math.abs(ds.toleranceLower ?? 0);
   if (ds.toleranceMode === 'symmetrical' && ds.toleranceUpper != null) {
-    main += ` ±${Math.abs(ds.toleranceUpper).toFixed(tolPrec)}`;
+    const [bound] = formatDimensionTolerances(prec, [upper]);
+    main += ` ±${bound}`;
   } else if (ds.toleranceMode === 'deviation' && (ds.toleranceUpper != null || ds.toleranceLower != null)) {
-    const u = Math.abs(ds.toleranceUpper ?? 0).toFixed(tolPrec);
-    const l = Math.abs(ds.toleranceLower ?? 0).toFixed(tolPrec);
+    const [u, l] = formatDimensionTolerances(prec, [upper, lower]);
     main += ` +${u}/-${l}`;
   } else if (ds.toleranceMode === 'limits' && (ds.toleranceUpper != null || ds.toleranceLower != null)) {
-    const hi = (scaled + Math.abs(ds.toleranceUpper ?? 0)).toFixed(tolPrec);
-    const lo = (scaled - Math.abs(ds.toleranceLower ?? 0)).toFixed(tolPrec);
+    const [hi, lo] = formatDimensionTolerances(prec, [scaled + upper, scaled - lower, upper, lower]);
     main = `${prefix}${hi}/${lo}${suffix}`;
   }
   if (ds.altUnits) {
