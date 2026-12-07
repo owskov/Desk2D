@@ -516,15 +516,20 @@ export default {
           const modal = document.querySelector('.modal-card')?.getBoundingClientRect();
           return preview && modal && preview.y >= modal.y && preview.bottom <= modal.bottom;
         }, null, { timeout: 4000 });
-        const nestingLabelFits = await page.locator('[data-testid="open-nesting-studio-btn"]').evaluate((button) => {
+        await capture('gcodeout');
+        const nesting = await page.locator('[data-testid="open-nesting-studio-btn"]').evaluate((button) => {
           const text = document.createRange();
           text.selectNodeContents(button);
           const label = text.getBoundingClientRect();
           const box = button.getBoundingClientRect();
-          return label.bottom <= box.bottom && label.top >= box.top;
+          return {
+            label: label.toJSON(),
+            box: box.toJSON(),
+            fits: label.bottom <= box.bottom + 1 && label.top >= box.top - 1
+              && label.right <= box.right + 1 && label.left >= box.left - 1,
+          };
         });
-        assert(nestingLabelFits, '2D Nesting label wraps outside the button');
-        await capture('gcodeout');
+        assert(nesting.fits, `2D Nesting label extends outside the button: ${JSON.stringify(nesting)}`);
         // Visible: the preview draws the cut paths as real shapes on screen (not an empty frame)
         const drawn = await page.evaluate(() => {
           const svg = document.querySelector('[data-testid="cam-toolpath-preview"] svg');

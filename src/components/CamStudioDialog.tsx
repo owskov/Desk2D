@@ -1162,7 +1162,14 @@ export const CamStudioDialog: React.FC<CamStudioDialogProps> = ({
             <span style={{ display: 'flex', gap: 6, alignItems: 'center', flexWrap: 'wrap' }}>
               Also: <button type="button" className="mini-btn" onClick={() => runCanvasCommand('CUTLIST')}>Cut List…</button>
               {onOpenNesting && (
-                <button type="button" className="mini-btn" data-testid="open-nesting-studio-btn" onClick={onOpenNesting} title="Arrange the parts on sheets before cutting (2D Nesting)">
+                <button
+                  type="button"
+                  className="mini-btn"
+                  data-testid="open-nesting-studio-btn"
+                  style={{ flex: '0 0 auto', whiteSpace: 'nowrap' }}
+                  onClick={onOpenNesting}
+                  title="Arrange the parts on sheets before cutting (2D Nesting)"
+                >
                   2D Nesting…
                 </button>
               )}
