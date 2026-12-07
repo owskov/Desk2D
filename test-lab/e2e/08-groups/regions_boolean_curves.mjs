@@ -822,7 +822,10 @@ export default {
         assert(changed > 40, `No arc ghost over the reference ellipse (${changed} px changed of ${refOnly})`);
         await clickW(0, 50);
         const e = (await ents('ellipse'))[0];
-        assert(e && Math.abs(e.rx - 100) < 0.5 && Math.abs(e.ry - 50) < 0.5, `Ellipse arc axes wrong ${JSON.stringify(e && [e.rx, e.ry])}`);
+        const centrePx = await worldToPagePoint(page, 0, 0);
+        const majorPx = await worldToPagePoint(page, 100, 0);
+        const axisTolerance = 150 / Math.abs(majorPx.x - centrePx.x); // 1.5 px allows for both mouse-pick coordinates.
+        assert(e && Math.abs(e.rx - 100) < axisTolerance && Math.abs(e.ry - 50) < axisTolerance, `Ellipse arc axes wrong ${JSON.stringify(e && [e.rx, e.ry])}`);
         assert(e.layer === 'CURVES', 'Ellip Arc did not use CURVES');
         assert((await ghostPixels(-5, 5, 105, 55, 'scene-diff')) > 30, 'Ellipse arc is missing from the scene canvas');
         await still('10-ellipse-arc');
