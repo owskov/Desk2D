@@ -209,7 +209,11 @@ export function LaserCleanupDialog(props: LaserCleanupDialogProps): React.ReactE
       } else {
         const file = item.source.file as File;
         const res = await parseExternalCadFileForNesting(file, 'mm');
-        parsed = res.ok ? { doc: res.doc, warnings: [...res.warnings, ...(res.unitAssumed ? ['No units in file — assumed millimetres.'] : [])] } : { error: res.error };
+        parsed = !res.ok
+          ? { error: res.error }
+          : res.doc.entities.length === 0
+            ? { error: 'no drawable objects found — is this a valid ASCII/binary DXF or DWG? Re-export it from your CAD program, or remove it from the list.' }
+            : { doc: res.doc, warnings: [...res.warnings, ...(res.unitAssumed ? ['No units in file — assumed millimetres.'] : [])] };
       }
       parsedCache.current.set(item.id, parsed);
     }

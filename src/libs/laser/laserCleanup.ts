@@ -1422,7 +1422,6 @@ export function cleanDocumentForLaser(
   if (joined.open > 0) warnings.push(`${joined.open} open contour(s) — the laser path will not close (red dots in the preview).`);
   if (overlaps > 0) warnings.push(`${overlaps} overlapping line(s) — the laser would cut twice.`);
   if (counts.unsupported > 0) warnings.push(`${counts.unsupported} unsupported object(s) removed (e.g. external references, multilines) — check the preview.`);
-  if (counts.duplicates > 0) warnings.push(`${counts.duplicates} duplicate object(s) removed.`);
   if (joined.maxGap > 1e-9) warnings.push(`Closed gap(s) up to ${(joined.maxGap * mmPerUnit(units)).toPrecision(2)} mm while joining.`);
 
   // Preview.

@@ -5370,6 +5370,7 @@ html, body, #root {
   outline: none;
 }
 .bfs-modal.drag-over { border-color: var(--accent); }
+.bfs-modal .mini-btn { flex: 0 0 auto; height: 24px; font-size: 11.5px; white-space: nowrap; }
 .bfs-title { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
 .bfs-subtitle { font-size: 11.5px; color: var(--text-muted); }
 .bfs-toolbar {
@@ -5412,7 +5413,7 @@ html, body, #root {
 .bfs-right { text-align: right; }
 .bfs-center { text-align: center; }
 .bfs-dim { color: var(--text-muted); }
-.bfs-file { max-width: 260px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.bfs-file { max-width: 210px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .bfs-file-name { color: var(--text-main); }
 .bfs-saved { color: var(--green); font-size: 11px; }
 .bfs-unseen { color: var(--accent); margin-left: 4px; font-size: 9px; }
@@ -5423,7 +5424,7 @@ html, body, #root {
 .bfs-status-pill-queued, .bfs-status-pill-processing { color: var(--text-muted); }
 .bfs-warn-cell { color: var(--amber); max-width: 160px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .bfs-err-text { color: var(--red); }
-.bfs-note { width: 100%; min-width: 110px; padding: 2px 5px; font-size: 12px; background: var(--bg-panel-alt); color: var(--text-main); border: 1px solid var(--border); border-radius: 3px; }
+.bfs-note { width: 100%; min-width: 120px; padding: 2px 5px; font-size: 12px; background: var(--bg-panel-alt); color: var(--text-main); border: 1px solid var(--border); border-radius: 3px; }
 .bfs-remove { border: none; background: transparent; color: var(--text-muted); cursor: pointer; font-size: 12px; }
 .bfs-remove:hover { color: var(--red); }
 .bfs-list-hint { padding: 4px 10px; font-size: 11px; border-top: 1px solid var(--border-subtle); }
@@ -5431,7 +5432,7 @@ html, body, #root {
 .bfs-empty-title { font-size: 15px; font-weight: 600; color: var(--text-main); }
 .bfs-empty-actions { display: flex; gap: 6px; justify-content: center; flex-wrap: wrap; }
 .bfs-preview-pane { display: flex; flex-direction: column; min-height: 0; overflow: auto; padding: 8px 10px; gap: 8px; }
-.bfs-preview-bar { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+.bfs-preview-bar { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; position: sticky; top: -8px; z-index: 2; background: var(--bg-panel); padding: 4px 0; }
 .bfs-preview-name { flex: 1; min-width: 80px; font-size: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .bfs-seg { display: inline-flex; border: 1px solid var(--border); border-radius: 4px; overflow: hidden; }
 .bfs-seg-btn { border: none; background: transparent; color: var(--text-dim); font-size: 11.5px; padding: 3px 8px; cursor: pointer; }
@@ -5440,10 +5441,10 @@ html, body, #root {
 .bfs-compare-side { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
 .bfs-fig { margin: 0; display: flex; flex-direction: column; gap: 3px; min-width: 0; }
 .bfs-fig figcaption { font-size: 11px; font-weight: 600; color: var(--text-dim); }
-.bfs-canvas { position: relative; aspect-ratio: 4 / 3; background: var(--bg-canvas); border: 1px solid var(--border); border-radius: 4px; overflow: hidden; }
+.bfs-canvas { position: relative; height: clamp(150px, 32vh, 420px); background: var(--bg-canvas); border: 1px solid var(--border); border-radius: 4px; overflow: hidden; }
 .bfs-canvas svg { width: 100%; height: 100%; display: block; }
 .bfs-compare-slider { display: flex; flex-direction: column; gap: 4px; }
-.bfs-slider-stack { aspect-ratio: 16 / 10; }
+.bfs-slider-stack { height: clamp(190px, 44vh, 560px); }
 .bfs-layer { position: absolute; inset: 0; }
 .bfs-layer-after { background: var(--bg-canvas); }
 .bfs-slider-line { position: absolute; top: 0; bottom: 0; width: 2px; background: var(--accent); pointer-events: none; }

@@ -805,9 +805,9 @@ export function BatchFileStudio<R>(props: BatchFileStudioProps<R>): React.ReactE
                       {headerCell('#', '#', 'Original order', 'right')}
                       {headerCell('file', 'File')}
                       {headerCell('status', 'Status')}
+                      {headerCell('note', 'Note')}
                       {operation.columns.map((c) => headerCell(c.id, c.header, c.title, c.align))}
                       {headerCell('warnings', 'Warnings')}
-                      {headerCell('note', 'Note')}
                       <th scope="col" className="bfs-th" aria-label="Remove" />
                     </tr>
                   </thead>
@@ -850,14 +850,6 @@ export function BatchFileStudio<R>(props: BatchFileStudioProps<R>): React.ReactE
                               {STATUS_LABEL[it.status] ?? it.status}
                             </span>
                           </td>
-                          {operation.columns.map((c) => (
-                            <td key={c.id} className={c.align ? `bfs-${c.align}` : ''} data-col={c.id}>
-                              {c.render ? c.render(it) : String(c.value(it) ?? '')}
-                            </td>
-                          ))}
-                          <td className="bfs-warn-cell" title={[...it.warnings, it.error ?? ''].filter(Boolean).join('\n')}>
-                            {it.error ? <span className="bfs-err-text">{it.error}</span> : it.warnings.length > 0 ? `⚠ ${it.warnings.length}` : ''}
-                          </td>
                           <td className="bfs-note-cell">
                             <input
                               type="text"
@@ -869,6 +861,14 @@ export function BatchFileStudio<R>(props: BatchFileStudioProps<R>): React.ReactE
                               onFocus={() => setSelectedId(it.id)}
                               onChange={(e) => patchItem(it.id, { note: e.target.value })}
                             />
+                          </td>
+                          {operation.columns.map((c) => (
+                            <td key={c.id} className={c.align ? `bfs-${c.align}` : ''} data-col={c.id}>
+                              {c.render ? c.render(it) : String(c.value(it) ?? '')}
+                            </td>
+                          ))}
+                          <td className="bfs-warn-cell" title={[...it.warnings, it.error ?? ''].filter(Boolean).join('\n')}>
+                            {it.error ? <span className="bfs-err-text">{it.error}</span> : it.warnings.length > 0 ? `⚠ ${it.warnings.length}` : ''}
                           </td>
                           <td>
                             <button
