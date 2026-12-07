@@ -1,5 +1,9 @@
-; Desk2D NSIS Installer Template (derived from Tauri v2.13.0 tauri-bundler installer.nsi, MIT OR Apache-2.0)
-; Desk2D customization: wraps PageReinstall so in-app /UPDATE runs NEVER enter PageLeaveReinstall/msiexec.
+; Desk2D NSIS Installer Template
+; Derived from Tauri v2.13.0 tauri-bundler installer.nsi
+; Copyright (c) 2017 - Present Tauri Apps Contributors -- MIT License (full notice in src-tauri/nsis/LICENSE-TAURI-MIT.txt)
+; Desk2D customizations:
+;   1. Desk2DPageReinstall skips PageReinstall/PageLeaveReinstall during in-app /UPDATE runs so msiexec is unreachable.
+;   2. Main executable extraction uses AllowSkipFiles off + IfErrors Abort so Ignore can never leave Desk2D without desk2d.exe.
 Target {{installer_target}}
 Unicode {{unicode}}
 ManifestDPIAware true
@@ -244,8 +248,8 @@ VIAddVersionKey "ProductVersion" "${VERSION}"
 Function Desk2DPageReinstall
   ; During in-app /UPDATE upgrades, never enter PageReinstall/PageLeaveReinstall
   ; (which could invoke msiexec if a WiX MSI entry appeared concurrently).
-  ; Downgrade protection already ran in .onInit, and Desk2DPreUpdateWixGuard already
-  ; aborted safely if a WiX MSI installation or active Windows Installer mutex was present.
+  ; Desk2DPreUpdateWixGuard already aborted safely if a WiX MSI or active Windows Installer
+  ; mutex was present, and NSIS_HOOK_PREINSTALL enforces anti-downgrade under the directory lock.
   ${If} $UpdateMode = 1
     Abort
   ${EndIf}
@@ -418,8 +422,13 @@ Section Install
 
   !insertmacro CheckIfAppIsRunning "$INSTDIR\${MAINBINARYNAME}.exe" "${PRODUCTNAME}"
 
-  ; Copy main executable
+  ; Copy main executable (non-skippable so Ignore can never leave Desk2D without a valid binary)
+  AllowSkipFiles off
+  ClearErrors
   File "${MAINBINARYSRCPATH}"
+  AllowSkipFiles on
+  IfErrors 0 +2
+    Abort "Failed to extract ${MAINBINARYNAME}.exe"
 
   ; Copy resources
   {{#each resources_dirs}}

@@ -414,14 +414,13 @@ enum WinTokenElevation {
 #[cfg(any(windows, test))]
 fn evaluate_nsis_scope_match(
     elevation: WinTokenElevation,
+    hklm_has_current_user_flag: bool,
     hkcu_has_current_user_flag: bool,
     exe_dir_norm: &str,
     hklm_manu_dir_norm: Option<&str>,
     hklm_uninst_dir_norm: Option<&str>,
     hkcu_manu_dir_norm: Option<&str>,
     hkcu_uninst_dir_norm: Option<&str>,
-    default_all_users_dir_norm: Option<&str>,
-    default_current_user_dir_norm: Option<&str>,
 ) -> bool {
     if exe_dir_norm.is_empty() {
         return false;
@@ -431,23 +430,25 @@ fn evaluate_nsis_scope_match(
         WinTokenElevation::StandardUser => false,
         WinTokenElevation::Unknown => return false,
     };
-    // Exact mirror of NSIS MultiUser.nsh with MULTIUSER_EXECUTIONLEVEL Highest +
+    // Exact mirror of NSIS 3.13 MultiUser.nsh with MULTIUSER_EXECUTIONLEVEL Highest +
     // MULTIUSER_INSTALLMODE_DEFAULT_REGISTRY_VALUENAME "CurrentUser":
-    let target_is_all_users = will_elevate && !hkcu_has_current_user_flag;
-    let (manu_dir, uninst_dir, default_dir) = if target_is_all_users {
-        (hklm_manu_dir_norm, hklm_uninst_dir_norm, default_all_users_dir_norm)
+    // When running elevated, MultiUser checks HKLM\<UNINSTKEY>\CurrentUser first, then HKCU.
+    let current_user_default_flagged = hklm_has_current_user_flag || hkcu_has_current_user_flag;
+    let target_is_all_users = will_elevate && !current_user_default_flagged;
+    let (manu_dir, uninst_dir) = if target_is_all_users {
+        (hklm_manu_dir_norm, hklm_uninst_dir_norm)
     } else {
-        (hkcu_manu_dir_norm, hkcu_uninst_dir_norm, default_current_user_dir_norm)
+        (hkcu_manu_dir_norm, hkcu_uninst_dir_norm)
     };
 
-    // Exact mirror of RestorePreviousInstallLocation: MANUPRODUCTKEY overrides default $INSTDIR.
-    let predicted_instdir = manu_dir
-        .filter(|s| !s.is_empty())
-        .or_else(|| default_dir.filter(|s| !s.is_empty()));
+    // Require BOTH explicit MANUPRODUCTKEY (used by RestorePreviousInstallLocation) AND
+    // Uninstall\Desk2D\InstallLocation to match the running binary's directory (never guess
+    // fallback folders like %LOCALAPPDATA%\Desk2D vs FOLDERID_UserProgramFiles\Desk2D).
+    let registered_manu = manu_dir.filter(|s| !s.is_empty());
     let registered_uninst = uninst_dir.filter(|s| !s.is_empty());
 
-    match (predicted_instdir, registered_uninst) {
-        (Some(pred), Some(uninst)) => pred == exe_dir_norm && uninst == exe_dir_norm,
+    match (registered_manu, registered_uninst) {
+        (Some(manu), Some(uninst)) => manu == exe_dir_norm && uninst == exe_dir_norm,
         _ => false,
     }
 }
@@ -963,6 +964,14 @@ mod win_assoc {
 
         let elevation = query_token_elevation_capability();
         let sam64 = KEY_READ | KEY_WOW64_64KEY;
+        let hklm_has_current_user_flag = reg_read_string_with_sam(
+            HKEY_LOCAL_MACHINE,
+            DESK2D_UNINST_KEY,
+            Some("CurrentUser"),
+            sam64,
+        )
+        .map(|v| !v.trim().is_empty())
+        .unwrap_or(false);
         let hkcu_has_current_user_flag = reg_read_string_with_sam(
             HKEY_CURRENT_USER,
             DESK2D_UNINST_KEY,
@@ -991,25 +1000,15 @@ mod win_assoc {
         )
         .map(|s| canonicalize_win_dir(&s));
 
-        let default_all_users = std::env::var("ProgramFiles")
-            .ok()
-            .filter(|s| !s.trim().is_empty())
-            .map(|pf| canonicalize_win_dir(&format!("{}\\Desk2D", pf.trim_end_matches(['\\', '/']))));
-        let default_current_user = std::env::var("LOCALAPPDATA")
-            .ok()
-            .filter(|s| !s.trim().is_empty())
-            .map(|la| canonicalize_win_dir(&format!("{}\\Desk2D", la.trim_end_matches(['\\', '/']))));
-
         !super::evaluate_nsis_scope_match(
             elevation,
+            hklm_has_current_user_flag,
             hkcu_has_current_user_flag,
             &exe_dir,
             hklm_manu.as_deref(),
             hklm_uninst.as_deref(),
             hkcu_manu.as_deref(),
             hkcu_uninst.as_deref(),
-            default_all_users.as_deref(),
-            default_current_user.as_deref(),
         )
     }
 
@@ -1983,6 +1982,18 @@ async fn install_desktop_update(
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
+    // Best-effort cleanup of any stale desk2d.exe.preupdate left behind if a previous
+    // successful /UPDATE could not transiently unlink its backup file (e.g. AV scan lock).
+    #[cfg(windows)]
+    if let Ok(exe_path) = std::env::current_exe() {
+        if let Some(dir) = exe_path.parent() {
+            let stale_backup = dir.join("desk2d.exe.preupdate");
+            if stale_backup.is_file() {
+                let _ = std::fs::remove_file(stale_backup);
+            }
+        }
+    }
+
     let initial_files: Vec<PathBuf> = std::env::args_os()
         .skip(1)
         .map(PathBuf::from)
@@ -2186,111 +2197,127 @@ mod tests {
     #[test]
     fn nsis_scope_match_decision_table_covers_uac_and_diverged_registry() {
         let pf = "c:\\program files\\desk2d";
-        let la = "c:\\users\\alice\\appdata\\local\\desk2d";
+        let la = "c:\\users\\alice\\appdata\\local\\programs\\desk2d";
         let custom = "d:\\cad\\desk2d";
 
         // 1. Default Windows home/pro PC: UAC split-token admin running per-machine Program Files install -> MATCH
         assert!(evaluate_nsis_scope_match(
             WinTokenElevation::AdminCapable,
             false,
+            false,
             pf,
             Some(pf),
             Some(pf),
             None,
             None,
-            Some(pf),
-            Some(la),
         ));
 
         // 2. UAC split-token admin running per-user install WITH HKCU CurrentUser flag -> MATCH
         assert!(evaluate_nsis_scope_match(
             WinTokenElevation::AdminCapable,
+            false,
             true,
             la,
             None,
             None,
             Some(la),
             Some(la),
-            Some(pf),
-            Some(la),
         ));
 
-        // 3. UAC split-token admin running per-user install WITHOUT HKCU CurrentUser flag -> MISMATCH (installer elevates to AllUsers)
+        // 3. UAC split-token admin running per-user install WITHOUT HKLM/HKCU CurrentUser flag -> MISMATCH
         assert!(!evaluate_nsis_scope_match(
             WinTokenElevation::AdminCapable,
+            false,
             false,
             la,
             Some(pf),
             Some(pf),
             Some(la),
             Some(la),
+        ));
+
+        // 4. HKLM has CurrentUser flag set while elevated admin runs Program Files -> MultiUser targets HKCU -> MISMATCH
+        assert!(!evaluate_nsis_scope_match(
+            WinTokenElevation::AdminCapable,
+            true,
+            false,
+            pf,
             Some(pf),
+            Some(pf),
+            Some(la),
             Some(la),
         ));
 
-        // 4. Standard non-admin user running per-machine Program Files install -> MISMATCH (installer targets CurrentUser)
+        // 5. Standard non-admin user running per-machine Program Files install -> MISMATCH
         assert!(!evaluate_nsis_scope_match(
             WinTokenElevation::StandardUser,
+            false,
             false,
             pf,
             Some(pf),
             Some(pf),
             None,
             None,
-            Some(pf),
-            Some(la),
         ));
 
-        // 5. Standard non-admin user running per-user install -> MATCH
+        // 6. Standard non-admin user running per-user install -> MATCH
         assert!(evaluate_nsis_scope_match(
             WinTokenElevation::StandardUser,
+            false,
             true,
             la,
             None,
             None,
             Some(la),
             Some(la),
-            Some(pf),
+        ));
+
+        // 7. Missing MANUPRODUCTKEY even when InstallLocation matches -> fail closed (MISMATCH, never guess default folder)
+        assert!(!evaluate_nsis_scope_match(
+            WinTokenElevation::StandardUser,
+            false,
+            true,
+            la,
+            None,
+            None,
+            None,
             Some(la),
         ));
 
-        // 6. Diverged MANUPRODUCTKEY vs Uninstall InstallLocation -> MISMATCH
+        // 8. Diverged MANUPRODUCTKEY vs Uninstall InstallLocation -> MISMATCH
         assert!(!evaluate_nsis_scope_match(
             WinTokenElevation::AdminCapable,
+            false,
             false,
             pf,
             Some(custom),
             Some(pf),
             None,
             None,
-            Some(pf),
-            Some(la),
         ));
 
-        // 7. Custom install folder where BOTH MANUPRODUCTKEY and InstallLocation match -> MATCH
+        // 9. Custom install folder where BOTH MANUPRODUCTKEY and InstallLocation match -> MATCH
         assert!(evaluate_nsis_scope_match(
             WinTokenElevation::AdminCapable,
+            false,
             false,
             custom,
             Some(custom),
             Some(custom),
             None,
             None,
-            Some(pf),
-            Some(la),
         ));
 
-        // 8. Unknown elevation query -> fail closed (MISMATCH)
+        // 10. Unknown elevation query -> fail closed (MISMATCH)
         assert!(!evaluate_nsis_scope_match(
             WinTokenElevation::Unknown,
+            false,
             false,
             pf,
             Some(pf),
             Some(pf),
             None,
             None,
-            Some(pf),
-            Some(la),
         ));
     }
 }
