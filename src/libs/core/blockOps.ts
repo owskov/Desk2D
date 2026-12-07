@@ -22,6 +22,7 @@ import {
   ImageEntity,
   InsertEntity,
   Layer,
+  TextEntity,
   XrefEntity,
 } from './types';
 import { isEntityVisible } from './colors';
@@ -570,13 +571,36 @@ export function applyDynamicGripAction(
 export function enterBlockEditorSession(
   doc: CadDocument,
   blockName: string,
-): { editingEntities: CadEntity[]; basePoint: Point2D } | null {
+): { editingEntities: CadEntity[]; basePoint: Point2D; fields: ReadonlyMap<string, BlockAttributeDef> } | null {
   const blk = doc.blocks[blockName];
   if (!blk) return null;
 
+  const editingEntities = blk.entities.map((e) => cloneEntity(e, false));
+  const fields = new Map<string, BlockAttributeDef>();
+  for (const def of blk.attDefs ?? []) {
+    // A field is editable as text in the isolated canvas. Its tag and value
+    // stay in the definition, even when the displayed label is moved or resized.
+    const text: TextEntity = {
+      ...makeBaseProps(doc),
+      type: 'text',
+      layer: def.layer ?? '0',
+      color: def.color ?? 'BYLAYER',
+      text: def.tag,
+      position: pt(blk.basePoint.x + def.position.x, blk.basePoint.y + def.position.y),
+      height: def.height,
+      rotation: def.rotation ?? 0,
+      align: def.align ?? 'left',
+      styleName: def.styleName,
+      widthFactor: def.widthFactor,
+      obliqueDeg: def.obliqueDeg,
+    };
+    fields.set(text.id, def);
+    editingEntities.push(text);
+  }
   return {
-    editingEntities: blk.entities.map((e) => cloneEntity(e, false)),
+    editingEntities,
     basePoint: { x: blk.basePoint.x, y: blk.basePoint.y },
+    fields,
   };
 }
 
@@ -631,9 +655,25 @@ export function saveBlockEditorSession(
   basePoint: Point2D,
   editedLayers?: readonly Layer[],
   editedBlocks?: Readonly<Record<string, BlockDefinition>>,
+  editingFields?: ReadonlyMap<string, BlockAttributeDef>,
 ): CadDocument {
   const existing = doc.blocks[blockName];
-  const clonedEntities = editedEntities.map((e) => cloneEntity(e, false));
+  const clonedEntities: CadEntity[] = [];
+  const attDefs: BlockAttributeDef[] = [];
+  for (const entity of editedEntities) {
+    const def = editingFields?.get(entity.id);
+    if (!def) {
+      clonedEntities.push(cloneEntity(entity, false));
+    } else if (entity.type === 'text') {
+      attDefs.push({
+        ...def,
+        position: pt(entity.position.x - basePoint.x, entity.position.y - basePoint.y),
+        height: entity.height,
+        rotation: entity.rotation,
+        align: entity.align,
+      });
+    }
+  }
   const remappedDynParams = existing?.dynamicParams
     ? remapDynamicVisibilityIndices(existing.entities, clonedEntities, existing.dynamicParams)
     : undefined;
@@ -643,6 +683,7 @@ export function saveBlockEditorSession(
     name: blockName,
     basePoint: { x: basePoint.x, y: basePoint.y },
     entities: clonedEntities,
+    ...(editingFields?.size ? { attDefs } : {}),
     ...(remappedDynParams ? { dynamicParams: remappedDynParams } : {}),
   };
 

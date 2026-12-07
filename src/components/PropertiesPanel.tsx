@@ -7,6 +7,7 @@ import {
   syncBlockAttributes,
   syncInsertAttributes,
   AppLanguage,
+  BlockAttributeDef,
   CAD_SWATCH_PALETTE,
   CadDocument,
   CadEntity,
@@ -93,6 +94,7 @@ const DraftNumberInput: React.FC<{
 interface PropertiesPanelProps {
   doc: CadDocument;
   selectedIds: Set<string>;
+  blockEditorFields?: ReadonlyMap<string, BlockAttributeDef>;
   uiLang?: AppLanguage;
   onUpdateEntities: (updater: (e: CadEntity) => CadEntity) => void;
   /** Whole-document change as one undo step (used by ATTSYNC so layout/paper-space copies are synced too). */
@@ -125,6 +127,7 @@ const HATCH_PATTERNS: HatchPatternName[] = [
 export const PropertiesPanel: React.FC<PropertiesPanelProps> = React.memo(({
   doc,
   selectedIds,
+  blockEditorFields,
   uiLang = 'en',
   onUpdateEntities,
   onUpdateDoc,
@@ -170,6 +173,8 @@ export const PropertiesPanel: React.FC<PropertiesPanelProps> = React.memo(({
     [doc.entities, selectedIds],
   );
   const single = selected.length === 1 ? selected[0] : null;
+  const field = single?.type === 'text' ? blockEditorFields?.get(single.id) : undefined;
+  const hasSelectedField = selected.some((entity) => blockEditorFields?.has(entity.id));
   const prec = doc.settings.precision;
   const singleLocked = single ? isEntityLocked(single, doc) : false;
   const allLocked = selected.length > 0 && selected.every((e) => isEntityLocked(e, doc));
@@ -235,6 +240,15 @@ export const PropertiesPanel: React.FC<PropertiesPanelProps> = React.memo(({
       <label>{label}</label>
       <DraftNumberInput value={val} step={step} disabled={singleLocked} onCommit={onChange} />
     </div>
+  );
+
+  const textGeometryFields = (text: Extract<CadEntity, { type: 'text' | 'mtext' }>, minimumHeight = 0.2) => (
+    <>
+      {numField('Pos X', text.position.x, (v) => updateSingle((c) => { if (c.type === 'text' || c.type === 'mtext') c.position.x = v; }))}
+      {numField('Pos Y', text.position.y, (v) => updateSingle((c) => { if (c.type === 'text' || c.type === 'mtext') c.position.y = v; }))}
+      {numField('Height', text.height, (v) => updateSingle((c) => { if ((c.type === 'text' || c.type === 'mtext') && v > minimumHeight) c.height = v; }))}
+      {numField('Rotation °', text.rotation * RAD2DEG, (v) => updateSingle((c) => { if (c.type === 'text' || c.type === 'mtext') c.rotation = v * DEG2RAD; }))}
+    </>
   );
 
   // Group counts by type when multiple selected
@@ -376,6 +390,21 @@ export const PropertiesPanel: React.FC<PropertiesPanelProps> = React.memo(({
               Click any object or drag a selection box (Left→Right = Blue Window, Right→Left = Green Crossing) to inspect & edit exact geometry.
             </p>
           </div>
+        ) : field && single?.type === 'text' ? (
+          <div className="prop-section" data-testid="bedit-field-properties">
+            <div className="prop-section-title">{da ? 'Blokfelt' : 'Block Field'}</div>
+            <div className="prop-kv"><span>{da ? 'Feltnavn' : 'Field name'}</span><strong>{field.tag}</strong></div>
+            {textGeometryFields(single, 0)}
+            <p className="prop-hint">
+              {da
+                ? 'Flyt feltet med grebet på lærredet. Brug Redigér værdier på en indsat blok til at ændre dens værdi.'
+                : 'Move the field with its canvas grip. Use Edit Values on an inserted block to change its value.'}
+            </p>
+          </div>
+        ) : hasSelectedField ? (
+          <p className="prop-hint">
+            {da ? 'Vælg ét felt for at redigere dets placering, højde og rotation.' : 'Select one field to edit its position, height and rotation.'}
+          </p>
         ) : (
           <>
             <div className="prop-selection-header">
@@ -836,10 +865,7 @@ export const PropertiesPanel: React.FC<PropertiesPanelProps> = React.memo(({
                         onChange={(e) => updateSingle((c) => { if (c.type === 'text' || c.type === 'mtext') c.text = e.target.value; })}
                       />
                     </div>
-                    {numField('Pos X', single.position.x, (v) => updateSingle((c) => { if (c.type === 'text' || c.type === 'mtext') c.position.x = v; }))}
-                    {numField('Pos Y', single.position.y, (v) => updateSingle((c) => { if (c.type === 'text' || c.type === 'mtext') c.position.y = v; }))}
-                    {numField('Height', single.height, (v) => updateSingle((c) => { if ((c.type === 'text' || c.type === 'mtext') && v > 0.2) c.height = v; }))}
-                    {numField('Rotation °', single.rotation * RAD2DEG, (v) => updateSingle((c) => { if (c.type === 'text' || c.type === 'mtext') c.rotation = v * DEG2RAD; }))}
+                    {textGeometryFields(single)}
                     <div className="prop-row">
                       <label>Font</label>
                       <select

@@ -107,6 +107,7 @@ interface CadCanvasProps {
   zoomSignal?: { id: number; kind: 'extents' | 'window'; p1?: Point2D; p2?: Point2D } | null;
   onActiveZoomChange?: (zoom: number) => void;
   onSaveBedit?: () => void;
+  beditHasFields?: boolean;
   onCloseBedit?: () => void;
   /** When set, the BEDIT bar asks "discard unsaved block changes?" in place (no browser dialog). */
   beditCloseConfirm?: boolean;
@@ -161,6 +162,7 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
   zoomSignal,
   onActiveZoomChange,
   onSaveBedit,
+  beditHasFields,
   onCloseBedit,
   beditCloseConfirm,
   onConfirmCloseBedit,
@@ -2167,7 +2169,7 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
         {activeBeditBlock && (
           <div className="canvas-command-banner paper-banner" style={{ borderColor: '#22c55e' }}>
             <span className="cmd-badge" style={{ background: '#22c55e' }}>BEDIT</span>
-            <span>Editing Block "{activeBeditBlock}" Geometry</span>
+            <span>Editing "{activeBeditBlock}"{beditHasFields ? ' · Select a field and move its grip' : ''}</span>
             {beditCloseConfirm ? (
               <>
                 <span role="alert" data-testid="bclose-confirm">Discard unsaved changes?</span>

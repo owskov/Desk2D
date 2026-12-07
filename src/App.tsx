@@ -253,6 +253,7 @@ interface BeditTabSession {
   blockName: string;
   savedDoc: CadDocument;
   basePoint: Point2D;
+  fields: NonNullable<ReturnType<typeof enterBlockEditorSession>>['fields'];
   undoStack: CadDocument[];
   redoStack: CadDocument[];
   undoGroupStarts: number[];
@@ -2435,6 +2436,7 @@ export const App: React.FC = () => {
                   t.beditSession.basePoint,
                   t.doc.layers,
                   t.doc.blocks,
+                  t.beditSession.fields,
                 );
               } catch {
                 return t.beditSession.savedDoc;
@@ -3084,13 +3086,14 @@ export const App: React.FC = () => {
       // R2000 (AC1015): keeps the block definition with its fields + dynamic grips (Desk2D xdata), and loose field definitions.
       const { bytes, skipped, simplified, layoutViewports, blockMetaDropped } = writeDwgR2000WithReport(wdoc, { modelSpaceAttDefs });
       downloadBlob(new Blob([bytes as unknown as BlobPart], { type: 'application/octet-stream' }), `${fileBase}.dwg`);
-      const fieldNote = modelSpaceAttDefs.length > 0 ? `, ${modelSpaceAttDefs.length} field(s)` : '';
+      const fieldCount = modelSpaceAttDefs.length;
+      const fieldNote = fieldCount > 0 ? `, ${fieldCount} ${fieldCount === 1 ? 'field' : 'fields'}` : '';
       // Count grips only when the writer actually stored them.
       const gripCount =
         request.source === 'block' && request.blockName && !blockMetaDropped.includes(request.blockName)
           ? (doc.blocks[request.blockName]?.dynamicParams?.length ?? 0)
           : 0;
-      const gripNote = gripCount > 0 ? `, ${gripCount} grip(s)` : '';
+      const gripNote = gripCount > 0 ? `, ${gripCount} ${gripCount === 1 ? 'grip' : 'grips'}` : '';
       const simplifiedCount = Object.values(simplified).reduce((a, b) => a + b, 0);
       const lossNote =
         simplifiedCount + skipped > 0
@@ -3216,6 +3219,7 @@ export const App: React.FC = () => {
           blockName,
           savedDoc,
           basePoint: sess.basePoint,
+          fields: sess.fields,
           undoStack: [],
           redoStack: [],
           undoGroupStarts: [],
@@ -3255,6 +3259,7 @@ export const App: React.FC = () => {
       sess.basePoint,
       doc.layers,
       doc.blocks,
+      sess.fields,
     );
     const syncedDoc = syncAssociativeHatches(syncAssociativeDimensions(updatedDoc));
     mutateTab((tab) => {
@@ -3274,7 +3279,11 @@ export const App: React.FC = () => {
       };
     });
     clearAllCommands();
-    appendLogs([`BSAVE: Saved ${edited.length} entities back to block "${sess.blockName}". All inserts updated.`]);
+    const savedBlock = updatedDoc.blocks[sess.blockName];
+    const objectCount = savedBlock.entities.length;
+    const fieldCount = savedBlock.attDefs?.length ?? 0;
+    const fieldNote = fieldCount === 0 ? '' : ` and ${fieldCount} ${fieldCount === 1 ? 'field' : 'fields'}`;
+    appendLogs([`BSAVE: Saved ${objectCount} ${objectCount === 1 ? 'object' : 'objects'}${fieldNote} to "${sess.blockName}". All inserts updated.`]);
   }, [currentTab.beditSession, doc.activeTraceId, doc.blocks, doc.entities, doc.layers, mutateTab, clearAllCommands, appendLogs]);
 
   const [beditCloseConfirm, setBeditCloseConfirm] = useState(false);
@@ -4862,6 +4871,7 @@ export const App: React.FC = () => {
           editedEntities: CadDocument['entities'];
           editedLayers: CadDocument['layers'];
           editedBlocks: CadDocument['blocks'];
+          fields: BeditTabSession['fields'];
         } | null;
       }
     >
@@ -4886,6 +4896,7 @@ export const App: React.FC = () => {
               editedEntities: t.doc.entities,
               editedLayers: t.doc.layers,
               editedBlocks: t.doc.blocks,
+              fields: t.beditSession.fields,
             }
           : null,
       });
@@ -4906,6 +4917,7 @@ export const App: React.FC = () => {
               snap.beditDraft.basePoint,
               snap.beditDraft.editedLayers,
               snap.beditDraft.editedBlocks,
+              snap.beditDraft.fields,
             );
             dirtyDocs.push(mergedBeditDoc);
             continue;
@@ -6287,6 +6299,7 @@ export const App: React.FC = () => {
           <PropertiesPanel
             doc={doc}
             selectedIds={selectedIds}
+            blockEditorFields={currentTab.beditSession?.fields}
             uiLang={uiLang}
             onUpdateEntities={(updater) =>
               commitDocChange((d) => ({ ...d, entities: d.entities.map(updater) }), true)
@@ -6322,6 +6335,7 @@ export const App: React.FC = () => {
           zoomSignal={zoomSignal}
           onActiveZoomChange={setActivePaneZoom}
           onSaveBedit={handleSaveBedit}
+          beditHasFields={Boolean(currentTab.beditSession?.fields.size)}
           onCloseBedit={() => handleCloseBedit()}
           beditCloseConfirm={beditCloseConfirm}
           onConfirmCloseBedit={(discard) => {
@@ -7101,7 +7115,7 @@ export const App: React.FC = () => {
         <V4StudioDialog
           doc={doc}
           selectedIds={selectedIds}
-          initialTab={(dialogTab as V4StudioTab | undefined) ?? 'dynblock'}
+          initialTab={(dialogTab as V4StudioTab | undefined) ?? 'styles'}
           onApplyDoc={(updater, logMsg, nextSel, onOutcome) => {
             commitDocChange(updater, true, {
               onOutcome: (applied) => {

@@ -179,7 +179,7 @@ export const AttributeValuesEditor: React.FC<AttributeValuesEditorProps> = ({
           onClick={() => onSyncBlock(insert.blockName)}
           title="Give every copy of this block the same fields as the block definition (ATTSYNC)"
         >
-          Sync fields on all {outdatedCount} out-of-date "{insert.blockName}" cop{outdatedCount === 1 ? 'y' : 'ies'}
+          {outdatedCount === 1 ? 'Sync 1 copy' : `Sync ${outdatedCount} copies`} of "{insert.blockName}"
         </button>
       )}
     </div>
@@ -202,7 +202,64 @@ export interface AttributesPanelProps {
   onOpenCreateBlock?: () => void;
 }
 
-export const AttributesPanel: React.FC<AttributesPanelProps> = ({
+export const AttributesPanel: React.FC<AttributesPanelProps> = (props) =>
+  props.initialTab === 'sync' ? <AttributeSyncPanel {...props} /> : <AttributeEditPanel {...props} />;
+
+const AttributeSyncPanel: React.FC<Pick<AttributesPanelProps, 'doc' | 'onClose' | 'onCommitDoc' | 'onLog'>> = ({
+  doc,
+  onClose,
+  onCommitDoc,
+  onLog,
+}) => {
+  const plan = useMemo(() => planAttributeSync(doc), [doc]);
+  const total = plan.reduce((sum, item) => sum + item.outdatedInsertIds.length, 0);
+
+  return (
+    <>
+      <div className="modal-header">
+        <h3>Sync Fields (ATTSYNC)</h3>
+        <button type="button" onClick={onClose} aria-label="Close dialog" title="Close (Esc)">✕</button>
+      </div>
+      <section className="modal-body" aria-label="Out-of-date copies" data-testid="attsync-section">
+        {plan.length === 0 && <p className="prop-hint">All copies are up to date.</p>}
+        {plan.map((item) => {
+          const count = item.outdatedInsertIds.length;
+          return (
+            <div key={item.blockName} className="layer-card" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8, marginBottom: 4 }}>
+              <div>
+                <strong>{item.blockName}</strong> · {count} of {item.insertCount} {item.insertCount === 1 ? 'copy' : 'copies'} to update
+                {item.missingTags.length > 0 && <div>Add {item.missingTags.join(', ')} with the default value</div>}
+                {item.obsoleteTags.length > 0 && <div>Remove {item.obsoleteTags.join(', ')}</div>}
+              </div>
+              {plan.length > 1 && (
+                <button type="button" className="mini-btn" aria-label={`Sync ${item.blockName}`} onClick={() => {
+                  onCommitDoc((d) => syncBlockAttributes(d, item.blockName), true);
+                  onLog([`ATTSYNC: Synced fields on "${item.blockName}".`]);
+                }}>
+                  Sync
+                </button>
+              )}
+            </div>
+          );
+        })}
+      </section>
+      <div className="modal-footer">
+        <button type="button" className="btn-secondary" onClick={onClose}>{total > 0 ? 'Cancel' : 'Close'}</button>
+        {total > 0 && (
+          <button type="button" className="btn-primary" data-testid="attsync-all-btn" onClick={() => {
+            onCommitDoc((d) => syncAllBlockAttributes(d), true);
+            onLog([`ATTSYNC: Synced ${total === 1 ? '1 copy' : `${total} copies`}. (Ctrl+Z undoes it.)`]);
+            onClose();
+          }}>
+            {total === 1 ? 'Sync 1 copy' : `Sync all ${total} copies`}
+          </button>
+        )}
+      </div>
+    </>
+  );
+};
+
+const AttributeEditPanel: React.FC<AttributesPanelProps> = ({
   doc,
   selectedIds,
   initialTab,
@@ -228,13 +285,9 @@ export const AttributesPanel: React.FC<AttributesPanelProps> = ({
   const [heightRaw, setHeightRaw] = useState('');
   const [align, setAlign] = useState<'left' | 'center' | 'right'>('left');
   const [visible, setVisible] = useState(true);
-  const syncPlan = useMemo(() => planAttributeSync(doc), [doc]);
-  const outdatedTotal = syncPlan.reduce((s, p) => s + p.outdatedInsertIds.length, 0);
-  const syncRef = useRef<HTMLDivElement>(null);
   const defineRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
-    if (initialTab === 'sync') syncRef.current?.scrollIntoView({ block: 'nearest' });
     if (initialTab === 'define') {
       // Noun-first or verb-first: the cursor is ready in the field name box (saves a click).
       defineRef.current?.scrollIntoView({ block: 'nearest' });
@@ -286,7 +339,7 @@ export const AttributesPanel: React.FC<AttributesPanelProps> = ({
     return (
       <>
         <div className="modal-header">
-          <h3>Block Attributes (ATTDEF · ATTEDIT · ATTSYNC)</h3>
+          <h3>Block Attributes (ATTDEF · ATTEDIT)</h3>
           <button type="button" onClick={onClose} aria-label="Close dialog" title="Close (Esc)">✕</button>
         </div>
         <div className="modal-body">
@@ -317,7 +370,7 @@ export const AttributesPanel: React.FC<AttributesPanelProps> = ({
   return (
     <>
       <div className="modal-header">
-        <h3>Block Attributes (ATTDEF · ATTEDIT · ATTSYNC)</h3>
+        <h3>Block Attributes (ATTDEF · ATTEDIT)</h3>
         <button type="button" onClick={onClose} aria-label="Close dialog" title="Close (Esc)">✕</button>
       </div>
       <div className="modal-body" style={{ display: 'grid', gap: 10 }}>
@@ -366,11 +419,10 @@ export const AttributesPanel: React.FC<AttributesPanelProps> = ({
             Block
             <select value={blkName} data-testid="attdef-block" onChange={(e) => setBlkName(e.target.value)}>
               <option value="">— the block I click on the canvas —</option>
-              {blockNames.map((n) => (
-                <option key={n} value={n}>
-                  {n} ({doc.blocks[n].attDefs?.length ?? 0} fields)
-                </option>
-              ))}
+              {blockNames.map((n) => {
+                const count = doc.blocks[n].attDefs?.length ?? 0;
+                return <option key={n} value={n}>{n} ({count} {count === 1 ? 'field' : 'fields'})</option>;
+              })}
             </select>
           </label>
           <div style={{ margin: '6px 0' }}>
@@ -476,52 +528,6 @@ export const AttributesPanel: React.FC<AttributesPanelProps> = ({
             The dialog closes; click on {blkName ? `a copy of ${blkName}` : 'the block'} where the field goes ({doc.activeSpace === 'model' ? 'with snaps' : 'live preview; snaps work in Model Space only'}), then type the next
             field name or press Enter. Every copy of the block gets the field.
           </p>
-        </section>
-
-        {/* 3. ATTSYNC */}
-        <section aria-label="Out-of-date copies" ref={syncRef} style={{ borderTop: '1px solid var(--border)', paddingTop: 8 }} data-testid="attsync-section">
-          <div className="prop-section-title">Copies with missing or old fields (ATTSYNC)</div>
-          {syncPlan.length === 0 ? (
-            <p className="prop-hint" style={{ margin: 0 }}>All copies have exactly the fields of their block. ✓</p>
-          ) : (
-            <>
-              {syncPlan.map((p) => (
-                <div key={p.blockName} className="layer-card" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8, marginBottom: 4 }}>
-                  <span>
-                    <strong>{p.blockName}</strong>: {p.outdatedInsertIds.length} of {p.insertCount} cop{p.insertCount === 1 ? 'y' : 'ies'}
-                    {p.missingTags.length > 0 ? ` lack ${p.missingTags.join(', ')} (gets the default)` : ''}
-                    {p.obsoleteTags.length > 0 ? `${p.missingTags.length > 0 ? ';' : ''} still carry removed ${p.obsoleteTags.join(', ')} (removed)` : ''}
-                  </span>
-                  <button
-                    type="button"
-                    className="mini-btn"
-                    style={{ flex: '0 0 auto' }}
-                    onClick={() => {
-                      onCommitDoc((d) => syncBlockAttributes(d, p.blockName), true);
-                      onLog([`ATTSYNC: Synced ${p.outdatedInsertIds.length} "${p.blockName}" cop${p.outdatedInsertIds.length === 1 ? 'y' : 'ies'}.`]);
-                      if (syncPlan.length === 1) onClose(); // that was the last out-of-date block
-                    }}
-                  >
-                    Sync
-                  </button>
-                </div>
-              ))}
-              <button
-                type="button"
-                className="btn-secondary"
-                data-testid="attsync-all-btn"
-                style={{ width: '100%' }}
-                onClick={() => {
-                  onCommitDoc((d) => syncAllBlockAttributes(d), true);
-                  onLog([`ATTSYNC: Synced ${outdatedTotal} cop${outdatedTotal === 1 ? 'y' : 'ies'} across ${syncPlan.length} block(s). (Ctrl+Z undoes it.)`]);
-                  // Everything is in sync now: close so the updated copies are visible.
-                  onClose();
-                }}
-              >
-                Sync All ({outdatedTotal} cop{outdatedTotal === 1 ? 'y' : 'ies'})
-              </button>
-            </>
-          )}
         </section>
       </div>
       <div className="modal-footer">
@@ -906,23 +912,25 @@ export const WBlockPanel: React.FC<WBlockPanelProps> = ({ doc, selectedIds, onCl
         </fieldset>
         {pickObjectsFirst ? (
           <p className="prop-hint" style={{ margin: 0 }}>Click the objects on the canvas, press Enter, then click the base point (it becomes 0,0 in the new file).</p>
+        ) : mouseBase ? (
+          <p className="prop-hint" style={{ margin: 0 }}>Pick the base point on the canvas. Press Enter there to keep 0,0.</p>
         ) : source !== 'block' ? (
           <div className="grid-2" style={{ gap: 6 }}>
             <p className="prop-hint span-2" style={{ margin: 0 }}>
-              {mouseBase ? 'Click the base point on the canvas, or type it here.' : 'Base point:'} It becomes 0,0 in the new file.
+              The base point becomes 0,0 in the new file.
             </p>
             <label>Base point X<input type="number" step="any" value={bx} onChange={(e) => setBx(e.target.value)} /></label>
             <label>Base point Y<input type="number" step="any" value={by} onChange={(e) => setBy(e.target.value)} /></label>
           </div>
         ) : (
-          <p className="prop-hint" style={{ margin: 0 }}>The block's own base point becomes 0,0 in the new file. Its fields and grips are kept.</p>
+          <p className="prop-hint" style={{ margin: 0 }}>The block's base point becomes 0,0. The drawing shows its geometry and field names, and the named definition keeps its fields and grips.</p>
         )}
         <label>
           File name
           <input type="text" value={fileName} placeholder={defaultFile} data-testid="wblock-filename" onChange={(e) => setFileName(e.target.value)} />
         </label>
         <p className="prop-hint" style={{ margin: 0 }}>
-          Saved as <strong>{effectiveFile}.dwg</strong> (DWG R2000 format — opens in Desk2D and other DWG-capable CAD programs) to your Downloads folder.
+          Saved as <strong>{effectiveFile}.dwg</strong> in DWG R2000 format.
         </p>
       </div>
       <div className="modal-footer">
@@ -968,7 +976,7 @@ export const WBlockPanel: React.FC<WBlockPanelProps> = ({ doc, selectedIds, onCl
             onClose();
           }}
         >
-          {mouseBase ? `Save with typed base point` : `Save ${effectiveFile}.dwg`}
+          {mouseBase ? 'Save at 0,0' : `Save ${effectiveFile}.dwg`}
         </button>}
       </div>
     </>

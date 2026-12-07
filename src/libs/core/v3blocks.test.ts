@@ -307,6 +307,33 @@ describe('Free2dCad v3.0 — Blocks, Attributes, Dynamic Blocks, XREFs & Symbol 
     expect(bbB.maxX).toBeCloseTo(340, 5); // 300 + 20 * 2
   });
 
+  it('moves a field in BEDIT relative to a nonzero block base point without changing stored values', () => {
+    const doc = createBlankDocument('Field drawing', 'mm');
+    const def = { tag: 'REV', prompt: 'Revision', defaultValue: '?', position: { x: 10, y: 20 }, height: 5, invisible: true };
+    doc.blocks.TITLE = { name: 'TITLE', basePoint: { x: 100, y: 200 }, entities: [], attDefs: [def] };
+    const copy: InsertEntity = {
+      ...makeBaseProps(doc),
+      type: 'insert',
+      blockName: 'TITLE',
+      position: { x: 500, y: 600 },
+      scaleX: 1,
+      scaleY: 1,
+      rotation: 0,
+      attributes: { REV: 'A' },
+    };
+    doc.entities = [copy];
+
+    const session = enterBlockEditorSession(doc, 'TITLE')!;
+    const label = session.editingEntities[0] as TextEntity;
+    expect(label).toMatchObject({ type: 'text', text: 'REV', position: { x: 110, y: 220 }, visible: true });
+    label.position = { x: 120, y: 235 };
+    const saved = saveBlockEditorSession(doc, 'TITLE', session.editingEntities, session.basePoint, undefined, undefined, session.fields);
+    expect(saved.blocks.TITLE.entities).toEqual([]);
+    expect(saved.blocks.TITLE.attDefs).toEqual([expect.objectContaining({ ...def, position: { x: 20, y: 35 } })]);
+    expect(saved.entities).toEqual([copy]);
+    expect(doc.blocks.TITLE.attDefs).toEqual([def]);
+  });
+
   it('creates clean standalone WBLOCK documents shifted to (0,0) with used layers & blocks only', () => {
     const doc = createBlankDocument('MasterDrawing', 'mm');
     doc.layers.push(
