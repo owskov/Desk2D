@@ -1,0 +1,254 @@
+import { describe, expect, it } from 'vitest';
+import {
+  applyInsertAttributeValues,
+  BlockDefinition,
+  CadDocument,
+  createBlankDocument,
+  createWBlockDocument,
+  getInsertAttributeRows,
+  getWBlockModelSpaceAttDefs,
+  inferBlockAttributeTextHeight,
+  InsertEntity,
+  makeBaseProps,
+  planAttributeSync,
+  renameAnonymousBlocks,
+  syncAllBlockAttributes,
+  updateInsertAttributes,
+  XrefEntity,
+  createXrefFromDocument,
+} from '@core/index';
+import { handleCommandInput, handleCommandPoint, startCommand, computeCommandPreview, isObjectPickStep } from './commandRunner';
+import { createAttDefPlaceState, createDynGripPlaceState, createXrefPlaceState } from './blockXrefCommands';
+
+/** Synthetic office drawing mirroring the review fixture: SKRIVEBORD with field PLADS, table 4 from an old block version. */
+function makeOffice(): { doc: CadDocument; t1: InsertEntity; t4: InsertEntity } {
+  const doc = createBlankDocument('Kontor', 'mm');
+  doc.settings = { ...doc.settings, textHeight: 100 };
+  const base = makeBaseProps(doc);
+  const desk: BlockDefinition = {
+    name: 'SKRIVEBORD',
+    basePoint: { x: 0, y: 0 },
+    entities: [
+      { ...base, id: 'd-rect', type: 'polyline', closed: true, vertices: [{ x: 0, y: 0 }, { x: 1600, y: 0 }, { x: 1600, y: 800 }, { x: 0, y: 800 }] },
+      { ...base, id: 'd-hole', type: 'circle', center: { x: 1450, y: 650 }, radius: 40 },
+    ],
+    attDefs: [{ tag: 'PLADS', prompt: 'Plads nr.', defaultValue: '?', position: { x: 800, y: 400 }, height: 120, align: 'center' }],
+  };
+  doc.blocks = { SKRIVEBORD: desk };
+  const mk = (id: string, x: number, attrs?: Record<string, string>): InsertEntity => ({
+    ...makeBaseProps(doc),
+    id,
+    type: 'insert',
+    blockName: 'SKRIVEBORD',
+    position: { x, y: 0 },
+    scaleX: 1,
+    scaleY: 1,
+    rotation: 0,
+    ...(attrs ? { attributes: attrs } : {}),
+  });
+  const t1 = mk('t1', 0, { PLADS: '1' });
+  const t4 = mk('t4', 6000); // inserted from an older block version: no ATTRIB at all
+  doc.entities = [t1, mk('t2', 2000, { PLADS: '2' }), mk('t3', 4000, { PLADS: '3' }), t4];
+  return { doc, t1, t4 };
+}
+
+function apply(doc: CadDocument, res: { docPatch?: (d: CadDocument) => CadDocument }): CadDocument {
+  return res.docPatch ? res.docPatch(doc) : doc;
+}
+
+describe('advanced_blocks_xref — attributes without extra clicks', () => {
+  it('edits a value on a copy that has no ATTRIB (table 4) directly, auto-adding the field', () => {
+    const { doc, t4 } = makeOffice();
+    const rows = getInsertAttributeRows(t4, doc);
+    expect(rows).toEqual([expect.objectContaining({ tag: 'PLADS', value: '?', missing: true })]);
+
+    // ATTEDIT dialog path
+    const viaDialog = updateInsertAttributes(doc, 't4', { PLADS: '4' });
+    const ins = viaDialog.entities.find((e) => e.id === 't4') as InsertEntity;
+    expect(ins.attributes).toEqual({ PLADS: '4' });
+    expect(getInsertAttributeRows(ins, viaDialog)[0]).toEqual(expect.objectContaining({ value: '4', missing: false }));
+
+    // Properties path uses the same helper and yields the same result
+    const viaProps = applyInsertAttributeValues(t4, doc.blocks.SKRIVEBORD, { PLADS: '4' });
+    expect(viaProps.attributes).toEqual(ins.attributes);
+  });
+
+  it('ATTEDIT without a selection asks to click the block (inside counts) and opens its values', () => {
+    const { doc } = makeOffice();
+    const start = startCommand('ATTEDIT', doc, new Set());
+    expect(start.nextState?.mode).toBe('PICKOBJ');
+    expect(isObjectPickStep(start.nextState!)).toBe(true);
+    const res = handleCommandPoint(start.nextState!, { x: 6800, y: 300 }, doc, 5);
+    expect(res.openDialog).toBe('attributes');
+    expect(res.dialogTab).toBe('values');
+    expect([...(res.selection ?? [])]).toEqual(['t4']);
+    // With a selection it opens straight away
+    expect(startCommand('ATTEDIT', doc, new Set(['t1'])).openDialog).toBe('attributes');
+  });
+
+  it('ATTSYNC previews which copies change and does nothing when all are in sync', () => {
+    const { doc } = makeOffice();
+    const plan = planAttributeSync(doc);
+    expect(plan).toEqual([expect.objectContaining({ blockName: 'SKRIVEBORD', insertCount: 4, outdatedInsertIds: ['t4'], missingTags: ['PLADS'] })]);
+    const start = startCommand('ATTSYNC', doc, new Set());
+    expect(start.openDialog).toBe('attributes');
+    expect(start.dialogTab).toBe('sync');
+    const synced = syncAllBlockAttributes(doc);
+    expect((synced.entities.find((e) => e.id === 't4') as InsertEntity).attributes).toEqual({ PLADS: '?' });
+    expect((synced.entities.find((e) => e.id === 't1') as InsertEntity).attributes).toEqual({ PLADS: '1' });
+    expect(planAttributeSync(synced)).toEqual([]);
+    const again = startCommand('ATTSYNC', synced, new Set());
+    expect(again.openDialog).toBeUndefined();
+    expect(again.logs?.[0]).toMatch(/nothing to sync/);
+  });
+
+  it('places a new ATTDEF with the mouse inside the block, using the block text height (not the drawing default)', () => {
+    const { doc } = makeOffice();
+    const h = inferBlockAttributeTextHeight(doc.blocks.SKRIVEBORD, doc.settings.textHeight);
+    expect(h).toBe(120);
+    // Rotated + scaled copy so the local transform is exercised
+    doc.entities = doc.entities.map((e) => (e.id === 't1' ? { ...(e as InsertEntity), position: { x: 100, y: 200 }, scaleX: 2, scaleY: 2, rotation: Math.PI / 2 } : e));
+    const st = createAttDefPlaceState('SKRIVEBORD', { tag: 'REV', prompt: 'Rev', defaultValue: 'A', height: h, align: 'right', invisible: true }, 't1');
+    const prev = computeCommandPreview(st, { x: 50, y: 300 }, doc);
+    expect(prev.entities[0]).toEqual(expect.objectContaining({ type: 'text', text: 'A', height: 240 }));
+    // world (100 - 2*100, 200 + 2*300) == local (300, 100) under rot 90°, scale 2
+    const res = handleCommandPoint(st, { x: 100 - 200, y: 200 + 600 }, doc, 1);
+    const next = apply(doc, res);
+    const def = next.blocks.SKRIVEBORD.attDefs!.find((a) => a.tag === 'REV')!;
+    expect(def.position.x).toBeCloseTo(300, 6);
+    expect(def.position.y).toBeCloseTo(100, 6);
+    expect(def.height).toBe(120);
+    expect(def.align).toBe('right');
+    expect(def.invisible).toBe(true);
+    // every copy got the field (auto ATTSYNC of that block), customized values kept
+    for (const e of next.entities) {
+      if (e.type === 'insert') expect(e.attributes?.REV).toBe('A');
+    }
+    expect((next.entities.find((e) => e.id === 't1') as InsertEntity).attributes?.PLADS).toBe('1');
+    expect(res.pushUndo).toBe(true);
+    expect(res.nextState).toBeNull();
+  });
+});
+
+describe('advanced_blocks_xref — dynamic grips placed with the mouse', () => {
+  it('adds a stretch grip at the clicked block point, with a preview of what moves and a linked field', () => {
+    const { doc } = makeOffice();
+    doc.blocks.SKRIVEBORD.attDefs!.push({ tag: 'BREDDE', prompt: 'Bredde', defaultValue: '1600', position: { x: 0, y: -150 }, height: 120 });
+    const st = createDynGripPlaceState('SKRIVEBORD', 't1', { name: 'Bredde', kind: 'stretch', axis: 'x' }, 'BREDDE');
+    const prev = computeCommandPreview(st, { x: 1600, y: 400 }, doc);
+    expect(prev.entities.length).toBeGreaterThan(0);
+    expect(prev.rubberBands.length).toBe(1);
+    // the previewed rectangle is wider than 1600 (stretched by a quarter)
+    const rect = prev.entities.find((e) => e.type === 'polyline');
+    expect(rect && rect.type === 'polyline' ? Math.max(...rect.vertices.map((v) => v.x)) : 0).toBeCloseTo(2000, 6);
+    const next = apply(doc, handleCommandPoint(st, { x: 1600, y: 400 }, doc, 1));
+    const p = next.blocks.SKRIVEBORD.dynamicParams![0];
+    expect(p).toEqual(expect.objectContaining({ kind: 'stretch', name: 'Bredde', axis: 'x', position: { x: 1600, y: 400 } }));
+    expect(next.blocks.SKRIVEBORD.attrParamLinks![0]).toEqual(expect.objectContaining({ tag: 'BREDDE', prop: 'stretchX', baseValue: 1600, paramId: p.id }));
+  });
+
+  it('DYNBLOCKEDITOR opens Block Editor on the Dynamic Grips tab (not Desk2D Studio)', () => {
+    const { doc } = makeOffice();
+    const res = startCommand('DYNBLOCKEDITOR', doc, new Set());
+    expect(res.openDialog).toBe('bedit');
+    expect(res.dialogTab).toBe('dynamic');
+  });
+});
+
+describe('advanced_blocks_xref — XREF placement, clip & bind', () => {
+  function withArchitect(doc: CadDocument): XrefEntity {
+    const ref = createBlankDocument('Arkitekt', 'mm');
+    ref.layers.push({ name: 'A-VAEG', color: '#ff0000', linetype: 'CONTINUOUS', lineweight: 0.5, visible: true, frozen: false, locked: false, printable: true });
+    ref.entities = [{ ...makeBaseProps(ref), id: 'w1', layer: 'A-VAEG', type: 'line', p1: { x: 0, y: 0 }, p2: { x: 6000, y: 0 } }];
+    return createXrefFromDocument(doc, ref, 'Arkitekt_grundplan.dxf', { x: 0, y: 0 });
+  }
+
+  it('XATTACH places the Xref at 0,0 on Enter, or at the clicked point, with ghost preview + scale', () => {
+    const { doc } = makeOffice();
+    doc.camera = { ...doc.camera, x: 5400, y: 865 };
+    const xr = withArchitect(doc);
+    const st = createXrefPlaceState(xr, 'Arkitekt_grundplan.dxf');
+    const prev = computeCommandPreview(st, { x: 10, y: 20 }, doc);
+    expect(prev.entities[0]).toEqual(expect.objectContaining({ type: 'xref', position: { x: 10, y: 20 } }));
+    const enter = handleCommandInput(st, '', doc, null, 1);
+    const placed = apply(doc, enter).entities.find((e) => e.type === 'xref') as XrefEntity;
+    expect(placed.position).toEqual({ x: 0, y: 0 });
+    expect(enter.pushUndo).toBe(true);
+
+    const scaled = handleCommandInput(handleCommandInput(st, 'S', doc, null, 1).nextState!, '2', doc, null, 1).nextState!;
+    const click = handleCommandPoint(scaled, { x: 300, y: 400 }, doc, 1);
+    const placed2 = apply(doc, click).entities.find((e) => e.type === 'xref') as XrefEntity;
+    expect(placed2.position).toEqual({ x: 300, y: 400 });
+    expect(placed2.scaleX).toBe(2);
+  });
+
+  it('XCLIP and XBIND without a selection ask for the Xref instead of stopping; XBIND can merge layers (Insert)', () => {
+    const { doc } = makeOffice();
+    const xr = withArchitect(doc);
+    doc.entities.push(xr);
+    const clip = startCommand('XCLIP', doc, new Set());
+    expect(clip.nextState?.mode).toBe('PICKOBJ');
+    const picked = handleCommandPoint(clip.nextState!, { x: 3000, y: 0.5 }, doc, 5);
+    expect(picked.nextState?.name).toBe('XCLIP');
+    expect(picked.nextState?.entityIds).toEqual([xr.id]);
+    const c1 = handleCommandPoint(picked.nextState!, { x: 100, y: -100 }, doc, 5);
+    const clipped = apply(doc, handleCommandPoint(c1.nextState!, { x: 3000, y: 100 }, doc, 5));
+    expect((clipped.entities.find((e) => e.id === xr.id) as XrefEntity).clipPolygon).toHaveLength(4);
+
+    const bind = startCommand('XBIND', doc, new Set());
+    expect(bind.nextState?.mode).toBe('PICKOBJ');
+    const choice = handleCommandPoint(bind.nextState!, { x: 3000, y: 0 }, doc, 5);
+    expect(choice.nextState?.options.map((o) => o.keyword)).toEqual(['INSERT', 'BIND']);
+    const inserted = apply(doc, handleCommandInput(choice.nextState!, '', doc, null, 5));
+    expect(inserted.layers.some((l) => l.name === 'A-VAEG')).toBe(true);
+    expect(inserted.layers.some((l) => l.name.includes('$0$'))).toBe(false);
+    const bound = apply(doc, handleCommandInput(choice.nextState!, 'B', doc, null, 5));
+    expect(bound.layers.some((l) => l.name === 'Arkitekt_grundplan$0$A-VAEG')).toBe(true);
+  });
+});
+
+describe('advanced_blocks_xref — WBLOCK & anonymous blocks', () => {
+  it('WBLOCK: selected block exports directly; objects ask for a base point (Enter = 0,0); nothing selected opens the dialog', () => {
+    const { doc } = makeOffice();
+    const blockRes = startCommand('WBLOCK', doc, new Set(['t1']));
+    expect(blockRes.exportAction).toBe('wblock');
+    expect(blockRes.wblockRequest).toEqual(expect.objectContaining({ source: 'block', blockName: 'SKRIVEBORD' }));
+
+    const line = { ...makeBaseProps(doc), id: 'L1', type: 'line' as const, p1: { x: 0, y: 0 }, p2: { x: 10, y: 0 } };
+    doc.entities.push(line);
+    const selRes = startCommand('WBLOCK', doc, new Set(['L1']));
+    expect(selRes.nextState?.mode).toBe('BASE');
+    const enter = handleCommandInput(selRes.nextState!, '', doc, null, 1);
+    expect(enter.wblockRequest).toEqual({ source: 'selection', entityIds: ['L1'], basePoint: { x: 0, y: 0 } });
+    const click = handleCommandPoint(selRes.nextState!, { x: 5, y: 6 }, doc, 1);
+    expect(click.wblockRequest?.basePoint).toEqual({ x: 5, y: 6 });
+
+    expect(startCommand('WBLOCK', doc, new Set()).openDialog).toBe('wblock');
+  });
+
+  it('WBLOCK document keeps the block definition with its attribute definitions and dynamic grips', () => {
+    const { doc } = makeOffice();
+    doc.blocks.SKRIVEBORD.dynamicParams = [{ id: 'p1', kind: 'stretch', name: 'Bredde', position: { x: 1600, y: 400 }, axis: 'x' }];
+    const w = createWBlockDocument(doc, { kind: 'block', blockName: 'SKRIVEBORD' });
+    expect(w.blocks.SKRIVEBORD.attDefs?.[0].tag).toBe('PLADS');
+    expect(w.blocks.SKRIVEBORD.dynamicParams?.[0].name).toBe('Bredde');
+    expect(getWBlockModelSpaceAttDefs(doc, 'SKRIVEBORD')).toEqual([expect.objectContaining({ tag: 'PLADS', position: { x: 800, y: 400 }, height: 120 })]);
+  });
+
+  it('RENAMEANONBLOCKS uses the names the user typed and leaves unticked blocks alone', () => {
+    const { doc } = makeOffice();
+    doc.blocks['*U1'] = { name: '*U1', basePoint: { x: 0, y: 0 }, entities: [] };
+    doc.blocks['*D2'] = { name: '*D2', basePoint: { x: 0, y: 0 }, entities: [] };
+    doc.entities.push({ ...makeBaseProps(doc), id: 'u', type: 'insert', blockName: '*U1', position: { x: 0, y: 0 }, scaleX: 1, scaleY: 1, rotation: 0 });
+    const start = startCommand('RENAMEANONBLOCKS', doc, new Set());
+    expect(start.openDialog).toBe('bedit');
+    expect(start.dialogTab).toBe('anon');
+    const res = renameAnonymousBlocks(doc, 'BLOCK_', { '*U1': 'reol' });
+    expect(res.renamedMap).toEqual({ '*U1': 'REOL' });
+    expect(res.doc.blocks.REOL).toBeDefined();
+    expect(res.doc.blocks['*D2']).toBeDefined();
+    expect((res.doc.entities.find((e) => e.id === 'u') as InsertEntity).blockName).toBe('REOL');
+    // name collision gets a suffix instead of overwriting
+    expect(renameAnonymousBlocks(doc, 'BLOCK_', { '*U1': 'SKRIVEBORD' }).renamedMap['*U1']).toBe('SKRIVEBORD_2');
+  });
+});

@@ -105,6 +105,9 @@ interface CadCanvasProps {
   onActiveZoomChange?: (zoom: number) => void;
   onSaveBedit?: () => void;
   onCloseBedit?: () => void;
+  /** When set, the BEDIT bar asks "discard unsaved block changes?" in place (no browser dialog). */
+  beditCloseConfirm?: boolean;
+  onConfirmCloseBedit?: (discard: boolean) => void;
   onExitTrace?: () => void;
   onCameraChange: (cam: CameraState) => void;
   onSelectChange: (ids: Set<string>) => void;
@@ -154,6 +157,8 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
   onActiveZoomChange,
   onSaveBedit,
   onCloseBedit,
+  beditCloseConfirm,
+  onConfirmCloseBedit,
   onExitTrace,
   onCameraChange,
   onSelectChange,
@@ -2049,8 +2054,19 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
           <div className="canvas-command-banner paper-banner" style={{ borderColor: '#22c55e' }}>
             <span className="cmd-badge" style={{ background: '#22c55e' }}>BEDIT</span>
             <span>Editing Block "{activeBeditBlock}" Geometry</span>
-            <button type="button" className="mini-btn accent" onClick={onSaveBedit}>Save Block (BSAVE)</button>
-            <button type="button" className="mini-btn" onClick={onCloseBedit}>Cancel (BCLOSE)</button>
+            {beditCloseConfirm ? (
+              <>
+                <span role="alert" data-testid="bclose-confirm">Discard unsaved changes?</span>
+                <button type="button" className="mini-btn" data-testid="bclose-discard-btn" onClick={() => onConfirmCloseBedit?.(true)}>Discard</button>
+                <button type="button" className="mini-btn" onClick={() => onConfirmCloseBedit?.(false)}>Keep Editing</button>
+                <button type="button" className="mini-btn accent" onClick={onSaveBedit}>Save Block (BSAVE)</button>
+              </>
+            ) : (
+              <>
+                <button type="button" className="mini-btn accent" onClick={onSaveBedit}>Save Block (BSAVE)</button>
+                <button type="button" className="mini-btn" onClick={onCloseBedit}>Cancel (BCLOSE)</button>
+              </>
+            )}
           </div>
         )}
 

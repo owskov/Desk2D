@@ -151,6 +151,14 @@ import {
   tryHandleV5CommandPoint,
   tryStartV5Command,
 } from './v5Commands';
+import {
+  tryComputeBlockXrefPreview,
+  tryHandleBlockXrefInput,
+  tryHandleBlockXrefPoint,
+  tryStartBlockXrefCommand,
+  type BlockXrefPayload,
+  type WBlockRequest,
+} from './blockXrefCommands';
 
 export interface CommandOptionChip {
   label: string;
@@ -177,6 +185,8 @@ export interface ActiveCommandState {
   pendingText?: string;
   /** Deferred block definition for live PLACEBLOCK ghost preview (registered atomically on first stamp!) */
   pendingBlockDef?: BlockDefinition;
+  /** Payload for Block Editor / Attributes / XREF canvas flows (blockXrefCommands.ts). */
+  blockXref?: BlockXrefPayload;
   /** Base point for rubber-band / ortho / polar / direct-distance */
   basePoint?: Point2D | null;
   /** Snap metadata captured at command start (for >400 entity coincident/concentric parity) */
@@ -694,7 +704,7 @@ function appendEntityWithInferredConstraints(
  */
 export function isObjectPickStep(state: ActiveCommandState | null): boolean {
   if (!state || state.pointModifier) return false;
-  if (state.mode === 'SELECT') return true;
+  if (state.mode === 'SELECT' || state.mode === 'PICKOBJ') return true;
   if (DIRECT_GEOM_CONSTRAINT_NAMES.has(state.name) && state.mode === 'PICK') {
     return true;
   }
@@ -801,6 +811,7 @@ export interface CommandActionResult {
     | 'aliases'
     | 'field'
     | 'attributes'
+    | 'wblock'
     | 'v4Studio'
     | 'v5Studio'
     | 'nesting';
@@ -837,6 +848,8 @@ export interface CommandActionResult {
     | 'copyClip'
     | 'cutClip'
     | 'pasteClip';
+  /** What WBLOCK should write (block / selection / whole drawing, base point, file name). */
+  wblockRequest?: WBlockRequest;
   togglePanel?: 'properties' | 'layers';
   textScreenAction?: 'open' | 'close' | 'toggle';
   undoRedo?: 'undo' | 'redo';
@@ -997,6 +1010,8 @@ export function startCommand(
   selectedIds: ReadonlySet<string>,
 ): CommandActionResult {
   const name = cmdName.toUpperCase();
+  const bxStart = tryStartBlockXrefCommand(name, doc, selectedIds);
+  if (bxStart) return bxStart;
   const v3Start = tryStartV3Command(name, doc, selectedIds);
   if (v3Start) return v3Start;
   const v4Start = tryStartV4Command(name, doc, selectedIds);
@@ -2383,6 +2398,8 @@ export function handleCommandPoint(
     }
   }
 
+  const bxPt = tryHandleBlockXrefPoint(state, worldPt, doc, pickTol);
+  if (bxPt) return bxPt;
   const v3Pt = tryHandleV3CommandPoint(state, worldPt, doc, pickTol);
   if (v3Pt) return v3Pt;
   const v4Pt = tryHandleV4CommandPoint(state, worldPt, doc, pickTol);
@@ -4584,6 +4601,8 @@ export function handleCommandInput(
   prevSelectionIds?: Set<string>,
   inputMeta?: CommandPointMeta,
 ): CommandActionResult {
+  const bxIn = tryHandleBlockXrefInput(state, rawInput, doc);
+  if (bxIn) return bxIn;
   const v3In = tryHandleV3CommandInput(state, rawInput, doc);
   if (v3In) return v3In;
   const v4In = tryHandleV4CommandInput(state, rawInput, doc);
@@ -6749,6 +6768,8 @@ export function computeCommandPreview(
   doc: CadDocument,
 ): CommandPreview {
   if (!state || !cursor) return { entities: [], rubberBands: [] };
+  const bxPrev = tryComputeBlockXrefPreview(state, cursor, doc);
+  if (bxPrev) return bxPrev;
   const v3Prev = tryComputeV3Preview(state, cursor, doc);
   if (v3Prev) return v3Prev;
   const v4Prev = tryComputeV4Preview(state, cursor, doc);

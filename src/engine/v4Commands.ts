@@ -21,7 +21,6 @@ import {
   parseNumberExpr,
   pickBestEntity,
   refreshLiveWorksheet,
-  renameAnonymousBlocks,
   resolveDimensionCollisions,
   restoreFilletOrChamferCorner,
   runGeometryDoctor,
@@ -516,22 +515,6 @@ export function tryStartV4Command(
           points: [],
         },
       };
-
-    // --- FR-025/026: Visual Dynamic Block Editor ---
-    case 'DYNBLOCKEDITOR':
-      return { nextState: null, openDialog: 'v4Studio', dialogTab: 'dynblock', logs: ['DYNBLOCKEDITOR: Opened Visual Dynamic Block Authoring Studio.'] };
-
-    // --- FR-027: Rename Anonymous Blocks ---
-    case 'RENAMEANONBLOCKS': {
-      const res = renameAnonymousBlocks(doc);
-      const count = Object.keys(res.renamedMap).length;
-      return {
-        nextState: null,
-        docPatch: count > 0 ? (d) => renameAnonymousBlocks(d).doc : undefined,
-        pushUndo: count > 0,
-        logs: [count > 0 ? `RENAMEANONBLOCKS: Renamed ${count} anonymous block(s).` : 'RENAMEANONBLOCKS: No anonymous blocks (*U...) found.'],
-      };
-    }
 
     // --- FR-029: Per-Viewport Layer Override ---
     case 'VPLAYER': {

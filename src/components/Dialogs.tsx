@@ -43,6 +43,9 @@ import { evaluateTableFormulas, HostHistoryState, parseCsvToTableData, UndoContr
 import type { InteractiveConstraintPickSpec } from '@parametric/index';
 import { computeTiledPdfGrid } from '@export/index';
 import { V3DialogName, V3Dialogs } from './V3Dialogs';
+import { AnonBlocksSection, DynamicGripsSection } from './BlockXrefPanels';
+import type { ActiveCommandState } from '../engine/commandRunner';
+import type { WBlockRequest } from '../engine/blockXrefCommands';
 import type { StandardPartKind } from '@niche/index';
 import { FeedbackDialog } from './FeedbackDialog';
 
@@ -83,7 +86,7 @@ export type ActiveDialog =
 const V3_DIALOG_SET = new Set<string>([
   'parameters', 'constraints', 'scripting', 'compare', 'count', 'extract',
   'palettes', 'tolerance', 'styles', 'xref', 'trace', 'layouts',
-  'spell', 'aliases', 'field', 'attributes',
+  'spell', 'aliases', 'field', 'attributes', 'wblock',
 ]);
 
 interface DialogsProps {
@@ -114,6 +117,10 @@ interface DialogsProps {
   onUpdateBlock: (oldName: string, nextBlock: BlockDefinition) => void;
   onDeleteBlock: (name: string) => void;
   onEnterBedit: (blockName: string) => void;
+  /** Start a prepared interactive canvas command (field/grip placement, XCLIP, WBLOCK base point...). */
+  onStartCommandState?: (state: ActiveCommandState) => void;
+  /** Write a WBLOCK file (block / selection / drawing) from the WBLOCK dialog. */
+  onWBlockExport?: (req: WBlockRequest) => void;
   /** Currently active in-canvas BEDIT block name (used to prevent self-referencing block inserts) */
   activeBeditBlock?: string | null;
   defaultDrawingFormat: DefaultDrawingFormat;
@@ -290,6 +297,11 @@ export const Dialogs: React.FC<DialogsProps> = (props) => {
         {dialog === 'bedit' && (
           <BlockEditorModal
             doc={doc}
+            selectedIds={selectedIds}
+            initialTab={props.dialogTab}
+            onCommitDoc={props.onCommitDoc}
+            onLog={props.onLog}
+            onStartCommandState={props.onStartCommandState}
             activeBeditBlock={props.activeBeditBlock ?? null}
             onClose={onClose}
             onUpdate={props.onUpdateBlock}
@@ -437,6 +449,8 @@ export const Dialogs: React.FC<DialogsProps> = (props) => {
             onDownloadBlob={props.onDownloadBlob}
             onRunHostAction={props.onRunHostAction}
             onEnterBedit={props.onEnterBedit}
+            onStartCommandState={props.onStartCommandState}
+            onWBlockExport={props.onWBlockExport}
             onStartPlaceSymbol={props.onStartPlaceSymbol}
             onStartConstrainPick={props.onStartConstrainPick}
             onOpenSymbolLibrary={props.onOpenSymbolLibrary}
@@ -2334,6 +2348,11 @@ const TableModal: React.FC<{
 
 const BlockEditorModal: React.FC<{
   doc: CadDocument;
+  selectedIds: Set<string>;
+  initialTab?: string;
+  onCommitDoc: (patch: (d: CadDocument) => CadDocument, pushUndo?: boolean) => void;
+  onLog: (lines: string[]) => void;
+  onStartCommandState?: (state: ActiveCommandState) => void;
   activeBeditBlock?: string | null;
   onClose: () => void;
   onUpdate: (oldName: string, nextBlock: BlockDefinition) => void;
@@ -2341,9 +2360,31 @@ const BlockEditorModal: React.FC<{
   onEnterCanvasBedit: (name: string) => void;
   onOpenSymbolLibrary?: () => void;
   onOpenCreateBlock?: () => void;
-}> = ({ doc, activeBeditBlock, onClose, onUpdate, onDelete, onEnterCanvasBedit, onOpenSymbolLibrary, onOpenCreateBlock }) => {
+}> = ({
+  doc,
+  selectedIds,
+  initialTab,
+  onCommitDoc,
+  onLog,
+  onStartCommandState,
+  activeBeditBlock,
+  onClose,
+  onUpdate,
+  onDelete,
+  onEnterCanvasBedit,
+  onOpenSymbolLibrary,
+  onOpenCreateBlock,
+}) => {
   const names = Object.keys(doc.blocks);
-  const [selected, setSelected] = useState(names[0] ?? '');
+  const namedBlocks = names.filter((n) => !n.startsWith('*'));
+  const hasAnon = names.length !== namedBlocks.length;
+  const selectedInsertBlock = doc.entities.find((e) => selectedIds.has(e.id) && e.type === 'insert');
+  const initialBlock =
+    selectedInsertBlock && selectedInsertBlock.type === 'insert' ? selectedInsertBlock.blockName : namedBlocks[0] ?? names[0] ?? '';
+  const [tab, setTab] = useState<'block' | 'dynamic' | 'anon'>(
+    initialTab === 'dynamic' ? 'dynamic' : initialTab === 'anon' && hasAnon ? 'anon' : 'block',
+  );
+  const [selected, setSelected] = useState(initialBlock);
   const blk = doc.blocks[selected];
   const [newName, setNewName] = useState(blk?.name ?? '');
   const [desc, setDesc] = useState(blk?.description ?? '');
@@ -2365,26 +2406,79 @@ const BlockEditorModal: React.FC<{
   const normalizedNewName = newName.trim().toUpperCase();
   const renameCollision =
     normalizedNewName.length > 0 && normalizedNewName !== selected && Boolean(doc.blocks[normalizedNewName]);
+  const propsChanged =
+    Boolean(blk) &&
+    (normalizedNewName !== selected || desc !== (blk?.description ?? '') || bx !== blk?.basePoint.x || by !== blk?.basePoint.y);
+
+  const blockPicker = (
+    <label className="span-2">
+      Block
+      <select value={selected} onChange={(e) => pick(e.target.value)} data-testid="bedit-block-select">
+        {names.map((n) => (
+          <option key={n} value={n}>{n} ({doc.blocks[n].entities.length} objects)</option>
+        ))}
+      </select>
+    </label>
+  );
 
   return (
     <>
       <div className="modal-header">
-        <h3>Block Definition Editor (BEDIT)</h3>
+        <h3>Block Editor (BEDIT)</h3>
         <button type="button" onClick={onClose} aria-label="Close dialog" title="Close (Esc)">✕</button>
       </div>
+      {names.length > 0 && (
+        <div role="tablist" aria-label="Block Editor sections" style={{ display: 'flex', gap: 6, padding: '0 16px', flexWrap: 'wrap' }}>
+          {(
+            [
+              ['block', 'Block'],
+              ['dynamic', `Dynamic Grips${blk?.dynamicParams?.length ? ` (${blk.dynamicParams.length})` : ''}`],
+              ...(hasAnon ? [['anon', `Unnamed Blocks (${names.length - namedBlocks.length})`]] : []),
+            ] as Array<[string, string]>
+          ).map(([id, label]) => (
+            <button
+              key={id}
+              type="button"
+              role="tab"
+              aria-selected={tab === id}
+              data-testid={`bedit-tab-${id}`}
+              className={`mini-btn ${tab === id ? 'accent' : ''}`}
+              onClick={() => setTab(id as 'block' | 'dynamic' | 'anon')}
+            >
+              {label}
+            </button>
+          ))}
+        </div>
+      )}
       <div className="modal-body grid-2">
         {names.length === 0 ? (
           <p className="span-2 prop-hint">No blocks defined in this drawing yet.</p>
+        ) : tab === 'dynamic' ? (
+          <>
+            {blockPicker}
+            <div className="span-2">
+              <DynamicGripsSection
+                doc={doc}
+                blockName={selected}
+                selectedIds={selectedIds}
+                onCommitDoc={onCommitDoc}
+                onLog={onLog}
+                onStartCommandState={onStartCommandState}
+                onClose={onClose}
+              />
+            </div>
+          </>
+        ) : tab === 'anon' ? (
+          <div className="span-2">
+            <AnonBlocksSection doc={doc} onCommitDoc={onCommitDoc} onLog={onLog} onClose={onClose} />
+          </div>
         ) : (
           <>
-            <label className="span-2">
-              Block to Edit
-              <select value={selected} onChange={(e) => pick(e.target.value)}>
-                {names.map((n) => (
-                  <option key={n} value={n}>{n} ({doc.blocks[n].entities.length} entities)</option>
-                ))}
-              </select>
-            </label>
+            {blockPicker}
+            <p className="span-2 prop-hint" style={{ margin: 0 }}>
+              <strong>Edit Geometry in Canvas</strong> shows only this block so you can draw, move or erase its lines; Save Block (BSAVE)
+              updates all <strong>{insertCount}</strong> cop{insertCount === 1 ? 'y' : 'ies'}.
+            </p>
             <label className="span-2">Rename Block<input type="text" value={newName} onChange={(e) => setNewName(e.target.value)} /></label>
             {renameCollision && (
               <p className="span-2 prop-hint" style={{ color: 'var(--red)' }}>
@@ -2394,40 +2488,24 @@ const BlockEditorModal: React.FC<{
             <label className="span-2">Description<input type="text" value={desc} onChange={(e) => setDesc(e.target.value)} /></label>
             <label>Base Point X<input type="number" value={bx} onChange={(e) => setBx(Number(e.target.value))} /></label>
             <label>Base Point Y<input type="number" value={by} onChange={(e) => setBy(Number(e.target.value))} /></label>
-            <p className="span-2 prop-hint">
-              Entities inside block: <strong>{blk?.entities.length ?? 0}</strong> · Active inserts in drawing: <strong>{insertCount}</strong>. Updating base point or name updates all inserts live.
-            </p>
           </>
         )}
       </div>
       <div className="modal-footer">
-        {blk && (
-          <>
-            <button
-              type="button"
-              className="btn-secondary"
-              style={{ marginRight: 'auto', color: 'var(--red)' }}
-              disabled={Boolean(activeBeditBlock)}
-              title={activeBeditBlock ? 'Close active Block Editor session before deleting blocks' : undefined}
-              onClick={() => {
-                onDelete(selected);
-                onClose();
-              }}
-            >
-              Delete Block
-            </button>
-            <button
-              type="button"
-              className="btn-secondary"
-              style={{ color: 'var(--accent-strong)' }}
-              onClick={() => {
-                onEnterCanvasBedit(selected);
-                onClose();
-              }}
-            >
-              Edit Geometry in Canvas
-            </button>
-          </>
+        {blk && tab === 'block' && (
+          <button
+            type="button"
+            className="btn-secondary"
+            style={{ marginRight: 'auto', color: 'var(--red)' }}
+            disabled={Boolean(activeBeditBlock)}
+            title={activeBeditBlock ? 'Close active Block Editor session before deleting blocks' : undefined}
+            onClick={() => {
+              onDelete(selected);
+              onClose();
+            }}
+          >
+            Delete Block
+          </button>
         )}
         <button type="button" className="btn-secondary" onClick={onClose}>Cancel</button>
         {names.length === 0 && onOpenCreateBlock && (
@@ -2439,7 +2517,7 @@ const BlockEditorModal: React.FC<{
             Create Block →
           </button>
         )}
-        {names.length === 0 && onOpenSymbolLibrary ? (
+        {names.length === 0 && onOpenSymbolLibrary && (
           <button
             type="button"
             data-testid="bedit-browse-symbols-btn"
@@ -2448,24 +2526,40 @@ const BlockEditorModal: React.FC<{
           >
             Browse Symbol Library →
           </button>
-        ) : (
-          <button
-            type="button"
-            className="btn-primary"
-            disabled={!blk || !normalizedNewName || renameCollision}
-            onClick={() => {
-              if (!blk || renameCollision) return;
-              onUpdate(selected, {
-                ...blk,
-                name: normalizedNewName,
-                description: desc,
-                basePoint: { x: bx, y: by },
-              });
-              onClose();
-            }}
-          >
-            Save Block Changes
-          </button>
+        )}
+        {blk && tab === 'block' && (
+          <>
+            <button
+              type="button"
+              className="btn-secondary"
+              data-testid="bedit-save-props-btn"
+              disabled={!propsChanged || !normalizedNewName || renameCollision}
+              title="Save the new name, description or base point"
+              onClick={() => {
+                if (!blk || renameCollision) return;
+                onUpdate(selected, {
+                  ...blk,
+                  name: normalizedNewName,
+                  description: desc,
+                  basePoint: { x: bx, y: by },
+                });
+                onClose();
+              }}
+            >
+              Save Block Changes
+            </button>
+            <button
+              type="button"
+              className="btn-primary"
+              data-testid="bedit-edit-geometry-btn"
+              onClick={() => {
+                onEnterCanvasBedit(selected);
+                onClose();
+              }}
+            >
+              Edit Geometry in Canvas →
+            </button>
+          </>
         )}
       </div>
     </>

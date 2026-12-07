@@ -109,20 +109,9 @@ export function syncBlockAttributes(doc: CadDocument, blockName: string): CadDoc
   const blk = doc.blocks[blockName];
   if (!blk) return doc;
 
-  const attDefs = blk.attDefs ?? [];
   const syncInsert = (entity: CadEntity): CadEntity => {
     if (entity.type !== 'insert' || entity.blockName !== blockName) return entity;
-    const prevAttrs = entity.attributes ?? {};
-    const nextAttrs: Record<string, string> = {};
-    for (const def of attDefs) {
-      nextAttrs[def.tag] = Object.prototype.hasOwnProperty.call(prevAttrs, def.tag)
-        ? prevAttrs[def.tag]
-        : def.defaultValue;
-    }
-    return {
-      ...cloneEntity(entity),
-      attributes: nextAttrs,
-    };
+    return syncInsertAttributes(entity, blk);
   };
 
   const nextEntities = doc.entities.map(syncInsert);
@@ -140,6 +129,16 @@ export function syncBlockAttributes(doc: CadDocument, blockName: string): CadDoc
   };
 }
 
+/** `ATTSYNC` for one insert: add missing tags with their default, drop tags the block no longer defines. */
+export function syncInsertAttributes(entity: InsertEntity, blk: BlockDefinition): InsertEntity {
+  const prevAttrs = entity.attributes ?? {};
+  const nextAttrs: Record<string, string> = {};
+  for (const def of blk.attDefs ?? []) {
+    nextAttrs[def.tag] = Object.prototype.hasOwnProperty.call(prevAttrs, def.tag) ? prevAttrs[def.tag] : def.defaultValue;
+  }
+  return { ...cloneEntity(entity), attributes: nextAttrs };
+}
+
 /** `ATTEDIT`: Update attribute tag values on a specific `InsertEntity` by ID. */
 export function updateInsertAttributes(
   doc: CadDocument,
@@ -148,24 +147,8 @@ export function updateInsertAttributes(
 ): CadDocument {
   const updateEntity = (entity: CadEntity): CadEntity => {
     if (entity.id !== insertId || entity.type !== 'insert') return entity;
-    const blk = doc.blocks[entity.blockName];
-    const defaults: Record<string, string> = {};
-    if (blk?.attDefs) {
-      for (const def of blk.attDefs) {
-        defaults[def.tag] = def.defaultValue;
-      }
-    }
-    const nextInsert: InsertEntity = {
-      ...cloneEntity(entity),
-      attributes: {
-        ...defaults,
-        ...(entity.attributes ?? {}),
-        ...attrs,
-      },
-    };
-    return blk?.attrParamLinks?.length
-      ? syncBlockAttrParamLinks(nextInsert, blk, 'attrToParam')
-      : nextInsert;
+    const blk = Object.prototype.hasOwnProperty.call(doc.blocks, entity.blockName) ? doc.blocks[entity.blockName] : undefined;
+    return applyInsertAttributeValues(entity, blk, attrs);
   };
 
   return {
@@ -178,6 +161,180 @@ export function updateInsertAttributes(
     ),
     modifiedAt: new Date().toISOString(),
   };
+}
+
+/**
+ * Single source of truth for writing attribute values onto one insert (used by ATTEDIT, the
+ * Properties panel and the ATTDEF placement flow). Missing tags (e.g. an insert created from an
+ * older block version without the ATTRIB) are filled with the definition defaults first, so editing
+ * a value also syncs that insert — no separate ATTSYNC step is needed. Linked dynamic parameters
+ * follow the new values.
+ */
+export function applyInsertAttributeValues(
+  insert: InsertEntity,
+  blk: BlockDefinition | undefined,
+  attrs: Record<string, string>,
+): InsertEntity {
+  const defaults: Record<string, string> = {};
+  for (const def of blk?.attDefs ?? []) defaults[def.tag] = def.defaultValue;
+  const nextInsert: InsertEntity = {
+    ...cloneEntity(insert),
+    attributes: { ...defaults, ...(insert.attributes ?? {}), ...attrs },
+  };
+  return blk?.attrParamLinks?.length ? syncBlockAttrParamLinks(nextInsert, blk, 'attrToParam') : nextInsert;
+}
+
+export interface InsertAttributeRow {
+  tag: string;
+  prompt: string;
+  defaultValue: string;
+  /** Value shown on the drawing (stored value, or the default when the insert has no ATTRIB yet). */
+  value: string;
+  /** True when this insert has no stored value for the tag (older block version / not synced). */
+  missing: boolean;
+  invisible: boolean;
+}
+
+/** Rows for every attribute definition of the insert's block — identical in ATTEDIT and Properties. */
+export function getInsertAttributeRows(insert: InsertEntity, doc: CadDocument): InsertAttributeRow[] {
+  if (!Object.prototype.hasOwnProperty.call(doc.blocks, insert.blockName)) return [];
+  const blk = doc.blocks[insert.blockName];
+  const stored = insert.attributes ?? {};
+  return (blk?.attDefs ?? []).map((def) => {
+    const has = Object.prototype.hasOwnProperty.call(stored, def.tag);
+    return {
+      tag: def.tag,
+      prompt: def.prompt,
+      defaultValue: def.defaultValue,
+      value: has ? stored[def.tag] : def.defaultValue,
+      missing: !has,
+      invisible: Boolean(def.invisible),
+    };
+  });
+}
+
+export interface AttributeSyncPlanItem {
+  blockName: string;
+  /** Inserts of this block (model + paper space). */
+  insertCount: number;
+  /** Inserts that would change. */
+  outdatedInsertIds: string[];
+  /** Tags some inserts lack (will be added with their default value). */
+  missingTags: string[];
+  /** Stored tags no longer defined on the block (will be removed). */
+  obsoleteTags: string[];
+}
+
+function forEachInsertOfDoc(doc: CadDocument, fn: (ins: InsertEntity) => void): void {
+  for (const e of doc.entities) if (e.type === 'insert') fn(e);
+  for (const layout of doc.layouts) {
+    for (const e of layout.paperEntities ?? []) if (e.type === 'insert') fn(e);
+  }
+}
+
+/** `ATTSYNC` preview: which blocks have inserts whose attribute set differs from the definition. */
+export function planAttributeSync(doc: CadDocument, blockNames?: readonly string[]): AttributeSyncPlanItem[] {
+  const only = blockNames ? new Set(blockNames) : null;
+  const byBlock = new Map<string, AttributeSyncPlanItem & { missing: Set<string>; obsolete: Set<string> }>();
+  forEachInsertOfDoc(doc, (ins) => {
+    if (only && !only.has(ins.blockName)) return;
+    if (!Object.prototype.hasOwnProperty.call(doc.blocks, ins.blockName)) return;
+    const blk = doc.blocks[ins.blockName];
+    if (!blk) return;
+    let item = byBlock.get(ins.blockName);
+    if (!item) {
+      item = { blockName: ins.blockName, insertCount: 0, outdatedInsertIds: [], missingTags: [], obsoleteTags: [], missing: new Set(), obsolete: new Set() };
+      byBlock.set(ins.blockName, item);
+    }
+    item.insertCount++;
+    const stored = ins.attributes ?? {};
+    const defs = blk.attDefs ?? [];
+    let outdated = false;
+    for (const def of defs) {
+      if (!Object.prototype.hasOwnProperty.call(stored, def.tag)) {
+        item.missing.add(def.tag);
+        outdated = true;
+      }
+    }
+    for (const tag of Object.keys(stored)) {
+      if (!defs.some((d) => d.tag === tag)) {
+        item.obsolete.add(tag);
+        outdated = true;
+      }
+    }
+    if (outdated) item.outdatedInsertIds.push(ins.id);
+  });
+  const out: AttributeSyncPlanItem[] = [];
+  for (const item of byBlock.values()) {
+    if (item.outdatedInsertIds.length === 0) continue;
+    out.push({
+      blockName: item.blockName,
+      insertCount: item.insertCount,
+      outdatedInsertIds: item.outdatedInsertIds,
+      missingTags: [...item.missing].sort(),
+      obsoleteTags: [...item.obsolete].sort(),
+    });
+  }
+  return out.sort((a, b) => a.blockName.localeCompare(b.blockName));
+}
+
+/** `ATTSYNC` for several blocks at once (only blocks with outdated inserts are touched). */
+export function syncAllBlockAttributes(doc: CadDocument, blockNames?: readonly string[]): CadDocument {
+  let next = doc;
+  for (const item of planAttributeSync(doc, blockNames)) next = syncBlockAttributes(next, item.blockName);
+  return next;
+}
+
+/** Text height new attribute fields should use: the block's own attribute/text height, not the drawing default. */
+export function inferBlockAttributeTextHeight(blk: BlockDefinition | undefined, fallback: number): number {
+  const heights: number[] = [];
+  for (const ad of blk?.attDefs ?? []) if (ad.height > 0) heights.push(ad.height);
+  if (heights.length === 0) {
+    for (const e of blk?.entities ?? []) {
+      if ((e.type === 'text' || e.type === 'mtext') && e.height > 0) heights.push(e.height);
+    }
+  }
+  if (heights.length === 0) return fallback > 0 ? fallback : 10;
+  heights.sort((a, b) => a - b);
+  return heights[Math.floor(heights.length / 2)];
+}
+
+/**
+ * Convert a world point into the attribute-definition space of `insert`'s block
+ * (attDef positions are stored relative to the block base point).
+ */
+export function worldToAttributeLocal(insert: InsertEntity, world: Point2D): Point2D {
+  const dyn = insert.dynamicValues ?? {};
+  const totalRot = (insert.rotation || 0) + (dyn.extraRotation ?? 0);
+  const sx = (insert.scaleX || 1) * (dyn.flipX ? -1 : 1);
+  const sy = (insert.scaleY || 1) * (dyn.flipY ? -1 : 1);
+  const m = matBlockTransform(insert.position, totalRot, sx, sy, { x: 0, y: 0 });
+  const inv = matInvert(m);
+  return inv ? matApply(inv, world) : { x: world.x - insert.position.x, y: world.y - insert.position.y };
+}
+
+/** Convert a world point into the block's own geometry space (where dynamic parameter positions live). */
+export function worldToBlockLocal(insert: InsertEntity, blk: BlockDefinition, world: Point2D): Point2D {
+  const dyn = insert.dynamicValues ?? {};
+  const totalRot = (insert.rotation || 0) + (dyn.extraRotation ?? 0);
+  const m = matBlockTransform(insert.position, totalRot, insert.scaleX || 1, insert.scaleY || 1, blk.basePoint);
+  const inv = matInvert(m);
+  return inv ? matApply(inv, world) : { x: world.x - insert.position.x + blk.basePoint.x, y: world.y - insert.position.y + blk.basePoint.y };
+}
+
+/** The insert used as reference when placing fields/grips: the selected one, else the first in model space. */
+export function findReferenceInsert(
+  doc: CadDocument,
+  blockName: string,
+  selectedIds?: ReadonlySet<string>,
+): InsertEntity | undefined {
+  let first: InsertEntity | undefined;
+  for (const e of doc.entities) {
+    if (e.type !== 'insert' || e.blockName !== blockName) continue;
+    if (selectedIds?.has(e.id)) return e;
+    if (!first) first = e;
+  }
+  return first;
 }
 
 // ============================================================================
@@ -622,6 +779,18 @@ export function createWBlockDocument(
     collectRefs(e);
   }
 
+  if (target.kind === 'block') {
+    // Keep the block definition itself (attribute definitions, dynamic grips, links, wipeout) in the
+    // written file, so WBLOCK -> reopen/INSERT never loses PLADS-style fields or "Width" grips.
+    const blk = doc.blocks[target.blockName];
+    if (blk && !referencedBlocks[target.blockName]) {
+      referencedBlocks[target.blockName] = JSON.parse(JSON.stringify(blk)) as BlockDefinition;
+      for (const ad of blk.attDefs ?? []) {
+        if (ad.layer) usedLayerNames.add(ad.layer);
+      }
+    }
+  }
+
   const sourceLayerByLower = new Map<string, Layer>();
   for (const l of doc.layers) {
     sourceLayerByLower.set(l.name.toLowerCase(), l);
@@ -660,6 +829,16 @@ export function createWBlockDocument(
   outDoc.ucs = { origin: { x: 0, y: 0 }, rotation: 0 };
 
   return outDoc;
+}
+
+/**
+ * Attribute definitions WBLOCK writes into the new file's model space (standard CAD convention: a block
+ * written to its own file keeps its ATTDEFs as top-level attribute definitions). Positions are
+ * relative to the block base point, which becomes the new file's origin.
+ */
+export function getWBlockModelSpaceAttDefs(doc: CadDocument, blockName: string): BlockAttributeDef[] {
+  if (!Object.prototype.hasOwnProperty.call(doc.blocks, blockName)) return [];
+  return (doc.blocks[blockName]?.attDefs ?? []).map((ad) => ({ ...ad, position: { x: ad.position.x, y: ad.position.y } }));
 }
 
 // ============================================================================

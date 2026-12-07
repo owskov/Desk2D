@@ -2,6 +2,8 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { DEG2RAD, HatchPatternName, RAD2DEG } from '@geom/index';
 import {
   ALL_LINETYPES,
+  applyInsertAttributeValues,
+  syncInsertAttributes,
   CAD_SWATCH_PALETTE,
   CadDocument,
   CadEntity,
@@ -14,6 +16,7 @@ import {
   STANDARD_LINEWEIGHTS,
 } from '@core/index';
 import { evaluateTableFormulas, exportTableToCsv } from '@scripting/index';
+import { AttributeValuesEditor } from './BlockXrefPanels';
 
 /** Commit numeric property edits on blur / Enter / spinner step so typing "125" creates 1 undo entry, not 3! */
 const DraftNumberInput: React.FC<{
@@ -427,23 +430,22 @@ export const PropertiesPanel: React.FC<PropertiesPanelProps> = React.memo(({
               {single && single.type === 'insert' && (doc.blocks[single.blockName]?.attDefs?.length ?? 0) > 0 && (
                 <fieldset disabled={singleLocked} className="prop-section" style={{ marginTop: 6, border: 'none', padding: 0 }}>
                   <div className="prop-section-title">Block Attributes</div>
-                  {doc.blocks[single.blockName].attDefs!.map((att) => (
-                    <div className="prop-row" key={att.tag}>
-                      <label>{att.tag}</label>
-                      <input
-                        type="text"
-                        disabled={singleLocked}
-                        value={single.attributes?.[att.tag] ?? att.defaultValue}
-                        onChange={(e) =>
-                          updateSingle((c) => {
-                            if (c.type === 'insert') {
-                              c.attributes = { ...(c.attributes ?? {}), [att.tag]: e.target.value };
-                            }
-                          })
-                        }
-                      />
-                    </div>
-                  ))}
+                  <AttributeValuesEditor
+                    doc={doc}
+                    insert={single}
+                    disabled={singleLocked}
+                    onCommit={(attrs) => {
+                      const blk = doc.blocks[single.blockName];
+                      onUpdateEntities((e) =>
+                        e.id === single.id && e.type === 'insert' && !isEntityLocked(e, doc) ? applyInsertAttributeValues(e, blk, attrs) : e,
+                      );
+                    }}
+                    onSyncBlock={(name) => {
+                      const blk = doc.blocks[name];
+                      if (!blk) return;
+                      onUpdateEntities((e) => (e.type === 'insert' && e.blockName === name ? syncInsertAttributes(e, blk) : e));
+                    }}
+                  />
                 </fieldset>
               )}
               {single && (

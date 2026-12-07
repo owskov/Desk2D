@@ -10,10 +10,8 @@ import {
   summarizePdfExportSimplifications,
 } from '@export/index';
 import {
-  addAttributeDefToBlock,
   applyTextStyleToDoc,
   bindXrefIntoDocument,
-  BlockAttributeDef,
   BlockDefinition,
   CadDocument,
   CadEntity,
@@ -40,15 +38,12 @@ import {
   PaperSizeName,
   PaperViewport,
   PlotStyleEntry,
-  removeAttributeDefFromBlock,
   restoreLayerState,
   saveLayerState,
   spellCheckDocument,
-  syncBlockAttributes,
   TextStyle,
   ToleranceEntity,
   TraceOverlay,
-  updateInsertAttributes,
   upsertDimStyle,
   UserParameter,
 } from '@core/index';
@@ -67,6 +62,9 @@ import {
 } from '@parametric/index';
 import { evaluateFieldText, HostHistoryState, refreshDocumentFields, runAutoLisp, runCadScript, UndoControlMode } from '@scripting/index';
 import { SymbolLibraryBrowser } from './V4Dialogs';
+import { AttributesPanel, WBlockPanel } from './BlockXrefPanels';
+import type { ActiveCommandState } from '../engine/commandRunner';
+import { createClipState, type WBlockRequest } from '../engine/blockXrefCommands';
 import type { StandardPartKind } from '@niche/index';
 
 export type V3DialogName =
@@ -85,7 +83,8 @@ export type V3DialogName =
   | 'spell'
   | 'aliases'
   | 'field'
-  | 'attributes';
+  | 'attributes'
+  | 'wblock';
 
 export interface V3DialogsProps {
   dialog: V3DialogName;
@@ -127,6 +126,10 @@ export interface V3DialogsProps {
   onOpenCreateBlock?: () => void;
   activeBeditBlock?: string | null;
   exportDoc?: CadDocument;
+  /** Start a prepared interactive canvas command (field/grip placement, WBLOCK base point...). */
+  onStartCommandState?: (state: ActiveCommandState) => void;
+  /** Write a WBLOCK file from the WBLOCK dialog. */
+  onWBlockExport?: (req: WBlockRequest) => void;
 }
 
 const GEOM_KINDS: GeometricConstraintKind[] = [
@@ -155,6 +158,16 @@ export const V3Dialogs: React.FC<V3DialogsProps> = (props) => {
     case 'aliases': return <AliasesModal {...props} />;
     case 'field': return <FieldModal {...props} />;
     case 'attributes': return <AttributesModal {...props} />;
+    case 'wblock':
+      return (
+        <WBlockPanel
+          doc={props.doc}
+          selectedIds={props.selectedIds}
+          onClose={props.onClose}
+          onExport={(req) => props.onWBlockExport?.(req)}
+          onStartCommandState={props.onStartCommandState}
+        />
+      );
   }
 };
 
@@ -1555,7 +1568,7 @@ const StylesModal: React.FC<V3DialogsProps> = ({ initialTab, doc, onClose, onCom
   );
 };
 
-const XrefModal: React.FC<V3DialogsProps> = ({ doc, onClose, onCommitDoc, onLog, onAttachXrefFile, onReloadXrefFile }) => {
+const XrefModal: React.FC<V3DialogsProps> = ({ doc, onClose, onCommitDoc, onLog, onAttachXrefFile, onReloadXrefFile, onStartCommandState, onSelectIds }) => {
   const xrefs = doc.entities.filter((e) => e.type === 'xref');
   return (
     <>
@@ -1565,7 +1578,7 @@ const XrefModal: React.FC<V3DialogsProps> = ({ doc, onClose, onCommitDoc, onLog,
       </div>
       <div className="modal-body">
         <button type="button" className="btn-primary" style={{ marginBottom: 10 }} onClick={() => { onClose(); onAttachXrefFile(); }}>
-          + Attach External DWG / DXF / F2D (XATTACH)
+          + Attach Drawing as Xref (XATTACH)…
         </button>
         {xrefs.length === 0 ? (
           <p className="prop-hint">No External References attached yet.</p>
@@ -1603,12 +1616,38 @@ const XrefModal: React.FC<V3DialogsProps> = ({ doc, onClose, onCommitDoc, onLog,
                   >
                     {xr.loaded ? 'Unload' : 'Show'}
                   </button>
+                  {onStartCommandState && (
+                    <button
+                      type="button"
+                      className="mini-btn"
+                      title="Crop the Xref to a rectangle you drag on the canvas (XCLIP)"
+                      onClick={() => {
+                        onSelectIds(new Set([xr.id]));
+                        onStartCommandState(createClipState('XCLIP', xr.id));
+                        onClose();
+                      }}
+                    >
+                      {xr.clipPolygon ? 'Re-clip' : 'Clip'}
+                    </button>
+                  )}
                   <button
                     type="button"
                     className="mini-btn accent"
+                    title="Make it a normal block in this drawing and merge its layers into yours (XBIND › Insert)"
+                    onClick={() => {
+                      onCommitDoc((d) => bindXrefIntoDocument(d, xr.id, 'insert'), true);
+                      onLog([`XBIND: Inserted Xref "${xr.name}" as a block, layers merged (clipping kept).`]);
+                    }}
+                  >
+                    Insert
+                  </button>
+                  <button
+                    type="button"
+                    className="mini-btn"
+                    title={`Make it a block but keep its layers apart as "${xr.name}$0$LAYER" (XBIND › Bind)`}
                     onClick={() => {
                       onCommitDoc((d) => bindXrefIntoDocument(d, xr.id, 'bind'), true);
-                      onLog([`XBIND: Bound Xref "${xr.name}" into drawing (clipping preserved).`]);
+                      onLog([`XBIND: Bound Xref "${xr.name}" as a block, layers kept as "${xr.name}$0$<layer>" (clipping kept).`]);
                     }}
                   >
                     Bind
@@ -2365,120 +2404,16 @@ const FieldModal: React.FC<V3DialogsProps> = ({ doc, onClose, onCommitDoc, onLog
   );
 };
 
-const AttributesModal: React.FC<V3DialogsProps> = ({
-  doc,
-  selectedIds,
-  onClose,
-  onCommitDoc,
-  onLog,
-  onOpenSymbolLibrary,
-  onOpenCreateBlock,
-}) => {
-  const blockNames = Object.keys(doc.blocks);
-  const selectedInsert = doc.entities.find((e) => selectedIds.has(e.id) && e.type === 'insert');
-  const [blkName, setBlkName] = useState(
-    selectedInsert?.type === 'insert' ? selectedInsert.blockName : blockNames[0] ?? '',
-  );
-  const [tag, setTag] = useState('TAG_NO');
-  const [prompt, setPrompt] = useState('Enter Tag Number');
-  const [defVal, setDefVal] = useState('A-01');
-  const blk = doc.blocks[blkName];
-
-  return (
-    <>
-      <div className="modal-header">
-        <h3>Block Attributes Manager (ATTDEF / BATTMAN / ATTEDIT)</h3>
-        <button type="button" onClick={onClose} aria-label="Close dialog" title="Close (Esc)">✕</button>
-      </div>
-      <div className="modal-body grid-2">
-        {blockNames.length === 0 ? (
-          <p className="span-2 prop-hint">No blocks defined yet. Create a block or insert one from Tool Palettes first.</p>
-        ) : (
-          <>
-            <label className="span-2">
-              Block Definition
-              <select value={blkName} onChange={(e) => setBlkName(e.target.value)}>
-                {blockNames.map((n) => <option key={n} value={n}>{n} ({doc.blocks[n].attDefs?.length ?? 0} attributes)</option>)}
-              </select>
-            </label>
-            <label>Attribute Tag<input type="text" value={tag} onChange={(e) => setTag(e.target.value.toUpperCase())} /></label>
-            <label>Default Value<input type="text" value={defVal} onChange={(e) => setDefVal(e.target.value)} /></label>
-            <label className="span-2">Prompt<input type="text" value={prompt} onChange={(e) => setPrompt(e.target.value)} /></label>
-            <button
-              type="button"
-              className="btn-primary span-2"
-              onClick={() => {
-                const attH = doc.settings.textHeight > 0 ? doc.settings.textHeight : 10;
-                const def: BlockAttributeDef = {
-                  tag: tag.trim().toUpperCase() || 'ATTR',
-                  prompt,
-                  defaultValue: defVal,
-                  position: { x: 0, y: Number((-(blk?.attDefs?.length ?? 0) * attH * 1.4 - attH * 1.6).toFixed(4)) },
-                  height: attH,
-                };
-                onCommitDoc((d) => syncBlockAttributes(addAttributeDefToBlock(d, blkName, def), blkName), true);
-                onLog([`ATTDEF: Added attribute "${def.tag}" to block "${blkName}" and synced inserts.`]);
-              }}
-            >
-              + Add Attribute Definition & Sync (ATTSYNC)
-            </button>
-            <div className="span-2">
-              {(blk?.attDefs ?? []).map((ad) => (
-                <div key={ad.tag} className="layer-card" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 4 }}>
-                  <span><code>{ad.tag}</code> = "{ad.defaultValue}"</span>
-                  <button
-                    type="button"
-                    className="mini-btn"
-                    style={{ flex: '0 0 auto' }}
-                    onClick={() => onCommitDoc((d) => syncBlockAttributes(removeAttributeDefFromBlock(d, blkName, ad.tag), blkName), true)}
-                  >
-                    ×
-                  </button>
-                </div>
-              ))}
-            </div>
-            {selectedInsert && selectedInsert.type === 'insert' && (
-              <div className="span-2" style={{ borderTop: '1px solid var(--border)', paddingTop: 8 }}>
-                <div className="prop-section-title">Selected Insert Attribute Values (ATTEDIT)</div>
-                {Object.entries(selectedInsert.attributes ?? {}).map(([k, v]) => (
-                  <label key={k} style={{ display: 'block', marginBottom: 4 }}>
-                    {k}
-                    <input
-                      type="text"
-                      value={v}
-                      onChange={(e) =>
-                        onCommitDoc((d) => updateInsertAttributes(d, selectedInsert.id, { ...(selectedInsert.attributes ?? {}), [k]: e.target.value }), true)
-                      }
-                    />
-                  </label>
-                ))}
-              </div>
-            )}
-          </>
-        )}
-      </div>
-      <div className="modal-footer">
-        {blockNames.length === 0 && onOpenCreateBlock && (
-          <button
-            type="button"
-            className="btn-secondary"
-            onClick={() => { onClose(); onOpenCreateBlock(); }}
-          >
-            Create Block →
-          </button>
-        )}
-        {blockNames.length === 0 && onOpenSymbolLibrary ? (
-          <button
-            type="button"
-            className="btn-primary"
-            onClick={() => { onClose(); onOpenSymbolLibrary(); }}
-          >
-            Browse Symbol Library →
-          </button>
-        ) : (
-          <button type="button" className="btn-primary" onClick={onClose}>Close</button>
-        )}
-      </div>
-    </>
-  );
-};
+const AttributesModal: React.FC<V3DialogsProps> = (props) => (
+  <AttributesPanel
+    doc={props.doc}
+    selectedIds={props.selectedIds}
+    initialTab={props.initialTab}
+    onClose={props.onClose}
+    onCommitDoc={props.onCommitDoc}
+    onLog={props.onLog}
+    onStartCommandState={props.onStartCommandState}
+    onOpenSymbolLibrary={props.onOpenSymbolLibrary}
+    onOpenCreateBlock={props.onOpenCreateBlock}
+  />
+);

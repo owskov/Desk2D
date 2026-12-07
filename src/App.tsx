@@ -40,6 +40,7 @@ import {
   createPolarArray,
   createRectangularArray,
   createWBlockDocument,
+  getWBlockModelSpaceAttDefs,
   createXrefFromDocument,
   DEFAULT_APP_PROMPT_SUPPRESSED_KEY,
   DEFAULT_DRAWING_FORMAT_STORAGE_KEY,
@@ -195,6 +196,7 @@ import {
   syncCommandStateWithDoc,
 } from './engine/commandRunner';
 import { DIRECT_DIM_CONSTRAINT_NAMES, DIRECT_GEOM_CONSTRAINT_NAMES } from './engine/v3Commands';
+import { createXrefPlaceState, type WBlockRequest } from './engine/blockXrefCommands';
 import type { InteractiveConstraintPickSpec } from '@parametric/index';
 import { Ribbon } from './components/Ribbon';
 import {
@@ -2976,19 +2978,48 @@ export const App: React.FC = () => {
     [safeIdx, defaultDrawingFormat, clearAllCommands, appendLogs],
   );
 
-  const handleExportWBlock = useCallback(() => {
+  const [fileNotice, setFileNotice] = useState<string | null>(null);
+  useEffect(() => {
+    if (!fileNotice) return;
+    const t = window.setTimeout(() => setFileNotice(null), 7000);
+    return () => window.clearTimeout(t);
+  }, [fileNotice]);
+
+  const handleExportWBlock = useCallback((req?: WBlockRequest) => {
     try {
+      // Command-line / legacy path without a request: a selected block insert, else the selection at 0,0, else the drawing.
       const selIns = doc.entities.find((e) => selectedIds.has(e.id) && e.type === 'insert');
-      const wdoc =
-        selIns && selIns.type === 'insert'
-          ? createWBlockDocument(doc, { kind: 'block', blockName: selIns.blockName })
+      const request: WBlockRequest =
+        req ??
+        (selIns && selIns.type === 'insert'
+          ? { source: 'block', blockName: selIns.blockName }
           : selectedIds.size > 0
-            ? createWBlockDocument(doc, { kind: 'selection', entityIds: selectedIds, basePoint: cursorWorldRef.current, name: `${doc.name}_wblock` })
-            : doc;
-      const bytes = writeDwg(wdoc);
-      downloadBlob(new Blob([bytes as unknown as BlobPart], { type: 'application/octet-stream' }), `${wdoc.name}.dwg`);
-      appendLogs([`WBLOCK: Exported "${wdoc.name}.dwg" (${wdoc.entities.length} objects, ${bytes.length} bytes).`]);
+            ? { source: 'selection', entityIds: [...selectedIds], basePoint: { x: 0, y: 0 } }
+            : { source: 'drawing' });
+      const base = request.basePoint ?? { x: 0, y: 0 };
+      let wdoc: CadDocument;
+      let modelSpaceAttDefs: ReturnType<typeof getWBlockModelSpaceAttDefs> = [];
+      if (request.source === 'block' && request.blockName && doc.blocks[request.blockName]) {
+        wdoc = createWBlockDocument(doc, { kind: 'block', blockName: request.blockName });
+        modelSpaceAttDefs = getWBlockModelSpaceAttDefs(doc, request.blockName);
+      } else if (request.source === 'selection' && request.entityIds && request.entityIds.length > 0) {
+        wdoc = createWBlockDocument(doc, { kind: 'selection', entityIds: new Set(request.entityIds), basePoint: base, name: request.fileName || `${doc.name}_part` });
+      } else if (Math.abs(base.x) > 1e-9 || Math.abs(base.y) > 1e-9) {
+        wdoc = createWBlockDocument(doc, { kind: 'selection', entityIds: new Set(doc.entities.map((e) => e.id)), basePoint: base, name: request.fileName || doc.name });
+      } else {
+        wdoc = doc;
+      }
+      const fileBase = (request.fileName || wdoc.name || 'WBlock').replace(/\.dwg$/i, '');
+      const bytes = writeDwg(wdoc); // replaced by the R2000 (AC1015) writer below
+      downloadBlob(new Blob([bytes as unknown as BlobPart], { type: 'application/octet-stream' }), `${fileBase}.dwg`);
+      const fieldNote = modelSpaceAttDefs.length > 0 ? `, ${modelSpaceAttDefs.length} field(s)` : '';
+      const gripCount = request.source === 'block' && request.blockName ? (doc.blocks[request.blockName]?.dynamicParams?.length ?? 0) : 0;
+      const gripNote = gripCount > 0 ? `, ${gripCount} grip(s)` : '';
+      const msg = `Saved "${fileBase}.dwg" (${wdoc.entities.length} objects${fieldNote}${gripNote}, DWG R2000 format) to your Downloads folder.`;
+      setFileNotice(msg);
+      appendLogs([`WBLOCK: ${msg}`]);
     } catch (err) {
+      setFileNotice(`WBLOCK failed: ${(err as Error).message}`);
       appendLogs([`WBLOCK error: ${(err as Error).message}`]);
     }
   }, [doc, selectedIds, appendLogs]);
@@ -3159,18 +3190,23 @@ export const App: React.FC = () => {
     appendLogs([`BSAVE: Saved ${edited.length} entities back to block "${sess.blockName}". All inserts updated.`]);
   }, [currentTab.beditSession, doc.activeTraceId, doc.blocks, doc.entities, doc.layers, mutateTab, clearAllCommands, appendLogs]);
 
-  const handleCloseBedit = useCallback(() => {
+  const [beditCloseConfirm, setBeditCloseConfirm] = useState(false);
+  useEffect(() => {
+    if (!currentTab.beditSession) setBeditCloseConfirm(false);
+  }, [currentTab.beditSession]);
+  const handleCloseBedit = useCallback((force = false) => {
     const sess = currentTab.beditSession;
     if (!sess) {
       appendLogs(['BCLOSE: Not currently in Block Editor.']);
       return;
     }
-    if (sess.dirty && typeof window.confirm === 'function') {
-      if (!window.confirm(`Discard unsaved changes to block "${sess.blockName}"?`)) {
-        appendLogs([`BCLOSE: Cancelled — kept unsaved edits in block "${sess.blockName}".`]);
-        return;
-      }
+    if (sess.dirty && !force) {
+      // In-app confirmation in the BEDIT bar (visible, keyboard/mouse friendly, no browser dialog).
+      setBeditCloseConfirm(true);
+      appendLogs([`BCLOSE: Block "${sess.blockName}" has unsaved changes — choose Discard, Keep Editing or Save Block in the green Block Editor bar.`]);
+      return;
     }
+    setBeditCloseConfirm(false);
     mutateTab((tab) => ({
       ...tab,
       doc: sess.savedDoc,
@@ -3294,17 +3330,21 @@ export const App: React.FC = () => {
           return;
         }
 
-        const place = { x: Math.round(doc.camera.x), y: Math.round(doc.camera.y) };
-        const xr = createXrefFromDocument(doc, refDoc, file.name, place);
-        commitDocChange((d) => ({ ...d, entities: [...d.entities, xr] }), true);
-        setSelectedIds(new Set([xr.id]));
-        appendLogs([`XATTACH: Attached Xref "${xr.name}" (${xr.entities.length} objects) at (${place.x}, ${place.y}).`]);
+        if (doc.activeSpace !== 'model') {
+          appendLogs(['XATTACH: Switch to Model Space before attaching an Xref.']);
+          return;
+        }
+        // Mouse-first placement with ghost + OSNAP; Enter puts it at 0,0 so drawings sharing coordinates line up.
+        const xr = createXrefFromDocument(doc, refDoc, file.name, { x: 0, y: 0 });
+        const placeState = createXrefPlaceState(xr, file.name);
+        setActiveCommand(placeState);
+        appendLogs([`XATTACH: Loaded "${file.name}" (${xr.entities.length} objects). ${placeState.prompt}`]);
       } catch (err) {
         reloadXrefTargetIdRef.current = null;
         appendLogs([`XREF error: ${(err as Error).message}`]);
       }
     },
-    [doc, commitDocChange, setSelectedIds, appendLogs],
+    [doc, commitDocChange, appendLogs],
   );
 
   // Cross-drawing Clipboard operations (preserves referenced blocks, layers, associative links & staggered offset!)
@@ -3625,7 +3665,7 @@ export const App: React.FC = () => {
         reloadXrefTargetIdRef.current = null;
         xrefInputRef.current?.click();
       } else if (res.exportAction === 'etransmit') handleExportETransmit();
-      else if (res.exportAction === 'wblock') handleExportWBlock();
+      else if (res.exportAction === 'wblock') handleExportWBlock(res.wblockRequest);
       else if (res.exportAction === 'saveTemplate') handleSaveTemplate();
       else if (res.exportAction === 'oops') handleOops();
       else if (res.exportAction === 'copyClip') handleCopyClip();
@@ -6130,7 +6170,15 @@ export const App: React.FC = () => {
           zoomSignal={zoomSignal}
           onActiveZoomChange={setActivePaneZoom}
           onSaveBedit={handleSaveBedit}
-          onCloseBedit={handleCloseBedit}
+          onCloseBedit={() => handleCloseBedit()}
+          beditCloseConfirm={beditCloseConfirm}
+          onConfirmCloseBedit={(discard) => {
+            if (discard) handleCloseBedit(true);
+            else {
+              setBeditCloseConfirm(false);
+              appendLogs(['BCLOSE: Kept editing.']);
+            }
+          }}
           onExitTrace={() => {
             commitDocChange((d) => ({ ...d, activeTraceId: null }), false);
             appendLogs(['TRACE: Exited active review trace. New objects now draw on the base model.']);
@@ -6380,6 +6428,11 @@ export const App: React.FC = () => {
         }}
         onExportPdf={handleExportPdf}
         onEnterBedit={handleEnterBedit}
+        onStartCommandState={(state) => {
+          setActiveCommand(state);
+          appendLogs([state.prompt]);
+        }}
+        onWBlockExport={handleExportWBlock}
         activeBeditBlock={currentTab.beditSession?.blockName ?? null}
         onCommitDoc={commitDocChange}
         onLog={appendLogs}
@@ -7087,6 +7140,16 @@ export const App: React.FC = () => {
         }}
         onConfirm={handleRenameDrawingConfirm}
       />
+      {fileNotice && (
+        <div className="sw-update-banner" role="status" aria-live="polite" data-testid="file-notice">
+          <span className="sw-update-banner__text">{fileNotice}</span>
+          <div className="sw-update-banner__actions">
+            <button type="button" className="sw-update-banner__btn" onClick={() => setFileNotice(null)}>
+              OK
+            </button>
+          </div>
+        </div>
+      )}
       {swUpdate.updateAvailable && !swUpdate.dismissed && (
         <div
           className="sw-update-banner"

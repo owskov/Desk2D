@@ -32,6 +32,9 @@ export const SUITE08_VERIFIED_COMMANDS = [
   'BLOCK',
   'BEDIT',
   'ATTDEF',
+  'DYNBLOCKEDITOR',
+  'XATTACH',
+  'XCLIP',
   'ARRAY',
   'GEOMCONSTRAINT',
   'DIMCONSTRAINT',
@@ -98,6 +101,41 @@ async function clickRibbonTool(page, labelRegex) {
   await btn.waitFor({ state: 'visible', timeout: 4000 });
   await btn.click();
   await page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))));
+}
+
+/** Synthetic public test drawing (no customer data): desk block with field PLADS; table 4 comes from an old block version without the ATTRIB. */
+function makeOfficeDxf() {
+  const L = [];
+  const p = (c, v) => L.push(String(c), String(v));
+  const line = (x1, y1, x2, y2) => { p(0, 'LINE'); p(8, '0'); p(10, x1); p(20, y1); p(30, 0); p(11, x2); p(21, y2); p(31, 0); };
+  p(0, 'SECTION'); p(2, 'HEADER'); p(9, '$INSUNITS'); p(70, 4); p(0, 'ENDSEC');
+  p(0, 'SECTION'); p(2, 'BLOCKS');
+  p(0, 'BLOCK'); p(8, '0'); p(2, 'SKRIVEBORD'); p(70, 2); p(10, 0); p(20, 0); p(30, 0); p(3, 'SKRIVEBORD');
+  line(0, 0, 1600, 0); line(1600, 0, 1600, 800); line(1600, 800, 0, 800); line(0, 800, 0, 0);
+  p(0, 'ATTDEF'); p(8, '0'); p(10, 800); p(20, 400); p(30, 0); p(40, 120); p(1, '?'); p(3, 'Plads'); p(2, 'PLADS'); p(70, 0);
+  p(0, 'ENDBLK'); p(8, '0');
+  p(0, 'ENDSEC');
+  p(0, 'SECTION'); p(2, 'ENTITIES');
+  [0, 2000, 4000, 6000].forEach((x, i) => {
+    const hasAttr = i < 3;
+    p(0, 'INSERT'); p(8, '0'); if (hasAttr) p(66, 1); p(2, 'SKRIVEBORD'); p(10, x); p(20, 0); p(30, 0);
+    if (hasAttr) {
+      p(0, 'ATTRIB'); p(8, '0'); p(10, x + 800); p(20, 400); p(30, 0); p(40, 120); p(1, String(i + 1)); p(2, 'PLADS'); p(70, 0);
+      p(0, 'SEQEND'); p(8, '0');
+    }
+  });
+  p(0, 'ENDSEC'); p(0, 'EOF');
+  return L.join('\n') + '\n';
+}
+
+function makeArchitectDxf() {
+  const L = [];
+  const p = (c, v) => L.push(String(c), String(v));
+  const line = (x1, y1, x2, y2) => { p(0, 'LINE'); p(8, 'A-WALL'); p(10, x1); p(20, y1); p(30, 0); p(11, x2); p(21, y2); p(31, 0); };
+  p(0, 'SECTION'); p(2, 'ENTITIES');
+  line(-200, -200, 8200, -200); line(8200, -200, 8200, 4200); line(8200, 4200, -200, 4200); line(-200, 4200, -200, -200);
+  p(0, 'ENDSEC'); p(0, 'EOF');
+  return L.join('\n') + '\n';
 }
 
 async function waitRaf(page) {
@@ -317,7 +355,7 @@ export async function runCadWorkflowsSuite({ recordHistory = false, releaseCandi
       });
 
       await ensurePreviewFeaturesEnabled(page);
-      const SKIP_LABELS = /^(PDF Import|SVG Import|Image|WBlock|eTransmit ZIP|Export DWG|Export DXF|Save \.f2d|Export SVG|Export PNG|Save \.dwt|Delete Constr)$/i;
+      const SKIP_LABELS = /^(PDF Import|SVG Import|Image|WBlock|Attach Xref|eTransmit ZIP|Export DWG|Export DXF|Save \.f2d|Export SVG|Export PNG|Save \.dwt|Delete Constr)$/i;
       let buttonsTested = 0;
       const deadEnds = [];
       const routingChecks = {
@@ -1180,19 +1218,26 @@ export async function runCadWorkflowsSuite({ recordHistory = false, releaseCandi
         await clickRibbonTool(page, /^Block Editor$/i);
         await page.waitForSelector('.modal-card button.btn-primary', { timeout: 4000 });
         await page.locator('.modal-card label', { hasText: /^Description/ }).locator('input').fill('Machined Mounting Bracket');
-        await page.locator('.modal-card button.btn-primary', { hasText: /Save Block Changes/i }).click();
+        assert(
+          (await page.locator('.modal-footer button.btn-primary', { hasText: /Edit Geometry in Canvas/i }).count()) === 1,
+          'BEDIT primary action must be "Edit Geometry in Canvas"',
+        );
+        await page.locator('.modal-card button', { hasText: /Save Block Changes/i }).click();
         await page.waitForFunction(() => !document.querySelector('.modal-card'), null, { timeout: 3000 });
         doc = await getActiveDoc(page);
         assert(doc.blocks['BRACKET_UX']?.description === 'Machined Mounting Bracket', 'BEDIT did not persist updated description');
 
-        // ATTDEF: add BOM attribute PART_CODE = BRK-01 & sync to all BRACKET_UX inserts (ATTSYNC)
+        // ATTDEF: add BOM field PART_CODE = BRK-01, placed with the mouse ON the block; every copy gets it
         await clickRibbonTool(page, /^Attributes$/i);
-        await page.waitForSelector('.modal-card button.btn-primary', { timeout: 4000 });
-        await page.locator('.modal-card label', { hasText: /^Attribute Tag/ }).locator('input').fill('PART_CODE');
-        await page.locator('.modal-card label', { hasText: /^Default Value/ }).locator('input').fill('BRK-01');
-        await page.locator('.modal-card button.btn-primary', { hasText: /Add Attribute Definition/i }).click();
+        await page.waitForSelector('[data-testid="attdef-place-btn"]', { timeout: 4000 });
+        await page.locator('[data-testid="attdef-tag"]').fill('PART_CODE');
+        await page.locator('[data-testid="attdef-default"]').fill('BRK-01');
+        await page.locator('[data-testid="attdef-place-btn"]').click();
+        await page.waitForFunction(() => !document.querySelector('.modal-card'), null, { timeout: 3000 });
+        const fieldPt = await worldToPagePoint(page, 150, 10);
+        await page.mouse.move(fieldPt.x, fieldPt.y, { steps: 2 });
+        await page.mouse.click(fieldPt.x, fieldPt.y);
         await waitRaf(page);
-        await page.keyboard.press('Escape');
         doc = await getActiveDoc(page);
         assert(
           doc.blocks['BRACKET_UX']?.attDefs?.some((a) => a.tag === 'PART_CODE' && a.defaultValue === 'BRK-01'),
@@ -1203,7 +1248,119 @@ export async function runCadWorkflowsSuite({ recordHistory = false, releaseCandi
           'ATTDEF ATTSYNC did not populate PART_CODE on existing BRACKET_UX inserts',
         );
 
-        return 'Typed name BRACKET_UX persisted across mouse-click BLOCK_PICK; mouse-clicked INSERT + BEDIT save + ATTDEF/ATTSYNC verified';
+        return 'Typed name BRACKET_UX persisted across mouse-click BLOCK_PICK; mouse-clicked INSERT + BEDIT save + ATTDEF placed on canvas + synced verified';
+      });
+
+      // C2. Block attributes, dynamic grips & Xref — the owner's click-count workflows (advanced_blocks_xref)
+      await recordStep('Block Fields, Grips & Xref Click Paths', 'Insert -> Attributes / Dynamic Grips / Attach Xref / Clip Xref', 'Mouse-First + Verb-First', async () => {
+        const clicks = {};
+        const os = await import('node:os');
+        const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'desk2d-s08-blocks-'));
+        const officePath = path.join(tmpDir, 'Office.dxf');
+        const archPath = path.join(tmpDir, 'Architect.dxf');
+        fs.writeFileSync(officePath, makeOfficeDxf());
+        fs.writeFileSync(archPath, makeArchitectDxf());
+        await page.setInputFiles('[data-testid="file-open-input"]', officePath);
+        await page.waitForFunction(() => (window.__DESK2D_TEST__.getStateSummary().entityCountsByType?.insert ?? 0) === 4, null, { timeout: 8000 });
+        await submitCli(page, 'ZE');
+        await waitRaf(page);
+        await page.keyboard.press('Escape');
+
+        // 1. Give table 4 (old block version, no ATTRIB) a seat number: click it, type in Properties, Enter.
+        let n = 0;
+        const t4Edge = await worldToPagePoint(page, 6800, 0);
+        await page.mouse.click(t4Edge.x, t4Edge.y); n++;
+        await waitRaf(page);
+        if ((await page.locator('[data-testid="attr-value-PLADS"]').count()) === 0) await page.keyboard.press('Control+1');
+        const pladsInput = page.locator('[data-testid="attr-value-PLADS"]').first();
+        await pladsInput.waitFor({ state: 'visible', timeout: 3000 });
+        assert((await page.locator('[data-testid="attr-values-missing-hint"]').count()) >= 1, 'Properties must explain that table 4 has no stored PLADS yet');
+        const undoBefore = (await page.evaluate(() => window.__DESK2D_TEST__.getStateSummary().undoDepth)) ?? null;
+        await pladsInput.click(); n++;
+        await pladsInput.fill('4');
+        await pladsInput.press('Enter');
+        await waitRaf(page);
+        let doc = await getActiveDoc(page);
+        const t4 = doc.entities.find((e) => e.type === 'insert' && Math.abs(e.position.x - 6000) < 1e-6);
+        assert(t4?.attributes?.PLADS === '4', `Table 4 PLADS not set via Properties (got ${JSON.stringify(t4?.attributes)})`);
+        const undoAfter = (await page.evaluate(() => window.__DESK2D_TEST__.getStateSummary().undoDepth)) ?? null;
+        if (typeof undoBefore === 'number' && typeof undoAfter === 'number') {
+          assert(undoAfter - undoBefore === 1, `Editing a value must be ONE undo step (got ${undoAfter - undoBefore})`);
+        }
+        clicks.tableSeat = n;
+
+        // 2. Add a field (REV) to the block, placed with the mouse; it must use the block text height (120).
+        n = 0;
+        await page.keyboard.press('Escape');
+        await clickRibbonTab(page, 'Insert'); n++;
+        await clickRibbonTool(page, /^Attributes$/i); n++;
+        await page.locator('[data-testid="attdef-tag"]').click(); n++;
+        await page.locator('[data-testid="attdef-tag"]').fill('REV');
+        await page.locator('[data-testid="attdef-default"]').click(); n++;
+        await page.locator('[data-testid="attdef-default"]').fill('A');
+        await page.locator('[data-testid="attdef-place-btn"]').click(); n++;
+        await page.waitForFunction(() => !document.querySelector('.modal-card'), null, { timeout: 3000 });
+        const revPt = await worldToPagePoint(page, 100, 650);
+        await page.mouse.move(revPt.x, revPt.y, { steps: 2 });
+        await page.mouse.click(revPt.x, revPt.y); n++;
+        await waitRaf(page);
+        doc = await getActiveDoc(page);
+        const rev = doc.blocks.SKRIVEBORD?.attDefs?.find((a) => a.tag === 'REV');
+        assert(rev && Math.abs(rev.height - 120) < 1e-6, `REV must take the block text height 120 (got ${rev?.height})`);
+        assert(rev.position.x >= 0 && rev.position.x <= 1600 && rev.position.y >= 0 && rev.position.y <= 800, `REV must land where clicked inside table 1 (block space), got ${JSON.stringify(rev.position)}`);
+        clicks.addField = n;
+
+        // 3. Make the table stretchable: Dynamic Grips -> Place Grip on Block -> click the right edge.
+        n = 0;
+        const t1Edge = await worldToPagePoint(page, 800, 0);
+        await page.mouse.click(t1Edge.x, t1Edge.y); n++;
+        await clickRibbonTool(page, /^Dynamic Grips$/i); n++;
+        await page.waitForSelector('[data-testid="dyngrip-place-btn"]', { timeout: 3000 });
+        await page.locator('[data-testid="dyngrip-place-btn"]').click(); n++;
+        await page.waitForFunction(() => !document.querySelector('.modal-card'), null, { timeout: 3000 });
+        const gripPt = await worldToPagePoint(page, 1600, 400);
+        await page.mouse.move(gripPt.x, gripPt.y, { steps: 2 });
+        await page.mouse.click(gripPt.x, gripPt.y); n++;
+        await waitRaf(page);
+        doc = await getActiveDoc(page);
+        const grip = doc.blocks.SKRIVEBORD?.dynamicParams?.[0];
+        assert(grip?.kind === 'stretch' && Math.abs(grip.position.x - 1600) < 1, `Stretch grip not placed at the right edge: ${JSON.stringify(grip)}`);
+        clicks.stretchable = n;
+
+        // 4. Attach the architect's plan at 0,0: Attach Xref -> choose file -> Enter.
+        n = 0;
+        await page.keyboard.press('Escape');
+        const chooserP = page.waitForEvent('filechooser', { timeout: 5000 });
+        await clickRibbonTool(page, /^Attach Xref$/i); n++;
+        const chooser = await chooserP;
+        await chooser.setFiles(archPath); n += 2; // pick file + Open in the OS dialog
+        await page.waitForFunction(() => window.__DESK2D_TEST__.getStateSummary().activeCommand?.name === 'XATTACH', null, { timeout: 5000 });
+        await submitCli(page, '');
+        await waitRaf(page);
+        doc = await getActiveDoc(page);
+        const xr = doc.entities.find((e) => e.type === 'xref');
+        assert(xr && xr.position.x === 0 && xr.position.y === 0, `XATTACH must land at 0,0 on Enter (got ${JSON.stringify(xr?.position)})`);
+        clicks.attachAtOrigin = n;
+
+        // 5. Crop the Xref: Clip Xref (no selection) -> click Xref -> two corners.
+        n = 0;
+        await page.keyboard.press('Escape');
+        await page.keyboard.press('Escape');
+        await clickRibbonTool(page, /^Clip Xref$/i); n++;
+        await page.waitForFunction(() => window.__DESK2D_TEST__.getStateSummary().activeCommand?.name === 'XCLIP', null, { timeout: 3000 });
+        const wallPt = await worldToPagePoint(page, 3000, -100);
+        await page.mouse.click(wallPt.x, wallPt.y); n++;
+        const c1 = await worldToPagePoint(page, -500, -500);
+        const c2 = await worldToPagePoint(page, 4200, 1500);
+        await page.mouse.click(c1.x, c1.y); n++;
+        await page.mouse.click(c2.x, c2.y); n++;
+        await waitRaf(page);
+        doc = await getActiveDoc(page);
+        assert((doc.entities.find((e) => e.type === 'xref')?.clipPolygon?.length ?? 0) === 4, 'XCLIP verb-first did not clip the Xref');
+        clicks.clipXref = n;
+
+        assert(guards.telemetry.pageErrors.length === 0, 'Page errors during block/xref workflows');
+        return `Clicks — table seat: ${clicks.tableSeat}, add field: ${clicks.addField}, stretchable: ${clicks.stretchable}, attach at 0,0: ${clicks.attachAtOrigin} (+Enter), clip Xref: ${clicks.clipXref}`;
       });
 
       // C. Verb-First ARRAY via Mouse Click
