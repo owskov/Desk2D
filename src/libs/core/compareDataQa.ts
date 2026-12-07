@@ -761,9 +761,40 @@ export function importCompareEntitiesSafe(target: CadDocument, source: CadDocume
   // revision that only recoloured a layer never stacks duplicates or invents a NAME_REV2 block.
   const targetLayerNames = new Set(target.layers.map((l) => l.name));
   const landed: CadDocument = { ...source, layers: [...target.layers, ...source.layers.filter((l) => !targetLayerNames.has(l.name))] };
+
+  // Same name in both drawings: reuse it when identical, otherwise copy it under a new name so existing
+  // inserts in this drawing keep their own geometry.
+  const rename = new Map<string, string>();
+  /** Source block `srcName` has exactly the content of this drawing's block `tgtName` (names may differ). */
+  const sameDef = (srcName: string, tgtName: string): boolean => {
+    const a = source.blocks[srcName], b = target.blocks[tgtName];
+    if (!a || !b || a.entities.length !== b.entities.length) return false;
+    // Everything else that makes the block look/behave (wipeout, dynamic parameters, units…) must match too.
+    const { entities: _ea, attDefs: _aa, name: _na, ...restA } = a;
+    const { entities: _eb, attDefs: _ab, name: _nb, ...restB } = b;
+    if (stableStringify(restA) !== stableStringify(restB)) return false;
+    // A nested block that had to be renamed makes its parent different as well.
+    if (a.entities.some((c) => c.type === 'insert' && rename.has(c.blockName))) return false;
+    if (Math.abs(a.basePoint.x - b.basePoint.x) > 1e-9 || Math.abs(a.basePoint.y - b.basePoint.y) > 1e-9) return false;
+    // Attribute definitions (tags, defaults, prompts, placement) are part of the block: a changed default item number is a different block.
+    if (stableStringify(a.attDefs ?? []) !== stableStringify(b.attDefs ?? [])) return false;
+    return a.entities.every((ea, i) => entitiesEquivalent(ea, landed, b.entities[i], target));
+  };
+  const sameBlock = (name: string): boolean => sameDef(name, name);
+  /** An earlier copy of this block, kept here as NAME_REVn with exactly the same content. */
+  const earlierCopy = (name: string): string | undefined => {
+    const prefix = `${name}_REV`;
+    const isRev = (n: string) => n.startsWith(prefix) && n.length > prefix.length && [...n.slice(prefix.length)].every((ch) => ch >= '0' && ch <= '9');
+    return Object.keys(target.blocks).find((n) => isRev(n) && sameDef(name, n));
+  };
+
   for (const e of entities) {
     if (isEmptyGeometry(e)) { skippedEmpty++; continue; }
-    const dup = target.entities.some((t) => entitiesEquivalent(e, landed, t, target)) || accepted.some((t) => entitiesEquivalent(e, source, t, source));
+    // Also an exact copy: the same insert already copied here earlier under its NAME_REVn block.
+    const prevCopy = e.type === 'insert' && target.blocks[e.blockName] && !sameBlock(e.blockName) ? earlierCopy(e.blockName) : undefined;
+    const dup = target.entities.some((t) => entitiesEquivalent(e, landed, t, target)
+      || (prevCopy !== undefined && t.type === 'insert' && t.blockName === prevCopy && e.type === 'insert' && entitiesEquivalent({ ...e, blockName: prevCopy }, target, t, target)))
+      || accepted.some((t) => entitiesEquivalent(e, source, t, source));
     if (dup) { skippedDuplicates++; continue; }
     accepted.push(e);
   }
@@ -780,29 +811,15 @@ export function importCompareEntitiesSafe(target: CadDocument, source: CadDocume
   };
   for (const e of accepted) if (e.type === 'insert') visit(e.blockName);
 
-  // Same name in both drawings: reuse it when identical, otherwise copy it under a new name so existing
-  // inserts in this drawing keep their own geometry.
-  const rename = new Map<string, string>();
-  const sameBlock = (name: string): boolean => {
-    const a = source.blocks[name], b = target.blocks[name];
-    if (!a || !b || a.entities.length !== b.entities.length) return false;
-    // Everything else that makes the block look/behave (wipeout, dynamic parameters, units…) must match too.
-    const { entities: _ea, attDefs: _aa, ...restA } = a;
-    const { entities: _eb, attDefs: _ab, ...restB } = b;
-    if (stableStringify(restA) !== stableStringify(restB)) return false;
-    // A nested block that had to be renamed makes its parent different as well.
-    if (a.entities.some((c) => c.type === 'insert' && rename.has(c.blockName))) return false;
-    if (Math.abs(a.basePoint.x - b.basePoint.x) > 1e-9 || Math.abs(a.basePoint.y - b.basePoint.y) > 1e-9) return false;
-    // Attribute definitions (tags, defaults, prompts, placement) are part of the block: a changed default item number is a different block.
-    if (stableStringify(a.attDefs ?? []) !== stableStringify(b.attDefs ?? [])) return false;
-    return a.entities.every((ea, i) => entitiesEquivalent(ea, landed, b.entities[i], target));
-  };
   // Reserve every name already taken on either side before inventing new ones (NAME_REV2 may itself be a source block).
   const usedNames = new Set([...Object.keys(target.blocks), ...needed]);
   // Children before parents, so a renamed nested block also renames the blocks that contain it.
   for (const name of needed) {
     if (!target.blocks[name]) continue;
     if (sameBlock(name)) continue;
+    // Copied before (e.g. a second Compare against the same revision): reuse that NAME_REVn definition.
+    const prev = earlierCopy(name);
+    if (prev) { rename.set(name, prev); continue; }
     let n = 2;
     while (usedNames.has(`${name}_REV${n}`)) n++;
     rename.set(name, `${name}_REV${n}`);
@@ -812,6 +829,7 @@ export function importCompareEntitiesSafe(target: CadDocument, source: CadDocume
   const newBlocks: Record<string, CadDocument['blocks'][string]> = {};
   for (const name of needed) {
     if (target.blocks[name] && !rename.has(name)) continue;
+    if (rename.has(name) && target.blocks[rename.get(name)!]) continue; // reused earlier copy
     const def = structuredClone(source.blocks[name]);
     const finalName = rename.get(name) ?? name;
     newBlocks[finalName] = { ...def, name: finalName, entities: def.entities.map((c) => renamed(c)) };

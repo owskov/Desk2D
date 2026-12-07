@@ -1091,3 +1091,55 @@ describe('Council round 8 regressions', () => {
     expect(hideBlockPartsOnLayers(a, new Set())).toBe(a);
   });
 });
+
+describe('Council round 9 regressions', () => {
+  const ins = (d: CadDocument, id: string, blockName: string, x: number, y: number, layer = '0') =>
+    ({ ...makeBaseProps(d), id, layer, type: 'insert', blockName, position: { x, y }, scaleX: 1, scaleY: 1, rotation: 0 }) as CadEntity;
+  const hdim = (d: CadDocument, id: string, x: number, textPos: { x: number; y: number }) =>
+    ({ ...makeBaseProps(d), id, type: 'dimension', dimType: 'linear', linearDir: 'horizontal', p1: { x, y: 0 }, p2: { x: x + 40, y: 0 }, textPos }) as CadEntity;
+
+  it('dimension overlap is checked where the text is drawn, not at the stored text point', () => {
+    // Same drawn text (both centred on the same dimension line), different stored text points → overlap.
+    const d = createBlankDocument('d', 'mm');
+    d.entities = [hdim(d, 'a', 0, { x: 2, y: 10 }), hdim(d, 'b', 0, { x: 38, y: 10 })];
+    expect(runPreExportCheck(d).find((c) => c.key === 'dimOverlap')!.count).toBe(1);
+    // Far apart dimension lines whose stored text points coincide → no overlap, nothing moved.
+    const e = createBlankDocument('e', 'mm');
+    e.entities = [hdim(e, 'a', 0, { x: 100, y: 10 }), hdim(e, 'b', 200, { x: 100, y: 10 })];
+    expect(runPreExportCheck(e).find((c) => c.key === 'dimOverlap')!.count).toBe(0);
+    expect(applyPreflightFix(e, 'spaceDims').changed).toBe(0);
+  });
+
+  it('a changed value of an invisible attribute (item number) is a change', () => {
+    const mk = (name: string, def: string) => {
+      const d = createBlankDocument(name, 'mm');
+      d.blocks.STOL = { name: 'STOL', basePoint: { x: 0, y: 0 }, entities: [line(d, 's', 0, 0, 5, 0)], attDefs: [{ tag: 'VARENR', prompt: 'Item', defaultValue: def, position: { x: 0, y: 0 }, height: 1, invisible: true }] };
+      d.entities = [ins(d, 'c', 'STOL', 0, 0)];
+      return d;
+    };
+    const res = compareDrawings(mk('A', 'A100'), mk('B', 'B200'));
+    expect(res.unchanged).toHaveLength(0);
+    expect(compareDrawings(mk('A', 'A100'), mk('B', 'A100')).unchanged).toHaveLength(1);
+  });
+
+  it('copying the same changed block again (second Compare) reuses NAME_REV2 and never stacks it', () => {
+    const target = createBlankDocument('t', 'mm');
+    const source = createBlankDocument('s', 'mm');
+    target.blocks.CHAIR = { name: 'CHAIR', basePoint: { x: 0, y: 0 }, entities: [line(target, 'n', 0, 0, 10, 0)] };
+    source.blocks.CHAIR = { name: 'CHAIR', basePoint: { x: 0, y: 0 }, entities: [line(source, 'n', 0, 0, 25, 0)] };
+    const c1 = ins(source, 'c1', 'CHAIR', 50, 50);
+    source.entities = [c1];
+    const first = importCompareEntitiesSafe(target, source, [c1]);
+    expect(first.renamedBlocks).toEqual([{ from: 'CHAIR', to: 'CHAIR_REV2' }]);
+    const again = importCompareEntitiesSafe(first.doc, source, [c1]);
+    expect(again.imported).toBe(0);
+    expect(again.skippedDuplicates).toBe(1);
+    expect(Object.keys(again.doc.blocks).sort()).toEqual(['CHAIR', 'CHAIR_REV2']);
+    // Another place: copied, reusing CHAIR_REV2 (no CHAIR_REV3).
+    const c2 = ins(source, 'c2', 'CHAIR', 300, 50);
+    const elsewhere = importCompareEntitiesSafe(first.doc, source, [c2]);
+    expect(elsewhere.imported).toBe(1);
+    expect(Object.keys(elsewhere.doc.blocks).sort()).toEqual(['CHAIR', 'CHAIR_REV2']);
+    expect((elsewhere.doc.entities.at(-1) as InsertEntity).blockName).toBe('CHAIR_REV2');
+  });
+});

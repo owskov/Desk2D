@@ -80,7 +80,12 @@ function compareSignature(ent: CadEntity, doc: CadDocument, offLayers?: Readonly
     const children = resolveDynamicInsertEntities(ent, doc, { applyLayerVisibility: false })
       .filter((c) => !offLayers || (c.visible !== false && !offLayers.has(String(c.layer).toLowerCase())))
       .map((c) => ({ ...c, __resolvedColor: colorOf(c) }));
-    return { ...ent, __resolvedColor: colorOf(ent), __resolvedChildren: children };
+    // Attribute values are block DATA (item numbers in the parts list) even when the attribute is invisible
+    // and draws nothing: compare the effective value of every attribute (an explicit value, also blank, wins).
+    const defs = Object.prototype.hasOwnProperty.call(doc.blocks, ent.blockName) ? doc.blocks[ent.blockName]?.attDefs ?? [] : [];
+    const own = ent.attributes ?? {};
+    const attValues = defs.map((a) => [a.tag.toUpperCase(), Object.prototype.hasOwnProperty.call(own, a.tag) ? own[a.tag] : a.defaultValue]);
+    return { ...ent, __resolvedColor: colorOf(ent), __resolvedChildren: children, __attValues: attValues };
   }
   return { ...ent, __resolvedColor: colorOf(ent) };
 }

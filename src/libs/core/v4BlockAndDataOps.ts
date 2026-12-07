@@ -15,7 +15,7 @@ import {
   WipeoutEntity,
   XrefEntity,
 } from './types';
-import { createId, entityBBox, getEntityMetrics, makeBaseProps, resolveDimStyle, scaleEntity } from './entityOps';
+import { computeDimensionGeometry, computeDimensionTextPos, createId, entityBBox, getEntityMetrics, makeBaseProps, resolveDimStyle, scaleEntity } from './entityOps';
 
 // ============================================================================
 // FR-020: Intelligent Collision-Free Dimensioning (DIMAUTOSPACE)
@@ -41,12 +41,20 @@ export function resolveDimensionCollisions(
     const effScale = Math.max(1e-4, d.dimScale ?? ds.scale ?? 1);
     const th = Math.max(1e-4, ds.textHeight * effScale);
     const step = minSpacing !== undefined && minSpacing > 0 ? minSpacing : th * 2.2;
-    const charLen = Math.max(3, (d.textOverride ?? '000.00').length);
-    const w = th * Math.max(3.5, charLen * 0.72);
-    const h = th * 1.4;
+    // Collisions are checked where the text is DRAWN (the renderer centres it on the dimension line, which
+    // is not always textPos), with the size of the label actually shown. Moving still steps textPos.
+    const drawnBox = (x: number, y: number) => {
+      const g = computeDimensionGeometry({ ...d, textPos: pt(x, y) }, doc);
+      const c = computeDimensionTextPos(g, th);
+      const tw = th * Math.max(3.5, Math.max(3, g.label.length) * 0.72);
+      const tH = th * 1.4;
+      const cs = Math.abs(Math.cos(g.textAngle)), sn = Math.abs(Math.sin(g.textAngle));
+      return { x: c.x, y: c.y, w: tw * cs + tH * sn, h: tw * sn + tH * cs };
+    };
 
     let tx = d.textPos.x;
     let ty = d.textPos.y;
+    let box = drawnBox(tx, ty);
     const isVert =
       d.linearDir === 'vertical' ||
       (d.linearDir !== 'horizontal' && Math.abs(d.p2.y - d.p1.y) > Math.abs(d.p2.x - d.p1.x) * 1.5);
@@ -56,7 +64,7 @@ export function resolveDimensionCollisions(
     const fixed = isFixed?.(d) ?? false;
     for (let guard = 0; !fixed && guard < 32; guard++) {
       const collides = placed.some(
-        (p) => Math.abs(tx - p.x) < (w + p.w) * 0.5 && Math.abs(ty - p.y) < (h + p.h) * 0.5,
+        (p) => Math.abs(box.x - p.x) < (box.w + p.w) * 0.5 && Math.abs(box.y - p.y) < (box.h + p.h) * 0.5,
       );
       if (!collides) {
         resolved = true;
@@ -65,10 +73,11 @@ export function resolveDimensionCollisions(
       moved = true;
       if (isVert) tx += step;
       else ty += step;
+      box = drawnBox(tx, ty);
     }
     if (!resolved && !fixed) unresolvedCount++;
 
-    placed.push({ id: d.id, x: tx, y: ty, w, h });
+    placed.push({ id: d.id, x: box.x, y: box.y, w: box.w, h: box.h });
     if (moved) {
       adjustedCount++;
       updates.set(d.id, pt(tx, ty));
