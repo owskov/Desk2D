@@ -426,6 +426,47 @@ describe('Power Edit — Ribbon catalog (RAPPORT §3 7.4 / 2.11)', () => {
   });
 });
 
+describe('Power Edit — council round 3 fixes', () => {
+  it('SPLINEDIT refuses Fit points for a rational arc it cannot represent within tolerance (measured densely)', () => {
+    const w = Math.SQRT1_2;
+    const doc = doc0();
+    add(doc, { id: 'arc', type: 'spline', mode: 'cv', degree: 2, closed: false, points: [pt(1000, 0), pt(1000, 1000), pt(0, 1000)], knots: [0, 0, 0, 1, 1, 1], weights: [1, w, 1] } as never);
+    const conv = convertSplineMode(doc.entities[0] as SplineEntity, 'fit');
+    expect(conv.maxDeviation).toBeGreaterThan(conv.tolerance);
+    const st = startCommand('SPLINEDIT', doc, new Set(['arc']));
+    const res = input(st, 'FIT', doc);
+    expect(res.docPatch).toBeUndefined();
+    expect(res.logs?.join(' ')).toMatch(/kept as it is/);
+  });
+
+  it('typing W keeps asking for the window corners (single-pick commands too)', () => {
+    const doc = plate();
+    let res = startCommand('SELECTSIMILAR', doc, new Set());
+    res = input(res, 'W', doc);
+    expect(res.nextState?.mode).toBe('SELECT_W');
+    res = input(res, '44,19', doc);
+    expect(res.nextState?.mode).toBe('SELECT_W');
+    res = input(res, '56,31', doc);
+    expect(res.nextState?.name).toBe('SELECTSIMILAR');
+    expect(res.nextState?.mode).toBe('REFINE');
+    let empty = input(startCommand('SPLINEDIT', doc, new Set()), 'W', doc);
+    empty = input(empty, '500,500', doc);
+    empty = input(empty, '510,510', doc);
+    expect(empty.nextState?.mode).toBe('SELECT');
+    expect(empty.logs?.join(' ')).toMatch(/None of those objects can be used/);
+  });
+
+  it('ARRAYEDIT refuses older path arrays whose spacing mode was never recorded', () => {
+    const doc = doc0();
+    add(doc, { id: 'path', type: 'line', p1: pt(0, 0), p2: pt(95, 0) });
+    const meta = { arrayId: 'arr_o', kind: 'path' as const, pathEntityId: 'path', count: 4, rotateItems: false };
+    for (const x of [0, 30, 60, 90]) add(doc, { id: `o${x}`, type: 'circle', center: pt(x, 0), radius: 1, arrayMeta: meta } as never);
+    const out = updateAssociativeArray(doc, 'arr_o', {});
+    expect(out.error).toMatch(/older version/);
+    expect(out.doc).toBe(doc);
+  });
+});
+
 describe('Power Edit — council round 2 fixes', () => {
   it('ARRAYEDIT refuses (and changes nothing) when an older multi-object array cannot be identified safely', () => {
     const doc = doc0();
@@ -439,7 +480,7 @@ describe('Power Edit — council round 2 fixes', () => {
       add(doc, { id: `c${i}`, type: 'circle', center: pt(i * 33, 10), radius: 1, arrayMeta: meta } as never);
     }
     const out = updateAssociativeArray(doc, 'arr_p', {});
-    expect(out.error).toMatch(/cannot be rebuilt safely/);
+    expect(out.error).toMatch(/older version/);
     expect(out.doc).toBe(doc);
   });
 
@@ -447,16 +488,32 @@ describe('Power Edit — council round 2 fixes', () => {
     const doc = doc0();
     add(doc, { id: 'path', type: 'line', p1: pt(0, 0), p2: pt(90, 0) });
     const meta = { arrayId: 'arr_d', kind: 'path' as const, pathEntityId: 'path', count: 4, rotateItems: false, sourceCount: 1, pathMode: 'distance' as const, pathSpacing: 30 };
-    add(doc, { id: 's', type: 'circle', center: pt(0, 0), radius: 1, arrayMeta: meta } as never);
+    for (const x of [0, 30, 60, 90]) add(doc, { id: `s${x}`, type: 'circle', center: pt(x, 0), radius: 1, arrayMeta: meta } as never);
     const out = updateAssociativeArray(doc, 'arr_d', { pathSpacing: 45 });
     expect(out.error).toBeUndefined();
     const xs = out.doc.entities.filter((e) => e.type === 'circle').map((e) => (e.type === 'circle' ? Math.round(e.center.x) : 0)).sort((a, b) => a - b);
     expect(xs).toEqual([0, 45, 90]);
   });
 
+  it('ARRAYEDIT refuses when the original or a copy of a stored-layout array was erased', () => {
+    const make = (skip: string) => {
+      const doc = doc0();
+      const meta = { arrayId: 'arr_r', kind: 'rect' as const, rows: 1, cols: 3, rowSpacing: 10, colSpacing: 50, sourceCount: 1 };
+      for (const x of [0, 50, 100]) if (`x${x}` !== skip) add(doc, { id: `x${x}`, type: 'circle', center: pt(x, 0), radius: 1, arrayMeta: meta } as never);
+      return doc;
+    };
+    for (const skip of ['x0', 'x50']) {
+      const doc = make(skip);
+      const out = updateAssociativeArray(doc, 'arr_r', { cols: 4 });
+      expect(out.error).toMatch(/were erased/);
+      expect(out.doc).toBe(doc);
+    }
+    expect(updateAssociativeArray(make('none'), 'arr_r', { cols: 4 }).itemCount).toBe(4);
+  });
+
   it('ARRAYEDIT explains an erased path curve instead of claiming success', () => {
     const doc = doc0();
-    const meta = { arrayId: 'arr_m', kind: 'path' as const, pathEntityId: 'gone', count: 3, sourceCount: 1 };
+    const meta = { arrayId: 'arr_m', kind: 'path' as const, pathEntityId: 'gone', count: 3, sourceCount: 1, pathMode: 'count' as const };
     add(doc, { id: 's', type: 'circle', center: pt(0, 0), radius: 1, arrayMeta: meta } as never);
     expect(updateAssociativeArray(doc, 'arr_m', { count: 5 }).error).toMatch(/path curve .* erased/);
   });

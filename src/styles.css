@@ -381,14 +381,20 @@ html, body, #root {
   display: flex;
   align-items: stretch;
   gap: 4px;
-  padding: 4px 8px 1px;
+  padding: 5px 8px 3px;
   background: var(--bg-panel);
   overflow-x: auto;
   overflow-y: hidden;
-  /* Same height on every tab, with room reserved for a thin horizontal scrollbar under the group titles. */
+  height: 86px;
+  min-height: 86px;
+  scrollbar-width: thin;
+}
+/* Preview on (Power Edit tab shown): wide Tools / Power Edit tabs may scroll, so every tab reserves room
+   for a thin horizontal scrollbar under the group titles (same height on all tabs, no workspace jump). */
+:root:has([data-ribbon-tab='poweredit']) .cad-ribbon-strip {
+  padding: 4px 8px 1px;
   height: 92px;
   min-height: 92px;
-  scrollbar-width: thin;
 }
 
 .ribbon-group {

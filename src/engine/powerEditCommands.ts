@@ -172,6 +172,8 @@ export function isPowerEditSelectState(state: ActiveCommandState): boolean {
 export function filterPowerEditSelection(state: ActiveCommandState, res: CommandActionResult, doc: CadDocument): CommandActionResult {
   const next = res.nextState;
   if (!next || !isPowerEditSelectState(next) || next.name !== state.name) return res;
+  // Typing W / C (or the first corner) is not a finished pick yet — filter once the window is complete.
+  if (next.mode !== 'SELECT') return res;
   const spec = POWER_EDIT_PICK_SPECS[state.name];
   const raw = next.entityIds ?? [];
   const kept = eligibleIds(spec, doc, new Set(raw));
@@ -1011,8 +1013,10 @@ function isoPlaceState(
       prompt: `ISOPROJECT (${label}): Click where to place the projection (Enter = beside the original):`,
       options: [
         { label: 'Beside original', keyword: 'BESIDE' },
-        // Replacing changes the originals: only offered when at least one of them is editable.
-        ...(doc.entities.some((e) => ids.includes(e.id) && !isEntityLocked(e, doc)) ? [{ label: 'Replace original', keyword: 'REPLACE' }] : []),
+        // Replacing changes the originals: only offered when at least one of them is editable AND projectable.
+        ...(projectEntities2D(doc, ids, { mode, keepOriginal: false, ...(cylinderRadius ? { cylinderRadius } : {}) }).projectedCount > 0
+          ? [{ label: 'Replace original', keyword: 'REPLACE' }]
+          : []),
       ],
     },
     logs: [

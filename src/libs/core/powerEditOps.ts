@@ -122,7 +122,9 @@ function dedupeConsecutive(pts: readonly Point2D[], eps: number): Point2D[] {
 export function convertSplineMode(sp: SplineEntity, target: 'fit' | 'cv'): SplineModeConversion {
   const current = sp.mode === 'cv' ? 'cv' : 'fit';
   // Dense reference so polyline chord error never masquerades as a shape change.
-  const truth = splineSamples(sp, 128);
+  // 256 samples per span keeps the reference's own chord error (~r·(π/512)²/8 on a quarter arc) well below
+  // the tolerance, so a real shape change (e.g. a rational arc approximated by fit points) cannot hide in it.
+  const truth = splineSamples(sp, 256);
   const tolerance = Math.max(1e-6, bboxDiagonal(truth) * 1e-4);
   if (current === target) return { entity: sp, maxDeviation: 0, tolerance };
 
@@ -131,7 +133,7 @@ export function convertSplineMode(sp: SplineEntity, target: 'fit' | 'cv'): Splin
     const next: SplineEntity = conv
       ? { ...sp, mode: 'cv', degree: 3, points: conv.cvs, knots: conv.knots, weights: undefined }
       : { ...sp, mode: 'cv', degree: 1, knots: undefined, weights: undefined };
-    return { entity: next, maxDeviation: curveDeviation(truth, splineSamples(next, 128)), tolerance };
+    return { entity: next, maxDeviation: curveDeviation(truth, splineSamples(next, 256)), tolerance };
   }
 
   // CV -> Fit. Candidate fit points: curve samples at knot values first (exact for converted fit splines),
@@ -147,8 +149,8 @@ export function convertSplineMode(sp: SplineEntity, target: 'fit' | 'cv'): Splin
     if (isClosedLoop) fitPts = fitPts.slice(0, -1);
     if (fitPts.length < 2) continue;
     const cand: SplineEntity = { ...sp, mode: 'fit', points: fitPts, knots: undefined, weights: undefined };
-    const candSegs = Math.max(8, Math.ceil((128 * Math.max(1, sp.points.length)) / fitPts.length));
-    const dev = curveDeviation(truth, splineSamples(cand, Math.min(128, candSegs)));
+    const candSegs = Math.max(8, Math.ceil((256 * Math.max(1, sp.points.length)) / fitPts.length));
+    const dev = curveDeviation(truth, splineSamples(cand, Math.min(256, candSegs)));
     if (dev < bestDev) {
       bestDev = dev;
       best = cand;

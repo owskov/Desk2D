@@ -1081,6 +1081,14 @@ export function updateAssociativeArray(
     return null;
   };
 
+  if (oldMeta.kind === 'path' && !oldMeta.pathMode) {
+    // Older path arrays did not record whether they were made by count (Divide) or spacing (Measure).
+    return {
+      doc,
+      itemCount: members.length,
+      error: 'This path array was made by an older version that did not record its spacing, so it cannot be rebuilt without moving items. Nothing was changed — explode it and create a new path array.',
+    };
+  }
   if (oldMeta.kind === 'path' && !remaining.some((e) => e.id === oldMeta.pathEntityId)) {
     return { doc, itemCount: members.length, error: 'The path curve of this array was erased, so it cannot be rebuilt. Undo the erase, or explode the array and create a new one.' };
   }
@@ -1100,6 +1108,14 @@ export function updateAssociativeArray(
     };
   }
   const sources = members.slice(0, nSrc).map(strip);
+  // Stored layout must still be complete: an erased source or copy would otherwise shift or silently restore items.
+  if (oldMeta.sourceCount && members.length !== nSrc + (generate(sources, oldMeta)?.length ?? -1)) {
+    return {
+      doc,
+      itemCount: members.length,
+      error: 'Some objects of this array were erased, so it cannot be rebuilt safely. Nothing was changed — undo the erase, or explode it and create a new array.',
+    };
+  }
   const copies = generate(sources, meta);
   if (!copies) return { doc, itemCount: members.length, error: 'This array cannot be rebuilt. Nothing was changed.' };
   const created: CadEntity[] = [...sources, ...copies].map((e) => ({ ...e, arrayMeta: meta }));
