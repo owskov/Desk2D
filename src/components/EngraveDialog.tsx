@@ -88,12 +88,17 @@ const FIT_LABEL: Record<EngravePlan['status'], string> = {
   'no-contour': 'No contour',
   empty: 'No text',
   unsupported: 'Bad chars',
+  'unsupported-units': 'Unsupported units',
   'layer-conflict': 'Layer clash',
   'template-error': 'Template error',
 };
 
 /** Rows that cannot be placed until the text / template / layer is fixed (moving them would not help). */
-const BLOCKED_STATUSES: ReadonlySet<EngravePlan['status']> = new Set(['empty', 'layer-conflict', 'unsupported', 'template-error']);
+const BLOCKED_STATUSES: ReadonlySet<EngravePlan['status']> = new Set(['empty', 'layer-conflict', 'unsupported', 'unsupported-units', 'template-error']);
+
+function placementBlocked(plan: EngravePlan): boolean {
+  return BLOCKED_STATUSES.has(plan.status) || plan.outerFrame === true || plan.onlyFrames === true;
+}
 
 /** Internal per-file field (not searchable, see BatchItem.fields) holding a manual placement. */
 const MANUAL_KEY = '_manual';
@@ -277,7 +282,7 @@ const EngravePreview: React.FC<{
   const pen = aciToHex(profile.aci);
   const dx = drag?.moved ? drag.cur.x - drag.start.x : 0;
   const dy = drag?.moved ? drag.cur.y - drag.start.y : 0;
-  const interactive = side === 'after' && !BLOCKED_STATUSES.has(plan.status);
+  const interactive = side === 'after' && !placementBlocked(plan);
   const boxPts = plan.box.map((p) => `${(p.x + dx).toFixed(3)},${(p.y + dy).toFixed(3)}`).join(' ');
   return (
     <svg
@@ -320,8 +325,8 @@ const EngravePreview: React.FC<{
         {side === 'before' && plan.conflictIds.length > 0 && (
           <path d={docShape(shownDoc, [], plan.conflictIds).d} fill="none" stroke="#ef4444" strokeWidth={2} vectorEffect="non-scaling-stroke" data-testid="eng-preview-conflict" />
         )}
-        {side === 'before' && plan.outerFrame && plan.frameIds && (
-          <path d={docShape(shownDoc, [], plan.frameIds).d} fill="none" stroke="var(--amber)" strokeWidth={2} vectorEffect="non-scaling-stroke" data-testid="eng-preview-frame" />
+        {side === 'before' && plan.framePolygon && (
+          <path d={`${strokesPath([plan.framePolygon])}Z`} fill="none" stroke="var(--amber)" strokeWidth={2} vectorEffect="non-scaling-stroke" data-testid="eng-preview-frame" />
         )}
         {side === 'after' && plan.strokes.length > 0 && (
           <>
@@ -389,9 +394,9 @@ export function EngraveDialog(props: EngraveDialogProps): React.ReactElement {
   const [confirmedLossyIds, setConfirmedLossyIds] = useState<ReadonlySet<string>>(() => new Set());
   const [lastFocusedTemplate, setLastFocusedTemplate] = useState<'template' | 'subTemplate'>('template');
 
-  const setProfile = (patch: Partial<EngraveProfile>) => {
+  const setProfile = (patch: Partial<EngraveProfile> | ((profile: EngraveProfile) => Partial<EngraveProfile>)) => {
     setProfileState((prev) => {
-      const next = sanitizeEngraveProfile({ ...prev, ...patch });
+      const next = sanitizeEngraveProfile({ ...prev, ...(typeof patch === 'function' ? patch(prev) : patch) });
       saveJson(PROFILE_KEY, next);
       return next;
     });
@@ -426,6 +431,8 @@ export function EngraveDialog(props: EngraveDialogProps): React.ReactElement {
           return 'no text';
         case 'unsupported':
           return 'characters the font cannot draw — edit the text';
+        case 'unsupported-units':
+          return 'unsupported source units — open a corrected file with verified drawing units';
         case 'template-error':
           return 'template error — fix the template or type the text';
         case 'layer-conflict':
@@ -653,7 +660,7 @@ export function EngraveDialog(props: EngraveDialogProps): React.ReactElement {
             <option value="polylines">Exploded lines (no TEXT, exact margins)</option>
           </select>
         </label>
-        <label title="Replaces text and strokes created by Engrave Name in this part. Unmarked strokes are kept.">
+        <label title="Replaces existing text on this layer inside the part and strokes created there by Engrave Name. Unmarked strokes are kept.">
           <input type="checkbox" data-testid="eng-replace" checked={profile.replaceExisting} onChange={(e) => setProfile({ replaceExisting: e.target.checked })} /> Replace old engraving
         </label>
         <label title="Comma-separated reference layers to exclude from part detection in every file. Their geometry stays in the drawing.">
@@ -750,7 +757,7 @@ export function EngraveDialog(props: EngraveDialogProps): React.ReactElement {
         </label>
       </div>
       <div className="eng-row eng-tokens" role="group" aria-label="Insert template token">
-        {ENGRAVE_TEMPLATE_TOKENS.map((t) => (
+        {ENGRAVE_TEMPLATE_TOKENS.filter((t) => t.token !== '{base|upper}' || engraveFontHasLowercase(profile.font)).map((t) => (
           <button key={t.token} type="button" className="bfs-chip" title={t.help} data-testid={`eng-token-${t.token.replace(/[^a-z0-9]+/gi, '')}`} onClick={() => insertToken(t.token)}>
             {t.token}
           </button>
@@ -787,6 +794,12 @@ export function EngraveDialog(props: EngraveDialogProps): React.ReactElement {
     outputKey: JSON.stringify([...confirmedLossyIds]),
     // The open drawing is changed in place (Apply to Drawing / Place on Canvas), never written by batch Save.
     saveCustomSources: false,
+    onRemoveItems: (ids) => {
+      for (const id of ids) {
+        docCache.delete(id);
+        seqRef.current.delete(id);
+      }
+    },
     process: async (item) => {
       let seq = seqRef.current.get(item.id);
       if (seq === undefined) {
@@ -795,13 +808,16 @@ export function EngraveDialog(props: EngraveDialogProps): React.ReactElement {
         seqRef.current.set(item.id, seq);
       }
       let doc: CadDocument | null = docFor(item);
-      const loadWarnings: string[] = [];
       if (!doc && item.source.kind === 'file') {
         const parsed = await parseExternalCadFileForNesting(item.source.file as File, props.doc.settings.units);
         if (!parsed.ok) return { error: `Could not read ${item.fileName}: ${parsed.error}` };
-        if (parsed.unitAssumed) loadWarnings.push(`The file does not declare units — assumed ${parsed.doc.settings.units}.`);
-        docCache.set(item.id, { doc: parsed.doc, warnings: [...parsed.warnings, ...loadWarnings] });
         doc = parsed.doc;
+        // The planner reports the actual units in use. The loader can also report its earlier inference.
+        const warnings = doc.settings.importUnitsNote
+          ? parsed.warnings.filter((warning) => !/^units not declared by \$INSUNITS/i.test(warning))
+          : parsed.warnings;
+        if (parsed.unitAssumed && !doc.settings.importUnitsNote) warnings.push(`The file does not declare units — assumed ${doc.settings.units}.`);
+        docCache.set(item.id, { doc, warnings });
       }
       if (!doc) return { error: `Could not read ${item.fileName}.` };
       const cached = docCache.get(item.id);
@@ -869,6 +885,7 @@ export function EngraveDialog(props: EngraveDialogProps): React.ReactElement {
       const lossy = isDrawing ? null : lossyWarning(docCache.get(item.id)?.warnings ?? []);
       const doc = docFor(item);
       const existing = doc ? doc.entities.filter((e) => e.layer.toUpperCase() === profile.layer.toUpperCase()).length : 0;
+      const blockPlacement = placementBlocked(p);
       return (
         <div className="eng-details" data-testid="eng-details" key={item.id}>
           <div className="bfs-dim">
@@ -876,12 +893,6 @@ export function EngraveDialog(props: EngraveDialogProps): React.ReactElement {
             {p.clearance === Infinity ? '—' : p.clearance < 0 ? 'overlaps an edge/hole' : `${(p.clearance * toMm).toFixed(1)} mm`} · layer <b>{profile.layer}</b> pen <b>{profile.aci}</b>
             {p.holeCount > 0 ? ` · ${p.holeCount} hole(s) avoided` : ''}
           </div>
-          {profile.output === 'text' && p.fits && (
-            <div className="bfs-dim" data-testid="eng-shx-note">
-              Fit measured with Desk2D’s single-line {profile.font.toUpperCase()} — the file stores TEXT with an SHX font reference. A CAM program that
-              draws it with another font can come out wider; choose Output “Exploded lines” for exact geometry.
-            </div>
-          )}
           {(p.status === 'layer-conflict' || p.marksConfirmed) && p.conflictIds.length > 0 && (
             <div className={p.marksConfirmed ? 'bfs-dim' : 'bfs-err-text'} data-testid="eng-marks">
               {p.marksConfirmed
@@ -950,8 +961,7 @@ export function EngraveDialog(props: EngraveDialogProps): React.ReactElement {
                     data-testid="eng-frame-ok-all"
                     title="Adds the layer to “Frame layers” in the settings: its closed shapes are reference frames in every file"
                     onClick={() => {
-                      const cur = profile.frameLayers.split(',').map((s) => s.trim()).filter(Boolean);
-                      setProfile({ frameLayers: [...cur, p.frameLayer!].join(', ') });
+                      setProfile((current) => ({ frameLayers: [current.frameLayers, p.frameLayer].filter(Boolean).join(', ') }));
                       props.onLog?.(`ENGRAVETEXT: Layer ${p.frameLayer} treated as reference frames in all files (Settings → Frame layers).`);
                     }}
                   >
@@ -1019,12 +1029,12 @@ export function EngraveDialog(props: EngraveDialogProps): React.ReactElement {
             </div>
           )}
           <div className="eng-detail-actions">
-            <span className="bfs-dim">Drag the text in “After”, or type the exact centre:</span>
+            {!blockPlacement && <span className="bfs-dim">Drag the text in “After” or enter its centre.</span>}
             <button
               type="button"
               className="mini-btn"
               data-testid="eng-rotate"
-              disabled={BLOCKED_STATUSES.has(p.status)}
+              disabled={blockPlacement}
               onClick={() => {
                 let r2 = p.rotationDeg + 90;
                 while (r2 > 180) r2 -= 360;
@@ -1033,7 +1043,7 @@ export function EngraveDialog(props: EngraveDialogProps): React.ReactElement {
             >
               Rotate 90°
             </button>
-            <button type="button" className="mini-btn" data-testid="eng-auto" disabled={!manual} onClick={() => api.setFields({ [MANUAL_KEY]: undefined })}>
+            <button type="button" className="mini-btn" data-testid="eng-auto" disabled={!manual || blockPlacement} onClick={() => api.setFields({ [MANUAL_KEY]: undefined })}>
               Auto place
             </button>
             {/* Exact spot for any file (e.g. measured from a corner or hole): text centre in drawing units. */}
@@ -1044,7 +1054,7 @@ export function EngraveDialog(props: EngraveDialogProps): React.ReactElement {
                 data-testid="eng-x"
                 aria-label="Text centre X"
                 inputMode="decimal"
-                disabled={BLOCKED_STATUSES.has(p.status)}
+                disabled={blockPlacement}
                 value={Number(p.center.x.toFixed(3))}
                 onCommit={(v) => {
                   if (!v.trim()) return; // a cleared field keeps the position (never jumps to 0)
@@ -1058,7 +1068,7 @@ export function EngraveDialog(props: EngraveDialogProps): React.ReactElement {
                 data-testid="eng-y"
                 aria-label="Text centre Y"
                 inputMode="decimal"
-                disabled={BLOCKED_STATUSES.has(p.status)}
+                disabled={blockPlacement}
                 value={Number(p.center.y.toFixed(3))}
                 onCommit={(v) => {
                   if (!v.trim()) return;
@@ -1074,13 +1084,8 @@ export function EngraveDialog(props: EngraveDialogProps): React.ReactElement {
                 data-testid="eng-place-canvas"
                 disabled={
                   props.drawingActive === false ||
-                  p.outerFrame ||
-                  p.onlyFrames ||
-                  p.status === 'empty' ||
-                  p.status === 'layer-conflict' ||
-                  (!profile.replaceExisting && liveOwnIds().length > 0) ||
-                  p.status === 'unsupported' ||
-                  p.status === 'template-error'
+                  blockPlacement ||
+                  (!profile.replaceExisting && liveOwnIds().length > 0)
                 }
                 title="Hide the studio and click the position on the drawing (ghost preview + object snaps, R = rotate, Esc = cancel). With other files in the list the studio comes back afterwards."
                 onClick={() => {
@@ -1107,6 +1112,12 @@ export function EngraveDialog(props: EngraveDialogProps): React.ReactElement {
               </button>
             )}
           </div>
+          {profile.output === 'text' && p.fits && (
+            <div className="bfs-dim" data-testid="eng-shx-note">
+              Fit measured with Desk2D’s single-line {profile.font.toUpperCase()} — the file stores TEXT with an SHX font reference. A CAM program that
+              draws it with another font can come out wider; choose Output “Exploded lines” for exact geometry.
+            </div>
+          )}
         </div>
       );
     },

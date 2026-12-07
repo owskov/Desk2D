@@ -25,6 +25,8 @@ export interface Layer {
   color: string; // hex e.g. '#ffffff'
   /** Explicit AutoCAD Color Index, when set by the source file or by an operation. */
   colorAci?: number;
+  /** Source true colour paired with the explicit ACI. A colour edit invalidates the pair. */
+  sourceTrueColor?: string;
   linetype: Exclude<LinetypeName, 'BYLAYER'>;
   lineweight: number; // in mm e.g. 0.25
   visible: boolean;

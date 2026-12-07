@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { aciToHex, createBlankDocument, type CadDocument, type CadEntity, type TextEntity } from '@core/index';
+import { aciToHex, createBlankDocument, layerColorAci, type CadDocument, type CadEntity, type TextEntity } from '@core/index';
 import { parseDxf, writeDxf } from '@dxf/index';
 import { parseDxfWithStats } from '../dxf/parser';
 import {
@@ -965,6 +965,46 @@ describe('engrave apply + DXF output', () => {
     expect(manual.fits).toBe(false);
   });
 
+  it('removes only the sheet contour from part detection when the entire drawing is one block', () => {
+    const shape: Array<[number, number]> = [[100, 100], [260, 100], [260, 190], [100, 190]];
+    const holes = [{ x: 125, y: 145, r: 6 }, { x: 235, y: 145, r: 6 }];
+    const doc = plateDoc(shape, holes);
+    const sheet: CadEntity = { ...base, id: 'sheet', type: 'polyline', closed: true,
+      vertices: rect(420, 297).map(([x, y]) => ({ x, y })) };
+    doc.blocks.SHEET = { name: 'SHEET', basePoint: { x: 0, y: 0 }, entities: [sheet, ...doc.entities] };
+    doc.entities = [{ ...base, id: 'sheet-insert', type: 'insert', blockName: 'SHEET', position: { x: 0, y: 0 }, scaleX: 1, scaleY: 1, rotation: 0 }];
+    const input = { fileName: 'PART-009.dxf', index: 1, entityIds: ['sheet-insert'] };
+    const pending = planEngraving(doc, input, P());
+    expect(pending.outerFrame).toBe(true);
+    expect(pending.framePolygon).toContainEqual({ x: 420, y: 297 });
+    const part = planEngraving(doc, { ...input, frameOk: { layer: 'CUT', ids: pending.frameIds! } }, P());
+    expect(part.holeCount).toBe(2);
+    assertStrokesInside(part, shape, holes, 2);
+    const saved = parseDxf(writeDxf(applyEngravePlan(doc, part, P()).doc));
+    expect(saved.entities.filter((e) => e.type === 'insert')).toHaveLength(1);
+    expect(saved.blocks.SHEET.entities.map((e) => e.type)).toEqual(['polyline', 'polyline', 'circle', 'circle']);
+  });
+
+  it('keeps the second cut-out blocked when confirming the first contour in the same insert', () => {
+    const doc = plateDoc(rect(200, 100), [{ x: 50, y: 50, r: 1.5 }, { x: 150, y: 50, r: 1.5 }]);
+    doc.layers.push({ ...doc.layers.at(-1)!, name: 'REF', visible: false });
+    const blockRectangle = (id: string, offset: number): CadEntity => ({ ...base, layer: '0', id, type: 'polyline', closed: true,
+      vertices: rect(90, 90).map(([x, y]) => ({ x: x + offset, y: y + 5 })) });
+    doc.blocks.REFS = { name: 'REFS', basePoint: { x: 0, y: 0 }, entities: [blockRectangle('a', 5), blockRectangle('b', 105)] };
+    doc.entities.push({ ...base, layer: 'REF', id: 'ref', type: 'insert', blockName: 'REFS', position: { x: 0, y: 0 }, scaleX: 1, scaleY: 1, rotation: 0 });
+    const inputAt = (x: number) => ({ fileName: 'AB.dxf', index: 1, manual: { center: { x, y: 70 }, rotationDeg: 0 } });
+    const left = planEngraving(doc, inputAt(30), P());
+    expect(left.fits).toBe(false);
+    expect(left.frameLayer).toBe('REF');
+    const frameOk = { layer: 'REF', ids: left.frameIds! };
+    expect(planEngraving(doc, { ...inputAt(30), frameOk }, P()).fits).toBe(true);
+    const right = planEngraving(doc, { ...inputAt(130), frameOk }, P());
+    expect(right.fits).toBe(false);
+    expect(right.frameLayer).toBe('REF');
+    expect(right.frameIds).not.toEqual(left.frameIds);
+    expect(applyEngravePlan(doc, right, P()).doc).toBe(doc);
+  });
+
   it('treats a big hidden cut-out that a hole crosses as a cut-out, and a frame confirmation covers only that shape', () => {
     const doc = plateDoc(rect(100, 100), [{ x: 4, y: 50, r: 2 }]);
     doc.layers.push({ name: 'CUT_INNER', color: '#ffffff', linetype: 'CONTINUOUS', lineweight: 0.25, visible: false, frozen: false, locked: false, printable: true });
@@ -1003,6 +1043,37 @@ describe('engrave apply + DXF output', () => {
     }
   });
 
+  it('preserves the source indexed pen alongside an independent true colour on a layer', () => {
+    const doc = plateDoc(rect(120, 60));
+    doc.layers.push({ ...doc.layers.at(-1)!, name: 'ENGRAVE', color: aciToHex(1), colorAci: 1 });
+    const dxf = writeDxf(doc).replace(/(\n\s*420\r?\n)16726832(?=\r?\n)/, (_record, group) => `${group}16711680`);
+    const parsed = parseDxf(dxf);
+    const layer = parsed.layers.find((l) => l.name === 'ENGRAVE')!;
+    expect(layer).toMatchObject({ color: '#ff0000', colorAci: 1 });
+    expect(layerColorAci({ ...layer, color: '#ffffff' })).toBe(7);
+    const plan = planEngraving(parsed, { fileName: 'AB.dxf', index: 1 }, P());
+    expect(plan.warnings.join(' ')).toMatch(/colour 1.*pen 5/);
+    const saved = parseDxf(writeDxf(applyEngravePlan(parsed, plan, P()).doc));
+    expect(saved.layers.find((l) => l.name === 'ENGRAVE')).toMatchObject({ color: '#ff0000', colorAci: 1 });
+    expect(saved.entities.find((e) => e.layer === 'ENGRAVE')).toMatchObject({ type: 'text', colorAci: 5 });
+  });
+
+  it('blocks unsupported declared units and reports inferred units in the open-drawing plan', () => {
+    const doc = plateDoc(rect(120, 60));
+    const dxf = writeDxf(doc);
+    const insunits = /(\$INSUNITS\r?\n\s*70\r?\n)4(?=\r?\n)/;
+    const unsupported = parseDxf(dxf.replace(insunits, (_header, code) => `${code}13`));
+    expect(unsupported.settings.unsupportedSourceUnitsCode).toBe(13);
+    const input = { fileName: 'AB.dxf', index: 1, manual: { center: { x: 50, y: 30 }, rotationDeg: 0 } };
+    const plan = planEngraving(unsupported, input, P());
+    expect(plan.status).toBe('unsupported-units');
+    expect(plan.fits).toBe(false);
+    expect(plan.warnings.join(' ')).toMatch(/micromet.*verified drawing units/i);
+    expect(applyEngravePlan(unsupported, plan, P()).doc).toBe(unsupported);
+    const inferred = parseDxf(dxf.replace(insunits, (_header, code) => `${code}0`));
+    expect(planEngraving(inferred, input, P()).warnings.join(' ')).toMatch(/units not declared/i);
+  });
+
   it('checks closed shapes in nested blocks on their effective (inherited) layer', () => {
     const doc = plateDoc(rect(120, 60));
     doc.blocks = {
@@ -1016,6 +1087,18 @@ describe('engrave apply + DXF output', () => {
     };
     doc.entities.push({ ...base, id: 'ins', type: 'insert', blockName: 'OUTER', position: { x: 30, y: 30 }, scaleX: 1, scaleY: 1, rotation: 0 } as CadEntity);
     expect(planEngraving(doc, { fileName: 'A.dxf', index: 1 }, P()).status).toBe('layer-conflict');
+    let childBlock = 'INNER';
+    for (let depth = 1; depth <= 10; depth++) {
+      const name = `NEST_${depth}`;
+      doc.blocks[name] = { name, basePoint: { x: 0, y: 0 }, entities: [
+        { ...base, layer: '0', id: `nest-${depth}`, type: 'insert', blockName: childBlock, position: { x: 0, y: 0 }, scaleX: 1, scaleY: 1, rotation: 0 },
+      ] };
+      childBlock = name;
+    }
+    const outer = doc.blocks.OUTER.entities[0];
+    if (outer.type !== 'insert') throw new Error('Test fixture must have a nested insert');
+    doc.blocks = { ...doc.blocks, OUTER: { ...doc.blocks.OUTER, entities: [{ ...outer, blockName: childBlock }] } };
+    expect(planEngraving({ ...doc }, { fileName: 'A.dxf', index: 1 }, P()).status).toBe('layer-conflict');
   });
 
   it('keeps a hidden cut-out that encloses a visible pilot hole a cut-out (never Fits on scrap)', () => {
@@ -1047,7 +1130,7 @@ describe('engrave apply + DXF output', () => {
     const ok = planEngraving(doc, { fileName: 'AB.dxf', index: 1, frameOk: { layer: 'cut_inner', ids: plan.frameIds ?? [] } }, P());
     expect(ok.fits).toBe(true);
     expect(ok.frameLayer).toBeUndefined();
-    expect(ok.warnings.join(' ')).toMatch(/reference frame/);
+    expect(ok.warnings.join(' ')).toMatch(/reference frame/i);
     // Batch-wide: the profile's frame layers confirm it for every file.
     const all = planEngraving(doc, { fileName: 'AB.dxf', index: 1 }, P({ frameLayers: 'REF, cut_inner' }));
     expect(all.fits).toBe(true);

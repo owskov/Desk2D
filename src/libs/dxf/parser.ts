@@ -3013,6 +3013,7 @@ export function parseDxfWithStats(
                 name,
                 color: layerHex,
                 ...(absAci >= 1 && absAci <= 255 ? { colorAci: absAci } : {}),
+                ...(trueColor !== undefined ? { sourceTrueColor: layerHex } : {}),
                 linetype: lt,
                 lineweight: lw,
                 visible: aci >= 0,

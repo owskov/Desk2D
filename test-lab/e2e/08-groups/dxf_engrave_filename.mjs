@@ -316,15 +316,22 @@ export default {
         assert(Math.abs(ents[0].rotation - Math.PI / 2) < 1e-6, 'R must rotate the text 90°');
         assert(ents[0].position.x > 15 && ents[0].position.x < 45, `placed x ${ents[0].position.x}`);
         assert((await page.evaluate(() => window.__DESK2D_TEST__.getStateSummary().activeCommand)) === null, 'Command ends after placing');
-        // Esc cancels without orphans and brings the studio back with the row's edits (only the open drawing listed).
+        // A camera update during placement must not be mistaken for a commit when Esc ends the command.
         await openStudio();
         await waitIdle();
         const drawText = page.locator(`${studio} [data-testid="bfs-row"]`).first().locator('[data-testid="bfs-edit-text"]');
         await drawText.fill('EDITED 1');
         await drawText.press('Enter');
+        const drawSubLine = page.locator(`${studio} [data-testid="bfs-row"]`).first().locator('[data-testid="bfs-edit-sub"]');
+        await drawSubLine.fill('LOT 2');
+        await drawSubLine.press('Enter');
         await waitIdle();
         await page.locator('[data-testid="eng-place-canvas"]').click();
         await page.waitForFunction(() => window.__DESK2D_TEST__.getStateSummary().activeCommand?.name === 'ENGRAVEPLACE', null, { timeout: 3000 });
+        const zoom = (await getActiveDoc(page)).camera.zoom;
+        await page.mouse.move(target.x, target.y);
+        await page.mouse.wheel(0, -180);
+        await page.waitForFunction((previousZoom) => JSON.parse(window.__DESK2D_TEST__.serializeActiveProject()).document.camera.zoom !== previousZoom, zoom, { timeout: 3000 });
         await page.keyboard.press('Escape');
         await waitRaf(page);
         assert((await page.evaluate(() => window.__DESK2D_TEST__.getStateSummary().activeCommand)) === null, 'Esc must end ENGRAVEPLACE');
@@ -332,6 +339,7 @@ export default {
         await page.waitForSelector(studio, { state: 'visible', timeout: 3000 });
         const kept = await page.locator(`${studio} [data-testid="bfs-row"]`).first().locator('[data-testid="bfs-edit-text"]').inputValue();
         assert(kept === 'EDITED 1', `Esc must bring the studio back with the row edit, got "${kept}"`);
+        assert((await drawSubLine.inputValue()) === 'LOT 2', 'Esc after zoom must keep the free-text sub line');
         await page.locator(`${studio} [data-testid="bfs-row"]`).first().locator('[data-testid="bfs-reset-text"]').click();
         await page.locator('[data-testid="bfs-list"]').focus();
         await page.keyboard.press('Escape');
@@ -340,7 +348,7 @@ export default {
         await page.keyboard.press('Control+z');
         await waitRaf(page);
         assert((await engraveEnts()).length === 0, 'Undo removes the canvas-placed text');
-        return 'OSNAP corner click refused (red ghost) with guidance, R rotated 90°, green click committed inside the part; Esc left no orphans and brought the studio back with the row edit; Undo clean';
+        return 'OSNAP corner refused with guidance, R rotated 90°, green click committed in the part, zoom then Esc restored both edited lines, Undo clean';
       });
 
       await recordStep('Engrave Name', 'Select part + Ribbon > Engrave Name', 'Noun-First (selected part only)', async () => {
@@ -369,6 +377,28 @@ export default {
         await page.keyboard.press('Control+z');
         await waitRaf(page);
         return 'with a selection the text went into the selected plate (x 400–480), not the larger plate';
+      });
+
+      await recordStep('Engrave Name', 'Open DXF > Engrave Name', 'Unsupported source units block placement in the open drawing', async () => {
+        await page.locator('[data-testid="file-open-input"]').setInputFiles({
+          name: 'UNSUPPORTED-MICROMETERS.dxf',
+          mimeType: 'application/dxf',
+          buffer: Buffer.from(plateDxf(120, 60).replace('$INSUNITS\n70\n4\n', '$INSUNITS\n70\n13\n')),
+        });
+        await page.waitForFunction(() => JSON.parse(window.__DESK2D_TEST__.serializeActiveProject()).document.settings.unsupportedSourceUnitsCode === 13, null, { timeout: 10000 });
+        await openStudio();
+        await waitIdle();
+        const fit = await page.locator('[data-testid="eng-fit"]').first().getAttribute('data-fit');
+        assert(fit === 'unsupported-units', `open micrometre DXF must be blocked, got ${fit}`);
+        assert(/micromet.*verified drawing units/i.test(await page.locator('[data-testid="bfs-warnings"]').innerText()), 'expected guidance for opening a corrected file');
+        assert(await page.locator('[data-testid="bfs-apply-drawing"]').isDisabled(), 'Apply must stay disabled');
+        assert(await page.locator('[data-testid="eng-place-canvas"]').isDisabled(), 'Canvas placement must stay disabled');
+        assert(await page.locator('[data-testid="bfs-add-files"]').isEnabled(), 'Add Files remains available');
+        await capture('unsupported-source-units');
+        await page.locator('[data-testid="bfs-list"]').focus();
+        await page.keyboard.press('Escape');
+        await page.waitForSelector(studio, { state: 'detached', timeout: 3000 });
+        return 'micrometres shown as unsupported, no engraving preview or placement, add files remains available';
       });
 
       await recordStep('Engrave Name', 'Blank drawing > Engrave Name', 'Actionable error (no contour)', async () => {

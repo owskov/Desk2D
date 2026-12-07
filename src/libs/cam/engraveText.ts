@@ -16,7 +16,9 @@ import {
   aciToHex,
   createId,
   entityToPrimitives,
+  explodeEntity,
   isEntityVisible,
+  MAX_BLOCK_RECURSION_DEPTH,
   PAPER_SIZES_MM,
   layerColorAci,
   type CadDocument,
@@ -511,6 +513,8 @@ export type EngraveStatus =
   | 'empty'
   /** The text has characters the stroke font cannot draw — blocked until the text is fixed. */
   | 'unsupported'
+  /** Source units are unsupported, so physical height and margin cannot be calculated. */
+  | 'unsupported-units'
   /** The engraving layer already holds the part's cut contour — blocked until another layer is chosen. */
   | 'layer-conflict'
   /** The template has a syntax error (unknown token, bad regex …) — blocked so no file gets half a text. */
@@ -596,6 +600,8 @@ export interface EngravePlan {
   frameLayer?: string;
   /** The objects of that shape (what a row confirmation is bound to). */
   frameIds?: string[];
+  /** Closed candidate contour in drawing coordinates. */
+  framePolygon?: Point2D[];
   /** This frame candidate is the selected outer contour, rather than a ring inside it. */
   outerFrame?: boolean;
   /** Excluding reference frames left no closed contour to engrave. */
@@ -613,8 +619,8 @@ interface Region {
   bbox: { minX: number; minY: number; maxX: number; maxY: number };
   partCount: number;
   longEdgeDeg: number | null;
-  confirmedFrameLayers: string[];
-  possibleOuterFrame?: EngraveMarksConfirmation;
+  excludedFrames: boolean;
+  possibleOuterFrame?: { layer: string; ids: string[]; ring: Point2D[] };
   /** Old engraving inside the chosen part (removed on apply in replace mode). */
   removeIds: string[];
   /** The part's cut contour is on the engraving layer. */
@@ -644,6 +650,28 @@ type ExtractedPart = ReturnType<typeof extractNestableParts>['parts'][number];
 // ghost re-plans on every mouse move; without this a full nested sheet would be re-extracted each time.
 const partsCache = new WeakMap<CadDocument, Map<string, ExtractedPart[]>>();
 const segsCache = new WeakMap<CadEntity, { doc: CadDocument; byTol: Map<number, Seg[]> }>();
+const contourDocCache = new WeakMap<CadDocument, { doc: CadDocument; insertIds: Map<string, string> }>();
+
+/** Contour extraction needs a different id per resolved block piece. The source drawing keeps its inserts. */
+function contourDocument(doc: CadDocument): { doc: CadDocument; insertIds: Map<string, string> } {
+  const cached = contourDocCache.get(doc);
+  if (cached) return cached;
+  const ids = new Set(doc.entities.map((entity) => entity.id));
+  const insertIds = new Map<string, string>();
+  const entities = doc.entities.flatMap((entity) => {
+    if (entity.type !== 'insert') return [entity];
+    return (explodeEntity(entity, doc) ?? []).map((piece, index) => {
+      let id = `${entity.id}:engrave-piece:${index}`;
+      while (ids.has(id)) id += ':';
+      ids.add(id);
+      insertIds.set(id, entity.id);
+      return { ...piece, id };
+    });
+  });
+  const result = { doc: insertIds.size > 0 ? { ...doc, entities } : doc, insertIds };
+  contourDocCache.set(doc, result);
+  return result;
+}
 
 /**
  * Closed parts built from `ids`. `cutOnly` skips the nesting's non-cutting layer names (TEXT, NOTES, …) — right for
@@ -895,28 +923,37 @@ function buildRegion(
   atPoint?: Point2D,
   opts: { marksOk?: EngraveMarksConfirmation; frameOk?: EngraveFrameConfirmation; ownIds?: ReadonlySet<string> } = {},
 ): Region {
-  const only = entityIds && entityIds.length > 0 ? new Set(entityIds) : null;
+  const selected = entityIds && entityIds.length > 0 ? new Set(entityIds) : null;
+  const { doc: contourDoc, insertIds } = contourDocument(doc);
+  const only = selected && new Set(contourDoc.entities.filter((e) => selected.has(insertIds.get(e.id) ?? e.id)).map((e) => e.id));
   const frameLayers = new Set(profile.frameLayers.split(',').map((s) => s.trim().toUpperCase()).filter(Boolean));
-  const byId = new Map(doc.entities.map((e) => [e.id, e]));
+  const byId = new Map(contourDoc.entities.map((e) => [e.id, e]));
+  const inserts = new Map(doc.entities.filter((e) => e.type === 'insert').map((e) => [e.id, e]));
+  const parentOf = (e: CadEntity) => inserts.get(insertIds.get(e.id) ?? '');
   const rowFrame = opts.frameOk;
   const rowFrameIds = new Set(rowFrame && !rowFrame.keepOuter &&
     rowFrame.ids.every((id) => byId.has(id)) &&
     rowFrame.ids.some((id) => byId.get(id)?.layer.toUpperCase() === rowFrame.layer.toUpperCase()) ? rowFrame.ids : []);
   const isFrame = (e: CadEntity) => frameLayers.has(e.layer.toUpperCase()) || rowFrameIds.has(e.id);
-  const confirmedFrameLayers = [...new Set(doc.entities.filter(isFrame).map((e) => e.layer))];
+  const excludedFrames = contourDoc.entities.some(isFrame);
   // Hidden / frozen layers are neither cut nor obstacles; neither is this row's own just-added engraving.
   const own = opts.ownIds;
   const visible = doc.entities.filter((e) => isEntityVisible(e, doc) && !(own && own.has(e.id)));
   const engr = visible.filter((e) => isEngraveEntity(e, profile.layer));
-  const cutting = visible.filter((e) => !isEngraveEntity(e, profile.layer) && !isFrame(e));
+  const cutting = contourDoc.entities.filter((e) => {
+    if (own?.has(e.id) || isEngraveEntity(e, profile.layer) || isFrame(e) || !isEntityVisible(e, contourDoc)) return false;
+    const parent = parentOf(e);
+    return !parent || isEntityVisible(parent, doc);
+  });
 
-  let parts = safeParts(doc, cutting.map((e) => e.id));
+  const cuttingParts = safeParts(contourDoc, cutting.map((e) => e.id));
+  let parts = cuttingParts;
   let best: ExtractedPart | null = null;
   if (only) {
     // The selection picks the part; the part still brings its own holes along.
     best = largest(parts.filter((p) => p.sourceEntityIds.some((id) => only.has(id))));
     if (!best) {
-      parts = safeParts(doc, cutting.filter((e) => only.has(e.id)).map((e) => e.id));
+      parts = safeParts(contourDoc, cutting.filter((e) => only.has(e.id)).map((e) => e.id));
       best = largest(parts);
     }
   } else if (atPoint) {
@@ -925,11 +962,11 @@ function buildRegion(
     best = under.reduce<ExtractedPart | null>((acc, p) => (acc === null || p.grossArea < acc.grossArea ? p : acc), null) ?? largest(parts);
   } else best = largest(parts);
   const enclosing = atPoint ? largest(parts.filter((p) => pointInRing(atPoint.x, atPoint.y, p.outerPolygon))) : best;
-  let possibleOuterFrame: EngraveMarksConfirmation | undefined;
+  let possibleOuterFrame: Region['possibleOuterFrame'];
   if (enclosing && looksLikeSheetFrame(doc, enclosing)) {
     const holeIds = new Set(enclosing.holes.flatMap((h) => h.sourceEntityIds));
-    const outer = { layer: enclosing.layer, ids: enclosing.sourceEntityIds.filter((id) => !holeIds.has(id)) };
-    if (!outer.ids.some((id) => only?.has(id)) && !(rowFrame?.keepOuter && sameFrame(outer, rowFrame))) possibleOuterFrame = outer;
+    const outer = { layer: enclosing.layer, ids: enclosing.sourceEntityIds.filter((id) => !holeIds.has(id)), ring: enclosing.outerPolygon };
+    if (!outer.ids.some((id) => selected?.has(id)) && !(rowFrame?.keepOuter && sameFrame(outer, rowFrame))) possibleOuterFrame = outer;
   }
 
   // Untagged strokes can be cutting geometry even when they match an entire glyph beside existing text.
@@ -945,11 +982,14 @@ function buildRegion(
   // shapes on that layer.
   // Objects on layer 0 inside a block take the layer of the insert that places them (nested: the inner insert's
   // effective layer), so they are checked on that effective layer.
-  const blockHasEngraveCut = (name: string, depth: number, inherit: string): boolean => {
-    const def = doc.blocks?.[name];
-    if (!def || depth > 8) return false;
+  const blockHasEngraveCut = (name: string, depth: number, inherit: string, ancestors: Set<string>): boolean => {
+    if (depth > MAX_BLOCK_RECURSION_DEPTH || ancestors.has(name) || !Object.prototype.hasOwnProperty.call(doc.blocks, name)) return false;
+    const def = doc.blocks[name];
     const eff = (c: CadEntity) => (c.layer === '0' ? inherit : c.layer);
-    if (def.entities.some((c) => c.type === 'insert' && blockHasEngraveCut((c as { blockName: string }).blockName, depth + 1, eff(c)))) return true;
+    ancestors.add(name);
+    const nestedCut = def.entities.some((c) => c.type === 'insert' && blockHasEngraveCut(c.blockName, depth + 1, eff(c), ancestors));
+    ancestors.delete(name);
+    if (nestedCut) return true;
     const want = profile.layer.toUpperCase();
     const onLayer = def.entities.filter((c) => c.type !== 'insert' && c.type !== 'text' && c.type !== 'mtext' && eff(c).toUpperCase() === want);
     if (onLayer.length === 0) return false;
@@ -980,7 +1020,7 @@ function buildRegion(
   // A shape on the engraving layer may be confirmed as a mark only when it lies strictly inside a cut outline
   // (on another layer) — an outline, or a shape outside every part, stays a hard block.
   let confirmable = true;
-  const cutOuters = safeParts(doc, cutting.map((e) => e.id)).map((p) => p.outerPolygon);
+  const cutOuters = cuttingParts.map((p) => p.outerPolygon);
   const strictlyInsideCut = (ring: readonly Point2D[]): boolean =>
     cutOuters.some((o) => ring.every((q) => pointInRing(q.x, q.y, o)) && Math.abs(ringArea(o)) > Math.abs(ringArea(ring as Point2D[])) + 1e-9);
   const fmt = (v: number) => String(Number(v.toPrecision(3)));
@@ -988,7 +1028,7 @@ function buildRegion(
     if (e.type !== 'insert' || isEngraveEntity(e, profile.layer)) continue;
     // Any insert in the drawing (its bbox centre can lie outside a concave part, so no position filter).
     const bn = (e as { blockName: string }).blockName;
-    if (blockHasEngraveCut(bn, 0, e.layer)) {
+    if (blockHasEngraveCut(bn, 0, e.layer, new Set())) {
       conflictIds.add(e.id);
       kind(`closed shape inside block ${bn}`);
       // Block contents cannot be confirmed piecewise: explode the block or pick another layer.
@@ -1089,9 +1129,9 @@ function buildRegion(
       const tolB = 1e-6 * Math.max(1, Math.abs(x[2] - x[0]), Math.abs(x[3] - x[1]));
       return x.every((v, i) => Math.abs(v - y[i]) <= tolB);
     };
-    const others = doc.entities.filter((e) => !isEngraveEntity(e, profile.layer) && !isFrame(e) && e.visible !== false).map((e) => e.id);
+    const others = contourDoc.entities.filter((e) => !isEngraveEntity(e, profile.layer) && !isFrame(e) && (parentOf(e) ?? e).visible !== false).map((e) => e.id);
     const bestIds = new Set(best.sourceEntityIds);
-    for (const p of safeParts(doc, others, false)) {
+    for (const p of safeParts(contourDoc, others, false)) {
       // Each ring with its OWN source objects (the outline's, or one hole's).
       const holeIds = new Set(p.holes.flatMap((h) => h.sourceEntityIds));
       const rings = [
@@ -1191,7 +1231,7 @@ function buildRegion(
     bbox: { minX, minY, maxX, maxY },
     partCount: parts.length,
     longEdgeDeg,
-    confirmedFrameLayers,
+    excludedFrames,
     possibleOuterFrame,
     removeIds,
     layerConflict,
@@ -1469,8 +1509,8 @@ export function planEngraving(
     // Only with Replace off: with Replace on, the row's own earlier engraving is replaced like any old one.
     ownIds: !profile.replaceExisting && input.ownIds?.length ? new Set(input.ownIds) : undefined,
   });
-  if (region.confirmedFrameLayers.length > 0) {
-    warnings.push(`Geometry on ${region.confirmedFrameLayers.join(', ')} is kept as reference frame geometry and excluded from part detection.`);
+  if (region.excludedFrames) {
+    warnings.push('Reference frame layers and individually confirmed contours stay in the DXF and are excluded from part detection.');
   }
   const prefH = mmToDocUnits(doc, profile.textHeightMm);
   const minH = Math.min(prefH, mmToDocUnits(doc, profile.minTextHeightMm));
@@ -1502,17 +1542,22 @@ export function planEngraving(
     marksConfirmed: region.marksConfirmed,
   });
 
+  if (doc.settings.unsupportedSourceUnits) {
+    warnings.push(`${doc.settings.unsupportedSourceUnits} Open a corrected file with verified drawing units before engraving.`);
+    return blank('unsupported-units');
+  }
+  if (doc.settings.importUnitsNote) warnings.push(doc.settings.importUnitsNote);
   if (!text && !subText) {
     if (templateErrors.length) return blank('template-error');
     warnings.push('Nothing to engrave: the template gives an empty text. Type a text or change the template.');
     return blank('empty');
   }
   if (region.possibleOuterFrame) {
-    const { layer, ids } = region.possibleOuterFrame;
+    const { layer, ids, ring } = region.possibleOuterFrame;
     warnings.push(`The outer contour on layer "${layer}" is sheet-sized and contains other contours. Choose whether it is a drawing frame or the engraved part.`);
-    return { ...blank('no-fit'), frameLayer: layer, frameIds: [...ids], outerFrame: true };
+    return { ...blank('no-fit'), frameLayer: layer, frameIds: ids, framePolygon: ring, outerFrame: true };
   }
-  if (!region.outer && region.confirmedFrameLayers.length > 0) {
+  if (!region.outer && region.excludedFrames) {
     warnings.push('No closed part remains after excluding reference frames. Remove the frame setting if it includes the part or close its contour (JOIN / PEDIT).');
     return { ...blank('no-contour'), onlyFrames: true };
   }
@@ -1650,7 +1695,7 @@ export function planEngraving(
       warnings.push(
         `This spot is inside a closed shape on layer "${inFrame.layer}" that is treated as a cut-out. If it is only a reference frame, confirm “Only a frame — engrave inside” in the details.`,
       );
-      return { ...finish('no-fit', center.x, center.y, rotDeg, h, layout, clr), frameLayer: inFrame.layer, frameIds: inFrame.ids };
+      return { ...finish('no-fit', center.x, center.y, rotDeg, h, layout, clr), frameLayer: inFrame.layer, frameIds: inFrame.ids, framePolygon: inFrame.ring };
     }
     return finish(ok ? 'manual' : 'no-fit', center.x, center.y, rotDeg, h, layout, clr);
   }
@@ -1710,6 +1755,7 @@ export function planEngraving(
         ...finish('no-fit', inner.cand.x, inner.cand.y, inner.cand.rotDeg, inner.h, inner.layout, inner.cand.clearance),
         frameLayer: fl,
         frameIds: frame.ids,
+        framePolygon: frame.ring,
       };
     }
   }

@@ -841,20 +841,13 @@ export const App: React.FC = () => {
     notifyModalStateChanged(dialog !== null);
   }, [dialog]);
   /** Single-drawing placement: the studio is parked too (row edits kept) but only comes back when Esc cancels. */
-  const engraveParkRef = useRef<{ single: boolean; doc: unknown } | null>(null);
+  const engraveParkRef = useRef<{ single: boolean; pendingCommit: boolean } | null>(null);
   useEffect(() => {
-    if (!engraveParked || activeCommand?.name === ENGRAVE_PLACE_COMMAND) return;
-    // Placement finished or cancelled: show the parked studio again (unless another dialog took over). With only
-    // the open drawing, a committed placement closes it so the result is visible on the canvas.
-    const park = engraveParkRef.current;
+    if (!engraveParked || activeCommand?.name === ENGRAVE_PLACE_COMMAND || engraveParkRef.current?.pendingCommit) return;
+    // Cancelling leaves the studio and its row edits intact, even after camera changes.
     engraveParkRef.current = null;
     setEngraveParked(false);
-    if (park?.single && park.doc !== doc) {
-      setEngraveTabId(null);
-      return;
-    }
     if (dialog === null) setDialog('engrave');
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [engraveParked, activeCommand?.name, dialog]);
   const [blockCreateDraft, setBlockCreateDraft] = useState<BlockCreateDraft | null>(null);
   const [lastOpenedSourceFile, setLastOpenedSourceFile] = useState<CapturedSourceFile | null>(null);
@@ -3715,8 +3708,17 @@ export const App: React.FC = () => {
         const pendingLogs = res.logs;
         const pendingSelection = res.selection;
         const restoredPrevCmd = clearCommandPointModifier(activeCommandRef.current);
+        const engravePark = restoredPrevCmd?.name === ENGRAVE_PLACE_COMMAND && res.nextState === null
+          ? engraveParkRef.current : null;
+        if (engravePark) engravePark.pendingCommit = true;
         commitDocChange(res.docPatch, !!res.pushUndo, {
           onOutcome: (applied, rejected, finalDoc) => {
+            if (engravePark && engraveParkRef.current === engravePark) {
+              engraveParkRef.current = null;
+              setEngraveParked(false);
+              if (applied && !rejected && engravePark.single) setEngraveTabId(null);
+              else setDialog((current) => current ?? 'engrave');
+            }
             if (rejected) {
               clearCliHint();
               clearRibbonHighlight();
@@ -7249,7 +7251,7 @@ export const App: React.FC = () => {
             }
             // Park the studio (rows and edits are kept). With other files it comes back after placing; with only
             // the open drawing it comes back on Esc (a committed placement closes it to show the result).
-            engraveParkRef.current = { single: !keepStudio, doc };
+            engraveParkRef.current = { single: !keepStudio, pendingCommit: false };
             setEngraveParked(true);
             setDialog(null);
             setActiveCommand(createEngravePlaceState(payload));

@@ -298,6 +298,7 @@ export const FEATURE_REGISTRY: readonly FeatureGroupSpec[] = [
     commands: ['ENGRAVETEXT'],
     primaryCommands: ['ENGRAVETEXT'],
     ribbonTabs: ['output'],
+    flowDoc: 'test-lab/e2e/08-groups/dxf_engrave_filename.mjs',
   },
   {
     // Split out of `sheets_publish_packaging`: on-screen drafting aids, unrelated to paper sheets.
