@@ -4,6 +4,7 @@ import {
   preserveViewLayerFlags,
   resolveCommandName,
   routeAndProtectActiveTrace,
+  suggestCommands,
 } from '@core/index';
 import { hasCollapsedConstrainedEntity } from '@parametric/index';
 import {
@@ -319,6 +320,11 @@ function formatScriptLispFeed(raw: unknown): string | null {
   return null;
 }
 
+function unknownCommandMessage(token: string, lispNames: Iterable<string>): string {
+  const sugg = suggestCommands(token, lispNames);
+  return `Unknown command "${token}".${sugg.length ? ` Did you mean ${sugg.join(' or ')}?` : ''}`;
+}
+
 /**
  * Execute an AutoCAD `.scr` batch script against Free2dCad's command engine.
  */
@@ -327,6 +333,8 @@ export function runCadScript(
   doc: CadDocument,
   hostHistory?: HostHistoryState,
   initialLispEnv?: LispEnv,
+  /** Objects selected before the script ran (PICKFIRST): used by MOVE/COPY/ERASE etc. and `(ssget "I")`. */
+  initialSelection?: Iterable<string>,
 ): CadScriptResult {
   const { tokens, lines, error: lexError } = tokenizeScript(scriptText);
   if (lexError) {
@@ -365,8 +373,9 @@ export function runCadScript(
   const requestedHostActionsRaw: Array<{ action: string; doc: CadDocument; seq: number }> = [];
   let activeState: ActiveCommandState | null = null;
   const suspendedStack: ActiveCommandState[] = [];
-  let selection = new Set<string>();
-  let prevSelection = new Set<string>();
+  const liveIds = initialSelection ? new Set(doc.entities.map((e) => e.id)) : null;
+  let selection = new Set<string>(initialSelection ? [...initialSelection].filter((id) => liveIds!.has(id)) : []);
+  let prevSelection = new Set<string>(selection);
   const logs: string[] = [];
   let commandsExecuted = 0;
   let error: string | undefined;
@@ -570,7 +579,9 @@ export function runCadScript(
     }
   };
 
+  let errTokIdx = -1;
   for (let i = 0; i < tokens.length; i++) {
+    errTokIdx = i;
     if (i >= MAX_SCRIPT_STEPS) {
       error = `Script step limit (${MAX_SCRIPT_STEPS}) exceeded.`;
       break;
@@ -585,7 +596,7 @@ export function runCadScript(
         hostHistoryProvided || undoStack.length > 0 || redoStack.length > 0 || undoGroupStarts.length > 0 || undoMarks.length > 0 || undoControl !== 'ALL' || !undoAuto
           ? { undoStack, redoStack, undoGroupStarts, undoMarks, undoControl, undoAuto }
           : undefined;
-      const lispRes = runAutoLisp(token, currentDoc, lispEnv, lispHist);
+      const lispRes = runAutoLisp(token, currentDoc, lispEnv, lispHist, { selection });
       if (lispRes.error) {
         error = `CAD LISP Error: ${lispRes.error}`;
         break;
@@ -671,7 +682,7 @@ export function runCadScript(
           hostHistoryProvided || undoStack.length > 0 || redoStack.length > 0 || undoGroupStarts.length > 0 || undoMarks.length > 0 || undoControl !== 'ALL' || !undoAuto
             ? { undoStack, redoStack, undoGroupStarts, undoMarks, undoControl, undoAuto }
             : undefined;
-        const lispRes = runAutoLisp(`(${lispCmdKey})`, currentDoc, lispEnv, lispHist);
+        const lispRes = runAutoLisp(`(${lispCmdKey})`, currentDoc, lispEnv, lispHist, { selection });
         if (lispRes.error) {
           error = `CAD LISP Error: ${lispRes.error}`;
           break;
@@ -712,7 +723,7 @@ export function runCadScript(
       const isDashLayer = /^'?[_.]*-(LAYER|LA)$/i.test(rawUp);
       const cmdName = isDashLayer ? '-LAYER' : resolveCommandName(token);
       if (!cmdName) {
-        error = `Unknown command "${token}".`;
+        error = unknownCommandMessage(token, registeredCommands);
         break;
       }
       if (currentDoc.activeSpace !== 'model' && !PAPER_SPACE_SAFE_SCRIPT_COMMANDS.has(cmdName)) {
@@ -891,7 +902,7 @@ export function runCadScript(
       const unknown = res.logs?.some((l) => l.startsWith('Unknown command'));
       applyResult(res, cmdName);
       if (unknown) {
-        error = `Unknown command "${token}".`;
+        error = unknownCommandMessage(token, registeredCommands);
         break;
       }
       commandsExecuted++;
@@ -985,6 +996,10 @@ export function runCadScript(
       error = res.logs?.find((l) => l.startsWith('Invalid input')) ?? `Invalid input "${resolvedToken}".`;
       break;
     }
+  }
+
+  if (error && errTokIdx >= 0 && tokens[errTokIdx] && !/^Line \d+:/.test(error) && !/script line \d+/.test(error)) {
+    error = `Line ${tokens[errTokIdx].lineIdx + 1}: ${error}`;
   }
 
   // If the script ended while a multi-point command (e.g. PLINE/SPLINE/LINE/-LAYER) was still open,

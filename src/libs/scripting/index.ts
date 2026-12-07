@@ -3,3 +3,4 @@ export * from './scriptRunner';
 export * from './fieldsAndFormulas';
 export * from './jsMacroSandbox';
 export * from './jsMacroHost';
+export * from './lispStartupSuite';

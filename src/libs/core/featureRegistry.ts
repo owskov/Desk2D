@@ -222,8 +222,8 @@ export const FEATURE_REGISTRY: readonly FeatureGroupSpec[] = [
   },
   {
     id: 'automation_scripting',
-    label: 'CAD LISP, Scripts & JS Plugins',
-    summary: 'CAD LISP console, .scr batch scripts, sandboxed JS macros and custom command aliases.',
+    label: 'Scripts & Macros (LISP, .scr, JavaScript)',
+    summary: 'Docked Script Console for .scr command scripts, CAD LISP and isolated JavaScript macros, plus your own command shortcuts.',
     tier: 'preview',
     l3TestLabVerified: false,
     ownerApproved: false,
@@ -231,7 +231,7 @@ export const FEATURE_REGISTRY: readonly FeatureGroupSpec[] = [
       'APPLOAD', 'SCRIPT', 'JSRUN', 'ALIASEDIT',
       ...((typeof __FREE2DCAD_ENABLE_AI__ !== 'undefined' ? __FREE2DCAD_ENABLE_AI__ : true) ? ['AICHAT'] : []),
     ],
-    primaryCommands: ['APPLOAD', 'ALIASEDIT'],
+    primaryCommands: ['SCRIPT', 'APPLOAD', 'JSRUN', 'ALIASEDIT'],
     ribbonTabs: ['tools'],
   },
   {

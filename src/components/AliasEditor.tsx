@@ -1,0 +1,270 @@
+import React, { useMemo, useRef, useState } from 'react';
+import {
+  COMMAND_CATALOG,
+  builtinMeaningOf,
+  formatPgp,
+  listBuiltinAliases,
+  parsePgp,
+  validateAliasBinding,
+  type AliasValidation,
+  type CadDocument,
+} from '@core/index';
+
+export interface AliasEditorProps {
+  doc: CadDocument;
+  userAliases: Record<string, string>;
+  onSetUserAliases: (next: Record<string, string>) => void;
+  lispCommands: Record<string, string>;
+  onCommitDoc: (patch: (d: CadDocument) => CadDocument, pushUndo?: boolean) => void;
+  onLog: (lines: string[]) => void;
+  onDownloadBlob: (blob: Blob, filename: string) => void;
+  onClose: () => void;
+}
+
+type Scope = 'user' | 'drawing';
+
+/** ALIASEDIT: create, check and manage command shortcuts. */
+export const AliasEditor: React.FC<AliasEditorProps> = ({ doc, userAliases, onSetUserAliases, lispCommands, onCommitDoc, onLog, onDownloadBlob, onClose }) => {
+  const [alias, setAlias] = useState('');
+  const [target, setTarget] = useState('');
+  const [scope, setScope] = useState<Scope>('user');
+  const [problem, setProblem] = useState<AliasValidation | null>(null);
+  const [pendingOverride, setPendingOverride] = useState<AliasValidation | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
+  const [filter, setFilter] = useState('');
+  const pgpRef = useRef<HTMLInputElement>(null);
+  const drawingAliases = doc.customAliases ?? {};
+  const merged = useMemo(() => ({ ...userAliases, ...drawingAliases }), [userAliases, drawingAliases]);
+  const lispNames = Object.keys(lispCommands).map((k) => k.replace(/^C:/, ''));
+  const builtins = useMemo(() => listBuiltinAliases(), []);
+  const shownBuiltins = useMemo(() => {
+    const q = filter.trim().toUpperCase();
+    return q ? builtins.filter((b) => b.alias.includes(q) || b.command.includes(q) || b.label.toUpperCase().includes(q)) : builtins;
+  }, [builtins, filter]);
+
+  const aliasUp = alias.trim().toUpperCase();
+  const liveMeaning = aliasUp ? (merged[aliasUp] ? { current: merged[aliasUp], builtin: false } : builtinMeaningOf(aliasUp) ? { current: builtinMeaningOf(aliasUp)!, builtin: true } : null) : null;
+
+  const save = (v: AliasValidation) => {
+    if (scope === 'user') {
+      onSetUserAliases({ ...userAliases, [v.alias]: v.target });
+    } else {
+      onCommitDoc((d) => ({ ...d, customAliases: { ...(d.customAliases ?? {}), [v.alias]: v.target } }), false);
+    }
+    const where = scope === 'user' ? 'all drawings' : 'this drawing';
+    onLog([`ALIASEDIT: ${v.alias} now runs ${v.target}${v.targetKind === 'lisp' ? ' (LISP command)' : ''} in ${where}.`]);
+    setNotice(`Saved: type ${v.alias} to run ${v.target} (${where}).`);
+    setAlias('');
+    setTarget('');
+    setProblem(null);
+    setPendingOverride(null);
+  };
+
+  const bind = () => {
+    const v = validateAliasBinding(alias, target, { customAliases: merged, lispCommands });
+    setNotice(null);
+    if (!v.ok) {
+      setProblem(v);
+      setPendingOverride(null);
+      return;
+    }
+    setProblem(null);
+    if (v.overrides) {
+      setPendingOverride(v);
+      return;
+    }
+    save(v);
+  };
+
+  const removeAlias = (a: string, from: Scope) => {
+    if (from === 'user') {
+      const next = { ...userAliases };
+      delete next[a];
+      onSetUserAliases(next);
+    } else {
+      onCommitDoc((d) => {
+        const next = { ...(d.customAliases ?? {}) };
+        delete next[a];
+        return { ...d, customAliases: next };
+      }, false);
+    }
+    onLog([`ALIASEDIT: Removed shortcut ${a}.`]);
+  };
+
+  const importPgp = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const f = e.target.files?.[0];
+    e.target.value = '';
+    if (!f) return;
+    void f.text().then((txt) => {
+      const { aliases, skipped } = parsePgp(txt);
+      const ok: Record<string, string> = {};
+      const bad: string[] = [];
+      for (const [a, t] of Object.entries(aliases)) {
+        const v = validateAliasBinding(a, t, { lispCommands });
+        if (v.ok) ok[v.alias] = v.target;
+        else bad.push(`${a}→${t}`);
+      }
+      onSetUserAliases({ ...userAliases, ...ok });
+      const msg = `Imported ${Object.keys(ok).length} shortcut(s) from ${f.name}${bad.length || skipped ? ` — skipped ${bad.length + skipped} (unknown command or unreadable line${bad.length ? `: ${bad.slice(0, 5).join(', ')}${bad.length > 5 ? ' …' : ''}` : ''})` : ''}.`;
+      setNotice(msg);
+      onLog([`ALIASEDIT: ${msg}`]);
+    });
+  };
+
+  const rows: Array<{ a: string; t: string; from: Scope }> = [
+    ...Object.entries(userAliases).map(([a, t]) => ({ a, t, from: 'user' as const })),
+    ...Object.entries(drawingAliases).map(([a, t]) => ({ a, t, from: 'drawing' as const })),
+  ].sort((x, y) => x.a.localeCompare(y.a));
+
+  return (
+    <>
+      <div className="modal-header">
+        <h3>Command Shortcuts (ALIASEDIT)</h3>
+        <button type="button" onClick={onClose} aria-label="Close dialog" title="Close (Esc)">✕</button>
+      </div>
+      <div className="modal-body" style={{ display: 'grid', gap: 8 }}>
+        <p className="prop-hint" style={{ margin: 0 }}>
+          A shortcut is a short name you type in the command line instead of the full command, e.g. <code>HUL</code> → <code>CIRCLE</code>. Letters are not case sensitive.
+        </p>
+        <div style={{ display: 'grid', gridTemplateColumns: '110px 1fr auto', gap: 6, alignItems: 'end' }}>
+          <label>
+            Shortcut
+            <input
+              type="text"
+              data-testid="alias-input"
+              value={alias}
+              onChange={(e) => {
+                setAlias(e.target.value);
+                setProblem(null);
+                setPendingOverride(null);
+              }}
+              placeholder="e.g. HUL"
+              autoCapitalize="characters"
+            />
+          </label>
+          <label>
+            Runs command
+            <input
+              type="text"
+              list="alias-command-list"
+              data-testid="alias-target"
+              value={target}
+              onChange={(e) => {
+                setTarget(e.target.value);
+                setProblem(null);
+                setPendingOverride(null);
+              }}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter') bind();
+              }}
+              placeholder="Pick or type, e.g. CIRCLE"
+            />
+            <datalist id="alias-command-list">
+              {lispNames.map((n) => (
+                <option key={`lisp-${n}`} value={n}>{`${n} (your LISP command)`}</option>
+              ))}
+              {COMMAND_CATALOG.map((c) => (
+                <option key={c.name} value={c.name}>{c.label}</option>
+              ))}
+            </datalist>
+          </label>
+          <button type="button" className="btn-primary" data-testid="alias-bind" disabled={!alias.trim() || !target.trim()} onClick={bind}>
+            Add
+          </button>
+        </div>
+        <div className="mini-row" role="radiogroup" aria-label="Where to save">
+          <label className="check-inline">
+            <input type="radio" name="alias-scope" checked={scope === 'user'} onChange={() => setScope('user')} /> All drawings (this computer)
+          </label>
+          <label className="check-inline">
+            <input type="radio" name="alias-scope" checked={scope === 'drawing'} onChange={() => setScope('drawing')} /> This drawing only (saved in .f2d)
+          </label>
+        </div>
+        {liveMeaning && !pendingOverride && !problem && (
+          <div className="prop-hint" style={{ margin: 0, color: 'var(--amber)' }} data-testid="alias-live-warning">
+            Note: {aliasUp} already runs {liveMeaning.current}
+            {liveMeaning.builtin ? ' (built-in shortcut)' : ''}.
+          </div>
+        )}
+        {problem?.error && (
+          <div role="alert" data-testid="alias-error" style={{ color: 'var(--red)', fontSize: 12 }}>
+            {problem.error}{' '}
+            {(problem.suggestions ?? []).map((s) => (
+              <button key={s} type="button" className="mini-btn" onClick={() => setTarget(s)}>
+                Use {s}
+              </button>
+            ))}
+          </div>
+        )}
+        {pendingOverride && (
+          <div role="alert" data-testid="alias-override-confirm" style={{ border: '1px solid var(--amber)', borderRadius: 4, padding: 8, fontSize: 12 }}>
+            <strong>{pendingOverride.alias}</strong> already runs <strong>{pendingOverride.overrides!.current}</strong>
+            {pendingOverride.overrides!.kind === 'builtin' ? ' (a built-in shortcut many users rely on)' : ''}. Change it to{' '}
+            <strong>{pendingOverride.target}</strong>?
+            <div className="mini-row" style={{ marginTop: 6 }}>
+              <button type="button" className="mini-btn accent" data-testid="alias-override-yes" onClick={() => save(pendingOverride)}>
+                Yes, change {pendingOverride.alias}
+              </button>
+              <button type="button" className="mini-btn" onClick={() => setPendingOverride(null)}>
+                Cancel
+              </button>
+            </div>
+          </div>
+        )}
+        {notice && <div className="prop-hint" style={{ margin: 0, color: 'var(--green)' }} role="status">{notice}</div>}
+
+        <div>
+          <strong style={{ fontSize: 12 }}>Your shortcuts</strong>
+          {rows.length === 0 ? (
+            <p className="prop-hint" style={{ margin: '4px 0' }}>None yet.</p>
+          ) : (
+            rows.map(({ a, t, from }) => {
+              const unknown = !validateAliasBinding(a, t, { lispCommands }).ok;
+              return (
+                <div key={`${from}-${a}`} className="layer-card" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 4 }}>
+                  <span>
+                    <code>{a}</code> → <code>{t}</code>{' '}
+                    <span className="prop-hint" style={{ margin: 0 }}>{from === 'user' ? 'all drawings' : 'this drawing'}</span>
+                    {unknown && <span style={{ color: 'var(--amber)', fontSize: 11 }}> · command not loaded</span>}
+                  </span>
+                  <button type="button" className="mini-btn" style={{ flex: '0 0 auto' }} aria-label={`Remove shortcut ${a}`} onClick={() => removeAlias(a, from)}>
+                    ×
+                  </button>
+                </div>
+              );
+            })
+          )}
+        </div>
+        <div className="mini-row">
+          <button type="button" className="mini-btn" onClick={() => pgpRef.current?.click()}>Import .pgp…</button>
+          <input ref={pgpRef} type="file" accept=".pgp,.txt" style={{ display: 'none' }} onChange={importPgp} />
+          <button
+            type="button"
+            className="mini-btn"
+            disabled={Object.keys(merged).length === 0}
+            onClick={() => onDownloadBlob(new Blob([formatPgp(merged)], { type: 'text/plain;charset=utf-8' }), 'desk2d-aliases.pgp')}
+          >
+            Export .pgp…
+          </button>
+        </div>
+        <details>
+          <summary style={{ cursor: 'pointer' }}>Built-in shortcuts ({builtins.length})</summary>
+          <input type="search" placeholder="Filter, e.g. L or CIRCLE" value={filter} onChange={(e) => setFilter(e.target.value)} style={{ margin: '6px 0', width: '100%' }} />
+          <div style={{ maxHeight: 180, overflow: 'auto', fontSize: 12, display: 'grid', gridTemplateColumns: '70px 1fr', gap: '2px 8px' }}>
+            {shownBuiltins.map((b) => (
+              <React.Fragment key={`${b.alias}-${b.command}`}>
+                <code>{b.alias}</code>
+                <span>
+                  {b.command} <span className="prop-hint" style={{ margin: 0 }}>{b.label}</span>
+                </span>
+              </React.Fragment>
+            ))}
+          </div>
+        </details>
+      </div>
+      <div className="modal-footer">
+        <button type="button" className="btn-primary" onClick={onClose}>Close</button>
+      </div>
+    </>
+  );
+};

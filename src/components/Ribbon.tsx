@@ -170,6 +170,8 @@ interface RibbonProps {
   doc: CadDocument;
   activeCommand: string | null;
   lispCommands?: Record<string, string>;
+  /** Effective aliases (user-wide + drawing). Falls back to `doc.customAliases`. */
+  customAliases?: Record<string, string>;
   canUndo: boolean;
   canRedo: boolean;
   theme: 'dark' | 'light';
@@ -250,11 +252,11 @@ export const Ribbon: React.FC<RibbonProps> = React.memo((props) => {
     () => ({
       activeCommand,
       uiLang,
-      customAliases: doc.customAliases,
+      customAliases: props.customAliases ?? doc.customAliases,
       lispCommands: props.lispCommands,
       onRunCommand,
     }),
-    [activeCommand, uiLang, doc.customAliases, props.lispCommands, onRunCommand],
+    [activeCommand, uiLang, props.customAliases, doc.customAliases, props.lispCommands, onRunCommand],
   );
   const toggleFileMenu = () => {
     setFileMenuOpen((prev) => {
@@ -964,7 +966,11 @@ export const Ribbon: React.FC<RibbonProps> = React.memo((props) => {
                     />
                   )}
                   {feat('automation_scripting') && (
-                    <ToolBtn cmd="APPLOAD" label="CAD LISP & .SCR" icon="TEXT" large onClick={() => props.onOpenDialog('scripting')} />
+                    <>
+                      <ToolBtn cmd="SCRIPT" label="Run Script" icon="OPEN" large title="Run a command script (.scr): command-line input, one command per line (SCRIPT)" />
+                      <ToolBtn cmd="APPLOAD" label="LISP" icon="TEXT" large title="Load and run CAD LISP (.lsp) and create your own commands (APPLOAD)" />
+                      <ToolBtn cmd="JSRUN" label="JS Macro" icon="TEXT" large title="Run a JavaScript macro in an isolated sandbox (JSRUN)" />
+                    </>
                   )}
                   {feat('compare_data_qa') && (
                     <>

@@ -6,6 +6,7 @@ import {
   isFeatureEnabled,
   type FeatureGroupId,
 } from './featureRegistry';
+import { SCRIPTING_HELP_ARTICLES } from './helpScripting';
 
 export type HelpArticleCategory =
   | 'getting-started'
@@ -454,6 +455,7 @@ export const HELP_ARTICLES: readonly HelpArticle[] = [
     ],
     relatedCommands: ['IMAGETRACE', 'TILEDPLOT', 'TRIM', 'IMPORTPOINTS', 'PDFATTACH', 'PDFCLIP', 'PLOTSTYLE', 'SHEETSET', 'ISOPROJECT', 'DATALINK', 'STDPART', 'GEAR', 'GCODEOUT', 'LANGUAGE'],
   },
+  ...SCRIPTING_HELP_ARTICLES,
 ];
 
 export const HELP_VIDEO_BASE_URL = 'https://desk2d.com/v';

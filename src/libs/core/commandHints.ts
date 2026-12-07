@@ -112,6 +112,7 @@ const COMMAND_DISPLAY_NAMES: Readonly<Record<string, string>> = {
   CANNOSCALE: 'CAnnoScale',
   DATALINK: 'DataLink',
   APPLOAD: 'AppLoad',
+  JSRUN: 'JsRun',
   ...((typeof __FREE2DCAD_ENABLE_AI__ !== 'undefined' ? __FREE2DCAD_ENABLE_AI__ : true) ? { AICHAT: 'AIChat' } : {}),
   ALIASEDIT: 'AliasEdit',
   TXTEXP: 'TxtExp',
@@ -343,6 +344,8 @@ export const RIBBON_COMMAND_LOCATIONS: Readonly<Record<string, readonly RibbonCo
 
   // Tools
   APPLOAD: [{ location: 'tools', feature: 'automation_scripting' }],
+  SCRIPT: [{ location: 'tools', feature: 'automation_scripting' }],
+  JSRUN: [{ location: 'tools', feature: 'automation_scripting' }],
   DWGCOMPARE: [{ location: 'tools', feature: 'compare_data_qa' }],
   COUNT: [{ location: 'tools', feature: 'compare_data_qa' }],
   DATAEXTRACTION: [{ location: 'tools', feature: 'compare_data_qa' }],
