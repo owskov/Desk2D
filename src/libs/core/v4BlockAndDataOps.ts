@@ -16,6 +16,7 @@ import {
   XrefEntity,
 } from './types';
 import { computeDimensionGeometry, computeDimensionTextPos, createId, entityBBox, getEntityMetrics, makeBaseProps, resolveDimStyle, scaleEntity } from './entityOps';
+import { isEntityVisible } from './colors';
 
 // ============================================================================
 // FR-020: Intelligent Collision-Free Dimensioning (DIMAUTOSPACE)
@@ -27,7 +28,8 @@ export function resolveDimensionCollisions(
   /** Optional: dimensions that must not move (e.g. on locked layers). They are placed first, as obstacles. */
   isFixed?: (d: DimensionEntity) => boolean,
 ): { doc: CadDocument; adjustedCount: number; unresolvedCount: number } {
-  const allDims = doc.entities.filter((e): e is DimensionEntity => e.type === 'dimension');
+  // Only dimensions that are shown: one on a layer that is off/frozen neither moves nor blocks another.
+  const allDims = doc.entities.filter((e): e is DimensionEntity => e.type === 'dimension' && isEntityVisible(e, doc));
   const dims = isFixed ? [...allDims.filter((d) => isFixed(d)), ...allDims.filter((d) => !isFixed(d))] : allDims;
   if (dims.length < 2) return { doc, adjustedCount: 0, unresolvedCount: 0 };
 
@@ -55,27 +57,55 @@ export function resolveDimensionCollisions(
     let tx = d.textPos.x;
     let ty = d.textPos.y;
     let box = drawnBox(tx, ty);
-    const isVert =
-      d.linearDir === 'vertical' ||
-      (d.linearDir !== 'horizontal' && Math.abs(d.p2.y - d.p1.y) > Math.abs(d.p2.x - d.p1.x) * 1.5);
+    const collidesAt = (b: { x: number; y: number; w: number; h: number }) =>
+      placed.some((p) => Math.abs(b.x - p.x) < (b.w + p.w) * 0.5 && Math.abs(b.y - p.y) < (b.h + p.h) * 0.5);
+
+    // Move direction: away from the measured object — the normal of the dimension line (linear/aligned) or
+    // radially (angular/arc). The text point also decides what is measured (auto horizontal/vertical, the
+    // angular sector), so a position is only used when the dimension still shows the same value.
+    const g0 = computeDimensionGeometry(d, doc);
+    let dir = { x: 0, y: 1 };
+    if (g0.arc) {
+      const vx = d.textPos.x - g0.arc.center.x, vy = d.textPos.y - g0.arc.center.y;
+      const len = Math.hypot(vx, vy);
+      if (len > 1e-9) dir = { x: vx / len, y: vy / len };
+    } else {
+      const lx = g0.dimLineEnd.x - g0.dimLineStart.x, ly = g0.dimLineEnd.y - g0.dimLineStart.y;
+      const len = Math.hypot(lx, ly);
+      if (len > 1e-9) {
+        dir = { x: -ly / len, y: lx / len };
+        const side = (d.textPos.x - d.p1.x) * dir.x + (d.textPos.y - d.p1.y) * dir.y;
+        if (side < 0) dir = { x: -dir.x, y: -dir.y };
+      } else {
+        const isVert =
+          d.linearDir === 'vertical' ||
+          (d.linearDir !== 'horizontal' && Math.abs(d.p2.y - d.p1.y) > Math.abs(d.p2.x - d.p1.x) * 1.5);
+        dir = isVert ? { x: 1, y: 0 } : { x: 0, y: 1 };
+      }
+    }
 
     let moved = false;
     let resolved = false;
     const fixed = isFixed?.(d) ?? false;
-    for (let guard = 0; !fixed && guard < 32; guard++) {
-      const collides = placed.some(
-        (p) => Math.abs(box.x - p.x) < (box.w + p.w) * 0.5 && Math.abs(box.y - p.y) < (box.h + p.h) * 0.5,
-      );
-      if (!collides) {
+    if (fixed || !collidesAt(box)) resolved = true;
+    for (let k = 1; !resolved && k <= 32; k++) {
+      // Outward first (as before), then the other side.
+      for (const sgn of [1, -1]) {
+        const cx = d.textPos.x + dir.x * step * k * sgn;
+        const cy = d.textPos.y + dir.y * step * k * sgn;
+        const g = computeDimensionGeometry({ ...d, textPos: pt(cx, cy) }, doc);
+        if (g.label !== g0.label || Math.abs(g.value - g0.value) > 1e-9 * Math.max(1, Math.abs(g0.value))) continue;
+        const b = drawnBox(cx, cy);
+        if (collidesAt(b)) continue;
+        tx = cx;
+        ty = cy;
+        box = b;
+        moved = true;
         resolved = true;
         break;
       }
-      moved = true;
-      if (isVert) tx += step;
-      else ty += step;
-      box = drawnBox(tx, ty);
     }
-    if (!resolved && !fixed) unresolvedCount++;
+    if (!resolved) unresolvedCount++;
 
     placed.push({ id: d.id, x: box.x, y: box.y, w: box.w, h: box.h });
     if (moved) {

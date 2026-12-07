@@ -511,11 +511,10 @@ export interface BomResult {
 
 const ATTR_PREFIX = 'attr:';
 
+/** Same rule as the Pre-Export "zero-length objects" check (also a polyline whose points all coincide). */
 function isEmptyGeometry(e: CadEntity): boolean {
-  if (e.type === 'line') return Math.hypot(e.p2.x - e.p1.x, e.p2.y - e.p1.y) <= 1e-9;
-  if (e.type === 'polyline') return e.vertices.length < 2;
-  if (e.type === 'circle' || e.type === 'arc') return !(e.radius > 0);
-  return false;
+  if ((e.type === 'circle' || e.type === 'arc') && !(e.radius > 0)) return true;
+  return selectZeroLengthEntities({ entities: [e] } as unknown as CadDocument).length > 0;
 }
 
 /** Build a real parts list: grouped rows with quantities and one column per block attribute. */
@@ -773,12 +772,14 @@ export function importCompareEntitiesSafe(target: CadDocument, source: CadDocume
     const { entities: _ea, attDefs: _aa, name: _na, ...restA } = a;
     const { entities: _eb, attDefs: _ab, name: _nb, ...restB } = b;
     if (stableStringify(restA) !== stableStringify(restB)) return false;
-    // A nested block that had to be renamed makes its parent different as well.
-    if (a.entities.some((c) => c.type === 'insert' && rename.has(c.blockName))) return false;
     if (Math.abs(a.basePoint.x - b.basePoint.x) > 1e-9 || Math.abs(a.basePoint.y - b.basePoint.y) > 1e-9) return false;
     // Attribute definitions (tags, defaults, prompts, placement) are part of the block: a changed default item number is a different block.
     if (stableStringify(a.attDefs ?? []) !== stableStringify(b.attDefs ?? [])) return false;
-    return a.entities.every((ea, i) => entitiesEquivalent(ea, landed, b.entities[i], target));
+    // A nested block that is copied under another name is compared by that name here: the same-name block
+    // then differs (it points at the old child), while an earlier NAME_REVn copy pointing at it matches.
+    return a.entities.every((ea, i) => (ea.type === 'insert' && rename.has(ea.blockName)
+      ? entitiesEquivalent({ ...ea, blockName: rename.get(ea.blockName)! }, target, b.entities[i], target)
+      : entitiesEquivalent(ea, landed, b.entities[i], target)));
   };
   const sameBlock = (name: string): boolean => sameDef(name, name);
   /** An earlier copy of this block, kept here as NAME_REVn with exactly the same content. */
@@ -788,28 +789,28 @@ export function importCompareEntitiesSafe(target: CadDocument, source: CadDocume
     return Object.keys(target.blocks).find((n) => isRev(n) && sameDef(name, n));
   };
 
+  const candidates: CadEntity[] = [];
   for (const e of entities) {
     if (isEmptyGeometry(e)) { skippedEmpty++; continue; }
-    // Also an exact copy: the same insert already copied here earlier under its NAME_REVn block.
-    const prevCopy = e.type === 'insert' && target.blocks[e.blockName] && !sameBlock(e.blockName) ? earlierCopy(e.blockName) : undefined;
-    const dup = target.entities.some((t) => entitiesEquivalent(e, landed, t, target)
-      || (prevCopy !== undefined && t.type === 'insert' && t.blockName === prevCopy && e.type === 'insert' && entitiesEquivalent({ ...e, blockName: prevCopy }, target, t, target)))
-      || accepted.some((t) => entitiesEquivalent(e, source, t, source));
-    if (dup) { skippedDuplicates++; continue; }
-    accepted.push(e);
+    candidates.push(e);
   }
 
-  // Every block the copied objects need, including blocks nested inside blocks — in post-order
-  // (a block's nested blocks always come before the block itself).
-  const needed: string[] = [];
-  const seen = new Set<string>();
-  const visit = (name: string) => {
-    if (seen.has(name) || !source.blocks[name]) return;
-    seen.add(name);
-    for (const child of source.blocks[name].entities) if (child.type === 'insert') visit(child.blockName);
-    needed.push(name);
+  // Every block the candidates need, including blocks nested inside blocks — in post-order
+  // (a block's nested blocks always come before the block itself). Names are settled BEFORE the exact-copy
+  // check, so a block copied earlier as NAME_REVn (also with a changed nested block) is recognised.
+  const postOrder = (roots: readonly CadEntity[]): string[] => {
+    const out: string[] = [];
+    const seen = new Set<string>();
+    const visit = (name: string) => {
+      if (seen.has(name) || !source.blocks[name]) return;
+      seen.add(name);
+      for (const child of source.blocks[name].entities) if (child.type === 'insert') visit(child.blockName);
+      out.push(name);
+    };
+    for (const e of roots) if (e.type === 'insert') visit(e.blockName);
+    return out;
   };
-  for (const e of accepted) if (e.type === 'insert') visit(e.blockName);
+  const needed = postOrder(candidates);
 
   // Reserve every name already taken on either side before inventing new ones (NAME_REV2 may itself be a source block).
   const usedNames = new Set([...Object.keys(target.blocks), ...needed]);
@@ -826,8 +827,21 @@ export function importCompareEntitiesSafe(target: CadDocument, source: CadDocume
     usedNames.add(`${name}_REV${n}`);
   }
   const renamed = <T extends CadEntity>(e: T): T => (e.type === 'insert' && rename.has(e.blockName) ? { ...e, blockName: rename.get(e.blockName)! } : e);
+
+  for (const e of candidates) {
+    // An insert whose block is copied under another name is compared as it will be here (an earlier copy of
+    // it uses that NAME_REVn); everything else as it will look on this drawing's layers.
+    const here = e.type === 'insert' && rename.has(e.blockName);
+    const dup = target.entities.some((t) => (here ? entitiesEquivalent(renamed(e), target, t, target) : entitiesEquivalent(e, landed, t, target)))
+      || accepted.some((t) => entitiesEquivalent(e, source, t, source));
+    if (dup) { skippedDuplicates++; continue; }
+    accepted.push(e);
+  }
+  // Only the blocks that the accepted objects really need are created / reported.
+  const neededNow = new Set(postOrder(accepted));
   const newBlocks: Record<string, CadDocument['blocks'][string]> = {};
   for (const name of needed) {
+    if (!neededNow.has(name)) continue;
     if (target.blocks[name] && !rename.has(name)) continue;
     if (rename.has(name) && target.blocks[rename.get(name)!]) continue; // reused earlier copy
     const def = structuredClone(source.blocks[name]);
@@ -850,6 +864,6 @@ export function importCompareEntitiesSafe(target: CadDocument, source: CadDocume
     imported: accepted.length,
     skippedDuplicates,
     skippedEmpty,
-    renamedBlocks: [...rename.entries()].map(([from, to]) => ({ from, to })),
+    renamedBlocks: [...rename.entries()].filter(([from]) => neededNow.has(from)).map(([from, to]) => ({ from, to })),
   };
 }

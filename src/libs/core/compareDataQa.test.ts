@@ -11,6 +11,7 @@ import {
   CadDocument,
   CadEntity,
   compareDrawings,
+  computeDimensionGeometry,
   countDrawingObjects,
   createBlankDocument,
   createCountTableEntity,
@@ -1141,5 +1142,59 @@ describe('Council round 9 regressions', () => {
     expect(elsewhere.imported).toBe(1);
     expect(Object.keys(elsewhere.doc.blocks).sort()).toEqual(['CHAIR', 'CHAIR_REV2']);
     expect((elsewhere.doc.entities.at(-1) as InsertEntity).blockName).toBe('CHAIR_REV2');
+  });
+});
+
+describe('Post round 10 fixes', () => {
+  const ins = (d: CadDocument, id: string, blockName: string, x: number, y: number, layer = '0') =>
+    ({ ...makeBaseProps(d), id, layer, type: 'insert', blockName, position: { x, y }, scaleX: 1, scaleY: 1, rotation: 0 }) as CadEntity;
+  type Dim = Extract<CadEntity, { type: 'dimension' }>;
+
+  it('Space them out never changes what a dimension measures, and ignores dimensions on hidden layers', () => {
+    const d = createBlankDocument('d', 'mm');
+    // Automatic linear dimensions on a tall object, measuring the 20 mm width (text above).
+    const dim = (id: string, layer = '0') => ({ ...makeBaseProps(d), id, layer, type: 'dimension', dimType: 'linear', p1: { x: 0, y: 0 }, p2: { x: 20, y: 40 }, textPos: { x: 10, y: 50 } }) as CadEntity;
+    d.entities = [dim('a'), dim('b')];
+    const before = d.entities.map((e) => computeDimensionGeometry(e as Dim, d).label);
+    const res = applyPreflightFix(d, 'spaceDims');
+    expect(res.changed).toBe(1);
+    const after = res.doc.entities.map((e) => computeDimensionGeometry(e as Dim, res.doc).label);
+    expect(after).toEqual(before);
+    // A dimension on a layer that is off does not push the visible one away.
+    const h = createBlankDocument('h', 'mm');
+    h.layers = [...h.layers, { ...h.layers[0], name: 'OFF', visible: false }];
+    h.entities = [{ ...dim('vis'), layer: '0' }, { ...dim('hid'), layer: 'OFF' }];
+    expect(applyPreflightFix(h, 'spaceDims').changed).toBe(0);
+  });
+
+  it('repeat copy of a block with a changed nested block is skipped, not stacked as NAME_REV3', () => {
+    const target = createBlankDocument('t', 'mm');
+    const source = createBlankDocument('s', 'mm');
+    for (const d of [target, source]) {
+      d.blocks.SEAT = { name: 'SEAT', basePoint: { x: 0, y: 0 }, entities: [line(d, 'n', 0, 0, 10, 0)] };
+      d.blocks.CHAIR = { name: 'CHAIR', basePoint: { x: 0, y: 0 }, entities: [ins(d, 'm', 'SEAT', 0, 0)] };
+    }
+    source.blocks.SEAT = { ...source.blocks.SEAT, entities: [line(source, 'n', 0, 0, 12, 0)] };
+    const c = ins(source, 'c', 'CHAIR', 40, 40);
+    source.entities = [c];
+    const first = importCompareEntitiesSafe(target, source, [c]);
+    expect((first.renamedBlocks ?? []).map((r) => r.to).sort()).toEqual(['CHAIR_REV2', 'SEAT_REV2']);
+    const again = importCompareEntitiesSafe(first.doc, source, [c]);
+    expect(again.imported).toBe(0);
+    expect(again.skippedDuplicates).toBe(1);
+    expect(Object.keys(again.doc.blocks).sort()).toEqual(['CHAIR', 'CHAIR_REV2', 'SEAT', 'SEAT_REV2']);
+    const elsewhere = importCompareEntitiesSafe(first.doc, source, [{ ...c, id: 'c2', position: { x: 400, y: 40 } } as CadEntity]);
+    expect(elsewhere.imported).toBe(1);
+    expect(Object.keys(elsewhere.doc.blocks).sort()).toEqual(['CHAIR', 'CHAIR_REV2', 'SEAT', 'SEAT_REV2']);
+  });
+
+  it('copy and parts list skip a collapsed polyline like Pre-Export does', () => {
+    const target = createBlankDocument('t', 'mm');
+    const source = createBlankDocument('s', 'mm');
+    const pl = { ...makeBaseProps(source), id: 'pl', type: 'polyline', vertices: [{ x: 5, y: 5 }, { x: 5, y: 5 }], closed: false } as CadEntity;
+    source.entities = [pl];
+    const res = importCompareEntitiesSafe(target, source, [pl]);
+    expect(res.imported).toBe(0);
+    expect(res.skippedEmpty).toBe(1);
   });
 });
