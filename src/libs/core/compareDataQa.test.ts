@@ -14,6 +14,7 @@ import {
   countDrawingObjects,
   createBlankDocument,
   createCountTableEntity,
+  findZDriftEntityIds,
   importCompareEntitiesSafe,
   InsertEntity,
   makeBaseProps,
@@ -22,6 +23,8 @@ import {
 } from '@core/index';
 import { compareResultToCsv, filterCompareResult } from '@export/index';
 import { parseDxf } from '@dxf/index';
+import { dwgRawElevation } from '@dwg/index';
+import { guessCurrentIsNewer } from '../../components/CompareResultsPanel';
 import { renderCadScene, RenderOverlayState } from '@renderer/index';
 import { exportShareableRedlineHtml, importRedlinesToTrace } from '@niche/index';
 import {
@@ -581,5 +584,87 @@ describe('Canvas picking for a dialog: dragging a box selects like plain selecti
     // A plain click on empty space still just explains, and selects nothing.
     const miss = handleCommandPoint(pick, { x: 500, y: 500 }, doc, 1);
     expect(miss.nextState?.entityIds).toEqual([]);
+  });
+});
+
+describe('Council round 2 regressions', () => {
+  it('drag-box crossing needs the real geometry to touch, groups come along, and Window/Crossing chips work with clicks', () => {
+    const doc = createBlankDocument('pick2', 'mm');
+    const rect: CadEntity = { ...makeBaseProps(doc), id: 'room', type: 'polyline', closed: true, vertices: [{ x: 0, y: 0 }, { x: 100, y: 0 }, { x: 100, y: 100 }, { x: 0, y: 100 }] } as CadEntity;
+    const diag = line(doc, 'diag', 0, 0, 100, 100);
+    const g1 = { ...line(doc, 'g1', 40, 60, 45, 60), groupId: 'G' } as CadEntity;
+    const g2 = { ...line(doc, 'g2', 90, 10, 95, 10), groupId: 'G' } as CadEntity;
+    doc.entities = [rect, diag, g1, g2];
+    const pick = createDialogPickCommandState('count');
+    // Small crossing box in the empty upper-left area: touches only the grouped line, not the room or the diagonal.
+    const cross = handleCommandPoint(pick, { x: 50, y: 70 }, doc, 1, { selectBoxTo: { x: 30, y: 55 }, selectBoxCrossing: true });
+    expect([...(cross.nextState?.entityIds ?? [])].sort()).toEqual(['g1', 'g2']);
+    // The "Window" chip, then two clicks on the canvas.
+    const w = handleCommandInput(pick, 'W', doc, null, 1).nextState!;
+    expect(w.mode).toBe('SELECT_W');
+    const first = handleCommandPoint(w, { x: -10, y: -10 }, doc, 1).nextState!;
+    expect(first.points).toHaveLength(1);
+    const done = handleCommandPoint(first, { x: 60, y: 110 }, doc, 1);
+    expect(done.nextState?.mode).toBe('SELECT');
+    expect([...(done.nextState?.entityIds ?? [])].sort()).toEqual(['g1', 'g2']); // only g1 lies completely inside; its group comes along
+    const all = handleCommandPoint(first, { x: 110, y: 110 }, doc, 1);
+    expect([...(all.nextState?.entityIds ?? [])].sort()).toEqual(['diag', 'g1', 'g2', 'room']);
+  });
+
+  it('revisions that share object ids (Save As) keep the cloud around the old position of a moved object', () => {
+    const a = createBlankDocument('Plan', 'mm');
+    a.entities = [line(a, 'keep', 0, 0, 100, 0), line(a, 'mv', 0, 500, 100, 500)];
+    const b = structuredClone(a);
+    b.name = 'Plan_rev2';
+    b.entities = [line(b, 'keep', 0, 0, 100, 0), line(b, 'mv', 5000, 500, 5100, 500)];
+    const raw = compareDrawings(a, b, 1e-6, { detectMoves: true });
+    expect(raw.moved).toHaveLength(1);
+    const clouds = filterCompareResult(raw, 'all').revClouds;
+    const covers = (x: number) => clouds.some((c) => {
+      const xs = c.map((p) => p.x);
+      return Math.min(...xs) <= x && Math.max(...xs) >= x;
+    });
+    expect(covers(50)).toBe(true); // old position
+    expect(covers(5050)).toBe(true); // new position
+  });
+
+  it('copying blocks never gives two different blocks the same new name', () => {
+    const target = withBlocks(createBlankDocument('t', 'mm'));
+    const source = withBlocks(createBlankDocument('s', 'mm'));
+    // STOL differs here → needs a new name; the source also has its own STOL_REV2 that is needed too.
+    source.blocks.STOL = { ...source.blocks.STOL, entities: [line(source, 'x', 0, 0, 10, 10)] };
+    source.blocks.STOL_REV2 = { name: 'STOL_REV2', basePoint: { x: 0, y: 0 }, entities: [line(source, 'y', 0, 0, 20, 0)] };
+    const i1 = chair(source, 'i1', 0, 0);
+    const i2 = { ...chair(source, 'i2', 1000, 0), blockName: 'STOL_REV2' } as InsertEntity;
+    source.entities = [i1, i2];
+    const res = importCompareEntitiesSafe(target, source, [i1, i2]);
+    const names = res.doc.entities.filter((e): e is InsertEntity => e.type === 'insert').map((e) => e.blockName);
+    expect(new Set(names).size).toBe(2);
+    expect(res.doc.blocks[names[0]].entities[0]).toMatchObject({ p2: { x: 10, y: 10 } });
+    expect(res.doc.blocks[names[1]].entities[0]).toMatchObject({ p2: { x: 20, y: 0 } });
+  });
+
+  it('parts list: a deliberately blank attribute is not replaced by the block default', () => {
+    const d = revA();
+    d.blocks.STOL.attDefs = d.blocks.STOL.attDefs!.map((a) => (a.tag === 'VARENR' ? { ...a, defaultValue: 'ST-100' } : a));
+    d.entities.push({ ...chair(d, 'blank', 100, 100), attributes: { VARENR: '', BESKRIVELSE: 'Mødestol' } } as InsertEntity);
+    const stol = buildBom(d).rows.filter((r) => r.values.name === 'STOL');
+    expect(stol).toHaveLength(2);
+    expect(stol.find((r) => r.values['attr:VARENR'] === 'ST-100')?.values.qty).toBe(8);
+    expect(stol.find((r) => !r.values['attr:VARENR'])?.values.qty).toBe(1);
+  });
+
+  it('older/newer guess understands old/new words; height inside blocks is found; DWG Z is read', () => {
+    expect(guessCurrentIsNewer('Plan', 'Plan_old')).toBe(true);
+    expect(guessCurrentIsNewer('Plan_draft', 'Plan_final')).toBe(false);
+    expect(guessCurrentIsNewer('rev B', 'rev A')).toBe(true);
+    const d = withBlocks(createBlankDocument('z', 'mm'));
+    d.blocks.PLANTE = { ...d.blocks.PLANTE, entities: [{ ...d.blocks.PLANTE.entities[0], importedZ: 120 } as CadEntity] };
+    d.entities = [plant(d, 'pz', 0, 0), chair(d, 'flat', 1000, 0)];
+    expect(findZDriftEntityIds(d)).toEqual(['pz']);
+    const fixed = applyPreflightFix(d, 'flattenZ').doc;
+    expect(findZDriftEntityIds(fixed)).toEqual([]);
+    expect(dwgRawElevation({ startPoint: { x: 0, y: 0, z: 0 }, endPoint: { x: 1, y: 1, z: -0.4 } })).toBeCloseTo(0.4);
+    expect(dwgRawElevation({ vertices: [{ x: 0, y: 0 }], elevation: 0 })).toBe(0);
   });
 });

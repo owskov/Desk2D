@@ -1,4 +1,4 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import type { Point2D } from '@geom/index';
 import {
   CadDocument,
@@ -33,6 +33,11 @@ export function compareSessionOverlay(session: CompareSession | null | undefined
  * "v3" vs "v2", dates): natural sort order, later = newer. Returns false when the names give no hint.
  */
 export function guessCurrentIsNewer(currentName: string, otherName: string): boolean {
+  // Words beat sorting: "Plan_old" is older than "Plan", "Plan_final" newer than "Plan_draft".
+  const word = (n: string, words: string) => new RegExp(`(^|[^a-zæøå])(${words})([^a-zæøå]|$)`, 'i').test(n);
+  const rank = (n: string) => (word(n, 'old|older|gammel|previous|forrige|draft|udkast|superseded') ? -1 : word(n, 'new|newer|ny|final|latest|updated|revised') ? 1 : 0);
+  const rc = rank(currentName), ro = rank(otherName);
+  if (rc !== ro) return rc > ro;
   return currentName.localeCompare(otherName, undefined, { numeric: true, sensitivity: 'base' }) > 0;
 }
 
@@ -117,7 +122,22 @@ export const CompareResultsPanel: React.FC<CompareResultsPanelProps> = ({
   const moved = shown.moved ?? [];
   // The confirmation is bound to the exact list it was computed for; any change (filter, run, drawing) resets it.
   const [importPreview, setImportPreview] = useState<{ res: ReturnType<typeof importCompareEntitiesSafe>; list: CadEntity[] } | null>(null);
-  useEffect(() => setImportPreview(null), [session.raw, session.filter, doc, comparedDoc]);
+  // (Not on doc itself: zoom and pan change doc.camera and must not drop the confirmation.)
+  useEffect(() => setImportPreview(null), [session.raw, session.filter, doc.entities, doc.blocks, comparedDoc?.entities, comparedDoc?.blocks]);
+  // The compared drawing was edited after this comparison: copying would mix old results with new content.
+  const sourceChanged = useMemo(() => {
+    if (!comparedDoc) return false;
+    if (session.raw.comparedBlocks && session.raw.comparedBlocks !== comparedDoc.blocks) return true;
+    const live = new Set(comparedDoc.entities);
+    return session.raw.onlyInB.some((e) => !live.has(e));
+  }, [comparedDoc, session.raw]);
+  const copyBlockedReason = !comparedDoc
+    ? 'The compared drawing is no longer open.'
+    : sourceChanged
+      ? 'The compared drawing was changed after this comparison — click "Compare again…" first.'
+      : doc.activeTraceId
+        ? 'A review trace is active — exit it first so the objects go into the drawing itself.'
+        : null;
   const totalChanges = shown.onlyInA.length + shown.onlyInB.length + moved.length;
   const newer = Boolean(session.currentIsNewer);
   const olderName = newer ? session.comparedName : session.currentName;
@@ -197,14 +217,17 @@ export const CompareResultsPanel: React.FC<CompareResultsPanelProps> = ({
         <button
           type="button"
           className="btn-secondary compare-import-btn"
-          disabled={!comparedDoc}
-          title={comparedDoc ? undefined : 'The compared drawing is no longer open.'}
-          onClick={() => comparedDoc && setImportPreview({ res: importCompareEntitiesSafe(doc, comparedDoc, shown.onlyInB), list: shown.onlyInB })}
+          disabled={Boolean(copyBlockedReason)}
+          title={copyBlockedReason ?? undefined}
+          onClick={() => comparedDoc && !copyBlockedReason && setImportPreview({ res: importCompareEntitiesSafe(doc, comparedDoc, shown.onlyInB), list: shown.onlyInB })}
         >
           {newer
             ? `Copy ${shown.onlyInB.length} removed object(s) back into this drawing…`
             : `Copy ${shown.onlyInB.length} added object(s) into this drawing…`}
         </button>
+      )}
+      {shown.onlyInB.length > 0 && !importPreview && copyBlockedReason && (
+        <p className="compare-copy-note" data-testid="compare-copy-blocked">{copyBlockedReason}</p>
       )}
       {importPreview && (
         <div className="compare-import-confirm" role="alertdialog" aria-label="Confirm import">
@@ -216,13 +239,14 @@ export const CompareResultsPanel: React.FC<CompareResultsPanelProps> = ({
             {importPreview.res.renamedBlocks && importPreview.res.renamedBlocks.length > 0 && (
               <> Blocks that look different here are copied under a new name: {importPreview.res.renamedBlocks.map((r) => `${r.from} → ${r.to}`).join(', ')}.</>
             )}
+            {moved.length > 0 && <> Moved objects are not changed — only the {newer ? 'removed' : 'added'} ones are copied.</>}
             {' '}Undo with Ctrl+Z.
           </p>
           <div className="compare-action-row">
             <button
               type="button"
               className="btn-primary"
-              disabled={importPreview.res.imported === 0}
+              disabled={importPreview.res.imported === 0 || Boolean(copyBlockedReason)}
               onClick={() => {
                 const src = comparedDoc;
                 if (!src) return;

@@ -135,11 +135,12 @@ export function compareDrawings(docA: CadDocument, docB: CadDocument, tol = 1e-6
     onlyInB = onlyInB.filter((e) => !toIds.has(e));
   }
   const changeBoxes: Record<string, ChangeBox> = {};
-  const box = (e: CadEntity, d: CadDocument) => { const b = entityBBox(e, d); const cb = { minX: b.minX, minY: b.minY, maxX: b.maxX, maxY: b.maxY }; changeBoxes[e.id] = cb; return cb; };
+  // Keyed per side ("A:id" / "B:id"): revisions saved from the same file share object ids.
+  const box = (e: CadEntity, d: CadDocument, side: 'A' | 'B') => { const b = entityBBox(e, d); const cb = { minX: b.minX, minY: b.minY, maxX: b.maxX, maxY: b.maxY }; changeBoxes[`${side}:${e.id}`] = cb; return cb; };
   const boxes = [
-    ...removed.map(e => box(e,docA)),
-    ...onlyInB.map(e => box(e,docB)),
-    ...(moved ?? []).flatMap((m) => [box(m.from, docA), box(m.to, docB)]),
+    ...removed.map(e => box(e, docA, 'A')),
+    ...onlyInB.map(e => box(e, docB, 'B')),
+    ...(moved ?? []).flatMap((m) => [box(m.from, docA, 'A'), box(m.to, docB, 'B')]),
   ];
   const revClouds = changeCloudsFromBoxes(boxes, tol);
   const movedPart = moved ? `, ${moved.length} moved` : '';

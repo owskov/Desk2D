@@ -373,9 +373,9 @@ export function filterCompareResult(
   const boxes = res.changeBoxes;
   const revClouds = boxes
     ? changeCloudsFromBoxes([
-        ...onlyInA.map((e) => boxes[e.id]),
-        ...onlyInB.map((e) => boxes[e.id]),
-        ...(moved ?? []).flatMap((m) => [boxes[m.from.id], boxes[m.to.id]]),
+        ...onlyInA.map((e) => boxes[`A:${e.id}`]),
+        ...onlyInB.map((e) => boxes[`B:${e.id}`]),
+        ...(moved ?? []).flatMap((m) => [boxes[`A:${m.from.id}`], boxes[`B:${m.to.id}`]]),
       ].filter((b): b is NonNullable<typeof b> => Boolean(b)))
     : res.revClouds;
   return {

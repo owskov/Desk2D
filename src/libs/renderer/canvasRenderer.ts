@@ -903,6 +903,9 @@ function drawDocumentEntitiesFast(
   batcher.flushAll(ctx);
 }
 
+/** DWG Compare: the "other drawing" view (its blocks + layers), cached per compare result. */
+const compareDocBCache = new WeakMap<object, { doc: CadDocument; docB: CadDocument }>();
+
 /**
  * Render ONLY the static scene (background, grid, origin, entities, selection highlight, constraints, compare, traces, UCS, pane chrome).
  * Paired with `renderCadOverlay` for 120 FPS dual-layer canvas interaction where cursor movement never redraws scene geometry!
@@ -1128,9 +1131,17 @@ function renderModelPaneScene(
   if (overlay.compareOverlay) {
     const co = overlay.compareOverlay;
     // Objects from drawing B are drawn with B's block definitions (and layers), not with this drawing's.
-    const docB: CadDocument = co.comparedBlocks
-      ? { ...doc, blocks: { ...doc.blocks, ...co.comparedBlocks }, layers: co.comparedLayers ?? doc.layers }
-      : doc;
+    // Built once per compare result + drawing, not per frame. Only B's own blocks: a block deleted in B
+    // must not fall back to this drawing's definition.
+    let docB: CadDocument = doc;
+    if (co.comparedBlocks) {
+      const cached = compareDocBCache.get(co);
+      if (cached && cached.doc === doc) docB = cached.docB;
+      else {
+        docB = { ...doc, blocks: co.comparedBlocks, layers: co.comparedLayers ?? doc.layers };
+        compareDocBCache.set(co, { doc, docB });
+      }
+    }
     const drawEntityB = (ent: CadEntity, overrideColor?: string) => {
       drawEntity(ctx, ent, docB, {
         toScreen,

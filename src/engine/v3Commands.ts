@@ -996,7 +996,12 @@ export function tryStartV3Command(
         executed: true,
         docPatch: repaired ? () => plan.repairedDoc : undefined,
         pushUndo: repaired,
-        logs: [...logs, 'AUDIT: These object(s) would be deleted:', ...readable(plan.deletions), ...more(plan.deletions.length)],
+        logs: [
+          ...logs,
+          `AUDIT: These ${plan.deletions.length} object(s) would be deleted:`,
+          ...readable(plan.deletions),
+          ...(plan.deletions.length > 6 ? [`  … and ${plan.deletions.length - 6} more — choose Show to select all ${plan.deletions.length} on the canvas before deciding.`] : []),
+        ],
       };
     }
     case 'FLATTEN': {

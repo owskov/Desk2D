@@ -6155,7 +6155,12 @@ export const App: React.FC = () => {
               <CompareResultsPanel
                 session={currentTab.compareSession}
                 doc={doc}
-                comparedDoc={tabs.find((t) => t.doc.id === currentTab.compareSession?.comparedDocId)?.doc ?? null}
+                comparedDoc={(() => {
+                  // Another tab (never this one: a "Save As" revision keeps the same id), preferring the same name.
+                  const s = currentTab.compareSession;
+                  const docs = tabs.filter((t) => t !== currentTab).map((t) => (t.beditSession ? t.beditSession.savedDoc : t.doc)).filter((d) => d.id === s?.comparedDocId);
+                  return docs.find((d) => d.name === s?.comparedName) ?? docs[0] ?? null;
+                })()}
                 onChangeSession={(session) =>
                   mutateTab((tab) => ({ ...tab, compareSession: session, compareOverlay: compareSessionOverlay(session) }))
                 }
@@ -6175,8 +6180,16 @@ export const App: React.FC = () => {
           onSaveBedit={handleSaveBedit}
           onCloseBedit={handleCloseBedit}
           onExitTrace={() => {
+            // An unfinished drawing command (e.g. LINE after its first point) must not continue into the drawing.
+            const unfinished = activeCommand?.name;
+            if (unfinished) {
+              setActiveCommand(null);
+              setSuspendedStack([]);
+            }
             commitDocChange((d) => ({ ...d, activeTraceId: null }), false);
-            appendLogs(['TRACE: Exited active review trace. New objects now draw on the base model.']);
+            appendLogs([
+              `TRACE: Exited active review trace. New objects now draw on the base model.${unfinished ? ` (The unfinished ${unfinished} was cancelled.)` : ''}`,
+            ]);
           }}
           onCameraChange={(cam: CameraState) => commitDocChange((d) => ({ ...d, camera: cam }), false)}
           onSelectChange={setSelectedIds}

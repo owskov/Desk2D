@@ -293,8 +293,9 @@ export default {
         const p2 = await worldToPagePoint(page, 1500, 900);
         await page.mouse.click(p1.x, p1.y);
         await page.mouse.click(p2.x, p2.y);
-        await page.keyboard.press('Escape');
         await waitRaf(page);
+        // LINE is still running (waiting for its next point) when the user clicks Exit Trace.
+        assert((await summary()).activeCommand?.name === 'LINE', 'LINE should still wait for its next point');
         let d = await getActiveDoc(page);
         assert(d.entities.length === baseCount, 'Drawing on the review layer changed the drawing itself');
         assert(d.traces.find((t) => t.id === traceId)?.entities.length === 1, 'Comment line not stored on the review layer');
@@ -305,6 +306,12 @@ export default {
         await waitRaf(page);
         const st = await page.evaluate(() => window.__DESK2D_TEST__.getStateSummary());
         assert(!(await getActiveDoc(page)).activeTraceId && st.activeCommand === null && st.selectionIds.length === 0, 'Exit Trace clicked through to the drawing');
+        // The unfinished LINE was ended with the trace: the next click must not draw into the drawing itself.
+        const p3 = await worldToPagePoint(page, 2500, 1500);
+        await page.mouse.click(p3.x, p3.y);
+        await waitRaf(page);
+        await page.keyboard.press('Escape');
+        assert((await getActiveDoc(page)).entities.length === baseCount, 'A click after Exit Trace drew into the drawing (unfinished LINE kept running)');
         // Hidden → Draw On shows the layer again; × asks before deleting a layer with comments.
         await clickRibbonTool(page, /^Review Trace$/i);
         await page.locator('.modal-card button', { hasText: /^Shown$/ }).first().click();

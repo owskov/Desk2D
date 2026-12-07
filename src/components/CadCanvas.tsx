@@ -518,12 +518,27 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
     }
   }, [activeCommand?.pointModifier]);
 
+  // A drag-box started in a "select objects" step of a command (released on the canvas → handleMouseUp).
+  const commandBoxRef = useRef(false);
+  useEffect(() => {
+    // The command ended or moved on (Enter, Esc, chip) while a drag-box was open: drop the box.
+    if (commandBoxRef.current && activeCommand?.mode !== 'SELECT') {
+      commandBoxRef.current = false;
+      setSelectionBox(null);
+    }
+  }, [activeCommand]);
+
   // Clear stuck PowerTrim drag if mouseup occurs outside the canvas
   useEffect(() => {
     const onWinMouseUp = () => {
       if (powerTrimRef.current) {
         powerTrimRef.current = null;
         setPowerTrimTrail(null);
+      }
+      // Released outside the canvas (canvas mouseup clears the ref first): cancel the command drag-box.
+      if (commandBoxRef.current) {
+        commandBoxRef.current = false;
+        setSelectionBox(null);
       }
     };
     window.addEventListener('mouseup', onWinMouseUp);
@@ -1410,8 +1425,13 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
         };
         return;
       }
+      if (commandBoxRef.current) {
+        commandBoxRef.current = false;
+        setSelectionBox(null);
+      }
       if (activeCommand.mode === 'SELECT' && isObjectPickStep(activeCommand) && !findEntityAtWorld(wp, paneCam.zoom)) {
         // Empty spot in a "select objects" step: drag = window/crossing box (like plain selection), plain click = normal pick.
+        commandBoxRef.current = true;
         setSelectionBox({ startWorld: wp, endWorld: wp, crossing: false });
         return;
       }
@@ -1579,7 +1599,8 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
       commitLiveCamera();
       return;
     }
-    if (selectionBox && e.button === 0 && activeCommand?.mode === 'SELECT') {
+    if (selectionBox && e.button === 0 && activeCommand?.mode === 'SELECT' && commandBoxRef.current) {
+      commandBoxRef.current = false;
       const sp = getLocalScreenPt(e);
       const pane = getActivePane();
       const startSp = paneWorldToScreen(selectionBox.startWorld, pane);

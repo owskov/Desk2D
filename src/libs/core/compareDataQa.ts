@@ -187,9 +187,19 @@ function hasNonZeroZ(obj: unknown, depth = 0): boolean {
 
 /** Objects with height (Z) values: still stored in the drawing, or found and flattened by the DXF/DWG import. */
 export function findZDriftEntityIds(doc: CadDocument): string[] {
-  return doc.entities
-    .filter((e) => (typeof e.importedZ === 'number' && Math.abs(e.importedZ) > 1e-9) || hasNonZeroZ(e))
-    .map((e) => e.id);
+  const has = (e: CadEntity) => (typeof e.importedZ === 'number' && Math.abs(e.importedZ) > 1e-9) || hasNonZeroZ(e);
+  // A block whose own geometry had height counts for every insert of it (nested blocks included).
+  const blockZ = new Map<string, boolean>();
+  const blockHasZ = (name: string, depth = 0): boolean => {
+    const known = blockZ.get(name);
+    if (known !== undefined) return known;
+    blockZ.set(name, false); // guards against self-referencing blocks
+    const def = doc.blocks[name];
+    const res = Boolean(def) && depth < 16 && def.entities.some((c) => has(c) || (c.type === 'insert' && blockHasZ(c.blockName, depth + 1)));
+    blockZ.set(name, res);
+    return res;
+  };
+  return doc.entities.filter((e) => has(e) || (e.type === 'insert' && blockHasZ(e.blockName))).map((e) => e.id);
 }
 
 function entitiesTouchingPoints(doc: CadDocument, points: readonly Point2D[], tol: number): string[] {
@@ -332,14 +342,16 @@ export function applyPreflightFix(doc: CadDocument, fix: PreflightFix, plan?: Au
     case 'flattenZ': {
       const ids = new Set(findZDriftEntityIds(doc));
       const flat = enforcePure2DDocument(doc).doc;
-      const entities = flat.entities.map((e) => {
+      const strip = (e: CadEntity): CadEntity => {
         if (e.importedZ === undefined) return e;
         const { importedZ: _drop, ...rest } = e;
         return rest as CadEntity;
-      });
+      };
+      const entities = flat.entities.map(strip);
+      const blocks = Object.fromEntries(Object.entries(flat.blocks).map(([k, b]) => [k, b.entities.some((c) => c.importedZ !== undefined) ? { ...b, entities: b.entities.map(strip) } : b]));
       const anyLiveZ = doc.entities.some((e) => ids.has(e.id) && hasNonZeroZ(e));
       return {
-        doc: { ...flat, settings: doc.settings, entities },
+        doc: { ...flat, settings: doc.settings, entities, blocks },
         changed: ids.size,
         log: anyLiveZ ? `Flattened ${ids.size} object(s) to Z = 0.` : `Marked ${ids.size} object(s) with imported height as checked.`,
       };
@@ -445,7 +457,12 @@ export function buildBom(doc: CadDocument, opts: BomOptions = {}): BomResult {
     const attrs: Record<string, string> = {};
     if (isBlock) {
       for (const def of doc.blocks[e.blockName]?.attDefs ?? []) if (def.defaultValue) attrs[def.tag] = def.defaultValue;
-      for (const [k, v] of Object.entries(e.attributes ?? {})) if (v !== undefined && v !== '') attrs[k] = v;
+      // A value typed on the insert wins — also a deliberately blank one (blank ≠ "use the default").
+      for (const [k, v] of Object.entries(e.attributes ?? {})) {
+        if (v === undefined) continue;
+        if (v === '') delete attrs[k];
+        else attrs[k] = v;
+      }
     }
     const text = 'text' in e && typeof e.text === 'string' ? e.text : '';
     let key: string;
@@ -653,9 +670,10 @@ export function importCompareEntitiesSafe(target: CadDocument, source: CadDocume
     if (Math.abs(a.basePoint.x - b.basePoint.x) > 1e-9 || Math.abs(a.basePoint.y - b.basePoint.y) > 1e-9) return false;
     return a.entities.every((ea, i) => entitiesEquivalent(ea, source, b.entities[i], target));
   };
-  const usedNames = new Set(Object.keys(target.blocks));
+  // Reserve every name already taken on either side before inventing new ones (NAME_REV2 may itself be a source block).
+  const usedNames = new Set([...Object.keys(target.blocks), ...needed]);
   for (const name of needed) {
-    if (!target.blocks[name]) { usedNames.add(name); continue; }
+    if (!target.blocks[name]) continue;
     if (sameBlock(name)) continue;
     let n = 2;
     while (usedNames.has(`${name}_REV${n}`)) n++;

@@ -61,6 +61,7 @@ import {
   divideOrMeasureWithBlock,
   effectiveLinearRotation,
   entityBBox,
+  entityMatchesBox,
   entityDistanceToPoint,
   entityToPrimitives,
   LAYER_HANDLE_PREFIX,
@@ -731,23 +732,23 @@ function appendEntityWithInferredConstraints(
  * rather than specify a geometric coordinate. In object-pick steps, OSNAP/Polar/Ortho/Grid snap
  * MUST be bypassed so rim clicks on circles/arcs and TRIM/OFFSET/DIMRADIUS picks are never hijacked.
  */
-/** Visible, unlocked objects inside (window) or touching (crossing) the box p1–p2. */
+/**
+ * Visible, unlocked objects inside (window) or touching (crossing) the box p1–p2 — same geometry test as plain
+ * box selection on the canvas (a crossing box must really touch the object, not just its bounding box), and a
+ * grouped object brings its whole group, like a click does.
+ */
 function boxSelectIds(doc: CadDocument, p1: Point2D, p2: Point2D, crossing: boolean): string[] {
-  const bMinX = Math.min(p1.x, p2.x);
-  const bMaxX = Math.max(p1.x, p2.x);
-  const bMinY = Math.min(p1.y, p2.y);
-  const bMaxY = Math.max(p1.y, p2.y);
-  const ids: string[] = [];
+  const box = { minX: Math.min(p1.x, p2.x), minY: Math.min(p1.y, p2.y), maxX: Math.max(p1.x, p2.x), maxY: Math.max(p1.y, p2.y) };
+  const usable = (ent: CadEntity) => isEntityVisible(ent, doc) && !isEntityLocked(ent, doc);
+  const ids = new Set<string>();
+  const groups = new Set<string>();
   for (const ent of doc.entities) {
-    if (!isEntityVisible(ent, doc) || isEntityLocked(ent, doc)) continue;
-    const eb = entityBBox(ent, doc);
-    if (!isBBoxValid(eb)) continue;
-    const match = crossing
-      ? eb.maxX >= bMinX && eb.minX <= bMaxX && eb.maxY >= bMinY && eb.minY <= bMaxY
-      : eb.minX >= bMinX && eb.maxX <= bMaxX && eb.minY >= bMinY && eb.maxY <= bMaxY;
-    if (match) ids.push(ent.id);
+    if (!usable(ent) || !entityMatchesBox(ent, box, crossing, doc)) continue;
+    if (ent.groupId) groups.add(ent.groupId);
+    else ids.add(ent.id);
   }
-  return ids;
+  if (groups.size > 0) for (const ent of doc.entities) if (ent.groupId && groups.has(ent.groupId) && usable(ent)) ids.add(ent.id);
+  return Array.from(ids);
 }
 
 export function isObjectPickStep(state: ActiveCommandState | null): boolean {
@@ -2382,6 +2383,24 @@ export function handleCommandPoint(
       logs: [
         `${label}: Applied to ${nextIds.length} object(s) and solved (${outcome.solveResult?.satisfiedCount ?? 0}/${outcome.solveResult?.totalCount ?? 0} satisfied).`,
       ],
+    };
+  }
+
+  // Window / Crossing chosen from the option chips (or typed W / C): two clicks on the canvas give the box.
+  if (state.mode === 'SELECT_W' || state.mode === 'SELECT_C') {
+    const isCrossing = state.mode === 'SELECT_C';
+    if (state.points.length === 0) {
+      return {
+        nextState: { ...state, points: [worldPt], basePoint: worldPt, prompt: `${state.name} (${isCrossing ? 'Crossing' : 'Window'}) Specify opposite corner:` },
+      };
+    }
+    const set = new Set(state.entityIds ?? []);
+    for (const id of boxSelectIds(doc, state.points[0], worldPt, isCrossing)) set.add(id);
+    const arr = Array.from(set);
+    return {
+      nextState: { ...state, mode: 'SELECT', points: [], basePoint: null, entityIds: arr, prompt: `${state.name} ${arr.length} object(s) selected — click more or press Enter:` },
+      selection: set,
+      logs: [`${state.name}: ${arr.length} object(s) selected.`],
     };
   }
 

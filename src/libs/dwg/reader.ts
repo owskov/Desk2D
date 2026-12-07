@@ -152,6 +152,18 @@ function snapStandardLineweightMm(mm: number): number {
 }
 
 /** Map LibreDWG entity `linewt` enum (`29`=ByLayer, `30`=ByBlock, `31`=Default, `0..23`=standard mm table). */
+/** Largest |Z| on a raw DWG entity's points (start/end/centre/insertion/position, vertices, elevation). */
+export function dwgRawElevation(ent: unknown): number {
+  const e = ent as Record<string, any> | null;
+  if (!e || typeof e !== 'object') return 0;
+  let z = 0;
+  const take = (v: unknown) => { const n = Math.abs(Number(v)); if (Number.isFinite(n) && n > z) z = n; };
+  for (const k of ['startPoint', 'endPoint', 'center', 'insertionPoint', 'position', 'point', 'textPoint']) take(e[k]?.z);
+  take(e.elevation);
+  if (Array.isArray(e.vertices)) for (const v of e.vertices) take(v?.z);
+  return z;
+}
+
 function mapEntityLineweight(lw?: number, isPreR2000 = false): number {
   if (lw === undefined || lw === null || lw < 0) return -1;
   if (lw === 29 || lw === 30) return -1; // 29 = ByLayer, 30 = ByBlock
@@ -1980,7 +1992,9 @@ export function dwgDatabaseToCadDocument(
     if (out.length === 0 && ce?.type && !DWG_AUX_ENTITY_TYPES.has(String(ce.type).toUpperCase())) {
       droppedCount++;
     }
-    return out;
+    // Remember a height (Z) that was flattened away, so Pre-Export Check can report it (like the DXF import).
+    const z = dwgRawElevation(ce);
+    return z > 1e-9 ? out.map((e) => ({ ...e, importedZ: z })) : out;
   };
 
   const blocks: Record<string, BlockDefinition> = {};

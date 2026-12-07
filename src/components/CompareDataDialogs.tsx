@@ -69,9 +69,10 @@ function useDefaultSeparator(): ',' | ';' {
 export const CompareDialog: React.FC<CompareDataDialogProps> = ({
   doc, otherDocs, onClose, onLog, onSetCompareOverlay, onSetCompareSession, onZoomWindow, onRunHostAction,
 }) => {
-  const [targetId, setTargetId] = useState(() => pickDefaultCompareTarget(doc, otherDocs, SAMPLE_DRAWING_NAMES));
+  // By position, not id: a "Save As" copy of a drawing keeps the same id as the original.
+  const [targetIdx, setTargetIdx] = useState(() => Math.max(0, otherDocs.findIndex((d) => d.id === pickDefaultCompareTarget(doc, otherDocs, SAMPLE_DRAWING_NAMES))));
   const [skipHidden, setSkipHidden] = useState(true);
-  const target = otherDocs.find((d) => d.id === targetId) ?? null;
+  const target = otherDocs[targetIdx] ?? null;
   // Which one is older? Guessed from the names (rev A < rev B, v2 < v3), always shown and changeable.
   const [newerChoice, setNewerChoice] = useState<boolean | null>(null);
   const currentIsNewer = newerChoice ?? (target ? guessCurrentIsNewer(doc.name, target.name) : false);
@@ -116,9 +117,9 @@ export const CompareDialog: React.FC<CompareDataDialogProps> = ({
             <p className="prop-hint">Red = removed, green = added, blue = moved — counted from the older to the newer drawing.</p>
             <label>
               <span>Compare this drawing (<strong>{doc.name}</strong>) with:</span>
-              <select data-testid="compare-target-select" value={targetId} onChange={(e) => { setTargetId(e.target.value); setNewerChoice(null); }}>
-                {otherDocs.map((d) => (
-                  <option key={d.id} value={d.id}>{d.name} ({d.entities.length} objects)</option>
+              <select data-testid="compare-target-select" value={String(targetIdx)} onChange={(e) => { setTargetIdx(Number(e.target.value)); setNewerChoice(null); }}>
+                {otherDocs.map((d, i) => (
+                  <option key={i} value={String(i)}>{d.name} ({d.entities.length} objects)</option>
                 ))}
               </select>
             </label>
@@ -288,7 +289,8 @@ export const BomDialog: React.FC<CompareDataDialogProps> = ({
   const defaultSep = useDefaultSeparator();
   const [separator, setSeparator] = useState<',' | ';'>(defaultSep);
   const scopeIds = useSelection && hasSelection ? selectedIds : undefined;
-
+  // Another scope has other block types: a filter from the old scope could hide everything with no way back.
+  useEffect(() => setBlockFilter(null), [scopeIds]);
   const bom = useMemo(
     () => buildBom(doc, {
       ids: scopeIds,
@@ -627,6 +629,10 @@ export const PreflightDialog: React.FC<CompareDataDialogProps> = ({ doc, onClose
   };
   const fix = (c: PreflightCategory) => {
     if (!c.fix) return;
+    if (doc.activeTraceId) {
+      onLog(['PREEXPORTAUDIT: A review trace is active — exit it first (the fix changes the drawing itself, not the comments).']);
+      return;
+    }
     if (c.fix === 'audit') { setConfirmAudit(true); return; }
     const res = applyPreflightFix(doc, c.fix);
     onCommitDoc(() => res.doc, true);
@@ -666,10 +672,10 @@ export const PreflightDialog: React.FC<CompareDataDialogProps> = ({ doc, onClose
         </ul>
         {confirmAudit && audit && (
           <div ref={confirmRef} className="warning-box" role="alertdialog" aria-label="Confirm repair" data-testid="preflight-audit-confirm">
-            {audit.repairs.length > 0 && <p><strong>Will be repaired:</strong></p>}
-            <ul>{audit.repairs.slice(0, 8).map((i, n) => <li key={`r${n}`}>{i.text}</li>)}</ul>
-            {audit.deletions.length > 0 && <p><strong>Will be deleted:</strong></p>}
-            <ul>{audit.deletions.slice(0, 8).map((i, n) => <li key={`d${n}`}>{i.text}</li>)}</ul>
+            {audit.repairs.length > 0 && <p><strong>Will be repaired ({audit.repairs.length}):</strong></p>}
+            <ul className="preflight-confirm-list">{audit.repairs.map((i, n) => <li key={`r${n}`}>{i.text}</li>)}</ul>
+            {audit.deletions.length > 0 && <p><strong>Will be deleted ({audit.deletions.length}):</strong></p>}
+            <ul className="preflight-confirm-list" data-testid="preflight-audit-deletions">{audit.deletions.map((i, n) => <li key={`d${n}`}>{i.text}</li>)}</ul>
             <div className="mini-row">
               <button
                 type="button"
