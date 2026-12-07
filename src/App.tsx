@@ -1302,13 +1302,15 @@ export const App: React.FC = () => {
             if (!isTraceActive && !isUnitSwitch && prevFixIds.size > 0 && nextFixIds.size > 0) {
               const prevById = new Map(tab.doc.entities.map((e) => [e.id, e]));
               let blockedFix = false;
+              let blockedPinRemap = false;
               const pinnedEntities = nextDoc.entities.map((e) => {
                 if (!prevFixIds.has(e.id) || !nextFixIds.has(e.id)) return e;
                 const prevE = prevById.get(e.id);
                 if (!prevE || prevE === e) return e;
                 if (!wholeFixIds.has(e.id)) {
-                  if (!movesPinnedPoint(pointFixList, e)) return e;
+                  if (!movesPinnedPoint(pointFixList, e, undefined, { entity: prevE, constraints: tab.doc.constraints ?? [] })) return e;
                   blockedFix = true;
+                  blockedPinRemap ||= nextDoc.constraints !== tab.doc.constraints;
                   return prevE;
                 }
                 const restored = restoreFixedEntityGeometry(prevE, e);
@@ -1319,8 +1321,13 @@ export const App: React.FC = () => {
                 return e;
               });
               if (blockedFix) {
-                nextDoc = { ...nextDoc, entities: pinnedEntities };
                 warningSet.add(paramMsg('fixKept'));
+                // A failed topology edit must leave both the old geometry and the old endpoint references in place.
+                if (blockedPinRemap) {
+                  recordOutcome(false, Array.from(warningSet), true);
+                  return prev;
+                }
+                nextDoc = { ...nextDoc, entities: pinnedEntities };
               }
             }
 

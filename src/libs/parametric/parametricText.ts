@@ -72,7 +72,7 @@ export const CONSTRAINT_KIND_HELP: Record<AppLanguage, Record<Kind, string>> = {
     verticalDist: 'Locks the vertical (Y) distance.',
     radius: 'Locks the radius of a circle or arc.',
     diameter: 'Locks the diameter of a circle.',
-    angle: 'Locks the angle of a line, or between two lines.',
+    angle: 'Locks the angle of one line or the angle between two lines. At a shared corner, use the inside angle.',
   },
   da: {
     horizontal: 'Gør en streg vandret.',
@@ -92,7 +92,7 @@ export const CONSTRAINT_KIND_HELP: Record<AppLanguage, Record<Kind, string>> = {
     verticalDist: 'Låser den lodrette (Y) afstand.',
     radius: 'Låser radius på en cirkel eller bue.',
     diameter: 'Låser diameteren på en cirkel.',
-    angle: 'Låser vinklen på en streg eller mellem to streger.',
+    angle: 'Låser vinklen på en streg eller mellem to streger. I et fælles hjørne bruges den indvendige vinkel.',
   },
 };
 
@@ -138,6 +138,7 @@ const MESSAGES: Record<AppLanguage, Record<string, string>> = {
     lockChip: 'Keep {val}',
     gcClickOne: '{cmd}: click an object to make it {label} (Esc/Enter to finish):',
     dcFirst: '{cmd}: click the first object for {label}:',
+    dcCompatible: '{cmd}: Click a compatible object for {label}.',
     dcCircle: '{cmd}: click a circle or arc for {label}:',
     gcFixClick: '{cmd}: click near an end to lock only that point, or elsewhere on an object to lock all of it (Esc/Enter to finish):',
     needRound: '"{kind}" requires a Circle or Arc (you picked: {type}).',
@@ -256,6 +257,7 @@ const MESSAGES: Record<AppLanguage, Record<string, string>> = {
     lockChip: 'Behold {val}',
     gcClickOne: '{cmd}: klik på et objekt for at gøre det {label} (Esc/Enter afslutter):',
     dcFirst: '{cmd}: klik på det første objekt til {label}:',
+    dcCompatible: '{cmd}: Klik på et objekt, der kan bruges til {label}.',
     dcCircle: '{cmd}: klik på en cirkel eller bue til {label}:',
     gcFixClick: '{cmd}: klik nær et endepunkt for kun at låse det punkt, eller et andet sted på objektet for at låse det hele (Esc/Enter afslutter):',
     needRound: '"{kind}" kræver en cirkel eller bue (du valgte: {type}).',

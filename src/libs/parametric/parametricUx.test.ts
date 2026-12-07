@@ -79,6 +79,51 @@ describe('AUTOCONSTRAINT (report §2.6)', () => {
     expect(dof.overConstrainedIds).toHaveLength(0);
   });
 
+  it('DOFCHECK separates the fixed rectangle from a hole that can still move vertically and resize', () => {
+    const edges = ['bottom', 'right', 'top', 'left'];
+    const rect: CadDocument = {
+      ...createBlankDocument(),
+      entities: [
+        L('bottom', [0, 0], [200, 0]), L('right', [200, 0], [200, 100]),
+        L('top', [200, 100], [0, 100]), L('left', [0, 100], [0, 0]), C('hole', [20, 30], 5),
+      ],
+    };
+    const auto = run(rect, 'AUTOCONSTRAINT', edges).doc;
+    const doc: CadDocument = {
+      ...auto,
+      constraints: [
+        ...(auto.constraints ?? []),
+        { id: 'pin', kind: 'fix', category: 'geometric', entityIds: ['left'], pointIndices: [1], anchorPoints: [{ x: 0, y: 0 }] },
+        { id: 'width', kind: 'distance', category: 'dimensional', entityIds: ['bottom'], targetValue: 200 },
+        { id: 'height', kind: 'verticalDist', category: 'dimensional', entityIds: ['right'], targetValue: 100 },
+        { id: 'hole-x', kind: 'horizontalDist', category: 'dimensional', entityIds: ['left', 'hole'], pointIndices: [0, 2], targetValue: 20 },
+      ],
+    };
+    const dof = analyzeParametricDof(doc);
+    expect([...dof.fullyConstrainedIds].sort()).toEqual([...edges].sort());
+    expect(dof.underConstrainedIds).toEqual(['hole']);
+    expect(dof.entities.hole.remainingDof).toBe(2);
+    expect(dof.overConstrainedIds).toHaveLength(0);
+  });
+
+  it('sets the 45-degree inside angle on a joined bracket drawn with a reversed brace', () => {
+    const bracket: CadDocument = {
+      ...createBlankDocument(),
+      entities: [L('wall', [0, 0], [0, 70]), L('shelf', [0, 70], [80, 70]), L('brace', [80, 70], [0, 0])],
+    };
+    const auto = run(bracket, 'AUTOCONSTRAINT', []).doc;
+    const measured = startCommand('DCANGLE', auto, new Set(['shelf', 'brace'])).nextState!.numbers![0];
+    expect(measured).toBeCloseTo(41.1859, 3);
+    const angled = run(auto, 'DCANGLE', ['shelf', 'brace'], '45').doc;
+    expect(angled.constraints?.find((c) => c.kind === 'angle')).toMatchObject({ expression: '45' });
+    const sized = run(angled, 'DCDISTANCE', ['shelf'], '100').doc;
+    expect(len(line(sized, 'shelf'))).toBeCloseTo(100, 4);
+    expect(angleBetween(line(sized, 'shelf'), line(sized, 'brace'))).toBeCloseTo(45, 4);
+    const reversed = run(sized, 'REVERSE', ['brace']).doc;
+    expect(reversed.constraints?.find((c) => c.kind === 'angle')).toMatchObject({ expression: '45' });
+    expect(analyzeParametricDof(reversed).conflictingConstraintIds).toEqual([]);
+  });
+
   it('explains holes that are left floating instead of silently ignoring them', () => {
     const res = run(fixture(), 'AUTOCONSTRAINT', []);
     expect(analyzeParametricDof(res.doc).redundantConstraintIds).toHaveLength(0);
@@ -252,6 +297,18 @@ describe('GCFIX can lock a single point (report §2.8, §4)', () => {
     expect(reversed.entities[1]).toBe(doc.entities[1]);
     expect(reversed.constraints?.[0]).toMatchObject({ pointIndices: [3, 2, 0], anchorPoints: anchors });
     expect(movesPinnedPoint(reversed.constraints ?? [], reversed.entities[0])).toBe(false);
+  });
+
+  it('REVERSE preserves a pin with a small pre-existing residual while a real displacement is blocked', () => {
+    const entity = L('a', [5e-7, 0], [120, 0]);
+    const constraints: ParametricConstraint[] = [
+      { id: 'pin', kind: 'fix', category: 'geometric', entityIds: ['a'], pointIndices: [0], anchorPoints: [{ x: 0, y: 0 }] },
+    ];
+    const original = { ...createBlankDocument(), entities: [entity], constraints };
+    const reversed = run(original, 'REVERSE', ['a']).doc;
+    const previous = { entity, constraints };
+    expect(movesPinnedPoint(reversed.constraints ?? [], reversed.entities[0], undefined, previous)).toBe(false);
+    expect(movesPinnedPoint(reversed.constraints ?? [], L('a', [120, 0], [1, 0]), undefined, previous)).toBe(true);
   });
 });
 

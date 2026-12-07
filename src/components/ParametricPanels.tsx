@@ -20,6 +20,7 @@ import {
   describeEntity,
   getConstraintEntityBounds,
   measureConstraintDefaultValue,
+  measureJoinedLineAngle,
   type InteractiveConstraintPickSpec,
   isEntityCompatibleWithConstraint,
   paramMsg,
@@ -93,6 +94,8 @@ const KIND_GLYPH: Record<ParametricConstraint['kind'], string> = {
 };
 
 const t = (lang: AppLanguage, en: string, da: string) => (lang === 'da' ? da : en);
+const objectCount = (n: number, lang: AppLanguage) =>
+  `${n} ${n === 1 ? t(lang, 'object', 'objekt') : t(lang, 'objects', 'objekter')}`;
 
 /* ------------------------------------------------------------------------------------------------ */
 /* Add constraint (GEOMCONSTRAINT / DIMCONSTRAINT)                                                   */
@@ -180,7 +183,8 @@ export const ConstraintBuilderPanel: React.FC<ParametricPanelProps> = ({
   // Prefill the value with what the selection measures today (Ø8 stays 8 instead of jumping to 100).
   const measuredText = useMemo(() => {
     if (cat !== 'dimensional' || compatibleEntities.length < bounds.min) return null;
-    const m = measureConstraintDefaultValue(dKind, compatibleEntities);
+    const corner = dKind === 'angle' ? measureJoinedLineAngle(compatibleEntities) : undefined;
+    const m = corner?.value ?? measureConstraintDefaultValue(dKind, compatibleEntities);
     return m !== null && Number.isFinite(m) ? String(Number(m.toFixed(6))) : null;
   }, [cat, dKind, compatibleEntities, bounds.min]);
   useEffect(() => {
@@ -246,7 +250,7 @@ export const ConstraintBuilderPanel: React.FC<ParametricPanelProps> = ({
     }
     if (!canApplyDirect) {
       if (onStartConstrainPick) startCanvasPick();
-      else setError({ message: compatibilityWarning ?? t(uiLang, `Select ${bounds.min} object(s) first.`, `Vælg ${bounds.min} objekt(er) først.`) });
+      else setError({ message: compatibilityWarning ?? t(uiLang, `Select ${objectCount(bounds.min, uiLang)} first.`, `Vælg ${objectCount(bounds.min, uiLang)} først.`) });
       return;
     }
     const outcome = tryApplyConstraintSafely(doc, {
@@ -278,7 +282,7 @@ export const ConstraintBuilderPanel: React.FC<ParametricPanelProps> = ({
   const need = Math.max(1, bounds.min - preseedIds.length);
   const countText =
     bounds.min === bounds.max
-      ? t(uiLang, `${bounds.min} object(s)`, `${bounds.min} objekt(er)`)
+      ? objectCount(bounds.min, uiLang)
       : t(uiLang, `${bounds.min}–${bounds.max} objects`, `${bounds.min}–${bounds.max} objekter`);
   const paramNames = (doc.parameters ?? []).map((p) => p.name);
 
@@ -346,9 +350,7 @@ export const ConstraintBuilderPanel: React.FC<ParametricPanelProps> = ({
         <p className="param-help" data-testid="constraint-kind-help">
           <strong>{constraintKindName(activeKind, uiLang)}:</strong> {constraintKindHelp(activeKind, uiLang)}{' '}
           {t(uiLang, 'Needs', 'Kræver')} {countText}.{' '}
-          {canApplyDirect
-            ? t(uiLang, `Ready: ${compatibleIds.length} selected object(s) fit.`, `Klar: ${compatibleIds.length} valgt(e) objekt(er) passer.`)
-            : t(uiLang, 'Pick the objects on the drawing next.', 'Vælg objekterne på tegningen bagefter.')}
+          {!canApplyDirect && t(uiLang, 'Pick on the drawing next.', 'Vælg på tegningen bagefter.')}
         </p>
 
         {cat === 'dimensional' && (
@@ -455,8 +457,8 @@ export const ConstraintBuilderPanel: React.FC<ParametricPanelProps> = ({
           {deadEndMutant && !canApplyDirect
             ? 'Apply & Solve'
             : canApplyDirect
-              ? t(uiLang, `Apply to ${compatibleIds.length} selected`, `Anvend på ${compatibleIds.length} valgte`)
-              : t(uiLang, `Pick ${need} Object${need > 1 ? 's' : ''} on Canvas →`, `Vælg ${need} objekt${need > 1 ? 'er' : ''} på tegningen →`)}
+              ? t(uiLang, `Apply to ${objectCount(compatibleIds.length, uiLang)}`, `Anvend på ${objectCount(compatibleIds.length, uiLang)}`)
+              : t(uiLang, `Pick ${objectCount(need, uiLang)} on Canvas →`, `Vælg ${objectCount(need, uiLang)} på tegningen →`)}
         </button>
       </div>
     </>

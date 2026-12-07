@@ -775,16 +775,36 @@ export function isWholeEntityFix(c: ParametricConstraint): boolean {
 }
 
 /** True when an edit moved a point that a point-level Fix pins (the edit must then be rejected). */
-export function movesPinnedPoint(constraints: readonly ParametricConstraint[], e: CadEntity, tol = 1e-7): boolean {
+export function movesPinnedPoint(
+  constraints: readonly ParametricConstraint[],
+  e: CadEntity,
+  tol = 1e-7,
+  previous?: { entity: CadEntity; constraints: readonly ParametricConstraint[] },
+): boolean {
   for (const c of constraints) {
     if (!isPointFix(c) || c.entityIds[0] !== e.id) continue;
     const pins = c.pointIndices!;
     for (let k = 0; k < pins.length; k++) {
       const p = point(e, pins[k]);
-      if (!p || dist(p, c.anchorPoints![k]) > tol) return true;
+      if (!p) return true;
+      const anchor = c.anchorPoints![k];
+      if (dist(p, anchor) <= tol) continue;
+      // A solved sketch can already have a small residual. Remapping a pin to another index
+      // during REVERSE is valid if the physical point itself stays at its previous coordinate.
+      const old = previous?.constraints.find((rule) => rule.id === c.id && isPointFix(rule));
+      const oldIndex = old?.pointIndices?.[k];
+      const oldAnchor = old?.anchorPoints?.[k];
+      const oldPoint = previous && oldIndex !== undefined ? point(previous.entity, oldIndex) : undefined;
+      if (!oldPoint || !oldAnchor || dist(oldAnchor, anchor) > tol || dist(oldPoint, p) > tol) return true;
     }
   }
   return false;
+}
+
+/** Convert a corner angle to the directed angle used in the solver equations. */
+export function directedConstraintAngle(c: ParametricConstraint, value: number): number {
+  const ref = c.angleReference;
+  return ref ? ref.direction * value + ref.offset : value;
 }
 
 function compile(c: ParametricConstraint, entities: Map<string, CadEntity>, fixed: Set<string>,
@@ -958,7 +978,7 @@ function compile(c: ParametricConstraint, entities: Map<string, CadEntity>, fixe
         if (!s?.length || (b && !t?.length) || (!b && c.kind !== 'angle')) return Infinity;
         const base = b ? s.angle : 0;
         const follower = t ?? s;
-        const offset = c.kind === 'angle' ? n * DEG2RAD * (reverse ? -1 : 1) :
+        const offset = c.kind === 'angle' ? directedConstraintAngle(c, n) * DEG2RAD * (reverse ? -1 : 1) :
           c.kind === 'perpendicular' ? Math.PI / 2 : 0;
         const difference = base + offset - follower.angle;
         const turn = c.kind === 'angle' ? normalizeAngleSigned(difference) : parallelTurn(difference);
@@ -1283,13 +1303,17 @@ export function remapConstraintsAfterReverse(
     let nextTarget = c.targetValue;
     let nextExpr = c.expression;
     let nextParamName = c.parameterName;
+    let angleReference = c.angleReference;
     const preservedDirViaVertexPair =
       c.entityIds.length === 1 &&
       revById.get(c.entityIds[0])?.type === 'polyline' &&
       (c.pointIndices?.length ?? 0) >= 2;
     if (c.kind === 'angle' && !preservedDirViaVertexPair) {
       const reversedCount = c.entityIds.slice(0, 2).filter((id) => revById.has(id)).length;
-      if (reversedCount === 1) {
+      if (reversedCount === 1 && angleReference) {
+        angleReference = { ...angleReference, offset: angleReference.offset === 0 ? 180 : 0 };
+        localChanged = true;
+      } else if (reversedCount === 1) {
         const exprTrim = c.expression?.trim();
         const paramTrim = c.parameterName?.trim();
         const hasValidParam = Boolean(
@@ -1333,6 +1357,7 @@ export function remapConstraintsAfterReverse(
       ...(nextIdx.length > 0 ? { pointIndices: nextIdx } : {}),
       ...(nextTarget !== c.targetValue ? { targetValue: nextTarget } : {}),
       ...(nextExpr !== c.expression ? { expression: nextExpr } : {}),
+      ...(angleReference !== c.angleReference ? { angleReference } : {}),
     };
     if (nextParamName !== c.parameterName) {
       if (nextParamName) updated.parameterName = nextParamName;

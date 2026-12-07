@@ -346,8 +346,8 @@ export default {
         assert(near(hole.center.x, 20) && near(Math.min(b.p1.x, b.p2.x), 0), `Hole lost its 20 mm to the pinned edge: ${hole.center.x}`);
         assert((await summary()).openModal === 'parameters', 'Parameters panel closed while editing');
         assert(await cell.isVisible() && await scenePixels() !== beforeUpdate, 'Parameters did not show the variable and live drawing together');
-        assert(/0 (over-defined|overbestemt)/i.test(await page.locator('.modal-docked').innerText()),
-          'Parameters reports a conflict on the solved plate');
+        assert(/(?:4 fully defined · 1 can still move · 0 over-defined|4 helt bestemt · 1 kan stadig flytte sig · 0 overbestemt)/i
+          .test(await page.locator('.modal-docked').innerText()), 'Parameters must report four fixed edges and only the hole as movable');
         await recordVisible('PARAMETERS');
         await page.locator('.modal-docked .modal-header h3').first().click();
         await page.keyboard.press('Control+z');
@@ -455,7 +455,7 @@ export default {
 
       // ── 9. Dimensions: vertical, diameter, radius, angle; bracket in both orders ─────────
       await recordStep('dy / Ø / R / ∠ dimensions and the 45° bracket solve without "unstable geometry"', 'Parametric > Vert, Diam, Radius, Angle', 'Verb-First pick + typed value', async () => {
-        const ids = await sketch([line('0,0', '0,50'), circle('60,25', 8), circle('110,25', 6), line('-150,30', '-150,100'), line('-150,100', '-70,100'), line('-150,30', '-70,100')], ['-180,-20', '160,130']);
+        const ids = await sketch([line('0,0', '0,50'), circle('60,25', 8), circle('110,25', 6), line('-150,30', '-150,100'), line('-150,100', '-70,100'), line('-70,100', '-150,30')], ['-180,-20', '160,130']);
         let doc = await pick('DCVERT', [[0, 25]], '70');
         assert(near(Math.abs(ent(doc, ids[0]).p2.y - ent(doc, ids[0]).p1.y), 70), 'DCVERT 70 not applied');
         assert(near(ent(doc, ids[0]).p1.y, 0, 1e-4), 'DCVERT moved the reference end');
@@ -475,7 +475,12 @@ export default {
         await page.keyboard.up('Shift');
         await ribbon('AUTOCONSTRAINT');
         await escapeAll();
+        await ribbon('DCANGLE');
+        await clickWorld(-170, 115);
+        await visibleLog(danishReview ? /DCANGLE:.*Klik.*Vinkel/i : /DCANGLE:.*Click.*Angle/i);
+        await escapeAll();
         doc = await pick('DCANGLE', [[-110, 100], [-110, 65]], '45');
+        assert(cons(doc).some((c) => c.kind === 'angle' && c.expression === '45'), 'The bracket has no driving 45-degree angle');
         let log = (await summary()).lastLogs.join(' ');
         assert(!/unstable|ustabil/i.test(log), `Angle 45 → unstable: ${log}`);
         doc = await pick('DCDISTANCE', [[-120, 100]], '100');
@@ -497,6 +502,8 @@ export default {
         await page.locator('[data-testid="constraint-kind-horizontal"]').click();
         const primary = page.locator('[data-testid="constraint-primary-btn"]');
         assert(await primary.isEnabled(), 'Builder primary button disabled with 0 selection (dead end)');
+        const helpText = await page.getByTestId('constraint-kind-help').innerText();
+        assert(/(?:Needs 1 object|Kræver 1 objekt)\./.test(helpText), `Builder has an unclear one-object requirement: ${helpText}`);
         await capture('GEOMCONSTRAINT-panel');
         await primary.click();
         await waitRaf(page);
@@ -992,6 +999,41 @@ export default {
         const dxf = await reopenDownload('Export DXF', 'application/dxf', 0);
         assert(!dxf.parameters?.length, 'DXF imported native variables that were not in the file');
         return 'Fixed end survived REVERSE and 101.6 mm → 4 in; changed to 5 in; .f2d has formula and rules; DXF has 5 in geometry and a loss notice';
+      });
+
+      await recordStep('Reverse a driving edge of a pinned plate without moving the pin or the joined corners', 'Auto-bind → point Fix → dimensions → Reverse', 'Canvas + Undo', async () => {
+        const ids = await sketch([line('0,0', '120,0'), line('120,0', '120,60'), line('120,60', '0,60'), line('0,60', '0,0')]);
+        await ribbon('AUTOCONSTRAINT');
+        await escapeAll();
+        await pick('GCFIX', [[1, 0]]);
+        await pick('DCDISTANCE', [[60, 0]], '120');
+        await pick('DCDISTANCE', [[0, 30]], '60');
+        // The attempted move can leave a solver-scale residual at the pin; it must not block a physical no-op.
+        await clickWorld(60, 60);
+        await submitCli(page, 'MOVE');
+        await submitCli(page, '60,60');
+        await submitCli(page, '60,85');
+        await escapeAll();
+        const before = await getActiveDoc(page);
+        assert(near(ent(before, ids[2]).p1.y, 60), 'MOVE displaced the fully constrained top edge');
+        const pin = cons(before).find((c) => c.kind === 'fix' && c.entityIds.includes(ids[0]));
+        assert(pin?.pointIndices?.[0] === 0, 'The fixture did not pin the starting point of the bottom edge');
+        await clickWorld(60, 0);
+        await submitCli(page, 'REVERSE');
+        await escapeAll();
+        const after = await getActiveDoc(page);
+        const edge = ent(before, ids[0]);
+        assert(sameLine(ent(after, ids[0]), { p1: edge.p2, p2: edge.p1 }), 'REVERSE did not reverse the plate edge');
+        assert(ids.slice(1).every((id) => sameLine(ent(after, id), ent(before, id))), 'REVERSE moved a joined edge');
+        const remappedPin = cons(after).find((c) => c.id === pin.id);
+        assert(remappedPin?.pointIndices?.[0] === 1 && JSON.stringify(remappedPin.anchorPoints) === JSON.stringify(pin.anchorPoints),
+          'REVERSE lost the fixed physical endpoint');
+        await capture('REVERSE-pinned-plate');
+        await undo();
+        const restored = await getActiveDoc(page);
+        assert(sameLine(ent(restored, ids[0]), edge) && cons(restored).find((c) => c.id === pin.id)?.pointIndices?.[0] === 0,
+          'One Ctrl+Z did not restore both edge order and the physical pin');
+        return 'Endpoint order reversed, all geometry stayed in place, and one Ctrl+Z restored edge order and pin indices';
       });
 
       assert(COMMANDS.every((cmd) => visuallyVerified.has(cmd)), `Missing visible outcome: ${COMMANDS.filter((cmd) => !visuallyVerified.has(cmd)).join(', ')}`);

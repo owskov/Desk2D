@@ -3,6 +3,7 @@ import { isEntityLocked } from '../core/colors';
 import { evalParamExpr, resolveParameters } from './expressions';
 import {
   DEFAULT_PRIORITY_RELAX_ITER,
+  directedConstraintAngle,
   extractConstraintComponent,
   hasCollapsedConstrainedEntity,
   hasCollapsedEntityGeometry,
@@ -403,7 +404,7 @@ export function evalConstraintEquations(
       const t = readEdgeFromVars(id1, i1, undefined, layout, vars, entityMap);
       if (!t) return null;
       const at = Math.atan2(t.q.y - t.p.y, t.q.x - t.p.x);
-      return [wrapPi(at - as - target * DEG2RAD_EQ)];
+      return [wrapPi(at - as - directedConstraintAngle(c, target) * DEG2RAD_EQ)];
     }
     case 'collinear': {
       if (!id1) return null;
@@ -610,6 +611,38 @@ function tryInsertBasisRow(
   return true;
 }
 
+/** Projects the component's free motions onto each entity's coordinates. */
+function recordEntityMobility(
+  layout: VarLayout,
+  basis: ReadonlyArray<{ pivotCol: number; row: Float64Array }>,
+  remaining: Map<string, number>,
+): void {
+  const nVars = layout.values.length;
+  const nFree = nVars - basis.length;
+  if (nFree === 0) {
+    for (const id of layout.entityOffsets.keys()) remaining.set(id, 0);
+    return;
+  }
+  const pivots = new Set(basis.map((b) => b.pivotCol));
+  const motions = Array.from({ length: nVars }, () => new Float64Array(nFree));
+  let free = 0;
+  for (let col = 0; col < nVars; col++) {
+    if (!pivots.has(col)) motions[col][free++] = 1;
+  }
+  for (let i = basis.length - 1; i >= 0; i--) {
+    const { pivotCol, row } = basis[i];
+    for (let col = 0; col < nVars; col++) {
+      if (col === pivotCol || Math.abs(row[col]) < 1e-14) continue;
+      for (let j = 0; j < nFree; j++) motions[pivotCol][j] -= row[col] * motions[col][j];
+    }
+  }
+  for (const [id, { start, count }] of layout.entityOffsets) {
+    const projected: Array<{ pivotCol: number; row: Float64Array }> = [];
+    for (let col = start; col < start + count; col++) tryInsertBasisRow(projected, motions[col]);
+    remaining.set(id, projected.length);
+  }
+}
+
 /**
  * Connected-component numerical Jacobian rank tracker over free sketch variables.
  * - Decomposes the constraint graph via union-find so memory/time scale per independent sketch
@@ -634,7 +667,9 @@ function analyzeJacobianRedundancy(
   skippedComponentCount: number;
   dependentIds: string[];
   dependentConflictIds: string[];
+  remainingByEntity: Map<string, number>;
 } {
+  const remainingByEntity = new Map<string, number>();
   const freeIds: string[] = [];
   for (const id of participatingIds) {
     if (fixedEntityIds.has(id)) continue;
@@ -649,6 +684,7 @@ function analyzeJacobianRedundancy(
       skippedComponentCount: 0,
       dependentIds: [],
       dependentConflictIds: [],
+      remainingByEntity,
     };
   }
 
@@ -737,11 +773,15 @@ function analyzeJacobianRedundancy(
     const basisCur: Array<{ pivotCol: number; row: Float64Array }> = [];
     const basisPert: Array<{ pivotCol: number; row: Float64Array }> = [];
     let basisAllSatisfied = true;
+    let canProject = !flagFailedSolveConflicts && layout.entityOffsets.size === eids.length;
 
     for (const c of cList) {
       const target = evalTarget(c);
       const curEval = computeConstraintRowsAt(c, target, layout, layout.values, entityMap, compScale);
-      if (!curEval) continue;
+      if (!curEval) {
+        canProject = false;
+        continue;
+      }
       const pertEval = computeConstraintRowsAt(c, target, layout, perturbedBase, entityMap, compScale);
 
       let anyIndepCur = false;
@@ -759,6 +799,9 @@ function analyzeJacobianRedundancy(
 
       const eqTol = equationSatisfiedTol(c, compScale);
       const isSatisfied = curEval.baseEqs.every((v) => Math.abs(v) <= eqTol);
+      // An inferred symmetry axis can move when the next solve infers a new axis.
+      // Its frozen linearisation is suitable for detecting dependent rules, but not for reporting motion.
+      if (!isSatisfied || !pertEval || (c.kind === 'symmetric' && !c.entityIds[2])) canProject = false;
 
       // Pre-solve: require dependency at BOTH current and perturbed shapes so singular configs never false-rollback.
       // Post-failed-solve: solver already failed to converge, so use the generic perturbed basis alone so
@@ -778,6 +821,7 @@ function analyzeJacobianRedundancy(
       }
     }
     totalRank += basisCur.length;
+    if (canProject && basisCur.length === basisPert.length) recordEntityMobility(layout, basisCur, remainingByEntity);
   }
 
   const analysisMode: DofAnalysisMode =
@@ -793,6 +837,7 @@ function analyzeJacobianRedundancy(
     skippedComponentCount,
     dependentIds,
     dependentConflictIds,
+    remainingByEntity,
   };
 }
 
@@ -998,14 +1043,17 @@ export function analyzeParametricDof(
   };
   for (const c of constraints) {
     const key = canonicalConstraintKey(c);
-    const target = evalConstraintTarget(c);
+    const rawTarget = evalConstraintTarget(c);
+    const target = c.kind === 'angle' && rawTarget !== undefined ? directedConstraintAngle(c, rawTarget) : rawTarget;
     const prev = seenConstraintKeys.get(key);
     if (!prev) {
       seenConstraintKeys.set(key, { first: c, target });
     } else if (
       prev.target !== undefined &&
       target !== undefined &&
-      Math.abs(prev.target - target) > 1e-4
+      (c.kind === 'angle'
+        ? Math.abs(wrapPi((prev.target - target) * DEG2RAD_EQ)) > 1e-4 * DEG2RAD_EQ
+        : Math.abs(prev.target - target) > 1e-4)
     ) {
       // Same entity/kind with differing evaluated target -> direct conflict!
       addConflictId(prev.first.id);
@@ -1118,9 +1166,13 @@ export function analyzeParametricDof(
 
     let roundedRemoved: number;
     let remaining: number;
+    const projected = jacobian.remainingByEntity.get(eid);
     if (isFixed) {
       roundedRemoved = initDof;
       remaining = 0;
+    } else if (projected !== undefined) {
+      roundedRemoved = initDof - projected;
+      remaining = projected;
     } else {
       // Allocate ONLY non-redundant independent constraint DOF across unique free (non-fixed) participants
       let removed = 0;

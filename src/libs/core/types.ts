@@ -889,6 +889,8 @@ export interface ParametricConstraint {
   parameterName?: string;
   expression?: string;
   targetValue?: number;
+  /** Maps an angle measured at a joined corner back to the stored edge directions. */
+  angleReference?: { direction: 1 | -1; offset: 0 | 180 };
 }
 
 export interface UserParameter {
