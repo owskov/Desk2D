@@ -299,7 +299,7 @@ function parseStock(raw: string, units: CadDocument['settings']['units']): { mat
     const fromMm = unit === '"' || unit === 'in' ? 25.4 : UNIT_TO_MM[unit as keyof typeof UNIT_TO_MM] ?? 1;
     thickness = (thickness * fromMm) / UNIT_TO_MM[units];
   }
-  if (!(thickness > 0)) return null;
+  if (!Number.isFinite(thickness) || !(thickness > 0)) return null;
   const material = m[1].trim();
   return { ...(material ? { material } : {}), thickness };
 }
@@ -603,7 +603,7 @@ function handleKerfCompInput(state: ActiveCommandState, raw: string, doc: CadDoc
         ? `KERFCOMP: Nothing offset — ${plural(res.collapsedIds.length, 'outline')} narrower than a ${val} ${doc.settings.units} cutter; removed ${plural(plan.replacedKerfIds.length, 'earlier kerf path')} so they cannot be cut by mistake. Use a smaller cutter (or drill holes that are exactly the bit size).`
         : `KERFCOMP (${val} ${doc.settings.units}): ${plural(res.outerCompensated, 'outer outline')} +${val / 2} and ${plural(res.innerCompensated, 'hole')} −${val / 2} on layer ${CAM_KERF_LAYER}${
         plan.replacedKerfIds.length > 0 ? ` (replaced ${plural(plan.replacedKerfIds.length, 'earlier kerf path')})` : ''
-      }${plan.exactFitIds.length > 0 ? `; ${plural(plan.exactFitIds.length, 'outline')} with a slot, notch or hole exactly the cutter width cut as an exact fit (0.01 % clearance)` : ''}${res.collapsedIds.length > 0 ? `; ${plural(res.collapsedIds.length, 'outline')} narrower than the cutter got no toolpath (use a smaller cutter for them)` : ''}. CNC / CAM Studio cuts these paths instead of the outlines.`,
+      }${plan.exactFitIds.length > 0 ? `; ${plural(plan.exactFitIds.length, 'outline')} with a slot, notch or hole exactly the cutter width cut as an exact fit (0.01 % clearance)` : ''}${res.collapsedIds.length > 0 ? `; ${plural(res.collapsedIds.length, 'outline')} narrower than the cutter got no toolpath (use a smaller cutter for them)` : ''}${res.roundedIds.length > 0 ? `; ${plural(res.roundedIds.length, 'outline')} with a curve or corner tighter than the cutter: it comes out at the cutter radius (DOGBONE for square inside corners)` : ''}. CNC / CAM Studio cuts these paths instead of the outlines.`,
     ],
   };
 }

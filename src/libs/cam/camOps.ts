@@ -7,7 +7,6 @@ import {
   distPointToSegment,
   len,
   normalizeAngle,
-  offsetVertexChain,
   perp,
   Point2D,
   pointInPolygon,
@@ -29,6 +28,7 @@ import {
   isEntityLocked,
   isEntityVisible,
   makeBaseProps,
+  NON_PART_LAYER_RE,
   PolylineEntity,
   sampleSplineEntity,
   translateEntity,
@@ -222,46 +222,111 @@ export function ringStrictlyInside(inner: readonly Point2D[], outer: readonly Po
 /** Layer that receives kerf-compensated toolpaths, so the design outlines stay untouched and are never cut twice. */
 export const CAM_KERF_LAYER = 'CAM_KERF';
 
-/** Layers that never hold parts (sheet frames, title blocks, construction / centre lines, annotations…). */
-export const CAM_NON_PART_LAYER_RE =
-  /^(DEFPOINTS|DIMENSIONS?|DIMS?|CENTER|CENTERLINES?|HATCH|TEXT|ANNOT(ATION)?|NOTES?|TITLEBLOCK|VIEWPORTS?|CONSTRUCTION|GRID|SHEETS?|BORDERS?|FRAMES?|STOCK)$/i;
+/**
+ * Layers that never hold parts (title blocks, construction / centre lines, annotations…). Deliberately NOT
+ * FRAME / STOCK / SHEET / BORDER: woodworkers draw real parts (face frames, stock panels) on such layers.
+ */
+export const CAM_NON_PART_LAYER_RE = NON_PART_LAYER_RE;
+
+/** Closed outlines that are ignored as parts because of their layer name (DEFPOINTS excluded): say so in the UI. */
+export function referenceLayerOutlines(doc: CadDocument): Array<{ layer: string; count: number }> {
+  const byLayer = new Map<string, number>();
+  const tol = camChordTol(doc);
+  for (const e of doc.entities) {
+    if (e.layer.toUpperCase() === 'DEFPOINTS' || !CAM_NON_PART_LAYER_RE.test(e.layer) || !isEntityVisible(e, doc)) continue;
+    if (!camClosedRing(e, tol)) continue;
+    byLayer.set(e.layer, (byLayer.get(e.layer) ?? 0) + 1);
+  }
+  return [...byLayer].map(([layer, count]) => ({ layer, count }));
+}
+
+/** Common sheet goods sizes in mm (4×8 ft, 4×4 ft, 5×10 ft and metric boards); either orientation. */
+const STANDARD_SHEETS_MM: ReadonlyArray<readonly [number, number]> = [
+  [1220, 2440], [1220, 1220], [1250, 2500], [1500, 3000], [1525, 1525], [1525, 3050], [1830, 2440], [2070, 2800], [1000, 2000],
+];
+
+function isStandardSheet(doc: CadDocument, id: string): boolean {
+  const ent = doc.entities.find((e) => e.id === id);
+  const ring = ent ? camClosedRing(ent, camChordTol(doc)) : null;
+  if (!ring) return false;
+  const bb = bboxFromPoints(ring);
+  const w = bb.maxX - bb.minX;
+  const h = bb.maxY - bb.minY;
+  if (Math.abs(signedPolygonArea(ring)) < 0.98 * w * h) return false; // a rectangle
+  const mm = UNIT_TO_MM[doc.settings.units] ?? 1;
+  const a = Math.min(w, h) * mm;
+  const b = Math.max(w, h) * mm;
+  return STANDARD_SHEETS_MM.some(([s, l]) => Math.abs(a - s) <= s * 0.005 && Math.abs(b - l) <= l * 0.005);
+}
 
 /**
- * Outlines that look like a drawn sheet / stock border rather than a part: a top-level outline that encloses
- * a "hole" which has holes of its own (a panel with holes drawn inside the sheet), or — for a scope — the
- * top-level outline around a scope that contains holes but no part outline (the user selected the panel).
- * Everything inside such a border is cut as a hole (smaller, no tabs), so the UI must say so.
+ * Outlines that look like a drawn sheet / stock border rather than a part. Everything inside such a border is
+ * cut as a hole (smaller, no tabs), so the UI must say so. A top-level outline is flagged when
+ *  (a) it encloses a "hole" that has holes of its own (a panel with holes drawn inside the sheet), or
+ *  (b) it encloses two or more outlines covering at least a quarter of it (panels laid out on a sheet), or
+ *  (c) it is a standard sheet size (4×8 ft, 2500×1250…) with anything inside.
+ * With a scope only the outlines around the scope are considered, plus (d) the scope holds nothing but "holes"
+ * (the user picked the panels) of a real size (≥ 5 % of the outline) — a part's own small holes do not count.
  */
 export function findLikelySheetBorders(doc: CadDocument, scopeIds?: readonly string[]): string[] {
   const tree = getContourTree(doc);
-  const hasChildren = new Set<string>();
-  for (const node of tree.values()) if (node.parent) hasChildren.add(node.parent);
-  const borders = new Set<string>();
-  for (const [id, node] of tree) {
-    if (node.depth === 1 && hasChildren.has(id) && node.parent) borders.add(node.parent);
-  }
-  if (scopeIds && scopeIds.length > 0) {
-    const inScope = scopeIds.filter((id) => tree.has(id));
-    if (inScope.length > 0 && inScope.every((id) => tree.get(id)!.depth % 2 === 1)) {
-      for (const id of inScope) {
-        let cur = id;
-        while (tree.get(cur)?.parent) cur = tree.get(cur)!.parent!;
-        if (cur !== id) borders.add(cur);
-      }
+  const children = new Map<string, string[]>();
+  for (const [id, node] of tree) if (node.parent) children.set(node.parent, [...(children.get(node.parent) ?? []), id]);
+  const areaMemo = new Map<string, number>();
+  const tol = camChordTol(doc);
+  const byId = new Map(doc.entities.map((e) => [e.id, e]));
+  const areaOf = (id: string) => {
+    if (!areaMemo.has(id)) {
+      const e = byId.get(id);
+      const r = e ? camClosedRing(e, tol) : null;
+      areaMemo.set(id, r ? Math.abs(signedPolygonArea(r)) : 0);
+    }
+    return areaMemo.get(id)!;
+  };
+  const rootOf = (id: string) => {
+    let cur = id;
+    while (tree.get(cur)?.parent) cur = tree.get(cur)!.parent!;
+    return cur;
+  };
+  const looksLikeBorder = (root: string) => {
+    const kids = children.get(root) ?? [];
+    if (kids.length === 0) return false;
+    if (kids.some((k) => (children.get(k) ?? []).length > 0)) return true;
+    if (kids.length >= 2 && kids.reduce((s, k) => s + areaOf(k), 0) >= 0.25 * areaOf(root)) return true;
+    return isStandardSheet(doc, root);
+  };
+  const inScope = scopeIds && scopeIds.length > 0 ? scopeIds.filter((id) => tree.has(id)) : null;
+  const roots = inScope
+    ? [...new Set(inScope.map(rootOf))]
+    : [...tree].filter(([, n]) => n.depth === 0).map(([id]) => id);
+  const borders = new Set(roots.filter(looksLikeBorder));
+  if (inScope && inScope.length > 0 && inScope.every((id) => tree.get(id)!.depth % 2 === 1)) {
+    for (const id of inScope) {
+      const root = rootOf(id);
+      if (root !== id && (areaOf(id) >= 0.05 * areaOf(root) || isStandardSheet(doc, root))) borders.add(root);
     }
   }
   return [...borders];
 }
 
-/** Move outlines to the non-printing DEFPOINTS layer (created when missing), so they stop counting as parts. */
+/**
+ * Move outlines to the non-printing DEFPOINTS layer (reusing an existing one whatever its case, created when
+ * missing) so they stop counting as parts. Outlines on locked layers are left alone.
+ */
 export function moveToDefpoints(doc: CadDocument, ids: readonly string[]): CadDocument {
-  const idSet = new Set(ids);
-  const has = doc.layers.some((l) => l.name.toUpperCase() === 'DEFPOINTS');
+  const locked = new Set(doc.layers.filter((l) => l.locked).map((l) => l.name));
+  const idSet = new Set(ids.filter((id) => {
+    const e = doc.entities.find((x) => x.id === id);
+    return e && !locked.has(e.layer);
+  }));
+  if (idSet.size === 0) return doc;
+  const existing = doc.layers.find((l) => l.name.toUpperCase() === 'DEFPOINTS');
   const base = doc.layers[0];
+  const name = existing?.name ?? 'DEFPOINTS';
   return {
     ...doc,
-    layers: has || !base ? doc.layers : [...doc.layers, { ...base, name: 'DEFPOINTS', printable: false, locked: false, visible: true, frozen: false, description: 'Sheet frames and reference geometry (never cut)' }],
-    entities: doc.entities.map((e) => (idSet.has(e.id) ? { ...e, layer: 'DEFPOINTS' } : e)),
+    layers: existing || !base ? doc.layers : [...doc.layers, { ...base, name, printable: false, locked: false, visible: true, frozen: false, description: 'Sheet frames and reference geometry (never cut)' }],
+    entities: doc.entities.map((e) => (idSet.has(e.id) ? { ...e, layer: name } : e)),
   };
 }
 
@@ -490,47 +555,164 @@ export interface KerfCompOptions {
 }
 
 /**
- * Offset a closed ring by `d` along each edge's left normal with ROUND joins at the corners the offset goes around
- * (the cutter centre sweeps an arc about the corner, so an acute outside corner is never gouged by a clamped miter)
- * and exact line intersections at the corners it goes into. Returns polyline vertices (bulge = arc to the next one).
+ * The cutter-centre path of a cutter of radius |d| running along the left side (d > 0) of the closed ring `pts`.
+ * Every edge is offset by d; adjacent offsets meet with a ROUND join where the path goes around a corner (the cutter
+ * sweeps about the corner, so an acute outside corner is never gouged) and at the line intersection where it goes
+ * into a corner. An edge whose offset reverses (a curve or notch tighter than the cutter) is dropped and its
+ * neighbours are intersected instead, so such a corner comes out at the cutter radius. Returns null when the
+ * offset cannot be built (e.g. parallel sides closer than the cutter). The caller validates the result.
  */
-function offsetRingRoundJoins(pts: readonly Point2D[], d: number): PolylineVertex[] | null {
+function offsetRingTrimmed(
+  pts: readonly Point2D[],
+  d: number,
+): { vertices: PolylineVertex[]; maxDroppedRun: number; dropped: number } | null {
   const n = pts.length;
   if (n < 3) return null;
   const dirs: Point2D[] = [];
+  const lens: number[] = [];
   const norms: Point2D[] = [];
+  const starts: Point2D[] = [];
   for (let i = 0; i < n; i++) {
     const e = sub(pts[(i + 1) % n], pts[i]);
     const l = Math.hypot(e.x, e.y);
     if (l < 1e-12) return null;
     dirs.push(pt(e.x / l, e.y / l));
+    lens.push(l);
     norms.push(pt((-e.y / l) * d, (e.x / l) * d));
+    starts.push(pt(pts[i].x + norms[i].x, pts[i].y + norms[i].y));
+  }
+  const prev = Array.from({ length: n }, (_, i) => (i - 1 + n) % n);
+  const next = Array.from({ length: n }, (_, i) => (i + 1) % n);
+  const alive = new Array<boolean>(n).fill(true);
+  // Join between active edge i and the active edge after it: [end param on i, start param on next, arc bulge or 0]
+  const tEnd = new Array<number>(n).fill(0);
+  const tStart = new Array<number>(n).fill(0);
+  const bulge = new Array<number>(n).fill(0);
+  const eps = Math.abs(d) * 1e-9 + 1e-12;
+  const join = (i: number): boolean => {
+    const j = next[i];
+    bulge[i] = 0;
+    if (j === (i + 1) % n) {
+      const a = pt(starts[i].x + dirs[i].x * lens[i], starts[i].y + dirs[i].y * lens[i]);
+      const b = starts[j];
+      const cross = norms[i].x * norms[j].y - norms[i].y * norms[j].x;
+      const theta = Math.atan2(cross, norms[i].x * norms[j].x + norms[i].y * norms[j].y);
+      const diverging = (b.x - a.x) * dirs[i].x + (b.y - a.y) * dirs[i].y > eps;
+      if (diverging || Math.abs(theta) < 1e-9) {
+        tEnd[i] = lens[i];
+        tStart[j] = 0;
+        if (diverging && Math.abs(theta) > 1e-9) bulge[i] = Math.tan(theta / 4);
+        return true;
+      }
+    }
+    const den = dirs[i].x * dirs[j].y - dirs[i].y * dirs[j].x;
+    if (Math.abs(den) < 1e-12) return false;
+    const wx = starts[j].x - starts[i].x;
+    const wy = starts[j].y - starts[i].y;
+    tEnd[i] = (wx * dirs[j].y - wy * dirs[j].x) / den;
+    tStart[j] = (wx * dirs[i].y - wy * dirs[i].x) / den;
+    return true;
+  };
+  for (let i = 0; i < n; i++) if (!join(i)) return null;
+  let active = n;
+  let dropped = 0;
+  for (;;) {
+    let worst = -1;
+    let worstLen = -eps;
+    for (let i = 0; i < n; i++) {
+      if (!alive[i]) continue;
+      const len = tEnd[i] - tStart[i];
+      if (len < worstLen) {
+        worstLen = len;
+        worst = i;
+      }
+    }
+    if (worst < 0) break;
+    if (active <= 3) return null;
+    alive[worst] = false;
+    active--;
+    dropped++;
+    const p = prev[worst];
+    const q = next[worst];
+    next[p] = q;
+    prev[q] = p;
+    if (!join(p)) return null;
+  }
+  // Longest run of consecutive dropped source edges (by source length): a long one means a whole feature is skipped
+  let maxDroppedRun = 0;
+  if (dropped > 0) {
+    const first = alive.indexOf(true);
+    let run = 0;
+    for (let k = 1; k <= n; k++) {
+      const i = (first + k) % n;
+      if (alive[i]) run = 0;
+      else {
+        run += lens[i];
+        if (run > maxDroppedRun) maxDroppedRun = run;
+      }
+    }
   }
   const out: PolylineVertex[] = [];
-  for (let i = 0; i < n; i++) {
-    const ip = (i - 1 + n) % n;
-    const p = pts[i];
-    const a = pt(p.x + norms[ip].x, p.y + norms[ip].y);
-    const b = pt(p.x + norms[i].x, p.y + norms[i].y);
-    const va = sub(a, p);
-    const vb = sub(b, p);
-    const theta = Math.atan2(va.x * vb.y - va.y * vb.x, va.x * vb.x + va.y * vb.y);
-    const diverging = (b.x - a.x) * dirs[ip].x + (b.y - a.y) * dirs[ip].y > 1e-12;
-    if (diverging && Math.abs(theta) > 0.02) {
-      out.push({ x: a.x, y: a.y, bulge: Math.tan(theta / 4) });
-      out.push({ x: b.x, y: b.y });
-      continue;
+  const first = alive.indexOf(true);
+  let i = first;
+  do {
+    const s = pt(starts[i].x + dirs[i].x * tStart[i], starts[i].y + dirs[i].y * tStart[i]);
+    out.push({ x: s.x, y: s.y });
+    if (bulge[i] !== 0) {
+      out.push({ x: starts[i].x + dirs[i].x * tEnd[i], y: starts[i].y + dirs[i].y * tEnd[i], bulge: bulge[i] });
     }
-    // Lines a + t·dirPrev and b + s·dirNext
-    const den = dirs[ip].x * dirs[i].y - dirs[ip].y * dirs[i].x;
-    if (Math.abs(den) < 1e-12) {
-      out.push({ x: b.x, y: b.y });
-      continue;
+    i = next[i];
+  } while (i !== first);
+  return { vertices: out, maxDroppedRun, dropped };
+}
+
+/** Chord ring of a bulged closed path with arcs split every ≤4° (chords then dip < 0.07 % of the radius). */
+function sampleToolpathRing(vertices: readonly PolylineVertex[]): Point2D[] {
+  const out: Point2D[] = [];
+  const n = vertices.length;
+  for (let k = 0; k < n; k++) {
+    const a = vertices[k];
+    const b = vertices[(k + 1) % n];
+    out.push(pt(a.x, a.y));
+    const bu = a.bulge ?? 0;
+    if (Math.abs(bu) < 1e-12) continue;
+    const theta = 4 * Math.atan(bu);
+    const chord = Math.hypot(b.x - a.x, b.y - a.y);
+    if (chord < 1e-12) continue;
+    const r = chord / (2 * Math.sin(Math.abs(theta) / 2));
+    const mx = (a.x + b.x) / 2;
+    const my = (a.y + b.y) / 2;
+    const h = r * Math.cos(Math.abs(theta) / 2) * Math.sign(theta);
+    // centre lies to the left of a→b for a CCW (positive bulge) arc
+    const cx = mx - ((b.y - a.y) / chord) * h;
+    const cy = my + ((b.x - a.x) / chord) * h;
+    const a0 = Math.atan2(a.y - cy, a.x - cx);
+    const steps = Math.max(1, Math.ceil(Math.abs(theta) / (Math.PI / 45)));
+    for (let s = 1; s < steps; s++) {
+      const ang = a0 + (theta * s) / steps;
+      out.push(pt(cx + r * Math.cos(ang), cy + r * Math.sin(ang)));
     }
-    const t = ((b.x - a.x) * dirs[i].y - (b.y - a.y) * dirs[i].x) / den;
-    out.push({ x: a.x + dirs[ip].x * t, y: a.y + dirs[ip].y * t });
   }
-  return out;
+  return dedupeRing(out, 1e-9);
+}
+
+/** True when every segment of `path` stays at least `minDist` from every segment of `ring`. */
+function ringClearanceAtLeast(path: readonly Point2D[], ring: readonly Point2D[], minDist: number): boolean {
+  const np = path.length;
+  const nr = ring.length;
+  for (let i = 0; i < np; i++) {
+    const a1 = path[i], a2 = path[(i + 1) % np];
+    const aMinX = Math.min(a1.x, a2.x) - minDist, aMaxX = Math.max(a1.x, a2.x) + minDist;
+    const aMinY = Math.min(a1.y, a2.y) - minDist, aMaxY = Math.max(a1.y, a2.y) + minDist;
+    for (let j = 0; j < nr; j++) {
+      const b1 = ring[j], b2 = ring[(j + 1) % nr];
+      if (Math.max(b1.x, b2.x) < aMinX || Math.min(b1.x, b2.x) > aMaxX || Math.max(b1.y, b2.y) < aMinY || Math.min(b1.y, b2.y) > aMaxY) continue;
+      if (segmentsIntersectInclusive(a1, a2, b1, b2)) return false;
+      const dd = Math.min(distPointToSegment(a1, b1, b2), distPointToSegment(a2, b1, b2), distPointToSegment(b1, a1, a2), distPointToSegment(b2, a1, a2));
+      if (dd < minDist) return false;
+    }
+  }
+  return true;
 }
 
 export interface KerfCompResult {
@@ -543,6 +725,8 @@ export interface KerfCompResult {
   sourceIdsOfCreated: string[];
   replacedIds: string[];
   collapsedIds: string[];
+  /** Outlines with a curve or notch tighter than the cutter: the toolpath rounds it at the cutter radius. */
+  roundedIds: string[];
 }
 
 export function applyKerfCompensation(
@@ -552,7 +736,7 @@ export function applyKerfCompensation(
 ): KerfCompResult {
   const halfKerf = options.kerfWidth / 2;
   if (!(halfKerf > 1e-6)) {
-    return { doc, outerCompensated: 0, innerCompensated: 0, createdIds: [], createdEntities: [], sourceIdsOfCreated: [], replacedIds: [], collapsedIds: [] };
+    return { doc, outerCompensated: 0, innerCompensated: 0, createdIds: [], createdEntities: [], sourceIdsOfCreated: [], replacedIds: [], collapsedIds: [], roundedIds: [] };
   }
 
   const idSet = new Set(entityIds);
@@ -567,13 +751,14 @@ export function applyKerfCompensation(
     if (pts) items.push({ ent, pts, area: Math.abs(signedPolygonArea(pts)), depth });
   }
   if (items.length === 0) {
-    return { doc, outerCompensated: 0, innerCompensated: 0, createdIds: [], createdEntities: [], sourceIdsOfCreated: [], replacedIds: [], collapsedIds: [] };
+    return { doc, outerCompensated: 0, innerCompensated: 0, createdIds: [], createdEntities: [], sourceIdsOfCreated: [], replacedIds: [], collapsedIds: [], roundedIds: [] };
   }
 
   const created: CadEntity[] = [];
   const createdIds: string[] = [];
   const sourceIdsOfCreated: string[] = [];
   const collapsedIds: string[] = [];
+  const roundedIds: string[] = [];
   const replacedIds = new Set<string>();
   let outerCompensated = 0;
   let innerCompensated = 0;
@@ -607,43 +792,32 @@ export function applyKerfCompensation(
     const isCCW = origSignedArea >= 0;
     const outwardSign = isCCW ? -1 : 1;
     const signedOffset = (isOuter ? outwardSign : -outwardSign) * halfKerf;
-    const offsetPts = dedupeRing(offsetVertexChain(pts, signedOffset, true));
-    const nextSignedArea = offsetPts.length >= 3 ? signedPolygonArea(offsetPts) : 0;
-
-    // Reject collapsed, inverted-winding, double-inverted (flipped past center), or self-intersecting offsets!
+    // Validate the path that is actually WRITTEN (never a fallback): same winding, right side of the outline,
+    // no self-crossing, and the cutter keeps half its width from every edge (no gouge anywhere). A curve or notch
+    // tighter than the cutter comes out at the cutter radius; skipping more than half a cutter circumference of
+    // outline (a whole feature the cutter cannot enter) is refused instead.
+    const trimmed = offsetRingTrimmed(pts, signedOffset);
+    const ring = trimmed ? sampleToolpathRing(trimmed.vertices) : null;
+    const nextSignedArea = ring && ring.length >= 3 ? signedPolygonArea(ring) : 0;
     const sameSign =
       (origSignedArea >= 0 && nextSignedArea > minValidArea) ||
       (origSignedArea < 0 && nextSignedArea < -minValidArea);
-    const nextAbsArea = Math.abs(nextSignedArea);
-    let edgesAligned = true;
-    if (offsetPts.length === pts.length) {
-      for (let k = 0; k < pts.length; k++) {
-        const oa = pts[k], ob = pts[(k + 1) % pts.length];
-        const na = offsetPts[k], nb = offsetPts[(k + 1) % offsetPts.length];
-        const dot = (ob.x - oa.x) * (nb.x - na.x) + (ob.y - oa.y) * (nb.y - na.y);
-        if (dot <= 1e-12 * unitScale * unitScale) {
-          edgesAligned = false;
-          break;
-        }
-      }
-    }
-    const containmentOk = isOuter
-      ? nextAbsArea > area + areaEps
-      : nextAbsArea < area - areaEps && offsetPts.every((p) => pointInPolygon(p, pts));
-    const valid = offsetPts.length >= 3 && sameSign && edgesAligned && containmentOk && !hasSelfIntersection(offsetPts);
+    const valid =
+      !!trimmed &&
+      !!ring &&
+      sameSign &&
+      trimmed.maxDroppedRun <= Math.PI * options.kerfWidth &&
+      (isOuter
+        ? Math.abs(nextSignedArea) > area + areaEps && pointInPolygon(pts[0], ring)
+        : Math.abs(nextSignedArea) < area - areaEps && pointInPolygon(ring[0], pts)) &&
+      !hasSelfIntersection(ring) &&
+      ringClearanceAtLeast(ring, pts, halfKerf * (1 - 1e-3));
     if (!valid) {
       collapsedIds.push(ent.id);
       continue;
     }
-
-    // The miter offset above proves the toolpath is valid; the path actually written rounds the outside corners so
-    // the cutter keeps exactly half its width from every edge (a clamped miter would gouge an acute corner).
-    const round = offsetRingRoundJoins(pts, signedOffset);
-    const roundChords = round ? dedupeRing(round.map((v) => pt(v.x, v.y))) : null;
-    const vertices =
-      round && roundChords && roundChords.length >= 3 && !hasSelfIntersection(roundChords)
-        ? round
-        : offsetPts.map((p) => ({ x: p.x, y: p.y }));
+    if (trimmed.dropped > 0) roundedIds.push(ent.id);
+    const vertices = trimmed.vertices;
     const id = createId();
     createdIds.push(id);
     sourceIdsOfCreated.push(ent.id);
@@ -671,6 +845,7 @@ export function applyKerfCompensation(
     sourceIdsOfCreated,
     replacedIds: [...replacedIds],
     collapsedIds,
+    roundedIds,
   };
 }
 
@@ -720,6 +895,7 @@ export function planKerfToolpaths(doc: CadDocument, requestedIds: readonly strin
       result.outerCompensated += retry.outerCompensated;
       result.innerCompensated += retry.innerCompensated;
       result.collapsedIds = result.collapsedIds.filter((id) => !fitted.has(id));
+      result.roundedIds.push(...retry.roundedIds);
       result.doc = { ...result.doc, entities: [...result.doc.entities, ...retry.createdEntities] };
     }
   }
@@ -1430,9 +1606,11 @@ export function exportDocumentToGcode(
   const drillCycle: CamDrillCycle = options.drillCycle ?? 'none';
   const toolDia = options.toolDiameter && options.toolDiameter > 0 ? options.toolDiameter : undefined;
   const compMargin = outUnits === 'in' ? 0.01 : 0.25;
+  // G41/G42 entry and G40 exit moves longer than the cutter DIAMETER (+ margin): LinuxCNC / Fanuc reject a comp
+  // move that does not clear the cutter, and a shorter exit swings the cutter into the part.
   const minCompLead =
     effectiveCutterComp !== 'none' && toolDia
-      ? Math.max(minUnitClamp, toolDia * 0.5 + compMargin)
+      ? Math.max(minUnitClamp, toolDia + compMargin)
       : 0;
   const effectiveLeadIn =
     effectiveCutterComp !== 'none'
@@ -1894,24 +2072,60 @@ export function exportDocumentToGcode(
     }
   }
 
-  // Cross-path holding-tab integrity check: refuse export if another toolpath's full-depth cut
-  // passes directly over a raised holding tab span (e.g. coincident/duplicate contours cutting away each other's tabs!)
+  // Cross-path holding-tab integrity check: refuse export if another toolpath's full-depth cut (closed OR open path)
+  // runs so close to a raised holding tab that its cutter eats the bridge — with a known bit: centre lines closer
+  // than the bit diameter over the bridge part of the span (the ends of the span are cut by the ramps anyway);
+  // without one: coincident / duplicate contours cutting away each other's tabs.
   if (tabCount > 0 && planned.length > 1) {
+    const reach = toolDia ? toolDia * (1 - 1e-3) : 1e-4;
+    const trim = toolDia ? toolDia / 2 : 0;
     const pathBoxes = planned.map((pl) => bboxFromPoints(pl.path.pts));
     const pathSegs = planned.map((pl) => {
-      const tabSegs: Array<[Point2D, Point2D]> = [];
+      const tabRuns: Point2D[][] = [];
       const fullSegs: Array<[Point2D, Point2D]> = [];
       let prev = qPt(pl.startPt);
+      let run: Point2D[] | null = null;
       for (const mv of pl.moves) {
         const next = qPt(mv.p);
         if (dist(prev, next) > 1e-6) {
-          if (mv.isTab) tabSegs.push([prev, next]);
-          else fullSegs.push([prev, next]);
+          if (mv.isTab) {
+            if (!run) {
+              run = [prev];
+              tabRuns.push(run);
+            }
+            run.push(next);
+          } else {
+            run = null;
+            fullSegs.push([prev, next]);
+          }
         }
         prev = next;
       }
+      // The bridge: each raised run without the first / last half bit
+      const tabSegs: Array<[Point2D, Point2D]> = [];
+      for (const r of tabRuns) {
+        let total = 0;
+        for (let k = 1; k < r.length; k++) total += dist(r[k - 1], r[k]);
+        const from = Math.min(trim, total / 2 - 1e-6);
+        const to = total - from;
+        let acc = 0;
+        for (let k = 1; k < r.length; k++) {
+          const l = dist(r[k - 1], r[k]);
+          const s0 = Math.max(from, acc);
+          const s1 = Math.min(to, acc + l);
+          if (s1 > s0 && l > 0) {
+            const at = (s: number) => pt(r[k - 1].x + ((r[k].x - r[k - 1].x) * (s - acc)) / l, r[k - 1].y + ((r[k].y - r[k - 1].y) * (s - acc)) / l);
+            tabSegs.push([at(s0), at(s1)]);
+          }
+          acc += l;
+        }
+      }
       return { tabSegs, fullSegs };
     });
+    const segDist = (a1: Point2D, a2: Point2D, b1: Point2D, b2: Point2D) =>
+      segmentsIntersectInclusive(a1, a2, b1, b2)
+        ? 0
+        : Math.min(distPointToSegment(a1, b1, b2), distPointToSegment(a2, b1, b2), distPointToSegment(b1, a1, a2), distPointToSegment(b2, a1, a2));
     for (let i = 0; i < planned.length; i++) {
       const tabsI = pathSegs[i].tabSegs;
       if (tabsI.length === 0) continue;
@@ -1919,20 +2133,20 @@ export function exportDocumentToGcode(
       for (let j = 0; j < planned.length; j++) {
         if (i === j) continue;
         const bj = pathBoxes[j];
-        if (bi.maxX + 1e-3 < bj.minX || bj.maxX + 1e-3 < bi.minX || bi.maxY + 1e-3 < bj.minY || bj.maxY + 1e-3 < bi.minY) {
+        const m = reach + 1e-3;
+        if (bi.maxX + m < bj.minX || bj.maxX + m < bi.minX || bi.maxY + m < bj.minY || bj.maxY + m < bi.minY) {
           continue;
         }
         const fullJ = pathSegs[j].fullSegs;
         for (const [ta, tb] of tabsI) {
-          const tMid = pt((ta.x + tb.x) * 0.5, (ta.y + tb.y) * 0.5);
           for (const [fa, fb] of fullJ) {
-            if (distPointToSegment(tMid, fa, fb) <= 1e-4 && (distPointToSegment(ta, fa, fb) <= 1e-4 || distPointToSegment(tb, fa, fb) <= 1e-4)) {
+            if (segDist(ta, tb, fa, fb) < reach) {
               return {
                 gcode: '',
                 pathCount: 0,
                 passCount: 0,
                 skippedCount,
-                error: `Holding tabs on outer profile #${i + 1} would be cut away at full depth by overlapping toolpath #${j + 1}. Remove duplicate/coincident contours (OVERKILL / GEOMDOCTOR) or set Holding Tabs to 0.`,
+                error: `Holding tabs on outer profile #${i + 1} would be cut away at full depth by toolpath #${j + 1}${toolDia ? ` (it passes within the Ø${fmt(toolDia)} ${outUnits} bit of the tab)` : ''}. Move that cut or the part apart, remove duplicate contours (OVERKILL / GEOMDOCTOR), or set Holding Tabs to 0.`,
               };
             }
           }

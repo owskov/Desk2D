@@ -22,6 +22,7 @@ import {
   findCutterInterference,
   findLikelySheetBorders,
   moveToDefpoints,
+  referenceLayerOutlines,
   isDrillableDiameter,
   planKerfToolpaths,
   simulateGcodeToolpath,
@@ -298,21 +299,24 @@ export const CamStudioDialog: React.FC<CamStudioDialogProps> = ({
     () => findLikelySheetBorders(doc, effectiveMode === 'selection' ? partIds : undefined),
     [doc, effectiveMode, partIds],
   );
-  const borderSize = (() => {
-    const e = doc.entities.find((x) => x.id === borders[0]);
-    if (!e) return '';
-    const bb = entityBBox(e, doc);
-    return isBBoxValid(bb) ? `${Number((bb.maxX - bb.minX).toPrecision(5))} × ${Number((bb.maxY - bb.minY).toPrecision(5))} ${units}` : '';
-  })();
-  const moveBordersToDefpoints = () =>
+  const borderInfo = borders.map((id) => {
+    const e = doc.entities.find((x) => x.id === id);
+    const bb = e ? entityBBox(e, doc) : null;
+    const size = bb && isBBoxValid(bb) ? `${Number((bb.maxX - bb.minX).toPrecision(5))} × ${Number((bb.maxY - bb.minY).toPrecision(5))} ${units}` : '';
+    const locked = !!e && !!doc.layers.find((l) => l.name === e.layer)?.locked;
+    return { id, size, locked, layer: e?.layer ?? '' };
+  });
+  const movableBorders = borderInfo.filter((b) => !b.locked).map((b) => b.id);
+  const moveBordersToDefpoints = (ids: string[]) =>
     onApplyDoc(
-      (d) => ({ ...moveToDefpoints(d, borders), modifiedAt: new Date().toISOString() }),
-      `CNC / CAM: moved ${borders.length} sheet border outline(s) to layer DEFPOINTS — the parts inside are cut as parts again.`,
+      (d) => ({ ...moveToDefpoints(d, ids), modifiedAt: new Date().toISOString() }),
+      `CNC / CAM: moved ${ids.length} sheet border outline(s) to layer DEFPOINTS — the parts inside are cut as parts again.`,
       undefined,
       (applied) => {
-        if (mountedRef.current && applied) setCamMsg(`Moved ${borders.length} border outline(s) to layer DEFPOINTS (never cut). The parts inside are now parts.`);
+        if (mountedRef.current && applied) setCamMsg(`Moved ${ids.length} border outline(s) to layer DEFPOINTS (never cut). The parts inside are now parts.`);
       },
     );
+  const referenceLayers = useMemo(() => referenceLayerOutlines(doc), [doc]);
   const freshKerf = partIds.filter((id) => scopeData.kerfInfo.get(id)?.fresh);
   const staleKerf = partIds.filter((id) => scopeData.kerfInfo.has(id) && !scopeData.kerfInfo.get(id)!.fresh);
   const kerfCount = freshKerf.length;
@@ -324,9 +328,9 @@ export const CamStudioDialog: React.FC<CamStudioDialogProps> = ({
     if (camDrill === 'none' || !(toolDiaDoc > 0)) return [] as string[];
     return partIds.filter((id) => {
       const e = doc.entities.find((x) => x.id === id);
-      return (depths.get(id) ?? 0) % 2 === 1 && e?.type === 'circle' && isDrillableDiameter(e.radius * 2, toolDiaDoc);
+      return (depths.get(id) ?? 0) % 2 === 1 && e?.type === 'circle' && isDrillableDiameter(e.radius * 2 * UNIT_TO_MM[units], tool.diameterMm);
     });
-  }, [camDrill, toolDiaDoc, partIds, doc, depths]);
+  }, [camDrill, toolDiaDoc, tool.diameterMm, units, partIds, doc, depths]);
   // Outlines that cannot be cut to size because (part of) them is narrower than the cutter — asked from the kerf
   // planner itself (rotated slots, L-shaped cut-outs, notches…), never guessed from a bounding box. With kerf
   // toolpaths the step 3 cutter decides (left out of every export); without them the router bit decides (left out
@@ -490,8 +494,11 @@ export const CamStudioDialog: React.FC<CamStudioDialogProps> = ({
     return sim;
   };
 
+  const selectedDrillPoints = doc.entities.filter((e) => e.type === 'point' && selectedIds.has(e.id) && isCamPartCandidate(doc, e)).length;
   const nothingToCut = () =>
-    effectiveMode === 'selection'
+    effectiveMode === 'selection' && selectedDrillPoints > 0 && camDrill === 'none'
+      ? `The selection holds ${selectedDrillPoints} drill point(s): choose a Drill cycle (G81 / G83) in step 4 to drill them.`
+      : effectiveMode === 'selection'
       ? 'The selection has nothing to cut. Select part outlines or open paths, or choose "All parts in the drawing".'
       : 'Nothing to cut: draw closed part outlines (open paths need "Also cut open paths").';
 
@@ -556,7 +563,13 @@ export const CamStudioDialog: React.FC<CamStudioDialogProps> = ({
       setCamMsg(`Export blocked: ${fileKerfBlocker ?? fileBlocker}`);
       return;
     }
-    const cutDoc: CadDocument = { ...doc, entities: doc.entities.filter((e) => ids.has(e.id)) };
+    // Only the cut paths: no paper-space layouts (title blocks, viewports) in a laser / plasma file
+    const cutDoc: CadDocument = {
+      ...doc,
+      entities: doc.entities.filter((e) => ids.has(e.id)),
+      layouts: doc.layouts.map((l) => ({ ...l, paperEntities: [], viewports: [] })),
+      activeSpace: 'model',
+    };
     const base = `${doc.name.replace(/\W+/g, '_')}_cut`;
     if (kind === 'dxf') onDownloadText(`${base}.dxf`, writeDxf(cutDoc), 'application/dxf');
     else onDownloadText(`${base}.svg`, exportDocumentToSvg(cutDoc, { theme: 'light', background: false }), 'image/svg+xml');
@@ -594,6 +607,10 @@ export const CamStudioDialog: React.FC<CamStudioDialogProps> = ({
             camDrill === 'none' ? '' : ' (round holes the bit size, ±0.5 %, are drilled)'
           }.`
         : '';
+    const roundNote =
+      res.roundedIds.length > 0
+        ? ` ${res.roundedIds.length} outline(s) have a curve or corner tighter than the cutter — it comes out at the cutter radius (DOGBONE for square inside corners).`
+        : '';
     onApplyDoc(
       (d) => ({ ...applyKerfToolpathPlan(d, plan), modifiedAt: new Date().toISOString() }),
       `KERFCOMP: ${res.outerCompensated} outer + ${res.innerCompensated} hole toolpath(s) offset by ±${(width / 2).toFixed(3)} ${units} on layer ${CAM_KERF_LAYER}.`,
@@ -606,7 +623,7 @@ export const CamStudioDialog: React.FC<CamStudioDialogProps> = ({
               ? `Removed ${plan.replacedKerfIds.length} earlier kerf path(s) — no outline in scope fits the ${width} ${units} cutter.${smallNote}`
               : `Kerf toolpaths ready on layer ${CAM_KERF_LAYER}: ${res.outerCompensated} outer and ${res.innerCompensated} hole(s)${
                   plan.replacedKerfIds.length > 0 ? `, ${plan.replacedKerfIds.length} earlier path(s) replaced` : ''
-                }. Step 4 now cuts these paths.${exactNote}${smallNote}`
+                }. Step 4 now cuts these paths.${exactNote}${roundNote}${smallNote}`
             : 'Kerf offset blocked (active TRACE protection or drawing unchanged).',
         );
       },
@@ -734,11 +751,31 @@ export const CamStudioDialog: React.FC<CamStudioDialogProps> = ({
                 <span data-testid="cam-border-warning" style={{ color: 'var(--amber)' }}>
                   {' '}
                   <strong>
-                    ⚠ The outline {borderSize} encloses your parts, so they are cut as holes (smaller, no holding tabs). Is it the sheet border?
+                    ⚠ {borderInfo.length === 1 ? `The outline ${borderInfo[0].size} encloses` : `${borderInfo.length} outlines (${borderInfo.map((b) => b.size).join(', ')}) enclose`} your parts, so they
+                    are cut as holes (smaller, no holding tabs). {borderInfo.length === 1 ? 'Is it the sheet border?' : 'Are they sheet borders?'}
                   </strong>{' '}
-                  <button type="button" className="mini-btn" data-testid="cam-border-to-defpoints" onClick={moveBordersToDefpoints}>
-                    Move border to DEFPOINTS (never cut)
-                  </button>
+                  {borderInfo.length > 1 &&
+                    borderInfo.map((b, i) =>
+                      b.locked ? null : (
+                        <button key={b.id} type="button" className="mini-btn" data-testid={`cam-border-move-${i}`} onClick={() => moveBordersToDefpoints([b.id])}>
+                          Move {b.size}
+                        </button>
+                      ),
+                    )}{' '}
+                  {movableBorders.length > 0 && (
+                    <button type="button" className="mini-btn" data-testid="cam-border-to-defpoints" onClick={() => moveBordersToDefpoints(movableBorders)}>
+                      {borderInfo.length === 1 ? 'Move border to DEFPOINTS (never cut)' : `Move all ${movableBorders.length} to DEFPOINTS (never cut)`}
+                    </button>
+                  )}
+                  {borderInfo.some((b) => b.locked) && (
+                    <> (on a locked layer: {[...new Set(borderInfo.filter((b) => b.locked).map((b) => b.layer))].join(', ')} — unlock it to move the border)</>
+                  )}
+                </span>
+              )}
+              {referenceLayers.length > 0 && (
+                <span data-testid="cam-reference-layers">
+                  {' '}
+                  ({referenceLayers.map((r) => `${r.count} closed outline${r.count === 1 ? '' : 's'} on layer ${r.layer}`).join(', ')} treated as reference, never cut.)
                 </span>
               )}
               {kerfBlocker && (

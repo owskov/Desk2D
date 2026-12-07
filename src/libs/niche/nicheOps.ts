@@ -106,7 +106,13 @@ function circleRing(cx: number, cy: number, r: number, n = 32): Point2D[] {
 
 function contourOf(e: CadEntity): CutContour | null {
   let ring: Point2D[] | null = null;
-  if (e.type === 'polyline' && e.closed && e.vertices.length >= 3) ring = samplePolyline(e.vertices, true);
+  // Same rule as the CAM contour tree: closed or touching-ends, 2 bulged vertices (a round disc) count too
+  if (
+    e.type === 'polyline' &&
+    e.vertices.length >= 2 &&
+    (e.closed || Math.hypot(e.vertices[0].x - e.vertices[e.vertices.length - 1].x, e.vertices[0].y - e.vertices[e.vertices.length - 1].y) < 1e-3)
+  )
+    ring = samplePolyline(e.vertices, true);
   else if (e.type === 'circle' && e.radius > 0) ring = circleRing(e.center.x, e.center.y, e.radius);
   else if (
     e.type === 'ellipse' &&

@@ -870,9 +870,16 @@ function plural(n: number, one: string, many = `${one}s`): string {
   return `${n} ${n === 1 ? one : many}`;
 }
 
-/** Why loose-line loops were left unjoined (another line ends on them: a shared edge between parts, or a divider). */
+/**
+ * Layers that never hold parts (title blocks, construction / centre lines, annotations…), shared by Geometry
+ * Doctor and CNC / CAM. Deliberately NOT FRAME / STOCK / SHEET / BORDER: woodworkers draw real parts on those.
+ */
+export const NON_PART_LAYER_RE =
+  /^(DEFPOINTS|DIMENSIONS?|DIMS?|CENTER|CENTERLINES?|HATCH|TEXT|ANNOT(ATION)?|NOTES?|TITLEBLOCK|VIEWPORTS?|CONSTRUCTION|GRID)$/i;
+
+/** Why loose-line loops were left unjoined (another line touches or crosses them: a shared edge between parts, or a divider). */
 export function GEOMETRY_DOCTOR_BRANCH_NOTE(n: number): string {
-  return `Left ${plural(n, 'loop')} of loose lines unjoined because another line ends on ${n === 1 ? 'it' : 'them'} (a shared edge between two parts, or a divider / score line) – draw each part as its own closed outline (RECTANG or PLINE), or delete the divider, then run Geometry Doctor again.`;
+  return `Left ${plural(n, 'loop')} of loose lines unjoined because another line touches or crosses ${n === 1 ? 'it' : 'them'} (a shared edge between two parts, or a divider / score line) – draw each part as its own closed outline (RECTANG or PLINE), or delete the divider, then run Geometry Doctor again.`;
 }
 
 /** Human-readable Geometry Doctor summary that lists only what actually changed. */
@@ -1177,8 +1184,14 @@ export function runGeometryDoctor(doc: CadDocument, opts: GeometryDoctorOptions 
         if (e.type === 'polyline' && !e.closed && e.vertices.length >= 2) return [e.vertices[0], e.vertices[e.vertices.length - 1]];
         return [];
       };
+      // Reference geometry (non-printing layers, DEFPOINTS, dimension / centre / construction layers…) never blocks a join
+      const noPrint = new Set(working.layers.filter((l) => l.printable === false).map((l) => l.name));
       const probes = working.entities.filter(
-        (e) => isEntityVisible(e, working) && (e.type === 'line' || e.type === 'arc' || (e.type === 'polyline' && !e.closed)),
+        (e) =>
+          isEntityVisible(e, working) &&
+          !noPrint.has(e.layer) &&
+          !NON_PART_LAYER_RE.test(e.layer) &&
+          (e.type === 'line' || e.type === 'arc' || (e.type === 'polyline' && !e.closed)),
       );
       const endsById = new Map<string, Point2D[]>();
       const allEnds: Array<{ p: Point2D; id: string }> = [];
