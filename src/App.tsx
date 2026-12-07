@@ -185,6 +185,7 @@ import {
   paramMsg,
   syncAssociativeDimensions,
   syncAssociativeHatches,
+  dimensionValueMustBePositive,
 } from '@parametric/index';
 import { evaluateTableFormulas, HostHistoryState, runAutoLisp, UndoControlMode } from '@scripting/index';
 import { screenToWorld } from '@renderer/index';
@@ -1353,14 +1354,14 @@ export const App: React.FC = () => {
                   nextDoc = solved.doc;
                 }
                 if (mergedHealthyComponents) {
-                  warningSet.add('Healthy constrained components solved; pre-existing broken constraints were left unchanged.');
+                  warningSet.add(paramMsg('solvedHealthy'));
                 } else if (keptEditWithBrokenConstraints) {
-                  warningSet.add('Edit applied; pre-existing broken constraints were left unsolved.');
+                  warningSet.add(paramMsg('editKeptBroken'));
                 } else if (solved.warning) {
                   warningSet.add(solved.warning);
                 } else if (!solved.converged && solved.satisfiedCount < solved.totalCount) {
                   warningSet.add(
-                    `Parametric solver: ${solved.satisfiedCount}/${solved.totalCount} constraints satisfied (max err ${solved.maxError.toFixed(3)}).`,
+                    paramMsg('solverPartial', { ok: solved.satisfiedCount, total: solved.totalCount, err: solved.maxError.toFixed(3) }),
                   );
                 }
               }
@@ -3560,6 +3561,7 @@ export const App: React.FC = () => {
         const pendingSelection = res.selection;
         const restoredPrevCmd = clearCommandPointModifier(activeCommandRef.current);
         commitDocChange(res.docPatch, !!res.pushUndo, {
+          ...(res.preSolved ? { skipConstraintSolve: true } : {}),
           onOutcome: (applied, rejected, finalDoc) => {
             if (rejected) {
               clearCliHint();
@@ -4320,7 +4322,7 @@ export const App: React.FC = () => {
           appendLogs([`CONSTRAINT: ${msg}`]);
           return msg;
         }
-        if (existing.kind !== 'angle' && evalVal <= 0) {
+        if (dimensionValueMustBePositive(existing.kind) && evalVal <= 0) {
           const msg = paramMsg('mustBePositive', { what: kindLabel, v: evalVal }, uiLang);
           appendLogs([`CONSTRAINT: ${msg}`]);
           return msg;
@@ -4405,6 +4407,8 @@ export const App: React.FC = () => {
           constraints: (d.constraints ?? []).filter((c) => c.id !== constraintId),
         }),
         true,
+        // Removing a rule never needs a solve: nothing moves (same as the × in the Parameters panel).
+        { skipConstraintSolve: true },
       );
       appendLogs([`CONSTRAINT: ${paramMsg('removedOne', { what: removed ? describeConstraint(removed, doc, uiLang) : '?' }, uiLang)}`]);
     },
@@ -4430,7 +4434,7 @@ export const App: React.FC = () => {
         if (evalVal === null || !Number.isFinite(evalVal)) {
           return fail(paramMsg('badFormula', { expr: expression.trim(), known: '' }, uiLang));
         }
-        if (kind !== 'angle' && evalVal <= 0) {
+        if (dimensionValueMustBePositive(kind) && evalVal <= 0) {
           return fail(paramMsg('mustBePositive', { what: constraintKindName(kind, uiLang), v: evalVal }, uiLang));
         }
       }

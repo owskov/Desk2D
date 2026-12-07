@@ -749,3 +749,64 @@ describe('Council round 4 (Neon): precise value errors, honest "+N" count', () =
     }
   });
 });
+
+describe('Council round 5', () => {
+  it('a verb-first Builder pick saved as a variable is committed as already solved (no central full re-solve)', () => {
+    const doc: CadDocument = {
+      ...createBlankDocument(),
+      entities: [L('a', [0, 0], [120, 0]), L('b', [300, 0], [315, 0])],
+      constraints: [{ id: 'old', category: 'dimensional', kind: 'distance', entityIds: ['b'], expression: '25', targetValue: 25 }],
+    };
+    const state = createConstrainPickCommandState({ category: 'dimensional', kind: 'distance', expression: '80', parameterName: 'bLen' });
+    const picked = handleCommandPoint(state, { x: 60, y: 0 }, doc, 5);
+    let r = picked;
+    if (picked.nextState?.name === 'CONSTRAIN_PICK') r = handleCommandInput(picked.nextState, '', doc, null, 5);
+    expect(r.docPatch).toBeDefined();
+    expect(r.preSolved).toBe(true);
+    const after = r.docPatch!(doc);
+    expect(len(line(after, 'a'))).toBeCloseTo(80, 4);
+    expect(len(line(after, 'b'))).toBeCloseTo(15, 6);
+    expect(after.parameters?.some((p) => p.name === 'bLen')).toBe(true);
+  });
+
+  it('horizontal / vertical distances are signed: -20 is accepted (Builder and DCHORIZ)', () => {
+    const doc: CadDocument = { ...createBlankDocument(), entities: [C('p', [0, 0], 2), C('q', [30, 0], 2)] };
+    const r = tryApplyConstraintSafely(doc, { category: 'dimensional', kind: 'horizontalDist', entityIds: ['p', 'q'], expression: '-20' });
+    expect(r.ok).toBe(true);
+    const qx = (r.doc.entities.find((e) => e.id === 'q') as CircleEntity).center.x - (r.doc.entities.find((e) => e.id === 'p') as CircleEntity).center.x;
+    expect(qx).toBeCloseTo(-20, 4);
+    const s = startCommand('DCHORIZ', doc, new Set(['p', 'q']));
+    const d = handleCommandInput(s.nextState!, '-20', doc, null, 5);
+    expect(d.docPatch).toBeDefined();
+    // ... while a length must stay positive
+    const bad = tryApplyConstraintSafely(doc, { category: 'dimensional', kind: 'diameter', entityIds: ['p'], expression: '-20', lang: 'en' });
+    expect(bad.ok).toBe(false);
+  });
+
+  it.each([960, 400])('"+N" pills at the left edge of a %s px view never cover another badge', async (w) => {
+    const { layoutConstraintBadges } = await import('../renderer/advancedDraw');
+    let doc: CadDocument = { ...createBlankDocument(), entities: [] };
+    const ents: CadEntity[] = [];
+    for (let i = 0; i < 12; i++) ents.push(L(`l${i}`, [-4, i * 1.2], [4, i * 1.2]));
+    doc = { ...doc, entities: ents };
+    const cons = [];
+    for (let i = 0; i < 12; i++) {
+      for (const k of ['horizontal', 'fix'] as const) cons.push({ id: `${k}${i}`, category: 'geometric' as const, kind: k, entityIds: [`l${i}`] });
+      cons.push({ id: `d${i}`, category: 'dimensional' as const, kind: 'distance' as const, entityIds: [`l${i}`], expression: '8', targetValue: 8 });
+      if (i > 0) cons.push({ id: `p${i}`, category: 'geometric' as const, kind: 'parallel' as const, entityIds: [`l${i - 1}`, `l${i}`] });
+    }
+    doc = { ...doc, constraints: cons };
+    const vp = { width: w, height: 600 };
+    // Midpoints sit 2 px left of the view: every anchor is just off-screen.
+    const hits = layoutConstraintBadges(doc, (p) => ({ x: -2 + p.x * 3, y: 300 - p.y * 12 }), 3, undefined, vp);
+    for (let i = 0; i < hits.length; i++)
+      for (let j = i + 1; j < hits.length; j++) {
+        const a = hits[i], b = hits[j];
+        expect(a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h).toBe(false);
+      }
+    for (const h of hits) {
+      expect(h.x).toBeGreaterThanOrEqual(0);
+      expect(h.x + h.w).toBeLessThanOrEqual(vp.width);
+    }
+  });
+});

@@ -6,7 +6,7 @@
  */
 import type { AppLanguage } from '../core/i18n';
 import type { ParametricConstraint, UserParameter } from '../core/types';
-import { evalParamExpr, exprUsesVariable, replaceVariable, resolveParameters } from './expressions';
+import { dimensionValueMustBePositive, evalParamExpr, exprUsesVariable, replaceVariable, resolveParameters } from './expressions';
 import { paramMsg } from './parametricText';
 
 
@@ -81,7 +81,7 @@ export function planVariableDelete(
     const expression = substitute(raw);
     const v = evalParamExpr(expression, check.values);
     const before = evalParamExpr(raw, values);
-    if (v === null || !Number.isFinite(v) || (c.kind !== 'angle' && v <= 0) || (before !== null && !same(v, before))) {
+    if (v === null || !Number.isFinite(v) || (dimensionValueMustBePositive(c.kind) && v <= 0) || (before !== null && !same(v, before))) {
       return refused(paramMsg('badFormula', { expr: expression, known: '' }, lang));
     }
     const next: ParametricConstraint = { ...c, expression, targetValue: v };

@@ -1299,6 +1299,26 @@ export function layoutConstraintBadges(
   };
   // Anchors a little off-screen (a long line whose midpoint just left the view) still get a badge; `fitsView` keeps
   // the badge itself on screen.
+  /**
+   * Wider, bounded search for a "+N" pill (rare): rings of grid positions around the anchor, nearest first, inside the
+   * viewport. Pills are few, so the extra checks never matter for frame time.
+   */
+  const findSpotWide = (ax: number, ay: number, w: number): { x: number; cy: number } | null => {
+    const stepX = 24;
+    const stepY = height + 3;
+    for (let ring = 1; ring <= 10; ring++) {
+      for (let iy = -ring; iy <= ring; iy++) {
+        for (let ix = -ring; ix <= ring; ix++) {
+          if (Math.max(Math.abs(ix), Math.abs(iy)) !== ring) continue;
+          const x = ax + 8 + ix * stepX;
+          const cy = ay - 13 + iy * stepY;
+          const top = cy - height / 2;
+          if (fitsView(x, top, w) && !overlapping(x, top, w, height)) return { x, cy };
+        }
+      }
+    }
+    return null;
+  };
   const inView = (p: Point2D) =>
     !viewport || (p.x > -120 && p.y > -40 && p.x < viewport.width + 40 && p.y < viewport.height + 40);
   const fold = (key: string, c: ParametricConstraint, anchor: Point2D, sy: number) => {
@@ -1382,7 +1402,10 @@ export function layoutConstraintBadges(
     };
     // Count unique rules: a two-object rule folded at both of its anchors is still one hidden rule.
     const pill = makePill(ids.length);
-    const spot = findSpot(ax, ay, pill.w, rowEnd.get(key));
+    // Search from the anchor as seen on screen: an anchor just outside the view is clamped to its edge first.
+    const sax = viewport ? Math.min(Math.max(ax, 0), viewport.width) : ax;
+    const say = viewport ? Math.min(Math.max(ay, 0), viewport.height) : ay;
+    const spot = findSpot(sax, say, pill.w, sax === ax ? rowEnd.get(key) : undefined) ?? findSpotWide(sax, say, pill.w);
     if (!spot) {
       // Even the "+N" pill has no room: merge into the nearest pill so every hidden rule stays reachable.
       // Only a pill close to the hidden rules qualifies, so "+N" never lists rules far away from it.
@@ -1406,9 +1429,9 @@ export function layoutConstraintBadges(
         continue;
       }
     }
-    // Last resort (no free room and no pill nearby): still keep the pill on screen and clickable.
-    let x = spot ? spot.x : (rowEnd.get(key) ?? ax + 8);
-    let cy = spot ? spot.cy : ay - 13;
+    // Last resort (the whole neighbourhood is full and no pill nearby): still keep the pill on screen and clickable.
+    let x = spot ? spot.x : (rowEnd.get(key) ?? sax + 8);
+    let cy = spot ? spot.cy : say - 13;
     if (!spot && viewport) {
       x = Math.min(Math.max(0, x), Math.max(0, viewport.width - pill.w));
       cy = Math.min(Math.max(height / 2, cy), Math.max(height / 2, viewport.height - height / 2));

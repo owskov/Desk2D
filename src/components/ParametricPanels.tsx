@@ -30,6 +30,8 @@ import {
   tryApplyConstraintSafely,
   validateConstraintEntities,
   constraintUsesAny,
+  dimensionValueMustBePositive,
+  evalParamExpr,
   exprUsesVariable,
   localizeParamErrors,
   planVariableDelete,
@@ -502,10 +504,19 @@ export const ParametersPanel: React.FC<ParametricPanelProps> = ({
   const [newExpr, setNewExpr] = useState('');
   const [formError, setFormError] = useState<string | null>(null);
   /** One-click fix for a variable value that a rule blocks: valid only while the drawing's rules are unchanged. */
-  const [fixOffer, setFixOffer] = useState<{ name: string; expression: string; removeId: string; stamp: string } | null>(null);
+  const [fixOffer, setFixOffer] = useState<{ name: string; expression: string; removeId: string; stamp: string; source: 'row' | 'new' } | null>(null);
   const rulesStamp = (doc.constraints ?? []).map((c) => `${c.id}:${c.expression ?? ''}:${c.targetValue ?? ''}`).join('|') + '#' + params.map((p) => `${p.name}=${p.expression}`).join('|');
   const [rowEdits, setRowEdits] = useState<Record<string, string>>({});
   const [rowErrors, setRowErrors] = useState<Record<string, string>>({});
+  // The offered fix is for one exact value: typing another value in that row (or the "new variable" box) withdraws it.
+  useEffect(() => {
+    setFixOffer((cur) => {
+      if (!cur) return cur;
+      // Bound to the draft it was computed for: editing it, or Escape (which drops the draft), withdraws the offer.
+      const typed = cur.source === 'row' ? rowEdits[cur.name] : newName.trim() === cur.name ? newExpr : undefined;
+      return typed === undefined || (typed.trim() || '0') !== cur.expression ? null : cur;
+    });
+  }, [rowEdits, newName, newExpr]);
   // "Only constraints on the selected objects" — also switched on when opened from a "+N" badge.
   const [onlySelection, setOnlySelection] = useState(initialTab === 'selected');
   useEffect(() => {
@@ -544,7 +555,13 @@ export const ParametersPanel: React.FC<ParametricPanelProps> = ({
   };
 
   /** Set (add or change) a variable and re-solve with the minimal-change solver; the panel stays open. */
-  const setVariable = (name: string, expression: string, onError: (msg: string) => void, removeIds?: readonly string[]): boolean => {
+  const setVariable = (
+    name: string,
+    expression: string,
+    onError: (msg: string) => void,
+    removeIds?: readonly string[],
+    offerSource: 'row' | 'new' = 'row',
+  ): boolean => {
     setFixOffer(null);
     const blocked = blockedReason();
     if (blocked) {
@@ -556,7 +573,11 @@ export const ParametersPanel: React.FC<ParametricPanelProps> = ({
       onError(paramMsg('badParamName', { name: clean || '…' }, uiLang));
       return false;
     }
-    const exprClean = expression.trim() || '0';
+    if (!expression.trim()) {
+      onError(paramMsg('needValue', undefined, uiLang));
+      return false;
+    }
+    const exprClean = expression.trim();
     const existing = params.find((p) => p.name === clean);
     const candidate: UserParameter[] = existing
       ? params.map((p) => (p.name === clean ? { ...p, expression: exprClean } : p))
@@ -572,6 +593,15 @@ export const ParametersPanel: React.FC<ParametricPanelProps> = ({
     const baseConstraints = removeIds ? constraints.filter((c) => !removeIds.includes(c.id)) : constraints;
     const baseDoc: CadDocument = removeIds ? { ...doc, constraints: baseConstraints } : doc;
     const driven = baseConstraints.filter((c) => constraintUsesAny(c, names));
+    // Same value rule as everywhere else: a driven length / radius must stay > 0 — say so before any solving.
+    for (const c of driven) {
+      const raw = c.expression?.trim() || c.parameterName || '';
+      const v = raw ? evalParamExpr(raw, validation.values) : null;
+      if (v !== null && Number.isFinite(v) && dimensionValueMustBePositive(c.kind) && v <= 0) {
+        onError(paramMsg('mustBePositive', { what: constraintKindName(c.kind, uiLang), v: Number(v.toFixed(6)) }, uiLang));
+        return false;
+      }
+    }
     if (driven.length === 0) {
       // Nothing uses it yet: store the variable without re-solving the drawing.
       const resolvedParams = validation.resolved;
@@ -591,7 +621,7 @@ export const ParametersPanel: React.FC<ParametricPanelProps> = ({
       // Name the rule that blocks the new value (e.g. a Fix or another dimension), like the DC commands do.
       const explained = explainConstraintFailure({ ...baseDoc, parameters: validation.resolved }, driven.map((c) => c.id), uiLang);
       if (!removeIds && explained.removableIds[0]) {
-        setFixOffer({ name: clean, expression: exprClean, removeId: explained.removableIds[0], stamp: rulesStamp });
+        setFixOffer({ name: clean, expression: exprClean, removeId: explained.removableIds[0], stamp: rulesStamp, source: offerSource });
       }
       const msg =
         explained.message ||
@@ -608,7 +638,7 @@ export const ParametersPanel: React.FC<ParametricPanelProps> = ({
   };
 
   const addVariable = () => {
-    if (setVariable(newName, newExpr, (msg) => setFormError(msg))) {
+    if (setVariable(newName, newExpr, (msg) => setFormError(msg), undefined, 'new')) {
       setFormError(null);
       setNewName('');
       setNewExpr('');
@@ -797,6 +827,8 @@ export const ParametersPanel: React.FC<ParametricPanelProps> = ({
                 type="button"
                 className="mini-btn"
                 data-testid="param-remove-conflict-btn"
+                // Keep focus in the row: a blur would first re-run the failing edit and log it twice.
+                onMouseDown={(e) => e.preventDefault()}
                 onClick={() => {
                   if (guard()) return;
                   if (setVariable(fixOffer.name, fixOffer.expression, (msg) => setFormError(msg), [fixOffer.removeId])) {

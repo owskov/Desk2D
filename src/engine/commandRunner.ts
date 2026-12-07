@@ -779,6 +779,11 @@ export function isObjectPickStep(state: ActiveCommandState | null): boolean {
 export interface CommandActionResult {
   nextState: ActiveCommandState | null;
   docPatch?: (doc: CadDocument) => CadDocument;
+  /**
+   * The patch is an already solved (and scope-limited) constraint result: the central commit must store it as is and
+   * not re-solve — a variable change would otherwise trigger a full solve that moves unrelated sketches.
+   */
+  preSolved?: boolean;
   pushUndo?: boolean;
   selection?: Set<string>;
   logs?: string[];
@@ -1001,9 +1006,7 @@ export function applyDraftingToggle(
           },
         }),
         logs: [
-          next
-            ? 'CONSTRAINTINFER: ON — live constraint inference, auto-dimensioning, and constraint badges active (hold Ctrl while drawing to skip).'
-            : 'CONSTRAINTINFER: OFF.',
+          next ? paramMsg('inferOn') : paramMsg('inferOff'),
         ],
       };
     }
@@ -2317,6 +2320,7 @@ export function handleCommandPoint(
     return {
       nextState: null,
       docPatch: () => solvedDoc,
+      preSolved: true,
       pushUndo: true,
       selection: new Set(nextIds),
       logs: [paramMsg('pickApplied', { label, n: nextIds.length })],
@@ -5139,6 +5143,7 @@ export function handleCommandInput(
       return {
         nextState: null,
         docPatch: () => solvedDoc,
+        preSolved: true,
         pushUndo: true,
         selection: new Set(pickedIds),
         logs: [paramMsg('pickApplied', { label, n: pickedIds.length })],

@@ -87,6 +87,7 @@ import {
   exactValueText,
   evalParamExpr,
   resolveParameters,
+  dimensionValueMustBePositive,
 } from '@parametric/index';
 import type { ActiveCommandState, CommandActionResult, CommandPreview } from './commandRunner';
 
@@ -857,7 +858,7 @@ export function tryStartV3Command(
   ) {
     return {
       nextState: null,
-      logs: [`${cmd}: TRACE mode active — exit Trace to edit parametric constraints on the base drawing.`],
+      logs: [paramMsg('traceBlocked', { cmd })],
     };
   }
 
@@ -986,11 +987,11 @@ export function tryStartV3Command(
   switch (cmd) {
     // --- DIALOG OPENERS ---
     case 'PARAMETERS':
-      return { nextState: null, openDialog: 'parameters', logs: ['PARAMETERS: Opened Parametric Constraints & Variables Manager.'] };
+      return { nextState: null, openDialog: 'parameters', logs: [paramMsg('openedParams')] };
     case 'GEOMCONSTRAINT':
-      return { nextState: null, openDialog: 'constraints', dialogTab: 'geom', logs: ['GEOMCONSTRAINT: Opened 2D Geometric Constraint Builder.'] };
+      return { nextState: null, openDialog: 'constraints', dialogTab: 'geom', logs: [paramMsg('openedGeomBuilder')] };
     case 'DIMCONSTRAINT':
-      return { nextState: null, openDialog: 'constraints', dialogTab: 'dim', logs: ['DIMCONSTRAINT: Opened 2D Dimensional Constraint Builder.'] };
+      return { nextState: null, openDialog: 'constraints', dialogTab: 'dim', logs: [paramMsg('openedDimBuilder')] };
     case 'APPLOAD':
       return { nextState: null, openDialog: 'scripting', dialogTab: 'lisp', logs: ['APPLOAD: Opened CAD LISP Console.'] };
     case 'SCRIPT':
@@ -2349,7 +2350,7 @@ export function tryHandleV3CommandInput(
         });
         if (!outcome.ok) return { nextState: pending.next ?? null, logs: [`${cmd}: ${outcome.warning ?? ''}`] };
         const solvedDoc = outcome.doc;
-        return { nextState: pending.next ?? null, docPatch: () => solvedDoc, pushUndo: true, logs: [doneLog] };
+        return { nextState: pending.next ?? null, docPatch: () => solvedDoc, preSolved: true, pushUndo: true, logs: [doneLog] };
       }
       if (pending.update) {
         const { id, patch } = pending.update;
@@ -2374,7 +2375,7 @@ export function tryHandleV3CommandInput(
           return { nextState: pending.next ?? null, logs: [`${cmd}: ${solved.warning ?? paramMsg('unstable')}`] };
         }
         const solvedDoc = solved.doc;
-        return { nextState: pending.next ?? null, docPatch: () => solvedDoc, pushUndo: true, logs: [doneLog] };
+        return { nextState: pending.next ?? null, docPatch: () => solvedDoc, preSolved: true, pushUndo: true, logs: [doneLog] };
       }
       const constraints = pending.constraints ?? [];
       const withoutBlocking = (d: CadDocument): CadDocument => ({
@@ -2798,7 +2799,7 @@ export function tryHandleV3CommandInput(
           const known = names.length > 0 ? paramMsg('knownVars', { list: names.join(', ') }) : '';
           return { nextState: state, logs: [`${state.name}: ${paramMsg('badFormula', { expr, known })}`] };
         }
-        if (dcSpec.kind !== 'angle' && evaluated <= 0) {
+        if (dimensionValueMustBePositive(dcSpec.kind) && evaluated <= 0) {
           return { nextState: state, logs: [paramMsg('dcPositive', { cmd: state.name })] };
         }
         const pickedEnts = ids

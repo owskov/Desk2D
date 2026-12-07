@@ -45,6 +45,7 @@ import {
   type InferredConstraintPreview,
   type LiveInferenceResult,
   exactValueText,
+  dimensionValueMustBePositive,
 } from '@parametric/index';
 import {
   BADGE_FONT_SANS,
@@ -1915,7 +1916,7 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
     const num = Number(expr);
     const isNumericLiteral = Number.isFinite(num);
     const kind = selectedConstraintHit.constraint.kind;
-    if (isNumericLiteral && kind !== 'angle' && num <= 0) {
+    if (isNumericLiteral && dimensionValueMustBePositive(kind) && num <= 0) {
       setBadgeEditError(uiLang === 'da' ? 'Værdien skal være > 0' : 'Value must be > 0');
       return;
     }

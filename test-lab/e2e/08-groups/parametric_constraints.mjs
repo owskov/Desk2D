@@ -689,6 +689,23 @@ export default {
         assert(near(lenB(), 15, 1e-6), `Deleting aLen re-solved B: ${lenB()}`);
         await escapeAll();
 
+        // Verb-first Builder (nothing selected): A = 80 saved as a new variable "bLen", picked on the canvas → only A.
+        await escapeAll();
+        assert((await summary()).selectionIds.length === 0, 'Selection not empty before the verb-first Builder run');
+        await ribbon('DIMCONSTRAINT');
+        await page.locator('[data-testid="constraint-value-input"]').fill('80');
+        await page.locator('[data-testid="constraint-param-name-input"]').fill('bLen');
+        await page.locator('[data-testid="constraint-primary-btn"]').click();
+        await waitRaf(page);
+        await clickWorld(45, 0);
+        await waitRaf(page);
+        if ((await summary()).activeCommand?.name === 'CONSTRAIN_PICK') await submitCli(page, '');
+        await escapeAll();
+        doc = await getActiveDoc(page);
+        assert(near(len(ent(doc, ids[0])), 80, 1e-4), `Verb-first Builder did not set A = 80: ${len(ent(doc, ids[0]))}`);
+        assert((doc.parameters ?? []).some((p) => p.name === 'bLen'), 'Variable bLen not created');
+        assert(near(lenB(), 15, 1e-6), `Verb-first Builder save re-solved B: ${lenB()}`);
+
         // Builder conflict on the fixed line A, then select B: the "Remove … & apply" fix must disappear.
         doc = await pick('GCFIX', [[45, 0]]);
         await clickWorld(45, 0);

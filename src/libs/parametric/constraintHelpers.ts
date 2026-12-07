@@ -9,12 +9,13 @@ import {
   ParametricConstraint,
   UserParameter,
 } from '@core/index';
-import { evalParamExpr, exactValueText, exprUsesVariable, resolveParameters } from './expressions';
+import { dimensionValueMustBePositive, evalParamExpr, exactValueText, exprUsesVariable, resolveParameters } from './expressions';
 import { solveConstraintsSafe, type SafeSolveResult } from './dofAnalyzer';
 import { anchorsForConstraints } from './minimalSolver';
 import { extractConstraintComponent } from './solver';
 import { measureConstraintDefaultValue } from './inference';
-import { constraintKindName, describeConstraint, describeEntity, entityTypeName, paramMsg } from './parametricText';
+import { constraintKindName, describeConstraint, describeEntity, entityTypeName, paramLang, paramMsg } from './parametricText';
+import { localizeParamErrors } from './variableDelete';
 import type { AppLanguage } from '../core/i18n';
 
 export interface InteractiveConstraintPickSpec {
@@ -460,7 +461,7 @@ export function tryApplyConstraintSafely(
         ];
         const resolved = resolveParameters(candParams);
         if (resolved.errors.length > 0) {
-          return { ok: false, doc, warning: paramMsg('paramError', { errors: resolved.errors.join(' | ') }, spec.lang) };
+          return { ok: false, doc, warning: paramMsg('paramError', { errors: localizeParamErrors(resolved.errors, spec.lang ?? paramLang()) }, spec.lang) };
         }
         nextParams = resolved.resolved;
         resolvedValues = resolved.values;
@@ -481,7 +482,7 @@ export function tryApplyConstraintSafely(
       }
     }
     // A length / radius / distance must be positive: say so now instead of a solver failure after many trial solves.
-    if (spec.kind !== 'angle' && constraintTargetValue !== undefined && constraintTargetValue <= 0) {
+    if (dimensionValueMustBePositive(spec.kind) && constraintTargetValue !== undefined && constraintTargetValue <= 0) {
       return {
         ok: false,
         doc,
@@ -611,7 +612,10 @@ export function explainConstraintFailure(
       scopeEntityIds: new Set(seeds),
       minimalChange: anchorsForConstraints(newCons),
     });
-    if (!solved.rolledBack) removable.push(c);
+    // Same acceptance test as the real apply, so an offered "Remove … & apply" never fails when clicked.
+    const accepted =
+      !solved.rolledBack && Number.isFinite(solved.maxError) && !(solved.totalCount > 0 && !solved.converged && solved.maxError > 0.5);
+    if (accepted) removable.push(c);
   }
   const byId = new Map(withNew.entities.map((e) => [e.id, e]));
   const fixedTouch = existing.find(

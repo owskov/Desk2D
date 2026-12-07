@@ -167,3 +167,12 @@ export function replaceVariable(expr: string, name: string, replacement: string)
 export function exactValueText(v: number): string {
   return String(Number(v.toPrecision(12)));
 }
+
+/**
+ * One shared value rule for every entry point (commands, Builder, Parameters, badge editor, Quick-Dim):
+ * lengths and sizes must be > 0, while horizontal / vertical distances are signed offsets in pick order and angles
+ * may be negative.
+ */
+export function dimensionValueMustBePositive(kind: string): boolean {
+  return kind === 'distance' || kind === 'radius' || kind === 'diameter';
+}
