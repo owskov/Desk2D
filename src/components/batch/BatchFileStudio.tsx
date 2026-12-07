@@ -39,12 +39,13 @@ export interface BatchColumn<R> {
   sortable?: boolean;
 }
 
-export interface BatchRuleToggle {
+export interface BatchRuleToggle<R> {
   id: string;
   label: string;
   description?: string;
   /** Whether the rule is on in the current global profile. */
   defaultOn: boolean;
+  visibleFor?: (item: BatchItem<R>) => boolean;
 }
 
 export interface BatchProcessResult<R> {
@@ -73,8 +74,10 @@ export interface BatchOperation<R> {
   outputExt: string;
   /** Default file-name suffix (`_laser`). */
   defaultSuffix: string;
+  /** Use browser downloads for operations whose output must never replace a source file. */
+  downloadOnly?: boolean;
   /** Optional rules the user may force on/off per file (exceptions). */
-  rules?: readonly BatchRuleToggle[];
+  rules?: readonly BatchRuleToggle<R>[];
   /** Any change re-processes every item (e.g. a JSON of the active profile). */
   configKey: string;
   /**
@@ -153,6 +156,10 @@ interface BrowserDirHandle {
 
 type SaveTarget = 'zip' | 'folder';
 type ViewMode = 'side' | 'slider';
+
+function countLabel(count: number, label: string): string {
+  return `${count} ${label}${count === 1 ? '' : 's'}`;
+}
 
 const STATUS_LABEL: Record<string, string> = {
   queued: 'Queued',
@@ -254,6 +261,10 @@ export function BatchFileStudio<R>(props: BatchFileStudioProps<R>): React.ReactE
 
   const cardRef = useRef<HTMLDivElement>(null);
   const listRef = useRef<HTMLDivElement>(null);
+  const previewRef = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (previewRef.current) previewRef.current.scrollTop = 0;
+  }, [selectedId, viewMode]);
   const fileInputRef = useRef<HTMLInputElement>(null);
   const folderInputRef = useRef<HTMLInputElement>(null);
   const itemsRef = useRef(items);
@@ -476,7 +487,7 @@ export function BatchFileStudio<R>(props: BatchFileStudioProps<R>): React.ReactE
       // Only a real change makes the batch "unsaved" (a dropped .png or duplicate changes nothing).
       if (added.length > 0 || autoExcluded > 0) setEditRev((r) => r + 1);
       const parts: string[] = [];
-      if (res.added.length > 0) parts.push(`Added ${res.added.length} file(s).`);
+      if (res.added.length > 0) parts.push(`Added ${countLabel(res.added.length, 'file')}.`);
       if (autoExcluded > 0) parts.push('The open drawing is not part of the batch save (tick its row to include it).');
       if (res.skippedDuplicate.length > 0) parts.push(`${res.skippedDuplicate.length} already in the list.`);
       if (res.skippedUnsupported.length > 0)
@@ -828,7 +839,7 @@ export function BatchFileStudio<R>(props: BatchFileStudioProps<R>): React.ReactE
         });
         return;
       }
-      if (saveTarget === 'folder' && supportsDirectoryPicker()) {
+      if (!operation.downloadOnly && saveTarget === 'folder' && supportsDirectoryPicker()) {
         let dir: BrowserDirHandle;
         try {
           dir = await (window as unknown as { showDirectoryPicker: (o: unknown) => Promise<BrowserDirHandle> }).showDirectoryPicker({ mode: 'readwrite' });
@@ -854,12 +865,12 @@ export function BatchFileStudio<R>(props: BatchFileStudioProps<R>): React.ReactE
         const zipName = `${operation.id}-${snap.files.length}-files.zip`;
         onDownload(new Blob([zip as unknown as BlobPart], { type: 'application/zip' }), zipName);
         markSaved(snap);
-        const msg = `Saved ${snap.files.length} file(s) to ${zipName}${snap.reports ? ' (incl. report CSV/JSON)' : ''}. Originals were not changed.`;
+        const msg = `Saved ${countLabel(snap.files.length, 'file')} to ${zipName}${snap.reports ? ' (incl. report CSV/JSON)' : ''}. Extract the ZIP to your output folder.`;
         setBanner({ kind: snap.failed.length > 0 ? 'warn' : 'ok', text: snap.failed.length > 0 ? `${msg} Not saved: ${snap.failed.join(', ')}` : msg });
         onLog?.(`${operation.title}: ${msg}`);
       }
     } catch (err) {
-      setBanner({ kind: 'error', text: `Save failed: ${err instanceof Error ? err.message : String(err)}. Try “ZIP download” instead.` });
+      setBanner({ kind: 'error', text: `Save failed: ${err instanceof Error ? err.message : String(err)}.${operation.downloadOnly ? '' : ' Try “ZIP download” instead.'}` });
     } finally {
       savingRef.current = false;
       setSaving(false);
@@ -1135,7 +1146,7 @@ export function BatchFileStudio<R>(props: BatchFileStudioProps<R>): React.ReactE
           <div className="bfs-title">
             <h3 style={{ margin: 0 }}>{operation.title}</h3>
             <span className="bfs-subtitle" data-testid="bfs-summary">
-              {summary.total} file(s) · {summary.ready} OK · {summary.warning} to check · {summary.error} error(s) · {summary.reviewed}/{summary.total} reviewed
+              {countLabel(summary.total, 'file')} · {summary.ready} OK · {summary.warning} to check · {countLabel(summary.error, 'error')} · {summary.reviewed}/{summary.total} reviewed
               {processingCount > 0 ? ` · processing ${summary.total - processingCount}/${summary.total}…` : ''}
             </span>
           </div>
@@ -1345,7 +1356,7 @@ export function BatchFileStudio<R>(props: BatchFileStudioProps<R>): React.ReactE
             <div className="bfs-list-hint bfs-dim">↑/↓ browse · Space = include/exclude · Enter = note · Del = remove · Esc = close</div>
           </div>
 
-          <div className="bfs-preview-pane" data-testid="bfs-preview">
+          <div ref={previewRef} className="bfs-preview-pane" data-testid="bfs-preview">
             <div className="bfs-preview-bar">
               <button type="button" className="mini-btn" data-testid="bfs-prev" disabled={selIdx <= 0} onClick={() => selIdx > 0 && pick(visible[selIdx - 1].id)}>
                 ◀ Prev
@@ -1449,7 +1460,7 @@ export function BatchFileStudio<R>(props: BatchFileStudioProps<R>): React.ReactE
                   Exceptions for this file{Object.keys(selected.overrides).length > 0 ? ` (${Object.keys(selected.overrides).length})` : ''}
                 </summary>
                 <div className="bfs-override-grid">
-                  {rules.map((r) => {
+                  {rules.filter((r) => r.visibleFor?.(selected) ?? true).map((r) => {
                     const ov = selected.overrides[r.id];
                     const effective = ov ?? r.defaultOn;
                     return (
@@ -1503,10 +1514,10 @@ export function BatchFileStudio<R>(props: BatchFileStudioProps<R>): React.ReactE
           <div className="bfs-banner bfs-banner-warn" role="alertdialog" data-testid="bfs-confirm-close">
             <span>
               {saving
-                ? 'A save is still running — closing stops it (files already written stay in the folder).'
+                ? (operation.downloadOnly ? 'Closing cancels the pending download.' : 'A save is still running — closing stops it (files already written stay in the folder).')
                 : outputUnsaved
-                  ? `${summary.saveable} ${itemVerb} file(s) are not saved yet.`
-                  : `Your notes on ${notedCount} file(s) are not in a saved report yet (Save with “Report”, or CSV/JSON).`}{' '}
+                  ? `${countLabel(summary.saveable, `${itemVerb} file`)} ${summary.saveable === 1 ? 'is' : 'are'} not saved yet.`
+                  : `Your notes on ${countLabel(notedCount, 'file')} are not in a saved report yet (Save with “Report”, or CSV/JSON).`}{' '}
               Close anyway?
             </span>
             <button type="button" className="mini-btn" data-testid="bfs-confirm-discard" onClick={onClose}>
@@ -1520,13 +1531,13 @@ export function BatchFileStudio<R>(props: BatchFileStudioProps<R>): React.ReactE
 
         <div className="modal-footer bfs-footer">
           <div className="bfs-save-opts">
-            <label>
+            {operation.downloadOnly ? <span>ZIP download</span> : <label>
               Save to{' '}
               <select data-testid="bfs-save-target" value={saveTarget} onChange={(e) => setSaveTarget(e.target.value as SaveTarget)}>
                 <option value="zip">ZIP download</option>
                 {supportsDirectoryPicker() && <option value="folder">Folder…</option>}
               </select>
-            </label>
+            </label>}
             <label>
               Name{' '}
               <select
@@ -1567,7 +1578,7 @@ export function BatchFileStudio<R>(props: BatchFileStudioProps<R>): React.ReactE
             <button type="button" className="btn-secondary" data-testid="bfs-footer-add" onClick={() => fileInputRef.current?.click()}>
               + Add Files…
             </button>
-            {applyAction && (
+            {applyAction && selected?.source.kind === 'custom' && (
               <button
                 type="button"
                 className="btn-secondary"
@@ -1578,9 +1589,7 @@ export function BatchFileStudio<R>(props: BatchFileStudioProps<R>): React.ReactE
                     ? 'Apply to the open drawing (one Undo step)'
                     : selected && applied.has(selected.id)
                       ? 'Already applied to the drawing — reopen the tool to clean the drawing again'
-                      : selected?.source.kind === 'custom'
-                      ? 'Wait until the drawing is processed — or nothing to change'
-                      : 'Select the “current drawing” row to apply in place'
+                      : 'Wait until the drawing is processed — or nothing to change'
                 }
                 onClick={applySelected}
               >
@@ -1599,12 +1608,12 @@ export function BatchFileStudio<R>(props: BatchFileStudioProps<R>): React.ReactE
                 processingCount > 0 || notesPending > 0
                   ? 'Wait until all files are processed'
                   : summary.saveable === 0
-                    ? 'Add files first'
+                    ? 'No files are ready to save'
                     : `Write the ${itemVerb} files`
               }
               onClick={() => void handleSave()}
             >
-              {saving ? 'Saving…' : `Save ${summary.saveable} file(s)`}
+              {saving ? 'Saving…' : `Save ${countLabel(summary.saveable, 'file')}`}
             </button>
           </div>
         </div>

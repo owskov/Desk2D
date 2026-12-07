@@ -163,6 +163,13 @@ function otherCount(r: LaserCleanupResult): number {
   return OTHER_CATS.reduce((s, c) => s + r.counts[c], 0);
 }
 
+const CORRECT_UNITS = 'correct-source-units-mm';
+
+function withCorrectedUnits(doc: CadDocument): CadDocument {
+  const { unsupportedSourceUnits: _reason, unsupportedSourceUnitsCode: _code, importUnitsNote: _note, ...settings } = doc.settings;
+  return { ...doc, settings: { ...settings, units: 'mm' } };
+}
+
 export function LaserCleanupDialog(props: LaserCleanupDialogProps): React.ReactElement {
   const { doc, selectedIds, onApplyDoc, onDownload, onLog, onClose } = props;
   const [customProfiles, setCustomProfiles] = useState<LaserCleanupProfile[]>(loadCustomProfiles);
@@ -240,13 +247,11 @@ export function LaserCleanupDialog(props: LaserCleanupDialogProps): React.ReactE
     if (!parsed) {
       if (item.source.kind === 'custom') {
         const data = item.source.data as DrawingSourceData;
-        // The open drawing came from a file with units Desk2D cannot represent: its numbers are not mm.
-        parsed = data.doc.settings.unsupportedSourceUnits
-          ? { error: data.doc.settings.unsupportedSourceUnits }
-          : { doc: data.doc, warnings: data.doc.settings.importUnitsNote ? [data.doc.settings.importUnitsNote] : [] };
+        const { importUnitsNote, unsupportedSourceUnits } = data.doc.settings;
+        parsed = { doc: data.doc, warnings: importUnitsNote && !unsupportedSourceUnits ? [importUnitsNote] : [] };
       } else {
         const file = item.source.file as File;
-        const res = await parseExternalCadFileForNesting(file, 'mm');
+        const res = await parseExternalCadFileForNesting(file, 'mm', { keepUnsupportedUnitDeclaration: true });
         parsed = !res.ok
           ? { error: res.error }
           : res.doc.entities.length === 0
@@ -256,12 +261,18 @@ export function LaserCleanupDialog(props: LaserCleanupDialogProps): React.ReactE
       if (!('error' in parsed)) parsedCache.current.set(item.id, parsed);
     }
     if ('error' in parsed) return { error: `Could not read file: ${parsed.error}` };
+    const badUnits = parsed.doc.settings.unsupportedSourceUnits;
+    if (badUnits && !item.overrides[CORRECT_UNITS]) {
+      return { error: `${badUnits} If the coordinates are already in millimetres, enable “Correct source units to mm” under Exceptions.` };
+    }
     const scopeIds = item.source.kind === 'custom' ? (item.source.data as DrawingSourceData).scopeIds : null;
-    const res = cleanDocumentForLaser(parsed.doc, profileRef.current, {
+    const res = cleanDocumentForLaser(badUnits ? withCorrectedUnits(parsed.doc) : parsed.doc, profileRef.current, {
       overrides: item.overrides,
       scopeIds: scopeIds ? new Set(scopeIds) : null,
     });
-    return { result: { res }, warnings: [...parsed.warnings, ...res.warnings] };
+    const warnings = [...parsed.warnings];
+    if (badUnits) warnings.push('Unit declaration corrected to millimetres for this file. Coordinates were used at their original values.');
+    return { result: { res }, warnings: [...warnings, ...res.warnings] };
   }, []);
 
   const num = (fn: (r: LaserCleanupResult) => number) => (it: BatchItem<LaserItemResult>) => (it.result ? fn(it.result.res) : null);
@@ -327,10 +338,20 @@ export function LaserCleanupDialog(props: LaserCleanupDialogProps): React.ReactE
       acceptLabel: '.DXF/.DWG',
       outputExt: '.dxf',
       defaultSuffix: '_laser',
+      downloadOnly: true,
       configKey,
       // Layer name / colour only change the written file: no re-processing, but earlier saves are outdated.
       outputKey: JSON.stringify(profile.output),
-      rules: LASER_RULES.map((r) => ({ id: r.id, label: r.label, description: `${r.labelDa} — ${r.description}`, defaultOn: profile.rules[r.id] })),
+      rules: [
+        ...LASER_RULES.map((r) => ({ id: r.id, label: r.label, description: `${r.labelDa} — ${r.description}`, defaultOn: profile.rules[r.id] })),
+        {
+          id: CORRECT_UNITS,
+          label: 'Correct source units to mm',
+          description: 'For a wrong, unsupported declaration only. Verify the coordinates already represent millimetres. This does not convert geometry.',
+          defaultOn: false,
+          visibleFor: (item) => Boolean(parsedCache.current.get(item.id)?.doc.settings.unsupportedSourceUnits),
+        },
+      ],
       process,
       columns,
       itemVerb: 'cleaned',
@@ -408,7 +429,8 @@ export function LaserCleanupDialog(props: LaserCleanupDialogProps): React.ReactE
         canApply: (item) =>
           item.source.kind === 'custom' && Boolean(item.result) && ((item.result?.res.removedTotal ?? 0) > 0 ||
             (item.result?.res.joinedSources.length ?? 0) > 0 ||
-            (item.result?.res.joinedCreated.length ?? 0) > 0), // bridge lines alone are a change too
+            (item.result?.res.joinedCreated.length ?? 0) > 0 ||
+            Boolean(item.overrides[CORRECT_UNITS] && doc.settings.unsupportedSourceUnits)),
         apply: (item) => {
           if (!item.result) return;
           const r = item.result.res;
@@ -420,8 +442,8 @@ export function LaserCleanupDialog(props: LaserCleanupDialogProps): React.ReactE
                 ? `, closed ${bridgeOnly} gap(s) with bridge line(s)`
                 : '';
           onApplyDoc(
-            (d) => applyLaserCleanupToDocument(d, r),
-            `LASERCLEAN: Removed ${r.removedTotal} object(s) (${summarizeLaserCounts(r.counts)})${joinedTxt}. Undo with Ctrl+Z.`,
+            (d) => applyLaserCleanupToDocument(item.overrides[CORRECT_UNITS] && d.settings.unsupportedSourceUnits ? withCorrectedUnits(d) : d, r),
+            `LASERCLEAN: Removed ${r.removedTotal} ${r.removedTotal === 1 ? 'object' : 'objects'}${joinedTxt}. Undo with Ctrl+Z.`,
           );
           // The studio closes itself when Apply discards no other batch work.
         },
@@ -469,7 +491,7 @@ export function LaserCleanupDialog(props: LaserCleanupDialogProps): React.ReactE
             ))}
           </div>
           <div className="laser-settings-row">
-            <label title="Layers that hold cut geometry — never removed by name, linetype, colour or geometry rules. Comma separated, * wildcard.">
+            <label title="Keep cut geometry on these layers. Dashed and centre marks inside blocks still follow the linetype rules unless their own layer is listed. Comma separated, * wildcard.">
               Keep layers{' '}
               <input
                 type="text"

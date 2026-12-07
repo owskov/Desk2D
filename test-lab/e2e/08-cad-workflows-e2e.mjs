@@ -295,7 +295,7 @@ export async function runCadWorkflowsSuite({
     const runTest = runner.test.bind(runner);
     runner.test = (name, fn, opts) => {
       const isGroup = name.startsWith('8.G[');
-      const wanted = only === 'core' ? !isGroup : name.startsWith(`8.G[${only}]`);
+      const wanted = only === 'core' ? !isGroup : only === 'groups' ? isGroup : name.startsWith(`8.G[${only}]`);
       return wanted ? runTest(name, fn, opts) : Promise.resolve();
     };
   }
@@ -1544,7 +1544,7 @@ export async function runCadWorkflowsSuite({
 
   const out = runner.writeReport('suite08-cad-workflows');
   const auditFiles = writeFrictionAuditArtifacts(scorecard, out.summary);
-  const overallOk = out.summary.counts.FAIL === 0 && out.summary.counts.XPASS === 0;
+  const overallOk = out.summary.results.length > 0 && out.summary.counts.FAIL === 0 && out.summary.counts.XPASS === 0;
   appendHistoryEntry(
     {
       executedAt: out.summary.executedAt,
