@@ -906,8 +906,8 @@ function writeEntity(
         e.startAngle === undefined ||
         e.endAngle === undefined ||
         // Counter-clockwise sweep (a wrapped 3.0 → 2.99 rad ellipse is a 359.4° arc, not a sliver).
-        (((e.endAngle - e.startAngle) % (Math.PI * 2)) + Math.PI * 2) % (Math.PI * 2) >= Math.PI * 2 - 1e-9 ||
-        Math.abs(e.endAngle - e.startAngle) >= Math.PI * 2 - 1e-9;
+        (((e.endAngle - e.startAngle) % (Math.PI * 2)) + Math.PI * 2) % (Math.PI * 2) >= Math.PI * 2 - 1e-6 ||
+        Math.abs(e.endAngle - e.startAngle) >= Math.PI * 2 - 1e-6;
       let pStart = 0;
       let pEnd = Math.PI * 2;
       if (!isFull) {

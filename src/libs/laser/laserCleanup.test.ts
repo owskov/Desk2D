@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { parseDxf } from '@dxf/index';
+import { parseDxf, unsupportedDxfUnitsReason } from '@dxf/index';
 import { aciToHex, type CadEntity, type CircleEntity, type PolylineEntity } from '@core/index';
 import {
   applyLaserCleanupToDocument,
@@ -1475,5 +1475,129 @@ describe('council round 6 regressions', () => {
     const out = writeLaserDxf(res, { format: 'R12', layerName: 'CUT', colorAci: 7 }).text;
     expect(/[^\x00-\x7f]/.test(out)).toBe(false);
     expect(out).not.toContain('U+1F6');
+  });
+});
+
+describe('council round 7 regressions', () => {
+  const rect = (x0: number, y0: number, x1: number, y1: number, layer = '0') => ({
+    t: 'LWPOLYLINE', layer, closed: true, pts: [[x0, y0], [x1, y0], [x1, y1], [x0, y1]],
+  });
+  const base = { layer: '0', color: 'BYLAYER', linetype: 'BYLAYER', lineweight: -1, ltscale: 1 };
+  const ellipse = (id: string, extra: Record<string, unknown>) =>
+    ({ id, type: 'ellipse', ...base, center: { x: 0, y: 0 }, rx: 20, ry: 10, rotation: 0, ...extra }) as unknown as CadEntity;
+  const emptyDoc = () => parseDxfForLaser(buildDxf({ entities: [] }), 't.dxf').doc;
+  const ellipseDxf = (ratio: number, start: number, end: number, header = '') =>
+    [...(header ? ['0', 'SECTION', '2', 'HEADER', ...header.split('|'), '0', 'ENDSEC'] : []),
+      '0', 'SECTION', '2', 'ENTITIES', '0', 'ELLIPSE', '8', '0', '10', '0', '20', '0', '30', '0', '11', '1000', '21', '0', '31', '0', '40', String(ratio), '41', String(start), '42', String(end), '0', 'ENDSEC', '0', 'EOF', ''].join('\n');
+
+  it('a narrow ellipse (1000 × 1 mm) keeps its minor axis', () => {
+    const { doc } = parseDxfForLaser(ellipseDxf(0.001, 0, 2 * Math.PI), 't.dxf');
+    const e = doc.entities[0] as unknown as { rx: number; ry: number };
+    expect(e.rx).toBeCloseTo(1000, 9);
+    expect(e.ry).toBeCloseTo(1, 9);
+  });
+
+  it('a 7-digit full ellipse (42 = 6.283185) is full — no open arc, no bridge line', () => {
+    const { doc } = parseDxfForLaser(ellipseDxf(0.5, 0, 6.283185), 't.dxf');
+    const res = cleanDocumentForLaser(doc, getDefaultLaserProfile());
+    expect(res.closedContours).toBe(1);
+    expect(res.kept.map((e) => e.type)).toEqual(['ellipse']);
+  });
+
+  it('declared units Desk2D cannot convert are refused, never relabelled as mm', () => {
+    const dxf = ellipseDxf(0.5, 0, 2 * Math.PI, '9|$INSUNITS|70|10');
+    expect(unsupportedDxfUnitsReason(dxf)).toContain('yards');
+    expect(() => parseDxfForLaser(dxf, 't.dxf')).toThrow(/yards/);
+    expect(unsupportedDxfUnitsReason(ellipseDxf(0.5, 0, 2 * Math.PI, '9|$INSUNITS|70|4'))).toBeNull();
+  });
+
+  it('a generic block inserted on a TITLEBLOCK layer is removed as title block', () => {
+    const dxf = buildDxf({
+      blocks: [{ name: 'SHEET', entities: [rect(0, 0, 420, 297, 'A-GEN')] }],
+      entities: [{ t: 'INSERT', name: 'SHEET', layer: 'TITLEBLOCK', p: [-10, -10] }, rect(100, 100, 200, 200)],
+    });
+    const { res } = clean(dxf);
+    expect(res.counts.titleblock).toBe(1);
+    expect(res.kept).toHaveLength(1);
+  });
+
+  it('a nested block reference on a frozen layer is named in the warning', () => {
+    const dxf = buildDxf({
+      layers: [{ name: 'OFF', color: -7 }, { name: 'CUT', color: 7 }],
+      blocks: [
+        { name: 'HOLE', entities: [{ t: 'CIRCLE', layer: 'CUT', c: [0, 0], r: 3 }] },
+        { name: 'PART', entities: [rect(0, 0, 50, 50, 'CUT'), { t: 'INSERT', name: 'HOLE', layer: 'OFF', p: [25, 25] }] },
+      ],
+      entities: [{ t: 'INSERT', name: 'PART', layer: '0', p: [0, 0] }],
+    });
+    const w = clean(dxf).res.warnings.find((x) => x.includes('switched-off/frozen'));
+    expect(w).toContain('(OFF)');
+  });
+
+  it('overlapping spans on the same ellipse are reported (also identical ellipses with Duplicates off)', () => {
+    const doc = emptyDoc();
+    doc.entities.push(ellipse('a', { startAngle: 0, endAngle: Math.PI }), ellipse('b', { startAngle: Math.PI / 2, endAngle: 1.5 * Math.PI }));
+    expect(cleanDocumentForLaser(doc, getDefaultLaserProfile()).overlaps).toBeGreaterThan(0);
+    const doc2 = emptyDoc();
+    doc2.entities.push(ellipse('a', {}), ellipse('b', { rotation: Math.PI }));
+    const r2 = cleanDocumentForLaser(doc2, getDefaultLaserProfile(), { overrides: { duplicates: false } });
+    expect(r2.overlaps).toBeGreaterThan(0);
+    // Same ellipse drawn with swapped axes: a 0–90° span at rotation 0 = a −90…0° span at rotation 90°.
+    const doc3 = emptyDoc();
+    doc3.entities.push(ellipse('a', { startAngle: 0, endAngle: Math.PI / 2 }), ellipse('b', { rx: 10, ry: 20, rotation: -Math.PI / 2, startAngle: Math.PI / 2, endAngle: Math.PI }));
+    expect(cleanDocumentForLaser(doc3, getDefaultLaserProfile(), { overrides: { duplicates: false } }).overlaps).toBeGreaterThan(0);
+  });
+
+  it('"2x CSK" with two converging leaders vouches for both holes', () => {
+    const dxf = buildDxf({
+      entities: [
+        rect(0, 0, 200, 120),
+        { t: 'CIRCLE', layer: '0', c: [50, 50], r: 10 },
+        { t: 'CIRCLE', layer: '0', c: [50, 50], r: 5 },
+        { t: 'CIRCLE', layer: '0', c: [150, 50], r: 10 },
+        { t: 'CIRCLE', layer: '0', c: [150, 50], r: 5 },
+        { t: 'TEXT', layer: '0', p: [95, 100], text: '2x CSK 90°' },
+        { t: 'LEADER', layer: '0', pts: [[57, 57], [100, 98]] },
+        { t: 'LEADER', layer: '0', pts: [[143, 57], [100.4, 98]] },
+      ],
+    });
+    const { res } = clean(dxf);
+    expect(res.counts.countersink).toBe(2);
+    expect(res.warnings.some((w) => w.includes('countersink'))).toBe(false);
+  });
+
+  it('an MLEADER with its own text never takes a free label from its hole', () => {
+    const { doc } = parseDxfForLaser(
+      buildDxf({
+        entities: [rect(0, 0, 200, 100), { t: 'CIRCLE', layer: '0', c: [50, 50], r: 10 }, { t: 'CIRCLE', layer: '0', c: [50, 50], r: 5 }, { t: 'TEXT', layer: '0', p: [58, 60], text: 'CSK 90°' }],
+      }),
+      't.dxf',
+    );
+    doc.entities.push({ id: 'ml', type: 'leader', ...base, points: [{ x: 150, y: 50 }, { x: 60, y: 62 }], text: 'see note', textHeight: 3 } as unknown as CadEntity);
+    const res = cleanDocumentForLaser(doc, getDefaultLaserProfile());
+    expect(res.counts.countersink).toBe(1);
+    expect(res.warnings.some((w) => w.includes('countersink'))).toBe(false);
+  });
+
+  const sheet = (grid: Array<Record<string, unknown>>, texts = true) =>
+    buildDxf({
+      entities: [
+        rect(0, 0, 420, 297),
+        rect(20, 10, 410, 287),
+        ...grid,
+        ...(texts ? [{ t: 'TEXT', layer: '0', p: [240, 30], text: 'SCALE 1:1' }, { t: 'TEXT', layer: '0', p: [330, 30], text: 'MATERIAL S235' }] : []),
+        rect(100, 150, 200, 250),
+      ],
+    });
+
+  it('a plain title cell next to a subdivided title box is removed too', () => {
+    const { res } = clean(sheet([rect(230, 10, 320, 50), { t: 'LINE', layer: '0', a: [275, 10], b: [275, 50] }, rect(320, 10, 410, 50)]));
+    expect(res.counts.titleblock).toBeGreaterThan(0);
+    expect(res.kept).toHaveLength(1);
+  });
+
+  it('a nesting sheet with a slotted part on the margin is not a title block (no title texts)', () => {
+    const { res } = clean(sheet([rect(20, 10, 120, 60), { t: 'LINE', layer: '0', a: [70, 10], b: [70, 60] }], false));
+    expect(res.counts.titleblock).toBe(0);
   });
 });

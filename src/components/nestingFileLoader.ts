@@ -1,5 +1,5 @@
 import type { CadDocument, CadUnit } from '@core/index';
-import { decodeDxfBytes, parseDxfWithStats } from '@dxf/index';
+import { decodeDxfBytes, parseDxfWithStats, unsupportedDxfUnitsReason } from '@dxf/index';
 import { parseDwg } from '@dwg/index';
 import {
   deserializeProject,
@@ -113,6 +113,9 @@ export async function parseExternalCadFileForNesting(
         return { ok: true, fileName, doc: res.doc, originalUnits: res.doc.settings.units, warnings };
       }
       const text = decodeDxfBytes(bytes);
+      // Declared units Desk2D cannot represent are refused, never silently relabelled.
+      const badUnits = unsupportedDxfUnitsReason(text);
+      if (badUnits) return { ok: false, fileName, error: badUnits };
       const res = parseDxfWithStats(text, fileName);
       if (res.skippedCount > 0) {
         warnings.push(`${res.skippedCount} unsupported DXF entity(s) skipped`);

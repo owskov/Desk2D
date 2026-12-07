@@ -136,6 +136,8 @@ interface SaveSnapshotState {
   outputKey: string;
   /** Naming / report / target choice the snapshot was built with. */
   deps: string;
+  /** Note revision the report (if any) was built from. */
+  noteRev: number;
 }
 
 interface BrowserFileHandle {
@@ -144,6 +146,7 @@ interface BrowserFileHandle {
 interface BrowserDirHandle {
   name?: string;
   getFileHandle(name: string, opts?: { create?: boolean }): Promise<BrowserFileHandle>;
+  removeEntry?(name: string): Promise<void>;
 }
 
 type SaveTarget = 'zip' | 'folder';
@@ -238,6 +241,10 @@ export function BatchFileStudio<R>(props: BatchFileStudioProps<R>): React.ReactE
   const [showSettings, setShowSettings] = useState(true);
   const [lastSaveRev, setLastSaveRev] = useState(0);
   const [editRev, setEditRev] = useState(0);
+  /** Notes live only in the report: their own revision, "saved" only when a report was written/downloaded. */
+  const [noteRev, setNoteRev] = useState(0);
+  const [notesSavedRev, setNotesSavedRev] = useState(0);
+  const noteRevRef = useRef(0);
   /** Bumped on every explicit pick — clicking the already selected row counts as a new look. */
   const [pickSeq, setPickSeq] = useState(0);
   /** Items whose result was applied to the drawing (id → item revision): Apply is one-shot per result. */
@@ -262,6 +269,7 @@ export function BatchFileStudio<R>(props: BatchFileStudioProps<R>): React.ReactE
   const noteTimers = useRef(new Map<string, ReturnType<typeof setTimeout>>());
   const editRevRef = useRef(editRev);
   editRevRef.current = editRev;
+  noteRevRef.current = noteRev;
   const savingRef = useRef(false);
   /** Set when the studio unmounts: a save still running stops before its next write. */
   const closedRef = useRef(false);
@@ -395,10 +403,11 @@ export function BatchFileStudio<R>(props: BatchFileStudioProps<R>): React.ReactE
   );
   const itemVerb = operation.itemVerb ?? 'processed';
   // Unsaved work = saveable output, or notes typed on rows that are still processing.
-  const unsaved =
-    editRev > lastSaveRev &&
-    (summary.saveable > 0 || items.some((it) => Boolean(it.note?.trim())));
   const notedCount = items.filter((it) => Boolean(it.note?.trim())).length;
+  const outputUnsaved = summary.saveable > 0 && editRev > lastSaveRev;
+  const notesUnsaved = notedCount > 0 && noteRev > notesSavedRev;
+  // Unsaved work = output not saved since the last change, or notes not yet in a written report.
+  const unsaved = outputUnsaved || notesUnsaved;
 
   // Opened on a source the user chose (e.g. the open drawing): that row is what they look at.
   useEffect(() => {
@@ -507,6 +516,7 @@ export function BatchFileStudio<R>(props: BatchFileStudioProps<R>): React.ReactE
 
   const setNote = (id: string, note: string) => {
     patchItem(id, { note });
+    setNoteRev((r) => r + 1);
     if (!opRef.current.reprocessOnNoteChange) return;
     // The current result no longer matches the note: Save waits until it is re-processed.
     const timers = noteTimers.current;
@@ -592,6 +602,7 @@ export function BatchFileStudio<R>(props: BatchFileStudioProps<R>): React.ReactE
     const configAtStart = op.configKey;
     const outputAtStart = op.outputKey ?? '';
     const revAtStart = editRevRef.current;
+    const noteRevAtStart = noteRevRef.current;
     const depsAtStart = saveDepsRef.current;
     const list = itemsRef.current;
     const saveable = list.filter((it) => isBatchItemSaveable(it, op.canSave));
@@ -632,7 +643,7 @@ export function BatchFileStudio<R>(props: BatchFileStudioProps<R>): React.ReactE
       });
       reports = buildReports(savedItems, op, failed);
     }
-    return { files, itemIds, failed, reports, rev: revAtStart, configKey: configAtStart, outputKey: outputAtStart, deps: depsAtStart };
+    return { files, itemIds, failed, reports, rev: revAtStart, configKey: configAtStart, outputKey: outputAtStart, deps: depsAtStart, noteRev: noteRevAtStart };
   };
 
   /** Does the snapshot still describe what the studio would write now? */
@@ -652,6 +663,8 @@ export function BatchFileStudio<R>(props: BatchFileStudioProps<R>): React.ReactE
     // Edits made while a prompt was open stay "unsaved"; a partial save (stopped write or files whose
     // output could not be built) leaves the batch unsaved, so Close still asks.
     if (!onlyNames && snap.failed.length === 0) setLastSaveRev(snap.rev);
+    // Notes count as saved only when a report holding them was written.
+    if (!onlyNames && snap.reports) setNotesSavedRev((r) => Math.max(r, snap.noteRev));
   };
 
   const snapshotTargets = (snap: SaveSnapshot) => [
@@ -705,15 +718,29 @@ export function BatchFileStudio<R>(props: BatchFileStudioProps<R>): React.ReactE
         const w = await fh.createWritable();
         if (closedRef.current || !snapshotCurrent(snap)) {
           await (w as { abort?: () => Promise<void> }).abort?.();
+          // getFileHandle(create) already made an empty file: remove it again when the name was
+          // checked to be free (never touch a confirmed, pre-existing file).
+          if (!confirmed.has(t.name)) await dir.removeEntry?.(t.name).catch(() => undefined);
           throw new Error(closedRef.current ? CLOSED : STALE);
         }
         await w.write(t.data);
         await w.close();
         written.push(t.name);
       }
+      // An edit during the LAST write/close has no next iteration to catch it.
+      if (closedRef.current) throw new Error(CLOSED);
+      if (!snapshotCurrent(snap)) throw new Error(STALE);
     } catch (err) {
       const msg0 = err instanceof Error ? err.message : String(err);
-      if (msg0 === CLOSED) return; // nothing to show: the studio is gone
+      if (msg0 === CLOSED) {
+        // The studio is gone: leave a trace in the log of what reached the folder.
+        onLog?.(
+          `${opRef.current.title}: save stopped because the studio was closed — ${
+            written.length > 0 ? `${written.length} file(s) were written before the stop (${written.join(', ')})` : 'nothing was written'
+          }.`,
+        );
+        return;
+      }
       // Files written from a snapshot that is no longer current are NOT marked "✓ saved".
       if (msg0 !== STALE) markSaved(snap, new Set(written));
       const shown = written.slice(0, 5).join(', ') + (written.length > 5 ? '…' : '');
@@ -742,6 +769,7 @@ export function BatchFileStudio<R>(props: BatchFileStudioProps<R>): React.ReactE
     setSaving(true);
     try {
       const built = await buildSnapshot();
+      if (closedRef.current) return; // Discard & Close while the outputs were built: nothing happens
       if (built === 'changed') {
         setBanner({ kind: 'warn', text: 'Settings or files changed while saving — nothing was written. Wait for processing to finish, then Save again.' });
         return;
@@ -829,6 +857,7 @@ export function BatchFileStudio<R>(props: BatchFileStudioProps<R>): React.ReactE
 
   const downloadReport = (kind: 'csv' | 'json') => {
     const { csv, json } = buildReports(items);
+    setNotesSavedRev(noteRevRef.current); // the downloaded report holds every note
     onDownload(
       new Blob([kind === 'csv' ? csv : json], { type: kind === 'csv' ? 'text/csv' : 'application/json' }),
       `${reportBase}.${kind}`,
@@ -837,12 +866,13 @@ export function BatchFileStudio<R>(props: BatchFileStudioProps<R>): React.ReactE
 
   // ---- close / keyboard ----
   const requestClose = useCallback(() => {
-    if (unsaved && !confirmClose) {
+    // A running save also asks first (closing stops it).
+    if ((unsaved || saving) && !confirmClose) {
       setConfirmClose(true);
       return;
     }
     onClose();
-  }, [unsaved, confirmClose, onClose]);
+  }, [unsaved, saving, confirmClose, onClose]);
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -1428,9 +1458,11 @@ export function BatchFileStudio<R>(props: BatchFileStudioProps<R>): React.ReactE
         {confirmClose && (
           <div className="bfs-banner bfs-banner-warn" role="alertdialog" data-testid="bfs-confirm-close">
             <span>
-              {summary.saveable > 0
-                ? `${summary.saveable} ${itemVerb} file(s) are not saved yet.`
-                : `Your notes on ${notedCount} file(s) are not saved in a report yet.`}{' '}
+              {saving
+                ? 'A save is still running — closing stops it (files already written stay in the folder).'
+                : outputUnsaved
+                  ? `${summary.saveable} ${itemVerb} file(s) are not saved yet.`
+                  : `Your notes on ${notedCount} file(s) are not in a saved report yet (Save with “Report”, or CSV/JSON).`}{' '}
               Close anyway?
             </span>
             <button type="button" className="mini-btn" data-testid="bfs-confirm-discard" onClick={onClose}>

@@ -1369,7 +1369,8 @@ function parseEntityRecord(rec: RawEntityBlock, skipPaperSpace = false, ctx?: Pa
     case 'ELLIPSE': {
       const cx = num(10), cy = num(20);
       const mx = num(11, 10), my = num(21, 0);
-      const ratio = Math.max(0.01, num(40, 0.5));
+      // Never widen a narrow ellipse (a 1000 × 1 mm slot must stay 1 mm): only guard against 0.
+      const ratio = Math.max(1e-6, num(40, 0.5));
       const rx = Math.hypot(mx, my);
       if (rx <= 1e-6) return null;
       const ry = rx * ratio;
@@ -1377,7 +1378,8 @@ function parseEntityRecord(rec: RawEntityBlock, skipPaperSpace = false, ctx?: Pa
       const startParam = num(41, 0);
       const endParam = num(42, Math.PI * 2);
       // Only a true full turn is a full ellipse: a near-full one keeps its (physical) gap.
-      const isFull = Math.abs(endParam - startParam) >= Math.PI * 2 - 1e-9;
+      // (1e-6 rad = the curve sampler's threshold; 7-digit exporters write 6.283185.)
+      const isFull = Math.abs(endParam - startParam) >= Math.PI * 2 - 1e-6;
       return {
         ...base,
         type: 'ellipse',
