@@ -2027,6 +2027,109 @@ export function curveEditPreflightFails(
  * strictly to the connected constraint component(s) of those entities — matching live grip preview 1:1 and ensuring
  * an unrelated already-violated constraint elsewhere in the drawing cannot block or poison the active edit or new entity.
  */
+/** Union-find root per entity id over the constraint graph (ids without constraints are their own root). */
+function constraintComponentRoots(constraints: readonly ParametricConstraint[]): (id: string) => string {
+  const parent = new Map<string, string>();
+  const find = (x: string): string => {
+    let r = x;
+    for (let p = parent.get(r); p !== undefined && p !== r; p = parent.get(r)) r = p;
+    for (let y = x, p = parent.get(y); p !== undefined && p !== r; p = parent.get(y)) {
+      parent.set(y, r);
+      y = p;
+    }
+    return r;
+  };
+  for (const c of constraints) {
+    const ids = c.entityIds;
+    for (let i = 1; i < ids.length; i++) {
+      const ra = find(ids[0]);
+      const rb = find(ids[i]);
+      if (ra !== rb) parent.set(ra, rb);
+    }
+  }
+  return find;
+}
+
+/**
+ * Per-sketch minimal-change solve (see solveConstraintsSafe). Returns null when all seeds share one sketch.
+ * Each sketch is solved on a sub-drawing holding only its own objects and rules; results are merged only when every
+ * sketch succeeded, otherwise the untouched drawing comes back rolled back.
+ */
+function splitSolveByComponent(
+  doc: CadDocument,
+  seeds: ReadonlySet<string>,
+  options: NonNullable<Parameters<typeof solveConstraintsSafe>[1]>,
+): SafeSolveResult | null {
+  const constraints = doc.constraints ?? [];
+  const rootOf = constraintComponentRoots(constraints);
+  const seedsByRoot = new Map<string, string[]>();
+  for (const id of seeds) {
+    const r = rootOf(id);
+    const list = seedsByRoot.get(r);
+    if (list) list.push(id);
+    else seedsByRoot.set(r, [id]);
+  }
+  if (seedsByRoot.size <= 1) return null;
+  const consByRoot = new Map<string, ParametricConstraint[]>();
+  for (const c of constraints) {
+    if (c.entityIds.length === 0) continue;
+    const r = rootOf(c.entityIds[0]);
+    if (!seedsByRoot.has(r)) continue;
+    const list = consByRoot.get(r);
+    if (list) list.push(c);
+    else consByRoot.set(r, [c]);
+  }
+  const entsByRoot = new Map<string, CadEntity[]>();
+  for (const e of doc.entities) {
+    const r = rootOf(e.id);
+    if (!seedsByRoot.has(r)) continue;
+    const list = entsByRoot.get(r);
+    if (list) list.push(e);
+    else entsByRoot.set(r, [e]);
+  }
+  const solvedById = new Map<string, CadEntity>();
+  let parameters = doc.parameters; // the same for every sketch (resolved from the shared variables)
+  let satisfied = 0;
+  let total = 0;
+  let iterations = 0;
+  let maxError = 0;
+  let allConverged = true;
+  for (const [root, group] of seedsByRoot) {
+    const sub: CadDocument = { ...doc, entities: entsByRoot.get(root) ?? [], constraints: consByRoot.get(root) ?? [] };
+    const part = solveConstraintsSafe(sub, { ...options, scopeEntityIds: new Set(group) });
+    const failed = part.rolledBack || !Number.isFinite(part.maxError) || (part.totalCount > 0 && !part.converged && part.maxError > 0.5);
+    if (failed) return { ...part, doc, rolledBack: true, warning: part.warning, dof: analyzeParametricDof(doc) };
+    if (part.doc !== sub) for (const e of part.doc.entities) solvedById.set(e.id, e);
+    if (part.doc.parameters !== doc.parameters) parameters = part.doc.parameters;
+    allConverged = allConverged && part.converged;
+    satisfied += part.satisfiedCount;
+    total += part.totalCount;
+    iterations += part.iterations;
+    maxError = Math.max(maxError, part.maxError);
+  }
+  // Dimensions / hatches tied to the moved objects live outside the sketch sub-drawings: sync them once, on the merge.
+  const out: CadDocument =
+    solvedById.size > 0 || parameters !== doc.parameters
+      ? syncAssociativeDimensions(
+          syncAssociativeHatches({
+            ...doc,
+            parameters,
+            entities: solvedById.size > 0 ? doc.entities.map((e) => solvedById.get(e.id) ?? e) : doc.entities,
+          }),
+        )
+      : doc;
+  return {
+    doc: out,
+    converged: allConverged,
+    iterations,
+    maxError,
+    satisfiedCount: satisfied,
+    totalCount: total,
+    rolledBack: false,
+    dof: analyzeParametricDof(out),
+  };
+}
+
 export function solveConstraintsSafe(
   doc: CadDocument,
   options?: {
@@ -2041,7 +2144,6 @@ export function solveConstraintsSafe(
     minimalChange?: MinimalChangeAnchors;
   },
 ): SafeSolveResult {
-  const dof = analyzeParametricDof(doc);
   const priority = options?.priorityEntityIds && options.priorityEntityIds.size > 0 ? options.priorityEntityIds : undefined;
   const scopeSeeds = new Set<string>();
   if (priority) for (const id of priority) scopeSeeds.add(id);
@@ -2050,53 +2152,14 @@ export function solveConstraintsSafe(
   // Several separate sketches in scope (e.g. one variable drives a plate and another sketch): solve each sketch on its
   // own, so a sketch that needs the classic fallback (symmetric …) never drags the others out of the minimal-change
   // solve (whose anchors keep their reference edges in place). The result is only used when every sketch succeeds.
+  // Components come from one union-find pass and each sketch is solved on its own small sub-drawing, so the cost stays
+  // linear in the drawing (one DOF analysis of the whole drawing, at the end).
   if (options?.minimalChange && scopeSeeds.size > 1 && !priority) {
-    const groups: string[][] = [];
-    const seen = new Set<string>();
-    for (const id of scopeSeeds) {
-      if (seen.has(id)) continue;
-      const comp = extractConstraintComponent(doc, [id]);
-      const group = [id];
-      seen.add(id);
-      for (const other of scopeSeeds) {
-        if (!seen.has(other) && comp.entityIds.has(other)) {
-          group.push(other);
-          seen.add(other);
-        }
-      }
-      groups.push(group);
-    }
-    if (groups.length > 1) {
-      let cur = doc;
-      let satisfied = 0;
-      let total = 0;
-      let iterations = 0;
-      let maxError = 0;
-      let allConverged = true;
-      for (const group of groups) {
-        const part = solveConstraintsSafe(cur, { ...options, scopeEntityIds: new Set(group) });
-        const failed =
-          part.rolledBack || !Number.isFinite(part.maxError) || (part.totalCount > 0 && !part.converged && part.maxError > 0.5);
-        if (failed) return { ...part, doc, rolledBack: true, warning: part.warning };
-        cur = part.doc;
-        allConverged = allConverged && part.converged;
-        satisfied += part.satisfiedCount;
-        total += part.totalCount;
-        iterations += part.iterations;
-        maxError = Math.max(maxError, part.maxError);
-      }
-      return {
-        doc: cur,
-        converged: allConverged,
-        iterations,
-        maxError,
-        satisfiedCount: satisfied,
-        totalCount: total,
-        rolledBack: false,
-        dof: analyzeParametricDof(cur),
-      };
-    }
+    const split = splitSolveByComponent(doc, scopeSeeds, options);
+    if (split) return split;
   }
+
+  const dof = analyzeParametricDof(doc);
 
   let solveDoc = doc;
   let componentScoped = false;

@@ -765,7 +765,22 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
       getConstraintBadges: () => {
         const pane = getActivePane();
         const paneCam = getPaneCamera(pane);
-        return getCachedConstraintBadges(doc, paneCam, pane.w, pane.h, (p) => worldToScreen(p, paneCam, pane.w, pane.h)).map((h) => ({
+        // Same measured layout as drawing and hit-testing (estimated widths would place the boxes differently).
+        const ctx = overlayCanvasRef.current?.getContext('2d');
+        if (ctx) {
+          ctx.save();
+          ctx.font = BADGE_FONT_SANS;
+        }
+        const measured = getCachedConstraintBadges(
+          doc,
+          paneCam,
+          pane.w,
+          pane.h,
+          (p) => worldToScreen(p, paneCam, pane.w, pane.h),
+          ctx ? (t: string) => ctx.measureText(t).width : undefined,
+        );
+        if (ctx) ctx.restore();
+        return measured.map((h) => ({
           constraintId: h.constraint.id,
           text: h.text,
           x: h.x + pane.x,
@@ -1120,18 +1135,22 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
       measureW,
     );
     if (ctx) ctx.restore();
+    // A click inside a drawn badge always picks that badge; the 3 px tolerance only applies outside every badge and
+    // then picks the nearest one, so a dense neighbour (or a "+N") can never steal the click.
+    let near: ConstraintBadgeHit | null = null;
+    let nearD = 3;
     for (let i = hits.length - 1; i >= 0; i--) {
       const h = hits[i];
-      if (
-        localSp.x >= h.x - 3 &&
-        localSp.x <= h.x + h.w + 3 &&
-        localSp.y >= h.y - 3 &&
-        localSp.y <= h.y + h.h + 3
-      ) {
-        return h;
+      const dx = localSp.x < h.x ? h.x - localSp.x : localSp.x > h.x + h.w ? localSp.x - (h.x + h.w) : 0;
+      const dy = localSp.y < h.y ? h.y - localSp.y : localSp.y > h.y + h.h ? localSp.y - (h.y + h.h) : 0;
+      if (dx === 0 && dy === 0) return h;
+      const d = Math.max(dx, dy);
+      if (d <= nearD) {
+        nearD = d;
+        near = h;
       }
     }
-    return null;
+    return near;
   };
 
   const applyBoxSelection = (box: BBox, crossing: boolean, shiftKey: boolean) => {

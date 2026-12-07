@@ -542,6 +542,50 @@ export default {
         assert(await page.locator('[data-testid="param-constraint-row"]').count() === pill.overflowCount, 'Right-click "+N" list has the wrong rule count');
         await page.locator('.modal-docked .modal-header h3').first().click();
         await escapeAll();
+        // A click just inside the corner of a visible badge picks exactly that badge — a dense neighbour never steals it.
+        let edgeChecked = 0;
+        for (const b of badges.filter((x) => !x.overflowCount)) {
+          const before = cons(await getActiveDoc(page));
+          const c0 = before.find((c) => c.id === b.constraintId);
+          if (!c0 || c0.category === 'dimensional') continue; // a dimension badge opens its value field instead
+          for (const [px, py] of [[b.x + 1, b.y + 1], [b.x + b.w - 1, b.y + b.h - 1]]) {
+            await page.mouse.click(vp.x + px, vp.y + py);
+            await waitRaf(page);
+            await page.locator('[data-testid="cad-viewport"]').hover();
+            await page.keyboard.press('Delete');
+            await waitRaf(page);
+            const after = cons(await getActiveDoc(page));
+            assert(after.length === before.length - 1 && !after.some((c) => c.id === b.constraintId), `Click at the edge of "${b.text}" did not pick that badge`);
+            await undo();
+            await waitRaf(page);
+            edgeChecked++;
+          }
+        }
+        assert(edgeChecked >= 2, `No geometric badge edge was checked (${badges.map((b) => b.text).join(' ')})`);
+        await escapeAll();
+        // Badges switched off: picking a rule in the Parameters list (Delete would act on it) still marks its objects.
+        await clickRibbonTab(page, 'Parametric');
+        const badgeToggle = page.locator('.cad-ribbon-strip button[aria-pressed]', { hasText: /^(Badges|Symboler)$/ }).first();
+        await badgeToggle.click();
+        await waitRaf(page);
+        assert((await getActiveDoc(page)).settings.showConstraints === false, 'Badges toggle did not hide the symbols');
+        await ribbon('PARAMETERS');
+        const a0 = await worldToPagePoint(page, 10, 0);
+        const a1 = await worldToPagePoint(page, 110, 0);
+        const clip = { x: Math.min(a0.x, a1.x), y: a0.y - 6, width: Math.abs(a1.x - a0.x), height: 12 };
+        const shotBefore = await page.screenshot({ clip });
+        const lowerRow = page.locator('[data-testid="param-constraint-row"]', { hasText: /Horizontal|Vandret/ }).first();
+        assert((await lowerRow.count()) === 1, 'No horizontal rule listed for the lower line');
+        await lowerRow.click();
+        await waitRaf(page);
+        const shotAfter = await page.screenshot({ clip });
+        assert(!shotBefore.equals(shotAfter), 'With badges off, a rule picked in the list is not marked on the canvas');
+        await page.locator('.modal-docked .modal-header h3').first().click();
+        await escapeAll();
+        await clickRibbonTab(page, 'Parametric');
+        await badgeToggle.click();
+        await waitRaf(page);
+        assert((await getActiveDoc(page)).settings.showConstraints !== false, 'Badges toggle did not show the symbols again');
         await page.locator('[data-testid="cad-viewport"]').hover();
         await page.keyboard.press('Delete');
         await waitRaf(page);
@@ -746,6 +790,9 @@ export default {
         await waitRaf(page);
         assert((await paramFix.count()) === 0, 'Escape in the new-variable box did not withdraw the fix offer');
         assert((await summary()).openModal === 'parameters', 'The first Escape should only withdraw the offer, not close the panel');
+        await newExpr.press('Escape');
+        await waitRaf(page);
+        assert((await summary()).openModal !== 'parameters', 'The second Escape should close the Parameters panel');
         await escapeAll();
         doc = await getActiveDoc(page);
         assert(near(len(ent(doc, ids[0])), 80, 1e-4), `Withdrawn offer still changed A: ${len(ent(doc, ids[0]))}`);

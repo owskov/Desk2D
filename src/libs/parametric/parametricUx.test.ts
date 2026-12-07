@@ -958,3 +958,109 @@ describe('Council round 6 (Neon): signed dx / dy match the solver', () => {
     expect(res('horizontalDist', 0)).toBeCloseTo(20, 9);
   });
 });
+
+describe('Council round 7 (Opus): one variable over many separate sketches stays fast', () => {
+  it('300 rectangles driven by one width: each grows to the right only, solved in well under a second', async () => {
+    const { resolveParameters } = await import('./expressions');
+    const { solveConstraintsSafe } = await import('./dofAnalyzer');
+    const { anchorsForConstraints } = await import('./minimalSolver');
+    const N = 300;
+    const entities: CadEntity[] = [];
+    for (let i = 0; i < N; i++) {
+      const x = (i % 20) * 200, y = Math.floor(i / 20) * 100;
+      entities.push(L(`b${i}`, [x, y], [x + 120, y]), L(`r${i}`, [x + 120, y], [x + 120, y + 60]), L(`t${i}`, [x + 120, y + 60], [x, y + 60]), L(`l${i}`, [x, y + 60], [x, y]));
+    }
+    let doc: CadDocument = { ...createBlankDocument(), entities, parameters: resolveParameters([{ name: 'w', expression: '120', value: 0 }]).resolved };
+    doc = run(doc, 'AUTOCONSTRAINT', entities.map((e) => e.id)).doc;
+    const driven: ParametricConstraint[] = Array.from({ length: N }, (_, i) => ({ id: `w${i}`, category: 'dimensional', kind: 'distance', entityIds: [`b${i}`], expression: 'w', targetValue: 120 }));
+    doc = { ...doc, constraints: [...(doc.constraints ?? []), ...driven] };
+    const params = resolveParameters([{ name: 'w', expression: '150', value: 0 }]).resolved;
+    const t0 = performance.now();
+    const sol = solveConstraintsSafe(
+      { ...doc, parameters: params },
+      { minimalChange: anchorsForConstraints(driven), scopeEntityIds: new Set(driven.flatMap((c) => c.entityIds)) },
+    );
+    const ms = performance.now() - t0;
+    expect(sol.rolledBack).toBe(false);
+    for (const i of [0, 137, N - 1]) {
+      const b = line(sol.doc, `b${i}`);
+      expect(len(b)).toBeCloseTo(150, 4);
+      expect(Math.min(b.p1.x, b.p2.x)).toBeCloseTo((i % 20) * 200, 4);
+    }
+    expect(ms).toBeLessThan(1500); // b979c17 took ~7.5 s here (whole-drawing DOF analysis per sketch)
+  });
+});
+
+describe('Council round 7 (Sol): symmetry about the plate edge keeps the plate anchored', () => {
+  it('width drives the plate edge AND a line mirrored about that edge: the plate still grows to the right only', async () => {
+    const { resolveParameters } = await import('./expressions');
+    const { solveConstraintsSafe } = await import('./dofAnalyzer');
+    const { anchorsForConstraints } = await import('./minimalSolver');
+    let doc: CadDocument = {
+      ...createBlankDocument(),
+      parameters: resolveParameters([{ name: 'width', expression: '120', value: 0 }]).resolved,
+      entities: [
+        L('b', [0, 0], [120, 0]), L('r', [120, 0], [120, 60]), L('t', [120, 60], [0, 60]), L('l', [0, 60], [0, 0]),
+        L('s1', [10, 20], [130, 20]), L('s2', [10, -20], [130, -20]),
+      ],
+    };
+    doc = run(doc, 'AUTOCONSTRAINT', ['b', 'r', 't', 'l']).doc;
+    doc = run(doc, 'DCDISTANCE', ['b'], 'width').doc;
+    const sym = tryApplyConstraintSafely(doc, { category: 'geometric', kind: 'symmetric', entityIds: ['s1', 's2', 'b'] });
+    expect(sym.ok).toBe(true);
+    doc = sym.doc;
+    const dim = tryApplyConstraintSafely(doc, { category: 'dimensional', kind: 'distance', entityIds: ['s1'], expression: 'width' });
+    expect(dim.ok).toBe(true);
+    doc = dim.doc;
+    const params = resolveParameters([{ name: 'width', expression: '150', value: 0 }]).resolved;
+    const driven = doc.constraints!.filter((c) => c.expression === 'width');
+    expect(driven.length).toBe(2);
+    const sol = solveConstraintsSafe(
+      { ...doc, parameters: params },
+      { minimalChange: anchorsForConstraints(driven), scopeEntityIds: new Set(driven.flatMap((c) => c.entityIds)) },
+    );
+    expect(sol.rolledBack).toBe(false);
+    const b = line(sol.doc, 'b');
+    expect(len(b)).toBeCloseTo(150, 4);
+    expect(Math.min(b.p1.x, b.p2.x)).toBeCloseTo(0, 4);
+    expect(Math.min(b.p1.y, b.p2.y)).toBeCloseTo(0, 4);
+    const s1 = line(sol.doc, 's1'), s2 = line(sol.doc, 's2');
+    expect(len(s1)).toBeCloseTo(150, 4);
+    // still mirrored about the plate edge (y = 0)
+    expect(s2.p1.x).toBeCloseTo(s1.p1.x, 4);
+    expect(s2.p1.y).toBeCloseTo(-s1.p1.y, 4);
+    expect(s2.p2.y).toBeCloseTo(-s1.p2.y, 4);
+  });
+});
+
+describe('Council round 7 (Neon): per-sketch solve keeps associative dimensions in sync', () => {
+  it('a dimension bound to the plate edge follows when a shared variable drives two separate sketches', async () => {
+    const { resolveParameters } = await import('./expressions');
+    const { solveConstraintsSafe } = await import('./dofAnalyzer');
+    const { anchorsForConstraints } = await import('./minimalSolver');
+    let doc: CadDocument = {
+      ...createBlankDocument(),
+      parameters: resolveParameters([{ name: 'width', expression: '120', value: 0 }]).resolved,
+      entities: [
+        L('b', [0, 0], [120, 0]), L('r', [120, 0], [120, 60]), L('t', [120, 60], [0, 60]), L('l', [0, 60], [0, 0]),
+        L('s', [300, 0], [380, 0]),
+      ],
+    };
+    doc = run(doc, 'AUTOCONSTRAINT', ['b', 'r', 't', 'l']).doc;
+    doc = run(doc, 'DIMLINEAR', [], '0,0', '120,0', '60,-15').doc;
+    const dim0 = doc.entities.find((e) => e.type === 'dimension') as CadEntity & { assocRef2?: { entityId: string } };
+    expect(dim0?.assocRef2?.entityId).toBe('b');
+    doc = tryApplyConstraintSafely(doc, { category: 'dimensional', kind: 'distance', entityIds: ['b'], expression: 'width' }).doc;
+    doc = tryApplyConstraintSafely(doc, { category: 'dimensional', kind: 'distance', entityIds: ['s'], expression: 'width' }).doc;
+    const params = resolveParameters([{ name: 'width', expression: '150', value: 0 }]).resolved;
+    const driven = doc.constraints!.filter((c) => c.expression === 'width');
+    const sol = solveConstraintsSafe(
+      { ...doc, parameters: params },
+      { minimalChange: anchorsForConstraints(driven), scopeEntityIds: new Set(driven.flatMap((c) => c.entityIds)) },
+    );
+    expect(sol.rolledBack).toBe(false);
+    expect(len(line(sol.doc, 'b'))).toBeCloseTo(150, 4);
+    const dim = sol.doc.entities.find((e) => e.id === dim0.id) as CadEntity & { p1: { x: number }; p2: { x: number } };
+    expect(Math.abs(dim.p2.x - dim.p1.x)).toBeCloseTo(150, 4);
+  });
+});

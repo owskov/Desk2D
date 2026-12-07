@@ -549,7 +549,7 @@ export function tryApplyConstraintSafely(
         return {
           ok: false,
           doc,
-          warning: paramMsg('mustBePositive', { what: `${constraintKindName(c.kind, spec.lang)} (${c.expression ?? c.parameterName})`, v }, spec.lang),
+          warning: paramMsg('mustBePositive', { what: `${constraintKindName(c.kind, spec.lang)} (${c.expression ?? c.parameterName})`, v: Number(v.toFixed(6)) }, spec.lang),
         };
       }
     }

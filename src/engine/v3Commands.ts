@@ -2389,12 +2389,8 @@ export function tryHandleV3CommandInput(
       if (res.rolledBack) {
         return { nextState: pending.next ?? null, logs: [`${cmd}: ${res.warning ?? ''}`] };
       }
-      return {
-        nextState: pending.next ?? null,
-        docPatch: (d) => applyDirectConstraintPatch(withoutBlocking(d), constraints).doc,
-        pushUndo: true,
-        logs: [doneLog],
-      };
+      const solvedDirect = res.doc;
+      return { nextState: pending.next ?? null, docPatch: () => solvedDirect, preSolved: true, pushUndo: true, logs: [doneLog] };
     }
     case 'GRADIENT':
       if (kw === 'LINEAR' || kw === 'RADIAL' || kw === 'CYLINDRICAL') {

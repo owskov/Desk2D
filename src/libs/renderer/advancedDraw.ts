@@ -1523,11 +1523,17 @@ export function drawConstraintBadges(
     const isActive =
       options?.selectedConstraintId === h.constraint.id || options?.hoveredConstraintId === h.constraint.id;
     if (h.overflowCount) {
+      // A conflicting rule folded into "+N" keeps the pill red-outlined, so a conflict is never hidden.
+      const conflictIds = options?.conflictIds;
+      const hidesConflict = Boolean(conflictIds && conflictIds.size > 0 && h.overflowConstraintIds?.some((id) => conflictIds.has(id)));
+      // Active when the selected rule is any of the hidden ones (picked from the "+N" list).
+      const sel = options?.selectedConstraintId;
+      const pillActive = isActive || Boolean(sel && h.overflowConstraintIds?.includes(sel));
       drawPill(ctx, h.text, h.cx, h.cy, {
         font,
         height: h.h,
         fill: 'rgba(51, 65, 85, 0.92)',
-        stroke: isActive ? '#facc15' : '#94a3b8',
+        stroke: pillActive ? '#facc15' : hidesConflict ? '#f87171' : '#94a3b8',
         text: '#e2e8f0',
       });
       continue;

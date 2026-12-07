@@ -1204,8 +1204,11 @@ function renderModelPaneOverlay(
   }
 
   // 3c. Highlight entities belonging to hovered or selected constraint badge + focus ring on badge!
-  const focusConstraintId = overlay.selectedConstraintId ?? (isActivePane ? overlay.hoveredConstraintId : null);
-  if (focusConstraintId && doc.settings.showConstraints !== false && (doc.constraints?.length ?? 0) > 0) {
+  // An explicitly selected rule (badge or Parameters row — Delete acts on it) is always marked on its objects, even
+  // with symbols / DOF colours switched off; a mere hover only while the badges are shown.
+  const badgesShown = doc.settings.showConstraints !== false;
+  const focusConstraintId = overlay.selectedConstraintId ?? (isActivePane && badgesShown ? overlay.hoveredConstraintId : null);
+  if (focusConstraintId && (doc.constraints?.length ?? 0) > 0) {
     const targetCon = doc.constraints!.find((c) => c.id === focusConstraintId);
     if (targetCon) {
       for (const eid of targetCon.entityIds) {

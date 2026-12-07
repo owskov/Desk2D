@@ -525,6 +525,7 @@ export const ParametersPanel: React.FC<ParametricPanelProps> = ({
     e.stopPropagation();
     if (hasOffer) setFixOffer(null);
     setFormError(null);
+    delete e.currentTarget.dataset.d2dTyped; // the draft step is over: the next Escape closes the panel as usual
   };
   // "Only constraints on the selected objects" — also switched on when opened from a "+N" badge.
   const [onlySelection, setOnlySelection] = useState(initialTab === 'selected');
@@ -607,7 +608,7 @@ export const ParametersPanel: React.FC<ParametricPanelProps> = ({
       const raw = c.expression?.trim() || c.parameterName || '';
       const v = raw ? evalParamExpr(raw, validation.values) : null;
       if (v !== null && Number.isFinite(v) && dimensionValueMustBePositive(c.kind) && v <= 0) {
-        onError(paramMsg('mustBePositive', { what: constraintKindName(c.kind, uiLang), v: Number(v.toFixed(6)) }, uiLang));
+        onError(paramMsg('mustBePositive', { what: `${constraintKindName(c.kind, uiLang)} (${raw})`, v: Number(v.toFixed(6)) }, uiLang));
         return false;
       }
     }
@@ -756,7 +757,9 @@ export const ParametersPanel: React.FC<ParametricPanelProps> = ({
                           e.preventDefault();
                           commitRow(p.name);
                         } else if (e.key === 'Escape') {
+                          if (rowEdits[p.name] === undefined && !rowErrors[p.name]) return; // nothing to drop: Escape closes the panel
                           e.stopPropagation();
+                          delete e.currentTarget.dataset.d2dTyped; // edit dropped: the next Escape closes the panel
                           setRowEdits(({ [p.name]: _drop, ...rest }) => rest);
                           setRowErrors(({ [p.name]: _drop, ...rest }) => rest);
                         }
