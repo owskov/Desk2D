@@ -96,7 +96,7 @@ import {
   UcsState,
   XrefEntity,
 } from './types';
-import { isEntityVisible } from './colors';
+import { getLayer, isEntityVisible, layerColorAci, resolveEntityLinetype } from './colors';
 import { parseRichMText } from './richMtext';
 import {
   CompiledInsert,
@@ -1067,7 +1067,6 @@ export function resolveBlockAttributeTexts(
   const mLocal = matBlockTransform(insert.position, totalRot, effSx, effSy, { x: 0, y: 0 });
   const m = parentMatrix ? matMultiply(parentMatrix, mLocal) : mLocal;
   const absScale = (Math.hypot(m.a, m.b) + Math.hypot(m.c, m.d)) * 0.5 || 1;
-  const flipped = m.a * m.d - m.b * m.c < 0;
 
   const out: TextEntity[] = [];
   for (const def of attDefs) {
@@ -1082,18 +1081,17 @@ export function resolveBlockAttributeTexts(
 
     const isInvisible = ov?.invisible ?? def.invisible ?? false;
     const worldPos = ov?.position ? (parentMatrix ? matApply(parentMatrix, ov.position) : ov.position) : matApply(m, def.position);
-    let textRot: number;
-    let align: 'left' | 'center' | 'right';
-    if (ov?.rotation !== undefined) {
-      textRot = normalizeAngle(ov.rotation);
-      align = ov.align ?? def.align ?? 'left';
-    } else {
-      const localRot = def.rotation ?? 0;
-      const dx = m.a * Math.cos(localRot) + m.c * Math.sin(localRot);
-      const dy = m.b * Math.cos(localRot) + m.d * Math.sin(localRot);
+    const localRot = ov?.rotation ?? def.rotation ?? 0;
+    // ATTRIB overrides are already in the containing block's coordinates, unlike ATTDEF.
+    const rotationMatrix = ov?.rotation === undefined ? m : parentMatrix;
+    let textRot = normalizeAngle(localRot);
+    let align = ov?.align ?? def.align ?? 'left';
+    if (rotationMatrix) {
+      const { a, b, c, d } = rotationMatrix;
+      const dx = a * Math.cos(localRot) + c * Math.sin(localRot);
+      const dy = b * Math.cos(localRot) + d * Math.sin(localRot);
       textRot = normalizeAngle(Math.atan2(dy, dx));
-      align = ov?.align ?? def.align ?? 'left';
-      if (flipped && textRot > Math.PI * 0.5 + 1e-4 && textRot <= Math.PI * 1.5 + 1e-4) {
+      if (a * d - b * c < 0 && textRot > Math.PI * 0.5 + 1e-4 && textRot <= Math.PI * 1.5 + 1e-4) {
         textRot = normalizeAngle(textRot + Math.PI);
         align = align === 'left' ? 'right' : align === 'right' ? 'left' : 'center';
       }
@@ -1426,6 +1424,10 @@ export interface ResolveInsertOptions {
    * Explicit `child.visible === false` is always preserved.
    */
   applyLayerVisibility?: boolean;
+  /** Receives references whose geometry cannot be resolved. */
+  onUnresolvedBlock?: (insert: InsertEntity) => void;
+  /** Lets consumers preserve provenance on text generated from attributes. */
+  mapAttributeText?: (text: TextEntity, insert: InsertEntity) => TextEntity;
 }
 
 /**
@@ -1450,6 +1452,27 @@ function stripAncestorBlockRefs(entities: readonly CadEntity[], ancestors: Reado
 
 export const MAX_BLOCK_RECURSION_DEPTH = 32;
 
+function inheritInsertStyle<E extends CadEntity>(child: E, insert: InsertEntity, layer: string, doc: CadDocument): E {
+  if (child.color !== 'BYBLOCK' && (child.linetype as string) !== 'BYBLOCK') return child;
+  const styled = { ...child };
+  if (child.color === 'BYBLOCK') {
+    if (insert.color === 'BYLAYER' || insert.color === 'BYBLOCK') {
+      const sourceLayer = getLayer(doc, layer);
+      styled.color = sourceLayer?.color ?? '#e6edf3';
+      styled.colorAci = sourceLayer ? layerColorAci(sourceLayer) : 7;
+      styled.colorTrueColor = undefined;
+    } else {
+      styled.color = insert.color;
+      styled.colorAci = insert.colorAci;
+      styled.colorTrueColor = insert.colorTrueColor;
+    }
+  }
+  if ((child.linetype as string) === 'BYBLOCK') {
+    styled.linetype = resolveEntityLinetype(insert.layer === layer ? insert : { ...insert, layer }, doc);
+  }
+  return styled;
+}
+
 export function resolveInsertEntities(
   ins: InsertEntity,
   doc: CadDocument,
@@ -1459,10 +1482,11 @@ export function resolveInsertEntities(
   inheritedLayer?: string,
   options?: ResolveInsertOptions,
 ): CadEntity[] {
-  if (depth > MAX_BLOCK_RECURSION_DEPTH || ancestors.has(ins.blockName)) return [];
-  if (!Object.prototype.hasOwnProperty.call(doc.blocks, ins.blockName)) return [];
-  const block = doc.blocks[ins.blockName];
-  if (!block || !Array.isArray(block.entities)) return [];
+  const block = Object.prototype.hasOwnProperty.call(doc.blocks, ins.blockName) ? doc.blocks[ins.blockName] : undefined;
+  if (depth > MAX_BLOCK_RECURSION_DEPTH || ancestors.has(ins.blockName) || !block || !Array.isArray(block.entities)) {
+    if (ins.visible !== false) options?.onUnresolvedBlock?.(ins);
+    return [];
+  }
   const nextAncestors = new Set(ancestors);
   nextAncestors.add(ins.blockName);
 
@@ -1519,14 +1543,9 @@ export function resolveInsertEntities(
       const nestedHidden =
         child.visible === false ||
         (applyLayerVisibility && !isEntityVisible({ ...child, layer: effChildLayer }, doc));
-      let nested = resolveInsertEntities(child, doc, depth + 1, nextAncestors, m, effChildLayer, options);
-      nested = nested.map((n) => ({
-        ...n,
-        color: n.color === 'BYBLOCK' ? ins.color : n.color,
-        linetype: (n.linetype as string) === 'BYBLOCK' ? ins.linetype : n.linetype,
-        layer: n.layer === '0' ? effParentLayer : n.layer,
-        ...(nestedHidden ? { visible: false } : {}),
-      }));
+      const styled = inheritInsertStyle(child, ins, effParentLayer, doc);
+      let nested = resolveInsertEntities(nestedHidden ? { ...styled, visible: false } : styled, doc, depth + 1, nextAncestors, m, effChildLayer, options);
+      if (nestedHidden) nested = nested.map((n) => ({ ...n, visible: false }));
       if (child.clipPolygon && child.clipPolygon.length >= 3) {
         const transformedClip = child.clipPolygon.map((p) => matApply(m, p));
         nested = clipEntitiesToPolygon(nested, transformedClip, doc);
@@ -1534,15 +1553,9 @@ export function resolveInsertEntities(
       out.push(...nested);
       continue;
     }
-    const transformed = transformEntityByMatrix(child, m);
+    const transformed = inheritInsertStyle(transformEntityByMatrix(child, m), ins, effParentLayer, doc);
     if (transformed.type === 'xref' && nextAncestors.size > 0) {
       transformed.entities = stripAncestorBlockRefs(transformed.entities, nextAncestors);
-    }
-    if (transformed.color === 'BYBLOCK') {
-      transformed.color = ins.color;
-    }
-    if ((transformed.linetype as string) === 'BYBLOCK') {
-      transformed.linetype = ins.linetype;
     }
     if (transformed.layer === '0') {
       transformed.layer = effParentLayer;
@@ -1556,7 +1569,8 @@ export function resolveInsertEntities(
     if (at.layer === '0') {
       at.layer = effParentLayer;
     }
-    out.push(at);
+    const styled = inheritInsertStyle(at, ins, effParentLayer, doc);
+    out.push(options?.mapAttributeText?.(styled, ins) ?? styled);
   }
 
   return out;
@@ -5255,7 +5269,7 @@ export function stretchEntity<T extends CadEntity>(
 
 // ---------- EXPLODE & JOIN ----------
 
-export function explodeEntity(entity: CadEntity, doc: CadDocument): CadEntity[] | null {
+export function explodeEntity(entity: CadEntity, doc: CadDocument, options?: ResolveInsertOptions): CadEntity[] | null {
   const style = {
     layer: entity.layer,
     color: entity.color,
@@ -5285,7 +5299,7 @@ export function explodeEntity(entity: CadEntity, doc: CadDocument): CadEntity[] 
   }
 
   if (entity.type === 'insert') {
-    let children = resolveInsertEntities(entity, doc, 0, new Set(), undefined, undefined, { applyLayerVisibility: false });
+    let children = resolveInsertEntities(entity, doc, 0, new Set(), undefined, undefined, { ...options, applyLayerVisibility: false });
     if (entity.clipPolygon && entity.clipPolygon.length >= 3) {
       children = clipEntitiesToPolygon(children, entity.clipPolygon, doc);
     }

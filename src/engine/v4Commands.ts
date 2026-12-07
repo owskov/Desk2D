@@ -504,6 +504,16 @@ export function tryStartV4Command(
 
     case 'NEST':
       return { nextState: null, openDialog: 'nesting', logs: ['NEST: Opened 2D True-Shape Nesting Studio.'] };
+    case 'LASERCLEAN':
+      return {
+        nextState: null,
+        openDialog: 'laserClean',
+        logs: [
+          selectedIds.size > 0
+            ? `LASERCLEAN: Cleaning ${selectedIds.size} selected object(s) — review before/after, then Apply or Save.`
+            : 'LASERCLEAN: Opened DXF Laser Cleanup — add files or review the current drawing, then Save.',
+        ],
+      };
     // --- FR-042 / FR-044: Smart wall openings, room tags & electrical wires (symbolDomainCommands.ts) ---
     case 'WALLOPENING':
     case 'ROOMTAG':

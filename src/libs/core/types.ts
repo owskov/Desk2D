@@ -23,6 +23,8 @@ export interface Layer {
   /** Optional stable DXF/AutoLISP table-record handle preserved across renames */
   handle?: string;
   color: string; // hex e.g. '#ffffff'
+  /** Original indexed colour, if the imported layer has one. */
+  colorAci?: number;
   linetype: Exclude<LinetypeName, 'BYLAYER'>;
   lineweight: number; // in mm e.g. 0.25
   visible: boolean;
@@ -156,6 +158,16 @@ export interface OsnapModes {
 
 export interface DrawingSettings {
   units: CadUnit;
+  /**
+   * Set on import when the source file DECLARED units Desk2D cannot represent (yards, µm…): the
+   * drawing is shown in `units` but its numbers are not real `units`. Tools that write
+   * dimensioned output (laser cleanup) refuse such a drawing. Reason text for the user.
+   */
+  unsupportedSourceUnits?: string;
+  /** The original unsupported `$INSUNITS` code — written back on DXF/DWG save so units are never laundered into `units`. */
+  unsupportedSourceUnitsCode?: number;
+  /** Set on import when units were not declared by `$INSUNITS` (assumed or inferred): shown before dimensioned output. */
+  importUnitsNote?: string;
   precision: number;
   gridVisible: boolean;
   gridSpacing: number;

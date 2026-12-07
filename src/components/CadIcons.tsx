@@ -438,6 +438,15 @@ export const CadIcon: React.FC<IconProps> = ({ name, size = 18 }) => {
           <polygon points="11.5,18 11.5,13 15,13 15,7 19,7 19,18" fill="rgba(74, 222, 128, 0.25)" stroke={hi} />
         </svg>
       );
+    case 'LASERCLEAN':
+      return (
+        <svg {...s}>
+          <rect x="3" y="9" width="14" height="11" rx="1" stroke={accent} />
+          <circle cx="10" cy="14.5" r="2" stroke={hi} />
+          <path d="M19 2v5M17 4.5h4" stroke={warn} />
+          <path d="M14 3l1 1M21 10l-1-1" stroke={warn} />
+        </svg>
+      );
     case 'GEOMDOCTOR':
       return (
         <svg {...s}>
