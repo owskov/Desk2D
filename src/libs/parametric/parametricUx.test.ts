@@ -449,3 +449,48 @@ describe('Council round 2', () => {
     expect((sol.doc.entities.find((e) => e.id === 'h') as CircleEntity).center.x).toBeCloseTo(20, 4);
   });
 });
+
+describe('Council round 3: one-click fix from a badge value edit', () => {
+  const setup = async () => {
+    const { conflictResolveState } = await import('../../engine/v3Commands');
+    const { explainConstraintFailure } = await import('./constraintHelpers');
+    const { resolveParameters } = await import('./expressions');
+    let doc: CadDocument = {
+      ...createBlankDocument(),
+      parameters: resolveParameters([{ name: 'width', expression: '120', value: 0 }]).resolved,
+      entities: [L('a', [0, 0], [120, 0]), L('c', [0, 40], [120, 40])],
+    };
+    doc = tryApplyConstraintSafely(doc, { category: 'dimensional', kind: 'distance', entityIds: ['a'], expression: 'width', parameterName: 'width' }).doc;
+    doc = tryApplyConstraintSafely(doc, { category: 'geometric', kind: 'equal', entityIds: ['a', 'c'] }).doc;
+    doc = tryApplyConstraintSafely(doc, { category: 'geometric', kind: 'fix', entityIds: ['c'] }).doc;
+    const dim = doc.constraints!.find((c) => c.kind === 'distance')!;
+    expect(dim.parameterName).toBe('width');
+    // The badge editor sends undefined to clear the old variable label; App stores it as null.
+    const patch = { expression: '100', targetValue: 100, parameterName: null };
+    const trial: CadDocument = { ...doc, constraints: doc.constraints!.map((c) => (c.id === dim.id ? { ...c, expression: '100', targetValue: 100, parameterName: undefined } : c)) };
+    const explained = explainConstraintFailure(trial, [dim.id], 'en');
+    expect(explained.removableIds.length).toBeGreaterThan(0);
+    const state = conflictResolveState('Length', doc, { update: { id: dim.id, patch } }, explained.removableIds)!;
+    return { doc, dim, state };
+  };
+
+  it('Remove & apply sets the new value and clears the old variable label', async () => {
+    const { doc, dim, state } = await setup();
+    const r = handleCommandInput(state, 'REMOVE', doc, null, 5);
+    const after = r.docPatch!(doc);
+    const d2 = after.constraints!.find((c) => c.id === dim.id)!;
+    expect(d2.expression).toBe('100');
+    expect(d2.parameterName).toBeUndefined();
+    expect(len(line(after, 'a'))).toBeCloseTo(100, 4);
+    expect(after.constraints!.length).toBe(doc.constraints!.length - 1);
+  });
+
+  it('a stale offer (constraints changed since) removes nothing', async () => {
+    const { doc, state } = await setup();
+    const changed: CadDocument = { ...doc, constraints: doc.constraints!.map((c) => (c.kind === 'distance' ? { ...c, expression: '130', targetValue: 130 } : c)) };
+    const r = handleCommandInput(state, 'REMOVE', changed, null, 5);
+    expect(r.docPatch).toBeUndefined();
+    expect(r.nextState ?? null).toBeNull();
+  });
+});
+

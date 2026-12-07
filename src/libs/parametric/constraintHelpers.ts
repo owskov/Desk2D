@@ -13,6 +13,7 @@ import { evalParamExpr, resolveParameters } from './expressions';
 import { solveConstraintsSafe, type SafeSolveResult } from './dofAnalyzer';
 import { anchorsForConstraints } from './minimalSolver';
 import { extractConstraintComponent } from './solver';
+import { measureConstraintDefaultValue } from './inference';
 import { constraintKindName, describeConstraint, describeEntity, entityTypeName, paramMsg } from './parametricText';
 import type { AppLanguage } from '../core/i18n';
 
@@ -429,7 +430,13 @@ export function tryApplyConstraintSafely(
   let constraintTargetValue: number | undefined;
 
   if (spec.category === 'dimensional') {
-    const rawVal = exprClean || '50';
+    // No value typed: lock what the objects measure today (never an arbitrary default that would resize them).
+    let rawVal = exprClean;
+    if (!rawVal) {
+      const m = measureConstraintDefaultValue(spec.kind as DimensionalConstraintKind, targetEntities);
+      if (m === null || !Number.isFinite(m)) return { ok: false, doc, warning: paramMsg('needValue', undefined, spec.lang) };
+      rawVal = String(Number(m.toFixed(6)));
+    }
     if (paramClean) {
       if (!/^[A-Za-z_][A-Za-z0-9_]*$/.test(paramClean)) {
         return {
@@ -586,7 +593,7 @@ export function explainConstraintFailure(
   const now = () => (typeof performance !== 'undefined' ? performance.now() : Date.now());
   const t0 = now();
   for (const c of ordered) {
-    if (removable.length >= 4 || now() - t0 > 300) break;
+    if (removable.length >= 2 || now() - t0 > 300) break;
     const trial: CadDocument = { ...withNew, constraints: (withNew.constraints ?? []).filter((x) => x.id !== c.id) };
     const solved = solveConstraintsSafe(trial, {
       scopeEntityIds: new Set(seeds),

@@ -642,8 +642,10 @@ interface ConflictPending {
   /** Builder canvas-pick path (CONSTRAIN_PICK): re-run the safe apply with the blocking rule removed. */
   spec?: InteractiveConstraintPickSpec;
   entityIds?: string[];
-  /** Editing an existing dimension (badge value): apply this patch to that constraint. */
-  update?: { id: string; patch: Partial<ParametricConstraint> };
+  /** Editing an existing dimension (badge value): apply this patch to that constraint (null = clear the key). */
+  update?: { id: string; patch: Record<string, unknown> };
+  /** The constraints when the fix was offered; if they changed since, the offer is stale and is not applied. */
+  stamp?: string;
   /** DC value step: "Change value" (or typing a new value) returns here. */
   back?: ActiveCommandState;
   /** Repeating commands continue here after Remove & apply / Cancel. */
@@ -654,6 +656,11 @@ interface ConflictPending {
  * One-click conflict remedy shared by every constraint entry point: offers "Remove <blocking rule> & apply",
  * "Change value" (dimensions) and Cancel. Returns null when there is no single removable rule to offer.
  */
+/** Cheap fingerprint of the constraint list (ids + values) to detect a stale conflict offer. */
+function constraintsStamp(doc: CadDocument): string {
+  return (doc.constraints ?? []).map((c) => `${c.id}:${c.expression ?? ''}:${c.targetValue ?? ''}:${c.parameterName ?? ''}`).join('|');
+}
+
 export function conflictResolveState(
   cmdName: string,
   doc: CadDocument,
@@ -661,7 +668,7 @@ export function conflictResolveState(
     constraints?: ParametricConstraint[];
     spec?: InteractiveConstraintPickSpec;
     entityIds?: string[];
-    update?: { id: string; patch: Partial<ParametricConstraint> };
+    update?: { id: string; patch: Record<string, unknown> };
   },
   removableIds: readonly string[] | undefined,
   opts: { back?: ActiveCommandState; next?: ActiveCommandState } = {},
@@ -671,7 +678,7 @@ export function conflictResolveState(
   if (!blocking || !removeId) return null;
   const da = paramLang() === 'da';
   const what = describeConstraint(blocking, doc);
-  const pending: ConflictPending = { cmd: cmdName, removeId, ...payload, ...opts };
+  const pending: ConflictPending = { cmd: cmdName, removeId, stamp: constraintsStamp(doc), ...payload, ...opts };
   const options = [{ label: da ? `Fjern "${what}" og anvend` : `Remove "${what}" & apply`, keyword: 'REMOVE' }];
   if (opts.back) options.push({ label: da ? 'Ret værdi' : 'Change value', keyword: 'VALUE' });
   options.push({ label: da ? 'Fortryd' : 'Cancel', keyword: 'CANCEL' });
@@ -2322,6 +2329,12 @@ export function tryHandleV3CommandInput(
         return { nextState: pending?.next ?? null, logs: [da ? 'Fortrudt — tegningen er uændret.' : 'Cancelled — drawing unchanged.'] };
       }
       const { cmd, removeId } = pending;
+      if (pending.stamp !== undefined && pending.stamp !== constraintsStamp(doc)) {
+        return {
+          nextState: null,
+          logs: [da ? `${cmd}: Bindingerne er ændret siden — intet fjernet.` : `${cmd}: The constraints changed since — nothing removed.`],
+        };
+      }
       const doneLog = da
         ? `${cmd}: Fjernede den blokerende binding og anvendte den nye.`
         : `${cmd}: Removed the blocking constraint and applied the new one.`;
@@ -2339,12 +2352,20 @@ export function tryHandleV3CommandInput(
         const { id, patch } = pending.update;
         const target = (doc.constraints ?? []).find((c) => c.id === id);
         if (!target) return { nextState: pending.next ?? null };
+        // `null` in the stored patch means "clear this key" (JSON drops undefined), e.g. an old variable label.
+        const patched: ParametricConstraint = { ...target };
+        for (const [k, v] of Object.entries(patch)) {
+          if (v === null || v === undefined) delete (patched as unknown as Record<string, unknown>)[k];
+          else (patched as unknown as Record<string, unknown>)[k] = v;
+        }
         const trial: CadDocument = {
           ...doc,
-          constraints: (doc.constraints ?? []).filter((c) => c.id !== removeId).map((c) => (c.id === id ? { ...c, ...patch } : c)),
+          constraints: (doc.constraints ?? []).filter((c) => c.id !== removeId).map((c) => (c.id === id ? patched : c)),
         };
-        const solved = solveConstraintsSafe(trial, { minimalChange: anchorsForConstraints([{ ...target, ...patch }]) });
-        if (solved.rolledBack) return { nextState: pending.next ?? null, logs: [`${cmd}: ${solved.warning ?? ''}`] };
+        const solved = solveConstraintsSafe(trial, { minimalChange: anchorsForConstraints([patched]) });
+        if (solved.rolledBack || (solved.totalCount > 0 && !solved.converged && solved.maxError > 0.5)) {
+          return { nextState: pending.next ?? null, logs: [`${cmd}: ${solved.warning ?? paramMsg('unstable')}`] };
+        }
         const solvedDoc = solved.doc;
         return { nextState: pending.next ?? null, docPatch: () => solvedDoc, pushUndo: true, logs: [doneLog] };
       }

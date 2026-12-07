@@ -170,7 +170,7 @@ export const ConstraintBuilderPanel: React.FC<ParametricPanelProps> = ({
   const measuredText = useMemo(() => {
     if (cat !== 'dimensional' || compatibleEntities.length < bounds.min) return null;
     const m = measureConstraintDefaultValue(dKind, compatibleEntities);
-    return m !== null && Number.isFinite(m) ? String(Number(m.toFixed(doc.settings.precision))) : null;
+    return m !== null && Number.isFinite(m) ? String(Number(m.toFixed(6))) : null;
   }, [cat, dKind, compatibleEntities, bounds.min, doc.settings.precision]);
   useEffect(() => {
     if (!exprTouched && measuredText !== null) setExpr(measuredText);
@@ -382,7 +382,8 @@ export const ConstraintBuilderPanel: React.FC<ParametricPanelProps> = ({
                     checked={overwriteExistingParam}
                     onChange={(e) => setOverwriteExistingParam(e.target.checked)}
                   />
-                  {t(uiLang, 'Set', 'Sæt')} <code>{existingParam.name}</code> = "{expr.trim() || '50'}"{' '}
+                  {t(uiLang, 'Set', 'Sæt')} <code>{existingParam.name}</code> ={' '}
+                  {expr.trim() ? `"${expr.trim()}"` : t(uiLang, '(the size you pick)', '(målet du vælger)')}{' '}
                   {t(uiLang, '(moves everything that uses it)', '(flytter alt der bruger den)')}
                 </label>
               </div>
@@ -502,10 +503,10 @@ export const ParametersPanel: React.FC<ParametricPanelProps> = ({
     setOnlySelection(initialTab === 'selected' || Boolean(initialTab?.startsWith('ids:')));
   }, [initialTab]);
   // "+N" badge: show exactly the hidden constraints (the drawing selection is left alone).
-  const focusIds = useMemo(
-    () => (initialTab?.startsWith('ids:') ? new Set(initialTab.slice(4).split(',').filter(Boolean)) : null),
-    [initialTab],
-  );
+  const [focusIds, setFocusIds] = useState<Set<string> | null>(null);
+  useEffect(() => {
+    setFocusIds(initialTab?.startsWith('ids:') ? new Set(initialTab.slice(4).split(',').filter(Boolean)) : null);
+  }, [initialTab]);
   const byId = useMemo(() => new Map(doc.entities.map((e) => [e.id, e])), [doc.entities]);
 
   /** How many constraints and variables (directly or through other variables) use each variable. */
@@ -618,20 +619,34 @@ export const ParametersPanel: React.FC<ParametricPanelProps> = ({
     const deps = new Set(params.filter((x) => x.name !== name && new RegExp(`\\b${name}\\b`).test(x.expression)).map((x) => x.name));
     const names = new Set([name]);
     const fmtVal = (v: number) => String(Number(v.toFixed(6)));
+    const valueText = Number.isFinite(values[name]) ? fmtVal(values[name]) : '0';
+    const substitute = (expr: string): string => {
+      if (expr.trim() === name) return valueText;
+      return expr.replace(new RegExp(`\\b${name}\\b`, 'g'), Number(valueText) < 0 ? `(${valueText})` : valueText);
+    };
     onCommitDoc(
       (d) => ({
         ...d,
+        // The deleted name is replaced by its current value inside every formula, so "width/2 + h" becomes
+        // "60 + h" and keeps following h.
         parameters: (d.parameters ?? [])
           .filter((x) => x.name !== name)
-          .map((x) => (deps.has(x.name) && Number.isFinite(values[x.name]) ? { ...x, expression: fmtVal(values[x.name]), value: values[x.name] } : x)),
+          .map((x) => {
+            if (!deps.has(x.name)) return x;
+            const expression = substitute(x.expression);
+            const v = evalParamExpr(expression, values);
+            return { ...x, expression, value: v !== null && Number.isFinite(v) ? v : x.value };
+          }),
         constraints: (d.constraints ?? []).map((c) => {
           if (!constraintUsesAny(c, names)) return c;
-          const expr = c.expression?.trim() || c.parameterName || '';
-          const v = expr ? evalParamExpr(expr, values) : c.targetValue ?? null;
-          if (v === null || v === undefined || !Number.isFinite(v)) return c;
-          const frozen: ParametricConstraint = { ...c, expression: fmtVal(v), targetValue: v };
-          if (frozen.parameterName === name) delete frozen.parameterName;
-          return frozen;
+          const raw = c.expression?.trim() || c.parameterName || '';
+          if (!raw) return c;
+          const expression = substitute(raw);
+          const v = evalParamExpr(expression, values);
+          if (v === null || !Number.isFinite(v)) return c;
+          const next: ParametricConstraint = { ...c, expression, targetValue: v };
+          if (next.parameterName === name) delete next.parameterName;
+          return next;
         }),
       }),
       true,
@@ -871,8 +886,17 @@ export const ParametersPanel: React.FC<ParametricPanelProps> = ({
               </table>
             </div>
             <label className="check-inline" style={{ marginTop: 4, fontSize: 11 }}>
-              <input type="checkbox" checked={onlySelection} onChange={(e) => setOnlySelection(e.target.checked)} />
-              {t(uiLang, 'Only constraints on the selected objects', 'Kun bindinger på de valgte objekter')}
+              <input
+                type="checkbox"
+                checked={onlySelection}
+                onChange={(e) => {
+                  setOnlySelection(e.target.checked);
+                  setFocusIds(null); // toggling returns to the plain "selected objects" filter
+                }}
+              />
+              {focusIds
+                ? t(uiLang, 'Only the rules hidden behind "+N"', 'Kun reglerne skjult bag "+N"')
+                : t(uiLang, 'Only constraints on the selected objects', 'Kun bindinger på de valgte objekter')}
             </label>
           </>
         )}

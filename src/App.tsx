@@ -4339,8 +4339,12 @@ export const App: React.FC = () => {
         const explained = explainConstraintFailure(preTrial, [constraintId], uiLang);
         const msg = explained.message || preSolved.warning || paramMsg('unstable', undefined, uiLang);
         appendLogs([`CONSTRAINT: ${msg}`]);
-        const resolve = conflictResolveState(kindLabel, doc, { update: { id: constraintId, patch } }, explained.removableIds);
-        if (resolve) setActiveCommand(resolve);
+        // Offer the one-click fix on the command line — but never interrupt another running command. `null` marks keys
+        // to clear (an old variable label), which survive the JSON round trip unlike `undefined`.
+        const storedPatch: Record<string, unknown> = {};
+        for (const [k, v] of Object.entries(patch)) storedPatch[k] = v === undefined ? null : v;
+        const resolve = conflictResolveState(kindLabel, doc, { update: { id: constraintId, patch: storedPatch } }, explained.removableIds);
+        if (resolve && (!activeCommand || activeCommand.name === 'CONSTRAINT_RESOLVE')) setActiveCommand(resolve);
         return msg;
       }
       let warningMsg: string | null = null;
@@ -4374,9 +4378,11 @@ export const App: React.FC = () => {
           },
         },
       );
+      // The value now works: a fix offered earlier for the old value is stale.
+      setActiveCommand((cur) => (cur?.name === 'CONSTRAINT_RESOLVE' ? null : cur));
       return true;
     },
-    [currentTab.beditSession, doc, commitDocChange, appendLogs, uiLang],
+    [currentTab.beditSession, doc, commitDocChange, appendLogs, uiLang, activeCommand],
   );
 
   const handleDeleteConstraint = useCallback(
@@ -4487,7 +4493,7 @@ export const App: React.FC = () => {
         );
         appendLogs([`CONSTRAINT: ${explained.message || preSolved.warning || ''}`]);
         const resolve = conflictResolveState(constraintKindName(kind, uiLang), doc, { constraints: [newConstraint] }, explained.removableIds);
-        if (resolve) setActiveCommand(resolve);
+        if (resolve && (!activeCommand || activeCommand.name === 'CONSTRAINT_RESOLVE')) setActiveCommand(resolve);
         return false;
       }
       let warningMsg: string | null = null;
@@ -4523,9 +4529,11 @@ export const App: React.FC = () => {
           },
         },
       );
+      // The value now works: a fix offered earlier for the old value is stale.
+      setActiveCommand((cur) => (cur?.name === 'CONSTRAINT_RESOLVE' ? null : cur));
       return true;
     },
-    [currentTab.beditSession, doc, commitDocChange, appendLogs, uiLang],
+    [currentTab.beditSession, doc, commitDocChange, appendLogs, uiLang, activeCommand],
   );
 
   // Open .dwg, .dxf, .pdf, .dwt, .f2d or dropped raster image

@@ -2286,7 +2286,8 @@ export function handleCommandPoint(
     if (spec.category === 'dimensional' && !pickExpression?.trim()) {
       const picked = nextIds.map((id) => doc.entities.find((e) => e.id === id)).filter((e): e is CadEntity => Boolean(e));
       const m = measureConstraintDefaultValue(spec.kind as DimensionalConstraintKind, picked);
-      pickExpression = m !== null && Number.isFinite(m) ? String(Number(m.toFixed(doc.settings.precision))) : undefined;
+      // Keep the exact size (6 decimals), not the display precision, so applying it never moves anything.
+      pickExpression = m !== null && Number.isFinite(m) ? String(Number(m.toFixed(6))) : undefined;
     }
     const outcome = tryApplyConstraintSafely(doc, {
       category: spec.category,

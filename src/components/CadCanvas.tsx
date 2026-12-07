@@ -453,7 +453,7 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
       if (e.key === 'Escape' && (selectedConstraintHit || quickDimPending)) {
         // Escape typed in a panel field belongs to that field, not to the canvas badge.
         const ae0 = document.activeElement as HTMLElement | null;
-        if (ae0?.closest('.modal-docked') && (ae0 instanceof HTMLInputElement || ae0 instanceof HTMLTextAreaElement) && ae0.value.length > 0) return;
+        if (ae0?.closest('.modal-docked') && ae0.dataset.d2dTyped === '1') return; // same rule as App: Escape after typing stays in the field
         e.preventDefault();
         e.stopImmediatePropagation();
         setSelectedConstraintHit(null);
