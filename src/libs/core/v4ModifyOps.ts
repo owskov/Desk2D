@@ -1241,8 +1241,18 @@ export function updateAssociativeArray(
         const det = a11 * a22 - a12 * a21;
         if (Math.abs(det) > 1e-12) {
           const srcIds = new Set(ids);
-          for (const m of members) {
-            if (srcIds.has(m.id) || m.type !== g0.type) continue;
+          // Try the members nearest to where the first copy is expected first (usually the first try wins),
+          // so large moved arrays do not run one full check per member.
+          const all0 = [...sources, ...(generate(sources, oldMeta) ?? [])].map((e) => entityBBox(e, doc, 0, true));
+          const sx = (span.minX + span.maxX) / 2 - (Math.min(...all0.map((b) => b.minX)) + Math.max(...all0.map((b) => b.maxX))) / 2;
+          const sy = (span.minY + span.maxY) / 2 - (Math.min(...all0.map((b) => b.minY)) + Math.max(...all0.map((b) => b.maxY))) / 2;
+          const want = { x: m0.x + sx, y: m0.y + sy };
+          const candidates = members
+            .filter((m) => !srcIds.has(m.id) && m.type === g0.type)
+            .map((m) => ({ m, d: Math.hypot(mid(m).x - want.x, mid(m).y - want.y) }))
+            .sort((p, q) => p.d - q.d)
+            .map((p) => p.m);
+          for (const m of candidates) {
             const t = mid(m);
             const rx = t.x - m0.x;
             const ry = t.y - m0.y;
@@ -1296,21 +1306,31 @@ export function updateAssociativeArray(
     return c;
   });
   const removed = new Set(members.filter((_, i) => !kept.has(i)).map((e) => e.id));
-  const dependents = removed.size
-    ? remaining.filter(
-        (e) =>
-          (e.type === 'dimension' && [e.assocRef1, e.assocRef2, e.assocRef3].some((r) => r && removed.has(r.entityId))) ||
-          (e.type === 'hatch' && (e.associativeIds ?? []).some((id) => id && removed.has(id))),
-      ).length
-    : 0;
+  // Dimensions/hatches attached to removed copies keep their shape; their links to the removed copies are cleared.
+  let dependents = 0;
+  const keptRemaining = removed.size
+    ? remaining.map((e): CadEntity => {
+        if (e.type === 'dimension' && [e.assocRef1, e.assocRef2, e.assocRef3].some((r) => r && removed.has(r.entityId))) {
+          dependents++;
+          const r = (ref: typeof e.assocRef1) => (ref && removed.has(ref.entityId) ? undefined : ref);
+          return { ...e, assocRef1: r(e.assocRef1), assocRef2: r(e.assocRef2), assocRef3: r(e.assocRef3) };
+        }
+        if (e.type === 'hatch' && (e.associativeIds ?? []).some((id) => id && removed.has(id))) {
+          dependents++;
+          const ids2 = (e.associativeIds ?? []).map((id) => (id && removed.has(id) ? null : id));
+          return { ...e, associativeIds: ids2.some(Boolean) ? ids2 : undefined };
+        }
+        return e;
+      })
+    : remaining;
   const finalMeta: AssociativeArrayMeta = { ...meta, sourceIds: ids };
   const created: CadEntity[] = [...sources, ...copies].map((e) => ({ ...e, arrayMeta: finalMeta }));
 
   return {
-    doc: { ...doc, entities: [...remaining, ...created] },
+    doc: { ...doc, entities: [...keptRemaining, ...created] },
     itemCount: created.length,
     ...(dependents
-      ? { warning: `${dependents} dimension(s) or hatch(es) were attached to copies that this update removes; they keep their shape but are no longer associative.` }
+      ? { warning: `${dependents} dimension(s) or hatch(es) were attached to copies that this update removes; they keep their shape, and their link to those copies was removed.` }
       : {}),
     ...(movedCenter ? { movedCenter } : {}),
   };

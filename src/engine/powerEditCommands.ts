@@ -222,6 +222,13 @@ function fmt(v: number, doc: CadDocument): string {
   return v.toFixed(Math.max(0, Math.min(6, doc.settings.precision ?? 3)));
 }
 
+/** An upper bound that never rounds a small non-zero value down to "0.000" (then: "less than 0.001"). */
+function fmtUpTo(v: number, doc: CadDocument): string {
+  const p = Math.max(0, Math.min(6, doc.settings.precision ?? 3));
+  const step = 10 ** -p;
+  return v > 0 && v < step / 2 ? `less than ${step.toFixed(p)}` : fmt(v, doc);
+}
+
 const GHOST_PREVIEW_LIMIT = 2500;
 
 function ghostPreview(entities: readonly CadEntity[], dx: number, dy: number): CadEntity[] {
@@ -335,7 +342,7 @@ export function tryStartPowerEditCommand(
         nextState: {
           name: 'SPLINEDIT',
           step: 0,
-          prompt: `SPLINEDIT (${modeLabel}, ${sp.closed ? 'closed' : 'open'}): Fit points = the curve passes through them · Control points = the curve is pulled towards them. The shape is kept when switching:`,
+          prompt: `SPLINEDIT (${modeLabel}, ${sp.closed ? 'closed' : 'open'}): Fit points = the curve passes through them · Control points = the curve is pulled towards them. The shape is kept when switching (exactly, or within 0.01 % for Control → Fit points):`,
           options: [
             { label: sp.mode === 'cv' ? 'Edit as Fit points' : 'Edit as Control points', keyword: sp.mode === 'cv' ? 'FIT' : 'CV' },
             { label: sp.closed ? 'Open' : 'Close', keyword: 'CLOSE' },
@@ -814,7 +821,7 @@ export function tryHandlePowerEditInput(
         logs: [
           conv.maxDeviation <= conv.tolerance * 1e-6
             ? `SPLINEDIT: Now edited as ${label} (${next.points.length} points). The shape is exactly the same.`
-            : `SPLINEDIT: Now edited as ${label} (${next.points.length} points). Fit points can only approximate this curve: it stays within ${fmt(conv.maxDeviation, doc)} of the original (at most 0.01 % of its size). Undo (Ctrl+Z) restores the exact curve.`,
+            : `SPLINEDIT: Now edited as ${label} (${next.points.length} points). Fit points can only approximate this curve: it stays within ${fmtUpTo(conv.maxDeviation, doc)} of the original (at most 0.01 % of its size). Undo (Ctrl+Z) restores the exact curve.`,
         ],
       };
     }

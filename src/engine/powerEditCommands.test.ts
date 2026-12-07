@@ -494,7 +494,9 @@ describe('Power Edit — council round 7 fixes', () => {
     const grown = updateAssociativeArray(doc, 'arr_7', { cols: 5 });
     expect(grown.doc.entities.some((e) => e.id === lastCopy.id)).toBe(true);
     const shrunk = updateAssociativeArray(doc, 'arr_7', { cols: 2 });
-    expect(shrunk.warning).toMatch(/1 dimension\(s\) or hatch\(es\).*no longer associative/);
+    expect(shrunk.warning).toMatch(/1 dimension\(s\) or hatch\(es\).*link to those copies was removed/);
+    const dimAfter = shrunk.doc.entities.find((e) => e.id === 'dim');
+    expect(dimAfter && dimAfter.type === 'dimension' ? dimAfter.assocRef1 : 'x').toBeUndefined();
   });
 
   it('ARRAYEDIT refuses a copy moved into the group of the original', () => {
