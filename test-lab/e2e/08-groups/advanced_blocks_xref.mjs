@@ -366,6 +366,18 @@ export default {
         const grip = doc.blocks.SKRIVEBORD.dynamicParams?.[0];
         assert(grip?.kind === 'stretch' && grip.axis === 'x' && Math.abs(grip.position.x - 1600) < 1, `Width grip must sit on the right edge: ${JSON.stringify(grip)}`);
         await capture('dynblockeditor-width-grip');
+        const widthAnchor = await worldToPagePoint(page, grip.position.x, grip.position.y);
+        const widthDestination = await worldToPagePoint(page, 1780, grip.position.y);
+        await page.mouse.move(widthAnchor.x, widthAnchor.y);
+        await page.mouse.down();
+        await page.mouse.move(widthDestination.x, widthDestination.y, { steps: 6 });
+        await page.mouse.up();
+        await waitRaf(page);
+        const stretch = tableAt(await getActiveDoc(page), 0)?.dynamicValues?.stretchX;
+        assert(stretch !== undefined && Math.abs(stretch - 180) < 15, `Releasing the Width grip must stretch the table, got ${stretch}`);
+        await capture('dynblockeditor-width-dragged');
+        await undo();
+        assert(!tableAt(await getActiveDoc(page), 0)?.dynamicValues?.stretchX, 'One undo must restore the table width');
         await undo();
         doc = await getActiveDoc(page);
         assert(!(doc.blocks.SKRIVEBORD.dynamicParams ?? []).length, 'One undo must remove the grip');

@@ -246,7 +246,7 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
   const [hoveredId, setHoveredId] = useState<string | null>(null);
   const [hoveredGrip, setHoveredGrip] = useState<ActiveGripState | null>(null);
   const [activeGrip, setActiveGrip] = useState<ActiveGripState | null>(null);
-  const fieldGripPress = useRef<{ grip: ActiveGripState; screen: Point2D; pane: TiledPaneRect } | null>(null);
+  const blockGripPress = useRef<{ grip: ActiveGripState; screen: Point2D; pane: TiledPaneRect } | null>(null);
   const [selectionBox, setSelectionBox] = useState<SelectionBoxState | null>(null);
   const [contextMenu, setContextMenu] = useState<{ x: number; y: number } | null>(null);
 
@@ -379,7 +379,7 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
     if (cancelToken && cancelToken > 0) {
       powerTrimRef.current = null;
       setPowerTrimTrail(null);
-      fieldGripPress.current = null;
+      blockGripPress.current = null;
       setActiveGrip(null);
       setHoveredGrip(null);
       setSelectionBox(null);
@@ -1047,7 +1047,7 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
         : rawTargetPt;
     if (grip.isDynamic) onDynamicGripCommit(grip.entityId, grip.gripId, targetPt);
     else onGripCommit(grip.entityId, grip.gripId, targetPt);
-    fieldGripPress.current = null;
+    blockGripPress.current = null;
     setActiveGrip(null);
     setSnap(null);
     trackedPoints.current = [];
@@ -1624,8 +1624,8 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
         onDynamicGripCommit(grip.entityId, grip.gripId, wp);
         return;
       }
-      if (blockEditorFields?.has(grip.entityId)) {
-        fieldGripPress.current = { grip, screen: sp, pane: targetPane };
+      if (grip.isDynamic || blockEditorFields?.has(grip.entityId)) {
+        blockGripPress.current = { grip, screen: sp, pane: targetPane };
       }
       setActiveGrip(grip);
       return;
@@ -1658,9 +1658,9 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
   };
 
   const handleMouseUp = (e: React.MouseEvent) => {
-    if (e.button === 0 && fieldGripPress.current) {
-      const { grip, screen, pane } = fieldGripPress.current;
-      fieldGripPress.current = null;
+    if (e.button === 0 && blockGripPress.current) {
+      const { grip, screen, pane } = blockGripPress.current;
+      blockGripPress.current = null;
       const release = getLocalScreenPt(e);
       if (dist(screen, release) >= 6) {
         finishGripMove(grip, paneScreenToWorld(release, pane), getPaneCamera(pane));
