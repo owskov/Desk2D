@@ -642,139 +642,187 @@ jobs:
           set -euo pipefail
           test -s rolling-stage/latest.json
           SHOULD_ROLL="$(node - <<'EOF'
-const fs = require('node:fs');
-const STRICT_SEMVER = /^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)(?:-((?:0|[1-9]\d*|\d*[A-Za-z-][0-9A-Za-z-]*)(?:\.(?:0|[1-9]\d*|\d*[A-Za-z-][0-9A-Za-z-]*))*))?(?:\+([0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*))?$/;
-const parse = (v) => {
-  const raw = String(v || '').trim().replace(/^v/i, '');
-  const m = raw.match(STRICT_SEMVER);
-  if (!m) return null;
-  return {
-    maj: +m[1],
-    min: +m[2],
-    pat: +m[3],
-    pre: m[4] ? m[4].split('.').map((p) => (/^(?:0|[1-9]\d*)$/.test(p) ? +p : p)) : [],
-  };
-};
-const cmp = (a, b) => {
-  const pa = parse(a);
-  const pb = parse(b);
-  if (!pa || !pb) return null;
-  if (pa.maj !== pb.maj) return pa.maj - pb.maj;
-  if (pa.min !== pb.min) return pa.min - pb.min;
-  if (pa.pat !== pb.pat) return pa.pat - pb.pat;
-  if (!pa.pre.length && !pb.pre.length) return 0;
-  if (!pa.pre.length) return 1;
-  if (!pb.pre.length) return -1;
-  for (let i = 0; i < Math.max(pa.pre.length, pb.pre.length); i++) {
-    if (i >= pa.pre.length) return -1;
-    if (i >= pb.pre.length) return 1;
-    const x = pa.pre[i];
-    const y = pb.pre[i];
-    if (x === y) continue;
-    if (typeof x === 'number' && typeof y === 'number') return x - y;
-    if (typeof x === 'number') return -1;
-    if (typeof y === 'number') return 1;
-    return x < y ? -1 : 1;
-  }
-  return 0;
-};
-const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
-const appendSummary = (line) => {
-  if (process.env.GITHUB_STEP_SUMMARY) {
-    fs.appendFileSync(process.env.GITHUB_STEP_SUMMARY, line + '\n', 'utf8');
-  }
-};
-(async () => {
-  const candidateVer = String(process.env.VER || '').trim();
-  const staged = JSON.parse(fs.readFileSync('rolling-stage/latest.json', 'utf8'));
-  if (!parse(candidateVer) || String(staged.version || '').trim() !== candidateVer) {
-    console.error('::warning::Candidate version failed strict SemVer 2.0.0 validation or did not match staged latest.json; skipping rolling update (fail-closed).');
-    appendSummary('- Rolling manifest skipped (fail-closed): candidate version failed strict SemVer 2.0.0 validation.');
-    console.log('false');
-    return;
-  }
-  const apiHeaders = {
-    Accept: 'application/vnd.github+json',
-    Authorization: 'Bearer ' + process.env.GH_TOKEN,
-    'X-GitHub-Api-Version': '2022-11-28',
-  };
-  const relUrl = 'https://api.github.com/repos/' + process.env.REPO + '/releases/tags/updater-latest';
-  for (let attempt = 1; attempt <= 3; attempt++) {
-    try {
-      const res = await fetch(relUrl, { headers: apiHeaders, signal: AbortSignal.timeout(15000) });
-      if (res.status === 404) {
-        appendSummary('- Rolling manifest bootstrap: `updater-latest` release does not exist yet — publishing `v' + candidateVer + '`.');
-        console.log('true');
-        return;
-      }
-      if (res.ok) {
-        const rel = await res.json();
-        const asset = Array.isArray(rel.assets)
-          ? rel.assets.find((a) => a && a.name === 'latest.json' && typeof a.url === 'string')
-          : null;
-        if (!asset) {
-          console.error('::warning::Existing updater-latest release is missing latest.json asset; skipping rolling update (fail-closed).');
-          appendSummary('- Rolling manifest skipped (fail-closed): existing `updater-latest` release has no `latest.json` asset.');
-          console.log('false');
-          return;
-        }
-        const assetRes = await fetch(asset.url, {
-          headers: {
-            Accept: 'application/octet-stream',
-            Authorization: 'Bearer ' + process.env.GH_TOKEN,
-            'X-GitHub-Api-Version': '2022-11-28',
-          },
-          signal: AbortSignal.timeout(15000),
-        });
-        if (!assetRes.ok) {
-          if (attempt < 3) {
-            await sleep(1000 * attempt);
-            continue;
-          }
-          console.error('::warning::Could not download existing updater-latest/latest.json asset (HTTP ' + assetRes.status + '); skipping rolling update (fail-closed).');
-          appendSummary('- Rolling manifest skipped (fail-closed): failed to download existing `latest.json` (HTTP ' + assetRes.status + ').');
-          console.log('false');
-          return;
-        }
-        const cur = await assetRes.json();
-        const diff = cmp(candidateVer, cur && cur.version);
-        if (diff === null) {
-          console.error('::warning::Existing updater-latest/latest.json has invalid SemVer 2.0.0 version; skipping rolling update (fail-closed).');
-          appendSummary('- Rolling manifest skipped (fail-closed): existing `latest.json` has invalid SemVer 2.0.0 version.');
-          console.log('false');
-          return;
-        }
-        if (diff >= 0) {
-          appendSummary('- Rolling manifest approved: `v' + candidateVer + '` >= current `v' + cur.version + '`.');
-          console.log('true');
-        } else {
-          appendSummary('- Rolling manifest skipped (anti-rollback): current `updater-latest` (`v' + cur.version + '`) is newer than `v' + candidateVer + '`.');
-          console.log('false');
-        }
-        return;
-      }
-      if (attempt < 3) {
-        await sleep(1000 * attempt);
-        continue;
-      }
-      console.error('::warning::Could not query updater-latest release via GitHub API (HTTP ' + res.status + '); skipping rolling update (fail-closed).');
-      appendSummary('- Rolling manifest skipped (fail-closed): GitHub Releases API returned HTTP ' + res.status + '.');
-      console.log('false');
-      return;
-    } catch (err) {
-      if (attempt < 3) {
-        await sleep(1000 * attempt);
-        continue;
-      }
-      console.error('::warning::Network/timeout error querying updater-latest release; skipping rolling update (fail-closed).');
-      appendSummary('- Rolling manifest skipped (fail-closed): network/timeout error querying `updater-latest`.');
-      console.log('false');
-      return;
-    }
-  }
-})();
-EOF
-)"
+          const fs = require('node:fs');
+          const STRICT_SEMVER = /^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)(?:-((?:0|[1-9]\d*|\d*[A-Za-z-][0-9A-Za-z-]*)(?:\.(?:0|[1-9]\d*|\d*[A-Za-z-][0-9A-Za-z-]*))*))?(?:\+([0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*))?$/;
+          const parse = (v) => {
+            const raw = String(v || '').trim().replace(/^v/i, '');
+            const m = raw.match(STRICT_SEMVER);
+            if (!m) return null;
+            return {
+              maj: BigInt(m[1]),
+              min: BigInt(m[2]),
+              pat: BigInt(m[3]),
+              pre: m[4] ? m[4].split('.').map((p) => (/^(?:0|[1-9]\d*)$/.test(p) ? BigInt(p) : p)) : [],
+            };
+          };
+          const cmpBig = (a, b) => (a < b ? -1 : a > b ? 1 : 0);
+          const cmp = (a, b) => {
+            const pa = parse(a);
+            const pb = parse(b);
+            if (!pa || !pb) return null;
+            if (pa.maj !== pb.maj) return cmpBig(pa.maj, pb.maj);
+            if (pa.min !== pb.min) return cmpBig(pa.min, pb.min);
+            if (pa.pat !== pb.pat) return cmpBig(pa.pat, pb.pat);
+            if (!pa.pre.length && !pb.pre.length) return 0;
+            if (!pa.pre.length) return 1;
+            if (!pb.pre.length) return -1;
+            for (let i = 0; i < Math.max(pa.pre.length, pb.pre.length); i++) {
+              if (i >= pa.pre.length) return -1;
+              if (i >= pb.pre.length) return 1;
+              const x = pa.pre[i];
+              const y = pb.pre[i];
+              if (x === y) continue;
+              if (typeof x === 'bigint' && typeof y === 'bigint') return cmpBig(x, y);
+              if (typeof x === 'bigint') return -1;
+              if (typeof y === 'bigint') return 1;
+              return x < y ? -1 : 1;
+            }
+            return 0;
+          };
+          const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+          const appendSummary = (line) => {
+            if (process.env.GITHUB_STEP_SUMMARY) {
+              fs.appendFileSync(process.env.GITHUB_STEP_SUMMARY, line + '\n', 'utf8');
+            }
+          };
+          const fetchHighestPublishedRelease = async (repo, apiHeaders) => {
+            let url = 'https://api.github.com/repos/' + repo + '/releases?per_page=100';
+            let highest = null;
+            for (let page = 0; page < 10 && url; page++) {
+              const res = await fetch(url, { headers: apiHeaders, signal: AbortSignal.timeout(15000) });
+              if (!res.ok) return { ok: false, status: res.status };
+              const list = await res.json();
+              if (!Array.isArray(list)) return { ok: false, status: 500 };
+              for (const item of list) {
+                if (!item || item.draft || item.tag_name === 'updater-latest') continue;
+                const tag = String(item.tag_name || '').trim().replace(/^v/i, '');
+                if (!parse(tag)) continue;
+                if (highest === null || cmp(tag, highest) > 0) highest = tag;
+              }
+              const link = res.headers.get('link') || '';
+              const nextMatch = link.match(/<([^>]+)>;\s*rel="next"/i);
+              url = nextMatch ? nextMatch[1] : null;
+            }
+            if (url) return { ok: false, status: 500 };
+            return { ok: true, highest };
+          };
+          (async () => {
+            const candidateVer = String(process.env.VER || '').trim();
+            const staged = JSON.parse(fs.readFileSync('rolling-stage/latest.json', 'utf8'));
+            if (!parse(candidateVer) || String(staged.version || '').trim() !== candidateVer) {
+              console.error('::warning::Candidate version failed strict SemVer 2.0.0 validation or did not match staged latest.json; skipping rolling update (fail-closed).');
+              appendSummary('- Rolling manifest skipped (fail-closed): candidate version failed strict SemVer 2.0.0 validation.');
+              console.log('false');
+              return;
+            }
+            const apiHeaders = {
+              Accept: 'application/vnd.github+json',
+              Authorization: 'Bearer ' + process.env.GH_TOKEN,
+              'X-GitHub-Api-Version': '2022-11-28',
+            };
+            const relUrl = 'https://api.github.com/repos/' + process.env.REPO + '/releases/tags/updater-latest';
+            for (let attempt = 1; attempt <= 3; attempt++) {
+              try {
+                const res = await fetch(relUrl, { headers: apiHeaders, signal: AbortSignal.timeout(15000) });
+                if (res.status === 404) {
+                  appendSummary('- Rolling manifest bootstrap: `updater-latest` release does not exist yet — publishing `v' + candidateVer + '`.');
+                  console.log('true');
+                  return;
+                }
+                if (res.ok) {
+                  const rel = await res.json();
+                  const asset = Array.isArray(rel.assets)
+                    ? rel.assets.find((a) => a && a.name === 'latest.json' && typeof a.url === 'string')
+                    : null;
+                  if (!asset) {
+                    // Self-heal if a previous upload was interrupted after deleting latest.json:
+                    // verify candidateVer is >= any version noted in updater-latest.body AND >= highest published release!
+                    const bodyMatch = String(rel.body || '').match(/Latest release:\s*`?v?([^`\s]+)`?/i);
+                    const bodyVer = bodyMatch ? bodyMatch[1].replace(/[.,;:]+$/, '') : null;
+                    if (bodyVer && parse(bodyVer) && cmp(candidateVer, bodyVer) < 0) {
+                      console.error('::warning::updater-latest is missing latest.json, but body records newer v' + bodyVer + '; refusing rollback.');
+                      appendSummary('- Rolling manifest skipped (anti-rollback): `updater-latest` missing `latest.json`, but recorded `v' + bodyVer + '` > `v' + candidateVer + '`.');
+                      console.log('false');
+                      return;
+                    }
+                    const scan = await fetchHighestPublishedRelease(process.env.REPO, apiHeaders);
+                    if (!scan.ok) {
+                      if (attempt < 3) {
+                        await sleep(1000 * attempt);
+                        continue;
+                      }
+                      console.error('::warning::updater-latest is missing latest.json and releases API failed (HTTP ' + scan.status + '); skipping rolling update (fail-closed).');
+                      appendSummary('- Rolling manifest skipped (fail-closed): missing `latest.json` and failed to verify published releases (HTTP ' + scan.status + ').');
+                      console.log('false');
+                      return;
+                    }
+                    if (scan.highest && cmp(candidateVer, scan.highest) < 0) {
+                      console.error('::warning::updater-latest is missing latest.json, and newer release v' + scan.highest + ' exists; refusing rollback with v' + candidateVer + '.');
+                      appendSummary('- Rolling manifest skipped (anti-rollback): `updater-latest` missing `latest.json` and published `v' + scan.highest + '` > `v' + candidateVer + '`.');
+                      console.log('false');
+                      return;
+                    }
+                    appendSummary('- Rolling manifest self-heal approved: `updater-latest` was missing `latest.json` and `v' + candidateVer + '` is >= highest published release' + (scan.highest ? ' (`v' + scan.highest + '`)' : '') + '.');
+                    console.log('true');
+                    return;
+                  }
+                  const assetRes = await fetch(asset.url, {
+                    headers: {
+                      Accept: 'application/octet-stream',
+                      Authorization: 'Bearer ' + process.env.GH_TOKEN,
+                      'X-GitHub-Api-Version': '2022-11-28',
+                    },
+                    signal: AbortSignal.timeout(15000),
+                  });
+                  if (!assetRes.ok) {
+                    if (attempt < 3) {
+                      await sleep(1000 * attempt);
+                      continue;
+                    }
+                    console.error('::warning::Could not download existing updater-latest/latest.json asset (HTTP ' + assetRes.status + '); skipping rolling update (fail-closed).');
+                    appendSummary('- Rolling manifest skipped (fail-closed): failed to download existing `latest.json` (HTTP ' + assetRes.status + ').');
+                    console.log('false');
+                    return;
+                  }
+                  const cur = await assetRes.json();
+                  const diff = cmp(candidateVer, cur && cur.version);
+                  if (diff === null) {
+                    console.error('::warning::Existing updater-latest/latest.json has invalid SemVer 2.0.0 version; skipping rolling update (fail-closed).');
+                    appendSummary('- Rolling manifest skipped (fail-closed): existing `latest.json` has invalid SemVer 2.0.0 version.');
+                    console.log('false');
+                    return;
+                  }
+                  if (diff >= 0) {
+                    appendSummary('- Rolling manifest approved: `v' + candidateVer + '` >= current `v' + cur.version + '`.');
+                    console.log('true');
+                  } else {
+                    appendSummary('- Rolling manifest skipped (anti-rollback): current `updater-latest` (`v' + cur.version + '`) is newer than `v' + candidateVer + '`.');
+                    console.log('false');
+                  }
+                  return;
+                }
+                if (attempt < 3) {
+                  await sleep(1000 * attempt);
+                  continue;
+                }
+                console.error('::warning::Could not query updater-latest release via GitHub API (HTTP ' + res.status + '); skipping rolling update (fail-closed).');
+                appendSummary('- Rolling manifest skipped (fail-closed): GitHub Releases API returned HTTP ' + res.status + '.');
+                console.log('false');
+                return;
+              } catch (err) {
+                if (attempt < 3) {
+                  await sleep(1000 * attempt);
+                  continue;
+                }
+                console.error('::warning::Network/timeout error querying updater-latest release; skipping rolling update (fail-closed).');
+                appendSummary('- Rolling manifest skipped (fail-closed): network/timeout error querying `updater-latest`.');
+                console.log('false');
+                return;
+              }
+            }
+          })();
+          EOF
+          )"
           echo "should_update=${SHOULD_ROLL}" >> "$GITHUB_OUTPUT"
       - name: Update rolling beta-safe updater-latest manifest release
         if: steps.anti-rollback.outputs.should_update == 'true'
