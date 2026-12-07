@@ -5483,6 +5483,8 @@ html, body, #root {
 .eng-fit-bad { background: rgba(239, 68, 68, 0.2); color: var(--text-main); }
 .eng-details { display: flex; flex-direction: column; gap: 6px; font-size: 12px; }
 .eng-detail-actions { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+.eng-row .mini-btn, .eng-detail-actions .mini-btn, .bfs-banner .mini-btn { flex: 0 0 auto; width: auto; }
+.bfs-table td[data-col="height"], .bfs-table td[data-col="fit"] { white-space: nowrap; }
 @media (max-width: 900px) {
   .bfs-body { grid-template-columns: 1fr; grid-template-rows: minmax(0, 1fr) auto; }
   .bfs-list-pane { border-right: none; border-bottom: 1px solid var(--border); }

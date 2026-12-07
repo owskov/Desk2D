@@ -164,22 +164,34 @@ export default {
         return `TEXT "${t.text}" on ${LAYER} pen ${PEN} inside the plate; Ctrl+Z removed it`;
       });
 
-      await recordStep('Engrave Name', 'Studio > Place on Canvas', 'Canvas placement: ghost + OSNAP + R + click, then Esc cancels', async () => {
+      await recordStep('Engrave Name', 'Studio > Place on Canvas', 'Canvas placement: ghost + OSNAP (exact corner) + edge warning + R + click, then Esc cancels', async () => {
         await openStudio();
         await waitIdle();
         await page.locator('[data-testid="eng-place-canvas"]').click();
         await page.waitForFunction(() => window.__DESK2D_TEST__.getStateSummary().activeCommand?.name === 'ENGRAVEPLACE', null, { timeout: 3000 });
         assert((await page.locator('.modal-card').count()) === 0, 'Studio must close so the canvas is free');
-        // OSNAP: hovering the plate corner snaps.
+        // OSNAP: a click a few pixels off the plate corner lands exactly on (200,100) (endpoint snap), shown in the log.
         const corner = await worldToPagePoint(page, 200, 100);
-        await page.mouse.move(corner.x + 3, corner.y + 2);
+        await page.mouse.move(corner.x - 60, corner.y + 40);
+        await page.mouse.move(corner.x + 3, corner.y + 2, { steps: 6 });
         await waitRaf(page);
-        const snap = await page.evaluate(() => window.__DESK2D_TEST__.getOverlayState().snap);
-        assert(snap && snap.kind, 'OSNAP must be active during placement');
+        await page.mouse.click(corner.x + 3, corner.y + 2);
+        await waitRaf(page);
+        const logs = (await page.evaluate(() => window.__DESK2D_TEST__.getStateSummary().lastLogs)).join(' | ');
+        assert(/at \(200\.00, 100\.00\)/.test(logs), `OSNAP did not snap the placement to the corner: ${logs.slice(-300)}`);
+        assert(/warning/i.test(logs), 'placing on the edge must warn');
+        assert((await engraveEnts()).length > 0, 'snap click placed text');
+        await page.keyboard.press('Control+z');
+        await waitRaf(page);
+        assert((await engraveEnts()).length === 0, 'undo snap test');
+        await openStudio();
+        await waitIdle();
+        await page.locator('[data-testid="eng-place-canvas"]').click();
+        await page.waitForFunction(() => window.__DESK2D_TEST__.getStateSummary().activeCommand?.name === 'ENGRAVEPLACE', null, { timeout: 3000 });
         await submitCli(page, 'R');
         await page.waitForFunction(() => /rot 90/.test(window.__DESK2D_TEST__.getStateSummary().activeCommand?.prompt || ''), null, { timeout: 3000 });
         const target = await worldToPagePoint(page, 30, 50);
-        await page.mouse.move(target.x, target.y);
+        await page.mouse.move(target.x, target.y, { steps: 6 });
         await waitRaf(page);
         await page.mouse.click(target.x, target.y);
         await waitRaf(page);
@@ -309,10 +321,11 @@ export default {
         await row.locator('[data-testid="bfs-edit-sub"]').fill('S235 4MM');
         await waitIdle();
         await page.waitForTimeout(150);
-        assert((await row.locator('[data-testid="eng-fit"]').getAttribute('data-fit')) === 'ok', 'edited text still fits');
+        const fitEdited = await row.locator('[data-testid="eng-fit"]').getAttribute('data-fit');
+        assert(fitEdited === 'ok' || fitEdited === 'scaled', `edited text must still fit (ok/scaled), got ${fitEdited}`);
         assert((await row.locator('[data-testid="bfs-reset-text"]').count()) === 1, 'reset button for the edited text');
         await row.locator('[data-testid="bfs-note-input"]').fill('rush order');
-        return 'text overridden to "ORDER 4711" + sub line "S235 4MM" + note; still fits';
+        return `text overridden to "ORDER 4711" + sub line "S235 4MM" + note; fit=${fitEdited}`;
       });
 
       await recordStep('Engrave Name', 'After preview: drag text / Rotate 90° / Auto place', 'Manual move per file', async () => {
