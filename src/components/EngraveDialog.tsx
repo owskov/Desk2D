@@ -19,7 +19,7 @@ import {
   sanitizeEngraveProfile,
   textEntityStrokes,
   type EngraveFileInput,
-  type EngraveMarksConfirmation,
+  type EngraveFrameConfirmation,
   type EngravePlan,
   type EngraveProfile,
   engraveViewDoc,
@@ -130,13 +130,17 @@ function readManual(item: BatchItem<EngraveResult>): ManualField | null {
   }
 }
 /** The row's marks (or frame) confirmation (layer + the exact shapes confirmed), or undefined. */
-function readMarks(item: BatchItem<EngraveResult>, key = MARKS_OK_KEY): EngraveMarksConfirmation | undefined {
+function readMarks(item: BatchItem<EngraveResult>, key = MARKS_OK_KEY): EngraveFrameConfirmation | undefined {
   const raw = item.fields?.[key];
   if (!raw) return undefined;
   try {
-    const v = JSON.parse(raw) as { layer?: unknown; ids?: unknown };
+    const v = JSON.parse(raw) as { layer?: unknown; ids?: unknown; keepOuter?: unknown };
     if (typeof v.layer !== 'string' || !Array.isArray(v.ids)) return undefined;
-    return { layer: v.layer, ids: v.ids.filter((x): x is string => typeof x === 'string') };
+    return {
+      layer: v.layer,
+      ids: v.ids.filter((x): x is string => typeof x === 'string'),
+      ...(v.keepOuter === true ? { keepOuter: true as const } : {}),
+    };
   } catch {
     return undefined;
   }
@@ -246,11 +250,13 @@ const EngravePreview: React.FC<{
   const res = item.result!;
   const plan = res.plan;
   // "After" shows the file as saved: the engraving layer turned on, old engraving replaced.
+  const shownDoc = engraveViewDoc(doc, profile.layer);
+  const bounds = docShape(shownDoc, []);
   const shape =
-    side === 'after' ? docShape(engraveViewDoc(doc, profile.layer), profile.replaceExisting ? plan.removeIds : []) : docShape(doc, []);
+    side === 'after' ? docShape(shownDoc, profile.replaceExisting ? plan.removeIds : []) : docShape(doc, []);
   const svgRef = useRef<SVGSVGElement>(null);
   const [drag, setDrag] = useState<{ start: Point2D; cur: Point2D; sx: number; sy: number; moved: boolean } | null>(null);
-  let { minX, minY, maxX, maxY } = shape;
+  let { minX, minY, maxX, maxY } = bounds;
   for (const p of plan.box) {
     minX = Math.min(minX, p.x);
     maxX = Math.max(maxX, p.x);
@@ -310,20 +316,25 @@ const EngravePreview: React.FC<{
       onLostPointerCapture={() => setDrag(null)}
     >
       <g transform="scale(1,-1)">
-        <path d={shape.d} fill="none" stroke="var(--text-main, #e6edf3)" strokeWidth={sw} opacity={side === 'after' ? 0.75 : 1} />
+        <path d={shape.d} fill="none" stroke="var(--text-main, #e6edf3)" strokeWidth={1} vectorEffect="non-scaling-stroke" data-testid="eng-preview-geometry" />
         {side === 'before' && plan.conflictIds.length > 0 && (
-          <path d={docShape(engraveViewDoc(doc, profile.layer), [], plan.conflictIds).d} fill="none" stroke="#ef4444" strokeWidth={sw * 2.2} data-testid="eng-preview-conflict" />
+          <path d={docShape(shownDoc, [], plan.conflictIds).d} fill="none" stroke="#ef4444" strokeWidth={2} vectorEffect="non-scaling-stroke" data-testid="eng-preview-conflict" />
+        )}
+        {side === 'before' && plan.outerFrame && plan.frameIds && (
+          <path d={docShape(shownDoc, [], plan.frameIds).d} fill="none" stroke="var(--amber)" strokeWidth={2} vectorEffect="non-scaling-stroke" data-testid="eng-preview-frame" />
         )}
         {side === 'after' && plan.strokes.length > 0 && (
           <>
             <polygon points={boxPts} fill="none" stroke={plan.fits ? '#22c55e' : '#ef4444'} strokeWidth={sw * 0.8} strokeDasharray={`${sw * 4} ${sw * 3}`} />
-            <path d={strokesPath(plan.strokes, dx, dy)} fill="none" stroke={pen} strokeWidth={sw * 1.4} strokeLinecap="round" strokeLinejoin="round" data-testid="eng-preview-text" />
+            <path d={strokesPath(plan.strokes, dx, dy)} fill="none" stroke={pen} strokeWidth={1.35} vectorEffect="non-scaling-stroke" strokeLinecap="round" strokeLinejoin="round" data-testid="eng-preview-text" />
           </>
         )}
       </g>
     </svg>
   );
 };
+
+const PresetRevision = React.createContext(0);
 
 /**
  * Settings input that commits on blur / Enter instead of on every keystroke, so typing "10" never passes through
@@ -333,18 +344,20 @@ const DraftInput = React.forwardRef<
   HTMLInputElement,
   { value: string | number; onCommit: (v: string) => void } & Omit<React.InputHTMLAttributes<HTMLInputElement>, 'value' | 'onChange'>
 >(function DraftInput({ value, onCommit, onBlur, onKeyDown, ...rest }, ref) {
-  const [draft, setDraft] = useState<string | null>(null);
+  const revision = React.useContext(PresetRevision);
+  const [edit, setEdit] = useState<{ text: string; value: string | number; revision: number } | null>(null);
+  const draft = edit?.revision === revision && edit.value === value ? edit.text : null;
   const commit = () => {
     if (draft === null) return;
     if (draft !== String(value)) onCommit(draft);
-    setDraft(null);
+    setEdit(null);
   };
   return (
     <input
       {...rest}
       ref={ref}
       value={draft ?? String(value)}
-      onChange={(e) => setDraft(e.target.value)}
+      onChange={(e) => setEdit({ text: e.target.value, value, revision })}
       onBlur={(e) => {
         commit();
         onBlur?.(e);
@@ -359,6 +372,7 @@ const DraftInput = React.forwardRef<
 
 export function EngraveDialog(props: EngraveDialogProps): React.ReactElement {
   const [profile, setProfileState] = useState<EngraveProfile>(() => sanitizeEngraveProfile(loadJson(PROFILE_KEY, DEFAULT_ENGRAVE_PROFILE)));
+  const [presetRevision, setPresetRevision] = useState(0);
   const [presets, setPresets] = useState<EngraveProfile[]>(() => {
     const raw = loadJson<unknown[]>(PRESETS_KEY, []);
     return Array.isArray(raw) ? raw.map(sanitizeEngraveProfile) : [];
@@ -405,7 +419,9 @@ export function EngraveDialog(props: EngraveDialogProps): React.ReactElement {
       if (!st || item.result?.plan.fits) return null;
       switch (st) {
         case 'no-contour':
-          return 'no closed contour — place it manually';
+          return item.result?.plan.onlyFrames
+            ? 'no part remains after excluding reference frames'
+            : 'no closed contour — place it manually';
         case 'empty':
           return 'no text';
         case 'unsupported':
@@ -417,6 +433,7 @@ export function EngraveDialog(props: EngraveDialogProps): React.ReactElement {
             ? `closed shapes on layer ${profile.layer} could be cuts — confirm they are marks in the details, or pick another engraving layer`
             : `cut geometry is on layer ${profile.layer} — pick another engraving layer`;
         default:
+          if (item.result?.plan.outerFrame) return 'confirm whether the outer contour is a drawing frame or the part';
           return item.result?.plan.frameLayer
             ? `the text is inside a closed shape on layer ${item.result.plan.frameLayer} (a cut-out?) — confirm “Only a frame” in the details or move it`
             : 'text does not fit — move or shorten it';
@@ -556,6 +573,7 @@ export function EngraveDialog(props: EngraveDialogProps): React.ReactElement {
               const p = presets.find((x) => x.name === e.target.value);
               if (p) {
                 setProfile(p);
+                setPresetRevision((n) => n + 1);
                 setRotationMode(p.rotation === 'auto' ? 'auto' : 'fixed');
                 props.onLog(`ENGRAVETEXT: Loaded preset "${p.name}".`);
               }
@@ -638,7 +656,7 @@ export function EngraveDialog(props: EngraveDialogProps): React.ReactElement {
         <label title="Replaces text and strokes created by Engrave Name in this part. Unmarked strokes are kept.">
           <input type="checkbox" data-testid="eng-replace" checked={profile.replaceExisting} onChange={(e) => setProfile({ replaceExisting: e.target.checked })} /> Replace old engraving
         </label>
-        <label title="Layers (comma separated) whose closed shapes are only reference frames, never cut-outs — the text may sit inside them in every file">
+        <label title="Comma-separated reference layers to exclude from part detection in every file. Their geometry stays in the drawing.">
           Frame layers{' '}
           <DraftInput
             type="text"
@@ -894,8 +912,12 @@ export function EngraveDialog(props: EngraveDialogProps): React.ReactElement {
           {(p.frameLayer || item.fields?.[FRAME_OK_KEY]) && (
             <div className={p.frameLayer ? 'bfs-err-text' : 'bfs-dim'} data-testid="eng-frame">
               {p.frameLayer
-                ? `The text only fits inside a closed shape on layer ${p.frameLayer} — large, or around the part's holes, so it is treated as a cut-out. `
-                : `✓ The closed shape on layer ${readMarks(item, FRAME_OK_KEY)?.layer ?? '?'} is treated as a reference frame (this shape only). `}
+                ? p.outerFrame
+                  ? 'The highlighted outer contour looks like a drawing frame. Which contour should be used? '
+                  : `The text only fits inside a closed shape on layer ${p.frameLayer} — large, or around the part's holes, so it is treated as a cut-out. `
+                : readMarks(item, FRAME_OK_KEY)?.keepOuter
+                  ? '✓ The outer contour is used as the part boundary. '
+                  : `✓ The closed shape on layer ${readMarks(item, FRAME_OK_KEY)?.layer ?? '?'} is treated as a reference frame (this shape only). `}
               {p.frameLayer ? (
                 <>
                   <button
@@ -903,11 +925,26 @@ export function EngraveDialog(props: EngraveDialogProps): React.ReactElement {
                     className="mini-btn"
                     data-testid="eng-frame-ok"
                     title="Only if that shape is a drawing/reference frame — if it is a cut-out, the engraving would land on scrap."
-                    onClick={() => api.setFields({ [FRAME_OK_KEY]: JSON.stringify({ layer: p.frameLayer!, ids: p.frameIds ?? [] }) })}
+                    onClick={() => api.setFields({
+                      [FRAME_OK_KEY]: JSON.stringify({ layer: p.frameLayer!, ids: p.frameIds ?? [] }),
+                      ...(p.outerFrame ? { [MANUAL_KEY]: undefined } : {}),
+                    })}
                   >
-                    Only a frame — engrave inside
+                    {p.outerFrame ? 'Only a frame — find part inside' : 'Only a frame — engrave inside'}
                   </button>{' '}
-                  <button
+                  {p.outerFrame && (
+                    <button
+                      type="button"
+                      className="mini-btn"
+                      data-testid="eng-frame-keep-outer"
+                      onClick={() => api.setFields({
+                        [FRAME_OK_KEY]: JSON.stringify({ layer: p.frameLayer!, ids: p.frameIds ?? [], keepOuter: true }),
+                      })}
+                    >
+                      Use outer contour
+                    </button>
+                  )}{' '}
+                  {p.frameLayer !== '0' && <button
                     type="button"
                     className="mini-btn"
                     data-testid="eng-frame-ok-all"
@@ -919,7 +956,7 @@ export function EngraveDialog(props: EngraveDialogProps): React.ReactElement {
                     }}
                   >
                     …in all files
-                  </button>
+                  </button>}
                 </>
               ) : (
                 <button type="button" className="mini-btn" data-testid="eng-frame-undo" onClick={() => api.setFields({ [FRAME_OK_KEY]: '' })}>
@@ -1037,6 +1074,8 @@ export function EngraveDialog(props: EngraveDialogProps): React.ReactElement {
                 data-testid="eng-place-canvas"
                 disabled={
                   props.drawingActive === false ||
+                  p.outerFrame ||
+                  p.onlyFrames ||
                   p.status === 'empty' ||
                   p.status === 'layer-conflict' ||
                   (!profile.replaceExisting && liveOwnIds().length > 0) ||
@@ -1095,7 +1134,7 @@ export function EngraveDialog(props: EngraveDialogProps): React.ReactElement {
       };
     },
     reportMeta: () => ({ profile }),
-    settingsPanel,
+    settingsPanel: <PresetRevision.Provider value={presetRevision}>{settingsPanel}</PresetRevision.Provider>,
     applyToDrawing: {
       label: 'Apply to Drawing',
       // With Replace off, a second Apply would add a duplicate engraving next to the one just made.

@@ -8,6 +8,7 @@ import {
   applyEngravePlan,
   planEngraving,
   sanitizeEngraveProfile,
+  type EngraveFrameConfirmation,
   type EngraveMarksConfirmation,
   type EngraveProfile,
 } from '@cam/engraveText';
@@ -29,7 +30,7 @@ export interface EngravePlacePayload {
   /** The user confirmed the closed shapes on the engraving layer are marks, not cuts (studio row). */
   marksOk?: EngraveMarksConfirmation;
   /** The one closed shape the user confirmed as a reference frame (layer + its objects). */
-  frameOk?: EngraveMarksConfirmation;
+  frameOk?: EngraveFrameConfirmation;
   /** Engraving this row already added (Replace off): not an obstacle. */
   ownIds?: string[];
 }
@@ -52,7 +53,11 @@ function readPayload(state: ActiveCommandState): EngravePlacePayload | null {
           : undefined,
       frameOk:
         raw.frameOk && typeof raw.frameOk.layer === 'string' && Array.isArray(raw.frameOk.ids)
-          ? { layer: raw.frameOk.layer, ids: raw.frameOk.ids.filter((x): x is string => typeof x === 'string') }
+          ? {
+              layer: raw.frameOk.layer,
+              ids: raw.frameOk.ids.filter((x): x is string => typeof x === 'string'),
+              ...(raw.frameOk.keepOuter === true ? { keepOuter: true as const } : {}),
+            }
           : undefined,
       ownIds: Array.isArray(raw.ownIds) ? raw.ownIds.filter((x): x is string => typeof x === 'string') : undefined,
     };

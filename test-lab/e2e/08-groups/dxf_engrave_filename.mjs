@@ -105,6 +105,10 @@ function readStoredZip(buf) {
   return out;
 }
 
+function addDxfEntities(dxf, groups) {
+  return dxf.replace('0\nENDSEC\n0\nEOF', `${groups.join('\n')}\n0\nENDSEC\n0\nEOF`);
+}
+
 /** Return the actual on-disk records, including repeated vertex and XDATA groups. */
 function dxfRecords(text, section) {
   const lines = text.split(/\r?\n/);
@@ -731,6 +735,75 @@ export default {
         await page.keyboard.press('Escape');
         await page.getByTestId('bfs-confirm-discard').click();
         return 'Two previously checked files were confirmed together; a later file stayed blocked.';
+      });
+
+      await recordStep('Engrave Name', 'Frame layers and row confirmation', 'Reference frames are preserved and engraving is inside the actual part', async () => {
+        await openStudio();
+        await setProfile();
+        const row = (name) => page.locator(`${studio} [data-testid="bfs-row"][data-file="${name}"]`);
+        const layers = page.getByTestId('eng-frame-layers');
+        const batchFile = (name, text) => ({ name, mimeType: 'application/dxf', buffer: Buffer.from(text) });
+        const part = ['0', 'LWPOLYLINE', '8', 'CUT', '90', '4', '70', '1', '10', '100', '20', '100', '10', '260', '20', '100', '10', '260', '20', '190', '10', '100', '20', '190'];
+        const holes = [{ x: 125, y: 145, r: 6 }, { x: 235, y: 145, r: 6 }];
+        const sheet = plateDxf(420, 297, holes);
+        const named = addDxfEntities(sheet.replaceAll('LINE\n8\nCUT', 'LINE\n8\nFRAME'), part);
+        const untagged = addDxfEntities(sheet, part).replaceAll('\n8\nCUT\n', '\n8\n0\n');
+        await page.getByTestId('bfs-file-input').setInputFiles([
+          batchFile('NAMED-SHEET.dxf', named), batchFile('UNTAGGED-SHEET.dxf', untagged),
+          batchFile('KEPT-LINE.dxf', addDxfEntities(plateDxf(180, 90), ['0', 'LINE', '8', LAYER, '10', '40', '20', '10', '11', '140', '21', '10'])),
+        ]);
+        await row('NAMED-SHEET.dxf').getByTestId('bfs-blocked').waitFor();
+        await layers.fill('FRAME');
+        await layers.press('Enter');
+        await row('NAMED-SHEET.dxf').locator('[data-fit="ok"], [data-fit="scaled"]').waitFor();
+        await row('UNTAGGED-SHEET.dxf').click({ position: { x: 70, y: 8 } });
+        await page.getByTestId('eng-preview-frame').waitFor();
+        assert(await row('UNTAGGED-SHEET.dxf').getByTestId('bfs-blocked').isVisible(), 'Unknown sheet must ask before saving');
+        await page.getByTestId('eng-frame-ok').click();
+        await row('UNTAGGED-SHEET.dxf').locator('[data-fit="ok"], [data-fit="scaled"]').waitFor();
+        for (const name of ['NAMED-SHEET.dxf', 'UNTAGGED-SHEET.dxf']) {
+          await row(name).click({ position: { x: 70, y: 8 } });
+          const x = Number(await page.getByTestId('eng-x').inputValue());
+          const y = Number(await page.getByTestId('eng-y').inputValue());
+          assert(x > 100 && x < 260 && y > 100 && y < 190, `${name}: text unexpectedly outside part at ${x},${y}`);
+        }
+        return 'Dedicated frame layer and per-file decision both select the interior part.';
+      });
+
+      await recordStep('Engrave Name', 'Before / After and Replace old engraving', 'A retained line remains equally visible in both previews', async () => {
+        await page.locator(`${studio} [data-file="KEPT-LINE.dxf"]`).click({ position: { x: 70, y: 8 } });
+        await page.getByTestId('eng-replace').uncheck();
+        await waitIdle();
+        const geometry = (side) => page.getByTestId(`eng-preview-${side}`).getByTestId('eng-preview-geometry');
+        const before = await geometry('before').getAttribute('d');
+        assert(before.includes('M40.000 10.000L140.000 10.000'), 'The retained engraving-layer line must appear in Before');
+        assert(await geometry('after').getAttribute('d') === before, 'The same geometry must appear in After');
+        for (const side of ['before', 'after']) {
+          const style = await geometry(side).evaluate((el) => {
+            const s = getComputedStyle(el);
+            return [s.opacity, s.strokeWidth, s.vectorEffect].join('/');
+          });
+          assert(style === '1/1px/non-scaling-stroke', `${side}: retained geometry has weak or inconsistent rendering (${style})`);
+        }
+        return 'Before and After render the identical preserved geometry with a full-opacity screen-pixel stroke.';
+      });
+
+      await recordStep('Engrave Name', 'Rules & Output > Load preset', 'Restoring a preset drops an unfinished pen edit', async () => {
+        const pen = page.getByTestId('eng-pen');
+        const name = page.getByTestId('eng-preset-name');
+        await name.fill('Shop Green');
+        await name.press('Enter');
+        await page.getByTestId('eng-preset-save').click();
+        await pen.fill('1');
+        assert(await pen.evaluate((el) => document.activeElement === el), 'Pen editor must still be focused');
+        await page.getByTestId('eng-preset-select').selectOption({ label: 'Shop Green' });
+        assert(await pen.inputValue() === String(PEN), 'The loaded preset must immediately replace the focused pen draft');
+        await pen.blur();
+        await waitIdle();
+        assert(await pen.inputValue() === String(PEN), 'Blurring must not commit an older pen draft');
+        await page.keyboard.press('Escape');
+        await page.getByTestId('bfs-confirm-discard').click();
+        return 'The loaded pen value is shown immediately and the old draft cannot overwrite it.';
       });
 
       ctx.assert(guards.telemetry.pageErrors.length === 0 && guards.telemetry.consoleErrors.length === 0, `Console/page errors: ${JSON.stringify([...guards.telemetry.pageErrors, ...guards.telemetry.consoleErrors]).slice(0, 400)}`);

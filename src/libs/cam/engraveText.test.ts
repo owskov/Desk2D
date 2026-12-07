@@ -924,6 +924,47 @@ describe('engrave apply + DXF output', () => {
     expect(confirmed.status).toBe('manual');
   });
 
+  it('excludes declared sheet frames before classifying the part and its two holes', () => {
+    const shape = rect(160, 90).map(([x, y]): [number, number] => [x + 100, y + 100]);
+    const holes = [{ x: 125, y: 145, r: 6 }, { x: 235, y: 145, r: 6 }];
+    const doc = plateDoc(shape, holes);
+    doc.entities.push({ ...base, layer: 'FRAME', id: 'sheet', type: 'polyline', closed: true,
+      vertices: rect(420, 297).map(([x, y]) => ({ x, y })) });
+    doc.entities.push({ ...base, layer: 'FRAME', id: 'title', type: 'polyline', closed: true,
+      vertices: rect(140, 45).map(([x, y]) => ({ x: x + 280, y })) });
+    const input = { fileName: 'PART-006.dxf', index: 1 };
+    const plan = planEngraving(doc, input, P({ frameLayers: 'frame' }));
+    expect(plan.holeCount).toBe(2);
+    assertStrokesInside(plan, shape, holes, 2);
+    const saved = applyEngravePlan(doc, plan, P({ frameLayers: 'frame' })).doc;
+    expect(saved.entities.filter((e) => e.layer === 'FRAME').map((e) => e.id)).toEqual(['sheet', 'title']);
+    const lostBoundary = planEngraving(doc, { ...input, manual: { center: { x: 180, y: 170 }, rotationDeg: 0 } }, P({ frameLayers: 'FRAME, CUT' }));
+    expect(lostBoundary.fits).toBe(false);
+  });
+
+  it('asks before treating a sheet-sized untagged outline as the part', () => {
+    const shape = rect(160, 90).map(([x, y]): [number, number] => [x + 100, y + 100]);
+    const holes = [{ x: 125, y: 145, r: 6 }, { x: 235, y: 145, r: 6 }];
+    const doc = plateDoc(shape, holes);
+    doc.entities.push({ ...base, id: 'sheet', type: 'polyline', closed: true,
+      vertices: rect(420, 297).map(([x, y]) => ({ x, y })) });
+    const input = { fileName: 'PART-009.dxf', index: 1 };
+    const pending = planEngraving(doc, input, P());
+    expect(pending.fits).toBe(false);
+    expect(pending.outerFrame).toBe(true);
+    expect(pending.frameIds).toEqual(['sheet']);
+    const decision = { layer: 'CUT', ids: ['sheet'] };
+    const part = planEngraving(doc, { ...input, frameOk: decision }, P());
+    expect(part.holeCount).toBe(2);
+    assertStrokesInside(part, shape, holes, 2);
+    const outer = planEngraving(doc, { ...input, frameOk: { ...decision, keepOuter: true } }, P());
+    expect(outer.fits).toBe(true);
+    expect(outer.outer).toContainEqual({ x: 420, y: 297 });
+    const manual = planEngraving(doc, { ...input, manual: { center: { x: 125, y: 145 }, rotationDeg: 0 } }, P());
+    expect(manual.outerFrame).toBe(true);
+    expect(manual.fits).toBe(false);
+  });
+
   it('treats a big hidden cut-out that a hole crosses as a cut-out, and a frame confirmation covers only that shape', () => {
     const doc = plateDoc(rect(100, 100), [{ x: 4, y: 50, r: 2 }]);
     doc.layers.push({ name: 'CUT_INNER', color: '#ffffff', linetype: 'CONTINUOUS', lineweight: 0.25, visible: false, frozen: false, locked: false, printable: true });

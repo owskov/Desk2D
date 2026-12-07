@@ -17,6 +17,7 @@ import {
   createId,
   entityToPrimitives,
   isEntityVisible,
+  PAPER_SIZES_MM,
   resolveLayerAci,
   type CadDocument,
   type CadEntity,
@@ -539,8 +540,8 @@ export interface EngraveFileInput {
    * not cut geometry: keep them (the text avoids them) and engrave instead of blocking with a layer clash.
    */
   marksOk?: EngraveMarksConfirmation;
-  /** The user confirmed that this one closed shape (layer + its objects) is only a reference frame, not a cut-out. */
-  frameOk?: EngraveMarksConfirmation;
+  /** The user's decision about a single closed shape, scoped to its exact objects. */
+  frameOk?: EngraveFrameConfirmation;
   /** Engraving just added to this drawing by this row (Replace off): not an obstacle for the row's own re-check. */
   ownIds?: readonly string[];
 }
@@ -549,6 +550,11 @@ export interface EngraveFileInput {
 export interface EngraveMarksConfirmation {
   layer: string;
   ids: readonly string[];
+}
+
+export interface EngraveFrameConfirmation extends EngraveMarksConfirmation {
+  /** Treat the suspected outer frame as the actual part boundary. */
+  keepOuter?: true;
 }
 
 export interface EngravePlan {
@@ -590,6 +596,10 @@ export interface EngravePlan {
   frameLayer?: string;
   /** The objects of that shape (what a row confirmation is bound to). */
   frameIds?: string[];
+  /** This frame candidate is the selected outer contour, rather than a ring inside it. */
+  outerFrame?: boolean;
+  /** Excluding reference frames left no closed contour to engrave. */
+  onlyFrames?: boolean;
 }
 
 export interface EngravePlanOptions {
@@ -603,6 +613,8 @@ interface Region {
   bbox: { minX: number; minY: number; maxX: number; maxY: number };
   partCount: number;
   longEdgeDeg: number | null;
+  confirmedFrameLayers: string[];
+  possibleOuterFrame?: EngraveMarksConfirmation;
   /** Old engraving inside the chosen part (removed on apply in replace mode). */
   removeIds: string[];
   /** The part's cut contour is on the engraving layer. */
@@ -860,19 +872,43 @@ function withoutAmbiguous(region: Region): Region {
   return { ...region, holes: region.holes.filter((h) => !amb.has(h)), ambiguous: [] };
 }
 
+function looksLikeSheetFrame(doc: CadDocument, part: ExtractedPart): boolean {
+  if (!part.holes.length || Math.abs(part.width * part.height - part.grossArea) > part.grossArea * 0.001) return false;
+  const width = Math.min(part.width, part.height);
+  const height = Math.max(part.width, part.height);
+  const tolerance = mmToDocUnits(doc, 1);
+  return Object.values(PAPER_SIZES_MM).some((size) =>
+    Math.abs(width - mmToDocUnits(doc, Math.min(size.width, size.height))) <= tolerance &&
+    Math.abs(height - mmToDocUnits(doc, Math.max(size.width, size.height))) <= tolerance,
+  );
+}
+
+function sameFrame(a: EngraveMarksConfirmation, b?: EngraveMarksConfirmation): boolean {
+  return !!b && a.layer.toUpperCase() === b.layer.toUpperCase() &&
+    a.ids.length === b.ids.length && a.ids.every((id) => b.ids.includes(id));
+}
+
 function buildRegion(
   doc: CadDocument,
   profile: EngraveProfile,
   entityIds?: readonly string[],
   atPoint?: Point2D,
-  opts: { marksOk?: EngraveMarksConfirmation; ownIds?: ReadonlySet<string> } = {},
+  opts: { marksOk?: EngraveMarksConfirmation; frameOk?: EngraveFrameConfirmation; ownIds?: ReadonlySet<string> } = {},
 ): Region {
   const only = entityIds && entityIds.length > 0 ? new Set(entityIds) : null;
+  const frameLayers = new Set(profile.frameLayers.split(',').map((s) => s.trim().toUpperCase()).filter(Boolean));
+  const byId = new Map(doc.entities.map((e) => [e.id, e]));
+  const rowFrame = opts.frameOk;
+  const rowFrameIds = new Set(rowFrame && !rowFrame.keepOuter &&
+    rowFrame.ids.every((id) => byId.has(id)) &&
+    rowFrame.ids.some((id) => byId.get(id)?.layer.toUpperCase() === rowFrame.layer.toUpperCase()) ? rowFrame.ids : []);
+  const isFrame = (e: CadEntity) => frameLayers.has(e.layer.toUpperCase()) || rowFrameIds.has(e.id);
+  const confirmedFrameLayers = [...new Set(doc.entities.filter(isFrame).map((e) => e.layer))];
   // Hidden / frozen layers are neither cut nor obstacles; neither is this row's own just-added engraving.
   const own = opts.ownIds;
   const visible = doc.entities.filter((e) => isEntityVisible(e, doc) && !(own && own.has(e.id)));
   const engr = visible.filter((e) => isEngraveEntity(e, profile.layer));
-  const cutting = visible.filter((e) => !isEngraveEntity(e, profile.layer));
+  const cutting = visible.filter((e) => !isEngraveEntity(e, profile.layer) && !isFrame(e));
 
   let parts = safeParts(doc, cutting.map((e) => e.id));
   let best: ExtractedPart | null = null;
@@ -888,6 +924,13 @@ function buildRegion(
     const under = parts.filter((p) => pointInRing(atPoint.x, atPoint.y, p.outerPolygon));
     best = under.reduce<ExtractedPart | null>((acc, p) => (acc === null || p.grossArea < acc.grossArea ? p : acc), null) ?? largest(parts);
   } else best = largest(parts);
+  const enclosing = atPoint ? largest(parts.filter((p) => pointInRing(atPoint.x, atPoint.y, p.outerPolygon))) : best;
+  let possibleOuterFrame: EngraveMarksConfirmation | undefined;
+  if (enclosing && looksLikeSheetFrame(doc, enclosing)) {
+    const holeIds = new Set(enclosing.holes.flatMap((h) => h.sourceEntityIds));
+    const outer = { layer: enclosing.layer, ids: enclosing.sourceEntityIds.filter((id) => !holeIds.has(id)) };
+    if (!outer.ids.some((id) => only?.has(id)) && !(rowFrame?.keepOuter && sameFrame(outer, rowFrame))) possibleOuterFrame = outer;
+  }
 
   // Untagged strokes can be cutting geometry even when they match an entire glyph beside existing text.
   // Only actual text or straight, zero-width strokes marked by Desk2D can be replaced.
@@ -1046,7 +1089,7 @@ function buildRegion(
       const tolB = 1e-6 * Math.max(1, Math.abs(x[2] - x[0]), Math.abs(x[3] - x[1]));
       return x.every((v, i) => Math.abs(v - y[i]) <= tolB);
     };
-    const others = doc.entities.filter((e) => !isEngraveEntity(e, profile.layer) && e.visible !== false).map((e) => e.id);
+    const others = doc.entities.filter((e) => !isEngraveEntity(e, profile.layer) && !isFrame(e) && e.visible !== false).map((e) => e.id);
     const bestIds = new Set(best.sourceEntityIds);
     for (const p of safeParts(doc, others, false)) {
       // Each ring with its OWN source objects (the outline's, or one hole's).
@@ -1060,7 +1103,7 @@ function buildRegion(
         if (!ring.every((q) => pointInRing(q.x, q.y, best!.outerPolygon))) continue;
         // Edges from the source curves at 0.02 mm (the polygon is a coarse inscribed one — not conservative).
         for (const id of ids) {
-          const src = doc.entities.find((x) => x.id === id);
+          const src = byId.get(id);
           if (src) for (const g of entitySegs(src, doc, mmToDocUnits(doc, 0.02))) segs.push(g);
         }
         ringSegs(ring, segs);
@@ -1078,7 +1121,7 @@ function buildRegion(
         holes.push(ring);
         if (enclosesHole || large || crossesHole) {
           const srcId = ids.find((id) => !bestIds.has(id)) ?? ids[0];
-          const src = doc.entities.find((x) => x.id === srcId);
+          const src = byId.get(srcId);
           ambiguous.push({ ring, layer: src?.layer ?? '?', ids: [...ids].sort() });
         }
       }
@@ -1148,6 +1191,8 @@ function buildRegion(
     bbox: { minX, minY, maxX, maxY },
     partCount: parts.length,
     longEdgeDeg,
+    confirmedFrameLayers,
+    possibleOuterFrame,
     removeIds,
     layerConflict,
     keptLookalikes,
@@ -1418,28 +1463,14 @@ export function planEngraving(
   // The result turns the engraving layer on: plan against what will be visible in the saved file.
   doc = engraveViewDoc(doc, profile.layer);
 
-  let region = buildRegion(doc, profile, input.entityIds, input.manual?.center, {
+  const region = buildRegion(doc, profile, input.entityIds, input.manual?.center, {
     marksOk: input.marksOk,
+    frameOk: input.frameOk,
     // Only with Replace off: with Replace on, the row's own earlier engraving is replaced like any old one.
     ownIds: !profile.replaceExisting && input.ownIds?.length ? new Set(input.ownIds) : undefined,
   });
-  // Confirmed reference frames are not cut-outs (still edges for the margin): every such shape on the batch-wide
-  // frame layers, or the one shape this row confirmed (same layer AND same objects — another shape asks again).
-  const frameLayers = new Set(profile.frameLayers.split(',').map((s) => s.trim().toUpperCase()).filter(Boolean));
-  const rowFrame = input.frameOk;
-  const framed = region.ambiguous.filter(
-    (a) =>
-      frameLayers.has(a.layer.toUpperCase()) ||
-      (!!rowFrame &&
-        rowFrame.layer.toUpperCase() === a.layer.toUpperCase() &&
-        rowFrame.ids.length === a.ids.length &&
-        a.ids.every((id) => rowFrame.ids.includes(id))),
-  );
-  if (framed.length > 0) {
-    const drop = new Set(framed.map((a) => a.ring));
-    region = { ...region, holes: region.holes.filter((h) => !drop.has(h)), ambiguous: region.ambiguous.filter((a) => !drop.has(a.ring)) };
-    const names = [...new Set(framed.map((a) => a.layer))].join(', ');
-    warnings.push(`Closed shape(s) on layer ${names} treated as reference frame(s) (confirmed) — the text may sit inside them.`);
+  if (region.confirmedFrameLayers.length > 0) {
+    warnings.push(`Geometry on ${region.confirmedFrameLayers.join(', ')} is kept as reference frame geometry and excluded from part detection.`);
   }
   const prefH = mmToDocUnits(doc, profile.textHeightMm);
   const minH = Math.min(prefH, mmToDocUnits(doc, profile.minTextHeightMm));
@@ -1475,6 +1506,15 @@ export function planEngraving(
     if (templateErrors.length) return blank('template-error');
     warnings.push('Nothing to engrave: the template gives an empty text. Type a text or change the template.');
     return blank('empty');
+  }
+  if (region.possibleOuterFrame) {
+    const { layer, ids } = region.possibleOuterFrame;
+    warnings.push(`The outer contour on layer "${layer}" is sheet-sized and contains other contours. Choose whether it is a drawing frame or the engraved part.`);
+    return { ...blank('no-fit'), frameLayer: layer, frameIds: [...ids], outerFrame: true };
+  }
+  if (!region.outer && region.confirmedFrameLayers.length > 0) {
+    warnings.push('No closed part remains after excluding reference frames. Remove the frame setting if it includes the part or close its contour (JOIN / PEDIT).');
+    return { ...blank('no-contour'), onlyFrames: true };
   }
   if (region.layerConflict) {
     const n = region.conflictIds.length;
