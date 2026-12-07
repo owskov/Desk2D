@@ -1,14 +1,19 @@
 ; Desk2D NSIS Installer Hooks (GPL-3.0-or-later)
-; 1. Guards in-app /UPDATE upgrades against WiX MSI coexistence BEFORE PageReinstall runs.
-; 2. Eliminates Restart Manager RmForceShutdown TOCTOU races during /UPDATE and restores
-;    desk2d.exe automatically in .onInstFailed if an upgrade aborts mid-install.
+; 1. Guards in-app /UPDATE upgrades against WiX MSI coexistence and active Windows Installer
+;    sessions BEFORE PageReinstall runs.
+; 2. Prevents duplicate side-by-side /UPDATE installs into mismatched scopes, eliminates
+;    Restart Manager RmForceShutdown TOCTOU races, and restores desk2d.exe (even over a
+;    partial/0-byte extraction) in .onInstFailed if an upgrade aborts mid-install.
 ; 3. Registers Desk2D ProgIDs + Windows Default Apps Capabilities and interactively
 ;    asks the user whether to associate .DWG and .DXF drawing files with Desk2D.
 
+Var Desk2DPreupdateMoved
+
 ; Runs BEFORE MUI_PAGE_WELCOME and BEFORE Tauri's PageReinstall/PageLeaveReinstall.
 ; On normal installs (without /UPDATE), aborts immediately to skip this page with zero UI.
-; On /UPDATE launches, scans HKLM Uninstall (64-bit & 32-bit views) for a Desk2D WiX/MSI
-; entry and terminates safely with Quit BEFORE PageLeaveReinstall can invoke msiexec.
+; On /UPDATE launches, checks for an active Windows Installer mutex (Global\_MSIExecute)
+; both before and after scanning HKLM Uninstall (64-bit & 32-bit views) for a Desk2D
+; WiX/MSI entry, and terminates safely with Quit BEFORE PageLeaveReinstall can invoke msiexec.
 Function Desk2DPreUpdateWixGuard
   Push $0
   Push $1
@@ -16,9 +21,22 @@ Function Desk2DPreUpdateWixGuard
   Push $3
   Push $4
 
+  ; Strip executable path first so apostrophes in paths (e.g. C:\Users\O'Brien\setup.exe)
+  ; cannot confuse FileFunc's GetOptions quote scanner.
+  ${GetParameters} $0
   ClearErrors
-  ${GetOptions} $CMDLINE "/UPDATE" $0
+  ${GetOptions} $0 "/UPDATE" $1
   IfErrors desk2d_wixguard_skip
+
+  ; Check 1: Active Windows Installer session (SYNCHRONIZE = 0x00100000).
+  ; Non-zero handle OR GetLastError()==5 (ERROR_ACCESS_DENIED) proves Global\_MSIExecute exists.
+  System::Call 'kernel32::OpenMutexW(i 0x00100000, i 0, w "Global\_MSIExecute") p .r0 ?e'
+  Pop $1
+  IntCmp $0 0 desk2d_wixguard_mtx1_err
+  System::Call 'kernel32::CloseHandle(p r0)'
+  Goto desk2d_wixguard_found
+desk2d_wixguard_mtx1_err:
+  IntCmp $1 5 desk2d_wixguard_found
 
   ; Pass 1: native registry view (64-bit on x64 via context.nsh, 32-bit on x86)
   StrCpy $0 0
@@ -40,7 +58,7 @@ desk2d_wixguard_try32:
     StrCpy $0 0
   desk2d_wixguard_loop32:
     EnumRegKey $1 HKLM "Software\Microsoft\Windows\CurrentVersion\Uninstall" $0
-    StrCmp $1 "" desk2d_wixguard_restore64
+    StrCmp $1 "" desk2d_wixguard_restore_view
     IntOp $0 $0 + 1
     ReadRegStr $2 HKLM "Software\Microsoft\Windows\CurrentVersion\Uninstall\$1" "DisplayName"
     StrCmp $2 "Desk2D" 0 desk2d_wixguard_loop32
@@ -48,11 +66,20 @@ desk2d_wixguard_try32:
     ${StrCase} $3 $3 "L"
     ${StrLoc} $4 $3 "msiexec" ">"
     StrCmp $4 "" desk2d_wixguard_loop32
-    SetRegView 64
+    SetRegView lastused
     Goto desk2d_wixguard_found
-  desk2d_wixguard_restore64:
-    SetRegView 64
+  desk2d_wixguard_restore_view:
+    SetRegView lastused
   ${EndIf}
+
+  ; Check 2: Re-check Global\_MSIExecute after scanning Uninstall to catch an MSI that started mid-scan.
+  System::Call 'kernel32::OpenMutexW(i 0x00100000, i 0, w "Global\_MSIExecute") p .r0 ?e'
+  Pop $1
+  IntCmp $0 0 desk2d_wixguard_mtx2_err
+  System::Call 'kernel32::CloseHandle(p r0)'
+  Goto desk2d_wixguard_found
+desk2d_wixguard_mtx2_err:
+  IntCmp $1 5 desk2d_wixguard_found
 
 desk2d_wixguard_skip:
   Pop $4
@@ -70,7 +97,7 @@ desk2d_wixguard_found:
   Pop $0
   IfSilent desk2d_wixguard_quit
   MessageBox MB_OK|MB_ICONEXCLAMATION \
-    "A Desk2D MSI installation was detected on this machine.$\r$\n$\r$\nThe in-app update was cancelled safely so no open CAD drawing is closed. Please download and run the latest Desk2D installer directly."
+    "A Desk2D MSI installation or active Windows Installer session was detected on this machine.$\r$\n$\r$\nDesk2D was not updated. Please reopen Desk2D and install the latest version manually."
 desk2d_wixguard_quit:
   SetErrorLevel 1
   Quit
@@ -79,45 +106,54 @@ FunctionEnd
 Page custom Desk2DPreUpdateWixGuard
 
 ; Safety net: if an in-app /UPDATE moved $INSTDIR\desk2d.exe to .preupdate and installation
-; subsequently aborts or fails before writing the new desk2d.exe, restore the previous binary
-; so Desk2D shortcuts and file associations remain runnable.
+; subsequently aborts or fails (including disk-full / partial File extraction), delete any
+; partially written $INSTDIR\desk2d.exe and restore the working previous binary.
 Function .onInstFailed
-  IfFileExists "$INSTDIR\desk2d.exe" desk2d_oninstfailed_done
+  StrCmp $Desk2DPreupdateMoved "1" 0 desk2d_oninstfailed_done
   IfFileExists "$INSTDIR\desk2d.exe.preupdate" 0 desk2d_oninstfailed_done
   Push $0
   StrCpy $0 0
 desk2d_oninstfailed_retry:
+  Delete "$INSTDIR\desk2d.exe"
   ClearErrors
   Rename "$INSTDIR\desk2d.exe.preupdate" "$INSTDIR\desk2d.exe"
-  IfErrors 0 desk2d_oninstfailed_pop
+  IfErrors 0 desk2d_oninstfailed_restored
   IntOp $0 $0 + 1
   IntCmp $0 8 desk2d_oninstfailed_pop
   Sleep 250
   Goto desk2d_oninstfailed_retry
+desk2d_oninstfailed_restored:
+  StrCpy $Desk2DPreupdateMoved ""
 desk2d_oninstfailed_pop:
   Pop $0
 desk2d_oninstfailed_done:
 FunctionEnd
 
 !macro NSIS_HOOK_PREINSTALL
-  ; During in-app /UPDATE upgrades, NEVER let Tauri's CheckIfAppIsRunning invoke
-  ; Restart Manager RmForceShutdown on a sibling Desk2D window or RDS session that
-  ; opened after Desk2D's pre-install process snapshot.
-  ;
-  ; TOCTOU-free Lock -> Rename -> Re-lock protocol:
+  ; During in-app /UPDATE upgrades:
+  ; 0. Verify $INSTDIR actually contains an existing Desk2D install (or .preupdate from an
+  ;    interrupted attempt) so a scope mismatch can never create a duplicate side-by-side copy.
   ; 1. Poll up to 3s (12x250ms) for an exclusive write handle on $INSTDIR\desk2d.exe.
   ;    Any running desk2d.exe in any Windows/RDS session holds an image lock and makes
   ;    CreateFileW(..., dwShareMode=0) fail -> abort safely without killing anything.
-  ; 2. Atomically move $INSTDIR\desk2d.exe -> $INSTDIR\desk2d.exe.preupdate, then
-  ;    immediately re-verify an exclusive write handle on .preupdate (rolling back the
-  ;    rename with retries and aborting if another process snuck in during the microsecond gap).
+  ; 2. Atomically move $INSTDIR\desk2d.exe -> $INSTDIR\desk2d.exe.preupdate, mark
+  ;    $Desk2DPreupdateMoved="1", then immediately re-verify an exclusive write handle on
+  ;    .preupdate (rolling back the rename with retries if a process snuck in during the gap).
   ; 3. With $INSTDIR\desk2d.exe absent from disk, no new instance can launch before
   ;    CheckIfAppIsRunning runs (RmGetList sees 0 processes -> RmForceShutdown unreachable).
   ;    Tauri's File directive immediately installs the new desk2d.exe, NSIS_HOOK_POSTINSTALL
   ;    cleans up $INSTDIR\desk2d.exe.preupdate, and .onInstFailed restores it on any abort.
+  StrCpy $Desk2DPreupdateMoved ""
   StrCmp $UpdateMode 1 0 desk2d_preinstall_done
-  IfFileExists "$INSTDIR\desk2d.exe" 0 desk2d_preinstall_done
+  IfFileExists "$INSTDIR\desk2d.exe" desk2d_preinstall_has_exe
+  IfFileExists "$INSTDIR\desk2d.exe.preupdate" desk2d_preinstall_done
+  IfSilent desk2d_preinstall_scope_abort
+  MessageBox MB_OK|MB_ICONEXCLAMATION \
+    "No existing Desk2D installation was found in the target folder for this in-app update.$\r$\n$\r$\nDesk2D was not updated. Please download and run the installer directly."
+desk2d_preinstall_scope_abort:
+  Abort
 
+desk2d_preinstall_has_exe:
   Push $0
   Push $1
   Push $2
@@ -135,7 +171,8 @@ desk2d_preinstall_wait_loop:
   Delete "$INSTDIR\desk2d.exe.preupdate"
   ClearErrors
   Rename "$INSTDIR\desk2d.exe" "$INSTDIR\desk2d.exe.preupdate"
-  IfErrors desk2d_preinstall_locked
+  IfErrors desk2d_preinstall_rename_err
+  StrCpy $Desk2DPreupdateMoved "1"
 
   ; Re-verify exclusive lock on the moved binary; if a process opened it in the microsecond gap,
   ; restore desk2d.exe (with retries in case AV briefly touches .preupdate) before continuing/aborting.
@@ -145,6 +182,11 @@ desk2d_preinstall_wait_loop:
   IntCmp $0 0 desk2d_preinstall_rollback
   System::Call 'kernel32::CloseHandle(p r0)'
   Goto desk2d_preinstall_pop_done
+
+desk2d_preinstall_rename_err:
+  ; CreateFileW succeeded, so Rename failure indicates folder ACL/AV restriction rather than a running app.
+  StrCpy $2 5
+  Goto desk2d_preinstall_locked
 
 desk2d_preinstall_rollback:
   Push $3
@@ -161,6 +203,7 @@ desk2d_preinstall_rollback_failed:
   Pop $3
   Goto desk2d_preinstall_abort
 desk2d_preinstall_rollback_ok:
+  StrCpy $Desk2DPreupdateMoved ""
   Pop $3
 
 desk2d_preinstall_locked:
@@ -196,6 +239,7 @@ desk2d_preinstall_done:
 
 !macro NSIS_HOOK_POSTINSTALL
   ; Clean up temporary previous-binary backup moved aside during NSIS_HOOK_PREINSTALL /UPDATE lock.
+  StrCpy $Desk2DPreupdateMoved ""
   Delete "$INSTDIR\desk2d.exe.preupdate"
 
   ; 1. Register Desk2D Windows Default Apps Capabilities & ProgIDs under SHCTX

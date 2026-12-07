@@ -91,15 +91,17 @@ function makeJsonResponse(body: unknown, ok = true, status = 200): Response {
 
 describe('appUpdater SemVer, manifest & URL allowlist', () => {
   it('compares SemVer 2.0.0 versions accurately including numeric prereleases', () => {
-    expect(parseSemver('v1.0.0-beta.5')).toEqual({ major: 1, minor: 0, patch: 0, prerelease: ['beta', 5] });
+    expect(parseSemver('v1.0.0-beta.5')).toEqual({ major: 1n, minor: 0n, patch: 0n, prerelease: ['beta', 5n] });
     expect(parseSemver('not-a-version')).toBeNull();
-    // Strict SemVer 2.0.0: reject leading zeros on core or numeric prerelease identifiers
+    // Strict SemVer 2.0.0: reject leading zeros and empty build metadata
     expect(parseSemver('01.0.0')).toBeNull();
     expect(parseSemver('1.00.0')).toBeNull();
     expect(parseSemver('1.0.0-01')).toBeNull();
     expect(parseSemver('1.0.0-beta.01')).toBeNull();
+    expect(parseSemver('1.0.0-beta.5+')).toBeNull();
     expect(compareSemver('1.0.0-beta.5', '1.0.0-beta.6')).toBe(-1);
     expect(compareSemver('1.0.0-beta.10', '1.0.0-beta.2')).toBe(1);
+    expect(compareSemver('1.0.0-beta.9007199254740992', '1.0.0-beta.9007199254740993')).toBe(-1);
     expect(compareSemver('1.0.0', '1.0.0-beta.99')).toBe(1);
     expect(compareSemver('1.0.0-rc.1', '1.0.0-beta.9')).toBe(1);
     expect(compareSemver('1.0.1', '1.0.0')).toBe(1);
@@ -1039,55 +1041,58 @@ describe('appUpdater coordinator across Web, Tauri & Portable runtimes', () => {
     expect(getAppUpdateState().status).toBe('ready-to-restart');
   });
 
-  it('downgrades cleanly to manual download fallback if Rust reports WIX_INSTALL_CONFLICT', async () => {
-    const store = makeMemoryStorage();
-    writeAppUpdateMode('notify', store);
+  it('downgrades cleanly to manual download fallback if Rust reports WIX_INSTALL_CONFLICT or INSTALL_SCOPE_MISMATCH', async () => {
+    for (const errCode of ['WIX_INSTALL_CONFLICT', 'INSTALL_SCOPE_MISMATCH']) {
+      _resetAppUpdaterForTest();
+      const store = makeMemoryStorage();
+      writeAppUpdateMode('notify', store);
 
-    const invoke = vi.fn(async (cmd: string) => {
-      if (cmd === 'get_updater_capabilities') {
-        return {
-          configured: true,
-          inAppSupported: true,
-          platform: 'windows',
-          arch: 'x86_64',
-          bundleKind: 'nsis',
-          currentVersion: '1.0.0-beta.5',
-          runningInstanceCount: 1,
-          sameSessionInstanceCount: 1,
-          otherSessionInstanceCount: 0,
-          instanceProbeFailed: false,
-          otherInstancesRunning: false,
-        };
-      }
-      if (cmd === 'get_running_instance_count') {
-        return { totalCount: 1, sameSessionCount: 1, otherSessionCount: 0, probeFailed: false };
-      }
-      if (cmd === 'check_desktop_update') {
-        return { available: true, currentVersion: '1.0.0-beta.5', version: '1.0.0-beta.6' };
-      }
-      if (cmd === 'download_desktop_update') return { ok: true, version: '1.0.0-beta.6', bytes: 512 };
-      if (cmd === 'install_desktop_update') throw new Error('WIX_INSTALL_CONFLICT');
-      return null;
-    });
+      const invoke = vi.fn(async (cmd: string) => {
+        if (cmd === 'get_updater_capabilities') {
+          return {
+            configured: true,
+            inAppSupported: true,
+            platform: 'windows',
+            arch: 'x86_64',
+            bundleKind: 'nsis',
+            currentVersion: '1.0.0-beta.5',
+            runningInstanceCount: 1,
+            sameSessionInstanceCount: 1,
+            otherSessionInstanceCount: 0,
+            instanceProbeFailed: false,
+            otherInstancesRunning: false,
+          };
+        }
+        if (cmd === 'get_running_instance_count') {
+          return { totalCount: 1, sameSessionCount: 1, otherSessionCount: 0, probeFailed: false };
+        }
+        if (cmd === 'check_desktop_update') {
+          return { available: true, currentVersion: '1.0.0-beta.5', version: '1.0.0-beta.6' };
+        }
+        if (cmd === 'download_desktop_update') return { ok: true, version: '1.0.0-beta.6', bytes: 512 };
+        if (cmd === 'install_desktop_update') throw new Error(errCode);
+        return null;
+      });
 
-    initAppUpdater({
-      currentVersion: '1.0.0-beta.5',
-      runtime: 'tauri',
-      platform: 'windows',
-      storage: store,
-      fetchFn: vi.fn().mockResolvedValue(makeJsonResponse(SAMPLE_MANIFEST)) as unknown as typeof fetch,
-      tauriInvoke: invoke,
-      startupDelayMs: Infinity,
-    });
+      initAppUpdater({
+        currentVersion: '1.0.0-beta.5',
+        runtime: 'tauri',
+        platform: 'windows',
+        storage: store,
+        fetchFn: vi.fn().mockResolvedValue(makeJsonResponse(SAMPLE_MANIFEST)) as unknown as typeof fetch,
+        tauriInvoke: invoke,
+        startupDelayMs: Infinity,
+      });
 
-    setAppUpdateSafetyContext({ hasUnsavedWork: false, hasUserDrawingOpen: false });
-    await checkForAppUpdates({ manual: true });
-    expect(getAppUpdateState().updateSource).toBe('tauri-native');
+      setAppUpdateSafetyContext({ hasUnsavedWork: false, hasUserDrawingOpen: false });
+      await checkForAppUpdates({ manual: true });
+      expect(getAppUpdateState().updateSource).toBe('tauri-native');
 
-    const res = await applyAppUpdate();
-    expect(res.ok).toBe(false);
-    expect(getAppUpdateState().nativeInstallSupported).toBe(false);
-    expect(getAppUpdateState().updateSource).toBe('manifest-download');
-    expect(getAppUpdateState().status).toBe('available');
+      const res = await applyAppUpdate();
+      expect(res.ok).toBe(false);
+      expect(getAppUpdateState().nativeInstallSupported).toBe(false);
+      expect(getAppUpdateState().updateSource).toBe('manifest-download');
+      expect(getAppUpdateState().status).toBe('available');
+    }
   });
 });

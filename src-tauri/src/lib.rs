@@ -402,11 +402,12 @@ impl DesktopUpdaterState {
     fn new(configured: bool, current_version: String) -> Self {
         let (bundle_kind, bundle_supports_in_app) = detect_desktop_bundle_kind();
         let probe = probe_running_desk2d_instances();
-        let wix_conflict = win_assoc::has_conflicting_wix_msi_install();
+        let host_blocks_in_app =
+            win_assoc::has_conflicting_wix_msi_install() || win_assoc::has_nsis_scope_mismatch();
         Self {
             capabilities: DesktopUpdaterCapabilities {
                 configured,
-                in_app_supported: configured && bundle_supports_in_app && !wix_conflict,
+                in_app_supported: configured && bundle_supports_in_app && !host_blocks_in_app,
                 platform: std::env::consts::OS.to_string(),
                 arch: std::env::consts::ARCH.to_string(),
                 bundle_kind: bundle_kind.to_string(),
@@ -460,7 +461,11 @@ mod win_assoc {
     const REG_EXPAND_SZ: DWORD = 2;
     const ERROR_SUCCESS: LSTATUS = 0;
     const ERROR_FILE_NOT_FOUND: LSTATUS = 2;
+    const ERROR_ACCESS_DENIED: DWORD = 5;
     const ERROR_NO_MORE_ITEMS: LSTATUS = 259;
+    const TOKEN_QUERY: DWORD = 0x0008;
+    const TOKEN_ELEVATION_CLASS: DWORD = 20;
+    const SYNCHRONIZE: DWORD = 0x0010_0000;
     const SHCNE_ASSOCCHANGED: i32 = 0x0800_0000;
     const SHCNF_IDLIST: u32 = 0x0000;
     const SW_SHOWNORMAL: i32 = 1;
@@ -558,6 +563,32 @@ mod win_assoc {
         ) -> LSTATUS;
 
         fn RegCloseKey(hkey: HKEY) -> LSTATUS;
+
+        fn OpenProcessToken(
+            process_handle: isize,
+            desired_access: DWORD,
+            token_handle: *mut isize,
+        ) -> i32;
+
+        fn GetTokenInformation(
+            token_handle: isize,
+            token_information_class: DWORD,
+            token_information: *mut core::ffi::c_void,
+            token_information_length: DWORD,
+            return_length: *mut DWORD,
+        ) -> i32;
+    }
+
+    #[link(name = "kernel32")]
+    extern "system" {
+        fn GetCurrentProcess() -> isize;
+        fn OpenMutexW(
+            dw_desired_access: DWORD,
+            b_inherit_handle: i32,
+            lp_name: *const u16,
+        ) -> isize;
+        fn GetLastError() -> DWORD;
+        fn CloseHandle(h_object: isize) -> i32;
     }
 
     #[link(name = "shell32")]
@@ -755,11 +786,113 @@ mod win_assoc {
         rc2 > 32
     }
 
+    fn is_windows_installer_active() -> bool {
+        let mtx_w = to_wide("Global\\_MSIExecute");
+        let h = unsafe { OpenMutexW(SYNCHRONIZE, 0, mtx_w.as_ptr()) };
+        if h != 0 {
+            unsafe {
+                CloseHandle(h);
+            }
+            return true;
+        }
+        unsafe { GetLastError() == ERROR_ACCESS_DENIED }
+    }
+
+    fn is_current_process_elevated() -> Option<bool> {
+        let mut token: isize = 0;
+        let ok_open = unsafe { OpenProcessToken(GetCurrentProcess(), TOKEN_QUERY, &mut token) };
+        if ok_open == 0 || token == 0 {
+            return None;
+        }
+        let mut elevation: DWORD = 0;
+        let mut ret_len: DWORD = 0;
+        let ok_info = unsafe {
+            GetTokenInformation(
+                token,
+                TOKEN_ELEVATION_CLASS,
+                &mut elevation as *mut DWORD as *mut core::ffi::c_void,
+                std::mem::size_of::<DWORD>() as DWORD,
+                &mut ret_len,
+            )
+        };
+        unsafe {
+            CloseHandle(token);
+        }
+        if ok_info == 0 {
+            return None;
+        }
+        Some(elevation != 0)
+    }
+
+    fn normalize_win_dir(raw: &str) -> String {
+        let trimmed = raw
+            .trim()
+            .trim_matches('"')
+            .trim_start_matches("\\\\?\\")
+            .trim_end_matches(['\\', '/']);
+        trimmed.to_ascii_lowercase()
+    }
+
+    /// Detects whether Tauri's passive NSIS MultiUser installer (`MULTIUSER_EXECUTIONLEVEL Highest`)
+    /// would target a different install scope or directory than the currently running `desk2d.exe`
+    /// (e.g., a standard user running a per-machine `Program Files` install, or an elevated admin
+    /// running a per-user install without matching `CurrentUser` scope). When mismatched, in-app
+    /// updates are disabled so the user uses the full interactive installer instead of creating a
+    /// duplicate side-by-side Desk2D installation.
+    pub fn has_nsis_scope_mismatch() -> bool {
+        const DESK2D_UNINST_KEY: &str = "Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\Desk2D";
+        let exe_dir = match std::env::current_exe()
+            .ok()
+            .and_then(|p| p.parent().map(|d| d.to_string_lossy().into_owned()))
+        {
+            Some(d) if !d.is_empty() => normalize_win_dir(&d),
+            _ => return true,
+        };
+        let is_elevated = match is_current_process_elevated() {
+            Some(v) => v,
+            None => return true, // fail closed if token elevation cannot be queried
+        };
+
+        let sam64 = KEY_READ | KEY_WOW64_64KEY;
+        let hkcu_has_current_user_flag = reg_read_string_with_sam(
+            HKEY_CURRENT_USER,
+            DESK2D_UNINST_KEY,
+            Some("CurrentUser"),
+            sam64,
+        )
+        .map(|v| !v.trim().is_empty())
+        .unwrap_or(false);
+
+        // Exact mirror of NSIS MultiUser.nsh with MULTIUSER_EXECUTIONLEVEL Highest +
+        // MULTIUSER_INSTALLMODE_DEFAULT_REGISTRY_VALUENAME "CurrentUser":
+        let target_is_all_users = is_elevated && !hkcu_has_current_user_flag;
+        let target_root = if target_is_all_users {
+            HKEY_LOCAL_MACHINE
+        } else {
+            HKEY_CURRENT_USER
+        };
+
+        let registered_loc = reg_read_string_with_sam(
+            target_root,
+            DESK2D_UNINST_KEY,
+            Some("InstallLocation"),
+            sam64,
+        )
+        .map(|s| normalize_win_dir(&s))
+        .unwrap_or_default();
+
+        registered_loc.is_empty() || registered_loc != exe_dir
+    }
+
     /// Detects whether a Desk2D WiX/MSI installation is registered under HKLM Uninstall
-    /// (matching Tauri NSIS `reinstall.nsh`'s `FindWixInstall`). When present, NSIS `/UPDATE`
-    /// would run `msiexec` in `PageLeaveReinstall` before `NSIS_HOOK_PREINSTALL`, so we disable
-    /// in-app NSIS upgrades and fall back cleanly to manual download.
+    /// (matching Tauri NSIS `reinstall.nsh`'s `FindWixInstall`) or an active Windows Installer
+    /// session (`Global\_MSIExecute`) is running. When present, NSIS `/UPDATE` could invoke
+    /// `msiexec` in `PageLeaveReinstall`, so we disable in-app NSIS upgrades and fall back
+    /// cleanly to manual download.
     pub fn has_conflicting_wix_msi_install() -> bool {
+        if is_windows_installer_active() {
+            return true;
+        }
         const UNINSTALL_ROOT: &str = "Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall";
         const MAX_SCAN_KEYS: DWORD = 16_384;
         let root_w = to_wide(UNINSTALL_ROOT);
@@ -829,7 +962,7 @@ mod win_assoc {
                 return true;
             }
         }
-        false
+        is_windows_installer_active()
     }
 
     pub fn open_external_url_shell(url: &str) -> bool {
@@ -1168,6 +1301,10 @@ mod win_assoc {
         false
     }
 
+    pub fn has_nsis_scope_mismatch() -> bool {
+        false
+    }
+
     pub fn open_external_url_shell(url: &str) -> bool {
         #[cfg(target_os = "macos")]
         let cmd = "open";
@@ -1293,7 +1430,9 @@ fn open_external_url(url: String) -> bool {
 #[tauri::command]
 fn get_updater_capabilities(state: State<'_, DesktopUpdaterState>) -> DesktopUpdaterCapabilities {
     let mut caps = state.capabilities.clone();
-    if caps.in_app_supported && win_assoc::has_conflicting_wix_msi_install() {
+    if caps.in_app_supported
+        && (win_assoc::has_conflicting_wix_msi_install() || win_assoc::has_nsis_scope_mismatch())
+    {
         caps.in_app_supported = false;
     }
     let probe = probe_running_desk2d_instances();
@@ -1558,6 +1697,10 @@ async fn install_desktop_update(
         return Err("WIX_INSTALL_CONFLICT".to_string());
     }
 
+    if win_assoc::has_nsis_scope_mismatch() {
+        return Err("INSTALL_SCOPE_MISMATCH".to_string());
+    }
+
     if let Some(block_code) = probe_running_desk2d_instances().blocks_in_app_install() {
         return Err(block_code.to_string());
     }
@@ -1651,8 +1794,8 @@ async fn install_desktop_update(
             }
         };
 
-        // Re-check WiX conflict and running Desk2D instances RIGHT BEFORE update.install() (fail-closed if
-        // an MSI install or another Desk2D window/RDS session appeared during download or if the snapshot fails).
+        // Re-check WiX conflict, NSIS scope parity, and running Desk2D instances RIGHT BEFORE update.install()
+        // (fail-closed if an MSI install, scope change, or another Desk2D window/RDS session appeared during download).
         if win_assoc::has_conflicting_wix_msi_install() {
             if let Ok(mut bytes_guard) = state.downloaded_bytes.lock() {
                 *bytes_guard = Some((version, bytes));
@@ -1661,6 +1804,15 @@ async fn install_desktop_update(
                 *guard = Some(update);
             }
             return Err("WIX_INSTALL_CONFLICT".to_string());
+        }
+        if win_assoc::has_nsis_scope_mismatch() {
+            if let Ok(mut bytes_guard) = state.downloaded_bytes.lock() {
+                *bytes_guard = Some((version, bytes));
+            }
+            if let Ok(mut guard) = state.pending_update.lock() {
+                *guard = Some(update);
+            }
+            return Err("INSTALL_SCOPE_MISMATCH".to_string());
         }
         if let Some(block_code) = probe_running_desk2d_instances().blocks_in_app_install() {
             if let Ok(mut bytes_guard) = state.downloaded_bytes.lock() {

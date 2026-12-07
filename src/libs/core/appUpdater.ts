@@ -221,28 +221,25 @@ const LOOPBACK_PENDING_MAX_POLLS = 16;
 // ---------------------------------------------------------------------------
 
 export interface ParsedSemver {
-  major: number;
-  minor: number;
-  patch: number;
-  prerelease: Array<number | string>;
+  major: bigint;
+  minor: bigint;
+  patch: bigint;
+  prerelease: Array<bigint | string>;
 }
 
 const STRICT_SEMVER_RE =
-  /^v?(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)(?:-((?:0|[1-9]\d*|\d*[A-Za-z-][0-9A-Za-z-]*)(?:\.(?:0|[1-9]\d*|\d*[A-Za-z-][0-9A-Za-z-]*))*))?(?:\+[0-9A-Za-z.-]+)?$/;
+  /^v?(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)(?:-((?:0|[1-9]\d*|\d*[A-Za-z-][0-9A-Za-z-]*)(?:\.(?:0|[1-9]\d*|\d*[A-Za-z-][0-9A-Za-z-]*))*))?(?:\+[0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*)?$/;
 
 export function parseSemver(raw: unknown): ParsedSemver | null {
   if (typeof raw !== 'string') return null;
   const trimmed = raw.trim();
   const match = STRICT_SEMVER_RE.exec(trimmed);
   if (!match) return null;
-  const major = Number(match[1]);
-  const minor = Number(match[2]);
-  const patch = Number(match[3]);
-  if (!Number.isSafeInteger(major) || !Number.isSafeInteger(minor) || !Number.isSafeInteger(patch)) {
-    return null;
-  }
+  const major = BigInt(match[1]);
+  const minor = BigInt(match[2]);
+  const patch = BigInt(match[3]);
   const prerelease = match[4]
-    ? match[4].split('.').map((part) => (/^(0|[1-9]\d*)$/.test(part) ? Number(part) : part))
+    ? match[4].split('.').map((part) => (/^(0|[1-9]\d*)$/.test(part) ? BigInt(part) : part))
     : [];
   return { major, minor, patch, prerelease };
 }
@@ -273,9 +270,9 @@ export function compareSemver(aRaw: string, bRaw: string): -1 | 0 | 1 | null {
     const ai = aPre[i];
     const bi = bPre[i];
     if (ai === bi) continue;
-    const aNum = typeof ai === 'number';
-    const bNum = typeof bi === 'number';
-    if (aNum && bNum) return (ai as number) < (bi as number) ? -1 : 1;
+    const aNum = typeof ai === 'bigint';
+    const bNum = typeof bi === 'bigint';
+    if (aNum && bNum) return (ai as bigint) < (bi as bigint) ? -1 : 1;
     if (aNum !== bNum) return aNum ? -1 : 1;
     return String(ai) < String(bi) ? -1 : 1;
   }
@@ -971,7 +968,7 @@ async function runNativeAutoDownloadAndMaybeInstall(version: string): Promise<vo
     // Reset guard so manual retry or subsequent auto attempt is never permanently blocked.
     autoDownloadTriggeredVersion = null;
     const rawMsg = err instanceof Error ? err.message : String(err ?? '');
-    if (rawMsg.includes('WIX_INSTALL_CONFLICT')) {
+    if (rawMsg.includes('WIX_INSTALL_CONFLICT') || rawMsg.includes('INSTALL_SCOPE_MISMATCH')) {
       patchState({
         status: 'available',
         nativeInstallSupported: false,
@@ -1771,7 +1768,7 @@ export async function applyAppUpdate(options?: ApplyAppUpdateOptions): Promise<A
       } catch (err) {
         if (pollId) clearInterval(pollId);
         const msg = err instanceof Error ? err.message : String(err ?? 'Update installation failed.');
-        if (msg.includes('WIX_INSTALL_CONFLICT')) {
+        if (msg.includes('WIX_INSTALL_CONFLICT') || msg.includes('INSTALL_SCOPE_MISMATCH')) {
           patchState({
             status: 'available',
             nativeInstallSupported: false,

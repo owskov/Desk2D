@@ -725,14 +725,35 @@ jobs:
               try {
                 const res = await fetch(relUrl, { headers: apiHeaders, signal: AbortSignal.timeout(15000) });
                 if (res.status === 404) {
-                  appendSummary('- Rolling manifest bootstrap: `updater-latest` release does not exist yet — publishing `v' + candidateVer + '`.');
+                  // Even when updater-latest does not exist yet (or was deleted), verify against
+                  // published releases so re-running an old tag cannot bootstrap an outdated feed.
+                  const scan = await fetchHighestPublishedRelease(process.env.REPO, apiHeaders);
+                  if (!scan.ok) {
+                    if (attempt < 3) {
+                      await sleep(1000 * attempt);
+                      continue;
+                    }
+                    console.error('::warning::updater-latest does not exist and releases API failed (HTTP ' + scan.status + '); skipping rolling bootstrap (fail-closed).');
+                    appendSummary('- Rolling manifest skipped (fail-closed): failed to verify published releases before bootstrap (HTTP ' + scan.status + ').');
+                    console.log('false');
+                    return;
+                  }
+                  if (scan.highest && cmp(candidateVer, scan.highest) < 0) {
+                    console.error('::warning::updater-latest does not exist, but newer release v' + scan.highest + ' is already published; refusing outdated bootstrap with v' + candidateVer + '.');
+                    appendSummary('- Rolling manifest skipped (anti-rollback): `updater-latest` missing, and published `v' + scan.highest + '` > `v' + candidateVer + '`.');
+                    console.log('false');
+                    return;
+                  }
+                  appendSummary('- Rolling manifest bootstrap approved: publishing `v' + candidateVer + '` to `updater-latest`.');
                   console.log('true');
                   return;
                 }
                 if (res.ok) {
                   const rel = await res.json();
+                  // Only treat completed `state === 'uploaded'` assets as valid; ignore interrupted
+                  // `starter`-state assets left by GitHub 502s so the self-heal branch repairs them!
                   const asset = Array.isArray(rel.assets)
-                    ? rel.assets.find((a) => a && a.name === 'latest.json' && typeof a.url === 'string')
+                    ? rel.assets.find((a) => a && a.name === 'latest.json' && a.state === 'uploaded' && typeof a.url === 'string')
                     : null;
                   if (!asset) {
                     // Self-heal if a previous upload was interrupted after deleting latest.json:

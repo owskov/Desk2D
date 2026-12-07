@@ -80,3 +80,5 @@ To activate signed in-app updates on GitHub Releases:
    - `TAURI_SIGNING_PRIVATE_KEY_PASSWORD` (the password you chose, or empty if none)
 3. Add the **public key** content (contents of `desk2d-updater.key.pub`) either as a GitHub Actions Repository Variable named `TAURI_UPDATER_PUBKEY`, or commit it under `plugins.updater.pubkey` in `src-tauri/tauri.conf.json`.
 4. Push a `v*` release tag — `.github/workflows/release.yml` signs the staged NSIS `.exe`, macOS `.app.tar.gz`, and Linux `.AppImage` artifacts in an isolated post-build step, publishes `latest.json` to both the release tag and the rolling `updater-latest` tag (so both beta pre-releases and stable releases are discoverable immediately).
+
+> **Rolling manifest recovery (`updater-latest`):** The `update-rolling-manifest` job is serialized with `concurrency.queue: max` and enforces strict SemVer 2.0.0 anti-rollback. If a transient GitHub failure ever leaves `updater-latest` without a completed `latest.json` asset, re-run the latest release tag's workflow (or publish the next `v*` tag) — the job automatically verifies it against published releases and self-heals `latest.json`.
