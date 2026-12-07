@@ -1,4 +1,5 @@
 import React, { useDeferredValue, useEffect, useMemo, useRef, useState } from 'react';
+import { NumberInput } from './NumberInput';
 import { arcEndpoints, arcSweepCCW, Projection2DMode, pt } from '@geom/index';
 import {
   AppLanguage,
@@ -574,7 +575,7 @@ export const V5StudioDialog: React.FC<V5StudioDialogProps> = ({
                 </label>
                 <label>
                   Coordinate Scale Factor
-                  <input type="number" step="any" min={0.0001} value={ptsScale} onChange={(e) => setPtsScale(Math.max(0.0001, Number(e.target.value) || 1))} />
+                  <NumberInput step="any" min={0.0001} value={ptsScale} onChange={(e) => setPtsScale(Math.max(0.0001, Number(e.target.value) || 1))} />
                 </label>
                 <div style={{ alignSelf: 'end', fontSize: 12 }}>
                   Parsed: <strong>{parsedPts.points.length}</strong> point(s) · Format: <code>{parsedPts.detectedFormat}</code>
@@ -790,23 +791,23 @@ export const V5StudioDialog: React.FC<V5StudioDialogProps> = ({
                   {partView === 'side' && (partKind === 'iso4017-bolt' || partKind === 'iso4762-shcs' || partKind === 'iso273-hole') && (
                     <label>
                       Length / Depth (mm)
-                      <input type="number" min={5} max={500} value={partLen} onChange={(e) => setPartLen(Math.max(5, Number(e.target.value) || 25))} />
+                      <NumberInput min={5} max={500} value={partLen} onChange={(e) => setPartLen(Math.max(5, Number(e.target.value) || 25))} />
                     </label>
                   )}
                 </>
               ) : (
                 <>
-                  <label>Module m (mm)<input type="number" step={0.25} min={0.25} max={20} value={gearMod} onChange={(e) => setGearMod(Math.max(0.25, Number(e.target.value) || 2))} /></label>
-                  <label>Teeth z (8–120)<input type="number" min={8} max={120} value={gearTeeth} onChange={(e) => setGearTeeth(Math.max(8, Math.min(120, Number(e.target.value) || 20)))} /></label>
-                  <label>Bore Ø (mm)<input type="number" min={0} max={500} value={gearBore} onChange={(e) => setGearBore(Math.max(0, Number(e.target.value) || 0))} /></label>
+                  <label>Module m (mm)<NumberInput step={0.25} min={0.25} max={20} value={gearMod} onChange={(e) => setGearMod(Math.max(0.25, Number(e.target.value) || 2))} /></label>
+                  <label>Teeth z (8–120)<NumberInput min={8} max={120} value={gearTeeth} onChange={(e) => setGearTeeth(Math.max(8, Math.min(120, Number(e.target.value) || 20)))} /></label>
+                  <label>Bore Ø (mm)<NumberInput min={0} max={500} value={gearBore} onChange={(e) => setGearBore(Math.max(0, Number(e.target.value) || 0))} /></label>
                   <label className="check-inline">
                     <input type="checkbox" checked={gearKeyway} onChange={(e) => setGearKeyway(e.target.checked)} />
                     Include DIN 6885-1 Keyway
                   </label>
                 </>
               )}
-              <label>Insert X<input type="number" step="any" value={partX} onChange={(e) => setPartX(Number(e.target.value) || 0)} /></label>
-              <label>Insert Y<input type="number" step="any" value={partY} onChange={(e) => setPartY(Number(e.target.value) || 0)} /></label>
+              <label>Insert X<NumberInput step="any" value={partX} onChange={(e) => setPartX(Number(e.target.value) || 0)} /></label>
+              <label>Insert Y<NumberInput step="any" value={partY} onChange={(e) => setPartY(Number(e.target.value) || 0)} /></label>
             </div>
           )}
 
@@ -830,7 +831,7 @@ export const V5StudioDialog: React.FC<V5StudioDialogProps> = ({
               {projMode === 'cylinder' && (
                 <label>
                   Cylinder Radius
-                  <input type="number" min={1} step="any" value={projCylR} onChange={(e) => setProjCylR(Math.max(1, Number(e.target.value) || 100))} />
+                  <NumberInput min={1} step="any" value={projCylR} onChange={(e) => setProjCylR(Math.max(1, Number(e.target.value) || 100))} />
                 </label>
               )}
               <label className="check-inline">

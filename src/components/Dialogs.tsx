@@ -1,4 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { NumberInput } from './NumberInput';
 import { HatchPatternName, Point2D } from '@geom/index';
 import {
   AppLanguage,
@@ -509,8 +510,7 @@ const PlotModal: React.FC<{
         </label>
         <label>
           Plot Scale (0 = Fit to Paper, or 1:N)
-          <input
-            type="number"
+          <NumberInput
             min={0}
             step={1}
             value={cfg.scale}
@@ -559,8 +559,7 @@ const PlotModal: React.FC<{
           <>
             <label>
               Tiled Scale (1:N, 1 = true 1:1)
-              <input
-                type="number"
+              <NumberInput
                 min={0.1}
                 step={0.5}
                 value={cfg.tileScale ?? 1}
@@ -569,8 +568,7 @@ const PlotModal: React.FC<{
             </label>
             <label>
               Tile Overlap (mm)
-              <input
-                type="number"
+              <NumberInput
                 min={0}
                 max={40}
                 step={1}
@@ -662,17 +660,17 @@ const ArrayModal: React.FC<{
       </div>
       {mode === 'rect' ? (
         <div className="modal-body grid-2">
-          <label>Rows<input type="number" min={1} max={100} value={rows} onChange={(e) => setRows(Number(e.target.value))} /></label>
-          <label>Columns<input type="number" min={1} max={100} value={cols} onChange={(e) => setCols(Number(e.target.value))} /></label>
-          <label>Row Spacing (ΔY)<input type="number" step="any" value={rowSp} onChange={(e) => setRowSp(Number(e.target.value))} /></label>
-          <label>Column Spacing (ΔX)<input type="number" step="any" value={colSp} onChange={(e) => setColSp(Number(e.target.value))} /></label>
+          <label>Rows<NumberInput min={1} max={100} value={rows} onChange={(e) => setRows(Number(e.target.value))} /></label>
+          <label>Columns<NumberInput min={1} max={100} value={cols} onChange={(e) => setCols(Number(e.target.value))} /></label>
+          <label>Row Spacing (ΔY)<NumberInput step="any" value={rowSp} onChange={(e) => setRowSp(Number(e.target.value))} /></label>
+          <label>Column Spacing (ΔX)<NumberInput step="any" value={colSp} onChange={(e) => setColSp(Number(e.target.value))} /></label>
         </div>
       ) : mode === 'polar' ? (
         <div className="modal-body grid-2">
-          <label>Center X<input type="number" value={cx} onChange={(e) => setCx(Number(e.target.value))} /></label>
-          <label>Center Y<input type="number" value={cy} onChange={(e) => setCy(Number(e.target.value))} /></label>
-          <label>Total Items<input type="number" min={2} max={360} value={count} onChange={(e) => setCount(Number(e.target.value))} /></label>
-          <label>Fill Angle (°)<input type="number" value={fillDeg} onChange={(e) => setFillDeg(Number(e.target.value))} /></label>
+          <label>Center X<NumberInput value={cx} onChange={(e) => setCx(Number(e.target.value))} /></label>
+          <label>Center Y<NumberInput value={cy} onChange={(e) => setCy(Number(e.target.value))} /></label>
+          <label>Total Items<NumberInput min={2} max={360} value={count} onChange={(e) => setCount(Number(e.target.value))} /></label>
+          <label>Fill Angle (°)<NumberInput value={fillDeg} onChange={(e) => setFillDeg(Number(e.target.value))} /></label>
           <label className="check-inline">
             <input type="checkbox" checked={rotateItems} onChange={(e) => setRotateItems(e.target.checked)} />
             Rotate items as copied
@@ -698,7 +696,7 @@ const ArrayModal: React.FC<{
           </label>
           <label>
             {pathMode === 'count' ? 'Item Count' : 'Spacing Distance'}
-            <input type="number" min={pathMode === 'count' ? 1 : 0.001} step="any" value={pathVal} onChange={(e) => setPathVal(Number(e.target.value))} />
+            <NumberInput min={pathMode === 'count' ? 1 : 0.001} step="any" value={pathVal} onChange={(e) => setPathVal(Number(e.target.value))} />
           </label>
           <label className="check-inline span-2">
             <input type="checkbox" checked={pathAlign} onChange={(e) => setPathAlign(e.target.checked)} />
@@ -782,8 +780,8 @@ const BlockCreateModal: React.FC<{
           Description
           <input type="text" value={desc} onChange={(e) => setDesc(e.target.value)} placeholder="Optional notes..." />
         </label>
-        <label>Base Point X<input type="number" step="any" value={bx} onChange={(e) => setBx(Number(e.target.value))} /></label>
-        <label>Base Point Y<input type="number" step="any" value={by} onChange={(e) => setBy(Number(e.target.value))} /></label>
+        <label>Base Point X<NumberInput step="any" value={bx} onChange={(e) => setBx(Number(e.target.value))} /></label>
+        <label>Base Point Y<NumberInput step="any" value={by} onChange={(e) => setBy(Number(e.target.value))} /></label>
         <label className="check-inline span-2">
           <input type="checkbox" checked={convert} onChange={(e) => setConvert(e.target.checked)} />
           Convert selected {selectedCount} object(s) into a Block Insert
@@ -866,11 +864,11 @@ const BlockInsertModal: React.FC<{
                 ))}
               </select>
             </label>
-            <label>Insert X (for X,Y mode)<input type="number" value={px} onChange={(e) => setPx(Number(e.target.value))} /></label>
-            <label>Insert Y (for X,Y mode)<input type="number" value={py} onChange={(e) => setPy(Number(e.target.value))} /></label>
-            <label>Scale X<input type="number" step={0.1} value={sx} onChange={(e) => setSx(Number(e.target.value))} /></label>
-            <label>Scale Y<input type="number" step={0.1} value={sy} onChange={(e) => setSy(Number(e.target.value))} /></label>
-            <label className="span-2">Rotation (degrees)<input type="number" step={15} value={rot} onChange={(e) => setRot(Number(e.target.value))} /></label>
+            <label>Insert X (for X,Y mode)<NumberInput value={px} onChange={(e) => setPx(Number(e.target.value))} /></label>
+            <label>Insert Y (for X,Y mode)<NumberInput value={py} onChange={(e) => setPy(Number(e.target.value))} /></label>
+            <label>Scale X<NumberInput step={0.1} value={sx} onChange={(e) => setSx(Number(e.target.value))} /></label>
+            <label>Scale Y<NumberInput step={0.1} value={sy} onChange={(e) => setSy(Number(e.target.value))} /></label>
+            <label className="span-2">Rotation (degrees)<NumberInput step={15} value={rot} onChange={(e) => setRot(Number(e.target.value))} /></label>
           </>
         )}
       </div>
@@ -953,8 +951,8 @@ const HatchModal: React.FC<{
           ))}
         </div>
         <div className="grid-2" style={{ marginTop: 12 }}>
-          <label>Pattern Scale<input type="number" step="any" min={0.001} value={scale} onChange={(e) => setScale(Number(e.target.value))} /></label>
-          <label>Pattern Angle (°)<input type="number" step={15} value={angle} onChange={(e) => setAngle(Number(e.target.value))} /></label>
+          <label>Pattern Scale<NumberInput step="any" min={0.001} value={scale} onChange={(e) => setScale(Number(e.target.value))} /></label>
+          <label>Pattern Angle (°)<NumberInput step={15} value={angle} onChange={(e) => setAngle(Number(e.target.value))} /></label>
         </div>
       </div>
       <div className="modal-footer">
@@ -1461,10 +1459,10 @@ const UnitsModal: React.FC<{
             <option value="ft">Feet (ft)</option>
           </select>
         </label>
-        <label>Display Precision (decimals)<input type="number" min={0} max={6} value={s.precision} onChange={(e) => { const v = Number(e.target.value); setS({ ...s, precision: Number.isFinite(v) ? Math.max(0, Math.min(6, Math.round(v))) : 2 }); }} /></label>
-        <label>Grid Spacing<input type="number" min={0.001} max={1000000000} step="any" value={s.gridSpacing} onChange={(e) => { const v = Number(e.target.value); setS({ ...s, gridSpacing: Number.isFinite(v) ? Math.max(0.001, Math.min(1e9, v)) : s.gridSpacing }); }} /></label>
-        <label>Grid Snap Spacing<input type="number" min={0.001} max={1000000000} step="any" value={s.snapSpacing} onChange={(e) => { const v = Number(e.target.value); setS({ ...s, snapSpacing: Number.isFinite(v) ? Math.max(0.001, Math.min(1e9, v)) : s.snapSpacing }); }} /></label>
-        <label>Global LTSCALE<input type="number" step="any" min={0.001} max={1000000} value={s.ltscale} onChange={(e) => { const v = Number(e.target.value); setS({ ...s, ltscale: Number.isFinite(v) ? Math.max(0.001, Math.min(1e6, v)) : s.ltscale }); }} /></label>
+        <label>Display Precision (decimals)<NumberInput min={0} max={6} value={s.precision} onChange={(e) => { const v = Number(e.target.value); setS({ ...s, precision: Number.isFinite(v) ? Math.max(0, Math.min(6, Math.round(v))) : 2 }); }} /></label>
+        <label>Grid Spacing<NumberInput min={0.001} max={1000000000} step="any" value={s.gridSpacing} onChange={(e) => { const v = Number(e.target.value); setS({ ...s, gridSpacing: Number.isFinite(v) ? Math.max(0.001, Math.min(1e9, v)) : s.gridSpacing }); }} /></label>
+        <label>Grid Snap Spacing<NumberInput min={0.001} max={1000000000} step="any" value={s.snapSpacing} onChange={(e) => { const v = Number(e.target.value); setS({ ...s, snapSpacing: Number.isFinite(v) ? Math.max(0.001, Math.min(1e9, v)) : s.snapSpacing }); }} /></label>
+        <label>Global LTSCALE<NumberInput step="any" min={0.001} max={1000000} value={s.ltscale} onChange={(e) => { const v = Number(e.target.value); setS({ ...s, ltscale: Number.isFinite(v) ? Math.max(0.001, Math.min(1e6, v)) : s.ltscale }); }} /></label>
         <label>
           Point Marker Style (PDMODE)
           <select value={s.pdmode} onChange={(e) => setS({ ...s, pdmode: Math.max(0, Math.min(100, Math.round(Number(e.target.value) || 0))) })}>
@@ -1476,8 +1474,8 @@ const UnitsModal: React.FC<{
         </label>
 
         <div className="span-2 prop-section-title" style={{ marginTop: 8 }}>Dimension Style ({ds.name})</div>
-        <label>Dim Text Height<input type="number" min={0.001} max={1000000000} step="any" value={ds.textHeight} onChange={(e) => { const v = Number(e.target.value); setDs({ ...ds, textHeight: Number.isFinite(v) ? Math.max(0.001, Math.min(1e9, v)) : ds.textHeight }); }} /></label>
-        <label>Arrow / Tick Size<input type="number" min={0.001} max={1000000000} step="any" value={ds.arrowSize} onChange={(e) => { const v = Number(e.target.value); setDs({ ...ds, arrowSize: Number.isFinite(v) ? Math.max(0.001, Math.min(1e9, v)) : ds.arrowSize }); }} /></label>
+        <label>Dim Text Height<NumberInput min={0.001} max={1000000000} step="any" value={ds.textHeight} onChange={(e) => { const v = Number(e.target.value); setDs({ ...ds, textHeight: Number.isFinite(v) ? Math.max(0.001, Math.min(1e9, v)) : ds.textHeight }); }} /></label>
+        <label>Arrow / Tick Size<NumberInput min={0.001} max={1000000000} step="any" value={ds.arrowSize} onChange={(e) => { const v = Number(e.target.value); setDs({ ...ds, arrowSize: Number.isFinite(v) ? Math.max(0.001, Math.min(1e9, v)) : ds.arrowSize }); }} /></label>
         <label>
           Dimension Tick Style
           <select value={ds.tickStyle} onChange={(e) => setDs({ ...ds, tickStyle: e.target.value as DimStyle['tickStyle'] })}>
@@ -1486,9 +1484,9 @@ const UnitsModal: React.FC<{
             <option value="dot">Dot</option>
           </select>
         </label>
-        <label>Dim Precision<input type="number" min={0} max={8} value={ds.precision} onChange={(e) => { const v = Number(e.target.value); setDs({ ...ds, precision: Number.isFinite(v) ? Math.max(0, Math.min(8, Math.round(v))) : 2 }); }} /></label>
+        <label>Dim Precision<NumberInput min={0} max={8} value={ds.precision} onChange={(e) => { const v = Number(e.target.value); setDs({ ...ds, precision: Number.isFinite(v) ? Math.max(0, Math.min(8, Math.round(v))) : 2 }); }} /></label>
         <label>Dim Unit Suffix<input type="text" placeholder={s.units === 'in' ? 'e.g. in' : 'e.g. mm'} value={ds.unitSuffix} onChange={(e) => setDs({ ...ds, unitSuffix: e.target.value })} /></label>
-        <label>Overall Dim Scale<input type="number" step="any" min={0.001} max={1000000} value={ds.scale} onChange={(e) => { const v = Number(e.target.value); setDs({ ...ds, scale: Number.isFinite(v) ? Math.max(0.001, Math.min(1e6, v)) : ds.scale }); }} /></label>
+        <label>Overall Dim Scale<NumberInput step="any" min={0.001} max={1000000} value={ds.scale} onChange={(e) => { const v = Number(e.target.value); setDs({ ...ds, scale: Number.isFinite(v) ? Math.max(0.001, Math.min(1e6, v)) : ds.scale }); }} /></label>
       </div>
       <div className="modal-footer">
         <button type="button" className="btn-secondary" onClick={onClose}>Cancel</button>
@@ -1661,11 +1659,11 @@ const MTextModal: React.FC<{
           Text Content (supports CAD \L, \f|b1|i1;, \Snum/den; & bullets)
           <textarea ref={textareaRef} rows={4} value={text} onChange={(e) => setText(e.target.value)} />
         </label>
-        <label>Position X<input type="number" step="any" value={px} onChange={(e) => setPx(Number(e.target.value))} /></label>
-        <label>Position Y<input type="number" step="any" value={py} onChange={(e) => setPy(Number(e.target.value))} /></label>
-        <label>Text Height<input type="number" min={0.001} step="any" value={height} onChange={(e) => setHeight(Number(e.target.value))} /></label>
-        <label>Box Width<input type="number" min={0.001} step="any" value={width} onChange={(e) => setWidth(Number(e.target.value))} /></label>
-        <label className="span-2">Rotation (°)<input type="number" step="any" value={rot} onChange={(e) => setRot(Number(e.target.value))} /></label>
+        <label>Position X<NumberInput step="any" value={px} onChange={(e) => setPx(Number(e.target.value))} /></label>
+        <label>Position Y<NumberInput step="any" value={py} onChange={(e) => setPy(Number(e.target.value))} /></label>
+        <label>Text Height<NumberInput min={0.001} step="any" value={height} onChange={(e) => setHeight(Number(e.target.value))} /></label>
+        <label>Box Width<NumberInput min={0.001} step="any" value={width} onChange={(e) => setWidth(Number(e.target.value))} /></label>
+        <label className="span-2">Rotation (°)<NumberInput step="any" value={rot} onChange={(e) => setRot(Number(e.target.value))} /></label>
       </div>
       <div className="modal-footer">
         <button type="button" className="btn-secondary" onClick={onClose}>Cancel</button>
@@ -2229,14 +2227,14 @@ const TableModal: React.FC<{
       </div>
       <div className="modal-body grid-2">
         <label className="span-2">Title<input type="text" value={title} onChange={(e) => setTitle(e.target.value)} /></label>
-        <label>Rows<input type="number" min={1} max={20} value={rows} onChange={(e) => resizeCells(Number(e.target.value), cols)} /></label>
-        <label>Columns<input type="number" min={1} max={10} value={cols} onChange={(e) => resizeCells(rows, Number(e.target.value))} /></label>
-        <label>Insert X<input type="number" step="any" value={px} onChange={(e) => setPx(Number(e.target.value))} /></label>
-        <label>Insert Y<input type="number" step="any" value={py} onChange={(e) => setPy(Number(e.target.value))} /></label>
+        <label>Rows<NumberInput min={1} max={20} value={rows} onChange={(e) => resizeCells(Number(e.target.value), cols)} /></label>
+        <label>Columns<NumberInput min={1} max={10} value={cols} onChange={(e) => resizeCells(rows, Number(e.target.value))} /></label>
+        <label>Insert X<NumberInput step="any" value={px} onChange={(e) => setPx(Number(e.target.value))} /></label>
+        <label>Insert Y<NumberInput step="any" value={py} onChange={(e) => setPy(Number(e.target.value))} /></label>
         <label className="span-2">
           Text Height (cells support formulas like <code>=SUM(C2:C4)</code>)
           <div style={{ display: 'flex', gap: 6 }}>
-            <input type="number" min={0.001} step="any" style={{ width: 90 }} value={th} onChange={(e) => setTh(Number(e.target.value))} />
+            <NumberInput min={0.001} step="any" style={{ width: 90 }} value={th} onChange={(e) => setTh(Number(e.target.value))} />
             <label className="mini-btn" style={{ display: 'inline-flex', alignItems: 'center', justifyContent: 'center', cursor: 'pointer' }}>
               Import CSV (DATALINK)
               <input
@@ -2392,8 +2390,8 @@ const BlockEditorModal: React.FC<{
               </p>
             )}
             <label className="span-2">Description<input type="text" value={desc} onChange={(e) => setDesc(e.target.value)} /></label>
-            <label>Base Point X<input type="number" value={bx} onChange={(e) => setBx(Number(e.target.value))} /></label>
-            <label>Base Point Y<input type="number" value={by} onChange={(e) => setBy(Number(e.target.value))} /></label>
+            <label>Base Point X<NumberInput value={bx} onChange={(e) => setBx(Number(e.target.value))} /></label>
+            <label>Base Point Y<NumberInput value={by} onChange={(e) => setBy(Number(e.target.value))} /></label>
             <p className="span-2 prop-hint">
               Entities inside block: <strong>{blk?.entities.length ?? 0}</strong> · Active inserts in drawing: <strong>{insertCount}</strong>. Updating base point or name updates all inserts live.
             </p>
@@ -2616,7 +2614,7 @@ const CalculatorModal: React.FC<{ onClose: () => void }> = ({ onClose }) => {
         </div>
 
         <div className="span-2 prop-section-title" style={{ marginTop: 8 }}>Engineering Unit Converter</div>
-        <label>Value<input type="number" value={uVal} onChange={(e) => setUVal(Number(e.target.value))} /></label>
+        <label>Value<NumberInput value={uVal} onChange={(e) => setUVal(Number(e.target.value))} /></label>
         <label>
           From
           <select value={fromU} onChange={(e) => setFromU(e.target.value as CadUnit)}>

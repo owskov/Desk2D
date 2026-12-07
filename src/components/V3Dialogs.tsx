@@ -1,4 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { NumberInput } from './NumberInput';
 import { DEG2RAD, Point2D } from '@geom/index';
 import {
   compareResultToCsv,
@@ -1109,9 +1110,9 @@ const ToleranceModal: React.FC<V3DialogsProps> = ({ doc, onClose, onCommitDoc, o
             <option value="S">Ⓢ RFS</option>
           </select>
         </label>
-        <label>Height<input type="number" min={0.001} step="any" value={h} onChange={(e) => setH(Number(e.target.value) || defaultTolH)} /></label>
-        <label>Insert X<input type="number" step="any" value={px} onChange={(e) => setPx(Number(e.target.value) || 0)} /></label>
-        <label>Insert Y<input type="number" step="any" value={py} onChange={(e) => setPy(Number(e.target.value) || 0)} /></label>
+        <label>Height<NumberInput min={0.001} step="any" value={h} onChange={(e) => setH(Number(e.target.value) || defaultTolH)} /></label>
+        <label>Insert X<NumberInput step="any" value={px} onChange={(e) => setPx(Number(e.target.value) || 0)} /></label>
+        <label>Insert Y<NumberInput step="any" value={py} onChange={(e) => setPy(Number(e.target.value) || 0)} /></label>
         <label className="check-inline span-2">
           <input type="checkbox" checked={dia} onChange={(e) => setDia(e.target.checked)} />
           Include Diameter Symbol (Ø)
@@ -1210,8 +1211,8 @@ const StylesModal: React.FC<V3DialogsProps> = ({ initialTab, doc, onClose, onCom
                 <option value="sans">Sans</option><option value="mono">Technical Mono</option><option value="serif">Serif</option>
               </select>
             </label>
-            <label>Width Factor<input type="number" step={0.05} value={tsWf} onChange={(e) => setTsWf(Number(e.target.value) || 1)} /></label>
-            <label>Oblique (°)<input type="number" value={tsObl} onChange={(e) => setTsObl(Number(e.target.value) || 0)} /></label>
+            <label>Width Factor<NumberInput step={0.05} value={tsWf} onChange={(e) => setTsWf(Number(e.target.value) || 1)} /></label>
+            <label>Oblique (°)<NumberInput value={tsObl} onChange={(e) => setTsObl(Number(e.target.value) || 0)} /></label>
             <button
               type="button"
               className="btn-primary span-2"
@@ -1251,9 +1252,9 @@ const StylesModal: React.FC<V3DialogsProps> = ({ initialTab, doc, onClose, onCom
                 <option value="dot">Dot</option>
               </select>
             </label>
-            <label>Text Height<input type="number" min={0.001} step="any" value={dsTextH} onChange={(e) => { const v = Number(e.target.value); setDsTextH(Number.isFinite(v) && v > 0 ? Math.max(0.001, Math.min(1e9, v)) : doc.dimStyle.textHeight); }} /></label>
-            <label>Arrow Size<input type="number" min={0} step="any" value={dsArrow} onChange={(e) => { const v = Number(e.target.value); setDsArrow(Number.isFinite(v) && v >= 0 ? Math.min(1e9, v) : doc.dimStyle.arrowSize); }} /></label>
-            <label>Precision<input type="number" min={0} max={8} value={dsPrec} onChange={(e) => { const v = Number(e.target.value); setDsPrec(Number.isFinite(v) ? Math.max(0, Math.min(8, Math.round(v))) : 0); }} /></label>
+            <label>Text Height<NumberInput min={0.001} step="any" value={dsTextH} onChange={(e) => { const v = Number(e.target.value); setDsTextH(Number.isFinite(v) && v > 0 ? Math.max(0.001, Math.min(1e9, v)) : doc.dimStyle.textHeight); }} /></label>
+            <label>Arrow Size<NumberInput min={0} step="any" value={dsArrow} onChange={(e) => { const v = Number(e.target.value); setDsArrow(Number.isFinite(v) && v >= 0 ? Math.min(1e9, v) : doc.dimStyle.arrowSize); }} /></label>
+            <label>Precision<NumberInput min={0} max={8} value={dsPrec} onChange={(e) => { const v = Number(e.target.value); setDsPrec(Number.isFinite(v) ? Math.max(0, Math.min(8, Math.round(v))) : 0); }} /></label>
             <label>Tolerance Mode
               <select value={dsTolMode} onChange={(e) => setDsTolMode(e.target.value as NonNullable<DimStyle['toleranceMode']>)}>
                 <option value="none">None</option>
@@ -1264,8 +1265,8 @@ const StylesModal: React.FC<V3DialogsProps> = ({ initialTab, doc, onClose, onCom
             </label>
             {dsTolMode !== 'none' && (
               <>
-                <label>Upper Tol<input type="number" step={0.01} value={dsTolUp} onChange={(e) => setDsTolUp(Number(e.target.value) || 0)} /></label>
-                <label>Lower Tol<input type="number" step={0.01} value={dsTolLo} onChange={(e) => setDsTolLo(Number(e.target.value) || 0)} /></label>
+                <label>Upper Tol<NumberInput step={0.01} value={dsTolUp} onChange={(e) => setDsTolUp(Number(e.target.value) || 0)} /></label>
+                <label>Lower Tol<NumberInput step={0.01} value={dsTolLo} onChange={(e) => setDsTolLo(Number(e.target.value) || 0)} /></label>
               </>
             )}
             <label className="check-inline span-2">
@@ -1362,8 +1363,8 @@ const StylesModal: React.FC<V3DialogsProps> = ({ initialTab, doc, onClose, onCom
               <>
                 <label>Named Style<input type="text" value={stbName} onChange={(e) => setStbName(e.target.value)} /></label>
                 <label>Plot Output Color<input type="color" value={stbOut} onChange={(e) => setStbOut(e.target.value)} /></label>
-                <label>Plot Pen Weight (mm)<input type="number" step={0.05} value={stbLw} onChange={(e) => setStbLw(Number(e.target.value) || 0.25)} /></label>
-                <label>Screening (%)<input type="number" min={0} max={100} step={5} value={stbScreen} onChange={(e) => setStbScreen(Math.max(0, Math.min(100, Number(e.target.value))))} /></label>
+                <label>Plot Pen Weight (mm)<NumberInput step={0.05} value={stbLw} onChange={(e) => setStbLw(Number(e.target.value) || 0.25)} /></label>
+                <label>Screening (%)<NumberInput min={0} max={100} step={5} value={stbScreen} onChange={(e) => setStbScreen(Math.max(0, Math.min(100, Number(e.target.value))))} /></label>
                 <label className="check-inline span-2">
                   <input type="checkbox" checked={stbGrayscale} onChange={(e) => setStbGrayscale(e.target.checked)} />
                   Convert to Grayscale
@@ -1398,8 +1399,8 @@ const StylesModal: React.FC<V3DialogsProps> = ({ initialTab, doc, onClose, onCom
               <>
                 <label>Source Color<input type="color" value={ctbSrc} onChange={(e) => setCtbSrc(e.target.value)} /></label>
                 <label>Plot Output Color<input type="color" value={ctbOut} onChange={(e) => setCtbOut(e.target.value)} /></label>
-                <label>Plot Pen Weight (mm)<input type="number" step={0.05} value={ctbLw} onChange={(e) => setCtbLw(Number(e.target.value) || 0.25)} /></label>
-                <label>Screening (%)<input type="number" min={0} max={100} step={5} value={ctbScreen} onChange={(e) => setCtbScreen(Math.max(0, Math.min(100, Number(e.target.value))))} /></label>
+                <label>Plot Pen Weight (mm)<NumberInput step={0.05} value={ctbLw} onChange={(e) => setCtbLw(Number(e.target.value) || 0.25)} /></label>
+                <label>Screening (%)<NumberInput min={0} max={100} step={5} value={ctbScreen} onChange={(e) => setCtbScreen(Math.max(0, Math.min(100, Number(e.target.value))))} /></label>
                 <button
                   type="button"
                   className="btn-primary span-2"
@@ -2307,9 +2308,9 @@ const FieldModal: React.FC<V3DialogsProps> = ({ doc, onClose, onCommitDoc, onLog
           ))}
         </div>
         <label className="span-2">Field Expression<input type="text" value={tpl} onChange={(e) => setTpl(e.target.value)} /></label>
-        <label>Insert X<input type="number" step="any" value={px} onChange={(e) => setPx(Number(e.target.value) || 0)} /></label>
-        <label>Insert Y<input type="number" step="any" value={py} onChange={(e) => setPy(Number(e.target.value) || 0)} /></label>
-        <label>Text Height<input type="number" min={0.001} step="any" value={h} onChange={(e) => setH(Number(e.target.value) || doc.settings.textHeight || 0.125)} /></label>
+        <label>Insert X<NumberInput step="any" value={px} onChange={(e) => setPx(Number(e.target.value) || 0)} /></label>
+        <label>Insert Y<NumberInput step="any" value={py} onChange={(e) => setPy(Number(e.target.value) || 0)} /></label>
+        <label>Text Height<NumberInput min={0.001} step="any" value={h} onChange={(e) => setH(Number(e.target.value) || doc.settings.textHeight || 0.125)} /></label>
         <div className="prop-kv" style={{ alignSelf: 'end', padding: '6px 8px', background: 'var(--bg-chrome)', border: '1px solid var(--border)', borderRadius: 4 }}>
           <span>Live Value</span>
           <strong style={{ color: 'var(--green)' }}>{preview}</strong>
