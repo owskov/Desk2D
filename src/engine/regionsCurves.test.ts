@@ -1,0 +1,397 @@
+import { beforeEach, describe, expect, it } from 'vitest';
+import { Point2D } from '@geom/index';
+import {
+  BlockDefinition,
+  CadDocument,
+  CadEntity,
+  clipEntitiesToPolygon,
+  createBlankDocument,
+  DEFAULT_SUPERHATCH_OPTIONS,
+  InsertEntity,
+  resetFillAreaHoverCache,
+  resolveInsertEntities,
+} from '@core/index';
+import {
+  computeCommandPreview,
+  handleCommandInput,
+  handleCommandPoint,
+  handleCommandStroke,
+  isObjectPickStep,
+  startCommand,
+} from './commandRunner';
+import { createSuperHatchFillState, createSuperHatchItemPickState } from './v3Commands';
+
+const base = { layer: '0', color: 'BYLAYER', linetype: 'BYLAYER' as const, lineweight: -1, ltscale: 1 };
+
+function rect(id: string, x: number, y: number, w: number, h: number): CadEntity {
+  return {
+    ...base,
+    id,
+    type: 'polyline',
+    closed: true,
+    vertices: [
+      { x, y },
+      { x: x + w, y },
+      { x: x + w, y: y + h },
+      { x, y: y + h },
+    ],
+  } as CadEntity;
+}
+
+function circle(id: string, x: number, y: number, r: number): CadEntity {
+  return { ...base, id, type: 'circle', center: { x, y }, radius: r } as CadEntity;
+}
+
+function apply(doc: CadDocument, res: { docPatch?: (d: CadDocument) => CadDocument }): CadDocument {
+  return res.docPatch ? res.docPatch(doc) : doc;
+}
+
+function tileBlock(name: string, w: number, h: number): BlockDefinition {
+  return { name, basePoint: { x: 0, y: 0 }, entities: [rect(`${name}_r`, 0, 0, w, h)] };
+}
+
+function gardenDoc(): CadDocument {
+  const doc = createBlankDocument('have', 'cm');
+  return {
+    ...doc,
+    currentLayer: '0',
+    blocks: { FLISE: tileBlock('FLISE', 50, 50) },
+    entities: [rect('terrace', 0, 0, 400, 300), circle('tree', 200, 150, 40)],
+  };
+}
+
+beforeEach(() => resetFillAreaHoverCache());
+
+describe('REGION & 2D booleans — verb-first, keep originals, clear messages', () => {
+  it('REGION without a selection asks for shapes, then converts them on Enter', () => {
+    let doc = gardenDoc();
+    const start = startCommand('REGION', doc, new Set());
+    expect(start.nextState?.mode).toBe('SELECT');
+    expect(start.nextState?.prompt).toMatch(/Click closed shapes/);
+    expect(start.nextState?.options.some((o) => o.keyword === 'KEEP')).toBe(true);
+    let st = handleCommandPoint(start.nextState!, { x: 400, y: 100 }, doc, 3).nextState!;
+    expect(st.entityIds).toEqual(['terrace']);
+    const done = handleCommandInput(st, '', doc, null, 3);
+    doc = apply(doc, done);
+    expect(done.logs?.[0]).toMatch(/region is a filled, closed 2D area/);
+    expect(doc.entities.some((e) => e.id === 'terrace')).toBe(false);
+    expect(doc.entities.filter((e) => e.type === 'region')).toHaveLength(1);
+    st = start.nextState!;
+  });
+
+  it('UNION/INTERSECT with "Keep originals" keep the picked shapes and add the result', () => {
+    let doc: CadDocument = { ...gardenDoc(), entities: [rect('a', 0, 0, 100, 100), rect('b', 50, 0, 100, 100)] };
+    let st = startCommand('UNION', doc, new Set()).nextState!;
+    const keep = handleCommandInput(st, 'KEEP', doc, null, 3);
+    doc = apply(doc, keep);
+    expect(doc.settings.keepBooleanSources).toBe(true);
+    expect(keep.nextState?.options.find((o) => o.keyword === 'KEEP')?.label).toBe('Keep originals: On');
+    st = keep.nextState!;
+    st = handleCommandPoint(st, { x: 0, y: 50 }, doc, 3).nextState!;
+    st = handleCommandPoint(st, { x: 150, y: 50 }, doc, 3).nextState!;
+    const res = handleCommandInput(st, '', doc, null, 3);
+    doc = apply(doc, res);
+    expect(res.logs?.[0]).toContain('15000.00');
+    expect(res.logs?.[0]).toMatch(/originals? shape\(s\) were kept/);
+    expect(doc.entities.map((e) => e.id)).toEqual(expect.arrayContaining(['a', 'b']));
+    expect(doc.entities.filter((e) => e.type === 'region')).toHaveLength(1);
+
+    // Noun-first INTERSECT honours the same setting.
+    const inter = startCommand('INTERSECT', doc, new Set(['a', 'b']));
+    const after = apply(doc, inter);
+    expect(after.entities.filter((e) => e.id === 'a' || e.id === 'b')).toHaveLength(2);
+  });
+
+  it('without "Keep originals" the log says the originals were replaced', () => {
+    const doc: CadDocument = { ...gardenDoc(), entities: [rect('a', 0, 0, 100, 100), rect('b', 50, 0, 100, 100)] };
+    const res = startCommand('UNION', doc, new Set(['a', 'b']));
+    expect(res.logs?.[0]).toMatch(/replaced \(Ctrl\+Z undoes; turn on "Keep originals"/);
+    expect(apply(doc, res).entities.some((e) => e.id === 'a')).toBe(false);
+  });
+
+  it('SUBTRACT verb-first: step 1 picks the base, step 2 the holes', () => {
+    let doc = gardenDoc();
+    let st = startCommand('SUBTRACT', doc, new Set()).nextState!;
+    expect(st.mode).toBe('PICK_BASE');
+    expect(isObjectPickStep(st)).toBe(true);
+    expect(st.prompt).toMatch(/step 1 of 2: Click the shape to cut FROM/);
+    st = handleCommandPoint(st, { x: 0, y: 150 }, doc, 3).nextState!;
+    expect(st.mode).toBe('SELECT');
+    expect(st.entityIds).toEqual(['terrace']);
+    expect(st.prompt).toMatch(/step 2 of 2/);
+    st = handleCommandPoint(st, { x: 240, y: 150 }, doc, 3).nextState!;
+    expect(st.entityIds).toEqual(['terrace', 'tree']);
+    const res = handleCommandInput(st, '', doc, null, 3);
+    doc = apply(doc, res);
+    const reg = doc.entities.find((e) => e.type === 'region');
+    expect(reg && reg.type === 'region' ? reg.loops.length : 0).toBe(2);
+  });
+
+  it('SUBTRACT in the wrong order explains the order and changes nothing', () => {
+    const doc = gardenDoc();
+    const res = startCommand('SUBTRACT', doc, new Set(['tree', 'terrace']));
+    expect(res.docPatch).toBeUndefined();
+    expect(res.logs?.[0]).toMatch(/Nothing would be left/);
+    expect(res.logs?.[0]).toMatch(/Wrong order\? Pick the big shape first, then the hole/);
+  });
+
+  it('SUBTRACT with a cutter outside the base does not delete anything', () => {
+    const doc: CadDocument = { ...gardenDoc(), entities: [rect('a', 0, 0, 100, 100), circle('far', 500, 500, 10)] };
+    const res = startCommand('SUBTRACT', doc, new Set(['a', 'far']));
+    expect(res.docPatch).toBeUndefined();
+    expect(res.logs?.[0]).toMatch(/do not overlap/);
+  });
+
+  it('UNION/INTERSECT messages never mention SUBTRACT', () => {
+    const doc = gardenDoc();
+    const one = startCommand('UNION', doc, new Set(['terrace']));
+    expect(one.nextState?.mode).toBe('SELECT');
+    expect(one.nextState?.entityIds).toEqual(['terrace']);
+    const enter = handleCommandInput(one.nextState!, '', doc, null, 3);
+    expect(enter.logs?.join(' ')).not.toMatch(/SUBTRACT/);
+    expect(enter.logs?.join(' ')).toMatch(/UNION: Needs at least 2 closed shapes/);
+    const apart: CadDocument = { ...doc, entities: [circle('c1', 0, 0, 10), circle('c2', 100, 0, 10)] };
+    const inter = startCommand('INTERSECT', apart, new Set(['c1', 'c2']));
+    expect(inter.logs?.[0]).toMatch(/do not overlap, so they have nothing in common/);
+    expect(inter.logs?.[0]).not.toMatch(/SUBTRACT/);
+  });
+});
+
+describe('SUPERHATCH — holes, custom items, material list', () => {
+  const opts = { ...DEFAULT_SUPERHATCH_OPTIONS, items: ['FLISE'], spacingX: 0, spacingY: 0 };
+
+  it('opens the SuperHatch dialog (never a dead end)', () => {
+    const res = startCommand('SUPERHATCH', gardenDoc(), new Set());
+    expect(res.openDialog).toBe('superhatch');
+  });
+
+  it('fills a terrace with a hole: no tile geometry inside the tree circle', () => {
+    let doc = gardenDoc();
+    const st = createSuperHatchFillState(doc, opts);
+    // Live preview before the click.
+    const prev = computeCommandPreview(st, { x: 20, y: 20 }, doc);
+    expect(prev.entities.filter((e) => e.type === 'insert').length).toBeGreaterThan(40);
+    const res = handleCommandPoint(st, { x: 20, y: 20 }, doc, 3);
+    expect(res.logs?.[0]).toMatch(/× FLISE \(\d+ whole \+ \d+ cut\) · area 11\.\d\d m²/);
+    expect(res.nextState?.mode).toBe('FILL'); // keeps filling more areas
+    doc = apply(doc, res);
+    const inserts = doc.entities.filter((e): e is InsertEntity => e.type === 'insert');
+    expect(inserts.length).toBeGreaterThan(40);
+    expect(new Set(inserts.map((i) => i.groupId)).size).toBe(1);
+    expect(inserts[0].layer).not.toBe('0');
+    for (const ins of inserts) {
+      let kids = resolveInsertEntities(ins, doc);
+      if (ins.clipPolygon) kids = clipEntitiesToPolygon(kids, ins.clipPolygon, doc);
+      for (const k of kids) {
+        const pts: Point2D[] = k.type === 'polyline' ? k.vertices : k.type === 'line' ? [k.p1, k.p2] : [];
+        for (let i = 0; i + 1 < pts.length; i++) {
+          const m = { x: (pts[i].x + pts[i + 1].x) / 2, y: (pts[i].y + pts[i + 1].y) / 2 };
+          expect(Math.hypot(m.x - 200, m.y - 150)).toBeGreaterThan(38.5);
+        }
+      }
+    }
+  });
+
+  it('custom item: picked geometry becomes a block and fills the area', () => {
+    let doc: CadDocument = {
+      ...gardenDoc(),
+      entities: [rect('bed', 0, 0, 300, 200), circle('plant', 1000, 1000, 15), circle('plantCore', 1000, 1000, 3)],
+    };
+    let pick = createSuperHatchItemPickState();
+    pick = handleCommandPoint(pick, { x: 1015, y: 1000 }, doc, 2).nextState!;
+    pick = handleCommandPoint(pick, { x: 1003, y: 1000 }, doc, 2).nextState!;
+    expect(pick.entityIds).toHaveLength(2);
+    const made = handleCommandInput(pick, '', doc, null, 2);
+    expect(made.openDialog).toBe('superhatch');
+    expect(made.dialogTab).toBe('item:SH_ITEM_1');
+    doc = apply(doc, made);
+    expect(doc.blocks.SH_ITEM_1.entities).toHaveLength(2);
+    expect(doc.entities.some((e) => e.id === 'plant')).toBe(true); // originals stay
+    const fill = createSuperHatchFillState(doc, {
+      ...DEFAULT_SUPERHATCH_OPTIONS,
+      items: ['SH_ITEM_1'],
+      spacingMode: 'center',
+      spacingX: 50,
+      spacingY: 50,
+      pattern: 'running',
+      edge: 'center',
+    });
+    const res = handleCommandPoint(fill, { x: 10, y: 10 }, doc, 2);
+    doc = apply(doc, res);
+    const plants = doc.entities.filter((e) => e.type === 'insert' && e.blockName === 'SH_ITEM_1');
+    expect(plants.length).toBeGreaterThan(15);
+    expect(plants.every((p) => p.type === 'insert' && !p.clipPolygon)).toBe(true);
+    expect(res.logs?.[0]).toMatch(/× SH_ITEM_1/);
+  });
+
+  it('library symbols are registered with the first fill', () => {
+    let doc = gardenDoc();
+    const lib = tileBlock('LIB_STONE', 20, 10);
+    const st = createSuperHatchFillState(doc, { ...opts, items: ['LIB_STONE'], pattern: 'running' }, { LIB_STONE: lib });
+    doc = apply(doc, handleCommandPoint(st, { x: 20, y: 20 }, doc, 3));
+    expect(doc.blocks.LIB_STONE).toBeDefined();
+    expect(doc.entities.some((e) => e.type === 'insert' && e.blockName === 'LIB_STONE')).toBe(true);
+  });
+});
+
+describe('Curves — ghosts, freehand, spiral, blend', () => {
+  it('ELLIPSEARC shows a ghost in every step and the result matches the last ghost', () => {
+    const doc = gardenDoc();
+    let st = startCommand('ELLIPSEARC', doc, new Set()).nextState!;
+    st = handleCommandPoint(st, { x: 0, y: 0 }, doc, 1).nextState!;
+    const clicks: Point2D[] = [{ x: 100, y: 0 }, { x: 0, y: 40 }, { x: 100, y: 10 }];
+    for (const c of clicks) {
+      const prev = computeCommandPreview(st, c, doc);
+      expect(prev.entities.length + prev.rubberBands.length).toBeGreaterThan(0);
+      expect(prev.entities.some((e) => e.type === 'ellipse')).toBe(true);
+      st = handleCommandPoint(st, c, doc, 1).nextState!;
+    }
+    const endPt = { x: -10, y: 100 };
+    const ghost = computeCommandPreview(st, endPt, doc).entities.find((e) => e.type === 'ellipse' && e.endAngle !== undefined);
+    expect(ghost).toBeDefined();
+    const res = handleCommandPoint(st, endPt, doc, 1);
+    const made = apply(doc, res).entities.find((e) => e.type === 'ellipse');
+    expect(made && made.type === 'ellipse' && ghost && ghost.type === 'ellipse').toBeTruthy();
+    if (made?.type === 'ellipse' && ghost?.type === 'ellipse') {
+      expect(made.rx).toBeCloseTo(100, 6);
+      expect(made.ry).toBeCloseTo(40, 6);
+      expect(made.startAngle).toBeCloseTo(ghost.startAngle!, 9);
+      expect(made.endAngle).toBeCloseTo(ghost.endAngle!, 9);
+      // The arc starts on the ray through the clicked start point.
+      const t = made.startAngle!;
+      const p = { x: made.rx * Math.cos(t), y: made.ry * Math.sin(t) };
+      expect(Math.atan2(p.y, p.x)).toBeCloseTo(Math.atan2(10, 100), 6);
+    }
+  });
+
+  it('BLEND previews the curve between the first and second click', () => {
+    const doc: CadDocument = {
+      ...gardenDoc(),
+      currentLayer: '0',
+      entities: [
+        { ...base, layer: 'STI', id: 'l1', type: 'line', p1: { x: 0, y: 0 }, p2: { x: 100, y: 0 } } as CadEntity,
+        { ...base, layer: 'STI', id: 'l2', type: 'line', p1: { x: 200, y: 100 }, p2: { x: 300, y: 100 } } as CadEntity,
+      ],
+    };
+    let st = startCommand('BLEND', doc, new Set()).nextState!;
+    st = handleCommandPoint(st, { x: 99, y: 0 }, doc, 2).nextState!;
+    const free = computeCommandPreview(st, { x: 150, y: 300 }, doc);
+    expect(free.entities.some((e) => e.type === 'spline')).toBe(true);
+    const snapped = computeCommandPreview(st, { x: 201, y: 100 }, doc).entities.find((e) => e.type === 'spline');
+    expect(snapped && snapped.type === 'spline' ? snapped.points[snapped.points.length - 1] : null).toEqual({ x: 200, y: 100 });
+    const res = handleCommandPoint(st, { x: 201, y: 100 }, doc, 2);
+    const blend = apply(doc, res).entities.find((e) => e.type === 'spline');
+    expect(blend?.layer).toBe('STI');
+  });
+
+  it('BLEND explains a closed or non-curve pick immediately', () => {
+    const doc = gardenDoc();
+    const st = startCommand('BLEND', doc, new Set()).nextState!;
+    const res = handleCommandPoint(st, { x: 0, y: 150 }, doc, 2);
+    expect(res.nextState?.step).toBe(0);
+    expect(res.logs?.[0]).toMatch(/closed|not an open curve/);
+  });
+
+  it('SKETCH turns a mouse drag into a smoothed polyline and keeps drawing', () => {
+    const doc = gardenDoc();
+    const st = startCommand('SKETCH', doc, new Set()).nextState!;
+    expect(st.prompt).toMatch(/Hold the left mouse button and drag/);
+    const stroke: Point2D[] = [];
+    for (let i = 0; i <= 200; i++) stroke.push({ x: i, y: Math.sin(i / 20) * 30 });
+    const res = handleCommandStroke(st, stroke, doc, 0.5)!;
+    const pl = apply(doc, res).entities.find((e) => e.type === 'polyline' && !e.closed);
+    expect(pl && pl.type === 'polyline' ? pl.vertices.length : 0).toBeGreaterThan(5);
+    expect(pl && pl.type === 'polyline' ? pl.vertices.length : 999).toBeLessThan(80);
+    expect(res.nextState?.name).toBe('SKETCH');
+    expect(res.nextState?.step).toBe(1);
+  });
+
+  it('SPIRAL: turns and direction can be chosen', () => {
+    let doc = gardenDoc();
+    let st = startCommand('HELIX', doc, new Set()).nextState!;
+    expect(st.prompt).toMatch(/^SPIRAL/);
+    st = handleCommandInput(st, 'T', doc, null, 1).nextState!;
+    st = handleCommandInput(st, '5', doc, null, 1).nextState!;
+    st = handleCommandInput(st, 'D', doc, null, 1).nextState!;
+    expect(st.prompt).toMatch(/5 turns, clockwise/);
+    st = handleCommandPoint(st, { x: 0, y: 0 }, doc, 1).nextState!;
+    st = handleCommandInput(st, '10', doc, null, 1).nextState!;
+    const res = handleCommandInput(st, '60', doc, null, 1);
+    expect(res.logs?.[0]).toMatch(/5 turn\(s\) clockwise/);
+    doc = apply(doc, res);
+    const sp = doc.entities.find((e) => e.type === 'polyline' && !e.closed);
+    expect(sp && sp.type === 'polyline' ? sp.vertices.length : 0).toBeGreaterThan(5 * 32 - 1);
+    // Restore defaults for other tests.
+    let r = startCommand('HELIX', doc, new Set()).nextState!;
+    r = handleCommandInput(r, 'T', doc, null, 1).nextState!;
+    r = handleCommandInput(r, '3', doc, null, 1).nextState!;
+    handleCommandInput(r, 'CCW', doc, null, 1);
+  });
+});
+
+describe('GRADIENT — shared area detection, preview and associativity', () => {
+  it('shows the area before the click, keeps the hole and is associative', () => {
+    let doc = gardenDoc();
+    const st = startCommand('GRADIENT', doc, new Set()).nextState!;
+    expect(st.prompt).toMatch(/Linear/);
+    const prev = computeCommandPreview(st, { x: 20, y: 20 }, doc);
+    expect(prev.entities.some((e) => e.type === 'gradient')).toBe(true);
+    expect(prev.entities.filter((e) => e.type === 'polyline')).toHaveLength(2); // outer + hole outline
+    const res = handleCommandPoint(st, { x: 20, y: 20 }, doc, 3);
+    expect(res.nextState?.name).toBe('GRADIENT'); // like HATCH: keep filling
+    doc = apply(doc, res);
+    const g = doc.entities.find((e) => e.type === 'gradient');
+    expect(g?.type === 'gradient' && g.loops.length).toBe(2);
+    expect(g?.type === 'gradient' && g.associativeIds).toEqual(['terrace', 'tree']);
+    expect(g?.layer).not.toBe('0');
+    expect(handleCommandInput(st, 'S', doc, null, 3).openDialog).toBe('hatch');
+  });
+
+  it('HATCH pick step shows the same area outline', () => {
+    const doc = gardenDoc();
+    const st = startCommand('HATCH', doc, new Set()).nextState!;
+    const prev = computeCommandPreview(st, { x: 20, y: 20 }, doc);
+    expect(prev.entities.filter((e) => e.type === 'polyline')).toHaveLength(2);
+  });
+});
+
+describe('DXF round trip — regions, gradient, SuperHatch result', () => {
+  it('keeps regions (with holes), gradients and SuperHatch items', async () => {
+    const { writeDxf, parseDxf } = await import('@dxf/index');
+    let doc = gardenDoc();
+    // Region with a hole (SUBTRACT) on its own layer.
+    doc = apply(doc, startCommand('SUBTRACT', doc, new Set(['terrace', 'tree'])));
+    const region = doc.entities.find((e) => e.type === 'region')!;
+    // Gradient + SuperHatch in a separate bed.
+    doc = { ...doc, entities: [...doc.entities, rect('bed', 600, 0, 300, 200)] };
+    const g = startCommand('GRADIENT', doc, new Set()).nextState!;
+    const radial = handleCommandInput(g, 'RADIAL', doc, null, 3);
+    doc = apply(doc, radial);
+    doc = apply(doc, handleCommandPoint(radial.nextState!, { x: 650, y: 50 }, doc, 3));
+    const st = createSuperHatchFillState(doc, { ...DEFAULT_SUPERHATCH_OPTIONS, items: ['FLISE'], pattern: 'running', spacingX: 2, spacingY: 2 });
+    doc = apply(doc, handleCommandPoint(st, { x: 650, y: 50 }, doc, 3));
+    const whole = doc.entities.filter((e) => e.type === 'insert' && !e.clipPolygon).length;
+    expect(whole).toBeGreaterThan(10);
+
+    const text = writeDxf(doc);
+    expect(text).toContain('DESK2D');
+    const back = parseDxf(text, 'rt.dxf');
+    const regions = back.entities.filter((e) => e.type === 'region');
+    expect(regions).toHaveLength(1);
+    expect(regions[0].type === 'region' && regions[0].loops.length).toBe(2);
+    expect(regions[0].layer).toBe(region.layer);
+    // Region outlines are not duplicated as loose polylines.
+    expect(back.entities.filter((e) => e.type === 'polyline' && e.closed && e.vertices.length > 40)).toHaveLength(0);
+    const grads = back.entities.filter((e) => e.type === 'gradient');
+    expect(grads).toHaveLength(1);
+    if (grads[0].type === 'gradient') {
+      expect(grads[0].gradientStyle).toBe('radial');
+      expect(grads[0].color1.toLowerCase()).toBe('#0ea5e9');
+      expect(grads[0].color2.toLowerCase()).toBe('#1e3a8a');
+      expect(grads[0].angle).toBeCloseTo(45, 4);
+    }
+    // Whole items stay real block references (countable in any CAD); cut items are exported clipped.
+    expect(back.entities.filter((e) => e.type === 'insert' && e.blockName === 'FLISE').length).toBe(whole);
+    expect(back.blocks.FLISE).toBeDefined();
+  });
+});
