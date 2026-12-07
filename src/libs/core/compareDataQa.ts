@@ -302,7 +302,7 @@ export function runPreExportCheck(doc: CadDocument): PreflightCategory[] {
   const zIds = findZDriftEntityIds(doc);
   const leakPts = diagnoseHatchBoundaryLeaks(doc, 1e-3);
   const leakIds = entitiesTouchingPoints(doc, leakPts, 1e-3);
-  const dimRes = resolveDimensionCollisions(doc, undefined, (d) => isEntityLocked(d, doc));
+  const dimRes = resolveDimensionCollisions(doc, undefined, (d) => !isEntityLocked(d, doc));
   const dimIds: string[] = [];
   if (dimRes.adjustedCount > 0) {
     const before = new Map(doc.entities.map((e) => [e.id, e]));
@@ -455,7 +455,7 @@ export function applyPreflightFix(doc: CadDocument, fix: PreflightFix, plan?: Au
     }
     case 'spaceDims': {
       // Dimensions on locked layers stay where they are; only unlocked ones are moved around them.
-      const res = resolveDimensionCollisions(doc, undefined, (d) => isEntityLocked(d, doc));
+      const res = resolveDimensionCollisions(doc, undefined, (d) => !isEntityLocked(d, doc));
       return { doc: res.doc, changed: res.adjustedCount, log: `Moved ${res.adjustedCount} overlapping dimension text(s) apart.` };
     }
     case 'deleteStackedCopies': {

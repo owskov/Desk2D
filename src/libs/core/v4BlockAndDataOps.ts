@@ -16,7 +16,6 @@ import {
   XrefEntity,
 } from './types';
 import { computeDimensionGeometry, computeDimensionTextPos, createId, entityBBox, getEntityMetrics, makeBaseProps, resolveDimStyle, scaleEntity } from './entityOps';
-import { isEntityVisible } from './colors';
 
 // ============================================================================
 // FR-020: Intelligent Collision-Free Dimensioning (DIMAUTOSPACE)
@@ -25,12 +24,17 @@ import { isEntityVisible } from './colors';
 export function resolveDimensionCollisions(
   doc: CadDocument,
   minSpacing?: number,
-  /** Optional: dimensions that must not move (e.g. on locked layers). They are placed first, as obstacles. */
-  isFixed?: (d: DimensionEntity) => boolean,
+  /** Only these dimensions may move; the others stay put and act as obstacles (default: all move). */
+  movable?: (d: DimensionEntity) => boolean,
 ): { doc: CadDocument; adjustedCount: number; unresolvedCount: number } {
-  // Only dimensions that are shown: one on a layer that is off/frozen neither moves nor blocks another.
-  const allDims = doc.entities.filter((e): e is DimensionEntity => e.type === 'dimension' && isEntityVisible(e, doc));
-  const dims = isFixed ? [...allDims.filter((d) => isFixed(d)), ...allDims.filter((d) => !isFixed(d))] : allDims;
+  // Dimensions on hidden or frozen layers are neither moved nor obstacles (nothing visible overlaps them).
+  const shown = (layer: string) => {
+    const l = doc.layers.find((x) => x.name === layer);
+    return !l || (l.visible !== false && !l.frozen);
+  };
+  const all = doc.entities.filter((e): e is DimensionEntity => e.type === 'dimension' && e.visible !== false && shown(e.layer));
+  // Fixed dimensions are placed first so the movable ones make room around them.
+  const dims = movable ? [...all.filter((d) => !movable(d)), ...all.filter((d) => movable(d))] : all;
   if (dims.length < 2) return { doc, adjustedCount: 0, unresolvedCount: 0 };
 
   const placed: Array<{ id: string; x: number; y: number; w: number; h: number }> = [];
@@ -86,24 +90,22 @@ export function resolveDimensionCollisions(
 
     let moved = false;
     let resolved = false;
-    const fixed = isFixed?.(d) ?? false;
+    const fixed = movable ? !movable(d) : false;
     if (fixed || !collidesAt(box)) resolved = true;
+    // Always outward, away from the measured geometry (never into the part), and only to a position where the
+    // dimension still measures the same thing.
     for (let k = 1; !resolved && k <= 32; k++) {
-      // Outward first (as before), then the other side.
-      for (const sgn of [1, -1]) {
-        const cx = d.textPos.x + dir.x * step * k * sgn;
-        const cy = d.textPos.y + dir.y * step * k * sgn;
-        const g = computeDimensionGeometry({ ...d, textPos: pt(cx, cy) }, doc);
-        if (g.label !== g0.label || Math.abs(g.value - g0.value) > 1e-9 * Math.max(1, Math.abs(g0.value))) continue;
-        const b = drawnBox(cx, cy);
-        if (collidesAt(b)) continue;
-        tx = cx;
-        ty = cy;
-        box = b;
-        moved = true;
-        resolved = true;
-        break;
-      }
+      const cx = d.textPos.x + dir.x * step * k;
+      const cy = d.textPos.y + dir.y * step * k;
+      const g = computeDimensionGeometry({ ...d, textPos: pt(cx, cy) }, doc);
+      if (g.label !== g0.label || Math.abs(g.value - g0.value) > 1e-9 * Math.max(1, Math.abs(g0.value))) continue;
+      const b = drawnBox(cx, cy);
+      if (collidesAt(b)) continue;
+      tx = cx;
+      ty = cy;
+      box = b;
+      moved = true;
+      resolved = true;
     }
     if (!resolved) unresolvedCount++;
 
@@ -223,6 +225,8 @@ export function createLiveWorksheet(
   const columns = options?.columns ?? ['ID', 'Type', 'Layer', 'Label', 'Length', 'Area'];
   const matching = doc.entities.filter((e) => {
     if (e.type === 'table') return false;
+    // Engraving strokes from STROKEFONT (group "stroke_*") are text, not parts — also on Refresh.
+    if (e.groupId?.startsWith('stroke_')) return false;
     if (options?.filterTypes && options.filterTypes.length > 0 && !options.filterTypes.includes(e.type)) return false;
     if (options?.filterLayer && e.layer.toLowerCase() !== options.filterLayer.toLowerCase()) return false;
     return true;
