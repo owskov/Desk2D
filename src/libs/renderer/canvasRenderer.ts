@@ -1225,22 +1225,26 @@ function renderModelPaneOverlay(
           parentColor: '#facc15',
         });
       }
-      ctx.save();
-      ctx.font = BADGE_FONT_SANS;
-      const badgeHits = getCachedConstraintBadges(doc, camera, width, height, toScreen, (txt) =>
-        ctx.measureText(txt).width,
-      );
-      for (const bh of badgeHits) {
-        if (bh.constraint.id !== focusConstraintId) continue;
-        ctx.strokeStyle = overlay.selectedConstraintId === focusConstraintId ? '#facc15' : '#ffffff';
-        ctx.lineWidth = 2;
-        ctx.setLineDash([]);
-        ctx.beginPath();
-        ctx.roundRect?.(bh.x - 2, bh.y - 2, bh.w + 4, bh.h + 4, (bh.h + 4) / 2);
-        if (!ctx.roundRect) ctx.rect(bh.x - 2, bh.y - 2, bh.w + 4, bh.h + 4);
-        ctx.stroke();
+      // Ring around the rule's badge — or around the "+N" pill that holds it. Only while badges are drawn.
+      if (badgesShown) {
+        ctx.save();
+        ctx.font = BADGE_FONT_SANS;
+        const badgeHits = getCachedConstraintBadges(doc, camera, width, height, toScreen, (txt) =>
+          ctx.measureText(txt).width,
+        );
+        for (const bh of badgeHits) {
+          const holds = bh.constraint.id === focusConstraintId || Boolean(bh.overflowCount && bh.overflowConstraintIds?.includes(focusConstraintId));
+          if (!holds) continue;
+          ctx.strokeStyle = overlay.selectedConstraintId === focusConstraintId ? '#facc15' : '#ffffff';
+          ctx.lineWidth = 2;
+          ctx.setLineDash([]);
+          ctx.beginPath();
+          ctx.roundRect?.(bh.x - 2, bh.y - 2, bh.w + 4, bh.h + 4, (bh.h + 4) / 2);
+          if (!ctx.roundRect) ctx.rect(bh.x - 2, bh.y - 2, bh.w + 4, bh.h + 4);
+          ctx.stroke();
+        }
+        ctx.restore();
       }
-      ctx.restore();
     }
   }
 

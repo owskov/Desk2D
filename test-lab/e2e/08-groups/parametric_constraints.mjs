@@ -531,6 +531,12 @@ export default {
         assert(JSON.stringify(st.selectionIds) === JSON.stringify(selBefore), `"+N" changed the drawing selection: ${st.selectionIds}`);
         const rows = await page.locator('[data-testid="param-constraint-row"]').count();
         assert(rows === pill.overflowCount, `Filtered panel should list the ${pill.overflowCount} hidden rule(s), lists ${rows}`);
+        // Picking a hidden rule in that list rings the "+N" pill that holds it.
+        const pillClip = { x: vp.x + pill.x - 4, y: vp.y + pill.y - 4, width: pill.w + 8, height: pill.h + 8 };
+        const pillBefore = await page.screenshot({ clip: pillClip });
+        await page.locator('[data-testid="param-constraint-row"]').last().click();
+        await waitRaf(page);
+        assert(!pillBefore.equals(await page.screenshot({ clip: pillClip })), 'A hidden rule picked from the "+N" list does not mark its pill');
         await page.locator('.modal-docked .modal-header h3').first().click();
         await escapeAll();
         // Right-click on "+N" opens the same list — it never selects one of the hidden rules.
@@ -777,7 +783,14 @@ export default {
         assert(near(lenB(), 15, 1e-6), `B changed: ${lenB()}`);
 
         // Parameters "new variable" box: bLen = 70 is blocked by A's Fix → a fix is offered; Escape withdraws it
-        // (panel stays open), nothing changes.
+        // (panel stays open), nothing changes. A rule is marked on the canvas meanwhile: Escape in the panel field
+        // still belongs to the panel (the canvas must not swallow the second Escape).
+        const fixId = cons(await getActiveDoc(page)).find((c) => c.kind === 'fix' && c.entityIds.includes(ids[0]))?.id;
+        const fixBadge = (await page.evaluate(() => window.__DESK2D_TEST__.getConstraintBadges())).find((b) => b.constraintId === fixId && !b.overflowCount);
+        assert(fixBadge, 'No badge for the Fix on line A');
+        const vpBox = await page.locator('[data-testid="cad-viewport"]').boundingBox();
+        await page.mouse.click(vpBox.x + fixBadge.x + fixBadge.w / 2, vpBox.y + fixBadge.y + fixBadge.h / 2);
+        await waitRaf(page);
         await ribbon('PARAMETERS');
         await page.locator('[data-testid="param-new-name"]').fill('bLen');
         const newExpr = page.locator('[data-testid="param-new-expr"]');

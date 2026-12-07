@@ -4323,7 +4323,7 @@ export const App: React.FC = () => {
           return msg;
         }
         if (dimensionValueMustBePositive(existing.kind) && evalVal <= 0) {
-          const msg = paramMsg('mustBePositive', { what: kindLabel, v: evalVal }, uiLang);
+          const msg = paramMsg('mustBePositive', { what: kindLabel, v: Number(evalVal.toFixed(6)) }, uiLang);
           appendLogs([`CONSTRAINT: ${msg}`]);
           return msg;
         }
@@ -4435,7 +4435,7 @@ export const App: React.FC = () => {
           return fail(paramMsg('badFormula', { expr: expression.trim(), known: '' }, uiLang));
         }
         if (dimensionValueMustBePositive(kind) && evalVal <= 0) {
-          return fail(paramMsg('mustBePositive', { what: constraintKindName(kind, uiLang), v: evalVal }, uiLang));
+          return fail(paramMsg('mustBePositive', { what: `${constraintKindName(kind, uiLang)} (${expression.trim()})`, v: Number(evalVal.toFixed(6)) }, uiLang));
         }
       }
       const isDupIn = (list: readonly ParametricConstraint[] | undefined) =>

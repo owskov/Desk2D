@@ -1064,3 +1064,136 @@ describe('Council round 7 (Neon): per-sketch solve keeps associative dimensions 
     expect(Math.abs(dim.p2.x - dim.p1.x)).toBeCloseTo(150, 4);
   });
 });
+
+describe('Council round 8 (Sol): midpoint and polyline symmetry axes keep the plate reference end', () => {
+  const grow = async (doc: CadDocument, from: number, to: number) => {
+    const { resolveParameters } = await import('./expressions');
+    const { solveConstraintsSafe } = await import('./dofAnalyzer');
+    const { anchorsForConstraints } = await import('./minimalSolver');
+    const params = resolveParameters([{ name: 'width', expression: String(to), value: 0 }]).resolved;
+    const driven = doc.constraints!.filter((c) => c.expression === 'width');
+    expect(driven.length).toBeGreaterThan(0);
+    void from;
+    return solveConstraintsSafe(
+      { ...doc, parameters: params },
+      { minimalChange: anchorsForConstraints(driven), scopeEntityIds: new Set(driven.flatMap((c) => c.entityIds)) },
+    );
+  };
+
+  it('midpoint axis (top edge mirrored to a separate line): a new 150 dimension and a variable edit both grow to the right', async () => {
+    const { resolveParameters } = await import('./expressions');
+    let doc: CadDocument = {
+      ...createBlankDocument(),
+      parameters: resolveParameters([{ name: 'width', expression: '120', value: 0 }]).resolved,
+      entities: [
+        L('b', [0, 0], [120, 0]), L('r', [120, 0], [120, 60]), L('t', [120, 60], [0, 60]), L('l', [0, 60], [0, 0]),
+        L('m', [120, -60], [0, -60]),
+      ],
+    };
+    doc = run(doc, 'AUTOCONSTRAINT', ['b', 'r', 't', 'l']).doc;
+    // Top edge mirrored to a separate line about the inferred midpoint axis (y = 0): plate and mirror form one sketch.
+    const sym = tryApplyConstraintSafely(doc, { category: 'geometric', kind: 'symmetric', entityIds: ['t', 'm'] });
+    expect(sym.ok).toBe(true);
+    doc = sym.doc;
+    const direct = run(doc, 'DCDISTANCE', ['b'], '150').doc;
+    expect(len(line(direct, 'b'))).toBeCloseTo(150, 4);
+    expect(Math.min(line(direct, 'b').p1.x, line(direct, 'b').p2.x)).toBeCloseTo(0, 4);
+    doc = run(doc, 'DCDISTANCE', ['b'], 'width').doc;
+    const sol = await grow(doc, 120, 150);
+    expect(sol.rolledBack).toBe(false);
+    const b = line(sol.doc, 'b');
+    expect(len(b)).toBeCloseTo(150, 4);
+    expect(Math.min(b.p1.x, b.p2.x)).toBeCloseTo(0, 4);
+    expect(len(line(sol.doc, 'l'))).toBeCloseTo(60, 4);
+    const t = line(sol.doc, 't'), m = line(sol.doc, 'm');
+    expect(m.p1.x).toBeCloseTo(t.p1.x, 4);
+    expect(m.p1.y).toBeCloseTo(-t.p1.y, 4);
+  });
+
+  it('polyline plate as the axis of two mirrored lines: dimension on its first segment grows to the right', async () => {
+    const { resolveParameters } = await import('./expressions');
+    const plate = {
+      id: 'P', type: 'polyline', layer: '0', closed: true,
+      vertices: [{ x: 0, y: 0 }, { x: 120, y: 0 }, { x: 120, y: 60 }, { x: 0, y: 60 }],
+    } as unknown as CadEntity;
+    let doc: CadDocument = {
+      ...createBlankDocument(),
+      parameters: resolveParameters([{ name: 'width', expression: '120', value: 0 }]).resolved,
+      entities: [plate, L('s1', [10, 20], [130, 20]), L('s2', [10, -20], [130, -20])],
+    };
+    doc = run(doc, 'AUTOCONSTRAINT', ['P']).doc;
+    const sym = tryApplyConstraintSafely(doc, { category: 'geometric', kind: 'symmetric', entityIds: ['s1', 's2', 'P'] });
+    expect(sym.ok).toBe(true);
+    doc = sym.doc;
+    const dim = tryApplyConstraintSafely(doc, { category: 'dimensional', kind: 'distance', entityIds: ['P'], expression: 'width' });
+    expect(dim.ok).toBe(true);
+    doc = dim.doc;
+    const sol = await grow(doc, 120, 150);
+    expect(sol.rolledBack).toBe(false);
+    const v = (sol.doc.entities.find((e) => e.id === 'P') as unknown as { vertices: Array<{ x: number; y: number }> }).vertices;
+    expect(v[0].x).toBeCloseTo(0, 4);
+    expect(v[0].y).toBeCloseTo(0, 4);
+    expect(Math.hypot(v[1].x - v[0].x, v[1].y - v[0].y)).toBeCloseTo(150, 4);
+    const s1 = line(sol.doc, 's1'), s2 = line(sol.doc, 's2');
+    expect(s2.p1.y).toBeCloseTo(-s1.p1.y, 4);
+  });
+
+  it('DOF Check: a mirror of a fixed object about a fixed axis is fully defined (line and circle)', async () => {
+    const { analyzeParametricDof } = await import('./dofAnalyzer');
+    let doc: CadDocument = {
+      ...createBlankDocument(),
+      entities: [L('ax', [0, -50], [0, 50]), L('a', [-30, 0], [-10, 20]), L('b', [10, 0], [30, 20]), C('ca', [-40, 30], 5), C('cb', [40, 30], 5)],
+    };
+    for (const id of ['ax', 'a', 'ca']) doc = tryApplyConstraintSafely(doc, { category: 'geometric', kind: 'fix', entityIds: [id] }).doc;
+    doc = tryApplyConstraintSafely(doc, { category: 'geometric', kind: 'symmetric', entityIds: ['a', 'b', 'ax'] }).doc;
+    doc = tryApplyConstraintSafely(doc, { category: 'geometric', kind: 'symmetric', entityIds: ['ca', 'cb', 'ax'] }).doc;
+    expect(doc.constraints!.filter((c) => c.kind === 'symmetric').length).toBe(2);
+    const dof = analyzeParametricDof(doc);
+    expect(dof.underConstrainedIds).not.toContain('b');
+    expect(dof.underConstrainedIds).not.toContain('cb');
+    expect(dof.fullyConstrainedIds).toEqual(expect.arrayContaining(['b', 'cb']));
+    expect(dof.conflictingConstraintIds).toEqual([]);
+  });
+});
+
+describe('Council round 8 (Neon): several mirrored pairs on one axis stay on the minimal-change path', () => {
+  it('four mirrored line pairs about the plate edge: width 120 -> 150 grows the plate to the right only', async () => {
+    const { resolveParameters } = await import('./expressions');
+    const { solveConstraintsSafe } = await import('./dofAnalyzer');
+    const { anchorsForConstraints } = await import('./minimalSolver');
+    const pairs: CadEntity[] = [];
+    for (let i = 0; i < 4; i++) {
+      const y = 10 + i * 8;
+      pairs.push(L(`u${i}`, [10 + i * 5, y], [40 + i * 5, y]), L(`d${i}`, [10 + i * 5, -y], [40 + i * 5, -y]));
+    }
+    let doc: CadDocument = {
+      ...createBlankDocument(),
+      parameters: resolveParameters([{ name: 'width', expression: '120', value: 0 }]).resolved,
+      entities: [L('b', [0, 0], [120, 0]), L('r', [120, 0], [120, 60]), L('t', [120, 60], [0, 60]), L('l', [0, 60], [0, 0]), ...pairs],
+    };
+    doc = run(doc, 'AUTOCONSTRAINT', ['b', 'r', 't', 'l']).doc;
+    doc = run(doc, 'DCDISTANCE', ['b'], 'width').doc;
+    for (let i = 0; i < 4; i++) {
+      const r = tryApplyConstraintSafely(doc, { category: 'geometric', kind: 'symmetric', entityIds: [`u${i}`, `d${i}`, 'b'] });
+      expect(r.ok).toBe(true);
+      doc = r.doc;
+    }
+    doc = tryApplyConstraintSafely(doc, { category: 'dimensional', kind: 'distance', entityIds: ['u0'], expression: 'width' }).doc;
+    const params = resolveParameters([{ name: 'width', expression: '150', value: 0 }]).resolved;
+    const driven = doc.constraints!.filter((c) => c.expression === 'width');
+    const sol = solveConstraintsSafe(
+      { ...doc, parameters: params },
+      { minimalChange: anchorsForConstraints(driven), scopeEntityIds: new Set(driven.flatMap((c) => c.entityIds)) },
+    );
+    expect(sol.rolledBack).toBe(false);
+    const b = line(sol.doc, 'b');
+    expect(len(b)).toBeCloseTo(150, 4);
+    expect(Math.min(b.p1.x, b.p2.x)).toBeCloseTo(0, 4);
+    expect(Math.max(Math.abs(b.p1.y), Math.abs(b.p2.y))).toBeCloseTo(0, 4);
+    for (let i = 0; i < 4; i++) {
+      const u = line(sol.doc, `u${i}`), d = line(sol.doc, `d${i}`);
+      expect(d.p1.y).toBeCloseTo(-u.p1.y, 4);
+      expect(d.p2.x).toBeCloseTo(u.p2.x, 4);
+    }
+  });
+});

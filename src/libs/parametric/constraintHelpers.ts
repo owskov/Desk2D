@@ -486,7 +486,7 @@ export function tryApplyConstraintSafely(
       return {
         ok: false,
         doc,
-        warning: paramMsg('mustBePositive', { what: constraintKindName(spec.kind, spec.lang), v: constraintTargetValue }, spec.lang),
+        warning: paramMsg('mustBePositive', { what: constraintKindName(spec.kind, spec.lang), v: Number(constraintTargetValue.toFixed(6)) }, spec.lang),
       };
     }
   }

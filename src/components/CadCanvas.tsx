@@ -455,7 +455,10 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
       if (e.key === 'Escape' && (selectedConstraintHit || quickDimPending)) {
         // Escape typed in a panel field belongs to that field, not to the canvas badge.
         const ae0 = document.activeElement as HTMLElement | null;
-        if (ae0?.closest('.modal-docked') && ae0.dataset.d2dTyped === '1') return; // same rule as App: Escape after typing stays in the field
+        // Escape typed inside a docked panel (Parameters / Builder) belongs to the panel: it ends the field's edit or
+        // closes the panel; the marked rule stays marked until Escape is pressed on the canvas.
+        const inPanelField = ae0 instanceof HTMLInputElement || ae0 instanceof HTMLTextAreaElement || ae0 instanceof HTMLSelectElement;
+        if (ae0?.closest('.modal-docked') && inPanelField) return;
         e.preventDefault();
         e.stopImmediatePropagation();
         setSelectedConstraintHit(null);
@@ -1145,7 +1148,8 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
       const dy = localSp.y < h.y ? h.y - localSp.y : localSp.y > h.y + h.h ? localSp.y - (h.y + h.h) : 0;
       if (dx === 0 && dy === 0) return h;
       const d = Math.max(dx, dy);
-      if (d <= nearD) {
+      if (d < nearD || (near === null && d <= nearD)) {
+        // Ties keep the badge found first (drawn on top).
         nearD = d;
         near = h;
       }

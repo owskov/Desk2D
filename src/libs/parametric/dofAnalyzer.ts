@@ -196,6 +196,72 @@ function defaultPointIndex(e: CadEntity | undefined): number {
  * Note: partial `fix` constraints (with `pointIndices`) are intentionally excluded here so
  * rank analysis remains conservative (no false-positive redundancies).
  */
+/** Symmetric rules the equation model covers (same pairing as solver.ts `symmetry`). */
+export function symmetricAxisSupported(c: ParametricConstraint, entityMap: Map<string, CadEntity>): boolean {
+  const [ia, ib, iax] = c.entityIds;
+  const a = entityMap.get(ia), b = entityMap.get(ib);
+  if (!a || !b || a.type !== b.type || (a.type !== 'point' && a.type !== 'line' && a.type !== 'circle')) return false;
+  if (!iax) return true; // midpoint axis, inferred like the classic solver
+  const ax = entityMap.get(iax);
+  return Boolean(ax && (ax.type === 'line' || (ax.type === 'polyline' && ax.vertices.length >= 2)));
+}
+
+/**
+ * Symmetric: the mirror of the first object must coincide with the second (points; line ends p1/p2; circle centre +
+ * equal radius). The axis is the picked line / the first segment of a picked polyline, or — without an axis object —
+ * the line through the midpoint of both centroids, perpendicular to their larger separation (as solver.ts). The
+ * direction of that inferred axis is chosen from the stored geometry, so it stays fixed during one solve.
+ */
+function symmetricEquations(
+  c: ParametricConstraint,
+  layout: VarLayout,
+  vars: readonly number[],
+  entityMap: Map<string, CadEntity>,
+): number[] | null {
+  if (!symmetricAxisSupported(c, entityMap)) return null;
+  const [ia, ib, iax] = c.entityIds;
+  const a = entityMap.get(ia)!, b = entityMap.get(ib)!;
+  let px: number, py: number, dx: number, dy: number;
+  if (iax) {
+    const p = readPtFromVars(iax, 0, layout, vars, entityMap);
+    const q = readPtFromVars(iax, 1, layout, vars, entityMap);
+    if (!p || !q) return null;
+    px = p.x; py = p.y; dx = q.x - p.x; dy = q.y - p.y;
+  } else {
+    const centre = (id: string, e: CadEntity): { x: number; y: number } | null => {
+      if (e.type !== 'line') return readPtFromVars(id, undefined, layout, vars, entityMap);
+      const p = readPtFromVars(id, 0, layout, vars, entityMap), q = readPtFromVars(id, 1, layout, vars, entityMap);
+      return p && q ? { x: (p.x + q.x) / 2, y: (p.y + q.y) / 2 } : null;
+    };
+    const ca = centre(ia, a), cb = centre(ib, b);
+    if (!ca || !cb) return null;
+    const ga = a.type === 'line' ? { x: (a.p1.x + a.p2.x) / 2, y: (a.p1.y + a.p2.y) / 2 } : a.type === 'point' ? a.position : a.type === 'circle' ? a.center : ca;
+    const gb = b.type === 'line' ? { x: (b.p1.x + b.p2.x) / 2, y: (b.p1.y + b.p2.y) / 2 } : b.type === 'point' ? b.position : b.type === 'circle' ? b.center : cb;
+    const vertical = Math.abs(ga.x - gb.x) >= Math.abs(ga.y - gb.y);
+    px = (ca.x + cb.x) / 2; py = (ca.y + cb.y) / 2; dx = vertical ? 0 : 1; dy = vertical ? 1 : 0;
+  }
+  const l2 = dx * dx + dy * dy;
+  if (!(l2 > 1e-18)) return null;
+  const out: number[] = [];
+  const pair = (idx: number | undefined): boolean => {
+    const s = readPtFromVars(ia, idx, layout, vars, entityMap);
+    const t = readPtFromVars(ib, idx, layout, vars, entityMap);
+    if (!s || !t) return false;
+    const k = ((s.x - px) * dx + (s.y - py) * dy) / l2;
+    out.push(2 * (px + k * dx) - s.x - t.x, 2 * (py + k * dy) - s.y - t.y);
+    return true;
+  };
+  const radius = (id: string, e: CadEntity) => {
+    const slot = layout.entityOffsets.get(id);
+    return slot ? vars[slot.start + 2] : e.type === 'circle' ? e.radius : NaN;
+  };
+  if (a.type === 'point') return pair(undefined) ? out : null;
+  if (a.type === 'line') return pair(0) && pair(1) ? out : null;
+  if (!pair(undefined)) return null;
+  out.push(radius(ib, b) - radius(ia, a));
+  return out;
+}
+
 export function evalConstraintEquations(
   c: ParametricConstraint,
   target: number | undefined,
@@ -211,6 +277,7 @@ export function evalConstraintEquations(
   const i1 = c.pointIndices?.[1];
   const def0 = defaultPointIndex(e0);
   const def1 = defaultPointIndex(e1);
+  if (c.kind === 'symmetric') return symmetricEquations(c, layout, vars, entityMap);
   switch (c.kind) {
     case 'fix': {
       // Point-level Fix: each pinned point stays at its anchor (whole-entity fixes are removed from the variables).
@@ -1041,7 +1108,9 @@ export function analyzeParametricDof(
           (id) => entityMap.has(id) && !fixedEntityIds.has(id),
         );
         const denom = Math.max(1, freeParticipants.length);
-        const cost = constraintDofCost(c, denom === 1 ? ent : undefined);
+        // A modelled symmetric rule fixes the whole mirrored object (line ends, circle centre + radius …).
+        const mirrored = c.kind === 'symmetric' && symmetricAxisSupported(c, entityMap) ? entityMap.get(c.entityIds[1]) : undefined;
+        const cost = mirrored ? entityBaseDof(mirrored) : constraintDofCost(c, denom === 1 ? ent : undefined);
         removed += cost / denom;
       }
       roundedRemoved = Math.round(removed * 100) / 100;
@@ -2094,8 +2163,17 @@ function splitSolveByComponent(
   let iterations = 0;
   let maxError = 0;
   let allConverged = true;
+  // Sub-drawings carry no blocks and no paper-space objects: the solver never reads them, and the associative sync
+  // inside each sub-solve would otherwise walk every block / layout once per sketch. The merge syncs the real drawing.
+  const bareLayouts = doc.layouts.map((l) => (l.paperEntities?.length ? { ...l, paperEntities: [] } : l));
   for (const [root, group] of seedsByRoot) {
-    const sub: CadDocument = { ...doc, entities: entsByRoot.get(root) ?? [], constraints: consByRoot.get(root) ?? [] };
+    const sub: CadDocument = {
+      ...doc,
+      blocks: {},
+      layouts: bareLayouts,
+      entities: entsByRoot.get(root) ?? [],
+      constraints: consByRoot.get(root) ?? [],
+    };
     const part = solveConstraintsSafe(sub, { ...options, scopeEntityIds: new Set(group) });
     const failed = part.rolledBack || !Number.isFinite(part.maxError) || (part.totalCount > 0 && !part.converged && part.maxError > 0.5);
     if (failed) return { ...part, doc, rolledBack: true, warning: part.warning, dof: analyzeParametricDof(doc) };

@@ -1,7 +1,7 @@
 import type { CadDocument, CadEntity, ParametricConstraint } from '../core/types';
 import { isEntityLocked } from '../core/colors';
 import { evalParamExpr, resolveParameters } from './expressions';
-import { evalConstraintEquations, packFreeVariables, readPtFromVars, type VarLayout } from './dofAnalyzer';
+import { evalConstraintEquations, packFreeVariables, symmetricAxisSupported, type VarLayout } from './dofAnalyzer';
 import { isPointFix, solveConstraints } from './solver';
 
 /**
@@ -16,7 +16,8 @@ import { isPointFix, solveConstraints } from './solver';
  *
  * Only the sketches (connected constraint groups) that contain an anchor are solved; when no anchors are given the
  * whole drawing is. Returns `null` when such a group uses a constraint kind without smooth equations here
- * (symmetric, smooth, splines, bulged tangents) or is too large; callers then fall back to the classic solver.
+ * (smooth, splines, bulged tangents, symmetric other than points / lines / circles about a line, a polyline segment or
+ * the midpoint axis) or is too large; callers then fall back to the classic solver.
  *
  * Rotations keep lengths: before solving, every line length and circle/arc radius that the constraints do not
  * already determine is held at its current value (rank-tested, so it never over-constrains). If that is not
@@ -59,50 +60,7 @@ function wrapPi(a: number): number {
   return x;
 }
 
-/**
- * Symmetric about an explicit axis line (the rule's 3rd object), same pairing as solver.ts `symmetry`: the mirror of
- * the first object must coincide with the second (points; line ends p1/p2; circle centre + equal radius). Other cases
- * (no axis object, arcs, polylines …) return null, so the whole sketch keeps using the classic solver as before.
- * Kept local to the minimal-change solver: the DOF analysis keeps its own symmetric count.
- */
-function symmetricEquations(c: ParametricConstraint, layout: VarLayout, vars: readonly number[], entityMap: Map<string, CadEntity>): number[] | null {
-  const [ia, ib, iax] = c.entityIds;
-  const a = entityMap.get(ia), b = entityMap.get(ib), axis = iax ? entityMap.get(iax) : undefined;
-  if (!a || !b || !axis || axis.type !== 'line' || a.type !== b.type) return null;
-  const p = readPtFromVars(iax, 0, layout, vars, entityMap);
-  const q = readPtFromVars(iax, 1, layout, vars, entityMap);
-  if (!p || !q) return null;
-  const dx = q.x - p.x, dy = q.y - p.y, l2 = dx * dx + dy * dy;
-  if (!(l2 > 1e-18)) return null;
-  const out: number[] = [];
-  const pair = (idx: number | undefined) => {
-    const s = readPtFromVars(ia, idx, layout, vars, entityMap);
-    const t = readPtFromVars(ib, idx, layout, vars, entityMap);
-    if (!s || !t) return false;
-    const k = ((s.x - p.x) * dx + (s.y - p.y) * dy) / l2;
-    out.push(2 * (p.x + k * dx) - s.x - t.x, 2 * (p.y + k * dy) - s.y - t.y);
-    return true;
-  };
-  const radius = (id: string, e: CadEntity) => {
-    const slot = layout.entityOffsets.get(id);
-    return slot ? vars[slot.start + 2] : e.type === 'circle' ? e.radius : NaN;
-  };
-  switch (a.type) {
-    case 'point':
-      return pair(undefined) ? out : null;
-    case 'line':
-      return pair(0) && pair(1) ? out : null;
-    case 'circle':
-      if (!pair(undefined)) return null;
-      out.push(radius(ib, b) - radius(ia, a));
-      return out;
-    default:
-      return null;
-  }
-}
-
 function evalRow(row: Row, layout: VarLayout, vars: readonly number[], entityMap: Map<string, CadEntity>): number[] | null {
-  if (row.c.kind === 'symmetric') return symmetricEquations(row.c, layout, vars, entityMap);
   return evalConstraintEquations(row.c, row.target, layout, vars, entityMap);
 }
 
@@ -241,12 +199,8 @@ export function solveMinimalChange(
     if (!SUPPORTED_KINDS.has(c.kind)) return null;
     // Legacy indexed fixes (no anchor positions) are handled by the classic solver only.
     if (c.kind === 'fix' && (c.pointIndices?.length ?? 0) > 0 && !isPointFix(c)) return null;
-    // Symmetric is only modelled with an explicit axis line between two objects of one supported kind.
-    if (c.kind === 'symmetric') {
-      const [ia, ib, iax] = c.entityIds;
-      const a = entityMap.get(ia), b = entityMap.get(ib), ax = iax ? entityMap.get(iax) : undefined;
-      if (!a || !b || !ax || ax.type !== 'line' || a.type !== b.type || (a.type !== 'point' && a.type !== 'line' && a.type !== 'circle')) return null;
-    }
+    // Symmetric is modelled for points / lines / circles about a line, a polyline's first segment or the midpoint axis.
+    if (c.kind === 'symmetric' && !symmetricAxisSupported(c, entityMap)) return null;
   }
 
   const participating = new Set<string>();
@@ -296,12 +250,18 @@ export function solveMinimalChange(
   // reference end of a dimension whose variable also drives the width), a huge weight makes the system too stiff
   // to converge, so the solve is retried with softer anchor weights before giving up.
   const invW = new Float64Array(n);
+  // Each column keeps its STRONGEST weight (never multiplied up by repeated anchors / several rules on one axis, which
+  // would make the system too stiff for the damped steps).
+  const colWeight = new Float64Array(n);
   const setWeights = (anchorWeight: number) => {
-    for (let j = 0; j < n; j++) invW[j] = layout.kinds[j] === 'angle' ? 1 / (L * L) : 1;
-    const anchorEntity = (id: string) => {
+    colWeight.fill(1);
+    const weigh = (col: number, w: number) => {
+      if (w > colWeight[col]) colWeight[col] = w;
+    };
+    const anchorEntity = (id: string, w: number) => {
       const slot = layout.entityOffsets.get(id);
       if (!slot) return;
-      for (let k = 0; k < slot.count; k++) invW[slot.start + k] /= anchorWeight;
+      for (let k = 0; k < slot.count; k++) weigh(slot.start + k, w);
     };
     const anchorPoint = (id: string, index: number) => {
       const slot = layout.entityOffsets.get(id);
@@ -312,17 +272,15 @@ export function solveMinimalChange(
       if (e.type === 'line') cols = index === 1 ? [o + 2, o + 3] : [o, o + 1];
       else if (e.type === 'polyline') cols = index >= 0 && 2 * index + 1 < slot.count ? [o + 2 * index, o + 2 * index + 1] : [];
       else if (e.type === 'circle' || e.type === 'arc' || e.type === 'point') cols = [o, o + 1];
-      for (const col of cols) invW[col] /= anchorWeight;
+      for (const col of cols) weigh(col, anchorWeight);
     };
-    if (anchors?.entityIds) for (const id of anchors.entityIds) anchorEntity(id);
+    if (anchors?.entityIds) for (const id of anchors.entityIds) anchorEntity(id, anchorWeight);
     if (anchors?.points) for (const p of anchors.points) anchorPoint(p.entityId, p.index);
     // A symmetry axis is a reference (the classic solver never moves it): prefer moving the mirrored objects. A mild
-    // weight only, so an axis that a dimension drives (e.g. the plate edge) can still follow that dimension.
-    for (const r of rows) {
-      if (r.c.kind !== 'symmetric' || !r.c.entityIds[2]) continue;
-      const slot = layout.entityOffsets.get(r.c.entityIds[2]);
-      if (slot) for (let k = 0; k < slot.count; k++) invW[slot.start + k] /= SYMMETRY_AXIS_WEIGHT;
-    }
+    // weight only (softened with the anchors on retries), so an axis that a dimension drives can still follow it.
+    const axisWeight = Math.min(SYMMETRY_AXIS_WEIGHT, anchorWeight);
+    for (const r of rows) if (r.c.kind === 'symmetric' && r.c.entityIds[2]) anchorEntity(r.c.entityIds[2], axisWeight);
+    for (let j = 0; j < n; j++) invW[j] = (layout.kinds[j] === 'angle' ? 1 / (L * L) : 1) / colWeight[j];
   };
   setWeights(ANCHOR_WEIGHT);
 
