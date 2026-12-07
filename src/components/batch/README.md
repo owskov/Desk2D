@@ -18,18 +18,23 @@ engrave filename/text, …). Do **not** build a second list/preview/save UI — 
   Home/End, Space include/exclude, Enter edits the note (↑/↓ keep editing notes row by row), Del removes;
   Esc closes (asks first when results are unsaved; Esc on that question = keep working). Focus moves to the list after files are added.
 - **Reviewed**: a row counts as reviewed only when the user opens it (click, keys, Prev/Next) — never by
-  auto-selection. Re-processing (rules/exceptions changed) clears the mark. The footer shows how many
-  saveable files were not reviewed.
+  auto-selection. Re-processing (rules/exceptions changed) clears the mark and the "✓ saved" badge; the new
+  result needs a fresh pick (clicking the already selected row counts). The footer shows how many saveable
+  files were not reviewed.
 - Queue: one item at a time; the selected row is processed first. Adding files never overwrites results
   that arrived meanwhile. The first real files take a `custom` source (e.g. "current drawing") out of the
   batch save (the user can tick it again).
 - **Before / after** of the selected file — side by side or with a slider — plus Prev/Next buttons.
 - Per-file **exceptions**: each rule in `operation.rules` can be forced on/off for one file (re-processes it).
 - **Save** writes nothing until pressed: ZIP download (always) or a folder (File System Access API, asks
-  before overwriting existing output or report files; "Overwrite" writes exactly the confirmed snapshot).
+  before overwriting existing output or report files; "Overwrite" writes exactly the confirmed snapshot and
+  only the confirmed names — a file that appears in the folder after the check stops the save untouched, and a
+  save that stops part-way lists the files it wrote).
   Output names = original + suffix (default) or same name.
   Optional report (`<id>-report.csv` + `.json`) with the generic columns + your `reportFields`.
-- Optional `applyToDrawing` action for `custom` sources (e.g. the open drawing → one Undo step).
+- Optional `applyToDrawing` action for `custom` sources (e.g. the open drawing → one Undo step). `apply` must
+  not close the studio: the studio closes itself when nothing else is open, otherwise it stays open with a
+  banner (Apply never discards unsaved batch work). Apply waits for pending note edits.
 
 ## Operation contract
 
@@ -42,7 +47,7 @@ const op: BatchOperation<MyResult> = {
   rules: [{ id: 'addName', label: 'Engrave name', defaultOn: true }], // optional per-file exceptions
   configKey: JSON.stringify(settings), // change ⇒ every item is re-processed
   process: async (item) => ({ result, warnings: [] }),  // item.source.file / item.overrides / item.note
-  columns: [{ id: 'text', header: 'Text', value: (it) => it.result?.text ?? '' }],
+  columns: [{ id: 'text', header: 'Text', value: (it) => it.result?.text ?? '' }], // sortable: false = plain header
   renderPreview: (item, side) => <svg …/>,              // 'before' | 'after', same viewBox for both
   renderDetails: (item) => <div>…</div>,                // optional
   buildOutput: async (item) => ({ fileName: item.fileName, bytes, mimeType: 'application/dxf' }), // sync or async; null = not saved
@@ -61,7 +66,10 @@ const op: BatchOperation<MyResult> = {
 (`buildBatchOutputFileName` + `uniquifyBatchFileNames`). Keep `process` pure and fast (it runs one file at a
 time and yields to the UI between files). Do not cache failed reads in `process` — "Retry failed files"
 re-queues errors and expects a fresh attempt. Save builds one snapshot (files, names, report, edit revision); the
-folder overwrite prompt writes exactly that snapshot. The report has a `reviewed` column and the JSON summary honours `canSave`. All additions after the first commit are optional fields, so
+folder overwrite prompt writes exactly that snapshot. The snapshot is built from ONE operation object
+(`buildOutput`, `reportFields`, `reportMeta` of the moment Save was pressed); if `configKey` or any saved item
+changes while an async `buildOutput` runs, nothing is written and the user is asked to save again — so
+anything an async `buildOutput` reads must be part of `configKey`. The report's `savedAs` is this save only. The report has a `reviewed` column and the JSON summary honours `canSave`. All additions after the first commit are optional fields, so
 existing operations keep compiling.
 
 ## Test ids (for Suite 08)
@@ -70,4 +78,4 @@ existing operations keep compiling.
 (`data-file`, `data-status`), `bfs-note-input`, `bfs-include`, `bfs-search`, `bfs-filter-<id>`, `bfs-sort-<col>`,
 `bfs-prev`/`bfs-next`, `bfs-preview-name`, `bfs-before`/`bfs-after`, `bfs-view-side`/`bfs-view-slider`,
 `bfs-override-<rule>`, `bfs-save-target`, `bfs-naming-mode`, `bfs-suffix`, `bfs-include-report`, `bfs-save`,
-`bfs-banner`, `bfs-confirm-close`, `bfs-apply-drawing`, `bfs-unreviewed-note`.
+`bfs-banner`, `bfs-confirm-close`, `bfs-apply-drawing`, `bfs-unreviewed-note`, `bfs-overwrite-prompt`, `bfs-overwrite-confirm`.

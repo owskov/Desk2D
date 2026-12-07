@@ -96,7 +96,18 @@ const OTHER_CATS: LaserCategory[] = ['construction', 'duplicates', 'tiny', 'cust
 
 type PreviewFit = 'sheet' | 'part';
 
-function LaserPreviewSvg({ result, side, fit }: { result: LaserCleanupResult; side: 'before' | 'after'; fit: PreviewFit }) {
+/** Memoised: the list re-renders on every queue tick / note keystroke, results stay the same objects. */
+const LaserPreviewSvg = React.memo(function LaserPreviewSvg({
+  result,
+  side,
+  fit,
+  thumb = false,
+}: {
+  result: LaserCleanupResult;
+  side: 'before' | 'after';
+  fit: PreviewFit;
+  thumb?: boolean;
+}) {
   // Both sides always share one view box so side-by-side and the slider stay aligned.
   const bb = (fit === 'part' ? result.preview.cutBBox : null) ?? result.preview.bbox;
   if (!bb) return <div className="bfs-preview-empty bfs-dim">Nothing to draw.</div>;
@@ -123,12 +134,12 @@ function LaserPreviewSvg({ result, side, fit }: { result: LaserCleanupResult; si
         ))}
         {side === 'after' &&
           result.preview.openEnds.map((pt, i) => (
-            <circle key={i} cx={pt.x} cy={pt.y} r={dotR} fill="#ef4444" data-testid="laser-open-end" />
+            <circle key={i} cx={pt.x} cy={pt.y} r={dotR} fill="#ef4444" data-testid={thumb ? undefined : 'laser-open-end'} />
           ))}
       </g>
     </svg>
   );
-}
+});
 
 const OPEN_COLUMN: BatchColumn<LaserItemResult> = {
   id: 'open',
@@ -269,11 +280,12 @@ export function LaserCleanupDialog(props: LaserCleanupDialogProps): React.ReactE
         header: 'After',
         title: 'Cleaned result (zoomed to the part)',
         align: 'center',
+        sortable: false,
         value: () => null,
         render: (it) =>
           it.result ? (
             <span className="laser-thumb" aria-hidden="true">
-              <LaserPreviewSvg result={it.result.res} side="after" fit="part" />
+              <LaserPreviewSvg result={it.result.res} side="after" fit="part" thumb />
             </span>
           ) : null,
       },
@@ -389,7 +401,7 @@ export function LaserCleanupDialog(props: LaserCleanupDialogProps): React.ReactE
             (d) => applyLaserCleanupToDocument(d, r),
             `LASERCLEAN: Removed ${r.removedTotal} object(s) (${summarizeLaserCounts(r.counts)})${joinedTxt}. Undo with Ctrl+Z.`,
           );
-          onClose();
+          // The studio closes itself when Apply discards no other batch work.
         },
       },
       settingsPanel: (

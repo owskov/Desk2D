@@ -70,7 +70,7 @@ export const LASER_RULES: readonly LaserRuleSpec[] = [
   { id: 'text', label: 'Texts & attributes', labelDa: 'Tekster', heuristic: false, description: 'TEXT, MTEXT, attributes, arc text and tables.' },
   { id: 'dimension', label: 'Dimensions & leaders', labelDa: 'Målsætning', heuristic: false, description: 'DIMENSION, LEADER/MLEADER, GD&T tolerances and DIM/MÅL layers.' },
   { id: 'bend', label: 'Bend lines', labelDa: 'Bukkelinjer', heuristic: true, description: 'BEND/BUK/FOLD layers and dashed/phantom straight lines that run from edge to edge of the part.' },
-  { id: 'countersink', label: 'Countersink symbols', labelDa: 'Undersænkninger', heuristic: true, description: 'Outer concentric circle around a hole inside the part (the hole itself is kept), CSK/SENK layers.' },
+  { id: 'countersink', label: 'Countersink symbols', labelDa: 'Undersænkninger', heuristic: true, description: 'Outer concentric circle around a hole inside the part (the hole itself is kept), CSK/SENK layers. Without a CSK callout next to the hole the file is flagged for review (could be a washer).' },
   { id: 'thread', label: 'Thread markings', labelDa: 'Gevind', heuristic: true, description: '¾-circle thread arcs (≈270°) around a hole, THREAD/GEVIND layers. The drill circle is kept.' },
   { id: 'centerline', label: 'Centre lines & marks', labelDa: 'Centerlinjer', heuristic: true, description: 'CENTER/DASHDOT linetypes, CENTER/AKSE layers and short centre-mark crosses through hole centres.' },
   { id: 'hatch', label: 'Hatches, fills & images', labelDa: 'Skravering', heuristic: false, description: 'HATCH, gradient, solid fills, wipeouts, images and PDF underlays.' },
@@ -236,7 +236,7 @@ const NAME_WORDS: Record<NameCategory, string[]> = {
   titleblock: ['title', 'titleblock', 'titel', 'tittel', 'tegningshoved', 'tegnhoved', 'schriftfeld', 'zeichnungsrahmen', 'formatramme', 'blankett', 'titelblok', 'titleblk', 'titelblock', 'drawingframe'],
   text: ['text', 'texts', 'txt', 'tekst', 'tekster', 'note', 'notes', 'anno', 'annotation', 'beschriftung', 'attrib', 'attribute', 'stykliste', 'bom'],
   dimension: ['dim', 'dims', 'dimension', 'dimensions', 'dimensioning', 'maal', 'mål', 'maalsaetning', 'målsætning', 'bemaal', 'bemål', 'bemaaling', 'bemåling', 'bemassung', 'bemaßung', 'gdt', 'leader', 'leaders'],
-  bend: ['bend', 'bends', 'bendline', 'bendlines', 'buk', 'bukke', 'bukkelinje', 'bukkelinjer', 'bukning', 'foldline', 'foldlines', 'kantbuk', 'kantbukning', 'biegelinie', 'biegelinien', 'bockning', 'bendup', 'benddown'],
+  bend: ['bend', 'bends', 'bendline', 'bendlines', 'buk', 'bukke', 'bukkelinje', 'bukkelinjer', 'bukning', 'foldline', 'foldlines', 'kantbuk', 'kantbukning', 'biegelinie', 'biegelinien', 'bockning', 'bendup', 'benddown', 'tangent', 'tangents'],
   centerline: ['centerline', 'centerlines', 'centreline', 'centrelines', 'midtlinje', 'midtlinjer', 'mittellinie', 'mittellinien', 'centermark', 'centermarks', 'centremark'],
   countersink: ['csk', 'countersink', 'countersinks', 'countersunk', 'undersænk', 'undersaenk', 'undersænkning', 'undersaenkning', 'forsænk', 'forsaenk', 'forsænkning', 'forsaenkning', 'senkung', 'forsenkning', 'försänkning'],
   thread: ['thread', 'threads', 'gevind', 'gew', 'gewinde', 'cosmetic', 'gänga', 'gjenge'],
@@ -307,8 +307,15 @@ export function classifyCadName(name: string | undefined, wholeNameOnly = false)
   if (lower === '0') return null;
   const tokens = tokenizeCadName(name);
   if (tokens.some((t) => CUT_WORDS.has(t))) return null;
-  // Core = tokens without digits, single letters and paper sizes ("A3_RAMME" → ["ramme"]).
-  const core = tokens.filter((t) => !/^[0-9]+$/.test(t) && t.length > 1 && !/^a[0-9]$/.test(t));
+  // Core = tokens without numbers and paper sizes ("A3_RAMME" → ["ramme"]). Other single letters
+  // stay: `H_FRAME`, `U_FOLD` and `T_STAMP` are part names, not a frame / fold / stamp layer.
+  const core: string[] = [];
+  for (let i = 0; i < tokens.length; i++) {
+    const t = tokens[i];
+    if (/^[0-9]+$/.test(t)) continue;
+    if (t === 'a' && /^[0-5]$/.test(tokens[i + 1] ?? '')) continue; // tokenizer splits "A3" → a, 3
+    core.push(t);
+  }
   if (wholeNameOnly) {
     if (core.length !== 1) return null;
     for (const cat of NAME_ORDER) if (WORD_SETS[cat].has(core[0]) || WHOLE_SETS[cat].has(core[0])) return cat;
@@ -505,8 +512,21 @@ function entityPoints(e: CadEntity): Point2D[] {
       for (let i = 0; i <= n; i++) pts.push(arcPoint(e.center, e.radius, s + (sweep * i) / n));
       return pts;
     }
-    case 'polyline':
-      return e.vertices.map((v) => ({ x: v.x, y: v.y }));
+    case 'polyline': {
+      const v = e.vertices;
+      if (!v.some((q) => q.bulge)) return v.map((q) => ({ x: q.x, y: q.y }));
+      // Bulge arcs bulge outside their vertices: sample them (bboxes, "fit part", containment).
+      const pts: Point2D[] = [];
+      const n = e.closed ? v.length : v.length - 1;
+      if (n <= 0) return v.map((q) => ({ x: q.x, y: q.y }));
+      for (let i = 0; i < n; i++) {
+        const a = v[i];
+        const b = v[(i + 1) % v.length];
+        if (a.bulge) pts.push(...bulgeArcSamplePoints(a, b, a.bulge));
+        else pts.push({ x: a.x, y: a.y }, { x: b.x, y: b.y });
+      }
+      return pts;
+    }
     case 'ellipse':
       return getCachedEllipsePoints(e, 48);
     case 'spline':
@@ -627,12 +647,34 @@ interface FlatItem {
   geo?: boolean;
   /** Dashed / hidden / phantom linetype (bend or hidden line — never part of a reference outline). */
   dashed?: boolean;
+  /** CENTER / DASHDOT linetype (removed as a centre line in pass 1). */
+  centerLt?: boolean;
+  /** Came from a non-uniformly scaled block reference: how the explode had to convert it. */
+  scaled?: 'bulge' | 'wide' | 'curve';
 }
 
 const CUT_TYPES = new Set(['line', 'arc', 'circle', 'polyline', 'ellipse', 'spline']);
 
 const PATH_TAG = '__laserBlockPath';
 const HIDDEN_TAG = '__laserHidden';
+const SCALE_TAG = '__laserScaled';
+
+function isNonUniformInsert(e: CadEntity): boolean {
+  if (e.type !== 'insert') return false;
+  const sx = Math.abs(e.scaleX ?? 1);
+  const sy = Math.abs(e.scaleY ?? 1);
+  return Math.abs(sx - sy) > 1e-9 * Math.max(1, sx, sy);
+}
+
+/** What a non-uniform block transform does to this entity (null = stays exact). */
+function scaledKind(e: CadEntity): FlatItem['scaled'] | null {
+  if (e.type === 'polyline') {
+    if (e.width && e.width > 1e-6) return 'wide';
+    return e.vertices.some((v) => v.bulge && Math.abs(v.bulge) > 1e-7) ? 'bulge' : null;
+  }
+  if (e.type === 'arc' || e.type === 'circle') return 'curve';
+  return null;
+}
 
 /**
  * A copy of the block table in which every block reference gets its own block definition whose
@@ -640,12 +682,13 @@ const HIDDEN_TAG = '__laserHidden';
  * world-space child therefore knows which (nested) blocks it came from — so a nested
  * `TITLEBLOCK` only taints its own children, never the sibling part geometry of the parent block.
  */
-function taggedBlockDoc(doc: CadDocument, rootBlock: string): { doc: CadDocument; rootKey: string } | null {
+function taggedBlockDoc(doc: CadDocument, rootBlock: string, rootScaled = false): { doc: CadDocument; rootKey: string } | null {
   const blocks: CadDocument['blocks'] = { ...doc.blocks };
   let budget = 20_000;
   let counter = 0;
   // `hidden`: some block reference on the path sits on a layer that is off/frozen.
-  const clone = (name: string, path: string[], depth: number, hidden = false): string | null => {
+  // `scaled`: the composed transform down to here is non-uniform (curves cannot stay circular).
+  const clone = (name: string, path: string[], depth: number, hidden = false, scaled = rootScaled): string | null => {
     if (!Object.prototype.hasOwnProperty.call(doc.blocks, name)) return null;
     const b = doc.blocks[name];
     if (!b || !Array.isArray(b.entities) || depth > 8 || path.includes(name) || budget <= 0) return null;
@@ -654,10 +697,11 @@ function taggedBlockDoc(doc: CadDocument, rootBlock: string): { doc: CadDocument
     const entities = b.entities.map((e) => {
       budget -= 1;
       if (e.type === 'insert') {
-        const k = clone(e.blockName, p2, depth + 1, hidden || isOnHiddenLayer(e, doc));
+        const k = clone(e.blockName, p2, depth + 1, hidden || isOnHiddenLayer(e, doc), scaled || isNonUniformInsert(e));
         return (k ? { ...e, blockName: k } : ({ ...e, [PATH_TAG]: p2, [HIDDEN_TAG]: hidden } as unknown)) as CadEntity;
       }
-      return { ...e, [PATH_TAG]: p2, [HIDDEN_TAG]: hidden } as unknown as CadEntity;
+      const kind = scaled ? scaledKind(e) : null;
+      return { ...e, [PATH_TAG]: p2, [HIDDEN_TAG]: hidden, ...(kind ? { [SCALE_TAG]: kind } : {}) } as unknown as CadEntity;
     });
     blocks[key] = { ...b, name: key, entities };
     return key;
@@ -666,12 +710,12 @@ function taggedBlockDoc(doc: CadDocument, rootBlock: string): { doc: CadDocument
   return rootKey ? { doc: { ...doc, blocks }, rootKey } : null;
 }
 
-function takePath(e: CadEntity, fallback: string[]): { e: CadEntity; path: string[]; hidden: boolean } {
-  const tagged = e as CadEntity & { [PATH_TAG]?: string[]; [HIDDEN_TAG]?: boolean };
+function takePath(e: CadEntity, fallback: string[]): { e: CadEntity; path: string[]; hidden: boolean; scaled?: FlatItem['scaled'] } {
+  const tagged = e as CadEntity & { [PATH_TAG]?: string[]; [HIDDEN_TAG]?: boolean; [SCALE_TAG]?: FlatItem['scaled'] };
   const path = tagged[PATH_TAG];
   if (!path) return { e, path: fallback, hidden: false };
-  const { [PATH_TAG]: _drop, [HIDDEN_TAG]: hidden, ...clean } = tagged;
-  return { e: clean as CadEntity, path, hidden: Boolean(hidden) };
+  const { [PATH_TAG]: _drop, [HIDDEN_TAG]: hidden, [SCALE_TAG]: scaled, ...clean } = tagged;
+  return { e: clean as CadEntity, path, hidden: Boolean(hidden), scaled };
 }
 
 function isOnHiddenLayer(e: CadEntity, doc: CadDocument): boolean {
@@ -679,18 +723,12 @@ function isOnHiddenLayer(e: CadEntity, doc: CadDocument): boolean {
   return Boolean(l && (!l.visible || l.frozen));
 }
 
-interface FlattenStats {
-  /** Curves inside non-uniformly scaled block references (exploded to approximations). */
-  scaledCurves: number;
-}
-
-function flattenEntities(doc: CadDocument, scope: ReadonlySet<string> | null, out: FlatItem[], stats: FlattenStats): void {
+function flattenEntities(doc: CadDocument, scope: ReadonlySet<string> | null, out: FlatItem[]): void {
   const pushInsert = (ins: CadEntity, sourceId: string) => {
     if (ins.type !== 'insert') return;
-    const nonUniform = Math.abs(Math.abs(ins.scaleX ?? 1) - Math.abs(ins.scaleY ?? 1)) > 1e-9 * Math.max(1, Math.abs(ins.scaleX ?? 1));
     const chain = [ins.blockName];
     let children: CadEntity[] | null = null;
-    const tagged = taggedBlockDoc(doc, ins.blockName);
+    const tagged = taggedBlockDoc(doc, ins.blockName, isNonUniformInsert(ins));
     if (tagged) {
       try {
         children = explodeEntity({ ...ins, blockName: tagged.rootKey, attributes: undefined } as CadEntity, tagged.doc);
@@ -727,17 +765,10 @@ function flattenEntities(doc: CadDocument, scope: ReadonlySet<string> | null, ou
       out.push({ e: ins, sourceId, blocks: [], exploded: false, hiddenLayer: false, cat: null });
       return;
     }
-    if (nonUniform) {
-      const b = doc.blocks[ins.blockName];
-      const curves = (b?.entities ?? []).filter(
-        (c) => c.type === 'arc' || c.type === 'circle' || (c.type === 'polyline' && c.vertices.some((v) => v.bulge)),
-      ).length;
-      stats.scaledCurves += curves;
-    }
     for (const raw of children) {
-      const { e: c, path, hidden } = takePath(raw, chain);
+      const { e: c, path, hidden, scaled } = takePath(raw, chain);
       if (c.visible === false) continue;
-      out.push({ e: c, sourceId, blocks: path, exploded: true, hiddenLayer: hidden || isOnHiddenLayer(c, doc), cat: null });
+      out.push({ e: c, sourceId, blocks: path, exploded: true, hiddenLayer: hidden || isOnHiddenLayer(c, doc), cat: null, ...(scaled ? { scaled } : {}) });
     }
   };
 
@@ -800,6 +831,9 @@ function classifyByTypeAndName(item: FlatItem, ctx: ClassifyCtx): LaserCategory 
     case 'wipeout':
     case 'image':
     case 'pdfunderlay':
+      // A wide polyline in a non-uniformly scaled block is exploded to a filled outline — it is
+      // not a hatch the user drew, so it is reported (unsupported) instead of silently dropped.
+      if (item.scaled === 'wide') return 'unsupported';
       return rules.hatch ? 'hatch' : null;
     case 'xline':
     case 'ray':
@@ -813,6 +847,11 @@ function classifyByTypeAndName(item: FlatItem, ctx: ClassifyCtx): LaserCategory 
       break;
   }
   if (!CUT_TYPES.has(e.type)) return 'unsupported';
+
+  // Linetype flags first, so later passes (hole protection, dashed loops) can see them.
+  const lt = resolveEntityLinetype(e, ctx.doc);
+  if (isDashedLinetype(lt)) item.dashed = true;
+  if (isCenterLinetype(lt)) item.centerLt = true;
 
   if (isKeepLayer(ctx, e.layer)) return null;
   // Layer switched off / frozen in the source drawing: not meant to be seen, so not cut.
@@ -835,10 +874,9 @@ function classifyByTypeAndName(item: FlatItem, ctx: ClassifyCtx): LaserCategory 
     const rule = nameCatToRule(cat);
     if (rules[rule]) return rule;
   }
-  // Linetypes are explicit drawing intent — they apply with or without geometry rules.
-  const lt = resolveEntityLinetype(e, ctx.doc);
-  if (isCenterLinetype(lt)) return rules.centerline ? 'centerline' : null;
-  if (isDashedLinetype(lt)) item.dashed = true; // bend vs hidden/construction is decided in pass 2
+  // Linetypes are explicit drawing intent — they apply with or without geometry rules. Dashed:
+  // bend vs hidden/construction is decided in pass 2.
+  if (item.centerLt) return rules.centerline ? 'centerline' : null;
   return null;
 }
 
@@ -1110,6 +1148,11 @@ function detectFrame(items: FlatItem[], all: FlatItem[], ctx: ClassifyCtx): Flat
   const texts = all.filter((it) => it.e.type === 'text' || it.e.type === 'mtext');
   const titleTexts = texts.filter((t) => gridBoxes.some((b) => inside((t.e as { position: Point2D }).position, b)));
   if (titleTexts.length < 2) return [];
+  // …and they must read like a title block: a title-block word (scale, material, drawn, dato…) or
+  // a full grid of ≥ 4 texts. Panel labels such as START / STOP never qualify.
+  const titleWord = /\b(scale|skala|ma[aå]lestok|massstab|maßstab|skal|material|materiale|werkstoff|dwg|drawing|tegning|tegn|zeichnung|drawn|tegnet|gezeichnet|checked|kontrol\w*|godkendt|approved|date|dato|datum|sheet|ark|blatt|title|titel|rev|revision|weight|v[æa]gt|gewicht|format|projection|projektion|tolerance|tolerancer?|toleranz|part\s*no|varenr|item|pos|qty|antal)\b/i;
+  const textOf = (t: FlatItem) => String((t.e as { text?: string }).text ?? '');
+  if (titleTexts.length < 4 && !titleTexts.some((t) => titleWord.test(textOf(t)))) return [];
   score += 2;
   const ratio = Math.max(W, H) / Math.min(W, H);
   if ([Math.SQRT2, 11 / 8.5, 17 / 11, 22 / 17, 34 / 22, 36 / 24].some((r) => Math.abs(ratio - r) / r < 0.02)) score += 1;
@@ -1133,11 +1176,12 @@ function protectHoleCircles(items: FlatItem[], ctx: ClassifyCtx, notes: string[]
   if (named.length === 0) return;
   const tol = Math.max(ctx.tol, 1e-9);
   // Dashed/centre-linetype circles are markings themselves — they never count as "the hole".
-  const pool = items.filter((it) => it.e.type === 'circle' && !it.dashed && (it.cat === null || named.includes(it))) as Array<
+  const pool = items.filter((it) => it.e.type === 'circle' && !it.dashed && !it.centerLt && (it.cat === null || named.includes(it))) as Array<
     FlatItem & { e: CircleEntity }
   >;
   let kept = 0;
   for (const it of named as Array<FlatItem & { e: CircleEntity }>) {
+    if (it.dashed || it.centerLt) continue; // a dashed/centre circle is a marking, never the hole
     const smaller = pool.some(
       (o) => o !== it && o.e.radius < it.e.radius - tol && dist(o.e.center, it.e.center) <= Math.max(tol, it.e.radius * 1e-3),
     );
@@ -1186,15 +1230,25 @@ function classifyByGeometry(items: FlatItem[], all: FlatItem[], ctx: ClassifyCtx
     }
   }
 
-  // 2. Exact duplicates (either direction; closed polylines from any start vertex). Also on keep
-  //    layers — removing an identical copy never changes the part.
+  // 2. Exact duplicates (either direction; closed polylines from any start vertex; a circle drawn
+  //    as arcs). Also on keep layers — removing an identical copy never changes the part. The copy
+  //    that survives is the most "real" one: keep layer first, then solid, then dashed — never by
+  //    file order (a hidden line listed first must not replace the solid outline edge).
   if (rules.duplicates) {
-    const seen = new Set<string>();
+    const groups = new Map<string, FlatItem[]>();
     for (const it of ref()) {
       const key = duplicateKey(it.e, eps);
       if (!key) continue;
-      if (seen.has(key)) it.cat = 'duplicates';
-      else seen.add(key);
+      const g = groups.get(key);
+      if (g) g.push(it);
+      else groups.set(key, [it]);
+    }
+    const rank = (it: FlatItem) => (isKeepLayer(ctx, it.e.layer) ? 0 : 2) + (it.dashed || it.centerLt ? 1 : 0);
+    for (const g of groups.values()) {
+      if (g.length < 2) continue;
+      let best = g[0];
+      for (const it of g) if (rank(it) < rank(best)) best = it;
+      for (const it of g) if (it !== best) it.cat = 'duplicates';
     }
   }
 
@@ -1211,17 +1265,26 @@ function classifyByGeometry(items: FlatItem[], all: FlatItem[], ctx: ClassifyCtx
         const l = it.e as LineEntity;
         const onOutline = (p: Point2D) => solid.some((s) => distToEntity(p, s.e) <= Math.max(tol * 5, mm(0.001)));
         bend = onOutline(l.p1) && onOutline(l.p2);
-      } else if (isLine) bend = rules.bend;
+      } else if (isLine) bend = true; // names/linetypes only: every dashed straight line is a bend line
       if (bend) {
         // With the bend rule off a bend line stays (e.g. etched marking).
         if (rules.bend) setGeo(it, 'bend');
       } else if (rules.construction) {
         it.cat = 'construction';
-        if (isClosedEntity(it.e, eps)) closedDashed += 1;
       }
     }
+    // A CLOSED shape drawn with a dashed or centre linetype — one entity or several pieces that
+    // chain into a loop — may be a part drawn in the wrong linetype: flag it. (A single centre-
+    // linetype circle is a pitch circle and stays quiet.)
+    const byLinetype = items.filter(
+      (it) => (it.dashed || it.centerLt) && it.cat !== null && it.cat !== 'duplicates' && CUT_TYPES.has(it.e.type) &&
+        !(it.centerLt && !it.dashed && isClosedEntity(it.e, eps)),
+    );
+    if (byLinetype.length > 0) {
+      closedDashed = joinContours(byLinetype.map((it) => it.e), tol, true, eps).closed;
+    }
     if (closedDashed > 0) {
-      warnings.push(`${closedDashed} closed shape(s) with a dashed/hidden linetype removed as hidden lines — check they are not parts (Exceptions → Construction off).`);
+      warnings.push(`${closedDashed} closed shape(s) drawn with a dashed/centre linetype were removed — check they are not parts (Exceptions → Construction / Bend / Centre lines off).`);
     }
   }
 
@@ -1252,8 +1315,10 @@ function classifyByGeometry(items: FlatItem[], all: FlatItem[], ctx: ClassifyCtx
       const concentric = allCircles.some(
         (c) =>
           dist(c.e.center, a.center) <= Math.max(tol, a.radius * 1e-3) &&
-          c.e.radius / a.radius > 0.6 &&
-          c.e.radius / a.radius < 1.45 &&
+          // Cosmetic thread: the ¾ arc is the major (tapped hole) or minor (bolt) diameter —
+          // within ~±30 % of the drill circle. Anything further out is a real slot/slit.
+          c.e.radius / a.radius > 0.75 &&
+          c.e.radius / a.radius < 1.35 &&
           Math.abs(c.e.radius - a.radius) > touchTol,
       );
       if (!concentric) continue;
@@ -1274,32 +1339,38 @@ function classifyByGeometry(items: FlatItem[], all: FlatItem[], ctx: ClassifyCtx
       .map((it) => ({ c: (it.e as CircleEntity).center, r: (it.e as CircleEntity).radius }));
     const lines = removable().filter((it) => it.e.type === 'line') as Array<FlatItem & { e: LineEntity }>;
     const through = (l: LineEntity, c: Point2D, r: number) => distToEntity(c, l) <= Math.min(r * 0.02, touchTol);
-    for (const it of lines) {
-      const l = it.e;
-      const len = dist(l.p1, l.p2);
-      const mid = { x: (l.p1.x + l.p2.x) / 2, y: (l.p1.y + l.p2.y) / 2 };
-      for (const { c, r } of centres) {
-        if (len > 3.2 * r) continue;
-        if (!through(l, c, r)) continue;
-        if (dist(mid, c) > 0.35 * Math.max(len, r)) continue;
+    const hit = new Set<FlatItem>();
+    for (const { c, r } of centres) {
+      // Candidates for THIS hole: short, centred, through the centre, ends free and off the circle.
+      const others = pool.filter((o) => !(o.e.type === 'line' && through(o.e, c, r)));
+      const cands = lines.filter((it) => {
+        const l = it.e;
+        const len = dist(l.p1, l.p2);
+        if (len > 3.2 * r || !through(l, c, r)) return false;
+        const mid = { x: (l.p1.x + l.p2.x) / 2, y: (l.p1.y + l.p2.y) / 2 };
+        if (dist(mid, c) > 0.35 * Math.max(len, r)) return false;
         const onCircle = (p: Point2D) => Math.abs(dist(p, c) - r) <= touchTol;
-        if (onCircle(l.p1) || onCircle(l.p2)) continue;
+        if (onCircle(l.p1) || onCircle(l.p2)) return false;
         // Partner lines through the same centre do not count as "connected".
-        const others = pool.filter((o) => o !== it && !(o.e.type === 'line' && through(o.e, c, r)));
-        if (connectedAt(l.p1, it, others) || connectedAt(l.p2, it, others)) continue;
+        return !connectedAt(l.p1, it, others) && !connectedAt(l.p2, it, others);
+      });
+      for (const it of cands) {
+        const l = it.e;
+        const len = dist(l.p1, l.p2);
         const crosses = len > 2 * r;
         const ux = (l.p2.x - l.p1.x) / (len || 1);
         const uy = (l.p2.y - l.p1.y) / (len || 1);
-        const partner = lines.some((o) => {
-          if (o === it || !through(o.e, c, r)) return false;
+        // The perpendicular partner must be a centre-mark candidate of the same hole as well — a
+        // long rib/edge through the centre never turns a real slit into a "+".
+        const partner = cands.some((o) => {
+          if (o === it) return false;
           const ol = dist(o.e.p1, o.e.p2) || 1;
           return Math.abs(ux * (o.e.p2.x - o.e.p1.x) + uy * (o.e.p2.y - o.e.p1.y)) / ol < 0.05;
         });
-        if (!crosses && !partner) continue;
-        setGeo(it, 'centerline');
-        break;
+        if (crosses || partner) hit.add(it);
       }
     }
+    for (const it of hit) setGeo(it, 'centerline');
   }
 
   // 7. Countersink: exactly two concentric full circles (hole + ring) where the ring is fastener
@@ -1355,19 +1426,23 @@ function classifyByGeometry(items: FlatItem[], all: FlatItem[], ctx: ClassifyCtx
       if (crowd) continue;
       found.push({ outer, enclosing, group });
     }
+    // Two concentric circles are geometrically identical to a washer cut from a sheet. A ring is
+    // only "confident" when the drawing itself says countersink next to it (a CSK / ⌵ / 90° callout
+    // within reach); every other geometry-only removal flags the file for review. Named CSK layers
+    // never get here.
+    const cskWord = /\b(csk|c['’]?sink|countersinks?|countersunk|undersænk\w*|undersaenk\w*|forsænk\w*|forsaenk\w*|senkung|senk|försänk\w*)\b|⌵|\b\d+(?:[.,]\d+)?\s*[x×]\s*(?:82|90|100|120)\s*°/i;
+    const callouts = all
+      .filter((it) => (it.e.type === 'text' || it.e.type === 'mtext') && cskWord.test(String((it.e as { text?: string }).text ?? '')))
+      .map((it) => (it.e as { position: Point2D }).position);
     let unsure = 0;
-    const ringItems = new Set(found.flatMap((f) => f.group.map((g) => g.e)));
     for (const f of found) {
       setGeo(f.outer, 'countersink');
-      // Children of the enclosing outline that are not countersink groups.
-      const d = depthOf(f.enclosing);
-      const children = outlines.filter((o) => o !== f.enclosing && !ringItems.has(o.e) && o.area < f.enclosing.area && containsPt(f.enclosing, o.poly[0]) && depthOf(o) === d + 1);
-      const hasOwnFeatures = children.length > 0 || pool.some((p) => !ringItems.has(p.e) && p.e !== f.enclosing.e && !isClosedEntity(p.e, tol) && entityPoints(p.e).every((q) => containsPt(f.enclosing, q)));
-      const holdsParts = children.some((c) => outlines.some((o) => o !== c && !ringItems.has(o.e) && o.area < c.area && containsPt(c, o.poly[0])));
-      if (!hasOwnFeatures || holdsParts) unsure += 1;
+      const c = (f.outer.e as CircleEntity).center;
+      const reach = Math.max(4 * (f.outer.e as CircleEntity).radius, mm(30));
+      if (!callouts.some((p) => dist(p, c) <= reach)) unsure += 1;
     }
     if (unsure > 0) {
-      warnings.push(`${unsure} countersink ring(s) removed where the plate has no other features — check they are not washers/rings (Exceptions → Countersink off).`);
+      warnings.push(`${unsure} countersink ring(s) removed by geometry without a CSK callout nearby — check in Before/After that they are not washers or rings to cut (Exceptions → Countersink off).`);
     }
   }
 
@@ -1387,6 +1462,44 @@ function classifyByGeometry(items: FlatItem[], all: FlatItem[], ctx: ClassifyCtx
     }
   }
   if (restored > 0) notes.push(`${restored} piece(s) looked like markings but are part of a closed cut contour — kept.`);
+}
+
+/** Centre, radius, CCW start angle and sweep of a bulge segment (null = straight). */
+function bulgeArcGeom(p1: Point2D, p2: Point2D, bulge: number): { c: Point2D; r: number; s: number; sweep: number } | null {
+  const chord = dist(p1, p2);
+  if (!bulge || chord < 1e-12) return null;
+  const theta = 4 * Math.atan(bulge);
+  const r = chord / (2 * Math.sin(Math.abs(theta) / 2));
+  const mid = { x: (p1.x + p2.x) / 2, y: (p1.y + p2.y) / 2 };
+  const dx = (p2.x - p1.x) / chord;
+  const dy = (p2.y - p1.y) / chord;
+  const apothem = (chord / 2) * ((1 - bulge * bulge) / (2 * bulge));
+  const c = { x: mid.x - dy * apothem, y: mid.y + dx * apothem };
+  const a0 = Math.atan2(p1.y - c.y, p1.x - c.x);
+  return theta > 0 ? { c, r, s: a0, sweep: theta } : { c, r, s: a0 + theta, sweep: -theta };
+}
+
+/** A closed polyline whose segments are all arcs of one circle, going round once → that circle. */
+function polylineAsCircle(v: readonly PolylineVertex[]): { c: Point2D; r: number } | null {
+  if (v.length < 2) return null;
+  let c0: Point2D | null = null;
+  let r0 = 0;
+  let total = 0;
+  let sign = 0;
+  for (let i = 0; i < v.length; i++) {
+    const bl = v[i].bulge ?? 0;
+    const g = bulgeArcGeom(v[i], v[(i + 1) % v.length], bl);
+    if (!g) return null;
+    const sg = Math.sign(bl);
+    if (sign === 0) sign = sg;
+    else if (sg !== sign) return null;
+    if (!c0) {
+      c0 = g.c;
+      r0 = g.r;
+    } else if (dist(g.c, c0) > Math.max(1e-9, r0 * 1e-9) * 1e3 || Math.abs(g.r - r0) > Math.max(1e-9, r0 * 1e-9) * 1e3) return null;
+    total += g.sweep;
+  }
+  return c0 && Math.abs(total - TWO_PI) < 1e-6 ? { c: c0, r: r0 } : null;
 }
 
 /** Canonical key for exact-duplicate detection (null = not compared). */
@@ -1414,28 +1527,31 @@ function duplicateKey(e: CadEntity, eps: number): string | null {
       const rev = [...v].reverse().map((p, i, arr) => `${pt(p)}~${b(-(arr[i + 1]?.bulge ?? 0))}`).join(';');
       return `Po${fwd < rev ? fwd : rev}`;
     }
-    // Closed: canonical over every start vertex and both directions.
+    // A closed polyline made only of arcs of one circle (2 half circles, 4 quarters…) is the same
+    // cut as a CIRCLE.
+    const circ = polylineAsCircle(v);
+    if (circ) return `C${pt(circ.c)},${q(circ.r)}`;
+    // Closed: canonical over both directions, starting at the smallest vertex (linear-ish: only the
+    // starts at that vertex are tried — no n² rotation strings for big contours).
     const n = v.length;
-    const seqs: string[] = [];
+    const pts = v.map(pt);
+    let minPt = pts[0];
+    for (const p of pts) if (p < minPt) minPt = p;
+    let best: string | null = null;
     for (let s0 = 0; s0 < n; s0++) {
+      if (pts[s0] !== minPt) continue;
       const fwd: string[] = [];
       const rev: string[] = [];
       for (let k = 0; k < n; k++) {
         const i = (s0 + k) % n;
-        fwd.push(`${pt(v[i])}~${b(v[i].bulge ?? 0)}`);
+        fwd.push(`${pts[i]}~${b(v[i].bulge ?? 0)}`);
         const j = (s0 - k + n) % n;
         const prev = (j - 1 + n) % n;
-        rev.push(`${pt(v[j])}~${b(-(v[prev].bulge ?? 0))}`);
+        rev.push(`${pts[j]}~${b(-(v[prev].bulge ?? 0))}`);
       }
-      seqs.push(fwd.join(';'), rev.join(';'));
+      for (const cand of [fwd.join(';'), rev.join(';')]) if (best === null || cand < best) best = cand;
     }
-    seqs.sort();
-    // A closed 2-bulge polyline that is a full circle is the same cut as a CIRCLE.
-    if (n === 2 && Math.abs(Math.abs(v[0].bulge ?? 0) - 1) < 1e-9 && Math.abs(Math.abs(v[1].bulge ?? 0) - 1) < 1e-9 && Math.sign(v[0].bulge ?? 0) === Math.sign(v[1].bulge ?? 0)) {
-      const c = { x: (v[0].x + v[1].x) / 2, y: (v[0].y + v[1].y) / 2 };
-      return `C${pt(c)},${q(dist(v[0], v[1]) / 2)}`;
-    }
-    return `Pc${seqs[0]}`;
+    return `Pc${best}`;
   }
   return null;
 }
@@ -1513,102 +1629,199 @@ function openEndpoints(e: CadEntity): Point2D[] {
 }
 
 /**
- * Join loose segments into polylines. Endpoints within `tol` meet in one node; chains only run
- * through nodes where exactly two segments meet, so a stub or a T-junction never decides how a
- * loop is traversed (the loop stays closed, the stub is reported open). With `doJoin` off nothing
- * is merged or moved: only exact (`eps`) closures count as closed.
+ * Join loose segments into polylines — deterministic, independent of the source order:
+ *
+ * 1. Endpoints that coincide exactly (within `eps`) share a node.
+ * 2. Only with `doJoin`: a FREE end (node of degree 1) is joined to another free end within `tol`
+ *    only when each is the other's single candidate. Ambiguous gaps stay open (reported), a free end
+ *    is never pulled onto a junction, and the two ends of one straight line are never joined (a short
+ *    chamfer stays a chamfer; a nearly closed arc or polyline does close).
+ * 3. Chains run through degree-2 nodes; junctions (shared edges, T-joints) end chains without being
+ *    "open". A chain that returns to its start node is closed.
+ *
+ * With `doJoin` off nothing is merged, moved or rewritten: exact loops are only COUNTED as closed.
+ * Degenerate loops (two straight pieces back and forth) are never emitted as polylines.
  */
 function joinContours(entities: CadEntity[], tol: number, doJoin: boolean, eps = 1e-9): JoinOutcome {
   const out: CadEntity[] = [];
   const pieces: Piece[] = [];
   const consumed: CadEntity[] = [];
   const created: CadEntity[] = [];
-  const closeTol = doJoin ? tol : eps;
+  const exact = Math.max(eps, 1e-12);
+  const gapTol = doJoin ? Math.max(tol, exact) : exact;
   let closed = 0;
   let maxGap = 0;
+  const nonDegenerate = (verts: readonly PolylineVertex[]) => verts.length >= 3 || (verts.length === 2 && verts.some((q) => q.bulge));
   for (const e of entities) {
-    if (isClosedEntity(e, closeTol)) {
-      if (e.type === 'polyline' && !e.closed) {
-        // Open polyline whose last vertex returns to the first: write it as a real closed polyline.
-        const v = e.vertices;
-        maxGap = Math.max(maxGap, dist(v[0], v[v.length - 1]));
-        const norm = { ...e, id: createId(), vertices: v.slice(0, -1), closed: true } as PolylineEntity;
-        out.push(norm);
-        consumed.push(e);
-        created.push(norm);
-      } else out.push(e);
+    if (isClosedEntity(e, exact) && !(e.type === 'polyline' && !e.closed)) {
+      out.push(e);
       closed += 1;
       continue;
+    }
+    if (e.type === 'polyline' && !e.closed && e.vertices.length > 2) {
+      // Open polyline whose last vertex returns to the first.
+      const v = e.vertices;
+      const gap = dist(v[0], v[v.length - 1]);
+      if (gap <= gapTol && nonDegenerate(v.slice(0, -1))) {
+        closed += 1;
+        if (doJoin) {
+          if (gap > exact) maxGap = Math.max(maxGap, gap);
+          const norm = { ...e, id: createId(), vertices: v.slice(0, -1), closed: true } as PolylineEntity;
+          out.push(norm);
+          consumed.push(e);
+          created.push(norm);
+        } else out.push(e); // counted as closed, written untouched
+        continue;
+      }
     }
     const p = toPiece(e);
     if (p) pieces.push(p);
     else out.push(e); // open ellipse/spline: counted as open below
   }
 
-  // Nodes: endpoints within tol share one node.
-  const cell = Math.max(closeTol * 4, 1e-9);
-  const nodes: Array<{ p: Point2D; ends: Array<{ idx: number; end: 'a' | 'b' }> }> = [];
+  // 1. Exact nodes.
+  const cell = Math.max(exact * 4, 1e-9);
+  const nodePos: Point2D[] = [];
   const grid = new Map<string, number[]>();
-  const key = (x: number, y: number) => `${x},${y}`;
-  const nodeOf: Array<{ a: number; b: number }> = [];
   const nodeFor = (pt: Point2D): number => {
     const cx = Math.floor(pt.x / cell);
     const cy = Math.floor(pt.y / cell);
-    let best = -1;
-    let bestD = Infinity;
     for (let dx = -1; dx <= 1; dx++)
       for (let dy = -1; dy <= 1; dy++) {
-        for (const id of grid.get(key(cx + dx, cy + dy)) ?? []) {
-          const d = dist(pt, nodes[id].p);
-          if (d <= closeTol && d < bestD) {
-            best = id;
-            bestD = d;
-          }
-        }
+        for (const id of grid.get(`${cx + dx},${cy + dy}`) ?? []) if (dist(pt, nodePos[id]) <= exact) return id;
       }
-    if (best >= 0) {
-      maxGap = Math.max(maxGap, bestD);
-      return best;
-    }
-    nodes.push({ p: pt, ends: [] });
-    const id = nodes.length - 1;
-    const k = key(cx, cy);
+    nodePos.push(pt);
+    const id = nodePos.length - 1;
+    const k = `${cx},${cy}`;
     const arr = grid.get(k);
     if (arr) arr.push(id);
     else grid.set(k, [id]);
     return id;
   };
-  if (doJoin) {
-    pieces.forEach((p, idx) => {
-      const a = nodeFor(p.a);
-      const b = nodeFor(p.b);
-      nodes[a].ends.push({ idx, end: 'a' });
-      nodes[b].ends.push({ idx, end: 'b' });
-      nodeOf.push({ a, b });
+  const nodeOf = pieces.map((p) => ({ a: nodeFor(p.a), b: nodeFor(p.b) }));
+  // Union-find so gap joins merge nodes.
+  const parent = nodePos.map((_, i) => i);
+  const find = (i: number): number => {
+    while (parent[i] !== i) {
+      parent[i] = parent[parent[i]];
+      i = parent[i];
+    }
+    return i;
+  };
+  const degree = new Array<number>(nodePos.length).fill(0);
+  nodeOf.forEach(({ a, b }) => {
+    degree[a] += 1;
+    degree[b] += 1;
+  });
+
+  // 2. Unambiguous gap pairs between free ends.
+  if (doJoin && tol > exact) {
+    const free: number[] = [];
+    for (let n = 0; n < nodePos.length; n++) if (degree[n] === 1) free.push(n);
+    const owner = new Map<number, number>(); // free node → piece index
+    nodeOf.forEach(({ a, b }, idx) => {
+      if (degree[a] === 1) owner.set(a, idx);
+      if (degree[b] === 1) owner.set(b, idx);
     });
+    const fcell = Math.max(tol * 2, 1e-9);
+    const fgrid = new Map<string, number[]>();
+    for (const n of free) {
+      const k = `${Math.floor(nodePos[n].x / fcell)},${Math.floor(nodePos[n].y / fcell)}`;
+      const arr = fgrid.get(k);
+      if (arr) arr.push(n);
+      else fgrid.set(k, [n]);
+    }
+    const cands = new Map<number, number[]>();
+    for (const n of free) {
+      const p = nodePos[n];
+      const cx = Math.floor(p.x / fcell);
+      const cy = Math.floor(p.y / fcell);
+      const list: number[] = [];
+      for (let dx = -1; dx <= 1; dx++)
+        for (let dy = -1; dy <= 1; dy++)
+          for (const m of fgrid.get(`${cx + dx},${cy + dy}`) ?? []) {
+            if (m === n || dist(p, nodePos[m]) > tol) continue;
+            // Never close a straight line onto itself.
+            if (owner.get(m) === owner.get(n) && pieces[owner.get(n)!].kind === 'line') continue;
+            list.push(m);
+          }
+      cands.set(n, list);
+    }
+    for (const n of free) {
+      const c = cands.get(n)!;
+      if (c.length !== 1 || n > c[0]) continue;
+      const m = c[0];
+      const back = cands.get(m)!;
+      if (back.length !== 1 || back[0] !== n) continue;
+      parent[find(m)] = find(n);
+      maxGap = Math.max(maxGap, dist(nodePos[n], nodePos[m]));
+    }
   }
+  const ends = new Map<number, Array<{ idx: number; end: 'a' | 'b' }>>();
+  const nodeA: number[] = [];
+  const nodeB: number[] = [];
+  nodeOf.forEach(({ a, b }, idx) => {
+    const ra = find(a);
+    const rb = find(b);
+    nodeA.push(ra);
+    nodeB.push(rb);
+    (ends.get(ra) ?? ends.set(ra, []).get(ra)!).push({ idx, end: 'a' });
+    (ends.get(rb) ?? ends.set(rb, []).get(rb)!).push({ idx, end: 'b' });
+  });
+  const deg = (n: number) => ends.get(n)?.length ?? 0;
 
   let open = 0;
   let joinedSegments = 0;
   const openEnds: Point2D[] = [];
   const used = new Uint8Array(pieces.length);
 
-  const emit = (chain: Array<{ p: Piece; rev: boolean }>, isClosed: boolean) => {
+  const keepSources = (chain: Array<{ p: Piece; rev: boolean }>) => {
+    for (const c of chain) out.push(c.p.src);
+  };
+  const emit = (chain: Array<{ p: Piece; rev: boolean }>, startNode: number, endNode: number, isClosed: boolean) => {
     const first = chain[0];
     const start = first.rev ? first.p.b : first.p.a;
     const lastC = chain[chain.length - 1];
     const tail = lastC.rev ? lastC.p.a : lastC.p.b;
-    if (chain.length === 1 && !isClosed) {
-      const e = first.p.src;
-      out.push(e);
-      open += 1;
-      openEnds.push(...openEndpoints(e));
-      return;
+    if (!isClosed) {
+      // Only free ends make a contour "open"; ends on a junction are connected cut paths.
+      const freeStart = deg(startNode) === 1;
+      const freeEnd = deg(endNode) === 1;
+      if (freeStart) openEnds.push(start);
+      if (freeEnd) openEnds.push(tail);
+      if (freeStart || freeEnd) open += 1;
     }
-    joinedSegments += chain.length;
     const verts: PolylineVertex[] = [];
     for (const c of chain) verts.push(...pieceVertices(c.p, c.rev));
     if (!isClosed) verts.push({ x: tail.x, y: tail.y, bulge: 0 });
+    if (isClosed && !nonDegenerate(verts)) {
+      // A self-closing single piece: a nearly full arc becomes its circle; anything else stays.
+      if (chain.length === 1 && first.p.kind === 'arc' && doJoin && Math.abs(first.p.bulge) > 1) {
+        const src = first.p.src as ArcEntity;
+        const { startAngle: _s, endAngle: _e, clockwise: _c, ...base } = src as ArcEntity & { clockwise?: boolean };
+        const circle = { ...base, id: createId(), type: 'circle', center: src.center, radius: src.radius } as unknown as CircleEntity;
+        out.push(circle);
+        consumed.push(src);
+        created.push(circle);
+        closed += 1;
+        return;
+      }
+      // Back-and-forth pieces (or a degenerate self loop): keep them as they are — never a 1-vertex
+      // polyline. The overlap check reports doubled lines.
+      keepSources(chain);
+      open += 1;
+      return;
+    }
+    if (isClosed) closed += 1;
+    if (!doJoin || (chain.length === 1 && !isClosed)) {
+      keepSources(chain); // counted only
+      return;
+    }
+    if (chain.length === 1 && first.p.kind === 'line') {
+      keepSources(chain);
+      return;
+    }
+    joinedSegments += chain.length;
     const src = first.p.src;
     for (const c of chain) consumed.push(c.p.src);
     const joinedPoly = {
@@ -1624,57 +1837,47 @@ function joinContours(entities: CadEntity[], tol: number, doJoin: boolean, eps =
     } as PolylineEntity;
     out.push(joinedPoly);
     created.push(joinedPoly);
-    if (isClosed) closed += 1;
-    else {
-      open += 1;
-      openEnds.push(start, tail);
-    }
   };
 
-  if (!doJoin) {
-    for (const p of pieces) emit([{ p, rev: false }], false);
-  } else {
-    /** Walk from piece `idx` leaving through its `exit` end; returns the chain and the final node. */
-    const walk = (idx: number, rev: boolean, startNode: number) => {
-      const chain: Array<{ p: Piece; rev: boolean }> = [{ p: pieces[idx], rev }];
-      used[idx] = 1;
-      let node = rev ? nodeOf[idx].a : nodeOf[idx].b;
-      while (node !== startNode && nodes[node].ends.length === 2) {
-        const next = nodes[node].ends.find((en) => !used[en.idx]);
-        if (!next) break;
-        used[next.idx] = 1;
-        const r = next.end === 'b';
-        chain.push({ p: pieces[next.idx], rev: r });
-        node = r ? nodeOf[next.idx].a : nodeOf[next.idx].b;
-      }
-      return { chain, endNode: node };
-    };
-    // 1. Chains that start at a free end or a junction (node degree ≠ 2).
-    for (let n = 0; n < nodes.length; n++) {
-      if (nodes[n].ends.length === 2) continue;
-      for (const en of nodes[n].ends) {
-        if (used[en.idx]) continue;
-        const rev = en.end === 'b';
-        const { chain, endNode } = walk(en.idx, rev, n);
-        // Back at the junction it left from = a closed loop hanging off a stub/branch.
-        emit(chain, endNode === n);
-      }
+  /** Walk from piece `idx` (reversed or not) until a node of degree ≠ 2 or back at `startNode`. */
+  const walk = (idx: number, rev: boolean, startNode: number) => {
+    const chain: Array<{ p: Piece; rev: boolean }> = [{ p: pieces[idx], rev }];
+    used[idx] = 1;
+    let node = rev ? nodeA[idx] : nodeB[idx];
+    while (node !== startNode && deg(node) === 2) {
+      const next = ends.get(node)!.find((en) => !used[en.idx]);
+      if (!next) break;
+      used[next.idx] = 1;
+      const r = next.end === 'b';
+      chain.push({ p: pieces[next.idx], rev: r });
+      node = r ? nodeA[next.idx] : nodeB[next.idx];
     }
-    // 2. What is left are pure loops (every node has degree 2).
-    for (let i = 0; i < pieces.length; i++) {
-      if (used[i]) continue;
-      const startNode = nodeOf[i].a;
-      const { chain, endNode } = walk(i, false, startNode);
-      emit(chain, endNode === startNode);
+    return { chain, endNode: node };
+  };
+  // Chains that start at a free end or a junction (degree ≠ 2), in node order.
+  const nodeIds = [...ends.keys()].sort((x, y) => x - y);
+  for (const n of nodeIds) {
+    if (deg(n) === 2) continue;
+    for (const en of ends.get(n)!) {
+      if (used[en.idx]) continue;
+      const { chain, endNode } = walk(en.idx, en.end === 'b', n);
+      emit(chain, n, endNode, endNode === n);
     }
   }
+  // What is left are pure loops (every node has degree 2).
+  for (let i = 0; i < pieces.length; i++) {
+    if (used[i]) continue;
+    const startNode = nodeA[i];
+    const { chain, endNode } = walk(i, false, startNode);
+    emit(chain, startNode, endNode, endNode === startNode);
+  }
   for (const e of out) {
-    if ((e.type === 'ellipse' || e.type === 'spline') && !isClosedEntity(e, closeTol)) {
+    if ((e.type === 'ellipse' || e.type === 'spline') && !isClosedEntity(e, exact)) {
       open += 1;
       openEndpoints(e).forEach((p) => openEnds.push(p));
     }
   }
-  return { entities: out, closed, open, openEnds, joinedSegments, maxGap, consumed, created };
+  return { entities: out, closed, open, openEnds, joinedSegments: doJoin ? joinedSegments : 0, maxGap, consumed, created };
 }
 
 /**
@@ -1722,6 +1925,46 @@ function countOverlaps(entities: CadEntity[], tol: number): number {
       end = Math.max(end, arr[i][1]);
     }
   }
+  // Curved spans on the same circle (circle vs. arcs vs. bulge segments): coincident arcs are cut twice.
+  const t = Math.max(tol, 1e-6);
+  const arcs = new Map<string, Array<{ s: number; sweep: number }>>();
+  const addArc = (c: Point2D, r: number, st: number, sweep: number) => {
+    if (r <= t) return;
+    const k = `${Math.round(c.x / t)},${Math.round(c.y / t)},${Math.round(r / t)}`;
+    const arr = arcs.get(k) ?? [];
+    arr.push({ s: ((st % TWO_PI) + TWO_PI) % TWO_PI, sweep: Math.min(sweep, TWO_PI) });
+    arcs.set(k, arr);
+  };
+  for (const e of entities) {
+    if (e.type === 'circle') addArc(e.center, e.radius, 0, TWO_PI);
+    else if (e.type === 'arc') {
+      const { s: st, sweep } = arcCcw(e);
+      addArc(e.center, e.radius, st, sweep);
+    } else if (e.type === 'polyline') {
+      const v = e.vertices;
+      const n = e.closed ? v.length : v.length - 1;
+      for (let i = 0; i < n; i++) {
+        const g = v[i].bulge ? bulgeArcGeom(v[i], v[(i + 1) % v.length], v[i].bulge!) : null;
+        if (g) addArc(g.c, g.r, g.s, g.sweep);
+      }
+    }
+  }
+  for (const [k, arr] of arcs) {
+    if (arr.length < 2) continue;
+    const r = Number(k.split(',')[2]) * t;
+    const minAng = Math.max(1e-6, (2 * tol) / Math.max(r, 1e-9));
+    const inside = (a: { s: number; sweep: number }, ang: number) => ((((ang - a.s) % TWO_PI) + TWO_PI) % TWO_PI) < a.sweep - minAng;
+    for (let i = 0; i < arr.length; i++)
+      for (let j = i + 1; j < arr.length; j++) {
+        const a = arr[i];
+        const b = arr[j];
+        // Overlap when either span starts strictly inside the other, or both are full circles.
+        if ((a.sweep >= TWO_PI - 1e-9 && b.sweep >= TWO_PI - 1e-9) || inside(a, b.s + minAng / 2) || inside(b, a.s + minAng / 2)) {
+          overlaps += 1;
+          break;
+        }
+      }
+  }
   return overlaps;
 }
 
@@ -1747,8 +1990,7 @@ export function cleanDocumentForLaser(
   const ctx: ClassifyCtx = { doc, rules, profile, tol: Math.max(tol, 1e-9), units };
   const notes: string[] = [];
   const flat: FlatItem[] = [];
-  const flatStats: FlattenStats = { scaledCurves: 0 };
-  flattenEntities(doc, options.scopeIds ?? null, flat, flatStats);
+  flattenEntities(doc, options.scopeIds ?? null, flat);
 
   // Pass 1: block-name based title blocks (whole reference), types and names.
   for (const it of flat) it.cat = classifyByTypeAndName(it, ctx);
@@ -1802,17 +2044,25 @@ export function cleanDocumentForLaser(
     );
   }
   if (joined.open > 0) warnings.push(`${joined.open} open contour(s) — the laser path will not close (red dots in the preview).`);
-  if (overlaps > 0) warnings.push(`${overlaps} overlapping line(s) — the laser would cut twice.`);
+  if (overlaps > 0) warnings.push(`${overlaps} overlapping line(s)/arc(s) — the laser would cut twice.`);
   if (counts.unsupported > 0) warnings.push(`${counts.unsupported} unsupported object(s) removed (e.g. external references, multilines) — check the preview.`);
-  if (joined.maxGap > exactEps(units)) warnings.push(`Closed gap(s) up to ${(joined.maxGap * mmPerUnit(units)).toPrecision(2)} mm while joining.`);
+  // Rounding gaps (6-decimal exports) are a note; a visible gap the join bridged is worth a check.
+  if (joined.maxGap > exactEps(units)) {
+    const gapMm = joined.maxGap * mmPerUnit(units);
+    (gapMm > 0.01 ? warnings : notes).push(`Closed gap(s) up to ${gapMm.toPrecision(2)} mm while joining.`);
+  }
   warnings.push(...geoWarnings);
   const curves = joined.entities.filter((e) => e.type === 'ellipse' || e.type === 'spline').length;
   if (curves > 0 && profile.output.format === 'R12') {
     warnings.push(`${curves} ellipse/spline(s) will be written as fine polylines (R12 has no ELLIPSE/SPLINE) — choose R2000 to keep them exact.`);
   }
-  if (flatStats.scaledCurves > 0) {
-    warnings.push(`${flatStats.scaledCurves} arc/circle(s) in non-uniformly scaled block(s) were converted to fine line segments — check the cut quality.`);
+  // Non-uniformly scaled blocks (at any nesting depth): bulge arcs had to be tessellated.
+  const tessellated = flat.filter((it) => it.cat === null && it.scaled === 'bulge').length;
+  if (tessellated > 0) {
+    warnings.push(`${tessellated} polyline(s) with arcs in non-uniformly scaled block(s) were converted to fine line segments — check the cut quality.`);
   }
+  const ellipses = flat.filter((it) => it.cat === null && it.scaled === 'curve').length;
+  if (ellipses > 0) notes.push(`${ellipses} arc/circle(s) in non-uniformly scaled block(s) became exact ellipses.`);
   const unwritable = joined.entities.filter((e) => !laserWritable(e, profile.output.format));
   if (unwritable.length > 0) {
     const types = [...new Set(unwritable.map((e) => e.type))].join(', ');
@@ -1820,6 +2070,9 @@ export function cleanDocumentForLaser(
   }
   const geoRemoved = flat.filter((it) => it.geo && it.cat && isClosedEntity(it.e, ctx.tol)).length;
   if (geoRemoved > 0) notes.push(`${geoRemoved} closed shape(s) removed by geometry rules (frame, countersink…) — shown dashed in “Before”.`);
+  const geoThread = flat.filter((it) => it.geo && it.cat === 'thread').length;
+  const geoCentre = flat.filter((it) => it.geo && it.cat === 'centerline').length;
+  if (geoThread + geoCentre > 0) notes.push(`Recognised by geometry: ${geoThread} thread arc(s), ${geoCentre} centre-mark line(s).`);
   if (!profile.useGeometry) notes.push('Geometry rules are off in this profile — only layer/block names, types and linetypes were used.');
 
   // Preview.
@@ -1894,7 +2147,9 @@ function num(n: number): string {
   if (!Number.isFinite(n) || Math.abs(n) < 1e-10) return '0';
   const s = String(n);
   if (!/e/i.test(s)) return s;
-  return n.toFixed(12).replace(/0+$/, '').replace(/.$/, '');
+  // toFixed handles |n| < 1e21; strip trailing zeros, then a dangling decimal point.
+  if (Math.abs(n) >= 1e21) return n.toFixed(0);
+  return n.toFixed(12).replace(/0+$/, '').replace(/\.$/, '');
 }
 
 /** Can the laser writer put this kept object into the chosen DXF version? */
@@ -2034,6 +2289,15 @@ export function writeLaserDxfR12(entities: readonly CadEntity[], units: CadUnit,
         p(40, e.height || 2.5);
         p(1, (e.text ?? '').replace(/\s*[\r\n]+\s*/g, ' '));
         if (e.rotation) p(50, deg(e.rotation));
+        if (e.widthFactor && Math.abs(e.widthFactor - 1) > 1e-9) p(41, e.widthFactor);
+        if (e.obliqueDeg && Math.abs(e.obliqueDeg) > 1e-4) p(51, e.obliqueDeg);
+        if (e.align === 'center' || e.align === 'right') {
+          // Desk2D keeps the alignment point as the position (same as the main DXF writer).
+          p(72, e.align === 'center' ? 1 : 2);
+          p(11, e.position.x);
+          p(21, e.position.y);
+          p(31, 0);
+        }
         break;
       case 'point':
         head('POINT');

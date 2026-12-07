@@ -55,6 +55,7 @@ describe('cleanDocumentForLaser — synthetic sheet-metal drawing', () => {
     it(`removes all noise and keeps exact cut geometry (frame: ${frame})`, () => {
       const { dxf, expect: ex } = makeSheetMetalDrawing({ frame });
       const { res } = clean(dxf);
+      // The countersink has a "CSK 90°" callout next to it → confident, no review needed.
       expect(res.warnings.filter((w) => !w.startsWith('1 duplicate'))).toEqual([]);
       expect(res.closedContours).toBe(ex.closedContours);
       expect(res.openContours).toBe(0);
@@ -525,15 +526,25 @@ describe('council round 2 regressions', () => {
     expect(clean(dxf).res.counts.countersink).toBe(0);
   });
 
-  it('flags countersink rings on a plate without other features (could be washers on a sheet)', () => {
+  it('flags countersink rings removed by geometry without a CSK callout (could be washers on a sheet)', () => {
     const dxf = buildDxf({
       entities: [rect(0, 0, 200, 100), { t: 'CIRCLE', layer: '0', c: [50, 50], r: 10 }, { t: 'CIRCLE', layer: '0', c: [50, 50], r: 5.25 }],
     });
     const { res } = clean(dxf);
     expect(res.counts.countersink).toBe(1);
     expect(res.warnings.some((w) => w.includes('washers'))).toBe(true);
-    // The synthetic part with slot/holes is confident → no such warning.
-    expect(clean(makeSheetMetalDrawing({ frame: 'none' }).dxf).res.warnings).toEqual([]);
+    // An unrelated hole elsewhere is no evidence either way: still flagged.
+    const withHole = buildDxf({
+      entities: [rect(0, 0, 200, 100), { t: 'CIRCLE', layer: '0', c: [50, 50], r: 10 }, { t: 'CIRCLE', layer: '0', c: [50, 50], r: 5 }, { t: 'CIRCLE', layer: '0', c: [150, 50], r: 2 }],
+    });
+    expect(clean(withHole).res.warnings.some((w) => w.includes('washers'))).toBe(true);
+    // A countersink callout next to the hole is the drawing's own evidence: no review flag.
+    const withCallout = buildDxf({
+      entities: [rect(0, 0, 200, 100), { t: 'CIRCLE', layer: '0', c: [50, 50], r: 10 }, { t: 'CIRCLE', layer: '0', c: [50, 50], r: 5 }, { t: 'TEXT', layer: '0', p: [62, 62], text: '⌵ Ø20 x 90°' }],
+    });
+    const cal = clean(withCallout).res;
+    expect(cal.counts.countersink).toBe(1);
+    expect(cal.warnings).toEqual([]);
   });
 
   it('a large join tolerance never turns small holes or chamfers into debris/duplicates', () => {
@@ -626,13 +637,43 @@ describe('council round 2 regressions', () => {
     expect(res.counts.construction).toBe(1);
   });
 
-  it('warns when curves in a non-uniformly scaled block had to be approximated', () => {
-    const dxf = buildDxf({
-      blocks: [{ name: 'RND', entities: [{ t: 'CIRCLE', layer: '0', c: [0, 0], r: 5 }] }],
-      entities: [{ t: 'INSERT', name: 'RND', layer: '0', p: [0, 0], scale: 1 }],
-    }).replace(/ 41\n1\n 42\n1/, ' 41\n2\n 42\n1');
-    const { res } = clean(dxf.replace('41\n1\n42\n1', '41\n2\n42\n1'));
-    expect(res.warnings.some((w) => w.includes('non-uniformly scaled'))).toBe(true);
+  it('reports curves in non-uniformly scaled blocks — nested too — only for kept geometry', () => {
+    const stretch = (d: string) => d.replace(/ 41\n1\n 42\n1/g, ' 41\n2\n 42\n1').replace(/41\n1\n42\n1/g, '41\n2\n42\n1');
+    // A circle becomes an exact ellipse: a note, not a warning.
+    const circle = clean(
+      stretch(
+        buildDxf({
+          blocks: [{ name: 'RND', entities: [{ t: 'CIRCLE', layer: '0', c: [0, 0], r: 5 }] }],
+          entities: [{ t: 'INSERT', name: 'RND', layer: '0', p: [0, 0], scale: 1 }],
+        }),
+      ),
+    ).res;
+    expect(circle.kept.some((e) => e.type === 'ellipse')).toBe(true);
+    expect(circle.notes.some((n) => n.includes('exact ellipses'))).toBe(true);
+    // A bulged polyline one level down is tessellated: warning.
+    const nested = clean(
+      stretch(
+        buildDxf({
+          blocks: [
+            { name: 'INNER', entities: [{ t: 'LWPOLYLINE', layer: '0', closed: true, pts: [[-5, 0, 1], [5, 0, 1]] }] },
+            { name: 'OUTER', entities: [{ t: 'INSERT', name: 'INNER', layer: '0', p: [0, 0], scale: 1 }] },
+          ],
+          entities: [{ t: 'INSERT', name: 'OUTER', layer: '0', p: [0, 0], scale: 1 }],
+        }),
+      ),
+    ).res;
+    expect(nested.warnings.some((w) => w.includes('non-uniformly scaled'))).toBe(true);
+    // A stretched title block that is removed anyway: no warning.
+    const tb = clean(
+      stretch(
+        buildDxf({
+          blocks: [{ name: 'TITLEBLOCK', entities: [{ t: 'LWPOLYLINE', layer: '0', closed: true, pts: [[-5, 0, 1], [5, 0, 1]] }] }],
+          entities: [{ t: 'INSERT', name: 'TITLEBLOCK', layer: '0', p: [0, 0], scale: 1 }, rect(100, 0, 150, 50)],
+        }),
+      ),
+    ).res;
+    expect(tb.counts.titleblock).toBeGreaterThan(0);
+    expect(tb.warnings.some((w) => w.includes('non-uniformly scaled'))).toBe(false);
   });
 
   it('never writes numbers in exponent notation', () => {
@@ -657,3 +698,212 @@ describe('council round 2 regressions', () => {
     expect(clean(dxf).res.counts.centerline).toBe(0);
   });
 });
+
+describe('council round 3 regressions', () => {
+  const rect = (x0: number, y0: number, x1: number, y1: number, layer = '0') => ({
+    t: 'LWPOLYLINE', layer, closed: true, pts: [[x0, y0], [x1, y0], [x1, y1], [x0, y1]],
+  });
+  const tol1 = () => {
+    const p = getDefaultLaserProfile();
+    p.joinToleranceMm = 1;
+    return p;
+  };
+  const degenerate = (ents: CadEntity[]) => polysOf(ents).filter((p) => p.closed && (p.vertices.length < 2 || (p.vertices.length === 2 && !p.vertices.some((v) => v.bulge))));
+
+  it('a nearly closed single arc becomes its circle — never a 1-vertex polyline', () => {
+    const { res } = clean(buildDxf({ entities: [{ t: 'ARC', layer: '0', c: [0, 0], r: 10, s: 0, e: 359.9999 }] }));
+    expect(degenerate(res.kept)).toEqual([]);
+    expect(circlesOf(res.kept)).toHaveLength(1);
+    expect(res.closedContours).toBe(1);
+    expect(res.openContours).toBe(0);
+  });
+
+  it('a short chamfer inside the join tolerance stays exact (no vertex dropped, no edge tilted)', () => {
+    const dxf = buildDxf({
+      entities: [
+        { t: 'LINE', layer: '0', a: [0, 0], b: [50, 0] },
+        { t: 'LINE', layer: '0', a: [50, 0], b: [50.5, 0.5] },
+        { t: 'LINE', layer: '0', a: [50.5, 0.5], b: [50.5, 30] },
+        { t: 'LINE', layer: '0', a: [50.5, 30], b: [0, 30] },
+        { t: 'LINE', layer: '0', a: [0, 30], b: [0, 0] },
+        { t: 'LINE', layer: '0', a: [100, 0], b: [100.7, 0] },
+      ],
+    });
+    const { res } = clean(dxf, tol1());
+    const outline = polysOf(res.kept).find((p) => p.closed)!;
+    expect(outline.vertices.map((v) => `${v.x},${v.y}`).sort()).toEqual(['0,0', '0,30', '50,0', '50.5,0.5', '50.5,30'].sort());
+    // A lone 0.7 mm cut stays a line (reported open), never a closed blob.
+    expect(res.kept.some((e) => e.type === 'line')).toBe(true);
+    expect(degenerate(res.kept)).toEqual([]);
+    expect(res.closedContours).toBe(1);
+    expect(res.openContours).toBe(1);
+  });
+
+  it('ambiguous gaps are left open — the result does not depend on entity order', () => {
+    const ents = [
+      { t: 'LINE', layer: '0', a: [-10, 0], b: [0, 0] },
+      { t: 'LINE', layer: '0', a: [0.75, 0], b: [0.75, 10] },
+      { t: 'LINE', layer: '0', a: [1.5, 0], b: [11.5, 0] },
+    ];
+    const a = clean(buildDxf({ entities: ents }), tol1()).res;
+    const b = clean(buildDxf({ entities: [...ents].reverse() }), tol1()).res;
+    expect([a.openContours, a.kept.length, a.joinedSegments]).toEqual([b.openContours, b.kept.length, b.joinedSegments]);
+    expect(a.joinedSegments).toBe(0);
+  });
+
+  it('with Join off nothing is rewritten, but exact loops still count as closed', () => {
+    const dxf = buildDxf({
+      entities: [
+        { t: 'LWPOLYLINE', layer: '0', closed: false, pts: [[0, 0], [10, 0], [10, 10], [0, 0]] },
+        { t: 'LINE', layer: '0', a: [20, 0], b: [30, 0] },
+        { t: 'LINE', layer: '0', a: [30, 0], b: [30, 10] },
+        { t: 'LINE', layer: '0', a: [30, 10], b: [20, 10] },
+        { t: 'LINE', layer: '0', a: [20, 10], b: [20, 0] },
+      ],
+    });
+    const p = getDefaultLaserProfile();
+    p.joinContours = false;
+    const { doc, res } = clean(dxf, p);
+    expect(res.closedContours).toBe(2);
+    expect(res.openContours).toBe(0);
+    expect(res.joinedCreated).toEqual([]);
+    expect(res.kept.map((e) => e.id).sort()).toEqual(doc.entities.map((e) => e.id).sort());
+  });
+
+  it('writes tiny coordinates without losing digits', () => {
+    const res = clean(buildDxf({ entities: [{ t: 'LINE', layer: '0', a: [0.0000001, 0], b: [10, 0.00000015] }] })).res;
+    const { text } = writeLaserDxf(res, { format: 'R12', layerName: 'CUT', colorAci: 7 });
+    expect(text).toContain('\n0.0000001\r');
+    expect(text).toContain('\n0.00000015\r');
+  });
+
+  it('single-letter part prefixes are not frames / folds / stamps; Inventor tangent lines are bends', () => {
+    for (const n of ['H_FRAME', 'C_FRAME', 'U_FOLD', 'T_STAMP']) {
+      expect(classifyCadName(n), n).toBeNull();
+      expect(classifyCadName(n, true), n).toBeNull();
+    }
+    expect(classifyCadName('A3_RAMME', true)).toBe('titleblock');
+    expect(classifyCadName('IV_TANGENT')).toBe('bend');
+  });
+
+  it('a duplicate keeps the solid (or keep-layer) copy, never the dashed one', () => {
+    const dxf = buildDxf({
+      layers: [{ name: 'KONTUR', color: 7 }],
+      entities: [
+        { t: 'LINE', layer: '0', ltype: 'HIDDEN', a: [0, 0], b: [50, 0] },
+        { t: 'LINE', layer: '0', a: [0, 0], b: [50, 0] },
+        { t: 'LINE', layer: '0', a: [50, 0], b: [50, 30] },
+        { t: 'LINE', layer: '0', a: [50, 30], b: [0, 30] },
+        { t: 'LINE', layer: '0', a: [0, 30], b: [0, 0] },
+        { t: 'CIRCLE', layer: '0', ltype: 'HIDDEN', c: [20, 15], r: 3 },
+        { t: 'CIRCLE', layer: '0', c: [20, 15], r: 3 },
+        { t: 'CIRCLE', layer: '0', c: [100, 15], r: 10 },
+        { t: 'CIRCLE', layer: 'KONTUR', c: [100, 15], r: 10 },
+      ],
+    });
+    const p = getDefaultLaserProfile();
+    p.keepLayers = 'KONTUR';
+    const { res } = clean(dxf, p);
+    expect(res.closedContours).toBe(3);
+    expect(res.openContours).toBe(0);
+    expect(circlesOf(res.kept)).toHaveLength(2);
+    expect(res.counts.duplicates).toBe(3);
+  });
+
+  it('flags a part perimeter drawn as separate dashed lines', () => {
+    const dxf = buildDxf({
+      entities: [
+        { t: 'LINE', layer: '0', ltype: 'DASHED', a: [0, 0], b: [50, 0] },
+        { t: 'LINE', layer: '0', ltype: 'DASHED', a: [50, 0], b: [50, 30] },
+        { t: 'LINE', layer: '0', ltype: 'DASHED', a: [50, 30], b: [0, 30] },
+        { t: 'LINE', layer: '0', ltype: 'DASHED', a: [0, 30], b: [0, 0] },
+        { t: 'CIRCLE', layer: '0', c: [25, 15], r: 5 },
+      ],
+    });
+    expect(clean(dxf).res.warnings.some((w) => w.includes('dashed/centre linetype'))).toBe(true);
+  });
+
+  it('a concentric slit well outside a hole is not a thread mark', () => {
+    const dxf = buildDxf({ entities: [rect(-50, -50, 50, 50), { t: 'CIRCLE', layer: '0', c: [0, 0], r: 5 }, { t: 'ARC', layer: '0', c: [0, 0], r: 8, s: 0, e: 270 }] });
+    expect(clean(dxf).res.counts.thread).toBe(0);
+  });
+
+  it('a circle and the same circle drawn as four arcs are one cut (duplicate) or reported (overlap)', () => {
+    const quarters = { t: 'LWPOLYLINE', layer: '0', closed: true, pts: [[10, 0, Math.tan(Math.PI / 8)], [0, 10, Math.tan(Math.PI / 8)], [-10, 0, Math.tan(Math.PI / 8)], [0, -10, Math.tan(Math.PI / 8)]] };
+    const dxf = buildDxf({ entities: [{ t: 'CIRCLE', layer: '0', c: [0, 0], r: 10 }, quarters] });
+    expect(clean(dxf).res.counts.duplicates).toBe(1);
+    const noDup = clean(dxf, getDefaultLaserProfile(), { duplicates: false }).res;
+    expect(noDup.overlaps).toBeGreaterThan(0);
+    expect(noDup.warnings.some((w) => w.includes('cut twice'))).toBe(true);
+  });
+
+  it('the part bounds include bulge arcs (Fit part / thumbnails never crop a joined circle)', () => {
+    const dxf = buildDxf({ entities: [{ t: 'ARC', layer: '0', c: [0, 50], r: 10, s: 0, e: 180 }, { t: 'ARC', layer: '0', c: [0, 50], r: 10, s: 180, e: 360 }] });
+    const bb = clean(dxf).res.preview.cutBBox!;
+    expect(bb.minY).toBeLessThan(40.5);
+    expect(bb.maxY).toBeGreaterThan(59.5);
+  });
+
+  it('a slit through a hole centre is not a centre mark because a long rib crosses it', () => {
+    const dxf = buildDxf({
+      entities: [
+        { t: 'CIRCLE', layer: '0', c: [0, 0], r: 100 },
+        { t: 'LINE', layer: '0', a: [-10, 0], b: [10, 0] },
+        { t: 'LINE', layer: '0', a: [0, -100], b: [0, 100] },
+      ],
+    });
+    expect(clean(dxf).res.counts.centerline).toBe(0);
+  });
+
+  it('Conservative profile keeps dashed bend lines when the bend rule is off', () => {
+    const p = cloneConservative();
+    const dxf = buildDxf({ entities: [rect(0, 0, 100, 50), { t: 'LINE', layer: '0', ltype: 'PHANTOM', a: [50, 0], b: [50, 50] }] });
+    const { res } = clean(dxf, p, { bend: false });
+    expect(res.counts.bend + res.counts.construction).toBe(0);
+    expect(res.kept.some((e) => e.type === 'line')).toBe(true);
+  });
+
+  it('a dashed circle on a countersink layer is never rescued as the hole', () => {
+    const dxf = buildDxf({
+      layers: [{ name: 'CSK', color: 7 }],
+      entities: [rect(0, 0, 100, 50), { t: 'LWPOLYLINE', layer: '0', closed: true, pts: [[45, 25, 1], [55, 25, 1]] }, { t: 'CIRCLE', layer: 'CSK', ltype: 'DASHED', c: [50, 25], r: 9 }],
+    });
+    const { res } = clean(dxf);
+    expect(res.counts.countersink).toBe(1);
+    expect(circlesOf(res.kept)).toHaveLength(0);
+  });
+
+  it('a labelled front panel (START / STOP) is not a drawing frame', () => {
+    const dxf = buildDxf({
+      entities: [
+        rect(0, 0, 420, 297),
+        rect(20, 10, 410, 287),
+        { t: 'LINE', layer: '0', a: [230, 10], b: [230, 50] },
+        { t: 'LINE', layer: '0', a: [230, 50], b: [410, 50] },
+        { t: 'LINE', layer: '0', a: [320, 10], b: [320, 50] },
+        { t: 'TEXT', layer: '0', p: [240, 30], text: 'START' },
+        { t: 'TEXT', layer: '0', p: [330, 30], text: 'STOP' },
+        { t: 'CIRCLE', layer: '0', c: [100, 150], r: 5 },
+      ],
+    });
+    const { res } = clean(dxf);
+    expect(res.counts.titleblock).toBe(0);
+    expect(polysOf(res.kept).filter((p) => p.closed)).toHaveLength(2);
+  });
+
+  it('R12 keeps text alignment and width factor', () => {
+    const base = clean(buildDxf({ entities: [rect(0, 0, 50, 20)] })).res;
+    const text = { id: 't1', type: 'text', layer: '0', color: 'BYLAYER', linetype: 'BYLAYER', lineweight: -1, ltscale: 1, position: { x: 40, y: 5 }, text: 'P-1', height: 3, rotation: 0, align: 'right', widthFactor: 2 } as unknown as CadEntity;
+    const r12 = writeLaserDxf({ ...base, kept: [...base.kept, text] }, { format: 'R12', layerName: 'CUT', colorAci: 7 }).text;
+    const back = parseDxf(r12, 'o.dxf').entities.find((e) => e.type === 'text') as unknown as { align: string; widthFactor?: number; position: { x: number } };
+    expect(back.align).toBe('right');
+    expect(back.widthFactor).toBe(2);
+    expect(back.position.x).toBeCloseTo(40, 9);
+  });
+});
+
+function cloneConservative(): LaserCleanupProfile {
+  const p = sanitizeLaserProfile({ ...getDefaultLaserProfile(), id: 'c', name: 'c' })!;
+  p.useGeometry = false;
+  return p;
+}

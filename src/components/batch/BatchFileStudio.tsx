@@ -35,6 +35,8 @@ export interface BatchColumn<R> {
   /** Value used for sorting (and for rendering when `render` is absent). */
   value: (item: BatchItem<R>) => BatchSortValue;
   render?: (item: BatchItem<R>) => React.ReactNode;
+  /** Default true. `false` = plain header (e.g. a thumbnail column). */
+  sortable?: boolean;
 }
 
 export interface BatchRuleToggle {
@@ -96,7 +98,11 @@ export interface BatchOperation<R> {
   reportMeta?: () => Record<string, unknown>;
   /** Operation settings (profile picker, output options) shown in a collapsible panel. */
   settingsPanel?: React.ReactNode;
-  /** Optional in-drawing action for `custom` sources (e.g. "Apply to drawing" with Undo). */
+  /**
+   * Optional in-drawing action for `custom` sources (e.g. "Apply to drawing" with Undo). `apply`
+   * must NOT close the studio: the studio closes itself afterwards when no other batch work is
+   * open, otherwise it stays open (nothing unsaved is ever discarded by Apply).
+   */
   applyToDrawing?: {
     label: string;
     canApply: (item: BatchItem<R>) => boolean;
@@ -221,6 +227,8 @@ export function BatchFileStudio<R>(props: BatchFileStudioProps<R>): React.ReactE
   const [showSettings, setShowSettings] = useState(true);
   const [lastSaveRev, setLastSaveRev] = useState(0);
   const [editRev, setEditRev] = useState(0);
+  /** Bumped on every explicit pick — clicking the already selected row counts as a new look. */
+  const [pickSeq, setPickSeq] = useState(0);
 
   const cardRef = useRef<HTMLDivElement>(null);
   const listRef = useRef<HTMLDivElement>(null);
@@ -291,7 +299,7 @@ export function BatchFileStudio<R>(props: BatchFileStudioProps<R>): React.ReactE
     setItems((prev) =>
       prev.map((it) => {
         bumpRev(it.id);
-        return { ...it, status: 'queued', reviewed: false };
+        return { ...it, status: 'queued', reviewed: false, savedAs: undefined };
       }),
     );
     setEditRev((r) => r + 1);
@@ -363,11 +371,12 @@ export function BatchFileStudio<R>(props: BatchFileStudioProps<R>): React.ReactE
     if (!selected || selected.reviewed || userPickRef.current !== selected.id) return;
     if (selected.status !== 'ready' && selected.status !== 'warning') return;
     setItems((prev) => prev.map((it) => (it.id === selected.id ? { ...it, reviewed: true } : it)));
-  }, [selected]);
+  }, [selected, pickSeq]);
 
   const pick = useCallback((id: string | null) => {
     userPickRef.current = id;
     setSelectedId(id);
+    setPickSeq((n) => n + 1);
   }, []);
 
   // Keep the selected row scrolled into view.
@@ -431,9 +440,15 @@ export function BatchFileStudio<R>(props: BatchFileStudioProps<R>): React.ReactE
 
   // ---- item mutations ----
   const patchItem = (id: string, patch: Partial<BatchItem<R>>, reprocess = false) => {
-    if (reprocess) bumpRev(id);
+    if (reprocess) {
+      bumpRev(id);
+      // The new result has not been looked at yet: it needs a fresh pick (click / ↑↓) to count as reviewed.
+      if (userPickRef.current === id) userPickRef.current = null;
+    }
     setItems((prev) =>
-      prev.map((it) => (it.id === id ? { ...it, ...patch, ...(reprocess ? { status: 'queued' as const, reviewed: false } : {}) } : it)),
+      prev.map((it) =>
+        it.id === id ? { ...it, ...patch, ...(reprocess ? { status: 'queued' as const, reviewed: false, savedAs: undefined } : {}) } : it,
+      ),
     );
     setEditRev((r) => r + 1);
   };
@@ -490,23 +505,17 @@ export function BatchFileStudio<R>(props: BatchFileStudioProps<R>): React.ReactE
   };
 
   // ---- report + save ----
-  const buildReportRows = useCallback(
-    (list: readonly BatchItem<R>[]) =>
-      list.map((it) => ({ ...baseBatchReportRow(it), ...(opRef.current.reportFields?.(it) ?? {}) })),
-    [],
-  );
-
   const reportBase = `${operation.id}-report`;
-  const buildReports = (list: readonly BatchItem<R>[]) => {
-    const rows = buildReportRows(list);
+  const buildReports = (list: readonly BatchItem<R>[], op: BatchOperation<R> = opRef.current) => {
+    const rows = list.map((it) => ({ ...baseBatchReportRow(it), ...(op.reportFields?.(it) ?? {}) }));
     const csv = buildBatchCsv(rows);
     const json = JSON.stringify(
       {
-        operation: operation.id,
-        title: operation.title,
+        operation: op.id,
+        title: op.title,
         createdAt: new Date().toISOString(),
-        ...(operation.reportMeta?.() ?? {}),
-        summary: summarizeBatch(list, opRef.current.canSave),
+        ...(op.reportMeta?.() ?? {}),
+        summary: summarizeBatch(list, op.canSave),
         items: rows,
       },
       null,
@@ -516,13 +525,19 @@ export function BatchFileStudio<R>(props: BatchFileStudioProps<R>): React.ReactE
   };
 
   /**
-   * Everything one Save writes, built once: output bytes, final names, report texts and the edit
-   * revision. The overwrite prompt confirms exactly this snapshot — later UI changes do not leak in.
+   * Everything one Save writes, built once from ONE operation state: output bytes, final names,
+   * report texts and the edit revision. If the settings or any saved item change while the
+   * (possibly async) outputs are being built, the snapshot is rejected — a Save never mixes two
+   * settings. The overwrite prompt confirms exactly this snapshot.
    */
   type SaveSnapshot = SaveSnapshotState;
 
-  const buildSnapshot = async (): Promise<SaveSnapshot> => {
-    const saveable = items.filter((it) => isBatchItemSaveable(it, operation.canSave));
+  const buildSnapshot = async (): Promise<SaveSnapshot | 'changed'> => {
+    const op = opRef.current;
+    const configAtStart = op.configKey;
+    const list = itemsRef.current;
+    const saveable = list.filter((it) => isBatchItemSaveable(it, op.canSave));
+    const revs = new Map(saveable.map((it) => [it.id, revRef.current.get(it.id) ?? 0]));
     const names = uniquifyBatchFileNames(saveable.map((it) => buildBatchOutputFileName(it.fileName, naming)));
     const files: BatchSaveFile[] = [];
     const itemIds: string[] = [];
@@ -530,7 +545,7 @@ export function BatchFileStudio<R>(props: BatchFileStudioProps<R>): React.ReactE
     for (let i = 0; i < saveable.length; i++) {
       const it = saveable[i];
       try {
-        const out = await operation.buildOutput(it);
+        const out = await op.buildOutput(it);
         if (!out) {
           failed.push(it.fileName);
           continue;
@@ -541,53 +556,106 @@ export function BatchFileStudio<R>(props: BatchFileStudioProps<R>): React.ReactE
         failed.push(`${it.fileName} (${err instanceof Error ? err.message : String(err)})`);
       }
     }
+    if (opRef.current.configKey !== configAtStart || saveable.some((it) => (revRef.current.get(it.id) ?? 0) !== revs.get(it.id))) return 'changed';
     let reports: SaveSnapshot['reports'] = null;
     if (includeReport) {
-      const savedItems = items.map((it) => {
+      // "savedAs" in the report = this Save only (an earlier ZIP name never leaks in).
+      const savedItems = list.map((it) => {
         const idx = itemIds.indexOf(it.id);
-        return idx >= 0 ? { ...it, savedAs: files[idx].fileName } : it;
+        return { ...it, savedAs: idx >= 0 ? files[idx].fileName : undefined };
       });
-      reports = buildReports(savedItems);
+      reports = buildReports(savedItems, op);
     }
     return { files, itemIds, failed, reports, rev: editRev };
   };
 
-  const markSaved = (snap: SaveSnapshot) => {
-    const byId = new Map(snap.itemIds.map((id, i) => [id, snap.files[i].fileName]));
+  const markSaved = (snap: SaveSnapshot, onlyNames?: ReadonlySet<string>) => {
+    const byId = new Map(
+      snap.itemIds.map((id, i) => [id, snap.files[i].fileName] as const).filter(([, name]) => !onlyNames || onlyNames.has(name)),
+    );
     setItems((prev) => prev.map((it) => (byId.has(it.id) ? { ...it, savedAs: byId.get(it.id) } : it)));
-    // Edits made while a prompt was open stay "unsaved".
-    setLastSaveRev(snap.rev);
+    // Edits made while a prompt was open stay "unsaved"; a partial save leaves the batch unsaved.
+    if (!onlyNames) setLastSaveRev(snap.rev);
   };
 
-  const writeToFolder = async (dir: BrowserDirHandle, snap: SaveSnapshot, overwritten: number) => {
-    let written = 0;
-    for (const f of snap.files) {
-      const fh = await dir.getFileHandle(f.fileName, { create: true });
-      const w = await fh.createWritable();
-      await w.write(new Blob([f.bytes as unknown as BlobPart], { type: f.mimeType ?? 'application/octet-stream' }));
-      await w.close();
-      written += 1;
-    }
-    if (snap.reports) {
-      for (const [name, data] of [[`${reportBase}.csv`, snap.reports.csv], [`${reportBase}.json`, snap.reports.json]] as const) {
-        const fh = await dir.getFileHandle(name, { create: true });
-        const w = await fh.createWritable();
-        await w.write(data);
-        await w.close();
+  const snapshotTargets = (snap: SaveSnapshot) => [
+    ...snap.files.map((f) => ({ name: f.fileName, data: new Blob([f.bytes as unknown as BlobPart], { type: f.mimeType ?? 'application/octet-stream' }) as Blob | string, report: false })),
+    ...(snap.reports
+      ? [
+          { name: `${reportBase}.csv`, data: snap.reports.csv as Blob | string, report: true },
+          { name: `${reportBase}.json`, data: snap.reports.json as Blob | string, report: true },
+        ]
+      : []),
+  ];
+
+  const existingIn = async (dir: BrowserDirHandle, names: readonly string[]) => {
+    const existing: string[] = [];
+    for (const name of names) {
+      try {
+        await dir.getFileHandle(name);
+        existing.push(name);
+      } catch {
+        /* does not exist */
       }
     }
+    return existing;
+  };
+
+  /**
+   * Write a snapshot. Only names in `confirmed` may already exist; every other target is re-checked
+   * right before it is written, and a file that appeared since the check stops the save untouched.
+   * A failure part-way reports exactly which files were written.
+   */
+  const writeToFolder = async (dir: BrowserDirHandle, snap: SaveSnapshot, confirmed: ReadonlySet<string>) => {
+    const written: string[] = [];
+    let overwrote = 0;
+    let overwroteReports = 0;
+    try {
+      for (const t of snapshotTargets(snap)) {
+        if (confirmed.has(t.name)) {
+          if (t.report) overwroteReports += 1;
+          else overwrote += 1;
+        } else if ((await existingIn(dir, [t.name])).length > 0) {
+          throw new Error(`“${t.name}” appeared in the folder after the check and was NOT overwritten`);
+        }
+        const fh = await dir.getFileHandle(t.name, { create: true });
+        const w = await fh.createWritable();
+        await w.write(t.data);
+        await w.close();
+        written.push(t.name);
+      }
+    } catch (err) {
+      markSaved(snap, new Set(written));
+      const shown = written.slice(0, 5).join(', ') + (written.length > 5 ? '…' : '');
+      const text = `Save stopped: ${err instanceof Error ? err.message : String(err)}. ${
+        written.length > 0 ? `Written before the stop: ${written.length} file(s) (${shown}).` : 'Nothing was written.'
+      } Save again to write the rest.`;
+      setBanner({ kind: 'error', text });
+      onLog?.(`${opRef.current.title}: ${text}`);
+      return;
+    }
     markSaved(snap);
-    const tail = overwritten > 0 ? ` Overwrote ${overwritten} existing file(s) as confirmed.` : ' No existing file was changed.';
-    const msg = `Saved ${written} file(s) to folder "${dir.name ?? 'selected folder'}"${snap.reports ? ' + report (CSV/JSON)' : ''}.${tail}`;
+    const dataFiles = snap.files.length;
+    const tail =
+      overwrote + overwroteReports > 0
+        ? ` Overwrote ${overwrote} existing file(s)${overwroteReports > 0 ? ` and ${overwroteReports} report file(s)` : ''} as confirmed.`
+        : ' No existing file was changed.';
+    const msg = `Saved ${dataFiles} file(s) to folder "${dir.name ?? 'selected folder'}"${snap.reports ? ' + report (CSV/JSON)' : ''}.${tail}`;
     setBanner({ kind: snap.failed.length > 0 ? 'warn' : 'ok', text: snap.failed.length > 0 ? `${msg} Not saved: ${snap.failed.join(', ')}` : msg });
-    onLog?.(`${operation.title}: ${msg}`);
+    onLog?.(`${opRef.current.title}: ${msg}`);
   };
 
   const handleSave = async () => {
-    if (saving || notesPending > 0) return;
+    if (saving || notesPending > 0 || firstConfig.current !== operation.configKey) return;
+    setOverwritePrompt(null);
     setSaving(true);
     try {
-      const snap = await buildSnapshot();
+      const built = await buildSnapshot();
+      if (built === 'changed') {
+        setBanner({ kind: 'warn', text: 'Settings or files changed while saving — nothing was written. Wait for processing to finish, then Save again.' });
+        return;
+      }
+      const snap = built;
       if (snap.files.length === 0) {
         setBanner({
           kind: 'warn',
@@ -606,22 +674,13 @@ export function BatchFileStudio<R>(props: BatchFileStudioProps<R>): React.ReactE
           setBanner({ kind: 'info', text: 'Folder selection cancelled — nothing was written.' });
           return;
         }
-        const existing: string[] = [];
-        const targets = [...snap.files.map((f) => f.fileName), ...(snap.reports ? [`${reportBase}.csv`, `${reportBase}.json`] : [])];
-        for (const name of targets) {
-          try {
-            await dir.getFileHandle(name);
-            existing.push(name);
-          } catch {
-            /* does not exist */
-          }
-        }
+        const existing = await existingIn(dir, snapshotTargets(snap).map((t) => t.name));
         if (existing.length > 0) {
-          // "Overwrite" writes exactly this snapshot — nothing is recomputed afterwards.
+          // "Overwrite" writes exactly this snapshot and only these names — nothing is recomputed.
           setOverwritePrompt({ dir, snap, existing });
           return;
         }
-        await writeToFolder(dir, snap, 0);
+        await writeToFolder(dir, snap, new Set());
       } else {
         const zipEntries: Array<{ name: string; data: Uint8Array | string }> = snap.files.map((f) => ({ name: f.fileName, data: f.bytes }));
         if (snap.reports) zipEntries.push({ name: `${reportBase}.csv`, data: snap.reports.csv }, { name: `${reportBase}.json`, data: snap.reports.json });
@@ -635,6 +694,28 @@ export function BatchFileStudio<R>(props: BatchFileStudioProps<R>): React.ReactE
       }
     } catch (err) {
       setBanner({ kind: 'error', text: `Save failed: ${err instanceof Error ? err.message : String(err)}. Try “ZIP download” instead.` });
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  /** Confirmed overwrite: re-check the folder; a NEW collision asks again instead of writing. */
+  const confirmOverwrite = async () => {
+    const p = overwritePrompt;
+    if (!p) return;
+    setOverwritePrompt(null);
+    setSaving(true);
+    try {
+      const now = await existingIn(p.dir, snapshotTargets(p.snap).map((t) => t.name));
+      const confirmed = new Set(p.existing);
+      if (now.some((n) => !confirmed.has(n))) {
+        setOverwritePrompt({ ...p, existing: now });
+        setBanner({ kind: 'warn', text: 'More files appeared in the folder since the check — nothing was written. Confirm again.' });
+        return;
+      }
+      await writeToFolder(p.dir, p.snap, confirmed);
+    } catch (err) {
+      setBanner({ kind: 'error', text: `Save failed: ${err instanceof Error ? err.message : String(err)}` });
     } finally {
       setSaving(false);
     }
@@ -766,8 +847,23 @@ export function BatchFileStudio<R>(props: BatchFileStudioProps<R>): React.ReactE
       applyAction &&
       selected.source.kind === 'custom' &&
       (selected.status === 'ready' || selected.status === 'warning') &&
+      notesPending === 0 &&
       applyAction.canApply(selected),
   );
+  /**
+   * Apply to the drawing, then close only when that discards nothing: with other (unsaved) files
+   * in the batch the studio stays open — Apply never throws batch work away.
+   */
+  const applySelected = () => {
+    if (!selected || !applyAction || !canApplySelected) return;
+    applyAction.apply(selected);
+    const otherWork = items.some((it) => it.id !== selected.id && (it.source.kind === 'file' || it.note.trim() !== ''));
+    if (!otherWork || !unsaved) {
+      onClose();
+      return;
+    }
+    setBanner({ kind: 'ok', text: `${applyAction.label}: done (Ctrl+Z undoes it). The batch stays open — your other files are not saved yet.` });
+  };
 
   const headerCell = (key: string, label: string, title?: string, align?: string) => (
     <th
@@ -951,7 +1047,15 @@ export function BatchFileStudio<R>(props: BatchFileStudioProps<R>): React.ReactE
                       {headerCell('status', 'Status')}
                       {headerCell('note', 'Note')}
                       {headerCell('warnings', 'Warnings')}
-                      {operation.columns.map((c) => headerCell(c.id, c.header, c.title, c.align))}
+                      {operation.columns.map((c) =>
+                        c.sortable === false ? (
+                          <th key={c.id} scope="col" className={`bfs-th ${c.align ? `bfs-${c.align}` : ''}`} title={c.title}>
+                            {c.header}
+                          </th>
+                        ) : (
+                          headerCell(c.id, c.header, c.title, c.align)
+                        ),
+                      )}
                       <th scope="col" className="bfs-th" aria-label="Remove" />
                     </tr>
                   </thead>
@@ -1190,18 +1294,8 @@ export function BatchFileStudio<R>(props: BatchFileStudioProps<R>): React.ReactE
             <button
               type="button"
               className="mini-btn accent"
-              onClick={async () => {
-                const p = overwritePrompt;
-                setOverwritePrompt(null);
-                setSaving(true);
-                try {
-                  await writeToFolder(p.dir, p.snap, p.existing.length);
-                } catch (err) {
-                  setBanner({ kind: 'error', text: `Save failed: ${err instanceof Error ? err.message : String(err)}` });
-                } finally {
-                  setSaving(false);
-                }
-              }}
+              data-testid="bfs-overwrite-confirm"
+              onClick={() => void confirmOverwrite()}
             >
               Overwrite {overwritePrompt.existing.length}
             </button>
@@ -1295,7 +1389,7 @@ export function BatchFileStudio<R>(props: BatchFileStudioProps<R>): React.ReactE
                       ? 'Wait until the drawing is processed — or nothing to change'
                       : 'Select the “current drawing” row to apply in place'
                 }
-                onClick={() => selected && applyAction.apply(selected)}
+                onClick={applySelected}
               >
                 {applyAction.label}
               </button>
