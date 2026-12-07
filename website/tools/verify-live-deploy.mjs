@@ -100,6 +100,16 @@ async function main() {
     'GET /version.json is uncached (no-store)',
     `Cache-Control: ${verCc || '(missing)'}`,
   );
+  record(
+    (verManifest.headers.get('access-control-allow-origin') || '').trim() === '*',
+    'GET /version.json allows CORS (Access-Control-Allow-Origin: *)',
+    `ACAO: ${verManifest.headers.get('access-control-allow-origin') || '(missing)'}`,
+  );
+  record(
+    (verManifest.headers.get('cross-origin-resource-policy') || '').trim().toLowerCase() === 'cross-origin',
+    'GET /version.json sets Cross-Origin-Resource-Policy: cross-origin',
+    `CORP: ${verManifest.headers.get('cross-origin-resource-policy') || '(missing)'}`,
+  );
   let verJsonOk = false;
   try {
     const parsed = JSON.parse(verManifest.text);

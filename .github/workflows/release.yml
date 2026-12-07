@@ -42,6 +42,8 @@ jobs:
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           npm test
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          node scripts/test-updater-manifest.mjs
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           npm run check-licenses
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           npm run build:ai
@@ -83,8 +85,6 @@ jobs:
       - name: Build Native Tauri 2 Windows installers (NSIS .exe & WiX .msi — reusing exact verified dist/)
         shell: pwsh
         env:
-          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
-          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
           TAURI_UPDATER_PUBKEY: ${{ vars.TAURI_UPDATER_PUBKEY }}
         run: |
           $env:VITE_ENABLE_AI = 'false'
@@ -124,8 +124,17 @@ jobs:
           }
 
           $hasCargoLock = Test-Path -LiteralPath 'src-tauri\Cargo.lock' -PathType Leaf
+          if ($hasCargoLock) {
+            cargo test --manifest-path src-tauri\Cargo.toml --locked
+          } else {
+            cargo test --manifest-path src-tauri\Cargo.toml
+          }
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+          $tauriCli = '@tauri-apps/cli@2.5.0'
           $pkgVer = [string](Get-Content -LiteralPath package.json -Raw | ConvertFrom-Json).version
-          # WiX MSI requires numeric-only prerelease identifiers (e.g. 1.0.0-beta.1 -> 1.0.0-1)
+          # WiX MSI requires numeric-only prerelease identifiers (e.g. 1.0.0-beta.1 -> 1.0.0-1).
+          # MSI does NOT embed plugins.updater (uses download fallback to /dl/win-msi and reads true SemVer from CARGO_PKG_VERSION).
           $msiVer = $pkgVer
           if ($pkgVer -match '^(\d+\.\d+\.\d+)-.*?(\d+)$') {
             $msiVer = "$($Matches[1])-$($Matches[2])"
@@ -134,26 +143,33 @@ jobs:
           }
           $tauriConfObj = Get-Content -LiteralPath 'src-tauri\tauri.conf.json' -Raw | ConvertFrom-Json
           $configuredPubkey = if ($env:TAURI_UPDATER_PUBKEY) { $env:TAURI_UPDATER_PUBKEY.Trim() } elseif ($tauriConfObj.plugins -and $tauriConfObj.plugins.updater -and $tauriConfObj.plugins.updater.pubkey) { [string]$tauriConfObj.plugins.updater.pubkey } else { '' }
-          $enableUpdaterSigning = (-not [string]::IsNullOrWhiteSpace($env:TAURI_SIGNING_PRIVATE_KEY)) -and ($configuredPubkey.Length -ge 20)
+          $enableUpdaterPubkey = ($configuredPubkey.Length -ge 20)
           $repoSlug = if ($env:GITHUB_REPOSITORY) { $env:GITHUB_REPOSITORY } else { 'owskov/Desk2D' }
-          $updaterPluginsCfg = if ($enableUpdaterSigning) {
+          $updaterPluginsCfg = if ($enableUpdaterPubkey) {
             @{
               updater = @{
                 pubkey = $configuredPubkey
-                endpoints = @("https://github.com/$repoSlug/releases/latest/download/latest.json")
+                endpoints = @(
+                  'https://desk2d.com/latest.json',
+                  "https://github.com/$repoSlug/releases/download/updater-latest/latest.json"
+                )
               }
             }
           } else { $null }
 
+          $msiCfgPath = Join-Path $env:RUNNER_TEMP 'tauri-msi-override.json'
           $msiCfgObj = @{ version = $msiVer; build = @{ beforeBuildCommand = '' } }
-          if ($updaterPluginsCfg) { $msiCfgObj.plugins = $updaterPluginsCfg }
-          $msiCfg = ($msiCfgObj | ConvertTo-Json -Depth 6 -Compress)
-          if ($hasCargoLock) {
-            npx --yes @tauri-apps/cli@2 build --bundles msi --config $msiCfg -- --locked
-          } else {
-            npx --yes @tauri-apps/cli@2 build --bundles msi --config $msiCfg
+          Set-Content -LiteralPath $msiCfgPath -Value ($msiCfgObj | ConvertTo-Json -Depth 6) -Encoding UTF8
+          try {
+            if ($hasCargoLock) {
+              npx --yes $tauriCli build --bundles msi --config $msiCfgPath -- --locked
+            } else {
+              npx --yes $tauriCli build --bundles msi --config $msiCfgPath
+            }
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          } finally {
+            Remove-Item -LiteralPath $msiCfgPath -Force -ErrorAction SilentlyContinue
           }
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           $afterManifest = Get-DirManifestHash 'dist'
           if ($beforeManifest -ne $afterManifest) { throw "Frontend dist/ whole-directory SHA-256 manifest drifted during Tauri MSI build!" }
 
@@ -207,25 +223,32 @@ jobs:
             Remove-Item -LiteralPath $msiStage -Recurse -Force -ErrorAction SilentlyContinue
           }
 
-          # 2b. Build NSIS setup .exe with full SemVer version (and Ed25519 updater artifacts when signing key is configured)
+          # 2b. Build NSIS setup .exe with full SemVer version (public updater key embedded if configured; private signing runs in isolated publish step)
+          $nsisCfgPath = Join-Path $env:RUNNER_TEMP 'tauri-nsis-override.json'
           $nsisCfgObj = @{ build = @{ beforeBuildCommand = '' } }
-          if ($enableUpdaterSigning) {
-            $nsisCfgObj.bundle = @{ createUpdaterArtifacts = $true }
+          if ($enableUpdaterPubkey) {
             $nsisCfgObj.plugins = $updaterPluginsCfg
-            Write-Host "Tauri updater signing ENABLED (Ed25519 pubkey configured -> generating NSIS .sig updater artifact)."
+            Write-Host "Tauri updater pubkey embedded in NSIS build (signing happens in isolated publish-release step)."
           } else {
-            Write-Host "Tauri updater signing skipped (set TAURI_SIGNING_PRIVATE_KEY secret and TAURI_UPDATER_PUBKEY repo variable to enable in-app desktop updates)."
+            Write-Host "Tauri updater pubkey not configured (set TAURI_UPDATER_PUBKEY repo variable + TAURI_SIGNING_PRIVATE_KEY secret to enable signed in-app desktop updates)."
           }
-          $nsisCfgJson = ($nsisCfgObj | ConvertTo-Json -Depth 6 -Compress)
-          if ($hasCargoLock) {
-            npx --yes @tauri-apps/cli@2 build --bundles nsis --config $nsisCfgJson -- --locked
-          } else {
-            npx --yes @tauri-apps/cli@2 build --bundles nsis --config $nsisCfgJson
+          Set-Content -LiteralPath $nsisCfgPath -Value ($nsisCfgObj | ConvertTo-Json -Depth 6) -Encoding UTF8
+          try {
+            if ($hasCargoLock) {
+              npx --yes $tauriCli build --bundles nsis --config $nsisCfgPath -- --locked
+            } else {
+              npx --yes $tauriCli build --bundles nsis --config $nsisCfgPath
+            }
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          } finally {
+            Remove-Item -LiteralPath $nsisCfgPath -Force -ErrorAction SilentlyContinue
           }
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           $afterNsisManifest = Get-DirManifestHash 'dist'
           if ($beforeManifest -ne $afterNsisManifest) { throw "Frontend dist/ whole-directory SHA-256 manifest drifted during Tauri NSIS build!" }
 
+          # Re-read target/release/desk2d.exe after NSIS build (which embeds plugins.updater) for exact parity check
+          $tauriExeNsis = Get-ChildItem -Path 'src-tauri\target\release' -Filter 'desk2d.exe' -File | Select-Object -First 1
+          if (-not $tauriExeNsis) { throw 'Tauri release executable desk2d.exe missing after NSIS build!' }
           $nsisExe = Get-ChildItem -Path 'src-tauri\target\release\bundle\nsis' -Filter '*-setup.exe' -File | Select-Object -First 1
           if (-not $nsisExe) { throw 'NSIS setup .exe missing after Tauri build!' }
           $nsisStage = Join-Path ([System.IO.Path]::GetTempPath()) ("desk2d-nsis-verify-" + [Guid]::NewGuid().ToString('N'))
@@ -235,7 +258,7 @@ jobs:
             if ($LASTEXITCODE -ne 0) { throw "7z unpack of NSIS setup failed with exit code $LASTEXITCODE" }
             $nsisPayloadExe = Get-ChildItem -Path $nsisStage -Recurse -Filter 'desk2d.exe' -File | Select-Object -First 1
             if (-not $nsisPayloadExe) { throw 'Unpacked NSIS installer payload is missing desk2d.exe!' }
-            Assert-TauriPatchedExeParity -BaseExePath $tauriExe.FullName -PackagedExePath $nsisPayloadExe.FullName -Label 'NSIS'
+            Assert-TauriPatchedExeParity -BaseExePath $tauriExeNsis.FullName -PackagedExePath $nsisPayloadExe.FullName -Label 'NSIS'
           } finally {
             Remove-Item -LiteralPath $nsisStage -Recurse -Force -ErrorAction SilentlyContinue
           }
@@ -276,10 +299,6 @@ jobs:
           Copy-Item -LiteralPath $nsisExe.FullName -Destination $nsisOut -Force
           $nsisHash = (Get-FileHash -LiteralPath $nsisOut -Algorithm SHA256).Hash.ToLowerInvariant()
           Set-Content -LiteralPath "$nsisOut.sha256" -Value "$nsisHash  Desk2D-v$ver-win-x64-setup.exe" -Encoding ASCII
-          $nsisSig = "$($nsisExe.FullName).sig"
-          if (Test-Path -LiteralPath $nsisSig -PathType Leaf) {
-            Copy-Item -LiteralPath $nsisSig -Destination "$nsisOut.sig" -Force
-          }
 
           # 3. Tauri WiX .msi (+ individual .sha256)
           $msiFile = Get-ChildItem -Path 'src-tauri\target\release\bundle\msi' -Filter '*.msi' -File | Select-Object -First 1
@@ -329,28 +348,28 @@ jobs:
         run: bash ./desktop/launch-desk2d.sh --smoke-test
       - name: Setup Rust stable toolchain
         uses: dtolnay/rust-toolchain@stable
-      - name: Build Tauri 2 macOS .dmg bundle (and signed .app.tar.gz updater artifact when configured)
+      - name: Build Tauri 2 macOS .dmg and .app bundles (public updater key only; signing runs in isolated publish step)
         env:
-          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
-          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
           TAURI_UPDATER_PUBKEY: ${{ vars.TAURI_UPDATER_PUBKEY }}
         run: |
-          CFG='{"build":{"beforeBuildCommand":""}}'
-          BUNDLES='dmg'
+          set -euo pipefail
+          if [ -f src-tauri/Cargo.lock ]; then
+            cargo test --manifest-path src-tauri/Cargo.toml --locked
+          else
+            cargo test --manifest-path src-tauri/Cargo.toml
+          fi
+          CFG_FILE="${RUNNER_TEMP}/tauri-macos-override.json"
+          trap 'rm -f "$CFG_FILE"' EXIT
           PUBKEY="${TAURI_UPDATER_PUBKEY:-}"
           if [ -z "$PUBKEY" ]; then
             PUBKEY="$(node -e "const c=require('./src-tauri/tauri.conf.json'); console.log(c.plugins?.updater?.pubkey||'');")"
           fi
-          if [ -n "${TAURI_SIGNING_PRIVATE_KEY:-}" ] && [ "${#PUBKEY}" -ge 20 ]; then
-            REPO="${GITHUB_REPOSITORY:-owskov/Desk2D}"
-            BUNDLES='dmg,app'
-            CFG="$(PK="$PUBKEY" RP="$REPO" node -e "console.log(JSON.stringify({build:{beforeBuildCommand:''},bundle:{createUpdaterArtifacts:true},plugins:{updater:{pubkey:process.env.PK,endpoints:['https://github.com/'+process.env.RP+'/releases/latest/download/latest.json']}}}))")"
-            echo "Tauri updater signing ENABLED for macOS."
-          fi
+          REPO="${GITHUB_REPOSITORY:-owskov/Desk2D}"
+          PK="$PUBKEY" RP="$REPO" node -e "const cfg={build:{beforeBuildCommand:''}}; if((process.env.PK||'').length>=20){cfg.plugins={updater:{pubkey:process.env.PK,endpoints:['https://desk2d.com/latest.json','https://github.com/'+process.env.RP+'/releases/download/updater-latest/latest.json']}};} require('fs').writeFileSync(process.argv[1], JSON.stringify(cfg,null,2));" "$CFG_FILE"
           if [ -f src-tauri/Cargo.lock ]; then
-            npx --yes @tauri-apps/cli@2 build --bundles "$BUNDLES" --config "$CFG" -- --locked
+            npx --yes @tauri-apps/cli@2.5.0 build --bundles dmg,app --config "$CFG_FILE" -- --locked
           else
-            npx --yes @tauri-apps/cli@2 build --bundles "$BUNDLES" --config "$CFG"
+            npx --yes @tauri-apps/cli@2.5.0 build --bundles dmg,app --config "$CFG_FILE"
           fi
       - name: Stage macOS release artifacts + SHA-256 + GPL source
         run: |
@@ -362,11 +381,8 @@ jobs:
           mkdir -p release-artifacts-macos
           DMG="$(ls src-tauri/target/release/bundle/dmg/*.dmg | head -n 1)"
           cp "$DMG" "release-artifacts-macos/Desk2D-v${VER}-macos.dmg"
-          UPD_TAR="$(ls src-tauri/target/release/bundle/macos/*.app.tar.gz 2>/dev/null | head -n 1 || true)"
-          if [ -n "$UPD_TAR" ] && [ -f "${UPD_TAR}.sig" ]; then
-            cp "$UPD_TAR" "release-artifacts-macos/Desk2D-v${VER}-macos-${MAC_ARCH}.app.tar.gz"
-            cp "${UPD_TAR}.sig" "release-artifacts-macos/Desk2D-v${VER}-macos-${MAC_ARCH}.app.tar.gz.sig"
-          fi
+          APP_BUNDLE="$(ls -d src-tauri/target/release/bundle/macos/*.app | head -n 1)"
+          tar -czf "release-artifacts-macos/Desk2D-v${VER}-macos-${MAC_ARCH}.app.tar.gz" -C "$(dirname "$APP_BUNDLE")" "$(basename "$APP_BUNDLE")"
           git archive --format=zip --prefix="Desk2D-v${VER}/" -o "release-artifacts-macos/Desk2D-v${VER}-source-macos.zip" HEAD
           git rev-parse HEAD > release-artifacts-macos/SOURCE_COMMIT-macos.txt
           (cd release-artifacts-macos && shasum -a 256 * > SHA256SUMS-macos.txt)
@@ -404,26 +420,28 @@ jobs:
         run: bash ./desktop/launch-desk2d.sh --smoke-test
       - name: Setup Rust stable toolchain
         uses: dtolnay/rust-toolchain@stable
-      - name: Build Tauri 2 Linux .deb and .AppImage bundles (with signed AppImage updater artifact when configured)
+      - name: Build Tauri 2 Linux .deb and .AppImage bundles (public updater key only; signing runs in isolated publish step)
         env:
-          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
-          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
           TAURI_UPDATER_PUBKEY: ${{ vars.TAURI_UPDATER_PUBKEY }}
         run: |
-          CFG='{"build":{"beforeBuildCommand":""}}'
+          set -euo pipefail
+          if [ -f src-tauri/Cargo.lock ]; then
+            cargo test --manifest-path src-tauri/Cargo.toml --locked
+          else
+            cargo test --manifest-path src-tauri/Cargo.toml
+          fi
+          CFG_FILE="${RUNNER_TEMP}/tauri-linux-override.json"
+          trap 'rm -f "$CFG_FILE"' EXIT
           PUBKEY="${TAURI_UPDATER_PUBKEY:-}"
           if [ -z "$PUBKEY" ]; then
             PUBKEY="$(node -e "const c=require('./src-tauri/tauri.conf.json'); console.log(c.plugins?.updater?.pubkey||'');")"
           fi
-          if [ -n "${TAURI_SIGNING_PRIVATE_KEY:-}" ] && [ "${#PUBKEY}" -ge 20 ]; then
-            REPO="${GITHUB_REPOSITORY:-owskov/Desk2D}"
-            CFG="$(PK="$PUBKEY" RP="$REPO" node -e "console.log(JSON.stringify({build:{beforeBuildCommand:''},bundle:{createUpdaterArtifacts:true},plugins:{updater:{pubkey:process.env.PK,endpoints:['https://github.com/'+process.env.RP+'/releases/latest/download/latest.json']}}}))")"
-            echo "Tauri updater signing ENABLED for Linux AppImage."
-          fi
+          REPO="${GITHUB_REPOSITORY:-owskov/Desk2D}"
+          PK="$PUBKEY" RP="$REPO" node -e "const cfg={build:{beforeBuildCommand:''}}; if((process.env.PK||'').length>=20){cfg.plugins={updater:{pubkey:process.env.PK,endpoints:['https://desk2d.com/latest.json','https://github.com/'+process.env.RP+'/releases/download/updater-latest/latest.json']}};} require('fs').writeFileSync(process.argv[1], JSON.stringify(cfg,null,2));" "$CFG_FILE"
           if [ -f src-tauri/Cargo.lock ]; then
-            npx --yes @tauri-apps/cli@2 build --bundles deb,appimage --config "$CFG" -- --locked
+            npx --yes @tauri-apps/cli@2.5.0 build --bundles deb,appimage --config "$CFG_FILE" -- --locked
           else
-            npx --yes @tauri-apps/cli@2 build --bundles deb,appimage --config "$CFG"
+            npx --yes @tauri-apps/cli@2.5.0 build --bundles deb,appimage --config "$CFG_FILE"
           fi
       - name: Stage Linux release artifacts + SHA-256 + GPL source
         run: |
@@ -434,9 +452,6 @@ jobs:
           APPIMG="$(ls src-tauri/target/release/bundle/appimage/*.AppImage | head -n 1)"
           cp "$DEB" "release-artifacts-linux/Desk2D-v${VER}-linux-amd64.deb"
           cp "$APPIMG" "release-artifacts-linux/Desk2D-v${VER}-linux-x86_64.AppImage"
-          if [ -f "${APPIMG}.sig" ]; then
-            cp "${APPIMG}.sig" "release-artifacts-linux/Desk2D-v${VER}-linux-x86_64.AppImage.sig"
-          fi
           git archive --format=zip --prefix="Desk2D-v${VER}/" -o "release-artifacts-linux/Desk2D-v${VER}-source-linux.zip" HEAD
           git rev-parse HEAD > release-artifacts-linux/SOURCE_COMMIT-linux.txt
           (cd release-artifacts-linux && sha256sum * > SHA256SUMS-linux.txt)
@@ -503,7 +518,74 @@ jobs:
           test -f "publish-stage/Desk2D-v${VER}-macos.dmg"
           test -f "publish-stage/Desk2D-v${VER}-linux-amd64.deb"
           test -f "publish-stage/Desk2D-v${VER}-linux-x86_64.AppImage"
-          node scripts/generate-tauri-updater-manifest.mjs --dir publish-stage --version "$VER" --repo "${{ github.repository }}" --out publish-stage/latest.json
+      - name: Sign Tauri updater artifacts & generate latest.json (isolated signing step)
+        env:
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+          TAURI_UPDATER_PUBKEY: ${{ vars.TAURI_UPDATER_PUBKEY }}
+        run: |
+          set -euo pipefail
+          VER="$(node -p "require('./package.json').version")"
+          PUBKEY="${TAURI_UPDATER_PUBKEY:-}"
+          if [ -z "$PUBKEY" ]; then
+            PUBKEY="$(node -e "const c=require('./src-tauri/tauri.conf.json'); console.log(c.plugins?.updater?.pubkey||'');")"
+          fi
+          HAS_PRIV="0"
+          if [ -n "${TAURI_SIGNING_PRIVATE_KEY:-}" ]; then HAS_PRIV="1"; fi
+          HAS_PUB="0"
+          if [ "${#PUBKEY}" -ge 20 ]; then HAS_PUB="1"; fi
+
+          if [ "$HAS_PRIV" = "1" ] && [ "$HAS_PUB" = "0" ]; then
+            echo "::error::TAURI_SIGNING_PRIVATE_KEY is set without TAURI_UPDATER_PUBKEY!"
+            exit 1
+          fi
+          if [ "$HAS_PUB" = "1" ] && [ "$HAS_PRIV" = "0" ]; then
+            echo "::error::TAURI_UPDATER_PUBKEY is set without TAURI_SIGNING_PRIVATE_KEY!"
+            exit 1
+          fi
+
+          if [ "$HAS_PRIV" = "1" ] && [ "$HAS_PUB" = "1" ]; then
+            SIGN_TARGETS=(
+              "publish-stage/Desk2D-v${VER}-win-x64-setup.exe"
+              "publish-stage/Desk2D-v${VER}-linux-x86_64.AppImage"
+            )
+            REQ_PLATFORMS="windows-x86_64-nsis,linux-x86_64"
+            if [ -f "publish-stage/Desk2D-v${VER}-macos-aarch64.app.tar.gz" ]; then
+              SIGN_TARGETS+=("publish-stage/Desk2D-v${VER}-macos-aarch64.app.tar.gz")
+              REQ_PLATFORMS="${REQ_PLATFORMS},darwin-aarch64"
+            elif [ -f "publish-stage/Desk2D-v${VER}-macos-x86_64.app.tar.gz" ]; then
+              SIGN_TARGETS+=("publish-stage/Desk2D-v${VER}-macos-x86_64.app.tar.gz")
+              REQ_PLATFORMS="${REQ_PLATFORMS},darwin-x86_64"
+            else
+              echo "::error::Expected macOS .app.tar.gz updater artifact is missing from publish-stage!"
+              exit 1
+            fi
+
+            for TARGET in "${SIGN_TARGETS[@]}"; do
+              echo "Signing $TARGET..."
+              if [ -n "${TAURI_SIGNING_PRIVATE_KEY_PASSWORD:-}" ]; then
+                npx --yes @tauri-apps/cli@2.5.0 signer sign --private-key "$TAURI_SIGNING_PRIVATE_KEY" --password "$TAURI_SIGNING_PRIVATE_KEY_PASSWORD" "$TARGET"
+              else
+                npx --yes @tauri-apps/cli@2.5.0 signer sign --private-key "$TAURI_SIGNING_PRIVATE_KEY" "$TARGET"
+              fi
+              test -s "${TARGET}.sig"
+            done
+
+            node scripts/generate-tauri-updater-manifest.mjs \
+              --dir publish-stage \
+              --version "$VER" \
+              --repo "${{ github.repository }}" \
+              --require-platforms "$REQ_PLATFORMS" \
+              --out publish-stage/latest.json
+            test -s publish-stage/latest.json
+            echo "HAS_UPDATER_MANIFEST=true" >> "$GITHUB_ENV"
+          else
+            echo "Updater signing keys not configured — skipping .sig and latest.json generation."
+            echo "HAS_UPDATER_MANIFEST=false" >> "$GITHUB_ENV"
+          fi
+      - name: Build unified SHA256SUMS.txt
+        run: |
+          set -euo pipefail
           (cd publish-stage && sha256sum * | sort -k2 > SHA256SUMS.txt)
           cat publish-stage/SHA256SUMS.txt
       - name: Publish GitHub Release (all platforms + GPL source + SHA256SUMS)
@@ -515,3 +597,15 @@ jobs:
           prerelease: ${{ contains(github.ref_name, '-') }}
           files: |
             publish-stage/*
+      - name: Update rolling beta-safe updater-latest manifest release
+        if: env.HAS_UPDATER_MANIFEST == 'true'
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: updater-latest
+          name: Desk2D Updater Manifest (Rolling)
+          body: "Rolling Tauri v2 signed update manifest (`latest.json`) for both beta and stable Desk2D desktop releases. Latest release: `${{ github.ref_name }}`."
+          draft: false
+          prerelease: false
+          make_latest: false
+          files: |
+            publish-stage/latest.json

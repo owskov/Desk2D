@@ -675,6 +675,9 @@ if (hasPrimaryDl) {
   const ghReleaseBaseMatch = primaryUrl.match(/^(https:\/\/github\.com\/[^/\s]+\/[^/\s]+\/releases\/download\/v([^/\s]+))\//);
   if (ghReleaseBaseMatch) {
     const [, ghBase, ghVer] = ghReleaseBaseMatch;
+    if (ghVer !== config.release.version) {
+      fail(`site.config.json: downloads.primary.url tag v${ghVer} does not match release.version ${config.release.version}`);
+    }
     registerDlTarget('win-msi', `${ghBase}/Desk2D-v${ghVer}-win-x64.msi`);
     registerDlTarget('macos-dmg', `${ghBase}/Desk2D-v${ghVer}-macos.dmg`);
     registerDlTarget('linux-appimage', `${ghBase}/Desk2D-v${ghVer}-linux-x86_64.AppImage`);
@@ -876,7 +879,7 @@ const versionManifest = {
     ...(downloadRedirectTargets['macos-dmg'] ? { macosDmg: `${siteBase}/dl/macos-dmg` } : {}),
     ...(downloadRedirectTargets['linux-appimage'] ? { linuxAppImage: `${siteBase}/dl/linux-appimage` } : {}),
     ...(downloadRedirectTargets['linux-deb'] ? { linuxDeb: `${siteBase}/dl/linux-deb` } : {}),
-    releasesPage: `${repoBase}/releases/latest`,
+    releasesPage: `${repoBase}/releases/tag/v${latestRelease.version}`,
   },
 };
 fs.writeFileSync(path.join(DIST, 'version.json'), `${JSON.stringify(versionManifest, null, 2)}\n`);

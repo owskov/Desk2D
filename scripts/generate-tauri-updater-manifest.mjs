@@ -7,24 +7,28 @@
  *     --dir publish-stage \
  *     --version 1.0.0-beta.6 \
  *     --repo owskov/Desk2D \
- *     --out publish-stage/latest.json
+ *     --out publish-stage/latest.json \
+ *     --require-platforms windows-x86_64-nsis,darwin-aarch64,linux-x86_64
  *
- * Zero external dependencies. Fails closed if a .sig file is empty or a platform entry is malformed.
+ * Zero external dependencies. Fails closed if any .sig file is malformed, an expected platform is missing,
+ * or a version string violates strict SemVer 2.0.0.
  */
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-const SEMVER_RE = /^\d+\.\d+\.\d+(?:-[0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*)?$/;
+// Strict SemVer 2.0.0 (rejects leading zeros on numeric core or numeric prerelease identifiers)
+const STRICT_SEMVER_RE =
+  /^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)(?:-(?:0|[1-9]\d*|\d*[A-Za-z-][0-9A-Za-z-]*)(?:\.(?:0|[1-9]\d*|\d*[A-Za-z-][0-9A-Za-z-]*))*)?$/;
 
 /**
  * Candidate Tauri v2 platform artifacts mapped from staged filenames in `publish-stage/`.
- * Each entry requires BOTH the binary/archive file AND its matching non-empty `.sig` file.
+ * Uses `windows-x86_64-nsis` (installer-specific) so MSI installs never accidentally download NSIS.
  */
 export function resolvePlatformCandidates(version) {
   return [
     {
-      platform: 'windows-x86_64',
+      platform: 'windows-x86_64-nsis',
       fileName: `Desk2D-v${version}-win-x64-setup.exe`,
       sigFileName: `Desk2D-v${version}-win-x64-setup.exe.sig`,
     },
@@ -44,6 +48,35 @@ export function resolvePlatformCandidates(version) {
       sigFileName: `Desk2D-v${version}-linux-x86_64.AppImage.sig`,
     },
   ];
+}
+
+/**
+ * Validate Tauri v2 minisign `.sig` content:
+ * Base64-encoded UTF-8 containing an `untrusted comment:` header line and a Base64-encoded
+ * 74-byte Ed25519 minisign signature blob on line 2.
+ */
+export function validateMinisignSignature(rawSig) {
+  const sig = String(rawSig || '').trim();
+  if (!sig || !/^[A-Za-z0-9+/=]+$/.test(sig) || sig.length < 64) {
+    return false;
+  }
+  let decoded;
+  try {
+    decoded = Buffer.from(sig, 'base64').toString('utf8');
+  } catch {
+    return false;
+  }
+  const lines = decoded.split(/\r?\n/).map((l) => l.trim()).filter(Boolean);
+  if (lines.length < 2) return false;
+  if (!lines[0].startsWith('untrusted comment:')) return false;
+  if (!/^[A-Za-z0-9+/=]{40,}$/.test(lines[1])) return false;
+  try {
+    const rawBlob = Buffer.from(lines[1], 'base64');
+    // Minisign Ed25519 signature blob = 2-byte alg ('RW') + 8-byte key ID + 64-byte Ed25519 sig = 74 bytes
+    return rawBlob.length === 74 && rawBlob[0] === 0x52 && rawBlob[1] === 0x57;
+  } catch {
+    return false;
+  }
 }
 
 export function readReleaseNotesForVersion(releasesJsonPath, version) {
@@ -78,10 +111,11 @@ export function buildTauriUpdaterManifest({
   notes = '',
   pubDate = new Date().toISOString(),
   releasesJsonPath = null,
+  requiredPlatforms = [],
 }) {
   const cleanVer = String(version || '').trim().replace(/^v/i, '');
-  if (!SEMVER_RE.test(cleanVer)) {
-    throw new Error(`Invalid SemVer version "${version}" for Tauri updater manifest.`);
+  if (!STRICT_SEMVER_RE.test(cleanVer)) {
+    throw new Error(`Invalid SemVer 2.0.0 version "${version}" for Tauri updater manifest.`);
   }
   const cleanRepo = String(repo || '').trim().replace(/^\/+|\/+$/g, '');
   if (!/^[A-Za-z0-9._-]+\/[A-Za-z0-9._-]+$/.test(cleanRepo)) {
@@ -106,8 +140,8 @@ export function buildTauriUpdaterManifest({
     if (!hasSig) continue;
 
     const sig = fs.readFileSync(sigPath, 'utf8').trim();
-    if (!sig || sig.length < 32) {
-      throw new Error(`Signature file ${cand.sigFileName} is empty or malformed.`);
+    if (!validateMinisignSignature(sig)) {
+      throw new Error(`Signature file ${cand.sigFileName} is empty or not a valid Tauri minisign Ed25519 signature.`);
     }
     platforms[cand.platform] = {
       signature: sig,
@@ -115,8 +149,23 @@ export function buildTauriUpdaterManifest({
     };
   }
 
-  if (Object.keys(platforms).length === 0) {
+  const reqList = Array.isArray(requiredPlatforms)
+    ? requiredPlatforms.map((p) => String(p || '').trim()).filter(Boolean)
+    : [];
+  const presentKeys = Object.keys(platforms);
+
+  if (presentKeys.length === 0) {
+    if (reqList.length > 0) {
+      throw new Error(`No signed Tauri updater artifacts found, but required platforms were specified: ${reqList.join(', ')}`);
+    }
     return null;
+  }
+
+  if (reqList.length > 0) {
+    const missing = reqList.filter((p) => !platforms[p]);
+    if (missing.length > 0) {
+      throw new Error(`Missing required signed updater platform(s): ${missing.join(', ')} (found: ${presentKeys.join(', ')})`);
+    }
   }
 
   const resolvedNotes =
@@ -147,6 +196,8 @@ if (isMain) {
   const version = getArg(args, '--version') || String(pkg.version || '').trim();
   const repo = getArg(args, '--repo') || process.env.GITHUB_REPOSITORY || 'owskov/Desk2D';
   const outPath = path.resolve(process.cwd(), getArg(args, '--out') || path.join(stageDir, 'latest.json'));
+  const reqRaw = getArg(args, '--require-platforms');
+  const requiredPlatforms = reqRaw ? reqRaw.split(',').map((s) => s.trim()).filter(Boolean) : [];
   const releasesJsonPath = path.join(root, 'website', 'content', 'releases.json');
 
   const manifest = buildTauriUpdaterManifest({
@@ -154,6 +205,7 @@ if (isMain) {
     version,
     repo,
     releasesJsonPath,
+    requiredPlatforms,
   });
 
   if (!manifest) {

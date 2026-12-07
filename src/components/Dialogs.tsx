@@ -4,6 +4,7 @@ import {
   AppLanguage,
   AppUpdateMode,
   AppUpdateState,
+  ApplyAppUpdateOptions,
   BlockDefinition,
   blockReferencesTarget,
   CAD_FILE_ASSOCIATION_DEFAULTS,
@@ -130,7 +131,7 @@ interface DialogsProps {
   hasUnsavedWork?: boolean;
   onUpdateAppUpdateMode?: (mode: AppUpdateMode) => void;
   onCheckAppUpdates?: () => void;
-  onApplyAppUpdate?: () => void;
+  onApplyAppUpdate?: (options?: ApplyAppUpdateOptions) => void;
   onSkipAppUpdate?: () => void;
   onOpenUpdateDialog?: () => void;
   onSaveAllDrawings?: () => void;
@@ -215,7 +216,7 @@ export const Dialogs: React.FC<DialogsProps> = (props) => {
     const getVisibleFocusable = () =>
       Array.from(
         card.querySelectorAll<HTMLElement>(
-          'input:not([type="hidden"]):not([disabled]), select:not([disabled]), textarea:not([disabled]), button:not([disabled])',
+          'a[href], input:not([type="hidden"]):not([disabled]), select:not([disabled]), textarea:not([disabled]), button:not([disabled])',
         ),
       ).filter((el) => {
         const st = window.getComputedStyle(el);
@@ -253,6 +254,7 @@ export const Dialogs: React.FC<DialogsProps> = (props) => {
         className={`modal-card${dialog === 'help' ? ' modal-help' : ''}${dialog === 'feedback' ? ' modal-feedback' : ''}${dialog === 'palettes' ? ' modal-palettes' : ''}`}
         role="dialog"
         aria-modal="true"
+        aria-labelledby={dialog === 'update' ? 'desk2d-modal-title' : undefined}
         tabIndex={-1}
         onMouseDown={(e) => e.stopPropagation()}
       >
@@ -416,7 +418,7 @@ export const Dialogs: React.FC<DialogsProps> = (props) => {
             hasUnsavedWork={Boolean(props.hasUnsavedWork)}
             onClose={onClose}
             onCheckNow={() => props.onCheckAppUpdates?.()}
-            onApplyUpdate={() => props.onApplyAppUpdate?.()}
+            onApplyUpdate={(opts) => props.onApplyAppUpdate?.(opts)}
             onSkipVersion={() => props.onSkipAppUpdate?.()}
             onChangeMode={(m) => props.onUpdateAppUpdateMode?.(m)}
             onSaveAllDrawings={props.onSaveAllDrawings}
@@ -1286,6 +1288,12 @@ const UnitsModal: React.FC<{
   const [hintsEnabled, setHintsEnabled] = useState<boolean>(commandLearningHints);
   const [updateMode, setUpdateMode] = useState<AppUpdateMode>(appUpdate?.mode ?? 'notify');
   const [suppressPrompt, setSuppressPrompt] = useState<boolean>(suppressDefaultAppPrompt);
+
+  useEffect(() => {
+    if (appUpdate?.mode) {
+      setUpdateMode(appUpdate.mode);
+    }
+  }, [appUpdate?.mode]);
   const graduationSummary = useMemo(() => getFeatureGraduationSummary(), []);
   const [assocSelected, setAssocSelected] = useState<Set<CadAssociationExt>>(
     () =>
@@ -1430,9 +1438,12 @@ const UnitsModal: React.FC<{
                 className="mini-btn accent"
                 data-testid="settings-check-updates-btn"
                 onClick={() => {
-                  if (appUpdate && updateMode !== appUpdate.mode) {
-                    onSaveAppUpdateMode?.(updateMode);
-                  }
+                  // Commit pending Settings edits before switching modals so no preferences are silently lost.
+                  if (newFileFormat !== defaultDrawingFormat) onSaveDefaultDrawingFormat(newFileFormat);
+                  if (previewEnabled !== showPreviewFeatures) onSaveShowPreviewFeatures(previewEnabled);
+                  if (hintsEnabled !== commandLearningHints) onSaveCommandLearningHints(hintsEnabled);
+                  if (appUpdate && updateMode !== appUpdate.mode) onSaveAppUpdateMode?.(updateMode);
+                  if (suppressPrompt !== suppressDefaultAppPrompt) onSaveSuppressDefaultAppPrompt(suppressPrompt);
                   onOpenUpdateDialog();
                 }}
               >

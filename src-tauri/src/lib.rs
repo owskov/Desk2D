@@ -5,7 +5,9 @@
 use serde::Serialize;
 use std::io::Read;
 use std::path::PathBuf;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
+use std::time::Duration;
 use tauri::{AppHandle, Manager, State};
 #[cfg(desktop)]
 use tauri_plugin_updater::UpdaterExt;
@@ -59,6 +61,8 @@ pub struct DesktopUpdaterCapabilities {
     pub arch: String,
     pub bundle_kind: String,
     pub current_version: String,
+    pub running_instance_count: u32,
+    pub other_instances_running: bool,
 }
 
 #[derive(Serialize)]
@@ -66,6 +70,8 @@ pub struct DesktopUpdaterCapabilities {
 pub struct DesktopUpdateCheckResult {
     pub available: bool,
     pub current_version: String,
+    pub running_instance_count: u32,
+    pub other_instances_running: bool,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub version: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -104,8 +110,32 @@ pub struct DesktopUpdateDownloadResult {
     pub bytes: usize,
 }
 
+struct UpdaterOpGuard<'a> {
+    flag: &'a AtomicBool,
+}
+
+impl<'a> UpdaterOpGuard<'a> {
+    fn try_acquire(flag: &'a AtomicBool) -> Result<Self, String> {
+        if flag
+            .compare_exchange(false, true, Ordering::SeqCst, Ordering::SeqCst)
+            .is_ok()
+        {
+            Ok(Self { flag })
+        } else {
+            Err("UPDATER_BUSY".to_string())
+        }
+    }
+}
+
+impl Drop for UpdaterOpGuard<'_> {
+    fn drop(&mut self) {
+        self.flag.store(false, Ordering::SeqCst);
+    }
+}
+
 struct DesktopUpdaterState {
     capabilities: DesktopUpdaterCapabilities,
+    op_in_flight: AtomicBool,
     progress: Arc<Mutex<DesktopUpdateProgress>>,
     #[cfg(desktop)]
     pending_update: Mutex<Option<tauri_plugin_updater::Update>>,
@@ -113,27 +143,155 @@ struct DesktopUpdaterState {
     downloaded_bytes: Mutex<Option<(String, Vec<u8>)>>,
 }
 
+#[cfg(windows)]
+fn count_running_desk2d_instances() -> u32 {
+    const TH32CS_SNAPPROCESS: u32 = 0x0000_0002;
+    const INVALID_HANDLE_VALUE: isize = -1;
+    const MAX_PATH_LEN: usize = 260;
+
+    #[repr(C)]
+    struct ProcessEntry32W {
+        dw_size: u32,
+        cnt_usage: u32,
+        th32_process_id: u32,
+        th32_default_heap_id: usize,
+        th32_module_id: u32,
+        cnt_threads: u32,
+        th32_parent_process_id: u32,
+        pc_pri_class_base: i32,
+        dw_flags: u32,
+        sz_exe_file: [u16; MAX_PATH_LEN],
+    }
+
+    #[link(name = "kernel32")]
+    extern "system" {
+        fn CreateToolhelp32Snapshot(dwFlags: u32, th32ProcessID: u32) -> isize;
+        fn Process32FirstW(hSnapshot: isize, lppe: *mut ProcessEntry32W) -> i32;
+        fn Process32NextW(hSnapshot: isize, lppe: *mut ProcessEntry32W) -> i32;
+        fn CloseHandle(hObject: isize) -> i32;
+    }
+
+    let current_exe_name = std::env::current_exe()
+        .ok()
+        .and_then(|p| p.file_name().map(|n| n.to_string_lossy().to_ascii_lowercase()))
+        .unwrap_or_else(|| "desk2d.exe".to_string());
+
+    unsafe {
+        let snap = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0);
+        if snap == INVALID_HANDLE_VALUE || snap == 0 {
+            return 1;
+        }
+        let mut entry: ProcessEntry32W = std::mem::zeroed();
+        entry.dw_size = std::mem::size_of::<ProcessEntry32W>() as u32;
+        let mut count: u32 = 0;
+        if Process32FirstW(snap, &mut entry) != 0 {
+            loop {
+                let nul_pos = entry
+                    .sz_exe_file
+                    .iter()
+                    .position(|&c| c == 0)
+                    .unwrap_or(MAX_PATH_LEN);
+                let name = String::from_utf16_lossy(&entry.sz_exe_file[..nul_pos])
+                    .to_ascii_lowercase();
+                if name == current_exe_name || name == "desk2d.exe" {
+                    count = count.saturating_add(1);
+                }
+                if Process32NextW(snap, &mut entry) == 0 {
+                    break;
+                }
+            }
+        }
+        CloseHandle(snap);
+        count.max(1)
+    }
+}
+
+#[cfg(not(windows))]
+fn count_running_desk2d_instances() -> u32 {
+    1
+}
+
 fn detect_desktop_bundle_kind() -> (&'static str, bool) {
-    #[cfg(target_os = "windows")]
-    {
-        ("windows", true)
-    }
-    #[cfg(target_os = "macos")]
-    {
-        ("macos", true)
-    }
-    #[cfg(target_os = "linux")]
-    {
-        if std::env::var_os("APPIMAGE").is_some() {
-            ("appimage", true)
-        } else {
-            ("deb", false)
+    use tauri::utils::config::BundleType;
+    match tauri::utils::platform::bundle_type() {
+        Some(BundleType::Nsis) => ("nsis", true),
+        Some(BundleType::Msi) => ("msi", false),
+        Some(BundleType::App) | Some(BundleType::Dmg) => ("macos", true),
+        Some(BundleType::AppImage) => ("appimage", true),
+        Some(BundleType::Deb) | Some(BundleType::Rpm) => ("deb", false),
+        Some(_) => ("unknown", false),
+        None => {
+            #[cfg(target_os = "windows")]
+            {
+                ("nsis", true)
+            }
+            #[cfg(target_os = "macos")]
+            {
+                ("macos", true)
+            }
+            #[cfg(target_os = "linux")]
+            {
+                if std::env::var_os("APPIMAGE").is_some() {
+                    ("appimage", true)
+                } else {
+                    ("deb", false)
+                }
+            }
+            #[cfg(not(any(target_os = "windows", target_os = "macos", target_os = "linux")))]
+            {
+                ("unknown", false)
+            }
         }
     }
-    #[cfg(not(any(target_os = "windows", target_os = "macos", target_os = "linux")))]
-    {
-        ("unknown", false)
+}
+
+fn has_unsafe_url_path_tokens(path_and_more: &str) -> bool {
+    let lower = path_and_more.to_ascii_lowercase();
+    lower.contains("..")
+        || lower.contains("%2e")
+        || lower.contains("%2f")
+        || lower.contains("%5c")
+        || lower.contains('\\')
+}
+
+fn is_allowed_update_download_url(raw: &str) -> bool {
+    let trimmed = raw.trim();
+    if trimmed.is_empty() || trimmed.len() > 2048 {
+        return false;
     }
+    if trimmed
+        .chars()
+        .any(|c| c.is_control() || c.is_whitespace() || matches!(c, '\\' | '"' | '\'' | '`' | '<' | '>'))
+    {
+        return false;
+    }
+    let rest = match trimmed.strip_prefix("https://") {
+        Some(r) if !r.is_empty() => r,
+        _ => return false,
+    };
+    let authority_end = rest.find(['/', '?', '#']).unwrap_or(rest.len());
+    let authority = &rest[..authority_end];
+    let path_and_more = &rest[authority_end..];
+    if authority.is_empty() || authority.contains('@') || authority.contains(':') {
+        return false;
+    }
+    if has_unsafe_url_path_tokens(path_and_more) {
+        return false;
+    }
+    let host_lower = authority.to_ascii_lowercase();
+    if matches!(
+        host_lower.as_str(),
+        "desk2d.com"
+            | "www.desk2d.com"
+            | "objects.githubusercontent.com"
+            | "release-assets.githubusercontent.com"
+    ) {
+        return true;
+    }
+    if host_lower == "github.com" && path_and_more.starts_with("/owskov/Desk2D/releases/download/") {
+        return true;
+    }
+    false
 }
 
 fn is_valid_updater_plugin_config(cfg: &serde_json::Value) -> bool {
@@ -158,7 +316,7 @@ fn is_valid_updater_plugin_config(cfg: &serde_json::Value) -> bool {
     };
     endpoints.iter().all(|ep| {
         ep.as_str()
-            .map(|s| s.trim().starts_with("https://") && s.trim().len() > 10)
+            .map(is_allowed_update_download_url)
             .unwrap_or(false)
     })
 }
@@ -166,6 +324,7 @@ fn is_valid_updater_plugin_config(cfg: &serde_json::Value) -> bool {
 impl DesktopUpdaterState {
     fn new(configured: bool, current_version: String) -> Self {
         let (bundle_kind, bundle_supports_in_app) = detect_desktop_bundle_kind();
+        let running_instance_count = count_running_desk2d_instances();
         Self {
             capabilities: DesktopUpdaterCapabilities {
                 configured,
@@ -174,7 +333,10 @@ impl DesktopUpdaterState {
                 arch: std::env::consts::ARCH.to_string(),
                 bundle_kind: bundle_kind.to_string(),
                 current_version,
+                running_instance_count,
+                other_instances_running: running_instance_count > 1,
             },
+            op_in_flight: AtomicBool::new(false),
             progress: Arc::new(Mutex::new(DesktopUpdateProgress::default())),
             #[cfg(desktop)]
             pending_update: Mutex::new(None),
@@ -853,6 +1015,9 @@ fn is_allowed_external_url(raw: &str) -> bool {
     if authority.is_empty() || authority.contains('@') || authority.contains(':') {
         return false;
     }
+    if has_unsafe_url_path_tokens(path_and_more) {
+        return false;
+    }
     let host_lower = authority.to_ascii_lowercase();
     if matches!(
         host_lower.as_str(),
@@ -860,7 +1025,10 @@ fn is_allowed_external_url(raw: &str) -> bool {
     ) {
         return true;
     }
-    if host_lower == "github.com" && path_and_more.starts_with("/owskov/Desk2D/") {
+    if host_lower == "github.com"
+        && (path_and_more == "/owskov/Desk2D/releases"
+            || path_and_more.starts_with("/owskov/Desk2D/releases/"))
+    {
         return true;
     }
     false
@@ -938,7 +1106,16 @@ fn open_external_url(url: String) -> bool {
 
 #[tauri::command]
 fn get_updater_capabilities(state: State<'_, DesktopUpdaterState>) -> DesktopUpdaterCapabilities {
-    state.capabilities.clone()
+    let mut caps = state.capabilities.clone();
+    let count = count_running_desk2d_instances();
+    caps.running_instance_count = count;
+    caps.other_instances_running = count > 1;
+    caps
+}
+
+#[tauri::command]
+fn get_running_instance_count() -> u32 {
+    count_running_desk2d_instances()
 }
 
 #[tauri::command]
@@ -955,15 +1132,20 @@ async fn check_desktop_update(
     app: AppHandle,
     state: State<'_, DesktopUpdaterState>,
 ) -> Result<DesktopUpdateCheckResult, String> {
+    let count = count_running_desk2d_instances();
     if !state.capabilities.configured || !state.capabilities.in_app_supported {
         return Ok(DesktopUpdateCheckResult {
             available: false,
             current_version: state.capabilities.current_version.clone(),
+            running_instance_count: count,
+            other_instances_running: count > 1,
             version: None,
             date: None,
             body: None,
         });
     }
+
+    let _op = UpdaterOpGuard::try_acquire(&state.op_in_flight)?;
 
     #[cfg(desktop)]
     {
@@ -976,8 +1158,14 @@ async fn check_desktop_update(
             .map_err(|e| format!("Could not check for updates: {e}"))?;
 
         if let Some(update) = found {
+            if !is_allowed_update_download_url(update.download_url.as_str()) {
+                return Err(format!(
+                    "Refused update artifact from non-allowlisted URL: {}",
+                    update.download_url
+                ));
+            }
             let version = update.version.clone();
-            let current_version = update.current_version.clone();
+            let current_version = state.capabilities.current_version.clone();
             let date = update.date.map(|d| d.to_string());
             let body = update.body.clone();
             if let Ok(mut guard) = state.pending_update.lock() {
@@ -991,6 +1179,8 @@ async fn check_desktop_update(
             return Ok(DesktopUpdateCheckResult {
                 available: true,
                 current_version,
+                running_instance_count: count,
+                other_instances_running: count > 1,
                 version: Some(version),
                 date,
                 body,
@@ -1003,6 +1193,8 @@ async fn check_desktop_update(
         return Ok(DesktopUpdateCheckResult {
             available: false,
             current_version: state.capabilities.current_version.clone(),
+            running_instance_count: count,
+            other_instances_running: count > 1,
             version: None,
             date: None,
             body: None,
@@ -1015,6 +1207,8 @@ async fn check_desktop_update(
         Ok(DesktopUpdateCheckResult {
             available: false,
             current_version: state.capabilities.current_version.clone(),
+            running_instance_count: count,
+            other_instances_running: count > 1,
             version: None,
             date: None,
             body: None,
@@ -1026,33 +1220,43 @@ async fn check_desktop_update(
 async fn download_desktop_update(
     app: AppHandle,
     state: State<'_, DesktopUpdaterState>,
+    expected_version: Option<String>,
 ) -> Result<DesktopUpdateDownloadResult, String> {
     if !state.capabilities.configured || !state.capabilities.in_app_supported {
         return Err("In-app updater is not enabled for this build.".to_string());
     }
 
+    let _op = UpdaterOpGuard::try_acquire(&state.op_in_flight)?;
+
     #[cfg(desktop)]
     {
-        let mut update_opt = state
+        let _ = app;
+        let update = state
             .pending_update
             .lock()
             .map_err(|_| "Updater state lock poisoned".to_string())?
-            .take();
+            .take()
+            .ok_or_else(|| "No checked update is pending. Please check for updates first.".to_string())?;
 
-        if update_opt.is_none() {
-            let updater = app
-                .updater()
-                .map_err(|e| format!("Updater is not initialized: {e}"))?;
-            update_opt = updater
-                .check()
-                .await
-                .map_err(|e| format!("Could not check for updates: {e}"))?;
+        if let Some(ref expected) = expected_version {
+            let expected_clean = expected.trim().trim_start_matches(['v', 'V']);
+            let actual_clean = update.version.trim().trim_start_matches(['v', 'V']);
+            if !expected_clean.is_empty() && expected_clean != actual_clean {
+                if let Ok(mut guard) = state.pending_update.lock() {
+                    *guard = Some(update);
+                }
+                return Err(format!(
+                    "Pending update version mismatch (expected {expected_clean}, found {actual_clean}). Please check for updates again."
+                ));
+            }
         }
 
-        let update = match update_opt {
-            Some(u) => u,
-            None => return Err("No update is currently available.".to_string()),
-        };
+        if !is_allowed_update_download_url(update.download_url.as_str()) {
+            return Err(format!(
+                "Refused update artifact from non-allowlisted URL: {}",
+                update.download_url
+            ));
+        }
 
         let version = update.version.clone();
         if let Ok(mut p) = state.progress.lock() {
@@ -1101,6 +1305,7 @@ async fn download_desktop_update(
                     if p.total.is_none() {
                         p.total = Some(len as u64);
                     }
+                    p.error = None;
                 }
                 Ok(DesktopUpdateDownloadResult {
                     ok: true,
@@ -1124,7 +1329,7 @@ async fn download_desktop_update(
 
     #[cfg(not(desktop))]
     {
-        let _ = app;
+        let _ = (app, expected_version);
         Err("In-app updater is only available on desktop.".to_string())
     }
 }
@@ -1133,33 +1338,47 @@ async fn download_desktop_update(
 async fn install_desktop_update(
     app: AppHandle,
     state: State<'_, DesktopUpdaterState>,
+    expected_version: Option<String>,
+    allow_multiple_instances: Option<bool>,
 ) -> Result<(), String> {
     if !state.capabilities.configured || !state.capabilities.in_app_supported {
         return Err("In-app updater is not enabled for this build.".to_string());
     }
 
+    if !allow_multiple_instances.unwrap_or(false) && count_running_desk2d_instances() > 1 {
+        return Err("OTHER_INSTANCES_RUNNING".to_string());
+    }
+
+    let _op = UpdaterOpGuard::try_acquire(&state.op_in_flight)?;
+
     #[cfg(desktop)]
     {
-        let mut update_opt = state
+        let update = state
             .pending_update
             .lock()
             .map_err(|_| "Updater state lock poisoned".to_string())?
-            .take();
+            .take()
+            .ok_or_else(|| "No checked update is pending. Please check for updates first.".to_string())?;
 
-        if update_opt.is_none() {
-            let updater = app
-                .updater()
-                .map_err(|e| format!("Updater is not initialized: {e}"))?;
-            update_opt = updater
-                .check()
-                .await
-                .map_err(|e| format!("Could not check for updates: {e}"))?;
+        if let Some(ref expected) = expected_version {
+            let expected_clean = expected.trim().trim_start_matches(['v', 'V']);
+            let actual_clean = update.version.trim().trim_start_matches(['v', 'V']);
+            if !expected_clean.is_empty() && expected_clean != actual_clean {
+                if let Ok(mut guard) = state.pending_update.lock() {
+                    *guard = Some(update);
+                }
+                return Err(format!(
+                    "Pending update version mismatch (expected {expected_clean}, found {actual_clean}). Please check for updates again."
+                ));
+            }
         }
 
-        let update = match update_opt {
-            Some(u) => u,
-            None => return Err("No update is currently available.".to_string()),
-        };
+        if !is_allowed_update_download_url(update.download_url.as_str()) {
+            return Err(format!(
+                "Refused update artifact from non-allowlisted URL: {}",
+                update.download_url
+            ));
+        }
 
         let staged_bytes = state
             .downloaded_bytes
@@ -1168,18 +1387,22 @@ async fn install_desktop_update(
             .take()
             .and_then(|(v, b)| if v == update.version { Some(b) } else { None });
 
-        if let Ok(mut p) = state.progress.lock() {
-            p.phase = "installing".to_string();
-            p.version = Some(update.version.clone());
-            p.error = None;
-        }
-
+        let version = update.version.clone();
         let bytes = match staged_bytes {
             Some(b) => b,
             None => {
+                if let Ok(mut p) = state.progress.lock() {
+                    *p = DesktopUpdateProgress {
+                        phase: "downloading".to_string(),
+                        downloaded: 0,
+                        total: None,
+                        version: Some(version.clone()),
+                        error: None,
+                    };
+                }
                 let progress_chunk = Arc::clone(&state.progress);
                 let progress_done = Arc::clone(&state.progress);
-                update
+                match update
                     .download(
                         move |chunk_length, content_length| {
                             if let Ok(mut p) = progress_chunk.lock() {
@@ -1197,20 +1420,51 @@ async fn install_desktop_update(
                         },
                     )
                     .await
-                    .map_err(|e| format!("Update download failed: {e}"))?
+                {
+                    Ok(b) => b,
+                    Err(err) => {
+                        let msg = format!("Update download failed: {err}");
+                        if let Ok(mut guard) = state.pending_update.lock() {
+                            *guard = Some(update);
+                        }
+                        if let Ok(mut p) = state.progress.lock() {
+                            p.phase = "error".to_string();
+                            p.error = Some(msg.clone());
+                        }
+                        return Err(msg);
+                    }
+                }
             }
         };
 
-        update
-            .install(bytes)
-            .map_err(|e| format!("Update installation failed: {e}"))?;
+        if let Ok(mut p) = state.progress.lock() {
+            p.phase = "installing".to_string();
+            p.version = Some(version.clone());
+            p.error = None;
+        }
+
+        if let Err(err) = update.install(&bytes) {
+            let msg = format!("Update installation failed: {err}");
+            // Preserve BOTH the update handle and verified bytes so retries do not re-download.
+            if let Ok(mut bytes_guard) = state.downloaded_bytes.lock() {
+                *bytes_guard = Some((version, bytes));
+            }
+            if let Ok(mut guard) = state.pending_update.lock() {
+                *guard = Some(update);
+            }
+            if let Ok(mut p) = state.progress.lock() {
+                p.phase = "error".to_string();
+                p.error = Some(msg.clone());
+            }
+            return Err(msg);
+        }
 
         app.restart();
     }
 
     #[cfg(not(desktop))]
     {
-        let _ = app;
+        let _ = (app, expected_version, allow_multiple_instances);
         Err("In-app updater is only available on desktop.".to_string())
     }
 }
@@ -1225,19 +1479,27 @@ pub fn run() {
 
     tauri::Builder::default()
         .setup(|app| {
-            let updater_configured = app
+            let mut updater_configured = app
                 .config()
                 .plugins
                 .0
                 .get("updater")
                 .map(is_valid_updater_plugin_config)
                 .unwrap_or(false);
-            let current_version = app.package_info().version.to_string();
+            // Always use the exact Cargo SemVer (e.g. 1.0.0-beta.5), never the WiX-mangled numeric MSI version!
+            let current_version = env!("CARGO_PKG_VERSION").to_string();
 
             #[cfg(desktop)]
             if updater_configured {
-                app.handle()
-                    .plugin(tauri_plugin_updater::Builder::new().build())?;
+                let plugin_res = app.handle().plugin(
+                    tauri_plugin_updater::Builder::new()
+                        .timeout(Duration::from_secs(20))
+                        .build(),
+                );
+                if let Err(err) = plugin_res {
+                    eprintln!("[desk2d] updater plugin init failed, falling back to download mode: {err}");
+                    updater_configured = false;
+                }
             }
 
             app.manage(DesktopUpdaterState::new(updater_configured, current_version));
@@ -1251,6 +1513,7 @@ pub fn run() {
             open_windows_default_apps,
             open_external_url,
             get_updater_capabilities,
+            get_running_instance_count,
             get_desktop_update_progress,
             check_desktop_update,
             download_desktop_update,
@@ -1273,7 +1536,8 @@ mod tests {
             "https://desk2d.com/dl/win-setup",
             "https://desk2d.com/changelog/",
             "https://www.desk2d.com/v/layers",
-            "https://github.com/owskov/Desk2D/releases/latest",
+            "https://github.com/owskov/Desk2D/releases",
+            "https://github.com/owskov/Desk2D/releases/tag/v1.0.0-beta.5",
             "https://youtu.be/t9zdJVr1UDM",
             "https://www.youtube.com/watch?v=t9zdJVr1UDM",
             "https://youtube.com/channel/UCePlCw9bOBNfLISWrZNSdoQ",
@@ -1288,6 +1552,8 @@ mod tests {
             "https://evil.example/v/tour",
             "https://github.com/other/repo",
             "https://github.com/owskov/Desk2D-evil/releases",
+            "https://github.com/owskov/Desk2D/../../evil/repo",
+            "https://github.com/owskov/Desk2D/releases/%2e%2e/%2e%2e/evil",
             "https://desk2d.com.evil.example/v/tour",
             "https://desk2d.com@evil.example/v/tour",
             "https://desk2d.com:8443/v/tour",
@@ -1300,10 +1566,36 @@ mod tests {
     }
 
     #[test]
+    fn update_download_url_allowlist_blocks_traversal_and_untrusted_hosts() {
+        for ok in [
+            "https://desk2d.com/latest.json",
+            "https://github.com/owskov/Desk2D/releases/download/updater-latest/latest.json",
+            "https://github.com/owskov/Desk2D/releases/download/v1.0.0-beta.6/Desk2D-v1.0.0-beta.6-win-x64-setup.exe",
+            "https://objects.githubusercontent.com/github-production-release-asset-123/asset",
+            "https://release-assets.githubusercontent.com/github-production-release-asset-123/asset",
+        ] {
+            assert!(is_allowed_update_download_url(ok), "expected allowed: {ok}");
+        }
+        for bad in [
+            "",
+            "http://desk2d.com/latest.json",
+            "https://evil.example/latest.json",
+            "https://github.com/other/repo/releases/download/v1/a.exe",
+            "https://github.com/owskov/Desk2D/releases/download/../../evil/a.exe",
+            "https://github.com/owskov/Desk2D/releases/download/%2e%2e/evil.exe",
+        ] {
+            assert!(!is_allowed_update_download_url(bad), "expected rejected: {bad}");
+        }
+    }
+
+    #[test]
     fn updater_plugin_config_validation_guards_startup() {
         let valid = serde_json::json!({
             "pubkey": "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXkK",
-            "endpoints": ["https://github.com/owskov/Desk2D/releases/latest/download/latest.json"]
+            "endpoints": [
+                "https://desk2d.com/latest.json",
+                "https://github.com/owskov/Desk2D/releases/download/updater-latest/latest.json"
+            ]
         });
         assert!(is_valid_updater_plugin_config(&valid));
 
@@ -1313,6 +1605,7 @@ mod tests {
             serde_json::json!({ "pubkey": "PLACEHOLDER_PUBKEY_VALUE_123456", "endpoints": ["https://desk2d.com/latest.json"] }),
             serde_json::json!({ "pubkey": "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXkK", "endpoints": [] }),
             serde_json::json!({ "pubkey": "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXkK", "endpoints": ["http://insecure.example/latest.json"] }),
+            serde_json::json!({ "pubkey": "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXkK", "endpoints": ["https://evil.example/latest.json"] }),
         ] {
             assert!(!is_valid_updater_plugin_config(&invalid), "expected invalid: {invalid}");
         }

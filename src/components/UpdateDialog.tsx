@@ -1,8 +1,9 @@
-import React from 'react';
+import React, { useEffect, useState } from 'react';
 import {
   AppLanguage,
   AppUpdateMode,
   AppUpdateState,
+  ApplyAppUpdateOptions,
   DESK2D_CHANGELOG_URL_DA,
   DESK2D_CHANGELOG_URL_EN,
   hasActionableAppUpdate,
@@ -16,7 +17,7 @@ export interface UpdateDialogProps {
   hasUnsavedWork: boolean;
   onClose: () => void;
   onCheckNow: () => void;
-  onApplyUpdate: () => void;
+  onApplyUpdate: (options?: ApplyAppUpdateOptions) => void;
   onSkipVersion: () => void;
   onChangeMode: (mode: AppUpdateMode) => void;
   onSaveAllDrawings?: () => void;
@@ -48,6 +49,30 @@ export const UpdateDialog: React.FC<UpdateDialogProps> = ({
     updateState.status === 'downloading' ||
     updateState.status === 'installing';
 
+  const [confirmDiscard, setConfirmDiscard] = useState(false);
+  const [confirmMultiInstance, setConfirmMultiInstance] = useState(false);
+
+  // Reset explicit confirmations whenever unsaved state or target version changes.
+  useEffect(() => {
+    if (!hasUnsavedWork) setConfirmDiscard(false);
+  }, [hasUnsavedWork]);
+  useEffect(() => {
+    setConfirmDiscard(false);
+    setConfirmMultiInstance(false);
+  }, [updateState.availableVersion]);
+
+  const requiresRestartOrReload =
+    updateState.runtime === 'web' ||
+    updateState.updateSource === 'sw' ||
+    updateState.updateSource === 'tauri-native';
+  const needsDiscardConfirmation = actionable && requiresRestartOrReload && hasUnsavedWork;
+  const needsMultiInstanceConfirmation =
+    actionable && updateState.updateSource === 'tauri-native' && updateState.otherInstancesRunning;
+  const primaryBlocked =
+    busy ||
+    (needsDiscardConfirmation && !confirmDiscard) ||
+    (needsMultiInstanceConfirmation && !confirmMultiInstance);
+
   const channelLabel =
     updateState.updateSource === 'tauri-native' ||
     (updateState.runtime === 'tauri' && updateState.nativeUpdaterConfigured && updateState.nativeInstallSupported)
@@ -63,8 +88,8 @@ export const UpdateDialog: React.FC<UpdateDialogProps> = ({
   const primaryLabel = (() => {
     if (updateState.status === 'downloading') {
       return updateState.downloadProgress !== null
-        ? `${tUi('update.btn.installing', uiLang)} (${updateState.downloadProgress}%)`
-        : tUi('update.btn.installing', uiLang);
+        ? `${tUi('update.btn.downloading', uiLang)} (${updateState.downloadProgress}%)`
+        : tUi('update.btn.downloading', uiLang);
     }
     if (updateState.status === 'installing') {
       return tUi('update.btn.installing', uiLang);
@@ -84,6 +109,26 @@ export const UpdateDialog: React.FC<UpdateDialogProps> = ({
     return tUi('update.dialog.actionDownloadFallback', uiLang);
   })();
 
+  const errorHeading =
+    updateState.errorPhase === 'install'
+      ? tUi('update.dialog.errorInstallTitle', uiLang)
+      : updateState.errorPhase === 'download'
+        ? tUi('update.dialog.errorDownloadTitle', uiLang)
+        : tUi('update.dialog.errorCheckTitle', uiLang);
+
+  const localizedErrorMessage = (() => {
+    if (updateState.errorCode === 'offline') return tUi('update.dialog.errorOffline', uiLang);
+    if (updateState.errorCode === 'busy') return tUi('update.dialog.errorBusy', uiLang);
+    if (updateState.errorCode === 'sw-not-ready') return tUi('update.dialog.errorSwNotReady', uiLang);
+    if (updateState.errorCode === 'other-instances') return tUi('update.dialog.errorMultiInstance', uiLang);
+    return updateState.error;
+  })();
+
+  const showErrorCard =
+    Boolean(localizedErrorMessage) &&
+    updateState.errorCode !== 'unsaved-work' &&
+    updateState.errorCode !== 'other-instances';
+
   const handleOpenExternal = (e: React.MouseEvent<HTMLAnchorElement>, url: string) => {
     e.preventDefault();
     void openAllowedUpdateUrl(url);
@@ -92,7 +137,7 @@ export const UpdateDialog: React.FC<UpdateDialogProps> = ({
   return (
     <>
       <div className="modal-header">
-        <h3>{tUi('update.dialog.title', uiLang)}</h3>
+        <h3 id="desk2d-modal-title">{tUi('update.dialog.title', uiLang)}</h3>
         <button
           type="button"
           onClick={onClose}
@@ -139,16 +184,20 @@ export const UpdateDialog: React.FC<UpdateDialogProps> = ({
 
         {updateState.status === 'idle' && (
           <div className="update-status-card" role="status" aria-live="polite">
-            {isDa
-              ? 'Klik "Tjek igen" for at søge efter en ny udgivelse af Desk2D.'
-              : 'Click "Check Again" to check for a new Desk2D release.'}
+            {tUi('update.dialog.idle', uiLang)}
           </div>
         )}
 
-        {updateState.status === 'error' && updateState.error && (
-          <div className="update-status-card update-status-card--warn" role="alert">
-            <strong>{isDa ? 'Kunne ikke fuldføre opdateringstjek' : 'Update check failed'}</strong>
-            <p className="update-status-sub">{updateState.error}</p>
+        {updateState.status === 'available' && (
+          <div className="update-status-card update-status-card--accent" role="status" aria-live="polite">
+            <strong>{tUi('update.dialog.availableTitle', uiLang)}</strong>
+          </div>
+        )}
+
+        {showErrorCard && (
+          <div className="update-status-card update-status-card--warn" role="alert" data-testid="update-error-card">
+            <strong>{errorHeading}</strong>
+            <p className="update-status-sub">{localizedErrorMessage}</p>
           </div>
         )}
 
@@ -163,10 +212,17 @@ export const UpdateDialog: React.FC<UpdateDialogProps> = ({
                   : ''}
               </strong>
             </div>
-            <div className="update-progress-track" role="progressbar" aria-valuemin={0} aria-valuemax={100} aria-valuenow={updateState.downloadProgress ?? 0}>
+            <div
+              className="update-progress-track"
+              role="progressbar"
+              aria-label={tUi('update.dialog.downloading', uiLang)}
+              aria-valuemin={0}
+              aria-valuemax={100}
+              {...(updateState.downloadProgress !== null ? { 'aria-valuenow': updateState.downloadProgress } : {})}
+            >
               <div
                 className="update-progress-fill"
-                style={{ width: `${Math.max(4, Math.min(100, updateState.downloadProgress ?? 12))}%` }}
+                style={{ width: `${Math.max(6, Math.min(100, updateState.downloadProgress ?? 18))}%` }}
               />
             </div>
           </div>
@@ -184,22 +240,58 @@ export const UpdateDialog: React.FC<UpdateDialogProps> = ({
             {updateState.autoUpdateDeferredReason === 'drawing-open' && (
               <p className="update-status-sub">{tUi('update.dialog.deferredDrawing', uiLang)}</p>
             )}
+            {updateState.autoUpdateDeferredReason === 'other-instances' && (
+              <p className="update-status-sub">{tUi('update.dialog.deferredMultiInstance', uiLang)}</p>
+            )}
+            {updateState.autoUpdateDeferredReason === 'mode-changed' && (
+              <p className="update-status-sub">{tUi('update.dialog.deferredModeChanged', uiLang)}</p>
+            )}
           </div>
         )}
 
-        {/* Unsaved edits guard */}
-        {actionable && hasUnsavedWork && (
+        {/* Shared CAD Save Gate */}
+        {needsDiscardConfirmation && (
           <div className="update-unsaved-box" role="alert" data-testid="update-unsaved-warning">
-            <p>{tUi('update.dialog.unsavedWarn', uiLang)}</p>
-            {onSaveAllDrawings && (
-              <button
-                type="button"
-                className="mini-btn accent"
-                onClick={() => onSaveAllDrawings()}
-              >
-                {tUi('update.dialog.saveAllBtn', uiLang)}
-              </button>
-            )}
+            <div className="update-unsaved-head">
+              <p>{tUi('update.dialog.unsavedWarn', uiLang)}</p>
+              {onSaveAllDrawings && (
+                <button
+                  type="button"
+                  className="mini-btn accent"
+                  data-testid="update-save-all-btn"
+                  onClick={() => onSaveAllDrawings()}
+                >
+                  {tUi('update.dialog.saveAllBtn', uiLang)}
+                </button>
+              )}
+            </div>
+            <label className="check-inline">
+              <input
+                type="checkbox"
+                data-testid="update-confirm-discard"
+                checked={confirmDiscard}
+                onChange={(e) => setConfirmDiscard(e.target.checked)}
+              />
+              <span>{tUi('update.dialog.confirmDiscard', uiLang)}</span>
+            </label>
+          </div>
+        )}
+
+        {/* Multi-Instance Windows / RDS Safety Guard */}
+        {needsMultiInstanceConfirmation && (
+          <div className="update-unsaved-box" role="alert" data-testid="update-multi-instance-warning">
+            <p>
+              {tUi('update.dialog.multiInstanceWarn', uiLang)} ({updateState.runningInstanceCount})
+            </p>
+            <label className="check-inline">
+              <input
+                type="checkbox"
+                data-testid="update-confirm-multi-instance"
+                checked={confirmMultiInstance}
+                onChange={(e) => setConfirmMultiInstance(e.target.checked)}
+              />
+              <span>{tUi('update.dialog.confirmMultiInstance', uiLang)}</span>
+            </label>
           </div>
         )}
 
@@ -293,8 +385,13 @@ export const UpdateDialog: React.FC<UpdateDialogProps> = ({
               type="button"
               className="btn-primary"
               data-testid="update-apply-btn"
-              disabled={busy}
-              onClick={onApplyUpdate}
+              disabled={primaryBlocked}
+              onClick={() =>
+                onApplyUpdate({
+                  allowDiscardUnsaved: confirmDiscard,
+                  allowMultipleInstances: confirmMultiInstance,
+                })
+              }
             >
               {primaryLabel}
             </button>

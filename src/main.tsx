@@ -6,6 +6,7 @@ import {
   buildCrashReportMeta,
   buildLocalDiagnosticReport,
   copyLocalDiagnosticReport,
+  detectRuntimeMode,
   downloadLocalDiagnosticReport,
   installGlobalDiagnosticHandlers,
   recordDiagnosticEvent,
@@ -294,7 +295,8 @@ if (
   !(typeof window !== 'undefined' && '__TAURI_INTERNALS__' in window)
 ) {
   window.addEventListener('load', () => {
-    setSwUpdateMode(readAppUpdateMode(getDefaultAppUpdateMode('web')));
+    const runtime = detectRuntimeMode();
+    setSwUpdateMode(readAppUpdateMode(getDefaultAppUpdateMode(runtime)));
     initServiceWorkerUpdates();
   });
 }

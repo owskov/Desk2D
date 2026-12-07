@@ -53,8 +53,10 @@
   WriteRegStr SHCTX "Software\Classes\.dwt\OpenWithProgids" "Desk2D.dwt" ""
 
   ; 2. Interactively ask the user whether to associate .DWG and .DXF files with Desk2D
-  ;    (skipped cleanly in silent /S installs).
+  ;    (skipped cleanly in silent /S, passive /P, and in-place /UPDATE installs).
   IfSilent desk2d_postinstall_notify
+  StrCmp $PassiveMode 1 desk2d_postinstall_notify
+  StrCmp $UpdateMode 1 desk2d_postinstall_notify
   MessageBox MB_YESNO|MB_ICONQUESTION \
     "Do you want to associate .DWG and .DXF drawing files with Desk2D?$\r$\n$\r$\nYes: Set Desk2D as the default app for .dwg and .dxf files.$\r$\nNo: Keep your current default app (Desk2D stays available under 'Open with' and in Settings)." \
     /SD IDNO IDYES desk2d_assoc_yes
@@ -102,6 +104,9 @@ desk2d_postinstall_notify:
 !macroend
 
 !macro NSIS_HOOK_PREUNINSTALL
+  ; Preserve existing file associations, PreviousHandlers & InstallerDeclinedAssoc during /UPDATE upgrades.
+  StrCmp $UpdateMode 1 desk2d_preuninstall_done
+
   ; Restore previous .dwg default handler if it currently points to Desk2D.dwg
   ReadRegStr $0 SHCTX "Software\Classes\.dwg" ""
   StrCmp $0 "Desk2D.dwg" 0 desk2d_uninst_dwg_done
@@ -140,4 +145,6 @@ desk2d_uninst_dxf_done:
   DeleteRegValue HKCU "Software\Desk2D" "InstallerDeclinedAssoc"
 
   System::Call 'shell32.dll::SHChangeNotify(i 0x08000000, i 0, p 0, p 0)'
+
+desk2d_preuninstall_done:
 !macroend

@@ -428,11 +428,7 @@ export const Ribbon: React.FC<RibbonProps> = React.memo((props) => {
               data-testid="ribbon-update-btn"
               className={`qat-btn qat-update-btn ${props.appUpdate.status === 'ready-to-restart' ? 'ready' : ''}`}
               onClick={() => props.onOpenDialog('update')}
-              title={
-                props.uiLang === 'da'
-                  ? `Ny Desk2D-version klar${props.appUpdate.availableVersion ? ` (v${props.appUpdate.availableVersion})` : ''} — klik for at se nyheder og opdatere`
-                  : `New Desk2D version ready${props.appUpdate.availableVersion ? ` (v${props.appUpdate.availableVersion})` : ''} — click to view release notes and update`
-              }
+              title={`${tUi('update.btn.tooltip', uiLang)}${props.appUpdate.availableVersion ? ` (v${props.appUpdate.availableVersion})` : ''}`}
             >
               {props.appUpdate.status === 'downloading'
                 ? `↓ ${props.appUpdate.downloadProgress !== null ? `${props.appUpdate.downloadProgress}%` : '…'}`

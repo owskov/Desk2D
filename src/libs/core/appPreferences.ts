@@ -36,6 +36,7 @@ export interface FileAssociationItem {
 
 export interface FileAssociationStatusResponse {
   supported: boolean;
+  updateCheckSupported?: boolean;
   platform?: string;
   launcherPath?: string;
   reason?: string;
@@ -339,6 +340,9 @@ export function normalizeFileAssociationStatus(raw: unknown): FileAssociationSta
   }
   return {
     supported,
+    ...(typeof obj.updateCheckSupported === 'boolean'
+      ? { updateCheckSupported: obj.updateCheckSupported }
+      : {}),
     ...(typeof obj.platform === 'string' ? { platform: obj.platform } : {}),
     ...(typeof obj.launcherPath === 'string' ? { launcherPath: obj.launcherPath } : {}),
     ...(typeof obj.reason === 'string' ? { reason: obj.reason } : {}),

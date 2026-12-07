@@ -9,9 +9,7 @@ import {
   updateTestBridgeState,
 } from '@core/testHooks';
 import {
-  applyPendingSwUpdate,
-  dismissSwUpdateBanner,
-  setSwUpdateHasUnsavedWork,
+  setSwUpdateSafetyContext,
   subscribeSwUpdate,
   SwUpdateState,
 } from '@core/swUpdate';
@@ -20,6 +18,7 @@ import {
   acquireInstanceWebLock,
   allocateUniqueTableHandle,
   applyAppUpdate,
+  type ApplyAppUpdateOptions,
   applyDynamicGripAction,
   applyEntityGripMove,
   AppUpdateMode,
@@ -1085,8 +1084,12 @@ export const App: React.FC = () => {
   useEffect(() => subscribeSwUpdate(setSwUpdate), []);
 
   const [appUpdate, setAppUpdate] = useState<AppUpdateState>(() => getAppUpdateState());
+  const flushAutosaveBeforeUpdateRef = useRef<() => Promise<void>>(() => Promise.resolve());
   useEffect(() => {
-    initAppUpdater({ currentVersion: APP_VERSION });
+    initAppUpdater({
+      currentVersion: APP_VERSION,
+      onBeforeInstallFlush: () => flushAutosaveBeforeUpdateRef.current(),
+    });
     return subscribeAppUpdate(setAppUpdate);
   }, []);
   useEffect(() => {
@@ -1101,8 +1104,8 @@ export const App: React.FC = () => {
     void checkForAppUpdates({ manual: true });
   }, []);
 
-  const handleApplyAppUpdate = useCallback(() => {
-    void applyAppUpdate();
+  const handleApplyAppUpdate = useCallback((options?: ApplyAppUpdateOptions) => {
+    void applyAppUpdate(options);
   }, []);
 
   const handleSkipAppUpdate = useCallback(() => {
@@ -1130,7 +1133,10 @@ export const App: React.FC = () => {
     const anyUserDrawingOpen = tabs.some(
       (t) => t.dirty || t.doc.entities.length > 0 || Boolean(t.sourceFileName) || Boolean(t.beditSession),
     );
-    setSwUpdateHasUnsavedWork(anyDirty);
+    setSwUpdateSafetyContext({
+      hasUnsavedWork: anyDirty,
+      hasUserDrawingOpen: anyUserDrawingOpen,
+    });
     setAppUpdateSafetyContext({
       hasUnsavedWork: anyDirty,
       hasUserDrawingOpen: anyUserDrawingOpen,
@@ -2197,7 +2203,7 @@ export const App: React.FC = () => {
         }
         const parsed = normalizeFileAssociationStatus(await res.json());
         setFileAssocStatus(parsed);
-        notifyLoopbackLauncherAvailable(parsed.supported);
+        notifyLoopbackLauncherAvailable(parsed.updateCheckSupported ?? parsed.supported);
         return parsed;
       } finally {
         if (timer !== null) window.clearTimeout(timer);
@@ -4934,6 +4940,35 @@ export const App: React.FC = () => {
     [appendLogs, buildWindowAutosavePayload],
   );
 
+  // Flush any pending autosave (including awaiting IndexedDB for heavy drawings) right before an update install/restart.
+  flushAutosaveBeforeUpdateRef.current = async () => {
+    try {
+      let hasHeavyDirty = false;
+      for (const snap of tabSnapshotsRef.current.values()) {
+        if (snap.dirty && isHeavyAutosaveDoc(snap.doc)) {
+          hasHeavyDirty = true;
+          break;
+        }
+      }
+      if (hasHeavyDirty) {
+        const built = buildWindowAutosavePayload();
+        if (built) {
+          const ok = await writeLargeAutosaveIdb(instanceIdRef.current, built.docName, built.serialized);
+          if (ok) {
+            releaseInstanceAutosave(instanceIdRef.current);
+            for (const [id, snap] of tabSnapshotsRef.current.entries()) {
+              if (snap.dirty) savedRevisionsRef.current.set(id, snap.editRevision);
+            }
+          }
+        }
+        return;
+      }
+      writeAutosaveIfNewer(undefined, true);
+    } catch {
+      // Never block an explicitly confirmed update install on a best-effort autosave flush.
+    }
+  };
+
   // Live window Web Lock + heartbeat + BroadcastChannel duplicate-ID guard + live recovery discovery + clean pagehide release
   const anyDirtyRef = useRef<boolean>(false);
   anyDirtyRef.current = tabs.some((t) => t.dirty || Boolean(t.beditSession?.dirty));
@@ -7152,36 +7187,6 @@ export const App: React.FC = () => {
         }}
         onConfirm={handleRenameDrawingConfirm}
       />
-      {swUpdate.updateAvailable && !swUpdate.dismissed && (
-        <div
-          className="sw-update-banner"
-          role="status"
-          aria-live="polite"
-          data-testid="sw-update-banner"
-        >
-          <span className="sw-update-banner__text">
-            {uiLang === 'da'
-              ? 'En ny version af Desk2D er klar. Gem eventuelle ændringer og genindlæs for at opdatere.'
-              : 'A new version of Desk2D is ready. Save your work and reload to update.'}
-          </span>
-          <div className="sw-update-banner__actions">
-            <button
-              type="button"
-              className="sw-update-banner__btn sw-update-banner__btn--primary"
-              onClick={() => applyPendingSwUpdate()}
-            >
-              {uiLang === 'da' ? 'Genindlæs nu' : 'Reload now'}
-            </button>
-            <button
-              type="button"
-              className="sw-update-banner__btn"
-              onClick={() => dismissSwUpdateBanner()}
-            >
-              {uiLang === 'da' ? 'Senere' : 'Later'}
-            </button>
-          </div>
-        </div>
-      )}
     </div>
   );
 };

@@ -44,6 +44,8 @@ $ErrorActionPreference = 'Stop'
 
 $script:LauncherScriptPath = $MyInvocation.MyCommand.Path
 $script:LauncherScriptDir = if ($PSScriptRoot) { $PSScriptRoot } else { Split-Path -Parent $script:LauncherScriptPath }
+$script:UpdateCheckCache = @{ Ok = $false; BodyBytes = $null; CachedAt = [DateTime]::MinValue }
+$script:UpdateCheckAsync = @{ Ps = $null; Handle = $null; StartedAt = [DateTime]::MinValue }
 $script:FileAssocHelperAvailable = $false
 $assocScriptCandidate = Join-Path $script:LauncherScriptDir 'Register-FileAssociations.ps1'
 if (Test-Path -LiteralPath $assocScriptCandidate -PathType Leaf) {
@@ -676,7 +678,7 @@ function Handle-SingleHttpClient(
         return
       }
       if (-not $script:FileAssocHelperAvailable) {
-        $unavail = [System.Text.Encoding]::UTF8.GetBytes('{"supported":false,"reason":"File association helper not installed"}')
+        $unavail = [System.Text.Encoding]::UTF8.GetBytes('{"supported":false,"updateCheckSupported":true,"reason":"File association helper not installed"}')
         Send-HttpResponse $stream 200 'OK' 'application/json; charset=utf-8' $(if ($method -eq 'HEAD') { [byte[]]@() } else { $unavail }) @{ 'Cache-Control' = 'no-store' }
         return
       }
@@ -687,10 +689,14 @@ function Handle-SingleHttpClient(
         }
         $st = Get-Free2dCadFileAssociationStatus $script:LauncherScriptPath
         # Never expose absolute server launcher path in HTTP JSON responses
-        if ($st -is [System.Collections.IDictionary] -and $st.Contains('launcherPath')) {
-          $st.Remove('launcherPath')
-        } elseif ($st -and ($st.PSObject.Properties.Name -contains 'launcherPath')) {
-          $st.PSObject.Properties.Remove('launcherPath')
+        if ($st -is [System.Collections.IDictionary]) {
+          if ($st.Contains('launcherPath')) { $st.Remove('launcherPath') }
+          $st['updateCheckSupported'] = $true
+        } elseif ($st) {
+          if ($st.PSObject.Properties.Name -contains 'launcherPath') {
+            $st.PSObject.Properties.Remove('launcherPath')
+          }
+          $st | Add-Member -NotePropertyName 'updateCheckSupported' -NotePropertyValue $true -Force
         }
         $jsonBytes = [System.Text.Encoding]::UTF8.GetBytes(($st | ConvertTo-Json -Depth 6 -Compress))
         Send-HttpResponse $stream 200 'OK' 'application/json; charset=utf-8' $(if ($method -eq 'HEAD') { [byte[]]@() } else { $jsonBytes }) @{ 'Cache-Control' = 'no-store' }
@@ -743,13 +749,20 @@ function Handle-SingleHttpClient(
       return
     }
 
-    # Read-only Portable ZIP update manifest proxy (stateless, zero-cookie GET of https://desk2d.com/version.json)
+    # Read-only Portable ZIP update manifest proxy (non-blocking background fetch + 60s cache + CSRF/Sec-Fetch-Site guard)
     if ($urlPath -eq '/__check-update') {
       if ($method -ne 'GET' -and $method -ne 'HEAD') {
         Send-HttpResponse $stream 405 'Method Not Allowed' 'text/plain; charset=utf-8' ([System.Text.Encoding]::UTF8.GetBytes('Method Not Allowed'))
         return
       }
-      if ($boundPort -gt 0 -and (-not (Test-LoopbackPeerSameSession $client $boundPort) -or -not (Test-AllowedLoopbackHost $headers $boundPort))) {
+      $actionHdr = if ($headers.ContainsKey('x-free2dcad-action')) { $headers['x-free2dcad-action'].Trim() } else { '' }
+      $fetchSite = if ($headers.ContainsKey('sec-fetch-site')) { $headers['sec-fetch-site'].Trim().ToLowerInvariant() } else { '' }
+      $fetchSiteOk = ($fetchSite -eq '' -or $fetchSite -eq 'same-origin' -or $fetchSite -eq 'none')
+      if (
+        $actionHdr -ne '1' -or
+        -not $fetchSiteOk -or
+        ($boundPort -gt 0 -and (-not (Test-LoopbackPeerSameSession $client $boundPort) -or -not (Test-AllowedLoopbackHost $headers $boundPort)))
+      ) {
         Send-HttpResponse $stream 403 'Forbidden' 'application/json; charset=utf-8' ([System.Text.Encoding]::UTF8.GetBytes('{"error":"Forbidden"}')) @{ 'Cache-Control' = 'no-store' }
         return
       }
@@ -757,41 +770,110 @@ function Handle-SingleHttpClient(
         Send-HttpResponse $stream 200 'OK' 'application/json; charset=utf-8' ([byte[]]@()) @{ 'Cache-Control' = 'no-store' }
         return
       }
-      try {
-        [System.Net.ServicePointManager]::SecurityProtocol = [System.Net.SecurityProtocolType]::Tls12
-        $req = [System.Net.HttpWebRequest]::Create('https://desk2d.com/version.json')
-        $req.Method = 'GET'
-        $req.Timeout = 5000
-        $req.ReadWriteTimeout = 5000
-        $req.AllowAutoRedirect = $false
-        $req.CookieContainer = $null
-        $req.Accept = 'application/json'
-        $req.UserAgent = 'Desk2D-Portable-Updater'
-        $resp = $req.GetResponse()
-        try {
-          $maxBytes = 131072
-          $respStream = $resp.GetResponseStream()
-          $ms = New-Object System.IO.MemoryStream
-          $buf = New-Object byte[] 4096
-          while ($true) {
-            $n = $respStream.Read($buf, 0, $buf.Length)
-            if ($n -le 0) { break }
-            if (($ms.Length + $n) -gt $maxBytes) {
-              throw 'Update manifest exceeds maximum allowed size.'
+
+      # 1. Harvest any finished (or timed-out) background manifest fetch without blocking the accept loop
+      if ($null -ne $script:UpdateCheckAsync.Ps -and $null -ne $script:UpdateCheckAsync.Handle) {
+        $jobElapsed = ((Get-Date) - $script:UpdateCheckAsync.StartedAt).TotalSeconds
+        if ($script:UpdateCheckAsync.Handle.IsCompleted -or $jobElapsed -ge 6.5) {
+          try {
+            if ($script:UpdateCheckAsync.Handle.IsCompleted) {
+              $res = $script:UpdateCheckAsync.Ps.EndInvoke($script:UpdateCheckAsync.Handle)
+              $firstRes = if ($res -and $res.Count -gt 0) { $res[0] } else { $null }
+              if ($firstRes -and $firstRes.Ok -and $firstRes.JsonText) {
+                $script:UpdateCheckCache = @{
+                  Ok        = $true
+                  BodyBytes = [System.Text.Encoding]::UTF8.GetBytes([string]$firstRes.JsonText)
+                  CachedAt  = Get-Date
+                }
+              } else {
+                $script:UpdateCheckCache = @{ Ok = $false; BodyBytes = $null; CachedAt = Get-Date }
+              }
+            } else {
+              try { $script:UpdateCheckAsync.Ps.Stop() } catch {}
+              $script:UpdateCheckCache = @{ Ok = $false; BodyBytes = $null; CachedAt = Get-Date }
             }
-            $ms.Write($buf, 0, $n)
+          } catch {
+            $script:UpdateCheckCache = @{ Ok = $false; BodyBytes = $null; CachedAt = Get-Date }
+          } finally {
+            try { $script:UpdateCheckAsync.Ps.Dispose() } catch {}
+            $script:UpdateCheckAsync = @{ Ps = $null; Handle = $null; StartedAt = [DateTime]::MinValue }
           }
-          $jsonText = [System.Text.Encoding]::UTF8.GetString($ms.ToArray())
-          $null = $jsonText | ConvertFrom-Json
-          $jsonBytes = [System.Text.Encoding]::UTF8.GetBytes($jsonText)
-          Send-HttpResponse $stream 200 'OK' 'application/json; charset=utf-8' $jsonBytes @{ 'Cache-Control' = 'no-store' }
-        } finally {
-          $resp.Close()
         }
-      } catch {
+      }
+
+      # 2. Serve fresh cached manifest (60s TTL for valid manifest, 5s cooldown for offline/error)
+      $cacheAge = ((Get-Date) - $script:UpdateCheckCache.CachedAt).TotalSeconds
+      if ($script:UpdateCheckCache.Ok -and $null -ne $script:UpdateCheckCache.BodyBytes -and $cacheAge -lt 60) {
+        Send-HttpResponse $stream 200 'OK' 'application/json; charset=utf-8' $script:UpdateCheckCache.BodyBytes @{ 'Cache-Control' = 'no-store' }
+        return
+      }
+      if (-not $script:UpdateCheckCache.Ok -and $script:UpdateCheckCache.CachedAt -gt [DateTime]::MinValue -and $cacheAge -lt 5) {
         $errBytes = [System.Text.Encoding]::UTF8.GetBytes('{"ok":false,"offline":true}')
         Send-HttpResponse $stream 502 'Bad Gateway' 'application/json; charset=utf-8' $errBytes @{ 'Cache-Control' = 'no-store' }
+        return
       }
+
+      # 3. Start an async background fetch if none is active, then return 202 Pending without stalling the server
+      if ($null -eq $script:UpdateCheckAsync.Ps) {
+        $bgPs = [powershell]::Create()
+        [void]$bgPs.AddScript({
+          try {
+            $proto = [System.Net.ServicePointManager]::SecurityProtocol
+            [System.Net.ServicePointManager]::SecurityProtocol = $proto -bor [System.Net.SecurityProtocolType]::Tls12
+            $sw = [System.Diagnostics.Stopwatch]::StartNew()
+            $deadlineMs = 5000
+            $webReq = [System.Net.HttpWebRequest]::Create('https://desk2d.com/version.json')
+            $webReq.Method = 'GET'
+            $webReq.Timeout = $deadlineMs
+            $webReq.ReadWriteTimeout = $deadlineMs
+            $webReq.AllowAutoRedirect = $false
+            $webReq.CookieContainer = $null
+            $webReq.Accept = 'application/json'
+            $webReq.UserAgent = 'Desk2D-Portable-Updater'
+            $webResp = $webReq.GetResponse()
+            try {
+              if ([int]$webResp.StatusCode -ne 200) {
+                return @{ Ok = $false; JsonText = '' }
+              }
+              $maxBytes = 131072
+              $respStream = $webResp.GetResponseStream()
+              $ms = New-Object System.IO.MemoryStream
+              try {
+                $buf = New-Object byte[] 4096
+                while ($true) {
+                  if ($sw.ElapsedMilliseconds -gt $deadlineMs) {
+                    throw 'Update manifest fetch exceeded total deadline.'
+                  }
+                  $n = $respStream.Read($buf, 0, $buf.Length)
+                  if ($n -le 0) { break }
+                  if (($ms.Length + $n) -gt $maxBytes) {
+                    throw 'Update manifest exceeds maximum allowed size.'
+                  }
+                  $ms.Write($buf, 0, $n)
+                }
+                $jsonText = [System.Text.Encoding]::UTF8.GetString($ms.ToArray())
+                $null = $jsonText | ConvertFrom-Json
+                return @{ Ok = $true; JsonText = $jsonText }
+              } finally {
+                if ($ms) { $ms.Dispose() }
+                if ($respStream) { $respStream.Dispose() }
+              }
+            } finally {
+              $webResp.Close()
+            }
+          } catch {
+            return @{ Ok = $false; JsonText = '' }
+          }
+        })
+        $script:UpdateCheckAsync = @{
+          Ps        = $bgPs
+          Handle    = $bgPs.BeginInvoke()
+          StartedAt = Get-Date
+        }
+      }
+
+      $pendingBytes = [System.Text.Encoding]::UTF8.GetBytes('{"pending":true}')
+      Send-HttpResponse $stream 202 'Accepted' 'application/json; charset=utf-8' $pendingBytes @{ 'Cache-Control' = 'no-store' }
       return
     }
 
@@ -1253,6 +1335,31 @@ if ($SmokeTest) {
       Write-Output "SMOKE PASS: Host guard rejected evil.example ($hostStatus)"
     } finally {
       $hostClient.Close()
+    }
+
+    # Verify /__check-update rejects requests missing X-Free2dCad-Action or with cross-site Sec-Fetch-Site (403 Forbidden)
+    foreach ($case in @(
+      @{ Label = 'missing X-Free2dCad-Action'; Raw = "GET /__check-update HTTP/1.1`r`nHost: 127.0.0.1:$port`r`nConnection: close`r`n`r`n" },
+      @{ Label = 'cross-site Sec-Fetch-Site'; Raw = "GET /__check-update HTTP/1.1`r`nHost: 127.0.0.1:$port`r`nX-Free2dCad-Action: 1`r`nSec-Fetch-Site: cross-site`r`nConnection: close`r`n`r`n" }
+    )) {
+      $updClient = New-Object System.Net.Sockets.TcpClient
+      try {
+        $updClient.Connect([System.Net.IPAddress]::Loopback, $port)
+        $serverSideU = $listener.AcceptTcpClient()
+        $updStream = $updClient.GetStream()
+        $updBytes = [System.Text.Encoding]::ASCII.GetBytes($case.Raw)
+        $updStream.Write($updBytes, 0, $updBytes.Length)
+        $updStream.Flush()
+        Handle-SingleHttpClient $serverSideU $distFull $pending $port $openTokensDir
+        $updReader = New-Object System.IO.StreamReader($updStream, [System.Text.Encoding]::ASCII)
+        $updStatus = $updReader.ReadLine()
+        if (-not $updStatus -or -not $updStatus.Contains('403')) {
+          throw "Expected 403 Forbidden for /__check-update ($($case.Label)), got: $updStatus"
+        }
+        Write-Output "SMOKE PASS: /__check-update guard rejected $($case.Label) ($updStatus)"
+      } finally {
+        $updClient.Close()
+      }
     }
 
     $modeLabel = if ($Web) { 'WEB' } else { 'APP' }
