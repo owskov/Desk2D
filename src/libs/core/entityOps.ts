@@ -1695,6 +1695,17 @@ function formatNumberWithDimStyle(val: number, ds: CadDocument['dimStyle'], prec
   return s;
 }
 
+/** Follow Precision, adding digits when it would round a nonzero tolerance away. */
+function dimensionTolerancePrecision(ds: CadDocument['dimStyle']): number {
+  const { precision, toleranceMode, toleranceUpper, toleranceLower } = ds;
+  if (!toleranceMode || toleranceMode === 'none') return precision;
+  const upper = Math.abs(toleranceUpper ?? 0);
+  const lower = toleranceMode === 'symmetrical' ? 0 : Math.abs(toleranceLower ?? 0);
+  const smallest = Math.min(upper || Infinity, lower || Infinity);
+  if (Number(smallest.toFixed(precision)) !== 0) return precision;
+  return Math.max(precision, Math.min(15, Math.ceil(-Math.log10(smallest))));
+}
+
 function formatDimMeasurement(val: number, ds: CadDocument['dimStyle'], prefix = ''): string {
   const prec = ds.precision;
   const lfac = ds.linearFactor !== undefined && Number.isFinite(ds.linearFactor) && Math.abs(ds.linearFactor) > 1e-9 ? ds.linearFactor : 1;
@@ -1704,15 +1715,16 @@ function formatDimMeasurement(val: number, ds: CadDocument['dimStyle'], prefix =
   }
   const suffix = ds.unitSuffix ? ` ${ds.unitSuffix}` : '';
   let main = `${prefix}${formatNumberWithDimStyle(scaled, ds, prec)}${suffix}`;
+  const tolPrec = dimensionTolerancePrecision(ds);
   if (ds.toleranceMode === 'symmetrical' && ds.toleranceUpper != null) {
-    main += ` ±${Math.abs(ds.toleranceUpper).toFixed(Math.max(prec, 2))}`;
+    main += ` ±${Math.abs(ds.toleranceUpper).toFixed(tolPrec)}`;
   } else if (ds.toleranceMode === 'deviation' && (ds.toleranceUpper != null || ds.toleranceLower != null)) {
-    const u = Math.abs(ds.toleranceUpper ?? 0).toFixed(Math.max(prec, 2));
-    const l = Math.abs(ds.toleranceLower ?? 0).toFixed(Math.max(prec, 2));
+    const u = Math.abs(ds.toleranceUpper ?? 0).toFixed(tolPrec);
+    const l = Math.abs(ds.toleranceLower ?? 0).toFixed(tolPrec);
     main += ` +${u}/-${l}`;
   } else if (ds.toleranceMode === 'limits' && (ds.toleranceUpper != null || ds.toleranceLower != null)) {
-    const hi = (scaled + Math.abs(ds.toleranceUpper ?? 0)).toFixed(Math.max(prec, 2));
-    const lo = (scaled - Math.abs(ds.toleranceLower ?? 0)).toFixed(Math.max(prec, 2));
+    const hi = (scaled + Math.abs(ds.toleranceUpper ?? 0)).toFixed(tolPrec);
+    const lo = (scaled - Math.abs(ds.toleranceLower ?? 0)).toFixed(tolPrec);
     main = `${prefix}${hi}/${lo}${suffix}`;
   }
   if (ds.altUnits) {

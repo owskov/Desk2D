@@ -867,6 +867,7 @@ export interface CommandActionResult {
     | 'v4Studio'
     | 'camStudio'
     | 'v5Studio'
+    | 'dataLink'
     | 'nesting'
     | 'superhatch'
     | 'splitParts'

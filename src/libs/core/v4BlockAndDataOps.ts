@@ -194,9 +194,10 @@ export function createLiveWorksheet(
     filterTypes?: EntityType[];
     filterLayer?: string;
     columns?: string[];
+    omitEmptyLabel?: boolean;
   },
 ): TableEntity {
-  const columns = options?.columns ?? ['ID', 'Type', 'Layer', 'Label', 'Length', 'Area'];
+  const requestedColumns = options?.columns ?? ['ID', 'Type', 'Layer', 'Label', 'Length', 'Area'];
   const matching = doc.entities.filter((e) => {
     if (e.type === 'table') return false;
     // Engraving strokes from STROKEFONT (group "stroke_*") are text, not parts — also on Refresh.
@@ -206,12 +207,17 @@ export function createLiveWorksheet(
     return true;
   });
 
-  const rows: string[][] = [columns];
+  const rows: string[][] = [requestedColumns.slice()];
   const rowEntityIds: string[] = [];
   for (const e of matching) {
     rowEntityIds.push(e.id);
-    rows.push(formatWorksheetRow(e, doc, columns));
+    rows.push(formatWorksheetRow(e, doc, requestedColumns));
   }
+  const labelIndex = requestedColumns.indexOf('Label');
+  if (options?.omitEmptyLabel && labelIndex >= 0 && rows.every((row, i) => i === 0 || !row[labelIndex].trim())) {
+    for (const row of rows) row.splice(labelIndex, 1);
+  }
+  const columns = rows[0];
 
   const h = doc.settings.textHeight || 10;
   return {

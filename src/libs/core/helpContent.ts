@@ -519,7 +519,7 @@ export const HELP_ARTICLES: readonly HelpArticle[] = [
       'TILEDPLOT (or the 1:1 Tiled Print checkbox in PLOT) splits full-scale drawings across multiple A4/A3/Letter sheets with overlap margins and corner registration marks; enable PDF OCG Layers or Archival XMP + sRGB ICC Profile in the same dialog.',
       'During TRIM, hold the left mouse button and drag across unwanted segments for PowerTrim freehand trimming (hold Shift to extend instead).',
       'IMPORTPOINTS loads CSV/TXT survey coordinates as POINT, PLINE, or labeled points.',
-      'DATALINK links .csv, .tsv, or Excel .xlsx sheets directly into CAD TABLE entities.',
+      'DATALINK links .csv, .tsv, or Excel .xlsx sheets to a CAD table. Choose the text height before placing it. When the browser supports direct file access, reopen Data Link and choose Read Changes from Linked File during the same session.',
       'PDFATTACH inserts a live multi-page PDF underlay with OSNAP snapping and PDFCLIP rectangular clipping.',
       'PLOTSTYLE imports and exports standard .ctb and named .stb files.',
       'SHEETSET combines multiple .f2d/.dxf files into one auto-numbered package with TOC index table and merged PDF export.',

@@ -209,6 +209,19 @@ export function upsertDimStyle(doc: CadDocument, style: DimStyle, setCurrent = f
   return { ...doc, dimStyles: styles, dimStyle: setCurrent || isCurrent ? saved : doc.dimStyle };
 }
 
+/** A new current style applies to new dimensions. Keep legacy dimensions on their previous style. */
+export function setCurrentDimStyle(doc: CadDocument, style: DimStyle): CadDocument {
+  const previous = doc.dimStyle;
+  if (previous.name.toLowerCase() === style.name.toLowerCase()) return upsertDimStyle(doc, style, true);
+  const names = new Set((doc.dimStyles ?? []).map((item) => item.name));
+  const entities = doc.entities.map((entity) =>
+    entity.type === 'dimension' && (!entity.styleName || !names.has(entity.styleName))
+      ? { ...entity, styleName: previous.name }
+      : entity);
+  const base = names.has(previous.name) ? doc : upsertDimStyle(doc, previous);
+  return upsertDimStyle({ ...base, entities }, style, true);
+}
+
 export function getAnnotativeScaleFactor(doc: CadDocument, entity: CadEntity): number {
   let annotative = entity.annotative;
   if (annotative === undefined && entity.type === 'dimension') {
@@ -391,8 +404,6 @@ function textForSpelling(entity: CadEntity): string[] {
       return [entity.text];
     case 'dimension':
       return [entity.textOverride ?? '', entity.inspection?.label ?? ''];
-    case 'table':
-      return [entity.title ?? '', ...entity.cells.flat()];
     case 'insert':
       return Object.values(entity.attributes ?? {});
     default:

@@ -1,5 +1,6 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { NumberInput } from './NumberInput';
+import { DataLinkDialog } from './DataLinkDialog';
 import { stashDialogDraft, useDialogDraft } from './dialogDrafts';
 import { placementBlockedReason, type PlaceEntitiesRequest } from '../engine/annotatePlacement';
 import { HatchPatternName, Point2D } from '@geom/index';
@@ -75,6 +76,7 @@ export type ActiveDialog =
   | 'v4Studio'
   | 'camStudio'
   | 'v5Studio'
+  | 'dataLink'
   | 'nesting'
   | 'splitParts'
   | 'array'
@@ -428,11 +430,16 @@ export const Dialogs: React.FC<DialogsProps> = (props) => {
             onCreate={props.onCreateMText}
           />
         )}
+        {dialog === 'dataLink' && (
+          <DataLinkDialog doc={doc} selectedIds={selectedIds} onClose={onClose}
+            onCommitDoc={props.onCommitDoc} onLog={props.onLog} onStartPlaceEntities={props.onStartPlaceEntities} />
+        )}
         {dialog === 'table' && (
           <TableModal
             defaultPos={cursorWorld}
             defaultHeight={doc.settings.textHeight}
             doc={doc}
+            uiLang={props.uiLang ?? 'en'}
             onClose={onClose}
             onCreate={props.onCreateTable}
           />
@@ -2417,9 +2424,10 @@ const TableModal: React.FC<{
   defaultPos: Point2D;
   defaultHeight: number;
   doc: CadDocument;
+  uiLang: AppLanguage;
   onClose: () => void;
   onCreate: (table: Omit<TableEntity, 'id' | 'type' | 'layer' | 'color' | 'linetype' | 'lineweight' | 'ltscale'>) => void;
-}> = ({ defaultPos, defaultHeight, doc, onClose, onCreate }) => {
+}> = ({ defaultPos, defaultHeight, doc, uiLang, onClose, onCreate }) => {
   // Start from an empty parts list (header + numbered rows) instead of sample data that must be overwritten.
   const draft = useDialogDraft<{ title: string; rows: number; cols: number; th: number; cells: string[][] }>('TABLE');
   const [title, setTitle] = useState(draft.title ?? '');
@@ -2431,7 +2439,7 @@ const TableModal: React.FC<{
   const initTh = defaultHeight > 0 ? Number((defaultHeight * 0.8).toFixed(4)) : 8;
   const [th, setTh] = useState(draft.th ?? initTh);
   const [cells, setCells] = useState<string[][]>(draft.cells ?? [
-    ['ITEM', 'DESCRIPTION', 'QTY'],
+    uiLang === 'da' ? ['POS.', 'BESKRIVELSE', 'ANTAL'] : ['ITEM', 'DESCRIPTION', 'QTY'],
     ['1', '', ''],
     ['2', '', ''],
     ['3', '', ''],
@@ -2464,7 +2472,7 @@ const TableModal: React.FC<{
           <div style={{ display: 'flex', gap: 6 }}>
             <NumberInput min={0.001} step="any" style={{ width: 90 }} value={th} onChange={(e) => setTh(Number(e.target.value))} />
             <label className="mini-btn" style={{ display: 'inline-flex', alignItems: 'center', justifyContent: 'center', cursor: 'pointer' }}>
-              Import CSV (DATALINK)
+              Import CSV into this table
               <input
                 type="file"
                 accept=".csv,.txt"

@@ -7,12 +7,17 @@ import {
   arctextGlyphs,
   CadDocument,
   CadEntity,
+  computeDimensionGeometry,
   createBlankDocument,
+  createLiveWorksheet,
   entityDistanceToPoint,
   refreshLiveWorksheet,
   resolveDimensionCollisions,
+  setCurrentDimStyle,
+  TableEntity,
   spellCheckDocument,
 } from '@core/index';
+import { applyDataLinkToDocument } from '@export/index';
 import { computeCommandPreview, handleCommandInput, handleCommandPoint, startCommand } from './commandRunner';
 import { annotationLayerFor, createPlaceEntitiesCommandState, placementBlockedReason } from './annotatePlacement';
 
@@ -595,5 +600,60 @@ describe('advanced_annotate_gdt council round 10 fixes', () => {
     doc.entities.push({ ...base, id: 't1', layer: '0', type: 'text', position: { x: 0, y: 0 }, text: 'A', height: 3, rotation: 0, align: 'left' } as CadEntity);
     const sel = startCommand('CANNOSCALE', doc, new Set(['t1', 'd160'])).nextState!;
     expect(sel.options?.find((o) => o.keyword === 'MAKEANNO')?.label).toMatch(/Make 1 selected/);
+  });
+});
+
+describe('advanced_annotate_gdt control film round 2', () => {
+  it('omits empty worksheet labels and retains labels when they describe a part', () => {
+    const doc = flangeDoc();
+    const options = { columns: ['Type', 'Layer', 'Label', 'Length', 'Area'], omitEmptyLabel: true };
+    expect(createLiveWorksheet(doc, { x: 0, y: 0 }, options).cells[0]).toEqual(['Type', 'Layer', 'Length', 'Area']);
+    doc.entities.push({ ...base, id: 'label', layer: '0', type: 'text', position: { x: 0, y: 0 }, text: 'Flange', height: 3, rotation: 0, align: 'left' });
+    const labeled = createLiveWorksheet(doc, { x: 0, y: 0 }, options);
+    expect(labeled.cells[0]).toEqual(options.columns);
+    expect(labeled.cells.at(-1)?.[2]).toBe('Flange');
+  });
+
+  it('checks drawing text and leaves data imported into tables out of SPELL', () => {
+    const doc = createBlankDocument();
+    doc.entities.push({ ...base, id: 'note', layer: '0', type: 'text', position: { x: 0, y: 0 }, text: 'EGDES', height: 3, rotation: 0, align: 'left' });
+    const linked = applyDataLinkToDocument(doc, 'PART,QTY\nZZPARTTOKEN,4', { sourceName: 'parts.csv' });
+    expect(spellCheckDocument(linked.doc).map((issue) => issue.word)).toEqual(['EGDES']);
+  });
+
+  it('uses dimension precision for tolerance, while preserving small engineering values', () => {
+    const doc = flangeDoc();
+    const dim = doc.entities.find((e) => e.type === 'dimension')!;
+    doc.dimStyle = { ...doc.dimStyle, precision: 1, toleranceMode: 'symmetrical', toleranceUpper: 0.1 };
+    doc.dimStyles = [doc.dimStyle];
+    expect(computeDimensionGeometry(dim, doc).label).toMatch(/±0\.1$/);
+    doc.dimStyle.toleranceUpper = 0.004;
+    expect(computeDimensionGeometry(dim, doc).label).toMatch(/±0\.004$/);
+  });
+
+  it('keeps new and existing dimensions separate when setting a current style, including unstyled imports', () => {
+    const doc = flangeDoc();
+    const dim = doc.entities.find((e) => e.type === 'dimension')!;
+    doc.entities = doc.entities.map((e) => e.id === dim.id ? { ...dim, styleName: undefined } : e);
+    const before = computeDimensionGeometry(dim, doc).label;
+    const updated = setCurrentDimStyle(doc, { ...doc.dimStyle, name: 'Toleranced', toleranceMode: 'symmetrical', toleranceUpper: 0.1 });
+    const existing = updated.entities.find((e) => e.type === 'dimension')!;
+    expect(updated.dimStyle.name).toBe('Toleranced');
+    expect(existing.styleName).toBe(doc.dimStyle.name);
+    expect(computeDimensionGeometry(existing, updated).label).toBe(before);
+  });
+
+  it('keeps linked table position and proportions when refreshing or setting a different text height', () => {
+    const doc = flangeDoc();
+    const first = applyDataLinkToDocument(doc, 'PART,QTY\nBOLT,4', { sourceName: 'parts.csv', textHeight: 2, position: { x: 8, y: 9 } });
+    const table = first.doc.entities.find((e): e is TableEntity => e.id === first.tableId && e.type === 'table')!;
+    const refreshed = applyDataLinkToDocument(first.doc, 'PART,QTY\nNUT,6', { sourceName: 'parts.csv', targetTableId: table.id });
+    const next = refreshed.doc.entities.find((e): e is TableEntity => e.id === table.id && e.type === 'table')!;
+    expect(next).toMatchObject({ textHeight: 2, position: table.position, cells: [['PART', 'QTY'], ['NUT', '6']] });
+    expect(next.colWidths).toEqual(table.colWidths);
+    const resized = applyDataLinkToDocument(refreshed.doc, 'PART,QTY\nNUT,6', { sourceName: 'parts.csv', targetTableId: table.id, textHeight: 3 });
+    expect(resized.doc.entities.find((e) => e.id === table.id)).toMatchObject({
+      textHeight: 3, colWidths: table.colWidths.map((width) => width * 1.5),
+    });
   });
 });
