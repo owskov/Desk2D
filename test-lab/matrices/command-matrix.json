@@ -1,12 +1,12 @@
 {
-  "generatedAt": "2026-12-07T17:30:01.541Z",
+  "generatedAt": "2026-12-07T22:03:49.958Z",
   "totals": {
-    "declared": 288,
-    "v1Active": 287,
-    "v2Active": 288,
+    "declared": 287,
+    "v1Active": 286,
+    "v2Active": 287,
     "families": 11,
     "byFamily": {
-      "draw": 28,
+      "draw": 29,
       "modify": 46,
       "annotate": 34,
       "blocks": 22,
@@ -14,13 +14,13 @@
       "view": 22,
       "settings": 30,
       "layers": 16,
-      "file": 32,
+      "file": 33,
       "parametric": 24,
-      "express": 20
+      "express": 17
     },
     "byMaturity": {
       "L0": 1,
-      "L1": 241,
+      "L1": 240,
       "L2": 28,
       "L3": 18
     }
@@ -3152,6 +3152,35 @@
       }
     },
     {
+      "canonicalName": "SPLITPARTS",
+      "aliases": [
+        "SPLIT",
+        "PARTSPLIT",
+        "OPDEL"
+      ],
+      "label": "Split Parts to Files",
+      "category": "file",
+      "v1Active": true,
+      "v2Active": true,
+      "entryPoints": [
+        "cli"
+      ],
+      "spacePolicy": {
+        "model": "supported",
+        "paper": "pan_no_op"
+      },
+      "inputPaths": [
+        "cli_coords"
+      ],
+      "oracleFamily": "file",
+      "maturity": {
+        "level": "L1",
+        "l1Engine": true,
+        "l2UiChrome": false,
+        "l3Workflow": false
+      }
+    },
+    {
       "canonicalName": "RENAMEDWG",
       "aliases": [
         "RENAMETAB"
@@ -3540,7 +3569,7 @@
       "aliases": [
         "SPIRAL"
       ],
-      "label": "2D Helix/Spiral",
+      "label": "Spiral (2D)",
       "category": "draw",
       "v1Active": true,
       "v2Active": true,
@@ -3702,7 +3731,7 @@
       "aliases": [
         "SPE"
       ],
-      "label": "Spline Edit",
+      "label": "Edit Spline",
       "category": "modify",
       "v1Active": true,
       "v2Active": true,
@@ -3729,7 +3758,7 @@
       "aliases": [
         "OOPS"
       ],
-      "label": "Oops (Restore)",
+      "label": "Unerase (Oops)",
       "category": "modify",
       "v1Active": true,
       "v2Active": true,
@@ -5148,7 +5177,7 @@
         "EATTEDIT",
         "BATTMAN"
       ],
-      "label": "Edit Attributes",
+      "label": "Edit Attribute Values",
       "category": "blocks",
       "v1Active": true,
       "v2Active": true,
@@ -6038,7 +6067,7 @@
       "aliases": [
         "TEXTEXPLODE"
       ],
-      "label": "Explode Text",
+      "label": "Text to Lines",
       "category": "express",
       "v1Active": true,
       "v2Active": true,
@@ -6146,8 +6175,8 @@
       "aliases": [
         "SHATCH"
       ],
-      "label": "SuperHatch Block",
-      "category": "express",
+      "label": "SuperHatch",
+      "category": "draw",
       "v1Active": true,
       "v2Active": true,
       "entryPoints": [
@@ -6160,7 +6189,7 @@
       "inputPaths": [
         "cli_coords"
       ],
-      "oracleFamily": "express",
+      "oracleFamily": "draw",
       "maturity": {
         "level": "L1",
         "l1Engine": true,
@@ -6173,7 +6202,7 @@
       "aliases": [
         "FLT"
       ],
-      "label": "Flatten 2D",
+      "label": "Flatten Z",
       "category": "express",
       "v1Active": true,
       "v2Active": true,
@@ -6227,7 +6256,7 @@
       "aliases": [
         "HYPERLINK"
       ],
-      "label": "Attach URL",
+      "label": "Hyperlink",
       "category": "express",
       "v1Active": true,
       "v2Active": true,
@@ -6445,7 +6474,7 @@
         "SO",
         "OFFSET2"
       ],
-      "label": "Symmetric Offset",
+      "label": "Two-Side Offset",
       "category": "modify",
       "v1Active": true,
       "v2Active": true,
@@ -6472,7 +6501,7 @@
       "aliases": [
         "MLN"
       ],
-      "label": "Midpoint Line",
+      "label": "Mid-Line",
       "category": "draw",
       "v1Active": true,
       "v2Active": true,
@@ -6526,7 +6555,7 @@
       "aliases": [
         "SLTEQ"
       ],
-      "label": "Equalize Slots",
+      "label": "Equal Slots",
       "category": "modify",
       "v1Active": true,
       "v2Active": true,
@@ -6553,7 +6582,7 @@
       "aliases": [
         "Z0"
       ],
-      "label": "Enforce Pure 2D",
+      "label": "Keep 2D",
       "category": "express",
       "v1Active": true,
       "v2Active": true,
@@ -6607,7 +6636,7 @@
       "aliases": [
         "FRAD"
       ],
-      "label": "Edit Fillet Radius",
+      "label": "Fillet Radius",
       "category": "modify",
       "v1Active": true,
       "v2Active": true,
@@ -6661,7 +6690,7 @@
       "aliases": [
         "AE"
       ],
-      "label": "Edit Associative Array",
+      "label": "Edit Array",
       "category": "modify",
       "v1Active": true,
       "v2Active": true,
@@ -6715,7 +6744,7 @@
       "aliases": [
         "SL"
       ],
-      "label": "Select Layer",
+      "label": "Select by Layer",
       "category": "view",
       "v1Active": true,
       "v2Active": true,
@@ -6769,7 +6798,7 @@
       "aliases": [
         "SCLOSED"
       ],
-      "label": "Select Closed Curves",
+      "label": "Select Closed Shapes",
       "category": "view",
       "v1Active": true,
       "v2Active": true,
@@ -7149,7 +7178,7 @@
       "aliases": [
         "DBEDIT"
       ],
-      "label": "Visual Dynamic Block Editor",
+      "label": "Dynamic Block Grips",
       "category": "blocks",
       "v1Active": true,
       "v2Active": true,
@@ -7176,7 +7205,7 @@
       "aliases": [
         "RENANON"
       ],
-      "label": "Rename Anon Blocks",
+      "label": "Name Anonymous Blocks",
       "category": "blocks",
       "v1Active": true,
       "v2Active": true,
@@ -7257,7 +7286,7 @@
       "aliases": [
         "CAL2P"
       ],
-      "label": "2-Point Calibrate",
+      "label": "Calibrate Scale",
       "category": "modify",
       "v1Active": true,
       "v2Active": true,
@@ -7284,7 +7313,7 @@
       "aliases": [
         "FITARCS"
       ],
-      "label": "Simplify & Fit Arcs",
+      "label": "Simplify Curves",
       "category": "modify",
       "v1Active": true,
       "v2Active": true,
@@ -7338,7 +7367,7 @@
       "aliases": [
         "KERF"
       ],
-      "label": "Kerf Compensation",
+      "label": "Kerf Offset",
       "category": "express",
       "v1Active": true,
       "v2Active": true,
@@ -7416,66 +7445,12 @@
       }
     },
     {
-      "canonicalName": "FINGERJOINT",
-      "aliases": [
-        "FJOINT"
-      ],
-      "label": "Finger-Joint Panel",
-      "category": "express",
-      "v1Active": true,
-      "v2Active": true,
-      "entryPoints": [
-        "cli"
-      ],
-      "spacePolicy": {
-        "model": "supported",
-        "paper": "pan_no_op"
-      },
-      "inputPaths": [
-        "cli_coords"
-      ],
-      "oracleFamily": "express",
-      "maturity": {
-        "level": "L1",
-        "l1Engine": true,
-        "l2UiChrome": false,
-        "l3Workflow": false
-      }
-    },
-    {
-      "canonicalName": "TABSLOT",
-      "aliases": [
-        "TSLOT"
-      ],
-      "label": "Tab-and-Slot Pair",
-      "category": "express",
-      "v1Active": true,
-      "v2Active": true,
-      "entryPoints": [
-        "cli"
-      ],
-      "spacePolicy": {
-        "model": "supported",
-        "paper": "pan_no_op"
-      },
-      "inputPaths": [
-        "cli_coords"
-      ],
-      "oracleFamily": "express",
-      "maturity": {
-        "level": "L1",
-        "l1Engine": true,
-        "l2UiChrome": false,
-        "l3Workflow": false
-      }
-    },
-    {
       "canonicalName": "GCODEOUT",
       "aliases": [
         "GCODE",
         "CAM"
       ],
-      "label": "Export G-Code",
+      "label": "CNC / CAM Studio",
       "category": "file",
       "v1Active": true,
       "v2Active": true,
@@ -7503,7 +7478,7 @@
       "aliases": [
         "CLIST"
       ],
-      "label": "Woodworking Cut List",
+      "label": "Cut List",
       "category": "inquiry",
       "v1Active": true,
       "v2Active": true,
@@ -7913,7 +7888,7 @@
         "ISOPROJ",
         "PROJ2D"
       ],
-      "label": "2D Projection",
+      "label": "Iso Projection",
       "category": "modify",
       "v1Active": true,
       "v2Active": true,

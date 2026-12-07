@@ -177,15 +177,15 @@
       "videoSlug": "v4-joinery-dogbone-cutlist",
       "since": "1.0.0-beta.1",
       "status": "shipped",
-      "commands": ["DOGBONE", "FINGERJOINT", "TABSLOT", "CUTLIST", "GCODEOUT"],
+      "commands": ["DOGBONE", "CUTLIST", "GCODEOUT"],
       "en": {
-        "title": "Dog-bone reliefs, joinery, cut lists & basic 2D G-code",
-        "summary": "Add circular dog-bone/T-bone corner reliefs for milled pockets, generate finger-joints and tab-and-slot pairs, create grain-aware woodworking cut lists, and export basic 2D GRBL/ISO router toolpaths with holding tabs (use DXFOUT for laser/plasma CAM).",
+        "title": "Dog-bone reliefs, cut lists & basic 2D G-code",
+        "summary": "Add circular dog-bone/T-bone corner reliefs for milled pockets and joints, create woodworking cut lists that count holes inside their panel, and export basic 2D GRBL/ISO router toolpaths with holding tabs (use DXFOUT for laser/plasma CAM).",
         "audience": "Woodworking & CNC makers"
       },
       "da": {
-        "title": "Dog-bones, samlinger, skæreliste & enkel 2D G-code",
-        "summary": "Tilføj cirkulære dog-bone/T-bone hjørneudfræsninger, generér fingersamlinger og tap-og-slids, dan en skæreliste med åreretning og eksportér simple 2D GRBL/ISO-fræsebaner med holdebroer (brug DXFOUT til laser/plasma-CAM).",
+        "title": "Dog-bones, skæreliste & enkel 2D G-code",
+        "summary": "Tilføj cirkulære dog-bone/T-bone hjørneudfræsninger til lommer og samlinger, dan en skæreliste, hvor huller tælles med i deres plade, og eksportér simple 2D GRBL/ISO-fræsebaner med holdebroer (brug DXFOUT til laser/plasma-CAM).",
         "audience": "Snedkeri & makers"
       }
     },
