@@ -205,6 +205,9 @@ export function symmetricAxisSupported(c: ParametricConstraint, entityMap: Map<s
     // Straight-segment polylines pair vertex by vertex (bulges are not solver variables here).
     if (a.vertices.length !== b.vertices.length || a.vertices.length === 0 || !!a.closed !== !!b.closed) return false;
     if (a.vertices.some((v) => (v.bulge ?? 0) !== 0) || b.vertices.some((v) => (v.bulge ?? 0) !== 0)) return false;
+  } else if (a.type === 'arc' && b.type === 'arc') {
+    // As mirrorEntity: the mirror swaps the ends and keeps the turning direction.
+    if (!!a.clockwise !== !!b.clockwise) return false;
   } else if (a.type !== 'point' && a.type !== 'line' && a.type !== 'circle') return false;
   if (!iax) return true; // midpoint axis, inferred like the classic solver
   const ax = entityMap.get(iax);
@@ -212,8 +215,8 @@ export function symmetricAxisSupported(c: ParametricConstraint, entityMap: Map<s
 }
 
 /**
- * Symmetric: the mirror of the first object must coincide with the second (points; line ends p1/p2; circle centre +
- * equal radius). The axis is the picked line / the first segment of a picked polyline, or — without an axis object —
+ * Symmetric: the mirror of the first object must coincide with the second (points; line ends p1/p2; circle / arc centre +
+ * equal radius, arc ends swapped; straight-segment polyline vertices pairwise). The axis is the picked line / the first segment of a picked polyline, or — without an axis object —
  * the line through the midpoint of both centroids, perpendicular to their larger separation (as solver.ts). The
  * direction of that inferred axis is chosen from the stored geometry, so it stays fixed during one solve.
  */
@@ -242,7 +245,7 @@ function symmetricEquations(
         for (const v of e.vertices) { x += v.x; y += v.y; }
         return { x: x / e.vertices.length, y: y / e.vertices.length };
       }
-      return e.type === 'point' ? e.position : e.type === 'circle' ? e.center : { x: 0, y: 0 };
+      return e.type === 'point' ? e.position : e.type === 'circle' || e.type === 'arc' ? e.center : { x: 0, y: 0 };
     };
     const ga = stored(a), gb = stored(b);
     const vertical = Math.abs(ga.x - gb.x) >= Math.abs(ga.y - gb.y);
@@ -251,9 +254,9 @@ function symmetricEquations(
   const l2 = dx * dx + dy * dy;
   if (!(l2 > 1e-18)) return null;
   const out: number[] = [];
-  const pair = (idx: number | undefined): boolean => {
+  const pair = (idx: number | undefined, idxB: number | undefined = idx): boolean => {
     const s = readPtFromVars(ia, idx, layout, vars, entityMap);
-    const t = readPtFromVars(ib, idx, layout, vars, entityMap);
+    const t = readPtFromVars(ib, idxB, layout, vars, entityMap);
     if (!s || !t) return false;
     const k = ((s.x - px) * dx + (s.y - py) * dy) / l2;
     out.push(2 * (px + k * dx) - s.x - t.x, 2 * (py + k * dy) - s.y - t.y);
@@ -261,12 +264,18 @@ function symmetricEquations(
   };
   const radius = (id: string, e: CadEntity) => {
     const slot = layout.entityOffsets.get(id);
-    return slot ? vars[slot.start + 2] : e.type === 'circle' ? e.radius : NaN;
+    return slot ? vars[slot.start + 2] : e.type === 'circle' || e.type === 'arc' ? e.radius : NaN;
   };
   if (a.type === 'point') return pair(undefined) ? out : null;
   if (a.type === 'line') return pair(0) && pair(1) ? out : null;
   if (a.type === 'polyline') {
     for (let i = 0; i < a.vertices.length; i++) if (!pair(i)) return null;
+    return out;
+  }
+  if (a.type === 'arc') {
+    // Centre, equal radius, and the mirrored start point is b's end point (and vice versa), as mirrorEntity.
+    if (!pair(2) || !pair(0, 1) || !pair(1, 0)) return null;
+    out.push(radius(ib, b) - radius(ia, a));
     return out;
   }
   if (!pair(undefined)) return null;
@@ -1124,14 +1133,25 @@ export function analyzeParametricDof(
         // The classic solver places the whole mirror (b = mirror of a) for every same-type pair (arcs, polylines …).
         const symA = c.kind === 'symmetric' ? entityMap.get(c.entityIds[0]) : undefined;
         const symB = c.kind === 'symmetric' ? entityMap.get(c.entityIds[1]) : undefined;
-        const mirrored = symA && symB && symA.type === symB.type ? symB : undefined;
+        // Polyline / spline pairs only mirror vertex by vertex (same count, same closed flag), as in solver.ts.
+        const ptsOf = (e: CadEntity) => (e.type === 'polyline' ? e.vertices : e.type === 'spline' ? e.points : undefined);
+        const symPa = symA ? ptsOf(symA) : undefined;
+        const symPb = symB ? ptsOf(symB) : undefined;
+        const mirrorable =
+          !symPa || !symPb || (symPa.length === symPb.length && symPa.length > 0 && !!(symA as { closed?: boolean }).closed === !!(symB as { closed?: boolean }).closed);
+        const mirrored = symA && symB && symA.type === symB.type && mirrorable ? symB : undefined;
         // Without an axis object the inferred midpoint axis is re-inferred on every solve, so the mirrored object can
         // be dragged along the mirror direction: one freedom stays. A free axis line is only pinned as an infinite
         // line (offset + angle), never in length or position along itself.
+        // When the axis also has one end pinned (point Fix), that pin already holds the line's offset: the mirror only
+        // adds its angle, and the axis can still be stretched along itself.
         const onlyAxisFree = freeParticipants.length === 1 && freeParticipants[0] === c.entityIds[2];
+        const axisPinned =
+          onlyAxisFree &&
+          list.some((k) => k !== c && !redundantSet.has(k.id) && isPointFix(k) && k.pointIndices!.length === 1);
         const cost = mirrored
           ? onlyAxisFree
-            ? Math.min(2, entityBaseDof(mirrored))
+            ? Math.min(axisPinned ? 1 : 2, entityBaseDof(mirrored))
             : entityBaseDof(mirrored) - (c.entityIds[2] ? 0 : 1)
           : constraintDofCost(c, denom === 1 ? ent : undefined);
         removed += cost / denom;

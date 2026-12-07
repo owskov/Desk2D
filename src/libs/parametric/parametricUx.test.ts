@@ -1331,3 +1331,144 @@ describe('Council round 9 (Neon): the midpoint axis stays where the stored geome
     expect(m.p2.y).toBeCloseTo(-t.p2.y, 4);
   });
 });
+
+describe('Council round 10 (Opus): DOF Check only counts a polyline mirror the solver can place', () => {
+  it('a legacy symmetric rule between polylines of different vertex counts does not read as fully defined', async () => {
+    const { analyzeParametricDof } = await import('./dofAnalyzer');
+    const poly = (id: string, closed: boolean, pts: Array<[number, number]>) =>
+      ({ id, type: 'polyline', layer: '0', closed, vertices: pts.map(([x, y]) => ({ x, y })) }) as unknown as CadEntity;
+    let doc: CadDocument = {
+      ...createBlankDocument(),
+      entities: [L('ax', [0, -50], [0, 50]), poly('a', true, [[-40, 0], [-10, 0], [-10, 20], [-40, 20]]), poly('b', false, [[10, 0], [40, 0], [40, 20]])],
+    };
+    doc = tryApplyConstraintSafely(doc, { category: 'geometric', kind: 'fix', entityIds: ['ax'] }).doc;
+    doc = tryApplyConstraintSafely(doc, { category: 'geometric', kind: 'fix', entityIds: ['a'] }).doc;
+    // As stored by an older drawing: the classic solver cannot satisfy it (different vertex count / closed flag).
+    const legacy: CadDocument = {
+      ...doc,
+      constraints: [...(doc.constraints ?? []), { id: 'sym-legacy', category: 'geometric', kind: 'symmetric', entityIds: ['a', 'b', 'ax'] }],
+    };
+    const dof = analyzeParametricDof(legacy);
+    expect(dof.fullyConstrainedIds).not.toContain('b');
+  });
+});
+
+describe('Council round 10 (Opus): each sketch of a split solve grows from its own reference', () => {
+  it('two plates with their own width variables: both grow to the right and the dimension on the second plate follows', async () => {
+    const { resolveParameters } = await import('./expressions');
+    const { solveConstraintsSafe } = await import('./dofAnalyzer');
+    const { anchorsForConstraints } = await import('./minimalSolver');
+    const plate = (p: string, x: number) => [
+      L(`${p}b`, [x, 0], [x + 120, 0]), L(`${p}r`, [x + 120, 0], [x + 120, 60]), L(`${p}t`, [x + 120, 60], [x, 60]), L(`${p}l`, [x, 60], [x, 0]),
+    ];
+    let doc: CadDocument = {
+      ...createBlankDocument(),
+      parameters: resolveParameters([{ name: 'wa', expression: '120', value: 0 }, { name: 'wb', expression: '120', value: 0 }]).resolved,
+      entities: [...plate('A', 0), ...plate('B', 300)],
+    };
+    doc = run(doc, 'AUTOCONSTRAINT', ['Ab', 'Ar', 'At', 'Al', 'Bb', 'Br', 'Bt', 'Bl']).doc;
+    doc = run(doc, 'DIMLINEAR', [], '300,0', '420,0', '360,-15').doc;
+    const dim0 = doc.entities.find((e) => e.type === 'dimension') as CadEntity & { assocRef2?: { entityId: string } };
+    expect(dim0?.assocRef2?.entityId).toBe('Bb');
+    doc = tryApplyConstraintSafely(doc, { category: 'dimensional', kind: 'distance', entityIds: ['Ab'], expression: 'wa' }).doc;
+    doc = tryApplyConstraintSafely(doc, { category: 'dimensional', kind: 'distance', entityIds: ['Bb'], expression: 'wb' }).doc;
+    const params = resolveParameters([{ name: 'wa', expression: '150', value: 0 }, { name: 'wb', expression: '90', value: 0 }]).resolved;
+    const driven = doc.constraints!.filter((c) => c.expression === 'wa' || c.expression === 'wb');
+    expect(driven.length).toBe(2);
+    const sol = solveConstraintsSafe(
+      { ...doc, parameters: params },
+      { minimalChange: anchorsForConstraints(driven), scopeEntityIds: new Set(driven.flatMap((c) => c.entityIds)) },
+    );
+    expect(sol.rolledBack).toBe(false);
+    const a = line(sol.doc, 'Ab'), b = line(sol.doc, 'Bb');
+    expect(len(a)).toBeCloseTo(150, 4);
+    expect(Math.min(a.p1.x, a.p2.x)).toBeCloseTo(0, 4);
+    expect(len(b)).toBeCloseTo(90, 4);
+    expect(Math.min(b.p1.x, b.p2.x)).toBeCloseTo(300, 4);
+    expect(len(line(sol.doc, 'Bl'))).toBeCloseTo(60, 4);
+    const dim = sol.doc.entities.find((e) => e.id === dim0.id) as CadEntity & { p1: { x: number }; p2: { x: number } };
+    expect(Math.abs(dim.p2.x - dim.p1.x)).toBeCloseTo(90, 4);
+  });
+});
+
+describe('Council round 10 (Sol): an arc mirrored about the plate edge keeps the reference end', () => {
+  it('two arcs mirrored about the bottom edge: a new 150 length grows the plate to the right only', async () => {
+    const arc = (id: string, cx: number, cy: number, s0: number, s1: number) =>
+      ({ id, type: 'arc', layer: '0', center: { x: cx, y: cy }, radius: 10, startAngle: s0, endAngle: s1 }) as unknown as CadEntity;
+    let doc: CadDocument = {
+      ...createBlankDocument(),
+      entities: [
+        L('b', [0, 0], [120, 0]), L('r', [120, 0], [120, 60]), L('t', [120, 60], [0, 60]), L('l', [0, 60], [0, 0]),
+        arc('a1', 40, 20, 0, Math.PI / 2), arc('a2', 40, -20, -Math.PI / 2, 0),
+      ],
+    };
+    doc = run(doc, 'AUTOCONSTRAINT', ['b', 'r', 't', 'l']).doc;
+    const sym = tryApplyConstraintSafely(doc, { category: 'geometric', kind: 'symmetric', entityIds: ['a1', 'a2', 'b'] });
+    expect(sym.ok).toBe(true);
+    doc = sym.doc;
+    const dim = tryApplyConstraintSafely(doc, { category: 'dimensional', kind: 'distance', entityIds: ['b'], expression: '150' });
+    expect(dim.ok).toBe(true);
+    const b = line(dim.doc, 'b');
+    expect(len(b)).toBeCloseTo(150, 4);
+    expect(Math.min(b.p1.x, b.p2.x)).toBeCloseTo(0, 4);
+    expect(Math.min(b.p1.y, b.p2.y)).toBeCloseTo(0, 4);
+    const a1 = dim.doc.entities.find((e) => e.id === 'a1') as CadEntity & { center: { x: number; y: number } };
+    const a2 = dim.doc.entities.find((e) => e.id === 'a2') as CadEntity & { center: { x: number; y: number } };
+    expect(a2.center.x).toBeCloseTo(a1.center.x, 4);
+    expect(a2.center.y).toBeCloseTo(-a1.center.y, 4);
+  });
+});
+
+describe('Council round 10 (Sol): one object with several rules asks before DELCONSTRAINT removes them', () => {
+  it('a single marked edge carrying several rules needs Yes; an edge with one rule goes directly', () => {
+    const doc = run(fixture(), 'AUTOCONSTRAINT', []).doc;
+    const n = doc.constraints!.length;
+    const onB = doc.constraints!.filter((c) => c.entityIds.includes('b')).length;
+    expect(onB).toBeGreaterThan(1);
+    const r = startCommand('DELCONSTRAINT', doc, new Set(['b']));
+    expect(r.docPatch).toBeUndefined();
+    expect(r.nextState?.name).toBe('DELCONSTRAINT');
+    const yes = handleCommandInput(r.nextState!, 'YES', doc, null, 5);
+    expect(yes.docPatch!(doc).constraints!.length).toBe(n - onB);
+    const single: CadDocument = { ...doc, constraints: doc.constraints!.filter((c) => !c.entityIds.includes('b') || c === doc.constraints!.find((k) => k.entityIds.includes('b'))) };
+    const one = startCommand('DELCONSTRAINT', single, new Set(['b']));
+    expect(one.docPatch).toBeDefined();
+    expect(one.docPatch!(single).constraints!.length).toBe(single.constraints!.length - 1);
+  });
+});
+
+describe('Council round 10 (Sol): a mirror axis with one pinned end keeps its length free in DOF Check', () => {
+  it('fixed mirror partners + one fixed axis end: the axis is under-defined; a length makes it fully defined', async () => {
+    const { analyzeParametricDof } = await import('./dofAnalyzer');
+    let doc: CadDocument = { ...createBlankDocument(), entities: [L('ax', [0, 0], [0, 10]), L('a', [-20, 0], [-20, 30]), L('b', [20, 0], [20, 30])] };
+    doc = tryApplyConstraintSafely(doc, { category: 'geometric', kind: 'fix', entityIds: ['a'] }).doc;
+    doc = tryApplyConstraintSafely(doc, { category: 'geometric', kind: 'fix', entityIds: ['b'] }).doc;
+    const sym = tryApplyConstraintSafely(doc, { category: 'geometric', kind: 'symmetric', entityIds: ['a', 'b', 'ax'] });
+    expect(sym.ok).toBe(true);
+    doc = sym.doc;
+    // GCFIX clicked near the axis' lower end pins only that point.
+    doc = { ...doc, constraints: [...doc.constraints!, { id: 'pin-ax', category: 'geometric', kind: 'fix', entityIds: ['ax'], pointIndices: [0], anchorPoints: [{ x: 0, y: 0 }] }] };
+    const before = analyzeParametricDof(doc);
+    expect(before.underConstrainedIds).toContain('ax');
+    expect(before.entities.ax.remainingDof).toBeCloseTo(1, 6);
+    const dim = tryApplyConstraintSafely(doc, { category: 'dimensional', kind: 'distance', entityIds: ['ax'], expression: '12' });
+    expect(dim.ok).toBe(true);
+    const after = analyzeParametricDof(dim.doc);
+    expect(after.fullyConstrainedIds).toContain('ax');
+    expect(after.overConstrainedIds).not.toContain('ax');
+  });
+});
+
+describe('Council round 10 (Sol): every "> 0" message names the formula the same way', () => {
+  it('Builder: width-3 with width = 2 names the formula; a plain -1 does not', async () => {
+    const { resolveParameters } = await import('./expressions');
+    const doc: CadDocument = { ...createBlankDocument(), entities: [L('a', [0, 0], [50, 0])], parameters: resolveParameters([{ name: 'width', expression: '2', value: 0 }]).resolved };
+    const f = tryApplyConstraintSafely(doc, { category: 'dimensional', kind: 'distance', entityIds: ['a'], expression: 'width-3', lang: 'en' });
+    expect(f.ok).toBe(false);
+    expect(f.warning).toContain('(width-3)');
+    expect(f.warning).toContain('-1');
+    const p = tryApplyConstraintSafely(doc, { category: 'dimensional', kind: 'distance', entityIds: ['a'], expression: '-1', lang: 'en' });
+    expect(p.ok).toBe(false);
+    expect(p.warning).not.toContain('(-1)');
+  });
+});

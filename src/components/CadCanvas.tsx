@@ -2019,7 +2019,7 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
     const isNumericLiteral = Number.isFinite(num);
     const kind = selectedConstraintHit.constraint.kind;
     if (isNumericLiteral && dimensionValueMustBePositive(kind) && num <= 0) {
-      setBadgeEditError(paramMsg('mustBePositive', { what: constraintKindName(kind, uiLang), v: num }, uiLang));
+      setBadgeEditError(paramMsg('mustBePositive', { what: constraintKindName(kind, uiLang), v: Number(num.toFixed(6)) }, uiLang));
       return;
     }
     const prevParam = selectedConstraintHit.constraint.parameterName?.trim();

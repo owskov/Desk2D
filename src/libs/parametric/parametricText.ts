@@ -271,7 +271,7 @@ const MESSAGES: Record<AppLanguage, Record<string, string>> = {
     badParamName: 'Ugyldigt variabelnavn "{name}" — brug bogstaver, tal eller _ og start med et bogstav (fx bredde).',
     paramError: 'Problem med variabel: {errors}',
     badFormula: '"{expr}" er hverken et tal, en kendt variabel eller en gyldig formel.{known}',
-    mustBePositive: '{what} skal være større end 0 (fik {v}).',
+    mustBePositive: '{what} skal være større end 0 (værdien er {v}).',
     needValue: 'Skriv en værdi, en variabel eller en formel for dette mål.',
     valueUpdated: 'Ændrede {what} til {v} og regnede om.',
     removedOne: 'Fjernede "{what}".',

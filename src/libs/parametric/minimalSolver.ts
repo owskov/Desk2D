@@ -16,7 +16,7 @@ import { isPointFix, solveConstraints } from './solver';
  *
  * Only the sketches (connected constraint groups) that contain an anchor are solved; when no anchors are given the
  * whole drawing is. Returns `null` when such a group uses a constraint kind without smooth equations here
- * (smooth, splines, bulged tangents, symmetric other than points / lines / circles about a line, a polyline segment or
+ * (smooth, splines, bulged tangents, symmetric other than points / lines / circles / arcs / straight-segment polylines about a line, a polyline segment or
  * the midpoint axis) or is too large; callers then fall back to the classic solver.
  *
  * Rotations keep lengths: before solving, every line length and circle/arc radius that the constraints do not
@@ -199,7 +199,7 @@ export function solveMinimalChange(
     if (!SUPPORTED_KINDS.has(c.kind)) return null;
     // Legacy indexed fixes (no anchor positions) are handled by the classic solver only.
     if (c.kind === 'fix' && (c.pointIndices?.length ?? 0) > 0 && !isPointFix(c)) return null;
-    // Symmetric is modelled for points / lines / circles about a line, a polyline's first segment or the midpoint axis.
+    // Symmetric is modelled for points / lines / circles / arcs / straight-segment polylines about a line, a polyline's first segment or the midpoint axis.
     if (c.kind === 'symmetric' && !symmetricAxisSupported(c, entityMap)) return null;
   }
 

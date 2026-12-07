@@ -1947,9 +1947,9 @@ export function tryStartV3Command(
         const removed = deleteConstraintsForEntities(doc, ids);
         const n = total - (removed.constraints?.length ?? 0);
         if (n === 0) return { nextState: null, logs: [paramMsg('delNone')] };
-        // Several preselected objects can be a left-over selection (e.g. from DOF Check): confirm first. One object
-        // the user just marked runs directly (noun-first) and is one Ctrl+Z away.
-        if (ids.length > 1 && n > 1) {
+        // Removing several rules at once always asks first (a left-over selection, or one object carrying many rules).
+        // A single rule goes directly (noun-first) and is one Ctrl+Z away; one marked badge uses Delete instead.
+        if (n > 1) {
           const da = paramLang() === 'da';
           return {
             nextState: {

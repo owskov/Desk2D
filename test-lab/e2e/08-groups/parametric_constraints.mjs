@@ -478,6 +478,15 @@ export default {
         await clickWorld(60, 0);
         const sel1 = (await summary()).selectionIds;
         await ribbon('DELCONSTRAINT');
+        await waitCommand('DELCONSTRAINT');
+        // The edge carries several rules: the command asks first; NO keeps them all.
+        await submitCli(page, 'CANCEL');
+        await escapeAll();
+        assert(cons(await getActiveDoc(page)).length === n, 'Noun-first DELCONSTRAINT deleted several rules without asking');
+        await clickWorld(60, 0);
+        await ribbon('DELCONSTRAINT');
+        await waitCommand('DELCONSTRAINT');
+        await submitCli(page, 'YES');
         const afterDel = await summary();
         await escapeAll();
         doc = await getActiveDoc(page);
@@ -504,7 +513,7 @@ export default {
         assert(cons(await getActiveDoc(page)).length === 0, 'ALL + YES did not delete');
         await undo();
         assert(cons(await getActiveDoc(page)).length === n, 'One Ctrl+Z did not restore ALL');
-        return `Noun-first removed only the bottom edge's rules, verb-first asked, ALL needs Yes, Undo restores ${n}`;
+        return `Noun-first asked, then removed only the bottom edge's rules, verb-first asked, ALL needs Yes, Undo restores ${n}`;
       });
 
       // ── 13. Council round 2: "+N" never selects geometry; Builder Ø on a picked hole keeps Ø8; conflict fix chip ─

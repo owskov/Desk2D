@@ -4391,7 +4391,8 @@ export const App: React.FC = () => {
           return msg;
         }
         if (dimensionValueMustBePositive(existing.kind) && evalVal <= 0) {
-          const msg = paramMsg('mustBePositive', { what: kindLabel, v: Number(evalVal.toFixed(6)) }, uiLang);
+          const what = Number.isFinite(Number(expr)) ? kindLabel : `${kindLabel} (${expr})`;
+          const msg = paramMsg('mustBePositive', { what, v: Number(evalVal.toFixed(6)) }, uiLang);
           appendLogs([`CONSTRAINT: ${msg}`]);
           return msg;
         }

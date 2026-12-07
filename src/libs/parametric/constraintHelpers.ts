@@ -486,7 +486,15 @@ export function tryApplyConstraintSafely(
       return {
         ok: false,
         doc,
-        warning: paramMsg('mustBePositive', { what: constraintKindName(spec.kind, spec.lang), v: Number(constraintTargetValue.toFixed(6)) }, spec.lang),
+        // Name the formula when it is not a plain number, as Quick-Dim and the badge editor do.
+        warning: paramMsg(
+          'mustBePositive',
+          {
+            what: rawVal && !Number.isFinite(Number(rawVal)) ? `${constraintKindName(spec.kind, spec.lang)} (${rawVal})` : constraintKindName(spec.kind, spec.lang),
+            v: Number(constraintTargetValue.toFixed(6)),
+          },
+          spec.lang,
+        ),
       };
     }
   }

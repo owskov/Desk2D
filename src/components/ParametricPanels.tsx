@@ -12,7 +12,7 @@ import {
 } from '@core/index';
 import { isMutantActive } from '@core/testHooks';
 import {
-  analyzeParametricDof,
+  getCachedParametricDof,
   constraintKindHelp,
   constraintKindName,
   constraintValueText,
@@ -701,7 +701,7 @@ export const ParametersPanel: React.FC<ParametricPanelProps> = ({
     onLog([`PARAMETERS: ${t(uiLang, 'Deleted variable', 'Slettede variablen')} ${name}.`]);
   };
 
-  const dof = useMemo(() => (constraints.length > 0 ? analyzeParametricDof(doc) : null), [doc, constraints.length]);
+  const dof = useMemo(() => (constraints.length > 0 ? getCachedParametricDof(doc) : null), [doc, constraints.length]);
   const visibleConstraints = onlySelection
     ? constraints.filter((c) =>
         focusIds ? focusIds.has(c.id) : c.id === selectedConstraintId || c.entityIds.some((id) => selectedIds.has(id)),
