@@ -1150,14 +1150,15 @@ export const Ribbon: React.FC<RibbonProps> = React.memo((props) => {
             <div className="ribbon-group">
               <div className="ribbon-group-body">
                 <ToolBtn cmd="PLOT" label="Plot PDF" large onClick={() => props.onOpenDialog('plot')} />
+                <ToolBtn
+                  cmd="EXPORTALLPDF"
+                  label={props.uiLang === 'da' ? 'Alle PDF' : 'All to PDF'}
+                  icon="PLOT"
+                  large
+                  onClick={props.onOpenBatchPdf}
+                  title="Export all open drawings to a merged PDF or ZIP of PDFs (EXPORTALLPDF)"
+                />
                 <div className="ribbon-col">
-                  <ToolBtn
-                    cmd="EXPORTALLPDF"
-                    label={props.uiLang === 'da' ? 'Alle PDF' : 'All to PDF'}
-                    icon="PLOT"
-                    onClick={props.onOpenBatchPdf}
-                    title="Export all open drawings to a merged PDF or ZIP of PDFs (EXPORTALLPDF)"
-                  />
                   <ToolBtn cmd="TILEDPLOT" label="Tiled 1:1" icon="GRID" />
                   <ToolBtn
                     cmd="BATCHEXPORT"
@@ -1203,15 +1204,11 @@ export const Ribbon: React.FC<RibbonProps> = React.memo((props) => {
             )}
             <div className="ribbon-group">
               <div className="ribbon-group-body">
-                <div className="ribbon-col">
-                  <ToolBtn cmd="DWGOUT" label="Export DWG" icon="SAVE" onClick={props.onExportDwg} />
-                  <ToolBtn cmd="DXFOUT" label="Export DXF" icon="SAVE" onClick={props.onExportDxf} />
-                  <ToolBtn cmd="SAVE" hintCmd={null} label="Save .f2d" icon="SAVE" onClick={props.onSaveF2d} title="Save native Desk2D .f2d project" />
-                </div>
-                <div className="ribbon-col">
-                  <ToolBtn cmd="SVGOUT" label="Export SVG" icon="SAVE" onClick={props.onExportSvg} />
-                  <ToolBtn cmd="PNG" hintCmd={null} label="Export PNG" icon="SAVE" onClick={props.onExportPng} />
-                </div>
+                <ToolBtn cmd="DWGOUT" label="Export DWG" icon="SAVE" large onClick={props.onExportDwg} />
+                <ToolBtn cmd="DXFOUT" label="Export DXF" icon="SAVE" large onClick={props.onExportDxf} />
+                <ToolBtn cmd="SAVE" hintCmd={null} label="Save .f2d" icon="SAVE" large onClick={props.onSaveF2d} title="Save native Desk2D .f2d project" />
+                <ToolBtn cmd="SVGOUT" label="Export SVG" icon="SAVE" large onClick={props.onExportSvg} />
+                <ToolBtn cmd="PNG" hintCmd={null} label="Export PNG" icon="SAVE" large onClick={props.onExportPng} />
               </div>
               <div className="ribbon-group-title">CAD & Vector Export</div>
             </div>
@@ -1236,13 +1233,13 @@ export const Ribbon: React.FC<RibbonProps> = React.memo((props) => {
                       <ToolBtn cmd="KERFCOMP" label="Kerf Offset" title="CNC step 3 — offset outlines by half the kerf / bit diameter" />
                     </div>
                     <ToolBtn cmd="GCODEOUT" label="CNC / CAM" large onClick={() => props.onOpenDialog('camStudio')} title="CNC step 4 — CNC / CAM Studio: guided workflow, toolpath simulation & G-code export" />
+                    <div className="ribbon-col">
+                      <ToolBtn cmd="CUTLIST" label="Cut List" title="Panel cut list table (holes counted inside their panel)" />
+                    </div>
                   </>
                 )}
-                {(feat('cam_nesting') || feat('dxf_laser_cleanup')) && (
-                  <div className="ribbon-col">
-                    {feat('dxf_laser_cleanup') && <ToolBtn cmd="LASERCLEAN" label="Laser Clean" icon="LASERCLEAN" title="DXF Laser Cleanup — strip title block, text, dimensions, bend lines… from one drawing or a batch of files (LASERCLEAN)" />}
-                    {feat('cam_nesting') && <ToolBtn cmd="CUTLIST" label="Cut List" title="Panel cut list table (holes counted inside their panel)" />}
-                  </div>
+                {feat('dxf_laser_cleanup') && (
+                  <ToolBtn cmd="LASERCLEAN" label="Laser Clean" icon="LASERCLEAN" large title="DXF Laser Cleanup — strip title block, text, dimensions, bend lines… from one drawing or a batch of files (LASERCLEAN)" />
                 )}
               </div>
               <div className="ribbon-group-title">
@@ -1257,11 +1254,9 @@ export const Ribbon: React.FC<RibbonProps> = React.memo((props) => {
             </div>
             <div className="ribbon-group">
               <div className="ribbon-group-body">
-                <div className="ribbon-col">
-                  <ToolBtn cmd="PURGE" label="Purge" icon="ERASE" />
-                  <ToolBtn cmd="OVERKILL" label="Overkill" icon="TRIM" />
-                  <ToolBtn cmd="UNITS" label="Units & Scale" onClick={() => props.onOpenDialog('units')} />
-                </div>
+                <ToolBtn cmd="PURGE" label="Purge" icon="ERASE" large />
+                <ToolBtn cmd="OVERKILL" label="Overkill" icon="TRIM" large />
+                <ToolBtn cmd="UNITS" label="Units & Scale" large onClick={() => props.onOpenDialog('units')} />
               </div>
               <div className="ribbon-group-title">Cleanup & Setup</div>
             </div>
