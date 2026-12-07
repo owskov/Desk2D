@@ -870,6 +870,7 @@ export interface CommandActionResult {
     | 'camStudio'
     | 'v5Studio'
     | 'nesting'
+    | 'laserClean'
     | 'superhatch'
     | 'splitParts'
     | 'package';
