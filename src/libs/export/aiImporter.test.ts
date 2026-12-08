@@ -735,4 +735,138 @@ describe('AIIMPORT — Adobe Illustrator (.ai) Importer', () => {
     expect(labRes.doc.entities[0].color).not.toBe('#ffffff');
     expect(labRes.doc.entities[1].color).not.toBe('#ffffff');
   });
+
+  it('passes all Council R2 clipping & color-space regressions (3-level W island, CCW+CCW+CW, clipped f vs f*, explicit-l stroke wraparound, degenerate clip, direct /Lab)', async () => {
+    const pt = (mm: number) => (mm * MM_TO_PT).toFixed(4);
+    const ccwRect = (x: number, y: number, w: number, h: number) =>
+      `${pt(x)} ${pt(y)} m ${pt(x + w)} ${pt(y)} l ${pt(x + w)} ${pt(y + h)} l ${pt(x)} ${pt(y + h)} l h`;
+    const cwRect = (x: number, y: number, w: number, h: number) =>
+      `${pt(x)} ${pt(y)} m ${pt(x)} ${pt(y + h)} l ${pt(x + w)} ${pt(y + h)} l ${pt(x + w)} ${pt(y)} l h`;
+
+    // 1. 3-level W mask (CCW outer + CW hole + CCW island): island has winding +1 -> MUST remain visible (3 loops)!
+    const bullseyeW = buildPdfAi([
+      '<< /Type /Catalog /Pages 2 0 R >>',
+      '<< /Type /Pages /Kids [3 0 R] /Count 1 /MediaBox [0 0 400 400] >>',
+      '<< /Type /Page /Parent 2 0 R /Contents 4 0 R >>',
+      {
+        dict: '',
+        stream: ascii(
+          [
+            'q',
+            ccwRect(0, 0, 100, 100),
+            cwRect(20, 20, 60, 60),
+            ccwRect(40, 40, 20, 20),
+            'W n',
+            '1 0 0 rg',
+            `${pt(0)} ${pt(0)} ${pt(100)} ${pt(100)} re f`,
+            'Q',
+          ].join('\n'),
+        ),
+      },
+    ]);
+    expect((await importAiToCadDocument(bullseyeW, 'BullseyeW.ai')).vectorCount).toBe(3);
+
+    // 2. CCW + CCW + CW under W: inner zone has winding +1+1-1 = +1 (NOT 0!) -> line inside survives!
+    const multiW = buildPdfAi([
+      '<< /Type /Catalog /Pages 2 0 R >>',
+      '<< /Type /Pages /Kids [3 0 R] /Count 1 /MediaBox [0 0 400 400] >>',
+      '<< /Type /Page /Parent 2 0 R /Contents 4 0 R >>',
+      {
+        dict: '',
+        stream: ascii(
+          [
+            'q',
+            ccwRect(0, 0, 100, 100),
+            ccwRect(10, 10, 80, 80),
+            cwRect(25, 25, 50, 50),
+            'W n',
+            '0 0 0 RG 0.5 w',
+            `${pt(35)} ${pt(50)} m ${pt(65)} ${pt(50)} l S`,
+            'Q',
+          ].join('\n'),
+        ),
+      },
+    ]);
+    expect((await importAiToCadDocument(multiW, 'MultiW.ai')).vectorCount).toBe(1);
+
+    // 3. Clipped compound fills: `f` (nonzero) preserves inner same-orientation rect (1 loop), `f*` punches hole (2 loops)!
+    const mkClippedCompound = (op: 'f' | 'f*') =>
+      buildPdfAi([
+        '<< /Type /Catalog /Pages 2 0 R >>',
+        '<< /Type /Pages /Kids [3 0 R] /Count 1 /MediaBox [0 0 400 400] >>',
+        '<< /Type /Page /Parent 2 0 R /Contents 4 0 R >>',
+        {
+          dict: '',
+          stream: ascii(
+            [
+              'q',
+              `${pt(0)} ${pt(0)} ${pt(80)} ${pt(100)} re W n`,
+              '1 0 0 rg',
+              ccwRect(10, 10, 90, 80),
+              ccwRect(25, 25, 30, 50),
+              op,
+              'Q',
+            ].join('\n'),
+          ),
+        },
+      ]);
+    expect((await importAiToCadDocument(mkClippedCompound('f'), 'ClippedF.ai')).vectorCount).toBe(1);
+    expect((await importAiToCadDocument(mkClippedCompound('f*'), 'ClippedFStar.ai')).vectorCount).toBe(2);
+
+    // 4. Stroke clipping with explicit closing `l` preserves left edge AND stitches into 1 continuous polyline!
+    const explicitLStroke = buildPdfAi([
+      '<< /Type /Catalog /Pages 2 0 R >>',
+      '<< /Type /Pages /Kids [3 0 R] /Count 1 /MediaBox [0 0 400 400] >>',
+      '<< /Type /Page /Parent 2 0 R /Contents 4 0 R >>',
+      {
+        dict: '',
+        stream: ascii(
+          [
+            'q',
+            `${pt(0)} ${pt(0)} ${pt(50)} ${pt(100)} re W n`,
+            '0 0 0 RG 0.5 w',
+            `${pt(10)} ${pt(10)} m ${pt(90)} ${pt(10)} l ${pt(90)} ${pt(90)} l ${pt(10)} ${pt(90)} l ${pt(10)} ${pt(10)} l S`,
+            'Q',
+          ].join('\n'),
+        ),
+      },
+    ]);
+    const expRes = await importAiToCadDocument(explicitLStroke, 'ExplicitLStroke.ai');
+    expect(expRes.vectorCount).toBe(1); // 1 continuous U-shaped polyline (top + left + bottom)!
+    const pl = expRes.doc.entities[0] as Extract<typeof expRes.doc.entities[number], { type: 'polyline' }>;
+    expect(pl.type).toBe('polyline');
+    expect(pl.vertices.length).toBe(4);
+
+    // 5. Degenerate line/zero-width clipping mask inside q..Q suppresses painting (0 entities)!
+    const degenClip = buildPdfAi([
+      '<< /Type /Catalog /Pages 2 0 R >>',
+      '<< /Type /Pages /Kids [3 0 R] /Count 1 /MediaBox [0 0 400 400] >>',
+      '<< /Type /Page /Parent 2 0 R /Contents 4 0 R >>',
+      {
+        dict: '',
+        stream: ascii(
+          [
+            'q',
+            `${pt(0)} ${pt(0)} m ${pt(100)} ${pt(0)} l W n`,
+            '1 0 0 rg',
+            `${pt(10)} ${pt(10)} ${pt(40)} ${pt(40)} re f`,
+            'Q',
+          ].join('\n'),
+        ),
+      },
+    ]);
+    expect((await importAiToCadDocument(degenClip, 'DegenClip.ai')).vectorCount).toBe(0);
+
+    // 6. Direct [/Lab ...] color space (non-Separation) resolves to real non-white color and fill survives!
+    const directLab = buildPdfAi([
+      '<< /Type /Catalog /Pages 2 0 R >>',
+      '<< /Type /Pages /Kids [3 0 R] /Count 1 /MediaBox [0 0 300 300] >>',
+      '<< /Type /Page /Parent 2 0 R /Resources << /ColorSpace << /CSL 5 0 R >> >> /Contents 4 0 R >>',
+      { dict: '', stream: ascii(`/CSL cs 48 75 49 scn ${pt(5)} ${pt(5)} ${pt(20)} ${pt(20)} re f`) },
+      '[/Lab << /WhitePoint [0.9642 1 0.8249] >>]',
+    ]);
+    const directLabRes = await importAiToCadDocument(directLab, 'DirectLab.ai');
+    expect(directLabRes.vectorCount).toBe(1);
+    expect(directLabRes.doc.entities[0].color).not.toBe('#ffffff');
+  });
 });

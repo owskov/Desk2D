@@ -355,6 +355,12 @@ export function AiToLaserDialog(props: AiToLaserDialogProps): React.ReactElement
             <span>
               {da ? 'Kryds:' : 'Crossings:'} {s.crossingsBefore}→<b className={s.crossingsAfter > 0 ? 'bfs-err-text' : ''}>{s.crossingsAfter}</b>
             </span>
+            {(s.selfIntersectionsBefore > 0 || s.selfIntersectionsAfter > 0) && (
+              <span>
+                {da ? 'Selv-X:' : 'Self-X:'} {s.selfIntersectionsBefore}→
+                <b className={s.selfIntersectionsAfter > 0 ? 'bfs-err-text' : ''}>{s.selfIntersectionsAfter}</b>
+              </span>
+            )}
             <span>
               {da ? 'Øer:' : 'Islands:'} {s.floatingIslandsBefore}→<b className={s.floatingIslandsAfter > 0 ? 'bfs-err-text' : ''}>{s.floatingIslandsAfter}</b>
               {s.islandsBridged > 0 ? ` (${s.islandsBridged} ${da ? 'brobygget' : 'bridged'})` : ''}
@@ -554,6 +560,7 @@ export function AiToLaserDialog(props: AiToLaserDialogProps): React.ReactElement
           openCutsAfter: s.openCutsAfter,
           crossingsBefore: s.crossingsBefore,
           crossingsAfter: s.crossingsAfter,
+          selfIntersectionsAfter: s.selfIntersectionsAfter,
           islandsBefore: s.floatingIslandsBefore,
           islandsBridged: s.islandsBridged,
           arcsFitted: s.arcsFitted,

@@ -637,4 +637,112 @@ describe('AI-to-Laser Studio Engine (aiToLaser.ts)', () => {
     const r12 = writeAiLaserDxf(arcRes, 'dxf-r12', 'NegArc');
     expect(r12).toContain('\r\n50\r\n270\r\n51\r\n90\r\n');
   });
+
+  it('passes all Council R2 regressions (unjoined border targetWidthMm, curved circle bridge neck, unsampled 600-v notch dedupe, cross-rep circle dedupe, analytic circle scale, dense thin-web, R12 360 snap)', () => {
+    // 1. Unjoined 4-line 100x50 CUT border + 10 mm circle scaled to targetWidthMm=200 -> 200x100 mm (NOT 2000x1000!)
+    const unjoinedDoc = createBlankDocument('UnjoinedScale', 'mm');
+    unjoinedDoc.entities = [
+      { id: createId(), type: 'line', layer: '0', color: '#ef4444', linetype: 'CONTINUOUS', lineweight: 0.1, ltscale: 1, visible: true, p1: { x: 0, y: 0 }, p2: { x: 100, y: 0 } },
+      { id: createId(), type: 'line', layer: '0', color: '#ef4444', linetype: 'CONTINUOUS', lineweight: 0.1, ltscale: 1, visible: true, p1: { x: 100, y: 0 }, p2: { x: 100, y: 50 } },
+      { id: createId(), type: 'line', layer: '0', color: '#ef4444', linetype: 'CONTINUOUS', lineweight: 0.1, ltscale: 1, visible: true, p1: { x: 100, y: 50 }, p2: { x: 0, y: 50 } },
+      { id: createId(), type: 'line', layer: '0', color: '#ef4444', linetype: 'CONTINUOUS', lineweight: 0.1, ltscale: 1, visible: true, p1: { x: 0, y: 50 }, p2: { x: 0, y: 0 } },
+      { id: createId(), type: 'circle', layer: '0', color: '#ef4444', linetype: 'CONTINUOUS', lineweight: 0.1, ltscale: 1, visible: true, center: { x: 20, y: 25 }, radius: 5 },
+    ];
+    const unjoinedRes = prepareAiForLaser(unjoinedDoc, { ...getAiLaserPreset('auto'), targetWidthMm: 200 });
+    expect(unjoinedRes.stats.widthMm).toBeCloseTo(200, 1);
+    expect(unjoinedRes.stats.heightMm).toBeCloseTo(100, 1);
+
+    // 2. Analytic circle targetWidthMm=100 on R10 circle -> exact radius 50.000 mm (NOT 50.198!)
+    const circScaleDoc = createBlankDocument('ExactCircScale', 'mm');
+    circScaleDoc.entities = [
+      { id: createId(), type: 'circle', layer: '0', color: '#ef4444', linetype: 'CONTINUOUS', lineweight: 0.1, ltscale: 1, visible: true, center: { x: 0, y: 0 }, radius: 10 },
+    ];
+    const circScaleRes = prepareAiForLaser(circScaleDoc, { ...getAiLaserPreset('exact-curves'), targetWidthMm: 100 });
+    const outCirc = circScaleRes.cutEntities[0] as Extract<CadEntity, { type: 'circle' }>;
+    expect(outCirc.type).toBe('circle');
+    expect(outCirc.radius).toBeCloseTo(50, 4);
+    expect(circScaleRes.stats.widthMm).toBeCloseTo(100, 1);
+
+    // 3. Concentric circles R30/R20/R5 with 2 mm bridges achieve full ~2.0 mm neck separation (NOT 1.22 mm!)
+    const circStencilDoc = createBlankDocument('CircStencil', 'mm');
+    circStencilDoc.entities = [
+      { id: createId(), type: 'circle', layer: '0', color: '#ef4444', linetype: 'CONTINUOUS', lineweight: 0.1, ltscale: 1, visible: true, center: { x: 0, y: 0 }, radius: 30 },
+      { id: createId(), type: 'circle', layer: '0', color: '#ef4444', linetype: 'CONTINUOUS', lineweight: 0.1, ltscale: 1, visible: true, center: { x: 0, y: 0 }, radius: 20 },
+      { id: createId(), type: 'circle', layer: '0', color: '#ef4444', linetype: 'CONTINUOUS', lineweight: 0.1, ltscale: 1, visible: true, center: { x: 0, y: 0 }, radius: 5 },
+    ];
+    const circStencilRes = prepareAiForLaser(circStencilDoc, { ...getAiLaserPreset('auto'), curveMode: 'exact', bridgeWidthMm: 2.0, bridgeCount: 2 });
+    expect(circStencilRes.ready).toBe(true);
+    expect(circStencilRes.stats.islandsBridged).toBe(1);
+    const halves = circStencilRes.cutEntities.filter((e): e is PolylineEntity => e.type === 'polyline');
+    expect(halves.length).toBe(2);
+    let minCircNeck = Infinity;
+    for (const a of halves[0].vertices) {
+      for (let j = 0; j < halves[1].vertices.length; j++) {
+        const b1 = halves[1].vertices[j];
+        const b2 = halves[1].vertices[(j + 1) % halves[1].vertices.length];
+        const dx = b2.x - b1.x, dy = b2.y - b1.y;
+        const l2 = dx * dx + dy * dy;
+        const t = l2 > 1e-12 ? Math.max(0, Math.min(1, ((a.x - b1.x) * dx + (a.y - b1.y) * dy) / l2)) : 0;
+        const d = Math.hypot(a.x - (b1.x + t * dx), a.y - (b1.y + t * dy));
+        if (d < minCircNeck) minCircNeck = d;
+      }
+    }
+    expect(minCircNeck).toBeGreaterThan(1.9);
+
+    // 4. Unsampled 600-vertex rectangles with opposite 1 mm notches sharing bbox, area, perimeter & centroid are NOT deduped!
+    const makeNotchedRect = (botNotchX: number, topNotchX: number): PolylineEntity => {
+      const verts: Array<{ x: number; y: number }> = [];
+      for (let x = 0; x < 200; x += 1) {
+        verts.push({ x, y: x === botNotchX ? 1 : 0 });
+      }
+      for (let y = 0; y < 100; y += 1) verts.push({ x: 200, y });
+      for (let x = 200; x > 0; x -= 1) {
+        verts.push({ x, y: x === topNotchX ? 99 : 100 });
+      }
+      for (let y = 100; y > 0; y -= 1) verts.push({ x: 0, y });
+      return { ...makeRectPolyline(0, 0, 200, 100, '0'), vertices: verts };
+    };
+    const notchDoc = createBlankDocument('Notched600', 'mm');
+    notchDoc.entities = [makeNotchedRect(50, 150), makeNotchedRect(150, 50)];
+    const notchRes = prepareAiForLaser(notchDoc, { ...getAiLaserPreset('exact-curves'), removeDuplicates: true });
+    expect(notchRes.stats.duplicatesRemoved).toBe(0);
+    expect(notchRes.stats.cutCount).toBe(2);
+
+    // 5. Cross-representation dedupe: native Circle R10 + identical 2-bulge closed polyline -> 1 CUT, duplicatesRemoved=1!
+    const crossRepDoc = createBlankDocument('CrossRepCirc', 'mm');
+    crossRepDoc.entities = [
+      { id: createId(), type: 'circle', layer: '0', color: '#ef4444', linetype: 'CONTINUOUS', lineweight: 0.1, ltscale: 1, visible: true, center: { x: 0, y: 0 }, radius: 10 },
+      { id: createId(), type: 'polyline', layer: '0', color: '#ef4444', linetype: 'CONTINUOUS', lineweight: 0.1, ltscale: 1, visible: true, closed: true, vertices: [{ x: 10, y: 0, bulge: 1 }, { x: -10, y: 0, bulge: 1 }] },
+    ];
+    const crossRepRes = prepareAiForLaser(crossRepDoc, getAiLaserPreset('exact-curves'));
+    expect(crossRepRes.stats.duplicatesRemoved).toBe(1);
+    expect(crossRepRes.stats.cutCount).toBe(1);
+
+    // 6. Dense 640-vertex thin-web spike (0.2 mm gap at 1 single vertex) is NEVER skipped by stride!
+    const denseWebDoc = createBlankDocument('DenseWeb', 'mm');
+    const inner640 = Array.from({ length: 640 }, (_, k) => ({
+      x: 40 * Math.cos((k / 640) * Math.PI * 2),
+      y: 40 * Math.sin((k / 640) * Math.PI * 2),
+    }));
+    const outer640 = Array.from({ length: 640 }, (_, k) => {
+      const r = k === 137 ? 40.2 : 50;
+      return { x: r * Math.cos((k / 640) * Math.PI * 2), y: r * Math.sin((k / 640) * Math.PI * 2) };
+    });
+    denseWebDoc.entities = [
+      { ...makeRectPolyline(0, 0, 100, 100, '0'), vertices: outer640 },
+      { ...makeRectPolyline(0, 0, 80, 80, '0'), vertices: inner640 },
+    ];
+    const denseWebRes = prepareAiForLaser(denseWebDoc, { ...getAiLaserPreset('exact-curves'), minWebMm: 0.8 });
+    expect(denseWebRes.stats.thinWebsCount).toBeGreaterThanOrEqual(1);
+
+    // 7. DXF R12 ARC snaps -1e-9 rad to 0 (NEVER 360)!
+    const snapArcDoc = createBlankDocument('SnapArc', 'mm');
+    snapArcDoc.entities = [
+      makeRectPolyline(0, 0, 100, 100, '0'),
+      { id: createId(), type: 'arc', layer: '0', color: '#ef4444', linetype: 'CONTINUOUS', lineweight: 0.1, ltscale: 1, visible: true, center: { x: 50, y: 50 }, radius: 10, startAngle: -1e-9, endAngle: Math.PI / 2 },
+    ];
+    const snapR12 = writeAiLaserDxf(prepareAiForLaser(snapArcDoc, getAiLaserPreset('auto')), 'dxf-r12', 'SnapArc');
+    expect(snapR12).not.toContain('\r\n50\r\n360\r\n');
+    expect(snapR12).toContain('\r\n50\r\n0\r\n51\r\n90\r\n');
+  });
 });

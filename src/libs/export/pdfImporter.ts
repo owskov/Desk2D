@@ -1476,7 +1476,7 @@ export function convertSubPathToCadEntity(
 // ---------- COLOR SPACE & CLIPPING MASK HELPERS ----------
 
 interface PdfColorSpaceInfo {
-  kind: 'device' | 'icc' | 'separation' | 'indexed';
+  kind: 'device' | 'icc' | 'separation' | 'indexed' | 'lab';
   /** Number of components for device/icc spaces (1, 3, or 4). */
   components?: number;
   /** Spot color name for /Separation (e.g. CutContour, Pantone 185 C). */
@@ -1529,6 +1529,9 @@ function spotFallbackColor(spotName: string, tint: number): string {
 
 function resolveColorWithSpace(values: number[], cs: PdfColorSpaceInfo | null): string | null {
   if (values.length === 0) return null;
+  if (cs?.kind === 'lab' && values.length >= 3) {
+    return labToHex(values[0], values[1], values[2]);
+  }
   if (cs?.kind === 'indexed') {
     // Palette index (e.g. `1 scn`) must never fall through to DeviceGray 1.0 (#ffffff) and vanish.
     return '#1e293b';
@@ -1596,6 +1599,9 @@ function resolvePdfColorSpace(file: PdfFile, resources: PdfDict | undefined, csO
     const n = file.numberOf(iccDict?.get('N'));
     if (n === 1 || n === 3 || n === 4) return { kind: 'icc', components: n };
     return null;
+  }
+  if (family === 'Lab') {
+    return { kind: 'lab' };
   }
   if (family === 'Indexed') {
     return { kind: 'indexed' };
@@ -1741,32 +1747,52 @@ function segCrossesAnyClipEdge(a: Point2D, b: Point2D, clipLoops: readonly Point
   return false;
 }
 
-/** Normalize compound clipping loops into an equivalent even-odd loop set for `W` (nonzero) or `W*` (evenodd). */
+function subPathClosesByEndpoint(path: VectorSubPath): boolean {
+  if (path.segments.length < 2) return false;
+  const first = path.segments[0];
+  const last = path.segments[path.segments.length - 1];
+  const endPt = last.kind === 'line' ? last.p1 : last.p3;
+  return samePoint(first.p0, endPt, 1e-4);
+}
+
+/**
+ * Normalize compound loops into an equivalent even-odd loop set for `W`/`f` (nonzero winding)
+ * or `W*`/`f*` (even-odd). Tracks exact signed winding multiplicity buckets `Map<w, loops>` so
+ * 3-level nested islands (`CCW+CW+CCW`) and overlapping multiplicity (`CCW+CCW+CW`) are 100% exact.
+ */
 function normalizeClipLoops(loops: Point2D[][], rule: 'nonzero' | 'evenodd'): Point2D[][] {
   if (loops.length <= 1 || rule === 'evenodd') return loops;
-  const ccw: Point2D[][] = [];
-  const cw: Point2D[][] = [];
-  for (const l of loops) {
-    if (l.length < 3) continue;
-    const area = polygonSignedArea(l);
-    if (Math.abs(area) < 1e-9) continue;
-    if (area > 0) ccw.push(l);
-    else cw.push(l);
-  }
-  const unionGroup = (grp: Point2D[][]): Point2D[][] => {
-    if (grp.length <= 1) return grp;
-    let acc: Point2D[][] = [grp[0]];
-    for (let i = 1; i < grp.length; i++) {
-      const next = booleanLoops2D(acc, [grp[i]], 'union');
-      if (next.length > 0) acc = next;
-    }
-    return acc;
+  let buckets = new Map<number, Point2D[][]>();
+  const addToBucket = (map: Map<number, Point2D[][]>, w: number, poly: Point2D[][]) => {
+    if (w === 0 || poly.length === 0) return;
+    const prev = map.get(w);
+    map.set(w, prev ? [...prev, ...poly] : poly);
   };
-  const pos = unionGroup(ccw);
-  const neg = unionGroup(cw);
-  if (neg.length === 0) return pos;
-  if (pos.length === 0) return neg;
-  return [...booleanLoops2D(pos, neg, 'subtract'), ...booleanLoops2D(neg, pos, 'subtract')];
+
+  for (const loop of loops) {
+    if (loop.length < 3) continue;
+    const area = polygonSignedArea(loop);
+    if (Math.abs(area) < 1e-9) continue;
+    const s = area > 0 ? 1 : -1;
+    const next = new Map<number, Point2D[][]>();
+    let rem: Point2D[][] = [loop];
+    for (const [w, region] of buckets.entries()) {
+      const stay = booleanLoops2D(region, [loop], 'subtract');
+      if (stay.length > 0) addToBucket(next, w, stay);
+      const overlap = booleanLoops2D(region, [loop], 'intersect');
+      if (overlap.length > 0) addToBucket(next, w + s, overlap);
+      if (rem.length > 0) rem = booleanLoops2D(rem, region, 'subtract');
+    }
+    if (rem.length > 0) addToBucket(next, s, rem);
+    buckets = next;
+  }
+
+  let result: Point2D[][] = [];
+  for (const region of buckets.values()) {
+    if (region.length === 0) continue;
+    result = result.length === 0 ? region : booleanLoops2D(result, region, 'union');
+  }
+  return result;
 }
 
 function totalLoopVertices(loops: readonly Point2D[][]): number {
@@ -1929,6 +1955,7 @@ class ContentInterpreter {
     fill: boolean,
     closeAll: boolean,
     layerOverride: string | null,
+    fillRule: 'nonzero' | 'evenodd' = 'nonzero',
   ): void {
     const effStroke = stroke && gs.strokeAlpha > 1e-3;
     const effFill = fill && gs.fillAlpha > 1e-3;
@@ -1955,60 +1982,67 @@ class ContentInterpreter {
       lineweight: widthMm > 0 ? widthMm : -1,
     });
 
-    // Filled (or fill+stroke) compound path under an active clip: clip as a unified region so holes & enclosed clip holes are exact.
+    // Filled (or fill+stroke) compound path under an active clip: normalize with the operator's fillRule (`f` nonzero vs `f*` even-odd)
+    // and clip as a unified region so holes, winding multiplicity, and enclosed clip holes are exact.
     if (clipPolys && clipPolys.length > 0 && clipBB && effFill) {
-      const sampledLoops: Point2D[][] = [];
+      const rawLoops: Point2D[][] = [];
       let allInsideAndDisjoint = true;
       let anyBBoxHit = false;
       for (const path of paths) {
         const sampled = subPathToSampledPoints(path, this.curveToleranceMm);
         const sbb = ptsBBox(sampled);
         if (!sbb || sampled.length < 3) continue;
+        rawLoops.push(sampled);
         if (sbb.maxX < clipBB.minX - 1e-4 || sbb.minX > clipBB.maxX + 1e-4 || sbb.maxY < clipBB.minY - 1e-4 || sbb.minY > clipBB.maxY + 1e-4) {
           allInsideAndDisjoint = false;
           continue;
         }
         anyBBoxHit = true;
-        sampledLoops.push(sampled);
-        if (allInsideAndDisjoint) {
+      }
+      if (!anyBBoxHit) return;
+      const subjectLoops = normalizeClipLoops(rawLoops, fillRule);
+      if (subjectLoops.length === 0) return;
+      if (subjectLoops.length !== rawLoops.length) {
+        // Nonzero winding merged/changed compound subpaths -> emit normalized clipped loops directly
+        allInsideAndDisjoint = false;
+      }
+      if (allInsideAndDisjoint) {
+        for (const sampled of subjectLoops) {
           for (let i = 0; i < sampled.length; i++) {
             if (!pointInLoopsEvenOdd(sampled[i], clipPolys)) {
               allInsideAndDisjoint = false;
               break;
             }
           }
-        }
-        if (allInsideAndDisjoint) {
+          if (!allInsideAndDisjoint) break;
           for (let i = 0; i < sampled.length; i++) {
             if (segCrossesAnyClipEdge(sampled[i], sampled[(i + 1) % sampled.length], clipPolys)) {
               allInsideAndDisjoint = false;
               break;
             }
           }
+          if (!allInsideAndDisjoint) break;
         }
       }
-      if (!anyBBoxHit) return;
       // Also verify no clip boundary loop (e.g. inner hole of an even-odd mask) lies enclosed inside the filled subject!
-      if (allInsideAndDisjoint && sampledLoops.length > 0) {
+      if (allInsideAndDisjoint && subjectLoops.length > 0) {
         for (const cp of clipPolys) {
-          if (cp.length > 0 && pointInLoopsEvenOdd(cp[0], sampledLoops)) {
+          if (cp.length > 0 && pointInLoopsEvenOdd(cp[0], subjectLoops)) {
             allInsideAndDisjoint = false;
             break;
           }
         }
       }
       if (!allInsideAndDisjoint) {
-        if (sampledLoops.length > 0) {
-          const clippedLoops = booleanLoops2D(sampledLoops, clipPolys, 'intersect');
-          for (const loop of clippedLoops) {
-            if (loop.length < 3) continue;
-            this.pushEntity({
-              ...makeBase(),
-              type: 'polyline',
-              vertices: loop.map((p) => ({ x: p.x, y: p.y })),
-              closed: true,
-            });
-          }
+        const clippedLoops = booleanLoops2D(subjectLoops, clipPolys, 'intersect');
+        for (const loop of clippedLoops) {
+          if (loop.length < 3) continue;
+          this.pushEntity({
+            ...makeBase(),
+            type: 'polyline',
+            vertices: loop.map((p) => ({ x: p.x, y: p.y })),
+            closed: true,
+          });
         }
         return;
       }
@@ -2017,7 +2051,8 @@ class ContentInterpreter {
 
     for (const path of paths) {
       if (clipPolys && clipPolys.length > 0 && clipBB && !effFill) {
-        // Stroke-only path under active clip: clip centerline as open chain(s) (with wraparound when closed),
+        // Stroke-only path under active clip: clip centerline as open chain(s) (with wraparound when closed,
+        // including explicit `l`-closed paths whose duplicate end vertex was stripped during sampling!),
         // NEVER area-intersecting with the clip mask (which would invent fake strokes along the mask border).
         const sampled = subPathToSampledPoints(path, this.curveToleranceMm);
         const sbb = ptsBBox(sampled);
@@ -2025,7 +2060,11 @@ class ContentInterpreter {
         if (sbb.maxX < clipBB.minX - 1e-4 || sbb.minX > clipBB.maxX + 1e-4 || sbb.maxY < clipBB.minY - 1e-4 || sbb.minY > clipBB.maxY + 1e-4) {
           continue;
         }
-        const isClosed = path.closed || closeAll || (sampled.length >= 3 && samePoint(sampled[0], sampled[sampled.length - 1], 1e-3));
+        const isClosed =
+          path.closed ||
+          closeAll ||
+          subPathClosesByEndpoint(path) ||
+          (sampled.length >= 3 && samePoint(sampled[0], sampled[sampled.length - 1], 1e-3));
         const chainPts =
           isClosed && sampled.length >= 2 && !samePoint(sampled[0], sampled[sampled.length - 1], 1e-5)
             ? [...sampled, sampled[0]]
@@ -2048,6 +2087,15 @@ class ContentInterpreter {
         if (needsClip) {
           if (chainPts.length >= 2) {
             const clippedChains = clipOpenPolylineToLoops(chainPts, clipPolys);
+            // If a closed stroked path starts inside the clip mask, stitch wraparound tail + head into 1 continuous chain!
+            if (isClosed && clippedChains.length >= 2) {
+              const first = clippedChains[0];
+              const last = clippedChains[clippedChains.length - 1];
+              if (samePoint(last[last.length - 1], first[0], 1e-4)) {
+                clippedChains[0] = [...last.slice(0, -1), ...first];
+                clippedChains.pop();
+              }
+            }
             for (const chain of clippedChains) {
               if (chain.length === 2) {
                 this.pushEntity({ ...makeBase(), type: 'line', p1: chain[0], p2: chain[1] });
@@ -2153,31 +2201,37 @@ class ContentInterpreter {
         cursor = start;
       }
     };
-    const endPath = (stroke: boolean, fill: boolean, close = false) => {
-      if (stroke || fill) this.paint(paths, gs, stroke, fill, close, activeLayer());
+    const endPath = (stroke: boolean, fill: boolean, close = false, fillRule: 'nonzero' | 'evenodd' = 'nonzero') => {
+      if (stroke || fill) this.paint(paths, gs, stroke, fill, close, activeLayer(), fillRule);
       if (pendingClip !== null && paths.length > 0) {
         const nextLoops: Point2D[][] = [];
         for (const p of paths) {
           const pts = subPathToSampledPoints(p, Math.max(this.curveToleranceMm, 0.05));
-          if (pts.length >= 3) nextLoops.push(pts);
+          if (pts.length >= 3 && Math.abs(polygonSignedArea(pts)) > 1e-9) nextLoops.push(pts);
         }
         // Real Illustrator clipping masks are either inside a `q ... Q` graphics group (`stack.length > 0`),
         // inside a Form XObject (`depth > 0`), or non-rectangular shapes; top-level rectangular `re W n` are page/bleed boxes.
-        const isScopedMask = stack.length > 0 || depth > 0 || !isAxisAlignedRectLoop(nextLoops);
-        if (nextLoops.length > 0 && isScopedMask && !isTrivialArtboardClip(nextLoops, artboardBBox)) {
-          if (gs.clipPolygons !== null && gs.clipPolygons.length === 0) {
-            // Already empty clip intersection: stays empty until Q restores graphics state.
+        const isScopedMask = stack.length > 0 || depth > 0 || (nextLoops.length > 0 && !isAxisAlignedRectLoop(nextLoops));
+        if (isScopedMask) {
+          if (nextLoops.length === 0) {
+            // Explicitly applied degenerate clip with zero filled area (e.g. single line or zero-width rect) -> empty clip!
             gs.clipPolygons = [];
             gs.clipBBox = null;
-          } else {
-            const normalized = normalizeClipLoops(nextLoops, pendingClip);
-            const combined =
-              gs.clipPolygons !== null
-                ? booleanLoops2D(gs.clipPolygons, normalized, 'intersect')
-                : normalized;
-            if (totalLoopVertices(combined) <= MAX_CLIP_VERTICES * 4) {
-              gs.clipPolygons = combined;
-              gs.clipBBox = loopsBBox(combined);
+          } else if (!isTrivialArtboardClip(nextLoops, artboardBBox)) {
+            if (gs.clipPolygons !== null && gs.clipPolygons.length === 0) {
+              // Already empty clip intersection: stays empty until Q restores graphics state.
+              gs.clipPolygons = [];
+              gs.clipBBox = null;
+            } else {
+              const normalized = normalizeClipLoops(nextLoops, pendingClip);
+              const combined =
+                gs.clipPolygons !== null
+                  ? booleanLoops2D(gs.clipPolygons, normalized, 'intersect')
+                  : normalized;
+              if (totalLoopVertices(combined) <= MAX_CLIP_VERTICES * 4) {
+                gs.clipPolygons = combined;
+                gs.clipBBox = loopsBBox(combined);
+              }
             }
           }
         }
@@ -2379,16 +2433,22 @@ class ContentInterpreter {
           break;
         case 'f':
         case 'F':
+          endPath(false, true, false, 'nonzero');
+          break;
         case 'f*':
-          endPath(false, true);
+          endPath(false, true, false, 'evenodd');
           break;
         case 'B':
+          endPath(true, true, false, 'nonzero');
+          break;
         case 'B*':
-          endPath(true, true);
+          endPath(true, true, false, 'evenodd');
           break;
         case 'b':
+          endPath(true, true, true, 'nonzero');
+          break;
         case 'b*':
-          endPath(true, true, true);
+          endPath(true, true, true, 'evenodd');
           break;
         case 'n':
           endPath(false, false);
