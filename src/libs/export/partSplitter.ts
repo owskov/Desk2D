@@ -2766,64 +2766,113 @@ export function analyzeSplitParts(
       return columns.length > 0 ? [{ point: text.origin ?? text.anchor, bbox: text.bbox, columns }] : [];
     });
     const registerOpenPartsLists = (sheet: BBox, closed: readonly { bbox: BBox }[], ignoreByDefault: boolean) => {
-      const bySpan = new Map<string, SheetSegment[]>();
-      for (const divider of horizontalDividers) {
-        if (divider.fixed <= sheet.minY || divider.fixed >= sheet.maxY || divider.start < sheet.minX ||
-            divider.end > sheet.maxX || divider.end - divider.start >= (sheet.maxX - sheet.minX) * 0.8) continue;
-        const key = `${divider.layer}:${divider.start.toFixed(3)}:${divider.end.toFixed(3)}`;
-        const group = bySpan.get(key) ?? [];
-        group.push(divider);
-        bySpan.set(key, group);
+      const sorted = horizontalDividers.filter((divider) =>
+        divider.fixed > sheet.minY && divider.fixed < sheet.maxY && divider.start >= sheet.minX &&
+        divider.end <= sheet.maxX && divider.end - divider.start < (sheet.maxX - sheet.minX) * 0.8)
+        .sort((a, b) => a.layer.localeCompare(b.layer) || a.start - b.start);
+      const bySpan: SheetSegment[][] = [];
+      for (const divider of sorted) {
+        let group: SheetSegment[] | undefined;
+        for (let index = bySpan.length - 1; index >= 0; index--) {
+          const anchor = bySpan[index][0];
+          if (anchor.layer !== divider.layer || divider.start - anchor.start > SHEET_EDGE_TOLERANCE) break;
+          if (Math.abs(divider.end - anchor.end) <= SHEET_EDGE_TOLERANCE) {
+            group = bySpan[index];
+            break;
+          }
+        }
+        if (group) group.push(divider);
+        else bySpan.push([divider]);
       }
-      for (const dividers of bySpan.values()) {
+      for (const dividers of bySpan) {
         if (dividers.length < 2) continue;
+        const minX = dividers[0].start;
+        const maxX = dividers.reduce((edge, divider) => Math.max(edge, divider.end), -Infinity);
+        dividers.sort((a, b) => a.fixed - b.fixed);
         const first = dividers[0];
         const last = dividers[dividers.length - 1];
         const lowPitch = dividers[1].fixed - first.fixed;
         const highPitch = last.fixed - dividers[dividers.length - 2].fixed;
+        const alignedBoxes = closed.map(({ bbox }) => bbox).filter((bbox) =>
+          Math.abs(bbox.minX - minX) <= SHEET_EDGE_TOLERANCE && Math.abs(bbox.maxX - maxX) <= SHEET_EDGE_TOLERANCE);
+        const maxHeaderHeight = (sheet.maxY - sheet.minY) * 0.1;
+        const below = alignedBoxes.filter(({ maxY }) => maxY <= first.fixed && first.fixed - maxY <= maxHeaderHeight)
+          .sort((a, b) => b.maxY - a.maxY)[0];
+        const above = alignedBoxes.filter(({ minY }) => minY >= last.fixed && minY - last.fixed <= maxHeaderHeight)
+          .sort((a, b) => a.minY - b.minY)[0];
         const levels = [Math.max(sheet.minY, first.fixed - lowPitch), ...dividers.map(({ fixed }) => fixed),
           Math.min(sheet.maxY, last.fixed + highPitch)];
         const bands = levels.slice(1).map((maxY, index) => {
-          const bbox = { minX: first.start, maxX: first.end, minY: levels[index], maxY };
+          const bbox = { minX, maxX, minY: levels[index], maxY };
+          // Unruled header cells can be taller than a body row.
+          const headerBounds = index === 0 ? { ...bbox, minY: below?.maxY ?? Math.max(sheet.minY, first.fixed - 2 * lowPitch) } :
+            index === dividers.length ? { ...bbox, maxY: above?.minY ?? Math.min(sheet.maxY, last.fixed + 2 * highPitch) } : bbox;
           return {
             bbox,
-            headers: tableHeaders.filter(({ point }) => pointInBBox(point, bbox)),
+            headers: tableHeaders.filter(({ point }) => pointInBBox(point, headerBounds)),
             rows: tableRowAnchors.filter((point) => pointInBBox(point, bbox)),
           };
         });
-        for (const [headerIndex, header] of bands.entries()) {
-          if (new Set(header.headers.flatMap(({ columns }) => columns)).size < 3) continue;
+        const headerIndices = new Set<number>();
+        bands.forEach(({ headers }, index) => {
+          if (new Set(headers.flatMap(({ columns }) => columns)).size >= 3) headerIndices.add(index);
+        });
+        const bandPitch = (index: number) => bands[index].bbox.maxY - bands[index].bbox.minY;
+        const isBlankRuledBand = (index: number, neighboringIndex: number) => {
+          if (index <= 0 || index >= bands.length - 1 || bands[index].rows.length > 0 || headerIndices.has(index)) return false;
+          const pitch = bandPitch(index);
+          const neighboringPitch = bandPitch(neighboringIndex);
+          return pitch <= 1.5 * neighboringPitch && neighboringPitch <= 1.5 * pitch;
+        };
+        for (const headerIndex of headerIndices) {
+          const header = bands[headerIndex];
           for (const step of [-1, 1]) {
             const rows: Point2D[] = [];
             let endIndex = headerIndex;
             for (let index = headerIndex + step; index >= 0 && index < bands.length; index += step) {
               const band = bands[index];
-              if (band.rows.length === 0) break;
+              if (headerIndices.has(index)) break;
+              const isOuterBand = index === 0 || index === bands.length - 1;
+              if (band.rows.length === 0) {
+                // Continue through a blank ruled row at the established pitch.
+                if (!isBlankRuledBand(index, index - step)) break;
+                endIndex = index;
+                continue;
+              }
               // An open end can have one last row beyond the divider.
-              if ((index === 0 || index === bands.length - 1) && rows.length > 0 &&
-                  !band.rows.some((row) => rows.some((inner) => Math.abs(row.x - inner.x) <= (band.bbox.maxY - band.bbox.minY) * 0.25))) break;
+              if (isOuterBand && rows.length > 0 &&
+                  !band.rows.some((row) => rows.some((inner) => Math.abs(row.x - inner.x) <= bandPitch(index) * 0.25))) break;
               rows.push(...band.rows);
               endIndex = index;
             }
             if (!rows.some(({ y }) => Math.abs(y - rows[0].y) > SHEET_EDGE_TOLERANCE)) continue;
-            const lowIndex = Math.min(headerIndex, endIndex);
-            const highIndex = Math.max(headerIndex, endIndex);
+            let headerEdgeIndex = headerIndex;
+            while (isBlankRuledBand(headerEdgeIndex - step, headerEdgeIndex)) headerEdgeIndex -= step;
+            const lowIndex = Math.min(headerEdgeIndex, endIndex);
+            const highIndex = Math.max(headerEdgeIndex, endIndex);
             const horizontal = dividers.slice(Math.max(0, lowIndex - 1), highIndex + 1);
             if (horizontal.length < 2) continue;
             const bottom = horizontal[0].fixed;
             const top = horizontal[horizontal.length - 1].fixed;
             const bbox = {
-              minX: first.start,
-              maxX: first.end,
+              minX,
+              maxX,
               minY: Math.max(sheet.minY, Math.min(bottom, ...rows.map(({ y }) => y), ...header.headers.map(({ bbox }) => bbox.minY))),
               maxY: Math.min(sheet.maxY, Math.max(top, ...rows.map(({ y }) => y), ...header.headers.map(({ bbox }) => bbox.maxY))),
             };
             const { width, height } = bboxSize(bbox);
             if (!isSmallSheetRectangle(bbox, width * height, sheet) ||
-                closed.some((region) => bboxContainsBBox(region.bbox, bbox))) continue;
-            const vertical = verticalDividers.filter((line) => line.layer === first.layer &&
-              line.fixed >= bbox.minX && line.fixed <= bbox.maxX && line.start <= bottom + SHEET_EDGE_TOLERANCE &&
-              line.end >= top - SHEET_EDGE_TOLERANCE && line.start >= bottom - 2 * lowPitch && line.end <= top + 2 * highPitch);
+                closed.some((region) => bboxContainsBBox(region.bbox, bbox, SHEET_EDGE_TOLERANCE))) continue;
+            const crossingColumns = verticalDividers.filter((line) => line.layer === first.layer &&
+              line.fixed >= bbox.minX - SHEET_EDGE_TOLERANCE && line.fixed <= bbox.maxX + SHEET_EDGE_TOLERANCE &&
+              line.start <= bottom + SHEET_EDGE_TOLERANCE && line.end >= top - SHEET_EDGE_TOLERANCE);
+            // Columns can continue together into adjacent rows or the title block.
+            const columnMinY = Math.min(bottom - 2 * lowPitch, below?.minY ?? bottom);
+            const columnMaxY = Math.max(top + 2 * highPitch, above?.maxY ?? top);
+            const vertical = crossingColumns.filter((line) =>
+              (line.start >= columnMinY && line.end <= columnMaxY) ||
+              crossingColumns.some((other) => other !== line && Math.abs(other.start - line.start) <= SHEET_EDGE_TOLERANCE &&
+                Math.abs(other.end - line.end) <= SHEET_EDGE_TOLERANCE));
             const entityIds = [...new Set([...horizontal, ...vertical].flatMap((line) => line.entityIds))].sort();
             const id = `frame-table-${entityIds.join('|')}`;
             if (frames.some((frame) => frame.id === id)) continue;
@@ -2998,6 +3047,14 @@ export function analyzeSplitParts(
     for (let i = 0; i < loops.length; i++) {
       if (loops[i].parentIdx === -1) {
         registerFrame(i);
+      }
+    }
+    if (ignoredPartsListDividers.size > 0) {
+      for (const [index, { loop }] of loops.entries()) {
+        const ids = loop.sourceEntityIds;
+        if (ids.length > 0 && ids.every((id) => ignoredPartsListDividers.has(id))) {
+          ignoredFrameLoopIdxs.add(index);
+        }
       }
     }
     if (profile.ignoreEnclosingFrames) {

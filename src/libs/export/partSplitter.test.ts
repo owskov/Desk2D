@@ -916,28 +916,60 @@ describe('Split Parts Studio Engine (SPLITPARTS)', () => {
     expect(cleaned.entities.flatMap((entity) => entity.type === 'text' ? [entity.text] : [])).toEqual(notes);
   });
 
-  it.each(['open', 'closed', 'long', 'bottom header', 'open columns'])('keeps a standalone %s parts list out of the cuts', (kind) => {
+  it.each([
+    'open', 'closed', 'long', 'bottom header', 'open columns', 'small endpoint offset', 'blank row', 'template end',
+    'tall header', 'columns in title', 'cell lines',
+  ])('keeps a %s parts list out of the cuts', (kind) => {
     const doc = createBlankDocument('Standalone parts list', 'mm');
     addRect(doc, 0, 0, 420, 297, 'RAMME');
     const part = addRect(doc, 65, 70, 100, 60, 'CUT');
     const local = addText(doc, 70, 58, 'Pos 1 Plade S235 5mm 2 stk', 'LABELS', 4);
     if (kind === 'closed') addRect(doc, 287, 72, 124, 70, 'TITLE');
-    const short = kind === 'open' || kind === 'closed';
-    const yDividers = short ? [120, 101] : Array.from({ length: 10 }, (_, index) => 190 - 10 * index);
+    const short = kind === 'open' || kind === 'closed' || kind === 'small endpoint offset';
+    const adjoiningTitle = kind === 'tall header' || kind === 'columns in title';
+    const yDividers = short ? [120, 101] : adjoiningTitle
+      ? kind === 'tall header' ? [82, 90, 98, 106] : [68, 76, 84, 92]
+      : Array.from({ length: 10 }, (_, index) => 190 - 10 * index);
+    const columnEdges = kind === 'cell lines' ? [287, 300, 350, 387, 411] : [287, 411];
     for (const y of yDividers) {
-      doc.entities.push({ ...makeBaseProps(doc), type: 'line', layer: 'TITLE', p1: { x: 287, y }, p2: { x: 411, y } });
+      for (const [index, end] of columnEdges.slice(1).entries()) {
+        const start = kind === 'small endpoint offset' && y === 101 ? 287.0008 : columnEdges[index];
+        doc.entities.push({ ...makeBaseProps(doc), type: 'line', layer: 'TITLE', p1: { x: start, y }, p2: { x: end, y } });
+      }
     }
-    if (kind === 'open columns') {
+    if (kind === 'cell lines') for (const x of columnEdges.slice(1, -1)) {
+      for (const [index, y] of yDividers.slice(1).entries()) {
+        doc.entities.push({ ...makeBaseProps(doc), type: 'line', layer: 'TITLE', p1: { x, y }, p2: { x, y: yDividers[index] } });
+      }
+    }
+    if (kind === 'open columns' || kind === 'blank row') {
       for (const x of [300, 350, 387]) {
         doc.entities.push({ ...makeBaseProps(doc), type: 'line', layer: 'TITLE', p1: { x, y: 93 }, p2: { x, y: 204 } });
       }
     }
-    const tableTexts = ['Pos. Betegnelse Materiale Antal', ...Array.from({ length: short ? 2 : 8 },
+    const rowCount = short ? 2 : kind === 'template end' || adjoiningTitle ? 3 : 8;
+    const tableTexts = ['Pos. Betegnelse Materiale Antal', ...Array.from({ length: rowCount },
       (_, index) => `Pos ${index + 1} Arkrække S355 8mm 4 stk`)];
-    const tableLevels = short ? [128, 108, 90] : kind === 'bottom header'
+    const tableLevels = short ? [128, 108, 90] : adjoiningTitle
+      ? [62, ...tableTexts.slice(1).map((_, index) => yDividers[index] + 2)] : kind === 'bottom header'
       ? tableTexts.map((_, index) => 103 + 10 * index)
       : tableTexts.map((_, index) => 183 - 10 * index);
+    if (kind === 'blank row') {
+      tableTexts.splice(4, 1);
+      tableLevels.splice(4, 1);
+    }
     tableTexts.forEach((value, index) => addText(doc, 294, tableLevels[index], value, 'LABELS', 4));
+    if (adjoiningTitle) {
+      addRect(doc, 287, 0, 124, 60, 'TITLE');
+      tableTexts.push('Drawing No: 4711', 'Scale: 1:1');
+      addText(doc, 292, 45, tableTexts[tableTexts.length - 2], 'LABELS', 4);
+      addText(doc, 292, 33, tableTexts[tableTexts.length - 1], 'LABELS', 4);
+    }
+    if (kind === 'columns in title') {
+      for (const x of [300, 350, 387]) {
+        doc.entities.push({ ...makeBaseProps(doc), type: 'line', layer: 'TITLE', p1: { x, y: 30 }, p2: { x, y: 92 } });
+      }
+    }
     for (const scope of ['whole', 'selected', 'filtered']) {
       const profile = createDefaultSplitProfile();
       if (scope === 'filtered') profile.excludedLayers.push('TITLE');

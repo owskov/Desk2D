@@ -254,18 +254,37 @@ function customerSheetDxf(frameLayer, {
     ...(detachedPartsList === 'filtered' ? [
       ...rect(titleLayer, 287, 0, 420, 60), ...text(294, 46, 'Drawing No: 4711'),
       ...text(294, 34, 'Material: S355'), ...text(294, 22, 'Pos 9 Arkraekke S355 8mm 4 stk'),
-    ] : detachedPartsList === 'columns' || detachedPartsList === 'bottom' ? [
+    ] : ['tall', 'into-title'].includes(detachedPartsList) ? [
+      ...rect(titleLayer, 287, 0, 411, 60), ...text(292, 45, 'Drawing No: 4711'), ...text(292, 33, 'Scale: 1:1'),
+      ...Array.from({ length: 4 }, (_, index) => (detachedPartsList === 'tall' ? 82 : 68) + 8 * index)
+        .flatMap((y) => [0, 'LINE', 8, titleLayer, 10, 287, 20, y, 11, 411, 21, y]),
+      ...(detachedPartsList === 'into-title' ? [300, 350, 387].flatMap((x) =>
+        [0, 'LINE', 8, titleLayer, 10, x, 20, 30, 11, x, 21, 92]) : []),
+      ...text(294, 62, 'Pos. Betegnelse Materiale Antal'),
+      ...Array.from({ length: 3 }, (_, index) => text(294,
+        (detachedPartsList === 'tall' ? 84 : 70) + 8 * index, `Pos ${index + 2} Arkraekke S355 8mm 4 stk`)).flat(),
+    ] : detachedPartsList === 'cells' ? [
+      ...Array.from({ length: 10 }, (_, index) => 100 + 10 * index).flatMap((y) =>
+        [[287, 300], [300, 350], [350, 387], [387, 411]].flatMap(([start, end]) =>
+          [0, 'LINE', 8, titleLayer, 10, start, 20, y, 11, end, 21, y])),
+      ...[300, 350, 387].flatMap((x) => Array.from({ length: 9 }, (_, index) => 100 + 10 * index).flatMap((y) =>
+        [0, 'LINE', 8, titleLayer, 10, x, 20, y, 11, x, 21, y + 10])),
+      ...text(294, 183, 'Pos. Betegnelse Materiale Antal'),
+      ...Array.from({ length: 8 }, (_, index) => text(294, 173 - 10 * index, `Pos ${index + 2} Arkraekke S355 8mm 4 stk`)).flat(),
+    ] : ['columns', 'bottom', 'blank', 'template'].includes(detachedPartsList) ? [
       ...Array.from({ length: 10 }, (_, index) => 100 + 10 * index).flatMap((y) =>
         [0, 'LINE', 8, titleLayer, 10, 287, 20, y, 11, 411, 21, y]),
-      ...(detachedPartsList === 'columns' ? [300, 350, 387].flatMap((x) =>
+      ...(detachedPartsList === 'columns' || detachedPartsList === 'blank' ? [300, 350, 387].flatMap((x) =>
         [0, 'LINE', 8, titleLayer, 10, x, 20, 93, 11, x, 21, 204]) : []),
       ...text(294, detachedPartsList === 'bottom' ? 103 : 183, 'Pos. Betegnelse Materiale Antal'),
-      ...Array.from({ length: 8 }, (_, index) => text(294,
-        detachedPartsList === 'bottom' ? 113 + 10 * index : 173 - 10 * index, `Pos ${index + 2} Arkraekke S355 8mm 4 stk`)).flat(),
+      ...Array.from({ length: detachedPartsList === 'template' ? 3 : 8 }, (_, index) => index)
+        .filter((index) => detachedPartsList !== 'blank' || index !== 3)
+        .flatMap((index) => text(294,
+          detachedPartsList === 'bottom' ? 113 + 10 * index : 173 - 10 * index, `Pos ${index + 2} Arkraekke S355 8mm 4 stk`)),
     ] : detachedPartsList ? [
       ...(detachedPartsList === 'closed' ? rect(titleLayer, 287, 72, 411, 142) : []),
       0, 'LINE', 8, titleLayer, 10, 287, 20, 120, 11, 411, 21, 120,
-      0, 'LINE', 8, titleLayer, 10, 287, 20, 101, 11, 411, 21, 101,
+      0, 'LINE', 8, titleLayer, 10, detachedPartsList === 'offset' ? 287.0008 : 287, 20, 101, 11, 411, 21, 101,
       ...text(294, 128, 'Pos. Betegnelse Materiale Antal'),
       ...text(294, 108, 'Pos 1 Arkraekke S355 8mm 4 stk'),
       ...text(294, 90, 'Pos 2 Arkraekke S355 8mm 4 stk'),
@@ -818,6 +837,9 @@ export default {
         for (const [kind, entities, tableTexts, width, height] of [
           ['open', 8, 3, 100, 60], ['closed', 9, 3, 100, 60], ['columns', 25, 9, 100, 60],
           ['bottom', 22, 9, 100, 60], ['neighbor', 8, 3, 80, 50], ['filtered', 7, 3, 100, 60],
+          ['offset', 8, 3, 100, 60], ['blank', 24, 8, 100, 60],
+          ['template', 17, 4, 100, 60], ['tall', 14, 6, 100, 60], ['into-title', 17, 6, 100, 60],
+          ['cells', 79, 9, 100, 60],
         ]) {
           const file = `Standalone Parts List ${kind}.dxf`;
           await openSheet(file, 'RAMME', { detachedPartsList: kind, titleLayer: 'TITLE' });
@@ -855,7 +877,7 @@ export default {
           if (kind === 'filtered') await page.getByRole('button', { name: 'Discard & Close', exact: true }).click();
           await page.getByTestId('split-parts-dialog').waitFor({ state: 'hidden' });
           const remaining = (await getActiveDoc(page)).entities.filter((entity) => entity.type === 'text');
-          assert(remaining.length === tableTexts && remaining.every(({ text }) => /Betegnelse|Arkraekke|Drawing No|Material:/.test(text)),
+          assert(remaining.length === tableTexts && remaining.every(({ text }) => /Betegnelse|Arkraekke|Drawing No|Material:|Scale:/.test(text)),
             'All parts-list text must survive confirmed cleanup');
           await capture(`27-${kind}-parts-list-after-cleanup`);
         }
