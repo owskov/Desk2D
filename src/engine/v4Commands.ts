@@ -55,6 +55,12 @@ import {
   insertSmartWallOpening,
 } from '@niche/index';
 import type { ActiveCommandState, CommandActionResult, CommandPreview } from './commandRunner';
+import {
+  computeSymbolDomainPreview,
+  handleSymbolDomainInput,
+  handleSymbolDomainPoint,
+  startSymbolDomainCommand,
+} from './symbolDomainCommands';
 import { tryComputeCamPreview, tryHandleCamCommandInput, tryHandleCamCommandPoint, tryStartCamCommand } from './camCommands';
 
 /**
@@ -554,102 +560,13 @@ export function tryStartV4Command(
             : 'LASERCLEAN: Opened DXF Laser Cleanup — add files or review the current drawing, then Save.',
         ],
       };
-    // --- FR-042: Smart Wall Opening & Room Area Tag ---
-    case 'WALLOPENING': {
-      const selWall = [...selectedIds].find((id) => doc.entities.find((e) => e.id === id)?.type === 'mline');
-      const selIns = [...selectedIds].find((id) => doc.entities.find((e) => e.id === id)?.type === 'insert');
-      if (selWall && selIns) {
-        const res = insertSmartWallOpening(doc, selWall, selIns);
-        return {
-          nextState: null,
-          docPatch: res.aligned ? (d) => insertSmartWallOpening(d, selWall, selIns).doc : undefined,
-          pushUndo: res.aligned,
-          logs: [res.aligned ? 'WALLOPENING: Door/window aligned to MLINE wall and automatic opening cut.' : 'WALLOPENING: Could not align opening.'],
-        };
-      }
-      return {
-        nextState: {
-          name: 'WALLOPENING',
-          step: 0,
-          prompt: 'WALLOPENING: Pick the MLINE wall first:',
-          options: [],
-          points: [],
-        },
-      };
-    }
+    // --- FR-042 / FR-044: Smart wall openings, room tags & electrical wires (symbolDomainCommands.ts) ---
+    case 'WALLOPENING':
     case 'ROOMTAG':
-      return {
-        nextState: {
-          name: 'ROOMTAG',
-          step: 0,
-          prompt: 'ROOMTAG: Click inside an enclosed room boundary to stamp area tag:',
-          options: [],
-          points: [],
-        },
-      };
-
-    // --- FR-044: Electrical Smart Wires & Cross-Ref Report ---
-    case 'WIRECONNECT': {
-      const selInserts = [...selectedIds]
-        .map((id) => doc.entities.find((e): e is InsertEntity => e.id === id && e.type === 'insert'))
-        .filter((e): e is InsertEntity => Boolean(e));
-      if (selInserts.length >= 2) {
-        const blkA = doc.blocks[selInserts[0].blockName];
-        const blkB = doc.blocks[selInserts[1].blockName];
-        const pinA = blkA?.connectionPins?.[0]?.id;
-        const pinB = blkB?.connectionPins?.[0]?.id;
-        if (!pinA || !pinB) {
-          return {
-            nextState: null,
-            logs: ['WIRECONNECT: Selected blocks must define connectionPins (use Electrical symbols from Tool Palettes).'],
-          };
-        }
-        const fromRef = { insertId: selInserts[0].id, pinId: pinA };
-        const toRef = { insertId: selInserts[1].id, pinId: pinB };
-        const res = connectBlockPinsWithWire(doc, fromRef, toRef);
-        return {
-          nextState: null,
-          docPatch: res.wireNet ? (d) => connectBlockPinsWithWire(d, fromRef, toRef).doc : undefined,
-          pushUndo: Boolean(res.wireNet),
-          logs: [
-            res.wireNet
-              ? `WIRECONNECT: Connected ${selInserts[0].blockName}.${pinA} -> ${selInserts[1].blockName}.${pinB} (${res.wireNet.wireNumber}).`
-              : 'WIRECONNECT: Failed to connect pins.',
-          ],
-        };
-      }
-      return {
-        nextState: {
-          name: 'WIRECONNECT',
-          step: 0,
-          prompt: 'WIRECONNECT: Click near the connection pin on the first electrical block:',
-          options: [],
-          points: [],
-          entityIds: [],
-        },
-      };
-    }
-    case 'AUTOWIRENUM': {
-      const res = autoNumberWireNets(doc);
-      return {
-        nextState: null,
-        docPatch: res.count > 0 ? (d) => autoNumberWireNets(d).doc : undefined,
-        pushUndo: res.count > 0,
-        logs: [`AUTOWIRENUM: Numbered ${res.count} wire net(s) sequentially (W001...).`],
-      };
-    }
-    case 'WIREREPORT': {
-      const rep = generateElectricalCrossRefReport(doc);
-      if (rep.wires.length === 0) {
-        return { nextState: null, logs: ['WIREREPORT: No electrical wire nets found in drawing.'] };
-      }
-      const lines = rep.wires.map((r) => `${r.wireNumber}: ${r.fromBlock}.${r.fromPin} -> ${r.toBlock}.${r.toPin}`);
-      return {
-        nextState: null,
-        executed: true,
-        logs: [`WIREREPORT (${rep.wires.length} net(s)): ${lines.slice(0, 6).join(' | ')}${lines.length > 6 ? ' ...' : ''}`],
-      };
-    }
+    case 'WIRECONNECT':
+    case 'AUTOWIRENUM':
+    case 'WIREREPORT':
+      return startSymbolDomainCommand(cmd, doc, selectedIds);
 
     // --- FR-045: Sandboxed JS Plugin Console ---
     case 'JSRUN':
@@ -873,77 +790,11 @@ export function tryHandleV4CommandPoint(
       return { nextState: state };
     }
 
-    case 'WALLOPENING': {
-      if (state.step === 0) {
-        const wall = pickBestEntity(doc, worldPt, pickTol, (e) => e.type === 'mline');
-        if (!wall) return { nextState: state, logs: ['WALLOPENING: Pick an MLINE wall.'] };
-        return {
-          nextState: { ...state, step: 1, entityIds: [wall.id], prompt: 'WALLOPENING: Now pick the door/window block insert:' },
-        };
-      }
-      const ins = pickBestEntity(doc, worldPt, pickTol, (e) => e.type === 'insert');
-      const wallId = state.entityIds?.[0];
-      if (!ins || !wallId) return { nextState: state, logs: ['WALLOPENING: Pick a block INSERT.'] };
-      const check = insertSmartWallOpening(doc, wallId, ins.id);
-      return {
-        nextState: null,
-        docPatch: check.aligned ? (d) => insertSmartWallOpening(d, wallId, ins.id).doc : undefined,
-        pushUndo: check.aligned,
-        logs: [check.aligned ? 'WALLOPENING: Aligned insert to wall and cut smart opening.' : 'WALLOPENING: Failed to align insert.'],
-      };
-    }
-
-    case 'ROOMTAG': {
-      const res = createRoomAreaTag(doc, worldPt, 'ROOM');
-      if (!res.tagEntity) return { nextState: state, logs: ['ROOMTAG: No enclosed room found at clicked point.'] };
-      return {
-        nextState: null,
-        docPatch: (d) => createRoomAreaTag(d, worldPt, 'ROOM').doc,
-        pushUndo: true,
-        logs: [`ROOMTAG: Stamped room area tag (${res.formattedArea}).`],
-      };
-    }
-
-    case 'WIRECONNECT': {
-      const ins = pickBestEntity(doc, worldPt, pickTol, (e) => e.type === 'insert') as InsertEntity | null;
-      if (!ins) return { nextState: state, logs: ['WIRECONNECT: Pick an electrical block component.'] };
-      const nearestPinId = findNearestBlockPin(doc, ins.id, worldPt);
-      if (!nearestPinId) {
-        return {
-          nextState: state,
-          logs: [`WIRECONNECT: Block "${ins.blockName}" has no defined connectionPins.`],
-        };
-      }
-      if (state.step === 0) {
-        return {
-          nextState: {
-            ...state,
-            step: 1,
-            entityIds: [ins.id],
-            mode: nearestPinId,
-            prompt: `WIRECONNECT (from ${ins.blockName}.${nearestPinId}): Pick second electrical component near target pin:`,
-          },
-        };
-      }
-      const idA = state.entityIds?.[0];
-      const pinA = state.mode;
-      if (!idA || !pinA || (idA === ins.id && pinA === nearestPinId)) {
-        return { nextState: state, logs: ['WIRECONNECT: Pick a different target pin/component.'] };
-      }
-      const fromRef = { insertId: idA, pinId: pinA };
-      const toRef = { insertId: ins.id, pinId: nearestPinId };
-      const check = connectBlockPinsWithWire(doc, fromRef, toRef);
-      return {
-        nextState: null,
-        docPatch: check.wireNet ? (d) => connectBlockPinsWithWire(d, fromRef, toRef).doc : undefined,
-        pushUndo: Boolean(check.wireNet),
-        logs: [
-          check.wireNet
-            ? `WIRECONNECT: Connected smart wire ${check.wireNet.wireNumber} (${pinA} -> ${nearestPinId}).`
-            : 'WIRECONNECT: Connection failed.',
-        ],
-      };
-    }
+    case 'WALLOPENING':
+    case 'ROOMTAG':
+    case 'WIRECONNECT':
+    case 'WIREREPORT':
+      return handleSymbolDomainPoint(state, worldPt, doc, pickTol);
 
     default:
       return null;
@@ -957,6 +808,8 @@ export function tryHandleV4CommandInput(
 ): CommandActionResult | null {
   const camIn = tryHandleCamCommandInput(state, rawInput, doc);
   if (camIn) return camIn;
+  const domainIn = handleSymbolDomainInput(state, rawInput, doc);
+  if (domainIn) return domainIn;
   const up = rawInput.trim().toUpperCase();
 
   switch (state.name) {
@@ -1291,9 +1144,12 @@ export function tryComputeV4Preview(
   state: ActiveCommandState,
   cursor: Point2D,
   doc: CadDocument,
+  viewZoom?: number,
 ): CommandPreview | null {
   const camPrev = tryComputeCamPreview(state, cursor, doc);
   if (camPrev) return camPrev;
+  const domainPrev = computeSymbolDomainPreview(state, cursor, doc, viewZoom);
+  if (domainPrev) return domainPrev;
   if (state.name === 'MIDLINE' && state.step === 1 && state.points.length === 1) {
     const line = createMidpointLineEntity(state.points[0], cursor, doc);
     if (!line) return null;

@@ -37,8 +37,8 @@ import {
 } from '@core/index';
 import type { InteractiveConstraintPickSpec } from '@parametric/index';
 import { evaluateFieldText, HostHistoryState, refreshDocumentFields, UndoControlMode } from '@scripting/index';
-import { SymbolLibraryBrowser } from './V4Dialogs';
 import { ConstraintBuilderPanel, ParametersPanel } from './ParametricPanels';
+import { WireReportDialog } from './WireReportDialog';
 import { BomDialog, CompareDialog, CountDialog, PreflightDialog, TraceDialog } from './CompareDataDialogs';
 import type { CompareSession } from './CompareResultsPanel';
 import { AttributesPanel, WBlockPanel } from './BlockXrefPanels';
@@ -66,6 +66,7 @@ export type V3DialogName =
   | 'field'
   | 'attributes'
   | 'preflight'
+  | 'wireReport'
   | 'wblock';
 
 export interface V3DialogsProps {
@@ -147,7 +148,8 @@ export const V3Dialogs: React.FC<V3DialogsProps> = (props) => {
     case 'compare': return <CompareDialog {...props} />;
     case 'count': return <CountDialog {...props} />;
     case 'extract': return <BomDialog {...props} />;
-    case 'palettes': return <PalettesModal {...props} />;
+    // TOOLPALETTES opens the docked Symbol Library palette.
+    case 'palettes': return null;
     case 'tolerance': return <ToleranceModal {...props} />;
     case 'styles': return <StylesModal {...props} />;
     case 'xref': return <XrefModal {...props} />;
@@ -158,6 +160,7 @@ export const V3Dialogs: React.FC<V3DialogsProps> = (props) => {
     case 'aliases': return <AliasesModal {...props} />;
     case 'field': return <FieldModal {...props} />;
     case 'attributes': return <AttributesModal {...props} />;
+    case 'wireReport': return <WireReportDialog {...props} />;
     case 'wblock':
       return (
         <WBlockPanel
@@ -169,56 +172,6 @@ export const V3Dialogs: React.FC<V3DialogsProps> = (props) => {
         />
       );
   }
-};
-
-const PalettesModal: React.FC<V3DialogsProps> = ({
-  doc,
-  onClose,
-  onCommitDoc,
-  onLog,
-  onStartPlaceSymbol,
-  onOpenStandardParts,
-}) => {
-  return (
-    <>
-      <div className="modal-header">
-        <h3>CAD Symbol Library & Tool Palettes (TOOLPALETTES / SYMBOLS)</h3>
-        <button type="button" onClick={onClose} aria-label="Close dialog" title="Close (Esc)">✕</button>
-      </div>
-      <div className="modal-body">
-        <SymbolLibraryBrowser
-          doc={doc}
-          onOpenStandardParts={onOpenStandardParts}
-          onSaveFolder={(name) => {
-            if (doc.activeTraceId) {
-              onLog(['TRACE mode active: exit Trace before saving custom symbol palette folders.']);
-              return;
-            }
-            onCommitDoc(
-              (d) => ({
-                ...d,
-                paletteFolders: [
-                  ...(d.paletteFolders ?? []),
-                  { id: createId('pal'), name, blocks: structuredClone(d.blocks) },
-                ],
-              }),
-              true,
-            );
-            onLog([`TOOLPALETTES: Saved ${Object.keys(doc.blocks).length} drawing block(s) to custom folder "${name}".`]);
-          }}
-          onPlaceSymbol={(block, displayName, scale, rotDeg) => {
-            if (onStartPlaceSymbol) {
-              onStartPlaceSymbol(block, displayName, scale, rotDeg);
-              onClose();
-            }
-          }}
-        />
-      </div>
-      <div className="modal-footer">
-        <button type="button" className="btn-secondary" onClick={onClose}>Close</button>
-      </div>
-    </>
-  );
 };
 
 const ToleranceModal: React.FC<V3DialogsProps> = ({ doc, onClose, onCommitDoc, onLog, onSelectIds, onStartPlaceEntities }) => {
