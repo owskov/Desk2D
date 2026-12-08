@@ -1347,9 +1347,12 @@ export default {
           await escapeAll();
           await checkSigned();
           await clickWorld(x, y);
+          assert((await summary()).selectionIds.includes(id), `Select the ${kind} line before reopening the Builder`);
           await ribbon('DIMCONSTRAINT');
           await page.getByTestId(`constraint-kind-${kind}`).click();
-          assert(await value.inputValue() === '-10', 'The noun-first value must show the sign of the existing offset');
+          await waitRaf(page);
+          const prefill = await value.inputValue();
+          assert(prefill === '-10', `The ${kind} noun-first value must show the existing signed offset, got ${JSON.stringify(prefill)}`);
           await value.fill('');
           await primary.click();
           await primary.waitFor({ state: 'hidden', timeout: 4000 });
