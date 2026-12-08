@@ -31,6 +31,7 @@ import {
   transformLocalBlockPoint,
   WireNet,
   WirePinRef,
+  type AppLanguage,
 } from '@core/index';
 import { exportDocumentToSvg } from '@export/index';
 import { getContourTree, isCamPartCandidate } from '@cam/index';
@@ -279,18 +280,23 @@ export function generateWoodworkingCutList(
   };
 }
 
-export function cutListToTableEntity(report: CutListReport, doc: CadDocument, position: Point2D): TableEntity {
+export function cutListToTableEntity(report: CutListReport, doc: CadDocument, position: Point2D, language: AppLanguage = 'en'): TableEntity {
   const h = doc.settings.textHeight || 10;
-  // Inch drawings get inch columns; metric drawings mm. Decimal point as everywhere else in the app.
   const inch = doc.settings.units === 'in' || doc.settings.units === 'ft';
   const lu = inch ? 'in' : 'mm';
+  const au = inch ? 'ft²' : 'm²';
+  const danish = language === 'da';
   const dec = inch ? 3 : Math.max(0, Math.min(2, doc.settings.precision ?? 1));
+  const displayNumber = (n: number) => danish ? String(n).replace('.', ',') : String(n);
+  const displayArea = (m2: number) => displayNumber(inch ? Number((m2 * 10.7639).toFixed(2)) : m2);
   const len = (mm: number) => {
     const v = inch ? mm / 25.4 : mm;
-    return Number(v.toFixed(dec)).toString();
+    return displayNumber(Number(v.toFixed(dec)));
   };
   const cells: string[][] = [
-    ['Part', 'Material', `Thk (${lu})`, `Length (${lu})`, `Width (${lu})`, 'Grain', 'Qty', 'Holes', inch ? 'ft²' : 'm²'],
+    danish
+      ? ['Emne', 'Materiale', `Tyk. (${lu})`, `Længde (${lu})`, `Bredde (${lu})`, 'Åreretning', 'Antal', 'Huller', au]
+      : ['Part', 'Material', `Thk (${lu})`, `Length (${lu})`, `Width (${lu})`, 'Grain', 'Qty', 'Holes', au],
     ...report.rows.map((r) => [
       r.partName,
       r.material,
@@ -300,14 +306,14 @@ export function cutListToTableEntity(report: CutListReport, doc: CadDocument, po
       `${r.grainAngleDeg}°`,
       String(r.quantity),
       String(r.holeCount),
-      inch ? Number((r.areaM2 * 10.7639).toFixed(2)).toString() : String(r.areaM2),
+      displayArea(r.areaM2),
     ]),
   ];
-  const totalArea = inch ? `${Number((report.totalAreaM2 * 10.7639).toFixed(2))} ft²` : `${report.totalAreaM2} m²`;
+  const part = danish ? (report.totalParts === 1 ? 'emne' : 'emner') : (report.totalParts === 1 ? 'part' : 'parts');
   return {
     ...makeBaseProps(doc),
     type: 'table',
-    title: `Cut list — ${report.material} ${len(report.thicknessMm)} ${lu} · ${report.totalParts} ${report.totalParts === 1 ? 'part' : 'parts'} · ${totalArea}`,
+    title: `${danish ? 'Skæreliste' : 'Cut list'} — ${report.material} ${len(report.thicknessMm)} ${lu} · ${report.totalParts} ${part} · ${displayArea(report.totalAreaM2)} ${au}`,
     position: { ...position },
     rows: cells.length,
     cols: 9,
