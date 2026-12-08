@@ -22,6 +22,7 @@ import {
   ImageEntity,
   InsertEntity,
   Layer,
+  TextEntity,
   XrefEntity,
 } from './types';
 import { isEntityVisible } from './colors';
@@ -570,14 +571,64 @@ export function applyDynamicGripAction(
 export function enterBlockEditorSession(
   doc: CadDocument,
   blockName: string,
-): { editingEntities: CadEntity[]; basePoint: Point2D } | null {
+): { editingEntities: CadEntity[]; basePoint: Point2D; fields: ReadonlyMap<string, BlockAttributeDef> } | null {
   const blk = doc.blocks[blockName];
   if (!blk) return null;
 
+  const editingEntities = blk.entities.map((e) => cloneEntity(e, false));
+  const fields = new Map<string, BlockAttributeDef>();
+  for (const def of blk.attDefs ?? []) {
+    // A field is editable as text in the isolated canvas. Its tag and value
+    // stay in the definition, even when the displayed label is moved or resized.
+    const base = makeBaseProps(doc);
+    const text: TextEntity = {
+      ...base,
+      type: 'text',
+      blockEditorFieldSourceId: base.id,
+      layer: def.layer ?? '0',
+      color: def.color ?? 'BYLAYER',
+      text: def.tag,
+      position: pt(blk.basePoint.x + def.position.x, blk.basePoint.y + def.position.y),
+      height: def.height,
+      rotation: def.rotation ?? 0,
+      align: def.align ?? 'left',
+      styleName: def.styleName,
+      widthFactor: def.widthFactor,
+      obliqueDeg: def.obliqueDeg,
+    };
+    fields.set(text.id, def);
+    editingEntities.push(text);
+  }
   return {
-    editingEntities: blk.entities.map((e) => cloneEntity(e, false)),
+    editingEntities,
     basePoint: { x: blk.basePoint.x, y: blk.basePoint.y },
+    fields,
   };
+}
+
+/** A projected block field keeps its type and identity unless the user explicitly erases or cuts it. */
+export function getBlockEditorFieldWarning(
+  original: readonly CadEntity[],
+  edited: readonly CadEntity[],
+  fields: ReadonlyMap<string, BlockAttributeDef>,
+  allowRemoval: boolean,
+): string | undefined {
+  if (!fields.size || original === edited) return;
+  const remaining = new Set<string>();
+  for (const entity of edited) {
+    if (entity.type === 'text' && entity.blockEditorFieldSourceId && entity.blockEditorFieldSourceId !== entity.id) {
+      return 'Block fields have unique names. Use Add Field to create another field.';
+    }
+    const def = fields.get(entity.id);
+    if (!def) continue;
+    if (entity.type !== 'text' || entity.text !== def.tag) {
+      return 'Use Add Field to define block fields. Use the field grip or Properties to change its placement.';
+    }
+    remaining.add(entity.id);
+  }
+  if (!allowRemoval && original.some((entity) => fields.has(entity.id) && !remaining.has(entity.id))) {
+    return 'Block fields cannot be converted to other objects. To remove a field from every copy, select it and press Delete.';
+  }
 }
 
 function entityListReferencesTarget(
@@ -631,9 +682,34 @@ export function saveBlockEditorSession(
   basePoint: Point2D,
   editedLayers?: readonly Layer[],
   editedBlocks?: Readonly<Record<string, BlockDefinition>>,
+  editingFields?: ReadonlyMap<string, BlockAttributeDef>,
 ): CadDocument {
   const existing = doc.blocks[blockName];
-  const clonedEntities = editedEntities.map((e) => cloneEntity(e, false));
+  const clonedEntities: CadEntity[] = [];
+  const attDefs: BlockAttributeDef[] = [];
+  const fieldEdits = new Map<string, { before: BlockAttributeDef; after: BlockAttributeDef }>();
+  for (const entity of editedEntities) {
+    const def = editingFields?.get(entity.id);
+    if (!def) {
+      clonedEntities.push(cloneEntity(entity, false));
+    } else if (entity.type === 'text') {
+      // Avoid subtracting the base point from an unchanged projection, which can introduce rounding drift.
+      const samePosition = entity.position.x === basePoint.x + def.position.x &&
+        entity.position.y === basePoint.y + def.position.y;
+      const after = {
+        ...def,
+        position: samePosition ? def.position : pt(entity.position.x - basePoint.x, entity.position.y - basePoint.y),
+        height: entity.height,
+        rotation: entity.rotation,
+        align: entity.align,
+      };
+      attDefs.push(after);
+      if (def.position.x !== after.position.x || def.position.y !== after.position.y ||
+          def.height !== after.height || (def.rotation ?? 0) !== after.rotation) {
+        fieldEdits.set(def.tag, { before: def, after });
+      }
+    }
+  }
   const remappedDynParams = existing?.dynamicParams
     ? remapDynamicVisibilityIndices(existing.entities, clonedEntities, existing.dynamicParams)
     : undefined;
@@ -643,6 +719,7 @@ export function saveBlockEditorSession(
     name: blockName,
     basePoint: { x: basePoint.x, y: basePoint.y },
     entities: clonedEntities,
+    ...(editingFields?.size ? { attDefs } : {}),
     ...(remappedDynParams ? { dynamicParams: remappedDynParams } : {}),
   };
 
@@ -698,11 +775,73 @@ export function saveBlockEditorSession(
     }
   }
 
-  return {
+  const savedDoc = {
     ...doc,
     layers: extraLayers.length > 0 ? [...updatedExistingLayers, ...extraLayers] : updatedExistingLayers,
     blocks: mergedBlocks,
     modifiedAt: new Date().toISOString(),
+  };
+  return moveStoredAttributes(savedDoc, blockName, fieldEdits);
+}
+
+/** Imported ATTRIBs can store absolute placement. Carry their offsets from the old field to its new geometry. */
+function moveStoredAttributes(
+  doc: CadDocument,
+  blockName: string,
+  fieldEdits: ReadonlyMap<string, { before: BlockAttributeDef; after: BlockAttributeDef }>,
+): CadDocument {
+  if (fieldEdits.size === 0) return doc;
+  const origin = pt(0, 0);
+  const moveOnInsert = (entity: CadEntity): CadEntity => {
+    if (entity.type !== 'insert' || entity.blockName !== blockName || !entity.attributeOverrides) return entity;
+    const dyn = entity.dynamicValues;
+    const linear = matBlockTransform(
+      origin,
+      entity.rotation + (dyn?.extraRotation ?? 0),
+      entity.scaleX * (dyn?.flipX ? -1 : 1),
+      entity.scaleY * (dyn?.flipY ? -1 : 1),
+      origin,
+    );
+    const transformedAngle = (angle: number): number =>
+      angleBetweenPoints(origin, matApply(linear, pt(Math.cos(angle), Math.sin(angle))));
+    let updated: InsertEntity['attributeOverrides'];
+    for (const [tag, { before, after }] of fieldEdits) {
+      if (!Object.prototype.hasOwnProperty.call(entity.attributeOverrides, tag)) continue;
+      const old = entity.attributeOverrides[tag];
+      const angleBefore = before.rotation ?? 0;
+      const angleAfter = after.rotation ?? 0;
+      const dx = after.position.x - before.position.x;
+      const dy = after.position.y - before.position.y;
+      const patch: typeof old = {};
+      if (old.position && (dx !== 0 || dy !== 0)) {
+        const delta = matApply(linear, pt(dx, dy));
+        patch.position = pt(old.position.x + delta.x, old.position.y + delta.y);
+      }
+      if (old.height !== undefined && before.height > 0 && after.height !== before.height) {
+        patch.height = old.height * (after.height / before.height);
+      }
+      if (old.rotation !== undefined && angleAfter !== angleBefore) {
+        patch.rotation = normalizeAngle(old.rotation + transformedAngle(angleAfter) - transformedAngle(angleBefore));
+      }
+      if (Object.keys(patch).length > 0) {
+        (updated ??= { ...entity.attributeOverrides })[tag] = { ...old, ...patch };
+      }
+    }
+    return updated ? { ...entity, attributeOverrides: updated } : entity;
+  };
+  const blocks = { ...doc.blocks };
+  for (const [name, block] of Object.entries(doc.blocks)) {
+    const entities = block.entities.map(moveOnInsert);
+    if (entities.some((entity, index) => entity !== block.entities[index])) blocks[name] = { ...block, entities };
+  }
+  return {
+    ...doc,
+    blocks,
+    entities: doc.entities.map(moveOnInsert),
+    layouts: doc.layouts.map((layout) => layout.paperEntities
+      ? { ...layout, paperEntities: layout.paperEntities.map(moveOnInsert) }
+      : layout),
+    ...(doc.traces ? { traces: doc.traces.map((trace) => ({ ...trace, entities: trace.entities.map(moveOnInsert) })) } : {}),
   };
 }
 

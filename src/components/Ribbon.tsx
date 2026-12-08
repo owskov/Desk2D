@@ -708,27 +708,33 @@ export const Ribbon: React.FC<RibbonProps> = React.memo((props) => {
                 {feat('symbol_library') && (
                   <ToolBtn cmd="TOOLPALETTES" label="Symbol Library" icon="BLOCK" large />
                 )}
-                <ToolBtn cmd="INSERT" label="Insert Block" large />
-                <ToolBtn cmd="BLOCK" label="Create Block" large />
-                {feat('advanced_blocks_xref') && (
-                  <div className="ribbon-col">
-                    <ToolBtn cmd="ATTDEF" label="Add Field" icon="TEXT" />
-                    <ToolBtn cmd="ATTSYNC" label="Sync Fields" icon="TEXT" />
-                    <ToolBtn cmd="DYNBLOCKEDITOR" label="Add Grips" icon="BLOCK" />
-                  </div>
-                )}
-                {/* With the block tools on, Explode lives on Home only (keeps Insert inside the 1280 px ribbon). */}
-                <div className="ribbon-col">
-                  {feat('advanced_blocks_xref') ? (
-                    <>
-                      <ToolBtn cmd="BEDIT" label="Block Editor" icon="BLOCK" />
-                      <ToolBtn cmd="RENAMEANONBLOCKS" label="Name Blocks" icon="BLOCK" />
+                {feat('advanced_blocks_xref') ? (
+                  <>
+                    <div className="ribbon-col">
+                      <ToolBtn cmd="INSERT" label="Insert Block" />
+                      <ToolBtn cmd="BLOCK" label="Create Block" />
                       <ToolBtn cmd="WBLOCK" label="WBlock" icon="SAVE" />
-                    </>
-                  ) : (
-                    <ToolBtn cmd="EXPLODE" label="Explode" />
-                  )}
-                </div>
+                    </div>
+                    <div className="ribbon-col">
+                      <ToolBtn cmd="BEDIT" label="Block Editor" icon="BLOCK" />
+                      <ToolBtn cmd="DYNBLOCKEDITOR" label="Add Grips" icon="BLOCK" />
+                      <ToolBtn cmd="RENAMEANONBLOCKS" label="Name Blocks" icon="BLOCK" />
+                    </div>
+                    <div className="ribbon-col">
+                      <ToolBtn cmd="ATTDEF" label="Add Field" icon="TEXT" />
+                      <ToolBtn cmd="ATTEDIT" label="Edit Values" icon="TEXT" />
+                      <ToolBtn cmd="ATTSYNC" label="Sync Fields" icon="TEXT" />
+                    </div>
+                  </>
+                ) : (
+                  <>
+                    <ToolBtn cmd="INSERT" label="Insert Block" large />
+                    <ToolBtn cmd="BLOCK" label="Create Block" large />
+                    <div className="ribbon-col">
+                      <ToolBtn cmd="EXPLODE" label="Explode" />
+                    </div>
+                  </>
+                )}
               </div>
               <div className="ribbon-group-title">
                 {feat('symbol_library') ? `Blocks & Symbols (${Object.keys(doc.blocks).length})` : `Blocks (${Object.keys(doc.blocks).length})`}
@@ -760,15 +766,25 @@ export const Ribbon: React.FC<RibbonProps> = React.memo((props) => {
             </div>
             <div className="ribbon-group">
               <div className="ribbon-group-body">
-                {feat('advanced_blocks_xref') && (
-                  <div className="ribbon-col">
-                    <ToolBtn cmd="XREF" label="Xrefs" icon="OPEN" onClick={() => props.onOpenDialog('xref')} />
-                    <ToolBtn cmd="XATTACH" label="Attach Xref" icon="OPEN" />
-                    <ToolBtn cmd="XCLIP" label="Clip Xref" icon="TRIM" />
-                  </div>
+                {feat('advanced_blocks_xref') ? (
+                  <>
+                    <div className="ribbon-col">
+                      <ToolBtn cmd="XREF" label="Xrefs" icon="OPEN" onClick={() => props.onOpenDialog('xref')} />
+                      <ToolBtn cmd="XATTACH" label="Attach Xref" icon="OPEN" />
+                      <ToolBtn cmd="XCLIP" label="Clip Xref" icon="TRIM" />
+                    </div>
+                    <div className="ribbon-col">
+                      <ToolBtn cmd="XBIND" label="Bind Xref" icon="BLOCK" />
+                      <ToolBtn cmd="PDFIMPORT" label="PDF Import" icon="PLOT" onClick={props.onImportPdf} />
+                      <ToolBtn cmd="IMAGEATTACH" label="Image" icon="OPEN" onClick={props.onAttachImage} />
+                    </div>
+                  </>
+                ) : (
+                  <>
+                    <ToolBtn cmd="PDFIMPORT" label="PDF Import" icon="PLOT" large onClick={props.onImportPdf} />
+                    <ToolBtn cmd="IMAGEATTACH" label="Image" icon="OPEN" large onClick={props.onAttachImage} />
+                  </>
                 )}
-                <ToolBtn cmd="PDFIMPORT" label="PDF Import" icon="PLOT" large onClick={props.onImportPdf} />
-                <ToolBtn cmd="IMAGEATTACH" label="Image" icon="OPEN" large onClick={props.onAttachImage} />
                 <div className="ribbon-col">
                   <ToolBtn cmd="PDFATTACH" label="PDF Attach" icon="PLOT" />
                   <ToolBtn cmd="PDFCLIP" label="PDF Clip" icon="TRIM" />

@@ -263,15 +263,13 @@ export function createDynGripPlaceState(
 ): ActiveCommandState {
   const what =
     param.kind === 'stretch'
-      ? `stretch grip "${param.name}" (everything ${param.axis === 'y' ? 'above' : 'right of'} the grip moves)`
+      ? `"${param.name}" grip (${param.axis === 'y' ? 'above' : 'right'} side moves)`
       : `${param.kind} grip "${param.name}"`;
   return {
     name: 'DYNBLOCKEDITOR',
     step: 0,
     mode: 'PLACE',
-    prompt: blockName
-      ? `DYNBLOCKEDITOR: Click on the block to place the ${what} (Esc = cancel):`
-      : `DYNBLOCKEDITOR: Click on the block that should get a ${what} — where you click is where the grip goes (Esc = cancel):`,
+    prompt: `DYNBLOCKEDITOR: Click the block to place the ${what}:`,
     options: GRIP_OPTIONS,
     points: [],
     blockXref: { kind: 'dyngrip', blockName, ...(insertId ? { insertId } : {}), param, ...(linkTag ? { linkTag } : {}) },
@@ -287,7 +285,7 @@ const XATTACH_OPTIONS = [
 
 function xattachPrompt(xr: XrefEntity): string {
   const rot = Math.round((xr.rotation / DEG2RAD) * 1000) / 1000;
-  return `XATTACH "${xr.name}" (scale ${xr.scaleX}, rot ${rot}°): Click the insertion point, or press Enter for 0,0 [Origin 0,0/Scale/Rotate/Rotate +90°]:`;
+  return `XATTACH: Click to place "${xr.name}", or press Enter for 0,0. Scale ${xr.scaleX}, rotation ${rot}°.`;
 }
 
 /** Start ghost placement of a freshly loaded XREF (Enter = 0,0, so drawings sharing coordinates line up). */
