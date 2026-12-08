@@ -74,10 +74,11 @@ describe('WBLOCK → DWG R2000 round-trip', () => {
     expect(res.version).toBe('AC1015');
     // Geometry of the block is in model space of the new file.
     expect(res.doc.entities.some((e) => e.type === 'polyline')).toBe(true);
+    expect(res.doc.entities.filter((e) => e.type === 'text').map((e) => e.text)).toEqual(['SEAT']);
     // The block definition travels along with its attribute field and stretch grip.
     const back = res.doc.blocks.SKRIVEBORD;
     expect(back).toBeDefined();
-    expect(back.attDefs?.map((a) => a.tag)).toEqual(['SEAT']);
+    expect(back.attDefs).toEqual([expect.objectContaining({ tag: 'SEAT', defaultValue: '?' })]);
     expect(back.dynamicParams).toEqual([expect.objectContaining({ kind: 'stretch', name: 'Width', axis: 'x', position: { x: 1600, y: 400 } })]);
   });
 

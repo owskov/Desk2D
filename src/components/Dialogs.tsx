@@ -2660,7 +2660,7 @@ const BlockEditorModal: React.FC<{
   return (
     <>
       <div className="modal-header">
-        <h3>Block Editor (BEDIT)</h3>
+        <h3>{tab === 'anon' ? 'Name Blocks (RENAMEANONBLOCKS)' : 'Block Editor (BEDIT)'}</h3>
         <button type="button" onClick={onClose} aria-label="Close dialog" title="Close (Esc)">✕</button>
       </div>
       {names.length > 0 && (
