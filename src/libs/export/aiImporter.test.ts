@@ -1165,6 +1165,20 @@ describe('AIIMPORT — Adobe Illustrator (.ai) Importer', () => {
     );
     expect(col3BRes.vectorCount).toBe(1);
 
+    // 7b. Unclipped 3-pt collinear open subpath inside a mixed B path with active clip (Neon R5 P2-3):
+    //     must stay `closed: false` (never converted to a double-cut closed polyline)!
+    const unclippedMixedB = await importAiToCadDocument(
+      mkPdf(`q 0 0 300 300 re W n 1 0 0 RG 0 0 0 rg 10 10 40 40 re 80 20 m 100 20 l 120 20 l B Q`),
+      'UnclippedMixed3PtB.ai',
+    );
+    expect(unclippedMixedB.vectorCount).toBe(2);
+    const colEnt = unclippedMixedB.doc.entities.find(
+      (e): e is Extract<typeof e, { type: 'polyline' }> =>
+        e.type === 'polyline' && e.vertices.length === 3 && e.vertices.every((v) => Math.abs(v.y - e.vertices[0].y) < 1e-6),
+    );
+    expect(colEnt).toBeDefined();
+    expect(colEnt!.closed).toBe(false);
+
     // 8. Overlapping CCW C-shapes forming O-ring where 2*Area(hole) === Area(overlap) (Neon P2-1): normalized 4+4 O-ring!
     // Left C: outer [10..60, 10..70], cutout [30..60, 30..50] -> area = 50*60 - 30*20 = 2400
     // Right C: outer [40..90, 10..70], cutout [40..70, 30..50] -> area = 2400

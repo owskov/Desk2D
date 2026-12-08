@@ -2587,7 +2587,10 @@ class ContentInterpreter {
         }
       }
 
-      const ent = convertSubPathToCadEntity(path, makeBase(), closeAll || effFill, {
+      // Never let a degenerate zero-area fill (e.g. a 3-point collinear open stroke in a mixed `B` path)
+      // force `closed: true` on an unclipped open stroke!
+      const closeForFill = effFill && loopHasNonDegenerateSpan(subPathToSampledPoints(path, this.curveToleranceMm));
+      const ent = convertSubPathToCadEntity(path, makeBase(), closeAll || closeForFill, {
         curveToleranceMm: this.curveToleranceMm,
         recognizeArcsAndCircles: this.recognizeArcsAndCircles,
       });

@@ -917,30 +917,86 @@ describe('AI-to-Laser Studio Engine (aiToLaser.ts)', () => {
     // Point (50.015, 45) inside the back arm must remain cutout (NOT filled by bridge overshooting across 0.01 mm septum)!
     expect(thinCHoles.some((pl) => pip({ x: 50.015, y: 45 }, pl.vertices))).toBe(true);
 
-    // 3. 0.35 mm septum finger at s=0.45 offset from bridge centerline is NOT punctured (Neon P2-2a)
-    const fingerCDoc = createBlankDocument('FingerC', 'mm');
-    // Back arm normally at x=52, with a narrow notch protruding left to x=50.35 at y=[45.2..45.7] (s=+0.2..+0.7 on 2 mm bridge!)
-    const fingerVerts = [
-      { x: 10, y: 10 }, { x: 50, y: 10 }, { x: 50, y: 78 },
-      { x: 52, y: 78 }, { x: 52, y: 45.7 }, { x: 50.35, y: 45.7 }, { x: 50.35, y: 45.2 }, { x: 52, y: 45.2 },
-      { x: 52, y: 10 }, { x: 65, y: 10 }, { x: 65, y: 90 }, { x: 10, y: 90 },
-    ];
-    fingerCDoc.entities = [
+    // 3. 0.35 mm septum fingers placed directly at the ACTUAL bridge (yMid = 37.5, bridge spans y = [36.5..38.5]):
+    //    test BOTH Sol's exact notch y=[37.70..37.85] AND Neon's exact notch y=[38.08..38.38] (between old discrete rays!)
+    //    and assert the bridge actually lands at y ~= 37.5 so the test can never pass vacuously!
+    for (const [label, yLo, yHi, probeY] of [
+      ['FingerC_Sol', 37.7, 37.85, 37.775],
+      ['FingerC_Neon', 38.08, 38.38, 38.23],
+    ] as const) {
+      const fingerCDoc = createBlankDocument(label, 'mm');
+      const fingerVerts = [
+        { x: 10, y: 10 }, { x: 50, y: 10 }, { x: 50, y: 78 },
+        { x: 52, y: 78 }, { x: 52, y: yHi }, { x: 50.35, y: yHi }, { x: 50.35, y: yLo }, { x: 52, y: yLo },
+        { x: 52, y: 10 }, { x: 65, y: 10 }, { x: 65, y: 90 }, { x: 10, y: 90 },
+      ];
+      fingerCDoc.entities = [
+        makeRectPolyline(0, 0, 100, 100, '0'),
+        { ...makeRectPolyline(0, 0, 100, 100, '0'), vertices: fingerVerts },
+        makeRectPolyline(30, 35, 15, 20, '0'),
+      ];
+      const fingerRes = prepareAiForLaser(fingerCDoc, {
+        ...getAiLaserPreset('exact-curves'),
+        floatingIslands: 'bridge',
+        bridgeCount: 1,
+        bridgeWidthMm: 2.0,
+      });
+      // Confirm bridge genuinely sits across the notch's Y range (yMid = 37.5 -> y in [36.5..38.5])
+      expect(fingerRes.preview.bridgePoints.length).toBe(1);
+      expect(fingerRes.preview.bridgePoints[0].y).toBeCloseTo(37.5, 1);
+      // Confirm notch interior (50.45, probeY) stays cutout (even-odd solid = false) after bridging!
+      const isSolidAfter = fingerRes.cutEntities.reduce(
+        (v, e) => (e.type === 'polyline' && e.closed && pip({ x: 50.45, y: probeY }, e.vertices) ? !v : v),
+        false,
+      );
+      expect(isSolidAfter).toBe(false);
+    }
+
+    // 3b. Full-width bridges on tapered flat-base triangle & 2.3 mm circular island must NOT emit false narrow-bridge warnings
+    //     (Neon R5 P2-1), while a genuinely too-narrow 1.2 mm circle (R = 0.6 mm) still warns!
+    const flatBaseTriDoc = createBlankDocument('FlatBaseTri', 'mm');
+    flatBaseTriDoc.entities = [
       makeRectPolyline(0, 0, 100, 100, '0'),
-      { ...makeRectPolyline(0, 0, 100, 100, '0'), vertices: fingerVerts },
-      makeRectPolyline(30, 35, 15, 20, '0'),
+      makeRectPolyline(10, 10, 80, 80, '0'),
+      { ...makeRectPolyline(0, 0, 10, 10, '0'), vertices: [{ x: 85, y: 48 }, { x: 85, y: 52 }, { x: 77, y: 50 }] },
     ];
-    const fingerRes = prepareAiForLaser(fingerCDoc, {
+    const flatBaseTriRes = prepareAiForLaser(flatBaseTriDoc, {
       ...getAiLaserPreset('exact-curves'),
       floatingIslands: 'bridge',
       bridgeCount: 1,
       bridgeWidthMm: 2.0,
     });
-    const fingerHoles = fingerRes.cutEntities
-      .filter((e): e is PolylineEntity => e.type === 'polyline')
-      .filter((pl) => Math.max(...pl.vertices.map((v) => v.x)) - Math.min(...pl.vertices.map((v) => v.x)) < 95);
-    // Point (50.45, 45.45) inside the finger cutout must stay cutout (bridge did NOT punch into finger)!
-    expect(fingerHoles.some((pl) => pip({ x: 50.45, y: 45.45 }, pl.vertices))).toBe(true);
+    expect(flatBaseTriRes.ready).toBe(true);
+    expect(flatBaseTriRes.warnings.some((w) => /narrowed below requested/i.test(w))).toBe(false);
+
+    const smallOkCircleDoc = createBlankDocument('SmallCircle23mm', 'mm');
+    smallOkCircleDoc.entities = [
+      makeRectPolyline(0, 0, 100, 100, '0'),
+      makeRectPolyline(10, 10, 80, 80, '0'),
+      { id: createId(), type: 'circle', layer: '0', color: '#ef4444', linetype: 'CONTINUOUS', lineweight: 0.1, ltscale: 1, visible: true, center: { x: 82, y: 50 }, radius: 1.15 },
+    ];
+    const smallOkCircleRes = prepareAiForLaser(smallOkCircleDoc, {
+      ...getAiLaserPreset('exact-curves'),
+      floatingIslands: 'bridge',
+      bridgeCount: 1,
+      bridgeWidthMm: 2.0,
+    });
+    expect(smallOkCircleRes.ready).toBe(true);
+    expect(smallOkCircleRes.warnings.some((w) => /narrowed below requested/i.test(w))).toBe(false);
+
+    const tooSmallCircleDoc = createBlankDocument('TooSmallCircle12mm', 'mm');
+    tooSmallCircleDoc.entities = [
+      makeRectPolyline(0, 0, 100, 100, '0'),
+      makeRectPolyline(10, 10, 80, 80, '0'),
+      { id: createId(), type: 'circle', layer: '0', color: '#ef4444', linetype: 'CONTINUOUS', lineweight: 0.1, ltscale: 1, visible: true, center: { x: 82, y: 50 }, radius: 0.6 },
+    ];
+    const tooSmallCircleRes = prepareAiForLaser(tooSmallCircleDoc, {
+      ...getAiLaserPreset('exact-curves'),
+      floatingIslands: 'bridge',
+      bridgeCount: 1,
+      bridgeWidthMm: 2.0,
+    });
+    expect(tooSmallCircleRes.warnings.some((w) => /narrowed below requested/i.test(w))).toBe(true);
 
     // 4. Tiny diamond with bridgeCount=2 never cancels bridges under even-odd subtract (Sol P2-4): 0 floating islands left, ready=true!
     const twoBridgeTinyDoc = createBlankDocument('TwoBridgeTinyDiamond', 'mm');

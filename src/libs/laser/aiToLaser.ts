@@ -1779,10 +1779,115 @@ function isPointInsideLoopsEvenOdd(p: Point2D, loops: readonly (readonly Point2D
 }
 
 /**
+ * Exact continuous minimum clearance along `+u` from the full bridge-end segment `[b - hw*nHat, b + hw*nHat]`
+ * to all edges of `outerObstacleLoops` (excluding entry walls of `holePts` itself).
+ * Eliminates all blind gaps between discrete rays: even a narrow opposing septum finger anywhere across
+ * the bridge width clamps `extHole` accurately.
+ */
+function bridgeEndWallClearance(
+  b: Point2D,
+  ux: number,
+  uy: number,
+  halfWidth: number,
+  holePts: readonly Point2D[],
+  outerObstacleLoops: readonly Point2D[][],
+): number {
+  const nHatX = -uy;
+  const nHatY = ux;
+  const hw = halfWidth + 1e-4;
+  let bestS = Infinity;
+
+  const checkCandidate = (sHit: number, vHit: number, isHoleLoop: boolean) => {
+    if (sHit <= 1e-3 || sHit >= bestS) return;
+    if (isHoleLoop) {
+      const stepBack = Math.min(1e-3, sHit * 0.5);
+      const before = {
+        x: b.x + ux * (sHit - stepBack) + nHatX * vHit,
+        y: b.y + uy * (sHit - stepBack) + nHatY * vHit,
+      };
+      if (pointInPolygon(before, holePts)) return;
+    }
+    bestS = sHit;
+  };
+
+  for (const loop of outerObstacleLoops) {
+    const n = loop.length;
+    if (n < 2) continue;
+    const isHoleLoop = loop === holePts;
+    for (let i = 0; i < n; i++) {
+      const p = loop[i];
+      const q = loop[(i + 1) % n];
+      const px = p.x - b.x;
+      const py = p.y - b.y;
+      const qx = q.x - b.x;
+      const qy = q.y - b.y;
+      const s1 = px * ux + py * uy;
+      const v1 = px * nHatX + py * nHatY;
+      const s2 = qx * ux + qy * uy;
+      const v2 = qx * nHatX + qy * nHatY;
+
+      if (s1 <= 1e-3 && s2 <= 1e-3) continue;
+      if (s1 >= bestS && s2 >= bestS) continue;
+      if ((v1 < -hw && v2 < -hw) || (v1 > hw && v2 > hw)) continue;
+
+      let tMin = 0;
+      let tMax = 1;
+      const dv = v2 - v1;
+      if (Math.abs(dv) < 1e-12) {
+        if (v1 < -hw || v1 > hw) continue;
+      } else {
+        let ta = (-hw - v1) / dv;
+        let tb = (hw - v1) / dv;
+        if (ta > tb) {
+          const tmp = ta;
+          ta = tb;
+          tb = tmp;
+        }
+        tMin = Math.max(tMin, ta);
+        tMax = Math.min(tMax, tb);
+        if (tMin > tMax + 1e-12) continue;
+        if (tMin > tMax) tMin = tMax = (tMin + tMax) * 0.5;
+      }
+
+      const ds = s2 - s1;
+      let sA = s1 + ds * tMin;
+      let sB = s1 + ds * tMax;
+      if (sA <= 1e-3 && sB <= 1e-3) continue;
+      if (Math.abs(ds) > 1e-12) {
+        const tZero = (1.5e-3 - s1) / ds;
+        if (sA <= 1e-3 && sB > 1.5e-3 && tZero >= tMin && tZero <= tMax) {
+          tMin = tZero;
+          sA = s1 + ds * tMin;
+        } else if (sB <= 1e-3 && sA > 1.5e-3 && tZero >= tMin && tZero <= tMax) {
+          tMax = tZero;
+          sB = s1 + ds * tMax;
+        }
+      }
+
+      const vA = v1 + dv * tMin;
+      const vB = v1 + dv * tMax;
+      if (Math.abs(sA - sB) < 1e-5) {
+        checkCandidate((sA + sB) * 0.5, (vA + vB) * 0.5, isHoleLoop);
+      } else if (sA < sB) {
+        checkCandidate(sA, vA, isHoleLoop);
+        const tEps = tMin + (tMax - tMin) * 0.05;
+        checkCandidate(s1 + ds * tEps, v1 + dv * tEps, isHoleLoop);
+      } else {
+        checkCandidate(sB, vB, isHoleLoop);
+        const tEps = tMax - (tMax - tMin) * 0.05;
+        checkCandidate(s1 + ds * tEps, v1 + dv * tEps, isHoleLoop);
+      }
+    }
+  }
+
+  return bestS;
+}
+
+/**
  * Build a stencil retention bridge rectangle spanning island anchor `a` -> enclosing hole point `b`.
  * Uses adaptive transverse seating inside `islandPts` (so acute tips and circular islands reach full
- * `widthMm` without punching through thin islands) and clamps `extHole` against `outerObstacleLoops`
- * (including `holePts` itself for non-convex C/U-shaped holes).
+ * `widthMm` without punching through thin islands) and clamps `extHole` using exact continuous
+ * full-width clearance against `outerObstacleLoops` (including `holePts` itself for non-convex C/U-shaped holes).
  */
 function buildBridgeRect(
   a: Point2D,
@@ -1837,19 +1942,12 @@ function buildBridgeRect(
     }
   }
 
-  // Measure solid wall thickness behind hole point `b` along `+u` across 5 lateral rays (-0.95, -0.5, 0, +0.5, +0.95)
-  // so bridges never punch into thin opposing walls or septum fingers of non-convex C/U-shaped holes.
-  let wallDepth = outerObstacleLoops.length > 0 ? rayFirstHitDist(b, { x: ux, y: uy }, outerObstacleLoops) : Infinity;
-  if (outerObstacleLoops.length > 0) {
-    for (const s of [-0.95, -0.5, 0.5, 0.95]) {
-      const sideB = { x: b.x + nx * s, y: b.y + ny * s };
-      const probeOut = { x: sideB.x + ux * 1e-3, y: sideB.y + uy * 1e-3 };
-      if (!pointInPolygon(probeOut, holePts)) {
-        const sd = rayFirstHitDist(sideB, { x: ux, y: uy }, outerObstacleLoops);
-        if (sd < wallDepth) wallDepth = sd;
-      }
-    }
-  }
+  // Exact continuous full-width wall clearance across `[b - n, b + n]` along `+u` so bridges
+  // never punch into thin opposing walls or narrow septum fingers anywhere across the bridge width.
+  const wallDepth =
+    outerObstacleLoops.length > 0
+      ? bridgeEndWallClearance(b, ux, uy, widthMm * 0.5, holePts, outerObstacleLoops)
+      : Infinity;
   const desiredHoleExt = Math.max(0.25, widthMm * 0.35);
   const extHole = Number.isFinite(wallDepth)
     ? Math.min(desiredHoleExt, Math.max(1e-4, wallDepth * 0.42))
@@ -2717,10 +2815,16 @@ export function prepareAiForLaser(
                 const nPos = { x: -uy, y: ux };
                 const nNeg = { x: uy, y: -ux };
                 const rem = Math.max(0, pb.islandDepth - pb.extIsland);
+                // Probe strictly at the bridge seat junction (within <= 0.15 mm of `p0`, scaled down
+                // proportionally for ultra-thin islands) plus across the bridge span — NEVER 80% across
+                // the far back tip of a tapered triangle or small circular island!
                 const probeOffsets = [
-                  ...(rem > 1e-4 ? [-pb.extIsland - rem * 0.2, -pb.extIsland - rem * 0.5, -pb.extIsland - rem * 0.8] : []),
-                  -pb.extIsland - 0.03,
-                  -pb.extIsland - Math.min(0.15, Math.max(0.05, pb.extIsland * 0.25)),
+                  ...(rem > 1e-4
+                    ? [
+                        -pb.extIsland - Math.min(0.03, rem * 0.25),
+                        -pb.extIsland - Math.min(0.15, rem * 0.5),
+                      ]
+                    : []),
                   len * 0.05,
                   len * 0.25,
                   len * 0.5,
