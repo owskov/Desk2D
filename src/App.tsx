@@ -6435,12 +6435,16 @@ export const App: React.FC = () => {
               }
             }
             commitDocChange(
-              (d) => ({
-                ...d,
-                entities: d.entities.map((e) =>
-                  e.id === entityId ? applyEntityGripMove(e, gripId, newPos) : e,
-                ),
-              }),
+              (d) => {
+                const index = d.entities.findIndex((entity) => entity.id === entityId);
+                if (index === -1) return d;
+                const entity = d.entities[index];
+                const moved = applyEntityGripMove(entity, gripId, newPos);
+                if (moved === entity) return d;
+                const entities = d.entities.slice();
+                entities[index] = moved;
+                return { ...d, entities };
+              },
               true,
               {
                 priorityEntityIds: new Set([entityId]),
@@ -6817,6 +6821,11 @@ export const App: React.FC = () => {
           }
           const src = doc.entities.filter((e) => selectedIds.has(e.id));
           if (src.length === 0) return;
+          const fields = currentTab.beditSession?.fields;
+          if (fields && src.some((entity) => fields.has(entity.id))) {
+            appendLogs(['BLOCK: Select geometry without block fields. Use Add Field to define a field for the new block.']);
+            return;
+          }
           if (currentTab.beditSession && name === currentTab.beditSession.blockName) {
             appendLogs([`BLOCK: Cannot redefine "${name}" while editing it in BEDIT (circular reference).`]);
             return;

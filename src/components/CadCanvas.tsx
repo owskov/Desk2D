@@ -390,6 +390,18 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
     trackedPoints.current = [];
   }, [cancelToken, blockEditorFields]);
 
+  useLayoutEffect(() => {
+    if (!activeGrip) return;
+    const { entityId } = activeGrip;
+    if (selectedIds.has(entityId) && doc.entities.some((entity) => entity.id === entityId)) return;
+    // Cut, erase, and Undo can remove the owner without leaving the canvas or editor.
+    blockGripPress.current = null;
+    setActiveGrip(null);
+    setHoveredGrip(null);
+    setSnap(null);
+    trackedPoints.current = [];
+  }, [activeGrip, doc.entities, selectedIds]);
+
   // Track Ctrl key state for temporary live constraint inference suspension while drawing,
   // and handle capture-phase Delete/Escape on active constraint badges before App's global keydown runs!
   const ctrlRefreshRef = useRef<(held: boolean) => void>(() => {});

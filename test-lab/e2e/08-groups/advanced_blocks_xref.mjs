@@ -491,6 +491,16 @@ export default {
           'COPY must explain how to add a field and leave no plain text duplicate or undo step');
         await page.keyboard.press('Escape');
         await clickWorld(826, 445);
+        await clickRibbonTool(page, /^Create Block$/i);
+        const blockDialog = page.locator('.modal-card');
+        await blockDialog.getByLabel('Block Name').fill('FIELD_AS_GEOMETRY');
+        await blockDialog.getByRole('checkbox', { name: /Convert selected/i }).uncheck();
+        await blockDialog.getByRole('button', { name: /^Create Block \(/ }).click();
+        await waitNoModal();
+        await waitRaf(page);
+        assert(!(await getActiveDoc(page)).blocks.FIELD_AS_GEOMETRY && await inspector.isVisible() &&
+          (await logText()).includes('Select geometry without block fields'),
+          'BLOCK without conversion must keep the field intact and refuse to create a loose label');
         const anchor = await worldToPagePoint(page, 800, 400);
         const destination = await worldToPagePoint(page, 450, 185);
         await page.mouse.move(anchor.x, anchor.y);
@@ -509,10 +519,23 @@ export default {
         await submitCli(page, '100,100');
         await submitCli(page, '300,100');
         await submitCli(page, '');
+        const movedAnchor = await worldToPagePoint(page, moved.position.x, moved.position.y);
         await clickWorld(moved.position.x + 26, moved.position.y + 45);
+        await page.mouse.click(movedAnchor.x, movedAnchor.y);
         await page.keyboard.press('Control+x');
         await waitRaf(page);
         assert(!await geometry(field.id), 'Cut must remove the field from the editor until pasted');
+        const undoAfterCut = (await summary()).undoDepth;
+        await clickWorld(800, 0);
+        await waitRaf(page);
+        assert((await summary()).selectionIds.length === 1 && (await summary()).undoDepth === undoAfterCut,
+          'Clicking geometry after cutting a field with a pending grip must select without adding an Undo step');
+        await undo();
+        assert((await geometry(field.id))?.text === 'PLADS', 'One Undo must restore the cut field');
+        await page.keyboard.press('Escape');
+        await clickWorld(moved.position.x + 26, moved.position.y + 45);
+        await page.mouse.click(movedAnchor.x, movedAnchor.y);
+        await page.keyboard.press('Control+x');
         await page.keyboard.press('Control+v');
         await waitRaf(page);
         const pastedField = await geometry(field.id);
@@ -521,6 +544,14 @@ export default {
         await page.keyboard.press('Control+v');
         await waitRaf(page);
         assert((await summary()).undoDepth === undoBeforeRepeat, 'Pasting the same field again must not create a duplicate');
+        await clickWorld(800, 0);
+        await waitRaf(page);
+        const fieldAfterClick = await geometry(field.id);
+        assert(fieldAfterClick.position.x === pastedField.position.x && fieldAfterClick.position.y === pastedField.position.y &&
+          (await summary()).undoDepth === undoBeforeRepeat,
+          'Clicking geometry after pasting a cut field must not move the restored field or add an Undo step');
+        await page.keyboard.press('Escape');
+        await clickWorld(pastedField.position.x + 26, pastedField.position.y + 45);
         const pastedAnchor = await worldToPagePoint(page, pastedField.position.x, pastedField.position.y);
         await page.mouse.click(pastedAnchor.x, pastedAnchor.y);
         await page.locator('button', { hasText: /^Save Block \(BSAVE\)$/ }).first().click();
