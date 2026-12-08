@@ -586,7 +586,7 @@ describe('macro transform geometry limits', () => {
     const basePoint = { x: 0, y: 0 };
     doc.blocks.Part = { name: 'Part', entities: [doc.entities[0]], basePoint };
     let nested = insert('Part');
-    for (let i = 0; i <= MAX_BLOCK_RECURSION_DEPTH + 1; i++) {
+    for (let i = 0; i <= MAX_BLOCK_RECURSION_DEPTH; i++) {
       const name = `Assembly${i}`;
       doc.blocks[name] = { name, entities: [nested], basePoint };
       nested = insert(name);
