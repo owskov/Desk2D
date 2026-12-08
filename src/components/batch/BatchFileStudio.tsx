@@ -1172,6 +1172,7 @@ export function BatchFileStudio<R>(props: BatchFileStudioProps<R>): React.ReactE
     <th
       key={key}
       scope="col"
+      data-col={key}
       className={`bfs-th ${align ? `bfs-${align}` : ''}`}
       aria-sort={sortKey === key ? (sortDir === 'asc' ? 'ascending' : 'descending') : 'none'}
     >
@@ -1359,7 +1360,7 @@ export function BatchFileStudio<R>(props: BatchFileStudioProps<R>): React.ReactE
                       {headerCell('warnings', 'Warnings')}
                       {operation.columns.map((c) =>
                         c.sortable === false ? (
-                          <th key={c.id} scope="col" className={`bfs-th ${c.align ? `bfs-${c.align}` : ''}`} title={c.title}>
+                          <th key={c.id} scope="col" data-col={c.id} className={`bfs-th ${c.align ? `bfs-${c.align}` : ''}`} title={c.title}>
                             {c.header}
                           </th>
                         ) : (

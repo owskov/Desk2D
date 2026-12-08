@@ -171,12 +171,13 @@ function BatchLayers({
   const [query, setQuery] = useState('');
   if (!items.length) return null;
   return (
+    <>
     <details className="laser-batch-layers" data-testid="laser-batch-layers">
       <summary>Batch layers ({layers.length}){removedLayers.size > 0 && ` · ${removedLayers.size} set to remove`}</summary>
       <p className="bfs-dim">Select a layer to highlight matching files and its geometry in Before. Remove affects every matching file in this batch.</p>
       {(layers.length > 0 || activeLayer !== null || removedLayers.size > 0) && (
         <div className="laser-layer-tools">
-          <input type="search" aria-label="Search batch layers" placeholder="Search layers…" value={query} onChange={(event) => setQuery(event.target.value)} />
+          <input type="search" className="bfs-search" aria-label="Search batch layers" placeholder="Search layers…" value={query} onChange={(event) => setQuery(event.target.value)} />
           {activeLayer !== null && <button type="button" className="mini-btn" onClick={() => selectLayer(null)}>Clear highlight</button>}
           {removedLayers.size > 0 && <button type="button" className="mini-btn" onClick={resetRemovals}>Reset removals</button>}
         </div>
@@ -199,6 +200,10 @@ function BatchLayers({
       {items.some((item) => item.status === 'error' && !item.result) &&
         <p className="bfs-dim">Files that could not be read are missing from the layer list.</p>}
     </details>
+    <label className="laser-category-columns">
+      <input type="checkbox" /> Show category columns
+    </label>
+    </>
   );
 }
 

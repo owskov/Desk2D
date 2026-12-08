@@ -251,6 +251,28 @@ export default {
         assert(/100 files/.test(s) && /6 to check/.test(s), `summary: ${s}`);
         assert(await page.getByRole('columnheader', { name: /Note/ }).isVisible(), 'free-text column is visible');
         assert(await rows.first().getAttribute('data-file') === batch[0].name, 'actual file name in list');
+        if (width === 1280) {
+          await studio.getByTestId('laser-batch-layers').locator('summary').click();
+          const layout = await studio.evaluate((root) => {
+            const list = root.querySelector('.bfs-table-wrap');
+            const view = list.getBoundingClientRect();
+            const removed = root.querySelector('th[data-col="removed"]').getBoundingClientRect();
+            const preview = root.querySelector('.bfs-preview-pane').getBoundingClientRect();
+            const fitPart = root.querySelector('[data-testid="laser-fit-part"]').getBoundingClientRect();
+            return {
+              fullRows: [...list.querySelectorAll('tbody tr')].filter((row) => row.getBoundingClientRect().bottom <= view.bottom).length,
+              removedFits: removed.right <= view.left + list.clientWidth + 1,
+              fitPartVisible: fitPart.bottom <= preview.bottom,
+            };
+          });
+          assert(layout.fullRows >= 4 && layout.removedFits && layout.fitPartVisible, `compact layout: ${JSON.stringify(layout)}`);
+          const extraColumns = studio.getByRole('checkbox', { name: 'Show category columns' });
+          await extraColumns.check();
+          assert(await studio.getByTestId('bfs-sort-bend').isVisible(), 'compact view can reveal category columns');
+          await extraColumns.uncheck();
+          await capture('batch100-compact-layers');
+          await studio.getByTestId('laser-batch-layers').locator('summary').click();
+        }
         return 'Folder import listed all 100 DXFs with file names, Note and six warnings';
       });
 
