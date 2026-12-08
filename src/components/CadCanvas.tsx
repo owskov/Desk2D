@@ -103,7 +103,7 @@ interface CadCanvasProps {
   activeBeditBlock?: string | null;
   activeTraceName?: string | null;
   cancelToken?: number;
-  zoomSignal?: { id: number; kind: 'extents' | 'window'; p1?: Point2D; p2?: Point2D; frameOnMainPane?: boolean } | null;
+  zoomSignal?: { id: number; kind: 'extents' | 'window'; p1?: Point2D; p2?: Point2D; onFrame?: (camera: CameraState) => void } | null;
   onActiveZoomChange?: (zoom: number) => void;
   onSaveBedit?: () => void;
   onCloseBedit?: () => void;
@@ -340,7 +340,7 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
       return;
     }
     const panes = computeTiledViewportRects(doc.tiledVports, size.width, size.height, doc);
-    const pane = zoomSignal.frameOnMainPane ? panes[0] : panes[Math.min(activePaneIdx, panes.length - 1)] ?? panes[0];
+    const pane = zoomSignal.onFrame ? panes[0] : panes[Math.min(activePaneIdx, panes.length - 1)] ?? panes[0];
     if (zoomSignal.kind === 'window' && zoomSignal.p1 && zoomSignal.p2) {
       const bb = bboxFromRect(zoomSignal.p1, zoomSignal.p2);
       const sz = bboxSize(bb);
@@ -351,8 +351,12 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
         Math.min(MAX_CAMERA_ZOOM, Math.min(pane.w / sz.width, pane.h / sz.height) * 0.92),
       );
       if (pane.index === 0) {
-        if (zoomSignal.frameOnMainPane) setActivePaneIdx(0);
-        onCamChangeRef.current({ x: c.x, y: c.y, zoom });
+        const camera = { x: c.x, y: c.y, zoom };
+        if (zoomSignal.onFrame) {
+          setActivePaneIdx(0);
+          zoomSignal.onFrame(camera);
+        }
+        onCamChangeRef.current(camera);
       }
       else setPaneCameras((prev) => ({ ...prev, [pane.index]: { x: c.x, y: c.y, zoom } }));
       return;

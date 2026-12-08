@@ -443,6 +443,14 @@ export default {
           'The maximum-size index is clipped after placement');
         await capture('SHEETSET-maximum-index-on-canvas');
         const placedCamera = (await getActiveDoc(page)).camera;
+        const centerX = viewport.x + viewport.width / 2;
+        const centerY = viewport.y + viewport.height / 2;
+        await page.mouse.move(centerX, centerY);
+        await page.mouse.down({ button: 'middle' });
+        await page.mouse.move(centerX + 180, centerY, { steps: 4 });
+        await page.mouse.up({ button: 'middle' });
+        await waitRaf(page);
+        assert((await getActiveDoc(page)).camera.x !== placedCamera.x, 'The fixture did not pan after placement');
         await page.keyboard.press('Control+z');
         await waitRaf(page);
         const undone = await getActiveDoc(page);
@@ -735,6 +743,35 @@ export default {
         return 'The smallest index is visible; the PDF fits long values; DXF and R2000 DWG have scaled cell insets';
       });
 
+      await recordStep('Mixed-direction text stays inside its printed cell', 'Open a table › Plot PDF at 1:50', 'File content', async () => {
+        const fixture = await page.evaluate(() => JSON.parse(window.__DESK2D_TEST__.serializeActiveProject()));
+        fixture.document.name = 'Mixed direction index';
+        fixture.document.activeSpace = 'model';
+        fixture.document.layouts = [];
+        fixture.document.entities = [{
+          ...fixture.document.entities.find((entity) => entity.type === 'text'),
+          type: 'table', position: { x: 0, y: 0 }, rows: 1, cols: 1, colWidths: [3.6], rowHeights: [0.375],
+          cells: [['[א]'.repeat(35)]], textHeight: 0.15,
+        }];
+        await page.getByTestId('file-open-input').setInputFiles({
+          name: 'Mixed direction index.f2d', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(fixture)),
+        });
+        await page.waitForFunction(() => window.__DESK2D_TEST__.getStateSummary().activeTabName === 'Mixed direction index');
+        await submitCli(page, 'PLOT');
+        await page.getByRole('textbox', { name: /Plot Scale/ }).fill('50');
+        const [pdf] = await withDownloads(1, () => page.getByRole('button', { name: 'Download Vector PDF' }).click());
+        const content = pdf.bytes.toString('latin1');
+        const border = [...content.matchAll(/^([\d.]+) ([\d.]+) m ([\d.]+) \2 l S$/gm)]
+          .find(([, left, , right]) => Math.abs(Number(right) - Number(left) - 72 * 72 / 25.4) < 0.01);
+        assert(border, 'The downloaded PDF does not show the 72 mm-wide cell');
+        const xPositions = [...content.matchAll(/([\d.]+) 0 0 [\d.]+ ([\d.]+) [\d.]+ cm [\d.]+ w ([^\r\n]*?) S Q/g)]
+          .flatMap(([, scale, x, paths]) => [...paths.matchAll(/(-?[\d.]+) -?[\d.]+ [ml]/g)]
+            .map(([, localX]) => Number(x) + Number(localX) * Number(scale)));
+        assert(xPositions.length > 30 && Math.max(...xPositions) < Number(border[3]),
+          'Painted mixed-direction glyphs cross the right cell border');
+        return 'Transformed glyph paths stay inside the 72 mm-wide cell';
+      });
+
       await recordStep('Object selection keeps its pixel aperture at low zoom', 'Open large DXF › click near a line', 'Canvas selection', async () => {
         const dxf = '0\nSECTION\n2\nHEADER\n9\n$INSUNITS\n70\n4\n0\nENDSEC\n0\nSECTION\n2\nENTITIES\n0\nLINE\n8\n0\n10\n0\n20\n0\n11\n1500000000\n21\n0\n0\nENDSEC\n0\nEOF\n';
         await page.getByTestId('file-open-input').setInputFiles({ name: 'Large model.dxf', mimeType: 'application/dxf', buffer: Buffer.from(dxf) });
@@ -747,7 +784,13 @@ export default {
         const point = await worldToPagePoint(page, 750000000, 0);
         await page.mouse.click(point.x, point.y + 5);
         assert((await summary()).selectionIds.length === 1, 'Clicking five pixels from a visible line failed at low zoom');
-        return 'A click five pixels away selects the line despite its large model dimensions';
+        await escAll();
+        await submitCli(page, 'LINE');
+        const endpoint = await worldToPagePoint(page, 1500000000, 0);
+        await page.mouse.move(endpoint.x + 40, endpoint.y + 5);
+        await page.waitForFunction(() => window.__DESK2D_TEST__.getStateSummary().overlayState.snap?.kind === 'extension');
+        await escAll();
+        return 'A click five pixels away selects the line, and snapping to its extension keeps that pixel margin';
       });
 
       await recordStep('Danish labels in the sheet and CAD styles dialogs', 'Danish UI › Sheet commands', 'Visible localization', async () => {

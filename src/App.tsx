@@ -297,12 +297,16 @@ interface DocTabState {
 
 const MAX_UNDO_HISTORY = 80;
 const MAX_OPEN_GROUP_UNDO_HISTORY = 10000;
-const framedHistorySnapshots = new WeakSet<CadDocument>();
+interface PlacementView {
+  camera?: CameraState;
+}
 
-function historySnapshot(doc: CadDocument, restoreCamera: boolean): CadDocument {
-  if (!restoreCamera) return doc;
-  const snapshot = { ...doc };
-  framedHistorySnapshots.add(snapshot);
+const framedHistorySnapshots = new WeakMap<CadDocument, PlacementView>();
+
+function historySnapshot(doc: CadDocument, placementView?: PlacementView, camera = doc.camera): CadDocument {
+  if (!placementView) return doc;
+  const snapshot = { ...doc, camera };
+  framedHistorySnapshots.set(snapshot, placementView);
   return snapshot;
 }
 
@@ -648,7 +652,7 @@ function applyUndoOnTab(tab: DocTabState): { tab: DocTabState; outcome: 'ok' | '
         ? previous.activeSpace
         : 'model';
   const granular = tab.doc.settings.granularUndo ?? true;
-  const restoreCamera = framedHistorySnapshots.has(previous);
+  const placementView = framedHistorySnapshots.get(previous);
   const unitsChanged = curCommitMeta?.changedUnits === true || previous.settings.units !== tab.doc.settings.units;
   const nextSettings = !granular
     ? previous.settings
@@ -686,13 +690,13 @@ function applyUndoOnTab(tab: DocTabState): { tab: DocTabState; outcome: 'ok' | '
             : previous.currentLayer,
         layers: preserveViewFlags ? preserveViewLayerFlags(previous.layers, tab.doc.layers) : previous.layers,
         activeTraceId: tab.doc.activeTraceId ?? null,
-        camera: granular && !restoreCamera ? tab.doc.camera : previous.camera,
+        camera: granular && !placementView ? tab.doc.camera : previous.camera,
         settings: restoreSourceUnitDeclaration(nextSettings, previous.settings),
         activeSpace: nextActiveSpace,
         tiledVports: tab.doc.tiledVports,
       },
       undoStack: tab.undoStack.slice(0, -1),
-      redoStack: [...tab.redoStack, historySnapshot(tab.doc, restoreCamera)],
+      redoStack: [...tab.redoStack, historySnapshot(tab.doc, placementView, placementView?.camera)],
       undoGroupStarts: shiftAndPruneUndoIndices(tab.undoGroupStarts, 0, tab.undoStack.length - 1),
       undoMarks: shiftAndPruneUndoIndices(tab.undoMarks, 0, tab.undoStack.length - 1),
       selectedIds: new Set(),
@@ -863,7 +867,7 @@ export const App: React.FC = () => {
   const [clipboard, setClipboard] = useState<ClipboardPayload | null>(null);
   const [quickMeasureActive, setQuickMeasureActive] = useState(false);
   const [cancelToken, setCancelToken] = useState(0);
-  const [zoomSignal, setZoomSignal] = useState<{ id: number; kind: 'extents' | 'window'; p1?: Point2D; p2?: Point2D; frameOnMainPane?: boolean } | null>(null);
+  const [zoomSignal, setZoomSignal] = useState<{ id: number; kind: 'extents' | 'window'; p1?: Point2D; p2?: Point2D; onFrame?: (camera: CameraState) => void } | null>(null);
   const [activePaneZoom, setActivePaneZoom] = useState<number>(0.54);
   // Isolated per-window instance ID computed STRICTLY ONCE on mount (never runs on re-renders!).
   // Also detaches any prior own-window crash snapshot into a separate `rec_...` slot so a second F5,
@@ -1213,7 +1217,7 @@ export const App: React.FC = () => {
         priorityEntityIds?: ReadonlySet<string>;
         skipConstraintSolve?: boolean;
         preFinalized?: boolean;
-        restoreCameraOnUndo?: boolean;
+        placementView?: PlacementView;
       },
     ) => {
       const reqId = ++commitSeqRef.current;
@@ -1433,7 +1437,7 @@ export const App: React.FC = () => {
         }
 
         const pushedMain = pushUndo
-          ? pushUndoToStack(tab.undoStack, historySnapshot(tab.doc, opts?.restoreCameraOnUndo === true), tab.undoControl, tab.undoGroupStarts, tab.undoMarks)
+          ? pushUndoToStack(tab.undoStack, historySnapshot(tab.doc, opts?.placementView), tab.undoControl, tab.undoGroupStarts, tab.undoMarks)
           : null;
         recordOutcome(true, Array.from(warningSet), false, nextDoc);
         const nextTab: DocTabState = {
@@ -1605,7 +1609,7 @@ export const App: React.FC = () => {
             ? next.activeSpace
             : 'model';
       const granularRedo = tab.doc.settings.granularUndo ?? true;
-      const restoreCamera = framedHistorySnapshots.has(next);
+      const placementView = framedHistorySnapshots.get(next);
       const unitsChangedRedo = nextCommitMeta?.changedUnits === true || next.settings.units !== tab.doc.settings.units;
       const nextSettings = !granularRedo
         ? next.settings
@@ -1640,12 +1644,12 @@ export const App: React.FC = () => {
               : next.currentLayer,
           layers: preserveViewFlags ? preserveViewLayerFlags(next.layers, tab.doc.layers) : next.layers,
           activeTraceId: tab.doc.activeTraceId ?? null,
-          camera: granularRedo && !restoreCamera ? tab.doc.camera : next.camera,
+          camera: granularRedo && !placementView ? tab.doc.camera : next.camera,
           settings: restoreSourceUnitDeclaration(nextSettings, next.settings),
           activeSpace: nextActiveSpace,
           tiledVports: tab.doc.tiledVports,
         },
-        ...pushUndoToStack(tab.undoStack, historySnapshot(tab.doc, restoreCamera), tab.undoControl, tab.undoGroupStarts, tab.undoMarks),
+        ...pushUndoToStack(tab.undoStack, historySnapshot(tab.doc, placementView), tab.undoControl, tab.undoGroupStarts, tab.undoMarks),
         redoStack: tab.redoStack.slice(0, -1),
         selectedIds: new Set(),
         dirty: true,
@@ -1777,8 +1781,8 @@ export const App: React.FC = () => {
     setZoomSignal((prev) => ({ id: (prev?.id ?? 0) + 1, kind: 'extents' }));
   }, []);
 
-  const handleZoomWindow = useCallback((p1: Point2D, p2: Point2D, frameOnMainPane = false) => {
-    setZoomSignal((prev) => ({ id: (prev?.id ?? 0) + 1, kind: 'window', p1, p2, frameOnMainPane }));
+  const handleZoomWindow = useCallback((p1: Point2D, p2: Point2D, onFrame?: (camera: CameraState) => void) => {
+    setZoomSignal((prev) => ({ id: (prev?.id ?? 0) + 1, kind: 'window', p1, p2, onFrame }));
   }, []);
 
   const handleZoomFactor = useCallback(
@@ -3700,11 +3704,12 @@ export const App: React.FC = () => {
 
       const windowZoom = typeof res.zoomAction === 'object' && 'window' in res.zoomAction ? res.zoomAction : undefined;
       if (!blockedByTrace && res.docPatch) {
+        const placementView: PlacementView | undefined = windowZoom?.restoreViewOnUndo ? {} : undefined;
         const pendingLogs = res.logs;
         const pendingSelection = res.selection;
         const restoredPrevCmd = clearCommandPointModifier(activeCommandRef.current);
         commitDocChange(res.docPatch, !!res.pushUndo, {
-          restoreCameraOnUndo: windowZoom?.restoreViewOnUndo,
+          placementView,
           onOutcome: (applied, rejected, finalDoc) => {
             if (rejected) {
               clearCliHint();
@@ -3724,7 +3729,9 @@ export const App: React.FC = () => {
             }
             if (pendingSelection) setSelectedIds(pendingSelection);
             if (pendingLogs) appendLogs(pendingLogs);
-            if (applied && windowZoom?.restoreViewOnUndo) handleZoomWindow(...windowZoom.window, true);
+            if (applied && placementView && windowZoom) {
+              handleZoomWindow(...windowZoom.window, (camera) => { placementView.camera = camera; });
+            }
             if (applied && !rejected) onAccepted?.();
           },
         });

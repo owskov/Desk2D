@@ -743,6 +743,24 @@ describe('RAPPORT 2.8 / §7.2 / §7.3 — Index Table is placed on the canvas', 
     expect(headerPositions('m')).toEqual(millimetres);
   });
 
+  it('fits the painted strokes of a mixed-direction value inside its printed cell', () => {
+    const doc = createBlankDocument('Plans', 'm');
+    const set = createSheetSetProject('Plans', [{ fileName: 'Plans.dxf', doc }]);
+    const index = generateSheetSetTocTable(doc, set, { x: 0, y: 0 }, { scale: 50, textHeightMm: 3 });
+    doc.entities.push({ ...index, title: undefined, rows: 1, cols: 1, colWidths: [3.6],
+      rowHeights: [index.rowHeights[0]], cells: [['[א]'.repeat(35)]] });
+    doc.layouts = [{ ...doc.layouts[0], scale: 50, viewports: [] }];
+    const pdf = new TextDecoder().decode(exportMultiLayoutPdf(doc));
+    const border = [...pdf.matchAll(/^([\d.]+) ([\d.]+) m ([\d.]+) \2 l S$/gm)]
+      .find(([, left, , right]) => Math.abs(Number(right) - Number(left) - 72 * 72 / 25.4) < 0.01);
+    expect(border).toBeDefined();
+    const paintedX = [...pdf.matchAll(/([\d.]+) 0 0 [\d.]+ ([\d.]+) [\d.]+ cm [\d.]+ w ([^\r\n]*?) S Q/g)]
+      .flatMap(([, scale, x, paths]) => [...paths.matchAll(/(-?[\d.]+) -?[\d.]+ [ml]/g)]
+        .map(([, localX]) => Number(x) + Number(localX) * Number(scale)));
+    expect(paintedX.length).toBeGreaterThan(30);
+    expect(Math.max(...paintedX)).toBeLessThan(Number(border?.[3]));
+  });
+
   it('keeps index labels in the same columns across drawing units in DXF, SVG and Explode', () => {
     const exportPositions = (units: 'm' | 'mm') => {
       const doc = createBlankDocument('Plans', units);
