@@ -219,7 +219,6 @@ export default {
         await submitCli(page, 'PARAMETERS');
         const parameters = page.locator('.modal-docked[role="dialog"]');
         await parameters.waitFor();
-        await waitRaf(page);
         assert(await confirmImport.isVisible(), 'Opening docked Parameters closed the Copy confirmation');
         await page.keyboard.down('Shift');
         await page.mouse.click(canvasPoint.x, canvasPoint.y, { button: 'right' });
@@ -290,11 +289,21 @@ export default {
           await clickFilter('Geometry');
           await clickFilter('All');
           assert(await symbolPalette.isVisible(), 'A Compare click closed Symbol Library after resizing');
+          await page.setViewportSize({ width: 1024, height: 600 });
+          await zoomToVisibleChanges();
+          await symbolPalette.getByRole('button', { name: 'Close Symbol Library' }).click();
+          await symbolPalette.waitFor({ state: 'hidden' });
+          await page.setViewportSize({ width: 720, height: 540 });
+          await zoomToVisibleChanges();
+          await page.setViewportSize({ width: 640, height: 480 });
+          await zoomExtents();
+          await panel.getByRole('button', { name: 'Compare again…', exact: true }).click();
+          await page.getByTestId('compare-run-btn').click();
+          await noModal();
+          await waitForVisibleChanges();
         } finally {
           await page.setViewportSize(originalViewport);
         }
-        await symbolPalette.getByRole('button', { name: 'Close Symbol Library' }).click();
-        await symbolPalette.waitFor({ state: 'hidden' });
         await zoomToVisibleChanges();
 
         for (const command of ['PARAMETERS', 'UNITS']) {

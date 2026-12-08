@@ -70,30 +70,6 @@ export function compareChangeWindow(res: DwgCompareResult, current: CadDocument,
   return [{ x: minX - pad, y: minY - pad }, { x: maxX + pad, y: maxY + pad }];
 }
 
-/**
- * Turns a world window into one with the pane's aspect ratio whose content sits in the part of the pane that is
- * NOT covered by a card docked on the right (`reservedRightPx`), so zooming never hides changes behind the card.
- * The canvas fits windows at 92 % of the pane; this is accounted for.
- */
-export function fitWindowBesidePanel(
-  win: [Point2D, Point2D],
-  paneW: number,
-  paneH: number,
-  reservedRightPx: number,
-): [Point2D, Point2D] {
-  const minX = Math.min(win[0].x, win[1].x), maxX = Math.max(win[0].x, win[1].x);
-  const minY = Math.min(win[0].y, win[1].y), maxY = Math.max(win[0].y, win[1].y);
-  const freeW = paneW - reservedRightPx;
-  if (!(paneW > 0 && paneH > 0) || freeW < paneW * 0.35) return win;
-  const cw = maxX - minX, ch = maxY - minY;
-  const visW = Math.max((cw * paneW) / freeW, (ch * paneW) / paneH);
-  const visH = (visW * paneH) / paneW;
-  const left = minX - ((visW * freeW) / paneW - cw) / 2;
-  const cx = left + visW / 2, cy = (minY + maxY) / 2;
-  const hw = (visW * 0.92) / 2, hh = (visH * 0.92) / 2;
-  return [{ x: cx - hw, y: cy - hh }, { x: cx + hw, y: cy + hh }];
-}
-
 type ScreenRect = Pick<DOMRectReadOnly, 'left' | 'top' | 'right' | 'bottom'>;
 
 /** Fit the world window into the largest usable view of its aspect ratio between the visible panels. */
@@ -335,13 +311,9 @@ export const CompareResultsPanel: React.FC<CompareResultsPanelProps> = ({
       const sideDocks = Array.from(viewport.parentElement?.querySelectorAll(':scope > .cad-dock-panel') ?? [])
         .map((dock) => dock.getBoundingClientRect())
         .filter((dock) => dock.left < pane.right && dock.right > pane.left && dock.top < pane.bottom && dock.bottom > pane.top);
-      if (parametricDock || sideDocks.length > 0) {
-        const obstacles = [card, ...sideDocks];
-        if (parametricDock) obstacles.push(parametricDock.getBoundingClientRect());
-        fitted = fitWindowAroundPanels(win, pane, obstacles);
-      } else if (card.top < pane.top + pane.height / 2 && card.left > pane.left + pane.width / 2) {
-        fitted = fitWindowBesidePanel(win, pane.width, pane.height, pane.right - card.left + 12);
-      }
+      const obstacles = [card, ...sideDocks];
+      if (parametricDock) obstacles.push(parametricDock.getBoundingClientRect());
+      fitted = fitWindowAroundPanels(win, pane, obstacles);
     }
     onZoomWindow(fitted[0], fitted[1]);
   };
