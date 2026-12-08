@@ -56,6 +56,7 @@ export interface ParametricDofAnalysis {
   overConstrainedIds: string[];
   conflictingConstraintIds: string[];
   redundantConstraintIds: string[];
+  remainingForSelection: (entityIds: readonly string[]) => number | null;
   summary: string;
 }
 
@@ -611,18 +612,19 @@ function tryInsertBasisRow(
   return true;
 }
 
-/** Projects the component's free motions onto each entity's coordinates. */
-function recordEntityMobility(
+type MotionProjection = {
+  offsets: VarLayout['entityOffsets'];
+  rows: Float64Array[];
+};
+
+/** Express each coordinate's motion in terms of the component's independent free coordinates. */
+function projectMotions(
   layout: VarLayout,
   basis: ReadonlyArray<{ pivotCol: number; row: Float64Array }>,
-  remaining: Map<string, number>,
-): void {
+): MotionProjection {
   const nVars = layout.values.length;
   const nFree = nVars - basis.length;
-  if (nFree === 0) {
-    for (const id of layout.entityOffsets.keys()) remaining.set(id, 0);
-    return;
-  }
+  if (nFree === 0) return { offsets: layout.entityOffsets, rows: [] };
   const pivots = new Set(basis.map((b) => b.pivotCol));
   const motions = Array.from({ length: nVars }, () => new Float64Array(nFree));
   let free = 0;
@@ -636,11 +638,17 @@ function recordEntityMobility(
       for (let j = 0; j < nFree; j++) motions[pivotCol][j] -= row[col] * motions[col][j];
     }
   }
-  for (const [id, { start, count }] of layout.entityOffsets) {
-    const projected: Array<{ pivotCol: number; row: Float64Array }> = [];
-    for (let col = start; col < start + count; col++) tryInsertBasisRow(projected, motions[col]);
-    remaining.set(id, projected.length);
+  return { offsets: layout.entityOffsets, rows: motions };
+}
+
+function motionRank({ offsets, rows }: MotionProjection, entityIds: Iterable<string>): number {
+  if (rows.length === 0) return 0;
+  const projected: Array<{ pivotCol: number; row: Float64Array }> = [];
+  for (const id of entityIds) {
+    const { start, count } = offsets.get(id)!;
+    for (let col = start; col < start + count; col++) tryInsertBasisRow(projected, rows[col]);
   }
+  return projected.length;
 }
 
 /**
@@ -668,8 +676,10 @@ function analyzeJacobianRedundancy(
   dependentIds: string[];
   dependentConflictIds: string[];
   remainingByEntity: Map<string, number>;
+  projectionByEntity: Map<string, MotionProjection>;
 } {
   const remainingByEntity = new Map<string, number>();
+  const projectionByEntity = new Map<string, MotionProjection>();
   const freeIds: string[] = [];
   for (const id of participatingIds) {
     if (fixedEntityIds.has(id)) continue;
@@ -685,6 +695,7 @@ function analyzeJacobianRedundancy(
       dependentIds: [],
       dependentConflictIds: [],
       remainingByEntity,
+      projectionByEntity,
     };
   }
 
@@ -774,6 +785,7 @@ function analyzeJacobianRedundancy(
     const basisPert: Array<{ pivotCol: number; row: Float64Array }> = [];
     let basisAllSatisfied = true;
     let canProject = !flagFailedSolveConflicts && layout.entityOffsets.size === eids.length;
+    const usableConstraints: ParametricConstraint[] = [];
 
     for (const c of cList) {
       const target = evalTarget(c);
@@ -801,7 +813,12 @@ function analyzeJacobianRedundancy(
       const isSatisfied = curEval.baseEqs.every((v) => Math.abs(v) <= eqTol);
       // An inferred symmetry axis can move when the next solve infers a new axis.
       // Its frozen linearisation is suitable for detecting dependent rules, but not for reporting motion.
-      if (!isSatisfied || !pertEval || (c.kind === 'symmetric' && !c.entityIds[2])) canProject = false;
+      if (isSatisfied && pertEval && (c.kind !== 'symmetric' || c.entityIds[2]) &&
+          c.entityIds.every((id) => layout.entityOffsets.has(id) || fixedEntityIds.has(id))) {
+        usableConstraints.push(c);
+      } else {
+        canProject = false;
+      }
 
       // Pre-solve: require dependency at BOTH current and perturbed shapes so singular configs never false-rollback.
       // Post-failed-solve: solver already failed to converge, so use the generic perturbed basis alone so
@@ -821,7 +838,31 @@ function analyzeJacobianRedundancy(
       }
     }
     totalRank += basisCur.length;
-    if (canProject && basisCur.length === basisPert.length) recordEntityMobility(layout, basisCur, remainingByEntity);
+    if (canProject && basisCur.length === basisPert.length) {
+      const projection = projectMotions(layout, basisCur);
+      for (const id of layout.entityOffsets.keys()) {
+        remainingByEntity.set(id, motionRank(projection, [id]));
+        projectionByEntity.set(id, projection);
+      }
+    } else if (!flagFailedSolveConflicts && usableConstraints.length > 0) {
+      // Supported, satisfied equations can still prove some members immobile.
+      // Dropping rules admits extra motions, so only zero ranks from this subset are conclusive.
+      const usableCur: typeof basisCur = [];
+      const usablePert: typeof basisPert = [];
+      for (const c of usableConstraints) {
+        const target = evalTarget(c);
+        const current = computeConstraintRowsAt(c, target, layout, layout.values, entityMap, compScale);
+        const perturbed = computeConstraintRowsAt(c, target, layout, perturbedBase, entityMap, compScale);
+        for (const row of current?.rows ?? []) tryInsertBasisRow(usableCur, row);
+        for (const row of perturbed?.rows ?? []) tryInsertBasisRow(usablePert, row);
+      }
+      if (usableCur.length > 0 && usableCur.length === usablePert.length) {
+        const projection = projectMotions(layout, usableCur);
+        for (const id of layout.entityOffsets.keys()) {
+          if (motionRank(projection, [id]) === 0) remainingByEntity.set(id, 0);
+        }
+      }
+    }
   }
 
   const analysisMode: DofAnalysisMode =
@@ -838,6 +879,7 @@ function analyzeJacobianRedundancy(
     dependentIds,
     dependentConflictIds,
     remainingByEntity,
+    projectionByEntity,
   };
 }
 
@@ -1249,6 +1291,27 @@ export function analyzeParametricDof(
       ? 'No parametric constraints active.'
       : `${fullyConstrainedIds.length} fully constrained, ${underConstrainedIds.length} under-constrained, ${overConstrainedIds.length} over-constrained${uniqueConflicts.length ? ` (${uniqueConflicts.length} conflicts)` : ''}${redundantConstraintIds.length ? ` (${redundantConstraintIds.length} redundant)` : ''}${fallbackNote}.`;
 
+  const remainingForSelection = (entityIds: readonly string[]): number | null => {
+    const groups = new Map<MotionProjection, string[]>();
+    let remaining = 0;
+    for (const id of new Set(entityIds)) {
+      const entity = entityMap.get(id);
+      if (!entity || fixedEntityIds.has(id) || jacobian.remainingByEntity.get(id) === 0) continue;
+      const projection = jacobian.projectionByEntity.get(id);
+      if (projection) {
+        const ids = groups.get(projection);
+        if (ids) ids.push(id);
+        else groups.set(projection, [id]);
+      } else if (perEntityConstraints.has(id)) {
+        return null;
+      } else {
+        remaining += entityBaseDof(entity);
+      }
+    }
+    for (const [projection, ids] of groups) remaining += motionRank(projection, ids);
+    return remaining;
+  };
+
   return {
     entities,
     totalDof,
@@ -1261,6 +1324,7 @@ export function analyzeParametricDof(
     overConstrainedIds,
     conflictingConstraintIds: uniqueConflicts,
     redundantConstraintIds,
+    remainingForSelection,
     summary,
   };
 }
@@ -2714,7 +2778,7 @@ export function solveGripPreviewComponent(
   const hasFixOnTarget =
     isEntityLocked(target, doc) ||
     conList.some((c) => c.kind === 'fix' && !isPointFix(c) && c.entityIds.includes(target.id)) ||
-    movesPinnedPoint(conList, moved);
+    movesPinnedPoint(conList, moved, undefined, { entity: target, constraints: conList });
   if (hasFixOnTarget) return [target];
   if (conList.length === 0 || !conList.some((c) => c.entityIds.includes(target.id))) {
     return [moved];

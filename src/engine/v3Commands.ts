@@ -99,8 +99,8 @@ import {
   closestPolylineEdgeIndices,
   deleteConstraintsForEntities,
   isEntityCompatibleForConstraint,
-  measureConstraintDefaultValue,
-  measureJoinedLineAngle,
+  measureDimensionInputValue,
+  joinedAngleReference,
   remapConstraintsAfterReverse,
   solveConstraints,
   solveConstraintsSafe,
@@ -1628,8 +1628,7 @@ export function tryStartV3Command(
       (dcSpec.allowTwo ? orderedSel.length >= 1 && orderedSel.length <= 2 : orderedSel.length === 1) &&
       orderedSel.every((e, idx) => isEntityCompatibleForConstraint(dcSpec.kind, e, idx, orderedSel.slice(0, idx)));
     if (validPreSel) {
-      const corner = dcSpec.kind === 'angle' ? measureJoinedLineAngle(orderedSel) : undefined;
-      const measured = corner?.value ?? measureConstraintDefaultValue(dcSpec.kind, orderedSel);
+      const measured = measureDimensionInputValue(dcSpec.kind, orderedSel);
       if (measured !== null && Number.isFinite(measured)) {
         return {
           nextState: {
@@ -2825,7 +2824,7 @@ export function tryHandleV3CommandPoint(
         if (prevIds.length === 0) {
           const clicks1 = [pt];
           const ptIdx1 = deriveDimPointIndices(dcSpec.kind, [hit], clicks1);
-          const measured1 = measureConstraintDefaultValue(dcSpec.kind, [hit], ptIdx1);
+          const measured1 = measureDimensionInputValue(dcSpec.kind, [hit], ptIdx1);
           if (!dcSpec.allowTwo) {
             const val = measured1 ?? 10;
             return {
@@ -2874,8 +2873,7 @@ export function tryHandleV3CommandPoint(
           if (!e1) return { nextState: null };
           const clicks2 = [...(state.clickPoints ?? []), pt];
           const ptIdx2 = deriveDimPointIndices(dcSpec.kind, [e1, hit], clicks2);
-          const corner = dcSpec.kind === 'angle' ? measureJoinedLineAngle([e1, hit]) : undefined;
-          const measured2 = corner?.value ?? measureConstraintDefaultValue(dcSpec.kind, [e1, hit], ptIdx2) ?? 10;
+          const measured2 = measureDimensionInputValue(dcSpec.kind, [e1, hit], ptIdx2) ?? 10;
           return {
             nextState: {
               ...state,
@@ -3516,7 +3514,7 @@ export function tryHandleV3CommandInput(
           .map((id) => doc.entities.find((e) => e.id === id))
           .filter((e): e is CadEntity => Boolean(e));
         const pointIndices = deriveDimPointIndices(dcSpec.kind, pickedEnts, state.clickPoints);
-        const corner = dcSpec.kind === 'angle' && evaluated >= 0 && evaluated <= 180 ? measureJoinedLineAngle(pickedEnts) : undefined;
+        const angleReference = joinedAngleReference(dcSpec.kind, pickedEnts, evaluated);
         const c: ParametricConstraint = {
           id: createId('con'),
           category: 'dimensional',
@@ -3525,7 +3523,7 @@ export function tryHandleV3CommandInput(
           expression: expr,
           ...(isPlainNum ? { targetValue: num } : {}),
           ...(pointIndices ? { pointIndices } : {}),
-          ...(corner ? { angleReference: corner.reference } : {}),
+          ...(angleReference ? { angleReference } : {}),
         };
         const res = applyDirectConstraintPatch(doc, [c]);
         if (res.rolledBack) {
@@ -3538,6 +3536,7 @@ export function tryHandleV3CommandInput(
         return {
           nextState: null,
           docPatch: (d) => applyDirectConstraintPatch(d, [c]).doc,
+          preSolved: true,
           pushUndo: true,
           logs: [paramMsg('dcApplied', { cmd: state.name, label: constraintKindName(dcSpec.kind), v: expr })],
         };

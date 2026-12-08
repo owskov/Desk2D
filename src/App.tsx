@@ -168,6 +168,7 @@ import {
 import { exportShareableRedlineHtml, healSmartWallOpenings, importRedlinesToTrace, rerouteConnectedWires } from '@niche/index';
 import {
   type ConstraintKind,
+  CONSTRAINT_SOLVE_TOLERANCE,
   computeSolveScope,
   evalParamExpr,
   hasCollapsedConstrainedEntity,
@@ -177,6 +178,7 @@ import {
   resolveCoincidentPointIndices,
   isPointFix,
   isWholeEntityFix,
+  joinedAngleReference,
   movesPinnedPoint,
   resolveGeometryEditRollback,
   resolveParameters,
@@ -1315,12 +1317,13 @@ export const App: React.FC = () => {
               const prevById = new Map(tab.doc.entities.map((e) => [e.id, e]));
               let blockedFix = false;
               let blockedPinRemap = false;
+              const pinTolerance = opts?.skipConstraintSolve ? CONSTRAINT_SOLVE_TOLERANCE : undefined;
               const pinnedEntities = nextDoc.entities.map((e) => {
                 if (!prevFixIds.has(e.id) || !nextFixIds.has(e.id)) return e;
                 const prevE = prevById.get(e.id);
                 if (!prevE || prevE === e) return e;
                 if (!wholeFixIds.has(e.id)) {
-                  if (!movesPinnedPoint(pointFixList, e, undefined, { entity: prevE, constraints: tab.doc.constraints ?? [] })) return e;
+                  if (!movesPinnedPoint(pointFixList, e, pinTolerance, { entity: prevE, constraints: tab.doc.constraints ?? [] })) return e;
                   blockedFix = true;
                   blockedPinRemap ||= nextDoc.constraints !== tab.doc.constraints;
                   return prevE;
@@ -4621,6 +4624,7 @@ export const App: React.FC = () => {
       if (doc.activeTraceId) return fail(paramMsg('pickTrace', undefined, uiLang));
       const num = expression !== undefined ? Number(expression) : undefined;
       const isPlainNum = num !== undefined && Number.isFinite(num);
+      let angleReference: ParametricConstraint['angleReference'];
       if (category === 'dimensional' && expression !== undefined) {
         const paramVals = resolveParameters(doc.parameters ?? []).values;
         const evalVal = evalParamExpr(expression.trim(), paramVals);
@@ -4631,6 +4635,10 @@ export const App: React.FC = () => {
           const exprText = expression.trim();
           const what = Number.isFinite(Number(exprText)) ? constraintKindName(kind, uiLang) : `${constraintKindName(kind, uiLang)} (${exprText})`;
           return fail(paramMsg('mustBePositive', { what, v: Number(evalVal.toFixed(6)) }, uiLang));
+        }
+        if (kind === 'angle') {
+          const picked = entityIds.flatMap((id) => doc.entities.find((e) => e.id === id) ?? []);
+          angleReference = joinedAngleReference(kind, picked, evalVal);
         }
       }
       const isDupIn = (list: readonly ParametricConstraint[] | undefined) =>
@@ -4666,6 +4674,7 @@ export const App: React.FC = () => {
         category,
         kind,
         entityIds,
+        ...(angleReference ? { angleReference } : {}),
         ...(category === 'dimensional' && expression
           ? { expression: expression.trim(), ...(isPlainNum ? { targetValue: num } : {}) }
           : {}),
@@ -6474,11 +6483,15 @@ export const App: React.FC = () => {
               return;
             }
             const gripTarget = doc.entities.find((e) => e.id === entityId);
-            const hasWholeFix =
-              (doc.constraints ?? []).some((c) => isWholeEntityFix(c) && c.entityIds.includes(entityId)) ||
+            const constraints = doc.constraints ?? [];
+            const hasFix =
+              constraints.some((c) => isWholeEntityFix(c) && c.entityIds.includes(entityId)) ||
               (gripTarget !== undefined &&
-                movesPinnedPoint(doc.constraints ?? [], applyEntityGripMove(gripTarget, gripId, newPos)));
-            if (hasWholeFix) {
+                movesPinnedPoint(constraints, applyEntityGripMove(gripTarget, gripId, newPos), undefined, {
+                  entity: gripTarget,
+                  constraints,
+                }));
+            if (hasFix) {
               appendLogs([paramMsg('fixKept', undefined, uiLang)]);
               return;
             }

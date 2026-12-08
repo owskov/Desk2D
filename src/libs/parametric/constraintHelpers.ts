@@ -13,7 +13,7 @@ import { dimensionValueMustBePositive, evalParamExpr, exactValueText, exprUsesVa
 import { solveConstraintsSafe, type SafeSolveResult } from './dofAnalyzer';
 import { anchorsForConstraints } from './minimalSolver';
 import { extractConstraintComponent } from './solver';
-import { measureConstraintDefaultValue, measureJoinedLineAngle } from './inference';
+import { measureDimensionInputValue, joinedAngleReference } from './inference';
 import { constraintKindName, describeConstraint, describeEntity, entityTypeName, paramLang, paramMsg } from './parametricText';
 import { localizeParamErrors } from './variableDelete';
 import type { AppLanguage } from '../core/i18n';
@@ -429,7 +429,6 @@ export function tryApplyConstraintSafely(
   let resolvedValues: Record<string, number> = resolveParameters(doc.parameters ?? []).values;
   let constraintExpr: string | undefined;
   let constraintTargetValue: number | undefined;
-  const joinedAngle = spec.kind === 'angle' ? measureJoinedLineAngle(targetEntities) : undefined;
 
   if (spec.category === 'dimensional') {
     // No value typed: lock what the objects measure today (never an arbitrary default that would resize them).
@@ -437,7 +436,7 @@ export function tryApplyConstraintSafely(
     const reusesVariable = Boolean(paramClean) && !spec.overwriteExistingParam && (doc.parameters ?? []).some((p) => p.name === paramClean);
     let rawVal = exprClean;
     if (!rawVal && !reusesVariable) {
-      const m = joinedAngle?.value ?? measureConstraintDefaultValue(spec.kind as DimensionalConstraintKind, targetEntities);
+      const m = measureDimensionInputValue(spec.kind as DimensionalConstraintKind, targetEntities);
       if (m === null || !Number.isFinite(m)) return { ok: false, doc, warning: paramMsg('needValue', undefined, spec.lang) };
       rawVal = exactValueText(m); // a tiny Ø4e-7 never rounds to 0
     }
@@ -500,6 +499,7 @@ export function tryApplyConstraintSafely(
     }
   }
 
+  const angleReference = joinedAngleReference(spec.kind, targetEntities, constraintTargetValue);
   const constraint: ParametricConstraint = {
     id: createId('con'),
     category: spec.category,
@@ -510,9 +510,7 @@ export function tryApplyConstraintSafely(
           expression: constraintExpr,
           targetValue: constraintTargetValue,
           parameterName: paramClean || undefined,
-          ...(joinedAngle && constraintTargetValue !== undefined && constraintTargetValue >= 0 && constraintTargetValue <= 180
-            ? { angleReference: joinedAngle.reference }
-            : {}),
+          ...(angleReference ? { angleReference } : {}),
         }
       : {}),
   };

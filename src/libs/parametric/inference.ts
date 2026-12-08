@@ -2853,6 +2853,26 @@ export function measureJoinedLineAngle(entities: readonly CadEntity[]): {
   return { value: Math.abs(included), reference: { direction: included < 0 ? -1 : 1, offset } };
 }
 
+/** Value shown before a user enters or locks a dimension. Existing stored angles stay directed. */
+export function measureDimensionInputValue(
+  kind: DimensionalConstraintKind,
+  entities: readonly CadEntity[],
+  pointIndices?: readonly number[],
+): number | null {
+  return (kind === 'angle' ? measureJoinedLineAngle(entities)?.value : undefined) ??
+    measureConstraintDefaultValue(kind, entities, pointIndices);
+}
+
+export function joinedAngleReference(
+  kind: ParametricConstraint['kind'],
+  entities: readonly CadEntity[],
+  value: number | undefined,
+): ParametricConstraint['angleReference'] {
+  return kind === 'angle' && value !== undefined && value >= 0 && value <= 180
+    ? measureJoinedLineAngle(entities)?.reference
+    : undefined;
+}
+
 /** Return the applicable 1-click constraints for the currently selected entities (used by Quick-Constrain HUD). */
 export function computeApplicableConstraints(entities: readonly CadEntity[]): QuickConstraintOption[] {
   const valid = entities.filter(isConstrainableEntity);

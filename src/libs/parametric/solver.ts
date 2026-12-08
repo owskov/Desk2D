@@ -1141,6 +1141,11 @@ export function remapConstraintsAfterReverse(
   const constraints = doc.constraints;
   if (!constraints || constraints.length === 0 || reversedBeforeEntities.length === 0) return doc;
   const revById = new Map(reversedBeforeEntities.map((e) => [e.id, e]));
+  let entitiesById: Map<string, CadEntity> | undefined;
+  const before = (id: string) => {
+    entitiesById ??= new Map(doc.entities.map((e) => [e.id, e]));
+    return revById.get(id) ?? entitiesById.get(id);
+  };
   const resolvedParamValues = doc.parameters?.length ? resolveParameters(doc.parameters).values : {};
   let changed = false;
 
@@ -1199,7 +1204,26 @@ export function remapConstraintsAfterReverse(
     let nextIdx = c.pointIndices ? [...c.pointIndices] : [];
     let localChanged = false;
 
-    if (nextIdx.length > 0) {
+    if (c.entityIds.length >= 2 && nextIdx.length < 2 && (isPointIndexed || IMPLICIT_POLY_EDGE_KINDS.has(c.kind))) {
+      const [aId, bId] = c.entityIds;
+      const a = before(aId);
+      const b = before(bId);
+      if (a && b) {
+        const useClosest = c.kind === 'coincident' || c.kind === 'smooth';
+        const selected = useClosest
+          ? closestIndices(a, b, nextIdx, c.kind === 'coincident')
+          : [nextIdx[0] ?? (isPointIndexed && centered(a) ? 2 : 0), nextIdx[1] ?? (isPointIndexed && centered(b) ? 2 : 0)];
+        const mapped = selected.map((index, i) => {
+          const entity = i === 0 ? a : b;
+          if (!revById.has(entity.id) || (!isPointIndexed && entity.type !== 'polyline')) return index;
+          return mapPointIndex(entity, index, isPointIndexed);
+        });
+        if (useClosest || mapped.some((idx, i) => idx !== selected[i])) {
+          nextIdx = mapped;
+          localChanged = true;
+        }
+      }
+    } else if (nextIdx.length > 0) {
       if (isPointFix(c)) {
         // A Fix can pin multiple points on the same entity. Keep each anchor paired with its index.
         const ent = revById.get(c.entityIds[0]);
@@ -1230,71 +1254,21 @@ export function remapConstraintsAfterReverse(
           }
         }
       }
-    } else if (IMPLICIT_POLY_EDGE_KINDS.has(c.kind)) {
+    } else if (c.entityIds.length === 1 && IMPLICIT_POLY_EDGE_KINDS.has(c.kind)) {
       // Handle constraints with implicit default segment (edge 0 / vertices [0, 1]) on reversed polylines or signed lines!
-      if (c.entityIds.length === 1) {
-        const ent = revById.get(c.entityIds[0]);
-        if (ent?.type === 'polyline' && ent.vertices.length >= 2) {
-          const n = ent.vertices.length;
-          if (c.kind === 'angle') {
-            nextIdx = [mapPointIndex(ent, 0, false)];
-          } else {
-            // Preserve exact endpoints (old [0, 1] -> new [n-1, n-2]) for horizontal/vertical/distance/dx/dy!
-            nextIdx = [n - 1, n - 2];
-          }
-          localChanged = true;
-        } else if (
-          ent?.type === 'line' &&
-          (c.kind === 'horizontalDist' || c.kind === 'verticalDist')
-        ) {
-          nextIdx = [1, 0];
-          localChanged = true;
+      const ent = revById.get(c.entityIds[0]);
+      if (ent?.type === 'polyline' && ent.vertices.length >= 2) {
+        const n = ent.vertices.length;
+        if (c.kind === 'angle') {
+          nextIdx = [mapPointIndex(ent, 0, false)];
+        } else {
+          // Preserve the exact endpoints of horizontal/vertical/distance/dx/dy.
+          nextIdx = [n - 1, n - 2];
         }
-      } else if (c.entityIds.length >= 2) {
-        if (!isPointIndexed) {
-          const built: number[] = [];
-          let anyPolyRev = false;
-          for (let i = 0; i < Math.min(2, c.entityIds.length); i++) {
-            const ent = revById.get(c.entityIds[i]);
-            if (ent?.type === 'polyline' && ent.vertices.length >= 2) {
-              built.push(mapPointIndex(ent, 0, false));
-              anyPolyRev = true;
-            } else {
-              built.push(0);
-            }
-          }
-          if (anyPolyRev) {
-            nextIdx = built;
-            localChanged = true;
-          }
-        } else if (
-          c.kind === 'distance' ||
-          c.kind === 'horizontalDist' ||
-          c.kind === 'verticalDist' ||
-          c.kind === 'horizontal' ||
-          c.kind === 'vertical'
-        ) {
-          // Implicit 2-entity point indices default to (round ? 2 : 0); remap any reversed participant!
-          const entityById = new Map(doc.entities.map((e) => [e.id, e]));
-          const built: number[] = [];
-          let anyChanged = false;
-          for (let i = 0; i < Math.min(2, c.entityIds.length); i++) {
-            const revEnt = revById.get(c.entityIds[i]);
-            if (revEnt) {
-              const defIdx = round(revEnt) ? 2 : 0;
-              const mapped = mapPointIndex(revEnt, defIdx, true);
-              built.push(mapped);
-              if (mapped !== defIdx) anyChanged = true;
-            } else {
-              const curEnt = entityById.get(c.entityIds[i]);
-              built.push(curEnt && round(curEnt) ? 2 : 0);
-            }
-          }
-          if (anyChanged) {
-            nextIdx = built;
-            localChanged = true;
-          }
-        }
+        localChanged = true;
+      } else if (ent?.type === 'line' && (c.kind === 'horizontalDist' || c.kind === 'verticalDist')) {
+        nextIdx = [1, 0];
+        localChanged = true;
       }
     }
 
@@ -1369,9 +1343,11 @@ export function remapConstraintsAfterReverse(
   return changed ? { ...doc, constraints: nextConstraints } : doc;
 }
 
+export const CONSTRAINT_SOLVE_TOLERANCE = 1e-6;
+
 /** Project in Gauss-Seidel order. The reported residuals are always measured
  * on the returned geometry (drawing units for lengths and degrees for angles). */
-export function solveConstraints(doc: CadDocument, maxIter = 160, tol = 1e-6, options?: SolveOptions): SolveResult {
+export function solveConstraints(doc: CadDocument, maxIter = 160, tol = CONSTRAINT_SOLVE_TOLERANCE, options?: SolveOptions): SolveResult {
   const { resolved, values } = resolveParameters(doc.parameters ?? []);
   const constraints = doc.constraints ?? [];
   const fixed = new Set(constraints.filter(c => c.kind === 'fix' && !isPointFix(c)).flatMap(c => c.entityIds));
@@ -1380,7 +1356,7 @@ export function solveConstraints(doc: CadDocument, maxIter = 160, tol = 1e-6, op
   }
   const entities = new Map(doc.entities.map(e => [e.id, e]));
   const rules = constraints.map(c => compile(c, entities, fixed, values, options?.priorityEntityIds));
-  const tolerance = Number.isFinite(tol) ? Math.max(0, tol) : 1e-6;
+  const tolerance = Number.isFinite(tol) ? Math.max(0, tol) : CONSTRAINT_SOLVE_TOLERANCE;
   const limit = Number.isFinite(maxIter) ? Math.max(0, Math.floor(maxIter)) : 160;
   const residual = (r: Rule) => {
     const error = r(measure, false);

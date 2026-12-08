@@ -1036,6 +1036,116 @@ export default {
         return 'Endpoint order reversed, all geometry stayed in place, and one Ctrl+Z restored edge order and pin indices';
       });
 
+      await recordStep('Blank Builder angle keeps a joined corner; Quick-Dim sets the same inside angle', 'Dimensions… → Angle; Live Constr → Angle', 'Verb-first Builder + canvas HUD', async () => {
+        const ids = await sketch([line('0,0', '0,70'), line('0,70', '80,70'), line('80,70', '0,0')], ['-30,-35', '130,105']);
+        await ribbon('AUTOCONSTRAINT');
+        await escapeAll();
+        const before = await getActiveDoc(page);
+        await ribbon('DIMCONSTRAINT');
+        await page.getByTestId('constraint-kind-angle').click();
+        assert(await page.getByTestId('constraint-value-input').inputValue() === '', 'Builder Angle value should start empty');
+        await page.getByTestId('constraint-primary-btn').click();
+        await waitCommand('CONSTRAIN_PICK');
+        await clickWorld(40, 35);
+        await clickWorld(40, 70);
+        if ((await summary()).activeCommand?.name === 'CONSTRAIN_PICK') await submitCli(page, '');
+        await escapeAll();
+        const locked = await getActiveDoc(page);
+        const stored = cons(locked).find((c) => c.kind === 'angle');
+        assert(stored?.angleReference && near(Number(stored.expression), 41.1859), 'Blank Builder pick did not lock the inside angle');
+        assert(ids.every((id) => sameLine(ent(locked, id), ent(before, id))), 'Blank Builder pick moved the bracket');
+        await visibleBadge([stored.id]);
+        await capture('builder-blank-joined-angle');
+        await undo();
+
+        if (!(await getActiveDoc(page)).settings.inferConstraints) await ribbon('CONSTRAINTINFER');
+        await clickWorld(40, 70);
+        await page.keyboard.down('Shift');
+        try { await clickWorld(40, 35); } finally { await page.keyboard.up('Shift'); }
+        const quick = page.getByTestId('quick-constrain-bar');
+        await quick.waitFor({ state: 'visible', timeout: 4000 });
+        await quick.locator('button[title^="Angle:"], button[title^="Vinkel:"]').click({ timeout: 4000 });
+        const value = quick.locator('.qc-dim-inline input');
+        assert(near(Number(await value.inputValue()), 41.1859, 0.01), 'Quick-Dim must show the current inside angle');
+        await value.fill('45');
+        await value.press('Enter');
+        await waitRaf(page);
+        const applied = await getActiveDoc(page);
+        const angle = cons(applied).find((c) => c.kind === 'angle');
+        const shelf = ent(applied, ids[1]);
+        const brace = ent(applied, ids[2]);
+        assert(angle?.angleReference && angle.expression === '45', 'Quick-Dim did not apply 45° with a corner reference');
+        assert(near(shelf.p2.x, brace.p1.x) && near(shelf.p2.y, brace.p1.y), 'Quick-Dim separated the corner');
+        assert(near(Math.abs(dirAngle(brace) - dirAngle(shelf)), 135, 0.01), 'Quick-Dim solved the supplementary angle');
+        await visibleBadge([angle.id]);
+        await capture('quick-dim-inside-angle-45');
+        await escapeAll();
+        await ribbon('CONSTRAINTINFER');
+        return 'Blank Builder angle preserved all three edges; Quick-Dim displayed 41.19° and solved the same inside angle to 45°';
+      });
+
+      await recordStep('Quick-Constrain shows six degrees of freedom for two joined lines', 'Join points → Live Constr → select both lines', 'Canvas HUD', async () => {
+        const ids = await sketch([line('0,0', '30,0'), line('30,0', '50,20')], ['-20,-30', '80,55']);
+        const doc = await pick('GCCOINCIDENT', [[28, 0], [32, 2]]);
+        assert(cons(doc).some((c) => c.kind === 'coincident' && ids.every((id) => c.entityIds.includes(id))), 'The two lines were not joined');
+        if (!doc.settings.inferConstraints) await ribbon('CONSTRAINTINFER');
+        await clickWorld(15, 0);
+        await page.keyboard.down('Shift');
+        try { await clickWorld(40, 10); } finally { await page.keyboard.up('Shift'); }
+        const dof = page.getByTestId('quick-constrain-bar').locator('.qc-dof-pill');
+        await dof.waitFor({ state: 'visible', timeout: 4000 });
+        assert((await dof.textContent()).trim() === 'DOF 6', `Joined lines report ${await dof.textContent()} instead of DOF 6`);
+        await capture('quick-constrain-joined-lines-dof');
+        await escapeAll();
+        await ribbon('CONSTRAINTINFER');
+        return 'The selection shares two coordinates at its common endpoint and shows DOF 6';
+      });
+
+      await recordStep('Resize a point-fixed plate from 12000 to 16000 and edit the driving badge', 'Auto-bind → point Fix → Dimensions… → badge', 'Builder + canvas badge + Undo', async () => {
+        const ids = await sketch([line('0,0', '12000,0'), line('12000,0', '12000,6000'), line('12000,6000', '0,6000'), line('0,6000', '0,0')], ['-3000,-3500', '21000,9500']);
+        await ribbon('AUTOCONSTRAINT');
+        await escapeAll();
+        await pick('GCFIX', [[0, 0]]);
+        const pinned = await getActiveDoc(page);
+        const fix = cons(pinned).find((c) => c.kind === 'fix' && c.pointIndices?.length === 1);
+        assert(fix?.anchorPoints?.length === 1 && near(fix.anchorPoints[0].x, 0) && near(fix.anchorPoints[0].y, 0),
+          'The fixture did not pin the origin corner');
+        const checkPin = (doc) => {
+          const pinnedEdge = ent(doc, fix.entityIds[0]);
+          const point = fix.pointIndices[0] === 0 ? pinnedEdge.p1 : pinnedEdge.p2;
+          const anchor = fix.anchorPoints[0];
+          assert(Math.hypot(point.x - anchor.x, point.y - anchor.y) <= 1e-6,
+            `The pin moved during resizing: (${anchor.x}, ${anchor.y}) → (${point.x}, ${point.y})`);
+        };
+        await clickWorld(6000, 0);
+        await ribbon('DIMCONSTRAINT');
+        await page.getByTestId('constraint-value-input').fill('16000');
+        await page.getByTestId('constraint-primary-btn').click();
+        await page.getByTestId('constraint-primary-btn').waitFor({ state: 'hidden', timeout: 4000 });
+        await waitRaf(page);
+        const resized = await getActiveDoc(page);
+        assert(near(len(ent(resized, ids[0])), 16000), 'The Builder closed without resizing the plate');
+        checkPin(resized);
+        const dimension = cons(resized).find((c) => c.kind === 'distance' && c.entityIds.includes(ids[0]));
+        assert(dimension, 'The Builder did not store the driving dimension');
+        await visibleBadge([dimension.id]);
+        const badge = (await page.evaluate(() => window.__DESK2D_TEST__.getConstraintBadges())).find((b) => b.constraintId === dimension.id);
+        const vp = await page.getByTestId('cad-viewport').boundingBox();
+        await page.mouse.click(vp.x + badge.x + badge.w / 2, vp.y + badge.y + badge.h / 2);
+        const input = page.getByTestId('constraint-inline-popover').locator('input');
+        await input.fill('17000');
+        await input.press('Enter');
+        await waitRaf(page);
+        const edited = await getActiveDoc(page);
+        assert(near(len(ent(edited, ids[0])), 17000), 'The badge did not resize the plate');
+        checkPin(edited);
+        assert(near(ent(edited, ids[2]).p1.y, 6000), 'Changing the width changed the height');
+        await capture('pinned-plate-17000-after-badge');
+        await undo();
+        assert(near(len(ent(await getActiveDoc(page), ids[0])), 16000), 'Undo did not restore the previous width');
+        return 'Builder and badge resize the plate around its pinned point; Undo restores the previous length';
+      });
+
       assert(COMMANDS.every((cmd) => visuallyVerified.has(cmd)), `Missing visible outcome: ${COMMANDS.filter((cmd) => !visuallyVerified.has(cmd)).join(', ')}`);
       assert(guards.telemetry.pageErrors.length === 0, `Page errors: ${guards.telemetry.pageErrors.slice(0, 3).join(' | ')}`);
       assert(guards.telemetry.consoleErrors.length === 0, `Console errors: ${guards.telemetry.consoleErrors.slice(0, 3).join(' | ')}`);

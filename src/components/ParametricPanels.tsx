@@ -19,8 +19,7 @@ import {
   describeConstraint,
   describeEntity,
   getConstraintEntityBounds,
-  measureConstraintDefaultValue,
-  measureJoinedLineAngle,
+  measureDimensionInputValue,
   type InteractiveConstraintPickSpec,
   isEntityCompatibleWithConstraint,
   paramMsg,
@@ -58,7 +57,7 @@ export interface ParametricPanelProps {
     patch: (d: CadDocument) => CadDocument,
     pushUndo?: boolean,
     /** Panels commit an already solved / validated result: the central commit must not re-solve it again. */
-    opts?: { skipConstraintSolve?: boolean },
+    opts?: { skipConstraintSolve?: boolean; onOutcome?: (applied: boolean) => void },
   ) => void;
   onLog: (lines: string[]) => void;
   onFocusConstraint?: (constraintId: string) => void;
@@ -183,8 +182,7 @@ export const ConstraintBuilderPanel: React.FC<ParametricPanelProps> = ({
   // Prefill the value with what the selection measures today (Ø8 stays 8 instead of jumping to 100).
   const measuredText = useMemo(() => {
     if (cat !== 'dimensional' || compatibleEntities.length < bounds.min) return null;
-    const corner = dKind === 'angle' ? measureJoinedLineAngle(compatibleEntities) : undefined;
-    const m = corner?.value ?? measureConstraintDefaultValue(dKind, compatibleEntities);
+    const m = measureDimensionInputValue(dKind, compatibleEntities);
     return m !== null && Number.isFinite(m) ? String(Number(m.toFixed(6))) : null;
   }, [cat, dKind, compatibleEntities, bounds.min]);
   useEffect(() => {
@@ -269,11 +267,19 @@ export const ConstraintBuilderPanel: React.FC<ParametricPanelProps> = ({
     }
     setError(null);
     const solvedDoc = outcome.doc;
-    onCommitDoc(() => solvedDoc, true, { skipConstraintSolve: true });
-    onLog([
-      `CONSTRAINT: ${t(uiLang, 'Added', 'Tilføjede')} "${constraintKindName(activeKind, uiLang)}" ${t(uiLang, 'and solved', 'og regnede om')}.`,
-    ]);
-    onClose();
+    onCommitDoc(() => solvedDoc, true, {
+      skipConstraintSolve: true,
+      onOutcome: (applied) => {
+        if (!applied) {
+          setError({ message: paramMsg('editRejected', undefined, uiLang), basis });
+          return;
+        }
+        onLog([
+          `CONSTRAINT: ${t(uiLang, 'Added', 'Tilføjede')} "${constraintKindName(activeKind, uiLang)}" ${t(uiLang, 'and solved', 'og regnede om')}.`,
+        ]);
+        onClose();
+      },
+    });
   };
 
   const kinds: ReadonlyArray<ParametricConstraint['kind']> = cat === 'geometric' ? GEOM_KINDS : DIM_KINDS;

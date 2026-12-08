@@ -6,10 +6,11 @@ import { describe, expect, it } from 'vitest';
 import panelSource from '../../components/ParametricPanels.tsx?raw';
 import { createBlankDocument, type CadDocument, type CadEntity, type LineEntity } from '../core/types';
 import { createConstrainPickCommandState, handleCommandInput, handleCommandPoint, startCommand } from '../../engine/commandRunner';
-import { analyzeParametricDof } from './dofAnalyzer';
+import { analyzeParametricDof, solveGripPreviewComponent } from './dofAnalyzer';
 import { tryApplyConstraintSafely } from './constraintHelpers';
 import { describeConstraint } from './parametricText';
-import { movesPinnedPoint } from './solver';
+import { CONSTRAINT_SOLVE_TOLERANCE, movesPinnedPoint, solveConstraints } from './solver';
+import { measureJoinedLineAngle } from './inference';
 import type { CircleEntity, ParametricConstraint } from '../core/types';
 
 const base = { layer: '0', color: 'BYLAYER', linetype: 'BYLAYER' as const, lineweight: -1, ltscale: 1 };
@@ -104,6 +105,35 @@ describe('AUTOCONSTRAINT (report §2.6)', () => {
     expect(dof.underConstrainedIds).toEqual(['hole']);
     expect(dof.entities.hole.remainingDof).toBe(2);
     expect(dof.overConstrainedIds).toHaveLength(0);
+
+    const extension: CadEntity = {
+      ...base, id: 'spline', type: 'spline', closed: false,
+      points: [{ x: 0, y: 100 }, { x: -20, y: 100 }, { x: -40, y: 90 }],
+    };
+    const mirror = C('mirror', [180, 30], 5);
+    const cases: { entity: CadEntity; constraint: ParametricConstraint }[] = [
+      { entity: mirror, constraint: { id: 'mirror-rule', category: 'geometric', kind: 'symmetric', entityIds: ['hole', mirror.id] } },
+      { entity: extension, constraint: { id: 'smooth-rule', category: 'geometric', kind: 'smooth', entityIds: ['top', extension.id], pointIndices: [1, 0] } },
+    ];
+    for (const { entity, constraint } of cases) {
+      const extended = { ...doc, entities: [...doc.entities, entity], constraints: [...doc.constraints!, constraint] };
+      expect(solveConstraints(extended, 0).converged).toBe(true);
+      const result = analyzeParametricDof(extended);
+      expect(result.fullyConstrainedIds).toEqual(expect.arrayContaining(edges));
+      expect(result.remainingForSelection(edges)).toBe(0);
+      expect(result.remainingForSelection([entity.id, ...edges])).toBeNull();
+    }
+  });
+
+  it('counts shared motion only once when selecting two joined lines', () => {
+    const doc: CadDocument = {
+      ...createBlankDocument(),
+      entities: [L('a', [0, 0], [30, 0]), L('b', [30, 0], [50, 20])],
+      constraints: [{ id: 'join', category: 'geometric', kind: 'coincident', entityIds: ['a', 'b'], pointIndices: [1, 0] }],
+    };
+    const dof = analyzeParametricDof(doc);
+    expect(dof.remainingForSelection(['a'])).toBe(4);
+    expect(dof.remainingForSelection(['a', 'b'])).toBe(6);
   });
 
   it('sets the 45-degree inside angle on a joined bracket drawn with a reversed brace', () => {
@@ -118,10 +148,35 @@ describe('AUTOCONSTRAINT (report §2.6)', () => {
     expect(angled.constraints?.find((c) => c.kind === 'angle')).toMatchObject({ expression: '45' });
     const sized = run(angled, 'DCDISTANCE', ['shelf'], '100').doc;
     expect(len(line(sized, 'shelf'))).toBeCloseTo(100, 4);
-    expect(angleBetween(line(sized, 'shelf'), line(sized, 'brace'))).toBeCloseTo(45, 4);
+    expect(measureJoinedLineAngle([line(sized, 'shelf'), line(sized, 'brace')])?.value).toBeCloseTo(45, 4);
     const reversed = run(sized, 'REVERSE', ['brace']).doc;
     expect(reversed.constraints?.find((c) => c.kind === 'angle')).toMatchObject({ expression: '45' });
     expect(analyzeParametricDof(reversed).conflictingConstraintIds).toEqual([]);
+  });
+
+  it.each([false, true])('locks the exact inside angle through a blank Builder pick (Auto-bind: %s)', (autoBind) => {
+    const bracket: CadDocument = {
+      ...createBlankDocument(),
+      entities: [L('wall', [0, 0], [0, 70]), L('shelf', [0, 70], [80, 70]), L('brace', [80, 70], [0, 0])],
+    };
+    const doc = autoBind ? run(bracket, 'AUTOCONSTRAINT', []).doc : bracket;
+    for (const points of [[{ x: 40, y: 70 }, { x: 40, y: 35 }], [{ x: 40, y: 35 }, { x: 40, y: 70 }]]) {
+      const state = createConstrainPickCommandState({ category: 'dimensional', kind: 'angle' });
+      const first = handleCommandPoint(state, points[0], doc, 2);
+      const last = handleCommandPoint(first.nextState!, points[1], doc, 2);
+      const done = last.docPatch ? last : handleCommandInput(last.nextState!, 'APPLY', doc, null, 2);
+      expect(done.docPatch).toBeDefined();
+      const solved = done.docPatch!(doc);
+      const angle = solved.constraints?.find((c) => c.kind === 'angle');
+      expect(angle?.angleReference).toBeDefined();
+      expect(Number(angle?.expression)).toBeCloseTo(41.1859, 3);
+      for (const id of ['wall', 'shelf', 'brace']) {
+        const before = line(doc, id);
+        const after = line(solved, id);
+        expect(Math.hypot(after.p1.x - before.p1.x, after.p1.y - before.p1.y)).toBeCloseTo(0, 7);
+        expect(Math.hypot(after.p2.x - before.p2.x, after.p2.y - before.p2.y)).toBeCloseTo(0, 7);
+      }
+    }
   });
 
   it('explains holes that are left floating instead of silently ignoring them', () => {
@@ -309,6 +364,42 @@ describe('GCFIX can lock a single point (report §2.8, §4)', () => {
     const previous = { entity, constraints };
     expect(movesPinnedPoint(reversed.constraints ?? [], reversed.entities[0], undefined, previous)).toBe(false);
     expect(movesPinnedPoint(reversed.constraints ?? [], L('a', [120, 0], [1, 0]), undefined, previous)).toBe(true);
+
+    const preview = solveGripPreviewComponent(original, entity, L('a', [5e-7, 0], [150, 0]));
+    expect(preview[0]).toMatchObject({ p2: { x: 150, y: 0 } });
+    expect(solveGripPreviewComponent(original, entity, L('a', [1, 0], [120, 0]))).toEqual([entity]);
+  });
+
+  it('uses the verified solver tolerance for a 16000-unit dimension on a point-fixed plate', () => {
+    const original: CadDocument = {
+      ...createBlankDocument(),
+      entities: [
+        L('b', [0, 0], [12000, 0]), L('r', [12000, 0], [12000, 6000]),
+        L('t', [12000, 6000], [0, 6000]), L('l', [0, 6000], [0, 0]),
+      ],
+    };
+    const auto = run(original, 'AUTOCONSTRAINT', []).doc;
+    const fix = startCommand('GCFIX', auto, new Set());
+    const pinned = handleCommandPoint(fix.nextState!, { x: 0, y: 0 }, auto, 5).docPatch!(auto);
+    const result = startCommand('DCDISTANCE', pinned, new Set(['b']));
+    const applied = handleCommandInput(result.nextState!, '16000', pinned, null, 5);
+    expect(applied.preSolved).toBe(true);
+    const solved = applied.docPatch!(pinned);
+    expect(len(line(solved, 'b'))).toBeCloseTo(16000, 5);
+    expect(movesPinnedPoint(solved.constraints ?? [], line(solved, 'b'), CONSTRAINT_SOLVE_TOLERANCE)).toBe(false);
+  });
+
+  it('REVERSE preserves an omitted endpoint in a legacy distance rule', () => {
+    const original: CadDocument = {
+      ...createBlankDocument(),
+      entities: [L('a', [0, 0], [10, 0]), L('b', [14, 0], [24, 0])],
+      constraints: [{ id: 'gap', kind: 'distance', category: 'dimensional', entityIds: ['a', 'b'], pointIndices: [1], targetValue: 4 }],
+    };
+    expect(solveConstraints(original, 0).converged).toBe(true);
+    const reversed = run(original, 'REVERSE', ['b']).doc;
+    expect(line(reversed, 'b').p1.x).toBe(24);
+    expect(reversed.constraints?.[0].pointIndices).toEqual([1, 1]);
+    expect(solveConstraints(reversed, 0).converged).toBe(true);
   });
 });
 

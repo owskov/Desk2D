@@ -39,7 +39,7 @@ import {
   getCachedParametricDof,
   inferLiveDrawingConstraints,
   isConstrainableEntity,
-  measureConstraintDefaultValue,
+  measureDimensionInputValue,
   paramMsg,
   solveGripPreviewComponent,
   type ConstraintKind,
@@ -2016,26 +2016,23 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
     if (options.length === 0) return null;
     const dof = (doc.constraints?.length ?? 0) > 0 ? getCachedParametricDof(doc) : null;
     let status: 'none' | 'under' | 'full' | 'over' = 'none';
-    let remainingTotal = 0;
-    let hasConstrained = false;
     for (const e of entities) {
       const rep = dof?.entities[e.id];
       if (!rep) continue;
-      hasConstrained = true;
-      remainingTotal += rep.remainingDof;
       if (rep.status === 'over') status = 'over';
       else if (status !== 'over' && rep.status === 'under') status = 'under';
       else if (status === 'none' && rep.status === 'full') status = 'full';
     }
     const entityIds = entities.map((e) => e.id);
+    const remainingTotal = dof?.remainingForSelection(entityIds) ?? null;
     const entityIdSet = new Set(entityIds);
     const hasAnyConstraint = (doc.constraints ?? []).some((c) => c.entityIds.some((id) => entityIdSet.has(id)));
     return {
       entities,
       entityIds,
       options,
-      status: hasConstrained ? status : 'none',
-      remainingTotal: Math.round(remainingTotal * 10) / 10,
+      status: status === 'full' && remainingTotal !== 0 ? 'under' : status,
+      remainingTotal,
       hasAnyConstraint,
     };
     // Keyed on geometry/layers/constraints/parameters — never on `doc.camera`!
@@ -2780,7 +2777,9 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
               : quickConstrainModel.status === 'over'
                 ? uiLang === 'da' ? '⚠ Overbestemt' : '⚠ Over'
                 : quickConstrainModel.status === 'under'
-                  ? `DOF ${quickConstrainModel.remainingTotal}`
+                  ? quickConstrainModel.remainingTotal === null
+                    ? uiLang === 'da' ? 'Kan flytte sig' : 'Can still move'
+                    : `DOF ${quickConstrainModel.remainingTotal}`
                   : uiLang === 'da' ? `${quickConstrainModel.entities.length} valgt` : `${quickConstrainModel.entities.length} sel`}
           </span>
 
@@ -2837,8 +2836,8 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
                     if (opt.category === 'geometric') {
                       onQuickApplyConstraint('geometric', opt.kind, quickConstrainModel.entityIds);
                     } else {
-                      const measured = measureConstraintDefaultValue(
-                        opt.kind as Parameters<typeof measureConstraintDefaultValue>[0],
+                      const measured = measureDimensionInputValue(
+                        opt.kind as Parameters<typeof measureDimensionInputValue>[0],
                         quickConstrainModel.entities,
                       );
                       const ok = measured !== null && Number.isFinite(measured);
