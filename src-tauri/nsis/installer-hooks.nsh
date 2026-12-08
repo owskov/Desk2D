@@ -1687,66 +1687,6 @@ desk2d_vsha_done:
   Exch $0
 FunctionEnd
 
-; Validates a WebView2 Runtime `pv` registry string per Microsoft's WebView2 detection criteria:
-; must be a non-empty dotted ASCII numeric version (digits '0'-'9' separated by single '.', no
-; empty segments) whose numeric value is strictly greater than 0.0.0.0 (at least one digit '1'-'9').
-; Rejects "", "0", "0.0.0.0", "00.00.00.00", ".1", "1.", "1..0", and non-numeric strings.
-; Stack in:  Push pv; Call Desk2DIsValidWebView2Version; Pop $ok ("1" or "0"). Preserves $0-$5.
-Function Desk2DIsValidWebView2Version
-  Exch $0 ; pv string
-  Push $1 ; index
-  Push $2 ; total len
-  Push $3 ; current char
-  Push $4 ; hasNonZero ("0" or "1")
-  Push $5 ; current segment digit count
-
-  StrLen $2 $0
-  IntCmp $2 0 desk2d_wv2v_no desk2d_wv2v_no
-  StrCpy $1 0
-  StrCpy $4 "0"
-  StrCpy $5 0
-desk2d_wv2v_loop:
-  IntCmp $1 $2 desk2d_wv2v_end 0 desk2d_wv2v_end
-  StrCpy $3 $0 1 $1
-  StrCmpS $3 "." desk2d_wv2v_dot
-  StrCmpS $3 "0" desk2d_wv2v_zero
-  StrCmpS $3 "1" desk2d_wv2v_nz
-  StrCmpS $3 "2" desk2d_wv2v_nz
-  StrCmpS $3 "3" desk2d_wv2v_nz
-  StrCmpS $3 "4" desk2d_wv2v_nz
-  StrCmpS $3 "5" desk2d_wv2v_nz
-  StrCmpS $3 "6" desk2d_wv2v_nz
-  StrCmpS $3 "7" desk2d_wv2v_nz
-  StrCmpS $3 "8" desk2d_wv2v_nz
-  StrCmpS $3 "9" desk2d_wv2v_nz desk2d_wv2v_no
-desk2d_wv2v_nz:
-  StrCpy $4 "1"
-desk2d_wv2v_zero:
-  IntOp $5 $5 + 1
-  IntOp $1 $1 + 1
-  Goto desk2d_wv2v_loop
-desk2d_wv2v_dot:
-  IntCmp $5 0 desk2d_wv2v_no desk2d_wv2v_no
-  StrCpy $5 0
-  IntOp $1 $1 + 1
-  Goto desk2d_wv2v_loop
-
-desk2d_wv2v_end:
-  IntCmp $5 0 desk2d_wv2v_no desk2d_wv2v_no
-  StrCmp $4 "1" 0 desk2d_wv2v_no
-  StrCpy $0 "1"
-  Goto desk2d_wv2v_done
-desk2d_wv2v_no:
-  StrCpy $0 "0"
-desk2d_wv2v_done:
-  Pop $5
-  Pop $4
-  Pop $3
-  Pop $2
-  Pop $1
-  Exch $0
-FunctionEnd
-
 ; Computes the 64-char uppercase hex SHA-256 content digest of a non-empty regular file via
 ; Windows CNG (bcrypt.dll) AND keeps the open handle pinned with FILE_SHARE_READ (1, denying
 ; concurrent write, truncate, delete, and rename!) until the caller closes it. Re-verifies

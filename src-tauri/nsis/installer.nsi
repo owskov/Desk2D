@@ -569,45 +569,6 @@ Section -Desk2DPostWebView2Passive
   ${AndIf} $Desk2DOrigSilent != "1"
     SetSilent normal
   ${EndIf}
-  ; Guard against upstream webview2.nsh treating ExecWait CreateProcess failure
-  ; ($Webview2InstallExitCode == "") as numeric 0 or accepting Microsoft's absent-runtime
-  ; sentinel pv = "0.0.0.0": verify a valid dotted numeric version strictly > 0.0.0.0 exists
-  ; in HKLM (falling back to HKCU when HKLM is absent, "0.0.0.0", or malformed) on non-/UPDATE
-  ; installs whenever a WebView2 installation mode is active.
-  !if "${INSTALLWEBVIEW2MODE}" != ""
-    ${If} $UpdateMode <> 1
-      StrCpy $0 ""
-      ${If} ${RunningX64}
-        ClearErrors
-        ReadRegStr $0 HKLM "SOFTWARE\WOW6432Node\Microsoft\EdgeUpdate\Clients\${WEBVIEW2APPGUID}" "pv"
-        ${If} ${Errors}
-          StrCpy $0 ""
-        ${EndIf}
-      ${Else}
-        ClearErrors
-        ReadRegStr $0 HKLM "SOFTWARE\Microsoft\EdgeUpdate\Clients\${WEBVIEW2APPGUID}" "pv"
-        ${If} ${Errors}
-          StrCpy $0 ""
-        ${EndIf}
-      ${EndIf}
-      Push $0
-      Call Desk2DIsValidWebView2Version
-      Pop $1
-      ${If} $1 != "1"
-        ClearErrors
-        ReadRegStr $0 HKCU "SOFTWARE\Microsoft\EdgeUpdate\Clients\${WEBVIEW2APPGUID}" "pv"
-        ${If} ${Errors}
-          StrCpy $0 ""
-        ${EndIf}
-        Push $0
-        Call Desk2DIsValidWebView2Version
-        Pop $1
-      ${EndIf}
-      ${If} $1 != "1"
-        !insertmacro Desk2DPassiveOrAbort "WebView2 runtime installation failed"
-      ${EndIf}
-    ${EndIf}
-  !endif
 SectionEnd
 
 ; Size of the installation in KB and the amount of files and directories
