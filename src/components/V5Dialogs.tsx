@@ -1,7 +1,5 @@
 import React, { useDeferredValue, useEffect, useMemo, useRef, useState } from 'react';
 import { NumberInput } from './NumberInput';
-import { annotationLayerFor, placementBlockedReason, type PlaceEntitiesRequest } from '../engine/annotatePlacement';
-import { stashDialogDraft, useDialogDraft } from './dialogDrafts';
 import { arcEndpoints, arcSweepCCW, pt } from '@geom/index';
 import {
   AppLanguage,
@@ -9,12 +7,10 @@ import {
   CadDocument,
   CadEntity,
   ImageEntity,
-  TableEntity,
   tUi,
 } from '@core/index';
 import {
   addDocumentToSheetSet,
-  applyDataLinkToDocument,
   AsciiPointFormat,
   AsciiPointImportMode,
   autoNumberSheetSet,
@@ -23,9 +19,7 @@ import {
   generateSheetSetTocTable,
   importAsciiPointsToDocument,
   parseAsciiPoints,
-  parseDelimitedTable,
   parseSheetSet,
-  parseXlsxWorkbook,
   publishSheetSetToPdf,
   refreshSheetSetDocument,
   attachOpenDrawing,
@@ -48,7 +42,7 @@ import {
   StandardPartKind,
 } from '@niche/index';
 
-export type V5StudioTab = 'trace' | 'points' | 'sheetset' | 'datalink' | 'stdpart';
+export type V5StudioTab = 'trace' | 'points' | 'sheetset' | 'stdpart';
 
 interface V5StudioDialogProps {
   doc: CadDocument;
@@ -68,7 +62,6 @@ interface V5StudioDialogProps {
   onDownloadBlob: (fileName: string, bytes: Uint8Array, mime: string) => void;
   onStartPlaceSymbol?: (block: BlockDefinition, displayName: string, scale: number, rotDeg: number) => void;
   /** Canvas-first placement with ghost + OSNAP for a new linked table (AGENTS.md §7.2). */
-  onStartPlaceEntities?: (req: PlaceEntitiesRequest) => void;
   onAttachImage?: () => void;
   onClose: () => void;
 }
@@ -168,7 +161,6 @@ export const V5StudioDialog: React.FC<V5StudioDialogProps> = ({
   onDownloadText,
   onDownloadBlob,
   onStartPlaceSymbol,
-  onStartPlaceEntities,
   onAttachImage,
   onClose,
 }) => {
@@ -349,46 +341,6 @@ export const V5StudioDialog: React.FC<V5StudioDialogProps> = ({
   const [ssmOcg, setSsmOcg] = useState(true);
   const [ssmPdfA, setSsmPdfA] = useState(false);
 
-  // --- GAP-11: Data Link state ---
-  const existingTables = useMemo(
-    () => doc.entities.filter((e): e is TableEntity => e.type === 'table'),
-    [doc.entities],
-  );
-  const dlDraft = useDialogDraft<{ name: string; text: string; bytes: Uint8Array | null; sheets: string[]; sheet: string }>('DATALINK');
-  const [dlSourceName, setDlSourceName] = useState(dlDraft.name ?? 'Schedule.csv');
-  const [dlText, setDlText] = useState(dlDraft.text ?? 'Item,Material,Width,Height,Qty\nPanel A,Birch 18mm,600,400,2\nPanel B,Birch 18mm,600,250,4');
-  const [dlBytes, setDlBytes] = useState<Uint8Array | null>(dlDraft.bytes ?? null);
-  const [dlSheetNames, setDlSheetNames] = useState<string[]>(dlDraft.sheets ?? []);
-  const [dlSheetName, setDlSheetName] = useState(dlDraft.sheet ?? '');
-  const [dlTargetTableId, setDlTargetTableId] = useState('');
-  // Counts files read in this dialog. 0 = nothing uploaded yet (default name / sample rows / pasted text):
-  // then the dialog always starts on "Create New", so it can never overwrite a linked table with sample rows.
-  const [dlUploads, setDlUploads] = useState(0);
-  const [dlLoading, setDlLoading] = useState(false);
-  // Only the latest upload may change the dialog: an older, slower read must never mix its rows with a newer name.
-  const dlUploadSeq = useRef(0);
-  const dlLastUploadOk = useRef(false);
-  // Re-uploading a linked file updates its table in place — but only when file name AND worksheet identify
-  // exactly one table; with several candidates the user picks the target (never overwrite the wrong sheet).
-  const dlLinkMatches = useMemo(() => {
-    const sameFile = existingTables.filter((t) => t.dataLinkMeta?.sourceName === dlSourceName);
-    return sameFile.filter(
-      (t) =>
-        !dlBytes ||
-        (t.dataLinkMeta?.sheetName ?? '') === dlSheetName ||
-        // Linked before the worksheet was stored: still the table for this file when it is the only one.
-        (!t.dataLinkMeta?.sheetName && sameFile.length === 1),
-    );
-  }, [existingTables, dlSourceName, dlSheetName, dlBytes]);
-  useEffect(() => {
-    if (dlUploads === 0 || !dlLastUploadOk.current) return;
-    // Keep a target the user picked if it still matches; otherwise take the single match, or none.
-    setDlTargetTableId((prev) =>
-      dlLinkMatches.some((t) => t.id === prev) ? prev : dlLinkMatches.length === 1 ? dlLinkMatches[0].id : '',
-    );
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [dlUploads, dlSheetName]);
-
   // --- GAP-14: ISO/DIN Standard Parts state ---
   const [partKind, setPartKind] = useState<StandardPartKind>(initialPartKind ?? 'iso4017-bolt');
   const [partSize, setPartSize] = useState<MetricSize>('M8');
@@ -463,82 +415,10 @@ export const V5StudioDialog: React.FC<V5StudioDialogProps> = ({
     }
   };
 
-  const handleUploadDataLinkFile = async (file: File) => {
-    const seq = ++dlUploadSeq.current;
-    const stale = () => seq !== dlUploadSeq.current;
-    // Nothing in the dialog changes until this file has been read and parsed: a failed or outdated read leaves
-    // file name, rows, worksheet and target table exactly as they were. Update is disabled while reading.
-    setDlLoading(true);
-    const loaded = () => {
-      setDlSourceName(file.name);
-      // The target table is re-matched on file name + worksheet (see the effect above).
-      setDlTargetTableId('');
-      dlLastUploadOk.current = true;
-      setDlUploads((n) => n + 1);
-    };
-    try {
-      if (file.name.toLowerCase().endsWith('.xlsx')) {
-        const buf = new Uint8Array(await file.arrayBuffer());
-        if (stale()) return;
-        const probe = parseXlsxWorkbook(buf);
-        const sheets = probe.sheetNames ?? (probe.sheetName ? [probe.sheetName] : []);
-        // Validate before switching: use the first worksheet that has rows (a blank "Cover" sheet is fine);
-        // a workbook with no readable rows at all never replaces the previous file.
-        // A sheet counts only when a cell holds text (a formatted but empty "Cover" sheet does not).
-        const hasData = (rows: ReadonlyArray<ReadonlyArray<unknown>>) => rows.some((r) => r.some((c) => String(c ?? '').trim() !== ''));
-        const firstName = probe.sheetName ?? sheets[0];
-        let sheet = hasData(probe.rows) ? firstName : undefined;
-        let rowCount = probe.rows.length;
-        for (const name of sheets) {
-          if (sheet) break;
-          if (name === firstName) continue; // already parsed above
-          const p = parseXlsxWorkbook(buf, name);
-          if (hasData(p.rows)) {
-            sheet = name;
-            rowCount = p.rows.length;
-          }
-        }
-        if (!sheet) {
-          setStatusMsg(`Excel parse error in ${file.name}: ${probe.warnings.join(' ') || 'No readable rows found.'} Nothing was changed.`);
-          return;
-        }
-        loaded();
-        setDlBytes(buf);
-        setDlSheetNames(sheets);
-        setDlSheetName(sheet);
-        setStatusMsg(
-          sheet !== firstName
-            ? `Loaded ${file.name} (${sheets.length} sheets; showing "${sheet}", the first one with rows — ${rowCount} rows).`
-            : `Loaded Excel workbook ${file.name} (${sheets.length} sheet(s), ${rowCount} rows).`,
-        );
-      } else {
-        const txt = await file.text();
-        if (stale()) return;
-        const parsed = parseDelimitedTable(txt, file.name.toLowerCase().endsWith('.tsv') ? 'tsv' : undefined);
-        if (parsed.rows.length === 0) {
-          setStatusMsg(`Could not read ${file.name}: ${parsed.warnings.join(' ') || 'No rows found.'} Nothing was changed.`);
-          return;
-        }
-        loaded();
-        setDlBytes(null);
-        setDlSheetNames([]);
-        setDlSheetName('');
-        setDlText(txt);
-        setStatusMsg(`Loaded delimited table ${file.name} (${parsed.rows.length} rows).`);
-      }
-    } catch (err) {
-      if (stale()) return;
-      setStatusMsg(`Failed to load ${file.name}: ${err instanceof Error ? err.message : String(err)} Nothing was changed.`);
-    } finally {
-      if (!stale()) setDlLoading(false);
-    }
-  };
-
   const tabItems: Array<{ id: V5StudioTab; label: string }> = [
     { id: 'trace', label: uiLang === 'da' ? 'Billedsporing' : 'Image Tracer' },
     { id: 'points', label: uiLang === 'da' ? 'ASCII Punkter' : 'ASCII Points' },
     { id: 'sheetset', label: uiLang === 'da' ? 'Tegningssæt' : 'Sheet Set' },
-    { id: 'datalink', label: uiLang === 'da' ? 'Data Link (.xlsx/.csv)' : 'Data Link (.xlsx/.csv)' },
     { id: 'stdpart', label: uiLang === 'da' ? 'ISO/DIN Dele & Tandhjul' : 'ISO/DIN Parts & Gears' },
   ];
 
@@ -562,11 +442,7 @@ export const V5StudioDialog: React.FC<V5StudioDialogProps> = ({
                 ? tUi('dialog.points.title', uiLang)
                 : tab === 'sheetset'
                   ? tUi('dialog.sheetset.title', uiLang)
-                  : tab === 'datalink'
-                    ? tUi('dialog.datalink.title', uiLang)
-                    : tab === 'stdpart'
-                      ? tUi('dialog.stdpart.title', uiLang)
-                      : tUi('dialog.isoproj.title', uiLang)}
+                  : tUi('dialog.stdpart.title', uiLang)}
           </h3>
           <button type="button" onClick={onClose} aria-label={tUi('dialog.close', uiLang)} title="Close (Esc)">✕</button>
         </div>
@@ -828,71 +704,6 @@ export const V5StudioDialog: React.FC<V5StudioDialogProps> = ({
             </div>
           )}
 
-          {tab === 'datalink' && (
-            <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
-              <div className="grid-2">
-                <label>
-                  Upload .XLSX / .CSV / .TSV
-                  <input
-                    type="file"
-                    accept=".xlsx,.csv,.tsv,.txt"
-                    onChange={(e) => {
-                      const f = e.target.files?.[0];
-                      if (f) void handleUploadDataLinkFile(f);
-                      e.target.value = '';
-                    }}
-                  />
-                </label>
-                <label>
-                  Target Table
-                  <select
-                    value={dlTargetTableId}
-                    onChange={(e) => {
-                      const nextId = e.target.value;
-                      setDlTargetTableId(nextId);
-                      const tb = existingTables.find((t) => t.id === nextId);
-                      if (dlBytes && tb?.dataLinkMeta?.sheetName && !dlSheetName) {
-                        setDlSheetName(tb.dataLinkMeta.sheetName);
-                      }
-                    }}
-                  >
-                    <option value="">Create New Linked Table</option>
-                    {existingTables.map((tb) => (
-                      <option key={tb.id} value={tb.id}>
-                        Update: {tb.title || tb.id}{tb.dataLinkMeta?.sheetName ? ` [${tb.dataLinkMeta.sheetName}]` : ''}
-                      </option>
-                    ))}
-                  </select>
-                </label>
-                {dlBytes && dlSheetNames.length > 0 && (
-                  <label className="span-2">
-                    Excel Worksheet
-                    <select value={dlSheetName} onChange={(e) => setDlSheetName(e.target.value)}>
-                      {dlSheetNames.map((sn) => (
-                        <option key={sn} value={sn}>{sn}</option>
-                      ))}
-                    </select>
-                  </label>
-                )}
-              </div>
-              <p className="prop-hint" style={{ margin: 0 }}>
-                The browser cannot watch the file for changes. After editing it, choose the same file again: a file that is
-                already linked updates its table in place.
-              </p>
-              {dlLinkMatches.length > 1 && !dlTargetTableId && (
-                <p className="prop-hint" role="status" style={{ margin: 0, color: 'var(--accent)' }}>
-                  {dlLinkMatches.length} tables are linked to this file and worksheet — choose which one to update under Target Table.
-                </p>
-              )}
-              {!dlBytes && (
-                <label>
-                  CSV / TSV Content ({dlSourceName})
-                  <textarea rows={6} value={dlText} onChange={(e) => setDlText(e.target.value)} style={{ fontFamily: 'monospace', width: '100%' }} />
-                </label>
-              )}
-            </div>
-          )}
-
           {tab === 'stdpart' && (
             <div className="grid-2">
               <div style={{ gridColumn: '1 / -1' }}>
@@ -1109,62 +920,6 @@ export const V5StudioDialog: React.FC<V5StudioDialogProps> = ({
                 {tss('Publish combined PDF', 'Publicér samlet PDF')}
               </button>
             </>
-          )}
-          {tab === 'datalink' && (
-            <button
-              type="button"
-              className="btn-primary"
-              disabled={dlLoading}
-              title={dlLoading ? 'Reading the file…' : undefined}
-              onClick={() => {
-                const target = existingTables.find((t) => t.id === dlTargetTableId);
-                const tLayer = target && doc.layers.find((l) => l.name === target.layer);
-                if (tLayer && (tLayer.locked || tLayer.frozen || tLayer.visible === false)) {
-                  setStatusMsg(`The linked table is on layer "${tLayer.name}", which is locked, frozen or hidden — unlock or show it in the Layers panel, then update.`);
-                  return;
-                }
-                const res = applyDataLinkToDocument(doc, dlBytes ?? dlText, {
-                  sourceName: dlSourceName,
-                  sheetName: dlSheetName || undefined,
-                  targetTableId: dlTargetTableId || undefined,
-                  position: pt(doc.camera?.x ?? 0, doc.camera?.y ?? 0),
-                });
-                if (!res.tableId) {
-                  setStatusMsg(res.warnings.join(' ') || 'No rows found.');
-                  return;
-                }
-                const found = !dlTargetTableId ? res.doc.entities.find((e) => e.id === res.tableId) : undefined;
-                // Same layer rule as TABLE / FIELD / WORKSHEET (the drawing's text layer, never a hidden one).
-                const newTable = found && found.type === 'table' ? { ...found, layer: annotationLayerFor(doc, 'text') } : undefined;
-                if (newTable && onStartPlaceEntities) {
-                  const blocked = placementBlockedReason(doc);
-                  if (blocked) {
-                    stashDialogDraft('DATALINK', { name: dlSourceName, text: dlText, bytes: dlBytes, sheets: dlSheetNames, sheet: dlSheetName });
-                    setStatusMsg(blocked);
-                    return;
-                  }
-                  stashDialogDraft('DATALINK', { name: dlSourceName, text: dlText, bytes: dlBytes, sheets: dlSheetNames, sheet: dlSheetName });
-                  onStartPlaceEntities({
-                    label: 'DATALINK',
-                    entities: [newTable],
-                    anchor: newTable.position,
-                    noun: `linked table (${res.rows}×${res.cols})`,
-                    returnTo: { dialog: 'v5Studio', tab: 'datalink', draftKey: 'DATALINK' },
-                  });
-                  onClose();
-                  return;
-                }
-                const applied = onApplyDoc(
-                  () => res.doc,
-                  `DATALINK: Linked ${res.rows}×${res.cols} table from "${dlSourceName}"${dlSheetName ? ` [${dlSheetName}]` : ''}.`,
-                  new Set([res.tableId]),
-                );
-                if (applied) onClose();
-                else setStatusMsg('Drawing is currently protected (e.g. active TRACE overlay).');
-              }}
-            >
-              {dlTargetTableId ? 'Update Linked Table' : 'Place Table on Canvas →'}
-            </button>
           )}
           {tab === 'stdpart' && (
             <>
