@@ -1314,6 +1314,53 @@ export default {
         return 'The same arc badge stayed visible and editable with its chord outside the view after both reversals';
       });
 
+      await recordStep('Blank Builder input preserves the sign of a reversed offset', 'REVERSE → Dimensions… → leave signed distance blank', 'Verb-first and noun-first Builder', async () => {
+        for (const [command, kind, start, x, y] of [
+          ['DCHORIZ', 'horizontalDist', '10,0', 5, 0],
+          ['DCVERT', 'verticalDist', '0,10', 0, 5],
+        ]) {
+          const [id] = await sketch([line(start, '0,0')], ['-5,-8', '15,18']);
+          const dim = cons(await pick(command, [[x, y]], '-10')).find((c) => c.kind === kind);
+          await clickWorld(x, y);
+          await submitCli(page, 'REVERSE');
+          await escapeAll();
+          const reversed = ent(await getActiveDoc(page), id);
+          const checkSigned = async () => {
+            const doc = await getActiveDoc(page);
+            const rules = cons(doc);
+            assert(rules.length === 1 && rules[0].id === dim.id && rules[0].targetValue === -10 &&
+              rules[0].pointIndices?.join(',') === '1,0', `Blank Builder changed the ordered signed offset: ${JSON.stringify(rules)}`);
+            const line = ent(doc, id);
+            assert(near(line.p1.x, reversed.p1.x) && near(line.p1.y, reversed.p1.y) &&
+              near(line.p2.x, reversed.p2.x) && near(line.p2.y, reversed.p2.y), 'Blank Builder moved the reversed line');
+            await visibleBadge([dim.id]);
+          };
+          const primary = page.getByTestId('constraint-primary-btn');
+          const value = page.getByTestId('constraint-value-input');
+          await ribbon('DIMCONSTRAINT');
+          await page.getByTestId(`constraint-kind-${kind}`).click();
+          assert(await value.inputValue() === '', 'The verb-first value should be blank');
+          await primary.click();
+          await waitCommand('CONSTRAIN_PICK');
+          await clickWorld(x, y);
+          if ((await summary()).activeCommand?.name === 'CONSTRAIN_PICK') await submitCli(page, '');
+          await escapeAll();
+          await checkSigned();
+          await clickWorld(x, y);
+          await ribbon('DIMCONSTRAINT');
+          await page.getByTestId(`constraint-kind-${kind}`).click();
+          assert(await value.inputValue() === '-10', 'The noun-first value must show the sign of the existing offset');
+          await value.fill('');
+          await primary.click();
+          await primary.waitFor({ state: 'hidden', timeout: 4000 });
+          await waitRaf(page);
+          await checkSigned();
+          await capture(`reverse-${kind}-builder-blank`);
+          await escapeAll();
+        }
+        return 'Both Builder workflows kept the sign, binding ID, ordered endpoints and visible badge of each reversed offset';
+      });
+
       await recordStep('Blank Builder angle keeps a joined corner; Quick-Dim sets the same inside angle', 'Dimensions… → Angle; Live Constr → Angle', 'Verb-first Builder + canvas HUD', async () => {
         const ids = await sketch([line('0,0', '0,70'), line('0,70', '80,70'), line('80,70', '0,0')], ['-30,-35', '130,105']);
         await ribbon('AUTOCONSTRAINT');

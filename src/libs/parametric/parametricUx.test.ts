@@ -496,6 +496,13 @@ describe('GCFIX can lock a single point (report §2.8, §4)', () => {
       expect(keep.ok).toBe(true);
       expect(keep.doc.constraints?.map((rule) => rule.id)).toEqual([originalId]);
       expect(keep.doc.entities).toEqual(doc.entities);
+      expect(keep.constraint?.targetValue).toBe(value);
+      const state = createConstrainPickCommandState({ category: 'dimensional', kind });
+      const picked = handleCommandPoint(state, { x: start[0] / 2, y: start[1] / 2 }, doc, 2);
+      const applied = picked.docPatch ? picked : handleCommandInput(picked.nextState!, '', doc, null, 2);
+      expect(applied.docPatch!(doc).constraints).toMatchObject([
+        { id: originalId, targetValue: value, pointIndices: doc.constraints![0].pointIndices },
+      ]);
       const result = tryApplyConstraintSafely(keep.doc, { ...spec, expression: String(Math.sign(value) * 12) });
       expect(result.ok).toBe(true);
       expect(result.doc.constraints?.map((rule) => rule.id)).toEqual([originalId]);

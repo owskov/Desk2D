@@ -19,7 +19,7 @@ import {
   describeConstraint,
   describeEntity,
   getConstraintEntityBounds,
-  measureDimensionInputValue,
+  measureBuilderDimensionValue,
   type InteractiveConstraintPickSpec,
   isEntityCompatibleWithConstraint,
   paramMsg,
@@ -182,9 +182,9 @@ export const ConstraintBuilderPanel: React.FC<ParametricPanelProps> = ({
   // Prefill the value with what the selection measures today (Ø8 stays 8 instead of jumping to 100).
   const measuredText = useMemo(() => {
     if (cat !== 'dimensional' || compatibleEntities.length < bounds.min) return null;
-    const m = measureDimensionInputValue(dKind, compatibleEntities);
+    const m = measureBuilderDimensionValue(doc, dKind, compatibleEntities);
     return m !== null && Number.isFinite(m) ? String(Number(m.toFixed(6))) : null;
-  }, [cat, dKind, compatibleEntities, bounds.min]);
+  }, [cat, dKind, doc, compatibleEntities, bounds.min]);
   useEffect(() => {
     // Untouched: always show what the current selection measures (empty = "the size you pick"), never a stale number.
     if (!exprTouched) setExpr(measuredText ?? '');

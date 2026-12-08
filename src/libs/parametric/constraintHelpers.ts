@@ -13,7 +13,7 @@ import { dimensionValueMustBePositive, evalParamExpr, exactValueText, exprUsesVa
 import { solveConstraintsSafe, type SafeSolveResult } from './dofAnalyzer';
 import { anchorsForConstraints } from './minimalSolver';
 import { extractConstraintComponent, resolveSingleConstraintPointPair } from './solver';
-import { measureDimensionInputValue, joinedAngleReference } from './inference';
+import { entityConstraintPoints, measureDimensionInputValue, joinedAngleReference } from './inference';
 import { constraintKindName, describeConstraint, describeEntity, entityTypeName, paramLang, paramMsg } from './parametricText';
 import { localizeParamErrors } from './variableDelete';
 import type { AppLanguage } from '../core/i18n';
@@ -235,6 +235,45 @@ function isOrderSensitiveConstraint(c: ParametricConstraint, paramValues?: Recor
   return false;
 }
 
+function matchingSingleDistancePair(
+  constraint: ParametricConstraint,
+  entity: CadEntity,
+  [start, end]: readonly [number, number],
+): [number, number] | undefined {
+  if (constraint.entityIds.length !== 1 || constraint.entityIds[0] !== entity.id) return;
+  const pair = resolveSingleConstraintPointPair(entity, constraint.pointIndices?.[0], constraint.pointIndices?.[1]);
+  if (pair && ((pair[0] === start && pair[1] === end) || (pair[0] === end && pair[1] === start))) return pair;
+}
+
+/** A blank Builder value locks the current measurement in the existing signed reference, when there is one. */
+export function measureBuilderDimensionValue(
+  doc: CadDocument,
+  kind: DimensionalConstraintKind,
+  entities: readonly CadEntity[],
+  paramValues?: Record<string, number>,
+): number | null {
+  const measured = measureDimensionInputValue(kind, entities);
+  if (measured === null || entities.length !== 1 || (kind !== 'horizontalDist' && kind !== 'verticalDist')) return measured;
+  const [entity] = entities;
+  const defaultPair = resolveSingleConstraintPointPair(entity);
+  if (!defaultPair) return measured;
+
+  for (const constraint of doc.constraints ?? []) {
+    if (constraint.category !== 'dimensional' || constraint.kind !== kind) continue;
+    const pair = matchingSingleDistancePair(constraint, entity, defaultPair);
+    if (!pair) continue;
+    const target = resolveConstraintNumericTarget(constraint, paramValues ?? resolveParameters(doc.parameters ?? []).values);
+    if (target === undefined || target >= 0) return measured;
+
+    const points = entityConstraintPoints(entity);
+    const start = points.find((entry) => entry.index === pair[0])?.point;
+    const end = points.find((entry) => entry.index === pair[1])?.point;
+    const axis = kind === 'horizontalDist' ? 'x' : 'y';
+    return start && end && end[axis] < start[axis] ? -measured : measured;
+  }
+  return measured;
+}
+
 /**
  * Upsert a parametric constraint cleanly:
  * - Matches exact `pointIndices`, or the same physical pair for an implicit single-entity distance.
@@ -263,10 +302,7 @@ export function upsertParametricConstraint(
   const filtered = list.filter((c) => {
     const exactSameKind = c.category === next.category && c.kind === next.kind;
     if (!samePointIndices(c.pointIndices, next.pointIndices)) {
-      if (!implicitDistancePair || !singleTarget || !exactSameKind || c.entityIds.length !== 1 || c.entityIds[0] !== singleTarget.id) return true;
-      const pair = resolveSingleConstraintPointPair(singleTarget, c.pointIndices?.[0], c.pointIndices?.[1]);
-      const [start, end] = implicitDistancePair;
-      if (!pair || !((pair[0] === start && pair[1] === end) || (pair[0] === end && pair[1] === start))) return true;
+      if (!implicitDistancePair || !singleTarget || !exactSameKind || !matchingSingleDistancePair(c, singleTarget, implicitDistancePair)) return true;
     }
 
     if (exactSameKind) {
@@ -450,7 +486,7 @@ export function tryApplyConstraintSafely(
     const reusesVariable = Boolean(paramClean) && !spec.overwriteExistingParam && (doc.parameters ?? []).some((p) => p.name === paramClean);
     let rawVal = exprClean;
     if (!rawVal && !reusesVariable) {
-      const m = measureDimensionInputValue(spec.kind as DimensionalConstraintKind, targetEntities);
+      const m = measureBuilderDimensionValue(doc, spec.kind as DimensionalConstraintKind, targetEntities, resolvedValues);
       if (m === null || !Number.isFinite(m)) return { ok: false, doc, warning: paramMsg('needValue', undefined, spec.lang) };
       rawVal = exactValueText(m); // a tiny Ø4e-7 never rounds to 0
     }

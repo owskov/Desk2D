@@ -127,7 +127,7 @@ import {
   constraintKindName,
   entityTypeName,
   isWholeEntityFix,
-  measureDimensionInputValue,
+  measureBuilderDimensionValue,
   paramMsg,
   exactValueText,
 } from '@parametric/index';
@@ -287,7 +287,7 @@ function withMeasuredExpression(
 ): InteractiveConstraintPickSpec {
   if (spec.category !== 'dimensional' || spec.expression?.trim()) return spec;
   const picked = ids.map((id) => doc.entities.find((e) => e.id === id)).filter((e): e is CadEntity => Boolean(e));
-  const m = measureDimensionInputValue(spec.kind as DimensionalConstraintKind, picked);
+  const m = measureBuilderDimensionValue(doc, spec.kind as DimensionalConstraintKind, picked);
   return m !== null && Number.isFinite(m) ? { ...spec, expression: exactValueText(m) } : spec;
 }
 
