@@ -611,6 +611,8 @@ export default {
           'Compare did not choose the corresponding renumbered revision');
         await page.getByTestId('compare-run-btn').click();
         const panel = page.getByTestId('compare-results-panel');
+        const identityChoice = panel.getByTestId('compare-dxf-identity-choice');
+        if (await identityChoice.isVisible()) await identityChoice.getByRole('button', { name: 'Match positions' }).click();
         assert(await panel.getByTestId('compare-count-moved').innerText() === '0', 'Renumbered handles created false arrows');
         assert(await panel.getByTestId('compare-count-added').innerText() === '1', 'The added line did not show in the result');
         assert(/Unchanged: 3.*Ignored on hidden layers: 2/.test(await panel.innerText()), 'Existing visible lines did not remain fixed, or the hidden reference was included');
@@ -747,8 +749,6 @@ export default {
         await question.getByRole('button', { name: 'Keep separate' }).click();
         assert(await copy.isEnabled(), 'Keeping the objects separate did not preserve the Copy candidate');
 
-        await panel.getByRole('button', { name: 'Compare again…' }).click();
-        await page.getByTestId('compare-run-btn').click();
         await question.getByRole('button', { name: 'Match as a move' }).click();
         assert(await panel.getByTestId('compare-count-moved').innerText() === '1' && await copy.count() === 0,
           'Matching the same saved line should show one move and no copy');
@@ -757,7 +757,17 @@ export default {
         const csv = await readDownload(await download);
         assert(csv.includes('moved by X 0 / Y -50'), 'The exported CSV did not retain the chosen Y move');
         await capture('01-dwgcompare-save-move');
-        return 'The question locates both objects; separate objects remain copyable, and matching the saved line gives one move in CSV';
+        await question.getByRole('button', { name: 'Keep separate' }).click();
+        await copy.click();
+        await panel.getByRole('button', { name: 'Copy 1 object', exact: true }).click();
+        await waitRaf(page);
+        const copied = await getActiveDoc(page);
+        assert(copied.entities.length === liveDoc.entities.length + 1 &&
+          copied.entities.some((e) => e.type === 'line' && e.p1.x === 5000 && e.p1.y === 0),
+        'The explicitly separate object was not copied at its saved position');
+        await undo();
+        assert((await getActiveDoc(page)).entities.length === liveDoc.entities.length, 'Undo did not remove the copy');
+        return 'The question locates both objects; matching gives one move in CSV, and keeping separate allows Copy and Undo';
       });
 
       ctx.assert(guards.telemetry.pageErrors.length === 0 && guards.telemetry.consoleErrors.length === 0,

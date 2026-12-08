@@ -2325,7 +2325,7 @@ interface EntitySeqOptions {
   viewportsOut?: RawDxfViewport[];
   /** Optional collector for unsupported entity type names encountered in this sequence. */
   skipped?: { count: number; types: Set<string> };
-  attributeHandles?: Set<string>;
+  auxiliaryHandles?: Set<string>;
   /** Parsed document DIMSTYLE context for TOLERANCE text height resolution. */
   entityCtx?: ParseEntityCtx;
   /** Shared document-wide expansion budget for MINSERT arrays and tables. */
@@ -2349,10 +2349,10 @@ const IGNORED_AUX_ENTITY_TYPES = new Set([
 function parseEntitySequence(pairs: DxfPair[], opts: EntitySeqOptions = {}): CadEntity[] {
   const entities: CadEntity[] = [];
   const { paperOut, viewportsOut, skipped } = opts;
-  const recordAttributeHandle = (pair: DxfPair) => {
-    if (pair.code !== 5 || !opts.attributeHandles) return;
+  const recordAuxiliaryHandle = (pair: DxfPair) => {
+    if (pair.code !== 5 || !opts.auxiliaryHandles) return;
     const handle = pair.value.trim().toUpperCase().replace(/^0+(?=[0-9A-F])/, '');
-    if (/^[0-9A-F]{1,16}$/.test(handle) && handle !== '0' && handle !== 'FFFFFFFFFFFFFFFF') opts.attributeHandles.add(handle);
+    if (/^[0-9A-F]{1,16}$/.test(handle) && handle !== '0' && handle !== 'FFFFFFFFFFFFFFFF') opts.auxiliaryHandles.add(handle);
   };
   let i = 0;
 
@@ -2370,6 +2370,7 @@ function parseEntitySequence(pairs: DxfPair[], opts: EntitySeqOptions = {}): Cad
         polyPairs.push(pairs[i++]);
       }
       const isPaper = parseInt(polyPairs.find((p) => p.code === 67)?.value ?? '0', 10) === 1;
+      if (isPaper) polyPairs.forEach(recordAuxiliaryHandle);
       const flipOcsX = parseFloat(polyPairs.find((p) => p.code === 230)?.value ?? '1') < -0.5;
       const flags = parseInt(polyPairs.find((p) => p.code === 70)?.value ?? '0', 10) || 0;
       const closed = (flags & 1) === 1;
@@ -2385,14 +2386,15 @@ function parseEntitySequence(pairs: DxfPair[], opts: EntitySeqOptions = {}): Cad
       while (i < pairs.length) {
         if (pairs[i].code === 0 && pairs[i].value.toUpperCase() === 'SEQEND') {
           i++;
-          while (i < pairs.length && pairs[i].code !== 0) i++;
+          while (i < pairs.length && pairs[i].code !== 0) recordAuxiliaryHandle(pairs[i++]);
           break;
         }
         if (pairs[i].code === 0 && pairs[i].value.toUpperCase() === 'VERTEX') {
           i++;
           let x = 0, y = 0, bulge = 0, vFlag = 0;
           while (i < pairs.length && pairs[i].code !== 0) {
-            if (pairs[i].code === 10) x = parseFloat(pairs[i].value) || 0;
+            if (pairs[i].code === 5) recordAuxiliaryHandle(pairs[i]);
+            else if (pairs[i].code === 10) x = parseFloat(pairs[i].value) || 0;
             else if (pairs[i].code === 20) y = parseFloat(pairs[i].value) || 0;
             else if (pairs[i].code === 30) { const z = Math.abs(parseFloat(pairs[i].value)); if (Number.isFinite(z) && z > polyZ) polyZ = z; }
             else if (pairs[i].code === 42) bulge = parseFloat(pairs[i].value) || 0;
@@ -2443,6 +2445,8 @@ function parseEntitySequence(pairs: DxfPair[], opts: EntitySeqOptions = {}): Cad
         };
         if (isPaper && paperOut) paperOut.push(plEnt);
         else entities.push(plEnt);
+      } else if (!isPaper) {
+        polyPairs.forEach(recordAuxiliaryHandle);
       }
       continue;
     }
@@ -2452,6 +2456,7 @@ function parseEntitySequence(pairs: DxfPair[], opts: EntitySeqOptions = {}): Cad
       body.push(pairs[i++]);
     }
     if (type === 'VIEWPORT') {
+      body.forEach(recordAuxiliaryHandle);
       if (viewportsOut) {
         let vpId = 0;
         let status = 1;
@@ -2515,12 +2520,14 @@ function parseEntitySequence(pairs: DxfPair[], opts: EntitySeqOptions = {}): Cad
     // Skip them before reporting unsupported entities.
     if (type === 'LWPOLYLINE' && desk2dXdata(body)?.tag === 'REGION_EDGE') continue;
     const isPaper = body.some((p) => p.code === 67 && parseInt(p.value, 10) === 1);
+    if (isPaper) body.forEach(recordAuxiliaryHandle);
     const targetList = isPaper && paperOut ? paperOut : entities;
     const effectiveCtx: ParseEntityCtx | undefined = opts.budget
       ? { ...(opts.entityCtx ?? {}), budget: opts.budget }
       : opts.entityCtx;
     const ent = parseEntityRecord({ type, pairs: body }, false, effectiveCtx);
     if (!ent) {
+      if (!isPaper) body.forEach(recordAuxiliaryHandle);
       if (skipped && !IGNORED_AUX_ENTITY_TYPES.has(type)) {
         skipped.count++;
         skipped.types.add(type);
@@ -2537,7 +2544,7 @@ function parseEntitySequence(pairs: DxfPair[], opts: EntitySeqOptions = {}): Cad
           const subType = pairs[i].value.toUpperCase();
           if (subType === 'SEQEND') {
             i++;
-            while (i < pairs.length && pairs[i].code !== 0) recordAttributeHandle(pairs[i++]);
+            while (i < pairs.length && pairs[i].code !== 0) recordAuxiliaryHandle(pairs[i++]);
             break;
           }
           if (subType !== 'ATTRIB') break;
@@ -2564,7 +2571,7 @@ function parseEntitySequence(pairs: DxfPair[], opts: EntitySeqOptions = {}): Cad
           let aFlipOcs = false;
           while (i < pairs.length && pairs[i].code !== 0) {
             const p = pairs[i++];
-            if (p.code === 5) recordAttributeHandle(p);
+            if (p.code === 5) recordAuxiliaryHandle(p);
             else if (p.code === 2) tag = decodeDxfSymbolName(p.value.trim());
             else if (p.code === 1) val = decodeAutoCadText(p.value);
             else if (p.code === 70) aFlags = parseInt(p.value, 10) || 0;
@@ -3344,16 +3351,16 @@ export function parseDxfWithStats(
           defaultDimStyle: { ...doc.dimStyle, ...headerDimPatch },
           budget: docBudget,
         };
-        const attributeHandles = new Set<string>();
+        const auxiliaryHandles = new Set<string>();
         entities = parseEntitySequence(secPairs, {
           paperOut: primaryPaperEntities,
           viewportsOut: primaryPaperViewports,
           skipped,
-          attributeHandles,
+          auxiliaryHandles,
           entityCtx,
           budget: docBudget,
         });
-        if (attributeHandles.size > 0) doc.dxfAttributeHandles = [...attributeHandles];
+        if (auxiliaryHandles.size > 0) doc.dxfAuxiliaryHandles = [...auxiliaryHandles];
       } else if (secName === 'OBJECTS') {
         let k = 0;
         while (k < secPairs.length) {

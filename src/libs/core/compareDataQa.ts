@@ -879,7 +879,8 @@ export function importCompareEntitiesSafe(
     const original = originalInserts.get(e);
     // The visibility mask must not turn a stacked copy of an existing insert into a new parts-list item.
     const dup = target.entities.some((t) =>
-      (here ? entitiesEquivalent(renamed(e), target, t, target) : entitiesEquivalent(e, landed, t, target))
+      entitiesEquivalent(e, landed, t, target)
+      || (here && entitiesEquivalent(renamed(e), target, t, target))
       || (original && (entitiesEquivalent(original, unmaskedOnLanding, t, target)
         || entitiesEquivalent(original, comparisonSource, t, comparisonTarget, 1e-6, ignored))))
       || accepted.some((t) => entitiesEquivalent(e, source, t, source)
