@@ -22,6 +22,7 @@ export interface CompareSession {
   comparedTabId?: string;
   /** The open drawing is the NEWER revision (then objects only in it are "added"). Default: it is the older one. */
   currentIsNewer?: boolean;
+  dxfIdentity?: 'positions' | 'handles';
   /** Identifies one compare run (the panel zooms to the changes once per run, not on every tab switch). */
   runId?: number;
 }
@@ -164,7 +165,7 @@ export const CompareResultsPanel: React.FC<CompareResultsPanelProps> = ({
       skipHiddenLayers: session.raw.skippedHidden !== undefined,
       dxfIdentity,
     });
-    onChangeSession({ ...session, raw, runId: Date.now() + Math.random() });
+    onChangeSession({ ...session, raw, dxfIdentity, runId: Date.now() + Math.random() });
     onLog([`DWGCOMPARE: Matched DXF objects by ${dxfIdentity === 'positions' ? 'drawing position' : 'DXF handle'}.`]);
   };
   const totalChanges = shown.onlyInA.length + shown.onlyInB.length + moved.length;
@@ -214,13 +215,19 @@ export const CompareResultsPanel: React.FC<CompareResultsPanelProps> = ({
         <li className="muted">Unchanged: {shown.unchanged.length}{session.raw.skippedHidden ? ` · Ignored on hidden layers: ${session.raw.skippedHidden}` : ''}</li>
       </ul>
       {totalChanges === 0 && <p className="prop-hint">No differences found{session.filter !== 'all' ? ' for this filter' : ''}.</p>}
-      {needsIdentityChoice && comparedDoc && (
-        <div className="warning-box" data-testid="compare-dxf-identity-choice">
-          <p>DXF handles and drawing positions suggest different changes. Choose before copying or exporting.</p>
-          <div className="compare-action-row">
-            <button type="button" className="mini-btn" onClick={() => chooseIdentity('positions')}>Match positions</button>
-            <button type="button" className="mini-btn" onClick={() => chooseIdentity('handles')}>Use preserved handles</button>
-          </div>
+      {(needsIdentityChoice || (session.dxfIdentity && comparedDoc)) && (
+        <div className={needsIdentityChoice ? 'warning-box' : undefined} data-testid="compare-dxf-identity-choice">
+          {needsIdentityChoice && <p>
+            {comparedDoc
+              ? 'DXF handles and drawing positions suggest different changes. Choose before copying or exporting.'
+              : 'Reopen the compared drawing and run Compare again to choose a DXF match before exporting.'}
+          </p>}
+          {comparedDoc && (
+            <div className="compare-action-row" role="group" aria-label="DXF matching method">
+              <button type="button" className={session.dxfIdentity === 'positions' ? 'mini-btn accent' : 'mini-btn'} aria-pressed={session.dxfIdentity === 'positions'} onClick={() => chooseIdentity('positions')}>Match positions</button>
+              <button type="button" className={session.dxfIdentity === 'handles' ? 'mini-btn accent' : 'mini-btn'} aria-pressed={session.dxfIdentity === 'handles'} onClick={() => chooseIdentity('handles')}>Use preserved handles</button>
+            </div>
+          )}
         </div>
       )}
       <div className="compare-filter-row" role="group" aria-label="Show changes">
@@ -242,6 +249,7 @@ export const CompareResultsPanel: React.FC<CompareResultsPanelProps> = ({
           type="button"
           className="mini-btn"
           disabled={needsIdentityChoice}
+          title={needsIdentityChoice ? (!comparedDoc ? 'Reopen the compared drawing and run Compare again.' : 'Choose how to match the DXF objects first.') : undefined}
           onClick={() => {
             const csv = compareResultToCsv(shown, { current: session.currentName, compared: session.comparedName, currentIsNewer: newer }, localeCsvSeparator());
             onDownloadBlob(new Blob(['﻿' + csv], { type: 'text/csv;charset=utf-8' }), `${doc.name.replace(/[\\/:*?"<>|\s]+/g, '_')}_compare.csv`);

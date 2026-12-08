@@ -655,7 +655,10 @@ export default {
         for (const rev of ['B', 'A']) {
           const name = `IdentityChoice_rev${rev}`;
           const file = path.join(tmpDir, `${name}.dxf`);
-          fs.writeFileSync(file, makeRenumberedLineDxf(rev, { linePositions: rev === 'B' ? [0, 200, 350] : [0, 100, 200] }));
+          fs.writeFileSync(file, makeRenumberedLineDxf(rev, {
+            linePositions: rev === 'B' ? [0, 200, 350] : [0, 100, 200],
+            extraCircle: rev === 'B',
+          }));
           await page.locator('[data-testid="file-open-input"]').setInputFiles(file);
           await page.waitForFunction((label) => document.querySelector('.doc-tab.active')?.textContent?.includes(label), name);
         }
@@ -665,18 +668,42 @@ export default {
         const choice = panel.getByTestId('compare-dxf-identity-choice');
         assert(await choice.isVisible(), 'The user was not asked how to match conflicting DXF evidence');
         assert(await panel.getByRole('button', { name: 'Export CSV' }).isDisabled(), 'The unconfirmed comparison can be exported');
-        assert(await panel.getByRole('button', { name: /Copy 1 added object into this drawing/ }).isDisabled(),
+        assert(await panel.getByRole('button', { name: /Copy 2 added objects into this drawing/ }).isDisabled(),
           'The user can copy an unconfirmed addition');
         await capture('01-dwgcompare-identity-choice');
-        await choice.getByRole('button', { name: 'Use preserved handles' }).click();
+        const byHandle = choice.getByRole('button', { name: 'Use preserved handles' });
+        await byHandle.click();
+        assert(await byHandle.getAttribute('aria-pressed') === 'true', 'The card does not show the chosen match');
         assert(await panel.getByTestId('compare-count-moved').innerText() === '2', 'Preserved handles did not reproduce both moves');
-        assert(await panel.getByTestId('compare-count-added').innerText() === '0', 'A moved object can be copied as an addition');
-        await panel.getByRole('button', { name: 'Compare again…' }).click();
+        assert(await panel.getByTestId('compare-count-added').innerText() === '1', 'A moved line is counted as an addition');
+        const download = page.waitForEvent('download', { timeout: 5000 });
+        await panel.getByRole('button', { name: 'Export CSV' }).click();
+        const csv = await readDownload(await download);
+        assert(csv.includes('moved by X 100 / Y 0') && csv.includes('moved by X 150 / Y 0'),
+          'Exported moves differ from the selected DXF handle match');
+        await capture('01-dwgcompare-identity-handles');
+        const byPosition = choice.getByRole('button', { name: 'Match positions' });
+        await byPosition.click();
+        assert(await byPosition.getAttribute('aria-pressed') === 'true', 'The user cannot switch to position matching from the card');
+        await panel.getByRole('button', { name: /Copy 2 added objects into this drawing/ }).click();
+        await panel.getByRole('button', { name: 'Copy 2 objects', exact: true }).click();
+        await waitRaf(page);
+        const doc = await getActiveDoc(page);
+        assert(doc.entities.length === 5 && doc.entities.some((e) => e.type === 'line' && e.p1.x === 350) &&
+          doc.entities.some((e) => e.type === 'circle' && e.center.x === 420), 'Position matching copied the wrong objects');
+        await undo();
+        assert((await getActiveDoc(page)).entities.length === 3, 'Undo did not remove both copied objects');
+        await switchTab(/IdentityChoice_revB/);
+        await clickRibbonTool(page, /^DWG Compare$/i);
         await page.getByTestId('compare-run-btn').click();
-        await choice.getByRole('button', { name: 'Match positions' }).click();
-        await panel.getByRole('button', { name: /Copy 1 added object into this drawing/ }).click();
-        assert(await panel.getByRole('button', { name: 'Copy 1 object', exact: true }).isEnabled(), 'The chosen position comparison cannot be copied');
-        return 'Warns before Copy or CSV; preserved handles show two moves, while position matching allows one chosen copy';
+        assert(await choice.isVisible() && await panel.getByRole('button', { name: 'Export CSV' }).isDisabled(),
+          'Comparing from the newer drawing skipped the identity choice');
+        const comparedTab = page.locator('.doc-tab', { hasText: /IdentityChoice_revA/ });
+        if ((await comparedTab.innerText()).includes('*')) page.once('dialog', (dialog) => dialog.accept());
+        await comparedTab.locator('.doc-tab-close').click();
+        assert((await choice.innerText()).includes('Reopen the compared drawing'),
+          'Export remains disabled without recovery guidance after closing the other drawing');
+        return 'An independent circle leaves the match choice intact. Both moves are exported, the chosen copy adds the intended objects, and a closed drawing has recovery guidance';
       });
 
       ctx.assert(guards.telemetry.pageErrors.length === 0 && guards.telemetry.consoleErrors.length === 0,

@@ -6483,6 +6483,13 @@ html, body, #root {
 .compare-legend .muted { color: var(--text-muted); }
 .compare-filter-row, .compare-action-row { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 6px; }
 .compare-import-btn { width: 100%; margin-top: 2px; }
+.compare-results-panel :is(.mini-btn, .btn-secondary):disabled {
+  background: var(--bg-panel-alt);
+  color: var(--text-muted);
+  border-color: var(--border);
+  cursor: not-allowed;
+  opacity: 0.65;
+}
 .compare-copy-note { margin: 4px 0 0; font-size: 11px; color: var(--text-muted, #94a3b8); }
 .compare-import-confirm { border-top: 1px solid var(--border); margin-top: 6px; padding-top: 6px; }
 .scope-row { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; margin-bottom: 8px; }

@@ -1550,6 +1550,74 @@ describe('Post round 10 fixes', () => {
     expect(importCompareEntitiesSafe(old, next, byPosition.onlyInB).doc.entities.at(-1)).toMatchObject({ type: 'insert', position: { x: 0 } });
   });
 
+  it.each([
+    { old: [0, 100, 200], next: [0, 200, 350], oldCircle: undefined, nextCircle: 'EE', removed: 100, added: 350 },
+    { old: [-1000, 100, 200], next: [-1000, 0, 100, 200], oldCircle: 'EE', nextCircle: 'EF', removed: undefined, added: 0 },
+    { old: [100, 200, 300], next: [200, 300, 900], oldCircle: undefined, nextCircle: undefined, removed: 100, added: 900 },
+  ])('offers the DXF match for attributed inserts independently of circles: $old → $next', (entry) => {
+    const make = (name: string, positions: number[], circleHandle?: string) => {
+      const doc = withBlocks(createBlankDocument(name, 'mm'));
+      doc.entities = positions.map((x) => chair(doc, `at-${x}`, x, 0));
+      if (circleHandle) doc.entities.push({ ...makeBaseProps(doc), type: 'circle', center: { x: 6000, y: 0 }, radius: 25, dxfHandle: circleHandle });
+      return parseDxf(writeDxf(doc), name);
+    };
+    const a = make('A', entry.old, entry.oldCircle), b = make('B', entry.next, entry.nextCircle);
+    const positions = (entities: CadEntity[]) => entities.filter((e) => e.type === 'insert').map((e) => e.position.x);
+    const opts = { detectMoves: true } as const;
+    for (const [left, right, removed, added] of [[a, b, entry.removed, entry.added], [b, a, entry.added, entry.removed]] as const) {
+      const undecided = compareDrawings(left, right, 1e-6, opts);
+      expect(undecided.needsDxfIdentityChoice).toBe(true);
+      const byPosition = compareDrawings(left, right, 1e-6, { ...opts, dxfIdentity: 'positions' });
+      expect(positions(byPosition.onlyInA)).toEqual(removed === undefined ? [] : [removed]);
+      expect(positions(byPosition.onlyInB)).toEqual(added === undefined ? [] : [added]);
+      const copied = importCompareEntitiesSafe(left, right, byPosition.onlyInB).doc.entities.slice(left.entities.length);
+      expect(positions(copied)).toEqual(positions(byPosition.onlyInB));
+    }
+    if (entry.next.includes(350)) {
+      const byHandle = compareDrawings(a, b, 1e-6, { ...opts, dxfIdentity: 'handles' });
+      expect(byHandle.moved?.map(({ dx }) => dx)).toEqual([100, 150]);
+      expect(byHandle.onlyInB.map((entity) => entity.type)).toEqual(['circle']);
+      expect(compareResultToCsv(byHandle)).toContain('moved by X 150 / Y 0');
+    }
+  });
+
+  it('offers geometric matching for a moved line that gained a handle during DXF Save As', () => {
+    const base = createBlankDocument('Imported', 'mm');
+    base.entities = [0, 100, 200].map((x) => line(base, `at-${x}`, x, 0, x + 10, 0));
+    const open = parseDxf(writeDxf(base), base.name);
+    open.entities.push(line(open, 'live', 5000, 0, 5010, 0));
+    const saved = parseDxf(writeDxf(open), 'Saved');
+    open.entities[3] = line(open, 'live', 5000, 50, 5010, 50);
+    for (const [a, b, dy] of [[open, saved, -50], [saved, open, 50]] as const) {
+      expect(compareDrawings(a, b, 1e-6, { detectMoves: true }).needsDxfIdentityChoice).toBe(true);
+      const byPosition = compareDrawings(a, b, 1e-6, { detectMoves: true, dxfIdentity: 'positions' });
+      expect(byPosition.moved?.map((move) => move.dy)).toEqual([dy]);
+      expect(byPosition.onlyInB).toEqual([]);
+      const byHandle = compareDrawings(a, b, 1e-6, { detectMoves: true, dxfIdentity: 'handles' });
+      expect(byHandle.moved).toEqual([]);
+      expect(importCompareEntitiesSafe(a, b, byHandle.onlyInB).imported).toBe(1);
+    }
+  });
+
+  it('preserves in-place lines when an inserted attribute block reuses DXF handles', () => {
+    const make = (name: string, positions: number[]) => {
+      const doc = withBlocks(createBlankDocument(name, 'mm'));
+      doc.blocks.STOL.attDefs = doc.blocks.STOL.attDefs?.slice(0, 1);
+      doc.entities = positions.map((x) => x === 900 ? chair(doc, 'title', x, 0) : line(doc, `at-${x}`, x, 0, x + 10, 0));
+      return parseDxf(writeDxf(doc), name);
+    };
+    const a = make('A', [0, 100, 200, 300, 400]), b = make('B', [0, 900, 200]);
+    for (const [left, right] of [[a, b], [b, a]] as const) {
+      const result = compareDrawings(left, right, 1e-6, { detectMoves: true });
+      expect(result.needsDxfIdentityChoice).toBeUndefined();
+      expect(result.unchanged).toHaveLength(2);
+      expect(result.moved).toEqual([]);
+    }
+    const result = compareDrawings(a, b, 1e-6, { detectMoves: true });
+    expect(result.onlyInA).toMatchObject([100, 300, 400].map((x) => ({ p1: { x } })));
+    expect(result.onlyInB).toMatchObject([{ type: 'insert', position: { x: 900 } }]);
+  });
+
   it('ignores visual overrides on hidden attribute layers while comparing their parts-list values', () => {
     const make = (name: string, height: number, attribute: string) => {
       const doc = createBlankDocument(name, 'mm');
