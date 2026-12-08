@@ -27,7 +27,7 @@ export interface UpdateDialogProps {
   onChangeMode: (mode: AppUpdateMode) => void;
   updateTelemetryConsent?: boolean;
   onChangeTelemetryConsent?: (enabled: boolean) => void;
-  onSaveAllDrawings?: () => boolean;
+  onSaveAllDrawings?: () => boolean | Promise<boolean>;
 }
 
 function formatByteSize(bytes: number): string {
@@ -309,9 +309,11 @@ export const UpdateDialog: React.FC<UpdateDialogProps> = ({
                   className="mini-btn accent"
                   data-testid="update-save-all-btn"
                   onClick={() => {
-                    if (onSaveAllDrawings()) {
-                      setBackupTriggered(true);
-                    }
+                    void Promise.resolve(onSaveAllDrawings()).then((ok) => {
+                      if (ok) {
+                        setBackupTriggered(true);
+                      }
+                    });
                   }}
                 >
                   {tUi('update.dialog.saveAllBtn', uiLang)}

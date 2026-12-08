@@ -1083,10 +1083,30 @@ export function renderHomePage({ t, lang, config, vars, featuresData, videosData
       moreCells.push(`<div><h4 class="label mono">${esc(t.s7.winSourceLabel)}</h4><p>${winSrcLink}${esc(winSourceNote)}</p></div>`);
     }
     if (config.links?.repository) {
+      const repoClean = String(config.links.repository).replace(/\/+$/, '');
       moreCells.push(`<div><h4 class="label mono">${esc(t.s7.repoLabel)}</h4><p><a href="${esc(config.links.repository)}" rel="noopener">${esc(t.s7.repoLink)}</a></p></div>`);
+      if (t.s7.releasesArchiveLabel && t.s7.releasesArchiveLink) {
+        moreCells.push(`<div><h4 class="label mono">${esc(t.s7.releasesArchiveLabel)}</h4><p><a href="${esc(`${repoClean}/releases`)}" target="_blank" rel="noopener">${esc(t.s7.releasesArchiveLink)}</a></p></div>`);
+      }
     }
-    const reqBody = (hasDemo && hasDl) ? t.s7.reqBodyBoth : t.s7.reqBodyDl;
-    moreCells.push(`<div><h4 class="label mono">${esc(t.s7.reqLabel)}</h4><p>${esc(reqBody)}</p></div>`);
+
+    const sysreqHtml = Array.isArray(t.s7.sysreqItems) && t.s7.sysreqItems.length
+      ? `<section class="download-sysreq" id="requirements" aria-labelledby="sysreq-title">
+            <div class="download-sysreq__head">
+              <h3 id="sysreq-title" class="download-sysreq__title mono">${esc(t.s7.sysreqTitle)}</h3>
+              <p class="download-sysreq__sub mono">${esc(t.s7.sysreqSub)}</p>
+            </div>
+            <dl class="sysreq-grid">
+              ${t.s7.sysreqItems.map((item) => `<div class="sysreq-item">
+                <dt class="label mono">${esc(item.label)}</dt>
+                <dd>
+                  <p class="sysreq-item__val">${esc(item.value)}</p>
+                  <p class="sysreq-item__note">${esc(item.note)}</p>
+                </dd>
+              </div>`).join('\n              ')}
+            </dl>
+          </section>`
+      : '';
 
     const detailsHtml = `<details class="download-more" id="other-downloads">
             <summary class="download-more__summary">
@@ -1104,7 +1124,7 @@ export function renderHomePage({ t, lang, config, vars, featuresData, videosData
             </div>
           </details>`;
 
-    downloadBodyHtml = `<div class="download-grid">${recCardHtml}${guideCardHtml}${detailsHtml}</div>`;
+    downloadBodyHtml = `<div class="download-grid">${recCardHtml}${guideCardHtml}${detailsHtml}${sysreqHtml}</div>`;
   }
 
   const allFaqItems = buildFaqList({ t, config, vars });

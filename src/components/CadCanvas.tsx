@@ -474,7 +474,7 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Control') {
+      if (e.key === 'Control' || e.key === 'Meta') {
         const held = e.type === 'keydown';
         if (ctrlHeldRef.current !== held) {
           ctrlHeldRef.current = held;
@@ -1428,9 +1428,10 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
 
   // Coalesce high-frequency (e.g. 1000 Hz) mousemove bursts to at most 1 hit-test / snap per display frame
   const handleMouseMove = (e: React.MouseEvent) => {
-    if (ctrlHeldRef.current !== e.ctrlKey) {
-      ctrlHeldRef.current = e.ctrlKey;
-      setCtrlHeld(e.ctrlKey);
+    const modHeld = e.ctrlKey || e.metaKey;
+    if (ctrlHeldRef.current !== modHeld) {
+      ctrlHeldRef.current = modHeld;
+      setCtrlHeld(modHeld);
     }
     pendingMouseRef.current = { clientX: e.clientX, clientY: e.clientY };
     if (mouseMoveRafRef.current === null) {
@@ -1559,10 +1560,11 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
         };
         return;
       }
+      const modHeld = e.ctrlKey || e.metaKey;
       if (isObjectPickStep(activeCommand)) {
         // Object-pick step: pass raw world click coordinate so OSNAP never hijacks rim picks,
-        // while preserving Ctrl suppression for FILLET/CHAMFER corner inference!
-        onCommandPoint(wp, pickTol, e.ctrlKey ? { suppressConstraints: true } : undefined);
+        // while preserving Ctrl/Cmd suppression for FILLET/CHAMFER corner inference!
+        onCommandPoint(wp, pickTol, modHeld ? { suppressConstraints: true } : undefined);
       } else {
         // Point-entry step: resolve snap freshly against THIS clicked pane's camera & honor one-shot OSNAP override!
         const cmdSnapDoc = buildSnapDoc(doc, placingLeaderTip);
@@ -1580,7 +1582,7 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
             );
         let commitPt = freshSnap.point;
         let inferredPreviews: InferredConstraintPreview[] | undefined;
-        if (doc.settings.inferConstraints && !e.ctrlKey && !activeCommand.pointModifier) {
+        if (doc.settings.inferConstraints && !modHeld && !activeCommand.pointModifier) {
           const validHoveredLine =
             hoveredLineRef.current && doc.entities.some((ent) => ent.id === hoveredLineRef.current?.id)
               ? hoveredLineRef.current
@@ -1620,7 +1622,7 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
         onCommandPoint(commitPt, pickTol, {
           endSnap: freshSnap,
           inferredPreviews,
-          suppressConstraints: e.ctrlKey,
+          suppressConstraints: modHeld,
         });
       }
       trackedPoints.current = [];
@@ -2456,7 +2458,7 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
                   e.preventDefault();
                   e.stopPropagation();
                   setDynAnchor(null);
-                  commitDynInput(e.ctrlKey || ctrlHeld);
+                  commitDynInput(e.ctrlKey || e.metaKey || ctrlHeld);
                 } else if (e.key === 'Escape') {
                   e.preventDefault();
                   e.stopPropagation();
@@ -2519,7 +2521,7 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
                   e.preventDefault();
                   e.stopPropagation();
                   setDynAnchor(null);
-                  commitDynInput(e.ctrlKey || ctrlHeld);
+                  commitDynInput(e.ctrlKey || e.metaKey || ctrlHeld);
                 } else if (e.key === 'Escape') {
                   e.preventDefault();
                   e.stopPropagation();
