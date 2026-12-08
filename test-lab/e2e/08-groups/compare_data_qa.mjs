@@ -690,7 +690,9 @@ export default {
           await viewer.getByRole('button', { name: 'Tegn', exact: true }).click();
           await viewer.mouse.move(start.x, start.y);
           await viewer.mouse.down();
-          await viewer.mouse.move(end.x, end.y, { steps: 6 });
+          await viewer.mouse.move(end.x, end.y, { steps: 10 });
+          assert(!(await viewer.evaluate(() => getSelection()?.toString())),
+            'Drawing a review stroke selected text while dragging');
           await viewer.mouse.up();
           assert(!(await viewer.evaluate(() => getSelection()?.toString())),
             'Drawing a review stroke also selected text in the exported drawing');
@@ -709,10 +711,21 @@ export default {
           const markupDl = await markupDlP;
           assert(/_redlines_Test_Client_.*\.json$/.test(markupDl.suggestedFilename()), 'Saved name should identify drawing, reviewer and time');
           exportedMarkup = JSON.parse(await readDownload(markupDl));
-          assert(exportedMarkup.author === 'Test Client' && exportedMarkup.notes[0]?.text === 'Flyt bordet' && exportedMarkup.strokes.length === 1,
+          assert(exportedMarkup.author === 'Test Client' && exportedMarkup.notes[0]?.text === 'Flyt bordet' &&
+            exportedMarkup.strokes.length === 1 && exportedMarkup.strokes[0].points.length === 11,
             'The saved file is missing the reviewer, note or stroke');
           markupFile = path.join(tmpDir, markupDl.suggestedFilename());
           await capture('07-shareviewer', viewer);
+          await viewer.getByRole('button', { name: 'Flyt / zoom', exact: true }).click();
+          const beforePan = await viewer.locator('#wrap').evaluate(el => el.style.transform);
+          await viewer.mouse.move(start.x, start.y);
+          await viewer.mouse.down();
+          await viewer.mouse.move(end.x, end.y, { steps: 10 });
+          await viewer.mouse.up();
+          assert(await viewer.locator('#wrap').evaluate(el => el.style.transform) !== beforePan,
+            'Dragging in pan mode did not move the drawing');
+          assert(!(await viewer.evaluate(() => getSelection()?.toString())),
+            'Panning the exported drawing also selected its text');
         } finally {
           await viewerContext.close();
         }
