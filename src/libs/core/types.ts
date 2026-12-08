@@ -472,6 +472,11 @@ export interface MTextEntity extends BaseEntity {
   fieldExpr?: string;
 }
 
+export interface AssociativeFillBoundary {
+  loops: Point2D[][];
+  pieces: { outer: number; holes: number[] }[];
+}
+
 export interface HatchEntity extends BaseEntity {
   type: 'hatch';
   loops: Point2D[][];
@@ -481,6 +486,8 @@ export interface HatchEntity extends BaseEntity {
   solidOpacity?: number;
   /** Associative boundary source entity IDs (null/empty entries preserve loop index alignment for unmatched loops) */
   associativeIds?: (string | null)[];
+  /** Source loops and their original hole ownership when the displayed loops need clipping. */
+  associativeBoundary?: AssociativeFillBoundary;
   /** Gap tolerance used when detecting boundaries (HPGAPTOL, FR-014) */
   gapTolerance?: number;
   /** Island detection mode (FR-014) */
@@ -501,6 +508,7 @@ export interface GradientEntity extends BaseEntity {
   opacity?: number;
   /** Associative boundary source entity IDs per loop (null = loop traced from loose segments), shared with HATCH. */
   associativeIds?: (string | null)[];
+  associativeBoundary?: AssociativeFillBoundary;
 }
 
 export interface RegionEntity extends BaseEntity {

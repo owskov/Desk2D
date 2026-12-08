@@ -233,12 +233,56 @@ describe('REGION & 2D booleans — verb-first, keep originals, clear messages', 
     const reloaded = { ...gradientDoc, entities: gradientDoc.entities.map((e) => e.type === 'gradient'
       ? { ...e, loops: e.loops.map((loop) => loop.map((p) => ({ ...p }))) }
       : e) };
-    const moved = { ...reloaded, entities: reloaded.entities.map((e) => e.id === outer.id ? { ...outer, center: { x: 250, y: 150 } } : e) };
+    const moved = { ...reloaded, entities: reloaded.entities.map((e) => e.id === outer.id ? { ...outer, center: { x: 200.01, y: 150 } } : e) };
     const updated = syncAssociativeHatches(moved).entities.find((e) => e.type === 'gradient')!;
     expect(updated.loops[0]).toHaveLength(gradient.loops[0].length);
     for (const [i, p] of updated.loops[0].entries()) {
-      expect(p.x - gradient.loops[0][i].x).toBeCloseTo(50, 8);
+      expect(p.x - gradient.loops[0][i].x).toBeCloseTo(0.01, 8);
       expect(p.y).toBeCloseTo(gradient.loops[0][i].y, 8);
+    }
+  });
+
+  it.each([false, true])('keeps an edited ring fill inside its outer boundary (keep originals %s)', async (keep) => {
+    const { serializeProject, deserializeProject } = await import('../libs/export/projectIO');
+    const doc = gardenDoc();
+    const outer = circle('outer', 200, 150, 40);
+    const inner = circle('inner', 200, 150, 39.96);
+    doc.entities = [outer, inner];
+    const mixed = apply(doc, finishPickedBoolean('REGION', doc, [inner.id], keep));
+    let active = apply(mixed, startCommand('GRADIENT', mixed, new Set(mixed.entities.map((e) => e.id))));
+    const original = active.entities.find((e) => e.type === 'gradient')!;
+    for (const x of [250, 310, 200]) {
+      active = syncAssociativeHatches({ ...active, entities: active.entities.map((e) => e.id === outer.id ? { ...outer, center: { x, y: 150 } } : e) });
+      const gradient = active.entities.find((e) => e.type === 'gradient')!;
+      expect(pointInLoops({ x: 200, y: 150 }, gradient.loops)).toBe(false);
+      expect(pointInLoops({ x: x + 20, y: 150 }, gradient.loops)).toBe(x !== 200);
+      if (x === 250) {
+        expect(pointInLoops({ x: 225, y: 150 }, gradient.loops)).toBe(false);
+        active = deserializeProject(serializeProject(active));
+      }
+    }
+    const restored = active.entities.find((e) => e.type === 'gradient')!;
+    expect(restored.loops.map((loop) => loop.length)).toEqual(original.loops.map((loop) => loop.length));
+    expect(restored.associativeIds).toEqual(original.associativeIds);
+  });
+
+  it.each([false, true])('selects a tight ring at either canvas point (keep originals %s)', (keep) => {
+    const doc = gardenDoc();
+    const inner = circle('inner', 200, 150, 39.96);
+    doc.entities = [circle('outer', 200, 150, 40), inner];
+    doc.blocks = { T: tileBlock('T', 4, 4) };
+    const mixed = apply(doc, finishPickedBoolean('REGION', doc, [inner.id], keep));
+    for (const point of [{ x: 239.98, y: 150 }, { x: 239.931842, y: 151.961726 }]) {
+      const gradientState = startCommand('GRADIENT', mixed, new Set()).nextState!;
+      const filled = apply(mixed, handleCommandPoint(gradientState, point, mixed, 0.004));
+      const gradient = filled.entities.find((e) => e.type === 'gradient')!;
+      expect(gradient?.loops.map((loop) => loop.length)).toEqual([256, 256]);
+      expect(pointInLoops({ x: 200, y: 150 }, gradient.loops)).toBe(false);
+      const hatchState = createSuperHatchFillState(mixed, { ...DEFAULT_SUPERHATCH_OPTIONS, items: ['T'] });
+      const tiled = apply(mixed, handleCommandPoint(hatchState, point, mixed, 0.004));
+      const inserts = tiled.entities.filter((e) => e.type === 'insert');
+      expect(inserts.length).toBeGreaterThan(0);
+      expect(inserts.some((e) => Math.hypot(e.position.x - 200, e.position.y - 150) < 30)).toBe(false);
     }
   });
 

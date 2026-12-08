@@ -1,5 +1,5 @@
 import { booleanLoops2D, dist, filterHatchLoopsByIslandMode, Point2D, pointInPolygon, polarPoint, polygonArea, polygonBooleanArea } from '@geom/index';
-import type { CadDocument, CadEntity, CircleEntity, Layer } from './types';
+import type { AssociativeFillBoundary, CadDocument, CadEntity, CircleEntity, Layer } from './types';
 import { detectEnclosedLoops, entityBBox, extractClosedLoop } from './entityOps';
 import { isEntityVisible } from './colors';
 import { detectEnclosedLoopsWithGapTol } from './v4ModifyOps';
@@ -184,6 +184,41 @@ function withRegion(doc: CadDocument, pt: Point2D, traced: Point2D[][] | null): 
   return tracedNet <= regionNet * (1 + 1e-6) + 1e-9 ? traced : regionLoops;
 }
 
+/** Use the closed-shape grouping when a region forms a boundary of a native circle's fill. */
+function withCircularShape(doc: CadDocument, point: Point2D, current: Point2D[][] | null): Point2D[][] | null {
+  if (!doc.entities.some((e) => e.type === 'region' && isEntityVisible(e, doc))) return current;
+  let best = current;
+  let bestArea = current ? polygonBooleanArea(current) : Infinity;
+  for (const entity of doc.entities) {
+    if (entity.type !== 'circle' || !isEntityVisible(entity, doc) || dist(point, entity.center) >= entity.radius) continue;
+    const loops = fillAreaOfShape(doc, entity);
+    if (!loops || !pointInCircularFill(point, loops)) continue;
+    if (best) {
+      const currentOuter = outerOf(best);
+      if (!sameLoop(loops[0], currentOuter) && !loopNearlyInside(loops[0], currentOuter)) continue;
+    }
+    const area = polygonBooleanArea(loops);
+    const previous = best;
+    const equivalent = previous?.length === loops.length && loops.every((l) => previous.some((b) => sameLoop(l, b)));
+    const preferFiner = equivalent && loops.reduce((n, l) => n + l.length, 0) > previous.reduce((n, l) => n + l.length, 0);
+    if (preferFiner || (!equivalent && area <= bestArea)) {
+      bestArea = area;
+      best = loops;
+    }
+  }
+  return best;
+}
+
+// Test the seed against the actual radii so it can reach the ring between sampled chords.
+function pointInCircularFill(point: Point2D, loops: readonly Point2D[][]): boolean {
+  let inside = false;
+  for (const loop of loops) {
+    const circle = readSampledCircle(loop);
+    if (circle ? dist(point, circle.center) < circle.radius : pointInPolygon(point, loop)) inside = !inside;
+  }
+  return inside;
+}
+
 /** The largest loop of an even-odd loop set (its outer boundary). */
 function outerOf(loops: readonly Point2D[][]): Point2D[] {
   let best = loops[0];
@@ -217,23 +252,32 @@ export function detectFillArea(doc: CadDocument, pt: Point2D): FillAreaResult | 
     doc.settings.hatchGapTolerance ?? 0,
     doc.settings.hatchIslandMode ?? 'normal',
   );
-  const picked = withRegion(view, pt, detected.loops);
+  const region = withRegion(view, pt, detected.loops);
+  const picked = withCircularShape(view, pt, region);
   if (!picked) return { loops: null, leakPoints: detected.leakPoints };
   const loops = normalizeFillLoops(picked);
   const traced = picked === detected.loops;
+  const fromCircle = picked !== region;
   return {
     loops,
-    associativeIds: traced ? matchLoopsToSources(view, loops) : loops.map(() => null),
+    associativeIds: traced || fromCircle ? matchLoopsToSources(view, loops) : loops.map(() => null),
     usedGapBridge: traced && detected.usedGapBridge,
-    fromRegion: !traced,
+    fromRegion: !traced && !fromCircle,
   };
 }
+
+const nativeCircleLoops = new WeakMap<CircleEntity, Point2D[][]>();
 
 /**
  * Closed loops of a selected entity (closed polyline, circle, ellipse, region, hatch, gradient, …),
  * keeping region holes. Returns null for open geometry.
  */
 export function entityFillLoops(ent: CadEntity): Point2D[][] | null {
+  if (ent.type === 'circle') {
+    let loops = nativeCircleLoops.get(ent);
+    if (!loops) nativeCircleLoops.set(ent, loops = [extractClosedLoop(ent)!]);
+    return loops;
+  }
   if (ent.type === 'region' || ent.type === 'hatch' || ent.type === 'gradient') {
     return ent.loops.length > 0 ? ent.loops : null;
   }
@@ -674,6 +718,26 @@ export function groupSelectedFillAreas(ents: readonly CadEntity[]): Point2D[][][
     }
   });
   return [...areas.values()].map(normalizeFillLoops);
+}
+
+/** Keep edited cutouts inside their original pieces and retain their full source loops for later edits. */
+export function clipEditedFill(
+  previous: Point2D[][], updated: Point2D[][], boundary?: AssociativeFillBoundary,
+): { loops: Point2D[][]; associativeBoundary: AssociativeFillBoundary | undefined } {
+  if (previous.length < 2) return { loops: updated, associativeBoundary: undefined };
+  const pieces = boundary?.pieces ?? componentsOf(previous).map((p) => ({
+    outer: previous.indexOf(p.outer), holes: p.holes.map((h) => previous.indexOf(h)),
+  }));
+  if (pieces.every((p) => p.holes.every((h) => loopInside(updated[h], updated[p.outer])))) {
+    return { loops: updated, associativeBoundary: undefined };
+  }
+  let fill: Point2D[][] = [];
+  for (const piece of pieces) {
+    let area = [updated[piece.outer]];
+    for (const hole of piece.holes) area = booleanLoops2D(area, [updated[hole]], 'subtract');
+    fill = fill.length ? booleanLoops2D(fill, area, 'union') : area;
+  }
+  return { loops: fill, associativeBoundary: { loops: updated, pieces } };
 }
 
 /** Filled pieces and holes of an even-odd loop set (for messages). */
