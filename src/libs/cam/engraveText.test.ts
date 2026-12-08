@@ -1047,9 +1047,15 @@ describe('engrave apply + DXF output', () => {
     expect(savedArc).toMatchObject({ type: 'ellipse', startAngle: 0 });
     if (savedArc.type === 'ellipse') expect(savedArc.endAngle).toBeCloseTo(Math.PI);
     expect(saved.entities.find((e) => e.type === 'text')).toMatchObject({ layer: 'ENGRAVE', colorAci: 5 });
+    const shortWrapped = inBlock([{ ...ellipse, startAngle: 2 * Math.PI - 0.0004, endAngle: 0.0004 }]);
+    const tiny = { ...ellipse, rx: 0.005, ry: 0.0025 };
+    const tinyArc = parseDxf(writeDxf(inBlock([tiny])));
+    const tinyClosed = parseDxf(writeDxf(inBlock([{ ...tiny, endAngle: 2 * Math.PI }])));
+    expect(planEngraving(shortWrapped, input, P()).status).toBe('ok');
+    expect(planEngraving(tinyArc, input, P()).status).toBe('ok');
     const complete = inBlock([{ ...ellipse, endAngle: 2 * Math.PI }]);
     const chained = inBlock([ellipse, { ...base, layer: '0', id: 'diameter', type: 'line', p1: { x: 75, y: 50 }, p2: { x: 125, y: 50 } }]);
-    for (const blocked of [complete, chained]) {
+    for (const blocked of [complete, chained, tinyClosed]) {
       expect(planEngraving(blocked, input, P())).toMatchObject({ status: 'layer-conflict', fits: false, conflictConfirmable: false });
     }
   });
