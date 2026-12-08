@@ -1,0 +1,811 @@
+/**
+ * Smart domain tools of the `symbol_library` preview group (FR-042 / FR-044):
+ * WALLOPENING, ROOMTAG, WIRECONNECT, AUTOWIRENUM and WIREREPORT.
+ *
+ * Kept in its own module so the shared command runners only delegate here. All three pick tools
+ * run continuously (stamp/connect again until Esc or Enter), accept noun-first selections, and
+ * give a live preview where it helps (pin highlight + rubber band for WIRECONNECT).
+ */
+import { dist, Point2D, pt } from '@geom/index';
+import {
+  CadDocument,
+  CadEntity,
+  entityBBox,
+  entityDistanceToPoint,
+  InsertEntity,
+  isEntityLocked,
+  isEntityVisible,
+  makeBaseProps,
+  mmPerUnit,
+  parseCadInput,
+  pickBestEntity,
+  PolylineEntity,
+  readAppLanguage,
+  resolveCommandName,
+} from '@core/index';
+import {
+  autoNumberWireNets,
+  buildOrthogonalRoute,
+  chooseBestPinPair,
+  connectBlockPinsWithWire,
+  createRoomAreaTag,
+  currentOpeningCenter,
+  cutOpeningInLineWall,
+  isInsertInLineWallOpening,
+  findNearestBlockPin,
+  createOutlineRoomTag,
+  ROOM_TAG_LAYER,
+  WIRE_LAYER,
+  findPinNearPoint,
+  generateElectricalCrossRefReport,
+  insertSmartWallOpening,
+  isOpeningBlockInsert,
+  resolveBlockPinWorldPosition,
+  resolveComponentDesignators,
+  resolvePinOnInsert,
+  wireReportToTableEntity,
+} from '@niche/index';
+import type { ActiveCommandState, CommandActionResult, CommandPreview } from './commandRunner';
+
+export const SYMBOL_DOMAIN_COMMANDS = new Set(['WALLOPENING', 'ROOMTAG', 'WIRECONNECT', 'AUTOWIRENUM', 'WIREREPORT']);
+
+const DONE_CHIP = { label: 'Done (Enter)', keyword: 'DONE' };
+
+/** Keywords each interactive state understands (anything else that is a command name interrupts it). */
+const STATE_KEYWORDS: Record<string, ReadonlySet<string>> = {
+  WALLOPENING: new Set(['DONE', 'D']),
+  ROOMTAG: new Set(['DONE', 'D', 'N', 'NAME']),
+  WIRECONNECT: new Set(['DONE', 'D', 'AUTO', 'A']),
+  WIREREPORT: new Set(['DONE', 'D']),
+  PLACEBLOCK: new Set(['DONE', 'D', 'R', 'R90', 'R-90', 'R270', 'A', 'ANGLE', 'ROTATE', 'S', 'SCALE', 'F', 'FLIP']),
+};
+
+/**
+ * When the user types a command name while one of these pick tools waits for a click, finish the
+ * tool and run the new command instead of answering `Invalid input "WIREREPORT" for WIRECONNECT`.
+ * Returns the command to start, or null when the input belongs to the active tool.
+ */
+export function resolveInterruptingCommand(
+  state: ActiveCommandState | null,
+  rawInput: string,
+  customAliases?: Record<string, string>,
+): string | null {
+  if (!state) return null;
+  const keywords = STATE_KEYWORDS[state.name];
+  if (!keywords) return null;
+  // Typed text in ROOMTAG is always a room name ("Area", "Copy" …): finish with Enter/Esc, then type a command
+  if (state.name === 'ROOMTAG') return null;
+  if (state.name === 'PLACEBLOCK' && (state.mode === 'ROTATE_INPUT' || state.mode === 'SCALE_INPUT')) return null;
+  const up = rawInput.trim().toUpperCase();
+  if (!up || keywords.has(up) || /^[-+@\d.(]/.test(up)) return null;
+  return resolveCommandName(up, customAliases);
+}
+
+function useDecimalComma(): boolean {
+  try {
+    return readAppLanguage() === 'da';
+  } catch {
+    return false;
+  }
+}
+
+function defaultRoomName(): string {
+  return useDecimalComma() ? 'Rum' : 'Room';
+}
+
+const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
+
+// ---------------------------------------------------------------------------------------------
+// WALLOPENING
+// ---------------------------------------------------------------------------------------------
+
+function isWallCandidate(e: CadEntity, doc?: CadDocument): boolean {
+  if (e.type !== 'mline' && e.type !== 'line' && e.type !== 'polyline') return false;
+  if (!doc) return true;
+  // an electrical wire (WIRECONNECT polyline) is never a wall face
+  if (e.type === 'polyline' && doc.wireNets?.some((n) => n.entityId === e.id)) return false;
+  return isEntityVisible(e, doc) && !isEntityLocked(e, doc);
+}
+
+function wallOpeningState(count: number, prompt?: string, extra?: Partial<ActiveCommandState>): ActiveCommandState {
+  return {
+    name: 'WALLOPENING',
+    step: 0,
+    prompt:
+      prompt ??
+      `WALLOPENING${count > 0 ? ` (${count} cut)` : ''}: Click a door/window (the nearest wall is found automatically) or a wall first · Enter/Esc = done:`,
+    options: [DONE_CHIP],
+    points: [],
+    entityIds: [],
+    numbers: [count],
+    ...extra,
+  };
+}
+
+/** Nearest MLINE wall to `p` (within ~1.5 wall widths, at least 30 cm) — so a door click alone is enough. */
+function findNearbyMlineWall(doc: CadDocument, p: Point2D): string | null {
+  let best: string | null = null;
+  let bestD = Infinity;
+  const minReach = 300 / mmPerUnit(doc.settings.units);
+  for (const e of doc.entities) {
+    if (e.type !== 'mline' || e.points.length < 2 || !isWallCandidate(e, doc)) continue;
+    const reach = Math.max(minReach, e.width * 1.5);
+    const segs = e.closed ? e.points.length : e.points.length - 1;
+    for (let i = 0; i < segs; i++) {
+      const a = e.points[i];
+      const b = e.points[(i + 1) % e.points.length];
+      const dx = b.x - a.x, dy = b.y - a.y;
+      const l2 = dx * dx + dy * dy;
+      if (l2 < 1e-12) continue;
+      const t = Math.max(0, Math.min(1, ((p.x - a.x) * dx + (p.y - a.y) * dy) / l2));
+      const d = Math.hypot(a.x + t * dx - p.x, a.y + t * dy - p.y);
+      if (d <= reach && d < bestD) {
+        bestD = d;
+        best = e.id;
+      }
+    }
+  }
+  return best;
+}
+
+/** Nearest LINE/PLINE wall face to `p` within 80 cm (used when the drawing has no MLINE walls). */
+function findNearbyLineWall(doc: CadDocument, p: Point2D, excludeIds: ReadonlySet<string>): string | null {
+  const reach = 800 / mmPerUnit(doc.settings.units);
+  const hit = pickBestEntity(doc, p, reach, (e) => (e.type === 'line' || e.type === 'polyline') && isWallCandidate(e, doc) && !excludeIds.has(e.id));
+  return hit?.id ?? null;
+}
+
+/**
+ * Real wall openings only: doors/windows (built-in or a block named like one, or one that defines its
+ * wall centre line). Furniture, title blocks, bolts and electrical symbols are never set into a wall.
+ */
+export function isOpeningSymbol(doc: CadDocument, e: CadEntity): boolean {
+  // Name only: free-text descriptions ("Wardrobe with rod & doors") must not turn furniture into a door
+  return e.type === 'insert' && isEntityVisible(e, doc) && isOpeningBlockInsert(doc, e);
+}
+
+/**
+ * A click inside a door's swing area / a window's outline (not exactly on its lines) still means that
+ * door/window: the smallest opening symbol whose bounding box contains the point.
+ */
+function openingSymbolAround(doc: CadDocument, p: Point2D): InsertEntity | null {
+  let best: InsertEntity | null = null;
+  let bestArea = Infinity;
+  for (const e of doc.entities) {
+    if (e.type !== 'insert' || !isOpeningSymbol(doc, e)) continue;
+    const bb = entityBBox(e, doc);
+    if (p.x < bb.minX || p.x > bb.maxX || p.y < bb.minY || p.y > bb.maxY) continue;
+    const area = (bb.maxX - bb.minX) * (bb.maxY - bb.minY);
+    if (area < bestArea) {
+      bestArea = area;
+      best = e;
+    }
+  }
+  return best;
+}
+
+function insertCenter(ins: InsertEntity, doc: CadDocument): Point2D {
+  return currentOpeningCenter(ins, doc);
+}
+
+function runWallCut(
+  doc: CadDocument,
+  wallId: string,
+  insId: string,
+  count: number,
+  pickPt?: Point2D,
+  partnerPick?: { point: Point2D; entityId: string },
+  /** wall found automatically near the door (not clicked) */
+  autoFace = false,
+): CommandActionResult {
+  const wall = doc.entities.find((e) => e.id === wallId);
+  if (!wall) return { nextState: wallOpeningState(count), logs: ['WALLOPENING: That wall no longer exists.'] };
+  if (!isWallCandidate(wall, doc)) return { nextState: wallOpeningState(count), logs: ['WALLOPENING: That wall is on a hidden or locked layer.'] };
+  const ins = doc.entities.find((e) => e.id === insId);
+  if (ins && isEntityLocked(ins, doc)) {
+    return { nextState: wallOpeningState(count), logs: ['WALLOPENING: That door/window is on a locked layer — unlock it first.'] };
+  }
+  if (wall.type === 'mline') {
+    // the leg the user clicked (wall-first or WALL step), else the leg nearest the door
+    const check = insertSmartWallOpening(doc, wallId, insId, undefined, pickPt);
+    if (!check.aligned) return { nextState: wallOpeningState(count), logs: [`WALLOPENING: ${check.reason ?? 'Could not align the door/window to that wall.'}`] };
+    return {
+      nextState: wallOpeningState(count + 1),
+      docPatch: (d) => insertSmartWallOpening(d, wallId, insId, undefined, pickPt).doc,
+      pushUndo: true,
+      selection: new Set([insId]),
+      logs: ['WALLOPENING: Door/window centred in the MLINE wall and opening cut (it follows the door on MOVE and closes on delete).'],
+    };
+  }
+  const check = cutOpeningInLineWall(doc, wallId, insId, pickPt, partnerPick, autoFace);
+  if (check.alreadyOpen) return { nextState: wallOpeningState(count), logs: ['WALLOPENING: This door/window already has its opening.'] };
+  if (check.needFace) {
+    return {
+      nextState: wallOpeningState(count, 'WALLOPENING: Click the wall FACE line to cut (several parallel lines here) · Esc = cancel:', {
+        step: 1,
+        mode: 'WALL',
+        entityIds: [insId],
+      }),
+      logs: [`WALLOPENING: ${check.reason}`],
+    };
+  }
+  if (check.ambiguous) {
+    return {
+      nextState: wallOpeningState(count, 'WALLOPENING: Click the OTHER face line of this wall · Esc = cancel:', {
+        step: 1,
+        mode: 'PARTNER',
+        entityIds: [insId, wallId],
+        points: pickPt ? [pickPt] : [],
+      }),
+      logs: [`WALLOPENING: ${check.reason}`],
+    };
+  }
+  if (!check.aligned) return { nextState: wallOpeningState(count), logs: [`WALLOPENING: ${check.reason ?? 'Could not cut that LINE/PLINE wall.'}`] };
+  return {
+    nextState: wallOpeningState(count + 1),
+    docPatch: (d) => cutOpeningInLineWall(d, wallId, insId, pickPt, partnerPick, autoFace).doc,
+    pushUndo: true,
+    selection: new Set([insId]),
+    logs: [
+      check.partnerFound
+        ? 'WALLOPENING: Opening cut in the LINE/PLINE wall (both faces + jambs). Note: unlike MLINE walls this cut is fixed — it does not follow the door if you move it.'
+        : 'WALLOPENING: Only one wall line found — cut that line. Tip: draw walls with MLINE for openings that follow the door.',
+    ],
+  };
+}
+
+// ---------------------------------------------------------------------------------------------
+// ROOMTAG
+// ---------------------------------------------------------------------------------------------
+
+function roomTagState(name: string, count: number, mode: 'PICK' | 'NAME' = 'PICK'): ActiveCommandState {
+  return {
+    name: 'ROOMTAG',
+    step: 0,
+    mode,
+    pendingText: name,
+    prompt:
+      mode === 'NAME'
+        ? `ROOMTAG: Type the room name <${name}>:`
+        : `ROOMTAG "${name}"${count > 0 ? ` (${count} tagged)` : ''}: Click inside a room · type a new name (e.g. Kitchen) or N · Enter/Esc = done:`,
+    options: mode === 'NAME' ? [] : [{ label: 'Name…', keyword: 'N' }, DONE_CHIP],
+    points: [],
+    numbers: [count],
+  };
+}
+
+/** A tag/wire layer that is off or frozen: the result would be invisible — say so (AGENTS.md §7.3). */
+/** Most selected symbols the Enter suggestion compares pairwise (n² pin pairs). */
+const WIRE_PAIR_SCAN_LIMIT = 40;
+
+function hiddenLayerNote(doc: CadDocument, layerName: string): string {
+  const l = doc.layers.find((x) => x.name.toLowerCase() === layerName.toLowerCase());
+  if (!l || (l.visible && !l.frozen)) return '';
+  return ` Note: layer ${l.name} is ${l.frozen ? 'frozen' : 'off'} — turn it on (Layers) to see the result.`;
+}
+
+/** Tag each selected closed outline with `name` + its area (one undo step), then keep tagging by click. */
+function tagSelectedOutlines(doc: CadDocument, outlineIds: readonly string[], name: string, count: number, useOutlineArea = false): CommandActionResult {
+  const opts = { decimalComma: useDecimalComma(), skipIfTagged: true, useOutlineArea };
+  const tagged: string[] = [];
+  const areas: string[] = [];
+  let probe = doc;
+  let crossed = 0;
+  let already = 0;
+  let asDrawn = 0;
+  for (const id of outlineIds) {
+    const res = createOutlineRoomTag(probe, id, name, opts);
+    if (res.alreadyTagged) already++;
+    else if (res.mode === 'crossed' || res.mode === 'invalid') crossed++;
+    if (!res.tagEntity) continue;
+    if (res.mode === 'outline') asDrawn++;
+    tagged.push(id);
+    areas.push(res.formattedArea);
+    probe = res.doc;
+  }
+  const notes =
+    (crossed > 0 ? ` ${plural(crossed, 'outline', 'outlines')} skipped (more than one area enclosed). Click inside the room, hide detail layers, or select the boundary and choose Use outline area.` : '') +
+    (already > 0 ? ` ${plural(already, 'room was', 'rooms were')} already tagged (Undo or erase the tag to re-tag).` : '') +
+    (asDrawn > 0
+      ? useOutlineArea ? ' Used the selected outline area, including everything inside.' : ' Outline not on the inner wall faces: its own (gross) area was used — click inside the room for the detected area.'
+      : '');
+  if (tagged.length === 0) {
+    return {
+      nextState: roomTagState(name, count),
+      logs: [`ROOMTAG: Nothing tagged.${notes || ' The selected outline is not a closed room.'}${already > 0 ? hiddenLayerNote(doc, ROOM_TAG_LAYER) : ''}`],
+    };
+  }
+  return {
+    nextState: roomTagState(name, count + tagged.length),
+    // the probe already holds the tags: reuse it unless the document changed in between
+    docPatch: (d) => (d === doc ? probe : tagged.reduce((acc, id) => createOutlineRoomTag(acc, id, name, opts).doc, d)),
+    pushUndo: true,
+    logs: [`ROOMTAG: Tagged "${name}" — ${areas.join(', ')}.${notes}${hiddenLayerNote(doc, ROOM_TAG_LAYER)} Type the next room name or click another room.`],
+  };
+}
+
+// ---------------------------------------------------------------------------------------------
+// WIRECONNECT
+// ---------------------------------------------------------------------------------------------
+
+function wireState(count: number, extra?: Partial<ActiveCommandState>): ActiveCommandState {
+  return {
+    name: 'WIRECONNECT',
+    step: 0,
+    prompt: `WIRECONNECT${count > 0 ? ` (${plural(count, 'wire', 'wires')})` : ''}: Click the FIRST pin (pin ends light up) · Enter/Esc = done:`,
+    options: [DONE_CHIP],
+    points: [],
+    entityIds: [],
+    numbers: [count],
+    ...extra,
+  };
+}
+
+/** Pins are small: accept clicks a bit farther away than the normal pick box. */
+const PIN_PICK_FACTOR = 1.6;
+
+/** Pin under the cursor: a click near a pin end wins, else the nearest pin of the symbol clicked. */
+function pickPin(
+  doc: CadDocument,
+  worldPt: Point2D,
+  pickTol: number,
+  only?: readonly string[] | null,
+): { insertId: string; pinId: string; point: Point2D } | { error: string } | null {
+  const near = findPinNearPoint(doc, worldPt, pickTol * PIN_PICK_FACTOR, only);
+  if (near) return near;
+  const ins = pickBestEntity(doc, worldPt, pickTol, (e) => e.type === 'insert' && (!only || only.includes(e.id))) as InsertEntity | null;
+  if (!ins) return null;
+  const blk = doc.blocks[ins.blockName];
+  if (!blk?.connectionPins || blk.connectionPins.length === 0) {
+    return { error: `WIRECONNECT: "${ins.blockName}" has no connection pins. Use the Electrical symbols from the Symbol Library.` };
+  }
+  const pinId = findNearestBlockPin(doc, ins.id, worldPt);
+  if (!pinId) return null;
+  const r = resolvePinOnInsert(doc, ins, pinId, true);
+  return r ? { insertId: ins.id, pinId, point: r.point } : null;
+}
+
+/** Noun-first pair: until its first wire is drawn, only pins of the two selected symbols can be picked. */
+function pairOnly(state: ActiveCommandState): readonly string[] | null {
+  if (state.step === 0 && state.mode === 'PAIR' && state.entityIds && state.entityIds.length >= 2) return state.entityIds;
+  if (state.step === 1 && state.entityIds && state.entityIds.length >= 2) return state.entityIds.slice(1);
+  return null;
+}
+
+function componentLabel(doc: CadDocument, insertId: string, designators?: Map<string, string>): string {
+  const map = designators ?? resolveComponentDesignators(doc);
+  const ins = doc.entities.find((e): e is InsertEntity => e.id === insertId && e.type === 'insert');
+  return map.get(insertId) ?? ins?.blockName ?? insertId;
+}
+
+// ---------------------------------------------------------------------------------------------
+// Entry points used by v4Commands
+// ---------------------------------------------------------------------------------------------
+
+export function startSymbolDomainCommand(
+  name: string,
+  doc: CadDocument,
+  selectedIds: ReadonlySet<string>,
+): CommandActionResult | null {
+  switch (name) {
+    case 'WALLOPENING': {
+      const sel = doc.entities.filter((e) => selectedIds.has(e.id));
+      // Only door/window-like symbols qualify (never electrical symbols with connection pins).
+      const ins = sel.find((e): e is InsertEntity => isOpeningSymbol(doc, e));
+      const wall = sel.find((e) => e.type === 'mline' && isWallCandidate(e, doc)) ?? sel.find((e) => e.type !== 'insert' && isWallCandidate(e, doc));
+      if (ins && wall) return runWallCut(doc, wall.id, ins.id, 0);
+      if (ins && isInsertInLineWallOpening(doc, ins.id)) {
+        return { nextState: wallOpeningState(0), logs: ['WALLOPENING: This door/window already has its opening — click another door or window.'] };
+      }
+      if (ins) {
+        const auto = findNearbyMlineWall(doc, insertCenter(ins, doc)) ?? findNearbyLineWall(doc, insertCenter(ins, doc), new Set([ins.id]));
+        if (auto) {
+          const res = runWallCut(doc, auto, ins.id, 0, undefined, undefined, true);
+          // Other face unclear: keep the "click the other face" step; already cut / not cuttable: start
+          // verb-first instead of a dead end
+          return res.docPatch || res.nextState?.mode === 'PARTNER' || res.nextState?.mode === 'WALL' ? res : { nextState: wallOpeningState(0), logs: res.logs };
+        }
+        return {
+          nextState: wallOpeningState(0, 'WALLOPENING: No wall near the selected door/window — click the wall to cut:', { step: 1, mode: 'WALL', entityIds: [ins.id] }),
+        };
+      }
+      return { nextState: wallOpeningState(0) };
+    }
+    case 'ROOMTAG': {
+      // Noun-first: selected closed room outlines (PLINE/RECTANG) are tagged after typing the name
+      const outlines = doc.entities.filter(
+        (e) => selectedIds.has(e.id) && e.type === 'polyline' && e.closed && e.vertices.length >= 3 && isEntityVisible(e, doc),
+      );
+      if (outlines.length > 0) {
+        const n = outlines.length;
+        return {
+          nextState: {
+            ...roomTagState(defaultRoomName(), 0, 'NAME'),
+            entityIds: outlines.map((e) => e.id),
+            options: [{ label: 'Use outline area', keyword: '_OUTLINE' }],
+          },
+          expectText: true,
+          selection: new Set(),
+          logs: [`ROOMTAG: ${plural(n, 'room outline', 'room outlines')} selected — type the room name and press Enter.`],
+        };
+      }
+      if (selectedIds.size > 0) {
+        return {
+          nextState: roomTagState(defaultRoomName(), 0),
+          selection: new Set(),
+          logs: ['ROOMTAG: The selection is not a closed room outline — click inside the room instead (any area closed by walls/lines).'],
+        };
+      }
+      return { nextState: roomTagState(defaultRoomName(), 0) };
+    }
+    case 'WIRECONNECT': {
+      // only visible symbols with connection pins take part (a selected door or note is ignored)
+      const selInserts = doc.entities.filter(
+        (e): e is InsertEntity =>
+          selectedIds.has(e.id) && e.type === 'insert' && isEntityVisible(e, doc) && (doc.blocks[e.blockName]?.connectionPins?.length ?? 0) > 0,
+      );
+      if (selInserts.length >= 2) {
+        // Enter = the closest FREE pin pair among the selected symbols: fewer already-wired pins first,
+        // then distance, across the whole selection (bounded so a huge selection stays instant).
+        let pair: ReturnType<typeof chooseBestPinPair> = null;
+        const cand = selInserts.slice(0, WIRE_PAIR_SCAN_LIMIT);
+        for (let i = 0; i < cand.length; i++) {
+          for (let j = i + 1; j < cand.length; j++) {
+            const p = chooseBestPinPair(doc, cand[i].id, cand[j].id);
+            if (!p) continue;
+            if (!pair || p.usedPins < pair.usedPins || (p.usedPins === pair.usedPins && p.distance < pair.distance)) pair = p;
+          }
+        }
+        if (!pair) {
+          return {
+            nextState: wireState(0, {
+              mode: 'PAIR',
+              entityIds: selInserts.map((insert) => insert.id),
+              prompt: 'WIRECONNECT: No new automatic connection found. Click a pin on a selected symbol · Enter/Esc = done:',
+            }),
+            selection: new Set(),
+          };
+        }
+        // Noun-first: ask which pins (they light up under the cursor); Enter takes the closest free pair
+        const designators = resolveComponentDesignators(doc);
+        const auto = `${componentLabel(doc, pair.from.insertId, designators)}:${pair.from.pinId} → ${componentLabel(doc, pair.to.insertId, designators)}:${pair.to.pinId}`;
+        const busyNote =
+          pair.usedPins > 0 ? ' Note: no free pin pair left — the suggested pins are already wired; click the pins you want instead.' : '';
+        const scanNote =
+          selInserts.length > cand.length ? ` (closest pair searched among the first ${cand.length} of ${selInserts.length} selected)` : '';
+        return {
+          nextState: wireState(0, {
+            mode: 'PAIR',
+            // the auto pair first (Enter), then any other selected symbol: picks stay on the selection
+            entityIds: [pair.from.insertId, pair.to.insertId, ...selInserts.map((s) => s.id).filter((id) => id !== pair.from.insertId && id !== pair.to.insertId)],
+            pendingText: `${pair.from.pinId}\u0000${pair.to.pinId}`,
+            prompt: `WIRECONNECT: Click the FIRST pin, or Enter = closest pins (${auto}) · Esc = cancel:`,
+            options: [{ label: `Closest pins (${auto})`, keyword: 'AUTO' }, { label: 'Cancel (Esc)', keyword: 'DONE' }],
+          }),
+          selection: new Set(),
+          logs: [`WIRECONNECT: ${selInserts.length} symbols selected — click the pins to connect, or press Enter for the closest pins (${auto})${scanNote}.${busyNote}`],
+        };
+      }
+      return { nextState: wireState(0) };
+    }
+    case 'AUTOWIRENUM': {
+      const res = autoNumberWireNets(doc);
+      if (res.count === 0) {
+        return { nextState: null, logs: ['AUTOWIRENUM: No wires yet. Connect Electrical symbols with WIRECONNECT first.'] };
+      }
+      return {
+        nextState: null,
+        docPatch: (d) => autoNumberWireNets(d).doc,
+        pushUndo: true,
+        logs: [`AUTOWIRENUM: Renumbered ${plural(res.count, 'wire', 'wires')} W001…W${String(res.count).padStart(3, '0')} (labels on the drawing updated).`],
+      };
+    }
+    case 'WIREREPORT': {
+      const rep = generateElectricalCrossRefReport(doc);
+      return {
+        nextState: null,
+        executed: true,
+        openDialog: 'wireReport',
+        logs:
+          rep.wires.length === 0
+            ? ['WIREREPORT: No wires yet. Place Electrical symbols (Symbol Library) and connect them with WIRECONNECT.']
+            : [
+                `WIREREPORT: ${plural(rep.wires.length, 'wire', 'wires')} — opened the wire list (table + CSV).`,
+                ...rep.wires.map((w) => `  ${w.wireNumber}: ${w.fromComponent}:${w.fromPin} → ${w.toComponent}:${w.toPin}${w.signal ? ` (${w.signal})` : ''}`),
+              ],
+      };
+    }
+    default:
+      return null;
+  }
+}
+
+export function handleSymbolDomainPoint(
+  state: ActiveCommandState,
+  worldPt: Point2D,
+  doc: CadDocument,
+  pickTol: number,
+): CommandActionResult | null {
+  switch (state.name) {
+    case 'WALLOPENING': {
+      const count = state.numbers?.[0] ?? 0;
+      if (state.step === 1 && state.mode === 'WALL') {
+        const insId = state.entityIds?.[0];
+        const wall = pickBestEntity(doc, worldPt, pickTol, (e) => isWallCandidate(e, doc) && e.id !== insId);
+        if (!wall || !insId) return { nextState: state, logs: ['WALLOPENING: Click a wall (MLINE, LINE or PLINE).'] };
+        return runWallCut(doc, wall.id, insId, count, worldPt);
+      }
+      if (state.step === 1 && state.mode === 'PARTNER') {
+        const [insId, wallId] = state.entityIds ?? [];
+        const face = pickBestEntity(doc, worldPt, pickTol, (e) => (e.type === 'line' || e.type === 'polyline') && isWallCandidate(e, doc));
+        if (!insId || !wallId || !face) return { nextState: state, logs: ['WALLOPENING: Click the other face line of the wall (or Esc).'] };
+        return runWallCut(doc, wallId, insId, count, state.points[0], { point: worldPt, entityId: face.id });
+      }
+      if (state.step === 1 && state.mode === 'DOOR') {
+        const wallId = state.entityIds?.[0];
+        // a click inside the swing area / window outline counts, like door-first
+        const ins = pickBestEntity(doc, worldPt, pickTol, (e) => isOpeningSymbol(doc, e)) ?? openingSymbolAround(doc, worldPt);
+        if (!ins || !wallId) return { nextState: state, logs: ['WALLOPENING: Click a door or window symbol.'] };
+        return runWallCut(doc, wallId, ins.id, count, state.points[0]);
+      }
+      const pickedIns =
+        (pickBestEntity(doc, worldPt, pickTol, (e) => isOpeningSymbol(doc, e)) as InsertEntity | null) ?? openingSymbolAround(doc, worldPt);
+      // A wall click right next to another symbol (socket, label …) picks the wall when the wall is closer
+      const nearestInsert = pickedIns ?? pickBestEntity(doc, worldPt, pickTol, (e) => e.type === 'insert');
+      const wallHit = pickBestEntity(doc, worldPt, pickTol, (e) => isWallCandidate(e, doc));
+      const wallFirst =
+        wallHit && nearestInsert && entityDistanceToPoint(wallHit, worldPt, doc) < entityDistanceToPoint(nearestInsert, worldPt, doc) - 1e-9;
+      const ins = wallFirst ? null : pickedIns;
+      if (ins && isInsertInLineWallOpening(doc, ins.id)) {
+        return { nextState: state, logs: ['WALLOPENING: This door/window already has its opening — click another door or window.'] };
+      }
+      if (ins) {
+        const auto = findNearbyMlineWall(doc, insertCenter(ins, doc)) ?? findNearbyLineWall(doc, insertCenter(ins, doc), new Set([ins.id]));
+        if (auto) return runWallCut(doc, auto, ins.id, count, undefined, undefined, true);
+        return {
+          nextState: wallOpeningState(count, 'WALLOPENING: No wall near this door/window — now click the wall to cut:', { step: 1, mode: 'WALL', entityIds: [ins.id] }),
+        };
+      }
+      if (nearestInsert && !wallFirst) {
+        return { nextState: state, logs: ['WALLOPENING: That is not a door or window — click a door or window symbol (or a wall).'] };
+      }
+      const wall = wallHit;
+      if (wall) {
+        return {
+          nextState: wallOpeningState(count, 'WALLOPENING: Now click the door/window to set into this wall:', { step: 1, mode: 'DOOR', entityIds: [wall.id], points: [worldPt] }),
+        };
+      }
+      return { nextState: state, logs: ['WALLOPENING: Click a door/window symbol (or a wall). Draw walls with MLINE for openings that follow the door.'] };
+    }
+
+    case 'ROOMTAG': {
+      const name = state.pendingText || defaultRoomName();
+      const count = state.numbers?.[0] ?? 0;
+      const opts = { decimalComma: useDecimalComma(), skipIfTagged: true };
+      const res = createRoomAreaTag(doc, worldPt, name, opts);
+      if (res.alreadyTagged) {
+        return { nextState: state, logs: [`ROOMTAG: This room is already tagged — click another room (Undo or erase its tag to re-tag it).${hiddenLayerNote(doc, ROOM_TAG_LAYER)}`] };
+      }
+      if (!res.tagEntity) {
+        return { nextState: state, logs: ['ROOMTAG: No closed room found here. Click inside an area closed by walls/lines (check for gaps).'] };
+      }
+      return {
+        nextState: roomTagState(name, count + 1),
+        docPatch: (d) => createRoomAreaTag(d, worldPt, name, opts).doc,
+        pushUndo: true,
+        logs: [`ROOMTAG: Tagged "${name}" — ${res.formattedArea}.${hiddenLayerNote(doc, ROOM_TAG_LAYER)} Type the next room name or click another room.`],
+      };
+    }
+
+    case 'WIREREPORT': {
+      if (state.mode !== 'TABLE') return null;
+      const tbl = wireTableAt(doc, worldPt);
+      if (!tbl) return { nextState: null, logs: ['WIREREPORT: No wires to list. Connect Electrical symbols with WIRECONNECT first.'] };
+      const rows = generateElectricalCrossRefReport(doc).wires.length;
+      return {
+        nextState: null,
+        docPatch: (d) => {
+          const t = wireTableAt(d, worldPt);
+          return t ? { ...d, entities: [...d.entities, { ...t, id: tbl.id }] } : d;
+        },
+        pushUndo: true,
+        selection: new Set([tbl.id]),
+        logs: [`WIREREPORT: Wire list placed as a table (${plural(rows, 'wire', 'wires')}). It is a snapshot — run Wire List again after changes.`],
+      };
+    }
+
+    case 'WIRECONNECT': {
+      const count = state.numbers?.[0] ?? 0;
+      const only = pairOnly(state);
+      const hit = pickPin(doc, worldPt, pickTol, only);
+      if (!hit) {
+        return {
+          nextState: state,
+          logs: [only ? 'WIRECONNECT: Click a pin on the selected symbol' + (only.length > 1 ? 's' : '') + (state.step === 0 && state.pendingText ? ' (Enter = closest pins).' : ' (Esc = cancel).') : 'WIRECONNECT: Click near a pin end of an Electrical symbol.'],
+        };
+      }
+      if ('error' in hit) return { nextState: state, logs: [hit.error] };
+      const designators = resolveComponentDesignators(doc);
+      const label = `${componentLabel(doc, hit.insertId, designators)}:${hit.pinId}`;
+      if (state.step === 0) {
+        return {
+          nextState: wireState(count, {
+            step: 1,
+            // a noun-first pair: the second pin is on the other selected symbol
+            entityIds: only && only.length >= 2 ? [hit.insertId, ...only.filter((id) => id !== hit.insertId)] : [hit.insertId],
+            mode: hit.pinId,
+            points: [hit.point],
+            basePoint: hit.point,
+            prompt: `WIRECONNECT (from ${label}): Click the SECOND pin · Enter/Esc = stop (this wire is not drawn):`,
+          }),
+        };
+      }
+      const idA = state.entityIds?.[0];
+      const pinA = state.mode;
+      if (!idA || !pinA || (idA === hit.insertId && pinA === hit.pinId)) {
+        return { nextState: state, logs: ['WIRECONNECT: Pick a different pin for the other end.'] };
+      }
+      const fromRef = { insertId: idA, pinId: pinA };
+      const toRef = { insertId: hit.insertId, pinId: hit.pinId };
+      const check = connectBlockPinsWithWire(doc, fromRef, toRef);
+      if (check.existingWire) {
+        return { nextState: state, logs: [`WIRECONNECT: These pins are already connected by ${check.existingWire.wireNumber}. Pick a different second pin, or press Enter/Esc to finish.`] };
+      }
+      if (!check.wireNet) return { nextState: wireState(count), logs: ['WIRECONNECT: Connection failed.'] };
+      return {
+        nextState: wireState(count + 1),
+        docPatch: (d) => connectBlockPinsWithWire(d, fromRef, toRef).doc,
+        pushUndo: true,
+        logs: [`WIRECONNECT: ${check.wireNet.wireNumber} ${componentLabel(doc, idA, designators)}:${pinA} → ${label}.${hiddenLayerNote(doc, WIRE_LAYER)} Click the next first pin, or Enter/Esc when done.`],
+      };
+    }
+    default:
+      return null;
+  }
+}
+
+export function handleSymbolDomainInput(
+  state: ActiveCommandState,
+  rawInput: string,
+  doc?: CadDocument,
+): CommandActionResult | null {
+  if (state.name === 'WIREREPORT' && state.mode === 'TABLE') {
+    if (!rawInput.trim() || /^(DONE|D)$/i.test(rawInput.trim())) return { nextState: null, logs: ['WIREREPORT: Table not placed.'] };
+    if (doc && /[,<]/.test(rawInput)) {
+      const parsed = parseCadInput(rawInput.trim(), null, null, doc.ucs);
+      if (parsed.kind === 'point') return handleSymbolDomainPoint(state, parsed.point, doc, 0);
+    }
+    return { nextState: state, logs: ['WIREREPORT: Click on the drawing to place the table, or Esc to cancel.'] };
+  }
+  if (state.name !== 'WALLOPENING' && state.name !== 'ROOMTAG' && state.name !== 'WIRECONNECT') return null;
+  const trimmed = rawInput.trim();
+  const up = trimmed.toUpperCase();
+  const count = state.numbers?.[0] ?? 0;
+
+  if (state.name === 'ROOMTAG' && state.mode === 'NAME') {
+    if (up === '_OUTLINE' && state.options.some((option) => option.keyword === '_OUTLINE')) {
+      return {
+        nextState: { ...state, options: [], numbers: [count, 1], prompt: `ROOMTAG: Type the room name for the entire outline <${state.pendingText}>:` },
+        expectText: true,
+      };
+    }
+    const name = trimmed || state.pendingText || defaultRoomName();
+    if (doc && state.entityIds && state.entityIds.length > 0) {
+      return tagSelectedOutlines(doc, state.entityIds, name, count, state.numbers?.[1] === 1);
+    }
+    return { nextState: roomTagState(name, count), logs: [`ROOMTAG: Room name set to "${name}". Click inside the room.`] };
+  }
+  if (state.name === 'WIRECONNECT' && state.mode === 'PAIR' && state.step === 0 && doc && (!trimmed || up === 'AUTO' || up === 'A')) {
+    const [idA, idB] = state.entityIds ?? [];
+    const [pinA, pinB] = (state.pendingText ?? '').split('\u0000');
+    if (idA && idB && pinA && pinB) {
+      const fromRef = { insertId: idA, pinId: pinA };
+      const toRef = { insertId: idB, pinId: pinB };
+      const res = connectBlockPinsWithWire(doc, fromRef, toRef);
+      if (res.existingWire) {
+        return { nextState: wireState(count), logs: [`WIRECONNECT: These pins are already connected by ${res.existingWire.wireNumber}. Click the first pin for a new connection.`] };
+      }
+      if (!res.wireNet) return { nextState: wireState(count), logs: ['WIRECONNECT: Connection failed.'] };
+      const designators = resolveComponentDesignators(doc);
+      const isBusy = (r: { insertId: string; pinId: string }) =>
+        (doc.wireNets ?? []).some((n) => [n.from, n.to].some((x) => x.insertId === r.insertId && x.pinId === r.pinId));
+      const which = isBusy(fromRef) || isBusy(toRef) ? 'closest pins — already wired, no free pair was left' : 'closest free pins';
+      return {
+        nextState: wireState(count + 1),
+        docPatch: (d) => connectBlockPinsWithWire(d, fromRef, toRef).doc,
+        pushUndo: true,
+        logs: [
+          `WIRECONNECT: ${res.wireNet.wireNumber} ${componentLabel(doc, idA, designators)}:${pinA} → ${componentLabel(doc, idB, designators)}:${pinB} (${which}).${hiddenLayerNote(doc, WIRE_LAYER)} Click more pins, or Enter/Esc when done.`,
+        ],
+      };
+    }
+  }
+  if (!trimmed || up === 'DONE' || up === 'D') {
+    const what =
+      state.name === 'WALLOPENING'
+        ? plural(count, 'opening', 'openings')
+        : state.name === 'ROOMTAG'
+          ? plural(count, 'room tag', 'room tags')
+          : plural(count, 'wire', 'wires');
+    return { nextState: null, logs: [`${state.name}: Done (${what}).`] };
+  }
+  if (state.name === 'ROOMTAG') {
+    // Typed coordinates ("x,y", "@dx,dy", polar, UCS-aware) are a point inside the room; a lone number
+    // ("101") or a word is a room name
+    if (doc && /[,<]/.test(trimmed)) {
+      const parsed = parseCadInput(trimmed, state.basePoint ?? null, null, doc.ucs);
+      if (parsed.kind === 'point') return handleSymbolDomainPoint(state, parsed.point, doc, 0);
+    }
+    if (up === 'N' || up === 'NAME') {
+      return { nextState: roomTagState(state.pendingText || defaultRoomName(), count, 'NAME'), expectText: true };
+    }
+    // Any other text names the next room ("Kitchen", "Stue" …)
+    return { nextState: roomTagState(trimmed, count), logs: [`ROOMTAG: Room name set to "${trimmed}". Click inside the room.`] };
+  }
+  return { nextState: state, logs: [`${state.name}: Click on the drawing, or press Enter/Esc when done.`] };
+}
+
+const PIN_HILITE = '#f59e0b';
+
+function pinMarker(doc: CadDocument, center: Point2D, r: number): CadEntity {
+  return { ...makeBaseProps(doc), color: PIN_HILITE, type: 'circle', center: { ...center }, radius: r };
+}
+
+/** Wire list table ghost per drawing state (built once per document revision, moved with the cursor). */
+const wireTableGhostCache = new WeakMap<CadDocument, CadEntity | null>();
+
+function wireTableAt(doc: CadDocument, p: Point2D): CadEntity | null {
+  const rep = generateElectricalCrossRefReport(doc);
+  return rep.wires.length > 0 ? wireReportToTableEntity(rep, doc, p) : null;
+}
+
+/** WIREREPORT → "Place table on drawing": pick the table's insertion point on the canvas (ghost follows). */
+export function createWireTablePlacementState(): ActiveCommandState {
+  return {
+    name: 'WIREREPORT',
+    step: 1,
+    mode: 'TABLE',
+    prompt: 'WIREREPORT: Click where the wire list table goes (its top-left corner) · Esc = cancel:',
+    options: [],
+    points: [],
+  };
+}
+
+/** Live feedback: WIRECONNECT pin highlight + the real wire route; WIREREPORT table ghost. */
+export function computeSymbolDomainPreview(state: ActiveCommandState, cursor: Point2D, doc: CadDocument, viewZoom?: number): CommandPreview | null {
+  if (state.name === 'WIREREPORT' && state.mode === 'TABLE') {
+    let ghost = wireTableGhostCache.get(doc);
+    if (ghost === undefined) {
+      ghost = wireTableAt(doc, pt(0, 0));
+      wireTableGhostCache.set(doc, ghost);
+    }
+    if (!ghost || ghost.type !== 'table') return null;
+    return { entities: [{ ...ghost, position: { x: cursor.x, y: cursor.y } }], rubberBands: [] };
+  }
+  if (state.name !== 'WIRECONNECT') return null;
+  // the zoom of the view under the cursor (split viewports), exactly as the click computes its pick box
+  const zoom = Math.max(viewZoom ?? doc.camera?.zoom ?? 1, 1e-6);
+  const r = 5 / zoom;
+  const entities: CadEntity[] = [];
+  const rubberBands: CommandPreview['rubberBands'] = [];
+  // Same resolver and pick box as the click (10 px), incl. "symbol body → its nearest pin": the lit pin
+  // and the ghost route are exactly the wire a click there draws
+  const picked = pickPin(doc, cursor, 10 / zoom, pairOnly(state));
+  const hover = picked && !('error' in picked) ? picked : null;
+  if (hover) entities.push(pinMarker(doc, hover.point, r));
+  if (state.step === 1 && state.points[0]) {
+    const start = state.points[0];
+    entities.push(pinMarker(doc, start, r));
+    const onOtherPin = hover && !(hover.insertId === state.entityIds?.[0] && hover.pinId === state.mode) ? hover : null;
+    const end = onOtherPin ? onOtherPin.point : cursor;
+    if (dist(start, end) > 1e-9) {
+      // Same route as the committed wire (pin stubs + dog-leg) once the second pin is under the cursor
+      const fromId = state.entityIds?.[0];
+      const rA = fromId && state.mode ? resolveBlockPinWorldPosition(doc, { insertId: fromId, pinId: state.mode }, true) : null;
+      const rB = onOtherPin ? resolveBlockPinWorldPosition(doc, { insertId: onOtherPin.insertId, pinId: onOtherPin.pinId }, true) : null;
+      const route = buildOrthogonalRoute(start, end, rA?.direction, rB?.direction, doc.settings.units);
+      for (let i = 0; i + 1 < route.length; i++) rubberBands.push({ p1: route[i], p2: route[i + 1], color: PIN_HILITE, dashed: true });
+    }
+  }
+  return { entities, rubberBands };
+}

@@ -111,7 +111,7 @@ export type ActiveDialog =
 const V3_DIALOG_SET = new Set<string>([
   'parameters', 'constraints', 'scripting', 'compare', 'count', 'extract',
   'palettes', 'tolerance', 'styles', 'xref', 'trace', 'layouts',
-  'spell', 'aliases', 'field', 'attributes', 'wblock',
+  'spell', 'aliases', 'field', 'attributes', 'wireReport', 'wblock',
 ]);
 
 interface DialogsProps {

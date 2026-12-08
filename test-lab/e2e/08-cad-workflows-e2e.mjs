@@ -427,6 +427,16 @@ export async function runCadWorkflowsSuite({
               await page.keyboard.press('Escape');
               await page.waitForFunction(() => !document.querySelector('.modal-card'), null, { timeout: 3000 });
             } else {
+              if (drawingLabel === 'populated' && /^Symbol Library$/i.test(label)) {
+                // The Symbol Library is a docked, non-modal palette (stays open while stamping many symbols).
+                await page.waitForSelector('[data-testid="symbol-palette"] [data-testid="symbol-search-input"]', { timeout: 3000 });
+                const symCount = await page.locator('[data-testid="symbol-grid"] [data-testid^="symbol-place-"]').count();
+                routingChecks.symbolLibraryUnifiedCount = symCount;
+                assert(symCount >= 60, `Ribbon "Symbol Library" expected unified 60+ symbols, got ${symCount}`);
+                assert((await page.locator('[data-testid="symbol-palette"] label', { hasText: /^Insert [XY]$/i }).count()) === 0, 'Symbol Library still forces raw Insert X/Y inputs!');
+                await page.locator('[data-testid="symbol-palette"] .dock-close').click();
+                await waitRaf(page);
+              }
               if (drawingLabel === 'populated' && /^d Dist$/i.test(label)) {
                 const activeCmd = await page.evaluate(() => window.__DESK2D_TEST__.getStateSummary().activeCommand?.name || '');
                 routingChecks.dimConstraintOpenedDimTab = /DCDISTANCE|CONSTRAIN_PICK/i.test(activeCmd);
@@ -567,6 +577,158 @@ export async function runCadWorkflowsSuite({
         return `${totalSymbols} symbols; Esc zero-orphan; ghost pixels=${ghostPixelCount}; OSNAP +90° + BOM attrs + atomic Ctrl+Z`;
       });
 
+      await context.close();
+      return resultDetails;
+    });
+
+    // 8.2b MANY SYMBOLS FAST (docked palette stays open, switch symbol while stamping, unit-aware scale, auto designators)
+    //      + door-click WALLOPENING + pin-to-pin WIRECONNECT + WIREREPORT table — all mouse-driven, clicks counted.
+    await runner.test('8.2b Many symbols fast: 5 doors + 3 windows + 4 electrical in one palette session, wall openings, wires & wire list', async () => {
+      const { context, page, guards } = await openWorkflowPage(browser, srv.baseUrl);
+      await startBlankViaRibbon(page);
+      let resultDetails = {};
+      await recordStep('Symbol Palette multi-stamp + Rooms & Wiring', 'Ribbon Insert -> Symbol Library; Annotate -> Rooms & Wiring', 'Canvas-First continuous', async () => {
+        let clicks = 0;
+        const clickWorld = async (wx, wy) => {
+          const p = await worldToPagePoint(page, wx, wy);
+          await page.mouse.move(p.x, p.y);
+          await waitRaf(page);
+          await page.mouse.click(p.x, p.y);
+          await waitRaf(page);
+          clicks++;
+        };
+        const clickEl = async (selector) => {
+          await page.locator(selector).first().click();
+          await waitRaf(page);
+          clicks++;
+        };
+        const inserts = async () => (await getActiveDoc(page)).entities.filter((e) => e.type === 'insert');
+
+        // Two LINE wall faces (150 mm wall) — most users draw walls with LINE/PLINE
+        await submitCli(page, 'LINE');
+        await submitCli(page, '0,0');
+        await submitCli(page, '12000,0');
+        await submitCli(page, '');
+        await submitCli(page, 'LINE');
+        await submitCli(page, '0,150');
+        await submitCli(page, '12000,150');
+        await submitCli(page, '');
+        await submitCli(page, 'ZOOM');
+        await submitCli(page, 'W');
+        await submitCli(page, '-500,-1500');
+        await submitCli(page, '12500,1500');
+        await clickRibbonTab(page, 'Insert');
+
+        // --- Stamping: 1 palette open + (tile + N clicks) per symbol type, never reopening the library ---
+        clicks = 0;
+        await clickRibbonTool(page, /^Symbol Library$/i);
+        clicks++;
+        await page.waitForSelector('[data-testid="symbol-palette"]', { timeout: 3000 });
+        await clickEl('[data-testid="symbol-place-DOOR-SINGLE-90"]');
+        for (const x of [500, 2000, 3500, 5000, 6500]) await clickWorld(x, 75);
+        assert(await page.locator('[data-testid="symbol-palette"]').isVisible(), 'Palette closed while stamping doors');
+        await clickEl('[data-testid="symbol-place-WINDOW-120"]');
+        for (const x of [8000, 9500, 11000]) await clickWorld(x, 75);
+        await clickEl('[data-testid="symbol-place-ELEC-LAMP-PILOT"]');
+        await clickWorld(1000, -1000);
+        await clickWorld(2000, -1000);
+        await clickEl('[data-testid="symbol-place-ELEC-FUSE"]');
+        await clickWorld(0, -1000);
+        await clickEl('[data-testid="symbol-place-ELEC-PUSHBUTTON"]');
+        await clickWorld(3000, -1000);
+        const stampClicks = clicks;
+        await page.mouse.move(5, 5);
+        await page.keyboard.press('Escape'); // finish placing (palette stays open)
+        await waitRaf(page);
+        assert((await page.evaluate(() => window.__DESK2D_TEST__.getStateSummary().activeCommand)) === null, 'Esc did not finish PLACEBLOCK');
+
+        const ins = await inserts();
+        const byBlock = (prefix) => ins.filter((e) => e.blockName.startsWith(prefix));
+        assert(ins.length === 12, `Expected 12 placed symbols, got ${ins.length}`);
+        assert(byBlock('DOOR-SINGLE-90').length === 5 && byBlock('WINDOW-120').length === 3, 'Door/window counts wrong');
+        assert(byBlock('DOOR').every((e) => Math.abs(e.scaleX - 10) < 1e-9), `90 cm doors must be scaled x10 in a mm drawing: ${byBlock('DOOR').map((e) => e.scaleX)}`);
+        assert(byBlock('WINDOW').every((e) => Math.abs(e.scaleX - 10) < 1e-9), 'Windows must be scaled x10 in a mm drawing');
+        assert(byBlock('ELEC').every((e) => Math.abs(e.scaleX - 1) < 1e-9), 'Electrical (mm) symbols must stay at scale 1');
+        const tags = byBlock('ELEC').map((e) => e.attributes?.TAG).sort();
+        assert(JSON.stringify(tags) === JSON.stringify(['F1', 'H1', 'H2', 'S1']), `Auto designators wrong: ${tags}`);
+        assert(stampClicks === 18, `Expected 18 clicks for 12 symbols of 5 types, got ${stampClicks}`);
+
+        // --- Wall openings: Annotate -> Wall Opening, then one click per door (wall found automatically) ---
+        clicks = 0;
+        await clickRibbonTab(page, 'Annotate');
+        await clickRibbonTool(page, /^Wall Opening$/i);
+        clicks++;
+        for (const x of [500, 2000, 3500, 5000, 6500]) await clickWorld(x + 450, 95); // on the door leaf
+        const openingClicks = clicks;
+        await page.mouse.move(5, 5);
+        await page.keyboard.press('Escape');
+        await waitRaf(page);
+        let doc = await getActiveDoc(page);
+        const lines = doc.entities.filter((e) => e.type === 'line');
+        const jambs = lines.filter((l) => Math.abs(l.p1.x - l.p2.x) < 1e-6 && Math.abs(Math.abs(l.p1.y - l.p2.y) - 150) < 1e-6);
+        assert(jambs.length === 10, `Expected 10 square jamb lines for 5 door openings, got ${jambs.length} (${lines.length} lines)`);
+        for (const d of byBlock('DOOR')) {
+          const now = doc.entities.find((e) => e.id === d.id);
+          assert(Math.abs(now.position.y - 75) < 1e-6, `Door not centred in the wall: x=${now.position.x} y=${now.position.y}`);
+          const gapL = jambs.some((j) => Math.abs(j.p1.x - (now.position.x - 40)) < 1e-6);
+          const gapR = jambs.some((j) => Math.abs(j.p1.x - (now.position.x + 940)) < 1e-6);
+          assert(gapL && gapR, `Opening is not jamb-to-jamb around the door at x=${now.position.x}`);
+        }
+
+        // --- Wires: zoom to the schematic, Connect Wire, click pin ends (pins highlight under the cursor) ---
+        await submitCli(page, 'ZOOM');
+        await submitCli(page, 'W');
+        await submitCli(page, '-200,-1150');
+        await submitCli(page, '2200,-850');
+        doc = await getActiveDoc(page);
+        const pinWorld = (insId, pinId) => {
+          const e = doc.entities.find((x) => x.id === insId);
+          const def = doc.blocks[e.blockName];
+          const pin = def.connectionPins.find((p) => p.id === pinId);
+          return { x: e.position.x + pin.position.x * e.scaleX, y: e.position.y + pin.position.y * e.scaleY };
+        };
+        const fuse = doc.entities.find((e) => e.type === 'insert' && e.attributes?.TAG === 'F1');
+        const h1 = doc.entities.find((e) => e.type === 'insert' && e.attributes?.TAG === 'H1');
+        const h2 = doc.entities.find((e) => e.type === 'insert' && e.attributes?.TAG === 'H2');
+        clicks = 0;
+        await clickRibbonTool(page, /^Connect Wire$/i);
+        clicks++;
+        const fusePins = doc.blocks[fuse.blockName].connectionPins.map((p) => p.id);
+        const lampPins = doc.blocks[h1.blockName].connectionPins.map((p) => p.id);
+        const f2 = pinWorld(fuse.id, fusePins[fusePins.length - 1]);
+        await clickWorld(f2.x + 1, f2.y + 1);
+        const pinHoverMarker = await page.evaluate(() => window.__DESK2D_TEST__.getStateSummary().activeCommand?.step ?? -1);
+        assert(pinHoverMarker === 1, 'WIRECONNECT did not accept the first pin click');
+        const l1 = pinWorld(h1.id, lampPins[0]);
+        await clickWorld(l1.x - 1, l1.y + 1);
+        const l1b = pinWorld(h1.id, lampPins[lampPins.length - 1]);
+        await clickWorld(l1b.x + 1, l1b.y - 1);
+        const l2 = pinWorld(h2.id, lampPins[0]);
+        await clickWorld(l2.x - 1, l2.y - 1);
+        const wireClicks = clicks;
+        await page.mouse.move(5, 5);
+        await page.keyboard.press('Escape');
+        await waitRaf(page);
+        doc = await getActiveDoc(page);
+        const nets = doc.wireNets || [];
+        assert(nets.length === 2, `Expected 2 wires, got ${nets.length}`);
+        assert(JSON.stringify(nets.map((n) => n.wireNumber)) === JSON.stringify(['W001', 'W002']), `Wire numbers: ${nets.map((n) => n.wireNumber)}`);
+        assert(nets[0].from.insertId === fuse.id && nets[0].to.insertId === h1.id, 'Wire 1 not F1 -> H1');
+        const labels = nets.map((n) => doc.entities.find((e) => e.id === n.labelEntityId));
+        assert(labels.every((l) => l && l.type === 'text' && l.layer === 'E-WIRE'), 'Wire numbers are not shown on the drawing (E-WIRE)');
+
+        // --- Wire list: one click opens a real table with designators ---
+        await clickRibbonTool(page, /^Wire List$/i);
+        await page.waitForSelector('[data-testid="wire-report-table"]', { timeout: 3000 });
+        const tableText = await page.locator('[data-testid="wire-report-table"]').innerText();
+        assert(/W001/.test(tableText) && /F1/.test(tableText) && /H1/.test(tableText) && /H2/.test(tableText), `Wire table missing designators: ${tableText}`);
+        await page.keyboard.press('Escape');
+        await page.waitForFunction(() => !document.querySelector('.modal-card'), null, { timeout: 3000 });
+
+        assert(guards.telemetry.pageErrors.length === 0 && guards.telemetry.consoleErrors.length === 0, 'Errors in multi-symbol workflow');
+        resultDetails = { stampClicks, openingClicks, wireClicks, symbols: ins.length, wires: nets.length };
+        return `12 symbols in ${stampClicks} clicks (1 palette session); 5 openings in ${openingClicks} clicks; 2 wires in ${wireClicks} clicks; designators F1/H1/H2/S1`;
+      });
       await context.close();
       return resultDetails;
     });
@@ -1475,6 +1637,7 @@ export async function runCadWorkflowsSuite({
         await clickRibbonTool(page, /^Symbol Library$/i);
         await waitRaf(page);
         assert(!(await page.locator('.modal-card').isVisible()), 'Paper Space allowed Symbol Library modal to open!');
+        assert((await page.locator('[data-testid="symbol-palette"]').count()) === 0, 'Paper Space opened the Symbol Library palette!');
         assert((await page.evaluate(() => window.__DESK2D_TEST__.getStateSummary().activeCommand)) === null, 'Paper Space activated PLACEBLOCK!');
         assert((await getActiveDoc(page)).entities.length === entsBeforePaper, 'Paper Space mutated Model Space entities!');
         assert(Object.keys((await getActiveDoc(page)).blocks).length === blocksBeforePaper, 'Paper Space mutated doc.blocks!');

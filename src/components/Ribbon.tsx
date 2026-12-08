@@ -201,12 +201,29 @@ const ToolBtn: React.FC<{
  * The More curves button opens a labelled tool list below the Draw panel.
  * Fixed positioning escapes the strip's overflow clipping; closes on pick, outside click or Escape.
  */
-const RibbonSlideOut: React.FC<{ title: string; testId: string; hint: string; children: React.ReactNode }> = ({
-  title,
-  testId,
-  hint,
-  children,
-}) => {
+/** True below 1400 px wide: the full Annotate tab no longer fits, so Rooms & Wiring collapses to a slide-out. */
+function useNarrowRibbon(): boolean {
+  const query = '(max-width: 1399px)';
+  const [narrow, setNarrow] = useState(() => typeof window !== 'undefined' && !!window.matchMedia?.(query).matches);
+  useEffect(() => {
+    const mq = window.matchMedia?.(query);
+    if (!mq) return;
+    const on = () => setNarrow(mq.matches);
+    on();
+    mq.addEventListener('change', on);
+    return () => mq.removeEventListener('change', on);
+  }, []);
+  return narrow;
+}
+
+const RibbonSlideOut: React.FC<{
+  title: string;
+  testId: string;
+  hint: string;
+  children: React.ReactNode;
+  /** Render the trigger as a large tool button (icon + label) instead of a group title. */
+  icon?: string;
+}> = ({ title, testId, hint, children, icon }) => {
   const [anchor, setAnchor] = useState<DOMRect | null>(null);
   const btnRef = useRef<HTMLButtonElement>(null);
   const popRef = useRef<HTMLDivElement>(null);
@@ -232,14 +249,15 @@ const RibbonSlideOut: React.FC<{ title: string; testId: string; hint: string; ch
       <button
         ref={btnRef}
         type="button"
-        className="ribbon-group-title ribbon-group-expander"
+        className={icon ? 'cad-tool-btn large ribbon-slideout-trigger' : 'ribbon-group-title ribbon-group-expander'}
         data-testid={testId}
         aria-expanded={anchor ? 'true' : 'false'}
         aria-haspopup="true"
         title={hint}
         onClick={() => setAnchor(anchor ? null : (btnRef.current?.getBoundingClientRect() ?? null))}
       >
-        {title} ▾
+        {icon && <CadIcon name={icon} size={20} />}
+        {icon ? <span>{title} ▾</span> : <>{title} ▾</>}
       </button>
       {anchor && (
         <div
@@ -343,6 +361,7 @@ export const Ribbon: React.FC<RibbonProps> = React.memo((props) => {
     }
   }, [tab, visibleTabs]);
   const feat = (id: FeatureGroupId) => isFeatureEnabled(id, showPreview);
+  const narrowRibbon = useNarrowRibbon();
   const uiLang: AppLanguage = props.uiLang ?? 'en';
   const toolCtx = useMemo(
     () => ({
@@ -943,6 +962,41 @@ export const Ribbon: React.FC<RibbonProps> = React.memo((props) => {
                 {feat('advanced_annotate_gdt') ? 'Styles & QA' : 'Text Search'}
               </div>
             </div>
+            {feat('symbol_library') && (
+              <div className="ribbon-group" data-testid="ribbon-group-smart-tools">
+                <div className="ribbon-group-body">
+                  {/* wide screens: the five tools; narrower than 1400 px: one button with the same tools in a slide-out */}
+                  {!narrowRibbon && (
+                    <div className="ribbon-smart-wide">
+                      <div className="ribbon-col">
+                        <ToolBtn cmd="WALLOPENING" label="Wall Opening" title="Set a door/window into a wall and cut the opening (click the door; the wall is found automatically)" />
+                        <ToolBtn cmd="ROOMTAG" label="Room Tag" title="Click inside rooms to tag name + area (type a name like Kitchen first)" />
+                      </div>
+                      <div className="ribbon-col">
+                        <ToolBtn cmd="WIRECONNECT" label="Connect Wire" title="Click two pin ends of Electrical symbols to draw a numbered wire" />
+                        <ToolBtn cmd="WIREREPORT" label="Wire List" title="Wire list with CSV download — place it as a table on the drawing" />
+                        <ToolBtn cmd="AUTOWIRENUM" label="Renumber" title="Renumber all wires W001, W002 … in drawing order" />
+                      </div>
+                    </div>
+                  )}
+                  {narrowRibbon && (
+                    <RibbonSlideOut
+                      title="Rooms"
+                      icon="ROOMTAG"
+                      testId="ribbon-rooms-wiring-more"
+                      hint="Rooms & Wiring: Wall Opening, Room Tag, Connect Wire, Wire List, Renumber"
+                    >
+                      <ToolBtn cmd="WALLOPENING" label="Wall Opening" title="Set a door/window into a wall and cut the opening (click the door; the wall is found automatically)" />
+                      <ToolBtn cmd="ROOMTAG" label="Room Tag" title="Click inside rooms to tag name + area (type a name like Kitchen first)" />
+                      <ToolBtn cmd="WIRECONNECT" label="Connect Wire" title="Click two pin ends of Electrical symbols to draw a numbered wire" />
+                      <ToolBtn cmd="WIREREPORT" label="Wire List" title="Wire list with CSV download — place it as a table on the drawing" />
+                      <ToolBtn cmd="AUTOWIRENUM" label="Renumber" title="Renumber all wires W001, W002 … in drawing order" />
+                    </RibbonSlideOut>
+                  )}
+                </div>
+                <div className="ribbon-group-title">{narrowRibbon ? 'Wiring' : 'Rooms & Wiring'}</div>
+              </div>
+            )}
           </>
         )}
 

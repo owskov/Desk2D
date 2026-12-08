@@ -1,7 +1,10 @@
 import {
   angleBetweenPoints,
+  BBox,
   bboxFromPoints,
+  bboxIntersects,
   bboxSize,
+  computeMLineOutlines,
   dist,
   matApply,
   matBlockTransform,
@@ -14,14 +17,23 @@ import {
   samplePolyline,
 } from '@geom/index';
 import {
+  breakEntityAtPoints,
   CadDocument,
   CadEntity,
+  computeBlockLocalBounds,
   createId,
   detectEnclosedLoops,
+  explodeEntity,
+  getAllBuiltInSymbols,
   entityBBox,
+  getDesignatorPrefix,
   InsertEntity,
+  isEntityLocked,
   isEntityVisible,
+  Layer,
+  LineEntity,
   makeBaseProps,
+  mmPerUnit,
   MLineEntity,
   PolylineEntity,
   sampleSplineEntity,
@@ -328,67 +340,240 @@ export function cutListToTableEntity(report: CutListReport, doc: CadDocument, po
 // FR-042: Smart 2D Architectural Walls, Auto-Openings & Room Area Tags
 // ============================================================================
 
-function computeUnrotatedBlockWidth(ins: InsertEntity, doc: CadDocument): number {
-  const blk = doc.blocks[ins.blockName];
-  if (blk && blk.entities.length > 0) {
-    let minX = Infinity, maxX = -Infinity;
-    for (const e of blk.entities) {
-      const b = entityBBox(e, doc);
-      if (Number.isFinite(b.minX)) minX = Math.min(minX, b.minX);
-      if (Number.isFinite(b.maxX)) maxX = Math.max(maxX, b.maxX);
-    }
-    if (Number.isFinite(minX) && maxX > minX) {
-      return (maxX - minX) * Math.abs(ins.scaleX || 1);
-    }
-  }
-  return Math.max(10, bboxSize(entityBBox(ins, doc)).width);
+/** Dedicated layers so smart annotation never lands on layer 0 (created on demand). */
+export const ROOM_TAG_LAYER = 'A-ROOM';
+export const WIRE_LAYER = 'E-WIRE';
+
+/** Return `layers` with `name` appended when missing (case-insensitive), otherwise the same array. */
+export function ensureNamedLayer(layers: readonly Layer[], name: string, color: string): Layer[] {
+  if (layers.some((l) => l.name.toLowerCase() === name.toLowerCase())) return layers as Layer[];
+  return [
+    ...layers,
+    { name, color, linetype: 'CONTINUOUS', lineweight: 0.25, visible: true, frozen: false, locked: false, printable: true },
+  ];
+}
+
+function resolveLayerName(layers: readonly Layer[], name: string): string {
+  return layers.find((l) => l.name.toLowerCase() === name.toLowerCase())?.name ?? name;
+}
+
+interface OpeningSpan {
+  /** Distance along the segment (from its start point) of the opening centre */
+  center: number;
+  width: number;
+  /** World point of the opening centre on the block's wall line */
+  centerPt: Point2D;
 }
 
 /**
- * FR-042: Align a door/window INSERT to the nearest segment of an MLINE wall and cut an automatic opening.
+ * Local (block-space) left/right extremes of a door/window on its wall line. Uses the block's
+ * own extents so the hole is centred on the door (jamb to jamb), never on the hinge/insertion point.
+ */
+function blockWallLineEndpoints(ins: InsertEntity, doc: CadDocument): { l: Point2D; r: Point2D } | null {
+  const blk = doc.blocks[ins.blockName];
+  if (!blk || blk.entities.length === 0) return null;
+  const lb = computeBlockLocalBounds(blk);
+  if (!Number.isFinite(lb.minX) || !Number.isFinite(lb.maxX) || lb.maxX - lb.minX < 1e-9) return null;
+  const bx = blk.basePoint?.x ?? 0;
+  const cy = blk.wallCenterY ?? builtInWallCenterY(blk.name, lb) ?? blk.basePoint?.y ?? 0;
+  return { l: pt(bx + lb.minX, cy), r: pt(bx + lb.maxX, cy) };
+}
+
+let builtInWallCentres: Map<string, { cy: number; minX: number; maxX: number; minY: number; maxY: number }> | null = null;
+
+/**
+ * Wall centre line of a built-in door/window by block name (DXF does not keep `wallCenterY`, e.g.
+ * WINDOW-120) — only when the block is really that symbol (same extents), never an unrelated block that
+ * happens to share the name.
+ */
+function builtInWallCenterY(name: string, lb: { minX: number; maxX: number; minY: number; maxY: number }): number | undefined {
+  if (!builtInWallCentres) {
+    builtInWallCentres = new Map();
+    for (const s of getAllBuiltInSymbols()) {
+      if (s.block.wallCenterY === undefined) continue;
+      const b = computeBlockLocalBounds(s.block);
+      builtInWallCentres.set(s.block.name.toUpperCase(), { cy: s.block.wallCenterY, minX: b.minX, maxX: b.maxX, minY: b.minY, maxY: b.maxY });
+    }
+  }
+  const ref = builtInWallCentres.get(name.replace(/_\d+$/, '').toUpperCase());
+  if (!ref) return undefined;
+  const tol = 1e-6 * Math.max(1, ref.maxX - ref.minX, ref.maxY - ref.minY);
+  const same =
+    Math.abs(lb.minX - ref.minX) <= tol && Math.abs(lb.maxX - ref.maxX) <= tol && Math.abs(lb.minY - ref.minY) <= tol && Math.abs(lb.maxY - ref.maxY) <= tol;
+  return same ? ref.cy : undefined;
+}
+
+function computeOpeningSpan(ins: InsertEntity, doc: CadDocument, a: Point2D, b: Point2D): OpeningSpan | null {
+  const dx = b.x - a.x;
+  const dy = b.y - a.y;
+  const len = Math.hypot(dx, dy);
+  if (len < 1e-9) return null;
+  const ux = dx / len;
+  const uy = dy / len;
+  const blk = doc.blocks[ins.blockName];
+  const ends = blockWallLineEndpoints(ins, doc);
+  if (!blk || !ends) {
+    const s = (ins.position.x - a.x) * ux + (ins.position.y - a.y) * uy;
+    return { center: s, width: Math.max(10, bboxSize(entityBBox(ins, doc)).width), centerPt: { ...ins.position } };
+  }
+  const p1 = transformLocalBlockPoint(ends.l, blk, ins, doc);
+  const p2 = transformLocalBlockPoint(ends.r, blk, ins, doc);
+  const s1 = (p1.x - a.x) * ux + (p1.y - a.y) * uy;
+  const s2 = (p2.x - a.x) * ux + (p2.y - a.y) * uy;
+  return {
+    center: (s1 + s2) / 2,
+    width: Math.abs(s2 - s1),
+    centerPt: pt((p1.x + p2.x) / 2, (p1.y + p2.y) / 2),
+  };
+}
+
+function normAngle(a: number): number {
+  const t = a % (Math.PI * 2);
+  return t < 0 ? t + Math.PI * 2 : t;
+}
+
+function angleDelta(a: number, b: number): number {
+  const d = Math.abs(normAngle(a) - normAngle(b));
+  return Math.min(d, Math.PI * 2 - d);
+}
+
+/**
+ * Rotate `ins` parallel to segment a->b (keeping its current facing, i.e. which way the door
+ * swings) and translate it so the centre of its wall line lands on `target`.
+ */
+function alignInsertOnLine(ins: InsertEntity, doc: CadDocument, a: Point2D, b: Point2D, target: Point2D): InsertEntity {
+  const segAngle = angleBetweenPoints(a, b);
+  const extra = ins.dynamicValues?.extraRotation ?? 0;
+  const current = (ins.rotation || 0) + extra;
+  const raw = (angleDelta(current, segAngle) <= angleDelta(current, segAngle + Math.PI) ? segAngle : segAngle + Math.PI) - extra;
+  const TAU = Math.PI * 2;
+  let rotation = ((raw % TAU) + TAU) % TAU;
+  if (TAU - rotation < 1e-12) rotation = 0;
+  const blk = doc.blocks[ins.blockName];
+  const ends = blockWallLineEndpoints(ins, doc);
+  if (!blk || !ends) return { ...ins, rotation, position: { ...target } };
+  const probe: InsertEntity = { ...ins, rotation, position: pt(0, 0) };
+  const p1 = transformLocalBlockPoint(ends.l, blk, probe, doc);
+  const p2 = transformLocalBlockPoint(ends.r, blk, probe, doc);
+  const off = pt((p1.x + p2.x) / 2, (p1.y + p2.y) / 2);
+  return { ...ins, rotation, position: pt(target.x - off.x, target.y - off.y) };
+}
+
+/** Centre of a door/window's own wall line (jamb to jamb) — not its insertion (hinge) point. */
+export function currentOpeningCenter(ins: InsertEntity, doc: CadDocument): Point2D {
+  const blk = doc.blocks[ins.blockName];
+  const ends = blockWallLineEndpoints(ins, doc);
+  if (!blk || !ends) return { ...ins.position };
+  const p1 = transformLocalBlockPoint(ends.l, blk, ins, doc);
+  const p2 = transformLocalBlockPoint(ends.r, blk, ins, doc);
+  return pt((p1.x + p2.x) / 2, (p1.y + p2.y) / 2);
+}
+
+/**
+ * Straight, corner-free part of MLINE segment `seg` along its reference line (offsets from points[seg]):
+ * an opening must stay between these on BOTH faces (never eat a corner or run past a wall end).
+ */
+function mlineClearRange(wall: MLineEntity, outlines: { left: Point2D[]; right: Point2D[] }, seg: number): { from: number; to: number } | null {
+  const a = wall.points[seg];
+  const j = (seg + 1) % wall.points.length;
+  const b = wall.points[j];
+  const { left, right } = outlines;
+  if (!a || !b || !left[seg] || !right[seg] || !left[j] || !right[j]) return null;
+  const len = dist(a, b);
+  if (len < 1e-12) return null;
+  const ux = (b.x - a.x) / len, uy = (b.y - a.y) / len;
+  const along = (p: Point2D) => (p.x - a.x) * ux + (p.y - a.y) * uy;
+  return { from: Math.max(along(left[seg]), along(right[seg])), to: Math.min(along(left[j]), along(right[j])) };
+}
+
+/**
+ * FR-042: Align a door/window INSERT to an MLINE wall segment and cut an automatic opening: the leg the
+ * user clicked (`pickPt`), else the leg nearest the door. The opening is centred on the door/window itself
+ * (jamb to jamb), not on its insertion (hinge) point.
  */
 export function insertSmartWallOpening(
   doc: CadDocument,
   wallId: string,
   insertId: string,
   openingWidth?: number,
-): { doc: CadDocument; aligned: boolean } {
+  pickPt?: Point2D,
+): { doc: CadDocument; aligned: boolean; reason?: string } {
   const wall = doc.entities.find((e): e is MLineEntity => e.id === wallId && e.type === 'mline');
   const ins = doc.entities.find((e): e is InsertEntity => e.id === insertId && e.type === 'insert');
   if (!wall || !ins || wall.points.length < 2) return { doc, aligned: false };
+  if (isEntityLocked(ins, doc)) return { doc, aligned: false, reason: 'That door/window is on a locked layer — unlock it first.' };
 
-  let bestSeg = 0, bestT = 0.5, bestDist = Infinity, bestProj = wall.points[0], bestAngle = 0, bestSegLen = 1;
+  const probe = currentOpeningCenter(ins, doc);
+  let bestSeg = -1, bestDist = Infinity;
   const segCount = wall.closed ? wall.points.length : wall.points.length - 1;
-  for (let i = 0; i < segCount; i++) {
-    const a = wall.points[i], b = wall.points[(i + 1) % wall.points.length];
+  const { left, right } = computeMLineOutlines(wall.points, wall.width, wall.justification, wall.closed);
+  // Wall centre line of segment i (midway between the two faces — not the justification reference line)
+  const centreOf = (i: number): [Point2D, Point2D] | null => {
+    const j = (i + 1) % wall.points.length;
+    const l0 = left[i], r0 = right[i], l1 = left[j], r1 = right[j];
+    if (!l0 || !r0 || !l1 || !r1) return null;
+    return [pt((l0.x + r0.x) / 2, (l0.y + r0.y) / 2), pt((l1.x + r1.x) / 2, (l1.y + r1.y) / 2)];
+  };
+  const segDist = (p: Point2D, a: Point2D, b: Point2D) => {
     const dx = b.x - a.x, dy = b.y - a.y;
     const l2 = dx * dx + dy * dy;
-    if (l2 < 1e-9) continue;
-    const t = Math.max(0, Math.min(1, ((ins.position.x - a.x) * dx + (ins.position.y - a.y) * dy) / l2));
-    const proj = pt(a.x + t * dx, a.y + t * dy);
-    const d = dist(ins.position, proj);
+    if (l2 < 1e-9) return Infinity;
+    const t = Math.max(0, Math.min(1, ((p.x - a.x) * dx + (p.y - a.y) * dy) / l2));
+    return Math.hypot(a.x + t * dx - p.x, a.y + t * dy - p.y);
+  };
+  for (let i = 0; i < segCount; i++) {
+    const c = centreOf(i);
+    if (!c) continue;
+    let d: number;
+    if (pickPt) {
+      // The leg whose visible face the user clicked (centre lines share the corner point at a mitre)
+      const j = (i + 1) % wall.points.length;
+      d = Math.min(segDist(pickPt, left[i], left[j]), segDist(pickPt, right[i], right[j]));
+    } else {
+      d = segDist(probe, c[0], c[1]);
+    }
     if (d < bestDist) {
-      bestDist = d; bestSeg = i; bestT = t; bestProj = proj; bestAngle = angleBetweenPoints(a, b); bestSegLen = Math.sqrt(l2);
+      bestDist = d; bestSeg = i;
     }
   }
-
-  // Use unrotated block extent so vertically oriented doors never get their thickness as width!
-  const width = openingWidth ?? computeUnrotatedBlockWidth(ins, doc);
+  if (bestSeg < 0) return { doc, aligned: false };
+  const centre = centreOf(bestSeg)!;
+  const [ca, cb] = centre;
+  const segLen = dist(ca, cb);
+  const ux = (cb.x - ca.x) / segLen, uy = (cb.y - ca.y) / segLen;
+  const sProbe = (probe.x - ca.x) * ux + (probe.y - ca.y) * uy;
+  const target = pt(ca.x + ux * sProbe, ca.y + uy * sProbe);
+  const alignedIns = alignInsertOnLine(ins, doc, ca, cb, target);
+  // Openings are stored along the reference segment (points[i] -> points[i+1]); same direction, shifted origin
+  const a = wall.points[bestSeg];
+  const b = wall.points[(bestSeg + 1) % wall.points.length];
+  const span = computeOpeningSpan(alignedIns, doc, a, b);
+  if (!span) return { doc, aligned: false };
+  // Both jambs must fit on the straight part of BOTH faces (never eat a corner or run past a wall end)
+  const clear = mlineClearRange(wall, { left, right }, bestSeg);
+  const eps = 1e-6 * Math.max(1, segLen);
+  const s1 = span.center - span.width / 2;
+  const s2 = span.center + span.width / 2;
+  if (!clear || s1 < clear.from - eps || s2 > clear.to + eps) {
+    return { doc, aligned: false, reason: 'The door/window is wider than the straight wall piece here (corner or wall end) — move it along the wall first.' };
+  }
   const opening = {
     id: createId(),
     insertId: ins.id,
     segmentIndex: bestSeg,
-    offsetAlong: bestT * bestSegLen,
-    width,
+    offsetAlong: span.center,
+    width: openingWidth ?? span.width,
   };
 
   const entities = doc.entities.map((e) => {
-    if (e.id === ins.id && e.type === 'insert') {
-      return { ...e, position: bestProj, rotation: bestAngle };
-    }
+    if (e.id === ins.id && e.type === 'insert') return alignedIns;
     if (e.id === wall.id && e.type === 'mline') {
       const filtered = (e.openings ?? []).filter((o) => o.insertId !== ins.id);
       return { ...e, openings: [...filtered, opening] };
+    }
+    // A door/window belongs to one wall: drop its opening from any other MLINE it was set into before
+    if (e.type === 'mline' && e.openings?.some((o) => o.insertId === ins.id)) {
+      return { ...e, openings: e.openings.filter((o) => o.insertId !== ins.id) };
     }
     return e;
   });
@@ -397,69 +582,1250 @@ export function insertSmartWallOpening(
 }
 
 /**
- * FR-042: Re-project openings when doors slide along a wall, and heal openings when doors are deleted or detached!
- * Uses wall-width-relative tolerance so mm, cm, m, in, ft drawings all work identically.
+ * FR-042: Re-project openings when doors slide along a wall (MOVE / stretch / flip), and heal openings
+ * when doors are deleted or detached. Uses wall-width-relative tolerance so every unit works identically.
+ * A door moved/stretched partly past the straight wall piece (into a corner or past a wall end) keeps its
+ * previous opening while that still overlaps the door (`blocked`), so the hole never wraps a corner and
+ * moving the door back re-projects it. When the kept hole would no longer sit on the door (door moved
+ * far into the corner, or the wall end dragged through the door) the opening is closed (`closedBlocked`).
  */
-export function healSmartWallOpenings(doc: CadDocument, maxDetachmentMultiplier = 1.5): { doc: CadDocument; healedCount: number; reprojectedCount: number } {
-  const insertMap = new Map(
-    doc.entities.filter((e): e is InsertEntity => e.type === 'insert').map((e) => [e.id, e]),
-  );
+export function healSmartWallOpenings(
+  doc: CadDocument,
+  maxDetachmentMultiplier = 1.5,
+): {
+  doc: CadDocument;
+  healedCount: number;
+  reprojectedCount: number;
+  blockedCount: number;
+  blocked: Array<{ insertId: string; wallId: string }>;
+  closedBlocked: number;
+  /** openings closed because their (still existing) door was moved off the wall leg */
+  detachedCount: number;
+} {
+  const insertMap = new Map<string, InsertEntity>();
+  for (const e of doc.entities) if (e.type === 'insert') insertMap.set(e.id, e);
   let healedCount = 0;
   let reprojectedCount = 0;
+  const blocked: Array<{ insertId: string; wallId: string }> = [];
+  let closedBlocked = 0;
+  let detachedCount = 0;
 
   const entities = doc.entities.map((e) => {
     if (e.type !== 'mline' || !e.openings || e.openings.length === 0) return e;
     const detachTol = Math.max(1e-3, e.width * maxDetachmentMultiplier);
     const nextOpenings: NonNullable<MLineEntity['openings']> = [];
+    let changed = false;
+    let outlines: { left: Point2D[]; right: Point2D[] } | null = null;
     for (const op of e.openings) {
       const ins = insertMap.get(op.insertId);
-      if (!ins) {
-        healedCount++;
-        continue;
-      }
       const a = e.points[op.segmentIndex];
       const b = e.points[(op.segmentIndex + 1) % e.points.length];
-      if (!a || !b) {
+      const span = ins && a && b ? computeOpeningSpan(ins, doc, a, b) : null;
+      if (!ins || !a || !b || !span) {
         healedCount++;
+        changed = true;
         continue;
       }
-      const dx = b.x - a.x, dy = b.y - a.y;
-      const l2 = dx * dx + dy * dy;
-      if (l2 < 1e-9) {
+      const segLen = dist(a, b);
+      const t = Math.max(0, Math.min(1, span.center / segLen));
+      const proj = pt(a.x + (b.x - a.x) * t, a.y + (b.y - a.y) * t);
+      if (dist(span.centerPt, proj) > detachTol) {
         healedCount++;
+        detachedCount++;
+        changed = true;
         continue;
       }
-      const segLen = Math.sqrt(l2);
-      const t = Math.max(0, Math.min(1, ((ins.position.x - a.x) * dx + (ins.position.y - a.y) * dy) / l2));
-      const proj = pt(a.x + t * dx, a.y + t * dy);
-      if (dist(ins.position, proj) > detachTol) {
-        healedCount++;
-        continue;
+      outlines ??= computeMLineOutlines(e.points, e.width, e.justification, e.closed);
+      const clear = mlineClearRange(e, outlines, op.segmentIndex);
+      const eps = 1e-6 * Math.max(1, segLen);
+      const spanMoved = Math.abs(span.center - op.offsetAlong) > 1e-4 || Math.abs(span.width - op.width) > 1e-4;
+      // The wall itself changed (end/corner vertex dragged, wider wall): the hole must still fit its straight piece
+      const keptOutOfRange = clear !== null && (op.offsetAlong - op.width / 2 < clear.from - eps || op.offsetAlong + op.width / 2 > clear.to + eps);
+      if (spanMoved || keptOutOfRange) {
+        if (clear && (span.center - span.width / 2 < clear.from - eps || span.center + span.width / 2 > clear.to + eps)) {
+          const keptFits = op.offsetAlong - op.width / 2 >= clear.from - eps && op.offsetAlong + op.width / 2 <= clear.to + eps;
+          const keptOnDoor = Math.abs(op.offsetAlong - span.center) < (op.width + span.width) / 2;
+          if (keptFits && keptOnDoor) {
+            blocked.push({ insertId: op.insertId, wallId: e.id });
+            nextOpenings.push(op);
+          } else {
+            // the kept hole would sit beside the door (or off the wall): close it instead of a stray hole
+            closedBlocked++;
+            healedCount++;
+            changed = true;
+          }
+          continue;
+        }
+        reprojectedCount++;
+        changed = true;
+        nextOpenings.push({ ...op, offsetAlong: span.center, width: span.width });
+      } else {
+        nextOpenings.push(op);
       }
-      const nextOffset = t * segLen;
-      if (Math.abs(nextOffset - op.offsetAlong) > 1e-4) reprojectedCount++;
-      nextOpenings.push({ ...op, offsetAlong: nextOffset });
     }
-    return { ...e, openings: nextOpenings };
+    return changed ? { ...e, openings: nextOpenings } : e;
   });
-  return { doc: { ...doc, entities }, healedCount, reprojectedCount };
+  const blockedCount = blocked.length;
+  if (healedCount === 0 && reprojectedCount === 0) return { doc, healedCount, reprojectedCount, blockedCount, blocked, closedBlocked, detachedCount };
+  return { doc: { ...doc, entities }, healedCount, reprojectedCount, blockedCount, blocked, closedBlocked, detachedCount };
+}
+
+interface StraightSeg {
+  entityId: string;
+  /** Vertex index for polylines (segment i -> i+1), -1 for LINE */
+  index: number;
+  a: Point2D;
+  b: Point2D;
+}
+
+function straightSegmentsOf(e: CadEntity): StraightSeg[] {
+  if (e.type === 'line') return [{ entityId: e.id, index: -1, a: e.p1, b: e.p2 }];
+  if (e.type !== 'polyline' || e.vertices.length < 2) return [];
+  const out: StraightSeg[] = [];
+  const n = e.vertices.length;
+  const segs = e.closed ? n : n - 1;
+  for (let i = 0; i < segs; i++) {
+    const v = e.vertices[i];
+    if (v.bulge && Math.abs(v.bulge) > 1e-9) continue;
+    const w = e.vertices[(i + 1) % n];
+    out.push({ entityId: e.id, index: i, a: pt(v.x, v.y), b: pt(w.x, w.y) });
+  }
+  return out;
+}
+
+function nearestStraightSeg(e: CadEntity, p: Point2D): StraightSeg | null {
+  let best: StraightSeg | null = null;
+  let bestD = Infinity;
+  for (const s of straightSegmentsOf(e)) {
+    const dx = s.b.x - s.a.x, dy = s.b.y - s.a.y;
+    const l2 = dx * dx + dy * dy;
+    if (l2 < 1e-12) continue;
+    const t = Math.max(0, Math.min(1, ((p.x - s.a.x) * dx + (p.y - s.a.y) * dy) / l2));
+    const d = Math.hypot(s.a.x + t * dx - p.x, s.a.y + t * dy - p.y);
+    if (d < bestD) {
+      bestD = d;
+      best = s;
+    }
+  }
+  return best;
+}
+
+/** A LINE/PLINE wall opening recorded by its two jamb lines: a1/a2 on one face, b1/b2 on the other. */
+interface LineWallOpening {
+  a1: Point2D;
+  b1: Point2D;
+  a2: Point2D;
+  b2: Point2D;
+  /** Layer of the jambs (visible) — room-detection bridges go there, never on a hidden current layer. */
+  layer: string;
+}
+
+/**
+ * LINE/PLINE wall openings cut by WALLOPENING, found from the jamb lines it tagged (`wallJamb`), never
+ * guessed from geometry — so furniture touching two walls or stray lines can never count as an opening,
+ * and the opening still closes a room after its door was deleted. Copies (COPY/ARRAY) pair up by distance.
+ */
+function lineWallOpenings(doc: CadDocument): LineWallOpening[] {
+  const maxSpan = 3000 / mmPerUnit(doc.settings.units);
+  let groups: Map<string, LineEntity[]> | null = null;
+  for (const e of doc.entities) {
+    if (e.type !== 'line' || !e.wallJamb || !isEntityVisible(e, doc)) continue;
+    groups ??= new Map();
+    const list = groups.get(e.wallJamb);
+    if (list) list.push(e);
+    else groups.set(e.wallJamb, [e]);
+  }
+  const out: LineWallOpening[] = [];
+  if (groups) for (const list of groups.values()) {
+    const used = new Set<number>();
+    for (let i = 0; i < list.length; i++) {
+      if (used.has(i)) continue;
+      const li = list[i];
+      const lenI = dist(li.p1, li.p2);
+      const vx = li.p2.x - li.p1.x, vy = li.p2.y - li.p1.y;
+      let best = -1;
+      let bestD = Infinity;
+      for (let k = i + 1; k < list.length; k++) {
+        if (used.has(k)) continue;
+        const lk = list[k];
+        const wx = lk.p2.x - lk.p1.x, wy = lk.p2.y - lk.p1.y;
+        const lenK = Math.hypot(wx, wy);
+        // Both jambs of one cut run square to the picked face (lengths differ when the other face is slightly angled)
+        if (Math.abs(vx * wy - vy * wx) > 1e-6 * lenI * lenK) continue;
+        // Partner jamb of the same opening: its ends lie on the same two wall faces, at most ~3 m away
+        const q = dist(li.p1, lk.p1) <= dist(li.p1, lk.p2) ? lk.p1 : lk.p2;
+        const along = Math.abs((q.x - li.p1.x) * vx + (q.y - li.p1.y) * vy) / Math.max(lenI, 1e-12);
+        if (along > Math.max(1e-6, lenI * 1e-6) || dist(li.p1, q) > maxSpan) continue;
+        const d = Math.min(dist(li.p1, lk.p1) + dist(li.p2, lk.p2), dist(li.p1, lk.p2) + dist(li.p2, lk.p1));
+        if (d < bestD) {
+          bestD = d;
+          best = k;
+        }
+      }
+      if (best < 0) continue;
+      used.add(i);
+      used.add(best);
+      const lk = list[best];
+      const straight = dist(li.p1, lk.p1) + dist(li.p2, lk.p2) <= dist(li.p1, lk.p2) + dist(li.p2, lk.p1);
+      out.push({ a1: li.p1, b1: li.p2, a2: straight ? lk.p1 : lk.p2, b2: straight ? lk.p2 : lk.p1, layer: li.layer });
+    }
+  }
+  legacyLineWallOpenings(doc, out);
+  return out;
+}
+
+/**
+ * Openings whose jamb tags were lost (drawing saved as DXF and re-opened): a door/window whose wall line
+ * runs jamb-midpoint to jamb-midpoint between two short, visible, untagged lines across the wall (≤ 80 cm).
+ * Only real door/window symbols qualify, so furniture can never open a room.
+ */
+function legacyLineWallOpenings(doc: CadDocument, out: LineWallOpening[]): void {
+  const maxThk = 800 / mmPerUnit(doc.settings.units);
+  let candidates: LineEntity[] | null = null;
+  for (const e of doc.entities) {
+    if (e.type !== 'insert' || !isOpeningBlockInsert(doc, e)) continue;
+    const blk = doc.blocks[e.blockName];
+    const ends = blockWallLineEndpoints(e, doc);
+    if (!blk || !ends) continue;
+    const p1 = transformLocalBlockPoint(ends.l, blk, e, doc);
+    const p2 = transformLocalBlockPoint(ends.r, blk, e, doc);
+    const c = pt((p1.x + p2.x) / 2, (p1.y + p2.y) / 2);
+    if (out.some((op) => pointInLineWallOpening(c, op))) continue;
+    if (!candidates) {
+      candidates = [];
+      for (const l of doc.entities) {
+        if (l.type === 'line' && !l.wallJamb && isEntityVisible(l, doc) && dist(l.p1, l.p2) <= maxThk) candidates.push(l);
+      }
+    }
+    const jambAt = (p: Point2D): LineEntity | null => {
+      for (const l of candidates!) {
+        const mid = pt((l.p1.x + l.p2.x) / 2, (l.p1.y + l.p2.y) / 2);
+        const len = dist(l.p1, l.p2);
+        if (dist(mid, p) > len * 0.05 + 1e-6) continue;
+        // runs across the wall (perpendicular to the door's wall line)
+        const dot = (l.p2.x - l.p1.x) * (p2.x - p1.x) + (l.p2.y - l.p1.y) * (p2.y - p1.y);
+        if (Math.abs(dot) > 1e-3 * len * dist(p1, p2)) continue;
+        return l;
+      }
+      return null;
+    };
+    const j1 = jambAt(p1);
+    const j2 = j1 ? jambAt(p2) : null;
+    if (!j1 || !j2) continue;
+    const straight = dist(j1.p1, j2.p1) + dist(j1.p2, j2.p2) <= dist(j1.p1, j2.p2) + dist(j1.p2, j2.p1);
+    out.push({ a1: j1.p1, b1: j1.p2, a2: straight ? j2.p1 : j2.p2, b2: straight ? j2.p2 : j2.p1, layer: j1.layer });
+  }
+}
+
+/** Whole-word door/window tokens in a block name (DOOR-SINGLE-90, WINDOW_120, Dør …) — never "OUTDOOR-BENCH". */
+const OPENING_NAME_RE = /(^|[^A-ZÆØÅ])(DOORS?|WINDOWS?|OPENING|DØR|DØRE|VINDUE|VINDUER)([^A-ZÆØÅ]|$)/i;
+
+/**
+ * Door/window blocks (built-in or named like one, or defining their wall centre line). Electrical
+ * symbols with pins and furniture ("Wardrobe with rod & doors") never qualify.
+ */
+export function isOpeningBlockInsert(doc: CadDocument, e: CadEntity): boolean {
+  if (e.type !== 'insert') return false;
+  const blk = doc.blocks[e.blockName];
+  if (!blk || blk.connectionPins?.length) return false;
+  return blk.wallCenterY !== undefined || OPENING_NAME_RE.test(e.blockName);
+}
+
+function pointInLineWallOpening(p: Point2D, op: LineWallOpening): boolean {
+  return pointInPolygon(p, [op.a1, op.b1, op.b2, op.a2]);
+}
+
+/** True when a door/window already sits in a LINE/PLINE wall opening cut by WALLOPENING. */
+export function isInsertInLineWallOpening(doc: CadDocument, insertId: string): boolean {
+  const ins = doc.entities.find((e): e is InsertEntity => e.id === insertId && e.type === 'insert');
+  if (!ins) return false;
+  const ops = lineWallOpenings(doc);
+  if (ops.length === 0) return false;
+  const c = currentOpeningCenter(ins, doc);
+  return ops.some((op) => pointInLineWallOpening(c, op));
+}
+
+/**
+ * FR-042: Cut a door/window opening into a wall drawn with plain LINE / PLINE faces (no MLINE).
+ * The picked face and its parallel partner face (≤ 80 cm away, on the door's side) are broken jamb to
+ * jamb and closed with tagged jamb lines; the door is centred in the wall. This is a one-time cut: unlike
+ * MLINE walls, the hole does not follow the door when it is moved later.
+ * When the partner is not certain (parallel lines on both sides, several full-length lines, or the door
+ * beside the face) `ambiguous` is returned and the caller asks the user to click the other face
+ * (`partnerPick`: that click and the entity clicked — only that entity is then used).
+ */
+export function cutOpeningInLineWall(
+  doc: CadDocument,
+  wallEntityId: string,
+  insertId: string,
+  pickPt?: Point2D,
+  partnerPick?: { point: Point2D; entityId: string },
+  /** The wall line was found automatically near the door (the user clicked neither face) */
+  autoFace?: boolean,
+): { doc: CadDocument; aligned: boolean; partnerFound: boolean; alreadyOpen?: boolean; ambiguous?: boolean; needFace?: boolean; reason?: string } {
+  const wallEnt = doc.entities.find((e) => e.id === wallEntityId && (e.type === 'line' || e.type === 'polyline'));
+  const ins = doc.entities.find((e): e is InsertEntity => e.id === insertId && e.type === 'insert');
+  if (!wallEnt || !ins) return { doc, aligned: false, partnerFound: false };
+  if (!isEntityVisible(wallEnt, doc) || isEntityLocked(wallEnt, doc)) {
+    return { doc, aligned: false, partnerFound: false, reason: 'That wall is on a hidden or locked layer.' };
+  }
+  if (isEntityLocked(ins, doc)) return { doc, aligned: false, partnerFound: false, reason: 'That door/window is on a locked layer — unlock it first.' };
+  if (isInsertInLineWallOpening(doc, insertId)) return { doc, aligned: false, partnerFound: false, alreadyOpen: true };
+  const probe = currentOpeningCenter(ins, doc);
+  const face = nearestStraightSeg(wallEnt, pickPt ?? probe);
+  if (!face) return { doc, aligned: false, partnerFound: false };
+  const len = dist(face.a, face.b);
+  const ux = (face.b.x - face.a.x) / len;
+  const uy = (face.b.y - face.a.y) / len;
+  const nx = -uy;
+  const ny = ux;
+  const maxThk = 800 / mmPerUnit(doc.settings.units);
+  const sProbe = (probe.x - face.a.x) * ux + (probe.y - face.a.y) * uy;
+  // Which side of the picked face the door sits on (0 = on the face itself)
+  const probeOff = (probe.x - face.a.x) * nx + (probe.y - face.a.y) * ny;
+  const onFaceTol = maxThk * 0.01;
+  const doorSide = Math.abs(probeOff) <= onFaceTol ? 0 : Math.sign(probeOff);
+
+  // Nearest parallel partner face that overlaps the door position, on the door's side of the picked face
+  let partner: StraightSeg | null = null;
+  // partner offset from the picked face at s1 / s2 (a partner that is not perfectly parallel is followed exactly)
+  let partnerT0 = 0, partnerT1 = 1, partnerOff0 = 0, partnerOff1 = 0;
+  let partnerOff = 0;
+  let partnerFull = false;
+  let fullCount = 0;
+  let fullAll = 0; // full-length parallel lines on either side of the face
+  let sidesSeen = 0; // bit 1 = +side candidate, bit 2 = -side candidate
+  let hintBest = Infinity;
+  const partnerHint = partnerPick?.point;
+  const wireIds = doc.wireNets && doc.wireNets.length > 0 ? new Set(doc.wireNets.map((n) => n.entityId)) : null;
+  // In the "other face" step only the clicked segment of the clicked line counts (an L-shaped PLINE has more)
+  const pickedPartnerSeg = partnerPick
+    ? (() => {
+        const ent = doc.entities.find((e) => e.id === partnerPick.entityId);
+        return ent ? nearestStraightSeg(ent, partnerPick.point) : null;
+      })()
+    : null;
+  // Half the door/window width (jamb to jamb), to prefer a partner face that runs past the whole opening
+  const insEnds = blockWallLineEndpoints(ins, doc);
+  const insBlk = doc.blocks[ins.blockName];
+  const halfW =
+    insEnds && insBlk ? dist(transformLocalBlockPoint(insEnds.l, insBlk, ins, doc), transformLocalBlockPoint(insEnds.r, insBlk, ins, doc)) / 2 : 0;
+  for (const e of doc.entities) {
+    if (e.type !== 'line' && e.type !== 'polyline') continue;
+    if (partnerPick && e.id !== partnerPick.entityId) continue;
+    if (wireIds?.has(e.id)) continue; // electrical wires are never the other wall face
+    if (!isEntityVisible(e, doc) || isEntityLocked(e, doc)) continue;
+    for (const s of straightSegmentsOf(e)) {
+      if (s.entityId === face.entityId && s.index === face.index) continue;
+      if (partnerPick && (!pickedPartnerSeg || s.index !== pickedPartnerSeg.index)) continue;
+      const sl = dist(s.a, s.b);
+      if (sl < 1e-9) continue;
+      const vx = (s.b.x - s.a.x) / sl, vy = (s.b.y - s.a.y) / sl;
+      if (Math.abs(ux * vy - uy * vx) > 0.01) continue;
+      const t0 = (s.a.x - face.a.x) * ux + (s.a.y - face.a.y) * uy;
+      const t1 = (s.b.x - face.a.x) * ux + (s.b.y - face.a.y) * uy;
+      if (sProbe < Math.min(t0, t1) - 1e-6 || sProbe > Math.max(t0, t1) + 1e-6) continue;
+      const o0 = (s.a.x - face.a.x) * nx + (s.a.y - face.a.y) * ny;
+      const o1 = (s.b.x - face.a.x) * nx + (s.b.y - face.a.y) * ny;
+      const off = Math.abs(t1 - t0) > 1e-12 ? o0 + ((o1 - o0) * (sProbe - t0)) / (t1 - t0) : o0;
+      if (Math.abs(off) < 1e-6 || Math.abs(off) > maxThk) continue;
+      sidesSeen |= off > 0 ? 1 : 2;
+      const full = Math.min(t0, t1) <= sProbe - halfW + 1e-6 && Math.max(t0, t1) >= sProbe + halfW - 1e-6;
+      if (full) fullAll++;
+      if (doorSide !== 0 && Math.sign(off) !== doorSide && !partnerHint) continue;
+      if (partnerHint) {
+        // The user clicked the other face: take the candidate closest to that click
+        const tx = Math.max(0, Math.min(sl, (partnerHint.x - s.a.x) * vx + (partnerHint.y - s.a.y) * vy));
+        const d = Math.hypot(s.a.x + vx * tx - partnerHint.x, s.a.y + vy * tx - partnerHint.y);
+        if (d < hintBest) {
+          hintBest = d;
+          partner = s;
+          partnerOff = off;
+          partnerT0 = t0; partnerT1 = t1; partnerOff0 = o0; partnerOff1 = o1;
+        }
+        continue;
+      }
+      // A short sill/trim line between the faces must not mask the real face that spans the whole opening
+      if (full) fullCount++;
+      if (!partner || (full && !partnerFull) || (full === partnerFull && Math.abs(off) < Math.abs(partnerOff))) {
+        partner = s;
+        partnerOff = off;
+        partnerFull = full;
+        partnerT0 = t0; partnerT1 = t1; partnerOff0 = o0; partnerOff1 = o1;
+      }
+    }
+  }
+  if (partnerPick && !partner) {
+    return { doc, aligned: false, partnerFound: false, ambiguous: true, reason: 'That line is not a parallel wall face within 80 cm along the door — click the OTHER face line of this wall.' };
+  }
+  // Never guess the other face: door beside the face with lines only on the far side, lines on both
+  // sides, or several full-length parallel lines (guide/hatch lines) — ask the user to click it
+  // Face found automatically and more than one other full-length line runs along the door: the nearest
+  // line (even one the door sits on) may be a guide, not a wall face — let the user click the wall face first (nothing is changed yet)
+  if (autoFace && !partnerPick && fullAll > 1) {
+    return { doc, aligned: false, partnerFound: false, ambiguous: true, needFace: true, reason: 'Several parallel lines run along this door — click the wall face line to cut.' };
+  }
+  if (!partnerPick) {
+    let reason: string | null = null;
+    if (!partner && doorSide !== 0 && sidesSeen !== 0) reason = 'The door/window sits beside this wall line — click the OTHER face of the wall (or move the door onto the wall).';
+    else if (doorSide === 0 && sidesSeen === 3) reason = 'There are parallel lines on both sides of this wall line — click the OTHER face of the wall.';
+    else if (fullCount > 1) reason = 'Several parallel lines could be the other face of this wall — click the OTHER face of the wall.';
+    if (reason) return { doc, aligned: false, partnerFound: false, ambiguous: true, reason };
+  }
+  const partnerOffAt = (s: number) =>
+    Math.abs(partnerT1 - partnerT0) > 1e-12 ? partnerOff0 + ((partnerOff1 - partnerOff0) * (s - partnerT0)) / (partnerT1 - partnerT0) : partnerOff0;
+
+  const half = partner ? partnerOff / 2 : 0;
+  const ca = pt(face.a.x + nx * half, face.a.y + ny * half);
+  const cb = pt(face.b.x + nx * half, face.b.y + ny * half);
+  const target = pt(ca.x + ux * sProbe, ca.y + uy * sProbe);
+  const alignedIns = alignInsertOnLine(ins, doc, ca, cb, target);
+  const span = computeOpeningSpan(alignedIns, doc, ca, cb);
+  if (!span) return { doc, aligned: false, partnerFound: false };
+  const s1 = span.center - span.width / 2;
+  const s2 = span.center + span.width / 2;
+  // The door lies beyond the end of this wall line (another piece of a split wall, or a gap): never cut here.
+  // (Doors already in a recorded opening were caught above by isInsertInLineWallOpening.)
+  const eps = 1e-6 * Math.max(1, len);
+  if (s1 >= len - eps || s2 <= eps) {
+    return { doc, aligned: false, partnerFound: false, reason: 'The door/window is past the end of this wall line — click the wall line it sits on, or move it along the wall.' };
+  }
+  if (s1 < -eps || s2 > len + eps) {
+    return { doc, aligned: false, partnerFound: false, reason: 'The door/window is wider than the straight wall piece here (corner or wall end) — move it along the wall first.' };
+  }
+  if (partner) {
+    const t0 = (partner.a.x - face.a.x) * ux + (partner.a.y - face.a.y) * uy;
+    const t1 = (partner.b.x - face.a.x) * ux + (partner.b.y - face.a.y) * uy;
+    if (s1 < Math.min(t0, t1) - eps || s2 > Math.max(t0, t1) + eps) {
+      return { doc, aligned: false, partnerFound: false, reason: 'The other wall line does not run past the whole door/window here — check the wall at this spot.' };
+    }
+  }
+  const onFace = (s: number, off: number) => pt(face.a.x + ux * s + nx * off, face.a.y + uy * s + ny * off);
+
+  let entities = doc.entities.map((e) => (e.id === ins.id ? alignedIns : e));
+  const breakNear = (list: CadEntity[], entityId: string, p1: Point2D, p2: Point2D): CadEntity[] => {
+    const mid = pt((p1.x + p2.x) / 2, (p1.y + p2.y) / 2);
+    // After a first break the same polyline may have been split: pick the piece closest to this cut.
+    let targetIdx = list.findIndex((e) => e.id === entityId);
+    if (targetIdx < 0) {
+      let bestD = Infinity;
+      list.forEach((e, idx) => {
+        if (!(e.type === 'line' || e.type === 'polyline') || !(e as { _wallCut?: boolean })._wallCut) return;
+        const s = nearestStraightSeg(e, mid);
+        if (!s) return;
+        const dx = s.b.x - s.a.x, dy = s.b.y - s.a.y;
+        const l2 = dx * dx + dy * dy;
+        const t = l2 > 0 ? Math.max(0, Math.min(1, ((mid.x - s.a.x) * dx + (mid.y - s.a.y) * dy) / l2)) : 0;
+        const d = Math.hypot(s.a.x + t * dx - mid.x, s.a.y + t * dy - mid.y);
+        if (d < bestD) {
+          bestD = d;
+          targetIdx = idx;
+        }
+      });
+    }
+    if (targetIdx < 0) return list;
+    const pieces = breakEntityAtPoints(list[targetIdx], p1, p2);
+    if (!pieces) return list;
+    const tagged = pieces.map((p) => Object.assign(p, { _wallCut: true }));
+    return [...list.slice(0, targetIdx), ...tagged, ...list.slice(targetIdx + 1)];
+  };
+  entities = breakNear(entities, face.entityId, onFace(s1, 0), onFace(s2, 0));
+  if (partner) {
+    // Jambs run square to the picked face and end exactly on the partner line (even if it is slightly angled)
+    const q1 = onFace(s1, partnerOffAt(s1));
+    const q2 = onFace(s2, partnerOffAt(s2));
+    entities = breakNear(entities, partner.entityId, q1, q2);
+    const style = { layer: wallEnt.layer, color: wallEnt.color, linetype: wallEnt.linetype, lineweight: wallEnt.lineweight, ltscale: wallEnt.ltscale, visible: true };
+    const wallJamb = createId();
+    const jamb1: LineEntity = { ...style, id: createId(), type: 'line', p1: onFace(s1, 0), p2: q1, wallJamb };
+    const jamb2: LineEntity = { ...style, id: createId(), type: 'line', p1: onFace(s2, 0), p2: q2, wallJamb };
+    entities = [...entities, jamb1, jamb2];
+  }
+  // Strip the internal marker
+  entities = entities.map((e) => {
+    if (!(e as { _wallCut?: boolean })._wallCut) return e;
+    const { _wallCut: _drop, ...rest } = e as CadEntity & { _wallCut?: boolean };
+    return rest as CadEntity;
+  });
+  return { doc: { ...doc, entities }, aligned: true, partnerFound: Boolean(partner) };
+}
+
+/** Text height for room tags: readable at normal zoom, scaled to the room and clamped to 10–30 cm. */
+export function computeRoomTagTextHeight(roomWidth: number, roomHeight: number, units: CadDocument['settings']['units']): number {
+  const perMm = mmPerUnit(units);
+  const minSide = Math.max(0, Math.min(roomWidth, roomHeight));
+  let h = Math.min(300 / perMm, Math.max(100 / perMm, minSide / 22));
+  if (minSide > 0) h = Math.min(h, minSide / 6);
+  return h;
+}
+
+/** Format a number with a fixed number of decimals and an optional Danish decimal comma. */
+export function formatDecimal(v: number, decimals: number, decimalComma = false): string {
+  const s = v.toFixed(decimals);
+  return decimalComma ? s.replace('.', ',') : s;
+}
+
+let libraryFixtureNames: Map<string, boolean> | null = null;
+
+/**
+ * Which block inserts bound rooms: structural symbols (columns) and blocks that are not library symbols
+ * (walls imported inside a block). Doors/windows, electrical symbols and library furniture/fixtures
+ * (sofa, bathtub, WC …) are ignored, so they never change a room's area.
+ */
+function roomBoundaryInsert(doc: CadDocument, e: InsertEntity): 'ignore' | 'keep' | 'structure' {
+  const blk = doc.blocks[e.blockName];
+  if (!blk || blk.connectionPins?.length || isOpeningBlockInsert(doc, e)) return 'ignore';
+  if (!libraryFixtureNames) {
+    libraryFixtureNames = new Map();
+    for (const s of getAllBuiltInSymbols()) {
+      const structural = /COLUMN/i.test(s.id) || s.tags.some((t) => /column|structure|structural/i.test(t));
+      libraryFixtureNames.set(s.block.name.toUpperCase(), !structural);
+    }
+  }
+  const fixture = libraryFixtureNames.get(e.blockName.replace(/_\d+$/, '').toUpperCase());
+  return fixture === true ? 'ignore' : fixture === false ? 'structure' : 'keep';
+}
+
+/**
+ * Room areas are measured to the wall faces: wall openings (smart MLINE openings and recorded LINE/PLINE
+ * jamb pairs) are bridged as if closed, and doors, windows, electrical symbols and library furniture /
+ * fixtures are ignored — a bathtub against two walls or a swing arc never changes the room area. Columns
+ * and the user's own blocks (e.g. walls imported inside a block) still bound the room.
+ */
+function roomDetectionDoc(doc: CadDocument): CadDocument {
+  const bridges: LineEntity[] = [];
+  for (const op of lineWallOpenings(doc)) {
+    const base = { ...makeBaseProps(doc), layer: op.layer, visible: true };
+    bridges.push({ ...base, id: createId(), type: 'line', p1: { ...op.a1 }, p2: { ...op.a2 } });
+    bridges.push({ ...base, id: createId(), type: 'line', p1: { ...op.b1 }, p2: { ...op.b2 } });
+  }
+  let changed = bridges.length > 0;
+  const kept: CadEntity[] = [];
+  let structureParts: Set<CadEntity> | null = null;
+  // electrical wires and their number labels are annotation, never room boundaries
+  const wireIds = doc.wireNets && doc.wireNets.length > 0 ? new Set(doc.wireNets.map((n) => n.entityId)) : null;
+  for (const e of doc.entities) {
+    if (!isEntityVisible(e, doc) || wireIds?.has(e.id)) {
+      changed = true;
+      continue;
+    }
+    if (e.type === 'insert') {
+      const role = roomBoundaryInsert(doc, e);
+      if (role === 'ignore') {
+        changed = true;
+        continue;
+      }
+      if (role === 'structure') {
+        // a column's outline becomes its own closed loop, so it is subtracted from the room area
+        const parts = explodeEntity(e, doc);
+        if (parts) {
+          changed = true;
+          structureParts ??= new Set();
+          for (const part of parts) structureParts.add(part);
+          kept.push(...parts);
+          continue;
+        }
+      }
+    }
+    if (e.type === 'mline' && e.openings && e.openings.length > 0) {
+      changed = true;
+      kept.push({ ...e, openings: [] });
+      continue;
+    }
+    kept.push(e);
+  }
+  const all = bridges.length > 0 ? [...kept, ...bridges] : kept;
+  // A closed outline crossed by a wall line (partition drawn across a room polyline) is not one room:
+  // break it into its edges so the room is traced up to the partition, not taken as the whole outline.
+  const split = splitCrossedOutlines(all, doc, structureParts);
+  if (split) return { ...doc, entities: split };
+  if (!changed) return doc;
+  return { ...doc, entities: all };
+}
+
+/** Closed polylines with open linework running through their inside are exploded into edges (null = none). */
+function splitCrossedOutlines(entities: readonly CadEntity[], doc: CadDocument, keep: ReadonlySet<CadEntity> | null): CadEntity[] | null {
+  let out: CadEntity[] | null = null;
+  for (let k = 0; k < entities.length; k++) {
+    const p = entities[k];
+    // a column's own outline (with its X lines) stays one closed loop, so it is still subtracted
+    const parts =
+      p.type === 'polyline' && p.closed && !keep?.has(p) && p.vertices.length >= 3 && isEntityVisible(p, doc) && outlineIsCrossed(samplePolyline(p.vertices, true), p, entities, doc)
+        ? explodeEntity(p, doc)
+        : null;
+    if (parts) {
+      out ??= entities.slice(0, k);
+      out.push(...parts);
+    } else if (out) out.push(p);
+  }
+  return out;
+}
+
+/**
+ * A partition divides the outline `poly` (the entity `self`): linework (LINE, PLINE, MLINE) whose
+ * pieces inside the outline form a chain that touches the outline at two or more points (wall to wall).
+ * Free-standing lines inside (furniture, the inner faces of the outline's own walls, a wall centre line
+ * ring) do not divide it.
+ */
+function outlineIsCrossed(polyIn: readonly Point2D[], self: CadEntity, entities: readonly CadEntity[], doc: CadDocument): boolean {
+  if (polyIn.length < 3) return false;
+  const poly = polyIn as Point2D[];
+  const bb = bboxFromPoints(poly);
+  const tol = 1e-6 * Math.max(1, bb.maxX - bb.minX, bb.maxY - bb.minY);
+  const distToOutline = (q: Point2D): number => {
+    let best = Infinity;
+    for (let i = 0; i < poly.length; i++) {
+      const a = poly[i], c = poly[(i + 1) % poly.length];
+      const dx = c.x - a.x, dy = c.y - a.y;
+      const l2 = dx * dx + dy * dy;
+      const t = l2 > 0 ? Math.max(0, Math.min(1, ((q.x - a.x) * dx + (q.y - a.y) * dy) / l2)) : 0;
+      best = Math.min(best, Math.hypot(a.x + t * dx - q.x, a.y + t * dy - q.y));
+    }
+    return best;
+  };
+  const strictlyInside = (q: Point2D): boolean =>
+    q.x > bb.minX && q.x < bb.maxX && q.y > bb.minY && q.y < bb.maxY && pointInPolygon(q, poly) && distToOutline(q) > tol;
+  // Pieces of linework inside the outline; each end is on the outline (b = true) or free inside
+  const pieces: Array<{ p0: Point2D; p1: Point2D; b0: boolean; b1: boolean }> = [];
+  const addPieces = (a: Point2D, c: Point2D): void => {
+    if (Math.max(a.x, c.x) <= bb.minX || Math.min(a.x, c.x) >= bb.maxX || Math.max(a.y, c.y) <= bb.minY || Math.min(a.y, c.y) >= bb.maxY) return;
+    const ts: Array<{ t: number; onOutline: boolean }> = [
+      { t: 0, onOutline: distToOutline(a) <= tol },
+      { t: 1, onOutline: distToOutline(c) <= tol },
+    ];
+    const rx = c.x - a.x, ry = c.y - a.y;
+    for (let i = 0; i < poly.length; i++) {
+      const q0 = poly[i], q1 = poly[(i + 1) % poly.length];
+      const sx = q1.x - q0.x, sy = q1.y - q0.y;
+      const den = rx * sy - ry * sx;
+      if (Math.abs(den) < 1e-12) continue;
+      const t = ((q0.x - a.x) * sy - (q0.y - a.y) * sx) / den;
+      const u = ((q0.x - a.x) * ry - (q0.y - a.y) * rx) / den;
+      if (t > 0 && t < 1 && u >= -1e-9 && u <= 1 + 1e-9) ts.push({ t, onOutline: true });
+    }
+    ts.sort((x, y) => x.t - y.t);
+    for (let k = 0; k + 1 < ts.length; k++) {
+      const t0 = ts[k], t1 = ts[k + 1];
+      if (t1.t - t0.t < 1e-9) continue;
+      const m = (t0.t + t1.t) / 2;
+      if (!strictlyInside(pt(a.x + rx * m, a.y + ry * m))) continue;
+      pieces.push({ p0: pt(a.x + rx * t0.t, a.y + ry * t0.t), p1: pt(a.x + rx * t1.t, a.y + ry * t1.t), b0: t0.onOutline, b1: t1.onOutline });
+    }
+  };
+  for (const e of entities) {
+    if (e === self || !isEntityVisible(e, doc)) continue;
+    if (e.type === 'line') addPieces(e.p1, e.p2);
+    else if (e.type === 'polyline' || e.type === 'mline') {
+      // closed polylines too: a thick partition drawn as a rectangle wall to wall divides the room,
+      // a free-standing one (furniture, a nested room outline) never touches the outline
+      const vs = e.type === 'mline' ? e.points : e.vertices;
+      const segs = e.closed ? vs.length : vs.length - 1;
+      for (let i = 0; i < segs; i++) addPieces(vs[i], vs[(i + 1) % vs.length]);
+    }
+  }
+  if (pieces.length === 0) return false;
+  // Chain pieces through their free (inside) ends; a chain touching the outline twice divides the room
+  const parent = pieces.map((_, i) => i);
+  const find = (i: number): number => {
+    while (parent[i] !== i) {
+      parent[i] = parent[parent[i]];
+      i = parent[i];
+    }
+    return i;
+  };
+  const grid = Math.max(tol * 10, 1e-9);
+  const keyOf = (q: Point2D) => `${Math.round(q.x / grid)},${Math.round(q.y / grid)}`;
+  const freeEnds = new Map<string, number>();
+  pieces.forEach((pc, i) => {
+    for (const [q, onOutline] of [[pc.p0, pc.b0], [pc.p1, pc.b1]] as const) {
+      if (onOutline) continue;
+      const key = keyOf(q);
+      const j = freeEnds.get(key);
+      if (j === undefined) freeEnds.set(key, i);
+      else parent[find(i)] = find(j);
+    }
+  });
+  // Pieces that touch or cross anywhere (T-junction, overshoot, X) are one chain
+  const segTol = Math.max(tol * 10, 1e-9);
+  const ptSeg = (q: Point2D, s0: Point2D, s1: Point2D): number => {
+    const dx = s1.x - s0.x, dy = s1.y - s0.y;
+    const l2 = dx * dx + dy * dy;
+    const t = l2 > 0 ? Math.max(0, Math.min(1, ((q.x - s0.x) * dx + (q.y - s0.y) * dy) / l2)) : 0;
+    return Math.hypot(s0.x + t * dx - q.x, s0.y + t * dy - q.y);
+  };
+  const cross = (o: Point2D, a: Point2D, c: Point2D): number => (a.x - o.x) * (c.y - o.y) - (a.y - o.y) * (c.x - o.x);
+  const segsTouch = (a0: Point2D, a1: Point2D, c0: Point2D, c1: Point2D): boolean => {
+    const d1 = cross(c0, c1, a0), d2 = cross(c0, c1, a1), d3 = cross(a0, a1, c0), d4 = cross(a0, a1, c1);
+    if (((d1 > 0 && d2 < 0) || (d1 < 0 && d2 > 0)) && ((d3 > 0 && d4 < 0) || (d3 < 0 && d4 > 0))) return true;
+    return ptSeg(a0, c0, c1) <= segTol || ptSeg(a1, c0, c1) <= segTol || ptSeg(c0, a0, a1) <= segTol || ptSeg(c1, a0, a1) <= segTol;
+  };
+  // sweep along x: only pieces whose x ranges overlap are compared (dense linework stays fast)
+  const order = pieces.map((_, i) => i).sort((i, j) => Math.min(pieces[i].p0.x, pieces[i].p1.x) - Math.min(pieces[j].p0.x, pieces[j].p1.x));
+  for (let oi = 0; oi < order.length; oi++) {
+    const i = order[oi];
+    const a = pieces[i];
+    const aMaxX = Math.max(a.p0.x, a.p1.x) + segTol;
+    const aMinY = Math.min(a.p0.y, a.p1.y) - segTol, aMaxY = Math.max(a.p0.y, a.p1.y) + segTol;
+    for (let oj = oi + 1; oj < order.length; oj++) {
+      const j = order[oj];
+      const c = pieces[j];
+      if (Math.min(c.p0.x, c.p1.x) > aMaxX) break;
+      if (Math.max(c.p0.y, c.p1.y) < aMinY || Math.min(c.p0.y, c.p1.y) > aMaxY || find(i) === find(j)) continue;
+      if (segsTouch(a.p0, a.p1, c.p0, c.p1)) parent[find(i)] = find(j);
+    }
+  }
+  const touches = new Map<number, number>();
+  pieces.forEach((pc, i) => {
+    const n = (pc.b0 ? 1 : 0) + (pc.b1 ? 1 : 0);
+    if (n > 0) touches.set(find(i), (touches.get(find(i)) ?? 0) + n);
+  });
+  for (const n of touches.values()) if (n >= 2) return true;
+  return false;
+}
+
+/**
+ * Noun-first ROOMTAG: a point inside a selected closed outline (room boundary polyline) whose detected
+ * room is that outline (not a column or inner room in it). Null when the outline is not a closed room.
+ */
+export function findRoomSeedInOutline(
+  doc: CadDocument,
+  outline: readonly Point2D[],
+  roomDocIn?: CadDocument,
+  /** area of fixtures standing against the outline (counter, bed): the traced room is the outline minus them */
+  wallFixtureArea = 0,
+): Point2D | null {
+  if (outline.length < 3) return null;
+  const target = polygonArea(outline as Point2D[]);
+  if (!(target > 1e-12)) return null;
+  const roomDoc = roomDocIn ?? roomDetectionDoc(doc);
+  const bb = bboxFromPoints(outline as Point2D[]);
+  // columns standing against a wall split the outline: the room is the outline minus (part of) them
+  let columns = Math.max(0, wallFixtureArea);
+  for (const e of doc.entities) {
+    if (e.type !== 'insert' || roomBoundaryInsert(doc, e) !== 'structure') continue;
+    const cb = entityBBox(e, doc);
+    if (cb.maxX < bb.minX || cb.minX > bb.maxX || cb.maxY < bb.minY || cb.minY > bb.maxY) continue;
+    // only columns standing on the outline (against a wall): free-standing ones are islands, outside ones none
+    const corners = [pt(cb.minX, cb.minY), pt(cb.maxX, cb.minY), pt(cb.maxX, cb.maxY), pt(cb.minX, cb.maxY)];
+    const inCount = corners.filter((q) => pointInPolygon(q, outline as Point2D[])).length;
+    const ctol = Math.max(bb.maxX - bb.minX, bb.maxY - bb.minY) * 1e-4;
+    let onEdge = false;
+    for (let i = 0; i < outline.length && !onEdge; i++) {
+      const a = outline[i], c = outline[(i + 1) % outline.length];
+      // the edge itself passes through (or touches) the column box — not just its bounding box (sloped walls)
+      if (segmentTouchesBox(a, c, cb.minX - ctol, cb.minY - ctol, cb.maxX + ctol, cb.maxY + ctol)) onEdge = true;
+    }
+    if (!onEdge || inCount === 0) continue;
+    columns += (cb.maxX - cb.minX) * (cb.maxY - cb.minY);
+  }
+  // a seed exactly on a wall line traces whichever side the tracer picks (e.g. the wall band): never use it
+  const lineTol = Math.max(bb.maxX - bb.minX, bb.maxY - bb.minY) * 1e-4;
+  const nearSeg = (q: Point2D, a: Point2D, c: Point2D): boolean => {
+    const dx = c.x - a.x, dy = c.y - a.y;
+    const l2 = dx * dx + dy * dy;
+    const t = l2 > 0 ? Math.max(0, Math.min(1, ((q.x - a.x) * dx + (q.y - a.y) * dy) / l2)) : 0;
+    return Math.hypot(a.x + t * dx - q.x, a.y + t * dy - q.y) <= lineTol;
+  };
+  const onLinework = (q: Point2D): boolean => {
+    for (const e of roomDoc.entities) {
+      if (e.type === 'line') {
+        if (nearSeg(q, e.p1, e.p2)) return true;
+      } else if (e.type === 'polyline' || e.type === 'mline') {
+        const vs = e.type === 'mline' ? e.points : e.vertices;
+        const segs = e.closed ? vs.length : vs.length - 1;
+        for (let i = 0; i < segs; i++) if (nearSeg(q, vs[i], vs[(i + 1) % vs.length])) return true;
+      }
+    }
+    return false;
+  };
+  for (const f of [0.5, 0.37, 0.63, 0.25, 0.75, 0.13, 0.87]) {
+    const y = bb.minY + (bb.maxY - bb.minY) * f;
+    const xs: number[] = [];
+    for (let i = 0; i < outline.length; i++) {
+      const a = outline[i];
+      const b = outline[(i + 1) % outline.length];
+      if ((a.y <= y && b.y > y) || (b.y <= y && a.y > y)) xs.push(a.x + ((y - a.y) / (b.y - a.y)) * (b.x - a.x));
+    }
+    xs.sort((u, v) => u - v);
+    for (let k = 0; k + 1 < xs.length; k += 2) {
+      for (const g of [0.5, 0.25, 0.75, 0.1, 0.9]) {
+        const cand = pt(xs[k] + (xs[k + 1] - xs[k]) * g, y);
+        if (!pointInPolygon(cand, outline as Point2D[]) || onLinework(cand)) continue;
+        const loops = detectEnclosedLoops(roomDoc, cand);
+        const la = loops && loops.length > 0 ? polygonArea(loops[0]) : 0;
+        if (!loops || la > target * 1.005 || la < target * 0.995 - columns) continue;
+        // the room itself, not the wall band around an inner room (its island would be most of the outline)
+        let islands = 0;
+        for (let h = 1; h < loops.length; h++) islands += polygonArea(loops[h]);
+        if (islands <= target * 0.5) return cand;
+      }
+    }
+  }
+  // No room matches the outline (a partition splits it, or it has gaps): never tag a different area silently
+  return null;
+}
+
+/**
+ * Noun-first ROOMTAG on a selected closed outline:
+ * - `room`: the outline is a room boundary (wall faces) → the detected room is tagged (net area, minus columns);
+ * - `outline`: nothing runs through the outline but it is not on the wall faces (e.g. drawn on the wall
+ *   centre lines for a gross area) → the outline's own area is tagged, as drawn;
+ * - `crossed`: a wall line runs through it (two or more rooms) → nothing is tagged.
+ */
+export function createOutlineRoomTag(
+  doc: CadDocument,
+  outlineId: string,
+  roomName: string,
+  options?: { decimalComma?: boolean; skipIfTagged?: boolean; useOutlineArea?: boolean },
+): RoomTagResult & { mode: 'room' | 'outline' | 'crossed' | 'invalid' } {
+  const e = doc.entities.find((x) => x.id === outlineId);
+  if (!e || e.type !== 'polyline' || !e.closed || e.vertices.length < 3) {
+    return { doc, area: 0, formattedArea: '0', tagEntity: null, areaEntity: null, mode: 'invalid' };
+  }
+  // arcs (bulges) are measured along the curve, not the chord
+  const poly = samplePolyline(e.vertices, true);
+  const asDrawn = (): RoomTagResult & { mode: 'outline' | 'invalid' } => {
+    const inner = interiorPointOf(poly);
+    if (!inner) return { doc, area: 0, formattedArea: '0', tagEntity: null, areaEntity: null, mode: 'invalid' };
+    return { ...stampRoomTag(doc, [poly], inner, roomName, options), mode: 'outline' };
+  };
+  if (options?.useOutlineArea) return asDrawn();
+  // only the drawing near the outline: room detection (openings, columns, crossed outlines) stays local
+  const roomDoc = roomDetectionDoc(clipToBox(doc, bboxFromPoints(poly), 800 / mmPerUnit(doc.settings.units)));
+  const inside = roomsInsideOutline(doc, roomDoc, poly, outlineId);
+  const seed = findRoomSeedInOutline(doc, poly, roomDoc, inside.wallFixtureArea);
+  // the seed is in the room, not in a wall band whose trace runs along the outline round a smaller room
+  const area = polygonArea(poly);
+  if (seed && inside.count < 2 && !inside.rooms.some((l) => polygonArea(l) >= area * 0.25 && !pointInPolygon(seed, l))) {
+    return { ...createRoomAreaTag(doc, seed, roomName, { ...options, roomDoc }), mode: 'room' };
+  }
+  // Gross outline: refuse when it holds two or more rooms (partition wall-to-wall, MLINE partition, closet)
+  if (inside.count >= 2) return { doc, area: 0, formattedArea: '0', tagEntity: null, areaEntity: null, mode: 'crossed' };
+  return asDrawn();
+}
+
+/**
+ * Rooms inside the outline (gross-outline check). Samples a grid plus both sides of every line inside, and
+ * traces the region at each sample. Not rooms:
+ * - the outline itself (or a wall ring traced along it);
+ * - thin regions — wall bands, also when door/window jambs cut them into pieces, and opening pockets: no
+ *   point is more than half a wall thickness (max 500 mm, a quarter of the room) from their sides;
+ * - the inside of a closed object (counter, cupboard) drawn as one closed polyline;
+ * - islands: a region lying in a hole of another room (a table drawn with lines).
+ */
+function roomsInsideOutline(
+  doc: CadDocument,
+  roomDocIn: CadDocument,
+  poly: readonly Point2D[],
+  outlineId?: string,
+): { count: number; rooms: Point2D[][]; wallFixtureArea: number } {
+  const P = poly as Point2D[];
+  // the selected outline as plain edges: tracing then finds the regions inside it, not the outline itself
+  const self = outlineId ? roomDocIn.entities.find((e) => e.id === outlineId) : undefined;
+  const selfParts = new Set<CadEntity>(self ? (explodeEntity(self, roomDocIn) ?? [self]) : []);
+  const roomDoc = self ? { ...roomDocIn, entities: roomDocIn.entities.flatMap((e) => (e === self ? [...selfParts] : [e])) } : roomDocIn;
+  const outlineArea = polygonArea(P);
+  if (!(outlineArea > 1e-12)) return { count: 0, rooms: [], wallFixtureArea: 0 };
+  const bb = bboxFromPoints(P);
+  const size = Math.max(bb.maxX - bb.minX, bb.maxY - bb.minY);
+  const minSide = Math.min(bb.maxX - bb.minX, bb.maxY - bb.minY);
+  const tol = size * 1e-4;
+  const wallMax = Math.min(500 / mmPerUnit(doc.settings.units), minSide * 0.25);
+  // just past half a wall thickness: a strip a little wider than a wall (e.g. 550 mm) keeps its side samples
+  const eps = Math.min(size * 0.002, wallMax * 0.02);
+  const distToOutline = (q: Point2D): number => {
+    let best = Infinity;
+    for (let i = 0; i < P.length; i++) {
+      const a = P[i], c = P[(i + 1) % P.length];
+      const dx = c.x - a.x, dy = c.y - a.y;
+      const l2 = dx * dx + dy * dy;
+      const t = l2 > 0 ? Math.max(0, Math.min(1, ((q.x - a.x) * dx + (q.y - a.y) * dy) / l2)) : 0;
+      best = Math.min(best, Math.hypot(a.x + t * dx - q.x, a.y + t * dy - q.y));
+    }
+    return best;
+  };
+  const objects: Array<{ area: number; minX: number; minY: number; maxX: number; maxY: number }> = [];
+  let wallFixtureArea = 0;
+  const samples: Point2D[] = [];
+  // a coarse grid (curved walls); rooms are found beside the lines that can bound one (below)
+  const N = 4;
+  for (let iy = 1; iy < N; iy++) for (let ix = 1; ix < N; ix++) samples.push(pt(bb.minX + ((bb.maxX - bb.minX) * ix) / N, bb.minY + ((bb.maxY - bb.minY) * iy) / N));
+  // Side samples sit half a wall thickness off the line: anything narrower is thin (never a room), so a
+  // sample with another line closer than that is skipped (tile/parquet grids are not traced one by one)
+  const sideOff = wallMax / 2 + eps;
+  const besideSeg = (a: Point2D, c: Point2D, off: number): void => {
+    const len = Math.hypot(c.x - a.x, c.y - a.y);
+    if (!(len > 0)) return;
+    const nx = -(c.y - a.y) / len, ny = (c.x - a.x) / len;
+    const m = pt((a.x + c.x) / 2, (a.y + c.y) / 2);
+    if (m.x < bb.minX || m.x > bb.maxX || m.y < bb.minY || m.y > bb.maxY) return;
+    sideSamples.push(pt(m.x + nx * off, m.y + ny * off), pt(m.x - nx * off, m.y - ny * off));
+  };
+  const sideSamples: Point2D[] = [];
+  // straight pieces of linework: only those touching or crossing two or more others (or the outline) can bound
+  // a room — free hatching/detail lines never do, and are not traced (dense drawings stay fast)
+  // (`s`: sampled here; the outline, MLINE wall faces and closed polylines only count as contacts)
+  const segs: Array<{ a: Point2D; c: Point2D; s: boolean }> = [];
+  const nOutline = P.length;
+  for (let i = 0; i < P.length; i++) segs.push({ a: P[i], c: P[(i + 1) % P.length], s: false });
+  for (const e of roomDoc.entities) {
+    if (e === self || selfParts.has(e)) continue; // the outline's own edges are already in (once)
+    if (e.type === 'line') segs.push({ a: e.p1, c: e.p2, s: true });
+    else if (e.type === 'polyline') {
+      // arc segments (bulges) as their curve, not the chord: a curved partition drawn as a PLINE splits rooms too
+      const vs: readonly Point2D[] = e.vertices.some((v) => v.bulge) ? samplePolyline(e.vertices, e.closed) : e.vertices;
+      const n = e.closed ? vs.length : vs.length - 1;
+      for (let i = 0; i < n; i++) segs.push({ a: vs[i], c: vs[(i + 1) % vs.length], s: !e.closed });
+    } else if (e.type === 'mline') {
+      const { left, right } = computeMLineOutlines(e.points, e.width, e.justification, e.closed);
+      for (const face of [left, right]) {
+        const n = e.closed ? face.length : face.length - 1;
+        for (let i = 0; i < n; i++) segs.push({ a: face[i], c: face[(i + 1) % face.length], s: false });
+      }
+    }
+  }
+  const touches = new Array<number>(segs.length).fill(0);
+  {
+    const ptSeg = (q: Point2D, s0: Point2D, s1: Point2D): number => {
+      const dx = s1.x - s0.x, dy = s1.y - s0.y;
+      const l2 = dx * dx + dy * dy;
+      const t = l2 > 0 ? Math.max(0, Math.min(1, ((q.x - s0.x) * dx + (q.y - s0.y) * dy) / l2)) : 0;
+      return Math.hypot(s0.x + t * dx - q.x, s0.y + t * dy - q.y);
+    };
+    const cr = (o: Point2D, a: Point2D, c: Point2D): number => (a.x - o.x) * (c.y - o.y) - (a.y - o.y) * (c.x - o.x);
+    const touch = (s: { a: Point2D; c: Point2D }, u: { a: Point2D; c: Point2D }): boolean => {
+      const d1 = cr(u.a, u.c, s.a), d2 = cr(u.a, u.c, s.c), d3 = cr(s.a, s.c, u.a), d4 = cr(s.a, s.c, u.c);
+      if (((d1 > 0 && d2 < 0) || (d1 < 0 && d2 > 0)) && ((d3 > 0 && d4 < 0) || (d3 < 0 && d4 > 0))) return true;
+      return ptSeg(s.a, u.a, u.c) <= tol || ptSeg(s.c, u.a, u.c) <= tol || ptSeg(u.a, s.a, s.c) <= tol || ptSeg(u.c, s.a, s.c) <= tol;
+    };
+    const order = segs.map((_, i) => i).sort((i, j) => Math.min(segs[i].a.x, segs[i].c.x) - Math.min(segs[j].a.x, segs[j].c.x));
+    for (let oi = 0; oi < order.length; oi++) {
+      const i = order[oi];
+      const s = segs[i];
+      const maxX = Math.max(s.a.x, s.c.x) + tol, minY = Math.min(s.a.y, s.c.y) - tol, maxY = Math.max(s.a.y, s.c.y) + tol;
+      for (let oj = oi + 1; oj < order.length; oj++) {
+        const j = order[oj];
+        const u = segs[j];
+        if (Math.min(u.a.x, u.c.x) > maxX) break;
+        if (Math.max(u.a.y, u.c.y) < minY || Math.min(u.a.y, u.c.y) > maxY || (i < nOutline && j < nOutline)) continue;
+        if (touch(s, u)) {
+          touches[i]++;
+          touches[j]++;
+        }
+      }
+    }
+  }
+  for (let i = nOutline; i < segs.length; i++) if (segs[i].s && touches[i] >= 2) besideSeg(segs[i].a, segs[i].c, sideOff);
+  for (const e of roomDoc.entities) {
+    if (e === self || selfParts.has(e) || e.type === 'line' || (e.type === 'polyline' && !e.closed)) continue;
+    if (e.type === 'arc' || e.type === 'circle') {
+      // curved walls: sample both sides at the middle of the curve
+      const r = e.radius;
+      const mid = e.type === 'arc' ? (e.startAngle + (((e.endAngle - e.startAngle) % (2 * Math.PI)) + 2 * Math.PI) % (2 * Math.PI) / 2) : 0;
+      for (const rr of [r - sideOff, r + sideOff]) if (rr > 0) samples.push(pt(e.center.x + rr * Math.cos(mid), e.center.y + rr * Math.sin(mid)));
+      continue;
+    }
+    if (e.type === 'polyline' || e.type === 'mline') {
+      const vs = e.type === 'mline' ? e.points : e.vertices;
+      if (e.type === 'polyline' && e.closed && vs.length >= 3) {
+        const ob = bboxFromPoints(vs as Point2D[]);
+        if (ob.maxX < bb.minX || ob.minX > bb.maxX || ob.maxY < bb.minY || ob.minY > bb.maxY) continue;
+        // an object (table, counter, cupboard): fixture-sized and against one wall at most. A closed polyline drawn
+        // as a room (corner bathroom, rooms side by side) is a room like any other.
+        const pa = polygonArea(vs as Point2D[]);
+        const edgesTouched = new Set<number>();
+        for (const v of vs) {
+          for (let i = 0; i < P.length; i++) {
+            const a = P[i], c = P[(i + 1) % P.length];
+            const dx = c.x - a.x, dy = c.y - a.y;
+            const l2 = dx * dx + dy * dy;
+            const t = l2 > 0 ? Math.max(0, Math.min(1, ((v.x - a.x) * dx + (v.y - a.y) * dy) / l2)) : 0;
+            if (Math.hypot(a.x + t * dx - v.x, a.y + t * dy - v.y) <= tol) edgesTouched.add(i);
+          }
+        }
+        // fixture-sized (counter, cupboard, shower, bath, bed): at most 1.6 m deep and under a quarter of the
+        // outline, in a corner or against one wall — never a wider strip from wall to opposite wall
+        let opposite = false;
+        const touched = [...edgesTouched];
+        for (let x = 0; x < touched.length && !opposite; x++) {
+          for (let y = x + 1; y < touched.length; y++) {
+            const i = touched[x], j = touched[y];
+            if ((i + 1) % P.length === j || (j + 1) % P.length === i) continue; // adjacent: a corner
+            const ux = P[(i + 1) % P.length].x - P[i].x, uy = P[(i + 1) % P.length].y - P[i].y;
+            const vx = P[(j + 1) % P.length].x - P[j].x, vy = P[(j + 1) % P.length].y - P[j].y;
+            // Extra vertices along a straight wall create several edges pointing the same way.
+            if (ux * vx + uy * vy < 0 && Math.abs(ux * vy - uy * vx) <= 0.1 * Math.hypot(ux, uy) * Math.hypot(vx, vy)) {
+              opposite = true;
+              break;
+            }
+          }
+        }
+        // (a counter run from wall to opposite wall, up to 750 mm deep, is still a fixture)
+        const depth = Math.min(ob.maxX - ob.minX, ob.maxY - ob.minY);
+        const perMm = 1 / mmPerUnit(doc.settings.units);
+        if (pa < outlineArea * 0.25 && depth <= 1600 * perMm && (!opposite || depth <= 750 * perMm)) {
+          objects.push({ area: pa, ...ob });
+          // a free-standing object never splits the room: only its outside matters
+          if (edgesTouched.size === 0) continue;
+          wallFixtureArea += pa;
+        }
+      }
+      const off = e.type === 'mline' ? e.width / 2 + sideOff : sideOff;
+      const segs = e.closed ? vs.length : vs.length - 1;
+      for (let i = 0; i < segs; i++) besideSeg(vs[i], vs[(i + 1) % vs.length], off);
+    }
+  }
+  // structural columns: their inside (or the triangles of their X lines) is never a room
+  const columnBoxes: Array<{ minX: number; minY: number; maxX: number; maxY: number }> = [];
+  for (const e of doc.entities) if (e.type === 'insert' && roomBoundaryInsert(doc, e) === 'structure') columnBoxes.push(entityBBox(e, doc));
+  {
+    // uniform grid over all segments: a side sample with a line within half a wall thickness is dropped
+    const r = wallMax / 2;
+    const cell = Math.max(r * 4, size / 256);
+    const gridMap = new Map<string, number[]>();
+    const key = (ix: number, iy: number) => `${ix},${iy}`;
+    segs.forEach((s, i) => {
+      const x0 = Math.floor(Math.min(s.a.x, s.c.x) / cell), x1 = Math.floor(Math.max(s.a.x, s.c.x) / cell);
+      const y0 = Math.floor(Math.min(s.a.y, s.c.y) / cell), y1 = Math.floor(Math.max(s.a.y, s.c.y) / cell);
+      if ((x1 - x0 + 1) * (y1 - y0 + 1) > 4096) return; // very long lines: never near enough to matter here
+      for (let ix = x0; ix <= x1; ix++) for (let iy = y0; iy <= y1; iy++) {
+        const k = key(ix, iy);
+        const list = gridMap.get(k);
+        if (list) list.push(i);
+        else gridMap.set(k, [i]);
+      }
+    });
+    const near = (q: Point2D): boolean => {
+      const cx = Math.floor(q.x / cell), cy = Math.floor(q.y / cell);
+      for (let ix = cx - 1; ix <= cx + 1; ix++) for (let iy = cy - 1; iy <= cy + 1; iy++) {
+        for (const i of gridMap.get(key(ix, iy)) ?? []) {
+          const s = segs[i];
+          const dx = s.c.x - s.a.x, dy = s.c.y - s.a.y;
+          const l2 = dx * dx + dy * dy;
+          const t = l2 > 0 ? Math.max(0, Math.min(1, ((q.x - s.a.x) * dx + (q.y - s.a.y) * dy) / l2)) : 0;
+          if (Math.hypot(s.a.x + t * dx - q.x, s.a.y + t * dy - q.y) < r) return true;
+        }
+      }
+      return false;
+    };
+    for (const q of sideSamples) if (pointInPolygon(q, P) && !near(q)) samples.push(q);
+  }
+  const inRegion = (q: Point2D, loops: readonly Point2D[][]): boolean =>
+    pointInPolygon(q, loops[0] as Point2D[]) && !loops.slice(1).some((h) => pointInPolygon(q, h as Point2D[]));
+  const seen: Point2D[][][] = [];
+  const found: Array<{ loops: Point2D[][]; inner: Point2D }> = [];
+  for (const q of samples) {
+    if (!pointInPolygon(q, P) || seen.some((l) => inRegion(q, l))) continue;
+    const loops = detectEnclosedLoops(roomDoc, q);
+    if (!loops || loops.length === 0) continue;
+    const L = loops[0];
+    const a = polygonArea(L);
+    // the outline itself (same boundary, so the same area): remembered with its islands (no retracing for
+    // every detail line in it), never counted
+    seen.push(loops);
+    if (Math.abs(a - outlineArea) <= outlineArea * 1e-6) continue;
+    const lb = bboxFromPoints(L);
+    if (objects.some((o) => Math.abs(o.area - a) <= a * 0.005 && Math.abs(o.minX - lb.minX) <= tol && Math.abs(o.maxX - lb.maxX) <= tol && Math.abs(o.minY - lb.minY) <= tol && Math.abs(o.maxY - lb.maxY) <= tol)) continue;
+    // thin: no point of it is more than half a wall thickness from its sides (wall band piece, opening pocket)
+    const label = roomLabelPoint(loops, q);
+    if (label.clearance <= wallMax / 2) continue;
+    if (columnBoxes.some((c) => lb.minX >= c.minX - tol && lb.maxX <= c.maxX + tol && lb.minY >= c.minY - tol && lb.maxY <= c.maxY + tol)) continue;
+    // islands (a table drawn with lines): inside another room's outer loop → not a room; a new room holding
+    // earlier ones replaces them. Tested with a point well inside each region (shared walls do not count).
+    if (found.some((r) => pointInPolygon(label.point, r.loops[0] as Point2D[]))) continue;
+    for (let k = found.length - 1; k >= 0; k--) if (pointInPolygon(found[k].inner, L as Point2D[])) found.splice(k, 1);
+    found.push({ loops, inner: label.point });
+  }
+  return { count: found.length, rooms: found.map((r) => r.loops[0]), wallFixtureArea };
+}
+
+/** Segment a→c passes through or touches the box (Liang–Barsky). */
+function segmentTouchesBox(a: Point2D, c: Point2D, x0: number, y0: number, x1: number, y1: number): boolean {
+  let t0 = 0, t1 = 1;
+  const dx = c.x - a.x, dy = c.y - a.y;
+  for (const [p, q] of [[-dx, a.x - x0], [dx, x1 - a.x], [-dy, a.y - y0], [dy, y1 - a.y]] as const) {
+    if (p === 0) {
+      if (q < 0) return false;
+    } else {
+      const r = q / p;
+      if (p < 0) {
+        if (r > t1) return false;
+        if (r > t0) t0 = r;
+      } else {
+        if (r < t0) return false;
+        if (r < t1) t1 = r;
+      }
+    }
+  }
+  return t0 <= t1;
+}
+
+/** Only the entities near the box (room tracing inside an outline never needs the rest of the drawing). */
+function clipToBox(d: CadDocument, box: { minX: number; minY: number; maxX: number; maxY: number }, pad: number): CadDocument {
+  const entities = d.entities.filter((e) => {
+    const b = entityBBox(e, d);
+    return !(b.maxX < box.minX - pad || b.minX > box.maxX + pad || b.maxY < box.minY - pad || b.minY > box.maxY + pad);
+  });
+  return entities.length === d.entities.length ? d : { ...d, entities };
+}
+
+function interiorPointOf(poly: readonly Point2D[]): Point2D | null {
+  const bb = bboxFromPoints(poly as Point2D[]);
+  for (const f of [0.5, 0.37, 0.63, 0.25, 0.75]) {
+    const y = bb.minY + (bb.maxY - bb.minY) * f;
+    const xs: number[] = [];
+    for (let i = 0; i < poly.length; i++) {
+      const a = poly[i];
+      const b = poly[(i + 1) % poly.length];
+      if ((a.y <= y && b.y > y) || (b.y <= y && a.y > y)) xs.push(a.x + ((y - a.y) / (b.y - a.y)) * (b.x - a.x));
+    }
+    xs.sort((u, v) => u - v);
+    if (xs.length >= 2) return pt((xs[0] + xs[1]) / 2, y);
+  }
+  return null;
 }
 
 /**
  * FR-042: Detect an enclosed room around `seedPt` and stamp a Room Name + Area tag guaranteed INSIDE the room.
+ * The tag is two centred TEXT lines (name, area) on layer `A-ROOM`, sized to the room so it is readable.
  */
+export interface RoomTagResult {
+  doc: CadDocument;
+  area: number;
+  formattedArea: string;
+  tagEntity: TextEntity | null;
+  areaEntity: TextEntity | null;
+  /** `skipIfTagged`: the room already has a room tag (text on A-ROOM) inside it — nothing was added */
+  alreadyTagged?: boolean;
+}
+
 export function createRoomAreaTag(
   doc: CadDocument,
   seedPt: Point2D,
   roomName = 'ROOM',
-): { doc: CadDocument; area: number; formattedArea: string; tagEntity: TextEntity | null } {
-  const loops = detectEnclosedLoops(doc, seedPt);
+  options?: { decimalComma?: boolean; skipIfTagged?: boolean; roomDoc?: CadDocument },
+): RoomTagResult {
+  const loops = detectEnclosedLoops(options?.roomDoc ?? roomDetectionDoc(doc), seedPt);
   if (!loops || loops.length === 0) {
-    return { doc, area: 0, formattedArea: '0', tagEntity: null };
+    return { doc, area: 0, formattedArea: '0', tagEntity: null, areaEntity: null };
+  }
+  return stampRoomTag(doc, loops, seedPt, roomName, options);
+}
+
+/** The area line of a room tag ("23.52 m²", "23,52 m²", "120.00 ft²") — plain notes on A-ROOM do not count. */
+const ROOM_TAG_AREA_RE = /^\s*\d+(?:[.,]\d+)?\s*(?:m²|ft²|m2|ft2)\s*$/;
+
+/** A room tag (its area line on layer A-ROOM, even while that layer is off) already inside the room `loops`. */
+function roomAlreadyTagged(doc: CadDocument, loops: readonly Point2D[][]): boolean {
+  const bb = bboxFromPoints(loops[0] as Point2D[]);
+  for (const e of doc.entities) {
+    if ((e.type !== 'text' && e.type !== 'mtext') || e.layer.toLowerCase() !== ROOM_TAG_LAYER.toLowerCase() || !ROOM_TAG_AREA_RE.test(e.text)) continue;
+    const q = e.position;
+    if (q.x < bb.minX || q.x > bb.maxX || q.y < bb.minY || q.y > bb.maxY) continue;
+    if (pointInPolygon(q, loops[0] as Point2D[]) && !loops.slice(1).some((h) => pointInPolygon(q, h as Point2D[]))) return true;
+  }
+  return false;
+}
+
+/** Point inside the room (outer loop minus islands) with the most clearance to its walls. */
+function roomLabelPoint(loops: readonly Point2D[][], seedPt: Point2D): { point: Point2D; clearance: number } {
+  const outer = loops[0] as Point2D[];
+  const holes = loops.slice(1) as Point2D[][];
+  const bb = bboxFromPoints(outer);
+  const clearance = (q: Point2D): number => {
+    if (!pointInPolygon(q, outer) || holes.some((h) => pointInPolygon(q, h))) return -1;
+    let best = Infinity;
+    for (const loop of loops) {
+      for (let i = 0; i < loop.length; i++) {
+        const a = loop[i], c = loop[(i + 1) % loop.length];
+        const dx = c.x - a.x, dy = c.y - a.y;
+        const l2 = dx * dx + dy * dy;
+        const t = l2 > 0 ? Math.max(0, Math.min(1, ((q.x - a.x) * dx + (q.y - a.y) * dy) / l2)) : 0;
+        best = Math.min(best, Math.hypot(a.x + t * dx - q.x, a.y + t * dy - q.y));
+      }
+    }
+    return best;
+  };
+  let bestPt: Point2D = { ...seedPt };
+  let bestC = clearance(seedPt);
+  const consider = (q: Point2D) => {
+    const c = clearance(q);
+    if (c > bestC) {
+      bestC = c;
+      bestPt = q;
+    }
+  };
+  consider(pt((bb.minX + bb.maxX) / 2, (bb.minY + bb.maxY) / 2));
+  for (let k = 1; k < 10; k++) {
+    const y = bb.minY + ((bb.maxY - bb.minY) * k) / 10;
+    const xs: number[] = [];
+    for (const loop of loops) {
+      for (let i = 0; i < loop.length; i++) {
+        const a = loop[i], c = loop[(i + 1) % loop.length];
+        if ((a.y <= y && c.y > y) || (c.y <= y && a.y > y)) xs.push(a.x + ((y - a.y) / (c.y - a.y)) * (c.x - a.x));
+      }
+    }
+    xs.sort((u, v) => u - v);
+    for (let i = 0; i + 1 < xs.length; i += 2) consider(pt((xs[i] + xs[i + 1]) / 2, y));
+  }
+  return { point: bestPt, clearance: Math.max(0, bestC) };
+}
+
+/** Rendered width of a label line (sans-serif, font size 1.15 × height; wide glyphs such as W/M count wider). */
+function labelTextWidth(text: string, height: number, bold: boolean): number {
+  let em = 0;
+  for (const ch of text) {
+    if ('WM@%mw'.includes(ch)) em += 0.95;
+    else if ("il.,:;|!'1Ijtf".includes(ch)) em += 0.32;
+    else if (ch === ' ') em += 0.3;
+    else if (ch >= 'A' && ch <= 'Z') em += 0.72;
+    else em += 0.6;
+  }
+  return em * height * 1.15 * (bold ? 1.06 : 1);
+}
+
+/** The box (centre c, half sizes hw × hh) lies inside the room: corners inside, no wall edge through it. */
+function rectInRoom(loops: readonly Point2D[][], c: Point2D, hw: number, hh: number): boolean {
+  const x0 = c.x - hw, x1 = c.x + hw, y0 = c.y - hh, y1 = c.y + hh;
+  const corners = [pt(x0, y0), pt(x1, y0), pt(x1, y1), pt(x0, y1)];
+  const outer = loops[0] as Point2D[];
+  const holes = loops.slice(1) as Point2D[][];
+  if (corners.some((q) => !pointInPolygon(q, outer) || holes.some((h) => pointInPolygon(q, h)))) return false;
+  for (const loop of loops) {
+    for (let i = 0; i < loop.length; i++) {
+      const a = loop[i], d = loop[(i + 1) % loop.length];
+      // Liang–Barsky: does the edge a→d pass through the box?
+      let t0 = 0, t1 = 1;
+      const dx = d.x - a.x, dy = d.y - a.y;
+      let hit = true;
+      for (const [pp, qq] of [[-dx, a.x - x0], [dx, x1 - a.x], [-dy, a.y - y0], [dy, y1 - a.y]] as const) {
+        if (pp === 0) {
+          if (qq < 0) { hit = false; break; }
+        } else {
+          const r = qq / pp;
+          if (pp < 0) { if (r > t1) { hit = false; break; } if (r > t0) t0 = r; }
+          else { if (r < t0) { hit = false; break; } if (r < t1) t1 = r; }
+        }
+      }
+      if (hit && t1 - t0 > 1e-12) return false;
+    }
+  }
+  return true;
+}
+
+function stampRoomTag(
+  doc: CadDocument,
+  loops: readonly Point2D[][],
+  seedPt: Point2D,
+  roomName: string,
+  options?: { decimalComma?: boolean; skipIfTagged?: boolean },
+): RoomTagResult {
+  if (options?.skipIfTagged && roomAlreadyTagged(doc, loops)) {
+    return { doc, area: 0, formattedArea: '0', tagEntity: null, areaEntity: null, alreadyTagged: true };
   }
   const rawArea = Math.max(
     0,
-    polygonArea(loops[0]) - loops.slice(1).reduce((s, l) => s + polygonArea(l), 0),
+    polygonArea(loops[0] as Point2D[]) - loops.slice(1).reduce((s, l) => s + polygonArea(l as Point2D[]), 0),
   );
   const unit = doc.settings.units;
   let displayVal = rawArea;
@@ -472,29 +1838,50 @@ export function createRoomAreaTag(
   } else if (unit === 'ft') {
     unitLbl = 'ft²';
   }
-  const formattedArea = `${displayVal.toFixed(2)} ${unitLbl}`;
+  const formattedArea = `${formatDecimal(displayVal, 2, Boolean(options?.decimalComma))} ${unitLbl}`;
 
-  const bb = bboxFromPoints(loops[0]);
-  const aabbCenter = pt((bb.minX + bb.maxX) / 2, (bb.minY + bb.maxY) / 2);
-  // Guarantee tag lands INSIDE concave / L-shaped rooms by checking pointInPolygon!
-  const insideOuter = pointInPolygon(aabbCenter, loops[0]);
-  const insideHole = loops.slice(1).some((h) => pointInPolygon(aabbCenter, h));
-  const tagPos = insideOuter && !insideHole ? aabbCenter : { ...seedPt };
+  const bb = bboxFromPoints(loops[0] as Point2D[]);
+  // The tag (two lines) goes where the room is widest — inside L-shaped rooms too, never across a wall
+  const label = roomLabelPoint(loops, seedPt);
+  const tagPos = label.point;
+  const name = roomName.trim() || 'ROOM';
+  // both lines (±1.15 h about the point, as wide as the longer one) fit between the walls, also in narrow wings
+  let h = Math.min(computeRoomTagTextHeight(bb.maxX - bb.minX, bb.maxY - bb.minY, unit), label.clearance > 0 ? label.clearance / 1.3 : Infinity);
+  // as drawn by the renderer (font size 1.15 × height, bold name, alphabetic baselines): name baseline at
+  // +0.15 h (cap top ≈ +1.25 h), area baseline at −1.15 h (descenders ≈ −1.4 h)
+  const halfWidth = (hh: number) => Math.max(labelTextWidth(name, hh, true), labelTextWidth(formattedArea, hh * 0.75, false)) / 2;
+  const fits = (hh: number) => rectInRoom(loops, pt(tagPos.x, tagPos.y - 0.075 * hh), halfWidth(hh), hh * 1.33);
+  for (let k = 0; k < 24 && !fits(h); k++) h *= 0.85;
+  const layers = ensureNamedLayer(doc.layers, ROOM_TAG_LAYER, '#22c55e');
+  const layer = resolveLayerName(layers, ROOM_TAG_LAYER);
 
   const tagEntity: TextEntity = {
     ...makeBaseProps(doc),
+    layer,
     type: 'text',
-    position: tagPos,
-    text: `${roomName} (${formattedArea})`,
-    height: doc.settings.textHeight || 12,
+    position: pt(tagPos.x, tagPos.y + h * 0.15),
+    text: name,
+    height: h,
+    rotation: 0,
+    align: 'center',
+    bold: true,
+  };
+  const areaEntity: TextEntity = {
+    ...makeBaseProps(doc),
+    layer,
+    type: 'text',
+    position: pt(tagPos.x, tagPos.y - h * 1.15),
+    text: formattedArea,
+    height: h * 0.75,
     rotation: 0,
     align: 'center',
   };
   return {
-    doc: { ...doc, entities: [...doc.entities, tagEntity] },
+    doc: { ...doc, layers, entities: [...doc.entities, tagEntity, areaEntity] },
     area: displayVal,
     formattedArea,
     tagEntity,
+    areaEntity,
   };
 }
 
@@ -716,13 +2103,31 @@ export function resolveBlockPinWorldPosition(
 ): { point: Point2D; direction?: 'left' | 'right' | 'up' | 'down' } | null {
   const ins = doc.entities.find((e): e is InsertEntity => e.id === ref.insertId && e.type === 'insert');
   if (!ins) return null;
+  return resolvePinOnInsert(doc, ins, ref.pinId, strictPinLookup);
+}
+
+/** Same as `resolveBlockPinWorldPosition` for an insert already in hand (no entity lookup). */
+export function resolvePinOnInsert(
+  doc: CadDocument,
+  ins: InsertEntity,
+  pinId: string,
+  strictPinLookup = true,
+): { point: Point2D; direction?: 'left' | 'right' | 'up' | 'down' } | null {
+  const ref = { insertId: ins.id, pinId };
   const blk = doc.blocks[ins.blockName];
   if (!blk) return null;
-  const validPins = (blk.connectionPins ?? []).filter(
-    (p): p is NonNullable<typeof p> => Boolean(p && typeof p === 'object' && typeof p.id === 'string' && p.position && Number.isFinite(p.position.x) && Number.isFinite(p.position.y)),
-  );
-  const pin = validPins.find((p) => p.id === ref.pinId || p.name === ref.pinId);
-  if (!pin && strictPinLookup && validPins.length > 0) {
+  // No array allocation: this runs on every mouse move during the WIRECONNECT pin-hover preview
+  const allPins = blk.connectionPins;
+  let pin: NonNullable<NonNullable<typeof allPins>[number]> | undefined;
+  let validCount = 0;
+  if (allPins) {
+    for (const p of allPins) {
+      if (!(p && typeof p === 'object' && typeof p.id === 'string' && p.position && Number.isFinite(p.position.x) && Number.isFinite(p.position.y))) continue;
+      validCount++;
+      if (!pin && (p.id === ref.pinId || p.name === ref.pinId)) pin = p;
+    }
+  }
+  if (!pin && strictPinLookup && validCount > 0) {
     return null;
   }
   const dyn = ins.dynamicValues ?? {};
@@ -776,13 +2181,19 @@ export function findNearestBlockPin(doc: CadDocument, insertId: string, clickWor
   return bestId;
 }
 
-function buildOrthogonalRoute(
+/**
+ * Orthogonal wire route between two pins: a short stub straight out of each pin (2–12 mm, converted to
+ * drawing units), then one dog-leg. Shared by the WIRECONNECT live preview and the committed wire.
+ */
+export function buildOrthogonalRoute(
   a: Point2D,
   b: Point2D,
   dirA?: 'left' | 'right' | 'up' | 'down',
   dirB?: 'left' | 'right' | 'up' | 'down',
+  units: CadDocument['settings']['units'] = 'mm',
 ): Point2D[] {
-  const stub = Math.min(12, Math.max(2, dist(a, b) * 0.15));
+  const perMm = mmPerUnit(units);
+  const stub = Math.min(12 / perMm, Math.max(2 / perMm, dist(a, b) * 0.15));
   const stepOut = (p: Point2D, d?: 'left' | 'right' | 'up' | 'down'): Point2D | null => {
     if (d === 'left') return pt(p.x - stub, p.y);
     if (d === 'right') return pt(p.x + stub, p.y);
@@ -805,24 +2216,250 @@ function buildOrthogonalRoute(
   return pts;
 }
 
+function validPinsOf(doc: CadDocument, ins: InsertEntity) {
+  const blk = doc.blocks[ins.blockName];
+  return (blk?.connectionPins ?? []).filter(
+    (p): p is NonNullable<typeof p> => Boolean(p && typeof p === 'object' && typeof p.id === 'string' && p.position && Number.isFinite(p.position.x) && Number.isFinite(p.position.y)),
+  );
+}
+
+/**
+ * Find the connection pin closest to `p` within `tol` across all inserts (so a click near a pin end
+ * selects it even if it misses the symbol's lines). Returns null when no pin is within reach.
+ */
+export function findPinNearPoint(
+  doc: CadDocument,
+  p: Point2D,
+  tol: number,
+  /** only pins of these inserts (a noun-first pair): others never hide them */
+  only?: readonly string[] | null,
+): { insertId: string; pinId: string; point: Point2D } | null {
+  let best: { insertId: string; pinId: string; point: Point2D } | null = null;
+  let bestD = tol;
+  for (const e of doc.entities) {
+    if (e.type !== 'insert' || (only && !only.includes(e.id))) continue;
+    const blk = doc.blocks[e.blockName];
+    const pins = blk?.connectionPins;
+    if (!pins || pins.length === 0) continue;
+    if (!isEntityVisible(e, doc)) continue;
+    // Cheap reject: pins can never be farther from the insertion point than their block-space radius
+    const bpx = blk.basePoint?.x ?? 0;
+    const bpy = blk.basePoint?.y ?? 0;
+    let rMax = 0;
+    for (const pinDef of pins) {
+      if (pinDef?.position) rMax = Math.max(rMax, Math.hypot(pinDef.position.x - bpx, pinDef.position.y - bpy));
+    }
+    const dyn = e.dynamicValues;
+    const reach =
+      (rMax + Math.abs(dyn?.stretchX ?? 0) + Math.abs(dyn?.stretchY ?? 0)) * Math.max(Math.abs(e.scaleX || 1), Math.abs(e.scaleY || 1));
+    if (Math.hypot(e.position.x - p.x, e.position.y - p.y) > reach + bestD) continue;
+    for (const pinDef of pins) {
+      if (!pinDef || typeof pinDef.id !== 'string') continue;
+      const r = resolvePinOnInsert(doc, e, pinDef.id, true);
+      if (!r) continue;
+      const d = dist(r.point, p);
+      if (d <= bestD) {
+        bestD = d;
+        best = { insertId: e.id, pinId: pinDef.id, point: r.point };
+      }
+    }
+  }
+  return best;
+}
+
+/**
+ * Noun-first WIRECONNECT: choose the most sensible pin pair between two components — prefer pins
+ * that are not wired yet, then the shortest pin-to-pin distance (never blindly the first pin).
+ */
+export function chooseBestPinPair(
+  doc: CadDocument,
+  insertIdA: string,
+  insertIdB: string,
+): { from: WirePinRef; to: WirePinRef; usedPins: number; distance: number } | null {
+  const insA = doc.entities.find((e): e is InsertEntity => e.id === insertIdA && e.type === 'insert');
+  const insB = doc.entities.find((e): e is InsertEntity => e.id === insertIdB && e.type === 'insert');
+  if (!insA || !insB) return null;
+  const pinsA = validPinsOf(doc, insA);
+  const pinsB = validPinsOf(doc, insB);
+  if (pinsA.length === 0 || pinsB.length === 0) return null;
+  const used = new Set<string>();
+  const connected = new Map<string, Set<string>>();
+  for (const n of doc.wireNets ?? []) {
+    used.add(`${n.from.insertId}|${n.from.pinId}`);
+    used.add(`${n.to.insertId}|${n.to.pinId}`);
+    const forward = n.from.insertId === insertIdA;
+    const a = forward ? n.from : n.to;
+    const b = forward ? n.to : n.from;
+    if (a.insertId !== insertIdA || b.insertId !== insertIdB) continue;
+    const targets = connected.get(a.pinId) ?? new Set<string>();
+    targets.add(b.pinId);
+    connected.set(a.pinId, targets);
+  }
+  let best: { from: WirePinRef; to: WirePinRef; usedPins: number; distance: number } | null = null;
+  for (const pa of pinsA) {
+    const ra = resolveBlockPinWorldPosition(doc, { insertId: insA.id, pinId: pa.id }, true);
+    if (!ra) continue;
+    const existingTargets = connected.get(pa.id);
+    for (const pb of pinsB) {
+      if (existingTargets?.has(pb.id)) continue;
+      const rb = resolveBlockPinWorldPosition(doc, { insertId: insB.id, pinId: pb.id }, true);
+      if (!rb) continue;
+      const penalty = (used.has(`${insA.id}|${pa.id}`) ? 1 : 0) + (used.has(`${insB.id}|${pb.id}`) ? 1 : 0);
+      const d = dist(ra.point, rb.point);
+      if (!best || penalty < best.usedPins || (penalty === best.usedPins && d < best.distance)) {
+        best = { from: { insertId: insA.id, pinId: pa.id }, to: { insertId: insB.id, pinId: pb.id }, usedPins: penalty, distance: d };
+      }
+    }
+  }
+  return best;
+}
+
+/** Next free wire number: one higher than the highest existing `W###`, never a duplicate. */
+export function nextFreeWireNumber(doc: CadDocument, prefix = 'W', pad = 3): string {
+  const taken = new Set((doc.wireNets ?? []).map((n) => n.wireNumber));
+  const re = new RegExp(`^${prefix.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(\\d+)$`);
+  let max = 0;
+  for (const n of doc.wireNets ?? []) {
+    const m = re.exec(n.wireNumber);
+    if (m) max = Math.max(max, Number(m[1]));
+  }
+  let next = max + 1;
+  let label = `${prefix}${String(next).padStart(pad, '0')}`;
+  while (taken.has(label)) {
+    next++;
+    label = `${prefix}${String(next).padStart(pad, '0')}`;
+  }
+  return label;
+}
+
+/** Use the insert's scale so schematic text follows the drawing's units and symbol size. */
+function schematicTextHeight(doc: CadDocument, ref: WirePinRef, baseHeight: number): number {
+  const ins = doc.entities.find((e): e is InsertEntity => e.id === ref.insertId && e.type === 'insert');
+  const s = ins ? Math.abs(ins.scaleY || ins.scaleX || 1) : 1;
+  return baseHeight * (Number.isFinite(s) && s > 0 ? s : 1);
+}
+
+// Number labels are read directly on the schematic and need to stay recognizable when zoomed out.
+const WIRE_NUMBER_BASE_HEIGHT = 10;
+
+function placeWireLabel(
+  doc: CadDocument,
+  route: readonly Point2D[],
+  label: TextEntity,
+  wireSegments: readonly BBox[],
+  occupied: readonly BBox[],
+): TextEntity {
+  const segments = route.slice(1).map((b, i) => ({ a: route[i], b, length: dist(route[i], b) }));
+  segments.sort((a, b) => b.length - a.length);
+  const h = label.height;
+  const gap = h * 0.5;
+  let midpointLabel: TextEntity | undefined;
+  let fallback: TextEntity | undefined;
+  for (const { a, b } of segments) {
+    const mid = pt((a.x + b.x) / 2, (a.y + b.y) / 2);
+    const horizontal = Math.abs(b.x - a.x) >= Math.abs(b.y - a.y);
+    const axis = horizontal ? 'x' : 'y';
+    const min = Math.min(a[axis], b[axis]);
+    const max = Math.max(a[axis], b[axis]);
+    for (const side of [1, -1]) {
+      const placed: TextEntity = horizontal
+        ? { ...label, position: pt(mid.x, mid.y + (side > 0 ? gap : -gap - h * 1.2)), align: 'center' }
+        : { ...label, position: pt(mid.x + side * gap, mid.y - h * 0.5), align: side > 0 ? 'left' : 'right' };
+      midpointLabel ??= placed;
+      const box = entityBBox(placed, doc);
+      const textMin = horizontal ? box.minX : box.minY;
+      const textMax = horizontal ? box.maxX : box.maxY;
+      const spacing = textMax - textMin + h * 0.3;
+      for (const step of [0, 1, -1, 2, -2, 3, -3]) {
+        const shift = spacing * step;
+        if (step !== 0 && (textMin + shift < min || textMax + shift > max)) continue;
+        const shifted = { ...placed, position: { ...placed.position, [axis]: placed.position[axis] + shift } };
+        const labelBox = entityBBox(shifted, doc);
+        // Check the space back to the wire too. A clear text box on the far
+        // side of a neighboring wire can still label the wrong line visually.
+        const clearance = { ...labelBox, minX: labelBox.minX - h * 0.25, maxX: labelBox.maxX + h * 0.25 };
+        if (horizontal && side > 0) clearance.minY = mid.y + gap * 0.1;
+        if (horizontal && side < 0) clearance.maxY = mid.y - gap * 0.1;
+        if (!horizontal && side > 0) clearance.minX = mid.x + gap * 0.1;
+        if (!horizontal && side < 0) clearance.maxX = mid.x - gap * 0.1;
+        const labelClear = !occupied.some((other) => bboxIntersects(other, clearance));
+        if (!labelClear) continue;
+        fallback ??= shifted;
+        if (!wireSegments.some((other) => bboxIntersects(other, clearance))) return shifted;
+      }
+    }
+  }
+  return fallback ?? midpointLabel ?? label;
+}
+
+function layoutWireLabels(doc: CadDocument): CadDocument {
+  const nets = doc.wireNets ?? [];
+  if (nets.length === 0) return doc;
+  const entitiesById = new Map(doc.entities.map((entity) => [entity.id, entity]));
+  const wires: { label: TextEntity; route: PolylineEntity['vertices'] }[] = [];
+  const wireSegments: BBox[] = [];
+  for (const net of nets) {
+    const wire = entitiesById.get(net.entityId);
+    if (wire?.type !== 'polyline') continue;
+    for (let i = 1; i < wire.vertices.length; i++) {
+      const a = wire.vertices[i - 1];
+      const b = wire.vertices[i];
+      wireSegments.push(bboxFromPoints([a, b]));
+    }
+    const label = net.labelEntityId ? entitiesById.get(net.labelEntityId) : undefined;
+    if (label?.type === 'text') wires.push({ label, route: wire.vertices });
+  }
+  const occupied: BBox[] = [];
+  const updates = new Map<string, TextEntity>();
+  for (const { label, route } of wires) {
+    const placed = placeWireLabel(doc, route, label, wireSegments, occupied);
+    occupied.push(entityBBox(placed, doc));
+    if (placed.position.x !== label.position.x || placed.position.y !== label.position.y || placed.align !== label.align) {
+      updates.set(placed.id, placed);
+    }
+  }
+  return updates.size === 0 ? doc : { ...doc, entities: doc.entities.map((e) => updates.get(e.id) ?? e) };
+}
+
 export function connectBlockPinsWithWire(
   doc: CadDocument,
   from: WirePinRef,
   to: WirePinRef,
   options?: { wireNumber?: string; signalName?: string; gauge?: string },
-): { doc: CadDocument; wireNet: WireNet | null } {
+): { doc: CadDocument; wireNet: WireNet | null; existingWire?: WireNet } {
+  const samePin = (a: WirePinRef, b: WirePinRef) => a.insertId === b.insertId && a.pinId === b.pinId;
+  if (samePin(from, to)) return { doc, wireNet: null };
+  const existingWire = (doc.wireNets ?? []).find((net) =>
+    (samePin(net.from, from) && samePin(net.to, to)) || (samePin(net.from, to) && samePin(net.to, from)),
+  );
+  if (existingWire) return { doc, wireNet: null, existingWire };
+
   const rA = resolveBlockPinWorldPosition(doc, from, true);
   const rB = resolveBlockPinWorldPosition(doc, to, true);
   if (!rA || !rB) return { doc, wireNet: null };
 
-  const route = buildOrthogonalRoute(rA.point, rB.point, rA.direction, rB.direction);
+  const layers = ensureNamedLayer(doc.layers, WIRE_LAYER, '#38bdf8');
+  const layer = resolveLayerName(layers, WIRE_LAYER);
+  const route = buildOrthogonalRoute(rA.point, rB.point, rA.direction, rB.direction, doc.settings.units);
   const wireEnt: PolylineEntity = {
     ...makeBaseProps(doc),
+    layer,
     type: 'polyline',
     closed: false,
     vertices: route.map((p) => ({ x: p.x, y: p.y })),
   };
-  const nextNum = options?.wireNumber ?? `W${String((doc.wireNets?.length ?? 0) + 1).padStart(3, '0')}`;
+  const nextNum = options?.wireNumber ?? nextFreeWireNumber(doc);
+  const h = schematicTextHeight(doc, from, WIRE_NUMBER_BASE_HEIGHT);
+  const labelEnt: TextEntity = {
+    ...makeBaseProps(doc),
+    layer,
+    type: 'text',
+    position: route[0],
+    text: nextNum,
+    height: h,
+    rotation: 0,
+    align: 'left',
+  };
   const net: WireNet = {
     id: createId(),
     wireNumber: nextNum,
@@ -831,58 +2468,85 @@ export function connectBlockPinsWithWire(
     to,
     signalName: options?.signalName,
     gauge: options?.gauge,
+    labelEntityId: labelEnt.id,
   };
 
   return {
-    doc: {
+    doc: layoutWireLabels({
       ...doc,
-      entities: [...doc.entities, wireEnt],
+      layers,
+      entities: [...doc.entities, wireEnt, labelEnt],
       wireNets: [...(doc.wireNets ?? []), net],
-    },
+    }),
     wireNet: net,
   };
 }
 
 /**
  * FR-044: Automatically re-route connected smart wires and prune orphaned nets when endpoints are deleted.
+ * Wire-number labels follow their wire; the wire polyline and label of a pruned net are removed.
  */
 export function rerouteConnectedWires(
   doc: CadDocument,
   movedInsertIds?: ReadonlySet<string>,
-): { doc: CadDocument; reroutedCount: number; prunedCount: number } {
+): { doc: CadDocument; reroutedCount: number; prunedCount: number; removedWithComponentCount: number } {
   const nets = doc.wireNets ?? [];
-  if (nets.length === 0) return { doc, reroutedCount: 0, prunedCount: 0 };
+  if (nets.length === 0) return { doc, reroutedCount: 0, prunedCount: 0, removedWithComponentCount: 0 };
 
+  const entitiesById = new Map<string, CadEntity>();
+  for (const entity of doc.entities) entitiesById.set(entity.id, entity);
   const routeMap = new Map<string, Point2D[]>();
+  const removeLabels = new Set<string>();
   const keptNets: WireNet[] = [];
   let reroutedCount = 0;
   let prunedCount = 0;
+  let removedWithComponentCount = 0; // wires that still existed but lost a component (not erased wires)
 
   for (const net of nets) {
-    const rA = resolveBlockPinWorldPosition(doc, net.from, true);
-    const rB = resolveBlockPinWorldPosition(doc, net.to, true);
-    const wireExists = doc.entities.some((e) => e.id === net.entityId);
+    const wireExists = entitiesById.has(net.entityId);
+    const rA = wireExists ? resolveBlockPinWorldPosition(doc, net.from, true) : null;
+    const rB = wireExists && rA ? resolveBlockPinWorldPosition(doc, net.to, true) : null;
     if (!rA || !rB || !wireExists) {
       prunedCount++;
+      if (net.labelEntityId) removeLabels.add(net.labelEntityId);
+      // A component was deleted: its wire goes too (same undo step), never an orphan polyline off the list
+      if (wireExists) {
+        removeLabels.add(net.entityId);
+        removedWithComponentCount++;
+      }
       continue;
     }
     keptNets.push(net);
     if (movedInsertIds && !movedInsertIds.has(net.from.insertId) && !movedInsertIds.has(net.to.insertId)) continue;
-    routeMap.set(net.entityId, buildOrthogonalRoute(rA.point, rB.point, rA.direction, rB.direction));
+    const route = buildOrthogonalRoute(rA.point, rB.point, rA.direction, rB.direction, doc.settings.units);
+    routeMap.set(net.entityId, route);
     reroutedCount++;
   }
 
-  if (reroutedCount === 0 && prunedCount === 0) return { doc, reroutedCount: 0, prunedCount: 0 };
-  const entities = doc.entities.map((e) => {
+  if (reroutedCount === 0 && prunedCount === 0) return { doc, reroutedCount: 0, prunedCount: 0, removedWithComponentCount: 0 };
+  const entities: CadEntity[] = [];
+  let changed = prunedCount > 0;
+  for (const e of doc.entities) {
+    if (removeLabels.has(e.id)) {
+      changed = true;
+      continue;
+    }
     const route = routeMap.get(e.id);
     if (route && e.type === 'polyline') {
-      return { ...e, vertices: route.map((p) => ({ x: p.x, y: p.y })) };
+      const same =
+        route.length === e.vertices.length &&
+        route.every((p, i) => Math.abs(p.x - e.vertices[i].x) < 1e-9 && Math.abs(p.y - e.vertices[i].y) < 1e-9);
+      if (!same) changed = true;
+      entities.push(same ? e : { ...e, vertices: route.map((p) => ({ x: p.x, y: p.y })) });
+      continue;
     }
-    return e;
-  });
-  return { doc: { ...doc, entities, wireNets: keptNets }, reroutedCount, prunedCount };
+    entities.push(e);
+  }
+  const rerouted = changed ? { ...doc, entities, wireNets: prunedCount > 0 ? keptNets : nets } : doc;
+  return { doc: layoutWireLabels(rerouted), reroutedCount, prunedCount, removedWithComponentCount };
 }
 
+/** Renumber all wire nets W001, W002 … in drawing order and update the wire-number labels on the drawing. */
 export function autoNumberWireNets(
   doc: CadDocument,
   prefix = 'W',
@@ -890,33 +2554,213 @@ export function autoNumberWireNets(
   pad = 3,
 ): { doc: CadDocument; count: number } {
   const nets = doc.wireNets ?? [];
-  const updated = nets.map((n, i) => ({
-    ...n,
-    wireNumber: `${prefix}${String(start + i).padStart(pad, '0')}`,
-  }));
-  return { doc: { ...doc, wireNets: updated }, count: updated.length };
+  const labels = new Map<string, TextEntity>();
+  const entitiesById = new Map(doc.entities.map((entity) => [entity.id, entity]));
+  const newLabels: TextEntity[] = [];
+  let layers = doc.layers;
+  const updated = nets.map((n, i) => {
+    const wireNumber = `${prefix}${String(start + i).padStart(pad, '0')}`;
+    const existing = n.labelEntityId ? entitiesById.get(n.labelEntityId) : undefined;
+    const wire = entitiesById.get(n.entityId);
+    if (existing?.type === 'text') {
+      labels.set(existing.id, { ...existing, text: wireNumber });
+      return { ...n, wireNumber };
+    }
+    // Wire from an older drawing without a visible number: add the label now
+    if (wire?.type !== 'polyline' || wire.vertices.length < 2) return { ...n, wireNumber };
+    layers = ensureNamedLayer(layers, WIRE_LAYER, '#38bdf8');
+    const h = schematicTextHeight(doc, n.from, WIRE_NUMBER_BASE_HEIGHT);
+    const label: TextEntity = {
+      ...makeBaseProps(doc),
+      layer: wire.layer,
+      type: 'text',
+      position: wire.vertices[0],
+      text: wireNumber,
+      height: h,
+      rotation: 0,
+      align: 'left',
+    };
+    newLabels.push(label);
+    return { ...n, wireNumber, labelEntityId: label.id };
+  });
+  const relabeled =
+    labels.size > 0
+      ? doc.entities.map((e) => labels.get(e.id) ?? e)
+      : doc.entities;
+  const entities = newLabels.length > 0 ? [...relabeled, ...newLabels] : relabeled;
+  return { doc: layoutWireLabels({ ...doc, layers, entities, wireNets: updated }), count: updated.length };
+}
+
+/** Designators used by more than one component (e.g. after COPY/ARRAY/MIRROR of a tagged symbol). */
+export function findDuplicateDesignators(doc: CadDocument): string[] {
+  const seen = new Map<string, number>();
+  for (const e of doc.entities) {
+    if (e.type !== 'insert') continue;
+    const tag = e.attributes?.TAG?.trim().toUpperCase();
+    if (!tag || tag.endsWith('?') || !getDesignatorPrefix(doc.blocks[e.blockName])) continue;
+    seen.set(tag, (seen.get(tag) ?? 0) + 1);
+  }
+  return [...seen].filter(([, n]) => n > 1).map(([t]) => t).sort();
+}
+
+/**
+ * Give every electrical component a unique, explicit designator: the first component keeps its tag,
+ * later duplicates and unset ("H?") ones get the next free number of their letter (H3, H4 …).
+ */
+export function fixComponentDesignators(doc: CadDocument): { doc: CadDocument; changed: number } {
+  const used = new Set<string>();
+  const keep = new Set<string>();
+  for (const e of doc.entities) {
+    if (e.type !== 'insert' || !getDesignatorPrefix(doc.blocks[e.blockName])) continue;
+    const tag = e.attributes?.TAG?.trim().toUpperCase();
+    if (tag && !tag.endsWith('?') && !used.has(tag)) {
+      used.add(tag);
+      keep.add(e.id);
+    }
+  }
+  const next = new Map<string, number>();
+  let changed = 0;
+  const entities = doc.entities.map((e) => {
+    if (e.type !== 'insert' || keep.has(e.id)) return e;
+    const prefix = getDesignatorPrefix(doc.blocks[e.blockName]);
+    if (!prefix) return e;
+    let n = next.get(prefix) ?? 1;
+    while (used.has(`${prefix}${n}`.toUpperCase())) n++;
+    const tag = `${prefix}${n}`;
+    used.add(tag.toUpperCase());
+    next.set(prefix, n + 1);
+    changed++;
+    return { ...e, attributes: { ...(e.attributes ?? {}), TAG: tag } };
+  });
+  return changed > 0 ? { doc: { ...doc, entities }, changed } : { doc, changed: 0 };
+}
+
+/**
+ * Reference designators (F1, S1, H1, H2 …) for every component insert: the insert's `TAG` attribute
+ * when set, otherwise auto-derived from the symbol's IEC letter in drawing order (never a block name
+ * that cannot tell two lamps apart).
+ */
+export function resolveComponentDesignators(doc: CadDocument): Map<string, string> {
+  const out = new Map<string, string>();
+  const used = new Set<string>();
+  const pending: Array<{ id: string; prefix: string }> = [];
+  for (const e of doc.entities) {
+    if (e.type !== 'insert') continue;
+    const tag = e.attributes?.TAG?.trim();
+    if (tag && !tag.endsWith('?')) {
+      out.set(e.id, tag);
+      used.add(tag.toUpperCase());
+      continue;
+    }
+    const prefix = getDesignatorPrefix(doc.blocks[e.blockName]);
+    if (prefix) pending.push({ id: e.id, prefix });
+  }
+  const counters = new Map<string, number>();
+  for (const p of pending) {
+    let n = counters.get(p.prefix) ?? 0;
+    let label: string;
+    do {
+      n++;
+      label = `${p.prefix}${n}`;
+    } while (used.has(label.toUpperCase()));
+    counters.set(p.prefix, n);
+    used.add(label.toUpperCase());
+    out.set(p.id, label);
+  }
+  return out;
+}
+
+export interface ElectricalWireRow {
+  wireNumber: string;
+  fromComponent: string;
+  fromPin: string;
+  toComponent: string;
+  toPin: string;
+  fromSymbol: string;
+  toSymbol: string;
+  signal: string;
+  /** @deprecated use fromComponent (kept for older callers) */
+  fromBlock: string;
+  /** @deprecated use toComponent (kept for older callers) */
+  toBlock: string;
+}
+
+function symbolLabel(doc: CadDocument, ins: InsertEntity | undefined): string {
+  if (!ins) return '';
+  const blk = doc.blocks[ins.blockName];
+  return blk?.description || ins.blockName;
+}
+
+function naturalWireCompare(a: string, b: string): number {
+  return a.localeCompare(b, undefined, { numeric: true, sensitivity: 'base' });
 }
 
 export function generateElectricalCrossRefReport(doc: CadDocument): {
-  wires: Array<{ wireNumber: string; fromBlock: string; fromPin: string; toBlock: string; toPin: string; signal: string }>;
+  wires: ElectricalWireRow[];
   csv: string;
 } {
-  const inserts = new Map(
-    doc.entities.filter((e): e is InsertEntity => e.type === 'insert').map((e) => [e.id, e]),
-  );
-  const wires = (doc.wireNets ?? []).map((n) => ({
-    wireNumber: n.wireNumber,
-    fromBlock: inserts.get(n.from.insertId)?.blockName ?? n.from.insertId,
-    fromPin: n.from.pinId,
-    toBlock: inserts.get(n.to.insertId)?.blockName ?? n.to.insertId,
-    toPin: n.to.pinId,
-    signal: n.signalName ?? '',
-  }));
+  const inserts = new Map<string, InsertEntity>();
+  for (const e of doc.entities) if (e.type === 'insert') inserts.set(e.id, e);
+  const designators = resolveComponentDesignators(doc);
+  const wires: ElectricalWireRow[] = (doc.wireNets ?? [])
+    .map((n) => {
+      const fromIns = inserts.get(n.from.insertId);
+      const toIns = inserts.get(n.to.insertId);
+      const fromComponent = designators.get(n.from.insertId) ?? fromIns?.blockName ?? n.from.insertId;
+      const toComponent = designators.get(n.to.insertId) ?? toIns?.blockName ?? n.to.insertId;
+      return {
+        wireNumber: n.wireNumber,
+        fromComponent,
+        fromPin: n.from.pinId,
+        toComponent,
+        toPin: n.to.pinId,
+        fromSymbol: symbolLabel(doc, fromIns),
+        toSymbol: symbolLabel(doc, toIns),
+        signal: n.signalName ?? '',
+        fromBlock: fromComponent,
+        toBlock: toComponent,
+      };
+    })
+    .sort((a, b) => naturalWireCompare(a.wireNumber, b.wireNumber));
   const csv = [
-    'Wire,FromComponent,FromPin,ToComponent,ToPin,Signal',
-    ...wires.map((w) => [w.wireNumber, w.fromBlock, w.fromPin, w.toBlock, w.toPin, w.signal].map(csvSafeCell).join(',')),
+    'Wire,From,FromPin,To,ToPin,FromSymbol,ToSymbol,Signal',
+    ...wires.map((w) =>
+      [w.wireNumber, w.fromComponent, w.fromPin, w.toComponent, w.toPin, w.fromSymbol, w.toSymbol, w.signal]
+        .map(csvSafeCell)
+        .join(','),
+    ),
   ].join('\r\n');
   return { wires, csv };
+}
+
+/** Insert the wire list as a TABLE on the drawing (sized to the schematic symbols). */
+export function wireReportToTableEntity(
+  report: ReturnType<typeof generateElectricalCrossRefReport>,
+  doc: CadDocument,
+  position: Point2D,
+): TableEntity {
+  const firstIns = (doc.wireNets ?? [])[0]?.from;
+  const h = firstIns ? schematicTextHeight(doc, firstIns, 3.5) : doc.settings.textHeight || 3.5;
+  const cells: string[][] = [
+    ['Wire', 'From', 'Pin', 'To', 'Pin', 'Signal'],
+    ...report.wires.map((w) => [w.wireNumber, w.fromComponent, w.fromPin, w.toComponent, w.toPin, w.signal]),
+  ];
+  // Never drop the list on a hidden layer: E-WIRE when it is shown, else the current layer.
+  const wireLayer = doc.layers.find((l) => l.name === WIRE_LAYER);
+  const layer = wireLayer && wireLayer.visible && !wireLayer.frozen ? WIRE_LAYER : doc.currentLayer || '0';
+  return {
+    ...makeBaseProps(doc),
+    layer,
+    type: 'table',
+    title: `WIRE LIST (${report.wires.length})`,
+    position: { ...position },
+    rows: cells.length,
+    cols: 6,
+    colWidths: [h * 5, h * 5, h * 4, h * 5, h * 4, h * 7],
+    rowHeights: cells.map(() => h * 2),
+    cells,
+    textHeight: h,
+  };
 }
 
 export { samplePolyline };

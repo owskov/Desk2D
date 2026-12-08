@@ -1,0 +1,183 @@
+import React, { useMemo } from 'react';
+import type { CadDocument } from '@core/index';
+import { autoNumberWireNets, findDuplicateDesignators, fixComponentDesignators, generateElectricalCrossRefReport, wireReportToTableEntity } from '@niche/index';
+
+export interface WireReportDialogProps {
+  doc: CadDocument;
+  onClose: () => void;
+  onCommitDoc: (patch: (d: CadDocument) => CadDocument, pushUndo?: boolean) => void;
+  onLog: (lines: string[]) => void;
+  onSelectIds: (ids: Set<string>) => void;
+  onDownloadBlob: (blob: Blob, filename: string) => void;
+  onOpenSymbolLibrary?: () => void;
+  onRunHostAction?: (action: string) => void;
+}
+
+/**
+ * WIREREPORT: the single place for the electrical wire list — a full table (no truncation) with
+ * component designators (F1, S1, H1 …), CSV download and "Place Table on Drawing" (click where the table goes).
+ */
+export const WireReportDialog: React.FC<WireReportDialogProps> = ({
+  doc,
+  onClose,
+  onCommitDoc,
+  onLog,
+  onSelectIds,
+  onDownloadBlob,
+  onOpenSymbolLibrary,
+  onRunHostAction,
+}) => {
+  const report = useMemo(() => generateElectricalCrossRefReport(doc), [doc]);
+  const duplicates = useMemo(() => findDuplicateDesignators(doc), [doc]);
+  const rows = report.wires;
+  const fileBase = (doc.name || 'drawing').replace(/[\\/:*?"<>|]+/g, '_');
+  const needsRenumber = rows.some((w, i) => w.wireNumber !== `W${String(i + 1).padStart(3, '0')}`);
+
+  return (
+    <>
+      <div className="modal-header">
+        <h3>Wire List (WIREREPORT)</h3>
+        <button type="button" onClick={onClose} aria-label="Close dialog" title="Close (Esc)">✕</button>
+      </div>
+      <div className="modal-body" data-testid="wire-report-dialog">
+        {rows.length === 0 ? (
+          <div data-testid="wire-report-empty" style={{ display: 'grid', gap: 10, fontSize: 12.5 }}>
+            <p style={{ margin: 0 }}>
+              No wires in this drawing yet. Place <strong>Electrical</strong> symbols from the Symbol Library, then connect
+              their pin ends with <strong>Connect Wire</strong> (WIRECONNECT). Each wire gets a number (W001 …) shown on the drawing.
+            </p>
+            <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+              {onOpenSymbolLibrary && (
+                <button
+                  type="button"
+                  className="btn-primary"
+                  onClick={() => {
+                    onClose();
+                    onOpenSymbolLibrary();
+                  }}
+                >
+                  Open Symbol Library →
+                </button>
+              )}
+              {onRunHostAction && (
+                <button
+                  type="button"
+                  className="btn-secondary"
+                  onClick={() => {
+                    onClose();
+                    onRunHostAction('command:WIRECONNECT');
+                  }}
+                >
+                  Connect Wires on Canvas →
+                </button>
+              )}
+            </div>
+          </div>
+        ) : (
+          <>
+            <p className="prop-hint" style={{ margin: '0 0 8px' }}>
+              {rows.length} wire{rows.length === 1 ? '' : 's'}. Components are named by their designation (F1, S1, H1 …) —
+              edit it in Properties (attribute TAG).
+            </p>
+            {duplicates.length > 0 && (
+              <div className="prop-hint" data-testid="wire-report-duplicates" style={{ margin: '0 0 8px', display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
+                <span>
+                  ⚠ Same designation on several components: <strong>{duplicates.join(', ')}</strong> (copied symbols?).
+                </span>
+                <button
+                  type="button"
+                  className="mini-btn"
+                  data-testid="wire-report-fix-designators"
+                  onClick={() => {
+                    const res = fixComponentDesignators(doc);
+                    onCommitDoc((d) => fixComponentDesignators(d).doc, true);
+                    onLog([`WIREREPORT: Gave ${res.changed} component(s) a unique designation.`]);
+                  }}
+                >
+                  Fix designations
+                </button>
+              </div>
+            )}
+            <div style={{ maxHeight: 340, overflow: 'auto', border: '1px solid var(--border)', borderRadius: 4 }}>
+              <table data-testid="wire-report-table" style={{ width: '100%', borderCollapse: 'collapse', fontSize: 12 }}>
+                <thead>
+                  <tr style={{ position: 'sticky', top: 0, background: 'var(--bg-chrome)' }}>
+                    {['Wire', 'From', 'Pin', 'To', 'Pin', 'Signal'].map((h, i) => (
+                      <th key={`${h}-${i}`} scope="col" style={{ textAlign: 'left', padding: '4px 8px', borderBottom: '1px solid var(--border)' }}>
+                        {h}
+                      </th>
+                    ))}
+                  </tr>
+                </thead>
+                <tbody>
+                  {rows.map((w, i) => (
+                    <tr key={`${w.wireNumber}-${i}`}>
+                      <td style={{ padding: '3px 8px', fontFamily: 'var(--font-mono)' }}>{w.wireNumber}</td>
+                      <td style={{ padding: '3px 8px' }} title={w.fromSymbol}>{w.fromComponent}</td>
+                      <td style={{ padding: '3px 8px' }}>{w.fromPin}</td>
+                      <td style={{ padding: '3px 8px' }} title={w.toSymbol}>{w.toComponent}</td>
+                      <td style={{ padding: '3px 8px' }}>{w.toPin}</td>
+                      <td style={{ padding: '3px 8px' }}>{w.signal}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          </>
+        )}
+      </div>
+      <div className="modal-footer">
+        <button type="button" className="btn-secondary" onClick={onClose}>Close</button>
+        {rows.length > 0 && needsRenumber && (
+          <button
+            type="button"
+            className="btn-secondary"
+            title="Renumber all wires W001, W002 … in drawing order (AUTOWIRENUM)"
+            onClick={() => {
+              onCommitDoc((d) => autoNumberWireNets(d).doc, true);
+              onLog([`AUTOWIRENUM: Renumbered ${rows.length} wire(s).`]);
+            }}
+          >
+            Renumber W001…
+          </button>
+        )}
+        {rows.length > 0 && (
+          <button
+            type="button"
+            className="btn-secondary"
+            data-testid="wire-report-csv"
+            onClick={() => {
+              onDownloadBlob(new Blob([`﻿${report.csv}`], { type: 'text/csv;charset=utf-8' }), `${fileBase}_wires.csv`);
+              onLog([`WIREREPORT: Downloaded "${fileBase}_wires.csv" (${rows.length} wires).`]);
+            }}
+          >
+            Download CSV
+          </button>
+        )}
+        {rows.length > 0 && (
+          <button
+            type="button"
+            className="btn-primary"
+            data-testid="wire-report-insert-table"
+            title="Close this list and click on the drawing where the table goes (live preview + OSNAP)"
+            onClick={() => {
+              if (onRunHostAction) {
+                onClose();
+                onRunHostAction('placeWireTable');
+                return;
+              }
+              const place = { x: doc.camera.x, y: doc.camera.y };
+              const tbl = wireReportToTableEntity(report, doc, place);
+              onCommitDoc((d) => ({ ...d, entities: [...d.entities, tbl] }), true);
+              onSelectIds(new Set([tbl.id]));
+              onLog([`WIREREPORT: Inserted the wire list as a table (${rows.length} rows) at the view centre.`]);
+              onClose();
+            }}
+          >
+            Place Table on Drawing →
+          </button>
+        )}
+      </div>
+    </>
+  );
+};

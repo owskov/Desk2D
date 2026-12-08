@@ -20,8 +20,8 @@
     },
     "byMaturity": {
       "L0": 1,
-      "L1": 241,
-      "L2": 27,
+      "L1": 240,
+      "L2": 28,
       "L3": 21
     }
   },
@@ -7767,9 +7767,9 @@
       ],
       "oracleFamily": "inquiry",
       "maturity": {
-        "level": "L1",
+        "level": "L2",
         "l1Engine": true,
-        "l2UiChrome": false,
+        "l2UiChrome": true,
         "l3Workflow": false
       }
     },

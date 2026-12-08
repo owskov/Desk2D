@@ -858,6 +858,12 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
 
   // Overlay drawing helper — renders ONLY the lightweight interactive overlay canvas (< 0.3 ms!)
   const drawOverlayRef = useRef<(camOverride?: CameraState | null) => void>(() => {});
+  /** Pane under the mouse (index + zoom), updated on every pointer move */
+  const hoverPaneRef = useRef<{ index: number; zoom: number } | null>(null);
+  // a command started from the keyboard (no mouse move yet) never inherits the last session's pane
+  useEffect(() => {
+    hoverPaneRef.current = null;
+  }, [activeCommand?.name]);
   drawOverlayRef.current = (camOverride?: CameraState | null) => {
     const overlayCanvas = overlayCanvasRef.current;
     if (!overlayCanvas) return;
@@ -892,7 +898,20 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
       // On a layout only sheet-placing commands have a ghost (their cursor is in paper mm; ZOOM etc. use pixels).
       // Null cursor (mouse over the command line): static previews stay visible (CALIBRATE's confirm ghost,
       // ARCTEXT/STROKEFONT/DIMAUTOSPACE options).
-      const prev = computeCommandPreview(activeCommand, effectiveCursor ?? null, doc);
+      // Pin highlight (WIRECONNECT) uses the same pick box as a click in the view under the cursor
+      let viewZoom: number | undefined;
+      if (effectiveCursor && activeCommand.name === 'WIRECONNECT' && doc.activeSpace === 'model') {
+        const hp = hoverPaneRef.current;
+        // live camera (zoom/pan in progress) for the main view, current pane camera for split views
+        if (hp) viewZoom = hp.index === 0 ? (activeCam ?? doc.camera).zoom : (paneCameras[hp.index]?.zoom ?? hp.zoom);
+        else if (activePaneIdx === 0) viewZoom = (activeCam ?? doc.camera).zoom;
+        else {
+          const panes = computeTiledViewportRects(doc.tiledVports, size.width, size.height, doc);
+          const active = panes[Math.min(activePaneIdx, panes.length - 1)] ?? panes[0];
+          viewZoom = (active.index === 0 ? (activeCam ?? doc.camera) : (paneCameras[active.index] ?? active.defaultCamera)).zoom;
+        }
+      }
+      const prev = computeCommandPreview(activeCommand, effectiveCursor ?? null, doc, viewZoom);
       previewEntities = prev.entities;
       rubberBands = prev.rubberBands;
     }
@@ -1392,6 +1411,14 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
     const pane = activeGrip || selectionBox ? getActivePane() : getPaneAtScreen(sp);
     const paneCam = getPaneCamera(pane);
     const wp = paneScreenToWorld(sp, pane);
+    // the view under the cursor: the pin highlight (WIRECONNECT) uses its zoom, exactly like a click there
+    if (activeCommand?.name === 'WIRECONNECT') {
+      const hp = hoverPaneRef.current;
+      if (hp) {
+        hp.index = pane.index;
+        hp.zoom = paneCam.zoom;
+      } else hoverPaneRef.current = { index: pane.index, zoom: paneCam.zoom };
+    } else if (hoverPaneRef.current) hoverPaneRef.current = null; // a new WIRECONNECT never starts on a stale pane
     setCursorWorld(wp);
 
     // GAP-03: PowerTrim freehand drag stroke update during TRIM (locked to initial viewport pane)
@@ -1425,7 +1452,8 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
 
     // Object-pick command steps (TRIM, OFFSET pick, DIMRADIUS, CENTERMARK, verb-noun SELECT, etc.):
     // Bypass OSNAP / Polar / Ortho / Grid so rim clicks on circles/arcs are NEVER hijacked to center!
-    if (activeCommand && isObjectPickStep(activeCommand)) {
+    if (activeCommand && (isObjectPickStep(activeCommand) || activeCommand.name === 'ZOOM')) {
+      // ZOOM window corners are raw screen picks: OSNAP must not pull both corners onto one far-away point.
       setSnap(null);
       onCursorMove(wp);
       setHoveredGrip(null);
@@ -1678,7 +1706,7 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
         };
         return;
       }
-      if (isObjectPickStep(activeCommand)) {
+      if (isObjectPickStep(activeCommand) || activeCommand.name === 'ZOOM') {
         // Object-pick step: pass raw world click coordinate so OSNAP never hijacks rim picks,
         // while preserving Ctrl suppression for FILLET/CHAMFER corner inference!
         onCommandPoint(wp, pickTol, e.ctrlKey ? { suppressConstraints: true } : undefined);
@@ -2407,7 +2435,7 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
         {activeCommand && doc.activeSpace === 'model' && (
           <div className="canvas-command-banner">
             <span className="cmd-badge">{activeCommand.name}</span>
-            <span>{stripLeadingCommandName(activeCommand.name, activeCommand.prompt)}</span>
+            <span className="cmd-prompt">{stripLeadingCommandName(activeCommand.name, activeCommand.prompt)}</span>
             {doc.settings.inferConstraints &&
               ['LINE', 'PLINE', 'RECTANG', 'CIRCLE', 'ARC'].includes(activeCommand.name) && (
                 <span
@@ -2456,7 +2484,7 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
         {paperPickCommand && activeCommand && (
           <div className="canvas-command-banner" data-testid="paper-command-banner">
             <span className="cmd-badge">{activeCommand.name}</span>
-            <span>{stripLeadingCommandName(activeCommand.name, activeCommand.prompt)}</span>
+            <span className="cmd-prompt">{stripLeadingCommandName(activeCommand.name, activeCommand.prompt)}</span>
             <button type="button" className="cmd-cancel-x" onClick={onCancelCommand} title="Cancel (Esc)">
               ✕
             </button>

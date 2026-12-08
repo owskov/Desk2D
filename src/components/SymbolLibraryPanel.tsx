@@ -1,0 +1,558 @@
+import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { NumberInput } from './NumberInput';
+import {
+  BlockDefinition,
+  CadDocument,
+  CadUnit,
+  describeSymbolSize,
+  ExpandedSymbolCategory,
+  ExpandedSymbolItem,
+  readFavoriteSymbolIds,
+  readRecentSymbolIds,
+  recordRecentSymbolIds,
+  searchSymbolLibrary,
+  splitSymbolNameAndSize,
+  symbolUnitScale,
+  toggleFavoriteSymbolId,
+} from '@core/index';
+import {
+  METRIC_FASTENER_TABLE,
+  METRIC_SIZES,
+  MetricSize,
+  searchParametricStandardParts,
+  StandardPartKind,
+} from '@niche/index';
+import { SymbolSvgPreview } from './SymbolPreview';
+
+/**
+ * The ONE Symbol Library UI (TOOLPALETTES / SYMBOLS / Insert › Symbol Library / BEDIT & INSERT
+ * escape hatches). Tiles show a vector preview, a clear name and the real-world size in the
+ * drawing's units. One click starts canvas placement (ghost + OSNAP); clicking another tile while
+ * placing switches symbol without leaving placement, so many symbols take one click each.
+ */
+
+type CatKey = 'Recent' | 'Favorites' | 'All' | ExpandedSymbolCategory | 'ISOParts';
+
+const CATEGORY_TABS: Array<{ key: CatKey; label: string }> = [
+  { key: 'Recent', label: 'Recent' },
+  { key: 'Favorites', label: '★ Favorites' },
+  { key: 'All', label: 'All' },
+  { key: 'Architectural', label: 'Doors & Windows' },
+  { key: 'Interior', label: 'Furniture' },
+  { key: 'Plumbing', label: 'Plumbing' },
+  { key: 'Electrical', label: 'Electrical' },
+  { key: 'HVAC', label: 'HVAC' },
+  { key: 'Mechanical', label: 'Mechanical' },
+  { key: 'ISOParts', label: 'ISO Bolts & Gears' },
+  { key: 'Annotation', label: 'Annotation' },
+  { key: 'Custom', label: 'My Blocks' },
+];
+
+const ISO_NATIVE: CadUnit = 'mm';
+
+interface Tile {
+  id: string;
+  title: string;
+  subtitle: string;
+  block: BlockDefinition;
+  nativeUnit?: CadUnit;
+  sizeReal: string;
+  sizeInDrawing: string | null;
+  description: string;
+}
+
+export interface SymbolLibraryBrowserProps {
+  doc: CadDocument;
+  /** `scale` already includes the unit conversion (true real-world size) and the Size % factor */
+  onPlaceSymbol: (block: BlockDefinition, displayName: string, scale: number, rotDeg: number, symbolId?: string) => void;
+  onOpenStandardParts?: (kind?: StandardPartKind) => void;
+  onSaveFolder?: (folderName: string) => void;
+  /** Block name currently on the cursor (highlights its tile) */
+  activeBlockName?: string | null;
+  /**
+   * Size % changed while a symbol is on the cursor: `scale` = the absolute stamp scale for the new size
+   * (replaces a typed S scale too); `ratio` only when the symbol is not a library tile.
+   */
+  onActiveSizeChange?: (change: { scale: number } | { ratio: number }) => void;
+  /** Rotation shown in the tile previews (degrees) */
+  previewRotationDeg?: number;
+  /** Compact single/two-column layout for the docked palette */
+  docked?: boolean;
+  autoFocusSearch?: boolean;
+  /** Kept for API compatibility with the Studio tab */
+  showPreviewZoomSlider?: boolean;
+}
+
+function readStarred(): string[] {
+  try {
+    return readFavoriteSymbolIds();
+  } catch {
+    return [];
+  }
+}
+
+function readRecent(): string[] {
+  try {
+    return readRecentSymbolIds();
+  } catch {
+    return [];
+  }
+}
+
+export const SymbolLibraryBrowser: React.FC<SymbolLibraryBrowserProps> = ({
+  doc,
+  onPlaceSymbol,
+  onOpenStandardParts,
+  onSaveFolder,
+  activeBlockName,
+  onActiveSizeChange,
+  previewRotationDeg = 0,
+  docked = false,
+  autoFocusSearch = false,
+}) => {
+  const units = doc.settings.units;
+  const [query, setQuery] = useState('');
+  const [favorites, setFavorites] = useState<string[]>(() => readStarred());
+  const [recent, setRecent] = useState<string[]>(() => readRecent());
+  const [cat, setCat] = useState<CatKey>(() => (readRecent().length > 0 ? 'Recent' : 'All'));
+  const [sizePct, setSizePct] = useState(100);
+  const [isoSize, setIsoSize] = useState<MetricSize>('M10');
+  const [isoView, setIsoView] = useState<'top' | 'side'>('top');
+  const [isoLen, setIsoLen] = useState(30);
+  const [customFolderName, setCustomFolderName] = useState('My Blocks');
+  const searchRef = useRef<HTMLInputElement>(null);
+
+  useEffect(() => {
+    if (autoFocusSearch) searchRef.current?.focus();
+  }, [autoFocusSearch]);
+
+  const sizeFactor = Number.isFinite(sizePct) && sizePct > 0 ? sizePct / 100 : 1;
+  const hasQuery = query.trim() !== '';
+
+  const allStatic = useMemo(() => searchSymbolLibrary(query, 'All', doc.paletteFolders), [query, doc.paletteFolders]);
+  const isoSearch = useMemo(
+    () => searchParametricStandardParts(query, { size: isoSize, view: isoView, lengthMm: isoLen }),
+    [query, isoSize, isoView, isoLen],
+  );
+
+  const toTile = (item: ExpandedSymbolItem): Tile => {
+    const { title } = splitSymbolNameAndSize(item.name);
+    const size = describeSymbolSize(item, units, sizeFactor);
+    return {
+      id: item.id,
+      title,
+      subtitle: item.category === 'Custom' ? 'My block · drawing units' : item.category,
+      block: item.block,
+      nativeUnit: item.nativeUnit,
+      sizeReal: size.real,
+      sizeInDrawing: size.inDrawing,
+      description: item.description,
+    };
+  };
+
+  const isoTiles: Tile[] = useMemo(
+    () =>
+      isoSearch.items.map((it) => {
+        const size = describeSymbolSize({ name: it.name, block: it.block, nativeUnit: ISO_NATIVE }, units, sizeFactor);
+        return {
+          id: it.id,
+          title: it.name,
+          subtitle: it.subtitle,
+          block: it.block,
+          nativeUnit: ISO_NATIVE,
+          sizeReal: size.real,
+          sizeInDrawing: size.inDrawing,
+          description: it.subtitle,
+        };
+      }),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [isoSearch, units, sizeFactor],
+  );
+
+  const staticTiles = useMemo(() => allStatic.map(toTile), [allStatic, units, sizeFactor]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  const counts = useMemo(() => {
+    const c: Record<string, number> = { All: staticTiles.length + isoTiles.length, ISOParts: isoTiles.length };
+    for (const it of allStatic) c[it.category] = (c[it.category] ?? 0) + 1;
+    const byId = new Set(staticTiles.map((t) => t.id).concat(isoTiles.map((t) => t.id)));
+    c.Recent = recent.filter((id) => byId.has(id)).length;
+    c.Favorites = favorites.filter((id) => byId.has(id)).length;
+    return c;
+  }, [allStatic, staticTiles, isoTiles, recent, favorites]);
+  // Stored recent IDs that no longer resolve (other drawing, older version) must not open an empty "Recent" tab
+  const recentFallbackDone = useRef(false);
+  useEffect(() => {
+    if (recentFallbackDone.current) return;
+    recentFallbackDone.current = true;
+    if (cat === 'Recent' && counts.Recent === 0) setCat('All');
+  }, [cat, counts.Recent]);
+
+  // Picking an ISO size/view in the bar wins over a size/view word typed in the search ("m12 bolt")
+  const handleIsoSizeChange = (nextSize: MetricSize) => {
+    setIsoSize(nextSize);
+    if (isoSearch.matchedSize) {
+      const drop = isoSearch.matchedSize.toUpperCase();
+      setQuery((prev) => prev.split(/\s+/).filter((tok) => tok.toUpperCase() !== drop).join(' '));
+    }
+  };
+  const handleIsoViewChange = (nextView: 'top' | 'side') => {
+    setIsoView(nextView);
+    if (isoSearch.matchedView) {
+      setQuery((prev) =>
+        prev
+          .split(/\s+/)
+          .filter((tok) => !['top', 'plan', 'side', 'elevation', 'section'].includes(tok.toLowerCase()))
+          .join(' '),
+      );
+    }
+  };
+
+  const shown: Tile[] = useMemo(() => {
+    const byId = new Map<string, Tile>();
+    for (const t of staticTiles) byId.set(t.id, t);
+    for (const t of isoTiles) byId.set(t.id, t);
+    if (cat === 'Recent') return recent.map((id) => byId.get(id)).filter((t): t is Tile => Boolean(t));
+    if (cat === 'Favorites') return favorites.map((id) => byId.get(id)).filter((t): t is Tile => Boolean(t));
+    if (cat === 'ISOParts') return isoTiles;
+    if (cat === 'All') return [...staticTiles, ...isoTiles];
+    const catIds = new Set(allStatic.filter((it) => it.category === cat).map((it) => it.id));
+    const list = staticTiles.filter((t) => catIds.has(t.id));
+    return cat === 'Mechanical' ? [...list, ...isoTiles] : list;
+  }, [cat, staticTiles, isoTiles, allStatic, recent, favorites]);
+
+  /** Native unit of the symbol last picked here (kept while a search filter hides its tile; the scale is
+   *  worked out for the drawing units at the time of the change, so a units change in between is honoured) */
+  const placedUnitScaleRef = useRef<{ blockName: string; nativeUnit: Tile['nativeUnit'] } | null>(null);
+  const unitScaleOfActive = (): number | null => {
+    if (!activeBlockName) return null;
+    const rec = placedUnitScaleRef.current;
+    if (rec && rec.blockName === activeBlockName) return symbolUnitScale(rec.nativeUnit, units);
+    // not picked in this palette instance: look it up in the whole library (ignoring the search filter)
+    const item = searchSymbolLibrary('', 'All', doc.paletteFolders).find((it) => it.block.name === activeBlockName);
+    if (item) return symbolUnitScale(item.nativeUnit, units);
+    const iso = isoTiles.find((t) => t.block.name === activeBlockName);
+    return iso ? symbolUnitScale(iso.nativeUnit, units) : null;
+  };
+
+  const place = (t: Tile) => {
+    placedUnitScaleRef.current = { blockName: t.block.name, nativeUnit: t.nativeUnit };
+    const scale = Number((symbolUnitScale(t.nativeUnit, units) * sizeFactor).toPrecision(10));
+    try {
+      setRecent(recordRecentSymbolIds([t.id]));
+    } catch {
+      // storage unavailable — placement still works
+    }
+    onPlaceSymbol(t.block, t.title, scale, 0, t.id);
+  };
+
+  const toggleStar = (id: string) => {
+    try {
+      setFavorites(toggleFavoriteSymbolId(id));
+    } catch {
+      setFavorites((prev) => (prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id]));
+    }
+  };
+
+  const showIsoBar = (cat === 'ISOParts' || cat === 'Mechanical' || (cat === 'All' && hasQuery)) && isoTiles.length > 0;
+  const hasMetric = isoSearch.items.some((i) => i.isMetricFastener);
+  const preferredStdPartKind: StandardPartKind | undefined = isoSearch.items.length === 1 ? isoSearch.items[0].kind : undefined;
+  const catLabel = CATEGORY_TABS.find((c) => c.key === cat)?.label ?? cat;
+
+  return (
+    <div className={`symlib${docked ? ' symlib-docked' : ''}`} data-testid="symbol-library">
+      <input
+        ref={searchRef}
+        type="search"
+        aria-label="Search symbol library"
+        data-testid="symbol-search-input"
+        className="symlib-search"
+        placeholder="Search: door, window, bed, socket, lamp, M10…"
+        value={query}
+        onChange={(e) => {
+          setQuery(e.target.value);
+          if (e.target.value.trim() && (cat === 'Recent' || cat === 'Favorites')) setCat('All');
+        }}
+      />
+      <div className="symlib-cats" role="tablist" aria-label="Symbol categories">
+        {CATEGORY_TABS.filter((c) => c.key !== 'Custom' || (counts.Custom ?? 0) > 0).map((c) => (
+          <button
+            key={c.key}
+            type="button"
+            role="tab"
+            aria-selected={cat === c.key}
+            data-testid={`symbol-cat-${c.key}`}
+            className={`symlib-cat${cat === c.key ? ' active' : ''}`}
+            onClick={() => setCat(c.key)}
+          >
+            {c.label}
+            <span className="symlib-cat-count">{counts[c.key] ?? 0}</span>
+          </button>
+        ))}
+      </div>
+      <div className="symlib-size-row">
+        <label title="100% = real size. Symbols are converted to your drawing units automatically.">
+          Size
+          <select
+            aria-label="Symbol size"
+            data-testid="symbol-size-select"
+            value={String(sizePct)}
+            onChange={(e) => {
+              const next = Number(e.target.value) || 100;
+              // the symbol already on the cursor gets exactly the new size right away (no re-click on its tile)
+              if (activeBlockName && onActiveSizeChange && next !== sizePct) {
+                const unitScale = unitScaleOfActive();
+                if (unitScale !== null) onActiveSizeChange({ scale: Number((unitScale * (next / 100)).toPrecision(10)) });
+                else if (sizePct > 0) onActiveSizeChange({ ratio: next / sizePct });
+              }
+              setSizePct(next);
+            }}
+          >
+            {[50, 75, 100, 125, 150, 200].map((p) => (
+              <option key={p} value={p}>
+                {p === 100 ? '100% (real size)' : `${p}%`}
+              </option>
+            ))}
+          </select>
+        </label>
+        <span className="symlib-units" data-testid="symbol-drawing-units" title="Drawing units (change with UNITS)">
+          Drawing in <strong>{units}</strong>
+        </span>
+      </div>
+      {showIsoBar && (
+        <div className="symlib-iso-bar" data-testid="symbol-iso-parts-bar">
+          {hasMetric && (
+            <>
+              <label>
+                Size
+                <select
+                  aria-label="ISO Fastener Size"
+                  data-testid="symbol-iso-size-select"
+                  value={isoSearch.effectiveSize}
+                  onChange={(e) => handleIsoSizeChange(e.target.value as MetricSize)}
+                >
+                  {METRIC_SIZES.map((sz) => (
+                    <option key={sz} value={sz}>
+                      {sz} (s={METRIC_FASTENER_TABLE[sz].s} mm)
+                    </option>
+                  ))}
+                </select>
+              </label>
+              <label>
+                View
+                <select
+                  aria-label="ISO Part View"
+                  data-testid="symbol-iso-view-select"
+                  value={isoSearch.effectiveView}
+                  onChange={(e) => handleIsoViewChange(e.target.value as 'top' | 'side')}
+                >
+                  <option value="top">Top</option>
+                  <option value="side">Side</option>
+                </select>
+              </label>
+              {isoSearch.effectiveView === 'side' && (
+                <label>
+                  L (mm)
+                  <NumberInput
+                    aria-label="ISO Fastener Length mm"
+                    min={5}
+                    max={500}
+                    step={5}
+                    style={{ width: 54 }}
+                    value={isoLen}
+                    onChange={(e) => setIsoLen(Math.max(5, Number(e.target.value) || 30))}
+                  />
+                </label>
+              )}
+            </>
+          )}
+          {onOpenStandardParts && (
+            <button type="button" data-testid="symbol-open-stdpart-btn" className="mini-btn" onClick={() => onOpenStandardParts(preferredStdPartKind)}>
+              More ISO options ↗
+            </button>
+          )}
+        </div>
+      )}
+      {shown.length === 0 ? (
+        <div className="symlib-empty" data-testid="symbol-empty-state">
+          <span>
+            {cat === 'Recent'
+              ? 'Symbols you place show up here.'
+              : cat === 'Favorites'
+                ? 'Star ☆ a symbol to keep it here.'
+                : `No symbols${cat !== 'All' ? ` in ${catLabel}` : ''}${hasQuery ? ` for "${query.trim()}"` : ''}.`}
+          </span>
+          <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
+            {cat !== 'All' && (
+              <button type="button" className="mini-btn accent" onClick={() => setCat('All')}>
+                Show all symbols
+              </button>
+            )}
+            {hasQuery && (
+              <button type="button" className="mini-btn" onClick={() => setQuery('')}>
+                Clear search
+              </button>
+            )}
+          </div>
+        </div>
+      ) : (
+        <div className="symlib-grid" data-testid="symbol-grid" role="list" aria-label={`${catLabel} symbols`}>
+          {shown.map((t) => {
+            const isActive = Boolean(activeBlockName) && t.block.name === activeBlockName;
+            const starred = favorites.includes(t.id);
+            return (
+              <div key={t.id} role="listitem" className={`symlib-tile${isActive ? ' active' : ''}`} title={t.description}>
+                <button
+                  type="button"
+                  className="symlib-tile-main"
+                  data-testid={`symbol-place-${t.id}`}
+                  aria-label={`Place ${t.title}, ${t.sizeReal}${t.sizeInDrawing ? ` (${t.sizeInDrawing} in this drawing)` : ''}`}
+                  aria-pressed={isActive}
+                  onClick={() => place(t)}
+                >
+                  <SymbolSvgPreview block={t.block} height={docked ? 44 : 52} rotationDeg={previewRotationDeg} />
+                  <span className="symlib-tile-title">{t.title}</span>
+                  <span className="symlib-tile-size">
+                    {t.sizeReal}
+                    {t.sizeInDrawing && <span className="symlib-tile-conv"> = {t.sizeInDrawing}</span>}
+                  </span>
+                </button>
+                <button
+                  type="button"
+                  className={`symlib-star${starred ? ' on' : ''}`}
+                  aria-label={starred ? `Remove ${t.title} from favorites` : `Add ${t.title} to favorites`}
+                  aria-pressed={starred}
+                  title={starred ? 'Remove from favorites' : 'Add to favorites'}
+                  onClick={() => toggleStar(t.id)}
+                >
+                  {starred ? '★' : '☆'}
+                </button>
+              </div>
+            );
+          })}
+        </div>
+      )}
+      {onSaveFolder && Object.keys(doc.blocks).length > 0 && (
+        <details className="symlib-save">
+          <summary>Save this drawing’s blocks as “My Blocks”…</summary>
+          <div style={{ display: 'flex', gap: 6, alignItems: 'center', flexWrap: 'wrap', marginTop: 6 }}>
+            <input
+              type="text"
+              aria-label="Custom palette folder name"
+              style={{ width: 150 }}
+              value={customFolderName}
+              onChange={(e) => setCustomFolderName(e.target.value)}
+              placeholder="Folder name"
+            />
+            <button type="button" className="mini-btn" onClick={() => onSaveFolder(customFolderName.trim() || 'My Blocks')}>
+              Save blocks
+            </button>
+          </div>
+        </details>
+      )}
+    </div>
+  );
+};
+
+export interface SymbolPalettePanelProps {
+  doc: CadDocument;
+  /** Active PLACEBLOCK info (null when not placing) */
+  /** `sourceName` = the library block the stamp came from (the drawing key may carry a `_2` collision suffix). */
+  placing: { blockName: string; blockKey?: string; sourceName?: string; count: number; rotDeg: number; flipped: boolean } | null;
+  onPlaceSymbol: SymbolLibraryBrowserProps['onPlaceSymbol'];
+  onActiveSizeChange?: SymbolLibraryBrowserProps['onActiveSizeChange'];
+  onOpenStandardParts?: (kind?: StandardPartKind) => void;
+  onSaveFolder?: (folderName: string) => void;
+  onRotate: (deltaDeg: number) => void;
+  onFlip: () => void;
+  onDone: () => void;
+  onClose: () => void;
+  /** Start a follow-up smart tool (WALLOPENING, ROOMTAG, WIRECONNECT, WIREREPORT) */
+  onRunCommand?: (command: string) => void;
+}
+
+const PALETTE_FOLLOW_UP_TOOLS: ReadonlyArray<{ cmd: string; label: string; title: string }> = [
+  { cmd: 'WALLOPENING', label: 'Wall Opening', title: 'Click placed doors/windows to cut their opening in the wall (WALLOPENING)' },
+  { cmd: 'ROOMTAG', label: 'Room Tag', title: 'Click inside rooms to tag name + area (ROOMTAG)' },
+  { cmd: 'WIRECONNECT', label: 'Connect Wire', title: 'Click two pin ends of Electrical symbols to draw a numbered wire (WIRECONNECT)' },
+  { cmd: 'WIREREPORT', label: 'Wire List', title: 'Wire list with CSV download — place it as a table on the drawing (WIREREPORT)' },
+];
+
+/** Docked, non-blocking Symbol Library palette that stays open while you stamp symbols. */
+export const SymbolPalettePanel: React.FC<SymbolPalettePanelProps> = ({
+  doc,
+  placing,
+  onPlaceSymbol,
+  onActiveSizeChange,
+  onOpenStandardParts,
+  onSaveFolder,
+  onRotate,
+  onFlip,
+  onDone,
+  onClose,
+  onRunCommand,
+}) => (
+  <aside className="cad-dock-panel right-dock symbol-palette" data-testid="symbol-palette" aria-label="Symbol Library">
+    <div className="dock-header">
+      <span>Symbol Library</span>
+      <button type="button" className="dock-close" onClick={onClose} title="Close Symbol Library" aria-label="Close Symbol Library">
+        ✕
+      </button>
+    </div>
+    <div className="symbol-palette-status" data-testid="symbol-placing-bar" aria-live="polite">
+      {placing ? (
+        <>
+          <div className="symbol-palette-status-text">
+            Placing <strong>{placing.blockName}</strong>
+            {placing.count > 0 ? ` · ${placing.count} placed` : ''} · {placing.rotDeg}°{placing.flipped ? ' · flipped' : ''}
+          </div>
+          <div className="symbol-palette-actions">
+            <button type="button" className="mini-btn" onClick={() => onRotate(90)} title="Rotate 90° (R)" aria-label="Rotate 90 degrees (R)">
+              ⟲ 90° <kbd>R</kbd>
+            </button>
+            <button type="button" className="mini-btn" onClick={onFlip} title="Flip / mirror (F)" aria-label="Flip (F)">
+              ⇋ Flip <kbd>F</kbd>
+            </button>
+            <button type="button" className="mini-btn accent" onClick={onDone} title="Finish placing (Enter or Esc)">
+              Done <kbd>Esc</kbd>
+            </button>
+          </div>
+          <div className="symbol-palette-hint">Click the drawing to stamp. Click another symbol to switch.</div>
+        </>
+      ) : (
+        <div className="symbol-palette-hint">
+          Click a symbol, then click the drawing to place it (it stays on the cursor for more). <kbd>R</kbd> rotates, <kbd>F</kbd> flips, <kbd>Esc</kbd> stops.
+        </div>
+      )}
+    </div>
+    <div className="dock-body">
+      <SymbolLibraryBrowser
+        doc={doc}
+        docked
+        autoFocusSearch
+        activeBlockName={placing ? (placing.sourceName ?? placing.blockKey ?? placing.blockName) : null}
+        previewRotationDeg={0}
+        onPlaceSymbol={onPlaceSymbol}
+        onActiveSizeChange={onActiveSizeChange}
+        onOpenStandardParts={onOpenStandardParts}
+        onSaveFolder={onSaveFolder}
+      />
+    </div>
+    {onRunCommand && (
+      <div className="symbol-palette-tools" data-testid="symbol-palette-tools" role="group" aria-label="Next steps after placing symbols">
+        <span className="symbol-palette-tools-label">Next:</span>
+        {PALETTE_FOLLOW_UP_TOOLS.map((t) => (
+          <button
+            key={t.cmd}
+            type="button"
+            className="mini-btn"
+            data-testid={`symbol-palette-tool-${t.cmd.toLowerCase()}`}
+            title={t.title}
+            onClick={() => onRunCommand(t.cmd)}
+          >
+            {t.label}
+          </button>
+        ))}
+      </div>
+    )}
+  </aside>
+);
