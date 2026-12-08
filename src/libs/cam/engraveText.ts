@@ -1015,7 +1015,7 @@ function buildRegion(
     if (onLayer.length === 0) return false;
     // Closed shapes, or open pieces (lines, arcs, polylines) that chain into a closed loop, are cut geometry;
     // a logo or exploded text kept in a block is fine.
-    if (onLayer.some((c) => c.type === 'circle' || c.type === 'ellipse' || ((c.type === 'polyline' || c.type === 'spline') && Boolean((c as { closed?: boolean }).closed)))) return true;
+    if (onLayer.some((c) => c.type === 'circle' || ((c.type === 'polyline' || c.type === 'spline') && c.closed))) return true;
     // The answer depends on the engraving layer: cache per definition AND layer.
     let perLayer = blockLoopCache.get(def);
     if (!perLayer) {

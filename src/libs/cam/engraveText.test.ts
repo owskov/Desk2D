@@ -1026,6 +1026,34 @@ describe('engrave apply + DXF output', () => {
     expect(text?.position.y).toBeLessThan(80);
   });
 
+  it('distinguishes open ellipse arcs from closed ellipses and chained loops inside inserts', () => {
+    const doc = plateDoc(rect(200, 100));
+    const ellipse = { ...base, layer: '0', id: 'arc', type: 'ellipse' as const,
+      center: { x: 100, y: 50 }, rx: 25, ry: 12.5, rotation: 0, startAngle: 0, endAngle: Math.PI };
+    const input = { fileName: 'PART-A.dxf', index: 1 };
+    const inBlock = (entities: CadEntity[]): CadDocument => ({
+      ...doc,
+      blocks: { ...doc.blocks, MARK: { name: 'MARK', basePoint: { x: 0, y: 0 }, entities } },
+      entities: [...doc.entities, { ...base, layer: 'ENGRAVE', id: 'mark', type: 'insert', blockName: 'MARK',
+        position: { x: 0, y: 0 }, scaleX: 1, scaleY: 1, rotation: 0 }],
+    });
+    const partial = parseDxf(writeDxf(inBlock([ellipse])));
+    const standalone = { ...doc, entities: [...doc.entities, { ...ellipse, layer: 'ENGRAVE' }] };
+    expect(planEngraving(standalone, input, P()).status).toBe('ok');
+    const allowed = planEngraving(partial, input, P());
+    expect(allowed.status).toBe('ok');
+    const saved = parseDxf(writeDxf(applyEngravePlan(partial, allowed, P()).doc));
+    const savedArc = saved.blocks.MARK.entities[0];
+    expect(savedArc).toMatchObject({ type: 'ellipse', startAngle: 0 });
+    if (savedArc.type === 'ellipse') expect(savedArc.endAngle).toBeCloseTo(Math.PI);
+    expect(saved.entities.find((e) => e.type === 'text')).toMatchObject({ layer: 'ENGRAVE', colorAci: 5 });
+    const complete = inBlock([{ ...ellipse, endAngle: 2 * Math.PI }]);
+    const chained = inBlock([ellipse, { ...base, layer: '0', id: 'diameter', type: 'line', p1: { x: 75, y: 50 }, p2: { x: 125, y: 50 } }]);
+    for (const blocked of [complete, chained]) {
+      expect(planEngraving(blocked, input, P())).toMatchObject({ status: 'layer-conflict', fits: false, conflictConfirmable: false });
+    }
+  });
+
   it('keeps the second cut-out blocked when confirming the first contour in the same insert', () => {
     const doc = plateDoc(rect(200, 100), [{ x: 50, y: 50, r: 1.5 }, { x: 150, y: 50, r: 1.5 }]);
     doc.layers.push({ ...doc.layers.at(-1)!, name: 'REF', visible: false });
