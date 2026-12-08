@@ -14,6 +14,7 @@ export * from './isoFasteners';
 export * from './symbolLibrary';
 export * from './precisionOps';
 export * from './annotationOps';
+export * from './dimensionBreaks';
 export * from './instanceAutosave';
 export * from './appPreferences';
 export * from './spatialIndex';

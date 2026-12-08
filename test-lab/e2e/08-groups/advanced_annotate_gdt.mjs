@@ -888,6 +888,115 @@ async function runWorkflow(ctx, page) {
     return 'Cut List and TABLE keep Title, Text Height and CSV export in the dock; the themed inner grid scrolls to column nine';
   });
 
+  for (const viewport of [{ width: 1280, height: 720 }, { width: 1920, height: 1080 }]) {
+    await page.setViewportSize(viewport);
+    await recordStep(`Automatic dimensions and GD&T builder ${viewport.width}`, 'Ribbon Annotate -> Auto Space / Dim Break / GD&T Tol', 'Menus, canvas result, Undo/Redo', async () => {
+      await startBlankViaRibbon(page);
+      await watchRenderedText();
+      await cli('RECTANG', '0,0', '160,80');
+      await cli('CIRCLE', '20,20', '5');
+      await cli('DIMLINEAR', '0,0', '0,80', '-15,40');
+      await cli('DIMLINEAR', '20,20', '20,70', '-35,45');
+      await cli('ZOOM', 'W', '-80,-60', '200,130');
+      await annotate();
+      const before = await ents('dimension');
+      await clickRibbonTool(page, /^Auto Space$/i);
+      await waitForCommand(page, 'DIMAUTOSPACE');
+      await screenshot('Automatic-layout-preview');
+      await clickChip(page, /^Move all/);
+      await waitForNoCommand(page);
+      await page.keyboard.press('Escape');
+      const spaced = await ents('dimension');
+      assert(spaced[0].textPos.x < spaced[1].textPos.x && spaced[1].textPos.x === -35,
+        `Auto Space did not put 80 outside 50: ${JSON.stringify(spaced.map((d) => d.textPos))}`);
+      assert((await renderedText()).some((t) => t.label === '80.00') && (await renderedText()).some((t) => t.label === '50.00'), 'Dimensions no longer render their measurements');
+      await screenshot('Automatic-layout-result');
+      await page.keyboard.press('Control+Z');
+      await waitRaf(page);
+      assert((await ents('dimension')).every((d, i) => d.textPos.x === before[i].textPos.x), 'Auto Space Undo did not restore both positions');
+      await page.keyboard.press('Control+Y');
+      await waitRaf(page);
+      assert((await ents('dimension'))[0].textPos.x === spaced[0].textPos.x, 'Auto Space Redo lost the outer dimension');
+
+      // Separate crossings on one horizontal dimension: one automatic action replaces two manual operations.
+      await startBlankViaRibbon(page);
+      await cli('DIMLINEAR', '0,0', '100,0', '50,-30');
+      await cli('LINE', '35,-40', '35,-20', '');
+      await cli('LINE', '70,-40', '70,-20', '');
+      await cli('ZOOM', 'W', '-15,-55', '115,20');
+      await annotate();
+      const unbroken = (await ents('dimension'))[0];
+      const beforeGap = await scenePixel(34.5, -30);
+      const beforeCrossing = await scenePixel(35, -30);
+      await clickRibbonTool(page, /^Dim Break$/i);
+      await clickChip(page, /^Automatic/);
+      await waitForNoCommand(page);
+      await page.keyboard.press('Escape');
+      await waitRaf(page);
+      const broken = await byId(unbroken.id);
+      assert(broken.breaks.length === 2, `Automatic DIMBREAK did not find both crossings: ${JSON.stringify(broken.breaks)}`);
+      const afterGap = await scenePixel(34.5, -30);
+      const afterCrossing = await scenePixel(35, -30);
+      assert(beforeGap.slice(0, 3).some((channel, i) => Math.abs(channel - afterGap[i]) > 25), `Automatic gap is not visible on canvas: ${beforeGap} -> ${afterGap}`);
+      await screenshot('Automatic-breaks-visible');
+      const crossingAway = await scenePixel(35, -32);
+      assert(afterCrossing.slice(0, 3).some((channel) => channel > 40) && afterCrossing.slice(0, 3).every((channel, i) => Math.abs(channel - crossingAway[i]) < 30), `DIMBREAK erased the crossing line instead of just the dimension stroke: ${beforeCrossing} -> ${afterCrossing}, continuous line ${crossingAway}`);
+      await page.keyboard.press('Control+Z');
+      await waitRaf(page);
+      assert(((await byId(unbroken.id)).breaks ?? []).length === 0, 'One Undo did not remove both automatic breaks');
+      await page.keyboard.press('Control+Y');
+      await waitRaf(page);
+      assert((await byId(unbroken.id)).breaks.length === 2, 'Redo did not restore both automatic gaps');
+
+      await annotate();
+      await clickRibbonTool(page, /^GD&T Tol$/i);
+      const dialog = page.getByRole('dialog');
+      await dialog.getByRole('button', { name: /Perpendicularity/ }).click();
+      await dialog.getByLabel('Tolerance Value', { exact: true }).fill('0,1');
+      await dialog.getByLabel('Primary Datum', { exact: true }).selectOption('C');
+      await dialog.getByLabel('Datum 1 modifier', { exact: true }).selectOption('M');
+      await dialog.getByRole('button', { name: 'Add control row', exact: true }).click();
+      await dialog.getByRole('button', { name: /Parallelism/ }).click();
+      await dialog.getByLabel('Tolerance Value', { exact: true }).fill('0.05');
+      await dialog.getByLabel('Primary Datum', { exact: true }).selectOption('D');
+      await dialog.getByRole('button', { name: 'Edit row 1', exact: true }).click();
+      await dialog.getByLabel('Height', { exact: true }).fill('3.5');
+      assert((await dialog.getByLabel('Primary Datum', { exact: true }).inputValue()) === 'C', 'Switching control rows lost the chosen datum');
+      const frame = dialog.getByRole('group', { name: 'Frame preview' });
+      assert((await frame.innerText()).includes('CⓂ') && (await frame.innerText()).includes('0.05'), 'Frame preview did not show independent row cells');
+      assert(await frame.evaluate((el) => {
+        const bounds = el.getBoundingClientRect();
+        return [...el.querySelectorAll('button')].every((row) => row.getBoundingClientRect().bottom <= bounds.bottom + 1)
+          && el.nextElementSibling.getBoundingClientRect().top >= bounds.bottom - 1;
+      }), 'A control row is clipped inside the frame preview');
+      const overflow = await dialog.evaluate((el) => ({ width: el.scrollWidth - el.clientWidth, bottom: el.getBoundingClientRect().bottom }));
+      assert(overflow.width <= 1 && overflow.bottom <= viewport.height, `GD&T builder overflows at ${viewport.width}: ${JSON.stringify(overflow)}`);
+      await screenshot('GDT-builder-two-rows');
+      await placeFromDialog(/Place on Canvas/i);
+      // Escape must preserve the complete builder draft.
+      await page.keyboard.press('Escape');
+      await page.waitForSelector('.modal-card');
+      assert((await dialog.getByRole('group', { name: 'Frame preview' }).innerText()).includes('CⓂ'), 'Esc lost the frame builder draft');
+      await dialog.getByLabel(/Leader arrow to the feature/).uncheck();
+      await placeFromDialog(/Place on Canvas/i);
+      const frameIds = await idsOf('tolerance');
+      await clickWorld(10, 15);
+      await waitForNoCommand(page);
+      const [tol] = await newest('tolerance', frameIds);
+      assert(tol?.rawRows?.length === 2 && tol.rawRows[0][0] === '⊥' && tol.rawRows[1][0] === '∥' && tol.rawRows[0].includes('CⓂ') && tol.rawRows[1].includes('D'), `Built GD&T rows incorrect: ${JSON.stringify(tol?.rawRows)}`);
+      await page.keyboard.press('Escape');
+      await waitRaf(page);
+      assert((await renderedText()).some((t) => t.label === 'CⓂ'), 'Built datum cell does not render on canvas');
+      await screenshot('GDT-builder-placed');
+      await page.keyboard.press('Control+Z');
+      await waitRaf(page);
+      assert(!(await byId(tol.id)), 'One Undo did not remove the complete stacked GD&T frame');
+      await page.keyboard.press('Control+Y');
+      await waitRaf(page);
+      assert((await byId(tol.id)).rawRows.length === 2, 'Redo lost a control row');
+      return 'Shorter 50 inside longer 80; two crossing gaps in one action with visible empty strokes; GD&T frame built entirely with menus and numeric fields, draft/Undo/Redo intact';
+    });
+  }
   await page.keyboard.press('Escape');
   return clicks;
 }

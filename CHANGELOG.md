@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+- Preview annotation tools: Auto Space orders shorter dimensions inside longer ones to avoid crossing extension lines. Dim Break can find crossings automatically in selected or all visible dimensions, with matching empty stroke gaps on canvas, SVG and PDF.
+- GD&T feature-control frames can be assembled from symbol, tolerance and datum menus with a live preview and multiple control rows before canvas placement.
+
 ## [1.0.0-beta.6] - 2026-12-08
 
 Unified Web (`/app/`) and Cross-Platform Desktop release (`.exe`, `.msi`, Portable ZIP, macOS `.dmg`, Linux `.deb`/`.AppImage`) built from the exact same commit — introducing **1-Click In-App Auto-Updates** across all runtimes alongside batch DXF production tools.

@@ -22,6 +22,7 @@ import {
   CadDocument,
   CadEntity,
   computeDimensionGeometry,
+  dimensionStrokeSegments,
   computeDimensionTextPos,
   computeDimensionTicks,
   computeMLineOutlineSegments,
@@ -2134,7 +2135,10 @@ function renderEntity(t: RenderTarget, entity: CadEntity, parentColor?: string, 
       const sc = entity.dimScale ?? ds.scale ?? 1;
       const th = ds.textHeight * sc;
       solid();
-      if (g.jogPath && g.jogPath.length >= 2) {
+      const hasBreaks = !!entity.breaks?.length;
+      if (hasBreaks) {
+        for (const segment of dimensionStrokeSegments(entity, g, doc)) stroke(segment);
+      } else if (g.jogPath && g.jogPath.length >= 2) {
         stroke(g.jogPath);
       } else if (g.arc) {
         stroke(sampleArc(g.arc, undefined, 24));
@@ -2150,8 +2154,8 @@ function renderEntity(t: RenderTarget, entity: CadEntity, parentColor?: string, 
           ops.push(`${pathOps(poly)} h f`);
         }
       }
-      if (g.ext1Start && g.ext1End) stroke([g.ext1Start, g.ext1End]);
-      if (g.ext2Start && g.ext2End) stroke([g.ext2Start, g.ext2End]);
+      if (!hasBreaks && g.ext1Start && g.ext1End) stroke([g.ext1Start, g.ext1End]);
+      if (!hasBreaks && g.ext2Start && g.ext2End) stroke([g.ext2Start, g.ext2End]);
       const basePos = computeDimensionTextPos(g, th);
       const wrapW = ds.multilineWrapWidth && ds.multilineWrapWidth > 0 ? ds.multilineWrapWidth * sc : undefined;
       const wrapped = wrapDimLabel(g.label, wrapW, th);

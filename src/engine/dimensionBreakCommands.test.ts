@@ -1,0 +1,81 @@
+import { describe, expect, it } from 'vitest';
+import { createBlankDocument, type CadDocument, type CadEntity, type DimensionEntity } from '@core/index';
+import { handleCommandInput, handleCommandPoint, startCommand } from './commandRunner';
+
+const base = { layer: '0', color: 'BYLAYER', linetype: 'BYLAYER' as const, lineweight: -1, ltscale: 1 };
+
+function crossingDrawing(): CadDocument {
+  const doc = createBlankDocument();
+  doc.entities = [
+    { ...base, id: 'd1', type: 'dimension', dimType: 'linear', linearDir: 'horizontal', p1: { x: 0, y: 0 }, p2: { x: 100, y: 0 }, textPos: { x: 50, y: -10 } },
+    { ...base, id: 'd2', type: 'dimension', dimType: 'linear', linearDir: 'horizontal', p1: { x: 0, y: 40 }, p2: { x: 100, y: 40 }, textPos: { x: 50, y: 60 } },
+    { ...base, id: 'crossing', type: 'line', p1: { x: 25, y: -20 }, p2: { x: 25, y: 70 } },
+  ];
+  return doc;
+}
+
+function dimension(doc: CadDocument, id: string): DimensionEntity {
+  return doc.entities.find((e) => e.id === id) as DimensionEntity;
+}
+
+describe('DIMBREAK automatic command', () => {
+  it('verb-first offers one automatic operation for all visible dimensions, preserving manual input', () => {
+    const doc = crossingDrawing();
+    const started = startCommand('DIMBREAK', doc, new Set());
+    expect(started.docPatch).toBeUndefined();
+    expect(started.nextState?.options?.find((o) => o.keyword === 'AUTO')?.label).toMatch(/all visible/);
+    const result = handleCommandInput(started.nextState!, 'AUTO', doc, null, 1);
+    expect(result.pushUndo).toBe(true);
+    expect(result.nextState).toBeNull();
+    const after = result.docPatch!(doc);
+    expect(dimension(after, 'd1').breaks).toEqual([{ x: 25, y: -10 }]);
+    expect(dimension(after, 'd2').breaks).toEqual([{ x: 25, y: 60 }]);
+    expect(result.selection).toEqual(new Set(['d1', 'd2']));
+    expect(doc.entities[2]).toBe(after.entities[2]);
+    const manual = handleCommandPoint(started.nextState!, { x: 70, y: -10 }, doc, 0.1);
+    expect(dimension(manual.docPatch!(doc), 'd1').breaks).toEqual([{ x: 70, y: -10 }]);
+  });
+
+  it('noun-first automatic mode uses all selected dimensions and leaves unselected dimensions unchanged', () => {
+    const doc = crossingDrawing();
+    const both = startCommand('DIMBREAK', doc, new Set(['d1', 'd2']));
+    expect(both.nextState?.entityIds).toEqual(['d1', 'd2']);
+    const result = handleCommandInput(both.nextState!, 'AUTO', doc, null, 1);
+    expect(dimension(result.docPatch!(doc), 'd2').breaks).toHaveLength(1);
+    const single = startCommand('DIMBREAK', doc, new Set(['d2']));
+    const selectedOnly = handleCommandInput(single.nextState!, 'AUTO', doc, null, 1).docPatch!(doc);
+    expect(dimension(selectedOnly, 'd1')).toBe(dimension(doc, 'd1'));
+    expect(dimension(selectedOnly, 'd2').breaks).toHaveLength(1);
+  });
+
+  it('repeating automatic mode preserves existing gaps and creates no empty undo step', () => {
+    const doc = crossingDrawing();
+    const started = startCommand('DIMBREAK', doc, new Set());
+    const once = handleCommandInput(started.nextState!, 'AUTO', doc, null, 1).docPatch!(doc);
+    const repeated = handleCommandInput(started.nextState!, 'AUTO', once, null, 1);
+    expect(repeated.docPatch).toBeUndefined();
+    expect(repeated.pushUndo).not.toBe(true);
+    expect(repeated.logs?.join(' ')).toMatch(/No new crossings/);
+    const cancel = handleCommandInput(started.nextState!, 'CANCEL', doc, null, 1);
+    expect(cancel.docPatch).toBeUndefined();
+    expect(cancel.pushUndo).not.toBe(true);
+    expect(cancel.nextState).toBeNull();
+  });
+
+  it('automatic and manual gaps cannot change locked or hidden dimensions', () => {
+    const doc = crossingDrawing();
+    doc.layers.push({ name: 'LOCKED', color: '#ffffff', linetype: 'CONTINUOUS', lineweight: 0.25, visible: true, frozen: false, locked: true, printable: true });
+    doc.entities = doc.entities.map((e): CadEntity => e.id === 'd1' ? { ...e, layer: 'LOCKED' } : e.id === 'd2' ? { ...e, visible: false } : e);
+    const started = startCommand('DIMBREAK', doc, new Set());
+    const auto = handleCommandInput(started.nextState!, 'AUTO', doc, null, 1);
+    expect(auto.docPatch).toBeUndefined();
+    expect(auto.pushUndo).not.toBe(true);
+    const manual = handleCommandPoint(started.nextState!, { x: 70, y: -10 }, doc, 0.1);
+    expect(manual.docPatch).toBeUndefined();
+    expect(manual.nextState).not.toBeNull();
+    const selected = startCommand('DIMBREAK', doc, new Set(['d1']));
+    expect(selected.nextState).toBeNull();
+    expect(selected.docPatch).toBeUndefined();
+    expect(selected.logs?.join(' ')).toMatch(/Show or unlock/);
+  });
+});
