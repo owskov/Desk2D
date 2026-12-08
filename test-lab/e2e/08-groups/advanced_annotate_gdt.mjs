@@ -864,14 +864,16 @@ async function runWorkflow(ctx, page) {
     assert(farRight.x >= viewport.x && farRight.x + farRight.width <= viewport.x + viewport.width, 'The final column cannot be scrolled into view');
     await screenshot('Inspector-CUTLIST-last-column');
 
+    await startBlankViaRibbon(page);
     await annotate();
     await clickRibbonTool(page, /^Table$/i);
     await page.getByRole('dialog').getByLabel('Title').fill('Parts list');
     await placeFromDialog(/Place on Canvas/i);
-    await clickWorld(400, 200);
+    const canvas = await page.getByTestId('cad-viewport').boundingBox();
+    await page.mouse.click(canvas.x + canvas.width / 2, canvas.y + canvas.height / 2);
     await waitForNoCommand(page);
     const table = (await ents('table')).find((entity) => entity.title === 'Parts list');
-    assert(table, 'TABLE did not create the parts list');
+    assert(table, `TABLE did not create the parts list: ${(await ents('table')).map((entity) => entity.title).join(', ')}`);
     await inspect(table);
     await grid.getByRole('textbox', { name: 'Row 2, column 3', exact: true }).fill('=1+2');
     await height.fill('4');
