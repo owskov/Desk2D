@@ -1025,4 +1025,175 @@ describe('AIIMPORT — Adobe Illustrator (.ai) Importer', () => {
     expect(overlapNzRes.vectorCount).toBe(2);
     expect(totalArea(overlapNzRes.doc.entities)).toBeCloseTo(2000, 0);
   });
+
+  it('passes Council R4 DCEL nested-hole, vertex-touching, collinear-overlap, 805-vertex star & mixed-B regression checks', async () => {
+    const pt = (mm: number) => (mm * MM_TO_PT).toFixed(4);
+    const polyPath = (pts: Array<[number, number]>) =>
+      [`${pt(pts[0][0])} ${pt(pts[0][1])} m`, ...pts.slice(1).map(([x, y]) => `${pt(x)} ${pt(y)} l`), 'h'].join(' ');
+    const pipPoly = (p: { x: number; y: number }, verts: Array<{ x: number; y: number }>) => {
+      let inside = false;
+      for (let i = 0, j = verts.length - 1; i < verts.length; j = i++) {
+        const xi = verts[i].x, yi = verts[i].y, xj = verts[j].x, yj = verts[j].y;
+        if ((yi > p.y) !== (yj > p.y) && p.x < ((xj - xi) * (p.y - yi)) / (yj - yi) + xi) inside = !inside;
+      }
+      return inside;
+    };
+    const pipEvenOdd = (p: { x: number; y: number }, ents: Array<{ type: string; vertices?: Array<{ x: number; y: number }> }>) => {
+      let inside = false;
+      for (const e of ents) {
+        if (e.type === 'polyline' && e.vertices && e.vertices.length >= 3 && pipPoly(p, e.vertices)) inside = !inside;
+      }
+      return inside;
+    };
+    const eoArea = (ents: Array<{ type: string; vertices?: Array<{ x: number; y: number }> }>): number => {
+      const polys = ents
+        .filter((e): e is { type: 'polyline'; vertices: Array<{ x: number; y: number }> } => e.type === 'polyline' && (e.vertices?.length ?? 0) >= 3)
+        .map((e) => {
+          let s = 0;
+          for (let i = 0; i < e.vertices.length; i++) {
+            const a = e.vertices[i], b = e.vertices[(i + 1) % e.vertices.length];
+            s += a.x * b.y - b.x * a.y;
+          }
+          return { verts: e.vertices, area: Math.abs(s) * 0.5 };
+        });
+      let total = 0;
+      for (let i = 0; i < polys.length; i++) {
+        let depth = 0;
+        const p = polys[i].verts[0];
+        for (let j = 0; j < polys.length; j++) {
+          if (i !== j && polys[j].area > polys[i].area * 1.001 && pipPoly(p, polys[j].verts)) depth++;
+        }
+        total += depth % 2 === 0 ? polys[i].area : -polys[i].area;
+      }
+      return total;
+    };
+    const mkPdf = (ops: string) =>
+      buildPdfAi([
+        '<< /Type /Catalog /Pages 2 0 R >>',
+        '<< /Type /Pages /Kids [3 0 R] /Count 1 /MediaBox [0 0 400 400] >>',
+        '<< /Type /Page /Parent 2 0 R /Contents 4 0 R >>',
+        { dict: '', stream: ascii(ops) },
+      ]);
+
+    // 1. Bowtie (3200 mm^2) + disconnected CW inner rect [40..60, 75..85] (200 mm^2) (Sol P1-1 & Neon P1-1b): area = 3000, (50,80) excluded!
+    const bow: Array<[number, number]> = [[10, 10], [90, 90], [10, 90], [90, 10]];
+    const innerHole: Array<[number, number]> = [[40, 75], [40, 85], [60, 85], [60, 75]];
+    for (const op of ['W', 'W*']) {
+      const res = await importAiToCadDocument(
+        mkPdf(`q ${polyPath(bow)} ${polyPath(innerHole)} ${op} n 1 0 0 rg ${pt(0)} ${pt(0)} ${pt(100)} ${pt(100)} re f Q`),
+        `NestedHole_${op}.ai`,
+      );
+      expect(pipEvenOdd({ x: 50, y: 80 }, res.doc.entities)).toBe(false);
+      expect(eoArea(res.doc.entities)).toBeCloseTo(3000, 0);
+    }
+
+    // 2. Outer CCW square + inner bowtie (Neon P1-1a): W -> 9100 mm^2, W* -> 8200 mm^2!
+    const outerSq: Array<[number, number]> = [[0, 0], [100, 0], [100, 100], [0, 100]];
+    const innerBow: Array<[number, number]> = [[20, 20], [80, 80], [20, 80], [80, 20]];
+    const obW = await importAiToCadDocument(
+      mkPdf(`q ${polyPath(outerSq)} ${polyPath(innerBow)} W n 1 0 0 rg ${pt(0)} ${pt(0)} ${pt(100)} ${pt(100)} re f Q`),
+      'OuterSqInnerBowW.ai',
+    );
+    const obWStar = await importAiToCadDocument(
+      mkPdf(`q ${polyPath(outerSq)} ${polyPath(innerBow)} W* n 1 0 0 rg ${pt(0)} ${pt(0)} ${pt(100)} ${pt(100)} re f Q`),
+      'OuterSqInnerBowWStar.ai',
+    );
+    expect(eoArea(obW.doc.entities)).toBeCloseTo(9100, 0);
+    expect(eoArea(obWStar.doc.entities)).toBeCloseTo(8200, 0);
+
+    // 3. Collinear self-overlap in 1 subpath under W (Sol P1-2): area = 2400, (40,30) included!
+    const collinearOverlap: Array<[number, number]> = [
+      [10, 10], [50, 10], [50, 50], [10, 50], [10, 10],
+      [30, 10], [70, 10], [70, 50], [30, 50], [30, 10],
+    ];
+    const colRes = await importAiToCadDocument(
+      mkPdf(`q ${polyPath(collinearOverlap)} W n 1 0 0 rg ${pt(0)} ${pt(0)} ${pt(100)} ${pt(100)} re f Q`),
+      'CollinearOverlapW.ai',
+    );
+    expect(pipEvenOdd({ x: 40, y: 30 }, colRes.doc.entities)).toBe(true);
+    expect(eoArea(colRes.doc.entities)).toBeCloseTo(2400, 0);
+
+    // 4. 805-vertex subdivided pentagram under W (Sol P1-3): center (50,50) included & area ~1796.1 mm^2!
+    const starOrder = [0, 2, 4, 1, 3];
+    const starVerts: Array<[number, number]> = starOrder.map((k) => {
+      const ang = Math.PI / 2 + (k * 2 * Math.PI) / 5;
+      return [50 + 40 * Math.cos(ang), 50 + 40 * Math.sin(ang)];
+    });
+    const denseStar: Array<[number, number]> = starVerts.flatMap((p, i) => {
+      const q = starVerts[(i + 1) % 5];
+      return Array.from({ length: 161 }, (_, k): [number, number] => [
+        p[0] + ((q[0] - p[0]) * k) / 161,
+        p[1] + ((q[1] - p[1]) * k) / 161,
+      ]);
+    });
+    const denseStarRes = await importAiToCadDocument(
+      mkPdf(`q ${polyPath(denseStar)} W n 1 0 0 rg ${pt(0)} ${pt(0)} ${pt(100)} ${pt(100)} re f Q`),
+      'DenseStar805.ai',
+    );
+    expect(pipEvenOdd({ x: 50, y: 50 }, denseStarRes.doc.entities)).toBe(true);
+    expect(eoArea(denseStarRes.doc.entities)).toBeCloseTo(1796.1, 0);
+
+    // 5. Vertex-touching bowtie & figure-8 with zero signed area (Neon P1-2): 2 lobes, area = 3200!
+    const centerBow: Array<[number, number]> = [[10, 10], [50, 50], [90, 90], [10, 90], [50, 50], [90, 10]];
+    const centerBowRes = await importAiToCadDocument(
+      mkPdf(`q ${polyPath(centerBow)} W n 1 0 0 rg ${pt(0)} ${pt(0)} ${pt(100)} ${pt(100)} re f Q`),
+      'CenterVertexBowtie.ai',
+    );
+    expect(centerBowRes.vectorCount).toBe(2);
+    expect(eoArea(centerBowRes.doc.entities)).toBeCloseTo(3200, 0);
+
+    const fig8: Array<[number, number]> = [[50, 50], [10, 50], [10, 10], [50, 10], [50, 50], [50, 90], [90, 90], [90, 50]];
+    const fig8Res = await importAiToCadDocument(
+      mkPdf(`q ${polyPath(fig8)} W n 1 0 0 rg ${pt(0)} ${pt(0)} ${pt(100)} ${pt(100)} re f Q`),
+      'Figure8.ai',
+    );
+    expect(fig8Res.vectorCount).toBe(2);
+    expect(eoArea(fig8Res.doc.entities)).toBeCloseTo(3200, 0);
+
+    // 6. Mixed fill+stroke B (Sol P2-2): rect + open line both survive!
+    const mixedBRes = await importAiToCadDocument(
+      mkPdf(`q ${pt(0)} ${pt(0)} ${pt(50)} ${pt(100)} re W n 0 0 1 rg 1 0 0 RG ${pt(10)} ${pt(10)} ${pt(80)} ${pt(20)} re ${pt(10)} ${pt(60)} m ${pt(90)} ${pt(60)} l B Q`),
+      'MixedB.ai',
+    );
+    expect(mixedBRes.vectorCount).toBe(2);
+    expect(mixedBRes.doc.entities.some((e) => e.type === 'line')).toBe(true);
+
+    // 7. 3-pt collinear open stroke under B (Neon P2-1): survives as clipped stroke!
+    const col3BRes = await importAiToCadDocument(
+      mkPdf(`q ${pt(0)} ${pt(0)} ${pt(50)} ${pt(100)} re W n 0 0 0 rg 1 0 0 RG 0.5 w ${pt(10)} ${pt(25)} m ${pt(30)} ${pt(25)} l ${pt(90)} ${pt(25)} l B Q`),
+      'Collinear3PtB.ai',
+    );
+    expect(col3BRes.vectorCount).toBe(1);
+
+    // 8. Overlapping CCW C-shapes forming O-ring where 2*Area(hole) === Area(overlap) (Neon P2-1): normalized 4+4 O-ring!
+    // Left C: outer [10..60, 10..70], cutout [30..60, 30..50] -> area = 50*60 - 30*20 = 2400
+    // Right C: outer [40..90, 10..70], cutout [40..70, 30..50] -> area = 2400
+    // Overlap: two 20x20 bars [40..60, 10..30] and [40..60, 50..70] -> overlap area = 800; hole [30..70, 30..50] -> 40*20 = 800
+    //Wait: choose overlap = 2*hole so sumAbsArea matches:
+    // Left C [10..60, 10..90] with inner notch [30..60, 40..60] (area = 4000 - 600 = 3400)
+    // Right C [40..90, 10..90] with inner notch [40..70, 40..60] (area = 3400); sum raw = 6800
+    // Outer union [10..90, 10..90] = 6400; inner hole [30..70, 40..60] = 800 -> sum normalized = 7200;
+    // Choose x overlap = 20 ([40..60]) on height 60 (10..30 + 50..70 = 40) -> overlap = 800; hole = [30..70, 30..50] = 800 ->
+    // Raw sum = 2400+2400 = 4800; Union outer [10..90, 10..70] = 4800, hole [30..70, 30..50] = 800 -> normalized sum = 5600;
+    // Exact collision: overlap = 2 * hole! Left C [10..70, 10..70] notch [40..70, 30..50] (3600-600=3000),
+    // Right C [30..90, 10..70] notch [30..60, 30..50] (3000); Raw sum = 6000;
+    // Outer [10..90, 10..70] = 4800, hole [40..60, 30..50] = 400; wait: overlap = [30..70, 10..30]+[30..70, 50..70] = 1600, hole = 400!
+    // Exact collision: overlap = 2*hole => Left [10..60, 10..70] notch [35..60, 30..50] (3000-500=2500),
+    // Right [40..90, 10..70] notch [40..65, 30..50] (2500); Raw sum = 5000;
+    // Outer [10..90, 10..70] = 4800, hole [35..65, 30..50] = 600; wait: make hole = 400, overlap = 800:
+    // Left [10..60, 10..70] notch [40..60, 30..50] (3000-400=2600), Right [40..90, 10..70] notch [40..60, 30..50] -> overlap=800, hole=400!
+    // Raw sum = 2600 + 2600 = 5200; Normalized sum = 4800 + 400 = 5200!! EXACT SUM COLLISION!
+    const leftC: Array<[number, number]> = [[10, 10], [60, 10], [60, 30], [40, 30], [40, 50], [60, 50], [60, 70], [10, 70]];
+    const rightC: Array<[number, number]> = [[40, 10], [90, 10], [90, 70], [40, 70], [40, 50], [60, 50], [60, 30], [40, 30]];
+    const oRingRes = await importAiToCadDocument(
+      mkPdf(`q ${pt(0)} ${pt(0)} ${pt(100)} ${pt(100)} re W n 1 0 0 rg ${polyPath(leftC)} ${polyPath(rightC)} f Q`),
+      'ORingSumCollision.ai',
+    );
+    expect(oRingRes.vectorCount).toBe(2);
+    const vertCounts = oRingRes.doc.entities
+      .filter((e): e is Extract<typeof e, { type: 'polyline' }> => e.type === 'polyline')
+      .map((e) => e.vertices.length)
+      .sort((a, b) => a - b);
+    expect(vertCounts).toEqual([4, 4]); // normalized O-ring rectangles, NOT raw 8-vertex C-shapes!
+  });
 });

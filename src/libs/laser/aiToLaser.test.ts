@@ -865,4 +865,120 @@ describe('AI-to-Laser Studio Engine (aiToLaser.ts)', () => {
     expect(tinyNeedleRes.stats.islandsBridged).toBe(1);
     expect(tinyNeedleRes.warnings.some((w) => /narrowed below requested/i.test(w))).toBe(true);
   });
+
+  it('passes Council R4 ultra-thin island neck, 0.01mm/finger C-wall, sequential bridge subtract & septum attribution checks', () => {
+    const pip = (pt: { x: number; y: number }, poly: Array<{ x: number; y: number }>) => {
+      let inside = false;
+      for (let i = 0, j = poly.length - 1; i < poly.length; j = i++) {
+        const xi = poly[i].x; const yi = poly[i].y;
+        const xj = poly[j].x; const yj = poly[j].y;
+        if ((yi > pt.y) !== (yj > pt.y) && pt.x < ((xj - xi) * (pt.y - yi)) / (yj - yi) + xi) inside = !inside;
+      }
+      return inside;
+    };
+
+    // 1. Ultra-thin 0.04 mm wide triangle island [(18,0),(17.96,0.6),(17.96,-0.6)] with 2 mm bridge (Sol P2-1): warns narrow neck!
+    const ultraThinDoc = createBlankDocument('UltraThinIsland', 'mm');
+    ultraThinDoc.entities = [
+      makeRectPolyline(-40, -40, 80, 80, '0'),
+      makeRectPolyline(-30, -30, 60, 60, '0'),
+      { ...makeRectPolyline(0, 0, 10, 10, '0'), vertices: [{ x: 18, y: 0 }, { x: 17.96, y: 0.6 }, { x: 17.96, y: -0.6 }] },
+    ];
+    const ultraThinRes = prepareAiForLaser(ultraThinDoc, {
+      ...getAiLaserPreset('exact-curves'),
+      floatingIslands: 'bridge',
+      bridgeCount: 1,
+      bridgeWidthMm: 2.0,
+    });
+    expect(ultraThinRes.stats.islandsBridged).toBe(1);
+    expect(ultraThinRes.warnings.some((w) => /narrowed below requested/i.test(w))).toBe(true);
+
+    // 2. 0.01 mm C-hole septum is NEVER crossed by 0.02 mm floor (Sol P2-3)
+    const thinCDoc = createBlankDocument('ThinC001', 'mm');
+    const c001Verts = [
+      { x: 10, y: 10 }, { x: 50, y: 10 }, { x: 50, y: 78 },
+      { x: 50.01, y: 78 }, { x: 50.01, y: 10 }, { x: 65, y: 10 },
+      { x: 65, y: 90 }, { x: 10, y: 90 },
+    ];
+    thinCDoc.entities = [
+      makeRectPolyline(0, 0, 100, 100, '0'),
+      { ...makeRectPolyline(0, 0, 100, 100, '0'), vertices: c001Verts },
+      makeRectPolyline(30, 35, 15, 20, '0'),
+    ];
+    const thinCRes = prepareAiForLaser(thinCDoc, {
+      ...getAiLaserPreset('exact-curves'),
+      floatingIslands: 'bridge',
+      bridgeCount: 1,
+      bridgeWidthMm: 2.0,
+    });
+    const thinCHoles = thinCRes.cutEntities
+      .filter((e): e is PolylineEntity => e.type === 'polyline')
+      .filter((pl) => Math.max(...pl.vertices.map((v) => v.x)) - Math.min(...pl.vertices.map((v) => v.x)) < 95);
+    // Point (50.015, 45) inside the back arm must remain cutout (NOT filled by bridge overshooting across 0.01 mm septum)!
+    expect(thinCHoles.some((pl) => pip({ x: 50.015, y: 45 }, pl.vertices))).toBe(true);
+
+    // 3. 0.35 mm septum finger at s=0.45 offset from bridge centerline is NOT punctured (Neon P2-2a)
+    const fingerCDoc = createBlankDocument('FingerC', 'mm');
+    // Back arm normally at x=52, with a narrow notch protruding left to x=50.35 at y=[45.2..45.7] (s=+0.2..+0.7 on 2 mm bridge!)
+    const fingerVerts = [
+      { x: 10, y: 10 }, { x: 50, y: 10 }, { x: 50, y: 78 },
+      { x: 52, y: 78 }, { x: 52, y: 45.7 }, { x: 50.35, y: 45.7 }, { x: 50.35, y: 45.2 }, { x: 52, y: 45.2 },
+      { x: 52, y: 10 }, { x: 65, y: 10 }, { x: 65, y: 90 }, { x: 10, y: 90 },
+    ];
+    fingerCDoc.entities = [
+      makeRectPolyline(0, 0, 100, 100, '0'),
+      { ...makeRectPolyline(0, 0, 100, 100, '0'), vertices: fingerVerts },
+      makeRectPolyline(30, 35, 15, 20, '0'),
+    ];
+    const fingerRes = prepareAiForLaser(fingerCDoc, {
+      ...getAiLaserPreset('exact-curves'),
+      floatingIslands: 'bridge',
+      bridgeCount: 1,
+      bridgeWidthMm: 2.0,
+    });
+    const fingerHoles = fingerRes.cutEntities
+      .filter((e): e is PolylineEntity => e.type === 'polyline')
+      .filter((pl) => Math.max(...pl.vertices.map((v) => v.x)) - Math.min(...pl.vertices.map((v) => v.x)) < 95);
+    // Point (50.45, 45.45) inside the finger cutout must stay cutout (bridge did NOT punch into finger)!
+    expect(fingerHoles.some((pl) => pip({ x: 50.45, y: 45.45 }, pl.vertices))).toBe(true);
+
+    // 4. Tiny diamond with bridgeCount=2 never cancels bridges under even-odd subtract (Sol P2-4): 0 floating islands left, ready=true!
+    const twoBridgeTinyDoc = createBlankDocument('TwoBridgeTinyDiamond', 'mm');
+    twoBridgeTinyDoc.entities = [
+      makeRectPolyline(-40, -40, 80, 80, '0'),
+      makeRectPolyline(-30, -30, 60, 60, '0'),
+      { ...makeRectPolyline(0, 0, 10, 10, '0'), vertices: [{ x: 18, y: 0 }, { x: 14, y: 0.4 }, { x: 10, y: 0 }, { x: 14, y: -0.4 }] },
+    ];
+    const twoBridgeTinyRes = prepareAiForLaser(twoBridgeTinyDoc, {
+      ...getAiLaserPreset('exact-curves'),
+      floatingIslands: 'bridge',
+      bridgeCount: 2,
+      bridgeWidthMm: 2.0,
+    });
+    expect(twoBridgeTinyRes.stats.islandsBridged).toBe(1);
+    expect(twoBridgeTinyRes.stats.floatingIslandsAfter).toBe(0);
+    expect(twoBridgeTinyRes.ready).toBe(true);
+
+    // 5. 0.40 mm C-hole with bridgeCount=2 does NOT falsely blame the pre-existing 0.40 mm septum on narrow bridges (Neon P2-2b)
+    const cHole2Doc = createBlankDocument('CHoleTwoBridges', 'mm');
+    const cHole04Verts = [
+      { x: 10, y: 10 }, { x: 50, y: 10 }, { x: 50, y: 78 },
+      { x: 50.4, y: 78 }, { x: 50.4, y: 10 }, { x: 65, y: 10 },
+      { x: 65, y: 90 }, { x: 10, y: 90 },
+    ];
+    cHole2Doc.entities = [
+      makeRectPolyline(0, 0, 100, 100, '0'),
+      { ...makeRectPolyline(0, 0, 100, 100, '0'), vertices: cHole04Verts },
+      makeRectPolyline(30, 35, 15, 20, '0'),
+    ];
+    const cHole2Res = prepareAiForLaser(cHole2Doc, {
+      ...getAiLaserPreset('exact-curves'),
+      floatingIslands: 'bridge',
+      bridgeCount: 2,
+      bridgeWidthMm: 2.0,
+    });
+    expect(cHole2Res.ready).toBe(true);
+    expect(cHole2Res.stats.floatingIslandsAfter).toBe(0);
+    expect(cHole2Res.warnings.some((w) => /narrowed below requested/i.test(w))).toBe(false);
+  });
 });

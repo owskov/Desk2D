@@ -1791,22 +1791,22 @@ function buildBridgeRect(
   islandPts: readonly Point2D[],
   holePts: readonly Point2D[],
   outerObstacleLoops: readonly Point2D[][] = [],
-): { rect: Point2D[]; extIsland: number; extHole: number } {
+): { rect: Point2D[]; extIsland: number; extHole: number; islandDepth: number } {
   const dx = b.x - a.x;
   const dy = b.y - a.y;
   const len = Math.hypot(dx, dy);
-  if (len < 1e-6) return { rect: [], extIsland: 0, extHole: 0 };
+  if (len < 1e-6) return { rect: [], extIsland: 0, extHole: 0, islandDepth: 0 };
   const ux = dx / len;
   const uy = dy / len;
   const nx = -uy * (widthMm * 0.5);
   const ny = ux * (widthMm * 0.5);
 
   // Measure local island thickness along `-u` so curved/acute islands seat to full bridgeWidthMm
-  // while thin strip islands (< 1 mm) are never punched all the way through.
+  // while ultra-thin strip islands (< 0.1 mm) are never punched all the way through.
   const islandDepth = rayFirstHitDist(a, { x: -ux, y: -uy }, [islandPts]);
   const baseIslandExt = Math.max(0.25, widthMm * 0.55);
   const safeFallbackExt = Number.isFinite(islandDepth)
-    ? Math.min(baseIslandExt, Math.max(0.02, islandDepth * 0.42))
+    ? Math.min(baseIslandExt, Math.max(1e-4, islandDepth * 0.42))
     : Math.min(baseIslandExt, Math.max(0.15, len * 0.25));
   const maxSafeIslandExt = Number.isFinite(islandDepth)
     ? Math.min(islandDepth * 0.45, Math.max(baseIslandExt, widthMm * 6))
@@ -1837,12 +1837,11 @@ function buildBridgeRect(
     }
   }
 
-  // Measure solid wall thickness behind hole point `b` along `+u` (including lateral bridge edges
-  // when they already lie in the solid wall) so bridges never punch into opposing arms of a
-  // non-convex C/U-shaped parent hole or break through a thin outer border.
+  // Measure solid wall thickness behind hole point `b` along `+u` across 5 lateral rays (-0.95, -0.5, 0, +0.5, +0.95)
+  // so bridges never punch into thin opposing walls or septum fingers of non-convex C/U-shaped holes.
   let wallDepth = outerObstacleLoops.length > 0 ? rayFirstHitDist(b, { x: ux, y: uy }, outerObstacleLoops) : Infinity;
   if (outerObstacleLoops.length > 0) {
-    for (const s of [-0.95, 0.95]) {
+    for (const s of [-0.95, -0.5, 0.5, 0.95]) {
       const sideB = { x: b.x + nx * s, y: b.y + ny * s };
       const probeOut = { x: sideB.x + ux * 1e-3, y: sideB.y + uy * 1e-3 };
       if (!pointInPolygon(probeOut, holePts)) {
@@ -1853,7 +1852,7 @@ function buildBridgeRect(
   }
   const desiredHoleExt = Math.max(0.25, widthMm * 0.35);
   const extHole = Number.isFinite(wallDepth)
-    ? Math.min(desiredHoleExt, Math.max(0.02, wallDepth * 0.42))
+    ? Math.min(desiredHoleExt, Math.max(1e-4, wallDepth * 0.42))
     : desiredHoleExt;
 
   const p0 = { x: a.x - ux * extIsland, y: a.y - uy * extIsland };
@@ -1867,6 +1866,7 @@ function buildBridgeRect(
     ],
     extIsland,
     extHole,
+    islandDepth: Number.isFinite(islandDepth) ? islandDepth : extIsland * 2,
   };
 }
 
@@ -2651,7 +2651,7 @@ export function prepareAiForLaser(
         for (const [holeIdx, islandIdxs] of byHole.entries()) {
           const hole = hierarchy[holeIdx];
           const bridgeRects: Point2D[][] = [];
-          const placedBridges: Array<{ a: Point2D; b: Point2D; extIsland: number; extHole: number }> = [];
+          const placedBridges: Array<{ a: Point2D; b: Point2D; extIsland: number; extHole: number; islandDepth: number }> = [];
           const pendingBridgePts: Point2D[] = [];
           const inputLoops: Point2D[][] = [hole.pts];
 
@@ -2687,6 +2687,7 @@ export function prepareAiForLaser(
                   b: sp.b,
                   extIsland: built.extIsland,
                   extHole: built.extHole,
+                  islandDepth: built.islandDepth,
                 });
                 pendingBridgePts.push({ x: (sp.a.x + sp.b.x) * 0.5, y: (sp.a.y + sp.b.y) * 0.5 });
               }
@@ -2694,7 +2695,13 @@ export function prepareAiForLaser(
           }
 
           if (bridgeRects.length > 0) {
-            const bridgedLoops = booleanLoops2D(inputLoops, bridgeRects, 'subtract');
+            // Subtract bridge rectangles sequentially so overlapping bridges always union (`A \ B \ C = A \ (B U C)`)
+            // and can NEVER cancel each other out under even-odd clip semantics!
+            let bridgedLoops: Point2D[][] = inputLoops;
+            for (const br of bridgeRects) {
+              bridgedLoops = booleanLoops2D(bridgedLoops, [br], 'subtract');
+              if (bridgedLoops.length === 0) break;
+            }
             if (bridgedLoops.length > 0) {
               // Verify actual physical neck width across ALL placed bridges (both 1-bridge C-cutouts
               // and 2+-bridge split cutouts) against requested bridgeWidthMm.
@@ -2709,7 +2716,9 @@ export function prepareAiForLaser(
                 const uy = dy / len;
                 const nPos = { x: -uy, y: ux };
                 const nNeg = { x: uy, y: -ux };
+                const rem = Math.max(0, pb.islandDepth - pb.extIsland);
                 const probeOffsets = [
+                  ...(rem > 1e-4 ? [-pb.extIsland - rem * 0.2, -pb.extIsland - rem * 0.5, -pb.extIsland - rem * 0.8] : []),
                   -pb.extIsland - 0.03,
                   -pb.extIsland - Math.min(0.15, Math.max(0.05, pb.extIsland * 0.25)),
                   len * 0.05,
@@ -2731,6 +2740,22 @@ export function prepareAiForLaser(
                 }
               }
               if (bridgedLoops.length >= 2) {
+                // Only inspect vertices inside a placed bridge's axial corridor `s in [-extIsland, len]`
+                // (never behind `b` where `s > len`), so pre-existing thin walls behind a C-hole anchor
+                // are reported by thin-web QA rather than misattributed as narrow stencil bridges.
+                const isInBridgeCorridor = (pt: Point2D): boolean =>
+                  placedBridges.some((pb) => {
+                    const dx = pb.b.x - pb.a.x;
+                    const dy = pb.b.y - pb.a.y;
+                    const len = Math.hypot(dx, dy);
+                    if (len < 1e-6) return false;
+                    const ux = dx / len;
+                    const uy = dy / len;
+                    const s = (pt.x - pb.a.x) * ux + (pt.y - pb.a.y) * uy;
+                    if (s < -pb.extIsland - 0.1 || s > len - 1e-3) return false;
+                    const perp = Math.abs(-(pt.x - pb.a.x) * uy + (pt.y - pb.a.y) * ux);
+                    return perp <= reqW * 1.25;
+                  });
                 for (let a = 0; a < bridgedLoops.length; a++) {
                   const bbA = bboxOfPts(bridgedLoops[a]);
                   if (!bbA) continue;
@@ -2739,13 +2764,15 @@ export function prepareAiForLaser(
                     if (!bbB || !bboxesOverlap(bbA, bbB, reqW)) continue;
                     const idxB = buildSegSpatialIndex(bridgedLoops[b], true, null, Math.max(reqW, 1));
                     for (const pt of bridgedLoops[a]) {
-                      const d = pointToIndexedBoundaryDist(pt, bridgedLoops[b], idxB, reqW).d;
-                      if (d < minNeck) minNeck = d;
+                      if (!isInBridgeCorridor(pt)) continue;
+                      const res = pointToIndexedBoundaryDist(pt, bridgedLoops[b], idxB, reqW);
+                      if (res.closest && isInBridgeCorridor(res.closest) && res.d < minNeck) minNeck = res.d;
                     }
                     const idxA = buildSegSpatialIndex(bridgedLoops[a], true, null, Math.max(reqW, 1));
                     for (const pt of bridgedLoops[b]) {
-                      const d = pointToIndexedBoundaryDist(pt, bridgedLoops[a], idxA, reqW).d;
-                      if (d < minNeck) minNeck = d;
+                      if (!isInBridgeCorridor(pt)) continue;
+                      const res = pointToIndexedBoundaryDist(pt, bridgedLoops[a], idxA, reqW);
+                      if (res.closest && isInBridgeCorridor(res.closest) && res.d < minNeck) minNeck = res.d;
                     }
                   }
                 }

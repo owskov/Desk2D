@@ -1774,14 +1774,90 @@ function windingNumberOfLoops(p: Point2D, loops: readonly Point2D[][]): number {
   return wn;
 }
 
-function loopHasSelfIntersection(pts: readonly Point2D[]): boolean {
+function pointToSegmentDistSq(p: Point2D, a: Point2D, b: Point2D): number {
+  const dx = b.x - a.x;
+  const dy = b.y - a.y;
+  const l2 = dx * dx + dy * dy;
+  if (l2 < 1e-16) {
+    const px = p.x - a.x;
+    const py = p.y - a.y;
+    return px * px + py * py;
+  }
+  const t = Math.max(0, Math.min(1, ((p.x - a.x) * dx + (p.y - a.y) * dy) / l2));
+  const px = p.x - (a.x + t * dx);
+  const py = p.y - (a.y + t * dy);
+  return px * px + py * py;
+}
+
+/** Remove redundant collinear interior vertices from a closed loop (exact zero geometric change). */
+function simplifyCollinearLoop(pts: readonly Point2D[]): Point2D[] {
+  const n = pts.length;
+  if (n < 4) return pts.slice();
+  const out: Point2D[] = [];
+  for (let i = 0; i < n; i++) {
+    const p = pts[i];
+    if (out.length > 0 && Math.hypot(p.x - out[out.length - 1].x, p.y - out[out.length - 1].y) < 1e-7) continue;
+    out.push(p);
+  }
+  if (out.length >= 2 && Math.hypot(out[0].x - out[out.length - 1].x, out[0].y - out[out.length - 1].y) < 1e-7) {
+    out.pop();
+  }
+  let changed = true;
+  let cur = out;
+  while (changed && cur.length >= 4) {
+    changed = false;
+    const next: Point2D[] = [];
+    const m = cur.length;
+    for (let i = 0; i < m; i++) {
+      const prev = cur[(i - 1 + m) % m];
+      const p = cur[i];
+      const nxt = cur[(i + 1) % m];
+      const dx1 = p.x - prev.x, dy1 = p.y - prev.y;
+      const dx2 = nxt.x - p.x, dy2 = nxt.y - p.y;
+      const l1 = Math.hypot(dx1, dy1);
+      const l2 = Math.hypot(dx2, dy2);
+      if (l1 < 1e-7 || l2 < 1e-7) {
+        changed = true;
+        continue;
+      }
+      const cross = Math.abs(dx1 * dy2 - dy1 * dx2);
+      const dot = dx1 * dx2 + dy1 * dy2;
+      // Only drop true forward collinear continuation (keep 180-deg foldbacks so self-overlap is detected!)
+      if (dot > 0 && cross <= l1 * l2 * 1e-6) {
+        changed = true;
+        continue;
+      }
+      next.push(p);
+    }
+    cur = next;
+  }
+  return cur;
+}
+
+function loopHasSelfIntersection(rawPts: readonly Point2D[]): boolean {
+  const pts = simplifyCollinearLoop(rawPts);
   const n = pts.length;
   if (n < 4) return false;
+  // Detect 180-degree collinear foldbacks on adjacent edges (retraced connectors / zero-width spikes)
+  for (let i = 0; i < n; i++) {
+    const prev = pts[(i - 1 + n) % n];
+    const p = pts[i];
+    const nxt = pts[(i + 1) % n];
+    const dx1 = p.x - prev.x, dy1 = p.y - prev.y;
+    const dx2 = nxt.x - p.x, dy2 = nxt.y - p.y;
+    const l1 = Math.hypot(dx1, dy1);
+    const l2 = Math.hypot(dx2, dy2);
+    if (l1 > 1e-7 && l2 > 1e-7 && dx1 * dx2 + dy1 * dy2 < 0 && Math.abs(dx1 * dy2 - dy1 * dx2) <= l1 * l2 * 1e-5) {
+      return true;
+    }
+  }
+  // Detect duplicate non-adjacent vertices (figure-8 / explicit center-vertex bowtie)
+  const vTolSq = 1e-8;
   for (let i = 0; i < n; i++) {
     const a1 = pts[i];
     const a2 = pts[(i + 1) % n];
-    const minAx = Math.min(a1.x, a2.x), maxAx = Math.max(a1.x, a2.x);
-    const minAy = Math.min(a1.y, a2.y), maxAy = Math.max(a1.y, a2.y);
+    const minAx = Math.min(a1.x, a2.x) - 1e-4, maxAx = Math.max(a1.x, a2.x) + 1e-4;
+    const minAy = Math.min(a1.y, a2.y) - 1e-4, maxAy = Math.max(a1.y, a2.y) + 1e-4;
     for (let j = i + 2; j < n; j++) {
       if (i === 0 && j === n - 1) continue;
       const b1 = pts[j];
@@ -1789,13 +1865,22 @@ function loopHasSelfIntersection(pts: readonly Point2D[]): boolean {
       if (Math.max(b1.x, b2.x) < minAx || Math.min(b1.x, b2.x) > maxAx || Math.max(b1.y, b2.y) < minAy || Math.min(b1.y, b2.y) > maxAy) {
         continue;
       }
+      // Vertex touching a non-adjacent edge or coinciding with a non-adjacent vertex
+      if (
+        pointToSegmentDistSq(a1, b1, b2) <= vTolSq ||
+        pointToSegmentDistSq(a2, b1, b2) <= vTolSq ||
+        pointToSegmentDistSq(b1, a1, a2) <= vTolSq ||
+        pointToSegmentDistSq(b2, a1, a2) <= vTolSq
+      ) {
+        return true;
+      }
       const dx1 = a2.x - a1.x, dy1 = a2.y - a1.y;
       const dx2 = b2.x - b1.x, dy2 = b2.y - b1.y;
       const denom = dx1 * dy2 - dy1 * dx2;
       if (Math.abs(denom) < 1e-11) continue;
       const t = ((b1.x - a1.x) * dy2 - (b1.y - a1.y) * dx2) / denom;
       const u = ((b1.x - a1.x) * dy1 - (b1.y - a1.y) * dx1) / denom;
-      if (t > 1e-6 && t < 1 - 1e-6 && u > 1e-6 && u < 1 - 1e-6) return true;
+      if (t >= -1e-6 && t <= 1 + 1e-6 && u >= -1e-6 && u <= 1 + 1e-6) return true;
     }
   }
   return false;
@@ -1813,88 +1898,189 @@ function loopHasNonDegenerateSpan(pts: readonly Point2D[]): boolean {
 }
 
 /**
- * Find an interior point strictly inside a simple polygon (guaranteed even for concave/sliver faces)
- * by probing inward from the midpoint of the longest edge.
+ * Find an interior point strictly inside a simple polygon (guaranteed even for concave/sliver faces
+ * and when avoiding smaller disconnected inner hole loops).
  */
-function interiorPointOfSimpleFace(face: readonly Point2D[]): Point2D | null {
+function interiorPointOfSimpleFace(
+  face: readonly Point2D[],
+  excludedLoops: readonly (readonly Point2D[])[] = [],
+): Point2D | null {
   const n = face.length;
   if (n < 3) return null;
   const area = polygonSignedArea(face);
   if (Math.abs(area) < 1e-7) return null;
   const sign = area > 0 ? 1 : -1;
-  // Try midpoints of several edges with shrinking inward offsets
-  let bestIdx = 0;
-  let bestLen = 0;
-  for (let i = 0; i < n; i++) {
-    const a = face[i];
-    const b = face[(i + 1) % n];
-    const l = Math.hypot(b.x - a.x, b.y - a.y);
-    if (l > bestLen) { bestLen = l; bestIdx = i; }
-  }
   const bb = ptsBBox(face);
   const scale = bb ? Math.max(1e-4, Math.min(bb.maxX - bb.minX, bb.maxY - bb.minY)) : 1;
-  for (let off = 0; off < Math.min(n, 8); off++) {
-    const i = (bestIdx + off) % n;
+  const edgeOrder = Array.from({ length: n }, (_, i) => {
+    const a = face[i];
+    const b = face[(i + 1) % n];
+    return { i, len: Math.hypot(b.x - a.x, b.y - a.y) };
+  }).sort((u, v) => v.len - u.len);
+
+  const isExcluded = (p: Point2D) => excludedLoops.some((ex) => ex.length >= 3 && pointInPolygon(p, ex));
+
+  for (let k = 0; k < edgeOrder.length; k++) {
+    const i = edgeOrder[k].i;
+    const l = edgeOrder[k].len;
+    if (l < 1e-7) continue;
     const a = face[i];
     const b = face[(i + 1) % n];
     const dx = b.x - a.x;
     const dy = b.y - a.y;
-    const l = Math.hypot(dx, dy);
-    if (l < 1e-7) continue;
     const nx = (-dy / l) * sign;
     const ny = (dx / l) * sign;
-    const mx = (a.x + b.x) * 0.5;
-    const my = (a.y + b.y) * 0.5;
-    for (const eps of [scale * 0.05, scale * 0.01, scale * 0.002, 1e-4]) {
-      const cand = { x: mx + nx * eps, y: my + ny * eps };
-      if (pointInPolygon(cand, face)) return cand;
+    for (const frac of [0.5, 0.25, 0.75]) {
+      const mx = a.x + dx * frac;
+      const my = a.y + dy * frac;
+      for (const eps of [scale * 0.05, scale * 0.01, scale * 0.002, 1e-4, 1e-5]) {
+        const cand = { x: mx + nx * eps, y: my + ny * eps };
+        if (pointInPolygon(cand, face) && !isExcluded(cand)) return cand;
+      }
     }
   }
   return null;
 }
 
 /**
- * Exact planar arrangement for self-intersecting polygons (bowties, pentagrams, complex glyphs):
- * splits edges at all intersections, extracts all elementary bounded faces via minimal-left-turn
- * DCEL traversal, classifies each face by exact topological winding number (`nonzero` vs `evenodd`),
- * and unions surviving faces into clean simple boundaries.
+ * Exact planar arrangement for self-intersecting / compound polygons (bowties, pentagrams,
+ * collinear-retraced subpaths, nested holes):
+ * 1. Simplifies redundant collinear straight-run subdivisions before arrangement.
+ * 2. Splits segments at all proper, vertex-touching, and collinear-overlap intersections using a 2D spatial grid.
+ * 3. Extracts all elementary bounded CCW faces via minimal-left-turn DCEL traversal.
+ * 4. Classifies each face by exact topological winding (`nonzero` vs `evenodd`) using a probe point
+ *    guaranteed outside smaller disconnected inner faces, then combines faces in descending-area order
+ *    (`union` for kept faces, `subtract` for discarded holes) so disconnected nested holes are preserved!
  */
 function normalizeSelfIntersectingLoops(rawLoops: readonly Point2D[][], rule: 'nonzero' | 'evenodd'): Point2D[][] {
-  const segs: Array<{ a: Point2D; b: Point2D; ts: number[] }> = [];
-  for (const loop of rawLoops) {
+  const simplifiedLoops = rawLoops.map((l) => simplifyCollinearLoop(l)).filter((l) => l.length >= 3);
+  const segs: Array<{ a: Point2D; b: Point2D; minX: number; maxX: number; minY: number; maxY: number; ts: number[] }> = [];
+  for (const loop of simplifiedLoops) {
     const n = loop.length;
-    if (n < 3) continue;
     for (let i = 0; i < n; i++) {
       const a = loop[i];
       const b = loop[(i + 1) % n];
-      if (Math.hypot(b.x - a.x, b.y - a.y) > 1e-7) segs.push({ a, b, ts: [0, 1] });
+      if (Math.hypot(b.x - a.x, b.y - a.y) > 1e-7) {
+        segs.push({
+          a,
+          b,
+          minX: Math.min(a.x, b.x),
+          maxX: Math.max(a.x, b.x),
+          minY: Math.min(a.y, b.y),
+          maxY: Math.max(a.y, b.y),
+          ts: [0, 1],
+        });
+      }
     }
   }
-  if (segs.length < 3 || segs.length > 800) {
+  if (segs.length < 3 || segs.length > 12000) {
     return booleanLoops2D([...rawLoops], [], 'union');
   }
-  // Collect all pairwise segment intersection parameters
-  for (let i = 0; i < segs.length; i++) {
+
+  // Pairwise segment intersection discovery (exact for proper crossings, endpoint touches, and collinear overlaps),
+  // accelerated by a 2D spatial grid when segment count > 128 so subdivided contours stay fast without falling back.
+  const intersectPair = (i: number, j: number) => {
     const s1 = segs[i];
+    const s2 = segs[j];
+    if (
+      s2.maxX < s1.minX - 1e-5 ||
+      s2.minX > s1.maxX + 1e-5 ||
+      s2.maxY < s1.minY - 1e-5 ||
+      s2.minY > s1.maxY + 1e-5
+    ) {
+      return;
+    }
     const dx1 = s1.b.x - s1.a.x, dy1 = s1.b.y - s1.a.y;
-    const min1x = Math.min(s1.a.x, s1.b.x) - 1e-6, max1x = Math.max(s1.a.x, s1.b.x) + 1e-6;
-    const min1y = Math.min(s1.a.y, s1.b.y) - 1e-6, max1y = Math.max(s1.a.y, s1.b.y) + 1e-6;
-    for (let j = i + 1; j < segs.length; j++) {
-      const s2 = segs[j];
-      if (Math.max(s2.a.x, s2.b.x) < min1x || Math.min(s2.a.x, s2.b.x) > max1x || Math.max(s2.a.y, s2.b.y) < min1y || Math.min(s2.a.y, s2.b.y) > max1y) {
+    const dx2 = s2.b.x - s2.a.x, dy2 = s2.b.y - s2.a.y;
+    const denom = dx1 * dy2 - dy1 * dx2;
+    const l1Sq = dx1 * dx1 + dy1 * dy1;
+    const l2Sq = dx2 * dx2 + dy2 * dy2;
+    if (Math.abs(denom) <= Math.sqrt(l1Sq * l2Sq) * 1e-8) {
+      // Parallel/collinear: split each segment at any strictly interior endpoint projection of the other
+      const perpSq = pointToSegmentDistSq(s2.a, s1.a, s1.b);
+      const perpSqB = pointToSegmentDistSq(s2.b, s1.a, s1.b);
+      const perpSq1 = pointToSegmentDistSq(s1.a, s2.a, s2.b);
+      const perpSq2 = pointToSegmentDistSq(s1.b, s2.a, s2.b);
+      if (Math.min(perpSq, perpSqB, perpSq1, perpSq2) <= 1e-8) {
+        for (const pt of [s2.a, s2.b]) {
+          if (pointToSegmentDistSq(pt, s1.a, s1.b) <= 1e-8) {
+            const t = ((pt.x - s1.a.x) * dx1 + (pt.y - s1.a.y) * dy1) / l1Sq;
+            if (t > 1e-6 && t < 1 - 1e-6) s1.ts.push(t);
+          }
+        }
+        for (const pt of [s1.a, s1.b]) {
+          if (pointToSegmentDistSq(pt, s2.a, s2.b) <= 1e-8) {
+            const u = ((pt.x - s2.a.x) * dx2 + (pt.y - s2.a.y) * dy2) / l2Sq;
+            if (u > 1e-6 && u < 1 - 1e-6) s2.ts.push(u);
+          }
+        }
+      }
+      return;
+    }
+    const t = ((s2.a.x - s1.a.x) * dy2 - (s2.a.y - s1.a.y) * dx2) / denom;
+    const u = ((s2.a.x - s1.a.x) * dy1 - (s2.a.y - s1.a.y) * dx1) / denom;
+    if (t >= -1e-6 && t <= 1 + 1e-6 && u >= -1e-6 && u <= 1 + 1e-6) {
+      if (t > 1e-6 && t < 1 - 1e-6) s1.ts.push(t);
+      if (u > 1e-6 && u < 1 - 1e-6) s2.ts.push(u);
+    }
+  };
+
+  if (segs.length <= 128) {
+    for (let i = 0; i < segs.length; i++) {
+      for (let j = i + 1; j < segs.length; j++) intersectPair(i, j);
+    }
+  } else {
+    let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
+    for (const s of segs) {
+      if (s.minX < minX) minX = s.minX;
+      if (s.minY < minY) minY = s.minY;
+      if (s.maxX > maxX) maxX = s.maxX;
+      if (s.maxY > maxY) maxY = s.maxY;
+    }
+    const cellSize = Math.max(1e-2, Math.max(maxX - minX, maxY - minY) / Math.min(64, Math.ceil(Math.sqrt(segs.length))));
+    const cells = new Map<string, number[]>();
+    const large: number[] = [];
+    for (let i = 0; i < segs.length; i++) {
+      const s = segs[i];
+      const gx0 = Math.floor((s.minX - 1e-5) / cellSize);
+      const gx1 = Math.floor((s.maxX + 1e-5) / cellSize);
+      const gy0 = Math.floor((s.minY - 1e-5) / cellSize);
+      const gy1 = Math.floor((s.maxY + 1e-5) / cellSize);
+      if ((gx1 - gx0 + 1) * (gy1 - gy0 + 1) > 64) {
+        large.push(i);
         continue;
       }
-      const dx2 = s2.b.x - s2.a.x, dy2 = s2.b.y - s2.a.y;
-      const denom = dx1 * dy2 - dy1 * dx2;
-      if (Math.abs(denom) < 1e-11) continue;
-      const t = ((s2.a.x - s1.a.x) * dy2 - (s2.a.y - s1.a.y) * dx2) / denom;
-      const u = ((s2.a.x - s1.a.x) * dy1 - (s2.a.y - s1.a.y) * dx1) / denom;
-      if (t >= -1e-6 && t <= 1 + 1e-6 && u >= -1e-6 && u <= 1 + 1e-6) {
-        if (t > 1e-6 && t < 1 - 1e-6) s1.ts.push(t);
-        if (u > 1e-6 && u < 1 - 1e-6) s2.ts.push(u);
+      for (let gx = gx0; gx <= gx1; gx++) {
+        for (let gy = gy0; gy <= gy1; gy++) {
+          const key = `${gx},${gy}`;
+          let arr = cells.get(key);
+          if (!arr) { arr = []; cells.set(key, arr); }
+          arr.push(i);
+        }
+      }
+    }
+    const tested = new Set<number>();
+    const stride = segs.length;
+    const testOnce = (a: number, b: number) => {
+      const lo = a < b ? a : b;
+      const hi = a < b ? b : a;
+      const pairKey = lo * stride + hi;
+      if (tested.has(pairKey)) return;
+      tested.add(pairKey);
+      intersectPair(lo, hi);
+    };
+    for (const bucket of cells.values()) {
+      for (let a = 0; a < bucket.length; a++) {
+        for (let b = a + 1; b < bucket.length; b++) testOnce(bucket[a], bucket[b]);
+      }
+    }
+    for (const li of large) {
+      for (let j = 0; j < segs.length; j++) {
+        if (li !== j) testOnce(li, j);
       }
     }
   }
+
   // Build deduplicated planar vertex graph & undirected elementary edges
   const verts: Point2D[] = [];
   const vertKeyMap = new Map<string, number>();
@@ -1944,7 +2130,7 @@ function normalizeSelfIntersectingLoops(rawLoops: readonly Point2D[][], rule: 'n
   }
   // Traverse all minimal bounded CCW faces (at vertex `to`, take edge immediately clockwise from `twin` -> minimal left turn!)
   const used = new Uint8Array(halfEdges.length);
-  const keptFaces: Point2D[][] = [];
+  const allFaces: Array<{ face: Point2D[]; area: number }> = [];
   for (let start = 0; start < halfEdges.length; start++) {
     if (used[start]) continue;
     const face: Point2D[] = [];
@@ -1967,18 +2153,27 @@ function normalizeSelfIntersectingLoops(rawLoops: readonly Point2D[][], rule: 'n
       cur = next;
     }
     if (!closedOk || face.length < 3) continue;
-    if (polygonSignedArea(face) <= 1e-7) continue; // skip outer unbounded CW face
-    const probe = interiorPointOfSimpleFace(face);
-    if (!probe) continue;
-    const wn = windingNumberOfLoops(probe, rawLoops);
-    const keep = rule === 'nonzero' ? wn !== 0 : (Math.abs(wn) & 1) === 1;
-    if (keep) keptFaces.push(face);
+    const area = polygonSignedArea(face);
+    if (area <= 1e-7) continue; // skip outer unbounded CW face
+    allFaces.push({ face, area });
   }
-  if (keptFaces.length === 0) return [];
-  let acc: Point2D[][] = [keptFaces[0]];
-  for (let i = 1; i < keptFaces.length; i++) {
-    const next = booleanLoops2D(acc, [keptFaces[i]], 'union');
-    if (next.length > 0) acc = next;
+  if (allFaces.length === 0) return [];
+  // Process largest faces first: probe outside any smaller nested face so disconnected inner holes
+  // are accurately classified and subtracted after their enclosing outer face!
+  allFaces.sort((a, b) => b.area - a.area);
+  let acc: Point2D[][] = [];
+  for (let i = 0; i < allFaces.length; i++) {
+    const item = allFaces[i];
+    const smallerFaces = allFaces.slice(i + 1).map((f) => f.face);
+    const probe = interiorPointOfSimpleFace(item.face, smallerFaces);
+    if (!probe) continue;
+    const wn = windingNumberOfLoops(probe, simplifiedLoops);
+    const keep = rule === 'nonzero' ? wn !== 0 : (Math.abs(wn) & 1) === 1;
+    if (keep) {
+      acc = acc.length === 0 ? [item.face] : booleanLoops2D(acc, [item.face], 'union');
+    } else if (acc.length > 0) {
+      acc = booleanLoops2D(acc, [item.face], 'subtract');
+    }
   }
   return acc;
 }
@@ -2218,89 +2413,119 @@ class ContentInterpreter {
 
     // Filled (or fill+stroke) compound path under an active clip: normalize with the operator's fillRule (`f` nonzero vs `f*` even-odd)
     // and clip as a unified region so holes, winding multiplicity, and enclosed clip holes are exact.
+    const filledHandled = new Set<number>();
     if (clipPolys && clipPolys.length > 0 && clipBB && effFill) {
       const rawLoops: Point2D[][] = [];
+      const filledPathIndices: number[] = [];
       let allInsideAndDisjoint = true;
       let anyBBoxHit = false;
-      for (const path of paths) {
+      for (let pi = 0; pi < paths.length; pi++) {
+        const path = paths[pi];
         const sampled = subPathToSampledPoints(path, this.curveToleranceMm);
         const sbb = ptsBBox(sampled);
-        if (!sbb || sampled.length < 3) continue;
+        if (!sbb || sampled.length < 3 || !loopHasNonDegenerateSpan(sampled)) continue;
         rawLoops.push(sampled);
+        filledPathIndices.push(pi);
         if (sbb.maxX < clipBB.minX - 1e-4 || sbb.minX > clipBB.maxX + 1e-4 || sbb.maxY < clipBB.minY - 1e-4 || sbb.minY > clipBB.maxY + 1e-4) {
           allInsideAndDisjoint = false;
           continue;
         }
         anyBBoxHit = true;
       }
-      // If a fill+stroke (`B`) path only had 2-point open line segments, fall through to stroke clipping instead of dropping!
       if (rawLoops.length > 0) {
-        if (!anyBBoxHit) return;
-        const subjectLoops = normalizeClipLoops(rawLoops, fillRule);
-        if (subjectLoops.length === 0) return;
-        const sumAbsArea = (ls: readonly Point2D[][]) => ls.reduce((s, l) => s + Math.abs(polygonSignedArea(l)), 0);
-        if (
-          subjectLoops.length !== rawLoops.length ||
-          (fillRule === 'nonzero' && rawLoops.length > 1 && Math.abs(sumAbsArea(subjectLoops) - sumAbsArea(rawLoops)) > 1e-3) ||
-          rawLoops.some((l) => loopHasSelfIntersection(l))
-        ) {
-          allInsideAndDisjoint = false;
-        }
-        if (allInsideAndDisjoint) {
-          for (const sampled of subjectLoops) {
-            for (let i = 0; i < sampled.length; i++) {
-              if (!pointInLoopsEvenOdd(sampled[i], clipPolys)) {
-                allInsideAndDisjoint = false;
-                break;
+        if (!anyBBoxHit) {
+          for (const pi of filledPathIndices) filledHandled.add(pi);
+          if (!effStroke || filledHandled.size === paths.length) return;
+        } else {
+          const subjectLoops = normalizeClipLoops(rawLoops, fillRule);
+          if (subjectLoops.length === 0) {
+            for (const pi of filledPathIndices) filledHandled.add(pi);
+            if (!effStroke || filledHandled.size === paths.length) return;
+          } else {
+            // Compare sorted per-loop signatures (area + bbox) instead of sum of areas so colliding
+            // area sums (e.g. overlapping C-shapes forming an O-ring) never bypass normalization!
+            const loopsMatchExact = (a: readonly Point2D[][], b: readonly Point2D[][]): boolean => {
+              if (a.length !== b.length) return false;
+              const sig = (ls: readonly Point2D[][]) =>
+                ls
+                  .map((l) => {
+                    const bb = ptsBBox(l);
+                    return [Math.abs(polygonSignedArea(l)), bb?.minX ?? 0, bb?.minY ?? 0, bb?.maxX ?? 0, bb?.maxY ?? 0];
+                  })
+                  .sort((u, v) => u[0] - v[0] || u[1] - v[1] || u[2] - v[2]);
+              const sa = sig(a);
+              const sb = sig(b);
+              for (let k = 0; k < sa.length; k++) {
+                for (let c = 0; c < 5; c++) {
+                  if (Math.abs(sa[k][c] - sb[k][c]) > 1e-3) return false;
+                }
               }
-            }
-            if (!allInsideAndDisjoint) break;
-            for (let i = 0; i < sampled.length; i++) {
-              if (segCrossesAnyClipEdge(sampled[i], sampled[(i + 1) % sampled.length], clipPolys)) {
-                allInsideAndDisjoint = false;
-                break;
-              }
-            }
-            if (!allInsideAndDisjoint) break;
-          }
-        }
-        // Also verify no clip boundary loop (e.g. inner hole of an even-odd mask) lies enclosed inside the filled subject!
-        if (allInsideAndDisjoint && subjectLoops.length > 0) {
-          for (const cp of clipPolys) {
-            if (cp.length > 0 && pointInLoopsEvenOdd(cp[0], subjectLoops)) {
+              return true;
+            };
+            if (!loopsMatchExact(subjectLoops, rawLoops) || rawLoops.some((l) => loopHasSelfIntersection(l))) {
               allInsideAndDisjoint = false;
-              break;
+            }
+            if (allInsideAndDisjoint) {
+              for (const sampled of subjectLoops) {
+                for (let i = 0; i < sampled.length; i++) {
+                  if (!pointInLoopsEvenOdd(sampled[i], clipPolys)) {
+                    allInsideAndDisjoint = false;
+                    break;
+                  }
+                }
+                if (!allInsideAndDisjoint) break;
+                for (let i = 0; i < sampled.length; i++) {
+                  if (segCrossesAnyClipEdge(sampled[i], sampled[(i + 1) % sampled.length], clipPolys)) {
+                    allInsideAndDisjoint = false;
+                    break;
+                  }
+                }
+                if (!allInsideAndDisjoint) break;
+              }
+            }
+            // Also verify no clip boundary loop (e.g. inner hole of an even-odd mask) lies enclosed inside the filled subject!
+            if (allInsideAndDisjoint && subjectLoops.length > 0) {
+              for (const cp of clipPolys) {
+                if (cp.length > 0 && pointInLoopsEvenOdd(cp[0], subjectLoops)) {
+                  allInsideAndDisjoint = false;
+                  break;
+                }
+              }
+            }
+            if (!allInsideAndDisjoint) {
+              const clippedLoops = booleanLoops2D(subjectLoops, clipPolys, 'intersect');
+              for (const loop of clippedLoops) {
+                if (loop.length < 3) continue;
+                this.pushEntity({
+                  ...makeBase(),
+                  type: 'polyline',
+                  vertices: loop.map((p) => ({ x: p.x, y: p.y })),
+                  closed: true,
+                });
+              }
+              for (const pi of filledPathIndices) filledHandled.add(pi);
+              if (!effStroke || filledHandled.size === paths.length) return;
             }
           }
-        }
-        if (!allInsideAndDisjoint) {
-          const clippedLoops = booleanLoops2D(subjectLoops, clipPolys, 'intersect');
-          for (const loop of clippedLoops) {
-            if (loop.length < 3) continue;
-            this.pushEntity({
-              ...makeBase(),
-              type: 'polyline',
-              vertices: loop.map((p) => ({ x: p.x, y: p.y })),
-              closed: true,
-            });
-          }
-          return;
         }
       } else if (!effStroke) {
         return;
       }
-      // Strictly inside clip with no enclosed clip holes (or open 2-pt `B` stroke): fall through!
+      // Strictly inside clip with no enclosed clip holes (or remaining open `B` stroke subpaths): fall through!
     }
 
-    for (const path of paths) {
+    for (let pi = 0; pi < paths.length; pi++) {
+      if (filledHandled.has(pi)) continue;
+      const path = paths[pi];
       if (clipPolys && clipPolys.length > 0 && clipBB && (!effFill || effStroke)) {
-        // Stroke-only (or open 2-pt `B`) path under active clip: clip centerline as open chain(s)
+        // Stroke-only (or open/collinear `B` subpath) under active clip: clip centerline as open chain(s)
         // (with wraparound when closed, including explicit `l`-closed paths whose duplicate end vertex was stripped!),
         // NEVER area-intersecting with the clip mask (which would invent fake strokes along the mask border).
-        if (effFill && subPathToSampledPoints(path, this.curveToleranceMm).length >= 3) {
+        const sampledCheck = subPathToSampledPoints(path, this.curveToleranceMm);
+        if (effFill && sampledCheck.length >= 3 && loopHasNonDegenerateSpan(sampledCheck)) {
           // Already verified strictly inside clip by the filled block above -> preserve native curve untouched!
         } else {
-          const sampled = subPathToSampledPoints(path, this.curveToleranceMm);
+          const sampled = sampledCheck;
           const sbb = ptsBBox(sampled);
           if (!sbb) continue;
           if (sbb.maxX < clipBB.minX - 1e-4 || sbb.minX > clipBB.maxX + 1e-4 || sbb.maxY < clipBB.minY - 1e-4 || sbb.minY > clipBB.maxY + 1e-4) {
