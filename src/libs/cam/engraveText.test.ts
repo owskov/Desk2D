@@ -525,10 +525,14 @@ describe('engrave apply + DXF output', () => {
       { ...base, layer: 'ENGRAVE', id: 'old', type: 'text', position: { x: 500, y: 500 }, text: 'OTHER PART NOTE', height: 3, rotation: 0, align: 'left' },
     ];
     const profile = P({ replaceExisting: true });
-    const plan = planEngraving(doc, { fileName: 'PART-A.dxf', index: 1, manual: { center: { x: 100, y: 50 }, rotationDeg: 0 } }, profile);
+    const input = { fileName: 'PART-A.dxf', index: 1, manual: { center: { x: 100, y: 50 }, rotationDeg: 0 } };
+    const plan = planEngraving(doc, input, profile);
     expect(plan).toMatchObject({ status: 'manual', fits: true, outer: null, removeIds: [] });
-    const saved = parseDxf(writeDxf(applyEngravePlan(doc, plan, profile).doc));
-    expect(saved.entities.filter((e) => e.type === 'text').map((e) => e.text)).toEqual(['OTHER PART NOTE', 'PART-A']);
+    const first = applyEngravePlan(doc, plan, profile);
+    const edited = planEngraving(first.doc, { ...input, textOverride: 'PART-B', ownIds: first.addedIds }, profile);
+    expect(edited).toMatchObject({ status: 'manual', fits: true, outer: null, removeIds: first.addedIds });
+    const saved = parseDxf(writeDxf(applyEngravePlan(first.doc, edited, profile).doc));
+    expect(saved.entities.filter((e) => e.type === 'text').map((e) => e.text)).toEqual(['OTHER PART NOTE', 'PART-B']);
   });
 
   it('blocks when the cut contour itself is on the engraving layer', () => {

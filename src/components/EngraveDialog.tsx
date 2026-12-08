@@ -894,6 +894,8 @@ export function EngraveDialog(props: EngraveDialogProps): React.ReactElement {
       const existing = doc ? doc.entities.filter((e) => e.layer.toUpperCase() === profile.layer.toUpperCase()).length : 0;
       const blockPlacement = placementBlocked(p);
       const unknownUnits = p.status === 'unsupported-units';
+      const replacementNote = p.outer ? 'Apply replaces the engraving inside this part.' : p.removeIds.length > 0
+        ? 'Apply replaces the engraving added by this row.' : 'Existing engraving is kept because there is no closed part boundary.';
       return (
         <div className="eng-details" data-testid="eng-details" key={item.id}>
           {unknownUnits ? (
@@ -1013,9 +1015,7 @@ export function EngraveDialog(props: EngraveDialogProps): React.ReactElement {
           {isDrawing && existing > 0 && (profile.replaceExisting || liveOwnIds().length === 0) && (
             <div className="bfs-dim" data-testid="eng-already">
               ✓ The drawing already has {existing} object(s) on layer {profile.layer} (shown in Before).{' '}
-              {profile.replaceExisting
-                ? (p.outer ? 'Apply replaces the engraving inside this part.' : 'Existing engraving is kept because there is no closed part boundary.')
-                : 'Apply adds another engraving (Replace old engraving is off).'}
+              {profile.replaceExisting ? replacementNote : 'Apply adds another engraving (Replace old engraving is off).'}
             </div>
           )}
           {lossy && (

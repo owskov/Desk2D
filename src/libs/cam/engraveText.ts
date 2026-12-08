@@ -957,9 +957,9 @@ function buildRegion(
       (parent !== undefined && frameLayers.has(parent.layer.toUpperCase()));
   };
   const excludedFrames = contourDoc.entities.some(isFrame);
-  // Hidden / frozen layers are neither cut nor obstacles; neither is this row's own just-added engraving.
+  // The drawing row tracks its own engraving so it can recheck or replace the placement safely.
   const own = opts.ownIds;
-  const visible = doc.entities.filter((e) => isEntityVisible(e, doc) && !(own && own.has(e.id)));
+  const visible = doc.entities.filter((e) => isEntityVisible(e, doc) && !(!profile.replaceExisting && own?.has(e.id)));
   const visibleIds = new Set(visible.map((e) => e.id));
   const visibleContours = contourDoc.entities.filter((e) => visibleIds.has(insertIds.get(e.id) ?? e.id));
   const engr = visible.filter((e) => e.type !== 'insert' && isEngraveEntity(e, profile.layer));
@@ -1211,10 +1211,11 @@ function buildRegion(
   const letterMax = 2.5 * mmToDocUnits(doc, profile.textHeightMm);
   const looksLikeText = (v: readonly Point2D[]) =>
     isFontGlyphStroke(v) && (v.length > 2 || Math.hypot(v[1].x - v[0].x, v[1].y - v[0].y) <= letterMax);
-  if (outer && profile.replaceExisting && !layerConflict) {
+  if ((outer || own?.size) && profile.replaceExisting && !layerConflict) {
     for (const e of engr) {
-      const a = entityAnchor(e, doc);
-      const inside = a && pointInRing(a.x, a.y, outer);
+      // Without a part boundary, only text or tagged strokes added by this row have known ownership.
+      const a = outer ? entityAnchor(e, doc) : null;
+      const inside = outer ? a && pointInRing(a.x, a.y, outer) : own?.has(e.id);
       if (!replaceable.has(e.id)) {
         // Never delete what is not proven engraving — but tell the user when it looks like old engraving.
         if (inside && e.type === 'polyline' && !e.closed && e.vertices.length >= 2 &&
@@ -1527,8 +1528,7 @@ export function planEngraving(
   const region = buildRegion(doc, profile, input.entityIds, input.manual?.center, {
     marksOk: input.marksOk,
     frameOk: input.frameOk,
-    // Only with Replace off: with Replace on, the row's own earlier engraving is replaced like any old one.
-    ownIds: !profile.replaceExisting && input.ownIds?.length ? new Set(input.ownIds) : undefined,
+    ownIds: input.ownIds?.length ? new Set(input.ownIds) : undefined,
   });
   if (region.excludedFrames) {
     warnings.push('Reference frame layers and individually confirmed contours stay in the DXF and are excluded from part detection.');
