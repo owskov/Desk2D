@@ -2,6 +2,7 @@ import {
   bboxCenter,
   bboxFromPoints,
   bboxSize,
+  distPointToSegment,
   isBBoxValid,
   Point2D,
   pointInPolygon,
@@ -191,6 +192,7 @@ export interface DetectedTextItem {
   rawText: string;
   cleanText: string;
   bbox: BBox;
+  lineHeight?: number;
   anchor: Point2D;
   /** Exact CAD insertion point (for text/mtext) or leader arrow tip, unaffected by long text string overflow. */
   origin?: Point2D;
@@ -308,9 +310,10 @@ const UNIT_TO_MM: Record<CadUnit, number> = {
 
 const DEFAULT_EXCLUDED_LAYERS = ['DEFPOINTS', 'VIEWPORTS', 'TITLEBLOCK', 'GRID'];
 const FRAME_LAYER_RE = /^(BORDER|FRAME|TITLEBLOCK|SHEET|DRAWINGFRAME|FORMAT|RAMME|TEGNINGSHOVED|A[0-4])$/i;
-const TITLE_FIELD_RE = /^(?:kunde|customer|client|tegn\.?\s*nr\.?|drawing\s*(?:no\.?|number)|skala|scale|målestok|maßstab|dato|date|rev\.?|revision|revisionstand|sheet\s*no\.?)\s*(?=[:#]|\d|\s)/i;
-const TITLE_DRAWING_FIELD_RE = /^(?:tegning|drawing|dwg\.?)\s*(?=[:#])/i;
+const TITLE_FIELD_RE = /^(?:kunde|customer|client|tegn\.?\s*nr\.?|drawing\s*(?:no\.?|number)|skala|scale|målestok|maßstab|dato|date|rev\.?|revision|revisionstand|sheet\s*no\.?)\s*(?=[:#]|\d|\s|$)/i;
+const TITLE_DRAWING_FIELD_RE = /^(?:tegning|drawing|dwg\.?|(?:part|item)\s+(?:no\.?|number)|pos\.?\s*nr\.?)\s*(?=[:#]|\d|$)/i;
 const TITLE_LAYER_RE = /^(TITLEBLOCK|TEGNINGSHOVED)$/i;
+const PLATE_POSITION_RE = /^(?:pos|item|part|emne|del)\b/i;
 const PART_LIST_COLUMNS = [
   /\b(?:pos|part\s*no|item)\b/i,
   /\b(?:betegnelse|beskrivelse|description|designation|benennung)\b/i,
@@ -770,7 +773,8 @@ function bboxContainsBBox(outer: BBox, inner: BBox, tol = 1e-4): boolean {
   );
 }
 
-type SheetSegment = { layer: string; fixed: number; start: number; end: number };
+type SheetSegment = { layer: string; fixed: number; start: number; end: number; entityIds: string[] };
+type OpenTitleCorner = { layer: string; bbox: BBox; entityIds: string[] };
 const SHEET_EDGE_TOLERANCE = 1e-3;
 
 function joinSheetSegments(segments: SheetSegment[]): SheetSegment[] {
@@ -783,13 +787,14 @@ function joinSheetSegments(segments: SheetSegment[]): SheetSegment[] {
     while (last < segments.length && segments[last].layer === layer &&
       segments[last].fixed - fixed <= SHEET_EDGE_TOLERANCE) last++;
     const collinear = segments.slice(first, last).sort((a, b) => a.start - b.start);
-    let current = { ...collinear[0], fixed };
+    let current = { ...collinear[0], fixed, entityIds: [...collinear[0].entityIds] };
     for (const segment of collinear.slice(1)) {
       if (segment.start <= current.end + SHEET_EDGE_TOLERANCE) {
         current.end = Math.max(current.end, segment.end);
+        current.entityIds.push(...segment.entityIds);
       } else {
         joined.push(current);
-        current = { ...segment, fixed };
+        current = { ...segment, fixed, entityIds: [...segment.entityIds] };
       }
     }
     joined.push(current);
@@ -802,23 +807,33 @@ function findOpenCornerBoxes(
   sheet: BBox,
   horizontal: readonly SheetSegment[],
   vertical: readonly SheetSegment[],
-): Array<{ layer: string; bbox: BBox }> {
+): OpenTitleCorner[] {
   const tolerance = SHEET_EDGE_TOLERANCE;
   const near = (a: number, b: number) => Math.abs(a - b) <= tolerance;
-  const boxes: Array<{ layer: string; bbox: BBox }> = [];
-  for (const { layer, fixed: y, start: minX, end: maxX } of horizontal) {
+  const boxes: OpenTitleCorner[] = [];
+  for (const { layer, fixed: y, start: minX, end: maxX, entityIds: horizontalIds } of horizontal) {
     if (!bboxContainsBBox(sheet, { minX, maxX, minY: y, maxY: y }, tolerance)) continue;
     const touchesLeft = near(minX, sheet.minX);
     const touchesRight = near(maxX, sheet.maxX);
     if (touchesLeft === touchesRight) continue;
-    const joinX = touchesLeft ? maxX : minX;
-    for (const { layer: verticalLayer, fixed: x, start: minY, end: maxY } of vertical) {
-      if (layer !== verticalLayer || !near(x, joinX)) continue;
-      const closesAtBottom = near(minY, sheet.minY) && near(maxY, y);
-      const closesAtTop = near(maxY, sheet.maxY) && near(minY, y);
-      if (closesAtBottom || closesAtTop) {
-        boxes.push({ layer, bbox: { minX, maxX, minY, maxY } });
-      }
+    const sideX = touchesLeft ? minX : maxX;
+    const freeX = touchesLeft ? maxX : minX;
+    for (const { layer: verticalLayer, fixed: x, start: minY, end: maxY, entityIds: verticalIds } of vertical) {
+      if (layer !== verticalLayer || near(x, sideX) || x < minX - tolerance || x > maxX + tolerance) continue;
+      const touchesBottom = near(minY, sheet.minY);
+      const touchesTop = near(maxY, sheet.maxY);
+      if (touchesBottom === touchesTop) continue;
+      const sideY = touchesBottom ? minY : maxY;
+      const freeY = touchesBottom ? maxY : minY;
+      if (near(y, sideY) || y < minY - tolerance || y > maxY + tolerance) continue;
+      // One leg can run past the junction. At least one must end there to
+      // distinguish the corner from two grid lines crossing each other.
+      if (!near(x, freeX) && !near(y, freeY)) continue;
+      boxes.push({
+        layer,
+        bbox: { minX: Math.min(sideX, x), maxX: Math.max(sideX, x), minY: Math.min(sideY, y), maxY: Math.max(sideY, y) },
+        entityIds: [...horizontalIds, ...verticalIds],
+      });
     }
   }
   return boxes;
@@ -1621,6 +1636,7 @@ function makeTextItemFromEntity(
       rawText,
       cleanText,
       bbox: safeBb,
+      lineHeight: ent.height,
       anchor: bboxCenter(safeBb),
       origin: ent.position,
       entity: sourceInsertId ? ent : undefined,
@@ -1645,6 +1661,7 @@ function makeTextItemFromEntity(
       rawText,
       cleanText,
       bbox: safeBb,
+      lineHeight: ent.textHeight,
       anchor: tip,
       origin: tip,
       entity: sourceInsertId ? ent : undefined,
@@ -2211,16 +2228,33 @@ export function analyzeSplitParts(
       }
 
       const { width, height } = bboxSize(node.bbox);
-      const looksLikeLabelledPlate = isFrameLayer && node.children.length > 0 &&
-        node.children.every((idx) => isConcentricHoleFeature(idx, Math.max(width, height))) &&
-        titleEvidence.some((t) => {
-          if (!PART_NAME_PATTERNS.some((re) => re.test(t.cleanText))) return false;
+      const hasRoundHole = node.children.some((idx) =>
+        loops[idx].loop.sourceKind === 'circle' || loops[idx].loop.exactCircle);
+      if (isFrameLayer && hasRoundHole && node.children.every((idx) => isConcentricHoleFeature(idx, Math.max(width, height)))) {
+        const outer = node.loop.outerPolygon;
+        const labels = positionEvidence.filter((t) => {
           const anchor = t.origin ?? t.anchor;
-          const margin = 4 * (t.bbox.maxY - t.bbox.minY);
-          return pointToBBoxDistance(anchor, node.bbox) <= margin &&
-            node.children.every((idx) => pointToBBoxDistance(anchor, loops[idx].bbox) > margin);
+          const margin = 4 * (t.lineHeight ?? 0);
+          if (pointToBBoxDistance(anchor, node.bbox) > margin) return false;
+          return pointInPolygon(anchor, outer) || outer.some((point, index) =>
+            distPointToSegment(anchor, point, outer[(index + 1) % outer.length]) <= margin);
         });
-      if (isFrameLayer && node.children.length >= 1 && !looksLikeLabelledPlate) {
+        if (labels.length === 1) {
+          const label = labels[0];
+          const anchor = label.origin ?? label.anchor;
+          const inside = pointInPolygon(anchor, outer);
+          const hasEnclosingSheet = node.parentIdx >= 0 || contextualSheetBounds.some((sheet) =>
+            bboxContainsBBox(sheet, node.bbox) && bboxSize(sheet).width * bboxSize(sheet).height > width * height * 1.001);
+          // An exterior label or an explicit leader points to the outer contour.
+          // Inside a known sheet a single position on the solid face belongs to
+          // the plate even if a bolt hole is close to its insertion point.
+          if ((!inside || label.kind === 'leader' || hasEnclosingSheet) && node.children.every((idx) =>
+            !pointInPolygon(anchor, loops[idx].loop.outerPolygon))) {
+            return { isFrame: false, reasonCode: 'border-layer', reason: '' };
+          }
+        }
+      }
+      if (isFrameLayer && node.children.length >= 1) {
         return {
           isFrame: true,
           reasonCode: 'border-layer',
@@ -2318,6 +2352,13 @@ export function analyzeSplitParts(
     };
 
     const ignoredTitleBlocks: BBox[] = [];
+    const ignoredTitleDividers = new Set<string>();
+    const ignoreOpenTitleCorners = (corners: readonly OpenTitleCorner[]) => {
+      for (const { bbox, entityIds } of corners) {
+        ignoredTitleBlocks.push(bbox);
+        for (const id of entityIds) ignoredTitleDividers.add(id);
+      }
+    };
     const hiddenFrameEntityIds: string[] = [];
     const titleEvidence = [...texts];
     const horizontalTitleLines: SheetSegment[] = [];
@@ -2334,10 +2375,10 @@ export function analyzeSplitParts(
         if (!isBBoxValid(bbox)) continue;
         const layer = entity.layer.toUpperCase();
         if (width > SHEET_EDGE_TOLERANCE && height <= SHEET_EDGE_TOLERANCE) {
-          horizontalTitleLines.push({ layer, fixed: bbox.minY, start: bbox.minX, end: bbox.maxX });
+          horizontalTitleLines.push({ layer, fixed: bbox.minY, start: bbox.minX, end: bbox.maxX, entityIds: [entity.id] });
         }
         if (height > SHEET_EDGE_TOLERANCE && width <= SHEET_EDGE_TOLERANCE) {
-          verticalTitleLines.push({ layer, fixed: bbox.minX, start: bbox.minY, end: bbox.maxY });
+          verticalTitleLines.push({ layer, fixed: bbox.minX, start: bbox.minY, end: bbox.maxY, entityIds: [entity.id] });
         }
       }
       const excluded = excludedSet.has(entity.layer.toUpperCase());
@@ -2371,6 +2412,11 @@ export function analyzeSplitParts(
     const contextualSheetBounds = [...hiddenContours, ...outOfScopeContours.map((loop) => ({
       bbox: bboxFromPoints(loop.outerPolygon), area: Math.abs(polygonArea(loop.outerPolygon)),
     }))].filter(isRectangular).map(({ bbox }) => bbox);
+    const positionEvidence = texts.filter((text) => text.cleanText.split('\n').some((rawLine) => {
+      const line = rawLine.trim();
+      return PLATE_POSITION_RE.test(line) && !TITLE_DRAWING_FIELD_RE.test(line) &&
+        PART_NAME_PATTERNS.some((pattern) => pattern.test(line));
+    }));
     const horizontalDividers = joinSheetSegments(horizontalTitleLines);
     const verticalDividers = joinSheetSegments(verticalTitleLines);
     const isSmallSheetRectangle = (bbox: BBox, area: number, sheetBounds: BBox) => {
@@ -2385,15 +2431,13 @@ export function analyzeSplitParts(
       let hasPartLabel = false;
       for (const t of titleEvidence) {
         const anchor = t.origin ?? t.anchor;
-        const inside = pointInBBox(anchor, bbox);
-        const nearby = pointToBBoxDistance(anchor, bbox) <= 4 * (t.bbox.maxY - t.bbox.minY);
-        if (!nearby) continue;
+        if (!pointInBBox(anchor, bbox)) continue;
         for (const rawLine of t.cleanText.split('\n')) {
           const line = rawLine.trim();
           const field = (TITLE_FIELD_RE.exec(line) ?? TITLE_DRAWING_FIELD_RE.exec(line))?.[0].trim().toLowerCase();
-          if (inside && field) titleFields.add(field);
+          if (field) titleFields.add(field);
           if (!field && PART_NAME_PATTERNS.some((re) => re.test(line))) hasPartLabel = true;
-          if (inside && !/\d/.test(line)) {
+          if (!/\d/.test(line)) {
             for (const column of PART_LIST_COLUMNS) if (column.test(line)) columns.add(column);
           }
         }
@@ -2418,8 +2462,8 @@ export function analyzeSplitParts(
       if (openCorner) return size.width >= 1.35 * size.height;
       // A frame layer can also carry real parts. A closed corner rectangle needs
       // a title field or a title-specific layer, and no competing part label.
-      return !hasPartLabel && nearHorizontalEdge && nearVerticalEdge && size.width >= 1.35 * size.height &&
-        (titleFieldCount > 0 || TITLE_LAYER_RE.test(layer));
+      return nearHorizontalEdge && nearVerticalEdge && size.width >= 1.35 * size.height &&
+        (TITLE_LAYER_RE.test(layer) || (!hasPartLabel && titleFieldCount > 0));
     };
     const partsListBounds = new Set<BBox>();
     const findSheetTitleRegions = <T extends { bbox: BBox; area: number; loop: { layer: string } }>(
@@ -2429,10 +2473,10 @@ export function analyzeSplitParts(
         .filter(({ bbox, layer }) => {
           const { width, height } = bboxSize(bbox);
           return isSmallSheetRectangle(bbox, width * height, sheet) && isTitleBlock(bbox, layer, sheet, true);
-        }).map(({ bbox }) => bbox);
+        });
       const candidates = contours.filter(({ bbox, area }) => isSmallSheetRectangle(bbox, area, sheet));
       const closed = candidates.filter(({ bbox, loop }) => isTitleBlock(bbox, loop.layer, sheet, false));
-      const titleBounds = [...open, ...closed.map(({ bbox }) => bbox)];
+      const titleBounds = [...open.map(({ bbox }) => bbox), ...closed.map(({ bbox }) => bbox)];
       const { width, height } = bboxSize(sheet);
       for (const candidate of candidates) {
         const { bbox } = candidate;
@@ -2454,7 +2498,7 @@ export function analyzeSplitParts(
     const rootLoops = loops.filter(({ parentIdx }) => parentIdx === -1);
     for (const sheet of contextualSheetBounds) {
       const regions = findSheetTitleRegions(sheet, [...rootLoops, ...hiddenContours]);
-      if (profile.ignoreEnclosingFrames) ignoredTitleBlocks.push(...regions.open);
+      if (profile.ignoreEnclosingFrames) ignoreOpenTitleCorners(regions.open);
       for (const { bbox } of regions.closed) contextualTitleBounds.add(bbox);
     }
 
@@ -2553,7 +2597,8 @@ export function analyzeSplitParts(
       });
       if (ignored) {
         ignoredFrameLoopIdxs.add(loopIdx);
-        ignoredTitleBlocks.push(...annotations.open, ...annotations.closed
+        ignoreOpenTitleCorners(annotations.open);
+        ignoredTitleBlocks.push(...annotations.closed
           .filter((region) => !('parentIdx' in region)).map(({ bbox }) => bbox));
         for (const titleIdx of titleBlocks) registerTitleBlock(titleIdx, true);
         if (ev.childWrapperIdx !== undefined) {
@@ -2697,6 +2742,8 @@ export function analyzeSplitParts(
       if (!isBBoxValid(bb)) continue;
       if (ignoredTitleBlocks.some((title) => bboxContainsBBox(title, bb, 1e-3))) continue;
       const center = bboxCenter(bb);
+      if (ignoredTitleDividers.has(ent.id) && !workingClusters.some((cluster) =>
+        bboxContainsBBox(cluster.bbox, bb) && cluster.outerPolygon && pointInPolygon(center, cluster.outerPolygon))) continue;
       const entSz = bboxSize(bb);
       const entArea = Math.max(1e-9, entSz.width * entSz.height);
 

@@ -227,6 +227,40 @@ describe('Split Parts Studio Engine (SPLITPARTS)', () => {
     expect(previewSplitCleanupTexts(doc, resolveSplitPartsForExport(doc, analysis, profile), false).map(({ id }) => id)).toEqual([label]);
   });
 
+  it.each(['RAMME', 'TITLEBLOCK'])('protects a title box with one field next to the plate label (%s)', (layer) => {
+    const doc = createBlankDocument('Title and nearby plate', 'mm');
+    addRect(doc, 0, 0, 420, 297, 'RAMME');
+    addRect(doc, 260, 5, 155, 40, layer);
+    const title = [addText(doc, 265, 13, 'Skala 1:1'), addText(doc, 265, 21, 'Materiale: S235')];
+    const plate = addRect(doc, 260, 62, 100, 60);
+    const label = addText(doc, 265, 55, 'Pos 1 Plade S355 8mm 4 stk', 'TEXT', 4);
+    const profile = createDefaultSplitProfile();
+    for (const entityIds of [undefined, [plate]]) {
+      const analysis = analyzeSplitParts(doc, profile, { entityIds });
+      const parts = resolveSplitPartsForExport(doc, analysis, profile);
+      expect(parts.map(({ fileName }) => fileName)).toEqual(['1_Plade_S355_8mm_4x.dxf']);
+      expect(previewSplitCleanupTexts(doc, parts, Boolean(entityIds)).map(({ id }) => id)).toEqual([label]);
+      expect(applySplitTextCleanupToDocument(doc, analysis, profile).doc.entities.map(({ id }) => id))
+        .toEqual(expect.arrayContaining(title));
+    }
+  });
+
+  it.each(['RAMME', 'TITLEBLOCK'])('keeps a dedicated Part No. field with the customer field (%s)', (layer) => {
+    const doc = createBlankDocument('Part number in title box', 'mm');
+    addRect(doc, 0, 0, 420, 297, 'RAMME');
+    addRect(doc, 260, 5, 155, 40, layer);
+    addText(doc, 265, 13, 'CUSTOMER');
+    addText(doc, 325, 13, 'ACME');
+    addText(doc, 265, 21, 'Part No.: 4711');
+    addRect(doc, 100, 85, 100, 60);
+    const label = addText(doc, 105, 78, 'Pos 1 Plade S355 8mm 4 stk', 'TEXT', 4);
+    const profile = createDefaultSplitProfile();
+    const analysis = analyzeSplitParts(doc, profile);
+    const parts = resolveSplitPartsForExport(doc, analysis, profile);
+    expect(parts.map(({ fileName }) => fileName)).toEqual(['1_Plade_S355_8mm_4x.dxf']);
+    expect(previewSplitCleanupTexts(doc, parts, false).map(({ id }) => id)).toEqual([label]);
+  });
+
   it('recognizes a title block that shares sheet edges regardless of the initial vertex', () => {
     const doc = createBlankDocument('Shared sheet edges', 'mm');
     addRect(doc, 0, 0, 300, 200);
@@ -249,7 +283,7 @@ describe('Split Parts Studio Engine (SPLITPARTS)', () => {
     }
   });
 
-  it.each(['two lines', 'open polyline', 'layer-zero lines', 'extra vertices', 'two polylines', 'split lines', 'three sides'])(
+  it.each(['two lines', 'open polyline', 'layer-zero lines', 'extra vertices', 'two polylines', 'split lines', 'three sides', 'vertical tee', 'horizontal tee'])(
     'protects metadata in an open title corner (%s)', (encoding) => {
     const doc = createBlankDocument('Open title block', 'mm');
     const layer = encoding === 'layer-zero lines' ? '0' : 'RAMME';
@@ -268,6 +302,8 @@ describe('Split Parts Studio Engine (SPLITPARTS)', () => {
       case 'three sides': addOpenPolyline([foot, join, side, { x: side.x, y: foot.y }]); break;
       case 'two polylines': addOpenPolyline([foot, join]); addOpenPolyline([join, side]); break;
       case 'split lines': addLine(foot, midpoint); addLine(midpoint, join); addLine(join, side); break;
+      case 'vertical tee': addLine(foot, join); addLine(join, side); addLine(join, { x: 260, y: 55 }); break;
+      case 'horizontal tee': addLine(foot, join); addLine(join, side); addLine({ x: 245, y: 40 }, join); break;
       default: addLine(foot, join); addLine(join, side);
     }
     const titleTextIds = [addText(doc, 265, 33, 'Materiale: S235', layer, 4),
@@ -320,14 +356,26 @@ describe('Split Parts Studio Engine (SPLITPARTS)', () => {
       .toEqual(expect.arrayContaining(sheetTexts));
   });
 
-  it('exports a small frame-layer plate near the corner when its position label is outside its outline', () => {
+  it.each(['text', 'mtext', 'leader', 'inside text'])('keeps corner geometry intact near a position label (%s)', (kind) => {
     const doc = createBlankDocument('Corner plate with hole', 'mm');
     addRect(doc, 0, 0, 420, 297, 'RAMME');
     const plate = addRect(doc, 20, 215, 100, 60, 'RAMME');
-    const hole = addCircle(doc, 70, 245, 8, 'RAMME');
+    const hole = kind === 'inside text' ? addCircle(doc, 70, 245, 8, 'RAMME') : addCircle(doc, 33, 225, 5, 'RAMME');
     const line = createId();
     doc.entities.push({ ...makeBaseProps(doc), id: line, layer: 'RAMME', type: 'line', p1: { x: 28, y: 250 }, p2: { x: 46, y: 268 } });
-    const label = addText(doc, 25, 201, 'Pos 7 Plade S235 5mm 2 stk', 'RAMME', 4);
+    const text = 'Pos 7 Plade S235 5mm 2 stk';
+    let label: string;
+    if (kind === 'mtext') {
+      label = createId();
+      doc.entities.push({ ...makeBaseProps(doc), id: label, type: 'mtext', layer: 'RAMME', position: { x: 25, y: 208 },
+        text: 'Pos 7 Plade\\PS235 5mm\\P2 stk', height: 4, width: 120, lineSpacing: 1, rotation: 0 });
+    } else if (kind === 'leader') {
+      label = createId();
+      doc.entities.push({ ...makeBaseProps(doc), id: label, type: 'leader', layer: 'RAMME', text, textHeight: 4,
+        points: [{ x: 35, y: 215 }, { x: 35, y: 195 }, { x: 60, y: 195 }] });
+    } else {
+      label = kind === 'text' ? addText(doc, 25, 209, text, 'RAMME', 4) : addText(doc, 50, 243, text, 'RAMME', 4);
+    }
     const profile = createDefaultSplitProfile();
     for (const entityIds of [undefined, [plate, hole, line, label]]) {
       const analysis = analyzeSplitParts(doc, profile, { entityIds });
@@ -338,6 +386,27 @@ describe('Split Parts Studio Engine (SPLITPARTS)', () => {
       expect(previewSplitCleanupTexts(doc, resolveSplitPartsForExport(doc, analysis, profile), Boolean(entityIds))
         .map(({ id }) => id)).toEqual([label]);
     }
+  });
+
+  it.each(['NOTE: NO SHARP EDGES', 'Pos 1-2 laserskaeres', 'Tegn. nr. 4711'])(
+    'keeps a RAMME sheet with small rectangular blanks out of the cut when marked %s', (note) => {
+    const doc = createBlankDocument('Small blanks on a sheet', 'mm');
+    addRect(doc, 0, 0, 420, 297, 'RAMME');
+    addRect(doc, 40, 120, 60, 40);
+    addRect(doc, 160, 120, 60, 40);
+    const labels = [addText(doc, 45, 112, 'Pos 1 Lasche S235 3mm 2 stk', 'TEXT', 3.5),
+      addText(doc, 165, 112, 'Pos 2 Lasche S235 3mm 4 stk', 'TEXT', 3.5)];
+    addText(doc, 20, 270, note, 'TEXT', 3.5);
+    const profile = createDefaultSplitProfile();
+    const analysis = analyzeSplitParts(doc, profile);
+    const batch = buildSplitPartsExportBatch(doc, analysis, profile);
+    expect(batch.artifacts.map(({ serialized }) => serialized.fileName)).toEqual(['1_Lasche_S235_3mm_2x.dxf', '2_Lasche_S235_3mm_4x.dxf']);
+    for (const { serialized } of batch.artifacts) {
+      const exported = parseDxf(new TextDecoder().decode(serialized.bytes));
+      expect(exported.entities.map(({ type }) => type)).toEqual(['polyline']);
+    }
+    expect(previewSplitCleanupTexts(doc, resolveSplitPartsForExport(doc, analysis, profile), false)
+      .map(({ id }) => id)).toEqual(labels);
   });
 
   it('exports a labelled frame-layer part and its internal work line', () => {

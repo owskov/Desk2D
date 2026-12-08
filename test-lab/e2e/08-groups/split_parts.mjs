@@ -133,26 +133,42 @@ function inspectExportedDxf(dxfText) {
 function customerSheetDxf(frameLayer, {
   titleLayer = frameLayer, titleTextLayer = titleLayer, singlePart = false, interiorNote = false,
   openTitle = false, frameState = 'visible', frameStateLayer = frameLayer, partsList = false,
+  minimalTitle = false, smallBlanks = false,
 } = {}) {
   const layers = [...new Set(['0', frameLayer, titleLayer, titleTextLayer, 'LABELS'])];
   const rect = (layer, x1, y1, x2, y2) => [
     0, 'LWPOLYLINE', 8, layer, 90, 4, 70, 1, 10, x1, 20, y1, 10, x2, 20, y1, 10, x2, 20, y2, 10, x1, 20, y2,
   ];
   const text = (x, y, value, layer = 'LABELS') => [0, 'TEXT', 8, layer, 10, x, 20, y, 40, 4, 1, value];
-  const titleGeometry = openTitle ? [
+  const titleGeometry = smallBlanks ? [] : openTitle ? [
     0, 'LWPOLYLINE', 8, titleLayer, 90, 4, 70, 0,
     10, 200, 20, -110, 10, 200, 20, -65, 10, 200, 20, -25, 10, 340, 20, -25,
+    0, 'LINE', 8, titleLayer, 10, 200, 20, -25, 11, 200, 21, -10,
   ] : [
-    ...rect(titleLayer, 200, -91, 330, -51),
+    ...rect(titleLayer, 200, -91, 330, minimalTitle ? -28 : -51),
     0, 'LINE', 8, titleLayer, 10, 200, 20, -71, 11, 330, 21, -71,
   ];
-  const titleText = openTitle ? [
+  const titleText = smallBlanks ? [] : openTitle ? [
     ...text(225, -36, 'Materiale: S235', titleTextLayer),
     ...text(225, -48, 'Tykkelse: 8 mm', titleTextLayer),
     ...text(225, -60, 'Antal: 1', titleTextLayer),
   ] : [
-    ...text(210, -62, 'Kunde: Testfirma', titleTextLayer),
-    ...text(210, -83, 'Skala 1:1', titleTextLayer),
+    ...text(210, -62, minimalTitle ? 'Materiale: S235' : 'Kunde: Testfirma', titleTextLayer),
+    ...text(210, -83, partsList ? 'Maskinstel' : 'Skala 1:1', titleTextLayer),
+  ];
+  const cuttingGeometry = smallBlanks ? [
+    ...rect('0', 0, 0, 60, 40), ...text(5, -8, 'Pos 1 Lasche S235 3mm 2 stk'),
+    ...rect('0', 100, 0, 160, 40), ...text(105, -8, 'Pos 2 Lasche S235 3mm 4 stk'),
+  ] : [
+    ...rect('0', 0, 0, 120, 80),
+    0, 'CIRCLE', 8, '0', 10, 60, 20, 40, 40, 10,
+    ...text(5, -18, singlePart ? 'Pos 101 Bundplade S355 2,5mm 1 stk BORES M8' : 'Pos.101 - Bundplade - S355 8mm - 4 stk - Bukkes'),
+    ...(interiorNote ? text(10, 15, 'NOTE: DRILL THIS PART ONLY') : []),
+    ...(singlePart ? [] : [
+      ...rect(openTitle ? frameLayer : '0', 220, 0, 300, 60),
+      ...text(225, openTitle ? -7 : -18, 'Pos 102 - AISI 304 3mm - 2 pcs'),
+    ]),
+    ...(openTitle ? [0, 'CIRCLE', 8, frameLayer, 10, 233, 20, 8, 40, 5] : []),
   ];
   const lines = [
     0, 'SECTION', 2, 'HEADER', 9, '$ACADVER', 1, 'AC1015', 9, '$INSUNITS', 70, 4, 0, 'ENDSEC',
@@ -171,13 +187,10 @@ function customerSheetDxf(frameLayer, {
       ...text(210, -39, 'Pos 9 Lasche S235 3mm 6 stk', titleTextLayer),
     ] : []),
     ...(openTitle ? [0, 'LINE', 8, frameLayer, 10, 240, 20, 20, 11, 280, 21, 40] : []),
-    ...text(245, -49, 'ALLE KANTER AFGRATES'),
-    ...text(8, -30, 'MATERIALE S235 8 MM'),
-    ...rect('0', 0, 0, 120, 80),
-    0, 'CIRCLE', 8, '0', 10, 60, 20, 40, 40, 10,
-    ...text(5, -18, singlePart ? 'Pos 101 Bundplade S355 2,5mm 1 stk BORES M8' : 'Pos.101 - Bundplade - S355 8mm - 4 stk - Bukkes'),
-    ...(interiorNote ? text(10, 15, 'NOTE: DRILL THIS PART ONLY') : []),
-    ...(singlePart ? [] : [...rect(openTitle ? frameLayer : '0', 220, 0, 300, 60), ...text(225, -18, 'Pos 102 - AISI 304 3mm - 2 pcs')]),
+    ...(smallBlanks ? text(20, 100, 'NOTE: NO SHARP EDGES') : [
+      ...text(245, -49, 'ALLE KANTER AFGRATES'), ...text(8, -30, 'MATERIALE S235 8 MM'),
+    ]),
+    ...cuttingGeometry,
     0, 'ENDSEC', 0, 'EOF',
   ];
   return Buffer.from(lines.join('\n') + '\n');
@@ -594,7 +607,7 @@ export default {
 
       await recordStep('Split Parts Studio', 'Open title corner → export ZIP → clean', 'Real cutting lines and edge leader survive title separation', async () => {
         await openSheet('Open Title Corner.dxf', 'RAMME', { openTitle: true, titleTextLayer: 'LABELS' });
-        await page.getByText('Opened "Open Title Corner.dxf" (13 entities, 3 layers).', { exact: true }).last().waitFor({ state: 'attached' });
+        await page.getByText('Opened "Open Title Corner.dxf" (15 entities, 3 layers).', { exact: true }).last().waitFor({ state: 'attached' });
         for (const input of ['LEADER', '300,30', '322,42', '', 'NOTE: DEBURR THIS EDGE']) await submitCli(page, input);
         await submitCli(page, 'SPLITPARTS');
         assert(await page.getByTestId('split-part-count-pill').innerText() === '2 parts', 'A frame-layer part remains eligible and the open title corner is excluded');
@@ -607,7 +620,8 @@ export default {
         const file = zip.get('102_AISI_304_3mm_2x.dxf');
         assert(file, 'Title fields must not overwrite Part 102 material, thickness or quantity');
         const exported = inspectExportedDxf(file.toString('utf8'));
-        assert(exported.entityCounts.LINE === 1 && exported.entityCounts.LWPOLYLINE === 1, 'The exported DXF must retain the actual plate and its work line');
+        assert(exported.entityCounts.LINE === 1 && exported.entityCounts.LWPOLYLINE === 1 && exported.entityCounts.CIRCLE === 1,
+          'The exported DXF must retain the actual plate, work line and bolt hole near the edge');
         assert(exported.customProperties.PartInfo?.includes('NOTE: DEBURR THIS EDGE'), 'The exported DXF must retain the edge leader note in PartInfo');
         await page.getByTestId('split-clean-active-btn').click();
         const changes = await page.getByTestId('split-clean-preview').locator('li').allTextContents();
@@ -624,7 +638,7 @@ export default {
       await recordStep('Split Parts Studio', 'Open layer-0 sheets with hidden RAMME title box → export and clean', 'Off, frozen and filtered layers still identify the sheet', async () => {
         for (const frameState of ['off', 'frozen', 'filtered']) {
           const name = `Title Frame ${frameState}.dxf`;
-          await openSheet(name, '0', { frameState, frameStateLayer: 'RAMME', titleLayer: 'RAMME', titleTextLayer: 'LABELS' });
+          await openSheet(name, '0', { frameState, frameStateLayer: 'RAMME', titleLayer: 'RAMME', titleTextLayer: 'LABELS', minimalTitle: true });
           await page.getByText(`Opened "${name}" (12 entities, 3 layers).`, { exact: true }).last().waitFor({ state: 'attached' });
           await submitCli(page, 'SPLITPARTS');
           if (frameState === 'filtered') {
@@ -683,11 +697,36 @@ export default {
         return 'Exactly two plate DXFs. Part number and parts list remain out of the BOM and cleanup preview.';
       });
 
+      await recordStep('Split Parts Studio', 'Open RAMME sheet with small blanks and an edge note → export', 'A plain sheet border is not a cutting part', async () => {
+        await openSheet('Small Blanks.dxf', 'RAMME', { smallBlanks: true });
+        await page.getByText('Opened "Small Blanks.dxf" (6 entities, 3 layers).', { exact: true }).last().waitFor({ state: 'attached' });
+        await submitCli(page, 'SPLITPARTS');
+        const [download] = await Promise.all([
+          page.waitForEvent('download', { timeout: 15000 }),
+          page.getByTestId('split-export-zip-btn').click(),
+        ]);
+        const zip = parseZipBuffer(fs.readFileSync(await download.path()));
+        const cuts = [...zip.keys()].filter((name) => name.endsWith('.dxf')).sort();
+        assert(cuts.join() === '1_Lasche_S235_3mm_2x.dxf,2_Lasche_S235_3mm_4x.dxf', 'A note must not cause the sheet border to capture both blanks');
+        for (const name of cuts) {
+          const exported = inspectExportedDxf(zip.get(name).toString('utf8'));
+          assert(exported.entityCounts.LWPOLYLINE === 1, `${name} must contain just its own blank contour`);
+        }
+        await page.getByTestId('split-clean-active-btn').click();
+        const changes = await page.getByTestId('split-clean-preview').locator('li').allTextContents();
+        assert(changes.length === 2 && !changes.some((row) => row.includes('NO SHARP EDGES')), 'The cleanup preview must leave the sheet note in the drawing');
+        await capture('18-small-blanks-sheet-note');
+        await page.keyboard.press('Escape');
+        await page.keyboard.press('Escape');
+        await page.getByTestId('split-parts-dialog').waitFor({ state: 'hidden' });
+        return 'Each blank has one DXF with its own contour. The sheet note remains outside cleanup.';
+      });
+
       assert(
         guards.telemetry.pageErrors.length === 0 && guards.telemetry.consoleErrors.length === 0,
         `Page/console errors during Split Parts workflow: ${JSON.stringify(guards.telemetry)}`,
       );
-      return { ok: true, steps: 12, commands: ['SPLITPARTS'] };
+      return { ok: true, steps: 13, commands: ['SPLITPARTS'] };
     } finally {
       await context.close();
     }
