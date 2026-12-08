@@ -362,10 +362,12 @@ html, body, #root {
   display: flex;
   align-items: center;
   gap: 6px;
+  min-width: 0;
 }
 
 .sample-select {
   height: 24px;
+  min-width: 76px;
   max-width: 160px;
   background: var(--bg-panel-alt);
   color: var(--text-main);
@@ -748,10 +750,16 @@ html, body, #root {
   border-radius: 6px;
   color: var(--text-main);
   font-size: 11.5px;
-  white-space: nowrap;
+  max-width: 100%;
+  white-space: normal;
+  overflow-wrap: anywhere;
   box-shadow: 0 6px 24px rgba(0, 0, 0, 0.35);
   pointer-events: auto;
   cursor: default;
+}
+.canvas-command-banner > .cmd-badge,
+.canvas-command-banner > .cmd-cancel-x {
+  flex-shrink: 0;
 }
 .paper-banner {
   border-color: var(--amber);
@@ -1287,6 +1295,25 @@ html, body, #root {
 .layer-add-form input::placeholder {
   color: var(--text-muted);
   opacity: 1;
+}
+
+.cli-input-row-active {
+  flex-wrap: wrap;
+}
+.cli-input-row-active .cli-prompt {
+  max-width: 100%;
+  min-width: 0;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.cli-input-row-active .cli-options {
+  flex: 0 1 auto;
+  flex-wrap: wrap;
+  min-width: 0;
+  max-width: 100%;
+}
+.cli-input-row-active .cli-input {
+  min-width: min(120px, 100%);
 }
 
 /* Passive Ribbon -> Command Line learning hint pill (zero layout shift on prompt/input) */

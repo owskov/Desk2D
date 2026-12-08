@@ -8,7 +8,7 @@
  * - open outlines are always explained with a 1-click Geometry Doctor remediation.
  */
 import { Point2D, sampleArc, samplePolyline } from '@geom/index';
-import { CadDocument, GEOMETRY_DOCTOR_BRANCH_NOTE, isEntityLocked, isEntityVisible, runGeometryDoctor, type GeometryDoctorOptions, type GeometryDoctorReport } from '@core/index';
+import { CadDocument, GEOMETRY_DOCTOR_BRANCH_NOTE, entityBBox, isEntityLocked, isEntityVisible, readAppLanguage, runGeometryDoctor, type GeometryDoctorOptions, type GeometryDoctorReport } from '@core/index';
 import {
   applyDogBoneFillets,
   applyKerfToolpathPlan,
@@ -122,7 +122,7 @@ function startGeometryDoctor(
       name: 'GEOMDOCTOR',
       step: 0,
       mode: 'CONFIRM',
-      prompt: `GEOMDOCTOR (${where}) will fix: ${doctorPlan(report)} Highlighted = affected, dashed = result. Apply? [Apply/Cancel] <Apply>:`,
+      prompt: `GEOMDOCTOR (${where}) will fix: ${doctorPlan(report)} Red dashed lines are removed; the preview shows the repaired outlines. Apply? [Apply/Cancel] <Apply>:`,
       options: [
         { label: 'Apply fixes', keyword: 'APPLY' },
         { label: 'Cancel', keyword: 'CANCEL' },
@@ -131,7 +131,6 @@ function startGeometryDoctor(
       entityIds: scopeIds ?? [],
       ...(then ? { pendingText: `${then}|${thenScope ? thenScope.join(',') : '*'}` } : {}),
     },
-    selection: new Set([...report.changedIds.filter((id) => doc.entities.some((e) => e.id === id)), ...report.removedIds]),
     logs: [`GEOMDOCTOR preview (nothing changed yet): ${doctorPlan(report)}`],
   };
 }
@@ -139,7 +138,7 @@ function startGeometryDoctor(
 function handleGeometryDoctorInput(state: ActiveCommandState, up: string, doc: CadDocument): CommandActionResult {
   const scopeIds = scopeOf(state);
   if (up === 'CANCEL' || up === 'C' || up === 'N' || up === 'NO') {
-    return { nextState: null, selection: new Set(scopeIds ?? []), logs: ['GEOMDOCTOR: Cancelled — drawing unchanged.'] };
+    return { nextState: null, logs: ['GEOMDOCTOR: Cancelled — drawing unchanged.'] };
   }
   if (up !== '' && up !== 'APPLY' && up !== 'A' && up !== 'Y' && up !== 'YES') {
     return { nextState: state, logs: ['GEOMDOCTOR: Type Apply (or press Enter) to fix, or Cancel.'] };
@@ -311,6 +310,7 @@ function placeCutListState(state: ActiveCommandState, material: string, thicknes
     mode: 'PLACE',
     pendingText: material,
     numbers: [thickness],
+    cutListLanguage: readAppLanguage(),
     prompt: `CUTLIST (${material} ${thickness} ${units}): Click where to place the table (top-left corner) [Cancel]:`,
     options: [{ label: 'Cancel', keyword: 'CANCEL' }],
   };
@@ -365,13 +365,17 @@ function handleCutListPoint(state: ActiveCommandState, worldPt: Point2D, doc: Ca
   const thickness = state.numbers?.[0] ?? stock.thickness;
   const report = cutListReport(doc, scopeIds, material, thickness);
   if (report.rows.length === 0) return { nextState: null, logs: ['CUTLIST: The panels changed — nothing left to list.'] };
-  const tbl = cutListToTableEntity(report, doc, worldPt);
+  const tbl = cutListToTableEntity(report, doc, worldPt, state.cutListLanguage);
+  const { minX, minY, maxX, maxY } = entityBBox(tbl, doc);
   const openNote = report.skippedOpenIds.length > 0 ? ` ${openOutlineNote(report.skippedOpenIds.length)}: run GEOMDOCTOR, then CUTLIST again.` : '';
   return {
     nextState: null,
     docPatch: (d) => ({ ...d, entities: [...d.entities, tbl] }),
     pushUndo: true,
     selection: new Set([tbl.id]),
+    ...(doc.activeSpace === 'model' ? {
+      zoomAction: { window: [{ x: minX, y: minY }, { x: maxX, y: maxY }], onlyIfClipped: true },
+    } : {}),
     logs: [
       `CUTLIST: Placed cut list (${plural(report.totalParts, 'panel')}${report.holeCount > 0 ? `, ${plural(report.holeCount, 'hole')}` : ''}, ${
         doc.settings.units === 'in' || doc.settings.units === 'ft' ? `${Number((report.totalAreaM2 * 10.7639).toFixed(2))} ft²` : `${report.totalAreaM2} m²`
@@ -385,7 +389,7 @@ function cutListPreview(state: ActiveCommandState, cursor: Point2D, doc: CadDocu
   const stock = getDefaultCutListStock(doc.settings.units);
   const report = cutListReport(doc, scopeOf(state), state.pendingText ?? stock.material, state.numbers?.[0] ?? stock.thickness);
   if (report.rows.length === 0) return null;
-  return { entities: [cutListToTableEntity(report, doc, cursor)], rubberBands: [] };
+  return { entities: [cutListToTableEntity(report, doc, cursor, state.cutListLanguage)], rubberBands: [] };
 }
 
 // ============================================================================
