@@ -151,7 +151,9 @@ export const CompareResultsPanel: React.FC<CompareResultsPanelProps> = ({
   }, [doc.entities, session.raw]);
   const needsIdentityChoice = Boolean(session.raw.needsDxfIdentityChoice);
   const possibleSaveMove = session.raw.possibleDxfSaveMove;
-  const needsSaveChoice = Boolean(possibleSaveMove) && session.matchDxfSaveMove === undefined;
+  const possibleSaveMoves = session.raw.possibleDxfSaveMoves;
+  const saveMatchCount = possibleSaveMoves?.length ?? (possibleSaveMove ? 1 : 0);
+  const needsSaveChoice = saveMatchCount > 0 && session.matchDxfSaveMove === undefined;
   const needsMatchChoice = needsIdentityChoice || needsSaveChoice;
   const copyBlockedReason = !comparedDoc
     ? 'The compared drawing is no longer open.'
@@ -173,7 +175,7 @@ export const CompareResultsPanel: React.FC<CompareResultsPanelProps> = ({
     onChangeSession({ ...session, raw, dxfIdentity, matchDxfSaveMove, runId: Date.now() + Math.random() });
     onLog([matchDxfSaveMove === undefined
       ? `DWGCOMPARE: Matched DXF objects by ${dxfIdentity === 'positions' ? 'drawing position' : 'DXF handle'}.`
-      : `DWGCOMPARE: ${matchDxfSaveMove ? 'Matched the two objects as a move.' : 'Kept the two objects separate.'}`]);
+      : `DWGCOMPARE: ${matchDxfSaveMove ? `Matched ${saveMatchCount} ${saveMatchCount === 1 ? 'move' : 'moves'} by position.` : 'Kept objects separate.'}`]);
   };
   const formatLocation = ({ x, y }: { x: number; y: number }) => `(${Number(x.toPrecision(10))}, ${Number(y.toPrecision(10))})`;
   const totalChanges = shown.onlyInA.length + shown.onlyInB.length + moved.length;
@@ -239,17 +241,27 @@ export const CompareResultsPanel: React.FC<CompareResultsPanelProps> = ({
           {!comparedDoc && session.dxfIdentity && <p>Matched by {session.dxfIdentity === 'positions' ? 'drawing position' : 'DXF handle'}.</p>}
         </div>
       )}
-      {possibleSaveMove && (comparedDoc || needsSaveChoice) && (
+      {saveMatchCount > 0 && (comparedDoc || needsSaveChoice) && (
         <div className={needsSaveChoice ? 'warning-box' : undefined} data-testid="compare-dxf-save-choice">
           {comparedDoc ? (
             <>
-              {needsSaveChoice && <p>Is the object at {formatLocation(possibleSaveMove.from)} in this drawing the same as the one at {formatLocation(possibleSaveMove.to)} in the other drawing? Only one has a DXF handle.</p>}
-              <div className="compare-action-row" role="group" aria-label="Object with a DXF handle in one drawing">
+              {possibleSaveMove && <p>
+                {needsSaveChoice
+                  ? `Is the object at ${formatLocation(possibleSaveMove.from)} in this drawing the same as the one at ${formatLocation(possibleSaveMove.to)} in the other drawing? Only one has a DXF handle.`
+                  : `Compared positions: ${formatLocation(possibleSaveMove.from)} and ${formatLocation(possibleSaveMove.to)}.`}
+              </p>}
+              {possibleSaveMoves && <details>
+                <summary>{saveMatchCount} possible moves without matching DXF handles</summary>
+                <ul>
+                  {possibleSaveMoves.map(({ from, to }, index) => <li key={index}>{formatLocation(from)} in this drawing → {formatLocation(to)} in the other drawing</li>)}
+                </ul>
+              </details>}
+              <div className="compare-action-row" role="group" aria-label="Position matching for objects with different DXF handles">
                 <button type="button" className={session.matchDxfSaveMove === false ? 'mini-btn accent' : 'mini-btn'} aria-pressed={session.matchDxfSaveMove === false} onClick={() => chooseIdentity(session.dxfIdentity, false)}>Keep separate</button>
-                <button type="button" className={session.matchDxfSaveMove === true ? 'mini-btn accent' : 'mini-btn'} aria-pressed={session.matchDxfSaveMove === true} onClick={() => chooseIdentity(session.dxfIdentity, true)}>Match as a move</button>
+                <button type="button" className={session.matchDxfSaveMove === true ? 'mini-btn accent' : 'mini-btn'} aria-pressed={session.matchDxfSaveMove === true} onClick={() => chooseIdentity(session.dxfIdentity, true)}>{saveMatchCount === 1 ? 'Match as a move' : `Match ${saveMatchCount} moves`}</button>
               </div>
             </>
-          ) : <p>Reopen the compared drawing and run Compare again to resolve this object before exporting.</p>}
+          ) : <p>Reopen the compared drawing and run Compare again to resolve the proposed matches before exporting.</p>}
         </div>
       )}
       {!comparedDoc && session.matchDxfSaveMove !== undefined && <p className="prop-hint">{session.matchDxfSaveMove ? 'Objects matched as a move.' : 'Objects kept separate.'}</p>}

@@ -2343,17 +2343,19 @@ const IGNORED_AUX_ENTITY_TYPES = new Set([
   'EOF',
 ]);
 
+function addAuxiliaryHandle(handles: Set<string> | undefined, pair: DxfPair): void {
+  if (pair.code !== 5 || !handles) return;
+  const handle = pair.value.trim().toUpperCase().replace(/^0+(?=[0-9A-F])/, '');
+  if (/^[0-9A-F]{1,16}$/.test(handle) && handle !== '0' && handle !== 'FFFFFFFFFFFFFFFF') handles.add(handle);
+}
+
 /**
  * Parse a sequence of DXF pairs representing entities (handles legacy POLYLINE..VERTEX..SEQEND, MINSERT, and Paper Space routing).
  */
 function parseEntitySequence(pairs: DxfPair[], opts: EntitySeqOptions = {}): CadEntity[] {
   const entities: CadEntity[] = [];
   const { paperOut, viewportsOut, skipped } = opts;
-  const recordAuxiliaryHandle = (pair: DxfPair) => {
-    if (pair.code !== 5 || !opts.auxiliaryHandles) return;
-    const handle = pair.value.trim().toUpperCase().replace(/^0+(?=[0-9A-F])/, '');
-    if (/^[0-9A-F]{1,16}$/.test(handle) && handle !== '0' && handle !== 'FFFFFFFFFFFFFFFF') opts.auxiliaryHandles.add(handle);
-  };
+  const recordAuxiliaryHandle = (pair: DxfPair) => addAuxiliaryHandle(opts.auxiliaryHandles, pair);
   let i = 0;
 
   while (i < pairs.length) {
@@ -2518,7 +2520,10 @@ function parseEntitySequence(pairs: DxfPair[], opts: EntitySeqOptions = {}): Cad
     }
     // The tagged REGION hatch already carries these companion outlines.
     // Skip them before reporting unsupported entities.
-    if (type === 'LWPOLYLINE' && desk2dXdata(body)?.tag === 'REGION_EDGE') continue;
+    if (type === 'LWPOLYLINE' && desk2dXdata(body)?.tag === 'REGION_EDGE') {
+      body.forEach(recordAuxiliaryHandle);
+      continue;
+    }
     const isPaper = body.some((p) => p.code === 67 && parseInt(p.value, 10) === 1);
     if (isPaper) body.forEach(recordAuxiliaryHandle);
     const targetList = isPaper && paperOut ? paperOut : entities;
@@ -2786,6 +2791,7 @@ export function parseDxfWithStats(
   let storedLayoutMeta: StoredLayoutMeta | null = null;
   const blocks: Record<string, BlockDefinition> = {};
   let entities: CadEntity[] = [];
+  const auxiliaryHandles = new Set<string>();
   const primaryPaperEntities: CadEntity[] = [];
   const primaryPaperViewports: RawDxfViewport[] = [];
   const paperByBlockName = new Map<string, CadEntity[]>();
@@ -3170,6 +3176,9 @@ export function parseDxfWithStats(
           }
         }
       } else if (secName === 'BLOCKS') {
+        // Named blocks and additional paper-space layouts live outside ENTITIES.
+        // Their handles, including child records, are still occupied in this file.
+        for (const pair of secPairs) addAuxiliaryHandle(auxiliaryHandles, pair);
         let k = 0;
         while (k < secPairs.length) {
           if (secPairs[k].code === 0 && secPairs[k].value.toUpperCase() === 'BLOCK') {
@@ -3351,7 +3360,6 @@ export function parseDxfWithStats(
           defaultDimStyle: { ...doc.dimStyle, ...headerDimPatch },
           budget: docBudget,
         };
-        const auxiliaryHandles = new Set<string>();
         entities = parseEntitySequence(secPairs, {
           paperOut: primaryPaperEntities,
           viewportsOut: primaryPaperViewports,
@@ -3360,7 +3368,6 @@ export function parseDxfWithStats(
           entityCtx,
           budget: docBudget,
         });
-        if (auxiliaryHandles.size > 0) doc.dxfAuxiliaryHandles = [...auxiliaryHandles];
       } else if (secName === 'OBJECTS') {
         let k = 0;
         while (k < secPairs.length) {
@@ -3692,6 +3699,7 @@ export function parseDxfWithStats(
   }
   doc.blocks = blocks;
   doc.entities = entities;
+  if (auxiliaryHandles.size > 0) doc.dxfAuxiliaryHandles = [...auxiliaryHandles];
   if (Object.keys(headerCustomProperties).length > 0) {
     doc.customProperties = headerCustomProperties;
   }

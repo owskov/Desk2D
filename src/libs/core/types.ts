@@ -1008,7 +1008,7 @@ export interface CadDocument {
   layers: Layer[];
   /** Older project files recorded only the attribute and sequence-end handles. */
   dxfAttributeHandles?: string[];
-  /** Occupied DXF handles in ENTITIES that have no corresponding model-space object. */
+  /** Occupied DXF handles that have no corresponding model-space object. */
   dxfAuxiliaryHandles?: string[];
   currentLayer: string;
   blocks: Record<string, BlockDefinition>;

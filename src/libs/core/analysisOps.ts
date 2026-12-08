@@ -17,6 +17,8 @@ export interface DwgCompareResult {
   needsDxfIdentityChoice?: boolean;
   /** One otherwise unmatched pair has identical geometry but only one member has a DXF handle. */
   possibleDxfSaveMove?: { from: Point2D; to: Point2D };
+  /** Position-based suggestions when several unmatched objects could have gained DXF handles. */
+  possibleDxfSaveMoves?: { from: Point2D; to: Point2D }[];
   /** Objects skipped because their layer is off/frozen or the object is hidden (opt-in via `skipHiddenLayers`). */
   skippedHidden?: number;
   /**
@@ -48,7 +50,7 @@ export interface DwgCompareOptions {
   detectMoves?: boolean;
   /** Explicit choice for independent revisions when DXF handles disagree with in-place geometry. */
   dxfIdentity?: 'positions' | 'handles';
-  /** Explicitly link the one candidate that may have gained its DXF handle during Save As. */
+  /** Explicitly accept the position-based matches for objects that may have gained DXF handles. */
   matchDxfSaveMove?: boolean;
 }
 /** Keys that differ between revisions without being a drawing change (internal ids, DXF handles, import diagnostics). */
@@ -95,9 +97,17 @@ function compareSignature(ent: CadEntity, doc: CadDocument, offLayers?: Readonly
     const defs = Object.prototype.hasOwnProperty.call(doc.blocks, ent.blockName) ? doc.blocks[ent.blockName]?.attDefs ?? [] : [];
     const own = ent.attributes ?? {};
     const attValues = defs.map((a) => [a.tag.toUpperCase(), Object.prototype.hasOwnProperty.call(own, a.tag) ? own[a.tag] : a.defaultValue]);
+    const definedTags = new Set(defs.map((definition) => definition.tag));
+    const extraAttValues = Object.entries(own)
+      .filter(([tag]) => !definedTags.has(tag))
+      .map(([tag, value]) => [tag.toUpperCase(), value])
+      .sort(([tagA, valueA], [tagB, valueB]) => tagA.localeCompare(tagB) || valueA.localeCompare(valueB));
     // DXFOUT writes effective ATTRIB geometry even if the insert had no overrides.
     // The resolved text already includes that geometry and any actual visual overrides.
-    return { ...ent, layer, visible: ent.visible !== false, attributeOverrides: undefined, __resolvedColor: colorOf(ent), __resolvedChildren: children, __attValues: attValues };
+    return {
+      ...ent, layer, visible: ent.visible !== false, attributes: undefined, attributeOverrides: undefined,
+      __resolvedColor: colorOf(ent), __resolvedChildren: children, __attValues: attValues, __extraAttValues: extraAttValues,
+    };
   }
   return { ...ent, layer, visible: ent.visible !== false, __resolvedColor: colorOf(ent) };
 }
@@ -169,7 +179,8 @@ function displacedHandleMoves(
     destination: CadDocument, origin: CadDocument, auxiliaryHandles: ReadonlySet<string>,
   ) => {
     const handle = drawingHandle(entity);
-    if (!handle || own.get(handle) == null || auxiliaryHandles.has(handle)) return false;
+    if (!handle) return true;
+    if (own.get(handle) == null || auxiliaryHandles.has(handle)) return false;
     if (!other.has(handle)) return true;
     const index = other.get(handle);
     if (index == null) return false;
@@ -258,13 +269,14 @@ function detectMovedPairs(
   return onlyInA.flatMap((a) => { const pair = matches.get(a); return pair ? [pair] : []; });
 }
 
-function findDxfSaveMove(
+function findDxfSaveMoves(
   onlyInA: CadEntity[], onlyInB: CadEntity[], docA: CadDocument, docB: CadDocument,
   tol: number, offLayers?: ReadonlySet<string>,
 ) {
-  if (onlyInA.length * onlyInB.length > 250_000) return undefined;
+  if (onlyInA.length * onlyInB.length > 250_000) return [];
   const targets = onlyInB.map((entity) => ({ entity, point: movePoint(entity, docB), signature: compareSignature(entity, docB, offLayers) }));
-  let match: { pair: DwgCompareMovedPair; from: Point2D; to: Point2D } | undefined;
+  const orderPoints = (a: Point2D, b: Point2D) => a.x - b.x || a.y - b.y;
+  const candidates: { pair: DwgCompareMovedPair; from: Point2D; to: Point2D; first: Point2D; last: Point2D; distance: number }[] = [];
   for (const entity of onlyInA) {
     const from = movePoint(entity, docA);
     if (!from) continue;
@@ -273,11 +285,19 @@ function findDxfSaveMove(
       if (!to || hasHandle === Boolean(drawingHandle(target))) continue;
       const pair = movedPair(entity, target, to.x - from.x, to.y - from.y, docA, to, signature, tol, offLayers);
       if (!pair) continue;
-      if (match) return undefined;
-      match = { pair, from, to };
+      const [first, last] = orderPoints(from, to) <= 0 ? [from, to] : [to, from];
+      candidates.push({ pair, from, to, first, last, distance: Math.hypot(pair.dx, pair.dy) });
     }
   }
-  return match;
+  // Rank pairs in the same order from either drawing, including when distances tie.
+  candidates.sort((a, b) => a.distance - b.distance || orderPoints(a.first, b.first) || orderPoints(a.last, b.last));
+  const usedA = new Set<CadEntity>(), usedB = new Set<CadEntity>();
+  return candidates.filter(({ pair }) => {
+    if (usedA.has(pair.from) || usedB.has(pair.to)) return false;
+    usedA.add(pair.from);
+    usedB.add(pair.to);
+    return true;
+  });
 }
 
 /** True when two objects are the same drawing content (ignores internal ids and DXF handles). */
@@ -376,6 +396,7 @@ export function compareDrawings(docA: CadDocument, docB: CadDocument, tol = 1e-6
   let removed = onlyInA;
   let moved: DwgCompareMovedPair[] | undefined;
   let possibleDxfSaveMove: DwgCompareResult['possibleDxfSaveMove'];
+  let possibleDxfSaveMoves: DwgCompareResult['possibleDxfSaveMoves'];
   if (opts.detectMoves) {
     const canMatchByProximity = (entity: CadEntity) => !protectedPositions.has(entity) && (!hasDxfHandles || Boolean(drawingHandle(entity)));
     const movedByPosition = sharedDrawing || opts.dxfIdentity === 'handles' ? [] : detectMovedPairs(
@@ -385,15 +406,14 @@ export function compareDrawings(docA: CadDocument, docB: CadDocument, tol = 1e-6
         (onlyInA.some((e) => !drawingHandle(e)) || onlyInB.some((e) => !drawingHandle(e)))) {
       const pairedA = new Set(movedByPosition.map((pair) => pair.from));
       const pairedB = new Set(movedByPosition.map((pair) => pair.to));
-      const match = findDxfSaveMove(
+      const matches = findDxfSaveMoves(
         onlyInA.filter((e) => !pairedA.has(e) && !protectedPositions.has(e)),
         onlyInB.filter((e) => !pairedB.has(e) && !protectedPositions.has(e)),
         cmpA, cmpB, moveTolerance, offOrNone,
       );
-      if (match) {
-        possibleDxfSaveMove = { from: match.from, to: match.to };
-        if (opts.matchDxfSaveMove === true) movedByPosition.push(match.pair);
-      }
+      if (matches.length === 1) possibleDxfSaveMove = { from: matches[0].from, to: matches[0].to };
+      else if (matches.length > 1) possibleDxfSaveMoves = matches.map(({ from, to }) => ({ from, to }));
+      if (opts.matchDxfSaveMove === true) for (const match of matches) movedByPosition.push(match.pair);
     }
     const fromIds = new Set(movedByPosition.map((m) => m.from)), toIds = new Set(movedByPosition.map((m) => m.to));
     removed = onlyInA.filter((e) => !fromIds.has(e));
@@ -430,6 +450,7 @@ export function compareDrawings(docA: CadDocument, docB: CadDocument, tol = 1e-6
     ...(moved ? { moved } : {}),
     ...(needsDxfIdentityChoice ? { needsDxfIdentityChoice: true } : {}),
     ...(possibleDxfSaveMove ? { possibleDxfSaveMove } : {}),
+    ...(possibleDxfSaveMoves ? { possibleDxfSaveMoves } : {}),
     ...(opts.skipHiddenLayers ? { skippedHidden } : {}),
     comparedBlocks: docB.blocks,
     ...(cmpB !== docB ? { shownBlocks: cmpB.blocks } : {}),

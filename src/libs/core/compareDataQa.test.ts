@@ -1738,7 +1738,9 @@ describe('Post round 10 fixes', () => {
       return parseDxf(writeDxf(doc), name);
     };
     const a = make('A', [0, 100, 200, 300, 400, 500, 700]), b = make('B', [0, 900, 300, 500]);
-    expect(b.dxfAuxiliaryHandles).toHaveLength(4);
+    const insertHandle = Number.parseInt(b.entities.find((e) => e.type === 'insert')!.dxfHandle!, 16);
+    const occupiedByAttributes = [1, 2, 3].map((offset) => (insertHandle + offset).toString(16).toUpperCase());
+    expect(b.dxfAuxiliaryHandles).toEqual(expect.arrayContaining(occupiedByAttributes));
     for (const [left, right] of [[a, b], [b, a]] as const) {
       const result = compareDrawings(left, right, 1e-6, { detectMoves: true });
       expect(result.needsDxfIdentityChoice).toBeUndefined();
@@ -1879,6 +1881,116 @@ describe('Post round 10 fixes', () => {
       expect(result.needsDxfIdentityChoice).toBe(true);
       const chosen = compareDrawings(left, right, 1e-6, { detectMoves: true, skipHiddenLayers: true, dxfIdentity: 'handles' });
       expect(chosen.moved?.map((m) => Math.abs(m.dx))).toEqual([100, 100]);
+    }
+  });
+
+  it.each(['omitted', 'partial'])('compares %s attribute values to their DXF defaults without stacking a copy', (kind) => {
+    const live = withBlocks(createBlankDocument('Live', 'mm'));
+    const defs = live.blocks.STOL.attDefs!;
+    defs[0].defaultValue = 'ST-100';
+    defs[1].defaultValue = 'Conference chair';
+    const insert = chair(live, 'placed', 5000, 0);
+    insert.attributes = kind === 'partial' ? { VARENR: 'ST-100' } : undefined;
+    live.entities = [insert];
+    const saved = parseDxf(writeDxf(live), 'Saved');
+    for (const [a, b] of [[live, saved], [saved, live]] as const) {
+      const result = compareDrawings(a, b, 1e-6, { detectMoves: true });
+      expect(result.unchanged).toHaveLength(1);
+      expect(result.onlyInB).toEqual([]);
+      expect(importCompareEntitiesSafe(a, b, b.entities).skippedDuplicates).toBe(1);
+    }
+    live.entities[0] = { ...insert, position: { x: 5000, y: 50 } };
+    const choice = compareDrawings(live, saved, 1e-6, { detectMoves: true });
+    expect(choice.possibleDxfSaveMove).toBeDefined();
+    expect(compareDrawings(live, saved, 1e-6, { detectMoves: true, matchDxfSaveMove: true }).moved?.map((m) => m.dy)).toEqual([-50]);
+    live.entities[0] = { ...insert, attributes: { VARENR: '' } };
+    expect(compareDrawings(live, saved).onlyInB).toHaveLength(1);
+    live.entities[0] = { ...insert, attributes: { EXTRA: 'Room 12' } };
+    expect(compareDrawings(live, saved).onlyInB).toHaveLength(1);
+  });
+
+  it.each([0, 1])('keeps handles from paper layout index %i out of model replacement matches', (layoutIndex) => {
+    const make = (name: string, objects: [string, number][]) => {
+      const doc = createBlankDocument(name, 'mm');
+      doc.entities = objects.map(([dxfHandle, x]) => ({ ...line(doc, dxfHandle, x, 0, x + 10, 0), dxfHandle }));
+      if (layoutIndex === 1) doc.layouts.push({ ...doc.layouts[0], id: 'layout-test-2', name: 'Layout 2' });
+      doc.layouts[layoutIndex].paperEntities = [line(doc, 'paper', 5, 5, 15, 5)];
+      return parseDxf(writeDxf(doc), name);
+    };
+    const a = make('A', [['A0', -1000], ['A4', 100], ['A8', 200]]);
+    const paperHandle = a.layouts[layoutIndex].paperEntities![0].dxfHandle!;
+    expect(a.dxfAuxiliaryHandles).toContain(paperHandle);
+    const b = make('B', [['A0', -1000], ['A4', 0], ['A8', 100], [paperHandle, 200]]);
+    for (const [left, right] of [[a, b], [b, a]] as const) {
+      const result = compareDrawings(left, right, 1e-6, { detectMoves: true });
+      expect(result.needsDxfIdentityChoice).toBeUndefined();
+      expect(result.moved).toEqual([]);
+      expect(result.unchanged).toHaveLength(3);
+    }
+    const result = compareDrawings(a, b, 1e-6, { detectMoves: true });
+    const copied = importCompareEntitiesSafe(a, b, result.onlyInB);
+    expect(copied.doc.entities.at(-1)).toMatchObject({ p1: { x: 0 } });
+  });
+
+  it('reserves the handles of REGION_EDGE companions suppressed on DXF import', () => {
+    const a = createBlankDocument('A', 'mm'), b = createBlankDocument('B', 'mm');
+    a.entities = [0, 100, 200, 300, 400].map((x) => line(a, `at-${x}`, x, 0, x + 10, 0));
+    b.entities = [
+      line(b, 'zero', 0, 0, 10, 0),
+      { ...makeBaseProps(b), type: 'region', loops: [[{ x: 900, y: 0 }, { x: 920, y: 0 }, { x: 920, y: 20 }, { x: 900, y: 20 }]] },
+      line(b, 'at-200', 200, 0, 210, 0),
+      line(b, 'at-300', 300, 0, 310, 0),
+    ];
+    const aDxf = parseDxf(writeDxf(a), a.name), bDxf = parseDxf(writeDxf(b), b.name);
+    expect(bDxf.dxfAuxiliaryHandles).toContain(aDxf.entities[2].dxfHandle);
+    for (const [left, right] of [[aDxf, bDxf], [bDxf, aDxf]] as const) {
+      const result = compareDrawings(left, right, 1e-6, { detectMoves: true });
+      expect(result.needsDxfIdentityChoice).toBeUndefined();
+      expect(result.moved).toEqual([]);
+      expect(result.unchanged).toHaveLength(3);
+    }
+  });
+
+  it('offers the handles choice when a newly drawn line fills an old position', () => {
+    const base = createBlankDocument('A', 'mm');
+    const at = (x: number, dxfHandle?: string) => ({ ...line(base, `at-${x}`, x, 0, x + 10, 0), dxfHandle });
+    base.entities = [at(0, '20'), at(100, '21'), at(200, '22')];
+    const a = parseDxf(writeDxf(base), base.name);
+    const b = { ...a, id: 'independent-drawing', entities: [at(0, '20'), at(200, '21'), at(350, '22'), at(100)] };
+    for (const [left, right] of [[a, b], [b, a]] as const) {
+      const automatic = compareDrawings(left, right, 1e-6, { detectMoves: true });
+      expect(automatic.needsDxfIdentityChoice).toBe(true);
+      const handles = compareDrawings(left, right, 1e-6, { detectMoves: true, dxfIdentity: 'handles' });
+      expect(handles.moved?.map((move) => Math.abs(move.dx))).toEqual([100, 150]);
+    }
+  });
+
+  it.each(['R12 import', 'new drawing'])('offers two explicit geometric moves for a %s without pre-existing handles', (kind) => {
+    const positions = [0, 100, 200, 300, 400];
+    let a = createBlankDocument('A', 'mm');
+    if (kind === 'R12 import') {
+      const pairs = [
+        0, 'SECTION', 2, 'HEADER', 9, '$ACADVER', 1, 'AC1009', 9, '$HANDLING', 70, 0, 0, 'ENDSEC',
+        0, 'SECTION', 2, 'ENTITIES',
+        ...positions.flatMap((x) => [0, 'LINE', 8, '0', 10, x, 20, 0, 11, x + 10, 21, 0]),
+        0, 'ENDSEC', 0, 'EOF',
+      ];
+      a = parseDxf(pairs.join('\r\n') + '\r\n', 'A');
+    } else {
+      a.entities = positions.map((x) => line(a, `at-${x}`, x, 0, x + 10, 0));
+    }
+    const next = { ...a, entities: [0, 100, 200, 350, 450].map((x) => line(a, `at-${x}`, x, 0, x + 10, 0)) };
+    const b = parseDxf(writeDxf(next), 'B');
+    for (const [left, right, dx] of [[a, b, 50], [b, a, -50]] as const) {
+      const automatic = compareDrawings(left, right, 1e-6, { detectMoves: true });
+      expect(automatic.possibleDxfSaveMoves).toHaveLength(2);
+      expect(automatic.moved).toEqual([]);
+      const keep = compareDrawings(left, right, 1e-6, { detectMoves: true, matchDxfSaveMove: false });
+      expect(keep.onlyInB).toHaveLength(2);
+      const matched = compareDrawings(left, right, 1e-6, { detectMoves: true, matchDxfSaveMove: true });
+      expect(matched.moved?.map((move) => move.dx)).toEqual([dx, dx]);
+      expect(matched.onlyInB).toEqual([]);
+      expect(compareResultToCsv(matched).match(/^MOVED,/gm)).toHaveLength(2);
     }
   });
 
