@@ -115,6 +115,10 @@ export const SUITE07_UI_VERIFIED_COMMANDS = Array.from(
     'HELP',
     // Docked (non-modal) Script Console, verified in 7.2 side panels
     'JSRUN',
+    // Interactive canvas-pick / shared BEDIT & XREF dialog commands verified alongside BEDIT/XREF
+    'DYNBLOCKEDITOR',
+    'XATTACH',
+    'XCLIP',
     ...SUITE07_MODAL_CLI_COMMANDS.map((cmd) => SUITE07_ALIAS_TO_CANONICAL[cmd] ?? cmd),
   ]),
 );

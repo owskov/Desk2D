@@ -2,6 +2,40 @@
   "$comment": "Chronological changelog (newest first). Prepend a new release object here and run `npm run build` to publish it on /changelog/ and /da/changelog/. Set per-release `status` ('pre-release' | 'released') and optional `featureId` on highlights to deep-link into /features/.",
   "releases": [
     {
+      "version": "1.0.0-beta.6",
+      "date": "2026-12-08",
+      "status": "released",
+      "headlineEn": "1-Click In-App Auto-Updater (Web & Desktop), Split Parts Studio & Batch DXF Tools",
+      "headlineDa": "1-kliks opdatering direkte i appen (Web & Desktop), Split Parts & Batch DXF-værktøjer",
+      "headlinePreEn": "1-Click In-App Auto-Updater & Batch DXF Tools (in preparation)",
+      "headlinePreDa": "1-kliks opdatering i appen & Batch DXF-værktøjer (under klargøring)",
+      "summaryEn": "Introduces built-in version checking and 1-click signed in-app updates across the browser edition (/app/), native Windows/macOS/Linux desktop apps, and Portable ZIP — with CAD unsaved-work protection, configurable auto-update settings, Split Parts Studio, Batch DXF laser cleanup & filename engraving, and in-app video tutorials.",
+      "summaryDa": "Introducerer indbygget versionstjek og 1-kliks signerede opdateringer direkte i appen på tværs af browser-udgaven (/app/), native Windows/macOS/Linux desktop-apps og Portabel ZIP — med beskyttelse af ugemte tegninger, valgfri auto-opdatering, Split Parts Studio, Batch DXF laserrensning & filnavnsgravering samt indlejrede videoguides i F1 Hjælp.",
+      "highlights": [
+        {
+          "tagEn": "1-Click Auto-Updater",
+          "tagDa": "1-kliks opdatering",
+          "commands": ["CHECKUPDATE", "OPTIONS"],
+          "en": "Built-in update button in the topbar (hidden when up to date) with bilingual release notes, unsaved-drawing Save Gate, Ed25519-verified 1-click installs on desktop (Windows NSIS, macOS, Linux AppImage), instant Service Worker reload on web, and configurable Notify / Auto / Off mode in Settings.",
+          "da": "Indbygget opdateringsknap i topbaren (skjult når du er opdateret) med tosprogede release notes, sikkerhedstjek for ugemte tegninger, Ed25519-verificeret 1-kliks installation på desktop (Windows NSIS, macOS, Linux AppImage), øjeblikkelig web-opdatering og valg mellem Giv besked / Automatisk / Fra under Indstillinger."
+        },
+        {
+          "tagEn": "Batch DXF & Split Parts",
+          "tagDa": "Batch DXF & Split Parts",
+          "commands": ["SPLITPARTS", "LASERCLEAN", "ENGRAVE"],
+          "en": "Added Split Parts Studio (split multi-part drawings into individual DXF files), Batch DXF Laser Cleanup (remove duplicates, tiny fragments & open gaps across files), and Batch Filename/Text Engraving for laser & CNC parts.",
+          "da": "Tilføjet Split Parts Studio (opdel samlede tegninger i individuelle DXF-emner), Batch DXF Laserrensning (fjern dubletter, smårester og gab på tværs af filer) samt Batch Filnavns-/tekstgravering til laser- og CNC-emner."
+        },
+        {
+          "tagEn": "Help Videos & Preview Polish",
+          "tagDa": "Hjælpevideoer & Preview-løft",
+          "commands": ["HELP", "NEST"],
+          "en": "Integrated multilingual YouTube walkthroughs directly in F1 Help (via cookie-free desk2d.com/v/ links) and delivered major UX and accuracy upgrades across Preview tool groups (still safely gated behind Settings → Preview).",
+          "da": "Integrerede flersprogede YouTube-guides direkte i F1 Hjælp (via cookie-frie desk2d.com/v/-links) og gennemførte store UX- og præcisionsløft i Preview-værktøjsgrupperne (fortsat trygt bag Indstillinger → Preview)."
+        }
+      ]
+    },
+    {
       "version": "1.0.0-beta.5",
       "date": "2026-12-06",
       "status": "released",

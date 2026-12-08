@@ -516,7 +516,7 @@ export function LaserCleanupDialog(props: LaserCleanupDialogProps): React.ReactE
                 onBlur={(e) => e.target.value !== profile.removeLayers && patchProfile({ removeLayers: e.target.value })}
               />
             </label>
-            <label title="AutoCAD colour numbers (ACI 1–255) to remove, e.g. 1 = red.">
+            <label title="CAD colour numbers (ACI 1–255) to remove, e.g. 1 = red.">
               Remove colours{' '}
               <input
                 type="text"
@@ -590,7 +590,7 @@ export function LaserCleanupDialog(props: LaserCleanupDialogProps): React.ReactE
                 }}
               />
             </label>
-            <label title="AutoCAD colour number of the cut layer (7 = white/black, 1 = red, 3 = green, 5 = blue)">
+            <label title="CAD colour number (ACI) of the cut layer (7 = white/black, 1 = red, 3 = green, 5 = blue)">
               colour{' '}
               <input
                 type="number"

@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-12-08T05:58:50.243Z",
+  "generatedAt": "2026-12-08T06:18:23.338Z",
   "totals": {
     "declared": 290,
     "v1Active": 289,
@@ -20,9 +20,9 @@
     },
     "byMaturity": {
       "L0": 1,
-      "L1": 242,
+      "L1": 239,
       "L2": 29,
-      "L3": 18
+      "L3": 21
     }
   },
   "commands": [
@@ -5331,10 +5331,10 @@
       ],
       "oracleFamily": "blocks",
       "maturity": {
-        "level": "L1",
+        "level": "L3",
         "l1Engine": true,
-        "l2UiChrome": false,
-        "l3Workflow": false
+        "l2UiChrome": true,
+        "l3Workflow": true
       }
     },
     {
@@ -5358,10 +5358,10 @@
       ],
       "oracleFamily": "blocks",
       "maturity": {
-        "level": "L1",
+        "level": "L3",
         "l1Engine": true,
-        "l2UiChrome": false,
-        "l3Workflow": false
+        "l2UiChrome": true,
+        "l3Workflow": true
       }
     },
     {
@@ -7222,10 +7222,10 @@
       ],
       "oracleFamily": "blocks",
       "maturity": {
-        "level": "L1",
+        "level": "L3",
         "l1Engine": true,
-        "l2UiChrome": false,
-        "l3Workflow": false
+        "l2UiChrome": true,
+        "l3Workflow": true
       }
     },
     {

@@ -1365,12 +1365,12 @@ const XrefModal: React.FC<V3DialogsProps> = ({ doc, onClose, onCommitDoc, onLog,
         ) : (
           xrefs.map((xr) =>
             xr.type === 'xref' ? (
-              <div key={xr.id} className="layer-card" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 6 }}>
+              <div key={xr.id} className="layer-card xref-manager-row">
                 <div>
                   <strong>{xr.name}</strong> ({xr.entities.length} objects)
                   <div style={{ fontSize: 10, color: 'var(--text-dim)' }}>{xr.fileName} · {xr.loaded ? 'Loaded' : 'Unloaded'}</div>
                 </div>
-                <div style={{ display: 'flex', gap: 4 }}>
+                <div className="xref-manager-actions">
                   <button
                     type="button"
                     className="mini-btn"

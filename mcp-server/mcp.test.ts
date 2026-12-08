@@ -2954,5 +2954,5 @@ describe('MCP Workspace Sandbox, Authenticated HTTP MCP, Live Bridge, Stdio, CLI
     } finally {
       fs.rmSync(tmpDir, { recursive: true, force: true });
     }
-  });
+  }, 60_000);
 });

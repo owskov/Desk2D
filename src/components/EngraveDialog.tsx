@@ -632,7 +632,7 @@ export function EngraveDialog(props: EngraveDialogProps): React.ReactElement {
           Layer{' '}
           <DraftInput type="text" className="eng-w-md" data-testid="eng-layer" value={profile.layer} onCommit={(v) => setProfile({ layer: v })} />
         </label>
-        <label title="Pen number = AutoCAD colour index 1–255, written to each engraving object (and to the layer when Desk2D creates it — an existing layer keeps its colour and the row warns if it differs)">
+        <label title="Pen number = CAD colour index (ACI 1–255), written to each engraving object (and to the layer when Desk2D creates it — an existing layer keeps its colour and the row warns if it differs)">
           Pen / colour{' '}
           <DraftInput type="number" className="eng-w-sm" min={1} max={255} data-testid="eng-pen" value={profile.aci} onCommit={(v) => Number.isFinite(num(v)) && setProfile({ aci: num(v) })} />
           <span className="eng-swatch" style={{ background: aciToHex(profile.aci) }} aria-hidden="true" />

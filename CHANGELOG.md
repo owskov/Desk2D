@@ -7,8 +7,25 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.0.0-beta.6] - 2026-12-08
+
+Unified Web (`/app/`) and Cross-Platform Desktop release (`.exe`, `.msi`, Portable ZIP, macOS `.dmg`, Linux `.deb`/`.AppImage`) built from the exact same commit — introducing **1-Click In-App Auto-Updates** across all runtimes alongside batch DXF production tools.
+
+### Added
+- **In-App Version Check & 1-Click Auto-Updater (`CHECKUPDATE`, `OPTIONS`):**
+  - Compact topbar update pill (`↑ vX.Y.Z` / progress / `↻ Restart`, hidden when up to date) with bilingual EN/DA update dialog, release notes, and CAD Save Gate to protect unsaved drawings before restart.
+  - **Native Desktop (Tauri 2):** Ed25519-signed 1-click updates on Windows NSIS (`.exe`), macOS (`.app`), and Linux (`.AppImage`) backed by a signed rolling `updater-latest/latest.json` manifest, with automatic download-link fallback for MSI, `.deb`, Portable ZIP, and unsigned local builds.
+  - **Windows NSIS/WiX Hardening:** Crash-safe transactional WAL swap (`COMMITTED` + SHA-256 verification), single-instance mutex serialization, and WiX/NSIS mutual-exclusion guard.
+  - **Browser PWA & Portable ZIP:** Unified Service Worker update handoff (`DESK2D_SKIP_WAITING`) and zero-install PowerShell launcher update check, plus `notify` / `auto` / `off` update preference in `OPTIONS`.
+- **Split Parts Studio (`SPLITPARTS`) & Batch DXF Production Tools (`LASERCLEAN`, `ENGRAVE`):**
+  - Split multi-part drawings into individual DXF files, batch-clean DXF files for laser cutting, and batch-engrave filenames/text onto DXF parts.
+- **In-App YouTube Video Guides (`F1` Help Center):**
+  - Added quick-access multilingual YouTube tutorial links directly inside the offline F1 Help Center via cookie-free `desk2d.com/v/` redirects.
+- **Top-Menu Graduation Discoverability Guardrails:**
+  - Declarative `primaryCommands` / `ribbonTabs` derivation in `featureRegistry.ts` with automated Vitest + Suite 07/08 gates ensuring graduated features are always reachable in Core mode.
+
 ### Changed
-- CNC/CAM Preview now has visible Output tools, a review step for geometry repairs, an on-canvas cut list that counts holes separately, and a guided G-code workflow with a zoomable preview.
+- **Preview Feature Groups (gated behind Settings → Preview):** Comprehensive UX, accuracy, and stability upgrades across CNC/CAM, Blocks/Attributes/XREF, Regions/Booleans/Curves, Tables/GD&T/Fields/Styles, Power Edit, Sheets/Publish/Packaging, and LISP/Scripts/JS Macros.
 
 ### Removed
 - Retired the experimental `FINGERJOINT` and `TABSLOT` commands. They did not produce configurable, matched parts ready for assembly.

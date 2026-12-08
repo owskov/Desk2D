@@ -24,7 +24,7 @@ export const SCRIPTING_HELP_ARTICLES: readonly HelpArticle[] = [
     ],
     tips: [
       '.scr = the same text you would type in the command line, one command per line. No variables or loops.',
-      'LISP = AutoCAD-style programming language. (defun c:NAME …) creates a new command you can type.',
+      'LISP = classic CAD programming language. (defun c:NAME …) creates a new command you can type.',
       'JavaScript = normal modern JavaScript with a small cad.* API. It runs isolated: no internet, no files, no access to other data.',
     ],
     relatedCommands: ['APPLOAD', 'SCRIPT', 'JSRUN', 'ALIASEDIT'],
@@ -54,7 +54,7 @@ export const SCRIPTING_HELP_ARTICLES: readonly HelpArticle[] = [
     categoryLabel: 'Desktop App, Performance & FAQ',
     title: 'CAD LISP (.lsp): syntax and examples',
     summary: 'LISP code is written in parentheses: (function argument …). Use it for loops, maths and your own commands.',
-    keywords: ['lisp', 'autolisp', 'defun', 'ssget', 'entget', 'entmake', 'repeat', 'while', 'foreach', 'setq', 'syntax', 'example'],
+    keywords: ['lisp', 'cadlisp', 'defun', 'ssget', 'entget', 'entmake', 'repeat', 'while', 'foreach', 'setq', 'syntax', 'example'],
     steps: [
       'Variables: (setq r 10)   Maths: (+ 1 2) (* r 2) (sqrt 16)   Text: (strcat "Hole " (itoa 3))',
       'Loops: (repeat 6 …)  (while (< i 6) … (setq i (1+ i)))  (foreach p liste …)',
@@ -107,7 +107,7 @@ export const SCRIPTING_HELP_ARTICLES: readonly HelpArticle[] = [
       'To call a built-in command from LISP, use its command name in (command ...). Shortcuts work at the command line and as command words in .scr files.',
       'If the shortcut already means something (for example L = LINE), you are asked before it is changed.',
       'Choose "All drawings" to keep the shortcut on this computer for every drawing, or "This drawing" to save it in the .f2d file only.',
-      'Import/Export .pgp reads and writes AutoCAD-style alias files (HUL, *CIRCLE).',
+      'Import/Export .pgp reads and writes standard CAD alias files (HUL, *CIRCLE).',
     ],
     relatedCommands: ['ALIASEDIT'],
   },
