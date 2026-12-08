@@ -433,8 +433,8 @@ export const RIBBON_TAB_DISPLAY_INFO: Readonly<Record<RibbonTabId, RibbonTabDisp
     id: 'insert',
     labelEn: 'Insert',
     labelDa: 'Indsæt',
-    summaryEn: 'Blocks, PDF/SVG, Images, Parts',
-    summaryDa: 'Blokke, PDF/SVG, Billeder, Dele',
+    summaryEn: 'Blocks, PDF/SVG/AI, Images, Parts',
+    summaryDa: 'Blokke, PDF/SVG/AI, Billeder, Dele',
   },
   annotate: {
     id: 'annotate',
@@ -461,8 +461,8 @@ export const RIBBON_TAB_DISPLAY_INFO: Readonly<Record<RibbonTabId, RibbonTabDisp
     id: 'tools',
     labelEn: 'Tools',
     labelDa: 'Værktøjer',
-    summaryEn: 'Measure, Nesting, Scripts, Audit',
-    summaryDa: 'Mål, Nesting, Scripts, Tjek',
+    summaryEn: 'Measure, Nesting, AI → Laser, Scripts',
+    summaryDa: 'Mål, Nesting, AI → Laser, Scripts',
   },
   poweredit: {
     id: 'poweredit',
