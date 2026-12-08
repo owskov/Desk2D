@@ -2726,6 +2726,7 @@ export function parseDxfWithStats(
   fileName = 'Imported_DXF',
 ): {
   doc: CadDocument;
+  sourceLayerCount: number;
   skippedCount: number;
   skippedTypes: string[];
   hasExplicitUnits: boolean;
@@ -2764,6 +2765,7 @@ export function parseDxfWithStats(
   const doc = createBlankDocument(fileName.replace(/\.dxf$/i, ''), 'mm');
 
   const layersMap = new Map<string, Layer>();
+  const sourceLayerNames = new Set<string>();
   for (const l of doc.layers) layersMap.set(l.name.toUpperCase(), l);
   const layerHandleToName = new Map<string, string>();
   const dimStylesMap = new Map<string, DimStyle>();
@@ -3026,6 +3028,7 @@ export function parseDxfWithStats(
             }
             if (name) {
               if (handle) layerHandleToName.set(handle, name);
+              sourceLayerNames.add(name.toUpperCase());
               layersMap.set(name.toUpperCase(), {
                 name,
                 color: trueColor !== undefined ? dxfTrueColorToHex(trueColor) : aciToHex(Math.abs(aci)),
@@ -3641,6 +3644,7 @@ export function parseDxfWithStats(
     ...doc.layouts.flatMap((l) => l.paperEntities ?? []),
   ];
   for (const e of allRefEntities) {
+    sourceLayerNames.add(e.layer.toUpperCase());
     if (!layersMap.has(e.layer.toUpperCase())) {
       layersMap.set(e.layer.toUpperCase(), {
         name: e.layer,
@@ -3705,6 +3709,7 @@ export function parseDxfWithStats(
   }
   return {
     doc,
+    sourceLayerCount: sourceLayerNames.size,
     skippedCount: skipped.count,
     skippedTypes: Array.from(skipped.types),
     hasExplicitUnits,
