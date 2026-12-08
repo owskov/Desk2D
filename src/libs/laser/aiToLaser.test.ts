@@ -1914,5 +1914,163 @@ describe('AI-to-Laser Studio Engine (aiToLaser.ts)', () => {
       const pLast = rtSpline.points[rtSpline.points.length - 1];
       expect(Math.hypot(pLast.x - p0.x, pLast.y - p0.y)).toBeLessThan(1e-3);
     }
+
+    // 25. Two adjacent 10x10 unjoined boxes sharing edge (10,0)-(10,10) BOTH close cleanly (Neon R13 P1)!
+    for (const sameLayer of [true, false]) {
+      for (const preset of ['auto', 'cut-only'] as const) {
+        const adjDoc = createBlankDocument(`AdjBoxes_${sameLayer}_${preset}`, 'mm');
+        adjDoc.layers.push(
+          { name: 'PanelA', color: '#ef4444', linetype: 'CONTINUOUS', lineweight: 0.1, visible: true, locked: false, frozen: false, printable: true },
+          { name: 'PanelB', color: '#ef4444', linetype: 'CONTINUOUS', lineweight: 0.1, visible: true, locked: false, frozen: false, printable: true },
+        );
+        const mkL = (x1: number, y1: number, x2: number, y2: number, layer: string) => ({
+          ...mkLine(x1, y1, x2, y2),
+          layer,
+        });
+        const lA = sameLayer ? 'PanelA' : 'PanelA';
+        const lB = sameLayer ? 'PanelA' : 'PanelB';
+        adjDoc.entities = [
+          mkL(0, 0, 10, 0, lA), mkL(10, 0, 10, 10, lA), mkL(10, 10, 0, 10, lA), mkL(0, 10, 0, 0, lA),
+          mkL(10, 0, 20, 0, lB), mkL(20, 0, 20, 10, lB), mkL(20, 10, 10, 10, lB), mkL(10, 10, 10, 0, lB),
+        ];
+        const adjRes = prepareAiForLaser(adjDoc, getAiLaserPreset(preset));
+        expect(adjRes.ready).toBe(true);
+        expect(adjRes.cutEntities.length).toBe(2);
+        expect(adjRes.scoreEntities.length).toBe(0);
+        expect(adjRes.stats.widthMm).toBeCloseTo(20, 1);
+      }
+    }
+    // Even with removeDuplicates: false, 1 rect + 1 reversed duplicate edge still closes the 50x50 square cleanly!
+    const noDedupeDupDoc = createBlankDocument('NoDedupeDupRect', 'mm');
+    noDedupeDupDoc.entities = [
+      mkLine(0, 0, 50, 0), mkLine(50, 0, 50, 50), mkLine(50, 50, 0, 50), mkLine(0, 50, 0, 0),
+      mkLine(50, 0, 0, 0), // reversed duplicate edge!
+    ];
+    const noDedupeDupRes = prepareAiForLaser(noDedupeDupDoc, { ...getAiLaserPreset('auto'), removeDuplicates: false });
+    expect(noDedupeDupRes.ready).toBe(true);
+    expect(noDedupeDupRes.cutEntities.length).toBe(1);
+
+    // 26. Collinear 3-line chain `(0,0)->(10,0)->(20,0)->(0,0)` NEVER closes into a 0-area double-cut polyline (Sol R13 P2-1)!
+    const collinearDoc = createBlankDocument('Collinear3Lines', 'mm');
+    collinearDoc.entities = [mkLine(0, 0, 10, 0), mkLine(10, 0, 20, 0), mkLine(20, 0, 0, 0)];
+    const collinearRes = prepareAiForLaser(collinearDoc, getAiLaserPreset('auto'));
+    expect(collinearRes.cutEntities.length).toBe(0);
+    expect(collinearRes.ready).toBe(false);
+
+    // 27. Unclamped CV NURBS spline whose evaluated endpoints are 33.33 mm apart NEVER falsely micro-gap closes (Sol R13 P2-2)!
+    const unclampedDoc = createBlankDocument('UnclampedNurbs', 'mm');
+    unclampedDoc.entities = [
+      {
+        id: createId(),
+        type: 'spline',
+        layer: '0',
+        color: '#ef4444',
+        linetype: 'CONTINUOUS',
+        lineweight: 0.1,
+        ltscale: 1,
+        visible: true,
+        mode: 'cv',
+        degree: 3,
+        closed: false,
+        knots: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10],
+        points: [
+          { x: 0, y: 0 }, { x: 20, y: 0 }, { x: 20, y: 20 }, { x: 0, y: 20 },
+          { x: -20, y: 20 }, { x: -20, y: 0 }, { x: 0, y: 0.3 },
+        ],
+      },
+    ];
+    const unclampedRes = prepareAiForLaser(unclampedDoc, getAiLaserPreset('exact-curves'));
+    expect(unclampedRes.stats.microGapsClosed).toBe(0);
+    expect(unclampedRes.cutEntities.length).toBe(0);
+    expect(unclampedRes.ready).toBe(false);
+
+    // 28. Nested block overrides are independent of `doc.blocks` key order, inner `'cut'` beats outer `'engrave'`,
+    //     and unreferenced blocks NEVER leak hidden layers into `result.layers` (Neon R13 P2-2)!
+    for (const reverseKeys of [false, true]) {
+      const deepDoc = createBlankDocument(`DeepOverride_${reverseKeys}`, 'mm');
+      deepDoc.layers.push(
+        { name: 'CutGeom', color: '#ef4444', linetype: 'CONTINUOUS', lineweight: 0.1, visible: true, locked: false, frozen: false, printable: true },
+        { name: 'MidGroup', color: '#888888', linetype: 'CONTINUOUS', lineweight: 0.1, visible: true, locked: false, frozen: false, printable: true },
+        { name: 'InnerGroup', color: '#888888', linetype: 'CONTINUOUS', lineweight: 0.1, visible: true, locked: false, frozen: false, printable: true },
+        { name: 'UnusedHidden', color: '#888888', linetype: 'CONTINUOUS', lineweight: 0.1, visible: false, locked: false, frozen: false, printable: true },
+      );
+      const innerBlk = { name: 'InnerBlk', basePoint: { x: 0, y: 0 }, entities: [makeRectPolyline(0, 0, 20, 20, 'CutGeom', '#ef4444')] };
+      const midBlk = {
+        name: 'MidBlk',
+        basePoint: { x: 0, y: 0 },
+        entities: [{
+          id: createId(), type: 'insert' as const, blockName: 'InnerBlk', position: { x: 0, y: 0 },
+          scaleX: 1, scaleY: 1, rotation: 0, layer: 'InnerGroup', color: 'BYLAYER', linetype: 'CONTINUOUS' as const, lineweight: 0.1, ltscale: 1, visible: true,
+        }],
+      };
+      const outerBlk = {
+        name: 'OuterBlk',
+        basePoint: { x: 0, y: 0 },
+        entities: [{
+          id: createId(), type: 'insert' as const, blockName: 'MidBlk', position: { x: 0, y: 0 },
+          scaleX: 1, scaleY: 1, rotation: 0, layer: 'MidGroup', color: 'BYLAYER', linetype: 'CONTINUOUS' as const, lineweight: 0.1, ltscale: 1, visible: true,
+        }],
+      };
+      const unusedBlk = {
+        name: 'UnusedBlk',
+        basePoint: { x: 0, y: 0 },
+        entities: [{
+          id: createId(), type: 'insert' as const, blockName: 'InnerBlk', position: { x: 0, y: 0 },
+          scaleX: 1, scaleY: 1, rotation: 0, layer: 'UnusedHidden', color: 'BYLAYER', linetype: 'CONTINUOUS' as const, lineweight: 0.1, ltscale: 1, visible: true,
+        }],
+      };
+      deepDoc.blocks = reverseKeys
+        ? { MidBlk: midBlk, OuterBlk: outerBlk, InnerBlk: innerBlk, UnusedBlk: unusedBlk }
+        : { OuterBlk: outerBlk, MidBlk: midBlk, InnerBlk: innerBlk, UnusedBlk: unusedBlk };
+      deepDoc.entities = [{
+        id: createId(), type: 'insert', blockName: 'OuterBlk', position: { x: 0, y: 0 },
+        scaleX: 1, scaleY: 1, rotation: 0, layer: '0', color: 'BYLAYER', linetype: 'CONTINUOUS', lineweight: 0.1, ltscale: 1, visible: true,
+      }];
+      const deepRes = prepareAiForLaser(deepDoc, {
+        ...getAiLaserPreset('auto'),
+        layerRoles: { MidGroup: 'score', InnerGroup: 'engrave' },
+      });
+      expect(deepRes.engraveEntities.length).toBe(1);
+      expect(deepRes.scoreEntities.length).toBe(0);
+      expect(deepRes.layers.some((l) => l.name === 'UnusedHidden')).toBe(false);
+
+      const innerCutRes = prepareAiForLaser(deepDoc, {
+        ...getAiLaserPreset('auto'),
+        layerRoles: { MidGroup: 'engrave', InnerGroup: 'cut' },
+      });
+      expect(innerCutRes.cutEntities.length).toBe(1);
+      expect(innerCutRes.engraveEntities.length).toBe(0);
+    }
+
+    // 29. Closed 2-cubic Bezier almond/lens spline fits into a 2-vertex bulged closed polyline (`arcsFitted === 2`, Neon R13 P2-3)!
+    const almondDoc = createBlankDocument('AlmondTwoArc', 'mm');
+    almondDoc.entities = [
+      {
+        id: createId(),
+        type: 'spline',
+        layer: '0',
+        color: '#ef4444',
+        linetype: 'CONTINUOUS',
+        lineweight: 0.1,
+        ltscale: 1,
+        visible: true,
+        mode: 'cv',
+        degree: 3,
+        closed: true,
+        knots: [0, 0, 0, 0, 1, 1, 1, 2, 2, 2, 2],
+        points: [
+          { x: -10, y: 0 }, { x: -4.5, y: 5.5 }, { x: 4.5, y: 5.5 }, { x: 10, y: 0 },
+          { x: 4.5, y: -5.5 }, { x: -4.5, y: -5.5 }, { x: -10, y: 0 },
+        ],
+      },
+    ];
+    const almondRes = prepareAiForLaser(almondDoc, getAiLaserPreset('auto'));
+    expect(almondRes.ready).toBe(true);
+    expect(almondRes.stats.arcsFitted).toBe(2);
+    expect(almondRes.cutEntities[0].type).toBe('polyline');
+    if (almondRes.cutEntities[0].type === 'polyline') {
+      expect(almondRes.cutEntities[0].closed).toBe(true);
+      expect(almondRes.cutEntities[0].vertices.length).toBe(2);
+    }
   });
 });

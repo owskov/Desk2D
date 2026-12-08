@@ -538,6 +538,15 @@ function entityEndpoints(e: CadEntity): { start: Point2D; end: Point2D } | null 
     };
   }
   if (e.type === 'spline' && !e.closed && e.points.length >= 2) {
+    if (e.mode === 'cv') {
+      const pts = getCachedSplinePoints(e, 16);
+      if (pts.length >= 2) {
+        return {
+          start: { x: pts[0].x, y: pts[0].y },
+          end: { x: pts[pts.length - 1].x, y: pts[pts.length - 1].y },
+        };
+      }
+    }
     return { start: e.points[0], end: e.points[e.points.length - 1] };
   }
   return null;
@@ -1405,7 +1414,8 @@ function optimizeEntityCurves(
       }
     }
     if (!isClosed) newVerts.push({ x: v[n - 1].x, y: v[n - 1].y });
-    if (newVerts.length >= (isClosed ? 3 : 2) && newVerts.length < v.length) {
+    const minMixedVerts = isClosed && totalArcs === 0 ? 3 : 2;
+    if (newVerts.length >= minMixedVerts && newVerts.length < v.length) {
       return {
         entity: { ...e, vertices: newVerts },
         microRemoved: totalMicro,
@@ -1464,7 +1474,8 @@ function optimizeEntityCurves(
     };
   }
 
-  if (fitted.vertices.length >= (sampled.closed ? 3 : 2)) {
+  const minFittedVerts = sampled.closed && fitted.arcCount === 0 ? 3 : 2;
+  if (fitted.vertices.length >= minFittedVerts) {
     return {
       entity: {
         ...baseStyle,
@@ -1526,8 +1537,54 @@ function joinOpenEntities(
   const out: Array<{ entity: CadEntity; sourceLayer: string }> = [];
   let joinedCount = 0;
 
-  // Precompute endpoints
+  // Precompute endpoints and open vertex chains
   const endpoints = items.map((it) => entityEndpoints(it.entity));
+  const vertsCache: Array<PolylineVertex[] | null> = new Array(items.length).fill(null);
+  const getOpenVerts = (idx: number): PolylineVertex[] => {
+    let v = vertsCache[idx];
+    if (!v) {
+      v = entityToOpenVertices(items[idx].entity, curveTolMm);
+      vertsCache[idx] = v;
+    }
+    return v;
+  };
+
+  // Tangent of a polyline segment `a -> b` (with optional bulge on `a`) at start (`atEnd=false`) or end (`atEnd=true`).
+  const segTangent = (a: PolylineVertex, b: PolylineVertex, atEnd: boolean): Point2D | null => {
+    const dx = b.x - a.x;
+    const dy = b.y - a.y;
+    const len = Math.hypot(dx, dy);
+    if (len < 1e-9) return null;
+    const ux = dx / len;
+    const uy = dy / len;
+    const bulge = a.bulge ?? 0;
+    if (Math.abs(bulge) < 1e-6) return { x: ux, y: uy };
+    // Deflection angle between chord and arc tangent is 2*atan(bulge): -theta at start, +theta at end
+    const theta = 2 * Math.atan(bulge) * (atEnd ? 1 : -1);
+    const c = Math.cos(theta);
+    const s = Math.sin(theta);
+    return { x: ux * c - uy * s, y: ux * s + uy * c };
+  };
+
+  const chainHasEnclosedArea = (verts: readonly PolylineVertex[]): boolean => {
+    if (verts.length < 3) return false;
+    const hasB = verts.some((v) => v.bulge && Math.abs(v.bulge) > 1e-6);
+    if (verts.length < 4 && !hasB) return false;
+    const loopVerts = verts.slice(0, -1);
+    const pts: Point2D[] = [];
+    const tol = Math.max(0.05, curveTolMm);
+    for (let k = 0; k < loopVerts.length; k++) {
+      const a = loopVerts[k];
+      const b = loopVerts[(k + 1) % loopVerts.length];
+      if (a.bulge && Math.abs(a.bulge) > 1e-6) {
+        const arcPts = bulgeArcPoints(a, b, a.bulge, tol);
+        for (let m = 0; m < arcPts.length - 1; m++) pts.push(arcPts[m]);
+      } else {
+        pts.push({ x: a.x, y: a.y });
+      }
+    }
+    return pts.length >= 3 && Math.abs(polygonSignedArea(pts)) > 1e-3;
+  };
 
   for (let i = 0; i < items.length; i++) {
     if (used[i]) continue;
@@ -1543,36 +1600,143 @@ function joinOpenEntities(
     let head = ep.start;
     let tail = ep.end;
     let members = 1;
+    let turnSum = 0;
     const base = items[i].entity;
     const sourceLayer = items[i].sourceLayer;
 
     let progress = true;
     while (progress) {
       progress = false;
+      const curVerts = chainVerts ?? getOpenVerts(i);
+      const curTailPrev = curVerts.length >= 2 ? curVerts[curVerts.length - 2] : null;
+      const curTail = curVerts[curVerts.length - 1];
+      const curHead = curVerts[0];
+      const curHeadNext = curVerts.length >= 2 ? curVerts[1] : null;
+      const tailInTan = curTailPrev ? segTangent(curTailPrev, curTail, true) : null;
+      const headOutTan = curHeadNext ? segTangent(curHead, curHeadNext, false) : null;
+      const prefSign = Math.abs(turnSum) > 0.2 ? Math.sign(turnSum) : 1;
+
       let bestIdx = -1;
       let bestMode: 'tail-start' | 'tail-end' | 'head-end' | 'head-start' = 'tail-start';
       let bestD = tolMm + 1e-9;
+      let bestPriority = -Infinity;
+      let bestTurnAng = 0;
+
+      const consider = (
+        j: number,
+        mode: 'tail-start' | 'tail-end' | 'head-end' | 'head-start',
+        d: number,
+      ) => {
+        if (d > tolMm + 1e-9) return;
+        if (d > bestD + 1e-4) return;
+        const rawNext = getOpenVerts(j);
+        if (rawNext.length < 2) return;
+        const oriented =
+          mode === 'tail-end' || mode === 'head-start' ? reversePolylineVertices(rawNext) : rawNext;
+        const attachAtTail = mode === 'tail-start' || mode === 'tail-end';
+
+        // Anti-backtrack guard: never immediately retrace the adjacent chain segment (prevents
+        // duplicate open edges from collapsing into 0-area hairpins while keeping shared edges intact!).
+        if (attachAtTail && curTailPrev) {
+          const outTan = segTangent(oriented[0], oriented[1], false);
+          if (tailInTan && outTan) {
+            const dot = tailInTan.x * outTan.x + tailInTan.y * outTan.y;
+            if (dot < -0.995) {
+              const prevBulge = Math.abs(curTailPrev.bulge ?? 0);
+              const nextBulge = Math.abs(oriented[0].bulge ?? 0);
+              if (
+                (prevBulge < 1e-6 && nextBulge < 1e-6) ||
+                dist(oriented[1], curTailPrev) <= Math.max(tolMm, 0.05)
+              ) {
+                return;
+              }
+            }
+          }
+        } else if (!attachAtTail && curHeadNext) {
+          const inTan = segTangent(oriented[oriented.length - 2], oriented[oriented.length - 1], true);
+          if (inTan && headOutTan) {
+            const dot = inTan.x * headOutTan.x + inTan.y * headOutTan.y;
+            if (dot < -0.995) {
+              const firstBulge = Math.abs(curHead.bulge ?? 0);
+              const prevNextBulge = Math.abs(oriented[oriented.length - 2].bulge ?? 0);
+              if (
+                (firstBulge < 1e-6 && prevNextBulge < 1e-6) ||
+                dist(oriented[oriented.length - 2], curHeadNext) <= Math.max(tolMm, 0.05)
+              ) {
+                return;
+              }
+            }
+          }
+        }
+
+        // Compute signed turn angle and closure priority for deterministic junction resolution
+        let turnAng = 0;
+        if (attachAtTail && tailInTan) {
+          const outTan = segTangent(oriented[0], oriented[1], false);
+          if (outTan) {
+            turnAng = Math.atan2(
+              tailInTan.x * outTan.y - tailInTan.y * outTan.x,
+              tailInTan.x * outTan.x + tailInTan.y * outTan.y,
+            );
+          }
+        } else if (!attachAtTail && headOutTan) {
+          const inTan = segTangent(oriented[oriented.length - 2], oriented[oriented.length - 1], true);
+          if (inTan) {
+            turnAng = Math.atan2(
+              inTan.x * headOutTan.y - inTan.y * headOutTan.x,
+              inTan.x * headOutTan.x + inTan.y * headOutTan.y,
+            );
+          }
+        }
+
+        const newHead = attachAtTail ? head : oriented[0];
+        const newTail = attachAtTail ? oriented[oriented.length - 1] : tail;
+        const candidateCloses = dist(newHead, newTail) <= tolMm;
+        let priority = 0;
+        if (candidateCloses) {
+          const candChain = attachAtTail
+            ? [...curVerts.slice(0, -1), ...oriented]
+            : [...oriented.slice(0, -1), ...curVerts];
+          if (chainHasEnclosedArea(candChain)) priority = 100;
+        }
+        if (priority === 0) {
+          // At T/X junctions (e.g. adjacent boxes sharing an edge), prefer minimal-cycle turning
+          // in the established winding direction over straight bypass!
+          if (Math.abs(turnAng) > 0.1) {
+            priority = turnAng * prefSign > 0 ? 2 + Math.abs(turnAng) : 0.5 - Math.abs(turnAng) / Math.PI;
+          } else {
+            priority = 1;
+          }
+        }
+
+        const strictlyCloser = d < bestD - 1e-4;
+        const tiedDistBetterPriority = Math.abs(d - bestD) <= 1e-4 && priority > bestPriority + 1e-6;
+        if (bestIdx < 0 || strictlyCloser || tiedDistBetterPriority) {
+          bestD = d;
+          bestIdx = j;
+          bestMode = mode;
+          bestPriority = priority;
+          bestTurnAng = turnAng;
+        }
+      };
 
       for (let j = 0; j < items.length; j++) {
         if (used[j] || items[j].sourceLayer !== sourceLayer) continue;
         const epj = endpoints[j];
         if (!epj) continue;
-        const dTS = dist(tail, epj.start);
-        if (dTS < bestD) { bestD = dTS; bestIdx = j; bestMode = 'tail-start'; }
-        const dTE = dist(tail, epj.end);
-        if (dTE < bestD) { bestD = dTE; bestIdx = j; bestMode = 'tail-end'; }
-        const dHE = dist(head, epj.end);
-        if (dHE < bestD) { bestD = dHE; bestIdx = j; bestMode = 'head-end'; }
-        const dHS = dist(head, epj.start);
-        if (dHS < bestD) { bestD = dHS; bestIdx = j; bestMode = 'head-start'; }
+        consider(j, 'tail-start', dist(tail, epj.start));
+        consider(j, 'tail-end', dist(tail, epj.end));
+        consider(j, 'head-end', dist(head, epj.end));
+        consider(j, 'head-start', dist(head, epj.start));
       }
 
       if (bestIdx >= 0) {
         used[bestIdx] = 1;
         members++;
         progress = true;
-        if (!chainVerts) chainVerts = entityToOpenVertices(base, curveTolMm);
-        const nextVerts = entityToOpenVertices(items[bestIdx].entity, curveTolMm);
+        turnSum += bestTurnAng;
+        if (!chainVerts) chainVerts = getOpenVerts(i);
+        const nextVerts = getOpenVerts(bestIdx);
 
         if (bestMode === 'tail-start') {
           chainVerts = [...chainVerts.slice(0, -1), ...nextVerts];
@@ -1587,17 +1751,13 @@ function joinOpenEntities(
         }
         head = chainVerts[0];
         tail = chainVerts[chainVerts.length - 1];
-        const chainHasBulge = chainVerts.some((v) => v.bulge && Math.abs(v.bulge) > 1e-6);
-        if (dist(head, tail) <= tolMm && (chainVerts.length >= 4 || (chainHasBulge && chainVerts.length >= 3))) break;
+        if (dist(head, tail) <= tolMm && chainHasEnclosedArea(chainVerts)) break;
       }
     }
 
     if (members > 1 && chainVerts) {
       joinedCount += members;
-      const hasBulge = chainVerts.some((v) => v.bulge && Math.abs(v.bulge) > 1e-6);
-      const closed =
-        dist(chainVerts[0], chainVerts[chainVerts.length - 1]) <= tolMm &&
-        (chainVerts.length >= 4 || (hasBulge && chainVerts.length >= 3));
+      const closed = dist(chainVerts[0], chainVerts[chainVerts.length - 1]) <= tolMm && chainHasEnclosedArea(chainVerts);
       if (closed) chainVerts = chainVerts.slice(0, -1);
       const pl: PolylineEntity = {
         id: createId(),
@@ -2458,56 +2618,73 @@ export function prepareAiForLaser(
     }
   };
 
-  // Precompute a shallow block-table clone where any nested INSERT on a hidden/frozen or `'ignore'`-overridden
-  // layer is flagged `visible: false`, so `explodeEntity` propagates nested hidden-layer state EVEN through `clipPolygon`!
-  // Also collect any nested INSERT layers that have explicit non-ignore `layerRoles` overrides (`'cut'|'score'|'engrave'`)
-  // so nested group role overrides are preserved at any nesting depth (and register hidden nested insert layers in `layers`).
-  let flaggedNestedBlocksDoc: CadDocument | null = null;
-  const nestedOverrideDocs: Array<{ layer: string; role: AiLaserRole; flaggedDoc: CadDocument }> = [];
-  {
-    let anyFlagged = false;
-    const nextBlocks: typeof doc.blocks = {};
-    const overriddenNestedLayerSet = new Set<string>();
-    for (const [bName, blk] of Object.entries(doc.blocks)) {
-      let blkChanged = false;
-      const nextEnts = blk.entities.map((be) => {
-        if (be.type === 'insert' && be.visible !== false && be.layer !== '0') {
+  // Collect ONLY blocks actually referenced by active top-level entities (respecting `scopeIds` & visibility),
+  // computing exact nesting depth for each nested INSERT so:
+  // 1) Unreferenced blocks NEVER leak hidden layers into `result.layers`
+  // 2) Hidden/ignored nested INSERTs propagate through `clipPolygon`
+  // 3) Explicit nested `layerRoles` overrides apply in deterministic outermost->innermost depth order
+  //    (completely independent of `doc.blocks` key order, and letting inner `'cut'` override outer `'engrave'`!).
+  const collectReachableNestedInserts = (
+    rootBlockName: string,
+  ): {
+    hiddenKeys: Set<string>;
+    overrideByDepth: Map<number, Map<AiLaserRole, Set<string>>>;
+  } => {
+    const hiddenKeys = new Set<string>();
+    const overrideByDepth = new Map<number, Map<AiLaserRole, Set<string>>>();
+    const visit = (bName: string, depth: number, ancestors: Set<string>) => {
+      if (depth > 12 || ancestors.has(bName)) return;
+      const blk = doc.blocks[bName];
+      if (!blk) return;
+      const nextAnc = new Set(ancestors);
+      nextAnc.add(bName);
+      for (let ei = 0; ei < blk.entities.length; ei++) {
+        const be = blk.entities[ei];
+        if (be.type !== 'insert' || be.visible === false) continue;
+        if (be.layer !== '0') {
           const bl = getLayer(doc, be.layer);
           const ov = options.layerRoles[be.layer];
           const hiddenByLayer = bl ? (!bl.visible || bl.frozen) : false;
           if (hiddenByLayer) touchLayer(be.layer);
+          const key = `${bName}\0${ei}`;
           if (ov === 'ignore' || (options.ignoreHiddenLayers && hiddenByLayer && (!ov || ov === 'auto'))) {
-            blkChanged = true;
-            anyFlagged = true;
-            return { ...be, visible: false };
+            hiddenKeys.add(key);
+          } else if (ov && ov !== 'auto') {
+            let roleMap = overrideByDepth.get(depth);
+            if (!roleMap) {
+              roleMap = new Map();
+              overrideByDepth.set(depth, roleMap);
+            }
+            let keySet = roleMap.get(ov);
+            if (!keySet) {
+              keySet = new Set();
+              roleMap.set(ov, keySet);
+            }
+            keySet.add(key);
           }
-          if (ov && ov !== 'auto') {
-            overriddenNestedLayerSet.add(be.layer);
-          }
+        }
+        visit(be.blockName, depth + 1, nextAnc);
+      }
+    };
+    visit(rootBlockName, 1, new Set());
+    return { hiddenKeys, overrideByDepth };
+  };
+
+  const makeFlaggedDoc = (keysToHide: ReadonlySet<string>): CadDocument => {
+    const nextBlocks: typeof doc.blocks = {};
+    for (const [bName, blk] of Object.entries(doc.blocks)) {
+      let changed = false;
+      const ents = blk.entities.map((be, ei) => {
+        if (be.type === 'insert' && be.visible !== false && keysToHide.has(`${bName}\0${ei}`)) {
+          changed = true;
+          return { ...be, visible: false };
         }
         return be;
       });
-      nextBlocks[bName] = blkChanged ? { ...blk, entities: nextEnts } : blk;
+      nextBlocks[bName] = changed ? { ...blk, entities: ents } : blk;
     }
-    if (anyFlagged) flaggedNestedBlocksDoc = { ...doc, blocks: nextBlocks };
-    for (const ovLayer of overriddenNestedLayerSet) {
-      const ovRole = options.layerRoles[ovLayer];
-      if (!ovRole || ovRole === 'auto' || ovRole === 'ignore') continue;
-      const ovBlocks: typeof doc.blocks = {};
-      for (const [bName, blk] of Object.entries(doc.blocks)) {
-        let changed = false;
-        const ents = blk.entities.map((be) => {
-          if (be.type === 'insert' && be.visible !== false && be.layer === ovLayer) {
-            changed = true;
-            return { ...be, visible: false };
-          }
-          return be;
-        });
-        ovBlocks[bName] = changed ? { ...blk, entities: ents } : blk;
-      }
-      nestedOverrideDocs.push({ layer: ovLayer, role: ovRole, flaggedDoc: { ...doc, blocks: ovBlocks } });
-    }
-  }
+    return { ...doc, blocks: nextBlocks };
+  };
 
   for (const e of doc.entities) {
     if (scopeIds && !scopeIds.has(e.id)) continue;
@@ -2520,11 +2697,23 @@ export function prepareAiForLaser(
         const exploded = explodeEntity(e, doc);
         if (exploded && exploded.length > 0) {
           if (!lVis) touchLayer(e.layer);
-          const visChecked = flaggedNestedBlocksDoc ? explodeEntity(e, flaggedNestedBlocksDoc) : null;
-          const ovChecked = nestedOverrideDocs.map((entry) => ({
-            role: entry.role,
-            exploded: explodeEntity(e, entry.flaggedDoc),
-          }));
+          const { hiddenKeys, overrideByDepth } = collectReachableNestedInserts(e.blockName);
+          const visChecked = hiddenKeys.size > 0 ? explodeEntity(e, makeFlaggedDoc(hiddenKeys)) : null;
+          // Evaluate nested overrides strictly shallowest -> deepest so innermost ancestor ALWAYS wins!
+          const depthsAsc = Array.from(overrideByDepth.keys()).sort((a, b) => a - b);
+          const childNestedOverride: Array<AiLaserRole | undefined> = new Array(exploded.length).fill(undefined);
+          for (const d of depthsAsc) {
+            const roleMap = overrideByDepth.get(d)!;
+            for (const [ovRole, keySet] of roleMap.entries()) {
+              const ovExploded = explodeEntity(e, makeFlaggedDoc(keySet));
+              if (!ovExploded || ovExploded.length !== exploded.length) continue;
+              for (let ci = 0; ci < exploded.length; ci++) {
+                if (ovExploded[ci].visible === false && exploded[ci].visible !== false) {
+                  childNestedOverride[ci] = ovRole;
+                }
+              }
+            }
+          }
           for (let ci = 0; ci < exploded.length; ci++) {
             const child = exploded[ci];
             const childLayer = child.layer === '0' ? e.layer : child.layer;
@@ -2534,23 +2723,18 @@ export function prepareAiForLaser(
               visChecked && visChecked.length === exploded.length
                 ? visChecked[ci].visible === false && child.visible !== false
                 : false;
-            let nestedOverrideRole: AiLaserRole | undefined;
-            for (const ovEntry of ovChecked) {
-              if (
-                ovEntry.exploded &&
-                ovEntry.exploded.length === exploded.length &&
-                ovEntry.exploded[ci].visible === false &&
-                child.visible !== false
-              ) {
-                // Prefer explicit non-cut role (`score`/`engrave`) over plain re-enable (`cut`)
-                if (!nestedOverrideRole || (nestedOverrideRole === 'cut' && ovEntry.role !== 'cut')) {
-                  nestedOverrideRole = ovEntry.role;
-                }
-              }
-            }
             const cVis = lVis && !nestedHiddenByLayer && childOwnVis;
             const parentHiddenLayer = !lVis ? e.layer : undefined;
-            pushRaw(child, childLayer, cVis, childOwnVis, e.layer, parentHiddenLayer, nestedHiddenByLayer, nestedOverrideRole);
+            pushRaw(
+              child,
+              childLayer,
+              cVis,
+              childOwnVis,
+              e.layer,
+              parentHiddenLayer,
+              nestedHiddenByLayer,
+              childNestedOverride[ci],
+            );
           }
           continue;
         }
@@ -2605,15 +2789,15 @@ export function prepareAiForLaser(
     const childRole = layerRoleMap.get(item.sourceLayer) ?? 'cut';
     if (childRole === 'ignore') return 'ignore';
     if (childOverride && childOverride !== 'auto') return childOverride;
-    // Apply explicit non-cut group override (`'score' | 'engrave'`) from a nested or top-level ancestor insert
-    // ONLY when the child's own role is default `'cut'`; never force-cut a child on `'engrave'` or `'guides'`!
-    const ancestorRole =
-      item.nestedOverrideRole && item.nestedOverrideRole !== 'cut'
-        ? item.nestedOverrideRole
-        : parentOverride && parentOverride !== 'auto' && parentOverride !== 'cut'
-          ? parentOverride
-          : undefined;
-    if (ancestorRole && childRole === 'cut') return ancestorRole;
+    // Innermost ancestor override (`nestedOverrideRole`) always takes precedence over outer `parentOverride`
+    // (including explicit inner `'cut'` overriding outer `'engrave'`). When the effective ancestor role is
+    // `'cut'`, preserve each child layer's own non-cut/ignore classification (`Engrave`, `Guides`); when it is
+    // `'score'` or `'engrave'`, route default-cut children to that role!
+    const effectiveAncestorRole =
+      item.nestedOverrideRole ?? (parentOverride && parentOverride !== 'auto' ? parentOverride : undefined);
+    if (effectiveAncestorRole && effectiveAncestorRole !== 'cut' && childRole === 'cut') {
+      return effectiveAncestorRole;
+    }
     return childRole;
   };
 
@@ -2785,12 +2969,6 @@ export function prepareAiForLaser(
     };
   };
 
-  // Deduplicate open cut segments BEFORE joining so a duplicate edge never pairs with itself into a hairpin!
-  if (options.removeDuplicates && cutOpen.length > 1) {
-    const preDedupe = createDedupeFn();
-    cutOpen = preDedupe(cutOpen, (x) => x.entity);
-  }
-
   let joinedSegments = 0;
   if (cutOpen.length > 1 && options.joinToleranceMm > 0) {
     const jRes = joinOpenEntities(cutOpen, options.joinToleranceMm, sampleTol);
@@ -2801,6 +2979,101 @@ export function prepareAiForLaser(
       else stillOpen.push(item);
     }
     cutOpen = stillOpen;
+  }
+
+  // After joining closed loops (preserving shared edges between adjacent boxes!), drop any leftover open
+  // duplicate edge that lies 100% collinearly on the boundary of existing closed CUT contours (exact 1D
+  // interval coverage so diagonal score lines whose endpoints/midpoint touch corners are NEVER dropped!).
+  if (options.removeDuplicates && cutOpen.length > 0 && cutClosed.length > 0) {
+    const closedBoundaryLoops = cutClosed.map((c) => {
+      const s = sampleEntityPoints(c.entity, Math.max(0.05, sampleTol));
+      return { pts: s.pts, bbox: bboxOfPts(s.pts) };
+    });
+    const isSegCoveredByClosed = (p: Point2D, q: Point2D, tol = 0.05): boolean => {
+      const segLen = Math.hypot(q.x - p.x, q.y - p.y);
+      const minX = Math.min(p.x, q.x) - tol;
+      const maxX = Math.max(p.x, q.x) + tol;
+      const minY = Math.min(p.y, q.y) - tol;
+      const maxY = Math.max(p.y, q.y) + tol;
+      if (segLen <= 1e-5) {
+        for (const cl of closedBoundaryLoops) {
+          if (!cl.bbox || cl.bbox.maxX < minX || cl.bbox.minX > maxX || cl.bbox.maxY < minY || cl.bbox.minY > maxY) continue;
+          const n = cl.pts.length;
+          for (let k = 0; k < n; k++) {
+            if (pointToSegDist(p, cl.pts[k], cl.pts[(k + 1) % n]).d <= tol) return true;
+          }
+        }
+        return false;
+      }
+      const ux = (q.x - p.x) / segLen;
+      const uy = (q.y - p.y) / segLen;
+      const intervals: Array<[number, number]> = [];
+      for (const cl of closedBoundaryLoops) {
+        if (!cl.bbox || cl.bbox.maxX < minX || cl.bbox.minX > maxX || cl.bbox.maxY < minY || cl.bbox.minY > maxY) continue;
+        const n = cl.pts.length;
+        for (let k = 0; k < n; k++) {
+          const e1 = cl.pts[k];
+          const e2 = cl.pts[(k + 1) % n];
+          const d1x = e1.x - p.x;
+          const d1y = e1.y - p.y;
+          const d2x = e2.x - p.x;
+          const d2y = e2.y - p.y;
+          const s1 = d1x * ux + d1y * uy;
+          const perp1 = -d1x * uy + d1y * ux;
+          const s2 = d2x * ux + d2y * uy;
+          const perp2 = -d2x * uy + d2y * ux;
+          if ((perp1 > tol && perp2 > tol) || (perp1 < -tol && perp2 < -tol)) continue;
+          let tMin = 0;
+          let tMax = 1;
+          const dPerp = perp2 - perp1;
+          if (Math.abs(dPerp) > 1e-12) {
+            let ta = (-tol - perp1) / dPerp;
+            let tb = (tol - perp1) / dPerp;
+            if (ta > tb) {
+              const tmp = ta;
+              ta = tb;
+              tb = tmp;
+            }
+            tMin = Math.max(tMin, ta);
+            tMax = Math.min(tMax, tb);
+            if (tMin > tMax + 1e-12) continue;
+          }
+          const sA = s1 + (s2 - s1) * tMin;
+          const sB = s1 + (s2 - s1) * tMax;
+          const lo = Math.max(0, Math.min(sA, sB) - tol);
+          const hi = Math.min(segLen, Math.max(sA, sB) + tol);
+          if (hi > lo) intervals.push([lo, hi]);
+        }
+      }
+      if (intervals.length === 0) return false;
+      intervals.sort((a, b) => a[0] - b[0]);
+      let covered = 0;
+      for (const [lo, hi] of intervals) {
+        if (lo > covered + 1e-3) return false;
+        if (hi > covered) covered = hi;
+        if (covered >= segLen - 1e-3) return true;
+      }
+      return covered >= segLen - 1e-3;
+    };
+    const leftoverOpen: Array<{ entity: CadEntity; sourceLayer: string }> = [];
+    for (const item of cutOpen) {
+      const s = sampleEntityPoints(item.entity, Math.max(0.05, sampleTol));
+      if (s.pts.length >= 2) {
+        let allCovered = true;
+        for (let k = 0; k < s.pts.length - 1; k++) {
+          if (!isSegCoveredByClosed(s.pts[k], s.pts[k + 1], 0.05)) {
+            allCovered = false;
+            break;
+          }
+        }
+        if (allCovered) {
+          duplicatesRemoved++;
+          continue;
+        }
+      }
+      leftoverOpen.push(item);
+    }
+    cutOpen = leftoverOpen;
   }
 
   // Auto-close micro-gaps on near-closed open paths (rejecting zero-area back-and-forth hairpins!)
@@ -2827,13 +3100,34 @@ export function prepareAiForLaser(
           if (verts.length > 3 && dist(verts[0], verts[verts.length - 1]) <= 0.05) verts.pop();
           cutClosed.push({ entity: { ...e, vertices: verts, closed: true }, sourceLayer: item.sourceLayer });
         } else if (e.type === 'spline') {
-          // For clamped CV NURBS splines (explicit knot vector, e.g. imported .ai/.pdf Beziers), snap the final CV
-          // to `points[0]` so both `sampleSplineEntity` and exported DXF R2000 have a true 0.000 mm physical closure!
+          // For CV NURBS splines with explicit knot vector: verify actual clamping before snapping terminal CVs;
+          // if unclamped, emit a physically closed polyline from the evaluated curve points instead!
           const deg = e.degree ?? 3;
-          if (e.mode === 'cv' && e.points.length >= 2 && e.knots && e.knots.length >= e.points.length + deg + 1) {
-            const pts = e.points.map((p) => ({ x: p.x, y: p.y }));
-            pts[pts.length - 1] = { x: pts[0].x, y: pts[0].y };
-            cutClosed.push({ entity: { ...e, points: pts, closed: true }, sourceLayer: item.sourceLayer });
+          const nPts = e.points.length;
+          if (e.mode === 'cv' && nPts >= 2 && e.knots && e.knots.length >= nPts + deg + 1) {
+            const k = e.knots;
+            const isClamped =
+              Math.abs(k[0] - k[deg]) < 1e-9 && Math.abs(k[nPts] - k[nPts + deg]) < 1e-9;
+            if (isClamped) {
+              const pts = e.points.map((p) => ({ x: p.x, y: p.y }));
+              pts[pts.length - 1] = { x: pts[0].x, y: pts[0].y };
+              cutClosed.push({ entity: { ...e, points: pts, closed: true }, sourceLayer: item.sourceLayer });
+            } else {
+              const pl: PolylineEntity = {
+                id: e.id,
+                type: 'polyline',
+                layer: e.layer,
+                color: e.color,
+                colorAci: e.colorAci,
+                linetype: e.linetype,
+                lineweight: e.lineweight,
+                ltscale: e.ltscale,
+                visible: true,
+                vertices: sampled.pts.map((p) => ({ x: p.x, y: p.y })),
+                closed: true,
+              };
+              cutClosed.push({ entity: pl, sourceLayer: item.sourceLayer });
+            }
           } else {
             cutClosed.push({ entity: { ...e, closed: true }, sourceLayer: item.sourceLayer });
           }

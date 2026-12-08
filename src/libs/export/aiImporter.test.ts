@@ -1366,5 +1366,20 @@ describe('AIIMPORT — Adobe Illustrator (.ai) Importer', () => {
     expect(psColorRes.doc.entities[0].color).toBe('#0000ff');
     expect(psColorRes.doc.entities[1].color).toBe('#00ffff');
     expect(psColorRes.doc.entities[2].color).toBe('#808080');
+
+    // 10. Legacy PostScript `.ai` open stroke with Illustrator default white fill (`1 g ... B`) stays OPEN (Neon R13 P2-4)!
+    const psWhiteFillOpenAi = ascii([
+      '%!PS-Adobe-3.0',
+      '%%BoundingBox: 0 0 200 200',
+      '1 g 1 0 0 RG',
+      '10 100 m 100 100 l 100 130 l B',
+      '%%EOF',
+    ].join('\n'));
+    const psWhiteFillRes = await importAiToCadDocument(psWhiteFillOpenAi, 'PsWhiteFillOpenB.ai');
+    expect(psWhiteFillRes.vectorCount).toBe(1);
+    expect(psWhiteFillRes.doc.entities[0].type).toBe('polyline');
+    if (psWhiteFillRes.doc.entities[0].type === 'polyline') {
+      expect(psWhiteFillRes.doc.entities[0].closed).toBe(false);
+    }
   });
 });

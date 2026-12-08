@@ -438,6 +438,7 @@ function parseLegacyPostScriptAi(
       if (info && !info.color) info.color = cadColor(color);
     }
 
+    const effFill = fill && (!stroke || gs.fillColor !== '#ffffff');
     for (const path of paths) {
       const base: BaseEntityStyle = {
         id: createId(),
@@ -448,7 +449,7 @@ function parseLegacyPostScriptAi(
         ltscale: 1,
         visible: true,
       };
-      const ent = convertSubPathToCadEntity(path, base, closeAll || fill, {
+      const ent = convertSubPathToCadEntity(path, base, closeAll || effFill, {
         curveToleranceMm,
         recognizeArcsAndCircles,
       });
