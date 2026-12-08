@@ -824,6 +824,64 @@ export default {
         return '0-wire guidance; 7 wires W001-W007 on pins; Esc mid-wire clean; Undo/Redo; MOVE/ROTATE reroute; delete+redraw unique; Renumber + Undo; noun-first asks pins (Enter = closest); 8-row list; table placed by click + Undo; duplicate TAG fix; delete symbol removes wires; .f2d + DXF keep numbers';
       });
 
+      await recordStep('Numbers beside parallel wires', 'Ribbon Annotate -> Connect Wire / Renumber', 'Canvas placement + MOVE', async () => {
+        await startBlankViaRibbon(page);
+        await zoomWindow(-40, -140, 155, 40);
+        await openPalette();
+        for (const [symbol, point] of [['ELEC-FUSE', '0,0'], ['ELEC-PUSHBUTTON', '100,0'], ['ELEC-LAMP-PILOT', '100,-80']]) {
+          await pickTile(symbol);
+          await submitCli(page, point);
+        }
+        await esc();
+        await closePalette();
+        const doc = await getActiveDoc(page);
+        const tag = (name) => inserts(doc).find((ins) => ins.attributes?.TAG === name);
+        const before = await sceneSnapshot();
+        await annotateTool(/^Connect Wire$/i);
+        for (const [from, fromPin, to, toPin] of [['F1', '2', 'S1', '1'], ['S1', '1', 'H1', 'X1'], ['F1', '2', 'H1', 'X2']]) {
+          const a = pinWorld(doc, tag(from), fromPin);
+          const b = pinWorld(doc, tag(to), toPin);
+          await clickWorld(a.x, a.y);
+          await clickWorld(b.x, b.y);
+        }
+        await esc();
+        const checkLabels = async (beforePlacement) => {
+          const current = await getActiveDoc(page);
+          assert(current.wireNets.length === 3, 'Expected one horizontal wire and two branches');
+          const branches = current.wireNets.slice(1).map((net) => {
+            const wire = byId(current, net.entityId);
+            const vertical = wire.vertices.find((a, i) => {
+              const b = wire.vertices[i + 1];
+              return b && near(a.x, b.x) && Math.abs(a.y - b.y) >= 79;
+            });
+            assert(vertical, `Missing vertical stub for ${net.wireNumber}`);
+            return { x: vertical.x, label: byId(current, net.labelEntityId), number: net.wireNumber };
+          }).sort((a, b) => a.x - b.x);
+          const [left, right] = branches;
+          assert(left.label.text === left.number && left.label.align === 'right' && left.label.position.x < left.x, 'Left branch text is not outside its own wire');
+          assert(right.label.text === right.number && right.label.align === 'left' && right.label.position.x > right.x, 'Right branch text is not outside its own wire');
+          if (beforePlacement) {
+            for (const { label } of branches) {
+              const dx = (label.align === 'right' ? -1 : 1) * label.height;
+              assert(await changedScenePixels(beforePlacement, { x: label.position.x + dx, y: label.position.y + label.height / 2 }, 9) > 15, `${label.text} was not painted beside the wire`);
+            }
+          }
+        };
+        await checkLabels(before);
+        await capture('WIRECONNECT-parallel-labels');
+        await clickWorld(100, -72);
+        await submitCli(page, 'MOVE');
+        await submitCli(page, '0,0');
+        await submitCli(page, '0,-20');
+        await esc();
+        await annotateTool(/^Renumber$/i);
+        const moved = byId(await getActiveDoc(page), tag('H1').id);
+        assert(near(moved.position.y, -100), 'MOVE did not move the lamp to the new position');
+        await checkLabels();
+        await capture('WIRECONNECT-parallel-labels-moved');
+        return 'W002 and W003 painted on the outside of their own branches; association retained after MOVE and Renumber';
+      });
+
       await recordStep('Drawing units', 'Ribbon Output -> Units & Scale', 'Open and inspect dialog', async () => {
         await clickRibbonTab(page, 'Output');
         await clickRibbonTool(page, /^Units & Scale$/i);

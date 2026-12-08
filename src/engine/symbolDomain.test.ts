@@ -13,6 +13,7 @@ import {
   makeBaseProps,
   LineEntity,
   MLineEntity,
+  PolylineEntity,
   resolveInsertEntities,
   searchSymbolLibrary,
   symbolUnitScale,
@@ -348,17 +349,33 @@ describe('Symbol library & smart domain tools', () => {
       const [a, b] = branchLabels(drawing);
       return bboxIntersects(entityBBoxOf(a, drawing), entityBBoxOf(b, drawing));
     };
+    const expectLabelsOutsideBranches = (drawing: CadDocument) => {
+      const branches = drawing.wireNets!.slice(1).map((net) => {
+        const wire = drawing.entities.find((e) => e.id === net.entityId) as PolylineEntity;
+        const vertical = wire.vertices.find((a, i) => {
+          const b = wire.vertices[i + 1];
+          return b && a.x === b.x && Math.abs(a.y - b.y) >= 80;
+        })!;
+        const label = drawing.entities.find((e) => e.id === net.labelEntityId) as TextEntity;
+        return { x: vertical.x, bounds: entityBBoxOf(label, drawing) };
+      }).sort((a, b) => a.x - b.x);
+      expect(branches[0].bounds.maxX).toBeLessThan(branches[0].x);
+      expect(branches[1].bounds.minX).toBeGreaterThan(branches[1].x);
+    };
     expect(branchLabels(doc).map((label) => label.text)).toEqual(['W002', 'W003']);
     expect(branchesOverlap(doc)).toBe(false);
+    expectLabelsOutsideBranches(doc);
     const [first, second] = branchLabels(doc);
     const previousDrawing = {
       ...doc,
-      entities: doc.entities.map((entity) => entity.id === second.id
-        ? { ...second, position: { x: second.position.x, y: first.position.y } }
+      entities: doc.entities.map((entity) => entity.id === first.id || entity.id === second.id
+        ? { ...entity, position: { x: 74, y: -45 }, align: 'left' as const }
         : entity),
     };
     expect(branchesOverlap(previousDrawing)).toBe(true);
-    expect(branchesOverlap(autoNumberWireNets(previousDrawing).doc)).toBe(false);
+    const renumbered = autoNumberWireNets(previousDrawing).doc;
+    expect(branchesOverlap(renumbered)).toBe(false);
+    expectLabelsOutsideBranches(renumbered);
 
     const moved = {
       ...doc,
@@ -369,6 +386,7 @@ describe('Symbol library & smart domain tools', () => {
     const rerouted = rerouteConnectedWires(moved, new Set([lamp.id]));
     expect(rerouted.reroutedCount).toBe(2);
     expect(branchesOverlap(rerouted.doc)).toBe(false);
+    expectLabelsOutsideBranches(rerouted.doc);
     expect(rerouteConnectedWires(rerouted.doc, new Set([lamp.id])).doc).toBe(rerouted.doc);
   });
 
