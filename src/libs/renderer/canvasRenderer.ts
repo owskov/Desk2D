@@ -493,6 +493,9 @@ class StrokeBatcher {
     const scx = this.screenCx;
     const scy = this.screenCy;
 
+    // Section / graphic styles (SECTIONSTYLE) carry their own fill + stroke colour: only drawEntity paints them.
+    if (entity.sectionStyleId) return false;
+
     // Sub-pixel LOD screening when precomputed BBox is available
     let spanPx = Infinity;
     if (bboxMinX !== undefined && bboxMinY !== undefined && bboxMaxX !== undefined && bboxMaxY !== undefined) {

@@ -1,10 +1,12 @@
 import {
   add,
+  arcSweepCCW,
   angleBetweenPoints,
   bboxFromPoints,
   decomposePolyline,
   dist,
   distPointToSegment,
+  isFullEllipseSweep,
   len,
   normalizeAngle,
   perp,
@@ -121,11 +123,39 @@ function samplePolylineFine(vertices: readonly PolylineVertex[], closed: boolean
   return pts;
 }
 
-/**
- * CAM-grade closed ring: like entityToClosedPoints, but circles and polyline arcs are sampled so every chord stays
- * within `tol` of the true curve — the G-code exporter can then rebuild exact G2/G3 arcs from them.
- */
-function camClosedRing(ent: CadEntity, tol: number): Point2D[] | null {
+type CamEllipse = Extract<CadEntity, { type: 'ellipse' }>;
+type CamSpline = Extract<CadEntity, { type: 'spline' }>;
+
+function isFullCamEllipse(ent: CamEllipse): boolean {
+  const start = ent.startAngle ?? 0;
+  const end = ent.endAngle ?? 2 * Math.PI;
+  return isFullEllipseSweep(start, end, 1e-9) || Math.abs(end - start) < 1e-12;
+}
+
+function sampleCamEllipse(ent: CamEllipse, tol: number): Point2D[] {
+  const radius = Math.max(ent.rx, ent.ry);
+  const sweep = isFullCamEllipse(ent) ? 2 * Math.PI : arcSweepCCW(ent.startAngle ?? 0, ent.endAngle ?? 2 * Math.PI);
+  // An ellipse is an affine image of a circle. Scaling the sagitta by the larger semiaxis bounds the chord error.
+  const step = radius > tol ? 4 * Math.asin(Math.sqrt(tol / (2 * radius))) : Math.PI / 4;
+  return sampleEllipticalArc(ent, Math.min(20000, Math.max(8, Math.ceil(sweep / step))));
+}
+
+function sampleCamSpline(ent: CamSpline, tol: number): Point2D[] {
+  let points: Point2D[] = [];
+  for (let segs = 32; segs <= 1024; segs *= 2) {
+    points = sampleSplineEntity(ent, segs);
+    let deviation = 0;
+    for (let k = 1; k < points.length - 1; k += 2) {
+      deviation = Math.max(deviation, distPointToSegment(points[k], points[k - 1], points[k + 1]));
+    }
+    if (deviation <= tol) break;
+  }
+  return points;
+}
+
+/** CAM-grade ring with physical chord and endpoint tolerances, regardless of the drawing units. */
+function camClosedRing(ent: CadEntity, doc: CadDocument): Point2D[] | null {
+  const tol = camChordTol(doc);
   if (ent.type === 'circle') {
     return sampleArc(
       { center: ent.center, radius: ent.radius, startAngle: 0, endAngle: Math.PI * 2, clockwise: false },
@@ -136,38 +166,19 @@ function camClosedRing(ent: CadEntity, tol: number): Point2D[] | null {
   if (
     ent.type === 'polyline' &&
     ent.vertices.length >= 2 &&
-    ent.vertices.some((v) => Math.abs(v.bulge ?? 0) > 1e-9) &&
-    (ent.closed || dist(ent.vertices[0], ent.vertices[ent.vertices.length - 1]) < 1e-3)
+    (ent.closed || dist(ent.vertices[0], ent.vertices[ent.vertices.length - 1]) <= 0.001 / (UNIT_TO_MM[doc.settings.units] ?? 1))
   ) {
     const pts = dedupeRing(samplePolylineFine(ent.vertices, true, tol));
     return pts.length >= 3 ? pts : null;
   }
-  // Ellipses and splines are sampled to the same chord tolerance (a fixed count lets a big ellipse stray
-  // ~0.5 mm from its chords, and a kerf path offset from the chords would gouge the real curve)
-  if (ent.type === 'ellipse' && entityToClosedPoints(ent)) {
-    const rMax = Math.max(ent.rx, ent.ry);
-    const step = rMax > tol ? 2 * Math.acos(Math.max(-1, 1 - tol / rMax)) : Math.PI / 4;
-    const n = Math.min(20000, Math.max(72, Math.ceil((2 * Math.PI) / step)));
-    return dedupeRing(sampleEllipse(ent, n));
+  if (ent.type === 'ellipse' && isFullCamEllipse(ent)) {
+    return dedupeRing(sampleCamEllipse(ent, tol));
   }
   if (ent.type === 'spline' && ent.closed && ent.points.length >= 3) {
-    let segs = 16;
-    let pts = sampleSplineEntity(ent, segs);
-    while (segs < 1024) {
-      const finer = sampleSplineEntity(ent, segs * 2);
-      // every new midpoint against the chord it splits
-      let dev = 0;
-      for (let k = 1; k < finer.length - 1; k += 2) {
-        dev = Math.max(dev, distPointToSegment(finer[k], finer[k - 1], finer[k + 1]));
-      }
-      pts = finer;
-      segs *= 2;
-      if (dev <= tol) break;
-    }
-    const ring = dedupeRing(pts);
+    const ring = dedupeRing(sampleCamSpline(ent, tol));
     return ring.length >= 3 ? ring : null;
   }
-  return entityToClosedPoints(ent);
+  return null;
 }
 
 /**
@@ -176,7 +187,8 @@ function camClosedRing(ent: CadEntity, tol: number): Point2D[] | null {
  * stay native. Closed curves stay closed.
  */
 export function densifyCurvesForCutFile(doc: CadDocument, entities: readonly CadEntity[]): CadEntity[] {
-  const tol = camChordTol(doc);
+  // Allow for rounding when the cut file serializes the vertices.
+  const tol = camChordTol(doc) * 0.99;
   return entities.map((e): CadEntity => {
     const asPoly = (pts: Point2D[], closed: boolean): CadEntity =>
       ({ ...makeBaseProps(doc), id: e.id, layer: e.layer, color: e.color, type: 'polyline', closed, vertices: pts.map((p) => ({ x: p.x, y: p.y })) }) as CadEntity;
@@ -187,9 +199,10 @@ export function densifyCurvesForCutFile(doc: CadDocument, entities: readonly Cad
     if (e.type === 'arc') {
       return asPoly(sampleArc(e, chordForSagitta(e.radius, tol), 8), false);
     }
-    if (e.type === 'ellipse' || (e.type === 'spline' && e.closed)) {
-      const ring = camClosedRing(e, tol);
-      if (ring) return asPoly(ring, true);
+    if (e.type === 'ellipse' || (e.type === 'spline' && e.points.length >= 2)) {
+      const closed = e.type === 'ellipse' ? isFullCamEllipse(e) : e.closed;
+      const points = e.type === 'ellipse' ? sampleCamEllipse(e, tol) : sampleCamSpline(e, tol);
+      return asPoly(closed ? dedupeRing(points) : points, closed);
     }
     return e;
   });
@@ -245,8 +258,11 @@ function ringEdgesIntersect(a: readonly Point2D[], b: readonly Point2D[]): boole
   const nb = b.length;
   for (let i = 0; i < na; i++) {
     const a1 = a[i], a2 = a[(i + 1) % na];
+    const minX = Math.min(a1.x, a2.x) - 1e-9, maxX = Math.max(a1.x, a2.x) + 1e-9;
+    const minY = Math.min(a1.y, a2.y) - 1e-9, maxY = Math.max(a1.y, a2.y) + 1e-9;
     for (let j = 0; j < nb; j++) {
       const b1 = b[j], b2 = b[(j + 1) % nb];
+      if (Math.max(b1.x, b2.x) < minX || Math.min(b1.x, b2.x) > maxX || Math.max(b1.y, b2.y) < minY || Math.min(b1.y, b2.y) > maxY) continue;
       if (segmentsIntersectInclusive(a1, a2, b1, b2)) return true;
     }
   }
@@ -284,10 +300,9 @@ export const CAM_NON_PART_LAYER_RE = NON_PART_LAYER_RE;
 /** Closed outlines that are ignored as parts because of their layer name (DEFPOINTS excluded): say so in the UI. */
 export function referenceLayerOutlines(doc: CadDocument): Array<{ layer: string; count: number }> {
   const byLayer = new Map<string, number>();
-  const tol = camChordTol(doc);
   for (const e of doc.entities) {
     if (e.layer.toUpperCase() === 'DEFPOINTS' || !CAM_NON_PART_LAYER_RE.test(e.layer) || !isEntityVisible(e, doc)) continue;
-    if (!camClosedRing(e, tol)) continue;
+    if (!camClosedRing(e, doc)) continue;
     byLayer.set(e.layer, (byLayer.get(e.layer) ?? 0) + 1);
   }
   return [...byLayer].map(([layer, count]) => ({ layer, count }));
@@ -300,7 +315,7 @@ const STANDARD_SHEETS_MM: ReadonlyArray<readonly [number, number]> = [
 
 function isStandardSheet(doc: CadDocument, id: string): boolean {
   const ent = doc.entities.find((e) => e.id === id);
-  const ring = ent ? camClosedRing(ent, camChordTol(doc)) : null;
+  const ring = ent ? camClosedRing(ent, doc) : null;
   if (!ring) return false;
   const bb = bboxFromPoints(ring);
   const w = bb.maxX - bb.minX;
@@ -327,12 +342,11 @@ export function findLikelySheetBorders(doc: CadDocument, scopeIds?: readonly str
   const children = new Map<string, string[]>();
   for (const [id, node] of tree) if (node.parent) children.set(node.parent, [...(children.get(node.parent) ?? []), id]);
   const areaMemo = new Map<string, number>();
-  const tol = camChordTol(doc);
   const byId = new Map(doc.entities.map((e) => [e.id, e]));
   const areaOf = (id: string) => {
     if (!areaMemo.has(id)) {
       const e = byId.get(id);
-      const r = e ? camClosedRing(e, tol) : null;
+      const r = e ? camClosedRing(e, doc) : null;
       areaMemo.set(id, r ? Math.abs(signedPolygonArea(r)) : 0);
     }
     return areaMemo.get(id)!;
@@ -407,9 +421,9 @@ interface ClassifiedRing {
   maxY: number;
 }
 
-function toClassifiedRing(ent: CadEntity, tol: number): ClassifiedRing | null {
+function toClassifiedRing(ent: CadEntity, doc: CadDocument): ClassifiedRing | null {
   // CAM-precision ring: a hole close to a big curved edge must not cross a coarse chord and become a "part"
-  const ring = camClosedRing(ent, tol);
+  const ring = camClosedRing(ent, doc);
   if (!ring) return null;
   const bb = bboxFromPoints(ring);
   return { id: ent.id, ring, area: Math.abs(signedPolygonArea(ring)), minX: bb.minX, minY: bb.minY, maxX: bb.maxX, maxY: bb.maxY };
@@ -429,10 +443,9 @@ export function getContourTree(doc: CadDocument): Map<string, ContourNode> {
   const hit = contourTreeMemo.get(doc);
   if (hit) return hit;
   const rings: ClassifiedRing[] = [];
-  const tol = camChordTol(doc);
   for (const e of doc.entities) {
     if (!isCamPartCandidate(doc, e)) continue;
-    const r = toClassifiedRing(e, tol);
+    const r = toClassifiedRing(e, doc);
     if (r && r.area > 0) rings.push(r);
   }
   rings.sort((a, b) => b.area - a.area);
@@ -551,13 +564,12 @@ export function findKerfPathsFor(doc: CadDocument, sourceIds: readonly string[])
 export function findCutterInterference(doc: CadDocument, sourceIds: readonly string[]): string[] {
   const info = getKerfPaths(doc);
   const depths = getContourDepths(doc);
-  const tol = camChordTol(doc);
   const byId = new Map(doc.entities.map((e) => [e.id, e]));
   const rings = new Map<string, { ring: Point2D[]; minX: number; minY: number; maxX: number; maxY: number }>();
   const ringOf = (id: string) => {
     if (rings.has(id)) return rings.get(id)!;
     const e = byId.get(id);
-    const ring = e ? camClosedRing(e, tol) : null;
+    const ring = e ? camClosedRing(e, doc) : null;
     if (!ring) return null;
     const bb = bboxFromPoints(ring);
     const r = { ring, minX: bb.minX, minY: bb.minY, maxX: bb.maxX, maxY: bb.maxY };
@@ -889,7 +901,7 @@ export function applyKerfCompensation(
     if (!idSet.has(ent.id)) continue;
     const depth = depths.get(ent.id);
     if (depth === undefined) continue; // hidden, sheet frame, non-printing or an existing kerf toolpath
-    const pts = camClosedRing(ent, camChordTol(doc));
+    const pts = camClosedRing(ent, doc);
     if (pts) items.push({ ent, pts, area: Math.abs(signedPolygonArea(pts)), depth });
   }
   if (items.length === 0) {
@@ -1782,7 +1794,7 @@ export function exportDocumentToGcode(
       continue;
     }
 
-    const closedPts = camClosedRing(e, chordTol);
+    const closedPts = camClosedRing(e, doc);
     const open = (pts: Point2D[]) => ({ id: e.id, pts, closed: false, area: 0, isOuter: false, depth: Number.POSITIVE_INFINITY });
     if (closedPts) {
       const sp = closedPts.map(scalePt);
@@ -1792,9 +1804,9 @@ export function exportDocumentToGcode(
     } else if (e.type === 'arc') {
       paths.push(open(sampleArc(e, chordForSagitta(e.radius, chordTol), 8).map(scalePt)));
     } else if (e.type === 'ellipse') {
-      paths.push(open(sampleEllipticalArc(e, 32).map(scalePt)));
+      paths.push(open(sampleCamEllipse(e, chordTol).map(scalePt)));
     } else if (e.type === 'spline' && e.points.length >= 2) {
-      paths.push(open(sampleSplineEntity(e, 32).map(scalePt)));
+      paths.push(open(sampleCamSpline(e, chordTol).map(scalePt)));
     } else if (e.type === 'polyline' && e.vertices.length >= 2) {
       paths.push(open(samplePolylineFine(e.vertices, false, chordTol).map(scalePt)));
     } else {
@@ -1878,7 +1890,7 @@ export function exportDocumentToGcode(
     for (const [id, node] of getContourTree(doc)) {
       if (inJob.has(id) || kerfSources.has(id)) continue;
       const e = byId.get(id);
-      const r = e ? camClosedRing(e, chordTol) : null;
+      const r = e ? camClosedRing(e, doc) : null;
       if (!r) continue;
       const sp = r.map(scalePt);
       compSheet.push({ pts: sp, isOuter: node.depth % 2 === 0, area: Math.abs(polygonArea(sp)) });
@@ -2436,19 +2448,21 @@ export function exportDocumentToGcode(
       lines.push('G80');
       lines.push(`G0 Z${fmt(safeZ)}`);
     } else {
-      // Expand G81/G83 into portable G0/G1 moves for controllers without canned cycles (Grbl/Marlin)
+      // Mark the first plunge in each expanded cycle so the simulator can count a hole once, even with multiple pecks.
+      const drillMarker = comment('Desk2D drill');
       for (const hole of drillHoles) {
         lines.push(`G0 X${fmt(hole.x)} Y${fmt(hole.y)}`);
         lines.push(`G0 Z${fmt(retractZ)}`);
         if (drillCycle === 'G83') {
           let curDepth = 0;
           while (curDepth < cutDepth - 1e-6) {
+            const marker = curDepth === 0 ? ` ${drillMarker}` : '';
             curDepth = Math.min(cutDepth, curDepth + peckQ);
-            lines.push(`G1 Z${fmt(-curDepth)} F${fmt(plunge)}`);
+            lines.push(`G1 Z${fmt(-curDepth)} F${fmt(plunge)}${marker}`);
             lines.push(`G0 Z${fmt(retractZ)}`);
           }
         } else {
-          lines.push(`G1 Z${fmt(drillZ)} F${fmt(plunge)}`);
+          lines.push(`G1 Z${fmt(drillZ)} F${fmt(plunge)} ${drillMarker}`);
           lines.push(`G0 Z${fmt(retractZ)}`);
         }
         lines.push(`G0 Z${fmt(safeZ)}`);
@@ -2817,7 +2831,10 @@ export function simulateGcodeToolpath(gcode: string, rapidRate?: number): GcodeS
     if (d3 > 1e-6) {
       const xyD = Math.hypot(tx - x, ty - y);
       const isRapid = modalMotion === 'G0';
-      const kind: GcodeSimSegment['kind'] = isRapid ? 'rapid' : xyD <= 1e-6 && tz < z ? 'plunge' : 'cut';
+      const isPlunge = !isRapid && xyD <= 1e-6 && tz < z;
+      const isDrill = isPlunge && /(?:;\s*Desk2D drill\s*$|\(Desk2D drill\)\s*$)/i.test(rawLines[lineIndex]);
+      const kind: GcodeSimSegment['kind'] = isRapid ? 'rapid' : isDrill ? 'drill' : isPlunge ? 'plunge' : 'cut';
+      if (isDrill) drillCount++;
       const rate = isRapid ? rRate : feed;
       segments.push({ kind, from: pt(x, y), to: pt(tx, ty), zFrom: z, zTo: tz, feedRate: rate, lineIndex });
       if (isRapid) totalRapidDistance += d3;

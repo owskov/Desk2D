@@ -5,6 +5,9 @@
  * checklist (section 6) of the group's internal review report.
  */
 
+import fs from 'node:fs/promises';
+import path from 'node:path';
+
 const COMMANDS = [
   'TABLE', 'DATALINK', 'TOLERANCE', 'FIELD', 'SPELL', 'ARCTEXT', 'STYLE', 'DIMSTYLE', 'SECTIONSTYLE',
   'QDIM', 'DIMJOGGED', 'DIMSPACE', 'DIMBREAK', 'DIMINSPECT', 'MLEADERALIGN',
@@ -45,11 +48,44 @@ async function waitForNoModal(page) {
 }
 
 async function clickChip(page, label) {
-  await page.locator('.cli-opt-chip', { hasText: label }).first().click();
+  await page.locator('.cli-opt-chip', { hasText: label }).first().click({ timeout: 5000 });
 }
 
 async function runWorkflow(ctx, page) {
-  const { assert, submitCli, recordStep, startBlankViaRibbon, getActiveDoc, worldToPagePoint, clickRibbonTab, clickRibbonTool, waitRaf, inspectOpenModalForDeadEnd } = ctx;
+  const { assert, submitCli, startBlankViaRibbon, getActiveDoc, worldToPagePoint, clickRibbonTab, clickRibbonTool, waitRaf, inspectOpenModalForDeadEnd } = ctx;
+  const evidenceDir = process.env.ANNOTATE_REVIEW_DIR;
+  const screenshot = async (label) => {
+    if (!evidenceDir) return;
+    await fs.mkdir(evidenceDir, { recursive: true });
+    await page.screenshot({ path: path.join(evidenceDir, `${page.viewportSize().width}-${label.replace(/[^\w-]+/g, '-')}.png`) });
+  };
+  const recordStep = (label, entry, mode, action) => ctx.recordStep(label, entry, mode, async () => {
+    const result = await action();
+    await screenshot(label);
+    return result;
+  });
+  const watchRenderedText = () => page.evaluate(() => {
+    window.annotateDrawnText = [];
+    for (const canvas of document.querySelectorAll('[data-testid="cad-scene-canvas"]')) {
+      const ctx = canvas.getContext('2d');
+      const fillText = ctx.fillText.bind(ctx);
+      ctx.fillText = (...args) => {
+        window.annotateDrawnText.push({ label: args[0], font: ctx.font });
+        window.annotateDrawnText = window.annotateDrawnText.slice(-600);
+        fillText(...args);
+      };
+    }
+  });
+  const renderedText = () => page.evaluate(() => window.annotateDrawnText);
+  const scenePixel = (x, y) => page.evaluate(([wx, wy]) => {
+    const screen = window.__DESK2D_TEST__.worldToScreen(wx, wy, 0);
+    const canvas = document.querySelector('[data-testid="cad-scene-canvas"]');
+    const rect = canvas.getBoundingClientRect();
+    return Array.from(canvas.getContext('2d').getImageData(
+      Math.round(screen.x * canvas.width / rect.width),
+      Math.round(screen.y * canvas.height / rect.height), 1, 1,
+    ).data);
+  }, [x, y]);
   const clickWorld = async (x, y) => {
     const p = await worldToPagePoint(page, x, y);
     await page.mouse.click(p.x, p.y);
@@ -73,6 +109,7 @@ async function runWorkflow(ctx, page) {
 
   // ---- Drawing: plate with a hole, two stacked dims, an arc, two leaders, texts ----
   await startBlankViaRibbon(page);
+  await watchRenderedText();
   const cli = async (...lines) => {
     for (const l of lines) await submitCli(page, l);
   };
@@ -286,15 +323,20 @@ async function runWorkflow(ctx, page) {
   await recordStep('SPELL', 'Ribbon Annotate -> Spell', 'Modal with actions', async () => {
     await annotate();
     const eg = textByValue(doc0, 'EGDES');
+    await cli('TEXT', '-38,140', 'egdes');
+    await page.keyboard.press('Escape');
     await clickRibbonTool(page, /^Spell$/i);
     await page.waitForSelector('.modal-card', { timeout: 3000 });
     const dead = await inspectOpenModalForDeadEnd(page);
     assert(!dead.deadEnd, `SPELL dialog is a dead end: ${JSON.stringify(dead)}`);
-    const issue = page.locator('.modal-card .layer-card', { hasText: 'EGDES' }).first();
+    const issue = page.locator('.modal-card .layer-card', { hasText: 'EGDES' });
     await issue.waitFor({ timeout: 3000 });
+    assert(await issue.count() === 1 && /2 occurrences/.test(await issue.textContent()), 'SPELL should group both spellings in one card');
+    await screenshot('SPELL-grouped');
     await issue.locator('button', { hasText: /EDGES$/ }).first().click();
     await waitRaf(page);
     assert((await byId(eg.id)).text === 'EDGES', 'SPELL did not replace EGDES with EDGES');
+    assert((await ents('text')).some((e) => e.text === 'edges'), 'SPELL did not replace the lowercase occurrence');
     await page.locator('.modal-card .modal-footer button', { hasText: /^Close$/ }).click();
     await waitForNoModal(page);
     return 'Spell -> EDGES -> Close (3 clicks); text corrected';
@@ -323,6 +365,7 @@ async function runWorkflow(ctx, page) {
     await page.waitForSelector('.modal-card', { timeout: 3000 });
     await page.locator('.modal-card label', { hasText: /^Style Name/ }).locator('input').fill('ISO-TOL');
     await page.locator('.modal-card label', { hasText: /^Tolerance Mode/ }).locator('select').selectOption('symmetrical');
+    await page.locator('.modal-card label', { hasText: /^Precision/ }).locator('input').fill('1');
     const up = page.locator('.modal-card label', { hasText: /^Upper Tol/ }).locator('input');
     // A pasted malformed number must not be replaced by the old value and saved silently.
     const styleBefore = (await getActiveDoc(page)).dimStyle.name;
@@ -339,29 +382,103 @@ async function runWorkflow(ctx, page) {
     await page.keyboard.type('0.1');
     assert((await up.inputValue()) === '0.1', `Upper Tol lost the decimal point: "${await up.inputValue()}"`);
     await page.locator('.modal-card button.btn-primary', { hasText: /Save & Set Current DimStyle/i }).click();
-    await page.locator('.modal-card .layer-card', { hasText: 'ISO-TOL' }).locator('button', { hasText: /^Apply to all/ }).click();
+    const styleCard = page.locator('.modal-card .layer-card', { hasText: 'ISO-TOL' });
+    assert(await styleCard.getByRole('button', { name: 'Apply to selection' }).isDisabled(), 'DIMSTYLE can change dimensions without an explicit selection');
+    await page.locator('.modal-card button', { hasText: /^Select Dimensions on Canvas/ }).click();
+    await waitForCommand(page, 'DIMSTYLE', 'SELECT');
+    await clickWorld(24, -10);
+    const chosen = await page.evaluate(() => window.__DESK2D_TEST__.getStateSummary().selectionIds);
+    assert(chosen.length === 1 && dims0.some((d) => d.id === chosen[0]), 'DIMSTYLE did not pick one existing dimension');
+    await clickChip(page, /^Done$/i);
+    await screenshot('DIMSTYLE-selected');
+    await styleCard.getByRole('button', { name: 'Apply to 1 selected' }).click();
     await waitRaf(page);
     const doc = await getActiveDoc(page);
     assert(doc.dimStyle.name === 'ISO-TOL' && Math.abs(doc.dimStyle.toleranceUpper - 0.1) < 1e-9, `DIMSTYLE not saved with 0.1: ${JSON.stringify(doc.dimStyle).slice(0, 160)}`);
     const dims = doc.entities.filter((e) => e.type === 'dimension');
-    assert(dims.every((d) => d.styleName === 'ISO-TOL'), 'Existing dimensions did not get ISO-TOL');
-    await page.locator('.modal-card .modal-header button[aria-label="Close dialog"]').click();
+    assert(dims.filter((d) => d.styleName === 'ISO-TOL').map((d) => d.id).join() === chosen[0], 'DIMSTYLE should change only the picked dimension');
     await waitForNoModal(page);
-    return 'Dim Style: pasted 1,25.5 is flagged and blocks Save; Upper Tol 0.1 -> Save -> Apply to all';
+    await page.keyboard.press('Escape');
+    await waitRaf(page);
+    const label = (await renderedText()).find((text) => /±0\.1(?!\d)/.test(text.label));
+    assert(label && !(await renderedText()).some((text) => /±0\.10/.test(text.label)), 'Visible tolerance did not follow one-decimal precision');
+    await clickRibbonTool(page, /^Dim Style$/i);
+    await page.locator('.modal-card label', { hasText: /^Style Name/ }).locator('input').fill('ISO-TOL');
+    await up.fill('0.05');
+    await page.locator('.modal-card button.btn-primary', { hasText: /Save & Set Current DimStyle/i }).click();
+    await page.keyboard.press('Escape');
+    await waitForNoModal(page);
+    await waitRaf(page);
+    assert((await renderedText()).some((text) => /±0\.05(?!\d)/.test(text.label)), 'Precision 1 changed a visible ±0.05 tolerance');
+
+    await clickRibbonTool(page, /^Dim Style$/i);
+    await page.locator('.modal-card label', { hasText: /^Style Name/ }).locator('input').fill('ISO-LIMIT');
+    await page.locator('.modal-card label', { hasText: /^Tolerance Mode/ }).locator('select').selectOption('limits');
+    await up.fill('0.05');
+    await page.locator('.modal-card label', { hasText: /^Lower Tol/ }).locator('input').fill('0.05');
+    await page.locator('.modal-card button.btn-primary', { hasText: /Save & Set Current DimStyle/i }).click();
+    await page.keyboard.press('Escape');
+    await waitForNoModal(page);
+    await cli('DIMALIGNED', '120,-40', '220,60', '188,-5');
+    await waitForNoCommand(page);
+    await waitRaf(page);
+    assert((await renderedText()).some((text) => text.label === '141.47/141.37'), 'Aligned dimension limits use more decimals than their tolerances require');
+    await screenshot('DIMSTYLE-limits');
+    await clickRibbonTool(page, /^Dim Style$/i);
+    await page.locator('.modal-card label', { hasText: /^Style Name/ }).locator('input').fill('ISO-LIMIT');
+    await up.fill('0.1');
+    await page.locator('.modal-card label', { hasText: /^Lower Tol/ }).locator('input').fill('0.1');
+    await page.locator('.modal-card button.btn-primary', { hasText: /Save & Set Current DimStyle/i }).click();
+    await page.keyboard.press('Escape');
+    await waitForNoModal(page);
+    await cli('DIMALIGNED', '167,137', '192.25,137', '179,151');
+    await waitForNoCommand(page);
+    await waitRaf(page);
+    assert((await renderedText()).some((text) => text.label === '25.35/25.15'), 'The 25.25 dimension widened the 0.20 tolerance interval');
+    await screenshot('DIMSTYLE-limits-fraction');
+    await page.keyboard.press('Control+Z');
+    await page.keyboard.press('Control+Z');
+    await page.keyboard.press('Control+Z');
+    await page.keyboard.press('Control+Z');
+    await waitRaf(page);
+    return 'Dim Style displays ±0.1 and ±0.05 accurately, with 141.47/141.37 diagonal limits and 25.35/25.15 for 25.25 ±0.1';
   });
 
   // 13. CANNOSCALE: scale list instead of a silent cycle.
   await recordStep('CANNOSCALE', 'Ribbon Annotate -> 1:1', 'Chip list', async () => {
     await annotate();
+    await cli('TEXT', '-40,20', 'SCALE');
+    await page.keyboard.press('Escape');
+    const text = textByValue(await getActiveDoc(page), 'SCALE');
     await clickRibbonTool(page, /^1:1$/);
     await waitForCommand(page, 'CANNOSCALE');
+    await clickChip(page, /^Select Text to Make Annotative/i);
+    await waitForCommand(page, 'CANNOSCALE', 'SELECT');
+    await clickWorld(text.position.x + 2, text.position.y + 2);
+    const picked = await page.evaluate(() => window.__DESK2D_TEST__.getStateSummary().selectionIds);
+    assert(picked.includes(text.id), `CANNOSCALE did not pick the SCALE text: ${JSON.stringify(picked)} / ${JSON.stringify(text)}`);
+    await clickChip(page, /^Done$/i);
+    await waitRaf(page);
+    assert((await byId(text.id)).annotative, 'CANNOSCALE did not mark the picked text on Done');
+    await waitForState(page, () => {
+      const command = window.__DESK2D_TEST__.getStateSummary().activeCommand;
+      return command?.name === 'CANNOSCALE' && /1 annotative object follows/.test(command.prompt);
+    }, null, 'scale list showing one annotative object after Done');
+    const before = (await renderedText()).filter((draw) => draw.label === 'SCALE').at(-1)?.font;
     await clickChip(page, /^1:10$/);
     await waitForNoCommand(page);
     const doc = await getActiveDoc(page);
     assert(doc.settings.annotativeScale === 10, `CANNOSCALE not set to 1:10: ${doc.settings.annotativeScale}`);
     await page.locator('.cad-ribbon-strip .cad-tool-btn', { hasText: /^1:10$/ }).first().waitFor({ timeout: 3000 });
-    clicks.cannoscale = 2;
-    return '1:1 -> 1:10 (2 clicks); button now shows 1:10';
+    await waitRaf(page);
+    const after = (await renderedText()).filter((draw) => draw.label === 'SCALE').at(-1)?.font;
+    assert(before && after && before !== after, `Annotative SCALE text did not resize (${before}, ${after})`);
+    await screenshot('CANNOSCALE-resized');
+    // Reset so later checks can click the original annotations.
+    await clickRibbonTool(page, /^1:10$/);
+    await clickChip(page, /^1:1$/);
+    clicks.cannoscale = 5;
+    return 'Select Text to Make Annotative → pick → Done applies immediately; choose 1:10 directly and see the text grow (5 clicks total)';
   });
 
   // 14. QDIM verb-first and noun-first, placed with a click.
@@ -443,13 +560,15 @@ async function runWorkflow(ctx, page) {
     const labels = await page.locator('.modal-card label').allTextContents();
     assert(!labels.some((t) => /^\s*(Insert |Position )?[XY]\b/.test(t)), `TOLERANCE dialog still asks for X/Y: ${labels.join(' | ')}`);
     await placeFromDialog(/Place on Canvas/i);
-    await clickWorld(100, 30); // leader tip on the right edge
+    const rim = { x: 55, y: 30 - Math.sqrt(75) };
+    await clickWorld(rim.x, rim.y); // Free point on the small hole, away from its quadrant
     await clickWorld(110, 150); // frame position
     await waitForNoCommand(page);
     const [tol] = await newest('tolerance', before);
     assert(tol && Math.hypot(tol.position.x - 110, tol.position.y - 150) < 3, `GD&T frame not at the clicked point: ${JSON.stringify(tol?.position)}`);
     const [ld] = await newest('leader', leadersBefore);
-    assert(ld && Math.hypot(ld.points[0].x - 100, ld.points[0].y - 30) < 1, `GD&T leader tip not on the picked feature: ${JSON.stringify(ld?.points?.[0])}`);
+    assert(ld && Math.abs(Math.hypot(ld.points[0].x - 50, ld.points[0].y - 30) - 10) < 1e-6,
+      `GD&T leader tip not exactly on the circle rim: ${JSON.stringify(ld?.points?.[0])}`);
     clicks.tolerance = 4;
     return 'GD&T Tol -> Place on Canvas -> tip -> frame (4 clicks)';
   });
@@ -465,17 +584,23 @@ async function runWorkflow(ctx, page) {
     await waitForNoCommand(page);
     const added = (await ents()).slice(entBefore);
     assert(added.length === 1 && added[0].fieldExpr, `FIELD placement wrong: ${JSON.stringify(added).slice(0, 160)}`);
+    await screenshot('FIELD-result');
 
     const tablesBefore = await idsOf('table');
-    await clickRibbonTool(page, /^Table$/i);
+    await cli('LANGUAGE');
+    await clickRibbonTool(page, /^(Table|Tabel)$/i);
     await page.waitForSelector('.modal-card', { timeout: 3000 });
     const tLabels = await page.locator('.modal-card label').allTextContents();
     assert(!tLabels.some((t) => /^\s*(Insert )?[XY]\b/.test(t)), `TABLE dialog still asks for X/Y: ${tLabels.join(' | ')}`);
+    const header = await page.locator('.modal-card input').evaluateAll((fields) => fields.map((field) => field.value));
+    assert(['POS.', 'BESKRIVELSE', 'ANTAL'].every((value) => header.includes(value)), 'TABLE does not show Danish column headers');
+    await screenshot('TABLE-Danish');
     await placeFromDialog(/Place on Canvas/i);
     await clickWorld(200, -20);
     await waitForNoCommand(page);
     const [tbl] = await newest('table', tablesBefore);
     assert(tbl && Math.hypot(tbl.position.x - 200, tbl.position.y + 20) < 3, `TABLE not at the clicked point: ${JSON.stringify(tbl?.position)}`);
+    await cli('LANGUAGE');
 
     // Esc while the ghost is shown: nothing placed, back in the dialog with the typed title kept.
     await clickRibbonTool(page, /^Table$/i);
@@ -500,36 +625,79 @@ async function runWorkflow(ctx, page) {
     return 'Field and Table: button -> Place on Canvas -> click (3 clicks each); Esc returns to the dialog with values kept, no orphan; one Undo reverts';
   });
 
-  // 18. DATALINK: CSV placed on the canvas; re-uploading the same file updates that table.
+  // 18. DATALINK: place a sized table, then re-read the linked file without opening the picker again.
   await recordStep('DATALINK', 'Ribbon Annotate -> Data Link', 'File + canvas placement + update', async () => {
     await annotate();
     const before = await idsOf('table');
-    const upload = (rows) =>
-      page.locator('.modal-card input[type="file"]').setInputFiles({ name: 'parts.csv', mimeType: 'text/csv', buffer: Buffer.from(rows.join('\n')) });
+    await page.evaluate(() => {
+      window.annotateSourceRows = 'ITEM,PART,QTY\n1,BOLT M6,4\n2,ZZPARTTOKEN,4';
+      window.annotatePickedSource = 'parts.csv';
+      window.annotatePickerCalls = 0;
+      window.showOpenFilePicker = async () => {
+        window.annotatePickerCalls++;
+        const name = window.annotatePickedSource;
+        return [{ getFile: async () => new File(
+          [name === 'parts.csv' ? window.annotateSourceRows : 'ITEM,PART,QTY\n1,NUT M20,20'],
+          name, { type: 'text/csv' },
+        ) }];
+      };
+    });
     await clickRibbonTool(page, /^Data Link$/i);
-    await page.waitForSelector('.modal-card input[type="file"]', { timeout: 3000 });
-    await upload(['ITEM,PART,QTY', '1,BOLT M6,4', '2,NUT M6,4']);
+    const dialog = page.getByRole('dialog');
+    await dialog.getByRole('heading', { name: /CSV \/ Excel Data Link/ }).waitFor({ timeout: 3000 });
+    assert(await dialog.getByRole('tab').count() === 0, 'DATALINK still opens a shared Studio tab');
+    await dialog.getByRole('button', { name: /Choose CSV/ }).click();
+    await dialog.getByRole('status').filter({ hasText: 'Loaded parts.csv' }).waitFor({ timeout: 3000 });
+    await dialog.getByLabel('Text Height').fill('2');
+    await screenshot('DATALINK-file');
     await placeFromDialog(/Place Table on Canvas/i);
     await clickWorld(200, 150);
     await waitForNoCommand(page);
     const [tbl] = await newest('table', before);
     assert(tbl && tbl.cells.flat().includes('BOLT M6'), `DATALINK table missing CSV data: ${JSON.stringify(tbl?.cells)}`);
+    assert(tbl.textHeight === 2, 'DATALINK did not use the selected text height');
+    await waitRaf(page);
+    assert((await renderedText()).some((draw) => draw.label === 'BOLT M6'), 'DATALINK table contents are not drawn on the canvas');
 
+    await page.evaluate(() => { window.annotateSourceRows = 'ITEM,PART,QTY\n1,BOLT M8,6\n2,ZZPARTTOKEN,6'; });
     await clickRibbonTool(page, /^Data Link$/i);
-    await page.waitForSelector('.modal-card input[type="file"]', { timeout: 3000 });
-    // Before a file is read, reopening must never target an existing table (sample rows would overwrite it).
+    await dialog.getByRole('heading', { name: /CSV \/ Excel Data Link/ }).waitFor({ timeout: 3000 });
     assert(
       (await page.locator('.modal-card button.btn-primary', { hasText: /Update Linked Table/i }).count()) === 0,
-      'Data Link reopened on "Update Linked Table" before any file was uploaded',
+      'Data Link could overwrite the existing table before reading the file',
     );
-    await upload(['ITEM,PART,QTY', '1,BOLT M8,6', '2,NUT M8,6']);
+    await dialog.getByRole('button', { name: 'Read Changes from Linked File' }).click({ timeout: 5000 });
     const updateBtn = page.locator('.modal-card button.btn-primary', { hasText: /Update Linked Table/i });
     await updateBtn.waitFor({ timeout: 3000 });
     await updateBtn.click();
     await waitForNoModal(page);
     const after = await byId(tbl.id);
-    assert(after.cells.flat().includes('BOLT M8') && (await ents('table')).length === before.size + 1, 'Re-upload did not update the linked table in place');
-    return 'Data Link -> file -> Place -> click; re-upload auto-selects Update (2 clicks + file)';
+    assert(after.cells.flat().includes('BOLT M8') && (await ents('table')).length === before.size + 1 && after.textHeight === 2, 'Refreshing did not update the linked table in place at its original text size');
+    assert(await page.evaluate(() => window.annotatePickerCalls) === 1, 'Refreshing opened the file picker again');
+    await waitRaf(page);
+    assert((await renderedText()).some((draw) => draw.label === 'BOLT M8'), 'Refreshed table values are not drawn');
+
+    await page.evaluate(() => { window.annotatePickedSource = 'alternate.csv'; });
+    await clickRibbonTool(page, /^Data Link$/i);
+    await dialog.getByRole('button', { name: /Choose CSV/ }).click();
+    await dialog.getByRole('status').filter({ hasText: 'Loaded alternate.csv' }).waitFor({ timeout: 3000 });
+    await dialog.getByLabel('Target Table').selectOption(tbl.id);
+    await updateBtn.click();
+    await waitForNoModal(page);
+    assert((await byId(tbl.id)).dataLinkMeta.sourceName === 'alternate.csv', 'The table did not switch to the chosen source');
+    await page.keyboard.press('Control+Z');
+    await waitRaf(page);
+    assert((await byId(tbl.id)).dataLinkMeta.sourceName === 'parts.csv', 'Undo did not restore the original file link');
+    await page.evaluate(() => { window.annotateSourceRows = 'ITEM,PART,QTY\n1,BOLT M10,8\n2,ZZPARTTOKEN,6'; });
+    await clickRibbonTool(page, /^Data Link$/i);
+    await dialog.getByRole('button', { name: 'Read Changes from Linked File' }).click({ timeout: 5000 });
+    await dialog.getByRole('status').filter({ hasText: 'Loaded parts.csv' }).waitFor({ timeout: 3000 });
+    await updateBtn.click();
+    await waitForNoModal(page);
+    await waitRaf(page);
+    assert((await renderedText()).some((draw) => draw.label === 'BOLT M10'), 'Refresh after Undo did not draw data from the restored file');
+    assert(await page.evaluate(() => window.annotatePickerCalls) === 2, 'The restored source required choosing the file again');
+    return 'Data Link draws the chosen text height, refreshes in place and reads the correct file after Undo';
   });
 
   // 19. WORKSHEET: geometry-only table placed with a click, no internal IDs.
@@ -542,16 +710,67 @@ async function runWorkflow(ctx, page) {
     await waitForNoCommand(page);
     const [ws] = await newest('table', before);
     assert(ws && ws.worksheetBinding, 'WORKSHEET placed no live worksheet');
-    assert(JSON.stringify(ws.cells[0]) === JSON.stringify(['Type', 'Layer', 'Label', 'Length', 'Area']), `WORKSHEET header: ${JSON.stringify(ws.cells[0])}`);
+    assert(JSON.stringify(ws.cells[0]) === JSON.stringify(['Type', 'Layer', 'Length', 'Area']), `WORKSHEET header: ${JSON.stringify(ws.cells[0])}`);
     const types = ws.cells.slice(1).map((r) => String(r[0]).toLowerCase());
     assert(!types.some((t) => /dimension|text|leader|table|tolerance/.test(t)), `WORKSHEET listed non-geometry rows: ${types.join(',')}`);
     assert(types.some((t) => /circle/.test(t)) && types.some((t) => /arc/.test(t)), `WORKSHEET missed geometry: ${types.join(',')}`);
-    return 'Worksheet -> click (2 clicks); geometry only, readable columns';
+    await waitRaf(page);
+    assert((await renderedText()).some((draw) => draw.label === 'Length'), 'WORKSHEET did not draw its measurement headings');
+    await page.keyboard.press('Escape');
+    await clickWorld(100, 34);
+    await page.getByTestId('cutlist-meta').getByPlaceholder(/Panel 1/).fill('Flange plate');
+    await clickRibbonTool(page, /^Worksheet$/i);
+    await clickChip(page, /^Refresh all worksheets/i);
+    await waitForNoCommand(page);
+    const refreshed = await byId(ws.id);
+    assert(refreshed.cells[0].join('|') === 'Type|Layer|Length|Area|Label', 'Refresh did not reveal the new Label column');
+    await cli('ZOOM', 'W', '-80,-150', '470,175');
+    await waitRaf(page);
+    await page.waitForFunction(() => window.annotateDrawnText.some((draw) => draw.label === 'Flange plate'), null, { timeout: 3000 });
+    await clickRibbonTool(page, /^Spell$/i);
+    await page.getByRole('heading', { name: /Drawing Spell Checker/ }).waitFor({ timeout: 3000 });
+    assert(!/ZZPARTTOKEN|\bType\b/.test(await page.getByRole('dialog').textContent()), 'SPELL is reporting generated worksheet or imported table cells');
+    await page.keyboard.press('Escape');
+    await waitForNoModal(page);
+    await screenshot('WORKSHEET-current');
+
+    // Load the pre-marker worksheet format through the same file input used by Open.
+    const doc = await getActiveDoc(page);
+    const flange = doc.entities.find((e) => e.cutListMeta?.partName === 'Flange plate');
+    assert(flange, 'The fixture needs geometry with a part name');
+    const legacy = {
+      ...ws,
+      title: 'LIVE WORKSHEET ? GEOMETRY',
+      worksheetBinding: { ...ws.worksheetBinding, deferredLabel: undefined },
+    };
+    const project = { format: 'Free2dCad', schemaVersion: 4, document: { ...doc, entities: [flange, legacy] } };
+    await page.locator('[data-testid="file-open-input"]').setInputFiles({
+      name: 'legacy-worksheet.f2d', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(project)),
+    });
+    await page.waitForFunction(() => document.querySelector('.doc-tab.active')?.textContent.includes('legacy-worksheet.f2d'));
+    await cli('ZOOM', 'E');
+    await annotate();
+    const beforeRefresh = await byId(ws.id);
+    assert(beforeRefresh.cols === 4 && beforeRefresh.worksheetBinding.deferredLabel === undefined, 'The legacy worksheet must load without Label or a deferred marker');
+    await watchRenderedText();
+    await clickRibbonTool(page, /^Worksheet$/i);
+    await clickChip(page, /^Refresh all worksheets/i);
+    await waitForNoCommand(page);
+    await page.waitForFunction(() => window.annotateDrawnText.some((draw) => draw.label === 'Flange plate'), null, { timeout: 3000 });
+    const migrated = await byId(ws.id);
+    assert(migrated.cells[0].join('|') === 'Type|Layer|Length|Area|Label', 'Refresh did not reveal the Label column from the legacy binding');
+    assert(JSON.stringify(migrated.colWidths.slice(0, 4)) === JSON.stringify(beforeRefresh.colWidths), 'Refresh moved the original legacy worksheet columns');
+    return 'Both new and saved four-column worksheets draw part labels after Refresh, preserving their columns';
   });
 
   // 20. SECTIONSTYLE: save, Select Objects on Canvas, Assign & Close.
   await recordStep('SECTIONSTYLE', 'Ribbon Annotate -> Section Style (0 selected)', 'Modal + canvas pick', async () => {
+    // Isolate the two contours from dimension extension lines and text built by earlier commands.
+    await startBlankViaRibbon(page);
+    await cli('RECTANG', '0,0', '100,60', 'CIRCLE', '50,30', '10', 'ZOOM', 'W', '-20,-20', '120,80');
     await annotate();
+    const interior = [[12, 31], [52, 33]];
+    const before = await Promise.all(interior.map(([x, y]) => scenePixel(x, y)));
     await clickRibbonTool(page, /^Section Style$/i);
     await page.waitForSelector('.modal-card', { timeout: 3000 });
     const dead = await inspectOpenModalForDeadEnd(page);
@@ -559,16 +778,36 @@ async function runWorkflow(ctx, page) {
     await page.locator('.modal-card button', { hasText: /Save Section Style/i }).click();
     await page.locator('.modal-card button', { hasText: /Select Objects on Canvas/i }).click();
     await waitForCommand(page, 'SECTIONSTYLE', 'SELECT');
-    await clickWorld(0, 30);
+    await clickWorld(100, 30);
+    await clickWorld(50, 40);
+    const picked = await page.evaluate(() => window.__DESK2D_TEST__.getStateSummary().selectionIds);
+    assert(picked.length === 2, 'SECTIONSTYLE did not pick both contours');
     await clickChip(page, /^Done$/i);
     await page.waitForSelector('.modal-card', { timeout: 4000 });
+    await screenshot('SECTIONSTYLE-assign');
     await page.locator('.modal-card button', { hasText: /Assign & Close/i }).first().click();
     await waitForNoModal(page);
+    await waitRaf(page);
     const doc = await getActiveDoc(page);
     const rect = doc.entities.find((e) => e.type === 'polyline' && e.closed && e.sectionStyleId);
     assert(rect && doc.sectionStyles?.some((s) => s.id === rect.sectionStyleId), 'Section style was not assigned to the rectangle');
-    clicks.sectionstyle = 6;
-    return 'Section Style -> Save -> Select on Canvas -> pick -> Done -> Assign & Close (6 clicks)';
+    const circle = doc.entities.find((e) => e.type === 'circle' && e.sectionStyleId === rect.sectionStyleId);
+    assert(circle, 'Section style was not assigned to the hole');
+    await page.keyboard.press('Escape');
+    await waitRaf(page);
+    const after = await Promise.all(interior.map(([x, y]) => scenePixel(x, y)));
+    assert(after.every((pixel, i) => pixel.slice(0, 3).some((channel, c) => Math.abs(channel - before[i][c]) > 12)),
+      `SECTIONSTYLE did not paint both the rectangle and the hole: ${JSON.stringify({ before, after })}`);
+    assert(after[1].slice(0, 3).some((channel, c) => Math.abs(channel - after[0][c]) > 12),
+      `The circle did not paint its own fill over the rectangle: ${JSON.stringify(after)}`);
+    await page.keyboard.press('Control+Z');
+    await waitRaf(page);
+    const reverted = await Promise.all(interior.map(([x, y]) => scenePixel(x, y)));
+    assert(JSON.stringify(reverted) === JSON.stringify(before), 'Undo did not remove the painted section fills');
+    await page.keyboard.press('Control+Y');
+    await waitRaf(page);
+    clicks.sectionstyle = 7;
+    return 'Style assigned to the rectangle and hole; both fills stay visible after Esc and one Undo removes both';
   });
 
   await page.keyboard.press('Escape');
@@ -580,7 +819,8 @@ export default {
   title: 'All 20 commands: number fields, canvas placement (GD&T/Field/Table/Data Link/Worksheet), verb-first + noun-first dims, styles, spell, Esc/Undo',
   commands: COMMANDS,
   async run(ctx) {
-    const { page, context, guards } = await ctx.openWorkflowPage();
+    const width = Number(process.env.ANNOTATE_REVIEW_WIDTH);
+    const { page, context, guards } = await ctx.openWorkflowPage(width ? { viewport: { width, height: width === 1280 ? 900 : 1080 } } : {});
     try {
       await runWorkflow(ctx, page);
       ctx.assert(guards.telemetry.pageErrors.length === 0 && guards.telemetry.consoleErrors.length === 0, 'Console/page errors');
