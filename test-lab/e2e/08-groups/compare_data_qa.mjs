@@ -692,6 +692,8 @@ export default {
           await viewer.mouse.down();
           await viewer.mouse.move(end.x, end.y, { steps: 6 });
           await viewer.mouse.up();
+          assert(!(await viewer.evaluate(() => getSelection()?.toString())),
+            'Drawing a review stroke also selected text in the exported drawing');
           const note = await point(3100, 3150);
           await viewer.getByRole('button', { name: 'Tilføj note' }).click();
           await viewer.mouse.click(note.x, note.y);
