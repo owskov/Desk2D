@@ -35,7 +35,6 @@ import {
   RAD2DEG,
   rectangAdvancedVertices,
   regularPolygonVertices,
-  reversePolylineVertices,
   sub,
   unitDir,
 } from '@geom/index';
@@ -122,12 +121,17 @@ import {
   InferredConstraintPreview,
   type InteractiveConstraintPickSpec,
   pruneOrphanedConstraints,
-  remapConstraintsAfterReverse,
   resolveCoincidentPointIndices,
   solveConstraintsSafe,
   tryApplyConstraintSafely,
   upsertParametricConstraint,
   validateConstraintEntities,
+  constraintKindName,
+  entityTypeName,
+  isWholeEntityFix,
+  measureBuilderDimensionValue,
+  paramMsg,
+  exactValueText,
 } from '@parametric/index';
 export {
   getConstraintEntityBounds,
@@ -140,6 +144,7 @@ export {
 import {
   DIRECT_DIM_CONSTRAINT_NAMES,
   DIRECT_GEOM_CONSTRAINT_NAMES,
+  conflictResolveState,
   makeSelectedTextAnnotative,
   tryComputeV3Preview,
   tryHandleV3CommandInput,
@@ -286,6 +291,21 @@ export interface ActiveCommandState {
   previewSources?: readonly CadEntity[];
 }
 
+/**
+ * Resolve a blank dimensional value to what the picked objects measure now (full precision), so click-to-finish,
+ * Enter/Apply and a later conflict retry all lock the same size instead of falling back to a default.
+ */
+function withMeasuredExpression(
+  doc: CadDocument,
+  spec: InteractiveConstraintPickSpec,
+  ids: readonly string[],
+): InteractiveConstraintPickSpec {
+  if (spec.category !== 'dimensional' || spec.expression?.trim()) return spec;
+  const picked = ids.map((id) => doc.entities.find((e) => e.id === id)).filter((e): e is CadEntity => Boolean(e));
+  const m = measureBuilderDimensionValue(doc, spec.kind as DimensionalConstraintKind, picked);
+  return m !== null && Number.isFinite(m) ? { ...spec, expression: exactValueText(m) } : spec;
+}
+
 /** Clear an active transparent point modifier (M2P / FROM) and restore the command's saved prompt and basePoint. */
 export function clearCommandPointModifier(state: ActiveCommandState | null): ActiveCommandState | null {
   if (!state?.pointModifier) return state;
@@ -396,19 +416,20 @@ export function createConstrainPickCommandState(
   preselectedIds: readonly string[] = [],
 ): ActiveCommandState {
   const bounds = getConstraintEntityBounds(spec.category, spec.kind);
-  const label = `${spec.category === 'geometric' ? 'GEOMCONSTRAINT' : 'DIMCONSTRAINT'} (${String(spec.kind).toUpperCase()})`;
+  const label = constraintKindName(spec.kind);
   const existing = [...preselectedIds].slice(0, bounds.max);
   const canApplyNow = existing.length >= bounds.min;
-  const targetDesc =
+  const targetDesc = paramMsg(
     existing.length === 0
       ? bounds.max === 1
-        ? 'target object'
-        : '1st object'
+        ? 'tOnly'
+        : 'tFirst'
       : existing.length === 1
-        ? '2nd object'
+        ? 'tSecond'
         : spec.kind === 'symmetric'
-          ? 'optional 3rd axis line'
-          : 'optional 3rd object';
+          ? 'tAxis'
+          : 'tThird',
+  );
   return {
     name: 'CONSTRAIN_PICK',
     step: existing.length,
@@ -417,14 +438,14 @@ export function createConstrainPickCommandState(
     entityIds: existing,
     points: [],
     prompt: canApplyNow
-      ? `${label}: ${existing.length} object(s) picked — click ${targetDesc} or press Enter to apply:`
-      : `${label}: Click ${targetDesc} on canvas (${existing.length}/${bounds.min}):`,
+      ? paramMsg('pickReady', { label, n: existing.length, target: targetDesc })
+      : paramMsg('pickTarget', { label, target: targetDesc, n: existing.length, min: bounds.min }),
     options: canApplyNow
       ? [
-          { label: 'Apply Now', keyword: 'APPLY' },
-          { label: 'Cancel', keyword: 'CANCEL' },
+          { label: paramMsg('chipApply'), keyword: 'APPLY' },
+          { label: paramMsg('chipCancel'), keyword: 'CANCEL' },
         ]
-      : [{ label: 'Cancel', keyword: 'CANCEL' }],
+      : [{ label: paramMsg('chipCancel'), keyword: 'CANCEL' }],
   };
 }
 
@@ -857,6 +878,7 @@ export function isObjectPickStep(state: ActiveCommandState | null): boolean {
     case 'NCOPY':
     case 'SYMOFFSET':
     case 'RESTORECORNER':
+    case 'DELCONSTRAINT':
     case 'WALLOPENING':
     case 'WIRECONNECT':
       return true;
@@ -894,6 +916,12 @@ export function isObjectPickStep(state: ActiveCommandState | null): boolean {
 export interface CommandActionResult {
   nextState: ActiveCommandState | null;
   docPatch?: (doc: CadDocument) => CadDocument;
+  /**
+   * The patch is an already solved (and scope-limited) constraint result — or only removes rules — so the central
+   * commit must store it as is and not re-solve: a variable change or a removed two-object rule would otherwise trigger
+   * a wider solve that moves unrelated sketches.
+   */
+  preSolved?: boolean;
   pushUndo?: boolean;
   selection?: Set<string>;
   logs?: string[];
@@ -1131,9 +1159,7 @@ export function applyDraftingToggle(
           },
         }),
         logs: [
-          next
-            ? 'CONSTRAINTINFER: ON — live constraint inference, auto-dimensioning, and constraint badges active (hold Ctrl while drawing to skip).'
-            : 'CONSTRAINTINFER: OFF.',
+          next ? paramMsg('inferOn') : paramMsg('inferOff'),
         ],
       };
     }
@@ -1727,7 +1753,7 @@ export function startCommand(
     case 'PEDIT': {
       const pl = selEntities.find((e) => e.type === 'polyline');
       if (!pl || pl.type !== 'polyline') {
-        return { nextState: null, logs: ['PEDIT: Select a polyline first.'] };
+        return { nextState: { name: 'PEDIT', step: -1, mode: 'PICKOBJ', prompt: paramMsg('peditPick'), points: [], options: [] } };
       }
       return {
         nextState: {
@@ -1741,7 +1767,7 @@ export function startCommand(
             { label: 'Fit', keyword: 'F' },
             { label: 'Spline', keyword: 'S' },
             { label: 'Decurve', keyword: 'D' },
-            { label: 'Reverse', keyword: 'R' },
+            { label: paramMsg('peditReverse'), keyword: 'R' },
           ],
           points: [],
           entityIds: [pl.id],
@@ -2400,10 +2426,10 @@ export function handleCommandPoint(
   // Verb-first Interactive 2D Constraint Object Picking on Canvas (GEOMCONSTRAINT / DIMCONSTRAINT)
   if (state.name === 'CONSTRAIN_PICK') {
     if (doc.activeSpace !== 'model') {
-      return { nextState: null, logs: ['CONSTRAINT: Switch to Model Space before applying 2D constraints.'] };
+      return { nextState: null, logs: [`CONSTRAINT: ${paramMsg('pickModel')}`] };
     }
     if (doc.activeTraceId) {
-      return { nextState: null, logs: ['CONSTRAINT: Exit TRACE review mode before adding parametric constraints.'] };
+      return { nextState: null, logs: [`CONSTRAINT (TRACE): ${paramMsg('pickTrace')}`] };
     }
     let spec: InteractiveConstraintPickSpec | null = null;
     try {
@@ -2411,22 +2437,19 @@ export function handleCommandPoint(
     } catch {
       spec = null;
     }
-    if (!spec) return { nextState: null, logs: ['CONSTRAINT: Cancelled (invalid constraint state).'] };
+    if (!spec) return { nextState: null, logs: [`CONSTRAINT: ${paramMsg('pickCancelled')}`] };
     const bounds = getConstraintEntityBounds(spec.category, spec.kind);
-    const label = `${spec.category === 'geometric' ? 'GEOMCONSTRAINT' : 'DIMCONSTRAINT'} (${String(spec.kind).toUpperCase()})`;
+    const label = constraintKindName(spec.kind);
     const hit = pickEntityAt(doc, worldPt, pickTol);
     if (!hit) {
-      return {
-        nextState: state,
-        logs: [`${label}: No object found at click point — click directly on a compatible entity.`],
-      };
+      return { nextState: state, logs: [paramMsg('pickNone', { label })] };
     }
     if (isEntityLocked(hit, doc)) {
-      return { nextState: state, logs: [`${label}: Object is on a locked layer.`] };
+      return { nextState: state, logs: [paramMsg('pickLocked', { label })] };
     }
     const existing = state.entityIds ?? [];
     if (existing.includes(hit.id)) {
-      return { nextState: state, logs: [`${label}: Object already picked — click a different object.`] };
+      return { nextState: state, logs: [paramMsg('pickAgain', { label })] };
     }
     const nextIds = [...existing, hit.id];
     const byId = new Map(doc.entities.map((e) => [e.id, e]));
@@ -2435,64 +2458,63 @@ export function handleCommandPoint(
     if (!partialCheck.ok) {
       return {
         nextState: state,
-        logs: [`${label}: ${partialCheck.reason ?? 'Incompatible object.'} Pick a valid target instead.`],
+        logs: [paramMsg('pickInvalid', { label, reason: partialCheck.reason ?? '' })],
       };
     }
     if (nextIds.length < bounds.max) {
       const canApplyNow = nextIds.length >= bounds.min && validateConstraintEntities(pickedEntities, spec.category, spec.kind, true).ok;
-      const nextSlot =
-        nextIds.length === 1
-          ? '2nd object'
-          : spec.kind === 'symmetric'
-            ? 'optional 3rd axis line'
-            : 'optional 3rd object';
+      const nextSlot = paramMsg(nextIds.length === 1 ? 'tSecond' : spec.kind === 'symmetric' ? 'tAxis' : 'tThird');
       return {
         nextState: {
           ...state,
           step: nextIds.length,
           entityIds: nextIds,
           prompt: canApplyNow
-            ? `${label}: ${nextIds.length} object(s) picked (${hit.type.toUpperCase()}) — click ${nextSlot} or press Enter to apply:`
-            : `${label}: Picked ${hit.type.toUpperCase()} — click ${nextSlot} on canvas (${nextIds.length}/${bounds.min}):`,
+            ? paramMsg('pickReady', { label, n: nextIds.length, target: nextSlot })
+            : paramMsg('pickTarget', { label, target: nextSlot, n: nextIds.length, min: bounds.min }),
           options: canApplyNow
             ? [
-                { label: 'Apply Now', keyword: 'APPLY' },
-                { label: 'Cancel', keyword: 'CANCEL' },
+                { label: paramMsg('chipApply'), keyword: 'APPLY' },
+                { label: paramMsg('chipCancel'), keyword: 'CANCEL' },
               ]
-            : [{ label: 'Cancel', keyword: 'CANCEL' }],
+            : [{ label: paramMsg('chipCancel'), keyword: 'CANCEL' }],
         },
         selection: new Set(nextIds),
-        logs: [
-          canApplyNow
-            ? `${label}: Picked ${hit.type.toUpperCase()}. Click ${nextSlot} or press Enter to apply immediately.`
-            : `${label}: Picked ${hit.type.toUpperCase()}. Now click ${nextSlot}.`,
-        ],
+        logs: [paramMsg('pickedType', { label, type: entityTypeName(hit.type) })],
       };
     }
+    // No value given (Builder value untouched, nothing selected beforehand): lock what the picked objects measure.
+    const resolvedSpec = withMeasuredExpression(doc, spec, nextIds);
     const outcome = tryApplyConstraintSafely(doc, {
-      category: spec.category,
-      kind: spec.kind,
+      category: resolvedSpec.category,
+      kind: resolvedSpec.kind,
       entityIds: nextIds,
-      expression: spec.expression,
-      parameterName: spec.parameterName,
-      overwriteExistingParam: spec.overwriteExistingParam,
+      expression: resolvedSpec.expression,
+      parameterName: resolvedSpec.parameterName,
+      overwriteExistingParam: resolvedSpec.overwriteExistingParam,
     });
     if (!outcome.ok) {
       return {
-        nextState: null,
-        logs: [`${label}: ${outcome.warning ?? 'Constraint could not be solved; drawing left unchanged.'}`],
+        nextState: conflictResolveState(label, doc, { spec: resolvedSpec, entityIds: nextIds }, outcome.removableIds),
+        logs: [`${label}: ${outcome.warning ?? ''}`],
       };
     }
     const solvedDoc = outcome.doc;
     return {
       nextState: null,
       docPatch: () => solvedDoc,
+      preSolved: true,
       pushUndo: true,
       selection: new Set(nextIds),
-      logs: [
-        `${label}: Applied to ${nextIds.length} object(s) and solved (${outcome.solveResult?.satisfiedCount ?? 0}/${outcome.solveResult?.totalCount ?? 0} satisfied).`,
-      ],
+      logs: [paramMsg('pickApplied', { label, n: nextIds.length })],
     };
+  }
+
+  if (state.name === 'PEDIT' && state.step === -1) {
+    const hit = pickEntityAt(doc, worldPt, pickTol);
+    if (hit?.type !== 'polyline') return { nextState: state, logs: [paramMsg('peditPick')] };
+    if (isEntityLocked(hit, doc)) return { nextState: state, logs: [paramMsg('pickLocked', { label: 'PEDIT' })] };
+    return startCommand('PEDIT', doc, new Set([hit.id]));
   }
 
   const powerPt = tryHandlePowerEditPoint(state, worldPt, doc, pickTol);
@@ -3679,7 +3701,7 @@ export function handleCommandPoint(
       if (isEntityLocked(hit, doc)) {
         return { nextState: state, logs: ['TRIM: Object is on a locked layer.'] };
       }
-      if ((doc.constraints ?? []).some((c) => c.kind === 'fix' && c.entityIds.includes(hit.id))) {
+      if ((doc.constraints ?? []).some((c) => isWholeEntityFix(c) && c.entityIds.includes(hit.id))) {
         return { nextState: state, logs: ['TRIM: Parametric FIX constraint prevents trimming anchored object.'] };
       }
       if (hit.type === 'ellipse' || hit.type === 'spline') {
@@ -3812,7 +3834,7 @@ export function handleCommandPoint(
       if (isEntityLocked(hit, doc)) {
         return { nextState: state, logs: ['EXTEND: Object is on a locked layer.'] };
       }
-      if ((doc.constraints ?? []).some((c) => c.kind === 'fix' && c.entityIds.includes(hit.id))) {
+      if ((doc.constraints ?? []).some((c) => isWholeEntityFix(c) && c.entityIds.includes(hit.id))) {
         return { nextState: state, logs: ['EXTEND: Parametric FIX constraint prevents extending anchored object.'] };
       }
       const updated = extendEntityAtPoint(doc, hit, worldPt);
@@ -3871,7 +3893,7 @@ export function handleCommandPoint(
         if (!hit || hit.type !== 'polyline') {
           return { nextState: state, logs: ['FILLET (Polyline): Click a Polyline to round all corners.'] };
         }
-        if ((doc.constraints ?? []).some((c) => c.kind === 'fix' && c.entityIds.includes(hit.id))) {
+        if ((doc.constraints ?? []).some((c) => isWholeEntityFix(c) && c.entityIds.includes(hit.id))) {
           return {
             nextState: null,
             logs: ['FILLET (Polyline): Parametric FIX constraint prevents filleting anchored polyline.'],
@@ -3931,7 +3953,7 @@ export function handleCommandPoint(
       const first = doc.entities.find((e) => e.id === state.entityIds![0]);
       if (!first || (first.type !== 'line' && first.type !== 'arc')) return { nextState: null };
       if (first.type === 'line' && hit.type === 'line') {
-        if ((doc.constraints ?? []).some((c) => c.kind === 'fix' && (c.entityIds.includes(first.id) || c.entityIds.includes(hit.id)))) {
+        if ((doc.constraints ?? []).some((c) => isWholeEntityFix(c) && (c.entityIds.includes(first.id) || c.entityIds.includes(hit.id)))) {
           return {
             nextState: { ...state, step: 0, entityIds: [], clickPoints: [] },
             logs: ['FILLET: Parametric FIX constraint prevents filleting anchored line.'],
@@ -3995,7 +4017,7 @@ export function handleCommandPoint(
         };
       }
       if ((first.type === 'line' && hit.type === 'arc') || (first.type === 'arc' && hit.type === 'line')) {
-        if ((doc.constraints ?? []).some((c) => c.kind === 'fix' && (c.entityIds.includes(first.id) || c.entityIds.includes(hit.id)))) {
+        if ((doc.constraints ?? []).some((c) => isWholeEntityFix(c) && (c.entityIds.includes(first.id) || c.entityIds.includes(hit.id)))) {
           return {
             nextState: { ...state, step: 0, entityIds: [], clickPoints: [] },
             logs: ['FILLET: Parametric FIX constraint prevents filleting anchored object.'],
@@ -4094,7 +4116,7 @@ export function handleCommandPoint(
       if (hit.id === state.entityIds[0]) return { nextState: state };
       const line1 = doc.entities.find((e) => e.id === state.entityIds![0]);
       if (!line1 || line1.type !== 'line') return { nextState: null };
-      if ((doc.constraints ?? []).some((c) => c.kind === 'fix' && (c.entityIds.includes(line1.id) || c.entityIds.includes(hit.id)))) {
+      if ((doc.constraints ?? []).some((c) => isWholeEntityFix(c) && (c.entityIds.includes(line1.id) || c.entityIds.includes(hit.id)))) {
         return {
           nextState: { ...state, step: 0, entityIds: [], clickPoints: [] },
           logs: ['CHAMFER: Parametric FIX constraint prevents chamfering anchored line.'],
@@ -4194,7 +4216,7 @@ export function handleCommandPoint(
         if (!hit || (hit.type !== 'line' && hit.type !== 'polyline' && hit.type !== 'circle' && hit.type !== 'arc')) {
           return { nextState: state, logs: ['BREAK: Select a line, polyline, circle, or arc.'] };
         }
-        if ((doc.constraints ?? []).some((c) => c.kind === 'fix' && c.entityIds.includes(hit.id))) {
+        if ((doc.constraints ?? []).some((c) => isWholeEntityFix(c) && c.entityIds.includes(hit.id))) {
           return { nextState: state, logs: ['BREAK: Parametric FIX constraint prevents breaking anchored object.'] };
         }
         return {
@@ -4591,7 +4613,7 @@ export function handleCommandPoint(
       if (isEntityLocked(hit, doc)) {
         return { nextState: state, logs: ['LENGTHEN: Object is on a locked layer.'] };
       }
-      if ((doc.constraints ?? []).some((c) => c.kind === 'fix' && c.entityIds.includes(hit.id))) {
+      if ((doc.constraints ?? []).some((c) => isWholeEntityFix(c) && c.entityIds.includes(hit.id))) {
         return { nextState: state, logs: ['LENGTHEN: Parametric FIX constraint prevents lengthening anchored object.'] };
       }
       const mode = (state.mode as 'delta' | 'percent' | 'total') ?? 'delta';
@@ -5393,7 +5415,7 @@ function handleCommandInputInner(
   // Interactive Constraint Pick keyboard handling (supports Enter/APPLY for variable-count kinds like 1-line DISTANCE/ANGLE or 2-obj SYMMETRIC!)
   if (state.name === 'CONSTRAIN_PICK') {
     if (upper === 'CANCEL' || upper === 'C') {
-      return { nextState: null, logs: ['CONSTRAINT: Cancelled object selection.'] };
+      return { nextState: null, logs: [`CONSTRAINT: ${paramMsg('pickCancelled')}`] };
     }
     if (!trimmed || upper === 'APPLY' || upper === 'DONE' || upper === 'D') {
       let spec: InteractiveConstraintPickSpec | null = null;
@@ -5404,45 +5426,46 @@ function handleCommandInputInner(
       }
       const pickedIds = state.entityIds ?? [];
       if (!spec || pickedIds.length === 0) {
-        return { nextState: null, logs: ['CONSTRAINT: Cancelled object selection.'] };
+        return { nextState: null, logs: [`CONSTRAINT: ${paramMsg('pickCancelled')}`] };
       }
       if (doc.activeSpace !== 'model') {
-        return { nextState: null, logs: ['CONSTRAINT: Switch to Model Space before applying 2D constraints.'] };
+        return { nextState: null, logs: [`CONSTRAINT: ${paramMsg('pickModel')}`] };
       }
       if (doc.activeTraceId) {
-        return { nextState: null, logs: ['CONSTRAINT: Exit TRACE review mode before adding parametric constraints.'] };
+        return { nextState: null, logs: [`CONSTRAINT (TRACE): ${paramMsg('pickTrace')}`] };
       }
-      const label = `${spec.category === 'geometric' ? 'GEOMCONSTRAINT' : 'DIMCONSTRAINT'} (${String(spec.kind).toUpperCase()})`;
+      const label = constraintKindName(spec.kind);
+      // Enter/Apply with a blank value locks the picked objects' current size — the same value click-to-finish uses.
+      const resolvedSpec = withMeasuredExpression(doc, spec, pickedIds);
       const outcome = tryApplyConstraintSafely(doc, {
-        category: spec.category,
-        kind: spec.kind,
+        category: resolvedSpec.category,
+        kind: resolvedSpec.kind,
         entityIds: pickedIds,
-        expression: spec.expression,
-        parameterName: spec.parameterName,
-        overwriteExistingParam: spec.overwriteExistingParam,
+        expression: resolvedSpec.expression,
+        parameterName: resolvedSpec.parameterName,
+        overwriteExistingParam: resolvedSpec.overwriteExistingParam,
       });
       if (!outcome.ok) {
         return {
-          nextState: null,
-          logs: [`${label}: ${outcome.warning ?? 'Constraint could not be solved; drawing left unchanged.'}`],
+          nextState: conflictResolveState(label, doc, { spec: resolvedSpec, entityIds: pickedIds }, outcome.removableIds),
+          logs: [`${label}: ${outcome.warning ?? ''}`],
         };
       }
       const solvedDoc = outcome.doc;
       return {
         nextState: null,
         docPatch: () => solvedDoc,
+        preSolved: true,
         pushUndo: true,
         selection: new Set(pickedIds),
-        logs: [
-          `${label}: Applied to ${pickedIds.length} object(s) and solved (${outcome.solveResult?.satisfiedCount ?? 0}/${outcome.solveResult?.totalCount ?? 0} satisfied).`,
-        ],
+        logs: [paramMsg('pickApplied', { label, n: pickedIds.length })],
       };
     }
     const coord = parseCadInput(trimmed, state.basePoint, cursorWorld, doc.ucs);
     if (coord.kind === 'point') {
       return handleCommandPoint(state, coord.point, doc, pickTol);
     }
-    return { nextState: state, logs: ['CONSTRAINT: Click target object(s) on canvas, press Enter to apply when ready, or Esc to cancel.'] };
+    return { nextState: state, logs: [`CONSTRAINT: ${paramMsg('pickHelp')}`] };
   }
 
   // Direct AutoCAD `ALL`, `L`/`LAST`, `P`/`PREVIOUS`, `W`/`WINDOW`, `C`/`CROSSING` keywords for ERASE & EXPLODE
@@ -6821,30 +6844,20 @@ function handleCommandInputInner(
         ],
       };
     }
-    if (upper === 'R') {
-      if (isFixed) {
+    if (upper === 'R' || upper === 'REVERSE') {
+      const reversed = tryStartV3Command('REVERSE', doc, new Set([pl.id]));
+      const patch = reversed?.docPatch;
+      if (!patch) {
         return {
           nextState: null,
-          logs: ['PEDIT: Parametric FIX constraint prevents reversing anchored polyline.'],
+          logs: [isEntityLocked(pl, doc) ? paramMsg('pickLocked', { label: 'PEDIT' }) : `PEDIT: ${paramMsg('fixKept')}`],
         };
       }
       return {
+        ...reversed,
         nextState: null,
-        docPatch: (d) => {
-          const target = d.entities.find((e) => e.id === id && e.type === 'polyline');
-          if (!target || target.type !== 'polyline') return d;
-          const reversedDoc: CadDocument = {
-            ...d,
-            entities: d.entities.map((e) =>
-              e.id === id && e.type === 'polyline'
-                ? { ...e, vertices: reversePolylineVertices(e.vertices, e.closed) }
-                : e,
-            ),
-          };
-          return remapConstraintsAfterReverse(reversedDoc, [target]);
-        },
-        pushUndo: true,
-        logs: ['PEDIT: Reversed polyline vertex order.'],
+        docPatch: (d) => d.entities.some((e) => e.id === id && e.type === 'polyline') ? patch(d) : d,
+        logs: [paramMsg('peditReversed')],
       };
     }
     if (upper === 'W') {

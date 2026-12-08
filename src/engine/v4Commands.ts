@@ -37,6 +37,8 @@ import { evaluateFieldText } from '@scripting/index';
 import {
   analyzeParametricDof,
   curveEditPreflightFails,
+  describeEntity,
+  paramMsg,
   resolveCoincidentPointIndices,
 } from '@parametric/index';
 import { calibrateEntitiesBy2Points, simplifyImportedMicroSegments } from '@export/index';
@@ -383,10 +385,54 @@ export function tryStartV4Command(
     // --- FR-019: Parametric DOF Analysis ---
     case 'DOFCHECK': {
       const dof = analyzeParametricDof(doc);
+      if ((doc.constraints?.length ?? 0) === 0) {
+        return { nextState: null, logs: [`DOFCHECK: ${paramMsg('dofNone')}`] };
+      }
+      // Name WHICH objects are under/over-defined and mark them on the canvas (DOF colours are switched on).
+      const byId = new Map(doc.entities.map((e) => [e.id, e]));
+      const listOf = (ids: readonly string[]) => {
+        const names = ids.slice(0, 6).map((id) => describeEntity(byId.get(id), undefined, doc.settings.precision));
+        return ids.length > 6 ? `${names.join(', ')} … (+${ids.length - 6})` : names.join(', ');
+      };
+      const logs = [
+        `DOFCHECK: ${paramMsg('dofSummary', {
+          full: dof.fullyConstrainedIds.length,
+          under: dof.underConstrainedIds.length,
+          over: dof.overConstrainedIds.length,
+        })}`,
+      ];
+      if (dof.overConstrainedIds.length > 0) logs.push(`DOFCHECK: ${paramMsg('dofOver', { list: listOf(dof.overConstrainedIds) })}`);
+      if (dof.underConstrainedIds.length > 0) logs.push(`DOFCHECK: ${paramMsg('dofUnder', { list: listOf(dof.underConstrainedIds) })}`);
+      const mark = dof.overConstrainedIds.length > 0 ? dof.overConstrainedIds : dof.underConstrainedIds;
+      if (mark.length > 0) {
+        logs.push(
+          `DOFCHECK: ${paramMsg('dofMarked', {
+            what: dof.overConstrainedIds.length > 0 ? paramMsg('dofWhatOver') : paramMsg('dofWhatUnder'),
+          })}`,
+        );
+      }
+      logs.push(`DOFCHECK: ${paramMsg('dofLegend')}`);
+      // Do not select automatically: selection colour would hide the red/blue DOF colours and replace the user's
+      // selection (a later DELCONSTRAINT would act on it). Offer explicit "Select …" chips instead.
+      const options = [
+        ...(dof.overConstrainedIds.length > 0 ? [{ label: paramMsg('dofSelOver', { n: dof.overConstrainedIds.length }), keyword: 'OVER' }] : []),
+        ...(dof.underConstrainedIds.length > 0 ? [{ label: paramMsg('dofSelUnder', { n: dof.underConstrainedIds.length }), keyword: 'UNDER' }] : []),
+        { label: paramMsg('dofDone'), keyword: 'DONE' },
+      ];
       return {
-        nextState: null,
+        nextState:
+          mark.length > 0
+            ? {
+                name: 'DOFCHECK',
+                step: 1,
+                prompt: paramMsg('dofPrompt'),
+                options,
+                points: [],
+                pendingText: JSON.stringify({ over: dof.overConstrainedIds, under: dof.underConstrainedIds }),
+              }
+            : null,
         docPatch: (d) => ({ ...d, settings: { ...d.settings, showConstraints: true } }),
-        logs: [`DOFCHECK: ${dof.summary}`],
+        logs,
       };
     }
 
@@ -914,6 +960,19 @@ export function tryHandleV4CommandInput(
   const up = rawInput.trim().toUpperCase();
 
   switch (state.name) {
+    case 'DOFCHECK': {
+      let lists: { over: string[]; under: string[] } = { over: [], under: [] };
+      try {
+        lists = state.pendingText ? JSON.parse(state.pendingText) : lists;
+      } catch {
+        /* keep empty */
+      }
+      if (up === 'OVER' || up === 'UNDER') {
+        const ids = (up === 'OVER' ? lists.over : lists.under).filter((id) => doc.entities.some((e) => e.id === id));
+        return { nextState: null, selection: new Set(ids) };
+      }
+      return { nextState: null };
+    }
     case 'SYMOFFSET': {
       const curDist = state.numbers?.[0] ?? doc.settings.offsetDist;
       if (up === 'LINE' || up === 'ARC' || up === 'NONE') {

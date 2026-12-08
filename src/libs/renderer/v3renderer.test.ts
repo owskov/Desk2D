@@ -672,7 +672,14 @@ describe('drawConstraintBadges', () => {
     ] as const;
     doc.constraints = kinds.map((k) => geo(k, ['a']));
     draw();
-    const glyphs = rec.texts().slice(2);
+    // Owner review 2026-12: at most four badges per anchor, the rest collapse into one "+N" pill (no clumping).
+    expect(rec.texts().slice(2)).toEqual(['H', 'V', '⊥', '=', '+7']);
+    const glyphs = kinds.map((k) => {
+      resetCtx();
+      doc.constraints = [geo(k, ['a'])];
+      draw();
+      return rec.texts()[0];
+    });
     expect(glyphs.slice(0, 6)).toEqual(['H', 'V', '⊥', '=', '◎', '🔒']);
     expect(new Set(glyphs).size).toBe(11);
   });
@@ -748,13 +755,16 @@ describe('drawConstraintBadges', () => {
       { ...base('pt'), type: 'point', position: { x: 5, y: 5 } },
       { ...base('el'), type: 'ellipse', center: { x: 0, y: 0 }, rx: 50, ry: 20, rotation: 0 },
     ];
-    doc.constraints = [undefined, 0, 1, 2].map((i) => ({
-      ...geo('fix', ['arc', 'pl', 'pl0', 'pt', 'el']),
-      pointIndices: i === undefined ? undefined : [i, i, i, i, i],
-    }));
-    draw();
-    // Four entities × four point modes; the empty polyline has no anchor
-    expect(rec.count('fillText')).toBe(16);
+    // Four entities × four point modes; the empty polyline has no anchor. Drawn one mode at a time so the
+    // per-anchor badge cap (MAX_BADGES_PER_ANCHOR) does not fold coinciding anchors into a "+N" pill.
+    let total = 0;
+    for (const i of [undefined, 0, 1, 2]) {
+      resetCtx();
+      doc.constraints = [{ ...geo('fix', ['arc', 'pl', 'pl0', 'pt', 'el']), pointIndices: i === undefined ? undefined : [i, i, i, i, i] }];
+      draw();
+      total += rec.count('fillText');
+    }
+    expect(total).toBe(16);
   });
 });
 

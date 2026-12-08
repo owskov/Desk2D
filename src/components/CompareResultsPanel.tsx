@@ -147,10 +147,10 @@ export const CompareResultsPanel: React.FC<CompareResultsPanelProps> = ({
     const onEscape = (event: KeyboardEvent) => {
       if (event.key !== 'Escape' || event.defaultPrevented) return;
       // Let focused editors and overlays handle Escape before the Copy confirmation.
-      if (document.querySelector('.modal-backdrop, [aria-modal="true"], .cad-context-menu, .ribbon-slideout')) return;
+      if (document.querySelector('.modal-backdrop:not(.modal-docked-host), [aria-modal="true"], .cad-context-menu, .ribbon-slideout')) return;
       const target = event.target;
       if (target instanceof HTMLElement && (
-        target.closest('.ai-dock') ||
+        target.closest('.ai-dock, .modal-docked') ||
         (target.closest('.cad-dock-panel') &&
           (target.isContentEditable || target.matches('textarea, input:not([type]), input[type="text"], input[type="number"], input[type="search"], input[type="url"]')))
       )) return;

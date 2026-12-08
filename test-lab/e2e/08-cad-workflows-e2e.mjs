@@ -271,11 +271,14 @@ export async function runCadWorkflowsSuite({
   releaseCandidate = false,
   only = process.env.SUITE08_ONLY || null,
 } = {}) {
-  const groupSections = await loadGroupSections();
-  const wantedSet = only ? String(only).split(',').map((value) => value.trim()).filter(Boolean) : [];
-  const validSelections = new Set(['core', 'groups', ...groupSections.map((group) => group.id)]);
-  if (only && (wantedSet.length === 0 || wantedSet.some((value) => !validSelections.has(value)))) {
-    throw new Error(`Unknown Suite 08 selection "${only}". Use core, groups, or comma-separated feature group IDs.`);
+  const groups = await loadGroupSections();
+  const wantedSections = only ? String(only).split(',').map((section) => section.trim()).filter(Boolean) : [];
+  if (only) {
+    if (wantedSections.length === 0) throw new Error('No Suite 08 sections selected');
+    if (wantedSections.includes('groups') && groups.length === 0) throw new Error('No Suite 08 groups found');
+    const validSections = new Set(['core', 'groups', ...groups.map((group) => group.id)]);
+    const unknown = wantedSections.find((section) => !validSections.has(section));
+    if (unknown) throw new Error(`Unknown Suite 08 section: ${unknown}`);
   }
   const verifiedBuild = verifyBuildManifestArtifacts(['v1-test'], {
     requireLiveWorktreeMatch: releaseCandidate,
@@ -302,7 +305,9 @@ export async function runCadWorkflowsSuite({
     const runTest = runner.test.bind(runner);
     runner.test = (name, fn, opts) => {
       const isGroup = name.startsWith('8.G[');
-      const wanted = wantedSet.some((w) => (w === 'core' ? !isGroup : w === 'groups' ? isGroup : name.startsWith(`8.G[${w}]`)));
+      const wanted = wantedSections.some((section) =>
+        section === 'core' ? !isGroup : isGroup && (section === 'groups' || name.startsWith(`8.G[${section}]`)),
+      );
       return wanted ? runTest(name, fn, opts) : Promise.resolve();
     };
   }
@@ -613,9 +618,9 @@ export async function runCadWorkflowsSuite({
         // 1. NEGATIVE SAFETY TEST: Pick a LINE while RADIUS is active -> must reject pick WITHOUT poisoning doc.constraints!
         await clickRibbonTab(page, 'Parametric');
         await openDimBuilder();
-        await page.locator('.modal-card select').first().selectOption('radius');
-        await page.locator('.modal-card input[placeholder*="100"]').fill('25');
-        await page.locator('.modal-card input[placeholder*="width"]').fill('R_HOLE');
+        await page.locator('[data-testid=\"constraint-kind-radius\"]').click();
+        await page.locator('[data-testid="constraint-value-input"]').fill('25');
+        await page.locator('[data-testid="constraint-param-name-input"]').fill('R_HOLE');
         await page.locator('[data-testid="constraint-primary-btn"]').click();
         await page.waitForFunction(() => window.__DESK2D_TEST__.getStateSummary().activeCommand?.name === 'CONSTRAIN_PICK', null, { timeout: 3000 });
 
@@ -637,9 +642,9 @@ export async function runCadWorkflowsSuite({
         // Verify named parameter R_HOLE actually drives the circle when edited in PARAMETERS!
         await clickRibbonTool(page, /^Parameters( & Solver)?$/i);
         await page.waitForSelector('.modal-card', { timeout: 4000 });
-        await page.locator('.modal-card input[placeholder="Name"]').fill('R_HOLE');
-        await page.locator('.modal-card input[placeholder*="Expression"]').fill('32');
-        await page.locator('.modal-card button', { hasText: /^\+ Set$/ }).click();
+        await page.locator('[data-testid="param-new-name"]').fill('R_HOLE');
+        await page.locator('[data-testid="param-new-expr"]').fill('32');
+        await page.locator('[data-testid="param-set-btn"]').click();
         await page.waitForFunction(() => {
           const d = JSON.parse(window.__DESK2D_TEST__.serializeActiveProject()).document;
           const c = d.entities.find((e) => e.type === 'circle');
@@ -654,9 +659,9 @@ export async function runCadWorkflowsSuite({
         await page.keyboard.press('Escape');
         await waitRaf(page);
         await openDimBuilder();
-        await page.locator('.modal-card select').first().selectOption('radius');
-        await page.locator('.modal-card input[placeholder*="100"]').fill('99');
-        await page.locator('.modal-card input[placeholder*="width"]').fill('R_HOLE');
+        await page.locator('[data-testid=\"constraint-kind-radius\"]').click();
+        await page.locator('[data-testid="constraint-value-input"]').fill('99');
+        await page.locator('[data-testid="constraint-param-name-input"]').fill('R_HOLE');
         await page.waitForSelector('[data-testid="constraint-overwrite-param-checkbox"]', { timeout: 3000 });
         await page.locator('[data-testid="constraint-primary-btn"]').click();
         await page.waitForFunction(() => window.__DESK2D_TEST__.getStateSummary().activeCommand?.name === 'CONSTRAIN_PICK', null, { timeout: 3000 });
@@ -680,7 +685,7 @@ export async function runCadWorkflowsSuite({
         await page.waitForFunction(() => window.__DESK2D_TEST__.getStateSummary().selectionIds.length === 0, null, { timeout: 3000 });
         await waitRaf(page);
         await openGeomBuilder();
-        await page.locator('.modal-card select').first().selectOption('horizontal');
+        await page.locator('[data-testid=\"constraint-kind-horizontal\"]').click();
         await page.locator('[data-testid="constraint-primary-btn"]').click();
         await page.waitForFunction(() => window.__DESK2D_TEST__.getStateSummary().activeCommand?.name === 'CONSTRAIN_PICK', null, { timeout: 3000 });
         await waitRaf(page);
@@ -696,8 +701,8 @@ export async function runCadWorkflowsSuite({
         await page.waitForFunction(() => window.__DESK2D_TEST__.getStateSummary().selectionIds.length === 0, null, { timeout: 3000 });
         await waitRaf(page);
         await openDimBuilder();
-        await page.locator('.modal-card select').first().selectOption('distance');
-        await page.locator('.modal-card input[placeholder*="100"]').fill('85');
+        await page.locator('[data-testid=\"constraint-kind-distance\"]').click();
+        await page.locator('[data-testid="constraint-value-input"]').fill('85');
         await page.locator('[data-testid="constraint-primary-btn"]').click();
         await page.waitForFunction(() => window.__DESK2D_TEST__.getStateSummary().activeCommand?.name === 'CONSTRAIN_PICK', null, { timeout: 3000 });
         await waitRaf(page);
@@ -715,7 +720,7 @@ export async function runCadWorkflowsSuite({
         await page.waitForFunction(() => window.__DESK2D_TEST__.getStateSummary().selectionIds.length === 0, null, { timeout: 3000 });
         await waitRaf(page);
         await openGeomBuilder();
-        await page.locator('.modal-card select').first().selectOption('parallel');
+        await page.locator('[data-testid=\"constraint-kind-parallel\"]').click();
         await page.locator('[data-testid="constraint-primary-btn"]').click();
         await page.waitForFunction(() => window.__DESK2D_TEST__.getStateSummary().activeCommand?.name === 'CONSTRAIN_PICK', null, { timeout: 3000 });
         await waitRaf(page);
@@ -728,7 +733,7 @@ export async function runCadWorkflowsSuite({
 
         // Now Noun-first (both lines already selected!) switch PARALLEL -> PERPENDICULAR
         await openGeomBuilder();
-        await page.locator('.modal-card select').first().selectOption('perpendicular');
+        await page.locator('[data-testid=\"constraint-kind-perpendicular\"]').click();
         await page.locator('[data-testid="constraint-primary-btn"]').click();
         await page.waitForFunction(() => !document.querySelector('.modal-card'), null, { timeout: 4000 });
         doc = await getActiveDoc(page);
@@ -745,8 +750,8 @@ export async function runCadWorkflowsSuite({
         await page.mouse.click(cirRim32.x, cirRim32.y);
         await waitRaf(page);
         await openDimBuilder();
-        await page.locator('.modal-card select').first().selectOption('radius');
-        await page.locator('.modal-card input[placeholder*="100"]').fill('18');
+        await page.locator('[data-testid=\"constraint-kind-radius\"]').click();
+        await page.locator('[data-testid="constraint-value-input"]').fill('18');
         await page.locator('[data-testid="constraint-primary-btn"]').click();
         await page.waitForFunction(() => !document.querySelector('.modal-card'), null, { timeout: 4000 });
         cir = (await getActiveDoc(page)).entities.find((e) => e.type === 'circle');
@@ -758,6 +763,136 @@ export async function runCadWorkflowsSuite({
 
         assert(guards.telemetry.pageErrors.length === 0 && guards.telemetry.consoleErrors.length === 0, 'Errors in Constraints workflow');
         return 'Invalid-pick safety, parameter-driven R_HOLE (25->32), 1-line Distance (85), Parallel->Perp upsert, Noun-first + Ctrl+Z';
+      });
+
+      // Owner review 2026-12: one constraint is removed by marking it + Delete (badge on canvas OR row in the
+      // Parameters panel); DELCONSTRAINT with nothing selected must never wipe every constraint.
+      await recordStep('2D Constraints: mark + Delete, safe DELCONSTRAINT', 'Canvas badge / Parameters list / Ribbon Delete Constr', 'Mouse-first + Confirm', async () => {
+        await startBlankViaRibbon(page);
+        await submitCli(page, 'LINE');
+        await submitCli(page, '0,0');
+        await submitCli(page, '100,4');
+        await submitCli(page, '');
+        await submitCli(page, 'LINE');
+        await submitCli(page, '0,40');
+        await submitCli(page, '100,46');
+        await submitCli(page, '');
+        await submitCli(page, 'ZOOM');
+        await submitCli(page, 'W');
+        await submitCli(page, '-20,-30');
+        await submitCli(page, '120,80');
+        await page.keyboard.press('Escape');
+        await submitCli(page, 'SELECTALL');
+        await submitCli(page, 'GCHORIZONTAL');
+        await page.keyboard.press('Escape');
+        await page.keyboard.press('Escape');
+        await waitRaf(page);
+        let doc = await getActiveDoc(page);
+        assert((doc.constraints ?? []).length === 2, `Expected 2 Horizontal constraints, got ${(doc.constraints ?? []).length}`);
+
+        // a) Click the "H" badge of the lower line (drawn just right of / above the line midpoint), then Delete.
+        const lower = doc.entities.find((e) => e.type === 'line' && Math.max(e.p1.y, e.p2.y) < 20);
+        const mid = await worldToPagePoint(page, (lower.p1.x + lower.p2.x) / 2, (lower.p1.y + lower.p2.y) / 2);
+        await page.mouse.click(mid.x + 15, mid.y - 13);
+        await waitRaf(page);
+        await page.keyboard.press('Delete');
+        await waitRaf(page);
+        doc = await getActiveDoc(page);
+        assert(doc.entities.filter((e) => e.type === 'line').length === 2, 'Badge + Delete removed a line instead of the constraint!');
+        assert((doc.constraints ?? []).length === 1, `Badge + Delete should remove exactly 1 constraint, left ${(doc.constraints ?? []).length}`);
+
+        // b) Mark the remaining constraint from the Parameters list (row click selects it on the canvas), then Delete.
+        await clickRibbonTool(page, /^Parameters$/i);
+        await page.waitForSelector('[data-testid="param-constraint-row"]', { timeout: 4000 });
+        await page.locator('[data-testid="param-constraint-row"]').first().click();
+        await waitRaf(page);
+        await page.keyboard.press('Delete');
+        await waitRaf(page);
+        doc = await getActiveDoc(page);
+        assert(doc.entities.filter((e) => e.type === 'line').length === 2, 'List mark + Delete removed a line!');
+        assert((doc.constraints ?? []).length === 0, 'List mark + Delete did not remove the constraint');
+        await page.keyboard.press('Escape');
+        await page.keyboard.press('Escape');
+        await waitRaf(page);
+
+        // c) DELCONSTRAINT from the Ribbon with nothing selected asks; Enter/Escape keep everything.
+        await submitCli(page, 'SELECTALL');
+        await submitCli(page, 'GCHORIZONTAL');
+        await page.keyboard.press('Escape');
+        await page.keyboard.press('Escape');
+        await page.waitForFunction(() => window.__DESK2D_TEST__.getStateSummary().selectionIds.length === 0, null, { timeout: 3000 });
+        await clickRibbonTool(page, /^Delete Constr$/i);
+        await page.waitForFunction(() => window.__DESK2D_TEST__.getStateSummary().activeCommand?.name === 'DELCONSTRAINT', null, { timeout: 3000 });
+        await submitCli(page, '');
+        await page.keyboard.press('Escape');
+        await waitRaf(page);
+        doc = await getActiveDoc(page);
+        assert((doc.constraints ?? []).length === 2, `DELCONSTRAINT without selection deleted constraints (left ${(doc.constraints ?? []).length})!`);
+
+        assert(guards.telemetry.pageErrors.length === 0 && guards.telemetry.consoleErrors.length === 0, 'Errors in constraint delete workflow');
+        return 'Badge + Delete removes 1 constraint, list row + Delete removes 1, DELCONSTRAINT w/o selection keeps all';
+      });
+
+      await recordStep('2D Constraints: variable-driven dimension edited live in the docked Parameters panel', 'Ribbon Dim Constraint… -> Parameters table', 'Mouse-first + Undo while open', async () => {
+        await startBlankViaRibbon(page);
+        await submitCli(page, 'LINE');
+        await submitCli(page, '0,0');
+        await submitCli(page, '100,0');
+        await submitCli(page, '');
+        await submitCli(page, 'ZOOM');
+        await submitCli(page, 'W');
+        await submitCli(page, '-20,-60');
+        await submitCli(page, '220,60');
+        await page.keyboard.press('Escape');
+        // Variable first (Parameters panel), then a Length dimension that uses it (Ribbon "Dim Constraint…").
+        await clickRibbonTool(page, /^Parameters$/i);
+        await page.waitForSelector('[data-testid="param-new-name"]', { timeout: 4000 });
+        await page.locator('[data-testid="param-new-name"]').fill('w');
+        await page.locator('[data-testid="param-new-expr"]').fill('100');
+        await page.locator('[data-testid="param-set-btn"]').click();
+        await page.keyboard.press('Escape');
+        await waitRaf(page);
+        await submitCli(page, 'SELECTALL');
+        await clickRibbonTool(page, /^Dim Constraint$/i);
+        await page.waitForSelector('[data-testid="constraint-kind-distance"]', { timeout: 4000 });
+        await page.locator('[data-testid="constraint-kind-distance"]').click();
+        await page.locator('[data-testid="constraint-value-input"]').fill('w');
+        await page.locator('[data-testid="constraint-primary-btn"]').click();
+        await waitRaf(page);
+        let doc = await getActiveDoc(page);
+        const lenOf = (d) => {
+          const l = d.entities.find((e) => e.type === 'line');
+          return Math.hypot(l.p2.x - l.p1.x, l.p2.y - l.p1.y);
+        };
+        assert((doc.constraints ?? []).some((c) => c.kind === 'distance' && (c.expression ?? c.parameterName) === 'w'), 'Length dimension = w was not created from the Builder');
+        assert(Math.abs(lenOf(doc) - 100) < 1e-3, `Line should be 100 long, got ${lenOf(doc)}`);
+        if (await page.locator('.modal-card').count()) await page.keyboard.press('Escape');
+        await page.keyboard.press('Escape');
+        await waitRaf(page);
+
+        // Edit the variable inline in the table; the drawing updates while the panel stays open.
+        await clickRibbonTool(page, /^Parameters$/i);
+        const cell = page.locator('[data-testid="param-var-expr-w"]');
+        await cell.waitFor({ timeout: 4000 });
+        await cell.fill('150');
+        await cell.press('Enter');
+        await waitRaf(page);
+        doc = await getActiveDoc(page);
+        assert(Math.abs(lenOf(doc) - 150) < 1e-3, `Editing w = 150 should give a 150 line, got ${lenOf(doc)}`);
+        const line = doc.entities.find((e) => e.type === 'line');
+        assert(Math.abs(Math.min(line.p1.x, line.p2.x)) < 1e-3, 'The dimension moved the start of the line (it must stay at 0,0)');
+        assert(await page.locator('[data-testid="param-dof-summary"]').count() === 1, 'Parameters panel closed after editing a variable');
+
+        // Ctrl+Z works while the docked panel is open (focus outside a text field).
+        await page.locator('.modal-docked .modal-header h3').first().click();
+        await page.keyboard.press('Control+z');
+        await waitRaf(page);
+        doc = await getActiveDoc(page);
+        assert(Math.abs(lenOf(doc) - 100) < 1e-3, `Ctrl+Z with the Parameters panel open should restore 100, got ${lenOf(doc)}`);
+        await page.keyboard.press('Escape');
+        await waitRaf(page);
+        assert(guards.telemetry.pageErrors.length === 0 && guards.telemetry.consoleErrors.length === 0, 'Errors in variable workflow');
+        return 'Dim Constraint… = w, inline w = 150 updates live (start kept), Ctrl+Z restores 100 with the panel open';
       });
 
       await context.close();
@@ -1361,7 +1496,7 @@ export async function runCadWorkflowsSuite({
         await clickRibbonTab(page, 'Parametric');
         await clickRibbonTool(page, /^(Builder\.\.\.|Geom Constraint)$/i);
         await page.waitForSelector('[data-testid="constraint-primary-btn"]', { timeout: 4000 });
-        await page.locator('.modal-card select').first().selectOption('fix');
+        await page.locator('[data-testid=\"constraint-kind-fix\"]').click();
         await page.locator('[data-testid="constraint-primary-btn"]').click();
         await waitRaf(page);
         const traceAlert = await page.locator('.modal-card [role="alert"]').innerText();
@@ -1541,7 +1676,7 @@ export async function runCadWorkflowsSuite({
       waitRaf,
       inspectOpenModalForDeadEnd,
     };
-    for (const group of groupSections) {
+    for (const group of groups) {
       await runner.test(`8.G[${group.id}] ${group.title}`, () => group.run(groupCtx));
     }
   } finally {

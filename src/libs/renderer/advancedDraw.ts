@@ -1029,6 +1029,15 @@ const POINT_KINDS = new Set<ParametricConstraint['kind']>([
 /** Anchor of the constraint's `i`-th entity, following the parametric solver's index conventions. */
 function badgeAnchor(c: ParametricConstraint, e: CadEntity, i: number, doc: CadDocument): Point2D | null {
   const idx = c.pointIndices ?? [];
+  if (e.type === 'arc' && c.entityIds.length === 1 &&
+      (c.kind === 'distance' || c.kind === 'horizontalDist' || c.kind === 'verticalDist')) {
+    const start = idx[0] ?? 0;
+    const end = idx[1] ?? 1;
+    if ((start === 0 && end === 1) || (start === 1 && end === 0)) {
+      // An endpoint-to-endpoint dimension stays on the visible arc, even when REVERSE records the chord explicitly.
+      return constraintAnchor(e, doc);
+    }
+  }
   if (c.entityIds.length === 1 && idx.length >= 2) {
     // One entity, two indices: the constraint spans a pair of its points.
     const a = constraintAnchor(e, doc, idx[0]);
@@ -1088,7 +1097,16 @@ export interface ConstraintBadgeHit {
   w: number;
   h: number;
   anchorWorld: Point2D;
+  /** Set on the "+N" pill that stands in for N further badges at a crowded anchor (a click opens their list). */
+  overflowCount?: number;
+  /** Constraints hidden behind a "+N" pill (clicking it opens Parameters filtered to them). */
+  overflowConstraintIds?: string[];
 }
+
+/** At most this many badges are drawn side by side at one anchor; the rest collapse into a "+N" pill. */
+export const MAX_BADGES_PER_ANCHOR = 4;
+/** Anchors within this many screen pixels share one badge row. */
+export const BADGE_CLUSTER_PX = 24;
 
 export interface DrawConstraintBadgesOptions {
   hoveredConstraintId?: string | null;
@@ -1147,7 +1165,7 @@ export function getCachedConstraintBadges(
       return entry.hits;
     }
   }
-  const hits = layoutConstraintBadges(doc, toScreen, camera.zoom, measureWidth);
+  const hits = layoutConstraintBadges(doc, toScreen, camera.zoom, measureWidth, { width, height });
   BADGE_LAYOUT_CACHE.unshift({
     entities: doc.entities,
     layers: doc.layers,
@@ -1177,6 +1195,8 @@ export function layoutConstraintBadges(
   toScreen: ToScreen,
   zoom: number,
   measureWidth?: (text: string) => number,
+  /** Screen size: anchors outside it get no badge (keeps pan/zoom frames cheap on large drawings). */
+  viewport?: { width: number; height: number },
 ): ConstraintBadgeHit[] {
   const constraints = doc.constraints ?? [];
   if (doc.settings.showConstraints === false || constraints.length === 0) return [];
@@ -1197,14 +1217,166 @@ export function layoutConstraintBadges(
   const height = 14;
   const estimateW = measureWidth ?? ((txt: string) => txt.length * 6.2);
 
+  const perKey = new Map<string, number>();
+  const overflow = new Map<string, { first: ParametricConstraint; count: number; anchor: Point2D; sy: number; ids: string[] }>();
+  // Anchors closer than CLUSTER_PX on screen share one badge row (a corner with 2 lines, a hole near an edge …)
+  // so their badges line up instead of stacking. Clusters and placed boxes live in grid hashes, so layout stays
+  // linear in the number of badges (the layout is recomputed on every pan/zoom frame).
+  const clusters: Array<{ x: number; y: number }> = [];
+  const clusterGrid = new Map<string, number[]>();
+  const cellOf = (v: number, size: number) => Math.floor(v / size);
+  const clusterKey = (sx: number, sy: number): string => {
+    const cx = cellOf(sx, BADGE_CLUSTER_PX), cy = cellOf(sy, BADGE_CLUSTER_PX);
+    for (let dx = -1; dx <= 1; dx++) {
+      for (let dy = -1; dy <= 1; dy++) {
+        const list = clusterGrid.get(`${cx + dx}:${cy + dy}`);
+        if (!list) continue;
+        for (const k of list) {
+          const cl = clusters[k];
+          if (Math.abs(cl.x - sx) <= BADGE_CLUSTER_PX && Math.abs(cl.y - sy) <= BADGE_CLUSTER_PX) return String(k);
+        }
+      }
+    }
+    const k = clusters.length;
+    clusters.push({ x: sx, y: sy });
+    const gk = `${cx}:${cy}`;
+    const list = clusterGrid.get(gk);
+    if (list) list.push(k);
+    else clusterGrid.set(gk, [k]);
+    return String(k);
+  };
+  // Placed badge boxes, for collision avoidance between neighbouring rows.
+  const BOX_CELL = 48;
+  const boxGrid = new Map<string, number[]>();
+  /** Badges folded into a last-resort "+N" pill after they were placed (dropped from the result at the end). */
+  const removed = new Set<number>();
+  /** Indices of every placed badge overlapping a box (cold path: only for a last-resort pill). */
+  const overlappingAll = (x: number, y: number, w: number, h: number): number[] => {
+    const out: number[] = [];
+    for (let gx = cellOf(x, BOX_CELL); gx <= cellOf(x + w, BOX_CELL); gx++) {
+      for (let gy = cellOf(y, BOX_CELL); gy <= cellOf(y + h, BOX_CELL); gy++) {
+        const list = boxGrid.get(`${gx}:${gy}`);
+        if (!list) continue;
+        for (const i of list) {
+          if (removed.has(i) || out.includes(i)) continue;
+          const o = hits[i];
+          if (x < o.x + o.w + 1 && o.x < x + w + 1 && y < o.y + o.h + 1 && o.y < y + h + 1) out.push(i);
+        }
+      }
+    }
+    return out;
+  };
+  const overlapping = (x: number, y: number, w: number, h: number): ConstraintBadgeHit | null => {
+    for (let gx = cellOf(x, BOX_CELL); gx <= cellOf(x + w, BOX_CELL); gx++) {
+      for (let gy = cellOf(y, BOX_CELL); gy <= cellOf(y + h, BOX_CELL); gy++) {
+        const list = boxGrid.get(`${gx}:${gy}`);
+        if (!list) continue;
+        for (const i of list) {
+          if (removed.has(i)) continue;
+          const o = hits[i];
+          if (x < o.x + o.w + 1 && o.x < x + w + 1 && y < o.y + o.h + 1 && o.y < y + h + 1) return o;
+        }
+      }
+    }
+    return null;
+  };
+  const addBox = (i: number) => {
+    const o = hits[i];
+    for (let gx = cellOf(o.x, BOX_CELL); gx <= cellOf(o.x + o.w, BOX_CELL); gx++) {
+      for (let gy = cellOf(o.y, BOX_CELL); gy <= cellOf(o.y + o.h, BOX_CELL); gy++) {
+        const gk = `${gx}:${gy}`;
+        const list = boxGrid.get(gk);
+        if (list) list.push(i);
+        else boxGrid.set(gk, [i]);
+      }
+    }
+  };
+  const fitsView = (x: number, y: number, w: number) =>
+    !viewport || (x >= 0 && y >= 0 && x + w <= viewport.width && y + height <= viewport.height);
+  // Candidate rows around an anchor: above it (the normal row), then further above / below.
+  const ROW_DY = [-13, -13 - (height + 3), -13 + (height + 3) * 2, -13 - (height + 3) * 2, -13 + (height + 3) * 3];
+  const MAX_REACH = 220;
+  /**
+   * First collision-free spot (inside the viewport) for a badge of width `w` near anchor (ax, ay): slide right along
+   * each candidate row, then left. `null` when the neighbourhood is full — the caller folds the badge into "+N".
+   */
+  const findSpot = (ax: number, ay: number, w: number, rowStart?: number): { x: number; cy: number } | null => {
+    for (let r = 0; r < ROW_DY.length; r++) {
+      const cy = ay + ROW_DY[r];
+      const top = cy - height / 2;
+      let x = r === 0 && rowStart !== undefined ? rowStart : ax + 8;
+      for (let hop = 0; hop < 8 && x - ax <= MAX_REACH; hop++) {
+        const o = overlapping(x, top, w, height);
+        if (!o) {
+          if (fitsView(x, top, w)) return { x, cy };
+          break;
+        }
+        x = o.x + o.w + 3;
+      }
+      x = ax - 8 - w;
+      for (let hop = 0; hop < 8 && ax - x <= MAX_REACH; hop++) {
+        const o = overlapping(x, top, w, height);
+        if (!o) {
+          if (fitsView(x, top, w)) return { x, cy };
+          break;
+        }
+        x = o.x - w - 3;
+      }
+    }
+    return null;
+  };
+  // Anchors a little off-screen (a long line whose midpoint just left the view) still get a badge; `fitsView` keeps
+  // the badge itself on screen.
+  /**
+   * Wider, bounded search for a "+N" pill (rare): rings of grid positions around the anchor, nearest first, inside the
+   * viewport. Pills are few, so the extra checks never matter for frame time.
+   */
+  const findSpotWide = (ax: number, ay: number, w: number): { x: number; cy: number } | null => {
+    const stepX = 24;
+    const stepY = height + 3;
+    // At most ~5 rings (≈120 px sideways, ≈85 px up/down): a pill must stay near the rules it stands for — beyond
+    // that the merge-into-the-nearest-pill fallback takes over.
+    for (let ring = 1; ring <= 5; ring++) {
+      for (let iy = -ring; iy <= ring; iy++) {
+        for (let ix = -ring; ix <= ring; ix++) {
+          if (Math.max(Math.abs(ix), Math.abs(iy)) !== ring) continue;
+          const x = ax + 8 + ix * stepX;
+          const cy = ay - 13 + iy * stepY;
+          const top = cy - height / 2;
+          if (fitsView(x, top, w) && !overlapping(x, top, w, height)) return { x, cy };
+        }
+      }
+    }
+    return null;
+  };
+  const inView = (p: Point2D) =>
+    !viewport || (p.x > -120 && p.y > -40 && p.x < viewport.width + 40 && p.y < viewport.height + 40);
+  const fold = (key: string, c: ParametricConstraint, anchor: Point2D, sy: number) => {
+    const o = overflow.get(key);
+    if (o) o.count++;
+    else overflow.set(key, { first: c, count: 1, anchor, sy, ids: [] });
+    overflow.get(key)!.ids.push(c.id);
+  };
   const place = (c: ParametricConstraint, anchor: Point2D, text: string, dimensional: boolean) => {
     const s = toScreen(anchor);
-    if (!isFinitePoint(s)) return;
-    const key = `${Math.round(s.x / 8)}:${Math.round(s.y / 8)}`;
+    if (!isFinitePoint(s) || !inView(s)) return;
+    const key = clusterKey(s.x, s.y);
+    const shown = perKey.get(key) ?? 0;
+    if (shown >= MAX_BADGES_PER_ANCHOR) {
+      fold(key, c, anchor, s.y);
+      return;
+    }
     const w = Math.max(height, estimateW(text) + height * 0.7);
-    const x = rowEnd.get(key) ?? s.x + 8;
-    rowEnd.set(key, x + w + 3);
-    const cy = s.y - 13;
+    const cl = clusters[Number(key)];
+    const spot = findSpot(cl?.x ?? s.x, cl?.y ?? s.y, w, rowEnd.get(key));
+    if (!spot) {
+      // No free room nearby: never draw on top of another badge — it is listed behind "+N" instead.
+      fold(key, c, anchor, s.y);
+      return;
+    }
+    perKey.set(key, shown + 1);
+    const { x, cy } = spot;
+    if (cy === (cl?.y ?? s.y) + ROW_DY[0]) rowEnd.set(key, Math.max(rowEnd.get(key) ?? -Infinity, x + w + 3));
     hits.push({
       constraint: c,
       text,
@@ -1217,6 +1389,7 @@ export function layoutConstraintBadges(
       h: height,
       anchorWorld: anchor,
     });
+    addBox(hits.length - 1);
   };
 
   for (const c of constraints) {
@@ -1246,7 +1419,95 @@ export function layoutConstraintBadges(
       for (const a of anchors) place(c, a, text, false);
     }
   }
-  return hits;
+  const pills: number[] = []; // indices into `hits`
+  // Pills reserve room for "+99" up front, so merging more hidden rules in rarely widens one.
+  const makePill = (count: number) => {
+    const text = `+${count}`;
+    return { text, w: Math.max(height, estimateW(count > 99 ? text : '+99') + height * 0.7) };
+  };
+  /**
+   * Add hidden rules to pill `pi` and keep it from covering anything: whatever lies under it (it can widen past
+   * "+99", or be a last-resort pill) is folded into it — single badges and other pills alike — so every rule stays
+   * reachable through exactly one "+N" list. Cold path: only runs when a pill has no free spot.
+   */
+  const settlePill = (pi: number, extra: readonly string[]) => {
+    const p = hits[pi];
+    const ids = new Set([...(p.overflowConstraintIds ?? []), ...extra]);
+    for (let guard = 0; guard < 64; guard++) {
+      const next = makePill(ids.size);
+      p.text = next.text;
+      p.w = next.w;
+      if (viewport) p.x = Math.min(p.x, Math.max(0, viewport.width - p.w));
+      p.cx = p.x + p.w / 2;
+      const under = overlappingAll(p.x, p.y, p.w, p.h).filter((i) => i !== pi);
+      if (under.length === 0) break;
+      for (const i of under) {
+        removed.add(i);
+        for (const id of hits[i].overflowConstraintIds ?? [hits[i].constraint.id]) ids.add(id);
+      }
+    }
+    p.overflowConstraintIds = [...ids];
+    p.overflowCount = ids.size;
+    p.text = `+${p.overflowCount}`;
+    addBox(pi); // re-register the (possibly wider) box so later pills avoid it
+  };
+  for (const [key, o] of overflow) {
+    const cl = clusters[Number(key)];
+    const ax = cl?.x ?? toScreen(o.anchor).x;
+    const ay = cl?.y ?? o.sy;
+    // Count unique rules: a two-object rule folded at both of its anchors is still one hidden rule.
+    const ids = [...new Set(o.ids)];
+    const pill = makePill(ids.length);
+    // Search from the anchor as seen on screen: an anchor just outside the view is clamped to its edge first.
+    const sax = viewport ? Math.min(Math.max(ax, 0), viewport.width) : ax;
+    const say = viewport ? Math.min(Math.max(ay, 0), viewport.height) : ay;
+    const spot = findSpot(sax, say, pill.w, sax === ax ? rowEnd.get(key) : undefined) ?? findSpotWide(sax, say, pill.w);
+    if (!spot) {
+      // Even the "+N" pill has no room: merge into the nearest pill so every hidden rule stays reachable.
+      // Only a pill close to the hidden rules qualifies, so "+N" never lists rules far away from it.
+      let best = -1;
+      let bestD = MAX_REACH;
+      for (const i of pills) {
+        if (removed.has(i)) continue;
+        const d = Math.hypot(hits[i].cx - ax, hits[i].cy - ay);
+        if (d <= bestD) {
+          bestD = d;
+          best = i;
+        }
+      }
+      if (best >= 0) {
+        settlePill(best, ids);
+        continue;
+      }
+    }
+    // Last resort (the whole neighbourhood is full and no pill nearby): still keep the pill on screen and clickable.
+    let x = spot ? spot.x : (rowEnd.get(key) ?? sax + 8);
+    let cy = spot ? spot.cy : say - 13;
+    if (!spot && viewport) {
+      x = Math.min(Math.max(0, x), Math.max(0, viewport.width - pill.w));
+      cy = Math.min(Math.max(height / 2, cy), Math.max(height / 2, viewport.height - height / 2));
+    }
+    rowEnd.set(key, x + pill.w + 3);
+    const hit: ConstraintBadgeHit = {
+      constraint: o.first,
+      text: pill.text,
+      dimensional: o.first.category === 'dimensional',
+      cx: x + pill.w / 2,
+      cy,
+      x,
+      y: cy - height / 2,
+      w: pill.w,
+      h: height,
+      anchorWorld: o.anchor,
+      overflowCount: ids.length,
+      overflowConstraintIds: ids,
+    };
+    hits.push(hit);
+    pills.push(hits.length - 1);
+    if (spot) addBox(hits.length - 1);
+    else settlePill(hits.length - 1, []); // never on top of another badge: fold what is underneath into this pill
+  }
+  return removed.size > 0 ? hits.filter((_, i) => !removed.has(i)) : hits;
 }
 
 export function drawConstraintBadges(
@@ -1270,6 +1531,19 @@ export function drawConstraintBadges(
     const isConflict = Boolean(options?.conflictIds?.has(h.constraint.id));
     const isActive =
       options?.selectedConstraintId === h.constraint.id || options?.hoveredConstraintId === h.constraint.id;
+    if (h.overflowCount) {
+      // A conflicting rule folded into "+N" keeps the pill red-outlined, so a conflict is never hidden.
+      const conflictIds = options?.conflictIds;
+      const hidesConflict = Boolean(conflictIds && conflictIds.size > 0 && h.overflowConstraintIds?.some((id) => conflictIds.has(id)));
+      drawPill(ctx, h.text, h.cx, h.cy, {
+        font,
+        height: h.h,
+        fill: 'rgba(51, 65, 85, 0.92)',
+        stroke: isActive ? '#facc15' : hidesConflict ? '#f87171' : '#94a3b8',
+        text: '#e2e8f0',
+      });
+      continue;
+    }
     drawPill(ctx, h.text, h.cx, h.cy, {
       font,
       height: h.h,

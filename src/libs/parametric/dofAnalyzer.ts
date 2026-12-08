@@ -3,15 +3,34 @@ import { isEntityLocked } from '../core/colors';
 import { evalParamExpr, resolveParameters } from './expressions';
 import {
   DEFAULT_PRIORITY_RELAX_ITER,
+  directedConstraintAngle,
   extractConstraintComponent,
   hasCollapsedConstrainedEntity,
   hasCollapsedEntityGeometry,
+  isPointFix,
+  isWholeEntityFix,
+  movesPinnedPoint,
   resolveCoincidentPointIndices,
+  resolveSingleConstraintPointPair,
   solveConstraints,
   type SolveOptions,
   type SolveResult,
 } from './solver';
 import { syncAssociativeDimensions, syncAssociativeHatches } from './associative';
+import { solveMinimalChangeVerified, type MinimalChangeAnchors } from './minimalSolver';
+import { describeConstraint, paramMsg } from './parametricText';
+
+/** Plain-language conflict warning (no internal ids) — "Conflicting constraints: …; geometry rolled back." */
+function conflictWarning(doc: CadDocument, ids: readonly string[]): string {
+  const byId = new Map((doc.constraints ?? []).map((c) => [c.id, c]));
+  const list = ids
+    .slice(0, 3)
+    .map((id) => byId.get(id))
+    .filter((c): c is ParametricConstraint => Boolean(c))
+    .map((c) => `"${describeConstraint(c, doc)}"`)
+    .join(', ');
+  return `${paramMsg('conflictBetween', { list })} ${paramMsg('conflictFix')} ${paramMsg('rolledBack')}`;
+}
 
 export type EntityDofStatus = 'under' | 'full' | 'over';
 
@@ -38,18 +57,19 @@ export interface ParametricDofAnalysis {
   overConstrainedIds: string[];
   conflictingConstraintIds: string[];
   redundantConstraintIds: string[];
+  remainingForSelection: (entityIds: readonly string[]) => number | null;
   summary: string;
 }
 
-type VarKind = 'pos' | 'radius' | 'angle';
+export type VarKind = 'pos' | 'radius' | 'angle';
 
-interface VarLayout {
+export interface VarLayout {
   entityOffsets: Map<string, { start: number; count: number; entity: CadEntity }>;
   values: number[];
   kinds: VarKind[];
 }
 
-function packFreeVariables(
+export function packFreeVariables(
   entityMap: Map<string, CadEntity>,
   participatingIds: Iterable<string>,
   fixedEntityIds: Set<string>,
@@ -98,7 +118,7 @@ function packFreeVariables(
   return { entityOffsets, values, kinds };
 }
 
-function readPtFromVars(
+export function readPtFromVars(
   id: string,
   idx: number | undefined,
   layout: VarLayout,
@@ -138,7 +158,7 @@ function readPtFromVars(
   return null;
 }
 
-function readEdgeFromVars(
+export function readEdgeFromVars(
   id: string,
   i0: number | undefined,
   i1: number | undefined,
@@ -180,7 +200,94 @@ function defaultPointIndex(e: CadEntity | undefined): number {
  * Note: partial `fix` constraints (with `pointIndices`) are intentionally excluded here so
  * rank analysis remains conservative (no false-positive redundancies).
  */
-function evalConstraintEquations(
+/** Symmetric rules the equation model covers (same pairing as solver.ts `symmetry`). */
+export function symmetricAxisSupported(c: ParametricConstraint, entityMap: Map<string, CadEntity>): boolean {
+  const [ia, ib, iax] = c.entityIds;
+  const a = entityMap.get(ia), b = entityMap.get(ib);
+  if (!a || !b || a.type !== b.type) return false;
+  if (a.type === 'polyline' && b.type === 'polyline') {
+    // Straight-segment polylines pair vertex by vertex (bulges are not solver variables here).
+    if (a.vertices.length !== b.vertices.length || a.vertices.length === 0 || !!a.closed !== !!b.closed) return false;
+    if (a.vertices.some((v) => (v.bulge ?? 0) !== 0) || b.vertices.some((v) => (v.bulge ?? 0) !== 0)) return false;
+  } else if (a.type === 'arc' && b.type === 'arc') {
+    // As mirrorEntity: the mirror swaps the ends and keeps the turning direction.
+    if (!!a.clockwise !== !!b.clockwise) return false;
+  } else if (a.type !== 'point' && a.type !== 'line' && a.type !== 'circle') return false;
+  if (!iax) return true; // midpoint axis, inferred like the classic solver
+  const ax = entityMap.get(iax);
+  return Boolean(ax && (ax.type === 'line' || (ax.type === 'polyline' && ax.vertices.length >= 2)));
+}
+
+/**
+ * Symmetric: the mirror of the first object must coincide with the second (points; line ends p1/p2; circle / arc centre +
+ * equal radius, arc ends swapped; straight-segment polyline vertices pairwise). The axis is the picked line / the first segment of a picked polyline, or — without an axis object —
+ * the line through the midpoint of both centroids, perpendicular to their larger separation (as solver.ts). The
+ * direction of that inferred axis is chosen from the stored geometry, so it stays fixed during one solve.
+ */
+function symmetricEquations(
+  c: ParametricConstraint,
+  layout: VarLayout,
+  vars: readonly number[],
+  entityMap: Map<string, CadEntity>,
+): number[] | null {
+  if (!symmetricAxisSupported(c, entityMap)) return null;
+  const [ia, ib, iax] = c.entityIds;
+  const a = entityMap.get(ia)!, b = entityMap.get(ib)!;
+  let px: number, py: number, dx: number, dy: number;
+  if (iax) {
+    const p = readPtFromVars(iax, 0, layout, vars, entityMap);
+    const q = readPtFromVars(iax, 1, layout, vars, entityMap);
+    if (!p || !q) return null;
+    px = p.x; py = p.y; dx = q.x - p.x; dy = q.y - p.y;
+  } else {
+    // As solver.ts: the axis goes through the midpoint of both centroids (line ends / polyline vertices / centre /
+    // position) of the STORED geometry and stays fixed for this solve; perpendicular to their larger separation.
+    const stored = (e: CadEntity): { x: number; y: number } => {
+      if (e.type === 'line') return { x: (e.p1.x + e.p2.x) / 2, y: (e.p1.y + e.p2.y) / 2 };
+      if (e.type === 'polyline') {
+        let x = 0, y = 0;
+        for (const v of e.vertices) { x += v.x; y += v.y; }
+        return { x: x / e.vertices.length, y: y / e.vertices.length };
+      }
+      return e.type === 'point' ? e.position : e.type === 'circle' || e.type === 'arc' ? e.center : { x: 0, y: 0 };
+    };
+    const ga = stored(a), gb = stored(b);
+    const vertical = Math.abs(ga.x - gb.x) >= Math.abs(ga.y - gb.y);
+    px = (ga.x + gb.x) / 2; py = (ga.y + gb.y) / 2; dx = vertical ? 0 : 1; dy = vertical ? 1 : 0;
+  }
+  const l2 = dx * dx + dy * dy;
+  if (!(l2 > 1e-18)) return null;
+  const out: number[] = [];
+  const pair = (idx: number | undefined, idxB: number | undefined = idx): boolean => {
+    const s = readPtFromVars(ia, idx, layout, vars, entityMap);
+    const t = readPtFromVars(ib, idxB, layout, vars, entityMap);
+    if (!s || !t) return false;
+    const k = ((s.x - px) * dx + (s.y - py) * dy) / l2;
+    out.push(2 * (px + k * dx) - s.x - t.x, 2 * (py + k * dy) - s.y - t.y);
+    return true;
+  };
+  const radius = (id: string, e: CadEntity) => {
+    const slot = layout.entityOffsets.get(id);
+    return slot ? vars[slot.start + 2] : e.type === 'circle' || e.type === 'arc' ? e.radius : NaN;
+  };
+  if (a.type === 'point') return pair(undefined) ? out : null;
+  if (a.type === 'line') return pair(0) && pair(1) ? out : null;
+  if (a.type === 'polyline') {
+    for (let i = 0; i < a.vertices.length; i++) if (!pair(i)) return null;
+    return out;
+  }
+  if (a.type === 'arc') {
+    // Centre, equal radius, and the mirrored start point is b's end point (and vice versa), as mirrorEntity.
+    if (!pair(2) || !pair(0, 1) || !pair(1, 0)) return null;
+    out.push(radius(ib, b) - radius(ia, a));
+    return out;
+  }
+  if (!pair(undefined)) return null;
+  out.push(radius(ib, b) - radius(ia, a));
+  return out;
+}
+
+export function evalConstraintEquations(
   c: ParametricConstraint,
   target: number | undefined,
   layout: VarLayout,
@@ -188,23 +295,45 @@ function evalConstraintEquations(
   entityMap: Map<string, CadEntity>,
 ): number[] | null {
   const [id0, id1] = c.entityIds;
-  if (!id0 || !entityMap.has(id0)) return null;
   const e0 = entityMap.get(id0);
+  if (!e0) return null;
   const e1 = id1 ? entityMap.get(id1) : undefined;
   const i0 = c.pointIndices?.[0];
   const i1 = c.pointIndices?.[1];
   const def0 = defaultPointIndex(e0);
   const def1 = defaultPointIndex(e1);
+  if (c.kind === 'symmetric') return symmetricEquations(c, layout, vars, entityMap);
   switch (c.kind) {
-    case 'horizontal': {
-      const p = id1 ? readPtFromVars(id0, i0 ?? def0, layout, vars, entityMap) : readEdgeFromVars(id0, i0, i1, layout, vars, entityMap)?.p;
-      const q = id1 ? readPtFromVars(id1, i1 ?? def1, layout, vars, entityMap) : readEdgeFromVars(id0, i0, i1, layout, vars, entityMap)?.q;
-      return p && q ? [q.y - p.y] : null;
+    case 'fix': {
+      // Point-level Fix: each pinned point stays at its anchor (whole-entity fixes are removed from the variables).
+      const at = c.anchorPoints;
+      if (!c.pointIndices?.length || !at || at.length !== c.pointIndices.length) return null;
+      const out: number[] = [];
+      for (let k = 0; k < c.pointIndices.length; k++) {
+        const p = readPtFromVars(id0, c.pointIndices[k], layout, vars, entityMap);
+        if (!p) return null;
+        out.push(p.x - at[k].x, p.y - at[k].y);
+      }
+      return out;
     }
-    case 'vertical': {
-      const p = id1 ? readPtFromVars(id0, i0 ?? def0, layout, vars, entityMap) : readEdgeFromVars(id0, i0, i1, layout, vars, entityMap)?.p;
-      const q = id1 ? readPtFromVars(id1, i1 ?? def1, layout, vars, entityMap) : readEdgeFromVars(id0, i0, i1, layout, vars, entityMap)?.q;
-      return p && q ? [q.x - p.x] : null;
+    case 'horizontal':
+    case 'vertical':
+    case 'distance':
+    case 'horizontalDist':
+    case 'verticalDist': {
+      const indices = id1 ? [i0 ?? def0, i1 ?? def1] : resolveSingleConstraintPointPair(e0, i0, i1);
+      if (!indices) return null;
+      const p = readPtFromVars(id0, indices[0], layout, vars, entityMap);
+      const q = readPtFromVars(id1 ?? id0, indices[1], layout, vars, entityMap);
+      if (!p || !q) return null;
+      const dx = q.x - p.x;
+      const dy = q.y - p.y;
+      if (c.kind === 'horizontal') return [dy];
+      if (c.kind === 'vertical') return [dx];
+      if (target === undefined) return null;
+      if (c.kind === 'distance') return [Math.hypot(dx, dy) - target];
+      const offset = c.kind === 'horizontalDist' ? dx : dy;
+      return [(target <= 0 ? offset : Math.abs(offset)) - target];
     }
     case 'coincident': {
       if (!id1) return null;
@@ -250,24 +379,6 @@ function evalConstraintEquations(
       if (!e1Edge || !e2Edge) return null;
       return [Math.hypot(e1Edge.q.x - e1Edge.p.x, e1Edge.q.y - e1Edge.p.y) - Math.hypot(e2Edge.q.x - e2Edge.p.x, e2Edge.q.y - e2Edge.p.y)];
     }
-    case 'distance': {
-      if (target === undefined) return null;
-      const p = id1 ? readPtFromVars(id0, i0 ?? def0, layout, vars, entityMap) : readEdgeFromVars(id0, i0, i1, layout, vars, entityMap)?.p;
-      const q = id1 ? readPtFromVars(id1, i1 ?? def1, layout, vars, entityMap) : readEdgeFromVars(id0, i0, i1, layout, vars, entityMap)?.q;
-      return p && q ? [Math.hypot(q.x - p.x, q.y - p.y) - target] : null;
-    }
-    case 'horizontalDist': {
-      if (target === undefined) return null;
-      const p = id1 ? readPtFromVars(id0, i0 ?? def0, layout, vars, entityMap) : readEdgeFromVars(id0, i0, i1, layout, vars, entityMap)?.p;
-      const q = id1 ? readPtFromVars(id1, i1 ?? def1, layout, vars, entityMap) : readEdgeFromVars(id0, i0, i1, layout, vars, entityMap)?.q;
-      return p && q ? [Math.abs(q.x - p.x) - Math.abs(target)] : null;
-    }
-    case 'verticalDist': {
-      if (target === undefined) return null;
-      const p = id1 ? readPtFromVars(id0, i0 ?? def0, layout, vars, entityMap) : readEdgeFromVars(id0, i0, i1, layout, vars, entityMap)?.p;
-      const q = id1 ? readPtFromVars(id1, i1 ?? def1, layout, vars, entityMap) : readEdgeFromVars(id0, i0, i1, layout, vars, entityMap)?.q;
-      return p && q ? [Math.abs(q.y - p.y) - Math.abs(target)] : null;
-    }
     case 'radius':
     case 'diameter': {
       if (target === undefined) return null;
@@ -275,9 +386,70 @@ function evalConstraintEquations(
       if (r === null) return null;
       return [(c.kind === 'diameter' ? 2 * r : r) - target];
     }
+    case 'angle': {
+      if (target === undefined) return null;
+      const s = id1 ? readEdgeFromVars(id0, i0, undefined, layout, vars, entityMap) : readEdgeFromVars(id0, i0, i1, layout, vars, entityMap);
+      if (!s) return null;
+      const as = Math.atan2(s.q.y - s.p.y, s.q.x - s.p.x);
+      if (!id1) return [wrapPi(as - target * DEG2RAD_EQ)];
+      const t = readEdgeFromVars(id1, i1, undefined, layout, vars, entityMap);
+      if (!t) return null;
+      const at = Math.atan2(t.q.y - t.p.y, t.q.x - t.p.x);
+      return [wrapPi(at - as - directedConstraintAngle(c, target) * DEG2RAD_EQ)];
+    }
+    case 'collinear': {
+      if (!id1) return null;
+      const s = readEdgeFromVars(id0, i0, undefined, layout, vars, entityMap);
+      const t = readEdgeFromVars(id1, i1, undefined, layout, vars, entityMap);
+      if (!s || !t) return null;
+      const dx = s.q.x - s.p.x, dy = s.q.y - s.p.y;
+      const l = Math.hypot(dx, dy);
+      if (l < 1e-12) return null;
+      const ux = dx / l, uy = dy / l;
+      return [ux * (t.p.y - s.p.y) - uy * (t.p.x - s.p.x), ux * (t.q.y - s.p.y) - uy * (t.q.x - s.p.x)];
+    }
+    case 'tangent': {
+      // Smooth tangency on the branch the geometry is closest to (external/internal, either side of the line).
+      // Bulged polyline segments are left to the classic solver.
+      if (!id1 || !e0 || !e1) return null;
+      if ((e0.type === 'polyline' && e0.vertices.some((v) => Math.abs(v.bulge ?? 0) > 1e-9)) ||
+          (e1.type === 'polyline' && e1.vertices.some((v) => Math.abs(v.bulge ?? 0) > 1e-9))) return null;
+      const round0 = e0.type === 'circle' || e0.type === 'arc';
+      const round1 = e1.type === 'circle' || e1.type === 'arc';
+      if (round0 && round1) {
+        const c0 = readPtFromVars(id0, 2, layout, vars, entityMap);
+        const c1 = readPtFromVars(id1, 2, layout, vars, entityMap);
+        const r0 = readRadiusFromVars(id0, layout, vars, entityMap);
+        const r1 = readRadiusFromVars(id1, layout, vars, entityMap);
+        if (!c0 || !c1 || r0 === null || r1 === null) return null;
+        const d = Math.hypot(c1.x - c0.x, c1.y - c0.y);
+        const ext = d - (r0 + r1);
+        const int = d - Math.abs(r0 - r1);
+        return [Math.abs(ext) <= Math.abs(int) ? ext : int];
+      }
+      if (round0 === round1) return null;
+      const roundId = round0 ? id0 : id1;
+      const segId = round0 ? id1 : id0;
+      const s = readEdgeFromVars(segId, round0 ? i1 : i0, undefined, layout, vars, entityMap);
+      const ctr = readPtFromVars(roundId, 2, layout, vars, entityMap);
+      const r = readRadiusFromVars(roundId, layout, vars, entityMap);
+      if (!s || !ctr || r === null) return null;
+      const dx = s.q.x - s.p.x, dy = s.q.y - s.p.y;
+      const l = Math.hypot(dx, dy);
+      if (l < 1e-12) return null;
+      return [Math.abs(dx * (ctr.y - s.p.y) - dy * (ctr.x - s.p.x)) / l - r];
+    }
     default:
       return null;
   }
+}
+
+const DEG2RAD_EQ = Math.PI / 180;
+function wrapPi(a: number): number {
+  let x = a % (2 * Math.PI);
+  if (x > Math.PI) x -= 2 * Math.PI;
+  if (x < -Math.PI) x += 2 * Math.PI;
+  return x;
 }
 
 const MAX_COMPONENT_JACOBIAN_VARS = 256;
@@ -341,8 +513,8 @@ function computeComponentScale(
 }
 
 function equationSatisfiedTol(c: ParametricConstraint, componentScale: number): number {
-  if (c.kind === 'parallel' || c.kind === 'perpendicular') {
-    return 1e-6; // dimensionless normalized direction cross/dot products
+  if (c.kind === 'parallel' || c.kind === 'perpendicular' || c.kind === 'angle') {
+    return 1e-6; // dimensionless: normalized direction cross/dot products, angles in radians
   }
   return Math.max(1e-9, 1e-6 * componentScale);
 }
@@ -388,7 +560,7 @@ function computeConstraintRowsAt(
     perturbed[col] = orig;
     if (!plus || !minus) continue;
     for (let r = 0; r < baseEqs.length; r++) {
-      rows[r][col] = (plus[r] - minus[r]) / step;
+      rows[r][col] = (c.kind === 'angle' ? wrapPi(plus[r] - minus[r]) : plus[r] - minus[r]) / step;
     }
   }
   return { baseEqs, rows };
@@ -430,6 +602,45 @@ function tryInsertBasisRow(
   return true;
 }
 
+type MotionProjection = {
+  offsets: VarLayout['entityOffsets'];
+  rows: Float64Array[];
+};
+
+/** Express each coordinate's motion in terms of the component's independent free coordinates. */
+function projectMotions(
+  layout: VarLayout,
+  basis: ReadonlyArray<{ pivotCol: number; row: Float64Array }>,
+): MotionProjection {
+  const nVars = layout.values.length;
+  const nFree = nVars - basis.length;
+  if (nFree === 0) return { offsets: layout.entityOffsets, rows: [] };
+  const pivots = new Set(basis.map((b) => b.pivotCol));
+  const motions = Array.from({ length: nVars }, () => new Float64Array(nFree));
+  let free = 0;
+  for (let col = 0; col < nVars; col++) {
+    if (!pivots.has(col)) motions[col][free++] = 1;
+  }
+  for (let i = basis.length - 1; i >= 0; i--) {
+    const { pivotCol, row } = basis[i];
+    for (let col = 0; col < nVars; col++) {
+      if (col === pivotCol || Math.abs(row[col]) < 1e-14) continue;
+      for (let j = 0; j < nFree; j++) motions[pivotCol][j] -= row[col] * motions[col][j];
+    }
+  }
+  return { offsets: layout.entityOffsets, rows: motions };
+}
+
+function motionRank({ offsets, rows }: MotionProjection, entityIds: Iterable<string>): number {
+  if (rows.length === 0) return 0;
+  const projected: Array<{ pivotCol: number; row: Float64Array }> = [];
+  for (const id of entityIds) {
+    const { start, count } = offsets.get(id)!;
+    for (let col = start; col < start + count; col++) tryInsertBasisRow(projected, rows[col]);
+  }
+  return projected.length;
+}
+
 /**
  * Connected-component numerical Jacobian rank tracker over free sketch variables.
  * - Decomposes the constraint graph via union-find so memory/time scale per independent sketch
@@ -454,7 +665,11 @@ function analyzeJacobianRedundancy(
   skippedComponentCount: number;
   dependentIds: string[];
   dependentConflictIds: string[];
+  remainingByEntity: Map<string, number>;
+  projectionByEntity: Map<string, MotionProjection>;
 } {
+  const remainingByEntity = new Map<string, number>();
+  const projectionByEntity = new Map<string, MotionProjection>();
   const freeIds: string[] = [];
   for (const id of participatingIds) {
     if (fixedEntityIds.has(id)) continue;
@@ -469,6 +684,8 @@ function analyzeJacobianRedundancy(
       skippedComponentCount: 0,
       dependentIds: [],
       dependentConflictIds: [],
+      remainingByEntity,
+      projectionByEntity,
     };
   }
 
@@ -494,7 +711,7 @@ function analyzeJacobianRedundancy(
 
   const activeConstraints: ParametricConstraint[] = [];
   for (const c of constraints) {
-    if (c.kind === 'fix' || redundantSet.has(c.id) || conflictSet.has(c.id)) continue;
+    if ((c.kind === 'fix' && !isPointFix(c)) || redundantSet.has(c.id) || conflictSet.has(c.id)) continue;
     const freeParticipants = c.entityIds.filter((id) => parent.has(id));
     if (freeParticipants.length === 0) continue;
     activeConstraints.push(c);
@@ -557,11 +774,16 @@ function analyzeJacobianRedundancy(
     const basisCur: Array<{ pivotCol: number; row: Float64Array }> = [];
     const basisPert: Array<{ pivotCol: number; row: Float64Array }> = [];
     let basisAllSatisfied = true;
+    let canProject = !flagFailedSolveConflicts && layout.entityOffsets.size === eids.length;
+    const usableConstraints: ParametricConstraint[] = [];
 
     for (const c of cList) {
       const target = evalTarget(c);
       const curEval = computeConstraintRowsAt(c, target, layout, layout.values, entityMap, compScale);
-      if (!curEval) continue;
+      if (!curEval) {
+        canProject = false;
+        continue;
+      }
       const pertEval = computeConstraintRowsAt(c, target, layout, perturbedBase, entityMap, compScale);
 
       let anyIndepCur = false;
@@ -579,6 +801,14 @@ function analyzeJacobianRedundancy(
 
       const eqTol = equationSatisfiedTol(c, compScale);
       const isSatisfied = curEval.baseEqs.every((v) => Math.abs(v) <= eqTol);
+      // An inferred symmetry axis can move when the next solve infers a new axis.
+      // Its frozen linearisation is suitable for detecting dependent rules, but not for reporting motion.
+      if (isSatisfied && pertEval && (c.kind !== 'symmetric' || c.entityIds[2]) &&
+          c.entityIds.every((id) => layout.entityOffsets.has(id) || fixedEntityIds.has(id))) {
+        usableConstraints.push(c);
+      } else {
+        canProject = false;
+      }
 
       // Pre-solve: require dependency at BOTH current and perturbed shapes so singular configs never false-rollback.
       // Post-failed-solve: solver already failed to converge, so use the generic perturbed basis alone so
@@ -598,6 +828,31 @@ function analyzeJacobianRedundancy(
       }
     }
     totalRank += basisCur.length;
+    if (canProject && basisCur.length === basisPert.length) {
+      const projection = projectMotions(layout, basisCur);
+      for (const id of layout.entityOffsets.keys()) {
+        remainingByEntity.set(id, motionRank(projection, [id]));
+        projectionByEntity.set(id, projection);
+      }
+    } else if (!flagFailedSolveConflicts && usableConstraints.length > 0) {
+      // Supported, satisfied equations can still prove some members immobile.
+      // Dropping rules admits extra motions, so only zero ranks from this subset are conclusive.
+      const usableCur: typeof basisCur = [];
+      const usablePert: typeof basisPert = [];
+      for (const c of usableConstraints) {
+        const target = evalTarget(c);
+        const current = computeConstraintRowsAt(c, target, layout, layout.values, entityMap, compScale);
+        const perturbed = computeConstraintRowsAt(c, target, layout, perturbedBase, entityMap, compScale);
+        for (const row of current?.rows ?? []) tryInsertBasisRow(usableCur, row);
+        for (const row of perturbed?.rows ?? []) tryInsertBasisRow(usablePert, row);
+      }
+      if (usableCur.length > 0 && usableCur.length === usablePert.length) {
+        const projection = projectMotions(layout, usableCur);
+        for (const id of layout.entityOffsets.keys()) {
+          if (motionRank(projection, [id]) === 0) remainingByEntity.set(id, 0);
+        }
+      }
+    }
   }
 
   const analysisMode: DofAnalysisMode =
@@ -613,7 +868,58 @@ function analyzeJacobianRedundancy(
     skippedComponentCount,
     dependentIds,
     dependentConflictIds,
+    remainingByEntity,
+    projectionByEntity,
   };
+}
+
+const LOCAL_RANK_VARS = 160;
+
+/** Rank test of one candidate against the constraints around it (bounded neighbourhood; see caller). */
+function localCandidateIndependent(
+  cand: ParametricConstraint,
+  around: readonly ParametricConstraint[],
+  entityMap: Map<string, CadEntity>,
+  fixed: ReadonlySet<string>,
+  evalTarget: (c: ParametricConstraint) => number | undefined,
+): boolean {
+  const set = new Set<string>();
+  let vars = 0;
+  const tryAdd = (id: string): void => {
+    if (set.has(id) || fixed.has(id)) return;
+    const e = entityMap.get(id);
+    if (!e) return;
+    const n = entityBaseDof(e);
+    if (vars + n > LOCAL_RANK_VARS) return;
+    set.add(id);
+    vars += n;
+  };
+  for (const id of cand.entityIds) tryAdd(id);
+  if (set.size === 0) return false;
+  // Two rings of neighbours through the existing constraints.
+  for (let ring = 0; ring < 2; ring++) {
+    const snapshot = [...set];
+    for (const c of around) if (c.entityIds.some((id) => snapshot.includes(id))) for (const id of c.entityIds) tryAdd(id);
+  }
+  const layout = packFreeVariables(entityMap, set, fixed as Set<string>);
+  if (layout.values.length === 0) return false;
+  const touching = around.filter((c) => c.entityIds.some((id) => set.has(id)));
+  const scale = computeComponentScale([...set], [...touching, cand], entityMap, evalTarget);
+  const basis: Array<{ pivotCol: number; row: Float64Array }> = [];
+  for (const c of touching) {
+    const rows = computeConstraintRowsAt(c, evalTarget(c), layout, layout.values, entityMap, scale);
+    if (rows) for (const r of rows.rows) tryInsertBasisRow(basis, r);
+  }
+  const rows = computeConstraintRowsAt(cand, evalTarget(cand), layout, layout.values, entityMap, scale);
+  if (!rows) return true; // not modelled numerically: the conflict-safe apply step validates it
+  let independent = false;
+  for (const r of rows.rows) {
+    let n2 = 0;
+    for (let k = 0; k < r.length; k++) n2 += r[k] * r[k];
+    if (n2 < 1e-18) continue;
+    if (tryInsertBasisRow(basis, r)) independent = true;
+  }
+  return independent;
 }
 
 function entityBaseDof(e: CadEntity): number {
@@ -769,14 +1075,17 @@ export function analyzeParametricDof(
   };
   for (const c of constraints) {
     const key = canonicalConstraintKey(c);
-    const target = evalConstraintTarget(c);
+    const rawTarget = evalConstraintTarget(c);
+    const target = c.kind === 'angle' && rawTarget !== undefined ? directedConstraintAngle(c, rawTarget) : rawTarget;
     const prev = seenConstraintKeys.get(key);
     if (!prev) {
       seenConstraintKeys.set(key, { first: c, target });
     } else if (
       prev.target !== undefined &&
       target !== undefined &&
-      Math.abs(prev.target - target) > 1e-4
+      (c.kind === 'angle'
+        ? Math.abs(wrapPi((prev.target - target) * DEG2RAD_EQ)) > 1e-4 * DEG2RAD_EQ
+        : Math.abs(prev.target - target) > 1e-4)
     ) {
       // Same entity/kind with differing evaluated target -> direct conflict!
       addConflictId(prev.first.id);
@@ -791,7 +1100,7 @@ export function analyzeParametricDof(
   // Identify entities completely anchored by a whole-entity `fix` constraint OR on a locked layer (matches solver.ts!)
   const fixedEntityIds = new Set<string>();
   for (const c of constraints) {
-    if (c.kind === 'fix' && (!c.pointIndices || c.pointIndices.length === 0)) {
+    if (isWholeEntityFix(c)) {
       for (const id of c.entityIds) {
         if (entityMap.has(id)) fixedEntityIds.add(id);
       }
@@ -889,9 +1198,13 @@ export function analyzeParametricDof(
 
     let roundedRemoved: number;
     let remaining: number;
+    const projected = jacobian.remainingByEntity.get(eid);
     if (isFixed) {
       roundedRemoved = initDof;
       remaining = 0;
+    } else if (projected !== undefined) {
+      roundedRemoved = initDof - projected;
+      remaining = projected;
     } else {
       // Allocate ONLY non-redundant independent constraint DOF across unique free (non-fixed) participants
       let removed = 0;
@@ -901,15 +1214,41 @@ export function analyzeParametricDof(
           (id) => entityMap.has(id) && !fixedEntityIds.has(id),
         );
         const denom = Math.max(1, freeParticipants.length);
-        const cost = constraintDofCost(c, denom === 1 ? ent : undefined);
+        // A modelled symmetric rule fixes the whole mirrored object (line ends, circle centre + radius …).
+        // The classic solver places the whole mirror (b = mirror of a) for every same-type pair (arcs, polylines …).
+        const symA = c.kind === 'symmetric' ? entityMap.get(c.entityIds[0]) : undefined;
+        const symB = c.kind === 'symmetric' ? entityMap.get(c.entityIds[1]) : undefined;
+        // Polyline / spline pairs only mirror vertex by vertex (same count, same closed flag), as in solver.ts.
+        const ptsOf = (e: CadEntity) => (e.type === 'polyline' ? e.vertices : e.type === 'spline' ? e.points : undefined);
+        const symPa = symA ? ptsOf(symA) : undefined;
+        const symPb = symB ? ptsOf(symB) : undefined;
+        const mirrorable =
+          !symPa || !symPb || (symPa.length === symPb.length && symPa.length > 0 && !!(symA as { closed?: boolean }).closed === !!(symB as { closed?: boolean }).closed);
+        const mirrored = symA && symB && symA.type === symB.type && mirrorable ? symB : undefined;
+        // Without an axis object the inferred midpoint axis is re-inferred on every solve, so the mirrored object can
+        // be dragged along the mirror direction: one freedom stays. A free axis line is only pinned as an infinite
+        // line (offset + angle), never in length or position along itself.
+        // When the axis also has one end pinned (point Fix), that pin already holds the line's offset: the mirror only
+        // adds its angle, and the axis can still be stretched along itself.
+        const onlyAxisFree = freeParticipants.length === 1 && freeParticipants[0] === c.entityIds[2];
+        const axisPinned =
+          onlyAxisFree &&
+          list.some((k) => k !== c && !redundantSet.has(k.id) && isPointFix(k) && k.pointIndices!.length === 1);
+        const cost = mirrored
+          ? onlyAxisFree
+            ? Math.min(axisPinned ? 1 : 2, entityBaseDof(mirrored))
+            : entityBaseDof(mirrored) - (c.entityIds[2] ? 0 : 1)
+          : constraintDofCost(c, denom === 1 ? ent : undefined);
         removed += cost / denom;
       }
-      roundedRemoved = Math.round(removed * 100) / 100;
+      // Sharing independent equations across their participants can assign too much to one
+      // edge of a solved sketch. Only detected contradictions are evidence of a conflict.
+      roundedRemoved = Math.min(initDof, Math.round(removed * 100) / 100);
       remaining = Math.round((initDof - roundedRemoved) * 100) / 100;
     }
 
     let status: EntityDofStatus;
-    if (hasConflict || remaining < -1e-6) {
+    if (hasConflict) {
       status = 'over';
       overConstrainedIds.push(eid);
     } else if (Math.abs(remaining) <= 1e-6) {
@@ -942,6 +1281,27 @@ export function analyzeParametricDof(
       ? 'No parametric constraints active.'
       : `${fullyConstrainedIds.length} fully constrained, ${underConstrainedIds.length} under-constrained, ${overConstrainedIds.length} over-constrained${uniqueConflicts.length ? ` (${uniqueConflicts.length} conflicts)` : ''}${redundantConstraintIds.length ? ` (${redundantConstraintIds.length} redundant)` : ''}${fallbackNote}.`;
 
+  const remainingForSelection = (entityIds: readonly string[]): number | null => {
+    const groups = new Map<MotionProjection, string[]>();
+    let remaining = 0;
+    for (const id of new Set(entityIds)) {
+      const entity = entityMap.get(id);
+      if (!entity || fixedEntityIds.has(id) || jacobian.remainingByEntity.get(id) === 0) continue;
+      const projection = jacobian.projectionByEntity.get(id);
+      if (projection) {
+        const ids = groups.get(projection);
+        if (ids) ids.push(id);
+        else groups.set(projection, [id]);
+      } else if (perEntityConstraints.has(id)) {
+        return null;
+      } else {
+        remaining += entityBaseDof(entity);
+      }
+    }
+    for (const [projection, ids] of groups) remaining += motionRank(projection, ids);
+    return remaining;
+  };
+
   return {
     entities,
     totalDof,
@@ -954,6 +1314,7 @@ export function analyzeParametricDof(
     overConstrainedIds,
     conflictingConstraintIds: uniqueConflicts,
     redundantConstraintIds,
+    remainingForSelection,
     summary,
   };
 }
@@ -1572,7 +1933,11 @@ export function compactPolylinesForSolve(
         nonCompactablePolys.add(eid);
         continue;
       }
-      if (c.kind === 'fix') continue;
+      if (c.kind === 'fix') {
+        // A point-level Fix pins a vertex index: never compact (re-index) that polyline.
+        if (isPointFix(c)) nonCompactablePolys.add(eid);
+        continue;
+      }
       if (c.entityIds.length === 1) {
         const i0 = c.pointIndices?.[0] ?? 0;
         let i1 = c.pointIndices?.[1] ?? i0 + 1;
@@ -1883,6 +2248,135 @@ export function curveEditPreflightFails(
  * strictly to the connected constraint component(s) of those entities — matching live grip preview 1:1 and ensuring
  * an unrelated already-violated constraint elsewhere in the drawing cannot block or poison the active edit or new entity.
  */
+/** Union-find root per entity id over the constraint graph (ids without constraints are their own root). */
+function constraintComponentRoots(constraints: readonly ParametricConstraint[]): (id: string) => string {
+  const parent = new Map<string, string>();
+  const find = (x: string): string => {
+    let r = x;
+    for (let p = parent.get(r); p !== undefined && p !== r; p = parent.get(r)) r = p;
+    for (let y = x, p = parent.get(y); p !== undefined && p !== r; p = parent.get(y)) {
+      parent.set(y, r);
+      y = p;
+    }
+    return r;
+  };
+  for (const c of constraints) {
+    const ids = c.entityIds;
+    for (let i = 1; i < ids.length; i++) {
+      const ra = find(ids[0]);
+      const rb = find(ids[i]);
+      if (ra !== rb) parent.set(ra, rb);
+    }
+  }
+  return find;
+}
+
+/**
+ * Per-sketch minimal-change solve (see solveConstraintsSafe). Returns null when all seeds share one sketch.
+ * Each sketch is solved on a sub-drawing holding only its own objects and rules; results are merged only when every
+ * sketch succeeded, otherwise the untouched drawing comes back rolled back.
+ */
+function splitSolveByComponent(
+  doc: CadDocument,
+  seeds: ReadonlySet<string>,
+  options: NonNullable<Parameters<typeof solveConstraintsSafe>[1]>,
+): SafeSolveResult | null {
+  const constraints = doc.constraints ?? [];
+  const rootOf = constraintComponentRoots(constraints);
+  const seedsByRoot = new Map<string, string[]>();
+  for (const id of seeds) {
+    const r = rootOf(id);
+    const list = seedsByRoot.get(r);
+    if (list) list.push(id);
+    else seedsByRoot.set(r, [id]);
+  }
+  if (seedsByRoot.size <= 1) return null;
+  const consByRoot = new Map<string, ParametricConstraint[]>();
+  for (const c of constraints) {
+    if (c.entityIds.length === 0) continue;
+    const r = rootOf(c.entityIds[0]);
+    if (!seedsByRoot.has(r)) continue;
+    const list = consByRoot.get(r);
+    if (list) list.push(c);
+    else consByRoot.set(r, [c]);
+  }
+  const entsByRoot = new Map<string, CadEntity[]>();
+  for (const e of doc.entities) {
+    const r = rootOf(e.id);
+    if (!seedsByRoot.has(r)) continue;
+    const list = entsByRoot.get(r);
+    if (list) list.push(e);
+    else entsByRoot.set(r, [e]);
+  }
+  const solvedById = new Map<string, CadEntity>();
+  let parameters = doc.parameters; // the same for every sketch (resolved from the shared variables)
+  let satisfied = 0;
+  let total = 0;
+  let iterations = 0;
+  let maxError = 0;
+  let allConverged = true;
+  // Sub-drawings carry no blocks; each sub-solve skips the associative sync (the merge syncs the real drawing once)
+  // and gets only its own sketch's anchors, so the work per sketch stays proportional to that sketch.
+  const anchorIdsByRoot = new Map<string, string[]>();
+  const anchorPtsByRoot = new Map<string, Array<{ entityId: string; index: number }>>();
+  for (const id of options.minimalChange?.entityIds ?? []) {
+    const r = rootOf(id);
+    const list = anchorIdsByRoot.get(r);
+    if (list) list.push(id);
+    else anchorIdsByRoot.set(r, [id]);
+  }
+  for (const p of options.minimalChange?.points ?? []) {
+    const r = rootOf(p.entityId);
+    const list = anchorPtsByRoot.get(r);
+    if (list) list.push(p);
+    else anchorPtsByRoot.set(r, [p]);
+  }
+  for (const [root, group] of seedsByRoot) {
+    const sub: CadDocument = {
+      ...doc,
+      blocks: {},
+      entities: entsByRoot.get(root) ?? [],
+      constraints: consByRoot.get(root) ?? [],
+    };
+    const part = solveConstraintsSafe(sub, {
+      ...options,
+      scopeEntityIds: new Set(group),
+      minimalChange: { entityIds: anchorIdsByRoot.get(root) ?? [], points: anchorPtsByRoot.get(root) ?? [] },
+      skipAssociativeSync: true,
+    });
+    const failed = part.rolledBack || !Number.isFinite(part.maxError) || (part.totalCount > 0 && !part.converged && part.maxError > 0.5);
+    if (failed) return { ...part, doc, rolledBack: true, warning: part.warning, dof: analyzeParametricDof(doc) };
+    if (part.doc !== sub) for (const e of part.doc.entities) solvedById.set(e.id, e);
+    if (part.doc.parameters !== doc.parameters) parameters = part.doc.parameters;
+    allConverged = allConverged && part.converged;
+    satisfied += part.satisfiedCount;
+    total += part.totalCount;
+    iterations += part.iterations;
+    maxError = Math.max(maxError, part.maxError);
+  }
+  // Dimensions / hatches tied to the moved objects live outside the sketch sub-drawings: sync them once, on the merge.
+  const out: CadDocument =
+    solvedById.size > 0 || parameters !== doc.parameters
+      ? syncAssociativeDimensions(
+          syncAssociativeHatches({
+            ...doc,
+            parameters,
+            entities: solvedById.size > 0 ? doc.entities.map((e) => solvedById.get(e.id) ?? e) : doc.entities,
+          }),
+        )
+      : doc;
+  return {
+    doc: out,
+    converged: allConverged,
+    iterations,
+    maxError,
+    satisfiedCount: satisfied,
+    totalCount: total,
+    rolledBack: false,
+    dof: analyzeParametricDof(out),
+  };
+}
+
 export function solveConstraintsSafe(
   doc: CadDocument,
   options?: {
@@ -1890,13 +2384,31 @@ export function solveConstraintsSafe(
     maxIterations?: number;
     priorityEntityIds?: ReadonlySet<string>;
     scopeEntityIds?: ReadonlySet<string>;
+    /**
+     * Prefer the minimal-change solve (smallest weighted geometry change, anchors stay put) and fall back to the
+     * classic Gauss-Seidel solve. Used when the user adds a constraint or changes a driving value.
+     */
+    minimalChange?: MinimalChangeAnchors;
+    /** Internal (per-sketch sub-solves): leave dimension / hatch sync to the caller, which syncs once after merging. */
+    skipAssociativeSync?: boolean;
   },
 ): SafeSolveResult {
-  const dof = analyzeParametricDof(doc);
   const priority = options?.priorityEntityIds && options.priorityEntityIds.size > 0 ? options.priorityEntityIds : undefined;
   const scopeSeeds = new Set<string>();
   if (priority) for (const id of priority) scopeSeeds.add(id);
   if (options?.scopeEntityIds) for (const id of options.scopeEntityIds) scopeSeeds.add(id);
+
+  // Several separate sketches in scope (e.g. one variable drives a plate and another sketch): solve each sketch on its
+  // own, so a sketch that needs the classic fallback (symmetric …) never drags the others out of the minimal-change
+  // solve (whose anchors keep their reference edges in place). The result is only used when every sketch succeeds.
+  // Components come from one union-find pass and each sketch is solved on its own small sub-drawing, so the cost stays
+  // linear in the drawing (one DOF analysis of the whole drawing, at the end).
+  if (options?.minimalChange && scopeSeeds.size > 1 && !priority) {
+    const split = splitSolveByComponent(doc, scopeSeeds, options);
+    if (split) return split;
+  }
+
+  const dof = analyzeParametricDof(doc);
 
   let solveDoc = doc;
   let componentScoped = false;
@@ -1926,7 +2438,7 @@ export function solveConstraintsSafe(
         totalCount: comp.constraints.length,
         rolledBack: true,
         dof,
-        warning: `Conflicting constraints detected (${relevantConflicts.join(', ')}); geometry rolled back.`,
+        warning: conflictWarning(doc, relevantConflicts),
       };
     }
     solveDoc = {
@@ -1945,8 +2457,40 @@ export function solveConstraintsSafe(
       totalCount: doc.constraints?.length ?? 0,
       rolledBack: true,
       dof,
-      warning: `Conflicting constraints detected (${dof.conflictingConstraintIds.join(', ')}); geometry rolled back.`,
+      warning: conflictWarning(doc, dof.conflictingConstraintIds),
     };
+  }
+
+  if (options?.minimalChange) {
+    const minimalDoc = solveMinimalChangeVerified(solveDoc, options.minimalChange);
+    if (minimalDoc) {
+      const prevById = new Map(solveDoc.entities.map((e) => [e.id, e]));
+      const collapsed = minimalDoc.entities.some((e) => {
+        const prev = prevById.get(e.id);
+        return Boolean(prev && hasCollapsedEntityGeometry(prev, e, false));
+      });
+      const maxDispMin = options.maxDisplacement ?? DEFAULT_MAX_SOLVE_DISPLACEMENT;
+      if (!collapsed && !hasExceededMaxDisplacement(solveDoc.entities, minimalDoc.entities, maxDispMin)) {
+        const solvedById = new Map(minimalDoc.entities.map((e) => [e.id, e]));
+        const merged: CadDocument = {
+          ...doc,
+          entities: doc.entities.map((e) => solvedById.get(e.id) ?? e),
+          parameters: minimalDoc.parameters,
+        };
+        const finalMin = options?.skipAssociativeSync ? merged : syncAssociativeDimensions(syncAssociativeHatches(merged));
+        const total = solveDoc.constraints?.length ?? 0;
+        return {
+          doc: finalMin,
+          converged: true,
+          iterations: 0,
+          maxError: 0,
+          satisfiedCount: total,
+          totalCount: total,
+          rolledBack: false,
+          dof: analyzeParametricDof(finalMin),
+        };
+      }
+    }
   }
 
   const compacted = compactPolylinesForSolve(solveDoc.entities, solveDoc.constraints ?? []);
@@ -1989,10 +2533,10 @@ export function solveConstraintsSafe(
       collapsedDuringSolve,
       dof: hasPostConflicts ? postDof : dof,
       warning: collapsedDuringSolve
-        ? 'Edit rejected: constrained geometry cannot collapse to zero length or radius.'
+        ? paramMsg('collapseRejected')
         : hasPostConflicts
-          ? `Conflicting constraints detected (${postDof.conflictingConstraintIds.join(', ')}); geometry rolled back.`
-          : 'Solver produced unstable geometry; changes rolled back safely.',
+          ? conflictWarning(doc, postDof.conflictingConstraintIds)
+          : `${paramMsg('unstable')} ${paramMsg('rolledBack')}`,
     };
   }
 
@@ -2005,15 +2549,10 @@ export function solveConstraintsSafe(
       entities: doc.entities.map((e) => solvedById.get(e.id) ?? e),
       parameters: res.doc.parameters,
     };
-    finalDoc = syncAssociativeDimensions(syncAssociativeHatches(merged));
+    finalDoc = options?.skipAssociativeSync ? merged : syncAssociativeDimensions(syncAssociativeHatches(merged));
   } else if (usedCompaction) {
-    finalDoc = syncAssociativeDimensions(
-      syncAssociativeHatches({
-        ...doc,
-        entities: solvedEntities,
-        parameters: res.doc.parameters,
-      }),
-    );
+    const expanded: CadDocument = { ...doc, entities: solvedEntities, parameters: res.doc.parameters };
+    finalDoc = options?.skipAssociativeSync ? expanded : syncAssociativeDimensions(syncAssociativeHatches(expanded));
   }
 
   return {
@@ -2228,7 +2767,8 @@ export function solveGripPreviewComponent(
   const conList = doc.constraints ?? [];
   const hasFixOnTarget =
     isEntityLocked(target, doc) ||
-    conList.some((c) => c.kind === 'fix' && c.entityIds.includes(target.id));
+    conList.some((c) => c.kind === 'fix' && !isPointFix(c) && c.entityIds.includes(target.id)) ||
+    movesPinnedPoint(conList, moved, undefined, { entity: target, constraints: conList });
   if (hasFixOnTarget) return [target];
   if (conList.length === 0 || !conList.some((c) => c.entityIds.includes(target.id))) {
     return [moved];
@@ -2316,4 +2856,140 @@ export function solveGripPreviewComponent(
     }
   }
   return changed.length > 0 ? changed : [moved];
+}
+
+/**
+ * Keep only candidates that remove at least one new degree of freedom at the CURRENT geometry, given the
+ * already-present `base` constraints (processed first) and the earlier candidates (processed in order).
+ * Auto-detected candidates are satisfied by construction, so a dependent row means the candidate is implied by
+ * the others (e.g. perpendicular between a horizontal and a vertical edge, or "equal" on a rectangle's opposite
+ * sides) and would only add noise and redundancy.
+ */
+export function filterIndependentConstraints(
+  doc: CadDocument,
+  base: readonly ParametricConstraint[],
+  candidates: readonly ParametricConstraint[],
+): ParametricConstraint[] {
+  if (candidates.length === 0) return [];
+  const entityMap = new Map(doc.entities.map((e) => [e.id, e]));
+  const fixed = new Set<string>();
+  for (const c of base) if (c.kind === 'fix' && !isPointFix(c)) for (const id of c.entityIds) fixed.add(id);
+  for (const e of doc.entities) if (isEntityLocked(e, doc)) fixed.add(e.id);
+  const { values } = resolveParameters(doc.parameters ?? []);
+  const evalTarget = (c: ParametricConstraint): number | undefined => {
+    if (c.expression?.trim()) {
+      const v = evalParamExpr(c.expression, values);
+      return v !== null && Number.isFinite(v) ? v : undefined;
+    }
+    if (c.parameterName && Object.hasOwn(values, c.parameterName)) return values[c.parameterName];
+    return c.targetValue;
+  };
+
+  // Split into independent components over FREE entities (base + candidates) so cost scales per sketch.
+  const parent = new Map<string, string>();
+  const find = (x: string): string => {
+    let r = x;
+    while (parent.get(r) !== r) r = parent.get(r)!;
+    let cur = x;
+    while (cur !== r) {
+      const nxt = parent.get(cur)!;
+      parent.set(cur, r);
+      cur = nxt;
+    }
+    return r;
+  };
+  const link = (c: ParametricConstraint) => {
+    const free = c.entityIds.filter((id) => entityMap.has(id) && !fixed.has(id));
+    for (const id of free) if (!parent.has(id)) parent.set(id, id);
+    for (let k = 1; k < free.length; k++) {
+      const a = find(free[0]), b = find(free[k]);
+      if (a !== b) parent.set(a, b);
+    }
+  };
+  const activeBase = base.filter((c) => c.kind !== 'fix' || isPointFix(c));
+  for (const c of candidates) link(c);
+  // Base constraints may chain further entities into a candidate component
+  let grew = true;
+  const linked = new Set<string>();
+  while (grew) {
+    grew = false;
+    for (const c of activeBase) {
+      if (linked.has(c.id)) continue;
+      if (c.entityIds.some((id) => parent.has(id))) {
+        linked.add(c.id);
+        const before = parent.size;
+        link(c);
+        if (parent.size !== before) grew = true;
+      }
+    }
+  }
+
+  const rootOf = (c: ParametricConstraint): string | null => {
+    const free = c.entityIds.find((id) => parent.has(id));
+    return free ? find(free) : null;
+  };
+  const groups = new Map<string, { ents: Set<string>; base: ParametricConstraint[]; cands: ParametricConstraint[] }>();
+  const group = (root: string) => {
+    let g = groups.get(root);
+    if (!g) {
+      g = { ents: new Set(), base: [], cands: [] };
+      groups.set(root, g);
+    }
+    return g;
+  };
+  for (const id of parent.keys()) group(find(id)).ents.add(id);
+  for (const c of activeBase) {
+    const r = linked.has(c.id) ? rootOf(c) : null;
+    if (r) group(r).base.push(c);
+  }
+  const keptIds = new Set<string>();
+  for (const c of candidates) {
+    // Candidates whose objects are all fixed/locked constrain nothing: they get no group and are dropped.
+    const r = rootOf(c);
+    if (r) group(r).cands.push(c);
+  }
+
+  for (const g of groups.values()) {
+    if (g.cands.length === 0) continue;
+    for (const c of [...g.base, ...g.cands]) for (const id of c.entityIds) if (entityMap.has(id)) g.ents.add(id);
+    const layout = packFreeVariables(entityMap, g.ents, fixed);
+    if (layout.values.length === 0) continue;
+    if (layout.values.length > MAX_COMPONENT_JACOBIAN_VARS * 4) {
+      // Too large for one dense rank test (e.g. a plate joined to a 500-point polyline): test each candidate in its
+      // local neighbourhood instead — its objects plus nearby objects up to a variable budget, the rest held still.
+      // Holding outside objects still can only make a candidate look MORE dependent, so this never lets a
+      // redundant rule through (at worst a borderline rule is skipped).
+      const local = [...g.base];
+      for (const c of g.cands) {
+        if (localCandidateIndependent(c, local, entityMap, fixed, evalTarget)) {
+          keptIds.add(c.id);
+          local.push(c);
+        }
+      }
+      continue;
+    }
+    const compScale = computeComponentScale([...g.ents], [...g.base, ...g.cands], entityMap, evalTarget);
+    const basis: Array<{ pivotCol: number; row: Float64Array }> = [];
+    for (const c of g.base) {
+      const rows = computeConstraintRowsAt(c, evalTarget(c), layout, layout.values, entityMap, compScale);
+      if (rows) for (const r of rows.rows) tryInsertBasisRow(basis, r);
+    }
+    for (const c of g.cands) {
+      const rows = computeConstraintRowsAt(c, evalTarget(c), layout, layout.values, entityMap, compScale);
+      if (!rows) {
+        // Not modelled numerically (e.g. tangent): keep — the conflict-safe apply step validates it.
+        keptIds.add(c.id);
+        continue;
+      }
+      let independent = false;
+      for (const r of rows.rows) {
+        let n2 = 0;
+        for (let k = 0; k < r.length; k++) n2 += r[k] * r[k];
+        if (n2 < 1e-18) continue;
+        if (tryInsertBasisRow(basis, r)) independent = true;
+      }
+      if (independent) keptIds.add(c.id);
+    }
+  }
+  return candidates.filter((c) => keptIds.has(c.id));
 }
