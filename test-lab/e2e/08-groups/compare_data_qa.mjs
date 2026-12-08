@@ -688,14 +688,29 @@ export default {
           const start = await point(2500, 3300);
           const end = await point(3600, 3300);
           await viewer.getByRole('button', { name: 'Tegn', exact: true }).click();
+          await viewer.keyboard.press('Control+a');
+          assert(await viewer.evaluate(() => getSelection()?.toString()),
+            'The review page had no selection before the drag regression check');
           await viewer.mouse.move(start.x, start.y);
           await viewer.mouse.down();
-          await viewer.mouse.move(end.x, end.y, { steps: 6 });
+          await viewer.mouse.move(end.x, end.y, { steps: 10 });
+          assert(!(await viewer.evaluate(() => getSelection()?.toString())),
+            'Drawing a review stroke selected text while dragging');
           await viewer.mouse.up();
+          assert(!(await viewer.evaluate(() => getSelection()?.toString())),
+            'Drawing a review stroke also selected text in the exported drawing');
           const note = await point(3100, 3150);
           await viewer.getByRole('button', { name: 'Tilføj note' }).click();
           await viewer.mouse.click(note.x, note.y);
-          await viewer.getByPlaceholder('Skriv din note').fill('Flyt bordet');
+          const noteInput = viewer.getByPlaceholder('Skriv din note');
+          assert(await noteInput.evaluate(el => document.activeElement === el),
+            'Placing a note did not keep focus in the note field');
+          await viewer.keyboard.type('Kladde');
+          assert(await noteInput.inputValue() === 'Kladde', 'Typing immediately after placing a note lost the text');
+          await viewer.keyboard.press('Control+a');
+          assert(await noteInput.evaluate(el => el.selectionStart === 0 && el.selectionEnd === el.value.length),
+            'Ctrl+A did not select the draft note');
+          await viewer.keyboard.type('Flyt bordet');
           await viewer.getByRole('button', { name: 'Tilføj', exact: true }).click();
           const hasInk = await viewer.locator('#overlay').evaluate((canvas) => {
             const data = canvas.getContext('2d').getImageData(0, 0, canvas.width, canvas.height).data;
@@ -707,10 +722,21 @@ export default {
           const markupDl = await markupDlP;
           assert(/_redlines_Test_Client_.*\.json$/.test(markupDl.suggestedFilename()), 'Saved name should identify drawing, reviewer and time');
           exportedMarkup = JSON.parse(await readDownload(markupDl));
-          assert(exportedMarkup.author === 'Test Client' && exportedMarkup.notes[0]?.text === 'Flyt bordet' && exportedMarkup.strokes.length === 1,
+          assert(exportedMarkup.author === 'Test Client' && exportedMarkup.notes[0]?.text === 'Flyt bordet' &&
+            exportedMarkup.strokes.length === 1 && exportedMarkup.strokes[0].points.length === 11,
             'The saved file is missing the reviewer, note or stroke');
           markupFile = path.join(tmpDir, markupDl.suggestedFilename());
           await capture('07-shareviewer', viewer);
+          await viewer.getByRole('button', { name: 'Flyt / zoom', exact: true }).click();
+          const beforePan = await viewer.locator('#wrap').evaluate(el => el.style.transform);
+          await viewer.mouse.move(start.x, start.y);
+          await viewer.mouse.down();
+          await viewer.mouse.move(end.x, end.y, { steps: 10 });
+          await viewer.mouse.up();
+          assert(await viewer.locator('#wrap').evaluate(el => el.style.transform) !== beforePan,
+            'Dragging in pan mode did not move the drawing');
+          assert(!(await viewer.evaluate(() => getSelection()?.toString())),
+            'Panning the exported drawing also selected its text');
         } finally {
           await viewerContext.close();
         }

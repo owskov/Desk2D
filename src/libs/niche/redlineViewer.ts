@@ -114,7 +114,7 @@ export function exportShareableRedlineHtml(doc: CadDocument, title?: string): st
   input{background:#0f172a;color:#f8fafc;border:1px solid #475569;border-radius:4px;padding:6px 8px;min-height:20px}
   #help{flex-basis:100%;font-size:12px;color:#94a3b8}
   #stage{position:relative;width:100%;flex:1;min-height:0;overflow:hidden;touch-action:none}
-  #wrap{position:absolute;inset:0;transform-origin:0 0}
+  #wrap{position:absolute;inset:0;transform-origin:0 0;-webkit-user-select:none;user-select:none}
   svg{width:100%;height:100%;display:block}
   #overlay{position:absolute;inset:0;pointer-events:none}
   #noteBox{position:absolute;display:none;flex-wrap:wrap;gap:4px;max-width:calc(100% - 16px);box-sizing:border-box;background:#1e293b;border:1px solid #38bdf8;border-radius:6px;padding:6px;z-index:5}
@@ -231,6 +231,9 @@ export function exportShareableRedlineHtml(doc: CadDocument, title?: string): st
   var dragging=false, lx=0, ly=0;
   stage.onpointerdown=function(e){
     if(e.target&&e.target.closest&&(e.target.closest('#noteBox')||e.target.closest('#zoomBtns')))return;
+    e.preventDefault();
+    var selection=window.getSelection();
+    if(selection&&!selection.isCollapsed)selection.removeAllRanges();
     var wpt=clientToCad(e.clientX,e.clientY);
     if(mode==='note'){openNote(e.clientX,e.clientY,wpt);return;}
     dragging=true; lx=e.clientX; ly=e.clientY;
