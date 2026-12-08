@@ -182,13 +182,16 @@ export const FEATURE_REGISTRY: readonly FeatureGroupSpec[] = [
     label: 'Block Editor, Attributes & XREFs',
     summary: 'In-place block editor, dynamic block authoring, block attributes, WBlock & external references.',
     tier: 'preview',
-    l3TestLabVerified: false,
+    l3TestLabVerified: true,
     ownerApproved: false,
     commands: [
       'BEDIT', 'BSAVE', 'BCLOSE', 'WBLOCK', 'ATTDEF', 'ATTEDIT', 'ATTSYNC',
       'XREF', 'XATTACH', 'XCLIP', 'XBIND', 'DYNBLOCKEDITOR', 'RENAMEANONBLOCKS',
     ],
-    primaryCommands: ['BEDIT', 'WBLOCK', 'ATTDEF', 'XREF'],
+    primaryCommands: [
+      'BEDIT', 'WBLOCK', 'ATTDEF', 'ATTEDIT', 'ATTSYNC', 'XREF', 'XATTACH', 'XCLIP', 'XBIND',
+      'DYNBLOCKEDITOR', 'RENAMEANONBLOCKS',
+    ],
     ribbonTabs: ['insert'],
   },
   {

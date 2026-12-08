@@ -4,6 +4,8 @@
  * outcome, actionable errors, Esc/Undo). Test cases follow the internal review checklist for this group.
  */
 
+import path from 'node:path';
+
 const GROUPS = ['pe-select', 'pe-modify', 'pe-draw', 'pe-text-blocks', 'pe-cleanup'];
 
 const COMMANDS = [
@@ -25,8 +27,41 @@ export default {
   commands: COMMANDS,
   async run(ctx) {
     const { assert, submitCli, recordStep, getActiveDoc, worldToPagePoint, clickRibbonTab, clickRibbonTool, waitRaf } = ctx;
-    const { page, context, guards } = await ctx.openWorkflowPage();
+    const captureDir = process.env.POWER_EDIT_SCREENSHOTS;
+    const width = Number(process.env.POWER_EDIT_VIEWPORT || 1440);
+    const { page, context, guards } = await ctx.openWorkflowPage({ viewport: { width, height: width >= 1920 ? 1080 : 900 } });
+    const capture = async (name) => {
+      if (captureDir) await page.screenshot({ path: path.join(captureDir, String(width), `${name}.png`) });
+    };
     const summary = () => page.evaluate(() => window.__DESK2D_TEST__.getStateSummary());
+    const prompt = page.getByTestId('cli-prompt');
+    const logLines = async () => (await page.locator('.cli-log-line').allTextContents()).join('\n');
+    const fitsCli = () => prompt.evaluate((element) => {
+      const row = element.parentElement;
+      const input = row.querySelector('input');
+      return element.scrollWidth <= element.clientWidth + 1
+        && row.scrollWidth <= row.clientWidth + 1
+        && input.getBoundingClientRect().width >= 60;
+    });
+    const boxPixels = async (name, x, y, radius = 8) => {
+      const center = await worldToPagePoint(page, x, y);
+      return page.getByTestId(name).evaluate((canvas, { center, radius }) => {
+        const bounds = canvas.getBoundingClientRect();
+        const scale = canvas.width / bounds.width;
+        const left = Math.round((center.x - bounds.left - radius) * scale);
+        const top = Math.round((center.y - bounds.top - radius) * scale);
+        const diameter = Math.round(radius * 2 * scale);
+        return [...canvas.getContext('2d').getImageData(left, top, diameter, diameter).data];
+      }, { center, radius });
+    };
+    const changedPixels = (before, after) => {
+      let count = 0;
+      for (let i = 0; i < before.length; i += 4) {
+        if (Math.abs(before[i] - after[i]) + Math.abs(before[i + 1] - after[i + 1])
+          + Math.abs(before[i + 2] - after[i + 2]) + Math.abs(before[i + 3] - after[i + 3]) > 50) count++;
+      }
+      return count;
+    };
     const esc = async () => {
       await page.keyboard.press('Escape');
       await page.keyboard.press('Escape');
@@ -56,9 +91,12 @@ export default {
         await page.keyboard.up('Shift');
       }
     };
-    /** Enter as typed in the command line (focus may sit on a chip button after clicking it). */
     const enter = async () => {
       await submitCli(page, '');
+      await waitRaf(page);
+    };
+    const physicalEnter = async () => {
+      await page.keyboard.press('Enter');
       await waitRaf(page);
     };
     const undo = async () => {
@@ -114,14 +152,16 @@ export default {
           });
           assert(!clipped, `title of ${g} hidden (pushed out of the Ribbon or under its scrollbar — RAPPORT 2.11)`);
         }
-        // All 30 buttons on screen without scrolling at the two audited desktop sizes (Suite 07 ergonomics).
-        for (const vp of [{ width: 1280, height: 720 }, { width: 1440, height: 900 }]) {
+        const viewport = page.viewportSize();
+        // All 30 buttons on screen without scrolling at the narrow and wide audited desktop sizes.
+        for (const vp of [{ width: 1280, height: 720 }, { width: 1920, height: 1080 }]) {
           await page.setViewportSize(vp);
           await waitRaf(page);
           const off = await page.locator('.cad-ribbon-strip .cad-tool-btn').evaluateAll((els, w) =>
             els.filter((e) => e.getBoundingClientRect().right > w + 2).map((e) => e.getAttribute('data-ribbon-cmd')), vp.width);
           assert(off.length === 0, `at ${vp.width}px these buttons are off-screen: ${off.join(', ')}`);
         }
+        await page.setViewportSize(viewport);
         await cli('ZOOM', 'W', '-80,-80', '440,220'); // restore the fixture view after the resize
         const missing = COMMANDS.filter((c) => !seen.has(c));
         assert(missing.length === 0 && seen.size === 30, `commands without a button: ${missing.join(', ')}`);
@@ -134,10 +174,10 @@ export default {
         const problems = [];
         for (const cmd of COMMANDS) {
           await esc();
-          await page.evaluate(() => window.__DESK2D_TEST__); // keep page alive
           const before = await summary();
           await tool(cmd);
           const s = await summary();
+          await capture(cmd);
           if (await page.locator('.modal-card').count()) problems.push(`${cmd} opened a modal`);
           if (!IMMEDIATE.has(cmd) && !s.activeCommand) problems.push(`${cmd} ended without asking (dead-end): ${s.lastLogs.at(-1)}`);
           if (!IMMEDIATE.has(cmd) && s.docRevision !== before.docRevision) problems.push(`${cmd} changed the drawing before any pick`);
@@ -156,6 +196,8 @@ export default {
         await esc();
         const rev0 = (await summary()).docRevision;
         await tool('CALIBRATE');
+        assert(/^CALIBRATE: Select objects to scale.*Enter/.test(await prompt.innerText()) && await fitsCli(),
+          'N4: calibration selection instructions, options, and input are visible together');
         await clickWorld(0, 0);
         await clickWorld(100, 0);
         let s = await summary();
@@ -164,9 +206,12 @@ export default {
         await clickWorld(0, 0);
         await clickWorld(100, 0);
         await submitCli(page, '200');
-        await enter(); // a stray Enter must not apply
+        await physicalEnter(); // a stray Enter must not apply
         s = await summary();
         assert(s.docRevision === rev0 && /WHOLE drawing/i.test(s.activeCommand?.prompt ?? ''), 'must confirm before scaling the whole drawing');
+        assert(await fitsCli() && await page.getByRole('button', { name: 'Apply', exact: true }).isVisible(),
+          'N4: the calibration scale and Apply remain visible together');
+        await capture('CALIBRATE-confirm');
         await chip(/^Cancel$/);
         assert((await summary()).docRevision === rev0, 'Cancel must leave the drawing untouched');
         // noun-first + Apply
@@ -189,12 +234,35 @@ export default {
         const sel = async () => new Set((await summary()).selectionIds);
         await esc();
         await tool('SELECTSIMILAR');
+        assert(/Click one example object/.test(await prompt.innerText()) && /Click one example object on the canvas/.test(await logLines()),
+          'N5: the prompt and the log both ask for one example object');
         await clickWorld(55, 25); // C1 rim
         let s = await sel();
         assert(s.size === 3, `Similar (type+layer) should pick 3 circles, got ${s.size}`);
+        const otherHole = await boxPixels('cad-scene-canvas', 20, 35);
         await chip(/^Same size/);
+        assert(await page.getByRole('button', { name: 'Same size: on', pressed: true }).isVisible(),
+          'N1: Same size visibly turns on exactly once');
         s = await sel();
         assert(s.size === 1 && s.has(C1), 'Similar + Same size should keep only the r5 hole');
+        const refined = await boxPixels('cad-scene-canvas', 20, 35);
+        assert(changedPixels(otherHole, refined) > 5, 'N1: the other hole loses its visible selection highlight');
+        await capture('SELECTSIMILAR-refined');
+        await physicalEnter();
+        assert(!/SELECTSIMILAR/.test(await prompt.innerText()) && (await sel()).has(C1) && (await sel()).size === 1,
+          'N1: real Enter after mouse activation completes Similar with the refined selection');
+        assert(changedPixels(refined, await boxPixels('cad-scene-canvas', 20, 35)) === 0,
+          'N1: Enter does not visually reselect the other hole');
+        await esc();
+        await tool('SELECTSIMILAR');
+        await clickWorld(55, 25);
+        const sizeToggle = page.getByRole('button', { name: 'Same size: off', pressed: false });
+        await sizeToggle.focus();
+        await page.keyboard.press('Space');
+        await waitRaf(page);
+        await physicalEnter();
+        assert(!/SELECTSIMILAR/.test(await prompt.innerText()) && (await sel()).size === 1,
+          'N1: an option remains keyboard-activatable and the following Enter finishes');
         await esc();
         await tool('SELLAYER');
         await clickWorld(30, 0);
@@ -212,11 +280,13 @@ export default {
         assert((await sel()).size === 0 && /0 zero-length/.test((await summary()).lastLogs.join(' ')), 'Zero-Length reports 0 on a clean drawing');
         await esc();
         await tool('LASSO');
-        for (const [x, y] of [[40, 15], [60, 15], [60, 35], [40, 35]]) await clickWorld(x, y);
+        for (const [x, y] of [[36, 10], [68, 10], [68, 42], [36, 42]]) await clickWorld(x, y);
         await chip(/^Window$/);
-        await enter();
+        assert(/Window · 4 pts/.test(await prompt.innerText()), 'N1: Lasso keeps all four mouse picks after choosing Window');
+        await physicalEnter();
         s = await sel();
-        assert(s.size === 1 && s.has(C1), `Lasso Window around the r5 hole selects it only, got ${[...s]}`);
+        assert(s.size === 1 && s.has(C1) && !/LASSO/.test(await prompt.innerText()),
+          `N1: real Enter after Window completes Lasso around the r5 hole, got ${[...s]} — ${(await summary()).lastLogs.at(-1)}`);
         await esc();
         await tool('FENCE');
         await clickWorld(30, -10);
@@ -309,13 +379,68 @@ export default {
         return 'Break, Reverse, Oops, Multi-Stretch, Fillet Radius, Restore Corner, Spline (exact), Array edit in the Array dialog';
       });
 
+      await recordStep('Fit point preview and confirmation', 'Ribbon › Power Modify › Edit Spline', 'Verb-first + visible grips count', async () => {
+        // A translation of a five-control-point clamped spline. Its middle knot is at (97.5, 167.5).
+        await cli('SPLINE', 'CV', '-20,145', '30,205', '100,135', '160,195', '220,155', '');
+        const curve = (await ents()).find((e) => e.type === 'spline' && e.mode === 'cv');
+        assert(curve?.points.length === 5, 'fixture is a spline with five control points');
+        const rev = (await summary()).docRevision;
+        const before = await boxPixels('cad-scene-canvas', 97.5, 167.5);
+        await tool('SPLINEDIT');
+        await clickWorld(97.5, 167.5);
+        assert(/Choose how to edit the spline/.test(await prompt.innerText()) && await fitsCli(),
+          'N4: Spline instructions, choices, and input fit in the command line');
+        const overlay = await boxPixels('cad-overlay-canvas', 97.5, 167.5);
+        await chip(/^Edit as Fit points$/);
+        const message = await prompt.innerText();
+        const points = Number(message.match(/5 control points → (\d+) fit points/)?.[1]);
+        assert(points > 5 && points < 65 && await fitsCli(), `N2: visible, reduced grip count before conversion: ${message}`);
+        assert(changedPixels(overlay, await boxPixels('cad-overlay-canvas', 97.5, 167.5)) > 5,
+          'N2: a conversion ghost is visible on the curve');
+        await capture('SPLINEDIT-confirm');
+        await physicalEnter();
+        assert((await summary()).docRevision === rev, 'N2: Enter alone leaves the original spline');
+        await chip(/^Cancel$/);
+        assert(changedPixels(before, await boxPixels('cad-scene-canvas', 97.5, 167.5)) === 0 && (await summary()).docRevision === rev,
+          'N2: Cancel visibly leaves the original curve as it was');
+        await tool('SPLINEDIT');
+        await clickWorld(97.5, 167.5);
+        await chip(/^Edit as Fit points$/);
+        await chip(/^Apply$/);
+        const fit = (await ents()).find((e) => e.id === curve.id);
+        assert(fit.mode === 'fit' && fit.points.length === points && /Undo restores the original spline/.test(await logLines()),
+          'N2: Apply uses the listed grips and tells the user how to revert');
+        await capture('SPLINEDIT-fit-grips');
+        await undo();
+        assert((await ents()).find((e) => e.id === curve.id)?.mode === 'cv', 'Undo restores the original control points');
+        await undo();
+        return `Five control points → ${points} fit grips; visible preview, explicit Apply, Cancel and Undo verified`;
+      });
+
       await recordStep('Draw tools', 'Ribbon › Power Draw', 'Canvas placement + ghost', async () => {
         await esc();
         await tool('SLOT');
+        assert(/SLOT \(width 20\)/.test(await prompt.innerText()) && /Width is 20/.test(await logLines()),
+          'N5: Slot starts with the same width in the prompt and log');
+        await chip(/^Width$/);
+        await submitCli(page, '16');
+        assert(/SLOT \(width 16\)/.test(await prompt.innerText()), 'N5: updated width has the same visible formatting');
+        await chip(/^Arc Slot$/);
+        assert(/SLOT \(Arc, width 16\)/.test(await prompt.innerText()), 'N5: Arc Slot retains the width formatting');
+        await chip(/^Straight$/);
         await clickWorld(200, 0);
+        assert(/SLOT \(width 16\).*second/.test(await prompt.innerText()), 'N5: width remains visible on the second pick');
+        await chip(/^Width$/);
+        const beforeWidth = (await summary()).docRevision;
+        await clickWorld(240, 0);
+        assert((await summary()).docRevision === beforeWidth && /before picking the next point/.test(await logLines()),
+          'SLOT waits for width and tells the user what to enter when the canvas is clicked');
+        await submitCli(page, '18');
+        assert(/SLOT \(width 18\).*second/.test(await prompt.innerText()), 'SLOT preserves the first pick and updates the current prompt');
         await clickWorld(240, 0);
         const slot = (await ents()).find((e) => e.type === 'polyline' && e.slotMeta);
-        assert(slot, 'Slot created');
+        assert(slot?.slotMeta.width === 18 && /width 18/.test(await logLines()), 'Slot created at the displayed width');
+        await capture('SLOT-width-after-first-pick');
         await esc();
         await tool('SLOTEQUAL');
         await clickWorld(220, (slot.slotMeta.width ?? 10) / 2);
@@ -376,11 +501,33 @@ export default {
         await submitCli(page, 'example.com');
         assert((await ents()).find((e) => e.id === L1)?.url === 'https://example.com', 'link normalized to https://example.com');
         await esc();
+        await cli('TEXT', '0,-64', 'blåbær kør ×²³µμ⌀');
+        await cli('TEXT', '0,-52', 'A©B');
+        const supported = (await ents()).find((e) => e.type === 'text' && e.text.startsWith('blåbær'));
+        const unsupported = (await ents()).find((e) => e.type === 'text' && e.text === 'A©B');
+        assert(supported && unsupported, 'Danish and unsupported text fixtures');
+        const originalStrokes = await boxPixels('cad-scene-canvas', 7, -61, 10);
         await tool('TXTEXP');
-        await clickWorld(6, -36);
+        await clickWorld(6, -60);
+        await clickWorld(6, -48);
         await enter();
         const t = await ents();
-        assert(!t.some((e) => e.type === 'text') && t.filter((e) => e.type === 'polyline').length > 5, 'Text to Lines made stroke polylines');
+        const engraving = t.filter((e) => e.type === 'polyline' && e.vertices.every((p) => p.y >= -64 && p.y <= -64 + supported.height));
+        for (let i = 0; i < 'blåbær'.length; i++) {
+          const x = i * supported.height * 0.8;
+          const ys = engraving.flatMap((e) => e.vertices.filter((p) => p.x >= x - 1e-6 && p.x < x + supported.height * 0.7).map((p) => p.y));
+          assert(ys.length > 0 && near(Math.max(...ys) - Math.min(...ys), supported.height),
+            `TXTEXP draws the engraving letter "${'blåbær'[i]}" at full height`);
+        }
+        assert(!t.some((e) => e.id === supported.id) && t.some((e) => e.id === unsupported.id),
+          'TXTEXP converts Danish text and retains the complete unsupported text');
+        assert(t.filter((e) => e.type === 'polyline').length > 15 && /Kept text with unsupported characters \("©"\).*retry/.test(await logLines()),
+          'TXTEXP shows how to handle the unchanged text instead of silently engraving a crossed box');
+        assert(changedPixels(originalStrokes, await boxPixels('cad-scene-canvas', 7, -61, 10)) > 5,
+          'TXTEXP shows the new engraving strokes on the canvas');
+        await capture('TXTEXP-engraving');
+        await undo();
+        await undo();
         await undo();
         // Block the hole -> NCOPY + BURST
         await esc();
@@ -398,7 +545,21 @@ export default {
         await tool('NCOPY');
         assert((await summary()).activeCommand?.mode === 'SELECT', 'Copy Nested asks for the block first');
         await clickWorld(55, 25);
+        await chip(/^Pick objects/);
+        await clickWorld(55, 25);
+        await physicalEnter();
+        assert(await page.getByRole('button', { name: 'In place', exact: true }).isVisible(),
+          'N3: In place is available before picking the base point');
+        const beforeGhost = await boxPixels('cad-overlay-canvas', 255, 140);
         await clickWorld(50, 25);
+        const target = await worldToPagePoint(page, 250, 140);
+        await page.mouse.move(target.x, target.y);
+        await waitRaf(page);
+        assert(/Specify second point/.test(await prompt.innerText()) && await page.locator('.cli-opt-chip').count() === 0,
+          'N3: final point prompt shows no stale Pick objects or In place chips');
+        assert(changedPixels(beforeGhost, await boxPixels('cad-overlay-canvas', 255, 140)) > 5,
+          'N3: the copy is visibly previewed at the destination');
+        await capture('NCOPY-destination');
         await clickWorld(250, 140);
         const cp = (await ents()).find((e) => e.type === 'circle' && near(e.radius, 5) && Math.hypot(e.center.x - 250, e.center.y - 140) <= 8);
         assert(
@@ -434,6 +595,135 @@ export default {
         await chip(/^Turn Off$/);
         assert(/now OFF/.test((await summary()).lastLogs.at(-1) ?? ''), 'Keep 2D can be turned off');
         return 'Simplify Curves, Flatten Z message, Keep 2D on/off';
+      });
+
+      await recordStep('Calibrate explains protected picks', 'Ribbon › Cleanup & Scale › Calibrate Scale', 'Both selection orders', async () => {
+        await esc();
+        await cli('GCFIX');
+        await clickWorld(70, 0);
+        const fixed = (await getActiveDoc(page)).constraints?.some((c) => c.kind === 'fix' && c.entityIds.includes(L1));
+        assert(fixed, 'fixture line is held by a Fix constraint');
+        await esc();
+        const rev = (await summary()).docRevision;
+        await tool('CALIBRATE');
+        await clickWorld(70, 0);
+        assert(/held by a Fix constraint/.test(await logLines()) && /Select objects to scale/.test(await prompt.innerText()),
+          'CALIBRATE explains a protected canvas pick and keeps asking for eligible objects');
+        assert((await summary()).docRevision === rev, 'CALIBRATE did not change the protected line');
+        await capture('CALIBRATE-fix-guidance');
+        await selectIds([[70, 0]]);
+        assert((await summary()).selectionIds.includes(L1), 'the user selected the fixed line before starting');
+        await tool('CALIBRATE');
+        assert(/CALIBRATE: Skipped 1 held by a Fix constraint/.test((await summary()).lastLogs.at(-1) ?? '')
+          && /Select unlocked objects without a Fix constraint/.test(await logLines())
+          && /Select objects to scale/.test(await prompt.innerText()), 'CALIBRATE visibly explains a fixed noun-first pick');
+        assert((await summary()).docRevision === rev, 'noun-first CALIBRATE did not change the fixed line');
+        await capture('CALIBRATE-fix-noun-first');
+        await esc();
+        return 'Fix constraint explained in the visible log in both selection orders';
+      });
+
+      await recordStep('Edit Spline explains a locked layer', 'Ribbon › Power Modify › Edit Spline', 'Both selection orders', async () => {
+        await esc();
+        await cli('-LAYER', 'M', 'SPLINE_REF', '');
+        await cli('SPLINE', '0,165', '30,185', '60,165', '');
+        await cli('LAYLCK');
+        const doc = await getActiveDoc(page);
+        const spline = doc.entities.find((e) => e.type === 'spline' && e.layer === 'SPLINE_REF');
+        assert(spline && doc.layers.some((l) => l.name === 'SPLINE_REF' && l.locked), 'locked spline fixture');
+        const rev = (await summary()).docRevision;
+        const expectGuidance = async () => {
+          assert(/SPLINEDIT: The spline is on a locked layer\. Unlock its layer or pick an unlocked spline\./.test((await summary()).lastLogs.at(-1) ?? '')
+            && /on a locked layer/.test(await logLines()) && /Click a spline/.test(await prompt.innerText()),
+          'SPLINEDIT shows how to continue after a locked pick');
+          assert((await summary()).docRevision === rev, 'SPLINEDIT leaves the locked spline untouched');
+        };
+        await tool('SPLINEDIT');
+        await clickWorld(0, 165);
+        await expectGuidance();
+        await capture('SPLINEDIT-locked-verb-first');
+        await selectIds([[0, 165]]);
+        assert((await summary()).selectionIds.includes(spline.id), 'the user selected the locked spline before starting');
+        await tool('SPLINEDIT');
+        await expectGuidance();
+        await capture('SPLINEDIT-locked-noun-first');
+        await esc();
+        return 'Both selection orders show the locked-layer explanation and the way forward';
+      });
+
+      await recordStep('Layer changes during Power Edit confirmation', 'Power Edit and Layer Properties Manager', 'Apply uses the current drawing', async () => {
+        await cli('-LAYER', 'M', 'PREVIEW_SOURCE', '');
+        await cli('SPLINE', 'CV', '-20,145', '30,205', '100,135', '160,195', '220,155', '');
+        await cli('LINE', '0,130', '60,130', '');
+        const layers = page.getByTestId('layer-manager');
+        if (!(await layers.isVisible())) await cli('LAYER');
+        const source = layers.locator('.layer-card').filter({ has: page.getByText('PREVIEW_SOURCE', { exact: true }) });
+        const curve = (await ents()).find((e) => e.type === 'spline' && e.layer === 'PREVIEW_SOURCE');
+        const line = (await ents()).find((e) => e.type === 'line' && e.layer === 'PREVIEW_SOURCE');
+        assert(curve?.mode === 'cv' && line, 'editable CV spline and line share the test layer');
+        const lock = async () => {
+          await source.getByTitle('Lock Layer', { exact: true }).click();
+          await waitRaf(page);
+          assert(await source.getByTitle('Unlock Layer', { exact: true }).isVisible(), 'the layer is visibly locked');
+        };
+        const unlock = async () => {
+          await source.getByTitle('Unlock Layer', { exact: true }).click();
+          await waitRaf(page);
+        };
+        const fitPreview = async () => {
+          await tool('SPLINEDIT');
+          await clickWorld(97.5, 167.5);
+          await chip(/^Edit as Fit points$/);
+        };
+        await fitPreview();
+        await lock();
+        const splineRev = (await summary()).docRevision;
+        await chip(/^Apply$/);
+        assert(/SPLINEDIT: The spline is on a locked layer/.test((await summary()).lastLogs.at(-1) ?? '')
+          && /Unlock its layer or pick an unlocked spline/.test(await logLines())
+          && !(await page.locator('.cli-opt-chip', { hasText: /^Apply$/ }).count()),
+        'Edit Spline closes the stale preview and explains why Apply did not convert');
+        assert((await summary()).docRevision === splineRev && (await ents()).find((e) => e.id === curve.id)?.mode === 'cv',
+          'SPLINEDIT leaves the locked spline as control points');
+        await capture('SPLINEDIT-lock-after-preview');
+
+        await selectIds([[30, 130]]);
+        assert((await summary()).selectionIds.includes(line.id), 'the user preselected the locked line');
+        await tool('CALIBRATE');
+        assert(/CALIBRATE: Skipped 1 on locked layers/.test((await summary()).lastLogs.at(-1) ?? '')
+          && /Select unlocked objects without a Fix constraint/.test(await logLines())
+          && /Select objects to scale/.test(await prompt.innerText()), 'CALIBRATE visibly explains a locked noun-first pick');
+        await esc();
+        await unlock();
+        await selectIds([[30, 130]]);
+        await tool('CALIBRATE');
+        await cli('0,130', '60,130', '120');
+        assert(/Scale 1 selected object by ×2/.test(await prompt.innerText()), 'calibration shows its confirmed scope');
+        await lock();
+        const scaleRev = (await summary()).docRevision;
+        await chip(/^Apply$/);
+        assert(/Nothing was scaled.*on locked layers.*restart Calibrate Scale/.test((await summary()).lastLogs.at(-1) ?? '')
+          && /Nothing was scaled/.test(await logLines())
+          && !(await page.locator('.cli-opt-chip', { hasText: /^Apply$/ }).count()),
+        'Calibrate closes the stale preview and explains how to retry');
+        assert((await summary()).docRevision === scaleRev && (await ents()).find((e) => e.id === line.id)?.p2.x === line.p2.x,
+          'CALIBRATE did not scale the locked line');
+        await capture('CALIBRATE-lock-after-preview');
+
+        await unlock();
+        await fitPreview();
+        await source.getByTitle('Delete Layer (moves entities to layer 0)', { exact: true }).click();
+        await waitRaf(page);
+        assert(!(await source.count()), 'the layer has disappeared from the panel');
+        const deleteRev = (await summary()).docRevision;
+        await chip(/^Apply$/);
+        const after = (await ents()).find((e) => e.id === curve.id);
+        assert(/spline changed after the preview.*Restart Edit Spline/.test((await summary()).lastLogs.at(-1) ?? '')
+          && /spline changed after the preview/.test(await logLines()), 'SPLINEDIT visibly rejects an outdated conversion');
+        assert((await summary()).docRevision === deleteRev && after?.layer === '0' && after.mode === 'cv',
+          'SPLINEDIT leaves the original spline on layer 0 after its former layer was deleted');
+        await capture('SPLINEDIT-layer-deleted-after-preview');
+        return 'Protected and reassigned geometry keeps its original shape, with a visible reason and retry instructions';
       });
 
       assert(guards.telemetry.pageErrors.length === 0 && guards.telemetry.consoleErrors.length === 0, 'Console/page errors');

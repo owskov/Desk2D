@@ -83,7 +83,7 @@ export const POWER_EDIT_RIBBON_GROUPS: readonly PowerEditRibbonGroup[] = [
     title: 'Text, Blocks & Links',
     columns: [
       [
-        { cmd: 'TXTEXP', label: 'Text to Lines', icon: 'EXPLODE', when: 'Turn text into single-stroke lines for laser engraving or plotters (simple stroke font — the look changes).' },
+        { cmd: 'TXTEXP', label: 'Text to Lines', icon: 'EXPLODE', when: 'Turn lettering into engraving strokes. The stroke font changes its look and keeps text with unsupported characters intact.' },
         { cmd: 'TCASE', label: 'Text Case', icon: 'TEXT', when: 'Change text to UPPERCASE, lowercase, Title Case, Sentence case or tOGGLE.' },
         { cmd: 'GOTOURL', label: 'Hyperlink', icon: 'OPEN', when: 'Attach a web link to an object, or open the link it already has.' },
       ],

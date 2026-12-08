@@ -442,6 +442,8 @@ export interface TextEntity extends BaseEntity {
   obliqueDeg?: number;
   /** Dynamic FIELD template string, e.g. "%<\\AcVar Date>%" */
   fieldExpr?: string;
+  /** Source ID of a field label in the isolated Block Editor canvas. */
+  blockEditorFieldSourceId?: string;
 }
 
 export interface MTextEntity extends BaseEntity {

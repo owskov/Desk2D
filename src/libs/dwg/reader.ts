@@ -736,6 +736,9 @@ function convertDwgEntity(
       const handleKey = String(e.handle ?? '').toUpperCase();
       // Prefer raw undecoded C string from wasmInstance (`rawTextMap`) so libredwg-web's pre-decoding
       // never double-decodes literal `\U+0025%c` / `\U+005CU+00D8` escapes!
+      // Outside a block definition ATTDEF displays its tag. Inside a named
+      // block the definition import below reads the default value separately.
+      const fieldTag = ent.type === 'ATTDEF' ? decodeDxfSymbolName(String(e.tag ?? '').trim()) : '';
       const rawText =
         (handleKey ? rawTextMap?.get(handleKey) : undefined) ??
         (typeof e.text === 'string'
@@ -743,7 +746,7 @@ function convertDwgEntity(
           : typeof tObj.text === 'string'
             ? tObj.text
             : '');
-      if (!rawText) return [];
+      if (!fieldTag && !rawText) return [];
       const hAlign = Number(tObj.halign ?? e.halign ?? 0);
       const vAlign = Number(tObj.valign ?? e.valign ?? 0);
       const isAlignedOrFit = hAlign === 3 || hAlign === 5;
@@ -762,7 +765,7 @@ function convertDwgEntity(
       const rawRot = Number(tObj.rotation ?? e.rotation ?? 0) || 0;
       let rotation = flipOcsX ? normalizeAngle(-rawRot) : rawRot;
       const styleName = decodeDxfSymbolName(String(tObj.styleName ?? e.styleName ?? '').trim()) || undefined;
-      const decodedText = decodeAutoCadText(rawText);
+      const decodedText = fieldTag || decodeAutoCadText(rawText);
       if (isAlignedOrFit && endPt) {
         const span = dist(pStart, pEnd);
         if (span > 1e-6) {

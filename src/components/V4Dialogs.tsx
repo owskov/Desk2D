@@ -1,8 +1,7 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { NumberInput } from './NumberInput';
-import { isBBoxValid, parsePatFile, Point2D, pt } from '@geom/index';
+import { parsePatFile, Point2D } from '@geom/index';
 import {
-  addDynamicBlockParam,
   BlockDefinition,
   CadDocument,
   createId,
@@ -26,7 +25,7 @@ import {
 } from '@niche/index';
 import { applyJsPluginDelta, runSandboxedJsPlugin, tryApplyJsPluginDelta } from '@scripting/index';
 
-export type V4StudioTab = 'dynblock' | 'styles' | 'js' | 'symbols';
+export type V4StudioTab = 'styles' | 'js' | 'symbols';
 
 interface V4StudioDialogProps {
   doc: CadDocument;
@@ -423,7 +422,7 @@ export const SymbolLibraryBrowser: React.FC<{
 export const V4StudioDialog: React.FC<V4StudioDialogProps> = ({
   doc,
   selectedIds,
-  initialTab = 'dynblock',
+  initialTab = 'styles',
   onApplyDoc,
   onStartPlaceSymbol,
   onOpenStandardParts,
@@ -492,17 +491,6 @@ export const V4StudioDialog: React.FC<V4StudioDialogProps> = ({
     };
   }, []);
 
-  // Dynamic Block Authoring state
-  const blockNames = Object.keys(doc.blocks);
-  const [selBlock, setSelBlock] = useState(blockNames[0] ?? '');
-  const [paramName, setParamName] = useState('Width');
-  const [paramKind, setParamKind] = useState<'stretch' | 'flip' | 'rotate' | 'visibility'>('stretch');
-  const [paramAxis, setParamAxis] = useState<'x' | 'y'>('x');
-  const [gripX, setGripX] = useState(20);
-  const [gripY, setGripY] = useState(0);
-  const [visStatesRaw, setVisStatesRaw] = useState('Default,Compact');
-  const [linkTag, setLinkTag] = useState('');
-
   // Section Styles, .PAT & Stroke Font state
   const [styleName, setStyleName] = useState('Concrete Cut');
   const [styleStroke, setStyleStroke] = useState('#e2e8f0');
@@ -523,8 +511,6 @@ export const V4StudioDialog: React.FC<V4StudioDialogProps> = ({
     () => searchSymbolLibrary('', 'All', doc.paletteFolders).length + PARAMETRIC_STANDARD_PART_COUNT,
     [doc.paletteFolders],
   );
-
-  const activeBlock = selBlock ? doc.blocks[selBlock] : undefined;
 
   return (
     <div className="modal-backdrop" onMouseDown={onClose}>
@@ -548,7 +534,6 @@ export const V4StudioDialog: React.FC<V4StudioDialogProps> = ({
         <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', marginBottom: 12 }}>
           {(
             [
-              ['dynblock', 'Dynamic Block Editor'],
               ['styles', '.PAT & LFF Import'],
               ['symbols', `Symbol Library (${totalSymbolCount})`],
               ['js', 'JS Plugin Console'],
@@ -564,123 +549,6 @@ export const V4StudioDialog: React.FC<V4StudioDialogProps> = ({
             </button>
           ))}
         </div>
-
-        {tab === 'dynblock' && (
-          <div style={{ display: 'grid', gap: 10 }}>
-            {blockNames.length === 0 ? (
-              <p style={{ opacity: 0.75 }}>No block definitions in this drawing yet. Create a block with BLOCK (B) or insert a symbol first.</p>
-            ) : (
-              <>
-                <label>
-                  Block Definition:
-                  <select value={selBlock} onChange={(e) => setSelBlock(e.target.value)}>
-                    {blockNames.map((b) => <option key={b} value={b}>{b}</option>)}
-                  </select>
-                </label>
-                {activeBlock && (
-                  <>
-                    <label style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-                      <input
-                        type="checkbox"
-                        checked={Boolean(activeBlock.autoWipeout)}
-                        onChange={(e) => {
-                          const checked = e.target.checked;
-                          onApplyDoc(
-                            (d) => {
-                              const cur = d.blocks[selBlock];
-                              if (!cur) return d;
-                              return { ...d, blocks: { ...d.blocks, [selBlock]: { ...cur, autoWipeout: checked } } };
-                            },
-                            `DYNBLOCKEDITOR: Auto-Wipeout ${checked ? 'enabled' : 'disabled'} for "${selBlock}".`,
-                          );
-                        }}
-                      />
-                      Auto-Wipeout background mask behind block (FR-026)
-                    </label>
-
-                    <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr 1fr 1fr', gap: 8 }}>
-                      <input value={paramName} onChange={(e) => setParamName(e.target.value)} placeholder="Parameter name" />
-                      <select value={paramKind} onChange={(e) => setParamKind(e.target.value as 'stretch' | 'flip' | 'rotate' | 'visibility')}>
-                        <option value="stretch">Stretch Grip</option>
-                        <option value="flip">Flip Grip</option>
-                        <option value="rotate">Rotate Grip</option>
-                        <option value="visibility">Visibility State</option>
-                      </select>
-                      <select value={paramAxis} onChange={(e) => setParamAxis(e.target.value as 'x' | 'y')}>
-                        <option value="x">X Axis</option>
-                        <option value="y">Y Axis</option>
-                      </select>
-                      <input value={linkTag} onChange={(e) => setLinkTag(e.target.value)} placeholder="Linked Attr Tag (opt)" />
-                    </div>
-                    <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr 2fr', gap: 8 }}>
-                      <label>Grip X<NumberInput value={gripX} onChange={(e) => setGripX(Number(e.target.value))} /></label>
-                      <label>Grip Y<NumberInput value={gripY} onChange={(e) => setGripY(Number(e.target.value))} /></label>
-                      {paramKind === 'visibility' && (
-                        <label>
-                          States (comma-separated)
-                          <input value={visStatesRaw} onChange={(e) => setVisStatesRaw(e.target.value)} />
-                        </label>
-                      )}
-                    </div>
-                    <button
-                      type="button"
-                      data-commit=""
-                      className="mini-btn accent"
-                      onClick={() => {
-                        const states =
-                          paramKind === 'visibility'
-                            ? Object.fromEntries(
-                                visStatesRaw
-                                  .split(',')
-                                  .map((s) => s.trim())
-                                  .filter(Boolean)
-                                  .map((s, idx) => [
-                                    s,
-                                    activeBlock.entities.map((_, ei) => ei).filter((ei) => idx === 0 || ei % 2 === 0),
-                                  ]),
-                              )
-                            : undefined;
-                        onApplyDoc(
-                          (d) =>
-                            addDynamicBlockParam(
-                              d,
-                              selBlock,
-                              {
-                                name: paramName,
-                                kind: paramKind,
-                                axis: paramAxis,
-                                position: pt(gripX, gripY),
-                                ...(states ? { states } : {}),
-                              },
-                              linkTag.trim()
-                                ? {
-                                    tag: linkTag.trim().toUpperCase(),
-                                    prop:
-                                      paramKind === 'rotate'
-                                        ? 'extraRotation'
-                                        : paramKind === 'visibility'
-                                          ? 'visibilityState'
-                                          : paramAxis === 'y'
-                                            ? 'stretchY'
-                                            : 'stretchX',
-                                  }
-                                : undefined,
-                            ),
-                          `DYNBLOCKEDITOR: Added ${paramKind} parameter "${paramName}" to "${selBlock}".`,
-                        );
-                      }}
-                    >
-                      + Add Dynamic Parameter
-                    </button>
-                    <div style={{ fontSize: 12, opacity: 0.8 }}>
-                      Existing parameters: {(activeBlock.dynamicParams ?? []).map((p) => `${p.name} (${p.kind} @ ${p.position.x},${p.position.y})`).join(', ') || 'None'}
-                    </div>
-                  </>
-                )}
-              </>
-            )}
-          </div>
-        )}
 
         {tab === 'styles' && (
           <div style={{ display: 'grid', gap: 10 }}>
