@@ -1,4 +1,4 @@
-﻿import { generateRevCloudVertices, intersectPrimitives, polygonArea, type Point2D } from '@geom/index';
+import { generateRevCloudVertices, intersectPrimitives, polygonArea, type Point2D } from '@geom/index';
 import { createDefaultLayers, type BlockDefinition, type CadDocument, type CadEntity, type EntityType, type Layer, type TableEntity } from './types';
 import { createId, detectEnclosedLoops, entityBBox, entityToPrimitives, getEntityMetrics, translateEntity } from './entityOps';
 import { resolveDynamicInsertEntities } from './blockOps';
@@ -227,112 +227,131 @@ function displacedHandleMoves(
   return { confirmed, disputed, protectedPositions };
 }
 
-function detectMovedPairs(
-  onlyInA: CadEntity[], onlyInB: CadEntity[], docA: CadDocument, docB: CadDocument,
-  tol: number, offLayers?: ReadonlySet<string>,
-): DwgCompareMovedPair[] {
-  // Bounded fallback keeps huge change sets responsive (unmatched moves are then reported as removed + added).
-  if (onlyInA.length * onlyInB.length > 250_000 || onlyInA.length === 0 || onlyInB.length === 0) return [];
-  // Start with the scarcer side so a distant deletion does not claim the only new candidate before a nearby move.
-  if (onlyInA.length > onlyInB.length) {
-    const reversed = detectMovedPairs(onlyInB, onlyInA, docB, docA, tol, offLayers);
-    return reversed.map(({ from, to, dx, dy }) => ({ from: to, to: from, dx: -dx || 0, dy: -dy || 0 }));
-  }
-  const byPosition = (a: { entity: CadEntity; point: Point2D }, b: { entity: CadEntity; point: Point2D }) =>
-    a.point.x - b.point.x || a.point.y - b.point.y || a.entity.id.localeCompare(b.entity.id);
-  const positioned = (entities: CadEntity[], doc: CadDocument) => entities.flatMap((entity) => {
-    const point = movePoint(entity, doc);
-    return point ? [{ entity, point }] : [];
-  }).sort(byPosition);
-  const candidates = positioned(onlyInB, docB).map((b) => ({ ...b, signature: compareSignature(b.entity, docB, offLayers) }));
-  const used = new Set<CadEntity>();
-  const matches = new Map<CadEntity, DwgCompareMovedPair>();
-  for (const a of positioned(onlyInA, docA)) {
-    let bestDistance = Infinity;
-    let best: DwgCompareMovedPair | undefined;
-    for (const b of candidates) {
-      if (used.has(b.entity)) continue;
-      const dx = b.point.x - a.point.x, dy = b.point.y - a.point.y;
-      const distance = Math.hypot(dx, dy);
-      if (distance >= bestDistance) continue;
-      const pair = movedPair(a.entity, b.entity, dx, dy, docA, b.point, b.signature, tol, offLayers);
-      if (pair) {
-        bestDistance = distance;
-        best = pair;
+type GeometricMoveCandidate = { pair: DwgCompareMovedPair; from: Point2D; to: Point2D; distance: number };
+
+// Shortest augmenting paths for the rectangular assignment. Real costs are in [0, 1].
+// An unmatched row costs more than any total of real edges, so cardinality comes first.
+function minimumCostAssignment(
+  rowCount: number, columnCount: number, costAt: (row: number, column: number) => number,
+): [number, number][] {
+  const columns = columnCount + rowCount;
+  const rowPotential = new Float64Array(rowCount + 1);
+  const columnPotential = new Float64Array(columns + 1);
+  const owner = new Int32Array(columns + 1);
+  const previous = new Int32Array(columns + 1);
+  const slack = new Float64Array(columns + 1);
+  const visited = new Uint8Array(columns + 1);
+  for (let row = 1; row <= rowCount; row++) {
+    owner[0] = row;
+    slack.fill(Infinity);
+    visited.fill(0);
+    let column = 0;
+    do {
+      visited[column] = 1;
+      const activeRow = owner[column];
+      let delta = Infinity;
+      let next = 0;
+      for (let index = 1; index <= columns; index++) {
+        if (visited[index]) continue;
+        const cost = index <= columnCount ? costAt(activeRow - 1, index - 1) : rowCount + 1;
+        const reduced = cost - rowPotential[activeRow] - columnPotential[index];
+        if (reduced < slack[index]) {
+          slack[index] = reduced;
+          previous[index] = column;
+        }
+        if (slack[index] < delta) {
+          delta = slack[index];
+          next = index;
+        }
       }
-    }
-    if (best) {
-      used.add(best.to);
-      matches.set(a.entity, best);
-    }
+      for (let index = 0; index <= columns; index++) {
+        if (visited[index]) {
+          rowPotential[owner[index]] += delta;
+          columnPotential[index] -= delta;
+        } else {
+          slack[index] -= delta;
+        }
+      }
+      column = next;
+    } while (owner[column] !== 0);
+
+    do {
+      const prior = previous[column];
+      owner[column] = owner[prior];
+      column = prior;
+    } while (column !== 0);
   }
-  return onlyInA.flatMap((a) => { const pair = matches.get(a); return pair ? [pair] : []; });
+  const assignment: [number, number][] = [];
+  for (let column = 1; column <= columnCount; column++) {
+    if (owner[column]) assignment.push([owner[column] - 1, column - 1]);
+  }
+  return assignment;
 }
 
-function findDxfSaveMoves(
+const orderPoints = (a: Point2D, b: Point2D) => a.x - b.x || a.y - b.y;
+
+function assignGeometricMoves(candidates: GeometricMoveCandidate[], reverseOnTie: boolean): GeometricMoveCandidate[] {
+  if (candidates.length <= 1) return candidates;
+
+  const left = new Map<CadEntity, Point2D>(), right = new Map<CadEntity, Point2D>();
+  let maxDistance = 0;
+  for (const { pair, from, to, distance } of candidates) {
+    left.set(pair.from, from);
+    right.set(pair.to, to);
+    maxDistance = Math.max(maxDistance, distance);
+  }
+  const orderEndpoints = (positions: ReadonlyMap<CadEntity, Point2D>) =>
+    [...positions].sort(([a, p], [b, q]) => orderPoints(p, q) || a.id.localeCompare(b.id));
+  const orderedLeft = orderEndpoints(left), orderedRight = orderEndpoints(right);
+  let reverse = left.size > right.size;
+  if (left.size === right.size) {
+    // Canonical axes give the same assignment when the active drawing is switched.
+    const firstDifferent = orderedLeft.findIndex(([, point], i) => orderPoints(point, orderedRight[i][1]) !== 0);
+    reverse = firstDifferent < 0
+      ? reverseOnTie
+      : orderPoints(orderedLeft[firstDifferent][1], orderedRight[firstDifferent][1]) > 0;
+  }
+  const rows = new Map((reverse ? orderedRight : orderedLeft).map(([entity], index) => [entity, index]));
+  const columns = new Map((reverse ? orderedLeft : orderedRight).map(([entity], index) => [entity, index]));
+  const matrix = Array.from({ length: rows.size }, () => new Array<GeometricMoveCandidate | undefined>(columns.size));
+  for (const candidate of candidates) {
+    const { from, to } = candidate.pair;
+    matrix[rows.get(reverse ? to : from)!][columns.get(reverse ? from : to)!] = candidate;
+  }
+  // Squared distance favors coherent moves when several assignments cover the same objects.
+  // Normalizing keeps the cardinality penalty usable at any drawing scale.
+  const chosen = minimumCostAssignment(rows.size, columns.size, (row, column) => {
+    const candidate = matrix[row][column];
+    return candidate ? (candidate.distance / maxDistance) ** 2 : Infinity;
+  });
+  return chosen.map(([row, column]) => matrix[row][column]!);
+}
+
+function findGeometricMoveMatches(
   onlyInA: CadEntity[], onlyInB: CadEntity[], docA: CadDocument, docB: CadDocument,
-  tol: number, offLayers?: ReadonlySet<string>,
+  tol: number, offLayers?: ReadonlySet<string>, handleMode: 'any' | 'mixed' = 'any',
 ) {
-  if (onlyInA.length * onlyInB.length > 250_000) return [];
-  const targets = onlyInB.map((entity) => ({ entity, point: movePoint(entity, docB), signature: compareSignature(entity, docB, offLayers) }));
-  const orderPoints = (a: Point2D, b: Point2D) => a.x - b.x || a.y - b.y;
-  const candidates: { pair: DwgCompareMovedPair; from: Point2D; to: Point2D; first: Point2D; last: Point2D; distance: number }[] = [];
+  // Bound signature comparisons and the size of the assignment table for large change sets.
+  if (!onlyInA.length || !onlyInB.length || onlyInA.length * onlyInB.length > 250_000) return [];
+  const targets = onlyInB.map((entity) => ({
+    entity, point: movePoint(entity, docB), signature: compareSignature(entity, docB, offLayers),
+    hasHandle: Boolean(drawingHandle(entity)),
+  }));
+  const candidates: GeometricMoveCandidate[] = [];
   for (const entity of onlyInA) {
     const from = movePoint(entity, docA);
     if (!from) continue;
     const hasHandle = Boolean(drawingHandle(entity));
-    for (const { entity: target, point: to, signature } of targets) {
-      if (!to || hasHandle === Boolean(drawingHandle(target))) continue;
+    for (const { entity: target, point: to, signature, hasHandle: targetHasHandle } of targets) {
+      if (!to || (handleMode === 'mixed' && hasHandle === targetHasHandle)) continue;
       const pair = movedPair(entity, target, to.x - from.x, to.y - from.y, docA, to, signature, tol, offLayers);
       if (!pair) continue;
-      const [first, last] = orderPoints(from, to) <= 0 ? [from, to] : [to, from];
-      candidates.push({ pair, from, to, first, last, distance: Math.hypot(pair.dx, pair.dy) });
+      const distance = Math.hypot(pair.dx, pair.dy);
+      if (Number.isFinite(distance)) candidates.push({ pair, from, to, distance });
     }
   }
-  // Rank pairs in the same order from either drawing, including when distances tie.
-  const rank = (a: typeof candidates[number], b: typeof candidates[number]) =>
-    a.distance - b.distance || orderPoints(a.first, b.first) || orderPoints(a.last, b.last);
-  candidates.sort(rank);
-
-  // A move applied to several objects leaves the same displacement on each pair.
-  // Matching the nearest object first can destroy that evidence when the move crosses another object's old position.
-  const translations = new Map<string, typeof candidates>();
-  const quantize = (value: number) => Math.sign(value) * Math.round(Math.abs(value) / tol);
-  for (const candidate of candidates) {
-    const key = `${quantize(candidate.pair.dx)},${quantize(candidate.pair.dy)}`;
-    const group = translations.get(key);
-    if (group) group.push(candidate);
-    else translations.set(key, [candidate]);
-  }
-  const usedA = new Set<CadEntity>(), usedB = new Set<CadEntity>();
-  const available = (pairs: typeof candidates) => {
-    const seenA = new Set<CadEntity>(), seenB = new Set<CadEntity>();
-    return pairs.filter(({ pair }) => {
-      if (usedA.has(pair.from) || usedB.has(pair.to) || seenA.has(pair.from) || seenB.has(pair.to)) return false;
-      seenA.add(pair.from);
-      seenB.add(pair.to);
-      return true;
-    });
-  };
-  const groups = [...translations.values()]
-    .filter((group) => group.length > 1)
-    .map(available)
-    .filter((group) => group.length > 1)
-    .sort((a, b) => b.length - a.length || rank(a[0], b[0]));
-  const selected = new Set<typeof candidates[number]>();
-  const select = (pairs: typeof candidates) => {
-    for (const candidate of pairs) {
-      selected.add(candidate);
-      usedA.add(candidate.pair.from);
-      usedB.add(candidate.pair.to);
-    }
-  };
-  for (const group of groups) {
-    const remaining = group.filter(({ pair }) => !usedA.has(pair.from) && !usedB.has(pair.to));
-    if (remaining.length > 1) select(remaining);
-  }
-  select(available(candidates));
-  return candidates.filter((candidate) => selected.has(candidate));
+  return assignGeometricMoves(candidates, docA.id > docB.id)
+    .sort((a, b) => orderPoints(a.from, b.from) || orderPoints(a.to, b.to));
 }
 
 /** True when two objects are the same drawing content (ignores internal ids and DXF handles). */
@@ -434,17 +453,17 @@ export function compareDrawings(docA: CadDocument, docB: CadDocument, tol = 1e-6
   let possibleDxfSaveMoves: DwgCompareResult['possibleDxfSaveMoves'];
   if (opts.detectMoves) {
     const canMatchByProximity = (entity: CadEntity) => !protectedPositions.has(entity) && (!hasDxfHandles || Boolean(drawingHandle(entity)));
-    const movedByPosition = sharedDrawing || opts.dxfIdentity === 'handles' ? [] : detectMovedPairs(
+    const movedByPosition = sharedDrawing || opts.dxfIdentity === 'handles' ? [] : findGeometricMoveMatches(
       onlyInA.filter(canMatchByProximity), onlyInB.filter(canMatchByProximity), cmpA, cmpB, moveTolerance, offOrNone,
-    );
+    ).map(({ pair }) => pair);
     if (hasDxfHandles && !needsDxfIdentityChoice &&
         (onlyInA.some((e) => !drawingHandle(e)) || onlyInB.some((e) => !drawingHandle(e)))) {
       const pairedA = new Set(movedByPosition.map((pair) => pair.from));
       const pairedB = new Set(movedByPosition.map((pair) => pair.to));
-      const matches = findDxfSaveMoves(
+      const matches = findGeometricMoveMatches(
         onlyInA.filter((e) => !pairedA.has(e) && !protectedPositions.has(e)),
         onlyInB.filter((e) => !pairedB.has(e) && !protectedPositions.has(e)),
-        cmpA, cmpB, moveTolerance, offOrNone,
+        cmpA, cmpB, moveTolerance, offOrNone, 'mixed',
       );
       if (matches.length === 1) possibleDxfSaveMove = { from: matches[0].from, to: matches[0].to };
       else if (matches.length > 1) possibleDxfSaveMoves = matches.map(({ from, to }) => ({ from, to }));

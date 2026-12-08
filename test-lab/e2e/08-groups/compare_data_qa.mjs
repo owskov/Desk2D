@@ -770,16 +770,16 @@ export default {
         return 'The question locates both objects; matching gives one move in CSV, and keeping separate allows Copy and Undo';
       });
 
+      const legacyLineDxf = (positions) => [
+        0, 'SECTION', 2, 'HEADER', 9, '$ACADVER', 1, 'AC1009', 9, '$HANDLING', 70, 0, 0, 'ENDSEC',
+        0, 'SECTION', 2, 'ENTITIES',
+        ...positions.flatMap((x) => [0, 'LINE', 8, '0', 10, x, 20, 0, 11, x + 10, 21, 0]),
+        0, 'ENDSEC', 0, 'EOF',
+      ].join('\r\n') + '\r\n';
+
       await recordStep('DWG Compare', 'Keep a shared translation when matching two DXF objects without handles', 'Actionable feedback', async () => {
         const files = ['NoHandles_revA', 'NoHandles_revB'].map((name) => path.join(tmpDir, `${name}.dxf`));
-        const oldPositions = [0, 100, 200, 300, 400];
-        const legacy = [
-          0, 'SECTION', 2, 'HEADER', 9, '$ACADVER', 1, 'AC1009', 9, '$HANDLING', 70, 0, 0, 'ENDSEC',
-          0, 'SECTION', 2, 'ENTITIES',
-          ...oldPositions.flatMap((x) => [0, 'LINE', 8, '0', 10, x, 20, 0, 11, x + 10, 21, 0]),
-          0, 'ENDSEC', 0, 'EOF',
-        ];
-        fs.writeFileSync(files[0], legacy.join('\r\n') + '\r\n');
+        fs.writeFileSync(files[0], legacyLineDxf([0, 100, 200, 300, 400]));
         fs.writeFileSync(files[1], makeRenumberedLineDxf('B', { linePositions: [0, 100, 200, 480, 380] }));
         for (const [i, file] of files.entries()) {
           await page.locator('[data-testid="file-open-input"]').setInputFiles(file);
@@ -813,6 +813,64 @@ export default {
           if (dx > 0) await capture('01-dwgcompare-shared-translation');
         }
         return 'Both drawing tabs show the same pairs, and the CSV keeps the shared 80 mm translation';
+      });
+
+      await recordStep('DWG Compare', 'Two drawings without handles agree on move directions from either tab', 'Visible outcome', async () => {
+        const files = ['BothR12_revA', 'BothR12_revB'].map((name) => path.join(tmpDir, `${name}.dxf`));
+        fs.writeFileSync(files[0], legacyLineDxf([0, 100, 200, 300, 400]));
+        fs.writeFileSync(files[1], legacyLineDxf([0, 100, 200, 380, 480]));
+        for (const file of files) {
+          await page.locator('[data-testid="file-open-input"]').setInputFiles(file);
+          await switchTab(new RegExp(path.basename(file, '.dxf')));
+        }
+        for (const revision of ['A', 'B']) {
+          await switchTab(new RegExp(`BothR12_rev${revision}`));
+          await clickRibbonTool(page, /^DWG Compare$/i);
+          await page.getByTestId('compare-run-btn').click();
+          const panel = page.getByTestId('compare-results-panel');
+          await panel.getByTestId('compare-count-moved').filter({ hasText: /^2$/ }).waitFor();
+          assert(await panel.getByTestId('compare-dxf-save-choice').count() === 0, 'Two R12 files should use the geometric result');
+          const download = page.waitForEvent('download', { timeout: 5000 });
+          await panel.getByRole('button', { name: 'Export CSV' }).click();
+          const csv = await readDownload(await download);
+          assert(csv.match(/moved by X 80 \/ Y 0/g)?.length === 2, 'Both R12 tabs should export two 80 mm moves');
+          if (revision === 'B') await capture('01-dwgcompare-two-r12');
+        }
+        return 'Each tab displays both moves, and both export +80 mm from older to newer';
+      });
+
+      await recordStep('DWG Compare', 'Copy only distant additions after matching the two nearer moves', 'Visible outcome', async () => {
+        const older = path.join(tmpDir, 'IndependentAdditions_revA.dxf');
+        const newer = path.join(tmpDir, 'IndependentAdditions_revB.dxf');
+        fs.writeFileSync(older, makeRenumberedLineDxf('A', { linePositions: [300, 400] }));
+        fs.writeFileSync(newer, legacyLineDxf([800, 435, 900, 320]));
+        for (const file of [older, newer]) {
+          await page.locator('[data-testid="file-open-input"]').setInputFiles(file);
+          await switchTab(new RegExp(path.basename(file, '.dxf')));
+        }
+        await switchTab(/IndependentAdditions_revA/);
+        await clickRibbonTool(page, /^DWG Compare$/i);
+        await page.getByTestId('compare-run-btn').click();
+        const panel = page.getByTestId('compare-results-panel');
+        const question = panel.getByTestId('compare-dxf-save-choice');
+        await question.getByText('2 possible moves without matching DXF handles').click();
+        const suggested = await question.innerText();
+        assert(suggested.includes('(305, 0) in this drawing → (325, 0)') && suggested.includes('(405, 0) in this drawing → (440, 0)'),
+          'A shared distant displacement should not claim either nearer move');
+        await capture('01-dwgcompare-independent-additions');
+        await question.getByRole('button', { name: 'Match 2 moves' }).click();
+        const download = page.waitForEvent('download', { timeout: 5000 });
+        await panel.getByRole('button', { name: 'Export CSV' }).click();
+        const csv = await readDownload(await download);
+        assert(csv.includes('moved by X 20 / Y 0') && csv.includes('moved by X 35 / Y 0'), 'CSV should show both nearer moves');
+        await panel.getByRole('button', { name: /Copy 2 added objects/ }).click();
+        await panel.getByRole('button', { name: 'Copy 2 objects', exact: true }).click();
+        await waitRaf(page);
+        const xs = (await getActiveDoc(page)).entities.filter((e) => e.type === 'line').map((e) => e.p1.x).sort((a, b) => a - b);
+        assert(JSON.stringify(xs) === '[300,400,800,900]', 'Copy should add only the two new objects');
+        await undo();
+        assert((await getActiveDoc(page)).entities.length === 2, 'Undo should remove both copied objects');
+        return 'Copy adds X=800 and X=900, and Undo restores the older drawing';
       });
 
       ctx.assert(guards.telemetry.pageErrors.length === 0 && guards.telemetry.consoleErrors.length === 0,

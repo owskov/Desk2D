@@ -2003,6 +2003,54 @@ describe('Post round 10 fixes', () => {
     }
   });
 
+  it('keeps distant additions separate from two nearer DXF save moves', () => {
+    const live = createBlankDocument('Live', 'mm');
+    const linesAt = (positions: number[]) => positions.map((x) => line(live, `at-${x}`, x, 0, x + 10, 0));
+    const saved = parseDxf(writeDxf({ ...live, entities: linesAt([300, 400]) }), 'Saved');
+    live.entities = linesAt([800, 435, 900, 320]);
+    for (const [a, b, currentIsNewer] of [[saved, live, false], [live, saved, true]] as const) {
+      const options = { detectMoves: true };
+      const pending = compareDrawings(a, b, 1e-6, options);
+      const expectedPairs = [
+        { from: { x: 305, y: 0 }, to: { x: 325, y: 0 } },
+        { from: { x: 405, y: 0 }, to: { x: 440, y: 0 } },
+      ];
+      expect(pending.possibleDxfSaveMoves).toEqual(currentIsNewer ? expectedPairs.map(({ from, to }) => ({ from: to, to: from })) : expectedPairs);
+      const selected = compareDrawings(a, b, 1e-6, { ...options, matchDxfSaveMove: true });
+      const copy = importCompareEntitiesSafe(a, b, selected.onlyInB);
+      expect(copy.doc.entities.slice(a.entities.length)).toMatchObject(currentIsNewer ? [] : [{ p1: { x: 800 } }, { p1: { x: 900 } }]);
+      const rows = compareResultToCsv(selected, { currentIsNewer }).split(/\r?\n/);
+      expect(rows.find((row) => row.startsWith('MOVED,') && row.includes(',320,0,'))).toContain('moved by X 20 / Y 0');
+      expect(rows.find((row) => row.startsWith('MOVED,') && row.includes(',435,0,'))).toContain('moved by X 35 / Y 0');
+      expect(rows.filter((row) => row.startsWith('ADDED,'))).toEqual([
+        expect.stringContaining(',800,0,'), expect.stringContaining(',900,0,'),
+      ]);
+    }
+  });
+
+  it.each([-80, 80])('uses the same geometric pairing from both R12 tabs for a %i mm group move', (shift) => {
+    const legacyAt = (positions: number[], name: string) => {
+      const pairs = [
+        0, 'SECTION', 2, 'ENTITIES',
+        ...positions.flatMap((x) => [0, 'LINE', 8, '0', 10, x, 20, 0, 11, x + 10, 21, 0]),
+        0, 'ENDSEC', 0, 'EOF',
+      ];
+      return parseDxf(pairs.join('\r\n') + '\r\n', name);
+    };
+    const older = legacyAt([0, 100, 200, 300, 400], 'Older');
+    const newer = legacyAt([0, 100, 200, 400 + shift, 300 + shift], 'Newer');
+    for (const [a, b, currentIsNewer] of [[older, newer, false], [newer, older, true]] as const) {
+      const result = compareDrawings(a, b, 1e-6, { detectMoves: true });
+      expect(result.moved?.map(({ dx }) => dx)).toEqual(Array(2).fill(currentIsNewer ? -shift : shift));
+      expect(result.unchanged).toHaveLength(3);
+      expect(result.onlyInA).toEqual([]);
+      expect(result.onlyInB).toEqual([]);
+      const rows = compareResultToCsv(result, { currentIsNewer }).split(/\r?\n/).filter((row) => row.startsWith('MOVED,'));
+      expect(rows).toHaveLength(2);
+      expect(rows.every((row) => row.includes(`moved by X ${shift} / Y 0`))).toBe(true);
+    }
+  });
+
   it('ignores visual overrides on hidden attribute layers while comparing their parts-list values', () => {
     const make = (name: string, height: number, attribute: string) => {
       const doc = createBlankDocument(name, 'mm');
