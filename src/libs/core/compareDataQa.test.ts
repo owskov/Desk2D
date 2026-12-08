@@ -1968,7 +1968,10 @@ describe('Post round 10 fixes', () => {
     }
   });
 
-  it.each(['R12 import', 'new drawing'])('offers two explicit geometric moves for a %s without pre-existing handles', (kind) => {
+  it.each([
+    ['R12 import', 50], ['R12 import', 80],
+    ['new drawing', 50], ['new drawing', 80],
+  ] as const)('offers two explicit %s moves of %i without pre-existing handles', (kind, shift) => {
     const positions = [0, 100, 200, 300, 400];
     let a = createBlankDocument('A', 'mm');
     if (kind === 'R12 import') {
@@ -1982,18 +1985,21 @@ describe('Post round 10 fixes', () => {
     } else {
       a.entities = positions.map((x) => line(a, `at-${x}`, x, 0, x + 10, 0));
     }
-    const next = { ...a, entities: [0, 100, 200, 350, 450].map((x) => line(a, `at-${x}`, x, 0, x + 10, 0)) };
+    const next = { ...a, entities: [0, 100, 200, 400 + shift, 300 + shift].map((x) => line(a, `at-${x}`, x, 0, x + 10, 0)) };
     const b = parseDxf(writeDxf(next), 'B');
-    for (const [left, right, dx] of [[a, b, 50], [b, a, -50]] as const) {
+    for (const [left, right, dx] of [[a, b, shift], [b, a, -shift]] as const) {
       const automatic = compareDrawings(left, right, 1e-6, { detectMoves: true });
-      expect(automatic.possibleDxfSaveMoves).toHaveLength(2);
+      const starts = dx > 0 ? [305, 405] : [305 + shift, 405 + shift];
+      expect(automatic.possibleDxfSaveMoves).toEqual(starts.map((x) => ({ from: { x, y: 0 }, to: { x: x + dx, y: 0 } })));
       expect(automatic.moved).toEqual([]);
       const keep = compareDrawings(left, right, 1e-6, { detectMoves: true, matchDxfSaveMove: false });
       expect(keep.onlyInB).toHaveLength(2);
       const matched = compareDrawings(left, right, 1e-6, { detectMoves: true, matchDxfSaveMove: true });
       expect(matched.moved?.map((move) => move.dx)).toEqual([dx, dx]);
       expect(matched.onlyInB).toEqual([]);
-      expect(compareResultToCsv(matched).match(/^MOVED,/gm)).toHaveLength(2);
+      const movedRows = compareResultToCsv(matched).split(/\r?\n/).filter((row) => row.startsWith('MOVED,'));
+      expect(movedRows).toHaveLength(2);
+      expect(movedRows.every((row) => row.includes(`moved by X ${dx} / Y 0`))).toBe(true);
     }
   });
 

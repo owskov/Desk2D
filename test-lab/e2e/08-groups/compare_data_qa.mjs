@@ -770,7 +770,7 @@ export default {
         return 'The question locates both objects; matching gives one move in CSV, and keeping separate allows Copy and Undo';
       });
 
-      await recordStep('DWG Compare', 'Choose position matches for two lines from a DXF without handles', 'Actionable feedback', async () => {
+      await recordStep('DWG Compare', 'Keep a shared translation when matching two DXF objects without handles', 'Actionable feedback', async () => {
         const files = ['NoHandles_revA', 'NoHandles_revB'].map((name) => path.join(tmpDir, `${name}.dxf`));
         const oldPositions = [0, 100, 200, 300, 400];
         const legacy = [
@@ -780,33 +780,39 @@ export default {
           0, 'ENDSEC', 0, 'EOF',
         ];
         fs.writeFileSync(files[0], legacy.join('\r\n') + '\r\n');
-        fs.writeFileSync(files[1], makeRenumberedLineDxf('B', { linePositions: [0, 100, 200, 350, 450] }));
+        fs.writeFileSync(files[1], makeRenumberedLineDxf('B', { linePositions: [0, 100, 200, 480, 380] }));
         for (const [i, file] of files.entries()) {
           await page.locator('[data-testid="file-open-input"]').setInputFiles(file);
           await switchTab(i === 0 ? /NoHandles_revA/ : /NoHandles_revB/);
         }
-        await switchTab(/NoHandles_revA/);
-        await clickRibbonTool(page, /^DWG Compare$/i);
-        await page.getByTestId('compare-run-btn').click();
-        const panel = page.getByTestId('compare-results-panel');
-        const question = panel.getByTestId('compare-dxf-save-choice');
-        await question.getByText('2 possible moves without matching DXF handles').click();
-        const possible = await question.innerText();
-        assert(possible.includes('(305, 0) in this drawing → (355, 0)') && possible.includes('(405, 0) in this drawing → (455, 0)'),
-          'The review should show both position pairs before choosing');
-        assert(await panel.getByRole('button', { name: 'Export CSV' }).isDisabled(), 'The user can export unresolved position matches');
-        await capture('01-dwgcompare-no-handles-choice');
-        await question.getByRole('button', { name: 'Keep separate' }).click();
-        const copy = panel.getByRole('button', { name: /Copy 2 added objects into this drawing/ });
-        assert(await copy.isEnabled(), 'Keeping the pairs separate did not preserve both additions');
-        await question.getByRole('button', { name: 'Match 2 moves' }).click();
-        assert(await panel.getByTestId('compare-count-moved').innerText() === '2' && await copy.count() === 0,
-          'Position matching should show both moves and remove the extra Copy candidates');
-        const download = page.waitForEvent('download', { timeout: 5000 });
-        await panel.getByRole('button', { name: 'Export CSV' }).click();
-        assert((await readDownload(await download)).match(/moved by X 50 \/ Y 0/g)?.length === 2,
-          'CSV did not contain both approved moves');
-        return 'Legacy DXF review offers both proposed matches and preserves separate additions until explicitly chosen';
+        for (const [tab, starts, dx] of [[/NoHandles_revA/, [305, 405], 80], [/NoHandles_revB/, [385, 485], -80]]) {
+          await switchTab(tab);
+          await clickRibbonTool(page, /^DWG Compare$/i);
+          await page.getByTestId('compare-run-btn').click();
+          const panel = page.getByTestId('compare-results-panel');
+          const question = panel.getByTestId('compare-dxf-save-choice');
+          const copy = panel.getByRole('button', { name: /Copy 2 (added|removed) objects/ });
+          const exportCsv = panel.getByRole('button', { name: 'Export CSV' });
+          await question.getByText('2 possible moves without matching DXF handles').click();
+          const possible = await question.innerText();
+          assert(starts.every((x) => possible.includes(`(${x}, 0) in this drawing → (${x + dx}, 0)`)),
+            'Both suggestions should retain the same translation instead of pairing the closest objects first');
+          assert(await exportCsv.isDisabled() && await copy.isDisabled(), 'Copy and CSV should wait for a match choice');
+          if (dx > 0) await capture('01-dwgcompare-no-handles-choice');
+
+          await question.getByRole('button', { name: 'Keep separate' }).click();
+          assert(await copy.isEnabled(), 'Keeping the pairs separate did not preserve both additions');
+          await question.getByRole('button', { name: 'Match 2 moves' }).click();
+          assert(await panel.getByTestId('compare-count-moved').innerText() === '2' && await copy.count() === 0,
+            'Position matching should show both moves and remove the extra Copy candidates');
+          const download = page.waitForEvent('download', { timeout: 5000 });
+          await exportCsv.click();
+          // CSV is ordered older to newer, regardless of which drawing is active.
+          const csv = await readDownload(await download);
+          assert(csv.match(/moved by X 80 \/ Y 0/g)?.length === 2, 'CSV did not retain the shared translation');
+          if (dx > 0) await capture('01-dwgcompare-shared-translation');
+        }
+        return 'Both drawing tabs show the same pairs, and the CSV keeps the shared 80 mm translation';
       });
 
       ctx.assert(guards.telemetry.pageErrors.length === 0 && guards.telemetry.consoleErrors.length === 0,

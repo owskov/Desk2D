@@ -290,14 +290,49 @@ function findDxfSaveMoves(
     }
   }
   // Rank pairs in the same order from either drawing, including when distances tie.
-  candidates.sort((a, b) => a.distance - b.distance || orderPoints(a.first, b.first) || orderPoints(a.last, b.last));
+  const rank = (a: typeof candidates[number], b: typeof candidates[number]) =>
+    a.distance - b.distance || orderPoints(a.first, b.first) || orderPoints(a.last, b.last);
+  candidates.sort(rank);
+
+  // A move applied to several objects leaves the same displacement on each pair.
+  // Matching the nearest object first can destroy that evidence when the move crosses another object's old position.
+  const translations = new Map<string, typeof candidates>();
+  const quantize = (value: number) => Math.sign(value) * Math.round(Math.abs(value) / tol);
+  for (const candidate of candidates) {
+    const key = `${quantize(candidate.pair.dx)},${quantize(candidate.pair.dy)}`;
+    const group = translations.get(key);
+    if (group) group.push(candidate);
+    else translations.set(key, [candidate]);
+  }
   const usedA = new Set<CadEntity>(), usedB = new Set<CadEntity>();
-  return candidates.filter(({ pair }) => {
-    if (usedA.has(pair.from) || usedB.has(pair.to)) return false;
-    usedA.add(pair.from);
-    usedB.add(pair.to);
-    return true;
-  });
+  const available = (pairs: typeof candidates) => {
+    const seenA = new Set<CadEntity>(), seenB = new Set<CadEntity>();
+    return pairs.filter(({ pair }) => {
+      if (usedA.has(pair.from) || usedB.has(pair.to) || seenA.has(pair.from) || seenB.has(pair.to)) return false;
+      seenA.add(pair.from);
+      seenB.add(pair.to);
+      return true;
+    });
+  };
+  const groups = [...translations.values()]
+    .filter((group) => group.length > 1)
+    .map(available)
+    .filter((group) => group.length > 1)
+    .sort((a, b) => b.length - a.length || rank(a[0], b[0]));
+  const selected = new Set<typeof candidates[number]>();
+  const select = (pairs: typeof candidates) => {
+    for (const candidate of pairs) {
+      selected.add(candidate);
+      usedA.add(candidate.pair.from);
+      usedB.add(candidate.pair.to);
+    }
+  };
+  for (const group of groups) {
+    const remaining = group.filter(({ pair }) => !usedA.has(pair.from) && !usedB.has(pair.to));
+    if (remaining.length > 1) select(remaining);
+  }
+  select(available(candidates));
+  return candidates.filter((candidate) => selected.has(candidate));
 }
 
 /** True when two objects are the same drawing content (ignores internal ids and DXF handles). */
