@@ -8,6 +8,8 @@ import {
   CUSTOM_PROPERTY_MAX_COUNT,
   CUSTOM_PROPERTY_MAX_KEY_LEN,
   CUSTOM_PROPERTY_MAX_VALUE_LEN,
+  MAX_CAMERA_ZOOM,
+  MIN_CAMERA_ZOOM,
   sanitizeCustomProperties,
 } from '@core/index';
 import { isMutantActive } from '@core/testHooks';
@@ -74,8 +76,8 @@ function isValidCamera(cam: unknown): boolean {
     isFiniteNum(cam.y) &&
     Math.abs(cam.y) <= 1e100 &&
     isFiniteNum(cam.zoom) &&
-    cam.zoom >= 1e-9 &&
-    cam.zoom <= 1e12
+    cam.zoom >= MIN_CAMERA_ZOOM &&
+    cam.zoom <= MAX_CAMERA_ZOOM
   );
 }
 
@@ -1080,7 +1082,7 @@ export function deserializeProject(jsonText: string, fallbackName = 'Opened_Draw
         ...(rawOsnapModes as Partial<CadDocument['settings']['osnapModes']>),
       },
     },
-    layouts: Array.isArray(src.layouts) && src.layouts.length > 0 ? (src.layouts as CadDocument['layouts']) : createDefaultLayouts(),
+    layouts: Array.isArray(src.layouts) ? (src.layouts as CadDocument['layouts']) : createDefaultLayouts(),
     ucs: rawUcs,
     namedViews: Array.isArray(src.namedViews) ? (src.namedViews as CadDocument['namedViews']) : [],
     customProperties: isPlainObject(src.customProperties)

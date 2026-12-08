@@ -1,15 +1,16 @@
 import React, { useEffect, useRef, useState } from 'react';
 import type { AppLanguage, CadDocument } from '@core/index';
-import { defaultPublishLayouts, drawingBaseName, resolveSheetTitle } from '@core/paperSheet';
+import { defaultPublishLayouts, drawingBaseName, paperLayoutsForPublishing, resolveSheetTitle } from '@core/paperSheet';
 import {
   createETransmitPackageWithListing,
   exportMultiLayoutPdf,
   readDwgVersionMagic,
   serializeProjectCanonical,
   serializeTemplate,
-  serializeTemplateDwt,
 } from '@export/index';
-import { describeDwgVersion, exportDwgExchange, isModernDwgVersion } from '@export/dwgExchange';
+import { describeDwgVersion, exportDwgExchange } from '@export/dwgExchange';
+import { exportTemplateDwt } from '@export/templateIO';
+import type { DwgR2000WriteReport } from '@dwg/r2000Writer';
 
 /**
  * Package & Export (ETRANSMIT / TEMPLATE / SAVEGIT / DWGOUTMODERN) — preview group `sheets_publish_packaging`.
@@ -56,6 +57,39 @@ async function sha256Short(text: string): Promise<string | null> {
   }
 }
 
+type Translate = (en: string, da: string) => string;
+
+function dwgNotes(report: Omit<DwgR2000WriteReport, 'bytes'>, t: Translate, extension: '.dwg' | '.dwt' = '.dwg'): string[] {
+  const { kept, trimmed, dropped } = report.layoutViewports;
+  const notes: string[] = [];
+  if (kept) notes.push(t(
+    `Desk2D reopens ${kept} saved viewports from the ${extension} file. Other CAD programs show the sheets from this file without these viewports.`,
+    `Desk2D genåbner ${kept} gemte viewports fra ${extension}-filen. Andre CAD-programmer viser arkene fra denne fil uden disse viewports.`,
+  ));
+  if (trimmed || dropped) notes.push(t(
+    `Viewport export limits: ${dropped} omitted, ${trimmed} saved without layer settings.`,
+    `Grænser for viewport-eksport: ${dropped} udeladt, ${trimmed} gemt uden lagindstillinger.`,
+  ));
+  const simplified = Object.entries(report.simplified).map(([type, count]) => `${type} (${count})`).join(', ');
+  const skipped = Object.entries(report.skippedByType).map(([type, count]) => `${type} (${count})`).join(', ');
+  if (simplified) notes.push(t(`Written as basic geometry: ${simplified}.`, `Skrevet som grundgeometri: ${simplified}.`));
+  if (skipped) notes.push(t(`Omitted objects: ${skipped}.`, `Udeladte objekter: ${skipped}.`));
+  if (report.blockMetaDropped.length) notes.push(t(
+    `Desk2D block settings omitted: ${report.blockMetaDropped.join(', ')}.`,
+    `Desk2D-blokindstillinger udeladt: ${report.blockMetaDropped.join(', ')}.`,
+  ));
+  return notes;
+}
+
+type SaveFilePicker = (options: {
+  suggestedName: string;
+  types: { description: string; accept: Record<string, string[]> }[];
+  excludeAcceptAllOption: boolean;
+}) => Promise<{
+  name: string;
+  createWritable(): Promise<{ write(blob: Blob): Promise<void>; close(): Promise<void>; abort(): Promise<void> }>;
+}>;
+
 export const PackageExportDialog: React.FC<PackageExportDialogProps> = ({ doc, initialTab, uiLang = 'en', onClose, onDownloadBlob, onLog }) => {
   const da = uiLang === 'da';
   const t = (en: string, dk: string) => (da ? dk : en);
@@ -66,8 +100,10 @@ export const PackageExportDialog: React.FC<PackageExportDialogProps> = ({ doc, i
   const [includePdf, setIncludePdf] = useState(false);
   const [includeF2dt, setIncludeF2dt] = useState(true);
   const [includeDxf, setIncludeDxf] = useState(true);
-  const [result, setResult] = useState<{ mode: PackageMode; rows: ResultRow[]; notes: string[] } | null>(null);
+  const [result, setResult] = useState<{ mode: PackageMode; rows: ResultRow[]; notes: string[]; savedToFile?: boolean } | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [running, setRunning] = useState(false);
+  const saveFilePicker = (window as Window & { showSaveFilePicker?: SaveFilePicker }).showSaveFilePicker;
 
   useEffect(() => {
     setResult(null);
@@ -76,8 +112,8 @@ export const PackageExportDialog: React.FC<PackageExportDialogProps> = ({ doc, i
 
   const MULTI_DOWNLOAD_NOTE = () =>
     t(
-      'Two files: if your browser asks whether this site may download multiple files, choose Allow — otherwise only the first file is saved.',
-      'To filer: spørger browseren, om siden må hente flere filer, så vælg Tillad — ellers gemmes kun den første fil.',
+      'Use the download button beside any missing file.',
+      'Brug henteknappen ud for en fil, hvis du mangler den.',
     );
   const hasPlotStyles = (doc.ctbTable?.length ?? 0) > 0 || (doc.stbTable?.length ?? 0) > 0;
   const base = sanitizeBase(baseName);
@@ -89,16 +125,18 @@ export const PackageExportDialog: React.FC<PackageExportDialogProps> = ({ doc, i
     onDownloadBlob(blob, name);
   };
 
-  const run = async () => {
+  const run = async (chooseFile = false) => {
     setError(null);
+    setRunning(true);
     try {
       if (mode === 'etransmit') {
         const namedDoc = { ...doc, name: base };
         const extraFiles: Array<{ name: string; data: Uint8Array }> = [];
         if (includePdf) {
           // Choose the sheets first (same default as Publish), then give them real titles.
-          const ids = defaultPublishLayouts(namedDoc.layouts).map((l) => l.id);
-          const titled = { ...namedDoc, layouts: namedDoc.layouts.map((l) => ({ ...l, title: resolveSheetTitle(l, base) })) };
+          const layouts = paperLayoutsForPublishing(namedDoc);
+          const ids = defaultPublishLayouts(layouts).map((l) => l.id);
+          const titled = { ...namedDoc, layouts: layouts.map((l) => ({ ...l, title: resolveSheetTitle(l, base) })) };
           if (ids.length > 0) extraFiles.push({ name: `${base}_sheets.pdf`, data: exportMultiLayoutPdf(titled, ids, { includeLayers: true, title: base }) });
         }
         const pkg = createETransmitPackageWithListing(namedDoc, { includePlotStyles, extraFiles });
@@ -106,33 +144,46 @@ export const PackageExportDialog: React.FC<PackageExportDialogProps> = ({ doc, i
         save(new Blob([pkg.zip as unknown as BlobPart], { type: 'application/zip' }), zipName);
         setResult({
           mode,
-          rows: [{ name: zipName, detail: formatBytes(pkg.zip.length) }, ...pkg.files.map((f) => ({ name: `  ${f.name}`, detail: formatBytes(f.bytes) }))],
-          notes: [t('The .f2d file is the complete Desk2D drawing; DWG and DXF are exchange copies.', '.f2d-filen er hele Desk2D-tegningen; DWG og DXF er kopier til udveksling.')],
+          rows: [
+            { name: zipName, detail: formatBytes(pkg.zip.length) },
+            ...pkg.files.map((f) => ({
+              name: `  ${f.name}`,
+              detail: f.name === pkg.dwgName ? `${formatBytes(f.bytes)} · ${describeDwgVersion(pkg.dwgVersion)}` : formatBytes(f.bytes),
+            })),
+          ],
+          notes: [
+            t('The .f2d file is the complete Desk2D drawing. Use the DXF for paper-space viewports in other CAD programs.', '.f2d-filen er hele Desk2D-tegningen. Brug DXF-filen til viewports på arkene i andre CAD-programmer.'),
+            ...dwgNotes(pkg.dwgReport, t),
+          ],
         });
         onLog([`ETRANSMIT: Packaged ${pkg.files.length} file(s) into "${zipName}" (${pkg.zip.length} bytes).`]);
       } else if (mode === 'template') {
         const namedDoc = { ...doc, name: base };
-        const dwt = serializeTemplateDwt(namedDoc);
+        const { bytes: dwt, ...report } = exportTemplateDwt(namedDoc);
         const version = readDwgVersionMagic(dwt);
         save(new Blob([dwt as unknown as BlobPart], { type: 'application/octet-stream' }), `${base}.dwt`);
         const rows: ResultRow[] = [
           {
             name: `${base}.dwt`,
-            detail: `${formatBytes(dwt.length)} · DWG ${describeDwgVersion(version)} · ${doc.layers.length} ${t('layers', 'lag')}${
-              Object.keys(doc.blocks).length === 0
-                ? ''
-                : isModernDwgVersion(version)
-                  ? `, ${Object.keys(doc.blocks).length} ${t('blocks', 'blokke')}`
-                  : ` · ${includeF2dt ? t('blocks not included in this DWG version (they are in the .f2dt)', 'blokke er ikke med i denne DWG-version (de er i .f2dt)') : t('blocks not included in this DWG version (tick .f2dt to keep them)', 'blokke er ikke med i denne DWG-version (vælg .f2dt for at beholde dem)')}`
-            }`,
+            detail: `${formatBytes(dwt.length)} · DWG ${describeDwgVersion(version)}`,
           },
         ];
         if (includeF2dt) {
           const json = serializeTemplate(namedDoc, base);
+          const sheetCount = doc.layouts.length;
+          const blockCount = Object.keys(doc.blocks).length;
+          const penCount = (doc.ctbTable?.length ?? 0) + (doc.stbTable?.length ?? 0);
+          const stateCount = doc.layerStates?.length ?? 0;
+          const summary = [
+            `${sheetCount} ${t(sheetCount === 1 ? 'sheet' : 'sheets', 'ark')}`,
+            `${blockCount} ${t(blockCount === 1 ? 'block' : 'blocks', blockCount === 1 ? 'blok' : 'blokke')}`,
+            `${penCount} ${t(penCount === 1 ? 'pen rule' : 'pen rules', penCount === 1 ? 'penneregel' : 'penneregler')}`,
+            `${stateCount} ${t(stateCount === 1 ? 'layer state' : 'layer states', stateCount === 1 ? 'lagtilstand' : 'lagtilstande')}`,
+          ];
           save(new Blob([json], { type: 'application/json' }), `${base}.f2dt`);
           rows.push({
             name: `${base}.f2dt`,
-            detail: `${formatBytes(json.length)} · ${doc.layouts.length} ${t('sheets', 'ark')}, ${Object.keys(doc.blocks).length} ${t('blocks', 'blokke')}, ${(doc.ctbTable?.length ?? 0)} ${t('pen rules', 'penneregler')}, ${(doc.layerStates?.length ?? 0)} ${t('layer states', 'lagtilstande')}`,
+            detail: `${formatBytes(json.length)} · ${summary.join(', ')}`,
           });
         }
         setResult({
@@ -140,25 +191,40 @@ export const PackageExportDialog: React.FC<PackageExportDialogProps> = ({ doc, i
           rows,
           notes: [
             t('Open a template with File › Open: it becomes a NEW drawing with the template\'s layers and styles.', 'Åbn en skabelon med Filer › Åbn: den bliver en NY tegning med skabelonens lag og stile.'),
+            ...dwgNotes(report, t, '.dwt'),
             ...(includeF2dt ? [MULTI_DOWNLOAD_NOTE()] : []),
           ],
         });
         onLog([`TEMPLATE: Saved DWG template "${base}.dwt" (${version ?? 'DWG'})${includeF2dt ? ` + Desk2D template "${base}.f2dt"` : ''}.`]);
       } else if (mode === 'git') {
-        const text = serializeProjectCanonical({ ...doc, name: base }, { deterministicTimestamp: true });
-        save(new Blob([text], { type: 'application/json' }), `${base}.f2d`);
+        const handle = chooseFile ? await saveFilePicker?.call(window, {
+          suggestedName: `${base}.f2d`,
+          types: [{ description: t('Desk2D drawing', 'Desk2D-tegning'), accept: { 'application/json': ['.f2d'] } }],
+          excludeAcceptAllOption: true,
+        }) : undefined;
+        const name = handle?.name ?? `${base}.f2d`;
+        const text = serializeProjectCanonical({ ...doc, name: sanitizeBase(name) }, { deterministicTimestamp: true });
+        const blob = new Blob([text], { type: 'application/json' });
+        if (handle) {
+          const writable = await handle.createWritable();
+          try {
+            await writable.write(blob);
+            await writable.close();
+          } catch (writeError) {
+            await writable.abort().catch(() => undefined);
+            throw writeError;
+          }
+        } else {
+          save(blob, name);
+        }
         const hash = await sha256Short(text);
         setResult({
           mode,
-          rows: [{ name: `${base}.f2d`, detail: `${formatBytes(text.length)}${hash ? ` · ${t('fingerprint', 'fingeraftryk')} ${hash}` : ''}` }],
-          notes: [
-            t(
-              'Saving the same drawing again gives a byte-identical file (same fingerprint), so Git only shows real changes. Nothing is committed or pushed — put the file in your repository yourself. If your browser already has a file with this name in Downloads it may add " (1)".',
-              'Gemmer du samme tegning igen, bliver filen helt ens (samme fingeraftryk), så Git kun viser rigtige ændringer. Intet bliver committet eller pushet — læg selv filen i dit repository. Har browseren allerede en fil med dette navn i Overførsler, kan den tilføje " (1)".',
-            ),
-          ],
+          rows: [{ name, detail: `${formatBytes(blob.size)}${hash ? ` · ${t('fingerprint', 'fingeraftryk')} ${hash}` : ''}` }],
+          notes: handle ? [] : [t('Browsers may add a number to filenames already in Downloads.', 'Browseren kan føje et tal til filnavne, der allerede ligger i Overførsler.')],
+          savedToFile: Boolean(handle),
         });
-        onLog([`SAVEGIT: Saved stable Git-friendly "${base}.f2d"${hash ? ` (fingerprint ${hash})` : ''}. Nothing was committed or pushed.`]);
+        onLog([`SAVEGIT: ${handle ? 'Wrote' : 'Requested download of'} "${name}"${hash ? ` (fingerprint ${hash})` : ''}.`]);
       } else {
         const out = exportDwgExchange({ ...doc, name: base }, { includeDxf });
         save(new Blob([out.dwgBytes as unknown as BlobPart], { type: 'application/octet-stream' }), `${base}.dwg`);
@@ -172,7 +238,7 @@ export const PackageExportDialog: React.FC<PackageExportDialogProps> = ({ doc, i
           mode,
           rows,
           notes: [
-            ...(out.notices.length > 0 ? [`${t('Simplified in DWG:', 'Forenklet i DWG:')} ${out.notices.join('; ')}.`] : []),
+            ...dwgNotes(out.report, t),
             ...(out.dxfText ? [MULTI_DOWNLOAD_NOTE()] : []),
           ],
         });
@@ -181,9 +247,12 @@ export const PackageExportDialog: React.FC<PackageExportDialogProps> = ({ doc, i
         ]);
       }
     } catch (err) {
+      if (err instanceof DOMException && err.name === 'AbortError') return;
       const m = err instanceof Error ? err.message : String(err);
       setError(m);
       onLog([`${mode.toUpperCase()} failed: ${m}`]);
+    } finally {
+      setRunning(false);
     }
   };
 
@@ -207,7 +276,7 @@ export const PackageExportDialog: React.FC<PackageExportDialogProps> = ({ doc, i
       : mode === 'template'
         ? t('Save template', 'Gem skabelon')
         : mode === 'git'
-          ? t('Save stable .f2d', 'Gem stabil .f2d')
+        ? t('Download .f2d', 'Hent .f2d')
           : t('Save DWG', 'Gem DWG');
 
   return (
@@ -231,18 +300,18 @@ export const PackageExportDialog: React.FC<PackageExportDialogProps> = ({ doc, i
             )}
           {mode === 'template' &&
             t(
-              'Saves your layers and styles — without the drawing itself — as a DWG template (.dwt). The DWG version actually written is shown after saving; older DWG versions keep layers but not block definitions, and some programs may not open them. The Desk2D template (.f2dt) keeps everything: blocks, all dimension styles, sheets, pen tables and layer states.',
-              'Gemmer dine lag og stile — uden selve tegningen — som DWG-skabelon (.dwt). Den DWG-version, der faktisk skrives, vises efter gem; ældre DWG-versioner gemmer lag, men ikke blokdefinitioner, og nogle programmer kan ikke åbne dem. Desk2D-skabelonen (.f2dt) gemmer det hele: blokke, alle målestile, ark, pennetabeller og lagtilstande.',
+              'Use .f2dt in Desk2D to keep sheets, viewports, pen tables and layer states. Use .dwt to share layers, styles and blocks with other CAD apps. Both start a fresh drawing.',
+              'Brug .f2dt i Desk2D for at bevare ark, viewports, pennetabeller og lagtilstande. Brug .dwt til at dele lag, stile og blokke med andre CAD-programmer. Begge starter en ny tegning.',
             )}
           {mode === 'git' &&
             t(
-              'Saves a stable .f2d file for Git or other version control: keys are sorted and timestamps fixed, so an unchanged drawing gives an identical file. It only downloads a file — it never commits or pushes.',
-              'Gemmer en stabil .f2d-fil til Git eller anden versionsstyring: nøgler sorteres og tidsstempler låses, så en uændret tegning giver en identisk fil. Den henter kun en fil — den committer eller pusher aldrig.',
+              'Save the same file in your working folder each time. An unchanged drawing gives an identical .f2d. Git commits and pushes are done in your Git client.',
+              'Gem i den samme fil i din arbejdsmappe hver gang. En uændret tegning giver en identisk .f2d. Commit og push foretages i dit Git-program.',
             )}
           {mode === 'dwg' &&
             t(
-              'Saves a binary DWG with Desk2D\'s DWG writer and, if chosen, a DXF in R2000 format (AC1015). The result shows the exact DWG version written.',
-              'Gemmer en binær DWG med Desk2D\'s DWG-skriver og, hvis valgt, en DXF i R2000-format (AC1015). Resultatet viser præcis, hvilken DWG-version der blev skrevet.',
+              'Export a DWG in R2000 format (AC1015). Include a DXF for native paper-space viewports in other CAD programs.',
+              'Eksportér en DWG i R2000-format (AC1015). Medtag en DXF for at få viewports på arkene i andre CAD-programmer.',
             )}
         </p>
         <label>
@@ -278,7 +347,7 @@ export const PackageExportDialog: React.FC<PackageExportDialogProps> = ({ doc, i
         {error && <p className="prop-hint" role="alert" style={{ color: 'var(--red)' }}>{error}</p>}
         {result && result.mode === mode && (
           <div role="status" data-testid="package-result" className="layer-card" style={{ marginTop: 8, fontSize: 12 }}>
-            <strong style={{ color: 'var(--green)' }}>✓ {t('Saved to your Downloads folder:', 'Gemt i mappen Overførsler:')}</strong>
+            <strong style={{ color: 'var(--green)' }}>✓ {result.savedToFile ? t('Saved file', 'Fil gemt') : t('Files ready to download', 'Filer klar til download')}</strong>
             {result.rows.map((r) => (
               <div key={r.name} style={{ display: 'flex', justifyContent: 'space-between', gap: 8, whiteSpace: 'pre' }}>
                 <code>{r.name}</code>
@@ -304,7 +373,10 @@ export const PackageExportDialog: React.FC<PackageExportDialogProps> = ({ doc, i
         )}
       </div>
       <div className="modal-footer">
-        <button type="button" className="btn-primary" data-testid="package-run" onClick={() => void run()}>{primaryLabel}</button>
+        {mode === 'git' && saveFilePicker && (
+          <button type="button" className="btn-secondary" disabled={running} onClick={() => void run(true)}>{t('Save to file…', 'Gem i fil…')}</button>
+        )}
+        <button type="button" className="btn-primary" disabled={running} data-testid="package-run" onClick={() => void run()}>{primaryLabel}</button>
         <button type="button" className="btn-secondary" onClick={onClose}>{t('Close', 'Luk')}</button>
       </div>
     </>

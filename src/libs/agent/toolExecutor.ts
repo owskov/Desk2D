@@ -23,6 +23,7 @@ import {
   scaleEntity,
   translateEntity,
 } from '@core/index';
+import { paperLayoutsForPublishing } from '@core/paperSheet';
 import {
   deserializeProject,
   deserializeTemplate,
@@ -1221,7 +1222,7 @@ export async function executeAgentTool(
         if (format === 'dwg') {
           bytes = dwgCodec.writeDwg(session.doc);
         } else {
-          let layout = session.doc.layouts[0];
+          let layout = paperLayoutsForPublishing(session.doc)[0];
           if (args.layoutId !== undefined) {
             if (typeof args.layoutId !== 'string' || !args.layoutId.trim()) {
               throw new Error('layoutId must be a non-empty string.');

@@ -51,11 +51,12 @@ import {
   resolveEntityLinetype,
   resolveEntityLineweight,
   sampleSplineEntity,
+  tableCellInset,
   transformEntityByMatrix,
   wrapDimLabel,
 } from '@core/index';
 import { resolvePlotColorSafe } from './v4Export';
-import { resolveSheetTitle } from '@core/paperSheet';
+import { resolveSheetTitle, sheetScaleLabel } from '@core/paperSheet';
 import {
   classifyCjkPdfFont,
   classifyUax9CodePoint,
@@ -824,20 +825,28 @@ function textOp(
   rotRad = 0,
   widthFactor = 1,
   obliqueDeg = 0,
+  frame?: { widthPt: number; align: 'left' | 'center' | 'right' },
 ): string {
   if (!rawText) return '';
   const text = rawText.replace(/\t/g, '    ');
   const c = Math.cos(rotRad);
   const s = Math.sin(rotRad);
-  const wf = Number.isFinite(widthFactor) && widthFactor > 0 ? widthFactor : 1;
+  let wf = Number.isFinite(widthFactor) && widthFactor > 0 ? widthFactor : 1;
   const sh = Math.abs(obliqueDeg) > 1e-3 ? Math.tan((Math.max(-85, Math.min(85, obliqueDeg)) * Math.PI) / 180) : 0;
   // Compose rotation R(rotRad) * shear([1, sh; 0, 1]) in PDF user space (Y-up):
   // [a b c d e f] = [c, s, c*sh - s, s*sh + c, x, y]
   const mC = c * sh - s;
   const mD = s * sh + c;
-  const squeeze = Math.abs(wf - 1) > 1e-3;
   const baseFont = bold ? 'F2' : 'F1';
   const advFn = (ch: string) => helveticaAdvanceEm(ch, bold);
+  const fitToFrame = (advanceEm: number) => {
+    if (!frame || frame.widthPt <= 0 || advanceEm <= 0) return;
+    const advancePt = advanceEm * fontPt;
+    wf = Math.min(wf, frame.widthPt / advancePt);
+    const offset = frame.align === 'center' ? -advancePt * wf / 2 : frame.align === 'right' ? -advancePt * wf : 0;
+    x += offset * c;
+    y += offset * s;
+  };
 
   // Fast path: pure WinAnsi string (no combining marks, no non-WinAnsi chars) -> single clean Helvetica BT..ET block
   let allWinAnsi = true;
@@ -848,6 +857,8 @@ function textOp(
     }
   }
   if (allWinAnsi) {
+    if (frame) fitToFrame(winAnsiAdvanceEm(text, bold));
+    const squeeze = Math.abs(wf - 1) > 1e-3;
     return (
       `BT /${baseFont} ${n(fontPt)} Tf ${squeeze ? `${n(wf * 100)} Tz ` : ''}` +
       `${n(c)} ${n(s)} ${n(mC)} ${n(mD)} ${n(x)} ${n(y)} Tm (${pdfEscapeWinAnsi(text)}) Tj ${squeeze ? '100 Tz ' : ''}ET`
@@ -1349,13 +1360,14 @@ function textOp(
   // Runs are already in exact UAX #9 L2 visual left-to-right order -> strictly increasing X offsets!
   // Emitting runs left-to-right satisfies standard PDF layout AND keeps PDFium & MuPDF rows cleanly separated!
   const runOffsetsEm: number[] = new Array(runs.length).fill(0);
-  {
-    let cursor = 0;
-    for (let idx = 0; idx < runs.length; idx++) {
-      runOffsetsEm[idx] = cursor;
-      cursor += runWidths[idx];
-    }
+  let totalEm = 0;
+  for (let idx = 0; idx < runs.length; idx++) {
+    runOffsetsEm[idx] = totalEm;
+    totalEm += runWidths[idx];
   }
+  // Fit the painted runs, including mirrored punctuation, using the advances used below.
+  fitToFrame(totalEm);
+  const squeeze = Math.abs(wf - 1) > 1e-3;
 
   // On extreme wide-span plots where fontPt < 1.5 pt (e.g. 15,000 mm fit-to-A3), PDFium merges adjacent stacked rows
   // if a row splits across multiple BT objects. Collapse multi-run non-CJK tiny lines into ONE single BT + vector paths
@@ -1468,7 +1480,6 @@ function textOp(
         break;
       }
     }
-    const totalEm = runOffsetsEm.length > 0 ? runOffsetsEm[runs.length - 1] + runWidths[runs.length - 1] : 0;
     if (allVectorizable && totalEm > 0) {
       // Preserve exact LOGICAL character order in `/ActualText` (never visual run concatenation!)
       const logicalLineText = allClusters
@@ -1883,9 +1894,11 @@ function renderEntity(t: RenderTarget, entity: CadEntity, parentColor?: string, 
     bold = false,
     widthFactor = 1,
     obliqueDeg = 0,
+    frameWidth?: number,
   ) => {
     const fontPt = Math.max(0.25, height * ptPerUnit * 1.15);
-    const estWidth = measurePdfTextEm(value, bold) * fontPt * widthFactor;
+    const frame = frameWidth === undefined ? undefined : { widthPt: frameWidth * ptPerUnit, align };
+    const estWidth = frame || align === 'left' ? 0 : measurePdfTextEm(value, bold) * fontPt * widthFactor;
     const dx = align === 'center' ? -estWidth * 0.5 : align === 'right' ? -estWidth : 0;
     const p = tx(pos);
     ops.push(
@@ -1898,6 +1911,7 @@ function renderEntity(t: RenderTarget, entity: CadEntity, parentColor?: string, 
         rotation,
         widthFactor,
         obliqueDeg,
+        frame,
       ),
     );
   };
@@ -2275,7 +2289,10 @@ function renderEntity(t: RenderTarget, entity: CadEntity, parentColor?: string, 
       let cy = top;
       stroke([entity.position, { x: left + totalW, y: cy }]);
       if (entity.title) {
-        text(evaluateFieldText(entity.title, doc, entity), { x: left + totalW * 0.5, y: cy - titleH * 0.7 }, entity.textHeight * 1.1, 0, 'center');
+        const title = evaluateFieldText(entity.title, doc, entity);
+        const height = entity.textHeight * 1.1;
+        const inset = tableCellInset(height, totalW);
+        text(title, { x: left + totalW * 0.5, y: cy - titleH * 0.7 }, height, 0, 'center', false, 1, 0, totalW - 2 * inset);
         cy -= titleH;
         stroke([{ x: left, y: cy }, { x: left + totalW, y: cy }]);
       }
@@ -2283,9 +2300,14 @@ function renderEntity(t: RenderTarget, entity: CadEntity, parentColor?: string, 
         const rh = entity.rowHeights[r] ?? entity.textHeight * 2;
         let cx = left;
         for (let c = 0; c < entity.cols; c++) {
+          const cw = entity.colWidths[c] ?? 60;
           const val = entity.cells[r]?.[c] ?? '';
-          if (val) text(evaluateFieldText(val, doc, entity), { x: cx + 3, y: cy - rh * 0.7 }, entity.textHeight, 0);
-          cx += entity.colWidths[c] ?? 60;
+          if (val) {
+            const value = evaluateFieldText(val, doc, entity);
+            const inset = tableCellInset(entity.textHeight, cw);
+            text(value, { x: cx + inset, y: cy - rh * 0.7 }, entity.textHeight, 0, 'left', false, 1, 0, cw - 2 * inset);
+          }
+          cx += cw;
         }
         cy -= rh;
         stroke([{ x: left, y: cy }, { x: left + totalW, y: cy }]);
@@ -2387,7 +2409,7 @@ interface Rect {
   height: number;
 }
 
-function unitToMm(doc: CadDocument): number {
+export function unitToMm(doc: CadDocument): number {
   switch (doc.settings.units) {
     case 'in':
       return 25.4;
@@ -2488,12 +2510,6 @@ function viewportRect(vp: PaperViewport): Rect {
   return { x: vp.x * MM_TO_PT, y: vp.y * MM_TO_PT, width: vp.width * MM_TO_PT, height: vp.height * MM_TO_PT };
 }
 
-function scaleLabelFor(layout: LayoutConfig): string {
-  const scales = layout.viewports?.length ? layout.viewports.map((v) => v.scale) : [layout.scale];
-  if (scales.some((s) => s !== scales[0])) return 'AS SHOWN';
-  return scales[0] > 0 ? `1:${scales[0]}` : 'FIT';
-}
-
 function renderTitleBlock(
   ops: string[],
   doc: CadDocument,
@@ -2534,7 +2550,7 @@ function renderTitleBlock(
   label(col1 + 6, y + 5, layout.author || 'Desk2D', 8);
 
   label(col2 + 6, y + h - 10, 'SCALE', 5.5);
-  label(col2 + 6, y + h * 0.5 + 4, scaleLabelFor(layout), 9, true);
+  label(col2 + 6, y + h * 0.5 + 4, sheetScaleLabel(layout), 9, true);
   label(col2 + 6, y + h * 0.5 - 9, 'UNITS', 5.5);
   label(col2 + 6, y + 5, doc.settings.units.toUpperCase(), 8);
 

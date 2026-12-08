@@ -33,6 +33,7 @@ import {
   resolveInsertEntities,
 } from './entityOps';
 import type { SnapResult } from './snap';
+import { MIN_CAMERA_ZOOM } from './types';
 import type { CadDocument, CadEntity, Layer, LineEntity } from './types';
 
 export type ExtendedSnapKind = 'extension' | 'parallel' | 'insertion';
@@ -62,7 +63,8 @@ export function resolveExtendedSnap(
   const { osnapEnabled, osnapModes } = doc.settings;
   if (!osnapEnabled) return null;
   const { insertion, extension, parallel } = osnapModes;
-  let bestDistance = 14 / Math.max(zoom, 1e-4);
+  const cameraZoom = Math.max(zoom, MIN_CAMERA_ZOOM);
+  let bestDistance = 14 / cameraZoom;
   let best: ExtendedSnapResult | null = null;
   const consider = (point: Point2D, kind: ExtendedSnapKind, guides: SnapResult['guides'] = []) => {
     const distance = dist(cursorWorld, point);
@@ -128,7 +130,7 @@ export function resolveExtendedSnap(
       consider(point, 'extension', [{ origin, angleRad: angleBetweenPoints(origin, point), label: 'Extension' }]);
     };
     if (sceneIdx) {
-      const extRadius = Math.max(bestDistance * 25, 250 / Math.max(zoom, 1e-4));
+      const extRadius = Math.max(bestDistance * 25, 250 / cameraZoom);
       sceneIdx.topBvh.forEachIntersecting(
         cursorWorld.x - extRadius,
         cursorWorld.y - extRadius,
