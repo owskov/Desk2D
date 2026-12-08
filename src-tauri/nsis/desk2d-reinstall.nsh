@@ -318,6 +318,9 @@ Function PageLeaveReinstall
     ${If} $ReinstallSelection = 1  ; User chose to uninstall
       Goto reinst_uninstall
     ${Else}
+      ; Record the exact newer version the user explicitly approved downgrading so
+      ; NSIS_HOOK_PREINSTALL can verify under lock that no even-newer version replaced it.
+      StrCpy $Desk2DApprovedDowngradeVer $ExistingVersion
       Goto reinst_done             ; User chose NOT to uninstall
     ${EndIf}
   ${EndIf}
@@ -330,10 +333,19 @@ Function PageLeaveReinstall
       ReadRegStr $UninstallCommand HKLM "$WixUninstallKey" "UninstallString"
       ExecWait '$UninstallCommand' $UninstallExitCode
     ${Else}
+      ReadRegStr $UninstallCommand SHCTX "${UNINSTKEY}" "UninstallString"
       ReadRegStr $PreviousInstallDir SHCTX "${MANUPRODUCTKEY}" ""
-      ; Fall back to InstallLocation BEFORE ExecWait so NSIS never receives an empty `_?=` argument.
+      ; Fall back to InstallLocation, then to the parent directory of UninstallString's executable,
+      ; so ExecWait NEVER runs without a validated `_?=` target directory (which would detach the
+      ; NSIS bootstrap and lose the uninstaller's real exit code / exit 77!).
       ${If} $PreviousInstallDir == ""
         ReadRegStr $PreviousInstallDir SHCTX "${UNINSTKEY}" "InstallLocation"
+      ${EndIf}
+      Push $UninstallCommand
+      Call Desk2DExtractParentDir
+      Pop $0
+      ${If} $PreviousInstallDir == ""
+        StrCpy $PreviousInstallDir $0
       ${EndIf}
       Push $PreviousInstallDir
       Call Desk2DNormalizeDir
@@ -384,13 +396,54 @@ Function PageLeaveReinstall
       Goto reinst_done
 
     desk2d_leave_exec_uninst:
-      ReadRegStr $UninstallCommand SHCTX "${UNINSTKEY}" "UninstallString"
+      ; Validate that UninstallCommand, its executable parent directory ($0), and $PreviousInstallDir
+      ; all resolve to the exact same absolute local drive directory BEFORE launching ExecWait.
+      ; If the target cannot be established, stop maintenance before spawning a detached uninstaller!
+      StrCmp $UninstallCommand "" desk2d_leave_invalid_uninst
+      StrCmp $0 "" desk2d_leave_invalid_uninst
+      StrCmp $PreviousInstallDir "" desk2d_leave_invalid_uninst
+      Push $PreviousInstallDir
+      Call Desk2DIsAbsoluteDriveDir
+      Pop $1
+      StrCmp $1 "1" 0 desk2d_leave_invalid_uninst
+      Push $0
+      Call Desk2DIsAbsoluteDriveDir
+      Pop $1
+      StrCmp $1 "1" 0 desk2d_leave_invalid_uninst
+      IfFileExists "$PreviousInstallDir\*.*" 0 desk2d_leave_cmp_str
+      IfFileExists "$0\*.*" 0 desk2d_leave_invalid_uninst
+      Push $PreviousInstallDir
+      Push $0
+      Call Desk2DIsSameInstallDir
+      Pop $1
+      StrCmp $1 "1" desk2d_leave_target_ok desk2d_leave_invalid_uninst
+    desk2d_leave_cmp_str:
+      IfFileExists "$0\*.*" desk2d_leave_invalid_uninst
+      StrCmp $PreviousInstallDir $0 desk2d_leave_target_ok desk2d_leave_invalid_uninst
+    desk2d_leave_invalid_uninst:
+      StrCpy $UninstallExitCode 2
+      Goto desk2d_leave_after_uninst
+
+    desk2d_leave_target_ok:
+      !if "${INSTALLMODE}" == "both"
+        ; Ensure legacy UninstallString entries without an explicit scope flag run in the exact
+        ; hive selected by this installer (prevents MultiUser HKCU/HKLM mismatch during maintenance).
+        ${GetOptions} $UninstallCommand "/AllUsers" $1
+        ${If} ${Errors}
+          ${GetOptions} $UninstallCommand "/CurrentUser" $1
+          ${If} ${Errors}
+            ${If} $MultiUser.InstallMode == "AllUsers"
+              StrCpy $UninstallCommand "$UninstallCommand /AllUsers"
+            ${Else}
+              StrCpy $UninstallCommand "$UninstallCommand /CurrentUser"
+            ${EndIf}
+          ${EndIf}
+        ${EndIf}
+      !endif
       ${IfThen} $UpdateMode = 1 ${|} StrCpy $UninstallCommand "$UninstallCommand /UPDATE" ${|} ; append /UPDATE
       ${IfThen} $PassiveMode = 1 ${|} StrCpy $UninstallCommand "$UninstallCommand /P" ${|} ; append /P
-      StrCpy $UninstallCommand "$UninstallCommand /DESK2D_MAINT_UNINST"
-      ${If} $PreviousInstallDir != ""
-        StrCpy $UninstallCommand "$UninstallCommand _?=$PreviousInstallDir"
-      ${EndIf}
+      StrCpy $UninstallCommand "$UninstallCommand /DESK2D_MAINT_UNINST _?=$PreviousInstallDir"
+      ClearErrors
       ExecWait '$UninstallCommand' $UninstallExitCode
       ${If} $UninstallExitCode = 77
         StrCpy $Desk2DRepairTargetDir $PreviousInstallDir
@@ -410,6 +463,7 @@ Function PageLeaveReinstall
       desk2d_leave_77_go:
         Goto reinst_done
       ${EndIf}
+    desk2d_leave_after_uninst:
     ${EndIf}
 
     BringToFront

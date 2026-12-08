@@ -627,7 +627,15 @@ Section Install
   WriteRegStr SHCTX "${UNINSTKEY}" "DisplayVersion" "${VERSION}"
   WriteRegStr SHCTX "${UNINSTKEY}" "Publisher" "${MANUFACTURER}"
   WriteRegStr SHCTX "${UNINSTKEY}" "InstallLocation" "$\"$INSTDIR$\""
-  WriteRegStr SHCTX "${UNINSTKEY}" "UninstallString" "$\"$INSTDIR\uninstall.exe$\""
+  !if "${INSTALLMODE}" == "both"
+    ${If} $MultiUser.InstallMode == "AllUsers"
+      WriteRegStr SHCTX "${UNINSTKEY}" "UninstallString" "$\"$INSTDIR\uninstall.exe$\" /AllUsers"
+    ${Else}
+      WriteRegStr SHCTX "${UNINSTKEY}" "UninstallString" "$\"$INSTDIR\uninstall.exe$\" /CurrentUser"
+    ${EndIf}
+  !else
+    WriteRegStr SHCTX "${UNINSTKEY}" "UninstallString" "$\"$INSTDIR\uninstall.exe$\""
+  !endif
   WriteRegDWORD SHCTX "${UNINSTKEY}" "NoModify" "1"
   WriteRegDWORD SHCTX "${UNINSTKEY}" "NoRepair" "1"
 
@@ -744,7 +752,13 @@ Section Uninstall
     !insertmacro NSIS_HOOK_PREUNINSTALL
   !endif
 
-  !insertmacro CheckIfAppIsRunning "$INSTDIR\${MAINBINARYNAME}.exe" "${PRODUCTNAME}" un.Desk2DReleaseUninstLock
+  ; Only check running process and delete files in $INSTDIR when this uninstaller actually owns
+  ; $INSTDIR\desk2d.lck ($Desk2DUninstLockHandle valid). If $INSTDIR was absent at preflight,
+  ; never delete files that another user/account might subsequently install at that path.
+  ${If} $Desk2DUninstLockHandle <> 0
+  ${AndIf} $Desk2DUninstLockHandle <> -1
+    !insertmacro CheckIfAppIsRunning "$INSTDIR\${MAINBINARYNAME}.exe" "${PRODUCTNAME}" un.Desk2DReleaseUninstLock
+  ${EndIf}
 
   ; Clean up Desk2D file associations ONLY AFTER CheckIfAppIsRunning succeeds (still under lock),
   ; AND ONLY when this uninstaller's $INSTDIR owns the active registry installation (so uninstalling
@@ -755,19 +769,39 @@ Section Uninstall
     !endif
   ${EndIf}
 
-  ; Delete the app directory and its content from disk
-  ; Copy main executable
-  Delete "$INSTDIR\${MAINBINARYNAME}.exe"
+  ; Delete the app directory and its content from disk ONLY while holding $INSTDIR\desk2d.lck.
+  ${If} $Desk2DUninstLockHandle <> 0
+  ${AndIf} $Desk2DUninstLockHandle <> -1
+    ; Delete main executable
+    Delete "$INSTDIR\${MAINBINARYNAME}.exe"
 
-  ; Delete resources
-  {{#each resources}}
-    Delete "$INSTDIR\\{{this.[1]}}"
-  {{/each}}
+    ; Delete resources
+    {{#each resources}}
+      Delete "$INSTDIR\\{{this.[1]}}"
+    {{/each}}
 
-  ; Delete external binaries
-  {{#each binaries}}
-    Delete "$INSTDIR\\{{this}}"
-  {{/each}}
+    ; Delete external binaries
+    {{#each binaries}}
+      Delete "$INSTDIR\\{{this}}"
+    {{/each}}
+
+    ; Delete uninstaller and leftover updater temp/backup files
+    Delete "$INSTDIR\uninstall.exe"
+    Delete "$INSTDIR\${MAINBINARYNAME}.exe.preupdate"
+    Delete "$INSTDIR\${MAINBINARYNAME}.exe.preupdate.d2dtmp"
+    Delete "$INSTDIR\${MAINBINARYNAME}.exe.d2dtmp"
+    Delete "$INSTDIR\${MAINBINARYNAME}.exe.new"
+    Delete "$INSTDIR\uninstall.exe.preupdate"
+    Delete "$INSTDIR\uninstall.exe.preupdate.d2dtmp"
+    Delete "$INSTDIR\uninstall.exe.d2dtmp"
+    Delete "$INSTDIR\uninstall.exe.new"
+    Delete "$INSTDIR\desk2d.txn"
+    Delete "$INSTDIR\desk2d.txn.d2dtmp"
+
+    {{#each resources_ancestors}}
+    RMDir /REBOOTOK "$INSTDIR\\{{this}}"
+    {{/each}}
+  ${EndIf}
 
   ; Delete app associations only if this $INSTDIR owns the active installation registration.
   ${If} $Desk2DUninstOwnsReg == "1"
@@ -784,27 +818,6 @@ Section Uninstall
     ${If} $DeepLinkCommand == "$\"$INSTDIR\${MAINBINARYNAME}.exe$\" $\"%1$\""
       DeleteRegKey SHCTX "Software\Classes\\{{protocol}}"
     ${EndIf}
-  {{/each}}
-
-
-  ; Delete uninstaller and (only while holding the directory lock) leftover updater temp/backup files
-  Delete "$INSTDIR\uninstall.exe"
-  ${If} $Desk2DUninstLockHandle <> 0
-  ${AndIf} $Desk2DUninstLockHandle <> -1
-    Delete "$INSTDIR\${MAINBINARYNAME}.exe.preupdate"
-    Delete "$INSTDIR\${MAINBINARYNAME}.exe.preupdate.d2dtmp"
-    Delete "$INSTDIR\${MAINBINARYNAME}.exe.d2dtmp"
-    Delete "$INSTDIR\${MAINBINARYNAME}.exe.new"
-    Delete "$INSTDIR\uninstall.exe.preupdate"
-    Delete "$INSTDIR\uninstall.exe.preupdate.d2dtmp"
-    Delete "$INSTDIR\uninstall.exe.d2dtmp"
-    Delete "$INSTDIR\uninstall.exe.new"
-    Delete "$INSTDIR\desk2d.txn"
-    Delete "$INSTDIR\desk2d.txn.d2dtmp"
-  ${EndIf}
-
-  {{#each resources_ancestors}}
-  RMDir /REBOOTOK "$INSTDIR\\{{this}}"
   {{/each}}
 
   ; Remove shortcuts if not updating
@@ -863,7 +876,7 @@ Section Uninstall
   ; and if not updating
   ${If} $DeleteAppDataCheckboxState = 1
   ${AndIf} $UpdateMode <> 1
-    ${If} $Desk2DUninstOwnsReg == "1"
+    ${If} $Desk2DUninstOwnsManu == "1"
       ; Clear the install location $INSTDIR from registry
       DeleteRegKey SHCTX "${MANUPRODUCTKEY}"
       DeleteRegKey /ifempty SHCTX "${MANUKEY}"
@@ -874,17 +887,24 @@ Section Uninstall
       DeleteRegKey /ifempty HKCU "${MANUKEY}"
     ${EndIf}
 
-    SetShellVarContext current
-    RmDir /r "$APPDATA\${BUNDLEID}"
-    RmDir /r "$LOCALAPPDATA\${BUNDLEID}"
+    ; Only delete shared AppData folders when this uninstaller owns the active installation
+    ; registration (prevents uninstalling a stale old folder from wiping active AppData).
+    ${If} $Desk2DUninstOwnsReg == "1"
+      SetShellVarContext current
+      RmDir /r "$APPDATA\${BUNDLEID}"
+      RmDir /r "$LOCALAPPDATA\${BUNDLEID}"
+    ${EndIf}
   ${EndIf}
 
   !ifmacrodef NSIS_HOOK_POSTUNINSTALL
     !insertmacro NSIS_HOOK_POSTUNINSTALL
   !endif
 
-  ; Remove the now-empty installation directory after POSTUNINSTALL releases desk2d.lck
-  RMDir "$INSTDIR"
+  ; Remove the now-empty installation directory after POSTUNINSTALL releases desk2d.lck,
+  ; ONLY when this uninstaller actually locked $INSTDIR.
+  ${If} $Desk2DUninstHadDirLock == "1"
+    RMDir "$INSTDIR"
+  ${EndIf}
 
   ; Auto close if passive mode or updating
   ${If} $PassiveMode = 1
