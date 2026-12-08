@@ -1,8 +1,109 @@
 import { describe, expect, it } from 'vitest';
-import { createBlankDocument } from '@core/index';
+import { createBlankDocument, makeBaseProps, pointInLoops } from '@core/index';
+import { syncAssociativeHatches } from '@parametric/index';
 import { handleCommandInput, handleCommandPoint, startCommand } from './commandRunner';
 
 describe('Command Engine — Interactive AutoCAD Workflows', () => {
+  it.each([64, 65, 256])('hatches a preselected REGION with its hole at %i vertices', (segments) => {
+    const doc = createBlankDocument();
+    const ring = (radius: number) => Array.from({ length: segments }, (_, i) => ({
+      x: radius * Math.cos(i * 2 * Math.PI / segments),
+      y: radius * Math.sin(i * 2 * Math.PI / segments),
+    }));
+    const region = { ...makeBaseProps(doc), type: 'region' as const, loops: [ring(20), ring(5)] };
+    doc.entities = [region];
+    const result = startCommand('HATCH', doc, new Set([region.id]));
+    expect(result.nextState).toBeNull();
+    expect(result.pushUndo).toBe(true);
+    const filled = syncAssociativeHatches(result.docPatch!(doc));
+    const hatch = filled.entities.find((e) => e.type === 'hatch');
+    expect(hatch?.type).toBe('hatch');
+    if (hatch?.type !== 'hatch') throw new Error('Missing hatch');
+    expect(hatch.loops).toEqual(region.loops);
+    expect(hatch.loops[0]).not.toBe(region.loops[0]);
+    expect(hatch.associativeIds).toBeUndefined();
+    expect(doc.entities).toEqual([region]);
+    expect(result.logs?.join(' ')).not.toContain('associative');
+  });
+
+  it('keeps REGION holes aligned with an associative circle in a mixed HATCH selection', () => {
+    const doc = createBlankDocument();
+    const region = { ...makeBaseProps(doc), type: 'region' as const, loops: [
+      [{ x: 0, y: 0 }, { x: 20, y: 0 }, { x: 20, y: 20 }, { x: 0, y: 20 }],
+      [{ x: 5, y: 5 }, { x: 10, y: 5 }, { x: 10, y: 10 }, { x: 5, y: 10 }],
+    ] };
+    const circle = { ...makeBaseProps(doc), type: 'circle' as const, center: { x: 50, y: 0 }, radius: 5 };
+    doc.entities = [region, circle];
+    const result = startCommand('HATCH', doc, new Set([region.id, circle.id]));
+    expect(result.nextState).toBeNull();
+    const changed = result.docPatch!(doc);
+    changed.entities = changed.entities.map((e) => e.id === circle.id && e.type === 'circle' ? { ...e, radius: 8 } : e);
+    const hatch = syncAssociativeHatches(changed).entities.find((e) => e.type === 'hatch');
+    if (hatch?.type !== 'hatch') throw new Error('Missing mixed-selection hatch');
+    expect(hatch.associativeIds).toEqual([null, null, circle.id]);
+    expect(hatch.loops.slice(0, 2)).toEqual(region.loops);
+    expect(Math.max(...hatch.loops[2].map((p) => p.x))).toBeCloseTo(58);
+    expect(doc.entities).toEqual([region, circle]);
+  });
+
+  it.each([false, true])('hatches a REGION and its retained circle contours once (reverse=%s)', (reverse) => {
+    const doc = createBlankDocument();
+    const ring = (radius: number) => Array.from({ length: 256 }, (_, i) => ({
+      x: radius * Math.cos(i * 2 * Math.PI / 256),
+      y: radius * Math.sin(i * 2 * Math.PI / 256),
+    }));
+    const region = { ...makeBaseProps(doc), type: 'region' as const, loops: [ring(500), ring(15)] };
+    const outer = { ...makeBaseProps(doc), type: 'circle' as const, center: { x: 0, y: 0 }, radius: 500 };
+    const inner = { ...makeBaseProps(doc), type: 'circle' as const, center: { x: 0, y: 0 }, radius: 15 };
+    doc.entities = reverse ? [outer, inner, region] : [region, outer, inner];
+    const nounFirst = startCommand('HATCH', doc, new Set(doc.entities.map((e) => e.id)));
+    const started = startCommand('HATCH', doc, new Set());
+    const verbFirst = handleCommandPoint(started.nextState!, { x: -250, y: 0 }, doc, 0.01);
+    for (const result of [nounFirst, verbFirst]) {
+      const hatch = result.docPatch!(doc).entities.find((e) => e.type === 'hatch');
+      if (hatch?.type !== 'hatch') throw new Error('Missing flange hatch');
+      expect(hatch.loops).toHaveLength(2);
+      expect(pointInLoops({ x: -250, y: 0 }, hatch.loops)).toBe(true);
+      expect(pointInLoops({ x: 0, y: 0 }, hatch.loops)).toBe(false);
+      expect(hatch.associativeIds).toBeUndefined();
+    }
+  });
+
+  it.each([
+    [64, 0], [65, 0], [256, 0],
+    [64, 0.005], [65, 0.005], [256, 0.005],
+  ])('keeps thin ring coverage and the live circle for a %i-point REGION offset by %f', async (segments, offset) => {
+    const { parseDxf, writeDxf } = await import('@dxf/index');
+    const doc = createBlankDocument();
+    const innerRadius = 39.96;
+    const outer = { ...makeBaseProps(doc), type: 'circle' as const, center: { x: 0, y: 0 }, radius: 40 };
+    const at = (radius: number, angle: number) => ({ x: radius * Math.cos(angle), y: radius * Math.sin(angle) });
+    const inner = { ...makeBaseProps(doc), type: 'region' as const, loops: [
+      Array.from({ length: segments }, (_, i) => {
+        const { x, y } = at(innerRadius, i * 2 * Math.PI / segments);
+        return { x: x + offset, y };
+      }),
+    ] };
+    doc.entities = [outer, inner];
+    const band = at(39.98, Math.PI / 64);
+    const nounFirst = startCommand('HATCH', doc, new Set(doc.entities.map((e) => e.id)));
+    const started = startCommand('HATCH', doc, new Set());
+    const verbFirst = handleCommandPoint(started.nextState!, band, doc, 0.01);
+    for (const result of [nounFirst, verbFirst]) {
+      const hatch = result.docPatch!(doc).entities.find((e) => e.type === 'hatch');
+      if (hatch?.type !== 'hatch') throw new Error('Missing thin ring hatch');
+      expect(hatch.loops).toHaveLength(2);
+      expect(hatch.associativeIds).toEqual([outer.id, null]);
+      const exported = parseDxf(writeDxf(result.docPatch!(doc)), 'thin-ring.dxf').entities.find((e) => e.type === 'hatch');
+      expect(exported?.loops).toHaveLength(2);
+      for (const phase of [Math.PI / 64, Math.PI / 256, Math.PI / 512]) {
+        const innerEdge = offset * Math.cos(phase) + Math.sqrt(innerRadius ** 2 - (offset * Math.sin(phase)) ** 2);
+        expect(pointInLoops(at((innerEdge + 40) / 2, phase), exported!.loops)).toBe(true);
+        expect(pointInLoops(at(innerEdge - 0.002, phase), exported!.loops)).toBe(false);
+      }
+    }
+  });
+
   it('draws a closed triangle with LINE + @polar + Close', () => {
     let doc = createBlankDocument();
     let res = startCommand('LINE', doc, new Set());
@@ -210,7 +311,7 @@ describe('Command Engine — Interactive AutoCAD Workflows', () => {
     const unionRes = handleCommandInput(union, '', doc, null, 5);
     doc = unionRes.docPatch!(doc);
     expect(doc.entities.filter((e) => e.type === 'region')).toHaveLength(1);
-    expect(unionRes.logs?.[0]).toContain('15000.00');
+    expect(unionRes.logs?.[0]).toContain('area ≈15000 mm²');
 
     // HELIX (center 0,0 -> base R=20 -> top R=60)
     let hx = startCommand('HELIX', doc, new Set()).nextState!;

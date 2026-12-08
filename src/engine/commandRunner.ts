@@ -42,6 +42,10 @@ import {
   getDesignatorPrefix,
   nextFreeDesignator,
   detectFillArea,
+  groupSelectedFillAreas,
+  matchLoopsToSources,
+  normalizeFillLoops,
+  sameLoop,
   aciToHex,
   alignEntities2Point,
   allocateUniqueTableHandle,
@@ -2040,17 +2044,31 @@ export function startCommand(
       };
 
     case 'HATCH': {
-      // If closed entities are already selected, immediately hatch them (with associativeIds)!
-      const selLoops: Point2D[][] = [];
-      const assocIds: string[] = [];
-      for (const e of selEntities) {
-        const loop = extractClosedLoop(e);
-        if (loop) {
-          selLoops.push(loop);
-          assocIds.push(e.id);
+      const regionLoops = selEntities.flatMap((e) => e.type === 'region' ? e.loops.filter((loop) => loop.length >= 3) : []);
+      let selLoops: Point2D[][] = [];
+      let assocIds: (string | null)[] = [];
+      if (regionLoops.length > 0) {
+        // Resolve holes, retained boundaries and differences in circular sampling as for other fills.
+        const loops = normalizeFillLoops(groupSelectedFillAreas(selEntities).flat());
+        const plain = { ...doc, entities: selEntities.filter((e) => e.type !== 'region') };
+        const sources = matchLoopsToSources(plain, loops);
+        // Keep REGION boundaries as snapshots, including when a retained copy was also selected.
+        assocIds = loops.map((loop, i) => {
+          const source = sources[i];
+          return source !== null && !regionLoops.some((boundary) => sameLoop(boundary, loop)) ? source : null;
+        });
+        selLoops = loops.map((loop) => loop.map((point) => ({ ...point })));
+      } else {
+        for (const e of selEntities) {
+          const loop = extractClosedLoop(e);
+          if (loop) {
+            selLoops.push(loop);
+            assocIds.push(e.id);
+          }
         }
       }
       if (selLoops.length > 0) {
+        const hasAnyAssoc = assocIds.some((id) => id !== null);
         const hEntity: CadEntity = {
           ...makeBaseProps(doc),
           type: 'hatch',
@@ -2058,13 +2076,13 @@ export function startCommand(
           pattern: doc.settings.hatchPattern,
           scale: doc.settings.hatchScale,
           angle: doc.settings.hatchAngle,
-          associativeIds: assocIds,
+          ...(hasAnyAssoc ? { associativeIds: assocIds } : {}),
         };
         return {
           nextState: null,
           docPatch: (d) => ({ ...d, entities: [hEntity, ...d.entities] }),
           pushUndo: true,
-          logs: [`HATCH: Filled ${selLoops.length} selected boundary loop(s) with ${doc.settings.hatchPattern} (associative).`],
+          logs: [`HATCH: Filled ${selLoops.length} selected boundary loop(s) with ${doc.settings.hatchPattern}${hasAnyAssoc ? ' (associative)' : ''}.`],
         };
       }
       return {
