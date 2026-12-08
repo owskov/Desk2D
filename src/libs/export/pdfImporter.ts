@@ -9,6 +9,7 @@ import {
   matMultiply,
   Point2D,
   pointInPolygon,
+  polygonSignedArea,
   PolylineVertex,
 } from '@geom/index';
 import {
@@ -1475,11 +1476,13 @@ export function convertSubPathToCadEntity(
 // ---------- COLOR SPACE & CLIPPING MASK HELPERS ----------
 
 interface PdfColorSpaceInfo {
-  kind: 'device' | 'icc' | 'separation';
+  kind: 'device' | 'icc' | 'separation' | 'indexed';
   /** Number of components for device/icc spaces (1, 3, or 4). */
   components?: number;
   /** Spot color name for /Separation (e.g. CutContour, Pantone 185 C). */
   spotName?: string;
+  /** Alternate color space category for /Separation so /Lab is never fed into RGB [0..1]. */
+  altKind?: 'device' | 'lab' | 'other';
   /** Type-2 tint transform parameters C0, C1, N when available. */
   c0?: number[];
   c1?: number[];
@@ -1487,6 +1490,29 @@ interface PdfColorSpaceInfo {
 }
 
 const MAX_CLIP_VERTICES = 2000;
+
+/** Convert CIE L*a*b* (D65) to sRGB hex for Illustrator CC Pantone+ /Separation [/Lab ...] spot colors. */
+function labToHex(L: number, a: number, b: number): string {
+  const lClamped = Math.max(0, Math.min(100, L));
+  const aClamped = Math.max(-128, Math.min(127, a));
+  const bClamped = Math.max(-128, Math.min(127, b));
+  const fy = (lClamped + 16) / 116;
+  const fx = aClamped / 500 + fy;
+  const fz = fy - bClamped / 200;
+  const inv = (t: number) => (t > 6 / 29 ? t * t * t : 3 * (6 / 29) * (6 / 29) * (t - 4 / 29));
+  // D65 reference white
+  const X = 0.95047 * inv(fx);
+  const Y = 1.0 * inv(fy);
+  const Z = 1.08883 * inv(fz);
+  const linToSrgb = (c: number) => {
+    const cl = Math.max(0, Math.min(1, c));
+    return cl <= 0.0031308 ? 12.92 * cl : 1.055 * Math.pow(cl, 1 / 2.4) - 0.055;
+  };
+  const r = linToSrgb(3.2406 * X - 1.5372 * Y - 0.4986 * Z);
+  const g = linToSrgb(-0.9689 * X + 1.8758 * Y + 0.0415 * Z);
+  const bl = linToSrgb(0.0557 * X - 0.204 * Y + 1.057 * Z);
+  return componentsToHex([r, g, bl]) ?? '#000000';
+}
 
 function spotFallbackColor(spotName: string, tint: number): string {
   if (tint <= 0.02) return '#ffffff';
@@ -1503,17 +1529,47 @@ function spotFallbackColor(spotName: string, tint: number): string {
 
 function resolveColorWithSpace(values: number[], cs: PdfColorSpaceInfo | null): string | null {
   if (values.length === 0) return null;
+  if (cs?.kind === 'indexed') {
+    // Palette index (e.g. `1 scn`) must never fall through to DeviceGray 1.0 (#ffffff) and vanish.
+    return '#1e293b';
+  }
   if (cs?.kind === 'separation') {
     const tint = Math.max(0, Math.min(1, values[values.length - 1]));
-    if (cs.c0 && cs.c1 && cs.c0.length === cs.c1.length && (cs.c0.length === 1 || cs.c0.length === 3 || cs.c0.length === 4)) {
-      const n = cs.exponent ?? 1;
+    if (cs.c0 && cs.c1 && cs.c0.length === cs.c1.length) {
+      const n = cs.exponent && Number.isFinite(cs.exponent) && cs.exponent > 0 ? cs.exponent : 1;
       const tn = Math.pow(tint, n);
       const out = cs.c0.map((a, i) => a + tn * (cs.c1![i] - a));
-      return componentsToHex(out);
+      if (cs.altKind === 'lab' && out.length === 3) {
+        return labToHex(out[0], out[1], out[2]);
+      }
+      if (cs.altKind === 'device' && (out.length === 1 || out.length === 3 || out.length === 4)) {
+        return componentsToHex(out);
+      }
     }
     return spotFallbackColor(cs.spotName ?? '', tint);
   }
   return componentsToHex(values);
+}
+
+function classifyAlternateColorSpace(file: PdfFile, altOperand: PdfValue | undefined): 'device' | 'lab' | 'other' {
+  const resolved = file.resolve(altOperand);
+  if (resolved instanceof PdfName) {
+    const n = resolved.name;
+    if (n === 'DeviceGray' || n === 'DeviceRGB' || n === 'DeviceCMYK' || n === 'G' || n === 'RGB' || n === 'CMYK') return 'device';
+    if (n === 'Lab') return 'lab';
+    return 'other';
+  }
+  if (Array.isArray(resolved) && resolved.length > 0) {
+    const fam = file.nameOf(resolved[0]);
+    if (fam === 'Lab') return 'lab';
+    if (fam === 'CalGray' || fam === 'CalRGB') return 'device';
+    if (fam === 'ICCBased' && resolved.length >= 2) {
+      const iccDict = file.dictOf(resolved[1]);
+      const n = file.numberOf(iccDict?.get('N'));
+      if (n === 1 || n === 3 || n === 4) return 'device';
+    }
+  }
+  return 'other';
 }
 
 function resolvePdfColorSpace(file: PdfFile, resources: PdfDict | undefined, csOperand: PdfValue | undefined): PdfColorSpaceInfo | null {
@@ -1541,22 +1597,27 @@ function resolvePdfColorSpace(file: PdfFile, resources: PdfDict | undefined, csO
     if (n === 1 || n === 3 || n === 4) return { kind: 'icc', components: n };
     return null;
   }
+  if (family === 'Indexed') {
+    return { kind: 'indexed' };
+  }
   if (family === 'Separation' && resolved.length >= 4) {
     const spotName = file.nameOf(resolved[1]) ?? '';
+    const altKind = classifyAlternateColorSpace(file, resolved[2]);
     const fnDict = file.dictOf(resolved[3]);
     let c0: number[] | undefined;
     let c1: number[] | undefined;
     let exponent: number | undefined;
     if (fnDict && file.numberOf(fnDict.get('FunctionType')) === 2) {
-      const rawC0 = file.arrayOf(fnDict.get('C0'))?.map((x) => file.numberOf(x) ?? 0);
-      const rawC1 = file.arrayOf(fnDict.get('C1'))?.map((x) => file.numberOf(x) ?? 0);
-      if (rawC0 && rawC1 && rawC0.length === rawC1.length) {
+      const rawC0 = file.arrayOf(fnDict.get('C0'))?.map((x) => file.numberOf(x) ?? 0) ?? [0];
+      const rawC1 = file.arrayOf(fnDict.get('C1'))?.map((x) => file.numberOf(x) ?? 0) ?? [1];
+      const rawN = file.numberOf(fnDict.get('N')) ?? 1;
+      if (rawC0.length > 0 && rawC0.length === rawC1.length) {
         c0 = rawC0;
         c1 = rawC1;
-        exponent = file.numberOf(fnDict.get('N')) ?? 1;
+        exponent = Number.isFinite(rawN) && rawN > 0 ? rawN : 1;
       }
     }
-    return { kind: 'separation', spotName, c0, c1, exponent };
+    return { kind: 'separation', spotName, altKind, c0, c1, exponent };
   }
   return null;
 }
@@ -1680,21 +1741,66 @@ function segCrossesAnyClipEdge(a: Point2D, b: Point2D, clipLoops: readonly Point
   return false;
 }
 
+/** Normalize compound clipping loops into an equivalent even-odd loop set for `W` (nonzero) or `W*` (evenodd). */
+function normalizeClipLoops(loops: Point2D[][], rule: 'nonzero' | 'evenodd'): Point2D[][] {
+  if (loops.length <= 1 || rule === 'evenodd') return loops;
+  const ccw: Point2D[][] = [];
+  const cw: Point2D[][] = [];
+  for (const l of loops) {
+    if (l.length < 3) continue;
+    const area = polygonSignedArea(l);
+    if (Math.abs(area) < 1e-9) continue;
+    if (area > 0) ccw.push(l);
+    else cw.push(l);
+  }
+  const unionGroup = (grp: Point2D[][]): Point2D[][] => {
+    if (grp.length <= 1) return grp;
+    let acc: Point2D[][] = [grp[0]];
+    for (let i = 1; i < grp.length; i++) {
+      const next = booleanLoops2D(acc, [grp[i]], 'union');
+      if (next.length > 0) acc = next;
+    }
+    return acc;
+  };
+  const pos = unionGroup(ccw);
+  const neg = unionGroup(cw);
+  if (neg.length === 0) return pos;
+  if (pos.length === 0) return neg;
+  return [...booleanLoops2D(pos, neg, 'subtract'), ...booleanLoops2D(neg, pos, 'subtract')];
+}
+
+function totalLoopVertices(loops: readonly Point2D[][]): number {
+  let n = 0;
+  for (const l of loops) n += l.length;
+  return n;
+}
+
 /** Clip an open polyline against even-odd clip loops, returning surviving open chains strictly inside. */
 function clipOpenPolylineToLoops(pts: readonly Point2D[], clipLoops: readonly Point2D[][]): Point2D[][] {
   const chains: Point2D[][] = [];
   let activeChain: Point2D[] | null = null;
+  const loopBoxes = clipLoops.map((l) => ptsBBox(l));
 
   for (let i = 0; i < pts.length - 1; i++) {
     const a = pts[i];
     const b = pts[i + 1];
+    const sMinX = Math.min(a.x, b.x) - 1e-6;
+    const sMaxX = Math.max(a.x, b.x) + 1e-6;
+    const sMinY = Math.min(a.y, b.y) - 1e-6;
+    const sMaxY = Math.max(a.y, b.y) + 1e-6;
     const dx = b.x - a.x;
     const dy = b.y - a.y;
     const ts: number[] = [0, 1];
-    for (const loop of clipLoops) {
+    for (let li = 0; li < clipLoops.length; li++) {
+      const lb = loopBoxes[li];
+      if (!lb || sMaxX < lb.minX || sMinX > lb.maxX || sMaxY < lb.minY || sMinY > lb.maxY) continue;
+      const loop = clipLoops[li];
       for (let k = 0; k < loop.length; k++) {
         const c = loop[k];
         const d = loop[(k + 1) % loop.length];
+        if (Math.max(c.x, d.x) < sMinX || Math.min(c.x, d.x) > sMaxX || Math.max(c.y, d.y) < sMinY || Math.min(c.y, d.y) > sMaxY) {
+          continue;
+        }
         const ex = d.x - c.x;
         const ey = d.y - c.y;
         const denom = dx * ey - dy * ex;
@@ -1840,63 +1946,119 @@ class ContentInterpreter {
 
     const clipPolys = gs.clipPolygons;
     const clipBB = gs.clipBBox;
+    // Empty active clip (e.g. disjoint nested clipping masks): suppress all painting until Q restores state.
+    if (clipPolys !== null && (clipPolys.length === 0 || !clipBB)) return;
+
+    const makeBase = (): BaseEntityStyle => ({
+      ...this.baseProps(targetLayer, color),
+      linetype: effStroke ? linetypeFromDash(gs.dash) : ('CONTINUOUS' as LinetypeName),
+      lineweight: widthMm > 0 ? widthMm : -1,
+    });
+
+    // Filled (or fill+stroke) compound path under an active clip: clip as a unified region so holes & enclosed clip holes are exact.
+    if (clipPolys && clipPolys.length > 0 && clipBB && effFill) {
+      const sampledLoops: Point2D[][] = [];
+      let allInsideAndDisjoint = true;
+      let anyBBoxHit = false;
+      for (const path of paths) {
+        const sampled = subPathToSampledPoints(path, this.curveToleranceMm);
+        const sbb = ptsBBox(sampled);
+        if (!sbb || sampled.length < 3) continue;
+        if (sbb.maxX < clipBB.minX - 1e-4 || sbb.minX > clipBB.maxX + 1e-4 || sbb.maxY < clipBB.minY - 1e-4 || sbb.minY > clipBB.maxY + 1e-4) {
+          allInsideAndDisjoint = false;
+          continue;
+        }
+        anyBBoxHit = true;
+        sampledLoops.push(sampled);
+        if (allInsideAndDisjoint) {
+          for (let i = 0; i < sampled.length; i++) {
+            if (!pointInLoopsEvenOdd(sampled[i], clipPolys)) {
+              allInsideAndDisjoint = false;
+              break;
+            }
+          }
+        }
+        if (allInsideAndDisjoint) {
+          for (let i = 0; i < sampled.length; i++) {
+            if (segCrossesAnyClipEdge(sampled[i], sampled[(i + 1) % sampled.length], clipPolys)) {
+              allInsideAndDisjoint = false;
+              break;
+            }
+          }
+        }
+      }
+      if (!anyBBoxHit) return;
+      // Also verify no clip boundary loop (e.g. inner hole of an even-odd mask) lies enclosed inside the filled subject!
+      if (allInsideAndDisjoint && sampledLoops.length > 0) {
+        for (const cp of clipPolys) {
+          if (cp.length > 0 && pointInLoopsEvenOdd(cp[0], sampledLoops)) {
+            allInsideAndDisjoint = false;
+            break;
+          }
+        }
+      }
+      if (!allInsideAndDisjoint) {
+        if (sampledLoops.length > 0) {
+          const clippedLoops = booleanLoops2D(sampledLoops, clipPolys, 'intersect');
+          for (const loop of clippedLoops) {
+            if (loop.length < 3) continue;
+            this.pushEntity({
+              ...makeBase(),
+              type: 'polyline',
+              vertices: loop.map((p) => ({ x: p.x, y: p.y })),
+              closed: true,
+            });
+          }
+        }
+        return;
+      }
+      // Strictly inside clip with no enclosed clip holes: fall through to preserve native curves untouched!
+    }
 
     for (const path of paths) {
-      const makeBase = (): BaseEntityStyle => ({
-        ...this.baseProps(targetLayer, color),
-        linetype: effStroke ? linetypeFromDash(gs.dash) : ('CONTINUOUS' as LinetypeName),
-        lineweight: widthMm > 0 ? widthMm : -1,
-      });
-
-      if (clipPolys && clipPolys.length > 0 && clipBB) {
+      if (clipPolys && clipPolys.length > 0 && clipBB && !effFill) {
+        // Stroke-only path under active clip: clip centerline as open chain(s) (with wraparound when closed),
+        // NEVER area-intersecting with the clip mask (which would invent fake strokes along the mask border).
         const sampled = subPathToSampledPoints(path, this.curveToleranceMm);
         const sbb = ptsBBox(sampled);
         if (!sbb) continue;
-        // Completely outside clip bbox -> skip
         if (sbb.maxX < clipBB.minX - 1e-4 || sbb.minX > clipBB.maxX + 1e-4 || sbb.maxY < clipBB.minY - 1e-4 || sbb.minY > clipBB.maxY + 1e-4) {
           continue;
         }
-        const isClosed = path.closed || closeAll || effFill || (sampled.length >= 3 && samePoint(sampled[0], sampled[sampled.length - 1], 1e-3));
-        // Check if completely inside clip mask (no crossings and all vertices inside) -> preserve native curves untouched!
+        const isClosed = path.closed || closeAll || (sampled.length >= 3 && samePoint(sampled[0], sampled[sampled.length - 1], 1e-3));
+        const chainPts =
+          isClosed && sampled.length >= 2 && !samePoint(sampled[0], sampled[sampled.length - 1], 1e-5)
+            ? [...sampled, sampled[0]]
+            : sampled;
         let needsClip = false;
-        const segCount = isClosed ? sampled.length : Math.max(0, sampled.length - 1);
-        for (let i = 0; i < sampled.length; i++) {
-          if (!pointInLoopsEvenOdd(sampled[i], clipPolys)) {
+        for (let i = 0; i < chainPts.length; i++) {
+          if (!pointInLoopsEvenOdd(chainPts[i], clipPolys)) {
             needsClip = true;
             break;
           }
         }
         if (!needsClip) {
-          for (let i = 0; i < segCount; i++) {
-            if (segCrossesAnyClipEdge(sampled[i], sampled[(i + 1) % sampled.length], clipPolys)) {
+          for (let i = 0; i < chainPts.length - 1; i++) {
+            if (segCrossesAnyClipEdge(chainPts[i], chainPts[i + 1], clipPolys)) {
               needsClip = true;
               break;
             }
           }
         }
         if (needsClip) {
-          if (isClosed && sampled.length >= 3) {
-            const clippedLoops = booleanLoops2D([sampled], clipPolys, 'intersect');
-            for (const loop of clippedLoops) {
-              if (loop.length < 3) continue;
-              this.pushEntity({
-                ...makeBase(),
-                type: 'polyline',
-                vertices: loop.map((p) => ({ x: p.x, y: p.y })),
-                closed: true,
-              });
-            }
-          } else if (sampled.length >= 2) {
-            const clippedChains = clipOpenPolylineToLoops(sampled, clipPolys);
+          if (chainPts.length >= 2) {
+            const clippedChains = clipOpenPolylineToLoops(chainPts, clipPolys);
             for (const chain of clippedChains) {
               if (chain.length === 2) {
                 this.pushEntity({ ...makeBase(), type: 'line', p1: chain[0], p2: chain[1] });
               } else if (chain.length > 2) {
+                const chainClosed = chain.length >= 4 && samePoint(chain[0], chain[chain.length - 1], 1e-4);
+                const verts = chainClosed ? chain.slice(0, -1) : chain;
                 this.pushEntity({
                   ...makeBase(),
                   type: 'polyline',
-                  vertices: chain.map((p) => ({ x: p.x, y: p.y })),
-                  closed: false,
+                  vertices: verts.map((p) => ({ x: p.x, y: p.y })),
+                  closed: chainClosed,
                 });
               }
             }
@@ -1941,7 +2103,7 @@ class ContentInterpreter {
     let current: VectorSubPath | null = null;
     let cursor: Point2D = { x: 0, y: 0 }; // user space
     let start: Point2D = { x: 0, y: 0 };
-    let pendingClip = false;
+    let pendingClip: 'nonzero' | 'evenodd' | null = null;
 
     let textMatrix = matIdentity();
     let lineMatrix = matIdentity();
@@ -1993,25 +2155,34 @@ class ContentInterpreter {
     };
     const endPath = (stroke: boolean, fill: boolean, close = false) => {
       if (stroke || fill) this.paint(paths, gs, stroke, fill, close, activeLayer());
-      if (pendingClip && paths.length > 0) {
+      if (pendingClip !== null && paths.length > 0) {
         const nextLoops: Point2D[][] = [];
         for (const p of paths) {
           const pts = subPathToSampledPoints(p, Math.max(this.curveToleranceMm, 0.05));
           if (pts.length >= 3) nextLoops.push(pts);
         }
-        // Real Illustrator clipping masks are either inside a `q ... Q` graphics group (`stack.length > 0`)
-        // or non-rectangular shapes; top-level rectangular `re W n` are page/bleed boxes.
-        const isScopedMask = stack.length > 0 || !isAxisAlignedRectLoop(nextLoops);
+        // Real Illustrator clipping masks are either inside a `q ... Q` graphics group (`stack.length > 0`),
+        // inside a Form XObject (`depth > 0`), or non-rectangular shapes; top-level rectangular `re W n` are page/bleed boxes.
+        const isScopedMask = stack.length > 0 || depth > 0 || !isAxisAlignedRectLoop(nextLoops);
         if (nextLoops.length > 0 && isScopedMask && !isTrivialArtboardClip(nextLoops, artboardBBox)) {
-          const combined =
-            gs.clipPolygons && gs.clipPolygons.length > 0
-              ? booleanLoops2D(gs.clipPolygons, nextLoops, 'intersect')
-              : nextLoops;
-          gs.clipPolygons = combined;
-          gs.clipBBox = loopsBBox(combined);
+          if (gs.clipPolygons !== null && gs.clipPolygons.length === 0) {
+            // Already empty clip intersection: stays empty until Q restores graphics state.
+            gs.clipPolygons = [];
+            gs.clipBBox = null;
+          } else {
+            const normalized = normalizeClipLoops(nextLoops, pendingClip);
+            const combined =
+              gs.clipPolygons !== null
+                ? booleanLoops2D(gs.clipPolygons, normalized, 'intersect')
+                : normalized;
+            if (totalLoopVertices(combined) <= MAX_CLIP_VERTICES * 4) {
+              gs.clipPolygons = combined;
+              gs.clipBBox = loopsBBox(combined);
+            }
+          }
         }
       }
-      pendingClip = false;
+      pendingClip = null;
       paths = [];
       current = null;
     };
@@ -2163,8 +2334,10 @@ class ContentInterpreter {
 
         // Clipping path operators — applied at path termination (`n`, `S`, `f`, etc.); never emit cut lines on `n`
         case 'W':
+          pendingClip = 'nonzero';
+          break;
         case 'W*':
-          pendingClip = true;
+          pendingClip = 'evenodd';
           break;
 
         // Path construction

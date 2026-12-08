@@ -587,11 +587,12 @@ describe('AIIMPORT — Adobe Illustrator (.ai) Importer', () => {
       // 2. Spot color fill-only shape -> MUST NOT turn into #ffffff and MUST NOT be deleted!
       '/CS0 cs 1 scn',
       `${pt(55)} ${pt(5)} ${pt(20)} ${pt(20)} re f`,
-      // 3. Real Illustrator clipping mask inside q ... Q: 50x40 mm window at (10, 40) clipping a 100x40 mm rectangle & open diagonal line
+      // 3. Real Illustrator clipping mask inside q ... Q: 50x40 mm window at (10, 40) clipping a filled 100x40 mm rectangle & open horizontal line
       'q',
       `${pt(10)} ${pt(40)} ${pt(50)} ${pt(40)} re W n`,
+      '0 0 1 rg',
+      `${pt(0)} ${pt(40)} ${pt(100)} ${pt(40)} re f`,
       '0 0 1 RG 0.2835 w',
-      `${pt(0)} ${pt(40)} ${pt(100)} ${pt(40)} re S`,
       `${pt(0)} ${pt(60)} m ${pt(100)} ${pt(60)} l S`,
       'Q',
     ].join('\n');
@@ -628,5 +629,110 @@ describe('AIIMPORT — Adobe Illustrator (.ai) Importer', () => {
     expect(clippedLine.type).toBe('line');
     expect(Math.min(clippedLine.p1.x, clippedLine.p2.x)).toBeCloseTo(10, 1);
     expect(Math.max(clippedLine.p1.x, clippedLine.p2.x)).toBeCloseTo(60, 1);
+  });
+
+  it('handles Council R1 clipping & color-space edge cases: empty nested clip, stroked path outside clip, W vs W*, enclosed clip hole & /Separation /Lab + /Indexed', async () => {
+    const pt = (mm: number) => (mm * MM_TO_PT).toFixed(4);
+
+    // 1. Disjoint nested clipping masks -> empty clip suppresses painting (0 entities inside), Q restores
+    const emptyClipStream = [
+      'q',
+      `${pt(0)} ${pt(0)} ${pt(10)} ${pt(10)} re W n`,
+      'q',
+      `${pt(20)} ${pt(20)} ${pt(10)} ${pt(10)} re W n`,
+      '0 0 0 RG 0.5 w',
+      `${pt(0)} ${pt(0)} m ${pt(30)} ${pt(30)} l S`,
+      'Q',
+      'Q',
+    ].join('\n');
+    const emptyClipBytes = buildPdfAi([
+      '<< /Type /Catalog /Pages 2 0 R >>',
+      '<< /Type /Pages /Kids [3 0 R] /Count 1 /MediaBox [0 0 300 300] >>',
+      '<< /Type /Page /Parent 2 0 R /Contents 4 0 R >>',
+      { dict: '', stream: ascii(emptyClipStream) },
+    ]);
+    expect((await importAiToCadDocument(emptyClipBytes, 'EmptyClip.ai')).vectorCount).toBe(0);
+
+    // 2. Closed stroked rectangle surrounding a smaller clip window -> 0 visible strokes (never invents mask contour!)
+    const strokeOutsideMask = [
+      'q',
+      `${pt(20)} ${pt(20)} ${pt(30)} ${pt(30)} re W n`,
+      '0 0 0 RG 0.5 w',
+      `${pt(0)} ${pt(0)} ${pt(80)} ${pt(80)} re S`,
+      'Q',
+    ].join('\n');
+    const strokeOutsideBytes = buildPdfAi([
+      '<< /Type /Catalog /Pages 2 0 R >>',
+      '<< /Type /Pages /Kids [3 0 R] /Count 1 /MediaBox [0 0 400 400] >>',
+      '<< /Type /Page /Parent 2 0 R /Contents 4 0 R >>',
+      { dict: '', stream: ascii(strokeOutsideMask) },
+    ]);
+    expect((await importAiToCadDocument(strokeOutsideBytes, 'StrokeOutsideMask.ai')).vectorCount).toBe(0);
+
+    // 3. W (nonzero) vs W* (even-odd) on two same-direction nested rectangles
+    const mkNestedClip = (op: 'W' | 'W*') =>
+      buildPdfAi([
+        '<< /Type /Catalog /Pages 2 0 R >>',
+        '<< /Type /Pages /Kids [3 0 R] /Count 1 /MediaBox [0 0 400 400] >>',
+        '<< /Type /Page /Parent 2 0 R /Contents 4 0 R >>',
+        {
+          dict: '',
+          stream: ascii(
+            [
+              'q',
+              `${pt(0)} ${pt(0)} ${pt(100)} ${pt(100)} re`,
+              `${pt(20)} ${pt(20)} ${pt(60)} ${pt(60)} re ${op} n`,
+              '0 0 0 RG 0.5 w',
+              `${pt(30)} ${pt(50)} m ${pt(70)} ${pt(50)} l S`,
+              'Q',
+            ].join('\n'),
+          ),
+        },
+      ]);
+    expect((await importAiToCadDocument(mkNestedClip('W'), 'NonZeroClip.ai')).vectorCount).toBe(1);
+    expect((await importAiToCadDocument(mkNestedClip('W*'), 'EvenOddClip.ai')).vectorCount).toBe(0);
+
+    // 4. Filled rectangle enclosing an even-odd clip hole must preserve the clip hole (2 output loops!)
+    const enclosedHoleStream = [
+      'q',
+      `${pt(0)} ${pt(0)} ${pt(100)} ${pt(100)} re`,
+      `${pt(40)} ${pt(40)} ${pt(20)} ${pt(20)} re W* n`,
+      '1 0 0 rg',
+      `${pt(10)} ${pt(10)} ${pt(80)} ${pt(80)} re f`,
+      'Q',
+    ].join('\n');
+    const enclosedHoleRes = await importAiToCadDocument(
+      buildPdfAi([
+        '<< /Type /Catalog /Pages 2 0 R >>',
+        '<< /Type /Pages /Kids [3 0 R] /Count 1 /MediaBox [0 0 400 400] >>',
+        '<< /Type /Page /Parent 2 0 R /Contents 4 0 R >>',
+        { dict: '', stream: ascii(enclosedHoleStream) },
+      ]),
+      'EnclosedClipHole.ai',
+    );
+    expect(enclosedHoleRes.vectorCount).toBe(2);
+
+    // 5. /Separation with /Lab alternate space (Illustrator CC Pantone+) & /Indexed color space: fill-only shapes survive with non-white color
+    const labAndIndexedStream = [
+      '/CSLab cs 1 scn',
+      `${pt(5)} ${pt(5)} ${pt(20)} ${pt(20)} re f`,
+      '/CSIdx cs 1 scn',
+      `${pt(35)} ${pt(5)} ${pt(20)} ${pt(20)} re f`,
+    ].join('\n');
+    const labRes = await importAiToCadDocument(
+      buildPdfAi([
+        '<< /Type /Catalog /Pages 2 0 R >>',
+        '<< /Type /Pages /Kids [3 0 R] /Count 1 /MediaBox [0 0 300 300] >>',
+        '<< /Type /Page /Parent 2 0 R /Resources << /ColorSpace << /CSLab 5 0 R /CSIdx 7 0 R >> >> /Contents 4 0 R >>',
+        { dict: '', stream: ascii(labAndIndexedStream) },
+        '[/Separation /PANTONE#20185#20C [/Lab << /WhitePoint [0.9642 1 0.8249] >>] 6 0 R]',
+        '<< /FunctionType 2 /Domain [0 1] /C0 [100 0 0] /C1 [48 75 49] /N 1 >>',
+        '[/Indexed /DeviceRGB 1 <000000FF0000>]',
+      ]),
+      'PantoneLabAndIndexed.ai',
+    );
+    expect(labRes.vectorCount).toBe(2);
+    expect(labRes.doc.entities[0].color).not.toBe('#ffffff');
+    expect(labRes.doc.entities[1].color).not.toBe('#ffffff');
   });
 });

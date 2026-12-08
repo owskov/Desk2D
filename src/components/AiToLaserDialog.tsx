@@ -484,7 +484,7 @@ export function AiToLaserDialog(props: AiToLaserDialogProps): React.ReactElement
         </>
       ),
       accept: '.ai,.svg,.pdf,.dxf,.dwg',
-      acceptLabel: '.AI · .SVG · .PDF · .DXF',
+      acceptLabel: '.AI · .SVG · .PDF · .DXF · .DWG',
       outputExt: options.outputFormat === 'svg' ? '.svg' : '.dxf',
       defaultSuffix: '_laser',
       downloadOnly: true,

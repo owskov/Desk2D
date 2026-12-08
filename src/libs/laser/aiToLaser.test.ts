@@ -440,4 +440,201 @@ describe('AI-to-Laser Studio Engine (aiToLaser.ts)', () => {
     const appended = applyAiLaserToDocument(baseDoc, scopedRes, { append: true });
     expect(appended.entities.length).toBe(baseDoc.entities.length + scopedRes.allEntities.length);
   });
+
+  it('passes all Council R1 geometry & CAM regression checks (units, dedupe, polygon tolerance, self-X QA, 2-arc loops, scaled bridges, thin webs, SVG bounds, symmetric crossing, R12 arcs)', () => {
+    // 1. Imperial (in) scoped Apply & append preserve destination units + convert mm output back to inches + unhide CUT layer
+    const inDoc = createBlankDocument('ImperialPart', 'in');
+    inDoc.layers.push({
+      name: 'CUT',
+      color: '#ef4444',
+      linetype: 'CONTINUOUS',
+      lineweight: 0.1,
+      visible: false,
+      frozen: true,
+      locked: false,
+      printable: true,
+    });
+    const keepInch = makeRectPolyline(0, 0, 1, 1, '0');
+    const selInch = makeRectPolyline(3, 0, 2, 1, '0');
+    inDoc.entities = [keepInch, selInch];
+    const inRes = prepareAiForLaser(inDoc, getAiLaserPreset('auto'), new Set([selInch.id]));
+    const scopedIn = applyAiLaserToDocument(inDoc, inRes, { scopeIds: new Set([selInch.id]) });
+    expect(scopedIn.settings.units).toBe('in');
+    const cutLayer = scopedIn.layers.find((l) => l.name === 'CUT');
+    expect(cutLayer?.visible).toBe(true);
+    expect(cutLayer?.frozen).toBe(false);
+    const appliedCut = scopedIn.entities.find((e) => e.layer === 'CUT') as PolylineEntity;
+    const cutXs = appliedCut.vertices.map((v) => v.x);
+    expect(Math.max(...cutXs) - Math.min(...cutXs)).toBeCloseTo(2, 2); // 2 inches, NOT 50.8!
+    const keptEnt = scopedIn.entities.find((e) => e.id === keepInch.id) as PolylineEntity;
+    expect(Math.max(...keptEnt.vertices.map((v) => v.x)) - Math.min(...keptEnt.vertices.map((v) => v.x))).toBeCloseTo(1, 3);
+
+    // 2. Duplicate detector keeps distinct mirrored triangles sharing bbox, area & perimeter
+    const triDoc = createBlankDocument('MirroredTris', 'mm');
+    const tri1: PolylineEntity = {
+      ...makeRectPolyline(0, 0, 10, 10, '0'),
+      vertices: [{ x: 0, y: 0 }, { x: 10, y: 0 }, { x: 2, y: 10 }],
+    };
+    const tri2: PolylineEntity = {
+      ...makeRectPolyline(0, 0, 10, 10, '0'),
+      vertices: [{ x: 0, y: 0 }, { x: 10, y: 0 }, { x: 8, y: 10 }],
+    };
+    triDoc.entities = [tri1, tri2];
+    const triRes = prepareAiForLaser(triDoc, { ...getAiLaserPreset('auto'), mergeOverlappingCuts: 'off' });
+    expect(triRes.stats.duplicatesRemoved).toBe(0);
+    expect(triRes.stats.cutCount).toBe(2);
+
+    // 3. Regular 12-gon and 16-gon (R=100 mm) are NEVER rounded to circles or arcs beyond tol=0.03 mm
+    for (const sides of [12, 16]) {
+      const polyPts = Array.from({ length: sides }, (_, k) => ({
+        x: 100 * Math.cos((k / sides) * Math.PI * 2),
+        y: 100 * Math.sin((k / sides) * Math.PI * 2),
+      }));
+      const fit = fitSmoothArcsToPoints(polyPts, true, 0.03);
+      expect(fit.circle).toBeUndefined();
+      expect(fit.arcCount).toBe(0);
+      expect(fit.vertices.length).toBe(sides);
+    }
+
+    // 4. Unrepaired self-intersection (bowtie under Preserve Exact Curves) flags ready=false & warning
+    const bowDoc = createBlankDocument('Bowtie', 'mm');
+    bowDoc.entities = [{
+      ...makeRectPolyline(0, 0, 40, 40, '0'),
+      vertices: [{ x: 0, y: 0 }, { x: 40, y: 40 }, { x: 40, y: 0 }, { x: 0, y: 40 }],
+    }];
+    const bowRes = prepareAiForLaser(bowDoc, getAiLaserPreset('exact-curves'));
+    expect(bowRes.stats.selfIntersectionsAfter).toBe(1);
+    expect(bowRes.ready).toBe(false);
+    expect(bowRes.warnings.some((w) => /self-intersecting/i.test(w))).toBe(true);
+
+    // 5. Valid 2-vertex closed bulged polyline (two semicircles) stays closed on CUT
+    const twoVertDoc = createBlankDocument('TwoArcCircle', 'mm');
+    twoVertDoc.entities = [{
+      id: createId(),
+      type: 'polyline',
+      layer: '0',
+      color: '#ef4444',
+      linetype: 'CONTINUOUS',
+      lineweight: 0.1,
+      ltscale: 1,
+      visible: true,
+      closed: true,
+      vertices: [{ x: 0, y: 0, bulge: 1 }, { x: 20, y: 0, bulge: 1 }],
+    }];
+    const twoVertRes = prepareAiForLaser(twoVertDoc, getAiLaserPreset('auto'));
+    expect(twoVertRes.ready).toBe(true);
+    expect(twoVertRes.stats.openCutsBefore).toBe(0);
+    expect(twoVertRes.stats.cutCount).toBe(1);
+    expect(twoVertRes.stats.scoreCount).toBe(0);
+
+    // 6. targetWidthMm scaling runs BEFORE bridging so bridgeWidthMm=2 stays exact 2 mm in final output!
+    const scaleStencilDoc = createBlankDocument('ScaledStencil', 'mm');
+    scaleStencilDoc.entities = [
+      makeRectPolyline(0, 0, 100, 100, '0'),
+      makeRectPolyline(15, 15, 70, 70, '0'),
+      makeRectPolyline(35, 35, 30, 30, '0'),
+    ];
+    const scaledStencilRes = prepareAiForLaser(scaleStencilDoc, {
+      ...getAiLaserPreset('auto'),
+      targetWidthMm: 20,
+      bridgeWidthMm: 2.0,
+      bridgeCount: 2,
+    });
+    expect(scaledStencilRes.ready).toBe(true);
+    expect(scaledStencilRes.stats.widthMm).toBeCloseTo(20, 1);
+    expect(scaledStencilRes.stats.islandsBridged).toBe(1);
+    // Measure actual minimum boundary-to-boundary distance between the two split cutout halves (must be ~2.0 mm, NOT 0.4 mm!)
+    const splitHalves = scaledStencilRes.cutEntities
+      .filter((e): e is PolylineEntity => e.type === 'polyline')
+      .filter((pl) => {
+        const xs = pl.vertices.map((v) => v.x);
+        return Math.max(...xs) - Math.min(...xs) < 18;
+      });
+    expect(splitHalves.length).toBe(2);
+    let minBridgeGap = Infinity;
+    const ptsA = splitHalves[0].vertices;
+    const ptsB = splitHalves[1].vertices;
+    for (const a of ptsA) {
+      for (let j = 0; j < ptsB.length; j++) {
+        const b1 = ptsB[j];
+        const b2 = ptsB[(j + 1) % ptsB.length];
+        const dx = b2.x - b1.x;
+        const dy = b2.y - b1.y;
+        const l2 = dx * dx + dy * dy;
+        const t = l2 > 1e-12 ? Math.max(0, Math.min(1, ((a.x - b1.x) * dx + (a.y - b1.y) * dy) / l2)) : 0;
+        const d = Math.hypot(a.x - (b1.x + t * dx), a.y - (b1.y + t * dy));
+        if (d < minBridgeGap) minBridgeGap = d;
+      }
+    }
+    expect(minBridgeGap).toBeCloseTo(2.0, 1);
+
+    // 7. Edge-to-edge thin-web detection catches 0.2 mm bottom gap between outer (0..100) and inner (40, 0.2, 20, 20)
+    const webDoc = createBlankDocument('ThinWeb', 'mm');
+    webDoc.entities = [
+      makeRectPolyline(0, 0, 100, 100, '0'),
+      makeRectPolyline(40, 0.2, 20, 20, '0'),
+    ];
+    const webRes = prepareAiForLaser(webDoc, { ...getAiLaserPreset('auto'), minWebMm: 0.8 });
+    expect(webRes.stats.thinWebsCount).toBeGreaterThanOrEqual(1);
+    expect(webRes.warnings.some((w) => /narrow web/i.test(w))).toBe(true);
+
+    // 8. SVG export bounds include SCORE geometry outside CUT bounds
+    const svgOutDoc = createBlankDocument('WideScore', 'mm');
+    addLayer(svgOutDoc, 'Score', true, '#0055ff');
+    svgOutDoc.entities = [
+      makeRectPolyline(0, 0, 10, 10, '0'),
+      { id: createId(), type: 'line', layer: 'Score', color: '#0055ff', linetype: 'CONTINUOUS', lineweight: 0.1, ltscale: 1, visible: true, p1: { x: 50, y: 5 }, p2: { x: 70, y: 5 } },
+    ];
+    const svgOutRes = prepareAiForLaser(svgOutDoc, getAiLaserPreset('auto'));
+    const svgText = writeAiLaserSvg(svgOutRes, 'WideScore');
+    const widthMatch = svgText.match(/width="([0-9.]+)mm"/);
+    expect(Number(widthMatch?.[1] ?? 0)).toBeGreaterThanOrEqual(71);
+
+    // 9. Symmetric T-junction crossing detection works in both entity orders (A, B) and (B, A)
+    const sqLarge = makeRectPolyline(0, 0, 100, 100, '0');
+    const pokeTab: PolylineEntity = {
+      ...makeRectPolyline(0, 0, 40, 50, '0'),
+      vertices: [{ x: 0, y: 0 }, { x: 20, y: 50 }, { x: 40, y: 0 }, { x: 40, y: -50 }, { x: 0, y: -50 }],
+    };
+    const asymDoc1 = createBlankDocument('Asym1', 'mm');
+    asymDoc1.entities = [sqLarge, pokeTab];
+    const asymRes1 = prepareAiForLaser(asymDoc1, { ...getAiLaserPreset('auto'), mergeOverlappingCuts: 'off' });
+    expect(asymRes1.stats.crossingsAfter).toBeGreaterThanOrEqual(1);
+
+    // 10. Depth-3 hole inside depth-2 island moves together in to-score mode (0 floating islands left on CUT!)
+    const deepDoc = createBlankDocument('Depth3', 'mm');
+    deepDoc.entities = [
+      makeRectPolyline(0, 0, 100, 100, '0'),
+      makeRectPolyline(10, 10, 80, 80, '0'),
+      makeRectPolyline(20, 20, 60, 60, '0'),
+      makeRectPolyline(35, 35, 30, 30, '0'),
+    ];
+    const deepRes = prepareAiForLaser(deepDoc, { ...getAiLaserPreset('auto'), floatingIslands: 'to-score' });
+    expect(deepRes.ready).toBe(true);
+    expect(deepRes.stats.floatingIslandsAfter).toBe(0);
+    expect(deepRes.stats.scoreCount).toBe(2);
+
+    // 11. DXF R12 normalizes negative ARC angles into [0, 360)
+    const arcDoc = createBlankDocument('NegArc', 'mm');
+    arcDoc.entities = [
+      makeRectPolyline(0, 0, 100, 100, '0'),
+      {
+        id: createId(),
+        type: 'arc',
+        layer: '0',
+        color: '#ef4444',
+        linetype: 'CONTINUOUS',
+        lineweight: 0.1,
+        ltscale: 1,
+        visible: true,
+        center: { x: 50, y: 50 },
+        radius: 10,
+        startAngle: -Math.PI / 2,
+        endAngle: Math.PI / 2,
+      },
+    ];
+    const arcRes = prepareAiForLaser(arcDoc, getAiLaserPreset('auto'));
+    const r12 = writeAiLaserDxf(arcRes, 'dxf-r12', 'NegArc');
+    expect(r12).toContain('\r\n50\r\n270\r\n51\r\n90\r\n');
+  });
 });

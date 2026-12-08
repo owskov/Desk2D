@@ -955,7 +955,9 @@ export function BatchFileStudio<R>(props: BatchFileStudioProps<R>): React.ReactE
 
   const notSavedBanner = (snap: SaveSnapshot, msg: string): { kind: 'ok' | 'warn'; text: string } => {
     const left = [...snap.failed, ...snap.blocked];
-    return left.length > 0 ? { kind: 'warn', text: `${msg} Not saved: ${left.join(', ')}` } : { kind: 'ok', text: msg };
+    return left.length > 0
+      ? { kind: 'warn', text: `${msg} ${da ? 'Ikke gemt' : 'Not saved'}: ${left.join(', ')}` }
+      : { kind: 'ok', text: msg };
   };
 
   const handleSave = async () => {
@@ -967,7 +969,12 @@ export function BatchFileStudio<R>(props: BatchFileStudioProps<R>): React.ReactE
       const built = await buildSnapshot();
       if (closedRef.current) return; // Discard & Close while the outputs were built: nothing happens
       if (built === 'changed') {
-        setBanner({ kind: 'warn', text: 'Settings or files changed while saving — nothing was written. Wait for processing to finish, then Save again.' });
+        setBanner({
+          kind: 'warn',
+          text: da
+            ? 'Indstillinger eller filer ændrede sig under gemning — intet blev gemt. Vent til behandlingen er færdig, og tryk Gem igen.'
+            : 'Settings or files changed while saving — nothing was written. Wait for processing to finish, then Save again.',
+        });
         return;
       }
       const snap = built;
@@ -976,12 +983,20 @@ export function BatchFileStudio<R>(props: BatchFileStudioProps<R>): React.ReactE
           kind: 'warn',
           text:
             items.length === 0
-              ? `Nothing to save yet — click “+ Add Files…” or drop ${operation.acceptLabel} files here.`
+              ? da
+                ? `Intet at gemme endnu — klik “+ Tilføj filer…” eller træk ${operation.acceptLabel}-filer herind.`
+                : `Nothing to save yet — click “+ Add Files…” or drop ${operation.acceptLabel} files here.`
               : items.every((it) => isSaveExcluded(it))
-                ? `The open drawing is changed in place with “${operation.applyToDrawing?.label ?? 'Apply'}” (one Undo step). Add ${operation.acceptLabel} files for a batch Save.`
+                ? da
+                  ? `Den åbne tegning ændres direkte med “${operation.applyToDrawing?.label ?? 'Anvend'}” (ét fortryd-trin). Tilføj ${operation.acceptLabel}-filer for batch-gem.`
+                  : `The open drawing is changed in place with “${operation.applyToDrawing?.label ?? 'Apply'}” (one Undo step). Add ${operation.acceptLabel} files for a batch Save.`
                 : snap.blocked.length > 0
-                  ? `Nothing to save — ${snap.blocked.slice(0, 3).join('; ')}${snap.blocked.length > 3 ? ` (+${snap.blocked.length - 3} more)` : ''}. Fix those rows (filter “To check”) first.`
-                  : `Nothing to save — every file is excluded, still processing or has no output${snap.failed.length > 0 ? ` (${snap.failed.join(', ')})` : ''}. Tick “Save” on a row or fix the errors first.`,
+                  ? da
+                    ? `Intet at gemme — ${snap.blocked.slice(0, 3).join('; ')}${snap.blocked.length > 3 ? ` (+${snap.blocked.length - 3} mere)` : ''}. Ret de rækker (filter “Til tjek”) først.`
+                    : `Nothing to save — ${snap.blocked.slice(0, 3).join('; ')}${snap.blocked.length > 3 ? ` (+${snap.blocked.length - 3} more)` : ''}. Fix those rows (filter “To check”) first.`
+                  : da
+                    ? `Intet at gemme — alle filer er udeladt, under behandling eller uden output${snap.failed.length > 0 ? ` (${snap.failed.join(', ')})` : ''}. Sæt flueben i “Gem” eller ret fejlene først.`
+                    : `Nothing to save — every file is excluded, still processing or has no output${snap.failed.length > 0 ? ` (${snap.failed.join(', ')})` : ''}. Tick “Save” on a row or fix the errors first.`,
         });
         return;
       }
@@ -990,12 +1005,20 @@ export function BatchFileStudio<R>(props: BatchFileStudioProps<R>): React.ReactE
         try {
           dir = await (window as unknown as { showDirectoryPicker: (o: unknown) => Promise<BrowserDirHandle> }).showDirectoryPicker({ mode: 'readwrite' });
         } catch {
-          setBanner({ kind: 'info', text: 'Folder selection cancelled — nothing was written.' });
+          setBanner({
+            kind: 'info',
+            text: da ? 'Valg af mappe annulleret — intet blev gemt.' : 'Folder selection cancelled — nothing was written.',
+          });
           return;
         }
         const existing = await existingIn(dir, snapshotTargets(snap).map((t) => t.name));
         if (!snapshotCurrent(snap)) {
-          setBanner({ kind: 'info', text: 'Something changed while the folder was checked — nothing was written. Press Save again.' });
+          setBanner({
+            kind: 'info',
+            text: da
+              ? 'Noget ændrede sig mens mappen blev tjekket — intet blev gemt. Tryk Gem igen.'
+              : 'Something changed while the folder was checked — nothing was written. Press Save again.',
+          });
           return;
         }
         if (existing.length > 0) {
@@ -1028,7 +1051,13 @@ export function BatchFileStudio<R>(props: BatchFileStudioProps<R>): React.ReactE
         onLog?.(`${operation.title}: ${msg}`);
       }
     } catch (err) {
-      setBanner({ kind: 'error', text: `Save failed: ${err instanceof Error ? err.message : String(err)}.${operation.downloadOnly ? '' : ' Try “ZIP download” instead.'}` });
+      const em = err instanceof Error ? err.message : String(err);
+      setBanner({
+        kind: 'error',
+        text: da
+          ? `Gemning fejlede: ${em}.${operation.downloadOnly ? '' : ' Prøv “ZIP-download” i stedet.'}`
+          : `Save failed: ${em}.${operation.downloadOnly ? '' : ' Try “ZIP download” instead.'}`,
+      });
     } finally {
       savingRef.current = false;
       setSaving(false);
@@ -1278,7 +1307,6 @@ export function BatchFileStudio<R>(props: BatchFileStudioProps<R>): React.ReactE
         role="dialog"
         aria-modal="true"
         aria-labelledby={titleId}
-        aria-label={operation.title}
         data-testid="batch-file-studio"
         data-operation={operation.id}
         tabIndex={-1}

@@ -257,6 +257,7 @@ export interface AiLaserStats {
   duplicatesRemoved: number;
   microSegmentsRemoved: number;
   selfIntersectionsBefore: number;
+  selfIntersectionsAfter: number;
   selfIntersectionsRepaired: number;
   crossingsBefore: number;
   crossingsAfter: number;
@@ -285,6 +286,8 @@ export interface AiLaserPreviewPath {
 export interface AiLaserPreview {
   bbox: { minX: number; minY: number; maxX: number; maxY: number } | null;
   cutBBox: { minX: number; minY: number; maxX: number; maxY: number } | null;
+  /** Bounds of all final exported entities (CUT + SCORE + ENGRAVE), excluding ignored/hidden before-geometry. */
+  outputBBox: { minX: number; minY: number; maxX: number; maxY: number } | null;
   before: AiLaserPreviewPath[];
   after: AiLaserPreviewPath[];
   beforeOpenEnds: Point2D[];
@@ -453,7 +456,14 @@ function sampleEntityPoints(e: CadEntity, tolMm = 0.05): { pts: Point2D[]; close
       return { pts, closed: Boolean(e.closed) && pts.length >= 3 };
     }
     case 'ellipse': {
-      const pts = getCachedEllipsePoints(e, 64);
+      const maxR = Math.max(e.rx, e.ry, 1);
+      const sweep =
+        e.startAngle === undefined || e.endAngle === undefined
+          ? TWO_PI
+          : Math.min(TWO_PI, Math.abs(e.endAngle - e.startAngle));
+      const dTheta = 2 * Math.acos(Math.max(-1, Math.min(1, 1 - Math.max(tolMm, 0.005) / maxR)));
+      const steps = Math.max(32, Math.min(512, Math.ceil(sweep / Math.max(dTheta, 0.01))));
+      const pts = getCachedEllipsePoints(e, steps);
       const closed = e.startAngle === undefined || e.endAngle === undefined || Math.abs(e.endAngle - e.startAngle) >= TWO_PI - 1e-4;
       return { pts: pts.map((p) => ({ x: p.x, y: p.y })), closed };
     }
@@ -474,7 +484,11 @@ function sampleEntityPoints(e: CadEntity, tolMm = 0.05): { pts: Point2D[]; close
 function isEntityClosed(e: CadEntity): boolean {
   if (e.type === 'circle') return true;
   if (e.type === 'arc') return arcCcw(e).sweep >= TWO_PI - 1e-4;
-  if (e.type === 'polyline') return Boolean(e.closed) && e.vertices.length >= 3;
+  if (e.type === 'polyline') {
+    if (!e.closed) return false;
+    if (e.vertices.length >= 3) return true;
+    return e.vertices.length === 2 && e.vertices.some((v) => v.bulge && Math.abs(v.bulge) > 1e-6);
+  }
   if (e.type === 'spline') {
     if (e.closed) return true;
     return e.points.length >= 3 && samePt(e.points[0], e.points[e.points.length - 1], 1e-3);
@@ -503,7 +517,21 @@ function entityEndpoints(e: CadEntity): { start: Point2D; end: Point2D } | null 
       end: { x: e.center.x + e.radius * Math.cos(s + sweep), y: e.center.y + e.radius * Math.sin(s + sweep) },
     };
   }
-  if (e.type === 'polyline' && !e.closed && e.vertices.length >= 2) {
+  if (e.type === 'ellipse' && !isEntityClosed(e)) {
+    const rot = e.rotation ?? 0;
+    const cosR = Math.cos(rot);
+    const sinR = Math.sin(rot);
+    const ptAt = (t: number): Point2D => {
+      const lx = e.rx * Math.cos(t);
+      const ly = e.ry * Math.sin(t);
+      return {
+        x: e.center.x + lx * cosR - ly * sinR,
+        y: e.center.y + lx * sinR + ly * cosR,
+      };
+    };
+    return { start: ptAt(e.startAngle ?? 0), end: ptAt(e.endAngle ?? TWO_PI) };
+  }
+  if (e.type === 'polyline' && !isEntityClosed(e) && e.vertices.length >= 2) {
     return {
       start: { x: e.vertices[0].x, y: e.vertices[0].y },
       end: { x: e.vertices[e.vertices.length - 1].x, y: e.vertices[e.vertices.length - 1].y },
@@ -621,32 +649,35 @@ function findFirstLoopCrossing(ptsA: readonly Point2D[], ptsB: readonly Point2D[
   }
 
   // Also detect partial overlaps whose boundaries meet at exact T-junctions or collinear shared edges
-  // (e.g. two overlapping rectangles sharing the same top/bottom baseline): some edge midpoint of A
-  // lies strictly inside B while another edge midpoint of A lies strictly outside B.
-  let insidePt: Point2D | null = null;
-  let hasOutside = false;
-  const stepA = Math.max(1, Math.floor(nA / 24));
-  for (let i = 0; i < nA; i += stepA) {
-    const a1 = ptsA[i];
-    const a2 = ptsA[(i + 1) % nA];
-    const mid = { x: (a1.x + a2.x) * 0.5, y: (a1.y + a2.y) * 0.5 };
-    // Ignore points lying right on B's boundary
-    let onBoundary = false;
-    for (const j of segsB) {
-      if (pointToSegDist(mid, ptsB[j], ptsB[(j + 1) % nB]).d < 1e-3) {
-        onBoundary = true;
-        break;
+  // (e.g. two overlapping rectangles sharing the same top/bottom baseline): check symmetrically (A in B and B in A).
+  const checkPartial = (src: readonly Point2D[], dst: readonly Point2D[], dstSegs: readonly number[]): Point2D | null => {
+    let insidePt: Point2D | null = null;
+    let hasOutside = false;
+    const nS = src.length;
+    const nD = dst.length;
+    const step = Math.max(1, Math.floor(nS / 24));
+    for (let i = 0; i < nS; i += step) {
+      const p1 = src[i];
+      const p2 = src[(i + 1) % nS];
+      const mid = { x: (p1.x + p2.x) * 0.5, y: (p1.y + p2.y) * 0.5 };
+      let onBoundary = false;
+      for (const j of dstSegs) {
+        if (pointToSegDist(mid, dst[j], dst[(j + 1) % nD]).d < 1e-3) {
+          onBoundary = true;
+          break;
+        }
       }
+      if (onBoundary) continue;
+      if (pointInPolygon(mid, dst)) {
+        if (!insidePt) insidePt = mid;
+      } else {
+        hasOutside = true;
+      }
+      if (insidePt && hasOutside) return insidePt;
     }
-    if (onBoundary) continue;
-    if (pointInPolygon(mid, ptsB)) {
-      if (!insidePt) insidePt = mid;
-    } else {
-      hasOutside = true;
-    }
-    if (insidePt && hasOutside) return insidePt;
-  }
-  return null;
+    return null;
+  };
+  return checkPartial(ptsA, ptsB, segsB) ?? checkPartial(ptsB, ptsA, segsA);
 }
 
 function scaleEntity(e: CadEntity, factor: number, origin: Point2D): CadEntity {
@@ -764,24 +795,98 @@ function cleanMicroSegments(pts: readonly Point2D[], closed: boolean, minSegMm: 
   return { pts: out, removed };
 }
 
-function entityCanonicalSignature(e: CadEntity, tolMm: number): string {
-  const q = (n: number) => Math.round(n / Math.max(0.01, tolMm));
-  if (e.type === 'circle') {
-    return `C:${q(e.center.x)},${q(e.center.y)},${q(e.radius)}`;
+function polygonCentroid(pts: readonly Point2D[]): Point2D {
+  if (pts.length === 0) return { x: 0, y: 0 };
+  let area2 = 0;
+  let cx = 0;
+  let cy = 0;
+  for (let i = 0; i < pts.length; i++) {
+    const a = pts[i];
+    const b = pts[(i + 1) % pts.length];
+    const cross = a.x * b.y - b.x * a.y;
+    area2 += cross;
+    cx += (a.x + b.x) * cross;
+    cy += (a.y + b.y) * cross;
   }
+  if (Math.abs(area2) > 1e-9) {
+    return { x: cx / (3 * area2), y: cy / (3 * area2) };
+  }
+  let sx = 0, sy = 0;
+  for (const p of pts) { sx += p.x; sy += p.y; }
+  return { x: sx / pts.length, y: sy / pts.length };
+}
+
+function pointToPolylineBoundaryDist(p: Point2D, pts: readonly Point2D[], closed: boolean): number {
+  const segCount = closed ? pts.length : Math.max(0, pts.length - 1);
+  let best = Infinity;
+  for (let i = 0; i < segCount; i++) {
+    const d = pointToSegDist(p, pts[i], pts[(i + 1) % pts.length]).d;
+    if (d < best) {
+      best = d;
+      if (best <= 1e-6) return best;
+    }
+  }
+  return best;
+}
+
+/** Exact bidirectional geometric equivalence check (handles reversed / rotated-start duplicates, rejects mirrored shapes). */
+function areCurvesGeometricallyEquivalent(
+  ptsA: readonly Point2D[],
+  closedA: boolean,
+  ptsB: readonly Point2D[],
+  closedB: boolean,
+  tolMm: number,
+): boolean {
+  if (closedA !== closedB || ptsA.length < 2 || ptsB.length < 2) return false;
+  const tol = Math.max(0.05, tolMm * 1.5);
+  if (!closedA) {
+    const fwd = samePt(ptsA[0], ptsB[0], tol) && samePt(ptsA[ptsA.length - 1], ptsB[ptsB.length - 1], tol);
+    const rev = samePt(ptsA[0], ptsB[ptsB.length - 1], tol) && samePt(ptsA[ptsA.length - 1], ptsB[0], tol);
+    if (!fwd && !rev) return false;
+  }
+  const checkOneWay = (src: readonly Point2D[], dst: readonly Point2D[], closed: boolean): boolean => {
+    const segCount = closed ? src.length : src.length - 1;
+    const step = Math.max(1, Math.floor(src.length / 48));
+    for (let i = 0; i < src.length; i += step) {
+      if (pointToPolylineBoundaryDist(src[i], dst, closed) > tol) return false;
+    }
+    for (let i = 0; i < segCount; i += step) {
+      const a = src[i];
+      const b = src[(i + 1) % src.length];
+      const mid = { x: (a.x + b.x) * 0.5, y: (a.y + b.y) * 0.5 };
+      if (pointToPolylineBoundaryDist(mid, dst, closed) > tol) return false;
+    }
+    return true;
+  };
+  return checkOneWay(ptsA, ptsB, closedA) && checkOneWay(ptsB, ptsA, closedB);
+}
+
+function entityCanonicalSignature(e: CadEntity, tolMm: number): { key: string; pts: Point2D[]; closed: boolean } | null {
+  const q = (n: number) => Math.round(n / Math.max(0.02, tolMm));
   const { pts, closed } = sampleEntityPoints(e, Math.max(0.05, tolMm));
-  if (pts.length < 2) return '';
+  if (pts.length < 2) return null;
+  if (e.type === 'circle') {
+    return { key: `C:${q(e.center.x)},${q(e.center.y)},${q(e.radius)}`, pts, closed: true };
+  }
   const bb = bboxOfPts(pts);
-  if (!bb) return '';
+  if (!bb) return null;
   const perim = polylinePerimeter(pts, closed);
   const pStart = pts[0];
-  const pMid = pts[Math.floor(pts.length / 2)];
   const pEnd = pts[pts.length - 1];
   const endA = `${q(pStart.x)},${q(pStart.y)}`;
   const endB = `${q(pEnd.x)},${q(pEnd.y)}`;
   const ends = endA <= endB ? `${endA}|${endB}` : `${endB}|${endA}`;
-  const midKey = closed ? `A:${q(Math.abs(polygonSignedArea(pts)))}` : `M:${q(pMid.x)},${q(pMid.y)}`;
-  return `${closed ? 'L' : 'O'}:${q(bb.minX)},${q(bb.minY)},${q(bb.maxX)},${q(bb.maxY)}:${q(perim)}:${closed ? midKey : `${ends}:${midKey}`}`;
+  const extra = closed
+    ? (() => {
+        const c = polygonCentroid(pts);
+        return `A:${q(Math.abs(polygonSignedArea(pts)))}:G:${q(c.x)},${q(c.y)}`;
+      })()
+    : `${ends}`;
+  return {
+    key: `${closed ? 'L' : 'O'}:${q(bb.minX)},${q(bb.minY)},${q(bb.maxX)},${q(bb.maxY)}:${q(perim)}:${extra}`,
+    pts,
+    closed,
+  };
 }
 
 function tryFitArcSubrange(
@@ -842,13 +947,11 @@ function tryFitArcSubrange(
     const p = pts[k];
     const radErr = Math.abs(Math.hypot(p.x - cx, p.y - cy) - r);
     if (radErr > tolMm) return null;
-    // Also check chord midpoint against the arc circle so sparse long chords never bulge off-path
+    // Check TRUE flat-chord-to-arc sagitta deviation at every segment midpoint against the fitted circle radius!
     const segMidX = (prevP.x + p.x) * 0.5;
     const segMidY = (prevP.y + p.y) * 0.5;
-    const segLen = dist(prevP, p);
-    const maxChordSag = segLen < 2 * r ? r - Math.sqrt(Math.max(0, r * r - segLen * segLen * 0.25)) : r;
-    const midErr = Math.abs(Math.hypot(segMidX - cx, segMidY - cy) - (r - maxChordSag));
-    if (midErr > tolMm * 1.5) return null;
+    const midErr = Math.abs(Math.hypot(segMidX - cx, segMidY - cy) - r);
+    if (midErr > tolMm) return null;
 
     const ang = Math.atan2(p.y - cy, p.x - cx);
     let dAng = ang - prevAng;
@@ -923,13 +1026,18 @@ function tryFitWholeCircle(pts: readonly Point2D[], tolMm: number): { center: Po
   const cy = my + b;
   const r = Math.sqrt(rSq);
   if (!Number.isFinite(r) || r < 0.05 || r > 50_000) return null;
-  const maxErr = Math.max(tolMm, r * 0.001);
+  const maxErr = tolMm;
   let prevAng = Math.atan2(pts[0].y - cy, pts[0].x - cx);
   let sign = 0;
   let sweep = 0;
   for (let i = 1; i <= pts.length; i++) {
+    const prevP = pts[i - 1];
     const p = pts[i % pts.length];
     if (Math.abs(Math.hypot(p.x - cx, p.y - cy) - r) > maxErr) return null;
+    // Also verify every edge midpoint stays within absolute tolMm of radius r (prevents rounding regular polygons!)
+    const midX = (prevP.x + p.x) * 0.5;
+    const midY = (prevP.y + p.y) * 0.5;
+    if (Math.abs(Math.hypot(midX - cx, midY - cy) - r) > maxErr) return null;
     const ang = Math.atan2(p.y - cy, p.x - cx);
     let d = ang - prevAng;
     while (d > Math.PI) d -= TWO_PI;
@@ -948,7 +1056,7 @@ function tryFitWholeCircle(pts: readonly Point2D[], tolMm: number): { center: Po
 
 /**
  * Fit smooth tangent circular arcs + lines to a polyline/spline point chain within `tolMm`,
- * splitting at sharp corners (> 25 deg) so crisp corners are preserved 100%.
+ * splitting at sharp corners (> 20 deg) so deliberate polygon corners are preserved 100%.
  */
 export function fitSmoothArcsToPoints(
   rawPts: readonly Point2D[],
@@ -961,17 +1069,32 @@ export function fitSmoothArcsToPoints(
     return { vertices: pts.map((p) => ({ x: p.x, y: p.y })), arcCount: 0 };
   }
 
+  // Detect sharp corners (> 20 deg turning angle) BEFORE whole-circle conversion so regular polygons stay faceted!
+  const cosCorner = Math.cos((20 * Math.PI) / 180);
   if (closed) {
-    const circle = tryFitWholeCircle(pts, tolMm);
-    if (circle) return { circle, vertices: [], arcCount: 1 };
+    let hasCorner = false;
+    for (let i = 0; i < pts.length; i++) {
+      const prev = pts[(i - 1 + pts.length) % pts.length];
+      const cur = pts[i];
+      const next = pts[(i + 1) % pts.length];
+      const v1x = cur.x - prev.x, v1y = cur.y - prev.y;
+      const v2x = next.x - cur.x, v2y = next.y - cur.y;
+      const l1 = Math.hypot(v1x, v1y), l2 = Math.hypot(v2x, v2y);
+      if (l1 > 1e-6 && l2 > 1e-6 && (v1x * v2x + v1y * v2y) / (l1 * l2) < cosCorner) {
+        hasCorner = true;
+        break;
+      }
+    }
+    if (!hasCorner) {
+      const circle = tryFitWholeCircle(pts, tolMm);
+      if (circle) return { circle, vertices: [], arcCount: 1 };
+    }
   }
 
   // Build open chain (duplicate start at end when closed)
   const chain: Point2D[] = closed ? [...pts, pts[0]] : pts;
   const n = chain.length;
 
-  // Detect sharp corners (> 28 deg turning angle)
-  const cosCorner = Math.cos((28 * Math.PI) / 180);
   const cornerIndices: number[] = [0];
   for (let i = 1; i < n - 1; i++) {
     const v1x = chain[i].x - chain[i - 1].x;
@@ -1290,7 +1413,10 @@ function joinOpenEntities(
 
     if (members > 1 && chainVerts) {
       joinedCount += members;
-      const closed = dist(chainVerts[0], chainVerts[chainVerts.length - 1]) <= tolMm && chainVerts.length >= 4;
+      const hasBulge = chainVerts.some((v) => v.bulge && Math.abs(v.bulge) > 1e-6);
+      const closed =
+        dist(chainVerts[0], chainVerts[chainVerts.length - 1]) <= tolMm &&
+        (chainVerts.length >= 4 || (hasBulge && chainVerts.length >= 3));
       if (closed) chainVerts = chainVerts.slice(0, -1);
       const pl: PolylineEntity = {
         id: createId(),
@@ -1441,8 +1567,8 @@ function buildBridgeRect(a: Point2D, b: Point2D, widthMm: number): Point2D[] {
   const uy = dy / len;
   const nx = -uy * (widthMm * 0.5);
   const ny = ux * (widthMm * 0.5);
-  // Extend slightly past both boundaries so the Boolean subtract cleanly opens the gap
-  const ext = Math.min(0.6, Math.max(0.15, widthMm * 0.2));
+  // Small overshoot past both boundaries opens the Boolean cut cleanly without punching through thin islands
+  const ext = Math.min(0.05, Math.max(0.01, len * 0.08));
   const p0 = { x: a.x - ux * ext, y: a.y - uy * ext };
   const p1 = { x: b.x + ux * ext, y: b.y + uy * ext };
   return [
@@ -1453,19 +1579,65 @@ function buildBridgeRect(a: Point2D, b: Point2D, widthMm: number): Point2D[] {
   ];
 }
 
+function spanCrossesObstacleLoops(a: Point2D, b: Point2D, islandPts: readonly Point2D[], siblingLoops: readonly Point2D[][]): boolean {
+  const dx = b.x - a.x;
+  const dy = b.y - a.y;
+  // Shrink slightly from endpoints so touching at vertex `a` does not count as an interior crossing
+  const p0 = { x: a.x + dx * 0.04, y: a.y + dy * 0.04 };
+  const p1 = { x: a.x + dx * 0.96, y: a.y + dy * 0.96 };
+  const mid = { x: (a.x + b.x) * 0.5, y: (a.y + b.y) * 0.5 };
+  if (pointInPolygon(mid, islandPts)) return true;
+  for (let i = 0; i < islandPts.length; i++) {
+    if (segIntersectPoint(p0, p1, islandPts[i], islandPts[(i + 1) % islandPts.length])) return true;
+  }
+  for (const sib of siblingLoops) {
+    if (sib.length < 3) continue;
+    if (pointInPolygon(mid, sib)) return true;
+    for (let i = 0; i < sib.length; i++) {
+      if (segIntersectPoint(p0, p1, sib[i], sib[(i + 1) % sib.length])) return true;
+    }
+  }
+  return false;
+}
+
 function findBestBridgeSpans(
   islandPts: readonly Point2D[],
   holePts: readonly Point2D[],
   bridgeWidthMm: number,
   desiredCount: 1 | 2,
+  siblingLoops: readonly Point2D[][] = [],
 ): Array<{ a: Point2D; b: Point2D }> {
-  const stepI = Math.max(1, Math.floor(islandPts.length / 64));
+  // Build candidate anchor points along the island perimeter, including midpoints of long straight edges
+  // so rectangular islands get centered full-width bridges instead of hanging half-width off corners!
+  const anchors: Array<{ pt: Point2D; edgeClearance: number; arcPos: number }> = [];
+  let totalPerim = 0;
+  for (let i = 0; i < islandPts.length; i++) {
+    const p0 = islandPts[i];
+    const p1 = islandPts[(i + 1) % islandPts.length];
+    const edgeLen = dist(p0, p1);
+    const subdivs = Math.max(1, Math.min(8, Math.ceil(edgeLen / Math.max(bridgeWidthMm, 1))));
+    if (subdivs === 1) {
+      anchors.push({ pt: p0, edgeClearance: edgeLen * 0.5, arcPos: totalPerim });
+    } else {
+      for (let k = 1; k < subdivs; k++) {
+        const t = k / subdivs;
+        const pt = { x: p0.x + (p1.x - p0.x) * t, y: p0.y + (p1.y - p0.y) * t };
+        const clear = Math.min(t, 1 - t) * edgeLen;
+        anchors.push({ pt, edgeClearance: clear, arcPos: totalPerim + edgeLen * t });
+      }
+      anchors.push({ pt: p0, edgeClearance: 0, arcPos: totalPerim });
+    }
+    totalPerim += edgeLen;
+  }
+
+  const stepA = Math.max(1, Math.floor(anchors.length / 72));
   const stepH = Math.max(1, Math.floor(holePts.length / 96));
 
-  // Evaluate distance from sampled island vertices to the enclosing hole boundary
-  const candidates: Array<{ idx: number; a: Point2D; b: Point2D; d: number }> = [];
-  for (let i = 0; i < islandPts.length; i += stepI) {
-    const pi = islandPts[i];
+  // Evaluate distance from candidate island anchors to the enclosing hole boundary
+  const candidates: Array<{ arcPos: number; a: Point2D; b: Point2D; d: number; clearOk: boolean }> = [];
+  for (let i = 0; i < anchors.length; i += stepA) {
+    const anc = anchors[i];
+    const pi = anc.pt;
     let bestD = Infinity;
     let bestB: Point2D = holePts[0];
     for (let h = 0; h < holePts.length; h += stepH) {
@@ -1477,24 +1649,35 @@ function findBestBridgeSpans(
         bestB = res.closest;
       }
     }
-    if (Number.isFinite(bestD) && bestD > 1e-3) {
-      candidates.push({ idx: i, a: pi, b: bestB, d: bestD });
+    if (Number.isFinite(bestD) && bestD > 1e-3 && !spanCrossesObstacleLoops(pi, bestB, islandPts, siblingLoops)) {
+      candidates.push({
+        arcPos: anc.arcPos,
+        a: pi,
+        b: bestB,
+        d: bestD,
+        clearOk: anc.edgeClearance >= bridgeWidthMm * 0.45,
+      });
     }
   }
   if (candidates.length === 0) return [];
-  candidates.sort((p, q) => p.d - q.d);
+  // Prefer shortest span; when within 0.25 mm of shortest, strongly prefer centered edge anchors over corners
+  candidates.sort((p, q) => {
+    const dDiff = p.d - q.d;
+    if (Math.abs(dDiff) <= 0.25 && p.clearOk !== q.clearOk) return p.clearOk ? -1 : 1;
+    return dDiff;
+  });
 
   const first = candidates[0];
   const out: Array<{ a: Point2D; b: Point2D }> = [{ a: first.a, b: first.b }];
 
-  const perim = polylinePerimeter(islandPts, true);
-  if (desiredCount === 2 && perim >= bridgeWidthMm * 5) {
-    // Pick a second bridge on the opposite side of the island (at least 35% of vertex ring away)
-    const minRingGap = Math.floor(islandPts.length * 0.3);
+  if (desiredCount === 2 && totalPerim >= bridgeWidthMm * 5) {
+    // Pick a second bridge on the opposite side of the island (at least 30% of perimeter away)
+    const minArcGap = totalPerim * 0.3;
     for (let k = 1; k < candidates.length; k++) {
       const c = candidates[k];
-      const ringDist = Math.min(Math.abs(c.idx - first.idx), islandPts.length - Math.abs(c.idx - first.idx));
-      if (ringDist >= minRingGap && dist(c.a, first.a) >= bridgeWidthMm * 2.2) {
+      const rawDiff = Math.abs(c.arcPos - first.arcPos);
+      const arcDist = Math.min(rawDiff, totalPerim - rawDiff);
+      if (arcDist >= minArcGap && dist(c.a, first.a) >= bridgeWidthMm * 2.2) {
         out.push({ a: c.a, b: c.b });
         break;
       }
@@ -1717,7 +1900,33 @@ export function prepareAiForLaser(
     });
   }
 
-  // 3. Partition into roles, build `before` preview & measure baseline issues
+  // 3. Apply optional Target Width Scaling BEFORE mm-based manufacturing ops (gap close, bridging, arc fitting, thin-web QA)
+  // so bridge widths, tolerances, and Before/After previews all match the exact final physical mm size!
+  let initialCutBBox: BBox | null = null;
+  let initialActiveBBox: BBox | null = null;
+  for (const item of rawItems) {
+    if (item.isTextOrAnno) continue;
+    const role = layerRoleMap.get(item.sourceLayer) ?? 'cut';
+    if (role === 'ignore') continue;
+    const bb = bboxOfPts(sampleEntityPoints(item.entity, Math.max(0.08, sampleTol * 2)).pts);
+    initialActiveBBox = unionBBox(initialActiveBBox, bb);
+    if (role === 'cut' && isEntityClosed(item.entity)) {
+      initialCutBBox = unionBBox(initialCutBBox, bb);
+    }
+  }
+  let scaleApplied = 1;
+  const scaleRefBox = initialCutBBox ?? initialActiveBBox;
+  if (options.targetWidthMm && options.targetWidthMm > 0 && scaleRefBox && scaleRefBox.maxX - scaleRefBox.minX > 1e-3) {
+    scaleApplied = options.targetWidthMm / (scaleRefBox.maxX - scaleRefBox.minX);
+    const scaleOrigin = { x: scaleRefBox.minX, y: scaleRefBox.minY };
+    for (const item of rawItems) {
+      if (!item.isTextOrAnno) {
+        item.entity = scaleEntity(item.entity, scaleApplied, scaleOrigin);
+      }
+    }
+  }
+
+  // Partition into roles, build `before` preview & measure baseline issues (in final physical mm scale)
   const beforePreview: AiLaserPreviewPath[] = [];
   const beforeOpenEnds: Point2D[] = [];
   let beforeBBox: BBox | null = null;
@@ -1909,19 +2118,23 @@ export function prepareAiForLaser(
   const openRoutedToScore = openInsideRoutedToScore + openOutsideRoutedToScore;
   const openRoutedToEngrave = openInsideRoutedToEngrave + openOutsideRoutedToEngrave;
 
-  // 5. Duplicate Elimination (Double-Cut Prevention)
+  // 5. Duplicate Elimination (Double-Cut Prevention with exact geometric verification)
   let duplicatesRemoved = 0;
   if (options.removeDuplicates) {
-    const seen = new Set<string>();
+    const buckets = new Map<string, Array<{ pts: Point2D[]; closed: boolean }>>();
     const dedupeList = <T>(arr: T[], getEnt: (x: T) => CadEntity): T[] => {
       const res: T[] = [];
       for (const item of arr) {
         const sig = entityCanonicalSignature(getEnt(item), 0.05);
-        if (sig && seen.has(sig)) {
-          duplicatesRemoved++;
-          continue;
+        if (sig) {
+          const existing = buckets.get(sig.key);
+          if (existing && existing.some((prev) => areCurvesGeometricallyEquivalent(prev.pts, prev.closed, sig.pts, sig.closed, 0.05))) {
+            duplicatesRemoved++;
+            continue;
+          }
+          if (existing) existing.push({ pts: sig.pts, closed: sig.closed });
+          else buckets.set(sig.key, [{ pts: sig.pts, closed: sig.closed }]);
         }
-        if (sig) seen.add(sig);
         res.push(item);
       }
       return res;
@@ -2072,17 +2285,27 @@ export function prepareAiForLaser(
     if (floatingIndices.length > 0) {
       if (options.floatingIslands === 'to-score' || options.floatingIslands === 'to-engrave') {
         const dropSet = new Set(floatingIndices.map((x) => x.idx));
+        // Also move descendant holes inside dropped floating islands so depth-3 holes are never stranded on CUT
+        let addedDesc = true;
+        while (addedDesc) {
+          addedDesc = false;
+          for (let i = 0; i < hierarchy.length; i++) {
+            if (!dropSet.has(i) && hierarchy[i].parentIdx >= 0 && dropSet.has(hierarchy[i].parentIdx)) {
+              dropSet.add(i);
+              addedDesc = true;
+            }
+          }
+        }
         const nextClosed: Array<{ entity: CadEntity; sourceLayer: string }> = [];
         for (let i = 0; i < hierarchy.length; i++) {
           if (dropSet.has(i)) {
             if (options.floatingIslands === 'to-score') scoreItems.push(hierarchy[i].entity);
             else engraveItems.push(hierarchy[i].entity);
-            islandsMovedToMark++;
+            if (hierarchy[i].depth >= 2 && hierarchy[i].depth % 2 === 0) islandsMovedToMark++;
           } else {
             nextClosed.push({ entity: hierarchy[i].entity, sourceLayer: hierarchy[i].sourceLayer });
           }
         }
-        // Keep any closed entities that weren't in hierarchy (should be none)
         cutClosed = nextClosed;
       } else if (options.floatingIslands === 'bridge') {
         // Group floating islands by their enclosing parent hole index
@@ -2099,17 +2322,25 @@ export function prepareAiForLaser(
         for (const [holeIdx, islandIdxs] of byHole.entries()) {
           const hole = hierarchy[holeIdx];
           const bridgeRects: Point2D[][] = [];
+          const pendingBridgePts: Point2D[] = [];
           const inputLoops: Point2D[][] = [hole.pts];
 
           for (const iIdx of islandIdxs) {
             const isl = hierarchy[iIdx];
             inputLoops.push(isl.pts);
-            const spans = findBestBridgeSpans(isl.pts, hole.pts, Math.max(0.5, options.bridgeWidthMm), options.bridgeCount);
+            const siblingLoops = islandIdxs.filter((other) => other !== iIdx).map((other) => hierarchy[other].pts);
+            const spans = findBestBridgeSpans(
+              isl.pts,
+              hole.pts,
+              Math.max(0.5, options.bridgeWidthMm),
+              options.bridgeCount,
+              siblingLoops,
+            );
             for (const sp of spans) {
               const rect = buildBridgeRect(sp.a, sp.b, Math.max(0.5, options.bridgeWidthMm));
               if (rect.length === 4) {
                 bridgeRects.push(rect);
-                bridgePoints.push({ x: (sp.a.x + sp.b.x) * 0.5, y: (sp.a.y + sp.b.y) * 0.5 });
+                pendingBridgePts.push({ x: (sp.a.x + sp.b.x) * 0.5, y: (sp.a.y + sp.b.y) * 0.5 });
               }
             }
           }
@@ -2117,6 +2348,7 @@ export function prepareAiForLaser(
           if (bridgeRects.length > 0) {
             const bridgedLoops = booleanLoops2D(inputLoops, bridgeRects, 'subtract');
             if (bridgedLoops.length > 0) {
+              bridgePoints.push(...pendingBridgePts);
               replaced.add(holeIdx);
               for (const iIdx of islandIdxs) {
                 replaced.add(iIdx);
@@ -2189,7 +2421,7 @@ export function prepareAiForLaser(
     optEngrave.push(styleEntityForRole(r.entity, 'engrave'));
   }
 
-  // 10. Optional Target Width Scaling (uniform 1:1 scaling around lower-left of cut/all geometry)
+  // 10. Compute final output bounds (`cutBBox` for Fit Cut preview, `allOutBBox` for 1:1 SVG export & dimensions)
   let cutBBox: BBox | null = null;
   let allOutBBox: BBox | null = null;
   for (const c of optCutClosed) {
@@ -2205,46 +2437,82 @@ export function prepareAiForLaser(
   for (const s of optScore) allOutBBox = unionBBox(allOutBBox, bboxOfPts(sampleEntityPoints(s, Math.max(0.08, sampleTol * 2)).pts));
   for (const g of optEngrave) allOutBBox = unionBBox(allOutBBox, bboxOfPts(sampleEntityPoints(g, Math.max(0.08, sampleTol * 2)).pts));
 
-  let scaleApplied = 1;
-  const activeBox = cutBBox ?? allOutBBox;
-  if (options.targetWidthMm && options.targetWidthMm > 0 && activeBox && activeBox.maxX - activeBox.minX > 1e-3) {
-    scaleApplied = options.targetWidthMm / (activeBox.maxX - activeBox.minX);
-    const origin = { x: activeBox.minX, y: activeBox.minY };
-    for (let i = 0; i < optCutClosed.length; i++) optCutClosed[i].entity = scaleEntity(optCutClosed[i].entity, scaleApplied, origin);
-    for (let i = 0; i < optCutOpen.length; i++) optCutOpen[i] = scaleEntity(optCutOpen[i], scaleApplied, origin);
-    for (let i = 0; i < optScore.length; i++) optScore[i] = scaleEntity(optScore[i], scaleApplied, origin);
-    for (let i = 0; i < optEngrave.length; i++) optEngrave[i] = scaleEntity(optEngrave[i], scaleApplied, origin);
-    for (let i = 0; i < bridgePoints.length; i++) {
-      bridgePoints[i] = {
-        x: origin.x + (bridgePoints[i].x - origin.x) * scaleApplied,
-        y: origin.y + (bridgePoints[i].y - origin.y) * scaleApplied,
-      };
-    }
-    // Recompute cutBBox & allOutBBox after scaling
-    cutBBox = null;
-    allOutBBox = null;
-    for (const c of optCutClosed) {
-      const bb = bboxOfPts(sampleEntityPoints(c.entity, Math.max(0.08, sampleTol * 2)).pts);
-      cutBBox = unionBBox(cutBBox, bb);
-      allOutBBox = unionBBox(allOutBBox, bb);
-    }
-    for (const c of optCutOpen) {
-      const bb = bboxOfPts(sampleEntityPoints(c, Math.max(0.08, sampleTol * 2)).pts);
-      cutBBox = unionBBox(cutBBox, bb);
-      allOutBBox = unionBBox(allOutBBox, bb);
-    }
-    for (const s of optScore) allOutBBox = unionBBox(allOutBBox, bboxOfPts(sampleEntityPoints(s, Math.max(0.08, sampleTol * 2)).pts));
-    for (const g of optEngrave) allOutBBox = unionBBox(allOutBBox, bboxOfPts(sampleEntityPoints(g, Math.max(0.08, sampleTol * 2)).pts));
-  }
-
   // 11. Final Topology QA & Inside-First Ordering
   const finalLoops = buildLoopHierarchy(optCutClosed, Math.max(0.05, sampleTol));
   const floatingIslandsAfter = finalLoops.filter((r) => r.depth >= 2 && r.depth % 2 === 0).length;
+
+  let selfIntersectionsAfter = 0;
+  for (const item of optCutClosed) {
+    const s = sampleEntityPoints(item.entity, Math.max(0.05, sampleTol));
+    if (s.closed && s.pts.length >= 4 && hasSelfIntersection(s.pts, true)) selfIntersectionsAfter++;
+  }
 
   let crossingsAfter = 0;
   let thinWebsCount = 0;
   let tinyFeaturesCount = 0;
   const thinWebPoints: Point2D[] = [];
+
+  // Exact point-to-segment minimum distance between two non-crossing closed loops with bbox pruning
+  const minEdgeDistBetweenLoops = (
+    ptsA: readonly Point2D[],
+    ptsB: readonly Point2D[],
+    padMm: number,
+    bboxA: BBox,
+    bboxB: BBox,
+  ): { d: number; mid: Point2D | null } => {
+    const ovMinX = Math.max(bboxA.minX, bboxB.minX) - padMm;
+    const ovMaxX = Math.min(bboxA.maxX, bboxB.maxX) + padMm;
+    const ovMinY = Math.max(bboxA.minY, bboxB.minY) - padMm;
+    const ovMaxY = Math.min(bboxA.maxY, bboxB.maxY) + padMm;
+    const segsB: number[] = [];
+    for (let j = 0; j < ptsB.length; j++) {
+      const b1 = ptsB[j];
+      const b2 = ptsB[(j + 1) % ptsB.length];
+      if (Math.max(b1.x, b2.x) < ovMinX || Math.min(b1.x, b2.x) > ovMaxX || Math.max(b1.y, b2.y) < ovMinY || Math.min(b1.y, b2.y) > ovMaxY) {
+        continue;
+      }
+      segsB.push(j);
+    }
+    const segsA: number[] = [];
+    for (let i = 0; i < ptsA.length; i++) {
+      const a1 = ptsA[i];
+      const a2 = ptsA[(i + 1) % ptsA.length];
+      if (Math.max(a1.x, a2.x) < ovMinX || Math.min(a1.x, a2.x) > ovMaxX || Math.max(a1.y, a2.y) < ovMinY || Math.min(a1.y, a2.y) > ovMaxY) {
+        continue;
+      }
+      segsA.push(i);
+    }
+    let minD = Infinity;
+    let midWeb: Point2D | null = null;
+    const checkPtsAgainstSegs = (srcPts: readonly Point2D[], srcSegs: readonly number[], dstPts: readonly Point2D[], dstSegs: readonly number[]) => {
+      const stepS = Math.max(1, Math.floor(srcSegs.length / 80));
+      const stepD = Math.max(1, Math.floor(dstSegs.length / 80));
+      for (let si = 0; si < srcSegs.length; si += stepS) {
+        const i = srcSegs[si];
+        const p1 = srcPts[i];
+        const p2 = srcPts[(i + 1) % srcPts.length];
+        const probes = [p1, { x: (p1.x + p2.x) * 0.5, y: (p1.y + p2.y) * 0.5 }];
+        for (const pa of probes) {
+          for (let dj = 0; dj < dstSegs.length; dj += stepD) {
+            const j = dstSegs[dj];
+            const b1 = dstPts[j];
+            const b2 = dstPts[(j + 1) % dstPts.length];
+            if (pa.x < Math.min(b1.x, b2.x) - padMm || pa.x > Math.max(b1.x, b2.x) + padMm || pa.y < Math.min(b1.y, b2.y) - padMm || pa.y > Math.max(b1.y, b2.y) + padMm) {
+              continue;
+            }
+            const res = pointToSegDist(pa, b1, b2);
+            if (res.d < minD) {
+              minD = res.d;
+              midWeb = { x: (pa.x + res.closest.x) * 0.5, y: (pa.y + res.closest.y) * 0.5 };
+            }
+          }
+        }
+      }
+    };
+    checkPtsAgainstSegs(ptsA, segsA, ptsB, segsB);
+    checkPtsAgainstSegs(ptsB, segsB, ptsA, segsA);
+    return { d: minD, mid: midWeb };
+  };
 
   for (let i = 0; i < finalLoops.length; i++) {
     const li = finalLoops[i];
@@ -2254,29 +2522,16 @@ export function prepareAiForLaser(
 
     for (let j = i + 1; j < finalLoops.length; j++) {
       const lj = finalLoops[j];
-      if (bboxesOverlap(li.bbox, lj.bbox)) {
-        if (findFirstLoopCrossing(li.pts, lj.pts, li.bbox, lj.bbox)) crossingsAfter++;
+      const crosses = bboxesOverlap(li.bbox, lj.bbox) && Boolean(findFirstLoopCrossing(li.pts, lj.pts, li.bbox, lj.bbox));
+      if (crosses) {
+        crossingsAfter++;
+        continue;
       }
       if (options.minWebMm > 0 && bboxesOverlap(li.bbox, lj.bbox, options.minWebMm)) {
-        // Quick thin-web probe between non-crossing loops
-        const strideA = Math.max(1, Math.floor(li.pts.length / 40));
-        const strideB = Math.max(1, Math.floor(lj.pts.length / 40));
-        let minD = Infinity;
-        let midWeb: Point2D | null = null;
-        for (let a = 0; a < li.pts.length; a += strideA) {
-          const pa = li.pts[a];
-          for (let b = 0; b < lj.pts.length; b += strideB) {
-            const pb = lj.pts[b];
-            const d = dist(pa, pb);
-            if (d < minD) {
-              minD = d;
-              midWeb = { x: (pa.x + pb.x) * 0.5, y: (pa.y + pb.y) * 0.5 };
-            }
-          }
-        }
-        if (minD > 0.03 && minD < options.minWebMm && midWeb) {
+        const web = minEdgeDistBetweenLoops(li.pts, lj.pts, options.minWebMm, li.bbox, lj.bbox);
+        if (web.d > 0.03 && web.d < options.minWebMm && web.mid) {
           thinWebsCount++;
-          if (thinWebPoints.length < 80) thinWebPoints.push(midWeb);
+          if (thinWebPoints.length < 80) thinWebPoints.push(web.mid);
         }
       }
     }
@@ -2339,14 +2594,21 @@ export function prepareAiForLaser(
     warnings.push(
       da
         ? `${pl(optCutOpen.length, '', '', 'åben CUT-kontur', 'åbne CUT-konturer')} tilbage — flyt interne detaljer til SCORE eller øg gab-tolerancen.`
-        : `${pl(optCutOpen.length, 'open CUT contour', 'open CUT contours', '', '')} remain — route internal open details to SCORE or increase micro-gap close tolerance.`,
+        : `${pl(optCutOpen.length, 'open CUT contour', 'open CUT contours', '', '')} ${optCutOpen.length === 1 ? 'remains' : 'remain'} — route internal open details to SCORE or increase micro-gap close tolerance.`,
+    );
+  }
+  if (selfIntersectionsAfter > 0) {
+    warnings.push(
+      da
+        ? `${pl(selfIntersectionsAfter, '', '', 'selvskærende lukket CUT-kontur', 'selvskærende lukkede CUT-konturer')} tilbage — aktivér "Ret selvskæring" for ren laserskæring.`
+        : `${pl(selfIntersectionsAfter, 'self-intersecting closed CUT contour', 'self-intersecting closed CUT contours', '', '')} ${selfIntersectionsAfter === 1 ? 'remains' : 'remain'} — enable "Repair self-X" for clean laser cutting.`,
     );
   }
   if (crossingsAfter > 0) {
     warnings.push(
       da
         ? `${pl(crossingsAfter, '', '', 'overlappende CUT-kryds', 'overlappende CUT-kryds')} tilbage — aktivér "Saml overlappende snit" for at undgå fejlskæring.`
-        : `${pl(crossingsAfter, 'overlapping CUT crossing', 'overlapping CUT crossings', '', '')} remain — enable "Merge overlapping cuts" (Same Layer or All Cut Layers) to prevent destructive cross-cuts.`,
+        : `${pl(crossingsAfter, 'overlapping CUT crossing', 'overlapping CUT crossings', '', '')} ${crossingsAfter === 1 ? 'remains' : 'remain'} — enable "Merge overlapping cuts" (Same Layer or All Cut Layers) to prevent destructive cross-cuts.`,
     );
   }
   if (floatingIslandsAfter > 0) {
@@ -2499,6 +2761,7 @@ export function prepareAiForLaser(
     duplicatesRemoved,
     microSegmentsRemoved,
     selfIntersectionsBefore,
+    selfIntersectionsAfter,
     selfIntersectionsRepaired,
     crossingsBefore,
     crossingsAfter,
@@ -2517,7 +2780,12 @@ export function prepareAiForLaser(
     scaleApplied,
   };
 
-  const ready = cutEntities.length > 0 && optCutOpen.length === 0 && crossingsAfter === 0 && floatingIslandsAfter === 0;
+  const ready =
+    cutEntities.length > 0 &&
+    optCutOpen.length === 0 &&
+    selfIntersectionsAfter === 0 &&
+    crossingsAfter === 0 &&
+    floatingIslandsAfter === 0;
 
   return {
     units: 'mm',
@@ -2534,6 +2802,7 @@ export function prepareAiForLaser(
     preview: {
       bbox: unionBBox(beforeBBox, allOutBBox),
       cutBBox: cutBBox ?? allOutBBox,
+      outputBBox: allOutBBox,
       before: beforePreview,
       after: afterPreview,
       beforeOpenEnds,
@@ -2586,16 +2855,29 @@ export function applyAiLaserToDocument(
   const built = buildAiLaserDocument(result, doc.name);
   const existing = new Map(doc.layers.map((l) => [l.name, l]));
   for (const l of built.layers) {
-    if (!existing.has(l.name)) existing.set(l.name, l);
+    const prev = existing.get(l.name);
+    if (!prev) {
+      existing.set(l.name, l);
+    } else if (!prev.visible || prev.frozen) {
+      // Never place laser output onto an invisible/frozen pre-existing CUT/SCORE/ENGRAVE layer
+      existing.set(l.name, { ...prev, visible: true, frozen: false });
+    }
   }
-  const entities = opts?.append
-    ? [...doc.entities, ...built.entities]
-    : opts?.scopeIds && opts.scopeIds.size > 0
-      ? [...doc.entities.filter((e) => !opts.scopeIds!.has(e.id)), ...built.entities]
+  const retainExisting = Boolean(opts?.append) || Boolean(opts?.scopeIds && opts.scopeIds.size > 0);
+  const keepDestUnits = retainExisting && doc.entities.length > 0 && doc.settings.units !== 'mm';
+  const fromMm = keepDestUnits ? 1 / unitToMmFactor(doc.settings.units) : 1;
+  const scaledBuilt =
+    Math.abs(fromMm - 1) > 1e-9
+      ? built.entities.map((e) => scaleEntity(e, fromMm, { x: 0, y: 0 }))
       : built.entities;
+  const entities = opts?.append
+    ? [...doc.entities, ...scaledBuilt]
+    : opts?.scopeIds && opts.scopeIds.size > 0
+      ? [...doc.entities.filter((e) => !opts.scopeIds!.has(e.id)), ...scaledBuilt]
+      : scaledBuilt;
   return {
     ...doc,
-    settings: { ...doc.settings, units: 'mm' },
+    settings: { ...doc.settings, units: keepDestUnits ? doc.settings.units : 'mm' },
     layers: [...existing.values()],
     currentLayer: built.currentLayer,
     entities,
@@ -2709,15 +2991,26 @@ export function writeAiLaserDxfR12(result: AiLaserResult): string {
       p(40, dxfNum(e.radius));
     } else if (e.type === 'arc') {
       const { s, sweep } = arcCcw(e);
-      p(0, 'ARC');
-      p(8, e.layer);
-      p(62, aci);
-      p(10, dxfNum(e.center.x));
-      p(20, dxfNum(e.center.y));
-      p(30, 0);
-      p(40, dxfNum(e.radius));
-      p(50, dxfNum((s * 180) / Math.PI));
-      p(51, dxfNum(((s + sweep) * 180) / Math.PI));
+      if (sweep >= TWO_PI - 1e-4) {
+        p(0, 'CIRCLE');
+        p(8, e.layer);
+        p(62, aci);
+        p(10, dxfNum(e.center.x));
+        p(20, dxfNum(e.center.y));
+        p(30, 0);
+        p(40, dxfNum(e.radius));
+      } else {
+        const normDeg = (rad: number) => (((rad * 180) / Math.PI) % 360 + 360) % 360;
+        p(0, 'ARC');
+        p(8, e.layer);
+        p(62, aci);
+        p(10, dxfNum(e.center.x));
+        p(20, dxfNum(e.center.y));
+        p(30, 0);
+        p(40, dxfNum(e.radius));
+        p(50, dxfNum(normDeg(s)));
+        p(51, dxfNum(normDeg(s + sweep)));
+      }
     } else if (e.type === 'polyline') {
       writePolyline(e.layer, aci, e.vertices, Boolean(e.closed));
     } else {
@@ -2750,7 +3043,7 @@ export function writeAiLaserDxf(result: AiLaserResult, format: 'dxf-r12' | 'dxf-
 
 /** Write clean 1:1 mm physical-unit laser SVG with `<g id="ENGRAVE">`, `<g id="SCORE">`, `<g id="CUT">`. */
 export function writeAiLaserSvg(result: AiLaserResult, name = 'laser_ready'): string {
-  const bb = result.preview.cutBBox ?? result.preview.bbox ?? { minX: 0, minY: 0, maxX: 100, maxY: 100 };
+  const bb = result.preview.outputBBox ?? result.preview.cutBBox ?? result.preview.bbox ?? { minX: 0, minY: 0, maxX: 100, maxY: 100 };
   const pad = 1;
   const w = Math.max(1, bb.maxX - bb.minX + pad * 2);
   const h = Math.max(1, bb.maxY - bb.minY + pad * 2);
