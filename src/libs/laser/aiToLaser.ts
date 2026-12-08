@@ -469,7 +469,16 @@ function sampleEntityPoints(e: CadEntity, tolMm = 0.05): { pts: Point2D[]; close
     }
     case 'spline': {
       if (e.points.length < 2) return { pts: [], closed: false };
-      const segsPerSpan = tolMm <= 0.02 ? 16 : tolMm <= 0.05 ? 12 : 8;
+      // Adapt spline sampling density to span size vs `tolMm` so larger-radius Bezier arcs (e.g. R=25..200 mm)
+      // never exceed chord-sagitta tolerance during `fit-arcs`, while keeping coarse preview sampling fast!
+      const bb = bboxOfPts(e.points);
+      const diag = bb ? Math.hypot(bb.maxX - bb.minX, bb.maxY - bb.minY) : 0;
+      const spans = Math.max(1, Math.ceil((e.points.length - 1) / Math.max(1, e.degree ?? 3)));
+      const estSpanLen = diag / spans;
+      const baseSteps = tolMm <= 0.02 ? 16 : tolMm <= 0.05 ? 12 : 8;
+      const adaptiveSteps =
+        tolMm <= 0.05 && estSpanLen > 0 ? Math.ceil(Math.sqrt(estSpanLen / Math.max(tolMm, 0.005)) * 2.2) : baseSteps;
+      const segsPerSpan = Math.min(64, Math.max(baseSteps, adaptiveSteps));
       const raw = getCachedSplinePoints(e, segsPerSpan);
       const pts = raw.map((p) => ({ x: p.x, y: p.y }));
       const closed = Boolean(e.closed) || (pts.length >= 3 && samePt(pts[0], pts[pts.length - 1], 1e-3));
@@ -491,6 +500,10 @@ function isEntityClosed(e: CadEntity): boolean {
   }
   if (e.type === 'spline') {
     if (e.closed) return true;
+    if (e.mode === 'cv') {
+      const pts = getCachedSplinePoints(e, 16);
+      return pts.length >= 3 && samePt(pts[0], pts[pts.length - 1], 1e-3);
+    }
     return e.points.length >= 3 && samePt(e.points[0], e.points[e.points.length - 1], 1e-3);
   }
   if (e.type === 'ellipse') {

@@ -2074,5 +2074,74 @@ describe('AI-to-Laser Studio Engine (aiToLaser.ts)', () => {
       expect(almondRes.cutEntities[0].closed).toBe(true);
       expect(almondRes.cutEntities[0].vertices.length).toBe(2);
     }
+
+    // 30. Unclamped CV NURBS with coincident terminal CVs (`points[0] === points[last]`) stays OPEN when evaluated
+    //     endpoints are ~26 mm apart (User-Test R15 P1), AND larger R=25 mm 2-cubic Bezier almond fits into 2 clean arcs (P2)!
+    const unclampedCoincDoc = createBlankDocument('UnclampedCoincidentCV', 'mm');
+    unclampedCoincDoc.entities = [
+      {
+        id: createId(),
+        type: 'spline',
+        layer: '0',
+        color: '#ef4444',
+        linetype: 'CONTINUOUS',
+        lineweight: 0.1,
+        ltscale: 1,
+        visible: true,
+        mode: 'cv',
+        degree: 3,
+        closed: false,
+        knots: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10],
+        points: [
+          { x: 0, y: 0 }, { x: 20, y: 0 }, { x: 20, y: 20 }, { x: 0, y: 20 },
+          { x: -20, y: 20 }, { x: -20, y: 0 }, { x: 0, y: 0 },
+        ],
+      },
+    ];
+    for (const p of ['auto', 'exact-curves'] as const) {
+      const ucRes = prepareAiForLaser(unclampedCoincDoc, getAiLaserPreset(p));
+      expect(ucRes.cutEntities.length).toBe(0);
+      expect(ucRes.ready).toBe(false);
+    }
+
+    // Large R=25 mm 2-cubic Bezier 90-deg circular-arc almond/lens (35.35 x 14.64 mm) -> 2-vertex bulged polyline!
+    const R = 25;
+    const h = R / Math.SQRT2;
+    const k90 = (4 / 3) * Math.tan(Math.PI / 8) * R;
+    const dx = k90 / Math.SQRT2;
+    const bigAlmondDoc = createBlankDocument('BigAlmondR25', 'mm');
+    bigAlmondDoc.entities = [
+      {
+        id: createId(),
+        type: 'spline',
+        layer: '0',
+        color: '#ef4444',
+        linetype: 'CONTINUOUS',
+        lineweight: 0.1,
+        ltscale: 1,
+        visible: true,
+        mode: 'cv',
+        degree: 3,
+        closed: true,
+        knots: [0, 0, 0, 0, 1, 1, 1, 2, 2, 2, 2],
+        points: [
+          { x: -h, y: 0 },
+          { x: -h + dx, y: dx },
+          { x: h - dx, y: dx },
+          { x: h, y: 0 },
+          { x: h - dx, y: -dx },
+          { x: -h + dx, y: -dx },
+          { x: -h, y: 0 },
+        ],
+      },
+    ];
+    const bigAlmondRes = prepareAiForLaser(bigAlmondDoc, getAiLaserPreset('auto'));
+    expect(bigAlmondRes.ready).toBe(true);
+    expect(bigAlmondRes.stats.arcsFitted).toBe(2);
+    expect(bigAlmondRes.cutEntities[0].type).toBe('polyline');
+    if (bigAlmondRes.cutEntities[0].type === 'polyline') {
+      expect(bigAlmondRes.cutEntities[0].closed).toBe(true);
+      expect(bigAlmondRes.cutEntities[0].vertices.length).toBe(2);
+    }
   });
 });
