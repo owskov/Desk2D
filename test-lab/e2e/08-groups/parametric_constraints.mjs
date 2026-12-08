@@ -1036,7 +1036,7 @@ export default {
         return 'Endpoint order reversed, all geometry stayed in place, and one Ctrl+Z restored edge order and pin indices';
       });
 
-      await recordStep('Reverse an older polyline without moving its four-unit segment or endpoint lock', 'Open .f2d → select polyline → Reverse', 'Native file + Canvas + Undo', async () => {
+      await recordStep('Reverse an older polyline without moving its four-unit segment or endpoint lock', 'Open .f2d → REVERSE or PEDIT → Reverse', 'Native file + Canvas + Undo', async () => {
         const [id] = await sketch([['PLINE', '0,0', '10,0', '14,0', '26,0', '']], ['-5,-10', '31,10']);
         const project = JSON.parse(await page.evaluate(() => window.__DESK2D_TEST__.serializeActiveProject()));
         project.document.settings.showConstraints = true;
@@ -1050,23 +1050,33 @@ export default {
         });
         await page.waitForFunction(() => window.__DESK2D_TEST__.getStateSummary().entityCount === 1, null, { timeout: 8000 });
         await visibleBadge(['legacy-length']);
-        await clickWorld(20, 0);
-        await submitCli(page, 'REVERSE');
-        await escapeAll();
-        const reversed = await getActiveDoc(page);
-        const vertices = ent(reversed, id).vertices;
-        const indices = cons(reversed).find((c) => c.id === 'legacy-length')?.pointIndices;
-        const pin = cons(reversed).find((c) => c.id === 'locked-corner');
-        assert(vertices.map((p) => p.x).join(',') === '26,14,10,0', 'Reverse moved the polyline geometry');
-        assert(indices?.join(',') === '2,1' && near(vertices[indices[1]].x - vertices[indices[0]].x, 4), 'The distance points at the wrong segment');
-        assert(pin?.pointIndices?.[0] === 1 && near(vertices[1].x, pin.anchorPoints[0].x), 'The fixed physical endpoint moved');
-        await visibleBadge(['legacy-length']);
-        await capture('REVERSE-legacy-polyline-segment');
-        await undo();
-        const restored = await getActiveDoc(page);
-        assert(ent(restored, id).vertices[0].x === 0 && cons(restored).find((c) => c.id === 'legacy-length')?.pointIndices?.join(',') === '1',
-          'Undo did not restore the old geometry and distance reference');
-        return 'Legacy .f2d opened correctly; reversing preserved the four-unit segment and fixed vertex; Undo restored the original references';
+        for (const cmd of ['REVERSE', 'PEDIT']) {
+          await escapeAll();
+          if (cmd === 'REVERSE') {
+            await clickWorld(20, 0);
+            await submitCli(page, cmd);
+          } else {
+            await submitCli(page, cmd);
+            await waitCommand('PEDIT');
+            await clickWorld(20, 0);
+            await page.locator('.cli-options').getByRole('button', { name: /^(Reverse|Vend retning)$/ }).click({ timeout: 4000 });
+          }
+          await escapeAll();
+          const reversed = await getActiveDoc(page);
+          const vertices = ent(reversed, id).vertices;
+          const indices = cons(reversed).find((c) => c.id === 'legacy-length')?.pointIndices;
+          const pin = cons(reversed).find((c) => c.id === 'locked-corner');
+          assert(vertices.map((p) => p.x).join(',') === '26,14,10,0', `${cmd} moved the polyline geometry`);
+          assert(indices?.join(',') === '2,1' && near(vertices[indices[1]].x - vertices[indices[0]].x, 4), `${cmd} changed the distance reference`);
+          assert(pin?.pointIndices?.[0] === 1 && near(vertices[1].x, pin.anchorPoints[0].x), `${cmd} moved the fixed endpoint`);
+          await visibleBadge(['legacy-length']);
+          await capture(`${cmd}-legacy-polyline-segment`);
+          await undo();
+          const restored = await getActiveDoc(page);
+          assert(ent(restored, id).vertices[0].x === 0 && cons(restored).find((c) => c.id === 'legacy-length')?.pointIndices?.join(',') === '1',
+            `Undo after ${cmd} did not restore the old geometry and distance reference`);
+        }
+        return 'REVERSE and verb-first PEDIT preserved the four-unit segment and fixed vertex; Undo restored the original references';
       });
 
       await recordStep('Blank Builder angle keeps a joined corner; Quick-Dim sets the same inside angle', 'Dimensions… → Angle; Live Constr → Angle', 'Verb-first Builder + canvas HUD', async () => {

@@ -417,12 +417,19 @@ describe('GCFIX can lock a single point (report §2.8, §4)', () => {
       ],
     }));
     expect(solveConstraints(original, 0).maxError).toBe(0);
-    const reversed = run(original, 'REVERSE', ['poly']).doc;
-    expect(reversed.entities[0]).toMatchObject({ vertices: [...points].reverse() });
-    expect(reversed.constraints?.[0].pointIndices).toEqual([3 - start, 3 - end]);
-    expect(reversed.constraints?.[1]).toMatchObject({ pointIndices: [3 - end], anchorPoints: [points[end]] });
-    expect(solveConstraints(reversed, 0).maxError).toBe(0);
-    expect(solveConstraints(reversed).doc.entities).toEqual(reversed.entities);
+    for (const command of ['REVERSE', 'PEDIT']) {
+      const reversed = run(original, command, ['poly'], 'R').doc;
+      expect(reversed.entities[0]).toMatchObject({ vertices: [...points].reverse() });
+      expect(reversed.constraints?.[0].pointIndices).toEqual([3 - start, 3 - end]);
+      expect(reversed.constraints?.[1]).toMatchObject({ pointIndices: [3 - end], anchorPoints: [points[end]] });
+      expect(solveConstraints(reversed, 0).maxError).toBe(0);
+      expect(solveConstraints(reversed).doc.entities).toEqual(reversed.entities);
+    }
+    const wholeFix: CadDocument = {
+      ...original,
+      constraints: [...original.constraints!, { id: 'whole', kind: 'fix', category: 'geometric', entityIds: ['poly'] }],
+    };
+    expect(run(wholeFix, 'PEDIT', ['poly'], 'Reverse').doc).toBe(wholeFix);
   });
 
   it('REVERSE preserves the direction of a partially indexed horizontal distance on one line', () => {

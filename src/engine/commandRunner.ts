@@ -35,7 +35,6 @@ import {
   RAD2DEG,
   rectangAdvancedVertices,
   regularPolygonVertices,
-  reversePolylineVertices,
   sub,
   unitDir,
 } from '@geom/index';
@@ -119,7 +118,6 @@ import {
   InferredConstraintPreview,
   type InteractiveConstraintPickSpec,
   pruneOrphanedConstraints,
-  remapConstraintsAfterReverse,
   resolveCoincidentPointIndices,
   solveConstraintsSafe,
   tryApplyConstraintSafely,
@@ -1673,7 +1671,7 @@ export function startCommand(
     case 'PEDIT': {
       const pl = selEntities.find((e) => e.type === 'polyline');
       if (!pl || pl.type !== 'polyline') {
-        return { nextState: null, logs: ['PEDIT: Select a polyline first.'] };
+        return { nextState: { name: 'PEDIT', step: -1, prompt: paramMsg('peditPick'), points: [], options: [] } };
       }
       return {
         nextState: {
@@ -1687,7 +1685,7 @@ export function startCommand(
             { label: 'Fit', keyword: 'F' },
             { label: 'Spline', keyword: 'S' },
             { label: 'Decurve', keyword: 'D' },
-            { label: 'Reverse', keyword: 'R' },
+            { label: paramMsg('peditReverse'), keyword: 'R' },
           ],
           points: [],
           entityIds: [pl.id],
@@ -2413,6 +2411,13 @@ export function handleCommandPoint(
       selection: new Set(nextIds),
       logs: [paramMsg('pickApplied', { label, n: nextIds.length })],
     };
+  }
+
+  if (state.name === 'PEDIT' && state.step === -1) {
+    const hit = pickEntityAt(doc, worldPt, pickTol);
+    if (hit?.type !== 'polyline') return { nextState: state, logs: [paramMsg('peditPick')] };
+    if (isEntityLocked(hit, doc)) return { nextState: state, logs: [paramMsg('pickLocked', { label: 'PEDIT' })] };
+    return startCommand('PEDIT', doc, new Set([hit.id]));
   }
 
   const powerPt = tryHandlePowerEditPoint(state, worldPt, doc, pickTol);
@@ -6671,30 +6676,20 @@ function handleCommandInputInner(
         ],
       };
     }
-    if (upper === 'R') {
-      if (isFixed) {
+    if (upper === 'R' || upper === 'REVERSE') {
+      const reversed = tryStartV3Command('REVERSE', doc, new Set([pl.id]));
+      const patch = reversed?.docPatch;
+      if (!patch) {
         return {
           nextState: null,
-          logs: ['PEDIT: Parametric FIX constraint prevents reversing anchored polyline.'],
+          logs: [isEntityLocked(pl, doc) ? paramMsg('pickLocked', { label: 'PEDIT' }) : `PEDIT: ${paramMsg('fixKept')}`],
         };
       }
       return {
+        ...reversed,
         nextState: null,
-        docPatch: (d) => {
-          const target = d.entities.find((e) => e.id === id && e.type === 'polyline');
-          if (!target || target.type !== 'polyline') return d;
-          const reversedDoc: CadDocument = {
-            ...d,
-            entities: d.entities.map((e) =>
-              e.id === id && e.type === 'polyline'
-                ? { ...e, vertices: reversePolylineVertices(e.vertices, e.closed) }
-                : e,
-            ),
-          };
-          return remapConstraintsAfterReverse(reversedDoc, [target]);
-        },
-        pushUndo: true,
-        logs: ['PEDIT: Reversed polyline vertex order.'],
+        docPatch: (d) => d.entities.some((e) => e.id === id && e.type === 'polyline') ? patch(d) : d,
+        logs: [paramMsg('peditReversed')],
       };
     }
     if (upper === 'W') {
