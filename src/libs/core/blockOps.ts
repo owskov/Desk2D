@@ -567,6 +567,13 @@ export function applyDynamicGripAction(
 // 3. IN-CANVAS BLOCK EDITOR SESSION HELPERS (BEDIT / BSAVE)
 // ============================================================================
 
+export function describeBlockContents(block: BlockDefinition): string {
+  const objects = block.entities.length;
+  const fields = block.attDefs?.length ?? 0;
+  const objectLabel = `${objects} ${objects === 1 ? 'object' : 'objects'}`;
+  return fields === 0 ? objectLabel : `${objectLabel} and ${fields} ${fields === 1 ? 'field' : 'fields'}`;
+}
+
 /** `BEDIT`: Enter an isolated in-canvas editing session for `blockName`. */
 export function enterBlockEditorSession(
   doc: CadDocument,

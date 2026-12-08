@@ -776,6 +776,28 @@ html, body, #root {
   line-height: 1.2;
   white-space: nowrap;
 }
+.bedit-banner {
+  flex-wrap: wrap;
+  justify-content: center;
+}
+.xref-manager-row {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: center;
+  gap: 6px 12px;
+  margin-bottom: 6px;
+  overflow-wrap: anywhere;
+}
+.xref-manager-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+.xref-manager-actions .mini-btn {
+  flex: 0 0 auto;
+  white-space: nowrap;
+}
 .cmd-badge {
   padding: 1px 6px;
   border-radius: 4px;
