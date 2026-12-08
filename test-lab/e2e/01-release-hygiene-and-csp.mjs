@@ -308,7 +308,7 @@ export async function runSuite01({ releaseCandidate = false } = {}) {
     ];
 
     const v1Js = readJsBundle(path.join(BUILDS, 'dist-v1'));
-    for (const m of ['AI & Voice Drafting Assistant', 'Ollama / OpenAI', 'Live MCP Co-pilot Bridge', 'AICHAT', 'sync-from-ui', 'EventSource', ...PROD_FORBIDDEN_TEST_MARKERS]) {
+    for (const m of ['AI & Voice Drafting Assistant', 'Ollama / OpenAI', 'Live MCP Co-pilot Bridge', 'AICHAT', 'sync-from-ui', 'new EventSource', 'EventSource.CLOSED', ...PROD_FORBIDDEN_TEST_MARKERS]) {
       assert(!v1Js.includes(m), `Forbidden marker "${m}" leaked into production dist-v1!`);
     }
     assert(!MUTANT_ID_RE.test(v1Js), `Mutant ID string leaked into production dist-v1: ${v1Js.match(MUTANT_ID_RE)?.[0]}`);

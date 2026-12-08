@@ -1,6 +1,7 @@
 import {
   angleBetweenPoints,
   arcSweepCCW,
+  ellipseArcSweep,
   bboxCenter,
   bboxSize,
   booleanLoops2D,
@@ -220,7 +221,18 @@ function buildDxfStyleExportTable(doc: CadDocument): DxfStyleExportTable {
   return { standard, customEntries, byLowerName };
 }
 
+/** Single-line stroke font → standard SHX file so CAD/CAM software engraves centre-line text (FR-023). */
+const STROKE_FONT_TO_SHX: Record<string, string> = {
+  simplex: 'simplex.shx',
+  romans: 'romans.shx',
+  iso: 'isocp.shx',
+  gothic: 'gothice.shx',
+};
+
 function textStyleToDxfFont(ts: TextStyle): { file: string; family: string; ttFlags: number } {
+  if (ts.strokeFont && ts.strokeFont !== 'none' && STROKE_FONT_TO_SHX[ts.strokeFont]) {
+    return { file: STROKE_FONT_TO_SHX[ts.strokeFont], family: '', ttFlags: 0 };
+  }
   const b = Boolean(ts.bold);
   const it = Boolean(ts.italic);
   const ttFlags =
@@ -875,6 +887,7 @@ function writeEntity(
           b.pair(42, v.bulge);
         }
       }
+      if (e.engravingStroke) emitDesk2dXdata(b, 'ENGRAVING_STROKE');
       break;
 
     case 'circle':
@@ -966,8 +979,10 @@ function writeEntity(
       if (!isFull) {
         // When ry > rx we rotate the DXF major axis by +pi/2, so parametric angles shift by -pi/2!
         const shift = majorIsX ? 0 : -Math.PI * 0.5;
-        pStart = normalizeAngle(e.startAngle! + shift);
-        pEnd = pStart + arcSweepCCW(e.startAngle!, e.endAngle!);
+        const turn = Math.PI * 2;
+        pStart = (e.startAngle! + shift) % turn;
+        if (pStart < 0) pStart += turn;
+        pEnd = pStart + ellipseArcSweep(e.startAngle!, e.endAngle!);
       }
       b.pair(0, 'ELLIPSE');
       writeCommonProps(b, e, ownerHandle, inPaperSpace);
@@ -979,8 +994,9 @@ function writeEntity(
       b.pair(21, major * Math.sin(rot));
       b.pair(31, 0);
       b.pair(40, minor / major);
-      b.pair(41, pStart);
-      b.pair(42, pEnd);
+      // Coordinate precision would round both ends of a very short arc to the same angle.
+      b.pair(41, Number.isFinite(pStart) ? String(pStart) : '0');
+      b.pair(42, Number.isFinite(pEnd) ? String(pEnd) : '0');
       break;
     }
 
@@ -2373,9 +2389,12 @@ export function writeDxf(doc: CadDocument, options?: { version?: DxfExportVersio
     b.pair(42, ts.height > 0 ? ts.height : 2.5);
     b.pair(3, fontInfo.file);
     b.pair(4, '');
-    b.pair(1001, 'ACAD');
-    b.pair(1000, fontInfo.family);
-    b.pair(1071, fontInfo.ttFlags);
+    // SHX stroke fonts carry no TrueType XDATA (AutoCAD would otherwise treat the style as TrueType).
+    if (fontInfo.family) {
+      b.pair(1001, 'ACAD');
+      b.pair(1000, fontInfo.family);
+      b.pair(1071, fontInfo.ttFlags);
+    }
   };
   emitStyleRecord('Standard', styleTable.standard);
   for (const entry of styleTable.customEntries) {

@@ -39,8 +39,9 @@ export type FeatureGroupId =
   | 'compare_data_qa'
   | 'power_edit_tools'
   | 'sheets_publish_packaging'
-  | 'dxf_laser_cleanup'
-  | 'view_drafting_aids';
+  | 'dxf_engrave_filename'
+  | 'view_drafting_aids'
+  | 'dxf_laser_cleanup';
 
 export type RibbonTabId = 'home' | 'insert' | 'annotate' | 'parametric' | 'view' | 'tools' | 'poweredit' | 'output';
 
@@ -106,7 +107,7 @@ export const FEATURE_REGISTRY: readonly FeatureGroupSpec[] = [
       'UNDO', 'REDO', 'SELECT', 'SELECTALL', 'QSELECT',
       'LAYER', 'LAYISO', 'LAYUNISO', 'LAYOFF', 'LAYON', 'LAYLCK', 'LAYULK',
       'LAYFRZ', 'LAYTHW', 'LAYMCUR', 'LAYMRG', 'LAYDEL', 'CETRANSPARENCY', 'PURGE',
-      'PROPERTIES', 'UNITS', 'OPTIONS', 'DEFAULTAPPS', 'LANGUAGE', 'CAL', 'HELP', 'TEXTSCR', 'GRAPHSCR', 'FEEDBACK',
+      'PROPERTIES', 'UNITS', 'OPTIONS', 'DEFAULTAPPS', 'LANGUAGE', 'CAL', 'HELP', 'TEXTSCR', 'GRAPHSCR', 'FEEDBACK', 'CHECKUPDATE',
       'ORTHO', 'GRID', 'POLAR', 'OSNAP', 'OTRACK', 'DYNMODE', 'LWT',
       'PERSISTSEL', 'GRANULARUNDO', 'HPGAPTOL', 'HATCHLEAKS', 'UNITSWITCH',
       'NEW', 'PLOT', 'TILEDPLOT', 'DWGOUT', 'DXFOUT', 'SVGOUT', 'SAVE',
@@ -291,16 +292,16 @@ export const FEATURE_REGISTRY: readonly FeatureGroupSpec[] = [
     ribbonTabs: ['view', 'output'],
   },
   {
-    id: 'dxf_laser_cleanup',
-    label: 'DXF Laser Cleanup (Batch)',
-    summary: 'Strip title blocks, texts, dimensions, bend lines, countersink & thread symbols from DXF/DWG files for laser cutting — one drawing or 100+ files with list, notes and before/after review.',
+    id: 'dxf_engrave_filename',
+    label: 'Engrave File Name (DXF batch)',
+    summary: 'Engrave the file name / free text inside each part on a dedicated engraving layer & pen with single-line stroke text — batch 100+ DXF files with editable list, before/after review and Save.',
     tier: 'preview',
     l3TestLabVerified: false,
     ownerApproved: false,
-    flowDoc: 'test-lab/e2e/08-groups/dxf_laser_cleanup.mjs',
-    commands: ['LASERCLEAN'],
-    primaryCommands: ['LASERCLEAN'],
+    commands: ['ENGRAVETEXT'],
+    primaryCommands: ['ENGRAVETEXT'],
     ribbonTabs: ['output'],
+    flowDoc: 'test-lab/e2e/08-groups/dxf_engrave_filename.mjs',
   },
   {
     // Split out of `sheets_publish_packaging`: on-screen drafting aids, unrelated to paper sheets.
@@ -313,6 +314,18 @@ export const FEATURE_REGISTRY: readonly FeatureGroupSpec[] = [
     commands: ['ISOPLANE', 'VPORTS'],
     primaryCommands: ['ISOPLANE', 'VPORTS'],
     ribbonTabs: ['view'],
+  },
+  {
+    id: 'dxf_laser_cleanup',
+    label: 'DXF Laser Cleanup (Batch)',
+    summary: 'Strip title blocks, texts, dimensions, bend lines, countersink & thread symbols from DXF/DWG files for laser cutting — one drawing or 100+ files with list, notes and before/after review.',
+    tier: 'preview',
+    l3TestLabVerified: false,
+    ownerApproved: false,
+    flowDoc: 'test-lab/e2e/08-groups/dxf_laser_cleanup.mjs',
+    commands: ['LASERCLEAN'],
+    primaryCommands: ['LASERCLEAN'],
+    ribbonTabs: ['output'],
   },
 ];
 
