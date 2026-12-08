@@ -659,6 +659,9 @@ export default {
         await openSheet('Title and Parts List.dxf', 'RAMME', { partsList: true });
         await page.getByText('Opened "Title and Parts List.dxf" (16 entities, 3 layers).', { exact: true }).last().waitFor({ state: 'attached' });
         await submitCli(page, 'SPLITPARTS');
+        assert(await page.getByRole('checkbox', { name: 'Ignore title block', exact: true }).isChecked() &&
+          await page.getByRole('checkbox', { name: 'Ignore parts list', exact: true }).isChecked(),
+        'Each automatically excluded outline must be identifiable in the preview');
         const [download] = await Promise.all([
           page.waitForEvent('download', { timeout: 15000 }),
           page.getByTestId('split-export-zip-btn').click(),

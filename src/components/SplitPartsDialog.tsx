@@ -145,6 +145,8 @@ function formatFrameReason(frame: DetectedFrameCandidate, da: boolean): string {
       return `Rammelag (${frame.reason.replace(/^Border layer\s*\(|\)$/g, '')})`;
     case 'title-block':
       return 'Tegningshoved';
+    case 'parts-list':
+      return 'Stykliste';
     case 'sheet-with-title-block':
       return 'Ramme med tegningshoved';
     case 'nested-parts':
@@ -1766,8 +1768,10 @@ export const SplitPartsDialog: React.FC<SplitPartsDialogProps> = ({
                           ? da ? 'Mulig yderramme (beholdt — afkryds for at ignorere)' : 'Possible border frame (kept — check to ignore)'
                           : fr.reasonCode === 'title-block'
                             ? da ? 'Ignorér tegningshoved' : 'Ignore title block'
-                            : da ? 'Ignorér yderramme' : 'Ignore border frame'}
-                        {fr.reasonCode !== 'title-block' && ` (${formatFrameReason(fr, da)})`}
+                            : fr.reasonCode === 'parts-list'
+                              ? da ? 'Ignorér stykliste' : 'Ignore parts list'
+                              : da ? 'Ignorér yderramme' : 'Ignore border frame'}
+                        {fr.reasonCode !== 'title-block' && fr.reasonCode !== 'parts-list' && ` (${formatFrameReason(fr, da)})`}
                       </span>
                     </label>
                   ))}

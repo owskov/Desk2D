@@ -209,7 +209,7 @@ export interface DetectedFrameCandidate {
   ignored: boolean;
   /** True when the candidate is ambiguous (e.g. labelled cutouts) and requires explicit user opt-in to ignore. */
   autoSuggested?: boolean;
-  reasonCode: 'border-layer' | 'title-block' | 'sheet-with-title-block' | 'nested-parts' | 'labelled-parts' | 'sparse-layout' | 'double-border' | 'manual';
+  reasonCode: 'border-layer' | 'title-block' | 'parts-list' | 'sheet-with-title-block' | 'nested-parts' | 'labelled-parts' | 'sparse-layout' | 'double-border' | 'manual';
   reason: string;
 }
 
@@ -2421,6 +2421,7 @@ export function analyzeSplitParts(
       return !hasPartLabel && nearHorizontalEdge && nearVerticalEdge && size.width >= 1.35 * size.height &&
         (titleFieldCount > 0 || TITLE_LAYER_RE.test(layer));
     };
+    const partsListBounds = new Set<BBox>();
     const findSheetTitleRegions = <T extends { bbox: BBox; area: number; loop: { layer: string } }>(
       sheet: BBox, contours: readonly T[],
     ) => {
@@ -2441,7 +2442,10 @@ export function analyzeSplitParts(
           return verticalGap >= -SHEET_EDGE_TOLERANCE && verticalGap <= 0.03 * height &&
             Math.abs(bbox.minX - title.minX) <= 0.02 * width && Math.abs(bbox.maxX - title.maxX) <= 0.02 * width;
         });
-        if (adjoinsTitle && getTitleTextEvidence(bbox).columnCount >= 2) closed.push(candidate);
+        if (adjoinsTitle && getTitleTextEvidence(bbox).columnCount >= 2) {
+          closed.push(candidate);
+          partsListBounds.add(bbox);
+        }
       }
       return { open, closed };
     };
@@ -2459,6 +2463,7 @@ export function analyzeSplitParts(
       const title = loops[idx];
       const id = `frame-${title.loop.id}`;
       const ignored = overrides.frameIgnoreOverrides?.[id] ?? ignoreByDefault;
+      const isPartsList = partsListBounds.has(title.bbox);
       recordedFrameLoops.add(idx);
       frames.push({
         id,
@@ -2466,8 +2471,8 @@ export function analyzeSplitParts(
         bbox: title.bbox,
         enclosedPartCount: 0,
         ignored,
-        reasonCode: 'title-block',
-        reason: 'Title block',
+        reasonCode: isPartsList ? 'parts-list' : 'title-block',
+        reason: isPartsList ? 'Parts list' : 'Title block',
       });
       if (!ignored) return;
       ignoredTitleBlocks.push(title.bbox);
