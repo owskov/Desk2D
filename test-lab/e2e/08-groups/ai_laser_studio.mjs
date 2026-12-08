@@ -130,7 +130,22 @@ export default {
         assert(/Open:\s*1→0|Åbne:\s*1→0/i.test(scoreText), `Expected Open 1->0 in scoreboard, got "${scoreText}"`);
         assert(/Crossings:\s*1→0|Kryds:\s*1→0/i.test(scoreText), `Expected Crossings 1->0 in scoreboard, got "${scoreText}"`);
         assert(/Islands:\s*1→0|Øer:\s*1→0/i.test(scoreText), `Expected Islands 1->0 in scoreboard, got "${scoreText}"`);
-        assert((await page.locator('[data-testid="ailaser-after-bridge"]').count()) >= 1, 'Expected visible teal stencil bridge markers in after preview');
+        assert((await page.locator('[data-testid="ailaser-after-bridge"]').count()) === 2, 'Expected 2 teal stencil bridge markers in after preview by default');
+        // Toggle Bridge Count 2 -> 1 -> 2 and verify live bridge marker count updates
+        const bridgeCountSel = page.locator('[data-testid="ailaser-bridge-count"]');
+        assert((await bridgeCountSel.count()) === 1, 'Missing Bridge Count (1/2) UI selector');
+        await bridgeCountSel.selectOption('1');
+        await page.waitForFunction(
+          () => document.querySelectorAll('[data-testid="ailaser-after-bridge"]').length === 1,
+          null,
+          { timeout: 5000 },
+        );
+        await bridgeCountSel.selectOption('2');
+        await page.waitForFunction(
+          () => document.querySelectorAll('[data-testid="ailaser-after-bridge"]').length === 2,
+          null,
+          { timeout: 5000 },
+        );
         assert((await page.locator('[data-testid="bfs-before"] svg path').count()) >= 5, 'Expected visible before SVG paths');
         assert((await page.locator('[data-testid="bfs-after"] svg path').count()) >= 4, 'Expected visible after SVG paths');
 

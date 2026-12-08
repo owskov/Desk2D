@@ -738,26 +738,39 @@ export function AiToLaserDialog(props: AiToLaserDialogProps): React.ReactElement
               </select>
             </label>
             {options.floatingIslands === 'bridge' && (
-              <label>
-                {da ? 'Bro' : 'Bridge'}{' '}
-                <input
-                  type="number"
-                  className="laser-short ailaser-num"
-                  min={0.5}
-                  max={15}
-                  step={0.25}
-                  data-testid="ailaser-bridge-width"
-                  defaultValue={options.bridgeWidthMm}
-                  key={`bw-${options.preset}`}
-                  onKeyDown={blurOnEnter}
-                  onBlur={(e) => {
-                    const v = Number(e.target.value);
-                    if (Number.isFinite(v) && v >= 0.5 && v <= 15) patchOptions({ bridgeWidthMm: v });
-                    else e.target.value = String(options.bridgeWidthMm);
-                  }}
-                />{' '}
-                mm
-              </label>
+              <>
+                <label>
+                  {da ? 'Bro' : 'Bridge'}{' '}
+                  <input
+                    type="number"
+                    className="laser-short ailaser-num"
+                    min={0.5}
+                    max={15}
+                    step={0.25}
+                    data-testid="ailaser-bridge-width"
+                    defaultValue={options.bridgeWidthMm}
+                    key={`bw-${options.preset}`}
+                    onKeyDown={blurOnEnter}
+                    onBlur={(e) => {
+                      const v = Number(e.target.value);
+                      if (Number.isFinite(v) && v >= 0.5 && v <= 15) patchOptions({ bridgeWidthMm: v });
+                      else e.target.value = String(options.bridgeWidthMm);
+                    }}
+                  />{' '}
+                  mm
+                </label>
+                <label>
+                  {da ? 'Antal' : 'Count'}{' '}
+                  <select
+                    data-testid="ailaser-bridge-count"
+                    value={String(options.bridgeCount)}
+                    onChange={(e) => patchOptions({ bridgeCount: e.target.value === '1' ? 1 : 2 })}
+                  >
+                    <option value="1">1</option>
+                    <option value="2">2</option>
+                  </select>
+                </label>
+              </>
             )}
             <span className="laser-sep" aria-hidden="true" />
             <label className="laser-rule">
