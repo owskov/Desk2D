@@ -450,6 +450,14 @@ fn clean_win_dir_preserve_case(raw: &str) -> Option<String> {
     {
         return None;
     }
+    // Require an absolute non-root Windows path (either "X:\..." drive path or "\\server\..." UNC),
+    // rejecting relative paths (".", "Desk2D") and bare drive designators ("C:").
+    let b = cleaned.as_bytes();
+    let is_abs_drive = b.len() >= 4 && b[0].is_ascii_alphabetic() && b[1] == b':' && b[2] == b'\\';
+    let is_unc = cleaned.starts_with("\\\\") && cleaned.len() >= 5;
+    if !is_abs_drive && !is_unc {
+        return None;
+    }
     Some(cleaned)
 }
 
@@ -659,7 +667,8 @@ enum TxnMarker {
     },
     Committed {
         hive: WalHive,
-        committed_id: String,
+        committed_main_id: String,
+        committed_uninst_id: String,
     },
     Invalid,
 }
@@ -686,8 +695,9 @@ fn parse_wal_hive(tag: &str) -> Option<WalHive> {
 /// Parses raw `desk2d.txn` bytes strictly, matching NSIS `Desk2DReconcilePriorTxn` byte-for-byte:
 /// requires `68 <= len <= 163`, printable ASCII only (`0x20..=0x7E`, rejecting embedded NULs or
 /// control characters), and either:
-/// - `"COMMITTED|<HKLM|HKCU>|<53-char-ID>"` (exact 68 bytes)
-/// - `"PENDING|<HKLM|HKCU>|<53-char-ID>|<1..96-char-SemVer>"` (68..=163 bytes)
+/// - `"COMMITTED|<HKLM|HKCU>|<53-char-main-ID>|<53-char-uninst-ID>"` (exact 122 bytes)
+/// - `"PENDING|<HKLM|HKCU>|<53-char-main-ID>|<1..96-char-SemVer>"` (68..=163 bytes)
+/// Any other payload (including manual-repair `"REPAIR|<HKLM|HKCU>"`) returns `TxnMarker::Invalid`.
 #[cfg_attr(not(windows), allow(dead_code))]
 fn parse_txn_marker_bytes(raw: Option<&[u8]>) -> TxnMarker {
     let Some(bytes) = raw else {
@@ -703,20 +713,22 @@ fn parse_txn_marker_bytes(raw: Option<&[u8]>) -> TxnMarker {
         return TxnMarker::Invalid;
     };
     if let Some(rest) = s.strip_prefix("COMMITTED|") {
-        // Exact "<HKLM|HKCU>|<53-char-ID>" = 58 bytes (68 total).
-        if rest.len() != 58 || rest.as_bytes()[4] != b'|' {
+        // Exact "<HKLM|HKCU>|<53-char-main-ID>|<53-char-uninst-ID>" = 112 bytes (122 total).
+        if rest.len() != 112 || rest.as_bytes()[4] != b'|' || rest.as_bytes()[58] != b'|' {
             return TxnMarker::Invalid;
         }
         let Some(hive) = parse_wal_hive(&rest[..4]) else {
             return TxnMarker::Invalid;
         };
-        let id = &rest[5..];
-        if !is_valid_file_id_128(id) {
+        let main_id = &rest[5..58];
+        let uninst_id = &rest[59..112];
+        if !is_valid_file_id_128(main_id) || !is_valid_file_id_128(uninst_id) {
             return TxnMarker::Invalid;
         }
         return TxnMarker::Committed {
             hive,
-            committed_id: id.to_string(),
+            committed_main_id: main_id.to_string(),
+            committed_uninst_id: uninst_id.to_string(),
         };
     }
     let Some(rest) = s.strip_prefix("PENDING|") else {
@@ -754,12 +766,13 @@ enum StartupRecoveryAction {
 }
 
 /// Decides how startup recovery should reconcile two-phase `desk2d.txn` and `.preupdate` backups:
-/// - `Invalid`: fail closed (`AbortPreserveArtifacts`).
-/// - `Committed { committed_id, .. }`: `NSIS_HOOK_POSTINSTALL` verified both binaries and durably
-///   wrote `COMMITTED|...` BEFORE touching any backups. Verify the live installation is STILL
-///   intact (`live_main_file_id == Some(committed_id)` AND `uninst_exists`) before allowing
+/// - `Invalid`: fail closed (`AbortPreserveArtifacts`, including `"REPAIR|..."`).
+/// - `Committed { committed_main_id, committed_uninst_id, .. }`: `NSIS_HOOK_POSTINSTALL` verified
+///   both binaries and durably wrote BOTH 128-bit IDs BEFORE touching any backups. Verify BOTH
+///   live binaries are STILL intact (`live_main_file_id == Some(committed_main_id)` AND
+///   `uninst_exists` AND `live_uninst_file_id == Some(committed_uninst_id)`) before allowing
 ///   `CleanUpOnly`; otherwise fail closed (`AbortPreserveArtifacts`) so surviving backups are
-///   never discarded while the live installation is incomplete or mismatched.
+///   never discarded while either live binary is missing, zero-byte, or mismatched.
 /// - `Pending { committed_id, .. }`: uncommitted!
 ///   * If `live_main_file_id` is unreadable/missing: fail closed (`AbortPreserveArtifacts`).
 ///   * If `live == committed_id`: POSTINSTALL never wrote `COMMITTED|` -> `RestoreBoth` when
@@ -774,14 +787,22 @@ enum StartupRecoveryAction {
 fn decide_startup_recovery(
     marker: &TxnMarker,
     live_main_file_id: Option<&str>,
+    live_uninst_file_id: Option<&str>,
     uninst_exists: bool,
     uninst_pre_exists: bool,
     main_pre_exists: bool,
 ) -> StartupRecoveryAction {
     match marker {
         TxnMarker::Invalid => StartupRecoveryAction::AbortPreserveArtifacts,
-        TxnMarker::Committed { committed_id, .. } => {
-            if live_main_file_id == Some(committed_id.as_str()) && uninst_exists {
+        TxnMarker::Committed {
+            committed_main_id,
+            committed_uninst_id,
+            ..
+        } => {
+            if live_main_file_id == Some(committed_main_id.as_str())
+                && uninst_exists
+                && live_uninst_file_id == Some(committed_uninst_id.as_str())
+            {
                 StartupRecoveryAction::CleanUpOnly
             } else {
                 StartupRecoveryAction::AbortPreserveArtifacts
@@ -1670,7 +1691,9 @@ mod win_assoc {
         const FILE_ATTRIBUTE_DIRECTORY: DWORD = 0x0010;
         const FILE_ATTRIBUTE_REPARSE_POINT: DWORD = 0x0400;
 
-        let attr = unsafe { GetFileAttributesW(path_to_wide(path).as_ptr()) };
+        // Bind path_w to a local so HeapFree cannot run before GetLastError() reads the error code.
+        let path_w = path_to_wide(path);
+        let attr = unsafe { GetFileAttributesW(path_w.as_ptr()) };
         if attr == INVALID_FILE_ATTRIBUTES {
             let err = unsafe { GetLastError() };
             if err == (ERROR_FILE_NOT_FOUND as DWORD) || err == ERROR_PATH_NOT_FOUND {
@@ -1824,15 +1847,11 @@ mod win_assoc {
             return rc_set == ERROR_SUCCESS && rc_flush == ERROR_SUCCESS;
         }
 
-        let dir_ntfs_id = get_file_id_128(dir).ok().flatten();
-        let target_canon = if dir_ntfs_id.is_none() {
-            canonicalize_win_dir(&dir.to_string_lossy())
-        } else {
-            String::new()
-        };
-        if dir_ntfs_id.is_none() && target_canon.is_empty() {
+        // Require a positive 128-bit NTFS/ReFS directory identity match even on no-WAL self-heal
+        // (never fall back to case-folded path strings that can collide on NTFS case-sensitive dirs).
+        let Some(target_id) = get_file_id_128(dir).ok().flatten() else {
             return true;
-        }
+        };
 
         let mut all_ok = true;
         for root in [HKEY_CURRENT_USER, HKEY_LOCAL_MACHINE] {
@@ -1844,14 +1863,10 @@ mod win_assoc {
             ) else {
                 continue;
             };
-            let dir_matches = if let Some(ref target_id) = dir_ntfs_id {
-                super::clean_win_dir_preserve_case(&loc)
-                    .and_then(|c| get_file_id_128(std::path::Path::new(&c)).ok().flatten())
-                    .map(|loc_id| &loc_id == target_id)
-                    .unwrap_or(false)
-            } else {
-                canonicalize_win_dir(&loc) == target_canon
-            };
+            let dir_matches = super::clean_win_dir_preserve_case(&loc)
+                .and_then(|c| get_file_id_128(std::path::Path::new(&c)).ok().flatten())
+                .map(|loc_id| loc_id == target_id)
+                .unwrap_or(false);
             if !dir_matches {
                 continue;
             }
@@ -2019,15 +2034,15 @@ mod win_assoc {
     ///      fail closed without mutating any file or `DisplayVersion`.
     ///   2. Reads at most 164 bytes from `desk2d.txn` with `FILE_FLAG_OPEN_REPARSE_POINT` (bounded
     ///      O(1) I/O; rejects reparse points, non-NotFound errors, embedded NULs, oversized >163 B
-    ///      records, and any payload other than `"COMMITTED|<HKLM|HKCU>|<53-char-ID>"` or
-    ///      `"PENDING|<HKLM|HKCU>|<53-char-ID>|<prevSemVer>"`).
+    ///      records, and any payload other than `"COMMITTED|<HKLM|HKCU>|<53-char-main-ID>|<53-char-uninst-ID>"`
+    ///      or `"PENDING|<HKLM|HKCU>|<53-char-main-ID>|<prevSemVer>"`).
     ///   3. Positively verifies the WAL's owning hive + arch view has `InstallLocation` resolving
     ///      to the exact same 128-bit NTFS/ReFS directory ID as `dir` BEFORE modifying any file,
     ///      backup, or registry entry!
-    ///   4. Executes `decide_startup_recovery` (for `COMMITTED`, requires live `desk2d.exe` 128-bit
-    ///      ID == recorded ID AND regular `uninstall.exe` present; for `PENDING`, `RestoreBoth`
-    ///      always defers to elevated NSIS without touching `DisplayVersion`; `RestoreUninstOnly`
-    ///      restores verified regular `uninstall.exe.preupdate`).
+    ///   4. Executes `decide_startup_recovery` (for `COMMITTED`, requires BOTH live `desk2d.exe`
+    ///      AND live `uninstall.exe` regular files to match their recorded 128-bit IDs; for
+    ///      `PENDING`, `RestoreBoth` always defers to elevated NSIS without touching `DisplayVersion`;
+    ///      `RestoreUninstOnly` restores verified regular `uninstall.exe.preupdate`).
     ///   5. Only after recovery succeeds, flushes (`RegFlushKey`) the owning Uninstall key, removes
     ///      stale files, confirms BOTH `.preupdate` backups are `EntryState::Absent`, and ONLY THEN
     ///      deletes `desk2d.txn`.
@@ -2091,6 +2106,25 @@ mod win_assoc {
             return;
         };
 
+        // Reject any reparse point, directory, or probe error on staging entries BEFORE mutating
+        // DisplayVersion or any files so recovery fails closed uniformly across every entry.
+        for staging in [
+            &txn_tmp,
+            &main_new,
+            &main_tmp,
+            &uninst_new,
+            &uninst_tmp,
+            &main_pre_tmp,
+            &uninst_pre_tmp,
+        ] {
+            if matches!(
+                probe_dir_entry(staging),
+                EntryState::PresentReparse | EntryState::Error
+            ) {
+                return;
+            }
+        }
+
         // Inspect desk2d.txn without following symlinks; fail closed (without writing DisplayVersion!)
         // on any reparse point, directory, or read error.
         let txn_raw = match probe_dir_entry(&txn_file) {
@@ -2121,6 +2155,9 @@ mod win_assoc {
             }
         }
 
+        if probe_dir_entry(&main_exe) != EntryState::PresentRegular {
+            return;
+        }
         let uninst_exists = match probe_dir_entry(&uninst) {
             EntryState::PresentRegular => true,
             EntryState::Absent => false,
@@ -2148,10 +2185,20 @@ mod win_assoc {
         } else {
             None
         };
+        let live_uninst_id = if matches!(marker, super::TxnMarker::Committed { .. }) && uninst_exists
+        {
+            match get_file_id_128(&uninst) {
+                Ok(id_opt) => id_opt,
+                Err(()) => return,
+            }
+        } else {
+            None
+        };
 
         let restore_ok = match super::decide_startup_recovery(
             &marker,
             live_main_id.as_deref(),
+            live_uninst_id.as_deref(),
             uninst_exists,
             uninst_pre_exists,
             main_pre_exists,
@@ -3634,6 +3681,11 @@ mod tests {
         );
         assert_eq!(clean_win_dir_preserve_case("C:\\Bad\"Dir\\Desk2D"), None);
         assert_eq!(clean_win_dir_preserve_case("C:\\Bad\nDir\\Desk2D"), None);
+        assert_eq!(clean_win_dir_preserve_case("."), None);
+        assert_eq!(clean_win_dir_preserve_case("C:"), None);
+        assert_eq!(clean_win_dir_preserve_case("C:\\"), None);
+        assert_eq!(clean_win_dir_preserve_case("Desk2D"), None);
+        assert_eq!(clean_win_dir_preserve_case("sub\\Desk2D"), None);
 
         // 13. NTFS write-mask classification: Read&Execute / GENERIC_READ|EXECUTE must NOT be
         // flagged as write, while any write/create/delete/DACL/owner/generic-write bit MUST be.
@@ -3663,6 +3715,8 @@ mod tests {
         let id_old = "80D3DB94:5480D3F5:00398C5A:00020000:00000000:00000000";
         let id_new = "80D3DB94:5480D3F5:00398C5B:00020000:00000000:00000000";
         let id_alt = "80D3DB94:5480D3F5:00398C5C:00020000:00000000:00000000";
+        let id_uninst_new = "80D3DB94:5480D3F5:00398C5D:00020000:00000000:00000000";
+        let id_uninst_wrong = "80D3DB94:5480D3F5:00398C5E:00020000:00000000:00000000";
         assert!(is_valid_file_id_128(id_old));
         assert!(!is_valid_file_id_128(""));
         assert!(!is_valid_file_id_128("ABCD1234:00000001:00000002")); // old 64-bit format rejected
@@ -3677,15 +3731,16 @@ mod tests {
         assert!(!is_valid_semver_strict("1.0.0|extra"));
 
         let valid_pending = format!("PENDING|HKLM|{id_new}|1.0.0-beta.5");
-        let valid_committed_hklm = format!("COMMITTED|HKLM|{id_new}");
-        let valid_committed_hkcu = format!("COMMITTED|HKCU|{id_new}");
+        let valid_committed_hklm = format!("COMMITTED|HKLM|{id_new}|{id_uninst_new}");
+        let valid_committed_hkcu = format!("COMMITTED|HKCU|{id_new}|{id_uninst_new}");
+        let legacy_short_committed = format!("COMMITTED|HKLM|{id_new}");
         let nul_injected = format!("PENDING|HKLM|{id_new}|1.0.0-beta.5\0junk");
         let ver_96 = format!("1.0.0-{}", "a".repeat(90)); // exact 96 chars -> 163 bytes total
         let ver_97 = format!("1.0.0-{}", "a".repeat(91)); // 97 chars -> 164 bytes total
         let pending_163 = format!("PENDING|HKCU|{id_new}|{ver_96}");
         let pending_164 = format!("PENDING|HKCU|{id_new}|{ver_97}");
         assert_eq!(ver_96.len(), 96);
-        assert_eq!(valid_committed_hklm.len(), 68);
+        assert_eq!(valid_committed_hklm.len(), 122);
         assert_eq!(pending_163.len(), 163);
         assert_eq!(pending_164.len(), 164);
         assert_eq!(parse_txn_marker_bytes(None), TxnMarker::Absent);
@@ -3700,14 +3755,16 @@ mod tests {
             parse_txn_marker_bytes(Some(valid_committed_hklm.as_bytes())),
             TxnMarker::Committed {
                 hive: WalHive::Hklm,
-                committed_id: id_new.to_string(),
+                committed_main_id: id_new.to_string(),
+                committed_uninst_id: id_uninst_new.to_string(),
             }
         );
         assert_eq!(
             parse_txn_marker_bytes(Some(valid_committed_hkcu.as_bytes())),
             TxnMarker::Committed {
                 hive: WalHive::Hkcu,
-                committed_id: id_new.to_string(),
+                committed_main_id: id_new.to_string(),
+                committed_uninst_id: id_uninst_new.to_string(),
             }
         );
         assert_eq!(
@@ -3717,12 +3774,14 @@ mod tests {
                 committed_id: id_new.to_string(),
             }
         );
+        assert_eq!(parse_txn_marker_bytes(Some(legacy_short_committed.as_bytes())), TxnMarker::Invalid);
+        assert_eq!(parse_txn_marker_bytes(Some(b"REPAIR|HKLM")), TxnMarker::Invalid);
         assert_eq!(parse_txn_marker_bytes(Some(pending_164.as_bytes())), TxnMarker::Invalid);
         assert_eq!(parse_txn_marker_bytes(Some(nul_injected.as_bytes())), TxnMarker::Invalid);
         assert_eq!(parse_txn_marker_bytes(Some(b"")), TxnMarker::Invalid);
         assert_eq!(parse_txn_marker_bytes(Some(b"ROLLBACK")), TxnMarker::Invalid);
         assert_eq!(parse_txn_marker_bytes(Some(format!("PENDING|BADH|{id_new}|1.0.0").as_bytes())), TxnMarker::Invalid);
-        assert_eq!(parse_txn_marker_bytes(Some(format!("COMMITTED|BADH|{id_new}").as_bytes())), TxnMarker::Invalid);
+        assert_eq!(parse_txn_marker_bytes(Some(format!("COMMITTED|BADH|{id_new}|{id_uninst_new}").as_bytes())), TxnMarker::Invalid);
         assert_eq!(parse_txn_marker_bytes(Some(format!("PENDING|HKLM|{id_new}|").as_bytes())), TxnMarker::Invalid);
 
         let pending_new = TxnMarker::Pending {
@@ -3731,69 +3790,79 @@ mod tests {
         };
         let committed_hklm = TxnMarker::Committed {
             hive: WalHive::Hklm,
-            committed_id: id_new.to_string(),
+            committed_main_id: id_new.to_string(),
+            committed_uninst_id: id_uninst_new.to_string(),
         };
 
-        // a) Corrupt/empty/NUL-injected desk2d.txn -> MUST fail closed and preserve ALL artifacts!
+        // a) Corrupt/empty/NUL-injected/REPAIR desk2d.txn -> MUST fail closed and preserve ALL artifacts!
         assert_eq!(
-            decide_startup_recovery(&TxnMarker::Invalid, Some(id_old), true, true, true),
+            decide_startup_recovery(&TxnMarker::Invalid, Some(id_old), Some(id_uninst_new), true, true, true),
             StartupRecoveryAction::AbortPreserveArtifacts
         );
-        // b1) Durably COMMITTED journal with intact live install (live == committed_id && uninst_exists) -> CleanUpOnly.
+        // b1) Durably COMMITTED journal with BOTH live binaries matching committed 128-bit IDs -> CleanUpOnly.
         assert_eq!(
-            decide_startup_recovery(&committed_hklm, Some(id_new), true, true, true),
+            decide_startup_recovery(&committed_hklm, Some(id_new), Some(id_uninst_new), true, true, true),
             StartupRecoveryAction::CleanUpOnly
         );
         // b2) COMMITTED journal with missing uninstall.exe -> MUST fail closed (preserve backups & WAL!).
         assert_eq!(
-            decide_startup_recovery(&committed_hklm, Some(id_new), false, true, true),
+            decide_startup_recovery(&committed_hklm, Some(id_new), None, false, true, true),
             StartupRecoveryAction::AbortPreserveArtifacts
         );
-        // b3) COMMITTED journal with mismatched or unreadable live desk2d.exe -> MUST fail closed!
+        // b3) COMMITTED journal with mismatched/zero-byte/unrelated regular uninstall.exe -> MUST fail closed!
         assert_eq!(
-            decide_startup_recovery(&committed_hklm, Some(id_old), true, true, true),
+            decide_startup_recovery(&committed_hklm, Some(id_new), Some(id_uninst_wrong), true, true, true),
             StartupRecoveryAction::AbortPreserveArtifacts
         );
         assert_eq!(
-            decide_startup_recovery(&committed_hklm, None, true, true, true),
+            decide_startup_recovery(&committed_hklm, Some(id_new), None, true, true, true),
+            StartupRecoveryAction::AbortPreserveArtifacts
+        );
+        // b4) COMMITTED journal with mismatched or unreadable live desk2d.exe -> MUST fail closed!
+        assert_eq!(
+            decide_startup_recovery(&committed_hklm, Some(id_old), Some(id_uninst_new), true, true, true),
+            StartupRecoveryAction::AbortPreserveArtifacts
+        );
+        assert_eq!(
+            decide_startup_recovery(&committed_hklm, None, Some(id_uninst_new), true, true, true),
             StartupRecoveryAction::AbortPreserveArtifacts
         );
         // c) Uncommitted post-swap crash (PENDING + live == new + main_pre exists) ->
         //    RestoreBoth (startup recovery explicitly refuses to overwrite running desk2d.exe and preserves all artifacts for NSIS!).
         assert_eq!(
-            decide_startup_recovery(&pending_new, Some(id_new), true, true, true),
+            decide_startup_recovery(&pending_new, Some(id_new), None, true, true, true),
             StartupRecoveryAction::RestoreBoth
         );
         // d) Uncommitted post-swap with missing main_pre -> fail closed (AbortPreserveArtifacts)!
         assert_eq!(
-            decide_startup_recovery(&pending_new, Some(id_new), true, true, false),
+            decide_startup_recovery(&pending_new, Some(id_new), None, true, true, false),
             StartupRecoveryAction::AbortPreserveArtifacts
         );
         // e) Pre-swap abort (PENDING + live == old != new, even when redundant main_pre copy exists!) ->
         //    RestoreUninstOnly (self-heals uninstall.exe + DisplayVersion immediately on launch!).
         assert_eq!(
-            decide_startup_recovery(&pending_new, Some(id_old), true, true, true),
+            decide_startup_recovery(&pending_new, Some(id_old), None, true, true, true),
             StartupRecoveryAction::RestoreUninstOnly
         );
         // f) Interrupted rollback after Step 1 restored desk2d.exe (live == alt != new, main_pre gone) ->
         //    RestoreUninstOnly!
         assert_eq!(
-            decide_startup_recovery(&pending_new, Some(id_alt), true, true, false),
+            decide_startup_recovery(&pending_new, Some(id_alt), None, true, true, false),
             StartupRecoveryAction::RestoreUninstOnly
         );
         // g) Pending with missing/unreadable live desk2d.exe -> fail closed!
         assert_eq!(
-            decide_startup_recovery(&pending_new, None, true, true, true),
+            decide_startup_recovery(&pending_new, None, None, true, true, true),
             StartupRecoveryAction::AbortPreserveArtifacts
         );
         // h) No desk2d.txn + live uninstall.exe present + stale .preupdate -> CleanUpOnly (DO NOT overwrite!).
         assert_eq!(
-            decide_startup_recovery(&TxnMarker::Absent, Some(id_old), true, true, true),
+            decide_startup_recovery(&TxnMarker::Absent, Some(id_old), None, true, true, true),
             StartupRecoveryAction::CleanUpOnly
         );
         // i) Missing uninstall.exe + .preupdate present -> RestoreUninstOnly even without desk2d.txn!
         assert_eq!(
-            decide_startup_recovery(&TxnMarker::Absent, None, false, true, false),
+            decide_startup_recovery(&TxnMarker::Absent, None, None, false, true, false),
             StartupRecoveryAction::RestoreUninstOnly
         );
     }

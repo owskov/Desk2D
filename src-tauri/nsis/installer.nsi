@@ -7,8 +7,8 @@
 ;      serializes post-uninstall cleanup of uninstall.exe under the directory lock.
 ;   2. Stages all compressed payloads and pre-extracts plugin DLLs into $PLUGINSDIR\stage BEFORE
 ;      acquiring desk2d.lck, then copies via reparse-safe CreateFileW(CREATE_NEW) + FlushFileBuffers
-;      and atomically swaps uninstall.exe followed by DisplayVersion + desk2d.exe via single atomic
-;      NTFS MoveFileExW(MOVEFILE_REPLACE_EXISTING=1) so desk2d.exe can never become absent.
+;      and atomically swaps uninstall.exe followed by DisplayVersion + desk2d.exe via single same-volume
+;      MoveFileExW(..., 9) so desk2d.exe can never become absent.
 ;   3. Cleans up updater backup/staging/WAL files (.preupdate, .new, .d2dtmp, desk2d.txn, desk2d.lck) under lock on uninstall.
 Target {{installer_target}}
 Unicode {{unicode}}
