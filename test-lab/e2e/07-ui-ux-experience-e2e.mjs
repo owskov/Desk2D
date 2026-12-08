@@ -504,6 +504,8 @@ export async function runUiUxExperienceSuite({ recordHistory = false, releaseCan
             backdropCount: document.querySelectorAll('.modal-backdrop').length,
             role: m.getAttribute('role'),
             ariaModal: m.getAttribute('aria-modal'),
+            // Docked parametric panels are intentionally non-modal (the drawing re-solves visibly beside them).
+            docked: m.classList.contains('modal-docked'),
             focusInsideModal: m.contains(document.activeElement),
             closeAriaLabel: closeBtn ? (closeBtn.getAttribute('aria-label') || '').trim() : null,
             w: Math.round(r.width),
@@ -517,7 +519,7 @@ export async function runUiUxExperienceSuite({ recordHistory = false, releaseCan
           };
         });
         assert(box && box.cardCount === 1 && box.backdropCount === 1, `Modal for ${cmd} mounted ghost/duplicate modal: cards=${box?.cardCount}, backdrops=${box?.backdropCount}`);
-        assert(box.role === 'dialog' && box.ariaModal === 'true', `Modal for ${cmd} missing ARIA dialog attributes: role=${box.role}, aria-modal=${box.ariaModal}`);
+        assert(box.role === 'dialog' && (box.ariaModal === 'true' || (box.docked && box.ariaModal === 'false')), `Modal for ${cmd} missing ARIA dialog attributes: role=${box.role}, aria-modal=${box.ariaModal}`);
         assert(box.focusInsideModal, `Modal for ${cmd} did not trap/move initial focus inside .modal-card`);
         assert(Boolean(box.closeAriaLabel), `Modal for ${cmd} header close button lacks aria-label`);
         assert(box.w >= 200 && box.h >= 120, `Modal for ${cmd} collapsed: ${JSON.stringify(box)}`);

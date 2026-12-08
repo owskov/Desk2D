@@ -51,12 +51,16 @@ Use the group's internal review report checklist as the test-case list.
 ```bash
 npm run test:lab:build                                   # build the v1-test profile first
 node test-lab/e2e/08-cad-workflows-e2e.mjs --only <groupId>   # or SUITE08_ONLY=<groupId>
-node test-lab/e2e/08-cad-workflows-e2e.mjs --only groups      # every 8.G section
 node test-lab/e2e/08-cad-workflows-e2e.mjs --only core        # only the built-in 8.1–8.x tests
 node test-lab/e2e/08-cad-workflows-e2e.mjs --only groups      # every 8.G section, without the core tests
 ```
 
 Without `--only`, the full suite (built-ins + every group) runs — that is the gate on `main`.
+
+For Danish Parametric review screenshots, set `PARAMETRIC_REVIEW_DIR` to an ignored output
+directory and set `PARAMETRIC_REVIEW_WIDTH` to `1280` or `1920` before running
+`--only parametric_constraints`. The group saves each command's verified outcome in a subdirectory
+named for the viewport width.
 
 ## Before a branch reports done
 

@@ -814,6 +814,8 @@ function drawDocumentEntitiesFast(
   const layerMap = getLayerMap(doc);
   const useIndex = isLargeDocumentForIndex(doc);
   const sceneIdx: DocumentSceneIndex | null = useIndex ? getDocumentSceneIndex(doc) : null;
+  // The batched fast path must honour DOF colours too (previously only `drawEntity` applied them).
+  const dofEntities = dcBase.monochrome ? undefined : getCachedDof(doc)?.entities;
 
   const drawOneTopEntity = (idx: number) => {
     const entity = doc.entities[idx];
@@ -863,7 +865,8 @@ function drawDocumentEntitiesFast(
           maxY = sceneIdx.topBounds[i4 + 3];
         }
       }
-      if (batcher.tryAddEntity(ctx, entity, undefined, minX, minY, maxX, maxY)) {
+      const dofColor = dofEntities ? dofStatusColor(dofEntities[entity.id]?.status) : undefined;
+      if (batcher.tryAddEntity(ctx, entity, undefined, minX, minY, maxX, maxY, dofColor)) {
         return;
       }
     }
@@ -1241,8 +1244,11 @@ function renderModelPaneOverlay(
   }
 
   // 3c. Highlight entities belonging to hovered or selected constraint badge + focus ring on badge!
-  const focusConstraintId = overlay.selectedConstraintId ?? (isActivePane ? overlay.hoveredConstraintId : null);
-  if (focusConstraintId && doc.settings.showConstraints !== false && (doc.constraints?.length ?? 0) > 0) {
+  // An explicitly selected rule (badge or Parameters row — Delete acts on it) is always marked on its objects, even
+  // with symbols / DOF colours switched off; a mere hover only while the badges are shown.
+  const badgesShown = doc.settings.showConstraints !== false;
+  const focusConstraintId = overlay.selectedConstraintId ?? (isActivePane && badgesShown ? overlay.hoveredConstraintId : null);
+  if (focusConstraintId && (doc.constraints?.length ?? 0) > 0) {
     const targetCon = doc.constraints!.find((c) => c.id === focusConstraintId);
     if (targetCon) {
       for (const eid of targetCon.entityIds) {
@@ -1259,22 +1265,26 @@ function renderModelPaneOverlay(
           parentColor: '#facc15',
         });
       }
-      ctx.save();
-      ctx.font = BADGE_FONT_SANS;
-      const badgeHits = getCachedConstraintBadges(doc, camera, width, height, toScreen, (txt) =>
-        ctx.measureText(txt).width,
-      );
-      for (const bh of badgeHits) {
-        if (bh.constraint.id !== focusConstraintId) continue;
-        ctx.strokeStyle = overlay.selectedConstraintId === focusConstraintId ? '#facc15' : '#ffffff';
-        ctx.lineWidth = 2;
-        ctx.setLineDash([]);
-        ctx.beginPath();
-        ctx.roundRect?.(bh.x - 2, bh.y - 2, bh.w + 4, bh.h + 4, (bh.h + 4) / 2);
-        if (!ctx.roundRect) ctx.rect(bh.x - 2, bh.y - 2, bh.w + 4, bh.h + 4);
-        ctx.stroke();
+      // Ring around the rule's badge — or around the "+N" pill that holds it. Only while badges are drawn.
+      if (badgesShown) {
+        ctx.save();
+        ctx.font = BADGE_FONT_SANS;
+        const badgeHits = getCachedConstraintBadges(doc, camera, width, height, toScreen, (txt) =>
+          ctx.measureText(txt).width,
+        );
+        for (const bh of badgeHits) {
+          const holds = bh.constraint.id === focusConstraintId || Boolean(bh.overflowCount && bh.overflowConstraintIds?.includes(focusConstraintId));
+          if (!holds) continue;
+          ctx.strokeStyle = overlay.selectedConstraintId === focusConstraintId ? '#facc15' : '#ffffff';
+          ctx.lineWidth = 2;
+          ctx.setLineDash([]);
+          ctx.beginPath();
+          ctx.roundRect?.(bh.x - 2, bh.y - 2, bh.w + 4, bh.h + 4, (bh.h + 4) / 2);
+          if (!ctx.roundRect) ctx.rect(bh.x - 2, bh.y - 2, bh.w + 4, bh.h + 4);
+          ctx.stroke();
+        }
+        ctx.restore();
       }
-      ctx.restore();
     }
   }
 
@@ -1581,6 +1591,11 @@ interface DrawCtx {
   isPaperSpace?: boolean;
 }
 
+/** FR-019 DOF colours: red = over-defined, green = fully defined, light blue = can still move. */
+function dofStatusColor(status: 'under' | 'full' | 'over' | undefined): string | undefined {
+  return status === 'over' ? '#ef4444' : status === 'full' ? '#22c55e' : status === 'under' ? '#38bdf8' : undefined;
+}
+
 function getCachedDof(doc: CadDocument): ParametricDofAnalysis | null {
   if (doc.settings.showConstraints === false || !doc.constraints || doc.constraints.length === 0) return null;
   return getCachedParametricDof(doc);
@@ -1602,14 +1617,7 @@ function drawEntity(
   const rawColor = secStyle?.strokeColor ?? resolveEntityColor(entity, doc, dc.theme, dc.parentColor);
   // FR-019: Color-code constrained entities by parametric DOF status when showConstraints is enabled
   const dofReport = !dc.ghost && !dc.selected && !dc.monochrome ? getCachedDof(doc)?.entities[entity.id] : undefined;
-  const dofColor =
-    dofReport?.status === 'over'
-      ? '#ef4444'
-      : dofReport?.status === 'full'
-        ? '#22c55e'
-        : dofReport?.status === 'under'
-          ? '#38bdf8'
-          : undefined;
+  const dofColor = dofStatusColor(dofReport?.status);
   const color = dc.ghost
     ? '#38bdf8'
     : dc.selected

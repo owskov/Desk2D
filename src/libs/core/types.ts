@@ -913,10 +913,17 @@ export interface ParametricConstraint {
   entityIds: string[];
   /** Optional endpoint indices (0=p1/start, 1=p2/end, 2=center) */
   pointIndices?: number[];
+  /**
+   * Point-level Fix: world positions the points in `pointIndices` are locked to (same order). Without it a `fix`
+   * locks the whole entity (legacy behaviour, also for indexed fixes from older drawings).
+   */
+  anchorPoints?: Array<{ x: number; y: number }>;
   /** For dimensional constraints */
   parameterName?: string;
   expression?: string;
   targetValue?: number;
+  /** Maps an angle measured at a joined corner back to the stored edge directions. */
+  angleReference?: { direction: 1 | -1; offset: 0 | 180 };
 }
 
 export interface UserParameter {

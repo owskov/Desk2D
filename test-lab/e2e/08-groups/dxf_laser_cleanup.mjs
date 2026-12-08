@@ -274,6 +274,7 @@ export default {
           if (i < batch.length - 1) await page.keyboard.press('ArrowDown');
         }
         assert(await page.locator('[data-testid="bfs-next"]').isDisabled(), 'Next disabled at final file');
+        await page.locator('[data-testid="bfs-unreviewed-note"]').waitFor({ state: 'detached', timeout: 4000 });
         assert(await page.locator('[data-testid="bfs-unreviewed-note"]').count() === 0, 'all 100 rows were reviewed');
         await page.keyboard.press('Home');
         await page.keyboard.press('ArrowDown');

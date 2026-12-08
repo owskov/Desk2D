@@ -82,6 +82,19 @@ function edge(e: CadEntity, start = 0, end?: number): Edge | undefined {
   if (p && q && i !== j) return { i, j, p, q, angle: angleOf(sub(q, p)), length: dist(p, q) };
 }
 
+/** Resolve the ordered points of a single-entity distance or alignment rule. */
+export function resolveSingleConstraintPointPair(
+  entity: CadEntity,
+  start?: number,
+  end?: number,
+  segment: Pick<Edge, 'i' | 'j'> | null = edge(entity, start, end) ?? null,
+): [number, number] | undefined {
+  if (segment) return [segment.i, segment.j];
+  const i = start ?? 0;
+  const j = end ?? 1;
+  if (i !== j && point(entity, i) && point(entity, j)) return [i, j];
+}
+
 function withEdge(e: CadEntity, s: Edge, p: Point2D, q: Point2D) {
   return withPoint(withPoint(e, s.i, p), s.j, q);
 }
@@ -764,13 +777,75 @@ function symmetry(a: CadEntity, b: CadEntity, axis: Edge, put: Put): number {
   return error;
 }
 
+/** A `fix` that pins only some points (GCFIX clicked near an end) instead of the whole entity. */
+export function isPointFix(c: ParametricConstraint): boolean {
+  return c.kind === 'fix' && !!c.pointIndices?.length && c.anchorPoints?.length === c.pointIndices.length;
+}
+
+/** A `fix` that locks the whole entity (no anchored points; also legacy indexed fixes). */
+export function isWholeEntityFix(c: ParametricConstraint): boolean {
+  return c.kind === 'fix' && !isPointFix(c);
+}
+
+/** True when an edit moved a point that a point-level Fix pins (the edit must then be rejected). */
+export function movesPinnedPoint(
+  constraints: readonly ParametricConstraint[],
+  e: CadEntity,
+  tol = 1e-7,
+  previous?: { entity: CadEntity; constraints: readonly ParametricConstraint[] },
+): boolean {
+  for (const c of constraints) {
+    if (!isPointFix(c) || c.entityIds[0] !== e.id) continue;
+    const pins = c.pointIndices!;
+    for (let k = 0; k < pins.length; k++) {
+      const p = point(e, pins[k]);
+      if (!p) return true;
+      const anchor = c.anchorPoints![k];
+      if (dist(p, anchor) <= tol) continue;
+      // A solved sketch can already have a small residual. Remapping a pin to another index
+      // during REVERSE is valid if the physical point itself stays at its previous coordinate.
+      const old = previous?.constraints.find((rule) => rule.id === c.id && isPointFix(rule));
+      const oldIndex = old?.pointIndices?.[k];
+      const oldAnchor = old?.anchorPoints?.[k];
+      const oldPoint = previous && oldIndex !== undefined ? point(previous.entity, oldIndex) : undefined;
+      if (!oldPoint || !oldAnchor || dist(oldAnchor, anchor) > tol || dist(oldPoint, p) > tol) return true;
+    }
+  }
+  return false;
+}
+
+/** Convert a corner angle to the directed angle used in the solver equations. */
+export function directedConstraintAngle(c: ParametricConstraint, value: number): number {
+  const ref = c.angleReference;
+  return ref ? ref.direction * value + ref.offset : value;
+}
+
 function compile(c: ParametricConstraint, entities: Map<string, CadEntity>, fixed: Set<string>,
   values: Record<string, number>, priority?: ReadonlySet<string>): Rule {
   const ids = c.entityIds;
   if (!ids.length || ids.some(id => !entities.has(id))) return invalid;
   const first = entities.get(ids[0])!;
   const second = entities.get(ids[1]);
-  if (c.kind === 'fix') return () => 0;
+  if (c.kind === 'fix') {
+    if (!isPointFix(c)) return () => 0;
+    const pins = c.pointIndices!;
+    const at = c.anchorPoints!;
+    return (write) => {
+      const cur = entities.get(ids[0])!;
+      const put = fixed.has(cur.id) ? measure : write;
+      let next = cur;
+      let error = 0;
+      for (let k = 0; k < pins.length; k++) {
+        const p = point(next, pins[k]);
+        if (!p) return Infinity;
+        const d = dist(p, at[k]);
+        if (d > error) error = d;
+        if (d > 0 && put !== measure) next = withPoint(next, pins[k], { x: at[k].x, y: at[k].y });
+      }
+      if (next !== cur) put(next);
+      return error;
+    };
+  }
   let selected = c.pointIndices ?? [];
   if (second && (c.kind === 'coincident' || c.kind === 'smooth')) {
     selected = closestIndices(first, second, selected, c.kind === 'coincident');
@@ -835,8 +910,10 @@ function compile(c: ParametricConstraint, entities: Map<string, CadEntity>, fixe
     switch (c.kind) {
       case 'horizontal': case 'vertical':
       case 'horizontalDist': case 'verticalDist': case 'distance': case 'coincident': {
-        const i = b ? ia ?? (centered(a) ? 2 : 0) : s?.i ?? ia ?? 0;
-        const j = b ? ib ?? (centered(b) ? 2 : 0) : s?.j ?? ib ?? 1;
+        const singlePair = b ? undefined : resolveSingleConstraintPointPair(a, ia, ib, s ?? null);
+        const i = b ? ia ?? (centered(a) ? 2 : 0) : singlePair?.[0];
+        const j = b ? ib ?? (centered(b) ? 2 : 0) : singlePair?.[1];
+        if (i === undefined || j === undefined) return Infinity;
         const p = point(a, i), q = point(b ?? a, j);
         if (!p || !q || ((b ?? a).id === a.id && i === j)) return Infinity;
         const v = sub(q, p);
@@ -916,7 +993,7 @@ function compile(c: ParametricConstraint, entities: Map<string, CadEntity>, fixe
         if (!s?.length || (b && !t?.length) || (!b && c.kind !== 'angle')) return Infinity;
         const base = b ? s.angle : 0;
         const follower = t ?? s;
-        const offset = c.kind === 'angle' ? n * DEG2RAD * (reverse ? -1 : 1) :
+        const offset = c.kind === 'angle' ? directedConstraintAngle(c, n) * DEG2RAD * (reverse ? -1 : 1) :
           c.kind === 'perpendicular' ? Math.PI / 2 : 0;
         const difference = base + offset - follower.angle;
         const turn = c.kind === 'angle' ? normalizeAngleSigned(difference) : parallelTurn(difference);
@@ -1079,6 +1156,11 @@ export function remapConstraintsAfterReverse(
   const constraints = doc.constraints;
   if (!constraints || constraints.length === 0 || reversedBeforeEntities.length === 0) return doc;
   const revById = new Map(reversedBeforeEntities.map((e) => [e.id, e]));
+  let entitiesById: Map<string, CadEntity> | undefined;
+  const before = (id: string) => {
+    entitiesById ??= new Map(doc.entities.map((e) => [e.id, e]));
+    return revById.get(id) ?? entitiesById.get(id);
+  };
   const resolvedParamValues = doc.parameters?.length ? resolveParameters(doc.parameters).values : {};
   let changed = false;
 
@@ -1137,8 +1219,56 @@ export function remapConstraintsAfterReverse(
     let nextIdx = c.pointIndices ? [...c.pointIndices] : [];
     let localChanged = false;
 
-    if (nextIdx.length > 0) {
-      if (c.entityIds.length === 1 && nextIdx.length >= 2) {
+    const single = c.entityIds.length === 1 ? revById.get(c.entityIds[0]) : undefined;
+    const distanceRule = c.kind === 'distance' || c.kind === 'horizontalDist' || c.kind === 'verticalDist';
+    const pointPairRule = distanceRule || c.kind === 'horizontal' || c.kind === 'vertical' || c.kind === 'coincident';
+    // Even an unsigned dimension keeps its physical reference end for the next edit.
+    if (single && pointPairRule && (single.type === 'polyline' || nextIdx.length > 0 || distanceRule)) {
+      const pair = resolveSingleConstraintPointPair(single, nextIdx[0], nextIdx[1]);
+      if (pair) {
+        nextIdx[0] = mapPointIndex(single, pair[0], true);
+        nextIdx[1] = mapPointIndex(single, pair[1], true);
+        localChanged = true;
+      }
+    } else if (single?.type === 'polyline' && c.kind === 'angle') {
+      const segment = edge(single, nextIdx[0], nextIdx[1]);
+      if (segment) {
+        if (nextIdx.length < 2) {
+          nextIdx = [mapPointIndex(single, segment.i, false)];
+        } else {
+          nextIdx[0] = mapPointIndex(single, segment.i, true);
+          nextIdx[1] = mapPointIndex(single, segment.j, true);
+        }
+        localChanged = true;
+      }
+    } else if (c.entityIds.length >= 2 && nextIdx.length < 2 && (isPointIndexed || IMPLICIT_POLY_EDGE_KINDS.has(c.kind))) {
+      const [aId, bId] = c.entityIds;
+      const a = before(aId);
+      const b = before(bId);
+      if (a && b) {
+        const useClosest = c.kind === 'coincident' || c.kind === 'smooth';
+        const selected = useClosest
+          ? closestIndices(a, b, nextIdx, c.kind === 'coincident')
+          : [nextIdx[0] ?? (isPointIndexed && centered(a) ? 2 : 0), nextIdx[1] ?? (isPointIndexed && centered(b) ? 2 : 0)];
+        const mapped = selected.map((index, i) => {
+          const entity = i === 0 ? a : b;
+          if (!revById.has(entity.id) || (!isPointIndexed && entity.type !== 'polyline')) return index;
+          return mapPointIndex(entity, index, isPointIndexed);
+        });
+        if (useClosest || mapped.some((idx, i) => idx !== selected[i])) {
+          nextIdx = mapped;
+          localChanged = true;
+        }
+      }
+    } else if (nextIdx.length > 0) {
+      if (isPointFix(c)) {
+        // A Fix can pin multiple points on the same entity. Keep each anchor paired with its index.
+        const ent = revById.get(c.entityIds[0]);
+        if (ent) {
+          nextIdx = nextIdx.map((idx) => mapPointIndex(ent, idx, true));
+          localChanged = nextIdx.some((idx, i) => idx !== c.pointIndices![i]);
+        }
+      } else if (c.entityIds.length === 1 && nextIdx.length >= 2) {
         const ent = revById.get(c.entityIds[0]);
         // `edge()` hardcodes line start index to 0, so a line `angle` constraint with `[0, 1]` must keep `[0, 1]` and shift by +180°.
         if (ent && !(ent.type === 'line' && c.kind === 'angle')) {
@@ -1161,72 +1291,6 @@ export function remapConstraintsAfterReverse(
           }
         }
       }
-    } else if (IMPLICIT_POLY_EDGE_KINDS.has(c.kind)) {
-      // Handle constraints with implicit default segment (edge 0 / vertices [0, 1]) on reversed polylines or signed lines!
-      if (c.entityIds.length === 1) {
-        const ent = revById.get(c.entityIds[0]);
-        if (ent?.type === 'polyline' && ent.vertices.length >= 2) {
-          const n = ent.vertices.length;
-          if (c.kind === 'angle') {
-            nextIdx = [mapPointIndex(ent, 0, false)];
-          } else {
-            // Preserve exact endpoints (old [0, 1] -> new [n-1, n-2]) for horizontal/vertical/distance/dx/dy!
-            nextIdx = [n - 1, n - 2];
-          }
-          localChanged = true;
-        } else if (
-          ent?.type === 'line' &&
-          (c.kind === 'horizontalDist' || c.kind === 'verticalDist')
-        ) {
-          nextIdx = [1, 0];
-          localChanged = true;
-        }
-      } else if (c.entityIds.length >= 2) {
-        if (!isPointIndexed) {
-          const built: number[] = [];
-          let anyPolyRev = false;
-          for (let i = 0; i < Math.min(2, c.entityIds.length); i++) {
-            const ent = revById.get(c.entityIds[i]);
-            if (ent?.type === 'polyline' && ent.vertices.length >= 2) {
-              built.push(mapPointIndex(ent, 0, false));
-              anyPolyRev = true;
-            } else {
-              built.push(0);
-            }
-          }
-          if (anyPolyRev) {
-            nextIdx = built;
-            localChanged = true;
-          }
-        } else if (
-          c.kind === 'distance' ||
-          c.kind === 'horizontalDist' ||
-          c.kind === 'verticalDist' ||
-          c.kind === 'horizontal' ||
-          c.kind === 'vertical'
-        ) {
-          // Implicit 2-entity point indices default to (round ? 2 : 0); remap any reversed participant!
-          const entityById = new Map(doc.entities.map((e) => [e.id, e]));
-          const built: number[] = [];
-          let anyChanged = false;
-          for (let i = 0; i < Math.min(2, c.entityIds.length); i++) {
-            const revEnt = revById.get(c.entityIds[i]);
-            if (revEnt) {
-              const defIdx = round(revEnt) ? 2 : 0;
-              const mapped = mapPointIndex(revEnt, defIdx, true);
-              built.push(mapped);
-              if (mapped !== defIdx) anyChanged = true;
-            } else {
-              const curEnt = entityById.get(c.entityIds[i]);
-              built.push(curEnt && round(curEnt) ? 2 : 0);
-            }
-          }
-          if (anyChanged) {
-            nextIdx = built;
-            localChanged = true;
-          }
-        }
-      }
     }
 
     // Directed `angle` constraints flip by 180° when exactly ONE participating edge flipped direction.
@@ -1234,13 +1298,17 @@ export function remapConstraintsAfterReverse(
     let nextTarget = c.targetValue;
     let nextExpr = c.expression;
     let nextParamName = c.parameterName;
+    let angleReference = c.angleReference;
     const preservedDirViaVertexPair =
       c.entityIds.length === 1 &&
       revById.get(c.entityIds[0])?.type === 'polyline' &&
       (c.pointIndices?.length ?? 0) >= 2;
     if (c.kind === 'angle' && !preservedDirViaVertexPair) {
       const reversedCount = c.entityIds.slice(0, 2).filter((id) => revById.has(id)).length;
-      if (reversedCount === 1) {
+      if (reversedCount === 1 && angleReference) {
+        angleReference = { ...angleReference, offset: angleReference.offset === 0 ? 180 : 0 };
+        localChanged = true;
+      } else if (reversedCount === 1) {
         const exprTrim = c.expression?.trim();
         const paramTrim = c.parameterName?.trim();
         const hasValidParam = Boolean(
@@ -1284,6 +1352,7 @@ export function remapConstraintsAfterReverse(
       ...(nextIdx.length > 0 ? { pointIndices: nextIdx } : {}),
       ...(nextTarget !== c.targetValue ? { targetValue: nextTarget } : {}),
       ...(nextExpr !== c.expression ? { expression: nextExpr } : {}),
+      ...(angleReference !== c.angleReference ? { angleReference } : {}),
     };
     if (nextParamName !== c.parameterName) {
       if (nextParamName) updated.parameterName = nextParamName;
@@ -1295,18 +1364,20 @@ export function remapConstraintsAfterReverse(
   return changed ? { ...doc, constraints: nextConstraints } : doc;
 }
 
+export const CONSTRAINT_SOLVE_TOLERANCE = 1e-6;
+
 /** Project in Gauss-Seidel order. The reported residuals are always measured
  * on the returned geometry (drawing units for lengths and degrees for angles). */
-export function solveConstraints(doc: CadDocument, maxIter = 160, tol = 1e-6, options?: SolveOptions): SolveResult {
+export function solveConstraints(doc: CadDocument, maxIter = 160, tol = CONSTRAINT_SOLVE_TOLERANCE, options?: SolveOptions): SolveResult {
   const { resolved, values } = resolveParameters(doc.parameters ?? []);
   const constraints = doc.constraints ?? [];
-  const fixed = new Set(constraints.filter(c => c.kind === 'fix').flatMap(c => c.entityIds));
+  const fixed = new Set(constraints.filter(c => c.kind === 'fix' && !isPointFix(c)).flatMap(c => c.entityIds));
   for (const e of doc.entities) {
     if (isEntityLocked(e, doc)) fixed.add(e.id);
   }
   const entities = new Map(doc.entities.map(e => [e.id, e]));
   const rules = constraints.map(c => compile(c, entities, fixed, values, options?.priorityEntityIds));
-  const tolerance = Number.isFinite(tol) ? Math.max(0, tol) : 1e-6;
+  const tolerance = Number.isFinite(tol) ? Math.max(0, tol) : CONSTRAINT_SOLVE_TOLERANCE;
   const limit = Number.isFinite(maxIter) ? Math.max(0, Math.floor(maxIter)) : 160;
   const residual = (r: Rule) => {
     const error = r(measure, false);

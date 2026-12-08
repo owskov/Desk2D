@@ -361,7 +361,7 @@ describe('Desk2D v4.0 Complete 46-Feature Suite (FR-001 – FR-046)', () => {
 
     const safe = solveConstraintsSafe(doc);
     expect(safe.rolledBack).toBe(true);
-    expect(safe.warning).toContain('Conflicting');
+    expect(safe.warning).toContain('contradict each other');
   });
 
   it('FR-020 – FR-024: Dim collision auto-space, TCOUNT, bidirectional Live Worksheet, stroke fonts & UNITSWITCH', () => {
