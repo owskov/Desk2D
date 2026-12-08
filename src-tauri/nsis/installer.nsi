@@ -353,11 +353,51 @@ LangString choowHowToInstall 0 ""
 {{/each}}
 
 Function .onInit
+  StrCpy $Desk2DOrigSilent "0"
+  IfSilent 0 +2
+    StrCpy $Desk2DOrigSilent "1"
   StrCpy $Desk2DIsPassive "0"
   ${GetOptions} $CMDLINE "/P" $PassiveMode
   ${IfNot} ${Errors}
     StrCpy $PassiveMode 1
     StrCpy $Desk2DIsPassive "1"
+  ${EndIf}
+
+  ; Pre-extract and verify runtime plugins BEFORE MULTIUSER_INIT or any other plugin call.
+  ; Under /P passive mode, temporarily assert SetSilent silent + SetErrorLevel 2 so a failed
+  ; InitPluginsDir (build.cpp:3860) or plugin EW_EXTRACTFILE never pops a blocking modal dialog
+  ; and exits unattended with code 2. Check Errors BEFORE popping plugin results so failed DLL
+  ; loads never consume pushed arguments off the stack.
+  ${If} $PassiveMode = 1
+  ${AndIf} $Desk2DOrigSilent != "1"
+    SetSilent silent
+    SetErrorLevel 2
+  ${EndIf}
+  InitPluginsDir
+  ClearErrors
+  UserInfo::GetAccountType
+  ${If} ${Errors}
+    SetErrorLevel 2
+    Quit
+  ${EndIf}
+  Pop $0
+  ClearErrors
+  System::Call 'kernel32::GetCurrentProcessId() i .r0'
+  ${If} ${Errors}
+    SetErrorLevel 2
+    Quit
+  ${EndIf}
+  ClearErrors
+  nsis_tauri_utils::SemverCompare "0.0.0" "0.0.0"
+  ${If} ${Errors}
+    SetErrorLevel 2
+    Quit
+  ${EndIf}
+  Pop $0
+  ${If} $PassiveMode = 1
+  ${AndIf} $Desk2DOrigSilent != "1"
+    SetErrorLevel -1
+    SetSilent normal
   ${EndIf}
 
   ${GetOptions} $CMDLINE "/NS" $NoShortcutMode
@@ -444,9 +484,6 @@ Function .onInit
     ${EndIf}
   !endif
 
-  StrCpy $Desk2DIsPassive "0"
-  StrCmp $PassiveMode 1 0 +2
-    StrCpy $Desk2DIsPassive "1"
   StrCpy $Desk2DRepairTargetDir ""
   StrCpy $Desk2DApprovedDowngradeVer ""
   StrCpy $Desk2DMaintExpectedVer ""
@@ -507,8 +544,24 @@ Function .onInit
 FunctionEnd
 
 ; Sections run in the order they are declared,
-; so this has to stay above `Section Install`
+; so this has to stay above `Section Install`.
+; Under /P passive mode (when not originally /S), assert SetSilent silent across Section WebView2
+; so NSISdl.dll / bootstrapper File extraction never displays a native Retry/Cancel or Error dialog.
+Section -Desk2DPreWebView2Passive
+  ${If} $PassiveMode = 1
+  ${AndIf} $Desk2DOrigSilent != "1"
+    SetSilent silent
+  ${EndIf}
+SectionEnd
+
 !include "webview2.nsh"
+
+Section -Desk2DPostWebView2Passive
+  ${If} $PassiveMode = 1
+  ${AndIf} $Desk2DOrigSilent != "1"
+    SetSilent normal
+  ${EndIf}
+SectionEnd
 
 ; Size of the installation in KB and the amount of files and directories
 ; it contains, only the size is used but `${GetSize}` needs all three
@@ -518,8 +571,8 @@ Var InstalledDirCount
 
 Section Install
   ; Phase 1: Stage ALL compressed payloads (main binary, resources, external binaries, and
-  ; uninstall.exe) AND pre-extract runtime plugin DLLs (nsis_tauri_utils.dll, System.dll)
-  ; into per-process $PLUGINSDIR BEFORE touching $INSTDIR or acquiring desk2d.lck.
+  ; uninstall.exe) AND verify runtime plugin DLLs (nsis_tauri_utils.dll, UserInfo.dll, System.dll)
+  ; in per-process $PLUGINSDIR BEFORE touching $INSTDIR or acquiring desk2d.lck.
   ; Under /P passive mode, temporarily assert `SetSilent silent` across NSIS's native
   ; EW_EXTRACTFILE / WriteUninstaller calls so open/write/decompression errors never pop a
   ; blocking Retry/Cancel or Error Decompressing dialog (any EXEC_ERROR abort is then caught by
@@ -531,11 +584,32 @@ Section Install
     SetSilent silent
   ${EndIf}
   InitPluginsDir
+  ClearErrors
   nsis_tauri_utils::SemverCompare "0.0.0" "0.0.0"
+  ${If} ${Errors}
+    ${If} $R0 == "1"
+      SetSilent normal
+    ${EndIf}
+    !insertmacro Desk2DPassiveOrAbort "Failed to load nsis_tauri_utils plugin"
+  ${EndIf}
   Pop $0
+  ClearErrors
   UserInfo::GetAccountType
+  ${If} ${Errors}
+    ${If} $R0 == "1"
+      SetSilent normal
+    ${EndIf}
+    !insertmacro Desk2DPassiveOrAbort "Failed to load UserInfo plugin"
+  ${EndIf}
   Pop $0
+  ClearErrors
   System::Call 'kernel32::GetCurrentProcessId() i .r0'
+  ${If} ${Errors}
+    ${If} $R0 == "1"
+      SetSilent normal
+    ${EndIf}
+    !insertmacro Desk2DPassiveOrAbort "Failed to load System plugin"
+  ${EndIf}
   CreateDirectory "$PLUGINSDIR\stage"
   SetOutPath "$PLUGINSDIR\stage"
   AllowSkipFiles off
@@ -806,11 +880,51 @@ Function .onInstSuccess
 FunctionEnd
 
 Function un.onInit
+  StrCpy $Desk2DOrigSilent "0"
+  IfSilent 0 +2
+    StrCpy $Desk2DOrigSilent "1"
   StrCpy $Desk2DUninstIsPassive "0"
   ${GetOptions} $CMDLINE "/P" $PassiveMode
   ${IfNot} ${Errors}
     StrCpy $PassiveMode 1
     StrCpy $Desk2DUninstIsPassive "1"
+  ${EndIf}
+
+  ; Pre-extract and verify runtime plugins BEFORE MULTIUSER_UNINIT or any other plugin call.
+  ; Under /P passive mode, temporarily assert SetSilent silent + SetErrorLevel 2 so a failed
+  ; InitPluginsDir (build.cpp:3860) or plugin EW_EXTRACTFILE never pops a blocking modal dialog
+  ; and exits unattended with code 2. Check Errors BEFORE popping plugin results so failed DLL
+  ; loads never consume pushed arguments off the stack.
+  ${If} $PassiveMode = 1
+  ${AndIf} $Desk2DOrigSilent != "1"
+    SetSilent silent
+    SetErrorLevel 2
+  ${EndIf}
+  InitPluginsDir
+  ClearErrors
+  UserInfo::GetAccountType
+  ${If} ${Errors}
+    SetErrorLevel 2
+    Quit
+  ${EndIf}
+  Pop $0
+  ClearErrors
+  System::Call 'kernel32::GetCurrentProcessId() i .r0'
+  ${If} ${Errors}
+    SetErrorLevel 2
+    Quit
+  ${EndIf}
+  ClearErrors
+  nsis_tauri_utils::StrReplace "a" "b" "c"
+  ${If} ${Errors}
+    SetErrorLevel 2
+    Quit
+  ${EndIf}
+  Pop $0
+  ${If} $PassiveMode = 1
+  ${AndIf} $Desk2DOrigSilent != "1"
+    SetErrorLevel -1
+    SetSilent normal
   ${EndIf}
 
   !insertmacro SetContext
@@ -906,9 +1020,10 @@ Var DeepLinkCommand
 {{/if}}
 
 Section Uninstall
-  ; Pre-extract runtime plugin DLLs (nsis_tauri_utils.dll, UserInfo.dll, System.dll) into $PLUGINSDIR
+  ; Verify runtime plugin DLLs (nsis_tauri_utils.dll, UserInfo.dll, System.dll) in $PLUGINSDIR
   ; BEFORE acquiring desk2d.lck so no implicit EW_EXTRACTFILE modal dialog can run under lock
-  ; (and suppress native extraction dialogs under /P passive mode).
+  ; (and suppress native extraction dialogs under /P passive mode). Check Errors BEFORE popping
+  ; plugin results so failed DLL loads never consume pushed arguments off the stack.
   StrCpy $R0 "0"
   ${If} $PassiveMode = 1
   ${AndIfNot} ${Silent}
@@ -916,11 +1031,32 @@ Section Uninstall
     SetSilent silent
   ${EndIf}
   InitPluginsDir
+  ClearErrors
   nsis_tauri_utils::StrReplace "a" "b" "c"
+  ${If} ${Errors}
+    ${If} $R0 == "1"
+      SetSilent normal
+    ${EndIf}
+    !insertmacro Desk2DPassiveOrAbort "Failed to load nsis_tauri_utils plugin"
+  ${EndIf}
   Pop $0
+  ClearErrors
   UserInfo::GetAccountType
+  ${If} ${Errors}
+    ${If} $R0 == "1"
+      SetSilent normal
+    ${EndIf}
+    !insertmacro Desk2DPassiveOrAbort "Failed to load UserInfo plugin"
+  ${EndIf}
   Pop $0
+  ClearErrors
   System::Call 'kernel32::GetCurrentProcessId() i .r0'
+  ${If} ${Errors}
+    ${If} $R0 == "1"
+      SetSilent normal
+    ${EndIf}
+    !insertmacro Desk2DPassiveOrAbort "Failed to load System plugin"
+  ${EndIf}
   ${If} $R0 == "1"
     SetSilent normal
   ${EndIf}

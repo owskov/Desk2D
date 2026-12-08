@@ -34,6 +34,7 @@ Var Desk2DUninstKeyPath
 Var Desk2DManuKeyPath
 Var Desk2DIsBothMode
 Var Desk2DIsPassive
+Var Desk2DOrigSilent
 Var Desk2DUninstIsAllUsers
 Var Desk2DUninstIsPassive
 Var Desk2DPreupdateSwapped
@@ -4267,9 +4268,6 @@ desk2d_postinstall_unlock_only:
   StrCpy $Desk2DUninstHadDirLock "0"
   StrCpy $Desk2DUninstKeyPath "${UNINSTKEY}"
   StrCpy $Desk2DManuKeyPath "${MANUPRODUCTKEY}"
-  StrCpy $Desk2DUninstIsPassive "0"
-  StrCmp $PassiveMode 1 0 +2
-    StrCpy $Desk2DUninstIsPassive "1"
   !if "${ARCH}" == "x86"
     StrCpy $Desk2DUninstSam 0x0201 ; KEY_QUERY_VALUE | KEY_WOW64_32KEY
   !else
