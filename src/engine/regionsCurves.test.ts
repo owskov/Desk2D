@@ -789,6 +789,7 @@ describe('REGION & 2D booleans — verb-first, keep originals, clear messages', 
   it.each([
     { size: 0.3, centerX: 0.2, radius: 0.1 },
     { size: 199.759091241, centerX: 198.459091241, radius: 1.3 },
+    { size: 100 / 3, centerX: 50 / 3, radius: 50 / 3 },
   ])('preserves a tangent hole when decimal addition exceeds its host bounds ($size, $radius)', async ({ size, centerX, radius }) => {
     const { parseDxf, writeDxf } = await import('@dxf/index');
     const doc = createBlankDocument('decimal tangent', 'mm');
@@ -797,7 +798,7 @@ describe('REGION & 2D booleans — verb-first, keep originals, clear messages', 
     ]] };
     const center = { x: centerX, y: size / 2 };
     const tangent = circle('tangent', center.x, center.y, radius);
-    const material = { x: size / 6, y: size / 2 };
+    const material = { x: size / 12, y: size / 12 };
     for (const entities of [[region, tangent], [tangent, region]]) {
       for (const current of [{ ...doc, entities }, parseDxf(writeDxf({ ...doc, entities }), 'decimal-tangent.dxf')]) {
         resetFillAreaHoverCache();
@@ -829,24 +830,29 @@ describe('REGION & 2D booleans — verb-first, keep originals, clear messages', 
     { boundary: 'cutout island', scale: 5000, radius: 2, expectedCenter: true },
     { boundary: 'cutout material', scale: 100, radius: 2, expectedCenter: false },
     { boundary: 'cutout material', scale: 5000, radius: 1.25, expectedCenter: false },
-  ])('preserves rotated $boundary tangencies after DXF rounding (R$scale, r$radius)', async ({ boundary, scale, radius, expectedCenter }) => {
+    { boundary: 'cutout material', scale: 200, radius: 0.3, expectedCenter: false },
+    { boundary: 'cutout island', scale: 500, radius: 0.7, expectedCenter: true },
+    { boundary: 'cutout material', scale: 100, radius: 7 / 9, expectedCenter: false },
+    { boundary: 'cutout island', scale: 10, radius: 2 / 3, expectedCenter: true },
+    { boundary: 'outer', scale: 100, radius: 7 / 9, expectedCenter: false },
+  ].flatMap((testCase) => [0, 5e6, 1e7].map((offset) => ({ ...testCase, offset }))))('preserves rotated $boundary tangencies after DXF rounding (R$scale, r$radius, offset $offset)', async ({ boundary, scale, radius, expectedCenter, offset }) => {
     const { parseDxf, writeDxf } = await import('@dxf/index');
     const doc = createBlankDocument('rotated tangent', 'mm');
     for (const orientation of [0, 2, 8, 11, 16, 32]) {
       const angle = orientation * Math.PI / 32;
       const sample = (r: number) => Array.from({ length: 64 }, (_, i) => ({
-        x: r * Math.cos(angle - Math.PI / 64 + i * Math.PI / 32),
-        y: r * Math.sin(angle - Math.PI / 64 + i * Math.PI / 32),
+        x: offset + r * Math.cos(angle - Math.PI / 64 + i * Math.PI / 32),
+        y: -offset + r * Math.sin(angle - Math.PI / 64 + i * Math.PI / 32),
       }));
       const hasCutout = boundary !== 'outer';
       const region = { ...base, id: 'plate', type: 'region' as const,
         loops: hasCutout ? [sample(scale), sample(scale * 0.7).reverse()] : [sample(scale)] };
       const chordRadius = hasCutout ? scale * 0.7 : scale;
       const centerRadius = chordRadius * Math.cos(Math.PI / 64) + (boundary === 'cutout material' ? radius : -radius);
-      const center = { x: centerRadius * Math.cos(angle), y: centerRadius * Math.sin(angle) };
+      const center = { x: offset + centerRadius * Math.cos(angle), y: -offset + centerRadius * Math.sin(angle) };
       const tangent = circle('tangent', center.x, center.y, radius);
-      const material = { x: -0.85 * scale * Math.cos(angle), y: -0.85 * scale * Math.sin(angle) };
-      const outside = { x: (scale + 0.01) * Math.cos(angle), y: (scale + 0.01) * Math.sin(angle) };
+      const material = { x: offset - 0.85 * scale * Math.cos(angle), y: -offset - 0.85 * scale * Math.sin(angle) };
+      const outside = { x: offset + (scale + 0.01) * Math.cos(angle), y: -offset + (scale + 0.01) * Math.sin(angle) };
       for (const entities of [[region, tangent], [tangent, region]]) {
         const current = parseDxf(writeDxf({ ...doc, entities }), 'rotated-tangent.dxf');
         resetFillAreaHoverCache();

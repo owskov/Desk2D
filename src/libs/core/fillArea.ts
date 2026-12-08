@@ -370,11 +370,15 @@ const LEGACY_CIRCLE_MIN_SEGMENTS = 64;
 const MAX_SAMPLED_CIRCLE_SEGMENTS = 2048;
 export const REGION_CIRCLE_SEGMENTS = 256;
 
-function sampledCircleTolerance(x: number, y: number, radius: number): number {
-  // The DXF writer rounds each coordinate to nine decimals. A radius or chord spans several rounded coordinates.
-  const magnitude = Math.max(Math.abs(x), Math.abs(y));
+function fillBoundaryTolerance(magnitude: number): number {
+  // DXF rounds vertices, circle centres and radii independently to nine decimals. Allow their combined
+  // distance error, plus coordinate resolution when a drawing is far from the origin.
   const twoCoordinateUlps = 2 ** (Math.floor(Math.log2(magnitude)) - 51);
-  return Math.max(5e-9, radius * 1e-8, twoCoordinateUlps);
+  return Math.max(5e-9, twoCoordinateUlps);
+}
+
+function sampledCircleTolerance(x: number, y: number, radius: number): number {
+  return Math.max(radius * 1e-8, fillBoundaryTolerance(Math.max(Math.abs(x), Math.abs(y))));
 }
 
 function isUniformCircleSample(loop: readonly Point2D[], x: number, y: number, radius: number, tol: number): boolean {
@@ -651,11 +655,19 @@ function verticesOnLoop(a: readonly Point2D[], b: readonly Point2D[], tol: numbe
   return true;
 }
 
+function loopBoundaryTolerance(a: readonly Point2D[], b: readonly Point2D[]): number {
+  let magnitude = 0;
+  for (const p of a) magnitude = Math.max(magnitude, Math.abs(p.x), Math.abs(p.y));
+  for (const p of b) magnitude = Math.max(magnitude, Math.abs(p.x), Math.abs(p.y));
+  return fillBoundaryTolerance(magnitude);
+}
+
 function loopInside(inner: readonly Point2D[], outer: readonly Point2D[]): boolean {
-  if (!inner.every((p) => pointInPolygon(p, outer) || distToLoop(p, outer) <= 1e-9)) return false;
+  const tolerance = loopBoundaryTolerance(inner, outer);
+  if (!inner.every((p) => pointInPolygon(p, outer) || distToLoop(p, outer) <= tolerance)) return false;
   // Vertices inside are not enough for a concave outer (a rectangle laid across the opening of a U has
   // all four corners in the arms): no edge of the inner loop may properly cross an edge of the outer.
-  const c = loopsCross(inner, outer);
+  const c = loopsCross(inner, outer, tolerance);
   if (c === 'cross') return false;
   if (c === 'none') return true;
   // Edges touch (shared edges, or a crossing exactly through a vertex): decide by area — nothing of the
@@ -668,7 +680,7 @@ function loopInside(inner: readonly Point2D[], outer: readonly Point2D[]): boole
  * 'cross' when an edge of `a` properly crosses an edge of `b`, 'touch' when edges only meet (shared
  * edges, a vertex on an edge — where a crossing through a vertex would hide), else 'none'.
  */
-function loopsCross(a: readonly Point2D[], b: readonly Point2D[]): 'cross' | 'touch' | 'none' {
+function loopsCross(a: readonly Point2D[], b: readonly Point2D[], tolerance = loopBoundaryTolerance(a, b)): 'cross' | 'touch' | 'none' {
   let touch = false;
   const na = a.length;
   const nb = b.length;
@@ -686,8 +698,8 @@ function loopsCross(a: readonly Point2D[], b: readonly Point2D[]): 'cross' | 'to
       const d4 = cross3(p, q, t);
       // Each cross product measures distance from its own segment. Keep the same distance tolerance
       // as loopInside, including when a short circle chord meets a long polygon edge after DXF rounding.
-      const e1 = 1e-9 * Math.hypot(t.x - r.x, t.y - r.y);
-      const e2 = 1e-9 * Math.hypot(q.x - p.x, q.y - p.y);
+      const e1 = tolerance * Math.hypot(t.x - r.x, t.y - r.y);
+      const e2 = tolerance * Math.hypot(q.x - p.x, q.y - p.y);
       const s1 = d1 > e1 ? 1 : d1 < -e1 ? -1 : 0;
       const s2 = d2 > e1 ? 1 : d2 < -e1 ? -1 : 0;
       const s3 = d3 > e2 ? 1 : d3 < -e2 ? -1 : 0;
@@ -810,7 +822,7 @@ export function groupSelectedFillAreas(ents: readonly CadEntity[]): Point2D[][][
   const depth = comps.map(
     (c) =>
       comps.filter((o) => containsPiece(o, c)).length +
-      pieceHoles.filter((x) => x.o !== c && boxContains(x.box, c.box, 1e-9) && !sameLoop(x.h, c.outer) && loopInside(c.outer, x.h)).length,
+      pieceHoles.filter((x) => x.o !== c && boxContains(x.box, c.box) && !sameLoop(x.h, c.outer) && loopInside(c.outer, x.h)).length,
   );
   const areas = new Map<FillComponent, Point2D[][]>();
   comps.forEach((c, i) => {
@@ -868,7 +880,10 @@ export function describeFillLoops(loops: readonly Point2D[][]): { pieces: number
 
 type LoopBox = { x0: number; y0: number; x1: number; y1: number };
 
-function boxContains(o: LoopBox, i: LoopBox, tol = 1e-9): boolean {
+function boxContains(o: LoopBox, i: LoopBox, tol = fillBoundaryTolerance(Math.max(
+  Math.abs(o.x0), Math.abs(o.y0), Math.abs(o.x1), Math.abs(o.y1),
+  Math.abs(i.x0), Math.abs(i.y0), Math.abs(i.x1), Math.abs(i.y1),
+))): boolean {
   return o.x0 <= i.x0 + tol && o.y0 <= i.y0 + tol && o.x1 >= i.x1 - tol && o.y1 >= i.y1 - tol;
 }
 
