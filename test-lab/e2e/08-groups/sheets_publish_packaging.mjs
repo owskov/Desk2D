@@ -722,7 +722,17 @@ export default {
             `DXF cell "${label}" starts at ${x}; expected ${index.position.x + offset}`);
         }
         await closeModal();
-        return 'The smallest index is visible; the PDF fits long values and the companion DXF has scaled cell insets';
+        const dwg = downloads.find((file) => file.name.endsWith('.dwg'));
+        assert(dwg?.bytes.subarray(0, 6).toString('latin1') === 'AC1015', 'The metre drawing did not produce an R2000 DWG');
+        await page.getByTestId('file-open-input').setInputFiles({ name: 'Reopened metre index.dwg', mimeType: 'application/octet-stream', buffer: dwg.bytes });
+        await page.waitForFunction(() => JSON.parse(window.__DESK2D_TEST__.serializeActiveProject()).document.name === 'Reopened metre index');
+        const reopened = await getActiveDoc(page);
+        for (const [label, offset] of [['SHEET NO.', 0.05], ['REV', 10.25]]) {
+          const text = reopened.entities.find((entity) => entity.type === 'text' && entity.text === label);
+          assert(text && Math.abs(text.position.x - index.position.x - offset) < 1e-6,
+            `Reopened DWG cell "${label}" has the wrong inset`);
+        }
+        return 'The smallest index is visible; the PDF fits long values; DXF and R2000 DWG have scaled cell insets';
       });
 
       await recordStep('Object selection keeps its pixel aperture at low zoom', 'Open large DXF › click near a line', 'Canvas selection', async () => {

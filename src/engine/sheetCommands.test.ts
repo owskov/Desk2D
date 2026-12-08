@@ -28,7 +28,7 @@ import {
   paperMmToScreen,
   sheetScaleLabel,
 } from '@core/paperSheet';
-import { parseDwg } from '@dwg/index';
+import { parseDwg, writeDwg } from '@dwg/index';
 import { parseDxf } from '@dxf/parser';
 import { writeDxf } from '@dxf/writer';
 import {
@@ -762,6 +762,27 @@ describe('RAPPORT 2.8 / §7.2 / §7.3 — Index Table is placed on the canvas', 
 
     expect(exportPositions('mm')).toEqual({ dxf: [50, 10250], svg: [50, 10250], exploded: [50, 10250] });
     expect(exportPositions('m')).toEqual(exportPositions('mm'));
+  });
+
+  it.each([
+    { version: 'AC1004', write: writeDwg },
+    { version: 'AC1015', write: (doc: CadDocument) => exportDwgExchange(doc, { includeDxf: false }).dwgBytes },
+  ])('keeps fitted index column insets in $version DWG', async ({ version, write }) => {
+    for (const units of ['m', 'mm'] as const) {
+      const doc = createBlankDocument('Plans', units);
+      const set = createSheetSetProject('Plans', [{ fileName: 'Plans.dxf', doc }]);
+      doc.entities.push(generateSheetSetTocTable(doc, set, { x: 0, y: 0 }, { scale: 50, textHeightMm: 3 }));
+      const exported = await parseDwg(write(doc), 'Plans.dwg');
+      expect(exported.version).toBe(version);
+      const positions = new Map(exported.doc.entities.flatMap((entity) =>
+        entity.type === 'text' ? [[entity.text, entity.position.x]] : [],
+      ));
+      const unitMm = units === 'm' ? 1000 : 1;
+      const title = [...positions.keys()].find((label) => label.includes('SHEET INDEX')) ?? '';
+      for (const [label, expectedMm] of [[title, 50], ['SHEET NO.', 50], ['A-001', 50], ['REV', 10250]] as const) {
+        expect((positions.get(label) ?? NaN) * unitMm, `${version} ${units} / ${label}`).toBeCloseTo(expectedMm, 4);
+      }
+    }
   });
 
   it('follows the cursor as a ghost and lands exactly where the user clicks', () => {
