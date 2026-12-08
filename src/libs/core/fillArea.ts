@@ -520,7 +520,7 @@ function loopBox(l: readonly Point2D[]) {
 }
 
 /** Same outline (within drawing tolerance): equal area and bounding box. */
-function sameLoop(a: readonly Point2D[], b: readonly Point2D[]): boolean {
+export function sameLoop(a: readonly Point2D[], b: readonly Point2D[]): boolean {
   // Fast paths: the same outline object, or the same vertices (any start, either direction) — the
   // vertex-on-edge comparison below is O(n·m) and a 6000-vertex region compared with itself took ~1 s.
   if (a === b) return true;

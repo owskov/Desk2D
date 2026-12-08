@@ -42,6 +42,7 @@ import {
   getDesignatorPrefix,
   nextFreeDesignator,
   detectFillArea,
+  sameLoop,
   aciToHex,
   alignEntities2Point,
   allocateUniqueTableHandle,
@@ -2040,15 +2041,28 @@ export function startCommand(
     case 'HATCH': {
       // If closed entities are already selected, immediately hatch them (with associativeIds)!
       const selLoops: Point2D[][] = [];
-      const assocIds: string[] = [];
+      const assocIds: (string | null)[] = [];
+      const regionLoops = selEntities.flatMap((e) => e.type === 'region' ? e.loops.filter((loop) => loop.length >= 3) : []);
       for (const e of selEntities) {
+        // A region owns all of its boundary loops, including holes. As in click-inside filling,
+        // its loops are snapshots rather than individually associative boundary sources.
+        if (e.type === 'region') {
+          for (const loop of e.loops) {
+            if (loop.length < 3) continue;
+            selLoops.push(loop.map((point) => ({ ...point })));
+            assocIds.push(null);
+          }
+          continue;
+        }
         const loop = extractClosedLoop(e);
-        if (loop) {
+        // A retained copy of a region boundary must not cancel that boundary under even-odd fill.
+        if (loop && !regionLoops.some((boundary) => sameLoop(boundary, loop))) {
           selLoops.push(loop);
           assocIds.push(e.id);
         }
       }
       if (selLoops.length > 0) {
+        const hasAnyAssoc = assocIds.some((id) => id !== null);
         const hEntity: CadEntity = {
           ...makeBaseProps(doc),
           type: 'hatch',
@@ -2056,13 +2070,13 @@ export function startCommand(
           pattern: doc.settings.hatchPattern,
           scale: doc.settings.hatchScale,
           angle: doc.settings.hatchAngle,
-          associativeIds: assocIds,
+          ...(hasAnyAssoc ? { associativeIds: assocIds } : {}),
         };
         return {
           nextState: null,
           docPatch: (d) => ({ ...d, entities: [hEntity, ...d.entities] }),
           pushUndo: true,
-          logs: [`HATCH: Filled ${selLoops.length} selected boundary loop(s) with ${doc.settings.hatchPattern} (associative).`],
+          logs: [`HATCH: Filled ${selLoops.length} selected boundary loop(s) with ${doc.settings.hatchPattern}${hasAnyAssoc ? ' (associative)' : ''}.`],
         };
       }
       return {

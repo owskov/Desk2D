@@ -481,6 +481,79 @@ export default {
         return `lens area ${lens.toFixed(0)} ±0.035%, labelled approximate; originals replaced; no overlap explained; Ctrl+Z restores`;
       });
 
+      // Core HATCH uses the same REGION boundaries for the preselected and click-inside workflows.
+      await recordStep('HATCH', 'Insert › Hatch', 'Preselected REGION, cutout and separate circle', async () => {
+        await fresh([-40, -60, 440, 240]);
+        await rect(0, 0, 240, 180);
+        await clickW(0, 90);
+        await ribbon('insert', 'REGION');
+        await chip(/Done · Replace originals/);
+        assert((await ents('region')).length === 1, 'HATCH fixture REGION was not created');
+
+        const samples = [
+          [25, 30, 75, 120, 'hatchPlate'],
+          [110, 75, 150, 115, 'hatchCutout'],
+          [325, 75, 355, 105, 'hatchCircle'],
+        ];
+        const pixels = (mode) => Promise.all(samples.map(([x0, y0, x1, y1, key]) => ghostPixels(x0, y0, x1, y1, mode, key)));
+        const compareHatch = async (label, hasHole, hasCircle) => {
+          await page.keyboard.press('Escape');
+          await waitRaf(page);
+          await pixels('scene-snap');
+          const sources = (await ents()).map((e) => e.id).sort().join(',');
+          const verifyUndo = async (description) => {
+            await undo();
+            assert((await ents()).map((e) => e.id).sort().join(',') === sources, `One Undo did not restore the ${description} sources`);
+            assert((await pixels('scene-diff')).every((n) => n === 0), `One Undo did not restore the drawing after ${description}`);
+          };
+
+          await clickW(0, 90);
+          if (hasCircle) {
+            await page.keyboard.down('Shift');
+            await clickW(380, 90);
+            await page.keyboard.up('Shift');
+          }
+          assert((await summary()).selectionIds.length === (hasCircle ? 2 : 1), `Could not preselect ${label} on the canvas`);
+          await ribbon('insert', 'HATCH');
+          const [noun] = await ents('hatch');
+          const loopCount = 1 + Number(hasHole) + Number(hasCircle);
+          assert(noun?.loops.length === loopCount && (await active()) === null, `HATCH did not immediately fill ${label} with ${loopCount} loops`);
+          assert((await ents()).length === (hasCircle ? 3 : 2), 'Noun-first HATCH changed the sources');
+          if (hasCircle) {
+            const [source] = await ents('circle');
+            const circleLoop = noun.loops.findIndex((l) => pointInPoly(source.center, l));
+            assert(circleLoop >= 0 && noun.associativeIds?.[circleLoop] === source.id, 'The selected circle is linked to the wrong HATCH loop');
+          }
+          const [platePixels, cutoutPixels, circlePixels] = await pixels('scene-diff');
+          assert(platePixels > 50, `HATCH left the ${label} plate unfilled (${platePixels} changed pixels)`);
+          assert(hasHole ? cutoutPixels === 0 : cutoutPixels > 50, `HATCH filled the wrong side of the ${label} cutout (${cutoutPixels} changed pixels)`);
+          assert(hasCircle ? circlePixels > 50 : circlePixels === 0, `Unexpected HATCH result at the separate circle (${circlePixels} changed pixels)`);
+          await still(`04-hatch-${label}-noun-first`);
+          await verifyUndo(`noun-first ${label}`);
+
+          await ribbon('insert', 'HATCH');
+          await clickW(60, 90);
+          if (hasCircle) await clickW(340, 90);
+          const verb = (await ents('hatch')).flatMap((e) => e.loops);
+          assert(verb.length === loopCount && Math.abs(loopsArea(verb) - loopsArea(noun.loops)) < 0.01, `Verb-first HATCH filled a different area for ${label}`);
+          assert((await pixels('scene-diff')).every((n, i) => n === [platePixels, cutoutPixels, circlePixels][i]), `Verb-first HATCH rendered a different interior for ${label}`);
+          await still(`04-hatch-${label}-verb-first`);
+          if (hasCircle) await undo(); // each verb-first point creates its own hatch
+          await verifyUndo(`verb-first ${label}`);
+        };
+
+        await compareHatch('plain-region', false, false);
+        await circle(130, 95, 34);
+        await ribbon('insert', 'SUBTRACT');
+        await clickW(0, 90);
+        await clickW(164, 95);
+        await chip(/Done · Replace originals/);
+        await compareHatch('region-with-hole', true, false);
+        await circle(340, 90, 40);
+        await compareHatch('region-and-circle', true, true);
+        return 'Mouse-first preselection matches click-inside filling; cutout stays empty, separate circle remains linked, one Undo restores all selected sources';
+      });
+
       // 6. GRADIENT: area outline + ghost before the click, Radial chip, sensible layer, associative (follows MOVE), Undo.
       await recordStep('GRADIENT', 'Insert › Gradient', 'Ghost before click + associative + error', async () => {
         await fresh([-50, -50, 450, 250]);
