@@ -1,0 +1,1113 @@
+/**
+ * Suite 08 · 8.G[compare_data_qa] — DWG Compare, Count, Parts List (BOM), Pre-Export Check, Audit & Fix,
+ * Review Trace, Share for Review and Import Markups, driven with the mouse like a real user.
+ *
+ * Uses a synthetic two-revision meeting room (test-lab/fixtures/compareDataQaFixture.mjs) written to a temp
+ * folder at runtime — no private or customer drawings.
+ */
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { pathToFileURL } from 'node:url';
+import { makeCrowdedDimensionsDxf, makeMeetingRoomDxf, makeRenumberedLineDxf } from '../../fixtures/compareDataQaFixture.mjs';
+
+export default {
+  id: 'compare_data_qa',
+  title: 'Compare revisions, count, parts list (BOM), pre-export check, audit, review trace, share & import markups',
+  commands: ['DWGCOMPARE', 'COUNT', 'DATAEXTRACTION', 'PREEXPORTAUDIT', 'AUDIT', 'TRACE', 'SHAREVIEWER', 'IMPORTREDLINES'],
+  async run(ctx) {
+    const { assert, recordStep, getActiveDoc, worldToPagePoint, clickRibbonTab, clickRibbonTool, waitRaf, submitCli } = ctx;
+    const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'd2d-8g-compare-'));
+    const fileA = path.join(tmpDir, 'MeetingRoom_revA.dxf');
+    const fileB = path.join(tmpDir, 'MeetingRoom_revB.dxf');
+    fs.writeFileSync(fileA, makeMeetingRoomDxf('A'));
+    fs.writeFileSync(fileB, makeMeetingRoomDxf('B'));
+    const captureDir = process.env.COMPARE_QA_CAPTURE_DIR;
+    const captureWidth = Number(process.env.COMPARE_QA_CAPTURE_WIDTH || 1280);
+    const viewport = captureDir ? { width: captureWidth, height: captureWidth === 1920 ? 1080 : 720 } : undefined;
+    const { page, context, guards } = await ctx.openWorkflowPage({ viewport });
+    const capture = async (name, target = page) => {
+      if (!captureDir) return;
+      const dir = path.join(captureDir, String(captureWidth));
+      fs.mkdirSync(dir, { recursive: true });
+      await waitRaf(target);
+      await target.screenshot({ path: path.join(dir, `${name}.png`) });
+    };
+
+    const summary = () => page.evaluate(() => window.__DESK2D_TEST__.getStateSummary());
+    const noModal = () => page.waitForFunction(() => !document.querySelector('.modal-card'), null, { timeout: 3000 });
+    const waitForVisibleChanges = () => page.waitForFunction((points) => {
+      const viewport = document.querySelector('[data-testid="cad-viewport"]');
+      if (!viewport) return false;
+      const { left, top } = viewport.getBoundingClientRect();
+      return points.every(([x, y]) => {
+        const point = window.__DESK2D_TEST__.worldToScreen(x, y, 0);
+        if (!point) return false;
+        const target = document.elementFromPoint(left + point.x, top + point.y);
+        return viewport.contains(target) && !target.closest('.compare-results-panel');
+      });
+    }, [[5450, 3450], [5450, 550], [3000, 3790], [4550, 3550], [5570, 550], [3000, 3830]], { timeout: 4000 });
+    const undo = async () => { await page.keyboard.press('Control+z'); await waitRaf(page); };
+    const switchTab = async (re) => {
+      await page.locator('.doc-tab', { hasText: re }).first().click();
+      await page.waitForFunction((src) => new RegExp(src).test(document.querySelector('.doc-tab.active')?.textContent ?? ''), re.source, { timeout: 4000 });
+      await waitRaf(page);
+    };
+    const windowSelect = async (x1, y1, x2, y2) => {
+      const a = await worldToPagePoint(page, x1, y1);
+      const b = await worldToPagePoint(page, x2, y2);
+      await page.mouse.move(a.x, a.y);
+      await page.mouse.down();
+      await page.mouse.move((a.x + b.x) / 2, (a.y + b.y) / 2, { steps: 4 });
+      await page.mouse.move(b.x, b.y, { steps: 4 });
+      await page.mouse.up();
+      await waitRaf(page);
+    };
+    const canvasInkAt = async (wx, wy, color, radius = 4, layer = 'scene') => {
+      const point = await worldToPagePoint(page, wx, wy);
+      return page.getByTestId(`cad-${layer}-canvas`).evaluate((canvas, { point, color, radius }) => {
+        const box = canvas.getBoundingClientRect();
+        const x = Math.round((point.x - box.left) * canvas.width / box.width);
+        const y = Math.round((point.y - box.top) * canvas.height / box.height);
+        const size = radius * 2 + 1;
+        const pixels = canvas.getContext('2d').getImageData(x - radius, y - radius, size, size).data;
+        let count = 0;
+        for (let i = 0; i < pixels.length; i += 4) {
+          if (pixels[i + 3] <= 30) continue;
+          const r = pixels[i], g = pixels[i + 1], b = pixels[i + 2];
+          // A thin line can split across two pixel rows. Match its hue through
+          // antialiasing while excluding the yellow/magenta revision clouds.
+          if (!color ||
+              (color === 'green' && g - r > 40 && g - b > 30) ||
+              (color === 'red' && r - g > 55 && r - b > 45 && b >= g - 14) ||
+              (color === 'blue' && b - r > 45 && b - g > 35)) count++;
+        }
+        return count;
+      }, { point, color, radius });
+    };
+    const sceneSnapshot = () => page.locator('[data-testid="cad-scene-canvas"]').evaluate((canvas) => canvas.toDataURL());
+    const zoomExtents = async () => { await submitCli(page, 'ZOOM'); await submitCli(page, 'E'); await waitRaf(page); };
+    const readDownload = async (dl) => {
+      const p = path.join(tmpDir, dl.suggestedFilename());
+      await dl.saveAs(p);
+      return fs.readFileSync(p, 'utf8');
+    };
+    /** Sample the ghost away from the OSNAP glyph, then compare the scene before and after the click. */
+    const placeAtCorner = async (wx, wy, evidenceName) => {
+      const p = await worldToPagePoint(page, wx, wy);
+      await page.mouse.move(p.x + 40, p.y + 40);
+      await page.mouse.move(p.x + 3, p.y - 2, { steps: 5 });
+      await waitRaf(page);
+      const ink = await canvasInkAt(wx + 210, wy, null, 3, 'overlay');
+      const before = await sceneSnapshot();
+      await capture(`${evidenceName}-ghost`);
+      await page.mouse.click(p.x + 3, p.y - 2);
+      await waitRaf(page);
+      assert(await sceneSnapshot() !== before, 'Placing the table did not change the rendered scene');
+      await capture(evidenceName);
+      return ink;
+    };
+
+    try {
+      await page.locator('[data-testid="file-open-input"]').setInputFiles(fileB);
+      await page.waitForFunction(() => /revB/.test(document.querySelector('.doc-tab.active')?.textContent ?? ''), null, { timeout: 10000 });
+      await page.locator('[data-testid="file-open-input"]').setInputFiles(fileA);
+      await page.waitForFunction(() => /revA/.test(document.querySelector('.doc-tab.active')?.textContent ?? ''), null, { timeout: 10000 });
+      await waitRaf(page);
+
+      // ------------------------------------------------------------------ DWGCOMPARE
+      await recordStep('DWG Compare', 'Ribbon > Tools > DWG Compare', 'Verb-First (0 selection)', async () => {
+        await clickRibbonTab(page, 'Tools');
+        await clickRibbonTool(page, /^DWG Compare$/i);
+        assert(/revB/.test(await page.locator('[data-testid="compare-target-select"] option:checked').innerText()), 'Compare did not pre-select the other revision');
+        assert(await page.locator('[data-testid="compare-current-older"]').isChecked(), 'rev A should be guessed as the older drawing');
+        await page.locator('[data-testid="compare-run-btn"]').click();
+        await page.waitForSelector('[data-testid="compare-results-panel"]', { timeout: 4000 });
+        await noModal();
+        const n = async (k) => Number(await page.locator(`[data-testid="compare-count-${k}"]`).innerText());
+        assert((await n('removed')) === 2 && (await n('added')) === 7 && (await n('moved')) === 1,
+          `Unexpected counts removed=${await n('removed')} added=${await n('added')} moved=${await n('moved')}`);
+        // Auto-zoom is applied on the next canvas frames. Wait for its visible result.
+        await waitForVisibleChanges();
+        await waitRaf(page);
+        await capture('01-dwgcompare');
+        assert(await canvasInkAt(3000, 3830, 'green', 8) > 0, 'New whiteboard block outline is missing its green highlight');
+        assert(await canvasInkAt(4550, 3550, 'red') > 0, 'Removed cabinet block outline is missing its red highlight');
+        assert(await canvasInkAt(5570, 550, 'blue') > 0, 'New plant outline is missing its blue move highlight');
+        assert(await canvasInkAt(2750, 2000, 'green') === 0, 'Hidden guide line is visible in the overlay');
+        // Filter: Text shows only the title text change; Dimensions shows none.
+        const panel = page.locator('[data-testid="compare-results-panel"]');
+        await panel.locator('button', { hasText: /^Text$/ }).click();
+        assert((await n('removed')) === 1 && (await n('added')) === 1 && (await n('moved')) === 0, 'Text filter counts wrong');
+        await panel.locator('button', { hasText: /^Dimensions$/ }).click();
+        assert(/No differences found for this filter/.test(await panel.innerText()), 'Empty filter does not say so');
+        await panel.locator('button', { hasText: /^All$/ }).click();
+        // CSV with plain type names and the move.
+        const dlP = page.waitForEvent('download', { timeout: 5000 });
+        await panel.locator('button', { hasText: /^Export CSV$/ }).click();
+        const csv = await readDownload(await dlP);
+        // Same separator as Excel on this computer expects (';' where decimals use a comma).
+        const cs = await page.evaluate(() => ((1.5).toLocaleString().includes(',') ? ';' : ','));
+        const row = (...cells) => cells.join(cs);
+        assert(csv.replace(/^﻿/, '').startsWith(row('Status', 'Type')) && csv.includes(row('MOVED', 'Block', 'PLANTE')) && csv.includes(row('ADDED', 'Block', 'TAVLE')) && csv.includes(row('REMOVED', 'Block', 'SKAB')) && csv.includes(row('REMOVED', 'Text', 'MEETING ROOM rev A')), `Compare CSV content wrong: ${csv.slice(0, 300)}`);
+        // Copy added objects: confirmation is bound to the list (a filter change resets it), duplicates/zero-length skipped.
+        const copyAdded = panel.locator('button', { hasText: /^Copy 7 added object/ });
+        const confirmImport = panel.getByRole('alertdialog', { name: 'Confirm import' });
+        for (const keys of [[], ['Tab'], ['Shift+Tab', 'Shift+Tab']]) {
+          await copyAdded.click();
+          await confirmImport.waitFor();
+          const cancel = confirmImport.getByRole('button', { name: 'Cancel' });
+          assert(await cancel.evaluate((button) => button === document.activeElement), 'Copy confirmation did not focus Cancel');
+          for (const key of keys) await page.keyboard.press(key);
+          if (keys.length) {
+            assert(await confirmImport.evaluate((dialog) => !dialog.contains(document.activeElement)),
+              'The test must move focus outside the Copy confirmation');
+          }
+          await page.keyboard.press('Escape');
+          await confirmImport.waitFor({ state: 'hidden' });
+          await page.waitForFunction(() => document.activeElement?.classList.contains('compare-import-btn'), null, { timeout: 3000 });
+        }
+        await copyAdded.click();
+        const wall = await worldToPagePoint(page, 1500, 75);
+        await page.mouse.click(wall.x, wall.y);
+        const ltScale = page.getByLabel('LT Scale', { exact: true });
+        if (!(await ltScale.isVisible())) await page.keyboard.press('Control+1');
+        await ltScale.waitFor();
+        const scaleBefore = await ltScale.inputValue();
+        const entitiesBeforeEscape = (await getActiveDoc(page)).entities;
+        await ltScale.fill('99999');
+        await page.keyboard.press('Escape');
+        assert(await ltScale.inputValue() === scaleBefore, 'Escape did not discard the Properties edit');
+        assert(JSON.stringify((await getActiveDoc(page)).entities) === JSON.stringify(entitiesBeforeEscape),
+          'Escape in Properties changed the drawing');
+        assert(await confirmImport.isVisible(), 'Escape in Properties closed the Copy confirmation');
+
+        const cli = page.getByTestId('cli-input');
+        const cancelCopyFromIdleCli = async () => {
+          await page.waitForFunction(() => document.activeElement?.getAttribute('data-testid') === 'cli-input', null, { timeout: 3000 });
+          assert(await cli.inputValue() === '', 'Copy Escape test requires an empty command line');
+          assert(await confirmImport.isVisible(), 'Copy confirmation was closed before Escape from the empty command line');
+          await page.keyboard.press('Escape');
+          await confirmImport.waitFor({ state: 'hidden' });
+          await page.waitForFunction(() => document.activeElement?.classList.contains('compare-import-btn'), null, { timeout: 3000 });
+          assert(await copyAdded.evaluate((button) => document.activeElement === button), 'Copy button did not regain focus');
+        };
+        await cli.fill('LINE');
+        await page.keyboard.press('Escape');
+        assert(await cli.inputValue() === '', 'Escape did not clear the command line');
+        assert(await confirmImport.isVisible(), 'Escape in the command line closed the Copy confirmation');
+        await cancelCopyFromIdleCli();
+        await copyAdded.click();
+
+        const canvasPoint = await worldToPagePoint(page, 3000, 500);
+        await page.mouse.click(canvasPoint.x, canvasPoint.y, { button: 'right' });
+        const contextMenu = page.locator('.cad-context-menu');
+        await contextMenu.waitFor();
+        await page.keyboard.press('Escape');
+        await contextMenu.waitFor({ state: 'hidden' });
+        assert(await confirmImport.isVisible(), 'Escape closed both the context menu and Copy confirmation');
+
+        await page.keyboard.down('Shift');
+        await page.mouse.click(canvasPoint.x, canvasPoint.y, { button: 'right' });
+        await page.keyboard.up('Shift');
+        const osnapMenu = contextMenu.filter({ hasText: /ONE-SHOT OSNAP OVERRIDE/i });
+        await osnapMenu.waitFor();
+        await page.keyboard.press('Escape');
+        await osnapMenu.waitFor({ state: 'hidden' });
+        assert(await confirmImport.isVisible(), 'Escape closed both the OSNAP menu and Copy confirmation');
+
+        await submitCli(page, 'PARAMETERS');
+        const parameters = page.locator('.modal-docked[role="dialog"]');
+        await parameters.waitFor();
+        assert(await confirmImport.isVisible(), 'Opening docked Parameters closed the Copy confirmation');
+        await page.keyboard.down('Shift');
+        await page.mouse.click(canvasPoint.x, canvasPoint.y, { button: 'right' });
+        await page.keyboard.up('Shift');
+        await osnapMenu.waitFor();
+        await page.keyboard.press('Escape');
+        await osnapMenu.waitFor({ state: 'hidden' });
+        assert(await parameters.isVisible(), 'Escape from OSNAP closed docked Parameters');
+        assert(await confirmImport.isVisible(), 'Escape from OSNAP closed Copy beside docked Parameters');
+        await page.keyboard.press('Escape');
+        await confirmImport.waitFor({ state: 'hidden' });
+        await page.waitForFunction(() => document.activeElement?.classList.contains('compare-import-btn'), null, { timeout: 3000 });
+        assert(await parameters.isVisible(), 'Escape from Copy closed docked Parameters');
+        await parameters.locator('.modal-header').getByRole('button', { name: 'Close', exact: true }).click();
+        await parameters.waitFor({ state: 'hidden' });
+
+        // Each dock configuration must leave the Compare controls reachable by a real pointer click.
+        const changeFilters = panel.getByRole('group', { name: 'Show changes' });
+        const allChanges = changeFilters.getByRole('button', { name: 'All', exact: true });
+        const clickFilter = async (label) => {
+          const filter = changeFilters.getByRole('button', { name: label, exact: true });
+          await filter.click({ timeout: 3000 });
+          assert(await filter.getAttribute('aria-pressed') === 'true', `${label} did not become the active Compare filter`);
+        };
+        const closeParameters = parameters.locator('.modal-header').getByRole('button', { name: 'Close', exact: true });
+        const zoomToVisibleChanges = async () => {
+          await panel.getByRole('button', { name: 'Zoom to changes', exact: true }).click();
+          await waitRaf(page);
+          await waitForVisibleChanges();
+        };
+        await submitCli(page, 'PARAMETERS');
+        await parameters.waitFor();
+        await clickFilter('Text');
+        await clickFilter('All');
+        assert(await parameters.isVisible(), 'A Compare filter click closed Parameters');
+        await zoomToVisibleChanges();
+        await closeParameters.click();
+
+        await submitCli(page, 'TOOLPALETTES');
+        const symbolPalette = page.getByTestId('symbol-palette');
+        await symbolPalette.waitFor();
+        await submitCli(page, 'PARAMETERS');
+        await parameters.waitFor();
+        await clickFilter('Geometry');
+        await clickFilter('All');
+        assert(await parameters.isVisible() && await symbolPalette.isVisible(), 'A Compare filter click closed a dock');
+        await zoomToVisibleChanges();
+        await copyAdded.click();
+        assert(await confirmImport.isVisible(), 'Copy could not open with both docks visible');
+        await confirmImport.getByRole('button', { name: 'Cancel' }).click();
+        assert(await allChanges.getAttribute('aria-pressed') === 'true', 'Cancelling Copy changed the Compare filter');
+        await capture('01-dwgcompare-with-docks');
+
+        const originalViewport = page.viewportSize();
+        try {
+          for (const viewport of [{ width: 720, height: 540 }, { width: 800, height: 450 }]) {
+            await page.setViewportSize(viewport);
+            await clickFilter('Geometry');
+            await clickFilter('All');
+            assert(await parameters.isVisible() && await symbolPalette.isVisible(), 'A Compare click closed a dock after resizing');
+          }
+        } finally {
+          await page.setViewportSize(originalViewport);
+        }
+        await closeParameters.click();
+        try {
+          await page.setViewportSize({ width: 720, height: 540 });
+          await clickFilter('Geometry');
+          await clickFilter('All');
+          assert(await symbolPalette.isVisible(), 'A Compare click closed Symbol Library after resizing');
+          await page.setViewportSize({ width: 1024, height: 600 });
+          await zoomToVisibleChanges();
+          await symbolPalette.getByRole('button', { name: 'Close Symbol Library' }).click();
+          await symbolPalette.waitFor({ state: 'hidden' });
+          await page.setViewportSize({ width: 720, height: 540 });
+          await zoomToVisibleChanges();
+          await page.setViewportSize({ width: 640, height: 480 });
+          await zoomExtents();
+          await panel.getByRole('button', { name: 'Compare again…', exact: true }).click();
+          await page.getByTestId('compare-run-btn').click();
+          await noModal();
+          await waitForVisibleChanges();
+        } finally {
+          await page.setViewportSize(originalViewport);
+        }
+        await zoomToVisibleChanges();
+
+        for (const command of ['PARAMETERS', 'UNITS']) {
+          await copyAdded.click();
+          await submitCli(page, command);
+          const dialog = page.locator('.modal-card[role="dialog"]');
+          await dialog.waitFor();
+          if (command === 'PARAMETERS') await dialog.getByTestId('param-new-name').focus();
+          await page.keyboard.press('Escape');
+          await dialog.waitFor({ state: 'hidden' });
+          await cancelCopyFromIdleCli();
+        }
+        await copyAdded.click();
+        await submitCli(page, 'LINE');
+        await page.mouse.click(canvasPoint.x, canvasPoint.y);
+        const prompt = page.getByTestId('cli-prompt');
+        await prompt.filter({ hasText: /next point/i }).waitFor();
+        assert(await cli.evaluate((input) => document.activeElement !== input),
+          'Placing the first point should leave focus outside the command input');
+        await page.keyboard.press('Escape');
+        const activeCommandRow = page.locator('.cli-input-row-active');
+        await activeCommandRow.waitFor({ state: 'hidden' });
+        assert(await confirmImport.isVisible(), 'Escape after a canvas click closed Copy before cancelling LINE');
+        await page.keyboard.press('Escape');
+        await confirmImport.waitFor({ state: 'hidden' });
+        await page.waitForFunction(() => document.activeElement?.classList.contains('compare-import-btn'), null, { timeout: 3000 });
+
+        await copyAdded.click();
+        await submitCli(page, 'LINE');
+        await activeCommandRow.waitFor();
+        await confirmImport.getByRole('button', { name: 'Cancel' }).focus();
+        await page.keyboard.press('Escape');
+        await confirmImport.waitFor({ state: 'hidden' });
+        assert(await activeCommandRow.isVisible(), 'Escape on the Copy Cancel button also cancelled LINE');
+        await page.keyboard.press('Escape');
+        await activeCommandRow.waitFor({ state: 'hidden' });
+        assert(JSON.stringify((await getActiveDoc(page)).entities) === JSON.stringify(entitiesBeforeEscape),
+          'Cancelling LINE or dismissing the context menus or Copy confirmation changed the drawing');
+        await copyAdded.click();
+        assert(await confirmImport.isVisible(), 'Copy did not reopen the confirmation after Escape');
+        const wheelIsFree = await panel.evaluate((card) =>
+          card.dispatchEvent(new WheelEvent('wheel', { bubbles: true, cancelable: true, deltaY: 72 })));
+        assert(wheelIsFree, 'Canvas intercepted mouse-wheel scrolling over the result card');
+        const scrollable = await panel.evaluate((card) => card.scrollHeight > card.clientHeight);
+        if (scrollable) {
+          await panel.evaluate((card) => { card.scrollTop = 0; });
+          const zoomBefore = (await getActiveDoc(page)).camera.zoom;
+          await panel.hover();
+          await page.mouse.wheel(0, 100);
+          await page.waitForFunction(() => document.querySelector('.compare-results-panel')?.scrollTop > 0);
+          assert((await getActiveDoc(page)).camera.zoom === zoomBefore, 'Scrolling the Compare card zoomed the canvas');
+        }
+        await panel.locator('button', { hasText: /^Geometry$/ }).click();
+        assert((await panel.locator('[aria-label="Confirm import"]').count()) === 0, 'Confirmation survived a filter change');
+        await panel.locator('button', { hasText: /^All$/ }).click();
+        await panel.locator('button', { hasText: /^Copy 7 added object/ }).click();
+        const before = (await getActiveDoc(page)).entities.length;
+        await panel.locator('[aria-label="Confirm import"] .btn-primary').click();
+        await waitRaf(page);
+        const after = await getActiveDoc(page);
+        assert(after.entities.length === before + 5, `Expected 5 copied objects (dup chair + zero-length skipped), got ${after.entities.length - before}`);
+        assert(Boolean(after.blocks.TAVLE), 'Block TAVLE (only in rev B) was not copied with the whiteboard');
+        assert(after.layers.find((l) => l.name === 'HELPER')?.visible &&
+          after.blocks.TAVLE.entities.some((e) => e.layer === 'HELPER' && e.visible === false),
+          'The copied whiteboard made its ignored helper line visible on the target layer');
+        await undo();
+        assert((await getActiveDoc(page)).entities.length === before, 'Ctrl+Z did not undo the copy');
+        return 'Auto-target, 2/7/1 counts, visible red/green/blue block outlines, filters, CSV, bound confirm, 5 copied + TAVLE block, undo';
+      });
+
+      await recordStep('DWG Compare', 'Compare again… from the newer drawing', 'Direction', async () => {
+        await switchTab(/revB/);
+        await clickRibbonTool(page, /^DWG Compare$/i);
+        assert(await page.locator('[data-testid="compare-current-newer"]').isChecked(), 'rev B should be guessed as the newer drawing');
+        await page.locator('[data-testid="compare-run-btn"]').click();
+        await page.waitForSelector('[data-testid="compare-results-panel"]', { timeout: 4000 });
+        const added = Number(await page.locator('[data-testid="compare-count-added"]').innerText());
+        const removed = Number(await page.locator('[data-testid="compare-count-removed"]').innerText());
+        assert(added === 7 && removed === 2, `Direction not followed from the newer drawing: added=${added} removed=${removed}`);
+        await page.locator('[data-testid="compare-results-panel"] [aria-label="Clear compare result"]').click();
+        await waitRaf(page);
+        assert((await page.locator('[data-testid="compare-results-panel"]').count()) === 0, 'Clear did not remove the result card');
+        return 'From rev B the same changes read as 7 added / 2 removed; ✕ clears the overlay';
+      });
+
+      // ------------------------------------------------------------------ AUDIT (rev B has a zero-length line)
+      await recordStep('Audit & Fix', 'Ribbon > Tools > Audit & Fix', 'Confirm before delete', async () => {
+        await zoomExtents();
+        const before = (await getActiveDoc(page)).entities.length;
+        await clickRibbonTool(page, /^Audit & Fix$/i);
+        const st = await summary();
+        assert(st.activeCommand?.name === 'AUDIT' && /Show\/Delete\/Keep/.test(st.activeCommand.prompt), `AUDIT did not ask: ${JSON.stringify(st.activeCommand)}`);
+        assert(await page.locator('.cli-log-line', { hasText: /zero.length|degenerate|can.t be drawn/i }).count() > 0, 'AUDIT gives no visible explanation of the broken geometry');
+        await capture('05-audit-confirm');
+        await page.locator('[data-testid="cli-input"]').press('Enter');
+        await waitRaf(page);
+        const shown = await summary();
+        assert(shown.selectionIds.length === 1 && shown.entityCount === before, 'Enter must only show (select) the broken object');
+        assert(await canvasInkAt(4200, 600, null, 8, 'overlay') > 0, 'AUDIT Show did not visibly mark the broken line');
+        const status = page.getByTestId('status-sel-badge');
+        assert(await status.innerText() === '1 sel', 'AUDIT Show did not update the status bar');
+        await clickRibbonTool(page, /^Audit & Fix$/i);
+        await page.locator('.cli-opt-chip', { hasText: /^Delete$/ }).click();
+        await waitRaf(page);
+        assert((await getActiveDoc(page)).entities.length === before - 1, 'Delete did not remove exactly one object');
+        await capture('05-audit-after-delete');
+        assert(await status.innerText() === `${before - 1} obj`, 'AUDIT Delete left a stale selection in the status bar');
+        await undo();
+        assert((await getActiveDoc(page)).entities.length === before && await status.innerText() === `${before} obj`, 'Ctrl+Z did not restore the object count');
+        return 'Asks Show/Delete/Keep; Enter selects only; Delete removes exactly the listed object; undo restores';
+      });
+
+      // ------------------------------------------------------------------ COUNT
+      await recordStep('Count', 'Window-select 4 chairs > Ribbon > Count', 'Noun-First', async () => {
+        await page.keyboard.press('Escape');
+        await zoomExtents();
+        await windowSelect(1680, 825, 4320, 1575);
+        const sel = (await summary()).selectionIds.length;
+        assert(sel === 4, `Window selection should hold the 4 lower chairs, got ${sel}`);
+        await clickRibbonTool(page, /^Count$/i);
+        const total = await page.locator('[data-testid="count-total"]').innerText();
+        assert(/\b4\b/.test(total), `COUNT did not use the selection: "${total}"`);
+        assert(await page.getByRole('cell', { name: 'STOL', exact: true }).isVisible(), 'Count row is missing');
+        await capture('02-count');
+        // Place the count table with ghost + OSNAP on the top-left wall endpoint.
+        await page.locator('[data-testid="count-place-table"]').click();
+        await noModal();
+        assert((await summary()).activeCommand?.name === 'PLACETABLE', 'Count table is not placed on the canvas');
+        const ink = await placeAtCorner(0, 4000, '02-count-table');
+        assert(ink > 4, `No ghost preview while placing the count table (ink=${ink})`);
+        const table = (await getActiveDoc(page)).entities.filter((e) => e.type === 'table').pop();
+        assert(table && Math.abs(table.position.x) < 1e-6 && Math.abs(table.position.y - 4000) < 1e-6,
+          `Count table not snapped to the corner: ${JSON.stringify(table?.position)}`);
+        assert(table.cells.some((r) => r[0] === 'STOL' && r[2] === '4'), `Count table content wrong: ${JSON.stringify(table.cells)}`);
+        await undo();
+        assert(!(await getActiveDoc(page)).entities.some((e) => e.type === 'table'), 'Undo did not remove the count table');
+        return 'Selection of 4 chairs counted; rendered table snapped to (0, 4000) with ghost, content checked, undo';
+      });
+
+      await recordStep('Count', 'Ribbon > Count > Select the extra copies > Delete; Esc while placing', 'Verb-First (0 selection)', async () => {
+        await page.keyboard.press('Escape');
+        await page.keyboard.press('Escape');
+        await clickRibbonTool(page, /^Count$/i);
+        assert(await page.getByTestId('count-total').innerText() === '21', 'Whole-drawing count must exclude the hidden guide');
+        assert(/stacked|on top of each other/i.test(await page.locator('.modal-card').innerText()), 'COUNT does not warn about the stacked chair');
+        await page.locator('[data-testid="count-select-duplicates"]').click();
+        await noModal();
+        const before = (await getActiveDoc(page)).entities.length;
+        assert((await summary()).selectionIds.length === 1, 'Extra copy not selected');
+        await page.keyboard.press('Delete');
+        await waitRaf(page);
+        assert((await getActiveDoc(page)).entities.length === before - 1, 'Delete did not remove the extra copy');
+        await undo();
+        // Esc while placing: no table, no command left behind.
+        await clickRibbonTool(page, /^Count$/i);
+        await page.locator('[data-testid="count-place-table"]').click();
+        await noModal();
+        await page.keyboard.press('Escape');
+        await waitRaf(page);
+        assert((await summary()).activeCommand === null && !(await getActiveDoc(page)).entities.some((e) => e.type === 'table'), 'Esc left a table or command behind');
+        return 'Stacked copy found, selected and deleted (undo restores); Esc while placing leaves nothing';
+      });
+
+      // ------------------------------------------------------------------ DATAEXTRACTION
+      await recordStep('Parts List (BOM)', 'Ribbon > Parts List > Pick objects on canvas > window > Enter', 'Verb-First pick', async () => {
+        await page.keyboard.press('Escape');
+        await zoomExtents(); // before the pick: a typed ZOOM would end the pick command
+        await clickRibbonTool(page, /^Parts List/i);
+        await page.locator('[data-testid="bom-pick-btn"]').click();
+        await noModal();
+        assert((await summary()).activeCommand?.name === 'DATAEXTRACTION', 'Pick did not start canvas picking');
+        await windowSelect(1680, 825, 4320, 1575);
+        assert((await summary()).activeCommand?.name === 'DATAEXTRACTION', 'Dragging a box ended the pick');
+        await page.locator('[data-testid="cli-input"]').press('Enter');
+        await page.waitForSelector('[data-testid="bom-summary"]', { timeout: 4000 });
+        assert(await page.locator('[data-testid="bom-scope-selection"]').isChecked(), 'Parts list did not switch to the picked objects');
+        const text = (await page.locator('[data-testid="bom-table"]').innerText()).replace(/\s+/g, ' ');
+        assert(/STOL 4 ST-100/.test(text), `Picked parts list wrong: ${text}`);
+        await capture('03-dataextraction-picked');
+        await page.keyboard.press('Escape');
+        await noModal();
+        await clickRibbonTool(page, /^Parts List/i);
+        assert(await page.getByTestId('bom-scope-selection').isChecked(), 'An existing selection was not used when reopening the parts list');
+        assert((await page.getByTestId('bom-table').innerText()).replace(/\s+/g, ' ') === text,
+          'A preselection produced a different list than picking the same chairs from the dialog');
+        await page.keyboard.press('Escape');
+        await noModal();
+        return 'Pick from the dialog or preselect on the canvas: both show the same 4-chair list';
+      });
+
+      await recordStep('Parts List (BOM)', 'Ribbon > Parts List > CSV + Place Table (ghost + OSNAP)', 'Canvas placement', async () => {
+        await page.keyboard.press('Escape');
+        await clickRibbonTool(page, /^Parts List/i);
+        const text = (await page.locator('[data-testid="bom-table"]').innerText()).replace(/\s+/g, ' ');
+        assert(/STOL 11 ST-100 Conference chair/.test(text) && /TAVLE 1 WB-180/.test(text), `Parts list rows wrong: ${text}`);
+        assert(await page.locator('[data-testid="bom-stacked-warning"]').isVisible(), 'Parts list does not warn that Qty includes a stacked copy');
+        await capture('03-dataextraction');
+        const columns = page.getByRole('group', { name: 'Columns', exact: true });
+        const description = columns.getByRole('checkbox', { name: 'BESKRIVELSE' });
+        await description.uncheck();
+        assert(await page.getByRole('columnheader', { name: 'BESKRIVELSE' }).count() === 0, 'Column choice did not change the visible table');
+        await description.check();
+        const whiteboard = page.getByRole('group', { name: 'Block types' }).getByRole('checkbox', { name: 'TAVLE' });
+        await whiteboard.uncheck();
+        assert(await page.getByRole('cell', { name: 'TAVLE', exact: true }).count() === 0, 'Block filter did not change the visible table');
+        await whiteboard.check();
+        const dlP = page.waitForEvent('download', { timeout: 5000 });
+        await page.locator('.modal-card button', { hasText: /Download CSV/ }).click();
+        const dl = await dlP;
+        const csv = (await readDownload(dl)).replace(/^﻿/, '');
+        const sep = csv.split('\r\n')[0].includes(';') ? ';' : ',';
+        const lines = csv.split('\r\n');
+        assert(lines[0] === ['Item', 'Block', 'Qty', 'VARENR', 'BESKRIVELSE'].join(sep), `CSV header wrong: ${lines[0]}`);
+        assert(lines.includes(['3', 'STOL', '11', 'ST-100', 'Conference chair'].join(sep)), `CSV rows wrong: ${lines.join(' | ')}`);
+        assert(/_parts_list\.csv$/.test(dl.suggestedFilename()), 'CSV file name');
+        await page.locator('[data-testid="bom-place-table"]').click();
+        await noModal();
+        const ink = await placeAtCorner(0, 4000, '03-dataextraction-table');
+        assert(ink > 4, `No ghost preview while placing the parts list (ink=${ink})`);
+        const table = (await getActiveDoc(page)).entities.filter((e) => e.type === 'table').pop();
+        assert(table && Math.abs(table.position.x) < 1e-6 && Math.abs(table.position.y - 4000) < 1e-6, `Parts list not snapped to (0, 4000): ${JSON.stringify(table?.position)}`);
+        assert(table.cells[0].join('|') === 'Item|Block|Qty|VARENR|BESKRIVELSE', 'Placed table columns wrong');
+        await undo();
+        assert(!(await getActiveDoc(page)).entities.some((e) => e.type === 'table'), 'Undo did not remove the parts list table');
+        return 'Grouped rows with Qty + attribute columns, stacked-copy warning, CSV content, table snapped to (0, 4000) with ghost, undo';
+      });
+
+      // ------------------------------------------------------------------ PREEXPORTAUDIT
+      await recordStep('Pre-Export Check', 'Ribbon > Tools > Pre-Export Check > fixes + Select & zoom', 'Visible outcome', async () => {
+        await page.keyboard.press('Escape');
+        await clickRibbonTool(page, /^Pre-Export Check$/i);
+        const badge = async (k) => (await page.locator(`[data-testid="preflight-${k}"] .preflight-badge`).innerText()).trim();
+        assert((await badge('zeroLength')) === '1' && (await badge('zDrift')) === '1' && (await badge('stackedBlocks')) === '1', 'Preflight findings wrong');
+        assert((await badge('database')) === '✓', 'Zero-length line counted twice (also as drawing error)');
+        assert(await page.locator('[data-testid="preflight-zDrift"]').isVisible(), 'Source DXF Z finding is missing from the check');
+        await capture('04-preexportaudit');
+        const before = (await getActiveDoc(page)).entities.length;
+        const status = page.getByTestId('status-sel-badge');
+        for (const [category, evidence] of [['zeroLength', 'zero-length'], ['stackedBlocks', 'stacked-copy']]) {
+          const row = page.getByTestId(`preflight-${category}`);
+          await row.getByRole('button', { name: 'Select & zoom', exact: true }).click();
+          await noModal();
+          await waitRaf(page);
+          assert(await status.innerText() === '1 sel', `Select & zoom did not visibly select the ${evidence} object`);
+          if (category === 'stackedBlocks') {
+            assert(await canvasInkAt(3300, 2800, null, 8, 'overlay') > 0, 'Pre-export Select & zoom did not visibly mark the stacked chair');
+          }
+          await clickRibbonTool(page, /^Pre-Export Check$/i);
+          await row.locator('.mini-btn.accent').click();
+          await waitRaf(page);
+          assert((await badge(category)) === '✓', `The ${evidence} fix did not clear the finding`);
+          assert(await status.innerText() === `${before - 1} obj`, `Pre-Export kept a stale selection after deleting the ${evidence} object`);
+          await page.locator('.modal-footer').getByRole('button', { name: 'Close', exact: true }).click();
+          await noModal();
+          await capture(`04-preexport-${evidence}-deleted`);
+          assert((await getActiveDoc(page)).entities.length === before - 1 && await status.innerText() === `${before - 1} obj`,
+            `The ${evidence} deletion did not leave the correct object count after closing Pre-Export`);
+          await undo();
+          assert((await getActiveDoc(page)).entities.length === before && await status.innerText() === `${before} obj`,
+            `Undo did not restore the ${evidence} object count`);
+          await clickRibbonTool(page, /^Pre-Export Check$/i);
+        }
+        const zFix = page.locator('[data-testid="preflight-zDrift"] .mini-btn.accent');
+        assert(/Mark as checked/.test(await zFix.innerText()), 'Already-flat imported Z should offer "Mark as checked"');
+        await zFix.click();
+        await waitRaf(page);
+        assert((await badge('zDrift')) === '✓', 'Z note not cleared');
+        await page.locator('.modal-footer').getByRole('button', { name: 'Close', exact: true }).click();
+        await noModal();
+        await undo();
+        await clickRibbonTool(page, /^Pre-Export Check$/i);
+        await page.evaluate(() => {
+          for (const key of ['zeroLength', 'stackedBlocks']) {
+            document.querySelector(`[data-testid="preflight-${key}"] .mini-btn.accent`).click();
+          }
+        });
+        await waitRaf(page);
+        assert((await badge('zeroLength')) === '✓' && (await badge('stackedBlocks')) === '✓',
+          'Two fixes issued together overwrote one another');
+        assert(await status.innerText() === `${before - 2} obj`, 'Both Pre-Export fixes must apply');
+        await page.locator('.modal-footer').getByRole('button', { name: 'Close', exact: true }).click();
+        await undo();
+        assert(await status.innerText() === `${before - 1} obj`, 'First Undo must restore one Pre-Export fix');
+        await undo();
+        assert(await status.innerText() === `${before} obj`, 'Second Undo must restore both Pre-Export fixes');
+        return 'Select and zoom, delete and undo; acknowledge imported Z; simultaneous fixes each keep their own Undo';
+      });
+
+      // ------------------------------------------------------------------ TRACE
+      await recordStep('Review Trace', 'Ribbon > View > Review Trace > New & Start > draw > Exit', 'Verb-First (0 selection)', async () => {
+        await page.keyboard.press('Escape');
+        await page.keyboard.press('Escape');
+        await zoomExtents();
+        const baseCount = (await getActiveDoc(page)).entities.length;
+        await clickRibbonTab(page, 'View');
+        await clickRibbonTool(page, /^Review Trace$/i);
+        await capture('06-trace-dialog');
+        await page.locator('[data-testid="trace-new-btn"]').click();
+        await noModal();
+        const traceId = (await getActiveDoc(page)).activeTraceId;
+        assert(traceId, 'Trace not active after New & Start');
+        await submitCli(page, 'LINE');
+        const p1 = await worldToPagePoint(page, 500, 500);
+        const p2 = await worldToPagePoint(page, 1500, 900);
+        await page.mouse.click(p1.x, p1.y);
+        await page.mouse.click(p2.x, p2.y);
+        await waitRaf(page);
+        // LINE is still running (waiting for its next point) when the user clicks Exit Trace.
+        assert((await summary()).activeCommand?.name === 'LINE', 'LINE should still wait for its next point');
+        let d = await getActiveDoc(page);
+        assert(d.entities.length === baseCount, 'Drawing on the review layer changed the drawing itself');
+        assert(d.traces.find((t) => t.id === traceId)?.entities.length === 1, 'Comment line not stored on the review layer');
+        assert(await canvasInkAt(1000, 700, 'red', 8) > 0, 'Review line is missing its visible markup colour');
+        await capture('06-trace');
+        const exitBtn = page.locator('[data-testid="trace-exit-btn"]');
+        const eb = await exitBtn.boundingBox();
+        await exitBtn.click();
+        await page.mouse.move(eb.x + 220, eb.y + 220, { steps: 6 });
+        await waitRaf(page);
+        const st = await page.evaluate(() => window.__DESK2D_TEST__.getStateSummary());
+        assert(!(await getActiveDoc(page)).activeTraceId && st.activeCommand === null && st.selectionIds.length === 0, 'Exit Trace clicked through to the drawing');
+        assert(!await exitBtn.isVisible() && await canvasInkAt(1000, 700, 'red', 8) > 0, 'Exiting the layer removed the marker or kept the banner');
+        // The unfinished LINE was ended with the trace: the next click must not draw into the drawing itself.
+        const p3 = await worldToPagePoint(page, 2500, 1500);
+        await page.mouse.click(p3.x, p3.y);
+        await waitRaf(page);
+        await page.keyboard.press('Escape');
+        assert((await getActiveDoc(page)).entities.length === baseCount, 'A click after Exit Trace drew into the drawing (unfinished LINE kept running)');
+        // Hidden → Draw On shows the layer again; × asks before deleting a layer with comments.
+        await clickRibbonTool(page, /^Review Trace$/i);
+        await page.locator('.modal-card button', { hasText: /^Shown$/ }).first().click();
+        await page.locator('.modal-card button', { hasText: /^Draw On$/ }).first().click();
+        await noModal();
+        d = await getActiveDoc(page);
+        assert(d.activeTraceId === traceId && d.traces.find((t) => t.id === traceId)?.visible === true, 'Draw On did not show the hidden layer');
+        await clickRibbonTool(page, /^Review Trace$/i);
+        const del = page.locator(`.modal-card [aria-label^="Delete review trace"]`).first();
+        await del.click();
+        assert(/Delete 1 comment/.test(await del.innerText()) && (await getActiveDoc(page)).traces.length === 1, 'Deleting a layer with comments did not ask first');
+        const fits = await del.evaluate((button) => {
+          const label = document.createRange();
+          label.selectNodeContents(button);
+          const text = label.getBoundingClientRect();
+          const frame = button.getBoundingClientRect();
+          return text.left >= frame.left && text.right <= frame.right && text.top >= frame.top && text.bottom <= frame.bottom;
+        });
+        await capture('06-trace-delete-confirm');
+        assert(fits, 'Review Trace confirmation text overflows its button');
+        await del.click();
+        await waitRaf(page);
+        assert(((await getActiveDoc(page)).traces ?? []).length === 0, 'Layer not deleted after confirming');
+        await page.keyboard.press('Escape');
+        await noModal();
+        await undo();
+        assert(((await getActiveDoc(page)).traces ?? []).length === 1, 'Undo did not restore the review layer');
+        return 'Comment drawn on the layer only; Exit without click-through; Draw On shows hidden layer; delete asks; undo';
+      });
+
+      // ------------------------------------------------------------------ SHAREVIEWER + IMPORTREDLINES
+      let markupFile;
+      let exportedMarkup;
+      await recordStep('Share for Review', 'Ribbon > Tools > Share for Review', 'Offline file', async () => {
+        await clickRibbonTab(page, 'Tools');
+        const dlP = page.waitForEvent('download', { timeout: 5000 });
+        await clickRibbonTool(page, /^Share for Review$/i);
+        const dl = await dlP;
+        const html = await readDownload(dl);
+        assert(/_review\.html$/.test(dl.suggestedFilename()), 'Review page file name');
+        assert(/MeetingRoom_revB/.test(html) && /default-src 'none'/.test(html) && !/<script[^>]+src=/i.test(html) && !/https?:\/\/(?!www\.w3\.org)/.test(html), 'Review page is not a self-contained offline page');
+        assert((await summary()).lastLogs.some((l) => /nothing is uploaded/i.test(l)), 'No plain explanation of what happens next');
+        const viewerContext = await ctx.browser.newContext({ viewport, locale: 'da-DK', offline: true, acceptDownloads: true });
+        try {
+          const viewer = await viewerContext.newPage();
+          await viewer.goto(pathToFileURL(path.join(tmpDir, dl.suggestedFilename())).href);
+          assert(await viewer.locator('#wrap svg').isVisible(), 'Offline review page did not render the drawing');
+          assert(await viewer.locator('#wrap svg [stroke="#f43f5e" i]').count() > 0, 'Visible review layer is missing from the offline drawing');
+          await viewer.getByRole('textbox', { name: 'Dit navn' }).fill('Test Client');
+          const point = (x, y) => viewer.locator('#wrap svg').evaluate((svg, { x, y }) => {
+            const p = new DOMPoint(x, -y).matrixTransform(svg.getScreenCTM());
+            return { x: p.x, y: p.y };
+          }, { x, y });
+          const start = await point(2500, 3300);
+          const end = await point(3600, 3300);
+          await viewer.getByRole('button', { name: 'Tegn', exact: true }).click();
+          await viewer.mouse.move(start.x, start.y);
+          await viewer.mouse.down();
+          await viewer.mouse.move(end.x, end.y, { steps: 6 });
+          await viewer.mouse.up();
+          const note = await point(3100, 3150);
+          await viewer.getByRole('button', { name: 'Tilføj note' }).click();
+          await viewer.mouse.click(note.x, note.y);
+          await viewer.getByPlaceholder('Skriv din note').fill('Flyt bordet');
+          await viewer.getByRole('button', { name: 'Tilføj', exact: true }).click();
+          const hasInk = await viewer.locator('#overlay').evaluate((canvas) => {
+            const data = canvas.getContext('2d').getImageData(0, 0, canvas.width, canvas.height).data;
+            return data.some((value, i) => i % 4 === 3 && value > 100);
+          });
+          assert(hasInk, 'Review page did not render the client stroke and note');
+          const markupDlP = viewer.waitForEvent('download');
+          await viewer.getByRole('button', { name: 'Gem mine kommentarer' }).click();
+          const markupDl = await markupDlP;
+          assert(/_redlines_Test_Client_.*\.json$/.test(markupDl.suggestedFilename()), 'Saved name should identify drawing, reviewer and time');
+          exportedMarkup = JSON.parse(await readDownload(markupDl));
+          assert(exportedMarkup.author === 'Test Client' && exportedMarkup.notes[0]?.text === 'Flyt bordet' && exportedMarkup.strokes.length === 1,
+            'The saved file is missing the reviewer, note or stroke');
+          markupFile = path.join(tmpDir, markupDl.suggestedFilename());
+          await capture('07-shareviewer', viewer);
+        } finally {
+          await viewerContext.close();
+        }
+        return 'Open offline in Danish; see existing trace, draw and add a note; save the reviewer-named file and show next steps';
+      });
+
+      await recordStep('Import Markups', 'Ribbon > Tools > Import Markups (own, foreign, junk file)', 'Actionable errors', async () => {
+        const write = (name, obj) => { const p = path.join(tmpDir, name); fs.writeFileSync(p, typeof obj === 'string' ? obj : JSON.stringify(obj)); return p; };
+        const foreign = write('foreign.json', { format: 'Desk2D-Redlines', version: 1, drawingId: 'otherDrawing', drawingName: 'Kitchen', author: 'Client', notes: [{ x: 0, y: 0, text: 'x' }], strokes: [] });
+        const junk = write('junk.json', '{"hello": 1}');
+        const importFile = async (file) => {
+          const fcP = page.waitForEvent('filechooser', { timeout: 5000 });
+          await clickRibbonTool(page, /^Import Markups$/i);
+          await (await fcP).setFiles(file);
+          await page.waitForTimeout(150);
+          await waitRaf(page);
+        };
+        const tracesBefore = ((await getActiveDoc(page)).traces ?? []).length;
+        await importFile(markupFile);
+        const importMessage = page.locator('.cli-log-line', { hasText: /Imported 2 comments from Test Client/ });
+        await importMessage.waitFor({ state: 'visible', timeout: 5000 });
+        assert(await page.locator('.cli-log-line', { hasText: 'Nothing imported.' }).count() === 0, 'Import reported failure after adding the layer');
+        const d = await getActiveDoc(page);
+        const imported = d.traces[d.traces.length - 1];
+        assert(d.traces.length === tracesBefore + 1 && imported.entities.length === 2 && !d.activeTraceId, 'Own markups not imported as an inactive layer');
+        const expected = exportedMarkup.strokes[0].points;
+        const actual = imported.entities.find((e) => e.type === 'polyline')?.vertices;
+        assert(actual?.length === expected.length && actual.every((p, i) => p.x === expected[i].x && p.y === expected[i].y),
+          'Imported stroke was shifted from its offline coordinates');
+        const midpoint = expected[Math.floor(expected.length / 2)];
+        await capture('08-importredlines');
+        assert(await canvasInkAt(midpoint.x, midpoint.y, 'red', 8) > 0, 'Imported stroke did not visibly appear at the exported position');
+        // Another drawing: the native confirm is dismissed by the harness → nothing imported, reason logged.
+        await importFile(foreign);
+        assert(((await getActiveDoc(page)).traces ?? []).length === tracesBefore + 1, 'Foreign markups imported without confirmation');
+        assert((await summary()).lastLogs.some((l) => /Not imported .*Kitchen/.test(l)), 'No reason logged for the refused foreign file');
+        await importFile(junk);
+        assert((await summary()).lastLogs.some((l) => /Could not import "junk\.json": This is not a Desk2D markup file/.test(l)), 'Junk file gives no actionable message');
+        return 'Own file → inactive layer with 2 comments; foreign file needs confirmation; junk explained';
+      });
+
+      await recordStep('Pre-Export Check', 'Space them out with too many overlapping labels for automatic spacing', 'Visible outcome', async () => {
+        const crowdedFile = path.join(tmpDir, 'CrowdedDimensions.dxf');
+        fs.writeFileSync(crowdedFile, makeCrowdedDimensionsDxf());
+        await page.locator('[data-testid="file-open-input"]').setInputFiles(crowdedFile);
+        await page.waitForFunction(() => /CrowdedDimensions/.test(document.querySelector('.doc-tab.active')?.textContent ?? ''));
+        await clickRibbonTab(page, 'Tools');
+        await clickRibbonTool(page, /^Pre-Export Check$/i);
+        const row = page.getByTestId('preflight-dimOverlap');
+        assert(await row.locator('.preflight-badge').innerText() === '33', 'Missing initial dimension overlaps');
+        await row.getByRole('button', { name: 'Space them out' }).click();
+        await waitRaf(page);
+        assert(await row.locator('.preflight-badge').innerText() === '1', 'Remaining dimension overlap should stay in the report');
+        assert(await row.getByRole('button', { name: 'Space them out' }).count() === 0, 'An already exhausted fix can still be clicked');
+        assert(/1 item to check/.test(await page.getByTestId('preflight-summary').innerText()), 'Pre-Export falsely reports this drawing is ready');
+        await capture('04-preexport-overlap-remains');
+        await row.getByRole('button', { name: 'Select & zoom' }).click();
+        await noModal();
+        assert(await page.getByTestId('status-sel-badge').innerText() === '1 sel', 'The remaining overlapping label cannot be located');
+        await undo();
+        await clickRibbonTool(page, /^Pre-Export Check$/i);
+        assert(await row.locator('.preflight-badge').innerText() === '33', 'Undo did not restore the original label placement');
+        await page.locator('.modal-footer').getByRole('button', { name: 'Close', exact: true }).click();
+        return '32 labels moved, the last overlap stays visible and selectable, and one Undo restores all original labels';
+      });
+
+      await recordStep('Pre-Export Check', 'Try to fix findings on a locked layer', 'Actionable feedback', async () => {
+        const locked = path.join(tmpDir, 'LockedMeetingRoom.dxf');
+        fs.writeFileSync(locked, makeMeetingRoomDxf('B', { lockFurniture: true }));
+        await page.locator('[data-testid="file-open-input"]').setInputFiles(locked);
+        await page.waitForFunction(() => /LockedMeetingRoom/.test(document.querySelector('.doc-tab.active')?.textContent ?? ''));
+        const before = (await getActiveDoc(page)).entities.length;
+        await clickRibbonTool(page, /^Pre-Export Check$/i);
+        for (const [category, label] of [['zeroLength', 'Delete them'], ['stackedBlocks', 'Delete the extra copies']]) {
+          const row = page.getByTestId(`preflight-${category}`);
+          await row.getByRole('button', { name: label, exact: true }).click();
+          await waitRaf(page);
+          const logs = (await summary()).lastLogs;
+          assert(/Nothing changed.*unlock the layer first/.test(logs.at(-1)), `${label} was silent about the locked layer`);
+          assert(await row.locator('.preflight-badge').innerText() === '1', `${label} cleared a locked finding`);
+        }
+        assert((await getActiveDoc(page)).entities.length === before, 'Pre-Export deleted locked geometry');
+        await capture('04-preexport-locked-layer');
+        await page.locator('.modal-footer').getByRole('button', { name: 'Close', exact: true }).click();
+        return 'Both no-op fixes explain how to unlock the layer and keep the findings and geometry';
+      });
+
+      await recordStep('DWG Compare', 'Copy a true addition after DXF export has renumbered handles', 'Visible outcome', async () => {
+        for (const rev of ['B', 'A']) {
+          const file = path.join(tmpDir, `RenumberedLines_rev${rev}.dxf`);
+          fs.writeFileSync(file, makeRenumberedLineDxf(rev, { hiddenReference: true }));
+          await page.locator('[data-testid="file-open-input"]').setInputFiles(file);
+          await page.waitForFunction((name) => document.querySelector('.doc-tab.active')?.textContent?.includes(name), `RenumberedLines_rev${rev}`);
+        }
+        await clickRibbonTool(page, /^DWG Compare$/i);
+        assert(/RenumberedLines_revB/.test(await page.locator('[data-testid="compare-target-select"] option:checked').innerText()),
+          'Compare did not choose the corresponding renumbered revision');
+        await page.getByTestId('compare-run-btn').click();
+        const panel = page.getByTestId('compare-results-panel');
+        const identityChoice = panel.getByTestId('compare-dxf-identity-choice');
+        if (await identityChoice.isVisible()) await identityChoice.getByRole('button', { name: 'Match positions' }).click();
+        assert(await panel.getByTestId('compare-count-moved').innerText() === '0', 'Renumbered handles created false arrows');
+        assert(await panel.getByTestId('compare-count-added').innerText() === '1', 'The added line did not show in the result');
+        assert(/Unchanged: 3.*Ignored on hidden layers: 2/.test(await panel.innerText()), 'Existing visible lines did not remain fixed, or the hidden reference was included');
+        await panel.getByRole('button', { name: /Copy 1 added object into this drawing/ }).click();
+        await capture('01-dwgcompare-renumbered-copy');
+        await panel.getByRole('button', { name: 'Copy 1 object', exact: true }).click();
+        await waitRaf(page);
+        const doc = await getActiveDoc(page);
+        assert(doc.entities.length === 5 && doc.entities.some((e) => e.type === 'line' && e.p1.x === 300 && e.p2.x === 310),
+          'Copy did not produce the fourth line at its real position');
+        await undo();
+        assert((await getActiveDoc(page)).entities.length === 4, 'Undo did not remove the copied line');
+        return '3 unchanged, 2 hidden reference occurrences ignored, 1 added, no false moves; Copy adds the line at X=300 and Undo removes it';
+      });
+
+      await recordStep('DWG Compare', 'Copy to an off destination layer with a different spelling', 'Actionable feedback', async () => {
+        for (const rev of ['B', 'A']) {
+          const name = `LayerWarning_rev${rev}`;
+          const file = path.join(tmpDir, `${name}.dxf`);
+          fs.writeFileSync(file, makeRenumberedLineDxf(rev, { hiddenDestination: true }));
+          await page.locator('[data-testid="file-open-input"]').setInputFiles(file);
+          await page.waitForFunction((label) => document.querySelector('.doc-tab.active')?.textContent?.includes(label), name);
+        }
+        await clickRibbonTool(page, /^DWG Compare$/i);
+        await page.getByRole('checkbox', { name: /Ignore objects on hidden/ }).uncheck();
+        await page.getByTestId('compare-run-btn').click();
+        const panel = page.getByTestId('compare-results-panel');
+        await panel.getByRole('button', { name: /Copy 1 added object into this drawing/ }).click();
+        const warning = await panel.getByTestId('compare-copy-offlayer').innerText();
+        assert(warning.includes('(Helper)') && !warning.includes('HELPER'), 'Copy warning did not name the actual destination layer');
+        await capture('01-dwgcompare-off-layer-warning');
+        await panel.getByRole('button', { name: 'Copy 1 object', exact: true }).click();
+        await waitRaf(page);
+        const doc = await getActiveDoc(page);
+        assert(doc.entities.some((e) => e.type === 'line' && e.p1.x === 300 && e.layer === 'Helper'), 'The copied line did not land on the warned layer');
+        assert(doc.layers.filter((layer) => layer.name.toLowerCase() === 'helper').length === 1,
+          'Copy created another spelling of the existing layer');
+        return 'Warns about off destination Helper before copying; the copied object uses that exact layer';
+      });
+
+      await recordStep('DWG Compare', 'Choose how to match DXF objects before copying or exporting ambiguous results', 'Actionable feedback', async () => {
+        for (const rev of ['B', 'A']) {
+          const name = `IdentityChoice_rev${rev}`;
+          const file = path.join(tmpDir, `${name}.dxf`);
+          fs.writeFileSync(file, makeRenumberedLineDxf(rev, {
+            linePositions: rev === 'B' ? [0, 200, 350] : [0, 100, 200],
+            extraCircle: rev === 'B',
+          }));
+          await page.locator('[data-testid="file-open-input"]').setInputFiles(file);
+          await page.waitForFunction((label) => document.querySelector('.doc-tab.active')?.textContent?.includes(label), name);
+        }
+        await clickRibbonTool(page, /^DWG Compare$/i);
+        await page.getByTestId('compare-run-btn').click();
+        const panel = page.getByTestId('compare-results-panel');
+        const choice = panel.getByTestId('compare-dxf-identity-choice');
+        assert(await choice.isVisible(), 'The user was not asked how to match conflicting DXF evidence');
+        assert(await panel.getByRole('button', { name: 'Export CSV' }).isDisabled(), 'The unconfirmed comparison can be exported');
+        assert(await panel.getByRole('button', { name: /Copy 2 added objects into this drawing/ }).isDisabled(),
+          'The user can copy an unconfirmed addition');
+        await capture('01-dwgcompare-identity-choice');
+        const byHandle = choice.getByRole('button', { name: 'Use preserved handles' });
+        await byHandle.click();
+        assert(await byHandle.getAttribute('aria-pressed') === 'true', 'The card does not show the chosen match');
+        assert(await panel.getByTestId('compare-count-moved').innerText() === '2', 'Preserved handles did not reproduce both moves');
+        assert(await panel.getByTestId('compare-count-added').innerText() === '1', 'A moved line is counted as an addition');
+        const download = page.waitForEvent('download', { timeout: 5000 });
+        await panel.getByRole('button', { name: 'Export CSV' }).click();
+        const csv = await readDownload(await download);
+        assert(csv.includes('moved by X 100 / Y 0') && csv.includes('moved by X 150 / Y 0'),
+          'Exported moves differ from the selected DXF handle match');
+        await capture('01-dwgcompare-identity-handles');
+        const byPosition = choice.getByRole('button', { name: 'Match positions' });
+        await byPosition.click();
+        assert(await byPosition.getAttribute('aria-pressed') === 'true', 'The user cannot switch to position matching from the card');
+        await panel.getByRole('button', { name: /Copy 2 added objects into this drawing/ }).click();
+        await panel.getByRole('button', { name: 'Copy 2 objects', exact: true }).click();
+        await waitRaf(page);
+        const doc = await getActiveDoc(page);
+        assert(doc.entities.length === 5 && doc.entities.some((e) => e.type === 'line' && e.p1.x === 350) &&
+          doc.entities.some((e) => e.type === 'circle' && e.center.x === 420), 'Position matching copied the wrong objects');
+        await undo();
+        assert((await getActiveDoc(page)).entities.length === 3, 'Undo did not remove both copied objects');
+        await switchTab(/IdentityChoice_revB/);
+        await clickRibbonTool(page, /^DWG Compare$/i);
+        await page.getByTestId('compare-run-btn').click();
+        assert(await choice.isVisible() && await panel.getByRole('button', { name: 'Export CSV' }).isDisabled(),
+          'Comparing from the newer drawing skipped the identity choice');
+        await switchTab(/IdentityChoice_revA/);
+        await clickRibbonTool(page, /^DWG Compare$/i);
+        await page.getByTestId('compare-run-btn').click();
+        await page.locator('.doc-tab', { hasText: /IdentityChoice_revB/ }).locator('.doc-tab-close').click();
+        assert((await choice.innerText()).includes('Reopen the compared drawing') &&
+          await panel.getByRole('button', { name: 'Export CSV' }).isDisabled() &&
+          await panel.getByRole('button', { name: /Copy 2 added objects into this drawing/ }).isDisabled(),
+          'Export remains disabled without recovery guidance after closing the other drawing');
+        await capture('01-dwgcompare-identity-closed');
+        return 'An independent circle leaves the match choice intact. Both moves are exported, the chosen copy adds the intended objects, and a closed drawing has recovery guidance';
+      });
+
+      await recordStep('DWG Compare', 'Identify the same line after it gained a handle during DXF export', 'Actionable feedback', async () => {
+        const liveFile = path.join(tmpDir, 'HandleOnSave_revA.dxf');
+        fs.writeFileSync(liveFile, makeRenumberedLineDxf('A'));
+        await page.locator('[data-testid="file-open-input"]').setInputFiles(liveFile);
+        await switchTab(/HandleOnSave_revA/);
+        for (const arg of ['LINE', '5000,0', '5010,0']) await submitCli(page, arg);
+        await page.keyboard.press('Escape');
+        const [saved] = await Promise.all([page.waitForEvent('download', { timeout: 10000 }), submitCli(page, 'DXFOUT')]);
+        const savedFile = path.join(tmpDir, 'HandleOnSave_revB.dxf');
+        await saved.saveAs(savedFile);
+        for (const arg of ['MOVE', 'W', '4999,-1', '5011,1', '', '5000,0', '5000,50']) await submitCli(page, arg);
+        const liveDoc = await getActiveDoc(page);
+        assert(liveDoc.entities.some((e) => e.type === 'line' && e.p1.x === 5000 && e.p1.y === 50 && !e.dxfHandle),
+          'The local line was not moved to Y=50 without an assigned handle');
+        await page.locator('[data-testid="file-open-input"]').setInputFiles(savedFile);
+        await switchTab(/HandleOnSave_revB/);
+        const savedDoc = await getActiveDoc(page);
+        await switchTab(/HandleOnSave_revA/);
+
+        await clickRibbonTool(page, /^DWG Compare$/i);
+        assert((await page.locator('[data-testid="compare-target-select"] option:checked').innerText()).includes('HandleOnSave_revB'),
+          'Compare did not choose the saved revision');
+        await page.getByTestId('compare-run-btn').click();
+        const panel = page.getByTestId('compare-results-panel');
+        const question = panel.getByTestId('compare-dxf-save-choice');
+        assert(await question.isVisible(),
+          `Missing DXF save choice. Live handles: ${liveDoc.entities.map((e) => e.dxfHandle ?? '-').join(', ')}. Saved handles: ${savedDoc.entities.map((e) => e.dxfHandle ?? '-').join(', ')}. ${await panel.innerText()}`);
+        const questionText = await question.innerText();
+        assert(questionText.includes('(5005, 50)') && questionText.includes('(5005, 0)'),
+          'The comparison does not locate both objects in the DXF question');
+        assert(await panel.getByRole('button', { name: 'Export CSV' }).isDisabled(), 'The user can export before answering the DXF question');
+        const copy = panel.getByRole('button', { name: /Copy 1 added object into this drawing/ });
+        assert(await copy.isDisabled(), 'The user can copy an unresolved DXF object');
+        await capture('01-dwgcompare-save-choice');
+        await question.getByRole('button', { name: 'Keep separate' }).click();
+        assert(await copy.isEnabled(), 'Keeping the objects separate did not preserve the Copy candidate');
+
+        await question.getByRole('button', { name: 'Match as a move' }).click();
+        assert(await panel.getByTestId('compare-count-moved').innerText() === '1' && await copy.count() === 0,
+          'Matching the same saved line should show one move and no copy');
+        const download = page.waitForEvent('download', { timeout: 5000 });
+        await panel.getByRole('button', { name: 'Export CSV' }).click();
+        const csv = await readDownload(await download);
+        assert(csv.includes('moved by X 0 / Y -50'), 'The exported CSV did not retain the chosen Y move');
+        await capture('01-dwgcompare-save-move');
+        await question.getByRole('button', { name: 'Keep separate' }).click();
+        await copy.click();
+        await panel.getByRole('button', { name: 'Copy 1 object', exact: true }).click();
+        await waitRaf(page);
+        const copied = await getActiveDoc(page);
+        assert(copied.entities.length === liveDoc.entities.length + 1 &&
+          copied.entities.some((e) => e.type === 'line' && e.p1.x === 5000 && e.p1.y === 0),
+        'The explicitly separate object was not copied at its saved position');
+        await undo();
+        assert((await getActiveDoc(page)).entities.length === liveDoc.entities.length, 'Undo did not remove the copy');
+        return 'The question locates both objects; matching gives one move in CSV, and keeping separate allows Copy and Undo';
+      });
+
+      const legacyLineDxf = (positions) => [
+        0, 'SECTION', 2, 'HEADER', 9, '$ACADVER', 1, 'AC1009', 9, '$HANDLING', 70, 0, 0, 'ENDSEC',
+        0, 'SECTION', 2, 'ENTITIES',
+        ...positions.flatMap((x) => [0, 'LINE', 8, '0', 10, x, 20, 0, 11, x + 10, 21, 0]),
+        0, 'ENDSEC', 0, 'EOF',
+      ].join('\r\n') + '\r\n';
+
+      await recordStep('DWG Compare', 'Keep a shared translation when matching two DXF objects without handles', 'Actionable feedback', async () => {
+        const files = ['NoHandles_revA', 'NoHandles_revB'].map((name) => path.join(tmpDir, `${name}.dxf`));
+        fs.writeFileSync(files[0], legacyLineDxf([0, 100, 200, 300, 400]));
+        fs.writeFileSync(files[1], makeRenumberedLineDxf('B', { linePositions: [0, 100, 200, 480, 380] }));
+        for (const [i, file] of files.entries()) {
+          await page.locator('[data-testid="file-open-input"]').setInputFiles(file);
+          await switchTab(i === 0 ? /NoHandles_revA/ : /NoHandles_revB/);
+        }
+        for (const [tab, starts, dx] of [[/NoHandles_revA/, [305, 405], 80], [/NoHandles_revB/, [385, 485], -80]]) {
+          await switchTab(tab);
+          await clickRibbonTool(page, /^DWG Compare$/i);
+          await page.getByTestId('compare-run-btn').click();
+          const panel = page.getByTestId('compare-results-panel');
+          const question = panel.getByTestId('compare-dxf-save-choice');
+          const copy = panel.getByRole('button', { name: /Copy 2 (added|removed) objects/ });
+          const exportCsv = panel.getByRole('button', { name: 'Export CSV' });
+          await question.getByText('2 possible moves without matching DXF handles').click();
+          const possible = await question.innerText();
+          assert(starts.every((x) => possible.includes(`(${x}, 0) in this drawing → (${x + dx}, 0)`)),
+            'Both suggestions should retain the same translation instead of pairing the closest objects first');
+          assert(await exportCsv.isDisabled() && await copy.isDisabled(), 'Copy and CSV should wait for a match choice');
+          if (dx > 0) await capture('01-dwgcompare-no-handles-choice');
+
+          await question.getByRole('button', { name: 'Keep separate' }).click();
+          assert(await copy.isEnabled(), 'Keeping the pairs separate did not preserve both additions');
+          await question.getByRole('button', { name: 'Match 2 moves' }).click();
+          assert(await panel.getByTestId('compare-count-moved').innerText() === '2' && await copy.count() === 0,
+            'Position matching should show both moves and remove the extra Copy candidates');
+          const download = page.waitForEvent('download', { timeout: 5000 });
+          await exportCsv.click();
+          // CSV is ordered older to newer, regardless of which drawing is active.
+          const csv = await readDownload(await download);
+          assert(csv.match(/moved by X 80 \/ Y 0/g)?.length === 2, 'CSV did not retain the shared translation');
+          if (dx > 0) await capture('01-dwgcompare-shared-translation');
+        }
+        return 'Both drawing tabs show the same pairs, and the CSV keeps the shared 80 mm translation';
+      });
+
+      await recordStep('DWG Compare', 'Two drawings without handles agree on move directions from either tab', 'Visible outcome', async () => {
+        const files = ['BothR12_revA', 'BothR12_revB'].map((name) => path.join(tmpDir, `${name}.dxf`));
+        fs.writeFileSync(files[0], legacyLineDxf([0, 100, 200, 300, 400]));
+        fs.writeFileSync(files[1], legacyLineDxf([0, 100, 200, 380, 480]));
+        for (const file of files) {
+          await page.locator('[data-testid="file-open-input"]').setInputFiles(file);
+          await switchTab(new RegExp(path.basename(file, '.dxf')));
+        }
+        for (const revision of ['A', 'B']) {
+          await switchTab(new RegExp(`BothR12_rev${revision}`));
+          await clickRibbonTool(page, /^DWG Compare$/i);
+          await page.getByTestId('compare-run-btn').click();
+          const panel = page.getByTestId('compare-results-panel');
+          await panel.getByTestId('compare-count-moved').filter({ hasText: /^2$/ }).waitFor();
+          assert(await panel.getByTestId('compare-dxf-save-choice').count() === 0, 'Two R12 files should use the geometric result');
+          const download = page.waitForEvent('download', { timeout: 5000 });
+          await panel.getByRole('button', { name: 'Export CSV' }).click();
+          const csv = await readDownload(await download);
+          assert(csv.match(/moved by X 80 \/ Y 0/g)?.length === 2, 'Both R12 tabs should export two 80 mm moves');
+          if (revision === 'B') await capture('01-dwgcompare-two-r12');
+        }
+        const reference = path.join(tmpDir, 'BothR12_revA-reference.dxf');
+        fs.copyFileSync(files[0], reference);
+        await page.getByTestId('file-open-input').setInputFiles(reference);
+        await switchTab(/BothR12_revA-reference/);
+        await switchTab(/BothR12_revA\.dxf\b/);
+        await clickRibbonTool(page, /^DWG Compare$/i);
+        const target = page.getByTestId('compare-target-select');
+        const newerRevision = await target.locator('option', { hasText: /BothR12_revB/ }).getAttribute('value');
+        await target.selectOption(newerRevision);
+        await page.getByTestId('compare-current-newer').check();
+        const hidden = page.getByRole('checkbox', { name: 'Ignore objects on hidden (off/frozen) layers' });
+        await hidden.uncheck();
+        const run = page.getByTestId('compare-run-btn');
+        await run.click();
+        const panel = page.getByTestId('compare-results-panel');
+        const again = panel.getByRole('button', { name: 'Compare again…' });
+        await again.click();
+        assert(await target.inputValue() === newerRevision && await page.getByTestId('compare-current-newer').isChecked() &&
+          !await hidden.isChecked(), 'Compare again changed the revision, revision direction or layer filter');
+        await run.click();
+        const retryDownload = page.waitForEvent('download', { timeout: 5000 });
+        await panel.getByRole('button', { name: 'Export CSV' }).click();
+        const retryCsv = await readDownload(await retryDownload);
+        assert(retryCsv.match(/moved by X -80 \/ Y 0/g)?.length === 2, 'Compare again did not retain the manually reversed direction');
+        await page.locator('.doc-tab', { hasText: /BothR12_revB/ }).locator('.doc-tab-close').click();
+        await again.click();
+        assert(await run.isDisabled(), 'Compare again silently selected a replacement for the closed revision');
+        await target.selectOption({ label: await target.locator('option', { hasText: /BothR12_revA-reference/ }).innerText() });
+        assert(await run.isEnabled(), 'Compare again does not let the user select an open revision');
+        await page.keyboard.press('Escape');
+        await noModal();
+        return 'Both tabs agree. Compare again preserves the chosen revision, direction and filter, and asks for a replacement if the revision was closed';
+      });
+
+      await recordStep('DWG Compare', 'Copy only distant additions after matching the two nearer moves', 'Visible outcome', async () => {
+        const older = path.join(tmpDir, 'IndependentAdditions_revA.dxf');
+        const newer = path.join(tmpDir, 'IndependentAdditions_revB.dxf');
+        fs.writeFileSync(older, makeRenumberedLineDxf('A', { linePositions: [300, 400] }));
+        fs.writeFileSync(newer, legacyLineDxf([800, 435, 900, 320]));
+        for (const file of [older, newer]) {
+          await page.locator('[data-testid="file-open-input"]').setInputFiles(file);
+          await switchTab(new RegExp(path.basename(file, '.dxf')));
+        }
+        await switchTab(/IndependentAdditions_revA/);
+        await clickRibbonTool(page, /^DWG Compare$/i);
+        await page.getByTestId('compare-run-btn').click();
+        const panel = page.getByTestId('compare-results-panel');
+        const question = panel.getByTestId('compare-dxf-save-choice');
+        await question.getByText('2 possible moves without matching DXF handles').click();
+        const suggested = await question.innerText();
+        assert(suggested.includes('(305, 0) in this drawing → (325, 0)') && suggested.includes('(405, 0) in this drawing → (440, 0)'),
+          'A shared distant displacement should not claim either nearer move');
+        await capture('01-dwgcompare-independent-additions');
+        await question.getByRole('button', { name: 'Match 2 moves' }).click();
+        const download = page.waitForEvent('download', { timeout: 5000 });
+        await panel.getByRole('button', { name: 'Export CSV' }).click();
+        const csv = await readDownload(await download);
+        assert(csv.includes('moved by X 20 / Y 0') && csv.includes('moved by X 35 / Y 0'), 'CSV should show both nearer moves');
+        await panel.getByRole('button', { name: /Copy 2 added objects/ }).click();
+        await panel.getByRole('button', { name: 'Copy 2 objects', exact: true }).click();
+        await waitRaf(page);
+        const xs = (await getActiveDoc(page)).entities.filter((e) => e.type === 'line').map((e) => e.p1.x).sort((a, b) => a - b);
+        assert(JSON.stringify(xs) === '[300,400,800,900]', 'Copy should add only the two new objects');
+        await undo();
+        assert((await getActiveDoc(page)).entities.length === 2, 'Undo should remove both copied objects');
+        return 'Copy adds X=800 and X=900, and Undo restores the older drawing';
+      });
+
+      ctx.assert(guards.telemetry.pageErrors.length === 0 && guards.telemetry.consoleErrors.length === 0,
+        `Console/page errors: ${JSON.stringify([...guards.telemetry.pageErrors, ...guards.telemetry.consoleErrors]).slice(0, 400)}`);
+    } finally {
+      await context.close();
+      fs.rmSync(tmpDir, { recursive: true, force: true });
+    }
+  },
+};

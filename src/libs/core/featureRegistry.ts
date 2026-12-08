@@ -241,7 +241,7 @@ export const FEATURE_REGISTRY: readonly FeatureGroupSpec[] = [
   {
     id: 'compare_data_qa',
     label: 'Compare, BOM Extraction & Review Trace',
-    summary: 'DWG Compare overlay, automated object count, BOM extraction, review traces & pre-export audits.',
+    summary: 'DWG Compare (removed/added/moved), object & block count, parts list / BOM with quantities, review traces, client review pages & pre-export checks.',
     tier: 'preview',
     l3TestLabVerified: false,
     ownerApproved: false,
@@ -249,7 +249,7 @@ export const FEATURE_REGISTRY: readonly FeatureGroupSpec[] = [
       'DWGCOMPARE', 'COUNT', 'DATAEXTRACTION', 'TRACE', 'AUDIT',
       'PREEXPORTAUDIT', 'SHAREVIEWER', 'IMPORTREDLINES',
     ],
-    primaryCommands: ['DWGCOMPARE', 'COUNT', 'DATAEXTRACTION', 'TRACE', 'AUDIT'],
+    primaryCommands: ['DWGCOMPARE', 'COUNT', 'DATAEXTRACTION', 'TRACE', 'AUDIT', 'PREEXPORTAUDIT', 'SHAREVIEWER', 'IMPORTREDLINES'],
     ribbonTabs: ['view', 'tools'],
   },
   {

@@ -7,6 +7,7 @@ export * from './modifyOps';
 export * from './commands';
 export * from './samples';
 export * from './analysisOps';
+export * from './compareDataQa';
 export * from './expressTools';
 export * from './blockOps';
 export * from './isoFasteners';

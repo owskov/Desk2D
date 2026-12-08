@@ -11,8 +11,11 @@ import {
 import {
   CadDocument,
   CadEntity,
+  changeCloudsFromBoxes,
   createId,
+  csvFormulaGuard,
   DwgCompareResult,
+  friendlyEntityTypeName,
   hexToRgb,
   ImageEntity,
   makeBaseProps,
@@ -366,32 +369,69 @@ export function filterCompareResult(
   const onlyInA = res.onlyInA.filter(keep);
   const onlyInB = res.onlyInB.filter(keep);
   const unchanged = res.unchanged.filter(keep);
+  const moved = res.moved?.filter((m) => keep(m.to));
+  // Clouds must follow the filter: rebuild them from the boxes of the changes that are still shown.
+  const boxes = res.changeBoxes;
+  const revClouds = boxes
+    ? changeCloudsFromBoxes([
+        ...onlyInA.map((e) => boxes[`A:${e.id}`]),
+        ...onlyInB.map((e) => boxes[`B:${e.id}`]),
+        ...(moved ?? []).flatMap((m) => [boxes[`A:${m.from.id}`], boxes[`B:${m.to.id}`]]),
+      ].filter((b): b is NonNullable<typeof b> => Boolean(b)))
+    : res.revClouds;
   return {
     ...res,
     onlyInA,
     onlyInB,
     unchanged,
-    summary: `[${filter}] ${onlyInA.length} removed, ${onlyInB.length} added, ${unchanged.length} unchanged`,
+    revClouds,
+    ...(moved ? { moved } : {}),
+    summary: `[${filter}] ${onlyInA.length} removed, ${onlyInB.length} added${moved ? `, ${moved.length} moved` : ''}, ${unchanged.length} unchanged`,
   };
 }
 
-export function compareResultToCsv(res: DwgCompareResult): string {
+export function compareResultToCsv(
+  res: DwgCompareResult,
+  names?: { current?: string; compared?: string; /** The open drawing is the NEWER revision (A-only = added). */ currentIsNewer?: boolean },
+  /** ';' (with decimal commas) for Danish / European Excel. */
+  separator: ',' | ';' = ',',
+): string {
   const esc = (v: unknown) => {
-    let s = String(v ?? '');
-    if (/^[=+\-@\t\r]/.test(s)) s = `'${s}`; // spreadsheet formula injection guard
-    return /[",\r\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
+    const s = csvFormulaGuard(String(v ?? ''));
+    return s.includes(separator) || /["\r\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
   };
-  const rows: string[][] = [['Status', 'ID', 'Type', 'Layer', 'Details']];
+  const num = (v: number) => (Number.isFinite(v) ? String(Math.round(v * 100) / 100).replace('.', separator === ';' ? ',' : '.') : '');
+  const anchor = (e: CadEntity): { x: string; y: string } => {
+    const p = 'position' in e && e.position ? e.position as Point2D
+      : 'center' in e && e.center ? e.center as Point2D
+        : 'p1' in e && e.p1 ? e.p1 as Point2D
+          : e.type === 'polyline' && e.vertices.length ? e.vertices[0] : null;
+    return p ? { x: num(p.x), y: num(p.y) } : { x: '', y: '' };
+  };
+  const nameOf = (e: CadEntity) => (e.type === 'insert' ? e.blockName : 'text' in e && typeof e.text === 'string' ? e.text : '');
+  const where = (side: 'current' | 'compared') => (side === 'current' ? names?.current ?? 'current drawing' : names?.compared ?? 'compared drawing');
+  // "Handle" is the object's DXF handle (when the drawing came from DXF/DWG), so rows can be found in other CAD programs.
+  const rows: string[][] = [['Status', 'Type', 'Block / text', 'Layer', 'X', 'Y', 'Handle', 'Details']];
   for (const e of res.onlyInA) {
-    rows.push(['REMOVED', e.id, e.type, e.layer, 'text' in e ? e.text : '']);
+    const p = anchor(e);
+    rows.push([names?.currentIsNewer ? 'ADDED' : 'REMOVED', friendlyEntityTypeName(e.type), nameOf(e), e.layer, p.x, p.y, e.dxfHandle ?? '', `only in ${where('current')}`]);
   }
   for (const e of res.onlyInB) {
-    rows.push(['ADDED', e.id, e.type, e.layer, 'text' in e ? e.text : '']);
+    const p = anchor(e);
+    rows.push([names?.currentIsNewer ? 'REMOVED' : 'ADDED', friendlyEntityTypeName(e.type), nameOf(e), e.layer, p.x, p.y, e.dxfHandle ?? '', `only in ${where('compared')}`]);
+  }
+  for (const m of res.moved ?? []) {
+    // Row shows the NEW position; the offset points from the old to the new place.
+    const newer = names?.currentIsNewer ? m.from : m.to;
+    const sign = names?.currentIsNewer ? -1 : 1;
+    const p = anchor(newer);
+    rows.push(['MOVED', friendlyEntityTypeName(newer.type), nameOf(newer), newer.layer, p.x, p.y, newer.dxfHandle ?? '', `moved by X ${num(sign * m.dx)} / Y ${num(sign * m.dy)}`]);
   }
   for (const e of res.unchanged) {
-    rows.push(['UNCHANGED', e.id, e.type, e.layer, 'text' in e ? e.text : '']);
+    const p = anchor(e);
+    rows.push(['UNCHANGED', friendlyEntityTypeName(e.type), nameOf(e), e.layer, p.x, p.y, e.dxfHandle ?? '', '']);
   }
-  return rows.map((r) => r.map(esc).join(',')).join('\r\n');
+  return rows.map((r) => r.map(esc).join(separator)).join('\r\n');
 }
 
 // ============================================================================

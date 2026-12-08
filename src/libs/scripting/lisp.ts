@@ -1326,11 +1326,14 @@ function runLispCommand(args: LispValue[], ctx: RuntimeCtx): LispValue {
     }
 
     // Native Selection Set (`__ss`) and Entity Name (`ename`) support inside `(command "ERASE" ss "")`, `(command "MOVE" (entlast) "" pt1 pt2)`, etc.!
+    // Window / Crossing corner steps take points (corners), not objects.
+    const isCornerStep = ctx.activeCmd.mode === 'SELECT_W' || ctx.activeCmd.mode === 'SELECT_C';
     const isSelectTargetStep =
-      ctx.activeCmd.mode === 'SELECT' ||
-      ctx.activeCmd.name === 'ERASE' ||
-      ctx.activeCmd.name === 'EXPLODE' ||
-      isObjectPickStep(ctx.activeCmd);
+      !isCornerStep &&
+      (ctx.activeCmd.mode === 'SELECT' ||
+        ctx.activeCmd.name === 'ERASE' ||
+        ctx.activeCmd.name === 'EXPLODE' ||
+        isObjectPickStep(ctx.activeCmd));
     if (isSelectTargetStep) {
       const entityIdSet = new Set(ctx.doc.entities.map((e) => e.id));
       let pickedIds: string[] | null = null;

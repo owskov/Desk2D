@@ -223,7 +223,9 @@ import {
   CommandPointMeta,
   createBlockPickCommandState,
   createConstrainPickCommandState,
+  createDialogPickCommandState,
   createPlaceBlockCommandState,
+  createPlaceTableCommandState,
   rescalePlaceBlockState,
   createPlaceEntitiesCommandState,
   isCommandTextStep,
@@ -261,6 +263,7 @@ import {
   TabActionMenu,
 } from './components/FileActionsDialogs';
 import { CadCanvas } from './components/CadCanvas';
+import { CompareResultsPanel, compareSessionOverlay, type CompareSession } from './components/CompareResultsPanel';
 import { PropertiesPanel } from './components/PropertiesPanel';
 import { LayerManager } from './components/LayerManager';
 import { SymbolPalettePanel } from './components/SymbolLibraryPanel';
@@ -327,6 +330,8 @@ interface DocTabState {
   lastErasedConstraints: ParametricConstraint[];
   preIsolateLayers: Layer[] | null;
   compareOverlay: DwgCompareResult | null;
+  /** Finished DWG Compare run shown in the non-blocking result panel (overlay = its filtered view). */
+  compareSession?: CompareSession | null;
   lispCommands: Record<string, string>;
   lispEnv: Map<string, unknown>;
   dirty: boolean;
@@ -1750,10 +1755,19 @@ export const App: React.FC = () => {
         const pushedMain = pushUndo
           ? pushUndoToStack(tab.undoStack, historySnapshot(tab.doc, opts?.placementView), tab.undoControl, tab.undoGroupStarts, tab.undoMarks)
           : null;
+        let selectedIds = tab.selectedIds;
+        if (selectedIds.size > 0 && nextDoc.entities.length < tab.doc.entities.length &&
+            tab.doc.activeSpace === 'model' && nextDoc.activeSpace === 'model' &&
+            !tab.doc.activeTraceId && !nextDoc.activeTraceId) {
+          // Remove deleted model objects from the selection in the same commit as the geometry.
+          const survivingIds = new Set(nextDoc.entities.map((entity) => entity.id));
+          selectedIds = new Set([...selectedIds].filter((id) => survivingIds.has(id)));
+        }
         recordOutcome(true, Array.from(warningSet), false, nextDoc);
         const nextTab: DocTabState = {
           ...tab,
           doc: nextDoc,
+          selectedIds,
           undoStack: pushedMain ? pushedMain.undoStack : tab.undoStack,
           undoGroupStarts: pushedMain ? pushedMain.undoGroupStarts : tab.undoGroupStarts,
           undoMarks: pushedMain ? pushedMain.undoMarks : tab.undoMarks,
@@ -4201,7 +4215,10 @@ export const App: React.FC = () => {
       else if (res.exportAction === 'shareViewer') {
         const html = exportShareableRedlineHtml(doc, doc.name);
         downloadBlob(new Blob([html], { type: 'text/html' }), `${doc.name}_review.html`);
-        appendLogs([`SHAREVIEWER: Exported standalone offline review viewer "${doc.name}_review.html".`]);
+        appendLogs([
+          `SHAREVIEWER: Saved "${doc.name}_review.html" on this computer (nothing is uploaded).`,
+          'SHAREVIEWER: Send the file to your client. They open it in any browser, draw or add notes, click "Save my comments" and send the .json file back — then use Import Markups (IMPORTREDLINES).',
+        ]);
       }
       else if (res.exportAction === 'importRedlines') redlinesInputRef.current?.click();
       else if (res.exportAction === 'imageAttach') imageInputRef.current?.click();
@@ -4335,6 +4352,7 @@ export const App: React.FC = () => {
       else if (action === 'svg') handleExportSvg(overrideDoc);
       else if (action === 'undo') handleUndo();
       else if (action === 'redo') handleRedo();
+      else if (action === 'open') fileInputRef.current?.click();
       else if (action === 'placeWireTable') {
         // Wire list -> canvas placement with a table ghost + OSNAP (never dumped at the view centre)
         setSelectedIds(new Set());
@@ -4857,6 +4875,22 @@ export const App: React.FC = () => {
     },
     [activeCommand, doc, applyActionResult],
   );
+
+  // Review Trace switched (banner Exit, Trace dialog Draw On / Exit / hide / delete) in the same tab: an unfinished
+  // drawing command must not carry on into the other target (e.g. a LINE started on the comment layer).
+  const traceKeyRef = useRef(`${currentTab?.tabId}|${doc.activeTraceId ?? ''}`);
+  useEffect(() => {
+    const key = `${currentTab?.tabId}|${doc.activeTraceId ?? ''}`;
+    const prev = traceKeyRef.current;
+    traceKeyRef.current = key;
+    if (prev === key || prev.split('|')[0] !== key.split('|')[0]) return;
+    if (!activeCommand || activeCommand.name === 'TRACE') return;
+    if (activeCommand.name === 'BLOCK_PICK') setBlockCreateDraft(null);
+    setActiveCommand(null);
+    setSuspendedStack([]);
+    appendLogs([`*Cancel* ${activeCommand.name} — the review trace changed, so the unfinished command was ended.`]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [currentTab?.tabId, doc.activeTraceId]);
 
   /** Palette Done / close / next tool: ends PLACEBLOCK from any of its prompts (stamping, Angle…, Scale…). */
   const finishPlaceBlock = useCallback(
@@ -6802,16 +6836,54 @@ export const App: React.FC = () => {
           const f = e.target.files?.[0];
           if (f) {
             void f.text().then((jsonText) => {
-              let outcomeMsg = 'IMPORTREDLINES: Invalid redlines JSON file.';
-              commitDocChange((d) => {
-                const res = importRedlinesToTrace(d, jsonText, f.name.replace(/\.json$/i, ''));
-                if (res.trace) {
-                  outcomeMsg = `IMPORTREDLINES: Imported ${res.importedCount} markup(s) into TRACE "${res.trace.name}".`;
-                  return res.doc;
+              const target = tabsRef.current.find((tab) => tab.tabId === currentTab.tabId);
+              if (!target || target.beditSession) {
+                appendLogs(['IMPORTREDLINES: Open the drawing outside Block Editor, then try again.']);
+                return;
+              }
+              const drawing = target.doc;
+              const preview = importRedlinesToTrace(drawing, jsonText, f.name.replace(/\.json$/i, ''));
+              const trace = preview.trace;
+              if (!trace) {
+                appendLogs([`IMPORTREDLINES: Could not import "${f.name}": ${preview.error ?? 'unknown problem'}`]);
+                return;
+              }
+              if (preview.drawingMismatch) {
+                const from = preview.sourceDrawingName ? `"${preview.sourceDrawingName}"` : 'another drawing';
+                const ok = window.confirm(
+                  preview.sameIdOtherName
+                    ? `This markup file was made for ${from} — a version of this drawing with another name (for example before a Save As). The drawing may have changed since, so check that the comments land in the right places.\n\nImport it?`
+                    : preview.sameNameOtherId
+                    ? `This markup file was made for a drawing called "${drawing.name}", but maybe another copy or an older version of it. Check that the comments land in the right places.\n\nImport it?`
+                    : `This markup file was made for ${from}, not for "${drawing.name}". The comments may land in the wrong places.\n\nImport it anyway?`,
+                );
+                if (!ok) {
+                  appendLogs([`IMPORTREDLINES: Not imported — "${f.name}" belongs to ${from}.`]);
+                  return;
                 }
-                return d;
-              }, true);
-              queueMicrotask(() => appendLogs([outcomeMsg]));
+              }
+              commitDocChange(
+                (d) => d.id === drawing.id && d.name === drawing.name
+                  ? { ...d, traces: [...(d.traces ?? []), trace] }
+                  : d,
+                true,
+                {
+                  onOutcome: (applied) => {
+                    if (!applied) {
+                      appendLogs(['IMPORTREDLINES: The drawing changed before import. Open the intended drawing and try again.']);
+                      return;
+                    }
+                    const count = preview.importedCount;
+                    const skipped = preview.skipped ?? 0;
+                    appendLogs([
+                      `IMPORTREDLINES: Imported ${count} ${count === 1 ? 'comment' : 'comments'} from ${trace.author} into "${trace.name}". Find it in View › Review Trace.`,
+                      ...(skipped ? [`IMPORTREDLINES: Skipped ${skipped} empty or damaged ${skipped === 1 ? 'comment' : 'comments'}.`] : []),
+                    ]);
+                  },
+                },
+              );
+            }).catch(() => {
+              appendLogs([`IMPORTREDLINES: Could not read "${f.name}". Choose the .json file saved from the review page.`]);
             });
           }
           e.target.value = '';
@@ -7045,6 +7117,32 @@ export const App: React.FC = () => {
           theme={theme}
           quickMeasureActive={quickMeasureActive}
           compareOverlay={currentTab.compareOverlay}
+          overlayPanels={
+            currentTab.compareSession ? (
+              <CompareResultsPanel
+                session={currentTab.compareSession}
+                doc={doc}
+                hasActiveCommand={Boolean(activeCommand)}
+                parametricDockOpen={dialog === 'parameters' || dialog === 'constraints'}
+                comparedDoc={(() => {
+                  // Another tab (never this one: a "Save As" revision keeps the same id), preferring the same name.
+                  const s = currentTab.compareSession;
+                  const byTab = s?.comparedTabId ? tabs.find((t) => t.tabId === s.comparedTabId && t !== currentTab) : undefined;
+                  if (byTab) return byTab.beditSession ? byTab.beditSession.savedDoc : byTab.doc;
+                  const docs = tabs.filter((t) => t !== currentTab).map((t) => (t.beditSession ? t.beditSession.savedDoc : t.doc)).filter((d) => d.id === s?.comparedDocId);
+                  return docs.find((d) => d.name === s?.comparedName) ?? docs[0] ?? null;
+                })()}
+                onChangeSession={(session) =>
+                  mutateTab((tab) => ({ ...tab, compareSession: session, compareOverlay: compareSessionOverlay(session) }))
+                }
+                onCommitDoc={commitDocChange}
+                onLog={appendLogs}
+                onZoomWindow={handleZoomWindow}
+                onDownloadBlob={downloadBlob}
+                onReopenCompare={() => openModal('compare', 'retry')}
+              />
+            ) : null
+          }
           activeBeditBlock={currentTab.beditSession?.blockName ?? null}
           activeTraceName={activeTrace?.name ?? null}
           cancelToken={cancelToken}
@@ -7062,8 +7160,17 @@ export const App: React.FC = () => {
             }
           }}
           onExitTrace={() => {
+            // An unfinished drawing command (e.g. LINE after its first point) must not continue into the drawing.
+            const unfinished = activeCommand?.name;
+            if (unfinished) {
+              if (unfinished === 'BLOCK_PICK') setBlockCreateDraft(null);
+              setActiveCommand(null);
+              setSuspendedStack([]);
+            }
             commitDocChange((d) => ({ ...d, activeTraceId: null }), false);
-            appendLogs(['TRACE: Exited active review trace. New objects now draw on the base model.']);
+            appendLogs([
+              `TRACE: Exited active review trace. New objects now draw on the base model.${unfinished ? ` (The unfinished ${unfinished} was cancelled.)` : ''}`,
+            ]);
           }}
           onCameraChange={(cam: CameraState) => commitDocChange((d) => ({ ...d, camera: cam }), false)}
           onSelectChange={setSelectedIds}
@@ -7426,6 +7533,8 @@ export const App: React.FC = () => {
         dialogTab={dialogTab}
         doc={doc}
         otherDocs={tabs.filter((_, i) => i !== safeIdx).map((t) => (t.beditSession ? t.beditSession.savedDoc : t.doc))}
+        otherTabIds={tabs.filter((_, i) => i !== safeIdx).map((t) => t.tabId)}
+        previousCompare={dialog === 'compare' && dialogTab === 'retry' ? currentTab.compareSession ?? undefined : undefined}
         selectedIds={selectedIds}
         cursorWorld={cursorWorldRef.current}
         feedbackInitialDescription={feedbackPrefill}
@@ -7501,7 +7610,30 @@ export const App: React.FC = () => {
             lispEnv: nextEnv,
           }));
         }}
-        onSetCompareOverlay={(ov) => mutateTab((tab) => ({ ...tab, compareOverlay: ov }))}
+        onSetCompareOverlay={(ov) => mutateTab((tab) => ({ ...tab, compareOverlay: ov, ...(ov ? {} : { compareSession: null }) }))}
+        onSetCompareSession={(session) =>
+          mutateTab((tab) => ({ ...tab, compareSession: session, compareOverlay: compareSessionOverlay(session) }))
+        }
+        onStartPlaceTable={(table, label) => {
+          if (doc.activeSpace !== 'model') {
+            appendLogs(['PLACETABLE: Switch to Model Space before placing a table.']);
+            return;
+          }
+          const nextCmd = createPlaceTableCommandState(table, label);
+          setActiveCommand(nextCmd);
+          appendLogs([nextCmd.prompt]);
+        }}
+        onZoomWindow={handleZoomWindow}
+        onStartDialogPick={(dlg) => {
+          if (doc.activeSpace !== 'model') {
+            appendLogs(['Switch to Model Space before picking objects.']);
+            return;
+          }
+          const nextCmd = createDialogPickCommandState(dlg);
+          setSelectedIds(new Set());
+          setActiveCommand(nextCmd);
+          appendLogs([nextCmd.prompt]);
+        }}
         onDownloadBlob={downloadBlob}
         onRunHostAction={handleRunHostAction}
         onSaveLayout={(cfg) => {

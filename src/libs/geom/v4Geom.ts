@@ -19,6 +19,7 @@ import {
 } from './index';
 import type { CurvePrimitive } from './types';
 import { intersectPrimitives } from './intersections';
+import { FlatBvh2D } from './flatBvh2D';
 
 /**
  * FR-002: Compute symmetric line endpoints outward from a midpoint.
@@ -230,22 +231,70 @@ export function findBoundaryLeakPoints(primitives: readonly CurvePrimitive[], ga
     }
     return Infinity;
   };
+  // Reject distant curves before doing a closest-point calculation. A circle's
+  // full bounds also enclose any arc on it, including arcs that wrap past 0°.
+  const bounds = primitives.map((prim) => {
+    if (prim.kind === 'segment') {
+      return {
+        minX: Math.min(prim.p1.x, prim.p2.x) - eps,
+        minY: Math.min(prim.p1.y, prim.p2.y) - eps,
+        maxX: Math.max(prim.p1.x, prim.p2.x) + eps,
+        maxY: Math.max(prim.p1.y, prim.p2.y) + eps,
+      };
+    }
+    if (prim.kind === 'arc' || prim.kind === 'circle') {
+      const r = Math.abs(prim.radius) + eps;
+      return { minX: prim.center.x - r, minY: prim.center.y - r, maxX: prim.center.x + r, maxY: prim.center.y + r };
+    }
+    return null;
+  });
+  const indices: number[] = [];
+  const coords: number[] = [];
+  if (Number.isFinite(eps)) {
+    bounds.forEach((b, index) => {
+      if (!b || ![b.minX, b.minY, b.maxX, b.maxY].every(Number.isFinite)) return;
+      indices.push(index);
+      coords.push(b.minX, b.minY, b.maxX, b.maxY);
+    });
+  }
+  const index = Number.isFinite(eps) ? new FlatBvh2D(indices, Float64Array.from(coords)) : null;
+  const candidates: number[] = [];
 
   const leaks: Point2D[] = [];
+  const leakCells = new Map<string, Point2D[]>();
   for (const ep of endpoints) {
-    let connected = false;
-    for (let j = 0; j < primitives.length; j++) {
-      if (j === ep.primIdx) continue;
-      if (distToPrim(ep.p, primitives[j]) <= eps) {
-        connected = true;
-        break;
+    const { x, y } = ep.p;
+    if (!index || !Number.isFinite(x) || !Number.isFinite(y)) {
+      const connected = bounds.some((b, j) => j !== ep.primIdx && b &&
+        !(x < b.minX || x > b.maxX || y < b.minY || y > b.maxY) && distToPrim(ep.p, primitives[j]) <= eps);
+      if (!connected && !leaks.some((p) => Math.abs(p.x - x) <= eps && Math.abs(p.y - y) <= eps && dist(p, ep.p) <= eps)) {
+        leaks.push({ x, y });
+      }
+      continue;
+    }
+    candidates.length = 0;
+    index.query(x, y, x, y, candidates);
+    if (candidates.some((j) => j !== ep.primIdx && distToPrim(ep.p, primitives[j]) <= eps)) continue;
+
+    // Keep the first point in each tolerance neighbourhood, including across grid cell boundaries.
+    const cellX = Math.floor(x / eps), cellY = Math.floor(y / eps);
+    let duplicate = false;
+    for (let dx = -1; dx <= 1 && !duplicate; dx++) {
+      for (let dy = -1; dy <= 1; dy++) {
+        const nearby = leakCells.get(`${cellX + dx},${cellY + dy}`);
+        if (nearby?.some((p) => dist(p, ep.p) <= eps)) {
+          duplicate = true;
+          break;
+        }
       }
     }
-    if (!connected) {
-      if (!leaks.some((l) => dist(l, ep.p) <= eps)) {
-        leaks.push({ ...ep.p });
-      }
-    }
+    if (duplicate) continue;
+    const key = `${cellX},${cellY}`;
+    const cell = leakCells.get(key);
+    const point = { x, y };
+    if (cell) cell.push(point);
+    else leakCells.set(key, [point]);
+    leaks.push(point);
   }
   return leaks;
 }

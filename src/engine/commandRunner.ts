@@ -65,6 +65,7 @@ import {
   divideOrMeasureWithBlock,
   effectiveLinearRotation,
   entityBBox,
+  entityMatchesBox,
   entityDistanceToPoint,
   entityToPrimitives,
   LAYER_HANDLE_PREFIX,
@@ -109,6 +110,7 @@ import {
   trimEntityAtPoint,
   UserParameter,
 } from '@core/index';
+import { auditAndRecoverDocument, auditDrawing, boundsOfEntities, resolveCommandName, type TableEntity } from '@core/index';
 import { healSmartWallOpenings, rerouteConnectedWires } from '@niche/index';
 import {
   AutoDimHint,
@@ -229,6 +231,8 @@ export interface ActiveCommandState {
   cutListLanguage?: AppLanguage;
   /** Deferred block definition for live PLACEBLOCK ghost preview (registered atomically on first stamp!) */
   pendingBlockDef?: BlockDefinition;
+  /** Template object placed by PLACETABLE (COUNT / BOM table) — shown as ghost at the cursor until clicked. */
+  pendingEntity?: CadEntity;
   /** PLACEBLOCK started from the Symbol Library palette: when it ends nothing stays selected (the next smart tool starts verb-first). */
   fromSymbolLibrary?: boolean;
   /** Payload for Block Editor / Attributes / XREF canvas flows (blockXrefCommands.ts). */
@@ -501,6 +505,39 @@ export function createConstrainPickCommandState(
   };
 }
 
+/** Place a generated table (COUNT / BOM) on the canvas: live ghost at the cursor, OSNAP, typed x,y, Esc cancels. */
+export function createPlaceTableCommandState(table: TableEntity, label = 'Table'): ActiveCommandState {
+  return {
+    name: 'PLACETABLE',
+    step: 0,
+    mode: 'PLACE',
+    pendingText: label,
+    pendingEntity: table,
+    points: [],
+    prompt: `PLACETABLE: Click where the top-left corner of the ${label.toLowerCase()} goes (or type x,y) — Esc cancels:`,
+    options: [{ label: 'Cancel', keyword: 'CANCEL' }],
+  };
+}
+
+/** Verb-first object picking for a dialog (DATAEXTRACTION / COUNT): click or window-select, Enter reopens the dialog. */
+export function createDialogPickCommandState(dialog: 'extract' | 'count'): ActiveCommandState {
+  const name = dialog === 'extract' ? 'DATAEXTRACTION' : 'COUNT';
+  return {
+    name,
+    step: -1,
+    mode: 'SELECT',
+    pendingText: `dialog:${dialog}`,
+    prompt: `${name}: Click objects or drag a box around them, then press Enter to continue:`,
+    options: [
+      { label: 'Window', keyword: 'W' },
+      { label: 'All', keyword: 'ALL' },
+      { label: 'Done', keyword: 'DONE' },
+    ],
+    points: [],
+    entityIds: [],
+  };
+}
+
 export function createBlockPickCommandState(): ActiveCommandState {
   return {
     name: 'BLOCK_PICK',
@@ -559,6 +596,9 @@ export interface CommandPointMeta {
   suppressedVertexIndices?: ReadonlySet<number>;
   autoDim?: AutoDimHint | null;
   suppressConstraints?: boolean;
+  /** Object-pick step dragged from an empty spot: select by box from worldPt to this corner (window L→R, crossing R→L). */
+  selectBoxTo?: Point2D;
+  selectBoxCrossing?: boolean;
   /** Explicit RECTANG classification so commit never treats closed 4-vertex PLINE as RECTANG or attaches cut corners. */
   rectangMode?: 'sharp' | 'cut';
   /** Skip center coincidence/tangent fallbacks for circles/arcs whose center is derived from rim picks. */
@@ -831,6 +871,25 @@ function appendEntityWithInferredConstraints(
  * rather than specify a geometric coordinate. In object-pick steps, OSNAP/Polar/Ortho/Grid snap
  * MUST be bypassed so rim clicks on circles/arcs and TRIM/OFFSET/DIMRADIUS picks are never hijacked.
  */
+/**
+ * Visible, unlocked objects inside (window) or touching (crossing) the box p1–p2 — same geometry test as plain
+ * box selection on the canvas (a crossing box must really touch the object, not just its bounding box), and a
+ * grouped object brings its whole group, like a click does.
+ */
+function boxSelectIds(doc: CadDocument, p1: Point2D, p2: Point2D, crossing: boolean): string[] {
+  const box = { minX: Math.min(p1.x, p2.x), minY: Math.min(p1.y, p2.y), maxX: Math.max(p1.x, p2.x), maxY: Math.max(p1.y, p2.y) };
+  const usable = (ent: CadEntity) => isEntityVisible(ent, doc) && !isEntityLocked(ent, doc);
+  const ids = new Set<string>();
+  const groups = new Set<string>();
+  for (const ent of doc.entities) {
+    if (!usable(ent) || !entityMatchesBox(ent, box, crossing, doc)) continue;
+    if (ent.groupId) groups.add(ent.groupId);
+    else ids.add(ent.id);
+  }
+  if (groups.size > 0) for (const ent of doc.entities) if (ent.groupId && groups.has(ent.groupId) && usable(ent)) ids.add(ent.id);
+  return Array.from(ids);
+}
+
 /** True while a command expects free text, where a space is part of the text and never acts as Enter. */
 export function isCommandTextStep(state: ActiveCommandState | null): boolean {
   if (!state) return false;
@@ -849,6 +908,8 @@ export function isObjectPickStep(state: ActiveCommandState | null): boolean {
   if (state.mode === 'SELECT' || state.mode === 'PICKOBJ') return true;
   const powerPick = powerEditObjectPick(state);
   if (powerPick !== undefined) return powerPick;
+  // Window / Crossing corners are raw canvas points: no OSNAP, no ORTHO squashing the box into a line.
+  if (state.mode === 'SELECT_W' || state.mode === 'SELECT_C') return true;
   if (DIRECT_GEOM_CONSTRAINT_NAMES.has(state.name) && state.mode === 'PICK') {
     return true;
   }
@@ -971,6 +1032,7 @@ export interface CommandActionResult {
     | 'aliases'
     | 'field'
     | 'attributes'
+    | 'preflight'
     | 'wblock'
     | 'v4Studio'
     | 'camStudio'
@@ -2352,6 +2414,21 @@ export function handleCommandPoint(
   pickTol: number,
   pointMeta?: CommandPointMeta,
 ): CommandActionResult {
+  // COUNT / BOM table placement on canvas (AGENTS.md §7.2: ghost preview + OSNAP, never dumped at the view centre)
+  if (state.name === 'PLACETABLE') {
+    const tpl = state.pendingEntity;
+    if (!tpl || tpl.type !== 'table') return { nextState: null, logs: ['PLACETABLE: Nothing to place.'] };
+    const label = state.pendingText ?? 'Table';
+    const ent: TableEntity = { ...structuredClone(tpl), id: createId(), layer: doc.currentLayer || '0', position: { x: worldPt.x, y: worldPt.y } };
+    return {
+      nextState: null,
+      docPatch: (d) => ({ ...d, entities: [...d.entities, ent] }),
+      pushUndo: true,
+      selection: new Set([ent.id]),
+      logs: [`${label} placed at (${worldPt.x.toFixed(2)}, ${worldPt.y.toFixed(2)}) — Ctrl+Z to undo.`],
+    };
+  }
+
   // Canvas-first annotation placement (TABLE / FIELD / TOLERANCE / DATALINK ghost) and QDIM dimension-line pick
   const annotatePt = tryHandleAnnotatePoint(state, worldPt, doc, pickTol);
   if (annotatePt) return annotatePt;
@@ -2535,8 +2612,36 @@ export function handleCommandPoint(
     return handleCommandInput(state, `#${worldPt.x},${worldPt.y}`, doc, worldPt, pickTol);
   }
 
+  // Window / Crossing chosen from the option chips (or typed W / C): two clicks on the canvas give the box.
+  if (state.mode === 'SELECT_W' || state.mode === 'SELECT_C') {
+    const isCrossing = state.mode === 'SELECT_C';
+    if (state.points.length === 0) {
+      return {
+        nextState: { ...state, points: [worldPt], prompt: `${state.name} (${isCrossing ? 'Crossing' : 'Window'}) Specify opposite corner:` },
+      };
+    }
+    const set = new Set(state.entityIds ?? []);
+    for (const id of boxSelectIds(doc, state.points[0], worldPt, isCrossing)) set.add(id);
+    const arr = Array.from(set);
+    return {
+      nextState: { ...state, mode: 'SELECT', points: [], basePoint: null, entityIds: arr, prompt: `${state.name} ${arr.length} object(s) selected — click more or press Enter:` },
+      selection: set,
+      logs: [`${state.name}: ${arr.length} object(s) selected.`],
+    };
+  }
+
   // Verb-noun object selection step for MOVE/COPY/ROTATE/SCALE/MIRROR/ALIGN/JOIN/ARRAY/BLOCK_PICK!
   if (state.mode === 'SELECT') {
+    if (pointMeta?.selectBoxTo) {
+      const set = new Set(state.entityIds ?? []);
+      for (const id of boxSelectIds(doc, worldPt, pointMeta.selectBoxTo, !!pointMeta.selectBoxCrossing)) set.add(id);
+      const arr = Array.from(set);
+      return {
+        nextState: { ...state, entityIds: arr, prompt: `${state.name} ${arr.length} object(s) selected — click more or press Enter:` },
+        selection: set,
+        logs: [`${state.name}: ${arr.length} object(s) selected.`],
+      };
+    }
     const hit = pickEntityAt(doc, worldPt, pickTol);
     if (!hit) return { nextState: state, logs: [`${state.name}: No object at click point. Click object or press Enter when done.`] };
     if (isEntityLocked(hit, doc)) {
@@ -4844,6 +4949,50 @@ function handleCommandInputInner(
   prevSelectionIds?: Set<string>,
   inputMeta?: CommandPointMeta,
 ): CommandActionResult {
+  if (state.name === 'PLACETABLE') {
+    const t = rawInput.trim();
+    if (!t || /^(CANCEL|C|DONE|D)$/i.test(t)) return { nextState: null, logs: ['PLACETABLE: Cancelled — no table placed.'] };
+    const pc = parseCadInput(t, state.basePoint, cursorWorld, doc.ucs);
+    if (pc.kind === 'point') return handleCommandPoint(state, pc.point, doc, pickTol);
+    return { nextState: state, logs: ['PLACETABLE: Click on the canvas or type x,y for the top-left corner (Esc cancels).'] };
+  }
+  if (state.name === 'AUDIT' && state.mode === 'CONFIRM_DELETE') {
+    const t = rawInput.trim().toUpperCase();
+    const ids = new Set(state.entityIds ?? []);
+    if (t === 'DELETE' || t === 'D' || t === 'Y' || t === 'YES') {
+      // Delete exactly the objects that were listed — nothing else, and never on a layer locked in the meantime.
+      const del = (d: CadDocument) => new Set(d.entities.filter((e) => ids.has(e.id) && !isEntityLocked(e, d)).map((e) => e.id));
+      const count = del(doc).size;
+      return {
+        nextState: null,
+        docPatch: count > 0 ? (d) => { const gone = del(d); return { ...d, entities: d.entities.filter((e) => !gone.has(e.id)) }; } : undefined,
+        pushUndo: count > 0,
+        selection: count > 0 ? new Set() : undefined,
+        executed: true,
+        logs: [count > 0 ? `AUDIT: Deleted ${count} broken ${count === 1 ? 'object. Ctrl+Z restores it.' : 'objects. Ctrl+Z restores them.'}` : "AUDIT: Nothing deleted — the listed objects are gone or now on locked layers."],
+      };
+    }
+    if (t === '' || t === 'SHOW' || t === 'S' || t === 'SELECT') {
+      const win = boundsOfEntities(doc, ids);
+      return {
+        nextState: null,
+        selection: ids,
+        executed: true,
+        ...(win ? { zoomAction: { window: win } } : {}),
+        logs: [`AUDIT: Selected ${ids.size} broken object(s) — nothing deleted. Press Delete to remove them, or AUDIT again.`],
+      };
+    }
+    if (t === 'KEEP' || t === 'K' || t === 'N' || t === 'NO') {
+      return { nextState: null, executed: true, logs: ['AUDIT: Kept the objects — nothing deleted.'] };
+    }
+    // Anything else (e.g. the next command in a script): keep the objects and run it.
+    const nextCmd = resolveCommandName(rawInput.trim(), doc.customAliases);
+    if (nextCmd) {
+      const res = startCommand(nextCmd, doc, prevSelectionIds ?? new Set());
+      return { ...res, logs: ['AUDIT: Kept the objects — nothing deleted.', ...(res.logs ?? [])] };
+    }
+    return { nextState: state, logs: ['AUDIT: Type Show, Delete or Keep (Enter = Show).'] };
+  }
   const bxIn = tryHandleBlockXrefInput(state, rawInput, doc);
   if (bxIn) return bxIn;
   const sheetIn = tryHandleSheetCommandInput(state, rawInput, doc);
@@ -5152,7 +5301,7 @@ function handleCommandInputInner(
   if (state.mode === 'SELECT' || state.mode === 'SELECT_W' || state.mode === 'SELECT_C') {
     if (state.mode === 'SELECT_W' || state.mode === 'SELECT_C') {
       const isCrossing = state.mode === 'SELECT_C';
-      const boxPt = parseCadInput(trimmed, state.basePoint, cursorWorld, doc.ucs);
+      const boxPt = parseCadInput(trimmed, state.points[0] ?? state.basePoint, cursorWorld, doc.ucs);
       if (boxPt.kind !== 'point') {
         return { nextState: state, logs: [`Invalid input "${trimmed}": specify corner coordinate (x,y).`] };
       }
@@ -5166,22 +5315,8 @@ function handleCommandInputInner(
           },
         };
       }
-      const p1 = state.points[0];
-      const p2 = boxPt.point;
-      const bMinX = Math.min(p1.x, p2.x);
-      const bMaxX = Math.max(p1.x, p2.x);
-      const bMinY = Math.min(p1.y, p2.y);
-      const bMaxY = Math.max(p1.y, p2.y);
       const set = new Set(state.entityIds ?? []);
-      for (const ent of doc.entities) {
-        if (!isEntityVisible(ent, doc) || isEntityLocked(ent, doc)) continue;
-        const eb = entityBBox(ent, doc);
-        if (!isBBoxValid(eb)) continue;
-        const match = isCrossing
-          ? eb.maxX >= bMinX && eb.minX <= bMaxX && eb.maxY >= bMinY && eb.minY <= bMaxY
-          : eb.minX >= bMinX && eb.maxX <= bMaxX && eb.minY >= bMinY && eb.maxY <= bMaxY;
-        if (match) set.add(ent.id);
-      }
+      for (const id of boxSelectIds(doc, state.points[0], boxPt.point, isCrossing)) set.add(id);
       const arr = Array.from(set);
       return {
         nextState: {
@@ -5263,6 +5398,15 @@ function handleCommandInputInner(
           nextState: null,
           selection: chosen,
           logs: [`SELECT: ${chosen.size} object(s) selected.`],
+        };
+      }
+      if (state.pendingText?.startsWith('dialog:')) {
+        const dlg = state.pendingText.slice('dialog:'.length) as 'extract' | 'count';
+        return {
+          nextState: null,
+          selection: chosen,
+          openDialog: dlg,
+          logs: [chosen.size > 0 ? `${state.name}: ${chosen.size} object(s) picked.` : `${state.name}: Nothing picked — using the whole drawing.`],
         };
       }
       if (state.name === 'BLOCK_PICK') {
@@ -7065,6 +7209,16 @@ export function computeCommandPreview(
   const entities: CadEntity[] = [];
   const rubberBands: { p1: Point2D; p2: Point2D; color?: string; dashed?: boolean }[] = [];
 
+  // Window / Crossing picked with two clicks: show the box from the first corner to the cursor.
+  if ((state.mode === 'SELECT_W' || state.mode === 'SELECT_C') && state.points.length === 1) {
+    const a = state.points[0];
+    const crossing = state.mode === 'SELECT_C';
+    const color = crossing ? '#22c55e' : '#3b82f6';
+    const c = [a, { x: cursor.x, y: a.y }, cursor, { x: a.x, y: cursor.y }];
+    for (let i = 0; i < 4; i++) rubberBands.push({ p1: c[i], p2: c[(i + 1) % 4], color, dashed: crossing });
+    return { entities, rubberBands };
+  }
+
   switch (state.name) {
     case 'LINE':
       if (state.points.length > 0) {
@@ -7466,6 +7620,12 @@ export function computeCommandPreview(
         });
       }
       break;
+
+    case 'PLACETABLE': {
+      const tpl = state.pendingEntity;
+      if (tpl && tpl.type === 'table') entities.push({ ...tpl, position: { x: cursor.x, y: cursor.y } });
+      break;
+    }
 
     case 'PLACEBLOCK': {
       const blockName = state.pendingText ?? '';
