@@ -7512,7 +7512,6 @@ export const App: React.FC = () => {
           }
           uiLang={uiLang}
           onStartPlaceSymbol={handleStartPlaceSymbol}
-          onStartPlaceEntities={handleStartPlaceEntities}
           onStartPlaceSheetIndex={(label, entities, anchor, logTemplate) => {
             if (doc.activeTraceId) {
               return 'A review TRACE is active, so the drawing is protected. Exit Trace (View › Review Trace) and try again.';
