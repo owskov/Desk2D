@@ -157,6 +157,7 @@ export const COMMAND_CATALOG: CommandMeta[] = [
   { name: 'TEXTSCR', aliases: ['CMDHIST', 'HISTORY'], label: 'Command History', category: 'view', description: 'Open expanded Command History text window (F2)', shortcut: 'F2' },
   { name: 'GRAPHSCR', aliases: [], label: 'Graphics Screen', category: 'view', description: 'Close expanded Command History text window and return to canvas (F2)' },
   { name: 'FEEDBACK', aliases: ['BUG', 'BUGREPORT', 'FEATUREREQUEST', 'DIAGNOSTICS'], label: 'Bug / Feature', category: 'settings', description: 'Send a bug report or feature request with optional diagnostics and drawing bundle' },
+  { name: 'CHECKUPDATE', aliases: ['UPDATE', 'UPDATES'], label: 'Check for Updates', category: 'settings', description: 'Check for a new Desk2D release, view release notes, install updates, or configure auto-update' },
 
   // --- v3.0 COMPLETE 2D AUTOCAD COMMANDS ---
   // DRAW v3
@@ -330,6 +331,7 @@ export const COMMAND_CATALOG: CommandMeta[] = [
   { name: 'SAVEGIT', aliases: ['F2DGIT'], label: 'Save Canonical .f2d', category: 'file', description: 'Save deterministic sorted .f2d file for minimal Git diffs (FR-033)' },
   { name: 'KERFCOMP', aliases: ['KERF'], label: 'Kerf Offset', category: 'express', description: 'CNC step 3 — after dog-bones, before G-code: writes kerf toolpaths on layer CAM_KERF (outer outlines +½ kerf, holes −½ kerf; for a router the kerf is the bit diameter) so parts come out true to size (FR-037)' },
   { name: 'NEST', aliases: ['NESTING'], label: '2D Sheet Nesting', category: 'express', description: 'True-shape multi-sheet 2D nesting for minimal material waste (FR-038)' },
+  { name: 'ENGRAVETEXT', aliases: ['ENGRAVE', 'ENGRAVENAME'], label: 'Engrave File Name', category: 'express', description: 'Engrave the file name or free text inside the part on an engraving layer / pen — open drawing or a batch of 100+ DXF files with before/after review' },
   { name: 'LASERCLEAN', aliases: ['DXFCLEAN', 'LASERPREP'], label: 'DXF Laser Cleanup', category: 'express', description: 'Clean DXF/DWG files for laser cutting (title block, text, dimensions, bend lines, countersinks, threads…), one drawing or a batch of 100+ files with before/after review' },
   { name: 'DOGBONE', aliases: ['TBONE'], label: 'Dog-Bone / T-Bone', category: 'express', description: 'CNC step 2 — router only, after Geometry Doctor: adds round bit-size reliefs to inside corners so square tabs and slots fit; auto picks pocket corners vs. outline inside corners (FR-039)' },
   { name: 'GCODEOUT', aliases: ['GCODE', 'CAM'], label: 'CNC / CAM Studio', category: 'file', description: 'CNC step 4 — last: guided CNC / CAM Studio (clean → dog-bones → kerf → G-code); simulate and export router G-code with G2/G3 arcs, passes, feed/spindle and holding tabs (FR-040)' },
@@ -370,7 +372,9 @@ export function resolveCommandName(input: string, customAliases?: Record<string,
   // Strip AutoCAD transparent (`'`), international (`_`), built-in (`.`), and command-line (`-`) prefixes (e.g. `'_.ZOOM`, `-LAYER`)
   const key = raw.replace(/^'+/, '').replace(/^[_.-]+/, '');
   if (!key) return null;
-  if (customAliases) {
+  // A "." prefix (".LINE", "_.LINE") forces the built-in command, so user shortcuts are skipped.
+  const forcedBuiltin = /^'*_?\./.test(raw);
+  if (customAliases && !forcedBuiltin) {
     const mapped = customAliases[raw] ?? customAliases[key];
     if (mapped) return resolveCommandName(mapped);
   }
@@ -381,7 +385,7 @@ export function resolveCommandName(input: string, customAliases?: Record<string,
   if (parts.length >= 2 && parts.length <= 3) {
     const first =
       ALIAS_MAP.get(parts[0]) ??
-      (customAliases?.[parts[0]] ? resolveCommandName(customAliases[parts[0]]) : null);
+      (!forcedBuiltin && customAliases?.[parts[0]] ? resolveCommandName(customAliases[parts[0]]) : null);
     // Accept interactive inline `UNDO <option> [suboption]` (e.g. `UNDO 2`, `UNDO BE`, `UNDO M`, `UNDO B`, `UNDO C NONE`, `UNDO XYZ`)
     if (parts[0] === 'UNDO' && first === 'UNDO') {
       return 'UNDO';

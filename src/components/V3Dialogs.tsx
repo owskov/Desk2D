@@ -1,4 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { AliasEditor } from './AliasEditor';
 import { NumberInput } from './NumberInput';
 import { stashDialogDraft, useDialogDraft } from './dialogDrafts';
 import { SectionStylesPanel } from './SectionStylesPanel';
@@ -135,6 +136,12 @@ export interface V3DialogsProps {
   onOpenCreateBlock?: () => void;
   activeBeditBlock?: string | null;
   exportDoc?: CadDocument;
+  /** ALIASEDIT: shortcuts saved for every drawing, and loaded LISP commands (valid alias targets). */
+  userAliases?: Record<string, string>;
+  /** False while Scripts & Macros (Preview) is off: "all drawings" shortcuts are dormant then. */
+  userAliasesActive?: boolean;
+  onSetUserAliases?: (next: Record<string, string>) => void;
+  lispCommands?: Record<string, string>;
   /** Start a prepared interactive canvas command (field/grip placement, WBLOCK base point...). */
   onStartCommandState?: (state: ActiveCommandState) => void;
   /** Write a WBLOCK file from the WBLOCK dialog. */
@@ -154,7 +161,6 @@ export const V3Dialogs: React.FC<V3DialogsProps> = (props) => {
   switch (props.dialog) {
     case 'parameters': return <ParametersModal {...props} />;
     case 'constraints': return <ConstraintsModal {...props} />;
-    case 'scripting': return <ScriptingModal {...props} />;
     case 'compare': return <CompareModal {...props} />;
     case 'count': return <CountModal {...props} />;
     case 'extract': return <ExtractModal {...props} />;
@@ -625,175 +631,6 @@ const ConstraintsModal: React.FC<V3DialogsProps> = ({
               ? 'Apply & Solve'
               : `Pick ${Math.max(1, bounds.min - preseedIds.length)} Object${Math.max(1, bounds.min - preseedIds.length) > 1 ? 's' : ''} on Canvas →`}
         </button>
-      </div>
-    </>
-  );
-};
-
-const ScriptingModal: React.FC<V3DialogsProps> = ({ initialTab, doc, lispEnv, undoStack, redoStack, hostHistory, onApplyScriptHistory, onUpdateUndoMeta, onClose, onCommitDoc, onLog, onRegisterLispCommands, onRunHostAction }) => {
-  const [mode, setMode] = useState<'lisp' | 'scr'>(initialTab === 'scr' ? 'scr' : 'lisp');
-  const [code, setCode] = useState(
-    initialTab === 'scr'
-      ? `; CAD .SCR batch script\nLINE 0,0 200,0 200,100 0,100 C\nCIRCLE 100,50 30\n`
-      : `; CAD LISP Example: Draw 5 concentric circles\n(setq r 20)\n(repeat 5\n  (command "CIRCLE" '(0 0) r)\n  (setq r (+ r 15))\n)\n(princ "Created 5 concentric circles!")`,
-  );
-  const [output, setOutput] = useState<string[]>([]);
-  const [hasError, setHasError] = useState(false);
-
-  const loadSample = (which: 'lisp' | 'scr') => {
-    setMode(which);
-    setHasError(false);
-    if (which === 'lisp') {
-      setCode(
-        `; CAD LISP Example: Parametric bolt circle\n(setq n 6 r 80 i 0)\n(repeat n\n  (setq ang (* i (/ (* 2 pi) n)))\n  (setq pt (polar '(0 0) ang r))\n  (command "CIRCLE" pt 10)\n  (setq i (1+ i))\n)\n(princ "Bolt circle generated!")`,
-      );
-    } else {
-      setCode(`; CAD .SCR batch script\nLINE 0,0 200,0 200,100 0,100 C\nCIRCLE 100,50 30\n`);
-    }
-  };
-
-  const handleLoadScriptFile = (e: React.ChangeEvent<HTMLInputElement>) => {
-    const f = e.target.files?.[0];
-    if (!f) return;
-    if (f.name.toLowerCase().endsWith('.scr')) setMode('scr');
-    else if (f.name.toLowerCase().endsWith('.lsp')) setMode('lisp');
-    f.text().then((txt) => {
-      setCode(txt);
-      setOutput([`Loaded "${f.name}" (${txt.length} chars).`]);
-      setHasError(false);
-    });
-    e.target.value = '';
-  };
-
-  const execute = () => {
-    const resolvedHistory: HostHistoryState | undefined =
-      hostHistory ?? (undoStack && redoStack ? { undoStack, redoStack } : undefined);
-    if (mode === 'lisp') {
-      const res = runAutoLisp(code, doc, lispEnv, resolvedHistory);
-      if (res.error) {
-        setHasError(true);
-        setOutput([`ERROR: ${res.error}`, ...res.output]);
-        onLog([`CAD LISP Error: ${res.error}`]);
-        return;
-      }
-      setHasError(false);
-      const undoMeta = res.undoMetaMutated
-        ? { undoGroupStarts: res.undoGroupStarts, undoMarks: res.undoMarks, undoControl: res.undoControl, undoAuto: res.undoAuto }
-        : undefined;
-      if (res.hostHistoryMutated && res.undoStack && res.redoStack && onApplyScriptHistory) {
-        onApplyScriptHistory(res.doc, res.undoStack, res.redoStack, undoMeta);
-      } else {
-        if (res.doc !== doc) onCommitDoc(() => res.doc, true, { preFinalized: true });
-        if (undoMeta && onUpdateUndoMeta) onUpdateUndoMeta(undoMeta);
-      }
-      if (onRegisterLispCommands) {
-        const cmdMap: Record<string, string> = {};
-        for (const cName of res.registeredCommands) {
-          cmdMap[cName.toUpperCase()] = cName;
-        }
-        onRegisterLispCommands(cmdMap, res.env);
-      }
-      const hostActions = res.requestedHostActions ?? (res.requestedActions ?? []).map((a) => ({ action: a, doc: res.doc, keepDirty: false }));
-      for (const ha of hostActions) {
-        onRunHostAction?.(ha.action, ha.doc, ha.keepDirty);
-      }
-      const msgs = [
-        ...res.output,
-        `CAD LISP completed (${res.doc.entities.length - doc.entities.length} new entities${res.registeredCommands.length ? `, registered CLI cmd(s): ${res.registeredCommands.join(', ')}` : ''}).`,
-      ];
-      setOutput(msgs);
-      onLog(msgs);
-    } else {
-      const res = runCadScript(code, doc, resolvedHistory, lispEnv);
-      if (res.error && res.commandsExecuted === 0) {
-        setHasError(true);
-        const msgs = [`SCRIPT ERROR: ${res.error}`, 'Executed 0 command(s) before error.', ...res.logs.slice(-8)];
-        setOutput(msgs);
-        onLog(msgs);
-        return;
-      }
-      const undoMeta = res.undoMetaMutated
-        ? { undoGroupStarts: res.undoGroupStarts, undoMarks: res.undoMarks, undoControl: res.undoControl, undoAuto: res.undoAuto }
-        : undefined;
-      if (res.hostHistoryMutated && res.undoStack && res.redoStack && onApplyScriptHistory) {
-        onApplyScriptHistory(res.doc, res.undoStack, res.redoStack, undoMeta);
-      } else {
-        if (res.commandsExecuted > 0 && res.doc !== doc) onCommitDoc(() => res.doc, true, { preFinalized: true });
-        if (undoMeta && onUpdateUndoMeta) onUpdateUndoMeta(undoMeta);
-      }
-      if (res.lispEnv && onRegisterLispCommands) {
-        const cmdMap: Record<string, string> = {};
-        for (const cName of res.registeredCommands ?? []) {
-          cmdMap[cName.toUpperCase()] = cName;
-        }
-        onRegisterLispCommands(cmdMap, res.lispEnv);
-      }
-      const hostActions = res.requestedHostActions ?? (res.requestedActions ?? []).map((a) => ({ action: a, doc: res.doc, keepDirty: false }));
-      for (const ha of hostActions) {
-        onRunHostAction?.(ha.action, ha.doc, ha.keepDirty);
-      }
-      if (res.error) {
-        setHasError(true);
-        const msgs = [`SCRIPT ERROR: ${res.error}`, `Executed ${res.commandsExecuted} command(s) before error.`, ...res.logs.slice(-8)];
-        setOutput(msgs);
-        onLog(msgs);
-        return;
-      }
-      setHasError(false);
-      const msgs = [`SCRIPT: Executed ${res.commandsExecuted} command(s).`, ...res.logs.slice(-10)];
-      setOutput(msgs);
-      onLog(msgs);
-    }
-  };
-
-  return (
-    <>
-      <div className="modal-header">
-        <h3>CAD LISP & Batch Script Console (APPLOAD / SCRIPT)</h3>
-        <button type="button" onClick={onClose} aria-label="Close dialog" title="Close (Esc)">✕</button>
-      </div>
-      <div className="modal-body">
-        <div className="mini-row" style={{ marginBottom: 8, flexWrap: 'wrap' }}>
-          <button type="button" className={`mini-btn ${mode === 'lisp' ? 'accent' : ''}`} onClick={() => setMode('lisp')}>
-            CAD LISP (.lsp)
-          </button>
-          <button type="button" className={`mini-btn ${mode === 'scr' ? 'accent' : ''}`} onClick={() => setMode('scr')}>
-            CAD Script (.scr)
-          </button>
-          <button type="button" className="mini-btn" onClick={() => loadSample('lisp')}>Sample Bolt Circle</button>
-          <button type="button" className="mini-btn" onClick={() => loadSample('scr')}>Sample .SCR</button>
-          <label className="mini-btn" style={{ display: 'inline-flex', alignItems: 'center', justifyContent: 'center', cursor: 'pointer' }}>
-            Load File…
-            <input type="file" accept=".lsp,.scr,.txt" style={{ display: 'none' }} onChange={handleLoadScriptFile} />
-          </label>
-        </div>
-        <textarea
-          rows={9}
-          style={{ width: '100%', fontFamily: 'var(--font-mono)', fontSize: 12, padding: 8 }}
-          value={code}
-          onChange={(e) => setCode(e.target.value)}
-        />
-        {output.length > 0 && (
-          <pre
-            style={{
-              marginTop: 8,
-              background: 'var(--bg-chrome)',
-              border: `1px solid ${hasError ? 'var(--red)' : 'var(--border)'}`,
-              padding: 8,
-              borderRadius: 4,
-              fontSize: 11,
-              maxHeight: 110,
-              overflow: 'auto',
-              color: hasError ? 'var(--red)' : 'var(--green)',
-            }}
-          >
-            {output.join('\n')}
-          </pre>
-        )}
-      </div>
-      <div className="modal-footer">
-        <button type="button" className="btn-secondary" onClick={onClose}>Close</button>
-        <button type="button" className="btn-primary" onClick={execute}>Run {mode === 'lisp' ? 'CAD LISP' : 'Script'}</button>
       </div>
     </>
   );
@@ -2075,65 +1912,19 @@ const SpellModal: React.FC<V3DialogsProps> = ({ doc, onClose, onCommitDoc, onLog
   );
 };
 
-const AliasesModal: React.FC<V3DialogsProps> = ({ doc, onClose, onCommitDoc, onLog }) => {
-  const [alias, setAlias] = useState('');
-  const [target, setTarget] = useState('LINE');
-  const entries = Object.entries(doc.customAliases ?? {});
-  return (
-    <>
-      <div className="modal-header">
-        <h3>Custom Command Aliases (ALIASEDIT / CUI)</h3>
-        <button type="button" onClick={onClose} aria-label="Close dialog" title="Close (Esc)">✕</button>
-      </div>
-      <div className="modal-body">
-        <div style={{ display: 'flex', gap: 6, marginBottom: 10 }}>
-          <input type="text" style={{ width: 90 }} value={alias} onChange={(e) => setAlias(e.target.value.toUpperCase())} placeholder="Alias (e.g. LL)" />
-          <input type="text" style={{ flex: 1 }} value={target} onChange={(e) => setTarget(e.target.value.toUpperCase())} placeholder="Target Command (e.g. LINE)" />
-          <button
-            type="button"
-            className="btn-primary"
-            disabled={!alias.trim() || !target.trim()}
-            onClick={() => {
-              const a = alias.trim().toUpperCase();
-              const t = target.trim().toUpperCase();
-              onCommitDoc((d) => ({ ...d, customAliases: { ...(d.customAliases ?? {}), [a]: t } }), false);
-              setAlias('');
-              onLog([`ALIASEDIT: Bound alias "${a}" -> "${t}".`]);
-            }}
-          >
-            + Bind
-          </button>
-        </div>
-        {entries.length === 0 ? (
-          <p className="prop-hint">No custom aliases defined yet (150+ standard 2D CAD aliases are built in).</p>
-        ) : (
-          entries.map(([a, t]) => (
-            <div key={a} className="layer-card" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 4 }}>
-              <span><code>{a}</code> → <code>{t}</code></span>
-              <button
-                type="button"
-                className="mini-btn"
-                style={{ flex: '0 0 auto' }}
-                onClick={() =>
-                  onCommitDoc((d) => {
-                    const next = { ...(d.customAliases ?? {}) };
-                    delete next[a];
-                    return { ...d, customAliases: next };
-                  }, false)
-                }
-              >
-                ×
-              </button>
-            </div>
-          ))
-        )}
-      </div>
-      <div className="modal-footer">
-        <button type="button" className="btn-primary" onClick={onClose}>Close</button>
-      </div>
-    </>
-  );
-};
+const AliasesModal: React.FC<V3DialogsProps> = ({ doc, onClose, onCommitDoc, onLog, onDownloadBlob, userAliases, userAliasesActive, onSetUserAliases, lispCommands }) => (
+  <AliasEditor
+    doc={doc}
+    userAliases={userAliases ?? {}}
+    userAliasesActive={userAliasesActive !== false}
+    onSetUserAliases={onSetUserAliases ?? (() => undefined)}
+    lispCommands={lispCommands ?? {}}
+    onCommitDoc={onCommitDoc}
+    onLog={onLog}
+    onDownloadBlob={onDownloadBlob}
+    onClose={onClose}
+  />
+);
 
 const FieldModal: React.FC<V3DialogsProps> = ({ doc, onClose, onCommitDoc, onLog, onStartPlaceEntities }) => {
   const draft = useDialogDraft<{ tpl: string; h: number }>('FIELD');

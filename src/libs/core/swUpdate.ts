@@ -2,35 +2,54 @@
  * Service Worker update coordinator for the standalone web / online PWA build.
  *
  * Guarantees returning users receive newly deployed versions promptly without
- * ever discarding unsaved CAD edits:
+ * ever discarding unsaved CAD edits or interrupting an open drawing:
  * - Registers `./sw.js` with `{ updateViaCache: 'none' }` and checks for updates
- *   on page load + when the tab becomes visible again (throttled).
- * - If a new worker is waiting and the user has NO unsaved drawing changes,
- *   automatically activates it (`DESK2D_SKIP_WAITING`) and reloads once
- *   (loop-guarded via sessionStorage).
- * - If the user DOES have unsaved edits, exposes `updateAvailable: true` so the
- *   UI renders a non-blocking "Reload to update" banner.
+ *   on page load + when the tab becomes visible again (throttled), honoring `AppUpdateMode`.
+ * - If a new worker is waiting, mode is `'auto'`, and the user has NO unsaved edits
+ *   and NO active user drawing open, automatically activates it (`DESK2D_SKIP_WAITING`)
+ *   and reloads once (loop-guarded via sessionStorage).
+ * - Otherwise exposes `updateAvailable: true` so the UI renders the compact top-bar
+ *   update button and opens the save-gated Update dialog.
  */
+import type { AppUpdateMode } from './appPreferences';
 
 export const SW_SKIP_WAITING_MESSAGE = { type: 'DESK2D_SKIP_WAITING' } as const;
 const AUTO_RELOAD_GUARD_KEY = 'desk2d_sw_auto_reloaded_at';
 const AUTO_RELOAD_COOLDOWN_MS = 15_000;
 const VISIBILITY_UPDATE_INTERVAL_MS = 60_000;
+const RELOAD_ABORT_RECOVERY_MS = 2_500;
+const ACTIVATION_WAIT_RECOVERY_MS = 8_000;
+const INSTALL_WAIT_TIMEOUT_MS = 4_000;
 
 export interface SwUpdateState {
   updateAvailable: boolean;
   dismissed: boolean;
 }
 
+export interface SwCheckResult {
+  supported: boolean;
+  checked: boolean;
+  waiting: boolean;
+  installing: boolean;
+  failed: boolean;
+}
+
 type Listener = (state: SwUpdateState) => void;
 
 let hasUnsavedWork = false;
+let hasUserDrawingOpen = false;
+let updateMode: AppUpdateMode = 'auto';
+let activeRegistration: ServiceWorkerRegistration | null = null;
 let waitingWorker: ServiceWorker | null = null;
+let controllerChangedAwaitingReload = false;
 let updateAvailable = false;
 let dismissed = false;
 let reloadRequested = false;
 let userRequestedReload = false;
+let userReloadAllowedDiscard = false;
 let reloading = false;
+let reloadAbortTimer: ReturnType<typeof setTimeout> | null = null;
+let onReloadAbortedCb: (() => void) | null = null;
 let initialized = false;
 let lastUpdateCheckAt = 0;
 let reloadFn: () => void = () => {
@@ -73,9 +92,37 @@ function markAutoReloaded(): void {
   }
 }
 
+function isSafeForAutoReload(): boolean {
+  return updateMode === 'auto' && !hasUnsavedWork && !hasUserDrawingOpen;
+}
+
+function scheduleReloadAbortRecovery(delayMs = RELOAD_ABORT_RECOVERY_MS): void {
+  if (reloadAbortTimer) {
+    clearTimeout(reloadAbortTimer);
+    reloadAbortTimer = null;
+  }
+  // If the user cancels the browser `beforeunload` prompt (or controllerchange never arrives),
+  // recover cleanly instead of locking out future clicks.
+  reloadAbortTimer = setTimeout(() => {
+    reloadAbortTimer = null;
+    reloading = false;
+    reloadRequested = false;
+    userRequestedReload = false;
+    userReloadAllowedDiscard = false;
+    if (onReloadAbortedCb) {
+      try {
+        onReloadAbortedCb();
+      } catch {
+        // Ignore callback errors
+      }
+    }
+  }, delayMs);
+}
+
 function triggerReloadOnce(): void {
   if (reloading) return;
   reloading = true;
+  scheduleReloadAbortRecovery();
   reloadFn();
 }
 
@@ -83,16 +130,17 @@ function handleWaitingWorker(worker: ServiceWorker | null): void {
   if (!worker) return;
   waitingWorker = worker;
 
-  // Auto-apply immediately when the user has not made unsaved edits yet,
+  // Auto-apply immediately ONLY when auto mode is active and the workspace is clean & empty,
   // guarded against reload loops via sessionStorage.
-  if (!hasUnsavedWork && canAutoReloadNow()) {
+  if (isSafeForAutoReload() && canAutoReloadNow()) {
     markAutoReloaded();
     reloadRequested = true;
     try {
       worker.postMessage(SW_SKIP_WAITING_MESSAGE);
       return;
     } catch {
-      // Fall back to showing the manual update banner
+      reloadRequested = false;
+      // Fall back to showing the manual update button
     }
   }
 
@@ -103,6 +151,98 @@ function handleWaitingWorker(worker: ServiceWorker | null): void {
 
 export function setSwUpdateHasUnsavedWork(dirty: boolean): void {
   hasUnsavedWork = Boolean(dirty);
+}
+
+export function setSwUpdateSafetyContext(ctx: {
+  hasUnsavedWork: boolean;
+  hasUserDrawingOpen: boolean;
+}): void {
+  hasUnsavedWork = Boolean(ctx.hasUnsavedWork);
+  hasUserDrawingOpen = Boolean(ctx.hasUserDrawingOpen);
+}
+
+export function setSwUpdateMode(mode: AppUpdateMode): void {
+  updateMode = mode;
+}
+
+export function getSwUpdateMode(): AppUpdateMode {
+  return updateMode;
+}
+
+export function setSwReloadAbortedHandler(cb: (() => void) | null): void {
+  onReloadAbortedCb = cb;
+}
+
+export function hasWaitingSwWorker(): boolean {
+  return Boolean(controllerChangedAwaitingReload || waitingWorker || activeRegistration?.waiting);
+}
+
+function waitForInstallingWorker(installing: ServiceWorker): Promise<boolean> {
+  if (installing.state === 'installed') return Promise.resolve(true);
+  if (installing.state === 'redundant') return Promise.resolve(false);
+  return new Promise((resolve) => {
+    let settled = false;
+    const finish = (installed: boolean) => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      resolve(installed);
+    };
+    const timer = setTimeout(() => finish(false), INSTALL_WAIT_TIMEOUT_MS);
+    installing.addEventListener('statechange', () => {
+      if (installing.state === 'installed') finish(true);
+      else if (installing.state === 'redundant' || installing.state === 'activated') finish(false);
+    });
+  });
+}
+
+export async function checkSwUpdateNow(): Promise<SwCheckResult> {
+  if (!activeRegistration) {
+    return {
+      supported: false,
+      checked: false,
+      waiting: Boolean(waitingWorker),
+      installing: false,
+      failed: false,
+    };
+  }
+  lastUpdateCheckAt = Date.now();
+  try {
+    await activeRegistration.update();
+    if (activeRegistration.waiting) {
+      handleWaitingWorker(activeRegistration.waiting);
+      return { supported: true, checked: true, waiting: true, installing: false, failed: false };
+    }
+    if (activeRegistration.installing) {
+      const becameInstalled = await waitForInstallingWorker(activeRegistration.installing);
+      if (becameInstalled && activeRegistration.waiting) {
+        handleWaitingWorker(activeRegistration.waiting);
+        return { supported: true, checked: true, waiting: true, installing: false, failed: false };
+      }
+      return {
+        supported: true,
+        checked: true,
+        waiting: Boolean(waitingWorker || activeRegistration.waiting),
+        installing: !becameInstalled && Boolean(activeRegistration.installing),
+        failed: false,
+      };
+    }
+    return {
+      supported: true,
+      checked: true,
+      waiting: Boolean(waitingWorker),
+      installing: false,
+      failed: false,
+    };
+  } catch {
+    return {
+      supported: true,
+      checked: false,
+      waiting: Boolean(waitingWorker),
+      installing: false,
+      failed: true,
+    };
+  }
 }
 
 export function getSwUpdateState(): SwUpdateState {
@@ -117,18 +257,61 @@ export function subscribeSwUpdate(listener: Listener): () => void {
   };
 }
 
-export function applyPendingSwUpdate(): void {
-  userRequestedReload = true;
-  reloadRequested = true;
-  if (waitingWorker) {
+/**
+ * Activate a waiting Service Worker and reload cleanly.
+ * Returns `true` if a waiting worker (or explicit reload) was activated, or `false` if
+ * no waiting worker is ready and `allowReloadWithoutWaiting` is false.
+ */
+export function applyPendingSwUpdate(options?: {
+  allowReloadWithoutWaiting?: boolean;
+  allowDiscardUnsaved?: boolean;
+}): boolean {
+  const allowDiscard = Boolean(options?.allowDiscardUnsaved);
+  // Enforce CAD Save Gate right before activation/reload.
+  if (hasUnsavedWork && !allowDiscard) {
+    return false;
+  }
+
+  // If a new SW already took control (either after deferred auto-reload or after a cancelled beforeunload prompt),
+  // reload directly rather than posting SKIP_WAITING to an already-active worker.
+  if (controllerChangedAwaitingReload) {
+    userRequestedReload = true;
+    userReloadAllowedDiscard = allowDiscard;
+    reloadRequested = true;
+    triggerReloadOnce();
+    return true;
+  }
+  const targetWorker = waitingWorker ?? activeRegistration?.waiting ?? null;
+  if (targetWorker) {
+    if (targetWorker.state === 'activating' || targetWorker.state === 'activated') {
+      waitingWorker = null;
+      controllerChangedAwaitingReload = true;
+      userRequestedReload = true;
+      userReloadAllowedDiscard = allowDiscard;
+      reloadRequested = true;
+      triggerReloadOnce();
+      return true;
+    }
+    waitingWorker = targetWorker;
+    userRequestedReload = true;
+    userReloadAllowedDiscard = allowDiscard;
+    reloadRequested = true;
+    scheduleReloadAbortRecovery(ACTIVATION_WAIT_RECOVERY_MS);
     try {
-      waitingWorker.postMessage(SW_SKIP_WAITING_MESSAGE);
-      return;
+      targetWorker.postMessage(SW_SKIP_WAITING_MESSAGE);
+      return true;
     } catch {
-      // Fall through to direct reload
+      // Fall through to direct reload below
     }
   }
+  if (!targetWorker && options?.allowReloadWithoutWaiting === false) {
+    return false;
+  }
+  userRequestedReload = true;
+  userReloadAllowedDiscard = allowDiscard;
+  reloadRequested = true;
   triggerReloadOnce();
+  return true;
 }
 
 export function dismissSwUpdateBanner(): void {
@@ -154,13 +337,47 @@ export function initServiceWorkerUpdates(options?: InitSwUpdateOptions): void {
   const hadControllerAtStart = Boolean(sw.controller);
 
   sw.addEventListener('controllerchange', () => {
+    if (reloadAbortTimer) {
+      clearTimeout(reloadAbortTimer);
+      reloadAbortTimer = null;
+    }
     // Never reload on first-ever SW activation (no previous controller).
     if (!hadControllerAtStart && !userRequestedReload) return;
-    if (reloadRequested || userRequestedReload || !hasUnsavedWork) {
-      if (!userRequestedReload && !canAutoReloadNow() && !reloadRequested) return;
+
+    // Record immediately that the new SW now controls the page so any later retry reloads directly
+    // (fixes both cancelled beforeunload prompts and deferred mid-handoff edits!).
+    waitingWorker = null;
+    controllerChangedAwaitingReload = true;
+
+    // User explicitly requested reload -> STILL re-check CAD Save Gate in case the user edited a drawing
+    // between clicking Update (clean) and controllerchange firing!
+    if (userRequestedReload) {
+      if (hasUnsavedWork && !userReloadAllowedDiscard) {
+        reloadRequested = false;
+        userRequestedReload = false;
+        userReloadAllowedDiscard = false;
+        updateAvailable = true;
+        dismissed = false;
+        emit();
+        if (onReloadAbortedCb) {
+          try {
+            onReloadAbortedCb();
+          } catch {
+            // Ignore callback errors
+          }
+        }
+        return;
+      }
+      triggerReloadOnce();
+      return;
+    }
+    // Re-check CAD safety & mode at handoff time (drawing may have become dirty or mode switched to Off
+    // between posting SKIP_WAITING and controllerchange firing!).
+    if (isSafeForAutoReload() && (reloadRequested || canAutoReloadNow())) {
       if (!reloadRequested) markAutoReloaded();
       triggerReloadOnce();
     } else {
+      reloadRequested = false;
       updateAvailable = true;
       dismissed = false;
       emit();
@@ -168,7 +385,9 @@ export function initServiceWorkerUpdates(options?: InitSwUpdateOptions): void {
   });
 
   const bindRegistration = (reg: ServiceWorkerRegistration) => {
+    activeRegistration = reg;
     const checkForUpdate = () => {
+      if (updateMode === 'off') return;
       const now = Date.now();
       if (now - lastUpdateCheckAt < VISIBILITY_UPDATE_INTERVAL_MS) return;
       lastUpdateCheckAt = now;
@@ -191,10 +410,12 @@ export function initServiceWorkerUpdates(options?: InitSwUpdateOptions): void {
       });
     });
 
-    lastUpdateCheckAt = Date.now();
-    reg.update().catch(() => {
-      // Ignore offline/network failures on initial check
-    });
+    if (updateMode !== 'off') {
+      lastUpdateCheckAt = Date.now();
+      reg.update().catch(() => {
+        // Ignore offline/network failures on initial check
+      });
+    }
 
     if (typeof document !== 'undefined') {
       document.addEventListener('visibilitychange', () => {
@@ -214,13 +435,23 @@ export function initServiceWorkerUpdates(options?: InitSwUpdateOptions): void {
 
 /** Test-only reset helper (no-op in app runtime). */
 export function _resetSwUpdateForTest(): void {
+  if (reloadAbortTimer) {
+    clearTimeout(reloadAbortTimer);
+    reloadAbortTimer = null;
+  }
   hasUnsavedWork = false;
+  hasUserDrawingOpen = false;
+  updateMode = 'auto';
+  activeRegistration = null;
   waitingWorker = null;
+  controllerChangedAwaitingReload = false;
   updateAvailable = false;
   dismissed = false;
   reloadRequested = false;
   userRequestedReload = false;
+  userReloadAllowedDiscard = false;
   reloading = false;
+  onReloadAbortedCb = null;
   initialized = false;
   lastUpdateCheckAt = 0;
   reloadFn = () => {

@@ -42,6 +42,8 @@ jobs:
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           npm test
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          node scripts/test-updater-manifest.mjs
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           npm run check-licenses
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           npm run build:ai
@@ -82,6 +84,8 @@ jobs:
 
       - name: Build Native Tauri 2 Windows installers (NSIS .exe & WiX .msi — reusing exact verified dist/)
         shell: pwsh
+        env:
+          TAURI_UPDATER_PUBKEY: ${{ vars.TAURI_UPDATER_PUBKEY }}
         run: |
           $env:VITE_ENABLE_AI = 'false'
           $env:VITE_TEST_HOOKS = 'false'
@@ -116,25 +120,62 @@ jobs:
                 }
               }
             }
+            if ($diffCount -eq 0) {
+              throw "$Label desk2d.exe had 0 differing bytes from target/release/desk2d.exe — Tauri __TAURI_BUNDLE_TYPE marker was NOT patched!"
+            }
             Write-Host "    Verified $Label desk2d.exe parity ($($pkgBytes.Length) bytes, $diffCount Tauri bundle-type marker byte(s) patched)."
           }
 
           $hasCargoLock = Test-Path -LiteralPath 'src-tauri\Cargo.lock' -PathType Leaf
+          if ($hasCargoLock) {
+            cargo test --manifest-path src-tauri\Cargo.toml --locked
+          } else {
+            cargo test --manifest-path src-tauri\Cargo.toml
+          }
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+          $tauriCli = '@tauri-apps/cli@2.13.0'
           $pkgVer = [string](Get-Content -LiteralPath package.json -Raw | ConvertFrom-Json).version
-          # WiX MSI requires numeric-only prerelease identifiers (e.g. 1.0.0-beta.1 -> 1.0.0-1)
+          # WiX MSI requires numeric-only prerelease identifiers (e.g. 1.0.0-beta.1 -> 1.0.0-1).
+          # MSI does NOT embed plugins.updater (uses download fallback to /dl/win-msi and reads true SemVer from CARGO_PKG_VERSION).
           $msiVer = $pkgVer
           if ($pkgVer -match '^(\d+\.\d+\.\d+)-.*?(\d+)$') {
             $msiVer = "$($Matches[1])-$($Matches[2])"
           } elseif ($pkgVer -match '^(\d+\.\d+\.\d+)-') {
             $msiVer = $Matches[1]
           }
-          $msiCfg = (@{ version = $msiVer; build = @{ beforeBuildCommand = '' } } | ConvertTo-Json -Compress)
-          if ($hasCargoLock) {
-            npx --yes @tauri-apps/cli@2 build --bundles msi --config $msiCfg -- --locked
-          } else {
-            npx --yes @tauri-apps/cli@2 build --bundles msi --config $msiCfg
+          $tauriConfObj = Get-Content -LiteralPath 'src-tauri\tauri.conf.json' -Raw | ConvertFrom-Json
+          $configuredPubkey = if ($env:TAURI_UPDATER_PUBKEY) { $env:TAURI_UPDATER_PUBKEY.Trim() } elseif ($tauriConfObj.plugins -and $tauriConfObj.plugins.updater -and $tauriConfObj.plugins.updater.pubkey) { [string]$tauriConfObj.plugins.updater.pubkey } else { '' }
+          $enableUpdaterPubkey = ($configuredPubkey.Length -ge 20)
+          $repoSlug = if ($env:GITHUB_REPOSITORY) { $env:GITHUB_REPOSITORY } else { 'owskov/Desk2D' }
+          $updaterPluginsCfg = if ($enableUpdaterPubkey) {
+            @{
+              updater = @{
+                pubkey = $configuredPubkey
+                requireSignedVersion = $true
+                windows = @{
+                  installMode = 'passive'
+                }
+                endpoints = @(
+                  "https://github.com/$repoSlug/releases/download/updater-latest/latest.json"
+                )
+              }
+            }
+          } else { $null }
+
+          $msiCfgPath = Join-Path $env:RUNNER_TEMP 'tauri-msi-override.json'
+          $msiCfgObj = @{ version = $msiVer; build = @{ beforeBuildCommand = '' } }
+          Set-Content -LiteralPath $msiCfgPath -Value ($msiCfgObj | ConvertTo-Json -Depth 6) -Encoding UTF8
+          try {
+            if ($hasCargoLock) {
+              npx --yes $tauriCli build --bundles msi --config $msiCfgPath -- --locked
+            } else {
+              npx --yes $tauriCli build --bundles msi --config $msiCfgPath
+            }
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          } finally {
+            Remove-Item -LiteralPath $msiCfgPath -Force -ErrorAction SilentlyContinue
           }
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           $afterManifest = Get-DirManifestHash 'dist'
           if ($beforeManifest -ne $afterManifest) { throw "Frontend dist/ whole-directory SHA-256 manifest drifted during Tauri MSI build!" }
 
@@ -188,16 +229,32 @@ jobs:
             Remove-Item -LiteralPath $msiStage -Recurse -Force -ErrorAction SilentlyContinue
           }
 
-          # 2b. Build NSIS setup .exe with full SemVer version and verify unpacked desk2d.exe parity!
-          if ($hasCargoLock) {
-            npx --yes @tauri-apps/cli@2 build --bundles nsis --config '{"build":{"beforeBuildCommand":""}}' -- --locked
+          # 2b. Build NSIS setup .exe with full SemVer version (public updater key embedded if configured; private signing runs in isolated publish step)
+          $nsisCfgPath = Join-Path $env:RUNNER_TEMP 'tauri-nsis-override.json'
+          $nsisCfgObj = @{ build = @{ beforeBuildCommand = '' } }
+          if ($enableUpdaterPubkey) {
+            $nsisCfgObj.plugins = $updaterPluginsCfg
+            Write-Host "Tauri updater pubkey embedded in NSIS build (signing happens in isolated publish-release step)."
           } else {
-            npx --yes @tauri-apps/cli@2 build --bundles nsis --config '{"build":{"beforeBuildCommand":""}}'
+            Write-Host "Tauri updater pubkey not configured (set TAURI_UPDATER_PUBKEY repo variable + TAURI_SIGNING_PRIVATE_KEY secret to enable signed in-app desktop updates)."
           }
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          Set-Content -LiteralPath $nsisCfgPath -Value ($nsisCfgObj | ConvertTo-Json -Depth 6) -Encoding UTF8
+          try {
+            if ($hasCargoLock) {
+              npx --yes $tauriCli build --bundles nsis --config $nsisCfgPath -- --locked
+            } else {
+              npx --yes $tauriCli build --bundles nsis --config $nsisCfgPath
+            }
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          } finally {
+            Remove-Item -LiteralPath $nsisCfgPath -Force -ErrorAction SilentlyContinue
+          }
           $afterNsisManifest = Get-DirManifestHash 'dist'
           if ($beforeManifest -ne $afterNsisManifest) { throw "Frontend dist/ whole-directory SHA-256 manifest drifted during Tauri NSIS build!" }
 
+          # Re-read target/release/desk2d.exe after NSIS build (which embeds plugins.updater) for exact parity check
+          $tauriExeNsis = Get-ChildItem -Path 'src-tauri\target\release' -Filter 'desk2d.exe' -File | Select-Object -First 1
+          if (-not $tauriExeNsis) { throw 'Tauri release executable desk2d.exe missing after NSIS build!' }
           $nsisExe = Get-ChildItem -Path 'src-tauri\target\release\bundle\nsis' -Filter '*-setup.exe' -File | Select-Object -First 1
           if (-not $nsisExe) { throw 'NSIS setup .exe missing after Tauri build!' }
           $nsisStage = Join-Path ([System.IO.Path]::GetTempPath()) ("desk2d-nsis-verify-" + [Guid]::NewGuid().ToString('N'))
@@ -207,7 +264,7 @@ jobs:
             if ($LASTEXITCODE -ne 0) { throw "7z unpack of NSIS setup failed with exit code $LASTEXITCODE" }
             $nsisPayloadExe = Get-ChildItem -Path $nsisStage -Recurse -Filter 'desk2d.exe' -File | Select-Object -First 1
             if (-not $nsisPayloadExe) { throw 'Unpacked NSIS installer payload is missing desk2d.exe!' }
-            Assert-TauriPatchedExeParity -BaseExePath $tauriExe.FullName -PackagedExePath $nsisPayloadExe.FullName -Label 'NSIS'
+            Assert-TauriPatchedExeParity -BaseExePath $tauriExeNsis.FullName -PackagedExePath $nsisPayloadExe.FullName -Label 'NSIS'
           } finally {
             Remove-Item -LiteralPath $nsisStage -Recurse -Force -ErrorAction SilentlyContinue
           }
@@ -297,20 +354,41 @@ jobs:
         run: bash ./desktop/launch-desk2d.sh --smoke-test
       - name: Setup Rust stable toolchain
         uses: dtolnay/rust-toolchain@stable
-      - name: Build Tauri 2 macOS .dmg bundle
+      - name: Build Tauri 2 macOS .dmg and .app bundles (public updater key only; signing runs in isolated publish step)
+        env:
+          TAURI_UPDATER_PUBKEY: ${{ vars.TAURI_UPDATER_PUBKEY }}
         run: |
+          set -euo pipefail
           if [ -f src-tauri/Cargo.lock ]; then
-            npx --yes @tauri-apps/cli@2 build --bundles dmg --config '{"build":{"beforeBuildCommand":""}}' -- --locked
+            cargo test --manifest-path src-tauri/Cargo.toml --locked
           else
-            npx --yes @tauri-apps/cli@2 build --bundles dmg --config '{"build":{"beforeBuildCommand":""}}'
+            cargo test --manifest-path src-tauri/Cargo.toml
+          fi
+          CFG_FILE="${RUNNER_TEMP}/tauri-macos-override.json"
+          trap 'rm -f "$CFG_FILE"' EXIT
+          PUBKEY="${TAURI_UPDATER_PUBKEY:-}"
+          if [ -z "$PUBKEY" ]; then
+            PUBKEY="$(node -e "const c=require('./src-tauri/tauri.conf.json'); console.log(c.plugins?.updater?.pubkey||'');")"
+          fi
+          REPO="${GITHUB_REPOSITORY:-owskov/Desk2D}"
+          PK="$PUBKEY" RP="$REPO" node -e "const cfg={build:{beforeBuildCommand:''}}; if((process.env.PK||'').length>=20){cfg.plugins={updater:{pubkey:process.env.PK,requireSignedVersion:true,endpoints:['https://github.com/'+process.env.RP+'/releases/download/updater-latest/latest.json']}};} require('fs').writeFileSync(process.argv[1], JSON.stringify(cfg,null,2));" "$CFG_FILE"
+          if [ -f src-tauri/Cargo.lock ]; then
+            npx --yes @tauri-apps/cli@2.13.0 build --bundles dmg,app --config "$CFG_FILE" -- --locked
+          else
+            npx --yes @tauri-apps/cli@2.13.0 build --bundles dmg,app --config "$CFG_FILE"
           fi
       - name: Stage macOS release artifacts + SHA-256 + GPL source
         run: |
           set -euo pipefail
           VER="$(node -p "require('./package.json').version")"
+          ARCH_RAW="$(uname -m)"
+          MAC_ARCH="x86_64"
+          if [ "$ARCH_RAW" = "arm64" ] || [ "$ARCH_RAW" = "aarch64" ]; then MAC_ARCH="aarch64"; fi
           mkdir -p release-artifacts-macos
           DMG="$(ls src-tauri/target/release/bundle/dmg/*.dmg | head -n 1)"
           cp "$DMG" "release-artifacts-macos/Desk2D-v${VER}-macos.dmg"
+          APP_BUNDLE="$(ls -d src-tauri/target/release/bundle/macos/*.app | head -n 1)"
+          COPYFILE_DISABLE=1 tar -czf "release-artifacts-macos/Desk2D-v${VER}-macos-${MAC_ARCH}.app.tar.gz" -C "$(dirname "$APP_BUNDLE")" "$(basename "$APP_BUNDLE")"
           git archive --format=zip --prefix="Desk2D-v${VER}/" -o "release-artifacts-macos/Desk2D-v${VER}-source-macos.zip" HEAD
           git rev-parse HEAD > release-artifacts-macos/SOURCE_COMMIT-macos.txt
           (cd release-artifacts-macos && shasum -a 256 * > SHA256SUMS-macos.txt)
@@ -348,12 +426,28 @@ jobs:
         run: bash ./desktop/launch-desk2d.sh --smoke-test
       - name: Setup Rust stable toolchain
         uses: dtolnay/rust-toolchain@stable
-      - name: Build Tauri 2 Linux .deb and .AppImage bundles
+      - name: Build Tauri 2 Linux .deb and .AppImage bundles (public updater key only; signing runs in isolated publish step)
+        env:
+          TAURI_UPDATER_PUBKEY: ${{ vars.TAURI_UPDATER_PUBKEY }}
         run: |
+          set -euo pipefail
           if [ -f src-tauri/Cargo.lock ]; then
-            npx --yes @tauri-apps/cli@2 build --bundles deb,appimage --config '{"build":{"beforeBuildCommand":""}}' -- --locked
+            cargo test --manifest-path src-tauri/Cargo.toml --locked
           else
-            npx --yes @tauri-apps/cli@2 build --bundles deb,appimage --config '{"build":{"beforeBuildCommand":""}}'
+            cargo test --manifest-path src-tauri/Cargo.toml
+          fi
+          CFG_FILE="${RUNNER_TEMP}/tauri-linux-override.json"
+          trap 'rm -f "$CFG_FILE"' EXIT
+          PUBKEY="${TAURI_UPDATER_PUBKEY:-}"
+          if [ -z "$PUBKEY" ]; then
+            PUBKEY="$(node -e "const c=require('./src-tauri/tauri.conf.json'); console.log(c.plugins?.updater?.pubkey||'');")"
+          fi
+          REPO="${GITHUB_REPOSITORY:-owskov/Desk2D}"
+          PK="$PUBKEY" RP="$REPO" node -e "const cfg={build:{beforeBuildCommand:''}}; if((process.env.PK||'').length>=20){cfg.plugins={updater:{pubkey:process.env.PK,requireSignedVersion:true,endpoints:['https://github.com/'+process.env.RP+'/releases/download/updater-latest/latest.json']}};} require('fs').writeFileSync(process.argv[1], JSON.stringify(cfg,null,2));" "$CFG_FILE"
+          if [ -f src-tauri/Cargo.lock ]; then
+            npx --yes @tauri-apps/cli@2.13.0 build --bundles deb,appimage --config "$CFG_FILE" -- --locked
+          else
+            npx --yes @tauri-apps/cli@2.13.0 build --bundles deb,appimage --config "$CFG_FILE"
           fi
       - name: Stage Linux release artifacts + SHA-256 + GPL source
         run: |
@@ -380,6 +474,9 @@ jobs:
     runs-on: ubuntu-latest
     needs: [build-windows-release, build-macos-release, build-linux-release]
     if: startsWith(github.ref, 'refs/tags/v')
+    outputs:
+      has_updater_manifest: ${{ steps.sign-updater.outputs.has_updater_manifest }}
+      release_version: ${{ steps.sign-updater.outputs.release_version }}
     steps:
       - name: Checkout Desk2D
         uses: actions/checkout@v4
@@ -430,6 +527,77 @@ jobs:
           test -f "publish-stage/Desk2D-v${VER}-macos.dmg"
           test -f "publish-stage/Desk2D-v${VER}-linux-amd64.deb"
           test -f "publish-stage/Desk2D-v${VER}-linux-x86_64.AppImage"
+      - name: Sign Tauri updater artifacts & generate latest.json (isolated signing step)
+        id: sign-updater
+        env:
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+          TAURI_UPDATER_PUBKEY: ${{ vars.TAURI_UPDATER_PUBKEY }}
+        run: |
+          set -euo pipefail
+          VER="$(node -p "require('./package.json').version")"
+          echo "release_version=${VER}" >> "$GITHUB_OUTPUT"
+          PUBKEY="${TAURI_UPDATER_PUBKEY:-}"
+          if [ -z "$PUBKEY" ]; then
+            PUBKEY="$(node -e "const c=require('./src-tauri/tauri.conf.json'); console.log(c.plugins?.updater?.pubkey||'');")"
+          fi
+          HAS_PRIV="0"
+          if [ -n "${TAURI_SIGNING_PRIVATE_KEY:-}" ]; then HAS_PRIV="1"; fi
+          HAS_PUB="0"
+          if [ "${#PUBKEY}" -ge 20 ]; then HAS_PUB="1"; fi
+
+          if [ "$HAS_PRIV" = "1" ] && [ "$HAS_PUB" = "0" ]; then
+            echo "::error::TAURI_SIGNING_PRIVATE_KEY is set without TAURI_UPDATER_PUBKEY!"
+            exit 1
+          fi
+          if [ "$HAS_PUB" = "1" ] && [ "$HAS_PRIV" = "0" ]; then
+            echo "::error::TAURI_UPDATER_PUBKEY is set without TAURI_SIGNING_PRIVATE_KEY!"
+            exit 1
+          fi
+
+          if [ "$HAS_PRIV" = "1" ] && [ "$HAS_PUB" = "1" ]; then
+            SIGN_TARGETS=(
+              "publish-stage/Desk2D-v${VER}-win-x64-setup.exe"
+              "publish-stage/Desk2D-v${VER}-linux-x86_64.AppImage"
+            )
+            REQ_PLATFORMS="windows-x86_64-nsis,windows-x86_64,linux-x86_64"
+            if [ -f "publish-stage/Desk2D-v${VER}-macos-aarch64.app.tar.gz" ]; then
+              SIGN_TARGETS+=("publish-stage/Desk2D-v${VER}-macos-aarch64.app.tar.gz")
+              REQ_PLATFORMS="${REQ_PLATFORMS},darwin-aarch64"
+            elif [ -f "publish-stage/Desk2D-v${VER}-macos-x86_64.app.tar.gz" ]; then
+              SIGN_TARGETS+=("publish-stage/Desk2D-v${VER}-macos-x86_64.app.tar.gz")
+              REQ_PLATFORMS="${REQ_PLATFORMS},darwin-x86_64"
+            else
+              echo "::error::Expected macOS .app.tar.gz updater artifact is missing from publish-stage!"
+              exit 1
+            fi
+
+            # Keep TAURI_SIGNING_PRIVATE_KEY & TAURI_SIGNING_PRIVATE_KEY_PASSWORD strictly in env (never CLI argv).
+            export TAURI_SIGNING_PRIVATE_KEY_PASSWORD="${TAURI_SIGNING_PRIVATE_KEY_PASSWORD:-}"
+            export TAURI_UPDATER_PUBKEY="$PUBKEY"
+
+            for TARGET in "${SIGN_TARGETS[@]}"; do
+              echo "Signing $TARGET (version-bound to $VER)..."
+              npx --yes @tauri-apps/cli@2.13.0 signer sign --app-version "$VER" "$TARGET"
+              test -s "${TARGET}.sig"
+            done
+
+            node scripts/generate-tauri-updater-manifest.mjs \
+              --dir publish-stage \
+              --version "$VER" \
+              --repo "${{ github.repository }}" \
+              --verify-env-pubkey \
+              --require-platforms "$REQ_PLATFORMS" \
+              --out publish-stage/latest.json
+            test -s publish-stage/latest.json
+            echo "has_updater_manifest=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "Updater signing keys not configured — skipping .sig and latest.json generation."
+            echo "has_updater_manifest=false" >> "$GITHUB_OUTPUT"
+          fi
+      - name: Build unified SHA256SUMS.txt
+        run: |
+          set -euo pipefail
           (cd publish-stage && sha256sum * | sort -k2 > SHA256SUMS.txt)
           cat publish-stage/SHA256SUMS.txt
       - name: Publish GitHub Release (all platforms + GPL source + SHA256SUMS)
@@ -441,3 +609,251 @@ jobs:
           prerelease: ${{ contains(github.ref_name, '-') }}
           files: |
             publish-stage/*
+      - name: Upload signed updater manifest for serialized rolling publish
+        if: steps.sign-updater.outputs.has_updater_manifest == 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: desk2d-updater-manifest
+          path: publish-stage/latest.json
+          retention-days: 1
+
+  update-rolling-manifest:
+    name: Update Rolling Updater Manifest (updater-latest)
+    runs-on: ubuntu-latest
+    needs: [publish-release]
+    if: startsWith(github.ref, 'refs/tags/v') && needs.publish-release.outputs.has_updater_manifest == 'true'
+    concurrency:
+      group: desk2d-updater-latest
+      cancel-in-progress: false
+      queue: max
+    steps:
+      - name: Download signed latest.json
+        uses: actions/download-artifact@v4
+        with:
+          name: desk2d-updater-manifest
+          path: rolling-stage
+      - name: Serialized anti-rollback check against GitHub Releases API
+        id: anti-rollback
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VER: ${{ needs.publish-release.outputs.release_version }}
+          REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          test -s rolling-stage/latest.json
+          SHOULD_ROLL="$(node - <<'EOF'
+          const fs = require('node:fs');
+          const STRICT_SEMVER = /^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)(?:-((?:0|[1-9]\d*|\d*[A-Za-z-][0-9A-Za-z-]*)(?:\.(?:0|[1-9]\d*|\d*[A-Za-z-][0-9A-Za-z-]*))*))?(?:\+([0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*))?$/;
+          const parse = (v) => {
+            const raw = String(v || '').trim().replace(/^v/i, '');
+            const m = raw.match(STRICT_SEMVER);
+            if (!m) return null;
+            return {
+              maj: BigInt(m[1]),
+              min: BigInt(m[2]),
+              pat: BigInt(m[3]),
+              pre: m[4] ? m[4].split('.').map((p) => (/^(?:0|[1-9]\d*)$/.test(p) ? BigInt(p) : p)) : [],
+            };
+          };
+          const cmpBig = (a, b) => (a < b ? -1 : a > b ? 1 : 0);
+          const cmp = (a, b) => {
+            const pa = parse(a);
+            const pb = parse(b);
+            if (!pa || !pb) return null;
+            if (pa.maj !== pb.maj) return cmpBig(pa.maj, pb.maj);
+            if (pa.min !== pb.min) return cmpBig(pa.min, pb.min);
+            if (pa.pat !== pb.pat) return cmpBig(pa.pat, pb.pat);
+            if (!pa.pre.length && !pb.pre.length) return 0;
+            if (!pa.pre.length) return 1;
+            if (!pb.pre.length) return -1;
+            for (let i = 0; i < Math.max(pa.pre.length, pb.pre.length); i++) {
+              if (i >= pa.pre.length) return -1;
+              if (i >= pb.pre.length) return 1;
+              const x = pa.pre[i];
+              const y = pb.pre[i];
+              if (x === y) continue;
+              if (typeof x === 'bigint' && typeof y === 'bigint') return cmpBig(x, y);
+              if (typeof x === 'bigint') return -1;
+              if (typeof y === 'bigint') return 1;
+              return x < y ? -1 : 1;
+            }
+            return 0;
+          };
+          const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+          const appendSummary = (line) => {
+            if (process.env.GITHUB_STEP_SUMMARY) {
+              fs.appendFileSync(process.env.GITHUB_STEP_SUMMARY, line + '\n', 'utf8');
+            }
+          };
+          const fetchHighestPublishedRelease = async (repo, apiHeaders) => {
+            let url = 'https://api.github.com/repos/' + repo + '/releases?per_page=100';
+            let highest = null;
+            for (let page = 0; page < 10 && url; page++) {
+              const res = await fetch(url, { headers: apiHeaders, signal: AbortSignal.timeout(15000) });
+              if (!res.ok) return { ok: false, status: res.status };
+              const list = await res.json();
+              if (!Array.isArray(list)) return { ok: false, status: 500 };
+              for (const item of list) {
+                if (!item || item.draft || item.tag_name === 'updater-latest') continue;
+                const tag = String(item.tag_name || '').trim().replace(/^v/i, '');
+                if (!parse(tag)) continue;
+                if (highest === null || cmp(tag, highest) > 0) highest = tag;
+              }
+              const link = res.headers.get('link') || '';
+              const nextMatch = link.match(/<([^>]+)>;\s*rel="next"/i);
+              url = nextMatch ? nextMatch[1] : null;
+            }
+            if (url) return { ok: false, status: 500 };
+            return { ok: true, highest };
+          };
+          (async () => {
+            const candidateVer = String(process.env.VER || '').trim();
+            const staged = JSON.parse(fs.readFileSync('rolling-stage/latest.json', 'utf8'));
+            if (!parse(candidateVer) || String(staged.version || '').trim() !== candidateVer) {
+              console.error('::warning::Candidate version failed strict SemVer 2.0.0 validation or did not match staged latest.json; skipping rolling update (fail-closed).');
+              appendSummary('- Rolling manifest skipped (fail-closed): candidate version failed strict SemVer 2.0.0 validation.');
+              console.log('false');
+              return;
+            }
+            const apiHeaders = {
+              Accept: 'application/vnd.github+json',
+              Authorization: 'Bearer ' + process.env.GH_TOKEN,
+              'X-GitHub-Api-Version': '2022-11-28',
+            };
+            const relUrl = 'https://api.github.com/repos/' + process.env.REPO + '/releases/tags/updater-latest';
+            for (let attempt = 1; attempt <= 3; attempt++) {
+              try {
+                const res = await fetch(relUrl, { headers: apiHeaders, signal: AbortSignal.timeout(15000) });
+                if (res.status === 404) {
+                  // Even when updater-latest does not exist yet (or was deleted), verify against
+                  // published releases so re-running an old tag cannot bootstrap an outdated feed.
+                  const scan = await fetchHighestPublishedRelease(process.env.REPO, apiHeaders);
+                  if (!scan.ok) {
+                    if (attempt < 3) {
+                      await sleep(1000 * attempt);
+                      continue;
+                    }
+                    console.error('::warning::updater-latest does not exist and releases API failed (HTTP ' + scan.status + '); skipping rolling bootstrap (fail-closed).');
+                    appendSummary('- Rolling manifest skipped (fail-closed): failed to verify published releases before bootstrap (HTTP ' + scan.status + ').');
+                    console.log('false');
+                    return;
+                  }
+                  if (scan.highest && cmp(candidateVer, scan.highest) < 0) {
+                    console.error('::warning::updater-latest does not exist, but newer release v' + scan.highest + ' is already published; refusing outdated bootstrap with v' + candidateVer + '.');
+                    appendSummary('- Rolling manifest skipped (anti-rollback): `updater-latest` missing, and published `v' + scan.highest + '` > `v' + candidateVer + '`.');
+                    console.log('false');
+                    return;
+                  }
+                  appendSummary('- Rolling manifest bootstrap approved: publishing `v' + candidateVer + '` to `updater-latest`.');
+                  console.log('true');
+                  return;
+                }
+                if (res.ok) {
+                  const rel = await res.json();
+                  // Only treat completed `state === 'uploaded'` assets as valid; ignore interrupted
+                  // `starter`-state assets left by GitHub 502s so the self-heal branch repairs them!
+                  const asset = Array.isArray(rel.assets)
+                    ? rel.assets.find((a) => a && a.name === 'latest.json' && a.state === 'uploaded' && typeof a.url === 'string')
+                    : null;
+                  if (!asset) {
+                    // Self-heal if a previous upload was interrupted after deleting latest.json:
+                    // verify candidateVer is >= any version noted in updater-latest.body AND >= highest published release!
+                    const bodyMatch = String(rel.body || '').match(/Latest release:\s*`?v?([^`\s]+)`?/i);
+                    const bodyVer = bodyMatch ? bodyMatch[1].replace(/[.,;:]+$/, '') : null;
+                    if (bodyVer && parse(bodyVer) && cmp(candidateVer, bodyVer) < 0) {
+                      console.error('::warning::updater-latest is missing latest.json, but body records newer v' + bodyVer + '; refusing rollback.');
+                      appendSummary('- Rolling manifest skipped (anti-rollback): `updater-latest` missing `latest.json`, but recorded `v' + bodyVer + '` > `v' + candidateVer + '`.');
+                      console.log('false');
+                      return;
+                    }
+                    const scan = await fetchHighestPublishedRelease(process.env.REPO, apiHeaders);
+                    if (!scan.ok) {
+                      if (attempt < 3) {
+                        await sleep(1000 * attempt);
+                        continue;
+                      }
+                      console.error('::warning::updater-latest is missing latest.json and releases API failed (HTTP ' + scan.status + '); skipping rolling update (fail-closed).');
+                      appendSummary('- Rolling manifest skipped (fail-closed): missing `latest.json` and failed to verify published releases (HTTP ' + scan.status + ').');
+                      console.log('false');
+                      return;
+                    }
+                    if (scan.highest && cmp(candidateVer, scan.highest) < 0) {
+                      console.error('::warning::updater-latest is missing latest.json, and newer release v' + scan.highest + ' exists; refusing rollback with v' + candidateVer + '.');
+                      appendSummary('- Rolling manifest skipped (anti-rollback): `updater-latest` missing `latest.json` and published `v' + scan.highest + '` > `v' + candidateVer + '`.');
+                      console.log('false');
+                      return;
+                    }
+                    appendSummary('- Rolling manifest self-heal approved: `updater-latest` was missing `latest.json` and `v' + candidateVer + '` is >= highest published release' + (scan.highest ? ' (`v' + scan.highest + '`)' : '') + '.');
+                    console.log('true');
+                    return;
+                  }
+                  const assetRes = await fetch(asset.url, {
+                    headers: {
+                      Accept: 'application/octet-stream',
+                      Authorization: 'Bearer ' + process.env.GH_TOKEN,
+                      'X-GitHub-Api-Version': '2022-11-28',
+                    },
+                    signal: AbortSignal.timeout(15000),
+                  });
+                  if (!assetRes.ok) {
+                    if (attempt < 3) {
+                      await sleep(1000 * attempt);
+                      continue;
+                    }
+                    console.error('::warning::Could not download existing updater-latest/latest.json asset (HTTP ' + assetRes.status + '); skipping rolling update (fail-closed).');
+                    appendSummary('- Rolling manifest skipped (fail-closed): failed to download existing `latest.json` (HTTP ' + assetRes.status + ').');
+                    console.log('false');
+                    return;
+                  }
+                  const cur = await assetRes.json();
+                  const diff = cmp(candidateVer, cur && cur.version);
+                  if (diff === null) {
+                    console.error('::warning::Existing updater-latest/latest.json has invalid SemVer 2.0.0 version; skipping rolling update (fail-closed).');
+                    appendSummary('- Rolling manifest skipped (fail-closed): existing `latest.json` has invalid SemVer 2.0.0 version.');
+                    console.log('false');
+                    return;
+                  }
+                  if (diff >= 0) {
+                    appendSummary('- Rolling manifest approved: `v' + candidateVer + '` >= current `v' + cur.version + '`.');
+                    console.log('true');
+                  } else {
+                    appendSummary('- Rolling manifest skipped (anti-rollback): current `updater-latest` (`v' + cur.version + '`) is newer than `v' + candidateVer + '`.');
+                    console.log('false');
+                  }
+                  return;
+                }
+                if (attempt < 3) {
+                  await sleep(1000 * attempt);
+                  continue;
+                }
+                console.error('::warning::Could not query updater-latest release via GitHub API (HTTP ' + res.status + '); skipping rolling update (fail-closed).');
+                appendSummary('- Rolling manifest skipped (fail-closed): GitHub Releases API returned HTTP ' + res.status + '.');
+                console.log('false');
+                return;
+              } catch (err) {
+                if (attempt < 3) {
+                  await sleep(1000 * attempt);
+                  continue;
+                }
+                console.error('::warning::Network/timeout error querying updater-latest release; skipping rolling update (fail-closed).');
+                appendSummary('- Rolling manifest skipped (fail-closed): network/timeout error querying `updater-latest`.');
+                console.log('false');
+                return;
+              }
+            }
+          })();
+          EOF
+          )"
+          echo "should_update=${SHOULD_ROLL}" >> "$GITHUB_OUTPUT"
+      - name: Update rolling beta-safe updater-latest manifest release
+        if: steps.anti-rollback.outputs.should_update == 'true'
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: updater-latest
+          name: Desk2D Updater Manifest (Rolling)
+          body: "Rolling Tauri v2 signed update manifest (`latest.json`) for both beta and stable Desk2D desktop releases. Latest release: `${{ github.ref_name }}`."
+          draft: false
+          prerelease: false
+          make_latest: false
+          files: |
+            rolling-stage/latest.json

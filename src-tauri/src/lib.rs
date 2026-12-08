@@ -5,8 +5,13 @@
 use serde::Serialize;
 use std::io::Read;
 use std::path::PathBuf;
-use std::sync::Mutex;
-use tauri::State;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex};
+#[cfg(desktop)]
+use std::time::Duration;
+use tauri::{AppHandle, Manager, State};
+#[cfg(desktop)]
+use tauri_plugin_updater::UpdaterExt;
 
 /// Maximum file size (64 MiB) accepted from CLI file-association launch arguments.
 const MAX_OPEN_FILE_BYTES: u64 = 64 * 1024 * 1024;
@@ -48,12 +53,800 @@ pub struct FileAssociationStatus {
 
 struct PendingFilesState(Mutex<Vec<PathBuf>>);
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RunningInstanceProbe {
+    pub total_count: u32,
+    pub same_session_count: u32,
+    pub other_session_count: u32,
+    pub probe_failed: bool,
+}
+
+impl RunningInstanceProbe {
+    fn blocks_in_app_install(&self) -> Option<&'static str> {
+        if self.probe_failed {
+            Some("INSTANCE_PROBE_FAILED")
+        } else if self.other_session_count > 0 {
+            Some("OTHER_SESSIONS_RUNNING")
+        } else if self.total_count > 1 || self.same_session_count > 1 {
+            Some("OTHER_INSTANCES_RUNNING")
+        } else {
+            None
+        }
+    }
+}
+
+#[derive(Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct DesktopUpdaterCapabilities {
+    pub configured: bool,
+    pub in_app_supported: bool,
+    pub platform: String,
+    pub arch: String,
+    pub bundle_kind: String,
+    pub current_version: String,
+    pub running_instance_count: u32,
+    pub same_session_instance_count: u32,
+    pub other_session_instance_count: u32,
+    pub instance_probe_failed: bool,
+    pub other_instances_running: bool,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct DesktopUpdateCheckResult {
+    pub available: bool,
+    pub current_version: String,
+    pub running_instance_count: u32,
+    pub same_session_instance_count: u32,
+    pub other_session_instance_count: u32,
+    pub instance_probe_failed: bool,
+    pub other_instances_running: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub version: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub date: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub body: Option<String>,
+}
+
+#[derive(Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct DesktopUpdateProgress {
+    pub phase: String,
+    pub downloaded: u64,
+    pub total: Option<u64>,
+    pub version: Option<String>,
+    pub error: Option<String>,
+}
+
+impl Default for DesktopUpdateProgress {
+    fn default() -> Self {
+        Self {
+            phase: "idle".to_string(),
+            downloaded: 0,
+            total: None,
+            version: None,
+            error: None,
+        }
+    }
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct DesktopUpdateDownloadResult {
+    pub ok: bool,
+    pub version: String,
+    pub bytes: usize,
+}
+
+struct UpdaterOpGuard<'a> {
+    flag: &'a AtomicBool,
+}
+
+impl<'a> UpdaterOpGuard<'a> {
+    fn try_acquire(flag: &'a AtomicBool) -> Result<Self, String> {
+        if flag
+            .compare_exchange(false, true, Ordering::SeqCst, Ordering::SeqCst)
+            .is_ok()
+        {
+            Ok(Self { flag })
+        } else {
+            Err("UPDATER_BUSY".to_string())
+        }
+    }
+}
+
+impl Drop for UpdaterOpGuard<'_> {
+    fn drop(&mut self) {
+        self.flag.store(false, Ordering::SeqCst);
+    }
+}
+
+struct DesktopUpdaterState {
+    capabilities: DesktopUpdaterCapabilities,
+    op_in_flight: AtomicBool,
+    progress: Arc<Mutex<DesktopUpdateProgress>>,
+    #[cfg(desktop)]
+    pending_update: Mutex<Option<tauri_plugin_updater::Update>>,
+    #[cfg(all(desktop, windows))]
+    pending_target_dir: Mutex<Option<String>>,
+    #[cfg(desktop)]
+    downloaded_bytes: Mutex<Option<(String, Vec<u8>)>>,
+}
+
+#[cfg(windows)]
+fn probe_running_desk2d_instances() -> RunningInstanceProbe {
+    const TH32CS_SNAPPROCESS: u32 = 0x0000_0002;
+    const INVALID_HANDLE_VALUE: isize = -1;
+    const MAX_PATH_LEN: usize = 260;
+
+    #[repr(C)]
+    struct ProcessEntry32W {
+        dw_size: u32,
+        cnt_usage: u32,
+        th32_process_id: u32,
+        th32_default_heap_id: usize,
+        th32_module_id: u32,
+        cnt_threads: u32,
+        th32_parent_process_id: u32,
+        pc_pri_class_base: i32,
+        dw_flags: u32,
+        sz_exe_file: [u16; MAX_PATH_LEN],
+    }
+
+    #[link(name = "kernel32")]
+    extern "system" {
+        fn GetCurrentProcessId() -> u32;
+        fn ProcessIdToSessionId(dwProcessId: u32, pSessionId: *mut u32) -> i32;
+        fn CreateToolhelp32Snapshot(dwFlags: u32, th32ProcessID: u32) -> isize;
+        fn Process32FirstW(hSnapshot: isize, lppe: *mut ProcessEntry32W) -> i32;
+        fn Process32NextW(hSnapshot: isize, lppe: *mut ProcessEntry32W) -> i32;
+        fn CloseHandle(hObject: isize) -> i32;
+    }
+
+    let current_exe_name = std::env::current_exe()
+        .ok()
+        .and_then(|p| p.file_name().map(|n| n.to_string_lossy().to_ascii_lowercase()))
+        .unwrap_or_else(|| "desk2d.exe".to_string());
+
+    unsafe {
+        let self_pid = GetCurrentProcessId();
+        let mut self_session: u32 = 0;
+        let has_self_session = ProcessIdToSessionId(self_pid, &mut self_session) != 0;
+
+        let snap = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0);
+        if snap == INVALID_HANDLE_VALUE || snap == 0 {
+            return RunningInstanceProbe {
+                total_count: 0,
+                same_session_count: 0,
+                other_session_count: 0,
+                probe_failed: true,
+            };
+        }
+        let mut entry: ProcessEntry32W = std::mem::zeroed();
+        entry.dw_size = std::mem::size_of::<ProcessEntry32W>() as u32;
+        let mut total_count: u32 = 0;
+        let mut same_session_count: u32 = 0;
+        let mut other_session_count: u32 = 0;
+        let first_ok = Process32FirstW(snap, &mut entry) != 0;
+        if first_ok {
+            loop {
+                let nul_pos = entry
+                    .sz_exe_file
+                    .iter()
+                    .position(|&c| c == 0)
+                    .unwrap_or(MAX_PATH_LEN);
+                let name = String::from_utf16_lossy(&entry.sz_exe_file[..nul_pos])
+                    .to_ascii_lowercase();
+                if name == current_exe_name || name == "desk2d.exe" {
+                    total_count = total_count.saturating_add(1);
+                    if entry.th32_process_id == self_pid {
+                        same_session_count = same_session_count.saturating_add(1);
+                    } else if has_self_session {
+                        let mut proc_session: u32 = 0;
+                        if ProcessIdToSessionId(entry.th32_process_id, &mut proc_session) != 0
+                            && proc_session == self_session
+                        {
+                            same_session_count = same_session_count.saturating_add(1);
+                        } else {
+                            // Different RDS session or access-denied session query -> fail closed as other session.
+                            other_session_count = other_session_count.saturating_add(1);
+                        }
+                    } else {
+                        other_session_count = other_session_count.saturating_add(1);
+                    }
+                }
+                if Process32NextW(snap, &mut entry) == 0 {
+                    break;
+                }
+            }
+        }
+        CloseHandle(snap);
+        if !first_ok || total_count == 0 {
+            return RunningInstanceProbe {
+                total_count: 0,
+                same_session_count: 0,
+                other_session_count: 0,
+                probe_failed: true,
+            };
+        }
+        RunningInstanceProbe {
+            total_count,
+            same_session_count,
+            other_session_count,
+            probe_failed: false,
+        }
+    }
+}
+
+#[cfg(not(windows))]
+fn probe_running_desk2d_instances() -> RunningInstanceProbe {
+    RunningInstanceProbe {
+        total_count: 1,
+        same_session_count: 1,
+        other_session_count: 0,
+        probe_failed: false,
+    }
+}
+
+fn detect_desktop_bundle_kind() -> (&'static str, bool) {
+    use tauri::utils::config::BundleType;
+    match tauri::utils::platform::bundle_type() {
+        Some(BundleType::Nsis) => ("nsis", true),
+        Some(BundleType::Msi) => ("msi", false),
+        Some(BundleType::App) | Some(BundleType::Dmg) => ("macos", true),
+        Some(BundleType::AppImage) => ("appimage", true),
+        Some(BundleType::Deb) | Some(BundleType::Rpm) => ("deb", false),
+        Some(_) => ("unknown", false),
+        None => {
+            #[cfg(target_os = "windows")]
+            {
+                ("nsis", true)
+            }
+            #[cfg(target_os = "macos")]
+            {
+                ("macos", true)
+            }
+            #[cfg(target_os = "linux")]
+            {
+                if std::env::var_os("APPIMAGE").is_some() {
+                    ("appimage", true)
+                } else {
+                    ("deb", false)
+                }
+            }
+            #[cfg(not(any(target_os = "windows", target_os = "macos", target_os = "linux")))]
+            {
+                ("unknown", false)
+            }
+        }
+    }
+}
+
+fn has_unsafe_url_path_tokens(path_and_more: &str) -> bool {
+    let lower = path_and_more.to_ascii_lowercase();
+    lower.contains("..")
+        || lower.contains("%2e")
+        || lower.contains("%2f")
+        || lower.contains("%5c")
+        || lower.contains('\\')
+}
+
+fn is_allowed_update_download_url(raw: &str) -> bool {
+    let trimmed = raw.trim();
+    if trimmed.is_empty() || trimmed.len() > 2048 {
+        return false;
+    }
+    if trimmed
+        .chars()
+        .any(|c| c.is_control() || c.is_whitespace() || matches!(c, '\\' | '"' | '\'' | '`' | '<' | '>'))
+    {
+        return false;
+    }
+    let rest = match trimmed.strip_prefix("https://") {
+        Some(r) if !r.is_empty() => r,
+        _ => return false,
+    };
+    let authority_end = rest.find(['/', '?', '#']).unwrap_or(rest.len());
+    let authority = &rest[..authority_end];
+    let path_and_more = &rest[authority_end..];
+    if authority.is_empty() || authority.contains('@') || authority.contains(':') {
+        return false;
+    }
+    if has_unsafe_url_path_tokens(path_and_more) {
+        return false;
+    }
+    let host_lower = authority.to_ascii_lowercase();
+    if matches!(
+        host_lower.as_str(),
+        "desk2d.com"
+            | "www.desk2d.com"
+            | "objects.githubusercontent.com"
+            | "release-assets.githubusercontent.com"
+    ) {
+        return true;
+    }
+    if host_lower == "github.com" && path_and_more.starts_with("/owskov/Desk2D/releases/download/") {
+        return true;
+    }
+    false
+}
+
+fn is_valid_updater_plugin_config(cfg: &serde_json::Value) -> bool {
+    let obj = match cfg.as_object() {
+        Some(o) => o,
+        None => return false,
+    };
+    let pubkey = match obj.get("pubkey").and_then(|v| v.as_str()) {
+        Some(s) => s.trim(),
+        None => return false,
+    };
+    if pubkey.len() < 20
+        || pubkey.chars().any(|c| c.is_whitespace())
+        || pubkey.to_ascii_lowercase().contains("placeholder")
+        || pubkey.to_ascii_lowercase().contains("replace_me")
+    {
+        return false;
+    }
+    let endpoints = match obj.get("endpoints").and_then(|v| v.as_array()) {
+        Some(arr) if !arr.is_empty() => arr,
+        _ => return false,
+    };
+    endpoints.iter().all(|ep| {
+        ep.as_str()
+            .map(is_allowed_update_download_url)
+            .unwrap_or(false)
+    })
+}
+
+#[cfg(any(windows, test))]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum WinTokenElevation {
+    /// Already elevated OR UAC split-token administrator (TokenElevationTypeFull / Limited):
+    /// a `highestAvailable` NSIS installer spawned via ShellExecute will elevate to Admin.
+    AdminCapable,
+    /// Standard non-admin user (TokenElevationTypeDefault with TokenElevation == 0):
+    /// a `highestAvailable` NSIS installer runs unelevated as CurrentUser.
+    StandardUser,
+    /// Elevation query failed: fail closed.
+    Unknown,
+}
+
+#[cfg(any(windows, test))]
+fn has_forwarded_nsis_scope_override_arg<I, S>(args: I) -> bool
+where
+    I: IntoIterator<Item = S>,
+    S: AsRef<str>,
+{
+    for arg in args {
+        let lower = arg.as_ref().to_ascii_lowercase();
+        if lower.contains("/currentuser")
+            || lower.contains("/allusers")
+            || lower.contains("/d=")
+            || lower.contains("/desk2d_target=")
+        {
+            return true;
+        }
+    }
+    false
+}
+
+#[cfg(any(windows, test))]
+fn clean_win_dir_preserve_case(raw: &str) -> Option<String> {
+    let trimmed = raw
+        .trim()
+        .trim_matches('"')
+        .trim_end_matches(['\\', '/']);
+    let cleaned = if let Some(rest) = trimmed.strip_prefix("\\\\?\\UNC\\") {
+        format!("\\\\{rest}")
+    } else {
+        trimmed.trim_start_matches("\\\\?\\").to_string()
+    };
+    if cleaned.is_empty()
+        || cleaned.contains('"')
+        || cleaned.contains('\r')
+        || cleaned.contains('\n')
+    {
+        return None;
+    }
+    // Require an absolute non-root Windows path (either "X:\..." drive path or "\\server\share\..." UNC,
+    // excluding Win32 device namespaces "\\.\" / "\\?\" as well as relative paths and bare drives "C:").
+    let b = cleaned.as_bytes();
+    let is_abs_drive = b.len() >= 4 && b[0].is_ascii_alphabetic() && b[1] == b':' && b[2] == b'\\';
+    let is_unc = cleaned.starts_with("\\\\")
+        && !cleaned.starts_with("\\\\.\\")
+        && !cleaned.starts_with("\\\\?\\")
+        && cleaned.len() >= 5;
+    if !is_abs_drive && !is_unc {
+        return None;
+    }
+    Some(cleaned)
+}
+
+#[cfg(any(windows, test))]
+fn evaluate_nsis_scope_match(
+    elevation: WinTokenElevation,
+    hklm_has_current_user_flag: bool,
+    hkcu_has_current_user_flag: bool,
+    exe_dir_norm: &str,
+    hklm_manu_dir_norm: Option<&str>,
+    hklm_uninst_dir_norm: Option<&str>,
+    hkcu_manu_dir_norm: Option<&str>,
+    hkcu_uninst_dir_norm: Option<&str>,
+) -> bool {
+    if exe_dir_norm.is_empty() {
+        return false;
+    }
+    let will_elevate = match elevation {
+        WinTokenElevation::AdminCapable => true,
+        WinTokenElevation::StandardUser => false,
+        WinTokenElevation::Unknown => return false,
+    };
+    // Exact mirror of NSIS 3.13 MultiUser.nsh (lines 274-280) with MULTIUSER_EXECUTIONLEVEL Highest
+    // and MULTIUSER_INSTALLMODE_DEFAULT_REGISTRY_VALUENAME "CurrentUser":
+    // An elevated installer starts in AllUsers and switches to CurrentUser ONLY IF
+    // HKLM\<UNINSTKEY>\CurrentUser is empty AND HKCU\<UNINSTKEY>\CurrentUser is non-empty.
+    let switches_to_current_user = !hklm_has_current_user_flag && hkcu_has_current_user_flag;
+    let target_is_all_users = will_elevate && !switches_to_current_user;
+    let (manu_dir, uninst_dir) = if target_is_all_users {
+        (hklm_manu_dir_norm, hklm_uninst_dir_norm)
+    } else {
+        (hkcu_manu_dir_norm, hkcu_uninst_dir_norm)
+    };
+
+    // Require BOTH explicit MANUPRODUCTKEY (used by RestorePreviousInstallLocation) AND
+    // Uninstall\Desk2D\InstallLocation to match the running binary's directory (never guess
+    // fallback folders like %LOCALAPPDATA%\Desk2D vs FOLDERID_UserProgramFiles\Desk2D).
+    let registered_manu = manu_dir.filter(|s| !s.is_empty());
+    let registered_uninst = uninst_dir.filter(|s| !s.is_empty());
+
+    match (registered_manu, registered_uninst) {
+        (Some(manu), Some(uninst)) => manu == exe_dir_norm && uninst == exe_dir_norm,
+        _ => false,
+    }
+}
+
+impl DesktopUpdaterState {
+    fn new(configured: bool, current_version: String) -> Self {
+        let (bundle_kind, bundle_supports_in_app) = detect_desktop_bundle_kind();
+        let probe = probe_running_desk2d_instances();
+        Self {
+            capabilities: DesktopUpdaterCapabilities {
+                configured,
+                // Store static build/bundle capability here; transient host state (active MSI mutex,
+                // WiX coexistence, NSIS MultiUser scope) is evaluated dynamically per check/install.
+                in_app_supported: configured && bundle_supports_in_app,
+                platform: std::env::consts::OS.to_string(),
+                arch: std::env::consts::ARCH.to_string(),
+                bundle_kind: bundle_kind.to_string(),
+                current_version,
+                running_instance_count: probe.total_count,
+                same_session_instance_count: probe.same_session_count,
+                other_session_instance_count: probe.other_session_count,
+                instance_probe_failed: probe.probe_failed,
+                other_instances_running: probe.blocks_in_app_install().is_some(),
+            },
+            op_in_flight: AtomicBool::new(false),
+            progress: Arc::new(Mutex::new(DesktopUpdateProgress::default())),
+            #[cfg(desktop)]
+            pending_update: Mutex::new(None),
+            #[cfg(all(desktop, windows))]
+            pending_target_dir: Mutex::new(None),
+            #[cfg(desktop)]
+            downloaded_bytes: Mutex::new(None),
+        }
+    }
+
+    fn effective_in_app_supported(&self) -> bool {
+        self.capabilities.configured
+            && self.capabilities.in_app_supported
+            && !win_assoc::has_conflicting_wix_msi_install()
+            && !win_assoc::has_nsis_scope_mismatch()
+    }
+}
+
 fn is_supported_cad_file(path: &std::path::Path) -> bool {
     let ext = match path.extension().and_then(|e| e.to_str()) {
         Some(s) => s.to_ascii_lowercase(),
         None => return false,
     };
     matches!(ext.as_str(), "f2d" | "dwt" | "dxf" | "dwg" | "pdf" | "svg")
+}
+
+/// Returns true if a Windows NTFS ACCESS_MASK grants any write, create, append, delete,
+/// attribute/EA modification, DACL modification, or take-ownership right.
+#[cfg_attr(not(windows), allow(dead_code))]
+fn is_write_access_mask(mask: u32) -> bool {
+    // GENERIC_WRITE (0x4000_0000) | GENERIC_ALL (0x1000_0000) | DELETE (0x0001_0000) |
+    // WRITE_DAC (0x0004_0000) | WRITE_OWNER (0x0008_0000) | FILE_WRITE_DATA (0x0002) |
+    // FILE_APPEND_DATA (0x0004) | FILE_WRITE_EA (0x0010) | FILE_DELETE_CHILD (0x0040) |
+    // FILE_WRITE_ATTRIBUTES (0x0100)
+    const WRITE_MASK: u32 = 0x500D_0156;
+    (mask & WRITE_MASK) != 0
+}
+
+/// Returns true if an effective (non-INHERIT_ONLY) ACE on a Windows volume root (e.g. `C:\`)
+/// grants any permission that could delete/rename a protected first-level directory (such as
+/// `C:\Program Files`) or tamper with root security metadata. Stock Windows grants
+/// `Authenticated Users` only `FILE_APPEND_DATA` (0x04, CreateDirectories) on `C:\`, which
+/// cannot delete or rename existing directories and is therefore excluded here.
+#[cfg_attr(not(windows), allow(dead_code))]
+fn is_root_rename_or_acl_mask(mask: u32) -> bool {
+    const ROOT_DANGEROUS_MASK: u32 = 0x500D_0152;
+    (mask & ROOT_DANGEROUS_MASK) != 0
+}
+
+/// Validates a canonical 53-char 128-bit NTFS/ReFS File ID
+/// (`"XXXXXXXX:XXXXXXXX:XXXXXXXX:XXXXXXXX:XXXXXXXX:XXXXXXXX"` with uppercase hex digits),
+/// matching NSIS `Desk2DIsValidFileId` / `Desk2DGetFileId` (`GetFileInformationByHandleEx(FileIdInfo)`).
+#[cfg_attr(not(windows), allow(dead_code))]
+fn is_valid_file_id_128(s: &str) -> bool {
+    let bytes = s.as_bytes();
+    if bytes.len() != 53 {
+        return false;
+    }
+    for (idx, &b) in bytes.iter().enumerate() {
+        if idx % 9 == 8 {
+            if b != b':' {
+                return false;
+            }
+        } else if !(b.is_ascii_digit() || matches!(b, b'A'..=b'F')) {
+            return false;
+        }
+    }
+    true
+}
+
+/// Validates a canonical 64-char uppercase hex SHA-256 content digest, matching NSIS
+/// `Desk2DIsValidSha256` / `Desk2DHashFileSha256`.
+#[cfg_attr(not(windows), allow(dead_code))]
+fn is_valid_sha256_hex(s: &str) -> bool {
+    let bytes = s.as_bytes();
+    bytes.len() == 64
+        && bytes
+            .iter()
+            .all(|&b| b.is_ascii_digit() || matches!(b, b'A'..=b'F'))
+}
+
+/// Strict SemVer 2.0.0 validator (`MAJOR.MINOR.PATCH[-prerelease][+build]`) with no extra
+/// runtime crates, matching `nsis_tauri_utils::SemverCompare($v, "__INVALID__") == "1"`.
+#[cfg_attr(not(windows), allow(dead_code))]
+fn is_valid_semver_strict(s: &str) -> bool {
+    if s.is_empty() || s.len() > 96 || !s.is_ascii() {
+        return false;
+    }
+    let (without_build, build_opt) = match s.split_once('+') {
+        Some((a, b)) => (a, Some(b)),
+        None => (s, None),
+    };
+    if let Some(build) = build_opt {
+        if build.is_empty()
+            || build
+                .split('.')
+                .any(|id| id.is_empty() || !id.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-'))
+        {
+            return false;
+        }
+    }
+    let (core, pre_opt) = match without_build.split_once('-') {
+        Some((a, b)) => (a, Some(b)),
+        None => (without_build, None),
+    };
+    let mut parts = core.split('.');
+    for _ in 0..3 {
+        let Some(p) = parts.next() else {
+            return false;
+        };
+        if p.is_empty()
+            || !p.bytes().all(|b| b.is_ascii_digit())
+            || (p.len() > 1 && p.starts_with('0'))
+        {
+            return false;
+        }
+    }
+    if parts.next().is_some() {
+        return false;
+    }
+    if let Some(pre) = pre_opt {
+        if pre.is_empty() {
+            return false;
+        }
+        for id in pre.split('.') {
+            if id.is_empty() || !id.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-') {
+                return false;
+            }
+            if id.bytes().all(|b| b.is_ascii_digit()) && id.len() > 1 && id.starts_with('0') {
+                return false;
+            }
+        }
+    }
+    true
+}
+
+#[cfg_attr(not(windows), allow(dead_code))]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum WalHive {
+    Hklm,
+    Hkcu,
+}
+
+#[cfg_attr(not(windows), allow(dead_code))]
+#[derive(Debug, Clone, PartialEq, Eq)]
+enum TxnMarker {
+    Absent,
+    Pending {
+        hive: WalHive,
+        committed_id: String,
+    },
+    Committed {
+        hive: WalHive,
+        committed_main_sha256: String,
+        committed_uninst_sha256: String,
+    },
+    Invalid,
+}
+
+impl TxnMarker {
+    #[cfg_attr(not(windows), allow(dead_code))]
+    fn hive(&self) -> Option<WalHive> {
+        match self {
+            TxnMarker::Pending { hive, .. } | TxnMarker::Committed { hive, .. } => Some(*hive),
+            TxnMarker::Absent | TxnMarker::Invalid => None,
+        }
+    }
+}
+
+#[cfg_attr(not(windows), allow(dead_code))]
+fn parse_wal_hive(tag: &str) -> Option<WalHive> {
+    match tag {
+        "HKLM" => Some(WalHive::Hklm),
+        "HKCU" => Some(WalHive::Hkcu),
+        _ => None,
+    }
+}
+
+/// Parses raw `desk2d.txn` bytes strictly, matching NSIS `Desk2DReconcilePriorTxn` byte-for-byte:
+/// requires `68 <= len <= 163`, printable ASCII only (`0x20..=0x7E`, rejecting embedded NULs or
+/// control characters), and either:
+/// - `"COMMITTED|<HKLM|HKCU>|<64-hex-main-sha256>|<64-hex-uninst-sha256>"` (exact 144 bytes)
+/// - `"PENDING|<HKLM|HKCU>|<53-char-main-ID>|<1..96-char-SemVer>"` (68..=163 bytes)
+/// Any other payload (including manual-repair `"REPAIR|<HKLM|HKCU>"`) returns `TxnMarker::Invalid`.
+#[cfg_attr(not(windows), allow(dead_code))]
+fn parse_txn_marker_bytes(raw: Option<&[u8]>) -> TxnMarker {
+    let Some(bytes) = raw else {
+        return TxnMarker::Absent;
+    };
+    if bytes.len() < 68 || bytes.len() > 163 {
+        return TxnMarker::Invalid;
+    }
+    if !bytes.iter().all(|&b| (0x20..=0x7E).contains(&b)) {
+        return TxnMarker::Invalid;
+    }
+    let Ok(s) = std::str::from_utf8(bytes) else {
+        return TxnMarker::Invalid;
+    };
+    if let Some(rest) = s.strip_prefix("COMMITTED|") {
+        // Exact "<HKLM|HKCU>|<64-hex-main-sha256>|<64-hex-uninst-sha256>" = 134 bytes (144 total).
+        if rest.len() != 134 || rest.as_bytes()[4] != b'|' || rest.as_bytes()[69] != b'|' {
+            return TxnMarker::Invalid;
+        }
+        let Some(hive) = parse_wal_hive(&rest[..4]) else {
+            return TxnMarker::Invalid;
+        };
+        let main_sha256 = &rest[5..69];
+        let uninst_sha256 = &rest[70..134];
+        if !is_valid_sha256_hex(main_sha256) || !is_valid_sha256_hex(uninst_sha256) {
+            return TxnMarker::Invalid;
+        }
+        return TxnMarker::Committed {
+            hive,
+            committed_main_sha256: main_sha256.to_string(),
+            committed_uninst_sha256: uninst_sha256.to_string(),
+        };
+    }
+    let Some(rest) = s.strip_prefix("PENDING|") else {
+        return TxnMarker::Invalid;
+    };
+    // "<HKLM|HKCU>|<53-char-ID>|<1..96-char-SemVer>"
+    if rest.len() < 60 || rest.as_bytes()[4] != b'|' || rest.as_bytes()[58] != b'|' {
+        return TxnMarker::Invalid;
+    }
+    let Some(hive) = parse_wal_hive(&rest[..4]) else {
+        return TxnMarker::Invalid;
+    };
+    let id = &rest[5..58];
+    let prev_ver = &rest[59..];
+    if !is_valid_file_id_128(id) || !is_valid_semver_strict(prev_ver) {
+        return TxnMarker::Invalid;
+    }
+    TxnMarker::Pending {
+        hive,
+        committed_id: id.to_string(),
+    }
+}
+
+#[cfg_attr(not(windows), allow(dead_code))]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum StartupRecoveryAction {
+    AbortPreserveArtifacts,
+    CleanUpOnly,
+    RestoreUninstOnly,
+    /// Returned when a `PENDING` swap already replaced `desk2d.exe` and `desk2d.exe.preupdate`
+    /// still exists. Startup recovery executes from the running `desk2d.exe` image, so it NEVER
+    /// attempts to overwrite `desk2d.exe` in place and instead preserves all artifacts for
+    /// elevated NSIS `Desk2DReconcilePriorTxn` to perform the two-binary rollback.
+    RestoreBoth,
+}
+
+/// Decides how startup recovery should reconcile two-phase `desk2d.txn` and `.preupdate` backups:
+/// - `Invalid`: fail closed (`AbortPreserveArtifacts`, including `"REPAIR|..."`).
+/// - `Committed { committed_main_sha256, committed_uninst_sha256, .. }`: `NSIS_HOOK_POSTINSTALL`
+///   verified both binaries byte-for-byte and durably persisted BOTH SHA-256 content digests
+///   BEFORE touching any backups. Verify BOTH live binaries are non-empty regular files matching
+///   BOTH SHA-256 content hashes (catching in-place truncation or tampering even when the file's
+///   128-bit ID is unchanged!) before allowing `CleanUpOnly`; otherwise fail closed
+///   (`AbortPreserveArtifacts`).
+/// - `Pending { committed_id, .. }`: uncommitted!
+///   * If `live_main_file_id` is unreadable/missing: fail closed (`AbortPreserveArtifacts`).
+///   * If `live == committed_id`: POSTINSTALL never wrote `COMMITTED|` -> `RestoreBoth` when
+///     `main_pre_exists` (handled exclusively by elevated NSIS `Desk2DReconcilePriorTxn`;
+///     startup recovery preserves all artifacts), or `AbortPreserveArtifacts` if `main_pre` is
+///     unexpectedly missing.
+///   * If `live != committed_id`: `desk2d.exe` is STILL the old binary -> restore
+///     `uninstall.exe.preupdate` if present (`RestoreUninstOnly`), else `CleanUpOnly`.
+/// - `Absent`: heal missing `uninstall.exe` from `uninstall.exe.preupdate` if present; otherwise
+///   `CleanUpOnly`.
+#[cfg_attr(not(windows), allow(dead_code))]
+fn decide_startup_recovery(
+    marker: &TxnMarker,
+    live_main_file_id: Option<&str>,
+    live_main_sha256: Option<&str>,
+    live_uninst_sha256: Option<&str>,
+    uninst_exists: bool,
+    uninst_pre_exists: bool,
+    main_pre_exists: bool,
+) -> StartupRecoveryAction {
+    match marker {
+        TxnMarker::Invalid => StartupRecoveryAction::AbortPreserveArtifacts,
+        TxnMarker::Committed {
+            committed_main_sha256,
+            committed_uninst_sha256,
+            ..
+        } => {
+            if live_main_sha256 == Some(committed_main_sha256.as_str())
+                && uninst_exists
+                && live_uninst_sha256 == Some(committed_uninst_sha256.as_str())
+            {
+                StartupRecoveryAction::CleanUpOnly
+            } else {
+                StartupRecoveryAction::AbortPreserveArtifacts
+            }
+        }
+        TxnMarker::Pending { committed_id, .. } => {
+            let Some(live) = live_main_file_id else {
+                return StartupRecoveryAction::AbortPreserveArtifacts;
+            };
+            if live == committed_id.as_str() {
+                if main_pre_exists {
+                    StartupRecoveryAction::RestoreBoth
+                } else {
+                    StartupRecoveryAction::AbortPreserveArtifacts
+                }
+            } else if uninst_pre_exists {
+                StartupRecoveryAction::RestoreUninstOnly
+            } else {
+                StartupRecoveryAction::CleanUpOnly
+            }
+        }
+        TxnMarker::Absent => {
+            if !uninst_exists && uninst_pre_exists {
+                StartupRecoveryAction::RestoreUninstOnly
+            } else {
+                StartupRecoveryAction::CleanUpOnly
+            }
+        }
+    }
 }
 
 #[cfg(windows)]
@@ -74,10 +867,23 @@ mod win_assoc {
     const HKEY_LOCAL_MACHINE: HKEY = (0x8000_0002u32 as i32) as isize;
     const KEY_READ: REGSAM = 0x0002_0019;
     const KEY_WRITE: REGSAM = 0x0002_0006;
+    const KEY_QUERY_VALUE: REGSAM = 0x0001;
     const KEY_SET_VALUE: REGSAM = 0x0002;
+    const KEY_WOW64_64KEY: REGSAM = 0x0100;
+    const KEY_WOW64_32KEY: REGSAM = 0x0200;
     const REG_SZ: DWORD = 1;
     const REG_EXPAND_SZ: DWORD = 2;
     const ERROR_SUCCESS: LSTATUS = 0;
+    const ERROR_FILE_NOT_FOUND: LSTATUS = 2;
+    const ERROR_PATH_NOT_FOUND: DWORD = 3;
+    const ERROR_NO_MORE_ITEMS: LSTATUS = 259;
+    const TOKEN_QUERY: DWORD = 0x0008;
+    const TOKEN_ELEVATION_TYPE_CLASS: DWORD = 18;
+    const TOKEN_ELEVATION_CLASS: DWORD = 20;
+    const TOKEN_ELEVATION_TYPE_DEFAULT: DWORD = 1;
+    const TOKEN_ELEVATION_TYPE_FULL: DWORD = 2;
+    const TOKEN_ELEVATION_TYPE_LIMITED: DWORD = 3;
+    const SYNCHRONIZE: DWORD = 0x0010_0000;
     const SHCNE_ASSOCCHANGED: i32 = 0x0800_0000;
     const SHCNF_IDLIST: u32 = 0x0000;
     const SW_SHOWNORMAL: i32 = 1;
@@ -163,7 +969,151 @@ mod win_assoc {
 
         fn RegDeleteValueW(hkey: HKEY, value_name: *const u16) -> LSTATUS;
 
+        fn RegEnumKeyExW(
+            hkey: HKEY,
+            dw_index: DWORD,
+            lp_name: *mut u16,
+            lpcch_name: *mut DWORD,
+            lp_reserved: *mut DWORD,
+            lp_class: *mut u16,
+            lpcch_class: *mut DWORD,
+            lpft_last_write_time: *mut core::ffi::c_void,
+        ) -> LSTATUS;
+
+        fn RegFlushKey(hkey: HKEY) -> LSTATUS;
+
         fn RegCloseKey(hkey: HKEY) -> LSTATUS;
+
+        fn OpenProcessToken(
+            process_handle: isize,
+            desired_access: DWORD,
+            token_handle: *mut isize,
+        ) -> i32;
+
+        fn GetTokenInformation(
+            token_handle: isize,
+            token_information_class: DWORD,
+            token_information: *mut core::ffi::c_void,
+            token_information_length: DWORD,
+            return_length: *mut DWORD,
+        ) -> i32;
+
+        fn GetNamedSecurityInfoW(
+            p_object_name: *const u16,
+            object_type: DWORD,
+            security_info: DWORD,
+            ppsid_owner: *mut *mut core::ffi::c_void,
+            ppsid_group: *mut *mut core::ffi::c_void,
+            pp_dacl: *mut *mut core::ffi::c_void,
+            pp_sacl: *mut *mut core::ffi::c_void,
+            pp_security_descriptor: *mut *mut core::ffi::c_void,
+        ) -> DWORD;
+
+        fn GetAclInformation(
+            p_acl: *mut core::ffi::c_void,
+            p_acl_information: *mut core::ffi::c_void,
+            n_acl_information_length: DWORD,
+            dw_acl_information_class: DWORD,
+        ) -> i32;
+
+        fn GetAce(
+            p_acl: *mut core::ffi::c_void,
+            dw_ace_index: DWORD,
+            p_ace: *mut *mut core::ffi::c_void,
+        ) -> i32;
+
+        fn ConvertStringSidToSidW(
+            string_sid: *const u16,
+            sid: *mut *mut core::ffi::c_void,
+        ) -> i32;
+
+        fn EqualSid(
+            p_sid1: *mut core::ffi::c_void,
+            p_sid2: *mut core::ffi::c_void,
+        ) -> i32;
+    }
+
+    #[link(name = "kernel32")]
+    extern "system" {
+        fn GetCurrentProcess() -> isize;
+        fn OpenMutexW(
+            dw_desired_access: DWORD,
+            b_inherit_handle: i32,
+            lp_name: *const u16,
+        ) -> isize;
+        fn GetLastError() -> DWORD;
+        fn CloseHandle(h_object: isize) -> i32;
+        fn GetFileAttributesW(lp_file_name: *const u16) -> DWORD;
+        fn SetFileAttributesW(lp_file_name: *const u16, dw_file_attributes: DWORD) -> i32;
+        fn MoveFileExW(
+            lp_existing_file_name: *const u16,
+            lp_new_file_name: *const u16,
+            dw_flags: DWORD,
+        ) -> i32;
+        fn CreateFileW(
+            lp_file_name: *const u16,
+            dw_desired_access: DWORD,
+            dw_share_mode: DWORD,
+            lp_security_attributes: *const core::ffi::c_void,
+            dw_creation_disposition: DWORD,
+            dw_flags_and_attributes: DWORD,
+            h_template_file: isize,
+        ) -> isize;
+        fn GetFileInformationByHandle(
+            h_file: isize,
+            lp_file_information: *mut core::ffi::c_void,
+        ) -> i32;
+        fn GetFileInformationByHandleEx(
+            h_file: isize,
+            file_information_class: DWORD,
+            lp_file_information: *mut core::ffi::c_void,
+            dw_buffer_size: DWORD,
+        ) -> i32;
+        fn GetVolumeInformationByHandleW(
+            h_file: isize,
+            lp_volume_name_buffer: *mut u16,
+            n_volume_name_size: DWORD,
+            lp_volume_serial_number: *mut DWORD,
+            lp_maximum_component_length: *mut DWORD,
+            lp_file_system_flags: *mut DWORD,
+            lp_file_system_name_buffer: *mut u16,
+            n_file_system_name_size: DWORD,
+        ) -> i32;
+        fn GetDriveTypeW(lp_root_path_name: *const u16) -> DWORD;
+        fn LocalFree(h_mem: *mut core::ffi::c_void) -> *mut core::ffi::c_void;
+    }
+
+    #[link(name = "bcrypt")]
+    extern "system" {
+        fn BCryptOpenAlgorithmProvider(
+            ph_algorithm: *mut isize,
+            psz_alg_id: *const u16,
+            psz_implementation: *const u16,
+            dw_flags: DWORD,
+        ) -> i32;
+        fn BCryptCreateHash(
+            h_algorithm: isize,
+            ph_hash: *mut isize,
+            pb_hash_object: *mut u8,
+            cb_hash_object: DWORD,
+            pb_secret: *const u8,
+            cb_secret: DWORD,
+            dw_flags: DWORD,
+        ) -> i32;
+        fn BCryptHashData(
+            h_hash: isize,
+            pb_input: *const u8,
+            cb_input: DWORD,
+            dw_flags: DWORD,
+        ) -> i32;
+        fn BCryptFinishHash(
+            h_hash: isize,
+            pb_output: *mut u8,
+            cb_output: DWORD,
+            dw_flags: DWORD,
+        ) -> i32;
+        fn BCryptDestroyHash(h_hash: isize) -> i32;
+        fn BCryptCloseAlgorithmProvider(h_algorithm: isize, dw_flags: DWORD) -> i32;
     }
 
     #[link(name = "shell32")]
@@ -204,9 +1154,18 @@ mod win_assoc {
     }
 
     fn reg_read_string(root: HKEY, subkey: &str, value_name: Option<&str>) -> Option<String> {
+        reg_read_string_with_sam(root, subkey, value_name, KEY_READ)
+    }
+
+    fn reg_read_string_with_sam(
+        root: HKEY,
+        subkey: &str,
+        value_name: Option<&str>,
+        sam: REGSAM,
+    ) -> Option<String> {
         let sub_w = to_wide(subkey);
         let mut hkey: HKEY = 0;
-        let rc = unsafe { RegOpenKeyExW(root, sub_w.as_ptr(), 0, KEY_READ, &mut hkey) };
+        let rc = unsafe { RegOpenKeyExW(root, sub_w.as_ptr(), 0, sam, &mut hkey) };
         if rc != ERROR_SUCCESS {
             return None;
         }
@@ -350,6 +1309,1263 @@ mod win_assoc {
             )
         };
         rc2 > 32
+    }
+
+    fn is_windows_installer_active() -> bool {
+        let mtx_w = to_wide("Global\\_MSIExecute");
+        let h = unsafe { OpenMutexW(SYNCHRONIZE, 0, mtx_w.as_ptr()) };
+        if h != 0 {
+            unsafe {
+                CloseHandle(h);
+            }
+            return true;
+        }
+        // Fail closed on ANY error other than ERROR_FILE_NOT_FOUND (2) (matches NSIS & WiX guards).
+        unsafe { GetLastError() != (ERROR_FILE_NOT_FOUND as DWORD) }
+    }
+
+    fn query_token_elevation_capability() -> super::WinTokenElevation {
+        use super::WinTokenElevation;
+        let mut token: isize = 0;
+        let ok_open = unsafe { OpenProcessToken(GetCurrentProcess(), TOKEN_QUERY, &mut token) };
+        if ok_open == 0 || token == 0 {
+            return WinTokenElevation::Unknown;
+        }
+        let mut elev_type: DWORD = 0;
+        let mut ret_len: DWORD = 0;
+        let ok_type = unsafe {
+            GetTokenInformation(
+                token,
+                TOKEN_ELEVATION_TYPE_CLASS,
+                &mut elev_type as *mut DWORD as *mut core::ffi::c_void,
+                std::mem::size_of::<DWORD>() as DWORD,
+                &mut ret_len,
+            )
+        };
+        if ok_type == 0 {
+            unsafe {
+                CloseHandle(token);
+            }
+            return WinTokenElevation::Unknown;
+        }
+        if elev_type == TOKEN_ELEVATION_TYPE_FULL || elev_type == TOKEN_ELEVATION_TYPE_LIMITED {
+            unsafe {
+                CloseHandle(token);
+            }
+            return WinTokenElevation::AdminCapable;
+        }
+        if elev_type == TOKEN_ELEVATION_TYPE_DEFAULT {
+            let mut elevation: DWORD = 0;
+            let mut ret_len2: DWORD = 0;
+            let ok_elev = unsafe {
+                GetTokenInformation(
+                    token,
+                    TOKEN_ELEVATION_CLASS,
+                    &mut elevation as *mut DWORD as *mut core::ffi::c_void,
+                    std::mem::size_of::<DWORD>() as DWORD,
+                    &mut ret_len2,
+                )
+            };
+            unsafe {
+                CloseHandle(token);
+            }
+            if ok_elev == 0 {
+                return WinTokenElevation::Unknown;
+            }
+            return if elevation != 0 {
+                WinTokenElevation::AdminCapable
+            } else {
+                WinTokenElevation::StandardUser
+            };
+        }
+        unsafe {
+            CloseHandle(token);
+        }
+        WinTokenElevation::Unknown
+    }
+
+    fn canonicalize_win_dir(raw: &str) -> String {
+        let trimmed = raw
+            .trim()
+            .trim_matches('"')
+            .trim_end_matches(['\\', '/']);
+        if trimmed.is_empty() {
+            return String::new();
+        }
+        let resolved = std::fs::canonicalize(trimmed)
+            .ok()
+            .map(|p| p.to_string_lossy().into_owned())
+            .unwrap_or_else(|| trimmed.to_string());
+        super::clean_win_dir_preserve_case(&resolved)
+            .unwrap_or_default()
+            .to_lowercase()
+    }
+
+    /// Resolves and returns the exact verified Windows installation directory (case-preserved,
+    /// quote/separator-cleaned) when Tauri's passive NSIS MultiUser installer
+    /// (`MULTIUSER_EXECUTIONLEVEL Highest`) is guaranteed to target the currently running
+    /// `desk2d.exe` installation. Returns `None` on any scope mismatch, missing/divergent
+    /// registry entry, forwarded scope override argument, or unsafe path character.
+    pub fn resolve_verified_nsis_target_dir() -> Option<String> {
+        const DESK2D_UNINST_KEY: &str = "Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\Desk2D";
+        const DESK2D_MANU_KEY: &str = "Software\\desk2d\\Desk2D";
+
+        // Tauri's passive updater forwards process launch args after /ARGS, and NSIS MultiUser.nsh
+        // scans the entire $CMDLINE (including quoted paths) for /CurrentUser or /AllUsers (and NSIS
+        // honors /D=, while our hook validates /DESK2D_TARGET=). Fail closed if any forwarded arg
+        // could override or spoof the verified scope/target.
+        let forwarded_args: Vec<String> = std::env::args_os()
+            .skip(1)
+            .map(|a| a.to_string_lossy().into_owned())
+            .collect();
+        if super::has_forwarded_nsis_scope_override_arg(&forwarded_args) {
+            return None;
+        }
+
+        let exe_dir = std::env::current_exe()
+            .ok()
+            .and_then(|p| p.parent().map(|d| d.to_string_lossy().into_owned()))
+            .filter(|d| !d.is_empty())
+            .map(|d| canonicalize_win_dir(&d))
+            .filter(|d| !d.is_empty())?;
+
+        let elevation = query_token_elevation_capability();
+        #[cfg(target_arch = "x86")]
+        let view_flag = KEY_WOW64_32KEY;
+        #[cfg(not(target_arch = "x86"))]
+        let view_flag = KEY_WOW64_64KEY;
+        let sam_read = KEY_READ | view_flag;
+        let hklm_has_current_user_flag = reg_read_string_with_sam(
+            HKEY_LOCAL_MACHINE,
+            DESK2D_UNINST_KEY,
+            Some("CurrentUser"),
+            sam_read,
+        )
+        .map(|v| !v.trim().is_empty())
+        .unwrap_or(false);
+        let hkcu_has_current_user_flag = reg_read_string_with_sam(
+            HKEY_CURRENT_USER,
+            DESK2D_UNINST_KEY,
+            Some("CurrentUser"),
+            sam_read,
+        )
+        .map(|v| !v.trim().is_empty())
+        .unwrap_or(false);
+
+        let hklm_manu_raw = reg_read_string_with_sam(HKEY_LOCAL_MACHINE, DESK2D_MANU_KEY, None, sam_read);
+        let hkcu_manu_raw = reg_read_string_with_sam(HKEY_CURRENT_USER, DESK2D_MANU_KEY, None, sam_read);
+        let hklm_manu = hklm_manu_raw.as_deref().map(canonicalize_win_dir);
+        let hklm_uninst = reg_read_string_with_sam(
+            HKEY_LOCAL_MACHINE,
+            DESK2D_UNINST_KEY,
+            Some("InstallLocation"),
+            sam_read,
+        )
+        .map(|s| canonicalize_win_dir(&s));
+        let hkcu_manu = hkcu_manu_raw.as_deref().map(canonicalize_win_dir);
+        let hkcu_uninst = reg_read_string_with_sam(
+            HKEY_CURRENT_USER,
+            DESK2D_UNINST_KEY,
+            Some("InstallLocation"),
+            sam_read,
+        )
+        .map(|s| canonicalize_win_dir(&s));
+
+        if !super::evaluate_nsis_scope_match(
+            elevation,
+            hklm_has_current_user_flag,
+            hkcu_has_current_user_flag,
+            &exe_dir,
+            hklm_manu.as_deref(),
+            hklm_uninst.as_deref(),
+            hkcu_manu.as_deref(),
+            hkcu_uninst.as_deref(),
+        ) {
+            return None;
+        }
+
+        let switches_to_current_user = !hklm_has_current_user_flag && hkcu_has_current_user_flag;
+        let target_is_all_users =
+            elevation == super::WinTokenElevation::AdminCapable && !switches_to_current_user;
+        let selected_raw = if target_is_all_users {
+            hklm_manu_raw.as_deref()?
+        } else {
+            hkcu_manu_raw.as_deref()?
+        };
+        let cleaned = super::clean_win_dir_preserve_case(selected_raw)?;
+        let cleaned_path = std::path::Path::new(&cleaned);
+        if !is_local_drive_dir(&cleaned) || !has_no_reparse_points_in_path(cleaned_path) {
+            return None;
+        }
+        // Any update run under an AdminCapable token elevates via MULTIUSER_EXECUTIONLEVEL Highest.
+        // Refuse elevated in-app updates into directories writable by non-admin principals or
+        // containing reparse points so a less-privileged account cannot redirect or tamper with
+        // staged/backup binaries.
+        if elevation == super::WinTokenElevation::AdminCapable
+            && !is_trusted_elevated_install_dir(cleaned_path)
+        {
+            return None;
+        }
+        // Require a stable 128-bit NTFS/ReFS File ID on the running executable so installs on
+        // FAT32/exFAT drives fall back to manual download up front instead of failing at NSIS swap.
+        let cur_exe = std::env::current_exe().ok()?;
+        if !matches!(get_file_id_128(&cur_exe), Ok(Some(_))) {
+            return None;
+        }
+        Some(cleaned)
+    }
+
+    struct LocalFreeGuard(*mut core::ffi::c_void);
+    impl Drop for LocalFreeGuard {
+        fn drop(&mut self) {
+            if !self.0.is_null() {
+                unsafe {
+                    LocalFree(self.0);
+                }
+            }
+        }
+    }
+
+    fn path_to_wide(p: &std::path::Path) -> Vec<u16> {
+        p.as_os_str()
+            .encode_wide()
+            .chain(std::iter::once(0))
+            .collect()
+    }
+
+    fn has_no_reparse_points_in_path(dir: &std::path::Path) -> bool {
+        const INVALID_FILE_ATTRIBUTES: DWORD = 0xFFFF_FFFF;
+        const FILE_ATTRIBUTE_REPARSE_POINT: DWORD = 0x0400;
+
+        let dir_attr = unsafe { GetFileAttributesW(path_to_wide(dir).as_ptr()) };
+        if dir_attr == INVALID_FILE_ATTRIBUTES || (dir_attr & FILE_ATTRIBUTE_REPARSE_POINT) != 0 {
+            return false;
+        }
+        for anc in dir.ancestors().skip(1) {
+            if anc.as_os_str().is_empty() {
+                continue;
+            }
+            let attr = unsafe { GetFileAttributesW(path_to_wide(anc).as_ptr()) };
+            if attr != INVALID_FILE_ATTRIBUTES && (attr & FILE_ATTRIBUTE_REPARSE_POINT) != 0 {
+                return false;
+            }
+        }
+        for file_name in ["desk2d.exe", "uninstall.exe"] {
+            let candidate = dir.join(file_name);
+            let attr = unsafe { GetFileAttributesW(path_to_wide(&candidate).as_ptr()) };
+            if attr != INVALID_FILE_ATTRIBUTES && (attr & FILE_ATTRIBUTE_REPARSE_POINT) != 0 {
+                return false;
+            }
+        }
+        true
+    }
+
+    fn sid_matches_str(sid: *mut core::ffi::c_void, sid_str: &str) -> bool {
+        if sid.is_null() {
+            return false;
+        }
+        let sid_w = to_wide(sid_str);
+        let mut target_sid: *mut core::ffi::c_void = ptr::null_mut();
+        let ok = unsafe { ConvertStringSidToSidW(sid_w.as_ptr(), &mut target_sid) };
+        if ok == 0 || target_sid.is_null() {
+            return false;
+        }
+        let _guard = LocalFreeGuard(target_sid);
+        unsafe { EqualSid(sid, target_sid) != 0 }
+    }
+
+    fn is_trusted_admin_sid(sid: *mut core::ffi::c_void, allow_creator_owner: bool) -> bool {
+        if sid_matches_str(sid, "S-1-5-18")
+            || sid_matches_str(sid, "S-1-5-32-544")
+            || sid_matches_str(
+                sid,
+                "S-1-5-80-956008885-3418522649-1831038044-1853292631-2271478464",
+            )
+        {
+            return true;
+        }
+        allow_creator_owner && sid_matches_str(sid, "S-1-3-0")
+    }
+
+    /// Verifies that an elevated update target directory (including every ancestor directory AND
+    /// the volume root `X:\`):
+    /// 1. Rejects UNC paths and has zero reparse points along the entire path.
+    /// 2. Every non-root directory has an admin-only Owner (SYSTEM / Administrators / TrustedInstaller),
+    ///    a non-null DACL, and zero write/modify/create/delete/DACL/owner permissions for non-admin SIDs.
+    /// 3. The volume root has an admin-only Owner, a non-null DACL, and zero effective
+    ///    (non-INHERIT_ONLY) rename/delete-child/DACL/owner/write permissions for non-admin SIDs.
+    pub fn is_trusted_elevated_install_dir(dir: &std::path::Path) -> bool {
+        const SE_FILE_OBJECT: DWORD = 1;
+        const OWNER_AND_DACL_SECURITY_INFORMATION: DWORD = 0x0000_0005;
+        const ACL_SIZE_INFORMATION_CLASS: DWORD = 2;
+        const ACCESS_ALLOWED_ACE_TYPE: u8 = 0;
+        const ACCESS_ALLOWED_OBJECT_ACE_TYPE: u8 = 5;
+        const ACCESS_ALLOWED_CALLBACK_ACE_TYPE: u8 = 9;
+        const ACCESS_ALLOWED_CALLBACK_OBJECT_ACE_TYPE: u8 = 11;
+        const INHERIT_ONLY_ACE: u8 = 0x08;
+
+        #[repr(C)]
+        struct AclSizeInformation {
+            ace_count: DWORD,
+            acl_bytes_in_use: DWORD,
+            acl_bytes_free: DWORD,
+        }
+
+        #[repr(C)]
+        struct AccessAllowedAceHeader {
+            ace_type: u8,
+            ace_flags: u8,
+            ace_size: u16,
+            mask: DWORD,
+        }
+
+        // Reject UNC paths (\\server\share\...) consistently with NSIS Desk2DIsTrustedElevatedDir.
+        let dir_str = dir.to_string_lossy();
+        if dir_str.starts_with("\\\\") || dir_str.starts_with("//") {
+            return false;
+        }
+        if !has_no_reparse_points_in_path(dir) {
+            return false;
+        }
+
+        let mut checked_any_non_root = false;
+        let mut checked_root = false;
+        for anc in dir.ancestors() {
+            if anc.as_os_str().is_empty() {
+                continue;
+            }
+            let is_root = anc.parent().is_none();
+            if is_root {
+                checked_root = true;
+            } else {
+                checked_any_non_root = true;
+            }
+
+            let anc_w = path_to_wide(anc);
+            let mut owner_sid: *mut core::ffi::c_void = ptr::null_mut();
+            let mut dacl: *mut core::ffi::c_void = ptr::null_mut();
+            let mut sd: *mut core::ffi::c_void = ptr::null_mut();
+            let rc = unsafe {
+                GetNamedSecurityInfoW(
+                    anc_w.as_ptr(),
+                    SE_FILE_OBJECT,
+                    OWNER_AND_DACL_SECURITY_INFORMATION,
+                    &mut owner_sid,
+                    ptr::null_mut(),
+                    &mut dacl,
+                    ptr::null_mut(),
+                    &mut sd,
+                )
+            };
+            let _sd_guard = LocalFreeGuard(sd);
+            if rc != 0 || owner_sid.is_null() || dacl.is_null() {
+                return false;
+            }
+            if !is_trusted_admin_sid(owner_sid, false) {
+                return false;
+            }
+
+            let mut info = AclSizeInformation {
+                ace_count: 0,
+                acl_bytes_in_use: 0,
+                acl_bytes_free: 0,
+            };
+            let ok_info = unsafe {
+                GetAclInformation(
+                    dacl,
+                    (&mut info as *mut AclSizeInformation) as *mut core::ffi::c_void,
+                    std::mem::size_of::<AclSizeInformation>() as DWORD,
+                    ACL_SIZE_INFORMATION_CLASS,
+                )
+            };
+            if ok_info == 0 {
+                return false;
+            }
+
+            for idx in 0..info.ace_count {
+                let mut ace_ptr: *mut core::ffi::c_void = ptr::null_mut();
+                let ok_ace = unsafe { GetAce(dacl, idx, &mut ace_ptr) };
+                if ok_ace == 0 || ace_ptr.is_null() {
+                    return false;
+                }
+                let hdr = unsafe { &*(ace_ptr as *const AccessAllowedAceHeader) };
+                if matches!(
+                    hdr.ace_type,
+                    ACCESS_ALLOWED_OBJECT_ACE_TYPE
+                        | ACCESS_ALLOWED_CALLBACK_ACE_TYPE
+                        | ACCESS_ALLOWED_CALLBACK_OBJECT_ACE_TYPE
+                ) {
+                    return false;
+                }
+                if hdr.ace_type != ACCESS_ALLOWED_ACE_TYPE {
+                    continue;
+                }
+                let is_inherit_only = (hdr.ace_flags & INHERIT_ONLY_ACE) != 0;
+                if is_root {
+                    // On the volume root (e.g. C:\), ignore INHERIT_ONLY ACEs (which do not apply
+                    // to the root itself) and reject any non-admin SID with FILE_DELETE_CHILD,
+                    // DELETE, WRITE_DAC, WRITE_OWNER, GENERIC_WRITE/ALL, etc.
+                    if is_inherit_only || !super::is_root_rename_or_acl_mask(hdr.mask) {
+                        continue;
+                    }
+                    let ace_sid = unsafe { (ace_ptr as *mut u8).add(8) as *mut core::ffi::c_void };
+                    if !is_trusted_admin_sid(ace_sid, false) {
+                        return false;
+                    }
+                } else {
+                    if !super::is_write_access_mask(hdr.mask) {
+                        continue;
+                    }
+                    let ace_sid = unsafe { (ace_ptr as *mut u8).add(8) as *mut core::ffi::c_void };
+                    if !is_trusted_admin_sid(ace_sid, is_inherit_only) {
+                        return false;
+                    }
+                }
+            }
+        }
+
+        checked_any_non_root && checked_root
+    }
+
+    #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+    enum EntryState {
+        Absent,
+        PresentRegular,
+        PresentReparse,
+        Error,
+    }
+
+    /// Inspects the directory entry itself via `GetFileAttributesW` (never follows symlinks!).
+    /// Distinguishes confirmed absence (`ERROR_FILE_NOT_FOUND` / `ERROR_PATH_NOT_FOUND`), regular
+    /// non-directory/non-reparse files, reparse points (including dangling symlinks), and
+    /// directories / transient errors (`STATUS_DELETE_PENDING`, `ERROR_ACCESS_DENIED`, etc.).
+    fn probe_dir_entry(path: &std::path::Path) -> EntryState {
+        const INVALID_FILE_ATTRIBUTES: DWORD = 0xFFFF_FFFF;
+        const FILE_ATTRIBUTE_DIRECTORY: DWORD = 0x0010;
+        const FILE_ATTRIBUTE_REPARSE_POINT: DWORD = 0x0400;
+
+        // Bind path_w to a local so HeapFree cannot run before GetLastError() reads the error code.
+        let path_w = path_to_wide(path);
+        let attr = unsafe { GetFileAttributesW(path_w.as_ptr()) };
+        if attr == INVALID_FILE_ATTRIBUTES {
+            let err = unsafe { GetLastError() };
+            if err == (ERROR_FILE_NOT_FOUND as DWORD) || err == ERROR_PATH_NOT_FOUND {
+                EntryState::Absent
+            } else {
+                EntryState::Error
+            }
+        } else if (attr & FILE_ATTRIBUTE_REPARSE_POINT) != 0 {
+            EntryState::PresentReparse
+        } else if (attr & FILE_ATTRIBUTE_DIRECTORY) != 0 {
+            EntryState::Error
+        } else {
+            EntryState::PresentRegular
+        }
+    }
+
+    fn move_file_replace(src: &std::path::Path, dst: &std::path::Path) -> bool {
+        const INVALID_FILE_ATTRIBUTES: DWORD = 0xFFFF_FFFF;
+        const FILE_ATTRIBUTE_DIRECTORY: DWORD = 0x0010;
+        const FILE_ATTRIBUTE_REPARSE_POINT: DWORD = 0x0400;
+        const FILE_ATTRIBUTE_NORMAL: DWORD = 0x80;
+        // MOVEFILE_REPLACE_EXISTING (0x1) | MOVEFILE_WRITE_THROUGH (0x8) = 0x9 (matches NSIS)
+        const MOVEFILE_REPLACE_WRITE_THROUGH: DWORD = 0x9;
+
+        // Never move a reparse point, directory, or inaccessible source into a live binary slot.
+        if probe_dir_entry(src) != EntryState::PresentRegular {
+            return false;
+        }
+        let src_w = path_to_wide(src);
+        let dst_w = path_to_wide(dst);
+        let dst_attr = unsafe { GetFileAttributesW(dst_w.as_ptr()) };
+        if dst_attr != INVALID_FILE_ATTRIBUTES {
+            if (dst_attr & (FILE_ATTRIBUTE_REPARSE_POINT | FILE_ATTRIBUTE_DIRECTORY)) != 0 {
+                return false;
+            }
+            unsafe {
+                SetFileAttributesW(dst_w.as_ptr(), FILE_ATTRIBUTE_NORMAL);
+            }
+        }
+        unsafe { MoveFileExW(src_w.as_ptr(), dst_w.as_ptr(), MOVEFILE_REPLACE_WRITE_THROUGH) != 0 }
+    }
+
+    /// Matches NSIS `Desk2DIsAbsoluteDriveDir`: requires an absolute non-root local drive path
+    /// (`X:\...`) on `DRIVE_REMOVABLE (2)`, `DRIVE_FIXED (3)`, or `DRIVE_RAMDISK (6)` (rejecting
+    /// UNC paths, device namespaces, relative paths, bare drives, and mapped network drives).
+    fn is_local_drive_dir(cleaned: &str) -> bool {
+        const DRIVE_REMOVABLE: DWORD = 2;
+        const DRIVE_FIXED: DWORD = 3;
+        const DRIVE_RAMDISK: DWORD = 6;
+
+        let b = cleaned.as_bytes();
+        if b.len() < 4 || !b[0].is_ascii_alphabetic() || b[1] != b':' || b[2] != b'\\' {
+            return false;
+        }
+        let root_w = to_wide(&cleaned[..3]);
+        matches!(
+            unsafe { GetDriveTypeW(root_w.as_ptr()) },
+            DRIVE_REMOVABLE | DRIVE_FIXED | DRIVE_RAMDISK
+        )
+    }
+
+    fn same_ntfs_dir(a: &std::path::Path, b: &std::path::Path) -> bool {
+        match (get_file_id_128(a), get_file_id_128(b)) {
+            (Ok(Some(id_a)), Ok(Some(id_b))) => id_a == id_b,
+            _ => false,
+        }
+    }
+
+    fn verify_wal_hive_owns_dir(dir: &std::path::Path, hive: super::WalHive) -> bool {
+        const DESK2D_UNINST_KEY: &str =
+            "Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\Desk2D";
+        #[cfg(target_arch = "x86")]
+        let view_flag = KEY_WOW64_32KEY;
+        #[cfg(not(target_arch = "x86"))]
+        let view_flag = KEY_WOW64_64KEY;
+        let root = match hive {
+            super::WalHive::Hklm => HKEY_LOCAL_MACHINE,
+            super::WalHive::Hkcu => HKEY_CURRENT_USER,
+        };
+        let Some(loc) = reg_read_string_with_sam(
+            root,
+            DESK2D_UNINST_KEY,
+            Some("InstallLocation"),
+            KEY_READ | view_flag,
+        ) else {
+            return false;
+        };
+        let Some(clean_loc) = super::clean_win_dir_preserve_case(&loc) else {
+            return false;
+        };
+        if !is_local_drive_dir(&clean_loc) {
+            return false;
+        }
+        same_ntfs_dir(std::path::Path::new(&clean_loc), dir)
+    }
+
+    fn reconcile_display_version_for_dir(
+        dir: &std::path::Path,
+        running_ver: &str,
+        required_flush_hive: Option<super::WalHive>,
+    ) -> bool {
+        const DESK2D_UNINST_KEY: &str =
+            "Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\Desk2D";
+        #[cfg(target_arch = "x86")]
+        let view_flag = KEY_WOW64_32KEY;
+        #[cfg(not(target_arch = "x86"))]
+        let view_flag = KEY_WOW64_64KEY;
+
+        let sam_read = KEY_READ | view_flag;
+        // Include KEY_QUERY_VALUE (0x0001) alongside KEY_SET_VALUE (0x0002) to satisfy the
+        // documented Win32 RegFlushKey access-right contract.
+        let sam_write_flush = KEY_QUERY_VALUE | KEY_SET_VALUE | view_flag;
+
+        // When a WAL record names its owning hive (HKLM or HKCU), positively identify and flush
+        // THAT EXACT hive + arch view by 128-bit NTFS/ReFS directory identity (immune to NTFS
+        // per-directory case sensitivity, never returning true on zero matches or a sibling hive).
+        if let Some(hive) = required_flush_hive {
+            let root = match hive {
+                super::WalHive::Hklm => HKEY_LOCAL_MACHINE,
+                super::WalHive::Hkcu => HKEY_CURRENT_USER,
+            };
+            let Some(loc) = reg_read_string_with_sam(
+                root,
+                DESK2D_UNINST_KEY,
+                Some("InstallLocation"),
+                sam_read,
+            ) else {
+                return false;
+            };
+            let Some(clean_loc) = super::clean_win_dir_preserve_case(&loc) else {
+                return false;
+            };
+            if !is_local_drive_dir(&clean_loc)
+                || !same_ntfs_dir(std::path::Path::new(&clean_loc), dir)
+            {
+                return false;
+            }
+            let current_reg = reg_read_string_with_sam(
+                root,
+                DESK2D_UNINST_KEY,
+                Some("DisplayVersion"),
+                sam_read,
+            );
+            let already_matches = current_reg.as_deref() == Some(running_ver);
+            let sub_w = to_wide(DESK2D_UNINST_KEY);
+            let mut hkey: HKEY = 0;
+            let rc = unsafe { RegOpenKeyExW(root, sub_w.as_ptr(), 0, sam_write_flush, &mut hkey) };
+            if rc != ERROR_SUCCESS {
+                return false;
+            }
+            let rc_set = if already_matches {
+                ERROR_SUCCESS
+            } else {
+                let val_name_w = to_wide("DisplayVersion");
+                let val_data_w = to_wide(running_ver);
+                unsafe {
+                    RegSetValueExW(
+                        hkey,
+                        val_name_w.as_ptr(),
+                        0,
+                        REG_SZ,
+                        val_data_w.as_ptr() as *const u8,
+                        (val_data_w.len() * 2) as DWORD,
+                    )
+                }
+            };
+            let rc_flush = if rc_set == ERROR_SUCCESS {
+                unsafe { RegFlushKey(hkey) }
+            } else {
+                rc_set
+            };
+            unsafe {
+                RegCloseKey(hkey);
+            }
+            return rc_set == ERROR_SUCCESS && rc_flush == ERROR_SUCCESS;
+        }
+
+        // Require a positive 128-bit NTFS/ReFS directory identity match even on no-WAL self-heal
+        // (never fall back to case-folded path strings that can collide on NTFS case-sensitive dirs).
+        let Some(target_id) = get_file_id_128(dir).ok().flatten() else {
+            return true;
+        };
+
+        let mut all_ok = true;
+        for root in [HKEY_CURRENT_USER, HKEY_LOCAL_MACHINE] {
+            let Some(loc) = reg_read_string_with_sam(
+                root,
+                DESK2D_UNINST_KEY,
+                Some("InstallLocation"),
+                sam_read,
+            ) else {
+                continue;
+            };
+            let dir_matches = super::clean_win_dir_preserve_case(&loc)
+                .filter(|c| is_local_drive_dir(c))
+                .and_then(|c| get_file_id_128(std::path::Path::new(&c)).ok().flatten())
+                .map(|loc_id| loc_id == target_id)
+                .unwrap_or(false);
+            if !dir_matches {
+                continue;
+            }
+            let current_reg = reg_read_string_with_sam(
+                root,
+                DESK2D_UNINST_KEY,
+                Some("DisplayVersion"),
+                sam_read,
+            );
+            if current_reg.as_deref() == Some(running_ver) {
+                continue;
+            }
+            let sub_w = to_wide(DESK2D_UNINST_KEY);
+            let mut hkey: HKEY = 0;
+            let rc = unsafe { RegOpenKeyExW(root, sub_w.as_ptr(), 0, sam_write_flush, &mut hkey) };
+            if rc != ERROR_SUCCESS {
+                all_ok = false;
+                continue;
+            }
+            let val_name_w = to_wide("DisplayVersion");
+            let val_data_w = to_wide(running_ver);
+            let rc_set = unsafe {
+                RegSetValueExW(
+                    hkey,
+                    val_name_w.as_ptr(),
+                    0,
+                    REG_SZ,
+                    val_data_w.as_ptr() as *const u8,
+                    (val_data_w.len() * 2) as DWORD,
+                )
+            };
+            let rc_flush = if rc_set == ERROR_SUCCESS {
+                unsafe { RegFlushKey(hkey) }
+            } else {
+                rc_set
+            };
+            unsafe {
+                RegCloseKey(hkey);
+            }
+            if rc_set != ERROR_SUCCESS || rc_flush != ERROR_SUCCESS {
+                all_ok = false;
+            }
+        }
+        all_ok
+    }
+
+    fn clear_readonly_if_not_reparse(path: &std::path::Path) {
+        const INVALID_FILE_ATTRIBUTES: DWORD = 0xFFFF_FFFF;
+        const FILE_ATTRIBUTE_REPARSE_POINT: DWORD = 0x0400;
+        const FILE_ATTRIBUTE_NORMAL: DWORD = 0x80;
+
+        let path_w = path_to_wide(path);
+        let attr = unsafe { GetFileAttributesW(path_w.as_ptr()) };
+        if attr != INVALID_FILE_ATTRIBUTES && (attr & FILE_ATTRIBUTE_REPARSE_POINT) == 0 {
+            unsafe {
+                SetFileAttributesW(path_w.as_ptr(), FILE_ATTRIBUTE_NORMAL);
+            }
+        }
+    }
+
+    /// Reads the canonical 128-bit NTFS/ReFS Volume Serial + File ID
+    /// (`"XXXXXXXX:XXXXXXXX:XXXXXXXX:XXXXXXXX:XXXXXXXX:XXXXXXXX"`, 53 chars) via
+    /// `GetFileInformationByHandleEx(FileIdInfo = 18)` for BOTH regular files and directories,
+    /// matching NSIS `Desk2DGetFileId`.
+    /// Fails closed (`Err(())`) on filesystems without stable 128-bit FileIdInfo (such as
+    /// FAT32/exFAT, whose directory-offset file IDs mutate on rename) and distinguishes confirmed
+    /// absence (`Ok(None)` on error 2/3) from other open/query errors (`Err(())`).
+    fn get_file_id_128(path: &std::path::Path) -> Result<Option<String>, ()> {
+        const FILE_READ_ATTRIBUTES: DWORD = 0x0080;
+        const FILE_SHARE_ALL: DWORD = 7;
+        const OPEN_EXISTING: DWORD = 3;
+        // FILE_FLAG_BACKUP_SEMANTICS (0x0200_0000) | FILE_FLAG_OPEN_REPARSE_POINT (0x0020_0000)
+        // works identically on regular files AND NTFS/ReFS directories without admin privileges.
+        const FILE_FLAG_BACKUP_AND_OPEN_REPARSE: DWORD = 0x0220_0000;
+        const INVALID_HANDLE_VALUE: isize = -1;
+        const FILE_ID_INFO_CLASS: DWORD = 18;
+
+        // 8-byte aligned to satisfy FILE_ID_INFO's leading ULONGLONG alignment requirement.
+        #[repr(C, align(8))]
+        struct FileIdInfoRaw {
+            words: [u32; 6],
+        }
+
+        let path_w = path_to_wide(path);
+        let h = unsafe {
+            CreateFileW(
+                path_w.as_ptr(),
+                FILE_READ_ATTRIBUTES,
+                FILE_SHARE_ALL,
+                ptr::null(),
+                OPEN_EXISTING,
+                FILE_FLAG_BACKUP_AND_OPEN_REPARSE,
+                0,
+            )
+        };
+        if h == INVALID_HANDLE_VALUE || h == 0 {
+            let err = unsafe { GetLastError() };
+            return if err == (ERROR_FILE_NOT_FOUND as DWORD) || err == ERROR_PATH_NOT_FOUND {
+                Ok(None)
+            } else {
+                Err(())
+            };
+        }
+        // Explicitly allowlist NTFS and ReFS via GetVolumeInformationByHandleW on the opened handle
+        // so FAT32/exFAT drivers (whose directory-offset file IDs mutate on rename) always fail closed.
+        let mut fs_buf = [0u16; 32];
+        let ok_fs = unsafe {
+            GetVolumeInformationByHandleW(
+                h,
+                ptr::null_mut(),
+                0,
+                ptr::null_mut(),
+                ptr::null_mut(),
+                ptr::null_mut(),
+                fs_buf.as_mut_ptr(),
+                fs_buf.len() as DWORD,
+            )
+        };
+        if ok_fs == 0 {
+            unsafe {
+                CloseHandle(h);
+            }
+            return Err(());
+        }
+        let fs_len = fs_buf.iter().position(|&c| c == 0).unwrap_or(fs_buf.len());
+        let fs_name = String::from_utf16_lossy(&fs_buf[..fs_len]);
+        if !fs_name.eq_ignore_ascii_case("NTFS") && !fs_name.eq_ignore_ascii_case("ReFS") {
+            unsafe {
+                CloseHandle(h);
+            }
+            return Err(());
+        }
+
+        let mut raw = FileIdInfoRaw { words: [0u32; 6] };
+        let ok = unsafe {
+            GetFileInformationByHandleEx(
+                h,
+                FILE_ID_INFO_CLASS,
+                (&mut raw as *mut FileIdInfoRaw) as *mut core::ffi::c_void,
+                std::mem::size_of::<FileIdInfoRaw>() as DWORD,
+            )
+        };
+        unsafe {
+            CloseHandle(h);
+        }
+        if ok == 0 {
+            return Err(());
+        }
+        Ok(Some(format!(
+            "{:08X}:{:08X}:{:08X}:{:08X}:{:08X}:{:08X}",
+            raw.words[0], raw.words[1], raw.words[2], raw.words[3], raw.words[4], raw.words[5]
+        )))
+    }
+
+    /// Computes the 64-char uppercase hex SHA-256 content digest of a non-empty regular file via
+    /// Windows CNG (`bcrypt.dll`, zero external crates) AND returns the open `File` handle pinned
+    /// with `FILE_SHARE_READ` (`1`, denying concurrent write, truncate, delete, and rename!),
+    /// matching NSIS `Desk2DHashAndPinFileSha256`.
+    /// Post-open verifies `meta.is_file()`, `meta.len() > 0`, and `GetFileInformationByHandle`
+    /// `(dwFileAttributes & 0x0410) == 0` directly on the pinned handle (zero TOCTOU).
+    /// Distinguishes confirmed absence / 0-byte files (`Ok(None)`) from reparse/dir/I/O errors (`Err(())`).
+    pub(crate) fn sha256_and_pin_file_hex(
+        path: &std::path::Path,
+    ) -> Result<Option<(std::fs::File, String)>, ()> {
+        use std::io::Read;
+        use std::os::windows::fs::OpenOptionsExt;
+        use std::os::windows::io::AsRawHandle;
+        // FILE_FLAG_SEQUENTIAL_SCAN (0x0800_0000) | FILE_FLAG_OPEN_REPARSE_POINT (0x0020_0000)
+        const OPEN_FLAGS: u32 = 0x0820_0000;
+        const FILE_SHARE_READ: u32 = 1;
+        const FILE_ATTR_REPARSE_OR_DIR: DWORD = 0x0410;
+
+        #[repr(C)]
+        struct ByHandleFileInformation {
+            dw_file_attributes: DWORD,
+            _rest: [DWORD; 12],
+        }
+
+        struct BcryptAlgGuard(isize);
+        impl Drop for BcryptAlgGuard {
+            fn drop(&mut self) {
+                if self.0 != 0 {
+                    unsafe {
+                        BCryptCloseAlgorithmProvider(self.0, 0);
+                    }
+                }
+            }
+        }
+        struct BcryptHashGuard(isize);
+        impl Drop for BcryptHashGuard {
+            fn drop(&mut self) {
+                if self.0 != 0 {
+                    unsafe {
+                        BCryptDestroyHash(self.0);
+                    }
+                }
+            }
+        }
+
+        match probe_dir_entry(path) {
+            EntryState::Absent => return Ok(None),
+            EntryState::PresentRegular => {}
+            EntryState::PresentReparse | EntryState::Error => return Err(()),
+        }
+
+        let mut file = match std::fs::OpenOptions::new()
+            .read(true)
+            .share_mode(FILE_SHARE_READ)
+            .custom_flags(OPEN_FLAGS)
+            .open(path)
+        {
+            Ok(f) => f,
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(None),
+            Err(_) => return Err(()),
+        };
+        let mut info = ByHandleFileInformation {
+            dw_file_attributes: 0,
+            _rest: [0; 12],
+        };
+        let ok_info = unsafe {
+            GetFileInformationByHandle(
+                file.as_raw_handle() as isize,
+                (&mut info as *mut ByHandleFileInformation) as *mut core::ffi::c_void,
+            )
+        };
+        if ok_info == 0 || (info.dw_file_attributes & FILE_ATTR_REPARSE_OR_DIR) != 0 {
+            return Err(());
+        }
+        let meta = file.metadata().map_err(|_| ())?;
+        if !meta.is_file() || meta.len() == 0 {
+            return Ok(None);
+        }
+
+        let alg_name = to_wide("SHA256");
+        let mut h_alg: isize = 0;
+        let rc_alg = unsafe {
+            BCryptOpenAlgorithmProvider(&mut h_alg, alg_name.as_ptr(), ptr::null(), 0)
+        };
+        if rc_alg != 0 || h_alg == 0 {
+            return Err(());
+        }
+        let _alg_guard = BcryptAlgGuard(h_alg);
+
+        let mut h_hash: isize = 0;
+        let rc_create = unsafe {
+            BCryptCreateHash(h_alg, &mut h_hash, ptr::null_mut(), 0, ptr::null(), 0, 0)
+        };
+        if rc_create != 0 || h_hash == 0 {
+            return Err(());
+        }
+        let _hash_guard = BcryptHashGuard(h_hash);
+
+        let mut buf = vec![0u8; 65_536];
+        let mut total_read: u64 = 0;
+        loop {
+            let n = file.read(&mut buf).map_err(|_| ())?;
+            if n == 0 {
+                break;
+            }
+            total_read = total_read.saturating_add(n as u64);
+            let rc_data = unsafe { BCryptHashData(h_hash, buf.as_ptr(), n as DWORD, 0) };
+            if rc_data != 0 {
+                return Err(());
+            }
+        }
+        if total_read == 0 {
+            return Ok(None);
+        }
+
+        let mut digest = [0u8; 32];
+        let rc_fin = unsafe { BCryptFinishHash(h_hash, digest.as_mut_ptr(), 32, 0) };
+        if rc_fin != 0 {
+            return Err(());
+        }
+        let mut hex = String::with_capacity(64);
+        for b in digest {
+            use std::fmt::Write;
+            let _ = write!(&mut hex, "{b:02X}");
+        }
+        Ok(Some((file, hex)))
+    }
+
+    /// Best-effort startup recovery:
+    /// - First verifies `dir` has zero reparse points along its path.
+    /// - When no WAL/staging/backup directory entries exist (happy path), performs a fast unlocked
+    ///   read-only `DisplayVersion` check (self-healing per-user installs if a prior power loss
+    ///   dropped a lazy registry flush) without acquiring `desk2d.lck`.
+    /// - When any recovery artifact entry is present, serializes via `desk2d.lck` (`share_mode(0)`;
+    ///   for per-machine Program Files installs, non-elevated launches skip cleanly and elevated
+    ///   NSIS `Desk2DReconcilePriorTxn` finishes recovery):
+    ///   1. Inspects directory entries with non-symlink-following `probe_dir_entry` (`GetFileAttributesW`)
+    ///      so dangling symlinks, reparse points, directories, and `STATUS_DELETE_PENDING` always
+    ///      fail closed without mutating any file or `DisplayVersion`.
+    ///   2. Reads at most 164 bytes from `desk2d.txn` with `FILE_FLAG_OPEN_REPARSE_POINT` (bounded
+    ///      O(1) I/O; rejects reparse points, non-NotFound errors, embedded NULs, oversized >163 B
+    ///      records, and any payload other than `"COMMITTED|<HKLM|HKCU>|<64-hex-main-sha256>|<64-hex-uninst-sha256>"`
+    ///      or `"PENDING|<HKLM|HKCU>|<53-char-main-ID>|<prevSemVer>"`).
+    ///   3. Positively verifies the WAL's owning hive + arch view has an absolute local `InstallLocation`
+    ///      resolving to the exact same 128-bit NTFS/ReFS directory ID as `dir` BEFORE modifying any
+    ///      file, backup, or registry entry!
+    ///   4. Executes `decide_startup_recovery` (for `COMMITTED`, requires BOTH live `desk2d.exe`
+    ///      AND live `uninstall.exe` non-empty regular files to match their recorded SHA-256 content
+    ///      digests; for `PENDING`, `RestoreBoth` always defers to elevated NSIS without touching
+    ///      `DisplayVersion`; `RestoreUninstOnly` restores verified regular `uninstall.exe.preupdate`).
+    ///   5. Only after recovery succeeds, flushes (`RegFlushKey`) the owning Uninstall key, removes
+    ///      stale files, confirms BOTH `.preupdate` backups are `EntryState::Absent`, and ONLY THEN
+    ///      deletes `desk2d.txn`.
+    pub fn reconcile_startup_recovery(dir: &std::path::Path, running_ver: &str) {
+        use std::io::Read;
+        use std::os::windows::fs::OpenOptionsExt;
+        // FILE_FLAG_DELETE_ON_CLOSE (0x0400_0000) | FILE_FLAG_OPEN_REPARSE_POINT (0x0020_0000) |
+        // FILE_ATTRIBUTE_HIDDEN (0x0000_0002)
+        const LOCK_FLAGS: u32 = 0x0420_0002;
+        const FILE_FLAG_OPEN_REPARSE_POINT: u32 = 0x0020_0000;
+        const MAX_TXN_READ_BYTES: u64 = 164;
+
+        if !has_no_reparse_points_in_path(dir) {
+            return;
+        }
+
+        let lock_file = dir.join("desk2d.lck");
+        let txn_file = dir.join("desk2d.txn");
+        let txn_tmp = dir.join("desk2d.txn.d2dtmp");
+        let uninst = dir.join("uninstall.exe");
+        let uninst_pre = dir.join("uninstall.exe.preupdate");
+        let uninst_pre_tmp = dir.join("uninstall.exe.preupdate.d2dtmp");
+        let uninst_tmp = dir.join("uninstall.exe.d2dtmp");
+        let main_exe = dir.join("desk2d.exe");
+        let main_new = dir.join("desk2d.exe.new");
+        let main_pre = dir.join("desk2d.exe.preupdate");
+        let main_pre_tmp = dir.join("desk2d.exe.preupdate.d2dtmp");
+        let main_tmp = dir.join("desk2d.exe.d2dtmp");
+        let uninst_new = dir.join("uninstall.exe.new");
+
+        let candidates = [
+            &lock_file,
+            &txn_file,
+            &txn_tmp,
+            &main_new,
+            &main_tmp,
+            &uninst_new,
+            &uninst_tmp,
+            &uninst_pre,
+            &uninst_pre_tmp,
+            &main_pre,
+            &main_pre_tmp,
+        ];
+        let needs_cleanup = candidates
+            .iter()
+            .any(|p| probe_dir_entry(p) != EntryState::Absent);
+        if !needs_cleanup {
+            // Fast unlocked read-only DisplayVersion check on the happy path; writes + flushes
+            // only if DisplayVersion drifted (e.g. lazy registry flush lost to power failure).
+            let _ = reconcile_display_version_for_dir(dir, running_ver, None);
+            return;
+        }
+
+        let Ok(_lock_guard) = std::fs::OpenOptions::new()
+            .write(true)
+            .create(true)
+            .share_mode(0)
+            .custom_flags(LOCK_FLAGS)
+            .open(&lock_file)
+        else {
+            return;
+        };
+
+        // Reject any reparse point, directory, or probe error on staging entries BEFORE mutating
+        // DisplayVersion or any files so recovery fails closed uniformly across every entry.
+        for staging in [
+            &txn_tmp,
+            &main_new,
+            &main_tmp,
+            &uninst_new,
+            &uninst_tmp,
+            &main_pre_tmp,
+            &uninst_pre_tmp,
+        ] {
+            if matches!(
+                probe_dir_entry(staging),
+                EntryState::PresentReparse | EntryState::Error
+            ) {
+                return;
+            }
+        }
+
+        // Inspect desk2d.txn without following symlinks; fail closed (without writing DisplayVersion!)
+        // on any reparse point, directory, or read error.
+        let txn_raw = match probe_dir_entry(&txn_file) {
+            EntryState::Absent => None,
+            EntryState::PresentRegular => {
+                let Ok(f) = std::fs::OpenOptions::new()
+                    .read(true)
+                    .custom_flags(FILE_FLAG_OPEN_REPARSE_POINT)
+                    .open(&txn_file)
+                else {
+                    return;
+                };
+                let mut buf = Vec::with_capacity(MAX_TXN_READ_BYTES as usize);
+                if f.take(MAX_TXN_READ_BYTES).read_to_end(&mut buf).is_err() {
+                    return;
+                }
+                Some(buf)
+            }
+            EntryState::PresentReparse | EntryState::Error => return,
+        };
+        let marker = super::parse_txn_marker_bytes(txn_raw.as_deref());
+
+        // Positively confirm the WAL's owning hive + arch view resolves to the exact same 128-bit
+        // NTFS/ReFS directory ID as `dir` BEFORE modifying ANY live binary, backup, or registry entry!
+        if let Some(hive) = marker.hive() {
+            if !verify_wal_hive_owns_dir(dir, hive) {
+                return;
+            }
+        }
+
+        if probe_dir_entry(&main_exe) != EntryState::PresentRegular {
+            return;
+        }
+        let uninst_exists = match probe_dir_entry(&uninst) {
+            EntryState::PresentRegular => true,
+            EntryState::Absent => false,
+            EntryState::PresentReparse | EntryState::Error => return,
+        };
+        let uninst_pre_exists = match probe_dir_entry(&uninst_pre) {
+            EntryState::PresentRegular => true,
+            EntryState::Absent => false,
+            EntryState::PresentReparse | EntryState::Error => return,
+        };
+        let main_pre_exists = match probe_dir_entry(&main_pre) {
+            EntryState::PresentRegular => true,
+            EntryState::Absent => false,
+            EntryState::PresentReparse | EntryState::Error => return,
+        };
+
+        let live_main_id = if matches!(marker, super::TxnMarker::Pending { .. }) {
+            match get_file_id_128(&main_exe) {
+                Ok(id_opt) => id_opt,
+                Err(()) => return,
+            }
+        } else {
+            None
+        };
+        // Pin BOTH verified live handles with FILE_SHARE_READ (denying write/truncate/delete/rename!)
+        // and keep _pinned_main / _pinned_uninst alive through DisplayVersion flush, backup deletion,
+        // and desk2d.txn deletion so no out-of-band writer can invalidate the verified binaries!
+        let (_pinned_main, live_main_sha256, _pinned_uninst, live_uninst_sha256) =
+            if matches!(marker, super::TxnMarker::Committed { .. }) {
+                let Ok(main_res) = sha256_and_pin_file_hex(&main_exe) else {
+                    return;
+                };
+                let (pin_m, sha_m) = match main_res {
+                    Some((f, h)) => (Some(f), Some(h)),
+                    None => (None, None),
+                };
+                let (pin_u, sha_u) = if uninst_exists {
+                    match sha256_and_pin_file_hex(&uninst) {
+                        Ok(Some((f, h))) => (Some(f), Some(h)),
+                        Ok(None) => (None, None),
+                        Err(()) => return,
+                    }
+                } else {
+                    (None, None)
+                };
+                (pin_m, sha_m, pin_u, sha_u)
+            } else {
+                (None, None, None, None)
+            };
+
+        let restore_ok = match super::decide_startup_recovery(
+            &marker,
+            live_main_id.as_deref(),
+            live_main_sha256.as_deref(),
+            live_uninst_sha256.as_deref(),
+            uninst_exists,
+            uninst_pre_exists,
+            main_pre_exists,
+        ) {
+            super::StartupRecoveryAction::AbortPreserveArtifacts
+            | super::StartupRecoveryAction::RestoreBoth => {
+                // Startup recovery executes from the running desk2d.exe image: never overwrite
+                // desk2d.exe, mutate DisplayVersion, or clear backups on deferred/rejected recovery;
+                // leave full two-binary rollback to elevated NSIS Desk2DReconcilePriorTxn.
+                false
+            }
+            super::StartupRecoveryAction::RestoreUninstOnly => {
+                move_file_replace(&uninst_pre, &uninst)
+            }
+            super::StartupRecoveryAction::CleanUpOnly => true,
+        };
+        if !restore_ok {
+            return;
+        }
+
+        // Positively identify and flush the exact owning registry hive (HKLM or HKCU) recorded in
+        // desk2d.txn BEFORE clearing the journal; never clear a WAL on zero hive matches.
+        let ver_ok = reconcile_display_version_for_dir(dir, running_ver, marker.hive());
+        if !ver_ok {
+            return;
+        }
+
+        // Remove backups & transient staging files FIRST and confirm BOTH .preupdate backups are
+        // genuinely EntryState::Absent (neither regular, reparse/dangling symlink, nor
+        // STATUS_DELETE_PENDING) BEFORE removing desk2d.txn!
+        for stale in [
+            &txn_tmp,
+            &main_new,
+            &main_tmp,
+            &uninst_new,
+            &uninst_tmp,
+            &main_pre,
+            &main_pre_tmp,
+            &uninst_pre,
+            &uninst_pre_tmp,
+        ] {
+            match probe_dir_entry(stale) {
+                EntryState::Absent => {}
+                EntryState::PresentRegular => {
+                    clear_readonly_if_not_reparse(stale);
+                    let _ = std::fs::remove_file(stale);
+                }
+                EntryState::PresentReparse => {
+                    let _ = std::fs::remove_file(stale);
+                }
+                EntryState::Error => {}
+            }
+        }
+        if probe_dir_entry(&main_pre) == EntryState::Absent
+            && probe_dir_entry(&uninst_pre) == EntryState::Absent
+            && probe_dir_entry(&txn_file) == EntryState::PresentRegular
+        {
+            clear_readonly_if_not_reparse(&txn_file);
+            let _ = std::fs::remove_file(&txn_file);
+        }
+    }
+
+    /// Detects whether Tauri's passive NSIS MultiUser installer (`MULTIUSER_EXECUTIONLEVEL Highest`)
+    /// would target a different install scope or directory than the currently running `desk2d.exe`.
+    pub fn has_nsis_scope_mismatch() -> bool {
+        resolve_verified_nsis_target_dir().is_none()
+    }
+
+    /// Detects whether a Desk2D WiX/MSI installation is registered under HKLM Uninstall
+    /// (matching Tauri NSIS `reinstall.nsh`'s `FindWixInstall`) or an active Windows Installer
+    /// session (`Global\_MSIExecute`) is running. When present, NSIS `/UPDATE` could invoke
+    /// `msiexec` in `PageLeaveReinstall`, so we disable in-app NSIS upgrades and fall back
+    /// cleanly to manual download.
+    pub fn has_conflicting_wix_msi_install() -> bool {
+        if is_windows_installer_active() {
+            return true;
+        }
+        const UNINSTALL_ROOT: &str = "Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall";
+        const MAX_SCAN_KEYS: DWORD = 16_384;
+        let root_w = to_wide(UNINSTALL_ROOT);
+
+        for view_flag in [KEY_WOW64_64KEY, KEY_WOW64_32KEY] {
+            let sam = KEY_READ | view_flag;
+            let mut hroot: HKEY = 0;
+            let rc = unsafe { RegOpenKeyExW(HKEY_LOCAL_MACHINE, root_w.as_ptr(), 0, sam, &mut hroot) };
+            if rc == ERROR_FILE_NOT_FOUND {
+                continue;
+            }
+            if rc != ERROR_SUCCESS {
+                // Fail closed if the HKLM Uninstall hive cannot be inspected.
+                return true;
+            }
+
+            let mut found = false;
+            let mut name_buf = [0u16; 512];
+            for idx in 0..MAX_SCAN_KEYS {
+                let mut name_len: DWORD = name_buf.len() as DWORD;
+                let enum_rc = unsafe {
+                    RegEnumKeyExW(
+                        hroot,
+                        idx,
+                        name_buf.as_mut_ptr(),
+                        &mut name_len,
+                        ptr::null_mut(),
+                        ptr::null_mut(),
+                        ptr::null_mut(),
+                        ptr::null_mut(),
+                    )
+                };
+                if enum_rc == ERROR_NO_MORE_ITEMS {
+                    break;
+                }
+                if enum_rc != ERROR_SUCCESS {
+                    continue;
+                }
+                let sub_name = String::from_utf16_lossy(&name_buf[..name_len as usize]);
+                let full_subkey = format!("{UNINSTALL_ROOT}\\{sub_name}");
+                let display_name = reg_read_string_with_sam(
+                    HKEY_LOCAL_MACHINE,
+                    &full_subkey,
+                    Some("DisplayName"),
+                    sam,
+                )
+                .unwrap_or_default();
+                if !display_name.trim().eq_ignore_ascii_case("Desk2D") {
+                    continue;
+                }
+                let uninstall_str = reg_read_string_with_sam(
+                    HKEY_LOCAL_MACHINE,
+                    &full_subkey,
+                    Some("UninstallString"),
+                    sam,
+                )
+                .unwrap_or_default();
+                if uninstall_str.to_ascii_lowercase().contains("msiexec") {
+                    found = true;
+                    break;
+                }
+            }
+            unsafe {
+                RegCloseKey(hroot);
+            }
+            if found {
+                return true;
+            }
+        }
+        is_windows_installer_active()
     }
 
     pub fn open_external_url_shell(url: &str) -> bool {
@@ -684,6 +2900,14 @@ mod win_assoc {
         false
     }
 
+    pub fn has_conflicting_wix_msi_install() -> bool {
+        false
+    }
+
+    pub fn has_nsis_scope_mismatch() -> bool {
+        false
+    }
+
     pub fn open_external_url_shell(url: &str) -> bool {
         #[cfg(target_os = "macos")]
         let cmd = "open";
@@ -713,13 +2937,27 @@ fn is_allowed_external_url(raw: &str) -> bool {
     };
     let authority_end = rest.find(['/', '?', '#']).unwrap_or(rest.len());
     let authority = &rest[..authority_end];
+    let path_and_more = &rest[authority_end..];
     if authority.is_empty() || authority.contains('@') || authority.contains(':') {
         return false;
     }
-    matches!(
-        authority.to_ascii_lowercase().as_str(),
+    if has_unsafe_url_path_tokens(path_and_more) {
+        return false;
+    }
+    let host_lower = authority.to_ascii_lowercase();
+    if matches!(
+        host_lower.as_str(),
         "desk2d.com" | "www.desk2d.com" | "youtu.be" | "www.youtube.com" | "youtube.com"
-    )
+    ) {
+        return true;
+    }
+    if host_lower == "github.com"
+        && (path_and_more == "/owskov/Desk2D/releases"
+            || path_and_more.starts_with("/owskov/Desk2D/releases/"))
+    {
+        return true;
+    }
+    false
 }
 
 fn read_bounded_cad_file(path: &std::path::Path) -> Option<PendingOpenFile> {
@@ -792,8 +3030,513 @@ fn open_external_url(url: String) -> bool {
     win_assoc::open_external_url_shell(trimmed)
 }
 
+#[tauri::command]
+fn get_updater_capabilities(state: State<'_, DesktopUpdaterState>) -> DesktopUpdaterCapabilities {
+    let mut caps = state.capabilities.clone();
+    caps.in_app_supported = state.effective_in_app_supported();
+    let probe = probe_running_desk2d_instances();
+    caps.running_instance_count = probe.total_count;
+    caps.same_session_instance_count = probe.same_session_count;
+    caps.other_session_instance_count = probe.other_session_count;
+    caps.instance_probe_failed = probe.probe_failed;
+    caps.other_instances_running = probe.blocks_in_app_install().is_some();
+    caps
+}
+
+#[tauri::command]
+fn get_running_instance_count() -> RunningInstanceProbe {
+    probe_running_desk2d_instances()
+}
+
+#[tauri::command]
+fn get_desktop_update_progress(state: State<'_, DesktopUpdaterState>) -> DesktopUpdateProgress {
+    state
+        .progress
+        .lock()
+        .map(|g| g.clone())
+        .unwrap_or_default()
+}
+
+#[tauri::command]
+async fn check_desktop_update(
+    app: AppHandle,
+    state: State<'_, DesktopUpdaterState>,
+) -> Result<DesktopUpdateCheckResult, String> {
+    let probe = probe_running_desk2d_instances();
+    let _op = UpdaterOpGuard::try_acquire(&state.op_in_flight)?;
+
+    if !state.effective_in_app_supported() {
+        #[cfg(desktop)]
+        if let Ok(mut guard) = state.pending_update.lock() {
+            *guard = None;
+        }
+        #[cfg(desktop)]
+        if let Ok(mut bytes_guard) = state.downloaded_bytes.lock() {
+            *bytes_guard = None;
+        }
+        #[cfg(all(desktop, windows))]
+        if let Ok(mut target_guard) = state.pending_target_dir.lock() {
+            *target_guard = None;
+        }
+        return Ok(DesktopUpdateCheckResult {
+            available: false,
+            current_version: state.capabilities.current_version.clone(),
+            running_instance_count: probe.total_count,
+            same_session_instance_count: probe.same_session_count,
+            other_session_instance_count: probe.other_session_count,
+            instance_probe_failed: probe.probe_failed,
+            other_instances_running: probe.blocks_in_app_install().is_some(),
+            version: None,
+            date: None,
+            body: None,
+        });
+    }
+
+    #[cfg(desktop)]
+    {
+        #[cfg_attr(not(windows), allow(unused_mut))]
+        let mut updater_builder = app
+            .updater_builder()
+            .timeout(Duration::from_secs(20));
+        #[cfg(windows)]
+        let verified_target = {
+            let Some(target) = win_assoc::resolve_verified_nsis_target_dir() else {
+                if let Ok(mut guard) = state.pending_update.lock() {
+                    *guard = None;
+                }
+                if let Ok(mut bytes_guard) = state.downloaded_bytes.lock() {
+                    *bytes_guard = None;
+                }
+                if let Ok(mut target_guard) = state.pending_target_dir.lock() {
+                    *target_guard = None;
+                }
+                return Ok(DesktopUpdateCheckResult {
+                    available: false,
+                    current_version: state.capabilities.current_version.clone(),
+                    running_instance_count: probe.total_count,
+                    same_session_instance_count: probe.same_session_count,
+                    other_session_instance_count: probe.other_session_count,
+                    instance_probe_failed: probe.probe_failed,
+                    other_instances_running: probe.blocks_in_app_install().is_some(),
+                    version: None,
+                    date: None,
+                    body: None,
+                });
+            };
+            updater_builder = updater_builder
+                .installer_arg(format!("/DESK2D_TARGET=\"{target}\""));
+            target
+        };
+        let updater = updater_builder
+            .build()
+            .map_err(|e| format!("Updater is not initialized: {e}"))?;
+        let found = updater
+            .check()
+            .await
+            .map_err(|e| format!("Could not check for updates: {e}"))?;
+
+        if let Some(mut update) = found {
+            if !is_allowed_update_download_url(update.download_url.as_str()) {
+                return Err(format!(
+                    "Refused update artifact from non-allowlisted URL: {}",
+                    update.download_url
+                ));
+            }
+            // Enforce an explicit 300s (5 min) download deadline on the returned Update object
+            // (upstream update_from_release initializes Update.timeout = None; 300s covers ~30 MB on 1 Mbit/s links).
+            update.timeout = Some(Duration::from_secs(300));
+            let version = update.version.clone();
+            let current_version = state.capabilities.current_version.clone();
+            let date = update.date.map(|d| d.to_string());
+            let body = update.body.clone();
+            if let Ok(mut guard) = state.pending_update.lock() {
+                *guard = Some(update);
+            }
+            #[cfg(windows)]
+            if let Ok(mut target_guard) = state.pending_target_dir.lock() {
+                *target_guard = Some(verified_target);
+            }
+            if let Ok(mut bytes_guard) = state.downloaded_bytes.lock() {
+                if bytes_guard.as_ref().map(|(v, _)| v != &version).unwrap_or(false) {
+                    *bytes_guard = None;
+                }
+            }
+            return Ok(DesktopUpdateCheckResult {
+                available: true,
+                current_version,
+                running_instance_count: probe.total_count,
+                same_session_instance_count: probe.same_session_count,
+                other_session_instance_count: probe.other_session_count,
+                instance_probe_failed: probe.probe_failed,
+                other_instances_running: probe.blocks_in_app_install().is_some(),
+                version: Some(version),
+                date,
+                body,
+            });
+        }
+
+        if let Ok(mut guard) = state.pending_update.lock() {
+            *guard = None;
+        }
+        if let Ok(mut bytes_guard) = state.downloaded_bytes.lock() {
+            *bytes_guard = None;
+        }
+        #[cfg(windows)]
+        if let Ok(mut target_guard) = state.pending_target_dir.lock() {
+            *target_guard = None;
+        }
+        return Ok(DesktopUpdateCheckResult {
+            available: false,
+            current_version: state.capabilities.current_version.clone(),
+            running_instance_count: probe.total_count,
+            same_session_instance_count: probe.same_session_count,
+            other_session_instance_count: probe.other_session_count,
+            instance_probe_failed: probe.probe_failed,
+            other_instances_running: probe.blocks_in_app_install().is_some(),
+            version: None,
+            date: None,
+            body: None,
+        });
+    }
+
+    #[cfg(not(desktop))]
+    {
+        let _ = app;
+        Ok(DesktopUpdateCheckResult {
+            available: false,
+            current_version: state.capabilities.current_version.clone(),
+            running_instance_count: probe.total_count,
+            same_session_instance_count: probe.same_session_count,
+            other_session_instance_count: probe.other_session_count,
+            instance_probe_failed: probe.probe_failed,
+            other_instances_running: probe.blocks_in_app_install().is_some(),
+            version: None,
+            date: None,
+            body: None,
+        })
+    }
+}
+
+#[tauri::command]
+async fn download_desktop_update(
+    app: AppHandle,
+    state: State<'_, DesktopUpdaterState>,
+    expected_version: Option<String>,
+) -> Result<DesktopUpdateDownloadResult, String> {
+    if !state.effective_in_app_supported() {
+        return Err("In-app updater is not enabled for this build.".to_string());
+    }
+
+    let _op = UpdaterOpGuard::try_acquire(&state.op_in_flight)?;
+
+    #[cfg(desktop)]
+    {
+        let _ = app;
+        let update = state
+            .pending_update
+            .lock()
+            .map_err(|_| "Updater state lock poisoned".to_string())?
+            .take()
+            .ok_or_else(|| "No checked update is pending. Please check for updates first.".to_string())?;
+
+        if let Some(ref expected) = expected_version {
+            let expected_clean = expected.trim().trim_start_matches(['v', 'V']);
+            let actual_clean = update.version.trim().trim_start_matches(['v', 'V']);
+            if !expected_clean.is_empty() && expected_clean != actual_clean {
+                let err_msg = format!(
+                    "Pending update version mismatch (expected {expected_clean}, found {actual_clean}). Please check for updates again."
+                );
+                if let Ok(mut guard) = state.pending_update.lock() {
+                    *guard = Some(update);
+                }
+                return Err(err_msg);
+            }
+        }
+
+        if !is_allowed_update_download_url(update.download_url.as_str()) {
+            return Err(format!(
+                "Refused update artifact from non-allowlisted URL: {}",
+                update.download_url
+            ));
+        }
+
+        let version = update.version.clone();
+        if let Ok(mut p) = state.progress.lock() {
+            *p = DesktopUpdateProgress {
+                phase: "downloading".to_string(),
+                downloaded: 0,
+                total: None,
+                version: Some(version.clone()),
+                error: None,
+            };
+        }
+
+        let progress_chunk = Arc::clone(&state.progress);
+        let progress_done = Arc::clone(&state.progress);
+
+        let download_res = update
+            .download(
+                move |chunk_length, content_length| {
+                    if let Ok(mut p) = progress_chunk.lock() {
+                        p.downloaded = p.downloaded.saturating_add(chunk_length as u64);
+                        if content_length.is_some() {
+                            p.total = content_length;
+                        }
+                    }
+                },
+                move || {
+                    if let Ok(mut p) = progress_done.lock() {
+                        p.phase = "downloaded".to_string();
+                    }
+                },
+            )
+            .await;
+
+        match download_res {
+            Ok(bytes) => {
+                let len = bytes.len();
+                if let Ok(mut bytes_guard) = state.downloaded_bytes.lock() {
+                    *bytes_guard = Some((version.clone(), bytes));
+                }
+                if let Ok(mut guard) = state.pending_update.lock() {
+                    *guard = Some(update);
+                }
+                if let Ok(mut p) = state.progress.lock() {
+                    p.phase = "downloaded".to_string();
+                    p.downloaded = len as u64;
+                    if p.total.is_none() {
+                        p.total = Some(len as u64);
+                    }
+                    p.error = None;
+                }
+                Ok(DesktopUpdateDownloadResult {
+                    ok: true,
+                    version,
+                    bytes: len,
+                })
+            }
+            Err(err) => {
+                let msg = format!("Update download or signature verification failed: {err}");
+                if let Ok(mut guard) = state.pending_update.lock() {
+                    *guard = Some(update);
+                }
+                if let Ok(mut p) = state.progress.lock() {
+                    p.phase = "error".to_string();
+                    p.error = Some(msg.clone());
+                }
+                Err(msg)
+            }
+        }
+    }
+
+    #[cfg(not(desktop))]
+    {
+        let _ = (app, expected_version);
+        Err("In-app updater is only available on desktop.".to_string())
+    }
+}
+
+#[tauri::command]
+async fn install_desktop_update(
+    app: AppHandle,
+    state: State<'_, DesktopUpdaterState>,
+    expected_version: Option<String>,
+) -> Result<(), String> {
+    if !state.capabilities.configured || !state.capabilities.in_app_supported {
+        return Err("In-app updater is not enabled for this build.".to_string());
+    }
+
+    if win_assoc::has_conflicting_wix_msi_install() {
+        return Err("WIX_INSTALL_CONFLICT".to_string());
+    }
+
+    if win_assoc::has_nsis_scope_mismatch() {
+        return Err("INSTALL_SCOPE_MISMATCH".to_string());
+    }
+
+    if let Some(block_code) = probe_running_desk2d_instances().blocks_in_app_install() {
+        return Err(block_code.to_string());
+    }
+
+    let _op = UpdaterOpGuard::try_acquire(&state.op_in_flight)?;
+
+    #[cfg(desktop)]
+    {
+        let update = state
+            .pending_update
+            .lock()
+            .map_err(|_| "Updater state lock poisoned".to_string())?
+            .take()
+            .ok_or_else(|| "No checked update is pending. Please check for updates first.".to_string())?;
+
+        if let Some(ref expected) = expected_version {
+            let expected_clean = expected.trim().trim_start_matches(['v', 'V']);
+            let actual_clean = update.version.trim().trim_start_matches(['v', 'V']);
+            if !expected_clean.is_empty() && expected_clean != actual_clean {
+                let err_msg = format!(
+                    "Pending update version mismatch (expected {expected_clean}, found {actual_clean}). Please check for updates again."
+                );
+                if let Ok(mut guard) = state.pending_update.lock() {
+                    *guard = Some(update);
+                }
+                return Err(err_msg);
+            }
+        }
+
+        if !is_allowed_update_download_url(update.download_url.as_str()) {
+            return Err(format!(
+                "Refused update artifact from non-allowlisted URL: {}",
+                update.download_url
+            ));
+        }
+
+        let staged_bytes = state
+            .downloaded_bytes
+            .lock()
+            .map_err(|_| "Updater state lock poisoned".to_string())?
+            .take()
+            .and_then(|(v, b)| if v == update.version { Some(b) } else { None });
+
+        let version = update.version.clone();
+        let bytes = match staged_bytes {
+            Some(b) => b,
+            None => {
+                if let Ok(mut p) = state.progress.lock() {
+                    *p = DesktopUpdateProgress {
+                        phase: "downloading".to_string(),
+                        downloaded: 0,
+                        total: None,
+                        version: Some(version.clone()),
+                        error: None,
+                    };
+                }
+                let progress_chunk = Arc::clone(&state.progress);
+                let progress_done = Arc::clone(&state.progress);
+                match update
+                    .download(
+                        move |chunk_length, content_length| {
+                            if let Ok(mut p) = progress_chunk.lock() {
+                                p.phase = "downloading".to_string();
+                                p.downloaded = p.downloaded.saturating_add(chunk_length as u64);
+                                if content_length.is_some() {
+                                    p.total = content_length;
+                                }
+                            }
+                        },
+                        move || {
+                            if let Ok(mut p) = progress_done.lock() {
+                                p.phase = "installing".to_string();
+                            }
+                        },
+                    )
+                    .await
+                {
+                    Ok(b) => b,
+                    Err(err) => {
+                        let msg = format!("Update download failed: {err}");
+                        if let Ok(mut guard) = state.pending_update.lock() {
+                            *guard = Some(update);
+                        }
+                        if let Ok(mut p) = state.progress.lock() {
+                            p.phase = "error".to_string();
+                            p.error = Some(msg.clone());
+                        }
+                        return Err(msg);
+                    }
+                }
+            }
+        };
+
+        // Re-check WiX conflict, NSIS scope parity, and running Desk2D instances RIGHT BEFORE update.install()
+        // (fail-closed if an MSI install, scope change, or another Desk2D window/RDS session appeared during download).
+        if win_assoc::has_conflicting_wix_msi_install() {
+            if let Ok(mut bytes_guard) = state.downloaded_bytes.lock() {
+                *bytes_guard = Some((version, bytes));
+            }
+            if let Ok(mut guard) = state.pending_update.lock() {
+                *guard = Some(update);
+            }
+            return Err("WIX_INSTALL_CONFLICT".to_string());
+        }
+        let scope_mismatch_now = {
+            #[cfg(windows)]
+            {
+                let current_target = win_assoc::resolve_verified_nsis_target_dir();
+                let bound_target = state
+                    .pending_target_dir
+                    .lock()
+                    .ok()
+                    .and_then(|g| g.clone());
+                match (current_target, bound_target) {
+                    (Some(cur), Some(bound)) => !cur.eq_ignore_ascii_case(&bound),
+                    _ => true,
+                }
+            }
+            #[cfg(not(windows))]
+            {
+                win_assoc::has_nsis_scope_mismatch()
+            }
+        };
+        if scope_mismatch_now {
+            if let Ok(mut bytes_guard) = state.downloaded_bytes.lock() {
+                *bytes_guard = Some((version, bytes));
+            }
+            if let Ok(mut guard) = state.pending_update.lock() {
+                *guard = Some(update);
+            }
+            return Err("INSTALL_SCOPE_MISMATCH".to_string());
+        }
+        if let Some(block_code) = probe_running_desk2d_instances().blocks_in_app_install() {
+            if let Ok(mut bytes_guard) = state.downloaded_bytes.lock() {
+                *bytes_guard = Some((version, bytes));
+            }
+            if let Ok(mut guard) = state.pending_update.lock() {
+                *guard = Some(update);
+            }
+            return Err(block_code.to_string());
+        }
+
+        if let Ok(mut p) = state.progress.lock() {
+            p.phase = "installing".to_string();
+            p.version = Some(version.clone());
+            p.error = None;
+        }
+
+        if let Err(err) = update.install(&bytes) {
+            let msg = format!("Update installation failed: {err}");
+            // Preserve BOTH the update handle and verified bytes so retries do not re-download.
+            if let Ok(mut bytes_guard) = state.downloaded_bytes.lock() {
+                *bytes_guard = Some((version, bytes));
+            }
+            if let Ok(mut guard) = state.pending_update.lock() {
+                *guard = Some(update);
+            }
+            if let Ok(mut p) = state.progress.lock() {
+                p.phase = "error".to_string();
+                p.error = Some(msg.clone());
+            }
+            return Err(msg);
+        }
+
+        app.restart();
+    }
+
+    #[cfg(not(desktop))]
+    {
+        let _ = (app, expected_version);
+        Err("In-app updater is only available on desktop.".to_string())
+    }
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
+    #[cfg(windows)]
+    if let Ok(exe_path) = std::env::current_exe() {
+        if let Some(dir) = exe_path.parent() {
+            win_assoc::reconcile_startup_recovery(dir, env!("CARGO_PKG_VERSION"));
+        }
+    }
+
     let initial_files: Vec<PathBuf> = std::env::args_os()
         .skip(1)
         .map(PathBuf::from)
@@ -801,13 +3544,42 @@ pub fn run() {
         .collect();
 
     tauri::Builder::default()
+        .setup(|app| {
+            let mut updater_configured = app
+                .config()
+                .plugins
+                .0
+                .get("updater")
+                .map(is_valid_updater_plugin_config)
+                .unwrap_or(false);
+            // Always use the exact Cargo SemVer (e.g. 1.0.0-beta.5), never the WiX-mangled numeric MSI version!
+            let current_version = env!("CARGO_PKG_VERSION").to_string();
+
+            #[cfg(desktop)]
+            if updater_configured {
+                let plugin_res = app.handle().plugin(tauri_plugin_updater::Builder::new().build());
+                if let Err(err) = plugin_res {
+                    eprintln!("[desk2d] updater plugin init failed, falling back to download mode: {err}");
+                    updater_configured = false;
+                }
+            }
+
+            app.manage(DesktopUpdaterState::new(updater_configured, current_version));
+            Ok(())
+        })
         .manage(PendingFilesState(Mutex::new(initial_files)))
         .invoke_handler(tauri::generate_handler![
             take_pending_open_files,
             get_file_association_status,
             set_file_associations,
             open_windows_default_apps,
-            open_external_url
+            open_external_url,
+            get_updater_capabilities,
+            get_running_instance_count,
+            get_desktop_update_progress,
+            check_desktop_update,
+            download_desktop_update,
+            install_desktop_update
         ])
         .run(tauri::generate_context!())
         .expect("error while running Desk2D desktop application");
@@ -823,7 +3595,11 @@ mod tests {
         for ok in [
             "https://desk2d.com/v/tour",
             "https://desk2d.com/v/channel",
+            "https://desk2d.com/dl/win-setup",
+            "https://desk2d.com/changelog/",
             "https://www.desk2d.com/v/layers",
+            "https://github.com/owskov/Desk2D/releases",
+            "https://github.com/owskov/Desk2D/releases/tag/v1.0.0-beta.5",
             "https://youtu.be/t9zdJVr1UDM",
             "https://www.youtube.com/watch?v=t9zdJVr1UDM",
             "https://youtube.com/channel/UCePlCw9bOBNfLISWrZNSdoQ",
@@ -836,6 +3612,10 @@ mod tests {
             "javascript:alert(1)",
             "file:///C:/Windows/System32/calc.exe",
             "https://evil.example/v/tour",
+            "https://github.com/other/repo",
+            "https://github.com/owskov/Desk2D-evil/releases",
+            "https://github.com/owskov/Desk2D/../../evil/repo",
+            "https://github.com/owskov/Desk2D/releases/%2e%2e/%2e%2e/evil",
             "https://desk2d.com.evil.example/v/tour",
             "https://desk2d.com@evil.example/v/tour",
             "https://desk2d.com:8443/v/tour",
@@ -844,6 +3624,52 @@ mod tests {
             "https://desk2d.com\\v\\tour",
         ] {
             assert!(!is_allowed_external_url(bad), "expected rejected: {bad}");
+        }
+    }
+
+    #[test]
+    fn update_download_url_allowlist_blocks_traversal_and_untrusted_hosts() {
+        for ok in [
+            "https://desk2d.com/latest.json",
+            "https://github.com/owskov/Desk2D/releases/download/updater-latest/latest.json",
+            "https://github.com/owskov/Desk2D/releases/download/v1.0.0-beta.6/Desk2D-v1.0.0-beta.6-win-x64-setup.exe",
+            "https://objects.githubusercontent.com/github-production-release-asset-123/asset",
+            "https://release-assets.githubusercontent.com/github-production-release-asset-123/asset",
+        ] {
+            assert!(is_allowed_update_download_url(ok), "expected allowed: {ok}");
+        }
+        for bad in [
+            "",
+            "http://desk2d.com/latest.json",
+            "https://evil.example/latest.json",
+            "https://github.com/other/repo/releases/download/v1/a.exe",
+            "https://github.com/owskov/Desk2D/releases/download/../../evil/a.exe",
+            "https://github.com/owskov/Desk2D/releases/download/%2e%2e/evil.exe",
+        ] {
+            assert!(!is_allowed_update_download_url(bad), "expected rejected: {bad}");
+        }
+    }
+
+    #[test]
+    fn updater_plugin_config_validation_guards_startup() {
+        let valid = serde_json::json!({
+            "pubkey": "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXkK",
+            "endpoints": [
+                "https://desk2d.com/latest.json",
+                "https://github.com/owskov/Desk2D/releases/download/updater-latest/latest.json"
+            ]
+        });
+        assert!(is_valid_updater_plugin_config(&valid));
+
+        for invalid in [
+            serde_json::json!({}),
+            serde_json::json!({ "pubkey": "", "endpoints": ["https://desk2d.com/latest.json"] }),
+            serde_json::json!({ "pubkey": "PLACEHOLDER_PUBKEY_VALUE_123456", "endpoints": ["https://desk2d.com/latest.json"] }),
+            serde_json::json!({ "pubkey": "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXkK", "endpoints": [] }),
+            serde_json::json!({ "pubkey": "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXkK", "endpoints": ["http://insecure.example/latest.json"] }),
+            serde_json::json!({ "pubkey": "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXkK", "endpoints": ["https://evil.example/latest.json"] }),
+        ] {
+            assert!(!is_valid_updater_plugin_config(&invalid), "expected invalid: {invalid}");
         }
     }
 
@@ -873,6 +3699,451 @@ mod tests {
 
         let _ = std::fs::remove_file(&good);
         let _ = std::fs::remove_file(&bad);
+        let _ = std::fs::remove_dir(&dir);
+    }
+
+    #[test]
+    fn running_instance_probe_fails_closed_for_multi_window_rds_and_probe_error() {
+        let solo = RunningInstanceProbe {
+            total_count: 1,
+            same_session_count: 1,
+            other_session_count: 0,
+            probe_failed: false,
+        };
+        assert_eq!(solo.blocks_in_app_install(), None);
+
+        let same_session_two = RunningInstanceProbe {
+            total_count: 2,
+            same_session_count: 2,
+            other_session_count: 0,
+            probe_failed: false,
+        };
+        assert_eq!(same_session_two.blocks_in_app_install(), Some("OTHER_INSTANCES_RUNNING"));
+
+        let rds_other_session = RunningInstanceProbe {
+            total_count: 2,
+            same_session_count: 1,
+            other_session_count: 1,
+            probe_failed: false,
+        };
+        assert_eq!(rds_other_session.blocks_in_app_install(), Some("OTHER_SESSIONS_RUNNING"));
+
+        let failed = RunningInstanceProbe {
+            total_count: 0,
+            same_session_count: 0,
+            other_session_count: 0,
+            probe_failed: true,
+        };
+        assert_eq!(failed.blocks_in_app_install(), Some("INSTANCE_PROBE_FAILED"));
+    }
+
+    #[test]
+    fn nsis_scope_match_decision_table_covers_uac_and_diverged_registry() {
+        let pf = "c:\\program files\\desk2d";
+        let la = "c:\\users\\alice\\appdata\\local\\programs\\desk2d";
+        let custom = "d:\\cad\\desk2d";
+
+        // 1. Default Windows home/pro PC: UAC split-token admin running per-machine Program Files install -> MATCH
+        assert!(evaluate_nsis_scope_match(
+            WinTokenElevation::AdminCapable,
+            false,
+            false,
+            pf,
+            Some(pf),
+            Some(pf),
+            None,
+            None,
+        ));
+
+        // 2. UAC split-token admin running per-user install WITH HKCU CurrentUser flag -> MATCH
+        assert!(evaluate_nsis_scope_match(
+            WinTokenElevation::AdminCapable,
+            false,
+            true,
+            la,
+            None,
+            None,
+            Some(la),
+            Some(la),
+        ));
+
+        // 3. UAC split-token admin running per-user install WITHOUT HKLM/HKCU CurrentUser flag -> MISMATCH
+        assert!(!evaluate_nsis_scope_match(
+            WinTokenElevation::AdminCapable,
+            false,
+            false,
+            la,
+            Some(pf),
+            Some(pf),
+            Some(la),
+            Some(la),
+        ));
+
+        // 4a. HKLM has CurrentUser set (HKCU unset) while elevated admin runs Program Files ->
+        // MultiUser 3.13 sees HKLM non-empty, stays in AllUsers -> MATCH for Program Files!
+        assert!(evaluate_nsis_scope_match(
+            WinTokenElevation::AdminCapable,
+            true,
+            false,
+            pf,
+            Some(pf),
+            Some(pf),
+            Some(la),
+            Some(la),
+        ));
+
+        // 4b. BOTH HKLM and HKCU have CurrentUser set while elevated admin runs HKCU copy ->
+        // MultiUser 3.13 sees HKLM non-empty, stays in AllUsers (Program Files) -> MISMATCH for HKCU!
+        assert!(!evaluate_nsis_scope_match(
+            WinTokenElevation::AdminCapable,
+            true,
+            true,
+            la,
+            Some(pf),
+            Some(pf),
+            Some(la),
+            Some(la),
+        ));
+
+        // 5. Standard non-admin user running per-machine Program Files install -> MISMATCH
+        assert!(!evaluate_nsis_scope_match(
+            WinTokenElevation::StandardUser,
+            false,
+            false,
+            pf,
+            Some(pf),
+            Some(pf),
+            None,
+            None,
+        ));
+
+        // 6. Standard non-admin user running per-user install -> MATCH
+        assert!(evaluate_nsis_scope_match(
+            WinTokenElevation::StandardUser,
+            false,
+            true,
+            la,
+            None,
+            None,
+            Some(la),
+            Some(la),
+        ));
+
+        // 7. Missing MANUPRODUCTKEY even when InstallLocation matches -> fail closed (MISMATCH, never guess default folder)
+        assert!(!evaluate_nsis_scope_match(
+            WinTokenElevation::StandardUser,
+            false,
+            true,
+            la,
+            None,
+            None,
+            None,
+            Some(la),
+        ));
+
+        // 8. Diverged MANUPRODUCTKEY vs Uninstall InstallLocation -> MISMATCH
+        assert!(!evaluate_nsis_scope_match(
+            WinTokenElevation::AdminCapable,
+            false,
+            false,
+            pf,
+            Some(custom),
+            Some(pf),
+            None,
+            None,
+        ));
+
+        // 9. Custom install folder where BOTH MANUPRODUCTKEY and InstallLocation match -> MATCH
+        assert!(evaluate_nsis_scope_match(
+            WinTokenElevation::AdminCapable,
+            false,
+            false,
+            custom,
+            Some(custom),
+            Some(custom),
+            None,
+            None,
+        ));
+
+        // 10. Unknown elevation query -> fail closed (MISMATCH)
+        assert!(!evaluate_nsis_scope_match(
+            WinTokenElevation::Unknown,
+            false,
+            false,
+            pf,
+            Some(pf),
+            Some(pf),
+            None,
+            None,
+        ));
+
+        // 11. Forwarded launch arguments containing /CurrentUser, /AllUsers, /D=, or /DESK2D_TARGET=
+        // could override or spoof NSIS MultiUser.nsh scope/target even inside quoted file paths -> MUST block.
+        assert!(has_forwarded_nsis_scope_override_arg(["C:\\drawings\\/CurrentUser\\plan.dwg"]));
+        assert!(has_forwarded_nsis_scope_override_arg(["/AllUsers"]));
+        assert!(has_forwarded_nsis_scope_override_arg(["/D=C:\\Other"]));
+        assert!(has_forwarded_nsis_scope_override_arg(["/DESK2D_TARGET=\"C:\\Other\""]));
+        assert!(!has_forwarded_nsis_scope_override_arg(["C:\\drawings\\house_plan.dwg"]));
+
+        // 12. Target directory cleaning preserves case, strips outer quotes & trailing separators,
+        // handles \\?\ and \\?\UNC\ prefixes, and rejects embedded quotes/newlines.
+        assert_eq!(
+            clean_win_dir_preserve_case("\"C:\\Program Files\\Desk2D\\\"").as_deref(),
+            Some("C:\\Program Files\\Desk2D")
+        );
+        assert_eq!(
+            clean_win_dir_preserve_case("\\\\?\\C:\\Program Files\\Desk2D\\").as_deref(),
+            Some("C:\\Program Files\\Desk2D")
+        );
+        assert_eq!(
+            clean_win_dir_preserve_case("\\\\?\\UNC\\server\\share\\Desk2D\\").as_deref(),
+            Some("\\\\server\\share\\Desk2D")
+        );
+        assert_eq!(clean_win_dir_preserve_case("C:\\Bad\"Dir\\Desk2D"), None);
+        assert_eq!(clean_win_dir_preserve_case("C:\\Bad\nDir\\Desk2D"), None);
+        assert_eq!(clean_win_dir_preserve_case("."), None);
+        assert_eq!(clean_win_dir_preserve_case("C:"), None);
+        assert_eq!(clean_win_dir_preserve_case("C:\\"), None);
+        assert_eq!(clean_win_dir_preserve_case("Desk2D"), None);
+        assert_eq!(clean_win_dir_preserve_case("sub\\Desk2D"), None);
+        assert_eq!(clean_win_dir_preserve_case("\\\\.\\C:\\Desk2D"), None);
+
+        // 13. NTFS write-mask classification: Read&Execute / GENERIC_READ|EXECUTE must NOT be
+        // flagged as write, while any write/create/delete/DACL/owner/generic-write bit MUST be.
+        assert!(!is_write_access_mask(0x0012_00A9)); // FILE_GENERIC_READ | FILE_GENERIC_EXECUTE
+        assert!(!is_write_access_mask(0xA000_0000)); // GENERIC_READ | GENERIC_EXECUTE
+        assert!(is_write_access_mask(0x0000_0002));  // FILE_WRITE_DATA
+        assert!(is_write_access_mask(0x0000_0004));  // FILE_APPEND_DATA
+        assert!(is_write_access_mask(0x0000_0040));  // FILE_DELETE_CHILD
+        assert!(is_write_access_mask(0x0001_0000));  // DELETE
+        assert!(is_write_access_mask(0x0004_0000));  // WRITE_DAC
+        assert!(is_write_access_mask(0x0008_0000));  // WRITE_OWNER
+        assert!(is_write_access_mask(0x4000_0000));  // GENERIC_WRITE
+        assert!(is_write_access_mask(0x1000_0000));  // GENERIC_ALL
+
+        // 14. Volume-root rename/delete/ACL mask: stock C:\ FILE_APPEND_DATA (0x04) is excluded,
+        // while FILE_DELETE_CHILD (0x40), DELETE, WRITE_DAC, WRITE_OWNER, GENERIC_WRITE/ALL MUST trigger.
+        assert!(!is_root_rename_or_acl_mask(0x0000_0004)); // FILE_APPEND_DATA (stock C:\ Authenticated Users)
+        assert!(!is_root_rename_or_acl_mask(0x0012_00A9)); // Read&Execute
+        assert!(is_root_rename_or_acl_mask(0x0000_0040));  // FILE_DELETE_CHILD (could rename Program Files!)
+        assert!(is_root_rename_or_acl_mask(0x0001_0000));  // DELETE
+        assert!(is_root_rename_or_acl_mask(0x0004_0000));  // WRITE_DAC
+        assert!(is_root_rename_or_acl_mask(0x0008_0000));  // WRITE_OWNER
+        assert!(is_root_rename_or_acl_mask(0x4000_0000));  // GENERIC_WRITE
+        assert!(is_root_rename_or_acl_mask(0x1000_0000));  // GENERIC_ALL
+
+        // 15. 128-bit NTFS/ReFS File ID + SHA-256 content-digest validation & two-phase WAL recovery matrix:
+        let id_old = "80D3DB94:5480D3F5:00398C5A:00020000:00000000:00000000";
+        let id_new = "80D3DB94:5480D3F5:00398C5B:00020000:00000000:00000000";
+        let id_alt = "80D3DB94:5480D3F5:00398C5C:00020000:00000000:00000000";
+        let sha_main_new = "2D0B3948C1EDC5C6A1D1F3E3658613252CFBBFA1B98B46CB7CC8E5BF2EFB158F";
+        let sha_main_tampered = "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA";
+        let sha_uninst_new = "111122223333444455556666777788889999AAAABBBBCCCCDDDDEEEEFFFF0000";
+        let sha_uninst_tampered = "BBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB";
+        assert!(is_valid_file_id_128(id_old));
+        assert!(!is_valid_file_id_128(""));
+        assert!(!is_valid_file_id_128("ABCD1234:00000001:00000002")); // old 64-bit format rejected
+        assert!(!is_valid_file_id_128("80d3db94:5480d3f5:00398c5a:00020000:00000000:00000000")); // lowercase rejected
+        assert!(!is_valid_file_id_128("80D3DB94-5480D3F5:00398C5A:00020000:00000000:00000000")); // wrong separator
+
+        assert!(is_valid_sha256_hex(sha_main_new));
+        assert!(!is_valid_sha256_hex(""));
+        assert!(!is_valid_sha256_hex(&sha_main_new.to_ascii_lowercase())); // lowercase rejected
+        assert!(!is_valid_sha256_hex(id_new)); // 53-char File ID rejected as SHA-256
+
+        assert!(is_valid_semver_strict("1.0.0-beta.5"));
+        assert!(is_valid_semver_strict("1.2.3+build.45"));
+        assert!(!is_valid_semver_strict(""));
+        assert!(!is_valid_semver_strict("01.0.0"));
+        assert!(!is_valid_semver_strict("1.0"));
+        assert!(!is_valid_semver_strict("1.0.0|extra"));
+
+        let valid_pending = format!("PENDING|HKLM|{id_new}|1.0.0-beta.5");
+        let valid_committed_hklm = format!("COMMITTED|HKLM|{sha_main_new}|{sha_uninst_new}");
+        let valid_committed_hkcu = format!("COMMITTED|HKCU|{sha_main_new}|{sha_uninst_new}");
+        let legacy_fileid_committed = format!("COMMITTED|HKLM|{id_new}|{id_alt}");
+        let nul_injected = format!("PENDING|HKLM|{id_new}|1.0.0-beta.5\0junk");
+        let ver_96 = format!("1.0.0-{}", "a".repeat(90)); // exact 96 chars -> 163 bytes total
+        let ver_97 = format!("1.0.0-{}", "a".repeat(91)); // 97 chars -> 164 bytes total
+        let pending_163 = format!("PENDING|HKCU|{id_new}|{ver_96}");
+        let pending_164 = format!("PENDING|HKCU|{id_new}|{ver_97}");
+        assert_eq!(ver_96.len(), 96);
+        assert_eq!(valid_committed_hklm.len(), 144);
+        assert_eq!(pending_163.len(), 163);
+        assert_eq!(pending_164.len(), 164);
+        assert_eq!(parse_txn_marker_bytes(None), TxnMarker::Absent);
+        assert_eq!(
+            parse_txn_marker_bytes(Some(valid_pending.as_bytes())),
+            TxnMarker::Pending {
+                hive: WalHive::Hklm,
+                committed_id: id_new.to_string(),
+            }
+        );
+        assert_eq!(
+            parse_txn_marker_bytes(Some(valid_committed_hklm.as_bytes())),
+            TxnMarker::Committed {
+                hive: WalHive::Hklm,
+                committed_main_sha256: sha_main_new.to_string(),
+                committed_uninst_sha256: sha_uninst_new.to_string(),
+            }
+        );
+        assert_eq!(
+            parse_txn_marker_bytes(Some(valid_committed_hkcu.as_bytes())),
+            TxnMarker::Committed {
+                hive: WalHive::Hkcu,
+                committed_main_sha256: sha_main_new.to_string(),
+                committed_uninst_sha256: sha_uninst_new.to_string(),
+            }
+        );
+        assert_eq!(
+            parse_txn_marker_bytes(Some(pending_163.as_bytes())),
+            TxnMarker::Pending {
+                hive: WalHive::Hkcu,
+                committed_id: id_new.to_string(),
+            }
+        );
+        assert_eq!(parse_txn_marker_bytes(Some(legacy_fileid_committed.as_bytes())), TxnMarker::Invalid);
+        assert_eq!(parse_txn_marker_bytes(Some(b"REPAIR|HKLM")), TxnMarker::Invalid);
+        assert_eq!(parse_txn_marker_bytes(Some(pending_164.as_bytes())), TxnMarker::Invalid);
+        assert_eq!(parse_txn_marker_bytes(Some(nul_injected.as_bytes())), TxnMarker::Invalid);
+        assert_eq!(parse_txn_marker_bytes(Some(b"")), TxnMarker::Invalid);
+        assert_eq!(parse_txn_marker_bytes(Some(b"ROLLBACK")), TxnMarker::Invalid);
+        assert_eq!(parse_txn_marker_bytes(Some(format!("PENDING|BADH|{id_new}|1.0.0").as_bytes())), TxnMarker::Invalid);
+        assert_eq!(parse_txn_marker_bytes(Some(format!("COMMITTED|BADH|{sha_main_new}|{sha_uninst_new}").as_bytes())), TxnMarker::Invalid);
+        assert_eq!(parse_txn_marker_bytes(Some(format!("PENDING|HKLM|{id_new}|").as_bytes())), TxnMarker::Invalid);
+
+        let pending_new = TxnMarker::Pending {
+            hive: WalHive::Hklm,
+            committed_id: id_new.to_string(),
+        };
+        let committed_hklm = TxnMarker::Committed {
+            hive: WalHive::Hklm,
+            committed_main_sha256: sha_main_new.to_string(),
+            committed_uninst_sha256: sha_uninst_new.to_string(),
+        };
+
+        // a) Corrupt/empty/NUL-injected/REPAIR desk2d.txn -> MUST fail closed and preserve ALL artifacts!
+        assert_eq!(
+            decide_startup_recovery(&TxnMarker::Invalid, Some(id_old), Some(sha_main_new), Some(sha_uninst_new), true, true, true),
+            StartupRecoveryAction::AbortPreserveArtifacts
+        );
+        // b1) Durably COMMITTED journal with BOTH live binaries matching committed SHA-256 content hashes -> CleanUpOnly.
+        assert_eq!(
+            decide_startup_recovery(&committed_hklm, None, Some(sha_main_new), Some(sha_uninst_new), true, true, true),
+            StartupRecoveryAction::CleanUpOnly
+        );
+        // b2) COMMITTED journal with missing uninstall.exe -> MUST fail closed (preserve backups & WAL!).
+        assert_eq!(
+            decide_startup_recovery(&committed_hklm, None, Some(sha_main_new), None, false, true, true),
+            StartupRecoveryAction::AbortPreserveArtifacts
+        );
+        // b3) COMMITTED journal with in-place 0-byte truncated uninstall.exe (uninst_exists=true, sha256=None)
+        //     OR in-place tampered/unrelated uninstall.exe (wrong SHA-256 even if same File ID!) -> MUST fail closed!
+        assert_eq!(
+            decide_startup_recovery(&committed_hklm, None, Some(sha_main_new), None, true, true, true),
+            StartupRecoveryAction::AbortPreserveArtifacts
+        );
+        assert_eq!(
+            decide_startup_recovery(&committed_hklm, None, Some(sha_main_new), Some(sha_uninst_tampered), true, true, true),
+            StartupRecoveryAction::AbortPreserveArtifacts
+        );
+        // b4) COMMITTED journal with in-place tampered or 0-byte desk2d.exe -> MUST fail closed!
+        assert_eq!(
+            decide_startup_recovery(&committed_hklm, None, Some(sha_main_tampered), Some(sha_uninst_new), true, true, true),
+            StartupRecoveryAction::AbortPreserveArtifacts
+        );
+        assert_eq!(
+            decide_startup_recovery(&committed_hklm, None, None, Some(sha_uninst_new), true, true, true),
+            StartupRecoveryAction::AbortPreserveArtifacts
+        );
+        // c) Uncommitted post-swap crash (PENDING + live == new + main_pre exists) ->
+        //    RestoreBoth (startup recovery explicitly refuses to overwrite running desk2d.exe and preserves all artifacts for NSIS!).
+        assert_eq!(
+            decide_startup_recovery(&pending_new, Some(id_new), None, None, true, true, true),
+            StartupRecoveryAction::RestoreBoth
+        );
+        // d) Uncommitted post-swap with missing main_pre -> fail closed (AbortPreserveArtifacts)!
+        assert_eq!(
+            decide_startup_recovery(&pending_new, Some(id_new), None, None, true, true, false),
+            StartupRecoveryAction::AbortPreserveArtifacts
+        );
+        // e) Pre-swap abort (PENDING + live == old != new, even when redundant main_pre copy exists!) ->
+        //    RestoreUninstOnly (self-heals uninstall.exe + DisplayVersion immediately on launch!).
+        assert_eq!(
+            decide_startup_recovery(&pending_new, Some(id_old), None, None, true, true, true),
+            StartupRecoveryAction::RestoreUninstOnly
+        );
+        // f) Interrupted rollback after Step 1 restored desk2d.exe (live == alt != new, main_pre gone) ->
+        //    RestoreUninstOnly!
+        assert_eq!(
+            decide_startup_recovery(&pending_new, Some(id_alt), None, None, true, true, false),
+            StartupRecoveryAction::RestoreUninstOnly
+        );
+        // g) Pending with missing/unreadable live desk2d.exe -> fail closed!
+        assert_eq!(
+            decide_startup_recovery(&pending_new, None, None, None, true, true, true),
+            StartupRecoveryAction::AbortPreserveArtifacts
+        );
+        // h) No desk2d.txn + live uninstall.exe present + stale .preupdate -> CleanUpOnly (DO NOT overwrite!).
+        assert_eq!(
+            decide_startup_recovery(&TxnMarker::Absent, Some(id_old), None, None, true, true, true),
+            StartupRecoveryAction::CleanUpOnly
+        );
+        // i) Missing uninstall.exe + .preupdate present -> RestoreUninstOnly even without desk2d.txn!
+        assert_eq!(
+            decide_startup_recovery(&TxnMarker::Absent, None, None, None, false, true, false),
+            StartupRecoveryAction::RestoreUninstOnly
+        );
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn windows_elevated_dir_trust_checks_standard_paths() {
+        // %TEMP% is owned/writable by the current user, NOT admin-only -> MUST be rejected.
+        let temp_dir = std::env::temp_dir();
+        assert!(!win_assoc::is_trusted_elevated_install_dir(&temp_dir));
+        // UNC paths -> MUST be rejected consistently with NSIS.
+        assert!(!win_assoc::is_trusted_elevated_install_dir(
+            std::path::Path::new("\\\\server\\share\\Desk2D")
+        ));
+        // %ProgramFiles% is owned by TrustedInstaller and writable only by SYSTEM/Admins -> MUST pass.
+        if let Ok(pf) = std::env::var("ProgramFiles") {
+            let pf_path = std::path::PathBuf::from(pf);
+            if pf_path.is_dir() {
+                assert!(win_assoc::is_trusted_elevated_install_dir(&pf_path));
+            }
+        }
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn windows_cng_sha256_and_pin_verifies_known_vector_rejects_empty_and_blocks_writes() {
+        let dir = std::env::temp_dir().join(format!("desk2d-sha256-test-{}", std::process::id()));
+        let _ = std::fs::create_dir_all(&dir);
+        let abc_path = dir.join("abc.bin");
+        let empty_path = dir.join("empty.bin");
+        let missing_path = dir.join("missing.bin");
+
+        std::fs::write(&abc_path, b"abc").expect("write abc");
+        std::fs::write(&empty_path, b"").expect("write empty");
+
+        let (pinned, digest) = win_assoc::sha256_and_pin_file_hex(&abc_path)
+            .expect("CNG hash ok")
+            .expect("non-empty file");
+        assert_eq!(
+            digest,
+            "BA7816BF8F01CFEA414140DE5DAE2223B00361A396177A9CB410FF61F20015AD"
+        );
+        // While pinned with FILE_SHARE_READ, concurrent writers MUST be blocked!
+        assert!(std::fs::OpenOptions::new().write(true).open(&abc_path).is_err());
+        drop(pinned);
+
+        // 0-byte truncated file and missing file MUST return Ok(None).
+        assert!(win_assoc::sha256_and_pin_file_hex(&empty_path).expect("empty ok").is_none());
+        assert!(win_assoc::sha256_and_pin_file_hex(&missing_path).expect("missing ok").is_none());
+
+        let _ = std::fs::remove_file(&abc_path);
+        let _ = std::fs::remove_file(&empty_path);
         let _ = std::fs::remove_dir(&dir);
     }
 }

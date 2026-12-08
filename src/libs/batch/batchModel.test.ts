@@ -54,6 +54,13 @@ describe('batchModel', () => {
     expect([a, b, c].filter((i) => batchItemMatchesFilter(i, 'all', 'open contour')).map((i) => i.fileName)).toEqual(['flange.dxf']);
   });
 
+  it('searches per-file editable fields too', () => {
+    const a = { ...createBatchItem(fileSrc('p1.dxf')), fields: { text: 'ORDER 4711' } };
+    const b = createBatchItem(fileSrc('p2.dxf'));
+    expect(b.fields).toEqual({});
+    expect([a, b].filter((i) => batchItemMatchesFilter(i, 'all', '4711')).map((i) => i.fileName)).toEqual(['p1.dxf']);
+  });
+
   it('keyboard navigation clamps to the list', () => {
     expect(nextBatchIndex(-1, 5, 'ArrowDown')).toBe(0);
     expect(nextBatchIndex(4, 5, 'ArrowDown')).toBe(4);
