@@ -611,7 +611,7 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
       const windowResized = windowWidth !== window.innerWidth || windowHeight !== window.innerHeight;
       windowWidth = window.innerWidth;
       windowHeight = window.innerHeight;
-      // The command bar can grow while options wrap. Keep the zoom when only the dock height changes.
+      // When the command dock wraps, keep the same world point at the top of the canvas.
       if (prev && (Math.abs(next.width - prev.width) > 4 || (windowResized && Math.abs(next.height - prev.height) > 4))) {
         const scale = Math.min(next.width / prev.width, next.height / prev.height);
         if (Number.isFinite(scale) && scale > 0.2 && scale < 5 && Math.abs(scale - 1) > 0.01) {
@@ -621,6 +621,11 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
             zoom: Math.max(MIN_CAMERA_ZOOM, Math.min(MAX_CAMERA_ZOOM, cur.zoom * scale)),
           });
         }
+      } else if (prev && !windowResized && next.width === prev.width && next.height !== prev.height) {
+        const cur = camRef.current;
+        const anchored = { ...cur, y: cur.y + (prev.height - next.height) / (2 * cur.zoom) };
+        camRef.current = anchored;
+        onCamChangeRef.current(anchored);
       }
       prevSizeRef.current = next;
       setSize(next);

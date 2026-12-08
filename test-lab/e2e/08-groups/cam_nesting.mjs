@@ -4,7 +4,7 @@
 // and noun-first, CNC / CAM Studio exports real G-code (G21/G20, S/F, G2/G3) and blocks a wrong cutter.
 // FINGERJOINT / TABSLOT were removed from the group on purpose; the blind G-code export in Nesting Studio stays removed.
 
-import { mkdir } from 'node:fs/promises';
+import { mkdir, readFile } from 'node:fs/promises';
 import path from 'node:path';
 
 const PROMPT = '[data-testid="cli-prompt"]';
@@ -484,10 +484,17 @@ export default {
       await recordStep('Kerf Offset', 'Ribbon > Output > Kerf Offset', 'Verb-First + exact offsets + re-run + Undo', async () => {
         await page.keyboard.press('Escape');
         await page.keyboard.press('Escape'); // clear the selection → verb-first
+        const anchorBefore = await worldToPagePoint(page, 0, 100);
         await clickRibbonTool(page, /^Kerf Offset$/i);
         await waitPrompt(page, /KERFCOMP \(every part in the drawing\).*bit diameter/);
+        await waitRaf(page);
+        const anchorDuring = await worldToPagePoint(page, 0, 100);
+        assert(Math.abs(anchorDuring.y - anchorBefore.y) < 1, `Canvas jumped ${anchorDuring.y - anchorBefore.y}px when the kerf prompt wrapped`);
         await page.keyboard.press('Escape');
         await waitNoCommand(page);
+        await waitRaf(page);
+        const anchorAfter = await worldToPagePoint(page, 0, 100);
+        assert(Math.abs(anchorAfter.y - anchorBefore.y) < 1, `Canvas jumped ${anchorAfter.y - anchorBefore.y}px after closing the kerf prompt`);
         assert(!(await getActiveDoc(page)).entities.some((e) => e.layer === 'CAM_KERF'), 'Esc at the kerf prompt made toolpaths');
         await snapshotScene();
         await clickRibbonTool(page, /^Kerf Offset$/i);
@@ -728,6 +735,51 @@ export default {
         await undo();
         assert((await getActiveDoc(page)).entities.every((e) => e.layer !== 'DEFPOINTS'), 'Undo did not restore the border layer');
         return 'selected panel inside a 1220×2440 border → "cut as holes" warning → Move border to DEFPOINTS → 1 part; Undo restores';
+      });
+
+      await recordStep('CNC / CAM Studio', 'Output > CNC / CAM > Advanced', 'GRBL drill markers and LinuxCNC programmed contour', async () => {
+        await startBlankViaRibbon(page);
+        await rect(0, 0, 100, 60);
+        await submitCli(page, 'POINT');
+        await submitCli(page, '30,25');
+        await submitCli(page, '');
+        await waitNoCommand(page);
+        await clearSelection();
+        await clickRibbonTab(page, 'Output');
+        await clickRibbonTool(page, /^CNC \/ CAM$/i);
+        const simulate = page.locator('[data-testid="cam-simulate"]');
+        await simulate.waitFor({ timeout: 4000 });
+        const machine = page.locator('select:has(option[value="linuxcnc"])');
+        await machine.selectOption('grbl');
+        const advanced = page.locator('summary').filter({ hasText: /Advanced: arcs/ });
+        if (!(await advanced.evaluate((el) => el.parentElement.open))) await advanced.click();
+        const drill = page.locator('select:has(option[value="G83"])');
+        await drill.selectOption('G83');
+        await simulate.click();
+        const preview = page.locator('[data-testid="cam-toolpath-preview"]');
+        await preview.locator('svg circle').waitFor({ timeout: 4000 });
+        assert(await preview.locator('svg circle').count() === 1, 'One GRBL G83 hole must have one bore marker');
+        await capture('grbl-drill-preview');
+        await drill.selectOption('none');
+        await machine.selectOption('linuxcnc');
+        const compensation = page.locator('select:has(option[value="G41"])');
+        await compensation.selectOption('G41');
+        await simulate.click();
+        const compNote = page.locator('[data-testid="cam-comp-preview-note"]');
+        await compNote.waitFor({ timeout: 4000 });
+        assert(/programmed contour.*G41.*tool table/i.test(await compNote.innerText()), 'G41 preview must identify the programmed contour and controller tool table');
+        await capture('g41-programmed-contour');
+        const [download] = await Promise.all([
+          page.waitForEvent('download', { timeout: 6000 }),
+          page.locator('[data-testid="cam-export-gcode"]').click(),
+        ]);
+        assert(/^G41\b/m.test(await readFile(await download.path(), 'utf8')), 'Downloaded program omitted G41');
+        assert(await compNote.isVisible(), 'G41 export preview lost the programmed contour note');
+        await compensation.selectOption('none');
+        await machine.selectOption('grbl');
+        await page.keyboard.press('Escape');
+        await page.waitForFunction(() => !document.querySelector('.modal-card'), null, { timeout: 3000 });
+        return 'One GRBL G83 hole has one visible bore marker. Simulate and Export both label the G41 programmed contour.';
       });
 
       // 10. GCODEOUT inch drawing → G20 + G2/G3 arcs; empty drawing → actionable message (no blind export)

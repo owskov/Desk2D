@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { decomposePolyline, distPointToSegment, pt, sampleArc, samplePolyline, type PolylineVertex } from '@geom/index';
 import { createBlankDocument, createId, makeBaseProps, runGeometryDoctor, translateEntity, type CadDocument, type LineEntity, type PolylineEntity, type TableEntity } from '@core/index';
 import { cutListToTableEntity, generateWoodworkingCutList } from '@niche/index';
+import { exportDocumentToSvg } from '@export/svgExporter';
 import {
   CAM_KERF_LAYER,
   expandPartsWithHoles,
@@ -19,6 +20,7 @@ import {
   simulateGcodeToolpath,
 } from '@cam/index';
 import { computeCommandPreview, handleCommandInput, handleCommandPoint, startCommand } from './commandRunner';
+import { getCamDoctorOptions } from './camCommands';
 
 function poly(doc: CadDocument, pts: Array<[number, number]>, closed = true, layer = doc.currentLayer): PolylineEntity {
   return { ...makeBaseProps(doc), layer, type: 'polyline', closed, vertices: pts.map(([x, y]) => ({ x, y })) };
@@ -1265,5 +1267,85 @@ describe('CNC / CAM council round 10 regressions', () => {
       worst = Math.max(worst, 500 - Math.hypot(mx - 500, my));
     }
     expect(worst).toBeLessThan(0.005);
+  });
+});
+
+describe('CAM geometry and preview fidelity', () => {
+  it.each([['mm', 1], ['m', 1000], ['ft', 304.8]] as const)(
+    'classifies the same physical endpoint gap in %s drawings',
+    (units, scale) => {
+      const doc = createBlankDocument('part', units);
+      const outline = poly(doc, [[0, 0], [100 / scale, 0], [100 / scale, 50 / scale], [0, 50 / scale], [0, 0.2 / scale]], false);
+      const job = { ...doc, entities: [outline] };
+      expect(getContourDepths(job).has(outline.id)).toBe(false);
+      expect(generateWoodworkingCutList(job).rows).toHaveLength(0);
+      expect(planKerfToolpaths(job, undefined, 3 / scale).result.createdIds).toHaveLength(0);
+      const output = exportDocumentToGcode(job, [outline.id], { units: 'mm', cutDepth: 3, stepDown: 3 });
+      expect(output.error).toBeUndefined();
+      const cuts = simulateGcodeToolpath(output.gcode).segments.filter((seg) => seg.kind === 'cut');
+      expect(cuts.at(-1)?.to).toEqual({ x: 0, y: 0.2 });
+
+      const closed = { ...outline, vertices: [...outline.vertices.slice(0, -1), { x: 0, y: 0.0005 / scale }] };
+      expect(getContourDepths({ ...job, entities: [closed] }).get(outline.id)).toBe(0);
+    },
+  );
+
+  it.each([['mm', 1], ['m', 1000]] as const)('exports an open ellipse within 0.002 mm in a %s drawing', (units, scale) => {
+    const doc = createBlankDocument('ellipse', units);
+    const arc = {
+      ...makeBaseProps(doc), type: 'ellipse' as const, center: pt(1900 / scale, -600 / scale),
+      rx: 500 / scale, ry: 500 / scale, rotation: 0, startAngle: 0, endAngle: Math.PI,
+    };
+    const job = { ...doc, entities: [arc] };
+    const entities = densifyCurvesForCutFile(job, [arc]);
+    const svg = exportDocumentToSvg({ ...job, entities }, { theme: 'light', background: false, minCoordinateDecimals: 8 });
+    const path = svg.match(/<path d="([^"]+)"/)?.[1] ?? '';
+    expect(path).not.toContain(' Z');
+    const points = [...path.matchAll(/[ML] (-?[\d.]+) (-?[\d.]+)/g)].map(([, x, y]) => pt(Number(x) * scale, -Number(y) * scale));
+    expect(points[0]).toEqual(pt(2400, -600));
+    expect(points.at(-1)).toEqual(pt(1400, -600));
+    expect(points.length).toBeGreaterThan(500);
+    const sagitta = points.slice(1).map((p, i) => Math.abs(500 - Math.hypot((p.x + points[i].x) / 2 - 1900, (p.y + points[i].y) / 2 + 600)));
+    expect(Math.max(...sagitta)).toBeLessThan(0.002);
+    const output = exportDocumentToGcode(job, [arc.id], { units: 'mm', cutDepth: 1, stepDown: 1, arcs: true });
+    expect(output.error).toBeUndefined();
+    expect(output.gcode).toMatch(/^G[23] /m);
+  });
+
+  it.each([
+    ['grbl', 'G81'],
+    ['grbl', 'G83'],
+    ['marlin', 'G83'],
+    ['linuxcnc', 'G83'],
+  ] as const)('counts each bore hole once for %s / %s', (postProcessor, drillCycle) => {
+    const doc = createBlankDocument('drill', 'mm');
+    const holes = [pt(15, 20), pt(30, 45)].map((position) => ({ ...makeBaseProps(doc), type: 'point' as const, position }));
+    const output = exportDocumentToGcode({ ...doc, entities: holes }, undefined, {
+      cutDepth: 3, stepDown: 1, postProcessor, drillCycle, peckDepth: 1,
+    });
+    expect(output.error).toBeUndefined();
+    const simulation = simulateGcodeToolpath(output.gcode);
+    expect(simulation.drillCount).toBe(2);
+    expect(simulation.segments.filter((seg) => seg.kind === 'drill').map((seg) => seg.to)).toEqual(holes.map((hole) => hole.position));
+  });
+
+  it('Geometry Doctor preserves degenerate references and exact-fit kerf paths', () => {
+    const doc = createBlankDocument('references', 'm');
+    const panel = rect(doc, 0, 0, 0.1, 0.05);
+    const hole = { ...makeBaseProps(doc), type: 'circle' as const, center: pt(0.025, 0.025), radius: 0.003 };
+    const kerfDoc = planKerfToolpaths({ ...doc, entities: [panel, hole] }, undefined, 0.006).result.doc;
+    const path = kerfDoc.entities.find((e) => e.camKerf?.sourceId === hole.id);
+    expect(path?.type === 'circle' && path.radius).toBeGreaterThan(0);
+    expect(path?.type === 'circle' && path.radius).toBeLessThan(1e-5);
+    const reference = { ...line(doc, 0.2, 0, 0.2, 0), layer: 'CONSTRUCTION' };
+    const zero = line(doc, 0.3, 0, 0.3, 0);
+    const report = runGeometryDoctor({
+      ...kerfDoc,
+      entities: [...kerfDoc.entities, reference, zero],
+      layers: [...kerfDoc.layers, { ...doc.layers[0], name: reference.layer }],
+    }, getCamDoctorOptions('m'));
+    expect(report.doc?.entities).toContainEqual(reference);
+    expect(report.doc?.entities).toContainEqual(path);
+    expect(report.doc?.entities.some((e) => e.id === zero.id)).toBe(false);
   });
 });
