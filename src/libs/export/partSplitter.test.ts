@@ -919,7 +919,7 @@ describe('Split Parts Studio Engine (SPLITPARTS)', () => {
   it.each([
     'open', 'closed', 'long', 'bottom header', 'open columns', 'small endpoint offset', 'blank row', 'template end',
     'tall header', 'columns in title', 'cell lines', 'tall blank end', 'tall blank with cell lines',
-    'merged header cells', 'flush offset',
+    'merged header cells', 'merged polyline cells', 'merged body cells', 'flush offset',
   ])('keeps a %s parts list out of the cuts', (kind) => {
     const doc = createBlankDocument('Standalone parts list', 'mm');
     addRect(doc, 0, 0, 420, 297, 'RAMME');
@@ -928,24 +928,33 @@ describe('Split Parts Studio Engine (SPLITPARTS)', () => {
     if (kind === 'closed') addRect(doc, 287, 72, 124, 70, 'TITLE');
     const short = kind === 'open' || kind === 'closed' || kind === 'small endpoint offset' || kind === 'flush offset';
     const adjoiningTitle = kind === 'tall header' || kind === 'columns in title';
-    const splitCells = kind === 'cell lines' || kind === 'tall blank with cell lines' || kind === 'merged header cells';
+    const mergedHeader = kind === 'merged header cells' || kind === 'merged polyline cells';
+    const mergedBody = kind === 'merged body cells';
+    const splitCells = kind === 'cell lines' || kind === 'tall blank with cell lines' || mergedHeader || mergedBody;
     const tallBlank = kind === 'tall blank end' || kind === 'tall blank with cell lines';
     const yDividers = short ? [120, 101] : adjoiningTitle
       ? kind === 'tall header' ? [82, 90, 98, 106] : [68, 76, 84, 92]
       : Array.from({ length: 10 }, (_, index) => 190 - 10 * index);
     if (tallBlank) yDividers[yDividers.length - 1] = 90;
     const columnEdges = splitCells ? [287, 300, 350, 387, 411] : [287, kind === 'flush offset' ? 420 : 411];
+    const addStroke = (p1: { x: number; y: number }, p2: { x: number; y: number }) => {
+      const base = { ...makeBaseProps(doc), layer: 'TITLE' };
+      doc.entities.push(kind === 'merged polyline cells'
+        ? { ...base, type: 'polyline', vertices: [p1, p2], closed: false }
+        : { ...base, type: 'line', p1, p2 });
+    };
     for (const y of yDividers) {
       for (const [index, end] of columnEdges.slice(1).entries()) {
+        if (mergedBody && index === 1 && (y === 150 || y === 140)) continue;
         const start = kind === 'small endpoint offset' && y === 101 ? 287.0008 : columnEdges[index];
         const finish = kind === 'flush offset' && y === 101 ? end + 0.0008 : end;
-        doc.entities.push({ ...makeBaseProps(doc), type: 'line', layer: 'TITLE', p1: { x: start, y }, p2: { x: finish, y } });
+        addStroke({ x: start, y }, { x: finish, y });
       }
     }
     if (splitCells) for (const x of columnEdges.slice(1, -1)) {
       for (const [index, y] of yDividers.slice(1).entries()) {
-        if (kind === 'merged header cells' && index === 0) continue;
-        doc.entities.push({ ...makeBaseProps(doc), type: 'line', layer: 'TITLE', p1: { x, y }, p2: { x, y: yDividers[index] } });
+        if (mergedHeader && index === 0) continue;
+        addStroke({ x, y }, { x, y: yDividers[index] });
       }
     }
     if (kind === 'open columns' || kind === 'blank row' || kind === 'tall blank end') {

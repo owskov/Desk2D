@@ -142,6 +142,9 @@ function customerSheetDxf(frameLayer, {
     0, 'LWPOLYLINE', 8, layer, 90, 4, 70, 1, 10, x1, 20, y1, 10, x2, 20, y1, 10, x2, 20, y2, 10, x1, 20, y2,
   ];
   const text = (x, y, value, layer = 'LABELS') => [0, 'TEXT', 8, layer, 10, x, 20, y, 40, 4, 1, value];
+  const tableStroke = (x1, y1, x2, y2) => detachedPartsList === 'merged-polylines'
+    ? [0, 'LWPOLYLINE', 8, titleLayer, 90, 2, 70, 0, 10, x1, 20, y1, 10, x2, 20, y2]
+    : [0, 'LINE', 8, titleLayer, 10, x1, 20, y1, 11, x2, 21, y2];
   const plainSheet = smallBlanks || roundBlankWithMargins || roundBlankCustom || standalonePlate ||
     stackedCorner || looseEdgeRows || productionTitle || frameTip || detachedPartsList || marginRows;
   const titleGeometry = plainSheet ? [] : openTitle ? [
@@ -263,15 +266,15 @@ function customerSheetDxf(frameLayer, {
       ...text(294, 62, 'Pos. Betegnelse Materiale Antal'),
       ...Array.from({ length: 3 }, (_, index) => text(294,
         (detachedPartsList === 'tall' ? 84 : 70) + 8 * index, `Pos ${index + 2} Arkraekke S355 8mm 4 stk`)).flat(),
-    ] : ['cells', 'tall-blank-cells', 'merged-cells'].includes(detachedPartsList) ? [
+    ] : ['cells', 'tall-blank-cells', 'merged-cells', 'merged-polylines', 'merged-body'].includes(detachedPartsList) ? [
       ...Array.from({ length: 10 }, (_, index) =>
         detachedPartsList === 'tall-blank-cells' && index === 0 ? 90 : 100 + 10 * index).flatMap((y) =>
-        [[287, 300], [300, 350], [350, 387], [387, 411]].flatMap(([start, end]) =>
-          [0, 'LINE', 8, titleLayer, 10, start, 20, y, 11, end, 21, y])),
-      ...[300, 350, 387].flatMap((x) => Array.from({ length: detachedPartsList === 'merged-cells' ? 8 : 9 },
+        [[287, 300], [300, 350], [350, 387], [387, 411]]
+          .filter(([start]) => detachedPartsList !== 'merged-body' || start !== 300 || (y !== 140 && y !== 150))
+          .flatMap(([start, end]) => tableStroke(start, y, end, y))),
+      ...[300, 350, 387].flatMap((x) => Array.from({ length: ['merged-cells', 'merged-polylines'].includes(detachedPartsList) ? 8 : 9 },
         (_, index) => 100 + 10 * index).flatMap((y) =>
-        [0, 'LINE', 8, titleLayer, 10, x, 20, detachedPartsList === 'tall-blank-cells' && y === 100 ? 90 : y,
-          11, x, 21, y + 10])),
+        tableStroke(x, detachedPartsList === 'tall-blank-cells' && y === 100 ? 90 : y, x, y + 10))),
       ...text(294, 183, 'Pos. Betegnelse Materiale Antal'),
       ...Array.from({ length: detachedPartsList === 'tall-blank-cells' ? 7 : 8 },
         (_, index) => text(294, 173 - 10 * index, `Pos ${index + 2} Arkraekke S355 8mm 4 stk`)).flat(),
@@ -848,6 +851,7 @@ export default {
           ['cells', 79, 9, 100, 60],
           ['tall-blank', 24, 8, 100, 60], ['tall-blank-cells', 78, 8, 100, 60],
           ['flush-offset', 8, 3, 100, 60], ['merged-cells', 76, 9, 100, 60],
+          ['merged-polylines', 76, 9, 100, 60], ['merged-body', 77, 9, 100, 60],
         ]) {
           const file = `Standalone Parts List ${kind}.dxf`;
           await openSheet(file, 'RAMME', { detachedPartsList: kind, titleLayer: 'TITLE' });

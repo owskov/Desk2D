@@ -2559,17 +2559,23 @@ export function analyzeSplitParts(
     const titleEvidence = [...texts];
     const horizontalTitleLines: SheetSegment[] = [];
     const verticalTitleLines: SheetSegment[] = [];
+    const orthogonalSheetStrokes = new Map<string, string>();
     for (const entity of doc.entities) {
       // Open dividers can share two edges with the sheet. Include their segments
       // even when a layer or selection hides the geometry from export.
       const points = entity.type === 'line' ? [entity.p1, entity.p2] :
         entity.type === 'polyline' && !entity.closed &&
           entity.vertices.every((vertex) => !vertex.bulge) ? entity.vertices : [];
+      const layer = entity.layer.toUpperCase();
+      let orthogonal = points.length > 1;
       for (let i = 1; i < points.length; i++) {
         const bbox = bboxFromPoints([points[i - 1], points[i]]);
         const { width, height } = bboxSize(bbox);
-        if (!isBBoxValid(bbox)) continue;
-        const layer = entity.layer.toUpperCase();
+        if (!isBBoxValid(bbox)) {
+          orthogonal = false;
+          continue;
+        }
+        if (width > SHEET_EDGE_TOLERANCE && height > SHEET_EDGE_TOLERANCE) orthogonal = false;
         if (width > SHEET_EDGE_TOLERANCE && height <= SHEET_EDGE_TOLERANCE) {
           horizontalTitleLines.push({ layer, fixed: bbox.minY, start: bbox.minX, end: bbox.maxX, entityIds: [entity.id] });
         }
@@ -2577,7 +2583,8 @@ export function analyzeSplitParts(
           verticalTitleLines.push({ layer, fixed: bbox.minX, start: bbox.minY, end: bbox.maxY, entityIds: [entity.id] });
         }
       }
-      const excluded = excludedSet.has(entity.layer.toUpperCase());
+      if (orthogonal) orthogonalSheetStrokes.set(entity.id, layer);
+      const excluded = excludedSet.has(layer);
       const outsideSelection = scopeIds !== null && !scopeIds.has(entity.id);
       const invisible = !isEntityVisible(entity, doc);
       if (!excluded && !outsideSelection && !invisible) continue;
@@ -3063,15 +3070,10 @@ export function analyzeSplitParts(
     if (ignoredPartsListDividers.size > 0) {
       for (const [index, { loop, bbox }] of loops.entries()) {
         const ids = loop.sourceEntityIds;
-        const tableCell = ids.some((id) => ignoredPartsListDividers.has(id)) &&
-          ignoredOpenPartsLists.some((list) => list.layer === loop.layer.toUpperCase() &&
-            bboxContainsBBox(list.bbox, bbox, SHEET_EDGE_TOLERANCE)) &&
-          ids.every((id) => {
-            const entity = workingEntById.get(id);
-            return entity?.type === 'line' && entity.layer.toUpperCase() === loop.layer.toUpperCase() &&
-              (Math.abs(entity.p1.x - entity.p2.x) <= SHEET_EDGE_TOLERANCE ||
-                Math.abs(entity.p1.y - entity.p2.y) <= SHEET_EDGE_TOLERANCE);
-          });
+        const layer = loop.layer.toUpperCase();
+        const tableCell = ignoredOpenPartsLists.some((list) => list.layer === layer &&
+          bboxContainsBBox(list.bbox, bbox, SHEET_EDGE_TOLERANCE)) &&
+          ids.every((id) => orthogonalSheetStrokes.get(id) === layer);
         if (ids.length > 0 && (ids.every((id) => ignoredPartsListDividers.has(id)) || tableCell)) {
           ignoredFrameLoopIdxs.add(index);
         }
