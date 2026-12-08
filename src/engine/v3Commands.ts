@@ -1714,6 +1714,9 @@ export function tryStartV3Command(
         logs: ['MSPACE: Switched to Model Space.'],
       };
     case 'PSPACE':
+      if (doc.layouts.length === 0) {
+        return { nextState: null, openDialog: 'layouts', dialogTab: 'sheets', logs: ['PSPACE: Add a sheet to enter Paper Space.'] };
+      }
       return {
         nextState: null,
         docPatch: (d) => ({ ...d, activeSpace: d.layouts[0]?.id ?? 'model' }),

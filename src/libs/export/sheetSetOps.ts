@@ -1,13 +1,12 @@
 import {
   CadDocument,
-  createDefaultLayouts,
   createId,
   LayoutConfig,
   makeBaseProps,
   TableEntity,
 } from '@core/index';
-import { defaultPublishLayouts, drawingBaseName, isPristineDefaultLayout, resolveSheetTitle } from '@core/paperSheet';
-import { exportMultiDocumentPdf, PdfExportOptions } from './multiPagePdf';
+import { defaultPublishLayouts, drawingBaseName, isPristineDefaultLayout, paperLayoutsForPublishing, resolveSheetTitle } from '@core/paperSheet';
+import { exportMultiDocumentPdf, unitToMm, type PdfExportOptions } from './multiPagePdf';
 import { deserializeProject } from './projectIO';
 
 /**
@@ -79,7 +78,7 @@ export function addDocumentToSheetSet(
 ): SheetSetProject {
   // Never invent sheets: a drawing whose sheets are all untouched auto-sheets ("Layout 1 (A3)" +
   // "Layout 2 (A4)", added to every new/imported drawing) contributes ONE sheet, not two.
-  const layouts = doc.layouts.length > 0 ? defaultPublishLayouts(doc.layouts) : [createDefaultLayouts()[0]];
+  const layouts = defaultPublishLayouts(paperLayoutsForPublishing(doc));
   const drawingName = drawingBaseName(fileName || doc.name);
   for (const lay of layouts) {
     const seq = project.numberingStart + project.sheets.length;
@@ -90,7 +89,7 @@ export function addDocumentToSheetSet(
       sheetTitle: resolveSheetTitle(lay, drawingName),
       fileName,
       layoutId: lay.id,
-      layoutName: lay.name,
+      layoutName: doc.layouts.length ? lay.name : 'Model',
       revision: lay.revision || 'A',
       doc,
     });
@@ -112,8 +111,10 @@ export function refreshSheetSetDocument(
   previousDoc?: CadDocument,
 ): SheetSetProject {
   const drawingName = drawingBaseName(fileName || doc.name);
-  const layoutById = new Map(doc.layouts.map((l) => [l.id, l]));
-  const wantedNow = new Set(defaultPublishLayouts(doc.layouts).map((l) => l.id));
+  const layouts = paperLayoutsForPublishing(doc);
+  const layoutById = new Map(layouts.map((l) => [l.id, l]));
+  const wanted = defaultPublishLayouts(layouts);
+  const wantedNow = new Set(wanted.map((l) => l.id));
   let lastIdx = -1;
   const updated: SheetSetEntry[] = [];
   // With `previousDoc`, the live entries are exactly those that hold that document object (survives a
@@ -138,15 +139,16 @@ export function refreshSheetSetDocument(
       fileName,
       sheetTitle: keepUserTitle ? s.sheetTitle : resolveSheetTitle(lay, drawingName),
       revision: keepUserRevision ? s.revision : lay.revision || 'A',
-      layoutName: lay.name,
+      layoutName: doc.layouts.length ? lay.name : 'Model',
       doc,
     });
     lastIdx = updated.length - 1;
   }
   const had = new Set(project.sheets.filter(isLive).map((s) => s.layoutId));
-  const wasWanted = new Set(previousDoc ? defaultPublishLayouts(previousDoc.layouts).map((l) => l.id) : []);
-  const wasPresent = new Set(previousDoc ? previousDoc.layouts.map((l) => l.id) : []);
-  const fresh = defaultPublishLayouts(doc.layouts).filter(
+  const previousLayouts = previousDoc ? paperLayoutsForPublishing(previousDoc) : [];
+  const wasWanted = new Set(defaultPublishLayouts(previousLayouts).map((l) => l.id));
+  const wasPresent = new Set(previousLayouts.map((l) => l.id));
+  const fresh = wanted.filter(
     (l) => !had.has(l.id) && (!previousDoc || !wasPresent.has(l.id) || !wasWanted.has(l.id)),
   );
   if (fresh.length > 0 && (lastIdx >= 0 || project.sheets.some(isLive) || !previousDoc)) {
@@ -156,7 +158,7 @@ export function refreshSheetSetDocument(
       sheetTitle: resolveSheetTitle(lay, drawingName),
       fileName,
       layoutId: lay.id,
-      layoutName: lay.name,
+      layoutName: doc.layouts.length ? lay.name : 'Model',
       revision: lay.revision || 'A',
       doc,
     }));
@@ -310,8 +312,11 @@ export function generateSheetSetTocTable(
   targetDoc: CadDocument,
   project: SheetSetProject,
   position: { x: number; y: number } = { x: 0, y: 0 },
+  print?: { scale: number; textHeightMm: number },
 ): TableEntity {
-  const th = Math.max(2.5, targetDoc.settings.textHeight || 3);
+  const th = print
+    ? (print.textHeightMm * print.scale) / unitToMm(targetDoc)
+    : Math.max(2.5, targetDoc.settings.textHeight || 3);
   const cells: string[][] = [
     ['SHEET NO.', 'SHEET TITLE', 'DRAWING FILE', 'LAYOUT', 'REV'],
     ...project.sheets.map((s) => [s.sheetNumber, s.sheetTitle, s.fileName, s.layoutName, s.revision]),
@@ -343,8 +348,7 @@ export function publishSheetSetToPdf(
     throw new Error('SHEETSET: add at least one sheet before publishing.');
   }
   const resolved = project.sheets.map((entry, idx) => {
-    const baseLayouts =
-      entry.doc.layouts.length > 0 ? entry.doc.layouts : [createDefaultLayouts()[0]];
+    const baseLayouts = paperLayoutsForPublishing(entry.doc);
     const foundLayout = baseLayouts.find((l) => l.id === entry.layoutId);
     if (!foundLayout) {
       throw new Error(

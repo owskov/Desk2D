@@ -83,6 +83,28 @@ describe('Extended object snaps', () => {
     expect(resolveExtendedSnap(pt(1, 5.5), doc, 10, pt(1, 5), hovered)).toBeNull();
   });
 
+  it('keeps the extended snap aperture in pixels at very low model zoom', () => {
+    const doc = createBlankDocument();
+    const zoom = 5e-7;
+    const offset = 5 / zoom;
+    const segment = line(doc, 'edge', pt(0, 0), pt(1.5e9, 0));
+    doc.entities = [segment, textEntity(doc, 'Anchor', pt(0, 1e9))];
+    doc.settings.osnapModes.extension = true;
+    doc.settings.osnapModes.insertion = true;
+    doc.settings.osnapModes.parallel = true;
+
+    expect(resolveExtendedSnap(pt(1.6e9, offset), doc, zoom)).toMatchObject({
+      kind: 'extension', point: pt(1.6e9, 0),
+    });
+    expect(resolveExtendedSnap(pt(0, 1e9 + offset), doc, zoom)).toMatchObject({
+      kind: 'insertion', point: pt(0, 1e9),
+    });
+    expect(resolveExtendedSnap(pt(1.6e9, 1e9 + offset), doc, zoom, pt(1.5e9, 1e9), segment)).toMatchObject({
+      kind: 'parallel', point: pt(1.6e9, 1e9),
+    });
+    expect(resolveExtendedSnap(pt(1.6e9, 15 / zoom), doc, zoom)).toBeNull();
+  });
+
   it('targets all six insertion entity types and respects the master snap mode', () => {
     const doc = createBlankDocument();
     doc.settings.osnapModes.insertion = true;

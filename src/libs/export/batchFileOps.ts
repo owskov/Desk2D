@@ -8,12 +8,13 @@ import {
   resolveDrawingFileFormat,
 } from '@core/index';
 import { summarizeDwgExportSimplifications, writeDwg } from '@dwg/writer';
+import { describeBlockMetaDropped, describeLayoutViewportReport } from '@dwg/r2000Writer';
 import { summarizeDxfExportSimplifications, writeDxf } from '@dxf/writer';
 import { exportMultiDocumentPdf, PdfExportOptions, summarizePdfExportSimplifications } from './multiPagePdf';
 import { exportDocumentToPdf } from './pdfExporter';
 import { deserializeProject, serializeProject } from './projectIO';
 import { exportDocumentToSvg } from './svgExporter';
-import { serializeTemplateDwt } from './templateIO';
+import { exportTemplateDwt } from './templateIO';
 import { createZipArchive } from './zipPackager';
 
 export type SaveAsFormat = DefaultDrawingFormat | 'svg' | 'dwt';
@@ -130,14 +131,20 @@ export function serializeDrawingForFormat(
     };
   }
   if (format === 'dwt') {
-    // A real .dwt is a binary DWG template (shared DWG writer), so other CAD programs can open it.
     const templateDoc = baseName !== doc.name ? { ...doc, name: baseName } : doc;
+    const report = exportTemplateDwt(templateDoc);
+    const notices = [
+      describeLayoutViewportReport(report.layoutViewports),
+      describeBlockMetaDropped(report.blockMetaDropped),
+      report.skipped ? `${report.skipped} objects were omitted.` : '',
+      Object.keys(report.simplified).length ? `Written as basic geometry: ${Object.keys(report.simplified).join(', ')}.` : '',
+    ];
     return {
       fileName: `${baseName}.dwt`,
-      bytes: serializeTemplateDwt(templateDoc),
+      bytes: report.bytes,
       mimeType: 'application/octet-stream',
       format: 'dwt',
-      notices: summarizeDwgExportSimplifications(templateDoc),
+      notices: notices.filter(Boolean),
     };
   }
   const f2dDoc = baseName !== doc.name ? { ...doc, name: baseName } : doc;

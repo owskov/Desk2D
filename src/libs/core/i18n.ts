@@ -230,7 +230,7 @@ export const UI_TRANSLATIONS: Record<AppLanguage, Record<string, string>> = {
     'dialog.plot.download': 'Hent Vektor-PDF',
     'dialog.imagetrace.title': 'Billedsporing — Raster til Vektor (IMAGETRACE)',
     'dialog.points.title': 'Importér ASCII / CSV-punkter (IMPORTPOINTS)',
-    'dialog.sheetset.title': 'Multi-fil Sheet Set Manager (SHEETSET)',
+    'dialog.sheetset.title': 'Tegningssæt (SHEETSET)',
     'dialog.stdpart.title': 'ISO / DIN-normdele & Tandhjul (STDPART)',
     'dialog.datalink.title': 'CSV / Excel Data Link (DATALINK)',
     'dialog.isoproj.title': '2D Isometrisk / Skrå / Cylinder-projektion (ISOPROJECT)',
