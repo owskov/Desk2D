@@ -1312,7 +1312,6 @@ export function tryComputeV4Preview(
 
 export { nestParts2D };
 
-/** SYMOFFSET prompt that always shows the CURRENT distance and end style. */
 function slotPrompt(mode: 'ARC' | 'STRAIGHT', width: number, step: number): string {
   if (mode === 'ARC') {
     const point = ['arc center', 'arc slot start center', 'arc slot end'][step];
@@ -1329,6 +1328,7 @@ function validSlotRadius(radius: number, width: number): boolean {
   return radius > width * 0.5 + 1e-4;
 }
 
+/** SYMOFFSET prompt that always shows the current distance and end style. */
 function symOffsetPrompt(distVal: number, mode: string | undefined, afterOffset: boolean): string {
   const ends = mode === 'LINE' ? 'straight caps' : mode === 'ARC' ? 'round caps' : 'open ends';
   return afterOffset

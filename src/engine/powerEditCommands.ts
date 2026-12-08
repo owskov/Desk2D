@@ -110,6 +110,40 @@ function isFixConstrained(e: CadEntity, doc: CadDocument): boolean {
   return (doc.constraints ?? []).some((c) => c.kind === 'fix' && c.entityIds.includes(e.id));
 }
 
+function calibrateSkipReasons(doc: CadDocument, entities: readonly CadEntity[] = doc.entities): string[] {
+  const fixedIds = new Set((doc.constraints ?? []).filter((c) => c.kind === 'fix').flatMap((c) => c.entityIds));
+  let locked = 0;
+  let fixed = 0;
+  for (const entity of entities) {
+    if (isEntityLocked(entity, doc)) locked++;
+    else if (fixedIds.has(entity.id)) fixed++;
+  }
+  const reasons = [];
+  if (locked) reasons.push(`${locked} on locked layers`);
+  if (fixed) reasons.push(`${fixed} held by a Fix constraint`);
+  return reasons;
+}
+
+function calibrateTargets(doc: CadDocument, state: ActiveCommandState): CadEntity[] {
+  const ids = new Set(state.entityIds);
+  return doc.entities.filter((e) => ids.has(e.id));
+}
+
+function calibrateScopeChange(doc: CadDocument, state: ActiveCommandState, targets: CadEntity[]): string | null {
+  const reasons = calibrateSkipReasons(doc, targets);
+  if (reasons.length) {
+    return `CALIBRATE: Nothing was scaled. Objects to scale include ${reasons.join(' and ')}. Unlock their layers or remove Fix constraints, then restart Calibrate Scale.`;
+  }
+  if (
+    targets.length !== state.entityIds?.length ||
+    (state.mode === 'ALL' && wholeDrawingIds(state.name, doc).length !== targets.length) ||
+    (state.previewSources && !state.previewSources.every((entity, index) => entity === targets[index]))
+  ) {
+    return 'CALIBRATE: The objects to scale have changed. Restart Calibrate Scale to see a new preview.';
+  }
+  return null;
+}
+
 function wholeDrawingIds(name: string, doc: CadDocument): string[] {
   const spec = POWER_EDIT_PICK_SPECS[name];
   return doc.entities.filter((e) => spec.filter(e, doc)).map((e) => e.id);
@@ -131,13 +165,10 @@ function calibrateScope(state: ActiveCommandState, doc: CadDocument, short = fal
   if (state.mode !== 'ALL') return `${n} selected object${n === 1 ? '' : 's'}`;
   if (short) return `WHOLE drawing, ${n} object${n === 1 ? '' : 's'}`;
   const hidden = doc.entities.filter((e) => ids.has(e.id) && !isEntityVisible(e, doc)).length;
-  const locked = doc.entities.filter((e) => isEntityLocked(e, doc)).length;
-  const fixed = doc.entities.filter((e) => !isEntityLocked(e, doc) && isFixConstrained(e, doc)).length;
   const extras = [
-    hidden ? `incl. ${hidden} on hidden layers` : '',
-    locked ? `${locked} on locked layers skipped` : '',
-    fixed ? `${fixed} held by a Fix constraint skipped` : '',
-  ].filter(Boolean);
+    ...(hidden ? [`incl. ${hidden} on hidden layers`] : []),
+    ...calibrateSkipReasons(doc).map((reason) => `${reason} skipped`),
+  ];
   return `WHOLE drawing, ${n} object${n === 1 ? '' : 's'}${extras.length ? `, ${extras.join(', ')}` : ''}`;
 }
 
@@ -175,6 +206,15 @@ function startSelect(name: string, spec: PickSpec, hadSelection: boolean): Comma
 }
 
 const LOCKED_SPLINE_GUIDANCE = 'SPLINEDIT: The spline is on a locked layer. Unlock its layer or pick an unlocked spline.';
+const CONSTRAINED_SPLINE_GUIDANCE = 'SPLINEDIT: This spline has parametric constraints on its points; remove them first (DELCONSTRAINT), because switching changes the point list.';
+
+function splineConversionBlock(doc: CadDocument, spline: CadEntity | undefined, source?: CadEntity): string | null {
+  if (spline?.type !== 'spline') return 'SPLINEDIT: The spline no longer exists. Pick another spline with Edit Spline.';
+  if (isEntityLocked(spline, doc)) return LOCKED_SPLINE_GUIDANCE;
+  if ((doc.constraints ?? []).some((constraint) => constraint.entityIds.includes(spline.id))) return CONSTRAINED_SPLINE_GUIDANCE;
+  if (source && spline !== source) return 'SPLINEDIT: The spline changed after the preview. Restart Edit Spline to see a new preview.';
+  return null;
+}
 
 function isLockedSpline(entity: CadEntity, doc: CadDocument): boolean {
   return entity.type === 'spline' && isEntityLocked(entity, doc);
@@ -338,6 +378,21 @@ export function tryStartPowerEditCommand(
   let ids: string[] = [];
   if (spec) {
     ids = eligibleIds(spec, doc, selectedIds);
+    if (name === 'CALIBRATE' && selectedIds.size > ids.length) {
+      const reasons = calibrateSkipReasons(doc, doc.entities.filter((e) => selectedIds.has(e.id)));
+      if (reasons.length) {
+        const skip = `CALIBRATE: Skipped ${reasons.join(' and ')}.`;
+        if (ids.length > 0) {
+          const result = calibrateStart(doc, ids, 'SEL');
+          return { ...result, selection: new Set(ids), logs: [skip, ...(result.logs ?? [])] };
+        }
+        return {
+          nextState: selectState(name, spec),
+          selection: new Set(),
+          logs: [`${skip} Select unlocked objects without a Fix constraint.`],
+        };
+      }
+    }
     if (ids.length === 0) {
       if (name === 'SPLINEDIT' && selectedIds.size > 0 && doc.entities.some((e) => selectedIds.has(e.id) && isLockedSpline(e, doc))) {
         return { nextState: selectState(name, spec), selection: new Set(), logs: [LOCKED_SPLINE_GUIDANCE] };
@@ -802,8 +857,17 @@ export function tryHandlePowerEditInput(
     const spec = POWER_EDIT_PICK_SPECS[state.name];
     if (spec.allowAll && state.mode === 'SELECT' && up === 'ALL') {
       const ids = wholeDrawingIds(state.name, doc);
+      if (state.name === 'CALIBRATE') {
+        if (ids.length > 0) return calibrateStart(doc, ids, 'ALL');
+        const reasons = calibrateSkipReasons(doc);
+        if (reasons.length) {
+          return {
+            nextState: state,
+            logs: [`CALIBRATE: Skipped ${reasons.join(' and ')}. Unlock layers or remove Fix constraints, then select objects to scale.`],
+          };
+        }
+      }
       if (ids.length === 0) return { nextState: state, logs: [`${state.name}: The drawing has no ${spec.noun}.`] };
-      if (state.name === 'CALIBRATE') return calibrateStart(doc, ids, 'ALL');
       return tryStartPowerEditCommand(state.name, doc, new Set(ids));
     }
     return null; // generic SELECT handling (Enter/W/C/ALL) in commandRunner, filtered by filterPowerEditSelection
@@ -843,28 +907,34 @@ export function tryHandlePowerEditInput(
         }
         if (up !== 'APPLY') return { nextState: state, logs: ['SPLINEDIT: Choose Apply or Cancel.'] };
         const [fit] = state.ghostEntities ?? [];
-        if (fit?.type !== 'spline') return { nextState: null };
+        const [source] = state.previewSources ?? [];
+        if (fit?.type !== 'spline' || !source) return { nextState: null };
+        const block = splineConversionBlock(doc, doc.entities.find((e) => e.id === fit.id), source);
+        if (block) return { nextState: null, logs: [block] };
         return {
           nextState: null,
-          docPatch: (d) => ({ ...d, entities: d.entities.map((e) => (e.id === fit.id ? fit : e)) }),
+          docPatch: (d) => splineConversionBlock(d, d.entities.find((e) => e.id === fit.id), source)
+            ? d
+            : { ...d, entities: d.entities.map((e) => (e.id === fit.id ? fit : e)) },
           pushUndo: true,
           selection: new Set([fit.id]),
           logs: [`SPLINEDIT: Converted to ${fit.points.length} fit points. Undo restores the original spline.`],
         };
       }
-      if (up !== 'CV' && up !== 'FIT') return null; // Close / Reverse: existing runner
       const id = state.entityIds?.[0];
       const sp = doc.entities.find((e) => e.id === id);
-      if (!sp || sp.type !== 'spline') return { nextState: null, logs: ['SPLINEDIT: The spline no longer exists.'] };
+      if (up !== 'CV' && up !== 'FIT') {
+        if (['CLOSE', 'C', 'OPEN', 'REVERSE', 'R'].includes(up) && sp && isLockedSpline(sp, doc)) {
+          return { nextState: null, logs: [LOCKED_SPLINE_GUIDANCE] };
+        }
+        return null; // Close / Reverse: existing runner
+      }
+      const block = splineConversionBlock(doc, sp);
+      if (block) return { nextState: null, logs: [block] };
+      if (!sp || sp.type !== 'spline') return { nextState: null };
       const target = up === 'CV' ? 'cv' : 'fit';
       const label = target === 'cv' ? 'Control points (CV)' : 'Fit points';
       if ((sp.mode === 'cv' ? 'cv' : 'fit') === target) return { nextState: null, logs: [`SPLINEDIT: The spline already uses ${label}.`] };
-      if ((doc.constraints ?? []).some((c) => c.entityIds.includes(sp.id))) {
-        return {
-          nextState: null,
-          logs: ['SPLINEDIT: This spline has parametric constraints on its points; remove them first (DELCONSTRAINT), because switching changes the point list.'],
-        };
-      }
       const conv = convertSplineMode(sp, target);
       if (!(conv.maxDeviation <= conv.tolerance)) {
         return {
@@ -881,6 +951,7 @@ export function tryHandlePowerEditInput(
             prompt: `SPLINEDIT: ${sp.points.length} control points → ${next.points.length} fit points. Apply conversion?`,
             options: [{ label: 'Apply', keyword: 'APPLY' }, { label: 'Cancel', keyword: 'CANCEL' }],
             ghostEntities: [next],
+            previewSources: [sp],
           },
           logs: [
             `SPLINEDIT: Apply to create ${next.points.length} editable grips. Estimated deviation: ${fmtUpTo(conv.maxDeviation, doc)} (${pctOfSize(conv.maxDeviation, conv.tolerance)} of the original size).`,
@@ -889,7 +960,9 @@ export function tryHandlePowerEditInput(
       }
       return {
         nextState: null,
-        docPatch: (d) => ({ ...d, entities: d.entities.map((e) => (e.id === next.id ? next : e)) }),
+        docPatch: (d) => splineConversionBlock(d, d.entities.find((e) => e.id === next.id), sp)
+          ? d
+          : { ...d, entities: d.entities.map((e) => (e.id === next.id ? next : e)) },
         pushUndo: true,
         selection: new Set([next.id]),
         logs: [`SPLINEDIT: Now edited as ${label} (${next.points.length} points). The shape is exactly the same.`],
@@ -931,16 +1004,17 @@ export function tryHandlePowerEditInput(
       if (state.step === 2) {
         const target = trimmed ? parseNumberExpr(trimmed) : null;
         if (target === null || !(target > 0)) return { nextState: state, logs: ['CALIBRATE: Type a positive distance, e.g. 250.'] };
-        const ids = state.entityIds ?? [];
+        const targets = calibrateTargets(doc, state);
+        const scopeChange = calibrateScopeChange(doc, state, targets);
+        if (scopeChange) return { nextState: null, logs: [scopeChange] };
         const [p1] = state.points;
         const factor = target / dist(state.points[0], state.points[1]);
         // Same numbers as the commit: refuse factors that would collapse or blow up the coordinates.
-        const idSet = new Set(ids);
         const ghost: CadEntity[] = [];
-        for (const e of doc.entities) {
+        for (const e of targets) {
           if (ghost.length >= GHOST_PREVIEW_LIMIT) break;
           // Hidden-layer objects are scaled too, but not flashed as ghosts.
-          if (idSet.has(e.id) && isEntityVisible(e, doc)) ghost.push(scaleEntity(e, p1, factor));
+          if (isEntityVisible(e, doc)) ghost.push(scaleEntity(e, p1, factor));
         }
         const gb = bboxOf(ghost, doc);
         const finite = [gb.minX, gb.minY, gb.maxX, gb.maxY].every(Number.isFinite);
@@ -958,6 +1032,7 @@ export function tryHandlePowerEditInput(
             step: 3,
             numbers: [target],
             ghostEntities: ghost,
+            previewSources: targets,
             prompt: `CALIBRATE: Scale ${scope} by ×${factor.toPrecision(6)}? [Apply/Cancel]:`,
             options: [
               { label: 'Apply', keyword: 'APPLY' },
@@ -974,19 +1049,23 @@ export function tryHandlePowerEditInput(
           return { nextState: state, logs: ['CALIBRATE: Nothing scaled yet — click Apply (or type Y) to scale, or Cancel.'] };
         }
         const ids = state.entityIds ?? [];
+        const targets = calibrateTargets(doc, state);
+        const scopeChange = calibrateScopeChange(doc, state, targets);
+        if (scopeChange) return { nextState: null, logs: [scopeChange] };
         const [p1, p2] = state.points;
         const target = state.numbers?.[0] ?? 0;
         const check = calibrateEntitiesBy2Points(doc, ids, p1, p2, target);
         if (check.calibratedCount === 0) return { nextState: null, logs: ['CALIBRATE: Nothing was scaled (the objects no longer exist).'] };
         return {
           nextState: null,
-          docPatch: (d) => calibrateEntitiesBy2Points(d, ids, p1, p2, target).doc,
+          docPatch: (d) => {
+            if (d === doc) return check.doc;
+            if (calibrateScopeChange(d, state, calibrateTargets(d, state))) return d;
+            return calibrateEntitiesBy2Points(d, ids, p1, p2, target).doc;
+          },
           pushUndo: true,
           // Select what the user can see and edit (hidden-layer objects were scaled too, but stay unselected).
-          selection: (() => {
-            const idSet = new Set(ids); // O(n) even for a 100k-object PDF import
-            return new Set(doc.entities.filter((e) => idSet.has(e.id) && isEntityVisible(e, doc) && !isEntityLocked(e, doc)).map((e) => e.id));
-          })(),
+          selection: new Set(targets.filter((e) => isEntityVisible(e, doc)).map((e) => e.id)),
           logs: [`CALIBRATE: Scaled ${check.calibratedCount} object(s) by ×${check.scaleFactor.toPrecision(6)} (Ctrl+Z to undo).`],
         };
       }

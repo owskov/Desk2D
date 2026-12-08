@@ -263,6 +263,8 @@ export interface ActiveCommandState {
   };
   /** Power Edit: pre-computed result entities that follow the cursor as a ghost (ISOPROJECT / NCOPY). */
   ghostEntities?: CadEntity[];
+  /** Immutable source entities used to build a Power Edit confirmation preview. */
+  previewSources?: readonly CadEntity[];
 }
 
 /** Clear an active transparent point modifier (M2P / FROM) and restore the command's saved prompt and basePoint. */

@@ -597,7 +597,7 @@ export default {
         return 'Simplify Curves, Flatten Z message, Keep 2D on/off';
       });
 
-      await recordStep('Calibrate explains protected picks', 'Ribbon › Cleanup & Scale › Calibrate Scale', 'Verb-first rejection guidance', async () => {
+      await recordStep('Calibrate explains protected picks', 'Ribbon › Cleanup & Scale › Calibrate Scale', 'Both selection orders', async () => {
         await esc();
         await cli('GCFIX');
         await clickWorld(70, 0);
@@ -611,8 +611,16 @@ export default {
           'CALIBRATE explains a protected canvas pick and keeps asking for eligible objects');
         assert((await summary()).docRevision === rev, 'CALIBRATE did not change the protected line');
         await capture('CALIBRATE-fix-guidance');
+        await selectIds([[70, 0]]);
+        assert((await summary()).selectionIds.includes(L1), 'the user selected the fixed line before starting');
+        await tool('CALIBRATE');
+        assert(/CALIBRATE: Skipped 1 held by a Fix constraint/.test((await summary()).lastLogs.at(-1) ?? '')
+          && /Select unlocked objects without a Fix constraint/.test(await logLines())
+          && /Select objects to scale/.test(await prompt.innerText()), 'CALIBRATE visibly explains a fixed noun-first pick');
+        assert((await summary()).docRevision === rev, 'noun-first CALIBRATE did not change the fixed line');
+        await capture('CALIBRATE-fix-noun-first');
         await esc();
-        return 'Fix constraint explained in the visible log and selection step stays open';
+        return 'Fix constraint explained in the visible log in both selection orders';
       });
 
       await recordStep('Edit Spline explains a locked layer', 'Ribbon › Power Modify › Edit Spline', 'Both selection orders', async () => {
@@ -641,6 +649,81 @@ export default {
         await capture('SPLINEDIT-locked-noun-first');
         await esc();
         return 'Both selection orders show the locked-layer explanation and the way forward';
+      });
+
+      await recordStep('Layer changes during Power Edit confirmation', 'Power Edit and Layer Properties Manager', 'Apply uses the current drawing', async () => {
+        await cli('-LAYER', 'M', 'PREVIEW_SOURCE', '');
+        await cli('SPLINE', 'CV', '-20,145', '30,205', '100,135', '160,195', '220,155', '');
+        await cli('LINE', '0,130', '60,130', '');
+        const layers = page.getByTestId('layer-manager');
+        if (!(await layers.isVisible())) await cli('LAYER');
+        const source = layers.locator('.layer-card').filter({ has: page.getByText('PREVIEW_SOURCE', { exact: true }) });
+        const curve = (await ents()).find((e) => e.type === 'spline' && e.layer === 'PREVIEW_SOURCE');
+        const line = (await ents()).find((e) => e.type === 'line' && e.layer === 'PREVIEW_SOURCE');
+        assert(curve?.mode === 'cv' && line, 'editable CV spline and line share the test layer');
+        const lock = async () => {
+          await source.getByTitle('Lock Layer', { exact: true }).click();
+          await waitRaf(page);
+          assert(await source.getByTitle('Unlock Layer', { exact: true }).isVisible(), 'the layer is visibly locked');
+        };
+        const unlock = async () => {
+          await source.getByTitle('Unlock Layer', { exact: true }).click();
+          await waitRaf(page);
+        };
+        const fitPreview = async () => {
+          await tool('SPLINEDIT');
+          await clickWorld(97.5, 167.5);
+          await chip(/^Edit as Fit points$/);
+        };
+        await fitPreview();
+        await lock();
+        const splineRev = (await summary()).docRevision;
+        await chip(/^Apply$/);
+        assert(/SPLINEDIT: The spline is on a locked layer/.test((await summary()).lastLogs.at(-1) ?? '')
+          && /Unlock its layer or pick an unlocked spline/.test(await logLines())
+          && !(await page.locator('.cli-opt-chip', { hasText: /^Apply$/ }).count()),
+        'Edit Spline closes the stale preview and explains why Apply did not convert');
+        assert((await summary()).docRevision === splineRev && (await ents()).find((e) => e.id === curve.id)?.mode === 'cv',
+          'SPLINEDIT leaves the locked spline as control points');
+        await capture('SPLINEDIT-lock-after-preview');
+
+        await selectIds([[30, 130]]);
+        assert((await summary()).selectionIds.includes(line.id), 'the user preselected the locked line');
+        await tool('CALIBRATE');
+        assert(/CALIBRATE: Skipped 1 on locked layers/.test((await summary()).lastLogs.at(-1) ?? '')
+          && /Select unlocked objects without a Fix constraint/.test(await logLines())
+          && /Select objects to scale/.test(await prompt.innerText()), 'CALIBRATE visibly explains a locked noun-first pick');
+        await esc();
+        await unlock();
+        await selectIds([[30, 130]]);
+        await tool('CALIBRATE');
+        await cli('0,130', '60,130', '120');
+        assert(/Scale 1 selected object by ×2/.test(await prompt.innerText()), 'calibration shows its confirmed scope');
+        await lock();
+        const scaleRev = (await summary()).docRevision;
+        await chip(/^Apply$/);
+        assert(/Nothing was scaled.*on locked layers.*restart Calibrate Scale/.test((await summary()).lastLogs.at(-1) ?? '')
+          && /Nothing was scaled/.test(await logLines())
+          && !(await page.locator('.cli-opt-chip', { hasText: /^Apply$/ }).count()),
+        'Calibrate closes the stale preview and explains how to retry');
+        assert((await summary()).docRevision === scaleRev && (await ents()).find((e) => e.id === line.id)?.p2.x === line.p2.x,
+          'CALIBRATE did not scale the locked line');
+        await capture('CALIBRATE-lock-after-preview');
+
+        await unlock();
+        await fitPreview();
+        await source.getByTitle('Delete Layer (moves entities to layer 0)', { exact: true }).click();
+        await waitRaf(page);
+        assert(!(await source.count()), 'the layer has disappeared from the panel');
+        const deleteRev = (await summary()).docRevision;
+        await chip(/^Apply$/);
+        const after = (await ents()).find((e) => e.id === curve.id);
+        assert(/spline changed after the preview.*Restart Edit Spline/.test((await summary()).lastLogs.at(-1) ?? '')
+          && /spline changed after the preview/.test(await logLines()), 'SPLINEDIT visibly rejects an outdated conversion');
+        assert((await summary()).docRevision === deleteRev && after?.layer === '0' && after.mode === 'cv',
+          'SPLINEDIT leaves the original spline on layer 0 after its former layer was deleted');
+        await capture('SPLINEDIT-layer-deleted-after-preview');
+        return 'Protected and reassigned geometry keeps its original shape, with a visible reason and retry instructions';
       });
 
       assert(guards.telemetry.pageErrors.length === 0 && guards.telemetry.consoleErrors.length === 0, 'Console/page errors');

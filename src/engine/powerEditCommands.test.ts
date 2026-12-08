@@ -151,6 +151,48 @@ describe('Power Edit — CALIBRATE never scales the whole drawing silently (RAPP
     expect(l1?.type === 'line' && l1.p2.x).toBeCloseTo(50, 6);
     expect(l2?.type === 'line' && l2.p2.y).toBeCloseTo(50, 6); // untouched
   });
+
+  it('explains locked and fixed noun-first selections and keeps only eligible objects', () => {
+    const doc = plate();
+    doc.layers.push({ ...doc.layers[0], name: 'LOCKED', locked: true });
+    add(doc, { id: 'locked', layer: 'LOCKED', type: 'line', p1: pt(0, -20), p2: pt(100, -20) });
+    doc.constraints = [{ id: 'fx', kind: 'fix', entityIds: ['l1'] } as never];
+    for (const [id, reason] of [['locked', /on locked layers/], ['l1', /held by a Fix constraint/]] as const) {
+      const rejected = startCommand('CALIBRATE', doc, new Set([id]));
+      expect(rejected.logs?.join(' ')).toMatch(reason);
+      expect(rejected.nextState?.mode).toBe('SELECT');
+      expect(rejected.docPatch).toBeUndefined();
+    }
+    const mixed = startCommand('CALIBRATE', doc, new Set(['locked', 'l1', 'l2']));
+    expect(mixed.logs?.join(' ')).toMatch(/1 on locked layers and 1 held by a Fix constraint/);
+    expect(mixed.selection).toEqual(new Set(['l2']));
+    expect(mixed.nextState?.entityIds).toEqual(['l2']);
+  });
+
+  it('invalidates calibration when a target is protected, changed or added during confirmation', () => {
+    const doc = plate();
+    let active = input(startCommand('CALIBRATE', doc, new Set()), 'ALL', doc);
+    active = input(input(active, '0,0', doc), '100,0', doc);
+    const preview = input(active, '200', doc);
+    const locked = { ...doc, layers: doc.layers.map((layer) => ({ ...layer, locked: true })) };
+    const fixed = { ...doc, constraints: [{ id: 'fx', kind: 'fix', entityIds: ['l1'] } as never] };
+    const added = { ...doc, entities: [...doc.entities, { ...doc.entities[0], id: 'new' }] };
+    const moved = { ...doc, entities: [{ ...doc.entities[0], p1: pt(15, 20) }, ...doc.entities.slice(1)] };
+    const delayed = input(preview, 'APPLY', doc).docPatch!;
+    expect(input(active, '200', locked).logs?.join(' ')).toMatch(/on locked layers/);
+    for (const [drawing, reason] of [
+      [locked, /on locked layers/],
+      [fixed, /held by a Fix constraint/],
+      [added, /objects to scale have changed/],
+      [moved, /objects to scale have changed/],
+    ] as const) {
+      const rejected = input(preview, 'APPLY', drawing);
+      expect(rejected.logs?.join(' ')).toMatch(reason);
+      expect(rejected.nextState).toBeNull();
+      expect(rejected.docPatch).toBeUndefined();
+      expect(delayed(drawing)).toBe(drawing);
+    }
+  });
 });
 
 describe('Power Edit — SPLINEDIT Fit/CV switch keeps the curve (RAPPORT 2.8)', () => {
@@ -177,6 +219,36 @@ describe('Power Edit — SPLINEDIT Fit/CV switch keeps the curve (RAPPORT 2.8)',
       expect(result.nextState?.mode).toBe('SELECT');
       expect(result.docPatch).toBeUndefined();
     }
+  });
+
+  it('invalidates the fit preview if a spline is locked, constrained, moved to another layer or deleted', () => {
+    const doc = doc0();
+    const layer = { ...doc.layers[0], name: 'SOURCE' };
+    doc.layers.push(layer);
+    const spline: SplineEntity = { ...fitSpline(false), mode: 'cv', degree: 3, layer: layer.name };
+    doc.entities.push(spline);
+    const edit = startCommand('SPLINEDIT', doc, new Set([spline.id]));
+    const preview = input(edit, 'FIT', doc);
+    expect(preview.nextState?.mode).toBe('CONFIRM_FIT');
+    const locked = { ...doc, layers: [doc.layers[0], { ...layer, locked: true }] };
+    const fixed = { ...doc, constraints: [{ id: 'fx', kind: 'fix', entityIds: [spline.id] } as never] };
+    const reassigned = { ...doc, layers: [doc.layers[0]], entities: [{ ...spline, layer: doc.layers[0].name }] };
+    const deleted = { ...doc, entities: [] };
+    const delayed = input(preview, 'APPLY', doc).docPatch!;
+    for (const [drawing, reason] of [
+      [locked, /on a locked layer/],
+      [fixed, /remove them first \(DELCONSTRAINT\)/],
+      [reassigned, /spline changed after the preview/],
+      [deleted, /spline no longer exists/],
+    ] as const) {
+      const rejected = input(preview, 'APPLY', drawing);
+      expect(rejected.nextState).toBeNull();
+      expect(rejected.docPatch).toBeUndefined();
+      expect(rejected.logs?.join(' ')).toMatch(reason);
+      expect(delayed(drawing)).toBe(drawing);
+    }
+    expect(input(edit, 'REVERSE', locked).logs?.join(' ')).toMatch(/on a locked layer/);
+    expect(input(edit, 'CLOSE', locked).docPatch).toBeUndefined();
   });
 
   it('Fit -> Control points is exact (open and closed)', () => {
