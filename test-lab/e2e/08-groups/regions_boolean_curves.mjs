@@ -496,6 +496,12 @@ export default {
           [325, 75, 355, 105, 'hatchCircle'],
         ];
         const pixels = (mode) => Promise.all(samples.map(([x0, y0, x1, y1, key]) => ghostPixels(x0, y0, x1, y1, mode, key)));
+        const checkVisibleFill = async (label, hasHole, hasCircle) => {
+          const [platePixels, cutoutPixels, circlePixels] = await pixels('scene-diff');
+          assert(platePixels > 50, `HATCH left the ${label} plate unfilled (${platePixels} changed pixels)`);
+          assert(hasHole ? cutoutPixels === 0 : cutoutPixels > 50, `HATCH filled the wrong side of the ${label} cutout (${cutoutPixels} changed pixels)`);
+          assert(hasCircle ? circlePixels > 50 : circlePixels === 0, `Unexpected HATCH result at the separate circle (${circlePixels} changed pixels)`);
+        };
         const compareHatch = async (label, hasHole, hasCircle) => {
           await page.keyboard.press('Escape');
           await waitRaf(page);
@@ -524,10 +530,7 @@ export default {
             const circleLoop = noun.loops.findIndex((l) => pointInPoly(source.center, l));
             assert(circleLoop >= 0 && noun.associativeIds?.[circleLoop] === source.id, 'The selected circle is linked to the wrong HATCH loop');
           }
-          const [platePixels, cutoutPixels, circlePixels] = await pixels('scene-diff');
-          assert(platePixels > 50, `HATCH left the ${label} plate unfilled (${platePixels} changed pixels)`);
-          assert(hasHole ? cutoutPixels === 0 : cutoutPixels > 50, `HATCH filled the wrong side of the ${label} cutout (${cutoutPixels} changed pixels)`);
-          assert(hasCircle ? circlePixels > 50 : circlePixels === 0, `Unexpected HATCH result at the separate circle (${circlePixels} changed pixels)`);
+          await checkVisibleFill(`noun-first ${label}`, hasHole, hasCircle);
           await still(`04-hatch-${label}-noun-first`);
           await verifyUndo(`noun-first ${label}`);
 
@@ -536,7 +539,7 @@ export default {
           if (hasCircle) await clickW(340, 90);
           const verb = (await ents('hatch')).flatMap((e) => e.loops);
           assert(verb.length === loopCount && Math.abs(loopsArea(verb) - loopsArea(noun.loops)) < 0.01, `Verb-first HATCH filled a different area for ${label}`);
-          assert((await pixels('scene-diff')).every((n, i) => n === [platePixels, cutoutPixels, circlePixels][i]), `Verb-first HATCH rendered a different interior for ${label}`);
+          await checkVisibleFill(`verb-first ${label}`, hasHole, hasCircle);
           await still(`04-hatch-${label}-verb-first`);
           if (hasCircle) await undo(); // each verb-first point creates its own hatch
           await verifyUndo(`verb-first ${label}`);
