@@ -1671,7 +1671,7 @@ export function startCommand(
     case 'PEDIT': {
       const pl = selEntities.find((e) => e.type === 'polyline');
       if (!pl || pl.type !== 'polyline') {
-        return { nextState: { name: 'PEDIT', step: -1, prompt: paramMsg('peditPick'), points: [], options: [] } };
+        return { nextState: { name: 'PEDIT', step: -1, mode: 'PICKOBJ', prompt: paramMsg('peditPick'), points: [], options: [] } };
       }
       return {
         nextState: {

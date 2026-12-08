@@ -7,7 +7,7 @@ import panelSource from '../../components/ParametricPanels.tsx?raw';
 import { createBlankDocument, type CadDocument, type CadEntity, type LineEntity } from '../core/types';
 import { deserializeProject, serializeProject } from '../export/projectIO';
 import { createConstrainPickCommandState, handleCommandInput, handleCommandPoint, startCommand } from '../../engine/commandRunner';
-import { analyzeParametricDof, solveGripPreviewComponent } from './dofAnalyzer';
+import { analyzeParametricDof, solveConstraintsSafe, solveGripPreviewComponent } from './dofAnalyzer';
 import { tryApplyConstraintSafely } from './constraintHelpers';
 import { describeConstraint } from './parametricText';
 import { CONSTRAINT_SOLVE_TOLERANCE, movesPinnedPoint, solveConstraints } from './solver';
@@ -404,15 +404,16 @@ describe('GCFIX can lock a single point (report §2.8, §4)', () => {
   });
 
   it.each([
-    { closed: false, vertices: [[0, 0], [10, 0], [14, 0], [26, 0]], start: 1, end: 2 },
-    { closed: true, vertices: [[0, 0], [10, 0], [10, 4], [0, 4]], start: 3, end: 0 },
-  ])('REVERSE preserves a partially indexed legacy polyline segment (closed: $closed)', ({ closed, vertices, start, end }) => {
+    { closed: false, vertices: [[0, 0], [10, 0], [14, 0], [26, 0]], stored: [1], start: 1, end: 2 },
+    { closed: true, vertices: [[0, 0], [10, 0], [10, 4], [0, 4]], stored: [3], start: 3, end: 0 },
+    { closed: true, vertices: [[0, 0], [10, 0], [10, 4], [0, 4]], stored: [3, 4], start: 3, end: 0 },
+  ])('REVERSE preserves a legacy polyline segment stored as $stored', ({ closed, vertices, stored, start, end }) => {
     const points = vertices.map(([x, y]) => ({ x, y }));
     const original = deserializeProject(serializeProject({
       ...createBlankDocument(),
       entities: [{ ...base, id: 'poly', type: 'polyline', vertices: points, closed }],
       constraints: [
-        { id: 'length', kind: 'distance', category: 'dimensional', entityIds: ['poly'], pointIndices: [start], targetValue: 4 },
+        { id: 'length', kind: 'distance', category: 'dimensional', entityIds: ['poly'], pointIndices: stored, targetValue: 4 },
         { id: 'pin', kind: 'fix', category: 'geometric', entityIds: ['poly'], pointIndices: [end], anchorPoints: [points[end]] },
       ],
     }));
@@ -432,17 +433,45 @@ describe('GCFIX can lock a single point (report §2.8, §4)', () => {
     expect(run(wholeFix, 'PEDIT', ['poly'], 'Reverse').doc).toBe(wholeFix);
   });
 
-  it('REVERSE preserves the direction of a partially indexed horizontal distance on one line', () => {
+  it.each([{ stored: [1] }, { stored: [1, 1] }])('REVERSE preserves a signed line distance stored as $stored', ({ stored }) => {
     const doc: CadDocument = {
       ...createBlankDocument(),
-      entities: [L('line', [0, 0], [10, 0])],
+      entities: [L('line', [10, 0], [0, 0])],
       constraints: [
-        { id: 'distance', kind: 'horizontalDist', category: 'dimensional', entityIds: ['line'], pointIndices: [1], targetValue: 10 },
+        { id: 'distance', kind: 'horizontalDist', category: 'dimensional', entityIds: ['line'], pointIndices: stored, targetValue: -10 },
       ],
     };
+    expect(solveConstraints(doc, 0).maxError).toBe(0);
     const reversed = run(doc, 'REVERSE', ['line']).doc;
     expect(reversed.constraints?.[0].pointIndices).toEqual([1, 0]);
     expect(solveConstraints(reversed, 0).maxError).toBe(0);
+  });
+
+  it.each([
+    { kind: 'horizontalDist', targetValue: -16, vertices: [[0, 0], [10, 0], [10, 4], [26, 4]] },
+    { kind: 'distance', targetValue: 16, vertices: [[0, 0], [10, 0], [14, 0], [26, 0]] },
+  ] as const)('preserves the fallback point of a legacy polyline $kind when reversing and re-solving', ({ kind, targetValue, vertices }) => {
+    const points = vertices.map(([x, y]) => ({ x, y }));
+    const original = deserializeProject(serializeProject({
+      ...createBlankDocument(),
+      entities: [{ ...base, id: 'poly', type: 'polyline', vertices: points, closed: false }],
+      constraints: [
+        { id: 'length', kind, category: 'dimensional', entityIds: ['poly'], pointIndices: [3], targetValue },
+        { id: 'pin', kind: 'fix', category: 'geometric', entityIds: ['poly'], pointIndices: [1], anchorPoints: [points[1]] },
+      ],
+    }));
+    expect(solveConstraints(original, 0).maxError).toBe(0);
+    for (const command of ['REVERSE', 'PEDIT']) {
+      const reversed = run(original, command, ['poly'], 'R').doc;
+      const reopened = deserializeProject(serializeProject(reversed));
+      expect(reopened.entities[0]).toMatchObject({ vertices: [...points].reverse() });
+      expect(reopened.constraints?.[0].pointIndices).toEqual([0, 2]);
+      expect(reopened.constraints?.[1]).toMatchObject({ pointIndices: [2], anchorPoints: [points[1]] });
+      expect(solveConstraints(reopened, 0).maxError).toBe(0);
+      const solved = solveConstraintsSafe(reopened);
+      expect(solved.rolledBack).toBe(false);
+      expect(solved.doc.entities).toEqual(reopened.entities);
+    }
   });
 });
 

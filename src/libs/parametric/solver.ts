@@ -1204,22 +1204,32 @@ export function remapConstraintsAfterReverse(
     let nextIdx = c.pointIndices ? [...c.pointIndices] : [];
     let localChanged = false;
 
-    if (c.entityIds.length === 1 && nextIdx.length < 2 && IMPLICIT_POLY_EDGE_KINDS.has(c.kind)) {
-      const ent = revById.get(c.entityIds[0]);
-      if (ent?.type === 'polyline') {
-        // Resolve the original segment before reversal. Its implicit end can be vertex 0 on a closed polyline.
-        const segment = edge(ent, nextIdx[0]);
+    const single = c.entityIds.length === 1 ? revById.get(c.entityIds[0]) : undefined;
+    if (single?.type === 'polyline' && IMPLICIT_POLY_EDGE_KINDS.has(c.kind)) {
+      // Resolve the original segment, including the wrap to vertex 0 on a closed polyline.
+      const segment = edge(single, nextIdx[0], nextIdx[1]);
+      if (c.kind === 'angle' && nextIdx.length < 2) {
         if (segment) {
-          nextIdx = c.kind === 'angle'
-            ? [mapPointIndex(ent, segment.i, false)]
-            : [mapPointIndex(ent, segment.i, true), mapPointIndex(ent, segment.j, true)];
+          nextIdx = [mapPointIndex(single, segment.i, false)];
           localChanged = true;
         }
-      } else if (ent?.type === 'line' && (c.kind === 'horizontalDist' || c.kind === 'verticalDist')) {
-        // A single line's default direction is always from p1 to p2, even with one index stored.
-        nextIdx = [1, 0];
-        localChanged = true;
+      } else if (segment || isPointIndexed || c.kind === 'horizontal' || c.kind === 'vertical') {
+        // Keep the same effective pair as compile(), even when the implicit segment is absent.
+        const start = segment?.i ?? nextIdx[0] ?? 0;
+        const end = segment?.j ?? nextIdx[1] ?? 1;
+        if (start !== end && point(single, start) && point(single, end)) {
+          nextIdx[0] = mapPointIndex(single, start, true);
+          nextIdx[1] = mapPointIndex(single, end, true);
+          localChanged = true;
+        }
       }
+    } else if (single?.type === 'line' && (c.kind === 'horizontalDist' || c.kind === 'verticalDist')) {
+      const segment = edge(single, nextIdx[0], nextIdx[1]);
+      const start = segment?.i ?? nextIdx[0] ?? 0;
+      const end = segment?.j ?? nextIdx[1] ?? 1;
+      nextIdx[0] = mapPointIndex(single, start, true);
+      nextIdx[1] = mapPointIndex(single, end, true);
+      localChanged = true;
     } else if (c.entityIds.length >= 2 && nextIdx.length < 2 && (isPointIndexed || IMPLICIT_POLY_EDGE_KINDS.has(c.kind))) {
       const [aId, bId] = c.entityIds;
       const a = before(aId);

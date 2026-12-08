@@ -1079,6 +1079,48 @@ export default {
         return 'REVERSE and verb-first PEDIT preserved the four-unit segment and fixed vertex; Undo restored the original references';
       });
 
+      await recordStep('An older distance from the last polyline vertex stays solved after Reverse and reopen', 'Open .f2d → PEDIT → Reverse → reopen → Re-solve all', 'Native file + Canvas + Parameters', async () => {
+        const [id] = await sketch([['PLINE', '0,0', '10,0', '10,4', '26,4', '']], ['-5,-10', '31,14']);
+        const project = JSON.parse(await page.evaluate(() => window.__DESK2D_TEST__.serializeActiveProject()));
+        project.document.settings.showConstraints = true;
+        project.document.constraints = [
+          { id: 'legacy-offset', kind: 'horizontalDist', category: 'dimensional', entityIds: [id], pointIndices: [3], targetValue: -16 },
+          { id: 'locked-corner', kind: 'fix', category: 'geometric', entityIds: [id], pointIndices: [1], anchorPoints: [{ x: 10, y: 0 }] },
+        ];
+        const open = async (json, name) => {
+          await ctx.startBlankViaRibbon(page);
+          await page.getByTestId('file-open-input').setInputFiles({
+            name, mimeType: 'application/json', buffer: Buffer.from(json),
+          });
+          await page.waitForFunction(() => window.__DESK2D_TEST__.getStateSummary().entityCount === 1, null, { timeout: 8000 });
+        };
+        await open(JSON.stringify(project), 'legacy-polyline-offset.f2d');
+        await submitCli(page, 'PEDIT');
+        await waitCommand('PEDIT');
+        await clickWorld(20, 4);
+        await page.locator('.cli-options').getByRole('button', { name: /^(Reverse|Vend retning)$/ }).click({ timeout: 4000 });
+        await escapeAll();
+        const saved = await page.evaluate(() => window.__DESK2D_TEST__.serializeActiveProject());
+        await open(saved, 'legacy-polyline-offset-reversed.f2d');
+        const reopened = await getActiveDoc(page);
+        const vertices = ent(reopened, id).vertices.map(({ x, y }) => [x, y]);
+        assert(JSON.stringify(vertices) === '[[26,4],[10,4],[10,0],[0,0]]', 'PEDIT moved the vertices of the legacy polyline');
+        assert(cons(reopened).find((c) => c.id === 'legacy-offset')?.pointIndices?.join(',') === '0,2',
+          'The reopened distance does not reference the same physical pair');
+        assert(cons(reopened).find((c) => c.id === 'locked-corner')?.pointIndices?.join(',') === '2', 'The reopened Fix lost its endpoint');
+        await ribbon('PARAMETERS');
+        await page.getByRole('button', { name: /^(Re-solve all|Regn alt om)$/ }).click({ timeout: 4000 });
+        await waitRaf(page);
+        await visibleLog(/SOLVER:.*2\/2/);
+        const solved = await getActiveDoc(page);
+        assert(JSON.stringify(ent(solved, id).vertices.map(({ x, y }) => [x, y])) === JSON.stringify(vertices),
+          'The first solve after reopening moved a vertex');
+        await visibleBadge(['legacy-offset']);
+        await capture('pedit-legacy-fallback-reopen-resolve');
+        await escapeAll();
+        return 'Legacy offset references the same two vertices after reversal and reopen; the first solve satisfies both rules without moving any vertex';
+      });
+
       await recordStep('Blank Builder angle keeps a joined corner; Quick-Dim sets the same inside angle', 'Dimensions… → Angle; Live Constr → Angle', 'Verb-first Builder + canvas HUD', async () => {
         const ids = await sketch([line('0,0', '0,70'), line('0,70', '80,70'), line('80,70', '0,0')], ['-30,-35', '130,105']);
         await ribbon('AUTOCONSTRAINT');
