@@ -53,6 +53,7 @@ npm run test:lab:build                                   # build the v1-test pro
 node test-lab/e2e/08-cad-workflows-e2e.mjs --only <groupId>   # or SUITE08_ONLY=<groupId>
 node test-lab/e2e/08-cad-workflows-e2e.mjs --only groups      # every 8.G group, without core
 node test-lab/e2e/08-cad-workflows-e2e.mjs --only core        # only the built-in 8.1–8.x tests
+node test-lab/e2e/08-cad-workflows-e2e.mjs --only groups      # every 8.G section, without the core tests
 ```
 
 Without `--only`, the full suite (built-ins + every group) runs — that is the gate on `main`.

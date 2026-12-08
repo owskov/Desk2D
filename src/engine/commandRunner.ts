@@ -191,6 +191,7 @@ import {
 export interface CommandOptionChip {
   label: string;
   keyword: string;
+  pressed?: boolean;
   colorSwatches?: readonly string[];
 }
 
@@ -274,6 +275,8 @@ export interface ActiveCommandState {
   };
   /** Power Edit: pre-computed result entities that follow the cursor as a ghost (ISOPROJECT / NCOPY). */
   ghostEntities?: CadEntity[];
+  /** Immutable source entities used to build a Power Edit confirmation preview. */
+  previewSources?: readonly CadEntity[];
 }
 
 /**

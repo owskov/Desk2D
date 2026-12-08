@@ -271,6 +271,15 @@ export async function runCadWorkflowsSuite({
   releaseCandidate = false,
   only = process.env.SUITE08_ONLY || null,
 } = {}) {
+  const groups = await loadGroupSections();
+  const wantedSections = only ? String(only).split(',').map((section) => section.trim()).filter(Boolean) : [];
+  if (only) {
+    if (wantedSections.length === 0) throw new Error('No Suite 08 sections selected');
+    if (wantedSections.includes('groups') && groups.length === 0) throw new Error('No Suite 08 groups found');
+    const validSections = new Set(['core', 'groups', ...groups.map((group) => group.id)]);
+    const unknown = wantedSections.find((section) => !validSections.has(section));
+    if (unknown) throw new Error(`Unknown Suite 08 section: ${unknown}`);
+  }
   const verifiedBuild = verifyBuildManifestArtifacts(['v1-test'], {
     requireLiveWorktreeMatch: releaseCandidate,
   });
@@ -292,14 +301,7 @@ export async function runCadWorkflowsSuite({
   // `--only <groupId>` / SUITE08_ONLY=<groupId>: run just that 8.G group section (fast per-branch loop).
   // `--only core` runs only the built-in 8.1–8.x tests; `--only groups` runs every 8.G group section (cross-group
   // regression check before a branch reports done). Several values may be comma-separated. Default: everything.
-  const groups = await loadGroupSections();
   if (only) {
-    const wantedSections = String(only).split(',').map((section) => section.trim()).filter(Boolean);
-    if (wantedSections.length === 0) throw new Error('No Suite 08 sections selected');
-    if (wantedSections.includes('groups') && groups.length === 0) throw new Error('No Suite 08 groups found');
-    const validSections = new Set(['core', 'groups', ...groups.map((group) => group.id)]);
-    const unknown = wantedSections.find((section) => !validSections.has(section));
-    if (unknown) throw new Error(`Unknown Suite 08 section: ${unknown}`);
     const runTest = runner.test.bind(runner);
     runner.test = (name, fn, opts) => {
       const isGroup = name.startsWith('8.G[');
