@@ -2001,26 +2001,38 @@ export function tryStartV3Command(
       if (targets.length === 0) return { nextState: null, logs: ['TXTEXP: Select TEXT or MTEXT objects first.'] };
       const strokes: CadEntity[] = [];
       const rm = new Set<string>();
+      const missing = new Set<string>();
+      let blank = 0;
       for (const t of targets) {
-        if (t.type === 'text' || t.type === 'mtext') {
-          rm.add(t.id);
-          strokes.push(...explodeTextToPolylines(t));
+        if (t.type !== 'text' && t.type !== 'mtext') continue;
+        const unsupported = missingStrokeGlyphs(t.text);
+        if (unsupported.length > 0) {
+          for (const ch of unsupported) missing.add(ch);
+          continue;
         }
+        const converted = explodeTextToPolylines(t);
+        if (converted.length === 0) {
+          blank++;
+          continue;
+        }
+        rm.add(t.id);
+        strokes.push(...converted);
       }
+      const logs = [];
+      if (missing.size > 0) {
+        const shown = [...missing].slice(0, 8).map((ch) => `"${ch}"`).join(', ');
+        const more = missing.size > 8 ? ` and ${missing.size - 8} more` : '';
+        logs.push(`TXTEXP: Kept text with unsupported characters (${shown}${more}). Edit those characters and retry.`);
+      }
+      if (blank) logs.push('TXTEXP: Kept blank text because it has no strokes to draw.');
+      if (rm.size === 0) return { nextState: null, logs };
+      logs.push(`TXTEXP: Converted ${rm.size} text object(s) to ${strokes.length} engraving strokes. The single-line font changes the appearance.`);
       return {
         nextState: null,
         docPatch: (d) => ({ ...d, entities: [...d.entities.filter((e) => !rm.has(e.id)), ...strokes] }),
         pushUndo: true,
         selection: new Set(strokes.map((s) => s.id)),
-        logs: [
-          `TXTEXP: Turned ${targets.length} text object(s) into ${strokes.length} single-stroke lines (simple engraving font — the look differs from the original font).`,
-          ...(() => {
-            const missing = missingStrokeGlyphs(targets.map((t) => (t.type === 'text' || t.type === 'mtext' ? t.text : '')).join(''));
-            return missing.length > 0
-              ? [`TXTEXP: No stroke shape for ${missing.map((m) => `"${m}"`).join(', ')} — drawn as a crossed box. Check before engraving.`]
-              : [];
-          })(),
-        ],
+        logs,
       };
     }
     case 'BURST': {

@@ -55,6 +55,7 @@ import {
   DrawingSettings,
   DwgCompareResult,
   enterBlockEditorSession,
+  getBlockEditorFieldWarning,
   extractDroppedFiles,
   FileAssociationStatusResponse,
   findAndReplaceText,
@@ -259,6 +260,7 @@ interface BeditTabSession {
   blockName: string;
   savedDoc: CadDocument;
   basePoint: Point2D;
+  fields: NonNullable<ReturnType<typeof enterBlockEditorSession>>['fields'];
   undoStack: CadDocument[];
   redoStack: CadDocument[];
   undoGroupStarts: number[];
@@ -394,6 +396,7 @@ interface ClipboardPayload {
   layers: Layer[];
   textStyles: NonNullable<CadDocument['textStyles']>;
   dimStyles: NonNullable<CadDocument['dimStyles']>;
+  cutFromBedit?: BeditTabSession['fields'];
   pasteCount: number;
 }
 
@@ -1304,6 +1307,7 @@ export const App: React.FC = () => {
         priorityEntityIds?: ReadonlySet<string>;
         skipConstraintSolve?: boolean;
         preFinalized?: boolean;
+        allowBlockFieldRemoval?: boolean;
       },
     ) => {
       const reqId = ++commitSeqRef.current;
@@ -1332,6 +1336,13 @@ export const App: React.FC = () => {
             return prev;
           }
           if (pushUndo) {
+            const fieldWarning = getBlockEditorFieldWarning(
+              tab.doc.entities, nextDoc.entities, tab.beditSession.fields, opts?.allowBlockFieldRemoval ?? false,
+            );
+            if (fieldWarning) {
+              recordOutcome(false, [fieldWarning], true);
+              return prev;
+            }
             nextDoc = repairDimensionVertexRefs(tab.doc, nextDoc);
             nextDoc = syncAssociativeHatches(syncAssociativeDimensions(nextDoc));
             nextDoc = syncDocumentTableFormulas(nextDoc);
@@ -2580,6 +2591,7 @@ export const App: React.FC = () => {
                   t.beditSession.basePoint,
                   t.doc.layers,
                   t.doc.blocks,
+                  t.beditSession.fields,
                 );
               } catch {
                 return t.beditSession.savedDoc;
@@ -3229,13 +3241,14 @@ export const App: React.FC = () => {
       // R2000 (AC1015): keeps the block definition with its fields + dynamic grips (Desk2D xdata), and loose field definitions.
       const { bytes, skipped, simplified, layoutViewports, blockMetaDropped } = writeDwgR2000WithReport(wdoc, { modelSpaceAttDefs });
       downloadBlob(new Blob([bytes as unknown as BlobPart], { type: 'application/octet-stream' }), `${fileBase}.dwg`);
-      const fieldNote = modelSpaceAttDefs.length > 0 ? `, ${modelSpaceAttDefs.length} field(s)` : '';
+      const fieldCount = modelSpaceAttDefs.length;
+      const fieldNote = fieldCount > 0 ? `, ${fieldCount} ${fieldCount === 1 ? 'field' : 'fields'}` : '';
       // Count grips only when the writer actually stored them.
       const gripCount =
         request.source === 'block' && request.blockName && !blockMetaDropped.includes(request.blockName)
           ? (doc.blocks[request.blockName]?.dynamicParams?.length ?? 0)
           : 0;
-      const gripNote = gripCount > 0 ? `, ${gripCount} grip(s)` : '';
+      const gripNote = gripCount > 0 ? `, ${gripCount} ${gripCount === 1 ? 'grip' : 'grips'}` : '';
       const simplifiedCount = Object.values(simplified).reduce((a, b) => a + b, 0);
       const lossNote =
         simplifiedCount + skipped > 0
@@ -3361,6 +3374,7 @@ export const App: React.FC = () => {
           blockName,
           savedDoc,
           basePoint: sess.basePoint,
+          fields: sess.fields,
           undoStack: [],
           redoStack: [],
           undoGroupStarts: [],
@@ -3400,6 +3414,7 @@ export const App: React.FC = () => {
       sess.basePoint,
       doc.layers,
       doc.blocks,
+      sess.fields,
     );
     const syncedDoc = syncAssociativeHatches(syncAssociativeDimensions(updatedDoc));
     mutateTab((tab) => {
@@ -3419,7 +3434,11 @@ export const App: React.FC = () => {
       };
     });
     clearAllCommands();
-    appendLogs([`BSAVE: Saved ${edited.length} entities back to block "${sess.blockName}". All inserts updated.`]);
+    const savedBlock = updatedDoc.blocks[sess.blockName];
+    const objectCount = savedBlock.entities.length;
+    const fieldCount = savedBlock.attDefs?.length ?? 0;
+    const fieldNote = fieldCount === 0 ? '' : ` and ${fieldCount} ${fieldCount === 1 ? 'field' : 'fields'}`;
+    appendLogs([`BSAVE: Saved ${objectCount} ${objectCount === 1 ? 'object' : 'objects'}${fieldNote} to "${sess.blockName}". All inserts updated.`]);
   }, [currentTab.beditSession, doc.activeTraceId, doc.blocks, doc.entities, doc.layers, mutateTab, clearAllCommands, appendLogs]);
 
   const [beditCloseConfirm, setBeditCloseConfirm] = useState(false);
@@ -3594,10 +3613,16 @@ export const App: React.FC = () => {
   );
 
   // Cross-drawing Clipboard operations (preserves referenced blocks, layers, associative links & staggered offset!)
-  const handleCopyClip = useCallback((silent = false) => {
-    const ents = doc.entities.filter((e) => selectedIds.has(e.id));
+  const handleCopyClip = useCallback((cutSelection?: CadEntity[]) => {
+    const ents = cutSelection ?? doc.entities.filter((e) => selectedIds.has(e.id));
     if (ents.length === 0) {
-      if (!silent) appendLogs(['COPYCLIP: No objects selected.']);
+      appendLogs(['COPYCLIP: No objects selected.']);
+      return;
+    }
+    const fields = currentTab.beditSession?.fields;
+    const includesField = fields && ents.some((e) => fields.has(e.id));
+    if (includesField && !cutSelection) {
+      appendLogs(['COPYCLIP: Block fields have unique names. Use Add Field to create another field.']);
       return;
     }
     const neededBlocks: Record<string, BlockDefinition> = {};
@@ -3644,10 +3669,11 @@ export const App: React.FC = () => {
       layers: neededLayers,
       textStyles: neededTextStyles,
       dimStyles: neededDimStyles,
+      cutFromBedit: includesField ? fields : undefined,
       pasteCount: 0,
     });
-    if (!silent) appendLogs([`Copied ${ents.length} object(s) to clipboard.`]);
-  }, [doc.entities, doc.blocks, doc.layers, doc.textStyles, doc.dimStyles, selectedIds, appendLogs]);
+    if (!cutSelection) appendLogs([`Copied ${ents.length} object(s) to clipboard.`]);
+  }, [doc.entities, doc.blocks, doc.layers, doc.textStyles, doc.dimStyles, currentTab.beditSession?.fields, selectedIds, appendLogs]);
 
   const handleCutClip = useCallback(() => {
     if (activeCommand || doc.activeSpace !== 'model') return;
@@ -3660,7 +3686,7 @@ export const App: React.FC = () => {
       appendLogs(['CUTCLIP: No unlocked objects selected.']);
       return;
     }
-    handleCopyClip(true);
+    handleCopyClip(ents);
     const rm = new Set(ents.map((e) => e.id));
     const erasedClones = ents.map((e) => cloneEntity(e));
     const erasedCons = (doc.constraints ?? []).filter((c) => c.entityIds.some((id) => rm.has(id)));
@@ -3675,6 +3701,7 @@ export const App: React.FC = () => {
     commitDocChange(
       (d) => pruneOrphanedConstraints({ ...d, entities: d.entities.filter((e) => !rm.has(e.id)) }),
       true,
+      { allowBlockFieldRemoval: true },
     );
     setSelectedIds(new Set());
     appendLogs([`Cut ${ents.length} object(s) to clipboard.`]);
@@ -3688,6 +3715,20 @@ export const App: React.FC = () => {
     if (!clipboard || clipboard.entities.length === 0) {
       appendLogs(['Clipboard is empty.']);
       return;
+    }
+    let fieldIds: Set<string> | undefined;
+    const cutFromBedit = clipboard.cutFromBedit;
+    if (cutFromBedit) {
+      if (currentTab.beditSession?.fields !== cutFromBedit) {
+        appendLogs(['PASTE: Paste cut block fields back into the Block Editor session they came from.']);
+        return;
+      }
+      const cutFieldIds = new Set(clipboard.entities.filter((e) => cutFromBedit.has(e.id)).map((e) => e.id));
+      if (doc.entities.some((e) => cutFieldIds.has(e.id))) {
+        appendLogs(['PASTE: A field from this clipboard is already in the block. Each field name can appear once.']);
+        return;
+      }
+      fieldIds = cutFieldIds;
     }
     if (currentTab.beditSession) {
       const combinedBlocks = { ...doc.blocks, ...clipboard.blocks };
@@ -3710,7 +3751,7 @@ export const App: React.FC = () => {
     const offset = step * nextPasteIdx;
 
     // Shared clone+remap: remaps associative refs within pasted set, drops refs to unpasted originals, and assigns fresh groupIds!
-    const pasted = cloneEntitySetWithRemap(clipboard.entities, (e) => translateEntity(cloneEntity(e, false), offset, offset));
+    const pasted = cloneEntitySetWithRemap(clipboard.entities, (e) => translateEntity(cloneEntity(e, false), offset, offset), fieldIds);
 
     setClipboard((prev) => (prev ? { ...prev, pasteCount: nextPasteIdx } : null));
     commitDocChange((d) => {
@@ -3765,6 +3806,7 @@ export const App: React.FC = () => {
     doc.activeSpace,
     doc.activeTraceId,
     doc.blocks,
+    doc.entities,
     doc.settings.gridSpacing,
     commitDocChange,
     setSelectedIds,
@@ -3823,6 +3865,7 @@ export const App: React.FC = () => {
         const pendingSelection = res.selection;
         const restoredPrevCmd = clearCommandPointModifier(activeCommandRef.current);
         commitDocChange(res.docPatch, !!res.pushUndo, {
+          allowBlockFieldRemoval: Boolean(res.erasedEntities?.length),
           onOutcome: (applied, rejected, finalDoc) => {
             if (rejected) {
               clearCliHint();
@@ -4614,6 +4657,7 @@ export const App: React.FC = () => {
     commitDocChange(
       (d) => pruneOrphanedConstraints({ ...d, entities: d.entities.filter((e) => !rm.has(e.id)) }),
       true,
+      { allowBlockFieldRemoval: true },
     );
     setSelectedIds(new Set());
     appendLogs([`ERASE: Deleted ${rm.size} object(s). (Type OOPS to restore.)`]);
@@ -5045,6 +5089,7 @@ export const App: React.FC = () => {
           editedEntities: CadDocument['entities'];
           editedLayers: CadDocument['layers'];
           editedBlocks: CadDocument['blocks'];
+          fields: BeditTabSession['fields'];
         } | null;
       }
     >
@@ -5069,6 +5114,7 @@ export const App: React.FC = () => {
               editedEntities: t.doc.entities,
               editedLayers: t.doc.layers,
               editedBlocks: t.doc.blocks,
+              fields: t.beditSession.fields,
             }
           : null,
       });
@@ -5089,6 +5135,7 @@ export const App: React.FC = () => {
               snap.beditDraft.basePoint,
               snap.beditDraft.editedLayers,
               snap.beditDraft.editedBlocks,
+              snap.beditDraft.fields,
             );
             dirtyDocs.push(mergedBeditDoc);
             continue;
@@ -6477,6 +6524,7 @@ export const App: React.FC = () => {
           <PropertiesPanel
             doc={doc}
             selectedIds={selectedIds}
+            blockEditorFields={currentTab.beditSession?.fields}
             uiLang={uiLang}
             onUpdateEntities={(updater) =>
               commitDocChange((d) => ({ ...d, entities: d.entities.map(updater) }), true)
@@ -6512,6 +6560,7 @@ export const App: React.FC = () => {
           zoomSignal={zoomSignal}
           onActiveZoomChange={setActivePaneZoom}
           onSaveBedit={handleSaveBedit}
+          blockEditorFields={currentTab.beditSession?.fields}
           onCloseBedit={() => handleCloseBedit()}
           beditCloseConfirm={beditCloseConfirm}
           onConfirmCloseBedit={(discard) => {
@@ -6555,17 +6604,24 @@ export const App: React.FC = () => {
               }
             }
             commitDocChange(
-              (d) => ({
-                ...d,
-                entities: d.entities.map((e) =>
-                  e.id === entityId ? applyEntityGripMove(e, gripId, newPos) : e,
-                ),
-              }),
+              (d) => {
+                const index = d.entities.findIndex((entity) => entity.id === entityId);
+                if (index === -1) return d;
+                const entity = d.entities[index];
+                const moved = applyEntityGripMove(entity, gripId, newPos);
+                if (moved === entity) return d;
+                const entities = d.entities.slice();
+                entities[index] = moved;
+                return { ...d, entities };
+              },
               true,
               {
                 priorityEntityIds: new Set([entityId]),
                 onOutcome: (applied) => {
-                  if (applied) appendLogs([`Grip edited on ${entityId}.`]);
+                  if (applied) {
+                    const field = currentTab.beditSession?.fields.get(entityId);
+                    appendLogs([field ? `BEDIT: Moved field "${field.tag}".` : `Grip edited on ${entityId}.`]);
+                  }
                 },
               },
             );
@@ -6988,6 +7044,11 @@ export const App: React.FC = () => {
           }
           const src = doc.entities.filter((e) => selectedIds.has(e.id));
           if (src.length === 0) return;
+          const fields = currentTab.beditSession?.fields;
+          if (fields && src.some((entity) => fields.has(entity.id))) {
+            appendLogs(['BLOCK: Select geometry without block fields. Use Add Field to define a field for the new block.']);
+            return;
+          }
           if (currentTab.beditSession && name === currentTab.beditSession.blockName) {
             appendLogs([`BLOCK: Cannot redefine "${name}" while editing it in BEDIT (circular reference).`]);
             return;
@@ -7345,7 +7406,7 @@ export const App: React.FC = () => {
         <V4StudioDialog
           doc={doc}
           selectedIds={selectedIds}
-          initialTab={(dialogTab as V4StudioTab | undefined) ?? 'dynblock'}
+          initialTab={(dialogTab as V4StudioTab | undefined) ?? 'styles'}
           onApplyDoc={(updater, logMsg, nextSel, onOutcome) => {
             commitDocChange(updater, true, {
               onOutcome: (applied) => {

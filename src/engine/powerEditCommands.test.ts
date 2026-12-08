@@ -15,6 +15,7 @@ import {
   createBlankDocument,
   curveDeviation,
   entityBBox,
+  explodeTextToPolylines,
   getFeatureSpec,
   makeBaseProps,
   missingStrokeGlyphs,
@@ -22,6 +23,7 @@ import {
   type CadDocument,
   type CadEntity,
   type SplineEntity,
+  type TextEntity,
 } from '@core/index';
 import {
   computeCommandPreview,
@@ -111,7 +113,8 @@ describe('Power Edit — CALIBRATE never scales the whole drawing silently (RAPP
     add(doc, { id: 'k1', type: 'line', layer: 'LOCKED', p1: pt(0, 20), p2: pt(10, 20) });
     let res = input(startCommand('CALIBRATE', doc, new Set()), 'ALL', doc);
     expect(res.nextState?.entityIds).toHaveLength(6);
-    expect(res.nextState?.prompt).toMatch(/6 objects, incl\. 1 on hidden layers, 1 on locked layers skipped/);
+    expect(res.nextState?.prompt).toMatch(/WHOLE drawing, 6 objects/);
+    expect(res.logs?.join(' ')).toMatch(/6 objects, incl\. 1 on hidden layers, 1 on locked layers skipped/);
     res = handleCommandPoint(res.nextState!, pt(0, 0), doc, 1);
     res = handleCommandPoint(res.nextState!, pt(100, 0), doc, 1);
     res = input(res, '200', doc);
@@ -148,6 +151,48 @@ describe('Power Edit — CALIBRATE never scales the whole drawing silently (RAPP
     expect(l1?.type === 'line' && l1.p2.x).toBeCloseTo(50, 6);
     expect(l2?.type === 'line' && l2.p2.y).toBeCloseTo(50, 6); // untouched
   });
+
+  it('explains locked and fixed noun-first selections and keeps only eligible objects', () => {
+    const doc = plate();
+    doc.layers.push({ ...doc.layers[0], name: 'LOCKED', locked: true });
+    add(doc, { id: 'locked', layer: 'LOCKED', type: 'line', p1: pt(0, -20), p2: pt(100, -20) });
+    doc.constraints = [{ id: 'fx', kind: 'fix', entityIds: ['l1'] } as never];
+    for (const [id, reason] of [['locked', /on locked layers/], ['l1', /held by a Fix constraint/]] as const) {
+      const rejected = startCommand('CALIBRATE', doc, new Set([id]));
+      expect(rejected.logs?.join(' ')).toMatch(reason);
+      expect(rejected.nextState?.mode).toBe('SELECT');
+      expect(rejected.docPatch).toBeUndefined();
+    }
+    const mixed = startCommand('CALIBRATE', doc, new Set(['locked', 'l1', 'l2']));
+    expect(mixed.logs?.join(' ')).toMatch(/1 on locked layers and 1 held by a Fix constraint/);
+    expect(mixed.selection).toEqual(new Set(['l2']));
+    expect(mixed.nextState?.entityIds).toEqual(['l2']);
+  });
+
+  it('invalidates calibration when a target is protected, changed or added during confirmation', () => {
+    const doc = plate();
+    let active = input(startCommand('CALIBRATE', doc, new Set()), 'ALL', doc);
+    active = input(input(active, '0,0', doc), '100,0', doc);
+    const preview = input(active, '200', doc);
+    const locked = { ...doc, layers: doc.layers.map((layer) => ({ ...layer, locked: true })) };
+    const fixed = { ...doc, constraints: [{ id: 'fx', kind: 'fix', entityIds: ['l1'] } as never] };
+    const added = { ...doc, entities: [...doc.entities, { ...doc.entities[0], id: 'new' }] };
+    const moved = { ...doc, entities: [{ ...doc.entities[0], p1: pt(15, 20) }, ...doc.entities.slice(1)] };
+    const delayed = input(preview, 'APPLY', doc).docPatch!;
+    expect(input(active, '200', locked).logs?.join(' ')).toMatch(/on locked layers/);
+    for (const [drawing, reason] of [
+      [locked, /on locked layers/],
+      [fixed, /held by a Fix constraint/],
+      [added, /objects to scale have changed/],
+      [moved, /objects to scale have changed/],
+    ] as const) {
+      const rejected = input(preview, 'APPLY', drawing);
+      expect(rejected.logs?.join(' ')).toMatch(reason);
+      expect(rejected.nextState).toBeNull();
+      expect(rejected.docPatch).toBeUndefined();
+      expect(delayed(drawing)).toBe(drawing);
+    }
+  });
 });
 
 describe('Power Edit — SPLINEDIT Fit/CV switch keeps the curve (RAPPORT 2.8)', () => {
@@ -158,6 +203,52 @@ describe('Power Edit — SPLINEDIT Fit/CV switch keeps the curve (RAPPORT 2.8)',
     mode: 'fit',
     closed,
     points: [pt(0, 0), pt(30, 40), pt(70, -10), pt(120, 30), pt(160, 0)],
+  });
+
+  it('explains why a locked spline cannot be edited in either selection order', () => {
+    const doc = doc0();
+    doc.layers.push({ ...doc.layers[0], name: 'LOCKED', locked: true });
+    const curve = { ...fitSpline(false), layer: 'LOCKED' };
+    doc.entities.push(curve);
+
+    const verbFirst = startCommand('SPLINEDIT', doc, new Set());
+    const clicked = handleCommandPoint(verbFirst.nextState!, pt(0, 0), doc, 2);
+    const nounFirst = startCommand('SPLINEDIT', doc, new Set([curve.id]));
+    for (const result of [clicked, nounFirst]) {
+      expect(result.logs?.join(' ')).toMatch(/on a locked layer.*Unlock its layer or pick an unlocked spline/);
+      expect(result.nextState?.mode).toBe('SELECT');
+      expect(result.docPatch).toBeUndefined();
+    }
+  });
+
+  it('invalidates the fit preview if a spline is locked, constrained, moved to another layer or deleted', () => {
+    const doc = doc0();
+    const layer = { ...doc.layers[0], name: 'SOURCE' };
+    doc.layers.push(layer);
+    const spline: SplineEntity = { ...fitSpline(false), mode: 'cv', degree: 3, layer: layer.name };
+    doc.entities.push(spline);
+    const edit = startCommand('SPLINEDIT', doc, new Set([spline.id]));
+    const preview = input(edit, 'FIT', doc);
+    expect(preview.nextState?.mode).toBe('CONFIRM_FIT');
+    const locked = { ...doc, layers: [doc.layers[0], { ...layer, locked: true }] };
+    const fixed = { ...doc, constraints: [{ id: 'fx', kind: 'fix', entityIds: [spline.id] } as never] };
+    const reassigned = { ...doc, layers: [doc.layers[0]], entities: [{ ...spline, layer: doc.layers[0].name }] };
+    const deleted = { ...doc, entities: [] };
+    const delayed = input(preview, 'APPLY', doc).docPatch!;
+    for (const [drawing, reason] of [
+      [locked, /on a locked layer/],
+      [fixed, /remove them first \(DELCONSTRAINT\)/],
+      [reassigned, /spline changed after the preview/],
+      [deleted, /spline no longer exists/],
+    ] as const) {
+      const rejected = input(preview, 'APPLY', drawing);
+      expect(rejected.nextState).toBeNull();
+      expect(rejected.docPatch).toBeUndefined();
+      expect(rejected.logs?.join(' ')).toMatch(reason);
+      expect(delayed(drawing)).toBe(drawing);
+    }
+    expect(input(edit, 'REVERSE', locked).logs?.join(' ')).toMatch(/on a locked layer/);
+    expect(input(edit, 'CLOSE', locked).docPatch).toBeUndefined();
   });
 
   it('Fit -> Control points is exact (open and closed)', () => {
@@ -188,12 +279,30 @@ describe('Power Edit — SPLINEDIT Fit/CV switch keeps the curve (RAPPORT 2.8)',
     expect(pick.nextState?.mode).toBe('SELECT');
     const st = handleCommandPoint(pick.nextState!, pt(0, 0), doc, 2);
     expect(st.nextState?.name).toBe('SPLINEDIT');
-    expect(st.nextState?.prompt).toMatch(/curve passes through/);
-    const res = input(st, 'FIT', doc);
+    expect(st.nextState?.prompt).toMatch(/Choose how to edit the spline/);
+    expect(st.logs?.join(' ')).toMatch(/curve passes through fit points/);
+    const preview = input(st, 'FIT', doc);
+    expect(preview.nextState?.prompt).toMatch(/5 control points → \d+ fit points/);
+    expect(preview.docPatch).toBeUndefined();
+    expect(input(preview, '', doc).docPatch).toBeUndefined();
+    expect(input(preview, 'CANCEL', doc).docPatch).toBeUndefined();
+    expect(computeCommandPreview(preview.nextState!, null, doc).entities).toHaveLength(1);
+    const res = input(preview, 'APPLY', doc);
     const after = res.docPatch!(doc).entities.find((e) => e.id === 'sp') as SplineEntity;
     const before = sampleNurbsCurve(doc.entities[0].type === 'spline' ? doc.entities[0].points : [], 3, undefined, undefined, false, 128);
     const now = sampleSpline(after.points, false, 32);
     expect(curveDeviation(before, now)).toBeLessThan(0.02); // 0.01 % of a 170 mm curve
+  });
+
+  it('refines the ends of the five-control-point review curve with fewer grips', () => {
+    const curve: SplineEntity = {
+      ...fitSpline(false), mode: 'cv', degree: 3,
+      points: [pt(400, 300), pt(450, 360), pt(520, 290), pt(580, 350), pt(640, 310)],
+      knots: [0, 0, 0, 0, 0.5, 1, 1, 1, 1],
+    };
+    const result = convertSplineMode(curve, 'fit');
+    expect(result.maxDeviation).toBeLessThanOrEqual(result.tolerance);
+    expect(result.entity.points.length).toBeLessThan(65);
   });
 });
 
@@ -252,6 +361,7 @@ describe('Power Edit — ISOPROJECT and NCOPY place results with a ghost (RAPPOR
     res = input(res, '', doc);
     expect(isObjectPickStep(res.nextState)).toBe(false); // base point: OSNAP on
     res = handleCommandPoint(res.nextState!, pt(100, 100), doc, 1);
+    expect(res.nextState?.options).toEqual([]);
     const ghost = computeCommandPreview(res.nextState, pt(300, 100), doc);
     expect(ghost.entities).toHaveLength(1);
     const done = handleCommandPoint(res.nextState!, pt(300, 100), doc, 1);
@@ -395,6 +505,31 @@ describe('Power Edit — clear texts (RAPPORT §4)', () => {
     expect(st.logs?.[0]).toContain(`Width is ${w}`);
   });
 
+  it('SLOT width changes preserve straight and arc picks and block drawing until a valid width is entered', () => {
+    const doc = doc0();
+    const start = () => startCommand('SLOT', doc, new Set());
+    const point = (res: CommandActionResult, x: number, y: number) => handleCommandPoint(res.nextState!, pt(x, y), doc, 1);
+    const straight = input(point(start(), 0, 0), 'W', doc);
+    expect(point(straight, 40, 0).docPatch).toBeUndefined();
+    expect(computeCommandPreview(straight.nextState!, pt(40, 0), doc).entities).toHaveLength(0);
+    const resized = input(straight, '16', doc);
+    expect(resized.nextState?.prompt).toMatch(/width 16.*second slot center/);
+    const straightSlot = point(resized, 40, 0).docPatch!(doc).entities[0];
+    expect(straightSlot.type === 'polyline' && straightSlot.slotMeta?.width).toBe(16);
+
+    const picking = point(point(input(start(), 'A', doc), 0, 0), 30, 0);
+    const arc = input(picking, 'W', doc);
+    expect(point(arc, 0, 30).nextState).toBe(arc.nextState);
+    expect(input(arc, '80', doc).logs?.join(' ')).toMatch(/smaller width.*picked radius/);
+    const resizedArc = input(arc, '12', doc);
+    expect(resizedArc.nextState?.prompt).toMatch(/Arc, width 12.*arc slot end/);
+    expect(resizedArc.nextState?.points).toEqual(picking.nextState?.points);
+    const arcSlot = point(resizedArc, 0, 30).docPatch!(doc).entities[0];
+    expect(arcSlot.type === 'polyline' && arcSlot.slotMeta).toMatchObject({
+      kind: 'arc', width: 12, arcCenter: pt(0, 0), center1: pt(30, 0),
+    });
+  });
+
   it('ARRAYEDIT opens the Array dialog in edit mode instead of a comma-only prompt', () => {
     const doc = plate();
     (doc.entities[0] as CadEntity).arrayMeta = { arrayId: 'arr_x', kind: 'rect', rows: 2, cols: 3, rowSpacing: 10, colSpacing: 10 };
@@ -405,8 +540,43 @@ describe('Power Edit — clear texts (RAPPORT §4)', () => {
   });
 
   it('TXTEXP has Danish letters and warns about characters it cannot draw', () => {
-    expect(missingStrokeGlyphs('æøå ÆØÅ')).toEqual([]);
+    expect(missingStrokeGlyphs('æøa\u030a ÆØÅ ×²³µμ⌀')).toEqual([]);
     expect(missingStrokeGlyphs('A©B')).toEqual(['©']);
+    const doc = doc0();
+    const style = { type: 'text', position: pt(0, 0), height: 5, rotation: 0, align: 'left' } as const;
+    add(doc, { ...style, id: 'supported', text: 'æøå ÆØÅ ×²³µ' });
+    add(doc, { ...style, id: 'unsupported', text: 'A©B' });
+    add(doc, { ...style, id: 'blank', text: '\t\n' });
+    const res = startCommand('TXTEXP', doc, new Set(['supported', 'unsupported', 'blank']));
+    const after = res.docPatch!(doc);
+    expect(res.logs?.join(' ')).toMatch(/Kept text with unsupported characters \("©"\)/);
+    expect(after.entities.filter((e) => e.type === 'text').map((e) => e.id)).toEqual(['unsupported', 'blank']);
+    expect(after.entities.filter((e) => e.type === 'polyline').length).toBeGreaterThan(15);
+    expect(startCommand('TXTEXP', doc, new Set(['unsupported'])).docPatch).toBeUndefined();
+  });
+
+  it('TXTEXP uses consistent capitals for Danish words and recognises both micro symbols', () => {
+    const doc = doc0();
+    const strokes = (text: string) => explodeTextToPolylines({
+      ...makeBaseProps(doc), id: 'to-engrave', type: 'text', text,
+      position: pt(0, 0), height: 10, rotation: 0, align: 'left',
+    }).map((stroke) => stroke.vertices);
+    expect(strokes('blåbær kør')).toEqual(strokes('BLÅBÆR KØR'));
+    for (const letter of 'blåbær') {
+      const ys = strokes(letter).flat().map((p) => p.y);
+      expect(Math.max(...ys) - Math.min(...ys)).toBe(10);
+    }
+    expect(strokes('25 μm')).toEqual(strokes('25 µm'));
+  });
+
+  it('TXTEXP preserves the insertion alignment of older text without an align field', () => {
+    const doc = doc0();
+    const legacy = { ...makeBaseProps(doc), id: 'legacy', type: 'text', text: 'TEST', position: pt(30, 20), height: 10, rotation: 0 } as const;
+    const vertices = (text: TextEntity) => explodeTextToPolylines(text).map((stroke) => stroke.vertices);
+    const oldStrokes = vertices(legacy as TextEntity);
+    expect(oldStrokes).toEqual(vertices({ ...legacy, align: 'left' }));
+    expect(oldStrokes[0][0].x).toBeGreaterThanOrEqual(legacy.position.x);
+    expect(vertices({ ...legacy, align: 'right' })[0][0].x).toBeLessThan(legacy.position.x);
   });
 });
 
@@ -437,6 +607,15 @@ describe('Power Edit — council round 10 fixes', () => {
     const all = input(startCommand('CALIBRATE', doc, new Set()), 'ALL', doc);
     expect(all.nextState?.entityIds).not.toContain(doc.entities[0].id);
     expect(all.logs?.join(' ')).toMatch(/1 held by a Fix constraint skipped/);
+    doc.layers.push({ ...doc.layers[0], name: 'LOCKED', locked: true });
+    add(doc, { id: 'locked', layer: 'LOCKED', type: 'line', p1: pt(0, -20), p2: pt(100, -20) });
+    const select = startCommand('CALIBRATE', doc, new Set()).nextState!;
+    const fixedPick = handleCommandPoint(select, pt(35, 0), doc, 1);
+    const lockedPick = handleCommandPoint(select, pt(35, -20), doc, 1);
+    expect(fixedPick.logs?.join(' ')).toMatch(/held by a Fix constraint/);
+    expect(lockedPick.logs?.join(' ')).toMatch(/on a locked layer/);
+    expect(fixedPick.nextState?.entityIds).toEqual([]);
+    expect(lockedPick.nextState?.entityIds).toEqual([]);
   });
 
   it('ARRAYEDIT clears paper-space dimension links to removed copies and counts them', () => {
@@ -728,7 +907,7 @@ describe('Power Edit — council round 3 fixes', () => {
     const sc = convertSplineMode(s, 'fit');
     expect(sc.maxDeviation).toBeLessThanOrEqual(sc.tolerance);
     const st = startCommand('SPLINEDIT', doc, new Set(['arc']));
-    expect(input(st, 'FIT', doc).docPatch).toBeDefined();
+    expect(input(input(st, 'FIT', doc), 'APPLY', doc).docPatch).toBeDefined();
   });
 
   it('typing W keeps asking for the window corners (single-pick commands too)', () => {
