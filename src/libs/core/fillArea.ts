@@ -472,32 +472,38 @@ function nestedCircleDetail(circle: SampledCircle, other: SampledCircle): number
   return Math.min(MAX_SAMPLED_CIRCLE_SEGMENTS, 2 ** Math.ceil(Math.log2(required)));
 }
 
-/** A disjoint outline cannot establish nesting against an unconfirmed circular polygon. */
-function canRefineNestedBoundary(outer: Point2D[], inner: Point2D[], circles: readonly CircleEntity[]): boolean {
-  return inner.some((point) => pointInPolygon(point, outer)) || retainedCircle(circles, outer) !== undefined;
+/** Recover nesting between legacy rings only when their offset is within the sampling error. */
+function legacyRingNest(outer: SampledCircle, outerLoop: Point2D[], inner: SampledCircle, innerLoop: Point2D[]): boolean {
+  const outerError = 2 * outer.radius * Math.sin(Math.PI / (2 * outerLoop.length)) ** 2;
+  const innerError = 2 * inner.radius * Math.sin(Math.PI / (2 * innerLoop.length)) ** 2;
+  return dist(outer.center, inner.center) <= Math.max(outerError, innerError, outer.tolerance, inner.tolerance)
+    && innerLoop.some((point) => pointInPolygon(point, outerLoop));
 }
 
 /** Refine circular fill boundaries when their chords affect coverage or whether contours cross. */
 function refineSampledFillBoundaries(comps: FillComponent[], circles: readonly CircleEntity[]): FillComponent[] {
   if (comps.length < 2) return comps;
-  const boundaries: { loop: Point2D[]; circle: SampledCircle; owner: FillComponent; parent?: Point2D[] }[] = [];
+  const boundaries: { loop: Point2D[]; circle: SampledCircle; owner: FillComponent; native: boolean; parent?: Point2D[] }[] = [];
+  const nativeLoops = new Set(circles.map((source) => entityFillLoops(source)![0]));
+  const addBoundary = (loop: Point2D[], owner: FillComponent, parent?: Point2D[]) => {
+    const circle = readSampledCircle(loop);
+    if (!circle) return;
+    const native = nativeLoops.has(loop) || retainedCircle(circles, loop) !== undefined;
+    boundaries.push({ loop, circle, owner, native, parent });
+  };
   for (const owner of comps) {
     const { outer, holes } = owner;
-    const circle = readSampledCircle(outer);
-    if (circle) boundaries.push({ loop: outer, circle, owner });
-    for (const hole of holes) {
-      const circle = readSampledCircle(hole);
-      if (circle) boundaries.push({ loop: hole, circle, owner, parent: outer });
-    }
+    addBoundary(outer, owner);
+    for (const hole of holes) addBoundary(hole, owner, outer);
   }
   // Process inner loops first so a refined inner boundary is used if its container also needs samples.
   boundaries.sort((a, b) => a.circle.radius - b.circle.radius);
   const replacements = new Map<Point2D[], Point2D[]>();
-  for (const { loop, circle, owner } of boundaries) {
+  for (const { loop, circle, owner, native } of boundaries) {
     if (replacements.has(loop)) continue;
     // The outer and its own cutouts are already a complete area with explicit edges.
     const neighbours = boundaries.filter((b) => b.owner !== owner);
-    const contained = neighbours.filter((b) => circleContains(circle, b.circle) && canRefineNestedBoundary(loop, b.loop, circles))
+    const contained = neighbours.filter((b) => circleContains(circle, b.circle) && (native || legacyRingNest(circle, loop, b.circle, b.loop)))
       .map((b) => replacements.get(b.loop) ?? b.loop);
     const hiddenCrossings = neighbours.filter(({ circle: outer, loop: outerLoop }) => {
       if (outer.radius <= circle.radius) return false;
@@ -512,9 +518,7 @@ function refineSampledFillBoundaries(comps: FillComponent[], circles: readonly C
       // Filling a separate island inside an existing cutout must not round the cutout or its host.
       if (owner.holes.length || b.owner.holes.length) continue;
       const desired = nestedCircleDetail(circle, b.circle);
-      if (desired > detail && (circle.radius > b.circle.radius
-        ? canRefineNestedBoundary(loop, b.loop, circles)
-        : canRefineNestedBoundary(b.loop, loop, circles))) detail = desired;
+      if (desired > detail && (circle.radius > b.circle.radius ? native : b.native)) detail = desired;
     }
     if (detail <= loop.length && !hiddenCrossings.length && !contained.some((l) => !loopInside(l, loop))) continue;
     const aliases = boundaries.filter((b) => sameCircleGeometry(circle, b.circle));
@@ -937,7 +941,7 @@ const shapeAreaCache = new WeakMap<
 
 function shapeArea(doc: CadDocument, shape: CadEntity, piece: FillComponent): Point2D[][] | null {
   const outer = piece.outer;
-  const source = piece.holes.length ? retainedCircle(doc.entities, outer, doc) : undefined;
+  const source = shape.type === 'circle' ? shape : retainedCircle(doc.entities, outer, doc);
   // Island mode "Ignore": other shapes inside are filled over, but a region's own holes stay (they are
   // part of the shape, not islands) — same as a click inside.
   if ((doc.settings.hatchIslandMode ?? 'normal') === 'ignore') {
@@ -947,6 +951,10 @@ function shapeArea(doc: CadDocument, shape: CadEntity, piece: FillComponent): Po
   const outerBox = piece.box;
   const outerArea = Math.abs(polygonArea(outer));
   const outerCircle = readSampledCircle(outer);
+  const cutouts = piece.holes.flatMap((loop) => {
+    const circle = readSampledCircle(loop);
+    return circle && !retainedCircle(doc.entities, loop, doc) ? [{ loop, circle, box: loopBox(loop) }] : [];
+  });
   // Only the pieces (outline + own holes) that lie inside count as islands: piece 2 of a multi-piece
   // region can lie inside while piece 1 straddles the outline, and a region's hole is never an island.
   const inner: CadEntity[] = [];
@@ -957,9 +965,15 @@ function shapeArea(doc: CadDocument, shape: CadEntity, piece: FillComponent): Po
     if (!l) continue;
     const comps = cachedComponents(l);
     const ok = comps.filter((c) => {
-      const circle = outerCircle && readSampledCircle(c.outer);
-      if (outerCircle && circle) return circleContains(outerCircle, circle);
-      return boxContains(outerBox, c.box) && c.area < outerArea && loopInside(c.outer, outer);
+      const circle = outerCircle || cutouts.length ? readSampledCircle(c.outer) : null;
+      const circleEnclosed = outerCircle && circle && circleContains(outerCircle, circle)
+        && (source !== undefined || legacyRingNest(outerCircle, outer, circle, c.outer));
+      const enclosed = circleEnclosed || boxContains(outerBox, c.box) && c.area < outerArea && loopInside(c.outer, outer);
+      if (!enclosed || !circle) return enclosed;
+      // An outline crossing an explicit cutout is not an island of that region in a point pick.
+      return !cutouts.some((h) => h.box.x0 <= c.box.x1 && c.box.x0 <= h.box.x1
+        && h.box.y0 <= c.box.y1 && c.box.y0 <= h.box.y1 && loopsCross(h.loop, c.outer) === 'cross'
+        && !legacyRingNest(h.circle, h.loop, circle, c.outer));
     });
     if (ok.length === 0) continue;
     if (ok.length === comps.length) inner.push(e);
@@ -967,7 +981,7 @@ function shapeArea(doc: CadDocument, shape: CadEntity, piece: FillComponent): Po
   }
   // The clicked area plus everything nested in it (islands inside holes are filled again), exactly as a
   // click inside would fill it.
-  const all = groupSelectedFillAreas(source ? [shape, source, ...inner] : [shape, ...inner]);
+  const all = groupSelectedFillAreas(source && source !== shape ? [shape, source, ...inner] : [shape, ...inner]);
   const own2 = all.find((a) => sameLoop(a[0], outer));
   if (!own2) return null;
   // Island mode "Outer" fills only the outer band (like a click inside); "Normal" refills islands in holes.

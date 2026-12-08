@@ -651,6 +651,102 @@ describe('REGION & 2D booleans — verb-first, keep originals, clear messages', 
     }
   });
 
+  it.each([4800, 3830])('preserves the straight REGION outline with an interior bolt at X=%i', async (boltX) => {
+    const { parseDxf, writeDxf } = await import('@dxf/index');
+    const at = (r: number, angle: number) => ({ x: r * Math.cos(angle), y: r * Math.sin(angle) });
+    const doc = createBlankDocument('faceted plate with bolt', 'mm');
+    const polygon: CadEntity = { ...base, id: 'plate', type: 'polyline', closed: true,
+      vertices: Array.from({ length: 64 }, (_, i) => at(5000, i * Math.PI / 32)) };
+    doc.entities = [polygon];
+    const region = apply(doc, finishPickedBoolean('REGION', doc, [polygon.id]));
+    const reopened = parseDxf(writeDxf({ ...region, entities: [...region.entities, circle('bolt', boltX, 0, 20)] }), 'faceted-plate.dxf');
+    const material = at(4991, Math.PI / 64);
+    const outside = at(4997, Math.PI / 64);
+    const opposite = at(4997, Math.PI + Math.PI / 64);
+    for (const command of ['HATCH', 'GRADIENT'] as const) {
+      const started = startCommand(command, reopened, new Set()).nextState!;
+      resetFillAreaHoverCache();
+      expect(computeCommandPreview(started, outside, reopened).entities).toHaveLength(0);
+      for (const result of [
+        handleCommandPoint(started, material, reopened, 0.01),
+        startCommand(command, reopened, new Set(reopened.entities.map((entity) => entity.id))),
+      ]) {
+        expect(result.pushUndo).toBe(true);
+        const exported = parseDxf(writeDxf(apply(reopened, result)), 'faceted-plate-fill.dxf');
+        const fill = exported.entities.find((e) => e.type === 'hatch' || e.type === 'gradient')!;
+        expect(fill.loops.map((loop) => loop.length)).toEqual([64, 64]);
+        expect(pointInLoops(material, fill.loops)).toBe(true);
+        expect(pointInLoops(outside, fill.loops)).toBe(false);
+        expect(pointInLoops(opposite, fill.loops)).toBe(false);
+        expect(pointInLoops({ x: boltX, y: 0 }, fill.loops)).toBe(false);
+      }
+    }
+  });
+
+  it('keeps a bolt crossing one straight cutout edge from rounding the rest of the cutout', async () => {
+    const { parseDxf, writeDxf } = await import('@dxf/index');
+    const at = (r: number, angle: number) => ({ x: r * Math.cos(angle), y: r * Math.sin(angle) });
+    const sample = (r: number) => Array.from({ length: 64 }, (_, i) => at(r, i * Math.PI / 32));
+    const angle = Math.PI / 64;
+    const bolt = at(3979, angle);
+    const doc = createBlankDocument('faceted cutout with a nearby bolt', 'mm');
+    doc.entities = [
+      { ...base, id: 'plate', type: 'region', loops: [sample(5000), sample(4000).reverse()] },
+      circle('bolt', bolt.x, bolt.y, 20),
+    ];
+    const reopened = parseDxf(writeDxf(doc), 'faceted-cutout.dxf');
+    const material = at(3997, angle + 0.02);
+    for (const command of ['HATCH', 'GRADIENT'] as const) {
+      const started = startCommand(command, reopened, new Set()).nextState!;
+      const click = handleCommandPoint(started, { x: 4500, y: 0 }, reopened, 0.01);
+      for (const result of [
+        click,
+        startCommand(command, reopened, new Set(reopened.entities.map((entity) => entity.id))),
+      ]) {
+        expect(result.pushUndo).toBe(true);
+        const exported = parseDxf(writeDxf(apply(reopened, result)), 'faceted-cutout-fill.dxf');
+        const fill = exported.entities.find((e) => e.type === 'hatch' || e.type === 'gradient')!;
+        expect(fill.loops).toHaveLength(2);
+        if (result === click) expect(fill.loops.map((loop) => loop.length)).toEqual([64, 64]);
+        expect(pointInLoops(material, fill.loops)).toBe(true);
+        expect(pointInLoops({ x: 0, y: 0 }, fill.loops)).toBe(false);
+        expect(pointInLoops(bolt, fill.loops)).toBe(false);
+      }
+    }
+  });
+
+  it.each([false, true])('keeps a disk crossing one straight REGION edge from becoming a hole (cutout %s)', async (cutout) => {
+    const { parseDxf, writeDxf } = await import('@dxf/index');
+    const at = (r: number, angle: number) => ({ x: r * Math.cos(angle), y: r * Math.sin(angle) });
+    const sample = (r: number) => Array.from({ length: 64 }, (_, i) => at(r, i * Math.PI / 32));
+    const angle = Math.PI / 64;
+    const bolt = at(4994, angle);
+    const doc = createBlankDocument('faceted plate with a disk crossing one edge', 'mm');
+    doc.entities = [
+      { ...base, id: 'plate', type: 'region', loops: cutout ? [sample(5000), sample(4995).reverse()] : [sample(5000)] },
+      circle('bolt', bolt.x, bolt.y, 0.25),
+    ];
+    const reopened = parseDxf(writeDxf(doc), 'faceted-edge.dxf');
+    const pick = at(4991, angle);
+    const material = at(4993.9, angle);
+    const overhang = at(4994.1, angle);
+    const gap = at(4997, angle + 0.01);
+    for (const command of ['HATCH', 'GRADIENT'] as const) {
+      const started = startCommand(command, reopened, new Set()).nextState!;
+      const click = handleCommandPoint(started, pick, reopened, 0.01);
+      const selection = startCommand(command, reopened, new Set(reopened.entities.map((entity) => entity.id)));
+      for (const result of [click, selection]) {
+        expect(result.pushUndo).toBe(true);
+        const exported = parseDxf(writeDxf(apply(reopened, result)), 'faceted-edge-fill.dxf');
+        const fill = exported.entities.find((e) => e.type === 'hatch' || e.type === 'gradient')!;
+        expect(fill.loops).toHaveLength(cutout ? 2 : 1);
+        expect(pointInLoops(material, fill.loops)).toBe(true);
+        expect(pointInLoops(overhang, fill.loops)).toBe(result === selection);
+        expect(pointInLoops(gap, fill.loops)).toBe(false);
+      }
+    }
+  });
+
   it('resolves equal-area cutouts on coincident regions consistently when the document order changes', () => {
     const doc = createBlankDocument('equal cutouts', 'mm');
     const sample = (x: number, radius: number) => Array.from({ length: 64 }, (_, i) => ({
