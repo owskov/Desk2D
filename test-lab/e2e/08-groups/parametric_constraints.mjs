@@ -993,10 +993,10 @@ export default {
           assert(cons(reopened).length === expectedConstraints, `${label}: reopened drawing has unexpected rules`);
           return reopened;
         };
-        const native = await reopenDownload('Save .f2d', 'application/json', 2);
+        const native = await reopenDownload(danishReview ? 'Gem .f2d' : 'Save .f2d', 'application/json', 2);
         assert(native.parameters?.some((p) => p.name === 'bredde' && Number(p.expression) === 5), '.f2d lost bredde');
         assert(cons(native).some((c) => c.expression === 'bredde'), '.f2d lost the dimension formula');
-        const dxf = await reopenDownload('Export DXF', 'application/dxf', 0);
+        const dxf = await reopenDownload(danishReview ? 'Eksportér DXF' : 'Export DXF', 'application/dxf', 0);
         assert(!dxf.parameters?.length, 'DXF imported native variables that were not in the file');
         return 'Fixed end survived REVERSE and 101.6 mm → 4 in; changed to 5 in; .f2d has formula and rules; DXF has 5 in geometry and a loss notice';
       });
