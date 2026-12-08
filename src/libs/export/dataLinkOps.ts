@@ -753,7 +753,7 @@ export function applyDataLinkToDocument(
 
   const rowCount = parsed.rows.length;
   const colCount = parsed.rows[0].length;
-  const th = options.textHeight ?? Math.max(2.5, doc.settings.textHeight || 2.5);
+  const th = options.textHeight ?? existingTarget?.textHeight ?? Math.max(2.5, doc.settings.textHeight || 2.5);
   const meta: NonNullable<TableEntity['dataLinkMeta']> = {
     sourceName: options.sourceName,
     format: parsed.format,
@@ -764,14 +764,18 @@ export function applyDataLinkToDocument(
   };
 
   if (existingTarget) {
-    const colWidths = Array.from({ length: colCount }, (_, c) => existingTarget.colWidths[c] ?? th * 14);
-    const rowHeights = Array.from({ length: rowCount }, (_, r) => existingTarget.rowHeights[r] ?? th * 2.4);
+    const scale = existingTarget.textHeight > 0 ? th / existingTarget.textHeight : 1;
+    const colWidths = Array.from({ length: colCount }, (_, c) =>
+      existingTarget.colWidths[c] === undefined ? th * 14 : existingTarget.colWidths[c] * scale);
+    const rowHeights = Array.from({ length: rowCount }, (_, r) =>
+      existingTarget.rowHeights[r] === undefined ? th * 2.4 : existingTarget.rowHeights[r] * scale);
     const updated: TableEntity = {
       ...existingTarget,
       rows: rowCount,
       cols: colCount,
       colWidths,
       rowHeights,
+      textHeight: th,
       cells: parsed.rows,
       dataLinkMeta: meta,
     };

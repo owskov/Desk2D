@@ -118,7 +118,7 @@ export function placementBlockedReason(doc: CadDocument): string | null {
 // ---------------------------------------------------------------------------------------------
 
 function placementPrompt(label: string, noun: string, leaderMode: boolean, step: number): string {
-  if (leaderMode && step === 0) return `${label}: Click the feature the leader arrow should point to (OSNAP on), or type x,y:`;
+  if (leaderMode && step === 0) return `${label}: Click the edge for the arrow tip, or type x,y:`;
   if (leaderMode) return `${label}: Click where the ${noun} goes (Esc cancels):`;
   return `${label}: Click to place the ${noun} (OSNAP on), or type x,y. Esc cancels:`;
 }

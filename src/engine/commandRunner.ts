@@ -46,6 +46,7 @@ import {
   aciToHex,
   alignEntities2Point,
   allocateUniqueTableHandle,
+  type AppLanguage,
   BlockDefinition,
   breakEntityAtPoints,
   CadDocument,
@@ -139,6 +140,7 @@ export {
 import {
   DIRECT_DIM_CONSTRAINT_NAMES,
   DIRECT_GEOM_CONSTRAINT_NAMES,
+  makeSelectedTextAnnotative,
   tryComputeV3Preview,
   tryHandleV3CommandInput,
   tryHandleV3CommandPoint,
@@ -206,6 +208,8 @@ export interface ActiveCommandState {
   numbers?: number[];
   /** Pending text content for TEXT/LEADER */
   pendingText?: string;
+  /** CUTLIST table language, captured once for both the canvas ghost and the placed table. */
+  cutListLanguage?: AppLanguage;
   /** Deferred block definition for live PLACEBLOCK ghost preview (registered atomically on first stamp!) */
   pendingBlockDef?: BlockDefinition;
   /** PLACEBLOCK started from the Symbol Library palette: when it ends nothing stays selected (the next smart tool starts verb-first). */
@@ -929,12 +933,13 @@ export interface CommandActionResult {
     | 'v4Studio'
     | 'camStudio'
     | 'v5Studio'
+    | 'dataLink'
     | 'nesting'
     | 'laserClean'
     | 'superhatch'
     | 'splitParts'
     | 'package';
-  zoomAction?: 'extents' | 'all' | { window: [Point2D, Point2D] } | { factor: number };
+  zoomAction?: 'extents' | 'all' | { window: [Point2D, Point2D]; onlyIfClipped?: boolean } | { factor: number };
   /** Open this (already normalized, safe-scheme) hyperlink in a new browser tab (GOTOURL › Open link). */
   openUrl?: string;
   exportAction?:
@@ -5209,6 +5214,7 @@ function handleCommandInputInner(
     }
     if (!trimmed || upper === 'DONE' || upper === 'D') {
       const chosen = new Set(state.entityIds ?? []);
+      if (state.name === 'CANNOSCALE') return makeSelectedTextAnnotative(state, doc);
       if (state.name === 'SELECT') {
         return {
           nextState: null,

@@ -104,7 +104,7 @@ interface CadCanvasProps {
   activeBeditBlock?: string | null;
   activeTraceName?: string | null;
   cancelToken?: number;
-  zoomSignal?: { id: number; kind: 'extents' | 'window'; p1?: Point2D; p2?: Point2D } | null;
+  zoomSignal?: { id: number; kind: 'extents' | 'window'; p1?: Point2D; p2?: Point2D; onlyIfClipped?: boolean } | null;
   onActiveZoomChange?: (zoom: number) => void;
   onSaveBedit?: () => void;
   onCloseBedit?: () => void;
@@ -347,6 +347,12 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
       const sz = bboxSize(bb);
       const c = bboxCenter(bb);
       if (sz.width < 1e-3 || sz.height < 1e-3) return;
+      if (zoomSignal.onlyIfClipped) {
+        const cam = pane.index === 0 ? doc.camera : (paneCameras[pane.index] ?? pane.defaultCamera);
+        const topLeft = worldToScreen({ x: bb.minX, y: bb.maxY }, cam, pane.w, pane.h);
+        const bottomRight = worldToScreen({ x: bb.maxX, y: bb.minY }, cam, pane.w, pane.h);
+        if (topLeft.x >= 2 && topLeft.y >= 2 && bottomRight.x <= pane.w - 2 && bottomRight.y <= pane.h - 2) return;
+      }
       const zoom = Math.max(
         MIN_CAMERA_ZOOM,
         Math.min(MAX_CAMERA_ZOOM, Math.min(pane.w / sz.width, pane.h / sz.height) * 0.92),
@@ -368,7 +374,7 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
     }
     if (pane.index === 0) onCamChangeRef.current(nextCam);
     else setPaneCameras((prev) => ({ ...prev, [pane.index]: nextCam }));
-  }, [zoomSignal, doc, activePaneIdx, size.width, size.height]);
+  }, [zoomSignal, doc, activePaneIdx, paneCameras, size.width, size.height]);
 
   // Escape / cancel signal from App clears any active grip drag, badge editor, or selection box immediately!
   useEffect(() => {
@@ -596,11 +602,17 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
   useEffect(() => {
     const el = containerRef.current;
     if (!el) return;
+    let windowWidth = window.innerWidth;
+    let windowHeight = window.innerHeight;
     const update = () => {
       const rect = el.getBoundingClientRect();
       const next = { width: Math.max(100, Math.floor(rect.width)), height: Math.max(100, Math.floor(rect.height)) };
       const prev = prevSizeRef.current;
-      if (prev && (Math.abs(next.width - prev.width) > 4 || Math.abs(next.height - prev.height) > 4)) {
+      const windowResized = windowWidth !== window.innerWidth || windowHeight !== window.innerHeight;
+      windowWidth = window.innerWidth;
+      windowHeight = window.innerHeight;
+      // When the command dock wraps, keep the same world point at the top of the canvas.
+      if (prev && (Math.abs(next.width - prev.width) > 4 || (windowResized && Math.abs(next.height - prev.height) > 4))) {
         const scale = Math.min(next.width / prev.width, next.height / prev.height);
         if (Number.isFinite(scale) && scale > 0.2 && scale < 5 && Math.abs(scale - 1) > 0.01) {
           const cur = camRef.current;
@@ -609,6 +621,11 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
             zoom: Math.max(MIN_CAMERA_ZOOM, Math.min(MAX_CAMERA_ZOOM, cur.zoom * scale)),
           });
         }
+      } else if (prev && !windowResized && next.width === prev.width && next.height !== prev.height) {
+        const cur = camRef.current;
+        const anchored = { ...cur, y: cur.y + (prev.height - next.height) / (2 * cur.zoom) };
+        camRef.current = anchored;
+        onCamChangeRef.current(anchored);
       }
       prevSizeRef.current = next;
       setSize(next);
@@ -1116,31 +1133,35 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
     onSelectChange(matched);
   };
 
-  const buildSnapDoc = (baseDoc: CadDocument): CadDocument =>
-    oneShotOsnap
+  const buildSnapDoc = (baseDoc: CadDocument, placingLeaderTip = false): CadDocument => {
+    // At the leader tip, snap to the contour by default. A deliberate one-shot snap still takes precedence.
+    const mode = oneShotOsnap ?? (placingLeaderTip && baseDoc.settings.osnapEnabled ? 'nearest' : null);
+    return mode
       ? {
           ...baseDoc,
           settings: {
             ...baseDoc.settings,
             osnapEnabled: true,
             osnapModes: {
-              endpoint: oneShotOsnap === 'endpoint',
-              midpoint: oneShotOsnap === 'midpoint',
-              center: oneShotOsnap === 'center',
-              geometricCenter: oneShotOsnap === 'geometricCenter',
-              intersection: oneShotOsnap === 'intersection',
-              quadrant: oneShotOsnap === 'quadrant',
-              perpendicular: oneShotOsnap === 'perpendicular',
-              tangent: oneShotOsnap === 'tangent',
-              nearest: oneShotOsnap === 'nearest',
-              node: oneShotOsnap === 'node',
-              insertion: oneShotOsnap === 'insertion',
-              extension: oneShotOsnap === 'extension',
-              parallel: oneShotOsnap === 'parallel',
+              endpoint: mode === 'endpoint',
+              midpoint: mode === 'midpoint',
+              center: mode === 'center',
+              geometricCenter: mode === 'geometricCenter',
+              intersection: mode === 'intersection',
+              quadrant: mode === 'quadrant',
+              perpendicular: mode === 'perpendicular',
+              tangent: mode === 'tangent',
+              nearest: mode === 'nearest',
+              node: mode === 'node',
+              insertion: mode === 'insertion',
+              extension: mode === 'extension',
+              parallel: mode === 'parallel',
             },
           },
         }
       : baseDoc;
+  };
+  const placingLeaderTip = activeCommand?.name === 'PLACEENTITIES' && activeCommand.mode === 'LEADER' && activeCommand.step === 0;
 
   // ---- MVIEW: viewport placement directly on the Paper Space sheet (AGENTS.md §7.2) ----
   const mviewLayout =
@@ -1298,7 +1319,7 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
     if (activeCommand || activeGrip) {
       const basePt = activeGrip ? activeGrip.point : activeCommand?.basePoint ?? null;
       const exclude = activeGrip ? new Set([activeGrip.entityId]) : undefined;
-      const snapDoc = buildSnapDoc(doc);
+      const snapDoc = buildSnapDoc(doc, !activeGrip && placingLeaderTip);
       const res = resolveSnap(
         wp,
         snapDoc,
@@ -1548,7 +1569,7 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
         onCommandPoint(wp, pickTol, e.ctrlKey ? { suppressConstraints: true } : undefined);
       } else {
         // Point-entry step: resolve snap freshly against THIS clicked pane's camera & honor one-shot OSNAP override!
-        const cmdSnapDoc = buildSnapDoc(doc);
+        const cmdSnapDoc = buildSnapDoc(doc, placingLeaderTip);
         const freshSnap: SnapResult =
           typeof __FREE2DCAD_MUTANT_HARNESS__ !== 'undefined' && __FREE2DCAD_MUTANT_HARNESS__ && isMutantActive('M04_SNAP_DISABLED')
             ? { point: wp, kind: null, label: '', guides: [] }
