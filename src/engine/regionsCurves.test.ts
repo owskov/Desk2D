@@ -25,7 +25,7 @@ import {
   isObjectPickStep,
   startCommand,
 } from './commandRunner';
-import { createSuperHatchFillState, createSuperHatchItemPickState, refreshGradientState } from './v3Commands';
+import { applySuperHatchFill, createSuperHatchFillState, createSuperHatchItemPickState, refreshGradientState } from './v3Commands';
 import { syncAssociativeHatches } from '@parametric/index';
 
 const base = { layer: '0', color: 'BYLAYER', linetype: 'BYLAYER' as const, lineweight: -1, ltscale: 1 };
@@ -98,10 +98,15 @@ describe('REGION & 2D booleans — verb-first, keep originals, clear messages', 
     { radius: 40, keep: false },
     { radius: 40, keep: true },
     { radius: 500, keep: true },
+    { radius: 0.05, keep: false },
+    { radius: 0.05, keep: true },
   ])('matches a legacy DXF hole with its finer REGION (radius $radius, keep originals $keep)', async ({ radius, keep }) => {
     const { writeDxf, parseDxf } = await import('@dxf/index');
-    const doc = gardenDoc();
-    doc.entities = [rect('slab', 0, 0, radius * 10, radius * 8), circle('cutter', radius * 5, radius * 4, radius)];
+    const inMetres = radius < 0.1;
+    const doc = inMetres ? createBlankDocument('slab', 'm') : gardenDoc();
+    doc.entities = inMetres
+      ? [rect('slab', 0, 0, 2, 1.6), circle('cutter', 1.2, 0.8, radius)]
+      : [rect('slab', 0, 0, radius * 10, radius * 8), circle('cutter', radius * 5, radius * 4, radius)];
     const slab = doc.entities.find((e) => e.type === 'polyline')!;
     const cutter = doc.entities.find((e) => e.type === 'circle')!;
     const startAngle = radius === 500 ? Math.PI / 66 : 0;
@@ -109,7 +114,8 @@ describe('REGION & 2D booleans — verb-first, keep originals, clear messages', 
     doc.entities.push({ ...base, id: 'legacy-slab', type: 'region', loops: [slab.vertices, oldHole] });
     const legacy = parseDxf(writeDxf(doc), 'legacy.dxf');
     const source = legacy.entities.find((e) => e.type === 'circle')!;
-    const mixed = apply(legacy, finishPickedBoolean('REGION', legacy, [source.id], keep));
+    let mixed = apply(legacy, finishPickedBoolean('REGION', legacy, [source.id], keep));
+    if (inMetres) mixed = parseDxf(writeDxf(mixed), 'mixed.dxf');
     const picked = new Set(mixed.entities.map((e) => e.id));
     const gradient = apply(mixed, startCommand('GRADIENT', mixed, picked)).entities.find((e) => e.type === 'gradient')!;
     expect(gradient.loops).toHaveLength(2);
@@ -119,20 +125,62 @@ describe('REGION & 2D booleans — verb-first, keep originals, clear messages', 
     expect(fillAreas[0]).toHaveLength(2);
     expect(pointInLoops(source.center, fillAreas[0])).toBe(false);
     // A genuinely smaller concentric shape must still be a filled island.
-    const island = circle('island', source.center.x, source.center.y, source.radius - 0.1);
+    const island = circle('island', source.center.x, source.center.y, source.radius * 0.99);
     expect(groupSelectedFillAreas([...mixed.entities, island]).some((area) => pointInLoops(source.center, area))).toBe(true);
   });
 
-  it('does not count the retained outline of an island as a SuperHatch hole', () => {
-    const doc = gardenDoc();
+  it.each([false, true])('does not count the retained outline of an island as a SuperHatch hole (metre DXF $0)', async (inMetres) => {
+    const center = inMetres ? { x: 1.2, y: 0.8 } : { x: 200, y: 150 };
+    const doc = inMetres ? {
+      ...createBlankDocument('slab', 'm'),
+      entities: [rect('terrace', 0, 0, 2, 1.6), circle('tree', center.x, center.y, 0.5)],
+    } : gardenDoc();
     const cut = apply(doc, finishPickedBoolean('SUBTRACT', doc, ['terrace', 'tree']));
-    const island = circle('island', 200, 150, 10);
+    const island = circle('island', center.x, center.y, inMetres ? 0.05 : 10);
     cut.entities.push(island);
-    const mixed = apply(cut, finishPickedBoolean('REGION', cut, [island.id], true));
+    let mixed = apply(cut, finishPickedBoolean('REGION', cut, [island.id], true));
+    if (inMetres) {
+      const { writeDxf, parseDxf } = await import('@dxf/index');
+      mixed = parseDxf(writeDxf(mixed), 'island.dxf');
+    }
     const areas = groupSelectedFillAreas(mixed.entities);
     expect(areas).toHaveLength(2);
-    expect(areas.filter((area) => pointInLoops({ x: 200, y: 150 }, area))).toHaveLength(1);
+    expect(areas.filter((area) => pointInLoops(center, area))).toHaveLength(1);
     expect(countSelectedHoles(mixed.entities, areas)).toBe(0);
+  });
+
+  it.each([
+    { radius: 39.95, offset: 0, keep: false, retainCutter: false },
+    { radius: 39.96, offset: 0, keep: false, retainCutter: false },
+    { radius: 39.96, offset: 0, keep: true, retainCutter: false },
+    { radius: 39.99, offset: 0.005, keep: true, retainCutter: true },
+  ])('keeps an island near a legacy circular hole (radius $radius, offset $offset, keep $keep)', ({ radius, offset, keep, retainCutter }) => {
+    const center = { x: 200, y: 150 };
+    const doc = gardenDoc();
+    const slab = doc.entities.find((e) => e.type === 'polyline')!;
+    const hole = Array.from({ length: 64 }, (_, i) => {
+      const angle = 2 * Math.PI * i / 64;
+      return { x: center.x + 40 * Math.cos(angle), y: center.y + 40 * Math.sin(angle) };
+    });
+    const island = circle('island', center.x + offset, center.y, radius);
+    doc.blocks = { T: tileBlock('T', 10, 10) };
+    doc.entities = [{ ...base, id: 'legacy-slab', type: 'region', loops: [slab.vertices, hole] }, island];
+    if (retainCutter) doc.entities.push(circle('original-cutter', center.x, center.y, 40));
+    const mixed = apply(doc, finishPickedBoolean('REGION', doc, [island.id], keep));
+    const selected = new Set(mixed.entities.map((e) => e.id));
+    const filled = syncAssociativeHatches(apply(mixed, startCommand('GRADIENT', mixed, selected)));
+    const gradient = filled.entities.find((e) => e.type === 'gradient')!;
+    const gap = { x: center.x + (40 + radius + offset) / 2, y: center.y };
+    expect(pointInLoops(center, gradient.loops)).toBe(true);
+    expect(pointInLoops(gap, gradient.loops)).toBe(false);
+    if (retainCutter) expect(gradient.associativeIds).not.toContain('original-cutter');
+    const areas = groupSelectedFillAreas(mixed.entities);
+    expect(areas).toHaveLength(2);
+    expect(countSelectedHoles(mixed.entities, areas)).toBe(retainCutter ? 1 : 0);
+    const islandArea = areas.find((area) => pointInLoops(center, area))!;
+    const tiled = apply(mixed, applySuperHatchFill(mixed, islandArea, { ...DEFAULT_SUPERHATCH_OPTIONS, items: ['T'], spacingX: 5, spacingY: 5 }, {}));
+    expect(tiled.entities.some((e) => e.type === 'insert' && !e.clipPolygon)).toBe(true);
+    expect(mixed.entities.find((e) => e.type === 'region')?.loops[1]).toHaveLength(64);
   });
 
   it('REGION without a selection asks for shapes, then converts them on Enter', () => {

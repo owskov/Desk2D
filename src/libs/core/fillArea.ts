@@ -26,6 +26,8 @@ export interface FillAreaMiss {
   leakPoints: Point2D[];
 }
 
+const refinedFillBoundaries = new WeakSet<Point2D[]>();
+
 /** Even-odd point-in-region test over outer + hole loops. */
 export function pointInLoops(p: Point2D, loops: readonly (readonly Point2D[])[]): boolean {
   let inside = false;
@@ -51,6 +53,8 @@ export function matchLoopsToSources(doc: CadDocument, loops: readonly Point2D[][
   // at most one loop; ambiguous loops stay unlinked rather than being snapped to the wrong outline.
   const used = new Set<string>();
   return loops.map((l) => {
+    // Associative sync would replace the added samples with the source's coarse chords.
+    if (refinedFillBoundaries.has(l)) return null;
     const lArea = Math.abs(polygonArea(l));
     const lb = loopBox(l);
     const tol = Math.min(0.25, Math.max(1e-9, Math.hypot(lb.x1 - lb.x0, lb.y1 - lb.y0) * 1e-4));
@@ -242,6 +246,11 @@ const LEGACY_CIRCLE_MIN_SEGMENTS = 64;
 const LEGACY_CIRCLE_MAX_SEGMENTS = 512;
 export const REGION_CIRCLE_SEGMENTS = 256;
 
+function sampledCircleTolerance(x: number, y: number, radius: number): number {
+  // The DXF writer rounds each coordinate to nine decimals. A radius or chord spans several rounded coordinates.
+  return Math.max(5e-9, radius * 1e-8, Math.max(Math.abs(x), Math.abs(y)) * Number.EPSILON * 8);
+}
+
 function isUniformCircleSample(loop: readonly Point2D[], x: number, y: number, radius: number, tol: number): boolean {
   const chord = 2 * radius * Math.sin(Math.PI / loop.length);
   const turn = (p: Point2D, q: Point2D) => Math.sign((p.x - x) * (q.y - y) - (p.y - y) * (q.x - x));
@@ -267,8 +276,75 @@ function sameSampledRegionCircle(a: readonly Point2D[], b: readonly Point2D[]): 
   const x = first.x + (opposite.x - first.x) / 2;
   const y = first.y + (opposite.y - first.y) / 2;
   const radius = dist(first, opposite) / 2;
-  const tol = Math.max(1e-9, radius * 1e-8, Math.max(Math.abs(x), Math.abs(y)) * Number.EPSILON * 8);
+  const tol = sampledCircleTolerance(x, y, radius);
   return radius > tol && isUniformCircleSample(other, x, y, radius, tol) && isUniformCircleSample(reference, x, y, radius, tol);
+}
+
+function readSampledCircle(loop: readonly Point2D[]) {
+  if (loop.length < LEGACY_CIRCLE_MIN_SEGMENTS || loop.length > LEGACY_CIRCLE_MAX_SEGMENTS) return null;
+  // Widely spaced vertices give a stable circumcentre, including for odd sample counts.
+  const a = loop[0];
+  const b = loop[Math.floor(loop.length / 3)];
+  const c = loop[Math.floor(2 * loop.length / 3)];
+  const bx = b.x - a.x, by = b.y - a.y, cx = c.x - a.x, cy = c.y - a.y;
+  const det = 2 * (bx * cy - by * cx);
+  if (!det) return null;
+  const bb = bx * bx + by * by, cc = cx * cx + cy * cy;
+  const center = { x: a.x + (cy * bb - by * cc) / det, y: a.y + (bx * cc - cx * bb) / det };
+  const radius = dist(a, center);
+  const tolerance = sampledCircleTolerance(center.x, center.y, radius);
+  return radius > tolerance && isUniformCircleSample(loop, center.x, center.y, radius, tolerance)
+    ? { center, radius, tolerance }
+    : null;
+}
+
+/** Refine a circular hole whose coarse chords cross a finer, strictly contained circle. */
+function refineSampledFillHoles(comps: FillComponent[]): FillComponent[] {
+  const fine = comps.flatMap(({ outer }) => {
+    const circle = outer.length === REGION_CIRCLE_SEGMENTS ? readSampledCircle(outer) : null;
+    return circle ? [{ outer, circle }] : [];
+  });
+  if (!fine.length) return comps;
+  const replacements = new Map<Point2D[], Point2D[]>();
+  for (const host of comps) {
+    for (const hole of host.holes) {
+      const bound = readSampledCircle(hole);
+      if (!bound) continue;
+      const inner = fine.filter(({ outer, circle }) => outer !== host.outer
+        && dist(circle.center, bound.center) + circle.radius < bound.radius - bound.tolerance
+        && !loopInside(outer, hole));
+      if (!inner.length) continue;
+
+      // Sample the hole at the bearings of the island's vertices as well as its own. Each ray puts
+      // the new boundary outside the island while staying on the recovered circle.
+      const angle = (p: Point2D) => Math.atan2(p.y - bound.center.y, p.x - bound.center.x);
+      const samples = hole.map((point) => ({ point, angle: angle(point) }));
+      for (const { outer } of inner) {
+        for (const p of outer) {
+          const theta = angle(p);
+          const point = { x: bound.center.x + bound.radius * Math.cos(theta), y: bound.center.y + bound.radius * Math.sin(theta) };
+          samples.push({ angle: theta, point });
+        }
+      }
+      samples.sort((a, b) => a.angle - b.angle);
+      const refined = samples.filter((s, i) => i === 0 || dist(s.point, samples[i - 1].point) > bound.tolerance).map((s) => s.point);
+      if (dist(refined[0], refined[refined.length - 1]) <= bound.tolerance) refined.pop();
+      if (polygonArea(hole) < 0) refined.reverse();
+      if (!loopInside(refined, host.outer)) continue;
+      replacements.set(hole, refined);
+      refinedFillBoundaries.add(refined);
+      // A retained cutter and the hole must still be a single boundary in the nesting calculation.
+      for (const c of comps) {
+        if (sameLoop(hole, c.outer)) replacements.set(c.outer, refined);
+      }
+    }
+  }
+  if (!replacements.size) return comps;
+  return comps.map((c) => {
+    const outer = replacements.get(c.outer);
+    const holes = c.holes.map((h) => replacements.get(h) ?? h);
+    return outer ? { outer, holes, area: Math.abs(polygonArea(outer)), box: loopBox(outer) } : { ...c, holes };
+  });
 }
 
 function loopBox(l: readonly Point2D[]) {
@@ -436,6 +512,7 @@ export function groupSelectedFillAreas(ents: readonly CadEntity[]): Point2D[][][
         || (c.holes.length === prior.holes.length && c.outer.length > prior.outer.length && sameSampledRegionCircle(c.outer, prior.outer))) comps[dup] = c;
     }
   }
+  comps = refineSampledFillHoles(comps);
   // 2. Pieces that overlap each other without nesting are one piece: the Boolean union of their complete
   //    areas (a hole covered by another selected shape is filled). This happens BEFORE nesting is worked
   //    out, so a cutout inside the overlap of two slabs is a hole of the joined slab.
