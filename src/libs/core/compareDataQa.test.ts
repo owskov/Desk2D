@@ -2083,6 +2083,35 @@ describe('Post round 10 fixes', () => {
     }
   });
 
+  it.each([5e-7, 2e-6])('checks rotated, tagged block moves against a %s mm definition change', (change) => {
+    const make = (name: string, shift: number, definitionChange: number) => {
+      const doc = withBlocks(createBlankDocument(name, 'mm'));
+      doc.blocks.STOL.entities = Array.from({ length: 32 }, (_, i) =>
+        line(doc, `edge-${i}`, i, 0, i, 30 + (i === 31 ? definitionChange : 0)));
+      const chairs = Array.from({ length: 24 }, (_, i): InsertEntity => ({
+        ...chair(doc, `chair-${i}`, i * 100 + shift, 0, `Tag ${i}`),
+        rotation: (i % 4) * Math.PI / 2,
+      }));
+      if (shift) {
+        const last = chairs[chairs.length - 1];
+        last.attributes = { ...last.attributes, VARENR: 'New tag' };
+        chairs.reverse();
+      }
+      doc.entities = chairs;
+      return doc;
+    };
+    const older = make('Older', 0, 0), newer = make('Newer', 20, change);
+    for (const [a, b, delta] of [[older, newer, 20], [newer, older, -20]] as const) {
+      const result = compareDrawings(a, b, 1e-6, { detectMoves: true });
+      const matching = change < 1e-6 ? 23 : 0;
+      expect(result.moved).toHaveLength(matching);
+      expect(result.moved?.every(({ from, to, dx }) =>
+        from.type === 'insert' && to.type === 'insert' && from.attributes?.VARENR === to.attributes?.VARENR && dx === delta)).toBe(true);
+      expect(result.onlyInA).toHaveLength(24 - matching);
+      expect(result.onlyInB).toHaveLength(24 - matching);
+    }
+  });
+
   it('ignores visual overrides on hidden attribute layers while comparing their parts-list values', () => {
     const make = (name: string, height: number, attribute: string) => {
       const doc = createBlankDocument(name, 'mm');

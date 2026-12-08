@@ -55,17 +55,35 @@ export interface DwgCompareOptions {
 }
 /** Keys that differ between revisions without being a drawing change (internal ids, DXF handles, import diagnostics). */
 const COMPARE_IGNORED_KEYS = new Set(['id', 'dxfHandle', 'importedZ']);
-function equal(a: unknown, b: unknown, tol: number): boolean {
-  if (typeof a === 'number' && typeof b === 'number') return Number.isFinite(a) && Number.isFinite(b) && Math.abs(a-b) <= tol;
-  if (Array.isArray(a) && Array.isArray(b)) return a.length === b.length && a.every((v,i) => equal(v,b[i],tol));
+function compareSignatureValues(a: unknown, b: unknown, numberMatches: (difference: number) => boolean): boolean {
+  if (typeof a === 'number' && typeof b === 'number') {
+    return Number.isFinite(a) && Number.isFinite(b) && numberMatches(Math.abs(a - b));
+  }
+  if (Array.isArray(a) && Array.isArray(b)) {
+    return a.length === b.length && a.every((v, i) => compareSignatureValues(v, b[i], numberMatches));
+  }
   if (a && b && typeof a === 'object' && typeof b === 'object') {
     const aa = a as Record<string, unknown>, bb = b as Record<string, unknown>;
     const keys = new Set([...Object.keys(aa), ...Object.keys(bb)]);
     for (const k of COMPARE_IGNORED_KEYS) keys.delete(k);
-    return [...keys].every(k => equal(aa[k],bb[k],tol));
+    return [...keys].every((k) => compareSignatureValues(aa[k], bb[k], numberMatches));
   }
   return a === b;
 }
+
+function equal(a: unknown, b: unknown, tol: number): boolean {
+  return compareSignatureValues(a, b, (difference) => difference <= tol);
+}
+
+function requiredSignatureTolerance(a: unknown, b: unknown): number {
+  let required = 0;
+  const comparable = compareSignatureValues(a, b, (difference) => {
+    required = Math.max(required, difference);
+    return true;
+  });
+  return comparable ? required : Infinity;
+}
+
 /**
  * Block definitions with their parts on the given (lower-case) layers hidden. Parts on layer "0" inherit the
  * layer of the insert around them, so they stay (the resolved part carries that layer and is checked then).
@@ -366,12 +384,19 @@ function assignIndependentMoves(candidates: GeometricMoveCandidate[], reverseOnT
   return selected;
 }
 
-function exactBlockMoveKey(entity: CadEntity, doc: CadDocument, offLayers?: ReadonlySet<string>): string | undefined {
+type BlockMoveClass = {
+  id: number;
+  discreteKey: string;
+  signature: unknown;
+};
+
+function localizedBlockMove(entity: CadEntity, doc: CadDocument, offLayers?: ReadonlySet<string>) {
   if (entity.type !== 'insert' || !Number.isFinite(entity.position.x) || !Number.isFinite(entity.position.y)) return undefined;
   const dx = -entity.position.x, dy = -entity.position.y;
   const atOrigin = shiftAttributeOverrides(translateEntity(entity, dx, dy), dx, dy);
+  const signature = compareSignature(atOrigin, doc, offLayers) as Record<string, unknown>;
   let exact = true;
-  const key = JSON.stringify(compareSignature(atOrigin, doc, offLayers), function (this: unknown, name, value: unknown) {
+  const key = JSON.stringify(signature, function (this: unknown, name, value: unknown) {
     if (COMPARE_IGNORED_KEYS.has(name)) return undefined;
     if (typeof value === 'number' && !Number.isFinite(value)) exact = false;
     if (value === undefined && Array.isArray(this)) exact = false;
@@ -381,7 +406,11 @@ function exactBlockMoveKey(entity: CadEntity, doc: CadDocument, offLayers?: Read
     }
     return value;
   });
-  return exact ? key : undefined;
+  if (!exact) return undefined;
+  // Attribute text stays significant even when its layer or the attribute itself is hidden.
+  const discreteKey = JSON.stringify([entity.blockName, signature.layer, signature.visible,
+    signature.__attValues, signature.__extraAttValues]);
+  return { key, discreteKey, signature };
 }
 
 function findGeometricMoveMatches(
@@ -390,16 +419,33 @@ function findGeometricMoveMatches(
 ) {
   // Bound signature comparisons and the size of the assignment table for large change sets.
   if (!onlyInA.length || !onlyInB.length || onlyInA.length * onlyInB.length > 250_000) return [];
-  // Resolve each insert in local coordinates once, rather than evaluating its block at every possible destination.
-  const blockClasses = new Map<string, number>();
-  const classifyBlock = (entity: CadEntity, doc: CadDocument): number | undefined => {
-    const key = exactBlockMoveKey(entity, doc, offLayers);
-    if (key === undefined) return undefined;
-    const id = blockClasses.get(key);
-    if (id !== undefined) return id;
-    const next = blockClasses.size;
-    blockClasses.set(key, next);
+  // Compare rendered block geometry in local coordinates and reuse the measured
+  // difference for each pair of block shapes, including slightly different ones.
+  const blockClasses = new Map<string, BlockMoveClass>();
+  const classifyBlock = (entity: CadEntity, doc: CadDocument): BlockMoveClass | undefined => {
+    const block = localizedBlockMove(entity, doc, offLayers);
+    if (!block) return undefined;
+    const existing = blockClasses.get(block.key);
+    if (existing) return existing;
+    const next = { id: blockClasses.size, discreteKey: block.discreteKey, signature: block.signature };
+    blockClasses.set(block.key, next);
     return next;
+  };
+  const blockDifferences = new Map<number, Map<number, number>>();
+  const blockDifference = (a: BlockMoveClass, b: BlockMoveClass): number => {
+    if (a === b) return 0;
+    const [first, second] = a.id < b.id ? [a, b] : [b, a];
+    let row = blockDifferences.get(first.id);
+    if (!row) {
+      row = new Map();
+      blockDifferences.set(first.id, row);
+    }
+    let distance = row.get(second.id);
+    if (distance === undefined) {
+      distance = requiredSignatureTolerance(first.signature, second.signature);
+      row.set(second.id, distance);
+    }
+    return distance;
   };
   const targets = onlyInB.map((entity) => ({
     entity, point: movePoint(entity, docB), signature: compareSignature(entity, docB, offLayers),
@@ -416,12 +462,16 @@ function findGeometricMoveMatches(
       const dx = to.x - from.x, dy = to.y - from.y;
       const distance = Math.hypot(dx, dy);
       if (!Number.isFinite(distance) || distance <= tol) continue;
-      // Only exact keys skip the original tolerance test; similar geometry still goes through that test.
-      const pair = sourceBlock !== undefined && sourceBlock === blockClass
-        ? { from: entity, to: target, dx, dy }
-        : movedPair(entity, target, dx, dy, docA, to, signature, tol, offLayers);
-      if (!pair) continue;
-      candidates.push({ pair, from, to, distance });
+      if (sourceBlock && blockClass) {
+        if (sourceBlock.discreteKey !== blockClass.discreteKey) continue;
+        const scale = Math.max(Math.abs(from.x), Math.abs(from.y), Math.abs(to.x), Math.abs(to.y), Math.abs(dx), Math.abs(dy));
+        if (blockDifference(sourceBlock, blockClass) <= Math.max(tol, scale * Number.EPSILON * 8)) {
+          candidates.push({ pair: { from: entity, to: target, dx, dy }, from, to, distance });
+        }
+        continue;
+      }
+      const pair = movedPair(entity, target, dx, dy, docA, to, signature, tol, offLayers);
+      if (pair) candidates.push({ pair, from, to, distance });
     }
   }
   return assignIndependentMoves(candidates, docA.id > docB.id)
