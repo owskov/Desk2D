@@ -1135,7 +1135,7 @@ export const Ribbon: React.FC<RibbonProps> = React.memo((props) => {
                   )}
                   <ToolBtn
                     cmd="SPLITPARTS"
-                    label={props.uiLang === 'da' ? 'Opdel Emner' : 'Split Parts'}
+                    label={props.uiLang === 'da' ? 'Opdel emner' : 'Split Parts'}
                     icon="SPLITPARTS"
                     large
                     onClick={() => props.onOpenDialog('splitParts')}
