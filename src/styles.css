@@ -35,6 +35,7 @@
 }
 
 .cad-app[data-theme='light'] {
+  color-scheme: light;
   --bg-chrome: #f0ede7;
   --bg-topbar: #f8f5f1;
   --bg-tabs: #f0ede7;
@@ -144,6 +145,7 @@ html, body, #root {
 }
 
 .cad-app {
+  color-scheme: dark;
   display: flex;
   flex-direction: column;
   width: 100vw;
@@ -5135,31 +5137,35 @@ html, body, #root {
   gap: 4px;
 }
 
+/* Reserve space for notices without covering command history or its controls. */
+.cli-notices {
+  display: flex;
+  justify-content: flex-end;
+  align-items: flex-start;
+  flex-wrap: wrap;
+  gap: 4px 8px;
+  padding: 4px 10px;
+}
+
 .sw-update-banner {
-  position: fixed;
-  right: 16px;
-  bottom: 36px;
-  z-index: 1200;
   display: flex;
   align-items: center;
   gap: 12px;
-  max-width: min(560px, calc(100vw - 32px));
+  max-width: min(560px, 100%);
   padding: 10px 14px;
   border-radius: 8px;
   border: 1px solid var(--border-bright);
   background: var(--bg-banner);
   color: var(--text-main);
-  box-shadow: 0 10px 30px rgba(0, 0, 0, 0.35);
   font-size: 13px;
 }
 
 .sw-update-banner__text {
   line-height: 1.35;
+  overflow-wrap: anywhere;
 }
 
-/* "Send error report?" offer — sits above the SW update banner so both stay readable */
 .error-report-banner {
-  bottom: 96px;
   border-color: var(--accent-strong);
 }
 

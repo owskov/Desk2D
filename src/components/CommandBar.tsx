@@ -14,7 +14,7 @@ import {
   tUi,
   VerifiedAutocompleteSuggestion,
 } from '@core/index';
-import { ActiveCommandState, CommandPointMeta, isCommandTextStep } from '../engine/commandRunner';
+import { ActiveCommandState, CommandPointMeta, isCommandTextStep, isObjectPickStep } from '../engine/commandRunner';
 import {
   clearCliHint,
   clearRibbonHighlight,
@@ -37,6 +37,7 @@ interface CommandBarProps {
   aiEnabled?: boolean;
   inputRef: React.RefObject<HTMLInputElement | null>;
   historyExpanded?: boolean;
+  notice?: React.ReactNode;
   onToggleHistory?: () => void;
   onClearLogs?: () => void;
   onSubmit: (value: string, inputMeta?: CommandPointMeta) => void;
@@ -54,6 +55,7 @@ export const CommandBar: React.FC<CommandBarProps> = ({
   aiEnabled = false,
   inputRef,
   historyExpanded = false,
+  notice,
   onToggleHistory,
   onClearLogs,
   onSubmit,
@@ -311,6 +313,7 @@ export const CommandBar: React.FC<CommandBarProps> = ({
 
   return (
     <div className="cad-cli">
+      {notice}
       {/* Expanded Command History Text Window (F2 / TEXTSCR) */}
       {historyExpanded && (
         <div
@@ -415,7 +418,7 @@ export const CommandBar: React.FC<CommandBarProps> = ({
 
       {/* Prompt + Clickable Option Chips + Input */}
       <div className={`cli-input-row${activeCommand ? ' cli-input-row-active' : ''}${activeCommand?.name === 'VPLAYER' || activeCommand?.name === 'MVIEW' ? ' cli-sheet-command' : ''}`}>
-        <span className="cli-prompt" data-testid="cli-prompt">
+        <span id="cli-prompt" className="cli-prompt" data-testid="cli-prompt">
           {activeCommand
             ? (uiLang === 'da' ? activeCommand.promptDa ?? activeCommand.prompt : activeCommand.prompt)
             : uiLang === 'da'
@@ -463,15 +466,18 @@ export const CommandBar: React.FC<CommandBarProps> = ({
           data-testid="cli-input"
           type="text"
           className="cli-input"
+          aria-labelledby="cli-prompt"
           aria-describedby={formattedCliHint && !text.trim() ? 'cli-command-hint' : undefined}
           value={text}
           onChange={(e) => setText(e.target.value)}
           onKeyDown={handleKeyDown}
           placeholder={
             activeCommand
-              ? uiLang === 'da'
-                ? 'Indtast koordinat, M2P, FROM, afstand eller valgmulighed...'
-                : 'Enter coordinate, M2P, FROM, distance, or option...'
+              ? isObjectPickStep(activeCommand)
+                ? undefined
+                : uiLang === 'da'
+                  ? 'Indtast koordinat, M2P, FROM, afstand eller valgmulighed...'
+                  : 'Enter coordinate, M2P, FROM, distance, or option...'
               : uiLang === 'da'
                 ? tUi('cli.placeholder', 'da')
                 : scriptingVisible
