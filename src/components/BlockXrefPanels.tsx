@@ -298,8 +298,9 @@ const AttributeEditPanel: React.FC<AttributesPanelProps> = ({
 
   const cleanTag = tag.trim().toUpperCase().replace(/\s+/g, '_');
   const tagExists = Boolean(blk?.attDefs?.some((a) => a.tag === cleanTag));
-  const parsedHeight = parseFloat(heightRaw);
-  const height = Number.isFinite(parsedHeight) && parsedHeight > 0 ? parsedHeight : autoHeight;
+  const parsedHeight = Number(heightRaw);
+  const explicitHeight = Number.isFinite(parsedHeight) && parsedHeight > 0 ? parsedHeight : undefined;
+  const heightPlaceholder = blk ? `${Number(autoHeight.toFixed(3))} (block text)` : 'Auto (picked block)';
   // Only copies in the space you are looking at can be clicked (a layout click never reaches Model Space).
   const refInsert = blk
     ? (spaceEnts.find((e): e is InsertEntity => e.type === 'insert' && e.blockName === blkName && selectedIds.has(e.id)) ??
@@ -314,7 +315,7 @@ const AttributeEditPanel: React.FC<AttributesPanelProps> = ({
     // Empty default shows "?" on the drawing so an unfilled field is still visible (same as chained fields).
     defaultValue: defVal || '?',
     // 0 = use the text height of whichever block gets clicked.
-    height: blkName || Number.isFinite(parsedHeight) ? height : 0,
+    height: explicitHeight ?? (blk ? autoHeight : 0),
     ...(align !== 'left' ? { align } : {}),
     ...(!visible ? { invisible: true } : {}),
   });
@@ -465,7 +466,7 @@ const AttributeEditPanel: React.FC<AttributesPanelProps> = ({
             </label>
             <label>
               Text height
-              <input type="number" min={0} step="any" value={heightRaw} placeholder={`${Number(autoHeight.toFixed(3))} (block text)`} onChange={(e) => setHeightRaw(e.target.value)} />
+              <input type="number" min={0} step="any" value={heightRaw} placeholder={heightPlaceholder} onChange={(e) => setHeightRaw(e.target.value)} />
             </label>
             <label>
               Justify
@@ -930,7 +931,7 @@ export const WBlockPanel: React.FC<WBlockPanelProps> = ({ doc, selectedIds, onCl
           <input type="text" value={fileName} placeholder={defaultFile} data-testid="wblock-filename" onChange={(e) => setFileName(e.target.value)} />
         </label>
         <p className="prop-hint" style={{ margin: 0 }}>
-          Saved as <strong>{effectiveFile}.dwg</strong> in DWG R2000 format.
+          Will be saved as <strong>{effectiveFile}.dwg</strong> in DWG R2000 format.
         </p>
       </div>
       <div className="modal-footer">

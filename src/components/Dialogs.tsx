@@ -17,6 +17,7 @@ import {
   CapturedSourceFile,
   COMMAND_CATALOG,
   DefaultDrawingFormat,
+  describeBlockContents,
   DimStyle,
   DrawingSettings,
   DwgCompareResult,
@@ -2660,7 +2661,7 @@ const BlockEditorModal: React.FC<{
       Block
       <select value={selected} onChange={(e) => pick(e.target.value)} data-testid="bedit-block-select">
         {names.map((n) => (
-          <option key={n} value={n}>{n} ({doc.blocks[n].entities.length} objects)</option>
+          <option key={n} value={n}>{n} ({describeBlockContents(doc.blocks[n])})</option>
         ))}
       </select>
     </label>

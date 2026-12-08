@@ -55,6 +55,7 @@ import {
   DrawingSettings,
   DwgCompareResult,
   enterBlockEditorSession,
+  describeBlockContents,
   getBlockEditorFieldWarning,
   extractDroppedFiles,
   FileAssociationStatusResponse,
@@ -3387,7 +3388,7 @@ export const App: React.FC = () => {
         },
       }));
       clearAllCommands();
-      appendLogs([`BEDIT: Editing geometry of block "${blockName}" in isolated canvas (${sess.editingEntities.length} entities). Type or click BSAVE when done.`]);
+      appendLogs([`BEDIT: Editing geometry of block "${blockName}" in isolated canvas (${describeBlockContents(doc.blocks[blockName])}). Type or click BSAVE when done.`]);
     },
     [currentTab.beditSession, doc, mutateTab, clearAllCommands, appendLogs],
   );
@@ -3435,10 +3436,7 @@ export const App: React.FC = () => {
     });
     clearAllCommands();
     const savedBlock = updatedDoc.blocks[sess.blockName];
-    const objectCount = savedBlock.entities.length;
-    const fieldCount = savedBlock.attDefs?.length ?? 0;
-    const fieldNote = fieldCount === 0 ? '' : ` and ${fieldCount} ${fieldCount === 1 ? 'field' : 'fields'}`;
-    appendLogs([`BSAVE: Saved ${objectCount} ${objectCount === 1 ? 'object' : 'objects'}${fieldNote} to "${sess.blockName}". All inserts updated.`]);
+    appendLogs([`BSAVE: Saved ${describeBlockContents(savedBlock)} to "${sess.blockName}". All inserts updated.`]);
   }, [currentTab.beditSession, doc.activeTraceId, doc.blocks, doc.entities, doc.layers, mutateTab, clearAllCommands, appendLogs]);
 
   const [beditCloseConfirm, setBeditCloseConfirm] = useState(false);
