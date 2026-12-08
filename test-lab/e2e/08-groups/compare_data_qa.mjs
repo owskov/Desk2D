@@ -698,9 +698,10 @@ export default {
         await page.getByTestId('compare-run-btn').click();
         assert(await choice.isVisible() && await panel.getByRole('button', { name: 'Export CSV' }).isDisabled(),
           'Comparing from the newer drawing skipped the identity choice');
-        const comparedTab = page.locator('.doc-tab', { hasText: /IdentityChoice_revA/ });
-        if ((await comparedTab.innerText()).includes('*')) page.once('dialog', (dialog) => dialog.accept());
-        await comparedTab.locator('.doc-tab-close').click();
+        await switchTab(/IdentityChoice_revA/);
+        await clickRibbonTool(page, /^DWG Compare$/i);
+        await page.getByTestId('compare-run-btn').click();
+        await page.locator('.doc-tab', { hasText: /IdentityChoice_revB/ }).locator('.doc-tab-close').click();
         assert((await choice.innerText()).includes('Reopen the compared drawing'),
           'Export remains disabled without recovery guidance after closing the other drawing');
         return 'An independent circle leaves the match choice intact. Both moves are exported, the chosen copy adds the intended objects, and a closed drawing has recovery guidance';
