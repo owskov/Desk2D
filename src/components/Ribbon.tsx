@@ -184,8 +184,7 @@ const ToolBtn: React.FC<{
 });
 
 /**
- * Panel slide-out (AutoCAD-style "Draw ▾"): the group title becomes a button that drops a small
- * labelled tool list below the ribbon. Costs no ribbon width, so the 1280 px layout gate still holds.
+ * The More curves button opens a labelled tool list below the Draw panel.
  * Fixed positioning escapes the strip's overflow clipping; closes on pick, outside click or Escape.
  */
 const RibbonSlideOut: React.FC<{ title: string; testId: string; hint: string; children: React.ReactNode }> = ({
@@ -571,12 +570,12 @@ export const Ribbon: React.FC<RibbonProps> = React.memo((props) => {
                 </div>
               </div>
               {feat('regions_boolean_curves') ? (
-                <RibbonSlideOut title="Draw" testId="ribbon-draw-more" hint="More curves: Freehand, CV Spline, Ellip Arc, Blend, Spiral">
+                <RibbonSlideOut title="Draw · More curves" testId="ribbon-draw-more" hint="More curves: Freehand, CV Spline, Ellip Arc, Blend, Spiral">
                   <ToolBtn cmd="SKETCH" label="Freehand" icon="SPLINE" title="Freehand sketch: hold the mouse button and drag; the stroke is smoothed into a polyline (SKETCH)" />
                   <ToolBtn cmd="SPLINECV" label="CV Spline" icon="SPLINE" title="Control-point spline: the curve is pulled towards the points but does not pass through them — unlike Spline, which passes through every point (SPLINECV)" />
                   <ToolBtn cmd="ELLIPSEARC" label="Ellip Arc" icon="ELLIPSE" title="Elliptical arc: part of an ellipse — centre, axes, then start and end (ELLIPSEARC)" />
-                  <ToolBtn cmd="BLEND" label="Blend" icon="SPLINE" title="Blend: smooth curve that joins the ends of two open curves without a kink (BLEND)" />
-                  <ToolBtn cmd="HELIX" label="Spiral" icon="ARC" title="Flat 2D spiral: centre, inner and outer radius; choose turns and direction (HELIX / SPIRAL)" />
+                  <ToolBtn cmd="BLEND" label="Blend" icon="SPLINE" title="Blend: smooth transition between open curve ends, with the option to join them into one polyline (BLEND)" />
+                  <ToolBtn cmd="SPIRAL" label="Spiral" icon="ARC" title="Flat 2D spiral: centre, inner and outer radius; choose turns and direction (SPIRAL)" />
                 </RibbonSlideOut>
               ) : (
                 <div className="ribbon-group-title">Draw</div>

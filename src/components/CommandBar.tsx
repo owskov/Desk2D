@@ -438,6 +438,9 @@ export const CommandBar: React.FC<CommandBarProps> = ({
                 title={label}
                 onClick={() => onOptionClick(opt.keyword)}
               >
+                {opt.colorSwatches?.map((color, i) => (
+                  <span key={i} className="cli-color-swatch" style={{ backgroundColor: color }} aria-hidden="true" />
+                ))}
                 {label}
               </button>;
             })}
