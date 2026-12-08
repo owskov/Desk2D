@@ -3004,11 +3004,16 @@ desk2d_rollback_show_ver_err:
 desk2d_rollback_done:
 FunctionEnd
 
-; Runs immediately when MUI_PAGE_INSTFILES completes (before the user clicks Close/Cancel),
-; ensuring any section abort triggers immediate rollback and lock release in GUI and /P mode.
+; Runs immediately when MUI_PAGE_INSTFILES completes (before PWP_COMPLETED / Close button),
+; ensuring any section abort (including Section WebView2 or native File extraction errors) triggers
+; immediate rollback, lock release, and non-blocking nonzero exit under /P passive mode.
 Function Desk2DOnInstFilesLeave
   IfAbort 0 desk2d_instfiles_leave_done
   Call Desk2DRollbackAndReleaseLock
+  StrCmp $Desk2DIsPassive "1" 0 desk2d_instfiles_leave_done
+  System::Call 'kernel32::OutputDebugStringW(w "Desk2D passive install: section aborted, exiting with code 2")'
+  SetErrorLevel 2
+  Quit
 desk2d_instfiles_leave_done:
 FunctionEnd
 
@@ -3071,6 +3076,10 @@ FunctionEnd
 Function un.Desk2DOnUninstFilesLeave
   IfAbort 0 desk2d_uninstfiles_leave_done
   Call un.Desk2DReleaseUninstLock
+  StrCmp $Desk2DUninstIsPassive "1" 0 desk2d_uninstfiles_leave_done
+  System::Call 'kernel32::OutputDebugStringW(w "Desk2D passive uninstall: section aborted, exiting with code 2")'
+  SetErrorLevel 2
+  Quit
 desk2d_uninstfiles_leave_done:
 FunctionEnd
 
@@ -3559,10 +3568,11 @@ desk2d_preinstall_pop_done:
 ; open waiting for a user click because MUI_FINISHPAGE_NOAUTOCLOSE is enabled): emit a debug
 ; diagnostic and exit immediately with error level 1.
 !macro Desk2DPassiveOrAbort MSG
-  StrCmp $PassiveMode 1 0 +4
+  ${If} $PassiveMode = 1
     System::Call 'kernel32::OutputDebugStringW(w "Desk2D passive abort: ${MSG}")'
     SetErrorLevel 1
     Quit
+  ${EndIf}
   Abort "${MSG}"
 !macroend
 
@@ -4428,14 +4438,14 @@ desk2d_preuninst_resolve_hive:
     UserInfo::GetAccountType
     Pop $1
     StrCmp $1 "Admin" 0 desk2d_preuninst_hive_done
-    ${GetOptions} $CMDLINE "/AllUsers" $0
-    ${IfNot} ${Errors}
-      Goto desk2d_preuninst_hive_done
-    ${EndIf}
-    ${GetOptions} $CMDLINE "/CurrentUser" $0
-    ${IfNot} ${Errors}
-      Goto desk2d_preuninst_hive_done
-    ${EndIf}
+    Push "/AllUsers"
+    Call un.Desk2DHasExactCmdSwitch
+    Pop $0
+    StrCmp $0 "1" desk2d_preuninst_hive_done
+    Push "/CurrentUser"
+    Call un.Desk2DHasExactCmdSwitch
+    Pop $0
+    StrCmp $0 "1" desk2d_preuninst_hive_done
     Push $INSTDIR
     Call un.Desk2DNormalizeDir
     Pop $2

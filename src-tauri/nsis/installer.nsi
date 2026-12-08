@@ -353,9 +353,11 @@ LangString choowHowToInstall 0 ""
 {{/each}}
 
 Function .onInit
+  StrCpy $Desk2DIsPassive "0"
   ${GetOptions} $CMDLINE "/P" $PassiveMode
   ${IfNot} ${Errors}
     StrCpy $PassiveMode 1
+    StrCpy $Desk2DIsPassive "1"
   ${EndIf}
 
   ${GetOptions} $CMDLINE "/NS" $NoShortcutMode
@@ -518,8 +520,16 @@ Section Install
   ; Phase 1: Stage ALL compressed payloads (main binary, resources, external binaries, and
   ; uninstall.exe) AND pre-extract runtime plugin DLLs (nsis_tauri_utils.dll, System.dll)
   ; into per-process $PLUGINSDIR BEFORE touching $INSTDIR or acquiring desk2d.lck.
-  ; If disk fills or decompression fails, NSIS's built-in extraction error dialog runs with
-  ; ZERO lock held on $INSTDIR and ZERO mutation of $INSTDIR.
+  ; Under /P passive mode, temporarily assert `SetSilent silent` across NSIS's native
+  ; EW_EXTRACTFILE / WriteUninstaller calls so open/write/decompression errors never pop a
+  ; blocking Retry/Cancel or Error Decompressing dialog (any EXEC_ERROR abort is then caught by
+  ; Desk2DOnInstFilesLeave and exits cleanly with code 2).
+  StrCpy $R0 "0"
+  ${If} $PassiveMode = 1
+  ${AndIfNot} ${Silent}
+    StrCpy $R0 "1"
+    SetSilent silent
+  ${EndIf}
   InitPluginsDir
   nsis_tauri_utils::SemverCompare "0.0.0" "0.0.0"
   Pop $0
@@ -542,12 +552,28 @@ Section Install
   File "/oname=${MAINBINARYNAME}.exe" "${MAINBINARYSRCPATH}"
   AllowSkipFiles on
   ${If} ${Errors}
+    StrCpy $1 "1"
+  ${Else}
+    StrCpy $1 "0"
+  ${EndIf}
+  ${If} $1 == "1"
+    ${If} $R0 == "1"
+      SetSilent normal
+    ${EndIf}
     !insertmacro Desk2DPassiveOrAbort "Failed to stage ${MAINBINARYNAME}.exe or bundled resources"
   ${EndIf}
 
   ClearErrors
   WriteUninstaller "$PLUGINSDIR\stage\uninstall.exe"
   ${If} ${Errors}
+    StrCpy $1 "1"
+  ${Else}
+    StrCpy $1 "0"
+  ${EndIf}
+  ${If} $R0 == "1"
+    SetSilent normal
+  ${EndIf}
+  ${If} $1 == "1"
     !insertmacro Desk2DPassiveOrAbort "Failed to stage uninstall.exe"
   ${EndIf}
 
@@ -780,9 +806,11 @@ Function .onInstSuccess
 FunctionEnd
 
 Function un.onInit
+  StrCpy $Desk2DUninstIsPassive "0"
   ${GetOptions} $CMDLINE "/P" $PassiveMode
   ${IfNot} ${Errors}
     StrCpy $PassiveMode 1
+    StrCpy $Desk2DUninstIsPassive "1"
   ${EndIf}
 
   !insertmacro SetContext
@@ -879,13 +907,23 @@ Var DeepLinkCommand
 
 Section Uninstall
   ; Pre-extract runtime plugin DLLs (nsis_tauri_utils.dll, UserInfo.dll, System.dll) into $PLUGINSDIR
-  ; BEFORE acquiring desk2d.lck so no implicit EW_EXTRACTFILE modal dialog can run under lock.
+  ; BEFORE acquiring desk2d.lck so no implicit EW_EXTRACTFILE modal dialog can run under lock
+  ; (and suppress native extraction dialogs under /P passive mode).
+  StrCpy $R0 "0"
+  ${If} $PassiveMode = 1
+  ${AndIfNot} ${Silent}
+    StrCpy $R0 "1"
+    SetSilent silent
+  ${EndIf}
   InitPluginsDir
   nsis_tauri_utils::StrReplace "a" "b" "c"
   Pop $0
   UserInfo::GetAccountType
   Pop $0
   System::Call 'kernel32::GetCurrentProcessId() i .r0'
+  ${If} $R0 == "1"
+    SetSilent normal
+  ${EndIf}
 
   !ifmacrodef NSIS_HOOK_PREUNINSTALL
     !insertmacro NSIS_HOOK_PREUNINSTALL
