@@ -178,8 +178,8 @@ function customerSheetDxf(frameLayer, {
   ] : looseEdgeRows ? [
     ...rect('0', 324, 69, 384, 109),
     ...text(334, 60, 'Pos 1 Lasche S235 5mm 2 stk'),
-    ...text(388, 80, 'Pos 1 Sheet row S355 8mm 4 stk'),
-    ...text(388, 70, 'Pos 2 Sheet row S355 8mm 4 stk'),
+    ...text(388, 95, 'Pos 1 Sheet row S355 8mm 4 stk'),
+    ...text(388, 77, 'Pos 2 Sheet row S355 8mm 4 stk'),
     ...text(388, 98, 'Part No. AB-4711'),
     ...text(30, 265, 'Pos 1 - 2 laserskaeres'),
   ] : stackedCorner ? [
@@ -191,7 +191,7 @@ function customerSheetDxf(frameLayer, {
     ...(productionTitle ? [
       ...rect('0', 300, 5, 415, 65),
       0, 'MTEXT', 8, 'LABELS', 10, 305, 20, 55, 40, 3, 41, 95, 71, 1, 1,
-      'Part No. 4711\\PMaterial: S235\\PThickness: 5 mm\\PDesigned by: Test',
+      'Part No. 4711\\PMaterial: S235\\PThickness: 5 mm\\PQty: 4\\PFinish: powder coat',
     ] : [0, 'CIRCLE', 8, '0', 10, 250, 20, 160, 40, 30]),
   ] : smallBlanks ? [
     ...rect('0', 25, 129, 85, 169), ...text(30, 120, 'Pos 1 Lasche S235 3mm 2 stk'),
@@ -866,7 +866,7 @@ export default {
         return 'The corner plate exports with its two contours, work line and production data from two separate labels.';
       });
 
-      await recordStep('Split Parts Studio', 'Select A3 plate contours → clean → export again', 'Archived scoped metadata preserves the selected plate', async () => {
+      await recordStep('Split Parts Studio', 'Select A3 plate contours → clean → move → export again', 'Archived scoped metadata stays with the plate geometry', async () => {
         await openSheet('Paper Size Plate.dxf', 'RAMME', { standalonePlate: 'paper' });
         await page.getByText('Opened "Paper Size Plate.dxf" (3 entities, 3 layers).', { exact: true }).last().waitFor({ state: 'attached' });
         for (const input of ['LEADER', '0,30', '-18,30', '', 'Pos 7 Plade S235 5mm 2 stk']) await submitCli(page, input);
@@ -878,9 +878,13 @@ export default {
           await page.mouse.click(point.x, point.y);
           if (index > 0) await page.keyboard.up('Shift');
         }
-        for (const cleaned of [false, true]) {
+        for (const stage of ['initial', 'cleaned', 'moved']) {
+          if (stage === 'moved') {
+            for (const input of ['SELECTALL', 'MOVE', '0,0', '50,50', 'ZOOM', 'E']) await submitCli(page, input);
+            await page.keyboard.press('Escape');
+          }
           await submitCli(page, 'SPLITPARTS');
-          if (!cleaned) assert(await page.getByRole('button', { name: 'Selection (3)', exact: true }).isVisible(),
+          if (stage === 'initial') assert(await page.getByRole('button', { name: 'Selection (3)', exact: true }).isVisible(),
             'The first cleanup must start with the three cutting elements selected');
           const [download] = await Promise.all([
             page.waitForEvent('download', { timeout: 15000 }),
@@ -888,25 +892,25 @@ export default {
           ]);
           const zip = parseZipBuffer(fs.readFileSync(await download.path()));
           const cuts = [...zip.keys()].filter((name) => name.endsWith('.dxf'));
-          assert(cuts.join() === '7_Plade_S235_5mm_2x.dxf', 'The A3-sized plate must have the same filename before and after cleanup');
+          assert(cuts.join() === '7_Plade_S235_5mm_2x.dxf', 'The A3-sized plate must have the same filename after cleanup and movement');
           const { entityCounts, customProperties } = inspectExportedDxf(zip.get(cuts[0]).toString('utf8'));
           assert(entityCounts.LWPOLYLINE === 1 && entityCounts.CIRCLE === 1 && entityCounts.LINE === 1,
             'Both exports must retain the outer contour, hole and marking');
           assert(customProperties.PartInfo?.includes('Pos 7 Plade S235 5mm 2 stk'), 'The DXF must preserve the leader text as metadata');
           const bom = [...zip.entries()].find(([name]) => name.endsWith('parts_bom.csv'))?.[1].toString('utf8');
           assert(bom?.includes(';S235;5mm;2;420;297;'), 'Both BOMs must preserve the A3 plate dimensions');
-          if (!cleaned) {
+          if (stage === 'initial') {
             await page.getByTestId('split-clean-active-btn').click();
             await page.getByTestId('split-confirm-clean-btn').click();
             await page.getByText(/^Cleaned 1 text object/).waitFor();
           } else {
-            await capture('23-paper-size-plate-after-cleanup');
+            await capture(`23-paper-size-plate-${stage}`);
           }
           await page.keyboard.press('Escape');
           await page.getByTestId('split-parts-dialog').waitFor({ state: 'hidden' });
           await page.keyboard.press('Escape');
         }
-        return 'The re-export retains the A3 plate, hole, line, filename and free-field text after cleanup.';
+        return 'The re-exports retain the A3 plate, hole, line, filename and free-field text after cleanup and movement.';
       });
 
       await recordStep('Split Parts Studio', 'Filter a custom frame with a margin table → export and clean', 'Loose sheet rows stay outside the part BOM and cleanup', async () => {
@@ -947,7 +951,7 @@ export default {
       await recordStep('Split Parts Studio', 'Export a sheet with manufacturing fields in its title block, then a sheet with a leader on its border',
         'Title and border annotations remain in the drawing', async () => {
         for (const [file, options, expected, protectedText] of [
-          ['Title Manufacturing Fields.dxf', { productionTitle: true }, '1_Plade_S235_5mm_2x.dxf', /4711|Designed by/],
+          ['Title Manufacturing Fields.dxf', { productionTitle: true }, '1_Plade_S235_5mm_2x.dxf', /4711|Finish/],
           ['Leader on Sheet Border.dxf', { frameTip: true }, '1_Plade_S235_5mm_2x.dxf,Part_02_1x.dxf', /Pos 2/],
         ]) {
           await openSheet(file, 'RAMME', options);
