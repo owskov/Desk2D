@@ -58,6 +58,7 @@ import {
   notifyLoopbackLauncherAvailable,
   setAppUpdateMode,
   setAppUpdateSafetyContext,
+  setAppUpdateTelemetryConsent,
   skipAvailableAppUpdate,
   subscribeAppUpdate,
   syncSwUpdateToAppUpdater,
@@ -113,6 +114,8 @@ import {
   readLiveInstances,
   readShowPreviewFeatures,
   readSuppressDefaultAppPrompt,
+  readUpdateTelemetryConsent,
+  UPDATE_TELEMETRY_CONSENT_STORAGE_KEY,
   reconcileLiveInstancesWithLocks,
   recordDiagnosticCommand,
   recordDiagnosticError,
@@ -777,6 +780,7 @@ export const App: React.FC = () => {
   const [defaultDrawingFormat, setDefaultDrawingFormat] = useState<DefaultDrawingFormat>(() => readDefaultDrawingFormat());
   const [showPreviewFeatures, setShowPreviewFeatures] = useState<boolean>(() => readShowPreviewFeatures());
   const [commandLearningHints, setCommandLearningHints] = useState<boolean>(() => readCommandLearningHints());
+  const [updateTelemetryConsent, setUpdateTelemetryConsent] = useState<boolean>(() => readUpdateTelemetryConsent());
   const [suppressDefaultAppPrompt, setSuppressDefaultAppPrompt] = useState<boolean>(() => readSuppressDefaultAppPrompt());
   const [fileAssocStatus, setFileAssocStatus] = useState<FileAssociationStatusResponse | null>(null);
   const [fileAssocLoading, setFileAssocLoading] = useState<boolean>(false);
@@ -796,6 +800,8 @@ export const App: React.FC = () => {
         setShowPreviewFeatures(readShowPreviewFeatures());
       } else if (e.key === COMMAND_LEARNING_HINTS_STORAGE_KEY) {
         setCommandLearningHints(readCommandLearningHints());
+      } else if (e.key === UPDATE_TELEMETRY_CONSENT_STORAGE_KEY) {
+        setUpdateTelemetryConsent(readUpdateTelemetryConsent());
       } else if (e.key === DEFAULT_APP_PROMPT_SUPPRESSED_KEY) {
         setSuppressDefaultAppPrompt(readSuppressDefaultAppPrompt());
       }
@@ -1320,6 +1326,11 @@ export const App: React.FC = () => {
 
   const handleUpdateAppUpdateMode = useCallback((mode: AppUpdateMode) => {
     setAppUpdateMode(mode);
+  }, []);
+
+  const handleUpdateTelemetryConsent = useCallback((enabled: boolean) => {
+    const saved = setAppUpdateTelemetryConsent(enabled);
+    setUpdateTelemetryConsent(saved);
   }, []);
 
   const handleCheckAppUpdates = useCallback(() => {
@@ -7543,9 +7554,11 @@ export const App: React.FC = () => {
         commandLearningHints={commandLearningHints}
         onUpdateCommandLearningHints={handleUpdateCommandLearningHints}
         appUpdate={appUpdate}
+        updateTelemetryConsent={updateTelemetryConsent}
         hasUnsavedWork={tabs.some((t) => t.dirty || Boolean(t.beditSession?.dirty))}
         hasActiveBedit={tabs.some((t) => Boolean(t.beditSession?.dirty))}
         onUpdateAppUpdateMode={handleUpdateAppUpdateMode}
+        onUpdateTelemetryConsent={handleUpdateTelemetryConsent}
         onCheckAppUpdates={handleCheckAppUpdates}
         onApplyAppUpdate={handleApplyAppUpdate}
         onSkipAppUpdate={handleSkipAppUpdate}

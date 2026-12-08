@@ -9,6 +9,7 @@ export const SHOW_PREVIEW_FEATURES_STORAGE_KEY = 'desk2d_show_preview_features_v
 export const COMMAND_LEARNING_HINTS_STORAGE_KEY = 'desk2d_command_learning_hints_v1';
 export const APP_UPDATE_MODE_STORAGE_KEY = 'desk2d_app_update_mode_v1';
 export const APP_UPDATE_SKIPPED_VERSION_STORAGE_KEY = 'desk2d_app_update_skipped_version_v1';
+export const UPDATE_TELEMETRY_CONSENT_STORAGE_KEY = 'desk2d_update_telemetry_consent_v1';
 export const RECENT_SYMBOLS_STORAGE_KEY = 'desk2d_recent_symbols_v1';
 export const MAX_RECENT_SYMBOLS = 16;
 
@@ -49,6 +50,7 @@ export interface FileAssociationStatusResponse {
 export interface PreferenceStorageLike {
   getItem(key: string): string | null;
   setItem(key: string, value: string): void;
+  removeItem?(key: string): void;
 }
 
 function getDefaultStorage(): PreferenceStorageLike | null {
@@ -290,6 +292,37 @@ export function writeSkippedUpdateVersion(
     }
   }
   return cleaned || null;
+}
+
+/**
+ * Read whether the user explicitly opted in to anonymous in-app update statistics.
+ * Defaults strictly to `false` so Desk2D stays 100% zero-tracking by default.
+ */
+export function readUpdateTelemetryConsent(storage?: PreferenceStorageLike | null): boolean {
+  const store = storage === undefined ? getDefaultStorage() : storage;
+  if (!store) return false;
+  try {
+    const raw = store.getItem(UPDATE_TELEMETRY_CONSENT_STORAGE_KEY);
+    return raw === '1' || raw === 'true';
+  } catch {
+    return false;
+  }
+}
+
+export function writeUpdateTelemetryConsent(
+  enabled: boolean,
+  storage?: PreferenceStorageLike | null,
+): boolean {
+  const next = Boolean(enabled);
+  const store = storage === undefined ? getDefaultStorage() : storage;
+  if (store) {
+    try {
+      store.setItem(UPDATE_TELEMETRY_CONSENT_STORAGE_KEY, next ? '1' : '0');
+    } catch {
+      // Ignore storage quota / privacy mode errors
+    }
+  }
+  return next;
 }
 
 /**

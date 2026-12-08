@@ -499,7 +499,7 @@
     "privacyAppTitle": "The Desk2D app",
     "privacyApp": [
       "Processes, edits and exports every drawing 100% locally on your machine — nothing is uploaded unless you attach a drawing to a bug report yourself.",
-      "Contains no telemetry, no analytics and no AI services in the core release build. If something goes wrong, Desk2D asks whether you want to send an error report — nothing is sent until you click Send, and the report holds only a scrubbed technical summary without drawing data.",
+      "Runs with zero tracking and zero AI services by default. Optional anonymous update statistics are strictly opt-in (off by default, configurable anytime under Update / Settings) and never include drawings, filenames, email or IP addresses. If something goes wrong, Desk2D asks before sending a scrubbed technical error report.",
       "The portable Windows launcher listens strictly on 127.0.0.1 and shuts down when idle."
     ],
     "privacyPolicyLink": "Read Cookie & Privacy Policy →",
@@ -593,7 +593,7 @@
       },
       {
         "q": "Does Desk2D include AI or telemetry?",
-        "a": "The standard Desk2D app contains zero AI, zero cloud calls and zero telemetry. If an error occurs, the app asks before sending a scrubbed technical report. On desk2d.com, optional website analytics only run if you consent via the cookie banner."
+        "a": "The standard Desk2D app contains zero AI and zero tracking by default. Optional anonymous update statistics are strictly off unless you explicitly opt in under Update / Settings (and never include drawings, filenames, email or IP addresses). If an error occurs, the app asks before sending a scrubbed technical report. On desk2d.com, optional website analytics only run if you consent via the cookie banner."
       }
     ],
     "platformFaqQ": "Does it work on macOS and Linux, or only Windows?",
@@ -702,7 +702,7 @@
     "tag": "Cookie & Privacy Policy",
     "title": "Cookie & Privacy Policy.",
     "lede": "We keep tracking minimal, transparent and strictly consent-based on desk2d.com. Your CAD drawings inside Desk2D always remain 100% local on your own device.",
-    "updatedLabel": "Last updated: 2026-12-06",
+    "updatedLabel": "Last updated: 2026-12-08",
     "backHome": "← Back to overview",
     "statusHeading": "Your current cookie setting",
     "statusPending": "Not chosen yet — analytics is currently OFF.",
@@ -714,6 +714,7 @@
       "Strictly necessary cookies only store your cookie consent preference so we do not ask you on every page.",
       "Statistics/analytics cookies and event beacons only run if you actively click 'Accept analytics'. Before consent — or if you choose 'Necessary only' — no analytics cookies or tracking beacons are sent.",
       "We collect aggregate usage metrics (pages visited, referring domain, viewport category, language switches, and clicks on Launch App, Download and YouTube video links) to improve desk2d.com.",
+      "The browser edition (/app/) and desktop app remain 100% zero-tracking by default. Optional anonymous update statistics (OS, CPU architecture, package/runtime type, manual vs automatic trigger, version transition, UI language, screen size bucket, and server-derived country/region without IP storage) are only sent if you explicitly opt in under Update or Settings, and can be disabled anytime.",
       "We never sell data, never use advertising pixels, and never track you across other websites."
     ],
     "tableHeading": "Cookies & browser storage used on desk2d.com",
@@ -738,7 +739,7 @@
         "provider": "desk2d.com/app/",
         "category": "Necessary (app)",
         "duration": "Until cleared",
-        "purpose": "Used solely inside the /app/ CAD editor for offline availability and local crash-recovery autosave. Drawings stay on your device."
+        "purpose": "Used solely inside the /app/ CAD editor for offline availability, local crash-recovery autosave, and local app preferences (including your opt-in choice for anonymous update statistics, off by default). Drawings stay on your device."
       }
     ],
     "neverHeading": "What we never collect",
@@ -750,7 +751,7 @@
     "youtubeHeading": "External links (YouTube & GitHub)",
     "youtubeBody": "Video guide cards on desk2d.com use local preview images and link directly to YouTube in a new tab. No YouTube iframe or Google cookie is loaded while you browse desk2d.com. Once you click through to YouTube or GitHub, their respective privacy and cookie policies apply.",
     "rightsHeading": "Withdrawing consent & contact",
-    "rightsBody": "You can withdraw or change your cookie consent at any time using the button above or the 'Cookie settings' link in the footer. Declining analytics immediately deletes the d2d_sid cookie and stops further analytics beacons. Questions about privacy can be submitted via the Feedback page."
+    "rightsBody": "You can withdraw or change your website cookie consent at any time using the button above or the 'Cookie settings' link in the footer. Declining analytics immediately deletes the d2d_sid cookie and stops further analytics beacons. Inside Desk2D, optional update statistics can be toggled off anytime under Update or Settings. Questions about privacy can be submitted via the Feedback page."
   },
   "cookieBanner": {
     "ariaLabel": "Cookie consent",

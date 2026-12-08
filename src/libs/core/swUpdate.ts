@@ -50,6 +50,8 @@ let userReloadAllowedDiscard = false;
 let reloading = false;
 let reloadAbortTimer: ReturnType<typeof setTimeout> | null = null;
 let onReloadAbortedCb: (() => void) | null = null;
+let onBeforeAutoReloadCb: (() => void) | null = null;
+let autoReloadNotified = false;
 let initialized = false;
 let lastUpdateCheckAt = 0;
 let reloadFn: () => void = () => {
@@ -135,11 +137,13 @@ function handleWaitingWorker(worker: ServiceWorker | null): void {
   if (isSafeForAutoReload() && canAutoReloadNow()) {
     markAutoReloaded();
     reloadRequested = true;
+    notifyBeforeAutoReloadOnce();
     try {
       worker.postMessage(SW_SKIP_WAITING_MESSAGE);
       return;
     } catch {
       reloadRequested = false;
+      autoReloadNotified = false;
       // Fall back to showing the manual update button
     }
   }
@@ -169,8 +173,24 @@ export function getSwUpdateMode(): AppUpdateMode {
   return updateMode;
 }
 
+function notifyBeforeAutoReloadOnce(): void {
+  if (autoReloadNotified) return;
+  autoReloadNotified = true;
+  if (onBeforeAutoReloadCb) {
+    try {
+      onBeforeAutoReloadCb();
+    } catch {
+      // Ignore telemetry/callback errors so auto-reload is never disrupted
+    }
+  }
+}
+
 export function setSwReloadAbortedHandler(cb: (() => void) | null): void {
   onReloadAbortedCb = cb;
+}
+
+export function setSwBeforeAutoReloadHandler(cb: (() => void) | null): void {
+  onBeforeAutoReloadCb = cb;
 }
 
 export function hasWaitingSwWorker(): boolean {
@@ -375,9 +395,11 @@ export function initServiceWorkerUpdates(options?: InitSwUpdateOptions): void {
     // between posting SKIP_WAITING and controllerchange firing!).
     if (isSafeForAutoReload() && (reloadRequested || canAutoReloadNow())) {
       if (!reloadRequested) markAutoReloaded();
+      notifyBeforeAutoReloadOnce();
       triggerReloadOnce();
     } else {
       reloadRequested = false;
+      autoReloadNotified = false;
       updateAvailable = true;
       dismissed = false;
       emit();
@@ -452,6 +474,8 @@ export function _resetSwUpdateForTest(): void {
   userReloadAllowedDiscard = false;
   reloading = false;
   onReloadAbortedCb = null;
+  onBeforeAutoReloadCb = null;
+  autoReloadNotified = false;
   initialized = false;
   lastUpdateCheckAt = 0;
   reloadFn = () => {

@@ -1,10 +1,11 @@
 // Cloudflare Pages Function: POST /api/track
-// Consent-gated, first-party website analytics collector (Cloudflare Free Tier).
-// Stores minimal anonymous event records in R2 (FEEDBACK_BUCKET under analytics/YYYY-MM-DD/).
-// Never stores IP addresses, raw User-Agent strings, drawing data, or personal identifiers.
+// Consent-gated, first-party website analytics & opt-in in-app update statistics collector (Cloudflare Free Tier).
+// Stores minimal anonymous event records in R2 (ANALYTICS_BUCKET / FEEDBACK_BUCKET under analytics/YYYY-MM-DD/HH/).
+// Never stores IP addresses, raw User-Agent strings, city/GPS data, drawing data, or personal identifiers.
 
 const MAX_BODY_BYTES = 2048;
-const ALLOWED_EVENTS = new Set([
+
+const WEBSITE_EVENTS = new Set([
   'pageview',
   'cta_launch_app',
   'cta_download',
@@ -13,19 +14,71 @@ const ALLOWED_EVENTS = new Set([
   'consent_accept',
 ]);
 
-const ALLOWED_ORIGINS = new Set([
+const APP_UPDATE_EVENTS = new Set([
+  'app_update_started',
+  'app_update_completed',
+  'app_update_failed',
+]);
+
+const ALLOWED_EVENTS = new Set([
+  ...WEBSITE_EVENTS,
+  ...APP_UPDATE_EVENTS,
+]);
+
+const WEBSITE_ORIGINS = new Set([
   'https://desk2d.com',
   'https://www.desk2d.com',
 ]);
 
-function allowedOriginFor(request, env) {
+const APP_ONLY_ORIGINS = new Set([
+  'https://app.desk2d.com',
+  // Packaged Desk2D Tauri desktop app origins (Windows WebView2 & macOS/Linux WebKit)
+  'http://tauri.localhost',
+  'https://tauri.localhost',
+  'tauri://localhost',
+]);
+
+const ALLOWED_TRIGGERS = new Set(['manual', 'auto']);
+const ALLOWED_RUNTIMES = new Set(['tauri', 'web', 'desktop-loopback', 'unknown']);
+const ALLOWED_BUNDLE_KINDS = new Set([
+  'nsis',
+  'msi',
+  'dmg',
+  'appimage',
+  'deb',
+  'msix',
+  'portable',
+  'pwa',
+  'unknown',
+]);
+const ALLOWED_OS = new Set(['windows', 'macos', 'linux', 'unknown']);
+const ALLOWED_ARCH = new Set(['x64', 'arm64', 'unknown']);
+const ALLOWED_ERROR_CODES = new Set([
+  'offline',
+  'busy',
+  'unsaved-work',
+  'other-instances',
+  'other-sessions',
+  'instance-probe-failed',
+  'sw-not-ready',
+  'download-failed',
+  'install-failed',
+  'check-failed',
+  'generic',
+]);
+
+const STRICT_SEMVER_RE =
+  /^[vV]?((?:0|[1-9]\d*)\.(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)(?:-(?:0|[1-9]\d*|\d*[A-Za-z-][0-9A-Za-z-]*)(?:\.(?:0|[1-9]\d*|\d*[A-Za-z-][0-9A-Za-z-]*))*)?)(?:\+[0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*)?$/;
+
+function classifyOrigin(request, env) {
   const origin = request.headers.get('Origin');
-  if (!origin) return null;
-  if (ALLOWED_ORIGINS.has(origin)) return origin;
+  if (!origin) return { origin: null, kind: 'none' };
+  if (WEBSITE_ORIGINS.has(origin)) return { origin, kind: 'website' };
+  if (APP_ONLY_ORIGINS.has(origin)) return { origin, kind: 'app' };
   if (env?.ALLOW_LOCAL_DEV === 'true' && /^https?:\/\/(127\.0\.0\.1|localhost)(:\d+)?$/i.test(origin)) {
-    return origin;
+    return { origin, kind: 'dev' };
   }
-  return null;
+  return { origin: null, kind: 'disallowed' };
 }
 
 function headers(origin) {
@@ -40,6 +93,7 @@ function headers(origin) {
     h.set('Access-Control-Allow-Origin', origin);
     h.set('Access-Control-Allow-Methods', 'POST, OPTIONS');
     h.set('Access-Control-Allow-Headers', 'Content-Type');
+    h.set('Access-Control-Max-Age', '86400');
   }
   return h;
 }
@@ -87,16 +141,51 @@ function cleanViewportBucket(w) {
   return 'desktop';
 }
 
+function cleanEnum(v, allowedSet, fallback = 'unknown') {
+  const s = String(v || '').trim().toLowerCase();
+  return allowedSet.has(s) ? s : fallback;
+}
+
+function cleanSemver(v) {
+  if (typeof v !== 'string') return '';
+  const trimmed = v.trim();
+  if (!trimmed || trimmed.length > 64) return '';
+  const m = STRICT_SEMVER_RE.exec(trimmed);
+  if (!m) return '';
+  return m[1].length <= 48 ? m[1] : '';
+}
+
+function cleanCountry(v) {
+  const s = String(v || '').trim().toUpperCase();
+  return /^[A-Z]{2}$/.test(s) ? s : '';
+}
+
+function cleanRegion(v) {
+  if (v === null || v === undefined) return '';
+  const s = String(v)
+    .trim()
+    .replace(/[^A-Za-z0-9 _-]/g, '')
+    .replace(/\s+/g, ' ')
+    .slice(0, 40);
+  return s;
+}
+
+function cleanTimezone(v) {
+  if (v === null || v === undefined) return '';
+  const s = String(v).trim();
+  if (!s || s.length > 64) return '';
+  return /^[A-Za-z_]+(?:\/[A-Za-z0-9_+-]+){0,2}$/.test(s) ? s : '';
+}
+
 export async function onRequestOptions({ request, env }) {
-  const origin = allowedOriginFor(request, env);
-  if (!origin) return new Response(null, { status: 403, headers: headers(null) });
+  const { origin, kind } = classifyOrigin(request, env);
+  if (kind === 'disallowed' || !origin) return new Response(null, { status: 403, headers: headers(null) });
   return new Response(null, { status: 204, headers: headers(origin) });
 }
 
 export async function onRequestPost({ request, env }) {
-  const origin = request.headers.get('Origin');
-  const validOrigin = allowedOriginFor(request, env);
-  if (origin && !validOrigin) {
+  const { origin: validOrigin, kind: originKind } = classifyOrigin(request, env);
+  if (originKind === 'disallowed') {
     return new Response(JSON.stringify({ ok: false, error: 'origin_not_allowed' }), {
       status: 403,
       headers: headers(null),
@@ -120,7 +209,8 @@ export async function onRequestPost({ request, env }) {
       headers: headers(validOrigin),
     });
   }
-  if (rawText.length > MAX_BODY_BYTES) {
+  const rawBytes = new TextEncoder().encode(rawText).byteLength;
+  if (rawBytes > MAX_BODY_BYTES) {
     return new Response(JSON.stringify({ ok: false, error: 'payload_too_large' }), {
       status: 413,
       headers: headers(validOrigin),
@@ -137,7 +227,14 @@ export async function onRequestPost({ request, env }) {
     });
   }
 
-  const event = String(body?.event || '').trim();
+  if (!body || typeof body !== 'object' || Array.isArray(body)) {
+    return new Response(JSON.stringify({ ok: false, error: 'invalid_json' }), {
+      status: 400,
+      headers: headers(validOrigin),
+    });
+  }
+
+  const event = String(body.event || '').trim();
   if (!ALLOWED_EVENTS.has(event)) {
     return new Response(JSON.stringify({ ok: false, error: 'unsupported_event' }), {
       status: 400,
@@ -145,23 +242,51 @@ export async function onRequestPost({ request, env }) {
     });
   }
 
+  // Enforce strict origin boundary: packaged Tauri / app-only origins may ONLY emit `app_update_*` events.
+  if (originKind === 'app' && !APP_UPDATE_EVENTS.has(event)) {
+    return new Response(JSON.stringify({ ok: false, error: 'origin_not_allowed' }), {
+      status: 403,
+      headers: headers(null),
+    });
+  }
+
   const now = new Date();
   const iso = now.toISOString();
   const day = iso.slice(0, 10);
   const hour = iso.slice(11, 13);
-  const country = String(request.cf?.country || request.headers.get('CF-IPCountry') || '').toUpperCase().slice(0, 4);
+  const country = cleanCountry(request.cf?.country || request.headers.get('CF-IPCountry'));
 
-  const record = {
-    ts: iso,
-    event,
-    path: cleanPath(body?.path),
-    lang: cleanLang(body?.lang),
-    label: cleanLabel(body?.label),
-    refHost: cleanReferrerHost(body?.referrer),
-    sid: cleanSessionId(body?.sid),
-    vp: cleanViewportBucket(body?.vw),
-    country: /^[A-Z]{2}$/.test(country) ? country : '',
-  };
+  const record = APP_UPDATE_EVENTS.has(event)
+    ? {
+        ts: iso,
+        event,
+        trigger: cleanEnum(body.trigger, ALLOWED_TRIGGERS, 'unknown'),
+        runtime: cleanEnum(body.runtime, ALLOWED_RUNTIMES, 'unknown'),
+        bundleKind: cleanEnum(body.bundleKind, ALLOWED_BUNDLE_KINDS, 'unknown'),
+        os: cleanEnum(body.os, ALLOWED_OS, 'unknown'),
+        arch: cleanEnum(body.arch, ALLOWED_ARCH, 'unknown'),
+        fromVersion: cleanSemver(body.fromVersion),
+        toVersion: cleanSemver(body.toVersion),
+        lang: cleanLang(body.lang),
+        vp: cleanViewportBucket(body.vw),
+        country,
+        region: cleanRegion(request.cf?.regionCode || request.cf?.region),
+        timezone: cleanTimezone(request.cf?.timezone),
+        ...(event === 'app_update_failed'
+          ? { errorCode: cleanEnum(body.errorCode, ALLOWED_ERROR_CODES, 'generic') }
+          : {}),
+      }
+    : {
+        ts: iso,
+        event,
+        path: cleanPath(body.path),
+        lang: cleanLang(body.lang),
+        label: cleanLabel(body.label),
+        refHost: cleanReferrerHost(body.referrer),
+        sid: cleanSessionId(body.sid),
+        vp: cleanViewportBucket(body.vw),
+        country,
+      };
 
   const bucket = env?.ANALYTICS_BUCKET || env?.FEEDBACK_BUCKET;
   if (bucket && typeof bucket.put === 'function') {

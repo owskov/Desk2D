@@ -23,6 +23,8 @@ export interface UpdateDialogProps {
   onApplyUpdate: (options?: ApplyAppUpdateOptions) => void;
   onSkipVersion: () => void;
   onChangeMode: (mode: AppUpdateMode) => void;
+  updateTelemetryConsent?: boolean;
+  onChangeTelemetryConsent?: (enabled: boolean) => void;
   onSaveAllDrawings?: () => boolean;
 }
 
@@ -43,6 +45,8 @@ export const UpdateDialog: React.FC<UpdateDialogProps> = ({
   onApplyUpdate,
   onSkipVersion,
   onChangeMode,
+  updateTelemetryConsent = false,
+  onChangeTelemetryConsent,
   onSaveAllDrawings,
 }) => {
   const isDa = uiLang === 'da';
@@ -398,7 +402,7 @@ export const UpdateDialog: React.FC<UpdateDialogProps> = ({
           </div>
         )}
 
-        {/* Auto-update preference right inside the dialog */}
+        {/* Auto-update & opt-in update statistics preferences right inside the dialog */}
         <div className="update-pref-box">
           <label className="check-inline">
             <input
@@ -409,7 +413,23 @@ export const UpdateDialog: React.FC<UpdateDialogProps> = ({
             />
             <span>{tUi('update.dialog.autoToggle', uiLang)}</span>
           </label>
-          <p className="prop-hint" style={{ margin: '4px 0 0' }}>
+          {onChangeTelemetryConsent && (
+            <>
+              <label className="check-inline" style={{ marginTop: 8 }}>
+                <input
+                  type="checkbox"
+                  data-testid="update-dialog-telemetry-toggle"
+                  checked={updateTelemetryConsent}
+                  onChange={(e) => onChangeTelemetryConsent(e.target.checked)}
+                />
+                <span>{tUi('settings.updates.telemetryToggle', uiLang)}</span>
+              </label>
+              <p className="prop-hint" style={{ margin: '4px 0 0' }}>
+                {tUi('settings.updates.telemetryDesc', uiLang)}
+              </p>
+            </>
+          )}
+          <p className="prop-hint" style={{ margin: '6px 0 0' }}>
             {tUi('settings.updates.privacyHint', uiLang)}
           </p>
         </div>

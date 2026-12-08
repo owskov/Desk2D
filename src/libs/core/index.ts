@@ -35,3 +35,4 @@ export * from './superHatch';
 export * from './powerEditOps';
 export * from './powerEditCatalog';
 export * from './appUpdater';
+export * from './updateTelemetry';
