@@ -203,11 +203,15 @@ export default {
           await waitNoModal();
         }
         await submitCli(page, 'JSRUN');
-        const studio = page.locator('.modal-card', { hasText: /Desk2D Studio/ });
-        await studio.waitFor({ state: 'visible', timeout: 4000 });
-        assert(!/Dynamic Block Editor|Grip X|Add Dynamic Parameter/.test(await studio.innerText()), 'Studio must offer a single route to dynamic grips via the block tools');
-        await capture('studio-without-duplicate-grip-editor');
+        const scripts = page.getByTestId('script-console');
+        await scripts.waitFor({ state: 'visible', timeout: 4000 });
+        assert(await scripts.getByTestId('script-lang-js').getAttribute('aria-selected') === 'true',
+          'JSRUN must open the dock on JavaScript');
+        assert((await page.getByRole('dialog', { name: 'Desk2D Studio' }).count()) === 0,
+          'JSRUN must leave dynamic block authoring to the block tools');
+        await capture('js-macro-dock');
         await page.keyboard.press('Escape');
+        await scripts.waitFor({ state: 'hidden', timeout: 4000 });
         await waitNoModal();
         // Add Grips (0 selection) goes straight to the canvas: click the block; chips switch type or open the full dialog.
         await escAll();

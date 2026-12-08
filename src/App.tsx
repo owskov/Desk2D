@@ -112,6 +112,10 @@ import {
   reloadXrefEntity,
   remapDynamicVisibilityIndices,
   resolveCommandName,
+  readUserAliases,
+  writeUserAliases,
+  mergeAliases,
+  entityBBox as entityBBoxForReveal,
   resolveDrawingFileFormat,
   enforcePure2DDocument,
   AppLanguage,
@@ -182,7 +186,7 @@ import {
   syncAssociativeDimensions,
   syncAssociativeHatches,
 } from '@parametric/index';
-import { evaluateTableFormulas, HostHistoryState, runAutoLisp, UndoControlMode } from '@scripting/index';
+import { evaluateTableFormulas, HostHistoryState, loadStartupLisp, runAutoLisp, UndoControlMode } from '@scripting/index';
 import { screenToWorld } from '@renderer/index';
 import {
   ActiveCommandState,
@@ -228,6 +232,7 @@ import {
 import { CadCanvas } from './components/CadCanvas';
 import { PropertiesPanel } from './components/PropertiesPanel';
 import { LayerManager } from './components/LayerManager';
+import { ScriptConsolePanel, SCRIPT_EXAMPLES, diffDrawing, type ScriptBuffer, type ScriptLang } from './components/ScriptConsolePanel';
 import {
   AiAssistantPanel,
   type ApplyAgentDocumentRequest,
@@ -402,7 +407,15 @@ function nextUntitledDrawingName(tabs: readonly DocTabState[]): string {
   return `Drawing${n}`;
 }
 
+/** Startup-LISP load errors waiting to be shown once in the command log (see App effect). */
+const pendingStartupLispErrors: string[] = [];
+
 function makeFreshTab(doc: CadDocument, sourceFileName?: string): DocTabState {
+  // LISP files the user chose to "load in every drawing" (definitions only; the drawing is never changed).
+  // Preview group: only active while Scripts & Macros is enabled, so it can always be managed in the UI.
+  const scriptingOn = isFeatureEnabled('automation_scripting', readShowPreviewFeatures());
+  const startup = scriptingOn ? loadStartupLisp(doc) : { env: new Map<string, unknown>(), commands: {}, errors: [] as string[] };
+  for (const e of startup.errors) if (!pendingStartupLispErrors.includes(e)) pendingStartupLispErrors.push(e);
   return {
     tabId: createId('tab'),
     doc,
@@ -419,8 +432,8 @@ function makeFreshTab(doc: CadDocument, sourceFileName?: string): DocTabState {
     lastErasedConstraints: [],
     preIsolateLayers: null,
     compareOverlay: null,
-    lispCommands: {},
-    lispEnv: new Map<string, unknown>(),
+    lispCommands: startup.commands,
+    lispEnv: startup.env,
     dirty: false,
     editRevision: 0,
   };
@@ -768,6 +781,42 @@ export const App: React.FC = () => {
     typeof window !== 'undefined' ? window.innerWidth > 720 : true,
   );
   const [showAiPanel, setShowAiPanel] = useState(false);
+  // Scripts & Macros dock (APPLOAD / SCRIPT / JSRUN): docked beside the canvas so results stay visible.
+  const [scriptConsole, setScriptConsole] = useState<{ open: boolean; lang: ScriptLang }>({ open: false, lang: 'lisp' });
+  const [scriptBuffers, setScriptBuffers] = useState<Record<ScriptLang, ScriptBuffer>>(() => ({
+    scr: { code: SCRIPT_EXAMPLES.scr[0].code },
+    lisp: { code: SCRIPT_EXAMPLES.lisp[0].code },
+    js: { code: SCRIPT_EXAMPLES.js[0].code },
+  }));
+  const layersHiddenForScriptsRef = useRef(false);
+  const openScriptConsole = useCallback((lang: ScriptLang) => {
+    setScriptConsole({ open: true, lang });
+    // Keep the canvas wide enough to see the result: park the Layers dock on smaller screens.
+    if (typeof window !== 'undefined' && window.innerWidth <= 1600) {
+      setShowLayersPanel((v) => {
+        if (v) layersHiddenForScriptsRef.current = true;
+        return false;
+      });
+      setShowAiPanel(false);
+    }
+  }, []);
+  /** `forResult`: closed to show a script's result. On phone-width screens the Layers drawer would overlay
+   *  that result, so it is not brought back then (Layers stays one click away). */
+  const closeScriptConsole = useCallback((forResult?: boolean) => {
+    setScriptConsole((c) => ({ ...c, open: false }));
+    if (layersHiddenForScriptsRef.current) {
+      layersHiddenForScriptsRef.current = false;
+      const narrow = typeof window !== 'undefined' && window.innerWidth <= 720;
+      if (!(forResult === true && narrow)) setShowLayersPanel(true);
+    }
+    // Phone width: the Properties drawer overlays the canvas too, so it steps aside for the result as well.
+    if (forResult === true && typeof window !== 'undefined' && window.innerWidth <= 720) setShowPropsPanel(false);
+  }, []);
+  // ALIASEDIT shortcuts saved for every drawing on this computer (acad.pgp equivalent).
+  const [userAliases, setUserAliasesState] = useState<Record<string, string>>(() => readUserAliases());
+  const setUserAliases = useCallback((next: Record<string, string>) => {
+    setUserAliasesState(writeUserAliases(next));
+  }, []);
   const openPropsPanel = useCallback(() => {
     setShowPropsPanel(true);
     if (typeof window !== 'undefined' && window.innerWidth <= 720) {
@@ -918,6 +967,11 @@ export const App: React.FC = () => {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [currentTab.tabId, doc.settings.gradientStyle, doc.settings.gradientColor1, doc.settings.gradientColor2]);
   const selectedIds = currentTab.selectedIds;
+  const scriptingEnabled = isFeatureEnabled('automation_scripting', showPreviewFeatures);
+  const effectiveAliases = useMemo(
+    () => mergeAliases(scriptingEnabled ? userAliases : undefined, doc.customAliases),
+    [scriptingEnabled, userAliases, doc.customAliases],
+  );
 
   const getTabMutationBlockReason = useCallback((tab: DocTabState): string | null => {
     if (tab.beditSession) {
@@ -970,6 +1024,50 @@ export const App: React.FC = () => {
     if (!lines || lines.length === 0) return;
     setLogs((prev) => [...prev.slice(-500), ...lines]);
   }, []);
+  // Turning Scripts & Macros on mid-session loads the startup LISP files into the open drawings
+  // (makeFreshTab only does it for drawings opened while the group was already on).
+  const prevScriptingEnabled = useRef(scriptingEnabled);
+  useEffect(() => {
+    const was = prevScriptingEnabled.current;
+    prevScriptingEnabled.current = scriptingEnabled;
+    // Turning the group off mid-session closes the console (typed commands like JSRUN still open it on purpose).
+    if (was && !scriptingEnabled && scriptConsole.open) closeScriptConsole(); // also restores a parked Layers panel
+    if (!scriptingEnabled || was) return;
+    const loaded = new Map<string, ReturnType<typeof loadStartupLisp>>();
+    const errors: string[] = [];
+    for (const t of tabs) {
+      const startup = loadStartupLisp(t.doc);
+      loaded.set(t.tabId, startup);
+      for (const e of startup.errors) if (!errors.includes(e)) errors.push(e);
+    }
+    setTabs((prev) =>
+      prev.map((t) => {
+        const startup = loaded.get(t.tabId);
+        // Also files with only helper (defun …) functions and no c: commands.
+        if (!startup || (Object.keys(startup.commands).length === 0 && startup.env.size === 0)) return t;
+        const env = new Map(startup.env);
+        t.lispEnv.forEach((v, k) => env.set(k, v)); // what the user defined in this session wins
+        return { ...t, lispCommands: { ...startup.commands, ...t.lispCommands }, lispEnv: env };
+      }),
+    );
+    if (errors.length) {
+      appendLogs(errors.map((e) => `Startup LISP not loaded — ${e}. Fix it in Scripts & Macros (Tools → LISP) or untick "Load in every drawing".`));
+    }
+  }, [scriptingEnabled, tabs, appendLogs, scriptConsole.open, closeScriptConsole]);
+
+  useEffect(() => {
+    if (pendingStartupLispErrors.length === 0) return;
+    const lines = pendingStartupLispErrors.splice(0).map((e) => `Startup LISP not loaded — ${e}. Fix it in Scripts & Macros (Tools → LISP) or untick "Load in every drawing".`);
+    appendLogs(lines);
+  }, [currentTab.tabId, appendLogs]);
+
+  // Narrow screens: the Script Console overlays the canvas, so a command-line LISP result steps it aside
+  // (same as a run from the console itself). The code in the console is kept.
+  const stepConsoleAsideForResult = useCallback(() => {
+    if (!scriptConsole.open || typeof window === 'undefined' || window.innerWidth > 720) return;
+    closeScriptConsole(true);
+    appendLogs(['Script console closed to show the result — your code is kept (Tools → LISP / Run Script / JS Macro).']);
+  }, [scriptConsole.open, closeScriptConsole, appendLogs]);
 
   const clearLogs = useCallback(() => {
     setLogs([]);
@@ -1163,10 +1261,14 @@ export const App: React.FC = () => {
         appendLogs(['TRACE is not available inside Block Editor (BEDIT). Save or close the block first.']);
         return;
       }
+      if (dlg === 'scripting') {
+        openScriptConsole(initialSubTab === 'scr' || initialSubTab === 'js' ? initialSubTab : 'lisp');
+        return;
+      }
       setDialogTab(initialSubTab);
       setDialog(dlg);
     },
-    [currentTab.beditSession, appendLogs],
+    [currentTab.beditSession, appendLogs, openScriptConsole],
   );
 
   const commitSeqRef = useRef(0);
@@ -1778,6 +1880,37 @@ export const App: React.FC = () => {
   const handleZoomWindow = useCallback((p1: Point2D, p2: Point2D, onlyIfClipped?: boolean) => {
     setZoomSignal((prev) => ({ id: (prev?.id ?? 0) + 1, kind: 'window', p1, p2, onlyIfClipped }));
   }, []);
+
+  /** After a script/macro run: if new objects lie outside the current view, zoom out to show them too. */
+  const handleRevealEntities = useCallback(
+    (resultDoc: CadDocument, ids: string[]) => {
+      const canvas = canvasRef.current;
+      if (!canvas || ids.length === 0) return;
+      // Only the single model view maps the canvas 1:1 to world space; layouts and tiled panes keep their view.
+      if (resultDoc.activeSpace !== 'model' || (resultDoc.tiledVports && resultDoc.tiledVports !== 'single')) return;
+      const wanted = new Set(ids);
+      let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
+      for (const e of resultDoc.entities) {
+        if (!wanted.has(e.id)) continue;
+        const b = entityBBoxForReveal(e, resultDoc);
+        if (!Number.isFinite(b.minX) || !Number.isFinite(b.maxX)) continue;
+        minX = Math.min(minX, b.minX); minY = Math.min(minY, b.minY);
+        maxX = Math.max(maxX, b.maxX); maxY = Math.max(maxY, b.maxY);
+      }
+      if (!Number.isFinite(minX)) return;
+      const cam = resultDoc.camera;
+      const w = canvas.clientWidth || canvas.width;
+      const h = canvas.clientHeight || canvas.height;
+      const halfW = w / 2 / cam.zoom, halfH = h / 2 / cam.zoom;
+      const view = { minX: cam.x - halfW, maxX: cam.x + halfW, minY: cam.y - halfH, maxY: cam.y + halfH };
+      if (minX >= view.minX && maxX <= view.maxX && minY >= view.minY && maxY <= view.maxY) return;
+      const ux0 = Math.min(minX, view.minX), uy0 = Math.min(minY, view.minY);
+      const ux1 = Math.max(maxX, view.maxX), uy1 = Math.max(maxY, view.maxY);
+      const padX = (ux1 - ux0) * 0.04, padY = (uy1 - uy0) * 0.04;
+      handleZoomWindow({ x: ux0 - padX, y: uy0 - padY }, { x: ux1 + padX, y: uy1 + padY });
+    },
+    [handleZoomWindow],
+  );
 
   const handleZoomFactor = useCallback(
     (factor: number) => {
@@ -3970,11 +4103,17 @@ export const App: React.FC = () => {
 
       // 1. Check registered AutoLISP c:* commands for CLI invocations only (UI/Ribbon buttons keep canonical identity)
       const lispCmdKey = upper.startsWith('C:') ? upper.slice(2) : upper;
-      const registeredLisp = fromCli
-        ? (currentTab.lispCommands[lispCmdKey] ?? currentTab.lispCommands[`C:${lispCmdKey}`])
-        : undefined;
+      const lookupLisp = (k: string) => currentTab.lispCommands[k] ?? currentTab.lispCommands[`C:${k}`];
+      // A user alias may point at a LISP command (e.g. NR -> NUMMERER).
+      // A shortcut runs LISP only when saved as C:NAME or when its target is not a built-in command
+      // (so HUL → CIRCLE keeps drawing a normal circle even after a c:CIRCLE is loaded).
+      const rawAliasTarget = fromCli ? effectiveAliases?.[lispCmdKey]?.toUpperCase() : undefined;
+      const aliasTarget =
+        rawAliasTarget && (rawAliasTarget.startsWith('C:') || !resolveCommandName(rawAliasTarget)) ? rawAliasTarget.replace(/^C:/, '') : undefined;
+      const registeredLisp = fromCli ? (lookupLisp(lispCmdKey) ?? (aliasTarget ? lookupLisp(aliasTarget) : undefined)) : undefined;
       if (registeredLisp) {
         clearRibbonHighlight();
+        // Paper Space is guarded per command inside the LISP engine ((command …), entmake/entmod/entdel).
         const invokeExpr = `(c:${registeredLisp.replace(/^c:/i, '')})`;
         const hostHist: HostHistoryState = currentTab.beditSession
           ? {
@@ -3993,7 +4132,7 @@ export const App: React.FC = () => {
               undoControl: currentTab.undoControl,
               undoAuto: currentTab.undoAuto,
             };
-        const res = runAutoLisp(invokeExpr, doc, currentTab.lispEnv, hostHist);
+        const res = runAutoLisp(invokeExpr, doc, currentTab.lispEnv, hostHist, { selection: selectedIds });
         if (res.error) {
           appendLogs([`> ${upper}`, `CAD LISP Error: ${res.error}`]);
         } else {
@@ -4008,6 +4147,12 @@ export const App: React.FC = () => {
           }
           mutateTab((tab) => ({ ...tab, lispEnv: res.env }));
           appendLogs([`> ${upper}`, ...res.output, `CAD LISP c:${registeredLisp.replace(/^c:/i, '')} finished.`]);
+          // Bring new AND changed objects into view (a moved object may have left the screen).
+          const lispDiff = diffDrawing(doc, res.doc);
+          const touchedIds = [...lispDiff.created, ...lispDiff.changedIds];
+          if (touchedIds.length) handleRevealEntities(res.doc, touchedIds);
+          // Deletions are a visible result too: step the console aside on narrow screens.
+          if (touchedIds.length || lispDiff.deleted > 0) stepConsoleAsideForResult();
           const hostActions =
             res.requestedHostActions ?? (res.requestedActions ?? []).map((a) => ({ action: a, doc: res.doc, keepDirty: false }));
           for (const ha of hostActions) handleRunHostAction(ha.action, ha.doc, ha.keepDirty);
@@ -4019,11 +4164,18 @@ export const App: React.FC = () => {
       // Only CLI-typed invocations apply user customAliases; Ribbon/UI clicks always keep canonical tool identity!
       const resolved = isDashLayer
         ? '-LAYER'
-        : resolveCommandName(rawCmd, fromCli ? doc.customAliases : undefined);
+        : resolveCommandName(rawCmd, fromCli ? effectiveAliases : undefined);
       if (!resolved) {
         clearCliHint();
         clearRibbonHighlight();
-        appendLogs([`> ${upper}`, `Unknown command "${rawCmd.trim()}". Type HELP for all 155+ commands.`]);
+        // A shortcut that points at a LISP command which is not loaded (e.g. NR → NUMMERER in a new session).
+        const shortcutTarget = fromCli ? effectiveAliases?.[rawCmd.trim().toUpperCase()] : undefined;
+        appendLogs([
+          `> ${upper}`,
+          shortcutTarget
+            ? `${rawCmd.trim().toUpperCase()} runs ${shortcutTarget.toUpperCase().replace(/^C:/, '')}, a LISP command that is not loaded in this drawing. Load it in Tools → LISP (or tick "Load in every drawing" there).`
+            : `Unknown command "${rawCmd.trim()}". Type HELP for all 155+ commands.`,
+        ]);
         return;
       }
 
@@ -4093,6 +4245,9 @@ export const App: React.FC = () => {
         'ATTDEF', 'ATTEDIT', 'ATTSYNC',
         // WBLOCK only reads: on a layout it saves the selected (title) block, or lets you click one on the sheet.
         'WBLOCK',
+        // Opening the Script Console is safe; the LISP/.scr engines guard Paper Space per command when they run,
+        // and JavaScript refuses at Run with a 1-step remedy (the code can still be read, loaded and edited).
+        'APPLOAD', 'SCRIPT', 'JSRUN',
       ].includes(resolved);
       recordDiagnosticCommand(resolved);
       if (resolved === 'FEEDBACK') {
@@ -4232,6 +4387,9 @@ export const App: React.FC = () => {
       handleRunHostAction,
       openModal,
       showPreviewFeatures,
+      effectiveAliases,
+      handleRevealEntities,
+      stepConsoleAsideForResult,
     ],
   );
 
@@ -4296,7 +4454,7 @@ export const App: React.FC = () => {
           (activeCommand.name === 'GOTOURL' && activeCommand.step === 0);
         if (!isLiteralTextStep && trimmed.startsWith("'")) {
           const tUp = trimmed.toUpperCase();
-          const tCmd = isReservedDashLayerToken(tUp) ? '-LAYER' : resolveCommandName(trimmed, doc.customAliases);
+          const tCmd = isReservedDashLayerToken(tUp) ? '-LAYER' : resolveCommandName(trimmed, effectiveAliases);
           if (tCmd && TRANSPARENT_COMMANDS.has(tCmd)) {
             runCommandByName(trimmed, true);
             return;
@@ -4338,7 +4496,7 @@ export const App: React.FC = () => {
               undoControl: currentTab.undoControl,
               undoAuto: currentTab.undoAuto,
             };
-        const res = runAutoLisp(trimmed, doc, currentTab.lispEnv, hostHist);
+        const res = runAutoLisp(trimmed, doc, currentTab.lispEnv, hostHist, { selection: selectedIds });
         if (res.error) {
           appendLogs([`> ${trimmed}`, `CAD LISP Error: ${res.error}`]);
           return;
@@ -4362,6 +4520,12 @@ export const App: React.FC = () => {
           };
         });
         appendLogs([`> ${trimmed}`, ...res.output, `=> ${res.formattedValue}`]);
+        if (res.doc !== doc) {
+          const exprDiff = diffDrawing(doc, res.doc);
+          const exprTouched = [...exprDiff.created, ...exprDiff.changedIds];
+          if (exprTouched.length) handleRevealEntities(res.doc, exprTouched);
+          if (exprTouched.length || exprDiff.deleted > 0) stepConsoleAsideForResult();
+        }
         const hostActions =
           res.requestedHostActions ?? (res.requestedActions ?? []).map((a) => ({ action: a, doc: res.doc, keepDirty: false }));
         for (const ha of hostActions) handleRunHostAction(ha.action, ha.doc, ha.keepDirty);
@@ -4392,6 +4556,10 @@ export const App: React.FC = () => {
       commitDocChange,
       mutateTab,
       handleRunHostAction,
+      effectiveAliases,
+      selectedIds,
+      handleRevealEntities,
+      stepConsoleAsideForResult,
     ],
   );
 
@@ -6177,6 +6345,7 @@ export const App: React.FC = () => {
         doc={doc}
         activeCommand={activeCommand?.name ?? null}
         lispCommands={currentTab.lispCommands}
+        customAliases={effectiveAliases}
         canUndo={canUndo}
         canRedo={canRedo}
         theme={theme}
@@ -6561,6 +6730,56 @@ export const App: React.FC = () => {
           />
         )}
 
+        {scriptConsole.open && (
+          <ScriptConsolePanel
+            lang={scriptConsole.lang}
+            onLangChange={(lang) => setScriptConsole((c) => ({ ...c, lang }))}
+            buffers={scriptBuffers}
+            onBufferChange={(lang, next) => setScriptBuffers((b) => ({ ...b, [lang]: next }))}
+            doc={doc}
+            selectedIds={selectedIds}
+            aliases={effectiveAliases}
+            startupActive={scriptingEnabled}
+            onBeforeJsRun={() => {
+              // A runaway macro can exhaust memory and take the tab down: autosave unsaved edits first.
+              if (anyDirtyRef.current) writeAutosaveIfNewer(undefined, true);
+            }}
+            lispEnv={currentTab.lispEnv}
+            hostHistory={
+              currentTab.beditSession
+                ? {
+                    undoStack: currentTab.beditSession.undoStack,
+                    redoStack: currentTab.beditSession.redoStack,
+                    undoGroupStarts: currentTab.beditSession.undoGroupStarts,
+                    undoMarks: currentTab.beditSession.undoMarks,
+                    undoControl: currentTab.beditSession.undoControl,
+                    undoAuto: currentTab.beditSession.undoAuto,
+                  }
+                : {
+                    undoStack: currentTab.undoStack,
+                    redoStack: currentTab.redoStack,
+                    undoGroupStarts: currentTab.undoGroupStarts,
+                    undoMarks: currentTab.undoMarks,
+                    undoControl: currentTab.undoControl,
+                    undoAuto: currentTab.undoAuto,
+                  }
+            }
+            onApplyScriptHistory={applyScriptHistoryResult}
+            onUpdateUndoMeta={updateUndoMeta}
+            onCommitDoc={commitDocChange}
+            onLog={appendLogs}
+            onRegisterLispCommands={(cmds, nextEnv) => {
+              mutateTab((tab) => ({ ...tab, lispCommands: { ...tab.lispCommands, ...cmds }, lispEnv: nextEnv }));
+            }}
+            onRunHostAction={handleRunHostAction}
+            onRunCommand={runCommandByName}
+            onSetCurrentLayer={(name) => commitDocChange((d) => ({ ...d, currentLayer: name }), false)}
+            onRevealEntities={handleRevealEntities}
+            onOpenHelp={(articleId) => openModal('help', articleId)}
+            onClose={closeScriptConsole}
+          />
+        )}
+
         {/* Keep AiAssistantPanel mounted while hidden in AI builds; completely tree-shaken out of v1 builds (ENABLE_AI = false) */}
         {ENABLE_AI && (
           <AiAssistantPanel
@@ -6596,7 +6815,7 @@ export const App: React.FC = () => {
       <CommandBar
         logs={logs}
         activeCommand={activeCommand}
-        customAliases={doc.customAliases}
+        customAliases={effectiveAliases}
         lispCommands={currentTab.lispCommands}
         uiLang={uiLang}
         showPreviewFeatures={showPreviewFeatures}
@@ -6685,6 +6904,10 @@ export const App: React.FC = () => {
           xrefInputRef.current?.click();
         }}
         lispEnv={currentTab.lispEnv}
+        userAliases={userAliases}
+        userAliasesActive={scriptingEnabled}
+        onSetUserAliases={setUserAliases}
+        lispCommands={currentTab.lispCommands}
         undoStack={currentTab.beditSession ? currentTab.beditSession.undoStack : currentTab.undoStack}
         redoStack={currentTab.beditSession ? currentTab.beditSession.redoStack : currentTab.redoStack}
         hostHistory={

@@ -1086,6 +1086,8 @@ for (const p of strictPaths) {
 }
 if (demoUrl) {
   const S = ["'self'"], N = ["'none'"];
+  const macroBootstrap = fs.readFileSync(path.join(REPO, 'src/libs/scripting/jsMacroFrame.js'), 'utf8').replace(/\r\n?/g, '\n');
+  const macroFrameHash = `'sha256-${createHash('sha256').update(macroBootstrap).digest('base64')}'`;
   const APP_ALLOW = {
     'default-src': S, 'script-src': [...S, "'wasm-unsafe-eval'"], 'style-src': [...S, "'unsafe-inline'"],
     'img-src': [...S, 'data:', 'blob:'], 'font-src': [...S, 'data:'], 'connect-src': [...S, 'data:', 'blob:'], 'media-src': [...S, 'blob:'],
@@ -1093,7 +1095,9 @@ if (demoUrl) {
   };
   for (const p of [demoUrl, `${demoUrl}index.html`, `${demoUrl}sw.js`]) {
     const d = policyOf(p);
-    allowed(d, APP_ALLOW, p);
+    const isDocument = p !== `${demoUrl}sw.js`;
+    allowed(d, isDocument ? { ...APP_ALLOW, 'script-src': [...APP_ALLOW['script-src'], macroFrameHash] } : APP_ALLOW, p);
+    if (isDocument && !d.get('script-src')?.includes(macroFrameHash)) problems.push(`_headers: ${p} is missing the JSRUN bootstrap hash`);
     for (const k of ['default-src', 'script-src', 'object-src', 'base-uri']) if (!d.has(k)) problems.push(`_headers: ${p} app CSP must set ${k}`);
     if (p !== `${demoUrl}sw.js`) exact(d, { 'frame-ancestors': "'none'", 'form-action': "'none'", 'object-src': "'none'" }, p);
   }

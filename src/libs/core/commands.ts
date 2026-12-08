@@ -370,7 +370,9 @@ export function resolveCommandName(input: string, customAliases?: Record<string,
   // Strip AutoCAD transparent (`'`), international (`_`), built-in (`.`), and command-line (`-`) prefixes (e.g. `'_.ZOOM`, `-LAYER`)
   const key = raw.replace(/^'+/, '').replace(/^[_.-]+/, '');
   if (!key) return null;
-  if (customAliases) {
+  // A "." prefix (".LINE", "_.LINE") forces the built-in command, so user shortcuts are skipped.
+  const forcedBuiltin = /^'*_?\./.test(raw);
+  if (customAliases && !forcedBuiltin) {
     const mapped = customAliases[raw] ?? customAliases[key];
     if (mapped) return resolveCommandName(mapped);
   }
@@ -381,7 +383,7 @@ export function resolveCommandName(input: string, customAliases?: Record<string,
   if (parts.length >= 2 && parts.length <= 3) {
     const first =
       ALIAS_MAP.get(parts[0]) ??
-      (customAliases?.[parts[0]] ? resolveCommandName(customAliases[parts[0]]) : null);
+      (!forcedBuiltin && customAliases?.[parts[0]] ? resolveCommandName(customAliases[parts[0]]) : null);
     // Accept interactive inline `UNDO <option> [suboption]` (e.g. `UNDO 2`, `UNDO BE`, `UNDO M`, `UNDO B`, `UNDO C NONE`, `UNDO XYZ`)
     if (parts[0] === 'UNDO' && first === 'UNDO') {
       return 'UNDO';

@@ -1,0 +1,771 @@
+import React, { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import type { CadDocument } from '@core/index';
+import {
+  JS_MACRO_API_DOC,
+  applyJsPluginDelta,
+  isJsMacroSupported,
+  readStartupLisp,
+  removeStartupLisp,
+  runAutoLisp,
+  runCadScript,
+  runJsMacro,
+  tryApplyJsPluginDelta,
+  upsertStartupLisp,
+  type HostHistoryState,
+  type UndoControlMode,
+} from '@scripting/index';
+
+export type ScriptLang = 'lisp' | 'scr' | 'js';
+
+export interface ScriptBuffer {
+  code: string;
+  fileName?: string;
+}
+
+type UndoMeta = { undoGroupStarts?: number[]; undoMarks?: number[]; undoControl?: UndoControlMode; undoAuto?: boolean };
+
+export interface ScriptConsolePanelProps {
+  lang: ScriptLang;
+  onLangChange: (lang: ScriptLang) => void;
+  buffers: Record<ScriptLang, ScriptBuffer>;
+  onBufferChange: (lang: ScriptLang, next: ScriptBuffer) => void;
+  doc: CadDocument;
+  selectedIds: ReadonlySet<string>;
+  /** Command shortcuts in effect, so a .scr can use them like the command line. */
+  aliases?: Record<string, string>;
+  startupActive: boolean;
+  lispEnv: Map<string, unknown>;
+  hostHistory: HostHistoryState;
+  onApplyScriptHistory: (doc: CadDocument, undoStack: CadDocument[], redoStack: CadDocument[], undoMeta?: UndoMeta) => void;
+  onUpdateUndoMeta: (undoMeta: UndoMeta) => void;
+  onCommitDoc: (
+    patch: (d: CadDocument) => CadDocument,
+    pushUndo?: boolean,
+    opts?: { preFinalized?: boolean; onOutcome?: (applied: boolean, rejected?: boolean, finalDoc?: CadDocument) => void },
+  ) => void;
+  onLog: (lines: string[]) => void;
+  /** Save unsaved work right away (autosave) before running code that could exhaust memory and crash the tab. */
+  onBeforeJsRun?: () => void;
+  onRegisterLispCommands: (cmds: Record<string, string>, nextEnv: Map<string, unknown>) => void;
+  onRunHostAction: (action: string, overrideDoc?: CadDocument, keepDirty?: boolean) => void;
+  onRunCommand: (cmd: string, fromCli?: boolean) => void;
+  onSetCurrentLayer: (name: string) => void;
+  /** Make sure the given objects are visible on the canvas (zoom out if needed). */
+  onRevealEntities: (doc: CadDocument, ids: string[]) => void;
+  onOpenHelp: (articleId: string) => void;
+  /** `forResult`: closed to show a script result (narrow screens), not by the user. */
+  onClose: (forResult?: boolean) => void;
+}
+
+export const SCRIPT_LANG_INFO: Record<ScriptLang, { tab: string; ext: string; help: string; intro: string; run: string }> = {
+  scr: {
+    tab: 'Script (.scr)',
+    ext: '.scr',
+    help: 'scripts-scr',
+    intro: 'Command-line input, one command per line — exactly what you would type. No loops or variables.',
+    run: 'Run Script',
+  },
+  lisp: {
+    tab: 'LISP (.lsp)',
+    ext: '.lsp',
+    help: 'scripts-lisp',
+    intro: 'AutoCAD-style LISP: loops, maths and your own commands with (defun c:NAME …).',
+    run: 'Run LISP',
+  },
+  js: {
+    tab: 'JavaScript (.js)',
+    ext: '.js',
+    help: 'scripts-js',
+    intro: 'Normal JavaScript with a cad.* API. Runs isolated: no internet, files or other data. Stops after 10 s.',
+    run: 'Run JavaScript',
+  },
+};
+
+export const SCRIPT_EXAMPLES: Record<ScriptLang, Array<{ label: string; code: string }>> = {
+  scr: [
+    {
+      label: 'Row of 6 holes',
+      code: '; Row of 6 holes Ø12 with 50 mm spacing\n; Each line is what you would type in the command line.\nCIRCLE 35,60 6\nCIRCLE 85,60 6\nCIRCLE 135,60 6\nCIRCLE 185,60 6\nCIRCLE 235,60 6\nCIRCLE 285,60 6\n',
+    },
+    { label: 'Rectangle + circle', code: '; Closed rectangle and a circle\nLINE 0,0 200,0 200,100 0,100 C\nCIRCLE 100,50 30\n' },
+  ],
+  lisp: [
+    {
+      label: 'Bolt circle',
+      code: '; Bolt circle: 6 holes on a circle with radius 80\n(setq n 6 r 80 i 0)\n(repeat n\n  (setq ang (* i (/ (* 2 pi) n)))\n  (command "CIRCLE" (polar \'(0 0) ang r) 10)\n  (setq i (1+ i))\n)\n(princ "Bolt circle done.")\n',
+    },
+    {
+      label: 'New command: number selected holes',
+      code: '; Defines the command NUMBER. Select circles, then type NUMBER.\n(defun c:NUMBER (/ ss i pt)\n  (setq ss (ssget "I" \'((0 . "CIRCLE"))))\n  (if (null ss)\n    (princ "Select some circles first, then run NUMBER.")\n    (progn\n      (setq i 0)\n      (repeat (sslength ss)\n        (setq pt (cdr (assoc 10 (entget (ssname ss i)))))\n        (entmake (list \'(0 . "TEXT") (cons 10 (list (- (car pt) 3) (+ (cadr pt) 12))) \'(40 . 8) (cons 1 (itoa (1+ i)))))\n        (setq i (1+ i))\n      )\n      (princ (strcat (itoa i) " holes numbered."))\n    )\n  )\n  (princ)\n)\n',
+    },
+  ],
+  js: [
+    {
+      label: 'Flange with 6 holes',
+      code: '// Flange: 6 holes on a circle + outer ring\nconst r = 40;\nfor (let i = 0; i < 6; i++) {\n  const a = (i * 2 * Math.PI) / 6;\n  cad.addCircle(Math.cos(a) * r, Math.sin(a) * r, 4);\n}\ncad.addCircle(0, 0, r + 15);\ncad.log(`Flange with ${6} holes drawn.`);\n',
+    },
+    {
+      label: 'Number selected holes',
+      code: '// Select circles first, then Run.\nconst holes = cad.getSelection().filter((e) => e.type === "circle");\nif (holes.length === 0) cad.log("Select some circles first.");\nholes.forEach((h, i) => cad.addText(h.cx - 3, h.cy + 12, `${i + 1}`, 8));\ncad.log(`${holes.length} holes numbered.`);\n',
+    },
+  ],
+};
+
+interface OutputLine {
+  kind: 'ok' | 'error' | 'info';
+  text: string;
+}
+
+const LANG_ORDER: ScriptLang[] = ['scr', 'lisp', 'js'];
+
+function lineRange(code: string, line: number): [number, number] {
+  let start = 0;
+  for (let l = 1; l < line; l++) {
+    const nl = code.indexOf('\n', start);
+    if (nl < 0) return [code.length, code.length];
+    start = nl + 1;
+  }
+  const end = code.indexOf('\n', start);
+  return [start, end < 0 ? code.length : end];
+}
+
+export interface DrawingDiff {
+  created: string[];
+  changed: number;
+  /** Ids of existing objects that changed (moved, rotated, edited…). */
+  changedIds: string[];
+  deleted: number;
+  layers: number;
+}
+
+/** What a run did to the drawing (new, changed and deleted objects). */
+export function diffDrawing(before: CadDocument, after: CadDocument): DrawingDiff {
+  const prev = new Map(before.entities.map((e) => [e.id, e]));
+  const created: string[] = [];
+  const changedIds: string[] = [];
+  for (const e of after.entities) {
+    const old = prev.get(e.id);
+    if (!old) created.push(e.id);
+    else if (old !== e) changedIds.push(e.id);
+    prev.delete(e.id);
+  }
+  const hadLayer = new Set(before.layers.map((l) => l.name));
+  const layers = after.layers.filter((l) => !hadLayer.has(l.name)).length;
+  return { created, changed: changedIds.length, changedIds, deleted: prev.size, layers };
+}
+
+export function describeDrawingDiff(d: { created: number; changed: number; deleted: number; layers?: number }): string {
+  const parts: string[] = [];
+  if (d.created) parts.push(`${d.created} new object${d.created === 1 ? '' : 's'}`);
+  if (d.changed) parts.push(`${d.changed} changed`);
+  if (d.deleted) parts.push(`${d.deleted} deleted`);
+  if (d.layers) parts.push(`${d.layers} new layer${d.layers === 1 ? '' : 's'}`);
+  return parts.length ? parts.join(', ') : 'no drawing changes';
+}
+
+function errorLineOf(msg: string): number | null {
+  const m = /^Line (\d+):/.exec(msg) ?? /script line (\d+)/.exec(msg);
+  return m ? Number(m[1]) : null;
+}
+
+export const ScriptConsolePanel: React.FC<ScriptConsolePanelProps> = (props) => {
+  const { lang, buffers, doc, selectedIds } = props;
+  const buf = buffers[lang];
+  const info = SCRIPT_LANG_INFO[lang];
+  // Output belongs to the language that produced it: a JavaScript result that arrives after switching to the
+  // LISP or .scr tab is kept for the JS tab (and still logged) instead of appearing under the other editor.
+  const langNowRef = useRef(lang);
+  langNowRef.current = lang;
+  // One result per language: a JS macro finishing later never replaces the LISP result, and switching tabs
+  // never shows (or wipes) another language's output.
+  const [outputs, setOutputs] = useState<Record<ScriptLang, OutputLine[]>>({ lisp: [], scr: [], js: [] });
+  const setOutput = (lines: OutputLine[], forLang: ScriptLang = langNowRef.current) => setOutputs((o) => ({ ...o, [forLang]: lines }));
+  const output = outputs[lang];
+  const [newCommands, setNewCommands] = useState<string[]>([]);
+  // The exact code of the last successful console run: startup only ever stores code that has actually run.
+  const [ranCode, setRanCode] = useState<string | null>(null);
+  const [jsBusy, setJsBusy] = useState(false);
+  const [startupNames, setStartupNames] = useState<string[]>(() => readStartupLisp().map((f) => f.name));
+  const [startupMsg, setStartupMsg] = useState<string | null>(null);
+  const taRef = useRef<HTMLTextAreaElement>(null);
+  const pendingFile = useRef<{ lang: ScriptLang; buffer: ScriptBuffer } | null>(null);
+  useLayoutEffect(() => {
+    const loaded = pendingFile.current;
+    const editor = taRef.current;
+    if (!editor || loaded?.lang !== lang || loaded.buffer !== buf) return;
+    pendingFile.current = null;
+    editor.setSelectionRange(0, 0);
+    editor.scrollTop = 0;
+    editor.scrollLeft = 0;
+  }, [lang, buf]);
+  const gutterRef = useRef<HTMLDivElement>(null);
+  const fileRef = useRef<HTMLInputElement>(null);
+  const jsAbortRef = useRef<AbortController | null>(null);
+  const jobRef = useRef(0);
+  const liveDocRef = useRef(doc);
+  liveDocRef.current = doc;
+  const mountedRef = useRef(true);
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+      jobRef.current++;
+      jsAbortRef.current?.abort();
+    };
+  }, []);
+  // Keyboard first: the editor gets focus when the console opens, so Esc / Ctrl+Enter work at once.
+  useEffect(() => {
+    taRef.current?.focus({ preventScroll: true });
+  }, []);
+  // While a macro runs, Esc cancels it wherever focus is (also after a mouse click on Run disabled the button).
+  const cancelRef = useRef<() => void>(() => undefined);
+  useEffect(() => {
+    if (!jsBusy) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== 'Escape') return;
+      // Esc in another dialog opened during the run (Help, ALIASEDIT…) closes that dialog, not the macro.
+      // Also when such a dialog has not taken focus yet (Esc then lands on the page body).
+      const t = e.target instanceof Element ? e.target : null;
+      const dlg = t?.closest('[role="dialog"], .modal-card');
+      if (dlg && !dlg.closest('[data-testid="script-console"]')) return;
+      const openDialog = Array.from(document.querySelectorAll('[role="dialog"], .modal-card')).some(
+        (d) => !d.closest('[data-testid="script-console"]') && (d as HTMLElement).offsetParent !== null,
+      );
+      if (openDialog) return;
+      e.preventDefault();
+      e.stopImmediatePropagation();
+      cancelRef.current();
+    };
+    window.addEventListener('keydown', onKey, true);
+    return () => window.removeEventListener('keydown', onKey, true);
+  }, [jsBusy]);
+
+  // The language can also change from outside (Ribbon button, typed SCRIPT/APPLOAD/JSRUN while open):
+  // each tab keeps its own output, and the LISP tab keeps its "Run NEWCMD" buttons (they belong to its output).
+  const prevLangRef = useRef(lang);
+  useEffect(() => {
+    if (prevLangRef.current === lang) return;
+    prevLangRef.current = lang;
+    if (jsBusy) return; // a running macro reports into its own result
+    taRef.current?.focus({ preventScroll: true });
+  }, [lang, jsBusy]);
+
+  const switchLang = (l: ScriptLang) => {
+    if (l === lang) return;
+    props.onLangChange(l);
+  };
+
+  const lineCount = useMemo(() => Math.max(1, buf.code.split('\n').length), [buf.code]);
+  const selCount = useMemo(() => doc.entities.reduce((n, e) => n + (selectedIds.has(e.id) ? 1 : 0), 0), [doc.entities, selectedIds]);
+  // Unsaved console code is stored under its first command's name, so two different commands never overwrite each other.
+  const startupNameFor = (cmds: string[]) => buf.fileName ?? (cmds[0] ? `${cmds[0].toLowerCase()}.lsp` : 'console.lsp');
+  // Only commands loaded in THIS drawing get a Run button (switching drawing tabs keeps the console open).
+  const loadedNewCommands = newCommands.filter((c) => props.lispEnv.has(`C:${c}`));
+  const startupName = startupNameFor(newCommands);
+  const isInStartup = (name: string) => startupNames.some((n) => n.toLowerCase() === name.toLowerCase());
+  const inStartup = isInStartup(startupName);
+
+  // `fileName` null = a new unnamed buffer (e.g. an example), so it never overwrites a startup copy of the previous file.
+  const setCode = (code: string, fileName: string | null | undefined = buf.fileName) =>
+    props.onBufferChange(lang, { code, fileName: fileName ?? undefined });
+
+  const focusLine = (line: number | null) => {
+    const ta = taRef.current;
+    if (!ta || !line) return;
+    const [s, e] = lineRange(ta.value, line);
+    ta.focus();
+    ta.setSelectionRange(s, e);
+    const lh = parseFloat(getComputedStyle(ta).lineHeight) || 16;
+    ta.scrollTop = Math.max(0, (line - 3) * lh);
+  };
+
+  const reportError = (msg: string, logs: string[] = [], forLang: ScriptLang = langNowRef.current) => {
+    setOutput([{ kind: 'error', text: msg }, ...logs.map((t) => ({ kind: 'info' as const, text: t }))], forLang);
+    props.onLog([`${SCRIPT_LANG_INFO[forLang].run}: ${msg}`]);
+    // Only mark the error line when that language's code is the one in the editor.
+    if (forLang === langNowRef.current) focusLine(errorLineOf(msg));
+  };
+
+  /** Scripts change Model Space geometry: refuse in Paper Space with a 1-step remedy (same rule as the command line). */
+  const paperSpaceProblem = (): string | null => {
+    if (doc.activeSpace === 'model') return null;
+    const layoutName = doc.layouts.find((l) => l.id === doc.activeSpace)?.name ?? 'Paper Space';
+    return `Paper Space is active ("${layoutName}"): JavaScript macros change Model Space geometry. Switch to Model Space (click "Model" or type MSPACE) and run again.`;
+  };
+
+  /** Short reason for a read-only macro whose output may be stale (it changed nothing, so no "new objects" wording). */
+  const staleNoteFor = (why: string): string => {
+    if (/Paper Space|view changed/.test(why)) return 'the view changed to a layout while the macro ran';
+    if (/current layer/.test(why)) return 'the current layer changed while the macro ran';
+    const layer = /layer "([^"]+)" was (frozen|thawed|turned off|turned on)/.exec(why);
+    if (layer) return `layer "${layer[1]}" was ${layer[2]} while the macro ran`;
+    if (/layer/.test(why)) return 'the layers changed while the macro ran';
+    return 'the drawing changed while the macro ran';
+  };
+
+  /** Show the result: bring new AND changed objects into view, and step aside on narrow screens. */
+  const finishRun = (changedDrawing: boolean, revealDoc: CadDocument, touched: string[]) => {
+    if (touched.length) props.onRevealEntities(revealDoc, touched);
+    // Phones / narrow windows: the dock overlays the canvas, so step aside to show the result.
+    if (changedDrawing && typeof window !== 'undefined' && window.innerWidth <= 720) {
+      props.onLog(['Script console closed to show the result — your code is kept (Tools → LISP / Run Script / JS Macro).']);
+      props.onClose(true);
+    }
+  };
+
+  // LISP and .scr guard Paper Space per command in their engines (PLOT, -LAYER, MSPACE… still work on a layout).
+  const runLisp = (codeOverride?: string, label = 'LISP') => {
+    const code = codeOverride ?? buf.code;
+    const res = runAutoLisp(code, doc, props.lispEnv, props.hostHistory, { selection: selectedIds });
+    if (res.error) {
+      reportError(codeOverride ? `${label}: ${res.error}` : res.error, res.output);
+      return;
+    }
+    const undoMeta = res.undoMetaMutated
+      ? { undoGroupStarts: res.undoGroupStarts, undoMarks: res.undoMarks, undoControl: res.undoControl, undoAuto: res.undoAuto }
+      : undefined;
+    if (res.hostHistoryMutated && res.undoStack && res.redoStack) {
+      props.onApplyScriptHistory(res.doc, res.undoStack, res.redoStack, undoMeta);
+    } else {
+      if (res.doc !== doc) props.onCommitDoc(() => res.doc, true, { preFinalized: true });
+      if (undoMeta) props.onUpdateUndoMeta(undoMeta);
+    }
+    const cmdMap: Record<string, string> = {};
+    for (const c of res.registeredCommands) cmdMap[c.toUpperCase()] = c;
+    props.onRegisterLispCommands(cmdMap, res.env as Map<string, unknown>);
+    const hostActions = res.requestedHostActions ?? (res.requestedActions ?? []).map((a) => ({ action: a, doc: res.doc, keepDirty: false }));
+    for (const ha of hostActions) props.onRunHostAction(ha.action, ha.doc, ha.keepDirty);
+    const diff = diffDrawing(doc, res.doc);
+    const lines: OutputLine[] = res.output.map((t) => ({ kind: 'info', text: t }));
+    lines.push({ kind: 'ok', text: `${label} finished: ${describeDrawingDiff({ ...diff, created: diff.created.length })}.` });
+    const registered = res.registeredCommands.map((c) => c.toUpperCase());
+    if (registered.length) {
+      lines.push({
+        kind: 'ok',
+        text: `New command${registered.length > 1 ? 's' : ''} ready: ${registered.join(', ')} — type it in the command line or click Run below.`,
+      });
+      // Keep a startup copy in sync with the code that just ran.
+      const name = startupNameFor(registered);
+      if (props.startupActive && !codeOverride && isInStartup(name)) {
+        const r = upsertStartupLisp(name, code);
+        if (r.ok) lines.push({ kind: 'info', text: `Startup copy "${name}" updated.` });
+      }
+    }
+    setOutput(lines);
+    if (!codeOverride) {
+      setNewCommands(registered);
+      setRanCode(code);
+    }
+    props.onLog(lines.map((l) => l.text));
+    finishRun(res.doc !== doc, res.doc, [...diff.created, ...diff.changedIds]);
+  };
+
+  /** "Run NAME" button: runs the new LISP command right here, with its output and result in the console. */
+  const runNewCommand = (name: string) => runLisp(`(c:${name})`, name);
+
+  const runScr = () => {
+    const res = runCadScript(buf.code, doc, props.hostHistory, props.lispEnv, selectedIds, props.aliases);
+    const undoMeta = res.undoMetaMutated
+      ? { undoGroupStarts: res.undoGroupStarts, undoMarks: res.undoMarks, undoControl: res.undoControl, undoAuto: res.undoAuto }
+      : undefined;
+    if (!(res.error && res.commandsExecuted === 0)) {
+      if (res.hostHistoryMutated && res.undoStack && res.redoStack) {
+        props.onApplyScriptHistory(res.doc, res.undoStack, res.redoStack, undoMeta);
+      } else {
+        if (res.commandsExecuted > 0 && res.doc !== doc) props.onCommitDoc(() => res.doc, true, { preFinalized: true });
+        if (undoMeta) props.onUpdateUndoMeta(undoMeta);
+      }
+      if (res.lispEnv) {
+        const cmdMap: Record<string, string> = {};
+        for (const c of res.registeredCommands ?? []) cmdMap[c.toUpperCase()] = c;
+        props.onRegisterLispCommands(cmdMap, res.lispEnv as Map<string, unknown>);
+      }
+      const hostActions = res.requestedHostActions ?? (res.requestedActions ?? []).map((a) => ({ action: a, doc: res.doc, keepDirty: false }));
+      for (const ha of hostActions) props.onRunHostAction(ha.action, ha.doc, ha.keepDirty);
+    }
+    const diff = diffDrawing(doc, res.doc);
+    if (res.error) {
+      const errText = `${res.error}${res.commandsExecuted ? ` (${res.commandsExecuted} command(s) ran before the error)` : ''}`;
+      reportError(errText, res.logs.slice(-6));
+      // Partial result before the error: show it. On narrow screens the dock steps aside like after a
+      // successful run, so the error also goes to the command log where it stays readable.
+      const touched = [...diff.created, ...diff.changedIds];
+      if (res.doc !== doc) {
+        // Also when the partial run only deleted objects: step aside so the result is visible.
+        props.onLog([`Script stopped: ${errText}`]);
+        finishRun(true, res.doc, touched);
+      }
+      return;
+    }
+    const lines: OutputLine[] = [
+      { kind: 'ok', text: `Script finished: ${res.commandsExecuted} command(s), ${describeDrawingDiff({ ...diff, created: diff.created.length })}.` },
+      ...res.logs.slice(-8).map((t) => ({ kind: 'info' as const, text: t })),
+    ];
+    setOutput(lines);
+    props.onLog([lines[0].text]);
+    finishRun(res.doc !== doc, res.doc, [...diff.created, ...diff.changedIds]);
+  };
+
+  const runJs = () => {
+    const ps = paperSpaceProblem();
+    if (ps) {
+      reportError(ps);
+      return;
+    }
+    const jobId = ++jobRef.current;
+    const snapDoc = doc;
+    jsAbortRef.current?.abort();
+    const ctrl = new AbortController();
+    jsAbortRef.current = ctrl;
+    setJsBusy(true);
+    setOutput([{ kind: 'info', text: 'Running…' }], 'js');
+    props.onBeforeJsRun?.();
+    void runJsMacro(buf.code, snapDoc, { selectedIds, signal: ctrl.signal })
+      .then((res) => {
+        if (!mountedRef.current || jobRef.current !== jobId) return;
+        if (!res.ok) {
+          reportError(res.error ?? 'Macro failed.', res.logs, 'js');
+          return;
+        }
+        const counts = {
+          created: res.createdIds.length,
+          changed: res.modifiedEntities?.length ?? 0,
+          deleted: res.deletedIds?.length ?? 0,
+          layers: res.addedLayers?.length ?? 0,
+        };
+        const changedDrawing = counts.created + counts.changed + counts.deleted + counts.layers > 0;
+        const check = tryApplyJsPluginDelta(liveDocRef.current, res, snapDoc);
+        if (!check.applied) {
+          const why = check.conflictReason ?? 'Macro result discarded because the drawing changed.';
+          if (!changedDrawing) {
+            // A read-only macro changed nothing: show its output, with a note that the values may be out of date.
+            const note = staleNoteFor(why);
+            setOutput([...res.logs.map((t) => ({ kind: 'info' as const, text: t })), { kind: 'info', text: `Note: ${note} — these values may be out of date. Run it again to refresh them.` }], 'js');
+            return;
+          }
+          reportError(why, res.logs, 'js');
+          return;
+        }
+        const summary = `JavaScript finished: ${describeDrawingDiff(counts)}.`;
+        const succeed = (resultDoc: CadDocument) => {
+          if (mountedRef.current) setOutput([...res.logs.map((t) => ({ kind: 'info' as const, text: t })), { kind: 'ok', text: summary }], 'js');
+          props.onLog([summary]);
+          finishRun(changedDrawing, resultDoc, [...res.createdIds, ...(res.modifiedEntities ?? []).map((e) => e.id)]);
+        };
+        // A read-only macro (e.g. only cad.log) must not dirty the drawing or add an empty undo step.
+        if (!changedDrawing) {
+          succeed(check.doc);
+          return;
+        }
+        if (mountedRef.current) setOutput([...res.logs.map((t) => ({ kind: 'info' as const, text: t })), { kind: 'info', text: 'Applying the result…' }], 'js');
+        // Report success only once the commit has really been applied (TRACE, constraints… can still reject it).
+        props.onCommitDoc((d) => applyJsPluginDelta(d, res, snapDoc), true, {
+          onOutcome: (applied, _rejected, finalDoc) => {
+            if (applied) succeed(finalDoc ?? check.doc);
+            else
+              reportError(
+                liveDocRef.current.activeTraceId
+                  ? 'TRACE is active: the base drawing is protected, so the macro could not move, delete or restyle it. Nothing was changed. Click "Exit Trace" (or run a macro that only adds new objects) and run it again.'
+                  : 'Macro result was not applied: the drawing is protected or changed while it ran. Nothing was changed. Run it again.',
+                res.logs,
+                'js',
+              );
+          },
+        });
+      })
+      .finally(() => {
+        if (mountedRef.current && jobRef.current === jobId) setJsBusy(false);
+      });
+  };
+
+  const run = () => {
+    if (lang === 'js') runJs();
+    else if (lang === 'lisp') runLisp();
+    else runScr();
+  };
+
+  const cancelJs = () => {
+    jobRef.current++;
+    jsAbortRef.current?.abort();
+    setJsBusy(false);
+    setOutput([{ kind: 'error', text: 'Macro cancelled.' }], 'js');
+    taRef.current?.focus({ preventScroll: true });
+  };
+  cancelRef.current = cancelJs;
+
+  const onLoadFile = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const f = e.target.files?.[0];
+    e.target.value = '';
+    if (!f) return;
+    const lower = f.name.toLowerCase();
+    const target: ScriptLang = lower.endsWith('.scr') ? 'scr' : lower.endsWith('.lsp') ? 'lisp' : lower.endsWith('.js') ? 'js' : lang;
+    void f.text().then((txt) => {
+      if (!mountedRef.current) return; // the console was closed while the file was read
+      const buffer = { code: txt, fileName: f.name };
+      pendingFile.current = { lang: target, buffer };
+      props.onBufferChange(target, buffer);
+      if (target === 'lisp') {
+        setNewCommands([]);
+        setStartupMsg(null);
+      }
+      if (target !== lang) {
+        prevLangRef.current = target;
+        props.onLangChange(target);
+      }
+      setOutput([{ kind: 'info', text: `Loaded "${f.name}" (${txt.split('\n').length} lines). Press ${SCRIPT_LANG_INFO[target].run} to run it.` }], target);
+    });
+  };
+
+  const onSaveFile = () => {
+    const name = buf.fileName ?? `macro${info.ext}`;
+    const blob = new Blob([buf.code], { type: 'text/plain;charset=utf-8' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = name;
+    document.body.appendChild(a);
+    a.click();
+    document.body.removeChild(a);
+    setTimeout(() => URL.revokeObjectURL(url), 0);
+    setOutput([{ kind: 'info', text: `Saved "${name}" to your downloads.` }]);
+  };
+
+  const removeStartup = (name: string) => {
+    const r = removeStartupLisp(name);
+    if (!r.ok) {
+      setStartupMsg(r.error ?? 'Could not remove the startup file.');
+      return;
+    }
+    setStartupNames(r.files.map((f) => f.name));
+    setStartupMsg(`"${name}" removed from startup.`);
+  };
+
+  const toggleStartup = (on: boolean) => {
+    if (!props.startupActive) return;
+    if (!on) {
+      removeStartup(startupName);
+      return;
+    }
+    if (ranCode !== buf.code) {
+      setStartupMsg('The code changed since it last ran — run it again (Ctrl+Enter) before adding it to startup.');
+      return;
+    }
+    const r = upsertStartupLisp(startupName, ranCode);
+    if (!r.ok) {
+      setStartupMsg(r.error ?? 'Could not save.');
+      return;
+    }
+    setStartupNames(r.files.map((f) => f.name));
+    setStartupMsg(`"${startupName}" now loads in every drawing (its commands only — it never changes a drawing on open).`);
+  };
+
+  return (
+    <aside
+      className="cad-dock-panel right-dock script-dock"
+      data-testid="script-console"
+      aria-label="Scripts and macros"
+      onKeyDown={(e) => {
+        // Esc: stop a running macro first, otherwise close the console (the code is kept).
+        if (e.key !== 'Escape' || e.defaultPrevented) return;
+        e.preventDefault();
+        e.stopPropagation();
+        if (jsBusy) cancelJs();
+        else props.onClose();
+      }}
+    >
+      <div className="dock-header">
+        <span>Scripts &amp; Macros</span>
+        <span style={{ display: 'inline-flex', gap: 4 }}>
+          <button type="button" className="dock-close" title="Help for this language (F1)" aria-label="Help" onClick={() => props.onOpenHelp(info.help)}>
+            ?
+          </button>
+          <button type="button" className="dock-close" title="Close (Esc) — your code is kept" aria-label="Close script console" onClick={() => props.onClose()}>
+            ✕
+          </button>
+        </span>
+      </div>
+      <div className="dock-body script-dock-body">
+        <div className="script-lang-tabs" role="tablist" aria-label="Language">
+          {LANG_ORDER.map((l) => (
+            <button
+              key={l}
+              type="button"
+              role="tab"
+              aria-selected={lang === l}
+              data-testid={`script-lang-${l}`}
+              className={`mini-btn ${lang === l ? 'accent' : ''}`}
+              onClick={() => switchLang(l)}
+            >
+              {SCRIPT_LANG_INFO[l].tab}
+            </button>
+          ))}
+        </div>
+        <p className="prop-hint script-intro">{info.intro}</p>
+        <div className="mini-row script-toolbar">
+          <button type="button" className="mini-btn" onClick={() => fileRef.current?.click()} data-testid="script-load">
+            Load…
+          </button>
+          <input
+            ref={fileRef}
+            type="file"
+            accept=".lsp,.scr,.js,.txt"
+            style={{ display: 'none' }}
+            data-testid="script-file-input"
+            onChange={onLoadFile}
+          />
+          <button type="button" className="mini-btn" onClick={onSaveFile} data-testid="script-save">
+            Save…
+          </button>
+          <select
+            className="script-example-select"
+            aria-label="Insert example"
+            value=""
+            onChange={(e) => {
+              const ex = SCRIPT_EXAMPLES[lang][Number(e.target.value)];
+              if (ex) {
+                setCode(ex.code, null);
+                if (lang === 'lisp') {
+                  setNewCommands([]);
+                  setStartupMsg(null);
+                }
+                setOutput([{ kind: 'info', text: `Example "${ex.label}" inserted. Press ${info.run}.` }]);
+              }
+            }}
+          >
+            <option value="">Example…</option>
+            {SCRIPT_EXAMPLES[lang].map((ex, i) => (
+              <option key={ex.label} value={i}>
+                {ex.label}
+              </option>
+            ))}
+          </select>
+        </div>
+        {buf.fileName && <div className="prop-hint script-file-name">File: {buf.fileName}</div>}
+        <div className="script-editor">
+          <div className="script-gutter" ref={gutterRef} aria-hidden="true">
+            {Array.from({ length: lineCount }, (_, i) => (
+              <div key={i}>{i + 1}</div>
+            ))}
+          </div>
+          <textarea
+            ref={taRef}
+            data-testid="script-editor"
+            aria-label={`${info.tab} code`}
+            spellCheck={false}
+            value={buf.code}
+            onChange={(e) => setCode(e.target.value)}
+            onScroll={(e) => {
+              if (gutterRef.current) gutterRef.current.scrollTop = e.currentTarget.scrollTop;
+            }}
+            onKeyDown={(e) => {
+              if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) {
+                e.preventDefault();
+                if (!jsBusy) run();
+              }
+            }}
+          />
+        </div>
+        <div className="script-context">
+          <label>
+            New objects go on layer{' '}
+            <select value={doc.currentLayer || '0'} onChange={(e) => props.onSetCurrentLayer(e.target.value)} data-testid="script-layer">
+              {doc.layers.map((l) => (
+                <option key={l.name} value={l.name}>
+                  {l.name}
+                </option>
+              ))}
+            </select>
+          </label>
+          <span className="prop-hint" data-testid="script-selection-info">
+            {selCount
+              ? `${selCount} selected object${selCount === 1 ? '' : 's'} → ${lang === 'js' ? 'cad.getSelection()' : lang === 'lisp' ? '(ssget "I")' : 'used by MOVE/ERASE…'}`
+              : 'Nothing selected (select objects first if the code should work on them).'}
+          </span>
+        </div>
+        <div className="mini-row">
+          <button
+            type="button"
+            className="btn-primary"
+            data-testid="script-run"
+            disabled={jsBusy || (lang === 'js' && !isJsMacroSupported())}
+            title={lang === 'js'
+              ? 'Run (Ctrl+Enter). One Ctrl+Z undoes the whole run.'
+              : 'Run (Ctrl+Enter). One Ctrl+Z normally undoes the run. Code or drawing UNDO settings can change this.'}
+            onClick={run}
+          >
+            {jsBusy ? (lang === 'js' ? 'Running…' : 'JS macro running… (Esc cancels)') : info.run}
+          </button>
+          {jsBusy && (
+            <button type="button" className="btn-secondary" onClick={cancelJs}>
+              Cancel
+            </button>
+          )}
+        </div>
+        {lang === 'js' && !isJsMacroSupported() && (
+          <div className="prop-hint" data-testid="script-js-unsupported">
+            This browser cannot run JavaScript macros (it has no Web Workers). Switch to the LISP or .scr tab — they work here.
+          </div>
+        )}
+        {output.length > 0 && (
+          <div className="script-output" role="status" aria-live="polite" data-testid="script-output">
+            {output.map((o, i) => (
+              <div key={i} className={`script-out-${o.kind}`}>
+                {o.text}
+              </div>
+            ))}
+          </div>
+        )}
+        {lang === 'lisp' && loadedNewCommands.length < newCommands.length && (
+          <div className="prop-hint" data-testid="script-cmds-other-drawing">
+            {newCommands.filter((c) => !loadedNewCommands.includes(c)).join(', ')} {newCommands.length - loadedNewCommands.length === 1 ? 'is' : 'are'} loaded in
+            another drawing only — run the file again here to use {newCommands.length - loadedNewCommands.length === 1 ? 'it' : 'them'} in this drawing.
+          </div>
+        )}
+        {lang === 'lisp' && loadedNewCommands.length > 0 && (
+          <div className="script-newcmds">
+            {loadedNewCommands.map((c) => (
+              <button key={c} type="button" className="mini-btn accent" data-testid={`script-run-cmd-${c}`} disabled={jsBusy} onClick={() => runNewCommand(c)}>
+                Run {c}
+              </button>
+            ))}
+            <label className="check-inline">
+              <input
+                type="checkbox"
+                checked={inStartup}
+                disabled={!props.startupActive || (!inStartup && ranCode !== buf.code)}
+                onChange={(e) => toggleStartup(e.target.checked)}
+                data-testid="script-startup-toggle"
+              />
+              <span className="script-startup-name">
+                Load {startupName} in every drawing
+                {!props.startupActive
+                  ? <span className="prop-hint"> (enable Preview features in Settings first)</span>
+                  : !inStartup && ranCode !== buf.code && <span className="prop-hint"> (run the edited code first)</span>}
+              </span>
+            </label>
+          </div>
+        )}
+        {startupMsg && lang === 'lisp' && <div role="status" className="prop-hint script-startup-status">{startupMsg}</div>}
+        {lang === 'lisp' && startupNames.length > 0 && (
+          <details className="script-details">
+            <summary>{props.startupActive ? 'Loaded in every drawing' : 'Startup files (Preview features off)'} ({startupNames.length})</summary>
+            {startupNames.map((n) => (
+              <div key={n} className="mini-row" style={{ justifyContent: 'space-between' }}>
+                <span className="script-startup-name">{n}</span>
+                <button type="button" className="mini-btn" aria-label={`Stop loading ${n}`} onClick={() => removeStartup(n)}>
+                  ×
+                </button>
+              </div>
+            ))}
+          </details>
+        )}
+        {lang === 'js' && (
+          <details className="script-details">
+            <summary>cad API</summary>
+            <pre className="script-api">{JS_MACRO_API_DOC}</pre>
+          </details>
+        )}
+      </div>
+    </aside>
+  );
+};
