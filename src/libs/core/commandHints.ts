@@ -447,7 +447,7 @@ export const RIBBON_COMMAND_LOCATIONS: Readonly<Record<string, readonly RibbonCo
   EXPORTALLPDF: [{ location: 'output' }],
   TILEDPLOT: [{ location: 'output' }],
   BATCHEXPORT: [{ location: 'output' }],
-  SPLITPARTS: [{ location: 'output' }, { location: 'tools' }],
+  SPLITPARTS: [{ location: 'output', feature: 'split_parts' }, { location: 'tools', feature: 'split_parts' }],
   SHEETSET: [{ location: 'output', feature: 'sheets_publish_packaging' }],
   ETRANSMIT: [{ location: 'output', feature: 'sheets_publish_packaging' }],
   PUBLISH: [{ location: 'output', feature: 'sheets_publish_packaging' }],

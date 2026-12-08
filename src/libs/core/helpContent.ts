@@ -420,7 +420,7 @@ export const HELP_ARTICLES: readonly HelpArticle[] = [
   },
   {
     id: 'scripting-automation',
-    requiresFeatures: ['automation_scripting', 'compare_data_qa'],
+    requiresFeatures: ['automation_scripting'],
     category: 'desktop-tips',
     categoryLabel: HELP_CATEGORY_LABELS['desktop-tips'],
     title: 'CAD LISP (.lsp), Batch Scripts (.scr), DWG Compare & Audit',
@@ -634,6 +634,7 @@ export const HELP_ARTICLES: readonly HelpArticle[] = [
     category: 'files-plot',
     categoryLabel: HELP_CATEGORY_LABELS['files-plot'],
     title: 'Split Parts',
+    requiresFeatures: ['split_parts'],
     summary: 'Automatically split customer sheets containing multiple parts into separate DXF/DWG/F2D/SVG files while deleting or moving material & quantity text into free custom property fields.',
     keywords: [
       'split', 'splitparts', 'parts', 'multi-part', 'emner', 'opdel', 'material', 'quantity',

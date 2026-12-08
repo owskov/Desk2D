@@ -1744,9 +1744,9 @@ const UnitsModal: React.FC<{
             </span>
           </label>
           <p className="prop-hint" style={{ margin: '4px 0 6px' }}>
-            By default Desk2D shows only verified Core 2D Drafting tools. Enable Preview Features to reveal
-            Parametric Constraints, CNC/CAM, Symbol Palettes, CAD LISP, Compare/BOM, XREFs &amp; Power Tools
-            while their CAD workflows are being verified. Existing DWG/DXF drawings always open and save normally.
+            By default Desk2D shows all verified Core and graduated 2D CAD tools. Enable Preview Features to reveal
+            CNC/CAM, Split Parts, Scripts &amp; Macros (LISP/.scr/JS), Regions/Booleans, Tables/GD&amp;T &amp; DXF Laser Cleanup
+            while their workflows are finalized. Existing DWG/DXF drawings always open and save normally.
           </p>
           <div className="settings-ribbon-tabs-section">
             <div className="settings-ribbon-tabs-header">

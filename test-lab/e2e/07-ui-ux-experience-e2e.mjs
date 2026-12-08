@@ -38,7 +38,7 @@ function readExpectedDefaultCoreTabs() {
     if (!graduated) continue;
     for (const tm of tabsRaw.matchAll(/'([a-z]+)'/g)) active.add(tm[1]);
   }
-  const order = ['home', 'insert', 'annotate', 'parametric', 'view', 'tools', 'output'];
+  const order = ['home', 'insert', 'annotate', 'parametric', 'view', 'tools', 'poweredit', 'output'];
   const labels = {
     home: 'Home',
     insert: 'Insert',
@@ -46,6 +46,7 @@ function readExpectedDefaultCoreTabs() {
     parametric: 'Parametric',
     view: 'View',
     tools: 'Tools',
+    poweredit: 'Power Edit',
     output: 'Output',
   };
   return order.filter((t) => active.has(t)).map((t) => labels[t]);
