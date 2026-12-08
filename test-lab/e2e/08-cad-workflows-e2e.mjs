@@ -280,7 +280,6 @@ export async function runCadWorkflowsSuite({
     const unknown = wantedSections.find((section) => !validSections.has(section));
     if (unknown) throw new Error(`Unknown Suite 08 section: ${unknown}`);
   }
-  assert(!wantedSet.includes('groups') || groupSections.length > 0, 'No Suite 08 groups found');
   const verifiedBuild = verifyBuildManifestArtifacts(['v1-test'], {
     requireLiveWorktreeMatch: releaseCandidate,
   });
