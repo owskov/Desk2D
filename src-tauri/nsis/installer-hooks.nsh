@@ -18,12 +18,15 @@ Var Desk2DRepairMode
 Var Desk2DRepairTargetDir
 Var Desk2DApprovedDowngradeVer
 Var Desk2DMaintUninst
+Var Desk2DMaintExpectedVer
+Var Desk2DMaintExpectedDir
 Var Desk2DPinMainHandle
 Var Desk2DPinUninstHandle
 Var Desk2DUserLockHandle
 Var Desk2DUninstUserLockHandle
 Var Desk2DUninstOwnsReg
 Var Desk2DUninstOwnsManu
+Var Desk2DUninstCanDeleteAppData
 Var Desk2DUninstHadDirLock
 Var Desk2DPreupdateSwapped
 Var Desk2DUninstSwapped
@@ -36,12 +39,10 @@ Var Desk2DRestoreSucceeded
 Var Desk2DRollbackMsgKind
 Var Desk2DVerRestoreFailed
 Var Desk2DLastCopyErr
-Var Desk2DNsisGlobalEvent
-Var Desk2DNsisLocalEvent
+Var Desk2DNsisAdminNs
 Var Desk2DNsisGlobalMutex
 Var Desk2DNsisLocalMutex
-Var Desk2DUninstGlobalEvent
-Var Desk2DUninstLocalEvent
+Var Desk2DUninstAdminNs
 Var Desk2DUninstGlobalMutex
 Var Desk2DUninstLocalMutex
 Var Desk2DNsisRegRoot
@@ -201,37 +202,111 @@ Function un.Desk2DAcquireUserTempLock
   !insertmacro Desk2DAcquireUserTempLockBody "un"
 FunctionEnd
 
-; Dekker cross-session mutual-exclusion check for elevated Admin processes:
-; Scans volatile HKCU\Software\Desk2D_NsisActive (64-bit view) AFTER Admin has acquired
-; Global\Desk2D_NsisActive_Lock, without ever touching the user's filesystem across UAC.
-; Returns "1" if ANY live Desk2D non-admin installer/uninstaller (exact PID + CreationTime +
-; STILL_ACTIVE) or unreadable error is present (fail closed), or "0" if confirmed none.
+; Acquires an Admin-only, process-owned Windows Private Object Namespace bound to
+; BUILTIN\Administrators (S-1-5-32-544). Standard users CANNOT create, open, or squat on this
+; namespace (CreatePrivateNamespaceW returns NULL + ERROR_ACCESS_DENIED), and a second elevated
+; Admin receives NULL + ERROR_ALREADY_EXISTS while the first Admin holds the handle.
+; Automatically destroyed by the kernel on ClosePrivateNamespace(..., 1) or process exit.
+; Stack out: open HANDLE on success, "0" on contention/error. Preserves $0-$4.
+!macro Desk2DAcquireAdminPrivateNsBody _uid
+  Push $0 ; bd handle / result
+  Push $1 ; ns handle
+  Push $2 ; admin SID
+  Push $3 ; scratch rc
+  Push $4 ; 8-byte ptr slot for &bd
+
+  StrCpy $0 "0"
+  StrCpy $1 "0"
+  StrCpy $2 "0"
+  StrCpy $4 "0"
+
+  System::Alloc 8
+  Pop $4
+  StrCmp $4 "0" desk2d_pns_fail_${_uid}
+  StrCmp $4 "" desk2d_pns_fail_${_uid}
+
+  System::Call 'kernel32::CreateBoundaryDescriptorW(w "Desk2D_AdminLock_BD", i 0) p .r0'
+  StrCmp $0 "0" desk2d_pns_fail_${_uid}
+  StrCmp $0 "-1" desk2d_pns_fail_${_uid}
+  System::Call '*$4(p r0)'
+
+  System::Call 'advapi32::ConvertStringSidToSidW(w "S-1-5-32-544", *p .r2) i .r3'
+  IntCmp $3 0 desk2d_pns_fail_${_uid}
+  StrCmp $2 "0" desk2d_pns_fail_${_uid}
+
+  System::Call 'kernel32::AddSIDToBoundaryDescriptor(p r4, p r2) i .r3'
+  System::Call '*$4(p .r0)'
+  IntCmp $3 0 desk2d_pns_fail_${_uid}
+
+  System::Call 'kernel32::CreatePrivateNamespaceW(p 0, p r0, w "Desk2DAdm") p .r1'
+  StrCmp $1 "0" desk2d_pns_fail_${_uid}
+  StrCmp $1 "-1" desk2d_pns_fail_${_uid}
+  Goto desk2d_pns_cleanup_${_uid}
+
+desk2d_pns_fail_${_uid}:
+  StrCpy $1 "0"
+desk2d_pns_cleanup_${_uid}:
+  StrCmp $0 "0" desk2d_pns_cl_sid_${_uid}
+  StrCmp $0 "-1" desk2d_pns_cl_sid_${_uid}
+  System::Call 'kernel32::DeleteBoundaryDescriptor(p r0)'
+desk2d_pns_cl_sid_${_uid}:
+  StrCmp $2 "0" desk2d_pns_cl_mem_${_uid}
+  System::Call 'kernel32::LocalFree(p r2)'
+desk2d_pns_cl_mem_${_uid}:
+  StrCmp $4 "0" desk2d_pns_pop_${_uid}
+  StrCmp $4 "" desk2d_pns_pop_${_uid}
+  System::Free $4
+desk2d_pns_pop_${_uid}:
+  StrCpy $0 $1
+  Pop $4
+  Pop $3
+  Pop $2
+  Pop $1
+  Exch $0
+!macroend
+
+Function Desk2DAcquireAdminPrivateNs
+  !insertmacro Desk2DAcquireAdminPrivateNsBody "inst"
+FunctionEnd
+
+Function un.Desk2DAcquireAdminPrivateNs
+  !insertmacro Desk2DAcquireAdminPrivateNsBody "un"
+FunctionEnd
+
+; Dekker cross-session mutual-exclusion check against volatile <root>\Software\Desk2D_NsisActive
+; (64-bit view). Called by Admin with HKCU (-2147483647) after publishing HKLM, and by Non-admin
+; with HKLM (-2147483646) after publishing HKCU — zero filesystem UAC exposure, and zero standard-user
+; squatting surface (only Admins can write HKLM\Software\Desk2D_NsisActive).
+; Returns "1" if ANY live matching Desk2D process (exact PID + STILL_ACTIVE + CreationTime, or
+; non-87 OpenProcess error such as ERROR_ACCESS_DENIED on an elevated PID) is present, or "0" if none.
+; Stack in:  Push regRoot (-2147483647 or -2147483646); Call [un.]Desk2DHasLiveNsisInRoot; Pop $live
 ; Preserves $0-$9.
-!macro Desk2DHasLiveHkcuNsisBody _uid
-  Push $0 ; hKey / result
+!macro Desk2DHasLiveNsisInRootBody _uid
+  Exch $0 ; regRoot -> becomes hKey / result
   Push $1 ; rc / scratch
   Push $2 ; enum index
   Push $3 ; buf (264 B: [0..127] name WCHAR[64], [128..255] data WCHAR[64], [256..259] cch, [260..263] cb)
-  Push $4 ; ptr cchName / pid
-  Push $5 ; ptr cbData / creationTime
+  Push $4 ; ptr cchName
+  Push $5 ; ptr cbData
   Push $6 ; regType / hProc
   Push $7 ; ptr data
-  Push $8 ; rc / exitCode / procCt
-  Push $9 ; scratch
+  Push $8 ; rc / exitCode / pid
+  Push $9 ; stored CreationTime
 
+  StrCpy $1 $0 ; $1 = regRoot
   StrCpy $0 "0"
   StrCpy $3 "0"
-  ; HKEY_CURRENT_USER = -2147483647, KEY_QUERY_VALUE | KEY_WOW64_64KEY = 0x0101
-  System::Call 'advapi32::RegOpenKeyExW(p -2147483647, w "Software\Desk2D_NsisActive", i 0, i 0x0101, *p .r0) i .r1'
-  IntCmp $1 2 desk2d_hkcu_none_${_uid}
-  IntCmp $1 0 0 desk2d_hkcu_live_${_uid} desk2d_hkcu_live_${_uid}
-  StrCmp $0 "0" desk2d_hkcu_live_${_uid}
-  StrCmp $0 "-1" desk2d_hkcu_live_${_uid}
+  ; KEY_QUERY_VALUE | KEY_WOW64_64KEY = 0x0101
+  System::Call 'advapi32::RegOpenKeyExW(p r1, w "Software\Desk2D_NsisActive", i 0, i 0x0101, *p .r0) i .r1'
+  IntCmp $1 2 desk2d_hroot_none_${_uid}
+  IntCmp $1 0 0 desk2d_hroot_live_${_uid} desk2d_hroot_live_${_uid}
+  StrCmp $0 "0" desk2d_hroot_live_${_uid}
+  StrCmp $0 "-1" desk2d_hroot_live_${_uid}
 
   System::Alloc 264
   Pop $3
-  StrCmp $3 "0" desk2d_hkcu_live_${_uid}
-  StrCmp $3 "" desk2d_hkcu_live_${_uid}
+  StrCmp $3 "0" desk2d_hroot_live_${_uid}
+  StrCmp $3 "" desk2d_hroot_live_${_uid}
 
   System::Int64Op $3 + 128
   Pop $7
@@ -241,64 +316,65 @@ FunctionEnd
   Pop $5
   StrCpy $2 0
 
-desk2d_hkcu_loop_${_uid}:
+desk2d_hroot_loop_${_uid}:
   System::Call 'ntdll::RtlZeroMemory(p r3, p 256)'
   System::Call '*$4(i 64, i 128)'
   System::Call 'advapi32::RegEnumValueW(p r0, i r2, p r3, p r4, p 0, *i .r6, p r7, p r5) i .r8'
-  IntCmp $8 259 desk2d_hkcu_none_${_uid} ; ERROR_NO_MORE_ITEMS
-  IntCmp $8 0 0 desk2d_hkcu_live_${_uid} desk2d_hkcu_live_${_uid}
+  IntCmp $8 259 desk2d_hroot_none_${_uid} ; ERROR_NO_MORE_ITEMS
+  IntCmp $8 0 0 desk2d_hroot_live_${_uid} desk2d_hroot_live_${_uid}
   IntOp $2 $2 + 1
-  IntCmp $6 1 0 desk2d_hkcu_loop_${_uid} desk2d_hkcu_loop_${_uid} ; REG_SZ only
+  IntCmp $6 1 0 desk2d_hroot_loop_${_uid} desk2d_hroot_loop_${_uid} ; REG_SZ only
 
   ; Read PID string ($8) and stored CreationTime FILETIME string ($9)
   System::Call '*$3(&w64 .r8)'
   System::Call '*$7(&w64 .r9)'
-  StrCmp $8 "" desk2d_hkcu_loop_${_uid}
-  StrCmp $9 "" desk2d_hkcu_loop_${_uid}
+  StrCmp $8 "" desk2d_hroot_loop_${_uid}
+  StrCmp $9 "" desk2d_hroot_loop_${_uid}
 
   ; OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION = 0x1000, FALSE, pid)
   System::Call 'kernel32::OpenProcess(i 0x1000, i 0, i r8) p .r6 ?e'
   Pop $1
-  StrCmp $6 "0" desk2d_hkcu_open_err_${_uid}
-  StrCmp $6 "-1" desk2d_hkcu_open_err_${_uid}
+  StrCmp $6 "0" desk2d_hroot_open_err_${_uid}
+  StrCmp $6 "-1" desk2d_hroot_open_err_${_uid}
 
   ; Check STILL_ACTIVE (259) and exact CreationTime FILETIME match
   System::Call 'kernel32::GetExitCodeProcess(p r6, *i .r1) i .r8'
-  IntCmp $8 0 desk2d_hkcu_close_live_${_uid}
-  IntCmp $1 259 desk2d_hkcu_chk_times_${_uid}
+  IntCmp $8 0 desk2d_hroot_close_live_${_uid}
+  IntCmp $1 259 desk2d_hroot_chk_times_${_uid}
   System::Call 'kernel32::CloseHandle(p r6)'
-  Goto desk2d_hkcu_loop_${_uid}
+  Goto desk2d_hroot_loop_${_uid}
 
-desk2d_hkcu_chk_times_${_uid}:
+desk2d_hroot_chk_times_${_uid}:
   Push $5
   System::Call 'kernel32::GetProcessTimes(p r6, *l .r1, *l .r5, *l .r5, *l .r5) i .r8'
   Pop $5
   System::Call 'kernel32::CloseHandle(p r6)'
-  IntCmp $8 0 desk2d_hkcu_live_${_uid}
-  StrCmp $1 $9 desk2d_hkcu_live_${_uid} desk2d_hkcu_loop_${_uid}
+  IntCmp $8 0 desk2d_hroot_live_${_uid}
+  StrCmp $1 $9 desk2d_hroot_live_${_uid} desk2d_hroot_loop_${_uid}
 
-desk2d_hkcu_close_live_${_uid}:
+desk2d_hroot_close_live_${_uid}:
   System::Call 'kernel32::CloseHandle(p r6)'
-  Goto desk2d_hkcu_live_${_uid}
+  Goto desk2d_hroot_live_${_uid}
 
-desk2d_hkcu_open_err_${_uid}:
-  ; ERROR_INVALID_PARAMETER (87) means PID does not exist (stale dead entry). Any other error fails closed.
-  IntCmp $1 87 desk2d_hkcu_loop_${_uid} desk2d_hkcu_live_${_uid} desk2d_hkcu_live_${_uid}
+desk2d_hroot_open_err_${_uid}:
+  ; ERROR_INVALID_PARAMETER (87) means PID does not exist (stale dead entry).
+  ; ERROR_ACCESS_DENIED (5) on an elevated PID or any other error fails closed ("1").
+  IntCmp $1 87 desk2d_hroot_loop_${_uid} desk2d_hroot_live_${_uid} desk2d_hroot_live_${_uid}
 
-desk2d_hkcu_none_${_uid}:
+desk2d_hroot_none_${_uid}:
   StrCpy $1 "0"
-  Goto desk2d_hkcu_cleanup_${_uid}
-desk2d_hkcu_live_${_uid}:
+  Goto desk2d_hroot_cleanup_${_uid}
+desk2d_hroot_live_${_uid}:
   StrCpy $1 "1"
-desk2d_hkcu_cleanup_${_uid}:
-  StrCmp $3 "0" desk2d_hkcu_cl_key_${_uid}
-  StrCmp $3 "" desk2d_hkcu_cl_key_${_uid}
+desk2d_hroot_cleanup_${_uid}:
+  StrCmp $3 "0" desk2d_hroot_cl_key_${_uid}
+  StrCmp $3 "" desk2d_hroot_cl_key_${_uid}
   System::Free $3
-desk2d_hkcu_cl_key_${_uid}:
-  StrCmp $0 "0" desk2d_hkcu_pop_${_uid}
-  StrCmp $0 "-1" desk2d_hkcu_pop_${_uid}
+desk2d_hroot_cl_key_${_uid}:
+  StrCmp $0 "0" desk2d_hroot_pop_${_uid}
+  StrCmp $0 "-1" desk2d_hroot_pop_${_uid}
   System::Call 'advapi32::RegCloseKey(p r0)'
-desk2d_hkcu_pop_${_uid}:
+desk2d_hroot_pop_${_uid}:
   StrCpy $0 $1
   Pop $9
   Pop $8
@@ -312,75 +388,83 @@ desk2d_hkcu_pop_${_uid}:
   Exch $0
 !macroend
 
-Function Desk2DHasLiveHkcuNsis
-  !insertmacro Desk2DHasLiveHkcuNsisBody "inst"
+Function Desk2DHasLiveNsisInRoot
+  !insertmacro Desk2DHasLiveNsisInRootBody "inst"
 FunctionEnd
 
-Function un.Desk2DHasLiveHkcuNsis
-  !insertmacro Desk2DHasLiveHkcuNsisBody "un"
+Function un.Desk2DHasLiveNsisInRoot
+  !insertmacro Desk2DHasLiveNsisInRootBody "un"
 FunctionEnd
 
 ; Extracts and normalizes the parent directory of the executable referenced by an UninstallString
 ; (e.g. `"C:\Program Files\Desk2D\uninstall.exe" /AllUsers` -> `C:\Program Files\Desk2D`).
 ; Returns "" if no executable directory component can be extracted. Preserves $0-$3.
-Function Desk2DExtractParentDir
+!macro Desk2DExtractParentDirBody _uid _normFn _strLocFn
   Exch $0 ; raw command line
   Push $1 ; scratch char / idx
   Push $2 ; exe path
   Push $3 ; len
 
   ; Trim leading spaces
-desk2d_epd_ltrim:
+desk2d_epd_ltrim_${_uid}:
   StrCpy $1 $0 1
-  StrCmp $1 " " 0 desk2d_epd_parse
+  StrCmp $1 " " 0 desk2d_epd_parse_${_uid}
   StrCpy $0 $0 "" 1
-  Goto desk2d_epd_ltrim
+  Goto desk2d_epd_ltrim_${_uid}
 
-desk2d_epd_parse:
-  StrCmp $0 "" desk2d_epd_empty
+desk2d_epd_parse_${_uid}:
+  StrCmp $0 "" desk2d_epd_empty_${_uid}
   StrCpy $1 $0 1
-  StrCmp $1 '"' desk2d_epd_quoted
+  StrCmp $1 '"' desk2d_epd_quoted_${_uid}
 
   ; Unquoted: read up to first space
-  ${StrLoc} $1 $0 " " ">"
-  StrCmp $1 "" 0 desk2d_epd_unq_cut
+  ${${_strLocFn}} $1 $0 " " ">"
+  StrCmp $1 "" 0 desk2d_epd_unq_cut_${_uid}
   StrCpy $2 $0
-  Goto desk2d_epd_find_sep
-desk2d_epd_unq_cut:
+  Goto desk2d_epd_find_sep_${_uid}
+desk2d_epd_unq_cut_${_uid}:
   StrCpy $2 $0 $1
-  Goto desk2d_epd_find_sep
+  Goto desk2d_epd_find_sep_${_uid}
 
-desk2d_epd_quoted:
+desk2d_epd_quoted_${_uid}:
   StrCpy $0 $0 "" 1 ; skip opening quote
-  ${StrLoc} $1 $0 '"' ">"
-  StrCmp $1 "" desk2d_epd_empty
+  ${${_strLocFn}} $1 $0 '"' ">"
+  StrCmp $1 "" desk2d_epd_empty_${_uid}
   StrCpy $2 $0 $1
 
-desk2d_epd_find_sep:
+desk2d_epd_find_sep_${_uid}:
   StrLen $3 $2
-  IntCmp $3 1 desk2d_epd_empty desk2d_epd_empty
-desk2d_epd_walk:
+  IntCmp $3 1 desk2d_epd_empty_${_uid} desk2d_epd_empty_${_uid}
+desk2d_epd_walk_${_uid}:
   IntOp $3 $3 - 1
-  IntCmp $3 0 desk2d_epd_empty desk2d_epd_empty
+  IntCmp $3 0 desk2d_epd_empty_${_uid} desk2d_epd_empty_${_uid}
   StrCpy $1 $2 1 $3
-  StrCmp $1 "\" desk2d_epd_found
-  StrCmp $1 "/" desk2d_epd_found
-  Goto desk2d_epd_walk
+  StrCmp $1 "\" desk2d_epd_found_${_uid}
+  StrCmp $1 "/" desk2d_epd_found_${_uid}
+  Goto desk2d_epd_walk_${_uid}
 
-desk2d_epd_found:
+desk2d_epd_found_${_uid}:
   StrCpy $0 $2 $3
   Push $0
-  Call Desk2DNormalizeDir
+  Call ${_normFn}
   Pop $0
-  Goto desk2d_epd_done
+  Goto desk2d_epd_done_${_uid}
 
-desk2d_epd_empty:
+desk2d_epd_empty_${_uid}:
   StrCpy $0 ""
-desk2d_epd_done:
+desk2d_epd_done_${_uid}:
   Pop $3
   Pop $2
   Pop $1
   Exch $0
+!macroend
+
+Function Desk2DExtractParentDir
+  !insertmacro Desk2DExtractParentDirBody "inst" Desk2DNormalizeDir StrLoc
+FunctionEnd
+
+Function un.Desk2DExtractParentDir
+  !insertmacro Desk2DExtractParentDirBody "un" un.Desk2DNormalizeDir UnStrLoc
 FunctionEnd
 
 ; Returns "1" iff normalized dirA and dirB refer to the exact same non-reparse directory:
@@ -2140,14 +2224,22 @@ desk2d_preguard_quit:
   Quit
 FunctionEnd
 
-; Acquires machine-visible cross-installer activity signals BEFORE checking Global\_MSIExecute:
-;   1. Creates/registers a VOLATILE registry value "<PID>" = "<64-bit CreationTime FILETIME>" under
-;      Software\Desk2D_NsisActive (HKLM for Admin, HKCU for non-Admin — machine-visible to SYSTEM
-;      across ALL sessions without ever passing user-controlled filesystem paths to SYSTEM, immune
-;      to recycled-PID false positives via exact StartTime matching, and cleared on reboot!).
-;   2. Acquires the shared kernel mutex (Global\Desk2D_NsisActive required for Admin; Local\ for non-Admin).
-; Fails closed ("0") if either the volatile registry registration or required mutex fails.
-; Stack out: "1" on success, "0" on fail-closed error. Preserves $0-$5.
+; Acquires un-squattable cross-installer & cross-session mutual exclusion BEFORE Global\_MSIExecute:
+;   - Admin (ZERO filesystem locks; ZERO standard-user DoS surface):
+;       1. Admin-only Private Object Namespace (CreatePrivateNamespaceW bound to S-1-5-32-544,
+;          process-owned, cannot be created or squatted by any standard user).
+;       2. Volatile HKLM\Software\Desk2D_NsisActive\<PID> = <CreationTime FILETIME> (published
+;          under the Admin namespace so at most one Admin mutates HKLM at a time).
+;       3. Best-effort Global\Desk2D_NsisActive & Local\Desk2D_NsisActive mutexes (WiX compat;
+;          never blocks Admin if a standard user squatted \BaseNamedObjects).
+;       4. Dekker scan of HKCU\Software\Desk2D_NsisActive for any live same-account non-admin.
+;   - Non-admin:
+;       1. %LOCALAPPDATA%\Temp\desk2d-user.lck FIRST (process-owned, serializes same-user
+;          non-admins across ALL sessions so at most one mutates HKCU at a time).
+;       2. Volatile HKCU\Software\Desk2D_NsisActive\<PID> = <CreationTime FILETIME>.
+;       3. Best-effort Local\Desk2D_NsisActive mutex (WiX compat).
+;       4. Dekker scan of Admin-only HKLM\Software\Desk2D_NsisActive for any live elevated Admin.
+; Stack out: "1" on success, "0" on contention/error. Preserves $0-$5.
 Function Desk2DAcquireNsisMutex
   Push $0
   Push $1
@@ -2159,8 +2251,28 @@ Function Desk2DAcquireNsisMutex
   UserInfo::GetAccountType
   Pop $1
 
-  ; 1. Machine-visible volatile registry registration (REG_OPTION_VOLATILE = 1, KEY_SET_VALUE|WOW64_64 = 0x0102):
-  ;    value name = <PID>, value data = exact 64-bit process CreationTime FILETIME (100ns ticks).
+  ; Step 1: Acquire primary process-owned exclusive lock BEFORE writing volatile registry keys
+  ; (prevents concurrent RegEnumValueW deletion index-shift AND blocks standard-user DoS on Admin).
+  StrCmp $1 "Admin" desk2d_acq_admin_primary
+
+  ; Non-admin primary lock: per-user Temp lock file
+  StrCmp $Desk2DUserLockHandle "0" 0 desk2d_acq_reg_write
+  Call Desk2DAcquireUserTempLock
+  Pop $0
+  StrCmp $0 "0" desk2d_acq_fail
+  StrCpy $Desk2DUserLockHandle $0
+  Goto desk2d_acq_reg_write
+
+desk2d_acq_admin_primary:
+  ; Admin primary lock: BUILTIN\Administrators-only Private Object Namespace
+  StrCmp $Desk2DNsisAdminNs "0" 0 desk2d_acq_reg_write
+  Call Desk2DAcquireAdminPrivateNs
+  Pop $0
+  StrCmp $0 "0" desk2d_acq_fail
+  StrCpy $Desk2DNsisAdminNs $0
+
+desk2d_acq_reg_write:
+  ; Step 2: Machine-visible volatile registry registration (<PID> = 64-bit CreationTime FILETIME)
   System::Call 'kernel32::GetCurrentProcessId() i .r2'
   System::Call 'kernel32::GetCurrentProcess() p .r4'
   System::Call 'kernel32::GetProcessTimes(p r4, *l .r0, *l .r5, *l .r5, *l .r5) i .r4'
@@ -2168,9 +2280,9 @@ Function Desk2DAcquireNsisMutex
   StrCmp $0 "" desk2d_acq_fail
   StrCpy $5 $0 ; $5 = 64-bit CreationTime FILETIME string
 
-  StrCpy $3 "-2147483647" ; HKEY_CURRENT_USER (sign-extended on x64)
+  StrCpy $3 "-2147483647" ; HKEY_CURRENT_USER
   StrCmp $1 "Admin" 0 desk2d_acq_reg_create
-  StrCpy $3 "-2147483646" ; HKEY_LOCAL_MACHINE (sign-extended on x64)
+  StrCpy $3 "-2147483646" ; HKEY_LOCAL_MACHINE
 desk2d_acq_reg_create:
   System::Call 'advapi32::RegCreateKeyExW(p r3, w "Software\Desk2D_NsisActive", i 0, p 0, i 1, i 0x0102, p 0, *p .r4, p 0) i .r0'
   IntCmp $0 0 0 desk2d_acq_fail desk2d_acq_fail
@@ -2183,122 +2295,55 @@ desk2d_acq_reg_create:
   StrCpy $Desk2DNsisRegRoot $3
   StrCpy $Desk2DNsisRegPid $2
 
-  ; 2. Acquire process-owned kernel events + Win32 mutexes (for WiX OpenMutexW compatibility) +
-  ;    cross-session exclusion (strictly serializing all HKLM Admin operations across all sessions,
-  ;    all same-user HKCU operations across all sessions, and all same-session operations; independent
-  ;    disjoint-hive/disjoint-dir operations by different users in different sessions cannot collide,
-  ;    and same-dir operations are additionally serialized by $INSTDIR\desk2d.lck):
-  ;    - Admin (ZERO filesystem locks — never touches %ProgramData% or %LOCALAPPDATA%):
-  ;        Global\Desk2D_NsisActive_Lock (CreateEventW, err==0, process-owned, immune to standard-user
-  ;        DoS/squatting & worker-thread exit) -> Global\Desk2D_NsisActive (mutex for WiX) ->
-  ;        Local\Desk2D_NsisActive_Lock (CreateEventW, err==0) -> Local\Desk2D_NsisActive (mutex) ->
-  ;        Dekker scan of HKCU\Software\Desk2D_NsisActive for any live same-user non-admin in another session.
-  ;    - Non-admin (wrote HKCU\Software\Desk2D_NsisActive above BEFORE checking Global):
-  ;        %LOCALAPPDATA%\Temp\desk2d-user.lck (same-user cross-session file lock) ->
-  ;        Local\Desk2D_NsisActive_Lock (CreateEventW, err==0) -> Local\Desk2D_NsisActive (mutex) ->
-  ;        verify BOTH Global\Desk2D_NsisActive_Lock AND Global\Desk2D_NsisActive absent (err == 2).
-  StrCmp $1 "Admin" desk2d_acq_admin_mtx
+  ; Step 3: Best-effort WiX compatibility mutexes + Step 4: Dekker scan of opposite hive.
+  StrCmp $1 "Admin" desk2d_acq_admin_post
 
-  ; Non-admin: acquire per-user Temp lock -> Local event -> Local mutex -> verify Global absent.
-  StrCmp $Desk2DUserLockHandle "0" 0 desk2d_acq_nonadmin_levent
-  Call Desk2DAcquireUserTempLock
+  ; Non-admin: best-effort Local\Desk2D_NsisActive mutex (WiX compat) + scan Admin-only HKLM.
+  StrCmp $Desk2DNsisLocalMutex "0" 0 desk2d_acq_na_chk_hklm
+  System::Call 'kernel32::CreateMutexW(p 0, i 0, w "Local\Desk2D_NsisActive") p .r0'
+  StrCmp $0 "0" desk2d_acq_na_chk_hklm
+  StrCmp $0 "-1" desk2d_acq_na_chk_hklm
+  System::Call 'kernel32::WaitForSingleObject(p r0, i 0) i .r4'
+  IntCmp $4 0 desk2d_acq_na_local_owned
+  IntCmp $4 128 desk2d_acq_na_local_owned
+  System::Call 'kernel32::CloseHandle(p r0)'
+  Goto desk2d_acq_na_chk_hklm
+desk2d_acq_na_local_owned:
+  StrCpy $Desk2DNsisLocalMutex $0
+desk2d_acq_na_chk_hklm:
+  Push "-2147483646" ; HKLM
+  Call Desk2DHasLiveNsisInRoot
   Pop $0
-  StrCmp $0 "0" desk2d_acq_fail
-  StrCpy $Desk2DUserLockHandle $0
-desk2d_acq_nonadmin_levent:
-  StrCmp $Desk2DNsisLocalEvent "0" 0 desk2d_acq_nonadmin_local
-  System::Call 'kernel32::SetLastError(i 0)'
-  System::Call 'kernel32::CreateEventW(p 0, i 1, i 0, w "Local\Desk2D_NsisActive_Lock") p .r0 ?e'
-  Pop $4
-  StrCmp $0 "0" desk2d_acq_fail
-  StrCmp $0 "-1" desk2d_acq_fail
-  IntCmp $4 0 desk2d_acq_nonadmin_levent_ok
-  System::Call 'kernel32::CloseHandle(p r0)'
-  Goto desk2d_acq_fail
-desk2d_acq_nonadmin_levent_ok:
-  StrCpy $Desk2DNsisLocalEvent $0
-desk2d_acq_nonadmin_local:
-  StrCmp $Desk2DNsisLocalMutex "0" 0 desk2d_acq_nonadmin_chk_global
-  System::Call 'kernel32::CreateMutexW(p 0, i 0, w "Local\Desk2D_NsisActive") p .r0'
-  StrCmp $0 "0" desk2d_acq_fail
-  StrCmp $0 "-1" desk2d_acq_fail
-  System::Call 'kernel32::WaitForSingleObject(p r0, i 0) i .r4'
-  IntCmp $4 0 desk2d_acq_nonadmin_local_owned
-  IntCmp $4 128 desk2d_acq_nonadmin_local_owned
-  System::Call 'kernel32::CloseHandle(p r0)'
-  Goto desk2d_acq_fail
-desk2d_acq_nonadmin_local_owned:
-  StrCpy $Desk2DNsisLocalMutex $0
-desk2d_acq_nonadmin_chk_global:
-  ; Fail closed if an elevated Admin installer holds Global\Desk2D_NsisActive_Lock or Global\Desk2D_NsisActive.
-  System::Call 'kernel32::OpenEventW(i 0x00100000, i 0, w "Global\Desk2D_NsisActive_Lock") p .r0 ?e'
-  Pop $4
-  StrCmp $0 "0" desk2d_acq_nonadmin_gevent_err
-  StrCmp $0 "-1" desk2d_acq_nonadmin_gevent_err
-  System::Call 'kernel32::CloseHandle(p r0)'
-  Goto desk2d_acq_fail
-desk2d_acq_nonadmin_gevent_err:
-  IntCmp $4 2 0 desk2d_acq_fail desk2d_acq_fail
-  System::Call 'kernel32::OpenMutexW(i 0x00100000, i 0, w "Global\Desk2D_NsisActive") p .r0 ?e'
-  Pop $4
-  StrCmp $0 "0" desk2d_acq_nonadmin_global_err
-  StrCmp $0 "-1" desk2d_acq_nonadmin_global_err
-  System::Call 'kernel32::CloseHandle(p r0)'
-  Goto desk2d_acq_fail
-desk2d_acq_nonadmin_global_err:
-  IntCmp $4 2 desk2d_acq_ok desk2d_acq_fail desk2d_acq_fail
+  StrCmp $0 "0" desk2d_acq_ok desk2d_acq_fail
 
-desk2d_acq_admin_mtx:
-  ; Elevated Admin: Global event -> Global mutex -> Local event -> Local mutex -> HKCU Dekker check.
-  StrCmp $Desk2DNsisGlobalEvent "0" 0 desk2d_acq_admin_global
-  System::Call 'kernel32::SetLastError(i 0)'
-  System::Call 'kernel32::CreateEventW(p 0, i 1, i 0, w "Global\Desk2D_NsisActive_Lock") p .r0 ?e'
-  Pop $4
-  StrCmp $0 "0" desk2d_acq_fail
-  StrCmp $0 "-1" desk2d_acq_fail
-  IntCmp $4 0 desk2d_acq_admin_gevent_ok
-  System::Call 'kernel32::CloseHandle(p r0)'
-  Goto desk2d_acq_fail
-desk2d_acq_admin_gevent_ok:
-  StrCpy $Desk2DNsisGlobalEvent $0
-desk2d_acq_admin_global:
-  StrCmp $Desk2DNsisGlobalMutex "0" 0 desk2d_acq_admin_levent
+desk2d_acq_admin_post:
+  ; Admin: best-effort Global + Local mutexes (WiX compat, never blocks Admin on squat) + scan HKCU.
+  StrCmp $Desk2DNsisGlobalMutex "0" 0 desk2d_acq_adm_try_local
   System::Call 'kernel32::CreateMutexW(p 0, i 0, w "Global\Desk2D_NsisActive") p .r0'
-  StrCmp $0 "0" desk2d_acq_fail
-  StrCmp $0 "-1" desk2d_acq_fail
+  StrCmp $0 "0" desk2d_acq_adm_try_local
+  StrCmp $0 "-1" desk2d_acq_adm_try_local
   System::Call 'kernel32::WaitForSingleObject(p r0, i 0) i .r4'
-  IntCmp $4 0 desk2d_acq_admin_global_owned
-  IntCmp $4 128 desk2d_acq_admin_global_owned
+  IntCmp $4 0 desk2d_acq_adm_global_owned
+  IntCmp $4 128 desk2d_acq_adm_global_owned
   System::Call 'kernel32::CloseHandle(p r0)'
-  Goto desk2d_acq_fail
-desk2d_acq_admin_global_owned:
+  Goto desk2d_acq_adm_try_local
+desk2d_acq_adm_global_owned:
   StrCpy $Desk2DNsisGlobalMutex $0
-desk2d_acq_admin_levent:
-  StrCmp $Desk2DNsisLocalEvent "0" 0 desk2d_acq_admin_local
-  System::Call 'kernel32::SetLastError(i 0)'
-  System::Call 'kernel32::CreateEventW(p 0, i 1, i 0, w "Local\Desk2D_NsisActive_Lock") p .r0 ?e'
-  Pop $4
-  StrCmp $0 "0" desk2d_acq_fail
-  StrCmp $0 "-1" desk2d_acq_fail
-  IntCmp $4 0 desk2d_acq_admin_levent_ok
-  System::Call 'kernel32::CloseHandle(p r0)'
-  Goto desk2d_acq_fail
-desk2d_acq_admin_levent_ok:
-  StrCpy $Desk2DNsisLocalEvent $0
-desk2d_acq_admin_local:
-  StrCmp $Desk2DNsisLocalMutex "0" 0 desk2d_acq_admin_hkcu
+desk2d_acq_adm_try_local:
+  StrCmp $Desk2DNsisLocalMutex "0" 0 desk2d_acq_adm_chk_hkcu
   System::Call 'kernel32::CreateMutexW(p 0, i 0, w "Local\Desk2D_NsisActive") p .r0'
-  StrCmp $0 "0" desk2d_acq_fail
-  StrCmp $0 "-1" desk2d_acq_fail
+  StrCmp $0 "0" desk2d_acq_adm_chk_hkcu
+  StrCmp $0 "-1" desk2d_acq_adm_chk_hkcu
   System::Call 'kernel32::WaitForSingleObject(p r0, i 0) i .r4'
-  IntCmp $4 0 desk2d_acq_admin_local_owned
-  IntCmp $4 128 desk2d_acq_admin_local_owned
+  IntCmp $4 0 desk2d_acq_adm_local_owned
+  IntCmp $4 128 desk2d_acq_adm_local_owned
   System::Call 'kernel32::CloseHandle(p r0)'
-  Goto desk2d_acq_fail
-desk2d_acq_admin_local_owned:
+  Goto desk2d_acq_adm_chk_hkcu
+desk2d_acq_adm_local_owned:
   StrCpy $Desk2DNsisLocalMutex $0
-desk2d_acq_admin_hkcu:
-  Call Desk2DHasLiveHkcuNsis
+desk2d_acq_adm_chk_hkcu:
+  Push "-2147483647" ; HKCU
+  Call Desk2DHasLiveNsisInRoot
   Pop $0
   StrCmp $0 "0" desk2d_acq_ok desk2d_acq_fail
 
@@ -2320,6 +2365,8 @@ FunctionEnd
 Function Desk2DReleaseNsisMutex
   Push $0
   Push $1
+  ; Delete volatile registry registration WHILE still holding the primary lock (Admin Private Namespace
+  ; or Non-admin desk2d-user.lck) so no concurrent same-scope writer can race on the registry key.
   StrCmp $Desk2DNsisRegPid "" desk2d_rel_local_mtx
   StrCmp $Desk2DNsisRegRoot "" desk2d_rel_local_mtx
   StrCmp $Desk2DNsisRegRoot "0" desk2d_rel_local_mtx
@@ -2331,37 +2378,31 @@ desk2d_rel_clear_reg:
   StrCpy $Desk2DNsisRegRoot 0
   StrCpy $Desk2DNsisRegPid ""
 desk2d_rel_local_mtx:
-  StrCmp $Desk2DNsisLocalMutex "" desk2d_rel_local_evt
-  StrCmp $Desk2DNsisLocalMutex "0" desk2d_rel_local_evt
-  StrCmp $Desk2DNsisLocalMutex "-1" desk2d_rel_local_evt
+  StrCmp $Desk2DNsisLocalMutex "" desk2d_rel_global_mtx
+  StrCmp $Desk2DNsisLocalMutex "0" desk2d_rel_global_mtx
+  StrCmp $Desk2DNsisLocalMutex "-1" desk2d_rel_global_mtx
   System::Call 'kernel32::ReleaseMutex(p $Desk2DNsisLocalMutex)'
   System::Call 'kernel32::CloseHandle(p $Desk2DNsisLocalMutex)'
   StrCpy $Desk2DNsisLocalMutex 0
-desk2d_rel_local_evt:
-  StrCmp $Desk2DNsisLocalEvent "" desk2d_rel_user_lck
-  StrCmp $Desk2DNsisLocalEvent "0" desk2d_rel_user_lck
-  StrCmp $Desk2DNsisLocalEvent "-1" desk2d_rel_user_lck
-  System::Call 'kernel32::CloseHandle(p $Desk2DNsisLocalEvent)'
-  StrCpy $Desk2DNsisLocalEvent 0
-desk2d_rel_user_lck:
-  StrCmp $Desk2DUserLockHandle "" desk2d_rel_global_mtx
-  StrCmp $Desk2DUserLockHandle "0" desk2d_rel_global_mtx
-  StrCmp $Desk2DUserLockHandle "-1" desk2d_rel_global_mtx
-  System::Call 'kernel32::CloseHandle(p $Desk2DUserLockHandle)'
-  StrCpy $Desk2DUserLockHandle 0
 desk2d_rel_global_mtx:
-  StrCmp $Desk2DNsisGlobalMutex "" desk2d_rel_global_evt
-  StrCmp $Desk2DNsisGlobalMutex "0" desk2d_rel_global_evt
-  StrCmp $Desk2DNsisGlobalMutex "-1" desk2d_rel_global_evt
+  StrCmp $Desk2DNsisGlobalMutex "" desk2d_rel_user_lck
+  StrCmp $Desk2DNsisGlobalMutex "0" desk2d_rel_user_lck
+  StrCmp $Desk2DNsisGlobalMutex "-1" desk2d_rel_user_lck
   System::Call 'kernel32::ReleaseMutex(p $Desk2DNsisGlobalMutex)'
   System::Call 'kernel32::CloseHandle(p $Desk2DNsisGlobalMutex)'
   StrCpy $Desk2DNsisGlobalMutex 0
-desk2d_rel_global_evt:
-  StrCmp $Desk2DNsisGlobalEvent "" desk2d_rel_mtx_done
-  StrCmp $Desk2DNsisGlobalEvent "0" desk2d_rel_mtx_done
-  StrCmp $Desk2DNsisGlobalEvent "-1" desk2d_rel_mtx_done
-  System::Call 'kernel32::CloseHandle(p $Desk2DNsisGlobalEvent)'
-  StrCpy $Desk2DNsisGlobalEvent 0
+desk2d_rel_user_lck:
+  StrCmp $Desk2DUserLockHandle "" desk2d_rel_admin_pns
+  StrCmp $Desk2DUserLockHandle "0" desk2d_rel_admin_pns
+  StrCmp $Desk2DUserLockHandle "-1" desk2d_rel_admin_pns
+  System::Call 'kernel32::CloseHandle(p $Desk2DUserLockHandle)'
+  StrCpy $Desk2DUserLockHandle 0
+desk2d_rel_admin_pns:
+  StrCmp $Desk2DNsisAdminNs "" desk2d_rel_mtx_done
+  StrCmp $Desk2DNsisAdminNs "0" desk2d_rel_mtx_done
+  StrCmp $Desk2DNsisAdminNs "-1" desk2d_rel_mtx_done
+  System::Call 'kernel32::ClosePrivateNamespace(p $Desk2DNsisAdminNs, i 1)'
+  StrCpy $Desk2DNsisAdminNs 0
 desk2d_rel_mtx_done:
   Pop $1
   Pop $0
@@ -2637,37 +2678,31 @@ desk2d_un_rel_clear_reg:
   StrCpy $Desk2DUninstRegRoot 0
   StrCpy $Desk2DUninstRegPid ""
 desk2d_un_rel_local_mtx:
-  StrCmp $Desk2DUninstLocalMutex "" desk2d_un_rel_local_evt
-  StrCmp $Desk2DUninstLocalMutex "0" desk2d_un_rel_local_evt
-  StrCmp $Desk2DUninstLocalMutex "-1" desk2d_un_rel_local_evt
+  StrCmp $Desk2DUninstLocalMutex "" desk2d_un_rel_global_mtx
+  StrCmp $Desk2DUninstLocalMutex "0" desk2d_un_rel_global_mtx
+  StrCmp $Desk2DUninstLocalMutex "-1" desk2d_un_rel_global_mtx
   System::Call 'kernel32::ReleaseMutex(p $Desk2DUninstLocalMutex)'
   System::Call 'kernel32::CloseHandle(p $Desk2DUninstLocalMutex)'
   StrCpy $Desk2DUninstLocalMutex 0
-desk2d_un_rel_local_evt:
-  StrCmp $Desk2DUninstLocalEvent "" desk2d_un_rel_user_lck
-  StrCmp $Desk2DUninstLocalEvent "0" desk2d_un_rel_user_lck
-  StrCmp $Desk2DUninstLocalEvent "-1" desk2d_un_rel_user_lck
-  System::Call 'kernel32::CloseHandle(p $Desk2DUninstLocalEvent)'
-  StrCpy $Desk2DUninstLocalEvent 0
-desk2d_un_rel_user_lck:
-  StrCmp $Desk2DUninstUserLockHandle "" desk2d_un_rel_global_mtx
-  StrCmp $Desk2DUninstUserLockHandle "0" desk2d_un_rel_global_mtx
-  StrCmp $Desk2DUninstUserLockHandle "-1" desk2d_un_rel_global_mtx
-  System::Call 'kernel32::CloseHandle(p $Desk2DUninstUserLockHandle)'
-  StrCpy $Desk2DUninstUserLockHandle 0
 desk2d_un_rel_global_mtx:
-  StrCmp $Desk2DUninstGlobalMutex "" desk2d_un_rel_global_evt
-  StrCmp $Desk2DUninstGlobalMutex "0" desk2d_un_rel_global_evt
-  StrCmp $Desk2DUninstGlobalMutex "-1" desk2d_un_rel_global_evt
+  StrCmp $Desk2DUninstGlobalMutex "" desk2d_un_rel_user_lck
+  StrCmp $Desk2DUninstGlobalMutex "0" desk2d_un_rel_user_lck
+  StrCmp $Desk2DUninstGlobalMutex "-1" desk2d_un_rel_user_lck
   System::Call 'kernel32::ReleaseMutex(p $Desk2DUninstGlobalMutex)'
   System::Call 'kernel32::CloseHandle(p $Desk2DUninstGlobalMutex)'
   StrCpy $Desk2DUninstGlobalMutex 0
-desk2d_un_rel_global_evt:
-  StrCmp $Desk2DUninstGlobalEvent "" desk2d_un_rel_file_lck
-  StrCmp $Desk2DUninstGlobalEvent "0" desk2d_un_rel_file_lck
-  StrCmp $Desk2DUninstGlobalEvent "-1" desk2d_un_rel_file_lck
-  System::Call 'kernel32::CloseHandle(p $Desk2DUninstGlobalEvent)'
-  StrCpy $Desk2DUninstGlobalEvent 0
+desk2d_un_rel_user_lck:
+  StrCmp $Desk2DUninstUserLockHandle "" desk2d_un_rel_admin_pns
+  StrCmp $Desk2DUninstUserLockHandle "0" desk2d_un_rel_admin_pns
+  StrCmp $Desk2DUninstUserLockHandle "-1" desk2d_un_rel_admin_pns
+  System::Call 'kernel32::CloseHandle(p $Desk2DUninstUserLockHandle)'
+  StrCpy $Desk2DUninstUserLockHandle 0
+desk2d_un_rel_admin_pns:
+  StrCmp $Desk2DUninstAdminNs "" desk2d_un_rel_file_lck
+  StrCmp $Desk2DUninstAdminNs "0" desk2d_un_rel_file_lck
+  StrCmp $Desk2DUninstAdminNs "-1" desk2d_un_rel_file_lck
+  System::Call 'kernel32::ClosePrivateNamespace(p $Desk2DUninstAdminNs, i 1)'
+  StrCpy $Desk2DUninstAdminNs 0
 desk2d_un_rel_file_lck:
   IntCmp $Desk2DUninstLockHandle 0 desk2d_un_releaselock_done
   IntCmp $Desk2DUninstLockHandle -1 desk2d_un_releaselock_done
@@ -2735,8 +2770,7 @@ FunctionEnd
   StrCpy $Desk2DUninstSwapped ""
   StrCpy $Desk2DUpdateLockHandle 0
   StrCpy $Desk2DUserLockHandle 0
-  StrCpy $Desk2DNsisGlobalEvent 0
-  StrCpy $Desk2DNsisLocalEvent 0
+  StrCpy $Desk2DNsisAdminNs 0
   StrCpy $Desk2DNsisGlobalMutex 0
   StrCpy $Desk2DNsisLocalMutex 0
   StrCpy $Desk2DNsisRegRoot 0
@@ -2946,14 +2980,15 @@ desk2d_preinstall_non_update_ver:
     StrCmp $0 "" desk2d_preinstall_pop_done
     nsis_tauri_utils::SemverCompare $0 "__INVALID__"
     Pop $2
-    StrCmp $2 "1" 0 desk2d_preinstall_pop_done
+    StrCmp $2 "1" 0 desk2d_preinstall_chk_approved_ver
     nsis_tauri_utils::SemverCompare "${VERSION}" $0
     Pop $1
     StrCmp $1 "-1" 0 desk2d_preinstall_pop_done
+  desk2d_preinstall_chk_approved_ver:
     StrCmpS $0 $Desk2DApprovedDowngradeVer desk2d_preinstall_pop_done
     Call Desk2DReleaseUpdateLockOnly
     MessageBox MB_OK|MB_ICONEXCLAMATION \
-      "A newer version of ${PRODUCTNAME} ($0) is now registered in this install scope.$\r$\n$\r$\nSetup was cancelled so the newer installation is not overwritten without confirmation. Please re-run Setup if you intend to downgrade."
+      "A newer or unrecognized version of ${PRODUCTNAME} ($0) is now registered in this install scope.$\r$\n$\r$\nSetup was cancelled so the existing installation is not overwritten without confirmation. Please re-run Setup if you intend to replace it."
     Goto desk2d_preinstall_abort_pop
   !endif
 
@@ -3639,15 +3674,16 @@ desk2d_postinstall_register:
     "Do you want to associate .DWG and .DXF drawing files with Desk2D?$\r$\n$\r$\nYes: Set Desk2D as the default app for .dwg and .dxf files.$\r$\nNo: Keep your current default app (Desk2D stays available under 'Open with' and in Settings)." \
     /SD IDNO IDYES desk2d_assoc_yes_relock
 
-  ; User declined: re-acquire lock and verify installation still exists before writing preference.
+  ; User declined: re-acquire locks in unified order (Desk2DAcquireNsisMutex -> $INSTDIR\desk2d.lck)
+  ; and verify installation still exists before writing preference.
   Push $0
+  Call Desk2DAcquireNsisMutex
+  Pop $0
+  StrCmp $0 "1" 0 desk2d_assoc_relock_skip
   System::Call 'kernel32::CreateFileW(w "$INSTDIR\desk2d.lck", i 0x40000000, i 0, p 0, i 4, i 0x04200002, p 0) p .r0'
   IntCmp $0 -1 desk2d_assoc_relock_skip
   IntCmp $0 0 desk2d_assoc_relock_skip
   StrCpy $Desk2DUpdateLockHandle $0
-  Call Desk2DAcquireNsisMutex
-  Pop $0
-  StrCmp $0 "1" 0 desk2d_assoc_relock_skip
   Pop $0
   IfFileExists "$INSTDIR\desk2d.exe" 0 desk2d_postinstall_unlock_only
   WriteRegStr HKCU "Software\Desk2D" "InstallerDeclinedAssoc" "1"
@@ -3656,13 +3692,13 @@ desk2d_postinstall_register:
 
 desk2d_assoc_yes_relock:
   Push $0
+  Call Desk2DAcquireNsisMutex
+  Pop $0
+  StrCmp $0 "1" 0 desk2d_assoc_relock_skip
   System::Call 'kernel32::CreateFileW(w "$INSTDIR\desk2d.lck", i 0x40000000, i 0, p 0, i 4, i 0x04200002, p 0) p .r0'
   IntCmp $0 -1 desk2d_assoc_relock_skip
   IntCmp $0 0 desk2d_assoc_relock_skip
   StrCpy $Desk2DUpdateLockHandle $0
-  Call Desk2DAcquireNsisMutex
-  Pop $0
-  StrCmp $0 "1" 0 desk2d_assoc_relock_skip
   Pop $0
   IfFileExists "$INSTDIR\desk2d.exe" 0 desk2d_postinstall_unlock_only
 
@@ -3700,6 +3736,9 @@ desk2d_dxf_backed_up:
 
 desk2d_assoc_relock_skip:
   Pop $0
+  Call Desk2DReleaseUpdateLockOnly
+  MessageBox MB_OK|MB_ICONINFORMATION \
+    "Desk2D was installed, but file-association settings could not be updated because another Desk2D installer or uninstaller is currently active.$\r$\n$\r$\nYou can change .DWG/.DXF defaults anytime in Windows Settings -> Default apps."
   Goto desk2d_postinstall_unlock_only
 
 desk2d_postinstall_notify_and_unlock:
@@ -3711,24 +3750,28 @@ desk2d_postinstall_unlock_only:
 
 !macro NSIS_HOOK_PREUNINSTALL
   ; Serialize uninstallation with any concurrent installer, updater, MSI, or uninstaller —
-  ; EVEN when $INSTDIR has already been removed — using process-owned kernel events
-  ; (Global/Local\Desk2D_NsisActive_Lock), Global/Local Desk2D_NsisActive mutexes (WiX compat),
-  ; non-admin %LOCALAPPDATA%\Temp\desk2d-user.lck / Admin HKCU Dekker scan, volatile registry
-  ; registration, Global\_MSIExecute check, and (when $INSTDIR exists) $INSTDIR\desk2d.lck.
-  ; Under all locks, resolves legacy unqualified UninstallString hive for INSTALLMODE=="both"
-  ; and computes per-key ownership ($Desk2DUninstOwnsReg, $Desk2DUninstOwnsManu) so uninstalling
-  ; an old folder never erases another active folder's registry keys, associations, or AppData.
-  ; Held until POSTUNINSTALL (after all file & registry deletions complete), UninstFiles Leave, or un.onUninstFailed.
+  ; EVEN when $INSTDIR has already been removed — using the exact same un-squattable hierarchy
+  ; as Desk2DAcquireNsisMutex:
+  ;   - Admin: BUILTIN\Administrators-only Private Namespace -> volatile HKLM\Software\Desk2D_NsisActive
+  ;     -> best-effort WiX mutexes -> Dekker scan of HKCU\Software\Desk2D_NsisActive.
+  ;   - Non-admin: %LOCALAPPDATA%\Temp\desk2d-user.lck FIRST -> volatile HKCU\Software\Desk2D_NsisActive
+  ;     -> best-effort Local mutex -> Dekker scan of Admin-only HKLM\Software\Desk2D_NsisActive.
+  ;   - Then Global\_MSIExecute check, then (when $INSTDIR exists) $INSTDIR\desk2d.lck.
+  ; Under ALL locks: resolves legacy unqualified UninstallString hive for INSTALLMODE=="both",
+  ; requires positive registry ownership ($Desk2DUninstOwnsReg, $Desk2DUninstOwnsManu), preserves
+  ; shared AppData while another scope survives ($Desk2DUninstCanDeleteAppData), and for
+  ; /DESK2D_MAINT_UNINST verifies live DisplayVersion & ownership still match the page consent
+  ; (exiting 78 before any deletion if a newer build was installed mid-wizard).
   StrCpy $Desk2DUninstLockHandle 0
   StrCpy $Desk2DUninstUserLockHandle 0
-  StrCpy $Desk2DUninstGlobalEvent 0
-  StrCpy $Desk2DUninstLocalEvent 0
+  StrCpy $Desk2DUninstAdminNs 0
   StrCpy $Desk2DUninstGlobalMutex 0
   StrCpy $Desk2DUninstLocalMutex 0
   StrCpy $Desk2DUninstRegRoot 0
   StrCpy $Desk2DUninstRegPid ""
   StrCpy $Desk2DUninstOwnsReg "0"
   StrCpy $Desk2DUninstOwnsManu "0"
+  StrCpy $Desk2DUninstCanDeleteAppData "0"
   StrCpy $Desk2DUninstHadDirLock "0"
 
   Push $0
@@ -3737,10 +3780,27 @@ desk2d_postinstall_unlock_only:
   Push $3
 
   ; Step 1 (UNCONDITIONAL — runs even when $INSTDIR is already absent):
-  ; Machine-visible volatile registry registration (<PID> = 64-bit CreationTime FILETIME, never a
-  ; user-controlled path!) + process-owned kernel events / mutexes / Dekker exclusion.
+  ; Acquire primary process-owned exclusive lock FIRST (Admin Private Namespace or Non-admin
+  ; user Temp lock), then publish volatile Software\Desk2D_NsisActive\<PID>, then run Dekker scan.
   UserInfo::GetAccountType
   Pop $1
+  StrCmp $1 "Admin" desk2d_preuninstall_adm_primary
+
+  ; Non-admin primary lock: per-user Temp lock file FIRST (prevents concurrent HKCU mutations)
+  Call un.Desk2DAcquireUserTempLock
+  Pop $0
+  StrCmp $0 "0" desk2d_preuninstall_mtx_err
+  StrCpy $Desk2DUninstUserLockHandle $0
+  Goto desk2d_preuninstall_reg_write
+
+desk2d_preuninstall_adm_primary:
+  ; Admin primary lock: BUILTIN\Administrators-only Private Object Namespace (zero standard-user DoS)
+  Call un.Desk2DAcquireAdminPrivateNs
+  Pop $0
+  StrCmp $0 "0" desk2d_preuninstall_mtx_err
+  StrCpy $Desk2DUninstAdminNs $0
+
+desk2d_preuninstall_reg_write:
   Push $4
   Push $5
   System::Call 'kernel32::GetCurrentProcess() p .r4'
@@ -3766,106 +3826,58 @@ desk2d_un_reg_create:
   StrCpy $Desk2DUninstRegRoot $3
   StrCpy $Desk2DUninstRegPid $2
 
-  ; Exact same acquisition hierarchy as Desk2DAcquireNsisMutex (Admin touches ZERO filesystem locks).
-  StrCmp $1 "Admin" desk2d_preuninstall_admin_mtx
+  ; Best-effort WiX compatibility mutexes + Dekker scan of opposite hive.
+  StrCmp $1 "Admin" desk2d_preuninstall_admin_post
 
-  ; Non-admin: %LOCALAPPDATA%\Temp\desk2d-user.lck -> Local event -> Local mutex -> verify Global absent.
-  Call un.Desk2DAcquireUserTempLock
-  Pop $0
-  StrCmp $0 "0" desk2d_preuninstall_mtx_err
-  StrCpy $Desk2DUninstUserLockHandle $0
-
-  System::Call 'kernel32::SetLastError(i 0)'
-  System::Call 'kernel32::CreateEventW(p 0, i 1, i 0, w "Local\Desk2D_NsisActive_Lock") p .r0 ?e'
-  Pop $2
-  StrCmp $0 "0" desk2d_preuninstall_mtx_err
-  StrCmp $0 "-1" desk2d_preuninstall_mtx_err
-  IntCmp $2 0 desk2d_preuninstall_na_levent_ok
-  System::Call 'kernel32::CloseHandle(p r0)'
-  Goto desk2d_preuninstall_mtx_err
-desk2d_preuninstall_na_levent_ok:
-  StrCpy $Desk2DUninstLocalEvent $0
-
+  ; Non-admin: best-effort Local mutex + scan Admin-only HKLM\Software\Desk2D_NsisActive.
   System::Call 'kernel32::CreateMutexW(p 0, i 0, w "Local\Desk2D_NsisActive") p .r0'
-  StrCmp $0 "0" desk2d_preuninstall_mtx_err
-  StrCmp $0 "-1" desk2d_preuninstall_mtx_err
+  StrCmp $0 "0" desk2d_preuninstall_na_chk_hklm
+  StrCmp $0 "-1" desk2d_preuninstall_na_chk_hklm
   System::Call 'kernel32::WaitForSingleObject(p r0, i 0) i .r2'
   IntCmp $2 0 desk2d_preuninstall_na_local_ok
   IntCmp $2 128 desk2d_preuninstall_na_local_ok
   System::Call 'kernel32::CloseHandle(p r0)'
-  Goto desk2d_preuninstall_mtx_err
+  Goto desk2d_preuninstall_na_chk_hklm
 desk2d_preuninstall_na_local_ok:
   StrCpy $Desk2DUninstLocalMutex $0
-  System::Call 'kernel32::OpenEventW(i 0x00100000, i 0, w "Global\Desk2D_NsisActive_Lock") p .r0 ?e'
-  Pop $2
-  StrCmp $0 "0" desk2d_preuninstall_na_gevent_err
-  StrCmp $0 "-1" desk2d_preuninstall_na_gevent_err
-  System::Call 'kernel32::CloseHandle(p r0)'
-  Goto desk2d_preuninstall_mtx_err
-desk2d_preuninstall_na_gevent_err:
-  IntCmp $2 2 0 desk2d_preuninstall_mtx_err desk2d_preuninstall_mtx_err
-  System::Call 'kernel32::OpenMutexW(i 0x00100000, i 0, w "Global\Desk2D_NsisActive") p .r0 ?e'
-  Pop $2
-  StrCmp $0 "0" desk2d_preuninstall_na_global_err
-  StrCmp $0 "-1" desk2d_preuninstall_na_global_err
-  System::Call 'kernel32::CloseHandle(p r0)'
-  Goto desk2d_preuninstall_mtx_err
-desk2d_preuninstall_na_global_err:
-  IntCmp $2 2 desk2d_preuninstall_chk_msi desk2d_preuninstall_mtx_err desk2d_preuninstall_mtx_err
+desk2d_preuninstall_na_chk_hklm:
+  Push "-2147483646" ; HKLM
+  Call un.Desk2DHasLiveNsisInRoot
+  Pop $0
+  StrCmp $0 "0" desk2d_preuninstall_chk_msi desk2d_preuninstall_mtx_err
 
-desk2d_preuninstall_admin_mtx:
-  ; Elevated Admin: Global event -> Global mutex -> Local event -> Local mutex -> HKCU Dekker check.
-  System::Call 'kernel32::SetLastError(i 0)'
-  System::Call 'kernel32::CreateEventW(p 0, i 1, i 0, w "Global\Desk2D_NsisActive_Lock") p .r0 ?e'
-  Pop $2
-  StrCmp $0 "0" desk2d_preuninstall_mtx_err
-  StrCmp $0 "-1" desk2d_preuninstall_mtx_err
-  IntCmp $2 0 desk2d_preuninstall_adm_gevent_ok
-  System::Call 'kernel32::CloseHandle(p r0)'
-  Goto desk2d_preuninstall_mtx_err
-desk2d_preuninstall_adm_gevent_ok:
-  StrCpy $Desk2DUninstGlobalEvent $0
-
+desk2d_preuninstall_admin_post:
+  ; Admin: best-effort Global + Local mutexes (never blocks Admin on squat) + scan HKCU.
   System::Call 'kernel32::CreateMutexW(p 0, i 0, w "Global\Desk2D_NsisActive") p .r0'
-  StrCmp $0 "0" desk2d_preuninstall_mtx_err
-  StrCmp $0 "-1" desk2d_preuninstall_mtx_err
+  StrCmp $0 "0" desk2d_preuninstall_adm_try_local
+  StrCmp $0 "-1" desk2d_preuninstall_adm_try_local
   System::Call 'kernel32::WaitForSingleObject(p r0, i 0) i .r2'
   IntCmp $2 0 desk2d_preuninstall_adm_global_ok
   IntCmp $2 128 desk2d_preuninstall_adm_global_ok
   System::Call 'kernel32::CloseHandle(p r0)'
-  Goto desk2d_preuninstall_mtx_err
+  Goto desk2d_preuninstall_adm_try_local
 desk2d_preuninstall_adm_global_ok:
   StrCpy $Desk2DUninstGlobalMutex $0
-
-  System::Call 'kernel32::SetLastError(i 0)'
-  System::Call 'kernel32::CreateEventW(p 0, i 1, i 0, w "Local\Desk2D_NsisActive_Lock") p .r0 ?e'
-  Pop $2
-  StrCmp $0 "0" desk2d_preuninstall_mtx_err
-  StrCmp $0 "-1" desk2d_preuninstall_mtx_err
-  IntCmp $2 0 desk2d_preuninstall_adm_levent_ok
-  System::Call 'kernel32::CloseHandle(p r0)'
-  Goto desk2d_preuninstall_mtx_err
-desk2d_preuninstall_adm_levent_ok:
-  StrCpy $Desk2DUninstLocalEvent $0
-
+desk2d_preuninstall_adm_try_local:
   System::Call 'kernel32::CreateMutexW(p 0, i 0, w "Local\Desk2D_NsisActive") p .r0'
-  StrCmp $0 "0" desk2d_preuninstall_mtx_err
-  StrCmp $0 "-1" desk2d_preuninstall_mtx_err
+  StrCmp $0 "0" desk2d_preuninstall_adm_chk_hkcu
+  StrCmp $0 "-1" desk2d_preuninstall_adm_chk_hkcu
   System::Call 'kernel32::WaitForSingleObject(p r0, i 0) i .r2'
   IntCmp $2 0 desk2d_preuninstall_adm_local_ok
   IntCmp $2 128 desk2d_preuninstall_adm_local_ok
   System::Call 'kernel32::CloseHandle(p r0)'
-  Goto desk2d_preuninstall_mtx_err
+  Goto desk2d_preuninstall_adm_chk_hkcu
 desk2d_preuninstall_adm_local_ok:
   StrCpy $Desk2DUninstLocalMutex $0
-
-  Call un.Desk2DHasLiveHkcuNsis
+desk2d_preuninstall_adm_chk_hkcu:
+  Push "-2147483647" ; HKCU
+  Call un.Desk2DHasLiveNsisInRoot
   Pop $0
   StrCmp $0 "0" desk2d_preuninstall_chk_msi desk2d_preuninstall_mtx_err
 
 desk2d_preuninstall_chk_msi:
   ; Bidirectional mutual exclusion with Windows Installer (Global\_MSIExecute):
-  ; AFTER acquiring volatile registration, events, and mutexes, fail closed on error != 2.
+  ; AFTER acquiring primary lock, volatile registration, and Dekker check, fail closed on error != 2.
   System::Call 'kernel32::OpenMutexW(i 0x00100000, i 0, w "Global\_MSIExecute") p .r0 ?e'
   Pop $2
   IntCmp $0 0 desk2d_preuninstall_msi_err
@@ -3930,7 +3942,16 @@ desk2d_preuninst_resolve_hive:
   desk2d_preuninst_hive_hklm_manu:
     ClearErrors
     ReadRegStr $0 HKLM "${MANUPRODUCTKEY}" ""
+    IfErrors desk2d_preuninst_hive_hklm_ustr
+    StrCmp $0 "" desk2d_preuninst_hive_hklm_ustr desk2d_preuninst_hive_hklm_cmp
+  desk2d_preuninst_hive_hklm_ustr:
+    ClearErrors
+    ReadRegStr $0 HKLM "${UNINSTKEY}" "UninstallString"
     IfErrors desk2d_preuninst_hive_chk_hkcu
+    StrCmp $0 "" desk2d_preuninst_hive_chk_hkcu
+    Push $0
+    Call un.Desk2DExtractParentDir
+    Pop $0
     StrCmp $0 "" desk2d_preuninst_hive_chk_hkcu
   desk2d_preuninst_hive_hklm_cmp:
     Push $0
@@ -3958,7 +3979,16 @@ desk2d_preuninst_resolve_hive:
   desk2d_preuninst_hive_hkcu_manu:
     ClearErrors
     ReadRegStr $0 HKCU "${MANUPRODUCTKEY}" ""
+    IfErrors desk2d_preuninst_hive_hkcu_ustr
+    StrCmp $0 "" desk2d_preuninst_hive_hkcu_ustr desk2d_preuninst_hive_hkcu_cmp
+  desk2d_preuninst_hive_hkcu_ustr:
+    ClearErrors
+    ReadRegStr $0 HKCU "${UNINSTKEY}" "UninstallString"
     IfErrors desk2d_preuninst_hive_hkcu_no
+    StrCmp $0 "" desk2d_preuninst_hive_hkcu_no
+    Push $0
+    Call un.Desk2DExtractParentDir
+    Pop $0
     StrCmp $0 "" desk2d_preuninst_hive_hkcu_no
   desk2d_preuninst_hive_hkcu_cmp:
     Push $0
@@ -3992,19 +4022,23 @@ desk2d_preuninst_resolve_hive:
   desk2d_preuninst_hive_done:
   !endif
 
-  ; Step 4 (under ALL locks): determine per-key ownership in the active SHCTX hive:
-  ; - $Desk2DUninstOwnsReg: governed primarily by SHCTX UNINSTKEY\InstallLocation (falling back
-  ;   to MANUPRODUCTKEY only when InstallLocation is empty). Controls UNINSTKEY, file associations,
-  ;   AppUserModelId, Run entry, and shared AppData deletion.
-  ; - $Desk2DUninstOwnsManu: governed by SHCTX MANUPRODUCTKEY specifically (or $Desk2DUninstOwnsReg
-  ;   when MANUPRODUCTKEY is empty), preventing cross-key disagreement from leaving ARP orphans.
+  ; Step 4 (under ALL locks): require POSITIVE per-key ownership in the active SHCTX hive
+  ; (defaults to "0" so a stale uninstaller in an empty scope NEVER deletes registry keys or AppData):
+  ; - $Desk2DUninstOwnsReg: "1" iff SHCTX UNINSTKEY\InstallLocation (or, when empty, MANUPRODUCTKEY,
+  ;   or, when both are empty, UninstallString's parent dir) positively matches $INSTDIR.
+  ; - $Desk2DUninstOwnsManu: "1" iff SHCTX MANUPRODUCTKEY is non-empty and positively matches $INSTDIR.
+  ; - $Desk2DUninstCanDeleteAppData: "1" iff $Desk2DUninstOwnsReg == "1" AND (for INSTALLMODE=="both")
+  ;   no surviving Desk2D installation exists in the opposite hive (HKLM vs HKCU).
   Push $INSTDIR
   Call un.Desk2DNormalizeDir
   Pop $1
 
-  ; Evaluate SHCTX UNINSTKEY\InstallLocation -> $Desk2DUninstOwnsReg
-  StrCpy $Desk2DUninstOwnsReg "1"
-  StrCpy $3 "0" ; $3 = "1" if InstallLocation was non-empty
+  StrCpy $Desk2DUninstOwnsReg "0"
+  StrCpy $Desk2DUninstOwnsManu "0"
+  StrCpy $Desk2DUninstCanDeleteAppData "0"
+  StrCpy $3 "0" ; $3 = "1" once InstallLocation was found non-empty
+
+  ; 4a. Primary check: SHCTX UNINSTKEY\InstallLocation
   ClearErrors
   ReadRegStr $0 SHCTX "${UNINSTKEY}" "InstallLocation"
   IfErrors desk2d_preuninst_eval_manu
@@ -4015,46 +4049,127 @@ desk2d_preuninst_resolve_hive:
   StrCmp $0 "" desk2d_preuninst_eval_manu
   StrCpy $3 "1"
   IfFileExists "$INSTDIR\*.*" desk2d_preuninst_uninst_exists
-  IfFileExists "$0\*.*" desk2d_preuninst_reg_no
-  StrCmp $0 $1 desk2d_preuninst_eval_manu desk2d_preuninst_reg_no
+  IfFileExists "$0\*.*" desk2d_preuninst_eval_manu
+  StrCmp $0 $1 0 desk2d_preuninst_eval_manu
+  StrCpy $Desk2DUninstOwnsReg "1"
+  Goto desk2d_preuninst_eval_manu
 desk2d_preuninst_uninst_exists:
   Push $0
   Push $1
   Call un.Desk2DIsSameInstallDir
   Pop $2
-  StrCmp $2 "1" desk2d_preuninst_eval_manu desk2d_preuninst_reg_no
-desk2d_preuninst_reg_no:
-  StrCpy $Desk2DUninstOwnsReg "0"
+  StrCmp $2 "1" 0 desk2d_preuninst_eval_manu
+  StrCpy $Desk2DUninstOwnsReg "1"
 
 desk2d_preuninst_eval_manu:
-  ; Evaluate SHCTX MANUPRODUCTKEY -> $Desk2DUninstOwnsManu (and fallback for OwnsReg if InstallLocation empty)
-  StrCpy $Desk2DUninstOwnsManu $Desk2DUninstOwnsReg
+  ; 4b. Evaluate SHCTX MANUPRODUCTKEY -> $Desk2DUninstOwnsManu (and fallback for OwnsReg if $3=="0")
   ClearErrors
   ReadRegStr $0 SHCTX "${MANUPRODUCTKEY}" ""
-  IfErrors desk2d_preuninst_owns_done
-  StrCmp $0 "" desk2d_preuninst_owns_done
+  IfErrors desk2d_preuninst_eval_ustr
+  StrCmp $0 "" desk2d_preuninst_eval_ustr
   Push $0
   Call un.Desk2DNormalizeDir
   Pop $0
-  StrCmp $0 "" desk2d_preuninst_owns_done
+  StrCmp $0 "" desk2d_preuninst_eval_ustr
   IfFileExists "$INSTDIR\*.*" desk2d_preuninst_manu_exists
-  IfFileExists "$0\*.*" desk2d_preuninst_manu_no
-  StrCmp $0 $1 desk2d_preuninst_manu_yes desk2d_preuninst_manu_no
+  IfFileExists "$0\*.*" desk2d_preuninst_manu_done
+  StrCmp $0 $1 desk2d_preuninst_manu_yes desk2d_preuninst_manu_done
 desk2d_preuninst_manu_exists:
   Push $0
   Push $1
   Call un.Desk2DIsSameInstallDir
   Pop $2
-  StrCmp $2 "1" desk2d_preuninst_manu_yes desk2d_preuninst_manu_no
+  StrCmp $2 "1" desk2d_preuninst_manu_yes desk2d_preuninst_manu_done
 desk2d_preuninst_manu_yes:
   StrCpy $Desk2DUninstOwnsManu "1"
-  StrCmp $3 "0" 0 desk2d_preuninst_owns_done
+  StrCmp $3 "0" 0 desk2d_preuninst_manu_done
   StrCpy $Desk2DUninstOwnsReg "1"
-  Goto desk2d_preuninst_owns_done
-desk2d_preuninst_manu_no:
-  StrCpy $Desk2DUninstOwnsManu "0"
-  StrCmp $3 "0" 0 desk2d_preuninst_owns_done
-  StrCpy $Desk2DUninstOwnsReg "0"
+desk2d_preuninst_manu_done:
+  ; MANUPRODUCTKEY was non-empty -> do not fall through to UninstallString fallback
+  StrCpy $3 "1"
+
+desk2d_preuninst_eval_ustr:
+  ; 4c. Only if BOTH InstallLocation and MANUPRODUCTKEY were empty ($3 == "0"), check UninstallString parent dir
+  StrCmp $3 "0" 0 desk2d_preuninst_eval_appdata
+  ClearErrors
+  ReadRegStr $0 SHCTX "${UNINSTKEY}" "UninstallString"
+  IfErrors desk2d_preuninst_eval_appdata
+  StrCmp $0 "" desk2d_preuninst_eval_appdata
+  Push $0
+  Call un.Desk2DExtractParentDir
+  Pop $0
+  StrCmp $0 "" desk2d_preuninst_eval_appdata
+  IfFileExists "$INSTDIR\*.*" desk2d_preuninst_ustr_exists
+  IfFileExists "$0\*.*" desk2d_preuninst_eval_appdata
+  StrCmp $0 $1 0 desk2d_preuninst_eval_appdata
+  StrCpy $Desk2DUninstOwnsReg "1"
+  Goto desk2d_preuninst_eval_appdata
+desk2d_preuninst_ustr_exists:
+  Push $0
+  Push $1
+  Call un.Desk2DIsSameInstallDir
+  Pop $2
+  StrCmp $2 "1" 0 desk2d_preuninst_eval_appdata
+  StrCpy $Desk2DUninstOwnsReg "1"
+
+desk2d_preuninst_eval_appdata:
+  ; 4d. Allow shared AppData deletion ONLY with positive ownership AND no surviving install in the other hive
+  StrCmp $Desk2DUninstOwnsReg "1" 0 desk2d_preuninst_maint_ver_chk
+  !if "${INSTALLMODE}" == "both"
+    StrCmp $MultiUser.InstallMode "AllUsers" desk2d_preuninst_chk_other_hkcu
+    ; Active scope is CurrentUser -> check whether an AllUsers (HKLM) install still exists
+    ClearErrors
+    ReadRegStr $0 HKLM "${UNINSTKEY}" "UninstallString"
+    StrCmp $0 "" 0 desk2d_preuninst_maint_ver_chk
+    ClearErrors
+    ReadRegStr $0 HKLM "${UNINSTKEY}" "InstallLocation"
+    StrCmp $0 "" 0 desk2d_preuninst_maint_ver_chk
+    ClearErrors
+    ReadRegStr $0 HKLM "${MANUPRODUCTKEY}" ""
+    StrCmp $0 "" 0 desk2d_preuninst_maint_ver_chk
+    StrCpy $Desk2DUninstCanDeleteAppData "1"
+    Goto desk2d_preuninst_maint_ver_chk
+  desk2d_preuninst_chk_other_hkcu:
+    ; Active scope is AllUsers -> check whether a CurrentUser (HKCU) install still exists
+    ClearErrors
+    ReadRegStr $0 HKCU "${UNINSTKEY}" "UninstallString"
+    StrCmp $0 "" 0 desk2d_preuninst_maint_ver_chk
+    ClearErrors
+    ReadRegStr $0 HKCU "${UNINSTKEY}" "InstallLocation"
+    StrCmp $0 "" 0 desk2d_preuninst_maint_ver_chk
+    ClearErrors
+    ReadRegStr $0 HKCU "${MANUPRODUCTKEY}" ""
+    StrCmp $0 "" 0 desk2d_preuninst_maint_ver_chk
+    StrCpy $Desk2DUninstCanDeleteAppData "1"
+  !else
+    StrCpy $Desk2DUninstCanDeleteAppData "1"
+  !endif
+
+desk2d_preuninst_maint_ver_chk:
+  ; Step 5 (under ALL locks, BEFORE any file or registry deletion):
+  ; When launched by PageLeaveReinstall (/DESK2D_MAINT_UNINST), verify that this $INSTDIR STILL
+  ; owns the active registry entry AND that live DisplayVersion STILL matches /DESK2D_MAINT_VER=.
+  ; If a newer version replaced the installation while PageReinstall sat open, exit 78 BEFORE
+  ; deleting a single file or registry key!
+  StrCmp $Desk2DMaintUninst "1" 0 desk2d_preuninst_owns_done
+  StrCmp $Desk2DUninstOwnsReg "1" 0 desk2d_preuninst_maint_stale
+  StrCmp $Desk2DMaintExpectedVer "" desk2d_preuninst_maint_stale
+  ClearErrors
+  ReadRegStr $0 SHCTX "${UNINSTKEY}" "DisplayVersion"
+  IfErrors desk2d_preuninst_maint_empty_live
+  StrCmp $0 "" desk2d_preuninst_maint_empty_live
+  StrCmp $Desk2DMaintExpectedVer "__EMPTY__" desk2d_preuninst_maint_stale
+  StrCmpS $0 $Desk2DMaintExpectedVer desk2d_preuninst_owns_done desk2d_preuninst_maint_stale
+desk2d_preuninst_maint_empty_live:
+  StrCmp $Desk2DMaintExpectedVer "__EMPTY__" desk2d_preuninst_owns_done desk2d_preuninst_maint_stale
+desk2d_preuninst_maint_stale:
+  Pop $3
+  Pop $2
+  Pop $1
+  Pop $0
+  Call un.Desk2DReleaseUninstLock
+  SetErrorLevel 78
+  Quit
 
 desk2d_preuninst_owns_done:
   Pop $3
@@ -4153,7 +4268,7 @@ desk2d_cleanup_assoc_done:
 
 !macro NSIS_HOOK_POSTUNINSTALL
   ; Release the cross-session directory lock AFTER all file and registry uninstall mutations
-  ; complete; FILE_FLAG_DELETE_ON_CLOSE deletes desk2d.lck so RMDir "$INSTDIR" succeeds.
+  ; complete; FILE_FLAG_DELETE_ON_CLOSE removes desk2d.lck atomically on CloseHandle so no
+  ; explicit post-unlock Delete "$INSTDIR\desk2d.lck" ever touches $INSTDIR outside the lock.
   Call un.Desk2DReleaseUninstLock
-  Delete "$INSTDIR\desk2d.lck"
 !macroend

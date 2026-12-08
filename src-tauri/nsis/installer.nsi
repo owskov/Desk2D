@@ -47,6 +47,7 @@ ManifestDPIAwareness PerMonitorV2
 !include "StrFunc.nsh"
 ${StrCase}
 ${StrLoc}
+${UnStrLoc}
 
 ; The tauri directory, i.e. the one holding `tauri.conf.json`. Defined here
 ; rather than with the other defines below because the installer hooks are
@@ -402,6 +403,8 @@ Function .onInit
 
   StrCpy $Desk2DRepairTargetDir ""
   StrCpy $Desk2DApprovedDowngradeVer ""
+  StrCpy $Desk2DMaintExpectedVer ""
+  StrCpy $Desk2DMaintExpectedDir ""
   ; For in-app /UPDATE runs, validate /DESK2D_TARGET and WiX/MSI conflicts in .onInit
   ; (runs in GUI, /P passive, AND /S silent BEFORE any page or Section Install / SetOutPath).
   ${If} $UpdateMode = 1
@@ -724,11 +727,25 @@ Function un.onInit
   ${EndIf}
 
   ; Set when launched by PageLeaveReinstall ("Uninstall before installing") so NSIS_HOOK_PREUNINSTALL
-  ; re-checks desk2d.txn under desk2d.lck and aborts with exit code 77 if a journal appeared mid-dialog.
+  ; re-checks desk2d.txn (exit 77) AND verifies live DisplayVersion + ownership match /DESK2D_MAINT_VER=
+  ; (exit 78) under all locks before deleting any file or registry key.
   StrCpy $Desk2DMaintUninst ""
+  StrCpy $Desk2DMaintExpectedVer ""
   ${GetOptions} $CMDLINE "/DESK2D_MAINT_UNINST" $0
   ${IfNot} ${Errors}
     StrCpy $Desk2DMaintUninst "1"
+    ; Parse /DESK2D_MAINT_VER="<ver>" directly via UnStrLoc (19-char prefix) for quote-exact matching.
+    ${UnStrLoc} $0 $CMDLINE '/DESK2D_MAINT_VER="' ">"
+    ${If} $0 != ""
+      IntOp $0 $0 + 19
+      StrCpy $Desk2DMaintExpectedVer $CMDLINE "" $0
+      ${UnStrLoc} $0 $Desk2DMaintExpectedVer '"' ">"
+      ${If} $0 != ""
+        StrCpy $Desk2DMaintExpectedVer $Desk2DMaintExpectedVer $0
+      ${Else}
+        StrCpy $Desk2DMaintExpectedVer ""
+      ${EndIf}
+    ${EndIf}
   ${EndIf}
 FunctionEnd
 
@@ -887,9 +904,9 @@ Section Uninstall
       DeleteRegKey /ifempty HKCU "${MANUKEY}"
     ${EndIf}
 
-    ; Only delete shared AppData folders when this uninstaller owns the active installation
-    ; registration (prevents uninstalling a stale old folder from wiping active AppData).
-    ${If} $Desk2DUninstOwnsReg == "1"
+    ; Only delete shared AppData folders with positive ownership AND no surviving Desk2D install
+    ; in the other scope (HKLM vs HKCU).
+    ${If} $Desk2DUninstCanDeleteAppData == "1"
       SetShellVarContext current
       RmDir /r "$APPDATA\${BUNDLEID}"
       RmDir /r "$LOCALAPPDATA\${BUNDLEID}"

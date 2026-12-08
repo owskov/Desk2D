@@ -125,10 +125,12 @@ FunctionEnd
 !macroend
 
 Function PageReinstall
-  ; Always clear any prior repair target binding & downgrade consent first so navigating Back to
-  ; install-mode and switching scope never leaves stale state from the previously inspected hive.
+  ; Always clear any prior repair target binding, downgrade consent, & maintenance target binding
+  ; first so navigating Back to install-mode and switching scope never leaves stale state.
   StrCpy $Desk2DRepairTargetDir ""
   StrCpy $Desk2DApprovedDowngradeVer ""
+  StrCpy $Desk2DMaintExpectedVer ""
+  StrCpy $Desk2DMaintExpectedDir ""
 
   ; Uninstall previous WiX installation if exists
   Call FindWixInstall
@@ -150,6 +152,21 @@ Function PageReinstall
     ReadRegStr $ExistingVersion HKLM "$WixUninstallKey" "DisplayVersion"
   ${Else}
     ReadRegStr $ExistingVersion SHCTX "${UNINSTKEY}" "DisplayVersion"
+    ; Bind maintenance uninstall consent to the exact displayed DisplayVersion and target directory
+    ; so a newer version installed while PageReinstall sits open can never be silently removed.
+    StrCpy $Desk2DMaintExpectedVer $ExistingVersion
+    ReadRegStr $Desk2DMaintExpectedDir SHCTX "${UNINSTKEY}" "InstallLocation"
+    ${If} $Desk2DMaintExpectedDir == ""
+      ReadRegStr $Desk2DMaintExpectedDir SHCTX "${MANUPRODUCTKEY}" ""
+    ${EndIf}
+    ${If} $Desk2DMaintExpectedDir == ""
+      Push $ExistingUninstallString
+      Call Desk2DExtractParentDir
+      Pop $Desk2DMaintExpectedDir
+    ${EndIf}
+    Push $Desk2DMaintExpectedDir
+    Call Desk2DNormalizeDir
+    Pop $Desk2DMaintExpectedDir
   ${EndIf}
   ${IfThen} $ExistingVersion == "" ${|} StrCpy $ExistingVersionKind "$(unknown)" ${|}
   ; TODO(v3): only kept for custom language files that interpolate `$R4`
@@ -318,9 +335,11 @@ Function PageLeaveReinstall
     ${If} $ReinstallSelection = 1  ; User chose to uninstall
       Goto reinst_uninstall
     ${Else}
-      ; Record the exact newer version the user explicitly approved downgrading so
-      ; NSIS_HOOK_PREINSTALL can verify under lock that no even-newer version replaced it.
-      StrCpy $Desk2DApprovedDowngradeVer $ExistingVersion
+      ; Record the exact newer version the user explicitly approved downgrading ONLY on an
+      ; interactive GUI confirmation (never in /P passive mode where radio buttons are skipped).
+      ${If} $PassiveMode <> 1
+        StrCpy $Desk2DApprovedDowngradeVer $ExistingVersion
+      ${EndIf}
       Goto reinst_done             ; User chose NOT to uninstall
     ${EndIf}
   ${EndIf}
@@ -331,15 +350,15 @@ Function PageLeaveReinstall
 
     ${If} $WixUninstallKey != ""
       ReadRegStr $UninstallCommand HKLM "$WixUninstallKey" "UninstallString"
+      StrCpy $UninstallExitCode ""
+      ClearErrors
       ExecWait '$UninstallCommand' $UninstallExitCode
     ${Else}
       ReadRegStr $UninstallCommand SHCTX "${UNINSTKEY}" "UninstallString"
-      ReadRegStr $PreviousInstallDir SHCTX "${MANUPRODUCTKEY}" ""
-      ; Fall back to InstallLocation, then to the parent directory of UninstallString's executable,
-      ; so ExecWait NEVER runs without a validated `_?=` target directory (which would detach the
-      ; NSIS bootstrap and lose the uninstaller's real exit code / exit 77!).
+      ; Align with NSIS_HOOK_PREUNINSTALL's primary owner: InstallLocation -> MANUPRODUCTKEY -> UninstallString parent dir.
+      ReadRegStr $PreviousInstallDir SHCTX "${UNINSTKEY}" "InstallLocation"
       ${If} $PreviousInstallDir == ""
-        ReadRegStr $PreviousInstallDir SHCTX "${UNINSTKEY}" "InstallLocation"
+        ReadRegStr $PreviousInstallDir SHCTX "${MANUPRODUCTKEY}" ""
       ${EndIf}
       Push $UninstallCommand
       Call Desk2DExtractParentDir
@@ -396,9 +415,10 @@ Function PageLeaveReinstall
       Goto reinst_done
 
     desk2d_leave_exec_uninst:
-      ; Validate that UninstallCommand, its executable parent directory ($0), and $PreviousInstallDir
-      ; all resolve to the exact same absolute local drive directory BEFORE launching ExecWait.
-      ; If the target cannot be established, stop maintenance before spawning a detached uninstaller!
+      ; Validate that UninstallCommand, its executable parent directory ($0), $PreviousInstallDir,
+      ; and the displayed $Desk2DMaintExpectedDir all resolve to the exact same absolute local drive
+      ; directory BEFORE launching ExecWait. If the target cannot be established or changed mid-wizard,
+      ; stop maintenance before spawning a detached or mismatched uninstaller!
       StrCmp $UninstallCommand "" desk2d_leave_invalid_uninst
       StrCmp $0 "" desk2d_leave_invalid_uninst
       StrCmp $PreviousInstallDir "" desk2d_leave_invalid_uninst
@@ -416,10 +436,22 @@ Function PageLeaveReinstall
       Push $0
       Call Desk2DIsSameInstallDir
       Pop $1
-      StrCmp $1 "1" desk2d_leave_target_ok desk2d_leave_invalid_uninst
+      StrCmp $1 "1" desk2d_leave_chk_exp_dir desk2d_leave_invalid_uninst
     desk2d_leave_cmp_str:
       IfFileExists "$0\*.*" desk2d_leave_invalid_uninst
-      StrCmp $PreviousInstallDir $0 desk2d_leave_target_ok desk2d_leave_invalid_uninst
+      StrCmp $PreviousInstallDir $0 desk2d_leave_chk_exp_dir desk2d_leave_invalid_uninst
+    desk2d_leave_chk_exp_dir:
+      StrCmp $Desk2DMaintExpectedDir "" desk2d_leave_target_ok
+      IfFileExists "$PreviousInstallDir\*.*" 0 desk2d_leave_exp_cmp_str
+      IfFileExists "$Desk2DMaintExpectedDir\*.*" 0 desk2d_leave_invalid_uninst
+      Push $PreviousInstallDir
+      Push $Desk2DMaintExpectedDir
+      Call Desk2DIsSameInstallDir
+      Pop $1
+      StrCmp $1 "1" desk2d_leave_target_ok desk2d_leave_invalid_uninst
+    desk2d_leave_exp_cmp_str:
+      IfFileExists "$Desk2DMaintExpectedDir\*.*" desk2d_leave_invalid_uninst
+      StrCmp $PreviousInstallDir $Desk2DMaintExpectedDir desk2d_leave_target_ok desk2d_leave_invalid_uninst
     desk2d_leave_invalid_uninst:
       StrCpy $UninstallExitCode 2
       Goto desk2d_leave_after_uninst
@@ -442,10 +474,27 @@ Function PageLeaveReinstall
       !endif
       ${IfThen} $UpdateMode = 1 ${|} StrCpy $UninstallCommand "$UninstallCommand /UPDATE" ${|} ; append /UPDATE
       ${IfThen} $PassiveMode = 1 ${|} StrCpy $UninstallCommand "$UninstallCommand /P" ${|} ; append /P
-      StrCpy $UninstallCommand "$UninstallCommand /DESK2D_MAINT_UNINST _?=$PreviousInstallDir"
+      ; Bind maintenance uninstall to the exact DisplayVersion shown on PageReinstall so the child
+      ; aborts with exit 78 under lock if a newer version replaced it while the wizard stayed open.
+      ${If} $Desk2DMaintExpectedVer == ""
+        StrCpy $UninstallCommand '$UninstallCommand /DESK2D_MAINT_UNINST /DESK2D_MAINT_VER="__EMPTY__" _?=$PreviousInstallDir'
+      ${Else}
+        StrCpy $UninstallCommand '$UninstallCommand /DESK2D_MAINT_UNINST /DESK2D_MAINT_VER="$Desk2DMaintExpectedVer" _?=$PreviousInstallDir'
+      ${EndIf}
+      StrCpy $UninstallExitCode ""
       ClearErrors
       ExecWait '$UninstallCommand' $UninstallExitCode
-      ${If} $UninstallExitCode = 77
+      ${If} ${Errors}
+        StrCpy $UninstallExitCode 2
+      ${ElseIf} $UninstallExitCode = 78
+        BringToFront
+        IfSilent desk2d_leave_stale_quit
+        MessageBox MB_OK|MB_ICONEXCLAMATION /SD IDOK \
+          "The existing ${PRODUCTNAME} installation changed while Setup was open.$\r$\n$\r$\nSetup was cancelled safely so the newer installation is not removed. Please re-run Setup."
+      desk2d_leave_stale_quit:
+        SetErrorLevel 1
+        Quit
+      ${ElseIf} $UninstallExitCode = 77
         StrCpy $Desk2DRepairTargetDir $PreviousInstallDir
         ${If} $Desk2DRepairTargetDir != ""
           StrCpy $INSTDIR $Desk2DRepairTargetDir
