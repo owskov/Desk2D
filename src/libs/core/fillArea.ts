@@ -684,11 +684,14 @@ function loopsCross(a: readonly Point2D[], b: readonly Point2D[]): 'cross' | 'to
       const d2 = cross3(r, t, q);
       const d3 = cross3(p, q, r);
       const d4 = cross3(p, q, t);
-      const e1 = 1e-9 * (Math.abs(t.x - r.x) + Math.abs(t.y - r.y)) * (Math.abs(q.x - p.x) + Math.abs(q.y - p.y));
+      // Each cross product measures distance from its own segment. Keep the same distance tolerance
+      // as loopInside, including when a short circle chord meets a long polygon edge after DXF rounding.
+      const e1 = 1e-9 * Math.hypot(t.x - r.x, t.y - r.y);
+      const e2 = 1e-9 * Math.hypot(q.x - p.x, q.y - p.y);
       const s1 = d1 > e1 ? 1 : d1 < -e1 ? -1 : 0;
       const s2 = d2 > e1 ? 1 : d2 < -e1 ? -1 : 0;
-      const s3 = d3 > e1 ? 1 : d3 < -e1 ? -1 : 0;
-      const s4 = d4 > e1 ? 1 : d4 < -e1 ? -1 : 0;
+      const s3 = d3 > e2 ? 1 : d3 < -e2 ? -1 : 0;
+      const s4 = d4 > e2 ? 1 : d4 < -e2 ? -1 : 0;
       if (s1 * s2 < 0 && s3 * s4 < 0) return 'cross';
       if (s1 * s2 <= 0 && s3 * s4 <= 0) touch = true; // they meet at an end point or along a shared line
     }
@@ -1043,8 +1046,7 @@ export function normalizeFillLoops(loops: Point2D[][]): Point2D[][] {
     active.length = w;
     active.push(i);
   }
-  const contains = (o: number, i: number) =>
-    box[o].x0 <= box[i].x0 && box[o].y0 <= box[i].y0 && box[o].x1 >= box[i].x1 && box[o].y1 >= box[i].y1;
+  const contains = (o: number, i: number) => boxContains(box[o], box[i]);
   // 1. Identical outlines count once.
   const dropped = new Set<number>();
   for (const [i, j] of pairs) {

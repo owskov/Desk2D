@@ -10,6 +10,7 @@ import {
   detectFillArea,
   fillAreaOfShape,
   groupSelectedFillAreas,
+  hoverFillArea,
   InsertEntity,
   isEntityVisible,
   pointInLoops,
@@ -780,6 +781,92 @@ describe('REGION & 2D booleans — verb-first, keep originals, clear messages', 
           expect(pointInLoops(center, fill.loops)).toBe(expectedCenter);
           expect(pointInLoops(material, fill.loops)).toBe(true);
           expect(pointInLoops(outside, fill.loops)).toBe(false);
+        }
+      }
+    }
+  });
+
+  it.each([
+    { size: 0.3, centerX: 0.2, radius: 0.1 },
+    { size: 199.759091241, centerX: 198.459091241, radius: 1.3 },
+  ])('preserves a tangent hole when decimal addition exceeds its host bounds ($size, $radius)', async ({ size, centerX, radius }) => {
+    const { parseDxf, writeDxf } = await import('@dxf/index');
+    const doc = createBlankDocument('decimal tangent', 'mm');
+    const region = { ...base, id: 'plate', type: 'region' as const, loops: [[
+      { x: 0, y: 0 }, { x: size, y: 0 }, { x: size, y: size }, { x: 0, y: size },
+    ]] };
+    const center = { x: centerX, y: size / 2 };
+    const tangent = circle('tangent', center.x, center.y, radius);
+    const material = { x: size / 6, y: size / 2 };
+    for (const entities of [[region, tangent], [tangent, region]]) {
+      for (const current of [{ ...doc, entities }, parseDxf(writeDxf({ ...doc, entities }), 'decimal-tangent.dxf')]) {
+        resetFillAreaHoverCache();
+        const hovered = hoverFillArea(current, material)!;
+        expect(hovered).toHaveLength(2);
+        expect(pointInLoops(center, hovered)).toBe(false);
+        for (const command of ['HATCH', 'GRADIENT'] as const) {
+          const started = startCommand(command, current, new Set()).nextState!;
+          for (const result of [
+            handleCommandPoint(started, material, current, 0.01),
+            startCommand(command, current, new Set(current.entities.map((entity) => entity.id))),
+          ]) {
+            expect(result.pushUndo).toBe(true);
+            const exported = parseDxf(writeDxf(apply(current, result)), 'decimal-tangent-fill.dxf');
+            const fill = exported.entities.find((e) => e.type === 'hatch' || e.type === 'gradient')!;
+            expect(fill.loops).toHaveLength(2);
+            expect(pointInLoops(material, fill.loops)).toBe(true);
+            expect(pointInLoops(center, fill.loops)).toBe(false);
+          }
+        }
+      }
+    }
+  });
+
+  it.each([
+    { boundary: 'outer', scale: 100, radius: 1.25, expectedCenter: false },
+    { boundary: 'outer', scale: 5000, radius: 1.25, expectedCenter: false },
+    { boundary: 'cutout island', scale: 100, radius: 1.25, expectedCenter: true },
+    { boundary: 'cutout island', scale: 5000, radius: 2, expectedCenter: true },
+    { boundary: 'cutout material', scale: 100, radius: 2, expectedCenter: false },
+    { boundary: 'cutout material', scale: 5000, radius: 1.25, expectedCenter: false },
+  ])('preserves rotated $boundary tangencies after DXF rounding (R$scale, r$radius)', async ({ boundary, scale, radius, expectedCenter }) => {
+    const { parseDxf, writeDxf } = await import('@dxf/index');
+    const doc = createBlankDocument('rotated tangent', 'mm');
+    for (const orientation of [0, 2, 8, 11, 16, 32]) {
+      const angle = orientation * Math.PI / 32;
+      const sample = (r: number) => Array.from({ length: 64 }, (_, i) => ({
+        x: r * Math.cos(angle - Math.PI / 64 + i * Math.PI / 32),
+        y: r * Math.sin(angle - Math.PI / 64 + i * Math.PI / 32),
+      }));
+      const hasCutout = boundary !== 'outer';
+      const region = { ...base, id: 'plate', type: 'region' as const,
+        loops: hasCutout ? [sample(scale), sample(scale * 0.7).reverse()] : [sample(scale)] };
+      const chordRadius = hasCutout ? scale * 0.7 : scale;
+      const centerRadius = chordRadius * Math.cos(Math.PI / 64) + (boundary === 'cutout material' ? radius : -radius);
+      const center = { x: centerRadius * Math.cos(angle), y: centerRadius * Math.sin(angle) };
+      const tangent = circle('tangent', center.x, center.y, radius);
+      const material = { x: -0.85 * scale * Math.cos(angle), y: -0.85 * scale * Math.sin(angle) };
+      const outside = { x: (scale + 0.01) * Math.cos(angle), y: (scale + 0.01) * Math.sin(angle) };
+      for (const entities of [[region, tangent], [tangent, region]]) {
+        const current = parseDxf(writeDxf({ ...doc, entities }), 'rotated-tangent.dxf');
+        resetFillAreaHoverCache();
+        const hovered = hoverFillArea(current, material)!;
+        expect(hovered).toHaveLength(hasCutout ? 3 : 2);
+        expect(pointInLoops(center, hovered)).toBe(expectedCenter);
+        for (const command of ['HATCH', 'GRADIENT'] as const) {
+          const started = startCommand(command, current, new Set()).nextState!;
+          for (const result of [
+            handleCommandPoint(started, material, current, 0.01),
+            startCommand(command, current, new Set(current.entities.map((entity) => entity.id))),
+          ]) {
+            expect(result.pushUndo).toBe(true);
+            const exported = parseDxf(writeDxf(apply(current, result)), 'rotated-tangent-fill.dxf');
+            const fill = exported.entities.find((e) => e.type === 'hatch' || e.type === 'gradient')!;
+            expect(fill.loops.map((loop) => loop.length)).toEqual(hasCutout ? [64, 64, 64] : [64, 64]);
+            expect(pointInLoops(center, fill.loops)).toBe(expectedCenter);
+            expect(pointInLoops(material, fill.loops)).toBe(true);
+            expect(pointInLoops(outside, fill.loops)).toBe(false);
+          }
         }
       }
     }
