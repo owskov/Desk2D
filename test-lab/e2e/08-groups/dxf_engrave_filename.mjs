@@ -871,15 +871,20 @@ export default {
         await page.locator(`${studio} [data-file="KEPT-LINE.dxf"]`).click({ position: { x: 70, y: 8 } });
         await page.getByTestId('eng-replace').uncheck();
         await waitIdle();
-        const geometry = (side) => page.getByTestId(`eng-preview-${side}`).getByTestId('eng-preview-geometry');
-        const before = await geometry('before').getAttribute('d');
-        assert(before.includes('M40.000 10.000L140.000 10.000'), 'The retained engraving-layer line must appear in Before');
-        assert(await geometry('after').getAttribute('d') === before, 'The same geometry must appear in After');
-        for (const side of ['before', 'after']) {
-          const style = await geometry(side).evaluate((el) => {
+        // A re-analysis can replace the preview between resolving a locator and evaluating its element.
+        // Read both attached, visible paths together so this measures the rendered comparison.
+        const preview = await page.waitForFunction(() => {
+          const paths = ['before', 'after'].map((side) => document.querySelector(`[data-testid="eng-preview-${side}"] [data-testid="eng-preview-geometry"]`));
+          if (paths.some((el) => !el?.isConnected || el.getClientRects().length === 0)) return false;
+          return paths.map((el) => {
             const s = getComputedStyle(el);
-            return [s.opacity, s.strokeWidth, s.vectorEffect].join('/');
+            return { geometry: el.getAttribute('d'), style: [s.opacity, s.strokeWidth, s.vectorEffect].join('/') };
           });
+        }, null, { timeout: 5000 });
+        const [before, after] = await preview.jsonValue();
+        assert(before.geometry.includes('M40.000 10.000L140.000 10.000'), 'The retained engraving-layer line must appear in Before');
+        assert(after.geometry === before.geometry, 'The same geometry must appear in After');
+        for (const [side, { style }] of [['before', before], ['after', after]]) {
           assert(style === '1/1px/non-scaling-stroke', `${side}: retained geometry has weak or inconsistent rendering (${style})`);
         }
         return 'Before and After render the identical preserved geometry with a full-opacity screen-pixel stroke.';
