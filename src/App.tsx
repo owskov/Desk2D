@@ -256,8 +256,10 @@ import { V4StudioDialog, type V4StudioTab } from './components/V4Dialogs';
 import { CamStudioDialog } from './components/CamStudioDialog';
 import { V5StudioDialog, type V5StudioTab } from './components/V5Dialogs';
 import { NestingDialog } from './components/NestingDialog';
-import { LaserCleanupDialog } from './components/LaserCleanupDialog';
+import { EngraveDialog } from './components/EngraveDialog';
+import { createEngravePlaceState, ENGRAVE_PLACE_COMMAND } from './engine/engraveCommands';
 import { SplitPartsDialog } from './components/SplitPartsDialog';
+import { LaserCleanupDialog } from './components/LaserCleanupDialog';
 
 interface BeditTabSession {
   blockName: string;
@@ -884,6 +886,10 @@ export const App: React.FC = () => {
     return () => window.removeEventListener('resize', onResize);
   }, []);
   const [dialog, setDialog] = useState<ActiveDialog>(null);
+  // ENGRAVETEXT batch studio parked (mounted, hidden) while ENGRAVEPLACE runs on the canvas; it comes back afterwards.
+  const [engraveParked, setEngraveParked] = useState(false);
+  // Drawing tab the ENGRAVETEXT studio was opened on: its "open drawing" row only acts on that tab.
+  const [engraveTabId, setEngraveTabId] = useState<string | null>(null);
   const [dialogTab, setDialogTab] = useState<string | undefined>(undefined);
   useEffect(() => {
     notifyActiveCommandChanged(activeCommand?.name ?? null);
@@ -891,6 +897,15 @@ export const App: React.FC = () => {
   useEffect(() => {
     notifyModalStateChanged(dialog !== null);
   }, [dialog]);
+  /** Single-drawing placement: the studio is parked too (row edits kept) but only comes back when Esc cancels. */
+  const engraveParkRef = useRef<{ single: boolean; pendingCommit: boolean } | null>(null);
+  useEffect(() => {
+    if (!engraveParked || activeCommand?.name === ENGRAVE_PLACE_COMMAND || engraveParkRef.current?.pendingCommit) return;
+    // Cancelling leaves the studio and its row edits intact, even after camera changes.
+    engraveParkRef.current = null;
+    setEngraveParked(false);
+    if (dialog === null) setDialog('engrave');
+  }, [engraveParked, activeCommand?.name, dialog]);
   const [blockCreateDraft, setBlockCreateDraft] = useState<BlockCreateDraft | null>(null);
   const [lastOpenedSourceFile, setLastOpenedSourceFile] = useState<CapturedSourceFile | null>(null);
   // Keep live cursor coordinates in a ref + subscriber set so mouse movement triggers ZERO root <App /> re-renders!
@@ -958,6 +973,10 @@ export const App: React.FC = () => {
 
   const safeIdx = Math.min(activeTabIdx, tabs.length - 1);
   const currentTab = tabs[safeIdx];
+  useEffect(() => {
+    if (dialog === 'engrave' && engraveTabId === null) setEngraveTabId(currentTab.tabId);
+    else if (dialog !== 'engrave' && !engraveParked && engraveTabId !== null) setEngraveTabId(null);
+  }, [dialog, engraveParked, engraveTabId, currentTab.tabId]);
   const currentTabIdRef = useRef(currentTab.tabId);
   currentTabIdRef.current = currentTab.tabId;
   const doc = currentTab.doc;
@@ -3878,9 +3897,18 @@ export const App: React.FC = () => {
         const pendingLogs = res.logs;
         const pendingSelection = res.selection;
         const restoredPrevCmd = clearCommandPointModifier(activeCommandRef.current);
+        const engravePark = restoredPrevCmd?.name === ENGRAVE_PLACE_COMMAND && res.nextState === null
+          ? engraveParkRef.current : null;
+        if (engravePark) engravePark.pendingCommit = true;
         commitDocChange(res.docPatch, !!res.pushUndo, {
           allowBlockFieldRemoval: Boolean(res.erasedEntities?.length),
           onOutcome: (applied, rejected, finalDoc) => {
+            if (engravePark && engraveParkRef.current === engravePark) {
+              engraveParkRef.current = null;
+              setEngraveParked(false);
+              if (applied && !rejected && engravePark.single) setEngraveTabId(null);
+              else setDialog((current) => current ?? 'engrave');
+            }
             if (rejected) {
               clearCliHint();
               clearRibbonHighlight();
@@ -6212,23 +6240,23 @@ export const App: React.FC = () => {
       className="cad-app"
       data-theme={theme}
       onDragEnter={(e) => {
-        if (dialog === 'nesting' || dialog === 'splitParts' || dialog === 'laserClean' || !hasFileDragPayload(e.dataTransfer)) return;
+        if (dialog === 'nesting' || dialog === 'splitParts' || dialog === 'laserClean' || dialog === 'engrave' || !hasFileDragPayload(e.dataTransfer)) return;
         e.preventDefault();
         fileDragDepthRef.current += 1;
         setIsFileDragActive(true);
       }}
       onDragOver={(e) => {
-        if (dialog === 'nesting' || dialog === 'splitParts' || dialog === 'laserClean' || !hasFileDragPayload(e.dataTransfer)) return;
+        if (dialog === 'nesting' || dialog === 'splitParts' || dialog === 'laserClean' || dialog === 'engrave' || !hasFileDragPayload(e.dataTransfer)) return;
         e.preventDefault();
         if (e.dataTransfer) e.dataTransfer.dropEffect = 'copy';
       }}
       onDragLeave={(e) => {
-        if (dialog === 'nesting' || dialog === 'splitParts' || dialog === 'laserClean' || !hasFileDragPayload(e.dataTransfer)) return;
+        if (dialog === 'nesting' || dialog === 'splitParts' || dialog === 'laserClean' || dialog === 'engrave' || !hasFileDragPayload(e.dataTransfer)) return;
         fileDragDepthRef.current = Math.max(0, fileDragDepthRef.current - 1);
         if (fileDragDepthRef.current === 0) setIsFileDragActive(false);
       }}
       onDrop={(e) => {
-        if (dialog === 'nesting' || dialog === 'splitParts' || dialog === 'laserClean') return;
+        if (dialog === 'nesting' || dialog === 'splitParts' || dialog === 'laserClean' || dialog === 'engrave') return;
         e.preventDefault();
         fileDragDepthRef.current = 0;
         setIsFileDragActive(false);
@@ -7618,27 +7646,45 @@ export const App: React.FC = () => {
           onClose={() => setDialog(null)}
         />
       )}
-      {dialog === 'laserClean' && (
-        <LaserCleanupDialog
+      {(dialog === 'engrave' || engraveParked) && (
+        <EngraveDialog
+          hidden={engraveParked}
+          drawingActive={engraveTabId === null || engraveTabId === currentTab.tabId}
           doc={doc}
-          selectedIds={selectedIds}
+          drawingFileName={currentTab.sourceFileName ?? `${doc.name}.dxf`}
+          selectionIds={dialogTab === 'selection' ? [...selectedIds] : undefined}
           onApplyDoc={(updater, logMsg) => {
             commitDocChange(updater, true, {
               onOutcome: (applied) => {
-                if (applied) {
-                  setSelectedIds(new Set());
-                  appendLogs([logMsg]);
-                  handleZoomExtents();
-                }
+                if (applied) appendLogs([logMsg]);
               },
             });
+          }}
+          onStartCanvasPlace={(payload, keepStudio) => {
+            if (doc.activeSpace !== 'model') {
+              appendLogs(['ENGRAVE: Switch to Model Space before placing engraving text.']);
+              return;
+            }
+            // Park the studio (rows and edits are kept). With other files it comes back after placing; with only
+            // the open drawing it comes back on Esc (a committed placement closes it to show the result).
+            engraveParkRef.current = { single: !keepStudio, pendingCommit: false };
+            setEngraveParked(true);
+            setDialog(null);
+            setActiveCommand(createEngravePlaceState(payload));
+            appendLogs([
+              `ENGRAVE: Click inside the part to place "${payload.text}" (R = rotate +90°, Esc = cancel)${keepStudio ? ' — the studio comes back afterwards' : ''}.`,
+            ]);
           }}
           onDownload={(blob, fileName) => {
             downloadBlob(blob, fileName);
             appendLogs([`Exported "${fileName}".`]);
           }}
           onLog={(msg) => appendLogs([msg])}
-          onClose={() => setDialog(null)}
+          onClose={() => {
+            setEngraveParked(false);
+            setEngraveTabId(null);
+            setDialog(null);
+          }}
         />
       )}
       {dialog === 'splitParts' && (
@@ -7682,6 +7728,29 @@ export const App: React.FC = () => {
             });
           }}
           onLog={(lines) => appendLogs(lines)}
+          onClose={() => setDialog(null)}
+        />
+      )}
+      {dialog === 'laserClean' && (
+        <LaserCleanupDialog
+          doc={doc}
+          selectedIds={selectedIds}
+          onApplyDoc={(updater, logMsg) => {
+            commitDocChange(updater, true, {
+              onOutcome: (applied) => {
+                if (applied) {
+                  setSelectedIds(new Set());
+                  appendLogs([logMsg]);
+                  handleZoomExtents();
+                }
+              },
+            });
+          }}
+          onDownload={(blob, fileName) => {
+            downloadBlob(blob, fileName);
+            appendLogs([`Exported "${fileName}".`]);
+          }}
+          onLog={(msg) => appendLogs([msg])}
           onClose={() => setDialog(null)}
         />
       )}

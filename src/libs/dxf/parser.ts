@@ -100,6 +100,21 @@ export function inferTextStyleFontMeta(
   };
 }
 
+/**
+ * Map the standard single-line SHX font files back to Desk2D's built-in stroke fonts (engraving round trip).
+ * Only applied to Desk2D engraving styles (`ENGRAVE_*`) so ordinary SHX drawings keep their existing rendering.
+ */
+export function shxFileToStrokeFont(fontFile: string): TextStyle['strokeFont'] | undefined {
+  const f = (fontFile || '').trim().toLowerCase().replace(/^.*[\\/]/, '');
+  if (!f.endsWith('.shx') && f.includes('.')) return undefined;
+  const base = f.replace(/\.shx$/, '');
+  if (base === 'simplex') return 'simplex';
+  if (base === 'romans') return 'romans';
+  if (base === 'isocp' || base === 'iso' || base === 'isoct') return 'iso';
+  if (base === 'gothice' || base === 'gothicg' || base === 'gothici') return 'gothic';
+  return undefined;
+}
+
 const GDT_CHAR_TO_SYMBOL: Record<string, GdtSymbol> = {
   j: 'position',
   b: 'perpendicularity',
@@ -1351,6 +1366,7 @@ function parseEntityRecord(rec: RawEntityBlock, skipPaperSpace = false, ctx?: Pa
       };
 
     case 'LWPOLYLINE': {
+      const tag = desk2dXdata(pairs)?.tag;
       const flags = Math.round(num(70, 0));
       const closed = (flags & 1) === 1;
       const constWidth = num(43, 0);
@@ -1375,7 +1391,7 @@ function parseEntityRecord(rec: RawEntityBlock, skipPaperSpace = false, ctx?: Pa
       if (vertices.length < 2) return null;
       const rawWidth = constWidth > 0 ? constWidth : vertWidth;
       const width = rawWidth > 0 ? rawWidth : undefined;
-      return { ...base, type: 'polyline', vertices, closed, width };
+      return { ...base, type: 'polyline', vertices, closed, width, ...(tag === 'ENGRAVING_STROKE' ? { engravingStroke: true as const } : {}) };
     }
 
     case 'CIRCLE': {
@@ -2444,6 +2460,7 @@ function parseEntitySequence(pairs: DxfPair[], opts: EntitySeqOptions = {}): Cad
           closed,
           ...(width ? { width } : {}),
           ...(polyZ > 1e-9 ? { importedZ: polyZ } : {}),
+          ...(desk2dXdata(polyPairs)?.tag === 'ENGRAVING_STROKE' ? { engravingStroke: true as const } : {}),
         };
         if (isPaper && paperOut) paperOut.push(plEnt);
         else entities.push(plEnt);
@@ -3029,10 +3046,13 @@ export function parseDxfWithStats(
             if (name) {
               if (handle) layerHandleToName.set(handle, name);
               sourceLayerNames.add(name.toUpperCase());
+              const layerHex = trueColor !== undefined ? dxfTrueColorToHex(trueColor) : aciToHex(Math.abs(aci));
+              const absAci = Math.abs(aci);
               layersMap.set(name.toUpperCase(), {
                 name,
-                color: trueColor !== undefined ? dxfTrueColorToHex(trueColor) : aciToHex(Math.abs(aci)),
-                colorAci: Math.abs(aci),
+                color: layerHex,
+                ...(absAci >= 1 && absAci <= 255 ? { colorAci: absAci } : {}),
+                ...(trueColor !== undefined ? { sourceTrueColor: layerHex } : {}),
                 linetype: lt,
                 lineweight: lw,
                 visible: aci >= 0,
@@ -3152,8 +3172,10 @@ export function parseDxfWithStats(
             // Skip SHX shape-file records (bit 1 in flags) and empty style names
             if (sName && (sFlags & 1) === 0) {
               const fontMeta = inferTextStyleFontMeta(sFont, sTtFamily, sTtFlags);
+              const strokeFont = /^ENGRAVE_/i.test(sName) ? shxFileToStrokeFont(sFont) : undefined;
               textStylesMap.set(sName.toUpperCase(), {
                 name: sName,
+                ...(strokeFont ? { strokeFont } : {}),
                 fontFamily: fontMeta.fontFamily,
                 height: sHeight > 0 ? sHeight : 0,
                 widthFactor: sWf,
@@ -3342,7 +3364,8 @@ export function parseDxfWithStats(
                 }
               }
               if (!RESERVED_OBJECT_KEYS.has(bName)) {
-                const blkEntities = parseEntitySequence(blkSlice, { budget: docBudget });
+                // Count unsupported objects inside blocks too: a re-written file would silently lose them.
+                const blkEntities = parseEntitySequence(blkSlice, { budget: docBudget, skipped });
                 if (blkEntities.length > 0 || attDefs.length > 0 || !upperBlk.startsWith('*')) {
                   blocks[bName] = {
                     name: bName,

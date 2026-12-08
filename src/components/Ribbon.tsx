@@ -1267,23 +1267,30 @@ export const Ribbon: React.FC<RibbonProps> = React.memo((props) => {
                   )}
                 </div>
                 {feat('cam_nesting') && (
-                  <>
-                    <div className="ribbon-col">
-                      <ToolBtn cmd="GEOMDOCTOR" label={da ? 'Reparér geometri' : 'Geometry Doctor'} title={da ? 'CNC trin 1 — se og godkend lukning af små gab og fjernelse af dubletter' : 'CNC step 1 — clean duplicates, close tiny gaps (preview before apply)'} />
-                      <ToolBtn cmd="DOGBONE" label={da ? 'Fræsehjørner' : 'Dog-bones'} title={da ? 'CNC trin 2 — fræs runde frigange, så firkantede emner passer' : 'CNC step 2 (router) — round corner reliefs so square parts fit'} />
-                      <ToolBtn cmd="KERFCOMP" label={da ? 'Snitkompensation' : 'Kerf Offset'} title={da ? 'CNC trin 3 — forskyd omrids med halvdelen af snitbredden eller fræserens diameter' : 'CNC step 3 — offset outlines by half the kerf / bit diameter'} />
-                    </div>
-                    <div className="ribbon-col">
-                      <ToolBtn cmd="GCODEOUT" label={da ? 'CNC/CAM-studie' : 'CNC / CAM'} onClick={() => props.onOpenDialog('camStudio')} title={da ? 'CNC trin 4 — simulér værktøjsbaner og eksportér G-kode' : 'CNC step 4 — CNC / CAM Studio: guided workflow, toolpath simulation & G-code export'} />
-                      <ToolBtn cmd="CUTLIST" label={da ? 'Skæreliste' : 'Cut List'} title={da ? 'Lav en skæreliste, hvor huller tælles under deres plade' : 'Panel cut list table (holes counted inside their panel)'} />
-                    </div>
-                  </>
+                  <div className="ribbon-col">
+                    <ToolBtn cmd="GEOMDOCTOR" label={da ? 'Reparér geometri' : 'Geometry Doctor'} title={da ? 'CNC trin 1 — se og godkend lukning af små gab og fjernelse af dubletter' : 'CNC step 1 — clean duplicates, close tiny gaps (preview before apply)'} />
+                    <ToolBtn cmd="DOGBONE" label={da ? 'Fræsehjørner' : 'Dog-bones'} title={da ? 'CNC trin 2 — fræs runde frigange, så firkantede emner passer' : 'CNC step 2 (router) — round corner reliefs so square parts fit'} />
+                    <ToolBtn cmd="KERFCOMP" label={da ? 'Snitkompensation' : 'Kerf Offset'} title={da ? 'CNC trin 3 — forskyd omrids med halvdelen af snitbredden eller fræserens diameter' : 'CNC step 3 — offset outlines by half the kerf / bit diameter'} />
+                  </div>
+                )}
+                {(feat('cam_nesting') || feat('dxf_engrave_filename')) && (
+                  <div className="ribbon-col">
+                    {feat('cam_nesting') && (
+                      <>
+                        <ToolBtn cmd="GCODEOUT" label={da ? 'CNC/CAM-studie' : 'CNC / CAM'} onClick={() => props.onOpenDialog('camStudio')} title={da ? 'CNC trin 4 — simulér værktøjsbaner og eksportér G-kode' : 'CNC step 4 — CNC / CAM Studio: guided workflow, toolpath simulation & G-code export'} />
+                        <ToolBtn cmd="CUTLIST" label={da ? 'Skæreliste' : 'Cut List'} title={da ? 'Lav en skæreliste, hvor huller tælles under deres plade' : 'Panel cut list table (holes counted inside their panel)'} />
+                      </>
+                    )}
+                    {feat('dxf_engrave_filename') && (
+                      <ToolBtn cmd="ENGRAVETEXT" label={da ? 'Gravér navn' : 'Engrave Name'} icon="TEXT" title={da ? 'Gravér filnavn eller fritekst på valgt lag og pen i én tegning eller et DXF-batch (ENGRAVETEXT)' : 'Engrave the file name / free text inside the part on an engraving layer & pen — open drawing or batch of DXF files (ENGRAVETEXT)'} />
+                    )}
+                  </div>
                 )}
               </div>
               <div className="ribbon-group-title">
                 {feat('cam_nesting')
                   ? (da ? 'CNC, laser og nesting' : 'CNC, Laser & Nesting')
-                  : feat('dxf_laser_cleanup')
+                  : (feat('dxf_laser_cleanup') || feat('dxf_engrave_filename'))
                     ? (da ? 'Emner, laser og nesting' : 'Parts, Laser & Nesting')
                     : (da ? 'Emner og nesting' : 'Parts & Nesting')}
               </div>

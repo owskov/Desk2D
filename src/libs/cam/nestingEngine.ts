@@ -5,6 +5,7 @@ import {
   bulgeToArc,
   decomposePolyline,
   dist,
+  isFullEllipseSweep,
   normalizeAngle,
   Point2D,
   pointInPolygon,
@@ -23,6 +24,7 @@ import {
   CadUnit,
   createBlankDocument,
   createId,
+  EllipseEntity,
   explodeEntity,
   isEntityVisible,
   makeBaseProps,
@@ -1835,6 +1837,12 @@ interface DirectClosedResult {
   isConvexGuaranteed?: boolean;
 }
 
+/** Geometry only. Callers apply their own size and area limits. */
+export function ellipseHasClosedContour({ startAngle, endAngle }: EllipseEntity): boolean {
+  return startAngle === undefined || endAngle === undefined ||
+    Math.abs(endAngle - startAngle) < 1e-12 || isFullEllipseSweep(startAngle, endAngle);
+}
+
 function directClosedEntityToPoints(ent: CadEntity, chainTol: number): DirectClosedResult | null {
   if (ent.type === 'circle' && ent.radius > 1e-6) {
     const { pts, curvePad } = sampleCircleFixed(ent.center, ent.radius, 64);
@@ -1847,12 +1855,7 @@ function directClosedEntityToPoints(ent: CadEntity, chainTol: number): DirectClo
     };
   }
   if (ent.type === 'ellipse' && ent.rx > 1e-6 && ent.ry > 1e-6) {
-    const isFull =
-      ent.startAngle === undefined ||
-      ent.endAngle === undefined ||
-      Math.abs(ent.endAngle - ent.startAngle) < 1e-6 ||
-      Math.abs(Math.abs(ent.endAngle - ent.startAngle) - Math.PI * 2) < 1e-3;
-    if (!isFull) return null;
+    if (!ellipseHasClosedContour(ent)) return null;
     const { pts, curvePad } = sampleFullEllipseFixed(ent.center, ent.rx, ent.ry, ent.rotation, 72);
     return { pts, curvePad, normalizedEntity: ent, isConvexGuaranteed: true };
   }
