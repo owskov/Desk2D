@@ -884,11 +884,17 @@ a.yt-card:focus-visible { outline: 2px solid var(--nds-focus-outer); outline-off
 }
 .yt-thumb {
   position: relative;
+  width: 100%;
   aspect-ratio: 16 / 9;
   background: var(--nds-skifer-950);
   overflow: hidden;
 }
-.yt-card--featured .yt-thumb { height: 100%; min-height: 240px; }
+.yt-card--featured .yt-thumb {
+  aspect-ratio: auto;
+  height: 100%;
+  min-width: 0;
+  min-height: 240px;
+}
 .yt-thumb img {
   width: 100%;
   height: 100%;
@@ -896,6 +902,7 @@ a.yt-card:focus-visible { outline: 2px solid var(--nds-focus-outer); outline-off
   display: block;
   transition: transform 280ms var(--nds-ease-standard), opacity var(--nds-duration-standard) var(--nds-ease-standard);
 }
+.yt-card--featured .yt-thumb img { object-fit: contain; }
 a.yt-card:hover .yt-thumb img { transform: scale(1.03); }
 .yt-card--upcoming .yt-thumb img { opacity: 0.45; filter: saturate(0.5); }
 .yt-thumb__scrim {
@@ -951,6 +958,7 @@ a.yt-card:hover .yt-thumb__badge--play {
   gap: var(--nds-space-3);
   padding: var(--nds-space-5);
   flex: 1;
+  min-width: 0;
 }
 .yt-card__meta {
   display: flex;
@@ -1226,6 +1234,8 @@ a.yt-card:hover .yt-thumb__badge--play {
   .hero-aside { grid-column: 1 / -1; }
   .page-hero__grid > div, .page-hero__lede { grid-column: 1 / -1; }
   .editorial-cards--2, .editorial-cards--3, .split-panels, .step-list, .spec-grid, .platform-grid, .privacy-panel__cols, .yt-card--featured, .yt-grid, .cookies-sections { grid-template-columns: minmax(0, 1fr); }
+  .yt-card--featured .yt-thumb { aspect-ratio: 16 / 9; height: auto; min-height: 0; }
+  .yt-card--featured .yt-thumb img { object-fit: cover; }
   .privacy-panel { grid-template-columns: minmax(0, 1fr); gap: var(--nds-space-6); }
   .key-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
