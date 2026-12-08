@@ -525,24 +525,33 @@ export const ScriptConsolePanel: React.FC<ScriptConsolePanelProps> = (props) => 
     setOutput([{ kind: 'info', text: `Saved "${name}" to your downloads.` }]);
   };
 
+  const removeStartup = (name: string) => {
+    const r = removeStartupLisp(name);
+    if (!r.ok) {
+      setStartupMsg(r.error ?? 'Could not remove the startup file.');
+      return;
+    }
+    setStartupNames(r.files.map((f) => f.name));
+    setStartupMsg(`"${name}" removed from startup.`);
+  };
+
   const toggleStartup = (on: boolean) => {
     if (!props.startupActive) return;
-    if (on && ranCode !== buf.code) {
+    if (!on) {
+      removeStartup(startupName);
+      return;
+    }
+    if (ranCode !== buf.code) {
       setStartupMsg('The code changed since it last ran — run it again (Ctrl+Enter) before adding it to startup.');
       return;
     }
-    const r = on && ranCode !== null ? upsertStartupLisp(startupName, ranCode) : removeStartupLisp(startupName);
+    const r = upsertStartupLisp(startupName, ranCode);
     if (!r.ok) {
       setStartupMsg(r.error ?? 'Could not save.');
       return;
     }
     setStartupNames(r.files.map((f) => f.name));
-    setStartupMsg(on ? `"${startupName}" now loads in every drawing (its commands only — it never changes a drawing on open).` : `"${startupName}" removed from startup.`);
-  };
-
-  const removeStartup = (name: string) => {
-    const r = removeStartupLisp(name);
-    if (r.ok) setStartupNames(r.files.map((f) => f.name));
+    setStartupMsg(`"${startupName}" now loads in every drawing (its commands only — it never changes a drawing on open).`);
   };
 
   return (
@@ -731,7 +740,7 @@ export const ScriptConsolePanel: React.FC<ScriptConsolePanelProps> = (props) => 
             </label>
           </div>
         )}
-        {startupMsg && lang === 'lisp' && <div className="prop-hint">{startupMsg}</div>}
+        {startupMsg && lang === 'lisp' && <div role="status" className="prop-hint script-startup-status">{startupMsg}</div>}
         {lang === 'lisp' && startupNames.length > 0 && (
           <details className="script-details">
             <summary>{props.startupActive ? 'Loaded in every drawing' : 'Startup files (Preview features off)'} ({startupNames.length})</summary>

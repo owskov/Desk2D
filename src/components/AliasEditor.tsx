@@ -316,7 +316,7 @@ export const AliasEditor: React.FC<AliasEditorProps> = ({ doc, userAliases, user
           </div>
         )}
         {problem?.error && (
-          <div role="alert" data-testid="alias-error" style={{ color: 'var(--red)', fontSize: 12 }}>
+          <div role="alert" data-testid="alias-error" style={{ color: 'var(--red)', fontSize: 12, overflowWrap: 'anywhere' }}>
             {problem.error}{' '}
             {(problem.suggestions ?? []).map((s) => (
               <button key={s} type="button" className="mini-btn" onClick={() => { setTarget(s); setProblem(null); setPendingOverride(null); }}>

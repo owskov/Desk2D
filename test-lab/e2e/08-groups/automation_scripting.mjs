@@ -460,6 +460,13 @@ export default {
         await page.locator('[data-testid="alias-error"] button', { hasText: 'Use CIRCLE' }).click(); n++;
         await page.locator('[data-testid="alias-bind"]').click(); n++;
         clicks.aliasWithTypo = n;
+        await page.getByTestId('alias-input').fill('TESTLONG');
+        await page.getByTestId('alias-target').fill('A'.repeat(70));
+        await page.getByTestId('alias-bind').click();
+        const longTargetError = page.getByTestId('alias-error');
+        await longTargetError.waitFor({ timeout: 2000 });
+        assert(await longTargetError.evaluate((message) => message.scrollWidth <= message.clientWidth),
+          'Long shortcut errors must wrap within the dialog');
         await page.locator('[data-testid="alias-input"]').fill('L');
         assert(/already runs LINE/.test((await page.locator('[data-testid="alias-live-warning"]').textContent()) ?? ''), 'Built-in L must be flagged while typing');
         await page.locator('[data-testid="alias-target"]').fill('CIRCLE');
@@ -531,10 +538,25 @@ export default {
         await clickRibbonTab(page, 'Tools');
         await clickRibbonTool(page, /^LISP$/);
         await page.waitForSelector('[data-testid="script-console"]', { timeout: 3000 });
-        await editor.fill(FIX.numberLsp);
+        const name = `${'number'.repeat(22)}.lsp`;
+        const panel = page.getByTestId('script-console');
+        await page.getByTestId('script-file-input').setInputFiles({
+          name, mimeType: 'text/plain', buffer: Buffer.from(FIX.numberLsp),
+        });
         await run();
-        await page.waitForSelector('[data-testid="script-startup-toggle"]', { timeout: 3000 });
-        await page.locator('[data-testid="script-startup-toggle"]').check();
+        const startup = panel.getByTestId('script-startup-toggle');
+        const status = panel.getByRole('status');
+        const startupList = panel.getByText('Loaded in every drawing (1)', { exact: true });
+        await startup.check();
+        await startupList.click();
+        assert((await status.innerText()).includes(`"${name}" now loads in every drawing`), 'Startup status must confirm the complete filename');
+        assert(await status.evaluate((message) => message.scrollWidth <= message.clientWidth), 'Long startup filenames must wrap in the confirmation');
+        await panel.getByRole('button', { name: `Stop loading ${name}` }).click();
+        assert(!(await startup.isChecked()) && !(await startupList.isVisible()), 'Removing a startup file must clear the checkbox and list');
+        assert((await status.innerText()).includes(`"${name}" removed from startup`), 'Removing from the list must replace the old confirmation');
+        assert(await status.evaluate((message) => message.scrollWidth <= message.clientWidth), 'Long startup filenames must wrap in the removal status');
+        await capture('APPLOAD-startup-removed');
+        await startup.check();
         await startBlankViaRibbon(page);
         await submitCli(page, 'NUMMERER');
         await page.waitForFunction(() => /Select some circles first, then run NUMMERER/.test(document.body.textContent ?? ''), null, { timeout: 4000 });

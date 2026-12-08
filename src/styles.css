@@ -6557,7 +6557,8 @@ html, body, #root {
 .script-newcmds .check-inline {
   display: inline-flex;
 }
-.script-startup-name {
+.script-startup-name,
+.script-startup-status {
   overflow-wrap: anywhere;
 }
 .script-details summary {
