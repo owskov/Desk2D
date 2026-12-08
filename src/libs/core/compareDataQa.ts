@@ -9,7 +9,7 @@ import type { Point2D } from '@geom/index';
 import type { CadDocument, CadEntity, TableEntity } from './types';
 import { auditAndRecoverDocument, countDrawingObjects, entitiesEquivalent, friendlyEntityTypeName, hideBlockPartsOnLayers } from './analysisOps';
 import { createId, entityBBox, getEntityMetrics } from './entityOps';
-import { isEntityLocked, isEntityVisible } from './colors';
+import { getLayerMap, isEntityLocked, isEntityVisible } from './colors';
 import { enforcePure2DDocument, diagnoseHatchBoundaryLeaks, selectZeroLengthEntities } from './v4ModifyOps';
 import { resolveDimensionCollisions } from './v4BlockAndDataOps';
 import { cloneEntitySetWithRemap } from './modifyOps';
@@ -760,12 +760,16 @@ export function importCompareEntitiesSafe(
   // The source as the copies will look HERE: a copy lands on this drawing's layer of the same name and takes
   // its colour (BYLAYER), also inside blocks. Used for the exact-copy check and for "same block" below, so a
   // revision that only recoloured a layer never stacks duplicates or invents a NAME_REV2 block.
-  const targetLayerNames = new Set(target.layers.map((l) => l.name));
-  const landedLayers = [...target.layers, ...sourceDoc.layers.filter((l) => !targetLayerNames.has(l.name))];
+  const targetLayerMap = getLayerMap(target);
+  const sourceOnlyLayers = [...getLayerMap(sourceDoc)].filter(([name]) => !targetLayerMap.has(name));
+  const landedLayerMap = new Map([...targetLayerMap, ...sourceOnlyLayers]);
+  const landedLayers = [...target.layers, ...sourceOnlyLayers.map(([, layer]) => layer)];
   // Only mask parts that would reappear in the destination. An already hidden layer can keep its
   // original block definition, so its inserts still count together and remain editable in the usual way.
-  const shownOnLanding = new Map(landedLayers.map((l) => [l.name.toLowerCase(), l.visible && !l.frozen]));
-  const maskLayers = new Set(ignoredLayers.filter((layer) => shownOnLanding.get(layer)));
+  const maskLayers = new Set(ignoredLayers.map((name) => name.toLowerCase()).filter((name) => {
+    const layer = landedLayerMap.get(name);
+    return layer?.visible && !layer.frozen;
+  }));
   const maskAttributes = (entity: CadEntity): CadEntity => {
     if (entity.type !== 'insert' || entity.visible === false || maskLayers.size === 0) return entity;
     const def = Object.hasOwn(sourceDoc.blocks, entity.blockName) ? sourceDoc.blocks[entity.blockName] : undefined;
@@ -806,7 +810,8 @@ export function importCompareEntitiesSafe(
     if (stableStringify(restA) !== stableStringify(restB)) return false;
     if (Math.abs(a.basePoint.x - b.basePoint.x) > 1e-9 || Math.abs(a.basePoint.y - b.basePoint.y) > 1e-9) return false;
     // Attribute definitions (tags, defaults, prompts, placement) are part of the block: a changed default item number is a different block.
-    if (stableStringify(a.attDefs ?? []) !== stableStringify(b.attDefs ?? [])) return false;
+    const attributes = (block: typeof a) => (block.attDefs ?? []).map((attr) => ({ ...attr, layer: attr.layer?.toLowerCase() }));
+    if (stableStringify(attributes(a)) !== stableStringify(attributes(b))) return false;
     // A nested block that is copied under another name is compared by that name here: the same-name block
     // then differs (it points at the old child), while an earlier NAME_REVn copy pointing at it matches.
     return a.entities.every((ea, i) => (ea.type === 'insert' && rename.has(ea.blockName)
@@ -878,6 +883,31 @@ export function importCompareEntitiesSafe(
   }
   // Only the blocks that the accepted objects really need are created / reported.
   const neededNow = new Set(postOrder(accepted));
+  const usedLayers = new Set<string>();
+  const noteLayer = (name?: string) => {
+    if (name) usedLayers.add(name.toLowerCase());
+  };
+  const noteEntityLayers = (entity: CadEntity) => {
+    noteLayer(entity.layer);
+    if (entity.type === 'insert') {
+      for (const override of Object.values(entity.attributeOverrides ?? {})) noteLayer(override.layer);
+    }
+  };
+  for (const entity of accepted) noteEntityLayers(entity);
+  for (const name of neededNow) {
+    const def = source.blocks[name];
+    for (const attr of def.attDefs ?? []) noteLayer(attr.layer);
+    for (const child of def.entities) noteEntityLayers(child);
+  }
+  const canonicalLayer = (name: string) => landedLayerMap.get(name.toLowerCase())?.name ?? name;
+  const copyEntity = (entity: CadEntity): CadEntity => {
+    const renamedEntity = renamed(entity);
+    const layer = canonicalLayer(renamedEntity.layer);
+    if (renamedEntity.type !== 'insert' || !renamedEntity.attributeOverrides) return { ...renamedEntity, layer };
+    const attributeOverrides = Object.fromEntries(Object.entries(renamedEntity.attributeOverrides).map(([tag, value]) =>
+      [tag, value.layer ? { ...value, layer: canonicalLayer(value.layer) } : value]));
+    return { ...renamedEntity, layer, attributeOverrides };
+  };
   const newBlocks: Record<string, CadDocument['blocks'][string]> = {};
   for (const name of needed) {
     if (!neededNow.has(name)) continue;
@@ -885,20 +915,22 @@ export function importCompareEntitiesSafe(
     if (rename.has(name) && target.blocks[rename.get(name)!]) continue; // reused earlier copy
     const def = structuredClone(source.blocks[name]);
     const finalName = rename.get(name) ?? name;
-    newBlocks[finalName] = { ...def, name: finalName, entities: def.entities.map((c) => renamed(c)) };
+    newBlocks[finalName] = {
+      ...def,
+      name: finalName,
+      entities: def.entities.map(copyEntity),
+      ...(def.attDefs ? { attDefs: def.attDefs.map((attr) => attr.layer ? { ...attr, layer: canonicalLayer(attr.layer) } : attr) } : {}),
+    };
   }
 
-  const layerNames = new Set(target.layers.map((l) => l.name));
-  const usedLayers = new Set<string>(accepted.map((e) => e.layer));
-  for (const name of Object.keys(newBlocks)) for (const c of newBlocks[name].entities) usedLayers.add(c.layer);
-  const newLayers = source.layers.filter((l) => !layerNames.has(l.name) && usedLayers.has(l.name)).map((l) => ({ ...l }));
+  const newLayers = sourceOnlyLayers.filter(([name]) => usedLayers.has(name)).map(([, layer]) => ({ ...layer }));
   return {
     doc: {
       ...target,
       layers: newLayers.length ? [...target.layers, ...newLayers] : target.layers,
       blocks: Object.keys(newBlocks).length ? { ...target.blocks, ...newBlocks } : target.blocks,
       // Fresh ids, and dimensions/hatches re-linked to the copied objects only (never to an old object with the same id here).
-      entities: [...target.entities, ...cloneEntitySetWithRemap(accepted, (e) => renamed(structuredClone(e)))],
+      entities: [...target.entities, ...cloneEntitySetWithRemap(accepted, (e) => copyEntity(structuredClone(e)))],
     },
     imported: accepted.length,
     skippedDuplicates,

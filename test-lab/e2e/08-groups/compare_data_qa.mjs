@@ -9,7 +9,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
-import { makeCrowdedDimensionsDxf, makeMeetingRoomDxf } from '../../fixtures/compareDataQaFixture.mjs';
+import { makeCrowdedDimensionsDxf, makeMeetingRoomDxf, makeRenumberedLineDxf } from '../../fixtures/compareDataQaFixture.mjs';
 
 export default {
   id: 'compare_data_qa',
@@ -595,7 +595,35 @@ export default {
         }
         assert((await getActiveDoc(page)).entities.length === before, 'Pre-Export deleted locked geometry');
         await capture('04-preexport-locked-layer');
+        await page.locator('.modal-footer').getByRole('button', { name: 'Close', exact: true }).click();
         return 'Both no-op fixes explain how to unlock the layer and keep the findings and geometry';
+      });
+
+      await recordStep('DWG Compare', 'Copy a true addition after DXF export has renumbered handles', 'Visible outcome', async () => {
+        for (const rev of ['B', 'A']) {
+          const file = path.join(tmpDir, `RenumberedLines_rev${rev}.dxf`);
+          fs.writeFileSync(file, makeRenumberedLineDxf(rev));
+          await page.locator('[data-testid="file-open-input"]').setInputFiles(file);
+          await page.waitForFunction((name) => document.querySelector('.doc-tab.active')?.textContent?.includes(name), `RenumberedLines_rev${rev}`);
+        }
+        await clickRibbonTool(page, /^DWG Compare$/i);
+        assert(/RenumberedLines_revB/.test(await page.locator('[data-testid="compare-target-select"] option:checked').innerText()),
+          'Compare did not choose the corresponding renumbered revision');
+        await page.getByTestId('compare-run-btn').click();
+        const panel = page.getByTestId('compare-results-panel');
+        assert(await panel.getByTestId('compare-count-moved').innerText() === '0', 'Renumbered handles created false arrows');
+        assert(await panel.getByTestId('compare-count-added').innerText() === '1', 'The added line did not show in the result');
+        assert(/Unchanged: 3/.test(await panel.innerText()), 'Existing lines did not remain fixed');
+        await panel.getByRole('button', { name: /Copy 1 added object into this drawing/ }).click();
+        await capture('01-dwgcompare-renumbered-copy');
+        await panel.getByRole('button', { name: 'Copy 1 object', exact: true }).click();
+        await waitRaf(page);
+        const doc = await getActiveDoc(page);
+        assert(doc.entities.length === 4 && doc.entities.some((e) => e.type === 'line' && e.p1.x === 300 && e.p2.x === 310),
+          'Copy did not produce the fourth line at its real position');
+        await undo();
+        assert((await getActiveDoc(page)).entities.length === 3, 'Undo did not remove the copied line');
+        return '3 unchanged, 1 added, no false moves; Copy adds the line at X=300 and Undo removes it';
       });
 
       ctx.assert(guards.telemetry.pageErrors.length === 0 && guards.telemetry.consoleErrors.length === 0,

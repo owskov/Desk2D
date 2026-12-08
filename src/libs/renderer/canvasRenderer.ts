@@ -916,6 +916,11 @@ function drawDocumentEntitiesFast(
 const compareDocBCache = new WeakMap<object, { doc: CadDocument; docB: CadDocument }>();
 const compareDocACache = new WeakMap<object, { doc: CadDocument; docA: CadDocument }>();
 
+function hideCompareOverlayLayers(layers: CadDocument['layers'], ignored: ReadonlySet<string>): CadDocument['layers'] {
+  if (ignored.size === 0) return layers;
+  return layers.map((layer) => (layer.visible && ignored.has(layer.name.toLowerCase()) ? { ...layer, visible: false } : layer));
+}
+
 /**
  * Render ONLY the static scene (background, grid, origin, entities, selection highlight, constraints, compare, traces, UCS, pane chrome).
  * Paired with `renderCadOverlay` for 120 FPS dual-layer canvas interaction where cursor movement never redraws scene geometry!
@@ -1180,7 +1185,8 @@ function renderModelPaneScene(
       const cached = compareDocBCache.get(co);
       if (cached && cached.doc === doc) docB = cached.docB;
       else {
-        docB = { ...doc, blocks: co.shownBlocks ?? co.comparedBlocks, layers: co.comparedLayers ?? doc.layers };
+        const layers = hideCompareOverlayLayers(co.comparedLayers ?? doc.layers, new Set(co.ignoredLayers));
+        docB = { ...doc, blocks: co.shownBlocks ?? co.comparedBlocks, layers };
         compareDocBCache.set(co, { doc, docB });
       }
     }
@@ -1203,7 +1209,8 @@ function renderModelPaneScene(
       const cachedA = compareDocACache.get(co);
       if (cachedA && cachedA.doc === doc) docA = cachedA.docA;
       else {
-        docA = hideBlockPartsOnLayers(doc, new Set(co.ignoredLayers));
+        const ignored = new Set(co.ignoredLayers);
+        docA = { ...hideBlockPartsOnLayers(doc, ignored), layers: hideCompareOverlayLayers(doc.layers, ignored) };
         compareDocACache.set(co, { doc, docA });
       }
     }

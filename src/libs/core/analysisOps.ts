@@ -2,7 +2,7 @@
 import { createDefaultLayers, type BlockDefinition, type CadDocument, type CadEntity, type EntityType, type Layer, type TableEntity } from './types';
 import { createId, detectEnclosedLoops, entityBBox, entityToPrimitives, getEntityMetrics, translateEntity } from './entityOps';
 import { resolveDynamicInsertEntities } from './blockOps';
-import { isEntityVisible } from './colors';
+import { getLayerMap, isEntityVisible } from './colors';
 
 export interface DwgCompareMovedPair { from: CadEntity; to: CadEntity; dx: number; dy: number }
 export interface DwgCompareResult {
@@ -73,21 +73,26 @@ export function hideBlockPartsOnLayers(d: CadDocument, layers: ReadonlySet<strin
   return changed ? { ...d, blocks } : d;
 }
 function compareSignature(ent: CadEntity, doc: CadDocument, offLayers?: ReadonlySet<string>): unknown {
-  const colorOf = (e: CadEntity) => (e.color === 'BYLAYER' ? (doc.layers.find((l) => l.name === e.layer)?.color ?? '#e6edf3') : e.color);
+  const layerMap = getLayerMap(doc);
+  const colorOf = (e: CadEntity) => (e.color === 'BYLAYER' ? (layerMap.get(e.layer.toLowerCase())?.color ?? '#e6edf3') : e.color);
+  const layer = ent.layer.toLowerCase();
   if (ent.type === 'insert') {
     // A block is compared by what it shows: its children with their effective (layer) colour, minus
     // children on layers that are off when "ignore hidden layers" is on.
     const children = resolveDynamicInsertEntities(ent, doc, { applyLayerVisibility: false })
       .filter((c) => !offLayers || (c.visible !== false && !offLayers.has(String(c.layer).toLowerCase())))
-      .map((c) => ({ ...c, __resolvedColor: colorOf(c) }));
+      .map((c) => ({ ...c, layer: c.layer.toLowerCase(), __resolvedColor: colorOf(c) }));
     // Attribute values are block DATA (item numbers in the parts list) even when the attribute is invisible
     // and draws nothing: compare the effective value of every attribute (an explicit value, also blank, wins).
     const defs = Object.prototype.hasOwnProperty.call(doc.blocks, ent.blockName) ? doc.blocks[ent.blockName]?.attDefs ?? [] : [];
     const own = ent.attributes ?? {};
     const attValues = defs.map((a) => [a.tag.toUpperCase(), Object.prototype.hasOwnProperty.call(own, a.tag) ? own[a.tag] : a.defaultValue]);
-    return { ...ent, __resolvedColor: colorOf(ent), __resolvedChildren: children, __attValues: attValues };
+    const attributeOverrides = ent.attributeOverrides && Object.fromEntries(
+      Object.entries(ent.attributeOverrides).map(([tag, value]) => [tag, { ...value, layer: value.layer?.toLowerCase() }]),
+    );
+    return { ...ent, layer, attributeOverrides, __resolvedColor: colorOf(ent), __resolvedChildren: children, __attValues: attValues };
   }
-  return { ...ent, __resolvedColor: colorOf(ent) };
+  return { ...ent, layer, __resolvedColor: colorOf(ent) };
 }
 function bboxCenter(e: CadEntity, doc: CadDocument): Point2D | null {
   const b = entityBBox(e, doc);
@@ -109,7 +114,7 @@ function movedPair(
   a: CadEntity, b: CadEntity, dx: number, dy: number, docA: CadDocument,
   pointB: Point2D, signatureB: unknown, tol: number, offLayers?: ReadonlySet<string>,
 ): DwgCompareMovedPair | undefined {
-  if (b.type !== a.type || b.layer !== a.layer || Math.hypot(dx, dy) <= tol) return undefined;
+  if (b.type !== a.type || b.layer.toLowerCase() !== a.layer.toLowerCase() || Math.hypot(dx, dy) <= tol) return undefined;
   if (a.type === 'insert' && b.type === 'insert' && a.blockName !== b.blockName) return undefined;
   const shifted = shiftAttributeOverrides(translateEntity(a, dx, dy), dx, dy);
   // Allow rounding from subtracting world coordinates without letting a large origin mask a shape change.
@@ -130,27 +135,24 @@ function uniqueHandles(entities: readonly CadEntity[]): Map<string, number | nul
 
 type IndexedMove = { a: number; b: number; pair: DwgCompareMovedPair };
 
-/** Leave permutations of handles alone when every affected object already has a match in place. */
+/** A handle chain needs unmatched geometry at both ends. One open end can be a renumbered addition or deletion. */
 function handleMovesWithDisplacedGeometry(candidates: IndexedMove[], unchanged: ReadonlyMap<number, number>): IndexedMove[] {
   if (candidates.length === 0) return [];
   const unchangedInB = new Map(Array.from(unchanged, ([a, b]) => [b, a]));
   const byA = new Map(candidates.map((move) => [move.a, move]));
-  const byB = new Map(candidates.map((move) => [move.b, move]));
-  const displaced = candidates.filter(({ a, b }) => !unchanged.has(a) || !unchangedInB.has(b));
-  const visited = new Set(displaced);
-  for (let i = 0; i < displaced.length; i++) {
-    const { a, b } = displaced[i];
-    // A real move can land where its neighbour used to sit. Follow those neighbours along the chain.
-    const rightfulNext = unchanged.get(a);
-    const previousPosition = unchangedInB.get(b);
-    const neighbours = [
-      rightfulNext === undefined ? undefined : byB.get(rightfulNext),
-      previousPosition === undefined ? undefined : byA.get(previousPosition),
-    ];
-    for (const move of neighbours) {
-      if (!move || visited.has(move)) continue;
-      visited.add(move);
-      displaced.push(move);
+  const displaced: IndexedMove[] = [];
+  for (const first of candidates) {
+    if (unchanged.has(first.a)) continue;
+    const chain = [first];
+    let tail: IndexedMove | undefined = first;
+    while (tail) {
+      const previousPosition = unchangedInB.get(tail.b);
+      if (previousPosition === undefined) {
+        for (const move of chain) displaced.push(move);
+        break;
+      }
+      tail = byA.get(previousPosition);
+      if (tail) chain.push(tail);
     }
   }
   return displaced;
