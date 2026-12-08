@@ -413,6 +413,83 @@ export const RIBBON_TAB_ORDER: readonly RibbonTabId[] = [
   'output',
 ];
 
+export interface RibbonTabDisplayInfo {
+  readonly id: RibbonTabId;
+  readonly labelEn: string;
+  readonly labelDa: string;
+  readonly summaryEn: string;
+  readonly summaryDa: string;
+}
+
+export const RIBBON_TAB_DISPLAY_INFO: Readonly<Record<RibbonTabId, RibbonTabDisplayInfo>> = {
+  home: {
+    id: 'home',
+    labelEn: 'Home',
+    labelDa: 'Start',
+    summaryEn: 'Draw, Modify, Annotate, Layers',
+    summaryDa: 'Tegn, Rediger, Mål, Lag',
+  },
+  insert: {
+    id: 'insert',
+    labelEn: 'Insert',
+    labelDa: 'Indsæt',
+    summaryEn: 'Blocks, PDF/SVG, Images, Parts',
+    summaryDa: 'Blokke, PDF/SVG, Billeder, Dele',
+  },
+  annotate: {
+    id: 'annotate',
+    labelEn: 'Annotate',
+    labelDa: 'Annotation',
+    summaryEn: 'Text, Dimensions, Leaders, Tables',
+    summaryDa: 'Tekst, Mål, Henvisninger, Tabeller',
+  },
+  parametric: {
+    id: 'parametric',
+    labelEn: 'Parametric',
+    labelDa: 'Parametrisk',
+    summaryEn: 'Geometric & Dimensional Constraints',
+    summaryDa: 'Geometriske & mål-bindinger',
+  },
+  view: {
+    id: 'view',
+    labelEn: 'View',
+    labelDa: 'Visning',
+    summaryEn: 'Zoom, Pan, Panels, Views, UCS',
+    summaryDa: 'Zoom, Pan, Paneler, Visninger, UCS',
+  },
+  tools: {
+    id: 'tools',
+    labelEn: 'Tools',
+    labelDa: 'Værktøjer',
+    summaryEn: 'Measure, Nesting, Scripts, Audit',
+    summaryDa: 'Mål, Nesting, Scripts, Tjek',
+  },
+  poweredit: {
+    id: 'poweredit',
+    labelEn: 'Power Edit',
+    labelDa: 'Power Edit',
+    summaryEn: 'Power Select, Modify & Cleanup',
+    summaryDa: 'Power-valg, Rediger & Oprydning',
+  },
+  output: {
+    id: 'output',
+    labelEn: 'Output',
+    labelDa: 'Output',
+    summaryEn: 'Plot PDF, DWG/DXF/SVG, Batch, Nesting',
+    summaryDa: 'Plot PDF, DWG/DXF/SVG, Batch, Nesting',
+  },
+};
+
+export function getRibbonTabLabel(tab: RibbonTabId, lang: 'en' | 'da' = 'en'): string {
+  const info = RIBBON_TAB_DISPLAY_INFO[tab];
+  return lang === 'da' ? info.labelDa : info.labelEn;
+}
+
+export function getRibbonTabSummary(tab: RibbonTabId, lang: 'en' | 'da' = 'en'): string {
+  const info = RIBBON_TAB_DISPLAY_INFO[tab];
+  return lang === 'da' ? info.summaryDa : info.summaryEn;
+}
+
 const ALWAYS_VISIBLE_RIBBON_TABS: ReadonlySet<RibbonTabId> = new Set([
   'home',
   'insert',
@@ -443,13 +520,44 @@ export function getVisibleRibbonTabsForSpecs(
 }
 
 /**
- * Returns the ordered list of Ribbon tabs that should currently be rendered.
+ * Returns the ordered list of Ribbon tabs that are available under the active feature policy.
  */
 export function getVisibleRibbonTabs(
   showPreviewFeatures: boolean,
   policy: FeatureGraduationPolicy = FEATURE_GRADUATION_POLICY,
 ): RibbonTabId[] {
   return getVisibleRibbonTabsForSpecs(FEATURE_REGISTRY, showPreviewFeatures, policy);
+}
+
+/**
+ * Apply the user's hidden-tab customization to the currently available Ribbon tabs.
+ * Always guarantees at least one visible tab (falls back to `'home'` or the first available tab)
+ * so the Ribbon can never become empty.
+ */
+export function filterVisibleRibbonTabs(
+  availableTabs: readonly RibbonTabId[],
+  hiddenTabs?: readonly RibbonTabId[] | null,
+): RibbonTabId[] {
+  if (!hiddenTabs || hiddenTabs.length === 0) {
+    return availableTabs.length > 0 ? [...availableTabs] : ['home'];
+  }
+  const hiddenSet = new Set<RibbonTabId>(hiddenTabs);
+  const filtered = availableTabs.filter((tab) => !hiddenSet.has(tab));
+  if (filtered.length > 0) return filtered;
+  if (availableTabs.includes('home')) return ['home'];
+  return [availableTabs[0] ?? 'home'];
+}
+
+/**
+ * Convenience helper returning the effective visible Ribbon tabs after applying both
+ * feature graduation/preview mode and user tab customization.
+ */
+export function getEffectiveRibbonTabs(
+  showPreviewFeatures: boolean,
+  hiddenTabs?: readonly RibbonTabId[] | null,
+  policy: FeatureGraduationPolicy = FEATURE_GRADUATION_POLICY,
+): RibbonTabId[] {
+  return filterVisibleRibbonTabs(getVisibleRibbonTabs(showPreviewFeatures, policy), hiddenTabs);
 }
 
 /** Summary stats for Settings UI and release/Test Lab diagnostics. */

@@ -1,3 +1,5 @@
+import { RIBBON_TAB_ORDER, RibbonTabId } from './featureRegistry';
+
 export type DefaultDrawingFormat = 'dwg' | 'dxf' | 'f2d';
 export type CadAssociationExt = '.dwg' | '.dxf' | '.f2d' | '.dwt';
 export type AppUpdateMode = 'notify' | 'auto' | 'off';
@@ -9,6 +11,7 @@ export const SHOW_PREVIEW_FEATURES_STORAGE_KEY = 'desk2d_show_preview_features_v
 export const COMMAND_LEARNING_HINTS_STORAGE_KEY = 'desk2d_command_learning_hints_v1';
 export const APP_UPDATE_MODE_STORAGE_KEY = 'desk2d_app_update_mode_v1';
 export const APP_UPDATE_SKIPPED_VERSION_STORAGE_KEY = 'desk2d_app_update_skipped_version_v1';
+export const HIDDEN_RIBBON_TABS_STORAGE_KEY = 'desk2d_hidden_ribbon_tabs_v1';
 export const RECENT_SYMBOLS_STORAGE_KEY = 'desk2d_recent_symbols_v1';
 export const MAX_RECENT_SYMBOLS = 16;
 
@@ -290,6 +293,83 @@ export function writeSkippedUpdateVersion(
     }
   }
   return cleaned || null;
+}
+
+const VALID_RIBBON_TABS: ReadonlySet<string> = new Set<string>(RIBBON_TAB_ORDER);
+
+/**
+ * Normalize an arbitrary persisted value into a canonical, deduplicated list of hidden Ribbon tab IDs.
+ * Never allows every single tab in `RIBBON_TAB_ORDER` to be hidden at once (keeps `'home'` visible).
+ */
+export function normalizeHiddenRibbonTabs(raw: unknown): RibbonTabId[] {
+  if (!Array.isArray(raw)) return [];
+  const chosen = new Set<RibbonTabId>();
+  for (const item of raw) {
+    if (typeof item !== 'string') continue;
+    const key = item.trim().toLowerCase();
+    if (VALID_RIBBON_TABS.has(key)) {
+      chosen.add(key as RibbonTabId);
+    }
+  }
+  if (chosen.size >= RIBBON_TAB_ORDER.length) {
+    chosen.delete('home');
+  }
+  return RIBBON_TAB_ORDER.filter((tab) => chosen.has(tab));
+}
+
+/**
+ * Read the user's hidden top-menu Ribbon tabs from local storage.
+ * Defaults to `[]` (all available tabs visible).
+ */
+export function readHiddenRibbonTabs(storage?: PreferenceStorageLike | null): RibbonTabId[] {
+  const store = storage === undefined ? getDefaultStorage() : storage;
+  if (!store) return [];
+  try {
+    const raw = store.getItem(HIDDEN_RIBBON_TABS_STORAGE_KEY);
+    if (!raw) return [];
+    return normalizeHiddenRibbonTabs(JSON.parse(raw));
+  } catch {
+    return [];
+  }
+}
+
+/** Persist the user's hidden top-menu Ribbon tabs and return the normalized list. */
+export function writeHiddenRibbonTabs(
+  hiddenTabs: readonly RibbonTabId[],
+  storage?: PreferenceStorageLike | null,
+): RibbonTabId[] {
+  const normalized = normalizeHiddenRibbonTabs(hiddenTabs);
+  const store = storage === undefined ? getDefaultStorage() : storage;
+  if (store) {
+    try {
+      store.setItem(HIDDEN_RIBBON_TABS_STORAGE_KEY, JSON.stringify(normalized));
+    } catch {
+      // Ignore storage quota / privacy mode errors
+    }
+  }
+  return normalized;
+}
+
+/**
+ * Toggle visibility of one Ribbon tab within `availableTabs`, refusing to hide the last remaining visible tab.
+ */
+export function setRibbonTabVisibility(
+  currentHidden: readonly RibbonTabId[],
+  tab: RibbonTabId,
+  visible: boolean,
+  availableTabs: readonly RibbonTabId[],
+): RibbonTabId[] {
+  const hiddenSet = new Set<RibbonTabId>(normalizeHiddenRibbonTabs(currentHidden));
+  if (visible) {
+    hiddenSet.delete(tab);
+  } else {
+    const remainingVisible = availableTabs.filter((t) => t !== tab && !hiddenSet.has(t));
+    if (remainingVisible.length === 0) {
+      return normalizeHiddenRibbonTabs(Array.from(hiddenSet));
+    }
+    hiddenSet.add(tab);
+  }
+  return normalizeHiddenRibbonTabs(Array.from(hiddenSet));
 }
 
 /**

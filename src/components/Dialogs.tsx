@@ -28,9 +28,12 @@ import {
   FEATURE_GRADUATION_POLICY,
   FEATURE_REGISTRY,
   FileAssociationStatusResponse,
+  filterVisibleRibbonTabs,
   getFeatureGraduationSummary,
+  getRibbonTabLabel,
   getTauriInvoke,
   getVideosForHelpArticle,
+  getVisibleRibbonTabs,
   HELP_CATEGORY_LABELS,
   HELP_QUICK_TOPICS,
   HELP_VIDEO_CHANNEL_URL,
@@ -44,8 +47,10 @@ import {
   PAPER_SIZES_MM,
   PaperSizeName,
   parseNumberExpr,
+  RibbonTabId,
   searchHelpContent,
   HELP_ARTICLES,
+  setRibbonTabVisibility,
   TableEntity,
   tUi,
   updateAssociativeArray,
@@ -165,6 +170,8 @@ interface DialogsProps {
   onUpdateDefaultDrawingFormat: (format: DefaultDrawingFormat) => void;
   showPreviewFeatures: boolean;
   onUpdateShowPreviewFeatures: (enabled: boolean) => void;
+  hiddenRibbonTabs: readonly RibbonTabId[];
+  onUpdateHiddenRibbonTabs: (hiddenTabs: RibbonTabId[]) => void;
   commandLearningHints: boolean;
   onUpdateCommandLearningHints: (enabled: boolean) => void;
   appUpdate?: AppUpdateState;
@@ -434,6 +441,7 @@ export const Dialogs: React.FC<DialogsProps> = (props) => {
             dimStyle={doc.dimStyle}
             defaultDrawingFormat={props.defaultDrawingFormat}
             showPreviewFeatures={props.showPreviewFeatures}
+            hiddenRibbonTabs={props.hiddenRibbonTabs}
             commandLearningHints={props.commandLearningHints}
             appUpdate={props.appUpdate}
             uiLang={props.uiLang ?? 'en'}
@@ -445,6 +453,7 @@ export const Dialogs: React.FC<DialogsProps> = (props) => {
             onClose={onClose}
             onSaveDefaultDrawingFormat={props.onUpdateDefaultDrawingFormat}
             onSaveShowPreviewFeatures={props.onUpdateShowPreviewFeatures}
+            onSaveHiddenRibbonTabs={props.onUpdateHiddenRibbonTabs}
             onSaveCommandLearningHints={props.onUpdateCommandLearningHints}
             onSaveAppUpdateMode={props.onUpdateAppUpdateMode}
             onOpenUpdateDialog={props.onOpenUpdateDialog}
@@ -1516,6 +1525,7 @@ const UnitsModal: React.FC<{
   dimStyle: DimStyle;
   defaultDrawingFormat: DefaultDrawingFormat;
   showPreviewFeatures: boolean;
+  hiddenRibbonTabs: readonly RibbonTabId[];
   commandLearningHints: boolean;
   appUpdate?: AppUpdateState;
   uiLang: AppLanguage;
@@ -1527,6 +1537,7 @@ const UnitsModal: React.FC<{
   onClose: () => void;
   onSaveDefaultDrawingFormat: (format: DefaultDrawingFormat) => void;
   onSaveShowPreviewFeatures: (enabled: boolean) => void;
+  onSaveHiddenRibbonTabs: (hiddenTabs: RibbonTabId[]) => void;
   onSaveCommandLearningHints: (enabled: boolean) => void;
   onSaveAppUpdateMode?: (mode: AppUpdateMode) => void;
   onOpenUpdateDialog?: () => void;
@@ -1544,6 +1555,7 @@ const UnitsModal: React.FC<{
   dimStyle,
   defaultDrawingFormat,
   showPreviewFeatures,
+  hiddenRibbonTabs,
   commandLearningHints,
   appUpdate,
   uiLang,
@@ -1555,6 +1567,7 @@ const UnitsModal: React.FC<{
   onClose,
   onSaveDefaultDrawingFormat,
   onSaveShowPreviewFeatures,
+  onSaveHiddenRibbonTabs,
   onSaveCommandLearningHints,
   onSaveAppUpdateMode,
   onOpenUpdateDialog,
@@ -1569,6 +1582,7 @@ const UnitsModal: React.FC<{
   const [ds, setDs] = useState<DimStyle>({ ...dimStyle });
   const [newFileFormat, setNewFileFormat] = useState<DefaultDrawingFormat>(defaultDrawingFormat);
   const [previewEnabled, setPreviewEnabled] = useState<boolean>(showPreviewFeatures);
+  const [stagedHiddenTabs, setStagedHiddenTabs] = useState<RibbonTabId[]>(() => [...hiddenRibbonTabs]);
   const [hintsEnabled, setHintsEnabled] = useState<boolean>(commandLearningHints);
   const [updateMode, setUpdateMode] = useState<AppUpdateMode>(appUpdate?.mode ?? 'notify');
   const [suppressPrompt, setSuppressPrompt] = useState<boolean>(suppressDefaultAppPrompt);
@@ -1579,6 +1593,13 @@ const UnitsModal: React.FC<{
     }
   }, [appUpdate?.mode]);
   const graduationSummary = useMemo(() => getFeatureGraduationSummary(), []);
+  const settingsAvailableTabs = useMemo(() => getVisibleRibbonTabs(previewEnabled), [previewEnabled]);
+  const settingsVisibleTabs = useMemo(
+    () => filterVisibleRibbonTabs(settingsAvailableTabs, stagedHiddenTabs),
+    [settingsAvailableTabs, stagedHiddenTabs],
+  );
+  const settingsVisibleTabSet = useMemo(() => new Set<RibbonTabId>(settingsVisibleTabs), [settingsVisibleTabs]);
+  const settingsHiddenAvailableCount = settingsAvailableTabs.length - settingsVisibleTabs.length;
   const [assocSelected, setAssocSelected] = useState<Set<CadAssociationExt>>(
     () =>
       new Set<CadAssociationExt>(
@@ -1631,6 +1652,9 @@ const UnitsModal: React.FC<{
     }
     if (previewEnabled !== showPreviewFeatures) {
       onSaveShowPreviewFeatures(previewEnabled);
+    }
+    if (JSON.stringify(stagedHiddenTabs) !== JSON.stringify(hiddenRibbonTabs)) {
+      onSaveHiddenRibbonTabs(stagedHiddenTabs);
     }
     if (hintsEnabled !== commandLearningHints) {
       onSaveCommandLearningHints(hintsEnabled);
@@ -1705,6 +1729,49 @@ const UnitsModal: React.FC<{
             Parametric Constraints, CNC/CAM, Symbol Palettes, CAD LISP, Compare/BOM, XREFs &amp; Power Tools
             while their CAD workflows are being verified. Existing DWG/DXF drawings always open and save normally.
           </p>
+          <div className="settings-ribbon-tabs-section">
+            <div className="settings-ribbon-tabs-header">
+              <strong>{tUi('settings.ribbonTabs.title', uiLang)}</strong>
+              <button
+                type="button"
+                className="mini-btn"
+                data-testid="settings-ribbon-tabs-show-all"
+                disabled={settingsHiddenAvailableCount === 0}
+                onClick={() => setStagedHiddenTabs([])}
+              >
+                {tUi('ribbon.customize.showAll', uiLang)}
+              </button>
+            </div>
+            <p className="prop-hint" style={{ margin: '3px 0 6px' }}>
+              {tUi('settings.ribbonTabs.desc', uiLang)}
+            </p>
+            <div className="settings-ribbon-tabs-grid" data-testid="settings-ribbon-tabs-grid">
+              {settingsAvailableTabs.map((t) => {
+                const isVisible = settingsVisibleTabSet.has(t);
+                const isLastVisible = isVisible && settingsVisibleTabs.length <= 1;
+                return (
+                  <label
+                    key={t}
+                    className={`settings-ribbon-tab-chip ${isVisible ? 'is-on' : 'is-off'} ${isLastVisible ? 'is-locked' : ''}`}
+                    title={isLastVisible ? tUi('ribbon.customize.lastTabHint', uiLang) : undefined}
+                  >
+                    <input
+                      type="checkbox"
+                      data-testid={`settings-ribbon-tab-${t}`}
+                      checked={isVisible}
+                      disabled={isLastVisible}
+                      onChange={(e) => {
+                        setStagedHiddenTabs((prev) =>
+                          setRibbonTabVisibility(prev, t, e.target.checked, settingsAvailableTabs),
+                        );
+                      }}
+                    />
+                    <span>{getRibbonTabLabel(t, uiLang)}</span>
+                  </label>
+                );
+              })}
+            </div>
+          </div>
           <details className="feature-gate-details">
             <summary>
               Feature graduation status ({FEATURE_GRADUATION_POLICY === 'testlab_and_owner' ? 'Policy: Test Lab L3 + Owner Sign-Off' : 'Policy: Test Lab L3'})
