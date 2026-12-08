@@ -119,6 +119,16 @@ export default {
     const waitCmd = (name) => waitFor(`command ${name}`, (n) => window.__DESK2D_TEST__.getStateSummary().activeCommand?.name === n, name);
     const waitNoCmd = () => waitFor('no active command', () => !window.__DESK2D_TEST__.getStateSummary().activeCommand, null);
     const waitNoModal = () => waitFor('dialog to close', () => !document.querySelector('.modal-card'), null);
+    const fitsOnOneLine = (locator) => locator.evaluate((element) => {
+      const bounds = element.getBoundingClientRect();
+      const range = document.createRange();
+      range.selectNodeContents(element);
+      const text = range.getBoundingClientRect();
+      const fontSize = parseFloat(getComputedStyle(element).fontSize);
+      return text.height > 0 && text.height <= 1.45 * fontSize &&
+        text.left >= bounds.left - 1 && text.right <= bounds.right + 1 &&
+        text.top >= bounds.top - 1 && text.bottom <= bounds.bottom + 1;
+    });
     const logText = () => page.evaluate(() => Array.from(document.querySelectorAll('.cli-log-line')).map((n) => n.textContent || '').join('\n'));
     const escAll = async () => {
       for (let i = 0; i < 3; i++) await page.keyboard.press('Escape');
@@ -315,6 +325,12 @@ export default {
         await clickRibbonTool(page, /^Add Field$/i);
         assert(await page.locator('[data-testid="attdef-block"] option', { hasText: 'SKRIVEBORD (1 field)' }).count() === 1, 'The block list must use singular field counts');
         await page.waitForFunction(() => document.activeElement?.getAttribute('data-testid') === 'attdef-tag', null, { timeout: 3000 });
+        const heightField = page.getByRole('spinbutton', { name: 'Text height' });
+        assert(await heightField.getAttribute('placeholder') === 'Auto (picked block)', 'An unknown target must not advertise a guessed height');
+        await page.getByTestId('attdef-block').selectOption('SKRIVEBORD');
+        assert(await heightField.getAttribute('placeholder') === '120 (block text)', 'A chosen block must advertise its real inferred height');
+        await page.getByTestId('attdef-block').selectOption('');
+        await page.getByTestId('attdef-tag').focus();
         await page.keyboard.type('REV');
         await capture('attdef-field-form');
         await page.keyboard.press('Tab');
@@ -370,6 +386,15 @@ export default {
         const grip = doc.blocks.SKRIVEBORD.dynamicParams?.[0];
         assert(grip?.kind === 'stretch' && grip.axis === 'x' && Math.abs(grip.position.x - 1600) < 1, `Width grip must sit on the right edge: ${JSON.stringify(grip)}`);
         await capture('dynblockeditor-width-grip');
+        const widthOffset = page.getByRole('spinbutton', { name: 'Width offset (mm)' });
+        assert(await widthOffset.isVisible() && Number(await widthOffset.inputValue()) === 0,
+          'Properties must present the initial zero as an offset in drawing units');
+        await widthOffset.fill('400');
+        await widthOffset.press('Enter');
+        await waitRaf(page);
+        assert(tableAt(await getActiveDoc(page), 0)?.dynamicValues?.stretchX === 400, 'Entering a width offset of 400 must store a stretch of +400');
+        await undo();
+        await clickWorld(800, 0);
         const widthAnchor = await worldToPagePoint(page, grip.position.x, grip.position.y);
         const widthDestination = await worldToPagePoint(page, 1780, grip.position.y);
         const undoBeforeCancel = (await summary()).undoDepth;
@@ -416,7 +441,7 @@ export default {
         await waitCmd('DYNBLOCKEDITOR');
         assert((await page.locator('.modal-card').count()) === 0, 'Verb-first Add Grips must go straight to the canvas');
         // Clicking empty canvas is refused (stays in the command, nothing added).
-        await clickWorld(1800, 400);
+        await clickWorld(1800, -480);
         assert(!((await getActiveDoc(page)).blocks.SKRIVEBORD.dynamicParams ?? []).length, 'A click beside the block must not add a grip');
         await waitCmd('DYNBLOCKEDITOR');
         await page.locator('.cli-opt-chip', { hasText: /Depth/ }).first().click();
@@ -464,9 +489,13 @@ export default {
         await escAll();
         await clickWorld(800, 0);
         await clickRibbonTool(page, /^Block Editor$/i);
+        const selectedOption = page.getByTestId('bedit-block-select').locator('option:checked');
+        const contents = (await selectedOption.innerText()).match(/^SKRIVEBORD \((\d+ objects and \d+ fields)\)$/)?.[1];
+        assert(contents, 'BEDIT block picker must distinguish geometry objects from fields');
         await page.locator('[data-testid="bedit-edit-geometry-btn"]').click();
         await waitNoModal();
         await waitRaf(page);
+        assert((await logText()).includes(`in isolated canvas (${contents})`), 'The BEDIT log must match the block picker counts');
         const before = (await getActiveDoc(page)).blocks.SKRIVEBORD.entities.length;
         const oldInk = await canvasPatch(800, 394, 1190, 535);
         const newInk = await canvasPatch(450, 180, 840, 315);
@@ -601,6 +630,11 @@ export default {
         await clickWorld(pastedField.position.x, pastedField.position.y);
         await page.locator('button', { hasText: /^Cancel \(BCLOSE\)$/ }).first().click();
         await page.locator('[data-testid="bclose-confirm"]').waitFor({ state: 'visible', timeout: 3000 });
+        const confirm = page.getByTestId('bclose-confirm');
+        const beditBanner = page.locator('.bedit-banner');
+        assert(await fitsOnOneLine(confirm) && !(await beditBanner.innerText()).includes('field grip'),
+          'The discard confirmation must fit without competing with the field-editing hint');
+        assert(await beditBanner.getByRole('button').count() === 3, 'Discard, Keep Editing and Save remain available');
         await capture('bclose-confirm-discard');
         await page.locator('[data-testid="bclose-discard-btn"]').click();
         await waitRaf(page);
@@ -635,6 +669,8 @@ export default {
         // Verb-first: nothing selected → dialog → pick objects on canvas → Enter → click base point.
         await escAll();
         await clickRibbonTool(page, /^WBlock$/i);
+        assert(await page.getByText(/^Will be saved as .*\.dwg in DWG R2000 format\.$/).isVisible(),
+          'The WBLOCK dialog must describe the future save before a file is downloaded');
         await page.locator('[data-testid="wblock-src-selection"]').check();
         await page.locator('[data-testid="wblock-filename"]').fill('two-tables');
         await capture('wblock-source-dialog');
@@ -750,6 +786,8 @@ export default {
       await recordStep('Bind an Xref (XREF / XBIND)', 'Insert > Xrefs > Insert; XBIND > click Xref > Bind', 'Verb-First + Dialog', async () => {
         await escAll();
         await clickRibbonTool(page, /^Xrefs$/i);
+        assert(await fitsOnOneLine(page.getByRole('button', { name: 'Reload File', exact: true })),
+          'The Reload File label must fit within its button on one line');
         await capture('xref-manager');
         await page.locator('.modal-card button', { hasText: /^Insert$/ }).first().click();
         await waitRaf(page);
@@ -765,6 +803,8 @@ export default {
         await clickRibbonTool(page, /^Bind Xref$/i);
         await waitCmd('XBIND');
         await clickWorld(3000, -200);
+        const bindPrompt = page.locator('.canvas-command-banner').getByText('Insert to merge layers, or Bind to prefix them:');
+        assert(await bindPrompt.isVisible() && await fitsOnOneLine(bindPrompt), 'The XBIND layer choice must fit on one line on the canvas');
         assert(await page.locator('.cli-opt-chip', { hasText: /^Insert/ }).isVisible(), 'Bind Xref must present the Insert option after a canvas pick');
         await capture('xbind-mode-choice');
         await page.locator('.cli-opt-chip', { hasText: /^Bind/ }).first().click();

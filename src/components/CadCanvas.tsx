@@ -2247,13 +2247,12 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
       >
         {activeBeditBlock && (
           <div
-            className="canvas-command-banner paper-banner"
+            className="canvas-command-banner paper-banner bedit-banner"
             style={{ borderColor: '#22c55e' }}
             onMouseDown={(e) => e.stopPropagation()}
             onMouseUp={(e) => e.stopPropagation()}
           >
             <span className="cmd-badge" style={{ background: '#22c55e' }}>BEDIT</span>
-            <span>Editing "{activeBeditBlock}"{blockEditorFields?.size ? ' · Select a field and move its grip' : ''}</span>
             {beditCloseConfirm ? (
               <>
                 <span role="alert" data-testid="bclose-confirm">Discard unsaved changes?</span>
@@ -2263,6 +2262,7 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
               </>
             ) : (
               <>
+                <span>Editing "{activeBeditBlock}"{blockEditorFields?.size ? ' · Drag a field grip' : ''}</span>
                 <button type="button" className="mini-btn accent" onClick={onSaveBedit}>Save Block (BSAVE)</button>
                 <button type="button" className="mini-btn" onClick={onCloseBedit}>Cancel (BCLOSE)</button>
               </>
