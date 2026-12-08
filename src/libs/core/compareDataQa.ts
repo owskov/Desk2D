@@ -7,7 +7,7 @@
  */
 import type { Point2D } from '@geom/index';
 import type { CadDocument, CadEntity, TableEntity } from './types';
-import { auditAndRecoverDocument, countDrawingObjects, entitiesEquivalent, friendlyEntityTypeName } from './analysisOps';
+import { auditAndRecoverDocument, countDrawingObjects, entitiesEquivalent, friendlyEntityTypeName, hideBlockPartsOnLayers } from './analysisOps';
 import { createId, entityBBox, getEntityMetrics } from './entityOps';
 import { isEntityLocked, isEntityVisible } from './colors';
 import { enforcePure2DDocument, diagnoseHatchBoundaryLeaks, selectZeroLengthEntities } from './v4ModifyOps';
@@ -752,10 +752,8 @@ export function importCompareEntitiesSafe(
   target: CadDocument,
   sourceDoc: CadDocument,
   entities: readonly CadEntity[],
-  shownBlocks?: CadDocument['blocks'],
+  ignoredLayers: readonly string[] = [],
 ): SafeImportResult {
-  // Use the same block contents as the overlay, including hidden parts retained to preserve state indices.
-  const source = shownBlocks ? { ...sourceDoc, blocks: shownBlocks } : sourceDoc;
   let skippedDuplicates = 0;
   let skippedEmpty = 0;
   const accepted: CadEntity[] = [];
@@ -763,7 +761,36 @@ export function importCompareEntitiesSafe(
   // its colour (BYLAYER), also inside blocks. Used for the exact-copy check and for "same block" below, so a
   // revision that only recoloured a layer never stacks duplicates or invents a NAME_REV2 block.
   const targetLayerNames = new Set(target.layers.map((l) => l.name));
-  const landed: CadDocument = { ...source, layers: [...target.layers, ...source.layers.filter((l) => !targetLayerNames.has(l.name))] };
+  const landedLayers = [...target.layers, ...sourceDoc.layers.filter((l) => !targetLayerNames.has(l.name))];
+  // Only mask parts that would reappear in the destination. An already hidden layer can keep its
+  // original block definition, so its inserts still count together and remain editable in the usual way.
+  const shownOnLanding = new Map(landedLayers.map((l) => [l.name.toLowerCase(), l.visible && !l.frozen]));
+  const maskLayers = new Set(ignoredLayers.filter((layer) => shownOnLanding.get(layer)));
+  const maskAttributes = (entity: CadEntity): CadEntity => {
+    if (entity.type !== 'insert' || entity.visible === false || maskLayers.size === 0) return entity;
+    const def = Object.hasOwn(sourceDoc.blocks, entity.blockName) ? sourceDoc.blocks[entity.blockName] : undefined;
+    let overrides = entity.attributeOverrides;
+    for (const attr of def?.attDefs ?? []) {
+      const current = overrides && Object.hasOwn(overrides, attr.tag) ? overrides[attr.tag] : undefined;
+      const layer = current?.layer ?? attr.layer ?? entity.layer;
+      // Layer 0 inherits the insert's layer. A hidden containing insert already masks its attributes.
+      if (layer === '0' || !maskLayers.has(layer.toLowerCase()) || (current?.invisible ?? attr.invisible)) continue;
+      if (overrides === entity.attributeOverrides) overrides = { ...overrides };
+      Object.defineProperty(overrides!, attr.tag, {
+        value: { ...current, invisible: true }, enumerable: true, configurable: true, writable: true,
+      });
+    }
+    return overrides === entity.attributeOverrides ? entity : { ...entity, attributeOverrides: overrides };
+  };
+  const hiddenParts = hideBlockPartsOnLayers(sourceDoc, maskLayers);
+  const source = maskLayers.size === 0 ? hiddenParts : {
+    ...hiddenParts,
+    blocks: Object.fromEntries(Object.entries(hiddenParts.blocks).map(([name, def]) => {
+      const masked = def.entities.map(maskAttributes);
+      return [name, masked.some((entity, i) => entity !== def.entities[i]) ? { ...def, entities: masked } : def];
+    })),
+  };
+  const landed: CadDocument = { ...source, layers: landedLayers };
 
   // Same name in both drawings: reuse it when identical, otherwise copy it under a new name so existing
   // inserts in this drawing keep their own geometry.
@@ -796,7 +823,7 @@ export function importCompareEntitiesSafe(
   const candidates: CadEntity[] = [];
   for (const e of entities) {
     if (isEmptyGeometry(e)) { skippedEmpty++; continue; }
-    candidates.push(e);
+    candidates.push(maskAttributes(e));
   }
 
   // Every block the candidates need, including blocks nested inside blocks — in post-order

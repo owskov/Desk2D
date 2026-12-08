@@ -112,8 +112,9 @@ function movedPair(
   if (b.type !== a.type || b.layer !== a.layer || Math.hypot(dx, dy) <= tol) return undefined;
   if (a.type === 'insert' && b.type === 'insert' && a.blockName !== b.blockName) return undefined;
   const shifted = shiftAttributeOverrides(translateEntity(a, dx, dy), dx, dy);
-  const scale = Math.max(1, Math.abs(pointB.x), Math.abs(pointB.y));
-  if (equal(compareSignature(shifted, docA, offLayers), signatureB, Math.max(tol, scale * 1e-9))) {
+  // Allow rounding from subtracting world coordinates without letting a large origin mask a shape change.
+  const scale = Math.max(Math.abs(pointB.x), Math.abs(pointB.y), Math.abs(dx), Math.abs(dy));
+  if (equal(compareSignature(shifted, docA, offLayers), signatureB, Math.max(tol, scale * Number.EPSILON * 8))) {
     return { from: a, to: b, dx, dy };
   }
 }
@@ -125,6 +126,34 @@ function uniqueHandles(entities: readonly CadEntity[]): Map<string, number | nul
     if (handle) indices.set(handle, indices.has(handle) ? null : index);
   });
   return indices;
+}
+
+type IndexedMove = { a: number; b: number; pair: DwgCompareMovedPair };
+
+/** Leave permutations of handles alone when every affected object already has a match in place. */
+function handleMovesWithDisplacedGeometry(candidates: IndexedMove[], unchanged: ReadonlyMap<number, number>): IndexedMove[] {
+  if (candidates.length === 0) return [];
+  const unchangedInB = new Map(Array.from(unchanged, ([a, b]) => [b, a]));
+  const byA = new Map(candidates.map((move) => [move.a, move]));
+  const byB = new Map(candidates.map((move) => [move.b, move]));
+  const displaced = candidates.filter(({ a, b }) => !unchanged.has(a) || !unchangedInB.has(b));
+  const visited = new Set(displaced);
+  for (let i = 0; i < displaced.length; i++) {
+    const { a, b } = displaced[i];
+    // A real move can land where its neighbour used to sit. Follow those neighbours along the chain.
+    const rightfulNext = unchanged.get(a);
+    const previousPosition = unchangedInB.get(b);
+    const neighbours = [
+      rightfulNext === undefined ? undefined : byB.get(rightfulNext),
+      previousPosition === undefined ? undefined : byA.get(previousPosition),
+    ];
+    for (const move of neighbours) {
+      if (!move || visited.has(move)) continue;
+      visited.add(move);
+      displaced.push(move);
+    }
+  }
+  return displaced;
 }
 
 function detectMovedPairs(onlyInA: CadEntity[], onlyInB: CadEntity[], docA: CadDocument, docB: CadDocument, tol: number, offLayers?: ReadonlySet<string>): DwgCompareMovedPair[] {
@@ -165,7 +194,7 @@ export function entitiesEquivalent(a: CadEntity, docA: CadDocument, b: CadEntity
   return a.type === b.type && equal(compareSignature(a, docA), compareSignature(b, docB), tol);
 }
 export function compareDrawings(docA: CadDocument, docB: CadDocument, tol = 1e-6, opts: DwgCompareOptions = {}): DwgCompareResult {
-  const used = new Set<number>(), onlyInA: CadEntity[] = [], unchanged: CadEntity[] = [];
+  const used = new Set<number>();
   let skippedHidden = 0;
   // A layer that is off in EITHER drawing is skipped on both sides: turning "Furniture" off in one drawing
   // must not report all furniture of the other drawing as added.
@@ -181,32 +210,60 @@ export function compareDrawings(docA: CadDocument, docB: CadDocument, tol = 1e-6
   // visibility-state indices of dynamic blocks still point at the same children.
   const withoutOffInBlocks = (d: CadDocument): CadDocument => (offOrNone ? hideBlockPartsOnLayers(d, offOrNone) : d);
   const cmpA = withoutOffInBlocks(docA), cmpB = withoutOffInBlocks(docB);
+  const sigA = entsA.map((a) => compareSignature(a, cmpA, offOrNone));
   const sigB = entsB.map((b) => compareSignature(b, cmpB, offOrNone));
+  const unchangedMatches = new Map<number, number>();
+  const handleCandidates: IndexedMove[] = [];
   const movedByHandle = new Map<CadEntity, DwgCompareMovedPair>();
+  const equalInPlace = (a: number, b: number) => equal(sigA[a], sigB[b], Math.max(0, tol));
   const moveTolerance = Math.max(tol, 1e-9);
   if (opts.detectMoves) {
-    // Match stable handles before geometry at old positions can consume a moved object's counterpart.
     const handlesB = uniqueHandles(entsB);
     for (const [handle, i] of uniqueHandles(entsA)) {
       const j = handlesB.get(handle);
       if (i == null || j == null) continue;
+      if (equalInPlace(i, j)) {
+        unchangedMatches.set(i, j);
+        used.add(j);
+        continue;
+      }
       const a = entsA[i], b = entsB[j];
       const ca = movePoint(a, cmpA), cb = movePoint(b, cmpB);
       if (!ca || !cb) continue;
       const pair = movedPair(a, b, cb.x - ca.x, cb.y - ca.y, cmpA, cb, sigB[j], moveTolerance, offOrNone);
-      if (pair) {
-        movedByHandle.set(a, pair);
+      if (pair) handleCandidates.push({ a: i, b: j, pair });
+    }
+  }
+  const matchAtSamePosition = () => {
+    for (let i = 0; i < entsA.length; i++) {
+      if (unchangedMatches.has(i) || movedByHandle.has(entsA[i])) continue;
+      const j = sigB.findIndex((_, n) => !used.has(n) && equalInPlace(i, n));
+      if (j >= 0) {
+        unchangedMatches.set(i, j);
         used.add(j);
       }
     }
+  };
+  matchAtSamePosition();
+  const trustedMoves = handleMovesWithDisplacedGeometry(handleCandidates, unchangedMatches);
+  if (trustedMoves.length > 0) {
+    const movedInB = new Set(trustedMoves.map(({ b }) => b));
+    for (const { pair } of trustedMoves) movedByHandle.set(pair.from, pair);
+    used.clear();
+    for (const j of movedInB) used.add(j);
+    let displaced = false;
+    for (const [i, j] of unchangedMatches) {
+      if (movedByHandle.has(entsA[i]) || movedInB.has(j)) {
+        unchangedMatches.delete(i);
+        displaced = true;
+      } else {
+        used.add(j);
+      }
+    }
+    if (displaced) matchAtSamePosition();
   }
-  for (const a of entsA) {
-    if (movedByHandle.has(a)) continue;
-    const sigA = compareSignature(a, cmpA, offOrNone);
-    const i = sigB.findIndex((sb, j) => !used.has(j) && equal(sigA, sb, Math.max(0, tol)));
-    if (i < 0) onlyInA.push(a);
-    else { used.add(i); unchanged.push(a); }
-  }
+  const unchanged = entsA.filter((_, i) => unchangedMatches.has(i));
+  const onlyInA = entsA.filter((a, i) => !unchangedMatches.has(i) && !movedByHandle.has(a));
   let onlyInB = entsB.filter((_,i) => !used.has(i));
   let removed = onlyInA;
   let moved: DwgCompareMovedPair[] | undefined;

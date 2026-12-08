@@ -148,6 +148,15 @@ export default {
         const wheelIsFree = await panel.evaluate((card) =>
           card.dispatchEvent(new WheelEvent('wheel', { bubbles: true, cancelable: true, deltaY: 72 })));
         assert(wheelIsFree, 'Canvas intercepted mouse-wheel scrolling over the result card');
+        const scrollable = await panel.evaluate((card) => card.scrollHeight > card.clientHeight);
+        if (scrollable) {
+          await panel.evaluate((card) => { card.scrollTop = 0; });
+          const zoomBefore = (await getActiveDoc(page)).camera.zoom;
+          await panel.hover();
+          await page.mouse.wheel(0, 100);
+          await page.waitForFunction(() => document.querySelector('.compare-results-panel')?.scrollTop > 0);
+          assert((await getActiveDoc(page)).camera.zoom === zoomBefore, 'Scrolling the Compare card zoomed the canvas');
+        }
         await panel.locator('button', { hasText: /^Geometry$/ }).click();
         assert((await panel.locator('[aria-label="Confirm import"]').count()) === 0, 'Confirmation survived a filter change');
         await panel.locator('button', { hasText: /^All$/ }).click();
@@ -565,7 +574,28 @@ export default {
         await undo();
         await clickRibbonTool(page, /^Pre-Export Check$/i);
         assert(await row.locator('.preflight-badge').innerText() === '33', 'Undo did not restore the original label placement');
+        await page.locator('.modal-footer').getByRole('button', { name: 'Close', exact: true }).click();
         return '32 labels moved, the last overlap stays visible and selectable, and one Undo restores all original labels';
+      });
+
+      await recordStep('Pre-Export Check', 'Try to fix findings on a locked layer', 'Actionable feedback', async () => {
+        const locked = path.join(tmpDir, 'LockedMeetingRoom.dxf');
+        fs.writeFileSync(locked, makeMeetingRoomDxf('B', { lockFurniture: true }));
+        await page.locator('[data-testid="file-open-input"]').setInputFiles(locked);
+        await page.waitForFunction(() => /LockedMeetingRoom/.test(document.querySelector('.doc-tab.active')?.textContent ?? ''));
+        const before = (await getActiveDoc(page)).entities.length;
+        await clickRibbonTool(page, /^Pre-Export Check$/i);
+        for (const [category, label] of [['zeroLength', 'Delete them'], ['stackedBlocks', 'Delete the extra copies']]) {
+          const row = page.getByTestId(`preflight-${category}`);
+          await row.getByRole('button', { name: label, exact: true }).click();
+          await waitRaf(page);
+          const logs = (await summary()).lastLogs;
+          assert(/Nothing changed.*unlock the layer first/.test(logs.at(-1)), `${label} was silent about the locked layer`);
+          assert(await row.locator('.preflight-badge').innerText() === '1', `${label} cleared a locked finding`);
+        }
+        assert((await getActiveDoc(page)).entities.length === before, 'Pre-Export deleted locked geometry');
+        await capture('04-preexport-locked-layer');
+        return 'Both no-op fixes explain how to unlock the layer and keep the findings and geometry';
       });
 
       ctx.assert(guards.telemetry.pageErrors.length === 0 && guards.telemetry.consoleErrors.length === 0,

@@ -28,7 +28,7 @@ import {
   runPreExportCheck,
 } from '@core/index';
 import { compareResultToCsv, filterCompareResult } from '@export/index';
-import { parseDxf } from '@dxf/index';
+import { parseDxf, writeDxf } from '@dxf/index';
 import { dwgRawElevation } from '@dwg/index';
 import { guessCurrentIsNewer } from '../../components/CompareResultsPanel';
 import { renderCadScene, RenderOverlayState } from '@renderer/index';
@@ -1214,14 +1214,67 @@ describe('Post round 10 fixes', () => {
     source.blocks.CHAIR = { name: 'CHAIR', basePoint: { x: 0, y: 0 }, entities: [ins(source, 'nested', 'SEAT', 0, 0)] };
     source.entities = [ins(source, 'chair', 'CHAIR', 100, 100)];
     const result = compareDrawings(target, source, 1e-6, { skipHiddenLayers: true });
-    const copied = importCompareEntitiesSafe(target, source, result.onlyInB, result.shownBlocks);
+    const copied = importCompareEntitiesSafe(target, source, result.onlyInB, result.ignoredLayers);
     expect(copied.imported).toBe(1);
     expect(copied.doc.layers.find((l) => l.name === 'HELPER')?.visible).toBe(true);
     expect(copied.doc.blocks.SEAT.entities.map((part) => part.visible !== false)).toEqual([true, false, true]);
     expect(copied.doc.blocks.SEAT.dynamicParams).toEqual(source.blocks.SEAT.dynamicParams);
     const shown = resolveDynamicInsertEntities(copied.doc.entities[0] as InsertEntity, copied.doc);
     expect(shown.filter((part) => part.visible !== false)).toHaveLength(2);
-    expect(importCompareEntitiesSafe(copied.doc, source, result.onlyInB, result.shownBlocks).skippedDuplicates).toBe(1);
+    expect(importCompareEntitiesSafe(copied.doc, source, result.onlyInB, result.ignoredLayers).skippedDuplicates).toBe(1);
+  });
+
+  it('reuses the same block for the parts list when the destination layer already hides its helper', () => {
+    const target = createBlankDocument('A', 'mm');
+    const source = createBlankDocument('B', 'mm');
+    for (const [doc, visible] of [[target, false], [source, true]] as const) {
+      doc.layers.push({ ...doc.layers[0], name: 'HELPER', visible });
+      doc.blocks.SEAT = { name: 'SEAT', basePoint: { x: 0, y: 0 }, entities: [line(doc, 'v', 0, 0, 10, 0), line(doc, 'h', 0, 0, 10, 10, 'HELPER')] };
+      doc.blocks.CHAIR = { name: 'CHAIR', basePoint: { x: 0, y: 0 }, entities: [ins(doc, 'nest', 'SEAT', 0, 0)] };
+      doc.entities.push(ins(doc, 'original', 'CHAIR', 100, 100));
+    }
+    source.entities.push(ins(source, 'extra', 'CHAIR', 200, 200));
+    const res = compareDrawings(target, source, 1e-6, { skipHiddenLayers: true });
+    const copied = importCompareEntitiesSafe(target, source, res.onlyInB, res.ignoredLayers);
+    expect(copied.imported).toBe(1);
+    expect(copied.renamedBlocks).toEqual([]);
+    expect(copied.doc.blocks).toBe(target.blocks);
+    expect(copied.doc.blocks.SEAT.entities[1].visible).not.toBe(false);
+    expect(buildBom(copied.doc).rows.map((row) => [row.values.name, row.values.qty])).toEqual([['CHAIR', 2]]);
+  });
+
+  it('hides copied nested attributes by their effective layers without losing values or visible overrides', () => {
+    const target = createBlankDocument('A', 'mm');
+    const source = createBlankDocument('B', 'mm');
+    target.layers.push({ ...target.layers[0], name: 'HELPER' });
+    source.layers.push({ ...source.layers[0], name: 'HELPER', visible: false });
+    const def = (tag: string, layer: string, x: number) => ({
+      tag, layer, prompt: tag, defaultValue: tag, position: { x, y: 0 }, height: 2,
+    });
+    source.blocks.INNER = { name: 'INNER', basePoint: { x: 0, y: 0 },
+      entities: [line(source, 'child', 0, 0, 10, 0)],
+      attDefs: [def('FROM_DEF', 'HELPER', 0), def('FROM_OVERRIDE', '0', 10), def('SHOWN_OVERRIDE', 'HELPER', 20)],
+    };
+    const nested = {
+      ...(ins(source, 'inside', 'INNER', 0, 0) as InsertEntity),
+      attributes: { FROM_DEF: 'Part-A', FROM_OVERRIDE: 'Part-B', SHOWN_OVERRIDE: 'Part-C' },
+      attributeOverrides: {
+        FROM_OVERRIDE: { layer: 'HELPER', invisible: false, height: 4 },
+        SHOWN_OVERRIDE: { layer: '0' },
+      },
+    };
+    source.blocks.OUTER = { name: 'OUTER', basePoint: { x: 0, y: 0 }, entities: [nested] };
+    source.entities = [ins(source, 'outer', 'OUTER', 100, 100)];
+    const res = compareDrawings(target, source, 1e-6, { skipHiddenLayers: true });
+    const copied = importCompareEntitiesSafe(target, source, res.onlyInB, res.ignoredLayers);
+    const visibleText = resolveDynamicInsertEntities(copied.doc.entities[0] as InsertEntity, copied.doc)
+      .filter((entity) => entity.type === 'text' && entity.visible !== false);
+    expect(visibleText).toMatchObject([{ text: 'Part-C' }]);
+    expect(copied.doc.blocks.OUTER.entities[0]).toMatchObject({
+      attributes: nested.attributes,
+      attributeOverrides: { FROM_DEF: { invisible: true }, FROM_OVERRIDE: { layer: 'HELPER', invisible: true, height: 4 } },
+    });
+    expect(importCompareEntitiesSafe(copied.doc, source, res.onlyInB, res.ignoredLayers).skippedDuplicates).toBe(1);
   });
 
   it('pairs reordered identical inserts by unique DXF handle, even when a move lands at another old position', () => {
@@ -1238,6 +1291,32 @@ describe('Post round 10 fixes', () => {
     expect(compare().unchanged).toHaveLength(0);
     b.entities = [{ ...chair(b, 'b2', 101, 0), dxfHandle: 'A0' }, { ...chair(b, 'a2', 1, 0), dxfHandle: 'A0' }];
     expect(compare().moved?.map(({ to, dx }) => [to.id, dx])).toEqual([['a2', 1], ['b2', 1]]);
+  });
+
+  it('keeps positions unchanged when a DXF re-export merely permutes the handles', () => {
+    const original = createBlankDocument('A', 'mm');
+    const objects = [line(original, 'a', 0, 0, 10, 0), line(original, 'b', 100, 0, 110, 0)];
+    original.entities = [...objects, line(original, 'other', 0, 50, 20, 50)];
+    const reordered = { ...original, entities: [objects[1], objects[0], line(original, 'other', 0, 70, 20, 70)] };
+    const [a, b] = [original, reordered].map((doc) => parseDxf(writeDxf(doc), doc.name));
+    expect(a.entities[0].dxfHandle).toBe(b.entities[0].dxfHandle);
+    const result = compareDrawings(a, b, 1e-6, { detectMoves: true });
+    expect(result.unchanged).toHaveLength(2);
+    expect(result.moved?.map(({ dx, dy }) => [dx, dy])).toEqual([[0, 20]]);
+  });
+
+  it('distinguishes a form change from a move at georeferenced coordinates', () => {
+    const a = createBlankDocument('A', 'mm');
+    const b = createBlankDocument('B', 'mm');
+    const x = 1e9;
+    a.entities = [{ ...line(a, 'before', x, 0, x + 10, 0), dxfHandle: '11' }];
+    b.entities = [{ ...line(b, 'after', x + 20, 0, x + 31, 0), dxfHandle: '11' }];
+    const result = compareDrawings(a, b, 1e-6, { detectMoves: true });
+    expect(result.moved).toEqual([]);
+    expect(result.onlyInA).toHaveLength(1);
+    expect(result.onlyInB).toHaveLength(1);
+    b.entities = [{ ...line(b, 'after', x + 20, 0, x + 30, 0), dxfHandle: '11' }];
+    expect(compareDrawings(a, b, 1e-6, { detectMoves: true }).moved?.map(({ dx }) => dx)).toEqual([20]);
   });
 
   it('Space them out never changes what a dimension measures, and ignores dimensions on hidden layers', () => {

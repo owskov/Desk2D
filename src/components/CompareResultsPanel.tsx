@@ -237,7 +237,7 @@ export const CompareResultsPanel: React.FC<CompareResultsPanelProps> = ({
           className="btn-secondary compare-import-btn"
           disabled={Boolean(copyBlockedReason)}
           title={copyBlockedReason ?? undefined}
-          onClick={() => comparedDoc && !copyBlockedReason && setImportPreview({ res: importCompareEntitiesSafe(doc, comparedDoc, shown.onlyInB, session.raw.shownBlocks), list: shown.onlyInB, basis: previewBasis })}
+          onClick={() => comparedDoc && !copyBlockedReason && setImportPreview({ res: importCompareEntitiesSafe(doc, comparedDoc, shown.onlyInB, session.raw.ignoredLayers), list: shown.onlyInB, basis: previewBasis })}
         >
           {newer
             ? `Copy ${shown.onlyInB.length} removed ${shown.onlyInB.length === 1 ? 'object' : 'objects'} back into this drawing…`
@@ -277,7 +277,7 @@ export const CompareResultsPanel: React.FC<CompareResultsPanelProps> = ({
                 const list = importPreview.list;
                 let res = importPreview.res;
                 onCommitDoc((d) => {
-                  res = importCompareEntitiesSafe(d, src, list, session.raw.shownBlocks);
+                  res = importCompareEntitiesSafe(d, src, list, session.raw.ignoredLayers);
                   return res.doc;
                 }, true);
                 onLog([`DWGCOMPARE: Copied ${res.imported} object(s) from "${session.comparedName}" (skipped ${res.skippedDuplicates} duplicate(s), ${res.skippedEmpty} zero-length). Ctrl+Z undoes.`]);

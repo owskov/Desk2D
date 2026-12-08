@@ -8,7 +8,7 @@
  *        one chair pasted twice on the same spot, a zero-length line, a line with Z = 0.4 and a helper line on a
  *        layer that is switched off.
  */
-export function makeMeetingRoomDxf(rev) {
+export function makeMeetingRoomDxf(rev, { lockFurniture = false } = {}) {
   const out = [];
   const g = (c, v) => out.push(String(c), String(v));
   const B = rev === 'B';
@@ -19,7 +19,7 @@ export function makeMeetingRoomDxf(rev) {
   g(0, 'TABLE'); g(2, 'LTYPE'); g(70, 1); g(0, 'LTYPE'); g(2, 'CONTINUOUS'); g(70, 0); g(3, 'Solid line'); g(72, 65); g(73, 0); g(40, 0); g(0, 'ENDTAB');
   const layers = [['0', 7], ['WALLS', 7], ['FURNITURE', 4], ['TEXT', 2], ['HELPER', B ? -8 : 8]];
   g(0, 'TABLE'); g(2, 'LAYER'); g(70, layers.length);
-  for (const [n, c] of layers) { g(0, 'LAYER'); g(2, n); g(70, 0); g(62, c); g(6, 'CONTINUOUS'); }
+  for (const [n, c] of layers) { g(0, 'LAYER'); g(2, n); g(70, n === 'FURNITURE' && lockFurniture ? 4 : 0); g(62, c); g(6, 'CONTINUOUS'); }
   g(0, 'ENDTAB'); g(0, 'ENDSEC');
 
   g(0, 'SECTION'); g(2, 'BLOCKS');

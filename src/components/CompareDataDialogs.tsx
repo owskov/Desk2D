@@ -641,17 +641,24 @@ export const PreflightDialog: React.FC<CompareDataDialogProps> = ({ doc, onClose
       : `PREEXPORTAUDIT: ${c.title}: zoomed to ${c.points.length} place(s).`]);
     onClose();
   };
-  const commitFix = (action: PreflightFix, plan?: AuditPlan) => {
+  const traceMessage = 'A review trace is active. Exit it first to change the drawing.';
+  const commitFix = (action: PreflightFix, explanation: string, plan?: AuditPlan) => {
     let result: ReturnType<typeof applyPreflightFix> | undefined;
+    let blockedReason: string | undefined;
     onCommitDoc((live) => {
-      result = live.activeTraceId || (plan && live !== doc) ? undefined : applyPreflightFix(live, action, plan);
+      blockedReason = live.activeTraceId ? traceMessage
+        : plan && live !== doc ? 'The drawing changed. Review the repair list again before applying it.'
+        : undefined;
+      result = blockedReason ? undefined : applyPreflightFix(live, action, plan);
       return result?.changed ? result.doc : live;
     }, true, {
       onOutcome: (applied) => {
         if (applied && result) {
           onLog([`PREEXPORTAUDIT: ${result.log} (Ctrl+Z to undo)`]);
-        } else if (plan && !result) {
-          onLog(['PREEXPORTAUDIT: The drawing changed. Review the repair list again before applying it.']);
+        } else if (blockedReason) {
+          onLog([`PREEXPORTAUDIT: ${blockedReason}`]);
+        } else if (result?.changed === 0) {
+          onLog([`PREEXPORTAUDIT: Nothing changed. ${explanation}`]);
         }
       },
     });
@@ -659,11 +666,11 @@ export const PreflightDialog: React.FC<CompareDataDialogProps> = ({ doc, onClose
   const fix = (c: PreflightCategory) => {
     if (!c.fix) return;
     if (doc.activeTraceId) {
-      onLog(['PREEXPORTAUDIT: A review trace is active — exit it first (the fix changes the drawing itself, not the comments).']);
+      onLog([`PREEXPORTAUDIT: ${traceMessage}`]);
       return;
     }
     if (c.fix === 'audit') { setConfirmAudit(true); return; }
-    commitFix(c.fix);
+    commitFix(c.fix, c.explanation);
   };
 
   return (
@@ -717,7 +724,7 @@ export const PreflightDialog: React.FC<CompareDataDialogProps> = ({ doc, onClose
                 className="btn-primary"
                 disabled={audit.repairs.length + audit.deletions.length === 0}
                 onClick={() => {
-                  commitFix('audit', audit);
+                  commitFix('audit', 'Review the remaining locked objects in the repair list.', audit);
                   setConfirmAudit(false);
                 }}
               >
