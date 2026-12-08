@@ -94,7 +94,6 @@ function bboxCenter(e: CadEntity, doc: CadDocument): Point2D | null {
   if (![b.minX, b.maxX, b.minY, b.maxY].every(Number.isFinite)) return null;
   return { x: (b.minX + b.maxX) / 2, y: (b.minY + b.maxY) / 2 };
 }
-/** Pair removed/added objects that are identical apart from a pure translation. */
 /** Imported ATTRIB overrides carry absolute positions; move them with the insert so a moved block still matches. */
 function shiftAttributeOverrides(e: CadEntity, dx: number, dy: number): CadEntity {
   if (e.type !== 'insert' || !e.attributeOverrides) return e;
@@ -104,35 +103,62 @@ function shiftAttributeOverrides(e: CadEntity, dx: number, dy: number): CadEntit
   }
   return { ...e, attributeOverrides };
 }
+const movePoint = (e: CadEntity, doc: CadDocument) => e.type === 'insert' ? e.position : bboxCenter(e, doc);
+
+function movedPair(
+  a: CadEntity, b: CadEntity, dx: number, dy: number, docA: CadDocument,
+  pointB: Point2D, signatureB: unknown, tol: number, offLayers?: ReadonlySet<string>,
+): DwgCompareMovedPair | undefined {
+  if (b.type !== a.type || b.layer !== a.layer || Math.hypot(dx, dy) <= tol) return undefined;
+  if (a.type === 'insert' && b.type === 'insert' && a.blockName !== b.blockName) return undefined;
+  const shifted = shiftAttributeOverrides(translateEntity(a, dx, dy), dx, dy);
+  const scale = Math.max(1, Math.abs(pointB.x), Math.abs(pointB.y));
+  if (equal(compareSignature(shifted, docA, offLayers), signatureB, Math.max(tol, scale * 1e-9))) {
+    return { from: a, to: b, dx, dy };
+  }
+}
+
+function uniqueHandles(entities: readonly CadEntity[]): Map<string, number | null> {
+  const indices = new Map<string, number | null>();
+  entities.forEach((entity, index) => {
+    const handle = entity.dxfHandle?.trim().toUpperCase();
+    if (handle) indices.set(handle, indices.has(handle) ? null : index);
+  });
+  return indices;
+}
+
 function detectMovedPairs(onlyInA: CadEntity[], onlyInB: CadEntity[], docA: CadDocument, docB: CadDocument, tol: number, offLayers?: ReadonlySet<string>): DwgCompareMovedPair[] {
-  // Bounded pairing keeps huge change sets responsive (moves are then reported as removed + added).
-  if (onlyInA.length * onlyInB.length > 250_000) return [];
-  const moved: DwgCompareMovedPair[] = [];
-  const usedB = new Set<number>();
-  const sigB = new Map<number, unknown>();
-  for (const a of onlyInA) {
-    const ca = a.type === 'insert' ? a.position : bboxCenter(a, docA);
-    if (!ca) continue;
-    for (let j = 0; j < onlyInB.length; j++) {
-      const b = onlyInB[j];
-      if (usedB.has(j) || b.type !== a.type || b.layer !== a.layer) continue;
-      if (a.type === 'insert' && b.type === 'insert' && a.blockName !== b.blockName) continue;
-      const cb = b.type === 'insert' ? b.position : bboxCenter(b, docB);
-      if (!cb) continue;
-      const dx = cb.x - ca.x, dy = cb.y - ca.y;
-      if (Math.hypot(dx, dy) <= tol) continue;
-      const shifted = shiftAttributeOverrides(translateEntity(a, dx, dy), dx, dy);
-      let sb = sigB.get(j);
-      if (sb === undefined) { sb = compareSignature(b, docB, offLayers); sigB.set(j, sb); }
-      const scale = Math.max(1, Math.abs(cb.x), Math.abs(cb.y));
-      if (equal(compareSignature(shifted, docA, offLayers), sb, Math.max(tol, scale * 1e-9))) {
-        usedB.add(j);
-        moved.push({ from: a, to: b, dx, dy });
-        break;
+  // Bounded fallback keeps huge change sets responsive (unmatched moves are then reported as removed + added).
+  if (onlyInA.length * onlyInB.length > 250_000 || onlyInA.length === 0 || onlyInB.length === 0) return [];
+  const byPosition = (a: { entity: CadEntity; point: Point2D }, b: { entity: CadEntity; point: Point2D }) =>
+    a.point.x - b.point.x || a.point.y - b.point.y || a.entity.id.localeCompare(b.entity.id);
+  const positioned = (entities: CadEntity[], doc: CadDocument) => entities.flatMap((entity) => {
+    const point = movePoint(entity, doc);
+    return point ? [{ entity, point }] : [];
+  }).sort(byPosition);
+  const candidates = positioned(onlyInB, docB).map((b) => ({ ...b, signature: compareSignature(b.entity, docB, offLayers) }));
+  const used = new Set<CadEntity>();
+  const matches = new Map<CadEntity, DwgCompareMovedPair>();
+  for (const a of positioned(onlyInA, docA)) {
+    let bestDistance = Infinity;
+    let best: DwgCompareMovedPair | undefined;
+    for (const b of candidates) {
+      if (used.has(b.entity)) continue;
+      const dx = b.point.x - a.point.x, dy = b.point.y - a.point.y;
+      const distance = Math.hypot(dx, dy);
+      if (distance >= bestDistance) continue;
+      const pair = movedPair(a.entity, b.entity, dx, dy, docA, b.point, b.signature, tol, offLayers);
+      if (pair) {
+        bestDistance = distance;
+        best = pair;
       }
     }
+    if (best) {
+      used.add(best.to);
+      matches.set(a.entity, best);
+    }
   }
-  return moved;
+  return onlyInA.flatMap((a) => { const pair = matches.get(a); return pair ? [pair] : []; });
 }
 /** True when two objects are the same drawing content (ignores internal ids and DXF handles). */
 export function entitiesEquivalent(a: CadEntity, docA: CadDocument, b: CadEntity, docB: CadDocument, tol = 1e-6): boolean {
@@ -156,7 +182,26 @@ export function compareDrawings(docA: CadDocument, docB: CadDocument, tol = 1e-6
   const withoutOffInBlocks = (d: CadDocument): CadDocument => (offOrNone ? hideBlockPartsOnLayers(d, offOrNone) : d);
   const cmpA = withoutOffInBlocks(docA), cmpB = withoutOffInBlocks(docB);
   const sigB = entsB.map((b) => compareSignature(b, cmpB, offOrNone));
+  const movedByHandle = new Map<CadEntity, DwgCompareMovedPair>();
+  const moveTolerance = Math.max(tol, 1e-9);
+  if (opts.detectMoves) {
+    // Match stable handles before geometry at old positions can consume a moved object's counterpart.
+    const handlesB = uniqueHandles(entsB);
+    for (const [handle, i] of uniqueHandles(entsA)) {
+      const j = handlesB.get(handle);
+      if (i == null || j == null) continue;
+      const a = entsA[i], b = entsB[j];
+      const ca = movePoint(a, cmpA), cb = movePoint(b, cmpB);
+      if (!ca || !cb) continue;
+      const pair = movedPair(a, b, cb.x - ca.x, cb.y - ca.y, cmpA, cb, sigB[j], moveTolerance, offOrNone);
+      if (pair) {
+        movedByHandle.set(a, pair);
+        used.add(j);
+      }
+    }
+  }
   for (const a of entsA) {
+    if (movedByHandle.has(a)) continue;
     const sigA = compareSignature(a, cmpA, offOrNone);
     const i = sigB.findIndex((sb, j) => !used.has(j) && equal(sigA, sb, Math.max(0, tol)));
     if (i < 0) onlyInA.push(a);
@@ -166,10 +211,12 @@ export function compareDrawings(docA: CadDocument, docB: CadDocument, tol = 1e-6
   let removed = onlyInA;
   let moved: DwgCompareMovedPair[] | undefined;
   if (opts.detectMoves) {
-    moved = detectMovedPairs(onlyInA, onlyInB, cmpA, cmpB, Math.max(tol, 1e-9), offOrNone);
-    const fromIds = new Set(moved.map((m) => m.from)), toIds = new Set(moved.map((m) => m.to));
+    const movedByPosition = detectMovedPairs(onlyInA, onlyInB, cmpA, cmpB, moveTolerance, offOrNone);
+    const fromIds = new Set(movedByPosition.map((m) => m.from)), toIds = new Set(movedByPosition.map((m) => m.to));
     removed = onlyInA.filter((e) => !fromIds.has(e));
     onlyInB = onlyInB.filter((e) => !toIds.has(e));
+    for (const pair of movedByPosition) movedByHandle.set(pair.from, pair);
+    moved = entsA.flatMap((a) => { const pair = movedByHandle.get(a); return pair ? [pair] : []; });
   }
   const changeBoxes: Record<string, ChangeBox> = {};
   // Keyed per side ("A:id" / "B:id"): revisions saved from the same file share object ids.

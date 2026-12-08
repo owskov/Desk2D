@@ -9,7 +9,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
-import { makeMeetingRoomDxf } from '../../fixtures/compareDataQaFixture.mjs';
+import { makeCrowdedDimensionsDxf, makeMeetingRoomDxf } from '../../fixtures/compareDataQaFixture.mjs';
 
 export default {
   id: 'compare_data_qa',
@@ -145,6 +145,9 @@ export default {
         // Copy added objects: confirmation is bound to the list (a filter change resets it), duplicates/zero-length skipped.
         await panel.locator('button', { hasText: /^Copy 7 added object/ }).click();
         assert(await panel.locator('[aria-label="Confirm import"]').isVisible(), 'No confirmation before copying');
+        const wheelIsFree = await panel.evaluate((card) =>
+          card.dispatchEvent(new WheelEvent('wheel', { bubbles: true, cancelable: true, deltaY: 72 })));
+        assert(wheelIsFree, 'Canvas intercepted mouse-wheel scrolling over the result card');
         await panel.locator('button', { hasText: /^Geometry$/ }).click();
         assert((await panel.locator('[aria-label="Confirm import"]').count()) === 0, 'Confirmation survived a filter change');
         await panel.locator('button', { hasText: /^All$/ }).click();
@@ -155,6 +158,9 @@ export default {
         const after = await getActiveDoc(page);
         assert(after.entities.length === before + 5, `Expected 5 copied objects (dup chair + zero-length skipped), got ${after.entities.length - before}`);
         assert(Boolean(after.blocks.TAVLE), 'Block TAVLE (only in rev B) was not copied with the whiteboard');
+        assert(after.layers.find((l) => l.name === 'HELPER')?.visible &&
+          after.blocks.TAVLE.entities.some((e) => e.layer === 'HELPER' && e.visible === false),
+          'The copied whiteboard made its ignored helper line visible on the target layer');
         await undo();
         assert((await getActiveDoc(page)).entities.length === before, 'Ctrl+Z did not undo the copy');
         return 'Auto-target, 2/7/1 counts, visible red/green/blue block outlines, filters, CSV, bound confirm, 5 copied + TAVLE block, undo';
@@ -360,7 +366,22 @@ export default {
         await page.locator('.modal-footer').getByRole('button', { name: 'Close', exact: true }).click();
         await noModal();
         await undo();
-        return 'Findings counted once; Select & zoom, delete, clear selection and Undo for zero-length and stacked copy; Mark as checked';
+        await clickRibbonTool(page, /^Pre-Export Check$/i);
+        await page.evaluate(() => {
+          for (const key of ['zeroLength', 'stackedBlocks']) {
+            document.querySelector(`[data-testid="preflight-${key}"] .mini-btn.accent`).click();
+          }
+        });
+        await waitRaf(page);
+        assert((await badge('zeroLength')) === '✓' && (await badge('stackedBlocks')) === '✓',
+          'Two fixes issued together overwrote one another');
+        assert(await status.innerText() === `${before - 2} obj`, 'Both Pre-Export fixes must apply');
+        await page.locator('.modal-footer').getByRole('button', { name: 'Close', exact: true }).click();
+        await undo();
+        assert(await status.innerText() === `${before - 1} obj`, 'First Undo must restore one Pre-Export fix');
+        await undo();
+        assert(await status.innerText() === `${before} obj`, 'Second Undo must restore both Pre-Export fixes');
+        return 'Select and zoom, delete and undo; acknowledge imported Z; simultaneous fixes each keep their own Undo';
       });
 
       // ------------------------------------------------------------------ TRACE
@@ -521,6 +542,30 @@ export default {
         await importFile(junk);
         assert((await summary()).lastLogs.some((l) => /Could not import "junk\.json": This is not a Desk2D markup file/.test(l)), 'Junk file gives no actionable message');
         return 'Own file → inactive layer with 2 comments; foreign file needs confirmation; junk explained';
+      });
+
+      await recordStep('Pre-Export Check', 'Space them out with too many overlapping labels for automatic spacing', 'Visible outcome', async () => {
+        const crowdedFile = path.join(tmpDir, 'CrowdedDimensions.dxf');
+        fs.writeFileSync(crowdedFile, makeCrowdedDimensionsDxf());
+        await page.locator('[data-testid="file-open-input"]').setInputFiles(crowdedFile);
+        await page.waitForFunction(() => /CrowdedDimensions/.test(document.querySelector('.doc-tab.active')?.textContent ?? ''));
+        await clickRibbonTab(page, 'Tools');
+        await clickRibbonTool(page, /^Pre-Export Check$/i);
+        const row = page.getByTestId('preflight-dimOverlap');
+        assert(await row.locator('.preflight-badge').innerText() === '33', 'Missing initial dimension overlaps');
+        await row.getByRole('button', { name: 'Space them out' }).click();
+        await waitRaf(page);
+        assert(await row.locator('.preflight-badge').innerText() === '1', 'Remaining dimension overlap should stay in the report');
+        assert(await row.getByRole('button', { name: 'Space them out' }).count() === 0, 'An already exhausted fix can still be clicked');
+        assert(/1 item to check/.test(await page.getByTestId('preflight-summary').innerText()), 'Pre-Export falsely reports this drawing is ready');
+        await capture('04-preexport-overlap-remains');
+        await row.getByRole('button', { name: 'Select & zoom' }).click();
+        await noModal();
+        assert(await page.getByTestId('status-sel-badge').innerText() === '1 sel', 'The remaining overlapping label cannot be located');
+        await undo();
+        await clickRibbonTool(page, /^Pre-Export Check$/i);
+        assert(await row.locator('.preflight-badge').innerText() === '33', 'Undo did not restore the original label placement');
+        return '32 labels moved, the last overlap stays visible and selectable, and one Undo restores all original labels';
       });
 
       ctx.assert(guards.telemetry.pageErrors.length === 0 && guards.telemetry.consoleErrors.length === 0,

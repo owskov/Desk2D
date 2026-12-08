@@ -1753,6 +1753,7 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
   // Attach a non-passive native wheel listener so Ctrl+wheel / trackpad pinch can reliably call preventDefault()!
   const wheelHandlerRef = useRef<(e: WheelEvent) => void>(() => {});
   wheelHandlerRef.current = (e: WheelEvent) => {
+    if (e.target instanceof Element && e.target.closest('.compare-results-panel')) return;
     e.preventDefault();
     const rect = containerRef.current?.getBoundingClientRect();
     if (!rect) return;

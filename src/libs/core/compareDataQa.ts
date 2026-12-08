@@ -300,29 +300,15 @@ export function runPreExportCheck(doc: CadDocument): PreflightCategory[] {
   const dbIssues = [...audit.repairs, ...audit.deletions, ...dbLocked].filter((i) => !i.entityId || !zeroSet.has(i.entityId));
   const dbIds = dbIssues.map((i) => i.entityId).filter((v): v is string => Boolean(v));
   const zIds = findZDriftEntityIds(doc);
+  const liveZ = zIds.length > 0 && hasLiveZ(doc, zIds);
   const leakPts = diagnoseHatchBoundaryLeaks(doc, 1e-3);
   const leakIds = entitiesTouchingPoints(doc, leakPts, 1e-3);
   const dimRes = resolveDimensionCollisions(doc, undefined, (d) => !isEntityLocked(d, doc));
-  const dimIds: string[] = [];
-  if (dimRes.adjustedCount > 0) {
-    const before = new Map(doc.entities.map((e) => [e.id, e]));
-    for (const e of dimRes.doc.entities) {
-      const old = before.get(e.id);
-      if (e.type === 'dimension' && old?.type === 'dimension' && (old.textPos.x !== e.textPos.x || old.textPos.y !== e.textPos.y)) dimIds.push(e.id);
-    }
-  }
-  // Overlaps between dimensions that are ALL on locked layers cannot be fixed here: find them separately
-  // (as if they could move) and tell the user to unlock the layer.
-  const lockedDims = doc.entities.filter((e) => e.type === 'dimension' && isEntityLocked(e, doc));
-  const lockedDimIds: string[] = [];
-  if (lockedDims.length >= 2) {
-    const lockedRes = resolveDimensionCollisions({ ...doc, entities: lockedDims });
-    const before = new Map(lockedDims.map((e) => [e.id, e]));
-    for (const e of lockedRes.doc.entities) {
-      const old = before.get(e.id);
-      if (e.type === 'dimension' && old?.type === 'dimension' && (old.textPos.x !== e.textPos.x || old.textPos.y !== e.textPos.y)) lockedDimIds.push(e.id);
-    }
-  }
+  const dimIds = [
+    ...dimRes.doc.entities.filter((e, i) => e !== doc.entities[i]).map((e) => e.id),
+    ...dimRes.unresolvedIds,
+  ];
+  const lockedDimCount = dimRes.unresolvedIds.length - dimRes.unresolvedCount;
   const hiddenLayers = doc.layers.filter((l) => !l.printable || !l.visible || l.frozen).map((l) => l.name);
   const hiddenSet = new Set(hiddenLayers);
   const hiddenIds = doc.entities.filter((e) => hiddenSet.has(e.layer) || e.visible === false).map((e) => e.id);
@@ -363,7 +349,7 @@ export function runPreExportCheck(doc: CadDocument): PreflightCategory[] {
     {
       key: 'zDrift',
       title: 'Height (Z) values',
-      explanation: zIds.some((id) => doc.entities.find((e) => e.id === id)?.importedZ !== undefined)
+      explanation: zIds.length > 0 && !liveZ
         ? 'The imported file had objects that were not flat (Z ≠ 0). Desk2D flattened them on import — check that they still sit where you expect.'
         : 'Objects with a height (Z) value. Other programs may show them out of place.',
       count: zIds.length,
@@ -371,7 +357,7 @@ export function runPreExportCheck(doc: CadDocument): PreflightCategory[] {
       points: [],
       fix: 'flattenZ',
       // Already flat after import: the button only clears the note, so say that.
-      fixLabel: hasLiveZ(doc, zIds) ? 'Flatten to Z = 0' : 'Mark as checked',
+      fixLabel: liveZ ? 'Flatten to Z = 0' : 'Mark as checked',
     },
     {
       key: 'openEnds',
@@ -385,12 +371,12 @@ export function runPreExportCheck(doc: CadDocument): PreflightCategory[] {
       key: 'dimOverlap',
       title: 'Overlapping dimension texts',
       explanation: 'Dimension texts that lie on top of each other and are hard to read.'
-        + (lockedDimIds.length > 0 ? ` ${lockedDimIds.length} of them are on locked layers and cannot be moved — unlock the layer first.` : ''),
-      count: dimIds.length + lockedDimIds.length,
-      entityIds: [...dimIds, ...lockedDimIds],
+        + (lockedDimCount > 0 ? ` ${lockedDimCount} on locked layers cannot be moved. Unlock the layer first.` : '')
+        + (dimRes.unresolvedCount > 0 ? ` Automatic spacing cannot move ${dimRes.unresolvedCount} clear. Select and zoom to move the remaining labels with their grips.` : ''),
+      count: dimIds.length,
+      entityIds: dimIds,
       points: [],
-      fix: 'spaceDims',
-      fixLabel: 'Space them out',
+      ...(dimRes.adjustedCount > 0 ? { fix: 'spaceDims', fixLabel: 'Space them out' } as const : {}),
     },
     {
       key: 'stackedBlocks',
@@ -418,6 +404,17 @@ export function runPreExportCheck(doc: CadDocument): PreflightCategory[] {
     },
   ];
   return cats;
+}
+
+// Command feedback and the dialog inspect the same immutable document revision.
+const preflightCache = new WeakMap<CadDocument, readonly PreflightCategory[]>();
+
+export function getPreExportCheck(doc: CadDocument): readonly PreflightCategory[] {
+  const cached = preflightCache.get(doc);
+  if (cached) return cached;
+  const categories = runPreExportCheck(doc);
+  preflightCache.set(doc, categories);
+  return categories;
 }
 
 /** Apply one PREEXPORTAUDIT fix. Returns the new document and a plain-language log line. */
@@ -751,7 +748,14 @@ function stableStringify(v: unknown): string {
  * Import added objects from a compared revision, skipping obvious junk: zero-length geometry and exact copies
  * of objects that already exist in the target (or earlier in the same import).
  */
-export function importCompareEntitiesSafe(target: CadDocument, source: CadDocument, entities: readonly CadEntity[]): SafeImportResult {
+export function importCompareEntitiesSafe(
+  target: CadDocument,
+  sourceDoc: CadDocument,
+  entities: readonly CadEntity[],
+  shownBlocks?: CadDocument['blocks'],
+): SafeImportResult {
+  // Use the same block contents as the overlay, including hidden parts retained to preserve state indices.
+  const source = shownBlocks ? { ...sourceDoc, blocks: shownBlocks } : sourceDoc;
   let skippedDuplicates = 0;
   let skippedEmpty = 0;
   const accepted: CadEntity[] = [];

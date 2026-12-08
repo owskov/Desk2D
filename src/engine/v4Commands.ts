@@ -1,7 +1,7 @@
 import { angleBetweenPoints, BBox, bboxFromRect, dist, Point2D, pt } from '@geom/index';
 import {
   autoNumberEntities,
-  runPreExportCheck,
+  getPreExportCheck,
   CadDocument,
   CadEntity,
   CadUnit,
@@ -612,7 +612,7 @@ export function tryStartV4Command(
     // --- FR-046: Comprehensive Pre-Export Drawing Audit (Pure Core, Zero AI Dependency) ---
     case 'PREEXPORTAUDIT': {
       // Read-only check; the dialog lists each finding with "Select & zoom" and a fix button (AGENTS.md §7.3).
-      const cats = runPreExportCheck(doc);
+      const cats = getPreExportCheck(doc);
       const n = (k: string) => cats.find((c) => c.key === k)?.count ?? 0;
       return {
         nextState: null,

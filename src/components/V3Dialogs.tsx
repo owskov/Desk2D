@@ -94,7 +94,7 @@ export interface V3DialogsProps {
   onCommitDoc: (
     patch: (d: CadDocument) => CadDocument,
     pushUndo?: boolean,
-    opts?: { preFinalized?: boolean },
+    opts?: { preFinalized?: boolean; onOutcome?: (applied: boolean) => void },
   ) => void;
   onLog: (lines: string[]) => void;
   onSelectIds: (ids: Set<string>) => void;

@@ -17,8 +17,7 @@ export function makeMeetingRoomDxf(rev) {
   g(0, 'ENDSEC');
   g(0, 'SECTION'); g(2, 'TABLES');
   g(0, 'TABLE'); g(2, 'LTYPE'); g(70, 1); g(0, 'LTYPE'); g(2, 'CONTINUOUS'); g(70, 0); g(3, 'Solid line'); g(72, 65); g(73, 0); g(40, 0); g(0, 'ENDTAB');
-  const layers = [['0', 7], ['WALLS', 7], ['FURNITURE', 4], ['TEXT', 2]];
-  if (B) layers.push(['HELPER', -8]); // negative colour = layer off
+  const layers = [['0', 7], ['WALLS', 7], ['FURNITURE', 4], ['TEXT', 2], ['HELPER', B ? -8 : 8]];
   g(0, 'TABLE'); g(2, 'LAYER'); g(70, layers.length);
   for (const [n, c] of layers) { g(0, 'LAYER'); g(2, n); g(70, 0); g(62, c); g(6, 'CONTINUOUS'); }
   g(0, 'ENDTAB'); g(0, 'ENDSEC');
@@ -32,7 +31,13 @@ export function makeMeetingRoomDxf(rev) {
   block('STOL', () => { lw([[-250, -250], [250, -250], [250, 200], [-250, 200]]); lw([[-250, 200], [250, 200], [250, 250], [-250, 250]]); attdef('VARENR', 'ST-100'); attdef('BESKRIVELSE', 'Conference chair'); });
   block('BORD', () => { lw([[-1200, -500], [1200, -500], [1200, 500], [-1200, 500]]); attdef('VARENR', 'BD-240'); attdef('BESKRIVELSE', 'Table 2400 x 1000'); });
   block('PLANTE', () => { ci(0, 0, 250); ci(0, 0, 120); attdef('VARENR', 'PL-01'); attdef('BESKRIVELSE', 'Plant'); });
-  if (B) block('TAVLE', () => { lw([[-900, -40], [900, -40], [900, 40], [-900, 40]]); attdef('VARENR', 'WB-180'); attdef('BESKRIVELSE', 'Whiteboard 1800'); });
+  if (B) {
+    block('TAVLE', () => {
+      lw([[-900, -40], [900, -40], [900, 40], [-900, 40]]);
+      ln(-500, -700, 500, -700, 'HELPER'); // hidden in this revision, visible layer in the copy target
+      attdef('VARENR', 'WB-180'); attdef('BESKRIVELSE', 'Whiteboard 1800');
+    });
+  }
   else block('SKAB', () => lw([[-250, -150], [250, -150], [250, 150], [-250, 150]]));
   g(0, 'ENDSEC');
 
@@ -64,5 +69,16 @@ export function makeMeetingRoomDxf(rev) {
     ln(0, 2000, 6000, 2000, 'HELPER'); // helper line on a layer that is off
   }
   g(0, 'ENDSEC'); g(0, 'EOF');
+  return out.join('\r\n') + '\r\n';
+}
+
+/** Identical labels exceed the 32 safe offsets available in one automatic spacing operation. */
+export function makeCrowdedDimensionsDxf() {
+  const out = [0, 'SECTION', 2, 'ENTITIES'];
+  for (let i = 0; i < 34; i++) {
+    out.push(0, 'DIMENSION', 5, (256 + i).toString(16), 8, '0', 70, 0,
+      10, 500, 20, 100, 13, 0, 23, 0, 14, 1000, 24, 0, 50, 0);
+  }
+  out.push(0, 'ENDSEC', 0, 'EOF');
   return out.join('\r\n') + '\r\n';
 }

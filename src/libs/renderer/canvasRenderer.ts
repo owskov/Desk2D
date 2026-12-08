@@ -2014,8 +2014,9 @@ function drawEntity(
             const spSize = fontSize * sp.heightScale;
             const spWeight = sp.bold ? '700' : '500';
             const spItalic = sp.italic ? 'italic ' : '';
-            let spColor = sp.color && !dc.selected && !dc.monochrome ? sp.color : color;
-            if (sp.color && !dc.selected && !dc.monochrome && dc.theme === 'light' && (spColor.toLowerCase() === '#e6edf3' || spColor.toLowerCase() === '#ffffff')) {
+            const inlineColor = dc.selected || dc.monochrome || dc.forceColor ? undefined : sp.color;
+            let spColor = inlineColor ?? color;
+            if (inlineColor && dc.theme === 'light' && (spColor.toLowerCase() === '#e6edf3' || spColor.toLowerCase() === '#ffffff')) {
               spColor = '#111827';
             }
             ctx.fillStyle = spColor;

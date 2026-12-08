@@ -10,6 +10,7 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import type { Point2D } from '@geom/index';
 import {
   applyPreflightFix,
+  AuditPlan,
   BOM_TABLE_MAX_ROWS,
   boundsOfEntities,
   bomToCsv,
@@ -25,7 +26,8 @@ import {
   pickDefaultCompareIndex,
   planAudit,
   PreflightCategory,
-  runPreExportCheck,
+  PreflightFix,
+  getPreExportCheck,
   TableEntity,
   TraceOverlay,
 } from '@core/index';
@@ -41,7 +43,11 @@ export interface CompareDataDialogProps {
   otherTabIds?: string[];
   selectedIds: Set<string>;
   onClose: () => void;
-  onCommitDoc: (patch: (d: CadDocument) => CadDocument, pushUndo?: boolean, opts?: { preFinalized?: boolean }) => void;
+  onCommitDoc: (
+    patch: (d: CadDocument) => CadDocument,
+    pushUndo?: boolean,
+    opts?: { preFinalized?: boolean; onOutcome?: (applied: boolean) => void },
+  ) => void;
   onLog: (lines: string[]) => void;
   onSelectIds: (ids: Set<string>) => void;
   onDownloadBlob: (blob: Blob, filename: string) => void;
@@ -617,7 +623,7 @@ export const TraceDialog: React.FC<CompareDataDialogProps> = ({ doc, onClose, on
 // =============================================================================================
 
 export const PreflightDialog: React.FC<CompareDataDialogProps> = ({ doc, onClose, onCommitDoc, onLog, onSelectIds, onZoomWindow }) => {
-  const cats = useMemo(() => runPreExportCheck(doc), [doc]);
+  const cats = getPreExportCheck(doc);
   const [confirmAudit, setConfirmAudit] = useState(false);
   const traceActive = Boolean(doc.activeTraceId);
   // One plan for both the confirmation text and the repair: exactly the listed objects are deleted.
@@ -635,6 +641,21 @@ export const PreflightDialog: React.FC<CompareDataDialogProps> = ({ doc, onClose
       : `PREEXPORTAUDIT: ${c.title}: zoomed to ${c.points.length} place(s).`]);
     onClose();
   };
+  const commitFix = (action: PreflightFix, plan?: AuditPlan) => {
+    let result: ReturnType<typeof applyPreflightFix> | undefined;
+    onCommitDoc((live) => {
+      result = live.activeTraceId || (plan && live !== doc) ? undefined : applyPreflightFix(live, action, plan);
+      return result?.changed ? result.doc : live;
+    }, true, {
+      onOutcome: (applied) => {
+        if (applied && result) {
+          onLog([`PREEXPORTAUDIT: ${result.log} (Ctrl+Z to undo)`]);
+        } else if (plan && !result) {
+          onLog(['PREEXPORTAUDIT: The drawing changed. Review the repair list again before applying it.']);
+        }
+      },
+    });
+  };
   const fix = (c: PreflightCategory) => {
     if (!c.fix) return;
     if (doc.activeTraceId) {
@@ -642,13 +663,7 @@ export const PreflightDialog: React.FC<CompareDataDialogProps> = ({ doc, onClose
       return;
     }
     if (c.fix === 'audit') { setConfirmAudit(true); return; }
-    const res = applyPreflightFix(doc, c.fix);
-    if (res.changed === 0) {
-      onLog([`PREEXPORTAUDIT: Nothing changed — ${c.explanation}`]);
-      return;
-    }
-    onCommitDoc(() => res.doc, true);
-    onLog([`PREEXPORTAUDIT: ${res.log} (Ctrl+Z to undo)`]);
+    commitFix(c.fix);
   };
 
   return (
@@ -702,14 +717,7 @@ export const PreflightDialog: React.FC<CompareDataDialogProps> = ({ doc, onClose
                 className="btn-primary"
                 disabled={audit.repairs.length + audit.deletions.length === 0}
                 onClick={() => {
-                  const res = applyPreflightFix(doc, 'audit', audit);
-                  if (res.changed === 0) {
-                    onLog(['AUDIT: Nothing repaired — the remaining objects are on locked layers. Unlock the layer and check again.']);
-                    setConfirmAudit(false);
-                    return;
-                  }
-                  onCommitDoc(() => res.doc, true);
-                  onLog([`AUDIT: ${res.log} (Ctrl+Z to undo)`]);
+                  commitFix('audit', audit);
                   setConfirmAudit(false);
                 }}
               >

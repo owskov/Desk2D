@@ -173,7 +173,11 @@ interface DialogsProps {
   onSaveView: (name: string) => void;
   onRestoreView: (cam: CameraState) => void;
   onDeleteView: (id: string) => void;
-  onCommitDoc: (patch: (d: CadDocument) => CadDocument, pushUndo?: boolean) => void;
+  onCommitDoc: (
+    patch: (d: CadDocument) => CadDocument,
+    pushUndo?: boolean,
+    opts?: { preFinalized?: boolean; onOutcome?: (applied: boolean) => void },
+  ) => void;
   onLog: (lines: string[]) => void;
   /** SUPERHATCH dialog → canvas steps (fill areas / pick item geometry) and direct fill of selected shapes. */
   onStartSuperHatchFill?: (opts: SuperHatchOptions, pending: Record<string, BlockDefinition>) => void;

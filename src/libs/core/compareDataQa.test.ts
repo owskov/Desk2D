@@ -17,12 +17,14 @@ import {
   createCountTableEntity,
   csvFormulaGuard,
   findZDriftEntityIds,
+  getPreExportCheck,
   hideBlockPartsOnLayers,
   importCompareEntitiesSafe,
   InsertEntity,
   makeBaseProps,
   pickDefaultCompareIndex,
   pickDefaultCompareTarget,
+  resolveDynamicInsertEntities,
   runPreExportCheck,
 } from '@core/index';
 import { compareResultToCsv, filterCompareResult } from '@export/index';
@@ -184,6 +186,7 @@ describe('DWG Compare: moved objects, hidden layers, CSV, default target, safe i
 describe('Renderer: DWG Compare colours blocks', () => {
   function recordingCtx() {
     const strokes: string[] = [];
+    const textFills: Array<{ text: string; color: string }> = [];
     const state: Record<string, unknown> = { strokeStyle: '', fillStyle: '', lineWidth: 1, globalAlpha: 1, font: '12px sans-serif' };
     const stack: Record<string, unknown>[] = [];
     const ctx = new Proxy(state, {
@@ -192,6 +195,7 @@ describe('Renderer: DWG Compare colours blocks', () => {
         if (prop === 'save') return () => stack.push({ ...target });
         if (prop === 'restore') return () => Object.assign(target, stack.pop() ?? {});
         if (prop === 'stroke') return () => strokes.push(String(target.strokeStyle));
+        if (prop === 'fillText') return (text: string) => textFills.push({ text, color: String(target.fillStyle) });
         if (prop === 'measureText') return (t: string) => ({ width: t.length * 6 });
         if (prop === 'createLinearGradient' || prop === 'createRadialGradient') return () => ({ addColorStop: () => undefined });
         if (prop === 'getLineDash') return () => [];
@@ -202,7 +206,7 @@ describe('Renderer: DWG Compare colours blocks', () => {
         return true;
       },
     });
-    return { ctx: ctx as unknown as CanvasRenderingContext2D, strokes };
+    return { ctx: ctx as unknown as CanvasRenderingContext2D, strokes, textFills };
   }
 
   it('draws removed/added block children in red/green, not in their layer colour', () => {
@@ -225,6 +229,25 @@ describe('Renderer: DWG Compare colours blocks', () => {
     expect(strokes).toContain('#ef4444');
     expect(strokes).toContain('#22c55e');
     expect(strokes).not.toContain('#abcdef');
+  });
+
+  it('uses the revision colour for rich MTEXT runs while retaining ordinary inline formatting', () => {
+    const doc = createBlankDocument('Text', 'mm');
+    const rich: CadEntity = {
+      ...makeBaseProps(doc), id: 'rich', type: 'mtext', position: { x: 0, y: 0 },
+      text: '\\C1;Changed', height: 12, width: 120, rotation: 0, lineSpacing: 1,
+    };
+    doc.entities = [{ ...rich, id: 'plain', position: { x: 0, y: 30 }, text: '\\C1;Original' }];
+    const overlay: RenderOverlayState = {
+      selectedIds: new Set(), hoveredId: null, hoveredGrip: null, activeGrip: null, previewEntities: [], rubberBands: [],
+      selectionBox: null, snap: null, cursorScreen: null, cursorWorld: null, basePoint: null, activeCommand: null,
+      theme: 'dark', showCrosshair: false,
+      compareOverlay: { onlyInA: [], onlyInB: [rich], revClouds: [] },
+    };
+    const { ctx, textFills } = recordingCtx();
+    renderCadScene(ctx, 800, 600, doc, overlay);
+    expect(textFills).toContainEqual({ text: 'Changed', color: '#22c55e' });
+    expect(textFills).toContainEqual({ text: 'Original', color: '#ff3b30' });
   });
 });
 
@@ -803,10 +826,10 @@ describe('Council round 5 regressions', () => {
 
   it('loose-end check stays fast on big drawings and names the inner block, not the one around it', () => {
     const big = createBlankDocument('big', 'mm');
-    for (let i = 0; i < 2000; i++) big.entities.push(line(big, `l${i}`, i * 50, 0, i * 50 + 10, 0));
+    for (let i = 0; i < 20_000; i++) big.entities.push(line(big, `l${i}`, i * 50, 0, i * 50 + 10, 0));
     const t0 = Date.now();
-    runPreExportCheck(big);
-    expect(Date.now() - t0).toBeLessThan(1500);
+    expect(runPreExportCheck(big).find((c) => c.key === 'openEnds')?.count).toBe(40_000);
+    expect(Date.now() - t0).toBeLessThan(2500);
     const d = createBlankDocument('nested', 'mm');
     d.blocks.RING = { name: 'RING', basePoint: { x: 0, y: 0 }, entities: [{ ...makeBaseProps(d), id: 'c', type: 'circle', center: { x: 0, y: 0 }, radius: 1000 } as CadEntity] };
     d.blocks.OPEN = { name: 'OPEN', basePoint: { x: 0, y: 0 }, entities: [line(d, 'o', 0, 0, 100, 0)] };
@@ -1073,7 +1096,7 @@ describe('Council round 8 regressions', () => {
     d.entities = [dim('a'), dim('b')];
     const cat = runPreExportCheck(d).find((c) => c.key === 'dimOverlap')!;
     expect(cat.count).toBe(1);
-    expect(cat.explanation).toMatch(/locked layers.*unlock/);
+    expect(cat.explanation).toMatch(/locked layers.*unlock/i);
     expect(applyPreflightFix(d, 'spaceDims').changed).toBe(0);
   });
 
@@ -1151,6 +1174,71 @@ describe('Post round 10 fixes', () => {
   const ins = (d: CadDocument, id: string, blockName: string, x: number, y: number, layer = '0') =>
     ({ ...makeBaseProps(d), id, layer, type: 'insert', blockName, position: { x, y }, scaleX: 1, scaleY: 1, rotation: 0 }) as CadEntity;
   type Dim = Extract<CadEntity, { type: 'dimension' }>;
+
+  it('keeps unresolved dimension overlaps selectable after exhausting automatic spacing', () => {
+    const doc = createBlankDocument('Overlapping dimensions', 'mm');
+    doc.entities = Array.from({ length: 34 }, (_, i): Dim => ({
+      ...makeBaseProps(doc), id: `dim-${i}`, type: 'dimension', dimType: 'linear', linearDir: 'horizontal',
+      p1: { x: 0, y: 0 }, p2: { x: 1000, y: 0 }, textPos: { x: 500, y: 100 },
+    }));
+    const findings = (input: CadDocument) => getPreExportCheck(input).find((c) => c.key === 'dimOverlap')!;
+    expect(getPreExportCheck(doc)).toBe(getPreExportCheck(doc));
+    expect(findings(doc)).toMatchObject({ count: 33, fix: 'spaceDims' });
+    const spaced = applyPreflightFix(doc, 'spaceDims');
+    expect(spaced.changed).toBe(32);
+    expect(findings(spaced.doc)).toMatchObject({ count: 1, entityIds: ['dim-33'] });
+    expect(findings(spaced.doc).fix).toBeUndefined();
+    expect(findings(spaced.doc).explanation).toContain('move the remaining labels with their grips');
+  });
+
+  it('describes imported height inside nested blocks as already flattened', () => {
+    const doc = createBlankDocument('Height in nested part', 'mm');
+    doc.blocks.SEAT = { name: 'SEAT', basePoint: { x: 0, y: 0 }, entities: [{ ...line(doc, 'seat', 0, 0, 10, 0), importedZ: 2 }] };
+    doc.blocks.CHAIR = { name: 'CHAIR', basePoint: { x: 0, y: 0 }, entities: [ins(doc, 'nested', 'SEAT', 0, 0)] };
+    doc.entities = [ins(doc, 'chair', 'CHAIR', 100, 100)];
+    expect(runPreExportCheck(doc).find((c) => c.key === 'zDrift')).toMatchObject({
+      count: 1, entityIds: ['chair'], fixLabel: 'Mark as checked', explanation: expect.stringContaining('flattened them on import'),
+    });
+  });
+
+  it('copies displayed nested block parts, keeping ignored children hidden at their original indices', () => {
+    const target = createBlankDocument('A', 'mm');
+    const source = createBlankDocument('B', 'mm');
+    target.layers.push({ ...target.layers[0], name: 'HELPER' });
+    source.layers.push({ ...source.layers[0], name: 'HELPER', visible: false });
+    source.blocks.SEAT = {
+      name: 'SEAT', basePoint: { x: 0, y: 0 },
+      entities: [line(source, 'seat', 0, 0, 10, 0), line(source, 'helper', 0, 0, 999, 0, 'HELPER'), line(source, 'leg', 0, 0, 0, 10)],
+      dynamicParams: [{ id: 'state', name: 'Shape', kind: 'visibility', position: { x: 0, y: 0 }, states: { Full: [0, 1, 2], Legs: [2] } }],
+    };
+    source.blocks.CHAIR = { name: 'CHAIR', basePoint: { x: 0, y: 0 }, entities: [ins(source, 'nested', 'SEAT', 0, 0)] };
+    source.entities = [ins(source, 'chair', 'CHAIR', 100, 100)];
+    const result = compareDrawings(target, source, 1e-6, { skipHiddenLayers: true });
+    const copied = importCompareEntitiesSafe(target, source, result.onlyInB, result.shownBlocks);
+    expect(copied.imported).toBe(1);
+    expect(copied.doc.layers.find((l) => l.name === 'HELPER')?.visible).toBe(true);
+    expect(copied.doc.blocks.SEAT.entities.map((part) => part.visible !== false)).toEqual([true, false, true]);
+    expect(copied.doc.blocks.SEAT.dynamicParams).toEqual(source.blocks.SEAT.dynamicParams);
+    const shown = resolveDynamicInsertEntities(copied.doc.entities[0] as InsertEntity, copied.doc);
+    expect(shown.filter((part) => part.visible !== false)).toHaveLength(2);
+    expect(importCompareEntitiesSafe(copied.doc, source, result.onlyInB, result.shownBlocks).skippedDuplicates).toBe(1);
+  });
+
+  it('pairs reordered identical inserts by unique DXF handle, even when a move lands at another old position', () => {
+    const a = withBlocks(createBlankDocument('A', 'mm'));
+    const b = withBlocks(createBlankDocument('B', 'mm'));
+    a.entities = [{ ...chair(a, 'a', 0, 0), dxfHandle: 'A0' }, { ...chair(a, 'b', 100, 0), dxfHandle: 'B0' }];
+    b.entities = [{ ...chair(b, 'b2', 101, 0), dxfHandle: 'b0' }, { ...chair(b, 'a2', 1, 0), dxfHandle: 'a0' }];
+    const compare = () => compareDrawings(a, b, 1e-6, { detectMoves: true });
+    const result = compare();
+    expect(result.moved?.map(({ to, dx }) => [to.id, dx])).toEqual([['a2', 1], ['b2', 1]]);
+    expect(compareResultToCsv(result).match(/moved by X 1 \/ Y 0/g)).toHaveLength(2);
+    b.entities = [{ ...chair(b, 'b2', 200, 0), dxfHandle: 'B0' }, { ...chair(b, 'a2', 100, 0), dxfHandle: 'A0' }];
+    expect(compare().moved?.map(({ dx }) => dx)).toEqual([100, 100]);
+    expect(compare().unchanged).toHaveLength(0);
+    b.entities = [{ ...chair(b, 'b2', 101, 0), dxfHandle: 'A0' }, { ...chair(b, 'a2', 1, 0), dxfHandle: 'A0' }];
+    expect(compare().moved?.map(({ to, dx }) => [to.id, dx])).toEqual([['a2', 1], ['b2', 1]]);
+  });
 
   it('Space them out never changes what a dimension measures, and ignores dimensions on hidden layers', () => {
     const d = createBlankDocument('d', 'mm');

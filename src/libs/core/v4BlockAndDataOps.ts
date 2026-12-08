@@ -26,7 +26,7 @@ export function resolveDimensionCollisions(
   minSpacing?: number,
   /** Only these dimensions may move; the others stay put and act as obstacles (default: all move). */
   movable?: (d: DimensionEntity) => boolean,
-): { doc: CadDocument; adjustedCount: number; unresolvedCount: number } {
+): { doc: CadDocument; adjustedCount: number; unresolvedCount: number; unresolvedIds: string[] } {
   // Dimensions on hidden or frozen layers are neither moved nor obstacles (nothing visible overlaps them).
   const shown = (layer: string) => {
     const l = doc.layers.find((x) => x.name === layer);
@@ -35,10 +35,11 @@ export function resolveDimensionCollisions(
   const all = doc.entities.filter((e): e is DimensionEntity => e.type === 'dimension' && e.visible !== false && shown(e.layer));
   // Fixed dimensions are placed first so the movable ones make room around them.
   const dims = movable ? [...all.filter((d) => !movable(d)), ...all.filter((d) => movable(d))] : all;
-  if (dims.length < 2) return { doc, adjustedCount: 0, unresolvedCount: 0 };
+  if (dims.length < 2) return { doc, adjustedCount: 0, unresolvedCount: 0, unresolvedIds: [] };
 
-  const placed: Array<{ id: string; x: number; y: number; w: number; h: number }> = [];
+  const placed: Array<{ x: number; y: number; w: number; h: number }> = [];
   const updates = new Map<string, Point2D>();
+  const unresolvedIds: string[] = [];
   let adjustedCount = 0;
   let unresolvedCount = 0;
 
@@ -89,12 +90,11 @@ export function resolveDimensionCollisions(
     }
 
     let moved = false;
-    let resolved = false;
     const fixed = movable ? !movable(d) : false;
-    if (fixed || !collidesAt(box)) resolved = true;
+    let resolved = !collidesAt(box);
     // Always outward, away from the measured geometry (never into the part), and only to a position where the
     // dimension still measures the same thing.
-    for (let k = 1; !resolved && k <= 32; k++) {
+    for (let k = 1; !fixed && !resolved && k <= 32; k++) {
       const cx = d.textPos.x + dir.x * step * k;
       const cy = d.textPos.y + dir.y * step * k;
       const g = computeDimensionGeometry({ ...d, textPos: pt(cx, cy) }, doc);
@@ -107,16 +107,19 @@ export function resolveDimensionCollisions(
       moved = true;
       resolved = true;
     }
-    if (!resolved) unresolvedCount++;
+    if (!resolved) {
+      unresolvedIds.push(d.id);
+      if (!fixed) unresolvedCount++;
+    }
 
-    placed.push({ id: d.id, x: box.x, y: box.y, w: box.w, h: box.h });
+    placed.push(box);
     if (moved) {
       adjustedCount++;
       updates.set(d.id, pt(tx, ty));
     }
   }
 
-  if (adjustedCount === 0) return { doc, adjustedCount: 0, unresolvedCount };
+  if (adjustedCount === 0) return { doc, adjustedCount: 0, unresolvedCount, unresolvedIds };
   const entities = doc.entities.map((e) => {
     const nextPos = updates.get(e.id);
     if (nextPos && e.type === 'dimension') {
@@ -124,7 +127,7 @@ export function resolveDimensionCollisions(
     }
     return e;
   });
-  return { doc: { ...doc, entities }, adjustedCount, unresolvedCount };
+  return { doc: { ...doc, entities }, adjustedCount, unresolvedCount, unresolvedIds };
 }
 
 // ============================================================================
