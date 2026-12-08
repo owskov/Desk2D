@@ -431,27 +431,23 @@
       "commands": ["DOGBONE", "CUTLIST"],
       "en": {
         "categoryLabel": "Woodworking & CNC",
-        "title": "Dog-bone reliefs, finger-joints, tab-and-slot & woodworking cut list",
-        "summary": "Built directly for plywood furniture, cabinetry and CNC routers: add circular Ø6 mm router-bit corner reliefs to pockets (DOGBONE), generate kerf-compensated parametric finger-joint panels (FINGERJOINT) and interlocking tab-and-slot pairs (TABSLOT), and stamp a grain-aware CUTLIST BOM table with sheet area in m².",
-        "figCap": "Real-time capture (12 s) · DOGBONE (Ø6 mm), FINGERJOINT, TABSLOT & CUTLIST BOM",
+        "title": "Dog-bone reliefs and woodworking cut list",
+        "summary": "This early Preview recording shows Ø6 mm router-bit corner reliefs (DOGBONE) and a woodworking cut list (CUTLIST) with grain direction and sheet area. The finger-joint and tab-and-slot prototypes shown in the recording have been retired.",
+        "figCap": "Early Preview recording (12 s) · DOGBONE (Ø6 mm) and CUTLIST",
         "aria": "Silent real-time capture of Desk2D adding 6 mm Dog-Bone corner reliefs to a CNC pocket, generating a parametric finger-joint panel and tab-and-slot pair, and inserting an automatic grain-aware woodworking Cut List table.",
         "steps": [
           "DOGBONE (Ø6 mm): Add circular Ø6 mm router-bit corner reliefs to an interior CNC pocket.",
-          "FINGERJOINT: Generate a kerf-compensated parametric finger-joint box panel.",
-          "TABSLOT: Generate a matching tab edge with 3 interlocking slots.",
           "CUTLIST (BOM): Stamp an automatic woodworking cut list with grain direction and m² total area."
         ]
       },
       "da": {
         "categoryLabel": "Snedkeri & CNC",
-        "title": "Dog-bone-fræsehjørner, fingersamlinger, tap-og-slids & skæreliste",
-        "summary": "Bygget direkte til krydsfinermøbler, inventar og CNC-fræsere: tilføj cirkulære Ø6 mm hjørneudfræsninger i lommer (DOGBONE), generér kerf-kompenserede fingersamlinger (FINGERJOINT) og tap-og-slids-par (TABSLOT), og indsæt en automatisk CUTLIST-skæreliste med åreretning og samlet pladeareal i m².",
-        "figCap": "Realtidsoptagelse (12 sek.) · DOGBONE (Ø6 mm), FINGERJOINT, TABSLOT & CUTLIST-skæreliste",
+        "title": "Fræsehjørner og skæreliste til træarbejde",
+        "summary": "Denne tidlige Preview-optagelse viser hjørnefrigange til en Ø6 mm fræser (DOGBONE) og en skæreliste (CUTLIST) med åreretning og pladeareal. De viste prototyper til finger- og tap-og-slids-samlinger er trukket tilbage.",
+        "figCap": "Tidlig Preview-optagelse (12 sek.) · DOGBONE (Ø6 mm) og CUTLIST",
         "aria": "Lydløs realtidsoptagelse hvor Desk2D tilføjer Ø6 mm Dog-Bone-hjørner til en CNC-lomme, genererer fingersamling og tap-og-slids og indsætter en automatisk snedker-skæreliste (CUTLIST) med åreretning.",
         "steps": [
           "DOGBONE (Ø6 mm): Tilføj cirkulære Ø6 mm fræser-udskæringer i hjørnerne på en CNC-lomme.",
-          "FINGERJOINT: Generér et kerf-kompenseret parametrisk panel med fingersamlinger.",
-          "TABSLOT: Generér en matchende tap-kant og 3 tilhørende låseslidser.",
           "CUTLIST (BOM): Indsæt automatisk skæreliste med åreretning og samlet m²-areal."
         ]
       }
