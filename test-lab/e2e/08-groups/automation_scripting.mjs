@@ -545,7 +545,7 @@ export default {
         });
         await run();
         const startup = panel.getByTestId('script-startup-toggle');
-        const status = panel.getByRole('status');
+        const status = panel.locator('.script-startup-status');
         const startupList = panel.getByText('Loaded in every drawing (1)', { exact: true });
         await startup.check();
         await startupList.click();
