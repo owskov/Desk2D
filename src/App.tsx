@@ -31,6 +31,8 @@ import {
   CadEntity,
   CadUnit,
   CameraState,
+  MAX_CAMERA_ZOOM,
+  MIN_CAMERA_ZOOM,
   CapturedSourceFile,
   checkForAppUpdates,
   cloneEntity,
@@ -66,6 +68,7 @@ import {
   DrawingSettings,
   DwgCompareResult,
   enterBlockEditorSession,
+  describeBlockContents,
   getBlockEditorFieldWarning,
   extractDroppedFiles,
   FileAssociationStatusResponse,
@@ -328,6 +331,18 @@ interface DocTabState {
 
 const MAX_UNDO_HISTORY = 80;
 const MAX_OPEN_GROUP_UNDO_HISTORY = 10000;
+interface PlacementView {
+  camera?: CameraState;
+}
+
+const framedHistorySnapshots = new WeakMap<CadDocument, PlacementView>();
+
+function historySnapshot(doc: CadDocument, placementView?: PlacementView, camera = doc.camera): CadDocument {
+  if (!placementView) return doc;
+  const snapshot = { ...doc, camera };
+  framedHistorySnapshots.set(snapshot, placementView);
+  return snapshot;
+}
 
 /** Shift mark/group stack indices when older undo entries are evicted from the front, and drop any indices outside `[0..maxLen]`. */
 function shiftAndPruneUndoIndices(indices: readonly number[], droppedFromFront: number, maxLen: number): number[] {
@@ -680,6 +695,7 @@ function applyUndoOnTab(tab: DocTabState): { tab: DocTabState; outcome: 'ok' | '
         ? previous.activeSpace
         : 'model';
   const granular = tab.doc.settings.granularUndo ?? true;
+  const placementView = framedHistorySnapshots.get(previous);
   const unitsChanged = curCommitMeta?.changedUnits === true || previous.settings.units !== tab.doc.settings.units;
   const nextSettings = !granular
     ? previous.settings
@@ -717,13 +733,13 @@ function applyUndoOnTab(tab: DocTabState): { tab: DocTabState; outcome: 'ok' | '
             : previous.currentLayer,
         layers: preserveViewFlags ? preserveViewLayerFlags(previous.layers, tab.doc.layers) : previous.layers,
         activeTraceId: tab.doc.activeTraceId ?? null,
-        camera: granular ? tab.doc.camera : previous.camera,
+        camera: granular && !placementView ? tab.doc.camera : previous.camera,
         settings: restoreSourceUnitDeclaration(nextSettings, previous.settings),
         activeSpace: nextActiveSpace,
         tiledVports: tab.doc.tiledVports,
       },
       undoStack: tab.undoStack.slice(0, -1),
-      redoStack: [...tab.redoStack, tab.doc],
+      redoStack: [...tab.redoStack, historySnapshot(tab.doc, placementView, placementView?.camera)],
       undoGroupStarts: shiftAndPruneUndoIndices(tab.undoGroupStarts, 0, tab.undoStack.length - 1),
       undoMarks: shiftAndPruneUndoIndices(tab.undoMarks, 0, tab.undoStack.length - 1),
       selectedIds: new Set(),
@@ -739,8 +755,8 @@ function fitCameraForDoc(targetDoc: CadDocument, w: number, h: number): CameraSt
   const sz = bboxSize(bb);
   const c = bboxCenter(bb);
   const zoom = Math.max(
-    1e-5,
-    Math.min(10000, Math.min(w / Math.max(sz.width, 10), h / Math.max(sz.height, 10)) * 0.85),
+    MIN_CAMERA_ZOOM,
+    Math.min(MAX_CAMERA_ZOOM, Math.min(w / Math.max(sz.width, 10), h / Math.max(sz.height, 10)) * 0.85),
   );
   return { x: c.x, y: c.y, zoom };
 }
@@ -943,7 +959,14 @@ export const App: React.FC = () => {
   const [clipboard, setClipboard] = useState<ClipboardPayload | null>(null);
   const [quickMeasureActive, setQuickMeasureActive] = useState(false);
   const [cancelToken, setCancelToken] = useState(0);
-  const [zoomSignal, setZoomSignal] = useState<{ id: number; kind: 'extents' | 'window'; p1?: Point2D; p2?: Point2D; onlyIfClipped?: boolean } | null>(null);
+  const [zoomSignal, setZoomSignal] = useState<{
+    id: number;
+    kind: 'extents' | 'window';
+    p1?: Point2D;
+    p2?: Point2D;
+    onlyIfClipped?: boolean;
+    onFrame?: (camera: CameraState) => void;
+  } | null>(null);
   const [activePaneZoom, setActivePaneZoom] = useState<number>(0.54);
   // Isolated per-window instance ID computed STRICTLY ONCE on mount (never runs on re-renders!).
   // Also detaches any prior own-window crash snapshot into a separate `rec_...` slot so a second F5,
@@ -1427,6 +1450,7 @@ export const App: React.FC = () => {
         priorityEntityIds?: ReadonlySet<string>;
         skipConstraintSolve?: boolean;
         preFinalized?: boolean;
+        placementView?: PlacementView;
         allowBlockFieldRemoval?: boolean;
       },
     ) => {
@@ -1679,7 +1703,7 @@ export const App: React.FC = () => {
         }
 
         const pushedMain = pushUndo
-          ? pushUndoToStack(tab.undoStack, tab.doc, tab.undoControl, tab.undoGroupStarts, tab.undoMarks)
+          ? pushUndoToStack(tab.undoStack, historySnapshot(tab.doc, opts?.placementView), tab.undoControl, tab.undoGroupStarts, tab.undoMarks)
           : null;
         recordOutcome(true, Array.from(warningSet), false, nextDoc);
         const nextTab: DocTabState = {
@@ -1718,7 +1742,7 @@ export const App: React.FC = () => {
         'LINE', 'PLINE', 'SPLINE', 'MLINE', 'LEADER', 'REVCLOUD', 'WIPEOUT', 'AREA', 'SKETCH', 'SPLINECV', 'LASSO', 'FENCE', 'MSTRETCH',
       ]);
       if (hasPlacedSteps && STEP_UNDO_CMDS.has(activeCommand.name)) {
-        const pickTol = 10 / Math.max(doc.camera.zoom, 1e-6);
+        const pickTol = 10 / Math.max(doc.camera.zoom, MIN_CAMERA_ZOOM);
         const res = handleCommandInput(
           activeCommand,
           'U',
@@ -1851,6 +1875,7 @@ export const App: React.FC = () => {
             ? next.activeSpace
             : 'model';
       const granularRedo = tab.doc.settings.granularUndo ?? true;
+      const placementView = framedHistorySnapshots.get(next);
       const unitsChangedRedo = nextCommitMeta?.changedUnits === true || next.settings.units !== tab.doc.settings.units;
       const nextSettings = !granularRedo
         ? next.settings
@@ -1885,12 +1910,12 @@ export const App: React.FC = () => {
               : next.currentLayer,
           layers: preserveViewFlags ? preserveViewLayerFlags(next.layers, tab.doc.layers) : next.layers,
           activeTraceId: tab.doc.activeTraceId ?? null,
-          camera: granularRedo ? tab.doc.camera : next.camera,
+          camera: granularRedo && !placementView ? tab.doc.camera : next.camera,
           settings: restoreSourceUnitDeclaration(nextSettings, next.settings),
           activeSpace: nextActiveSpace,
           tiledVports: tab.doc.tiledVports,
         },
-        ...pushUndoToStack(tab.undoStack, tab.doc, tab.undoControl, tab.undoGroupStarts, tab.undoMarks),
+        ...pushUndoToStack(tab.undoStack, historySnapshot(tab.doc, placementView), tab.undoControl, tab.undoGroupStarts, tab.undoMarks),
         redoStack: tab.redoStack.slice(0, -1),
         selectedIds: new Set(),
         dirty: true,
@@ -2022,8 +2047,12 @@ export const App: React.FC = () => {
     setZoomSignal((prev) => ({ id: (prev?.id ?? 0) + 1, kind: 'extents' }));
   }, []);
 
-  const handleZoomWindow = useCallback((p1: Point2D, p2: Point2D, onlyIfClipped?: boolean) => {
-    setZoomSignal((prev) => ({ id: (prev?.id ?? 0) + 1, kind: 'window', p1, p2, onlyIfClipped }));
+  const handleZoomWindow = useCallback((
+    p1: Point2D,
+    p2: Point2D,
+    options?: { onlyIfClipped?: boolean; onFrame?: (camera: CameraState) => void },
+  ) => {
+    setZoomSignal((prev) => ({ id: (prev?.id ?? 0) + 1, kind: 'window', p1, p2, ...options }));
   }, []);
 
   /** After a script/macro run: if new objects lie outside the current view, zoom out to show them too. */
@@ -2060,7 +2089,7 @@ export const App: React.FC = () => {
   const handleZoomFactor = useCallback(
     (factor: number) => {
       commitDocChange(
-        (d) => ({ ...d, camera: { ...d.camera, zoom: Math.max(1e-5, Math.min(10000, d.camera.zoom * factor)) } }),
+        (d) => ({ ...d, camera: { ...d.camera, zoom: Math.max(MIN_CAMERA_ZOOM, Math.min(MAX_CAMERA_ZOOM, d.camera.zoom * factor)) } }),
         false,
       );
     },
@@ -3550,7 +3579,7 @@ export const App: React.FC = () => {
         },
       }));
       clearAllCommands();
-      appendLogs([`BEDIT: Editing geometry of block "${blockName}" in isolated canvas (${sess.editingEntities.length} entities). Type or click BSAVE when done.`]);
+      appendLogs([`BEDIT: Editing geometry of block "${blockName}" in isolated canvas (${describeBlockContents(doc.blocks[blockName])}). Type or click BSAVE when done.`]);
     },
     [currentTab.beditSession, doc, mutateTab, clearAllCommands, appendLogs],
   );
@@ -3598,10 +3627,7 @@ export const App: React.FC = () => {
     });
     clearAllCommands();
     const savedBlock = updatedDoc.blocks[sess.blockName];
-    const objectCount = savedBlock.entities.length;
-    const fieldCount = savedBlock.attDefs?.length ?? 0;
-    const fieldNote = fieldCount === 0 ? '' : ` and ${fieldCount} ${fieldCount === 1 ? 'field' : 'fields'}`;
-    appendLogs([`BSAVE: Saved ${objectCount} ${objectCount === 1 ? 'object' : 'objects'}${fieldNote} to "${sess.blockName}". All inserts updated.`]);
+    appendLogs([`BSAVE: Saved ${describeBlockContents(savedBlock)} to "${sess.blockName}". All inserts updated.`]);
   }, [currentTab.beditSession, doc.activeTraceId, doc.blocks, doc.entities, doc.layers, mutateTab, clearAllCommands, appendLogs]);
 
   const [beditCloseConfirm, setBeditCloseConfirm] = useState(false);
@@ -4027,7 +4053,9 @@ export const App: React.FC = () => {
         );
       }
 
+      const windowZoom = typeof res.zoomAction === 'object' && 'window' in res.zoomAction ? res.zoomAction : undefined;
       if (!blockedByTrace && res.docPatch) {
+        const placementView: PlacementView | undefined = windowZoom?.restoreViewOnUndo ? {} : undefined;
         const pendingLogs = res.logs;
         const pendingSelection = res.selection;
         const restoredPrevCmd = clearCommandPointModifier(activeCommandRef.current);
@@ -4035,6 +4063,7 @@ export const App: React.FC = () => {
           ? engraveParkRef.current : null;
         if (engravePark) engravePark.pendingCommit = true;
         commitDocChange(res.docPatch, !!res.pushUndo, {
+          placementView,
           ...(res.preSolved ? { skipConstraintSolve: true } : {}),
           allowBlockFieldRemoval: Boolean(res.erasedEntities?.length),
           onOutcome: (applied, rejected, finalDoc) => {
@@ -4062,6 +4091,9 @@ export const App: React.FC = () => {
             }
             if (pendingSelection) setSelectedIds(pendingSelection);
             if (pendingLogs) appendLogs(pendingLogs);
+            if (applied && placementView && windowZoom) {
+              handleZoomWindow(...windowZoom.window, { onFrame: (camera) => { placementView.camera = camera; } });
+            }
             if (applied && !rejected) onAccepted?.();
           },
         });
@@ -4078,8 +4110,10 @@ export const App: React.FC = () => {
       }
       if (res.zoomAction === 'extents' || res.zoomAction === 'all') {
         handleZoomExtents();
-      } else if (res.zoomAction && 'window' in res.zoomAction) {
-        if (!blockedByTrace) handleZoomWindow(res.zoomAction.window[0], res.zoomAction.window[1], res.zoomAction.onlyIfClipped);
+      } else if (windowZoom) {
+        if (!blockedByTrace && !windowZoom.restoreViewOnUndo) {
+          handleZoomWindow(...windowZoom.window, { onlyIfClipped: windowZoom.onlyIfClipped });
+        }
       } else if (res.zoomAction && 'factor' in res.zoomAction) {
         handleZoomFactor(res.zoomAction.factor);
       }
@@ -4643,7 +4677,7 @@ export const App: React.FC = () => {
             return;
           }
         }
-        const pickTol = 10 / Math.max(doc.camera.zoom, 1e-6);
+        const pickTol = 10 / Math.max(doc.camera.zoom, MIN_CAMERA_ZOOM);
         const res = handleCommandInput(
           activeCommand,
           rawInput,
@@ -7265,7 +7299,7 @@ export const App: React.FC = () => {
           commitDocChange(
             (d) => ({
               ...d,
-              layouts: d.layouts.map((l) => (l.id === cfg.id ? cfg : l)),
+              layouts: d.layouts.length ? d.layouts.map((l) => (l.id === cfg.id ? cfg : l)) : [cfg],
             }),
             false,
           );
@@ -7953,7 +7987,7 @@ export const App: React.FC = () => {
               setSelectedIds(new Set());
               commitDocChange((d) => ({ ...d, activeSpace: 'model' }), false);
             }
-            setActiveCommand(createPlaceEntitiesState(label, entities, anchor, logTemplate));
+            setActiveCommand(createPlaceEntitiesState(label, entities, anchor, logTemplate, uiLang));
             const sheetName = doc.layouts.find((l) => l.id === doc.activeSpace)?.name;
             appendLogs([
               `${label}: ${sheetName ? `Switched to Model Space (click the "${sheetName}" tab to go back). ` : ''}Click on the canvas where it should go (live preview & OSNAP, Esc to cancel).`,

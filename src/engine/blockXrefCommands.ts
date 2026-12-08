@@ -82,7 +82,7 @@ function xbindChoiceState(xr: XrefEntity): ActiveCommandState {
   return {
     name: 'XBIND',
     step: 1,
-    prompt: `XBIND "${xr.name}": Insert = merge its layers into yours (Enter) · Bind = keep them apart as "${xr.name}$0$LAYER":`,
+    prompt: 'XBIND: Insert to merge layers, or Bind to prefix them:',
     options: [
       { label: 'Insert – merge layers', keyword: 'INSERT' },
       { label: 'Bind – prefix layers', keyword: 'BIND' },

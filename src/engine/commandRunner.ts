@@ -196,6 +196,7 @@ import {
 
 export interface CommandOptionChip {
   label: string;
+  labelDa?: string;
   keyword: string;
   pressed?: boolean;
   colorSwatches?: readonly string[];
@@ -205,6 +206,7 @@ export interface ActiveCommandState {
   name: string;
   step: number;
   prompt: string;
+  promptDa?: string;
   options: CommandOptionChip[];
   points: Point2D[];
   /** Polyline vertices accumulated so far (with optional bulge) */
@@ -918,7 +920,7 @@ export interface CommandActionResult {
     | 'superhatch'
     | 'splitParts'
     | 'package';
-  zoomAction?: 'extents' | 'all' | { window: [Point2D, Point2D]; onlyIfClipped?: boolean } | { factor: number };
+  zoomAction?: 'extents' | 'all' | { window: [Point2D, Point2D]; onlyIfClipped?: boolean; restoreViewOnUndo?: boolean } | { factor: number };
   /** Open this (already normalized, safe-scheme) hyperlink in a new browser tab (GOTOURL › Open link). */
   openUrl?: string;
   exportAction?:

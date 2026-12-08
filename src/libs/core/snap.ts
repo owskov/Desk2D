@@ -34,7 +34,7 @@ import {
   samplePolyline,
   tangentPointsFromPointToCircle,
 } from '@geom/index';
-import { CadDocument, CadEntity, EllipseEntity, LineEntity } from './types';
+import { CadDocument, CadEntity, EllipseEntity, LineEntity, MIN_CAMERA_ZOOM } from './types';
 import { isEntityVisible } from './colors';
 import {
   clipEntitiesToPolygon,
@@ -791,7 +791,7 @@ export function resolveSnap(
   hoveredLine?: LineEntity | null,
 ): SnapResult {
   const s = doc.settings;
-  const apertureWorld = 14 / Math.max(zoom, 1e-4);
+  const apertureWorld = 14 / Math.max(zoom, MIN_CAMERA_ZOOM);
   const guides: GuideRay[] = [];
 
   // 1. OSNAP (standard + extended EXT / PAR / INS)
@@ -1143,7 +1143,7 @@ export function resolveSnap(
 
   // 2. OTRACK (Object Snap Tracking from hovered/acquired snap points)
   if (s.otrack && trackedPoints.length > 0) {
-    const tol = 8 / Math.max(zoom, 1e-4);
+    const tol = 8 / Math.max(zoom, MIN_CAMERA_ZOOM);
     let alignedX: number | null = null;
     let alignedY: number | null = null;
     for (const tp of trackedPoints) {

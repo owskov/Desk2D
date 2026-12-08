@@ -15,6 +15,7 @@ import {
   defaultPublishLayouts,
   drawingBaseName,
   isPristineDefaultLayout,
+  paperLayoutsForPublishing,
   resolveSheetTitle,
   viewportsOffPaper,
 } from '@core/paperSheet';
@@ -126,6 +127,7 @@ export const SheetsDialog: React.FC<SheetsDialogProps> = ({
   const [renameDraft, setRenameDraft] = useState(activeLayout?.name ?? '');
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
   const [openDetails, setOpenDetails] = useState<Record<string, boolean>>({});
+  const layerPanelId = initialTab?.startsWith('vp-layers:') ? initialTab.slice('vp-layers:'.length) : undefined;
 
   useEffect(() => {
     setRenameDraft(activeLayout?.name ?? '');
@@ -133,7 +135,9 @@ export const SheetsDialog: React.FC<SheetsDialogProps> = ({
   }, [activeLayout?.id, activeLayout?.name]);
 
   // ---- Publish state ----
-  const publishDoc = exportDoc ?? doc;
+  const sourceDoc = exportDoc ?? doc;
+  const modelOnly = sourceDoc.layouts.length === 0;
+  const publishDoc = modelOnly ? { ...sourceDoc, layouts: paperLayoutsForPublishing(sourceDoc) } : sourceDoc;
   const defaultSelection = useMemo(
     () => new Set(defaultPublishLayouts(publishDoc.layouts).map((l) => l.id)),
     // Recompute only when the sheet list itself changes.
@@ -219,7 +223,7 @@ export const SheetsDialog: React.FC<SheetsDialogProps> = ({
       scale: 0,
       monochrome: false,
       showTitleBlock: true,
-      title: drawingBaseName(doc.name),
+      title: '',
       author: 'Desk2D User',
       drawingNumber: `DWG-${String(doc.layouts.length + 1).padStart(3, '0')}`,
       revision: 'A',
@@ -440,6 +444,7 @@ export const SheetsDialog: React.FC<SheetsDialogProps> = ({
                           <label style={{ display: 'inline-flex', flexDirection: 'row', alignItems: 'center', gap: 3 }}>
                             {t('Scale', 'Målestok')}
                             <select
+                              aria-label={t(`Viewport ${idx + 1} scale`, `Målestok for viewport ${idx + 1}`)}
                               value={vp.scale}
                               onChange={(e) => updateViewport(vp.id, (v) => ({ ...v, scale: Number(e.target.value) }))}
                               title={t('Fit = zoom automatically so the whole model fits', 'Tilpas = zoom automatisk, så hele modellen er med')}
@@ -492,14 +497,19 @@ export const SheetsDialog: React.FC<SheetsDialogProps> = ({
                             </label>
                           </div>
                         )}
-                        <div style={{ display: 'flex', alignItems: 'center', gap: 4, marginTop: 6, flexWrap: 'wrap' }}>
+                        <div
+                          role="group"
+                          aria-label={t(`Viewport ${idx + 1} layers`, `Lag i viewport ${idx + 1}`)}
+                          style={{ display: 'flex', alignItems: 'center', gap: 4, marginTop: 6, flexWrap: 'wrap' }}
+                        >
                           <span style={{ fontSize: 10, color: 'var(--text-dim)' }}>{t('Hide layers in this viewport only (VP Freeze):', 'Skjul lag kun i denne viewport (VP Freeze):')}</span>
-                          {doc.layers.map((l) => {
+                          {doc.layers.map((l, layerIndex) => {
                             const frozen = isLayerHiddenInViewport(vp, l.name);
                             return (
                               <button
                                 key={l.name}
                                 type="button"
+                                data-autofocus={vp.id === layerPanelId && layerIndex === 0 ? 'true' : undefined}
                                 aria-pressed={frozen}
                                 className={`mini-btn ${frozen ? 'accent' : ''}`}
                                 style={{ flex: '0 0 auto', fontSize: 9.5, height: 18, padding: '0 5px' }}
@@ -549,6 +559,12 @@ export const SheetsDialog: React.FC<SheetsDialogProps> = ({
         {arrangeMsg && (section === 'page' || section === 'sheets') && (
           <p className="prop-hint" role="status" data-testid="sheets-arrange-msg" style={{ margin: '0 0 8px' }}>{arrangeMsg}</p>
         )}
+        {section === 'page' && !activeLayout && (
+          <p>
+            {t('This drawing has no sheets yet.', 'Tegningen har ingen ark endnu.')}{' '}
+            <button type="button" className="mini-btn" onClick={() => setSection('sheets')}>{t('Add a sheet →', 'Tilføj et ark →')}</button>
+          </p>
+        )}
         {section === 'page' && activeLayout && (
           <div className="grid-2" data-testid="sheets-page-setup">
             <label>
@@ -565,7 +581,7 @@ export const SheetsDialog: React.FC<SheetsDialogProps> = ({
               </select>
             </label>
             <label title={t('Used when the sheet has no viewports', 'Bruges, når arket ikke har viewports')}>
-              {t('Plot scale (sheet without viewports)', 'Plotmålestok (ark uden viewports)')}
+              {t('Scale when the whole model is shown', 'Målestok, når hele modellen vises')}
               <select value={activeLayout.scale} onChange={(e) => updateLayout(activeLayout.id, (l) => ({ ...l, scale: Number(e.target.value) }))}>
                 {(VIEWPORT_SCALE_PRESETS.includes(activeLayout.scale) ? VIEWPORT_SCALE_PRESETS : [...VIEWPORT_SCALE_PRESETS, activeLayout.scale]).map((sc) => (
                   <option key={sc} value={sc}>{scaleText(sc)}</option>
@@ -635,9 +651,9 @@ export const SheetsDialog: React.FC<SheetsDialogProps> = ({
                       });
                     }}
                   />
-                  {l.name} ({l.paperSize})
-                  {isPristineDefaultLayout(l) && (
-                    <span style={{ color: 'var(--text-dim)', marginLeft: 4 }}>{t('— automatic Desk2D sheet', '— automatisk Desk2D-ark')}</span>
+                  {modelOnly ? t('Whole model', 'Hele modellen') : l.name} ({l.paperSize})
+                  {!modelOnly && isPristineDefaultLayout(l) && (
+                    <span style={{ color: 'var(--text-dim)', marginLeft: 4 }}>{t('— default sheet', '— standardark')}</span>
                   )}
                 </label>
               ))}
