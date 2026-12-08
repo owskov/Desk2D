@@ -358,6 +358,16 @@ describe('REGION & 2D booleans — verb-first, keep originals, clear messages', 
           }
         }
       }
+      const edge = { x: center.x + 40.001, y: center.y };
+      const original = mixed.entities.find((e) => e.type === 'circle')!;
+      const edgeLoops = fillAreaOfShape(mixed, original, edge);
+      expect(edgeLoops).toHaveLength(2);
+      expect(pointInLoops(center, edgeLoops!)).toBe(false);
+      const edgeState = createSuperHatchFillState(mixed, { ...DEFAULT_SUPERHATCH_OPTIONS, items: ['T'] });
+      const tiled = apply(mixed, handleCommandPoint(edgeState, edge, mixed, 0.004));
+      const onEdge = tiled.entities.filter((e) => e.type === 'insert');
+      const inside = apply(mixed, handleCommandPoint(edgeState, { x: 239.98, y: 150 }, mixed, 0.004));
+      expect(onEdge.map((e) => e.clipPolygon)).toEqual(inside.entities.filter((e) => e.type === 'insert').map((e) => e.clipPolygon));
     }
   });
 

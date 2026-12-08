@@ -811,6 +811,15 @@ function overlapPairs(boxes: readonly LoopBox[]): [number, number][] {
 export function fillAreaOfShape(doc: CadDocument, shape: CadEntity, near?: Point2D): Point2D[][] | null {
   const own = entityFillLoops(shape);
   if (!own) return null;
+  if (near && shape.type === 'circle') {
+    // The edge picker may hit the kept circle instead of the region that owns the cutouts.
+    for (const entity of doc.entities) {
+      if (entity.type !== 'region' || !isEntityVisible(entity, doc)) continue;
+      const piece = cachedComponents(entity.loops).find((c) =>
+        c.holes.length > 0 && matchSampledCircles(c.outer, own[0]));
+      if (piece) return fillAreaOfPiece(doc, entity, piece);
+    }
+  }
   // The piece that was clicked (nearest edge), not simply the largest piece of a multi-piece region.
   const piece = near ? regionComponentAt(own, near) : cachedComponents(own)[0];
   return piece ? fillAreaOfPiece(doc, shape, piece) : null;
