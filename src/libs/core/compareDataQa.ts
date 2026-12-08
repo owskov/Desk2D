@@ -733,6 +733,7 @@ export interface SafeImportResult {
   imported: number;
   skippedDuplicates: number;
   skippedEmpty: number;
+  offDestinationLayers: string[];
   /** Blocks that exist with different geometry in this drawing were copied under a new name. */
   renamedBlocks?: { from: string; to: string }[];
 }
@@ -924,6 +925,10 @@ export function importCompareEntitiesSafe(
   }
 
   const newLayers = sourceOnlyLayers.filter(([name]) => usedLayers.has(name)).map(([, layer]) => ({ ...layer }));
+  const offDestinationLayers = [...new Set(accepted.flatMap((entity) => {
+    const layer = landedLayerMap.get(entity.layer.toLowerCase());
+    return layer && (!layer.visible || layer.frozen) ? [layer.name] : [];
+  }))];
   return {
     doc: {
       ...target,
@@ -935,6 +940,7 @@ export function importCompareEntitiesSafe(
     imported: accepted.length,
     skippedDuplicates,
     skippedEmpty,
+    offDestinationLayers,
     renamedBlocks: [...rename.entries()].filter(([from]) => neededNow.has(from)).map(([from, to]) => ({ from, to })),
   };
 }

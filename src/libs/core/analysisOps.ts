@@ -87,9 +87,14 @@ function compareSignature(ent: CadEntity, doc: CadDocument, offLayers?: Readonly
     const defs = Object.prototype.hasOwnProperty.call(doc.blocks, ent.blockName) ? doc.blocks[ent.blockName]?.attDefs ?? [] : [];
     const own = ent.attributes ?? {};
     const attValues = defs.map((a) => [a.tag.toUpperCase(), Object.prototype.hasOwnProperty.call(own, a.tag) ? own[a.tag] : a.defaultValue]);
-    const attributeOverrides = ent.attributeOverrides && Object.fromEntries(
-      Object.entries(ent.attributeOverrides).map(([tag, value]) => [tag, { ...value, layer: value.layer?.toLowerCase() }]),
-    );
+    const overrides = Object.entries(ent.attributeOverrides ?? {}).filter(([tag, value]) => {
+      if (!offLayers?.size) return true;
+      const localLayer = value.layer?.toLowerCase() ?? defs.find((def) => def.tag === tag)?.layer?.toLowerCase() ?? layer;
+      return !offLayers.has(localLayer === '0' ? layer : localLayer);
+    });
+    const attributeOverrides = overrides.length > 0
+      ? Object.fromEntries(overrides.map(([tag, value]) => [tag, { ...value, layer: value.layer?.toLowerCase() }]))
+      : undefined;
     return { ...ent, layer, attributeOverrides, __resolvedColor: colorOf(ent), __resolvedChildren: children, __attValues: attValues };
   }
   return { ...ent, layer, __resolvedColor: colorOf(ent) };
@@ -124,10 +129,12 @@ function movedPair(
   }
 }
 
+const drawingHandle = (entity: CadEntity) => entity.dxfHandle?.trim().toUpperCase();
+
 function uniqueHandles(entities: readonly CadEntity[]): Map<string, number | null> {
   const indices = new Map<string, number | null>();
   entities.forEach((entity, index) => {
-    const handle = entity.dxfHandle?.trim().toUpperCase();
+    const handle = drawingHandle(entity);
     if (handle) indices.set(handle, indices.has(handle) ? null : index);
   });
   return indices;
@@ -135,32 +142,78 @@ function uniqueHandles(entities: readonly CadEntity[]): Map<string, number | nul
 
 type IndexedMove = { a: number; b: number; pair: DwgCompareMovedPair };
 
-/** A handle chain needs unmatched geometry at both ends. One open end can be a renumbered addition or deletion. */
-function handleMovesWithDisplacedGeometry(candidates: IndexedMove[], unchanged: ReadonlyMap<number, number>): IndexedMove[] {
-  if (candidates.length === 0) return [];
+function usesSequentialHandles(entities: readonly CadEntity[]): boolean {
+  if (entities.length < 2) return false;
+  const first = drawingHandle(entities[0]);
+  if (!first || !/^[0-9A-F]+$/.test(first)) return false;
+  const start = BigInt(`0x${first}`);
+  return entities.every((e, i) => drawingHandle(e) === (start + BigInt(i)).toString(16).toUpperCase());
+}
+
+function displacedHandleMoves(
+  candidates: IndexedMove[], unchanged: ReadonlyMap<number, number>,
+  entsA: CadEntity[], entsB: CadEntity[], tol: number,
+) {
+  const confirmed: IndexedMove[] = [];
+  const ambiguousA = new Set<CadEntity>();
+  const ambiguousB = new Set<CadEntity>();
+  if (candidates.length === 0) return { confirmed, ambiguousA, ambiguousB };
   const unchangedInB = new Map(Array.from(unchanged, ([a, b]) => [b, a]));
   const byA = new Map(candidates.map((move) => [move.a, move]));
-  const displaced: IndexedMove[] = [];
+  const uniqueA = uniqueHandles(entsA);
+  const uniqueB = uniqueHandles(entsB);
+  const anchoredIdentity = [...unchanged].some(([a, b]) => {
+    const handle = drawingHandle(entsA[a]);
+    return handle && uniqueA.get(handle) === a && uniqueB.get(handle) === b;
+  });
+  const sequential = usesSequentialHandles(entsA) && usesSequentialHandles(entsB);
+  const countChanged = entsA.length !== entsB.length;
+  const exclusiveHandle = (entity: CadEntity, own: ReadonlyMap<string, number | null>, other: ReadonlyMap<string, number | null>) => {
+    const handle = drawingHandle(entity);
+    return Boolean(handle && own.get(handle) != null && !other.has(handle));
+  };
   for (const first of candidates) {
-    if (unchanged.has(first.a)) continue;
+    const atOldPosition = unchanged.get(first.a);
+    const replaced = atOldPosition !== undefined && exclusiveHandle(entsB[atOldPosition], uniqueB, uniqueA);
+    if (atOldPosition !== undefined && !replaced) continue;
     const chain = [first];
     let tail: IndexedMove | undefined = first;
+    let replacedAtDestination = false;
     while (tail) {
       const previousPosition = unchangedInB.get(tail.b);
-      if (previousPosition === undefined) {
-        for (const move of chain) displaced.push(move);
-        break;
-      }
+      if (previousPosition === undefined) break;
+      replacedAtDestination = exclusiveHandle(entsA[previousPosition], uniqueA, uniqueB);
+      if (replacedAtDestination) break;
       tail = byA.get(previousPosition);
       if (tail) chain.push(tail);
     }
+    if (!tail) continue;
+    if (replaced || replacedAtDestination) {
+      // Reusing a position is ambiguous without an independent same-handle match. For sequential
+      // handles also require a consistent motion along the chain instead of a wrap after renumbering.
+      if (!anchoredIdentity || (sequential && chain.some(({ pair }) => Math.hypot(pair.dx - first.pair.dx, pair.dy - first.pair.dy) > tol))) continue;
+    } else if (chain.length > 1 && sequential && (countChanged || anchoredIdentity)) {
+      // A bulk renumbering can move each handle up one index. Keep the verified in-place matches.
+      // With balanced counts, leave the two uncertain endpoints available as removal and addition.
+      if (!countChanged) {
+        ambiguousA.add(first.pair.from);
+        ambiguousB.add(tail.pair.to);
+      }
+      continue;
+    }
+    for (const move of chain) confirmed.push(move);
   }
-  return displaced;
+  return { confirmed, ambiguousA, ambiguousB };
 }
 
 function detectMovedPairs(onlyInA: CadEntity[], onlyInB: CadEntity[], docA: CadDocument, docB: CadDocument, tol: number, offLayers?: ReadonlySet<string>): DwgCompareMovedPair[] {
   // Bounded fallback keeps huge change sets responsive (unmatched moves are then reported as removed + added).
   if (onlyInA.length * onlyInB.length > 250_000 || onlyInA.length === 0 || onlyInB.length === 0) return [];
+  // Start with the scarcer side so a distant deletion does not claim the only new candidate before a nearby move.
+  if (onlyInA.length > onlyInB.length) {
+    const reversed = detectMovedPairs(onlyInB, onlyInA, docB, docA, tol, offLayers);
+    return reversed.map(({ from, to, dx, dy }) => ({ from: to, to: from, dx: -dx || 0, dy: -dy || 0 }));
+  }
   const byPosition = (a: { entity: CadEntity; point: Point2D }, b: { entity: CadEntity; point: Point2D }) =>
     a.point.x - b.point.x || a.point.y - b.point.y || a.entity.id.localeCompare(b.entity.id);
   const positioned = (entities: CadEntity[], doc: CadDocument) => entities.flatMap((entity) => {
@@ -247,7 +300,9 @@ export function compareDrawings(docA: CadDocument, docB: CadDocument, tol = 1e-6
     }
   };
   matchAtSamePosition();
-  const trustedMoves = handleMovesWithDisplacedGeometry(handleCandidates, unchangedMatches);
+  const { confirmed: trustedMoves, ambiguousA, ambiguousB } = displacedHandleMoves(
+    handleCandidates, unchangedMatches, entsA, entsB, moveTolerance,
+  );
   if (trustedMoves.length > 0) {
     const movedInB = new Set(trustedMoves.map(({ b }) => b));
     for (const { pair } of trustedMoves) movedByHandle.set(pair.from, pair);
@@ -270,7 +325,10 @@ export function compareDrawings(docA: CadDocument, docB: CadDocument, tol = 1e-6
   let removed = onlyInA;
   let moved: DwgCompareMovedPair[] | undefined;
   if (opts.detectMoves) {
-    const movedByPosition = detectMovedPairs(onlyInA, onlyInB, cmpA, cmpB, moveTolerance, offOrNone);
+    const movedByPosition = detectMovedPairs(
+      onlyInA.filter((entity) => !ambiguousA.has(entity)), onlyInB.filter((entity) => !ambiguousB.has(entity)),
+      cmpA, cmpB, moveTolerance, offOrNone,
+    );
     const fromIds = new Set(movedByPosition.map((m) => m.from)), toIds = new Set(movedByPosition.map((m) => m.to));
     removed = onlyInA.filter((e) => !fromIds.has(e));
     onlyInB = onlyInB.filter((e) => !toIds.has(e));

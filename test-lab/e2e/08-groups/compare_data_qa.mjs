@@ -626,6 +626,31 @@ export default {
         return '3 unchanged, 1 added, no false moves; Copy adds the line at X=300 and Undo removes it';
       });
 
+      await recordStep('DWG Compare', 'Copy to an off destination layer with a different spelling', 'Actionable feedback', async () => {
+        for (const rev of ['B', 'A']) {
+          const name = `LayerWarning_rev${rev}`;
+          const file = path.join(tmpDir, `${name}.dxf`);
+          fs.writeFileSync(file, makeRenumberedLineDxf(rev, { hiddenDestination: true }));
+          await page.locator('[data-testid="file-open-input"]').setInputFiles(file);
+          await page.waitForFunction((label) => document.querySelector('.doc-tab.active')?.textContent?.includes(label), name);
+        }
+        await clickRibbonTool(page, /^DWG Compare$/i);
+        await page.getByRole('checkbox', { name: /Ignore objects on hidden/ }).uncheck();
+        await page.getByTestId('compare-run-btn').click();
+        const panel = page.getByTestId('compare-results-panel');
+        await panel.getByRole('button', { name: /Copy 1 added object into this drawing/ }).click();
+        const warning = await panel.getByTestId('compare-copy-offlayer').innerText();
+        assert(warning.includes('(Helper)') && !warning.includes('HELPER'), 'Copy warning did not name the actual destination layer');
+        await capture('01-dwgcompare-off-layer-warning');
+        await panel.getByRole('button', { name: 'Copy 1 object', exact: true }).click();
+        await waitRaf(page);
+        const doc = await getActiveDoc(page);
+        assert(doc.entities.some((e) => e.type === 'line' && e.p1.x === 300 && e.layer === 'Helper'), 'The copied line did not land on the warned layer');
+        assert(doc.layers.filter((layer) => layer.name.toLowerCase() === 'helper').length === 1,
+          'Copy created another spelling of the existing layer');
+        return 'Warns about off destination Helper before copying; the copied object uses that exact layer';
+      });
+
       ctx.assert(guards.telemetry.pageErrors.length === 0 && guards.telemetry.consoleErrors.length === 0,
         `Console/page errors: ${JSON.stringify([...guards.telemetry.pageErrors, ...guards.telemetry.consoleErrors]).slice(0, 400)}`);
     } finally {

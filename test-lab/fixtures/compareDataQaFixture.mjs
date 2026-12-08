@@ -84,10 +84,19 @@ export function makeCrowdedDimensionsDxf() {
 }
 
 /** Revisions exported with sequential handles, with the added line listed first in B. */
-export function makeRenumberedLineDxf(revision) {
-  const out = [0, 'SECTION', 2, 'ENTITIES'];
+export function makeRenumberedLineDxf(revision, { hiddenDestination = false } = {}) {
+  const out = [];
+  if (hiddenDestination) {
+    const layer = revision === 'B' ? 'HELPER' : 'Helper';
+    out.push(0, 'SECTION', 2, 'TABLES', 0, 'TABLE', 2, 'LAYER', 70, 1,
+      0, 'LAYER', 2, layer, 70, 0, 62, revision === 'B' ? 8 : -8, 6, 'CONTINUOUS', 0, 'ENDTAB', 0, 'ENDSEC');
+  }
+  out.push(0, 'SECTION', 2, 'ENTITIES');
   const positions = revision === 'B' ? [300, 0, 100, 200] : [0, 100, 200];
-  positions.forEach((x, i) => out.push(0, 'LINE', 5, (32 + i).toString(16), 8, '0', 10, x, 20, 0, 11, x + 10, 21, 0));
+  positions.forEach((x, i) => {
+    const layer = hiddenDestination && x === 300 ? 'HELPER' : '0';
+    out.push(0, 'LINE', 5, (32 + i).toString(16), 8, layer, 10, x, 20, 0, 11, x + 10, 21, 0);
+  });
   out.push(0, 'ENDSEC', 0, 'EOF');
   return out.join('\r\n') + '\r\n';
 }

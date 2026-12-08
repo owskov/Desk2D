@@ -257,13 +257,13 @@ export const CompareResultsPanel: React.FC<CompareResultsPanelProps> = ({
             {importPreview.res.renamedBlocks && importPreview.res.renamedBlocks.length > 0 && (
               <> Blocks that look different here are copied under a new name: {importPreview.res.renamedBlocks.map((r) => `${r.from} → ${r.to}`).join(', ')}.</>
             )}
-            {moved.length > 0 && <> Moved objects are not changed — only the {newer ? 'removed' : 'added'} ones are copied.</>}
-            {(() => {
-              // Objects landing on a layer that is off/frozen here would be invisible after copying: say so first.
-              const off = new Set(doc.layers.filter((l) => !l.visible || l.frozen).map((l) => l.name));
-              const hit = [...new Set(importPreview.list.map((e) => e.layer).filter((n) => off.has(n)))];
-              return hit.length > 0 ? <strong data-testid="compare-copy-offlayer"> Some go on layers that are off in this drawing ({hit.join(', ')}) — turn them on to see the copies.</strong> : null;
-            })()}
+            {moved.length > 0 && <> Moved objects stay at their current positions. Copies that would stack on them are skipped.</>}
+            {importPreview.res.offDestinationLayers.length > 0 && (
+              <strong data-testid="compare-copy-offlayer">
+                {' '}Some go on layers that are off or frozen in this drawing ({importPreview.res.offDestinationLayers.join(', ')}).
+                Turn those layers on or thaw them to see the copies.
+              </strong>
+            )}
             {' '}Undo with Ctrl+Z.
           </p>
           <div className="compare-action-row">

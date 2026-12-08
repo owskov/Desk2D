@@ -1372,6 +1372,86 @@ describe('Post round 10 fixes', () => {
     expect(deletion.unchanged).toHaveLength(3);
   });
 
+  it.each([
+    { old: [0, 100, 200, 300], next: [0, 200, 300, 400], unchanged: 3, moves: [], added: [400], removed: [100] },
+    { old: [0, 200, 300], next: [0, 100, 200, 350], unchanged: 2, moves: [[300, 350]], added: [100], removed: [] },
+    { old: [0, 100, 200], next: [300, 0, 100, 250], unchanged: 2, moves: [[200, 250]], added: [300], removed: [] },
+    { old: [0, 100, 200, 300], next: [0, 200, 350], unchanged: 2, moves: [[300, 350]], added: [], removed: [100] },
+  ])('does not let freshly allocated DXF handles hide additions or displace in-place matches: $old → $next', (entry) => {
+    const make = (name: string, positions: number[]) => {
+      const doc = createBlankDocument(name, 'mm');
+      doc.entities = positions.map((x) => line(doc, `at-${x}`, x, 0, x + 10, 0));
+      return parseDxf(writeDxf(doc), name);
+    };
+    const a = make('A', entry.old), b = make('B', entry.next);
+    const result = compareDrawings(a, b, 1e-6, { detectMoves: true });
+    const x = (entity: CadEntity) => entity.type === 'line' ? entity.p1.x : NaN;
+    expect(result.unchanged).toHaveLength(entry.unchanged);
+    expect(result.moved?.map(({ from, to }) => [x(from), x(to)])).toEqual(entry.moves);
+    expect(result.onlyInB.map(x)).toEqual(entry.added);
+    expect(result.onlyInA.map(x)).toEqual(entry.removed);
+    const copied = importCompareEntitiesSafe(a, b, result.onlyInB);
+    expect(copied.doc.entities.slice(a.entities.length).map(x)).toEqual(entry.added);
+  });
+
+  it.each([true, false])('tracks a moved handle when its old position is reused and keeps the separate add/delete: %s', (addition) => {
+    const make = (name: string, objects: [string, number][]) => {
+      const doc = createBlankDocument(name, 'mm');
+      doc.entities = objects.map(([dxfHandle, x]) => ({ ...line(doc, dxfHandle, x, 0, x + 10, 0), dxfHandle }));
+      return parseDxf(writeDxf(doc), name);
+    };
+    const a = make('A', [['20', 0], ['21', 100], ['22', 400]]);
+    const b = make('B', addition ? [['20', 100], ['21', 200], ['22', 400], ['23', 0]] : [['20', 100], ['22', 400]]);
+    const result = compareDrawings(a, b, 1e-6, { detectMoves: true });
+    const x = (entity: CadEntity) => entity.type === 'line' ? entity.p1.x : NaN;
+    expect(result.moved?.map(({ from, to }) => [x(from), x(to)])).toEqual(addition ? [[0, 100], [100, 200]] : [[0, 100]]);
+    expect(result.unchanged.map(x)).toEqual([400]);
+    expect(result.onlyInA.map(x)).toEqual(addition ? [] : [100]);
+    expect(result.onlyInB.map(x)).toEqual(addition ? [0] : []);
+    const copied = importCompareEntitiesSafe(a, b, result.onlyInB);
+    // Copy does not move the old line, so the exact copy at X=0 is skipped while the old line is still there.
+    expect(copied).toMatchObject({ imported: 0, skippedDuplicates: addition ? 1 : 0 });
+    if (addition) {
+      const afterMoves = { ...a, entities: b.entities.filter((e) => x(e) !== 0) };
+      expect(importCompareEntitiesSafe(afterMoves, b, result.onlyInB).doc.entities.slice(afterMoves.entities.length).map(x)).toEqual([0]);
+    }
+  });
+
+  it('ignores visual overrides on hidden attribute layers while comparing their parts-list values', () => {
+    const make = (name: string, height: number, attribute: string) => {
+      const doc = createBlankDocument(name, 'mm');
+      doc.layers.push({ ...doc.layers[0], name: 'HELPER', visible: false });
+      doc.blocks.STOL = {
+        name: 'STOL', basePoint: { x: 0, y: 0 }, entities: [line(doc, 'seat', 0, 0, 10, 0)],
+        attDefs: [{ tag: 'Item', prompt: 'Item', defaultValue: '', position: { x: 0, y: 0 }, height: 2 }],
+      };
+      doc.entities = [{
+        ...chair(doc, 'part', 100, 100),
+        attributes: { Item: attribute },
+        attributeOverrides: { Item: { layer: 'HELPER', height } },
+      }];
+      return parseDxf(writeDxf(doc), name);
+    };
+    const a = make('A', 4, 'Item-A'), b = make('B', 8, 'Item-A');
+    const result = compareDrawings(a, b, 1e-6, { skipHiddenLayers: true, detectMoves: true });
+    expect(result).toMatchObject({ moved: [], onlyInA: [], onlyInB: [] });
+    expect(result.unchanged).toHaveLength(1);
+    expect(compareDrawings(a, b).onlyInB).toHaveLength(1);
+    expect(compareDrawings(a, make('C', 8, 'Item-B'), 1e-6, { skipHiddenLayers: true }).onlyInB).toHaveLength(1);
+  });
+
+  it('warns for actual copies on off or frozen canonical destination layers', () => {
+    const a = createBlankDocument('A', 'mm');
+    const b = createBlankDocument('B', 'mm');
+    a.layers.push({ ...a.layers[0], name: 'Helper', visible: false }, { ...a.layers[0], name: 'Frozen', frozen: true });
+    b.layers.push({ ...b.layers[0], name: 'HELPER' }, { ...b.layers[0], name: 'FROZEN' });
+    a.entities = [line(a, 'present', 0, 0, 10, 0, 'Frozen')];
+    b.entities = [line(b, 'new', 100, 0, 110, 0, 'HELPER'), line(b, 'duplicate', 0, 0, 10, 0, 'FROZEN')];
+    const result = importCompareEntitiesSafe(a, b, b.entities);
+    expect(result).toMatchObject({ imported: 1, skippedDuplicates: 1, offDestinationLayers: ['Helper'] });
+    expect(result.doc.entities.at(-1)?.layer).toBe('Helper');
+  });
+
   it('distinguishes a form change from a move at georeferenced coordinates', () => {
     const a = createBlankDocument('A', 'mm');
     const b = createBlankDocument('B', 'mm');
