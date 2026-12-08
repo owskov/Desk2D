@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React, { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { CadDocument } from '@core/index';
 import {
   JS_MACRO_API_DOC,
@@ -188,6 +188,16 @@ export const ScriptConsolePanel: React.FC<ScriptConsolePanelProps> = (props) => 
   const [startupNames, setStartupNames] = useState<string[]>(() => readStartupLisp().map((f) => f.name));
   const [startupMsg, setStartupMsg] = useState<string | null>(null);
   const taRef = useRef<HTMLTextAreaElement>(null);
+  const pendingFile = useRef<{ lang: ScriptLang; buffer: ScriptBuffer } | null>(null);
+  useLayoutEffect(() => {
+    const loaded = pendingFile.current;
+    const editor = taRef.current;
+    if (!editor || loaded?.lang !== lang || loaded.buffer !== buf) return;
+    pendingFile.current = null;
+    editor.setSelectionRange(0, 0);
+    editor.scrollTop = 0;
+    editor.scrollLeft = 0;
+  }, [lang, buf]);
   const gutterRef = useRef<HTMLDivElement>(null);
   const fileRef = useRef<HTMLInputElement>(null);
   const jsAbortRef = useRef<AbortController | null>(null);
@@ -491,7 +501,9 @@ export const ScriptConsolePanel: React.FC<ScriptConsolePanelProps> = (props) => 
     const target: ScriptLang = lower.endsWith('.scr') ? 'scr' : lower.endsWith('.lsp') ? 'lisp' : lower.endsWith('.js') ? 'js' : lang;
     void f.text().then((txt) => {
       if (!mountedRef.current) return; // the console was closed while the file was read
-      props.onBufferChange(target, { code: txt, fileName: f.name });
+      const buffer = { code: txt, fileName: f.name };
+      pendingFile.current = { lang: target, buffer };
+      props.onBufferChange(target, buffer);
       if (target === 'lisp') {
         setNewCommands([]);
         setStartupMsg(null);
@@ -501,13 +513,6 @@ export const ScriptConsolePanel: React.FC<ScriptConsolePanelProps> = (props) => 
         props.onLangChange(target);
       }
       setOutput([{ kind: 'info', text: `Loaded "${f.name}" (${txt.split('\n').length} lines). Press ${SCRIPT_LANG_INFO[target].run} to run it.` }], target);
-      requestAnimationFrame(() => {
-        const editor = taRef.current;
-        if (!editor || langNowRef.current !== target) return;
-        editor.setSelectionRange(0, 0);
-        editor.scrollTop = 0;
-        editor.scrollLeft = 0;
-      });
     });
   };
 
