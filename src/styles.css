@@ -5793,6 +5793,13 @@ html, body, #root {
   gap: 6px;
   flex-wrap: wrap;
 }
+.split-active-source {
+  white-space: nowrap;
+}
+.split-profile-modified {
+  color: var(--text-dim);
+  font-size: 11px;
+}
 .split-ext-chip {
   display: inline-flex;
   align-items: center;
@@ -5939,8 +5946,9 @@ html, body, #root {
   flex-wrap: wrap;
   gap: 8px;
 }
-.split-frame-chip {
+.modal-split-parts .split-frame-chip {
   display: inline-flex;
+  flex-direction: row;
   align-items: center;
   gap: 5px;
   font-size: 11.5px;
@@ -6002,7 +6010,12 @@ html, body, #root {
   display: flex;
   gap: 4px;
 }
-.split-quick-action {
+.split-quick-checks .split-sheet-notes-btn {
+  flex: none;
+  white-space: nowrap;
+}
+.modal-split-parts .split-quick-action {
+  flex-direction: row;
   display: flex;
   align-items: center;
   gap: 6px;
@@ -6278,8 +6291,9 @@ html, body, #root {
   grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 6px;
 }
-.split-inline-check {
+.modal-split-parts .split-inline-check {
   display: inline-flex;
+  flex-direction: row;
   align-items: center;
   gap: 6px;
   font-size: 11.5px;
@@ -6319,8 +6333,9 @@ html, body, #root {
   flex-direction: column;
   gap: 6px;
 }
-.split-radio-card {
+.modal-split-parts .split-radio-card {
   display: flex;
+  flex-direction: row;
   align-items: flex-start;
   gap: 8px;
   padding: 7px 9px;
@@ -6443,6 +6458,17 @@ html, body, #root {
   color: var(--text-on-strong);
   font-size: 12px;
   border-bottom: 1px solid var(--amber);
+}
+.split-clean-targets {
+  flex: 1 0 100%;
+  max-height: min(160px, 23vh);
+  overflow: auto;
+  margin: 0;
+  padding-inline-start: 22px;
+  overflow-wrap: anywhere;
+}
+.split-clean-targets li + li {
+  margin-top: 4px;
 }
 .split-swatch-btn {
   width: 24px;
