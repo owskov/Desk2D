@@ -1059,7 +1059,8 @@ describe('AI-to-Laser Studio Engine (aiToLaser.ts)', () => {
     );
     expect(stepSolidAtWall).toBe(true); // bridge extended across step past x=50.4, no cantilevered flap!
 
-    // Sweep ALL 72 rotations (0..355 deg in 5 deg steps) on the 0.5 mm lug (Sol R7 P1 & Neon R7 P1-1)!
+    // Sweep ALL 72 rotations (0..355 deg in 5 deg steps) on the 0.5 mm lug for BOTH bridgeCount=1 AND bridgeCount=2
+    // (Sol R7 P1, Neon R7 P1-1 & User-Test R6 Bridge #2 corner-pinch fix)!
     for (let deg = 0; deg < 360; deg += 5) {
       const rad = (deg * Math.PI) / 180;
       const cos = Math.cos(rad);
@@ -1072,20 +1073,22 @@ describe('AI-to-Laser Studio Engine (aiToLaser.ts)', () => {
         { ...makeRectPolyline(0, 0, 100, 100, '0'), vertices: rot([{ x: 10, y: 10 }, { x: 50.4, y: 10 }, { x: 50.4, y: 38.75 }, { x: 50, y: 38.75 }, { x: 50, y: 39.25 }, { x: 50.4, y: 39.25 }, { x: 50.4, y: 90 }, { x: 10, y: 90 }]) },
         { ...makeRectPolyline(0, 0, 10, 10, '0'), vertices: rot([{ x: 30, y: 35 }, { x: 45, y: 35 }, { x: 45, y: 41 }, { x: 30, y: 41 }]) },
       ];
-      const lugRes = prepareAiForLaser(lugDoc, {
-        ...getAiLaserPreset('exact-curves'),
-        floatingIslands: 'bridge',
-        bridgeCount: 1,
-        bridgeWidthMm: 2.0,
-      });
-      expect(lugRes.ready).toBe(true);
-      expect(lugRes.warnings.some((w) => /narrowed below requested/i.test(w))).toBe(false);
-      const probePt = rot([{ x: 50.2, y: 38.4 }])[0];
-      const lugSolid = lugRes.cutEntities.reduce(
-        (v, e) => (e.type === 'polyline' && e.closed && pip(probePt, e.vertices) ? !v : v),
-        false,
-      );
-      expect(lugSolid).toBe(true);
+      for (const bridgeCount of [1, 2] as const) {
+        const lugRes = prepareAiForLaser(lugDoc, {
+          ...getAiLaserPreset('exact-curves'),
+          floatingIslands: 'bridge',
+          bridgeCount,
+          bridgeWidthMm: 2.0,
+        });
+        expect(lugRes.ready).toBe(true);
+        expect(lugRes.warnings.some((w) => /narrowed below requested/i.test(w))).toBe(false);
+        const probePt = rot([{ x: 50.2, y: 38.4 }])[0];
+        const lugSolid = lugRes.cutEntities.reduce(
+          (v, e) => (e.type === 'polyline' && e.closed && pip(probePt, e.vertices) ? !v : v),
+          false,
+        );
+        expect(lugSolid).toBe(true);
+      }
     }
 
     // 6b. Deterministic 0 deg oblique lug, 2-step entry wall (x=50->50.05->50.4), and 1.1 deg tilted lug face (Neon R7 P1-1)!

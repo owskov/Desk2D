@@ -2083,38 +2083,42 @@ function findBestBridgeSpans(
     }
   }
   if (candidates.length === 0) return [];
-  // Strict weak ordering: prefer candidates within 0.25 mm of the global shortest span,
-  // ranking centered edge anchors (clearOk -> higher edgeClearance) ahead of corners.
-  let minD = Infinity;
-  for (const c of candidates) {
-    if (c.d < minD) minD = c.d;
-  }
-  const nearMinLimit = minD + 0.25;
-  candidates.sort((p, q) => {
-    const pNear = p.d <= nearMinLimit;
-    const qNear = q.d <= nearMinLimit;
-    if (pNear !== qNear) return pNear ? -1 : 1;
-    if (pNear && qNear) {
-      if (p.clearOk !== q.clearOk) return p.clearOk ? -1 : 1;
-      if (Math.abs(q.edgeClearance - p.edgeClearance) > 1e-4) return q.edgeClearance - p.edgeClearance;
+  const rankCandidates = (pool: typeof candidates): void => {
+    let minD = Infinity;
+    for (const c of pool) {
+      if (c.d < minD) minD = c.d;
     }
-    return p.d - q.d;
-  });
+    const nearMinLimit = minD + 0.25;
+    pool.sort((p, q) => {
+      const pNear = p.d <= nearMinLimit;
+      const qNear = q.d <= nearMinLimit;
+      if (pNear !== qNear) return pNear ? -1 : 1;
+      if (pNear && qNear) {
+        if (p.clearOk !== q.clearOk) return p.clearOk ? -1 : 1;
+        if (Math.abs(q.edgeClearance - p.edgeClearance) > 1e-4) return q.edgeClearance - p.edgeClearance;
+      }
+      return p.d - q.d;
+    });
+  };
+
+  rankCandidates(candidates);
 
   const first = candidates[0];
   const out: Array<{ a: Point2D; b: Point2D }> = [{ a: first.a, b: first.b }];
 
   if (desiredCount === 2 && totalPerim >= bridgeWidthMm * 5) {
-    // Pick a second bridge on the opposite side of the island (at least 30% of perimeter away)
+    // Pick a second bridge on the opposite side of the island (at least 30% of perimeter away),
+    // ranking opposite-side candidates with the exact same near-shortest + centered-edge priority
+    // so Bridge #2 never hangs off a corner by float jitter!
     const minArcGap = totalPerim * 0.3;
-    for (let k = 1; k < candidates.length; k++) {
-      const c = candidates[k];
+    const secondPool = candidates.filter((c) => {
       const rawDiff = Math.abs(c.arcPos - first.arcPos);
       const arcDist = Math.min(rawDiff, totalPerim - rawDiff);
-      if (arcDist >= minArcGap && dist(c.a, first.a) >= bridgeWidthMm * 2.2) {
-        out.push({ a: c.a, b: c.b });
-        break;
-      }
+      return arcDist >= minArcGap && dist(c.a, first.a) >= bridgeWidthMm * 2.2;
+    });
+    if (secondPool.length > 0) {
+      rankCandidates(secondPool);
+      out.push({ a: secondPool[0].a, b: secondPool[0].b });
     }
   }
   return out;
