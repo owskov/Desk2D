@@ -745,4 +745,124 @@ describe('AI-to-Laser Studio Engine (aiToLaser.ts)', () => {
     expect(snapR12).not.toContain('\r\n50\r\n360\r\n');
     expect(snapR12).toContain('\r\n50\r\n0\r\n51\r\n90\r\n');
   });
+
+  it('passes Council R3 spatial-grid dedupe, non-convex hole wall clamp, acute-tip bridge seating, and single-bridge narrow-neck warnings', () => {
+    // 1. Grid-straddling shifted duplicates (0.12 vs 0.13 mm & 20-step sweep) and Circle vs 64-gon -> 100% deduped!
+    for (let step = 0; step < 20; step++) {
+      const base = step * 0.05 + 0.02;
+      const doc = createBlankDocument(`GridStraddle_${step}`, 'mm');
+      doc.entities = [
+        makeRectPolyline(base, base, 20, 10, '0'),
+        makeRectPolyline(base + 0.01, base, 20, 10, '0'),
+      ];
+      const res = prepareAiForLaser(doc, { ...getAiLaserPreset('exact-curves'), removeDuplicates: true });
+      expect(res.stats.duplicatesRemoved).toBe(1);
+      expect(res.stats.cutCount).toBe(1);
+    }
+
+    const circVsPolyDoc = createBlankDocument('CircVs64Gon', 'mm');
+    const poly64 = Array.from({ length: 64 }, (_, k) => ({
+      x: 0.13 + 10 * Math.cos((k / 64) * Math.PI * 2),
+      y: 0.12 + 10 * Math.sin((k / 64) * Math.PI * 2),
+    }));
+    circVsPolyDoc.entities = [
+      { id: createId(), type: 'circle', layer: '0', color: '#ef4444', linetype: 'CONTINUOUS', lineweight: 0.1, ltscale: 1, visible: true, center: { x: 0.12, y: 0.12 }, radius: 10 },
+      { ...makeRectPolyline(0, 0, 20, 20, '0'), vertices: poly64 },
+    ];
+    const circVsPolyRes = prepareAiForLaser(circVsPolyDoc, { ...getAiLaserPreset('exact-curves'), removeDuplicates: true });
+    expect(circVsPolyRes.stats.duplicatesRemoved).toBe(1);
+    expect(circVsPolyRes.stats.cutCount).toBe(1);
+
+    // 2. Non-convex C-shaped parent hole with 0.40 mm solid wall behind anchor `b`: bridge must NOT punch into opposing arm!
+    const cHoleDoc = createBlankDocument('NonConvexCHole', 'mm');
+    // C-hole: main bay [10..50, 10..90] connected via top channel [50..65, 78..90] to a back arm [50.4..65, 10..78]
+    // leaving a thin 0.40 mm vertical solid septum between x=50.0 and x=50.4!
+    const cHoleVerts = [
+      { x: 10, y: 10 },
+      { x: 50, y: 10 },
+      { x: 50, y: 78 },
+      { x: 50.4, y: 78 },
+      { x: 50.4, y: 10 },
+      { x: 65, y: 10 },
+      { x: 65, y: 90 },
+      { x: 10, y: 90 },
+    ];
+    // Island inside main bay, closest to the x=50 septum at (45, 45)
+    const cIsland = makeRectPolyline(30, 35, 15, 20, '0');
+    cHoleDoc.entities = [
+      makeRectPolyline(0, 0, 100, 100, '0'),
+      { ...makeRectPolyline(0, 0, 100, 100, '0'), vertices: cHoleVerts },
+      cIsland,
+    ];
+    const cHoleRes = prepareAiForLaser(cHoleDoc, {
+      ...getAiLaserPreset('exact-curves'),
+      floatingIslands: 'bridge',
+      bridgeCount: 1,
+      bridgeWidthMm: 2.0,
+    });
+    expect(cHoleRes.ready).toBe(true);
+    expect(cHoleRes.stats.islandsBridged).toBe(1);
+    // The 0.40 mm solid wall at x = 50.2, y = 45 must NOT be punctured into the back arm (bridge stays inside [x <= 50.25])!
+    // Check that (50.3, 45) is still NOT inside any cutout loop, and (55, 45) (back arm) IS still inside a cutout loop!
+    const cutPolys = cHoleRes.cutEntities.filter((e): e is PolylineEntity => e.type === 'polyline');
+    const pip = (pt: { x: number; y: number }, poly: Array<{ x: number; y: number }>) => {
+      let inside = false;
+      for (let i = 0, j = poly.length - 1; i < poly.length; j = i++) {
+        const xi = poly[i].x; const yi = poly[i].y;
+        const xj = poly[j].x; const yj = poly[j].y;
+        if ((yi > pt.y) !== (yj > pt.y) && pt.x < ((xj - xi) * (pt.y - yi)) / (yj - yi) + xi) inside = !inside;
+      }
+      return inside;
+    };
+    const holesOnly = cutPolys.filter((pl) => {
+      const xs = pl.vertices.map((v) => v.x);
+      return Math.max(...xs) - Math.min(...xs) < 95;
+    });
+    // Back arm (55, 45) is cutout; thin septum at (50.25, 45) stays solid!
+    expect(holesOnly.some((pl) => pip({ x: 55, y: 45 }, pl.vertices))).toBe(true);
+    expect(holesOnly.some((pl) => pip({ x: 50.25, y: 45 }, pl.vertices))).toBe(false);
+
+    // 3. Acute-tip triangle island [(18,0),(-10,5),(-10,-5)] with bridgeCount=1, bridgeWidthMm=2 seats to full ~2 mm neck!
+    const acuteDoc = createBlankDocument('AcuteIsland', 'mm');
+    acuteDoc.entities = [
+      makeRectPolyline(-40, -40, 80, 80, '0'),
+      makeRectPolyline(-30, -30, 60, 60, '0'),
+      { ...makeRectPolyline(0, 0, 10, 10, '0'), vertices: [{ x: 18, y: 0 }, { x: -10, y: 5 }, { x: -10, y: -5 }] },
+    ];
+    const acuteRes = prepareAiForLaser(acuteDoc, {
+      ...getAiLaserPreset('exact-curves'),
+      floatingIslands: 'bridge',
+      bridgeCount: 1,
+      bridgeWidthMm: 2.0,
+    });
+    expect(acuteRes.ready).toBe(true);
+    expect(acuteRes.stats.islandsBridged).toBe(1);
+    expect(acuteRes.warnings).toEqual([]);
+    // Verify solid bridge thickness along y=0 from x=12..29 is at least 1.9 mm everywhere (no 0.39 mm tip pinch!)
+    const acuteCutout = acuteRes.cutEntities.find(
+      (e): e is PolylineEntity => e.type === 'polyline' && Math.max(...e.vertices.map((v) => v.x)) < 35,
+    );
+    expect(acuteCutout).toBeDefined();
+    for (const xProbe of [12, 14, 16, 17, 18, 20, 24, 28]) {
+      // Both (xProbe, +0.92) and (xProbe, -0.92) must be SOLID (not inside the cutout loop!)
+      expect(pip({ x: xProbe, y: 0.92 }, acuteCutout!.vertices)).toBe(false);
+      expect(pip({ x: xProbe, y: -0.92 }, acuteCutout!.vertices)).toBe(false);
+    }
+
+    // 4. Tiny 0.8 mm thick diamond island with bridgeCount=1 & bridgeWidthMm=2.0 emits narrow-bridge warning even with 1 cutout loop!
+    const tinyNeedleDoc = createBlankDocument('TinyNeedleIsland', 'mm');
+    tinyNeedleDoc.entities = [
+      makeRectPolyline(-40, -40, 80, 80, '0'),
+      makeRectPolyline(-30, -30, 60, 60, '0'),
+      { ...makeRectPolyline(0, 0, 10, 10, '0'), vertices: [{ x: 18, y: 0 }, { x: 14, y: 0.4 }, { x: 10, y: 0 }, { x: 14, y: -0.4 }] },
+    ];
+    const tinyNeedleRes = prepareAiForLaser(tinyNeedleDoc, {
+      ...getAiLaserPreset('exact-curves'),
+      floatingIslands: 'bridge',
+      bridgeCount: 1,
+      bridgeWidthMm: 2.0,
+    });
+    expect(tinyNeedleRes.stats.islandsBridged).toBe(1);
+    expect(tinyNeedleRes.warnings.some((w) => /narrowed below requested/i.test(w))).toBe(true);
+  });
 });

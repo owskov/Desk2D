@@ -869,4 +869,160 @@ describe('AIIMPORT — Adobe Illustrator (.ai) Importer', () => {
     expect(directLabRes.vectorCount).toBe(1);
     expect(directLabRes.doc.entities[0].color).not.toBe('#ffffff');
   });
+
+  it('passes Council R3 self-intersecting clip & paint regression checks (bowtie W/W*, pentagram W vs W*, white-fill B, open 2-pt B, nonzero CCW+CW under clip)', async () => {
+    const pt = (mm: number) => (mm * MM_TO_PT).toFixed(4);
+    const polyArea = (ent: { type: string; vertices?: Array<{ x: number; y: number }> }): number => {
+      if (ent.type !== 'polyline' || !ent.vertices || ent.vertices.length < 3) return 0;
+      let s = 0;
+      for (let i = 0; i < ent.vertices.length; i++) {
+        const a = ent.vertices[i];
+        const b = ent.vertices[(i + 1) % ent.vertices.length];
+        s += a.x * b.y - b.x * a.y;
+      }
+      return Math.abs(s) * 0.5;
+    };
+    const totalArea = (ents: Array<{ type: string; vertices?: Array<{ x: number; y: number }> }>) =>
+      ents.reduce((sum, e) => sum + polyArea(e), 0);
+
+    // 1. Self-intersecting bowtie clip (0 algebraic signed area, 2 valid triangular lobes of 1600 mm^2 each = 3200 mm^2)
+    for (const clipOp of ['W', 'W*']) {
+      const bowtiePdf = buildPdfAi([
+        '<< /Type /Catalog /Pages 2 0 R >>',
+        '<< /Type /Pages /Kids [3 0 R] /Count 1 /MediaBox [0 0 400 400] >>',
+        '<< /Type /Page /Parent 2 0 R /Contents 4 0 R >>',
+        {
+          dict: '',
+          stream: ascii(
+            [
+              'q',
+              `${pt(10)} ${pt(10)} m ${pt(90)} ${pt(90)} l ${pt(10)} ${pt(90)} l ${pt(90)} ${pt(10)} l h ${clipOp} n`,
+              '1 0 0 rg',
+              `${pt(0)} ${pt(0)} ${pt(100)} ${pt(100)} re f`,
+              'Q',
+            ].join('\n'),
+          ),
+        },
+      ]);
+      const bowRes = await importAiToCadDocument(bowtiePdf, `Bowtie_${clipOp}.ai`);
+      expect(bowRes.vectorCount).toBe(2);
+      expect(totalArea(bowRes.doc.entities)).toBeCloseTo(3200, 0);
+    }
+
+    // 2. Self-overlapping 5-point pentagram clip: W (nonzero) keeps center pentagon (winding 2), W* (even-odd) drops it!
+    const R = 40;
+    const cx = 50;
+    const cy = 50;
+    const starOrder = [0, 2, 4, 1, 3];
+    const starPts = starOrder.map((k) => {
+      const ang = Math.PI / 2 + (k * 2 * Math.PI) / 5;
+      return { x: cx + R * Math.cos(ang), y: cy + R * Math.sin(ang) };
+    });
+    const starPath = [
+      `${pt(starPts[0].x)} ${pt(starPts[0].y)} m`,
+      ...starPts.slice(1).map((p) => `${pt(p.x)} ${pt(p.y)} l`),
+      'h',
+    ].join(' ');
+    const mkStarPdf = (clipOp: 'W' | 'W*') =>
+      buildPdfAi([
+        '<< /Type /Catalog /Pages 2 0 R >>',
+        '<< /Type /Pages /Kids [3 0 R] /Count 1 /MediaBox [0 0 400 400] >>',
+        '<< /Type /Page /Parent 2 0 R /Contents 4 0 R >>',
+        {
+          dict: '',
+          stream: ascii(
+            [
+              'q',
+              `${starPath} ${clipOp} n`,
+              '1 0 0 rg',
+              `${pt(0)} ${pt(0)} ${pt(100)} ${pt(100)} re f`,
+              'Q',
+            ].join('\n'),
+          ),
+        },
+      ]);
+    const starNz = await importAiToCadDocument(mkStarPdf('W'), 'PentagramW.ai');
+    const starEo = await importAiToCadDocument(mkStarPdf('W*'), 'PentagramWStar.ai');
+    expect(starNz.vectorCount).toBe(1); // single outer star outline with filled center!
+    expect(starEo.vectorCount).toBe(5); // 5 outer triangular points only!
+    expect(totalArea(starNz.doc.entities)).toBeGreaterThan(totalArea(starEo.doc.entities) + 300);
+
+    // 3. White fill + red stroke (B) under clip does NOT invent a closed rectangle along the clip edge!
+    const whiteFillB = buildPdfAi([
+      '<< /Type /Catalog /Pages 2 0 R >>',
+      '<< /Type /Pages /Kids [3 0 R] /Count 1 /MediaBox [0 0 400 400] >>',
+      '<< /Type /Page /Parent 2 0 R /Contents 4 0 R >>',
+      {
+        dict: '',
+        stream: ascii(
+          [
+            'q',
+            `${pt(0)} ${pt(0)} ${pt(80)} ${pt(100)} re W n`,
+            '1 1 1 rg 1 0 0 RG 0.5 w',
+            `${pt(10)} ${pt(10)} ${pt(100)} ${pt(60)} re B`,
+            'Q',
+          ].join('\n'),
+        ),
+      },
+    ]);
+    const wfRes = await importAiToCadDocument(whiteFillB, 'WhiteFillB.ai');
+    expect(wfRes.vectorCount).toBe(1);
+    const wfEnt = wfRes.doc.entities[0];
+    expect(wfEnt.type).toBe('polyline');
+    if (wfEnt.type === 'polyline') {
+      expect(wfEnt.closed).toBe(false); // clipped open U-stroke, NOT closed mask rectangle!
+    }
+
+    // 4. Open 2-point B line under clip survives as clipped stroke!
+    const openLineB = buildPdfAi([
+      '<< /Type /Catalog /Pages 2 0 R >>',
+      '<< /Type /Pages /Kids [3 0 R] /Count 1 /MediaBox [0 0 400 400] >>',
+      '<< /Type /Page /Parent 2 0 R /Contents 4 0 R >>',
+      {
+        dict: '',
+        stream: ascii(
+          [
+            'q',
+            `${pt(0)} ${pt(0)} ${pt(50)} ${pt(50)} re W n`,
+            '0 0 0 rg 1 0 0 RG 0.5 w',
+            `${pt(10)} ${pt(25)} m ${pt(90)} ${pt(25)} l B`,
+            'Q',
+          ].join('\n'),
+        ),
+      },
+    ]);
+    const openBRes = await importAiToCadDocument(openLineB, 'OpenLineB.ai');
+    expect(openBRes.vectorCount).toBe(1);
+    const ln = openBRes.doc.entities[0];
+    expect(ln.type).toBe('line');
+    if (ln.type === 'line') {
+      expect(Math.max(ln.p1.x, ln.p2.x)).toBeCloseTo(50, 1);
+    }
+
+    // 5. Nonzero f with overlapping CCW + CW squares strictly inside clip cancels overlap (area = 2000, NOT 5000)!
+    const ccwSq = `${pt(10)} ${pt(10)} m ${pt(60)} ${pt(10)} l ${pt(60)} ${pt(60)} l ${pt(10)} ${pt(60)} l h`;
+    const cwSq = `${pt(30)} ${pt(10)} m ${pt(30)} ${pt(60)} l ${pt(80)} ${pt(60)} l ${pt(80)} ${pt(10)} l h`;
+    const overlapNz = buildPdfAi([
+      '<< /Type /Catalog /Pages 2 0 R >>',
+      '<< /Type /Pages /Kids [3 0 R] /Count 1 /MediaBox [0 0 400 400] >>',
+      '<< /Type /Page /Parent 2 0 R /Contents 4 0 R >>',
+      {
+        dict: '',
+        stream: ascii(
+          [
+            'q',
+            `${pt(0)} ${pt(0)} ${pt(100)} ${pt(100)} re W n`,
+            '1 0 0 rg',
+            ccwSq,
+            cwSq,
+            'f',
+            'Q',
+          ].join('\n'),
+        ),
+      },
+    ]);
+    const overlapNzRes = await importAiToCadDocument(overlapNz, 'OverlapCcwCw.ai');
+    expect(overlapNzRes.vectorCount).toBe(2);
+    expect(totalArea(overlapNzRes.doc.entities)).toBeCloseTo(2000, 0);
+  });
 });

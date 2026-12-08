@@ -1755,13 +1755,248 @@ function subPathClosesByEndpoint(path: VectorSubPath): boolean {
   return samePoint(first.p0, endPt, 1e-4);
 }
 
+/** Exact topological winding number of point `p` with respect to an array of raw (possibly self-intersecting) loops. */
+function windingNumberOfLoops(p: Point2D, loops: readonly Point2D[][]): number {
+  let wn = 0;
+  for (const loop of loops) {
+    const n = loop.length;
+    if (n < 3) continue;
+    for (let i = 0; i < n; i++) {
+      const a = loop[i];
+      const b = loop[(i + 1) % n];
+      if (a.y <= p.y) {
+        if (b.y > p.y && (b.x - a.x) * (p.y - a.y) - (p.x - a.x) * (b.y - a.y) > 0) wn++;
+      } else {
+        if (b.y <= p.y && (b.x - a.x) * (p.y - a.y) - (p.x - a.x) * (b.y - a.y) < 0) wn--;
+      }
+    }
+  }
+  return wn;
+}
+
+function loopHasSelfIntersection(pts: readonly Point2D[]): boolean {
+  const n = pts.length;
+  if (n < 4) return false;
+  for (let i = 0; i < n; i++) {
+    const a1 = pts[i];
+    const a2 = pts[(i + 1) % n];
+    const minAx = Math.min(a1.x, a2.x), maxAx = Math.max(a1.x, a2.x);
+    const minAy = Math.min(a1.y, a2.y), maxAy = Math.max(a1.y, a2.y);
+    for (let j = i + 2; j < n; j++) {
+      if (i === 0 && j === n - 1) continue;
+      const b1 = pts[j];
+      const b2 = pts[(j + 1) % n];
+      if (Math.max(b1.x, b2.x) < minAx || Math.min(b1.x, b2.x) > maxAx || Math.max(b1.y, b2.y) < minAy || Math.min(b1.y, b2.y) > maxAy) {
+        continue;
+      }
+      const dx1 = a2.x - a1.x, dy1 = a2.y - a1.y;
+      const dx2 = b2.x - b1.x, dy2 = b2.y - b1.y;
+      const denom = dx1 * dy2 - dy1 * dx2;
+      if (Math.abs(denom) < 1e-11) continue;
+      const t = ((b1.x - a1.x) * dy2 - (b1.y - a1.y) * dx2) / denom;
+      const u = ((b1.x - a1.x) * dy1 - (b1.y - a1.y) * dx1) / denom;
+      if (t > 1e-6 && t < 1 - 1e-6 && u > 1e-6 && u < 1 - 1e-6) return true;
+    }
+  }
+  return false;
+}
+
+function loopHasNonDegenerateSpan(pts: readonly Point2D[]): boolean {
+  if (pts.length < 3) return false;
+  const p0 = pts[0];
+  for (let i = 1; i < pts.length - 1; i++) {
+    const a = pts[i];
+    const b = pts[i + 1];
+    if (Math.abs((a.x - p0.x) * (b.y - p0.y) - (a.y - p0.y) * (b.x - p0.x)) > 1e-7) return true;
+  }
+  return false;
+}
+
 /**
- * Normalize compound loops into an equivalent even-odd loop set for `W`/`f` (nonzero winding)
- * or `W*`/`f*` (even-odd). Tracks exact signed winding multiplicity buckets `Map<w, loops>` so
- * 3-level nested islands (`CCW+CW+CCW`) and overlapping multiplicity (`CCW+CCW+CW`) are 100% exact.
+ * Find an interior point strictly inside a simple polygon (guaranteed even for concave/sliver faces)
+ * by probing inward from the midpoint of the longest edge.
+ */
+function interiorPointOfSimpleFace(face: readonly Point2D[]): Point2D | null {
+  const n = face.length;
+  if (n < 3) return null;
+  const area = polygonSignedArea(face);
+  if (Math.abs(area) < 1e-7) return null;
+  const sign = area > 0 ? 1 : -1;
+  // Try midpoints of several edges with shrinking inward offsets
+  let bestIdx = 0;
+  let bestLen = 0;
+  for (let i = 0; i < n; i++) {
+    const a = face[i];
+    const b = face[(i + 1) % n];
+    const l = Math.hypot(b.x - a.x, b.y - a.y);
+    if (l > bestLen) { bestLen = l; bestIdx = i; }
+  }
+  const bb = ptsBBox(face);
+  const scale = bb ? Math.max(1e-4, Math.min(bb.maxX - bb.minX, bb.maxY - bb.minY)) : 1;
+  for (let off = 0; off < Math.min(n, 8); off++) {
+    const i = (bestIdx + off) % n;
+    const a = face[i];
+    const b = face[(i + 1) % n];
+    const dx = b.x - a.x;
+    const dy = b.y - a.y;
+    const l = Math.hypot(dx, dy);
+    if (l < 1e-7) continue;
+    const nx = (-dy / l) * sign;
+    const ny = (dx / l) * sign;
+    const mx = (a.x + b.x) * 0.5;
+    const my = (a.y + b.y) * 0.5;
+    for (const eps of [scale * 0.05, scale * 0.01, scale * 0.002, 1e-4]) {
+      const cand = { x: mx + nx * eps, y: my + ny * eps };
+      if (pointInPolygon(cand, face)) return cand;
+    }
+  }
+  return null;
+}
+
+/**
+ * Exact planar arrangement for self-intersecting polygons (bowties, pentagrams, complex glyphs):
+ * splits edges at all intersections, extracts all elementary bounded faces via minimal-left-turn
+ * DCEL traversal, classifies each face by exact topological winding number (`nonzero` vs `evenodd`),
+ * and unions surviving faces into clean simple boundaries.
+ */
+function normalizeSelfIntersectingLoops(rawLoops: readonly Point2D[][], rule: 'nonzero' | 'evenodd'): Point2D[][] {
+  const segs: Array<{ a: Point2D; b: Point2D; ts: number[] }> = [];
+  for (const loop of rawLoops) {
+    const n = loop.length;
+    if (n < 3) continue;
+    for (let i = 0; i < n; i++) {
+      const a = loop[i];
+      const b = loop[(i + 1) % n];
+      if (Math.hypot(b.x - a.x, b.y - a.y) > 1e-7) segs.push({ a, b, ts: [0, 1] });
+    }
+  }
+  if (segs.length < 3 || segs.length > 800) {
+    return booleanLoops2D([...rawLoops], [], 'union');
+  }
+  // Collect all pairwise segment intersection parameters
+  for (let i = 0; i < segs.length; i++) {
+    const s1 = segs[i];
+    const dx1 = s1.b.x - s1.a.x, dy1 = s1.b.y - s1.a.y;
+    const min1x = Math.min(s1.a.x, s1.b.x) - 1e-6, max1x = Math.max(s1.a.x, s1.b.x) + 1e-6;
+    const min1y = Math.min(s1.a.y, s1.b.y) - 1e-6, max1y = Math.max(s1.a.y, s1.b.y) + 1e-6;
+    for (let j = i + 1; j < segs.length; j++) {
+      const s2 = segs[j];
+      if (Math.max(s2.a.x, s2.b.x) < min1x || Math.min(s2.a.x, s2.b.x) > max1x || Math.max(s2.a.y, s2.b.y) < min1y || Math.min(s2.a.y, s2.b.y) > max1y) {
+        continue;
+      }
+      const dx2 = s2.b.x - s2.a.x, dy2 = s2.b.y - s2.a.y;
+      const denom = dx1 * dy2 - dy1 * dx2;
+      if (Math.abs(denom) < 1e-11) continue;
+      const t = ((s2.a.x - s1.a.x) * dy2 - (s2.a.y - s1.a.y) * dx2) / denom;
+      const u = ((s2.a.x - s1.a.x) * dy1 - (s2.a.y - s1.a.y) * dx1) / denom;
+      if (t >= -1e-6 && t <= 1 + 1e-6 && u >= -1e-6 && u <= 1 + 1e-6) {
+        if (t > 1e-6 && t < 1 - 1e-6) s1.ts.push(t);
+        if (u > 1e-6 && u < 1 - 1e-6) s2.ts.push(u);
+      }
+    }
+  }
+  // Build deduplicated planar vertex graph & undirected elementary edges
+  const verts: Point2D[] = [];
+  const vertKeyMap = new Map<string, number>();
+  const getVert = (p: Point2D): number => {
+    const qx = Math.round(p.x * 1e4);
+    const qy = Math.round(p.y * 1e4);
+    for (let dx = -1; dx <= 1; dx++) {
+      for (let dy = -1; dy <= 1; dy++) {
+        const idx = vertKeyMap.get(`${qx + dx},${qy + dy}`);
+        if (idx !== undefined && Math.hypot(verts[idx].x - p.x, verts[idx].y - p.y) < 1e-3) return idx;
+      }
+    }
+    const id = verts.length;
+    verts.push({ x: p.x, y: p.y });
+    vertKeyMap.set(`${qx},${qy}`, id);
+    return id;
+  };
+  const edgeSet = new Set<string>();
+  const halfEdges: Array<{ from: number; to: number; angle: number; twin: number }> = [];
+  const outgoing: number[][] = [];
+  const addUndirectedEdge = (u: number, v: number) => {
+    if (u === v) return;
+    const key = u < v ? `${u}:${v}` : `${v}:${u}`;
+    if (edgeSet.has(key)) return;
+    edgeSet.add(key);
+    while (outgoing.length <= Math.max(u, v)) outgoing.push([]);
+    const e1 = halfEdges.length;
+    const e2 = e1 + 1;
+    halfEdges.push({ from: u, to: v, angle: Math.atan2(verts[v].y - verts[u].y, verts[v].x - verts[u].x), twin: e2 });
+    halfEdges.push({ from: v, to: u, angle: Math.atan2(verts[u].y - verts[v].y, verts[u].x - verts[v].x), twin: e1 });
+    outgoing[u].push(e1);
+    outgoing[v].push(e2);
+  };
+  for (const s of segs) {
+    s.ts.sort((a, b) => a - b);
+    const dx = s.b.x - s.a.x, dy = s.b.y - s.a.y;
+    let prevV = getVert(s.a);
+    for (let k = 1; k < s.ts.length; k++) {
+      if (s.ts[k] - s.ts[k - 1] < 1e-6) continue;
+      const curV = getVert({ x: s.a.x + dx * s.ts[k], y: s.a.y + dy * s.ts[k] });
+      addUndirectedEdge(prevV, curV);
+      prevV = curV;
+    }
+  }
+  for (const list of outgoing) {
+    list.sort((a, b) => halfEdges[a].angle - halfEdges[b].angle);
+  }
+  // Traverse all minimal bounded CCW faces (at vertex `to`, take edge immediately clockwise from `twin` -> minimal left turn!)
+  const used = new Uint8Array(halfEdges.length);
+  const keptFaces: Point2D[][] = [];
+  for (let start = 0; start < halfEdges.length; start++) {
+    if (used[start]) continue;
+    const face: Point2D[] = [];
+    let cur = start;
+    let guard = 0;
+    let closedOk = false;
+    while (guard++ <= halfEdges.length) {
+      if (used[cur]) break;
+      used[cur] = 1;
+      const he = halfEdges[cur];
+      face.push(verts[he.from]);
+      const adj = outgoing[he.to];
+      const twinPos = adj.indexOf(he.twin);
+      if (twinPos < 0) break;
+      const next = adj[(twinPos - 1 + adj.length) % adj.length];
+      if (next === start) {
+        closedOk = true;
+        break;
+      }
+      cur = next;
+    }
+    if (!closedOk || face.length < 3) continue;
+    if (polygonSignedArea(face) <= 1e-7) continue; // skip outer unbounded CW face
+    const probe = interiorPointOfSimpleFace(face);
+    if (!probe) continue;
+    const wn = windingNumberOfLoops(probe, rawLoops);
+    const keep = rule === 'nonzero' ? wn !== 0 : (Math.abs(wn) & 1) === 1;
+    if (keep) keptFaces.push(face);
+  }
+  if (keptFaces.length === 0) return [];
+  let acc: Point2D[][] = [keptFaces[0]];
+  for (let i = 1; i < keptFaces.length; i++) {
+    const next = booleanLoops2D(acc, [keptFaces[i]], 'union');
+    if (next.length > 0) acc = next;
+  }
+  return acc;
+}
+
+/**
+ * Normalize compound or self-intersecting loops into an equivalent even-odd loop set for `W`/`f`
+ * (nonzero winding) or `W*`/`f*` (even-odd). Handles single-loop self-intersections (bowties,
+ * pentagrams) via exact planar face winding, and multi-loop simple paths via signed-winding buckets.
  */
 function normalizeClipLoops(loops: Point2D[][], rule: 'nonzero' | 'evenodd'): Point2D[][] {
-  if (loops.length <= 1 || rule === 'evenodd') return loops;
+  if (loops.length === 0) return [];
+  const anySelfX = loops.some((l) => loopHasSelfIntersection(l));
+  if (anySelfX) {
+    return normalizeSelfIntersectingLoops(loops, rule);
+  }
+  if (loops.length <= 1 || rule === 'evenodd') {
+    return loops.filter((l) => l.length >= 3 && Math.abs(polygonSignedArea(l)) > 1e-9);
+  }
   let buckets = new Map<number, Point2D[][]>();
   const addToBucket = (map: Map<number, Point2D[][]>, w: number, poly: Point2D[][]) => {
     if (w === 0 || poly.length === 0) return;
@@ -1958,12 +2193,11 @@ class ContentInterpreter {
     fillRule: 'nonzero' | 'evenodd' = 'nonzero',
   ): void {
     const effStroke = stroke && gs.strokeAlpha > 1e-3;
-    const effFill = fill && gs.fillAlpha > 1e-3;
+    // White fill-only (or Illustrator's default white fill + colored stroke) is background/opaque fill, not cut area
+    const effFill = fill && gs.fillAlpha > 1e-3 && gs.fillColor !== '#ffffff';
     if (!effStroke && !effFill) return;
 
     const color = effStroke ? gs.strokeColor : gs.fillColor;
-    // White fill-only shapes are page/artboard backgrounds or opaque masks, not laser cut geometry
-    if (!effStroke && color === '#ffffff') return;
 
     // gs.ctm already includes PT_TO_MM * userUnit, so det-scale converts PDF user units directly to mm
     const scaleMm = Math.sqrt(Math.abs(gs.ctm.a * gs.ctm.d - gs.ctm.b * gs.ctm.c));
@@ -1999,119 +2233,132 @@ class ContentInterpreter {
         }
         anyBBoxHit = true;
       }
-      if (!anyBBoxHit) return;
-      const subjectLoops = normalizeClipLoops(rawLoops, fillRule);
-      if (subjectLoops.length === 0) return;
-      if (subjectLoops.length !== rawLoops.length) {
-        // Nonzero winding merged/changed compound subpaths -> emit normalized clipped loops directly
-        allInsideAndDisjoint = false;
-      }
-      if (allInsideAndDisjoint) {
-        for (const sampled of subjectLoops) {
-          for (let i = 0; i < sampled.length; i++) {
-            if (!pointInLoopsEvenOdd(sampled[i], clipPolys)) {
+      // If a fill+stroke (`B`) path only had 2-point open line segments, fall through to stroke clipping instead of dropping!
+      if (rawLoops.length > 0) {
+        if (!anyBBoxHit) return;
+        const subjectLoops = normalizeClipLoops(rawLoops, fillRule);
+        if (subjectLoops.length === 0) return;
+        const sumAbsArea = (ls: readonly Point2D[][]) => ls.reduce((s, l) => s + Math.abs(polygonSignedArea(l)), 0);
+        if (
+          subjectLoops.length !== rawLoops.length ||
+          (fillRule === 'nonzero' && rawLoops.length > 1 && Math.abs(sumAbsArea(subjectLoops) - sumAbsArea(rawLoops)) > 1e-3) ||
+          rawLoops.some((l) => loopHasSelfIntersection(l))
+        ) {
+          allInsideAndDisjoint = false;
+        }
+        if (allInsideAndDisjoint) {
+          for (const sampled of subjectLoops) {
+            for (let i = 0; i < sampled.length; i++) {
+              if (!pointInLoopsEvenOdd(sampled[i], clipPolys)) {
+                allInsideAndDisjoint = false;
+                break;
+              }
+            }
+            if (!allInsideAndDisjoint) break;
+            for (let i = 0; i < sampled.length; i++) {
+              if (segCrossesAnyClipEdge(sampled[i], sampled[(i + 1) % sampled.length], clipPolys)) {
+                allInsideAndDisjoint = false;
+                break;
+              }
+            }
+            if (!allInsideAndDisjoint) break;
+          }
+        }
+        // Also verify no clip boundary loop (e.g. inner hole of an even-odd mask) lies enclosed inside the filled subject!
+        if (allInsideAndDisjoint && subjectLoops.length > 0) {
+          for (const cp of clipPolys) {
+            if (cp.length > 0 && pointInLoopsEvenOdd(cp[0], subjectLoops)) {
               allInsideAndDisjoint = false;
               break;
             }
           }
-          if (!allInsideAndDisjoint) break;
-          for (let i = 0; i < sampled.length; i++) {
-            if (segCrossesAnyClipEdge(sampled[i], sampled[(i + 1) % sampled.length], clipPolys)) {
-              allInsideAndDisjoint = false;
-              break;
-            }
+        }
+        if (!allInsideAndDisjoint) {
+          const clippedLoops = booleanLoops2D(subjectLoops, clipPolys, 'intersect');
+          for (const loop of clippedLoops) {
+            if (loop.length < 3) continue;
+            this.pushEntity({
+              ...makeBase(),
+              type: 'polyline',
+              vertices: loop.map((p) => ({ x: p.x, y: p.y })),
+              closed: true,
+            });
           }
-          if (!allInsideAndDisjoint) break;
+          return;
         }
-      }
-      // Also verify no clip boundary loop (e.g. inner hole of an even-odd mask) lies enclosed inside the filled subject!
-      if (allInsideAndDisjoint && subjectLoops.length > 0) {
-        for (const cp of clipPolys) {
-          if (cp.length > 0 && pointInLoopsEvenOdd(cp[0], subjectLoops)) {
-            allInsideAndDisjoint = false;
-            break;
-          }
-        }
-      }
-      if (!allInsideAndDisjoint) {
-        const clippedLoops = booleanLoops2D(subjectLoops, clipPolys, 'intersect');
-        for (const loop of clippedLoops) {
-          if (loop.length < 3) continue;
-          this.pushEntity({
-            ...makeBase(),
-            type: 'polyline',
-            vertices: loop.map((p) => ({ x: p.x, y: p.y })),
-            closed: true,
-          });
-        }
+      } else if (!effStroke) {
         return;
       }
-      // Strictly inside clip with no enclosed clip holes: fall through to preserve native curves untouched!
+      // Strictly inside clip with no enclosed clip holes (or open 2-pt `B` stroke): fall through!
     }
 
     for (const path of paths) {
-      if (clipPolys && clipPolys.length > 0 && clipBB && !effFill) {
-        // Stroke-only path under active clip: clip centerline as open chain(s) (with wraparound when closed,
-        // including explicit `l`-closed paths whose duplicate end vertex was stripped during sampling!),
+      if (clipPolys && clipPolys.length > 0 && clipBB && (!effFill || effStroke)) {
+        // Stroke-only (or open 2-pt `B`) path under active clip: clip centerline as open chain(s)
+        // (with wraparound when closed, including explicit `l`-closed paths whose duplicate end vertex was stripped!),
         // NEVER area-intersecting with the clip mask (which would invent fake strokes along the mask border).
-        const sampled = subPathToSampledPoints(path, this.curveToleranceMm);
-        const sbb = ptsBBox(sampled);
-        if (!sbb) continue;
-        if (sbb.maxX < clipBB.minX - 1e-4 || sbb.minX > clipBB.maxX + 1e-4 || sbb.maxY < clipBB.minY - 1e-4 || sbb.minY > clipBB.maxY + 1e-4) {
-          continue;
-        }
-        const isClosed =
-          path.closed ||
-          closeAll ||
-          subPathClosesByEndpoint(path) ||
-          (sampled.length >= 3 && samePoint(sampled[0], sampled[sampled.length - 1], 1e-3));
-        const chainPts =
-          isClosed && sampled.length >= 2 && !samePoint(sampled[0], sampled[sampled.length - 1], 1e-5)
-            ? [...sampled, sampled[0]]
-            : sampled;
-        let needsClip = false;
-        for (let i = 0; i < chainPts.length; i++) {
-          if (!pointInLoopsEvenOdd(chainPts[i], clipPolys)) {
-            needsClip = true;
-            break;
+        if (effFill && subPathToSampledPoints(path, this.curveToleranceMm).length >= 3) {
+          // Already verified strictly inside clip by the filled block above -> preserve native curve untouched!
+        } else {
+          const sampled = subPathToSampledPoints(path, this.curveToleranceMm);
+          const sbb = ptsBBox(sampled);
+          if (!sbb) continue;
+          if (sbb.maxX < clipBB.minX - 1e-4 || sbb.minX > clipBB.maxX + 1e-4 || sbb.maxY < clipBB.minY - 1e-4 || sbb.minY > clipBB.maxY + 1e-4) {
+            continue;
           }
-        }
-        if (!needsClip) {
-          for (let i = 0; i < chainPts.length - 1; i++) {
-            if (segCrossesAnyClipEdge(chainPts[i], chainPts[i + 1], clipPolys)) {
+          const isClosed =
+            path.closed ||
+            closeAll ||
+            subPathClosesByEndpoint(path) ||
+            (sampled.length >= 3 && samePoint(sampled[0], sampled[sampled.length - 1], 1e-3));
+          const chainPts =
+            isClosed && sampled.length >= 2 && !samePoint(sampled[0], sampled[sampled.length - 1], 1e-5)
+              ? [...sampled, sampled[0]]
+              : sampled;
+          let needsClip = false;
+          for (let i = 0; i < chainPts.length; i++) {
+            if (!pointInLoopsEvenOdd(chainPts[i], clipPolys)) {
               needsClip = true;
               break;
             }
           }
-        }
-        if (needsClip) {
-          if (chainPts.length >= 2) {
-            const clippedChains = clipOpenPolylineToLoops(chainPts, clipPolys);
-            // If a closed stroked path starts inside the clip mask, stitch wraparound tail + head into 1 continuous chain!
-            if (isClosed && clippedChains.length >= 2) {
-              const first = clippedChains[0];
-              const last = clippedChains[clippedChains.length - 1];
-              if (samePoint(last[last.length - 1], first[0], 1e-4)) {
-                clippedChains[0] = [...last.slice(0, -1), ...first];
-                clippedChains.pop();
-              }
-            }
-            for (const chain of clippedChains) {
-              if (chain.length === 2) {
-                this.pushEntity({ ...makeBase(), type: 'line', p1: chain[0], p2: chain[1] });
-              } else if (chain.length > 2) {
-                const chainClosed = chain.length >= 4 && samePoint(chain[0], chain[chain.length - 1], 1e-4);
-                const verts = chainClosed ? chain.slice(0, -1) : chain;
-                this.pushEntity({
-                  ...makeBase(),
-                  type: 'polyline',
-                  vertices: verts.map((p) => ({ x: p.x, y: p.y })),
-                  closed: chainClosed,
-                });
+          if (!needsClip) {
+            for (let i = 0; i < chainPts.length - 1; i++) {
+              if (segCrossesAnyClipEdge(chainPts[i], chainPts[i + 1], clipPolys)) {
+                needsClip = true;
+                break;
               }
             }
           }
-          continue;
+          if (needsClip) {
+            if (chainPts.length >= 2) {
+              const clippedChains = clipOpenPolylineToLoops(chainPts, clipPolys);
+              // If a closed stroked path starts inside the clip mask, stitch wraparound tail + head into 1 continuous chain!
+              if (isClosed && clippedChains.length >= 2) {
+                const first = clippedChains[0];
+                const last = clippedChains[clippedChains.length - 1];
+                if (samePoint(last[last.length - 1], first[0], 1e-4)) {
+                  clippedChains[0] = [...last.slice(0, -1), ...first];
+                  clippedChains.pop();
+                }
+              }
+              for (const chain of clippedChains) {
+                if (chain.length === 2) {
+                  this.pushEntity({ ...makeBase(), type: 'line', p1: chain[0], p2: chain[1] });
+                } else if (chain.length > 2) {
+                  const chainClosed = chain.length >= 4 && samePoint(chain[0], chain[chain.length - 1], 1e-4);
+                  const verts = chainClosed ? chain.slice(0, -1) : chain;
+                  this.pushEntity({
+                    ...makeBase(),
+                    type: 'polyline',
+                    vertices: verts.map((p) => ({ x: p.x, y: p.y })),
+                    closed: chainClosed,
+                  });
+                }
+              }
+            }
+            continue;
+          }
         }
       }
 
@@ -2207,7 +2454,8 @@ class ContentInterpreter {
         const nextLoops: Point2D[][] = [];
         for (const p of paths) {
           const pts = subPathToSampledPoints(p, Math.max(this.curveToleranceMm, 0.05));
-          if (pts.length >= 3 && Math.abs(polygonSignedArea(pts)) > 1e-9) nextLoops.push(pts);
+          // Use non-collinear span check (NOT algebraic signed area!) so self-intersecting bowties (signed area = 0) survive!
+          if (loopHasNonDegenerateSpan(pts)) nextLoops.push(pts);
         }
         // Real Illustrator clipping masks are either inside a `q ... Q` graphics group (`stack.length > 0`),
         // inside a Form XObject (`depth > 0`), or non-rectangular shapes; top-level rectangular `re W n` are page/bleed boxes.
