@@ -186,7 +186,10 @@ VIAddVersionKey "ProductVersion" "${VERSION}"
 !if "${INSTALLMODE}" == "both"
   !define MULTIUSER_MUI
   !define MULTIUSER_INSTALLMODE_INSTDIR "${PRODUCTNAME}"
-  !define MULTIUSER_INSTALLMODE_COMMANDLINE
+  ; Deliberately omit MULTIUSER_INSTALLMODE_COMMANDLINE: MultiUser.nsh uses substring StrStr
+  ; matching and pops a modal dialog on unprivileged /AllUsers even under /P. Instead, .onInit
+  ; and un.onInit apply exact standalone CompareStringOrdinal token matching via
+  ; [un.]Desk2DHasExactCmdSwitch right after MULTIUSER_INIT / MULTIUSER_UNINIT.
   !if "${ARCH}" == "x64"
     !define MULTIUSER_USE_PROGRAMFILES64
   !else if "${ARCH}" == "arm64"
@@ -366,7 +369,10 @@ Function .onInit
   ${EndIf}
 
   !if "${DISPLAYLANGUAGESELECTOR}" == "true"
-    !insertmacro MUI_LANGDLL_DISPLAY
+    ${IfNot} ${Silent}
+    ${AndIf} $PassiveMode <> 1
+      !insertmacro MUI_LANGDLL_DISPLAY
+    ${EndIf}
   !endif
 
   !insertmacro SetContext
@@ -398,25 +404,42 @@ Function .onInit
 
 
   !if "${INSTALLMODE}" == "both"
-    ; Prevent MultiUser.nsh from popping a modal error dialog under /P when an unprivileged caller
-    ; passes /AllUsers (uses GetOptions to match MultiUser.nsh's own switch matcher).
-    ${If} $PassiveMode = 1
-    ${AndIfNot} ${Silent}
-      ${GetOptions} $CMDLINE "/AllUsers" $0
-      ${IfNot} ${Errors}
-        Call Desk2DIsElevatedProcess
-        Pop $0
-        UserInfo::GetAccountType
-        Pop $1
-        ${If} $0 != "1"
-        ${OrIf} $1 != "Admin"
-          System::Call 'kernel32::OutputDebugStringW(w "Desk2D install: passive /AllUsers rejected without elevation")'
-          SetErrorLevel 1
-          Quit
-        ${EndIf}
-      ${EndIf}
-    ${EndIf}
     !insertmacro MULTIUSER_INIT
+    ; Apply exact standalone /AllUsers and /CurrentUser switches via CompareStringOrdinal (never
+    ; MultiUser.nsh's substring StrStr or modal unprivileged dialog under /P).
+    Push "/AllUsers"
+    Call Desk2DHasExactCmdSwitch
+    Pop $0
+    Push "/CurrentUser"
+    Call Desk2DHasExactCmdSwitch
+    Pop $1
+    ${If} $0 == "1"
+    ${AndIf} $1 == "1"
+      System::Call 'kernel32::OutputDebugStringW(w "Desk2D install: conflicting /AllUsers and /CurrentUser switches")'
+      ${IfNot} ${Silent}
+      ${AndIf} $PassiveMode <> 1
+        MessageBox MB_OK|MB_ICONSTOP "Cannot specify both /AllUsers and /CurrentUser."
+      ${EndIf}
+      SetErrorLevel 1
+      Quit
+    ${ElseIf} $0 == "1"
+      Call Desk2DIsElevatedProcess
+      Pop $0
+      ${If} $0 == "1"
+      ${AndIf} $MultiUser.Privileges == "Admin"
+        Call MultiUser.InstallMode.AllUsers
+      ${Else}
+        System::Call 'kernel32::OutputDebugStringW(w "Desk2D install: /AllUsers rejected without elevation")'
+        ${IfNot} ${Silent}
+        ${AndIf} $PassiveMode <> 1
+          MessageBox MB_OK|MB_ICONSTOP "${MULTIUSER_INIT_TEXT_ALLUSERSNOTPOSSIBLE}"
+        ${EndIf}
+        SetErrorLevel 1
+        Quit
+      ${EndIf}
+    ${ElseIf} $1 == "1"
+      Call MultiUser.InstallMode.CurrentUser
+    ${EndIf}
   !endif
 
   StrCpy $Desk2DIsPassive "0"
@@ -518,13 +541,15 @@ Section Install
   {{/each}}
   File "/oname=${MAINBINARYNAME}.exe" "${MAINBINARYSRCPATH}"
   AllowSkipFiles on
-  IfErrors 0 +2
-    Abort "Failed to stage ${MAINBINARYNAME}.exe or bundled resources"
+  ${If} ${Errors}
+    !insertmacro Desk2DPassiveOrAbort "Failed to stage ${MAINBINARYNAME}.exe or bundled resources"
+  ${EndIf}
 
   ClearErrors
   WriteUninstaller "$PLUGINSDIR\stage\uninstall.exe"
-  IfErrors 0 +2
-    Abort "Failed to stage uninstall.exe"
+  ${If} ${Errors}
+    !insertmacro Desk2DPassiveOrAbort "Failed to stage uninstall.exe"
+  ${EndIf}
 
   ; Phase 2: Switch working directory to $INSTDIR and acquire desk2d.lck (plus
   ; /UPDATE target revalidation, strict SemVer anti-downgrade, and running-exe check).
@@ -537,7 +562,7 @@ Section Install
   ; Phase 3: Copy staged files into $INSTDIR using reparse-safe CreateFileW(CREATE_NEW) +
   ; FlushFileBuffers (never displays a blocking NSIS modal dialog while holding the lock and never
   ; follows destination symlinks; on any write/disk-full failure, rolls back and releases
-  ; desk2d.lck synchronously BEFORE Abort).
+  ; desk2d.lck synchronously BEFORE Abort/Quit).
   ${If} $UpdateMode = 1
     ; Under in-app /UPDATE, NEVER call CheckIfAppIsRunning (which invokes RmForceShutdown).
     ; Verify desk2d.exe is not held open by a reopened window BEFORE copying any resources,
@@ -554,34 +579,38 @@ Section Install
       Push "$INSTDIR\\{{this.[1]}}"
       Call Desk2DInstallFileAtomically
       Pop $0
-      StrCmp $0 "1" +3
+      ${If} $0 != "1"
         Call Desk2DRollbackAndReleaseLock
-        Abort "Failed to copy bundled resource"
+        !insertmacro Desk2DPassiveOrAbort "Failed to copy bundled resource"
+      ${EndIf}
     {{/each}}
     {{#each binaries}}
       Push "$PLUGINSDIR\stage\\{{this}}"
       Push "$INSTDIR\\{{this}}"
       Call Desk2DInstallFileAtomically
       Pop $0
-      StrCmp $0 "1" +3
+      ${If} $0 != "1"
         Call Desk2DRollbackAndReleaseLock
-        Abort "Failed to copy external binary"
+        !insertmacro Desk2DPassiveOrAbort "Failed to copy external binary"
+      ${EndIf}
     {{/each}}
     Push "$PLUGINSDIR\stage\uninstall.exe"
     Push "$INSTDIR\uninstall.exe.new"
     Call Desk2DCopyFileWithRetry
     Pop $0
-    StrCmp $0 "1" +3
+    ${If} $0 != "1"
       Call Desk2DRollbackAndReleaseLock
-      Abort "Failed to stage uninstall.exe"
+      !insertmacro Desk2DPassiveOrAbort "Failed to stage uninstall.exe"
+    ${EndIf}
 
     Push "$PLUGINSDIR\stage\${MAINBINARYNAME}.exe"
     Push "$INSTDIR\${MAINBINARYNAME}.exe.new"
     Call Desk2DCopyFileWithRetry
     Pop $0
-    StrCmp $0 "1" +3
+    ${If} $0 != "1"
       Call Desk2DRollbackAndReleaseLock
-      Abort "Failed to stage ${MAINBINARYNAME}.exe"
+      !insertmacro Desk2DPassiveOrAbort "Failed to stage ${MAINBINARYNAME}.exe"
+    ${EndIf}
 
     !insertmacro Desk2DAtomicSwapMainBinary
   ${Else}
@@ -597,9 +626,10 @@ Section Install
     Push "$INSTDIR\${MAINBINARYNAME}.exe"
     Call Desk2DInstallFileAtomically
     Pop $0
-    StrCmp $0 "1" +3
+    ${If} $0 != "1"
       Call Desk2DRollbackAndReleaseLock
-      Abort "Failed to copy ${MAINBINARYNAME}.exe"
+      !insertmacro Desk2DPassiveOrAbort "Failed to copy ${MAINBINARYNAME}.exe"
+    ${EndIf}
 
     {{#each resources_dirs}}
       CreateDirectory "$INSTDIR\\{{this}}"
@@ -609,27 +639,30 @@ Section Install
       Push "$INSTDIR\\{{this.[1]}}"
       Call Desk2DInstallFileAtomically
       Pop $0
-      StrCmp $0 "1" +3
+      ${If} $0 != "1"
         Call Desk2DRollbackAndReleaseLock
-        Abort "Failed to copy bundled resource"
+        !insertmacro Desk2DPassiveOrAbort "Failed to copy bundled resource"
+      ${EndIf}
     {{/each}}
     {{#each binaries}}
       Push "$PLUGINSDIR\stage\\{{this}}"
       Push "$INSTDIR\\{{this}}"
       Call Desk2DInstallFileAtomically
       Pop $0
-      StrCmp $0 "1" +3
+      ${If} $0 != "1"
         Call Desk2DRollbackAndReleaseLock
-        Abort "Failed to copy external binary"
+        !insertmacro Desk2DPassiveOrAbort "Failed to copy external binary"
+      ${EndIf}
     {{/each}}
 
     Push "$PLUGINSDIR\stage\uninstall.exe"
     Push "$INSTDIR\uninstall.exe"
     Call Desk2DInstallFileAtomically
     Pop $0
-    StrCmp $0 "1" +3
+    ${If} $0 != "1"
       Call Desk2DRollbackAndReleaseLock
-      Abort "Failed to copy uninstall.exe"
+      !insertmacro Desk2DPassiveOrAbort "Failed to copy uninstall.exe"
+    ${EndIf}
   ${EndIf}
 
   ; Create file associations
@@ -755,28 +788,50 @@ Function un.onInit
   !insertmacro SetContext
 
   !if "${INSTALLMODE}" == "both"
-    ; Prevent MultiUser.nsh from popping a modal error dialog under /P when an unprivileged caller
-    ; passes /AllUsers to uninstall.exe (uses GetOptions to match MultiUser.nsh's own switch matcher).
-    ${If} $PassiveMode = 1
-    ${AndIfNot} ${Silent}
-      ${GetOptions} $CMDLINE "/AllUsers" $0
-      ${IfNot} ${Errors}
-        Call un.Desk2DIsElevatedProcess
-        Pop $0
-        UserInfo::GetAccountType
-        Pop $1
-        ${If} $0 != "1"
-        ${OrIf} $1 != "Admin"
-          System::Call 'kernel32::OutputDebugStringW(w "Desk2D uninstall: passive /AllUsers rejected without elevation")'
-          SetErrorLevel 1
-          Quit
-        ${EndIf}
-      ${EndIf}
-    ${EndIf}
     !insertmacro MULTIUSER_UNINIT
+    ; Apply exact standalone /AllUsers and /CurrentUser switches via CompareStringOrdinal (never
+    ; MultiUser.nsh's substring StrStr or modal unprivileged dialog under /P).
+    Push "/AllUsers"
+    Call un.Desk2DHasExactCmdSwitch
+    Pop $0
+    Push "/CurrentUser"
+    Call un.Desk2DHasExactCmdSwitch
+    Pop $1
+    ${If} $0 == "1"
+    ${AndIf} $1 == "1"
+      System::Call 'kernel32::OutputDebugStringW(w "Desk2D uninstall: conflicting /AllUsers and /CurrentUser switches")'
+      ${IfNot} ${Silent}
+      ${AndIf} $PassiveMode <> 1
+        MessageBox MB_OK|MB_ICONSTOP "Cannot specify both /AllUsers and /CurrentUser."
+      ${EndIf}
+      SetErrorLevel 1
+      Quit
+    ${ElseIf} $0 == "1"
+      Call un.Desk2DIsElevatedProcess
+      Pop $0
+      ${If} $0 == "1"
+      ${AndIf} $MultiUser.Privileges == "Admin"
+        Call un.MultiUser.InstallMode.AllUsers
+      ${Else}
+        System::Call 'kernel32::OutputDebugStringW(w "Desk2D uninstall: /AllUsers rejected without elevation")'
+        ${IfNot} ${Silent}
+        ${AndIf} $PassiveMode <> 1
+          MessageBox MB_OK|MB_ICONSTOP "${MULTIUSER_INIT_TEXT_ALLUSERSNOTPOSSIBLE}"
+        ${EndIf}
+        SetErrorLevel 1
+        Quit
+      ${EndIf}
+    ${ElseIf} $1 == "1"
+      Call un.MultiUser.InstallMode.CurrentUser
+    ${EndIf}
   !endif
 
-  !insertmacro MUI_UNGETLANGUAGE
+  ; Skip MUI_UNGETLANGUAGE in silent or passive (/P) mode so missing HKCU language state never
+  ; opens a blocking language selection dialog during unattended uninstall.
+  ${IfNot} ${Silent}
+  ${AndIf} $PassiveMode <> 1
+    !insertmacro MUI_UNGETLANGUAGE
+  ${EndIf}
 
   ${GetOptions} $CMDLINE "/UPDATE" $UpdateMode
   ${IfNot} ${Errors}

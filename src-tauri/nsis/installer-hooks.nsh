@@ -130,8 +130,9 @@ desk2d_sw_loop_${SFX}:
   System::Call '*$6(p .r7)'
   StrCmp $7 "0" desk2d_sw_next_${SFX}
   StrCmp $7 "" desk2d_sw_next_${SFX}
-  System::Call 'kernel32::lstrcmpiW(p r7, w r0) i .r6'
-  IntCmp $6 0 desk2d_sw_found_${SFX}
+  ; Ordinal case-insensitive comparison (CSTR_EQUAL = 2; immune to thread locale rules).
+  System::Call 'kernel32::CompareStringOrdinal(p r7, i -1, w r0, i -1, i 1) i .r6'
+  IntCmp $6 2 desk2d_sw_found_${SFX}
 desk2d_sw_next_${SFX}:
   IntOp $5 $5 + 1
   Goto desk2d_sw_loop_${SFX}
@@ -2977,7 +2978,9 @@ desk2d_rollback_release_lock:
   ; release have all finished, display any captured recovery guidance to the user.
   IfSilent desk2d_rollback_done
   StrCmp $Desk2DIsPassive "1" 0 desk2d_rollback_interactive
-  StrCmp $Desk2DRollbackMsgKind "" desk2d_rollback_done
+  StrCmp $Desk2DRollbackMsgKind "" 0 desk2d_rollback_passive_log
+  StrCmp $Desk2DVerRestoreFailed "1" desk2d_rollback_passive_log desk2d_rollback_done
+desk2d_rollback_passive_log:
   System::Call 'kernel32::OutputDebugStringW(w "Desk2D rollback ($Desk2DRollbackMsgKind, verRestoreFailed=$Desk2DVerRestoreFailed)")'
   Goto desk2d_rollback_done
 desk2d_rollback_interactive:
@@ -3552,6 +3555,17 @@ desk2d_preinstall_pop_done:
   Pop $0
 !macroend
 
+; Under /P (passive mode), never call Abort inside Section Install (which leaves MUI_PAGE_INSTFILES
+; open waiting for a user click because MUI_FINISHPAGE_NOAUTOCLOSE is enabled): emit a debug
+; diagnostic and exit immediately with error level 1.
+!macro Desk2DPassiveOrAbort MSG
+  StrCmp $PassiveMode 1 0 +4
+    System::Call 'kernel32::OutputDebugStringW(w "Desk2D passive abort: ${MSG}")'
+    SetErrorLevel 1
+    Quit
+  Abort "${MSG}"
+!macroend
+
 !macro Desk2DPrecheckMainExeFree
   ; Step 0: Non-mutating exclusivity check on desk2d.exe BEFORE copying any resources,
   ; external binaries, or staging files so a Desk2D window reopened during Phase 1 cancels
@@ -3578,7 +3592,9 @@ desk2d_prechk_retry:
 
 desk2d_prechk_missing:
   Call Desk2DReleaseUpdateLockOnly
+  System::Call 'kernel32::OutputDebugStringW(w "Desk2D update: desk2d.exe missing in precheck")'
   IfSilent desk2d_prechk_abort_pop
+  StrCmp $PassiveMode 1 desk2d_prechk_passive_quit
   MessageBox MB_OK|MB_ICONEXCLAMATION \
     "Desk2D could not locate its executable in the installation folder to finish updating.$\r$\n$\r$\nRecovery is required: please download and run the Desk2D installer manually to repair your installation."
   Goto desk2d_prechk_abort_pop
@@ -3588,19 +3604,25 @@ desk2d_prechk_abort:
   IntCmp $2 5 desk2d_prechk_access_denied
   IntCmp $2 32 desk2d_prechk_running_err
   IntCmp $2 33 desk2d_prechk_running_err
+  System::Call 'kernel32::OutputDebugStringW(w "Desk2D update: exclusive precheck failed (err=$2)")'
   IfSilent desk2d_prechk_abort_pop
+  StrCmp $PassiveMode 1 desk2d_prechk_passive_quit
   MessageBox MB_OK|MB_ICONEXCLAMATION \
     "Desk2D could not open its executable exclusively before updating (Windows error $2).$\r$\n$\r$\nYour previous Desk2D installation remains untouched. Please try again."
   Goto desk2d_prechk_abort_pop
 
 desk2d_prechk_running_err:
+  System::Call 'kernel32::OutputDebugStringW(w "Desk2D update: desk2d.exe held open by running window")'
   IfSilent desk2d_prechk_abort_pop
+  StrCmp $PassiveMode 1 desk2d_prechk_passive_quit
   MessageBox MB_OK|MB_ICONEXCLAMATION \
     "Another Desk2D window or user session is still running.$\r$\n$\r$\nThe update was cancelled safely so no open CAD drawing is force-closed. Please close all other Desk2D windows and try again."
   Goto desk2d_prechk_abort_pop
 
 desk2d_prechk_access_denied:
+  System::Call 'kernel32::OutputDebugStringW(w "Desk2D update: access denied in executable precheck")'
   IfSilent desk2d_prechk_abort_pop
+  StrCmp $PassiveMode 1 desk2d_prechk_passive_quit
   MessageBox MB_OK|MB_ICONEXCLAMATION \
     "Desk2D could not access its executable in the installation folder (access denied).$\r$\n$\r$\nThe update was cancelled safely and your previous Desk2D installation remains untouched."
 
@@ -3609,6 +3631,13 @@ desk2d_prechk_abort_pop:
   Pop $1
   Pop $0
   Abort
+
+desk2d_prechk_passive_quit:
+  Pop $2
+  Pop $1
+  Pop $0
+  SetErrorLevel 1
+  Quit
 
 desk2d_prechk_done:
   Pop $2
@@ -3764,32 +3793,40 @@ desk2d_swap_ok:
 
 desk2d_swap_wix_conflict:
   Call Desk2DRollbackAndReleaseLock
+  System::Call 'kernel32::OutputDebugStringW(w "Desk2D update swap: rejected due to Desk2D MSI")'
   StrCmp $Desk2DRollbackMsgKind "failed" desk2d_swap_abort_pop
   IfSilent desk2d_swap_abort_pop
+  StrCmp $PassiveMode 1 desk2d_swap_passive_quit
   MessageBox MB_OK|MB_ICONEXCLAMATION \
     "A Desk2D MSI installation was detected on this machine.$\r$\n$\r$\nDesk2D was not updated. Please reopen Desk2D and install the latest version manually."
   Goto desk2d_swap_abort_pop
 
 desk2d_swap_msi_busy:
   Call Desk2DRollbackAndReleaseLock
+  System::Call 'kernel32::OutputDebugStringW(w "Desk2D update swap: deferred because Windows Installer is active")'
   StrCmp $Desk2DRollbackMsgKind "failed" desk2d_swap_abort_pop
   IfSilent desk2d_swap_abort_pop
+  StrCmp $PassiveMode 1 desk2d_swap_passive_quit
   MessageBox MB_OK|MB_ICONEXCLAMATION \
     "Another Windows Installer session is currently running on this machine.$\r$\n$\r$\nDesk2D was not updated. Please wait for it to finish and try again."
   Goto desk2d_swap_abort_pop
 
 desk2d_swap_uninst_fail:
   Call Desk2DRollbackAndReleaseLock
+  System::Call 'kernel32::OutputDebugStringW(w "Desk2D update swap: failed to replace uninstall.exe (err=$2)")'
   StrCmp $Desk2DRollbackMsgKind "failed" desk2d_swap_abort_pop
   IfSilent desk2d_swap_abort_pop
+  StrCmp $PassiveMode 1 desk2d_swap_passive_quit
   MessageBox MB_OK|MB_ICONEXCLAMATION \
     "Desk2D could not update its uninstaller (Windows error $2).$\r$\n$\r$\nThe update was cancelled safely and your previous Desk2D installation remains intact."
   Goto desk2d_swap_abort_pop
 
 desk2d_swap_reg_error:
   Call Desk2DRollbackAndReleaseLock
+  System::Call 'kernel32::OutputDebugStringW(w "Desk2D update swap: failed to update DisplayVersion")'
   StrCmp $Desk2DRollbackMsgKind "failed" desk2d_swap_abort_pop
   IfSilent desk2d_swap_abort_pop
+  StrCmp $PassiveMode 1 desk2d_swap_passive_quit
   MessageBox MB_OK|MB_ICONEXCLAMATION \
     "Desk2D could not update its Windows version registry entry (access denied or registry error).$\r$\n$\r$\nThe update was cancelled safely and your previous Desk2D executable remains intact."
   Goto desk2d_swap_abort_pop
@@ -3797,12 +3834,15 @@ desk2d_swap_reg_error:
 desk2d_swap_missing_after_backup:
   StrCpy $Desk2DMissingExeAbort "1"
   Call Desk2DRollbackAndReleaseLock
+  System::Call 'kernel32::OutputDebugStringW(w "Desk2D update swap: executable missing after backup")'
   Goto desk2d_swap_abort_pop
 
 desk2d_swap_missing_all:
   Call Desk2DRollbackAndReleaseLock
+  System::Call 'kernel32::OutputDebugStringW(w "Desk2D update swap: executable missing in installation folder")'
   StrCmp $Desk2DRollbackMsgKind "failed" desk2d_swap_abort_pop
   IfSilent desk2d_swap_abort_pop
+  StrCmp $PassiveMode 1 desk2d_swap_passive_quit
   MessageBox MB_OK|MB_ICONEXCLAMATION \
     "Desk2D could not locate its executable in the installation folder to finish updating.$\r$\n$\r$\nRecovery is required: please download and run the Desk2D installer manually to repair your installation."
   Goto desk2d_swap_abort_pop
@@ -3814,29 +3854,43 @@ desk2d_swap_abort_has_exe:
   IntCmp $2 5 desk2d_swap_access_denied
   IntCmp $2 32 desk2d_swap_running_err
   IntCmp $2 33 desk2d_swap_running_err
+  System::Call 'kernel32::OutputDebugStringW(w "Desk2D update swap: failed to replace desk2d.exe (err=$2)")'
   IfSilent desk2d_swap_abort_pop
+  StrCmp $PassiveMode 1 desk2d_swap_passive_quit
   MessageBox MB_OK|MB_ICONEXCLAMATION \
     "Desk2D could not replace its executable (Windows error $2).$\r$\n$\r$\nYour previous Desk2D executable remains intact. Please try again or download and run the Desk2D installer manually."
   Goto desk2d_swap_abort_pop
 
 desk2d_swap_running_err:
+  System::Call 'kernel32::OutputDebugStringW(w "Desk2D update swap: desk2d.exe held open by running window")'
   IfSilent desk2d_swap_abort_pop
+  StrCmp $PassiveMode 1 desk2d_swap_passive_quit
   MessageBox MB_OK|MB_ICONEXCLAMATION \
     "Another Desk2D window or user session is still running.$\r$\n$\r$\nThe update was cancelled safely so no open CAD drawing is force-closed. Please close all other Desk2D windows and try again."
   Goto desk2d_swap_abort_pop
 
 desk2d_swap_access_denied:
+  System::Call 'kernel32::OutputDebugStringW(w "Desk2D update swap: access denied replacing desk2d.exe")'
   IfSilent desk2d_swap_abort_pop
+  StrCmp $PassiveMode 1 desk2d_swap_passive_quit
   MessageBox MB_OK|MB_ICONEXCLAMATION \
     "Desk2D could not replace its executable in the installation folder (access denied).$\r$\n$\r$\nThe update was cancelled safely and your previous Desk2D executable remains intact."
 
 desk2d_swap_abort_pop:
   ; Idempotent fallback in case a future path reaches here without already rolling back.
   Call Desk2DRollbackAndReleaseLock
+  StrCmp $PassiveMode 1 desk2d_swap_passive_quit
   Pop $2
   Pop $1
   Pop $0
   Abort
+
+desk2d_swap_passive_quit:
+  Pop $2
+  Pop $1
+  Pop $0
+  SetErrorLevel 1
+  Quit
 
 desk2d_swap_done:
   Pop $2
@@ -4021,6 +4075,8 @@ desk2d_postinstall_verify_failed:
   StrCmp $Desk2DIsUpdateRun "1" 0 desk2d_postinstall_verify_failed_manual
   StrCpy $Desk2DMissingExeAbort "1"
   Call Desk2DRollbackAndReleaseLock
+  System::Call 'kernel32::OutputDebugStringW(w "Desk2D update: post-install verification failed")'
+  StrCmp $PassiveMode 1 desk2d_postinstall_verify_failed_passive
   Abort "Installed executable or uninstaller verification failed"
 
 desk2d_postinstall_verify_failed_manual:
@@ -5004,7 +5060,8 @@ desk2d_sdel_fb_open_dir:
 
   ; Anchor the file open directly to RootDirectory = hDir via ntdll::NtCreateFile so parent path
   ; resolution is never re-traversed after hDir validation.
-  System::Call '*(w "desk2d-appdata-recovery-u16.log") p .r8'
+  ; Allocate inline 64-WCHAR (128-byte) null-terminated UTF-16LE buffer (&w64) so $8 is a real PCWSTR.
+  System::Call '*(&w64 "desk2d-appdata-recovery-u16.log") p .r8'
   StrCmp $8 "0" desk2d_sdel_file_fail
   StrCmp $8 "" desk2d_sdel_file_fail
   System::Alloc 16
@@ -5024,11 +5081,13 @@ desk2d_sdel_fb_open_dir:
   StrCmp $R1 "0" desk2d_sdel_file_fail
   StrCmp $R1 "" desk2d_sdel_file_fail
 
-  ; DesiredAccess: SYNCHRONIZE(0x100000)|FILE_READ_ATTRIBUTES(0x80)|FILE_APPEND_DATA(0x4)|FILE_READ_DATA(0x1) = 0x00100085
+  ; DesiredAccess: GENERIC_READ(0x80000000)|GENERIC_WRITE(0x40000000)|SYNCHRONIZE(0x100000) = 0xC0100000
+  ; (satisfies ReadFile BOM check, SetFilePointerEx+WriteFile, and Microsoft's documented GENERIC_WRITE
+  ; requirement for FlushFileBuffers).
   ; ShareAccess: FILE_SHARE_READ (1), CreateDisposition: FILE_OPEN_IF (3),
   ; CreateOptions: FILE_SYNCHRONOUS_IO_NONALERT(0x20)|FILE_NON_DIRECTORY_FILE(0x40)|FILE_OPEN_REPARSE_POINT(0x200000) = 0x00200060.
   StrCpy $2 "0"
-  System::Call 'ntdll::NtCreateFile(*p .r2, i 0x00100085, p R0, p R1, p 0, i 0x80, i 1, i 3, i 0x00200060, p 0, i 0) i .r5'
+  System::Call 'ntdll::NtCreateFile(*p .r2, i 0xC0100000, p R0, p R1, p 0, i 0x80, i 1, i 3, i 0x00200060, p 0, i 0) i .r5'
   IntCmp $5 0 0 desk2d_sdel_file_fail desk2d_sdel_file_fail
   StrCmp $2 "-1" desk2d_sdel_file_fail
   StrCmp $2 "0" desk2d_sdel_file_fail
@@ -5065,7 +5124,9 @@ desk2d_sdel_write_bom:
   IntCmp $6 2 0 desk2d_sdel_file_fail desk2d_sdel_file_fail
 
 desk2d_sdel_write_line:
-  ; Write $1 directly in UTF-16LE, then CRLF (4 bytes), atomically appended at EOF (FILE_APPEND_DATA).
+  ; Seek explicitly to EOF (FILE_END = 2) before appending $1 + CRLF in UTF-16LE, then FlushFileBuffers.
+  System::Call 'kernel32::SetFilePointerEx(p r2, l 0, p 0, i 2) i .r3'
+  IntCmp $3 0 desk2d_sdel_file_fail
   StrLen $5 $1
   IntOp $5 $5 * 2 ; UTF-16LE byte length of $1
   System::Call 'kernel32::WriteFile(p r2, w r1, i r5, *i .r6, p 0) i .r3'

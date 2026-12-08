@@ -736,6 +736,13 @@ Function PageLeaveReinstall
 
     ${If} $UninstallExitCode <> 0
     ${OrIf} ${FileExists} "$INSTDIR\${MAINBINARYNAME}.exe"
+      ${If} ${Silent}
+      ${OrIf} $PassiveMode = 1
+        System::Call 'kernel32::OutputDebugStringW(w "Desk2D passive/silent reinstall: previous uninstaller failed (exit=$UninstallExitCode)")'
+        SetErrorLevel 1
+        Quit
+      ${EndIf}
+
       ; User cancelled wix uninstaller? return to select un/reinstall page
       ${If} $WixUninstallKey != ""
       ${AndIf} $UninstallExitCode = 1602

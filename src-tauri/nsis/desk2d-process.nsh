@@ -66,6 +66,11 @@ Var RestartManagerSession
           ui_${UniqueID}:
             !insertmacro RestartManager_EndSession $RestartManagerSession
             Call ${releaseLockFn}
+            ${If} $PassiveMode = 1
+              System::Call 'kernel32::OutputDebugStringW(w "Desk2D passive: failed to close running app")'
+              SetErrorLevel 2
+              Quit
+            ${EndIf}
             Abort $FailedToKillAppMessage
         cancel_${UniqueID}:
           !insertmacro RestartManager_EndSession $RestartManagerSession
