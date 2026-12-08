@@ -964,8 +964,11 @@ export default {
           const zip = parseZipBuffer(fs.readFileSync(await download.path()));
           const cuts = [...zip.keys()].filter((name) => name.endsWith('.dxf')).sort();
           assert(cuts.join() === expected, 'The ZIP must contain only cutting parts');
-          const { entityCounts } = inspectExportedDxf(zip.get(cuts[0]).toString('utf8'));
-          assert(entityCounts.LWPOLYLINE === 1 && Object.keys(entityCounts).length === 1, 'The plate DXF must contain its own outline');
+          const { entityCounts, lwVertices } = inspectExportedDxf(zip.get(cuts[0]).toString('utf8'));
+          const figureTypes = Object.keys(entityCounts).filter((type) => type !== 'VIEWPORT');
+          assert(entityCounts.LWPOLYLINE === 1 && figureTypes.length === 1 && lwVertices.length === 4 &&
+            Math.max(...lwVertices.map(({ x }) => x)) === 100 && Math.max(...lwVertices.map(({ y }) => y)) === 60,
+          `${file}: the plate DXF must contain the 100 × 60 mm cutting rectangle`);
           if (options.frameTip) {
             const { circles } = inspectExportedDxf(zip.get(cuts[1]).toString('utf8'));
             assert(circles.length === 1 && circles[0].r === 30, 'The round blank must produce its own cut');
