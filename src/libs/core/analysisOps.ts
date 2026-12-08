@@ -327,30 +327,104 @@ function assignGeometricMoves(candidates: GeometricMoveCandidate[], reverseOnTie
   return chosen.map(([row, column]) => matrix[row][column]!);
 }
 
+function assignIndependentMoves(candidates: GeometricMoveCandidate[], reverseOnTie: boolean): GeometricMoveCandidate[] {
+  const bySource = new Map<CadEntity, GeometricMoveCandidate[]>();
+  const byTarget = new Map<CadEntity, GeometricMoveCandidate[]>();
+  const add = (index: Map<CadEntity, GeometricMoveCandidate[]>, entity: CadEntity, candidate: GeometricMoveCandidate) => {
+    const matches = index.get(entity);
+    if (matches) matches.push(candidate);
+    else index.set(entity, [candidate]);
+  };
+  for (const candidate of candidates) {
+    add(bySource, candidate.pair.from, candidate);
+    add(byTarget, candidate.pair.to, candidate);
+  }
+  // Independent components have independent costs. A survey-scale displacement in
+  // one component must not erase the difference between millimetre costs in another.
+  const visitedSources = new Set<CadEntity>(), visitedTargets = new Set<CadEntity>();
+  const selected: GeometricMoveCandidate[] = [];
+  for (const start of bySource.keys()) {
+    if (visitedSources.has(start)) continue;
+    const sources = [start];
+    const component: GeometricMoveCandidate[] = [];
+    visitedSources.add(start);
+    for (const source of sources) {
+      for (const candidate of bySource.get(source)!) {
+        component.push(candidate);
+        const target = candidate.pair.to;
+        if (visitedTargets.has(target)) continue;
+        visitedTargets.add(target);
+        for (const { pair: { from } } of byTarget.get(target)!) {
+          if (visitedSources.has(from)) continue;
+          visitedSources.add(from);
+          sources.push(from);
+        }
+      }
+    }
+    selected.push(...assignGeometricMoves(component, reverseOnTie));
+  }
+  return selected;
+}
+
+function exactBlockMoveKey(entity: CadEntity, doc: CadDocument, offLayers?: ReadonlySet<string>): string | undefined {
+  if (entity.type !== 'insert' || !Number.isFinite(entity.position.x) || !Number.isFinite(entity.position.y)) return undefined;
+  const dx = -entity.position.x, dy = -entity.position.y;
+  const atOrigin = shiftAttributeOverrides(translateEntity(entity, dx, dy), dx, dy);
+  let exact = true;
+  const key = JSON.stringify(compareSignature(atOrigin, doc, offLayers), function (this: unknown, name, value: unknown) {
+    if (COMPARE_IGNORED_KEYS.has(name)) return undefined;
+    if (typeof value === 'number' && !Number.isFinite(value)) exact = false;
+    if (value === undefined && Array.isArray(this)) exact = false;
+    if (value && typeof value === 'object' && !Array.isArray(value)) {
+      const fields = value as Record<string, unknown>;
+      return Object.fromEntries(Object.keys(fields).sort().map((field) => [field, fields[field]]));
+    }
+    return value;
+  });
+  return exact ? key : undefined;
+}
+
 function findGeometricMoveMatches(
   onlyInA: CadEntity[], onlyInB: CadEntity[], docA: CadDocument, docB: CadDocument,
   tol: number, offLayers?: ReadonlySet<string>, handleMode: 'any' | 'mixed' = 'any',
 ) {
   // Bound signature comparisons and the size of the assignment table for large change sets.
   if (!onlyInA.length || !onlyInB.length || onlyInA.length * onlyInB.length > 250_000) return [];
+  // Resolve each insert in local coordinates once, rather than evaluating its block at every possible destination.
+  const blockClasses = new Map<string, number>();
+  const classifyBlock = (entity: CadEntity, doc: CadDocument): number | undefined => {
+    const key = exactBlockMoveKey(entity, doc, offLayers);
+    if (key === undefined) return undefined;
+    const id = blockClasses.get(key);
+    if (id !== undefined) return id;
+    const next = blockClasses.size;
+    blockClasses.set(key, next);
+    return next;
+  };
   const targets = onlyInB.map((entity) => ({
     entity, point: movePoint(entity, docB), signature: compareSignature(entity, docB, offLayers),
-    hasHandle: Boolean(drawingHandle(entity)),
+    hasHandle: Boolean(drawingHandle(entity)), blockClass: classifyBlock(entity, docB),
   }));
   const candidates: GeometricMoveCandidate[] = [];
   for (const entity of onlyInA) {
     const from = movePoint(entity, docA);
     if (!from) continue;
     const hasHandle = Boolean(drawingHandle(entity));
-    for (const { entity: target, point: to, signature, hasHandle: targetHasHandle } of targets) {
+    const sourceBlock = classifyBlock(entity, docA);
+    for (const { entity: target, point: to, signature, hasHandle: targetHasHandle, blockClass } of targets) {
       if (!to || (handleMode === 'mixed' && hasHandle === targetHasHandle)) continue;
-      const pair = movedPair(entity, target, to.x - from.x, to.y - from.y, docA, to, signature, tol, offLayers);
+      const dx = to.x - from.x, dy = to.y - from.y;
+      const distance = Math.hypot(dx, dy);
+      if (!Number.isFinite(distance) || distance <= tol) continue;
+      // Only exact keys skip the original tolerance test; similar geometry still goes through that test.
+      const pair = sourceBlock !== undefined && sourceBlock === blockClass
+        ? { from: entity, to: target, dx, dy }
+        : movedPair(entity, target, dx, dy, docA, to, signature, tol, offLayers);
       if (!pair) continue;
-      const distance = Math.hypot(pair.dx, pair.dy);
-      if (Number.isFinite(distance)) candidates.push({ pair, from, to, distance });
+      candidates.push({ pair, from, to, distance });
     }
   }
-  return assignGeometricMoves(candidates, docA.id > docB.id)
+  return assignIndependentMoves(candidates, docA.id > docB.id)
     .sort((a, b) => orderPoints(a.from, b.from) || orderPoints(a.to, b.to));
 }
 

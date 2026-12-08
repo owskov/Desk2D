@@ -2051,6 +2051,38 @@ describe('Post round 10 fixes', () => {
     }
   });
 
+  it.each(['mixed DXF handles', 'no handles'] as const)('keeps millimetre moves precise beside a distant component with %s', (mode) => {
+    const x = 550_000_000, y = 6_170_000_000;
+    const a = createBlankDocument('Older', 'mm'), b = createBlankDocument('Newer', 'mm');
+    const at = (doc: CadDocument, positions: number[], length = 10) =>
+      positions.map((offset) => line(doc, `at-${length}-${offset}`, x + offset, y, x + offset + length, y));
+    const origin = line(a, 'origin', 0, 0, 20, 0);
+    if (mode === 'mixed DXF handles') {
+      const positions = (count: number, start: number) => Array.from({ length: count }, (_, i) => start + i * 50);
+      a.entities = [...at(a, [300, 400]), origin, ...at(a, positions(85, 2000), 20)];
+      b.entities = [...at(b, [-200, -100, 320, 435]), ...at(b, positions(80, 2010), 20)];
+    } else {
+      const positions = (start: number) => Array.from({ length: 10 }, (_, i) => start + i * 50);
+      a.entities = [...at(a, [-1000, -900, -800, 300, 400]), origin, ...at(a, positions(1000), 20)];
+      b.entities = [...at(b, [380, 480]), ...at(b, [0, 100, 200, 300, ...positions(1010)], 20)];
+    }
+    const older = mode === 'mixed DXF handles' ? parseDxf(writeDxf(a), 'Older DXF') : a;
+    const isShort = (entity: CadEntity) => entity.type === 'line' && entity.p2.x - entity.p1.x === 10;
+    for (const [left, right, currentIsNewer] of [[older, b, false], [b, older, true]] as const) {
+      const selected = compareDrawings(left, right, 1e-6, { detectMoves: true, matchDxfSaveMove: true });
+      const direction = currentIsNewer ? -1 : 1;
+      const shortMoves = selected.moved?.filter((move) => isShort(move.from)).map((move) => move.dx * direction).sort((a, b) => a - b);
+      const deltas = mode === 'mixed DXF handles' ? [20, 35] : [80, 80];
+      expect(shortMoves).toEqual(deltas);
+      const rows = compareResultToCsv(selected, { currentIsNewer }).split(/\r?\n/).filter((row) => row.startsWith('MOVED,'));
+      expect(rows.some((row) => row.includes(`moved by X ${deltas[0]} / Y 0`))).toBe(true);
+      if (mode === 'mixed DXF handles' && !currentIsNewer) {
+        const copy = importCompareEntitiesSafe(left, right, selected.onlyInB);
+        expect(copy.doc.entities.slice(left.entities.length)).toMatchObject([{ p1: { x: x - 200 } }, { p1: { x: x - 100 } }]);
+      }
+    }
+  });
+
   it('ignores visual overrides on hidden attribute layers while comparing their parts-list values', () => {
     const make = (name: string, height: number, attribute: string) => {
       const doc = createBlankDocument(name, 'mm');
