@@ -665,6 +665,45 @@ export default {
         assert(dl.suggestedFilename() === 'SKRIVEBORD.dwg', `File name must be the block name (got ${dl.suggestedFilename()})`);
         wblockFile = path.join(tmpDir, 'SKRIVEBORD.dwg');
         fs.writeFileSync(wblockFile, bytes); // reopened in Desk2D at the end (field + block checked after a real round trip)
+        assert(await notice.getAttribute('role') === 'status' && await notice.getAttribute('aria-live') === 'polite',
+          'WBLOCK must announce the download without taking focus');
+        const [badFilePicker] = await Promise.all([
+          page.waitForEvent('filechooser'),
+          page.getByTestId('ribbon-open').click(),
+        ]);
+        await badFilePicker.setFiles({
+          name: 'invalid-project.f2d', mimeType: 'application/json', buffer: Buffer.from('not a project'),
+        });
+        const errorNotice = page.getByTestId('error-report-banner');
+        await errorNotice.waitFor({ timeout: 3000 });
+        const history = page.getByTestId('cli-history-expanded');
+        const f2 = page.getByTestId('cli-history-toggle');
+        const themeToggle = page.getByTitle('Toggle Dark/Light Canvas Theme');
+        for (const theme of ['dark', 'light']) {
+          assert(await page.locator(`.cad-app[data-theme="${theme}"]`).isVisible(), `Expected ${theme} canvas theme`);
+          for (const expanded of [false, true]) {
+            assert(await notice.isVisible() && await history.isVisible() === expanded,
+              `Expected the file notice and ${expanded ? 'expanded' : 'compact'} history in ${theme}`);
+            const overlap = await notice.evaluate((banner) => {
+              const a = banner.getBoundingClientRect();
+              const error = document.querySelector('[data-testid="error-report-banner"]').getBoundingClientRect();
+              const intersects = (a, b) => a.left < b.right && a.right > b.left && a.top < b.bottom && a.bottom > b.top;
+              return intersects(a, error) || ['.cli-input-row', '.cli-history', '.cli-history-drawer'].some((selector) => {
+                const cli = document.querySelector(selector)?.getBoundingClientRect();
+                return cli && (intersects(a, cli) || intersects(error, cli));
+              });
+            });
+            assert(!overlap, `File or error notice covered the other notice or the command line in ${theme} mode`);
+            await f2.click({ timeout: 1500 });
+            assert(await history.isVisible() !== expanded && await notice.isVisible(),
+              `F2 must toggle history while the WBLOCK notice is still visible in ${theme} mode`);
+          }
+          await themeToggle.click();
+        }
+        await notice.getByRole('button', { name: 'OK' }).click();
+        assert(!await notice.isVisible() && await errorNotice.isVisible(), 'OK must dismiss only the WBLOCK notice');
+        await errorNotice.getByTestId('error-report-dismiss').click();
+        assert(!await errorNotice.isVisible(), 'The user must be able to dismiss the error offer separately');
 
         // Verb-first: nothing selected → dialog → pick objects on canvas → Enter → click base point.
         await escAll();
@@ -720,6 +759,24 @@ export default {
         let doc = await getActiveDoc(page);
         const xrs = doc.entities.filter((e) => e.type === 'xref');
         assert(xrs.length === 1 && xrs[0].position.x === 0 && xrs[0].position.y === 0, `Xref must land at 0,0 (got ${JSON.stringify(xrs.map((x) => x.position))})`);
+        await clickWorld(3000, -200);
+        const opacity = page.getByRole('spinbutton', { name: 'Opacity', exact: true });
+        const savedOpacity = async () => (await getActiveDoc(page)).entities.find((e) => e.id === xrs[0].id)?.opacity;
+        const initialOpacity = Number(await opacity.inputValue());
+        assert(initialOpacity === 0.75 && await savedOpacity() === initialOpacity, 'The Xref must start at 75% opacity');
+        await opacity.fill('0.62');
+        await opacity.press('Enter');
+        assert(Number(await opacity.inputValue()) === 0.62 && await savedOpacity() === 0.62,
+          'Enter must commit the edited fractional opacity to the drawing');
+        await opacity.fill('0.31');
+        await opacity.press('Escape');
+        assert(Number(await opacity.inputValue()) === 0.62 && await savedOpacity() === 0.62,
+          'Escape must restore the last committed opacity');
+        await undo();
+        await clickWorld(3000, -200);
+        assert(Number(await opacity.inputValue()) === 0.75 && await savedOpacity() === 0.75,
+          'One Undo must restore the original visible and saved opacity');
+        await escAll();
         // Second attach: Esc places nothing.
         chooserP = page.waitForEvent('filechooser', { timeout: 5000 });
         await clickRibbonTool(page, /^Attach Xref$/i);
