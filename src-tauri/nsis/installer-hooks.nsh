@@ -33,6 +33,7 @@ Var Desk2DUninstSam
 Var Desk2DUninstKeyPath
 Var Desk2DManuKeyPath
 Var Desk2DIsBothMode
+Var Desk2DIsPassive
 Var Desk2DUninstIsAllUsers
 Var Desk2DUninstIsPassive
 Var Desk2DPreupdateSwapped
@@ -2418,7 +2419,9 @@ desk2d_preguard_ok:
 desk2d_preguard_untrusted_dir:
   Pop $1
   Pop $0
+  System::Call 'kernel32::OutputDebugStringW(w "Desk2D update: rejected untrusted or reparse target directory")'
   IfSilent desk2d_preguard_quit
+  StrCmp $Desk2DIsPassive "1" desk2d_preguard_quit
   MessageBox MB_OK|MB_ICONEXCLAMATION \
     "Desk2D refused an automatic update into a directory that contains a symbolic link/junction or is writable by non-administrator accounts during an elevated update.$\r$\n$\r$\nPlease download and run the Desk2D installer manually."
   Goto desk2d_preguard_quit
@@ -2426,7 +2429,9 @@ desk2d_preguard_untrusted_dir:
 desk2d_preguard_target_mismatch:
   Pop $1
   Pop $0
+  System::Call 'kernel32::OutputDebugStringW(w "Desk2D update: rejected target directory mismatch")'
   IfSilent desk2d_preguard_quit
+  StrCmp $Desk2DIsPassive "1" desk2d_preguard_quit
   MessageBox MB_OK|MB_ICONEXCLAMATION \
     "The target Desk2D installation folder does not match the running application.$\r$\n$\r$\nDesk2D was not updated. Please reopen Desk2D and install the latest version manually."
   Goto desk2d_preguard_quit
@@ -2434,7 +2439,9 @@ desk2d_preguard_target_mismatch:
 desk2d_preguard_msi_busy:
   Pop $1
   Pop $0
+  System::Call 'kernel32::OutputDebugStringW(w "Desk2D update: deferred because Windows Installer is active")'
   IfSilent desk2d_preguard_quit
+  StrCmp $Desk2DIsPassive "1" desk2d_preguard_quit
   MessageBox MB_OK|MB_ICONEXCLAMATION \
     "Another Windows Installer session is currently running on this machine.$\r$\n$\r$\nDesk2D was not updated. Please wait for it to finish and try again."
   Goto desk2d_preguard_quit
@@ -2442,7 +2449,9 @@ desk2d_preguard_msi_busy:
 desk2d_preguard_wix_found:
   Pop $1
   Pop $0
+  System::Call 'kernel32::OutputDebugStringW(w "Desk2D update: rejected due to installed Desk2D MSI")'
   IfSilent desk2d_preguard_quit
+  StrCmp $Desk2DIsPassive "1" desk2d_preguard_quit
   MessageBox MB_OK|MB_ICONEXCLAMATION \
     "A Desk2D MSI installation was detected on this machine.$\r$\n$\r$\nDesk2D was not updated. Please reopen Desk2D and install the latest version manually."
 desk2d_preguard_quit:
@@ -3293,10 +3302,19 @@ desk2d_preinstall_txn_err_manual:
 
 desk2d_preinstall_untrusted_dir:
   Call Desk2DReleaseUpdateLockOnly
+  System::Call 'kernel32::OutputDebugStringW(w "Desk2D update: rejected untrusted or reparse target directory in PREINSTALL")'
   IfSilent desk2d_preinstall_abort_pop
+  StrCmp $PassiveMode 1 desk2d_preinstall_passive_quit
   MessageBox MB_OK|MB_ICONEXCLAMATION \
     "Desk2D refused an automatic update into a directory that contains a symbolic link/junction or is writable by non-administrator accounts during an elevated update.$\r$\n$\r$\nPlease download and run the Desk2D installer manually."
   Goto desk2d_preinstall_abort_pop
+
+desk2d_preinstall_passive_quit:
+  Pop $2
+  Pop $1
+  Pop $0
+  SetErrorLevel 1
+  Quit
 
 desk2d_preinstall_wix_conflict:
   Call Desk2DReleaseUpdateLockOnly
@@ -4698,16 +4716,23 @@ Function un.Desk2DSafeDeleteAppDataDir
   System::Call 'kernel32::MoveFileExW(w r1, w r0, i 0) i .r3'
   IntCmp $3 0 0 desk2d_sdel_done desk2d_sdel_done
   ; Restore rename failed (e.g. concurrent launch recreated $0): preserve $1 on disk, persist a
-  ; durable recovery record (HKCU registry appending Roaming/Local paths, falling back to a log
-  ; file under $TEMP if the registry write fails, and setting exit code 79 if BOTH fail!), and
-  ; inform interactive users without blocking /S or /P unattended runs.
+  ; durable recovery record (HKCU registry preserving prior entries; if appending would exceed
+  ; NSIS's safe string cap or WriteRegStr fails, preserve existing registry record intact and write
+  ; losslessly in UTF-16LE via reparse-safe CreateFileW to $TEMP\desk2d-appdata-recovery.log; if
+  ; BOTH fail, set exit code 79!), and inform interactive users without blocking /S or /P runs.
   ClearErrors
   ReadRegStr $3 HKCU "Software\Desk2D" "LastAppDataRecoveryPath"
   IfErrors desk2d_sdel_reg_fresh
   StrCmp $3 "" desk2d_sdel_reg_fresh
   StrCmp $3 $1 desk2d_sdel_reg_write
+  Push $4
   StrLen $2 $3
-  IntCmp $2 768 0 0 desk2d_sdel_reg_fresh
+  StrLen $4 $1
+  IntOp $2 $2 + 1
+  IntOp $2 $2 + $4
+  Pop $4
+  ; Preserve existing registry value intact and route to UTF-16LE fallback log if combined > 1000 chars.
+  IntCmp $2 1000 0 0 desk2d_sdel_fallback_file
   StrCpy $3 "$3;$1"
   Goto desk2d_sdel_reg_write
 desk2d_sdel_reg_fresh:
@@ -4718,20 +4743,81 @@ desk2d_sdel_reg_write:
   IfErrors desk2d_sdel_fallback_file desk2d_sdel_diag_done
 
 desk2d_sdel_fallback_file:
-  ClearErrors
-  FileOpen $3 "$TEMP\desk2d-appdata-recovery.log" a
-  IfErrors desk2d_sdel_diag_failed
-  FileSeek $3 0 END
-  ClearErrors
-  FileWrite $3 "$1$\r$\n"
-  IfErrors desk2d_sdel_file_err
-  FileClose $3
+  ; Reparse-safe UTF-16LE fallback log under $TEMP (lossless for non-ACP Unicode profile paths).
+  Push $4 ; scratch attr / alloc buf
+  Push $5 ; byte count / file size
+  Push $6 ; bytes written / rc
+  StrCpy $2 "-1"
+  StrCpy $4 "0"
+
+  ; Reject reparse-point or non-directory $TEMP before opening the fallback log.
+  System::Call 'kernel32::GetFileAttributesW(w "$TEMP") i .r5'
+  IntCmp $5 -1 desk2d_sdel_file_fail
+  IntOp $6 $5 & 0x0010
+  IntCmp $6 0 desk2d_sdel_file_fail
+  IntOp $6 $5 & 0x0400
+  IntCmp $6 0 0 desk2d_sdel_file_fail desk2d_sdel_file_fail
+
+  ; SYNCHRONIZE (0x00100000) | FILE_READ_ATTRIBUTES (0x0080) | FILE_APPEND_DATA (0x0004) = 0x00100084,
+  ; FILE_SHARE_READ (1), OPEN_ALWAYS (4), FILE_FLAG_OPEN_REPARSE_POINT | FILE_ATTRIBUTE_NORMAL = 0x00200080.
+  System::Call 'kernel32::CreateFileW(w "$TEMP\desk2d-appdata-recovery.log", i 0x00100084, i 1, p 0, i 4, i 0x00200080, p 0) p .r2'
+  StrCmp $2 "-1" desk2d_sdel_file_fail
+  StrCmp $2 "0" desk2d_sdel_file_fail
+
+  System::Alloc 64
+  Pop $4
+  StrCmp $4 "0" desk2d_sdel_file_fail
+  StrCmp $4 "" desk2d_sdel_file_fail
+
+  ; Verify opened handle is a regular file (NOT directory 0x0010, NOT reparse point 0x0400).
+  System::Call 'kernel32::GetFileInformationByHandle(p r2, p r4) i .r6'
+  IntCmp $6 0 desk2d_sdel_file_fail
+  System::Call '*$4(&i4 .r5)'
+  IntOp $6 $5 & 0x0410
+  IntCmp $6 0 0 desk2d_sdel_file_fail desk2d_sdel_file_fail
+
+  ; Write UTF-16LE BOM (0xFF 0xFE) when initializing an empty log file.
+  System::Call 'kernel32::GetFileSizeEx(p r2, *l .r5) i .r6'
+  IntCmp $6 0 desk2d_sdel_file_fail
+  StrCmp $5 "0" 0 desk2d_sdel_write_line
+  System::Call '*$4(&i2 0xFEFF)'
+  System::Call 'kernel32::WriteFile(p r2, p r4, i 2, *i .r6, p 0) i .r5'
+  IntCmp $5 0 desk2d_sdel_file_fail
+  IntCmp $6 2 0 desk2d_sdel_file_fail desk2d_sdel_file_fail
+
+desk2d_sdel_write_line:
+  ; Write $1 directly in UTF-16LE, then CRLF (4 bytes), so even near-1023-char paths never truncate.
+  StrLen $5 $1
+  IntOp $5 $5 * 2 ; UTF-16LE byte length of $1
+  System::Call 'kernel32::WriteFile(p r2, w r1, i r5, *i .r6, p 0) i .r3'
+  IntCmp $3 0 desk2d_sdel_file_fail
+  IntCmp $6 $5 0 desk2d_sdel_file_fail desk2d_sdel_file_fail
+  System::Call 'kernel32::WriteFile(p r2, w "$\r$\n", i 4, *i .r6, p 0) i .r3'
+  IntCmp $3 0 desk2d_sdel_file_fail
+  IntCmp $6 4 0 desk2d_sdel_file_fail desk2d_sdel_file_fail
+  System::Call 'kernel32::FlushFileBuffers(p r2) i .r3'
+  IntCmp $3 0 desk2d_sdel_file_fail
+
+  System::Free $4
+  System::Call 'kernel32::CloseHandle(p r2)'
+  Pop $6
+  Pop $5
+  Pop $4
   Goto desk2d_sdel_diag_done
 
-desk2d_sdel_file_err:
-  FileClose $3
-desk2d_sdel_diag_failed:
-  ; Neither HKCU registry nor fallback log file could record the preserved path -> nonzero exit!
+desk2d_sdel_file_fail:
+  StrCmp $4 "0" desk2d_sdel_ff_cl
+  StrCmp $4 "" desk2d_sdel_ff_cl
+  System::Free $4
+desk2d_sdel_ff_cl:
+  StrCmp $2 "-1" desk2d_sdel_ff_pop
+  StrCmp $2 "0" desk2d_sdel_ff_pop
+  System::Call 'kernel32::CloseHandle(p r2)'
+desk2d_sdel_ff_pop:
+  Pop $6
+  Pop $5
+  Pop $4
+  ; Neither HKCU registry nor UTF-16LE fallback log could record the preserved path -> nonzero exit!
   SetErrorLevel 79
 
 desk2d_sdel_diag_done:
@@ -4751,6 +4837,239 @@ desk2d_sdel_done:
   Pop $1
   Pop $0
 FunctionEnd
+
+; Supported synchronous uninstall entry point for unattended automation:
+;   Desk2D-setup.exe /DESK2D_UNINSTALL [/AllUsers|/CurrentUser] [/S|/P] [/DELETEAPPDATA]
+; Unlike running uninstall.exe without `_?=` (which detaches via NSIS's %TEMP% bootstrap and returns
+; 0 before the worker finishes), this macro verifies & FILE_SHARE_READ-pins the registered
+; uninstall.exe against Desk2DMaintUninstSha256, runs it synchronously with `_?=$0`, cleans up the
+; leftover uninstall.exe + empty install folder on success/79, and forwards the worker's exact exit
+; code (including 79 if AppData recovery diagnostics failed) directly to the caller.
+!macro Desk2DRunSyncUninstall
+  InitPluginsDir
+  Push $0
+  Push $1
+  Push $2
+  Push $3
+  Push $4 ; $4 = "1" if elevated/Admin, else "0"
+
+  ; Fail closed on elevation/account lookup errors; never spawn an HKCU uninstaller while elevated.
+  StrCpy $4 "0"
+  Call Desk2DIsElevatedProcess
+  Pop $1
+  StrCmp $1 "2" desk2d_syncun_fail
+  UserInfo::GetAccountType
+  Pop $2
+  StrCmp $2 "" desk2d_syncun_fail
+
+  ; In `both` mode, enforce that an explicitly requested /AllUsers or /CurrentUser scope actually
+  ; matches $MultiUser.InstallMode (never silently fall back to the opposite scope).
+  !if "${INSTALLMODE}" == "both"
+    ${GetOptions} $CMDLINE "/AllUsers" $3
+    ${IfNot} ${Errors}
+      StrCmp $MultiUser.InstallMode "AllUsers" 0 desk2d_syncun_fail
+    ${EndIf}
+    ${GetOptions} $CMDLINE "/CurrentUser" $3
+    ${IfNot} ${Errors}
+      StrCmp $MultiUser.InstallMode "CurrentUser" 0 desk2d_syncun_fail
+    ${EndIf}
+  !endif
+
+  StrCmp $1 "1" desk2d_syncun_chk_elev
+  StrCmp $2 "Admin" desk2d_syncun_chk_elev desk2d_syncun_resolve
+
+desk2d_syncun_chk_elev:
+  StrCpy $4 "1"
+  !if "${INSTALLMODE}" == "currentUser"
+    Goto desk2d_syncun_fail
+  !else if "${INSTALLMODE}" == "both"
+    StrCmp $MultiUser.InstallMode "AllUsers" 0 desk2d_syncun_fail
+  !endif
+
+desk2d_syncun_resolve:
+  ClearErrors
+  ReadRegStr $0 SHCTX "${UNINSTKEY}" "InstallLocation"
+  IfErrors desk2d_syncun_try_manu
+  StrCmp $0 "" desk2d_syncun_try_manu desk2d_syncun_norm
+desk2d_syncun_try_manu:
+  ClearErrors
+  ReadRegStr $0 SHCTX "${MANUPRODUCTKEY}" ""
+  IfErrors desk2d_syncun_try_ustr
+  StrCmp $0 "" desk2d_syncun_try_ustr desk2d_syncun_norm
+desk2d_syncun_try_ustr:
+  ClearErrors
+  ReadRegStr $0 SHCTX "${UNINSTKEY}" "UninstallString"
+  IfErrors desk2d_syncun_fail
+  StrCmp $0 "" desk2d_syncun_fail
+  Push $0
+  Call Desk2DExtractParentDir
+  Pop $0
+desk2d_syncun_norm:
+  Push $0
+  Call Desk2DNormalizeDir
+  Pop $0
+  StrCmp $0 "" desk2d_syncun_fail
+  Push $0
+  Call Desk2DIsAbsoluteDriveDir
+  Pop $3
+  StrCmp $3 "1" 0 desk2d_syncun_fail
+  Push $0
+  Call Desk2DHasReparsePointInPath
+  Pop $3
+  StrCmp $3 "0" 0 desk2d_syncun_fail
+  StrCmp $4 "1" 0 desk2d_syncun_verify_exe
+  Push $0
+  Call Desk2DIsTrustedElevatedDir
+  Pop $3
+  StrCmp $3 "1" 0 desk2d_syncun_fail
+
+desk2d_syncun_verify_exe:
+  ClearErrors
+  ReadRegDWORD $3 SHCTX "${UNINSTKEY}" "Desk2DMaintProto"
+  IfErrors desk2d_syncun_fail
+  IntCmp $3 2 0 desk2d_syncun_fail desk2d_syncun_fail
+  ; Require Desk2DMaintProtoVer == live DisplayVersion (consistent with PageLeaveReinstall).
+  ClearErrors
+  ReadRegStr $2 SHCTX "${UNINSTKEY}" "DisplayVersion"
+  IfErrors desk2d_syncun_fail
+  StrCmp $2 "" desk2d_syncun_fail
+  ClearErrors
+  ReadRegStr $3 SHCTX "${UNINSTKEY}" "Desk2DMaintProtoVer"
+  IfErrors desk2d_syncun_fail
+  StrCmpS $3 $2 0 desk2d_syncun_fail
+  ClearErrors
+  ReadRegStr $3 SHCTX "${UNINSTKEY}" "Desk2DMaintUninstSha256"
+  IfErrors desk2d_syncun_fail
+  Push $3
+  Call Desk2DIsValidSha256
+  Pop $2
+  StrCmp $2 "1" 0 desk2d_syncun_fail
+
+  StrCpy $Desk2DMaintPinHandle "0"
+  Push "$0\uninstall.exe"
+  Call Desk2DHashAndPinFileSha256
+  Pop $2 ; actual SHA-256
+  Pop $Desk2DMaintPinHandle
+  StrCmp $Desk2DMaintPinHandle "0" desk2d_syncun_fail
+  StrCmp $Desk2DMaintPinHandle "-1" desk2d_syncun_fail
+  StrCmpS $2 $3 desk2d_syncun_build_cmd
+  System::Call 'kernel32::CloseHandle(p $Desk2DMaintPinHandle)'
+  StrCpy $Desk2DMaintPinHandle "0"
+  Goto desk2d_syncun_fail
+
+desk2d_syncun_build_cmd:
+  StrCpy $1 '$\"$0\uninstall.exe$\"'
+  !if "${INSTALLMODE}" == "both"
+    ${If} $MultiUser.InstallMode == "AllUsers"
+      StrCpy $1 "$1 /AllUsers"
+    ${Else}
+      StrCpy $1 "$1 /CurrentUser"
+    ${EndIf}
+  !endif
+  IfSilent desk2d_syncun_add_s
+  StrCmp $PassiveMode 1 0 desk2d_syncun_chk_appdata
+  StrCpy $1 "$1 /P"
+  Goto desk2d_syncun_chk_appdata
+desk2d_syncun_add_s:
+  StrCpy $1 "$1 /S"
+desk2d_syncun_chk_appdata:
+  ${GetOptions} $CMDLINE "/DELETEAPPDATA" $2
+  ${IfNot} ${Errors}
+    StrCpy $1 "$1 /DELETEAPPDATA"
+  ${EndIf}
+  StrCpy $1 "$1 _?=$0"
+
+  StrCpy $2 ""
+  ClearErrors
+  ExecWait '$1' $2
+  ${If} ${Errors}
+    StrCpy $3 "1"
+  ${Else}
+    StrCpy $3 "0"
+  ${EndIf}
+  StrCmp $Desk2DMaintPinHandle "0" desk2d_syncun_pin_closed
+  StrCmp $Desk2DMaintPinHandle "-1" desk2d_syncun_pin_closed
+  System::Call 'kernel32::CloseHandle(p $Desk2DMaintPinHandle)'
+  StrCpy $Desk2DMaintPinHandle "0"
+desk2d_syncun_pin_closed:
+  StrCmp $3 "1" desk2d_syncun_exec_err
+  IntCmp $2 0 desk2d_syncun_cleanup
+  IntCmp $2 79 desk2d_syncun_cleanup desk2d_syncun_exit desk2d_syncun_exit
+
+desk2d_syncun_cleanup:
+  ; Lock-guarded post-uninstall cleanup of leftover $0\uninstall.exe + empty $0 (when using _?=).
+  ; Never touch $0 if a concurrent installer started, re-registered, repopulated, or planted a reparse point.
+  !if "${INSTALLMODE}" == "perMachine"
+    StrCpy $Desk2DActiveHiveTag "HKLM"
+  !else if "${INSTALLMODE}" == "both"
+    ${If} $MultiUser.InstallMode == "AllUsers"
+      StrCpy $Desk2DActiveHiveTag "HKLM"
+    ${Else}
+      StrCpy $Desk2DActiveHiveTag "HKCU"
+    ${EndIf}
+  !else
+    StrCpy $Desk2DActiveHiveTag "HKCU"
+  !endif
+  Call Desk2DAcquireNsisMutex
+  Pop $3
+  StrCmp $3 "1" 0 desk2d_syncun_exit
+
+  ClearErrors
+  ReadRegStr $3 SHCTX "${UNINSTKEY}" "UninstallString"
+  IfErrors desk2d_syncun_cln_chk_exe
+  StrCmp $3 "" desk2d_syncun_cln_chk_exe desk2d_syncun_cln_unlock
+desk2d_syncun_cln_chk_exe:
+  IfFileExists "$0\${MAINBINARYNAME}.exe" desk2d_syncun_cln_unlock
+  Push $0
+  Call Desk2DHasReparsePointInPath
+  Pop $3
+  StrCmp $3 "0" 0 desk2d_syncun_cln_unlock
+  StrCmp $4 "1" 0 desk2d_syncun_cln_chk_uninst
+  Push $0
+  Call Desk2DIsTrustedElevatedDir
+  Pop $3
+  StrCmp $3 "1" 0 desk2d_syncun_cln_unlock
+desk2d_syncun_cln_chk_uninst:
+  System::Call 'kernel32::GetFileAttributesW(w "$0\uninstall.exe") i .r3'
+  IntCmp $3 -1 desk2d_syncun_cln_rmdir
+  IntOp $1 $3 & 0x0410
+  IntCmp $1 0 0 desk2d_syncun_cln_unlock desk2d_syncun_cln_unlock
+  Delete "$0\uninstall.exe"
+desk2d_syncun_cln_rmdir:
+  RMDir "$0"
+desk2d_syncun_cln_unlock:
+  Call Desk2DReleaseNsisMutex
+
+desk2d_syncun_exit:
+  Pop $4
+  Pop $3
+  StrCpy $0 $2
+  Pop $2
+  Pop $1
+  SetErrorLevel $0
+  Pop $0
+  Quit
+
+desk2d_syncun_exec_err:
+  System::Call 'kernel32::OutputDebugStringW(w "Desk2D sync-uninstall: ExecWait failed to launch uninstall.exe")'
+  Pop $4
+  Pop $3
+  Pop $2
+  Pop $1
+  Pop $0
+  SetErrorLevel 2
+  Quit
+
+desk2d_syncun_fail:
+  System::Call 'kernel32::OutputDebugStringW(w "Desk2D sync-uninstall: preflight verification failed")'
+  Pop $4
+  Pop $3
+  Pop $2
+  Pop $1
+  Pop $0
+  SetErrorLevel 1
+  Quit
+!macroend
 
 !macro NSIS_HOOK_POSTUNINSTALL
   ; Release the cross-session directory lock AFTER all file and registry uninstall mutations

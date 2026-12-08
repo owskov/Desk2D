@@ -401,10 +401,20 @@ Function .onInit
     !insertmacro MULTIUSER_INIT
   !endif
 
+  StrCpy $Desk2DIsPassive "0"
+  StrCmp $PassiveMode 1 0 +2
+    StrCpy $Desk2DIsPassive "1"
   StrCpy $Desk2DRepairTargetDir ""
   StrCpy $Desk2DApprovedDowngradeVer ""
   StrCpy $Desk2DMaintExpectedVer ""
   StrCpy $Desk2DMaintExpectedDir ""
+  ; Supported synchronous uninstall entry point for unattended automation that needs exact worker
+  ; exit codes (including 79 if AppData recovery diagnostics fail) without NSIS bootstrap detachment:
+  ;   Desk2D-setup.exe /DESK2D_UNINSTALL [/AllUsers|/CurrentUser] [/S|/P] [/DELETEAPPDATA]
+  ${GetOptions} $CMDLINE "/DESK2D_UNINSTALL" $0
+  ${IfNot} ${Errors}
+    !insertmacro Desk2DRunSyncUninstall
+  ${EndIf}
   ; For in-app /UPDATE runs, validate /DESK2D_TARGET and WiX/MSI conflicts in .onInit
   ; (runs in GUI, /P passive, AND /S silent BEFORE any page or Section Install / SetOutPath).
   ${If} $UpdateMode = 1
@@ -420,9 +430,17 @@ Function .onInit
     ; Compare with the same installation the reinstall page would: a WiX one first
     Call FindWixInstall
     ${If} $WixSearchResult != ""
+      ClearErrors
       ReadRegStr $ExistingVersion HKLM "$WixSearchResult" "DisplayVersion"
+      ${If} ${Errors}
+        StrCpy $ExistingVersion ""
+      ${EndIf}
     ${Else}
+      ClearErrors
       ReadRegStr $ExistingVersion SHCTX "${UNINSTKEY}" "DisplayVersion"
+      ${If} ${Errors}
+        StrCpy $ExistingVersion ""
+      ${EndIf}
     ${EndIf}
     nsis_tauri_utils::SemverCompare "${VERSION}" $ExistingVersion
     Pop $VersionCompareResult
@@ -430,6 +448,10 @@ Function .onInit
     ${If} $VersionCompareResult = -1
       ${If} ${Silent}
         !insertmacro WriteErrorToConsole "$(silentDowngrades)"
+      ${ElseIf} $PassiveMode = 1
+        System::Call 'kernel32::OutputDebugStringW(w "Desk2D install: passive downgrade blocked ($ExistingVersion -> ${VERSION})")'
+        SetErrorLevel 1
+        Quit
       ${Else}
         MessageBox MB_ICONSTOP "$(silentDowngrades)"
       ${EndIf}
