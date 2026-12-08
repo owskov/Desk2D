@@ -410,7 +410,7 @@ export const CommandBar: React.FC<CommandBarProps> = ({
       </div>
 
       {/* Prompt + Clickable Option Chips + Input */}
-      <div className={`cli-input-row${activeCommand?.name === 'VPLAYER' || activeCommand?.name === 'MVIEW' ? ' cli-sheet-command' : ''}`}>
+      <div className={`cli-input-row${activeCommand ? ' cli-input-row-active' : ''}${activeCommand?.name === 'VPLAYER' || activeCommand?.name === 'MVIEW' ? ' cli-sheet-command' : ''}`}>
         <span className="cli-prompt" data-testid="cli-prompt">
           {activeCommand
             ? (uiLang === 'da' ? activeCommand.promptDa ?? activeCommand.prompt : activeCommand.prompt)

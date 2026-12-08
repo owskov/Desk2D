@@ -546,7 +546,7 @@ describe('Desk2D v4.0 Complete 46-Feature Suite (FR-001 – FR-046)', () => {
     expect(bg.result).toBe(42);
   });
 
-  it('FR-037 – FR-040: CNC/Laser kerf compensation, true-shape 2D nesting, dog-bone/finger-joint/tab-slot & G-code', () => {
+  it('FR-037 – FR-040: CNC/Laser kerf compensation, true-shape 2D nesting, dog-bone reliefs & G-code', () => {
     let doc = createBlankDocument();
     const outerPlate = makeRectPoly(doc, 0, 0, 100, 60, true);
     const innerHole = makeRectPoly(doc, 20, 20, 20, 20, true);
@@ -573,7 +573,7 @@ describe('Desk2D v4.0 Complete 46-Feature Suite (FR-001 – FR-046)', () => {
     expect(nested.sheetsUsed).toBe(1);
     expect(nested.utilizationPct).toBeGreaterThan(50);
 
-    // FR-039 Dog-bone on L-shaped pocket with concave corner + Finger-joint + Tab-slot
+    // FR-039 Dog-bone on L-shaped pocket with concave corner
     const lShape: PolylineEntity = {
       ...makeBaseProps(doc),
       type: 'polyline',
@@ -893,7 +893,7 @@ describe('Desk2D v4.0 Complete 46-Feature Suite (FR-001 – FR-046)', () => {
     expect(markupTool.mutated).toBe(true);
   });
 
-  it('Council R2 Invariants: finger-joint monotonicity, dog-bone edge budget, G-code step cap, UNITSWITCH blocks/exprs, custom PAT bounds, DOF/rollback, SVG PAR+Z->L, PDF TrueColor/CTB, section fills, ticks/wrap, worker/niche/LFF', async () => {
+  it('Council R2 Invariants: dog-bone edge budget, G-code step cap, UNITSWITCH blocks/exprs, custom PAT bounds, DOF/rollback, SVG PAR+Z->L, PDF TrueColor/CTB, section fills, ticks/wrap, worker/niche/LFF', async () => {
     const doc = createBlankDocument('R2Invariants', 'mm');
 
     // Helper: segment self-intersection test
@@ -1378,7 +1378,7 @@ describe('Desk2D v4.0 Complete 46-Feature Suite (FR-001 – FR-046)', () => {
     expect((mergedConflict.entities[0] as LineEntity).p2.x).toBe(99); // newer edit NOT overwritten!
   });
 
-  it('Council R4 Blockers & Invariants: worker-only never falls back on missing/throwing Worker, G-code tab exit & negative/sub-0.001 rejection & quantized lead-in, tab-slot max feasible count, DOF bound entity+point & parameterName, UNITSWITCH round(W), JS transient create+delete, SVG unified vertex cap, Booth O(n) closed-poly dedupe, PAT 1e-6 alignment, archtick tickExtend clip, PDF mid-luma grayscale', async () => {
+  it('Council R4 Blockers & Invariants: worker-only never falls back on missing/throwing Worker, G-code tab exit & negative/sub-0.001 rejection & quantized lead-in, DOF bound entity+point & parameterName, UNITSWITCH round(W), JS transient create+delete, SVG unified vertex cap, Booth O(n) closed-poly dedupe, PAT 1e-6 alignment, archtick tickExtend clip, PDF mid-luma grayscale', async () => {
     const baseDoc = createBlankDocument('R4Checks', 'mm');
     const sq = makeRectPoly(baseDoc, 0, 0, 40, 40, true);
     baseDoc.entities.push(sq);

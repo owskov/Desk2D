@@ -57,6 +57,8 @@ export interface SvgExportOptions {
   viewportBBox?: BBox;
   /** Emit physical CSS length units (mm/cm/in) on root <svg> width/height for 1:1 laser/CAM/Inkscape scale (default true) */
   physicalUnits?: boolean;
+  /** Decimal places to retain in drawing coordinates for precision-sensitive exports. */
+  minCoordinateDecimals?: number;
 }
 
 const SAFE_SVG_COLOR_RE =
@@ -129,7 +131,7 @@ function fmt(n: number, minDecimals = activeMinDecimals): string {
 function renderEntitySvg(
   entity: CadEntity,
   doc: CadDocument,
-  opts: Required<Omit<SvgExportOptions, 'viewportBBox' | 'physicalUnits'>>,
+  opts: Required<Pick<SvgExportOptions, 'theme' | 'monochrome' | 'padding' | 'background'>>,
   strokeScale: number,
   parentColor?: string,
   clipDefs?: string[],
@@ -777,7 +779,7 @@ function svgArrow(tip: Point2D, dirAngle: number, size: number, color: string): 
  * Export a `CadDocument` as a clean, layered, true-scale Vector SVG string.
  */
 export function exportDocumentToSvg(doc: CadDocument, options: SvgExportOptions = {}): string {
-  const opts: Required<Omit<SvgExportOptions, 'viewportBBox' | 'physicalUnits'>> = {
+  const opts: Required<Pick<SvgExportOptions, 'theme' | 'monochrome' | 'padding' | 'background'>> = {
     theme: options.theme ?? 'light',
     monochrome: options.monochrome ?? false,
     padding: options.padding ?? 20,
@@ -801,7 +803,7 @@ export function exportDocumentToSvg(doc: CadDocument, options: SvgExportOptions 
   const h = Math.max(1e-9, padded.maxY - padded.minY);
   const strokeScale = Math.max(1e-9, Math.max(w, h) / 600);
   const prevMinDecimals = activeMinDecimals;
-  activeMinDecimals = precisionForSpan(Math.min(w, h));
+  activeMinDecimals = Math.max(precisionForSpan(Math.min(w, h)), options.minCoordinateDecimals ?? 0);
 
   try {
     // Group visible entities by layer
