@@ -158,6 +158,12 @@ import {
   tryHandleV5CommandPoint,
   tryStartV5Command,
 } from './v5Commands';
+import {
+  tryComputeEngravePreview,
+  tryHandleEngraveInput,
+  tryHandleEngravePoint,
+  tryStartEngraveCommand,
+} from './engraveCommands';
 import { tryComputeAnnotatePreview, tryComputeCursorFreeAnnotatePreview, tryHandleAnnotateInput, tryHandleAnnotatePoint } from './annotateDispatch';
 import {
   tryComputeBlockXrefPreview,
@@ -880,6 +886,7 @@ export interface CommandActionResult {
     | 'dataLink'
     | 'nesting'
     | 'laserClean'
+    | 'engrave'
     | 'superhatch'
     | 'splitParts'
     | 'package';
@@ -1092,6 +1099,8 @@ export function startCommand(
   if (v4Start) return v4Start;
   const v5Start = tryStartV5Command(name, doc, selectedIds);
   if (v5Start) return v5Start;
+  const engraveStart = tryStartEngraveCommand(name, doc, selectedIds);
+  if (engraveStart) return engraveStart;
   const selEntities = doc.entities.filter(
     (e) =>
       selectedIds.has(e.id) &&
@@ -2503,6 +2512,8 @@ export function handleCommandPoint(
   if (v4Pt) return v4Pt;
   const v5Pt = tryHandleV5CommandPoint(state, worldPt, doc);
   if (v5Pt) return v5Pt;
+  const engravePt = tryHandleEngravePoint(state, worldPt, doc);
+  if (engravePt) return engravePt;
   const base = () => makeBaseProps(doc);
   const prec = doc.settings.precision;
 
@@ -4735,6 +4746,8 @@ function handleCommandInputInner(
     if (v4In) return v4In;
     const v5In = tryHandleV5CommandInput(state, rawInput, doc);
     if (v5In) return v5In;
+    const engraveIn = tryHandleEngraveInput(state, rawInput);
+    if (engraveIn) return engraveIn;
   }
   const trimmed = rawInput.trim();
   const upper = trimmed.toUpperCase();
@@ -6923,6 +6936,8 @@ export function computeCommandPreview(
   if (v3Prev) return v3Prev;
   const v4Prev = tryComputeV4Preview(state, cursor, doc);
   if (v4Prev) return v4Prev;
+  const engravePrev = tryComputeEngravePreview(state, cursor, doc);
+  if (engravePrev) return engravePrev;
   const base = () => makeBaseProps(doc);
   const entities: CadEntity[] = [];
   const rubberBands: { p1: Point2D; p2: Point2D; color?: string; dashed?: boolean }[] = [];

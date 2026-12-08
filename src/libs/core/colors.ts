@@ -129,9 +129,9 @@ export function hexToClosestAci(hex: string): number {
 
 /** Reuse the source index while it still matches the layer's current colour. */
 export function layerColorAci(layer: Layer): number {
-  const { color, colorAci } = layer;
+  const { color, colorAci, sourceTrueColor } = layer;
   return colorAci !== undefined && Number.isInteger(colorAci) && colorAci >= 1 && colorAci <= 255 &&
-    aciToHex(colorAci).toLowerCase() === color.toLowerCase()
+    (sourceTrueColor ?? aciToHex(colorAci)).toLowerCase() === color.toLowerCase()
     ? colorAci
     : hexToClosestAci(color);
 }
