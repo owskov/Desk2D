@@ -1747,10 +1747,13 @@ function formatDimMeasurement(val: number, ds: CadDocument['dimStyle'], prefix =
     const [u, l] = formatDimensionTolerances(prec, [upper, lower]);
     main += ` +${u}/-${l}`;
   } else if (ds.toleranceMode === 'limits' && (ds.toleranceUpper != null || ds.toleranceLower != null)) {
-    // The tolerances can require extra digits. A computed measurement is still rounded for display.
-    const digits = dimensionTolerancePrecision(prec, [upper, lower]);
-    const hi = (scaled + upper).toFixed(digits);
-    const lo = (scaled - lower).toFixed(digits);
+    const toleranceDigits = dimensionTolerancePrecision(prec, [upper, lower]);
+    const nominalDigits = Math.max(2, toleranceDigits);
+    // Both limits use the same rounded measurement to preserve the width of the tolerance interval.
+    const nominal = Number(scaled.toFixed(nominalDigits));
+    const digits = preservesTolerance(nominal, toleranceDigits) ? toleranceDigits : nominalDigits;
+    const hi = (nominal + upper).toFixed(digits);
+    const lo = (nominal - lower).toFixed(digits);
     main = `${prefix}${hi}/${lo}${suffix}`;
   }
   if (ds.altUnits) {

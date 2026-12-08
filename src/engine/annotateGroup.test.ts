@@ -719,6 +719,20 @@ describe('advanced_annotate_gdt control film round 2', () => {
     expect(computeDimensionGeometry({ ...dim, p2: { x: 0.3, y: 0 } }, doc).label).toBe('0.5/0.1');
   });
 
+  it('keeps the entered interval width when displaying limits for fractional nominal measurements', () => {
+    const doc = createBlankDocument();
+    const dim = {
+      ...base, id: 'limits', layer: '0', type: 'dimension' as const, dimType: 'aligned' as const,
+      p1: { x: 0, y: 0 }, p2: { x: 25.25, y: 0 }, textPos: { x: 10, y: 5 },
+    };
+    doc.dimStyle = { ...doc.dimStyle, precision: 1, toleranceMode: 'limits', toleranceUpper: 0.1, toleranceLower: 0.1 };
+    expect(computeDimensionGeometry(dim, doc).label).toBe('25.35/25.15');
+    expect(computeDimensionGeometry({ ...dim, p2: { x: 25.125, y: 0 } }, doc).label).toBe('25.23/25.03');
+    doc.dimStyle.toleranceUpper = 0.002;
+    doc.dimStyle.toleranceLower = 0.003;
+    expect(computeDimensionGeometry({ ...dim, p2: { x: 25.2537, y: 0 } }, doc).label).toBe('25.256/25.251');
+  });
+
   it('keeps new and existing dimensions separate when setting a current style, including unstyled imports', () => {
     const doc = flangeDoc();
     const dim = doc.entities.find((e) => e.type === 'dimension')!;
