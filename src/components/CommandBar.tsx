@@ -241,14 +241,16 @@ export const CommandBar: React.FC<CommandBarProps> = ({
 
   const handleKeyDown = (e: React.KeyboardEvent<HTMLInputElement>) => {
     if (e.key === 'Escape') {
-      e.preventDefault();
-      e.stopPropagation();
       if (previewTimerRef.current !== null) {
         window.clearTimeout(previewTimerRef.current);
         previewTimerRef.current = null;
       }
       clearRibbonHighlight();
       clearCliHint();
+      // An idle command line has nothing to cancel before the surrounding UI handles Escape.
+      if (!activeCommand && text === '') return;
+      e.preventDefault();
+      e.stopPropagation();
       setText('');
       onCancel();
       return;

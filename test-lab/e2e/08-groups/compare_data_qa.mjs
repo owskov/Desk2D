@@ -175,10 +175,21 @@ export default {
         assert(await confirmImport.isVisible(), 'Escape in Properties closed the Copy confirmation');
 
         const cli = page.getByTestId('cli-input');
+        const cancelCopyFromIdleCli = async () => {
+          await page.waitForFunction(() => document.activeElement?.getAttribute('data-testid') === 'cli-input', null, { timeout: 3000 });
+          assert(await cli.inputValue() === '', 'Copy Escape test requires an empty command line');
+          assert(await confirmImport.isVisible(), 'Copy confirmation was closed before Escape from the empty command line');
+          await page.keyboard.press('Escape');
+          await confirmImport.waitFor({ state: 'hidden' });
+          await page.waitForFunction(() => document.activeElement?.classList.contains('compare-import-btn'), null, { timeout: 3000 });
+          assert(await copyAdded.evaluate((button) => document.activeElement === button), 'Copy button did not regain focus');
+        };
         await cli.fill('LINE');
         await page.keyboard.press('Escape');
         assert(await cli.inputValue() === '', 'Escape did not clear the command line');
         assert(await confirmImport.isVisible(), 'Escape in the command line closed the Copy confirmation');
+        await cancelCopyFromIdleCli();
+        await copyAdded.click();
 
         const canvasPoint = await worldToPagePoint(page, 3000, 500);
         await page.mouse.click(canvasPoint.x, canvasPoint.y, { button: 'right' });
@@ -215,6 +226,17 @@ export default {
         assert(await parameters.isVisible(), 'Escape from Copy closed docked Parameters');
         await parameters.locator('.modal-header').getByRole('button', { name: 'Close', exact: true }).click();
         await parameters.waitFor({ state: 'hidden' });
+
+        for (const command of ['PARAMETERS', 'UNITS']) {
+          await copyAdded.click();
+          await submitCli(page, command);
+          const dialog = page.locator('.modal-card[role="dialog"]');
+          await dialog.waitFor();
+          if (command === 'PARAMETERS') await dialog.getByTestId('param-new-name').focus();
+          await page.keyboard.press('Escape');
+          await dialog.waitFor({ state: 'hidden' });
+          await cancelCopyFromIdleCli();
+        }
         assert(JSON.stringify((await getActiveDoc(page)).entities) === JSON.stringify(entitiesBeforeEscape),
           'Dismissing the context menus or Copy confirmation changed the drawing');
         await copyAdded.click();
