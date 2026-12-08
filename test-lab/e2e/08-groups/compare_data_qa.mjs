@@ -726,13 +726,19 @@ export default {
           'The local line was not moved to Y=50 without an assigned handle');
         await page.locator('[data-testid="file-open-input"]').setInputFiles(savedFile);
         await switchTab(/HandleOnSave_revB/);
+        const savedDoc = await getActiveDoc(page);
         await switchTab(/HandleOnSave_revA/);
 
         await clickRibbonTool(page, /^DWG Compare$/i);
+        assert((await page.locator('[data-testid="compare-target-select"] option:checked').innerText()).includes('HandleOnSave_revB'),
+          'Compare did not choose the saved revision');
         await page.getByTestId('compare-run-btn').click();
         const panel = page.getByTestId('compare-results-panel');
         const question = panel.getByTestId('compare-dxf-save-choice');
-        assert((await question.innerText()).includes('(5005, 50)') && (await question.innerText()).includes('(5005, 0)'),
+        assert(await question.isVisible(),
+          `Missing DXF save choice. Live handles: ${liveDoc.entities.map((e) => e.dxfHandle ?? '-').join(', ')}. Saved handles: ${savedDoc.entities.map((e) => e.dxfHandle ?? '-').join(', ')}. ${await panel.innerText()}`);
+        const questionText = await question.innerText();
+        assert(questionText.includes('(5005, 50)') && questionText.includes('(5005, 0)'),
           'The comparison does not locate both objects in the DXF question');
         assert(await panel.getByRole('button', { name: 'Export CSV' }).isDisabled(), 'The user can export before answering the DXF question');
         const copy = panel.getByRole('button', { name: /Copy 1 added object into this drawing/ });

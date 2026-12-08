@@ -315,6 +315,7 @@ export function compareDrawings(docA: CadDocument, docB: CadDocument, tol = 1e-6
   const sharedDrawing = Boolean(docA.id && docA.id === docB.id);
   const rawHandlesA = opts.detectMoves && !sharedDrawing ? uniqueAddresses(docA.entities, drawingHandle) : new Map<string, number | null>();
   const rawHandlesB = opts.detectMoves && !sharedDrawing ? uniqueAddresses(docB.entities, drawingHandle) : new Map<string, number | null>();
+  const bothHaveDxfHandles = rawHandlesA.size > 0 && rawHandlesB.size > 0;
   if (opts.detectMoves) {
     // Desk2D projects preserve object IDs across Save As. Separate DXF imports can reallocate handles.
     const address = sharedDrawing ? (entity: CadEntity) => entity.id : drawingHandle;
@@ -384,9 +385,9 @@ export function compareDrawings(docA: CadDocument, docB: CadDocument, tol = 1e-6
     const positionalA = onlyInA.filter((entity) => opts.dxfIdentity !== 'handles' || !drawingHandle(entity));
     const positionalB = onlyInB.filter((entity) => opts.dxfIdentity !== 'handles' || !drawingHandle(entity));
     const movedByPosition = sharedDrawing ? [] : detectMovedPairs(
-      positionalA, positionalB, cmpA, cmpB, moveTolerance, offOrNone, orderedHandles,
+      positionalA, positionalB, cmpA, cmpB, moveTolerance, offOrNone, bothHaveDxfHandles,
     ).filter(({ from, to }) => chainEndpoints.get(from) !== to);
-    if (orderedHandles && !needsDxfIdentityChoice && onlyInA.length === 1 && onlyInB.length === 1) {
+    if (bothHaveDxfHandles && !needsDxfIdentityChoice && onlyInA.length === 1 && onlyInB.length === 1) {
       const [a] = onlyInA, [b] = onlyInB;
       if (Boolean(drawingHandle(a)) !== Boolean(drawingHandle(b))) {
         const from = movePoint(a, cmpA), to = movePoint(b, cmpB);

@@ -1582,12 +1582,16 @@ describe('Post round 10 fixes', () => {
     }
   });
 
-  it('offers geometric matching for a moved line that gained a handle during DXF Save As', () => {
+  it.each([false, true])('offers matching for a moved line that gained a DXF handle: out-of-order %s', (outOfOrder) => {
     const base = createBlankDocument('Imported', 'mm');
-    base.entities = [0, 100, 200].map((x) => line(base, `at-${x}`, x, 0, x + 10, 0));
+    base.entities = [0, 100, 200].map((x, i) => ({
+      ...line(base, `at-${x}`, x, 0, x + 10, 0),
+      ...(outOfOrder ? { dxfHandle: (0x20 + i).toString(16) } : {}),
+    }));
     const open = parseDxf(writeDxf(base), base.name);
     open.entities.push(line(open, 'live', 5000, 0, 5010, 0));
     const saved = parseDxf(writeDxf(open), 'Saved');
+    if (outOfOrder) expect(parseInt(saved.entities[3].dxfHandle!, 16)).toBeLessThan(0x20);
     open.entities[3] = line(open, 'live', 5000, 50, 5010, 50);
     for (const [a, b, dy] of [[open, saved, -50], [saved, open, 50]] as const) {
       const initial = compareDrawings(a, b, 1e-6, { detectMoves: true });
