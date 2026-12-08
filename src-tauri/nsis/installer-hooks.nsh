@@ -33,6 +33,8 @@ Var Desk2DNsisRegRoot
 Var Desk2DNsisRegPid
 Var Desk2DUninstRegRoot
 Var Desk2DUninstRegPid
+Var Desk2DActiveRegRoot
+Var Desk2DActiveRegSam
 
 ; Normalizes a directory path on top of the stack by stripping surrounding quotes and trailing
 ; path separators ('\' and '/'). Preserves all registers.
@@ -822,50 +824,70 @@ desk2d_txns_done:
   Exch $0
 FunctionEnd
 
-; Flushes writable HKCU/HKLM Uninstall\Desk2D registry keys via advapi32::RegFlushKey so a
-; restored DisplayVersion is durable on disk BEFORE desk2d.txn is deleted.
-; Stack out: "1" if at least one Uninstall\Desk2D key was flushed cleanly (and zero flush errors),
-; "0" otherwise. Preserves $0-$3.
+; Flushes ONLY the active Uninstall\Desk2D hive & registry view ($Desk2DActiveRegRoot /
+; $Desk2DActiveRegSam, set in NSIS_HOOK_PREINSTALL from $MultiUser.InstallMode and ${ARCH}) via
+; advapi32::RegFlushKey using KEY_QUERY_VALUE | KEY_SET_VALUE | WOW64 view (0x0103 / 0x0203,
+; satisfying the documented Win32 RegFlushKey KEY_QUERY_VALUE contract) BEFORE clearing desk2d.txn.
+; Stack out: "1" iff opening and flushing the active Uninstall\Desk2D key both returned 0, else "0".
+; Preserves $0-$1.
 Function Desk2DFlushUninstallKey
   Push $0 ; hKey
   Push $1 ; API return code
-  Push $2 ; flushed count
-  Push $3 ; error flag
 
-  StrCpy $2 0
-  StrCpy $3 0
+  StrCmp $Desk2DActiveRegRoot "" desk2d_flush_fail
+  StrCmp $Desk2DActiveRegRoot "0" desk2d_flush_fail
+  StrCmp $Desk2DActiveRegSam "" desk2d_flush_fail
+  StrCmp $Desk2DActiveRegSam "0" desk2d_flush_fail
 
-  ; 1. Flush HKCU\Software\Microsoft\Windows\CurrentVersion\Uninstall\Desk2D if writable.
-  System::Call 'advapi32::RegOpenKeyExW(p -2147483647, w "Software\Microsoft\Windows\CurrentVersion\Uninstall\Desk2D", i 0, i 0x0102, *p .r0) i .r1'
-  IntCmp $1 0 0 desk2d_flush_try_hklm desk2d_flush_try_hklm
+  System::Call 'advapi32::RegOpenKeyExW(p $Desk2DActiveRegRoot, w "Software\Microsoft\Windows\CurrentVersion\Uninstall\Desk2D", i 0, i $Desk2DActiveRegSam, *p .r0) i .r1'
+  IntCmp $1 0 0 desk2d_flush_fail desk2d_flush_fail
   System::Call 'advapi32::RegFlushKey(p r0) i .r1'
   System::Call 'advapi32::RegCloseKey(p r0)'
-  IntCmp $1 0 desk2d_flush_hkcu_ok
-  StrCpy $3 1
-  Goto desk2d_flush_try_hklm
-desk2d_flush_hkcu_ok:
-  IntOp $2 $2 + 1
-
-desk2d_flush_try_hklm:
-  ; 2. Flush HKLM\Software\Microsoft\Windows\CurrentVersion\Uninstall\Desk2D if writable.
-  System::Call 'advapi32::RegOpenKeyExW(p -2147483646, w "Software\Microsoft\Windows\CurrentVersion\Uninstall\Desk2D", i 0, i 0x0102, *p .r0) i .r1'
-  IntCmp $1 0 0 desk2d_flush_eval desk2d_flush_eval
-  System::Call 'advapi32::RegFlushKey(p r0) i .r1'
-  System::Call 'advapi32::RegCloseKey(p r0)'
-  IntCmp $1 0 desk2d_flush_hklm_ok
-  StrCpy $3 1
-  Goto desk2d_flush_eval
-desk2d_flush_hklm_ok:
-  IntOp $2 $2 + 1
-
-desk2d_flush_eval:
-  IntCmp $3 0 0 desk2d_flush_fail desk2d_flush_fail
-  IntCmp $2 0 desk2d_flush_fail desk2d_flush_fail
+  IntCmp $1 0 0 desk2d_flush_fail desk2d_flush_fail
   StrCpy $0 "1"
   Goto desk2d_flush_done
+
 desk2d_flush_fail:
   StrCpy $0 "0"
 desk2d_flush_done:
+  Pop $1
+  Exch $0
+FunctionEnd
+
+; Deletes a file and independently confirms its absence from the directory namespace via
+; GetFileAttributesW == INVALID_FILE_ATTRIBUTES && GetLastError() in {2, 3} (distinguishing true
+; removal from STATUS_DELETE_PENDING where DeleteFileW returns nonzero while another handle keeps
+; the file alive and GetFileAttributesW returns ERROR_ACCESS_DENIED). Retries up to 8x250ms.
+; Stack in:  Push path; Call Desk2DDeleteFileConfirmed; Pop $ok
+; Stack out: "1" iff confirmed absent (error 2/3), "0" otherwise. Preserves $0-$3.
+Function Desk2DDeleteFileConfirmed
+  Exch $0 ; $0 = path
+  Push $1 ; retry counter
+  Push $2 ; GetFileAttributesW result
+  Push $3 ; GetLastError
+
+  StrCpy $1 0
+desk2d_delc_retry:
+  Push $0
+  Call Desk2DClearReadOnlySafe
+  System::Call 'kernel32::DeleteFileW(w r0)'
+  System::Call 'kernel32::GetFileAttributesW(w r0) i .r2 ?e'
+  Pop $3
+  IntCmp $2 -1 0 desk2d_delc_next desk2d_delc_next
+  IntCmp $3 2 desk2d_delc_ok
+  IntCmp $3 3 desk2d_delc_ok
+desk2d_delc_next:
+  IntOp $1 $1 + 1
+  IntCmp $1 8 desk2d_delc_fail
+  Sleep 250
+  Goto desk2d_delc_retry
+
+desk2d_delc_ok:
+  StrCpy $0 "1"
+  Goto desk2d_delc_done
+desk2d_delc_fail:
+  StrCpy $0 "0"
+desk2d_delc_done:
   Pop $3
   Pop $2
   Pop $1
@@ -1084,20 +1106,11 @@ desk2d_rec_committed:
   System::Call 'kernel32::DeleteFileW(w "$INSTDIR\uninstall.exe.preupdate")'
 
 desk2d_rec_clear_txn:
-  ; Clear read-only, retry DeleteFileW, and confirm desk2d.txn is actually absent (fail closed if stuck).
-  StrCpy $2 0
-desk2d_rec_del_retry:
+  ; Delete desk2d.txn and independently confirm absence (not STATUS_DELETE_PENDING); fail closed if stuck.
   Push "$INSTDIR\desk2d.txn"
-  Call Desk2DClearReadOnlySafe
-  System::Call 'kernel32::DeleteFileW(w "$INSTDIR\desk2d.txn") i .r4 ?e'
-  Pop $3
-  IntCmp $4 0 0 desk2d_rec_del_done desk2d_rec_del_done
-  IntCmp $3 2 desk2d_rec_del_done
-  IntCmp $3 3 desk2d_rec_del_done
-  IntOp $2 $2 + 1
-  IntCmp $2 8 desk2d_rec_fail
-  Sleep 250
-  Goto desk2d_rec_del_retry
+  Call Desk2DDeleteFileConfirmed
+  Pop $4
+  StrCmp $4 "1" 0 desk2d_rec_fail
 
 desk2d_rec_del_done:
   Delete "$INSTDIR\desk2d.txn.d2dtmp"
@@ -1796,6 +1809,16 @@ FunctionEnd
   ; 3. During /UPDATE: self-heal if a prior crash left .preupdate without desk2d.exe, require an
   ;    existing desk2d.exe in $INSTDIR, and poll up to ~3s (12 attempts, 250ms apart) to confirm
   ;    no Desk2D window holds desk2d.exe locked.
+  StrCpy $Desk2DActiveRegRoot "-2147483647" ; HKEY_CURRENT_USER
+  StrCmp $MultiUser.InstallMode "AllUsers" 0 +2
+    StrCpy $Desk2DActiveRegRoot "-2147483646" ; HKEY_LOCAL_MACHINE
+  !if "${ARCH}" == "x86"
+    ; KEY_QUERY_VALUE (0x0001) | KEY_SET_VALUE (0x0002) | KEY_WOW64_32KEY (0x0200)
+    StrCpy $Desk2DActiveRegSam 0x0203
+  !else
+    ; KEY_QUERY_VALUE (0x0001) | KEY_SET_VALUE (0x0002) | KEY_WOW64_64KEY (0x0100)
+    StrCpy $Desk2DActiveRegSam 0x0103
+  !endif
   StrCpy $Desk2DIsUpdateRun ""
   StrCmp $UpdateMode 1 0 +2
     StrCpy $Desk2DIsUpdateRun "1"
@@ -2402,75 +2425,45 @@ desk2d_postinstall_verify_loop:
   StrCmp $0 "1" 0 desk2d_postinstall_verify_retry
 
   ; Two-phase commit point (AFTER both desk2d.exe and uninstall.exe passed byte-for-byte verification):
-  ; 1. Flush the Uninstall\Desk2D registry key (RegFlushKey) so the updated DisplayVersion is
-  ;    durable on disk BEFORE committing/clearing desk2d.txn.
-  ; 2. Delete desk2d.exe.preupdate FIRST (8x250ms retry).
-  ;    - If confirmed deleted: transaction is COMMITTED -> delete uninstall.exe.preupdate and desk2d.txn.
-  ;    - If desk2d.exe.preupdate could NOT be deleted: DO NOT delete uninstall.exe.preupdate first;
-  ;      try deleting desk2d.txn (8x250ms retry) instead. Only if desk2d.txn is confirmed deleted
-  ;      (committed!) delete uninstall.exe.preupdate; if BOTH fail to delete, preserve BOTH backups
-  ;      and desk2d.txn untouched and abort so rollback stays consistent.
-  Push $2
+  ; 1. Flush the active Uninstall\Desk2D registry key (RegFlushKey with KEY_QUERY_VALUE|KEY_SET_VALUE)
+  ;    so the updated DisplayVersion is durable on disk BEFORE committing/clearing desk2d.txn.
+  ; 2. Delete desk2d.exe.preupdate FIRST via Desk2DDeleteFileConfirmed (requiring GetFileAttributesW
+  ;    to confirm ERROR_FILE_NOT_FOUND/ERROR_PATH_NOT_FOUND — never trusting STATUS_DELETE_PENDING!).
+  ;    - If confirmed absent: transaction is COMMITTED -> delete uninstall.exe.preupdate and desk2d.txn.
+  ;    - If desk2d.exe.preupdate could NOT be confirmed absent: DO NOT delete uninstall.exe.preupdate
+  ;      first; confirm absence of desk2d.txn instead. Only if desk2d.txn is confirmed absent
+  ;      (committed!) delete uninstall.exe.preupdate; if BOTH fail, preserve BOTH backups and
+  ;      desk2d.txn untouched and abort so rollback stays consistent.
   StrCmp $Desk2DIsUpdateRun "1" 0 desk2d_postinstall_commit_del
   Call Desk2DFlushUninstallKey
   Pop $0
-  StrCmp $0 "1" desk2d_postinstall_commit_del desk2d_postinstall_commit_failed
+  StrCmp $0 "1" desk2d_postinstall_commit_del desk2d_postinstall_verify_failed
 
 desk2d_postinstall_commit_del:
-  StrCpy $1 0
-desk2d_postinstall_del_mainpre_retry:
   Push "$INSTDIR\desk2d.exe.preupdate"
-  Call Desk2DClearReadOnlySafe
-  System::Call 'kernel32::DeleteFileW(w "$INSTDIR\desk2d.exe.preupdate") i .r0 ?e'
-  Pop $2
-  IntCmp $0 0 0 desk2d_postinstall_mainpre_gone desk2d_postinstall_mainpre_gone
-  IntCmp $2 2 desk2d_postinstall_mainpre_gone
-  IntCmp $2 3 desk2d_postinstall_mainpre_gone
-  IntOp $1 $1 + 1
-  IntCmp $1 8 desk2d_postinstall_mainpre_stuck
-  Sleep 250
-  Goto desk2d_postinstall_del_mainpre_retry
+  Call Desk2DDeleteFileConfirmed
+  Pop $0
+  StrCmp $0 "1" 0 desk2d_postinstall_mainpre_stuck
 
-desk2d_postinstall_mainpre_gone:
-  ; desk2d.exe.preupdate is confirmed absent -> COMMITTED! Clear flags and finish cleanup.
+  ; desk2d.exe.preupdate is confirmed absent from the namespace -> COMMITTED!
   StrCpy $Desk2DPreupdateSwapped ""
   StrCpy $Desk2DUninstSwapped ""
   StrCpy $Desk2DDisplayVersionUpdated ""
   Push "$INSTDIR\uninstall.exe.preupdate"
   Call Desk2DClearReadOnlySafe
   System::Call 'kernel32::DeleteFileW(w "$INSTDIR\uninstall.exe.preupdate")'
-  StrCpy $1 0
-desk2d_postinstall_del_txn_retry:
   Push "$INSTDIR\desk2d.txn"
-  Call Desk2DClearReadOnlySafe
-  System::Call 'kernel32::DeleteFileW(w "$INSTDIR\desk2d.txn") i .r0 ?e'
-  Pop $2
-  IntCmp $0 0 0 desk2d_postinstall_del_txn_done desk2d_postinstall_del_txn_done
-  IntCmp $2 2 desk2d_postinstall_del_txn_done
-  IntCmp $2 3 desk2d_postinstall_del_txn_done
-  IntOp $1 $1 + 1
-  IntCmp $1 8 desk2d_postinstall_del_txn_done
-  Sleep 250
-  Goto desk2d_postinstall_del_txn_retry
+  Call Desk2DDeleteFileConfirmed
+  Pop $0
+  Goto desk2d_postinstall_del_txn_done
 
 desk2d_postinstall_mainpre_stuck:
-  ; desk2d.exe.preupdate could not be deleted: commit by deleting desk2d.txn FIRST, and ONLY
-  ; delete uninstall.exe.preupdate if desk2d.txn is confirmed absent!
-  StrCpy $1 0
-desk2d_postinstall_del_txn_alt_retry:
+  ; desk2d.exe.preupdate could not be confirmed absent: commit by confirming desk2d.txn absence FIRST,
+  ; and ONLY delete uninstall.exe.preupdate if desk2d.txn is confirmed absent!
   Push "$INSTDIR\desk2d.txn"
-  Call Desk2DClearReadOnlySafe
-  System::Call 'kernel32::DeleteFileW(w "$INSTDIR\desk2d.txn") i .r0 ?e'
-  Pop $2
-  IntCmp $0 0 0 desk2d_postinstall_txn_alt_gone desk2d_postinstall_txn_alt_gone
-  IntCmp $2 2 desk2d_postinstall_txn_alt_gone
-  IntCmp $2 3 desk2d_postinstall_txn_alt_gone
-  IntOp $1 $1 + 1
-  IntCmp $1 8 desk2d_postinstall_commit_failed
-  Sleep 250
-  Goto desk2d_postinstall_del_txn_alt_retry
-
-desk2d_postinstall_txn_alt_gone:
+  Call Desk2DDeleteFileConfirmed
+  Pop $0
+  StrCmp $0 "1" 0 desk2d_postinstall_verify_failed
   StrCpy $Desk2DPreupdateSwapped ""
   StrCpy $Desk2DUninstSwapped ""
   StrCpy $Desk2DDisplayVersionUpdated ""
@@ -2479,7 +2472,6 @@ desk2d_postinstall_txn_alt_gone:
   System::Call 'kernel32::DeleteFileW(w "$INSTDIR\uninstall.exe.preupdate")'
 
 desk2d_postinstall_del_txn_done:
-  Pop $2
   Delete "$INSTDIR\desk2d.txn.d2dtmp"
   Delete "$INSTDIR\desk2d.exe.preupdate.d2dtmp"
   Delete "$INSTDIR\desk2d.exe.d2dtmp"
@@ -2490,12 +2482,6 @@ desk2d_postinstall_del_txn_done:
   Pop $1
   Pop $0
   Goto desk2d_postinstall_register
-
-desk2d_postinstall_commit_failed:
-  ; Neither commit deletion succeeded (or DisplayVersion flush failed): preserve BOTH .preupdate
-  ; backups AND desk2d.txn untouched and roll back cleanly.
-  Pop $2
-  Goto desk2d_postinstall_verify_failed
 
 desk2d_postinstall_verify_retry:
   IntOp $1 $1 + 1

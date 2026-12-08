@@ -698,8 +698,8 @@ enum StartupRecoveryAction {
 ///   * If `live_main_file_id` is unreadable/missing: fail closed (`AbortPreserveArtifacts`).
 ///   * If `live == committed_id`:
 ///     - `main_pre_exists == true`: `NSIS_HOOK_POSTINSTALL` never completed verification & commit ->
-///       `RestoreBoth` (which fails safely on the running `desk2d.exe` and preserves ALL artifacts
-///       for elevated NSIS `Desk2DReconcilePriorTxn`!).
+///       `RestoreBoth` (startup recovery explicitly refuses to overwrite the running `desk2d.exe`
+///       image and preserves ALL artifacts for elevated NSIS `Desk2DReconcilePriorTxn`!).
 ///     - `main_pre_exists == false`: `POSTINSTALL` already verified & committed -> `CleanUpOnly`
 ///       (or `RestoreUninstOnly` only if `uninstall.exe` is missing while `uninst_pre` exists).
 ///   * If `live != committed_id`: `desk2d.exe` is STILL the old binary (never swapped, even if a
@@ -763,6 +763,7 @@ mod win_assoc {
     const HKEY_LOCAL_MACHINE: HKEY = (0x8000_0002u32 as i32) as isize;
     const KEY_READ: REGSAM = 0x0002_0019;
     const KEY_WRITE: REGSAM = 0x0002_0006;
+    const KEY_QUERY_VALUE: REGSAM = 0x0001;
     const KEY_SET_VALUE: REGSAM = 0x0002;
     const KEY_WOW64_64KEY: REGSAM = 0x0100;
     const KEY_WOW64_32KEY: REGSAM = 0x0200;
@@ -1349,6 +1350,12 @@ mod win_assoc {
         {
             return None;
         }
+        // Require a stable 128-bit NTFS/ReFS File ID on the running executable so installs on
+        // FAT32/exFAT drives fall back to manual download up front instead of failing at NSIS swap.
+        let cur_exe = std::env::current_exe().ok()?;
+        if !matches!(get_file_id_128(&cur_exe), Ok(Some(_))) {
+            return None;
+        }
         Some(cleaned)
     }
 
@@ -1582,15 +1589,26 @@ mod win_assoc {
         unsafe { MoveFileExW(src_w.as_ptr(), dst_w.as_ptr(), MOVEFILE_REPLACE_WRITE_THROUGH) != 0 }
     }
 
-    fn reconcile_display_version_for_dir(dir: &std::path::Path, running_ver: &str) -> bool {
+    fn reconcile_display_version_for_dir(
+        dir: &std::path::Path,
+        running_ver: &str,
+        force_flush: bool,
+    ) -> bool {
         const DESK2D_UNINST_KEY: &str =
             "Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\Desk2D";
         let target_canon = canonicalize_win_dir(&dir.to_string_lossy());
         if target_canon.is_empty() {
             return true;
         }
-        let sam_read = KEY_READ | KEY_WOW64_64KEY;
-        let sam_write = KEY_SET_VALUE | KEY_WOW64_64KEY;
+        #[cfg(target_arch = "x86")]
+        let view_flag = KEY_WOW64_32KEY;
+        #[cfg(not(target_arch = "x86"))]
+        let view_flag = KEY_WOW64_64KEY;
+
+        let sam_read = KEY_READ | view_flag;
+        // Include KEY_QUERY_VALUE (0x0001) alongside KEY_SET_VALUE (0x0002) to satisfy the
+        // documented Win32 RegFlushKey access-right contract.
+        let sam_write_flush = KEY_QUERY_VALUE | KEY_SET_VALUE | view_flag;
         let mut all_ok = true;
 
         for root in [HKEY_CURRENT_USER, HKEY_LOCAL_MACHINE] {
@@ -1611,27 +1629,32 @@ mod win_assoc {
                 Some("DisplayVersion"),
                 sam_read,
             );
-            if current_reg.as_deref() == Some(running_ver) {
+            let already_matches = current_reg.as_deref() == Some(running_ver);
+            if already_matches && !force_flush {
                 continue;
             }
             let sub_w = to_wide(DESK2D_UNINST_KEY);
             let mut hkey: HKEY = 0;
-            let rc = unsafe { RegOpenKeyExW(root, sub_w.as_ptr(), 0, sam_write, &mut hkey) };
+            let rc = unsafe { RegOpenKeyExW(root, sub_w.as_ptr(), 0, sam_write_flush, &mut hkey) };
             if rc != ERROR_SUCCESS {
                 all_ok = false;
                 continue;
             }
-            let val_name_w = to_wide("DisplayVersion");
-            let val_data_w = to_wide(running_ver);
-            let rc_set = unsafe {
-                RegSetValueExW(
-                    hkey,
-                    val_name_w.as_ptr(),
-                    0,
-                    REG_SZ,
-                    val_data_w.as_ptr() as *const u8,
-                    (val_data_w.len() * 2) as DWORD,
-                )
+            let rc_set = if already_matches {
+                ERROR_SUCCESS
+            } else {
+                let val_name_w = to_wide("DisplayVersion");
+                let val_data_w = to_wide(running_ver);
+                unsafe {
+                    RegSetValueExW(
+                        hkey,
+                        val_name_w.as_ptr(),
+                        0,
+                        REG_SZ,
+                        val_data_w.as_ptr() as *const u8,
+                        (val_data_w.len() * 2) as DWORD,
+                    )
+                }
             };
             let rc_flush = if rc_set == ERROR_SUCCESS {
                 unsafe { RegFlushKey(hkey) }
@@ -1723,31 +1746,37 @@ mod win_assoc {
         )))
     }
 
-    /// Best-effort startup recovery serialized via the shared `desk2d.lck` (only acquires the
-    /// lock when a leftover lock, WAL marker `desk2d.txn`, `.new`, `.d2dtmp`, or `.preupdate` file
-    /// is present or cannot be confirmed absent; silently skips when unelevated in Program Files
-    /// or when an installer holds `desk2d.lck` with `share_mode(0)`):
-    /// 1. Reads raw bytes from `desk2d.txn` fail-closed (rejects reparse points, non-NotFound I/O
-    ///    errors, embedded NULs, and any payload other than `"PENDING|<53-char-ID>|<prevSemVer>"`).
-    /// 2. Uses `try_exists()` (never `.is_file()`) for `uninstall.exe`, `uninstall.exe.preupdate`,
-    ///    and `desk2d.exe.preupdate` so transient I/O/permission errors fail closed and preserve
-    ///    all recovery artifacts.
-    /// 3. Executes `decide_startup_recovery`:
-    ///    - `RestoreBoth`: restores `desk2d.exe.preupdate` FIRST (fails safely on running
-    ///      `desk2d.exe` and preserves all artifacts for elevated NSIS `Desk2DReconcilePriorTxn`),
-    ///      then `uninstall.exe.preupdate`.
-    ///    - `RestoreUninstOnly`: restores `uninstall.exe.preupdate` over `uninstall.exe`.
-    /// 4. Reconciles Uninstall `DisplayVersion` back to `running_ver` (even on artifact-preserving
-    ///    aborts so Windows Apps & Features stays aligned with the running binary).
-    /// 5. Only after all required restores AND `DisplayVersion` reconciliation succeed, clears
-    ///    read-only and removes `desk2d.txn`, `.new`, `.preupdate`, and `.d2dtmp`.
+    /// Best-effort startup recovery:
+    /// - First verifies `dir` has zero reparse points along its path.
+    /// - When no WAL/staging/backup artifacts exist (happy path), performs a fast unlocked
+    ///   read-only `DisplayVersion` check (self-healing per-user installs if a prior power loss
+    ///   dropped a lazy registry flush) without acquiring `desk2d.lck`.
+    /// - When any recovery artifact is present, serializes via `desk2d.lck` (`share_mode(0)`):
+    ///   1. Reads at most 159 bytes from `desk2d.txn` fail-closed (bounded O(1) I/O; rejects
+    ///      reparse points, non-NotFound errors, embedded NULs, oversized >158 B records, and any
+    ///      payload other than `"PENDING|<53-char-ID>|<prevSemVer>"`).
+    ///   2. Uses `try_exists()` for `uninstall.exe`, `uninstall.exe.preupdate`, and
+    ///      `desk2d.exe.preupdate` so transient lookup errors preserve all recovery artifacts.
+    ///   3. Executes `decide_startup_recovery`:
+    ///      - `RestoreBoth`: explicitly refuses to overwrite the currently running `desk2d.exe`
+    ///        image and preserves ALL recovery artifacts so elevated NSIS `Desk2DReconcilePriorTxn`
+    ///        completes full rollback cleanly.
+    ///      - `RestoreUninstOnly`: restores `uninstall.exe.preupdate` over `uninstall.exe`.
+    ///   4. Reconciles and forces a durable `RegFlushKey` on Uninstall `DisplayVersion` BEFORE
+    ///      clearing `desk2d.txn` (even if `DisplayVersion` already matches in the registry cache).
     pub fn reconcile_startup_recovery(dir: &std::path::Path, running_ver: &str) {
+        use std::io::Read;
         use std::os::windows::fs::OpenOptionsExt;
         // FILE_FLAG_DELETE_ON_CLOSE (0x0400_0000) | FILE_FLAG_OPEN_REPARSE_POINT (0x0020_0000) |
         // FILE_ATTRIBUTE_HIDDEN (0x0000_0002)
         const LOCK_FLAGS: u32 = 0x0420_0002;
         const INVALID_FILE_ATTRIBUTES: DWORD = 0xFFFF_FFFF;
         const FILE_ATTRIBUTE_REPARSE_POINT: DWORD = 0x0400;
+        const MAX_TXN_READ_BYTES: u64 = 159;
+
+        if !has_no_reparse_points_in_path(dir) {
+            return;
+        }
 
         let lock_file = dir.join("desk2d.lck");
         let txn_file = dir.join("desk2d.txn");
@@ -1780,13 +1809,9 @@ mod win_assoc {
             .iter()
             .any(|p| !matches!(p.try_exists(), Ok(false)));
         if !needs_cleanup {
-            // Always reconcile DisplayVersion even when WAL artifacts are absent (e.g. if a prior
-            // power loss dropped a lazy registry write after desk2d.txn deletion). Fast read-only
-            // check on the happy path when DisplayVersion already matches running_ver.
-            let _ = reconcile_display_version_for_dir(dir, running_ver);
-            return;
-        }
-        if !has_no_reparse_points_in_path(dir) {
+            // Fast unlocked read-only DisplayVersion check on the happy path; writes + flushes
+            // only if DisplayVersion drifted (e.g. lazy registry flush lost to power failure).
+            let _ = reconcile_display_version_for_dir(dir, running_ver, false);
             return;
         }
 
@@ -1803,31 +1828,39 @@ mod win_assoc {
         // Reject reparse point on desk2d.txn before reading.
         let txn_attr = unsafe { GetFileAttributesW(path_to_wide(&txn_file).as_ptr()) };
         if txn_attr != INVALID_FILE_ATTRIBUTES && (txn_attr & FILE_ATTRIBUTE_REPARSE_POINT) != 0 {
-            let _ = reconcile_display_version_for_dir(dir, running_ver);
+            let _ = reconcile_display_version_for_dir(dir, running_ver, false);
             return;
         }
 
-        // Fail closed on any non-NotFound read error so transient I/O errors never discard backups.
-        let txn_raw = match std::fs::read(&txn_file) {
-            Ok(b) => Some(b),
+        // Bounded read (<= 159 bytes): detects oversized >158 B journals without unbounded I/O,
+        // and fails closed on any non-NotFound read error so transient errors never discard backups.
+        let txn_raw = match std::fs::File::open(&txn_file) {
+            Ok(f) => {
+                let mut buf = Vec::with_capacity(MAX_TXN_READ_BYTES as usize);
+                if f.take(MAX_TXN_READ_BYTES).read_to_end(&mut buf).is_err() {
+                    let _ = reconcile_display_version_for_dir(dir, running_ver, false);
+                    return;
+                }
+                Some(buf)
+            }
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => None,
             Err(_) => {
-                let _ = reconcile_display_version_for_dir(dir, running_ver);
+                let _ = reconcile_display_version_for_dir(dir, running_ver, false);
                 return;
             }
         };
         let marker = super::parse_txn_marker_bytes(txn_raw.as_deref());
 
         let Ok(uninst_exists) = uninst.try_exists() else {
-            let _ = reconcile_display_version_for_dir(dir, running_ver);
+            let _ = reconcile_display_version_for_dir(dir, running_ver, false);
             return;
         };
         let Ok(uninst_pre_exists) = uninst_pre.try_exists() else {
-            let _ = reconcile_display_version_for_dir(dir, running_ver);
+            let _ = reconcile_display_version_for_dir(dir, running_ver, false);
             return;
         };
         let Ok(main_pre_exists) = main_pre.try_exists() else {
-            let _ = reconcile_display_version_for_dir(dir, running_ver);
+            let _ = reconcile_display_version_for_dir(dir, running_ver, false);
             return;
         };
 
@@ -1835,7 +1868,7 @@ mod win_assoc {
             match get_file_id_128(&main_exe) {
                 Ok(id_opt) => id_opt,
                 Err(()) => {
-                    let _ = reconcile_display_version_for_dir(dir, running_ver);
+                    let _ = reconcile_display_version_for_dir(dir, running_ver, false);
                     return;
                 }
             }
@@ -1877,7 +1910,10 @@ mod win_assoc {
             super::StartupRecoveryAction::CleanUpOnly => true,
         };
 
-        let ver_ok = reconcile_display_version_for_dir(dir, running_ver);
+        // Force RegFlushKey before clearing a pending WAL even if DisplayVersion already matches in
+        // the registry cache (in case an earlier startup wrote the value but failed RegFlushKey).
+        let force_flush = restore_ok && txn_raw.is_some();
+        let ver_ok = reconcile_display_version_for_dir(dir, running_ver, force_flush);
         if !restore_ok || !ver_ok {
             return;
         }
@@ -3365,11 +3401,23 @@ mod tests {
 
         let valid_pending = format!("PENDING|{id_new}|1.0.0-beta.5");
         let nul_injected = format!("PENDING|{id_new}|1.0.0-beta.5\0junk");
+        let ver_96 = format!("1.0.0-{}", "a".repeat(90)); // exact 96 chars -> 158 bytes total
+        let ver_97 = format!("1.0.0-{}", "a".repeat(91)); // 97 chars -> 159 bytes total
+        let pending_158 = format!("PENDING|{id_new}|{ver_96}");
+        let pending_159 = format!("PENDING|{id_new}|{ver_97}");
+        assert_eq!(ver_96.len(), 96);
+        assert_eq!(pending_158.len(), 158);
+        assert_eq!(pending_159.len(), 159);
         assert_eq!(parse_txn_marker_bytes(None), TxnMarker::Absent);
         assert_eq!(
             parse_txn_marker_bytes(Some(valid_pending.as_bytes())),
             TxnMarker::Pending(id_new.to_string())
         );
+        assert_eq!(
+            parse_txn_marker_bytes(Some(pending_158.as_bytes())),
+            TxnMarker::Pending(id_new.to_string())
+        );
+        assert_eq!(parse_txn_marker_bytes(Some(pending_159.as_bytes())), TxnMarker::Invalid);
         assert_eq!(parse_txn_marker_bytes(Some(nul_injected.as_bytes())), TxnMarker::Invalid);
         assert_eq!(parse_txn_marker_bytes(Some(b"")), TxnMarker::Invalid);
         assert_eq!(parse_txn_marker_bytes(Some(b"ROLLBACK")), TxnMarker::Invalid);
@@ -3383,7 +3431,7 @@ mod tests {
             StartupRecoveryAction::AbortPreserveArtifacts
         );
         // b) Post-swap crash/failed POSTINSTALL verification (live == new AND main_pre STILL exists) ->
-        //    RestoreBoth (fails safely on running desk2d.exe and preserves all artifacts for NSIS!).
+        //    RestoreBoth (startup recovery explicitly refuses to overwrite running desk2d.exe and preserves all artifacts for NSIS!).
         assert_eq!(
             decide_startup_recovery(&pending_new, Some(id_new), true, true, true),
             StartupRecoveryAction::RestoreBoth
