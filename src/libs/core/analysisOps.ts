@@ -15,6 +15,8 @@ export interface DwgCompareResult {
   moved?: DwgCompareMovedPair[];
   /** Position and DXF handle matches can imply different additions or removals. */
   needsDxfIdentityChoice?: boolean;
+  /** One otherwise unmatched pair has identical geometry but only one member has a DXF handle. */
+  possibleDxfSaveMove?: { from: Point2D; to: Point2D };
   /** Objects skipped because their layer is off/frozen or the object is hidden (opt-in via `skipHiddenLayers`). */
   skippedHidden?: number;
   /**
@@ -46,6 +48,8 @@ export interface DwgCompareOptions {
   detectMoves?: boolean;
   /** Explicit choice for independent revisions when DXF handles disagree with in-place geometry. */
   dxfIdentity?: 'positions' | 'handles';
+  /** Explicitly link the one candidate that may have gained its DXF handle during Save As. */
+  matchDxfSaveMove?: boolean;
 }
 /** Keys that differ between revisions without being a drawing change (internal ids, DXF handles, import diagnostics). */
 const COMPARE_IGNORED_KEYS = new Set(['id', 'dxfHandle', 'importedZ']);
@@ -171,64 +175,39 @@ function usesOrderedHandles(entities: readonly CadEntity[]): boolean {
 function displacedHandleMoves(
   candidates: IndexedMove[], unchanged: ReadonlyMap<number, number>,
   entsA: CadEntity[], entsB: CadEntity[],
-  rawA: CadEntity[], rawB: CadEntity[], uniqueA: ReadonlyMap<string, number | null>, uniqueB: ReadonlyMap<string, number | null>,
-  orderedHandles: boolean, tol: number,
+  docA: CadDocument, docB: CadDocument, uniqueA: ReadonlyMap<string, number | null>, uniqueB: ReadonlyMap<string, number | null>,
+  orderedHandles: boolean,
 ) {
   const confirmed: IndexedMove[] = [];
-  const ambiguousA = new Set<CadEntity>();
-  const ambiguousB = new Set<CadEntity>();
-  let identityConflict = false;
-  if (candidates.length === 0) return { confirmed, ambiguousA, ambiguousB, identityConflict };
+  const disputed: IndexedMove[] = [];
+  const chainEndpoints = new Map<CadEntity, CadEntity>();
+  if (candidates.length === 0) return { confirmed, disputed, chainEndpoints };
   const unchangedInB = new Map(Array.from(unchanged, ([a, b]) => [b, a]));
   const byA = new Map(candidates.map((move) => [move.a, move]));
-  const anchoredIdentity = new Set<string>();
-  const shiftedAnchors = new Map<string, Set<number>>();
-  for (const [a, b] of unchanged) {
+  const stableAnchor = [...unchanged].some(([a, b]) => {
     const handleA = drawingHandle(entsA[a]), handleB = drawingHandle(entsB[b]);
-    if (!handleA || !handleB) continue;
-    const family = moveFamily(entsA[a]);
-    if (handleA === handleB) {
-      if (uniqueA.get(handleA) != null && uniqueB.get(handleA) != null) anchoredIdentity.add(family);
-    } else {
-      const anchors = shiftedAnchors.get(family) ?? new Set<number>();
-      anchors.add(a);
-      shiftedAnchors.set(family, anchors);
-    }
-  }
-  const countDelta = new Map<string, number>();
-  for (const [entities, delta] of [[entsA, -1], [entsB, 1]] as const) {
-    for (const entity of entities) {
-      if (!drawingHandle(entity)) continue;
-      const family = moveFamily(entity);
-      countDelta.set(family, (countDelta.get(family) ?? 0) + delta);
-    }
-  }
-  // A handle reassigned to an incompatible object is evidence of reallocation. In
-  // particular, attributes can leave holes in the top-level handles after an INSERT.
-  const reallocated = new Set<string>();
-  if (orderedHandles) {
-    for (const [handle, indexA] of uniqueA) {
-      const indexB = uniqueB.get(handle);
-      if (indexA == null || indexB == null) continue;
-      const familyA = moveFamily(rawA[indexA]), familyB = moveFamily(rawB[indexB]);
-      if (familyA === familyB) continue;
-      reallocated.add(familyA);
-      reallocated.add(familyB);
-    }
-  }
+    return handleA && handleA === handleB && uniqueA.get(handleA) != null && uniqueB.get(handleA) != null;
+  });
+  const inPlaceA = new Set([...unchanged.keys()].map((a) => entsA[a]));
+  const inPlaceB = new Set([...unchanged.values()].map((b) => entsB[b]));
+  const attributesA = new Set(docA.dxfAttributeHandles);
+  const attributesB = new Set(docB.dxfAttributeHandles);
   const replacementHandle = (
-    entity: CadEntity, own: ReadonlyMap<string, number | null>,
-    other: ReadonlyMap<string, number | null>, otherEntities: CadEntity[],
+    entity: CadEntity, own: ReadonlyMap<string, number | null>, other: ReadonlyMap<string, number | null>,
+    otherEntities: CadEntity[], inPlace: ReadonlySet<CadEntity>, attributeHandles: ReadonlySet<string>,
   ) => {
     const handle = drawingHandle(entity);
-    if (!handle || own.get(handle) == null) return false;
+    if (!handle || own.get(handle) == null || attributeHandles.has(handle)) return false;
     if (!other.has(handle)) return true;
     const index = other.get(handle);
-    return orderedHandles && index != null && entity.type !== otherEntities[index].type;
+    if (!orderedHandles || index == null) return false;
+    const occupant = otherEntities[index];
+    return inPlace.has(occupant) && moveFamily(entity) !== moveFamily(occupant);
   };
   for (const first of candidates) {
     const atOldPosition = unchanged.get(first.a);
-    const replaced = atOldPosition !== undefined && replacementHandle(entsB[atOldPosition], uniqueB, uniqueA, rawA);
+    const replaced = atOldPosition !== undefined
+      && replacementHandle(entsB[atOldPosition], uniqueB, uniqueA, docA.entities, inPlaceA, attributesA);
     if (atOldPosition !== undefined && !replaced) continue;
     const chain = [first];
     let tail: IndexedMove | undefined = first;
@@ -236,43 +215,31 @@ function displacedHandleMoves(
     while (tail) {
       const previousPosition = unchangedInB.get(tail.b);
       if (previousPosition === undefined) break;
-      replacedAtDestination = replacementHandle(entsA[previousPosition], uniqueA, uniqueB, rawB);
+      replacedAtDestination = replacementHandle(entsA[previousPosition], uniqueA, uniqueB, docB.entities, inPlaceB, attributesB);
       if (replacedAtDestination) break;
       tail = byA.get(previousPosition);
       if (tail) chain.push(tail);
     }
     if (!tail) continue;
-    const family = moveFamily(first.pair.from);
     if (replaced || replacedAtDestination) {
-      if (replaced && replacedAtDestination) continue;
-      // Reusing a position is ambiguous without an independent same-handle match. For ordered
-      // handles also require a consistent motion along the chain instead of a wrap after renumbering.
-      if (!anchoredIdentity.has(family) || (orderedHandles && chain.some(({ pair }) => Math.hypot(pair.dx - first.pair.dx, pair.dy - first.pair.dy) > tol))) continue;
+      if (!stableAnchor || (replaced && replacedAtDestination)) continue;
       if (orderedHandles) {
-        const anchors = shiftedAnchors.get(family);
-        const shiftedInChain = new Set(chain.map(({ a }) => a));
-        const previousAtTail = unchangedInB.get(tail.b);
-        if (previousAtTail !== undefined) shiftedInChain.add(previousAtTail);
-        if ((chain.length === 1 && reallocated.has(family)) || (anchors && [...anchors].some((a) => !shiftedInChain.has(a)))) {
-          if (atOldPosition === undefined) ambiguousA.add(first.pair.from);
-          if (!unchangedInB.has(tail.b)) ambiguousB.add(tail.pair.to);
-          continue;
-        }
-        identityConflict = true;
+        // A reversal across occupied places is consistent with re-export after an insertion.
+        // Keep those exact position matches. Unequal distances alone do not rule out a real move.
+        if (chain.some(({ pair }) => pair.dx * first.pair.dx + pair.dy * first.pair.dy < 0)) continue;
+        disputed.push(...chain);
+        continue;
       }
     } else if (chain.length > 1 && orderedHandles) {
-      // A bulk renumbering can move each handle up one index. Keep the verified in-place matches.
-      // Use counts only for compatible objects, so independent edits leave this decision alone.
-      if (!countDelta.get(family)) {
-        ambiguousA.add(first.pair.from);
-        ambiguousB.add(tail.pair.to);
-        identityConflict = true;
-      }
+      // The exact positions and the handles both explain this chain. A nearest-neighbour
+      // fallback must not collapse its two ends into a third interpretation.
+      chainEndpoints.set(first.pair.from, tail.pair.to);
+      disputed.push(...chain);
       continue;
     }
     for (const move of chain) confirmed.push(move);
   }
-  return { confirmed, ambiguousA, ambiguousB, identityConflict };
+  return { confirmed, disputed, chainEndpoints };
 }
 
 function detectMovedPairs(
@@ -386,10 +353,11 @@ export function compareDrawings(docA: CadDocument, docB: CadDocument, tol = 1e-6
   };
   matchAtSamePosition();
   const orderedHandles = Boolean(opts.detectMoves) && !sharedDrawing && usesOrderedHandles(docA.entities) && usesOrderedHandles(docB.entities);
-  const { confirmed, ambiguousA, ambiguousB, identityConflict } = displacedHandleMoves(
-    handleCandidates, unchangedMatches, entsA, entsB, docA.entities, docB.entities, rawHandlesA, rawHandlesB, orderedHandles, moveTolerance,
+  const { confirmed, disputed, chainEndpoints } = displacedHandleMoves(
+    handleCandidates, unchangedMatches, entsA, entsB, docA, docB, rawHandlesA, rawHandlesB, orderedHandles,
   );
-  const trustedMoves = opts.dxfIdentity === 'handles' ? handleCandidates : opts.dxfIdentity === 'positions' ? [] : confirmed;
+  const needsDxfIdentityChoice = disputed.length > 0 && !opts.dxfIdentity;
+  const trustedMoves = opts.dxfIdentity === 'handles' ? [...confirmed, ...disputed] : opts.dxfIdentity === 'positions' ? [] : confirmed;
   if (trustedMoves.length > 0) {
     const movedInB = new Set(trustedMoves.map(({ b }) => b));
     for (const { pair } of trustedMoves) matchedMoves.set(pair.from, pair);
@@ -411,22 +379,25 @@ export function compareDrawings(docA: CadDocument, docB: CadDocument, tol = 1e-6
   let onlyInB = entsB.filter((_,i) => !used.has(i));
   let removed = onlyInA;
   let moved: DwgCompareMovedPair[] | undefined;
-  let mixedHandleConflict = false;
+  let possibleDxfSaveMove: DwgCompareResult['possibleDxfSaveMove'];
   if (opts.detectMoves) {
-    const positionalA = onlyInA.filter((entity) => !ambiguousA.has(entity) && (opts.dxfIdentity !== 'handles' || !drawingHandle(entity)));
-    const positionalB = onlyInB.filter((entity) => !ambiguousB.has(entity) && (opts.dxfIdentity !== 'handles' || !drawingHandle(entity)));
-    const separateHandles = orderedHandles && opts.dxfIdentity !== 'positions';
+    const positionalA = onlyInA.filter((entity) => opts.dxfIdentity !== 'handles' || !drawingHandle(entity));
+    const positionalB = onlyInB.filter((entity) => opts.dxfIdentity !== 'handles' || !drawingHandle(entity));
     const movedByPosition = sharedDrawing ? [] : detectMovedPairs(
-      positionalA, positionalB, cmpA, cmpB, moveTolerance, offOrNone, separateHandles,
-    );
-    const fromIds = new Set(movedByPosition.map((m) => m.from)), toIds = new Set(movedByPosition.map((m) => m.to));
-    if (separateHandles && !opts.dxfIdentity && !identityConflict &&
-        (positionalA.some((e) => !drawingHandle(e)) || positionalB.some((e) => !drawingHandle(e)))) {
-      // A new CAD object can get its first DXF handle during Save As. Offer a geometry
-      // match before treating it as a removal and an addition in Copy or CSV.
-      mixedHandleConflict = detectMovedPairs(positionalA, positionalB, cmpA, cmpB, moveTolerance, offOrNone)
-        .some(({ from, to }) => Boolean(drawingHandle(from)) !== Boolean(drawingHandle(to)));
+      positionalA, positionalB, cmpA, cmpB, moveTolerance, offOrNone, orderedHandles,
+    ).filter(({ from, to }) => chainEndpoints.get(from) !== to);
+    if (orderedHandles && !needsDxfIdentityChoice && onlyInA.length === 1 && onlyInB.length === 1) {
+      const [a] = onlyInA, [b] = onlyInB;
+      if (Boolean(drawingHandle(a)) !== Boolean(drawingHandle(b))) {
+        const from = movePoint(a, cmpA), to = movePoint(b, cmpB);
+        const pair = from && to && movedPair(a, b, to.x - from.x, to.y - from.y, cmpA, to, compareSignature(b, cmpB, offOrNone), moveTolerance, offOrNone);
+        // Never pair independent additions merely because their geometry matches. Show the
+        // exact locations so the user can link the pair only when it is the same saved object.
+        if (pair && opts.matchDxfSaveMove === true) movedByPosition.push(pair);
+        else if (pair && from && to && opts.matchDxfSaveMove === undefined) possibleDxfSaveMove = { from, to };
+      }
     }
+    const fromIds = new Set(movedByPosition.map((m) => m.from)), toIds = new Set(movedByPosition.map((m) => m.to));
     removed = onlyInA.filter((e) => !fromIds.has(e));
     onlyInB = onlyInB.filter((e) => !toIds.has(e));
     for (const pair of movedByPosition) matchedMoves.set(pair.from, pair);
@@ -459,7 +430,8 @@ export function compareDrawings(docA: CadDocument, docB: CadDocument, tol = 1e-6
     revClouds,
     summary: `${removed.length} removed, ${onlyInB.length} added${movedPart}, ${unchanged.length} unchanged${hiddenPart}`,
     ...(moved ? { moved } : {}),
-    ...((identityConflict || mixedHandleConflict) && !opts.dxfIdentity ? { needsDxfIdentityChoice: true } : {}),
+    ...(needsDxfIdentityChoice ? { needsDxfIdentityChoice: true } : {}),
+    ...(possibleDxfSaveMove ? { possibleDxfSaveMove } : {}),
     ...(opts.skipHiddenLayers ? { skippedHidden } : {}),
     comparedBlocks: docB.blocks,
     ...(cmpB !== docB ? { shownBlocks: cmpB.blocks } : {}),

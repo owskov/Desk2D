@@ -1006,6 +1006,8 @@ export interface CadDocument {
   version: string;
   entities: CadEntity[];
   layers: Layer[];
+  /** DXF handles consumed by ATTRIB and SEQEND records in the imported entity section. */
+  dxfAttributeHandles?: string[];
   currentLayer: string;
   blocks: Record<string, BlockDefinition>;
   dimStyle: DimStyle;

@@ -2327,6 +2327,7 @@ interface EntitySeqOptions {
   viewportsOut?: RawDxfViewport[];
   /** Optional collector for unsupported entity type names encountered in this sequence. */
   skipped?: { count: number; types: Set<string> };
+  attributeHandles?: Set<string>;
   /** Parsed document DIMSTYLE context for TOLERANCE text height resolution. */
   entityCtx?: ParseEntityCtx;
   /** Shared document-wide expansion budget for MINSERT arrays and tables. */
@@ -2350,6 +2351,11 @@ const IGNORED_AUX_ENTITY_TYPES = new Set([
 function parseEntitySequence(pairs: DxfPair[], opts: EntitySeqOptions = {}): CadEntity[] {
   const entities: CadEntity[] = [];
   const { paperOut, viewportsOut, skipped } = opts;
+  const recordAttributeHandle = (pair: DxfPair) => {
+    if (pair.code !== 5 || !opts.attributeHandles) return;
+    const handle = pair.value.trim().toUpperCase().replace(/^0+(?=[0-9A-F])/, '');
+    if (/^[0-9A-F]{1,16}$/.test(handle) && handle !== '0' && handle !== 'FFFFFFFFFFFFFFFF') opts.attributeHandles.add(handle);
+  };
   let i = 0;
 
   while (i < pairs.length) {
@@ -2530,7 +2536,7 @@ function parseEntitySequence(pairs: DxfPair[], opts: EntitySeqOptions = {}): Cad
           const subType = pairs[i].value.toUpperCase();
           if (subType === 'SEQEND') {
             i++;
-            while (i < pairs.length && pairs[i].code !== 0) i++;
+            while (i < pairs.length && pairs[i].code !== 0) recordAttributeHandle(pairs[i++]);
             break;
           }
           if (subType !== 'ATTRIB') break;
@@ -2557,7 +2563,8 @@ function parseEntitySequence(pairs: DxfPair[], opts: EntitySeqOptions = {}): Cad
           let aFlipOcs = false;
           while (i < pairs.length && pairs[i].code !== 0) {
             const p = pairs[i++];
-            if (p.code === 2) tag = decodeDxfSymbolName(p.value.trim());
+            if (p.code === 5) recordAttributeHandle(p);
+            else if (p.code === 2) tag = decodeDxfSymbolName(p.value.trim());
             else if (p.code === 1) val = decodeAutoCadText(p.value);
             else if (p.code === 70) aFlags = parseInt(p.value, 10) || 0;
             else if (p.code === 10) {
@@ -3336,13 +3343,16 @@ export function parseDxfWithStats(
           defaultDimStyle: { ...doc.dimStyle, ...headerDimPatch },
           budget: docBudget,
         };
+        const attributeHandles = new Set<string>();
         entities = parseEntitySequence(secPairs, {
           paperOut: primaryPaperEntities,
           viewportsOut: primaryPaperViewports,
           skipped,
+          attributeHandles,
           entityCtx,
           budget: docBudget,
         });
+        if (attributeHandles.size > 0) doc.dxfAttributeHandles = [...attributeHandles];
       } else if (secName === 'OBJECTS') {
         let k = 0;
         while (k < secPairs.length) {

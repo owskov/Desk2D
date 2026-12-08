@@ -702,9 +702,56 @@ export default {
         await clickRibbonTool(page, /^DWG Compare$/i);
         await page.getByTestId('compare-run-btn').click();
         await page.locator('.doc-tab', { hasText: /IdentityChoice_revB/ }).locator('.doc-tab-close').click();
-        assert((await choice.innerText()).includes('Reopen the compared drawing'),
+        assert((await choice.innerText()).includes('Reopen the compared drawing') &&
+          await panel.getByRole('button', { name: 'Export CSV' }).isDisabled() &&
+          await panel.getByRole('button', { name: /Copy 2 added objects into this drawing/ }).isDisabled(),
           'Export remains disabled without recovery guidance after closing the other drawing');
+        await capture('01-dwgcompare-identity-closed');
         return 'An independent circle leaves the match choice intact. Both moves are exported, the chosen copy adds the intended objects, and a closed drawing has recovery guidance';
+      });
+
+      await recordStep('DWG Compare', 'Identify the same line after it gained a handle during DXF export', 'Actionable feedback', async () => {
+        const liveFile = path.join(tmpDir, 'HandleOnSave_revA.dxf');
+        fs.writeFileSync(liveFile, makeRenumberedLineDxf('A'));
+        await page.locator('[data-testid="file-open-input"]').setInputFiles(liveFile);
+        await switchTab(/HandleOnSave_revA/);
+        for (const arg of ['LINE', '5000,0', '5010,0']) await submitCli(page, arg);
+        await page.keyboard.press('Escape');
+        const [saved] = await Promise.all([page.waitForEvent('download', { timeout: 10000 }), submitCli(page, 'DXFOUT')]);
+        const savedFile = path.join(tmpDir, 'HandleOnSave_revB.dxf');
+        await saved.saveAs(savedFile);
+        for (const arg of ['MOVE', 'W', '4999,-1', '5011,1', '', '5000,0', '5000,50']) await submitCli(page, arg);
+        const liveDoc = await getActiveDoc(page);
+        assert(liveDoc.entities.some((e) => e.type === 'line' && e.p1.x === 5000 && e.p1.y === 50 && !e.dxfHandle),
+          'The local line was not moved to Y=50 without an assigned handle');
+        await page.locator('[data-testid="file-open-input"]').setInputFiles(savedFile);
+        await switchTab(/HandleOnSave_revB/);
+        await switchTab(/HandleOnSave_revA/);
+
+        await clickRibbonTool(page, /^DWG Compare$/i);
+        await page.getByTestId('compare-run-btn').click();
+        const panel = page.getByTestId('compare-results-panel');
+        const question = panel.getByTestId('compare-dxf-save-choice');
+        assert((await question.innerText()).includes('(5005, 50)') && (await question.innerText()).includes('(5005, 0)'),
+          'The comparison does not locate both objects in the DXF question');
+        assert(await panel.getByRole('button', { name: 'Export CSV' }).isDisabled(), 'The user can export before answering the DXF question');
+        const copy = panel.getByRole('button', { name: /Copy 1 added object into this drawing/ });
+        assert(await copy.isDisabled(), 'The user can copy an unresolved DXF object');
+        await capture('01-dwgcompare-save-choice');
+        await question.getByRole('button', { name: 'Keep separate' }).click();
+        assert(await copy.isEnabled(), 'Keeping the objects separate did not preserve the Copy candidate');
+
+        await panel.getByRole('button', { name: 'Compare again…' }).click();
+        await page.getByTestId('compare-run-btn').click();
+        await question.getByRole('button', { name: 'Match as a move' }).click();
+        assert(await panel.getByTestId('compare-count-moved').innerText() === '1' && await copy.count() === 0,
+          'Matching the same saved line should show one move and no copy');
+        const download = page.waitForEvent('download', { timeout: 5000 });
+        await panel.getByRole('button', { name: 'Export CSV' }).click();
+        const csv = await readDownload(await download);
+        assert(csv.includes('moved by X 0 / Y -50'), 'The exported CSV did not retain the chosen Y move');
+        await capture('01-dwgcompare-save-move');
+        return 'The question locates both objects; separate objects remain copyable, and matching the saved line gives one move in CSV';
       });
 
       ctx.assert(guards.telemetry.pageErrors.length === 0 && guards.telemetry.consoleErrors.length === 0,
