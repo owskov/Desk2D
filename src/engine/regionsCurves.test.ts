@@ -490,6 +490,85 @@ describe('REGION & 2D booleans — verb-first, keep originals, clear messages', 
     }
   });
 
+  it('keeps both straight boundaries of a narrow REGION ring when filling or exporting it', async () => {
+    const { parseDxf, writeDxf } = await import('@dxf/index');
+    const pointAt = (radius: number, angle: number) => ({ x: radius * Math.cos(angle), y: radius * Math.sin(angle) });
+    const polygon = (id: string, radius: number): CadEntity => ({
+      ...base, id, type: 'polyline', closed: true,
+      vertices: Array.from({ length: 64 }, (_, i) => pointAt(radius, i * Math.PI / 32)),
+    });
+    const doc = createBlankDocument('straight ring', 'mm');
+    doc.entities = [polygon('outer', 5000)];
+    const region = apply(doc, finishPickedBoolean('REGION', doc, ['outer']));
+    const source = { ...region, entities: [...region.entities, polygon('cutout', 4995)] };
+    const cut = apply(source, finishPickedBoolean('SUBTRACT', source, source.entities.map((e) => e.id)));
+    const reopened = parseDxf(writeDxf(cut), 'straight-ring.dxf');
+    const [outline] = reopened.entities.filter((e) => e.type === 'region');
+    const material = pointAt(4991, Math.PI / 64);
+    const outside = pointAt(4997, Math.PI / 64);
+    expect(outline.loops.map((loop) => loop.length)).toEqual([64, 64]);
+    expect(pointInLoops(material, outline.loops)).toBe(true);
+    expect(pointInLoops(outside, outline.loops)).toBe(false);
+    for (const hatchIslandMode of ['normal', 'outer', 'ignore'] as const) {
+      const current = { ...reopened, settings: { ...reopened.settings, hatchIslandMode } };
+      for (const command of ['HATCH', 'GRADIENT'] as const) {
+        const started = startCommand(command, current, new Set()).nextState!;
+        resetFillAreaHoverCache();
+        expect(computeCommandPreview(started, material, current).entities.length).toBeGreaterThan(0);
+        resetFillAreaHoverCache();
+        expect(computeCommandPreview(started, outside, current).entities).toHaveLength(0);
+        expect(handleCommandPoint(started, outside, current, 0.01).pushUndo).not.toBe(true);
+        for (const result of [
+          handleCommandPoint(started, material, current, 0.01),
+          handleCommandPoint(started, pointAt(4997, 0), current, 0.01),
+          startCommand(command, current, new Set([outline.id])),
+        ]) {
+          expect(result.pushUndo).toBe(true);
+          const exported = parseDxf(writeDxf(apply(current, result)), 'straight-ring-fill.dxf');
+          const fill = exported.entities.find((e) => e.type === 'hatch' || e.type === 'gradient')!;
+          expect(fill.loops.map((loop) => loop.length)).toEqual([64, 64]);
+          expect(pointInLoops(material, fill.loops)).toBe(true);
+          expect(pointInLoops(outside, fill.loops)).toBe(false);
+        }
+      }
+    }
+    const [ringArea] = groupSelectedFillAreas([outline, circle('distant', 11000, 0, 40)]);
+    expect(ringArea.map((loop) => loop.length)).toEqual([64, 64]);
+  });
+
+  it('covers the pick between the retained native circle and the coincident REGION chords', async () => {
+    const { parseDxf, writeDxf } = await import('@dxf/index');
+    const doc = createBlankDocument('retained circle', 'mm');
+    const retained = circle('outer', 200, 150, 40);
+    const sample = (radius: number, phase = 0) => Array.from({ length: 65 }, (_, i) => {
+      const a = phase + 2 * Math.PI * i / 65;
+      return { x: 200 + radius * Math.cos(a), y: 150 + radius * Math.sin(a) };
+    });
+    const small = { ...base, id: 'small', type: 'region' as const, loops: [sample(40, 0.013), sample(1).reverse()] };
+    const large = { ...base, id: 'large', type: 'region' as const, loops: [sample(40, 0.015), sample(6).reverse()] };
+    const pick = { x: 239.921854, y: 151.961235 };
+    const cutout = { x: 203, y: 150 };
+    expect(pointInLoops(pick, small.loops)).toBe(false);
+    expect(pointInLoops(pick, large.loops)).toBe(false);
+    for (const entities of [[retained, small, large], [retained, large, small]]) {
+      const current = parseDxf(writeDxf({ ...doc, entities }), 'coincident-circles.dxf');
+      for (const command of ['HATCH', 'GRADIENT'] as const) {
+        const started = startCommand(command, current, new Set()).nextState!;
+        resetFillAreaHoverCache();
+        const preview = computeCommandPreview(started, pick, current).entities;
+        expect(preview.length).toBeGreaterThan(0);
+        const result = handleCommandPoint(started, pick, current, 0.01);
+        expect(result.pushUndo).toBe(true);
+        const exported = parseDxf(writeDxf(apply(current, result)), 'coincident-fill.dxf');
+        const fill = exported.entities.find((e) => e.type === 'hatch' || e.type === 'gradient')!;
+        expect(fill.loops).toHaveLength(2);
+        expect(pointInLoops(pick, fill.loops)).toBe(true);
+        expect(pointInLoops({ x: 230, y: 150 }, fill.loops)).toBe(true);
+        expect(pointInLoops(cutout, fill.loops)).toBe(false);
+      }
+    }
+  });
+
   it('resolves equal-area cutouts on coincident regions consistently when the document order changes', () => {
     const doc = createBlankDocument('equal cutouts', 'mm');
     const sample = (x: number, radius: number) => Array.from({ length: 64 }, (_, i) => ({
