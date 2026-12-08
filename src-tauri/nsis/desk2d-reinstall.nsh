@@ -128,27 +128,48 @@ FunctionEnd
     !endif
   ${EndIf}
   !if "${ALLOWDOWNGRADES}" == "true"
-    ; Handle non-SemVer existing DisplayVersion in interactive repair so it is never a dead end
-    ; while still blocking passive /P runs and requiring interactive confirmation.
+    ; Handle non-SemVer OR empty/unreadable (e.g. REG_DWORD) existing DisplayVersion in repair
+    ; mode: block passive /P runs safely, and require interactive IDYES confirmation in GUI.
     ${If} $VersionCompareResult <> -1
-    ${AndIf} $ExistingVersion != ""
-      nsis_tauri_utils::SemverCompare $ExistingVersion "__INVALID__"
-      Pop $0
-      ${If} $0 != "1"
-        IfSilent desk2d_rep_nsv_done_${_uid}
-        ${If} $PassiveMode = 1
-          SetErrorLevel 1
-          Quit
-        ${EndIf}
-        MessageBox MB_YESNO|MB_ICONEXCLAMATION \
-          "An unrecognized version of ${PRODUCTNAME} ($ExistingVersion) is registered in $Desk2DRepairTargetDir alongside an unfinished update recovery file.$\r$\n$\r$\nDo you want to repair it using ${PRODUCTNAME} ${VERSION}?" \
-          /SD IDNO IDYES desk2d_rep_nsv_allow_${_uid}
+      ClearErrors
+      ReadRegStr $1 SHCTX "${UNINSTKEY}" "UninstallString"
+      ClearErrors
+      ReadRegStr $0 SHCTX "${UNINSTKEY}" "DisplayVersion"
+      IfErrors desk2d_rep_empty_ver_${_uid}
+      StrCmp $0 "" desk2d_rep_empty_ver_${_uid}
+      nsis_tauri_utils::SemverCompare $0 "__INVALID__"
+      Pop $1
+      StrCmp $1 "1" desk2d_rep_nsv_done_${_uid}
+      IfSilent desk2d_rep_nsv_done_${_uid}
+      ${If} $PassiveMode = 1
         SetErrorLevel 1
         Quit
-      desk2d_rep_nsv_allow_${_uid}:
-        StrCpy $Desk2DApprovedDowngradeVer $ExistingVersion
-      desk2d_rep_nsv_done_${_uid}:
       ${EndIf}
+      MessageBox MB_YESNO|MB_ICONEXCLAMATION \
+        "An unrecognized version of ${PRODUCTNAME} ($0) is registered in $Desk2DRepairTargetDir alongside an unfinished update recovery file.$\r$\n$\r$\nDo you want to repair it using ${PRODUCTNAME} ${VERSION}?" \
+        /SD IDNO IDYES desk2d_rep_nsv_allow_${_uid}
+      SetErrorLevel 1
+      Quit
+    desk2d_rep_nsv_allow_${_uid}:
+      StrCpy $Desk2DApprovedDowngradeVer $0
+      Goto desk2d_rep_nsv_done_${_uid}
+
+    desk2d_rep_empty_ver_${_uid}:
+      ; Existing installation registered without readable DisplayVersion (empty or wrong registry type).
+      StrCmp $1 "" desk2d_rep_nsv_done_${_uid}
+      IfSilent desk2d_rep_nsv_done_${_uid}
+      ${If} $PassiveMode = 1
+        SetErrorLevel 1
+        Quit
+      ${EndIf}
+      MessageBox MB_YESNO|MB_ICONEXCLAMATION \
+        "An existing ${PRODUCTNAME} installation without a readable version is registered in $Desk2DRepairTargetDir alongside an unfinished update recovery file.$\r$\n$\r$\nDo you want to repair it using ${PRODUCTNAME} ${VERSION}?" \
+        /SD IDNO IDYES desk2d_rep_empty_allow_${_uid}
+      SetErrorLevel 1
+      Quit
+    desk2d_rep_empty_allow_${_uid}:
+      StrCpy $Desk2DApprovedDowngradeVer "__EMPTY__"
+    desk2d_rep_nsv_done_${_uid}:
     ${EndIf}
   !endif
 !macroend
@@ -358,14 +379,18 @@ Function PageLeaveReinstall
     ${If} $ReinstallSelection = 1  ; User chose to uninstall
       Goto reinst_uninstall
     ${Else}
-      ; If existing DisplayVersion was non-SemVer (treated as upgrade by SemverCompare) and the
-      ; user interactively confirmed "Do not uninstall", record consent so PREINSTALL doesn't dead-end.
+      ; If existing DisplayVersion was empty/unreadable or non-SemVer (treated as upgrade by
+      ; SemverCompare) and the user interactively confirmed "Do not uninstall", record consent
+      ; so PREINSTALL does not dead-end (passive /P never records consent).
       ${If} $PassiveMode <> 1
-      ${AndIf} $ExistingVersion != ""
-        nsis_tauri_utils::SemverCompare $ExistingVersion "__INVALID__"
-        Pop $0
-        ${If} $0 != "1"
-          StrCpy $Desk2DApprovedDowngradeVer $ExistingVersion
+        ${If} $ExistingVersion == ""
+          StrCpy $Desk2DApprovedDowngradeVer "__EMPTY__"
+        ${Else}
+          nsis_tauri_utils::SemverCompare $ExistingVersion "__INVALID__"
+          Pop $0
+          ${If} $0 != "1"
+            StrCpy $Desk2DApprovedDowngradeVer $ExistingVersion
+          ${EndIf}
         ${EndIf}
       ${EndIf}
       Goto reinst_done             ; User chose NOT to uninstall
@@ -503,10 +528,36 @@ Function PageLeaveReinstall
       ReadRegStr $1 SHCTX "${UNINSTKEY}" "DisplayVersion"
       StrCmpS $1 $Desk2DMaintExpectedVer 0 desk2d_leave_stale_cancel
 
-      ; Require verified support for the locked maintenance protocol (Desk2DMaintProto == 2 AND
-      ; Desk2DMaintProtoVer == $Desk2DMaintExpectedVer) BEFORE launching any destructive child
-      ; uninstaller! Legacy uninstallers (or an in-place legacy overwrite leaving a stale proto
-      ; marker) ignore /DESK2D_MAINT_VER and must never be launched destructively.
+      ; Never launch an HKCU-registered executable while running elevated as Admin (cross-privilege
+      ; boundary): route elevated CurrentUser maintenance safely to in-place install or manual removal.
+      UserInfo::GetAccountType
+      Pop $1
+      StrCmp $1 "Admin" 0 desk2d_leave_chk_proto_dir
+      !if "${INSTALLMODE}" == "currentUser"
+        Goto desk2d_leave_legacy_uninst
+      !else if "${INSTALLMODE}" == "both"
+        StrCmp $MultiUser.InstallMode "AllUsers" 0 desk2d_leave_legacy_uninst
+      !endif
+      ; Elevated AllUsers: verify target dir has an admin-only Owner + DACL along every ancestor.
+      Push $PreviousInstallDir
+      Call Desk2DIsTrustedElevatedDir
+      Pop $1
+      StrCmp $1 "1" 0 desk2d_leave_legacy_uninst
+
+    desk2d_leave_chk_proto_dir:
+      ; Reject any reparse point along $PreviousInstallDir before pinning uninstall.exe.
+      Push $PreviousInstallDir
+      Call Desk2DHasReparsePointInPath
+      Pop $1
+      StrCmp $1 "0" 0 desk2d_leave_legacy_uninst
+
+      ; Require verified support for the locked maintenance protocol:
+      ;   1. Desk2DMaintProto == 2
+      ;   2. Desk2DMaintProtoVer == $Desk2DMaintExpectedVer
+      ;   3. Desk2DMaintUninstSha256 is a valid 64-char SHA-256 hex digest matching the ACTUAL
+      ;      live $PreviousInstallDir\uninstall.exe pinned with FILE_SHARE_READ (1) (denying
+      ;      write, truncate, delete, and rename through process creation and ExecWait!).
+      ; This defeats same-version legacy overwrites that replace uninstall.exe while leaving old markers!
       ClearErrors
       ReadRegDWORD $1 SHCTX "${UNINSTKEY}" "Desk2DMaintProto"
       IfErrors desk2d_leave_legacy_uninst
@@ -515,12 +566,32 @@ Function PageLeaveReinstall
       ReadRegStr $1 SHCTX "${UNINSTKEY}" "Desk2DMaintProtoVer"
       IfErrors desk2d_leave_legacy_uninst
       StrCmp $1 "" desk2d_leave_legacy_uninst
-      StrCmpS $1 $Desk2DMaintExpectedVer desk2d_leave_target_ok desk2d_leave_legacy_uninst
+      StrCmpS $1 $Desk2DMaintExpectedVer 0 desk2d_leave_legacy_uninst
+
+      ClearErrors
+      ReadRegStr $2 SHCTX "${UNINSTKEY}" "Desk2DMaintUninstSha256"
+      IfErrors desk2d_leave_legacy_uninst
+      Push $2
+      Call Desk2DIsValidSha256
+      Pop $1
+      StrCmp $1 "1" 0 desk2d_leave_legacy_uninst
+
+      StrCpy $Desk2DMaintPinHandle "0"
+      Push "$PreviousInstallDir\uninstall.exe"
+      Call Desk2DHashAndPinFileSha256
+      Pop $1 ; actual SHA-256
+      Pop $Desk2DMaintPinHandle ; FILE_SHARE_READ pin handle
+      StrCmp $Desk2DMaintPinHandle "0" desk2d_leave_legacy_uninst
+      StrCmp $Desk2DMaintPinHandle "-1" desk2d_leave_legacy_uninst
+      StrCmpS $1 $2 desk2d_leave_target_ok
+      ; SHA-256 mismatch (e.g. same-version legacy overwrite): release pin and NEVER spawn it!
+      System::Call 'kernel32::CloseHandle(p $Desk2DMaintPinHandle)'
+      StrCpy $Desk2DMaintPinHandle "0"
 
     desk2d_leave_legacy_uninst:
-      ; Legacy uninstaller detected: NEVER spawn it destructively!
+      ; Legacy, unverified, or elevated-HKCU uninstaller detected: NEVER spawn it destructively!
       ; - On same-version "Uninstall" ($VersionCompareResult = 0): stop and ask user to uninstall
-      ;   the legacy build via Windows Settings -> Apps.
+      ;   the existing build via Windows Settings -> Apps.
       ; - On upgrade/downgrade: verify live DisplayVersion still matches $Desk2DMaintExpectedVer
       ;   (else cancel safely), then route into in-place installation so NSIS_HOOK_PREINSTALL
       ;   enforces the full under-lock downgrade/version gate without running an unguarded child!
@@ -528,7 +599,7 @@ Function PageLeaveReinstall
         BringToFront
         IfSilent desk2d_leave_legacy_quit
         MessageBox MB_OK|MB_ICONEXCLAMATION /SD IDOK \
-          "The existing ${PRODUCTNAME} installation uses an older uninstaller format.$\r$\n$\r$\nPlease uninstall it from Windows Settings -> Apps, then re-run Setup."
+          "The existing ${PRODUCTNAME} installation cannot be automatically uninstalled in this mode (older or unverified uninstaller).$\r$\n$\r$\nPlease uninstall it from Windows Settings -> Apps, then re-run Setup."
       desk2d_leave_legacy_quit:
         SetErrorLevel 1
         Quit
@@ -536,9 +607,18 @@ Function PageLeaveReinstall
       ClearErrors
       ReadRegStr $1 SHCTX "${UNINSTKEY}" "DisplayVersion"
       StrCmpS $1 $Desk2DMaintExpectedVer 0 desk2d_leave_stale_cancel
-      ${If} $VersionCompareResult = -1
-      ${AndIf} $PassiveMode <> 1
-        StrCpy $Desk2DApprovedDowngradeVer $Desk2DMaintExpectedVer
+      ${If} $PassiveMode <> 1
+        ${If} $VersionCompareResult = -1
+          StrCpy $Desk2DApprovedDowngradeVer $Desk2DMaintExpectedVer
+        ${ElseIf} $Desk2DMaintExpectedVer == ""
+          StrCpy $Desk2DApprovedDowngradeVer "__EMPTY__"
+        ${Else}
+          nsis_tauri_utils::SemverCompare $Desk2DMaintExpectedVer "__INVALID__"
+          Pop $1
+          ${If} $1 != "1"
+            StrCpy $Desk2DApprovedDowngradeVer $Desk2DMaintExpectedVer
+          ${EndIf}
+        ${EndIf}
       ${EndIf}
       StrCpy $INSTDIR $PreviousInstallDir
       BringToFront
@@ -556,19 +636,15 @@ Function PageLeaveReinstall
       Goto desk2d_leave_after_uninst
 
     desk2d_leave_target_ok:
+      ; Construct the child command PURELY from trusted inputs (verified & pinned
+      ; $PreviousInstallDir\uninstall.exe + explicit scope/mode/protocol flags) rather than
+      ; executing raw untrusted registry command strings.
+      StrCpy $UninstallCommand '$\"$PreviousInstallDir\uninstall.exe$\"'
       !if "${INSTALLMODE}" == "both"
-        ; Ensure legacy UninstallString entries without an explicit scope flag run in the exact
-        ; hive selected by this installer (prevents MultiUser HKCU/HKLM mismatch during maintenance).
-        ${GetOptions} $UninstallCommand "/AllUsers" $1
-        ${If} ${Errors}
-          ${GetOptions} $UninstallCommand "/CurrentUser" $1
-          ${If} ${Errors}
-            ${If} $MultiUser.InstallMode == "AllUsers"
-              StrCpy $UninstallCommand "$UninstallCommand /AllUsers"
-            ${Else}
-              StrCpy $UninstallCommand "$UninstallCommand /CurrentUser"
-            ${EndIf}
-          ${EndIf}
+        ${If} $MultiUser.InstallMode == "AllUsers"
+          StrCpy $UninstallCommand "$UninstallCommand /AllUsers"
+        ${Else}
+          StrCpy $UninstallCommand "$UninstallCommand /CurrentUser"
         ${EndIf}
       !endif
       ${IfThen} $UpdateMode = 1 ${|} StrCpy $UninstallCommand "$UninstallCommand /UPDATE" ${|} ; append /UPDATE
@@ -583,7 +659,18 @@ Function PageLeaveReinstall
       StrCpy $UninstallExitCode ""
       ClearErrors
       ExecWait '$UninstallCommand' $UninstallExitCode
+      ; Release the FILE_SHARE_READ pin handle immediately after ExecWait returns (saving error flag!).
       ${If} ${Errors}
+        StrCpy $1 "1"
+      ${Else}
+        StrCpy $1 "0"
+      ${EndIf}
+      StrCmp $Desk2DMaintPinHandle "0" desk2d_leave_pin_released
+      StrCmp $Desk2DMaintPinHandle "-1" desk2d_leave_pin_released
+      System::Call 'kernel32::CloseHandle(p $Desk2DMaintPinHandle)'
+      StrCpy $Desk2DMaintPinHandle "0"
+    desk2d_leave_pin_released:
+      ${If} $1 == "1"
         StrCpy $UninstallExitCode 2
       ${ElseIf} $UninstallExitCode = 78
         BringToFront

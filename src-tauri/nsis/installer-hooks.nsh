@@ -20,6 +20,7 @@ Var Desk2DApprovedDowngradeVer
 Var Desk2DMaintUninst
 Var Desk2DMaintExpectedVer
 Var Desk2DMaintExpectedDir
+Var Desk2DMaintPinHandle
 Var Desk2DPinMainHandle
 Var Desk2DPinUninstHandle
 Var Desk2DUserLockHandle
@@ -416,16 +417,18 @@ Function un.Desk2DHasLiveNsisInRoot
   !insertmacro Desk2DHasLiveNsisInRootBody "un"
 FunctionEnd
 
-; Prunes stale dead/recycled PID values from <root>\Software\Desk2D_NsisActive while holding the
-; scope's exclusive primary lock (Admin Private Namespace for HKLM, desk2d-user.lck for HKCU), so
-; a crashed elevated installer's PID recycled to SYSTEM cannot block non-admins until reboot.
+; Prunes stale dead/recycled/malformed PID values from <root>\Software\Desk2D_NsisActive while
+; holding the scope's exclusive primary lock (Admin Private Namespace for HKLM, desk2d-user.lck
+; for HKCU). Enumerates value names independently of payload sizes (p 0, p 0) so oversized
+; malformed values (ERROR_MORE_DATA on RegQueryValueExW) and PPL-recycled PIDs (ERROR_ACCESS_DENIED)
+; are reliably pruned instead of lingering until reboot.
 ; Stack in:  Push regRoot (-2147483647 or -2147483646); Call [un.]Desk2DPruneStaleNsisInRoot
 ; Preserves $0-$9.
 !macro Desk2DPruneStaleNsisInRootBody _uid
   Exch $0 ; regRoot -> becomes hKey
   Push $1 ; rc / scratch
   Push $2 ; enum index
-  Push $3 ; buf (264 B)
+  Push $3 ; buf (2184 B: [0..2047] name WCHAR[1024], [2048..2175] data WCHAR[64], [2176..2179] cch, [2180..2183] cb)
   Push $4 ; ptr cchName
   Push $5 ; ptr cbData
   Push $6 ; regType / hProc
@@ -443,32 +446,46 @@ FunctionEnd
   StrCmp $0 "0" desk2d_prune_done_${_uid}
   StrCmp $0 "-1" desk2d_prune_done_${_uid}
 
-  System::Alloc 264
+  System::Alloc 2184
   Pop $3
   StrCmp $3 "0" desk2d_prune_done_${_uid}
   StrCmp $3 "" desk2d_prune_done_${_uid}
 
-  System::Int64Op $3 + 128
+  System::Int64Op $3 + 2048
   Pop $7
-  System::Int64Op $3 + 256
+  System::Int64Op $3 + 2176
   Pop $4
-  System::Int64Op $3 + 260
+  System::Int64Op $3 + 2180
   Pop $5
   StrCpy $2 0
 
 desk2d_prune_loop_${_uid}:
-  System::Call 'ntdll::RtlZeroMemory(p r3, p 256)'
-  System::Call '*$4(i 64, i 128)'
-  System::Call 'advapi32::RegEnumValueW(p r0, i r2, p r3, p r4, p 0, *i .r6, p r7, p r5) i .r8'
+  ; Enumerate value name independently of payload size (lpData = NULL, lpcbData = NULL) so an
+  ; oversized payload never causes RegEnumValueW to fail with ERROR_MORE_DATA!
+  System::Call 'ntdll::RtlZeroMemory(p r3, p 2176)'
+  System::Call '*$4(i 1024, i 128)'
+  System::Call 'advapi32::RegEnumValueW(p r0, i r2, p r3, p r4, p 0, *i .r6, p 0, p 0) i .r8'
   IntCmp $8 259 desk2d_prune_done_${_uid} ; ERROR_NO_MORE_ITEMS
-  IntCmp $8 234 desk2d_prune_skip_${_uid} ; oversized name: skip safely
+  IntCmp $8 234 desk2d_prune_skip_${_uid} ; value name > 1023 chars: skip safely
   IntCmp $8 0 0 desk2d_prune_done_${_uid} desk2d_prune_done_${_uid}
+
+  ; Delete non-REG_SZ or oversized-name (> 63 chars, cannot be a decimal PID) directly by raw pointer $3.
+  IntCmp $6 1 0 desk2d_prune_del_ptr_${_uid} desk2d_prune_del_ptr_${_uid}
+  System::Call '*$4(&i4 .r1)'
+  IntCmp $1 0 desk2d_prune_skip_${_uid}
+  IntCmp $1 63 0 0 desk2d_prune_del_ptr_${_uid}
+
+  ; Query payload into 128-byte buffer ($7); ERROR_MORE_DATA (234) means oversized malformed payload -> delete!
+  System::Call '*$5(i 128)'
+  System::Call 'advapi32::RegQueryValueExW(p r0, p r3, p 0, *i .r6, p r7, p r5) i .r8'
+  IntCmp $8 234 desk2d_prune_del_ptr_${_uid}
+  IntCmp $8 0 0 desk2d_prune_skip_${_uid} desk2d_prune_skip_${_uid}
+  IntCmp $6 1 0 desk2d_prune_del_ptr_${_uid} desk2d_prune_del_ptr_${_uid}
 
   System::Call '*$3(&w64 .r8)'
   System::Call '*$7(&w64 .r9)'
-  IntCmp $6 1 0 desk2d_prune_del_${_uid} desk2d_prune_del_${_uid} ; non-REG_SZ -> delete
   StrCmp $8 "" desk2d_prune_skip_${_uid}
-  StrCmp $9 "" desk2d_prune_del_${_uid}
+  StrCmp $9 "" desk2d_prune_del_ptr_${_uid}
 
   System::Call 'kernel32::OpenProcess(i 0x1000, i 0, i r8) p .r6 ?e'
   Pop $1
@@ -479,7 +496,7 @@ desk2d_prune_loop_${_uid}:
   IntCmp $R0 0 desk2d_prune_close_skip_${_uid}
   IntCmp $1 259 desk2d_prune_chk_ct_${_uid}
   System::Call 'kernel32::CloseHandle(p r6)'
-  Goto desk2d_prune_del_${_uid}
+  Goto desk2d_prune_del_ptr_${_uid}
 
 desk2d_prune_chk_ct_${_uid}:
   Push $5
@@ -487,17 +504,20 @@ desk2d_prune_chk_ct_${_uid}:
   Pop $5
   System::Call 'kernel32::CloseHandle(p r6)'
   IntCmp $R0 0 desk2d_prune_skip_${_uid}
-  StrCmp $1 $9 desk2d_prune_skip_${_uid} desk2d_prune_del_${_uid}
+  StrCmp $1 $9 desk2d_prune_skip_${_uid} desk2d_prune_del_ptr_${_uid}
 
 desk2d_prune_close_skip_${_uid}:
   System::Call 'kernel32::CloseHandle(p r6)'
   Goto desk2d_prune_skip_${_uid}
 
 desk2d_prune_open_err_${_uid}:
-  IntCmp $1 87 desk2d_prune_del_${_uid} desk2d_prune_skip_${_uid} desk2d_prune_skip_${_uid}
+  ; Under the scope's exclusive primary lock, a Desk2D installer is never PPL; prune both
+  ; non-existent PIDs (87) and PPL-recycled PIDs (ERROR_ACCESS_DENIED = 5).
+  IntCmp $1 87 desk2d_prune_del_ptr_${_uid}
+  IntCmp $1 5 desk2d_prune_del_ptr_${_uid} desk2d_prune_skip_${_uid} desk2d_prune_skip_${_uid}
 
-desk2d_prune_del_${_uid}:
-  System::Call 'advapi32::RegDeleteValueW(p r0, w r8) i .r1'
+desk2d_prune_del_ptr_${_uid}:
+  System::Call 'advapi32::RegDeleteValueW(p r0, p r3) i .r1'
   IntCmp $1 0 desk2d_prune_loop_${_uid} desk2d_prune_skip_${_uid} desk2d_prune_skip_${_uid}
 
 desk2d_prune_skip_${_uid}:
@@ -3096,10 +3116,10 @@ desk2d_preinstall_non_update_ver:
   ; for EVERY non-/UPDATE install (ordinary GUI reinstall, GUI repair, /P, and /S):
   ; - When ALLOWDOWNGRADES == false: reject any reconciled DisplayVersion newer than ${VERSION}
   ;   (and fail closed if UninstallString exists without a valid SemVer DisplayVersion).
-  ; - When ALLOWDOWNGRADES == true: for interactive GUI runs (neither /S nor /P), if the
-  ;   reconciled DisplayVersion is newer than ${VERSION}, require an exact match against
-  ;   $Desk2DApprovedDowngradeVer (recorded ONLY when the user explicitly confirmed downgrading
-  ;   that exact version in PageLeaveReinstall or Desk2DCheckRepairDowngradeGate).
+  ; - When ALLOWDOWNGRADES == true: for interactive GUI AND /P passive runs (only /S silent skips
+  ;   interactive confirmation), require an exact match against $Desk2DApprovedDowngradeVer
+  ;   whenever reconciled DisplayVersion is newer than ${VERSION}, non-SemVer, OR missing/unreadable
+  ;   (empty or wrong-type such as REG_DWORD) on an existing registered installation.
   !if "${ALLOWDOWNGRADES}" == "false"
     ClearErrors
     ReadRegStr $1 SHCTX "${UNINSTKEY}" "UninstallString"
@@ -3123,12 +3143,14 @@ desk2d_preinstall_non_update_ver:
   !else
     ; Under ALLOWDOWNGRADES == true, enforce exact interactive confirmation for BOTH interactive
     ; GUI AND /P passive runs (passive runs never set $Desk2DApprovedDowngradeVer, so manual /P
-    ; can never downgrade an existing newer installation without confirmation).
+    ; can never overwrite a newer, unrecognized, empty, or wrong-type existing registration).
     IfSilent desk2d_preinstall_pop_done
     ClearErrors
+    ReadRegStr $1 SHCTX "${UNINSTKEY}" "UninstallString"
+    ClearErrors
     ReadRegStr $0 SHCTX "${UNINSTKEY}" "DisplayVersion"
-    IfErrors desk2d_preinstall_pop_done
-    StrCmp $0 "" desk2d_preinstall_pop_done
+    IfErrors desk2d_preinstall_else_ver_missing
+    StrCmp $0 "" desk2d_preinstall_else_ver_missing
     nsis_tauri_utils::SemverCompare $0 "__INVALID__"
     Pop $2
     StrCmp $2 "1" 0 desk2d_preinstall_chk_approved_ver
@@ -3138,8 +3160,20 @@ desk2d_preinstall_non_update_ver:
   desk2d_preinstall_chk_approved_ver:
     StrCmpS $0 $Desk2DApprovedDowngradeVer desk2d_preinstall_pop_done
     Call Desk2DReleaseUpdateLockOnly
+    StrCmp $PassiveMode 1 desk2d_preinstall_abort_pop
     MessageBox MB_OK|MB_ICONEXCLAMATION /SD IDOK \
       "A newer or unrecognized version of ${PRODUCTNAME} ($0) is now registered in this install scope.$\r$\n$\r$\nSetup was cancelled so the existing installation is not overwritten without confirmation. Please re-run Setup interactively if you intend to replace it."
+    Goto desk2d_preinstall_abort_pop
+
+  desk2d_preinstall_else_ver_missing:
+    ; Distinguish a fresh install (no UninstallString) from an existing registration with an
+    ; empty or wrong-type (e.g. REG_DWORD) DisplayVersion!
+    StrCmp $1 "" desk2d_preinstall_pop_done
+    StrCmpS "__EMPTY__" $Desk2DApprovedDowngradeVer desk2d_preinstall_pop_done
+    Call Desk2DReleaseUpdateLockOnly
+    StrCmp $PassiveMode 1 desk2d_preinstall_abort_pop
+    MessageBox MB_OK|MB_ICONEXCLAMATION /SD IDOK \
+      "An existing ${PRODUCTNAME} installation is registered without a readable version.$\r$\n$\r$\nSetup was cancelled so it is not overwritten without confirmation. Please re-run Setup interactively if you intend to replace it."
     Goto desk2d_preinstall_abort_pop
   !endif
 
@@ -3660,6 +3694,10 @@ desk2d_postinstall_verify_loop:
   Pop $0
   Pop $Desk2DPinUninstHandle
   StrCmpS $0 $4 0 desk2d_postinstall_verify_retry
+
+  ; Bind the maintenance protocol capability to the EXACT SHA-256 digest of this verified, pinned
+  ; uninstall.exe so a same-version legacy overwrite can never spoof Desk2DMaintProto!
+  WriteRegStr SHCTX "${UNINSTKEY}" "Desk2DMaintUninstSha256" "$4"
 
   ; Two-phase durable commit point (WHILE BOTH live binaries are pinned with FILE_SHARE_READ=1 and
   ; match the trusted staged SHA-256 digests $3/$4, BEFORE any DeleteFileW call is ever issued!):
@@ -4490,34 +4528,38 @@ desk2d_opp_done:
   Exch $0
 FunctionEnd
 
-; Returns "1" iff (for INSTALLMODE=="both") the opposite scope (HKLM vs HKCU) has BOTH no Desk2D
-; installation (positively confirmed via un.Desk2DIsOppositeHiveAbsent) AND no live Desk2D
-; installer/uninstaller in that opposite hive (un.Desk2DHasLiveNsisInRoot).
+; Returns "1" iff (for INSTALLMODE=="both") the opposite scope (HKLM vs HKCU) has BOTH no live
+; Desk2D installer/uninstaller (checked FIRST) AND no Desk2D installation (checked SECOND via
+; un.Desk2DIsOppositeHiveAbsent). Because an installer always writes UNINSTKEY BEFORE deleting
+; its live PID from Desk2D_NsisActive, checking HasLiveNsisInRoot FIRST (at t1) followed by
+; IsOppositeHiveAbsent SECOND (at t2 > t1) prevents missing an install that completes between the
+; two reads. Note: Section Uninstall sets SetShellVarContext current before AppData cleanup, so
+; $APPDATA/$LOCALAPPDATA belong exclusively to the running account's own user profile (exact HKCU).
 ; Stack out: "1" if clear, "0" if surviving/active/uncertain. Preserves $0-$1.
 Function un.Desk2DIsOtherScopeClear
   Push $0
   Push $1
   StrCmp $Desk2DIsBothMode "1" 0 desk2d_osc_yes
   StrCmp $Desk2DUninstIsAllUsers "1" desk2d_osc_chk_hkcu
-  ; Active scope is CurrentUser -> require HKLM positively absent AND no live HKLM installer
-  Push "-2147483646" ; HKLM
-  Call un.Desk2DIsOppositeHiveAbsent
-  Pop $0
-  StrCmp $0 "1" 0 desk2d_osc_no
+  ; Active scope is CurrentUser -> require no live HKLM installer FIRST, then HKLM positively absent
   Push "-2147483646" ; HKLM
   Call un.Desk2DHasLiveNsisInRoot
   Pop $0
-  StrCmp $0 "0" desk2d_osc_yes desk2d_osc_no
+  StrCmp $0 "0" 0 desk2d_osc_no
+  Push "-2147483646" ; HKLM
+  Call un.Desk2DIsOppositeHiveAbsent
+  Pop $0
+  StrCmp $0 "1" desk2d_osc_yes desk2d_osc_no
 desk2d_osc_chk_hkcu:
-  ; Active scope is AllUsers -> require HKCU positively absent AND no live HKCU installer
-  Push "-2147483647" ; HKCU
-  Call un.Desk2DIsOppositeHiveAbsent
-  Pop $0
-  StrCmp $0 "1" 0 desk2d_osc_no
+  ; Active scope is AllUsers -> require no live HKCU installer FIRST, then HKCU positively absent
   Push "-2147483647" ; HKCU
   Call un.Desk2DHasLiveNsisInRoot
   Pop $0
-  StrCmp $0 "0" desk2d_osc_yes desk2d_osc_no
+  StrCmp $0 "0" 0 desk2d_osc_no
+  Push "-2147483647" ; HKCU
+  Call un.Desk2DIsOppositeHiveAbsent
+  Pop $0
+  StrCmp $0 "1" desk2d_osc_yes desk2d_osc_no
 desk2d_osc_no:
   StrCpy $0 "0"
   Goto desk2d_osc_done
@@ -4533,9 +4575,12 @@ FunctionEnd
 ;   1. Verify un.Desk2DIsOtherScopeClear == "1" BEFORE touching the directory.
 ;   2. Atomically rename <dir> -> <dir>.d2ddel_<PID> (MoveFileExW, flags=0). If rename fails
 ;      (e.g. another process holds a file open), abort deletion safely without removing anything.
-;   3. Re-verify un.Desk2DIsOtherScopeClear == "1" AFTER the rename:
+;   3. Re-verify un.Desk2DIsOtherScopeClear == "1" AFTER the rename (live-check FIRST, then
+;      absent-check SECOND):
 ;      - If an opposite-scope install (even under a different Windows account!) started or finished
-;        before or during the rename, atomically restore <dir>.d2ddel_<PID> -> <dir> and stop!
+;        before or during the rename, atomically restore <dir>.d2ddel_<PID> -> <dir>; if restore
+;        fails (e.g. a concurrent launch recreated <dir>), keep <dir>.d2ddel_<PID> intact and
+;        surface the recovery path to the user (never silently drop or delete it!).
 ;      - Only if the opposite scope is STILL positively absent does RmDir /r delete the staged path
 ;        (which can never collide with a new <dir> created by a subsequent install).
 ; Stack in: Push dirPath; Call un.Desk2DSafeDeleteAppDataDir. Preserves $0-$3.
@@ -4559,13 +4604,19 @@ Function un.Desk2DSafeDeleteAppDataDir
   System::Call 'kernel32::MoveFileExW(w r0, w r1, i 0) i .r3'
   IntCmp $3 0 desk2d_sdel_done
 
-  ; Step 3: Post-rename linearization re-check
+  ; Step 3: Post-rename linearization re-check (HasLiveNsisInRoot FIRST, then IsOppositeHiveAbsent)
   Call un.Desk2DIsOtherScopeClear
   Pop $3
   StrCmp $3 "1" desk2d_sdel_commit
 
   ; Opposite-scope install appeared concurrently -> restore original directory safely!
   System::Call 'kernel32::MoveFileExW(w r1, w r0, i 0) i .r3'
+  IntCmp $3 0 0 desk2d_sdel_done desk2d_sdel_done
+  ; Restore rename failed (e.g. concurrent launch recreated $0): preserve $1 and inform the user.
+  IfSilent desk2d_sdel_done
+  StrCmp $PassiveMode 1 desk2d_sdel_done
+  MessageBox MB_OK|MB_ICONINFORMATION /SD IDOK \
+    "Another Desk2D installation became active while cleaning up app data.$\r$\n$\r$\nYour previous app data was preserved safely at:$\r$\n$1"
   Goto desk2d_sdel_done
 
 desk2d_sdel_commit:
