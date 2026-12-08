@@ -285,6 +285,14 @@ export default {
           await page.setViewportSize(originalViewport);
         }
         await closeParameters.click();
+        try {
+          await page.setViewportSize({ width: 720, height: 540 });
+          await clickFilter('Geometry');
+          await clickFilter('All');
+          assert(await symbolPalette.isVisible(), 'A Compare click closed Symbol Library after resizing');
+        } finally {
+          await page.setViewportSize(originalViewport);
+        }
         await symbolPalette.getByRole('button', { name: 'Close Symbol Library' }).click();
         await symbolPalette.waitFor({ state: 'hidden' });
         await zoomToVisibleChanges();

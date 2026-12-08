@@ -7243,21 +7243,30 @@ html, body, #root {
 .compare-filter-row .mini-btn, .compare-action-row .mini-btn { min-width: max-content; white-space: nowrap; }
 /* Leave a usable canvas when the side drawers, Compare and the parametric panel share a small window. */
 @media (max-width: 1000px) {
-  body:has(.modal-docked-host) .cad-workspace:has(.compare-results-panel) > .cad-dock-panel {
+  .cad-workspace:has(.compare-results-panel) {
+    --compare-drawer-width: min(220px, calc(100vw - 40px));
+  }
+  .cad-workspace:has(.compare-results-panel) > .cad-dock-panel {
     position: absolute;
     top: 0;
     bottom: 0;
     z-index: 25;
-    width: min(220px, calc(100vw - 40px));
+    width: var(--compare-drawer-width);
     box-shadow: 0 8px 28px rgba(0, 0, 0, 0.45);
   }
-  body:has(.modal-docked-host) .cad-workspace:has(.compare-results-panel) > .left-dock { left: 0; }
-  body:has(.modal-docked-host) .cad-workspace:has(.compare-results-panel) > .right-dock { right: 0; }
+  .cad-workspace:has(.compare-results-panel) > .left-dock { left: 0; }
+  .cad-workspace:has(.compare-results-panel) > .right-dock { right: 0; }
+  .cad-workspace:has(> .left-dock) { --compare-left-drawer: var(--compare-drawer-width); }
+  .cad-workspace:has(> .right-dock) { --compare-right-drawer: var(--compare-drawer-width); }
+  body:not(:has(.modal-docked-host)) .compare-results-panel {
+    right: min(calc(12px + var(--compare-right-drawer, 0px)), max(12px, calc(100% - 192px)));
+    width: min(340px, max(min(180px, calc(100% - 24px)), calc(100% - 24px - var(--compare-left-drawer, 0px) - var(--compare-right-drawer, 0px))));
+  }
   body:has(.compare-results-panel) .modal-backdrop.modal-docked-host {
     justify-content: flex-start;
     padding-left: 14px;
   }
-  body:has(.modal-docked-host) .compare-results-panel { z-index: 26; }
+  .compare-results-panel { z-index: 26; }
 }
 .compare-import-btn { width: 100%; margin-top: 2px; }
 .compare-results-panel :is(.mini-btn, .btn-secondary):disabled {

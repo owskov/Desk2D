@@ -332,9 +332,12 @@ export const CompareResultsPanel: React.FC<CompareResultsPanelProps> = ({
       const active = panes[Math.min(Number(viewport.dataset.activePane ?? 0), panes.length - 1)];
       const pane = active ? new DOMRect(bounds.left + active.x, bounds.top + active.y, active.w, active.h) : bounds;
       const parametricDock = parametricDockOpen && viewport.closest('.cad-app')?.querySelector('.modal-docked-host > .modal-docked');
-      if (parametricDock) {
-        const sideDocks = Array.from(viewport.parentElement?.querySelectorAll(':scope > .cad-dock-panel') ?? []);
-        const obstacles = [card, parametricDock.getBoundingClientRect(), ...sideDocks.map((dock) => dock.getBoundingClientRect())];
+      const sideDocks = Array.from(viewport.parentElement?.querySelectorAll(':scope > .cad-dock-panel') ?? [])
+        .map((dock) => dock.getBoundingClientRect())
+        .filter((dock) => dock.left < pane.right && dock.right > pane.left && dock.top < pane.bottom && dock.bottom > pane.top);
+      if (parametricDock || sideDocks.length > 0) {
+        const obstacles = [card, ...sideDocks];
+        if (parametricDock) obstacles.push(parametricDock.getBoundingClientRect());
         fitted = fitWindowAroundPanels(win, pane, obstacles);
       } else if (card.top < pane.top + pane.height / 2 && card.left > pane.left + pane.width / 2) {
         fitted = fitWindowBesidePanel(win, pane.width, pane.height, pane.right - card.left + 12);
