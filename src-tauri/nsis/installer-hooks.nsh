@@ -2396,9 +2396,15 @@ Function Desk2DCheckPreUpdateGuards
   Pop $0
   StrCmp $0 "0" 0 desk2d_preguard_untrusted_dir
 
-  UserInfo::GetAccountType
+  Call Desk2DIsElevatedProcess
   Pop $0
-  StrCmp $0 "Admin" 0 desk2d_preguard_ok
+  StrCmp $0 "2" desk2d_preguard_untrusted_dir
+  UserInfo::GetAccountType
+  Pop $1
+  StrCmp $1 "" desk2d_preguard_untrusted_dir
+  StrCmp $0 "1" desk2d_preguard_chk_elev
+  StrCmp $1 "Admin" desk2d_preguard_chk_elev desk2d_preguard_ok
+desk2d_preguard_chk_elev:
   Push $INSTDIR
   Call Desk2DIsTrustedElevatedDir
   Pop $0
@@ -3027,9 +3033,15 @@ FunctionEnd
   Pop $0
   StrCmp $0 "0" 0 desk2d_preinstall_untrusted_dir
 
-  UserInfo::GetAccountType
+  Call Desk2DIsElevatedProcess
   Pop $0
-  StrCmp $0 "Admin" 0 desk2d_preinstall_acquire_lock
+  StrCmp $0 "2" desk2d_preinstall_untrusted_dir
+  UserInfo::GetAccountType
+  Pop $1
+  StrCmp $1 "" desk2d_preinstall_untrusted_dir
+  StrCmp $0 "1" desk2d_preinstall_chk_elev
+  StrCmp $1 "Admin" desk2d_preinstall_chk_elev desk2d_preinstall_acquire_lock
+desk2d_preinstall_chk_elev:
   Push $INSTDIR
   Call Desk2DIsTrustedElevatedDir
   Pop $0
@@ -3858,11 +3870,16 @@ desk2d_postinstall_verify_failed:
 
 desk2d_postinstall_verify_failed_manual:
   Call Desk2DReleaseUpdateLockOnly
+  System::Call 'kernel32::OutputDebugStringW(w "Desk2D install: post-install verification or Desk2DMaintUninstSha256 registry write failed")'
   IfSilent desk2d_postinstall_verify_failed_abort
+  StrCmp $PassiveMode 1 desk2d_postinstall_verify_failed_passive
   MessageBox MB_OK|MB_ICONEXCLAMATION \
     "Desk2D could not verify or commit the installed files in the installation folder (a file may be locked by antivirus or another process).$\r$\n$\r$\nPlease close all Desk2D windows, restart Windows if needed, or uninstall Desk2D via Windows Settings -> Apps before reinstalling."
 desk2d_postinstall_verify_failed_abort:
   Abort "Installed executable or uninstaller verification failed"
+desk2d_postinstall_verify_failed_passive:
+  SetErrorLevel 1
+  Quit
 
 desk2d_postinstall_register:
 
@@ -4681,8 +4698,43 @@ Function un.Desk2DSafeDeleteAppDataDir
   System::Call 'kernel32::MoveFileExW(w r1, w r0, i 0) i .r3'
   IntCmp $3 0 0 desk2d_sdel_done desk2d_sdel_done
   ; Restore rename failed (e.g. concurrent launch recreated $0): preserve $1 on disk, persist a
-  ; durable diagnostic record (visible for unattended /P and /S runs), and inform interactive users.
-  WriteRegStr HKCU "Software\Desk2D" "LastAppDataRecoveryPath" "$1"
+  ; durable recovery record (HKCU registry appending Roaming/Local paths, falling back to a log
+  ; file under $TEMP if the registry write fails, and setting exit code 79 if BOTH fail!), and
+  ; inform interactive users without blocking /S or /P unattended runs.
+  ClearErrors
+  ReadRegStr $3 HKCU "Software\Desk2D" "LastAppDataRecoveryPath"
+  IfErrors desk2d_sdel_reg_fresh
+  StrCmp $3 "" desk2d_sdel_reg_fresh
+  StrCmp $3 $1 desk2d_sdel_reg_write
+  StrLen $2 $3
+  IntCmp $2 768 0 0 desk2d_sdel_reg_fresh
+  StrCpy $3 "$3;$1"
+  Goto desk2d_sdel_reg_write
+desk2d_sdel_reg_fresh:
+  StrCpy $3 $1
+desk2d_sdel_reg_write:
+  ClearErrors
+  WriteRegStr HKCU "Software\Desk2D" "LastAppDataRecoveryPath" "$3"
+  IfErrors desk2d_sdel_fallback_file desk2d_sdel_diag_done
+
+desk2d_sdel_fallback_file:
+  ClearErrors
+  FileOpen $3 "$TEMP\desk2d-appdata-recovery.log" a
+  IfErrors desk2d_sdel_diag_failed
+  FileSeek $3 0 END
+  ClearErrors
+  FileWrite $3 "$1$\r$\n"
+  IfErrors desk2d_sdel_file_err
+  FileClose $3
+  Goto desk2d_sdel_diag_done
+
+desk2d_sdel_file_err:
+  FileClose $3
+desk2d_sdel_diag_failed:
+  ; Neither HKCU registry nor fallback log file could record the preserved path -> nonzero exit!
+  SetErrorLevel 79
+
+desk2d_sdel_diag_done:
   System::Call 'kernel32::OutputDebugStringW(w "Desk2D uninstall: preserved AppData at $1")'
   IfSilent desk2d_sdel_done
   StrCmp $Desk2DUninstIsPassive "1" desk2d_sdel_done

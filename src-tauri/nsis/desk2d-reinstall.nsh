@@ -108,6 +108,7 @@ FunctionEnd
   ${If} $VersionCompareResult = -1
     !if "${ALLOWDOWNGRADES}" == "false"
       IfSilent desk2d_rep_dg_quit_${_uid}
+      StrCmp $PassiveMode 1 desk2d_rep_dg_quit_${_uid}
       MessageBox MB_OK|MB_ICONEXCLAMATION "$(newerVersionInstalled)"
     desk2d_rep_dg_quit_${_uid}:
       SetErrorLevel 1
