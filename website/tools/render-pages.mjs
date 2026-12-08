@@ -876,6 +876,16 @@ export function renderHomePage({ t, lang, config, vars, featuresData, videosData
           </div>`
       : '';
     const primaryHref = config.downloads?.primary?.redirectPath || config.downloads?.primary?.url || '';
+    const workPcCallout = hasDemo
+      ? `<aside class="download-callout" aria-labelledby="work-pc-callout-title">
+              <div class="download-callout__copy">
+                <p class="download-callout__tag mono">${esc(t.s7.workPcTag)}</p>
+                <h4 id="work-pc-callout-title" class="download-callout__title">${esc(t.s7.workPcTitle)}</h4>
+                <p class="download-callout__body">${esc(t.s7.workPcBody)}</p>
+              </div>
+              <a class="btn btn--quiet" href="${esc(config.demo.url)}" data-track-event="cta_launch_app" data-track-label="work-pc-callout">${APP_ICON} ${esc(t.s7.workPcBtn)}</a>
+            </aside>`
+      : '';
     const winBlock = hasDl
       ? `<div class="download-card">
             <div class="download-card__head">
@@ -890,7 +900,11 @@ export function renderHomePage({ t, lang, config, vars, featuresData, videosData
             <ol class="step-list">
               ${t.s7.winSteps.map((st, idx) => `<li><span class="mono">0${idx + 1}</span><div>${esc(st)}</div></li>`).join('\n              ')}
             </ol>
-            <p class="download-card__note">${esc(hasSha ? t.s7.smartScreenNoteWithSha : t.s7.smartScreenNoteNoSha)}</p>
+            <div class="download-notice" role="note" aria-labelledby="smartscreen-notice-title">
+              <p id="smartscreen-notice-title" class="download-notice__title mono">${esc(t.s7.smartScreenTitle)}</p>
+              <p class="download-notice__body">${esc(hasSha ? t.s7.smartScreenNoteWithSha : t.s7.smartScreenNoteNoSha)}</p>
+            </div>
+            ${workPcCallout}
           </div>`
       : '';
 

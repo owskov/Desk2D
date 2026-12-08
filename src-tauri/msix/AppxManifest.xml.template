@@ -1,0 +1,81 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Desk2D — Microsoft Store MSIX Package Manifest Template (GPL-3.0-or-later)
+  Rendered by scripts/build-msix.ps1 using Microsoft Partner Center values
+  supplied via environment variables or CLI parameters (never commit personal
+  publisher strings or signing secrets).
+-->
+<Package
+  xmlns="http://schemas.microsoft.com/appx/manifest/foundation/windows10"
+  xmlns:uap="http://schemas.microsoft.com/appx/manifest/uap/windows10"
+  xmlns:rescap="http://schemas.microsoft.com/appx/manifest/foundation/windows10/restrictedcapabilities"
+  IgnorableNamespaces="uap rescap">
+
+  <Identity
+    Name="{{MSIX_IDENTITY_NAME}}"
+    Publisher="{{MSIX_PUBLISHER}}"
+    Version="{{MSIX_VERSION}}"
+    ProcessorArchitecture="{{MSIX_PROCESSOR_ARCHITECTURE}}" />
+
+  <Properties>
+    <DisplayName>{{MSIX_DISPLAY_NAME}}</DisplayName>
+    <PublisherDisplayName>{{MSIX_PUBLISHER_DISPLAY_NAME}}</PublisherDisplayName>
+    <Description>{{MSIX_DESCRIPTION}}</Description>
+    <Logo>Assets\StoreLogo.png</Logo>
+  </Properties>
+
+  <Dependencies>
+    <TargetDeviceFamily Name="Windows.Desktop" MinVersion="10.0.17763.0" MaxVersionTested="10.0.26100.0" />
+  </Dependencies>
+
+  <Resources>
+    <!-- In-app EN/DA UI localization is bundled inside Desk2D; Store listing languages are configured in Partner Center. -->
+    <Resource Language="en-us" />
+  </Resources>
+
+  <Applications>
+    <Application
+      Id="Desk2D"
+      Executable="desk2d.exe"
+      EntryPoint="Windows.FullTrustApplication">
+      <uap:VisualElements
+        DisplayName="{{MSIX_DISPLAY_NAME}}"
+        Description="{{MSIX_DESCRIPTION}}"
+        BackgroundColor="transparent"
+        Square150x150Logo="Assets\Square150x150Logo.png"
+        Square44x44Logo="Assets\Square44x44Logo.png">
+        <uap:DefaultTile
+          ShortName="{{MSIX_DISPLAY_NAME}}"
+          Square71x71Logo="Assets\SmallTile.png"
+          Wide310x150Logo="Assets\Wide310x150Logo.png"
+          Square310x310Logo="Assets\LargeTile.png" />
+      </uap:VisualElements>
+      <Extensions>
+        <uap:Extension Category="windows.fileTypeAssociation">
+          <uap:FileTypeAssociation Name="desk2d_f2d">
+            <uap:DisplayName>Desk2D Drawing</uap:DisplayName>
+            <uap:Logo>Assets\StoreLogo.png</uap:Logo>
+            <uap:InfoTip>Desk2D 2D CAD Project (.f2d)</uap:InfoTip>
+            <uap:SupportedFileTypes>
+              <uap:FileType ContentType="application/vnd.free2dcad.project+json">.f2d</uap:FileType>
+            </uap:SupportedFileTypes>
+          </uap:FileTypeAssociation>
+        </uap:Extension>
+        <uap:Extension Category="windows.fileTypeAssociation">
+          <uap:FileTypeAssociation Name="desk2d_dwt">
+            <uap:DisplayName>Desk2D Template</uap:DisplayName>
+            <uap:Logo>Assets\StoreLogo.png</uap:Logo>
+            <uap:InfoTip>Desk2D Drawing Template (.dwt)</uap:InfoTip>
+            <uap:SupportedFileTypes>
+              <uap:FileType ContentType="application/vnd.free2dcad.template+json">.dwt</uap:FileType>
+            </uap:SupportedFileTypes>
+          </uap:FileTypeAssociation>
+        </uap:Extension>
+      </Extensions>
+    </Application>
+  </Applications>
+
+  <Capabilities>
+    <rescap:Capability Name="runFullTrust" />
+  </Capabilities>
+</Package>
