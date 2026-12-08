@@ -874,7 +874,7 @@ export interface CommandActionResult {
     | 'superhatch'
     | 'splitParts'
     | 'package';
-  zoomAction?: 'extents' | 'all' | { window: [Point2D, Point2D] } | { factor: number };
+  zoomAction?: 'extents' | 'all' | { window: [Point2D, Point2D]; restoreViewOnUndo?: boolean } | { factor: number };
   /** Open this (already normalized, safe-scheme) hyperlink in a new browser tab (GOTOURL › Open link). */
   openUrl?: string;
   exportAction?:

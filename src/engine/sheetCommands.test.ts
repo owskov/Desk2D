@@ -6,6 +6,7 @@ import { describe, expect, it } from 'vitest';
 import ribbonSource from '../components/Ribbon.tsx?raw';
 import {
   createBlankDocument,
+  explodeEntity,
   getFeatureForCommand,
   type CadDocument,
   type LayoutConfig,
@@ -34,6 +35,7 @@ import {
   addDocumentToSheetSet,
   createETransmitPackageWithListing,
   createSheetSetProject,
+  exportDocumentToSvg,
   exportMultiLayoutPdf,
   generateSheetSetTocTable,
   readDwgVersionMagic,
@@ -739,6 +741,27 @@ describe('RAPPORT 2.8 / §7.2 / §7.3 — Index Table is placed on the canvas', 
     const millimetres = headerPositions('mm');
     expect(millimetres).toHaveLength(5);
     expect(headerPositions('m')).toEqual(millimetres);
+  });
+
+  it('keeps index labels in the same columns across drawing units in DXF, SVG and Explode', () => {
+    const exportPositions = (units: 'm' | 'mm') => {
+      const doc = createBlankDocument('Plans', units);
+      const set = createSheetSetProject('Plans', [{ fileName: 'Plans.dxf', doc }]);
+      const table = generateSheetSetTocTable(doc, set, { x: 0, y: 0 }, { scale: 50, textHeightMm: 3 });
+      doc.entities.push(table);
+      const unitMm = units === 'm' ? 1000 : 1;
+      const dxf = parseDxf(writeDxf(doc));
+      const fromEntities = (entities: CadDocument['entities']) => entities
+        .flatMap((entity) => entity.type === 'text' && (entity.text === 'SHEET NO.' || entity.text === 'REV')
+          ? [Number((entity.position.x * unitMm).toFixed(4))] : []);
+      const svg = exportDocumentToSvg(doc);
+      const svgX = [...svg.matchAll(/<text x="([\d.]+)"[^>]*>(?:SHEET NO\.|REV)<\/text>/g)]
+        .map(([, x]) => Number((Number(x) * unitMm).toFixed(4)));
+      return { dxf: fromEntities(dxf.entities), svg: svgX, exploded: fromEntities(explodeEntity(table, doc) ?? []) };
+    };
+
+    expect(exportPositions('mm')).toEqual({ dxf: [50, 10250], svg: [50, 10250], exploded: [50, 10250] });
+    expect(exportPositions('m')).toEqual(exportPositions('mm'));
   });
 
   it('follows the cursor as a ghost and lands exactly where the user clicks', () => {

@@ -51,6 +51,7 @@ import {
   resolveEntityLinetype,
   resolveEntityLineweight,
   sampleSplineEntity,
+  tableCellInset,
   transformEntityByMatrix,
   wrapDimLabel,
 } from '@core/index';
@@ -1885,7 +1886,7 @@ function renderEntity(t: RenderTarget, entity: CadEntity, parentColor?: string, 
     obliqueDeg = 0,
   ) => {
     const fontPt = Math.max(0.25, height * ptPerUnit * 1.15);
-    const estWidth = measurePdfTextEm(value, bold) * fontPt * widthFactor;
+    const estWidth = align === 'left' ? 0 : measurePdfTextEm(value, bold) * fontPt * widthFactor;
     const dx = align === 'center' ? -estWidth * 0.5 : align === 'right' ? -estWidth : 0;
     const p = tx(pos);
     ops.push(
@@ -2272,10 +2273,19 @@ function renderEntity(t: RenderTarget, entity: CadEntity, parentColor?: string, 
       const totalW = entity.colWidths.reduce((a, b) => a + b, 0);
       const titleH = entity.title ? entity.textHeight * 2.2 : 0;
       const totalH = titleH + entity.rowHeights.reduce((a, b) => a + b, 0);
+      const fitWidth = (value: string, height: number, availableWidth: number) => {
+        const fontPt = Math.max(0.25, height * ptPerUnit * 1.15);
+        const advance = measurePdfTextEm(value) * fontPt;
+        return advance > 0 ? Math.min(1, availableWidth * ptPerUnit / advance) : 1;
+      };
       let cy = top;
       stroke([entity.position, { x: left + totalW, y: cy }]);
       if (entity.title) {
-        text(evaluateFieldText(entity.title, doc, entity), { x: left + totalW * 0.5, y: cy - titleH * 0.7 }, entity.textHeight * 1.1, 0, 'center');
+        const title = evaluateFieldText(entity.title, doc, entity);
+        const height = entity.textHeight * 1.1;
+        const inset = tableCellInset(height, totalW);
+        text(title, { x: left + totalW * 0.5, y: cy - titleH * 0.7 }, height, 0, 'center', false,
+          fitWidth(title, height, totalW - 2 * inset));
         cy -= titleH;
         stroke([{ x: left, y: cy }, { x: left + totalW, y: cy }]);
       }
@@ -2284,9 +2294,13 @@ function renderEntity(t: RenderTarget, entity: CadEntity, parentColor?: string, 
         let cx = left;
         for (let c = 0; c < entity.cols; c++) {
           const cw = entity.colWidths[c] ?? 60;
-          const inset = Math.min(entity.textHeight / 3, cw / 10);
           const val = entity.cells[r]?.[c] ?? '';
-          if (val) text(evaluateFieldText(val, doc, entity), { x: cx + inset, y: cy - rh * 0.7 }, entity.textHeight, 0);
+          if (val) {
+            const value = evaluateFieldText(val, doc, entity);
+            const inset = tableCellInset(entity.textHeight, cw);
+            text(value, { x: cx + inset, y: cy - rh * 0.7 }, entity.textHeight, 0, 'left', false,
+              fitWidth(value, entity.textHeight, cw - 2 * inset));
+          }
           cx += cw;
         }
         cy -= rh;

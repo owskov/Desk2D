@@ -58,6 +58,7 @@ import {
   resolveDynamicInsertEntities,
   sampleSplineEntity,
   sanitizeCustomProperties,
+  tableCellInset,
   testWidePolylineInsidePolygons,
   TextStyle,
   transformEntityByMatrix,
@@ -1648,7 +1649,7 @@ function writeEntity(
       };
       dxfLine(e.position.x, cy, e.position.x + totalW, cy);
       if (e.title) {
-        emitDxfText(b, e, { x: e.position.x + 4, y: cy - titleH * 0.7 }, e.textHeight * 1.1, evaluateFieldText(e.title, doc, e), 0, activeClips, ownerHandle, 'left', inPaperSpace);
+        emitDxfText(b, e, { x: e.position.x + tableCellInset(e.textHeight, totalW), y: cy - titleH * 0.7 }, e.textHeight * 1.1, evaluateFieldText(e.title, doc, e), 0, activeClips, ownerHandle, 'left', inPaperSpace);
         cy -= titleH;
         dxfLine(e.position.x, cy, e.position.x + totalW, cy);
       }
@@ -1659,7 +1660,7 @@ function writeEntity(
           const cw = e.colWidths[c] ?? 60;
           const val = e.cells[r]?.[c] ?? '';
           if (val) {
-            emitDxfText(b, e, { x: cx + 3, y: cy - rh * 0.7 }, e.textHeight, evaluateFieldText(val, doc, e), 0, activeClips, ownerHandle, 'left', inPaperSpace);
+            emitDxfText(b, e, { x: cx + tableCellInset(e.textHeight, cw), y: cy - rh * 0.7 }, e.textHeight, evaluateFieldText(val, doc, e), 0, activeClips, ownerHandle, 'left', inPaperSpace);
           }
           cx += cw;
         }

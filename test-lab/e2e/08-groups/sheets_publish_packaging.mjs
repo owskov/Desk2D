@@ -423,6 +423,7 @@ export default {
       });
 
       await recordStep('The maximum-size index still fits after placement', 'Output › Sheet Set › Place Index Table', 'Canvas framing + Undo', async () => {
+        const cameraBefore = (await getActiveDoc(page)).camera;
         await clickCmd('Output', 'SHEETSET');
         await page.getByRole('textbox', { name: 'Index print scale (1:N)' }).fill('100000');
         await page.getByRole('textbox', { name: 'Index text on paper (mm)' }).fill('100');
@@ -441,10 +442,20 @@ export default {
           && bottomRight.x <= viewport.x + viewport.width && bottomRight.y <= viewport.y + viewport.height,
           'The maximum-size index is clipped after placement');
         await capture('SHEETSET-maximum-index-on-canvas');
+        const placedCamera = (await getActiveDoc(page)).camera;
         await page.keyboard.press('Control+z');
         await waitRaf(page);
-        assert(!(await getActiveDoc(page)).entities.some((entity) => entity.id === index.id), 'Ctrl+Z did not remove the large index');
-        return 'Both corners of the index stay inside the drawing area, and Ctrl+Z removes it';
+        const undone = await getActiveDoc(page);
+        assert(!undone.entities.some((entity) => entity.id === index.id), 'Ctrl+Z did not remove the large index');
+        assert(Object.keys(cameraBefore).every((key) => undone.camera[key] === cameraBefore[key]), 'Ctrl+Z left the drawing at the index zoom');
+        await page.keyboard.press('Control+y');
+        await waitRaf(page);
+        const redone = await getActiveDoc(page);
+        assert(redone.entities.some((entity) => entity.id === index.id)
+          && Object.keys(placedCamera).every((key) => redone.camera[key] === placedCamera[key]), 'Ctrl+Y did not restore the index and its view');
+        await page.keyboard.press('Control+z');
+        await waitRaf(page);
+        return 'Both corners of the index fit; Undo and Redo restore the corresponding drawing views';
       });
 
       // 10–13. Package & Exchange
@@ -639,8 +650,9 @@ export default {
 
       await recordStep('A sheet index from a metre drawing prints inside its columns', 'Sheet Set › Place Index Table › Plot PDF at 1:50', 'File content', async () => {
         const metreDxf = '0\nSECTION\n2\nHEADER\n9\n$INSUNITS\n70\n6\n0\nENDSEC\n0\nSECTION\n2\nENTITIES\n0\nLINE\n8\n0\n10\n0\n20\n0\n11\n1\n21\n1\n0\nENDSEC\n0\nEOF\n';
-        await page.getByTestId('file-open-input').setInputFiles({ name: 'Metre plan.dxf', mimeType: 'application/dxf', buffer: Buffer.from(metreDxf) });
-        await page.waitForFunction(() => JSON.parse(window.__DESK2D_TEST__.serializeActiveProject()).document.name === 'Metre plan');
+        const longName = 'Ground Floor Renovation - Existing Plan - Revision 03';
+        await page.getByTestId('file-open-input').setInputFiles({ name: `${longName}.dxf`, mimeType: 'application/dxf', buffer: Buffer.from(metreDxf) });
+        await page.waitForFunction((name) => JSON.parse(window.__DESK2D_TEST__.serializeActiveProject()).document.name === name, longName);
         assert((await getActiveDoc(page)).settings.units === 'm', 'The DXF fixture was not opened in metres');
         const placeIndex = async (scale, height) => {
           await clickCmd('Output', 'SHEETSET');
@@ -653,6 +665,7 @@ export default {
           await waitRaf(page);
           return viewport;
         };
+        const cameraBefore = (await getActiveDoc(page)).camera;
         const viewport = await placeIndex('0.01', '0.1');
         const smallIndex = (await getActiveDoc(page)).entities.find((entity) => entity.type === 'table');
         assert(smallIndex && Math.abs(smallIndex.textHeight - 0.000001) < 1e-12, 'Placement did not retain the requested minimum sizing');
@@ -664,6 +677,9 @@ export default {
         await capture('SHEETSET-minimum-index-on-canvas');
         await page.keyboard.press('Control+z');
         await waitRaf(page);
+        const undone = await getActiveDoc(page);
+        assert(!undone.entities.some((entity) => entity.id === smallIndex.id)
+          && Object.keys(cameraBefore).every((key) => undone.camera[key] === cameraBefore[key]), 'Undo did not bring the original metre drawing back into view');
         await placeIndex('50', '3');
         await submitCli(page, 'PLOT');
         await page.getByRole('textbox', { name: /Plot Scale/ }).fill('50');
@@ -683,7 +699,45 @@ export default {
           assert(x > columnLeft && x < columnRight, `${header} starts outside its PDF column: ${x} not in ${columnLeft}–${columnRight}`);
           columnLeft = columnRight;
         }
-        return 'The smallest index is visible after placement; all five headings start inside their printed cells at 1:50';
+        for (const label of [longName, `${longName}.f2d`]) {
+          const ratio = content.split('\n')
+            .filter((row) => row.includes(`Tm (${label}) Tj`))
+            .map((row) => Number(/Tf ([\d.]+) Tz /.exec(row)?.[1]))
+            .find((percent) => percent > 0 && percent < 100);
+          assert(ratio !== undefined,
+            `The long value "${label}" was not fitted to its PDF column`);
+        }
+        const index = (await getActiveDoc(page)).entities.find((entity) => entity.type === 'table');
+        await clickCmd('Output', 'DWGOUTMODERN');
+        const downloads = await withDownloads(2, () => page.getByTestId('package-run').click());
+        const companion = downloads.find((file) => file.name.endsWith('.dxf'));
+        const dxfText = companion?.bytes.toString('latin1').replace(/\r\n/g, '\n') ?? '';
+        assert(index && dxfText, 'The metre drawing did not produce an index and its companion DXF');
+        const textRecords = [...dxfText.matchAll(/^0\nTEXT\n((?:(?!0\n)[^\n]*\n[^\n]*\n)*)/gm)]
+          .map(([, record]) => new Map([...record.matchAll(/([^\n]*)\n([^\n]*)\n/g)].map(([, code, value]) => [code, value])));
+        for (const [label, offset] of [['SHEET NO.', 0.05], ['REV', 10.25]]) {
+          const record = textRecords.find((pairs) => pairs.get('1') === label);
+          const x = Number(record?.get('10'));
+          assert(Math.abs(x - index.position.x - offset) < 1e-6,
+            `DXF cell "${label}" starts at ${x}; expected ${index.position.x + offset}`);
+        }
+        await closeModal();
+        return 'The smallest index is visible; the PDF fits long values and the companion DXF has scaled cell insets';
+      });
+
+      await recordStep('Object selection keeps its pixel aperture at low zoom', 'Open large DXF › click near a line', 'Canvas selection', async () => {
+        const dxf = '0\nSECTION\n2\nHEADER\n9\n$INSUNITS\n70\n4\n0\nENDSEC\n0\nSECTION\n2\nENTITIES\n0\nLINE\n8\n0\n10\n0\n20\n0\n11\n1500000000\n21\n0\n0\nENDSEC\n0\nEOF\n';
+        await page.getByTestId('file-open-input').setInputFiles({ name: 'Large model.dxf', mimeType: 'application/dxf', buffer: Buffer.from(dxf) });
+        await page.waitForFunction(() => JSON.parse(window.__DESK2D_TEST__.serializeActiveProject()).document.name === 'Large model');
+        const middle = await worldToPagePoint(page, 750000000, 0);
+        await page.mouse.move(middle.x, middle.y);
+        await page.mouse.wheel(0, 240);
+        await waitRaf(page);
+        assert((await getActiveDoc(page)).camera.zoom < 6e-7, 'The fixture is not zoomed out enough to exercise the pick aperture');
+        const point = await worldToPagePoint(page, 750000000, 0);
+        await page.mouse.click(point.x, point.y + 5);
+        assert((await summary()).selectionIds.length === 1, 'Clicking five pixels from a visible line failed at low zoom');
+        return 'A click five pixels away selects the line despite its large model dimensions';
       });
 
       await recordStep('Danish labels in the sheet and CAD styles dialogs', 'Danish UI › Sheet commands', 'Visible localization', async () => {

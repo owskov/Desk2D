@@ -299,7 +299,12 @@ export function tryHandleSheetCommandPoint(
       docPatch: (d) => ({ ...d, entities: [...d.entities, ...ents] }),
       pushUndo: true,
       selection: ids,
-      ...(isBBoxValid(bounds) ? { zoomAction: { window: [{ x: bounds.minX, y: bounds.minY }, { x: bounds.maxX, y: bounds.maxY }] } } : {}),
+      ...(isBBoxValid(bounds) ? {
+        zoomAction: {
+          window: [{ x: bounds.minX, y: bounds.minY }, { x: bounds.maxX, y: bounds.maxY }],
+          restoreViewOnUndo: true,
+        },
+      } : {}),
       logs: [tmpl.replace('%x', pt.x.toFixed(1)).replace('%y', pt.y.toFixed(1))],
     };
   }
