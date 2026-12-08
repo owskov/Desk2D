@@ -7,6 +7,7 @@ import {
   clipEntitiesToPolygon,
   createBlankDocument,
   DEFAULT_SUPERHATCH_OPTIONS,
+  detectFillArea,
   fillAreaOfShape,
   groupSelectedFillAreas,
   InsertEntity,
@@ -216,6 +217,91 @@ describe('REGION & 2D booleans — verb-first, keep originals, clear messages', 
     const byEdge = fillAreaOfShape(mixed, rim)!;
     expect(byEdge).toHaveLength(2);
     expect(pointInLoops(center, byEdge)).toBe(false);
+  });
+
+  it.each([false, true])('keeps the refined outer circle of a new ring linked (keep originals %s)', (keep) => {
+    const doc = gardenDoc();
+    const outer = circle('outer', 200, 150, 40);
+    const inner = circle('inner', 200, 150, 39.96);
+    doc.entities = [outer, inner];
+    const mixed = apply(doc, finishPickedBoolean('REGION', doc, [inner.id], keep));
+    const gradientDoc = apply(mixed, startCommand('GRADIENT', mixed, new Set(mixed.entities.map((e) => e.id))));
+    const gradient = gradientDoc.entities.find((e) => e.type === 'gradient')!;
+    expect(gradient.associativeIds?.[0]).toBe(outer.id);
+    expect(gradient.loops[0].length).toBeGreaterThan(64);
+    // Reloaded vertices have new identities, so the update cannot rely on the refinement cache.
+    const reloaded = { ...gradientDoc, entities: gradientDoc.entities.map((e) => e.type === 'gradient'
+      ? { ...e, loops: e.loops.map((loop) => loop.map((p) => ({ ...p }))) }
+      : e) };
+    const moved = { ...reloaded, entities: reloaded.entities.map((e) => e.id === outer.id ? { ...outer, center: { x: 250, y: 150 } } : e) };
+    const updated = syncAssociativeHatches(moved).entities.find((e) => e.type === 'gradient')!;
+    expect(updated.loops[0]).toHaveLength(gradient.loops[0].length);
+    for (const [i, p] of updated.loops[0].entries()) {
+      expect(p.x - gradient.loops[0][i].x).toBeCloseTo(50, 8);
+      expect(p.y).toBeCloseTo(gradient.loops[0][i].y, 8);
+    }
+  });
+
+  it.each([
+    { excess: -0.001, keep: false }, { excess: -0.001, keep: true },
+    { excess: 0.001, keep: false }, { excess: 0.001, keep: true },
+  ])('distinguishes a $excess mm grazing crossing from clearance (keep originals $keep)', async ({ excess, keep }) => {
+    const doc = gardenDoc();
+    const plate = rect('plate', -100, -100, 200, 200);
+    if (plate.type !== 'polyline') throw new Error('Expected plate polyline');
+    const angle = Math.PI / 64;
+    const center = { x: (35 + excess) * Math.cos(angle), y: (35 + excess) * Math.sin(angle) };
+    const sample = (p: Point2D, r: number, n: number) => Array.from({ length: n }, (_, i) => ({
+      x: p.x + r * Math.cos(2 * Math.PI * i / n), y: p.y + r * Math.sin(2 * Math.PI * i / n),
+    }));
+    doc.entities = [
+      { ...base, id: 'legacy-plate', type: 'region', loops: [plate.vertices, sample({ x: 0, y: 0 }, 40, 256)] },
+      { ...base, id: 'candidate-region', type: 'region', loops: [sample(center, 5, 64)] },
+    ];
+    if (keep) doc.entities.push(circle('candidate', center.x, center.y, 5));
+    const { writeDxf, parseDxf } = await import('@dxf/index');
+    const reopened = parseDxf(writeDxf(doc), 'grazing.dxf');
+    const areas = groupSelectedFillAreas(reopened.entities);
+    expect(areas).toHaveLength(excess > 0 ? 1 : 2);
+    expect(areas.some((area) => pointInLoops(center, area))).toBe(excess < 0);
+  });
+
+  it('recognises a refined boundary with more than 512 samples on both canvas pick paths', () => {
+    const doc = gardenDoc();
+    const center = { x: 0, y: 0 };
+    const angle = 0.031;
+    const coarse = sampleArc({ center, radius: 2000, startAngle: angle, endAngle: angle + 2 * Math.PI }, 48).slice(0, -1);
+    const outer = { ...base, id: 'old-outer', type: 'region' as const, loops: [coarse] };
+    const inner = circle('inner', 0, 0, 1999.9);
+    doc.entities = [outer, inner];
+    const mixed = apply(doc, finishPickedBoolean('REGION', doc, [inner.id]));
+    const pick = { x: 1999.95 * Math.cos(angle), y: 1999.95 * Math.sin(angle) };
+    const edge = fillAreaOfShape(mixed, outer, pick);
+    const inside = detectFillArea(mixed, pick).loops;
+    for (const loops of [edge, inside]) {
+      expect(loops).toHaveLength(2);
+      expect(loops![0].length).toBeGreaterThan(512);
+      expect(pointInLoops(center, loops!)).toBe(false);
+    }
+  });
+
+  it('retains the fine gradient hole across repeated resizes after a metre DXF round-trip', async () => {
+    const { writeDxf, parseDxf } = await import('@dxf/index');
+    const doc = createBlankDocument('slab', 'm');
+    doc.entities = [rect('plate', -20, -20, 40, 40), circle('cutter', 1.2, 0.8, 0.05)];
+    const cut = apply(doc, finishPickedBoolean('SUBTRACT', doc, ['plate', 'cutter'], true));
+    let active = parseDxf(writeDxf(cut), 'small.dxf');
+    const cutter = active.entities.find((e) => e.type === 'circle')!;
+    active = apply(active, startCommand('GRADIENT', active, new Set(active.entities.map((e) => e.id))));
+    const gradient = active.entities.find((e) => e.type === 'gradient')!;
+    const holeIndex = gradient.associativeIds!.indexOf(cutter.id);
+    expect(holeIndex).toBeGreaterThanOrEqual(0);
+    for (const radius of [0.5, 0.6, 5, 6]) {
+      active = syncAssociativeHatches({ ...active, entities: active.entities.map((e) => e.id === cutter.id ? { ...cutter, radius } : e) });
+      const updated = active.entities.find((e) => e.type === 'gradient')!.loops[holeIndex];
+      expect(updated).toHaveLength(256);
+      expect(Math.max(...updated.map((p) => Math.abs(Math.hypot(p.x - 1.2, p.y - 0.8) - radius)))).toBeLessThan(1e-10);
+    }
   });
 
   it('updates a linked circle without replacing the finer gradient boundary with coarse chords', () => {

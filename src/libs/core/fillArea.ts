@@ -1,4 +1,4 @@
-import { booleanLoops2D, dist, filterHatchLoopsByIslandMode, Point2D, pointInPolygon, polygonArea, polygonBooleanArea } from '@geom/index';
+import { booleanLoops2D, dist, filterHatchLoopsByIslandMode, Point2D, pointInPolygon, polarPoint, polygonArea, polygonBooleanArea } from '@geom/index';
 import type { CadDocument, CadEntity, CircleEntity, Layer } from './types';
 import { detectEnclosedLoops, entityBBox, extractClosedLoop } from './entityOps';
 import { isEntityVisible } from './colors';
@@ -254,7 +254,9 @@ export const REGION_CIRCLE_SEGMENTS = 256;
 
 function sampledCircleTolerance(x: number, y: number, radius: number): number {
   // The DXF writer rounds each coordinate to nine decimals. A radius or chord spans several rounded coordinates.
-  return Math.max(5e-9, radius * 1e-8, Math.max(Math.abs(x), Math.abs(y)) * Number.EPSILON * 8);
+  const magnitude = Math.max(Math.abs(x), Math.abs(y));
+  const twoCoordinateUlps = 2 ** (Math.floor(Math.log2(magnitude)) - 51);
+  return Math.max(5e-9, radius * 1e-8, twoCoordinateUlps);
 }
 
 function isUniformCircleSample(loop: readonly Point2D[], x: number, y: number, radius: number, tol: number): boolean {
@@ -278,29 +280,42 @@ interface SampledCircle {
 const sampledCircles = new WeakMap<readonly Point2D[], SampledCircle | null>();
 
 function readSampledCircle(loop: readonly Point2D[]): SampledCircle | null {
-  if (loop.length < LEGACY_CIRCLE_MIN_SEGMENTS || loop.length > LEGACY_CIRCLE_MAX_SEGMENTS) return null;
   const cached = sampledCircles.get(loop);
   if (cached !== undefined) return cached;
+  if (loop.length < LEGACY_CIRCLE_MIN_SEGMENTS || loop.length > LEGACY_CIRCLE_MAX_SEGMENTS) return null;
   const circle = fitSampledCircle(loop);
   sampledCircles.set(loop, circle);
   return circle;
 }
 
-function fitSampledCircle(loop: readonly Point2D[]): SampledCircle | null {
-  // Widely spaced vertices give a stable circumcentre, including for odd sample counts.
+function fitSampledCircle(loop: readonly Point2D[], uniform = true): SampledCircle | null {
+  if (loop.length < 3) return null;
+  // Solve the circle fit in local coordinates so large drawing coordinates and a single rounded
+  // vertex do not distort the measured centre. The same fit works on nonuniform refined boundaries.
   const a = loop[0];
-  const b = loop[Math.floor(loop.length / 3)];
-  const c = loop[Math.floor(2 * loop.length / 3)];
-  const bx = b.x - a.x, by = b.y - a.y, cx = c.x - a.x, cy = c.y - a.y;
-  const det = 2 * (bx * cy - by * cx);
-  if (!det) return null;
-  const bb = bx * bx + by * by, cc = cx * cx + cy * cy;
-  const center = { x: a.x + (cy * bb - by * cc) / det, y: a.y + (bx * cc - cx * bb) / det };
-  const radius = dist(a, center);
+  let x = 0, y = 0, xx = 0, yy = 0, xy = 0, xz = 0, yz = 0;
+  for (const p of loop) {
+    const u = p.x - a.x, v = p.y - a.y;
+    const squareRadius = u * u + v * v;
+    x += u; y += v;
+    xx += u * u; yy += v * v; xy += u * v;
+    xz += u * squareRadius; yz += v * squareRadius;
+  }
+  const n = loop.length;
+  const z = xx + yy;
+  const uu = xx - x * x / n, vv = yy - y * y / n, uv = xy - x * y / n;
+  const uz = xz - x * z / n, vz = yz - y * z / n;
+  const determinant = uu * vv - uv * uv;
+  if (!(determinant > 0)) return null;
+  const cx = (uz * vv - vz * uv) / (2 * determinant);
+  const cy = (vz * uu - uz * uv) / (2 * determinant);
+  const center = { x: a.x + cx, y: a.y + cy };
+  const radius = Math.sqrt(z / n - 2 * (cx * x + cy * y) / n + cx * cx + cy * cy);
   const tolerance = sampledCircleTolerance(center.x, center.y, radius);
-  return radius > tolerance && isUniformCircleSample(loop, center.x, center.y, radius, tolerance)
-    ? { center, radius, tolerance }
-    : null;
+  const valid = uniform
+    ? isUniformCircleSample(loop, center.x, center.y, radius, tolerance)
+    : loop.every((p) => Math.abs(dist(p, center) - radius) <= tolerance);
+  return radius > tolerance && valid ? { center, radius, tolerance } : null;
 }
 
 function sameCircleGeometry(a: SampledCircle, b: SampledCircle): boolean {
@@ -316,22 +331,19 @@ function matchSampledCircles(a: readonly Point2D[], b: readonly Point2D[]): bool
 
 /** Follow a circular source without replacing the fill's existing samples with coarser chords. */
 export function updateCircleFillBoundary(source: CircleEntity, previous: Point2D[]): Point2D[] {
-  const sampled = readSampledCircle(previous);
+  const sampled = readSampledCircle(previous) ?? fitSampledCircle(previous, false);
   if (!sampled) return extractClosedLoop(source)!;
   const tolerance = sampledCircleTolerance(source.center.x, source.center.y, source.radius);
   if (sameCircleGeometry(sampled, { center: source.center, radius: source.radius, tolerance })) return previous;
-  const scale = source.radius / sampled.radius;
-  return previous.map((p) => ({
-    x: source.center.x + (p.x - sampled.center.x) * scale,
-    y: source.center.y + (p.y - sampled.center.y) * scale,
-  }));
+  // Project the existing bearings onto the new circle so repeated edits do not amplify DXF rounding.
+  return previous.map((p) => polarPoint(source.center, source.radius, Math.atan2(p.y - sampled.center.y, p.x - sampled.center.x)));
 }
 
 function circleContains(outer: SampledCircle, inner: SampledCircle): boolean {
   return dist(inner.center, outer.center) + inner.radius < outer.radius - Math.max(outer.tolerance, inner.tolerance);
 }
 
-/** Refine a circular fill boundary when its chords cross a strictly contained circle. */
+/** Refine circular fill boundaries when their chords change whether two contours cross. */
 function refineSampledFillBoundaries(comps: FillComponent[]): FillComponent[] {
   const boundaries: { loop: Point2D[]; circle: SampledCircle; parent?: Point2D[] }[] = [];
   for (const { outer, holes } of comps) {
@@ -348,12 +360,20 @@ function refineSampledFillBoundaries(comps: FillComponent[]): FillComponent[] {
   for (const { loop, circle } of boundaries) {
     if (replacements.has(loop)) continue;
     const contained = boundaries.filter((b) => circleContains(circle, b.circle)).map((b) => replacements.get(b.loop) ?? b.loop);
-    if (!contained.some((l) => !loopInside(l, loop))) continue;
+    const hiddenCrossings = boundaries.filter(({ circle: outer, loop: outerLoop }) => {
+      if (outer.radius <= circle.radius) return false;
+      const separation = dist(outer.center, circle.center);
+      const tolerance = Math.max(outer.tolerance, circle.tolerance);
+      return separation + circle.radius > outer.radius + tolerance
+        && separation < outer.radius + circle.radius - tolerance
+        && loopInside(loop, outerLoop);
+    });
+    if (!hiddenCrossings.length && !contained.some((l) => !loopInside(l, loop))) continue;
     const aliases = boundaries.filter((b) => sameCircleGeometry(circle, b.circle));
     const primary = aliases.reduce((a, b) => b.loop.length > a.loop.length ? b : a);
     const crossing = contained.filter((l) => !loopInside(l, primary.loop));
     let refined = primary.loop;
-    if (crossing.length > 0) {
+    if (crossing.length > 0 || hiddenCrossings.length > 0) {
       const bound = primary.circle;
 
       // Sample the hole at the bearings of the island's vertices as well as its own. Each ray puts
@@ -363,15 +383,27 @@ function refineSampledFillBoundaries(comps: FillComponent[]): FillComponent[] {
       for (const inner of crossing) {
         for (const p of inner) {
           const theta = angle(p);
-          const point = { x: bound.center.x + bound.radius * Math.cos(theta), y: bound.center.y + bound.radius * Math.sin(theta) };
+          const point = polarPoint(bound.center, bound.radius, theta);
           samples.push({ angle: theta, point });
         }
       }
+      // When the smaller polygon's chords hide a real crossing, include the point that protrudes
+      // farthest through the larger circle. Both modified boundaries still lie on their own circles.
+      for (const { circle: containing } of hiddenCrossings) {
+        const theta = Math.atan2(bound.center.y - containing.center.y, bound.center.x - containing.center.x);
+        samples.push({ angle: theta, point: polarPoint(bound.center, bound.radius, theta) });
+      }
       samples.sort((a, b) => a.angle - b.angle);
-      refined = samples.filter((s, i) => i === 0 || dist(s.point, samples[i - 1].point) > bound.tolerance).map((s) => s.point);
+      refined = [];
+      for (const { point } of samples) {
+        const last = refined[refined.length - 1];
+        if (!last || dist(last, point) > bound.tolerance) refined.push(point);
+      }
       if (dist(refined[0], refined[refined.length - 1]) <= bound.tolerance) refined.pop();
       if (polygonArea(primary.loop) < 0) refined.reverse();
-      refinedFillBoundaries.add(refined);
+      // A synthesized cutout from a region must not become linked to its retained cutter. A
+      // separately selected circle remains a live source even when its boundary has extra samples.
+      if (aliases.some((b) => b.parent)) refinedFillBoundaries.add(refined);
       sampledCircles.set(refined, bound);
     }
     // Keep an explicit cutout within its host. A larger circular host is processed later.
