@@ -270,7 +270,7 @@ export const CommandBar: React.FC<CommandBarProps> = ({
       if (e.key === ' ' && isTextStep) return;
       e.preventDefault();
       e.stopPropagation();
-      const suppressConstraints = Boolean(activeCommand && e.ctrlKey);
+      const suppressConstraints = Boolean(activeCommand && (e.ctrlKey || e.metaKey));
       if (isLispExpr) {
         submitValue(text);
         return;

@@ -11,6 +11,7 @@
 
 import { CadDocument } from './types';
 import { DefaultDrawingFormat } from './appPreferences';
+import { downloadBlob } from './fileDownload';
 
 export type DiagnosticEventKind = 'error' | 'unhandledrejection' | 'react-boundary' | 'info';
 
@@ -291,20 +292,7 @@ export function downloadLocalDiagnosticReport(
     const json = JSON.stringify(report, null, 2);
     const stamp = report.timestamp.replace(/[-:]/g, '').replace(/\.\d+Z$/, 'Z');
     const blob = new Blob([json], { type: 'application/json;charset=utf-8' });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = `Desk2D-diagnostics-${stamp}.json`;
-    document.body.appendChild(a);
-    a.click();
-    a.remove();
-    window.setTimeout(() => {
-      try {
-        URL.revokeObjectURL(url);
-      } catch {
-        // ignore revoke failure
-      }
-    }, 60_000);
+    downloadBlob(blob, `Desk2D-diagnostics-${stamp}.json`);
     return true;
   } catch {
     return false;

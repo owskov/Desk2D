@@ -15,6 +15,7 @@ import {
   CUSTOM_PROPERTY_MAX_COUNT,
   CUSTOM_PROPERTY_MAX_KEY_LEN,
   CUSTOM_PROPERTY_MAX_VALUE_LEN,
+  downloadBlob,
   GDT_SYMBOL_CHAR,
   GdtSymbol,
   getEntityMetrics,
@@ -1040,12 +1041,7 @@ export const PropertiesPanel: React.FC<PropertiesPanelProps> = React.memo(({
                       onClick={() => {
                         const csv = exportTableToCsv(single);
                         const blob = new Blob([csv], { type: 'text/csv' });
-                        const url = URL.createObjectURL(blob);
-                        const a = document.createElement('a');
-                        a.href = url;
-                        a.download = `${single.title || 'table'}.csv`;
-                        a.click();
-                        setTimeout(() => URL.revokeObjectURL(url), 1000);
+                        downloadBlob(blob, `${single.title || 'table'}.csv`);
                       }}
                     >
                       Export Table CSV

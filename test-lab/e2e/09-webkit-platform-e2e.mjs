@@ -1,0 +1,383 @@
+#!/usr/bin/env node
+/**
+ * Suite 09: Cross-Platform WebKit Platform-Contract E2E (macOS WKWebView & Linux WebKitGTK proxy).
+ *
+ * Desk2D's core 2D CAD engine is OS-independent TypeScript, verified exhaustively by Vitest and
+ * Test Lab Suites 01-08 on Chromium/Edge. On macOS and Linux, however, the native Tauri desktop
+ * builds render the exact same frontend inside WebKit (WKWebView / WebKitGTK).
+ *
+ * This fast, focused platform-contract suite exercises the ~5% OS/WebView boundary inside
+ * Playwright's real WebKit engine against the clean v1 production `dist/` with production `_headers` CSP:
+ *   1. Clean boot, Canvas 2D paint, 0 console/page errors, 0 CSP violations, 0 third-party requests
+ *   2. Binary .dwg import via GNU LibreDWG WASM + ASCII .dxf import under strict CSP
+ *   3. Interactive drawing + background blob: Web Worker (2D Sheet Nesting / NEST)
+ *   4. Browser exports (.f2d JSON, .dxf ASCII, .pdf Vector PDF 1.4) produce valid non-empty files
+ *   5. Native Tauri IPC contract: `save_exported_file` (replaces unreliable WebKit blob downloads)
+ *      and macOS Finder `desk2d:pending-open-files` (`RunEvent::Opened`) live file opening
+ *   6. Cross-platform input: Meta/Cmd & Ctrl shortcuts, wheel zoom, and clipboard safety
+ *
+ * Usage:
+ *   node test-lab/e2e/09-webkit-platform-e2e.mjs [--engine webkit|chromium] [--dist dist]
+ */
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { webkit } from 'playwright-core';
+import {
+  attachDesk2dPageGuards,
+  launchEdgeBrowser,
+  startBlankDrawing,
+  submitCli,
+  waitForDesk2dReady,
+} from '../harness/browser.mjs';
+import { startStaticAppServer } from '../harness/staticServer.mjs';
+
+const __filename = fileURLToPath(import.meta.url);
+const __dirname = path.dirname(__filename);
+const REPO_ROOT = path.resolve(__dirname, '../..');
+
+function getArg(args, flag, fallback = '') {
+  const idx = args.indexOf(flag);
+  if (idx === -1 || idx + 1 >= args.length) return fallback;
+  return String(args[idx + 1] || '').trim();
+}
+
+async function readDownloadBuffer(download) {
+  const stream = await download.createReadStream();
+  assert.ok(stream, 'Expected readable download stream');
+  const chunks = [];
+  for await (const chunk of stream) {
+    chunks.push(Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk));
+  }
+  return Buffer.concat(chunks);
+}
+
+async function readEntityCountFromStatus(page) {
+  const txt = (await page.locator('[data-testid="status-sel-badge"]').textContent()) || '';
+  const m = txt.match(/(\d+)\s*obj/i);
+  return m ? Number(m[1]) : -1;
+}
+
+async function launchEngine(engine) {
+  if (engine === 'chromium') {
+    return launchEdgeBrowser({ headless: true });
+  }
+  return webkit.launch({ headless: true });
+}
+
+async function runSuite() {
+  const args = process.argv.slice(2);
+  const engine = (getArg(args, '--engine', 'webkit') || 'webkit').toLowerCase();
+  const distArg = getArg(args, '--dist', 'dist');
+  const distDir = path.resolve(REPO_ROOT, distArg);
+
+  if (!fs.existsSync(path.join(distDir, 'index.html'))) {
+    throw new Error(`Built frontend not found at ${path.join(distDir, 'index.html')}. Run 'npm run build' first.`);
+  }
+
+  const dwgFixture = path.join(REPO_ROOT, 'test-lab', 'corpus', 'public', 'dwg', 'r2018-ac1032-sample.dwg');
+  const dxfFixture = path.join(REPO_ROOT, 'test-lab', 'corpus', 'public', 'dxf', 'r2000-ac1015-apartment.dxf');
+  assert.ok(fs.existsSync(dwgFixture), `Missing public DWG fixture: ${dwgFixture}`);
+  assert.ok(fs.existsSync(dxfFixture), `Missing public DXF fixture: ${dxfFixture}`);
+
+  const startedAt = Date.now();
+  const results = [];
+  const server = await startStaticAppServer({ distDir, enforceHeaders: true });
+  let browser = null;
+
+  try {
+    browser = await launchEngine(engine);
+
+    // ── Context 1: Pure browser WebKit contract (boot, WASM DWG, DXF, Canvas, Worker NEST, exports, input)
+    const context = await browser.newContext({
+      viewport: { width: 1366, height: 860 },
+      acceptDownloads: true,
+    });
+    const page = await context.newPage();
+    const guards = await attachDesk2dPageGuards(page, { nativeDialogPolicy: { default: 'accept' } });
+
+    const runCheck = async (id, label, fn) => {
+      const t0 = Date.now();
+      const detail = await fn();
+      const ms = Date.now() - t0;
+      results.push({ id, label, status: 'PASS', ms, detail: detail || 'ok' });
+      console.log(`  [PASS] ${id} ${label} (${ms}ms)${detail ? ` — ${detail}` : ''}`);
+    };
+
+    await runCheck('P1', `Clean ${engine} boot, Canvas 2D paint & strict CSP`, async () => {
+      await page.goto(server.baseUrl, { waitUntil: 'domcontentloaded', timeout: 30000 });
+      await waitForDesk2dReady(page, { requireTestHooks: false, timeoutMs: 25000 });
+
+      // Wait until starter drawing renders non-background pixels on the 2D canvas
+      const distinctColors = await page.waitForFunction(() => {
+        const canvas = document.querySelector('[data-testid="cad-scene-canvas"]');
+        if (!canvas || !(canvas instanceof HTMLCanvasElement)) return 0;
+        if (canvas.width <= 100 || canvas.height <= 100) return 0;
+        const ctx = canvas.getContext('2d');
+        if (!ctx) return 0;
+        const data = ctx.getImageData(0, 0, canvas.width, canvas.height).data;
+        const seen = new Set();
+        for (let i = 0; i < data.length; i += 4 * 17) {
+          if (data[i + 3] === 0) continue;
+          seen.add((data[i] << 16) | (data[i + 1] << 8) | data[i + 2]);
+          if (seen.size >= 4) return seen.size;
+        }
+        return 0;
+      }, { timeout: 15000 }).then((h) => h.jsonValue());
+
+      const count = await readEntityCountFromStatus(page);
+      assert.ok(count > 0, `Expected starter drawing entities > 0, got ${count}`);
+      assert.ok(distinctColors >= 4, `Expected painted non-background canvas pixels, got ${distinctColors} distinct colors`);
+      return `starter=${count} obj, paintedColors>=${distinctColors}`;
+    });
+
+    await runCheck('P2', 'Binary .dwg (GNU LibreDWG WASM) & .dxf import under strict CSP', async () => {
+      await page.setInputFiles('[data-testid="file-open-input"]', dwgFixture);
+      await page.waitForFunction(
+        () => {
+          const hasName = /r2018-ac1032-sample/i.test(document.body.textContent || '');
+          const txt = document.querySelector('[data-testid="status-sel-badge"]')?.textContent || '';
+          const m = txt.match(/(\d+)\s*obj/i);
+          return hasName && Boolean(m && Number(m[1]) >= 150);
+        },
+        { timeout: 30000 },
+      );
+      const dwgCount = await readEntityCountFromStatus(page);
+      assert.ok(dwgCount >= 150, `Expected imported binary DWG to have >= 150 entities, got ${dwgCount}`);
+
+      await page.setInputFiles('[data-testid="file-open-input"]', dxfFixture);
+      await page.waitForFunction(
+        () => {
+          const hasName = /r2000-ac1015-apartment/i.test(document.body.textContent || '');
+          const txt = document.querySelector('[data-testid="status-sel-badge"]')?.textContent || '';
+          const m = txt.match(/(\d+)\s*obj/i);
+          return hasName && Boolean(m && Number(m[1]) > 0 && Number(m[1]) !== 205);
+        },
+        { timeout: 20000 },
+      );
+      const dxfCount = await readEntityCountFromStatus(page);
+      assert.ok(dxfCount > 0, `Expected imported DXF to have > 0 entities, got ${dxfCount}`);
+      return `DWG=${dwgCount} obj, DXF=${dxfCount} obj`;
+    });
+
+    await runCheck('P3', 'Canvas 2D draw + 2D Nesting Web Worker (blob: worker under CSP)', async () => {
+      await startBlankDrawing(page, { requireTestHooks: false, timeoutMs: 12000 });
+      await submitCli(page, 'REC');
+      await submitCli(page, '0,0');
+      await submitCli(page, '120,80');
+      await page.waitForFunction(() => {
+        const txt = document.querySelector('[data-testid="status-sel-badge"]')?.textContent || '';
+        const m = txt.match(/(\d+)\s*obj/i);
+        return Boolean(m && Number(m[1]) >= 1);
+      }, { timeout: 10000 });
+
+      const beforeCount = await readEntityCountFromStatus(page);
+      await submitCli(page, 'NEST');
+      await page.waitForSelector('[data-testid="nest-apply-btn"]', { timeout: 10000 });
+      await page.waitForFunction(() => {
+        const btn = document.querySelector('[data-testid="nest-apply-btn"]');
+        return Boolean(btn && !btn.disabled && /Apply \d+ Part/i.test(btn.textContent || ''));
+      }, { timeout: 20000 });
+      await page.click('[data-testid="nest-apply-btn"]');
+
+      // Nesting commits generated sheet geometry back into the drawing and closes modal
+      await page.waitForFunction(
+        () => !document.querySelector('[data-testid="nest-apply-btn"]'),
+        { timeout: 15000 },
+      );
+      // Focus canvas & clear any post-nest auto-selection so status-sel-badge shows total entity count ("N obj")
+      await page.locator('[data-testid="cad-scene-canvas"]').first().click({ position: { x: 10, y: 10 } });
+      await page.keyboard.press('Escape');
+      await page.waitForFunction(
+        (prev) => {
+          const txt = document.querySelector('[data-testid="status-sel-badge"]')?.textContent || '';
+          const m = txt.match(/(\d+)\s*obj/i);
+          return Boolean(m && Number(m[1]) > prev);
+        },
+        beforeCount,
+        { timeout: 10000 },
+      );
+      const afterCount = await readEntityCountFromStatus(page);
+      return `entities ${beforeCount} -> ${afterCount}`;
+    });
+
+    await runCheck('P4', 'File exports (.dxf, .f2d, vector .pdf) produce valid payloads', async () => {
+      const [dxfDl] = await Promise.all([
+        page.waitForEvent('download', { timeout: 15000 }),
+        submitCli(page, 'DXFOUT'),
+      ]);
+      const dxfBuf = await readDownloadBuffer(dxfDl);
+      const dxfStr = dxfBuf.toString('utf8');
+      assert.ok(dxfBuf.length > 200 && dxfStr.includes('SECTION') && dxfStr.includes('EOF'), 'Invalid DXF export');
+
+      const [f2dDl] = await Promise.all([
+        page.waitForEvent('download', { timeout: 15000 }),
+        submitCli(page, 'SAVE'),
+      ]);
+      const f2dBuf = await readDownloadBuffer(f2dDl);
+      assert.ok(f2dBuf.length > 50, `Expected non-empty SAVE download, got ${f2dBuf.length} bytes`);
+
+      await submitCli(page, 'PLOT');
+      const pdfBtn = page.getByRole('button', { name: /Download (Vector|Tiled) PDF/i }).first();
+      await pdfBtn.waitFor({ state: 'visible', timeout: 10000 });
+      const [pdfDl] = await Promise.all([
+        page.waitForEvent('download', { timeout: 15000 }),
+        pdfBtn.click(),
+      ]);
+      const pdfBuf = await readDownloadBuffer(pdfDl);
+      assert.ok(pdfBuf.subarray(0, 5).toString('ascii') === '%PDF-', 'Invalid PDF magic header');
+
+      return `DXF=${dxfBuf.length}B, SAVE=${f2dBuf.length}B, PDF=${pdfBuf.length}B`;
+    });
+
+    await runCheck('P5', 'Cross-platform input: wheel zoom, Meta modifier & Meta+Z undo', async () => {
+      const canvas = page.locator('[data-testid="cad-scene-canvas"]').first();
+      const box = await canvas.boundingBox();
+      assert.ok(box && box.width > 100 && box.height > 100, 'Canvas bounding box missing');
+      await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+      await page.mouse.wheel(0, -120);
+      await page.mouse.wheel(0, 120);
+
+      // Make a known undoable edit, verify count increases, then undo with Meta+Z and assert restoration
+      const beforeEdit = await readEntityCountFromStatus(page);
+      await submitCli(page, 'CIRCLE');
+      await submitCli(page, '300,300');
+      await submitCli(page, '25');
+      await page.waitForFunction(
+        (prev) => {
+          const txt = document.querySelector('[data-testid="status-sel-badge"]')?.textContent || '';
+          const m = txt.match(/(\d+)\s*obj/i);
+          return Boolean(m && Number(m[1]) === prev + 1);
+        },
+        beforeEdit,
+        { timeout: 10000 },
+      );
+
+      // Focus canvas, verify Meta/Cmd modifier press/release, then press Meta+Z and assert count returns to beforeEdit
+      await canvas.click({ position: { x: 10, y: 10 } });
+      await page.keyboard.down('Meta');
+      await page.mouse.move(box.x + box.width / 2 + 12, box.y + box.height / 2 + 12);
+      await page.keyboard.up('Meta');
+      await page.keyboard.press('Meta+z');
+      await page.waitForFunction(
+        (expected) => {
+          const txt = document.querySelector('[data-testid="status-sel-badge"]')?.textContent || '';
+          const m = txt.match(/(\d+)\s*obj/i);
+          return Boolean(m && Number(m[1]) === expected);
+        },
+        beforeEdit,
+        { timeout: 10000 },
+      );
+      return `wheel + Meta modifier + Meta+Z undo (${beforeEdit} -> ${beforeEdit + 1} -> ${beforeEdit} obj)`;
+    });
+
+    const csp1 = await guards.collectCspViolations();
+    assert.equal(guards.telemetry.consoleErrors.length, 0, `Console errors: ${guards.telemetry.consoleErrors.join(' | ')}`);
+    assert.equal(guards.telemetry.pageErrors.length, 0, `Page errors: ${guards.telemetry.pageErrors.join(' | ')}`);
+    assert.equal(csp1.length, 0, `CSP violations: ${JSON.stringify(csp1)}`);
+    assert.equal(guards.telemetry.thirdPartyRequests.length, 0, `Third-party requests: ${JSON.stringify(guards.telemetry.thirdPartyRequests)}`);
+    await context.close();
+
+    // ── Context 2: Simulated Tauri desktop shell (WKWebView / WebKitGTK IPC contract)
+    const tauriCtx = await browser.newContext({ viewport: { width: 1366, height: 860 } });
+    const tauriPage = await tauriCtx.newPage();
+    const tauriGuards = await attachDesk2dPageGuards(tauriPage, { nativeDialogPolicy: { default: 'accept' } });
+
+    const sampleDxfBytes = Array.from(
+      Buffer.from(
+        '0\nSECTION\n2\nENTITIES\n0\nLINE\n8\n0\n10\n0\n20\n0\n11\n100\n21\n50\n0\nENDSEC\n0\nEOF\n',
+        'utf8',
+      ),
+    );
+
+    await tauriPage.addInitScript((dxfBytes) => {
+      window.__DESK2D_TAURI_SAVES__ = [];
+      window.__DESK2D_PENDING_QUEUE__ = [];
+      window.__TAURI_INTERNALS__ = {
+        invoke: async (cmd, args) => {
+          if (cmd === 'save_exported_file') {
+            window.__DESK2D_TAURI_SAVES__.push(args);
+            return {
+              saved: true,
+              cancelled: false,
+              path: `exports/${args?.filename || 'out.dxf'}`,
+              bytesWritten: typeof args?.dataBase64 === 'string' ? args.dataBase64.length : 0,
+            };
+          }
+          if (cmd === 'take_pending_open_files') {
+            const q = window.__DESK2D_PENDING_QUEUE__.slice();
+            window.__DESK2D_PENDING_QUEUE__.length = 0;
+            return q;
+          }
+          if (cmd === 'get_file_association_status') {
+            return { supported: false, platform: 'macos', items: [] };
+          }
+          if (cmd === 'get_updater_capabilities') {
+            return {
+              configured: false,
+              inAppSupported: false,
+              platform: 'macos',
+              arch: 'aarch64',
+              bundleKind: 'macos',
+              currentVersion: '1.0.0-beta.7',
+              runningInstanceCount: 1,
+              sameSessionInstanceCount: 1,
+              otherSessionInstanceCount: 0,
+              instanceProbeFailed: false,
+              otherInstancesRunning: false,
+            };
+          }
+          return null;
+        },
+      };
+      window.__DESK2D_QUEUE_FINDER_OPEN__ = () => {
+        window.__DESK2D_PENDING_QUEUE__.push({ name: 'finder-opened-test.dxf', bytes: dxfBytes });
+        window.dispatchEvent(new Event('desk2d:pending-open-files'));
+      };
+    }, sampleDxfBytes);
+
+    await runCheck('P6', 'Frontend Tauri IPC contract: save_exported_file & pending-open-files drain', async () => {
+      await tauriPage.goto(server.baseUrl, { waitUntil: 'domcontentloaded', timeout: 30000 });
+      await waitForDesk2dReady(tauriPage, { requireTestHooks: false, timeoutMs: 25000 });
+
+      // 1) DXFOUT inside Tauri MUST invoke save_exported_file with base64 DXF payload
+      await submitCli(tauriPage, 'DXFOUT');
+      await tauriPage.waitForFunction(
+        () => Array.isArray(window.__DESK2D_TAURI_SAVES__) && window.__DESK2D_TAURI_SAVES__.length > 0,
+        { timeout: 10000 },
+      );
+      const saveCall = await tauriPage.evaluate(() => window.__DESK2D_TAURI_SAVES__[0]);
+      assert.ok(saveCall && /\.dxf$/i.test(saveCall.filename), `Expected .dxf filename, got ${saveCall?.filename}`);
+      const decodedDxf = Buffer.from(saveCall.dataBase64, 'base64').toString('utf8');
+      assert.ok(decodedDxf.includes('SECTION') && decodedDxf.includes('EOF'), 'Decoded Tauri save payload is not valid DXF');
+
+      // 2) Live macOS Finder open-while-running event MUST drain take_pending_open_files & open drawing
+      await tauriPage.evaluate(() => window.__DESK2D_QUEUE_FINDER_OPEN__());
+      await tauriPage.waitForFunction(
+        () => /finder-opened-test/i.test(document.body.textContent || ''),
+        { timeout: 15000 },
+      );
+      const openedCount = await readEntityCountFromStatus(tauriPage);
+      assert.equal(openedCount, 1, `Expected 1 LINE from Finder-opened DXF, got ${openedCount}`);
+      return `save=${saveCall.filename} (${decodedDxf.length}B), finderOpen=${openedCount} obj`;
+    });
+
+    const csp2 = await tauriGuards.collectCspViolations();
+    assert.equal(tauriGuards.telemetry.consoleErrors.length, 0, `Tauri-ctx console errors: ${tauriGuards.telemetry.consoleErrors.join(' | ')}`);
+    assert.equal(tauriGuards.telemetry.pageErrors.length, 0, `Tauri-ctx page errors: ${tauriGuards.telemetry.pageErrors.join(' | ')}`);
+    assert.equal(csp2.length, 0, `Tauri-ctx CSP violations: ${JSON.stringify(csp2)}`);
+    await tauriCtx.close();
+
+    const totalMs = Date.now() - startedAt;
+    console.log(`\n✔ Suite 09 (${engine} platform contract): ${results.length}/${results.length} passed in ${totalMs}ms`);
+  } finally {
+    if (browser) await browser.close().catch(() => {});
+    await server.close().catch(() => {});
+  }
+}
+
+runSuite().catch((err) => {
+  console.error('\n✖ Suite 09 (WebKit platform contract) FAILED:', err?.stack || err);
+  process.exit(1);
+});

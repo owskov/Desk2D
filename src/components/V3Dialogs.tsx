@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+﻿import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { AliasEditor } from './AliasEditor';
 import { NumberInput } from './NumberInput';
 import { stashDialogDraft, useDialogDraft } from './dialogDrafts';
@@ -114,9 +114,9 @@ export interface V3DialogsProps {
   onStartPlaceSymbol?: (block: BlockDefinition, displayName: string, scale: number, rotDeg: number) => void;
   /** Canvas-first placement with ghost + OSNAP for annotation objects built in a dialog. */
   onStartPlaceEntities?: (req: PlaceEntitiesRequest) => void;
-  /** Section Styles: "Select Objects on Canvas →" pick, then the Section tab reopens. */
+  /** Section Styles: "Select Objects on Canvas â†’" pick, then the Section tab reopens. */
   onStartSectionStylePick?: () => void;
-  /** Run a command by name (used for "Select Objects on Canvas →" escape hatches). */
+  /** Run a command by name (used for "Select Objects on Canvas â†’" escape hatches). */
   onRunCommand?: (cmd: string) => void;
   onStartConstrainPick?: (spec: InteractiveConstraintPickSpec, preselectedIds?: readonly string[]) => void;
   onOpenSymbolLibrary?: () => void;
@@ -177,7 +177,7 @@ export const V3Dialogs: React.FC<V3DialogsProps> = (props) => {
 const ToleranceModal: React.FC<V3DialogsProps> = ({ doc, onClose, onCommitDoc, onLog, onSelectIds, onStartPlaceEntities }) => {
   const defaultTolVal = doc.settings.units === 'in' ? '0.002' : doc.settings.units === 'm' ? '0.001' : '0.05';
   const defaultTolH = doc.dimStyle.textHeight > 0 ? doc.dimStyle.textHeight : doc.settings.textHeight > 0 ? doc.settings.textHeight : 0.125;
-  // Values come back after "‹ Back to dialog" / Esc during placement (see dialogDrafts.ts).
+  // Values come back after "â€¹ Back to dialog" / Esc during placement (see dialogDrafts.ts).
   const draft = useDialogDraft<{ symbol: GdtSymbol; dia: boolean; val: string; mc: '' | 'M' | 'L' | 'S'; d1: string; d2: string; d3: string; h: number; withLeader: boolean }>('TOLERANCE');
   const [placeBlock, setPlaceBlock] = useState('');
   const [symbol, setSymbol] = useState<GdtSymbol>(draft.symbol ?? 'position');
@@ -194,11 +194,11 @@ const ToleranceModal: React.FC<V3DialogsProps> = ({ doc, onClose, onCommitDoc, o
     <>
       <div className="modal-header">
         <h3>GD&T Geometric Tolerance Frame (TOLERANCE)</h3>
-        <button type="button" onClick={onClose} aria-label="Close dialog" title="Close (Esc)">✕</button>
+        <button type="button" onClick={onClose} aria-label="Close dialog" title="Close (Esc)">âœ•</button>
       </div>
       <div className="modal-body grid-2">
         <div className="span-2" style={{ background: 'var(--bg-chrome)', border: '1px solid var(--border)', padding: 10, borderRadius: 4, textAlign: 'center', fontFamily: 'var(--font-mono)', fontSize: 15 }}>
-          [ {GDT_SYMBOL_CHAR[symbol]} | {dia ? 'Ø' : ''}{val}{mc ? ` (${mc})` : ''}{d1 ? ` | ${d1}` : ''}{d2 ? ` | ${d2}` : ''}{d3 ? ` | ${d3}` : ''} ]
+          [ {GDT_SYMBOL_CHAR[symbol]} | {dia ? 'Ã˜' : ''}{val}{mc ? ` (${mc})` : ''}{d1 ? ` | ${d1}` : ''}{d2 ? ` | ${d2}` : ''}{d3 ? ` | ${d3}` : ''} ]
         </div>
         <label>
           Characteristic Symbol
@@ -213,15 +213,15 @@ const ToleranceModal: React.FC<V3DialogsProps> = ({ doc, onClose, onCommitDoc, o
           Material Condition
           <select value={mc} onChange={(e) => setMc(e.target.value as '' | 'M' | 'L' | 'S')}>
             <option value="">None (RFS)</option>
-            <option value="M">Ⓜ MMC</option>
-            <option value="L">Ⓛ LMC</option>
-            <option value="S">Ⓢ RFS</option>
+            <option value="M">â“‚ MMC</option>
+            <option value="L">â“ LMC</option>
+            <option value="S">â“ˆ RFS</option>
           </select>
         </label>
         <label>Height<NumberInput min={0.001} step="any" value={h} onChange={(e) => setH(Number(e.target.value) || defaultTolH)} /></label>
         <label className="check-inline">
           <input type="checkbox" checked={dia} onChange={(e) => setDia(e.target.checked)} />
-          Include Diameter Symbol (Ø)
+          Include Diameter Symbol (Ã˜)
         </label>
         <label className="check-inline span-2">
           <input type="checkbox" checked={withLeader} onChange={(e) => setWithLeader(e.target.checked)} />
@@ -286,7 +286,7 @@ const ToleranceModal: React.FC<V3DialogsProps> = ({ doc, onClose, onCommitDoc, o
           }}
           title="Close the dialog and place the frame on the canvas (ghost preview + OSNAP)"
         >
-          Place on Canvas →
+          Place on Canvas â†’
         </button>
       </div>
     </>
@@ -357,16 +357,16 @@ const StylesModal: React.FC<V3DialogsProps> = ({ initialTab, doc, selectedIds, o
           {focusedTask === 'layerState'
             ? tr('Layer States (LAYERSTATE)', 'Lagtilstande (LAYERSTATE)')
             : focusedTask === 'ctb'
-              ? tr('Plot Styles — pen table (PLOTSTYLE)', 'Plot-stile — pennetabel (PLOTSTYLE)')
+              ? tr('Plot Styles â€” pen table (PLOTSTYLE)', 'Plot-stile â€” pennetabel (PLOTSTYLE)')
               : tr('CAD Standards', 'CAD-standarder')}
         </h3>
-        <button type="button" onClick={onClose} aria-label={tr('Close dialog', 'Luk vindue')} title={tr('Close (Esc)', 'Luk (Esc)')}>✕</button>
+        <button type="button" onClick={onClose} aria-label={tr('Close dialog', 'Luk vindue')} title={tr('Close (Esc)', 'Luk (Esc)')}>âœ•</button>
       </div>
       <div className="modal-body">
         {!focusedTask && (
         <div className="mini-row" style={{ marginBottom: 10 }}>
           <button type="button" className={`mini-btn ${tab === 'text' ? 'accent' : ''}`} onClick={() => setTab('text')}>{tr('Text Styles', 'Tekststile')}</button>
-          <button type="button" className={`mini-btn ${tab === 'dim' ? 'accent' : ''}`} onClick={() => setTab('dim')}>{tr('Dim Styles', 'Målstile')}</button>
+          <button type="button" className={`mini-btn ${tab === 'dim' ? 'accent' : ''}`} onClick={() => setTab('dim')}>{tr('Dim Styles', 'MÃ¥lstile')}</button>
           <button type="button" className={`mini-btn ${tab === 'layerState' ? 'accent' : ''}`} onClick={() => setTab('layerState')}>{tr('Layer States', 'Lagtilstande')}</button>
           <button type="button" className={`mini-btn ${tab === 'ctb' ? 'accent' : ''}`} onClick={() => setTab('ctb')}>{tr('CTB Plot Styles', 'CTB-pennetabel')}</button>
           <button type="button" className={`mini-btn ${tab === 'section' ? 'accent' : ''}`} onClick={() => setTab('section')}>{tr('Section Styles', 'Snitstile')}</button>
@@ -402,7 +402,7 @@ const StylesModal: React.FC<V3DialogsProps> = ({ initialTab, doc, selectedIds, o
               </select>
             </label>
             <label>Width Factor<NumberInput step={0.05} value={tsWf} onChange={(e) => setTsWf(Number(e.target.value) || 1)} /></label>
-            <label>Oblique (°)<NumberInput value={tsObl} onChange={(e) => setTsObl(Number(e.target.value) || 0)} /></label>
+            <label>Oblique (Â°)<NumberInput value={tsObl} onChange={(e) => setTsObl(Number(e.target.value) || 0)} /></label>
             <label className="span-2">Single-line stroke font (for engraving / STROKEFONT)
               <select value={tsStroke} onChange={(e) => setTsStroke(e.target.value as NonNullable<TextStyle['strokeFont']>)}>
                 <option value="none">None (normal font)</option>
@@ -426,7 +426,7 @@ const StylesModal: React.FC<V3DialogsProps> = ({ initialTab, doc, selectedIds, o
             <div className="span-2">
               {textStyles.map((s) => (
                 <div key={s.name} className="layer-card" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-                  <span><strong>{s.name}</strong> ({s.fontFamily}, W={s.widthFactor}, Obl={s.obliqueDeg}°{s.strokeFont && s.strokeFont !== 'none' ? `, stroke ${s.strokeFont}` : ''})</span>
+                  <span><strong>{s.name}</strong> ({s.fontFamily}, W={s.widthFactor}, Obl={s.obliqueDeg}Â°{s.strokeFont && s.strokeFont !== 'none' ? `, stroke ${s.strokeFont}` : ''})</span>
                   <button
                     type="button"
                     className="mini-btn"
@@ -477,7 +477,7 @@ const StylesModal: React.FC<V3DialogsProps> = ({ initialTab, doc, selectedIds, o
               onClose();
               onStartCommandState(nextState);
             }}>
-              Select Dimensions on Canvas →
+              Select Dimensions on Canvas â†’
             </button>
             <label>Style Name<input type="text" value={dsName} onChange={(e) => setDsName(e.target.value)} /></label>
             <label>Tick Style
@@ -493,7 +493,7 @@ const StylesModal: React.FC<V3DialogsProps> = ({ initialTab, doc, selectedIds, o
             <label>Tolerance Mode
               <select value={dsTolMode} onChange={(e) => setDsTolMode(e.target.value as NonNullable<DimStyle['toleranceMode']>)}>
                 <option value="none">None</option>
-                <option value="symmetrical">Symmetrical (±)</option>
+                <option value="symmetrical">Symmetrical (Â±)</option>
                 <option value="deviation">Deviation (+ / -)</option>
                 <option value="limits">Limits (Max / Min)</option>
               </select>
@@ -538,7 +538,7 @@ const StylesModal: React.FC<V3DialogsProps> = ({ initialTab, doc, selectedIds, o
             <div className="span-2">
               {dimStyles.map((ds: DimStyle) => (
                 <div key={ds.name} className="layer-card" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 4 }}>
-                  <span><strong>{ds.name}</strong> · H={ds.textHeight} · {ds.tickStyle} · Prec={ds.precision}{ds.toleranceMode && ds.toleranceMode !== 'none' ? ` · ${ds.toleranceMode}` : ''}</span>
+                  <span><strong>{ds.name}</strong> Â· H={ds.textHeight} Â· {ds.tickStyle} Â· Prec={ds.precision}{ds.toleranceMode && ds.toleranceMode !== 'none' ? ` Â· ${ds.toleranceMode}` : ''}</span>
                   <button
                     type="button"
                     className="mini-btn"
@@ -579,11 +579,11 @@ const StylesModal: React.FC<V3DialogsProps> = ({ initialTab, doc, selectedIds, o
             <p className="prop-hint" style={{ marginTop: 0 }}>
               {tr(
                 'A layer state is a snapshot of which layers are on, off, frozen or locked. Save one, change layers, then click Restore to get the snapshot back.',
-                'En lagtilstand er et øjebliksbillede af, hvilke lag der er tændt, slukket, frosset eller låst. Gem en, ændr lagene, og klik Gendan for at få øjebliksbilledet tilbage.',
+                'En lagtilstand er et Ã¸jebliksbillede af, hvilke lag der er tÃ¦ndt, slukket, frosset eller lÃ¥st. Gem en, Ã¦ndr lagene, og klik Gendan for at fÃ¥ Ã¸jebliksbilledet tilbage.',
               )}
             </p>
             <div style={{ display: 'flex', gap: 6, marginBottom: 8 }}>
-              <input type="text" style={{ flex: 1 }} value={lsName} onChange={(e) => setLsName(e.target.value)} placeholder={tr('Layer state name…', 'Navn på lagtilstand…')} />
+              <input type="text" style={{ flex: 1 }} value={lsName} onChange={(e) => setLsName(e.target.value)} placeholder={tr('Layer state nameâ€¦', 'Navn pÃ¥ lagtilstandâ€¦')} />
               <button
                 type="button"
                 className="btn-primary"
@@ -593,7 +593,7 @@ const StylesModal: React.FC<V3DialogsProps> = ({ initialTab, doc, selectedIds, o
                   onLog([`LAYERSTATE: Saved snapshot "${lsName}".`]);
                 }}
               >
-                {tr('+ Save snapshot', '+ Gem øjebliksbillede')}
+                {tr('+ Save snapshot', '+ Gem Ã¸jebliksbillede')}
               </button>
             </div>
             {layerStates.length === 0 ? (
@@ -633,11 +633,11 @@ const StylesModal: React.FC<V3DialogsProps> = ({ initialTab, doc, selectedIds, o
             {isStbMode ? (
               <>
                 <label>{tr('Style name', 'Stilnavn')}<input type="text" value={stbName} onChange={(e) => setStbName(e.target.value)} /></label>
-                <label>{tr('Pen width on paper (mm)', 'Pennetykkelse på papir (mm)')}<NumberInput step={0.05} value={stbLw} onChange={(e) => setStbLw(Number(e.target.value) || 0.25)} /></label>
+                <label>{tr('Pen width on paper (mm)', 'Pennetykkelse pÃ¥ papir (mm)')}<NumberInput step={0.05} value={stbLw} onChange={(e) => setStbLw(Number(e.target.value) || 0.25)} /></label>
                 <label>{tr('Ink strength (%)', 'Farvestyrke (%)')}<NumberInput min={0} max={100} step={5} value={stbScreen} onChange={(e) => setStbScreen(Math.max(0, Math.min(100, Number(e.target.value))))} /></label>
                 <label className="check-inline span-2">
                   <input type="checkbox" checked={stbGrayscale} onChange={(e) => setStbGrayscale(e.target.checked)} />
-                  {tr('Convert to grayscale', 'Konvertér til gråtoner')}
+                  {tr('Convert to grayscale', 'KonvertÃ©r til grÃ¥toner')}
                 </label>
                 <button
                   type="button"
@@ -662,12 +662,12 @@ const StylesModal: React.FC<V3DialogsProps> = ({ initialTab, doc, selectedIds, o
                     onLog([`STB: Saved named plot style "${cleanName}" (${stbOut}, ${stbLw} mm, ${stbScreen}% screen).`]);
                   }}
                 >
-                  {tr('+ Add / update named style (.STB)', '+ Tilføj/opdatér navngiven stil (.STB)')}
+                  {tr('+ Add / update named style (.STB)', '+ TilfÃ¸j/opdatÃ©r navngiven stil (.STB)')}
                 </button>
               </>
             ) : (
               <>
-                <label>{tr('Pen width on paper (mm)', 'Pennetykkelse på papir (mm)')}<NumberInput step={0.05} value={ctbLw} onChange={(e) => setCtbLw(Number(e.target.value) || 0.25)} /></label>
+                <label>{tr('Pen width on paper (mm)', 'Pennetykkelse pÃ¥ papir (mm)')}<NumberInput step={0.05} value={ctbLw} onChange={(e) => setCtbLw(Number(e.target.value) || 0.25)} /></label>
                 <label>{tr('Ink strength (%)', 'Farvestyrke (%)')}<NumberInput min={0} max={100} step={5} value={ctbScreen} onChange={(e) => setCtbScreen(Math.max(0, Math.min(100, Number(e.target.value))))} /></label>
                 <button
                   type="button"
@@ -678,13 +678,13 @@ const StylesModal: React.FC<V3DialogsProps> = ({ initialTab, doc, selectedIds, o
                     onLog([`CTB: Mapped ${ctbSrc} -> ${ctbOut} (${ctbLw} mm, ${ctbScreen}% screen).`]);
                   }}
                 >
-                  {tr('+ Add pen rule (.CTB)', '+ Tilføj penneregel (.CTB)')}
+                  {tr('+ Add pen rule (.CTB)', '+ TilfÃ¸j penneregel (.CTB)')}
                 </button>
               </>
             )}
             <div className="span-2" style={{ display: 'flex', flexWrap: 'wrap', gap: 6, alignItems: 'center' }}>
               <label className="mini-btn" style={{ cursor: 'pointer', flex: '0 0 auto' }}>
-                {tr('Import .CTB / .STB', 'Importér .CTB / .STB')}
+                {tr('Import .CTB / .STB', 'ImportÃ©r .CTB / .STB')}
                 <input
                   type="file"
                   accept=".ctb,.stb"
@@ -742,7 +742,7 @@ const StylesModal: React.FC<V3DialogsProps> = ({ initialTab, doc, selectedIds, o
                   onLog(['PLOTSTYLE: Exported standard .ctb binary plot style table.']);
                 }}
               >
-                {tr('Export .CTB', 'Eksportér .CTB')}
+                {tr('Export .CTB', 'EksportÃ©r .CTB')}
               </button>
               <button
                 type="button"
@@ -754,7 +754,7 @@ const StylesModal: React.FC<V3DialogsProps> = ({ initialTab, doc, selectedIds, o
                   onLog(['PLOTSTYLE: Exported standard .stb named plot style table.']);
                 }}
               >
-                {tr('Export .STB', 'Eksportér .STB')}
+                {tr('Export .STB', 'EksportÃ©r .STB')}
               </button>
               <span role="radiogroup" aria-label={tr('Pen table type', 'Type pennetabel')} style={{ display: 'inline-flex', alignItems: 'center', gap: 4, flex: '0 0 auto' }}>
                 <span style={{ fontSize: 11, color: 'var(--text-dim)' }}>{tr('Pen table type:', 'Type pennetabel:')}</span>
@@ -782,7 +782,7 @@ const StylesModal: React.FC<V3DialogsProps> = ({ initialTab, doc, selectedIds, o
                       onLog([`PLOTSTYLE: Switched active plot style mode to ${mode.toUpperCase()}.`]);
                     }}
                   >
-                    {mode === 'ctb' ? tr('CTB · by colour', 'CTB · efter farve') : tr('STB · named styles', 'STB · navngivne stile')}
+                    {mode === 'ctb' ? tr('CTB Â· by colour', 'CTB Â· efter farve') : tr('STB Â· named styles', 'STB Â· navngivne stile')}
                   </button>
                 ))}
               </span>
@@ -794,14 +794,14 @@ const StylesModal: React.FC<V3DialogsProps> = ({ initialTab, doc, selectedIds, o
                 ) : (
                   stbTable.map((st) => (
                     <div key={st.name} className="layer-card" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 4 }}>
-                      <span><strong>{st.name}</strong> → {st.outputColor} ({st.lineweightMm < 0 ? 'ByObject' : `${st.lineweightMm} mm`} · {st.screening}%{st.grayscale ? ' · Gray' : ''})</span>
+                      <span><strong>{st.name}</strong> â†’ {st.outputColor} ({st.lineweightMm < 0 ? 'ByObject' : `${st.lineweightMm} mm`} Â· {st.screening}%{st.grayscale ? ' Â· Gray' : ''})</span>
                       <button
                         type="button"
                         className="mini-btn"
                         style={{ flex: '0 0 auto' }}
                         onClick={() => onCommitDoc((d) => ({ ...d, stbTable: (d.stbTable ?? []).filter((x) => x.name !== st.name) }), true)}
                       >
-                        ×
+                        Ã—
                       </button>
                     </div>
                   ))
@@ -809,14 +809,14 @@ const StylesModal: React.FC<V3DialogsProps> = ({ initialTab, doc, selectedIds, o
               ) : (
                 ctbTable.map((e) => (
                   <div key={e.sourceColor} className="layer-card" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 4 }}>
-                    <span>{e.sourceColor} → {e.outputColor} ({e.lineweightMm < 0 ? 'ByObject' : `${e.lineweightMm} mm`} · {e.screening}%)</span>
+                    <span>{e.sourceColor} â†’ {e.outputColor} ({e.lineweightMm < 0 ? 'ByObject' : `${e.lineweightMm} mm`} Â· {e.screening}%)</span>
                     <button
                       type="button"
                       className="mini-btn"
                       style={{ flex: '0 0 auto' }}
                       onClick={() => onCommitDoc((d) => ({ ...d, ctbTable: (d.ctbTable ?? []).filter((x) => x.sourceColor !== e.sourceColor) }), true)}
                     >
-                      ×
+                      Ã—
                     </button>
                   </div>
                 ))
@@ -838,11 +838,11 @@ const XrefModal: React.FC<V3DialogsProps> = ({ doc, onClose, onCommitDoc, onLog,
     <>
       <div className="modal-header">
         <h3>External References Manager (XREF)</h3>
-        <button type="button" onClick={onClose} aria-label="Close dialog" title="Close (Esc)">✕</button>
+        <button type="button" onClick={onClose} aria-label="Close dialog" title="Close (Esc)">âœ•</button>
       </div>
       <div className="modal-body">
         <button type="button" className="btn-primary" style={{ marginBottom: 10 }} onClick={() => { onClose(); onAttachXrefFile(); }}>
-          + Attach Drawing as Xref (XATTACH)…
+          + Attach Drawing as Xref (XATTACH)â€¦
         </button>
         {xrefs.length === 0 ? (
           <p className="prop-hint">No External References attached yet.</p>
@@ -852,7 +852,7 @@ const XrefModal: React.FC<V3DialogsProps> = ({ doc, onClose, onCommitDoc, onLog,
               <div key={xr.id} className="layer-card xref-manager-row">
                 <div>
                   <strong>{xr.name}</strong> ({xr.entities.length} objects)
-                  <div style={{ fontSize: 10, color: 'var(--text-dim)' }}>{xr.fileName} · {xr.loaded ? 'Loaded' : 'Unloaded'}</div>
+                  <div style={{ fontSize: 10, color: 'var(--text-dim)' }}>{xr.fileName} Â· {xr.loaded ? 'Loaded' : 'Unloaded'}</div>
                 </div>
                 <div className="xref-manager-actions">
                   <button
@@ -897,7 +897,7 @@ const XrefModal: React.FC<V3DialogsProps> = ({ doc, onClose, onCommitDoc, onLog,
                   <button
                     type="button"
                     className="mini-btn accent"
-                    title="Make it a normal block in this drawing and merge its layers into yours (XBIND › Insert)"
+                    title="Make it a normal block in this drawing and merge its layers into yours (XBIND â€º Insert)"
                     onClick={() => {
                       onCommitDoc((d) => bindXrefIntoDocument(d, xr.id, 'insert'), true);
                       onLog([`XBIND: Inserted Xref "${xr.name}" as a block, layers merged (clipping kept).`]);
@@ -908,7 +908,7 @@ const XrefModal: React.FC<V3DialogsProps> = ({ doc, onClose, onCommitDoc, onLog,
                   <button
                     type="button"
                     className="mini-btn"
-                    title={`Make it a block but keep its layers apart as "${xr.name}$0$LAYER" (XBIND › Bind)`}
+                    title={`Make it a block but keep its layers apart as "${xr.name}$0$LAYER" (XBIND â€º Bind)`}
                     onClick={() => {
                       onCommitDoc((d) => bindXrefIntoDocument(d, xr.id, 'bind'), true);
                       onLog([`XBIND: Bound Xref "${xr.name}" as a block, layers kept as "${xr.name}$0$<layer>" (clipping kept).`]);
@@ -943,7 +943,7 @@ const SpellModal: React.FC<V3DialogsProps> = ({ doc, onClose, onCommitDoc, onLog
   const issues = useMemo(() => {
     const groups = new Map<string, ReturnType<typeof spellCheckDocument>>();
     for (const issue of spellCheckDocument(doc, ignored)) {
-      const key = issue.word.toLowerCase().replace(/’/g, "'");
+      const key = issue.word.toLowerCase().replace(/â€™/g, "'");
       const group = groups.get(key);
       if (group) group.push(issue);
       else groups.set(key, [issue]);
@@ -954,7 +954,7 @@ const SpellModal: React.FC<V3DialogsProps> = ({ doc, onClose, onCommitDoc, onLog
     const ids = new Set(group.map((issue) => issue.entityId));
     const keys = new Set(group.map((issue) => issue.word.toLowerCase()));
     const replace = (value: string) => value.replace(
-      /%<[\s\S]*?>%|\\[ACcFfHhQqTtWw][^;]*;|%%[cdop]|\\[LlOoKk~{}]|\\P|(?<![\p{L}\p{N}_])[\p{L}]+(?:['’][\p{L}]+)*(?![\p{L}\p{N}_])/gu,
+      /%<[\s\S]*?>%|\\[ACcFfHhQqTtWw][^;]*;|%%[cdop]|\\[LlOoKk~{}]|\\P|(?<![\p{L}\p{N}_])[\p{L}]+(?:['â€™][\p{L}]+)*(?![\p{L}\p{N}_])/gu,
       (word) => {
         if (!keys.has(word.toLowerCase())) return word;
         if (word === word.toUpperCase()) return fixed.toUpperCase();
@@ -999,12 +999,12 @@ const SpellModal: React.FC<V3DialogsProps> = ({ doc, onClose, onCommitDoc, onLog
     <>
       <div className="modal-header">
         <h3>Drawing Spell Checker (SPELL)</h3>
-        <button type="button" onClick={onClose} aria-label="Close dialog" title="Close (Esc)">✕</button>
+        <button type="button" onClick={onClose} aria-label="Close dialog" title="Close (Esc)">âœ•</button>
       </div>
       <div className="modal-body">
         <p className="prop-hint">Checks drawing annotations. Table cells and generated fields are skipped.</p>
         {issues.length === 0 ? (
-          <p className="prop-hint" style={{ color: 'var(--green)' }}>✓ No spelling issues found across the drawing.</p>
+          <p className="prop-hint" style={{ color: 'var(--green)' }}>âœ“ No spelling issues found across the drawing.</p>
         ) : (
           <div style={{ maxHeight: 240, overflowY: 'auto' }}>
             {issues.map((group) => {
@@ -1012,7 +1012,7 @@ const SpellModal: React.FC<V3DialogsProps> = ({ doc, onClose, onCommitDoc, onLog
               return (
                 <div key={iss.word} className="layer-card" style={{ marginBottom: 6 }}>
                   <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 6 }}>
-                    <div><strong>{iss.word}</strong> <span style={{ fontSize: 10, color: 'var(--text-dim)' }}>{group.length > 1 ? `· ${group.length} occurrences` : `in "${iss.context}"`}</span></div>
+                    <div><strong>{iss.word}</strong> <span style={{ fontSize: 10, color: 'var(--text-dim)' }}>{group.length > 1 ? `Â· ${group.length} occurrences` : `in "${iss.context}"`}</span></div>
                     <button
                       type="button"
                       className="mini-btn"
@@ -1020,13 +1020,13 @@ const SpellModal: React.FC<V3DialogsProps> = ({ doc, onClose, onCommitDoc, onLog
                       onClick={() => setIgnored((prev) => [...prev, iss.word])}
                       title={`Skip every "${iss.word}" in this drawing until you close the checker (any upper/lower case)`}
                     >
-                      Ignore all “{iss.word}”
+                      Ignore all â€œ{iss.word}â€
                     </button>
                   </div>
                   <div style={{ display: 'flex', gap: 4, marginTop: 4, flexWrap: 'wrap' }}>
                     {iss.suggestions.map((s) => (
                       <button key={s} type="button" className="mini-btn accent" style={{ flex: '0 0 auto' }} onClick={() => replaceWord(group, s)} title={`Replace all ${group.length} occurrence(s)`}>
-                        → {s}
+                        â†’ {s}
                       </button>
                     ))}
                     <form
@@ -1041,7 +1041,7 @@ const SpellModal: React.FC<V3DialogsProps> = ({ doc, onClose, onCommitDoc, onLog
                         name="fix"
                         type="text"
                         aria-label={`Correct "${iss.word}"`}
-                        placeholder={iss.suggestions.length === 0 ? 'No suggestion — type the fix' : 'or type the fix'}
+                        placeholder={iss.suggestions.length === 0 ? 'No suggestion â€” type the fix' : 'or type the fix'}
                         style={{ width: 150, padding: '2px 5px', fontSize: 11 }}
                       />
                       <button type="submit" className="mini-btn" style={{ flex: '0 0 auto' }}>{group.length === 1 ? 'Replace' : 'Replace all'}</button>
@@ -1077,7 +1077,7 @@ const AliasesModal: React.FC<V3DialogsProps> = ({ doc, onClose, onCommitDoc, onL
 const FieldModal: React.FC<V3DialogsProps> = ({ doc, onClose, onCommitDoc, onLog, onStartPlaceEntities }) => {
   const draft = useDialogDraft<{ tpl: string; h: number }>('FIELD');
   const [placeBlock, setPlaceBlock] = useState('');
-  const [tpl, setTpl] = useState(draft.tpl ?? '%<\\AcVar Filename>% — %<\\AcVar Date>%');
+  const [tpl, setTpl] = useState(draft.tpl ?? '%<\\AcVar Filename>% â€” %<\\AcVar Date>%');
   const [h, setH] = useState(draft.h ?? (doc.settings.textHeight || 12));
   const px = Math.round(doc.camera.x);
   const py = Math.round(doc.camera.y);
@@ -1087,7 +1087,7 @@ const FieldModal: React.FC<V3DialogsProps> = ({ doc, onClose, onCommitDoc, onLog
     <>
       <div className="modal-header">
         <h3>Insert Dynamic CAD Field (FIELD)</h3>
-        <button type="button" onClick={onClose} aria-label="Close dialog" title="Close (Esc)">✕</button>
+        <button type="button" onClick={onClose} aria-label="Close dialog" title="Close (Esc)">âœ•</button>
       </div>
       <div className="modal-body grid-2">
         <div className="span-2 mini-row" style={{ flexWrap: 'wrap' }}>
@@ -1177,7 +1177,7 @@ const FieldModal: React.FC<V3DialogsProps> = ({ doc, onClose, onCommitDoc, onLog
           }}
           title="Close the dialog and place the field text on the canvas (ghost preview + OSNAP)"
         >
-          Place on Canvas →
+          Place on Canvas â†’
         </button>
       </div>
     </>
