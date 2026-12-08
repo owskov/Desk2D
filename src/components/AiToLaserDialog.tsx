@@ -188,8 +188,7 @@ export function AiToLaserDialog(props: AiToLaserDialogProps): React.ReactElement
 
   const patchOptions = (patch: Partial<AiLaserOptions>) => setOptions((prev) => ({ ...prev, ...patch }));
   const selectPreset = (id: AiLaserPresetId) => {
-    const p = getAiLaserPreset(id);
-    setOptions((prev) => ({ ...p, outputFormat: prev.outputFormat }));
+    setOptions(getAiLaserPreset(id));
   };
 
   // Load current drawing (or current selection when noun-first) as Row 1 when non-empty
@@ -210,8 +209,11 @@ export function AiToLaserDialog(props: AiToLaserDialogProps): React.ReactElement
 
   const optionsRef = useRef(options);
   optionsRef.current = options;
+  const uiLangRef = useRef(uiLang);
+  uiLangRef.current = uiLang;
 
   const process = useCallback(async (item: BatchItem<AiLaserItemResult>) => {
+    const isDa = uiLangRef.current === 'da';
     let parsed: { doc: CadDocument; warnings: string[] } | { error: string } | undefined = parsedCache.current.get(item.id);
     if (!parsed) {
       if (item.source.kind === 'custom') {
@@ -224,8 +226,9 @@ export function AiToLaserDialog(props: AiToLaserDialogProps): React.ReactElement
           ? { error: res.error }
           : res.doc.entities.length === 0
             ? {
-                error:
-                  'No editable vector paths were found in this file. In Adobe Illustrator, re-save with "Create PDF Compatible File" enabled (or export SVG / DXF).',
+                error: isDa
+                  ? 'Ingen redigerbare vektorbaner blev fundet i filen. Gem igen i Adobe Illustrator med "Create PDF Compatible File" aktiveret (eller eksportér SVG / DXF).'
+                  : 'No editable vector paths were found in this file. In Adobe Illustrator, re-save with "Create PDF Compatible File" enabled (or export SVG / DXF).',
               }
             : { doc: res.doc, warnings: res.warnings };
       }
@@ -259,7 +262,7 @@ export function AiToLaserDialog(props: AiToLaserDialogProps): React.ReactElement
     };
 
     const scopeIds = item.source.kind === 'custom' ? (item.source.data as DrawingSourceData).scopeIds : null;
-    const res = prepareAiForLaser(parsed.doc, effectiveOpts, scopeIds ? new Set(scopeIds) : null);
+    const res = prepareAiForLaser(parsed.doc, effectiveOpts, scopeIds ? new Set(scopeIds) : null, uiLangRef.current);
     return { result: { res }, warnings: [...parsed.warnings, ...res.warnings] };
   }, []);
 
@@ -299,14 +302,14 @@ export function AiToLaserDialog(props: AiToLaserDialogProps): React.ReactElement
           ) : null,
       },
       numCol('cut', 'CUT', da ? 'Lukkede skærekonturer (CUT)' : 'Cut contours (CUT)', (r) => r.stats.cutCount),
-      numCol('score', 'SCORE', da ? 'Rids / interne detaljestreger (SCORE)' : 'Score / internal detail paths (SCORE)', (r) => r.stats.scoreCount),
-      numCol('engrave', 'ENGRAVE', da ? 'Graveringskonturer (ENGRAVE)' : 'Engrave paths (ENGRAVE)', (r) => r.stats.engraveCount),
+      numCol('score', 'SCR', da ? 'Rids / interne detaljestreger (SCORE)' : 'Score / internal detail paths (SCORE)', (r) => r.stats.scoreCount),
+      numCol('engrave', 'ENG', da ? 'Graveringskonturer (ENGRAVE)' : 'Engrave paths (ENGRAVE)', (r) => r.stats.engraveCount),
       numCol('open', da ? 'Åbne' : 'Open', da ? 'Tilbageværende åbne CUT-konturer (bør være 0)' : 'Remaining open CUT contours (should be 0)', (r) => r.stats.openCutsAfter, true),
       numCol('cross', da ? 'Kryds' : 'Cross', da ? 'Overlappende snit-kryds (bør være 0)' : 'Overlapping CUT crossings (should be 0)', (r) => r.stats.crossingsAfter, true),
-      numCol('islands', da ? 'Øer' : 'Islands', da ? 'Ubrobyggede løse øer (bør være 0)' : 'Unbridged floating islands (should be 0)', (r) => r.stats.floatingIslandsAfter, true),
+      numCol('islands', da ? 'Øer' : 'Isl', da ? 'Ubrobyggede løse øer (bør være 0)' : 'Unbridged floating islands (should be 0)', (r) => r.stats.floatingIslandsAfter, true),
       {
         id: 'size',
-        header: da ? 'Størrelse' : 'Size (mm)',
+        header: 'mm',
         title: da ? 'Fysisk bredde × højde i mm' : 'Physical width × height in mm',
         align: 'right',
         value: (it) => (it.result ? it.result.res.stats.widthMm : null),
@@ -322,7 +325,7 @@ export function AiToLaserDialog(props: AiToLaserDialogProps): React.ReactElement
     ];
   }, [da]);
 
-  const configKey = JSON.stringify({ ...options, outputFormat: undefined });
+  const configKey = JSON.stringify({ ...options, outputFormat: undefined, uiLang });
   const outputKey = options.outputFormat;
 
   const renderDetails = useCallback(
@@ -469,12 +472,12 @@ export function AiToLaserDialog(props: AiToLaserDialogProps): React.ReactElement
         <>
           {da ? (
             <>
-              Træk én eller flere <b>.ai</b>-filer (eller <b>.svg / .pdf / .dxf</b>) herind — eller klik <b>Add files</b> for automatisk analyse,
-              brobygning af øer, lukning af gab, bue-optimering og 1-klik DXF/SVG-eksport.
+              Træk én eller flere <b>.ai</b>-filer (eller <b>.svg / .pdf / .dxf</b>) herind — eller klik <b>+ Tilføj filer…</b> for automatisk
+              analyse, brobygning af øer, lukning af gab, bue-optimering og 1-klik DXF/SVG-eksport.
             </>
           ) : (
             <>
-              Drop one or more Adobe Illustrator <b>.ai</b> files (or <b>.svg / .pdf / .dxf</b>) here — or click <b>Add files</b> for automatic
+              Drop one or more Adobe Illustrator <b>.ai</b> files (or <b>.svg / .pdf / .dxf</b>) here — or click <b>+ Add Files…</b> for automatic
               cleanup, island bridging, micro-gap closing, smooth arc fitting, and 1-click DXF/SVG export.
             </>
           )}
@@ -485,6 +488,8 @@ export function AiToLaserDialog(props: AiToLaserDialogProps): React.ReactElement
       outputExt: options.outputFormat === 'svg' ? '.svg' : '.dxf',
       defaultSuffix: '_laser',
       downloadOnly: true,
+      directSingleFileDownload: true,
+      quietAddSuccess: true,
       configKey,
       outputKey,
       rules: [
@@ -559,20 +564,27 @@ export function AiToLaserDialog(props: AiToLaserDialogProps): React.ReactElement
       reportMeta: () => ({ options }),
       applyToDrawing: {
         label: da ? 'Anvend på tegning' : 'Apply to Drawing',
-        canApply: (item) => item.source.kind === 'custom' && Boolean(item.result && item.result.res.allEntities.length > 0),
+        allowUploadedFiles: true,
+        canApply: (item) => Boolean(item.result && item.result.res.allEntities.length > 0),
         apply: (item) => {
           if (!item.result) return;
           const r = item.result.res;
           const s = r.stats;
+          const scopeIds =
+            item.source.kind === 'custom' ? (item.source.data as DrawingSourceData).scopeIds : null;
+          const append = item.source.kind !== 'custom';
           const summary = da
-            ? `AILASER: Klargjorde ${plural(s.cutCount, 'skærekontur', 'skærekonturer', 'skærekontur', 'skærekonturer', true)}, ${plural(s.scoreCount, 'ridsebane', 'ridsebaner', 'ridsebane', 'ridsebaner', true)} og ${plural(s.engraveCount, 'graveringsbane', 'graveringsbaner', 'graveringsbane', 'graveringsbaner', true)} (${s.islandsBridged} øer brobygget, ${s.arcsFitted} buer tilpasset). Fortryd med Ctrl+Z.`
-            : `AILASER: Prepared ${plural(s.cutCount, 'cut contour', 'cut contours', 'skærekontur', 'skærekonturer', false)}, ${plural(s.scoreCount, 'score path', 'score paths', 'ridsebane', 'ridsebaner', false)}, and ${plural(s.engraveCount, 'engrave path', 'engrave paths', 'graveringsbane', 'graveringsbaner', false)} (${s.islandsBridged} bridged islands, ${s.arcsFitted} arcs fitted). Undo with Ctrl+Z.`;
-          onApplyDoc((d) => applyAiLaserToDocument(d, r), summary);
+            ? `AILASER: Klargjorde ${plural(s.cutCount, 'skærekontur', 'skærekonturer', 'skærekontur', 'skærekonturer', true)}, ${plural(s.scoreCount, 'ridsebane', 'ridsebaner', 'ridsebane', 'ridsebaner', true)} og ${plural(s.engraveCount, 'graveringsbane', 'graveringsbaner', 'graveringsbane', 'graveringsbaner', true)} (${plural(s.islandsBridged, 'bridged island', 'bridged islands', 'brobygget ø', 'brobyggede øer', true)}, ${plural(s.arcsFitted, 'arc fitted', 'arcs fitted', 'bue tilpasset', 'buer tilpasset', true)}). Fortryd med Ctrl+Z.`
+            : `AILASER: Prepared ${plural(s.cutCount, 'cut contour', 'cut contours', 'skærekontur', 'skærekonturer', false)}, ${plural(s.scoreCount, 'score path', 'score paths', 'ridsebane', 'ridsebaner', false)}, and ${plural(s.engraveCount, 'engrave path', 'engrave paths', 'graveringsbane', 'graveringsbaner', false)} (${plural(s.islandsBridged, 'bridged island', 'bridged islands', 'brobygget ø', 'brobyggede øer', false)}, ${plural(s.arcsFitted, 'arc fitted', 'arcs fitted', 'bue tilpasset', 'buer tilpasset', false)}). Undo with Ctrl+Z.`;
+          onApplyDoc(
+            (d) => applyAiLaserToDocument(d, r, { scopeIds: scopeIds ? new Set(scopeIds) : null, append }),
+            summary,
+          );
         },
       },
       settingsPanel: (
         <div className="laser-settings ailaser-settings" data-testid="ailaser-settings">
-          <div className="laser-settings-row">
+          <div className="laser-settings-row ailaser-settings-row">
             <label>
               {da ? 'Forudindstilling' : 'Preset'}{' '}
               <select
@@ -603,7 +615,7 @@ export function AiToLaserDialog(props: AiToLaserDialogProps): React.ReactElement
               {da ? 'Målbredde' : 'Target width'}{' '}
               <input
                 type="number"
-                className="laser-short"
+                className="laser-short ailaser-num"
                 min={1}
                 max={10000}
                 step={1}
@@ -625,28 +637,11 @@ export function AiToLaserDialog(props: AiToLaserDialogProps): React.ReactElement
               />{' '}
               mm
             </label>
-          </div>
-
-          <div className="laser-settings-row">
-            <label>
-              {da ? 'Interne åbne streger' : 'Internal open paths'}{' '}
-              <select
-                data-testid="ailaser-open-inside"
-                value={options.openInsideAction}
-                onChange={(e) => patchOptions({ openInsideAction: e.target.value as AiLaserOpenAction })}
-              >
-                <option value="score">{da ? 'Flyt til SCORE (bevar detaljer)' : 'Route to SCORE (preserve detail)'}</option>
-                <option value="engrave">{da ? 'Flyt til ENGRAVE' : 'Route to ENGRAVE'}</option>
-                <option value="expand-slot">{da ? 'Udvid til skæreslidse (CUT)' : 'Expand to cut slot (CUT)'}</option>
-                <option value="keep-cut">{da ? 'Behold på CUT' : 'Keep on CUT'}</option>
-                <option value="ignore">{da ? 'Ignorér' : 'Ignore'}</option>
-              </select>
-            </label>
             <label title={da ? 'Luk automatisk mikrogab op til denne afstand (mm)' : 'Auto-close near-closed contours with start/end gap <= value (mm)'}>
               {da ? 'Luk gab ≤' : 'Close gaps ≤'}{' '}
               <input
                 type="number"
-                className="laser-short"
+                className="laser-short ailaser-num"
                 min={0}
                 max={5}
                 step={0.05}
@@ -663,56 +658,6 @@ export function AiToLaserDialog(props: AiToLaserDialogProps): React.ReactElement
               mm
             </label>
             <label>
-              {da ? 'Overlappende snit' : 'Overlapping cuts'}{' '}
-              <select
-                data-testid="ailaser-merge-overlaps"
-                value={options.mergeOverlappingCuts}
-                onChange={(e) => patchOptions({ mergeOverlappingCuts: e.target.value as AiLaserMergeMode })}
-              >
-                <option value="all-cut">{da ? 'Saml alle CUT-lag (Union)' : 'Merge all CUT layers (Union)'}</option>
-                <option value="same-layer">{da ? 'Kun inden for samme lag' : 'Same layer only'}</option>
-                <option value="off">{da ? 'Fra (advar kun)' : 'Off (warn only)'}</option>
-              </select>
-            </label>
-          </div>
-
-          <div className="laser-settings-row">
-            <label>
-              {da ? 'Løse indre øer' : 'Floating islands'}{' '}
-              <select
-                data-testid="ailaser-islands"
-                value={options.floatingIslands}
-                onChange={(e) => patchOptions({ floatingIslands: e.target.value as AiLaserIslandMode })}
-              >
-                <option value="bridge">{da ? 'Auto stensil-broer (tabs)' : 'Auto stencil bridges (tabs)'}</option>
-                <option value="to-score">{da ? 'Flyt øer til SCORE' : 'Move islands to SCORE'}</option>
-                <option value="to-engrave">{da ? 'Flyt øer til ENGRAVE' : 'Move islands to ENGRAVE'}</option>
-                <option value="warn">{da ? 'Advar kun' : 'Warn only'}</option>
-              </select>
-            </label>
-            {options.floatingIslands === 'bridge' && (
-              <label>
-                {da ? 'Brobredde' : 'Bridge width'}{' '}
-                <input
-                  type="number"
-                  className="laser-short"
-                  min={0.5}
-                  max={15}
-                  step={0.25}
-                  data-testid="ailaser-bridge-width"
-                  defaultValue={options.bridgeWidthMm}
-                  key={`bw-${options.preset}`}
-                  onKeyDown={blurOnEnter}
-                  onBlur={(e) => {
-                    const v = Number(e.target.value);
-                    if (Number.isFinite(v) && v >= 0.5 && v <= 15) patchOptions({ bridgeWidthMm: v });
-                    else e.target.value = String(options.bridgeWidthMm);
-                  }}
-                />{' '}
-                mm
-              </label>
-            )}
-            <label>
               {da ? 'Kurver' : 'Curves'}{' '}
               <select
                 data-testid="ailaser-curve-mode"
@@ -724,10 +669,10 @@ export function AiToLaserDialog(props: AiToLaserDialogProps): React.ReactElement
               </select>
             </label>
             <label title={da ? 'Maksimal kurveafvigelse i mm (standard 0,03 mm = intet synligt detaljetab)' : 'Max chordal error in mm (default 0.03 mm = zero visible detail loss)'}>
-              {da ? 'Tolerance' : 'Tol'}{' '}
+              {da ? 'Tol' : 'Tol'}{' '}
               <input
                 type="number"
-                className="laser-short"
+                className="laser-short ailaser-num"
                 min={0.01}
                 max={0.25}
                 step={0.01}
@@ -745,15 +690,77 @@ export function AiToLaserDialog(props: AiToLaserDialogProps): React.ReactElement
             </label>
           </div>
 
-          <div className="laser-settings-row">
+          <div className="laser-settings-row ailaser-settings-row">
+            <label>
+              {da ? 'Interne åbne' : 'Internal open'}{' '}
+              <select
+                data-testid="ailaser-open-inside"
+                value={options.openInsideAction}
+                onChange={(e) => patchOptions({ openInsideAction: e.target.value as AiLaserOpenAction })}
+              >
+                <option value="score">{da ? 'Flyt til SCORE (bevar detaljer)' : 'Route to SCORE (preserve detail)'}</option>
+                <option value="engrave">{da ? 'Flyt til ENGRAVE' : 'Route to ENGRAVE'}</option>
+                <option value="expand-slot">{da ? 'Udvid til skæreslidse (CUT)' : 'Expand to cut slot (CUT)'}</option>
+                <option value="keep-cut">{da ? 'Behold på CUT' : 'Keep on CUT'}</option>
+                <option value="ignore">{da ? 'Ignorér' : 'Ignore'}</option>
+              </select>
+            </label>
+            <label>
+              {da ? 'Overlap' : 'Overlaps'}{' '}
+              <select
+                data-testid="ailaser-merge-overlaps"
+                value={options.mergeOverlappingCuts}
+                onChange={(e) => patchOptions({ mergeOverlappingCuts: e.target.value as AiLaserMergeMode })}
+              >
+                <option value="all-cut">{da ? 'Saml alle CUT-lag (Union)' : 'Merge all CUT layers (Union)'}</option>
+                <option value="same-layer">{da ? 'Kun inden for samme lag' : 'Same layer only'}</option>
+                <option value="off">{da ? 'Fra (advar kun)' : 'Off (warn only)'}</option>
+              </select>
+            </label>
+            <label>
+              {da ? 'Løse øer' : 'Islands'}{' '}
+              <select
+                data-testid="ailaser-islands"
+                value={options.floatingIslands}
+                onChange={(e) => patchOptions({ floatingIslands: e.target.value as AiLaserIslandMode })}
+              >
+                <option value="bridge">{da ? 'Auto stensil-broer (tabs)' : 'Auto stencil bridges (tabs)'}</option>
+                <option value="to-score">{da ? 'Flyt øer til SCORE' : 'Move islands to SCORE'}</option>
+                <option value="to-engrave">{da ? 'Flyt øer til ENGRAVE' : 'Move islands to ENGRAVE'}</option>
+                <option value="warn">{da ? 'Advar kun' : 'Warn only'}</option>
+              </select>
+            </label>
+            {options.floatingIslands === 'bridge' && (
+              <label>
+                {da ? 'Bro' : 'Bridge'}{' '}
+                <input
+                  type="number"
+                  className="laser-short ailaser-num"
+                  min={0.5}
+                  max={15}
+                  step={0.25}
+                  data-testid="ailaser-bridge-width"
+                  defaultValue={options.bridgeWidthMm}
+                  key={`bw-${options.preset}`}
+                  onKeyDown={blurOnEnter}
+                  onBlur={(e) => {
+                    const v = Number(e.target.value);
+                    if (Number.isFinite(v) && v >= 0.5 && v <= 15) patchOptions({ bridgeWidthMm: v });
+                    else e.target.value = String(options.bridgeWidthMm);
+                  }}
+                />{' '}
+                mm
+              </label>
+            )}
+            <span className="laser-sep" aria-hidden="true" />
             <label className="laser-rule">
               <input
                 type="checkbox"
                 data-testid="ailaser-ignore-hidden"
                 checked={options.ignoreHiddenLayers}
                 onChange={(e) => patchOptions({ ignoreHiddenLayers: e.target.checked })}
-              />{' '}
-              {da ? 'Ignorér skjulte lag' : 'Ignore hidden layers'}
+              />
+              <span>{da ? 'Ignorér skjulte lag' : 'Ignore hidden layers'}</span>
             </label>
             <label className="laser-rule">
               <input
@@ -761,8 +768,8 @@ export function AiToLaserDialog(props: AiToLaserDialogProps): React.ReactElement
                 data-testid="ailaser-remove-dups"
                 checked={options.removeDuplicates}
                 onChange={(e) => patchOptions({ removeDuplicates: e.target.checked })}
-              />{' '}
-              {da ? 'Fjern dobbeltskæringer' : 'Remove duplicate cuts'}
+              />
+              <span>{da ? 'Fjern dubletter' : 'Remove duplicates'}</span>
             </label>
             <label className="laser-rule">
               <input
@@ -770,8 +777,8 @@ export function AiToLaserDialog(props: AiToLaserDialogProps): React.ReactElement
                 data-testid="ailaser-repair-self"
                 checked={options.repairSelfIntersections}
                 onChange={(e) => patchOptions({ repairSelfIntersections: e.target.checked })}
-              />{' '}
-              {da ? 'Ret selvskæringer' : 'Repair self-intersections'}
+              />
+              <span>{da ? 'Ret selvskæring' : 'Repair self-X'}</span>
             </label>
             <label className="laser-rule">
               <input
@@ -779,8 +786,8 @@ export function AiToLaserDialog(props: AiToLaserDialogProps): React.ReactElement
                 data-testid="ailaser-inside-first"
                 checked={options.insideFirstOrder}
                 onChange={(e) => patchOptions({ insideFirstOrder: e.target.checked })}
-              />{' '}
-              {da ? 'Skær huller før yderkant' : 'Cut inside holes first'}
+              />
+              <span>{da ? 'Huller først' : 'Holes first'}</span>
             </label>
           </div>
         </div>
@@ -794,6 +801,7 @@ export function AiToLaserDialog(props: AiToLaserDialogProps): React.ReactElement
     <BatchFileStudio<AiLaserItemResult>
       operation={operation}
       initialSources={initialSources}
+      uiLang={uiLang}
       onClose={onClose}
       onDownload={onDownload}
       onLog={onLog}

@@ -88,14 +88,14 @@ export default {
   title: 'AI -> Laser Studio (AILASER): Complex .ai Auto Repair, Stencil Bridges, Layer Roles, DXF/SVG Export & Apply/Undo',
   commands: ['AILASER'],
   async run(ctx) {
-    const { context, page, guards } = await ctx.openWorkflowPage({ viewport: { width: 1440, height: 900 }, enablePreview: false });
+    const { context, page, guards } = await ctx.openWorkflowPage({ viewport: { width: 1280, height: 720 }, enablePreview: false });
     const assert = ctx.assert;
     try {
       await ctx.startBlankViaRibbon(page);
       const aiBuf1 = buildSyntheticComplexAi('Art');
       const aiBuf2 = buildSyntheticComplexAi('Body');
 
-      await ctx.recordStep('AILASER Verb-First Open & Complex .ai Batch Auto-Prep', 'Tools -> AI -> Laser (blank) -> drop 2 .ai -> DXF & SVG export', 'AILASER', async () => {
+      await ctx.recordStep('AILASER Verb-First Open & Complex .ai Batch Auto-Prep', 'Tools -> AI -> Laser (blank 1280x720) -> drop 2 .ai -> presets, Slider layout, direct & ZIP export, Apply', 'AILASER', async () => {
         await ctx.clickRibbonTab(page, 'Tools');
         const btn = page.locator('.cad-ribbon-strip .cad-tool-btn[data-ribbon-cmd="AILASER"]').first();
         assert((await btn.count()) === 1, 'Tools tab missing AILASER button in default Core mode');
@@ -104,6 +104,10 @@ export default {
         const studio = page.locator('[data-testid="batch-file-studio"]');
         await studio.waitFor({ state: 'visible', timeout: 5000 });
         await ctx.waitRaf(page);
+
+        // Verify accessible dialog ARIA attributes
+        assert((await studio.getAttribute('role')) === 'dialog', 'AILASER studio missing role="dialog"');
+        assert((await studio.getAttribute('aria-modal')) === 'true', 'AILASER studio missing aria-modal="true"');
 
         const deadEnd = await ctx.inspectOpenModalForDeadEnd(page);
         assert(!deadEnd.deadEnd, `AILASER empty studio dead-end: ${deadEnd.reason}`);
@@ -129,6 +133,44 @@ export default {
         assert((await page.locator('[data-testid="ailaser-after-bridge"]').count()) >= 1, 'Expected visible teal stencil bridge markers in after preview');
         assert((await page.locator('[data-testid="bfs-before"] svg path').count()) >= 5, 'Expected visible before SVG paths');
         assert((await page.locator('[data-testid="bfs-after"] svg path').count()) >= 4, 'Expected visible after SVG paths');
+
+        // Verify zero clipping at 1280x720 in Slider mode (slider range handle & scoreboard visible inside preview pane!)
+        await page.locator('[data-testid="bfs-view-slider"]').click();
+        await ctx.waitRaf(page);
+        const sliderCheck = await page.evaluate(() => {
+          const pane = document.querySelector('[data-testid="bfs-preview"]')?.getBoundingClientRect();
+          const slider = document.querySelector('[data-testid="bfs-slider"]')?.getBoundingClientRect();
+          const score = document.querySelector('[data-testid="ailaser-scorebar"]')?.getBoundingClientRect();
+          if (!pane || !slider || !score) return { ok: false, reason: 'missing element' };
+          return {
+            ok: slider.bottom <= pane.bottom + 2 && score.bottom <= pane.bottom + 2,
+            paneBottom: Math.round(pane.bottom),
+            sliderBottom: Math.round(slider.bottom),
+            scoreBottom: Math.round(score.bottom),
+          };
+        });
+        assert(sliderCheck.ok, `1280x720 Slider layout clipped: ${JSON.stringify(sliderCheck)}`);
+        await page.locator('[data-testid="bfs-view-side"]').click();
+        await ctx.waitRaf(page);
+
+        // Verify Presets: Cut Only ignores Engrave/Score, Preserve Exact Curves switches format to dxf-r2000
+        const presetSel = page.locator('[data-testid="ailaser-preset"]');
+        const formatSel = page.locator('[data-testid="ailaser-format"]');
+        await presetSel.selectOption('cut-only');
+        await page.waitForFunction(
+          () => /0\s+SCORE\s*·\s*0\s+ENGRAVE/.test(document.querySelector('[data-testid="ailaser-scorebar"]')?.textContent || ''),
+          null,
+          { timeout: 5000 },
+        );
+        await presetSel.selectOption('exact-curves');
+        await ctx.waitRaf(page);
+        assert((await formatSel.inputValue()) === 'dxf-r2000', `Expected Preserve Exact Curves to switch format to dxf-r2000, got ${await formatSel.inputValue()}`);
+        await presetSel.selectOption('auto');
+        await page.waitForFunction(
+          () => /1\s+SCORE\s*·\s*1\s+ENGRAVE/.test(document.querySelector('[data-testid="ailaser-scorebar"]')?.textContent || ''),
+          null,
+          { timeout: 5000 },
+        );
 
         // Live per-layer role override: switch Engrave -> Ignore -> Auto
         const engRole = page.locator('[data-testid="ailaser-layer-role-Engrave"]');
@@ -159,30 +201,36 @@ export default {
         const dxfText = dxfEntry[1].toString('utf8');
         assert(dxfText.includes('AC1009') && dxfText.includes('CUT') && dxfText.includes('SCORE') && dxfText.includes('ENGRAVE'), 'Exported DXF R12 missing AC1009 or CUT/SCORE/ENGRAVE layers');
 
-        // Switch output format to SVG 1:1 mm and verify exported SVG inside ZIP
-        const formatSel = page.locator('[data-testid="ailaser-format"]');
-        if (!(await formatSel.isVisible())) {
-          await page.locator('[data-testid="bfs-toggle-settings"]').click();
-          await formatSel.waitFor({ state: 'visible', timeout: 3000 });
-        }
+        // Uncheck Report + leave 1 file included -> verify direct single-file .svg download (NOT a ZIP!)
         await formatSel.selectOption('svg');
+        await page.locator('[data-testid="bfs-include-report"]').uncheck();
+        await page.locator('[data-testid="bfs-include"]').nth(1).uncheck();
         await ctx.waitRaf(page);
-        const [svgZipDl] = await Promise.all([
+        const [directSvgDl] = await Promise.all([
           page.waitForEvent('download', { timeout: 8000 }),
           page.locator('[data-testid="bfs-save"]').click(),
         ]);
-        const svgZipPath = await svgZipDl.path();
-        assert(svgZipPath, 'SVG ZIP download missing');
-        const svgFiles = readStoredZip(fs.readFileSync(svgZipPath));
-        const svgEntry = [...svgFiles.entries()].find(([name]) => name.endsWith('.svg'));
-        assert(svgEntry, `Expected .svg inside ZIP, got [${[...svgFiles.keys()].join(', ')}]`);
-        const svgText = svgEntry[1].toString('utf8');
+        const directName = directSvgDl.suggestedFilename();
+        assert(directName.endsWith('.svg'), `Expected direct .svg download when 1 file + Report OFF, got ${directName}`);
+        const directSvgPath = await directSvgDl.path();
+        assert(directSvgPath, 'Direct SVG download missing');
+        const svgText = fs.readFileSync(directSvgPath, 'utf8');
         assert(svgText.includes('mm"') && svgText.includes('<g id="CUT"') && svgText.includes('<g id="SCORE"'), 'Exported SVG missing physical mm units or CUT/SCORE groups');
 
-        // Close studio cleanly via Escape (already saved -> closes immediately without prompt)
+        // Verb-first Apply to Drawing works directly on uploaded .ai file!
+        const applyBtnVerb = page.locator('[data-testid="bfs-apply-drawing"]');
+        assert(await applyBtnVerb.isVisible() && await applyBtnVerb.isEnabled(), 'Expected Apply to Drawing visible & enabled for uploaded .ai file in verb-first mode');
+        await applyBtnVerb.click();
+        await ctx.waitRaf(page);
+        const afterVerbApplyDoc = await ctx.getActiveDoc(page);
+        assert(afterVerbApplyDoc.entities.some((e) => e.layer === 'CUT'), 'Verb-first Apply on uploaded .ai did not add CUT entities to blank drawing');
+
+        // Close studio cleanly via Escape and undo verb-first apply back to clean drawing
         await page.keyboard.press('Escape');
         await studio.waitFor({ state: 'detached', timeout: 4000 });
-        return `Verb-first batch AILASER prepared 2 complex .ai files to Laser-Ready (Open 1->0, Cross 1->0, Island 1->0 bridged) and exported valid DXF R12 + 1:1 mm SVG ZIPs`;
+        await page.keyboard.press('Control+z');
+        await ctx.waitRaf(page);
+        return `Verb-first 1280x720 AILASER verified role="dialog", zero Slider clipping, presets (Cut Only + Exact Curves->R2000), direct single-file SVG without Report, DXF R12 ZIP & verb-first Apply+Undo`;
       });
 
       await ctx.recordStep('AILASER Noun-First Apply to Drawing, Visible Pixels & 1-Step Undo', 'AIIMPORT -> Tools -> AI -> Laser -> Apply -> Ctrl+Z', 'AILASER / UNDO', async () => {

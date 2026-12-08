@@ -63,6 +63,8 @@ export interface AiLaserOptions {
   preset: AiLaserPresetId;
   ignoreHiddenLayers: boolean;
   ignoreTextAndAnnotations: boolean;
+  /** When true (Cut Only preset), auto-detected SCORE / ENGRAVE layers are ignored unless manually overridden. */
+  ignoreMarkLayers?: boolean;
   /** Per-layer role override (`layerName -> 'auto' | 'cut' | 'score' | 'engrave' | 'ignore'`). */
   layerRoles: Record<string, AiLaserLayerOverride>;
   /** Join open segment chains whose endpoints are within this tolerance (mm). */
@@ -163,6 +165,7 @@ export const AI_LASER_PRESETS: readonly AiLaserPresetSpec[] = [
       preset: 'cut-only',
       ignoreHiddenLayers: true,
       ignoreTextAndAnnotations: true,
+      ignoreMarkLayers: true,
       layerRoles: {},
       joinToleranceMm: 0.2,
       closeMicroGapMm: 0.5,
@@ -708,22 +711,26 @@ export function classifyLayerAutoRole(
   visible: boolean,
   dominantColor: string | undefined,
   textOnly: boolean,
-  options: Pick<AiLaserOptions, 'ignoreHiddenLayers' | 'ignoreTextAndAnnotations'>,
+  options: Pick<AiLaserOptions, 'ignoreHiddenLayers' | 'ignoreTextAndAnnotations' | 'ignoreMarkLayers'>,
 ): AiLaserRole {
   if (!visible && options.ignoreHiddenLayers) return 'ignore';
   if (textOnly && options.ignoreTextAndAnnotations) return 'ignore';
+  const markRole = (r: 'score' | 'engrave'): AiLaserRole => (options.ignoreMarkLayers ? 'ignore' : r);
   if (hasCutWord(layerName)) return 'cut';
   const tokens = tokenizeCadName(layerName);
-  if (tokens.some((t) => SCORE_WORDS.has(t))) return 'score';
-  if (tokens.some((t) => ENGRAVE_WORDS.has(t))) return 'engrave';
+  if (tokens.some((t) => SCORE_WORDS.has(t))) return markRole('score');
+  if (tokens.some((t) => ENGRAVE_WORDS.has(t))) return markRole('engrave');
   if (tokens.some((t) => IGNORE_WORDS.has(t))) return 'ignore';
   const cadCat = classifyCadName(layerName);
-  if (cadCat === 'bend') return 'score';
+  if (cadCat === 'bend') return markRole('score');
   if (cadCat === 'titleblock' || cadCat === 'dimension' || cadCat === 'text' || cadCat === 'construction' || cadCat === 'centerline') {
     return 'ignore';
   }
   const colRole = classifyColorRole(dominantColor);
-  if (colRole) return colRole;
+  if (colRole) {
+    if (colRole === 'score' || colRole === 'engrave') return markRole(colRole);
+    return colRole;
+  }
   return 'cut';
 }
 
@@ -1581,7 +1588,9 @@ export function prepareAiForLaser(
   doc: CadDocument,
   options: AiLaserOptions = getAiLaserPreset('auto'),
   scopeIds?: ReadonlySet<string> | null,
+  lang: 'en' | 'da' = 'en',
 ): AiLaserResult {
+  const da = lang === 'da';
   const warnings: string[] = [];
   const notes: string[] = [];
   const toMm = unitToMmFactor(doc.settings.units);
@@ -1846,8 +1855,10 @@ export function prepareAiForLaser(
   }
 
   // Route remaining open paths based on whether they sit INSIDE a closed cut silhouette
-  let openRoutedToScore = 0;
-  let openRoutedToEngrave = 0;
+  let openInsideRoutedToScore = 0;
+  let openOutsideRoutedToScore = 0;
+  let openInsideRoutedToEngrave = 0;
+  let openOutsideRoutedToEngrave = 0;
   let openExpandedToSlots = 0;
   if (cutOpen.length > 0) {
     const closedSampled = cutClosed.map((c) => {
@@ -1874,10 +1885,12 @@ export function prepareAiForLaser(
       const action = isInside ? options.openInsideAction : options.openOutsideAction;
       if (action === 'score') {
         scoreItems.push(item.entity);
-        openRoutedToScore++;
+        if (isInside) openInsideRoutedToScore++;
+        else openOutsideRoutedToScore++;
       } else if (action === 'engrave') {
         engraveItems.push(item.entity);
-        openRoutedToEngrave++;
+        if (isInside) openInsideRoutedToEngrave++;
+        else openOutsideRoutedToEngrave++;
       } else if (action === 'expand-slot') {
         const w = item.entity.lineweight >= 0.4 ? item.entity.lineweight : options.expandSlotWidthMm;
         const slot = expandOpenStrokeToSlot(item.entity, w, sampleTol);
@@ -1893,6 +1906,8 @@ export function prepareAiForLaser(
     }
     cutOpen = remainingOpenCut;
   }
+  const openRoutedToScore = openInsideRoutedToScore + openOutsideRoutedToScore;
+  const openRoutedToEngrave = openInsideRoutedToEngrave + openOutsideRoutedToEngrave;
 
   // 5. Duplicate Elimination (Double-Cut Prevention)
   let duplicatesRemoved = 0;
@@ -2303,39 +2318,164 @@ export function prepareAiForLaser(
     }
   }
 
-  // 12. Warnings & Notes
+  // 12. Warnings & Notes (localized EN / DA with proper singular/plural)
+  const pl = (n: number, en1: string, enN: string, da1: string, daN: string) =>
+    `${n} ${da ? (n === 1 ? da1 : daN) : n === 1 ? en1 : enN}`;
+
   if (allEntities.length === 0) {
-    warnings.push('No laser output geometry remains. Check layer role overrides or uncheck "Ignore hidden layers".');
+    warnings.push(
+      da
+        ? 'Ingen laser-geometri tilbage. Tjek lag-mapping eller slå "Ignorér skjulte lag" fra.'
+        : 'No laser output geometry remains. Check layer role overrides or uncheck "Ignore hidden layers".',
+    );
+  } else if (cutEntities.length === 0) {
+    warnings.push(
+      da
+        ? 'Ingen lukkede CUT-konturer fundet — kun SCORE/ENGRAVE-baner tilbage.'
+        : 'No closed CUT contours found — only SCORE/ENGRAVE paths remain.',
+    );
   }
   if (optCutOpen.length > 0) {
-    warnings.push(`${optCutOpen.length} open CUT contour(s) remain — route internal open details to SCORE or increase micro-gap close tolerance.`);
+    warnings.push(
+      da
+        ? `${pl(optCutOpen.length, '', '', 'åben CUT-kontur', 'åbne CUT-konturer')} tilbage — flyt interne detaljer til SCORE eller øg gab-tolerancen.`
+        : `${pl(optCutOpen.length, 'open CUT contour', 'open CUT contours', '', '')} remain — route internal open details to SCORE or increase micro-gap close tolerance.`,
+    );
   }
   if (crossingsAfter > 0) {
-    warnings.push(`${crossingsAfter} overlapping CUT crossing(s) remain — enable "Merge overlapping cuts" (Same Layer or All Cut Layers) to prevent destructive cross-cuts.`);
+    warnings.push(
+      da
+        ? `${pl(crossingsAfter, '', '', 'overlappende CUT-kryds', 'overlappende CUT-kryds')} tilbage — aktivér "Saml overlappende snit" for at undgå fejlskæring.`
+        : `${pl(crossingsAfter, 'overlapping CUT crossing', 'overlapping CUT crossings', '', '')} remain — enable "Merge overlapping cuts" (Same Layer or All Cut Layers) to prevent destructive cross-cuts.`,
+    );
   }
   if (floatingIslandsAfter > 0) {
-    warnings.push(`${floatingIslandsAfter} floating inner island(s) will drop out when cut — enable "Auto stencil bridges" or move islands to SCORE/ENGRAVE.`);
+    warnings.push(
+      da
+        ? `${pl(floatingIslandsAfter, '', '', 'løs indre ø', 'løse indre øer')} falder ud ved skæring — aktivér "Auto stensil-broer" eller flyt øer til SCORE/ENGRAVE.`
+        : `${pl(floatingIslandsAfter, 'floating inner island', 'floating inner islands', '', '')} will drop out when cut — enable "Auto stencil bridges" or move islands to SCORE/ENGRAVE.`,
+    );
   }
   if (thinWebsCount > 0) {
-    warnings.push(`${thinWebsCount} narrow web(s) thinner than ${options.minWebMm} mm detected (amber dots in preview) — risk of burn-through on thin materials.`);
+    warnings.push(
+      da
+        ? `${pl(thinWebsCount, '', '', 'tynd bro', 'tynde broer')} under ${options.minWebMm} mm fundet (gule prikker) — risiko for gennembrænding.`
+        : `${pl(thinWebsCount, 'narrow web', 'narrow webs', '', '')} thinner than ${options.minWebMm} mm detected (amber dots in preview) — risk of burn-through on thin materials.`,
+    );
   }
   if (tinyFeaturesCount > 0) {
-    warnings.push(`${tinyFeaturesCount} tiny cutout(s) smaller than ${options.minFeatureMm} mm — verify kerf clearance.`);
+    warnings.push(
+      da
+        ? `${pl(tinyFeaturesCount, '', '', 'lille udskæring', 'små udskæringer')} under ${options.minFeatureMm} mm — tjek snitbredde (kerf).`
+        : `${pl(tinyFeaturesCount, 'tiny cutout', 'tiny cutouts', '', '')} smaller than ${options.minFeatureMm} mm — verify kerf clearance.`,
+    );
   }
 
-  if (hiddenSkipped > 0) notes.push(`Skipped ${hiddenSkipped} object(s) on hidden Illustrator layer(s).`);
-  if (joinedSegments > 0) notes.push(`Joined ${joinedSegments} loose segment(s) into continuous contours.`);
-  if (microGapsClosed > 0) notes.push(`Auto-closed ${microGapsClosed} micro-gap(s) (<= ${options.closeMicroGapMm} mm).`);
-  if (openRoutedToScore > 0) notes.push(`Routed ${openRoutedToScore} internal open detail path(s) to SCORE (zero detail loss).`);
-  if (openRoutedToEngrave > 0) notes.push(`Routed ${openRoutedToEngrave} internal open detail path(s) to ENGRAVE.`);
-  if (openExpandedToSlots > 0) notes.push(`Expanded ${openExpandedToSlots} open stroke(s) into closed laser-cut slots.`);
-  if (duplicatesRemoved > 0) notes.push(`Removed ${duplicatesRemoved} duplicate/overlapping double-cut path(s).`);
-  if (selfIntersectionsRepaired > 0) notes.push(`Repaired ${selfIntersectionsRepaired} self-intersecting closed contour(s).`);
-  if (mergedOverlapGroups > 0) notes.push(`Merged ${mergedOverlapGroups} overlapping cut cluster(s) via 2D Boolean union.`);
-  if (islandsBridged > 0) notes.push(`Added ${bridgePoints.length} stencil bridge tab(s) (${options.bridgeWidthMm} mm) to hold ${islandsBridged} floating inner island(s).`);
-  if (islandsMovedToMark > 0) notes.push(`Moved ${islandsMovedToMark} floating inner island(s) to ${options.floatingIslands === 'to-score' ? 'SCORE' : 'ENGRAVE'}.`);
-  if (arcsFitted > 0) notes.push(`Fitted ${arcsFitted} smooth tangent circular arc(s) (chord error <= ${options.curveToleranceMm} mm; nodes ${verticesBefore} -> ${verticesAfter}).`);
-  if (Math.abs(scaleApplied - 1) > 1e-4) notes.push(`Scaled uniformly by ${(scaleApplied * 100).toFixed(1)}% to target width ${options.targetWidthMm} mm.`);
+  if (hiddenSkipped > 0) {
+    notes.push(
+      da
+        ? `Udelod ${pl(hiddenSkipped, '', '', 'objekt', 'objekter')} på skjulte Illustrator-lag.`
+        : `Skipped ${pl(hiddenSkipped, 'object', 'objects', '', '')} on hidden Illustrator layer(s).`,
+    );
+  }
+  if (joinedSegments > 0) {
+    notes.push(
+      da
+        ? `Samlede ${pl(joinedSegments, '', '', 'løst segment', 'løse segmenter')} til sammenhængende konturer.`
+        : `Joined ${pl(joinedSegments, 'loose segment', 'loose segments', '', '')} into continuous contours.`,
+    );
+  }
+  if (microGapsClosed > 0) {
+    notes.push(
+      da
+        ? `Lukkede automatisk ${pl(microGapsClosed, '', '', 'mikrogab', 'mikrogab')} (≤ ${options.closeMicroGapMm} mm).`
+        : `Auto-closed ${pl(microGapsClosed, 'micro-gap', 'micro-gaps', '', '')} (<= ${options.closeMicroGapMm} mm).`,
+    );
+  }
+  if (openInsideRoutedToScore > 0) {
+    notes.push(
+      da
+        ? `Flyttede ${pl(openInsideRoutedToScore, '', '', 'intern åben detaljestreg', 'interne åbne detaljestreger')} til SCORE (intet detaljetab).`
+        : `Routed ${pl(openInsideRoutedToScore, 'internal open detail path', 'internal open detail paths', '', '')} to SCORE (zero detail loss).`,
+    );
+  }
+  if (openOutsideRoutedToScore > 0) {
+    notes.push(
+      da
+        ? `Flyttede ${pl(openOutsideRoutedToScore, '', '', 'åben linje', 'åbne linjer')} til SCORE (uden omgivende skærekontur).`
+        : `Routed ${pl(openOutsideRoutedToScore, 'open path', 'open paths', '', '')} to SCORE (outside closed CUT contours).`,
+    );
+  }
+  if (openInsideRoutedToEngrave > 0) {
+    notes.push(
+      da
+        ? `Flyttede ${pl(openInsideRoutedToEngrave, '', '', 'intern åben detaljestreg', 'interne åbne detaljestreger')} til ENGRAVE.`
+        : `Routed ${pl(openInsideRoutedToEngrave, 'internal open detail path', 'internal open detail paths', '', '')} to ENGRAVE.`,
+    );
+  }
+  if (openOutsideRoutedToEngrave > 0) {
+    notes.push(
+      da
+        ? `Flyttede ${pl(openOutsideRoutedToEngrave, '', '', 'åben linje', 'åbne linjer')} til ENGRAVE.`
+        : `Routed ${pl(openOutsideRoutedToEngrave, 'open path', 'open paths', '', '')} to ENGRAVE.`,
+    );
+  }
+  if (openExpandedToSlots > 0) {
+    notes.push(
+      da
+        ? `Udvidet ${pl(openExpandedToSlots, '', '', 'åben streg', 'åbne streger')} til lukkede skæreslidser.`
+        : `Expanded ${pl(openExpandedToSlots, 'open stroke', 'open strokes', '', '')} into closed laser-cut slots.`,
+    );
+  }
+  if (duplicatesRemoved > 0) {
+    notes.push(
+      da
+        ? `Fjernede ${pl(duplicatesRemoved, '', '', 'dobbelt-skæring', 'dobbelt-skæringer')}.`
+        : `Removed ${pl(duplicatesRemoved, 'duplicate/overlapping double-cut path', 'duplicate/overlapping double-cut paths', '', '')}.`,
+    );
+  }
+  if (selfIntersectionsRepaired > 0) {
+    notes.push(
+      da
+        ? `Rettede ${pl(selfIntersectionsRepaired, '', '', 'selvskærende lukket kontur', 'selvskærende lukkede konturer')}.`
+        : `Repaired ${pl(selfIntersectionsRepaired, 'self-intersecting closed contour', 'self-intersecting closed contours', '', '')}.`,
+    );
+  }
+  if (mergedOverlapGroups > 0) {
+    notes.push(
+      da
+        ? `Samlede ${pl(mergedOverlapGroups, '', '', 'overlappende snitgruppe', 'overlappende snitgrupper')} med 2D Boolean union.`
+        : `Merged ${pl(mergedOverlapGroups, 'overlapping cut cluster', 'overlapping cut clusters', '', '')} via 2D Boolean union.`,
+    );
+  }
+  if (islandsBridged > 0) {
+    notes.push(
+      da
+        ? `Tilføjede ${pl(bridgePoints.length, '', '', 'stensil-bro', 'stensil-broer')} (${options.bridgeWidthMm} mm) til ${pl(islandsBridged, '', '', 'løs indre ø', 'løse indre øer')}.`
+        : `Added ${pl(bridgePoints.length, 'stencil bridge tab', 'stencil bridge tabs', '', '')} (${options.bridgeWidthMm} mm) to hold ${pl(islandsBridged, 'floating inner island', 'floating inner islands', '', '')}.`,
+    );
+  }
+  if (islandsMovedToMark > 0) {
+    notes.push(
+      da
+        ? `Flyttede ${pl(islandsMovedToMark, '', '', 'løs indre ø', 'løse indre øer')} til ${options.floatingIslands === 'to-score' ? 'SCORE' : 'ENGRAVE'}.`
+        : `Moved ${pl(islandsMovedToMark, 'floating inner island', 'floating inner islands', '', '')} to ${options.floatingIslands === 'to-score' ? 'SCORE' : 'ENGRAVE'}.`,
+    );
+  }
+  if (arcsFitted > 0) {
+    notes.push(
+      da
+        ? `Tilpassede ${pl(arcsFitted, '', '', 'glat cirkelbue', 'glatte cirkelbuer')} (afvigelse ≤ ${options.curveToleranceMm} mm; knuder ${verticesBefore} → ${verticesAfter}).`
+        : `Fitted ${pl(arcsFitted, 'smooth tangent circular arc', 'smooth tangent circular arcs', '', '')} (chord error <= ${options.curveToleranceMm} mm; nodes ${verticesBefore} -> ${verticesAfter}).`,
+    );
+  }
+  if (Math.abs(scaleApplied - 1) > 1e-4) {
+    notes.push(
+      da
+        ? `Skaleret ensartet med ${(scaleApplied * 100).toFixed(1)} % til målbredde ${options.targetWidthMm} mm.`
+        : `Scaled uniformly by ${(scaleApplied * 100).toFixed(1)}% to target width ${options.targetWidthMm} mm.`,
+    );
+  }
 
   const finalBox = cutBBox ?? allOutBBox ?? beforeBBox;
   const widthMm = finalBox ? Math.round((finalBox.maxX - finalBox.minX) * 10) / 10 : 0;
@@ -2377,7 +2517,7 @@ export function prepareAiForLaser(
     scaleApplied,
   };
 
-  const ready = allEntities.length > 0 && optCutOpen.length === 0 && crossingsAfter === 0 && floatingIslandsAfter === 0;
+  const ready = cutEntities.length > 0 && optCutOpen.length === 0 && crossingsAfter === 0 && floatingIslandsAfter === 0;
 
   return {
     units: 'mm',
@@ -2438,18 +2578,27 @@ export function buildAiLaserDocument(result: AiLaserResult, name = 'laser_ready'
   return outDoc;
 }
 
-export function applyAiLaserToDocument(doc: CadDocument, result: AiLaserResult): CadDocument {
+export function applyAiLaserToDocument(
+  doc: CadDocument,
+  result: AiLaserResult,
+  opts?: { scopeIds?: ReadonlySet<string> | null; append?: boolean },
+): CadDocument {
   const built = buildAiLaserDocument(result, doc.name);
   const existing = new Map(doc.layers.map((l) => [l.name, l]));
   for (const l of built.layers) {
     if (!existing.has(l.name)) existing.set(l.name, l);
   }
+  const entities = opts?.append
+    ? [...doc.entities, ...built.entities]
+    : opts?.scopeIds && opts.scopeIds.size > 0
+      ? [...doc.entities.filter((e) => !opts.scopeIds!.has(e.id)), ...built.entities]
+      : built.entities;
   return {
     ...doc,
     settings: { ...doc.settings, units: 'mm' },
     layers: [...existing.values()],
     currentLayer: built.currentLayer,
-    entities: built.entities,
+    entities,
   };
 }
 

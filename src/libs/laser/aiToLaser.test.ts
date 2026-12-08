@@ -400,5 +400,44 @@ describe('AI-to-Laser Studio Engine (aiToLaser.ts)', () => {
       layerRoles: { Engrave: 'ignore' },
     });
     expect(ovRes.stats.engraveCount).toBe(0);
+
+    // Cut Only preset ignores auto-detected SCORE / ENGRAVE layers unless manually overridden
+    const cutOnlyRes = prepareAiForLaser(imported.doc, getAiLaserPreset('cut-only'));
+    expect(cutOnlyRes.ready).toBe(true);
+    expect(cutOnlyRes.stats.cutCount).toBeGreaterThan(0);
+    expect(cutOnlyRes.stats.scoreCount).toBe(0);
+    expect(cutOnlyRes.stats.engraveCount).toBe(0);
+
+    // Danish localization produces Danish notes/warnings
+    const daRes = prepareAiForLaser(imported.doc, getAiLaserPreset('auto'), null, 'da');
+    expect(daRes.notes.some((n) => /stensil-bro|skjulte Illustrator-lag/i.test(n))).toBe(true);
+  });
+
+  it('flags 0-CUT open-only drawings as not ready with clear warning and preserves unselected entities on scoped Apply', () => {
+    const openDoc = createBlankDocument('OpenSketch', 'mm');
+    addLayer(openDoc, 'Lines', true, '#e6edf3');
+    openDoc.entities = [
+      { id: createId(), type: 'line', layer: 'Lines', color: '#e6edf3', linetype: 'CONTINUOUS', lineweight: 0.1, ltscale: 1, visible: true, p1: { x: 0, y: 0 }, p2: { x: 50, y: 0 } },
+      { id: createId(), type: 'line', layer: 'Lines', color: '#e6edf3', linetype: 'CONTINUOUS', lineweight: 0.1, ltscale: 1, visible: true, p1: { x: 0, y: 10 }, p2: { x: 50, y: 10 } },
+    ];
+    const openRes = prepareAiForLaser(openDoc, getAiLaserPreset('auto'));
+    expect(openRes.ready).toBe(false);
+    expect(openRes.stats.cutCount).toBe(0);
+    expect(openRes.stats.scoreCount).toBe(2);
+    expect(openRes.warnings.some((w) => /No closed CUT contours/i.test(w))).toBe(true);
+    expect(openRes.notes.some((n) => /internal open detail/i.test(n))).toBe(false);
+
+    // Scoped Apply preserves unselected entities, and append mode adds cleanly to existing doc
+    const baseDoc = createBlankDocument('Base', 'mm');
+    const keepRect = makeRectPolyline(0, 0, 20, 20, '0');
+    const targetRect = makeRectPolyline(50, 0, 30, 30, '0');
+    baseDoc.entities = [keepRect, targetRect];
+    const scopedRes = prepareAiForLaser(baseDoc, getAiLaserPreset('auto'), new Set([targetRect.id]));
+    const scopedApplied = applyAiLaserToDocument(baseDoc, scopedRes, { scopeIds: new Set([targetRect.id]) });
+    expect(scopedApplied.entities.some((e) => e.id === keepRect.id)).toBe(true);
+    expect(scopedApplied.entities.some((e) => e.layer === 'CUT')).toBe(true);
+
+    const appended = applyAiLaserToDocument(baseDoc, scopedRes, { append: true });
+    expect(appended.entities.length).toBe(baseDoc.entities.length + scopedRes.allEntities.length);
   });
 });
