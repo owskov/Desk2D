@@ -133,14 +133,15 @@ function inspectExportedDxf(dxfText) {
 function customerSheetDxf(frameLayer, {
   titleLayer = frameLayer, titleTextLayer = titleLayer, singlePart = false, interiorNote = false,
   openTitle = false, frameState = 'visible', frameStateLayer = frameLayer, partsList = false,
-  minimalTitle = false, smallBlanks = false,
+  minimalTitle = false, smallBlanks = false, roundBlankWithMargins = false,
 } = {}) {
   const layers = [...new Set(['0', frameLayer, titleLayer, titleTextLayer, 'LABELS'])];
   const rect = (layer, x1, y1, x2, y2) => [
     0, 'LWPOLYLINE', 8, layer, 90, 4, 70, 1, 10, x1, 20, y1, 10, x2, 20, y1, 10, x2, 20, y2, 10, x1, 20, y2,
   ];
   const text = (x, y, value, layer = 'LABELS') => [0, 'TEXT', 8, layer, 10, x, 20, y, 40, 4, 1, value];
-  const titleGeometry = smallBlanks ? [] : openTitle ? [
+  const plainSheet = smallBlanks || roundBlankWithMargins;
+  const titleGeometry = plainSheet ? [] : openTitle ? [
     0, 'LWPOLYLINE', 8, titleLayer, 90, 4, 70, 0,
     10, 200, 20, -110, 10, 200, 20, -65, 10, 200, 20, -25, 10, 340, 20, -25,
     0, 'LINE', 8, titleLayer, 10, 200, 20, -25, 11, 200, 21, -10,
@@ -148,7 +149,7 @@ function customerSheetDxf(frameLayer, {
     ...rect(titleLayer, 200, -91, 330, minimalTitle ? -28 : -51),
     0, 'LINE', 8, titleLayer, 10, 200, 20, -71, 11, 330, 21, -71,
   ];
-  const titleText = smallBlanks ? [] : openTitle ? [
+  const titleText = plainSheet ? [] : openTitle ? [
     ...text(225, -36, 'Materiale: S235', titleTextLayer),
     ...text(225, -48, 'Tykkelse: 8 mm', titleTextLayer),
     ...text(225, -60, 'Antal: 1', titleTextLayer),
@@ -156,7 +157,11 @@ function customerSheetDxf(frameLayer, {
     ...text(210, -62, minimalTitle ? 'Materiale: S235' : 'Kunde: Testfirma', titleTextLayer),
     ...text(210, -83, partsList ? 'Maskinstel' : 'Skala 1:1', titleTextLayer),
   ];
-  const cuttingGeometry = smallBlanks ? [
+  const cuttingGeometry = roundBlankWithMargins ? [
+    ...rect(titleLayer, -35, -105, 335, 115),
+    0, 'CIRCLE', 8, '0', 10, 80, 20, 40, 40, 25,
+    ...text(55, 6, 'Pos 1 Skive S235 5mm 4 stk'),
+  ] : smallBlanks ? [
     ...rect('0', 0, 0, 60, 40), ...text(5, -8, 'Pos 1 Lasche S235 3mm 2 stk'),
     ...rect('0', 100, 0, 160, 40), ...text(105, -8, 'Pos 2 Lasche S235 3mm 4 stk'),
   ] : [
@@ -168,7 +173,7 @@ function customerSheetDxf(frameLayer, {
       ...rect(openTitle ? frameLayer : '0', 220, 0, 300, 60),
       ...text(225, openTitle ? -7 : -18, 'Pos 102 - AISI 304 3mm - 2 pcs'),
     ]),
-    ...(openTitle ? [0, 'CIRCLE', 8, frameLayer, 10, 233, 20, 8, 40, 5] : []),
+    ...(openTitle ? rect(frameLayer, 228, 3, 238, 13) : []),
   ];
   const lines = [
     0, 'SECTION', 2, 'HEADER', 9, '$ACADVER', 1, 'AC1015', 9, '$INSUNITS', 70, 4, 0, 'ENDSEC',
@@ -181,13 +186,13 @@ function customerSheetDxf(frameLayer, {
     ...titleGeometry,
     ...titleText,
     ...(partsList ? [
-      ...text(210, -54, 'Part No.: 4711', titleTextLayer),
+      ...text(210, -54, 'Part No. AB-4711', titleTextLayer),
       ...rect(titleLayer, 200, -51, 330, -21),
       ...text(210, -29, 'Betegnelse Materiale Antal', titleTextLayer),
       ...text(210, -39, 'Pos 9 Lasche S235 3mm 6 stk', titleTextLayer),
     ] : []),
     ...(openTitle ? [0, 'LINE', 8, frameLayer, 10, 240, 20, 20, 11, 280, 21, 40] : []),
-    ...(smallBlanks ? text(20, 100, 'NOTE: NO SHARP EDGES') : [
+    ...(roundBlankWithMargins ? [] : smallBlanks ? text(20, 100, 'NOTE: NO SHARP EDGES') : [
       ...text(245, -49, 'ALLE KANTER AFGRATES'), ...text(8, -30, 'MATERIALE S235 8 MM'),
     ]),
     ...cuttingGeometry,
@@ -620,8 +625,8 @@ export default {
         const file = zip.get('102_AISI_304_3mm_2x.dxf');
         assert(file, 'Title fields must not overwrite Part 102 material, thickness or quantity');
         const exported = inspectExportedDxf(file.toString('utf8'));
-        assert(exported.entityCounts.LINE === 1 && exported.entityCounts.LWPOLYLINE === 1 && exported.entityCounts.CIRCLE === 1,
-          'The exported DXF must retain the actual plate, work line and bolt hole near the edge');
+        assert(exported.entityCounts.LINE === 1 && exported.entityCounts.LWPOLYLINE === 2,
+          'The exported DXF must retain the actual plate, work line and rectangular cutout near the edge');
         assert(exported.customProperties.PartInfo?.includes('NOTE: DEBURR THIS EDGE'), 'The exported DXF must retain the edge leader note in PartInfo');
         await page.getByTestId('split-clean-active-btn').click();
         const changes = await page.getByTestId('split-clean-preview').locator('li').allTextContents();
@@ -722,11 +727,33 @@ export default {
         return 'Each blank has one DXF with its own contour. The sheet note remains outside cleanup.';
       });
 
+      await recordStep('Split Parts Studio', 'Open round blank inside two sheet margins → export ZIP', 'The DXF retains the round blank and excludes both sheet borders', async () => {
+        await openSheet('Round Blank with Margins.dxf', '0', { roundBlankWithMargins: true, titleLayer: 'RAMME' });
+        await page.getByText('Opened "Round Blank with Margins.dxf" (4 entities, 3 layers).', { exact: true }).last().waitFor({ state: 'attached' });
+        await submitCli(page, 'SPLITPARTS');
+        const [download] = await Promise.all([
+          page.waitForEvent('download', { timeout: 15000 }),
+          page.getByTestId('split-export-zip-btn').click(),
+        ]);
+        const zip = parseZipBuffer(fs.readFileSync(await download.path()));
+        const cuts = [...zip.keys()].filter((name) => name.endsWith('.dxf'));
+        assert(cuts.join() === '1_Skive_S235_5mm_4x.dxf', 'Only the named round blank should be in the archive');
+        const { entityCounts, circles } = inspectExportedDxf(zip.get(cuts[0]).toString('utf8'));
+        assert(entityCounts.LWPOLYLINE === undefined && circles.length === 1 && circles[0].r === 25,
+          'The DXF must contain the 50 mm round blank without an inner or outer sheet polyline');
+        const bom = [...zip.entries()].find(([name]) => name.endsWith('parts_bom.csv'))?.[1].toString('utf8');
+        assert(bom?.includes(';S235;5mm;4;50;50;'), 'The BOM dimensions must be those of the blank');
+        await capture('19-round-blank-double-border');
+        await page.keyboard.press('Escape');
+        await page.getByTestId('split-parts-dialog').waitFor({ state: 'hidden' });
+        return 'The downloaded DXF contains only the 50 mm blank and the BOM dimensions agree.';
+      });
+
       assert(
         guards.telemetry.pageErrors.length === 0 && guards.telemetry.consoleErrors.length === 0,
         `Page/console errors during Split Parts workflow: ${JSON.stringify(guards.telemetry)}`,
       );
-      return { ok: true, steps: 13, commands: ['SPLITPARTS'] };
+      return { ok: true, steps: 14, commands: ['SPLITPARTS'] };
     } finally {
       await context.close();
     }
