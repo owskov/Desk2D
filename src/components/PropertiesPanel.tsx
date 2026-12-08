@@ -288,7 +288,7 @@ export const PropertiesPanel: React.FC<PropertiesPanelProps> = React.memo(({
               {customPropEntries.length === 0 ? (
                 <p className="prop-hint" style={{ margin: '4px 0 8px' }}>
                   {da
-                    ? 'Ingen brugerdefinerede egenskaber endnu. Brug Opdel Emner eller tilføj frie metadatafelter (fx Material, Quantity, PartInfo).'
+                    ? 'Ingen brugerdefinerede egenskaber endnu. Brug Opdel emner eller tilføj frie metadatafelter (fx Material, Quantity, PartInfo).'
                     : 'No custom properties yet. Split Parts or add free metadata fields (e.g. Material, Quantity, PartInfo).'}
                 </p>
               ) : (
