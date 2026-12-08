@@ -1179,6 +1179,30 @@ describe('AIIMPORT — Adobe Illustrator (.ai) Importer', () => {
     expect(colEnt).toBeDefined();
     expect(colEnt!.closed).toBe(false);
 
+    // 7c. Invisible zero-area fill-only (f / f*) collinear subpath contributes ZERO entities both unclipped & clipped (Sol R6 P2-1 / Neon R6 P2-2)!
+    for (const [label, ops] of [
+      ['FillOnlyUnclippedF', 'q 0 0 0 rg 10 10 40 40 re 80 20 m 100 20 l 120 20 l f Q'],
+      ['FillOnlyUnclippedFStar', 'q 0 0 0 rg 10 10 40 40 re 80 20 m 100 20 l 120 20 l f* Q'],
+      ['FillOnlyClippedF', 'q 0 0 300 300 re W n 0 0 0 rg 10 10 40 40 re 80 20 m 100 20 l 120 20 l f Q'],
+    ] as const) {
+      const fOnlyRes = await importAiToCadDocument(mkPdf(ops), `${label}.ai`);
+      expect(fOnlyRes.vectorCount).toBe(1);
+    }
+
+    // 7d. Shallow cubic Bezier curve with nonzero geometric area stays closed under B both unclipped & clipped (Sol R6 P2-2)!
+    for (const [label, ops] of [
+      ['ShallowCurveUnclippedB', 'q 1 0 0 RG 0 0 0 rg 10 10 40 40 re 80 20 m 93.33333333333333 20.15 106.66666666666667 20.15 120 20 c B Q'],
+      ['ShallowCurveClippedB', 'q 0 0 300 300 re W n 1 0 0 RG 0 0 0 rg 10 10 40 40 re 80 20 m 93.33333333333333 20.15 106.66666666666667 20.15 120 20 c B Q'],
+    ] as const) {
+      const shallowRes = await importAiToCadDocument(mkPdf(ops), `${label}.ai`);
+      expect(shallowRes.vectorCount).toBe(2);
+      const curveEnt = shallowRes.doc.entities.find((e) => e.type === 'spline' || (e.type === 'polyline' && e.vertices.length !== 4));
+      expect(curveEnt).toBeDefined();
+      if (curveEnt && (curveEnt.type === 'spline' || curveEnt.type === 'polyline')) {
+        expect(curveEnt.closed).toBe(true);
+      }
+    }
+
     // 8. Overlapping CCW C-shapes forming O-ring where 2*Area(hole) === Area(overlap) (Neon P2-1): normalized 4+4 O-ring!
     // Left C: outer [10..60, 10..70], cutout [30..60, 30..50] -> area = 50*60 - 30*20 = 2400
     // Right C: outer [40..90, 10..70], cutout [40..70, 30..50] -> area = 2400

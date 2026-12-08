@@ -917,12 +917,12 @@ describe('AI-to-Laser Studio Engine (aiToLaser.ts)', () => {
     // Point (50.015, 45) inside the back arm must remain cutout (NOT filled by bridge overshooting across 0.01 mm septum)!
     expect(thinCHoles.some((pl) => pip({ x: 50.015, y: 45 }, pl.vertices))).toBe(true);
 
-    // 3. 0.35 mm septum fingers placed directly at the ACTUAL bridge (yMid = 37.5, bridge spans y = [36.5..38.5]):
-    //    test BOTH Sol's exact notch y=[37.70..37.85] AND Neon's exact notch y=[38.08..38.38] (between old discrete rays!)
-    //    and assert the bridge actually lands at y ~= 37.5 so the test can never pass vacuously!
+    // 3. 0.35 mm septum fingers placed directly at the ACTUAL centered bridge (yMid = 45.0, bridge spans y = [44.0..46.0]):
+    //    test BOTH Sol's exact relative notch offset (+0.20..+0.35) AND Neon's exact offset (+0.58..+0.88)
+    //    and assert the bridge actually lands at y ~= 45.0 so the test can never pass vacuously!
     for (const [label, yLo, yHi, probeY] of [
-      ['FingerC_Sol', 37.7, 37.85, 37.775],
-      ['FingerC_Neon', 38.08, 38.38, 38.23],
+      ['FingerC_Sol', 45.2, 45.35, 45.275],
+      ['FingerC_Neon', 45.58, 45.88, 45.73],
     ] as const) {
       const fingerCDoc = createBlankDocument(label, 'mm');
       const fingerVerts = [
@@ -941,9 +941,9 @@ describe('AI-to-Laser Studio Engine (aiToLaser.ts)', () => {
         bridgeCount: 1,
         bridgeWidthMm: 2.0,
       });
-      // Confirm bridge genuinely sits across the notch's Y range (yMid = 37.5 -> y in [36.5..38.5])
+      // Confirm bridge genuinely sits across the notch's Y range (yMid = 45.0 -> y in [44.0..46.0])
       expect(fingerRes.preview.bridgePoints.length).toBe(1);
-      expect(fingerRes.preview.bridgePoints[0].y).toBeCloseTo(37.5, 1);
+      expect(fingerRes.preview.bridgePoints[0].y).toBeCloseTo(45.0, 1);
       // Confirm notch interior (50.45, probeY) stays cutout (even-odd solid = false) after bridging!
       const isSolidAfter = fingerRes.cutEntities.reduce(
         (v, e) => (e.type === 'polyline' && e.closed && pip({ x: 50.45, y: probeY }, e.vertices) ? !v : v),
@@ -1036,5 +1036,88 @@ describe('AI-to-Laser Studio Engine (aiToLaser.ts)', () => {
     expect(cHole2Res.ready).toBe(true);
     expect(cHole2Res.stats.floatingIslandsAfter).toBe(0);
     expect(cHole2Res.warnings.some((w) => /narrowed below requested/i.test(w))).toBe(false);
+
+    // 6. Stepped entry wall & 0.5 mm lug placed directly on the ACTUAL bridge (yMid = 39.0) on holePts
+    //    must NOT collapse extHole to 0.00063 mm (Neon R6 P1-1): bridge seats past x=50.4 across 0 deg and 45 deg rotations!
+    const stepHoleDoc = createBlankDocument('SteppedEntryHole', 'mm');
+    stepHoleDoc.entities = [
+      makeRectPolyline(0, 0, 100, 100, '0'),
+      { ...makeRectPolyline(0, 0, 100, 100, '0'), vertices: [{ x: 10, y: 10 }, { x: 50.4, y: 10 }, { x: 50.4, y: 39 }, { x: 50, y: 39 }, { x: 50, y: 90 }, { x: 10, y: 90 }] },
+      makeRectPolyline(30, 35, 15, 6, '0'),
+    ];
+    const stepRes = prepareAiForLaser(stepHoleDoc, {
+      ...getAiLaserPreset('exact-curves'),
+      floatingIslands: 'bridge',
+      bridgeCount: 1,
+      bridgeWidthMm: 2.0,
+    });
+    expect(stepRes.ready).toBe(true);
+    expect(stepRes.preview.bridgePoints[0].y).toBeCloseTo(39.0, 1);
+    const stepSolidAtWall = stepRes.cutEntities.reduce(
+      (v, e) => (e.type === 'polyline' && e.closed && pip({ x: 50.2, y: 38.4 }, e.vertices) ? !v : v),
+      false,
+    );
+    expect(stepSolidAtWall).toBe(true); // bridge extended across step past x=50.4, no cantilevered flap!
+
+    for (const deg of [0, 45]) {
+      const rad = (deg * Math.PI) / 180;
+      const cos = Math.cos(rad);
+      const sin = Math.sin(rad);
+      const rot = (pts: Array<{ x: number; y: number }>) =>
+        pts.map((p) => ({ x: p.x * cos - p.y * sin, y: p.x * sin + p.y * cos }));
+      const lugDoc = createBlankDocument(`LugHole_${deg}`, 'mm');
+      lugDoc.entities = [
+        { ...makeRectPolyline(0, 0, 100, 100, '0'), vertices: rot([{ x: 0, y: 0 }, { x: 100, y: 0 }, { x: 100, y: 100 }, { x: 0, y: 100 }]) },
+        { ...makeRectPolyline(0, 0, 100, 100, '0'), vertices: rot([{ x: 10, y: 10 }, { x: 50.4, y: 10 }, { x: 50.4, y: 38.75 }, { x: 50, y: 38.75 }, { x: 50, y: 39.25 }, { x: 50.4, y: 39.25 }, { x: 50.4, y: 90 }, { x: 10, y: 90 }]) },
+        { ...makeRectPolyline(0, 0, 10, 10, '0'), vertices: rot([{ x: 30, y: 35 }, { x: 45, y: 35 }, { x: 45, y: 41 }, { x: 30, y: 41 }]) },
+      ];
+      const lugRes = prepareAiForLaser(lugDoc, {
+        ...getAiLaserPreset('exact-curves'),
+        floatingIslands: 'bridge',
+        bridgeCount: 1,
+        bridgeWidthMm: 2.0,
+      });
+      expect(lugRes.ready).toBe(true);
+      const expectedBp = rot([{ x: 47.5, y: 39.0 }])[0];
+      expect(lugRes.preview.bridgePoints[0].x).toBeCloseTo(expectedBp.x, 1);
+      expect(lugRes.preview.bridgePoints[0].y).toBeCloseTo(expectedBp.y, 1);
+      const probePt = rot([{ x: 50.2, y: 38.4 }])[0];
+      const lugSolid = lugRes.cutEntities.reduce(
+        (v, e) => (e.type === 'polyline' && e.closed && pip(probePt, e.vertices) ? !v : v),
+        false,
+      );
+      expect(lugSolid).toBe(true);
+    }
+
+    // 7. Narrow horizontal strips (h in {0.04, 0.4, 0.8, 1.4}) & horizontal 0.04 mm sliver triangle all emit narrow-bridge warnings (Neon R6 P2-1)!
+    for (const h of [0.04, 0.4, 0.8, 1.4]) {
+      const stripDoc = createBlankDocument(`Strip_${h}`, 'mm');
+      stripDoc.entities = [
+        makeRectPolyline(0, 0, 100, 100, '0'),
+        makeRectPolyline(10, 10, 40, 80, '0'),
+        makeRectPolyline(30, 45 - h / 2, 15, h, '0'),
+      ];
+      const stripRes = prepareAiForLaser(stripDoc, {
+        ...getAiLaserPreset('exact-curves'),
+        floatingIslands: 'bridge',
+        bridgeCount: 1,
+        bridgeWidthMm: 2.0,
+      });
+      expect(stripRes.warnings.some((w) => /narrowed below requested/i.test(w))).toBe(true);
+    }
+
+    const horizTriDoc = createBlankDocument('HorizSliverTri', 'mm');
+    horizTriDoc.entities = [
+      makeRectPolyline(0, 0, 100, 100, '0'),
+      makeRectPolyline(10, 10, 40, 80, '0'),
+      { ...makeRectPolyline(0, 0, 10, 10, '0'), vertices: [{ x: 30, y: 45 }, { x: 45, y: 45 }, { x: 37.5, y: 45.04 }] },
+    ];
+    const horizTriRes = prepareAiForLaser(horizTriDoc, {
+      ...getAiLaserPreset('exact-curves'),
+      floatingIslands: 'bridge',
+      bridgeCount: 1,
+      bridgeWidthMm: 2.0,
+    });
+    expect(horizTriRes.warnings.some((w) => /narrowed below requested/i.test(w))).toBe(true);
   });
 });

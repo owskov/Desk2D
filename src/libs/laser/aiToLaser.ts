@@ -1739,7 +1739,12 @@ function buildLoopHierarchy(
 }
 
 /** Ray-polygon first hit distance along unit direction `dir` (for exact local material thickness clamping). */
-function rayFirstHitDist(origin: Point2D, dir: Point2D, loops: readonly (readonly Point2D[])[]): number {
+function rayFirstHitDist(
+  origin: Point2D,
+  dir: Point2D,
+  loops: readonly (readonly Point2D[])[],
+  minT = 1e-3,
+): number {
   let bestT = Infinity;
   for (const loop of loops) {
     const n = loop.length;
@@ -1752,7 +1757,7 @@ function rayFirstHitDist(origin: Point2D, dir: Point2D, loops: readonly (readonl
       if (Math.abs(denom) < 1e-11) continue;
       const t = ((c.x - origin.x) * ey - (c.y - origin.y) * ex) / denom;
       const u = ((c.x - origin.x) * dir.y - (c.y - origin.y) * dir.x) / denom;
-      if (t > 1e-3 && u >= -1e-6 && u <= 1 + 1e-6 && t < bestT) {
+      if (t > minT && u >= -1e-6 && u <= 1 + 1e-6 && t < bestT) {
         bestT = t;
       }
     }
@@ -1833,6 +1838,9 @@ function bridgeEndWallClearance(
       let tMin = 0;
       let tMax = 1;
       const dv = v2 - v1;
+      // Skip longitudinal entry-wall step edges of `holePts` parallel to `+u` that start at/before `s <= 1e-3`
+      // (opposing transverse walls have `|dv| > 0`, and parallel sides of opposing fingers start at `min(s1,s2) > 1e-3`).
+      if (isHoleLoop && Math.abs(dv) < 1e-6 && Math.min(s1, s2) <= 1e-3) continue;
       if (Math.abs(dv) < 1e-12) {
         if (v1 < -hw || v1 > hw) continue;
       } else {
@@ -1971,11 +1979,14 @@ function buildBridgeRect(
 function spanCrossesObstacleLoops(a: Point2D, b: Point2D, islandPts: readonly Point2D[], siblingLoops: readonly Point2D[][]): boolean {
   const dx = b.x - a.x;
   const dy = b.y - a.y;
-  // Shrink slightly from endpoints so touching at vertex `a` does not count as an interior crossing
-  const p0 = { x: a.x + dx * 0.04, y: a.y + dy * 0.04 };
-  const p1 = { x: a.x + dx * 0.96, y: a.y + dy * 0.96 };
+  const len = Math.hypot(dx, dy);
+  if (len < 1e-6) return false;
+  // Shrink by a tiny fixed epsilon (never 4% of span length, which could skip over thin islands!)
+  const epsFrac = Math.min(0.01, 1e-3 / len);
+  const p0 = { x: a.x + dx * epsFrac, y: a.y + dy * epsFrac };
+  const p1 = { x: a.x + dx * (1 - epsFrac), y: a.y + dy * (1 - epsFrac) };
   const mid = { x: (a.x + b.x) * 0.5, y: (a.y + b.y) * 0.5 };
-  if (pointInPolygon(mid, islandPts)) return true;
+  if (pointInPolygon(p0, islandPts) || pointInPolygon(mid, islandPts)) return true;
   for (let i = 0; i < islandPts.length; i++) {
     if (segIntersectPoint(p0, p1, islandPts[i], islandPts[(i + 1) % islandPts.length])) return true;
   }
@@ -2006,7 +2017,13 @@ function findBestBridgeSpans(
     const edgeLen = dist(p0, p1);
     const subdivs = Math.max(1, Math.min(8, Math.ceil(edgeLen / Math.max(bridgeWidthMm, 1))));
     if (subdivs === 1) {
-      anchors.push({ pt: p0, edgeClearance: edgeLen * 0.5, arcPos: totalPerim });
+      // Include the edge midpoint as well as the corner so narrow strips get centered bridges instead of corner overhangs!
+      anchors.push({
+        pt: { x: (p0.x + p1.x) * 0.5, y: (p0.y + p1.y) * 0.5 },
+        edgeClearance: edgeLen * 0.5,
+        arcPos: totalPerim + edgeLen * 0.5,
+      });
+      anchors.push({ pt: p0, edgeClearance: 0, arcPos: totalPerim });
     } else {
       for (let k = 1; k < subdivs; k++) {
         const t = k / subdivs;
@@ -2023,7 +2040,7 @@ function findBestBridgeSpans(
   const stepH = Math.max(1, Math.floor(holePts.length / 96));
 
   // Evaluate distance from candidate island anchors to the enclosing hole boundary
-  const candidates: Array<{ arcPos: number; a: Point2D; b: Point2D; d: number; clearOk: boolean }> = [];
+  const candidates: Array<{ arcPos: number; a: Point2D; b: Point2D; d: number; clearOk: boolean; edgeClearance: number }> = [];
   for (let i = 0; i < anchors.length; i += stepA) {
     const anc = anchors[i];
     const pi = anc.pt;
@@ -2045,6 +2062,7 @@ function findBestBridgeSpans(
         b: bestB,
         d: bestD,
         clearOk: anc.edgeClearance >= bridgeWidthMm * 0.45,
+        edgeClearance: anc.edgeClearance,
       });
     }
   }
@@ -2052,7 +2070,10 @@ function findBestBridgeSpans(
   // Prefer shortest span; when within 0.25 mm of shortest, strongly prefer centered edge anchors over corners
   candidates.sort((p, q) => {
     const dDiff = p.d - q.d;
-    if (Math.abs(dDiff) <= 0.25 && p.clearOk !== q.clearOk) return p.clearOk ? -1 : 1;
+    if (Math.abs(dDiff) <= 0.25) {
+      if (p.clearOk !== q.clearOk) return p.clearOk ? -1 : 1;
+      if (Math.abs(q.edgeClearance - p.edgeClearance) > 1e-4) return q.edgeClearance - p.edgeClearance;
+    }
     return dDiff;
   });
 
@@ -2832,14 +2853,21 @@ export function prepareAiForLaser(
                   len * 0.95,
                   len + pb.extHole + 0.03,
                 ];
+                const lateralOffsets = [0, 1e-4, -1e-4, 1e-3, -1e-3];
                 for (const s of probeOffsets) {
-                  const pt = { x: pb.a.x + ux * s, y: pb.a.y + uy * s };
-                  if (isPointInsideLoopsEvenOdd(pt, bridgedLoops)) continue;
-                  const dPlus = rayFirstHitDist(pt, nPos, bridgedLoops);
-                  const dMinus = rayFirstHitDist(pt, nNeg, bridgedLoops);
-                  if (Number.isFinite(dPlus) && Number.isFinite(dMinus)) {
-                    const neck = dPlus + dMinus;
-                    if (neck < minNeck) minNeck = neck;
+                  const basePt = { x: pb.a.x + ux * s, y: pb.a.y + uy * s };
+                  // Evaluate centerline plus tiny lateral perturbations (±0.0001 / ±0.001 mm): total chord width
+                  // `dPlus + dMinus` is invariant inside a healthy solid, while stepping off a boundary-lying
+                  // centerline (e.g. asymmetric horizontal sliver triangle) reveals the exact true neck width.
+                  for (const lat of lateralOffsets) {
+                    const pt = lat === 0 ? basePt : { x: basePt.x + nPos.x * lat, y: basePt.y + nPos.y * lat };
+                    if (isPointInsideLoopsEvenOdd(pt, bridgedLoops)) continue;
+                    const dPlus = rayFirstHitDist(pt, nPos, bridgedLoops, 1e-6);
+                    const dMinus = rayFirstHitDist(pt, nNeg, bridgedLoops, 1e-6);
+                    if (Number.isFinite(dPlus) && Number.isFinite(dMinus)) {
+                      const neck = dPlus + dMinus;
+                      if (neck < minNeck) minNeck = neck;
+                    }
                   }
                 }
               }

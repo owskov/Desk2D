@@ -1898,6 +1898,21 @@ function loopHasNonDegenerateSpan(pts: readonly Point2D[]): boolean {
 }
 
 /**
+ * Exact tolerance-independent check for whether a PDF subpath encloses nonzero 2D area when filled.
+ * Inspects every endpoint AND every cubic Bezier control point (`p1`, `p2`): by the convex-hull
+ * property of cubic Bezier curves, a subpath has zero area iff all endpoints and control points are collinear.
+ */
+function subPathHasNonDegenerateArea(path: VectorSubPath): boolean {
+  if (path.segments.length === 0) return false;
+  const pts: Point2D[] = [path.segments[0].p0];
+  for (const seg of path.segments) {
+    if (seg.kind === 'cubic') pts.push(seg.p1, seg.p2, seg.p3);
+    else pts.push(seg.p1);
+  }
+  return loopHasNonDegenerateSpan(pts);
+}
+
+/**
  * Find an interior point strictly inside a simple polygon (guaranteed even for concave/sliver faces
  * and when avoiding smaller disconnected inner hole loops).
  */
@@ -2414,14 +2429,19 @@ class ContentInterpreter {
     // Filled (or fill+stroke) compound path under an active clip: normalize with the operator's fillRule (`f` nonzero vs `f*` even-odd)
     // and clip as a unified region so holes, winding multiplicity, and enclosed clip holes are exact.
     const filledHandled = new Set<number>();
+    const pathHasArea = paths.map((p) => subPathHasNonDegenerateArea(p));
     if (clipPolys && clipPolys.length > 0 && clipBB && effFill) {
       const rawLoops: Point2D[][] = [];
       const filledPathIndices: number[] = [];
       let allInsideAndDisjoint = true;
       let anyBBoxHit = false;
       for (let pi = 0; pi < paths.length; pi++) {
+        if (!pathHasArea[pi]) continue;
         const path = paths[pi];
-        const sampled = subPathToSampledPoints(path, this.curveToleranceMm);
+        let sampled = subPathToSampledPoints(path, this.curveToleranceMm);
+        if (sampled.length < 3 || !loopHasNonDegenerateSpan(sampled)) {
+          sampled = subPathToSampledPoints(path, 1e-4);
+        }
         const sbb = ptsBBox(sampled);
         if (!sbb || sampled.length < 3 || !loopHasNonDegenerateSpan(sampled)) continue;
         rawLoops.push(sampled);
@@ -2517,15 +2537,17 @@ class ContentInterpreter {
     for (let pi = 0; pi < paths.length; pi++) {
       if (filledHandled.has(pi)) continue;
       const path = paths[pi];
+      const hasArea = pathHasArea[pi];
+      // Invisible zero-area fill-only subpath (`f`/`f*` with no stroke): contributes no geometry!
+      if (effFill && !effStroke && !hasArea) continue;
       if (clipPolys && clipPolys.length > 0 && clipBB && (!effFill || effStroke)) {
         // Stroke-only (or open/collinear `B` subpath) under active clip: clip centerline as open chain(s)
         // (with wraparound when closed, including explicit `l`-closed paths whose duplicate end vertex was stripped!),
         // NEVER area-intersecting with the clip mask (which would invent fake strokes along the mask border).
-        const sampledCheck = subPathToSampledPoints(path, this.curveToleranceMm);
-        if (effFill && sampledCheck.length >= 3 && loopHasNonDegenerateSpan(sampledCheck)) {
+        if (effFill && hasArea) {
           // Already verified strictly inside clip by the filled block above -> preserve native curve untouched!
         } else {
-          const sampled = sampledCheck;
+          const sampled = subPathToSampledPoints(path, this.curveToleranceMm);
           const sbb = ptsBBox(sampled);
           if (!sbb) continue;
           if (sbb.maxX < clipBB.minX - 1e-4 || sbb.minX > clipBB.maxX + 1e-4 || sbb.maxY < clipBB.minY - 1e-4 || sbb.minY > clipBB.maxY + 1e-4) {
@@ -2588,8 +2610,8 @@ class ContentInterpreter {
       }
 
       // Never let a degenerate zero-area fill (e.g. a 3-point collinear open stroke in a mixed `B` path)
-      // force `closed: true` on an unclipped open stroke!
-      const closeForFill = effFill && loopHasNonDegenerateSpan(subPathToSampledPoints(path, this.curveToleranceMm));
+      // force `closed: true` on an unclipped open stroke — while preserving real shallow curves (`hasArea === true`)!
+      const closeForFill = effFill && hasArea;
       const ent = convertSubPathToCadEntity(path, makeBase(), closeAll || closeForFill, {
         curveToleranceMm: this.curveToleranceMm,
         recognizeArcsAndCircles: this.recognizeArcsAndCircles,
