@@ -216,13 +216,19 @@ function displacedHandleMoves(
       reallocated.add(familyB);
     }
   }
-  const exclusiveHandle = (entity: CadEntity, own: ReadonlyMap<string, number | null>, other: ReadonlyMap<string, number | null>) => {
+  const replacementHandle = (
+    entity: CadEntity, own: ReadonlyMap<string, number | null>,
+    other: ReadonlyMap<string, number | null>, otherEntities: CadEntity[],
+  ) => {
     const handle = drawingHandle(entity);
-    return Boolean(handle && own.get(handle) != null && !other.has(handle));
+    if (!handle || own.get(handle) == null) return false;
+    if (!other.has(handle)) return true;
+    const index = other.get(handle);
+    return orderedHandles && index != null && entity.type !== otherEntities[index].type;
   };
   for (const first of candidates) {
     const atOldPosition = unchanged.get(first.a);
-    const replaced = atOldPosition !== undefined && exclusiveHandle(entsB[atOldPosition], uniqueB, uniqueA);
+    const replaced = atOldPosition !== undefined && replacementHandle(entsB[atOldPosition], uniqueB, uniqueA, rawA);
     if (atOldPosition !== undefined && !replaced) continue;
     const chain = [first];
     let tail: IndexedMove | undefined = first;
@@ -230,7 +236,7 @@ function displacedHandleMoves(
     while (tail) {
       const previousPosition = unchangedInB.get(tail.b);
       if (previousPosition === undefined) break;
-      replacedAtDestination = exclusiveHandle(entsA[previousPosition], uniqueA, uniqueB);
+      replacedAtDestination = replacementHandle(entsA[previousPosition], uniqueA, uniqueB, rawB);
       if (replacedAtDestination) break;
       tail = byA.get(previousPosition);
       if (tail) chain.push(tail);
@@ -247,7 +253,7 @@ function displacedHandleMoves(
         const shiftedInChain = new Set(chain.map(({ a }) => a));
         const previousAtTail = unchangedInB.get(tail.b);
         if (previousAtTail !== undefined) shiftedInChain.add(previousAtTail);
-        if (reallocated.has(family) || (anchors && [...anchors].some((a) => !shiftedInChain.has(a)))) {
+        if ((chain.length === 1 && reallocated.has(family)) || (anchors && [...anchors].some((a) => !shiftedInChain.has(a)))) {
           if (atOldPosition === undefined) ambiguousA.add(first.pair.from);
           if (!unchangedInB.has(tail.b)) ambiguousB.add(tail.pair.to);
           continue;

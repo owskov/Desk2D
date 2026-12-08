@@ -1552,12 +1552,12 @@ describe('Post round 10 fixes', () => {
 
   it.each([
     { old: [0, 100, 200], next: [0, 200, 350], oldCircle: undefined, nextCircle: 'EE', removed: 100, added: 350 },
-    { old: [-1000, 100, 200], next: [-1000, 0, 100, 200], oldCircle: 'EE', nextCircle: 'EF', removed: undefined, added: 0 },
+    { old: [-1000, 100, 200], next: [-1000, 0, 100, 200], oldCircle: '8C', nextCircle: '90', removed: undefined, added: 0 },
     { old: [100, 200, 300], next: [200, 300, 900], oldCircle: undefined, nextCircle: undefined, removed: 100, added: 900 },
   ])('offers the DXF match for attributed inserts independently of circles: $old → $next', (entry) => {
     const make = (name: string, positions: number[], circleHandle?: string) => {
       const doc = withBlocks(createBlankDocument(name, 'mm'));
-      doc.entities = positions.map((x) => chair(doc, `at-${x}`, x, 0));
+      doc.entities = positions.map((x, index) => ({ ...chair(doc, `at-${x}`, x, 0), dxfHandle: (0x80 + index * 4).toString(16) }));
       if (circleHandle) doc.entities.push({ ...makeBaseProps(doc), type: 'circle', center: { x: 6000, y: 0 }, radius: 25, dxfHandle: circleHandle });
       return parseDxf(writeDxf(doc), name);
     };
