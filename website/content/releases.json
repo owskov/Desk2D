@@ -2,6 +2,40 @@
   "$comment": "Chronological changelog (newest first). Prepend a new release object here and run `npm run build` to publish it on /changelog/ and /da/changelog/. Set per-release `status` ('pre-release' | 'released') and optional `featureId` on highlights to deep-link into /features/.",
   "releases": [
     {
+      "version": "1.0.0-beta.7",
+      "date": "2026-12-08",
+      "status": "released",
+      "headlineEn": "Ctrl+V Screenshot Paste in Feedback, Consent-Gated Update Statistics & Work-PC Distribution UX",
+      "headlineDa": "Ctrl+V skærmklip i feedback, samtykkestyret opdateringsstatistik & arbejds-PC download-UX",
+      "headlinePreEn": "Ctrl+V Screenshot Paste, Update Statistics & Work-PC Distribution (in preparation)",
+      "headlinePreDa": "Ctrl+V skærmklip, opdateringsstatistik & arbejds-PC distribution (under klargøring)",
+      "summaryEn": "Lets you paste clipboard screenshots directly with Ctrl+V (or drag and drop) into both the in-app Feedback dialog and desk2d.com/feedback/, adds privacy-first consent-gated anonymous update statistics for automatic and 1-click in-app updates (with manual downloads always available with zero telemetry), and adds MSIX/SignPath Windows distribution readiness plus clearer work-PC PWA & SmartScreen guidance.",
+      "summaryDa": "Gør det muligt at indsætte skærmklip direkte med Ctrl+V (eller træk og slip) i både Feedback-dialogen i appen og på desk2d.com/feedback/, tilføjer samtykkestyret anonym opdateringsstatistik til automatiske og 1-kliks opdateringer i appen (mens manuel download altid virker uden telemetri), samt tilføjer gratis MSIX-/SignPath-pakning og tydeligere arbejds-PC PWA- & SmartScreen-vejledning på desk2d.com.",
+      "highlights": [
+        {
+          "tagEn": "Feedback Screenshots",
+          "tagDa": "Skærmklip i feedback",
+          "commands": ["FEEDBACK"],
+          "en": "Paste screenshots directly from the clipboard with Ctrl+V, drag and drop images, and review/remove thumbnail previews before sending in both the in-app Feedback dialog and the online feedback form.",
+          "da": "Indsæt skærmklip direkte fra udklipsholderen med Ctrl+V, træk og slip billeder, og gennemse eller fjern miniaturebilleder før afsendelse i både appens Feedback-dialog og feedback-siden online."
+        },
+        {
+          "tagEn": "Consent-Gated Update Stats",
+          "tagDa": "Samtykkestyret opdateringsstatistik",
+          "commands": ["CHECKUPDATE", "OPTIONS"],
+          "en": "Automatic and 1-click in-app updates now require explicit opt-in to anonymous, cookie-free update statistics (version, OS, country/region, no IP or user ID); manual updates remain always available with zero telemetry.",
+          "da": "Automatiske og 1-kliks opdateringer direkte i appen kræver nu aktivt tilvalg af anonym, cookie-fri opdateringsstatistik (version, OS, land/region, ingen IP eller bruger-ID); manuel download virker altid helt uden telemetri."
+        },
+        {
+          "tagEn": "Work-PC & MSIX Readiness",
+          "tagDa": "Arbejds-PC & MSIX-klargøring",
+          "commands": ["HELP"],
+          "en": "Added clearer work-PC browser/PWA and Windows SmartScreen guidance alongside direct macOS/Linux/MSI download links on desk2d.com, plus Microsoft Store MSIX packaging scripts and SignPath Foundation code-signing readiness.",
+          "da": "Tilføjet tydeligere arbejds-PC browser/PWA- og Windows SmartScreen-vejledning sammen med direkte macOS/Linux/MSI-links på desk2d.com samt Microsoft Store MSIX-pakkescripts og SignPath Foundation kodesignerings-klargøring."
+        }
+      ]
+    },
+    {
       "version": "1.0.0-beta.6",
       "date": "2026-12-08",
       "status": "released",

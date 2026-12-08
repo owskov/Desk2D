@@ -56,8 +56,10 @@ import {
   getAppUpdateState,
   initAppUpdater,
   notifyLoopbackLauncherAvailable,
+  openManualAppUpdateDownload,
   setAppUpdateMode,
   setAppUpdateSafetyContext,
+  setAppUpdateTelemetryConsent,
   skipAvailableAppUpdate,
   subscribeAppUpdate,
   syncSwUpdateToAppUpdater,
@@ -117,6 +119,8 @@ import {
   readShowPreviewFeatures,
   readSuppressDefaultAppPrompt,
   RibbonTabId,
+  readUpdateTelemetryConsent,
+  UPDATE_TELEMETRY_CONSENT_STORAGE_KEY,
   reconcileLiveInstancesWithLocks,
   recordDiagnosticCommand,
   recordDiagnosticError,
@@ -806,6 +810,7 @@ export const App: React.FC = () => {
   const [showPreviewFeatures, setShowPreviewFeatures] = useState<boolean>(() => readShowPreviewFeatures());
   const [hiddenRibbonTabs, setHiddenRibbonTabs] = useState<RibbonTabId[]>(() => readHiddenRibbonTabs());
   const [commandLearningHints, setCommandLearningHints] = useState<boolean>(() => readCommandLearningHints());
+  const [updateTelemetryConsent, setUpdateTelemetryConsent] = useState<boolean>(() => readUpdateTelemetryConsent());
   const [suppressDefaultAppPrompt, setSuppressDefaultAppPrompt] = useState<boolean>(() => readSuppressDefaultAppPrompt());
   const [fileAssocStatus, setFileAssocStatus] = useState<FileAssociationStatusResponse | null>(null);
   const [fileAssocLoading, setFileAssocLoading] = useState<boolean>(false);
@@ -827,6 +832,10 @@ export const App: React.FC = () => {
         setHiddenRibbonTabs(readHiddenRibbonTabs());
       } else if (e.key === COMMAND_LEARNING_HINTS_STORAGE_KEY) {
         setCommandLearningHints(readCommandLearningHints());
+      } else if (e.key === UPDATE_TELEMETRY_CONSENT_STORAGE_KEY) {
+        const nextConsent = readUpdateTelemetryConsent();
+        setUpdateTelemetryConsent(nextConsent);
+        setAppUpdateTelemetryConsent(nextConsent);
       } else if (e.key === DEFAULT_APP_PROMPT_SUPPRESSED_KEY) {
         setSuppressDefaultAppPrompt(readSuppressDefaultAppPrompt());
       }
@@ -1361,12 +1370,21 @@ export const App: React.FC = () => {
     setAppUpdateMode(mode);
   }, []);
 
+  const handleUpdateTelemetryConsent = useCallback((enabled: boolean) => {
+    const saved = setAppUpdateTelemetryConsent(enabled);
+    setUpdateTelemetryConsent(saved);
+  }, []);
+
   const handleCheckAppUpdates = useCallback(() => {
     void checkForAppUpdates({ manual: true });
   }, []);
 
   const handleApplyAppUpdate = useCallback((options?: ApplyAppUpdateOptions) => {
     void applyAppUpdate(options);
+  }, []);
+
+  const handleManualDownloadAppUpdate = useCallback(() => {
+    void openManualAppUpdateDownload();
   }, []);
 
   const handleSkipAppUpdate = useCallback(() => {
@@ -6722,7 +6740,7 @@ export const App: React.FC = () => {
           e.preventDefault();
           return;
         }
-        if (dialog === 'nesting' || dialog === 'splitParts' || dialog === 'laserClean' || dialog === 'engrave' || !hasFileDragPayload(e.dataTransfer)) return;
+        if (dialog === 'nesting' || dialog === 'splitParts' || dialog === 'laserClean' || dialog === 'engrave' || dialog === 'feedback' || !hasFileDragPayload(e.dataTransfer)) return;
         e.preventDefault();
         fileDragDepthRef.current += 1;
         setIsFileDragActive(true);
@@ -6732,12 +6750,12 @@ export const App: React.FC = () => {
           e.preventDefault();
           return;
         }
-        if (dialog === 'nesting' || dialog === 'splitParts' || dialog === 'laserClean' || dialog === 'engrave' || !hasFileDragPayload(e.dataTransfer)) return;
+        if (dialog === 'nesting' || dialog === 'splitParts' || dialog === 'laserClean' || dialog === 'engrave' || dialog === 'feedback' || !hasFileDragPayload(e.dataTransfer)) return;
         e.preventDefault();
         if (e.dataTransfer) e.dataTransfer.dropEffect = 'copy';
       }}
       onDragLeave={(e) => {
-        if (dialog === 'nesting' || dialog === 'splitParts' || dialog === 'laserClean' || dialog === 'engrave' || !hasFileDragPayload(e.dataTransfer)) return;
+        if (dialog === 'nesting' || dialog === 'splitParts' || dialog === 'laserClean' || dialog === 'engrave' || dialog === 'feedback' || !hasFileDragPayload(e.dataTransfer)) return;
         fileDragDepthRef.current = Math.max(0, fileDragDepthRef.current - 1);
         if (fileDragDepthRef.current === 0) setIsFileDragActive(false);
       }}
@@ -6748,7 +6766,7 @@ export const App: React.FC = () => {
           setIsFileDragActive(false);
           return;
         }
-        if (dialog === 'nesting' || dialog === 'splitParts' || dialog === 'laserClean' || dialog === 'engrave') return;
+        if (dialog === 'nesting' || dialog === 'splitParts' || dialog === 'laserClean' || dialog === 'engrave' || dialog === 'feedback') return;
         e.preventDefault();
         fileDragDepthRef.current = 0;
         setIsFileDragActive(false);
@@ -8107,11 +8125,14 @@ export const App: React.FC = () => {
         commandLearningHints={commandLearningHints}
         onUpdateCommandLearningHints={handleUpdateCommandLearningHints}
         appUpdate={appUpdate}
+        updateTelemetryConsent={updateTelemetryConsent}
         hasUnsavedWork={tabs.some((t) => t.dirty || Boolean(t.beditSession?.dirty))}
         hasActiveBedit={tabs.some((t) => Boolean(t.beditSession?.dirty))}
         onUpdateAppUpdateMode={handleUpdateAppUpdateMode}
+        onUpdateTelemetryConsent={handleUpdateTelemetryConsent}
         onCheckAppUpdates={handleCheckAppUpdates}
         onApplyAppUpdate={handleApplyAppUpdate}
+        onManualDownloadAppUpdate={handleManualDownloadAppUpdate}
         onSkipAppUpdate={handleSkipAppUpdate}
         onOpenUpdateDialog={() => {
           openModal('update');

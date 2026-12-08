@@ -11,7 +11,7 @@
  * - Otherwise exposes `updateAvailable: true` so the UI renders the compact top-bar
  *   update button and opens the save-gated Update dialog.
  */
-import type { AppUpdateMode } from './appPreferences';
+import { resolveEffectiveAppUpdateMode, type AppUpdateMode } from './appPreferences';
 
 export const SW_SKIP_WAITING_MESSAGE = { type: 'DESK2D_SKIP_WAITING' } as const;
 const AUTO_RELOAD_GUARD_KEY = 'desk2d_sw_auto_reloaded_at';
@@ -38,7 +38,8 @@ type Listener = (state: SwUpdateState) => void;
 
 let hasUnsavedWork = false;
 let hasUserDrawingOpen = false;
-let updateMode: AppUpdateMode = 'auto';
+let telemetryConsent = false;
+let updateMode: AppUpdateMode = 'notify';
 let activeRegistration: ServiceWorkerRegistration | null = null;
 let waitingWorker: ServiceWorker | null = null;
 let controllerChangedAwaitingReload = false;
@@ -50,6 +51,8 @@ let userReloadAllowedDiscard = false;
 let reloading = false;
 let reloadAbortTimer: ReturnType<typeof setTimeout> | null = null;
 let onReloadAbortedCb: (() => void) | null = null;
+let onBeforeAutoReloadCb: (() => void) | null = null;
+let autoReloadNotified = false;
 let initialized = false;
 let lastUpdateCheckAt = 0;
 let reloadFn: () => void = () => {
@@ -93,7 +96,7 @@ function markAutoReloaded(): void {
 }
 
 function isSafeForAutoReload(): boolean {
-  return updateMode === 'auto' && !hasUnsavedWork && !hasUserDrawingOpen;
+  return updateMode === 'auto' && telemetryConsent && !hasUnsavedWork && !hasUserDrawingOpen;
 }
 
 function scheduleReloadAbortRecovery(delayMs = RELOAD_ABORT_RECOVERY_MS): void {
@@ -135,11 +138,13 @@ function handleWaitingWorker(worker: ServiceWorker | null): void {
   if (isSafeForAutoReload() && canAutoReloadNow()) {
     markAutoReloaded();
     reloadRequested = true;
+    notifyBeforeAutoReloadOnce();
     try {
       worker.postMessage(SW_SKIP_WAITING_MESSAGE);
       return;
     } catch {
       reloadRequested = false;
+      autoReloadNotified = false;
       // Fall back to showing the manual update button
     }
   }
@@ -162,15 +167,42 @@ export function setSwUpdateSafetyContext(ctx: {
 }
 
 export function setSwUpdateMode(mode: AppUpdateMode): void {
-  updateMode = mode;
+  updateMode = resolveEffectiveAppUpdateMode(mode, telemetryConsent);
 }
 
 export function getSwUpdateMode(): AppUpdateMode {
   return updateMode;
 }
 
+export function setSwUpdateTelemetryConsent(enabled: boolean): void {
+  telemetryConsent = Boolean(enabled);
+  if (!telemetryConsent && updateMode === 'auto') {
+    updateMode = 'notify';
+  }
+}
+
+export function getSwUpdateTelemetryConsent(): boolean {
+  return telemetryConsent;
+}
+
+function notifyBeforeAutoReloadOnce(): void {
+  if (autoReloadNotified) return;
+  autoReloadNotified = true;
+  if (onBeforeAutoReloadCb) {
+    try {
+      onBeforeAutoReloadCb();
+    } catch {
+      // Ignore telemetry/callback errors so auto-reload is never disrupted
+    }
+  }
+}
+
 export function setSwReloadAbortedHandler(cb: (() => void) | null): void {
   onReloadAbortedCb = cb;
+}
+
+export function setSwBeforeAutoReloadHandler(cb: (() => void) | null): void {
+  onBeforeAutoReloadCb = cb;
 }
 
 export function hasWaitingSwWorker(): boolean {
@@ -266,6 +298,10 @@ export function applyPendingSwUpdate(options?: {
   allowReloadWithoutWaiting?: boolean;
   allowDiscardUnsaved?: boolean;
 }): boolean {
+  // 1-click in-app SW reload requires explicit anonymous update statistics opt-in.
+  if (!telemetryConsent) {
+    return false;
+  }
   const allowDiscard = Boolean(options?.allowDiscardUnsaved);
   // Enforce CAD Save Gate right before activation/reload.
   if (hasUnsavedWork && !allowDiscard) {
@@ -375,9 +411,11 @@ export function initServiceWorkerUpdates(options?: InitSwUpdateOptions): void {
     // between posting SKIP_WAITING and controllerchange firing!).
     if (isSafeForAutoReload() && (reloadRequested || canAutoReloadNow())) {
       if (!reloadRequested) markAutoReloaded();
+      notifyBeforeAutoReloadOnce();
       triggerReloadOnce();
     } else {
       reloadRequested = false;
+      autoReloadNotified = false;
       updateAvailable = true;
       dismissed = false;
       emit();
@@ -441,7 +479,8 @@ export function _resetSwUpdateForTest(): void {
   }
   hasUnsavedWork = false;
   hasUserDrawingOpen = false;
-  updateMode = 'auto';
+  telemetryConsent = false;
+  updateMode = 'notify';
   activeRegistration = null;
   waitingWorker = null;
   controllerChangedAwaitingReload = false;
@@ -452,6 +491,8 @@ export function _resetSwUpdateForTest(): void {
   userReloadAllowedDiscard = false;
   reloading = false;
   onReloadAbortedCb = null;
+  onBeforeAutoReloadCb = null;
+  autoReloadNotified = false;
   initialized = false;
   lastUpdateCheckAt = 0;
   reloadFn = () => {

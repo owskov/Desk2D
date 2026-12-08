@@ -29,6 +29,7 @@ import {
   setSwUpdateHasUnsavedWork,
   setSwUpdateMode,
   setSwUpdateSafetyContext,
+  setSwUpdateTelemetryConsent,
   SW_SKIP_WAITING_MESSAGE,
 } from './swUpdate';
 import {
@@ -37,8 +38,10 @@ import {
   PreferenceStorageLike,
   readAppUpdateMode,
   readSkippedUpdateVersion,
+  resolveEffectiveAppUpdateMode,
   writeAppUpdateMode,
   writeSkippedUpdateVersion,
+  writeUpdateTelemetryConsent,
 } from './appPreferences';
 
 function makeMemoryStorage(): PreferenceStorageLike {
@@ -164,8 +167,12 @@ describe('appUpdater SemVer, manifest & URL allowlist', () => {
 
   it('persists update mode and skipped version safely', () => {
     const store = makeMemoryStorage();
-    expect(getDefaultAppUpdateMode('web')).toBe('auto');
+    expect(getDefaultAppUpdateMode('web')).toBe('notify');
+    expect(getDefaultAppUpdateMode('web', true)).toBe('auto');
     expect(getDefaultAppUpdateMode('tauri')).toBe('notify');
+    expect(resolveEffectiveAppUpdateMode('auto', false)).toBe('notify');
+    expect(resolveEffectiveAppUpdateMode('auto', true)).toBe('auto');
+    expect(resolveEffectiveAppUpdateMode('off', false)).toBe('off');
     expect(readAppUpdateMode('notify', store)).toBe('notify');
     writeAppUpdateMode('auto', store);
     expect(store.getItem(APP_UPDATE_MODE_STORAGE_KEY)).toBe('auto');
@@ -214,6 +221,7 @@ describe('appUpdater coordinator across Web, Tauri & Portable runtimes', () => {
 
   it('supports native Tauri updater check, download, install, and auto-update safety guard', async () => {
     const store = makeMemoryStorage();
+    writeUpdateTelemetryConsent(true, store);
     writeAppUpdateMode('auto', store);
 
     const invoke = vi.fn(async (cmd: string) => {
@@ -287,6 +295,7 @@ describe('appUpdater coordinator across Web, Tauri & Portable runtimes', () => {
 
   it('auto-installs on Tauri when mode is auto and workspace is clean & empty', async () => {
     const store = makeMemoryStorage();
+    writeUpdateTelemetryConsent(true, store);
     writeAppUpdateMode('auto', store);
 
     const invoke = vi.fn(async (cmd: string) => {
@@ -436,6 +445,7 @@ describe('appUpdater coordinator across Web, Tauri & Portable runtimes', () => {
 
   it('aborts native install handoff if drawing becomes dirty DURING download, and awaits onBeforeInstallFlush', async () => {
     const store = makeMemoryStorage();
+    writeUpdateTelemetryConsent(true, store);
     writeAppUpdateMode('notify', store);
     let flushCompleted = false;
 
@@ -506,6 +516,7 @@ describe('appUpdater coordinator across Web, Tauri & Portable runtimes', () => {
 
   it('hard-blocks native install for extra windows, RDS sessions, and failed probes, and unlocks cleanly on refresh', async () => {
     const store = makeMemoryStorage();
+    writeUpdateTelemetryConsent(true, store);
     writeAppUpdateMode('auto', store);
 
     let currentProbe = {
@@ -693,6 +704,7 @@ describe('appUpdater coordinator across Web, Tauri & Portable runtimes', () => {
     const onReload = vi.fn();
 
     // 1) Clean non-empty user drawing open -> MUST NOT auto-reload even in auto mode
+    setSwUpdateTelemetryConsent(true);
     setSwUpdateMode('auto');
     setSwUpdateSafetyContext({ hasUnsavedWork: false, hasUserDrawingOpen: true });
     initServiceWorkerUpdates({ swContainer: sw as unknown as ServiceWorkerContainer, onReload });
@@ -708,6 +720,7 @@ describe('appUpdater coordinator across Web, Tauri & Portable runtimes', () => {
     waitingWorker.postMessage.mockClear();
     onReload.mockClear();
     reg.waiting = waitingWorker as unknown as ServiceWorker;
+    setSwUpdateTelemetryConsent(true);
     setSwUpdateMode('auto');
     setSwUpdateSafetyContext({ hasUnsavedWork: false, hasUserDrawingOpen: false });
     initServiceWorkerUpdates({ swContainer: sw as unknown as ServiceWorkerContainer, onReload });
@@ -790,7 +803,9 @@ describe('appUpdater coordinator across Web, Tauri & Portable runtimes', () => {
       // Reload is called, but user clicks "Stay" on browser beforeunload prompt so page stays alive!
       const onReload = vi.fn();
       const store = makeMemoryStorage();
+      writeUpdateTelemetryConsent(true, store);
 
+      setSwUpdateTelemetryConsent(true);
       setSwUpdateMode('notify');
       initServiceWorkerUpdates({ swContainer: sw as unknown as ServiceWorkerContainer, onReload });
       await Promise.resolve();
@@ -826,6 +841,7 @@ describe('appUpdater coordinator across Web, Tauri & Portable runtimes', () => {
   it('aborts native manual/auto install and PWA reload if drawing becomes dirty or mode flips to Off during flush or handoff', async () => {
     // 1) Native manual install: drawing becomes dirty DURING async onBeforeInstallFlush -> MUST abort!
     const store = makeMemoryStorage();
+    writeUpdateTelemetryConsent(true, store);
     writeAppUpdateMode('notify', store);
     const invoke = vi.fn(async (cmd: string) => {
       if (cmd === 'get_updater_capabilities') {
@@ -880,6 +896,7 @@ describe('appUpdater coordinator across Web, Tauri & Portable runtimes', () => {
     _resetAppUpdaterForTest();
     invoke.mockClear();
     const store2 = makeMemoryStorage();
+    writeUpdateTelemetryConsent(true, store2);
     writeAppUpdateMode('auto', store2);
     initAppUpdater({
       currentVersion: '1.0.0-beta.5',
@@ -923,6 +940,9 @@ describe('appUpdater coordinator across Web, Tauri & Portable runtimes', () => {
       }),
     };
     const onReload = vi.fn();
+    const webStore = makeMemoryStorage();
+    writeUpdateTelemetryConsent(true, webStore);
+    setSwUpdateTelemetryConsent(true);
     setSwUpdateMode('notify');
     initServiceWorkerUpdates({ swContainer: sw as unknown as ServiceWorkerContainer, onReload });
     await Promise.resolve();
@@ -931,7 +951,7 @@ describe('appUpdater coordinator across Web, Tauri & Portable runtimes', () => {
     initAppUpdater({
       currentVersion: '1.0.0-beta.5',
       runtime: 'web',
-      storage: makeMemoryStorage(),
+      storage: webStore,
       startupDelayMs: Infinity,
     });
     setAppUpdateMode('notify');
@@ -989,6 +1009,7 @@ describe('appUpdater coordinator across Web, Tauri & Portable runtimes', () => {
 
   it('aborts native manual install if drawing becomes dirty during the final post-flush instance probe IPC', async () => {
     const store = makeMemoryStorage();
+    writeUpdateTelemetryConsent(true, store);
     writeAppUpdateMode('notify', store);
     let probeCalls = 0;
 
@@ -1047,6 +1068,7 @@ describe('appUpdater coordinator across Web, Tauri & Portable runtimes', () => {
     for (const errCode of ['WIX_INSTALL_CONFLICT', 'INSTALL_SCOPE_MISMATCH']) {
       _resetAppUpdaterForTest();
       const store = makeMemoryStorage();
+      writeUpdateTelemetryConsent(true, store);
       writeAppUpdateMode('notify', store);
 
       const invoke = vi.fn(async (cmd: string) => {

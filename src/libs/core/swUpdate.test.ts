@@ -3,9 +3,12 @@ import {
   _resetSwUpdateForTest,
   applyPendingSwUpdate,
   dismissSwUpdateBanner,
+  getSwUpdateMode,
   getSwUpdateState,
   initServiceWorkerUpdates,
   setSwUpdateHasUnsavedWork,
+  setSwUpdateMode,
+  setSwUpdateTelemetryConsent,
   subscribeSwUpdate,
   SW_SKIP_WAITING_MESSAGE,
 } from './swUpdate';
@@ -84,11 +87,13 @@ describe('swUpdate coordinator', () => {
     expect(getSwUpdateState()).toEqual({ updateAvailable: false, dismissed: false });
   });
 
-  it('auto-activates waiting worker and reloads once when there is no unsaved work', async () => {
+  it('auto-activates waiting worker and reloads once when consent is enabled and there is no unsaved work', async () => {
     const env = makeFakeSwEnv(true);
     env.registration.waiting = env.waitingWorker;
     const onReload = vi.fn();
 
+    setSwUpdateTelemetryConsent(true);
+    setSwUpdateMode('auto');
     setSwUpdateHasUnsavedWork(false);
     initServiceWorkerUpdates({ swContainer: env.swContainer, onReload });
     await flushMicrotasks();
@@ -104,12 +109,44 @@ describe('swUpdate coordinator', () => {
     expect(onReload).toHaveBeenCalledTimes(1);
   });
 
+  it('blocks auto-reload and 1-click SW activation when telemetry consent is OFF, and downgrades auto -> notify on opt-out', async () => {
+    const env = makeFakeSwEnv(true);
+    env.registration.waiting = env.waitingWorker;
+    const onReload = vi.fn();
+
+    // Attempting to enable 'auto' without consent clamps to 'notify'
+    setSwUpdateTelemetryConsent(false);
+    setSwUpdateMode('auto');
+    expect(getSwUpdateMode()).toBe('notify');
+
+    setSwUpdateHasUnsavedWork(false);
+    initServiceWorkerUpdates({ swContainer: env.swContainer, onReload });
+    await flushMicrotasks();
+
+    expect(env.waitingWorker.postMessage).not.toHaveBeenCalled();
+    expect(onReload).not.toHaveBeenCalled();
+    expect(getSwUpdateState()).toEqual({ updateAvailable: true, dismissed: false });
+
+    // 1-click SW reload is blocked without consent
+    expect(applyPendingSwUpdate({ allowReloadWithoutWaiting: false })).toBe(false);
+    expect(env.waitingWorker.postMessage).not.toHaveBeenCalled();
+
+    // Enabling consent unlocks 'auto', and turning consent OFF immediately downgrades 'auto' -> 'notify'
+    setSwUpdateTelemetryConsent(true);
+    setSwUpdateMode('auto');
+    expect(getSwUpdateMode()).toBe('auto');
+    setSwUpdateTelemetryConsent(false);
+    expect(getSwUpdateMode()).toBe('notify');
+  });
+
   it('shows non-blocking update banner instead of auto-reloading when drawing has unsaved work', async () => {
     const env = makeFakeSwEnv(true);
     const onReload = vi.fn();
     const seen: Array<{ updateAvailable: boolean; dismissed: boolean }> = [];
     const unsub = subscribeSwUpdate((s) => seen.push(s));
 
+    setSwUpdateTelemetryConsent(true);
+    setSwUpdateMode('auto');
     setSwUpdateHasUnsavedWork(true);
     initServiceWorkerUpdates({ swContainer: env.swContainer, onReload });
     await flushMicrotasks();

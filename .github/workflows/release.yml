@@ -229,6 +229,10 @@ jobs:
             Remove-Item -LiteralPath $msiStage -Recurse -Force -ErrorAction SilentlyContinue
           }
 
+          # Preserve the verified Store-clean desk2d.exe (built without external auto-updater plugin)
+          # before the NSIS build overwrites src-tauri/target/release/desk2d.exe.
+          Copy-Item -LiteralPath $tauriExe.FullName -Destination (Join-Path $env:RUNNER_TEMP 'desk2d-store.exe') -Force
+
           # 2b. Build NSIS setup .exe with full SemVer version (public updater key embedded if configured; private signing runs in isolated publish step)
           $nsisCfgPath = Join-Path $env:RUNNER_TEMP 'tauri-nsis-override.json'
           $nsisCfgObj = @{ build = @{ beforeBuildCommand = '' } }
@@ -269,6 +273,33 @@ jobs:
             Remove-Item -LiteralPath $nsisStage -Recurse -Force -ErrorAction SilentlyContinue
           }
           Write-Host "Verified dist/ == dist-v1 parity, MSI & NSIS desk2d.exe parity, and clean WebView2 startup smoke!"
+
+      - name: Smoke-test MSIX manifest & optionally package Microsoft Store .msix
+        shell: pwsh
+        env:
+          MSIX_IDENTITY_NAME: ${{ vars.MSIX_IDENTITY_NAME }}
+          MSIX_PUBLISHER: ${{ vars.MSIX_PUBLISHER }}
+          MSIX_PUBLISHER_DISPLAY_NAME: ${{ vars.MSIX_PUBLISHER_DISPLAY_NAME }}
+          MSIX_VERSION: ${{ vars.MSIX_VERSION }}
+        run: |
+          powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\build-msix.ps1 -SmokeTest
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+          $hasId = -not [string]::IsNullOrWhiteSpace($env:MSIX_IDENTITY_NAME)
+          $hasPub = -not [string]::IsNullOrWhiteSpace($env:MSIX_PUBLISHER)
+          if ($hasId -xor $hasPub) {
+            throw 'Both MSIX_IDENTITY_NAME and MSIX_PUBLISHER repository variables must be set together to build a Microsoft Store .msix package.'
+          }
+          if ($hasId -and $hasPub) {
+            $storeExe = Join-Path $env:RUNNER_TEMP 'desk2d-store.exe'
+            if (-not (Test-Path -LiteralPath $storeExe -PathType Leaf)) {
+              throw "Verified Store-clean desk2d.exe missing at $storeExe"
+            }
+            powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\build-msix.ps1 -ExePath $storeExe -OutDir (Join-Path $PWD 'release\msix')
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          } else {
+            Write-Host 'Microsoft Store MSIX variables not configured (set MSIX_IDENTITY_NAME & MSIX_PUBLISHER repo variables from Partner Center to emit Desk2D-v<ver>-win-x64.msix).'
+          }
 
       - name: Collect release artifacts and generate SHA256SUMS.txt
         shell: pwsh
@@ -316,6 +347,15 @@ jobs:
           $msiHash = (Get-FileHash -LiteralPath $msiOut -Algorithm SHA256).Hash.ToLowerInvariant()
           Set-Content -LiteralPath "$msiOut.sha256" -Value "$msiHash  Desk2D-v$ver-win-x64.msi" -Encoding ASCII
 
+          # 3b. Optional Microsoft Store MSIX (+ individual .sha256, unsigned for Store ingestion)
+          $msixFile = Join-Path $PWD "release\msix\Desk2D-v$ver-win-x64.msix"
+          if (Test-Path -LiteralPath $msixFile -PathType Leaf) {
+            $msixOut = Join-Path $outDir "Desk2D-v$ver-win-x64.msix"
+            Copy-Item -LiteralPath $msixFile -Destination $msixOut -Force
+            $msixHash = (Get-FileHash -LiteralPath $msixOut -Algorithm SHA256).Hash.ToLowerInvariant()
+            Set-Content -LiteralPath "$msixOut.sha256" -Value "$msixHash  Desk2D-v$ver-win-x64.msix" -Encoding ASCII
+          }
+
           # 4. Compute SHA256SUMS.txt
           $lines = @()
           foreach ($f in (Get-ChildItem -Path $outDir -File | Where-Object { $_.Extension -ne '.sha256' } | Sort-Object Name)) {
@@ -324,6 +364,84 @@ jobs:
           }
           Set-Content -LiteralPath (Join-Path $outDir 'SHA256SUMS.txt') -Value ($lines -join "`n") -Encoding ASCII
           Get-Content -LiteralPath (Join-Path $outDir 'SHA256SUMS.txt')
+
+      - name: Stage unsigned Windows installers for SignPath Foundation (optional)
+        if: startsWith(github.ref, 'refs/tags/v') && vars.SIGNPATH_ORGANIZATION_ID != '' && vars.SIGNPATH_PROJECT_SLUG != '' && vars.SIGNPATH_SIGNING_POLICY_SLUG != ''
+        shell: pwsh
+        env:
+          SIGNPATH_API_TOKEN: ${{ secrets.SIGNPATH_API_TOKEN }}
+        run: |
+          if ([string]::IsNullOrWhiteSpace($env:SIGNPATH_API_TOKEN)) {
+            throw 'SignPath variables are configured, but SIGNPATH_API_TOKEN secret is missing!'
+          }
+          $ver = [string](Get-Content -LiteralPath package.json -Raw | ConvertFrom-Json).version
+          $stage = Join-Path $PWD 'signpath-unsigned'
+          New-Item -ItemType Directory -Path $stage -Force | Out-Null
+          Copy-Item -LiteralPath (Join-Path $PWD "release-artifacts\Desk2D-v$ver-win-x64-setup.exe") -Destination $stage -Force
+          Copy-Item -LiteralPath (Join-Path $PWD "release-artifacts\Desk2D-v$ver-win-x64.msi") -Destination $stage -Force
+
+      - name: Upload unsigned Windows installers for SignPath Trusted Build System (optional)
+        id: upload-unsigned-win-installers
+        if: startsWith(github.ref, 'refs/tags/v') && vars.SIGNPATH_ORGANIZATION_ID != '' && vars.SIGNPATH_PROJECT_SLUG != '' && vars.SIGNPATH_SIGNING_POLICY_SLUG != ''
+        uses: actions/upload-artifact@v4
+        with:
+          name: desk2d-windows-unsigned-installers
+          path: signpath-unsigned/*
+          retention-days: 1
+
+      - name: Sign Windows installers via SignPath Foundation (optional)
+        if: startsWith(github.ref, 'refs/tags/v') && vars.SIGNPATH_ORGANIZATION_ID != '' && vars.SIGNPATH_PROJECT_SLUG != '' && vars.SIGNPATH_SIGNING_POLICY_SLUG != ''
+        uses: signpath/github-action-submit-signing-request@v3
+        with:
+          api-token: ${{ secrets.SIGNPATH_API_TOKEN }}
+          organization-id: ${{ vars.SIGNPATH_ORGANIZATION_ID }}
+          project-slug: ${{ vars.SIGNPATH_PROJECT_SLUG }}
+          signing-policy-slug: ${{ vars.SIGNPATH_SIGNING_POLICY_SLUG }}
+          artifact-configuration-slug: ${{ vars.SIGNPATH_ARTIFACT_CONFIGURATION_SLUG || 'windows-installers' }}
+          github-artifact-id: ${{ steps.upload-unsigned-win-installers.outputs.artifact-id }}
+          wait-for-completion: true
+          output-artifact-directory: signpath-signed
+
+      - name: Verify SignPath Authenticode signatures & refresh SHA-256 checksums (optional)
+        if: startsWith(github.ref, 'refs/tags/v') && vars.SIGNPATH_ORGANIZATION_ID != '' && vars.SIGNPATH_PROJECT_SLUG != '' && vars.SIGNPATH_SIGNING_POLICY_SLUG != ''
+        shell: pwsh
+        run: |
+          $ver = [string](Get-Content -LiteralPath package.json -Raw | ConvertFrom-Json).version
+          $outDir = Join-Path $PWD 'release-artifacts'
+          $signedRoot = Join-Path $PWD 'signpath-signed'
+          $expectedNames = @(
+            "Desk2D-v$ver-win-x64-setup.exe",
+            "Desk2D-v$ver-win-x64.msi"
+          )
+          # Unpack signed zip if SignPath returned a zip archive
+          $signedZip = Get-ChildItem -Path $signedRoot -Filter '*.zip' -File -ErrorAction SilentlyContinue | Select-Object -First 1
+          if ($signedZip) {
+            Expand-Archive -LiteralPath $signedZip.FullName -DestinationPath (Join-Path $signedRoot 'unpacked') -Force
+          }
+          foreach ($name in $expectedNames) {
+            $found = Get-ChildItem -Path $signedRoot -Recurse -Filter $name -File | Select-Object -First 1
+            if (-not $found) {
+              throw "SignPath signed output is missing expected installer '$name'!"
+            }
+            $sig = Get-AuthenticodeSignature -LiteralPath $found.FullName
+            if ($sig.Status -ne 'Valid') {
+              throw "Authenticode signature check FAILED for '$name': Status=$($sig.Status) ($($sig.StatusMessage))"
+            }
+            $dest = Join-Path $outDir $name
+            Copy-Item -LiteralPath $found.FullName -Destination $dest -Force
+            $hash = (Get-FileHash -LiteralPath $dest -Algorithm SHA256).Hash.ToLowerInvariant()
+            Set-Content -LiteralPath "$dest.sha256" -Value "$hash  $name" -Encoding ASCII
+            Write-Host "    Verified Valid Authenticode signature on $name (Signer: $($sig.SignerCertificate.Subject))"
+          }
+          # Recompute SHA256SUMS.txt after replacing installers with signed binaries
+          $lines = @()
+          foreach ($f in (Get-ChildItem -Path $outDir -File | Where-Object { $_.Extension -ne '.sha256' -and $_.Name -ne 'SHA256SUMS.txt' } | Sort-Object Name)) {
+            $hash = (Get-FileHash -LiteralPath $f.FullName -Algorithm SHA256).Hash.ToLowerInvariant()
+            $lines += "$hash  $($f.Name)"
+          }
+          Set-Content -LiteralPath (Join-Path $outDir 'SHA256SUMS.txt') -Value ($lines -join "`n") -Encoding ASCII
+          Get-Content -LiteralPath (Join-Path $outDir 'SHA256SUMS.txt')
+          Remove-Item -LiteralPath (Join-Path $PWD 'signpath-unsigned'), $signedRoot -Recurse -Force -ErrorAction SilentlyContinue
 
       - name: Upload build artifacts
         uses: actions/upload-artifact@v4

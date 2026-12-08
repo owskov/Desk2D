@@ -11,6 +11,17 @@
     '.zip', '.f2d', '.dwg', '.dxf', '.dwt', '.svg', '.pdf',
     '.png', '.jpg', '.jpeg', '.webp', '.txt', '.json', '.log',
   ]);
+  const PREVIEW_IMAGE_EXTS = new Set(['.png', '.jpg', '.jpeg', '.webp']);
+  const IMAGE_MIME_TO_EXT = {
+    'image/png': '.png',
+    'image/jpeg': '.jpg',
+    'image/jpg': '.jpg',
+    'image/webp': '.webp',
+    'image/gif': '.gif',
+    'image/bmp': '.bmp',
+    'image/x-ms-bmp': '.bmp',
+    'image/svg+xml': '.svg',
+  };
 
   const form = document.getElementById('fb-form');
   const modeBtns = Array.from(root.querySelectorAll('[data-fb-mode]'));
@@ -49,6 +60,9 @@
   let selectedCategory = mode === 'bug' ? 'dwg-dxf-import' : 'cad-command';
   /** @type {File[]} */
   let attachedFiles = [];
+  /** @type {Map<File, string>} */
+  const previewUrls = new Map();
+  let pasteFlashTimer = null;
   let lastFallbackSummary = '';
   let lastSubmittedSnapshot = null;
   const copyBtnDefaultLabel = fallbackCopyBtn ? fallbackCopyBtn.textContent : '';
@@ -64,6 +78,98 @@
   const extOf = (name) => {
     const idx = name.lastIndexOf('.');
     return idx > 0 ? name.slice(idx).toLowerCase() : '';
+  };
+
+  const pad2 = (n) => String(n).padStart(2, '0');
+
+  const extForImageMime = (mime) => {
+    const norm = String(mime || '').split(';')[0].trim().toLowerCase();
+    if (IMAGE_MIME_TO_EXT[norm]) return IMAGE_MIME_TO_EXT[norm];
+    if (norm.startsWith('image/')) {
+      const sub = norm.slice(6);
+      if (/^[a-z0-9]{2,5}$/.test(sub)) return `.${sub}`;
+    }
+    return '.png';
+  };
+
+  const isPreviewableImage = (file) => {
+    if (!file) return false;
+    const ext = extOf(file.name || '');
+    if (PREVIEW_IMAGE_EXTS.has(ext)) return true;
+    const mime = String(file.type || '').split(';')[0].trim().toLowerCase();
+    return mime === 'image/png' || mime === 'image/jpeg' || mime === 'image/webp';
+  };
+
+  const formatPastedScreenshotName = (mime, takenNames, now = new Date()) => {
+    const ext = extForImageMime(mime);
+    const stamp =
+      `${now.getFullYear()}${pad2(now.getMonth() + 1)}${pad2(now.getDate())}-` +
+      `${pad2(now.getHours())}${pad2(now.getMinutes())}${pad2(now.getSeconds())}`;
+    const base = `pasted-screenshot-${stamp}`;
+    let candidate = `${base}${ext}`;
+    let suffix = 2;
+    while (takenNames.has(candidate.toLowerCase())) {
+      candidate = `${base}-${suffix}${ext}`;
+      suffix++;
+    }
+    takenNames.add(candidate.toLowerCase());
+    return candidate;
+  };
+
+  const extractClipboardImages = (clipboardData) => {
+    if (!clipboardData) return [];
+    const taken = new Set(attachedFiles.map((f) => String(f.name || '').toLowerCase()));
+    const now = new Date();
+    const out = [];
+    const items = clipboardData.items;
+    if (items && items.length > 0) {
+      for (let i = 0; i < items.length; i++) {
+        const item = items[i];
+        if (!item || item.kind !== 'file') continue;
+        const mime = String(item.type || '').trim().toLowerCase();
+        if (!mime.startsWith('image/')) continue;
+        const blob = typeof item.getAsFile === 'function' ? item.getAsFile() : null;
+        if (!blob) continue;
+        const resolvedMime = mime || String(blob.type || 'image/png').toLowerCase();
+        const name = formatPastedScreenshotName(resolvedMime, taken, now);
+        out.push(new File([blob], name, { type: resolvedMime }));
+      }
+      return out;
+    }
+    const files = clipboardData.files;
+    if (files && files.length > 0) {
+      for (let i = 0; i < files.length; i++) {
+        const file = files[i];
+        if (!file) continue;
+        const mime = String(file.type || '').trim().toLowerCase();
+        if (!mime.startsWith('image/')) continue;
+        const name = formatPastedScreenshotName(mime, taken, now);
+        out.push(new File([file], name, { type: mime }));
+      }
+    }
+    return out;
+  };
+
+  const revokeUnusedPreviewUrls = () => {
+    if (typeof URL === 'undefined' || typeof URL.revokeObjectURL !== 'function') return;
+    const active = new Set(attachedFiles);
+    for (const [file, url] of previewUrls.entries()) {
+      if (!active.has(file)) {
+        URL.revokeObjectURL(url);
+        previewUrls.delete(file);
+      }
+    }
+  };
+
+  const revokeAllPreviewUrls = () => {
+    if (typeof URL === 'undefined' || typeof URL.revokeObjectURL !== 'function') {
+      previewUrls.clear();
+      return;
+    }
+    for (const url of previewUrls.values()) {
+      URL.revokeObjectURL(url);
+    }
+    previewUrls.clear();
   };
 
   const sanitizeName = (raw) =>
@@ -181,15 +287,33 @@
   };
 
   const updateFilesUi = () => {
+    revokeUnusedPreviewUrls();
     fileList.innerHTML = '';
     let total = 0;
     attachedFiles.forEach((f, idx) => {
       total += f.size;
       const li = document.createElement('li');
       li.className = 'fb-file-item';
+      const info = document.createElement('span');
+      info.className = 'fb-file-info';
+      if (isPreviewableImage(f) && typeof URL !== 'undefined' && typeof URL.createObjectURL === 'function') {
+        let thumbUrl = previewUrls.get(f);
+        if (!thumbUrl) {
+          thumbUrl = URL.createObjectURL(f);
+          previewUrls.set(f, thumbUrl);
+        }
+        const img = document.createElement('img');
+        img.className = 'fb-file-thumb';
+        img.src = thumbUrl;
+        img.alt = '';
+        img.width = 40;
+        img.height = 30;
+        info.appendChild(img);
+      }
       const meta = document.createElement('span');
-      meta.className = 'mono';
+      meta.className = 'mono fb-file-name';
       meta.textContent = `${f.name} (${formatBytes(f.size)})`;
+      info.appendChild(meta);
       const rm = document.createElement('button');
       rm.type = 'button';
       rm.className = 'fb-file-rm';
@@ -199,7 +323,7 @@
         attachedFiles.splice(idx, 1);
         updateFilesUi();
       });
-      li.append(meta, rm);
+      li.append(info, rm);
       fileList.appendChild(li);
     });
     fileList.hidden = attachedFiles.length === 0;
@@ -295,6 +419,32 @@
   fileInput.addEventListener('change', () => {
     addFiles(fileInput.files);
     fileInput.value = '';
+  });
+
+  // Direct Ctrl+V clipboard screenshot paste while the feedback form is active.
+  // Leaves plain text pasting into description/email fields untouched.
+  document.addEventListener('paste', (e) => {
+    if (!form || form.hidden) return;
+    const pastedImages = extractClipboardImages(e.clipboardData);
+    if (pastedImages.length === 0) return;
+    e.preventDefault();
+    addFiles(pastedImages);
+    if (dropZone) {
+      dropZone.classList.add('is-over');
+      if (pasteFlashTimer) clearTimeout(pasteFlashTimer);
+      pasteFlashTimer = setTimeout(() => {
+        dropZone.classList.remove('is-over');
+        pasteFlashTimer = null;
+      }, 350);
+    }
+  });
+
+  window.addEventListener('pagehide', () => {
+    if (pasteFlashTimer) {
+      clearTimeout(pasteFlashTimer);
+      pasteFlashTimer = null;
+    }
+    revokeAllPreviewUrls();
   });
 
   const captureFormSnapshot = () => ({

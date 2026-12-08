@@ -18,6 +18,22 @@ assert.equal(DOWNLOAD_TARGETS['win-portable'], config.downloads.installer.url, '
 assert.equal(DOWNLOAD_TARGETS['win-setup-sha256'], config.downloads.primary.sha256Url, 'win-setup-sha256 must match primary.sha256Url');
 assert.equal(DOWNLOAD_TARGETS['win-portable-sha256'], config.downloads.installer.sha256Url, 'win-portable-sha256 must match installer.sha256Url');
 assert.equal(DOWNLOAD_TARGETS.source, config.downloads.primary.sourceUrl, 'source must match primary.sourceUrl');
+if (config.downloads?.microsoftStore?.url) {
+  const storeSlug = String(config.downloads.microsoftStore.redirectPath || '/dl/win-store').replace(/^\/dl\//, '');
+  assert.equal(DOWNLOAD_TARGETS[storeSlug], config.downloads.microsoftStore.url, `${storeSlug} must match microsoftStore.url`);
+  for (const method of ['GET', 'HEAD']) {
+    const fn = method === 'HEAD' ? onRequestHead : onRequestGet;
+    const res = fn({
+      request: new Request(`https://desk2d.com/dl/${storeSlug}`, { method }),
+      params: { target: storeSlug },
+    });
+    assert.equal(res.status, 302, `${storeSlug} ${method} must return 302`);
+    assert.equal(res.headers.get('Location'), config.downloads.microsoftStore.url, `${storeSlug} Location header mismatch`);
+    assert.equal(res.headers.get('Set-Cookie'), null, `${storeSlug} must not set cookies`);
+    assert.equal(res.headers.get('Referrer-Policy'), 'no-referrer', `${storeSlug} must set no-referrer`);
+    assert.equal(res.headers.get('CDN-Cache-Control'), 'no-store', `${storeSlug} must set CDN-Cache-Control no-store`);
+  }
+}
 
 const ghReleaseBase = config.downloads.primary.url.match(/^(https:\/\/github\.com\/[^/\s]+\/[^/\s]+\/releases\/download\/v([^/\s]+))\//);
 if (ghReleaseBase) {
