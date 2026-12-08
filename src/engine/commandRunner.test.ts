@@ -69,6 +69,29 @@ describe('Command Engine — Interactive AutoCAD Workflows', () => {
     }
   });
 
+  it('hatches a thin ring consistently when only the inner circle was converted to a REGION', () => {
+    const doc = createBlankDocument();
+    const outer = { ...makeBaseProps(doc), type: 'circle' as const, center: { x: 0, y: 0 }, radius: 40 };
+    const at = (radius: number, angle: number) => ({ x: radius * Math.cos(angle), y: radius * Math.sin(angle) });
+    const inner = { ...makeBaseProps(doc), type: 'region' as const, loops: [
+      Array.from({ length: 256 }, (_, i) => at(39.96, i * Math.PI / 128)),
+    ] };
+    doc.entities = [outer, inner];
+    const band = at(39.98, Math.PI / 64);
+    const insideHole = at(39.958, Math.PI / 64);
+    const nounFirst = startCommand('HATCH', doc, new Set(doc.entities.map((e) => e.id)));
+    const started = startCommand('HATCH', doc, new Set());
+    const verbFirst = handleCommandPoint(started.nextState!, band, doc, 0.01);
+    for (const result of [nounFirst, verbFirst]) {
+      const hatch = result.docPatch!(doc).entities.find((e) => e.type === 'hatch');
+      if (hatch?.type !== 'hatch') throw new Error('Missing thin ring hatch');
+      expect(hatch.loops).toHaveLength(2);
+      expect(pointInLoops(band, hatch.loops)).toBe(true);
+      expect(pointInLoops(insideHole, hatch.loops)).toBe(false);
+      expect(hatch.associativeIds).toEqual([outer.id, null]);
+    }
+  });
+
   it('draws a closed triangle with LINE + @polar + Close', () => {
     let doc = createBlankDocument();
     let res = startCommand('LINE', doc, new Set());
