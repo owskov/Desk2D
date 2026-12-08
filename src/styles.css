@@ -4325,7 +4325,7 @@ html, body, #root {
 .feedback-check-row code {
   font-family: var(--font-mono);
   font-size: 10.5px;
-  color: var(--accent-strong);
+  color: var(--accent);
 }
 .feedback-check-row em {
   color: var(--text-dim);
