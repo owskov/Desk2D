@@ -1344,12 +1344,12 @@ mod win_assoc {
         let view_flag = KEY_WOW64_32KEY;
         #[cfg(not(target_arch = "x86"))]
         let view_flag = KEY_WOW64_64KEY;
-        let sam64 = KEY_READ | view_flag;
+        let sam_read = KEY_READ | view_flag;
         let hklm_has_current_user_flag = reg_read_string_with_sam(
             HKEY_LOCAL_MACHINE,
             DESK2D_UNINST_KEY,
             Some("CurrentUser"),
-            sam64,
+            sam_read,
         )
         .map(|v| !v.trim().is_empty())
         .unwrap_or(false);
@@ -1357,19 +1357,19 @@ mod win_assoc {
             HKEY_CURRENT_USER,
             DESK2D_UNINST_KEY,
             Some("CurrentUser"),
-            sam64,
+            sam_read,
         )
         .map(|v| !v.trim().is_empty())
         .unwrap_or(false);
 
-        let hklm_manu_raw = reg_read_string_with_sam(HKEY_LOCAL_MACHINE, DESK2D_MANU_KEY, None, sam64);
-        let hkcu_manu_raw = reg_read_string_with_sam(HKEY_CURRENT_USER, DESK2D_MANU_KEY, None, sam64);
+        let hklm_manu_raw = reg_read_string_with_sam(HKEY_LOCAL_MACHINE, DESK2D_MANU_KEY, None, sam_read);
+        let hkcu_manu_raw = reg_read_string_with_sam(HKEY_CURRENT_USER, DESK2D_MANU_KEY, None, sam_read);
         let hklm_manu = hklm_manu_raw.as_deref().map(canonicalize_win_dir);
         let hklm_uninst = reg_read_string_with_sam(
             HKEY_LOCAL_MACHINE,
             DESK2D_UNINST_KEY,
             Some("InstallLocation"),
-            sam64,
+            sam_read,
         )
         .map(|s| canonicalize_win_dir(&s));
         let hkcu_manu = hkcu_manu_raw.as_deref().map(canonicalize_win_dir);
@@ -1377,7 +1377,7 @@ mod win_assoc {
             HKEY_CURRENT_USER,
             DESK2D_UNINST_KEY,
             Some("InstallLocation"),
-            sam64,
+            sam_read,
         )
         .map(|s| canonicalize_win_dir(&s));
 
@@ -1655,6 +1655,31 @@ mod win_assoc {
         unsafe { MoveFileExW(src_w.as_ptr(), dst_w.as_ptr(), MOVEFILE_REPLACE_WRITE_THROUGH) != 0 }
     }
 
+    fn verify_wal_hive_owns_dir(dir: &std::path::Path, hive: super::WalHive) -> bool {
+        const DESK2D_UNINST_KEY: &str =
+            "Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\Desk2D";
+        let target_canon = canonicalize_win_dir(&dir.to_string_lossy());
+        if target_canon.is_empty() {
+            return false;
+        }
+        #[cfg(target_arch = "x86")]
+        let view_flag = KEY_WOW64_32KEY;
+        #[cfg(not(target_arch = "x86"))]
+        let view_flag = KEY_WOW64_64KEY;
+        let root = match hive {
+            super::WalHive::Hklm => HKEY_LOCAL_MACHINE,
+            super::WalHive::Hkcu => HKEY_CURRENT_USER,
+        };
+        reg_read_string_with_sam(
+            root,
+            DESK2D_UNINST_KEY,
+            Some("InstallLocation"),
+            KEY_READ | view_flag,
+        )
+        .map(|loc| canonicalize_win_dir(&loc) == target_canon)
+        .unwrap_or(false)
+    }
+
     fn reconcile_display_version_for_dir(
         dir: &std::path::Path,
         running_ver: &str,
@@ -1900,19 +1925,23 @@ mod win_assoc {
     /// - When no WAL/staging/backup artifacts exist (happy path), performs a fast unlocked
     ///   read-only `DisplayVersion` check (self-healing per-user installs if a prior power loss
     ///   dropped a lazy registry flush) without acquiring `desk2d.lck`.
-    /// - When any recovery artifact is present, serializes via `desk2d.lck` (`share_mode(0)`):
-    ///   1. Reads at most 159 bytes from `desk2d.txn` fail-closed (bounded O(1) I/O; rejects
-    ///      reparse points, non-NotFound errors, embedded NULs, oversized >158 B records, and any
-    ///      payload other than `"PENDING|<53-char-ID>|<prevSemVer>"`).
-    ///   2. Uses `try_exists()` for `uninstall.exe`, `uninstall.exe.preupdate`, and
+    /// - When any recovery artifact is present, serializes via `desk2d.lck` (`share_mode(0)`;
+    ///   for per-machine Program Files installs, non-elevated launches skip cleanly and elevated
+    ///   NSIS `Desk2DReconcilePriorTxn` finishes recovery):
+    ///   1. Reads at most 164 bytes from `desk2d.txn` fail-closed (bounded O(1) I/O; rejects
+    ///      reparse points, non-NotFound errors, embedded NULs, oversized >163 B records, and any
+    ///      payload other than `"COMMITTED|<HKLM|HKCU>|<53-char-ID>"` or
+    ///      `"PENDING|<HKLM|HKCU>|<53-char-ID>|<prevSemVer>"`).
+    ///   2. Positively verifies the WAL's owning hive + arch view has `InstallLocation == dir`
+    ///      BEFORE modifying any live file, backup, or registry entry!
+    ///   3. Uses `try_exists()` for `uninstall.exe`, `uninstall.exe.preupdate`, and
     ///      `desk2d.exe.preupdate` so transient lookup errors preserve all recovery artifacts.
-    ///   3. Executes `decide_startup_recovery`:
-    ///      - `RestoreBoth`: explicitly refuses to overwrite the currently running `desk2d.exe`
-    ///        image and preserves ALL recovery artifacts so elevated NSIS `Desk2DReconcilePriorTxn`
-    ///        completes full rollback cleanly.
-    ///      - `RestoreUninstOnly`: restores `uninstall.exe.preupdate` over `uninstall.exe`.
-    ///   4. Reconciles and forces a durable `RegFlushKey` on Uninstall `DisplayVersion` BEFORE
-    ///      clearing `desk2d.txn` (even if `DisplayVersion` already matches in the registry cache).
+    ///   4. Executes `decide_startup_recovery` (`RestoreBoth` always returns `false` in startup
+    ///      recovery so running `desk2d.exe` never overwrites itself and preserves all artifacts
+    ///      for elevated NSIS; `RestoreUninstOnly` restores `uninstall.exe.preupdate`).
+    ///   5. Positively flushes (`RegFlushKey`) the owning Uninstall key, confirms BOTH `.preupdate`
+    ///      backups are removed FIRST, and ONLY THEN deletes `desk2d.txn` (so a surviving old
+    ///      backup can never outlive `COMMITTED` and be mis-restored by the no-WAL path).
     pub fn reconcile_startup_recovery(dir: &std::path::Path, running_ver: &str) {
         use std::io::Read;
         use std::os::windows::fs::OpenOptionsExt;
@@ -2000,6 +2029,14 @@ mod win_assoc {
         };
         let marker = super::parse_txn_marker_bytes(txn_raw.as_deref());
 
+        // Positively confirm the WAL's owning hive + arch view has InstallLocation == dir BEFORE
+        // modifying ANY live binary, backup, or registry value!
+        if let Some(hive) = marker.hive() {
+            if !verify_wal_hive_owns_dir(dir, hive) {
+                return;
+            }
+        }
+
         let Ok(uninst_exists) = uninst.try_exists() else {
             let _ = reconcile_display_version_for_dir(dir, running_ver, None);
             return;
@@ -2032,26 +2069,12 @@ mod win_assoc {
             uninst_pre_exists,
             main_pre_exists,
         ) {
-            super::StartupRecoveryAction::AbortPreserveArtifacts => false,
-            super::StartupRecoveryAction::RestoreBoth => {
-                // Explicitly refuse to overwrite our own running executable image (never rely on OS
-                // sharing errors!): preserve ALL recovery artifacts so elevated NSIS finishes rollback.
-                let is_running_exe = match (
-                    std::env::current_exe().ok().and_then(|p| std::fs::canonicalize(p).ok()),
-                    std::fs::canonicalize(&main_exe).ok(),
-                ) {
-                    (Some(cur), Some(target)) => cur == target,
-                    _ => true,
-                };
-                if is_running_exe {
-                    false
-                } else if !move_file_replace(&main_pre, &main_exe) {
-                    false
-                } else if uninst_pre_exists {
-                    move_file_replace(&uninst_pre, &uninst)
-                } else {
-                    true
-                }
+            super::StartupRecoveryAction::AbortPreserveArtifacts
+            | super::StartupRecoveryAction::RestoreBoth => {
+                // Startup recovery always executes from the running desk2d.exe image: never
+                // attempt to overwrite desk2d.exe or clear backups; leave full two-binary rollback
+                // to elevated NSIS Desk2DReconcilePriorTxn.
+                false
             }
             super::StartupRecoveryAction::RestoreUninstOnly => {
                 move_file_replace(&uninst_pre, &uninst)
@@ -2067,8 +2090,10 @@ mod win_assoc {
             return;
         }
 
+        // Remove backups & transient staging files FIRST and confirm BOTH .preupdate backups are
+        // actually absent BEFORE removing desk2d.txn (so a surviving old backup can never outlive
+        // a COMMITTED journal and be mis-restored on a later no-WAL startup).
         for stale in [
-            &txn_file,
             &txn_tmp,
             &main_new,
             &main_tmp,
@@ -2083,6 +2108,13 @@ mod win_assoc {
                 clear_readonly_if_not_reparse(stale);
                 let _ = std::fs::remove_file(stale);
             }
+        }
+        if matches!(main_pre.try_exists(), Ok(false))
+            && matches!(uninst_pre.try_exists(), Ok(false))
+            && matches!(txn_file.try_exists(), Ok(true))
+        {
+            clear_readonly_if_not_reparse(&txn_file);
+            let _ = std::fs::remove_file(&txn_file);
         }
     }
 
