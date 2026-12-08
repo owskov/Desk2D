@@ -1,6 +1,6 @@
 {
   "name": "desk2d",
-  "version": "1.0.0-beta.5",
+  "version": "1.0.0-beta.6",
   "private": false,
   "license": "GPL-3.0-or-later",
   "description": "Desk2D — Open-source strictly 2D CAD drafting studio with native DWG/DXF/SVG/Vector-PDF support and custom 2D geometry kernel.",

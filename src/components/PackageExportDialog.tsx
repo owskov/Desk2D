@@ -232,7 +232,7 @@ export const PackageExportDialog: React.FC<PackageExportDialogProps> = ({ doc, i
         if (out.dxfText) {
           const dxfName = `${base}_${out.dxfVersion}.dxf`;
           save(new Blob([out.dxfText], { type: 'application/dxf' }), dxfName);
-          rows.push({ name: dxfName, detail: `${formatBytes(out.dxfText.length)} · DXF ${out.dxfVersion} — AutoCAD 2000 ${t('and newer', 'og nyere')}` });
+          rows.push({ name: dxfName, detail: `${formatBytes(out.dxfText.length)} · DXF ${out.dxfVersion} — R2000 ${t('and newer', 'og nyere')}` });
         }
         setResult({
           mode,
@@ -310,8 +310,8 @@ export const PackageExportDialog: React.FC<PackageExportDialogProps> = ({ doc, i
             )}
           {mode === 'dwg' &&
             t(
-              'Export an AutoCAD 2000 DWG. Include a DXF for native paper-space viewports in other CAD programs.',
-              'Eksportér en AutoCAD 2000-DWG. Medtag en DXF for at få viewports på arkene i andre CAD-programmer.',
+              'Export a DWG in R2000 format (AC1015). Include a DXF for native paper-space viewports in other CAD programs.',
+              'Eksportér en DWG i R2000-format (AC1015). Medtag en DXF for at få viewports på arkene i andre CAD-programmer.',
             )}
         </p>
         <label>
@@ -340,7 +340,7 @@ export const PackageExportDialog: React.FC<PackageExportDialogProps> = ({ doc, i
           {mode === 'dwg' && (
             <label className="check-inline">
               <input type="checkbox" checked={includeDxf} onChange={(e) => setIncludeDxf(e.target.checked)} />
-              {t('Also save DXF (AC1015 — AutoCAD 2000 and newer)', 'Gem også DXF (AC1015 — AutoCAD 2000 og nyere)')}
+              {t('Also save DXF (AC1015 — R2000 and newer)', 'Gem også DXF (AC1015 — R2000 og nyere)')}
             </label>
           )}
         </div>

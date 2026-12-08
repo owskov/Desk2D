@@ -90,6 +90,7 @@ const COMMAND_DISPLAY_NAMES: Readonly<Record<string, string>> = {
   DXFOUT: 'DXFOut',
   SVGOUT: 'SVGOut',
   GCODEOUT: 'GCodeOut',
+  ENGRAVETEXT: 'EngraveText',
   LASERCLEAN: 'LaserClean',
   GEOMDOCTOR: 'GeomDoctor',
   DOGBONE: 'DogBone',
@@ -126,6 +127,7 @@ const COMMAND_DISPLAY_NAMES: Readonly<Record<string, string>> = {
   WORKSHEET: 'Worksheet',
   SECTIONSTYLE: 'SectionStyle',
   APPLOAD: 'AppLoad',
+  JSRUN: 'JsRun',
   ...((typeof __FREE2DCAD_ENABLE_AI__ !== 'undefined' ? __FREE2DCAD_ENABLE_AI__ : true) ? { AICHAT: 'AIChat' } : {}),
   ALIASEDIT: 'AliasEdit',
   TXTEXP: 'TxtExp',
@@ -383,6 +385,8 @@ export const RIBBON_COMMAND_LOCATIONS: Readonly<Record<string, readonly RibbonCo
 
   // Tools
   APPLOAD: [{ location: 'tools', feature: 'automation_scripting' }],
+  SCRIPT: [{ location: 'tools', feature: 'automation_scripting' }],
+  JSRUN: [{ location: 'tools', feature: 'automation_scripting' }],
   DWGCOMPARE: [{ location: 'tools', feature: 'compare_data_qa' }],
   COUNT: [{ location: 'tools', feature: 'compare_data_qa' }],
   DATAEXTRACTION: [{ location: 'tools', feature: 'compare_data_qa' }],
@@ -443,6 +447,7 @@ export const RIBBON_COMMAND_LOCATIONS: Readonly<Record<string, readonly RibbonCo
   SAVEGIT: [{ location: 'output', feature: 'sheets_publish_packaging' }],
   DWGOUTMODERN: [{ location: 'output', feature: 'sheets_publish_packaging' }],
   GCODEOUT: [{ location: 'output', feature: 'cam_nesting' }],
+  ENGRAVETEXT: [{ location: 'output', feature: 'dxf_engrave_filename' }],
   LASERCLEAN: [{ location: 'output', feature: 'dxf_laser_cleanup' }],
   GEOMDOCTOR: [{ location: 'output', feature: 'cam_nesting' }],
   DOGBONE: [{ location: 'output', feature: 'cam_nesting' }],

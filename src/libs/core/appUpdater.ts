@@ -1,0 +1,1928 @@
+/**
+ * Unified Desk2D App Updater Coordinator (Web PWA + Native Tauri 2 + Portable ZIP).
+ *
+ * Privacy & Safety Guarantees:
+ * - Zero cookies, zero user identifiers, zero third-party telemetry.
+ * - Strictly honors user preference (`notify` | `auto` | `off`).
+ * - Strict HTTPS allowlist + strict SemVer 2.0.0 + strict schema validation for release manifests.
+ * - Shared CAD Save Gate: never restarts/reloads/installs over unsaved CAD edits unless the user
+ *   explicitly confirms discarding unsaved edits, and re-checks drawing state right before handoff
+ *   (including after background/foreground downloads finish).
+ * - Multi-instance Windows/RDS safety: never auto-installs while another Desk2D window is running,
+ *   and requires explicit confirmation before closing sibling instances.
+ * - Makes ZERO network calls on loopback (`127.0.0.1` / `localhost`) unless the local
+ *   Portable ZIP launcher endpoint is confirmed active or the user explicitly triggers a check.
+ */
+import {
+  AppUpdateMode,
+  getDefaultAppUpdateMode,
+  getTauriInvoke,
+  normalizeAppUpdateMode,
+  PreferenceStorageLike,
+  readAppUpdateMode,
+  readSkippedUpdateVersion,
+  TauriInvokeFn,
+  writeAppUpdateMode,
+  writeSkippedUpdateVersion,
+} from './appPreferences';
+import { detectRuntimeMode } from './diagnostics';
+import {
+  applyPendingSwUpdate,
+  checkSwUpdateNow,
+  hasWaitingSwWorker,
+  setSwReloadAbortedHandler,
+  setSwUpdateMode,
+  setSwUpdateSafetyContext,
+  SwUpdateState,
+} from './swUpdate';
+
+export type AppUpdateRuntime = 'web' | 'tauri' | 'desktop-loopback' | 'unknown';
+export type DesktopPlatform = 'windows' | 'macos' | 'linux' | 'unknown';
+export type AppUpdateStatus =
+  | 'idle'
+  | 'checking'
+  | 'up-to-date'
+  | 'available'
+  | 'downloading'
+  | 'ready-to-restart'
+  | 'installing'
+  | 'error';
+
+export type AppUpdateSource = 'none' | 'sw' | 'tauri-native' | 'manifest-download';
+export type AppUpdateErrorPhase = 'check' | 'download' | 'install' | null;
+export type AppUpdateErrorCode =
+  | 'offline'
+  | 'busy'
+  | 'unsaved-work'
+  | 'other-instances'
+  | 'other-sessions'
+  | 'instance-probe-failed'
+  | 'sw-not-ready'
+  | 'generic'
+  | null;
+export type AppUpdateDeferredReason =
+  | 'unsaved-work'
+  | 'drawing-open'
+  | 'other-instances'
+  | 'other-sessions'
+  | 'instance-probe-failed'
+  | 'mode-changed'
+  | null;
+
+export interface VersionManifestHighlight {
+  tagEn: string;
+  tagDa: string;
+  en: string;
+  da: string;
+}
+
+export interface VersionManifestDownloads {
+  windowsSetup?: string;
+  windowsPortable?: string;
+  windowsMsi?: string;
+  macosDmg?: string;
+  linuxAppImage?: string;
+  linuxDeb?: string;
+  releasesPage?: string;
+}
+
+export interface VersionManifest {
+  schemaVersion: 1;
+  version: string;
+  date: string;
+  status: 'released' | 'pre-release';
+  headlineEn: string;
+  headlineDa: string;
+  summaryEn: string;
+  summaryDa: string;
+  changelogUrl: string;
+  changelogUrlDa: string;
+  highlights: VersionManifestHighlight[];
+  downloads: VersionManifestDownloads;
+}
+
+export interface AppUpdateReleaseNotes {
+  version: string;
+  date: string;
+  headlineEn: string;
+  headlineDa: string;
+  summaryEn: string;
+  summaryDa: string;
+  highlights: VersionManifestHighlight[];
+  changelogUrl: string;
+  changelogUrlDa: string;
+  downloadUrl: string | null;
+  downloadLabelEn: string;
+  downloadLabelDa: string;
+  rawBody?: string;
+}
+
+export interface RunningInstanceProbe {
+  totalCount: number;
+  sameSessionCount: number;
+  otherSessionCount: number;
+  probeFailed: boolean;
+}
+
+export interface TauriUpdaterCapabilities {
+  configured: boolean;
+  inAppSupported: boolean;
+  platform: DesktopPlatform;
+  arch: string;
+  bundleKind: string;
+  currentVersion: string;
+  runningInstanceCount: number;
+  sameSessionInstanceCount: number;
+  otherSessionInstanceCount: number;
+  instanceProbeFailed: boolean;
+  otherInstancesRunning: boolean;
+}
+
+export interface TauriUpdateCheckResult {
+  available: boolean;
+  currentVersion: string;
+  runningInstanceCount: number;
+  sameSessionInstanceCount: number;
+  otherSessionInstanceCount: number;
+  instanceProbeFailed: boolean;
+  otherInstancesRunning: boolean;
+  version?: string;
+  date?: string;
+  body?: string;
+}
+
+export interface TauriUpdateProgress {
+  phase: 'idle' | 'downloading' | 'downloaded' | 'installing' | 'error';
+  downloaded: number;
+  total: number | null;
+  version: string | null;
+  error: string | null;
+}
+
+export interface AppUpdateState {
+  runtime: AppUpdateRuntime;
+  mode: AppUpdateMode;
+  status: AppUpdateStatus;
+  currentVersion: string;
+  availableVersion: string | null;
+  updateSource: AppUpdateSource;
+  nativeUpdaterConfigured: boolean;
+  nativeInstallSupported: boolean;
+  bundleKind: string;
+  platform: DesktopPlatform;
+  runningInstanceCount: number;
+  sameSessionInstanceCount: number;
+  otherSessionInstanceCount: number;
+  instanceProbeFailed: boolean;
+  otherInstancesRunning: boolean;
+  downloadProgress: number | null;
+  downloadedBytes: number;
+  totalBytes: number | null;
+  releaseNotes: AppUpdateReleaseNotes | null;
+  skippedVersion: string | null;
+  lastCheckedAt: number | null;
+  error: string | null;
+  errorPhase: AppUpdateErrorPhase;
+  errorCode: AppUpdateErrorCode;
+  autoUpdateDeferredReason: AppUpdateDeferredReason;
+}
+
+export interface ApplyAppUpdateOptions {
+  allowDiscardUnsaved?: boolean;
+}
+
+export interface ApplyAppUpdateResult {
+  ok: boolean;
+  action:
+    | 'reloaded'
+    | 'installed'
+    | 'opened-download'
+    | 'blocked-unsaved'
+    | 'blocked-multi-instance'
+    | 'sw-not-ready'
+    | 'noop';
+  error?: string;
+}
+
+export const DESK2D_VERSION_MANIFEST_URL = 'https://desk2d.com/version.json';
+export const DESK2D_CHANGELOG_URL_EN = 'https://desk2d.com/changelog/';
+export const DESK2D_CHANGELOG_URL_DA = 'https://desk2d.com/da/changelog/';
+export const DESK2D_RELEASES_URL = 'https://desk2d.com/changelog/';
+
+const AUTO_CHECK_INTERVAL_MS = 6 * 60 * 60 * 1000; // 6 hours
+const AUTO_CHECK_STARTUP_DELAY_MS = 4_000;
+const MANIFEST_FETCH_TIMEOUT_MS = 8_000;
+const PROGRESS_POLL_INTERVAL_MS = 250;
+const LOOPBACK_PENDING_POLL_MS = 350;
+const LOOPBACK_PENDING_MAX_POLLS = 16;
+
+// ---------------------------------------------------------------------------
+// Strict SemVer 2.0.0 Parsing & Comparison (rejects leading zeros!)
+// ---------------------------------------------------------------------------
+
+export interface ParsedSemver {
+  major: bigint;
+  minor: bigint;
+  patch: bigint;
+  prerelease: Array<bigint | string>;
+}
+
+const STRICT_SEMVER_RE =
+  /^[vV]?(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)(?:-((?:0|[1-9]\d*|\d*[A-Za-z-][0-9A-Za-z-]*)(?:\.(?:0|[1-9]\d*|\d*[A-Za-z-][0-9A-Za-z-]*))*))?(?:\+[0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*)?$/;
+
+export function parseSemver(raw: unknown): ParsedSemver | null {
+  if (typeof raw !== 'string') return null;
+  const trimmed = raw.trim();
+  const match = STRICT_SEMVER_RE.exec(trimmed);
+  if (!match) return null;
+  const major = BigInt(match[1]);
+  const minor = BigInt(match[2]);
+  const patch = BigInt(match[3]);
+  const prerelease = match[4]
+    ? match[4].split('.').map((part) => (/^(0|[1-9]\d*)$/.test(part) ? BigInt(part) : part))
+    : [];
+  return { major, minor, patch, prerelease };
+}
+
+/**
+ * Compare two SemVer 2.0.0 strings.
+ * Returns -1 if a < b, 0 if equal, 1 if a > b, or null if either string is invalid.
+ */
+export function compareSemver(aRaw: string, bRaw: string): -1 | 0 | 1 | null {
+  const a = parseSemver(aRaw);
+  const b = parseSemver(bRaw);
+  if (!a || !b) return null;
+
+  if (a.major !== b.major) return a.major < b.major ? -1 : 1;
+  if (a.minor !== b.minor) return a.minor < b.minor ? -1 : 1;
+  if (a.patch !== b.patch) return a.patch < b.patch ? -1 : 1;
+
+  const aPre = a.prerelease;
+  const bPre = b.prerelease;
+  if (aPre.length === 0 && bPre.length === 0) return 0;
+  if (aPre.length === 0) return 1;
+  if (bPre.length === 0) return -1;
+
+  const len = Math.max(aPre.length, bPre.length);
+  for (let i = 0; i < len; i++) {
+    if (i >= aPre.length) return -1;
+    if (i >= bPre.length) return 1;
+    const ai = aPre[i];
+    const bi = bPre[i];
+    if (ai === bi) continue;
+    const aNum = typeof ai === 'bigint';
+    const bNum = typeof bi === 'bigint';
+    if (aNum && bNum) return (ai as bigint) < (bi as bigint) ? -1 : 1;
+    if (aNum !== bNum) return aNum ? -1 : 1;
+    return String(ai) < String(bi) ? -1 : 1;
+  }
+  return 0;
+}
+
+export function isNewerVersion(candidate: string, current: string): boolean {
+  return compareSemver(candidate, current) === 1;
+}
+
+export function stripLeadingV(version: string): string {
+  return version.trim().replace(/^v/i, '');
+}
+
+// ---------------------------------------------------------------------------
+// Strict HTTPS URL Allowlist & Manifest Schema Validation
+// ---------------------------------------------------------------------------
+
+export function isAllowedUpdateUrl(raw: unknown): boolean {
+  if (typeof raw !== 'string') return false;
+  const trimmed = raw.trim();
+  if (!trimmed || trimmed.length > 512) return false;
+  if (/[\u0000-\u001F\s\\"'`<>]/.test(trimmed)) return false;
+  const lower = trimmed.toLowerCase();
+  if (lower.includes('..') || lower.includes('%2e') || lower.includes('%2f') || lower.includes('%5c')) {
+    return false;
+  }
+  try {
+    const u = new URL(trimmed);
+    if (u.protocol !== 'https:' || u.username || u.password || u.port) return false;
+    const host = u.hostname.toLowerCase();
+    if (host === 'desk2d.com' || host === 'www.desk2d.com') return true;
+    if (
+      host === 'github.com' &&
+      (u.pathname === '/owskov/Desk2D/releases' || u.pathname.startsWith('/owskov/Desk2D/releases/'))
+    ) {
+      return true;
+    }
+    return false;
+  } catch {
+    return false;
+  }
+}
+
+function safeAllowlistedUrl(raw: unknown): string | undefined {
+  if (typeof raw !== 'string') return undefined;
+  const trimmed = raw.trim();
+  return isAllowedUpdateUrl(trimmed) ? trimmed : undefined;
+}
+
+function safeInlineText(raw: unknown, maxLen: number): string {
+  if (typeof raw !== 'string') return '';
+  return raw.replace(/\s+/g, ' ').trim().slice(0, maxLen);
+}
+
+export function parseVersionManifest(raw: unknown): VersionManifest | null {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null;
+  const obj = raw as Record<string, unknown>;
+  // Strict schema version & release status contract
+  if (obj.schemaVersion !== 1) return null;
+  if (obj.status !== 'released' && obj.status !== 'pre-release') return null;
+
+  const versionRaw = typeof obj.version === 'string' ? stripLeadingV(obj.version) : '';
+  if (!parseSemver(versionRaw)) return null;
+
+  const date = safeInlineText(obj.date, 32);
+  const headlineEn = safeInlineText(obj.headlineEn, 240);
+  const headlineDa = safeInlineText(obj.headlineDa, 240) || headlineEn;
+  const summaryEn = safeInlineText(obj.summaryEn, 800);
+  const summaryDa = safeInlineText(obj.summaryDa, 800) || summaryEn;
+  const changelogUrl = safeAllowlistedUrl(obj.changelogUrl) ?? DESK2D_CHANGELOG_URL_EN;
+  const changelogUrlDa = safeAllowlistedUrl(obj.changelogUrlDa) ?? DESK2D_CHANGELOG_URL_DA;
+
+  const highlights: VersionManifestHighlight[] = [];
+  if (Array.isArray(obj.highlights)) {
+    for (const entry of obj.highlights.slice(0, 8)) {
+      if (!entry || typeof entry !== 'object') continue;
+      const rec = entry as Record<string, unknown>;
+      const en = safeInlineText(rec.en, 360);
+      const da = safeInlineText(rec.da, 360) || en;
+      if (!en && !da) continue;
+      const tagEn = safeInlineText(rec.tagEn, 60);
+      const tagDa = safeInlineText(rec.tagDa, 60) || tagEn;
+      highlights.push({ tagEn, tagDa, en, da });
+    }
+  }
+
+  const dlRaw =
+    obj.downloads && typeof obj.downloads === 'object' && !Array.isArray(obj.downloads)
+      ? (obj.downloads as Record<string, unknown>)
+      : {};
+  const downloads: VersionManifestDownloads = {
+    ...(safeAllowlistedUrl(dlRaw.windowsSetup) ? { windowsSetup: safeAllowlistedUrl(dlRaw.windowsSetup) } : {}),
+    ...(safeAllowlistedUrl(dlRaw.windowsPortable) ? { windowsPortable: safeAllowlistedUrl(dlRaw.windowsPortable) } : {}),
+    ...(safeAllowlistedUrl(dlRaw.windowsMsi) ? { windowsMsi: safeAllowlistedUrl(dlRaw.windowsMsi) } : {}),
+    ...(safeAllowlistedUrl(dlRaw.macosDmg) ? { macosDmg: safeAllowlistedUrl(dlRaw.macosDmg) } : {}),
+    ...(safeAllowlistedUrl(dlRaw.linuxAppImage) ? { linuxAppImage: safeAllowlistedUrl(dlRaw.linuxAppImage) } : {}),
+    ...(safeAllowlistedUrl(dlRaw.linuxDeb) ? { linuxDeb: safeAllowlistedUrl(dlRaw.linuxDeb) } : {}),
+    ...(safeAllowlistedUrl(dlRaw.releasesPage) ? { releasesPage: safeAllowlistedUrl(dlRaw.releasesPage) } : {}),
+  };
+
+  return {
+    schemaVersion: 1,
+    version: versionRaw,
+    date,
+    status: obj.status,
+    headlineEn,
+    headlineDa,
+    summaryEn,
+    summaryDa,
+    changelogUrl,
+    changelogUrlDa,
+    highlights,
+    downloads,
+  };
+}
+
+// ---------------------------------------------------------------------------
+// Platform & Download Resolution
+// ---------------------------------------------------------------------------
+
+export function normalizeDesktopPlatform(raw: unknown): DesktopPlatform {
+  const s = String(raw ?? '').toLowerCase();
+  if (s.includes('win')) return 'windows';
+  if (s.includes('mac') || s.includes('darwin')) return 'macos';
+  if (s.includes('linux')) return 'linux';
+  return 'unknown';
+}
+
+export function detectDesktopPlatform(nav?: { platform?: string; userAgent?: string } | null): DesktopPlatform {
+  const source = nav !== undefined ? nav : typeof navigator !== 'undefined' ? navigator : null;
+  if (!source) return 'unknown';
+  const combined = `${source.platform ?? ''} ${source.userAgent ?? ''}`;
+  return normalizeDesktopPlatform(combined);
+}
+
+export function selectManifestDownload(
+  manifest: VersionManifest,
+  platform: DesktopPlatform,
+  bundleKind: string,
+): { url: string; labelEn: string; labelDa: string } {
+  const dl = manifest.downloads;
+  const fallback = dl.releasesPage ?? DESK2D_RELEASES_URL;
+
+  if (bundleKind === 'portable' && dl.windowsPortable) {
+    return {
+      url: dl.windowsPortable,
+      labelEn: `Download Portable ZIP (v${manifest.version})`,
+      labelDa: `Hent Portabel ZIP (v${manifest.version})`,
+    };
+  }
+
+  if (bundleKind === 'msi' && dl.windowsMsi) {
+    return {
+      url: dl.windowsMsi,
+      labelEn: `Download Windows MSI (v${manifest.version})`,
+      labelDa: `Hent Windows MSI (v${manifest.version})`,
+    };
+  }
+
+  if (bundleKind === 'deb' && dl.linuxDeb) {
+    return {
+      url: dl.linuxDeb,
+      labelEn: `Download Linux .deb (v${manifest.version})`,
+      labelDa: `Hent Linux .deb (v${manifest.version})`,
+    };
+  }
+
+  if (platform === 'windows') {
+    if (dl.windowsSetup) {
+      return {
+        url: dl.windowsSetup,
+        labelEn: `Download Windows Installer (v${manifest.version})`,
+        labelDa: `Hent Windows-installer (v${manifest.version})`,
+      };
+    }
+    if (dl.windowsPortable) {
+      return {
+        url: dl.windowsPortable,
+        labelEn: `Download Windows Portable ZIP (v${manifest.version})`,
+        labelDa: `Hent Windows Portabel ZIP (v${manifest.version})`,
+      };
+    }
+  }
+
+  if (platform === 'macos' && dl.macosDmg) {
+    return {
+      url: dl.macosDmg,
+      labelEn: `Download macOS .dmg (v${manifest.version})`,
+      labelDa: `Hent macOS .dmg (v${manifest.version})`,
+    };
+  }
+
+  if (platform === 'linux') {
+    if (dl.linuxAppImage) {
+      return {
+        url: dl.linuxAppImage,
+        labelEn: `Download Linux AppImage (v${manifest.version})`,
+        labelDa: `Hent Linux AppImage (v${manifest.version})`,
+      };
+    }
+    if (dl.linuxDeb) {
+      return {
+        url: dl.linuxDeb,
+        labelEn: `Download Linux .deb (v${manifest.version})`,
+        labelDa: `Hent Linux .deb (v${manifest.version})`,
+      };
+    }
+  }
+
+  return {
+    url: fallback,
+    labelEn: `Download Desk2D v${manifest.version}`,
+    labelDa: `Hent Desk2D v${manifest.version}`,
+  };
+}
+
+export async function openAllowedUpdateUrl(url: string, win?: Window | null): Promise<boolean> {
+  const trimmed = url.trim();
+  if (!isAllowedUpdateUrl(trimmed)) return false;
+  const targetWin = win !== undefined ? win : typeof window !== 'undefined' ? window : null;
+  const tauriInvoke = getTauriInvoke(targetWin);
+  if (tauriInvoke) {
+    try {
+      const ok = await tauriInvoke('open_external_url', { url: trimmed });
+      if (ok === true) return true;
+    } catch {
+      // Fall through to browser open fallback
+    }
+  }
+  if (targetWin && typeof targetWin.open === 'function') {
+    targetWin.open(trimmed, '_blank', 'noopener,noreferrer');
+    return true;
+  }
+  return false;
+}
+
+// ---------------------------------------------------------------------------
+// Tauri IPC Normalizers
+// ---------------------------------------------------------------------------
+
+function normalizeInstanceProbeFields(obj: Record<string, unknown>): RunningInstanceProbe {
+  const probeFailed = Boolean(obj.instanceProbeFailed ?? obj.probeFailed);
+  const rawTotal = obj.runningInstanceCount ?? obj.totalCount;
+  const totalCount =
+    typeof rawTotal === 'number' && Number.isFinite(rawTotal) && rawTotal >= 0
+      ? Math.floor(rawTotal)
+      : probeFailed
+        ? 0
+        : 1;
+  const rawSame = obj.sameSessionInstanceCount ?? obj.sameSessionCount;
+  const sameSessionCount =
+    typeof rawSame === 'number' && Number.isFinite(rawSame) && rawSame >= 0
+      ? Math.floor(rawSame)
+      : totalCount;
+  const rawOther = obj.otherSessionInstanceCount ?? obj.otherSessionCount;
+  const otherSessionCount =
+    typeof rawOther === 'number' && Number.isFinite(rawOther) && rawOther >= 0
+      ? Math.floor(rawOther)
+      : 0;
+  return { totalCount, sameSessionCount, otherSessionCount, probeFailed };
+}
+
+function isInstanceProbeBlocking(probe: RunningInstanceProbe): boolean {
+  return probe.probeFailed || probe.otherSessionCount > 0 || probe.sameSessionCount > 1 || probe.totalCount > 1;
+}
+
+function normalizeCapabilities(raw: unknown, fallbackVersion: string): TauriUpdaterCapabilities | null {
+  if (!raw || typeof raw !== 'object') return null;
+  const obj = raw as Record<string, unknown>;
+  const probe = normalizeInstanceProbeFields(obj);
+  return {
+    configured: Boolean(obj.configured),
+    inAppSupported: Boolean(obj.inAppSupported),
+    platform: normalizeDesktopPlatform(obj.platform),
+    arch: typeof obj.arch === 'string' ? obj.arch : 'unknown',
+    bundleKind: typeof obj.bundleKind === 'string' ? obj.bundleKind : 'unknown',
+    currentVersion:
+      typeof obj.currentVersion === 'string' && obj.currentVersion.trim()
+        ? stripLeadingV(obj.currentVersion)
+        : stripLeadingV(fallbackVersion),
+    runningInstanceCount: probe.totalCount,
+    sameSessionInstanceCount: probe.sameSessionCount,
+    otherSessionInstanceCount: probe.otherSessionCount,
+    instanceProbeFailed: probe.probeFailed,
+    otherInstancesRunning: Boolean(obj.otherInstancesRunning) || isInstanceProbeBlocking(probe),
+  };
+}
+
+function normalizeCheckResult(raw: unknown, fallbackVersion: string): TauriUpdateCheckResult | null {
+  if (!raw || typeof raw !== 'object') return null;
+  const obj = raw as Record<string, unknown>;
+  const available = Boolean(obj.available);
+  const version = typeof obj.version === 'string' && obj.version.trim() ? stripLeadingV(obj.version) : undefined;
+  const probe = normalizeInstanceProbeFields(obj);
+  return {
+    available: available && Boolean(version),
+    currentVersion:
+      typeof obj.currentVersion === 'string' && obj.currentVersion.trim()
+        ? stripLeadingV(obj.currentVersion)
+        : stripLeadingV(fallbackVersion),
+    runningInstanceCount: probe.totalCount,
+    sameSessionInstanceCount: probe.sameSessionCount,
+    otherSessionInstanceCount: probe.otherSessionCount,
+    instanceProbeFailed: probe.probeFailed,
+    otherInstancesRunning: Boolean(obj.otherInstancesRunning) || isInstanceProbeBlocking(probe),
+    ...(version ? { version } : {}),
+    ...(typeof obj.date === 'string' && obj.date.trim() ? { date: obj.date.trim() } : {}),
+    ...(typeof obj.body === 'string' && obj.body.trim() ? { body: obj.body.trim() } : {}),
+  };
+}
+
+function normalizeProgress(raw: unknown): TauriUpdateProgress | null {
+  if (!raw || typeof raw !== 'object') return null;
+  const obj = raw as Record<string, unknown>;
+  const phaseRaw = typeof obj.phase === 'string' ? obj.phase : 'idle';
+  const phase: TauriUpdateProgress['phase'] =
+    phaseRaw === 'downloading' || phaseRaw === 'downloaded' || phaseRaw === 'installing' || phaseRaw === 'error'
+      ? phaseRaw
+      : 'idle';
+  const downloaded = typeof obj.downloaded === 'number' && Number.isFinite(obj.downloaded) ? Math.max(0, obj.downloaded) : 0;
+  const total = typeof obj.total === 'number' && Number.isFinite(obj.total) && obj.total > 0 ? obj.total : null;
+  return {
+    phase,
+    downloaded,
+    total,
+    version: typeof obj.version === 'string' ? obj.version : null,
+    error: typeof obj.error === 'string' ? obj.error : null,
+  };
+}
+
+// ---------------------------------------------------------------------------
+// Unified Reactive Updater Coordinator
+// ---------------------------------------------------------------------------
+
+type UpdateListener = (state: AppUpdateState) => void;
+
+export interface InitAppUpdaterOptions {
+  currentVersion: string;
+  runtime?: AppUpdateRuntime;
+  storage?: PreferenceStorageLike | null;
+  fetchFn?: typeof fetch;
+  tauriInvoke?: TauriInvokeFn | null;
+  platform?: DesktopPlatform;
+  /** Override startup delay in ms (tests can pass 0 or Infinity to disable auto timer). */
+  startupDelayMs?: number;
+  /** Flush hook invoked right before native install / web reload to flush pending autosave writes (bounded timeout). */
+  onBeforeInstallFlush?: () => void | Promise<void>;
+}
+
+const FLUSH_BEFORE_INSTALL_TIMEOUT_MS = 5_000;
+const listeners = new Set<UpdateListener>();
+
+let initialized = false;
+let storageRef: PreferenceStorageLike | null | undefined = undefined;
+let fetchImpl: typeof fetch | null = null;
+let tauriInvokeOverride: TauriInvokeFn | null | undefined = undefined;
+let onBeforeInstallFlushCb: (() => void | Promise<void>) | null = null;
+
+async function runBeforeInstallFlush(): Promise<void> {
+  if (!onBeforeInstallFlushCb) return;
+  try {
+    await Promise.race([
+      Promise.resolve(onBeforeInstallFlushCb()),
+      new Promise<void>((resolve) => setTimeout(resolve, FLUSH_BEFORE_INSTALL_TIMEOUT_MS)),
+    ]);
+  } catch {
+    // Ignore flush errors so an explicitly confirmed update install is never blocked
+  }
+}
+let startupDelayMsSetting = AUTO_CHECK_STARTUP_DELAY_MS;
+let hasUnsavedWork = false;
+let hasUserDrawingOpen = false;
+let loopbackLauncherReady = false;
+let swUpdateWaiting = false;
+let bgCheckInFlight: Promise<AppUpdateState> | null = null;
+let manualCheckInFlight: Promise<AppUpdateState> | null = null;
+let applyInFlight = false;
+let autoDownloadTriggeredVersion: string | null = null;
+let startupTimer: ReturnType<typeof setTimeout> | null = null;
+let periodicTimer: ReturnType<typeof setInterval> | null = null;
+let visibilityHandler: (() => void) | null = null;
+
+function createInitialState(
+  currentVersion = '1.0.0',
+  runtime: AppUpdateRuntime = 'unknown',
+  platform: DesktopPlatform = 'unknown',
+): AppUpdateState {
+  return {
+    runtime,
+    mode: getDefaultAppUpdateMode(runtime),
+    status: 'idle',
+    currentVersion: stripLeadingV(currentVersion),
+    availableVersion: null,
+    updateSource: 'none',
+    nativeUpdaterConfigured: false,
+    nativeInstallSupported: false,
+    bundleKind: runtime === 'web' ? 'web' : runtime === 'desktop-loopback' ? 'portable' : 'unknown',
+    platform,
+    runningInstanceCount: 1,
+    sameSessionInstanceCount: 1,
+    otherSessionInstanceCount: 0,
+    instanceProbeFailed: false,
+    otherInstancesRunning: false,
+    downloadProgress: null,
+    downloadedBytes: 0,
+    totalBytes: null,
+    releaseNotes: null,
+    skippedVersion: null,
+    lastCheckedAt: null,
+    error: null,
+    errorPhase: null,
+    errorCode: null,
+    autoUpdateDeferredReason: null,
+  };
+}
+
+let state: AppUpdateState = createInitialState();
+
+function emit(): void {
+  const snapshot: AppUpdateState = {
+    ...state,
+    releaseNotes: state.releaseNotes ? { ...state.releaseNotes, highlights: [...state.releaseNotes.highlights] } : null,
+  };
+  for (const listener of listeners) {
+    try {
+      listener(snapshot);
+    } catch {
+      // Isolate subscriber errors
+    }
+  }
+}
+
+function patchState(patch: Partial<AppUpdateState>): void {
+  state = { ...state, ...patch };
+  emit();
+}
+
+function getActiveFetch(): typeof fetch | null {
+  if (fetchImpl) return fetchImpl;
+  if (typeof fetch === 'function') return fetch;
+  return null;
+}
+
+function getActiveTauriInvoke(): TauriInvokeFn | null {
+  if (tauriInvokeOverride !== undefined) return tauriInvokeOverride;
+  return getTauriInvoke();
+}
+
+function delayMs(ms: number): Promise<void> {
+  return new Promise((resolve) => setTimeout(resolve, ms));
+}
+
+async function fetchManifestFromUrl(
+  url: string,
+  opts?: { loopbackProxy?: boolean },
+): Promise<VersionManifest | null> {
+  const doFetch = getActiveFetch();
+  if (!doFetch) return null;
+
+  const headers: Record<string, string> = { Accept: 'application/json' };
+  if (opts?.loopbackProxy) {
+    headers['X-Free2dCad-Action'] = '1';
+  }
+
+  const maxAttempts = opts?.loopbackProxy ? LOOPBACK_PENDING_MAX_POLLS : 1;
+  for (let attempt = 0; attempt < maxAttempts; attempt++) {
+    const ctrl = typeof AbortController !== 'undefined' ? new AbortController() : null;
+    const timer = ctrl ? setTimeout(() => ctrl.abort(), MANIFEST_FETCH_TIMEOUT_MS) : null;
+    try {
+      const res = await doFetch(url, {
+        method: 'GET',
+        cache: 'no-store',
+        credentials: 'omit',
+        headers,
+        signal: ctrl?.signal,
+      });
+      if (opts?.loopbackProxy && res.status === 202) {
+        if (timer) clearTimeout(timer);
+        if (attempt + 1 < maxAttempts) {
+          await delayMs(LOOPBACK_PENDING_POLL_MS);
+          continue;
+        }
+        return null;
+      }
+      if (!res.ok) return null;
+      const raw = await res.json();
+      return parseVersionManifest(raw);
+    } catch {
+      return null;
+    } finally {
+      if (timer) clearTimeout(timer);
+    }
+  }
+  return null;
+}
+
+function buildReleaseNotesFromManifest(
+  manifest: VersionManifest,
+  platform: DesktopPlatform,
+  bundleKind: string,
+  fallbackBody?: string,
+): AppUpdateReleaseNotes {
+  const dl = selectManifestDownload(manifest, platform, bundleKind);
+  return {
+    version: manifest.version,
+    date: manifest.date,
+    headlineEn: manifest.headlineEn,
+    headlineDa: manifest.headlineDa,
+    summaryEn: manifest.summaryEn,
+    summaryDa: manifest.summaryDa,
+    highlights: manifest.highlights,
+    changelogUrl: manifest.changelogUrl,
+    changelogUrlDa: manifest.changelogUrlDa,
+    downloadUrl: dl.url,
+    downloadLabelEn: dl.labelEn,
+    downloadLabelDa: dl.labelDa,
+    ...(fallbackBody ? { rawBody: fallbackBody } : {}),
+  };
+}
+
+function buildFallbackReleaseNotes(version: string, date?: string, body?: string): AppUpdateReleaseNotes {
+  return {
+    version,
+    date: date ?? '',
+    headlineEn: `Desk2D v${version} is ready`,
+    headlineDa: `Desk2D v${version} er klar`,
+    summaryEn: body?.trim() || 'Includes the latest 2D CAD improvements and fixes.',
+    summaryDa: body?.trim() || 'Indeholder de nyeste 2D CAD-forbedringer og fejlrettelser.',
+    highlights: [],
+    changelogUrl: DESK2D_CHANGELOG_URL_EN,
+    changelogUrlDa: DESK2D_CHANGELOG_URL_DA,
+    downloadUrl: DESK2D_RELEASES_URL,
+    downloadLabelEn: `Download Desk2D v${version}`,
+    downloadLabelDa: `Hent Desk2D v${version}`,
+    ...(body ? { rawBody: body } : {}),
+  };
+}
+
+function shouldSuppressForSkipped(version: string | null, manual: boolean): boolean {
+  if (manual || !version) return false;
+  return Boolean(state.skippedVersion && compareSemver(version, state.skippedVersion) === 0);
+}
+
+function currentInstanceProbeFromState(): RunningInstanceProbe {
+  return {
+    totalCount: state.runningInstanceCount,
+    sameSessionCount: state.sameSessionInstanceCount,
+    otherSessionCount: state.otherSessionInstanceCount,
+    probeFailed: state.instanceProbeFailed,
+  };
+}
+
+function computeInstanceDeferredReason(probe: RunningInstanceProbe): AppUpdateDeferredReason {
+  if (probe.probeFailed) return 'instance-probe-failed';
+  if (probe.otherSessionCount > 0) return 'other-sessions';
+  if (probe.sameSessionCount > 1 || probe.totalCount > 1) return 'other-instances';
+  return null;
+}
+
+function computeDeferredReason(probe: RunningInstanceProbe, mode: AppUpdateMode): AppUpdateDeferredReason {
+  if (hasUnsavedWork) return 'unsaved-work';
+  const instReason = computeInstanceDeferredReason(probe);
+  if (instReason) return instReason;
+  if (hasUserDrawingOpen) return 'drawing-open';
+  if (mode !== 'auto') return 'mode-changed';
+  return null;
+}
+
+function instanceProbePatch(probe: RunningInstanceProbe): Partial<AppUpdateState> {
+  return {
+    runningInstanceCount: probe.totalCount,
+    sameSessionInstanceCount: probe.sameSessionCount,
+    otherSessionInstanceCount: probe.otherSessionCount,
+    instanceProbeFailed: probe.probeFailed,
+    otherInstancesRunning: isInstanceProbeBlocking(probe),
+  };
+}
+
+async function refreshRunningInstanceProbe(invoke: TauriInvokeFn): Promise<RunningInstanceProbe> {
+  try {
+    const raw = await invoke('get_running_instance_count');
+    if (typeof raw === 'number' && Number.isFinite(raw) && raw >= 0) {
+      const count = Math.floor(raw);
+      const probe: RunningInstanceProbe = {
+        totalCount: count,
+        sameSessionCount: count,
+        otherSessionCount: 0,
+        probeFailed: count === 0,
+      };
+      patchState(instanceProbePatch(probe));
+      return probe;
+    }
+    if (raw && typeof raw === 'object') {
+      const probe = normalizeInstanceProbeFields(raw as Record<string, unknown>);
+      patchState(instanceProbePatch(probe));
+      return probe;
+    }
+  } catch {
+    // Keep existing probe if command is unavailable on older host
+  }
+  return currentInstanceProbeFromState();
+}
+
+/**
+ * Lightweight safety refresh (called when UpdateDialog opens or window regains focus)
+ * so closing another Desk2D window immediately unlocks a staged update without re-checking the network.
+ */
+export async function refreshAppUpdateSafetyStatus(): Promise<AppUpdateState> {
+  const invoke = getActiveTauriInvoke();
+  if (state.runtime === 'tauri' && invoke) {
+    const probe = await refreshRunningInstanceProbe(invoke);
+    if (state.status === 'ready-to-restart') {
+      patchState({
+        autoUpdateDeferredReason: computeDeferredReason(probe, state.mode),
+      });
+    }
+  }
+  return getAppUpdateState();
+}
+
+async function runNativeAutoDownloadAndMaybeInstall(version: string): Promise<void> {
+  if (autoDownloadTriggeredVersion === version || applyInFlight) return;
+  autoDownloadTriggeredVersion = version;
+  const invoke = getActiveTauriInvoke();
+  if (!invoke || !state.nativeUpdaterConfigured || !state.nativeInstallSupported) return;
+
+  patchState({
+    status: 'downloading',
+    downloadProgress: 0,
+    downloadedBytes: 0,
+    totalBytes: null,
+    error: null,
+    errorPhase: null,
+    errorCode: null,
+  });
+
+  const pollId = setInterval(() => {
+    void invoke('get_desktop_update_progress')
+      .then((raw) => {
+        const prog = normalizeProgress(raw);
+        if (!prog) return;
+        const pct = prog.total ? Math.min(100, Math.round((prog.downloaded / prog.total) * 100)) : null;
+        patchState({
+          downloadedBytes: prog.downloaded,
+          totalBytes: prog.total,
+          downloadProgress: pct,
+        });
+      })
+      .catch(() => undefined);
+  }, PROGRESS_POLL_INTERVAL_MS);
+
+  try {
+    await invoke('download_desktop_update', { expectedVersion: version });
+    clearInterval(pollId);
+
+    const probe = await refreshRunningInstanceProbe(invoke);
+    let deferred = computeDeferredReason(probe, state.mode);
+
+    // Safety invariant: ONLY auto-install when mode is STILL 'auto', workspace is completely clean & empty,
+    // AND no other Desk2D windows or RDS sessions are running!
+    if (deferred === null && state.mode === 'auto') {
+      await runBeforeInstallFlush();
+      // Re-check CAD safety & update mode AFTER async flush completes (user may have edited or switched to Off!).
+      const postFlushProbe = await refreshRunningInstanceProbe(invoke);
+      deferred = computeDeferredReason(postFlushProbe, state.mode);
+      if (deferred === null && state.mode === 'auto') {
+        patchState({
+          status: 'installing',
+          downloadProgress: 100,
+          autoUpdateDeferredReason: null,
+          error: null,
+          errorPhase: null,
+          errorCode: null,
+        });
+        await invoke('install_desktop_update', {
+          expectedVersion: version,
+        });
+        return;
+      }
+    }
+
+    patchState({
+      status: 'ready-to-restart',
+      downloadProgress: 100,
+      autoUpdateDeferredReason: deferred,
+      error: null,
+      errorPhase: null,
+      errorCode: null,
+    });
+  } catch (err) {
+    clearInterval(pollId);
+    // Reset guard so manual retry or subsequent auto attempt is never permanently blocked.
+    autoDownloadTriggeredVersion = null;
+    const rawMsg = err instanceof Error ? err.message : String(err ?? '');
+    if (rawMsg.includes('WIX_INSTALL_CONFLICT') || rawMsg.includes('INSTALL_SCOPE_MISMATCH')) {
+      patchState({
+        status: 'available',
+        nativeInstallSupported: false,
+        updateSource: 'manifest-download',
+        downloadProgress: null,
+        autoUpdateDeferredReason: null,
+        error: null,
+        errorPhase: null,
+        errorCode: null,
+      });
+      return;
+    }
+    if (
+      rawMsg.includes('OTHER_INSTANCES_RUNNING') ||
+      rawMsg.includes('OTHER_SESSIONS_RUNNING') ||
+      rawMsg.includes('INSTANCE_PROBE_FAILED')
+    ) {
+      const reason: AppUpdateDeferredReason = rawMsg.includes('INSTANCE_PROBE_FAILED')
+        ? 'instance-probe-failed'
+        : rawMsg.includes('OTHER_SESSIONS_RUNNING')
+          ? 'other-sessions'
+          : 'other-instances';
+      patchState({
+        status: 'ready-to-restart',
+        otherInstancesRunning: true,
+        instanceProbeFailed: reason === 'instance-probe-failed',
+        otherSessionInstanceCount: reason === 'other-sessions' ? Math.max(1, state.otherSessionInstanceCount) : state.otherSessionInstanceCount,
+        runningInstanceCount: reason === 'instance-probe-failed' ? 0 : Math.max(2, state.runningInstanceCount),
+        downloadProgress: 100,
+        autoUpdateDeferredReason: reason,
+        error: null,
+        errorPhase: null,
+        errorCode: null,
+      });
+      return;
+    }
+    patchState({
+      status: 'available',
+      downloadProgress: null,
+      error: rawMsg || 'Background update download failed.',
+      errorPhase: 'download',
+      errorCode: rawMsg.includes('UPDATER_BUSY') ? 'busy' : 'generic',
+    });
+  }
+}
+
+export function getAppUpdateState(): AppUpdateState {
+  return {
+    ...state,
+    releaseNotes: state.releaseNotes ? { ...state.releaseNotes, highlights: [...state.releaseNotes.highlights] } : null,
+  };
+}
+
+export function subscribeAppUpdate(listener: UpdateListener): () => void {
+  listeners.add(listener);
+  listener(getAppUpdateState());
+  return () => {
+    listeners.delete(listener);
+  };
+}
+
+export function setAppUpdateSafetyContext(ctx: {
+  hasUnsavedWork: boolean;
+  hasUserDrawingOpen: boolean;
+}): void {
+  hasUnsavedWork = Boolean(ctx.hasUnsavedWork);
+  hasUserDrawingOpen = Boolean(ctx.hasUserDrawingOpen);
+  setSwUpdateSafetyContext({ hasUnsavedWork, hasUserDrawingOpen });
+
+  if (state.status === 'ready-to-restart') {
+    const nextReason = computeDeferredReason(currentInstanceProbeFromState(), state.mode);
+    if (nextReason !== state.autoUpdateDeferredReason) {
+      patchState({ autoUpdateDeferredReason: nextReason });
+    }
+  }
+}
+
+export function syncSwUpdateToAppUpdater(swState: SwUpdateState): void {
+  swUpdateWaiting = Boolean(swState.updateAvailable);
+  // Allow both online Web PWA and Portable ZIP loopback (whose fixed localhost port caches an SW across upgrades!).
+  if (state.runtime !== 'web' && state.runtime !== 'desktop-loopback') return;
+  if (!swUpdateWaiting) return;
+  // Honor Off mode for unsolicited background SW notifications (manual checks still update state).
+  if (state.mode === 'off' && state.status === 'idle') return;
+  // Respect skippedVersion when we already know this exact release version was skipped.
+  if (shouldSuppressForSkipped(state.availableVersion, false)) return;
+  if (state.status === 'installing') return;
+
+  patchState({
+    status: 'ready-to-restart',
+    updateSource: 'sw',
+    autoUpdateDeferredReason: computeDeferredReason(
+      { totalCount: 1, sameSessionCount: 1, otherSessionCount: 0, probeFailed: false },
+      state.mode,
+    ),
+    error: null,
+    errorPhase: null,
+    errorCode: null,
+  });
+}
+
+export function notifyLoopbackLauncherAvailable(supported: boolean): void {
+  const prev = loopbackLauncherReady;
+  loopbackLauncherReady = Boolean(supported);
+  if (!prev && loopbackLauncherReady && initialized && state.runtime === 'desktop-loopback' && state.mode !== 'off') {
+    if (Number.isFinite(startupDelayMsSetting) && startupDelayMsSetting > 0) {
+      if (startupTimer) clearTimeout(startupTimer);
+      startupTimer = setTimeout(() => {
+        startupTimer = null;
+        if (state.mode !== 'off') {
+          void checkForAppUpdates({ manual: false });
+        }
+      }, startupDelayMsSetting);
+    } else if (Number.isFinite(startupDelayMsSetting)) {
+      void checkForAppUpdates({ manual: false });
+    }
+  }
+}
+
+export function setAppUpdateMode(mode: AppUpdateMode): AppUpdateMode {
+  const normalized = writeAppUpdateMode(normalizeAppUpdateMode(mode, getDefaultAppUpdateMode(state.runtime)), storageRef);
+  setSwUpdateMode(normalized);
+  const nextDeferred =
+    state.status === 'ready-to-restart'
+      ? computeDeferredReason(currentInstanceProbeFromState(), normalized)
+      : state.autoUpdateDeferredReason;
+  patchState({ mode: normalized, autoUpdateDeferredReason: nextDeferred });
+  if (
+    normalized === 'auto' &&
+    state.status === 'available' &&
+    state.updateSource === 'tauri-native' &&
+    state.availableVersion
+  ) {
+    void runNativeAutoDownloadAndMaybeInstall(state.availableVersion);
+  }
+  return normalized;
+}
+
+export function skipAvailableAppUpdate(): void {
+  if (!state.availableVersion) return;
+  const skipped = writeSkippedUpdateVersion(state.availableVersion, storageRef);
+  patchState({
+    skippedVersion: skipped,
+    status: 'up-to-date',
+    availableVersion: null,
+    updateSource: 'none',
+    autoUpdateDeferredReason: null,
+    error: null,
+    errorPhase: null,
+    errorCode: null,
+  });
+}
+
+async function performCheckForAppUpdates(manual: boolean): Promise<AppUpdateState> {
+  if (!manual && state.mode === 'off') {
+    return getAppUpdateState();
+  }
+
+  // Never make loopback update requests unless the Portable ZIP launcher confirmed it is running
+  // (protects Test Lab static server & Suite 01 zero-network / zero-console-error gates).
+  if (state.runtime === 'desktop-loopback' && !loopbackLauncherReady && !manual) {
+    return getAppUpdateState();
+  }
+
+  // Never clobber an active download or installation!
+  if (state.status === 'downloading' || state.status === 'installing') {
+    return getAppUpdateState();
+  }
+
+  const now = Date.now();
+  const invoke = getActiveTauriInvoke();
+
+  // Keep already-staged 'ready-to-restart' intact, while STILL refreshing stale multi-instance counts (Tauri)
+  // and populating missing release notes / version metadata (Web PWA & Portable ZIP SW upgrade)!
+  if (state.status === 'ready-to-restart') {
+    if (state.runtime === 'tauri' && invoke) {
+      const probe = await refreshRunningInstanceProbe(invoke);
+      patchState({
+        lastCheckedAt: now,
+        autoUpdateDeferredReason: computeDeferredReason(probe, state.mode),
+      });
+      return getAppUpdateState();
+    }
+    if (
+      (state.runtime === 'web' || (state.runtime === 'desktop-loopback' && loopbackLauncherReady)) &&
+      (manual || !state.releaseNotes || !state.availableVersion)
+    ) {
+      const manifestUrl = state.runtime === 'desktop-loopback' ? '/__check-update' : '/version.json';
+      const manifest = await fetchManifestFromUrl(manifestUrl, {
+        loopbackProxy: state.runtime === 'desktop-loopback',
+      });
+      if (manifest) {
+        patchState({
+          availableVersion: state.availableVersion || manifest.version,
+          releaseNotes: buildReleaseNotesFromManifest(
+            manifest,
+            state.platform,
+            state.runtime === 'desktop-loopback' ? 'portable' : 'web',
+          ),
+          lastCheckedAt: now,
+        });
+      }
+    }
+    return getAppUpdateState();
+  }
+
+  const prevStatus = state.status;
+  patchState({ status: 'checking', error: null, errorPhase: null, errorCode: null });
+
+  // 1) Native Tauri Desktop path
+  if (state.runtime === 'tauri' && invoke) {
+    let caps: TauriUpdaterCapabilities = {
+      configured: state.nativeUpdaterConfigured,
+      inAppSupported: state.nativeInstallSupported,
+      platform: state.platform,
+      arch: 'unknown',
+      bundleKind: state.bundleKind,
+      currentVersion: state.currentVersion,
+      runningInstanceCount: state.runningInstanceCount,
+      sameSessionInstanceCount: state.sameSessionInstanceCount,
+      otherSessionInstanceCount: state.otherSessionInstanceCount,
+      instanceProbeFailed: state.instanceProbeFailed,
+      otherInstancesRunning: state.otherInstancesRunning,
+    };
+    try {
+      const rawCaps = await invoke('get_updater_capabilities');
+      const parsedCaps = normalizeCapabilities(rawCaps, state.currentVersion);
+      if (parsedCaps) {
+        caps = parsedCaps;
+        patchState({
+          nativeUpdaterConfigured: parsedCaps.configured,
+          nativeInstallSupported: parsedCaps.inAppSupported,
+          platform: parsedCaps.platform !== 'unknown' ? parsedCaps.platform : state.platform,
+          bundleKind: parsedCaps.bundleKind,
+          currentVersion: parsedCaps.currentVersion,
+          runningInstanceCount: parsedCaps.runningInstanceCount,
+          sameSessionInstanceCount: parsedCaps.sameSessionInstanceCount,
+          otherSessionInstanceCount: parsedCaps.otherSessionInstanceCount,
+          instanceProbeFailed: parsedCaps.instanceProbeFailed,
+          otherInstancesRunning: parsedCaps.otherInstancesRunning,
+        });
+      }
+    } catch {
+      // Older or custom Tauri host without updater commands -> fall back to manifest check
+    }
+
+    const manifestPromise = fetchManifestFromUrl(DESK2D_VERSION_MANIFEST_URL);
+
+    // 1a) Native signed Tauri updater check (when configured & supported for this bundle)
+    if (caps.configured && caps.inAppSupported) {
+      try {
+        const rawCheck = await invoke('check_desktop_update');
+        const result = normalizeCheckResult(rawCheck, caps.currentVersion);
+        const manifest = await manifestPromise;
+
+        const instancePatch: Partial<AppUpdateState> = {
+          runningInstanceCount: result?.runningInstanceCount ?? caps.runningInstanceCount,
+          sameSessionInstanceCount: result?.sameSessionInstanceCount ?? caps.sameSessionInstanceCount,
+          otherSessionInstanceCount: result?.otherSessionInstanceCount ?? caps.otherSessionInstanceCount,
+          instanceProbeFailed: result?.instanceProbeFailed ?? caps.instanceProbeFailed,
+          otherInstancesRunning: result?.otherInstancesRunning ?? caps.otherInstancesRunning,
+        };
+
+        if (result?.available && result.version && isNewerVersion(result.version, caps.currentVersion)) {
+          if (shouldSuppressForSkipped(result.version, manual)) {
+            patchState({
+              status: 'up-to-date',
+              ...instancePatch,
+              lastCheckedAt: now,
+              error: null,
+              errorPhase: null,
+              errorCode: null,
+            });
+            return getAppUpdateState();
+          }
+          const notes =
+            manifest && compareSemver(manifest.version, result.version) === 0
+              ? buildReleaseNotesFromManifest(manifest, caps.platform, caps.bundleKind, result.body)
+              : buildFallbackReleaseNotes(result.version, result.date, result.body);
+
+          patchState({
+            status: 'available',
+            availableVersion: result.version,
+            updateSource: 'tauri-native',
+            ...instancePatch,
+            releaseNotes: notes,
+            lastCheckedAt: now,
+            error: null,
+            errorPhase: null,
+            errorCode: null,
+          });
+
+          if (state.mode === 'auto' && !manual) {
+            void runNativeAutoDownloadAndMaybeInstall(result.version);
+          }
+          return getAppUpdateState();
+        }
+
+        if (manifest && isNewerVersion(manifest.version, caps.currentVersion)) {
+          if (shouldSuppressForSkipped(manifest.version, manual)) {
+            patchState({ status: 'up-to-date', lastCheckedAt: now, error: null, errorPhase: null, errorCode: null });
+            return getAppUpdateState();
+          }
+          patchState({
+            status: 'available',
+            availableVersion: manifest.version,
+            updateSource: 'manifest-download',
+            ...instancePatch,
+            releaseNotes: buildReleaseNotesFromManifest(manifest, caps.platform, caps.bundleKind),
+            lastCheckedAt: now,
+            error: null,
+            errorPhase: null,
+            errorCode: null,
+          });
+          return getAppUpdateState();
+        }
+
+        patchState({
+          status: 'up-to-date',
+          availableVersion: null,
+          updateSource: 'none',
+          ...instancePatch,
+          releaseNotes: manifest ? buildReleaseNotesFromManifest(manifest, caps.platform, caps.bundleKind) : null,
+          lastCheckedAt: now,
+          error: null,
+          errorPhase: null,
+          errorCode: null,
+        });
+        return getAppUpdateState();
+      } catch (err) {
+        const manifest = await manifestPromise;
+        if (manifest && isNewerVersion(manifest.version, caps.currentVersion)) {
+          if (!shouldSuppressForSkipped(manifest.version, manual)) {
+            patchState({
+              status: 'available',
+              availableVersion: manifest.version,
+              updateSource: 'manifest-download',
+              releaseNotes: buildReleaseNotesFromManifest(manifest, caps.platform, caps.bundleKind),
+              lastCheckedAt: now,
+              error: null,
+              errorPhase: null,
+              errorCode: null,
+            });
+            return getAppUpdateState();
+          }
+        }
+        const rawErr = err instanceof Error ? err.message : String(err ?? '');
+        patchState({
+          status: manual ? 'error' : prevStatus === 'available' ? 'available' : 'idle',
+          lastCheckedAt: now,
+          error: manual ? rawErr || 'Could not reach the update server.' : null,
+          errorPhase: manual ? 'check' : null,
+          errorCode: manual ? (rawErr.includes('UPDATER_BUSY') ? 'busy' : 'offline') : null,
+        });
+        return getAppUpdateState();
+      }
+    }
+
+    // 1b) Tauri fallback (Windows MSI, Linux .deb, or unsigned local build): check desk2d.com/version.json
+    const manifest = await manifestPromise;
+    if (!manifest) {
+      patchState({
+        status: manual ? 'error' : prevStatus === 'available' ? 'available' : 'idle',
+        lastCheckedAt: now,
+        error: manual ? 'Could not reach desk2d.com to check for updates.' : null,
+        errorPhase: manual ? 'check' : null,
+        errorCode: manual ? 'offline' : null,
+      });
+      return getAppUpdateState();
+    }
+    if (isNewerVersion(manifest.version, caps.currentVersion) && !shouldSuppressForSkipped(manifest.version, manual)) {
+      patchState({
+        status: 'available',
+        availableVersion: manifest.version,
+        updateSource: 'manifest-download',
+        releaseNotes: buildReleaseNotesFromManifest(manifest, caps.platform, caps.bundleKind),
+        lastCheckedAt: now,
+        error: null,
+        errorPhase: null,
+        errorCode: null,
+      });
+      return getAppUpdateState();
+    }
+    patchState({
+      status: 'up-to-date',
+      availableVersion: null,
+      updateSource: 'none',
+      releaseNotes: buildReleaseNotesFromManifest(manifest, caps.platform, caps.bundleKind),
+      lastCheckedAt: now,
+      error: null,
+      errorPhase: null,
+      errorCode: null,
+    });
+    return getAppUpdateState();
+  }
+
+  // 2) Portable ZIP / Windows loopback launcher path (`/__check-update`)
+  if (state.runtime === 'desktop-loopback') {
+    if (!loopbackLauncherReady) {
+      // Honest error on manual check when launcher proxy is not running (never claim "up to date" without checking!).
+      patchState({
+        status: manual ? 'error' : 'idle',
+        lastCheckedAt: now,
+        error: manual ? 'Local launcher update endpoint is unavailable in this session.' : null,
+        errorPhase: manual ? 'check' : null,
+        errorCode: manual ? 'offline' : null,
+      });
+      return getAppUpdateState();
+    }
+    const manifest = await fetchManifestFromUrl('/__check-update', { loopbackProxy: true });
+    if (!manifest) {
+      patchState({
+        status: manual ? 'error' : prevStatus === 'available' ? 'available' : 'idle',
+        lastCheckedAt: now,
+        error: manual ? 'Could not reach desk2d.com to check for updates.' : null,
+        errorPhase: manual ? 'check' : null,
+        errorCode: manual ? 'offline' : null,
+      });
+      return getAppUpdateState();
+    }
+    if (isNewerVersion(manifest.version, state.currentVersion) && !shouldSuppressForSkipped(manifest.version, manual)) {
+      patchState({
+        status: 'available',
+        availableVersion: manifest.version,
+        updateSource: 'manifest-download',
+        releaseNotes: buildReleaseNotesFromManifest(manifest, state.platform, 'portable'),
+        lastCheckedAt: now,
+        error: null,
+        errorPhase: null,
+        errorCode: null,
+      });
+      return getAppUpdateState();
+    }
+    patchState({
+      status: 'up-to-date',
+      availableVersion: null,
+      updateSource: 'none',
+      releaseNotes: buildReleaseNotesFromManifest(manifest, state.platform, 'portable'),
+      lastCheckedAt: now,
+      error: null,
+      errorPhase: null,
+      errorCode: null,
+    });
+    return getAppUpdateState();
+  }
+
+  // 3) Online Web / PWA path (`desk2d.com/app/`) — strictly same-origin (`/version.json` + `./sw.js`)
+  if (state.runtime === 'web') {
+    const [swRes, manifest] = await Promise.all([
+      checkSwUpdateNow(),
+      fetchManifestFromUrl('/version.json'),
+    ]);
+
+    const manifestIsNewer = Boolean(manifest && isNewerVersion(manifest.version, state.currentVersion));
+    const swIsWaiting = swRes.waiting || swUpdateWaiting || hasWaitingSwWorker();
+
+    if (swIsWaiting) {
+      const targetVer = manifestIsNewer && manifest ? manifest.version : state.availableVersion;
+      if (shouldSuppressForSkipped(targetVer, manual)) {
+        patchState({ status: 'up-to-date', lastCheckedAt: now, error: null, errorPhase: null, errorCode: null });
+        return getAppUpdateState();
+      }
+      patchState({
+        status: 'ready-to-restart',
+        availableVersion: targetVer,
+        updateSource: 'sw',
+        releaseNotes: manifest ? buildReleaseNotesFromManifest(manifest, state.platform, 'web') : state.releaseNotes,
+        lastCheckedAt: now,
+        autoUpdateDeferredReason: computeDeferredReason(
+          { totalCount: 1, sameSessionCount: 1, otherSessionCount: 0, probeFailed: false },
+          state.mode,
+        ),
+        error: null,
+        errorPhase: null,
+        errorCode: null,
+      });
+      return getAppUpdateState();
+    }
+
+    if (manifestIsNewer && manifest) {
+      if (shouldSuppressForSkipped(manifest.version, manual)) {
+        patchState({ status: 'up-to-date', lastCheckedAt: now, error: null, errorPhase: null, errorCode: null });
+        return getAppUpdateState();
+      }
+      // Manifest announces a newer build while SW is still installing or not yet fetched.
+      // Keep status 'available' (NOT 'ready-to-restart') so applyAppUpdate verifies SW readiness first.
+      patchState({
+        status: 'available',
+        availableVersion: manifest.version,
+        updateSource: 'sw',
+        releaseNotes: buildReleaseNotesFromManifest(manifest, state.platform, 'web'),
+        lastCheckedAt: now,
+        error: swRes.installing ? 'Service worker is still preparing the new version.' : null,
+        errorPhase: swRes.installing ? 'download' : null,
+        errorCode: swRes.installing ? 'sw-not-ready' : null,
+      });
+      return getAppUpdateState();
+    }
+
+    // Honest offline detection on manual Web check: if both manifest fetch and SW check failed/unavailable, report error!
+    if (!manifest && (swRes.failed || !swRes.checked)) {
+      patchState({
+        status: manual ? 'error' : prevStatus === 'available' ? 'available' : 'idle',
+        lastCheckedAt: now,
+        error: manual ? 'Could not reach the server to check for updates (offline?).' : null,
+        errorPhase: manual ? 'check' : null,
+        errorCode: manual ? 'offline' : null,
+      });
+      return getAppUpdateState();
+    }
+
+    patchState({
+      status: 'up-to-date',
+      availableVersion: null,
+      updateSource: 'none',
+      releaseNotes: manifest ? buildReleaseNotesFromManifest(manifest, state.platform, 'web') : state.releaseNotes,
+      lastCheckedAt: now,
+      error: null,
+      errorPhase: null,
+      errorCode: null,
+    });
+    return getAppUpdateState();
+  }
+
+  patchState({
+    status: manual ? 'error' : 'idle',
+    lastCheckedAt: now,
+    error: manual ? 'Update checks are unavailable in this environment.' : null,
+    errorPhase: manual ? 'check' : null,
+    errorCode: manual ? 'offline' : null,
+  });
+  return getAppUpdateState();
+}
+
+export function checkForAppUpdates(options?: { manual?: boolean }): Promise<AppUpdateState> {
+  const manual = Boolean(options?.manual);
+  if (manual) {
+    if (manualCheckInFlight) return manualCheckInFlight;
+    const run = (async () => {
+      // If a background check is already running, wait for it to settle before performing a fresh manual check
+      // so errors and skipped versions are NEVER hidden by the background run.
+      if (bgCheckInFlight) {
+        try {
+          await bgCheckInFlight;
+        } catch {
+          // ignore
+        }
+      }
+      return performCheckForAppUpdates(true);
+    })().finally(() => {
+      manualCheckInFlight = null;
+    });
+    manualCheckInFlight = run;
+    return run;
+  }
+
+  if (manualCheckInFlight) return manualCheckInFlight;
+  if (bgCheckInFlight) return bgCheckInFlight;
+  const run = performCheckForAppUpdates(false).finally(() => {
+    bgCheckInFlight = null;
+  });
+  bgCheckInFlight = run;
+  return run;
+}
+
+/**
+ * Execute the primary update action when the user clicks "Update Now" / "Download & Install" / "Restart":
+ * - Enforces the shared CAD Save Gate BEFORE starting AND right before handoff (even if edited during download!).
+ * - Enforces multi-instance Windows check before native install.
+ * - Flushes autosave synchronously before exiting/reloading.
+ */
+export async function applyAppUpdate(options?: ApplyAppUpdateOptions): Promise<ApplyAppUpdateResult> {
+  if (applyInFlight || state.status === 'downloading' || state.status === 'installing') {
+    return { ok: false, action: 'noop', error: 'Update already in progress.' };
+  }
+  const allowDiscard = Boolean(options?.allowDiscardUnsaved);
+
+  const requiresRestartOrReload =
+    state.runtime === 'web' || state.updateSource === 'sw' || state.updateSource === 'tauri-native';
+
+  // Shared CAD Save Gate (pre-check)
+  if (requiresRestartOrReload && hasUnsavedWork && !allowDiscard) {
+    patchState({
+      autoUpdateDeferredReason: 'unsaved-work',
+      error: null,
+      errorPhase: null,
+      errorCode: 'unsaved-work',
+    });
+    return { ok: false, action: 'blocked-unsaved' };
+  }
+
+  applyInFlight = true;
+  try {
+    // 1) Web PWA or Portable ZIP Service Worker reload
+    if (state.runtime === 'web' || state.updateSource === 'sw') {
+      // Ensure a waiting SW is genuinely ready before reloading so we don't reload into the stale cache-first shell!
+      if (!hasWaitingSwWorker()) {
+        const swRes = await checkSwUpdateNow();
+        if (!swRes.waiting && !hasWaitingSwWorker()) {
+          patchState({
+            status: 'available',
+            error: 'New browser version is still preparing in the background. Please try again shortly.',
+            errorPhase: 'download',
+            errorCode: 'sw-not-ready',
+          });
+          return { ok: false, action: 'sw-not-ready' };
+        }
+      }
+
+      // Re-check CAD Save Gate after SW check
+      if (hasUnsavedWork && !allowDiscard) {
+        patchState({
+          status: 'ready-to-restart',
+          autoUpdateDeferredReason: 'unsaved-work',
+          error: null,
+          errorPhase: null,
+          errorCode: 'unsaved-work',
+        });
+        return { ok: false, action: 'blocked-unsaved' };
+      }
+
+      await runBeforeInstallFlush();
+
+      // CRITICAL: Re-check CAD Save Gate AFTER async autosave flush completes (last line before handoff!)
+      if (hasUnsavedWork && !allowDiscard) {
+        patchState({
+          status: 'ready-to-restart',
+          autoUpdateDeferredReason: 'unsaved-work',
+          error: null,
+          errorPhase: null,
+          errorCode: 'unsaved-work',
+        });
+        return { ok: false, action: 'blocked-unsaved' };
+      }
+
+      setSwReloadAbortedHandler(() => {
+        if (state.status === 'installing') {
+          patchState({
+            status: 'ready-to-restart',
+            autoUpdateDeferredReason: computeDeferredReason(
+              { totalCount: 1, sameSessionCount: 1, otherSessionCount: 0, probeFailed: false },
+              state.mode,
+            ),
+            ...(hasUnsavedWork ? { errorCode: 'unsaved-work' as AppUpdateErrorCode } : {}),
+          });
+        }
+      });
+
+      patchState({ status: 'installing', error: null, errorPhase: null, errorCode: null });
+      const applied = applyPendingSwUpdate({
+        allowReloadWithoutWaiting: false,
+        allowDiscardUnsaved: allowDiscard,
+      });
+      if (!applied) {
+        if (hasUnsavedWork && !allowDiscard) {
+          patchState({
+            status: 'ready-to-restart',
+            autoUpdateDeferredReason: 'unsaved-work',
+            error: null,
+            errorPhase: null,
+            errorCode: 'unsaved-work',
+          });
+          return { ok: false, action: 'blocked-unsaved' };
+        }
+        patchState({
+          status: 'available',
+          error: 'New browser version is not yet ready to activate.',
+          errorPhase: 'download',
+          errorCode: 'sw-not-ready',
+        });
+        return { ok: false, action: 'sw-not-ready' };
+      }
+      return { ok: true, action: 'reloaded' };
+    }
+
+    // 2) Native Tauri in-app updater
+    const invoke = getActiveTauriInvoke();
+    if (state.updateSource === 'tauri-native' && invoke && state.nativeUpdaterConfigured && state.nativeInstallSupported) {
+      const targetVersion = state.availableVersion;
+      const needsDownload = state.status !== 'ready-to-restart';
+      let downloadDone = !needsDownload;
+      let pollId: ReturnType<typeof setInterval> | null = null;
+      try {
+        if (needsDownload) {
+          patchState({
+            status: 'downloading',
+            downloadProgress: 0,
+            downloadedBytes: 0,
+            totalBytes: null,
+            error: null,
+            errorPhase: null,
+            errorCode: null,
+          });
+          pollId = setInterval(() => {
+            void invoke('get_desktop_update_progress')
+              .then((raw) => {
+                const prog = normalizeProgress(raw);
+                if (!prog) return;
+                const pct = prog.total ? Math.min(100, Math.round((prog.downloaded / prog.total) * 100)) : null;
+                patchState({
+                  downloadedBytes: prog.downloaded,
+                  totalBytes: prog.total,
+                  downloadProgress: pct,
+                });
+              })
+              .catch(() => undefined);
+          }, PROGRESS_POLL_INTERVAL_MS);
+          await invoke('download_desktop_update', { expectedVersion: targetVersion });
+          clearInterval(pollId);
+          pollId = null;
+          downloadDone = true;
+        }
+
+        // CRITICAL: Re-check CAD Save Gate after download completes!
+        if (hasUnsavedWork && !allowDiscard) {
+          patchState({
+            status: 'ready-to-restart',
+            downloadProgress: 100,
+            autoUpdateDeferredReason: 'unsaved-work',
+            error: null,
+            errorPhase: null,
+            errorCode: 'unsaved-work',
+          });
+          return { ok: false, action: 'blocked-unsaved' };
+        }
+
+        // CRITICAL: Hard-block if ANY other Desk2D window/RDS session is open or process probe fails!
+        const preFlushProbe = await refreshRunningInstanceProbe(invoke);
+        const preFlushInstBlock = computeInstanceDeferredReason(preFlushProbe);
+        if (preFlushInstBlock) {
+          patchState({
+            status: 'ready-to-restart',
+            downloadProgress: 100,
+            ...instanceProbePatch(preFlushProbe),
+            autoUpdateDeferredReason: preFlushInstBlock,
+            error: null,
+            errorPhase: null,
+            errorCode: preFlushInstBlock as AppUpdateErrorCode,
+          });
+          return { ok: false, action: 'blocked-multi-instance' };
+        }
+
+        await runBeforeInstallFlush();
+
+        // CRITICAL: Re-check CAD Save Gate AND running instances AFTER async autosave flush completes!
+        if (hasUnsavedWork && !allowDiscard) {
+          patchState({
+            status: 'ready-to-restart',
+            downloadProgress: 100,
+            autoUpdateDeferredReason: 'unsaved-work',
+            error: null,
+            errorPhase: null,
+            errorCode: 'unsaved-work',
+          });
+          return { ok: false, action: 'blocked-unsaved' };
+        }
+
+        const postFlushProbe = await refreshRunningInstanceProbe(invoke);
+        const postFlushInstBlock = computeInstanceDeferredReason(postFlushProbe);
+        if (postFlushInstBlock) {
+          patchState({
+            status: 'ready-to-restart',
+            downloadProgress: 100,
+            ...instanceProbePatch(postFlushProbe),
+            autoUpdateDeferredReason: postFlushInstBlock,
+            error: null,
+            errorPhase: null,
+            errorCode: postFlushInstBlock as AppUpdateErrorCode,
+          });
+          return { ok: false, action: 'blocked-multi-instance' };
+        }
+
+        // FINAL synchronous CAD Save Gate check after the last await (zero awaits before install IPC!)
+        if (hasUnsavedWork && !allowDiscard) {
+          patchState({
+            status: 'ready-to-restart',
+            downloadProgress: 100,
+            autoUpdateDeferredReason: 'unsaved-work',
+            error: null,
+            errorPhase: null,
+            errorCode: 'unsaved-work',
+          });
+          return { ok: false, action: 'blocked-unsaved' };
+        }
+
+        patchState({
+          status: 'installing',
+          downloadProgress: 100,
+          error: null,
+          errorPhase: null,
+          errorCode: null,
+        });
+        await invoke('install_desktop_update', {
+          expectedVersion: targetVersion,
+        });
+        return { ok: true, action: 'installed' };
+      } catch (err) {
+        if (pollId) clearInterval(pollId);
+        const msg = err instanceof Error ? err.message : String(err ?? 'Update installation failed.');
+        if (msg.includes('WIX_INSTALL_CONFLICT') || msg.includes('INSTALL_SCOPE_MISMATCH')) {
+          patchState({
+            status: 'available',
+            nativeInstallSupported: false,
+            updateSource: 'manifest-download',
+            downloadProgress: null,
+            autoUpdateDeferredReason: null,
+            error: null,
+            errorPhase: null,
+            errorCode: null,
+          });
+          return { ok: false, action: 'noop', error: msg };
+        }
+        if (
+          msg.includes('OTHER_INSTANCES_RUNNING') ||
+          msg.includes('OTHER_SESSIONS_RUNNING') ||
+          msg.includes('INSTANCE_PROBE_FAILED')
+        ) {
+          const reason: AppUpdateDeferredReason = msg.includes('INSTANCE_PROBE_FAILED')
+            ? 'instance-probe-failed'
+            : msg.includes('OTHER_SESSIONS_RUNNING')
+              ? 'other-sessions'
+              : 'other-instances';
+          patchState({
+            status: 'ready-to-restart',
+            downloadProgress: 100,
+            otherInstancesRunning: true,
+            instanceProbeFailed: reason === 'instance-probe-failed',
+            otherSessionInstanceCount: reason === 'other-sessions' ? Math.max(1, state.otherSessionInstanceCount) : state.otherSessionInstanceCount,
+            runningInstanceCount: reason === 'instance-probe-failed' ? 0 : Math.max(2, state.runningInstanceCount),
+            autoUpdateDeferredReason: reason,
+            error: null,
+            errorPhase: null,
+            errorCode: reason as AppUpdateErrorCode,
+          });
+          return { ok: false, action: 'blocked-multi-instance' };
+        }
+        const phase: AppUpdateErrorPhase = !downloadDone ? 'download' : 'install';
+        patchState({
+          status: !downloadDone ? 'available' : 'ready-to-restart',
+          downloadProgress: phase === 'download' ? null : 100,
+          error: msg,
+          errorPhase: phase,
+          errorCode: msg.includes('UPDATER_BUSY') ? 'busy' : 'generic',
+        });
+        return { ok: false, action: 'noop', error: msg };
+      }
+    }
+
+    // 3) Direct download fallback (Windows MSI, Portable ZIP, Linux .deb, unsigned Tauri)
+    const dlUrl = state.releaseNotes?.downloadUrl ?? DESK2D_RELEASES_URL;
+    const opened = await openAllowedUpdateUrl(dlUrl);
+    if (opened) {
+      return { ok: true, action: 'opened-download' };
+    }
+    const msg = 'Could not open the download link in your browser.';
+    patchState({ error: msg, errorPhase: 'download', errorCode: 'generic' });
+    return { ok: false, action: 'noop', error: msg };
+  } finally {
+    applyInFlight = false;
+  }
+}
+
+export function initAppUpdater(options: InitAppUpdaterOptions): void {
+  if (initialized) return;
+  initialized = true;
+
+  storageRef = options.storage;
+  fetchImpl = options.fetchFn ?? null;
+  tauriInvokeOverride = options.tauriInvoke;
+  onBeforeInstallFlushCb = options.onBeforeInstallFlush ?? null;
+  startupDelayMsSetting = options.startupDelayMs ?? AUTO_CHECK_STARTUP_DELAY_MS;
+
+  const runtime = options.runtime ?? detectRuntimeMode();
+  const platform = options.platform ?? detectDesktopPlatform();
+  const defaultMode = getDefaultAppUpdateMode(runtime);
+  const mode = readAppUpdateMode(defaultMode, storageRef);
+  const skippedVersion = readSkippedUpdateVersion(storageRef);
+
+  setSwUpdateMode(mode);
+
+  state = {
+    ...createInitialState(options.currentVersion, runtime, platform),
+    mode,
+    skippedVersion,
+  };
+  emit();
+
+  if (mode !== 'off' && Number.isFinite(startupDelayMsSetting) && (runtime === 'tauri' || runtime === 'web')) {
+    startupTimer = setTimeout(() => {
+      startupTimer = null;
+      if (state.mode !== 'off') {
+        void checkForAppUpdates({ manual: false });
+      }
+    }, Math.max(0, startupDelayMsSetting));
+  }
+
+  if (Number.isFinite(startupDelayMsSetting) && (runtime === 'tauri' || runtime === 'web' || runtime === 'desktop-loopback')) {
+    periodicTimer = setInterval(() => {
+      if (state.mode !== 'off') {
+        void checkForAppUpdates({ manual: false });
+      }
+    }, AUTO_CHECK_INTERVAL_MS);
+
+    if (typeof document !== 'undefined') {
+      visibilityHandler = () => {
+        if (document.visibilityState !== 'visible' || state.mode === 'off') return;
+        const last = state.lastCheckedAt ?? 0;
+        if (Date.now() - last >= AUTO_CHECK_INTERVAL_MS) {
+          void checkForAppUpdates({ manual: false });
+        }
+      };
+      document.addEventListener('visibilitychange', visibilityHandler);
+    }
+  }
+}
+
+export function hasActionableAppUpdate(s: AppUpdateState): boolean {
+  return (
+    s.status === 'available' ||
+    s.status === 'downloading' ||
+    s.status === 'ready-to-restart' ||
+    s.status === 'installing'
+  );
+}
+
+/** Test-only reset helper (no-op in production runtime). */
+export function _resetAppUpdaterForTest(): void {
+  if (startupTimer) {
+    clearTimeout(startupTimer);
+    startupTimer = null;
+  }
+  if (periodicTimer) {
+    clearInterval(periodicTimer);
+    periodicTimer = null;
+  }
+  if (visibilityHandler && typeof document !== 'undefined') {
+    document.removeEventListener('visibilitychange', visibilityHandler);
+    visibilityHandler = null;
+  }
+  setSwReloadAbortedHandler(null);
+  initialized = false;
+  storageRef = undefined;
+  fetchImpl = null;
+  tauriInvokeOverride = undefined;
+  onBeforeInstallFlushCb = null;
+  startupDelayMsSetting = AUTO_CHECK_STARTUP_DELAY_MS;
+  hasUnsavedWork = false;
+  hasUserDrawingOpen = false;
+  loopbackLauncherReady = false;
+  swUpdateWaiting = false;
+  bgCheckInFlight = null;
+  manualCheckInFlight = null;
+  applyInFlight = false;
+  autoDownloadTriggeredVersion = null;
+  state = createInitialState();
+  listeners.clear();
+}
