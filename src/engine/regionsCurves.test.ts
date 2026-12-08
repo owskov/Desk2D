@@ -277,7 +277,8 @@ describe('REGION & 2D booleans — verb-first, keep originals, clear messages', 
       const ghost = computeCommandPreview(gradientState, point, mixed).entities.find((e) => e.type === 'gradient');
       const filled = apply(mixed, handleCommandPoint(gradientState, point, mixed, 0.004));
       const gradient = filled.entities.find((e) => e.type === 'gradient')!;
-      expect(gradient?.loops.map((loop) => loop.length)).toEqual([256, 256]);
+      expect(gradient?.loops).toHaveLength(2);
+      expect(pointInLoops(point, gradient.loops)).toBe(true);
       expect(pointInLoops({ x: 200, y: 150 }, gradient.loops)).toBe(false);
       expect(ghost?.loops).toEqual(gradient.loops);
       const hatchState = createSuperHatchFillState(mixed, { ...DEFAULT_SUPERHATCH_OPTIONS, items: ['T'] });
@@ -406,8 +407,9 @@ describe('REGION & 2D booleans — verb-first, keep originals, clear messages', 
     }
   });
 
-  it.each([65, 256])('chooses the same %i-point REGION inside and on a coincident edge', (segments) => {
+  it.each([65, 256])('keeps the larger cutout in a %i-point REGION in both selection orders', (segments) => {
     const doc = createBlankDocument('coincident circles', 'mm');
+    doc.blocks = { T: tileBlock('T', 4, 4) };
     const outer = circle('outer', 0, 0, 40);
     const sample = (radius: number, phase = 0) => Array.from({ length: segments }, (_, i) => {
       const angle = phase + 2 * Math.PI * i / segments;
@@ -415,13 +417,57 @@ describe('REGION & 2D booleans — verb-first, keep originals, clear messages', 
     });
     const small: CadEntity = { ...base, id: 'small', type: 'region', loops: [sample(40, 0.013), sample(1).reverse()] };
     const large: CadEntity = { ...base, id: 'large', type: 'region', loops: [sample(40, 0.015), sample(6).reverse()] };
-    for (const entities of [[outer, small, large], [outer, large, small]]) {
+    const options = { ...DEFAULT_SUPERHATCH_OPTIONS, items: ['T'] };
+    const pick = { x: 39.999, y: 0 };
+    const edgePick = { x: 40.001, y: 0 };
+    const cutout = { x: 3, y: 0 };
+    const material = { x: 7, y: 0 };
+    for (const entities of [[outer, small, large], [outer, large, small], [small, large], [large, small]]) {
       const current = { ...doc, entities };
-      const inside = detectFillArea(current, { x: 39.999, y: 0 }).loops!;
-      const edge = fillAreaOfShape(current, outer, { x: 40.001, y: 0 });
+      const inside = detectFillArea(current, pick).loops!;
+      for (const shape of entities) expect(fillAreaOfShape(current, shape, edgePick)).toEqual(inside);
+      expect(pointInLoops(cutout, inside)).toBe(false);
+      expect(pointInLoops(material, inside)).toBe(true);
+      const selection = new Set(entities.map(({ id }) => id));
+      for (const [command, type] of [['HATCH', 'hatch'], ['GRADIENT', 'gradient']] as const) {
+        const selected = startCommand(command, current, selection);
+        const started = startCommand(command, current, new Set()).nextState!;
+        for (const result of [selected, handleCommandPoint(started, pick, current, 0.1)]) {
+          const fill = apply(current, result).entities.find((e) => e.type === 'hatch' || e.type === 'gradient');
+          expect(result.pushUndo).toBe(true);
+          expect(fill?.type).toBe(type);
+          expect(fill?.loops).toEqual(inside);
+        }
+      }
+      const [area] = groupSelectedFillAreas(entities);
+      const superHatch = createSuperHatchFillState(current, options);
+      const inserts = apply(current, applySuperHatchFill(current, area, options, {})).entities.filter((e) => e.type === 'insert');
+      expect(pointInLoops(cutout, area)).toBe(false);
+      expect(inserts.length).toBeGreaterThan(0);
+      for (const point of [pick, edgePick]) {
+        const placed = apply(current, handleCommandPoint(superHatch, point, current, 0.1)).entities.filter((e) => e.type === 'insert');
+        expect(placed.map((e) => e.clipPolygon)).toEqual(inserts.map((e) => e.clipPolygon));
+      }
+    }
+  });
+
+  it('resolves equal-area cutouts on coincident regions consistently when the document order changes', () => {
+    const doc = createBlankDocument('equal cutouts', 'mm');
+    const sample = (x: number, radius: number) => Array.from({ length: 64 }, (_, i) => ({
+      x: x + radius * Math.cos(i * Math.PI / 32),
+      y: radius * Math.sin(i * Math.PI / 32),
+    }));
+    const left = { ...base, id: 'left', type: 'region' as const, loops: [sample(0, 40), sample(-7, 4)] };
+    const right = { ...base, id: 'right', type: 'region' as const, loops: [sample(0, 40), sample(7, 4)] };
+    for (const entities of [[left, right], [right, left]]) {
+      const current = { ...doc, entities };
+      const selected = groupSelectedFillAreas(entities)[0];
+      const inside = detectFillArea(current, { x: 30, y: 0 }).loops;
+      const edge = fillAreaOfShape(current, right, { x: 40.001, y: 0 });
+      expect(selected).toEqual(inside);
       expect(edge).toEqual(inside);
-      expect(pointInLoops({ x: 3, y: 0 }, inside)).toBe(false);
-      expect(pointInLoops({ x: 7, y: 0 }, inside)).toBe(true);
+      expect(pointInLoops({ x: -7, y: 0 }, selected)).toBe(false);
+      expect(pointInLoops({ x: 7, y: 0 }, selected)).toBe(true);
     }
   });
 
@@ -500,7 +546,7 @@ describe('REGION & 2D booleans — verb-first, keep originals, clear messages', 
     expect(holeIndex).toBeGreaterThanOrEqual(0);
     const resized = { ...filled, entities: filled.entities.map((e) => e.id === 'tree' ? { ...e, radius: 44 } : e) };
     const updated = syncAssociativeHatches(resized).entities.find((e) => e.type === 'gradient')!;
-    expect(updated.loops[holeIndex]).toHaveLength(256);
+    expect(updated.loops[holeIndex]).toHaveLength(original.loops[holeIndex].length);
     expect(Math.max(...updated.loops[holeIndex].map((p) => Math.hypot(p.x - 200, p.y - 150)))).toBeCloseTo(44, 8);
     const angle = Math.PI / 64;
     const rim = { x: 200 + 39.958 * Math.cos(angle), y: 150 + 39.958 * Math.sin(angle) };

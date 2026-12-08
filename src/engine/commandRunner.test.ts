@@ -69,16 +69,23 @@ describe('Command Engine — Interactive AutoCAD Workflows', () => {
     }
   });
 
-  it('hatches a thin ring consistently when only the inner circle was converted to a REGION', () => {
+  it.each([
+    [64, 0], [65, 0], [256, 0],
+    [64, 0.005], [65, 0.005], [256, 0.005],
+  ])('keeps thin ring coverage and the live circle for a %i-point REGION offset by %f', async (segments, offset) => {
+    const { parseDxf, writeDxf } = await import('@dxf/index');
     const doc = createBlankDocument();
+    const innerRadius = 39.96;
     const outer = { ...makeBaseProps(doc), type: 'circle' as const, center: { x: 0, y: 0 }, radius: 40 };
     const at = (radius: number, angle: number) => ({ x: radius * Math.cos(angle), y: radius * Math.sin(angle) });
     const inner = { ...makeBaseProps(doc), type: 'region' as const, loops: [
-      Array.from({ length: 256 }, (_, i) => at(39.96, i * Math.PI / 128)),
+      Array.from({ length: segments }, (_, i) => {
+        const { x, y } = at(innerRadius, i * 2 * Math.PI / segments);
+        return { x: x + offset, y };
+      }),
     ] };
     doc.entities = [outer, inner];
     const band = at(39.98, Math.PI / 64);
-    const insideHole = at(39.958, Math.PI / 64);
     const nounFirst = startCommand('HATCH', doc, new Set(doc.entities.map((e) => e.id)));
     const started = startCommand('HATCH', doc, new Set());
     const verbFirst = handleCommandPoint(started.nextState!, band, doc, 0.01);
@@ -86,9 +93,14 @@ describe('Command Engine — Interactive AutoCAD Workflows', () => {
       const hatch = result.docPatch!(doc).entities.find((e) => e.type === 'hatch');
       if (hatch?.type !== 'hatch') throw new Error('Missing thin ring hatch');
       expect(hatch.loops).toHaveLength(2);
-      expect(pointInLoops(band, hatch.loops)).toBe(true);
-      expect(pointInLoops(insideHole, hatch.loops)).toBe(false);
       expect(hatch.associativeIds).toEqual([outer.id, null]);
+      const exported = parseDxf(writeDxf(result.docPatch!(doc)), 'thin-ring.dxf').entities.find((e) => e.type === 'hatch');
+      expect(exported?.loops).toHaveLength(2);
+      for (const phase of [Math.PI / 64, Math.PI / 256, Math.PI / 512]) {
+        const innerEdge = offset * Math.cos(phase) + Math.sqrt(innerRadius ** 2 - (offset * Math.sin(phase)) ** 2);
+        expect(pointInLoops(at((innerEdge + 40) / 2, phase), exported!.loops)).toBe(true);
+        expect(pointInLoops(at(innerEdge - 0.002, phase), exported!.loops)).toBe(false);
+      }
     }
   });
 
