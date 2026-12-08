@@ -659,6 +659,7 @@ enum TxnMarker {
     },
     Committed {
         hive: WalHive,
+        committed_id: String,
     },
     Invalid,
 }
@@ -667,7 +668,7 @@ impl TxnMarker {
     #[cfg_attr(not(windows), allow(dead_code))]
     fn hive(&self) -> Option<WalHive> {
         match self {
-            TxnMarker::Pending { hive, .. } | TxnMarker::Committed { hive } => Some(*hive),
+            TxnMarker::Pending { hive, .. } | TxnMarker::Committed { hive, .. } => Some(*hive),
             TxnMarker::Absent | TxnMarker::Invalid => None,
         }
     }
@@ -713,7 +714,10 @@ fn parse_txn_marker_bytes(raw: Option<&[u8]>) -> TxnMarker {
         if !is_valid_file_id_128(id) {
             return TxnMarker::Invalid;
         }
-        return TxnMarker::Committed { hive };
+        return TxnMarker::Committed {
+            hive,
+            committed_id: id.to_string(),
+        };
     }
     let Some(rest) = s.strip_prefix("PENDING|") else {
         return TxnMarker::Invalid;
@@ -742,20 +746,26 @@ enum StartupRecoveryAction {
     AbortPreserveArtifacts,
     CleanUpOnly,
     RestoreUninstOnly,
+    /// Returned when a `PENDING` swap already replaced `desk2d.exe` and `desk2d.exe.preupdate`
+    /// still exists. Startup recovery executes from the running `desk2d.exe` image, so it NEVER
+    /// attempts to overwrite `desk2d.exe` in place and instead preserves all artifacts for
+    /// elevated NSIS `Desk2DReconcilePriorTxn` to perform the two-binary rollback.
     RestoreBoth,
 }
 
 /// Decides how startup recovery should reconcile two-phase `desk2d.txn` and `.preupdate` backups:
 /// - `Invalid`: fail closed (`AbortPreserveArtifacts`).
-/// - `Committed { .. }`: `NSIS_HOOK_POSTINSTALL` verified both binaries, flushed `DisplayVersion`,
-///   and durably wrote `COMMITTED|...` BEFORE touching any backups -> ALWAYS `CleanUpOnly` (never
-///   roll back a committed update!).
+/// - `Committed { committed_id, .. }`: `NSIS_HOOK_POSTINSTALL` verified both binaries and durably
+///   wrote `COMMITTED|...` BEFORE touching any backups. Verify the live installation is STILL
+///   intact (`live_main_file_id == Some(committed_id)` AND `uninst_exists`) before allowing
+///   `CleanUpOnly`; otherwise fail closed (`AbortPreserveArtifacts`) so surviving backups are
+///   never discarded while the live installation is incomplete or mismatched.
 /// - `Pending { committed_id, .. }`: uncommitted!
 ///   * If `live_main_file_id` is unreadable/missing: fail closed (`AbortPreserveArtifacts`).
 ///   * If `live == committed_id`: POSTINSTALL never wrote `COMMITTED|` -> `RestoreBoth` when
-///     `main_pre_exists` (startup recovery explicitly refuses to overwrite running `desk2d.exe`
-///     and preserves ALL artifacts for elevated NSIS `Desk2DReconcilePriorTxn`), or
-///     `AbortPreserveArtifacts` if `main_pre` is unexpectedly missing.
+///     `main_pre_exists` (handled exclusively by elevated NSIS `Desk2DReconcilePriorTxn`;
+///     startup recovery preserves all artifacts), or `AbortPreserveArtifacts` if `main_pre` is
+///     unexpectedly missing.
 ///   * If `live != committed_id`: `desk2d.exe` is STILL the old binary -> restore
 ///     `uninstall.exe.preupdate` if present (`RestoreUninstOnly`), else `CleanUpOnly`.
 /// - `Absent`: heal missing `uninstall.exe` from `uninstall.exe.preupdate` if present; otherwise
@@ -770,7 +780,13 @@ fn decide_startup_recovery(
 ) -> StartupRecoveryAction {
     match marker {
         TxnMarker::Invalid => StartupRecoveryAction::AbortPreserveArtifacts,
-        TxnMarker::Committed { .. } => StartupRecoveryAction::CleanUpOnly,
+        TxnMarker::Committed { committed_id, .. } => {
+            if live_main_file_id == Some(committed_id.as_str()) && uninst_exists {
+                StartupRecoveryAction::CleanUpOnly
+            } else {
+                StartupRecoveryAction::AbortPreserveArtifacts
+            }
+        }
         TxnMarker::Pending { committed_id, .. } => {
             let Some(live) = live_main_file_id else {
                 return StartupRecoveryAction::AbortPreserveArtifacts;
@@ -1637,17 +1653,59 @@ mod win_assoc {
         checked_any_non_root && checked_root
     }
 
+    #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+    enum EntryState {
+        Absent,
+        PresentRegular,
+        PresentReparse,
+        Error,
+    }
+
+    /// Inspects the directory entry itself via `GetFileAttributesW` (never follows symlinks!).
+    /// Distinguishes confirmed absence (`ERROR_FILE_NOT_FOUND` / `ERROR_PATH_NOT_FOUND`), regular
+    /// non-directory/non-reparse files, reparse points (including dangling symlinks), and
+    /// directories / transient errors (`STATUS_DELETE_PENDING`, `ERROR_ACCESS_DENIED`, etc.).
+    fn probe_dir_entry(path: &std::path::Path) -> EntryState {
+        const INVALID_FILE_ATTRIBUTES: DWORD = 0xFFFF_FFFF;
+        const FILE_ATTRIBUTE_DIRECTORY: DWORD = 0x0010;
+        const FILE_ATTRIBUTE_REPARSE_POINT: DWORD = 0x0400;
+
+        let attr = unsafe { GetFileAttributesW(path_to_wide(path).as_ptr()) };
+        if attr == INVALID_FILE_ATTRIBUTES {
+            let err = unsafe { GetLastError() };
+            if err == (ERROR_FILE_NOT_FOUND as DWORD) || err == ERROR_PATH_NOT_FOUND {
+                EntryState::Absent
+            } else {
+                EntryState::Error
+            }
+        } else if (attr & FILE_ATTRIBUTE_REPARSE_POINT) != 0 {
+            EntryState::PresentReparse
+        } else if (attr & FILE_ATTRIBUTE_DIRECTORY) != 0 {
+            EntryState::Error
+        } else {
+            EntryState::PresentRegular
+        }
+    }
+
     fn move_file_replace(src: &std::path::Path, dst: &std::path::Path) -> bool {
         const INVALID_FILE_ATTRIBUTES: DWORD = 0xFFFF_FFFF;
+        const FILE_ATTRIBUTE_DIRECTORY: DWORD = 0x0010;
         const FILE_ATTRIBUTE_REPARSE_POINT: DWORD = 0x0400;
         const FILE_ATTRIBUTE_NORMAL: DWORD = 0x80;
         // MOVEFILE_REPLACE_EXISTING (0x1) | MOVEFILE_WRITE_THROUGH (0x8) = 0x9 (matches NSIS)
         const MOVEFILE_REPLACE_WRITE_THROUGH: DWORD = 0x9;
 
+        // Never move a reparse point, directory, or inaccessible source into a live binary slot.
+        if probe_dir_entry(src) != EntryState::PresentRegular {
+            return false;
+        }
         let src_w = path_to_wide(src);
         let dst_w = path_to_wide(dst);
         let dst_attr = unsafe { GetFileAttributesW(dst_w.as_ptr()) };
-        if dst_attr != INVALID_FILE_ATTRIBUTES && (dst_attr & FILE_ATTRIBUTE_REPARSE_POINT) == 0 {
+        if dst_attr != INVALID_FILE_ATTRIBUTES {
+            if (dst_attr & (FILE_ATTRIBUTE_REPARSE_POINT | FILE_ATTRIBUTE_DIRECTORY)) != 0 {
+                return false;
+            }
             unsafe {
                 SetFileAttributesW(dst_w.as_ptr(), FILE_ATTRIBUTE_NORMAL);
             }
@@ -1655,13 +1713,16 @@ mod win_assoc {
         unsafe { MoveFileExW(src_w.as_ptr(), dst_w.as_ptr(), MOVEFILE_REPLACE_WRITE_THROUGH) != 0 }
     }
 
+    fn same_ntfs_dir(a: &std::path::Path, b: &std::path::Path) -> bool {
+        match (get_file_id_128(a), get_file_id_128(b)) {
+            (Ok(Some(id_a)), Ok(Some(id_b))) => id_a == id_b,
+            _ => false,
+        }
+    }
+
     fn verify_wal_hive_owns_dir(dir: &std::path::Path, hive: super::WalHive) -> bool {
         const DESK2D_UNINST_KEY: &str =
             "Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\Desk2D";
-        let target_canon = canonicalize_win_dir(&dir.to_string_lossy());
-        if target_canon.is_empty() {
-            return false;
-        }
         #[cfg(target_arch = "x86")]
         let view_flag = KEY_WOW64_32KEY;
         #[cfg(not(target_arch = "x86"))]
@@ -1670,14 +1731,18 @@ mod win_assoc {
             super::WalHive::Hklm => HKEY_LOCAL_MACHINE,
             super::WalHive::Hkcu => HKEY_CURRENT_USER,
         };
-        reg_read_string_with_sam(
+        let Some(loc) = reg_read_string_with_sam(
             root,
             DESK2D_UNINST_KEY,
             Some("InstallLocation"),
             KEY_READ | view_flag,
-        )
-        .map(|loc| canonicalize_win_dir(&loc) == target_canon)
-        .unwrap_or(false)
+        ) else {
+            return false;
+        };
+        let Some(clean_loc) = super::clean_win_dir_preserve_case(&loc) else {
+            return false;
+        };
+        same_ntfs_dir(std::path::Path::new(&clean_loc), dir)
     }
 
     fn reconcile_display_version_for_dir(
@@ -1687,10 +1752,6 @@ mod win_assoc {
     ) -> bool {
         const DESK2D_UNINST_KEY: &str =
             "Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\Desk2D";
-        let target_canon = canonicalize_win_dir(&dir.to_string_lossy());
-        if target_canon.is_empty() {
-            return required_flush_hive.is_none();
-        }
         #[cfg(target_arch = "x86")]
         let view_flag = KEY_WOW64_32KEY;
         #[cfg(not(target_arch = "x86"))]
@@ -1702,7 +1763,8 @@ mod win_assoc {
         let sam_write_flush = KEY_QUERY_VALUE | KEY_SET_VALUE | view_flag;
 
         // When a WAL record names its owning hive (HKLM or HKCU), positively identify and flush
-        // THAT EXACT hive + arch view (never returning true on zero matches or a stale sibling hive).
+        // THAT EXACT hive + arch view by 128-bit NTFS/ReFS directory identity (immune to NTFS
+        // per-directory case sensitivity, never returning true on zero matches or a sibling hive).
         if let Some(hive) = required_flush_hive {
             let root = match hive {
                 super::WalHive::Hklm => HKEY_LOCAL_MACHINE,
@@ -1716,7 +1778,10 @@ mod win_assoc {
             ) else {
                 return false;
             };
-            if canonicalize_win_dir(&loc) != target_canon {
+            let Some(clean_loc) = super::clean_win_dir_preserve_case(&loc) else {
+                return false;
+            };
+            if !same_ntfs_dir(std::path::Path::new(&clean_loc), dir) {
                 return false;
             }
             let current_reg = reg_read_string_with_sam(
@@ -1759,6 +1824,16 @@ mod win_assoc {
             return rc_set == ERROR_SUCCESS && rc_flush == ERROR_SUCCESS;
         }
 
+        let dir_ntfs_id = get_file_id_128(dir).ok().flatten();
+        let target_canon = if dir_ntfs_id.is_none() {
+            canonicalize_win_dir(&dir.to_string_lossy())
+        } else {
+            String::new()
+        };
+        if dir_ntfs_id.is_none() && target_canon.is_empty() {
+            return true;
+        }
+
         let mut all_ok = true;
         for root in [HKEY_CURRENT_USER, HKEY_LOCAL_MACHINE] {
             let Some(loc) = reg_read_string_with_sam(
@@ -1769,7 +1844,15 @@ mod win_assoc {
             ) else {
                 continue;
             };
-            if canonicalize_win_dir(&loc) != target_canon {
+            let dir_matches = if let Some(ref target_id) = dir_ntfs_id {
+                super::clean_win_dir_preserve_case(&loc)
+                    .and_then(|c| get_file_id_128(std::path::Path::new(&c)).ok().flatten())
+                    .map(|loc_id| &loc_id == target_id)
+                    .unwrap_or(false)
+            } else {
+                canonicalize_win_dir(&loc) == target_canon
+            };
+            if !dir_matches {
                 continue;
             }
             let current_reg = reg_read_string_with_sam(
@@ -1831,7 +1914,8 @@ mod win_assoc {
 
     /// Reads the canonical 128-bit NTFS/ReFS Volume Serial + File ID
     /// (`"XXXXXXXX:XXXXXXXX:XXXXXXXX:XXXXXXXX:XXXXXXXX:XXXXXXXX"`, 53 chars) via
-    /// `GetFileInformationByHandleEx(FileIdInfo = 18)`, matching NSIS `Desk2DGetFileId`.
+    /// `GetFileInformationByHandleEx(FileIdInfo = 18)` for BOTH regular files and directories,
+    /// matching NSIS `Desk2DGetFileId`.
     /// Fails closed (`Err(())`) on filesystems without stable 128-bit FileIdInfo (such as
     /// FAT32/exFAT, whose directory-offset file IDs mutate on rename) and distinguishes confirmed
     /// absence (`Ok(None)` on error 2/3) from other open/query errors (`Err(())`).
@@ -1839,7 +1923,9 @@ mod win_assoc {
         const FILE_READ_ATTRIBUTES: DWORD = 0x0080;
         const FILE_SHARE_ALL: DWORD = 7;
         const OPEN_EXISTING: DWORD = 3;
-        const FILE_FLAG_OPEN_REPARSE_POINT: DWORD = 0x0020_0000;
+        // FILE_FLAG_BACKUP_SEMANTICS (0x0200_0000) | FILE_FLAG_OPEN_REPARSE_POINT (0x0020_0000)
+        // works identically on regular files AND NTFS/ReFS directories without admin privileges.
+        const FILE_FLAG_BACKUP_AND_OPEN_REPARSE: DWORD = 0x0220_0000;
         const INVALID_HANDLE_VALUE: isize = -1;
         const FILE_ID_INFO_CLASS: DWORD = 18;
 
@@ -1857,7 +1943,7 @@ mod win_assoc {
                 FILE_SHARE_ALL,
                 ptr::null(),
                 OPEN_EXISTING,
-                FILE_FLAG_OPEN_REPARSE_POINT,
+                FILE_FLAG_BACKUP_AND_OPEN_REPARSE,
                 0,
             )
         };
@@ -1922,34 +2008,36 @@ mod win_assoc {
 
     /// Best-effort startup recovery:
     /// - First verifies `dir` has zero reparse points along its path.
-    /// - When no WAL/staging/backup artifacts exist (happy path), performs a fast unlocked
+    /// - When no WAL/staging/backup directory entries exist (happy path), performs a fast unlocked
     ///   read-only `DisplayVersion` check (self-healing per-user installs if a prior power loss
     ///   dropped a lazy registry flush) without acquiring `desk2d.lck`.
-    /// - When any recovery artifact is present, serializes via `desk2d.lck` (`share_mode(0)`;
+    /// - When any recovery artifact entry is present, serializes via `desk2d.lck` (`share_mode(0)`;
     ///   for per-machine Program Files installs, non-elevated launches skip cleanly and elevated
     ///   NSIS `Desk2DReconcilePriorTxn` finishes recovery):
-    ///   1. Reads at most 164 bytes from `desk2d.txn` fail-closed (bounded O(1) I/O; rejects
-    ///      reparse points, non-NotFound errors, embedded NULs, oversized >163 B records, and any
-    ///      payload other than `"COMMITTED|<HKLM|HKCU>|<53-char-ID>"` or
+    ///   1. Inspects directory entries with non-symlink-following `probe_dir_entry` (`GetFileAttributesW`)
+    ///      so dangling symlinks, reparse points, directories, and `STATUS_DELETE_PENDING` always
+    ///      fail closed without mutating any file or `DisplayVersion`.
+    ///   2. Reads at most 164 bytes from `desk2d.txn` with `FILE_FLAG_OPEN_REPARSE_POINT` (bounded
+    ///      O(1) I/O; rejects reparse points, non-NotFound errors, embedded NULs, oversized >163 B
+    ///      records, and any payload other than `"COMMITTED|<HKLM|HKCU>|<53-char-ID>"` or
     ///      `"PENDING|<HKLM|HKCU>|<53-char-ID>|<prevSemVer>"`).
-    ///   2. Positively verifies the WAL's owning hive + arch view has `InstallLocation == dir`
-    ///      BEFORE modifying any live file, backup, or registry entry!
-    ///   3. Uses `try_exists()` for `uninstall.exe`, `uninstall.exe.preupdate`, and
-    ///      `desk2d.exe.preupdate` so transient lookup errors preserve all recovery artifacts.
-    ///   4. Executes `decide_startup_recovery` (`RestoreBoth` always returns `false` in startup
-    ///      recovery so running `desk2d.exe` never overwrites itself and preserves all artifacts
-    ///      for elevated NSIS; `RestoreUninstOnly` restores `uninstall.exe.preupdate`).
-    ///   5. Positively flushes (`RegFlushKey`) the owning Uninstall key, confirms BOTH `.preupdate`
-    ///      backups are removed FIRST, and ONLY THEN deletes `desk2d.txn` (so a surviving old
-    ///      backup can never outlive `COMMITTED` and be mis-restored by the no-WAL path).
+    ///   3. Positively verifies the WAL's owning hive + arch view has `InstallLocation` resolving
+    ///      to the exact same 128-bit NTFS/ReFS directory ID as `dir` BEFORE modifying any file,
+    ///      backup, or registry entry!
+    ///   4. Executes `decide_startup_recovery` (for `COMMITTED`, requires live `desk2d.exe` 128-bit
+    ///      ID == recorded ID AND regular `uninstall.exe` present; for `PENDING`, `RestoreBoth`
+    ///      always defers to elevated NSIS without touching `DisplayVersion`; `RestoreUninstOnly`
+    ///      restores verified regular `uninstall.exe.preupdate`).
+    ///   5. Only after recovery succeeds, flushes (`RegFlushKey`) the owning Uninstall key, removes
+    ///      stale files, confirms BOTH `.preupdate` backups are `EntryState::Absent`, and ONLY THEN
+    ///      deletes `desk2d.txn`.
     pub fn reconcile_startup_recovery(dir: &std::path::Path, running_ver: &str) {
         use std::io::Read;
         use std::os::windows::fs::OpenOptionsExt;
         // FILE_FLAG_DELETE_ON_CLOSE (0x0400_0000) | FILE_FLAG_OPEN_REPARSE_POINT (0x0020_0000) |
         // FILE_ATTRIBUTE_HIDDEN (0x0000_0002)
         const LOCK_FLAGS: u32 = 0x0420_0002;
-        const INVALID_FILE_ATTRIBUTES: DWORD = 0xFFFF_FFFF;
-        const FILE_ATTRIBUTE_REPARSE_POINT: DWORD = 0x0400;
+        const FILE_FLAG_OPEN_REPARSE_POINT: u32 = 0x0020_0000;
         const MAX_TXN_READ_BYTES: u64 = 164;
 
         if !has_no_reparse_points_in_path(dir) {
@@ -1985,7 +2073,7 @@ mod win_assoc {
         ];
         let needs_cleanup = candidates
             .iter()
-            .any(|p| !matches!(p.try_exists(), Ok(false)));
+            .any(|p| probe_dir_entry(p) != EntryState::Absent);
         if !needs_cleanup {
             // Fast unlocked read-only DisplayVersion check on the happy path; writes + flushes
             // only if DisplayVersion drifted (e.g. lazy registry flush lost to power failure).
@@ -2003,60 +2091,59 @@ mod win_assoc {
             return;
         };
 
-        // Reject reparse point on desk2d.txn before reading.
-        let txn_attr = unsafe { GetFileAttributesW(path_to_wide(&txn_file).as_ptr()) };
-        if txn_attr != INVALID_FILE_ATTRIBUTES && (txn_attr & FILE_ATTRIBUTE_REPARSE_POINT) != 0 {
-            let _ = reconcile_display_version_for_dir(dir, running_ver, None);
-            return;
-        }
-
-        // Bounded read (<= 164 bytes): detects oversized >163 B journals without unbounded I/O,
-        // and fails closed on any non-NotFound read error so transient errors never discard backups.
-        let txn_raw = match std::fs::File::open(&txn_file) {
-            Ok(f) => {
+        // Inspect desk2d.txn without following symlinks; fail closed (without writing DisplayVersion!)
+        // on any reparse point, directory, or read error.
+        let txn_raw = match probe_dir_entry(&txn_file) {
+            EntryState::Absent => None,
+            EntryState::PresentRegular => {
+                let Ok(f) = std::fs::OpenOptions::new()
+                    .read(true)
+                    .custom_flags(FILE_FLAG_OPEN_REPARSE_POINT)
+                    .open(&txn_file)
+                else {
+                    return;
+                };
                 let mut buf = Vec::with_capacity(MAX_TXN_READ_BYTES as usize);
                 if f.take(MAX_TXN_READ_BYTES).read_to_end(&mut buf).is_err() {
-                    let _ = reconcile_display_version_for_dir(dir, running_ver, None);
                     return;
                 }
                 Some(buf)
             }
-            Err(e) if e.kind() == std::io::ErrorKind::NotFound => None,
-            Err(_) => {
-                let _ = reconcile_display_version_for_dir(dir, running_ver, None);
-                return;
-            }
+            EntryState::PresentReparse | EntryState::Error => return,
         };
         let marker = super::parse_txn_marker_bytes(txn_raw.as_deref());
 
-        // Positively confirm the WAL's owning hive + arch view has InstallLocation == dir BEFORE
-        // modifying ANY live binary, backup, or registry value!
+        // Positively confirm the WAL's owning hive + arch view resolves to the exact same 128-bit
+        // NTFS/ReFS directory ID as `dir` BEFORE modifying ANY live binary, backup, or registry entry!
         if let Some(hive) = marker.hive() {
             if !verify_wal_hive_owns_dir(dir, hive) {
                 return;
             }
         }
 
-        let Ok(uninst_exists) = uninst.try_exists() else {
-            let _ = reconcile_display_version_for_dir(dir, running_ver, None);
-            return;
+        let uninst_exists = match probe_dir_entry(&uninst) {
+            EntryState::PresentRegular => true,
+            EntryState::Absent => false,
+            EntryState::PresentReparse | EntryState::Error => return,
         };
-        let Ok(uninst_pre_exists) = uninst_pre.try_exists() else {
-            let _ = reconcile_display_version_for_dir(dir, running_ver, None);
-            return;
+        let uninst_pre_exists = match probe_dir_entry(&uninst_pre) {
+            EntryState::PresentRegular => true,
+            EntryState::Absent => false,
+            EntryState::PresentReparse | EntryState::Error => return,
         };
-        let Ok(main_pre_exists) = main_pre.try_exists() else {
-            let _ = reconcile_display_version_for_dir(dir, running_ver, None);
-            return;
+        let main_pre_exists = match probe_dir_entry(&main_pre) {
+            EntryState::PresentRegular => true,
+            EntryState::Absent => false,
+            EntryState::PresentReparse | EntryState::Error => return,
         };
 
-        let live_main_id = if matches!(marker, super::TxnMarker::Pending { .. }) {
+        let live_main_id = if matches!(
+            marker,
+            super::TxnMarker::Pending { .. } | super::TxnMarker::Committed { .. }
+        ) {
             match get_file_id_128(&main_exe) {
                 Ok(id_opt) => id_opt,
-                Err(()) => {
-                    let _ = reconcile_display_version_for_dir(dir, running_ver, None);
-                    return;
-                }
+                Err(()) => return,
             }
         } else {
             None
@@ -2071,9 +2158,9 @@ mod win_assoc {
         ) {
             super::StartupRecoveryAction::AbortPreserveArtifacts
             | super::StartupRecoveryAction::RestoreBoth => {
-                // Startup recovery always executes from the running desk2d.exe image: never
-                // attempt to overwrite desk2d.exe or clear backups; leave full two-binary rollback
-                // to elevated NSIS Desk2DReconcilePriorTxn.
+                // Startup recovery executes from the running desk2d.exe image: never overwrite
+                // desk2d.exe, mutate DisplayVersion, or clear backups on deferred/rejected recovery;
+                // leave full two-binary rollback to elevated NSIS Desk2DReconcilePriorTxn.
                 false
             }
             super::StartupRecoveryAction::RestoreUninstOnly => {
@@ -2081,18 +2168,20 @@ mod win_assoc {
             }
             super::StartupRecoveryAction::CleanUpOnly => true,
         };
+        if !restore_ok {
+            return;
+        }
 
         // Positively identify and flush the exact owning registry hive (HKLM or HKCU) recorded in
         // desk2d.txn BEFORE clearing the journal; never clear a WAL on zero hive matches.
-        let required_flush_hive = if restore_ok { marker.hive() } else { None };
-        let ver_ok = reconcile_display_version_for_dir(dir, running_ver, required_flush_hive);
-        if !restore_ok || !ver_ok {
+        let ver_ok = reconcile_display_version_for_dir(dir, running_ver, marker.hive());
+        if !ver_ok {
             return;
         }
 
         // Remove backups & transient staging files FIRST and confirm BOTH .preupdate backups are
-        // actually absent BEFORE removing desk2d.txn (so a surviving old backup can never outlive
-        // a COMMITTED journal and be mis-restored on a later no-WAL startup).
+        // genuinely EntryState::Absent (neither regular, reparse/dangling symlink, nor
+        // STATUS_DELETE_PENDING) BEFORE removing desk2d.txn!
         for stale in [
             &txn_tmp,
             &main_new,
@@ -2104,14 +2193,21 @@ mod win_assoc {
             &uninst_pre,
             &uninst_pre_tmp,
         ] {
-            if matches!(stale.try_exists(), Ok(true)) {
-                clear_readonly_if_not_reparse(stale);
-                let _ = std::fs::remove_file(stale);
+            match probe_dir_entry(stale) {
+                EntryState::Absent => {}
+                EntryState::PresentRegular => {
+                    clear_readonly_if_not_reparse(stale);
+                    let _ = std::fs::remove_file(stale);
+                }
+                EntryState::PresentReparse => {
+                    let _ = std::fs::remove_file(stale);
+                }
+                EntryState::Error => {}
             }
         }
-        if matches!(main_pre.try_exists(), Ok(false))
-            && matches!(uninst_pre.try_exists(), Ok(false))
-            && matches!(txn_file.try_exists(), Ok(true))
+        if probe_dir_entry(&main_pre) == EntryState::Absent
+            && probe_dir_entry(&uninst_pre) == EntryState::Absent
+            && probe_dir_entry(&txn_file) == EntryState::PresentRegular
         {
             clear_readonly_if_not_reparse(&txn_file);
             let _ = std::fs::remove_file(&txn_file);
@@ -3602,11 +3698,17 @@ mod tests {
         );
         assert_eq!(
             parse_txn_marker_bytes(Some(valid_committed_hklm.as_bytes())),
-            TxnMarker::Committed { hive: WalHive::Hklm }
+            TxnMarker::Committed {
+                hive: WalHive::Hklm,
+                committed_id: id_new.to_string(),
+            }
         );
         assert_eq!(
             parse_txn_marker_bytes(Some(valid_committed_hkcu.as_bytes())),
-            TxnMarker::Committed { hive: WalHive::Hkcu }
+            TxnMarker::Committed {
+                hive: WalHive::Hkcu,
+                committed_id: id_new.to_string(),
+            }
         );
         assert_eq!(
             parse_txn_marker_bytes(Some(pending_163.as_bytes())),
@@ -3627,17 +3729,34 @@ mod tests {
             hive: WalHive::Hklm,
             committed_id: id_new.to_string(),
         };
-        let committed_hklm = TxnMarker::Committed { hive: WalHive::Hklm };
+        let committed_hklm = TxnMarker::Committed {
+            hive: WalHive::Hklm,
+            committed_id: id_new.to_string(),
+        };
 
         // a) Corrupt/empty/NUL-injected desk2d.txn -> MUST fail closed and preserve ALL artifacts!
         assert_eq!(
             decide_startup_recovery(&TxnMarker::Invalid, Some(id_old), true, true, true),
             StartupRecoveryAction::AbortPreserveArtifacts
         );
-        // b) Durably COMMITTED journal -> ALWAYS CleanUpOnly (even if both .preupdate backups remain!).
+        // b1) Durably COMMITTED journal with intact live install (live == committed_id && uninst_exists) -> CleanUpOnly.
         assert_eq!(
             decide_startup_recovery(&committed_hklm, Some(id_new), true, true, true),
             StartupRecoveryAction::CleanUpOnly
+        );
+        // b2) COMMITTED journal with missing uninstall.exe -> MUST fail closed (preserve backups & WAL!).
+        assert_eq!(
+            decide_startup_recovery(&committed_hklm, Some(id_new), false, true, true),
+            StartupRecoveryAction::AbortPreserveArtifacts
+        );
+        // b3) COMMITTED journal with mismatched or unreadable live desk2d.exe -> MUST fail closed!
+        assert_eq!(
+            decide_startup_recovery(&committed_hklm, Some(id_old), true, true, true),
+            StartupRecoveryAction::AbortPreserveArtifacts
+        );
+        assert_eq!(
+            decide_startup_recovery(&committed_hklm, None, true, true, true),
+            StartupRecoveryAction::AbortPreserveArtifacts
         );
         // c) Uncommitted post-swap crash (PENDING + live == new + main_pre exists) ->
         //    RestoreBoth (startup recovery explicitly refuses to overwrite running desk2d.exe and preserves all artifacts for NSIS!).

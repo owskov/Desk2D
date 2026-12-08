@@ -629,8 +629,9 @@ Function Desk2DGetFileId
   StrCpy $1 -1
   StrCpy $2 0
   ; FILE_READ_ATTRIBUTES (0x80), FILE_SHARE_READ|WRITE|DELETE (7), OPEN_EXISTING (3),
-  ; FILE_FLAG_OPEN_REPARSE_POINT (0x00200000)
-  System::Call 'kernel32::CreateFileW(w r0, i 0x80, i 7, p 0, i 3, i 0x00200000, p 0) p .r1 ?e'
+  ; FILE_FLAG_BACKUP_SEMANTICS (0x02000000) | FILE_FLAG_OPEN_REPARSE_POINT (0x00200000) = 0x02200000
+  ; (works identically on regular files AND NTFS/ReFS directories without admin privileges!).
+  System::Call 'kernel32::CreateFileW(w r0, i 0x80, i 7, p 0, i 3, i 0x02200000, p 0) p .r1 ?e'
   Pop $3
   StrCmp $1 "-1" desk2d_fid_open_err
   StrCmp $1 "0" desk2d_fid_open_err
@@ -960,16 +961,18 @@ FunctionEnd
 ; this installer stages or backs up any files:
 ;   - Accepts ONLY exact raw printable-ASCII bytes (68..=163 B, 0x20..=0x7E, zero embedded NULs)
 ;     in one of two strict formats whose owning hive tag MUST match $Desk2DActiveHiveTag:
-;       1. "COMMITTED|<HKLM|HKCU>|<53-char-FileID>" (exact 68 B): POSTINSTALL already verified both
-;          binaries and durably committed -> flush the owning Uninstall key, remove any leftover
-;          .preupdate backups, and confirm desk2d.txn absence (NEVER rolls back!).
-;       2. "PENDING|<HKLM|HKCU>|<53-char-FileID>|<prevSemVer>" (68..=163 B): uncommitted!
+;       1. "COMMITTED|<HKLM|HKCU>|<53-char-FileID>" (exact 68 B): verify owning hive's
+;          InstallLocation matches $INSTDIR by 128-bit NTFS/ReFS handle ID, verify live desk2d.exe
+;          File ID == recorded ID AND live uninstall.exe exists (non-reparse), flush the owning
+;          Uninstall key, confirm BOTH .preupdate backups absent, and ONLY THEN confirm desk2d.txn absent.
+;       2. "PENDING|<HKLM|HKCU>|<53-char-FileID>|<prevSemVer>" (68..=163 B): verify owning hive's
+;          InstallLocation matches $INSTDIR by 128-bit handle ID BEFORE mutating any file/registry:
 ;          * If live desk2d.exe == committed File ID: POSTINSTALL never committed -> require
 ;            desk2d.exe.preupdate and restore desk2d.exe FIRST, uninstall.exe SECOND,
-;            DisplayVersion = <prevVer> + RegFlushKey THIRD, then confirm desk2d.txn absence.
+;            DisplayVersion = <prevVer> + RegFlushKey THIRD, confirm both backups absent, then desk2d.txn.
 ;          * If live desk2d.exe != committed File ID: restore desk2d.exe only if missing, restore
-;            uninstall.exe if present, restore DisplayVersion = <prevVer> + RegFlushKey, delete
-;            redundant desk2d.exe.preupdate, then confirm desk2d.txn absence.
+;            uninstall.exe if present, restore DisplayVersion = <prevVer> + RegFlushKey, confirm
+;            both .preupdate backups absent, then confirm desk2d.txn absence.
 ; Stack out: "1" on clean/reconciled, "0" on fail-closed error. Preserves $0-$7.
 Function Desk2DReconcilePriorTxn
   Push $0 ; txn payload
@@ -1049,7 +1052,8 @@ desk2d_rec_bytes_ok:
   Call Desk2DIsValidFileId
   Pop $4
   StrCmp $4 "1" 0 desk2d_rec_fail
-  ; Positively confirm the owning hive's InstallLocation matches $INSTDIR BEFORE flushing or touching files!
+  ; Positively confirm the owning hive's InstallLocation resolves to the EXACT same 128-bit
+  ; NTFS/ReFS directory identity as $INSTDIR (immune to NTFS per-directory case sensitivity!).
   ClearErrors
   ReadRegStr $4 SHCTX "Software\Microsoft\Windows\CurrentVersion\Uninstall\Desk2D" "InstallLocation"
   IfErrors desk2d_rec_fail
@@ -1057,10 +1061,28 @@ desk2d_rec_bytes_ok:
   Call Desk2DNormalizeDir
   Pop $4
   StrCmp $4 "" desk2d_rec_fail
+  Push $4
+  Call Desk2DGetFileId
+  Pop $4
+  Push $4
+  Call Desk2DIsValidFileId
+  Pop $3
+  StrCmp $3 "1" 0 desk2d_rec_fail
   Push $INSTDIR
-  Call Desk2DNormalizeDir
+  Call Desk2DGetFileId
   Pop $7
-  StrCmp $4 $7 desk2d_rec_committed desk2d_rec_fail
+  StrCmpS $4 $7 0 desk2d_rec_fail
+  ; Verify the live installation is ACTUALLY intact before discarding any backups or COMMITTED WAL:
+  ; (1) live desk2d.exe 128-bit File ID == recorded committed ID ($1), AND
+  ; (2) live uninstall.exe exists as a regular file (neither reparse point 0x0400 nor directory 0x0010)!
+  Push "$INSTDIR\desk2d.exe"
+  Call Desk2DGetFileId
+  Pop $7
+  StrCmpS $1 $7 0 desk2d_rec_fail
+  System::Call 'kernel32::GetFileAttributesW(w "$INSTDIR\uninstall.exe") i .r4'
+  IntCmp $4 -1 desk2d_rec_fail
+  IntOp $4 $4 & 0x0410
+  IntCmp $4 0 desk2d_rec_committed desk2d_rec_fail desk2d_rec_fail
 
 desk2d_rec_parse_pending:
   ; Strict parse: "PENDING|" + <HKLM|HKCU> + "|" + <53-char ID> + "|" + <valid <=96-char SemVer>.
@@ -1085,8 +1107,8 @@ desk2d_rec_parse_pending:
   Pop $4
   StrCmp $4 "1" 0 desk2d_rec_fail
 
-  ; Positively confirm the owning hive's InstallLocation matches $INSTDIR BEFORE restoring any
-  ; live binary, backup, or DisplayVersion registry entry!
+  ; Positively confirm the owning hive's InstallLocation resolves to the EXACT same 128-bit
+  ; NTFS/ReFS directory identity as $INSTDIR BEFORE mutating any file, backup, or registry entry!
   ClearErrors
   ReadRegStr $4 SHCTX "Software\Microsoft\Windows\CurrentVersion\Uninstall\Desk2D" "InstallLocation"
   IfErrors desk2d_rec_fail
@@ -1094,10 +1116,17 @@ desk2d_rec_parse_pending:
   Call Desk2DNormalizeDir
   Pop $4
   StrCmp $4 "" desk2d_rec_fail
+  Push $4
+  Call Desk2DGetFileId
+  Pop $4
+  Push $4
+  Call Desk2DIsValidFileId
+  Pop $3
+  StrCmp $3 "1" 0 desk2d_rec_fail
   Push $INSTDIR
-  Call Desk2DNormalizeDir
+  Call Desk2DGetFileId
   Pop $7
-  StrCmp $4 $7 0 desk2d_rec_fail
+  StrCmpS $4 $7 0 desk2d_rec_fail
 
   ; Inspect live desk2d.exe (fail closed on "ERR").
   Push "$INSTDIR\desk2d.exe"
@@ -1111,10 +1140,12 @@ desk2d_rec_parse_pending:
 
 desk2d_rec_restore_main_then_uninst:
   ; Uncommitted swap (live == new) OR live desk2d.exe is MISSING: require desk2d.exe.preupdate
-  ; to exist and restore it FIRST.
+  ; to exist as a regular file (not reparse point or directory) and restore it FIRST.
   System::Call 'kernel32::GetFileAttributesW(w "$INSTDIR\desk2d.exe.preupdate") i .r4 ?e'
   Pop $3
   IntCmp $4 -1 desk2d_rec_fail
+  IntOp $4 $4 & 0x0410
+  IntCmp $4 0 0 desk2d_rec_fail desk2d_rec_fail
 desk2d_rec_do_main:
   StrCpy $2 0
 desk2d_rec_main_retry:
@@ -1129,12 +1160,15 @@ desk2d_rec_main_next:
   Goto desk2d_rec_main_retry
 
 desk2d_rec_restore_uninst_and_ver:
-  ; Restore uninstall.exe.preupdate if present (distinguishing error 2/3 from lookup errors).
+  ; Restore uninstall.exe.preupdate if present as a regular file (distinguishing error 2/3 from lookup errors).
   System::Call 'kernel32::GetFileAttributesW(w "$INSTDIR\uninstall.exe.preupdate") i .r4 ?e'
   Pop $3
-  IntCmp $4 -1 0 desk2d_rec_do_uninst desk2d_rec_do_uninst
+  IntCmp $4 -1 0 desk2d_rec_check_uninst_attr desk2d_rec_check_uninst_attr
   IntCmp $3 2 desk2d_rec_restore_ver
   IntCmp $3 3 desk2d_rec_restore_ver desk2d_rec_fail desk2d_rec_fail
+desk2d_rec_check_uninst_attr:
+  IntOp $4 $4 & 0x0410
+  IntCmp $4 0 0 desk2d_rec_fail desk2d_rec_fail
 desk2d_rec_do_uninst:
   StrCpy $2 0
 desk2d_rec_restore_retry:
@@ -1633,10 +1667,12 @@ desk2d_rollback_check_exe:
   IfFileExists "$INSTDIR\desk2d.exe.preupdate" 0 desk2d_rollback_check_uninst
   StrCmp $Desk2DPreupdateSwapped "1" desk2d_rollback_do_restore
   IfFileExists "$INSTDIR\desk2d.exe" 0 desk2d_rollback_do_restore
-  ; desk2d.exe was never swapped and is still present: remove redundant pre-swap backup copy.
+  ; desk2d.exe was never swapped and is still present: remove redundant pre-swap backup via confirmed delete.
+  Push $0
   Push "$INSTDIR\desk2d.exe.preupdate"
-  Call Desk2DClearReadOnlySafe
-  System::Call 'kernel32::DeleteFileW(w "$INSTDIR\desk2d.exe.preupdate")'
+  Call Desk2DDeleteFileConfirmed
+  Pop $0
+  Pop $0
   Goto desk2d_rollback_check_uninst
 
 desk2d_rollback_do_restore:
@@ -1669,7 +1705,14 @@ desk2d_rollback_check_uninst:
   StrCmp $Desk2DPreupdateSwapped "1" desk2d_rollback_cleanup_staging
   IfFileExists "$INSTDIR\uninstall.exe.preupdate" 0 desk2d_rollback_cleanup_staging
   StrCmp $Desk2DUninstSwapped "1" desk2d_rollback_do_uninst
-  IfFileExists "$INSTDIR\uninstall.exe" desk2d_rollback_cleanup_staging desk2d_rollback_do_uninst
+  IfFileExists "$INSTDIR\uninstall.exe" 0 desk2d_rollback_do_uninst
+  ; uninstall.exe was never swapped and is still present: remove redundant pre-swap backup via confirmed delete.
+  Push $0
+  Push "$INSTDIR\uninstall.exe.preupdate"
+  Call Desk2DDeleteFileConfirmed
+  Pop $0
+  Pop $0
+  Goto desk2d_rollback_cleanup_staging
 
 desk2d_rollback_do_uninst:
   Push $0
@@ -1756,8 +1799,8 @@ desk2d_rollback_mark_ver_err:
   StrCpy $Desk2DVerRestoreFailed "1"
 
 desk2d_rollback_maybe_del_txn:
-  ; 4. Delete desk2d.txn (via Desk2DDeleteFileConfirmed) ONLY for /UPDATE runs AND ONLY when BOTH
-  ;    binaries AND DisplayVersion fully converged (otherwise retain PENDING WAL + .preupdate).
+  ; 4. Confirm BOTH .preupdate backups are absent AND delete desk2d.txn (via Desk2DDeleteFileConfirmed)
+  ;    ONLY for /UPDATE runs when BOTH binaries AND DisplayVersion fully converged.
   StrCmp $Desk2DIsUpdateRun "1" 0 desk2d_rollback_release_lock
   StrCmp $Desk2DPreupdateSwapped "1" desk2d_rollback_release_lock
   StrCmp $Desk2DUninstSwapped "1" desk2d_rollback_release_lock
@@ -1765,9 +1808,18 @@ desk2d_rollback_maybe_del_txn:
   StrCmp $Desk2DVerRestoreFailed "1" desk2d_rollback_release_lock
   StrCmp $Desk2DRollbackMsgKind "failed" desk2d_rollback_release_lock
   Push $0
+  Push "$INSTDIR\desk2d.exe.preupdate"
+  Call Desk2DDeleteFileConfirmed
+  Pop $0
+  StrCmp $0 "1" 0 desk2d_rollback_del_txn_pop
+  Push "$INSTDIR\uninstall.exe.preupdate"
+  Call Desk2DDeleteFileConfirmed
+  Pop $0
+  StrCmp $0 "1" 0 desk2d_rollback_del_txn_pop
   Push "$INSTDIR\desk2d.txn"
   Call Desk2DDeleteFileConfirmed
   Pop $0
+desk2d_rollback_del_txn_pop:
   Pop $0
 
 desk2d_rollback_release_lock:
@@ -2069,7 +2121,7 @@ desk2d_preinstall_txn_err:
   Call Desk2DReleaseUpdateLockOnly
   IfSilent desk2d_preinstall_abort_pop
   MessageBox MB_OK|MB_ICONEXCLAMATION \
-    "Desk2D could not reconcile an earlier interrupted update transaction in the installation folder.$\r$\n$\r$\nPlease close all Desk2D windows and try again, or reinstall Desk2D manually."
+    "Desk2D could not reconcile an earlier interrupted update transaction (desk2d.txn) in the installation folder.$\r$\n$\r$\nPlease close all Desk2D windows and try again. If this persists after a mismatched or orphaned recovery file, uninstall Desk2D first (or remove desk2d.txn from the folder) before reinstalling."
   Goto desk2d_preinstall_abort_pop
 
 desk2d_preinstall_untrusted_dir:
@@ -2298,7 +2350,8 @@ desk2d_swap_uninst_loop:
 
   Push "$INSTDIR\uninstall.exe"
   Call Desk2DClearReadOnlySafe
-  System::Call 'kernel32::MoveFileExW(w "$INSTDIR\uninstall.exe.new", w "$INSTDIR\uninstall.exe", i 1) i .r0 ?e'
+  ; MOVEFILE_REPLACE_EXISTING (0x1) | MOVEFILE_WRITE_THROUGH (0x8) = 0x9
+  System::Call 'kernel32::MoveFileExW(w "$INSTDIR\uninstall.exe.new", w "$INSTDIR\uninstall.exe", i 9) i .r0 ?e'
   Pop $2
   IntCmp $0 0 desk2d_swap_uninst_retry desk2d_swap_uninst_ok desk2d_swap_uninst_ok
 
@@ -2325,7 +2378,7 @@ desk2d_swap_uninst_move_fresh:
   StrCmp $0 "2" desk2d_swap_msi_busy
 
   ; No prior uninstall.exe existed: move uninstall.exe.new directly without marking $Desk2DUninstSwapped.
-  System::Call 'kernel32::MoveFileExW(w "$INSTDIR\uninstall.exe.new", w "$INSTDIR\uninstall.exe", i 1) i .r0 ?e'
+  System::Call 'kernel32::MoveFileExW(w "$INSTDIR\uninstall.exe.new", w "$INSTDIR\uninstall.exe", i 9) i .r0 ?e'
   Pop $2
   IntCmp $0 0 desk2d_swap_uninst_fresh_retry desk2d_swap_main_begin desk2d_swap_main_begin
 
@@ -2372,10 +2425,10 @@ desk2d_swap_loop:
   StrCpy $Desk2DDisplayVersionUpdated "1"
 desk2d_swap_ver_ready:
 
-  ; Single atomic NTFS rename (MOVEFILE_REPLACE_EXISTING = 0x1): desk2d.exe is NEVER absent!
+  ; Single atomic NTFS/ReFS rename (MOVEFILE_REPLACE_EXISTING|WRITE_THROUGH = 0x9): desk2d.exe is NEVER absent!
   Push "$INSTDIR\desk2d.exe"
   Call Desk2DClearReadOnlySafe
-  System::Call 'kernel32::MoveFileExW(w "$INSTDIR\desk2d.exe.new", w "$INSTDIR\desk2d.exe", i 1) i .r0 ?e'
+  System::Call 'kernel32::MoveFileExW(w "$INSTDIR\desk2d.exe.new", w "$INSTDIR\desk2d.exe", i 9) i .r0 ?e'
   Pop $2
   IntCmp $0 0 desk2d_swap_retry desk2d_swap_ok desk2d_swap_ok
 
