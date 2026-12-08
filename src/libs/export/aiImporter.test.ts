@@ -1203,6 +1203,52 @@ describe('AIIMPORT — Adobe Illustrator (.ai) Importer', () => {
       }
     }
 
+    // 7e. Valid filled cubic Bezier with p2 === p0 survives (Neon R7 P1-2)!
+    for (const [label, ops] of [
+      ['CubicP2EqP0_F', 'q 0 0 0 rg 10 10 m 60 10 10 10 10 60 c f Q'],
+      ['CubicP2EqP0_B', 'q 1 0 0 RG 0 0 0 rg 10 10 m 60 10 10 10 10 60 c B Q'],
+      ['CubicP2EqP0_ClippedF', 'q 0 0 300 300 re W n 0 0 0 rg 10 10 m 60 10 10 10 10 60 c f Q'],
+    ] as const) {
+      const p2Res = await importAiToCadDocument(mkPdf(ops), `${label}.ai`);
+      expect(p2Res.vectorCount).toBe(1);
+      const ent = p2Res.doc.entities[0];
+      if (ent.type === 'spline' || ent.type === 'polyline') {
+        expect(ent.closed).toBe(true);
+      }
+    }
+
+    // 7f. Retraced zero-area L-path under f / f* produces ZERO entities (Sol R7 P2-1)!
+    for (const op of ['f', 'f*']) {
+      const retraceRes = await importAiToCadDocument(
+        mkPdf(`0 0 0 rg 80 20 m 100 20 l 100 40 l 100 20 l 80 20 l ${op}`),
+        `RetraceL_${op}.ai`,
+      );
+      expect(retraceRes.vectorCount).toBe(0);
+    }
+
+    // 7g. Ultra-shallow cubic B / f outside or crossing active clip NEVER leaks unclipped geometry (Sol R7 P2-2 / Neon R7 P1-3)!
+    const ultraOutB = await importAiToCadDocument(
+      mkPdf('q 0 0 30 30 re W n 0 0 0 rg 1 0 0 RG 80 20 m 93.33333333333333 20.0001 106.66666666666667 20.0001 120 20 c B Q'),
+      'UltraShallowOutsideB.ai',
+    );
+    expect(ultraOutB.vectorCount).toBe(0);
+
+    const ultraCompoundF = await importAiToCadDocument(
+      mkPdf('q 0 0 100 100 re W n 0 0 0 rg 10 10 40 40 re 200 20 m 213.3333 20.0002 226.6667 20.0002 240 20 c f Q'),
+      'UltraShallowCompoundF.ai',
+    );
+    expect(ultraCompoundF.vectorCount).toBe(1);
+
+    const ultraCrossB = await importAiToCadDocument(
+      mkPdf('q 0 0 100 100 re W n 0 0 0 rg 1 0 0 RG 50 20 m 100 20.0002 150 20.0002 200 20 c B Q'),
+      'UltraShallowCrossB.ai',
+    );
+    expect(ultraCrossB.vectorCount).toBeGreaterThanOrEqual(1);
+    for (const e of ultraCrossB.doc.entities) {
+      if (e.type === 'line') expect(Math.max(e.p1.x, e.p2.x)).toBeLessThanOrEqual(35.35);
+      if (e.type === 'polyline') expect(Math.max(...e.vertices.map((v) => v.x))).toBeLessThanOrEqual(35.35);
+    }
+
     // 8. Overlapping CCW C-shapes forming O-ring where 2*Area(hole) === Area(overlap) (Neon P2-1): normalized 4+4 O-ring!
     // Left C: outer [10..60, 10..70], cutout [30..60, 30..50] -> area = 50*60 - 30*20 = 2400
     // Right C: outer [40..90, 10..70], cutout [40..70, 30..50] -> area = 2400

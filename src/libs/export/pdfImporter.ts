@@ -1889,27 +1889,87 @@ function loopHasSelfIntersection(rawPts: readonly Point2D[]): boolean {
 function loopHasNonDegenerateSpan(pts: readonly Point2D[]): boolean {
   if (pts.length < 3) return false;
   const p0 = pts[0];
-  for (let i = 1; i < pts.length - 1; i++) {
-    const a = pts[i];
-    const b = pts[i + 1];
-    if (Math.abs((a.x - p0.x) * (b.y - p0.y) - (a.y - p0.y) * (b.x - p0.x)) > 1e-7) return true;
+  let farIdx = -1;
+  let farDistSq = 0;
+  for (let i = 1; i < pts.length; i++) {
+    const dx = pts[i].x - p0.x;
+    const dy = pts[i].y - p0.y;
+    const d2 = dx * dx + dy * dy;
+    if (d2 > farDistSq) {
+      farDistSq = d2;
+      farIdx = i;
+    }
+  }
+  if (farIdx < 0 || farDistSq < 1e-14) return false;
+  const fx = pts[farIdx].x - p0.x;
+  const fy = pts[farIdx].y - p0.y;
+  const farDist = Math.sqrt(farDistSq);
+  for (let i = 1; i < pts.length; i++) {
+    if (i === farIdx) continue;
+    const cross = Math.abs((pts[i].x - p0.x) * fy - (pts[i].y - p0.y) * fx);
+    if (cross > 1e-7 * farDist) return true;
   }
   return false;
 }
 
+/** Sample a PDF subpath with uniform cubic subdivision fallback so even sub-micron curves keep >= 3 points. */
+function subPathToNonFlatSampledPoints(path: VectorSubPath, tolMm: number): Point2D[] {
+  const coarse = subPathToSampledPoints(path, tolMm);
+  if (coarse.length >= 3 && loopHasNonDegenerateSpan(coarse)) return coarse;
+  const out: Point2D[] = [];
+  const push = (p: Point2D) => {
+    if (out.length === 0 || !samePoint(out[out.length - 1], p, 1e-9)) out.push(p);
+  };
+  for (const seg of path.segments) {
+    push(seg.p0);
+    if (seg.kind === 'cubic') {
+      const steps = 8;
+      for (let k = 1; k <= steps; k++) {
+        const t = k / steps;
+        const mt = 1 - t;
+        push({
+          x: mt * mt * mt * seg.p0.x + 3 * mt * mt * t * seg.p1.x + 3 * mt * t * t * seg.p2.x + t * t * t * seg.p3.x,
+          y: mt * mt * mt * seg.p0.y + 3 * mt * mt * t * seg.p1.y + 3 * mt * t * t * seg.p2.y + t * t * t * seg.p3.y,
+        });
+      }
+    } else {
+      push(seg.p1);
+    }
+  }
+  if (out.length >= 2 && samePoint(out[0], out[out.length - 1], 1e-9)) out.pop();
+  return out;
+}
+
 /**
  * Exact tolerance-independent check for whether a PDF subpath encloses nonzero 2D area when filled.
- * Inspects every endpoint AND every cubic Bezier control point (`p1`, `p2`): by the convex-hull
- * property of cubic Bezier curves, a subpath has zero area iff all endpoints and control points are collinear.
+ * - For curved subpaths: checks all endpoints + cubic control points using the farthest-point baseline
+ *   (handles `p2 === p0` curves cleanly!) and verifies sampled enclosed area / non-retracing geometry.
+ * - For straight-line subpaths: rejects retraced zero-area L/tree paths (like `A->B->C->B->A`) via
+ *   signed area + DCEL arrangement check while preserving valid self-intersecting bowties.
  */
-function subPathHasNonDegenerateArea(path: VectorSubPath): boolean {
+function subPathHasNonDegenerateArea(path: VectorSubPath, rule: 'nonzero' | 'evenodd' = 'nonzero'): boolean {
   if (path.segments.length === 0) return false;
-  const pts: Point2D[] = [path.segments[0].p0];
+  const hasCubic = path.segments.some((s) => s.kind === 'cubic');
+  const rawPts: Point2D[] = [path.segments[0].p0];
   for (const seg of path.segments) {
-    if (seg.kind === 'cubic') pts.push(seg.p1, seg.p2, seg.p3);
-    else pts.push(seg.p1);
+    if (seg.kind === 'cubic') rawPts.push(seg.p1, seg.p2, seg.p3);
+    else rawPts.push(seg.p1);
   }
-  return loopHasNonDegenerateSpan(pts);
+  if (!loopHasNonDegenerateSpan(rawPts)) return false;
+  if (hasCubic) {
+    // Verify the curve isn't an exact self-retracing back-and-forth spline
+    const sampled = subPathToNonFlatSampledPoints(path, 1e-3);
+    if (sampled.length < 3) return false;
+    if (Math.abs(polygonSignedArea(sampled)) > 1e-12) return true;
+    return loopHasSelfIntersection(sampled) && normalizeSelfIntersectingLoops([sampled], rule).length > 0;
+  }
+  // Pure straight-line subpath: strip duplicate closing point
+  const poly = rawPts.slice();
+  if (poly.length >= 2 && samePoint(poly[0], poly[poly.length - 1], 1e-7)) poly.pop();
+  if (poly.length < 3) return false;
+  if (Math.abs(polygonSignedArea(poly)) > 1e-9) return true;
+  // Zero algebraic signed area: only nonempty if self-intersection arrangement yields at least one bounded filled face
+  return loopHasSelfIntersection(poly) && normalizeSelfIntersectingLoops([poly], rule).length > 0;
 }
 
 /**
@@ -2429,7 +2489,8 @@ class ContentInterpreter {
     // Filled (or fill+stroke) compound path under an active clip: normalize with the operator's fillRule (`f` nonzero vs `f*` even-odd)
     // and clip as a unified region so holes, winding multiplicity, and enclosed clip holes are exact.
     const filledHandled = new Set<number>();
-    const pathHasArea = paths.map((p) => subPathHasNonDegenerateArea(p));
+    const filledVerifiedInside = new Set<number>();
+    const pathHasArea = paths.map((p) => subPathHasNonDegenerateArea(p, fillRule));
     if (clipPolys && clipPolys.length > 0 && clipBB && effFill) {
       const rawLoops: Point2D[][] = [];
       const filledPathIndices: number[] = [];
@@ -2438,10 +2499,7 @@ class ContentInterpreter {
       for (let pi = 0; pi < paths.length; pi++) {
         if (!pathHasArea[pi]) continue;
         const path = paths[pi];
-        let sampled = subPathToSampledPoints(path, this.curveToleranceMm);
-        if (sampled.length < 3 || !loopHasNonDegenerateSpan(sampled)) {
-          sampled = subPathToSampledPoints(path, 1e-4);
-        }
+        const sampled = subPathToNonFlatSampledPoints(path, this.curveToleranceMm);
         const sbb = ptsBBox(sampled);
         if (!sbb || sampled.length < 3 || !loopHasNonDegenerateSpan(sampled)) continue;
         rawLoops.push(sampled);
@@ -2525,6 +2583,8 @@ class ContentInterpreter {
               }
               for (const pi of filledPathIndices) filledHandled.add(pi);
               if (!effStroke || filledHandled.size === paths.length) return;
+            } else {
+              for (const pi of filledPathIndices) filledVerifiedInside.add(pi);
             }
           }
         }
@@ -2540,13 +2600,16 @@ class ContentInterpreter {
       const hasArea = pathHasArea[pi];
       // Invisible zero-area fill-only subpath (`f`/`f*` with no stroke): contributes no geometry!
       if (effFill && !effStroke && !hasArea) continue;
-      if (clipPolys && clipPolys.length > 0 && clipBB && (!effFill || effStroke)) {
-        // Stroke-only (or open/collinear `B` subpath) under active clip: clip centerline as open chain(s)
-        // (with wraparound when closed, including explicit `l`-closed paths whose duplicate end vertex was stripped!),
-        // NEVER area-intersecting with the clip mask (which would invent fake strokes along the mask border).
-        if (effFill && hasArea) {
-          // Already verified strictly inside clip by the filled block above -> preserve native curve untouched!
+      if (clipPolys && clipPolys.length > 0 && clipBB) {
+        if (filledVerifiedInside.has(pi)) {
+          // Explicitly verified strictly inside clip by the filled block above -> preserve native curve untouched!
+        } else if (!effStroke) {
+          // Unverified fill-only subpath under an active clip must never bypass clipping!
+          continue;
         } else {
+          // Stroke-only (or open/unverified `B` subpath) under active clip: clip centerline as open chain(s)
+          // (with wraparound when closed, including explicit `l`-closed paths whose duplicate end vertex was stripped!),
+          // NEVER area-intersecting with the clip mask (which would invent fake strokes along the mask border).
           const sampled = subPathToSampledPoints(path, this.curveToleranceMm);
           const sbb = ptsBBox(sampled);
           if (!sbb) continue;

@@ -1805,12 +1805,25 @@ function bridgeEndWallClearance(
   const checkCandidate = (sHit: number, vHit: number, isHoleLoop: boolean) => {
     if (sHit <= 1e-3 || sHit >= bestS) return;
     if (isHoleLoop) {
-      const stepBack = Math.min(1e-3, sHit * 0.5);
-      const before = {
-        x: b.x + ux * (sHit - stepBack) + nHatX * vHit,
-        y: b.y + uy * (sHit - stepBack) + nHatY * vHit,
+      // A hit on `holePts` itself is a TRUE opposing cavity wall (C-hole back arm / septum finger)
+      // iff the ray at `vHit`: (1) starts in solid at the bridge exit plane `s = 1e-3`,
+      // (2) is in solid immediately before `sHit`, AND (3) strictly enters the hole void after `sHit`.
+      // This cleanly ignores entry steps, 2-step recesses, tilted lug faces, and protruding lug corners!
+      const step = Math.min(1e-3, sHit * 0.4);
+      const entryS = Math.min(1e-3, sHit * 0.25);
+      const atEntry = {
+        x: b.x + ux * entryS + nHatX * vHit,
+        y: b.y + uy * entryS + nHatY * vHit,
       };
-      if (pointInPolygon(before, holePts)) return;
+      const before = {
+        x: b.x + ux * (sHit - step) + nHatX * vHit,
+        y: b.y + uy * (sHit - step) + nHatY * vHit,
+      };
+      const after = {
+        x: b.x + ux * (sHit + step) + nHatX * vHit,
+        y: b.y + uy * (sHit + step) + nHatY * vHit,
+      };
+      if (pointInPolygon(atEntry, holePts) || pointInPolygon(before, holePts) || !pointInPolygon(after, holePts)) return;
     }
     bestS = sHit;
   };
@@ -1838,9 +1851,8 @@ function bridgeEndWallClearance(
       let tMin = 0;
       let tMax = 1;
       const dv = v2 - v1;
-      // Skip longitudinal entry-wall step edges of `holePts` parallel to `+u` that start at/before `s <= 1e-3`
-      // (opposing transverse walls have `|dv| > 0`, and parallel sides of opposing fingers start at `min(s1,s2) > 1e-3`).
-      if (isHoleLoop && Math.abs(dv) < 1e-6 && Math.min(s1, s2) <= 1e-3) continue;
+      // Skip longitudinal edges of `holePts` parallel to `+u` (true opposing walls/fingers always have non-longitudinal cap/tip edges)
+      if (isHoleLoop && Math.abs(dv) < 1e-6) continue;
       if (Math.abs(dv) < 1e-12) {
         if (v1 < -hw || v1 > hw) continue;
       } else {
@@ -1861,6 +1873,9 @@ function bridgeEndWallClearance(
       let sA = s1 + ds * tMin;
       let sB = s1 + ds * tMax;
       if (sA <= 1e-3 && sB <= 1e-3) continue;
+      // On `holePts` itself, any clipped edge that starts on/in front of the bridge entry plane (`min(sA, sB) <= 1e-3`)
+      // belongs to the entry wall (steps, lugs, tilted lug faces, concave noses), NOT a separate opposing cavity behind solid!
+      if (isHoleLoop && Math.min(sA, sB) <= 1e-3) continue;
       if (Math.abs(ds) > 1e-12) {
         const tZero = (1.5e-3 - s1) / ds;
         if (sA <= 1e-3 && sB > 1.5e-3 && tZero >= tMin && tZero <= tMax) {
@@ -2015,7 +2030,8 @@ function findBestBridgeSpans(
     const p0 = islandPts[i];
     const p1 = islandPts[(i + 1) % islandPts.length];
     const edgeLen = dist(p0, p1);
-    const subdivs = Math.max(1, Math.min(8, Math.ceil(edgeLen / Math.max(bridgeWidthMm, 1))));
+    // Subtract 1e-6 before ceil so exact multiples like 6.0 / 2.0 don't flip 3 -> 4 under float rotation!
+    const subdivs = Math.max(1, Math.min(8, Math.ceil(edgeLen / Math.max(bridgeWidthMm, 1) - 1e-6)));
     if (subdivs === 1) {
       // Include the edge midpoint as well as the corner so narrow strips get centered bridges instead of corner overhangs!
       anchors.push({
@@ -2067,14 +2083,22 @@ function findBestBridgeSpans(
     }
   }
   if (candidates.length === 0) return [];
-  // Prefer shortest span; when within 0.25 mm of shortest, strongly prefer centered edge anchors over corners
+  // Strict weak ordering: prefer candidates within 0.25 mm of the global shortest span,
+  // ranking centered edge anchors (clearOk -> higher edgeClearance) ahead of corners.
+  let minD = Infinity;
+  for (const c of candidates) {
+    if (c.d < minD) minD = c.d;
+  }
+  const nearMinLimit = minD + 0.25;
   candidates.sort((p, q) => {
-    const dDiff = p.d - q.d;
-    if (Math.abs(dDiff) <= 0.25) {
+    const pNear = p.d <= nearMinLimit;
+    const qNear = q.d <= nearMinLimit;
+    if (pNear !== qNear) return pNear ? -1 : 1;
+    if (pNear && qNear) {
       if (p.clearOk !== q.clearOk) return p.clearOk ? -1 : 1;
       if (Math.abs(q.edgeClearance - p.edgeClearance) > 1e-4) return q.edgeClearance - p.edgeClearance;
     }
-    return dDiff;
+    return p.d - q.d;
   });
 
   const first = candidates[0];

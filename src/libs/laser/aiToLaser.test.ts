@@ -1059,7 +1059,8 @@ describe('AI-to-Laser Studio Engine (aiToLaser.ts)', () => {
     );
     expect(stepSolidAtWall).toBe(true); // bridge extended across step past x=50.4, no cantilevered flap!
 
-    for (const deg of [0, 45]) {
+    // Sweep ALL 72 rotations (0..355 deg in 5 deg steps) on the 0.5 mm lug (Sol R7 P1 & Neon R7 P1-1)!
+    for (let deg = 0; deg < 360; deg += 5) {
       const rad = (deg * Math.PI) / 180;
       const cos = Math.cos(rad);
       const sin = Math.sin(rad);
@@ -1078,15 +1079,80 @@ describe('AI-to-Laser Studio Engine (aiToLaser.ts)', () => {
         bridgeWidthMm: 2.0,
       });
       expect(lugRes.ready).toBe(true);
-      const expectedBp = rot([{ x: 47.5, y: 39.0 }])[0];
-      expect(lugRes.preview.bridgePoints[0].x).toBeCloseTo(expectedBp.x, 1);
-      expect(lugRes.preview.bridgePoints[0].y).toBeCloseTo(expectedBp.y, 1);
+      expect(lugRes.warnings.some((w) => /narrowed below requested/i.test(w))).toBe(false);
       const probePt = rot([{ x: 50.2, y: 38.4 }])[0];
       const lugSolid = lugRes.cutEntities.reduce(
         (v, e) => (e.type === 'polyline' && e.closed && pip(probePt, e.vertices) ? !v : v),
         false,
       );
       expect(lugSolid).toBe(true);
+    }
+
+    // 6b. Deterministic 0 deg oblique lug, 2-step entry wall (x=50->50.05->50.4), and 1.1 deg tilted lug face (Neon R7 P1-1)!
+    const obliqueLugDoc = createBlankDocument('ObliqueLug0', 'mm');
+    obliqueLugDoc.entities = [
+      makeRectPolyline(0, 0, 100, 100, '0'),
+      { ...makeRectPolyline(0, 0, 100, 100, '0'), vertices: [{ x: 10, y: 10 }, { x: 50.4, y: 10 }, { x: 50.4, y: 38.75 }, { x: 50, y: 38.75 }, { x: 50, y: 39.25 }, { x: 50.4, y: 39.25 }, { x: 50.4, y: 90 }, { x: 10, y: 90 }] },
+      makeRectPolyline(30, 34, 15, 7.2, '0'),
+    ];
+    const obliqueLugRes = prepareAiForLaser(obliqueLugDoc, {
+      ...getAiLaserPreset('exact-curves'),
+      floatingIslands: 'bridge',
+      bridgeCount: 1,
+      bridgeWidthMm: 2.0,
+    });
+    expect(obliqueLugRes.ready).toBe(true);
+    const obliqueSolid = obliqueLugRes.cutEntities.reduce(
+      (v, e) => (e.type === 'polyline' && e.closed && pip({ x: 50.2, y: 38.4 }, e.vertices) ? !v : v),
+      false,
+    );
+    expect(obliqueSolid).toBe(true);
+
+    for (const deg of [0, 15, 30, 45, 90, 135, 180, 270]) {
+      const rad = (deg * Math.PI) / 180;
+      const cos = Math.cos(rad);
+      const sin = Math.sin(rad);
+      const rot = (pts: Array<{ x: number; y: number }>) =>
+        pts.map((p) => ({ x: p.x * cos - p.y * sin, y: p.x * sin + p.y * cos }));
+      const twoStepDoc = createBlankDocument(`TwoStepWall_${deg}`, 'mm');
+      twoStepDoc.entities = [
+        { ...makeRectPolyline(0, 0, 100, 100, '0'), vertices: rot([{ x: 0, y: 0 }, { x: 100, y: 0 }, { x: 100, y: 100 }, { x: 0, y: 100 }]) },
+        { ...makeRectPolyline(0, 0, 100, 100, '0'), vertices: rot([{ x: 10, y: 10 }, { x: 50.4, y: 10 }, { x: 50.4, y: 38.5 }, { x: 50.05, y: 38.5 }, { x: 50.05, y: 39 }, { x: 50, y: 39 }, { x: 50, y: 90 }, { x: 10, y: 90 }]) },
+        { ...makeRectPolyline(0, 0, 10, 10, '0'), vertices: rot([{ x: 30, y: 35 }, { x: 45, y: 35 }, { x: 45, y: 41 }, { x: 30, y: 41 }]) },
+      ];
+      const twoStepRes = prepareAiForLaser(twoStepDoc, {
+        ...getAiLaserPreset('exact-curves'),
+        floatingIslands: 'bridge',
+        bridgeCount: 1,
+        bridgeWidthMm: 2.0,
+      });
+      expect(twoStepRes.ready).toBe(true);
+      const twoStepProbe = rot([{ x: 50.2, y: 38.3 }])[0];
+      const twoStepSolid = twoStepRes.cutEntities.reduce(
+        (v, e) => (e.type === 'polyline' && e.closed && pip(twoStepProbe, e.vertices) ? !v : v),
+        false,
+      );
+      expect(twoStepSolid).toBe(true);
+
+      const tiltedLugDoc = createBlankDocument(`TiltedLug_${deg}`, 'mm');
+      tiltedLugDoc.entities = [
+        { ...makeRectPolyline(0, 0, 100, 100, '0'), vertices: rot([{ x: 0, y: 0 }, { x: 100, y: 0 }, { x: 100, y: 100 }, { x: 0, y: 100 }]) },
+        { ...makeRectPolyline(0, 0, 100, 100, '0'), vertices: rot([{ x: 10, y: 10 }, { x: 50.4, y: 10 }, { x: 50.4, y: 38.75 }, { x: 50, y: 38.75 }, { x: 50.01, y: 39.25 }, { x: 50.4, y: 39.25 }, { x: 50.4, y: 90 }, { x: 10, y: 90 }]) },
+        { ...makeRectPolyline(0, 0, 10, 10, '0'), vertices: rot([{ x: 30, y: 35 }, { x: 45, y: 35 }, { x: 45, y: 41 }, { x: 30, y: 41 }]) },
+      ];
+      const tiltedLugRes = prepareAiForLaser(tiltedLugDoc, {
+        ...getAiLaserPreset('exact-curves'),
+        floatingIslands: 'bridge',
+        bridgeCount: 1,
+        bridgeWidthMm: 2.0,
+      });
+      expect(tiltedLugRes.ready).toBe(true);
+      const tiltedProbe = rot([{ x: 50.2, y: 38.4 }])[0];
+      const tiltedSolid = tiltedLugRes.cutEntities.reduce(
+        (v, e) => (e.type === 'polyline' && e.closed && pip(tiltedProbe, e.vertices) ? !v : v),
+        false,
+      );
+      expect(tiltedSolid).toBe(true);
     }
 
     // 7. Narrow horizontal strips (h in {0.04, 0.4, 0.8, 1.4}) & horizontal 0.04 mm sliver triangle all emit narrow-bridge warnings (Neon R6 P2-1)!
