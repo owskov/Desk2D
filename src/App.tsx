@@ -173,6 +173,7 @@ import {
   instantiateTemplateDocument,
   exportDocumentToPdf,
   exportDocumentToSvg,
+  importAiToCadDocument,
   importPdfToCadDocument,
   importSvgToCadDocument,
   parsePdfPagesForUnderlay,
@@ -787,12 +788,12 @@ export const App: React.FC = () => {
   const [logs, setLogs] = useState<string[]>(() =>
     ENABLE_AI
       ? [
-          `Desk2D v${APP_VERSION} — Strictly 2D CAD Studio: Native DWG/DXF/PDF Import, Parametric Constraints, CAD LISP/.SCR, Dynamic Blocks, XREFs, Multi-Viewport Publish, AI/Voice Assistant & 155+ Commands.`,
-          'Loaded sample "Studio_FloorPlan". Drop .DWG / .DXF / .PDF / .F2D / .DWT / Images, type any CAD command or (LISP), open AI Chat (AICHAT), or press F1 for searchable Help.',
+          `Desk2D v${APP_VERSION} — Strictly 2D CAD Studio: Native DWG/DXF/PDF/AI Import, Parametric Constraints, CAD LISP/.SCR, Dynamic Blocks, XREFs, Multi-Viewport Publish, AI/Voice Assistant & 155+ Commands.`,
+          'Loaded sample "Studio_FloorPlan". Drop .DWG / .DXF / .PDF / .AI / .SVG / .F2D / .DWT / Images, type any CAD command or (LISP), open AI Chat (AICHAT), or press F1 for searchable Help.',
         ]
       : [
-          `Desk2D v${APP_VERSION} — Strictly 2D CAD Studio: Native DWG/DXF/SVG/Vector-PDF, Layers, Blocks, Dimensions & Precision 2D Drafting.`,
-          'Loaded sample "Studio_FloorPlan". Drop .DWG / .DXF / .PDF / .F2D / .DWT / Images, type any CAD command, press F1 for Help, or open Settings (OPTIONS) to toggle Preview Features.',
+          `Desk2D v${APP_VERSION} — Strictly 2D CAD Studio: Native DWG/DXF/SVG/AI/Vector-PDF, Layers, Blocks, Dimensions & Precision 2D Drafting.`,
+          'Loaded sample "Studio_FloorPlan". Drop .DWG / .DXF / .PDF / .AI / .SVG / .F2D / .DWT / Images, type any CAD command, press F1 for Help, or open Settings (OPTIONS) to toggle Preview Features.',
         ],
   );
   const [cliHistoryExpanded, setCliHistoryExpanded] = useState(false);
@@ -1003,6 +1004,7 @@ export const App: React.FC = () => {
   const pdfImportInputRef = useRef<HTMLInputElement>(null);
   const pdfAttachInputRef = useRef<HTMLInputElement>(null);
   const svgImportInputRef = useRef<HTMLInputElement>(null);
+  const aiImportInputRef = useRef<HTMLInputElement>(null);
   const [uiLang, setUiLang] = useState<AppLanguage>(() => readAppLanguage());
   // Parametric: constraint selected on the canvas, and requests to select one from the Parameters list
   const [canvasSelectedConstraintId, setCanvasSelectedConstraintId] = useState<string | null>(null);
@@ -3740,6 +3742,39 @@ export const App: React.FC = () => {
     [appendLogs, clearAllCommands],
   );
 
+  const handleImportAiFile = useCallback(
+    async (file: File) => {
+      if (getAppUpdateState().status === 'installing') return;
+      try {
+        appendLogs([`AIIMPORT: Extracting vector paths, curves & layers from "${file.name}"...`]);
+        const res = await importAiToCadDocument(await file.arrayBuffer(), file.name);
+        if (getAppUpdateState().status === 'installing') return;
+        const canvas = canvasRef.current;
+        res.doc.camera = fitCameraForDoc(res.doc, canvas?.clientWidth || 900, canvas?.clientHeight || 600);
+        setTabs((prev) => {
+          const next = [...prev, makeFreshTab(res.doc, file.name)];
+          setActiveTabIdx(next.length - 1);
+          return next;
+        });
+        clearAllCommands();
+        const curveParts: string[] = [];
+        if (res.circleCount > 0) curveParts.push(`${res.circleCount} circle${res.circleCount === 1 ? '' : 's'}`);
+        if (res.arcCount > 0) curveParts.push(`${res.arcCount} arc${res.arcCount === 1 ? '' : 's'}`);
+        if (res.splineCount > 0) curveParts.push(`${res.splineCount} spline${res.splineCount === 1 ? '' : 's'}`);
+        const curveDetail = curveParts.length > 0 ? ` (${curveParts.join(', ')})` : '';
+        const formatLabel = res.format === 'pdf-compatible' ? 'PDF-compatible .ai' : 'Legacy PostScript .ai';
+        const layerList = res.layers.length > 0 ? ` — ${res.layers.length} layer(s): ${res.layers.slice(0, 8).join(', ')}${res.layers.length > 8 ? '…' : ''}` : '';
+        appendLogs([
+          `AIIMPORT: Imported "${file.name}" [${formatLabel}] (${res.artboardCount} artboard(s), ${res.vectorCount} vectors${curveDetail}, ${res.textCount} texts${layerList}).`,
+          ...res.warnings.map((w) => `AIIMPORT warning: ${w}`),
+        ]);
+      } catch (err) {
+        appendLogs([`AIIMPORT error: ${(err as Error).message}`]);
+      }
+    },
+    [appendLogs, clearAllCommands],
+  );
+
   const handleAttachPdfUnderlay = useCallback(
     async (file: File) => {
       if (getAppUpdateState().status === 'installing') return;
@@ -4199,6 +4234,7 @@ export const App: React.FC = () => {
       else if (res.exportAction === 'dxf') handleExportDxf();
       else if (res.exportAction === 'svg') handleExportSvg();
       else if (res.exportAction === 'svgImport') svgImportInputRef.current?.click();
+      else if (res.exportAction === 'aiImport') aiImportInputRef.current?.click();
       else if (res.exportAction === 'save') handleSaveProject();
       else if (res.exportAction === 'saveAll') handleSaveAll();
       else if (res.exportAction === 'batchExportPdf') handleOpenBatchExport('pdf-merged');
@@ -5300,6 +5336,10 @@ export const App: React.FC = () => {
           await handleImportPdfFile(file);
           return;
         }
+        if (lower.endsWith('.ai')) {
+          await handleImportAiFile(file);
+          return;
+        }
         if (lower.endsWith('.svg')) {
           const svgText = await file.text();
           if (getAppUpdateState().status === 'installing') return;
@@ -5418,7 +5458,7 @@ export const App: React.FC = () => {
         appendLogs([`Error opening "${file.name}": ${msg} (Type FEEDBACK or click ⚑ Feedback to report with diagnostics.)`]);
       }
     },
-    [appendLogs, clearAllCommands, handleAttachImageFile, handleImportPdfFile],
+    [appendLogs, clearAllCommands, handleAttachImageFile, handleImportPdfFile, handleImportAiFile],
   );
 
   // Desktop / RDS file-association boot hook:
@@ -6740,7 +6780,7 @@ export const App: React.FC = () => {
         <div className="cad-drop-overlay" aria-live="polite">
           <div className="cad-drop-overlay-card">
             <div className="cad-drop-overlay-title">Drop drawing file to open in Desk2D</div>
-            <div className="cad-drop-overlay-sub">.DWG · .DXF · .F2D · .DWT · .PDF · .SVG · Images</div>
+            <div className="cad-drop-overlay-sub">.DWG · .DXF · .F2D · .DWT · .PDF · .AI · .SVG · Images</div>
           </div>
         </div>
       )}
@@ -6749,7 +6789,7 @@ export const App: React.FC = () => {
         data-testid="file-open-input"
         type="file"
         multiple
-        accept=".dwg,.dxf,.pdf,.dwt,.f2dt,.f2d,.json"
+        accept=".dwg,.dxf,.pdf,.ai,.svg,.dwt,.f2dt,.f2d,.json"
         style={{ display: 'none' }}
         onChange={(e) => {
           const files = Array.from(e.target.files ?? []);
@@ -6782,6 +6822,18 @@ export const App: React.FC = () => {
         onChange={(e) => {
           const f = e.target.files?.[0];
           if (f) void handleImportPdfFile(f);
+          e.target.value = '';
+        }}
+      />
+      <input
+        ref={aiImportInputRef}
+        data-testid="ai-import-input"
+        type="file"
+        accept=".ai,application/postscript,application/illustrator,application/pdf"
+        style={{ display: 'none' }}
+        onChange={(e) => {
+          const f = e.target.files?.[0];
+          if (f) void handleImportAiFile(f);
           e.target.value = '';
         }}
       />
@@ -6954,6 +7006,7 @@ export const App: React.FC = () => {
         onExportPng={handleExportPng}
         onAttachImage={() => imageInputRef.current?.click()}
         onImportPdf={() => pdfImportInputRef.current?.click()}
+        onImportAi={() => aiImportInputRef.current?.click()}
         onAttachXref={() => {
           reloadXrefTargetIdRef.current = null;
           xrefInputRef.current?.click();

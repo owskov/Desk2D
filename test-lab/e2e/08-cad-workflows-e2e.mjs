@@ -44,6 +44,7 @@ export const SUITE08_VERIFIED_COMMANDS = [
   'LAYER',
   'PROPERTIES',
   'LAYOUT',
+  'AIIMPORT',
 ];
 
 async function ensurePreviewFeaturesEnabled(page) {
@@ -357,15 +358,15 @@ export async function runCadWorkflowsSuite({
         await page.waitForFunction(() => !document.querySelector('.modal-card'), null, { timeout: 3000 });
 
         await clickRibbonTab(page, 'Insert');
-        for (const lbl of [/^Spur Gear$/i, /^SVG Import$/i, /^Img Clip$/i]) {
+        for (const lbl of [/^Spur Gear$/i, /^SVG Import$/i, /^AI Import$/i, /^Img Clip$/i]) {
           const count = await page.locator('.cad-ribbon-strip .cad-tool-btn', { hasText: lbl }).count();
           assert(count >= 1, `Core Insert button ${lbl} missing in default Core mode`);
         }
-        return `Verified default Core top-menu tabs [${coreTabs.join(', ')}]: 2D Nesting on Tools+Output & Spur Gear/SVG Import/Img Clip on Insert`;
+        return `Verified default Core top-menu tabs [${coreTabs.join(', ')}]: 2D Nesting on Tools+Output & Spur Gear/SVG Import/AI Import/Img Clip on Insert`;
       });
 
       await ensurePreviewFeaturesEnabled(page);
-      const SKIP_LABELS = /^(PDF Import|SVG Import|Image|WBlock|Attach Xref|eTransmit ZIP|Export DWG|Export DXF|Save \.f2d|Export SVG|Export PNG|Save \.dwt|Delete Constr)$/i;
+      const SKIP_LABELS = /^(PDF Import|SVG Import|AI Import|Image|WBlock|Attach Xref|eTransmit ZIP|Export DWG|Export DXF|Save \.f2d|Export SVG|Export PNG|Save \.dwt|Delete Constr)$/i;
       let buttonsTested = 0;
       const deadEnds = [];
       const routingChecks = {
@@ -1820,6 +1821,163 @@ export async function runCadWorkflowsSuite({
       assert(guards.telemetry.pageErrors.length === 0 && guards.telemetry.consoleErrors.length === 0, 'Errors in All-Feature workflow audit');
       await context.close();
       return { workflowsAudited: scorecard.length };
+    });
+
+    // 8.6 ADOBE ILLUSTRATOR (.ai) LASER WORKFLOW: Import -> Layers & Canvas -> Interactive TRIM -> DXFOUT -> Non-PDF Error Guard
+    await runner.test('8.6 Adobe Illustrator (.ai) workflow: Core Ribbon discoverability, OCG layers, 4-bezier circle, interactive TRIM & DXFOUT', async () => {
+      const { context, page, guards } = await openWorkflowPage(browser, srv.baseUrl, { width: 1440, height: 900 }, { enablePreview: false });
+
+      const MM_TO_PT = 72 / 25.4;
+      const KAPPA = (4 * (Math.SQRT2 - 1)) / 3;
+      const pt = (mm) => (mm * MM_TO_PT).toFixed(4);
+      const buildPdfAiBytes = (bodies) => {
+        const parts = ['%PDF-1.6\n'];
+        bodies.forEach((body, idx) => {
+          if (typeof body === 'string') {
+            parts.push(`${idx + 1} 0 obj\n${body}\nendobj\n`);
+          } else {
+            const len = Buffer.byteLength(body.stream, 'latin1');
+            parts.push(`${idx + 1} 0 obj\n<< ${body.dict} /Length ${len} >>\nstream\n${body.stream}\nendstream\nendobj\n`);
+          }
+        });
+        parts.push('trailer\n<< /Root 1 0 R >>\n%%EOF\n');
+        return Buffer.from(parts.join(''), 'latin1');
+      };
+
+      const cx = 30 * MM_TO_PT;
+      const cy = 30 * MM_TO_PT;
+      const r = 8 * MM_TO_PT;
+      const k = r * KAPPA;
+      const aiStream = [
+        // White background + clipping path (must be ignored)
+        '1 1 1 rg 0 0 400 300 re f',
+        '5 5 390 290 re W n',
+        // Layer Cut: 100x60 mm bracket + R=8 mm 4-bezier hole + protruding line (50,30)->(130,30) to trim
+        '/OC /MC0 BDC',
+        '1 0 0 RG 0.25 w',
+        `0 0 ${pt(100)} ${pt(60)} re S`,
+        `${(cx + r).toFixed(4)} ${cy.toFixed(4)} m`,
+        `${(cx + r).toFixed(4)} ${(cy + k).toFixed(4)} ${(cx + k).toFixed(4)} ${(cy + r).toFixed(4)} ${cx.toFixed(4)} ${(cy + r).toFixed(4)} c`,
+        `${(cx - k).toFixed(4)} ${(cy + r).toFixed(4)} ${(cx - r).toFixed(4)} ${(cy + k).toFixed(4)} ${(cx - r).toFixed(4)} ${cy.toFixed(4)} c`,
+        `${(cx - r).toFixed(4)} ${(cy - k).toFixed(4)} ${(cx - k).toFixed(4)} ${(cy - r).toFixed(4)} ${cx.toFixed(4)} ${(cy - r).toFixed(4)} c`,
+        `${(cx + k).toFixed(4)} ${(cy - r).toFixed(4)} ${(cx + r).toFixed(4)} ${(cy - k).toFixed(4)} ${(cx + r).toFixed(4)} ${cy.toFixed(4)} c`,
+        'h S',
+        `${pt(50)} ${pt(30)} m ${pt(130)} ${pt(30)} l S`,
+        'EMC',
+        // Layer Engrave: label text
+        '/OC /MC1 BDC',
+        '0 0 1 rg BT /F1 10 Tf 1 0 0 1 180 120 Tm (BRACKET-01) Tj ET',
+        'EMC',
+      ].join('\n');
+
+      const aiBuffer = buildPdfAiBytes([
+        '<< /Type /Catalog /Pages 2 0 R /OCProperties << /OCGs [6 0 R 7 0 R] >> >>',
+        '<< /Type /Pages /Kids [3 0 R] /Count 1 /MediaBox [0 0 400 300] >>',
+        '<< /Type /Page /Parent 2 0 R /Resources << /Font << /F1 5 0 R >> /Properties << /MC0 6 0 R /MC1 7 0 R >> >> /Contents 4 0 R >>',
+        { dict: '', stream: aiStream },
+        '<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>',
+        '<< /Type /OCG /Name (Cut) >>',
+        '<< /Type /OCG /Name (Engrave) >>',
+      ]);
+
+      await recordStep('AI Import (Core UI)', 'Insert -> AI Import -> Layers & Circle', 'AIIMPORT', async () => {
+        await clickRibbonTab(page, 'Insert');
+        const aiBtn = page.locator('.cad-ribbon-strip .cad-tool-btn[data-ribbon-cmd="AIIMPORT"]').first();
+        assert((await aiBtn.count()) === 1, 'Insert tab missing AIIMPORT button in default Core mode');
+
+        await page.locator('[data-testid="ai-import-input"]').setInputFiles({
+          name: 'LaserBracket.ai',
+          mimeType: 'application/illustrator',
+          buffer: aiBuffer,
+        });
+        await page.waitForFunction(
+          () => (window.__DESK2D_TEST__.getStateSummary().lastLogs || []).some((l) => /AIIMPORT:\s*Imported\s+"LaserBracket\.ai"/i.test(l)),
+          null,
+          { timeout: 6000 },
+        );
+        await waitRaf(page);
+        await waitRaf(page);
+
+        const doc = await getActiveDoc(page);
+        const layerNames = doc.layers.map((l) => l.name);
+        assert(layerNames.includes('Cut') && layerNames.includes('Engrave'), `Expected Cut & Engrave layers, got [${layerNames.join(', ')}]`);
+        const circles = doc.entities.filter((e) => e.type === 'circle' && e.layer === 'Cut');
+        assert(circles.length === 1 && Math.abs(circles[0].radius - 8) < 0.05, `Expected 1 native circle R=8 mm on Cut layer, got ${JSON.stringify(circles)}`);
+        const polylines = doc.entities.filter((e) => e.type === 'polyline' && e.closed && e.layer === 'Cut');
+        assert(polylines.length === 1, `Expected 1 closed bracket contour on Cut layer (clipping/bg ignored), got ${polylines.length}`);
+
+        // Confirm visible rendered pixels on canvas (auto Zoom Extents framed the imported .ai artwork)
+        const nonBgPixels = await page.evaluate(() => {
+          const c = document.querySelector('[data-testid="cad-viewport"] canvas');
+          if (!c) return 0;
+          const ctx = c.getContext('2d');
+          if (!ctx) return 0;
+          const data = ctx.getImageData(0, 0, c.width, c.height).data;
+          const bgR = data[0];
+          const bgG = data[1];
+          const bgB = data[2];
+          let diff = 0;
+          for (let i = 0; i < data.length; i += 16) {
+            if (Math.abs(data[i] - bgR) + Math.abs(data[i + 1] - bgG) + Math.abs(data[i + 2] - bgB) > 25) diff++;
+          }
+          return diff;
+        });
+        assert(nonBgPixels > 50, `Expected visible rendered .ai geometry on canvas, got ${nonBgPixels} non-bg sampled pixels`);
+        return `Imported LaserBracket.ai with Cut/Engrave layers, 1 native circle (R=${circles[0].radius.toFixed(2)} mm), 0 clipping ghosts & ${nonBgPixels} visible canvas pixels`;
+      });
+
+      await recordStep('AI Trim + Laser DXF Export', 'Mouse TRIM protruding line -> DXFOUT', 'TRIM / DXFOUT', async () => {
+        await submitCli(page, 'TRIM');
+        await waitRaf(page);
+        // TRIM starts immediately in quick-trim mode — click the protruding segment directly at (115, 30)
+        const clickPt = await worldToPagePoint(page, 115, 30);
+        await page.mouse.click(clickPt.x, clickPt.y);
+        await waitRaf(page);
+        await page.keyboard.press('Escape');
+        await waitRaf(page);
+
+        const afterTrim = await getActiveDoc(page);
+        const trimmedLine = afterTrim.entities.find((e) => e.type === 'line' && e.layer === 'Cut');
+        assert(trimmedLine, 'Expected trimmed line to remain on Cut layer');
+        const maxX = Math.max(trimmedLine.p1.x, trimmedLine.p2.x);
+        assert(Math.abs(maxX - 100) < 0.5, `Expected protruding line trimmed to x=100 mm, got maxX=${maxX.toFixed(2)}`);
+
+        // Export DXF and verify clean CIRCLE + LWPOLYLINE + Cut layer
+        const [download] = await Promise.all([
+          page.waitForEvent('download', { timeout: 6000 }),
+          submitCli(page, 'DXFOUT'),
+        ]);
+        const dlPath = await download.path();
+        assert(dlPath, 'DXFOUT did not produce a downloadable file');
+        const dxfText = fs.readFileSync(dlPath, 'utf8');
+        assert(dxfText.includes('CIRCLE') && dxfText.includes('LWPOLYLINE') && dxfText.includes('Cut'), 'Exported DXF missing CIRCLE, LWPOLYLINE, or Cut layer');
+        return `Trimmed protruding line cleanly to x=${maxX.toFixed(2)} mm and exported valid DXF (${dxfText.length} chars) with CIRCLE + LWPOLYLINE`;
+      });
+
+      await recordStep('Non-PDF .ai Error Guard', 'File Open non-PDF-compatible .ai', 'AIIMPORT error', async () => {
+        const placeholderBytes = buildPdfAiBytes([
+          '<< /Type /Catalog /Pages 2 0 R >>',
+          '<< /Type /Pages /Kids [3 0 R] /Count 1 /MediaBox [0 0 612 792] >>',
+          '<< /Type /Page /Parent 2 0 R /Resources << /Font << /F1 5 0 R >> >> /Contents 4 0 R >>',
+          { dict: '', stream: 'BT /F1 12 Tf 1 0 0 1 72 700 Tm (This is an Adobe Illustrator File that was saved without PDF Content.) Tj ET' },
+          '<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>',
+        ]);
+        await page.locator('[data-testid="file-open-input"]').setInputFiles({
+          name: 'NoPdfCompat.ai',
+          mimeType: 'application/illustrator',
+          buffer: placeholderBytes,
+        });
+        await page.waitForFunction(
+          () => (window.__DESK2D_TEST__.getStateSummary().lastLogs || []).some((l) => /AIIMPORT error:.*Create PDF Compatible File/i.test(l)),
+          null,
+          { timeout: 5000 },
+        );
+        return 'Non-PDF-compatible .ai rejected with clear actionable "Create PDF Compatible File" guidance';
+      });
+
+      assert(guards.telemetry.pageErrors.length === 0 && guards.telemetry.consoleErrors.length === 0, 'Uncaught page/console errors in 8.6 AI import workflow');
+      await context.close();
+      return { ok: true };
     });
 
     // 8.G PER-FEATURE-GROUP L3 WORKFLOW SECTIONS (one file per group in ./08-groups/, see README.md there)

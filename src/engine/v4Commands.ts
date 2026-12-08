@@ -516,6 +516,8 @@ export function tryStartV4Command(
       return { nextState: null, exportAction: 'dwgModern', logs: ['DWGOUTMODERN: Exporting DWG (R2000 AC1015 binary + companion AC1015 DXF)...'] };
     case 'SVGIMPORT':
       return { nextState: null, exportAction: 'svgImport', logs: ['SVGIMPORT: Choose a vector .svg file to import into editable 2D CAD geometry...'] };
+    case 'AIIMPORT':
+      return { nextState: null, exportAction: 'aiImport', logs: ['AIIMPORT: Choose an Adobe Illustrator (.ai) file to import into editable 2D CAD geometry...'] };
     case 'SAVEGIT':
       return { nextState: null, exportAction: 'saveCanonicalGit', logs: ['SAVEGIT: Saving deterministic Git-friendly canonical .f2d file...'] };
     case 'GCODEOUT':

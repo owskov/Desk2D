@@ -328,6 +328,7 @@ interface RibbonProps {
   onExportPng: () => void;
   onAttachImage: () => void;
   onImportPdf: () => void;
+  onImportAi?: () => void;
   onAttachXref: () => void;
   onExportETransmit: () => void;
   onSaveTemplate: () => void;
@@ -849,7 +850,7 @@ export const Ribbon: React.FC<RibbonProps> = React.memo((props) => {
                 </div>
                 <div className="ribbon-col">
                   <ToolBtn cmd="SVGIMPORT" label="SVG Import" icon="OPEN" />
-                  <ToolBtn cmd="IMAGECLIP" label="Img Clip" icon="TRIM" />
+                  <ToolBtn cmd="AIIMPORT" label="AI Import" icon="OPEN" onClick={props.onImportAi} />
                   <ToolBtn cmd="IMPORTPOINTS" label="ASCII Pts" icon="POINT" />
                 </div>
                 <div className="ribbon-col">
@@ -858,12 +859,13 @@ export const Ribbon: React.FC<RibbonProps> = React.memo((props) => {
                   <ToolBtn cmd="XLINE" label="XLine" />
                 </div>
                 <div className="ribbon-col">
+                  <ToolBtn cmd="IMAGECLIP" label="Img Clip" icon="TRIM" />
                   <ToolBtn cmd="RAY" label="Ray" />
                   <ToolBtn cmd="DONUT" label="Donut" />
                 </div>
               </div>
               <div className="ribbon-group-title">
-                {feat('advanced_blocks_xref') ? 'Xref, PDF, Trace & Parts' : 'PDF, Image, Trace & Parts'}
+                {feat('advanced_blocks_xref') ? 'Xref, PDF/AI, Trace & Parts' : 'PDF/AI, Image, Trace & Parts'}
               </div>
             </div>
           </>

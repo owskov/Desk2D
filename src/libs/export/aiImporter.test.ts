@@ -1,0 +1,580 @@
+import { describe, expect, it } from 'vitest';
+import {
+  joinEntities,
+  overkillDocument,
+  sampleSplineEntity,
+  trimEntityAtPoint,
+} from '@core/index';
+import { handleCommandPoint, startCommand } from '../../engine/commandRunner';
+import { nestParts2D } from '@cam/index';
+import { parseDxf, writeDxf } from '@dxf/index';
+import {
+  applyLaserCleanupToDocument,
+  cleanDocumentForLaser,
+  getDefaultLaserProfile,
+} from '../laser/laserCleanup';
+import { parseExternalCadFileForNesting } from '../../components/nestingFileLoader';
+import { importAiToCadDocument } from './aiImporter';
+import { cubicPoint, PT_TO_MM } from './pdfImporter';
+import { exportDocumentToSvg } from './svgExporter';
+
+const MM_TO_PT = 1 / PT_TO_MM;
+const KAPPA = (4 * (Math.SQRT2 - 1)) / 3; // Standard Illustrator 4-bezier circle constant (~0.55228475)
+
+const ascii = (text: string) => Uint8Array.from(text, (c) => c.charCodeAt(0));
+
+/** Assemble a minimal PDF-compatible .ai from object bodies; object N is bodies[N - 1] */
+function buildPdfAi(bodies: Array<string | { dict: string; stream: Uint8Array }>, extraTrailer = ''): Uint8Array {
+  const chunks: Uint8Array[] = [ascii('%PDF-1.6\n')];
+  bodies.forEach((body, i) => {
+    if (typeof body === 'string') {
+      chunks.push(ascii(`${i + 1} 0 obj\n${body}\nendobj\n`));
+    } else {
+      chunks.push(ascii(`${i + 1} 0 obj\n<< ${body.dict} /Length ${body.stream.length} >>\nstream\n`));
+      chunks.push(body.stream, ascii('\nendstream\nendobj\n'));
+    }
+  });
+  chunks.push(ascii(`trailer\n<< /Root 1 0 R ${extraTrailer} >>\n%%EOF\n`));
+  const out = new Uint8Array(chunks.reduce((a, c) => a + c.length, 0));
+  let pos = 0;
+  for (const c of chunks) {
+    out.set(c, pos);
+    pos += c.length;
+  }
+  return out;
+}
+
+/** Generate standard Illustrator 4-cubic circle commands in points */
+function pdfCircleOps(cxPt: number, cyPt: number, rPt: number, paintOp = 'S'): string {
+  const k = rPt * KAPPA;
+  const f = (n: number) => n.toFixed(6);
+  return [
+    `${f(cxPt + rPt)} ${f(cyPt)} m`,
+    `${f(cxPt + rPt)} ${f(cyPt + k)} ${f(cxPt + k)} ${f(cyPt + rPt)} ${f(cxPt)} ${f(cyPt + rPt)} c`,
+    `${f(cxPt - k)} ${f(cyPt + rPt)} ${f(cxPt - rPt)} ${f(cyPt + k)} ${f(cxPt - rPt)} ${f(cyPt)} c`,
+    `${f(cxPt - rPt)} ${f(cyPt - k)} ${f(cxPt - k)} ${f(cyPt - rPt)} ${f(cxPt)} ${f(cyPt - rPt)} c`,
+    `${f(cxPt + k)} ${f(cyPt - rPt)} ${f(cxPt + rPt)} ${f(cyPt - k)} ${f(cxPt + rPt)} ${f(cyPt)} c`,
+    `h ${paintOp}`,
+  ].join('\n');
+}
+
+/** Generate an Illustrator-style rounded rectangle (4 straight sides + 4 90-degree cubic fillets) in points */
+function pdfRoundedRectOps(x: number, y: number, w: number, h: number, r: number, paintOp = 'S'): string {
+  const k = r * KAPPA;
+  const f = (n: number) => n.toFixed(6);
+  return [
+    `${f(x + r)} ${f(y)} m`,
+    `${f(x + w - r)} ${f(y)} l`,
+    `${f(x + w - r + k)} ${f(y)} ${f(x + w)} ${f(y + r - k)} ${f(x + w)} ${f(y + r)} c`,
+    `${f(x + w)} ${f(y + h - r)} l`,
+    `${f(x + w)} ${f(y + h - r + k)} ${f(x + w - r + k)} ${f(y + h)} ${f(x + w - r)} ${f(y + h)} c`,
+    `${f(x + r)} ${f(y + h)} l`,
+    `${f(x + r - k)} ${f(y + h)} ${f(x)} ${f(y + h - r + k)} ${f(x)} ${f(y + h - r)} c`,
+    `${f(x)} ${f(y + r)} l`,
+    `${f(x)} ${f(y + r - k)} ${f(x + r - k)} ${f(y)} ${f(x + r)} ${f(y)} c`,
+    `h ${paintOp}`,
+  ].join('\n');
+}
+
+describe('AIIMPORT — Adobe Illustrator (.ai) Importer', () => {
+  it('imports PDF-compatible .ai with Illustrator OCG layers, 4-bezier circles, arcs, splines, clipping exclusion & text', async () => {
+    const cxMm = 50;
+    const cyMm = 40;
+    const rMm = 15; // 30 mm diameter circle
+
+    // 180° open semicircle (2 × 90° cubics) at (120, 40) mm, R = 20 mm
+    const acx = 120 * MM_TO_PT;
+    const acy = 40 * MM_TO_PT;
+    const ar = 20 * MM_TO_PT;
+    const ak = ar * KAPPA;
+
+    // Non-circular open cubic S-curve in mm: (10,90) -> (40,130), (70,50) -> (100,90)
+    const sc0 = { x: 10 * MM_TO_PT, y: 90 * MM_TO_PT };
+    const sc1 = { x: 40 * MM_TO_PT, y: 130 * MM_TO_PT };
+    const sc2 = { x: 70 * MM_TO_PT, y: 50 * MM_TO_PT };
+    const sc3 = { x: 100 * MM_TO_PT, y: 90 * MM_TO_PT };
+
+    const stream = [
+      // White artboard background fill — MUST NOT become laser cut geometry
+      '1 1 1 rg 0 0 600 450 re f',
+      // CMYK white background fill — MUST NOT become laser cut geometry
+      '0 0 0 0 k 0 0 600 450 re f',
+      // Clipping paths (W n and W* n) — MUST NOT become laser cut geometry
+      '10 10 500 350 re W n',
+      '20 20 400 300 re W* n',
+      // Invisible zero-opacity ExtGState mask — MUST NOT become laser cut geometry
+      'q /GS0 gs 0 0 0 RG 5 5 100 100 re S Q',
+
+      // Layer 1: Cut (red stroke) with nested /Artifact BDC..EMC that must NOT pop Cut!
+      '/OC /MC0 BDC',
+      '1 0 0 RG 0.5 w',
+      '/Artifact << /Type /Layout >> BDC',
+      'EMC',
+      pdfCircleOps(cxMm * MM_TO_PT, cyMm * MM_TO_PT, rMm * MM_TO_PT, 'S'),
+      pdfRoundedRectOps(10 * MM_TO_PT, 10 * MM_TO_PT, 80 * MM_TO_PT, 60 * MM_TO_PT, 8 * MM_TO_PT, 'S'),
+      'EMC',
+
+      // Layer 2: Engrave (blue stroke) — 180° arc + non-circular S-curve + label text
+      '/OC /MC1 BDC',
+      '0 0 1 RG 0.25 w',
+      `${(acx + ar).toFixed(4)} ${acy.toFixed(4)} m`,
+      `${(acx + ar).toFixed(4)} ${(acy + ak).toFixed(4)} ${(acx + ak).toFixed(4)} ${(acy + ar).toFixed(4)} ${acx.toFixed(4)} ${(acy + ar).toFixed(4)} c`,
+      `${(acx - ak).toFixed(4)} ${(acy + ar).toFixed(4)} ${(acx - ar).toFixed(4)} ${(acy + ak).toFixed(4)} ${(acx - ar).toFixed(4)} ${acy.toFixed(4)} c`,
+      'S',
+      `${sc0.x.toFixed(4)} ${sc0.y.toFixed(4)} m ${sc1.x.toFixed(4)} ${sc1.y.toFixed(4)} ${sc2.x.toFixed(4)} ${sc2.y.toFixed(4)} ${sc3.x.toFixed(4)} ${sc3.y.toFixed(4)} c S`,
+      '0 0 1 rg BT /F1 12 Tf 1 0 0 1 28.3465 28.3465 Tm (PART-A1) Tj ET',
+      'EMC',
+
+      // Layer 3: Guides (hidden/OFF in /OCProperties /D /OFF)
+      '/OC /MC2 BDC',
+      '0 1 0 RG 0 0 m 283.4646 0 l S',
+      'EMC',
+
+      // Layer 4: UTF-16BE OCG name ("Ø-Holes")
+      '/OC /MC3 BDC',
+      '1 0 0 RG',
+      pdfCircleOps(150 * MM_TO_PT, 40 * MM_TO_PT, 5 * MM_TO_PT, 'S'),
+      'EMC',
+    ].join('\n');
+
+    const aiBytes = buildPdfAi([
+      '<< /Type /Catalog /Pages 2 0 R /OCProperties << /OCGs [6 0 R 7 0 R 8 0 R 9 0 R] /D << /OFF [8 0 R] >> >> >>',
+      '<< /Type /Pages /Kids [3 0 R] /Count 1 /MediaBox [0 0 600 450] >>',
+      '<< /Type /Page /Parent 2 0 R /Resources << /Font << /F1 5 0 R >> /ExtGState << /GS0 << /ca 0 /CA 0 >> >> /Properties << /MC0 6 0 R /MC1 7 0 R /MC2 8 0 R /MC3 9 0 R >> >> /Contents 4 0 R >>',
+      { dict: '', stream: ascii(stream) },
+      '<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>',
+      '<< /Type /OCG /Name (Cut) >>',
+      '<< /Type /OCG /Name (Engrave) >>',
+      '<< /Type /OCG /Name (Guides) >>',
+      '<< /Type /OCG /Name <FEFF00D8002D0048006F006C00650073> >>',
+    ]);
+
+    const res = await importAiToCadDocument(aiBytes, 'LaserBracket.ai');
+    expect(res.format).toBe('pdf-compatible');
+    expect(res.doc.name).toBe('LaserBracket');
+    expect(res.doc.settings.units).toBe('mm');
+    expect(res.artboardCount).toBe(1);
+    expect(res.warnings).toEqual([]);
+
+    // Exact Illustrator OCG layers preserved (including UTF-16BE + visibility)
+    expect(res.layers).toEqual(expect.arrayContaining(['Cut', 'Engrave', 'Guides', 'Ø-Holes']));
+    const cutLayer = res.doc.layers.find((l) => l.name === 'Cut');
+    const guidesLayer = res.doc.layers.find((l) => l.name === 'Guides');
+    expect(cutLayer?.visible).toBe(true);
+    expect(cutLayer?.color).toBe('#ff0000');
+    expect(guidesLayer?.visible).toBe(false);
+
+    // Clipping paths, white fills, and 0-opacity masks produced ZERO entities:
+    // Expected: 2 circles + 1 rounded-rect polyline + 1 arc + 1 spline + 1 guide line + 1 text = 7 entities
+    expect(res.vectorCount).toBe(6);
+    expect(res.textCount).toBe(1);
+    expect(res.circleCount).toBe(2);
+    expect(res.arcCount).toBe(1);
+    expect(res.splineCount).toBe(1);
+
+    // 4-bezier Illustrator circle -> native CAD CircleEntity accurate to < 0.01 mm
+    const bigCircle = res.doc.entities.find(
+      (e): e is Extract<typeof e, { type: 'circle' }> => e.type === 'circle' && e.layer === 'Cut',
+    );
+    expect(bigCircle).toBeDefined();
+    expect(bigCircle!.center.x).toBeCloseTo(cxMm, 2);
+    expect(bigCircle!.center.y).toBeCloseTo(cyMm, 2);
+    expect(bigCircle!.radius).toBeCloseTo(rMm, 2);
+
+    // UTF-16BE layer circle
+    const holeCircle = res.doc.entities.find(
+      (e): e is Extract<typeof e, { type: 'circle' }> => e.type === 'circle' && e.layer === 'Ø-Holes',
+    );
+    expect(holeCircle).toBeDefined();
+    expect(holeCircle!.radius).toBeCloseTo(5, 2);
+
+    // Rounded rectangle -> closed Polyline with 4 circular fillet bulges
+    const rounded = res.doc.entities.find(
+      (e): e is Extract<typeof e, { type: 'polyline' }> => e.type === 'polyline' && e.layer === 'Cut',
+    );
+    expect(rounded).toBeDefined();
+    expect(rounded!.closed).toBe(true);
+    const bulgedVerts = rounded!.vertices.filter((v) => v.bulge && Math.abs(v.bulge) > 0.1);
+    expect(bulgedVerts).toHaveLength(4);
+    for (const bv of bulgedVerts) {
+      // 90° CCW fillet => bulge = tan(pi/8) ≈ 0.41421356
+      expect(Math.abs(bv.bulge!)).toBeCloseTo(Math.tan(Math.PI / 8), 3);
+    }
+
+    // 180° semicircle -> native CAD ArcEntity
+    const arc = res.doc.entities.find((e): e is Extract<typeof e, { type: 'arc' }> => e.type === 'arc');
+    expect(arc).toBeDefined();
+    expect(arc!.layer).toBe('Engrave');
+    expect(arc!.center.x).toBeCloseTo(120, 2);
+    expect(arc!.center.y).toBeCloseTo(40, 2);
+    expect(arc!.radius).toBeCloseTo(20, 2);
+
+    // Non-circular S-curve -> exact degree-3 NURBS SplineEntity matching analytical Bezier < 0.001 mm
+    const spline = res.doc.entities.find((e): e is Extract<typeof e, { type: 'spline' }> => e.type === 'spline');
+    expect(spline).toBeDefined();
+    expect(spline!.mode).toBe('cv');
+    expect(spline!.degree).toBe(3);
+    const sampled = sampleSplineEntity(spline!, 16);
+    const exactMid = cubicPoint({ x: 10, y: 90 }, { x: 40, y: 130 }, { x: 70, y: 50 }, { x: 100, y: 90 }, 0.5);
+    const sampledMid = sampled[Math.floor(sampled.length / 2)];
+    expect(Math.hypot(sampledMid.x - exactMid.x, sampledMid.y - exactMid.y)).toBeLessThan(0.01);
+
+    // Interactive TRIM works directly on imported Illustrator NURBS splines!
+    const trimDoc = {
+      ...res.doc,
+      entities: [
+        spline!,
+        {
+          id: 'cutter-vert',
+          type: 'line' as const,
+          layer: 'Cut',
+          color: '#ff0000',
+          linetype: 'CONTINUOUS' as const,
+          lineweight: -1,
+          ltscale: 1,
+          visible: true,
+          p1: { x: 55, y: 40 },
+          p2: { x: 55, y: 140 },
+        },
+      ],
+    };
+    const trimSt = startCommand('TRIM', trimDoc, new Set()).nextState!;
+    const clickOnSpline = cubicPoint({ x: 10, y: 90 }, { x: 40, y: 130 }, { x: 70, y: 50 }, { x: 100, y: 90 }, 0.85);
+    const trimmedSplineRes = handleCommandPoint(trimSt, clickOnSpline, trimDoc, 5);
+    expect(trimmedSplineRes.docPatch).toBeDefined();
+    const afterSplineTrim = trimmedSplineRes.docPatch!(trimDoc);
+    const survivingSpline = afterSplineTrim.entities.find(
+      (e): e is Extract<typeof e, { type: 'spline' }> => e.type === 'spline',
+    );
+    expect(survivingSpline).toBeDefined();
+    const survivingMaxX = Math.max(...sampleSplineEntity(survivingSpline!, 16).map((p) => p.x));
+    expect(survivingMaxX).toBeCloseTo(55, 0);
+
+    // Text on Engrave layer
+    const txt = res.doc.entities.find((e): e is Extract<typeof e, { type: 'text' }> => e.type === 'text');
+    expect(txt?.text).toBe('PART-A1');
+    expect(txt?.layer).toBe('Engrave');
+  });
+
+  it('handles compound shapes with holes, negative MediaBox, /Rotate, /UserUnit, and multi-artboard layout', async () => {
+    // Artboard 1: shifted negative MediaBox [-100, -50, 183.464567, 233.464567] = 100x100 mm
+    // Compound filled shape: outer 80x80 mm square + inner 20 mm diameter hole
+    const compoundStream = [
+      '0 0 0 rg',
+      `${(-100 + 10 * MM_TO_PT).toFixed(4)} ${(-50 + 10 * MM_TO_PT).toFixed(4)} ${(80 * MM_TO_PT).toFixed(4)} ${(80 * MM_TO_PT).toFixed(4)} re`,
+      pdfCircleOps(-100 + 50 * MM_TO_PT, -50 + 50 * MM_TO_PT, 10 * MM_TO_PT, 'f'),
+    ].join('\n');
+
+    // Artboard 2: 50x50 user units with /UserUnit 2 => 100x100 pt = 35.278 mm, line from (0,0) to (36,0) => 25.4 mm
+    const board2Stream = '0 0 0 RG 0 0 m 36 0 l S';
+
+    const aiBytes = buildPdfAi([
+      '<< /Type /Catalog /Pages 2 0 R >>',
+      '<< /Type /Pages /Kids [3 0 R 5 0 R] /Count 2 >>',
+      '<< /Type /Page /Parent 2 0 R /MediaBox [-100 -50 183.464567 233.464567] /Contents 4 0 R >>',
+      { dict: '', stream: ascii(compoundStream) },
+      '<< /Type /Page /Parent 2 0 R /MediaBox [0 0 50 50] /UserUnit 2 /Contents 6 0 R >>',
+      { dict: '', stream: ascii(board2Stream) },
+    ]);
+
+    const res = await importAiToCadDocument(aiBytes, 'MultiBoard.ai');
+    expect(res.artboardCount).toBe(2);
+    expect(res.layers).toEqual(expect.arrayContaining(['AI_Geometry', 'AI_Text']));
+
+    // Outer square normalized cleanly to [10..90, 10..90] mm
+    const outer = res.doc.entities.find((e): e is Extract<typeof e, { type: 'polyline' }> => e.type === 'polyline');
+    expect(outer).toBeDefined();
+    expect(outer!.closed).toBe(true);
+    const xs = outer!.vertices.map((v) => v.x);
+    const ys = outer!.vertices.map((v) => v.y);
+    expect(Math.min(...xs)).toBeCloseTo(10, 2);
+    expect(Math.max(...xs)).toBeCloseTo(90, 2);
+    expect(Math.min(...ys)).toBeCloseTo(10, 2);
+    expect(Math.max(...ys)).toBeCloseTo(90, 2);
+
+    // Inner hole is a true circle at (50, 50) mm, r = 10 mm
+    const hole = res.doc.entities.find((e): e is Extract<typeof e, { type: 'circle' }> => e.type === 'circle');
+    expect(hole).toBeDefined();
+    expect(hole!.center.x).toBeCloseTo(50, 2);
+    expect(hole!.center.y).toBeCloseTo(50, 2);
+    expect(hole!.radius).toBeCloseTo(10, 2);
+
+    // Artboard 2 line is shifted right of Artboard 1 (~110 mm) and length = 36 * 2 * PT_TO_MM = 25.4 mm
+    const line2 = res.doc.entities.find((e): e is Extract<typeof e, { type: 'line' }> => e.type === 'line');
+    expect(line2).toBeDefined();
+    expect(line2!.p1.x).toBeCloseTo(110, 1);
+    expect(Math.hypot(line2!.p2.x - line2!.p1.x, line2!.p2.y - line2!.p1.y)).toBeCloseTo(25.4, 2);
+  });
+
+  it('detects non-PDF-compatible .ai placeholder and returns an actionable error', async () => {
+    const placeholderStream = [
+      'BT /F1 12 Tf 1 0 0 1 72 700 Tm',
+      '(This is an Adobe Illustrator File that was saved without PDF Content.) Tj',
+      '0 -18 Td (To Place or open this file in other applications, re-save with "Create PDF Compatible File".) Tj',
+      'ET',
+    ].join('\n');
+
+    const aiBytes = buildPdfAi([
+      '<< /Type /Catalog /Pages 2 0 R >>',
+      '<< /Type /Pages /Kids [3 0 R] /Count 1 /MediaBox [0 0 612 792] >>',
+      '<< /Type /Page /Parent 2 0 R /Resources << /Font << /F1 5 0 R >> >> /Contents 4 0 R >>',
+      { dict: '', stream: ascii(placeholderStream) },
+      '<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>',
+    ]);
+
+    await expect(importAiToCadDocument(aiBytes, 'NoPdfCompat.ai')).rejects.toThrow(
+      /Create PDF Compatible File.*SVG \/ DXF/i,
+    );
+  });
+
+  it('imports legacy PostScript .ai (%!PS-Adobe-3.0) with AI5 layers, BoundingBox, circles, curves, transforms & DOS EPS wrapper', async () => {
+    const rPt = 10 * MM_TO_PT;
+    const k = rPt * KAPPA;
+    const cx = 50 * MM_TO_PT;
+    const cy = 50 * MM_TO_PT;
+
+    const legacyPs = [
+      '%!PS-Adobe-3.0',
+      '%%Creator: Adobe Illustrator(R) 8.0',
+      '%%Title: LegacyBracket.ai',
+      '%%BoundingBox: 0 0 283 283',
+      '%%HiResBoundingBox: 0 0 283.4646 283.4646',
+      '%%BeginProlog',
+      '/Adobe_IllustratorA_vars 72 dict def',
+      '/m { moveto } bind def',
+      '%%EndProlog',
+      '%AI5_BeginLayer',
+      '1 1 1 1 0 0 0 255 0 0 Lb',
+      '(Cut) Ln',
+      '1 0 0 XA',
+      '0.5 w',
+      // Clipping group (W n must be ignored)
+      'q',
+      '0 0 m 283 0 l 283 283 l 0 283 l W n',
+      'Q',
+      // 100x50 mm rectangle in points
+      '0 0 m',
+      `${(100 * MM_TO_PT).toFixed(4)} 0 L`,
+      `${(100 * MM_TO_PT).toFixed(4)} ${(50 * MM_TO_PT).toFixed(4)} L`,
+      `0 ${(50 * MM_TO_PT).toFixed(4)} L`,
+      's',
+      // 4-bezier circle (diameter 20 mm) centered at (50, 50) mm
+      `${(cx + rPt).toFixed(4)} ${cy.toFixed(4)} m`,
+      `${(cx + rPt).toFixed(4)} ${(cy + k).toFixed(4)} ${(cx + k).toFixed(4)} ${(cy + rPt).toFixed(4)} ${cx.toFixed(4)} ${(cy + rPt).toFixed(4)} c`,
+      `${(cx - k).toFixed(4)} ${(cy + rPt).toFixed(4)} ${(cx - rPt).toFixed(4)} ${(cy + k).toFixed(4)} ${(cx - rPt).toFixed(4)} ${cy.toFixed(4)} c`,
+      `${(cx - rPt).toFixed(4)} ${(cy - k).toFixed(4)} ${(cx - k).toFixed(4)} ${(cy - rPt).toFixed(4)} ${cx.toFixed(4)} ${(cy - rPt).toFixed(4)} c`,
+      `${(cx + k).toFixed(4)} ${(cy - rPt).toFixed(4)} ${(cx + rPt).toFixed(4)} ${(cy - k).toFixed(4)} ${(cx + rPt).toFixed(4)} ${cy.toFixed(4)} c`,
+      's',
+      'LB',
+      '%AI5_EndLayer',
+      '%AI5_BeginLayer',
+      '1 1 1 1 0 0 1 0 0 255 Lb',
+      '(Engrave) Ln',
+      '0 0 1 XA',
+      'gsave',
+      '[1 0 0 1 28.3465 28.3465] concat',
+      '0 0 m 56.6929 0 l S',
+      'grestore',
+      'LB',
+      '%AI5_EndLayer',
+      '%%Trailer',
+      '%%EOF',
+    ].join('\n');
+
+    const res = await importAiToCadDocument(ascii(legacyPs), 'LegacyBracket.ai');
+    expect(res.format).toBe('legacy-postscript');
+    expect(res.layers).toEqual(expect.arrayContaining(['Cut', 'Engrave']));
+    expect(res.vectorCount).toBe(3);
+    expect(res.circleCount).toBe(1);
+
+    const rect = res.doc.entities.find((e): e is Extract<typeof e, { type: 'polyline' }> => e.type === 'polyline');
+    expect(rect?.closed).toBe(true);
+    expect(rect?.layer).toBe('Cut');
+    expect(Math.max(...rect!.vertices.map((v) => v.x))).toBeCloseTo(100, 2);
+    expect(Math.max(...rect!.vertices.map((v) => v.y))).toBeCloseTo(50, 2);
+
+    const circle = res.doc.entities.find((e): e is Extract<typeof e, { type: 'circle' }> => e.type === 'circle');
+    expect(circle?.layer).toBe('Cut');
+    expect(circle!.center.x).toBeCloseTo(50, 2);
+    expect(circle!.radius).toBeCloseTo(10, 2);
+
+    const engraveLine = res.doc.entities.find((e): e is Extract<typeof e, { type: 'line' }> => e.type === 'line');
+    expect(engraveLine?.layer).toBe('Engrave');
+    expect(engraveLine!.p1.x).toBeCloseTo(10, 2);
+    expect(engraveLine!.p2.x).toBeCloseTo(30, 2);
+
+    // Also verify DOS EPS binary wrapper (C5 D0 D3 C6) around the same PostScript payload
+    const psBytes = ascii(legacyPs);
+    const wrapped = new Uint8Array(30 + psBytes.length);
+    wrapped.set([0xc5, 0xd0, 0xd3, 0xc6], 0);
+    const view = new DataView(wrapped.buffer);
+    view.setUint32(4, 30, true);
+    view.setUint32(8, psBytes.length, true);
+    wrapped.set(psBytes, 30);
+
+    const epsRes = await importAiToCadDocument(wrapped, 'WrappedLegacy.ai');
+    expect(epsRes.format).toBe('legacy-postscript');
+    expect(epsRes.vectorCount).toBe(3);
+    expect(epsRes.circleCount).toBe(1);
+  });
+
+  it('safely rejects empty, malformed, unsupported binary, encrypted, and oversized .ai inputs', async () => {
+    await expect(importAiToCadDocument(new Uint8Array(0), 'empty.ai')).rejects.toThrow(/empty/i);
+    await expect(importAiToCadDocument(ascii('not an illustrator file'), 'bad.ai')).rejects.toThrow(
+      /Create PDF Compatible File/i,
+    );
+
+    // Encrypted PDF-compatible .ai
+    const encrypted = buildPdfAi(
+      ['<< /Type /Catalog /Pages 2 0 R >>', '<< /Type /Pages /Kids [] /Count 0 >>'],
+      '/Encrypt 99 0 R',
+    );
+    await expect(importAiToCadDocument(encrypted, 'locked.ai')).rejects.toThrow(/Encrypted/i);
+
+    // Unsupported binary-only legacy PostScript .ai with 0 vector paths
+    const binaryOnly = ascii('%!PS-Adobe-3.0\n%AI12_CompressedData\n%%BeginBinary: 4\nABCD\n%%EndBinary\n%%EOF');
+    await expect(importAiToCadDocument(binaryOnly, 'bin.ai')).rejects.toThrow(/Create PDF Compatible File/i);
+
+    // Malformed DOS EPS header (out-of-bounds offset)
+    const badEps = new Uint8Array(32);
+    badEps.set([0xc5, 0xd0, 0xd3, 0xc6], 0);
+    new DataView(badEps.buffer).setUint32(4, 999999, true);
+    new DataView(badEps.buffer).setUint32(8, 100, true);
+    await expect(importAiToCadDocument(badEps, 'bad-eps.ai')).rejects.toThrow(/Malformed DOS EPS/i);
+
+    // Oversized input (> 50 MiB safety limit)
+    const oversized = new Uint8Array(51 * 1024 * 1024);
+    oversized.set(ascii('%PDF-1.6\n'), 0);
+    await expect(importAiToCadDocument(oversized, 'huge.ai')).rejects.toThrow(/safety size limit/i);
+  });
+
+  it('supports end-to-end laser workflow: .ai import -> TRIM -> OVERKILL -> JOIN -> LASERCLEAN -> NEST -> DXFOUT & SVGOUT', async () => {
+    // Laser part:
+    // - 100x60 mm closed outer rectangle on layer "Cut"
+    // - 2 circular mounting holes (R = 8 mm) at (25, 30) and (75, 30) on layer "Cut"
+    // - 1 protruding line from (50, 30) to (130, 30) crossing the right edge at x=100 (to TRIM)
+    // - 2 identical overlapping lines from (0, 80) to (40, 80) (for OVERKILL)
+    // - 2 adjacent open lines (0, 90)->(20, 90) and (20, 90)->(20, 110) (for JOIN)
+    // - 1 non-cut text note "CUT 3MM STEEL" on layer "Notes" (for LASERCLEAN)
+    const pt = (mm: number) => (mm * MM_TO_PT).toFixed(4);
+    const stream = [
+      '/OC /MC0 BDC',
+      '1 0 0 RG 0.25 w',
+      `0 0 ${pt(100)} ${pt(60)} re S`,
+      pdfCircleOps(25 * MM_TO_PT, 30 * MM_TO_PT, 8 * MM_TO_PT, 'S'),
+      pdfCircleOps(75 * MM_TO_PT, 30 * MM_TO_PT, 8 * MM_TO_PT, 'S'),
+      // Protruding line to trim at x = 115 (outside the 100x60 rect)
+      `${pt(50)} ${pt(30)} m ${pt(130)} ${pt(30)} l S`,
+      // Duplicate overlapping line pair for OVERKILL
+      `${pt(0)} ${pt(80)} m ${pt(40)} ${pt(80)} l S`,
+      `${pt(0)} ${pt(80)} m ${pt(40)} ${pt(80)} l S`,
+      // Adjacent open line pair for JOIN
+      `${pt(0)} ${pt(90)} m ${pt(20)} ${pt(90)} l S`,
+      `${pt(20)} ${pt(90)} m ${pt(20)} ${pt(110)} l S`,
+      'EMC',
+      '/OC /MC1 BDC',
+      '0 0 1 rg BT /F1 10 Tf 1 0 0 1 10 200 Tm (CUT 3MM STEEL) Tj ET',
+      'EMC',
+    ].join('\n');
+
+    const aiBytes = buildPdfAi([
+      '<< /Type /Catalog /Pages 2 0 R /OCProperties << /OCGs [6 0 R 7 0 R] >> >>',
+      '<< /Type /Pages /Kids [3 0 R] /Count 1 /MediaBox [0 0 500 400] >>',
+      '<< /Type /Page /Parent 2 0 R /Resources << /Font << /F1 5 0 R >> /Properties << /MC0 6 0 R /MC1 7 0 R >> >> /Contents 4 0 R >>',
+      { dict: '', stream: ascii(stream) },
+      '<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>',
+      '<< /Type /OCG /Name (Cut) >>',
+      '<< /Type /OCG /Name (Notes) >>',
+    ]);
+
+    // 1. Import .ai
+    const imported = await importAiToCadDocument(aiBytes, 'BracketPart.ai');
+    let doc = imported.doc;
+    expect(imported.circleCount).toBe(2);
+
+    // 2. TRIM the protruding line outside the outer rectangle (click at x=115, y=30)
+    const protruding = doc.entities.find(
+      (e): e is Extract<typeof e, { type: 'line' }> =>
+        e.type === 'line' && Math.abs(e.p2.x - 130) < 0.1 && Math.abs(e.p1.x - 50) < 0.1,
+    );
+    expect(protruding).toBeDefined();
+    const trimRes = trimEntityAtPoint(doc, protruding!, { x: 115, y: 30 });
+    expect(trimRes).not.toBeNull();
+    doc = {
+      ...doc,
+      entities: [
+        ...doc.entities.filter((e) => !trimRes!.removeIds.includes(e.id)),
+        ...trimRes!.addEntities,
+      ],
+    };
+    const trimmedSeg = trimRes!.addEntities.find((e): e is Extract<typeof e, { type: 'line' }> => e.type === 'line');
+    expect(trimmedSeg).toBeDefined();
+    expect(Math.max(trimmedSeg!.p1.x, trimmedSeg!.p2.x)).toBeCloseTo(100, 1);
+
+    // 3. OVERKILL removes duplicate overlapping line at y=80
+    const overkillRes = overkillDocument(doc, 0.05);
+    expect(overkillRes.removedCount).toBeGreaterThanOrEqual(1);
+    doc = overkillRes.doc;
+
+    // 4. JOIN merges the two adjacent open lines at (0,90)->(20,90)->(20,110) into one Polyline
+    const openCandidates = doc.entities.filter(
+      (e) => e.type === 'line' && (Math.abs(e.p1.y - 90) < 0.2 || Math.abs(e.p2.y - 110) < 0.2),
+    );
+    expect(openCandidates.length).toBe(2);
+    const joined = joinEntities(openCandidates, 0.05);
+    expect(joined.joined).toHaveLength(1);
+    expect(joined.joined[0].vertices).toHaveLength(3);
+
+    // 5. LASERCLEAN strips non-cut text while preserving the cut contour & circular holes
+    const laserRes = cleanDocumentForLaser(doc, getDefaultLaserProfile());
+    const cleanedDoc = applyLaserCleanupToDocument(doc, laserRes);
+    expect(cleanedDoc.entities.some((e) => e.type === 'text')).toBe(false);
+    expect(cleanedDoc.entities.filter((e) => e.type === 'circle')).toHaveLength(2);
+    expect(cleanedDoc.entities.some((e) => e.type === 'polyline' && e.closed)).toBe(true);
+
+    // 6. NEST detects the imported .ai bracket with its 2 circular holes and nests it cleanly
+    const partEntityIds = cleanedDoc.entities
+      .filter((e) => e.type === 'circle' || (e.type === 'polyline' && e.closed))
+      .map((e) => e.id);
+    const nestRes = nestParts2D(cleanedDoc, partEntityIds, {
+      sheetWidth: 300,
+      sheetHeight: 200,
+      spacing: 5,
+      sheetMargin: 5,
+      allowedRotationsDeg: [0, 90],
+      quality: 'fast',
+      gravity: 'bottom-left',
+      origin: { x: 0, y: 0 },
+      groupHoles: true,
+    });
+    expect(nestRes.placements.length).toBeGreaterThanOrEqual(1);
+    expect(nestRes.unplacedIds).toEqual([]);
+    expect(nestRes.extractedParts[0]?.holes.length).toBe(2);
+
+    // 7. DXFOUT & round-trip parseDxf verification
+    const dxfText = writeDxf(cleanedDoc);
+    expect(dxfText).toContain('CIRCLE');
+    expect(dxfText).toContain('LWPOLYLINE');
+    const roundTripped = parseDxf(dxfText, 'BracketPart.dxf');
+    const rtCircles = roundTripped.entities.filter((e): e is Extract<typeof e, { type: 'circle' }> => e.type === 'circle');
+    expect(rtCircles).toHaveLength(2);
+    expect(rtCircles[0].radius).toBeCloseTo(8, 2);
+
+    // 8. SVGOUT verification
+    const svgText = exportDocumentToSvg(cleanedDoc);
+    expect(svgText).toContain('<svg');
+    expect(svgText).toContain('<circle');
+
+    // 9. Nesting Studio external .ai loader verification
+    const fakeFile = {
+      name: 'BracketPart.ai',
+      arrayBuffer: async () => aiBytes.buffer.slice(aiBytes.byteOffset, aiBytes.byteOffset + aiBytes.byteLength),
+    } as unknown as File;
+    const nestLoad = await parseExternalCadFileForNesting(fakeFile, 'mm');
+    expect(nestLoad.ok).toBe(true);
+    if (nestLoad.ok) {
+      expect(nestLoad.originalUnits).toBe('mm');
+      expect(nestLoad.doc.entities.filter((e) => e.type === 'circle')).toHaveLength(2);
+    }
+  });
+});

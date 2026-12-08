@@ -1054,6 +1054,7 @@ export interface CommandActionResult {
     | 'dxf'
     | 'svg'
     | 'svgImport'
+    | 'aiImport'
     | 'save'
     | 'saveAll'
     | 'batchExportPdf'
@@ -3804,14 +3805,10 @@ export function handleCommandPoint(
       if ((doc.constraints ?? []).some((c) => isWholeEntityFix(c) && c.entityIds.includes(hit.id))) {
         return { nextState: state, logs: ['TRIM: Parametric FIX constraint prevents trimming anchored object.'] };
       }
-      if (hit.type === 'ellipse' || hit.type === 'spline') {
+      if (hit.type === 'ellipse') {
         return {
           nextState: state,
-          logs: [
-            hit.type === 'ellipse'
-              ? 'TRIM: Trimming ELLIPSE entities is not supported directly — use ELLIPSEARC or edit via grips.'
-              : 'TRIM: Trimming SPLINE entities is not supported directly — edit via grips or SPLINEDIT.',
-          ],
+          logs: ['TRIM: Trimming ELLIPSE entities is not supported directly — use ELLIPSEARC or edit via grips.'],
         };
       }
       const res = trimEntityAtPoint(doc, hit, worldPt);

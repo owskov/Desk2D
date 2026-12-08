@@ -7,6 +7,7 @@ import {
   matIdentity,
   matMultiply,
   Point2D,
+  PolylineVertex,
 } from '@geom/index';
 import {
   CadDocument,
@@ -21,13 +22,17 @@ import {
 
 /**
  * Pure TypeScript PDFIMPORT — ZERO external dependencies!
- * Reads vector geometry and text from PDF content streams into editable CAD entities.
+ * Reads vector geometry, OCG layers, and text from PDF content streams into editable CAD entities.
  * Geometry is imported at paper size in millimetres; multiple pages are laid out left to right.
+ * Curves are preserved as native CAD circles, arcs, bulged polylines, exact degree-3 NURBS splines,
+ * or adaptively subdivided contours (default <= 0.05 mm chord error) for laser-cutting fidelity.
  * Raster images, shadings and clipping paths are not imported; encrypted files are rejected.
  */
 
-const PT_TO_MM = 25.4 / 72;
-const BEZIER_STEPS = 8;
+export const PT_TO_MM = 25.4 / 72;
+export const DEFAULT_CURVE_TOLERANCE_MM = 0.05;
+const MAX_BEZIER_SUBDIV_DEPTH = 7;
+const MAX_PATH_VERTICES = 10_000;
 const MAX_FORM_DEPTH = 8;
 const MAX_TOTAL_DECODED_STREAM_BYTES = 64 * 1024 * 1024;
 const MAX_TOTAL_CONTENT_OPS = 2_000_000;
@@ -37,8 +42,46 @@ const MAX_FONT_MAP_CHARS = 1_000_000;
 const MAX_CMAP_DEST_BYTES = 512;
 const MAX_TOTAL_DECODED_TEXT_CHARS = 2_000_000;
 const MAX_PDF_FONTS = 512;
+const MAX_PDF_OCGS = 512;
 const GEOMETRY_LAYER = 'PDF_Geometry';
 const TEXT_LAYER = 'PDF_Text';
+
+export interface PdfImportOptions {
+  /** Max chordal error in mm when adaptively flattening non-circular curves inside mixed paths (default 0.05 mm). */
+  curveToleranceMm?: number;
+  /** Detect circular Bezier curves and emit native CAD Circle / Arc / bulged Polyline entities (default true). */
+  recognizeArcsAndCircles?: boolean;
+  /** Fallback layer name for geometry outside PDF OCG layers (default 'PDF_Geometry'). */
+  defaultGeometryLayer?: string;
+  /** Fallback layer name for text outside PDF OCG layers (default 'PDF_Text'). */
+  defaultTextLayer?: string;
+  /** Strip this extension when naming the created CAD document (default '.pdf'). */
+  stripExtensionRe?: RegExp;
+}
+
+export interface PdfImportResult {
+  doc: CadDocument;
+  pageCount: number;
+  vectorCount: number;
+  textCount: number;
+  layers: string[];
+  rawTexts: string[];
+}
+
+export type PathSegment =
+  | { kind: 'line'; p0: Point2D; p1: Point2D }
+  | { kind: 'cubic'; p0: Point2D; p1: Point2D; p2: Point2D; p3: Point2D };
+
+export interface VectorSubPath {
+  segments: PathSegment[];
+  closed: boolean;
+}
+
+export interface DiscoveredLayerInfo {
+  name: string;
+  visible: boolean;
+  color?: string;
+}
 
 // ---------- PDF OBJECT MODEL ----------
 
@@ -533,11 +576,101 @@ class PdfFile {
     return data;
   }
 
+  /** Latest PDF /Catalog dictionary, if present */
+  catalog(): PdfDict | undefined {
+    let cat: PdfDict | undefined;
+    for (const obj of this.objects.values()) {
+      if (obj.value instanceof Map && this.nameOf(obj.value.get('Type')) === 'Catalog') {
+        cat = obj.value;
+      }
+    }
+    return cat;
+  }
+
+  /** Optional Content Group (layer) visibility & name catalog from /OCProperties */
+  ocgCatalog(): {
+    byDict: Map<PdfDict, DiscoveredLayerInfo>;
+    ordered: DiscoveredLayerInfo[];
+  } {
+    const byDict = new Map<PdfDict, DiscoveredLayerInfo>();
+    const ordered: DiscoveredLayerInfo[] = [];
+    const cat = this.catalog();
+    const ocProps = this.dictOf(cat?.get('OCProperties'));
+    if (!ocProps) return { byDict, ordered };
+
+    const offSet = new Set<PdfDict>();
+    const defaultCfg = this.dictOf(ocProps.get('D'));
+    const offArr = this.arrayOf(defaultCfg?.get('OFF'));
+    if (offArr) {
+      for (const item of offArr) {
+        const d = this.dictOf(item);
+        if (d) offSet.add(d);
+      }
+    }
+
+    const ocgs = this.arrayOf(ocProps.get('OCGs'));
+    if (ocgs) {
+      const limit = Math.min(ocgs.length, MAX_PDF_OCGS);
+      for (let i = 0; i < limit; i++) {
+        const d = this.dictOf(ocgs[i]);
+        if (!d || byDict.has(d)) continue;
+        const rawName = this.resolve(d.get('Name'));
+        const decoded =
+          rawName instanceof PdfString
+            ? decodePdfTextString(rawName.value)
+            : rawName instanceof PdfName
+              ? rawName.name
+              : '';
+        const name = sanitizeCadLayerName(decoded);
+        if (!name) continue;
+        const info: DiscoveredLayerInfo = { name, visible: !offSet.has(d) };
+        byDict.set(d, info);
+        ordered.push(info);
+      }
+    }
+    return { byDict, ordered };
+  }
+
+  /** Resolve a /Properties entry or inline /OC dictionary (OCG or OCMD) to a layer info */
+  resolveOcg(
+    value: PdfValue | undefined,
+    catalogMap: Map<PdfDict, DiscoveredLayerInfo>,
+  ): DiscoveredLayerInfo | null {
+    const dict = this.dictOf(value);
+    if (!dict) return null;
+    const known = catalogMap.get(dict);
+    if (known) return known;
+
+    const typeName = this.nameOf(dict.get('Type'));
+    if (typeName === 'OCMD') {
+      const ocgsVal = this.resolve(dict.get('OCGs'));
+      if (Array.isArray(ocgsVal)) {
+        for (const entry of ocgsVal) {
+          const hit = this.resolveOcg(entry, catalogMap);
+          if (hit) return hit;
+        }
+        return null;
+      }
+      return this.resolveOcg(ocgsVal, catalogMap);
+    }
+
+    const rawName = this.resolve(dict.get('Name'));
+    if (rawName instanceof PdfString || rawName instanceof PdfName) {
+      const decoded = rawName instanceof PdfString ? decodePdfTextString(rawName.value) : rawName.name;
+      const name = sanitizeCadLayerName(decoded);
+      if (!name) return null;
+      const info: DiscoveredLayerInfo = { name, visible: true };
+      if (catalogMap.size < MAX_PDF_OCGS) catalogMap.set(dict, info);
+      return info;
+    }
+    return null;
+  }
+
   /** Page dictionaries in reading order, with inheritable attributes applied */
   pages(): PdfDict[] {
     const out: PdfDict[] = [];
     const seen = new Set<PdfDict>();
-    const inheritable = ['Resources', 'MediaBox', 'Rotate'];
+    const inheritable = ['Resources', 'MediaBox', 'CropBox', 'Rotate'];
 
     const walk = (node: PdfDict, inherited: Map<string, PdfValue>) => {
       if (seen.has(node)) return;
@@ -559,12 +692,7 @@ class PdfFile {
     };
 
     // Prefer the page tree referenced by the (latest) catalog
-    let root: PdfDict | undefined;
-    for (const obj of this.objects.values()) {
-      if (obj.value instanceof Map && this.nameOf(obj.value.get('Type')) === 'Catalog') {
-        root = this.dictOf(obj.value.get('Pages')) ?? root;
-      }
-    }
+    const root = this.dictOf(this.catalog()?.get('Pages'));
     if (root) walk(root, new Map());
     if (out.length === 0) {
       for (const obj of this.objects.values()) {
@@ -796,32 +924,48 @@ async function loadFont(file: PdfFile, dict: PdfDict | undefined): Promise<PdfFo
   };
 }
 
-// ---------- CONTENT STREAM INTERPRETER ----------
+// ---------- TEXT & LAYER UTILITIES ----------
 
-interface GraphicsState {
-  ctm: Matrix2D;
-  strokeColor: string;
-  fillColor: string;
-  lineWidth: number;
-  dash: number[];
-  font: PdfFont;
-  fontSize: number;
-  charSpacing: number;
-  wordSpacing: number;
-  horizScale: number;
-  leading: number;
-  rise: number;
-  renderMode: number;
+/** Decode a PDF text string (UTF-16BE with BOM or PDFDocEncoding / WinAnsi) */
+export function decodePdfTextString(raw: string): string {
+  if (raw.length >= 2 && raw.charCodeAt(0) === 0xfe && raw.charCodeAt(1) === 0xff) {
+    let out = '';
+    for (let i = 2; i + 1 < raw.length; i += 2) {
+      out += String.fromCharCode((raw.charCodeAt(i) << 8) | raw.charCodeAt(i + 1));
+    }
+    return out;
+  }
+  let out = '';
+  for (let i = 0; i < raw.length; i++) {
+    const c = raw.charCodeAt(i);
+    out += WIN_ANSI_HIGH[c] ?? raw[i];
+  }
+  return out;
 }
 
-interface SubPath {
-  points: Point2D[];
-  closed: boolean;
-  hasLines: boolean;
-  hasCurves: boolean;
+/** Sanitize an imported PDF/Illustrator layer name for safe CAD layer use */
+export function sanitizeCadLayerName(raw: string): string {
+  const cleaned = raw
+    .replace(/[\x00-\x1f\x7f]/g, ' ')
+    .replace(/[<>\/\\":;?*|=,`]/g, '_')
+    .replace(/\s+/g, ' ')
+    .trim();
+  return cleaned.slice(0, 128);
 }
 
-function componentsToHex(values: number[]): string | null {
+// ---------- LASER-GRADE CURVE & ARC RECOGNITION ENGINE ----------
+
+export interface BaseEntityStyle {
+  id: string;
+  layer: string;
+  color: string;
+  linetype: LinetypeName;
+  lineweight: number;
+  ltscale: number;
+  visible: boolean;
+}
+
+export function componentsToHex(values: number[]): string | null {
   let rgb: number[];
   if (values.length === 1) {
     rgb = [values[0], values[0], values[0]];
@@ -842,19 +986,19 @@ function componentsToHex(values: number[]): string | null {
 }
 
 /** Like AutoCAD ACI 7: near-black PDF ink becomes the adaptive white/black CAD color */
-function cadColor(hex: string): string {
+export function cadColor(hex: string): string {
   // Brightest channel, not luma, so saturated dark hues such as pure blue keep their color
   return Math.max(...hexToRgb(hex)) < 60 ? '#e6edf3' : hex;
 }
 
-function linetypeFromDash(dash: number[]): LinetypeName {
+export function linetypeFromDash(dash: number[]): LinetypeName {
   if (dash.length === 0 || dash.every((d) => d === 0)) return 'CONTINUOUS';
   if (dash.length >= 6) return 'PHANTOM';
   if (dash.length >= 4) return 'CENTER';
   return 'DASHED';
 }
 
-function cubicPoint(p0: Point2D, p1: Point2D, p2: Point2D, p3: Point2D, t: number): Point2D {
+export function cubicPoint(p0: Point2D, p1: Point2D, p2: Point2D, p3: Point2D, t: number): Point2D {
   const u = 1 - t;
   const a = u * u * u;
   const b = 3 * u * u * t;
@@ -863,7 +1007,489 @@ function cubicPoint(p0: Point2D, p1: Point2D, p2: Point2D, p3: Point2D, t: numbe
   return { x: a * p0.x + b * p1.x + c * p2.x + d * p3.x, y: a * p0.y + b * p1.y + c * p2.y + d * p3.y };
 }
 
-const samePoint = (a: Point2D, b: Point2D) => Math.abs(a.x - b.x) < 1e-6 && Math.abs(a.y - b.y) < 1e-6;
+function cubicDerivative(p0: Point2D, p1: Point2D, p2: Point2D, p3: Point2D, t: number): Point2D {
+  const u = 1 - t;
+  const a = 3 * u * u;
+  const b = 6 * u * t;
+  const c = 3 * t * t;
+  return {
+    x: a * (p1.x - p0.x) + b * (p2.x - p1.x) + c * (p3.x - p2.x),
+    y: a * (p1.y - p0.y) + b * (p2.y - p1.y) + c * (p3.y - p2.y),
+  };
+}
+
+const samePoint = (a: Point2D, b: Point2D, eps = 1e-6) =>
+  Math.abs(a.x - b.x) <= eps && Math.abs(a.y - b.y) <= eps;
+
+const dist2D = (a: Point2D, b: Point2D) => Math.hypot(a.x - b.x, a.y - b.y);
+
+function wrapAngleDelta(delta: number): number {
+  let d = delta;
+  while (d > Math.PI) d -= Math.PI * 2;
+  while (d <= -Math.PI) d += Math.PI * 2;
+  return d;
+}
+
+function normalizeAngle0To2Pi(a: number): number {
+  const t = Math.PI * 2;
+  return ((a % t) + t) % t;
+}
+
+/** Exact Sederberg/Hain upper bound on squared chordal deviation of a cubic Bezier from segment p0->p3. */
+function cubicFlatnessErrorSq(p0: Point2D, p1: Point2D, p2: Point2D, p3: Point2D): number {
+  const ux = 3 * p1.x - 2 * p0.x - p3.x;
+  const uy = 3 * p1.y - 2 * p0.y - p3.y;
+  const vx = 3 * p2.x - p0.x - 2 * p3.x;
+  const vy = 3 * p2.y - p0.y - 2 * p3.y;
+  return (Math.max(ux * ux, vx * vx) + Math.max(uy * uy, vy * vy)) / 16;
+}
+
+/** True when a cubic Bezier is geometrically a monotonic straight line segment p0 -> p3. */
+function isStraightCubic(p0: Point2D, p1: Point2D, p2: Point2D, p3: Point2D): boolean {
+  if (cubicFlatnessErrorSq(p0, p1, p2, p3) > 1e-10) return false;
+  const dx = p3.x - p0.x;
+  const dy = p3.y - p0.y;
+  const lenSq = dx * dx + dy * dy;
+  if (lenSq < 1e-12) return true;
+  const t1 = ((p1.x - p0.x) * dx + (p1.y - p0.y) * dy) / lenSq;
+  const t2 = ((p2.x - p0.x) * dx + (p2.y - p0.y) * dy) / lenSq;
+  return t1 >= -1e-4 && t1 <= 1 + 1e-4 && t2 >= -1e-4 && t2 <= 1 + 1e-4;
+}
+
+/**
+ * Adaptively subdivide a cubic Bezier via de Casteljau until chordal error <= toleranceMm
+ * (or MAX_BEZIER_SUBDIV_DEPTH / maxPoints is reached). Returns points excluding p0, ending at p3.
+ */
+export function subdivideCubicAdaptive(
+  p0: Point2D,
+  p1: Point2D,
+  p2: Point2D,
+  p3: Point2D,
+  toleranceMm = DEFAULT_CURVE_TOLERANCE_MM,
+  maxPoints = MAX_PATH_VERTICES,
+): Point2D[] {
+  const tolSq = Math.max(1e-8, toleranceMm * toleranceMm);
+  const out: Point2D[] = [];
+  const recurse = (a: Point2D, b: Point2D, c: Point2D, d: Point2D, depth: number) => {
+    if (out.length >= maxPoints || depth >= MAX_BEZIER_SUBDIV_DEPTH || cubicFlatnessErrorSq(a, b, c, d) <= tolSq) {
+      out.push(d);
+      return;
+    }
+    const ab = { x: (a.x + b.x) * 0.5, y: (a.y + b.y) * 0.5 };
+    const bc = { x: (b.x + c.x) * 0.5, y: (b.y + c.y) * 0.5 };
+    const cd = { x: (c.x + d.x) * 0.5, y: (c.y + d.y) * 0.5 };
+    const abc = { x: (ab.x + bc.x) * 0.5, y: (ab.y + bc.y) * 0.5 };
+    const bcd = { x: (bc.x + cd.x) * 0.5, y: (bc.y + cd.y) * 0.5 };
+    const mid = { x: (abc.x + bcd.x) * 0.5, y: (abc.y + bcd.y) * 0.5 };
+    recurse(a, ab, abc, mid, depth + 1);
+    recurse(mid, bcd, cd, d, depth + 1);
+  };
+  recurse(p0, p1, p2, p3, 0);
+  return out;
+}
+
+export interface FittedCircle {
+  center: Point2D;
+  radius: number;
+}
+
+export interface FittedCircularArc {
+  center: Point2D;
+  radius: number;
+  startAngle: number;
+  endAngle: number;
+  /** Signed sweep in radians (>0 CCW, <0 CW) */
+  sweep: number;
+}
+
+/** Fit an exact circle to a closed loop of 2..24 cubic Bezier segments (e.g. standard 4-bezier Illustrator circles). */
+export function tryFitCircleFromCubics(
+  cubics: ReadonlyArray<Extract<PathSegment, { kind: 'cubic' }>>,
+): FittedCircle | null {
+  if (cubics.length < 2 || cubics.length > 24) return null;
+  for (let i = 0; i < cubics.length; i++) {
+    const next = cubics[(i + 1) % cubics.length];
+    if (dist2D(cubics[i].p3, next.p0) > 1e-2) return null;
+  }
+
+  // Sample 4 points per segment for Kasa centroid-shifted least-squares circle fit
+  const fitPts: Point2D[] = [];
+  for (const seg of cubics) {
+    fitPts.push(
+      seg.p0,
+      cubicPoint(seg.p0, seg.p1, seg.p2, seg.p3, 0.25),
+      cubicPoint(seg.p0, seg.p1, seg.p2, seg.p3, 0.5),
+      cubicPoint(seg.p0, seg.p1, seg.p2, seg.p3, 0.75),
+    );
+  }
+  const n = fitPts.length;
+  let mx = 0;
+  let my = 0;
+  for (const p of fitPts) {
+    mx += p.x;
+    my += p.y;
+  }
+  mx /= n;
+  my /= n;
+
+  let sxx = 0;
+  let sxy = 0;
+  let syy = 0;
+  let sxz = 0;
+  let syz = 0;
+  let sz = 0;
+  for (const p of fitPts) {
+    const x = p.x - mx;
+    const y = p.y - my;
+    const z = x * x + y * y;
+    sxx += x * x;
+    sxy += x * y;
+    syy += y * y;
+    sxz += x * z;
+    syz += y * z;
+    sz += z;
+  }
+  const det = 4 * (sxx * syy - sxy * sxy);
+  if (!Number.isFinite(det) || Math.abs(det) < 1e-12) return null;
+  const a = (2 * syy * sxz - 2 * sxy * syz) / det;
+  const b = (2 * sxx * syz - 2 * sxy * sxz) / det;
+  const c = sz / n;
+  const rSq = a * a + b * b + c;
+  if (!Number.isFinite(rSq) || rSq <= 1e-6) return null;
+  const cx = mx + a;
+  const cy = my + b;
+  const r = Math.sqrt(rSq);
+  if (!Number.isFinite(cx) || !Number.isFinite(cy) || !Number.isFinite(r) || r < 1e-3 || r > 1e6) return null;
+
+  // Validate dense samples: standard 4-cubic kappa circle has max radial error ~0.000273*r,
+  // while even a 1% eccentric ellipse has peak radial error ~0.005*r.
+  const radialTol = Math.max(0.005, r * 0.0012);
+  let prevAngle: number | null = null;
+  let sign = 0;
+  let totalSweep = 0;
+  const stepsPerSeg = 8;
+
+  for (const seg of cubics) {
+    for (let s = 0; s < stepsPerSeg; s++) {
+      const p = s === 0 ? seg.p0 : cubicPoint(seg.p0, seg.p1, seg.p2, seg.p3, s / stepsPerSeg);
+      const dx = p.x - cx;
+      const dy = p.y - cy;
+      if (Math.abs(Math.hypot(dx, dy) - r) > radialTol) return null;
+      const ang = Math.atan2(dy, dx);
+      if (prevAngle !== null) {
+        const d = wrapAngleDelta(ang - prevAngle);
+        if (Math.abs(d) < 1e-6) return null;
+        if (sign === 0) sign = d > 0 ? 1 : -1;
+        else if ((d > 0 ? 1 : -1) !== sign) return null;
+        totalSweep += d;
+      }
+      prevAngle = ang;
+    }
+  }
+  // Close angular loop back to first point
+  const firstAngle = Math.atan2(cubics[0].p0.y - cy, cubics[0].p0.x - cx);
+  if (prevAngle !== null) {
+    const dClose = wrapAngleDelta(firstAngle - prevAngle);
+    if (Math.abs(dClose) < 1e-6 || (sign !== 0 && (dClose > 0 ? 1 : -1) !== sign)) return null;
+    totalSweep += dClose;
+  }
+  if (Math.abs(Math.abs(totalSweep) - Math.PI * 2) > 0.025) return null;
+
+  return { center: { x: cx, y: cy }, radius: r };
+}
+
+/** Fit a single cubic Bezier segment to an exact circular arc (for native CAD Arc or polyline bulge). */
+export function tryFitCircularArcFromCubic(
+  seg: Extract<PathSegment, { kind: 'cubic' }>,
+): FittedCircularArc | null {
+  const { p0, p1, p2, p3 } = seg;
+  if (dist2D(p0, p3) < 1e-3) return null;
+  const pMid = cubicPoint(p0, p1, p2, p3, 0.5);
+
+  // Shifted circumcircle of (p0, pMid, p3) around pMid for numerical stability
+  const ax = p0.x - pMid.x;
+  const ay = p0.y - pMid.y;
+  const bx = p3.x - pMid.x;
+  const by = p3.y - pMid.y;
+  const denom = 2 * (ax * by - ay * bx);
+  if (!Number.isFinite(denom) || Math.abs(denom) < 1e-9) return null;
+  const a2 = ax * ax + ay * ay;
+  const b2 = bx * bx + by * by;
+  const ux = (by * a2 - ay * b2) / denom;
+  const uy = (ax * b2 - bx * a2) / denom;
+  const cx = pMid.x + ux;
+  const cy = pMid.y + uy;
+  const r = Math.hypot(ux, uy);
+  if (!Number.isFinite(cx) || !Number.isFinite(cy) || !Number.isFinite(r) || r < 1e-3 || r > 1e5) return null;
+
+  const radialTol = Math.max(0.005, r * 0.0012);
+  let prevAngle = Math.atan2(p0.y - cy, p0.x - cx);
+  let sign = 0;
+  let totalSweep = 0;
+
+  for (let s = 1; s <= 8; s++) {
+    const p = s === 8 ? p3 : cubicPoint(p0, p1, p2, p3, s / 8);
+    const dx = p.x - cx;
+    const dy = p.y - cy;
+    if (Math.abs(Math.hypot(dx, dy) - r) > radialTol) return null;
+    const ang = Math.atan2(dy, dx);
+    const d = wrapAngleDelta(ang - prevAngle);
+    if (Math.abs(d) < 1e-6) return null;
+    if (sign === 0) sign = d > 0 ? 1 : -1;
+    else if ((d > 0 ? 1 : -1) !== sign) return null;
+    totalSweep += d;
+    prevAngle = ang;
+  }
+
+  const absSweep = Math.abs(totalSweep);
+  if (absSweep < 0.02 || absSweep > Math.PI * 1.95) return null;
+  // Require meaningful sagitta so nearly straight curves stay lines/polylines
+  const sagitta = r * (1 - Math.cos(Math.min(Math.PI, absSweep) * 0.5));
+  if (sagitta < 0.005) return null;
+
+  // Verify endpoint tangents are perpendicular to radii (within ~2 degrees)
+  const checkTangent = (t: number, ptOnArc: Point2D): boolean => {
+    let tan = cubicDerivative(p0, p1, p2, p3, t);
+    let len = Math.hypot(tan.x, tan.y);
+    if (len < 1e-6) {
+      tan = cubicDerivative(p0, p1, p2, p3, t === 0 ? 0.01 : 0.99);
+      len = Math.hypot(tan.x, tan.y);
+    }
+    if (len < 1e-6) return false;
+    const rx = ptOnArc.x - cx;
+    const ry = ptOnArc.y - cy;
+    const rLen = Math.hypot(rx, ry);
+    if (rLen < 1e-6) return false;
+    const cosErr = Math.abs((tan.x * rx + tan.y * ry) / (len * rLen));
+    return cosErr < 0.035;
+  };
+  if (!checkTangent(0, p0) || !checkTangent(1, p3)) return null;
+
+  const startAngle = normalizeAngle0To2Pi(Math.atan2(p0.y - cy, p0.x - cx));
+  const endAngle = normalizeAngle0To2Pi(Math.atan2(p3.y - cy, p3.x - cx));
+  return { center: { x: cx, y: cy }, radius: r, startAngle, endAngle, sweep: totalSweep };
+}
+
+/** Merge consecutive circular cubic segments on the same circle into one open CAD arc. */
+export function tryFitArcFromCubics(
+  cubics: ReadonlyArray<Extract<PathSegment, { kind: 'cubic' }>>,
+): FittedCircularArc | null {
+  if (cubics.length === 0 || cubics.length > 16) return null;
+  const first = tryFitCircularArcFromCubic(cubics[0]);
+  if (!first) return null;
+  if (cubics.length === 1) return first;
+
+  const tol = Math.max(0.02, first.radius * 0.005);
+  const sign = first.sweep > 0 ? 1 : -1;
+  let totalSweep = first.sweep;
+  let lastEndAngle = first.endAngle;
+
+  for (let i = 1; i < cubics.length; i++) {
+    if (dist2D(cubics[i - 1].p3, cubics[i].p0) > 1e-2) return null;
+    const next = tryFitCircularArcFromCubic(cubics[i]);
+    if (!next) return null;
+    if ((next.sweep > 0 ? 1 : -1) !== sign) return null;
+    if (dist2D(next.center, first.center) > tol || Math.abs(next.radius - first.radius) > tol) return null;
+    totalSweep += next.sweep;
+    lastEndAngle = next.endAngle;
+  }
+  if (Math.abs(totalSweep) >= Math.PI * 1.98) return null;
+  return {
+    center: first.center,
+    radius: first.radius,
+    startAngle: first.startAngle,
+    endAngle: lastEndAngle,
+    sweep: totalSweep,
+  };
+}
+
+/**
+ * Convert a structured world-space (mm) subpath into the cleanest editable CAD entity:
+ * - CircleEntity for closed circular Bezier loops (standard 4-bezier Illustrator circles)
+ * - ArcEntity for pure circular Bezier arcs (normalized CCW)
+ * - Exact degree-3 NURBS SplineEntity (`mode: 'cv'`) for pure non-circular cubic curves
+ * - LineEntity for single straight segments
+ * - PolylineEntity with true arc bulges + adaptive flatness subdivision (<= toleranceMm) for polygons & mixed line/curve shapes
+ */
+export function convertSubPathToCadEntity(
+  path: VectorSubPath,
+  base: BaseEntityStyle,
+  closePath: boolean,
+  options?: { curveToleranceMm?: number; recognizeArcsAndCircles?: boolean },
+): CadEntity | null {
+  const tol = Math.max(1e-3, options?.curveToleranceMm ?? DEFAULT_CURVE_TOLERANCE_MM);
+  const recognize = options?.recognizeArcsAndCircles ?? true;
+
+  // Normalize segments: drop zero-length segments and flatten straight degenerate cubics into lines
+  const segs: PathSegment[] = [];
+  for (const s of path.segments) {
+    if (s.kind === 'line') {
+      if (!samePoint(s.p0, s.p1, 1e-6)) segs.push(s);
+    } else {
+      if (samePoint(s.p0, s.p3, 1e-6) && samePoint(s.p0, s.p1, 1e-6) && samePoint(s.p0, s.p2, 1e-6)) continue;
+      if (isStraightCubic(s.p0, s.p1, s.p2, s.p3)) {
+        if (!samePoint(s.p0, s.p3, 1e-6)) segs.push({ kind: 'line', p0: s.p0, p1: s.p3 });
+      } else {
+        segs.push(s);
+      }
+    }
+  }
+  if (segs.length === 0) return null;
+
+  const firstPt = segs[0].p0;
+  const lastSeg = segs[segs.length - 1];
+  const lastPt = lastSeg.kind === 'line' ? lastSeg.p1 : lastSeg.p3;
+  const endpointsMeet = samePoint(firstPt, lastPt, 1e-3);
+  const closed = path.closed || closePath || endpointsMeet;
+
+  // If closed with an open geometric gap, add the explicit straight closing segment
+  if (closed && !endpointsMeet) {
+    segs.push({ kind: 'line', p0: lastPt, p1: firstPt });
+  }
+
+  const hasLines = segs.some((s) => s.kind === 'line');
+  const hasCurves = segs.some((s) => s.kind === 'cubic');
+
+  // 1. Pure line paths -> Line or Polyline
+  if (!hasCurves) {
+    const pts: Point2D[] = [segs[0].p0];
+    for (const s of segs) {
+      const end = (s as Extract<PathSegment, { kind: 'line' }>).p1;
+      if (!samePoint(pts[pts.length - 1], end, 1e-6)) pts.push(end);
+    }
+    let isClosed = closed;
+    if (pts.length > 2 && samePoint(pts[0], pts[pts.length - 1], 1e-4)) {
+      pts.pop();
+      isClosed = true;
+    }
+    if (pts.length < 2) return null;
+    if (pts.length === 2 && !isClosed) {
+      return { ...base, type: 'line', p1: pts[0], p2: pts[1] };
+    }
+    return {
+      ...base,
+      type: 'polyline',
+      vertices: pts.map((p) => ({ x: p.x, y: p.y })),
+      closed: isClosed && pts.length >= 3,
+    };
+  }
+
+  // 2. Pure cubic Bezier paths -> Circle, Arc, or exact degree-3 piecewise cubic NURBS Spline
+  if (!hasLines) {
+    const cubics = segs as Array<Extract<PathSegment, { kind: 'cubic' }>>;
+    if (recognize && closed) {
+      const circle = tryFitCircleFromCubics(cubics);
+      if (circle) {
+        return { ...base, type: 'circle', center: circle.center, radius: circle.radius };
+      }
+    }
+    if (recognize && !closed) {
+      const arc = tryFitArcFromCubics(cubics);
+      if (arc) {
+        // Normalize to standard CAD CCW arc (swap start/end when sweep < 0)
+        const startAngle = arc.sweep < 0 ? arc.endAngle : arc.startAngle;
+        const endAngle = arc.sweep < 0 ? arc.startAngle : arc.endAngle;
+        return {
+          ...base,
+          type: 'arc',
+          center: arc.center,
+          radius: arc.radius,
+          startAngle,
+          endAngle,
+          clockwise: false,
+        };
+      }
+    }
+
+    // Exact clamped piecewise cubic Bezier B-spline:
+    // N segments -> 3N+1 control points, multiplicity-3 interior knots [0,0,0,0, 1,1,1, ..., N,N,N,N]
+    const nSegs = Math.min(cubics.length, 3000);
+    const cvs: Point2D[] = [cubics[0].p0];
+    const knots: number[] = [0, 0, 0, 0];
+    for (let i = 0; i < nSegs; i++) {
+      const c = cubics[i];
+      cvs.push(c.p1, c.p2, c.p3);
+      if (i < nSegs - 1) {
+        knots.push(i + 1, i + 1, i + 1);
+      } else {
+        knots.push(nSegs, nSegs, nSegs, nSegs);
+      }
+    }
+    return {
+      ...base,
+      type: 'spline',
+      points: cvs,
+      closed,
+      mode: 'cv',
+      degree: 3,
+      knots,
+    };
+  }
+
+  // 3. Mixed line + curve paths (e.g. rounded rectangles, slots, brackets) -> Polyline with exact arc bulges + adaptive curves
+  const vertices: PolylineVertex[] = [];
+  for (const s of segs) {
+    if (vertices.length >= MAX_PATH_VERTICES) break;
+    if (s.kind === 'line') {
+      vertices.push({ x: s.p0.x, y: s.p0.y });
+    } else {
+      const arc = recognize ? tryFitCircularArcFromCubic(s) : null;
+      if (arc) {
+        vertices.push({ x: s.p0.x, y: s.p0.y, bulge: Math.tan(arc.sweep / 4) });
+      } else {
+        vertices.push({ x: s.p0.x, y: s.p0.y });
+        const budget = Math.max(2, MAX_PATH_VERTICES - vertices.length);
+        const sub = subdivideCubicAdaptive(s.p0, s.p1, s.p2, s.p3, tol, budget);
+        // Append all interior points except the final endpoint (which is the next segment's p0, or added below if open)
+        for (let i = 0; i < sub.length - 1 && vertices.length < MAX_PATH_VERTICES; i++) {
+          const p = sub[i];
+          const prev = vertices[vertices.length - 1];
+          if (!prev || !samePoint(prev, p, 1e-6)) {
+            vertices.push({ x: p.x, y: p.y });
+          }
+        }
+      }
+    }
+  }
+  if (!closed) {
+    const end = lastSeg.kind === 'line' ? lastSeg.p1 : lastSeg.p3;
+    const prev = vertices[vertices.length - 1];
+    if (!prev || !samePoint(prev, end, 1e-6)) {
+      vertices.push({ x: end.x, y: end.y });
+    }
+  }
+  if (vertices.length < 2) return null;
+  if (vertices.length === 2 && !closed && !vertices[0].bulge) {
+    return { ...base, type: 'line', p1: { x: vertices[0].x, y: vertices[0].y }, p2: { x: vertices[1].x, y: vertices[1].y } };
+  }
+  return {
+    ...base,
+    type: 'polyline',
+    vertices,
+    closed,
+  };
+}
+
+// ---------- CONTENT STREAM INTERPRETER ----------
+
+interface GraphicsState {
+  ctm: Matrix2D;
+  strokeColor: string;
+  fillColor: string;
+  strokeAlpha: number;
+  fillAlpha: number;
+  lineWidth: number;
+  dash: number[];
+  font: PdfFont;
+  fontSize: number;
+  charSpacing: number;
+  wordSpacing: number;
+  horizScale: number;
+  leading: number;
+  rise: number;
+  renderMode: number;
+  activeLayer: string | null;
+}
 
 function skipInlineImage(lexer: PdfLexer): void {
   const end = /[\0\t\n\f\r ]EI(?![^\0\t\n\f\r ])/g;
@@ -873,9 +1499,31 @@ function skipInlineImage(lexer: PdfLexer): void {
 
 class ContentInterpreter {
   readonly entities: CadEntity[] = [];
+  readonly rawTexts: string[] = [];
+  readonly discoveredLayers = new Map<string, DiscoveredLayerInfo>();
   private fonts = new Map<PdfDict, PdfFont>();
+  private ocgByDict: Map<PdfDict, DiscoveredLayerInfo>;
+  private defaultGeometryLayer: string;
+  private defaultTextLayer: string;
+  private curveToleranceMm: number;
+  private recognizeArcsAndCircles: boolean;
 
-  constructor(private file: PdfFile) {}
+  constructor(
+    private file: PdfFile,
+    options?: PdfImportOptions,
+  ) {
+    const cat = file.ocgCatalog();
+    this.ocgByDict = cat.byDict;
+    for (const info of cat.ordered) {
+      if (!this.discoveredLayers.has(info.name)) {
+        this.discoveredLayers.set(info.name, { ...info });
+      }
+    }
+    this.defaultGeometryLayer = options?.defaultGeometryLayer ?? GEOMETRY_LAYER;
+    this.defaultTextLayer = options?.defaultTextLayer ?? TEXT_LAYER;
+    this.curveToleranceMm = options?.curveToleranceMm ?? DEFAULT_CURVE_TOLERANCE_MM;
+    this.recognizeArcsAndCircles = options?.recognizeArcsAndCircles ?? true;
+  }
 
   private pushEntity(ent: CadEntity): void {
     this.file.remainingEntities--;
@@ -885,7 +1533,14 @@ class ContentInterpreter {
     this.entities.push(ent);
   }
 
-  private baseProps(layer: string, color: string) {
+  private recordLayerColor(layerName: string, hexColor: string): void {
+    const info = this.discoveredLayers.get(layerName);
+    if (info && !info.color) {
+      info.color = cadColor(hexColor);
+    }
+  }
+
+  private baseProps(layer: string, color: string): BaseEntityStyle {
     return {
       id: createId(),
       layer,
@@ -897,39 +1552,38 @@ class ContentInterpreter {
     };
   }
 
-  private paint(paths: SubPath[], gs: GraphicsState, stroke: boolean, fill: boolean, closeAll: boolean): void {
-    const color = stroke ? gs.strokeColor : gs.fillColor;
-    // White fill-only shapes are page backgrounds / masks, not drawing geometry
-    if (!stroke && color === '#ffffff') return;
+  private paint(
+    paths: VectorSubPath[],
+    gs: GraphicsState,
+    stroke: boolean,
+    fill: boolean,
+    closeAll: boolean,
+    layerOverride: string | null,
+  ): void {
+    const effStroke = stroke && gs.strokeAlpha > 1e-3;
+    const effFill = fill && gs.fillAlpha > 1e-3;
+    if (!effStroke && !effFill) return;
+
+    const color = effStroke ? gs.strokeColor : gs.fillColor;
+    // White fill-only shapes are page/artboard backgrounds or opaque masks, not laser cut geometry
+    if (!effStroke && color === '#ffffff') return;
 
     const widthPt = gs.lineWidth * Math.sqrt(Math.abs(gs.ctm.a * gs.ctm.d - gs.ctm.b * gs.ctm.c));
-    const widthMm = stroke ? Math.round(widthPt * PT_TO_MM * 100) / 100 : 0;
+    const widthMm = effStroke ? Math.round(widthPt * PT_TO_MM * 100) / 100 : 0;
+    const targetLayer = layerOverride ?? this.defaultGeometryLayer;
+    if (layerOverride) this.recordLayerColor(layerOverride, color);
 
     for (const path of paths) {
-      let closed = path.closed || closeAll || (fill && path.points.length > 2);
-      const pts: Point2D[] = [];
-      for (const p of path.points) {
-        if (pts.length === 0 || !samePoint(pts[pts.length - 1], p)) pts.push(p);
-      }
-      if (pts.length > 2 && samePoint(pts[0], pts[pts.length - 1])) {
-        pts.pop();
-        closed = true;
-      }
-      if (pts.length < 2) continue;
-
-      const base = {
-        ...this.baseProps(GEOMETRY_LAYER, color),
-        linetype: stroke ? linetypeFromDash(gs.dash) : ('CONTINUOUS' as LinetypeName),
+      const base: BaseEntityStyle = {
+        ...this.baseProps(targetLayer, color),
+        linetype: effStroke ? linetypeFromDash(gs.dash) : ('CONTINUOUS' as LinetypeName),
         lineweight: widthMm > 0 ? widthMm : -1,
       };
-
-      if (path.hasCurves && !path.hasLines && pts.length > 2) {
-        this.pushEntity({ ...base, type: 'spline', points: pts, closed });
-      } else if (pts.length === 2) {
-        this.pushEntity({ ...base, type: 'line', p1: pts[0], p2: pts[1] });
-      } else {
-        this.pushEntity({ ...base, type: 'polyline', vertices: pts.map((p) => ({ x: p.x, y: p.y })), closed });
-      }
+      const ent = convertSubPathToCadEntity(path, base, closeAll || effFill, {
+        curveToleranceMm: this.curveToleranceMm,
+        recognizeArcsAndCircles: this.recognizeArcsAndCircles,
+      });
+      if (ent) this.pushEntity(ent);
     }
   }
 
@@ -947,42 +1601,54 @@ class ContentInterpreter {
   async run(content: string, resources: PdfDict | undefined, initial: GraphicsState, depth = 0): Promise<void> {
     let gs: GraphicsState = { ...initial };
     const stack: GraphicsState[] = [];
+    const mcStack: Array<string | null> = [];
     const lexer = new PdfLexer(content);
     let operands: PdfValue[] = [];
 
-    let paths: SubPath[] = [];
-    let current: SubPath | null = null;
+    let paths: VectorSubPath[] = [];
+    let current: VectorSubPath | null = null;
     let cursor: Point2D = { x: 0, y: 0 }; // user space
     let start: Point2D = { x: 0, y: 0 };
 
     let textMatrix = matIdentity();
     let lineMatrix = matIdentity();
 
-    const nums = () => operands.filter((v): v is number => typeof v === 'number');
+    const activeLayer = (): string | null => {
+      for (let i = mcStack.length - 1; i >= 0; i--) {
+        if (mcStack[i]) return mcStack[i];
+      }
+      return gs.activeLayer;
+    };
+
+    const nums = () => operands.filter((v): v is number => typeof v === 'number' && Number.isFinite(v));
     const world = (p: Point2D) => matApply(gs.ctm, p);
 
     const moveTo = (p: Point2D) => {
       cursor = p;
       start = p;
-      current = { points: [world(p)], closed: false, hasLines: false, hasCurves: false };
+      current = { segments: [], closed: false };
       paths.push(current);
     };
-    const ensurePath = (): SubPath => {
+    const ensurePath = (): VectorSubPath => {
       if (!current) moveTo(cursor);
       return current!;
     };
     const lineTo = (p: Point2D) => {
       const path = ensurePath();
-      path.points.push(world(p));
-      path.hasLines = true;
+      const w0 = world(cursor);
+      const w1 = world(p);
+      path.segments.push({ kind: 'line', p0: w0, p1: w1 });
       cursor = p;
     };
     const curveTo = (c1: Point2D, c2: Point2D, end: Point2D) => {
       const path = ensurePath();
-      for (let i = 1; i <= BEZIER_STEPS; i++) {
-        path.points.push(world(cubicPoint(cursor, c1, c2, end, i / BEZIER_STEPS)));
-      }
-      path.hasCurves = true;
+      path.segments.push({
+        kind: 'cubic',
+        p0: world(cursor),
+        p1: world(c1),
+        p2: world(c2),
+        p3: world(end),
+      });
       cursor = end;
     };
     const closePath = () => {
@@ -993,7 +1659,7 @@ class ContentInterpreter {
       }
     };
     const endPath = (stroke: boolean, fill: boolean, close = false) => {
-      if (stroke || fill) this.paint(paths, gs, stroke, fill, close);
+      if (stroke || fill) this.paint(paths, gs, stroke, fill, close, activeLayer());
       paths = [];
       current = null;
     };
@@ -1034,8 +1700,13 @@ class ContentInterpreter {
       }
 
       const clean = text.replace(/[\x00-\x1f]/g, ' ').trimEnd();
+      if (clean.trim() && this.rawTexts.length < 4096) {
+        this.rawTexts.push(clean.trim());
+      }
       // Render mode 3 is invisible text (e.g. OCR layers)
       if (!origin || !clean.trim() || gs.renderMode === 3) return;
+      const textAlpha = gs.renderMode === 1 ? gs.strokeAlpha : gs.fillAlpha;
+      if (textAlpha <= 1e-3) return;
 
       const xScale = Math.hypot(origin.a, origin.b);
       if (xScale < 1e-9) return;
@@ -1045,8 +1716,12 @@ class ContentInterpreter {
       const position = matApply(origin, { x: 0, y: gs.rise });
       const widthFactor = (xScale * gs.horizScale) / Math.max(1e-9, yScale);
 
+      const textLayer = activeLayer() ?? this.defaultTextLayer;
+      const textColor = gs.renderMode === 1 ? gs.strokeColor : gs.fillColor;
+      if (activeLayer()) this.recordLayerColor(textLayer, textColor);
+
       this.pushEntity({
-        ...this.baseProps(TEXT_LAYER, gs.renderMode === 1 ? gs.strokeColor : gs.fillColor),
+        ...this.baseProps(textLayer, textColor),
         type: 'text',
         position,
         text: clean,
@@ -1089,6 +1764,54 @@ class ContentInterpreter {
           break;
         case 'd':
           gs.dash = Array.isArray(operands[0]) ? operands[0].filter((d): d is number => typeof d === 'number') : [];
+          break;
+        case 'gs': {
+          const name = operands[0];
+          if (name instanceof PdfName) {
+            const gsDict = this.file.dictOf(this.file.dictOf(resources?.get('ExtGState'))?.get(name.name));
+            if (gsDict) {
+              const ca = this.file.numberOf(gsDict.get('ca'));
+              const CA = this.file.numberOf(gsDict.get('CA'));
+              const lw = this.file.numberOf(gsDict.get('LW'));
+              if (ca !== undefined) gs.fillAlpha = Math.max(0, Math.min(1, ca));
+              if (CA !== undefined) gs.strokeAlpha = Math.max(0, Math.min(1, CA));
+              if (lw !== undefined && lw >= 0) gs.lineWidth = lw;
+            }
+          }
+          break;
+        }
+
+        // Marked content / Optional Content Groups (Illustrator & CAD PDF layers)
+        case 'BMC':
+          mcStack.push(null);
+          break;
+        case 'BDC': {
+          const tag = operands[0];
+          const prop = operands[1];
+          let pushedLayer: string | null = null;
+          if (tag instanceof PdfName && tag.name === 'OC') {
+            const propVal =
+              prop instanceof PdfName
+                ? this.file.dictOf(resources?.get('Properties'))?.get(prop.name)
+                : prop;
+            const resolved = this.file.resolveOcg(propVal, this.ocgByDict);
+            if (resolved) {
+              if (!this.discoveredLayers.has(resolved.name)) {
+                this.discoveredLayers.set(resolved.name, { ...resolved });
+              }
+              pushedLayer = resolved.name;
+            }
+          }
+          mcStack.push(pushedLayer);
+          break;
+        }
+        case 'EMC':
+          if (mcStack.length > 0) mcStack.pop();
+          break;
+
+        // Clipping path operators — never emit cut lines when terminated with `n`
+        case 'W':
+        case 'W*':
           break;
 
         // Path construction
@@ -1234,7 +1957,12 @@ class ContentInterpreter {
           const m = this.file.arrayOf(obj.value.get('Matrix'))?.map((x) => this.file.numberOf(x) ?? 0);
           const ctm = m && m.length >= 6 ? matMultiply(gs.ctm, { a: m[0], b: m[1], c: m[2], d: m[3], e: m[4], f: m[5] }) : gs.ctm;
           const formResources = this.file.dictOf(obj.value.get('Resources')) ?? resources;
-          await this.run(bytesToLatin1(data), formResources, { ...gs, ctm }, depth + 1);
+          const formOcg = this.file.resolveOcg(obj.value.get('OC'), this.ocgByDict);
+          if (formOcg && !this.discoveredLayers.has(formOcg.name)) {
+            this.discoveredLayers.set(formOcg.name, { ...formOcg });
+          }
+          const inheritedLayer = formOcg?.name ?? activeLayer();
+          await this.run(bytesToLatin1(data), formResources, { ...gs, ctm, activeLayer: inheritedLayer }, depth + 1);
           break;
         }
         case 'ID':
@@ -1253,6 +1981,8 @@ function initialState(ctm: Matrix2D): GraphicsState {
     ctm,
     strokeColor: '#000000',
     fillColor: '#000000',
+    strokeAlpha: 1,
+    fillAlpha: 1,
     lineWidth: 1,
     dash: [],
     font: DEFAULT_FONT,
@@ -1263,16 +1993,33 @@ function initialState(ctm: Matrix2D): GraphicsState {
     leading: 0,
     rise: 0,
     renderMode: 0,
+    activeLayer: null,
   };
 }
 
-/** Page space (points, any MediaBox origin, /Rotate) to CAD millimetres with the page's lower-left at (offsetX, 0) */
-function pageTransform(file: PdfFile, page: PdfDict, offsetX: number): { ctm: Matrix2D; width: number } {
-  const box = file.arrayOf(page.get('MediaBox'))?.map((v) => file.numberOf(v) ?? 0) ?? [0, 0, 612, 792];
+function readPageBox(file: PdfFile, page: PdfDict): [number, number, number, number] {
+  const parseBox = (key: string): [number, number, number, number] | null => {
+    const raw = file.arrayOf(page.get(key));
+    if (!raw || raw.length < 4) return null;
+    const nums = raw.slice(0, 4).map((v) => file.numberOf(v));
+    if (nums.some((n) => n === undefined || !Number.isFinite(n))) return null;
+    const [a, b, c, d] = nums as [number, number, number, number];
+    if (Math.abs(c - a) < 1e-6 || Math.abs(d - b) < 1e-6) return null;
+    return [a, b, c, d];
+  };
+  return parseBox('CropBox') ?? parseBox('MediaBox') ?? [0, 0, 612, 792];
+}
+
+/** Page space (points * UserUnit, any CropBox/MediaBox origin, /Rotate) to CAD millimetres with lower-left at (offsetX, 0) */
+function pageTransform(file: PdfFile, page: PdfDict, offsetX: number): { ctm: Matrix2D; width: number; height: number } {
+  const box = readPageBox(file, page);
+  const rawUserUnit = file.numberOf(page.get('UserUnit'));
+  const userUnit = rawUserUnit !== undefined && Number.isFinite(rawUserUnit) && rawUserUnit > 0 ? rawUserUnit : 1;
+  const scaleToMm = PT_TO_MM * userUnit;
   const x0 = Math.min(box[0], box[2]);
   const y0 = Math.min(box[1], box[3]);
-  const w = Math.abs(box[2] - box[0]) * PT_TO_MM;
-  const h = Math.abs(box[3] - box[1]) * PT_TO_MM;
+  const w = Math.abs(box[2] - box[0]) * scaleToMm;
+  const h = Math.abs(box[3] - box[1]) * scaleToMm;
   const rotate = (((file.numberOf(page.get('Rotate')) ?? 0) % 360) + 360) % 360;
 
   // /Rotate turns the displayed page clockwise
@@ -1284,15 +2031,20 @@ function pageTransform(file: PdfFile, page: PdfDict, offsetX: number): { ctm: Ma
   };
   let ctm: Matrix2D = { a: 1, b: 0, c: 0, d: 1, e: offsetX, f: 0 };
   ctm = matMultiply(ctm, turns[rotate] ?? turns[0]);
-  ctm = matMultiply(ctm, { a: PT_TO_MM, b: 0, c: 0, d: PT_TO_MM, e: -x0 * PT_TO_MM, f: -y0 * PT_TO_MM });
-  return { ctm, width: rotate === 90 || rotate === 270 ? h : w };
+  ctm = matMultiply(ctm, { a: scaleToMm, b: 0, c: 0, d: scaleToMm, e: -x0 * scaleToMm, f: -y0 * scaleToMm });
+  const isRotated = rotate === 90 || rotate === 270;
+  return { ctm, width: isRotated ? h : w, height: isRotated ? w : h };
 }
 
 export async function importPdfToCadDocument(
   pdfData: ArrayBuffer | Uint8Array,
   fileName = 'Imported.pdf',
-): Promise<{ doc: CadDocument; pageCount: number; vectorCount: number; textCount: number }> {
+  options?: PdfImportOptions,
+): Promise<PdfImportResult> {
   const bytes = pdfData instanceof Uint8Array ? pdfData : new Uint8Array(pdfData);
+  if (bytes.byteLength > MAX_PDF_INPUT_BYTES) {
+    throw new Error(`PDF file exceeds safety size limit (${Math.round(MAX_PDF_INPUT_BYTES / (1024 * 1024))} MiB).`);
+  }
   if (!bytesToLatin1(bytes.subarray(0, 1024)).includes('%PDF-')) {
     throw new Error('Not a PDF file (missing %PDF header).');
   }
@@ -1305,7 +2057,9 @@ export async function importPdfToCadDocument(
     throw new Error('No pages found in PDF file.');
   }
 
-  const interpreter = new ContentInterpreter(file);
+  const defaultGeomLayer = options?.defaultGeometryLayer ?? GEOMETRY_LAYER;
+  const defaultTextLayer = options?.defaultTextLayer ?? TEXT_LAYER;
+  const interpreter = new ContentInterpreter(file, options);
   let offsetX = 0;
 
   for (const page of pages) {
@@ -1324,19 +2078,47 @@ export async function importPdfToCadDocument(
   }
 
   const entities = interpreter.entities;
-  const doc = createBlankDocument(fileName.replace(/\.pdf$/i, '') || 'Imported', 'mm');
-  const layer = (name: string, description: string): Layer => ({
+  const stripRe = options?.stripExtensionRe ?? /\.pdf$/i;
+  const doc = createBlankDocument(fileName.replace(stripRe, '') || 'Imported', 'mm');
+  const makeLayer = (name: string, description: string, color = '#e6edf3', visible = true): Layer => ({
     name,
-    color: '#e6edf3',
+    color,
     linetype: 'CONTINUOUS',
     lineweight: 0.25,
-    visible: true,
+    visible,
     frozen: false,
     locked: false,
     printable: true,
     description,
   });
-  doc.layers.push(layer(GEOMETRY_LAYER, 'Imported PDF vector geometry'), layer(TEXT_LAYER, 'Imported PDF text'));
+
+  const existingLayerNames = new Set(doc.layers.map((l) => l.name));
+  const usedEntityLayers = new Set(entities.map((e) => e.layer));
+  const createdLayerNames: string[] = [];
+
+  // Register discovered OCG layers (e.g. Illustrator Cut / Engrave / Score / Guides)
+  for (const info of interpreter.discoveredLayers.values()) {
+    if (!existingLayerNames.has(info.name)) {
+      doc.layers.push(makeLayer(info.name, 'Imported layer (PDF OCG)', info.color ?? '#e6edf3', info.visible));
+      existingLayerNames.add(info.name);
+      createdLayerNames.push(info.name);
+    }
+  }
+
+  // Register default fallback layers when used or when no OCG layers existed
+  const needDefaultGeom = usedEntityLayers.has(defaultGeomLayer) || createdLayerNames.length === 0;
+  const needDefaultText = usedEntityLayers.has(defaultTextLayer) || createdLayerNames.length === 0;
+  if (needDefaultGeom && !existingLayerNames.has(defaultGeomLayer)) {
+    doc.layers.push(makeLayer(defaultGeomLayer, 'Imported vector geometry'));
+    existingLayerNames.add(defaultGeomLayer);
+    createdLayerNames.push(defaultGeomLayer);
+  }
+  if (needDefaultText && !existingLayerNames.has(defaultTextLayer)) {
+    doc.layers.push(makeLayer(defaultTextLayer, 'Imported text'));
+    existingLayerNames.add(defaultTextLayer);
+    createdLayerNames.push(defaultTextLayer);
+  }
+
   doc.currentLayer = '0';
   doc.entities = entities;
 
@@ -1348,7 +2130,14 @@ export async function importPdfToCadDocument(
   }
 
   const textCount = entities.filter((e) => e.type === 'text').length;
-  return { doc, pageCount: pages.length, vectorCount: entities.length - textCount, textCount };
+  return {
+    doc,
+    pageCount: pages.length,
+    vectorCount: entities.length - textCount,
+    textCount,
+    layers: createdLayerNames,
+    rawTexts: interpreter.rawTexts,
+  };
 }
 
 /**
@@ -1392,19 +2181,15 @@ export async function parsePdfPagesForUnderlay(
 
   for (let i = 0; i < pdfPages.length; i++) {
     const page = pdfPages[i];
-    const box = file.arrayOf(page.get('MediaBox'))?.map((v) => file.numberOf(v) ?? 0) ?? [0, 0, 612, 792];
-    const wMm = Math.max(1, Math.abs(box[2] - box[0]) * PT_TO_MM);
-    const hMm = Math.max(1, Math.abs(box[3] - box[1]) * PT_TO_MM);
-    const rotate = (((file.numberOf(page.get('Rotate')) ?? 0) % 360) + 360) % 360;
-    const pageW = rotate === 90 || rotate === 270 ? hMm : wMm;
-    const pageH = rotate === 90 || rotate === 270 ? wMm : hMm;
+    const { ctm, width, height } = pageTransform(file, page, 0);
+    const pageW = Math.max(1, width);
+    const pageH = Math.max(1, height);
     pageDimensions.push({ width: pageW, height: pageH });
     if (i === 0) {
       widthMm = pageW;
       heightMm = pageH;
     }
 
-    const { ctm } = pageTransform(file, page, 0);
     const contents = page.get('Contents');
     const refs = file.arrayOf(contents) ?? (contents !== undefined ? [contents] : []);
     const chunks: string[] = [];

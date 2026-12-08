@@ -781,7 +781,7 @@ export async function runSuite02({ tier = 1, releaseCandidate = false } = {}) {
         'OPEN', 'PDFIMPORT', 'PDFATTACH', 'IMAGEATTACH', 'XREF', 'APPLOAD', 'SCRIPT',
         'SAVE', 'SAVEAS', 'DXFOUT', 'DWGOUT', 'DWGOUTMODERN', 'SVGOUT', 'PNGOUT',
         'ETRANSMIT', 'WBLOCK', 'PLOT', 'PUBLISH', 'DEFAULTAPPS',
-        'SVGIMPORT', 'SAVEGIT', 'GCODEOUT', 'SHAREVIEWER', 'IMPORTREDLINES',
+        'SVGIMPORT', 'AIIMPORT', 'SAVEGIT', 'GCODEOUT', 'SHAREVIEWER', 'IMPORTREDLINES',
       ]);
       let executed = 0;
       let skipped = 0;

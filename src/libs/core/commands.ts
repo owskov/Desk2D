@@ -326,6 +326,7 @@ export const COMMAND_CATALOG: CommandMeta[] = [
   { name: 'RENAMEANONBLOCKS', aliases: ['RENANON'], label: 'Name Anonymous Blocks', category: 'blocks', description: 'Preview *U... anonymous blocks and give them readable names (FR-027)' },
   { name: 'DWGOUTMODERN', aliases: ['DWG2018'], label: 'Modern DWG Export', category: 'file', description: 'Export DWG targeting R2010/R2018 with R2000 (AC1015) fallback & companion DXF (FR-030)' },
   { name: 'SVGIMPORT', aliases: ['SVGIN'], label: 'Import SVG', category: 'file', description: 'Import vector .svg files directly into editable CAD geometry (FR-031)' },
+  { name: 'AIIMPORT', aliases: ['AIIN', 'ILLUSTRATOR'], label: 'Import Illustrator (.ai)', category: 'file', description: 'Import Adobe Illustrator (.ai) vector artwork with layers, smooth circles/arcs & curves into editable 2D CAD geometry' },
   { name: 'CALIBRATE', aliases: ['CAL2P'], label: 'Calibrate Scale', category: 'modify', description: 'Scale imported PDF/image/selection to exact true distance between 2 picked points (FR-032)' },
   { name: 'SIMPLIFYCURVES', aliases: ['FITARCS'], label: 'Simplify Curves', category: 'modify', description: 'Simplify micro-segmented curves and fit clean circular arcs (FR-032)' },
   { name: 'SAVEGIT', aliases: ['F2DGIT'], label: 'Save Canonical .f2d', category: 'file', description: 'Save deterministic sorted .f2d file for minimal Git diffs (FR-033)' },
