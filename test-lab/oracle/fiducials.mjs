@@ -113,10 +113,14 @@ export function findFiducialCentroidsInPng(pngBuf, {
       const g = rgba[i + 1];
       const b = rgba[i + 2];
       const a = rgba[i + 3];
-      // Pure magenta fiducial pixels (#ff00ff at 100% alpha OR 52% locked-layer alpha over dark canvas)
-      // Use pixel-center coordinates (x + 0.5, y + 0.5) so backing-store centroids align with Canvas 2D stroke centers!
-      if (a > 120 && r >= 95 && b >= 95 && g <= 65 && r - g >= 55 && b - g >= 55 && Math.abs(r - b) <= 45) {
-        hits.push({ x: x + 0.5, y: y + 0.5, weight: (r + b - 2 * g) / 510 });
+      // Pure magenta fiducial pixels (#ff00ff at 100% alpha OR 52% locked-layer alpha over dark canvas),
+      // including low-coverage anti-aliased fringe pixels so 1px strokes straddling integer pixel rows at
+      // DPR=1 do not suffer one-sided truncation bias (>0.5px centroid shift). Core peak check below guards
+      // against faint noise clusters.
+      const isCore = a > 120 && r >= 95 && b >= 95 && g <= 65 && r - g >= 55 && b - g >= 55 && Math.abs(r - b) <= 45;
+      const isFringe = a > 120 && g <= 65 && r - g >= 16 && b - g >= 16 && Math.abs(r - b) <= 45;
+      if (isCore || isFringe) {
+        hits.push({ x: x + 0.5, y: y + 0.5, weight: (r + b - 2 * g) / 510, core: isCore });
       }
     }
   }
@@ -136,6 +140,7 @@ export function findFiducialCentroidsInPng(pngBuf, {
       assigned.sumY += pt.y * pt.weight;
       assigned.sumW += pt.weight;
       assigned.count += 1;
+      if (pt.core) assigned.coreCount += 1;
       assigned.cx = assigned.sumX / assigned.sumW;
       assigned.cy = assigned.sumY / assigned.sumW;
     } else {
@@ -144,6 +149,7 @@ export function findFiducialCentroidsInPng(pngBuf, {
         sumY: pt.y * pt.weight,
         sumW: pt.weight,
         count: 1,
+        coreCount: pt.core ? 1 : 0,
         cx: pt.x,
         cy: pt.y,
       });
@@ -154,7 +160,7 @@ export function findFiducialCentroidsInPng(pngBuf, {
     width,
     height,
     centroidsDev: clusters
-      .filter((c) => c.count >= 6)
+      .filter((c) => c.coreCount >= 6)
       .map((c) => ({ x: c.cx, y: c.cy, pixels: c.count })),
   };
 }
