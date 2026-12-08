@@ -2032,6 +2032,8 @@ describe('AI-to-Laser Studio Engine (aiToLaser.ts)', () => {
       });
       expect(deepRes.engraveEntities.length).toBe(1);
       expect(deepRes.scoreEntities.length).toBe(0);
+      expect(deepRes.layers.some((l) => l.name === 'MidGroup')).toBe(true);
+      expect(deepRes.layers.some((l) => l.name === 'InnerGroup')).toBe(true);
       expect(deepRes.layers.some((l) => l.name === 'UnusedHidden')).toBe(false);
 
       const innerCutRes = prepareAiForLaser(deepDoc, {

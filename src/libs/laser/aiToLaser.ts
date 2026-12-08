@@ -2645,7 +2645,7 @@ export function prepareAiForLaser(
           const bl = getLayer(doc, be.layer);
           const ov = options.layerRoles[be.layer];
           const hiddenByLayer = bl ? (!bl.visible || bl.frozen) : false;
-          if (hiddenByLayer) touchLayer(be.layer);
+          touchLayer(be.layer);
           const key = `${bName}\0${ei}`;
           if (ov === 'ignore' || (options.ignoreHiddenLayers && hiddenByLayer && (!ov || ov === 'auto'))) {
             hiddenKeys.add(key);
@@ -2696,7 +2696,7 @@ export function prepareAiForLaser(
       try {
         const exploded = explodeEntity(e, doc);
         if (exploded && exploded.length > 0) {
-          if (!lVis) touchLayer(e.layer);
+          if (!lVis || e.layer !== '0') touchLayer(e.layer);
           const { hiddenKeys, overrideByDepth } = collectReachableNestedInserts(e.blockName);
           const visChecked = hiddenKeys.size > 0 ? explodeEntity(e, makeFlaggedDoc(hiddenKeys)) : null;
           // Evaluate nested overrides strictly shallowest -> deepest so innermost ancestor ALWAYS wins!
