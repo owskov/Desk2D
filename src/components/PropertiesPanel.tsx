@@ -33,9 +33,10 @@ import { AttributeValuesEditor } from './BlockXrefPanels';
 const DraftNumberInput: React.FC<{
   value: number;
   step: number;
+  label?: string;
   disabled?: boolean;
   onCommit: (v: number) => void;
-}> = ({ value, step, disabled, onCommit }) => {
+}> = ({ value, step, label, disabled, onCommit }) => {
   const formatted = String(Number(value.toFixed(4)));
   const [draft, setDraft] = useState(formatted);
   const [focused, setFocused] = useState(false);
@@ -57,6 +58,7 @@ const DraftNumberInput: React.FC<{
   return (
     <input
       type="number"
+      aria-label={label}
       step={step}
       disabled={disabled}
       value={draft}
@@ -238,7 +240,7 @@ export const PropertiesPanel: React.FC<PropertiesPanelProps> = React.memo(({
   const numField = (label: string, val: number, onChange: (n: number) => void, step = 1) => (
     <div className="prop-row" key={label}>
       <label>{label}</label>
-      <DraftNumberInput value={val} step={step} disabled={singleLocked} onCommit={onChange} />
+      <DraftNumberInput value={val} step={step} label={label} disabled={singleLocked} onCommit={onChange} />
     </div>
   );
 
@@ -800,7 +802,7 @@ export const PropertiesPanel: React.FC<PropertiesPanelProps> = React.memo(({
             {single && (
               <div className="prop-section">
                 <div className="prop-section-title">Geometry</div>
-                <fieldset disabled={singleLocked} style={{ border: 'none', padding: 0, margin: 0 }}>
+                <fieldset disabled={singleLocked} className={single.type === 'table' ? 'prop-table-fields' : undefined} style={{ border: 'none', padding: 0, margin: 0 }}>
 
                 {single.type === 'line' && (
                   <>
@@ -981,24 +983,25 @@ export const PropertiesPanel: React.FC<PropertiesPanelProps> = React.memo(({
 
                 {single.type === 'table' && (
                   <>
-                    <div className="prop-row">
-                      <label>Title</label>
-                      <input type="text" value={single.title ?? ''} onChange={(e) => updateSingle((c) => { if (c.type === 'table') c.title = e.target.value; })} />
+                    <div className="prop-row col">
+                      <label htmlFor="prop-table-title">Title</label>
+                      <input id="prop-table-title" type="text" value={single.title ?? ''} title={single.title} onChange={(e) => updateSingle((c) => { if (c.type === 'table') c.title = e.target.value; })} />
                     </div>
                     {numField('Text Height', single.textHeight, (v) => updateSingle((c) => { if (c.type === 'table' && v > 1) c.textHeight = v; }))}
                     <div className="prop-kv"><span>Grid</span><strong>{single.rows} × {single.cols}</strong></div>
-                    <div style={{ maxHeight: 140, overflow: 'auto', margin: '4px 0', border: '1px solid var(--border)', borderRadius: 4, padding: 3 }}>
+                    {single.rows > 8 && <div className="prop-table-preview-note">Showing the first 8 rows</div>}
+                    <div key={single.id} className="prop-table-grid" role="region" aria-label="Table cells" tabIndex={0}>
                       {single.cells.slice(0, 8).map((row, ri) => (
-                        <div key={ri} style={{ display: 'flex', gap: 2, marginBottom: 2 }}>
-                          {row.slice(0, 4).map((val, ci) => {
+                        <div key={ri} className="prop-table-grid-row">
+                          {row.map((val, ci) => {
                             const fKey = `${ri},${ci}`;
                             const display = single.formulas?.[fKey] ?? val;
                             return (
                               <input
                                 key={ci}
                                 type="text"
+                                aria-label={`Row ${ri + 1}, column ${ci + 1}`}
                                 disabled={singleLocked}
-                                style={{ flex: 1, minWidth: 36, fontSize: 10, padding: '1px 3px' }}
                                 value={display}
                                 onChange={(e) => {
                                   if (singleLocked) return;
