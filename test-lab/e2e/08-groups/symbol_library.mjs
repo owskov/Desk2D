@@ -885,6 +885,36 @@ export default {
         return 'W002 and W003 painted on the outside of their own branches; association retained after MOVE and Renumber';
       });
 
+      await recordStep('Symbol Library beside Parameters', 'Ribbon Parametric -> Parameters; Insert -> Symbol Library', 'Docked panels + Escape', async () => {
+        await startBlankViaRibbon(page);
+        const parameters = page.locator('.modal-card.modal-docked');
+        const palette = page.getByTestId('symbol-palette');
+        const openParameters = async () => {
+          await clickRibbonTab(page, 'Parametric');
+          await clickRibbonTool(page, /^Parameters$/i);
+          await parameters.waitFor({ state: 'visible' });
+        };
+        await openParameters();
+        await openPalette();
+        const [p, s] = await Promise.all([parameters.boundingBox(), palette.boundingBox()]);
+        assert(p && s && p.x + p.width <= s.x, 'Opening Symbol Library covered or closed Parameters');
+        await pickTile('DOOR-SINGLE-90');
+        assert(await activeName() === 'PLACEBLOCK', 'Palette tile was not operable with Parameters open');
+        await esc();
+        assert(!(await activeName()) && await parameters.isVisible() && await palette.isVisible(), 'Escape must end placement before closing either panel');
+        await esc();
+        assert(!(await parameters.isVisible()) && await palette.isVisible(), 'Second Escape must close Parameters while leaving the palette open');
+        await openParameters();
+        assert(await palette.isVisible(), 'Opening Parameters closed Symbol Library');
+        await pickTile('DOOR-SINGLE-90');
+        await submitCli(page, 'WIREREPORT');
+        await page.getByTestId('wire-report-empty').waitFor({ state: 'visible' });
+        assert(!/Invalid input/i.test(await lastLogs(3)), 'Parameters blocked command interruption');
+        await esc();
+        await closePalette();
+        return 'Both opening orders work; Escape ends placement first; WIREREPORT starts from active placement';
+      });
+
       await recordStep('Drawing units', 'Ribbon Output -> Units & Scale', 'Open and inspect dialog', async () => {
         await clickRibbonTab(page, 'Output');
         await clickRibbonTool(page, /^Units & Scale$/i);
