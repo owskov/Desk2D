@@ -107,6 +107,27 @@ describe('DIMBREAK automatic command', () => {
     expect(result.nextState).toBeNull();
   });
 
+  it('creates no new gap or undo step when a projected manual gap already covers the crossing', () => {
+    const doc = createBlankDocument();
+    doc.entities = [
+      { ...base, id: 'h', type: 'dimension', dimType: 'linear', linearDir: 'horizontal', p1: { x: 0, y: 0 }, p2: { x: 100, y: 0 }, textPos: { x: 50, y: -10 } },
+      { ...base, id: 'v', type: 'dimension', dimType: 'linear', linearDir: 'vertical', p1: { x: 0, y: -50 }, p2: { x: 0, y: 50 }, textPos: { x: 50, y: 0 } },
+    ];
+    const manualState = startCommand('DIMBREAK', doc, new Set(['v'])).nextState!;
+    const manual = handleCommandInput(manualState, '50.4,-9.5', doc, null, 1);
+    expect(manual.pushUndo).toBe(true);
+    const afterManual = manual.docPatch!(doc);
+    for (const selection of [new Set<string>(), new Set(['h'])]) {
+      const state = startCommand('DIMBREAK', afterManual, selection).nextState!;
+      const automatic = handleCommandInput(state, 'AUTO', afterManual, null, 1);
+      expect(automatic.docPatch).toBeUndefined();
+      expect(automatic.pushUndo).not.toBe(true);
+      expect(automatic.logs?.join(' ')).toMatch(/No new crossings/);
+    }
+    expect(dimension(afterManual, 'v').breaks).toEqual([{ x: 50.4, y: -9.5 }]);
+    expect(dimension(afterManual, 'h').breaks).toBeUndefined();
+  });
+
   it('uses Danish singular for one selected dimension and plural for several', () => {
     vi.stubGlobal('window', { localStorage: { getItem: () => 'da' } });
     try {

@@ -978,6 +978,36 @@ async function runWorkflow(ctx, page) {
       await waitRaf(page);
       assert(((await byId(internalDim.id)).breaks ?? []).length === 0, 'One Undo did not restore all four internal/extension crossings');
 
+      // The manual center is offset: compare the rendered gap interval, not exact point equality.
+      await startBlankViaRibbon(page);
+      await cli('DIMLINEAR', '10,0', '110,0', '60,-10');
+      await cli('DIMLINEAR', '0,-50', '0,50', '60,0');
+      await cli('ZOOM', 'W', '-20,-65', '135,65');
+      await annotate();
+      await clickRibbonTool(page, /^Dim Break$/i);
+      await submitCli(page, '60,-9.5');
+      await waitForNoCommand(page);
+      await annotate();
+      const afterOffsetManual = JSON.stringify(await ents('dimension'));
+      const uncutCrossingBefore = await scenePixel(59, -10);
+      await clickRibbonTool(page, /^Dim Break$/i);
+      await clickChip(page, /^Automatic/);
+      await waitForNoCommand(page);
+      assert(JSON.stringify(await ents('dimension')) === afterOffsetManual, 'Automatic added a second gap despite the offset manual gap already covering the crossing');
+      await clickWorld(90, -10);
+      await clickRibbonTool(page, /^Dim Break$/i);
+      await clickChip(page, /^Automatic/);
+      await waitForNoCommand(page);
+      await page.keyboard.press('Escape');
+      await waitRaf(page);
+      assert(JSON.stringify(await ents('dimension')) === afterOffsetManual, 'Selected-only Automatic ignored the neighbour’s physical manual gap');
+      const uncutCrossingAfter = await scenePixel(59, -10);
+      assert(uncutCrossingAfter.slice(0, 3).every((c, i) => Math.abs(c - uncutCrossingBefore[i]) < 10), 'The previously intact crossing stroke became a hole');
+      await screenshot('DIMBREAK-offset-manual-no-double-gap');
+      await page.keyboard.press('Control+Z');
+      await waitRaf(page);
+      assert((await ents('dimension')).every((d) => !(d.breaks ?? []).length), 'No-op Automatic introduced an undo step over the manual operation');
+
       // A typed manual point at an angular arc start must not wrap its 90° arc into a circle.
       await startBlankViaRibbon(page);
       await cli('DIMANGULAR', '0,0', '100,0', '0,100', '50,0');

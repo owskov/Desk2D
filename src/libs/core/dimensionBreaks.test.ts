@@ -229,4 +229,71 @@ describe('automatic dimension crossings and physical stroke gaps', () => {
     expect(broken(selected.doc, 'z').breaks).toEqual([{ x: 0, y: -5 }]);
     expect(broken(selected.doc, 'a')).toBe(v);
   });
+
+  it.each([0.25, 1, 3])('uses the rendered gap interval, including off-stroke manual points, at scale %s', (scale) => {
+    const doc = createBlankDocument();
+    const gap = doc.dimStyle.arrowSize * scale * 0.75;
+    const h = horizontal('a');
+    const v = { ...vertical('z'), dimScale: scale, breaks: [{ x: 50 + scale * 0.4, y: -10 + gap * 0.25 }] };
+    doc.entities = [h, v];
+    const crossing = { x: 50, y: -10 };
+    expect(minStrokeDistance(crossing, dimensionStrokeSegments(v, computeDimensionGeometry(v, doc), doc))).toBeGreaterThan(gap * 0.2);
+    for (const selection of [undefined, new Set(['a']), new Set(['z'])]) {
+      const result = breakDimensionsAtCrossings(doc, selection);
+      expect(result.doc).toBe(doc);
+      expect(result.addedCount).toBe(0);
+      expect(minStrokeDistance(crossing, dimensionStrokeSegments(h, computeDimensionGeometry(h, doc), doc))).toBe(0);
+    }
+    doc.layers.push({ name: 'LOCKED', color: '#ffffff', linetype: 'CONTINUOUS', lineweight: 0.25, visible: true, frozen: false, locked: true, printable: true });
+    doc.entities = [h, { ...v, layer: 'LOCKED' }];
+    expect(breakDimensionsAtCrossings(doc).doc).toBe(doc); // A locked neighbour's visible gap still resolves the crossing.
+  });
+
+  it('does not suppress a real crossing outside the existing gap interval', () => {
+    const doc = createBlankDocument();
+    doc.entities = [horizontal('a'), { ...vertical('z'), breaks: [{ x: 50, y: -7 }] }];
+    const result = breakDimensionsAtCrossings(doc);
+    expect(result.addedCount).toBe(1);
+    expect(broken(result.doc, 'a').breaks).toEqual([{ x: 50, y: -10 }]);
+    const v = broken(result.doc, 'z');
+    expect(minStrokeDistance({ x: 50, y: -10 }, dimensionStrokeSegments(v, computeDimensionGeometry(v, result.doc), result.doc))).toBe(0);
+  });
+
+  it('also recognizes its own projected manual gap and a dimension-style scale fallback', () => {
+    const doc = createBlankDocument();
+    const h = { ...horizontal(), breaks: [{ x: 25.5, y: -9.7 }] };
+    doc.entities = [h, { ...base, id: 'crossing', type: 'line', p1: { x: 25, y: -20 }, p2: { x: 25, y: 0 } }];
+    expect(breakDimensionsAtCrossings(doc).doc).toBe(doc);
+    doc.dimStyle = { ...doc.dimStyle, scale: 2 };
+    doc.entities = [horizontal('a'), { ...vertical('z'), breaks: [{ x: 50.5, y: -8 }] }];
+    expect(minStrokeDistance({ x: 50, y: -10 }, dimensionStrokeSegments(doc.entities[1] as DimensionEntity, computeDimensionGeometry(doc.entities[1] as DimensionEntity, doc), doc))).toBeGreaterThan(2);
+    expect(breakDimensionsAtCrossings(doc).doc).toBe(doc);
+  });
+
+  it('projects offset manual gaps on arcs and extension lines with the same intervals as rendering', () => {
+    const doc = createBlankDocument();
+    const radius = Math.sqrt(200), angle = Math.PI / 4 + 0.025;
+    const angular: DimensionEntity = { ...base, id: 'arc', type: 'dimension', dimType: 'angular', p1: { x: 0, y: 0 }, p2: { x: 10, y: 0 }, p3: { x: 0, y: 10 }, textPos: { x: 10, y: 10 },
+      breaks: [{ x: (radius + 0.2) * Math.cos(angle), y: (radius + 0.2) * Math.sin(angle) }] };
+    const h = { ...horizontal('h'), p2: { x: 20, y: 0 }, textPos: { x: 10, y: 10 } };
+    doc.entities = [angular, h];
+    expect(minStrokeDistance({ x: 10, y: 10 }, dimensionStrokeSegments(angular, computeDimensionGeometry(angular, doc), doc))).toBeGreaterThan(1);
+    expect(breakDimensionsAtCrossings(doc).doc).toBe(doc);
+    expect(breakDimensionsAtCrossings(doc, new Set(['h'])).doc).toBe(doc);
+
+    const ext = { ...horizontal('h'), breaks: [{ x: 0.2, y: -4.5 }] };
+    const v: DimensionEntity = { ...vertical('v'), p1: { x: -10, y: -5 }, p2: { x: -10, y: 50 }, textPos: { x: 10, y: 20 } };
+    doc.entities = [ext, v];
+    expect(minStrokeDistance({ x: 0, y: -5 }, dimensionStrokeSegments(ext, computeDimensionGeometry(ext, doc), doc))).toBeGreaterThan(1);
+    expect(breakDimensionsAtCrossings(doc).doc).toBe(doc);
+    expect(breakDimensionsAtCrossings(doc, new Set(['v'])).doc).toBe(doc);
+  });
+
+  it('keeps a sub-micrometre point just before a small-radius arc at the start, not its far end', () => {
+    const doc = createBlankDocument();
+    const dim: DimensionEntity = { ...base, id: 'small-arc', type: 'dimension', dimType: 'angular', p1: { x: 0, y: 0 }, p2: { x: 10, y: 0 }, p3: { x: 0, y: 10 }, textPos: { x: 5, y: 0 }, breaks: [{ x: 5, y: -2.5e-7 }] };
+    const strokes = dimensionStrokeSegments(dim, computeDimensionGeometry(dim, doc), doc);
+    const nearEnd = { x: 5 * Math.cos(Math.PI / 2 - 0.03), y: 5 * Math.sin(Math.PI / 2 - 0.03) };
+    expect(minStrokeDistance(nearEnd, strokes)).toBeLessThan(0.01);
+  });
 });
