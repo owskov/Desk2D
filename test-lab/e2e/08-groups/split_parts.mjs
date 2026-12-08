@@ -743,6 +743,7 @@ export default {
           'The DXF must contain the 50 mm round blank without an inner or outer sheet polyline');
         const bom = [...zip.entries()].find(([name]) => name.endsWith('parts_bom.csv'))?.[1].toString('utf8');
         assert(bom?.includes(';S235;5mm;4;50;50;'), 'The BOM dimensions must be those of the blank');
+        assert(await page.getByText(/^Exported 1 part to /).isVisible(), 'The ZIP success notice must use the singular for one part');
         await capture('19-round-blank-double-border');
         await page.keyboard.press('Escape');
         await page.getByTestId('split-parts-dialog').waitFor({ state: 'hidden' });

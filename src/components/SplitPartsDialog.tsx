@@ -784,8 +784,8 @@ export const SplitPartsDialog: React.FC<SplitPartsDialogProps> = ({
       setStatusNotice({
         level: 'info',
         text: da
-          ? `Eksporterede ${batch.artifacts.length} emner til "${batch.zip.fileName}".`
-          : `Exported ${batch.artifacts.length} parts to "${batch.zip.fileName}".`,
+          ? `Eksporterede ${batch.artifacts.length} ${batch.artifacts.length === 1 ? 'emne' : 'emner'} til "${batch.zip.fileName}".`
+          : `Exported ${batch.artifacts.length} ${batch.artifacts.length === 1 ? 'part' : 'parts'} to "${batch.zip.fileName}".`,
       });
     } catch (err) {
       setStatusNotice({ level: 'error', text: err instanceof Error ? err.message : String(err) });
