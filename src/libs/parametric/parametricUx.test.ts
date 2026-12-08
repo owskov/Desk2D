@@ -5,6 +5,7 @@
 import { describe, expect, it } from 'vitest';
 import panelSource from '../../components/ParametricPanels.tsx?raw';
 import { createBlankDocument, type CadDocument, type CadEntity, type LineEntity } from '../core/types';
+import { deserializeProject, serializeProject } from '../export/projectIO';
 import { createConstrainPickCommandState, handleCommandInput, handleCommandPoint, startCommand } from '../../engine/commandRunner';
 import { analyzeParametricDof, solveGripPreviewComponent } from './dofAnalyzer';
 import { tryApplyConstraintSafely } from './constraintHelpers';
@@ -400,6 +401,41 @@ describe('GCFIX can lock a single point (report §2.8, §4)', () => {
     expect(line(reversed, 'b').p1.x).toBe(24);
     expect(reversed.constraints?.[0].pointIndices).toEqual([1, 1]);
     expect(solveConstraints(reversed, 0).converged).toBe(true);
+  });
+
+  it.each([
+    { closed: false, vertices: [[0, 0], [10, 0], [14, 0], [26, 0]], start: 1, end: 2 },
+    { closed: true, vertices: [[0, 0], [10, 0], [10, 4], [0, 4]], start: 3, end: 0 },
+  ])('REVERSE preserves a partially indexed legacy polyline segment (closed: $closed)', ({ closed, vertices, start, end }) => {
+    const points = vertices.map(([x, y]) => ({ x, y }));
+    const original = deserializeProject(serializeProject({
+      ...createBlankDocument(),
+      entities: [{ ...base, id: 'poly', type: 'polyline', vertices: points, closed }],
+      constraints: [
+        { id: 'length', kind: 'distance', category: 'dimensional', entityIds: ['poly'], pointIndices: [start], targetValue: 4 },
+        { id: 'pin', kind: 'fix', category: 'geometric', entityIds: ['poly'], pointIndices: [end], anchorPoints: [points[end]] },
+      ],
+    }));
+    expect(solveConstraints(original, 0).maxError).toBe(0);
+    const reversed = run(original, 'REVERSE', ['poly']).doc;
+    expect(reversed.entities[0]).toMatchObject({ vertices: [...points].reverse() });
+    expect(reversed.constraints?.[0].pointIndices).toEqual([3 - start, 3 - end]);
+    expect(reversed.constraints?.[1]).toMatchObject({ pointIndices: [3 - end], anchorPoints: [points[end]] });
+    expect(solveConstraints(reversed, 0).maxError).toBe(0);
+    expect(solveConstraints(reversed).doc.entities).toEqual(reversed.entities);
+  });
+
+  it('REVERSE preserves the direction of a partially indexed horizontal distance on one line', () => {
+    const doc: CadDocument = {
+      ...createBlankDocument(),
+      entities: [L('line', [0, 0], [10, 0])],
+      constraints: [
+        { id: 'distance', kind: 'horizontalDist', category: 'dimensional', entityIds: ['line'], pointIndices: [1], targetValue: 10 },
+      ],
+    };
+    const reversed = run(doc, 'REVERSE', ['line']).doc;
+    expect(reversed.constraints?.[0].pointIndices).toEqual([1, 0]);
+    expect(solveConstraints(reversed, 0).maxError).toBe(0);
   });
 });
 

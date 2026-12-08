@@ -1204,7 +1204,23 @@ export function remapConstraintsAfterReverse(
     let nextIdx = c.pointIndices ? [...c.pointIndices] : [];
     let localChanged = false;
 
-    if (c.entityIds.length >= 2 && nextIdx.length < 2 && (isPointIndexed || IMPLICIT_POLY_EDGE_KINDS.has(c.kind))) {
+    if (c.entityIds.length === 1 && nextIdx.length < 2 && IMPLICIT_POLY_EDGE_KINDS.has(c.kind)) {
+      const ent = revById.get(c.entityIds[0]);
+      if (ent?.type === 'polyline') {
+        // Resolve the original segment before reversal. Its implicit end can be vertex 0 on a closed polyline.
+        const segment = edge(ent, nextIdx[0]);
+        if (segment) {
+          nextIdx = c.kind === 'angle'
+            ? [mapPointIndex(ent, segment.i, false)]
+            : [mapPointIndex(ent, segment.i, true), mapPointIndex(ent, segment.j, true)];
+          localChanged = true;
+        }
+      } else if (ent?.type === 'line' && (c.kind === 'horizontalDist' || c.kind === 'verticalDist')) {
+        // A single line's default direction is always from p1 to p2, even with one index stored.
+        nextIdx = [1, 0];
+        localChanged = true;
+      }
+    } else if (c.entityIds.length >= 2 && nextIdx.length < 2 && (isPointIndexed || IMPLICIT_POLY_EDGE_KINDS.has(c.kind))) {
       const [aId, bId] = c.entityIds;
       const a = before(aId);
       const b = before(bId);
@@ -1253,22 +1269,6 @@ export function remapConstraintsAfterReverse(
             localChanged = true;
           }
         }
-      }
-    } else if (c.entityIds.length === 1 && IMPLICIT_POLY_EDGE_KINDS.has(c.kind)) {
-      // Handle constraints with implicit default segment (edge 0 / vertices [0, 1]) on reversed polylines or signed lines!
-      const ent = revById.get(c.entityIds[0]);
-      if (ent?.type === 'polyline' && ent.vertices.length >= 2) {
-        const n = ent.vertices.length;
-        if (c.kind === 'angle') {
-          nextIdx = [mapPointIndex(ent, 0, false)];
-        } else {
-          // Preserve the exact endpoints of horizontal/vertical/distance/dx/dy.
-          nextIdx = [n - 1, n - 2];
-        }
-        localChanged = true;
-      } else if (ent?.type === 'line' && (c.kind === 'horizontalDist' || c.kind === 'verticalDist')) {
-        nextIdx = [1, 0];
-        localChanged = true;
       }
     }
 
