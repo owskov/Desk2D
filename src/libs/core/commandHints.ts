@@ -223,7 +223,7 @@ export const RIBBON_COMMAND_LOCATIONS: Readonly<Record<string, readonly RibbonCo
   SPLINECV: [{ location: 'home', feature: 'regions_boolean_curves' }],
   ELLIPSEARC: [{ location: 'home', feature: 'regions_boolean_curves' }],
   BLEND: [{ location: 'home', feature: 'regions_boolean_curves' }],
-  HELIX: [{ location: 'home', feature: 'regions_boolean_curves' }],
+  SPIRAL: [{ location: 'home', feature: 'regions_boolean_curves' }],
   POLYGON: [{ location: 'home' }],
   ELLIPSE: [{ location: 'home' }],
   SPLINE: [{ location: 'home' }],

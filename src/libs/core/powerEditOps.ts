@@ -167,8 +167,6 @@ export function convertSplineMode(sp: SplineEntity, target: 'fit' | 'cv'): Splin
   const eps = tolerance * 1e-3;
   let best: SplineEntity | null = null;
   let bestDev = Infinity;
-  // Fit splines lose accuracy at open ends (the end tangent is extrapolated), which shrinks only as O(h²) —
-  // a tight S-curve needs ~128 fit points per span. Finer levels only run when coarser ones fail.
   const spans = Math.max(1, sp.points.length - (sp.degree ?? 3));
   for (const per of [1, 2, 4, 8, 16, 32, 64, 128]) {
     if (per > 32 && spans * per > 20000) break;
@@ -178,14 +176,24 @@ export function convertSplineMode(sp: SplineEntity, target: 'fit' | 'cv'): Splin
     const isClosedLoop = sp.closed && fitPts.length > 2 && dist(fitPts[0], fitPts[fitPts.length - 1]) <= eps;
     if (isClosedLoop) fitPts = fitPts.slice(0, -1);
     if (fitPts.length < 2) continue;
-    const cand: SplineEntity = { ...sp, mode: 'fit', points: fitPts, knots: undefined, weights: undefined };
-    const candSegs = Math.max(8, Math.ceil((256 * Math.max(1, sp.points.length)) / fitPts.length));
-    const dev = curveDeviation(truth, splineSamples(cand, Math.min(256, candSegs)));
-    if (dev < bestDev) {
-      bestDev = dev;
-      best = cand;
+    // At open ends the fit spline extrapolates its tangent. Try two extra points near
+    // those ends before doubling the number of grips across the entire curve.
+    const candidates = [fitPts];
+    if (!sp.closed && per >= 2 && per <= 32 && fitPts.length === raw.length && truth.length > fitPts.length) {
+      const endStep = 256 / per / 4;
+      candidates.push([fitPts[0], truth[endStep], ...fitPts.slice(1, -1), truth[truth.length - 1 - endStep], fitPts[fitPts.length - 1]]);
     }
-    if (dev <= tolerance) break;
+    for (const points of candidates) {
+      const cand: SplineEntity = { ...sp, mode: 'fit', points, knots: undefined, weights: undefined };
+      const candSegs = Math.max(8, Math.ceil((256 * Math.max(1, sp.points.length)) / points.length));
+      const dev = curveDeviation(truth, splineSamples(cand, Math.min(256, candSegs)));
+      if (dev < bestDev) {
+        bestDev = dev;
+        best = cand;
+      }
+      if (dev <= tolerance) break;
+    }
+    if (bestDev <= tolerance) break;
   }
   const entity = best ?? { ...sp, mode: 'fit', knots: undefined, weights: undefined };
   return { entity, maxDeviation: bestDev, tolerance };

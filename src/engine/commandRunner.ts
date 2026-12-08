@@ -192,6 +192,8 @@ import {
 export interface CommandOptionChip {
   label: string;
   keyword: string;
+  pressed?: boolean;
+  colorSwatches?: readonly string[];
 }
 
 export interface ActiveCommandState {
@@ -206,6 +208,8 @@ export interface ActiveCommandState {
   mode?: string;
   /** Entity IDs captured during command (e.g., first line for fillet, source entity for offset/matchprop) */
   entityIds?: string[];
+  /** Applies only to the current REGION or boolean operation. */
+  keepBooleanSources?: boolean;
   /** Extra click locations (e.g., fillet click1) */
   clickPoints?: Point2D[];
   /** Temporary numeric parameters */
@@ -272,6 +276,8 @@ export interface ActiveCommandState {
   };
   /** Power Edit: pre-computed result entities that follow the cursor as a ghost (ISOPROJECT / NCOPY). */
   ghostEntities?: CadEntity[];
+  /** Immutable source entities used to build a Power Edit confirmation preview. */
+  previewSources?: readonly CadEntity[];
 }
 
 /** Clear an active transparent point modifier (M2P / FROM) and restore the command's saved prompt and basePoint. */
@@ -2446,7 +2452,7 @@ export function handleCommandPoint(
         ...state,
         entityIds: nextIds,
         prompt:
-          v3SelectPrompt(state, nextIds.length, doc) ??
+          v3SelectPrompt(state, nextIds.length) ??
           `${state.name} (${nextIds.length} selected) Click more objects or press Enter to continue:`,
       },
       selection: current,

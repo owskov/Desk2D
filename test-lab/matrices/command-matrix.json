@@ -3484,7 +3484,7 @@
     {
       "canonicalName": "SUBTRACT",
       "aliases": [
-        "SU"
+        "SUB"
       ],
       "label": "Boolean Subtract",
       "category": "modify",
@@ -3511,7 +3511,7 @@
     {
       "canonicalName": "INTERSECT",
       "aliases": [
-        "IN"
+        "ISECT"
       ],
       "label": "Boolean Intersect",
       "category": "modify",
@@ -3536,11 +3536,11 @@
       }
     },
     {
-      "canonicalName": "HELIX",
+      "canonicalName": "SPIRAL",
       "aliases": [
-        "SPIRAL"
+        "HELIX"
       ],
-      "label": "2D Helix/Spiral",
+      "label": "Spiral (2D)",
       "category": "draw",
       "v1Active": true,
       "v2Active": true,
