@@ -564,7 +564,7 @@ export const HELP_ARTICLES: readonly HelpArticle[] = [
     id: 'split-parts-to-files',
     category: 'files-plot',
     categoryLabel: HELP_CATEGORY_LABELS['files-plot'],
-    title: 'Split Multi-Part Drawings into Individual Files',
+    title: 'Split Parts',
     summary: 'Automatically split customer sheets containing multiple parts into separate DXF/DWG/F2D/SVG files while deleting or moving material & quantity text into free custom property fields.',
     keywords: [
       'split', 'splitparts', 'parts', 'multi-part', 'emner', 'opdel', 'material', 'quantity',
