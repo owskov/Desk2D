@@ -187,6 +187,7 @@ import {
 import { exportShareableRedlineHtml, healSmartWallOpenings, importRedlinesToTrace, rerouteConnectedWires } from '@niche/index';
 import {
   type ConstraintKind,
+  CONSTRAINT_SOLVE_TOLERANCE,
   computeSolveScope,
   evalParamExpr,
   hasCollapsedConstrainedEntity,
@@ -194,11 +195,22 @@ import {
   pruneOrphanedConstraints,
   repairDimensionVertexRefs,
   resolveCoincidentPointIndices,
+  isPointFix,
+  isWholeEntityFix,
+  joinedAngleReference,
+  movesPinnedPoint,
   resolveGeometryEditRollback,
   resolveParameters,
   solveConstraintsSafe,
+  anchorsForConstraints,
+  closeCornerForCoincident,
+  constraintKindName,
+  describeConstraint,
+  explainConstraintFailure,
+  paramMsg,
   syncAssociativeDimensions,
   syncAssociativeHatches,
+  dimensionValueMustBePositive,
 } from '@parametric/index';
 import { evaluateTableFormulas, HostHistoryState, loadStartupLisp, runAutoLisp, UndoControlMode } from '@scripting/index';
 import { screenToWorld } from '@renderer/index';
@@ -223,6 +235,7 @@ import {
 } from './engine/commandRunner';
 import {
   applySuperHatchFill,
+  conflictResolveState,
   createSuperHatchFillState,
   createSuperHatchItemPickState,
   DIRECT_DIM_CONSTRAINT_NAMES,
@@ -917,7 +930,7 @@ export const App: React.FC = () => {
     notifyActiveCommandChanged(activeCommand?.name ?? null);
   }, [activeCommand?.name]);
   useEffect(() => {
-    notifyModalStateChanged(dialog !== null);
+    notifyModalStateChanged(dialog !== null && dialog !== 'parameters' && dialog !== 'constraints');
   }, [dialog]);
   /** Single-drawing placement: the studio is parked too (row edits kept) but only comes back when Esc cancels. */
   const engraveParkRef = useRef<{ single: boolean; pendingCommit: boolean } | null>(null);
@@ -976,6 +989,9 @@ export const App: React.FC = () => {
   const pdfAttachInputRef = useRef<HTMLInputElement>(null);
   const svgImportInputRef = useRef<HTMLInputElement>(null);
   const [uiLang, setUiLang] = useState<AppLanguage>(() => readAppLanguage());
+  // Parametric: constraint selected on the canvas, and requests to select one from the Parameters list
+  const [canvasSelectedConstraintId, setCanvasSelectedConstraintId] = useState<string | null>(null);
+  const [constraintFocusRequest, setConstraintFocusRequest] = useState<{ id: string; nonce: number } | null>(null);
   const redlinesInputRef = useRef<HTMLInputElement>(null);
   const xrefInputRef = useRef<HTMLInputElement>(null);
   const reloadXrefTargetIdRef = useRef<string | null>(null);
@@ -1516,7 +1532,9 @@ export const App: React.FC = () => {
           // 1. Active Trace non-destructive routing & base-drawing protection (no-op undo prevented on block!)
           const traceRes = routeAndProtectActiveTrace(tab.doc, nextDoc);
           if (traceRes.blockedBaseEdit) {
-            warningSet.add('TRACE mode active: base drawing is protected (read-only). Exit Trace to edit base geometry.');
+            warningSet.add(uiLang === 'da'
+              ? 'Trace er aktiv: Grundtegningen er skrivebeskyttet. Afslut Trace for at redigere geometrien.'
+              : 'TRACE mode active: base drawing is protected (read-only). Exit Trace to edit base geometry.');
             recordOutcome(false, Array.from(warningSet), true);
             return prev;
           }
@@ -1528,19 +1546,33 @@ export const App: React.FC = () => {
           const isTraceActive = Boolean(nextDoc.activeTraceId);
           const isPreFinalized = Boolean(opts?.preFinalized);
           if (!isPreFinalized) {
+            // Whole-entity Fix restores changed geometry; a point-level Fix only blocks edits that move its pinned point
+            // (e.g. MOVE of the line), so gripping/lengthening the free end still works.
             const prevFixIds = new Set(
               (tab.doc.constraints ?? []).filter((c) => c.kind === 'fix').flatMap((c) => c.entityIds),
             );
             const nextFixIds = new Set(
               (nextDoc.constraints ?? []).filter((c) => c.kind === 'fix').flatMap((c) => c.entityIds),
             );
+            const wholeFixIds = new Set(
+              (nextDoc.constraints ?? []).filter((c) => isWholeEntityFix(c)).flatMap((c) => c.entityIds),
+            );
+            const pointFixList = (nextDoc.constraints ?? []).filter((c) => isPointFix(c));
             if (!isTraceActive && !isUnitSwitch && prevFixIds.size > 0 && nextFixIds.size > 0) {
               const prevById = new Map(tab.doc.entities.map((e) => [e.id, e]));
               let blockedFix = false;
+              let blockedPinRemap = false;
+              const pinTolerance = opts?.skipConstraintSolve ? CONSTRAINT_SOLVE_TOLERANCE : undefined;
               const pinnedEntities = nextDoc.entities.map((e) => {
                 if (!prevFixIds.has(e.id) || !nextFixIds.has(e.id)) return e;
                 const prevE = prevById.get(e.id);
                 if (!prevE || prevE === e) return e;
+                if (!wholeFixIds.has(e.id)) {
+                  if (!movesPinnedPoint(pointFixList, e, pinTolerance, { entity: prevE, constraints: tab.doc.constraints ?? [] })) return e;
+                  blockedFix = true;
+                  blockedPinRemap ||= nextDoc.constraints !== tab.doc.constraints;
+                  return prevE;
+                }
                 const restored = restoreFixedEntityGeometry(prevE, e);
                 if (JSON.stringify(restored) !== JSON.stringify(e)) {
                   blockedFix = true;
@@ -1549,8 +1581,13 @@ export const App: React.FC = () => {
                 return e;
               });
               if (blockedFix) {
+                warningSet.add(paramMsg('fixKept'));
+                // A failed topology edit must leave both the old geometry and the old endpoint references in place.
+                if (blockedPinRemap) {
+                  recordOutcome(false, Array.from(warningSet), true);
+                  return prev;
+                }
                 nextDoc = { ...nextDoc, entities: pinnedEntities };
-                warningSet.add('Parametric FIX constraint kept anchored entity fixed.');
               }
             }
 
@@ -1566,7 +1603,7 @@ export const App: React.FC = () => {
             // BEFORE solving (catches STRETCH/grip collapse even when constraints like `coincident` would still converge,
             // while skipping UNITSWITCH scaling and leaving unconstrained geometry untouched!).
             if (!isTraceActive && !isUnitSwitch && hasCollapsedConstrainedEntity(tab.doc, nextDoc, true)) {
-              warningSet.add('Edit rejected: constrained geometry cannot collapse to zero length or radius.');
+              warningSet.add(paramMsg('collapseRejected'));
               recordOutcome(false, Array.from(warningSet), true);
               return prev;
             }
@@ -1588,7 +1625,7 @@ export const App: React.FC = () => {
                     !isUnitSwitch &&
                     (solved.collapsedDuringSolve || hasCollapsedConstrainedEntity(tab.doc, nextDoc, false))
                   ) {
-                    warningSet.add('Edit rejected: constrained geometry cannot collapse to zero length or radius.');
+                    warningSet.add(paramMsg('collapseRejected'));
                     recordOutcome(false, Array.from(warningSet), true);
                     return prev;
                   }
@@ -1597,7 +1634,7 @@ export const App: React.FC = () => {
                   if (!isUnitSwitch) {
                     const resolved = resolveGeometryEditRollback(tab.doc, nextDoc, solveScope.priorityEntityIds);
                     if (resolved.reject) {
-                      warningSet.add(solved.warning ?? 'Edit rejected: constrained geometry could not be satisfied.');
+                      warningSet.add(solved.warning ?? paramMsg('editRejected'));
                       recordOutcome(false, Array.from(warningSet), true);
                       return prev;
                     }
@@ -1613,21 +1650,21 @@ export const App: React.FC = () => {
                   }
                 } else {
                   if (!isUnitSwitch && hasCollapsedConstrainedEntity(nextDoc, solved.doc, true)) {
-                    warningSet.add('Edit rejected: constrained geometry cannot collapse to zero length or radius.');
+                    warningSet.add(paramMsg('collapseRejected'));
                     recordOutcome(false, Array.from(warningSet), true);
                     return prev;
                   }
                   nextDoc = solved.doc;
                 }
                 if (mergedHealthyComponents) {
-                  warningSet.add('Healthy constrained components solved; pre-existing broken constraints were left unchanged.');
+                  warningSet.add(paramMsg('solvedHealthy'));
                 } else if (keptEditWithBrokenConstraints) {
-                  warningSet.add('Edit applied; pre-existing broken constraints were left unsolved.');
+                  warningSet.add(paramMsg('editKeptBroken'));
                 } else if (solved.warning) {
                   warningSet.add(solved.warning);
                 } else if (!solved.converged && solved.satisfiedCount < solved.totalCount) {
                   warningSet.add(
-                    `Parametric solver: ${solved.satisfiedCount}/${solved.totalCount} constraints satisfied (max err ${solved.maxError.toFixed(3)}).`,
+                    paramMsg('solverPartial', { ok: solved.satisfiedCount, total: solved.totalCount, err: solved.maxError.toFixed(3) }),
                   );
                 }
               }
@@ -1684,7 +1721,7 @@ export const App: React.FC = () => {
       // Tagged in the EXACT same React lane/transition as setTabs; keeps any still-undrained IDs regardless of commit order!
       setSettledCommitIds((prev) => [...prev.filter((id) => pendingCallbacksRef.current.has(id)), reqId]);
     },
-    [currentTab.tabId],
+    [currentTab.tabId, uiLang],
   );
 
   const handleUndo = useCallback(
@@ -2689,7 +2726,7 @@ export const App: React.FC = () => {
           ];
         } else if (saveFormat === 'dxf') {
           const dxf = writeDxf(targetDoc);
-          const simplifications = summarizeDxfExportSimplifications(targetDoc);
+          const simplifications = summarizeDxfExportSimplifications(targetDoc, uiLang);
           isLossySave = simplifications.length > 0;
           downloadBlob(new Blob([dxf], { type: 'application/dxf' }), savedName);
           saveLogs = [
@@ -2697,7 +2734,9 @@ export const App: React.FC = () => {
               ? `Saved pre-BEDIT ASCII DXF "${savedName}". (Use BSAVE to commit pending block edits.)`
               : `Saved ASCII DXF "${savedName}" (${targetDoc.entities.length} entities, ${targetDoc.layers.length} layers).`,
             ...(simplifications.length > 0
-              ? [`DXF save notice (AC1015 compatibility): ${simplifications.join('; ')}. Unsaved Desk2D metadata kept in autosave — save as .f2d to keep full Desk2D metadata.`]
+              ? [uiLang === 'da'
+                ? `DXF-format (AC1015): ${simplifications.join('; ')}. Gem som .f2d for at bevare alle Desk2D-data.`
+                : `DXF save notice (AC1015 compatibility): ${simplifications.join('; ')}. Unsaved Desk2D metadata kept in autosave — save as .f2d to keep full Desk2D metadata.`]
               : []),
           ];
         } else {
@@ -2787,6 +2826,7 @@ export const App: React.FC = () => {
       safeIdx,
       mutateTab,
       appendLogs,
+      uiLang,
     ],
   );
 
@@ -2823,16 +2863,18 @@ export const App: React.FC = () => {
           ? overrideDoc
           : exportableDoc;
       const dxf = writeDxf(targetDoc);
-      const simplifications = summarizeDxfExportSimplifications(targetDoc);
+      const simplifications = summarizeDxfExportSimplifications(targetDoc, uiLang);
       downloadBlob(new Blob([dxf], { type: 'application/dxf' }), `${targetDoc.name}.dxf`);
       appendLogs([
         `Exported ASCII DXF "${targetDoc.name}.dxf" (${targetDoc.entities.length} entities, ${targetDoc.layers.length} layers).`,
         ...(simplifications.length > 0
-          ? [`DXF export notice (AC1015 compatibility): ${simplifications.join('; ')}. Save as .f2d to keep full Desk2D metadata.`]
+          ? [uiLang === 'da'
+            ? `DXF-format (AC1015): ${simplifications.join('; ')}. Gem som .f2d for at bevare alle Desk2D-data.`
+            : `DXF export notice (AC1015 compatibility): ${simplifications.join('; ')}. Save as .f2d to keep full Desk2D metadata.`]
           : []),
       ]);
     },
-    [exportableDoc, currentTab.beditSession, appendLogs],
+    [exportableDoc, currentTab.beditSession, appendLogs, uiLang],
   );
 
   const handleAttachImageFile = useCallback(
@@ -4022,6 +4064,7 @@ export const App: React.FC = () => {
         if (engravePark) engravePark.pendingCommit = true;
         commitDocChange(res.docPatch, !!res.pushUndo, {
           placementView,
+          ...(res.preSolved ? { skipConstraintSolve: true } : {}),
           allowBlockFieldRemoval: Boolean(res.erasedEntities?.length),
           onOutcome: (applied, rejected, finalDoc) => {
             if (engravePark && engraveParkRef.current === engravePark) {
@@ -4764,7 +4807,8 @@ export const App: React.FC = () => {
       setCloseConfirmState(null);
       return;
     }
-    if (dialog) {
+    // A docked parametric panel stays open while Escape cancels the command picked beside it.
+    if (dialog && !((dialog === 'parameters' || dialog === 'constraints') && activeCommand)) {
       setDialog(null);
       setDialogTab(undefined);
       setFileActionTargetTabIdx(null);
@@ -4841,54 +4885,71 @@ export const App: React.FC = () => {
     (
       constraintId: string,
       patch: { expression?: string; targetValue?: number; parameterName?: string },
-    ): boolean => {
+    ): boolean | string => {
       if (currentTab.beditSession) {
-        appendLogs(['CONSTRAINT: Parametric constraints are not available inside Block Editor (BEDIT).']);
-        return false;
+        const msg = (uiLang === 'da' ? 'Bindinger er ikke tilgængelige i blok-editoren (BEDIT).' : 'Parametric constraints are not available inside Block Editor (BEDIT).');
+        appendLogs([`CONSTRAINT: ${msg}`]);
+        return msg;
       }
       if (doc.activeTraceId) {
-        appendLogs(['TRACE mode active: exit Trace to edit parametric constraints.']);
-        return false;
+        const msg = paramMsg('pickTrace', undefined, uiLang);
+        appendLogs([`CONSTRAINT: ${msg}`]);
+        return msg;
       }
       const existing = (doc.constraints ?? []).find((c) => c.id === constraintId);
       if (!existing) return false;
       const expr = patch.expression?.trim();
+      const kindLabel = constraintKindName(existing.kind, uiLang);
       if (expr !== undefined) {
         const paramVals = resolveParameters(doc.parameters ?? []).values;
         const evalVal = evalParamExpr(expr, paramVals);
         if (evalVal === null || !Number.isFinite(evalVal)) {
-          appendLogs([`CONSTRAINT: Invalid expression "${expr}" (check syntax or parameter name).`]);
-          return false;
+          const names = Object.keys(paramVals);
+          const known = names.length > 0 ? paramMsg('knownVars', { list: names.join(', ') }, uiLang) : '';
+          const msg = paramMsg('badFormula', { expr, known }, uiLang);
+          appendLogs([`CONSTRAINT: ${msg}`]);
+          return msg;
         }
-        if (existing.kind !== 'angle' && evalVal <= 0) {
-          appendLogs([`CONSTRAINT: Value for ${existing.kind} must be greater than 0 (got ${evalVal}).`]);
-          return false;
+        if (dimensionValueMustBePositive(existing.kind) && evalVal <= 0) {
+          const what = Number.isFinite(Number(expr)) ? kindLabel : `${kindLabel} (${expr})`;
+          const msg = paramMsg('mustBePositive', { what, v: Number(evalVal.toFixed(6)) }, uiLang);
+          appendLogs([`CONSTRAINT: ${msg}`]);
+          return msg;
         }
       }
       // Validate synchronously against current doc so solver conflicts immediately return `false` and keep the badge editor open!
-      const preTrial: CadDocument = {
-        ...doc,
-        constraints: (doc.constraints ?? []).map((c) => (c.id === constraintId ? { ...c, ...patch } : c)),
+      const prepare = (d: CadDocument, target: ParametricConstraint) => {
+        const updated = { ...target, ...patch };
+        const trial = { ...d, constraints: (d.constraints ?? []).map((c) => c.id === constraintId ? updated : c) };
+        const solved = solveConstraintsSafe(trial, {
+          scopeEntityIds: new Set(target.entityIds),
+          minimalChange: anchorsForConstraints([updated], trial.entities),
+        });
+        return { trial, solved };
       };
-      const preSolved = solveConstraintsSafe(preTrial, { scopeEntityIds: new Set(existing.entityIds) });
+      const { trial: preTrial, solved: preSolved } = prepare(doc, existing);
       if (preSolved.rolledBack) {
-        appendLogs([`CONSTRAINT: ${preSolved.warning ?? 'Constraint value conflicts with existing constraints — kept previous value.'}`]);
-        return false;
+        // Same plain-language explanation and one-click fix as the DC commands ("Remove … & apply" / new value).
+        const explained = explainConstraintFailure(preTrial, [constraintId], uiLang);
+        const msg = explained.message || preSolved.warning || paramMsg('unstable', undefined, uiLang);
+        appendLogs([`CONSTRAINT: ${msg}`]);
+        // Offer the one-click fix on the command line — but never interrupt another running command. `null` marks keys
+        // to clear (an old variable label), which survive the JSON round trip unlike `undefined`.
+        const storedPatch: Record<string, unknown> = {};
+        for (const [k, v] of Object.entries(patch)) storedPatch[k] = v === undefined ? null : v;
+        const resolve = conflictResolveState(kindLabel, doc, { update: { id: constraintId, patch: storedPatch } }, explained.removableIds);
+        const cur = activeCommandRef.current;
+        if (resolve && (!cur || cur.name === 'CONSTRAINT_RESOLVE')) setActiveCommand(resolve);
+        return msg;
       }
       let warningMsg: string | null = null;
       commitDocChange(
         (d) => {
-          const targetCon = (d.constraints ?? []).find((c) => c.id === constraintId);
-          const nextConstraints = (d.constraints ?? []).map((c) =>
-            c.id === constraintId ? { ...c, ...patch } : c,
-          );
-          const trial = { ...d, constraints: nextConstraints };
-          const solved = solveConstraintsSafe(
-            trial,
-            targetCon ? { scopeEntityIds: new Set(targetCon.entityIds) } : undefined,
-          );
+          const target = (d.constraints ?? []).find((c) => c.id === constraintId);
+          if (!target) return d;
+          const solved = d === doc ? preSolved : prepare(d, target).solved;
           if (solved.rolledBack) {
-            warningMsg = solved.warning ?? 'Constraint value invalid or conflicting — kept previous value.';
+            warningMsg = solved.warning ?? `${paramMsg('unstable', undefined, uiLang)} ${paramMsg('rolledBack', undefined, uiLang)}`;
             return d;
           }
           return solved.doc;
@@ -4899,60 +4960,71 @@ export const App: React.FC = () => {
           onOutcome: (applied) => {
             if (warningMsg) appendLogs([`CONSTRAINT: ${warningMsg}`]);
             else if (applied) {
-              appendLogs([`CONSTRAINT: Updated value to ${patch.expression ?? patch.targetValue} and solved.`]);
+              appendLogs([`CONSTRAINT: ${paramMsg('valueUpdated', { what: kindLabel, v: patch.expression ?? patch.targetValue ?? '' }, uiLang)}`]);
             }
           },
         },
       );
+      // The value now works: a fix offered earlier for the old value is stale.
+      setActiveCommand((cur) => (cur?.name === 'CONSTRAINT_RESOLVE' ? null : cur));
       return true;
     },
-    [currentTab.beditSession, doc, commitDocChange, appendLogs],
+    [currentTab.beditSession, doc, commitDocChange, appendLogs, uiLang],
   );
 
   const handleDeleteConstraint = useCallback(
     (constraintId: string) => {
       if (currentTab.beditSession) {
-        appendLogs(['CONSTRAINT: Parametric constraints are not available inside Block Editor (BEDIT).']);
+        appendLogs([`CONSTRAINT: ${(uiLang === 'da' ? 'Bindinger er ikke tilgængelige i blok-editoren (BEDIT).' : 'Parametric constraints are not available inside Block Editor (BEDIT).')}`]);
         return;
       }
       if (doc.activeTraceId) {
-        appendLogs(['TRACE mode active: exit Trace to delete parametric constraints.']);
+        appendLogs([`CONSTRAINT: ${paramMsg('pickTrace', undefined, uiLang)}`]);
         return;
       }
+      const removed = (doc.constraints ?? []).find((c) => c.id === constraintId);
       commitDocChange(
         (d) => ({
           ...d,
           constraints: (d.constraints ?? []).filter((c) => c.id !== constraintId),
         }),
         true,
+        // Removing a rule never needs a solve: nothing moves (same as the × in the Parameters panel).
+        { skipConstraintSolve: true },
       );
-      appendLogs(['CONSTRAINT: Removed constraint.']);
+      appendLogs([`CONSTRAINT: ${paramMsg('removedOne', { what: removed ? describeConstraint(removed, doc, uiLang) : '?' }, uiLang)}`]);
     },
-    [currentTab.beditSession, doc.activeTraceId, commitDocChange, appendLogs],
+    [currentTab.beditSession, doc, commitDocChange, appendLogs, uiLang],
   );
 
   const handleQuickApplyConstraint = useCallback(
-    (category: 'geometric' | 'dimensional', kind: ConstraintKind, entityIds: string[], expression?: string): boolean => {
+    (category: 'geometric' | 'dimensional', kind: ConstraintKind, entityIds: string[], expression?: string): boolean | string => {
+      // A string result is shown next to the value box; plain `false` means "conflict — see the command line".
+      const fail = (msg: string) => {
+        appendLogs([`CONSTRAINT: ${msg}`]);
+        return msg;
+      };
       if (currentTab.beditSession) {
-        appendLogs(['CONSTRAINT: Parametric constraints are not available inside Block Editor (BEDIT).']);
-        return false;
+        return fail(uiLang === 'da' ? 'Bindinger er ikke tilgængelige i blok-editoren (BEDIT).' : 'Parametric constraints are not available inside Block Editor (BEDIT).');
       }
-      if (doc.activeTraceId) {
-        appendLogs(['TRACE mode active: exit Trace to add parametric constraints.']);
-        return false;
-      }
+      if (doc.activeTraceId) return fail(paramMsg('pickTrace', undefined, uiLang));
       const num = expression !== undefined ? Number(expression) : undefined;
       const isPlainNum = num !== undefined && Number.isFinite(num);
+      let angleReference: ParametricConstraint['angleReference'];
       if (category === 'dimensional' && expression !== undefined) {
         const paramVals = resolveParameters(doc.parameters ?? []).values;
         const evalVal = evalParamExpr(expression.trim(), paramVals);
         if (evalVal === null || !Number.isFinite(evalVal)) {
-          appendLogs([`CONSTRAINT: Invalid expression "${expression}".`]);
-          return false;
+          return fail(paramMsg('badFormula', { expr: expression.trim(), known: '' }, uiLang));
         }
-        if (kind !== 'angle' && evalVal <= 0) {
-          appendLogs([`CONSTRAINT: Enter a positive value for ${kind}.`]);
-          return false;
+        if (dimensionValueMustBePositive(kind) && evalVal <= 0) {
+          const exprText = expression.trim();
+          const what = Number.isFinite(Number(exprText)) ? constraintKindName(kind, uiLang) : `${constraintKindName(kind, uiLang)} (${exprText})`;
+          return fail(paramMsg('mustBePositive', { what, v: Number(evalVal.toFixed(6)) }, uiLang));
+        }
+        if (kind === 'angle') {
+          const picked = entityIds.flatMap((id) => doc.entities.find((e) => e.id === id) ?? []);
+          angleReference = joinedAngleReference(kind, picked, evalVal);
         }
       }
       const isDupIn = (list: readonly ParametricConstraint[] | undefined) =>
@@ -4981,47 +5053,62 @@ export const App: React.FC = () => {
           return a === b;
         });
       if (isDupIn(doc.constraints)) {
-        appendLogs([`CONSTRAINT: Duplicate ${kind} constraint already exists on these object(s).`]);
-        return false;
+        return fail(paramMsg('duplicateRule', { what: constraintKindName(kind, uiLang) }, uiLang));
       }
-      const newConstraint: ParametricConstraint = {
+      const rawConstraint: ParametricConstraint = {
         id: createId('con'),
         category,
         kind,
         entityIds,
+        ...(angleReference ? { angleReference } : {}),
         ...(category === 'dimensional' && expression
           ? { expression: expression.trim(), ...(isPlainNum ? { targetValue: num } : {}) }
           : {}),
       };
-      // Validate synchronously against current doc so conflicts return `false` and keep Quick-Dim input open!
-      const quickScope = { scopeEntityIds: new Set(entityIds) };
-      const preSolved = solveConstraintsSafe(
-        {
-          ...doc,
-          constraints: [...(doc.constraints ?? []), newConstraint],
-          settings: { ...doc.settings, showConstraints: true },
-        },
-        quickScope,
-      );
+      // Minimal-change anchors: a new dimension keeps its first object in place (owner review §2.7).
+      const scopeEntityIds = new Set(entityIds);
+      const prepare = (d: CadDocument) => {
+        const cornered = kind === 'coincident' ? closeCornerForCoincident(d, rawConstraint) : { doc: d, constraint: rawConstraint };
+        const trial = {
+          ...cornered.doc,
+          constraints: [...(d.constraints ?? []), cornered.constraint],
+          settings: { ...d.settings, showConstraints: true },
+        };
+        const solved = solveConstraintsSafe(trial, {
+          scopeEntityIds,
+          minimalChange: anchorsForConstraints([cornered.constraint], trial.entities),
+        });
+        return { constraint: cornered.constraint, solved };
+      };
+      // Validate synchronously so conflicts keep Quick-Dim input open.
+      const { constraint: newConstraint, solved: preSolved } = prepare(doc);
       if (preSolved.rolledBack) {
-        appendLogs([`CONSTRAINT: ${preSolved.warning ?? 'Constraint conflict — not applied.'}`]);
-        return false;
+        const explained = explainConstraintFailure(
+          { ...doc, constraints: [...(doc.constraints ?? []), newConstraint] },
+          [newConstraint.id],
+          uiLang,
+        );
+        appendLogs([`CONSTRAINT: ${explained.message || preSolved.warning || ''}`]);
+        const resolve = conflictResolveState(constraintKindName(kind, uiLang), doc, { constraints: [newConstraint] }, explained.removableIds);
+        const cur = activeCommandRef.current;
+        if (resolve && (!cur || cur.name === 'CONSTRAINT_RESOLVE')) {
+          setActiveCommand(resolve);
+          return false; // a real one-click fix now waits on the command line
+        }
+        // No single rule to remove (or another command is running): say what is wrong right at the value box.
+        return explained.message || preSolved.warning || paramMsg('unstable', undefined, uiLang);
       }
       let warningMsg: string | null = null;
       commitDocChange(
         (d) => {
           if (isDupIn(d.constraints)) {
-            warningMsg = `Duplicate ${kind} constraint already exists on these object(s).`;
+            warningMsg = paramMsg('duplicateRule', { what: constraintKindName(kind, uiLang) }, uiLang);
             return d;
           }
-          const trial: CadDocument = {
-            ...d,
-            constraints: [...(d.constraints ?? []), newConstraint],
-            settings: { ...d.settings, showConstraints: true },
-          };
-          const solved = solveConstraintsSafe(trial, quickScope);
+          if (entityIds.some((id) => !d.entities.some((e) => e.id === id))) return d;
+          const solved = d === doc ? preSolved : prepare(d).solved;
           if (solved.rolledBack) {
-            warningMsg = solved.warning ?? 'Constraint conflict — not applied.';
+            warningMsg = solved.warning ?? paramMsg('unstable', undefined, uiLang);
             return d;
           }
           return solved.doc;
@@ -5033,15 +5120,17 @@ export const App: React.FC = () => {
             if (warningMsg) appendLogs([`CONSTRAINT: ${warningMsg}`]);
             else if (applied) {
               appendLogs([
-                `CONSTRAINT: Applied ${kind}${expression ? ` = ${expression}` : ''} to ${entityIds.length} object(s) and solved.`,
+                `CONSTRAINT: ${paramMsg('pickApplied', { label: `${constraintKindName(kind, uiLang)}${expression ? ` = ${expression}` : ''}`, n: entityIds.length }, uiLang)}`,
               ]);
             }
           },
         },
       );
+      // The value now works: a fix offered earlier for the old value is stale.
+      setActiveCommand((cur) => (cur?.name === 'CONSTRAINT_RESOLVE' ? null : cur));
       return true;
     },
-    [currentTab.beditSession, doc, commitDocChange, appendLogs],
+    [currentTab.beditSession, doc, commitDocChange, appendLogs, uiLang],
   );
 
   // Open .dwg, .dxf, .pdf, .dwt, .f2d or dropped raster image
@@ -5937,7 +6026,10 @@ export const App: React.FC = () => {
         return;
       }
 
-      if (dialog) {
+      // Docked parametric panels are non-modal: canvas shortcuts (Ctrl+Z, Enter, Delete, F-keys, CLI typing) keep
+      // working while they are open; Escape cancels an active command first and closes the panel otherwise.
+      const dockedPanelOpen = dialog === 'parameters' || dialog === 'constraints';
+      if (dialog && !dockedPanelOpen) {
         if (e.key === 'Escape') {
           setDialog(null);
           setDialogTab(undefined);
@@ -5991,6 +6083,7 @@ export const App: React.FC = () => {
             (target.tagName === 'BUTTON' ||
               target.tagName === 'A' ||
               target.getAttribute('role') === 'button' ||
+              (target.tagName === 'TR' && target.hasAttribute('tabindex')) ||
               isNonTextInput),
         );
       const inCli = target === cliInputRef.current;
@@ -6001,7 +6094,12 @@ export const App: React.FC = () => {
 
       // Keep Escape local to AI dock or side-dock text inputs (LayerManager / PropertiesPanel) so pressing Escape
       // while typing a layer name, attribute, or hyperlink blurs locally WITHOUT wiping canvas selection or commands!
-      if ((inAiDock || (inSideDock && isTextInput && !inCli)) && e.key === 'Escape') {
+      // Docked Parameters/Builder panel: Escape right after typing in a field only leaves the field (the typed text
+      // is not lost); otherwise it closes the panel as usual.
+      const inDockedPanelWithText = Boolean(
+        target?.closest('.modal-docked') && isTextInput && (target as HTMLElement).dataset.d2dTyped === '1',
+      );
+      if ((inAiDock || (inSideDock && isTextInput && !inCli) || inDockedPanelWithText) && e.key === 'Escape') {
         if (target instanceof HTMLElement && (isTextInput || isSelectInput)) {
           e.preventDefault();
           target.blur();
@@ -6099,8 +6197,23 @@ export const App: React.FC = () => {
       }
     };
 
+    // Mark docked-panel fields the user has typed in since focusing them (see the Escape rule above).
+    const onPanelInput = (ev: Event) => {
+      const el = ev.target as HTMLElement | null;
+      if (el?.closest?.('.modal-docked')) el.dataset.d2dTyped = '1';
+    };
+    const onPanelFocus = (ev: Event) => {
+      const el = ev.target as HTMLElement | null;
+      if (el?.dataset && el.dataset.d2dTyped) delete el.dataset.d2dTyped;
+    };
+    document.addEventListener('input', onPanelInput, true);
+    document.addEventListener('focusin', onPanelFocus, true);
     window.addEventListener('keydown', onKeyDown);
-    return () => window.removeEventListener('keydown', onKeyDown);
+    return () => {
+      window.removeEventListener('keydown', onKeyDown);
+      document.removeEventListener('input', onPanelInput, true);
+      document.removeEventListener('focusin', onPanelFocus, true);
+    };
   }, [
     closeConfirmState,
     dialog,
@@ -6625,7 +6738,7 @@ export const App: React.FC = () => {
           setQuickMeasureActive(next);
           appendLogs([`MEASUREGEOM (Quick Measure): ${next ? 'ON' : 'OFF'}.`]);
         }}
-        onOpenDialog={(dlg) => openModal(dlg)}
+        onOpenDialog={(dlg, tab) => openModal(dlg, tab)}
         onUpdateSettings={updateSettings}
         onSetCurrentLayer={(layerName) => {
           commitDocChange((d) => ({ ...d, currentLayer: layerName }), false);
@@ -6810,11 +6923,17 @@ export const App: React.FC = () => {
               appendLogs(['TRACE mode active: base drawing is protected (read-only). Exit Trace to edit base geometry.']);
               return;
             }
-            const hasWholeFix = (doc.constraints ?? []).some(
-              (c) => c.kind === 'fix' && c.entityIds.includes(entityId),
-            );
-            if (hasWholeFix) {
-              appendLogs(['Parametric FIX constraint kept anchored entity fixed.']);
+            const gripTarget = doc.entities.find((e) => e.id === entityId);
+            const constraints = doc.constraints ?? [];
+            const hasFix =
+              constraints.some((c) => isWholeEntityFix(c) && c.entityIds.includes(entityId)) ||
+              (gripTarget !== undefined &&
+                movesPinnedPoint(constraints, applyEntityGripMove(gripTarget, gripId, newPos), undefined, {
+                  entity: gripTarget,
+                  constraints,
+                }));
+            if (hasFix) {
+              appendLogs([paramMsg('fixKept', undefined, uiLang)]);
               return;
             }
             const hasAnyConstraint = (doc.constraints ?? []).some((c) => c.entityIds.includes(entityId));
@@ -6822,7 +6941,7 @@ export const App: React.FC = () => {
             if (origEnt) {
               const movedPreview = applyEntityGripMove(origEnt, gripId, newPos);
               if (hasCollapsedEntityGeometry(origEnt, movedPreview, true)) {
-                appendLogs(['Grip edit ignored: constrained geometry cannot collapse to zero length or radius.']);
+                appendLogs([paramMsg('gripCollapse', undefined, uiLang)]);
                 return;
               }
             }
@@ -6867,6 +6986,14 @@ export const App: React.FC = () => {
           }}
           onUpdateConstraint={handleUpdateConstraint}
           onDeleteConstraint={handleDeleteConstraint}
+          constraintFocusRequest={constraintFocusRequest}
+          onSelectedConstraintChange={setCanvasSelectedConstraintId}
+          onShowHiddenConstraints={(ids: string[]) => {
+            // Filter the panel by the hidden constraints themselves; the drawing selection stays as it was, so a
+            // later Delete can never erase geometry the user did not pick.
+            openModal('parameters', `ids:${ids.join(',')}`);
+          }}
+          uiLang={uiLang}
           onQuickApplyConstraint={handleQuickApplyConstraint}
           onCursorMove={handleCursorMove}
           onZoomExtents={handleZoomExtents}
@@ -7368,6 +7495,8 @@ export const App: React.FC = () => {
           appendLogs([`PLACEBLOCK: Click on canvas to place "${name}" (R90 to rotate +90°, Esc to finish).`]);
         }}
         onStartPlaceSymbol={handleStartPlaceSymbol}
+        selectedConstraintId={canvasSelectedConstraintId}
+        onFocusConstraint={(id: string) => setConstraintFocusRequest({ id, nonce: Date.now() })}
         onStartPlaceEntities={handleStartPlaceEntities}
         onStartSectionStylePick={handleStartSectionStylePick}
         onStartSuperHatchFill={(opts, pending) => {
@@ -7405,15 +7534,15 @@ export const App: React.FC = () => {
         }}
         onStartConstrainPick={(spec: InteractiveConstraintPickSpec, preselectedIds?: readonly string[]) => {
           if (doc.activeSpace !== 'model') {
-            appendLogs(['CONSTRAINT: Switch to Model Space before applying 2D constraints.']);
+            appendLogs([paramMsg('pickNeedsModel', undefined, uiLang)]);
             return;
           }
           if (doc.activeTraceId) {
-            appendLogs(['TRACE mode active: exit Trace before applying parametric constraints.']);
+            appendLogs([paramMsg('traceBlocked', { cmd: 'CONSTRAINT' }, uiLang)]);
             return;
           }
           if (currentTab.beditSession) {
-            appendLogs([`BEDIT active ("${currentTab.beditSession.blockName}"): close Block Editor before adding drawing-level constraints.`]);
+            appendLogs([paramMsg('pickInBedit', { name: currentTab.beditSession.blockName }, uiLang)]);
             return;
           }
           const nextCmd = createConstrainPickCommandState(spec, preselectedIds);

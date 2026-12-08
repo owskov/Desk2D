@@ -32,17 +32,24 @@ import {
   pickBestEntity,
   resolveSnap,
   SnapResult,
+  type AppLanguage,
 } from '@core/index';
 import {
   computeApplicableConstraints,
+  constraintKindHelp,
+  constraintKindName,
+  describeConstraint,
   getCachedParametricDof,
   inferLiveDrawingConstraints,
   isConstrainableEntity,
-  measureConstraintDefaultValue,
+  measureDimensionInputValue,
+  paramMsg,
   solveGripPreviewComponent,
   type ConstraintKind,
   type InferredConstraintPreview,
   type LiveInferenceResult,
+  exactValueText,
+  dimensionValueMustBePositive,
 } from '@parametric/index';
 import {
   BADGE_FONT_SANS,
@@ -134,14 +141,21 @@ interface CadCanvasProps {
   onUpdateConstraint?: (
     constraintId: string,
     patch: { expression?: string; targetValue?: number; parameterName?: string },
-  ) => boolean | void;
+  ) => boolean | string | void;
   onDeleteConstraint?: (constraintId: string) => void;
+  /** Select a constraint badge from outside (e.g. the Parameters list). `nonce` re-triggers the same id. */
+  constraintFocusRequest?: { id: string; nonce: number } | null;
+  /** Reports the constraint selected on the canvas (badge click / Esc / delete). */
+  onSelectedConstraintChange?: (constraintId: string | null) => void;
+  /** "+N" badge pill clicked: show these hidden constraints (Parameters panel, filtered; selection untouched). */
+  onShowHiddenConstraints?: (constraintIds: string[]) => void;
+  uiLang?: AppLanguage;
   onQuickApplyConstraint?: (
     category: 'geometric' | 'dimensional',
     kind: ConstraintKind,
     entityIds: string[],
     expression?: string,
-  ) => boolean | void;
+  ) => boolean | string | void;
   onCursorMove: (worldPt: Point2D) => void;
   onZoomExtents: () => void;
   onCopyClip: () => void;
@@ -186,6 +200,10 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
   onDynamicGripCommit,
   onUpdateConstraint,
   onDeleteConstraint,
+  constraintFocusRequest,
+  onSelectedConstraintChange,
+  onShowHiddenConstraints,
+  uiLang = 'en',
   onQuickApplyConstraint,
   onCursorMove,
   onZoomExtents,
@@ -264,7 +282,7 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
   const [selectedConstraintHit, setSelectedConstraintHit] = useState<ConstraintBadgeHit | null>(null);
   const [badgeEditExpr, setBadgeEditExpr] = useState('');
   const [badgeEditError, setBadgeEditError] = useState<string | null>(null);
-  const [quickDimPending, setQuickDimPending] = useState<{ kind: ConstraintKind; label: string; value: string; error?: string | null } | null>(null);
+  const [quickDimPending, setQuickDimPending] = useState<{ kind: ConstraintKind; label: string; value: string; error?: string | null; shown?: string; exact?: string } | null>(null);
   const badgeInputRef = useRef<HTMLInputElement>(null);
   const quickDimInputRef = useRef<HTMLInputElement>(null);
 
@@ -485,6 +503,11 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
       }
       if (e.type !== 'keydown') return;
       if (e.key === 'Escape' && (selectedConstraintHit || quickDimPending)) {
+        const ae0 = document.activeElement as HTMLElement | null;
+        // Escape typed inside a docked panel (Parameters / Builder) belongs to the panel: it ends the field's edit or
+        // closes the panel; the marked rule stays marked until Escape is pressed on the canvas.
+        const inPanelField = ae0 instanceof HTMLInputElement || ae0 instanceof HTMLTextAreaElement || ae0 instanceof HTMLSelectElement;
+        if (ae0?.closest('.modal-docked') && inPanelField) return;
         e.preventDefault();
         e.stopImmediatePropagation();
         setSelectedConstraintHit(null);
@@ -492,18 +515,18 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
         setQuickDimPending(null);
         return;
       }
-      if (
-        (e.key === 'Delete' || e.key === 'Backspace') &&
-        selectedConstraintHit &&
-        !selectedConstraintHit.dimensional &&
-        onDeleteConstraint
-      ) {
+      if (e.key === 'Delete' && selectedConstraintHit && onDeleteConstraint) {
         const ae = document.activeElement as HTMLElement | null;
-        const isTypingInNonEmptyInput =
-          ae instanceof HTMLInputElement || ae instanceof HTMLTextAreaElement
-            ? ae.value.length > 0 && !ae.classList.contains('constraint-inline-input')
-            : Boolean(ae?.isContentEditable);
-        if (!isTypingInNonEmptyInput) {
+        // Delete removes the selected constraint (geometric or dimensional) unless focus is in a text field.
+        // The only field that does not block it is the EMPTY command line (it holds focus by default).
+        // Backspace never deletes a constraint, so clearing a panel field cannot remove one by accident.
+        const NON_TEXT = new Set(['checkbox', 'radio', 'button', 'submit', 'reset', 'range', 'color', 'file', 'image']);
+        const isTextField =
+          (ae instanceof HTMLInputElement && !NON_TEXT.has((ae.type || 'text').toLowerCase())) ||
+          ae instanceof HTMLTextAreaElement ||
+          Boolean(ae?.isContentEditable);
+        const isEmptyCli = ae instanceof HTMLInputElement && ae.classList.contains('cli-input') && ae.value.length === 0;
+        if (!isTextField || isEmptyCli) {
           e.preventDefault();
           e.stopImmediatePropagation();
           onDeleteConstraint(selectedConstraintHit.constraint.id);
@@ -543,11 +566,70 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
     setQuickDimPending(null);
   }, [selectedIds]);
 
+  // Report the canvas-selected constraint (Parameters list highlights the same row)
+  const selectedConstraintIdForReport = selectedConstraintHit?.constraint.id ?? null;
+  useEffect(() => {
+    onSelectedConstraintChange?.(selectedConstraintIdForReport);
+  }, [selectedConstraintIdForReport, onSelectedConstraintChange]);
+
+  // Select a constraint requested from outside (e.g. clicking a row in the Parameters list)
+  useEffect(() => {
+    if (!constraintFocusRequest) return;
+    const target = doc.constraints?.find((c) => c.id === constraintFocusRequest.id);
+    if (!target) return;
+    const pane = getActivePane();
+    const paneCam = getPaneCamera(pane);
+    const hits = getCachedConstraintBadges(doc, paneCam, pane.w, pane.h, (p) => worldToScreen(p, paneCam, pane.w, pane.h));
+    const hit =
+      hits.find((h) => h.constraint.id === target.id && !h.overflowCount) ??
+      hits.find((h) => h.constraint.id === target.id);
+    const byId = new Map(doc.entities.map((e) => [e.id, e]));
+    const ent = byId.get(target.entityIds[0]);
+    const anchor =
+      hit?.anchorWorld ??
+      (ent?.type === 'line'
+        ? { x: (ent.p1.x + ent.p2.x) / 2, y: (ent.p1.y + ent.p2.y) / 2 }
+        : ent && 'center' in ent
+          ? ent.center
+          : ent?.type === 'polyline' && ent.vertices[0]
+            ? ent.vertices[0]
+            : { x: 0, y: 0 });
+    setSelectedConstraintHit(
+      hit ?? {
+        constraint: target,
+        text: constraintKindName(target.kind, uiLang),
+        dimensional: target.category === 'dimensional',
+        cx: 0,
+        cy: 0,
+        x: 0,
+        y: 0,
+        w: 0,
+        h: 0,
+        anchorWorld: anchor,
+      },
+    );
+    setBadgeEditError(null);
+    if (target.category === 'dimensional') {
+      setBadgeEditExpr(
+        target.expression?.trim() || target.parameterName?.trim() || (target.targetValue !== undefined ? String(target.targetValue) : ''),
+      );
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [constraintFocusRequest]);
+
   // Keep selected constraint hit valid if doc constraints change
   useEffect(() => {
     if (!selectedConstraintHit) return;
-    const exists = doc.constraints?.some((c) => c.id === selectedConstraintHit.constraint.id);
-    if (!exists) {
+    const latest = doc.constraints?.find((c) => c.id === selectedConstraintHit.constraint.id);
+    if (!latest) {
+      setSelectedConstraintHit(null);
+      setBadgeEditError(null);
+    } else if (
+      latest.expression !== selectedConstraintHit.constraint.expression ||
+      latest.targetValue !== selectedConstraintHit.constraint.targetValue ||
+      latest.parameterName !== selectedConstraintHit.constraint.parameterName
+    ) {
+      // Changed elsewhere (the command-line one-click fix, the Parameters panel …): the old error no longer applies.
       setSelectedConstraintHit(null);
       setBadgeEditError(null);
     }
@@ -743,6 +825,34 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
         return paneScreenToWorld({ x: sx, y: sy }, pane);
       },
       getPaneRects: () => getPanes().map((p) => ({ index: p.index, x: p.x, y: p.y, w: p.w, h: p.h })),
+      getConstraintBadges: () => {
+        const pane = getActivePane();
+        const paneCam = getPaneCamera(pane);
+        // Same measured layout as drawing and hit-testing (estimated widths would place the boxes differently).
+        const ctx = overlayCanvasRef.current?.getContext('2d');
+        if (ctx) {
+          ctx.save();
+          ctx.font = BADGE_FONT_SANS;
+        }
+        const measured = getCachedConstraintBadges(
+          doc,
+          paneCam,
+          pane.w,
+          pane.h,
+          (p) => worldToScreen(p, paneCam, pane.w, pane.h),
+          ctx ? (t: string) => ctx.measureText(t).width : undefined,
+        );
+        if (ctx) ctx.restore();
+        return measured.map((h) => ({
+          constraintId: h.constraint.id,
+          text: h.text,
+          x: h.x + pane.x,
+          y: h.y + pane.y,
+          w: h.w,
+          h: h.h,
+          overflowCount: h.overflowCount,
+        }));
+      },
     });
   });
 
@@ -1114,18 +1224,23 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
       measureW,
     );
     if (ctx) ctx.restore();
+    // A click inside a drawn badge always picks that badge; the 3 px tolerance only applies outside every badge and
+    // then picks the nearest one, so a dense neighbour (or a "+N") can never steal the click.
+    let near: ConstraintBadgeHit | null = null;
+    let nearD = 3;
     for (let i = hits.length - 1; i >= 0; i--) {
       const h = hits[i];
-      if (
-        localSp.x >= h.x - 3 &&
-        localSp.x <= h.x + h.w + 3 &&
-        localSp.y >= h.y - 3 &&
-        localSp.y <= h.y + h.h + 3
-      ) {
-        return h;
+      const dx = localSp.x < h.x ? h.x - localSp.x : localSp.x > h.x + h.w ? localSp.x - (h.x + h.w) : 0;
+      const dy = localSp.y < h.y ? h.y - localSp.y : localSp.y > h.y + h.h ? localSp.y - (h.y + h.h) : 0;
+      if (dx === 0 && dy === 0) return h;
+      const d = Math.max(dx, dy);
+      if (d < nearD || (near === null && d <= nearD)) {
+        // Ties keep the badge found first (drawn on top).
+        nearD = d;
+        near = h;
       }
     }
-    return null;
+    return near;
   };
 
   const applyBoxSelection = (box: BBox, crossing: boolean, shiftKey: boolean) => {
@@ -1415,7 +1530,7 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
     onCursorMove(wp);
     const badgeHit = findConstraintBadgeAtScreen(sp, pane);
     if (badgeHit) {
-      setHoveredConstraintId(badgeHit.constraint.id);
+      setHoveredConstraintId(badgeHit.overflowCount ? null : badgeHit.constraint.id);
       setHoveredGrip(null);
       setHoveredId(null);
       return;
@@ -1641,6 +1756,13 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
     // Interactive Constraint Badge click: edit dimensional value inline OR select/delete geometric constraint!
     const badgeHit = findConstraintBadgeAtScreen(sp, targetPane);
     if (badgeHit) {
+      if (badgeHit.overflowCount && badgeHit.overflowConstraintIds?.length && onShowHiddenConstraints) {
+        setSelectedConstraintHit(null);
+        onShowHiddenConstraints(badgeHit.overflowConstraintIds);
+        return;
+      }
+      // Click = select the constraint (Delete removes it). Double-click a dimension (or click its field) to edit.
+      const again = selectedConstraintHit?.constraint.id === badgeHit.constraint.id;
       setSelectedConstraintHit(badgeHit);
       setBadgeEditError(null);
       if (badgeHit.dimensional) {
@@ -1650,10 +1772,12 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
             c.parameterName?.trim() ||
             (c.targetValue !== undefined ? String(c.targetValue) : ''),
         );
-        window.setTimeout(() => {
-          badgeInputRef.current?.focus();
-          badgeInputRef.current?.select();
-        }, 0);
+        if (again || e.detail >= 2) {
+          window.setTimeout(() => {
+            badgeInputRef.current?.focus();
+            badgeInputRef.current?.select();
+          }, 0);
+        }
       }
       return;
     }
@@ -1898,6 +2022,12 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
       const pane = getPaneAtScreen(sp);
       const badgeHit = findConstraintBadgeAtScreen(sp, pane);
       if (badgeHit) {
+        // "+N" stands for several hidden rules: right-click opens the same list as a left click, never one hidden rule.
+        if (badgeHit.overflowCount) {
+          setSelectedConstraintHit(null);
+          if (badgeHit.overflowConstraintIds?.length && onShowHiddenConstraints) onShowHiddenConstraints(badgeHit.overflowConstraintIds);
+          return;
+        }
         setSelectedConstraintHit(badgeHit);
         setBadgeEditError(null);
         if (badgeHit.dimensional) {
@@ -1947,26 +2077,23 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
     if (options.length === 0) return null;
     const dof = (doc.constraints?.length ?? 0) > 0 ? getCachedParametricDof(doc) : null;
     let status: 'none' | 'under' | 'full' | 'over' = 'none';
-    let remainingTotal = 0;
-    let hasConstrained = false;
     for (const e of entities) {
       const rep = dof?.entities[e.id];
       if (!rep) continue;
-      hasConstrained = true;
-      remainingTotal += rep.remainingDof;
       if (rep.status === 'over') status = 'over';
       else if (status !== 'over' && rep.status === 'under') status = 'under';
       else if (status === 'none' && rep.status === 'full') status = 'full';
     }
     const entityIds = entities.map((e) => e.id);
+    const remainingTotal = dof?.remainingForSelection(entityIds) ?? null;
     const entityIdSet = new Set(entityIds);
     const hasAnyConstraint = (doc.constraints ?? []).some((c) => c.entityIds.some((id) => entityIdSet.has(id)));
     return {
       entities,
       entityIds,
       options,
-      status: hasConstrained ? status : 'none',
-      remainingTotal: Math.round(remainingTotal * 10) / 10,
+      status: status === 'full' && remainingTotal !== 0 ? 'under' : status,
+      remainingTotal,
       hasAnyConstraint,
     };
     // Keyed on geometry/layers/constraints/parameters — never on `doc.camera`!
@@ -1989,14 +2116,14 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
     if (!selectedConstraintHit || !onUpdateConstraint) return;
     const expr = badgeEditExpr.trim();
     if (!expr) {
-      setBadgeEditError('Enter a value or formula');
+      setBadgeEditError(uiLang === 'da' ? 'Skriv en værdi eller formel' : 'Enter a value or formula');
       return;
     }
     const num = Number(expr);
     const isNumericLiteral = Number.isFinite(num);
     const kind = selectedConstraintHit.constraint.kind;
-    if (isNumericLiteral && kind !== 'angle' && num <= 0) {
-      setBadgeEditError('Value must be > 0');
+    if (isNumericLiteral && dimensionValueMustBePositive(kind) && num <= 0) {
+      setBadgeEditError(paramMsg('mustBePositive', { what: constraintKindName(kind, uiLang), v: Number(num.toFixed(6)) }, uiLang));
       return;
     }
     const prevParam = selectedConstraintHit.constraint.parameterName?.trim();
@@ -2006,8 +2133,13 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
       // Only keep parameterName if the user kept the exact parameter reference; changing to a number or another formula clears stale labels!
       parameterName: prevParam && expr === prevParam ? prevParam : undefined,
     });
+    if (typeof result === 'string') {
+      // Plain-language reason; for a conflict the command line now offers "Remove … & apply" / a new value.
+      setBadgeEditError(result);
+      return;
+    }
     if (result === false) {
-      setBadgeEditError('Invalid or conflicting value');
+      setBadgeEditError(uiLang === 'da' ? 'Ugyldig eller modstridende værdi' : 'Invalid or conflicting value');
       return;
     }
     setBadgeEditError(null);
@@ -2016,14 +2148,19 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
 
   const commitQuickDim = () => {
     if (!quickDimPending || !quickConstrainModel || !onQuickApplyConstraint) return;
-    const expr = quickDimPending.value.trim();
+    const typed = quickDimPending.value.trim();
+    const expr = quickDimPending.exact && typed === quickDimPending.shown ? quickDimPending.exact : typed;
     if (!expr) {
-      setQuickDimPending({ ...quickDimPending, error: 'Enter a value' });
+      setQuickDimPending({ ...quickDimPending, error: uiLang === 'da' ? 'Skriv en værdi' : 'Enter a value' });
       return;
     }
     const res = onQuickApplyConstraint('dimensional', quickDimPending.kind, quickConstrainModel.entityIds, expr);
+    if (typeof res === 'string') {
+      setQuickDimPending({ ...quickDimPending, error: res });
+      return;
+    }
     if (res === false) {
-      setQuickDimPending({ ...quickDimPending, error: 'Invalid or conflicting value' });
+      setQuickDimPending({ ...quickDimPending, error: uiLang === 'da' ? 'Modstrid — se kommandolinjen for en løsning' : 'Conflict — see the command line for a fix' });
       return;
     }
     setQuickDimPending(null);
@@ -2616,13 +2753,16 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
           {selectedConstraintHit.dimensional ? (
             <>
               <div className="constraint-inline-row">
-                <span className="constraint-inline-kind">{selectedConstraintHit.constraint.kind}</span>
+                <span className="constraint-inline-kind" title={describeConstraint(selectedConstraintHit.constraint, doc, uiLang)}>
+                  {constraintKindName(selectedConstraintHit.constraint.kind, uiLang)}
+                </span>
                 <input
                   ref={badgeInputRef}
                   className="constraint-inline-input"
-                  aria-label="Constraint value or formula"
+                  aria-label={uiLang === 'da' ? 'Værdi, variabel eller formel' : 'Value, variable or formula'}
+                  title={uiLang === 'da' ? 'Tal, variabel (fx bredde) eller formel (fx bredde/2). Enter = anvend.' : 'Number, variable (e.g. width) or formula (e.g. width/2). Enter = apply.'}
                   value={badgeEditExpr}
-                  placeholder="value / formula"
+                  placeholder={uiLang === 'da' ? 'tal / variabel / formel' : 'number / variable / formula'}
                   style={badgeEditError ? { borderColor: '#f87171' } : undefined}
                   onChange={(e) => {
                     setBadgeEditExpr(e.target.value);
@@ -2641,7 +2781,7 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
                     }
                   }}
                 />
-                <button type="button" className="mini-btn accent" onClick={commitBadgeEdit} title="Apply & Solve (Enter)">
+                <button type="button" className="mini-btn accent" onClick={commitBadgeEdit} title={uiLang === 'da' ? 'Anvend og regn om (Enter)' : 'Apply & solve (Enter)'}>
                   OK
                 </button>
                 {onDeleteConstraint && (
@@ -2653,7 +2793,8 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
                       setBadgeEditError(null);
                       setSelectedConstraintHit(null);
                     }}
-                    title="Delete Constraint"
+                    title={uiLang === 'da' ? 'Slet binding (Delete)' : 'Delete constraint (Del)'}
+                    aria-label={uiLang === 'da' ? 'Slet binding' : 'Delete constraint'}
                   >
                     ×
                   </button>
@@ -2667,8 +2808,8 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
             </>
           ) : (
             <div className="constraint-inline-row">
-              <span className="constraint-inline-kind">
-                {selectedConstraintHit.text} {selectedConstraintHit.constraint.kind}
+              <span className="constraint-inline-kind" title={describeConstraint(selectedConstraintHit.constraint, doc, uiLang)}>
+                {describeConstraint(selectedConstraintHit.constraint, doc, uiLang)}
               </span>
               {onDeleteConstraint && (
                 <button
@@ -2679,9 +2820,9 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
                     setBadgeEditError(null);
                     setSelectedConstraintHit(null);
                   }}
-                  title="Delete Constraint (Del)"
+                  title={uiLang === 'da' ? 'Slet binding (Delete)' : 'Delete constraint (Del)'}
                 >
-                  Delete ×
+                  {uiLang === 'da' ? 'Slet ×' : 'Delete ×'}
                 </button>
               )}
             </div>
@@ -2700,24 +2841,27 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
         >
           <span
             className={`qc-dof-pill ${quickConstrainModel.status}`}
-            title="Parametric Degrees of Freedom status for selection"
+            title={uiLang === 'da' ? 'Frihedsgrader (DOF) for markeringen' : 'Parametric Degrees of Freedom status for selection'}
           >
             {quickConstrainModel.status === 'full'
-              ? '✓ Full'
+              ? uiLang === 'da' ? '✓ Bestemt' : '✓ Full'
               : quickConstrainModel.status === 'over'
-                ? '⚠ Over'
+                ? uiLang === 'da' ? '⚠ Overbestemt' : '⚠ Over'
                 : quickConstrainModel.status === 'under'
-                  ? `DOF ${quickConstrainModel.remainingTotal}`
-                  : `${quickConstrainModel.entities.length} sel`}
+                  ? quickConstrainModel.remainingTotal === null
+                    ? uiLang === 'da' ? 'Kan flytte sig' : 'Can still move'
+                    : `DOF ${quickConstrainModel.remainingTotal}`
+                  : uiLang === 'da' ? `${quickConstrainModel.entities.length} valgt` : `${quickConstrainModel.entities.length} sel`}
           </span>
 
           {quickDimPending ? (
             <div className="qc-dim-inline">
-              <span className="constraint-inline-kind">{quickDimPending.label}:</span>
+              <span className="constraint-inline-kind">{constraintKindName(quickDimPending.kind as ConstraintKind, uiLang)}:</span>
               <input
                 ref={quickDimInputRef}
                 className="constraint-inline-input"
-                aria-label="Quick constraint value"
+                aria-label={uiLang === 'da' ? 'Værdi for hurtig binding' : 'Quick constraint value'}
+                aria-invalid={quickDimPending.error ? true : undefined}
                 value={quickDimPending.value}
                 style={quickDimPending.error ? { borderColor: '#f87171' } : undefined}
                 title={quickDimPending.error ?? undefined}
@@ -2735,11 +2879,21 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
                 }}
               />
               <button type="button" className="mini-btn accent" onClick={commitQuickDim}>
-                Apply
+                {uiLang === 'da' ? 'Anvend' : 'Apply'}
               </button>
-              <button type="button" className="mini-btn" onClick={() => setQuickDimPending(null)}>
+              <button
+                type="button"
+                className="mini-btn"
+                onClick={() => setQuickDimPending(null)}
+                aria-label={uiLang === 'da' ? 'Fortryd' : 'Cancel'}
+              >
                 ✕
               </button>
+              {quickDimPending.error && (
+                <span role="alert" data-testid="quick-dim-error" style={{ color: '#f87171', fontSize: 10, marginLeft: 4 }}>
+                  {quickDimPending.error}
+                </span>
+              )}
             </div>
           ) : (
             <>
@@ -2748,22 +2902,24 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
                   key={`${opt.category}-${opt.kind}`}
                   type="button"
                   className={`qc-btn ${opt.category === 'dimensional' ? 'dim' : ''}`}
-                  title={`${opt.label} constraint`}
+                  title={`${constraintKindName(opt.kind as ConstraintKind, uiLang)}: ${constraintKindHelp(opt.kind as ConstraintKind, uiLang)}`}
                   onClick={() => {
                     if (opt.category === 'geometric') {
                       onQuickApplyConstraint('geometric', opt.kind, quickConstrainModel.entityIds);
                     } else {
-                      const measured = measureConstraintDefaultValue(
-                        opt.kind as Parameters<typeof measureConstraintDefaultValue>[0],
+                      const measured = measureDimensionInputValue(
+                        opt.kind as Parameters<typeof measureDimensionInputValue>[0],
                         quickConstrainModel.entities,
                       );
+                      const ok = measured !== null && Number.isFinite(measured);
+                      // Shown rounded; Enter on the untouched value locks the exact size (nothing moves).
+                      const shown = ok ? String(Number(measured.toFixed(doc.settings.precision))) : '100';
                       setQuickDimPending({
                         kind: opt.kind,
                         label: opt.label,
-                        value:
-                          measured !== null && Number.isFinite(measured)
-                            ? String(Number(measured.toFixed(doc.settings.precision)))
-                            : '100',
+                        value: shown,
+                        shown,
+                        ...(ok ? { exact: exactValueText(measured) } : {}),
                       });
                       window.setTimeout(() => {
                         quickDimInputRef.current?.focus();
@@ -2773,28 +2929,9 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
                   }}
                 >
                   <span className="qc-glyph">{opt.glyph}</span>
-                  <span>{opt.shortLabel}</span>
+                  <span>{constraintKindName(opt.kind as ConstraintKind, uiLang)}</span>
                 </button>
               ))}
-              <span className="qc-sep" />
-              <button
-                type="button"
-                className="qc-btn"
-                title="Auto-Constrain selected objects"
-                onClick={() => onRunCommand('AUTOCONSTRAINT')}
-              >
-                Auto
-              </button>
-              {quickConstrainModel.hasAnyConstraint && (
-                <button
-                  type="button"
-                  className="qc-btn danger"
-                  title="Remove constraints from selected objects"
-                  onClick={() => onRunCommand('DELCONSTRAINT')}
-                >
-                  Clear
-                </button>
-              )}
             </>
           )}
         </div>

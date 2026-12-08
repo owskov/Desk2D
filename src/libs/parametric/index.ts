@@ -4,3 +4,7 @@ export * from './associative';
 export * from './dofAnalyzer';
 export * from './inference';
 export * from './constraintHelpers';
+export * from './minimalSolver';
+export * from './autoConstrain';
+export * from './parametricText';
+export * from './variableDelete';

@@ -798,7 +798,7 @@ export async function runDeepFeaturesSuite({ recordHistory = false, releaseCandi
       assert(doc.entities.length === 2, `FLATTEN dropped entities: ${doc.entities.length}`);
 
       // Live Parametric Equation & Geometric/Dimensional Constraint Solver!
-      // 1. Fresh blank: create slanted line (0,0)->(60,15), apply GEOMCONSTRAINT HORIZONTAL -> line solves horizontal (p1.y === p2.y)!
+      // 1. Fresh blank: create slanted line (0,0)->(60,15), apply GEOMCONSTRAINT HORIZONTAL -> line rotates level about p1, length kept
       await startBlank(page);
       await submitCli(page, 'LINE');
       await submitCli(page, '0,0');
@@ -807,16 +807,18 @@ export async function runDeepFeaturesSuite({ recordHistory = false, releaseCandi
       await submitCli(page, 'SELECTALL');
       await submitCli(page, 'GEOMCONSTRAINT');
       await page.waitForSelector('.modal-card', { timeout: 4000 });
-      await page.locator('.modal-card select').first().selectOption('horizontal');
-      await page.locator('.modal-card button', { hasText: /Apply & Solve/i }).first().click();
+      await page.locator('[data-testid=\"constraint-kind-horizontal\"]').click();
+      await page.locator('[data-testid="constraint-primary-btn"]').click();
       await page.waitForFunction(() => !document.querySelector('.modal-card'), null, { timeout: 4000 });
       doc = await getActiveDoc(page);
       const solvedLine = doc.entities.find((e) => e.type === 'line');
       assert(
         solvedLine &&
           Math.abs(solvedLine.p1.y - solvedLine.p2.y) < 1e-3 &&
-          Math.abs(Math.abs(solvedLine.p2.x - solvedLine.p1.x) - 60) < 1e-3,
-        `GEOMCONSTRAINT HORIZONTAL did not level slanted line while preserving 60mm span: p1=${JSON.stringify(solvedLine?.p1)}, p2=${JSON.stringify(solvedLine?.p2)}`,
+          // Levelling rotates the line about its first point and keeps its length (sqrt(60² + 15²)), like a rotation.
+          Math.abs(Math.abs(solvedLine.p2.x - solvedLine.p1.x) - Math.hypot(60, 15)) < 1e-3 &&
+          Math.hypot(solvedLine.p1.x, solvedLine.p1.y) < 1e-3,
+        `GEOMCONSTRAINT HORIZONTAL did not level slanted line about its start while keeping its length: p1=${JSON.stringify(solvedLine?.p1)}, p2=${JSON.stringify(solvedLine?.p2)}`,
       );
 
       // 2. Define parametric equations W = 80 and H = W / 2 (= 40) in PARAMETERS modal, then drive a Circle R=10 to R=H (=40) via DIMCONSTRAINT!
@@ -826,9 +828,9 @@ export async function runDeepFeaturesSuite({ recordHistory = false, releaseCandi
       await submitCli(page, '10');
       await submitCli(page, 'PARAMETERS');
       await page.waitForSelector('.modal-card', { timeout: 4000 });
-      const nameInput = page.locator('.modal-card input[placeholder="Name"]');
-      const exprInput = page.locator('.modal-card input[placeholder*="Expression"]');
-      const setBtn = page.locator('.modal-card button', { hasText: /^\+ Set$/ });
+      const nameInput = page.locator('[data-testid="param-new-name"]');
+      const exprInput = page.locator('[data-testid="param-new-expr"]');
+      const setBtn = page.locator('[data-testid="param-set-btn"]');
       await nameInput.fill('W');
       await exprInput.fill('80');
       await setBtn.click();
@@ -845,9 +847,9 @@ export async function runDeepFeaturesSuite({ recordHistory = false, releaseCandi
       await submitCli(page, 'SELECTALL');
       await submitCli(page, 'DIMCONSTRAINT');
       await page.waitForSelector('.modal-card', { timeout: 4000 });
-      await page.locator('.modal-card select').first().selectOption('radius');
-      await page.locator('.modal-card input[placeholder*="100"]').fill('H');
-      await page.locator('.modal-card button', { hasText: /Apply & Solve/i }).first().click();
+      await page.locator('[data-testid=\"constraint-kind-radius\"]').click();
+      await page.locator('[data-testid="constraint-value-input"]').fill('H');
+      await page.locator('[data-testid="constraint-primary-btn"]').click();
       await page.waitForFunction(() => !document.querySelector('.modal-card'), null, { timeout: 4000 });
       doc = await getActiveDoc(page);
       const solvedCir = doc.entities.find((e) => e.type === 'circle');

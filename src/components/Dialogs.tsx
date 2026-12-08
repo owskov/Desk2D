@@ -140,6 +140,9 @@ interface DialogsProps {
   /** Section Styles: "Select Objects on Canvas →" pick, then the Section tab reopens. */
   onStartSectionStylePick?: () => void;
   onStartConstrainPick?: (spec: InteractiveConstraintPickSpec, preselectedIds?: readonly string[]) => void;
+  /** Parametric panels: constraint selected on canvas, and selecting one from a list. */
+  selectedConstraintId?: string | null;
+  onFocusConstraint?: (constraintId: string) => void;
   onStartBlockPick?: (draft?: BlockCreateDraft) => void;
   blockCreateDraft?: BlockCreateDraft | null;
   onOpenSymbolLibrary?: () => void;
@@ -282,7 +285,8 @@ export const Dialogs: React.FC<DialogsProps> = (props) => {
     });
 
     const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key !== 'Tab') return;
+      // Docked parametric panels are non-modal: no Tab focus trap.
+      if (e.key !== 'Tab' || dialog === 'parameters' || dialog === 'constraints') return;
       const items = getVisibleFocusable();
       if (items.length === 0) return;
       const first = items[0];
@@ -304,15 +308,17 @@ export const Dialogs: React.FC<DialogsProps> = (props) => {
 
   if (!dialog || dialog === 'v4Studio' || dialog === 'camStudio' || dialog === 'v5Studio' || dialog === 'nesting' || dialog === 'splitParts') return null;
 
+  // Parametric panels stay docked & non-modal so the drawing (and its live re-solve) stays visible and clickable.
+  const docked = dialog === 'parameters' || dialog === 'constraints';
   const updateInstallLocked = dialog === 'update' && props.appUpdate?.status === 'installing';
 
   return (
-    <div className="modal-backdrop" onMouseDown={updateInstallLocked ? undefined : onClose}>
+    <div className={`modal-backdrop${docked ? ' modal-docked-host' : ''}`} onMouseDown={docked || updateInstallLocked ? undefined : onClose}>
       <div
         ref={cardRef}
-        className={`modal-card${dialog === 'help' ? ' modal-help' : ''}${dialog === 'feedback' ? ' modal-feedback' : ''}${dialog === 'palettes' ? ' modal-palettes' : ''}${dialog === 'superhatch' ? ' modal-superhatch' : ''}`}
+        className={`modal-card${dialog === 'help' ? ' modal-help' : ''}${dialog === 'feedback' ? ' modal-feedback' : ''}${dialog === 'palettes' ? ' modal-palettes' : ''}${dialog === 'superhatch' ? ' modal-superhatch' : ''}${docked ? ' modal-docked' : ''}`}
         role="dialog"
-        aria-modal="true"
+        aria-modal={docked ? 'false' : 'true'}
         aria-labelledby={dialog === 'update' ? 'desk2d-modal-title' : undefined}
         tabIndex={-1}
         onMouseDown={(e) => e.stopPropagation()}
@@ -574,6 +580,9 @@ export const Dialogs: React.FC<DialogsProps> = (props) => {
             onStartSectionStylePick={props.onStartSectionStylePick}
             onRunCommand={props.onRunCommand}
             onStartConstrainPick={props.onStartConstrainPick}
+            selectedConstraintId={props.selectedConstraintId ?? null}
+            onFocusConstraint={props.onFocusConstraint}
+            uiLang={props.uiLang ?? 'en'}
             onOpenSymbolLibrary={props.onOpenSymbolLibrary}
             onOpenStandardParts={props.onOpenStandardParts}
             onOpenCreateBlock={props.onOpenCreateBlock}
@@ -583,7 +592,6 @@ export const Dialogs: React.FC<DialogsProps> = (props) => {
             userAliasesActive={props.userAliasesActive}
             onSetUserAliases={props.onSetUserAliases}
             lispCommands={props.lispCommands}
-            uiLang={props.uiLang ?? 'en'}
           />
         )}
       </div>

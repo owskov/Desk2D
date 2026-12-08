@@ -2255,7 +2255,7 @@ describe('Council R3 regression suite: REVERSE angle/implicit-edge/FIX/SPLINEDIT
     expect((afterAutoMix.constraints ?? []).some((c) => c.kind === 'horizontal' && c.entityIds.includes('am_fix'))).toBe(false);
     const autoFixOnlyCmd = startCommand('AUTOCONSTRAINT', autoMixDoc, new Set(['am_fix']));
     expect(autoFixOnlyCmd.docPatch).toBeUndefined();
-    expect(autoFixOnlyCmd.logs?.some((l) => l.includes('none applied'))).toBe(true);
+    expect(autoFixOnlyCmd.logs?.some((l) => /No new constraints|nothing was added/.test(l))).toBe(true);
 
     // 53. Round 17: Live LINE preview between fixed (0,0) & (10,0.0005) omits Horizontal, AND 1-seg PLINE commit keeps both coincidences!
     const unsatPrev = inferLiveDrawingConstraints({
@@ -2325,7 +2325,8 @@ describe('Council R3 regression suite: REVERSE angle/implicit-edge/FIX/SPLINEDIT
     expect(perfCmd.docPatch).toBeDefined();
     const perfAfter = perfCmd.docPatch!(perfDoc);
     const elapsedMs = performance.now() - t0;
-    expect((perfAfter.constraints ?? []).length).toBeGreaterThan(4000);
+    // Each separate line just gets Horizontal (no implied pairwise "parallel" links between unrelated lines).
+    expect((perfAfter.constraints ?? []).length).toBe(100);
     expect(elapsedMs).toBeLessThan(ciMs(1000));
 
     // 58. Round 18: Multi-segment PLINE live preview suppresses false Horizontal badge on 2nd edge between fixed (0,0) & (10,0.0005)!
@@ -2375,7 +2376,9 @@ describe('Council R3 regression suite: REVERSE angle/implicit-edge/FIX/SPLINEDIT
     const huge400Cmd = startCommand('AUTOCONSTRAINT', huge400Doc, new Set());
     expect(huge400Cmd.docPatch).toBeDefined();
     const huge400After = huge400Cmd.docPatch!(huge400Doc);
-    expect((huge400After.constraints ?? []).length).toBeGreaterThan(100_000);
+    // Owner review 2026-12: unrelated parallel lines are NOT linked pairwise any more — each just gets Horizontal.
+    expect((huge400After.constraints ?? []).length).toBe(400);
+    expect((huge400After.constraints ?? []).every((c) => c.kind === 'horizontal')).toBe(true);
 
     // 60. Round 19: AUTOCONSTRAINT with 100 lines where odd lines have +9e-6 noise + FIX completes in well under 1 second!
     const noisyFixDoc = createBlankDocument();
@@ -2482,7 +2485,8 @@ describe('Council R3 regression suite: REVERSE angle/implicit-edge/FIX/SPLINEDIT
     expect(tenKCmd.docPatch).toBeDefined();
     const tenKAfter = tenKCmd.docPatch!(tenKDoc);
     expect(performance.now() - t10k).toBeLessThan(ciMs(250));
-    expect((tenKAfter.constraints ?? []).length).toBe(10_004);
+    // 2 x Horizontal; the two separate lines are no longer linked by implied parallel/equal pairs.
+    expect((tenKAfter.constraints ?? []).length).toBe(10_002);
 
     // 65. Round 20: Indexed FIX (`pointIndices: [0]`) AND free lines with `verticalDist=9e-6` are prefiltered cleanly!
     const idxFixDoc = createBlankDocument();
@@ -2499,7 +2503,8 @@ describe('Council R3 regression suite: REVERSE angle/implicit-edge/FIX/SPLINEDIT
     const idxCmd = startCommand('AUTOCONSTRAINT', idxFixDoc, new Set());
     expect(idxCmd.docPatch).toBeDefined();
     const idxAfter = idxCmd.docPatch!(idxFixDoc);
-    expect((idxAfter.constraints ?? []).length).toBeGreaterThan(1200);
+    // 50 existing FIX + 50 Horizontal on the free lines (no implied pairwise links between separate lines).
+    expect((idxAfter.constraints ?? []).length).toBe(100);
 
     const vdistDoc = createBlankDocument();
     vdistDoc.entities = Array.from({ length: 60 }, (_, i) =>
@@ -2518,12 +2523,12 @@ describe('Council R3 regression suite: REVERSE angle/implicit-edge/FIX/SPLINEDIT
     const vdAfter = vdCmd.docPatch!(vdistDoc);
     const vdHorizFree = (vdAfter.constraints ?? []).filter((c) => c.kind === 'horizontal').length;
     expect(vdHorizFree).toBe(30);
-    // Clean free-to-free pairs are validated first so ALL 435 (30*29/2) clean parallel pairs are accepted!
+    // Separate lines are no longer linked by implied parallel pairs (owner review 2026-12: no redundant constraints).
     const vdEvenIds = new Set(Array.from({ length: 30 }, (_, k) => `vd_${k * 2}`));
     const vdCleanPairs = (vdAfter.constraints ?? []).filter(
       (c) => c.kind === 'parallel' && c.entityIds.every((id) => vdEvenIds.has(id)),
     ).length;
-    expect(vdCleanPairs).toBe(435);
+    expect(vdCleanPairs).toBe(0);
 
     // 66. Round 20: Mixed (fixed, free) coincident pair at 9e-6 gap converges cleanly in 16-iter prefilter!
     const mixCoincDoc = createBlankDocument();
@@ -2720,7 +2725,9 @@ describe('Council R3 regression suite: REVERSE angle/implicit-edge/FIX/SPLINEDIT
     budgetZeroDoc.constraints = bzCons;
     const bzCmd = startCommand('AUTOCONSTRAINT', budgetZeroDoc, new Set(Array.from({ length: 50 }, (_, i) => `bz_l${i}`)));
     expect(bzCmd.docPatch).toBeUndefined();
-    expect(bzCmd.logs?.some((l) => l.includes('skipped after solve budget'))).toBe(true);
+    // The lines are already fully determined by their fixed end points, so the rank filter proposes nothing at all
+    // (previously: 50 conflicting Horizontal candidates exhausted the solve budget).
+    expect(bzCmd.logs?.some((l) => l.includes('No new constraints'))).toBe(true);
   }, 45000);
 
   it('Round 22: AUTOCONSTRAINT clean-first ordering, lazy fixed-anchor BFS & rigid arc parity (#72-#74)', () => {
@@ -2759,7 +2766,8 @@ describe('Council R3 regression suite: REVERSE angle/implicit-edge/FIX/SPLINEDIT
       (c) => c.kind === 'parallel' && c.entityIds.every((id) => free30Set.has(id)),
     ).length;
     expect(mfHoriz).toBe(30);
-    expect(mfPairs).toBe(435);
+    // Separate lines are not linked by implied "parallel" pairs (all already horizontal).
+    expect(mfPairs).toBe(0);
     // Reversed entity order (free30 first, pinned 50 second) gives identical 30 horizontals + 435 clean pairs!
     const mixedFreeRevDoc = { ...mixedFree80Doc, entities: [...free30Lines, ...bzEntities] };
     const mfRevCmd = startCommand('AUTOCONSTRAINT', mixedFreeRevDoc, all80Ids);
@@ -2768,7 +2776,7 @@ describe('Council R3 regression suite: REVERSE angle/implicit-edge/FIX/SPLINEDIT
     expect((mfRevAfter.constraints ?? []).filter((c) => c.kind === 'horizontal' && free30Set.has(c.entityIds[0])).length).toBe(30);
     expect(
       (mfRevAfter.constraints ?? []).filter((c) => c.kind === 'parallel' && c.entityIds.every((id) => free30Set.has(id))).length,
-    ).toBe(435);
+    ).toBe(0);
 
     // 73. Round 22: Two unrelated 5,000-vertex polylines with unindexed coincident do NOT stall live drawing preview (<50ms)!
     const hugeUnrelDoc = createBlankDocument();

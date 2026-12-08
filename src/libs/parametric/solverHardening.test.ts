@@ -281,7 +281,8 @@ describe('Parametric solver & Jacobian DOF hardening', () => {
       expect(res.rolledBack).toBe(true);
       expect(res.converged).toBe(false);
       expect(res.dof.conflictingConstraintIds.length).toBeGreaterThan(0);
-      expect(res.warning).toMatch(/Conflicting constraints detected/i);
+      expect(res.warning).toMatch(/contradict each other/i);
+      expect(res.warning).not.toMatch(/con_|constraint_/);
     }
   });
 });
