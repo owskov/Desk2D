@@ -7123,6 +7123,7 @@ export const App: React.FC = () => {
                 session={currentTab.compareSession}
                 doc={doc}
                 hasActiveCommand={Boolean(activeCommand)}
+                parametricDockOpen={dialog === 'parameters' || dialog === 'constraints'}
                 comparedDoc={(() => {
                   // Another tab (never this one: a "Save As" revision keeps the same id), preferring the same name.
                   const s = currentTab.compareSession;

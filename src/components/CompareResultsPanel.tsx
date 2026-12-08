@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { Point2D } from '@geom/index';
 import {
   CadDocument,
@@ -97,6 +97,7 @@ interface CompareResultsPanelProps {
   session: CompareSession;
   doc: CadDocument;
   hasActiveCommand: boolean;
+  parametricDockOpen: boolean;
   comparedDoc: CadDocument | null;
   onChangeSession: (next: CompareSession | null) => void;
   onCommitDoc: (patch: (d: CadDocument) => CadDocument, pushUndo?: boolean, opts?: { onOutcome: (applied: boolean) => void }) => void;
@@ -121,6 +122,7 @@ export const CompareResultsPanel: React.FC<CompareResultsPanelProps> = ({
   session,
   doc,
   hasActiveCommand,
+  parametricDockOpen,
   comparedDoc,
   onChangeSession,
   onCommitDoc,
@@ -140,6 +142,54 @@ export const CompareResultsPanel: React.FC<CompareResultsPanelProps> = ({
   const importPreview = storedPreview && storedPreview.basis.every((v, i) => v === previewBasis[i]) ? storedPreview : null;
   const panelRef = useRef<HTMLDivElement | null>(null);
   const copyButtonRef = useRef<HTMLButtonElement>(null);
+  useLayoutEffect(() => {
+    const panel = panelRef.current;
+    const viewport = panel?.parentElement;
+    if (!parametricDockOpen || !panel || !viewport) return;
+    const dock = viewport.closest('.cad-app')?.querySelector<HTMLElement>('.modal-docked-host > .modal-docked');
+    if (!dock) return;
+
+    const gap = 12;
+    const placePanel = () => {
+      const pane = viewport.getBoundingClientRect();
+      const obstacle = dock.getBoundingClientRect();
+      const paneWidth = pane.width - 2 * gap;
+      const left = obstacle.left - pane.left - 2 * gap;
+      const right = pane.right - obstacle.right - 2 * gap;
+      const dockIntersectsPane = obstacle.right > pane.left && obstacle.left < pane.right &&
+        obstacle.bottom > pane.top && obstacle.top < pane.bottom;
+      const useSide = dockIntersectsPane && paneWidth > 0 && Math.max(left, right) >= Math.min(200, paneWidth);
+      const useStack = dockIntersectsPane && paneWidth > 0 && !useSide;
+
+      // Use the whole height beside the dock. On narrow canvases share the height so both cards can scroll.
+      dock.style.maxHeight = useStack ? `${Math.max(80, pane.top + pane.height / 2 - obstacle.top - gap)}px` : '';
+      const dockBottom = useStack ? dock.getBoundingClientRect().bottom : obstacle.bottom;
+      const keepRight = right >= Math.min(340, left);
+      const above = obstacle.top - pane.top - 2 * gap;
+      const below = pane.bottom - dockBottom - 2 * gap;
+      const placeBelow = below >= above;
+      Object.assign(panel.style, {
+        right: useSide && !keepRight ? `${pane.right - obstacle.left + gap}px` : '',
+        maxWidth: useSide ? `${keepRight ? right : left}px` : '',
+        top: useStack ? `${placeBelow ? dockBottom - pane.top + gap : gap}px` : '',
+        bottom: useStack ? 'auto' : '',
+        maxHeight: useStack ? `${Math.max(0, placeBelow ? below : above)}px` : '',
+      });
+    };
+
+    placePanel();
+    const observer = new ResizeObserver(placePanel);
+    observer.observe(viewport);
+    observer.observe(dock);
+    window.addEventListener('resize', placePanel);
+    return () => {
+      observer.disconnect();
+      window.removeEventListener('resize', placePanel);
+      dock.style.maxHeight = '';
+      Object.assign(panel.style, { right: '', maxWidth: '', top: '', bottom: '', maxHeight: '' });
+    };
+  }, [parametricDockOpen]);
+
   const restoreCopyFocus = useRef(false);
   const cancelCopy = useCallback(() => {
     restoreCopyFocus.current = true;

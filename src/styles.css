@@ -7240,6 +7240,7 @@ html, body, #root {
 .compare-legend .swatch { display: inline-block; width: 10px; height: 10px; border-radius: 2px; margin-right: 6px; vertical-align: -1px; }
 .compare-legend .muted { color: var(--text-muted); }
 .compare-filter-row, .compare-action-row { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 6px; }
+.compare-filter-row .mini-btn, .compare-action-row .mini-btn { min-width: max-content; white-space: nowrap; }
 .compare-import-btn { width: 100%; margin-top: 2px; }
 .compare-results-panel :is(.mini-btn, .btn-secondary):disabled {
   background: var(--bg-panel-alt);

@@ -227,6 +227,39 @@ export default {
         await parameters.locator('.modal-header').getByRole('button', { name: 'Close', exact: true }).click();
         await parameters.waitFor({ state: 'hidden' });
 
+        // Each dock configuration must leave the Compare controls reachable by a real pointer click.
+        const changeFilters = panel.getByRole('group', { name: 'Show changes' });
+        const allChanges = changeFilters.getByRole('button', { name: 'All', exact: true });
+        const clickFilter = async (label) => {
+          const filter = changeFilters.getByRole('button', { name: label, exact: true });
+          await filter.click({ timeout: 3000 });
+          assert(await filter.getAttribute('aria-pressed') === 'true', `${label} did not become the active Compare filter`);
+        };
+        const closeParameters = parameters.locator('.modal-header').getByRole('button', { name: 'Close', exact: true });
+        await submitCli(page, 'PARAMETERS');
+        await parameters.waitFor();
+        await clickFilter('Text');
+        await clickFilter('All');
+        assert(await parameters.isVisible(), 'A Compare filter click closed Parameters');
+        await closeParameters.click();
+
+        await submitCli(page, 'TOOLPALETTES');
+        const symbolPalette = page.getByTestId('symbol-palette');
+        await symbolPalette.waitFor();
+        await submitCli(page, 'PARAMETERS');
+        await parameters.waitFor();
+        await clickFilter('Geometry');
+        await clickFilter('All');
+        assert(await parameters.isVisible() && await symbolPalette.isVisible(), 'A Compare filter click closed a dock');
+        await copyAdded.click();
+        assert(await confirmImport.isVisible(), 'Copy could not open with both docks visible');
+        await confirmImport.getByRole('button', { name: 'Cancel' }).click();
+        assert(await allChanges.getAttribute('aria-pressed') === 'true', 'Cancelling Copy changed the Compare filter');
+        await capture('01-dwgcompare-with-docks');
+        await closeParameters.click();
+        await symbolPalette.getByRole('button', { name: 'Close Symbol Library' }).click();
+        await symbolPalette.waitFor({ state: 'hidden' });
+
         for (const command of ['PARAMETERS', 'UNITS']) {
           await copyAdded.click();
           await submitCli(page, command);
