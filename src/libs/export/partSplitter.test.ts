@@ -534,7 +534,7 @@ describe('Split Parts Studio Engine (SPLITPARTS)', () => {
         p1: { x: 308, y: 40 }, p2: { x: 326, y: 58 } });
       if (form === 'multiline') {
         doc.entities.push({ ...makeBaseProps(doc), id: createId(), type: 'mtext', layer: 'TEXT',
-          text: `${number} Plade\\PS235 5mm\\P2 stk`, position: { x: 320, y: 52 }, height: 4, width: 90, rotation: 0 });
+          text: `${number} Plade\\PS235 5mm\\P2 stk`, position: { x: 320, y: 52 }, height: 4, width: 90, lineSpacing: 1.35, rotation: 0 });
       } else if (form === 'stacked') {
         addText(doc, 320, 52, `${number} Plade`, 'TEXT', 4);
         addText(doc, 320, 45, 'S235 5mm', 'TEXT', 4);
