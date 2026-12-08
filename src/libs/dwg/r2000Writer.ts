@@ -51,6 +51,7 @@ import {
   resolveBlockAttributeTexts,
   resolveDynamicInsertEntities,
   sampleSplineEntity,
+  tableCellInset,
   TextEntity,
   TextStyle,
   transformEntityByMatrix,
@@ -1444,7 +1445,7 @@ class R2000Builder {
         const hline = (y: number) => out.push({ k: 'line', sty, p1: { x: x0, y }, p2: { x: x0 + totalW, y } });
         hline(cy);
         if (e.title) {
-          this.pushText(out, sty, { x: x0 + 4, y: cy - titleH * 0.7 }, e.textHeight * 1.1, evaluateFieldText(e.title, doc, e), 0, 'left');
+          this.pushText(out, sty, { x: x0 + tableCellInset(e.textHeight, totalW), y: cy - titleH * 0.7 }, e.textHeight * 1.1, evaluateFieldText(e.title, doc, e), 0, 'left');
           cy -= titleH;
           hline(cy);
         }
@@ -1454,7 +1455,7 @@ class R2000Builder {
           for (let c = 0; c < e.cols; c++) {
             const cw = e.colWidths[c] ?? 60;
             const val = e.cells[r]?.[c] ?? '';
-            if (val) this.pushText(out, sty, { x: cx + 3, y: cy - rh * 0.7 }, e.textHeight, evaluateFieldText(val, doc, e), 0, 'left');
+            if (val) this.pushText(out, sty, { x: cx + tableCellInset(e.textHeight, cw), y: cy - rh * 0.7 }, e.textHeight, evaluateFieldText(val, doc, e), 0, 'left');
             cx += cw;
           }
           cy -= rh;

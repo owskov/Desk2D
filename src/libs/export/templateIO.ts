@@ -1,16 +1,15 @@
 import { CadDocument, createBlankDocument } from '@core/index';
-import { writeDwg } from '@dwg/writer';
+import { writeDwgR2000WithReport } from '@dwg/r2000Writer';
 import { deserializeProject } from './projectIO';
 
 /**
  * Drawing templates.
  *
  * - `.dwt` is a REAL CAD template: a binary DWG file (same shared DWG writer as DWGOUT/WBLOCK) that
- *   holds layers, text/dimension styles and blocks with no model geometry. Any CAD program that
- *   opens the DWG version written by the shared writer can open it as a template.
+ *   holds drawing settings and reusable definitions without model geometry.
  * - `.f2dt` is the Desk2D template: JSON that additionally keeps sheets (layouts incl. title block
  *   paper graphics and viewports), pen tables (CTB/STB), layer states, UCS and app settings —
- *   things a DWG of the writer's version cannot carry.
+ *   with full Desk2D fidelity.
  *
  * Opening either one creates a NEW untitled drawing based on the template.
  */
@@ -46,7 +45,11 @@ export function serializeTemplate(doc: CadDocument, templateName?: string): stri
 
 /** Real `.dwt` template bytes: a binary DWG written by the shared DWG writer. */
 export function serializeTemplateDwt(doc: CadDocument): Uint8Array {
-  return writeDwg(buildTemplateDocument(doc));
+  return exportTemplateDwt(doc).bytes;
+}
+
+export function exportTemplateDwt(doc: CadDocument) {
+  return writeDwgR2000WithReport(buildTemplateDocument(doc));
 }
 
 /** Six-byte DWG version magic ("AC1004", "AC1015" …) or null when the bytes are not a DWG. */

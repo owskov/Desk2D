@@ -43,6 +43,7 @@ import {
   resolveEntityLinetype,
   resolveEntityLineweight,
   sampleSplineEntity,
+  tableCellInset,
   transformEntityByMatrix,
   wrapDimLabel,
 } from '@core/index';
@@ -611,7 +612,7 @@ function renderEntitySvg(
           const rawVal = entity.cells[r]?.[c] ?? '';
           const val = rawVal ? evaluateFieldText(rawVal, doc, entity) : '';
           if (val) {
-            out.push(`<text x="${fmt(cx + 4)}" y="${Y(cy - rh * 0.68)}" fill="${color}" font-family="Inter, Arial, sans-serif" font-size="${fmt(entity.textHeight)}">${escXml(val)}</text>`);
+            out.push(`<text x="${fmt(cx + tableCellInset(entity.textHeight, cw))}" y="${Y(cy - rh * 0.68)}" fill="${color}" font-family="Inter, Arial, sans-serif" font-size="${fmt(entity.textHeight)}">${escXml(val)}</text>`);
           }
           cx += cw;
         }

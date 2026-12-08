@@ -5296,6 +5296,11 @@ export function stretchEntity<T extends CadEntity>(
 
 // ---------- EXPLODE & JOIN ----------
 
+/** Cell text inset in the drawing units used by the table. */
+export function tableCellInset(textHeight: number, columnWidth: number): number {
+  return Math.min(textHeight / 3, columnWidth / 10);
+}
+
 export function explodeEntity(entity: CadEntity, doc: CadDocument, options?: ResolveInsertOptions): CadEntity[] | null {
   const style = {
     layer: entity.layer,
@@ -5531,7 +5536,7 @@ export function explodeEntity(entity: CadEntity, doc: CadDocument, options?: Res
         const cw = entity.colWidths[c] ?? 60;
         const val = entity.cells[r]?.[c] ?? '';
         if (val) {
-          out.push({ ...style, id: createId(), type: 'text', position: { x: cx + 4, y: cy - rh * 0.7 }, text: val, height: entity.textHeight, rotation: 0, align: 'left' });
+          out.push({ ...style, id: createId(), type: 'text', position: { x: cx + tableCellInset(entity.textHeight, cw), y: cy - rh * 0.7 }, text: val, height: entity.textHeight, rotation: 0, align: 'left' });
         }
         cx += cw;
       }

@@ -45,6 +45,7 @@ import {
   getPdfUnderlayWorldEntities,
   resolveDynamicInsertEntities,
   sampleSplineEntity,
+  tableCellInset,
   testWidePolylineInsidePolygons,
   TextStyle,
   transformEntityByMatrix,
@@ -982,7 +983,7 @@ export function writeDwg(doc: CadDocument): Uint8Array {
         let cy = e.position.y;
         writeLine(li, { x: e.position.x, y: cy }, { x: e.position.x + totalW, y: cy });
         if (e.title) {
-          writeText(li, { x: e.position.x + 4, y: cy - titleH * 0.7 }, e.textHeight * 1.1, evaluateFieldText(e.title, doc, e), 0);
+          writeText(li, { x: e.position.x + tableCellInset(e.textHeight, totalW), y: cy - titleH * 0.7 }, e.textHeight * 1.1, evaluateFieldText(e.title, doc, e), 0);
           cy -= titleH;
           writeLine(li, { x: e.position.x, y: cy }, { x: e.position.x + totalW, y: cy });
         }
@@ -992,7 +993,7 @@ export function writeDwg(doc: CadDocument): Uint8Array {
           for (let c = 0; c < e.cols; c++) {
             const cw = e.colWidths[c] ?? 60;
             const val = e.cells[r]?.[c] ?? '';
-            if (val) writeText(li, { x: cx + 3, y: cy - rh * 0.7 }, e.textHeight, evaluateFieldText(val, doc, e), 0);
+            if (val) writeText(li, { x: cx + tableCellInset(e.textHeight, cw), y: cy - rh * 0.7 }, e.textHeight, evaluateFieldText(val, doc, e), 0);
             cx += cw;
           }
           cy -= rh;

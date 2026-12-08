@@ -60,6 +60,7 @@ import {
   resolveDynamicInsertEntities,
   sampleSplineEntity,
   sanitizeCustomProperties,
+  tableCellInset,
   testWidePolylineInsidePolygons,
   TextStyle,
   transformEntityByMatrix,
@@ -1671,7 +1672,7 @@ function writeEntity(
       };
       dxfLine(e.position.x, cy, e.position.x + totalW, cy);
       if (e.title) {
-        emitDxfText(b, e, { x: e.position.x + 4, y: cy - titleH * 0.7 }, e.textHeight * 1.1, evaluateFieldText(e.title, doc, e), 0, activeClips, ownerHandle, 'left', inPaperSpace);
+        emitDxfText(b, e, { x: e.position.x + tableCellInset(e.textHeight, totalW), y: cy - titleH * 0.7 }, e.textHeight * 1.1, evaluateFieldText(e.title, doc, e), 0, activeClips, ownerHandle, 'left', inPaperSpace);
         cy -= titleH;
         dxfLine(e.position.x, cy, e.position.x + totalW, cy);
       }
@@ -1682,7 +1683,7 @@ function writeEntity(
           const cw = e.colWidths[c] ?? 60;
           const val = e.cells[r]?.[c] ?? '';
           if (val) {
-            emitDxfText(b, e, { x: cx + 3, y: cy - rh * 0.7 }, e.textHeight, evaluateFieldText(val, doc, e), 0, activeClips, ownerHandle, 'left', inPaperSpace);
+            emitDxfText(b, e, { x: cx + tableCellInset(e.textHeight, cw), y: cy - rh * 0.7 }, e.textHeight, evaluateFieldText(val, doc, e), 0, activeClips, ownerHandle, 'left', inPaperSpace);
           }
           cx += cw;
         }
@@ -2103,8 +2104,7 @@ export function writeDxf(doc: CadDocument, options?: { version?: DxfExportVersio
     layoutSpecs.push(spec);
     extraPaperBlocks.push(spec);
   }
-  const primaryLayoutHandle =
-    layoutSpecs.find((s) => s.layoutIdx === primaryLayoutIdx)?.layoutHandle ?? b.nextHandle();
+  const primaryLayoutHandle = layoutSpecs.find((s) => s.layoutIdx === primaryLayoutIdx)?.layoutHandle;
 
   // Deduplicate dimension styles (active doc.dimStyle takes precedence for its name)
   const dimStyleMap = new Map<string, DimStyle>();
@@ -2123,7 +2123,7 @@ export function writeDxf(doc: CadDocument, options?: { version?: DxfExportVersio
       paperBlockNames: layoutSpecs.map((s) => s.blockName),
       layouts: layoutsList.map(({ paperEntities: _pe, ...rest }) => rest),
     };
-    b.pair(999, `FREE2DCAD_LAYOUTS_B64:${encodeBase64Utf8(JSON.stringify(layoutMeta))}`);
+    b.pair(999, `DESK2D_LAYOUTS_B64:${encodeBase64Utf8(JSON.stringify(layoutMeta))}`);
   }
 
   // HEADER
@@ -2491,7 +2491,7 @@ export function writeDxf(doc: CadDocument, options?: { version?: DxfExportVersio
     b.pair(100, 'AcDbSymbolTableRecord');
     b.pair(100, 'AcDbBlockTableRecord');
     b.pair(2, specialBlk);
-    b.pair(340, lytH);
+    if (lytH) b.pair(340, lytH);
   }
   for (const ep of extraPaperBlocks) {
     b.pair(0, 'BLOCK_RECORD');
@@ -2610,7 +2610,7 @@ export function writeDxf(doc: CadDocument, options?: { version?: DxfExportVersio
   const nativeLayoutNames = layoutSpecs.map((ls) => {
     const lyt = layoutsList[ls.layoutIdx];
     const rawName = (lyt?.name || `Layout ${ls.layoutIdx + 1}`).trim() || `Layout ${ls.layoutIdx + 1}`;
-    // Replace AutoCAD-disallowed symbol characters (<>/":;?*|=,) while preserving exact names in FREE2DCAD_LAYOUTS_B64
+    // Replace AutoCAD-disallowed symbol characters while preserving exact names in the layout metadata.
     const safeBase = rawName.replace(/[<>/"`:;?*|=,]/g, '_').replace(/\\(?![uU]\+[0-9A-Fa-f]{4})/g, '_');
     const decodedBase = decodeDxfUnicodeInSymbol(safeBase);
     let candidate =

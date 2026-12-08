@@ -26,6 +26,8 @@ import {
   isEntityVisible,
   isLargeDocumentForIndex,
   LineEntity,
+  MAX_CAMERA_ZOOM,
+  MIN_CAMERA_ZOOM,
   parseNumberExpr,
   pickBestEntity,
   resolveSnap,
@@ -67,9 +69,6 @@ import {
 import { pickPaperBlockAt } from '../engine/blockXrefCommands';
 import { computePaperSheetTransform, paperMmToScreen, screenToPaperMm, snapPaperPoint } from '@core/paperSheet';
 
-const MIN_CAMERA_ZOOM = 1e-5;
-const MAX_CAMERA_ZOOM = 10000;
-
 function ensureCanvasSize(
   canvas: HTMLCanvasElement,
   cssW: number,
@@ -105,7 +104,14 @@ interface CadCanvasProps {
   activeBeditBlock?: string | null;
   activeTraceName?: string | null;
   cancelToken?: number;
-  zoomSignal?: { id: number; kind: 'extents' | 'window'; p1?: Point2D; p2?: Point2D; onlyIfClipped?: boolean } | null;
+  zoomSignal?: {
+    id: number;
+    kind: 'extents' | 'window';
+    p1?: Point2D;
+    p2?: Point2D;
+    onlyIfClipped?: boolean;
+    onFrame?: (camera: CameraState) => void;
+  } | null;
   onActiveZoomChange?: (zoom: number) => void;
   onSaveBedit?: () => void;
   blockEditorFields?: ReadonlyMap<string, BlockAttributeDef>;
@@ -345,12 +351,12 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
       return;
     }
     const panes = computeTiledViewportRects(doc.tiledVports, size.width, size.height, doc);
-    const pane = panes[Math.min(activePaneIdx, panes.length - 1)] ?? panes[0];
+    const pane = zoomSignal.onFrame ? panes[0] : panes[Math.min(activePaneIdx, panes.length - 1)] ?? panes[0];
     if (zoomSignal.kind === 'window' && zoomSignal.p1 && zoomSignal.p2) {
       const bb = bboxFromRect(zoomSignal.p1, zoomSignal.p2);
       const sz = bboxSize(bb);
       const c = bboxCenter(bb);
-      if (sz.width < 1e-3 || sz.height < 1e-3) return;
+      if (!(sz.width > 0 && sz.height > 0) || !isBBoxValid(bb)) return;
       if (zoomSignal.onlyIfClipped) {
         const cam = pane.index === 0 ? doc.camera : (paneCameras[pane.index] ?? pane.defaultCamera);
         const topLeft = worldToScreen({ x: bb.minX, y: bb.maxY }, cam, pane.w, pane.h);
@@ -361,7 +367,14 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
         MIN_CAMERA_ZOOM,
         Math.min(MAX_CAMERA_ZOOM, Math.min(pane.w / sz.width, pane.h / sz.height) * 0.92),
       );
-      if (pane.index === 0) onCamChangeRef.current({ x: c.x, y: c.y, zoom });
+      if (pane.index === 0) {
+        const camera = { x: c.x, y: c.y, zoom };
+        if (zoomSignal.onFrame) {
+          setActivePaneIdx(0);
+          zoomSignal.onFrame(camera);
+        }
+        onCamChangeRef.current(camera);
+      }
       else setPaneCameras((prev) => ({ ...prev, [pane.index]: { x: c.x, y: c.y, zoom } }));
       return;
     }
@@ -1073,7 +1086,7 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
   };
 
   const findEntityAtWorld = (wp: Point2D, camZoom: number): string | null => {
-    const tol = 8 / Math.max(camZoom, 1e-6);
+    const tol = 8 / Math.max(camZoom, MIN_CAMERA_ZOOM);
     return pickBestEntity(doc, wp, tol)?.id ?? null;
   };
 
@@ -1536,7 +1549,7 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
     if (e.button === 2) return;
 
     const wp = paneScreenToWorld(sp, targetPane);
-    const pickTol = 10 / Math.max(paneCam.zoom, 1e-6);
+    const pickTol = 10 / Math.max(paneCam.zoom, MIN_CAMERA_ZOOM);
     if (liveCameraRef.current) commitLiveCamera();
 
     // Finish active grip move (standard OR Dynamic Block stretch/rotate!)
@@ -2125,7 +2138,7 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
       if (!rawDist && !rawAng && !activeCommand.pointModifier) {
         const dynZoom = (liveCameraRef.current ?? doc.camera).zoom;
         const commitPt = effectiveSuppress ? (snap ? snap.point : (cursorWorld ?? livePt)) : livePt;
-        onCommandPoint(commitPt, 10 / Math.max(dynZoom, 1e-6), {
+        onCommandPoint(commitPt, 10 / Math.max(dynZoom, MIN_CAMERA_ZOOM), {
           endSnap: snap,
           inferredPreviews: effectiveSuppress ? undefined : liveInference?.inferred,
           suppressConstraints: effectiveSuppress,

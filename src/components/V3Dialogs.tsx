@@ -1064,18 +1064,18 @@ const StylesModal: React.FC<V3DialogsProps> = ({ initialTab, doc, selectedIds, o
             ? tr('Layer States (LAYERSTATE)', 'Lagtilstande (LAYERSTATE)')
             : focusedTask === 'ctb'
               ? tr('Plot Styles — pen table (PLOTSTYLE)', 'Plot-stile — pennetabel (PLOTSTYLE)')
-              : 'CAD Standards: Text/Dim Styles, Layer States & CTB'}
+              : tr('CAD Standards', 'CAD-standarder')}
         </h3>
-        <button type="button" onClick={onClose} aria-label="Close dialog" title="Close (Esc)">✕</button>
+        <button type="button" onClick={onClose} aria-label={tr('Close dialog', 'Luk vindue')} title={tr('Close (Esc)', 'Luk (Esc)')}>✕</button>
       </div>
       <div className="modal-body">
         {!focusedTask && (
         <div className="mini-row" style={{ marginBottom: 10 }}>
-          <button type="button" className={`mini-btn ${tab === 'text' ? 'accent' : ''}`} onClick={() => setTab('text')}>Text Styles</button>
-          <button type="button" className={`mini-btn ${tab === 'dim' ? 'accent' : ''}`} onClick={() => setTab('dim')}>Dim Styles</button>
-          <button type="button" className={`mini-btn ${tab === 'layerState' ? 'accent' : ''}`} onClick={() => setTab('layerState')}>Layer States</button>
-          <button type="button" className={`mini-btn ${tab === 'ctb' ? 'accent' : ''}`} onClick={() => setTab('ctb')}>CTB Plot Styles</button>
-          <button type="button" className={`mini-btn ${tab === 'section' ? 'accent' : ''}`} onClick={() => setTab('section')}>Section Styles</button>
+          <button type="button" className={`mini-btn ${tab === 'text' ? 'accent' : ''}`} onClick={() => setTab('text')}>{tr('Text Styles', 'Tekststile')}</button>
+          <button type="button" className={`mini-btn ${tab === 'dim' ? 'accent' : ''}`} onClick={() => setTab('dim')}>{tr('Dim Styles', 'Målstile')}</button>
+          <button type="button" className={`mini-btn ${tab === 'layerState' ? 'accent' : ''}`} onClick={() => setTab('layerState')}>{tr('Layer States', 'Lagtilstande')}</button>
+          <button type="button" className={`mini-btn ${tab === 'ctb' ? 'accent' : ''}`} onClick={() => setTab('ctb')}>{tr('CTB Plot Styles', 'CTB-pennetabel')}</button>
+          <button type="button" className={`mini-btn ${tab === 'section' ? 'accent' : ''}`} onClick={() => setTab('section')}>{tr('Section Styles', 'Snitstile')}</button>
         </div>
         )}
 
@@ -1339,8 +1339,8 @@ const StylesModal: React.FC<V3DialogsProps> = ({ initialTab, doc, selectedIds, o
             {isStbMode ? (
               <>
                 <label>{tr('Style name', 'Stilnavn')}<input type="text" value={stbName} onChange={(e) => setStbName(e.target.value)} /></label>
-                <label>Plot Pen Weight (mm)<NumberInput step={0.05} value={stbLw} onChange={(e) => setStbLw(Number(e.target.value) || 0.25)} /></label>
-                <label>Screening (%)<NumberInput min={0} max={100} step={5} value={stbScreen} onChange={(e) => setStbScreen(Math.max(0, Math.min(100, Number(e.target.value))))} /></label>
+                <label>{tr('Pen width on paper (mm)', 'Pennetykkelse på papir (mm)')}<NumberInput step={0.05} value={stbLw} onChange={(e) => setStbLw(Number(e.target.value) || 0.25)} /></label>
+                <label>{tr('Ink strength (%)', 'Farvestyrke (%)')}<NumberInput min={0} max={100} step={5} value={stbScreen} onChange={(e) => setStbScreen(Math.max(0, Math.min(100, Number(e.target.value))))} /></label>
                 <label className="check-inline span-2">
                   <input type="checkbox" checked={stbGrayscale} onChange={(e) => setStbGrayscale(e.target.checked)} />
                   {tr('Convert to grayscale', 'Konvertér til gråtoner')}
@@ -1373,8 +1373,8 @@ const StylesModal: React.FC<V3DialogsProps> = ({ initialTab, doc, selectedIds, o
               </>
             ) : (
               <>
-                <label>Plot Pen Weight (mm)<NumberInput step={0.05} value={ctbLw} onChange={(e) => setCtbLw(Number(e.target.value) || 0.25)} /></label>
-                <label>Screening (%)<NumberInput min={0} max={100} step={5} value={ctbScreen} onChange={(e) => setCtbScreen(Math.max(0, Math.min(100, Number(e.target.value))))} /></label>
+                <label>{tr('Pen width on paper (mm)', 'Pennetykkelse på papir (mm)')}<NumberInput step={0.05} value={ctbLw} onChange={(e) => setCtbLw(Number(e.target.value) || 0.25)} /></label>
+                <label>{tr('Ink strength (%)', 'Farvestyrke (%)')}<NumberInput min={0} max={100} step={5} value={ctbScreen} onChange={(e) => setCtbScreen(Math.max(0, Math.min(100, Number(e.target.value))))} /></label>
                 <button
                   type="button"
                   className="btn-primary span-2"

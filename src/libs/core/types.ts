@@ -1006,6 +1006,10 @@ export interface LayoutConfig {
   tileScale?: number;
 }
 
+/** Model camera scales supported by saved projects and canvas navigation. */
+export const MIN_CAMERA_ZOOM = 1e-9;
+export const MAX_CAMERA_ZOOM = 1e12;
+
 export interface CameraState {
   /** World X at viewport center */
   x: number;

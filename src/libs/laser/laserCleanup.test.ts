@@ -597,7 +597,7 @@ describe('council round 2 regressions', () => {
     const r12 = writeLaserDxf(res, { format: 'R12', layerName: 'CUT', colorAci: 7 }).text;
     expect(parseDxf(r12, 'o.dxf').entities.some((e) => e.type === 'text')).toBe(true);
     const r2000 = writeLaserDxf(res, { format: 'R2000', layerName: 'CUT', colorAci: 7 }).text;
-    expect(r2000).not.toMatch(/VIEWPORT|FREE2DCAD_LAYOUTS/);
+    expect(r2000).not.toMatch(/VIEWPORT|DESK2D_LAYOUTS|FREE2DCAD_LAYOUTS/);
   });
 
   it('with joining off nothing is closed or moved', () => {
