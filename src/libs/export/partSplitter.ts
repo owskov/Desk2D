@@ -28,6 +28,7 @@ import {
   explodeEntity,
   isEntityLocked,
   isEntityVisible,
+  PAPER_SIZES_MM,
   parseRichMText,
   sampleSplineEntity,
   sanitizeCustomProperties,
@@ -312,7 +313,8 @@ const UNIT_TO_MM: Record<CadUnit, number> = {
 const DEFAULT_EXCLUDED_LAYERS = ['DEFPOINTS', 'VIEWPORTS', 'TITLEBLOCK', 'GRID'];
 const FRAME_LAYER_RE = /^(BORDER|FRAME|TITLEBLOCK|SHEET|DRAWINGFRAME|FORMAT|RAMME|TEGNINGSHOVED|A[0-4])$/i;
 const TITLE_FIELD_RE = /^(?:kunde|customer|client|tegn\.?\s*nr\.?|drawing\s*(?:no\.?|number)|skala|scale|målestok|maßstab|dato|date|rev\.?|revision|revisionstand|sheet\s*no\.?)\s*(?=[:#]|\d|\s|$)/i;
-const TITLE_DRAWING_FIELD_RE = /^(?:(?:tegning|drawing|dwg\.?)\s*(?=[:#]|\d|$)|(?:(?:part|item)\s+(?:no\.?|number)|pos\.?\s*nr\.?)(?=\s*[:#]|\s+\S|\d|$))/i;
+const TITLE_DRAWING_FIELD_RE = /^(?:tegning|drawing|dwg\.?)\s*(?=[:#]|\d|$)/i;
+const TITLE_PART_NUMBER_RE = /^(?:(?:part|item)\s+(?:no\.?|number)|pos\.?\s*nr\.?)(?=\s*[:#]|\s+\S|\d|$)/i;
 const TITLE_LAYER_RE = /^(TITLEBLOCK|TEGNINGSHOVED)$/i;
 const PLATE_POSITION_RE = /^(?:pos|item|part|emne|del)\b/i;
 const DOUBLE_BORDER_AREA_RATIO = 0.70;
@@ -2245,23 +2247,28 @@ export function analyzeSplitParts(
       }
 
       const { width, height } = bboxSize(node.bbox);
-      if (isFrameLayer && node.children.length > 0 && node.children.every((idx) =>
+      const parent = loops[node.parentIdx];
+      const isInnerMargin = (sheet: BBox, sheetArea: number) => node.area >= DOUBLE_BORDER_AREA_RATIO * sheetArea &&
+        node.area * 1.001 < sheetArea && bboxContainsBBox(sheet, node.bbox);
+      const mmPerUnit = UNIT_TO_MM[doc.settings.units] ?? 1;
+      const knownSheetOutline = isFrameLayer && isRectangular(node) && (
+        Object.values(PAPER_SIZES_MM).some((size) =>
+          Math.abs(Math.min(width, height) * mmPerUnit - Math.min(size.width, size.height)) <= 1 &&
+          Math.abs(Math.max(width, height) * mmPerUnit - Math.max(size.width, size.height)) <= 1) ||
+        (parent && isRectangular(parent) && isInnerMargin(parent.bbox, parent.area)) ||
+        contextualSheetBounds.some((sheet) => {
+          const size = bboxSize(sheet);
+          return isInnerMargin(sheet, size.width * size.height);
+        })
+      );
+      if (isFrameLayer && !knownSheetOutline && node.children.length > 0 && node.children.every((idx) =>
         isConcentricHoleFeature(idx, Math.max(width, height)))) {
         const outer = node.loop.outerPolygon;
-        const largerSheetContainsPart = (sheet: BBox, sheetArea: number) =>
-          node.area < DOUBLE_BORDER_AREA_RATIO * sheetArea && bboxContainsBBox(sheet, node.bbox);
-        const parent = loops[node.parentIdx];
-        const hasEnclosingSheet = (parent && largerSheetContainsPart(parent.bbox, parent.area)) ||
-          contextualSheetBounds.some((sheet) => {
-            const size = bboxSize(sheet);
-            return largerSheetContainsPart(sheet, size.width * size.height);
-          });
         const platePositions = new Set<string>();
         for (const { text, position } of positionEvidence) {
           const anchor = text.origin ?? text.anchor;
           if (node.children.some((idx) => pointInPolygon(anchor, loops[idx].loop.outerPolygon))) continue;
-          if (labelTouchesContour(text, node.bbox, outer) ||
-              (hasEnclosingSheet && text.kind !== 'leader' && pointInPolygon(anchor, outer))) platePositions.add(position);
+          if (pointInPolygon(anchor, outer) || labelTouchesContour(text, node.bbox, outer)) platePositions.add(position);
         }
         const hasLabelledChild = platePositions.size === 1 && positionEvidence.some(({ text, position }) =>
           !platePositions.has(position) && node.children.some((idx) => {
@@ -2269,8 +2276,8 @@ export function analyzeSplitParts(
             return pointInPolygon(text.origin ?? text.anchor, child.loop.outerPolygon) ||
               labelTouchesContour(text, child.bbox, child.loop.outerPolygon);
           }));
-        // A position on the outer contour identifies a plate, independent of
-        // cutout shape or repeated copies of that same position label.
+        // A position on the plate face or next to its contour identifies the
+        // part regardless of cutout shape or repeated copies of the same label.
         if (platePositions.size === 1 && !hasLabelledChild) {
           return { isFrame: false, reasonCode: 'border-layer', reason: '' };
         }
@@ -2462,8 +2469,12 @@ export function analyzeSplitParts(
         for (const rawLine of t.cleanText.split('\n')) {
           const line = rawLine.trim();
           const field = (TITLE_FIELD_RE.exec(line) ?? TITLE_DRAWING_FIELD_RE.exec(line))?.[0].trim().toLowerCase();
+          const partNumber = TITLE_PART_NUMBER_RE.exec(line)?.[0].trim().toLowerCase();
           if (field) titleFields.add(field);
-          if (!field && PART_NAME_PATTERNS.some((re) => re.test(line))) hasPartLabel = true;
+          else if (partNumber && !QTY_PATTERNS.some((re) => re.test(line)) &&
+            !(MATERIAL_PATTERNS.some((re) => re.test(line)) && THICKNESS_PATTERNS.some((re) => re.test(line)))) {
+            titleFields.add(partNumber);
+          } else if (PART_NAME_PATTERNS.some((re) => re.test(line))) hasPartLabel = true;
           if (!/\d/.test(line)) {
             for (const column of PART_LIST_COLUMNS) if (column.test(line)) columns.add(column);
           }

@@ -361,12 +361,14 @@ describe('Split Parts Studio Engine (SPLITPARTS)', () => {
 
   it.each([
     'text', 'mtext', 'leader', 'inside text', 'square cutout', 'standalone', 'duplicate', 'mtext above', 'text left', 'part number',
+    'standalone center', 'standalone repeated center', 'inside part number', 'inside position number', 'face leader',
   ])('keeps the plate, cutout and marking with one position (%s)', (kind) => {
     const doc = createBlankDocument('Corner plate with hole', 'mm');
-    if (kind !== 'standalone') addRect(doc, 0, 0, 420, 297, 'RAMME');
+    if (!kind.startsWith('standalone')) addRect(doc, 0, 0, 420, 297, 'RAMME');
     const plate = addRect(doc, 20, 215, 100, 60, 'RAMME');
-    const hole = kind === 'square cutout' ? addRect(doc, 68, 238, 10, 10, 'RAMME') :
-      kind === 'inside text' ? addCircle(doc, 70, 245, 8, 'RAMME') : addCircle(doc, 33, 225, 5, 'RAMME');
+    const square = ['square cutout', 'standalone center', 'standalone repeated center', 'inside part number', 'inside position number', 'face leader'].includes(kind);
+    const hole = square ? addRect(doc, 68, 238, 10, 10, 'RAMME') : kind === 'inside text' ?
+      addCircle(doc, 70, 245, 8, 'RAMME') : addCircle(doc, 33, 225, 5, 'RAMME');
     const line = createId();
     doc.entities.push({ ...makeBaseProps(doc), id: line, layer: 'RAMME', type: 'line', p1: { x: 28, y: 250 }, p2: { x: 46, y: 268 } });
     const text = 'Pos 7 Plade S235 5mm 2 stk';
@@ -376,25 +378,33 @@ describe('Split Parts Studio Engine (SPLITPARTS)', () => {
       doc.entities.push({ ...makeBaseProps(doc), id: label, type: 'mtext', layer: 'RAMME',
         position: { x: 25, y: kind === 'mtext above' ? 293.2 : 208 },
         text: 'Pos 7 Plade\\PS235 5mm\\P2 stk', height: 4, width: 120, lineSpacing: 1.35, rotation: 0 });
-    } else if (kind === 'leader') {
+    } else if (kind === 'leader' || kind === 'face leader') {
       label = createId();
+      const points = kind === 'leader' ? [{ x: 35, y: 215 }, { x: 35, y: 195 }, { x: 60, y: 195 }] :
+        [{ x: 65, y: 245 }, { x: 140, y: 245 }, { x: 155, y: 245 }];
       doc.entities.push({ ...makeBaseProps(doc), id: label, type: 'leader', layer: 'RAMME', text, textHeight: 4,
-        points: [{ x: 35, y: 215 }, { x: 35, y: 195 }, { x: 60, y: 195 }] });
+        points });
     } else if (kind === 'inside text' || kind === 'standalone') {
       label = addText(doc, kind === 'standalone' ? 25 : 50, kind === 'standalone' ? 221 : 243, text, 'RAMME', 4);
+    } else if (kind === 'standalone center' || kind === 'standalone repeated center') {
+      label = addText(doc, 52, 248, text, 'TEXT', 4);
+    } else if (kind === 'inside part number' || kind === 'inside position number') {
+      const decorated = kind === 'inside part number' ? 'Part No. 7' : 'Pos. nr. 7';
+      label = addText(doc, 25, 225, `${decorated} Plade S235 5mm 2 stk`, 'TEXT', 4);
     } else if (kind === 'text left') {
       label = addText(doc, -45, 240, text, 'RAMME', 4);
     } else {
       label = addText(doc, 25, 209, kind === 'part number' ? 'Part No. 7 Plade S235 5mm 2 stk' : text, 'RAMME', 4);
     }
-    const labels = kind === 'duplicate' ? [label, addText(doc, 26, 262, text, 'RAMME', 4)] : [label];
+    const labels = kind === 'duplicate' ? [label, addText(doc, 26, 262, text, 'RAMME', 4)] :
+      kind === 'standalone repeated center' ? [label, addText(doc, 52, 254, text, 'TEXT', 4)] : [label];
     const profile = createDefaultSplitProfile();
     for (const entityIds of [undefined, [plate, hole, line], [plate, hole, line, ...labels]]) {
       const analysis = analyzeSplitParts(doc, profile, { entityIds });
       const batch = buildSplitPartsExportBatch(doc, analysis, profile);
       expect(batch.artifacts.map(({ serialized }) => serialized.fileName)).toEqual(['7_Plade_S235_5mm_2x.dxf']);
       const exported = parseDxf(new TextDecoder().decode(batch.artifacts[0].serialized.bytes));
-      expect(exported.entities.map(({ type }) => type).sort()).toEqual(kind === 'square cutout' ?
+      expect(exported.entities.map(({ type }) => type).sort()).toEqual(square ?
         ['line', 'polyline', 'polyline'] : ['circle', 'line', 'polyline']);
       expect(batch.bomCsv?.content).toContain(';S235;5mm;2;100;60;');
       expect(previewSplitCleanupTexts(doc, resolveSplitPartsForExport(doc, analysis, profile), Boolean(entityIds))
@@ -413,9 +423,9 @@ describe('Split Parts Studio Engine (SPLITPARTS)', () => {
     if (outerLayer === 'A3') doc.layers.push({ ...doc.layers[0], name: 'A3', visible: false });
     addRect(doc, 0, 0, 297, 210, outerLayer);
     addRect(doc, 5, 5, 287, 200, marginLayer);
-    addCircle(doc, 80, 100, 25);
-    if (washer) addCircle(doc, 80, 100, 8);
-    const label = addText(doc, 55, 65, 'Pos 1 Skive S235 5mm 4 stk', 'TEXT', 4);
+    addCircle(doc, 39, 100, 25);
+    if (washer) addCircle(doc, 39, 100, 8);
+    const label = addText(doc, 9, 65, 'Pos 1 Skive S235 5mm 4 stk', 'TEXT', 4);
     const profile = createDefaultSplitProfile();
     const analysis = analyzeSplitParts(doc, profile);
     const batch = buildSplitPartsExportBatch(doc, analysis, profile);
@@ -430,10 +440,10 @@ describe('Split Parts Studio Engine (SPLITPARTS)', () => {
   it('uses the leader tip to name a round blank without retaining the sheet', () => {
     const doc = createBlankDocument('Round blank with a leader', 'mm');
     addRect(doc, 0, 0, 420, 297, 'RAMME');
-    addCircle(doc, 200, 150, 40);
+    addCircle(doc, 50, 150, 40);
     const label = createId();
     doc.entities.push({ ...makeBaseProps(doc), id: label, type: 'leader', layer: 'TEXT', textHeight: 4,
-      text: 'Pos 1 Skive S235 5mm 2 stk', points: [{ x: 240.5, y: 150 }, { x: 255, y: 165 }, { x: 270, y: 165 }] });
+      text: 'Pos 1 Skive S235 5mm 2 stk', points: [{ x: 9.5, y: 150 }, { x: 30, y: 168 }, { x: 50, y: 168 }] });
     const profile = createDefaultSplitProfile();
     const analysis = analyzeSplitParts(doc, profile);
     const batch = buildSplitPartsExportBatch(doc, analysis, profile);
@@ -443,6 +453,39 @@ describe('Split Parts Studio Engine (SPLITPARTS)', () => {
     expect(batch.bomCsv?.content).toContain(';S235;5mm;2;80;80;');
     expect(previewSplitCleanupTexts(doc, resolveSplitPartsForExport(doc, analysis, profile), false)
       .map(({ id }) => id)).toEqual([label]);
+  });
+
+  it.each(['title field', 'edge list', 'unlabelled pair', 'labelled single'])('keeps the A3 frame out of the cut with a loose %s', (kind) => {
+    const doc = createBlankDocument('A3 sheet with text near the edge', 'mm');
+    addRect(doc, 0, 0, 420, 297, 'RAMME');
+    const intended: string[] = [];
+    if (kind === 'title field' || kind === 'edge list') {
+      addCircle(doc, 150, 150, 40);
+      if (kind === 'title field') {
+        addText(doc, 300, 18, 'CUSTOMER: ACME', 'TEXT', 3.5);
+        addText(doc, 300, 8, 'Part No. AB-4711', 'TEXT', 3.5);
+      } else addText(doc, 20, 10, 'Pos 1 Skive S235 5mm 4 stk', 'TEXT', 3.5);
+    } else {
+      addRect(doc, 40, 120, 60, 40);
+      addRect(doc, 160, 120, 60, 40);
+      const hasLabel = kind === 'labelled single';
+      if (hasLabel) intended.push(addText(doc, 45, 112, 'Pos 1 Lasche S235 3mm 2 stk', 'TEXT', 3.5));
+      addText(doc, 20, 285, hasLabel ? 'Pos 1 laserskaeres' : 'Pos 1-2 laserskaeres', 'TEXT', 3.5);
+    }
+    const profile = createDefaultSplitProfile();
+    const analysis = analyzeSplitParts(doc, profile);
+    const batch = buildSplitPartsExportBatch(doc, analysis, profile);
+    const filenames = {
+      'title field': ['Part_01_1x.dxf'], 'edge list': ['Part_01_1x.dxf'],
+      'unlabelled pair': ['Part_01_1x.dxf', 'Part_02_1x.dxf'], 'labelled single': ['1_Lasche_S235_3mm_2x.dxf', 'Part_02_1x.dxf'],
+    };
+    expect(batch.artifacts.map(({ serialized }) => serialized.fileName)).toEqual(filenames[kind as keyof typeof filenames]);
+    for (const { serialized } of batch.artifacts) {
+      const exported = parseDxf(new TextDecoder().decode(serialized.bytes));
+      expect(exported.entities.map(({ type }) => type)).toEqual(kind === 'title field' || kind === 'edge list' ? ['circle'] : ['polyline']);
+    }
+    expect(previewSplitCleanupTexts(doc, resolveSplitPartsForExport(doc, analysis, profile), false)
+      .map(({ id }) => id)).toEqual(intended);
   });
 
   it.each(['NOTE: NO SHARP EDGES', 'Pos 1-2 laserskaeres', 'Tegn. nr. 4711'])(
