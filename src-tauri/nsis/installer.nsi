@@ -398,6 +398,24 @@ Function .onInit
 
 
   !if "${INSTALLMODE}" == "both"
+    ; Prevent MultiUser.nsh from popping a modal error dialog under /P when an unprivileged caller
+    ; passes /AllUsers (uses GetOptions to match MultiUser.nsh's own switch matcher).
+    ${If} $PassiveMode = 1
+    ${AndIfNot} ${Silent}
+      ${GetOptions} $CMDLINE "/AllUsers" $0
+      ${IfNot} ${Errors}
+        Call Desk2DIsElevatedProcess
+        Pop $0
+        UserInfo::GetAccountType
+        Pop $1
+        ${If} $0 != "1"
+        ${OrIf} $1 != "Admin"
+          System::Call 'kernel32::OutputDebugStringW(w "Desk2D install: passive /AllUsers rejected without elevation")'
+          SetErrorLevel 1
+          Quit
+        ${EndIf}
+      ${EndIf}
+    ${EndIf}
     !insertmacro MULTIUSER_INIT
   !endif
 
@@ -411,8 +429,10 @@ Function .onInit
   ; Supported synchronous uninstall entry point for unattended automation that needs exact worker
   ; exit codes (including 79 if AppData recovery diagnostics fail) without NSIS bootstrap detachment:
   ;   Desk2D-setup.exe /DESK2D_UNINSTALL [/AllUsers|/CurrentUser] [/S|/P] [/DELETEAPPDATA]
-  ${GetOptions} $CMDLINE "/DESK2D_UNINSTALL" $0
-  ${IfNot} ${Errors}
+  Push "/DESK2D_UNINSTALL"
+  Call Desk2DHasExactCmdSwitch
+  Pop $0
+  ${If} $0 == "1"
     !insertmacro Desk2DRunSyncUninstall
   ${EndIf}
   ; For in-app /UPDATE runs, validate /DESK2D_TARGET and WiX/MSI conflicts in .onInit
@@ -727,18 +747,36 @@ Function .onInstSuccess
 FunctionEnd
 
 Function un.onInit
-  !insertmacro SetContext
-
-  !if "${INSTALLMODE}" == "both"
-    !insertmacro MULTIUSER_UNINIT
-  !endif
-
-  !insertmacro MUI_UNGETLANGUAGE
-
   ${GetOptions} $CMDLINE "/P" $PassiveMode
   ${IfNot} ${Errors}
     StrCpy $PassiveMode 1
   ${EndIf}
+
+  !insertmacro SetContext
+
+  !if "${INSTALLMODE}" == "both"
+    ; Prevent MultiUser.nsh from popping a modal error dialog under /P when an unprivileged caller
+    ; passes /AllUsers to uninstall.exe (uses GetOptions to match MultiUser.nsh's own switch matcher).
+    ${If} $PassiveMode = 1
+    ${AndIfNot} ${Silent}
+      ${GetOptions} $CMDLINE "/AllUsers" $0
+      ${IfNot} ${Errors}
+        Call un.Desk2DIsElevatedProcess
+        Pop $0
+        UserInfo::GetAccountType
+        Pop $1
+        ${If} $0 != "1"
+        ${OrIf} $1 != "Admin"
+          System::Call 'kernel32::OutputDebugStringW(w "Desk2D uninstall: passive /AllUsers rejected without elevation")'
+          SetErrorLevel 1
+          Quit
+        ${EndIf}
+      ${EndIf}
+    ${EndIf}
+    !insertmacro MULTIUSER_UNINIT
+  !endif
+
+  !insertmacro MUI_UNGETLANGUAGE
 
   ${GetOptions} $CMDLINE "/UPDATE" $UpdateMode
   ${IfNot} ${Errors}
@@ -746,9 +784,12 @@ Function un.onInit
   ${EndIf}
 
   ; Delete app data without user interaction (e.g. in silent or passive mode),
-  ; also pre-checks the `Delete app data` check box in interactive mode
-  ${GetOptions} $CMDLINE "/DELETEAPPDATA" $DeleteAppDataCheckboxState
-  ${IfNot} ${Errors}
+  ; also pre-checks the `Delete app data` check box in interactive mode.
+  ; Require exact standalone /DELETEAPPDATA switch (rejects /DELETEAPPDATA=false etc.).
+  Push "/DELETEAPPDATA"
+  Call un.Desk2DHasExactCmdSwitch
+  Pop $0
+  ${If} $0 == "1"
     StrCpy $DeleteAppDataCheckboxState 1
   ${EndIf}
 

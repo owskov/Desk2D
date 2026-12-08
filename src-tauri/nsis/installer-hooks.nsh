@@ -94,6 +94,72 @@ Function un.Desk2DNormalizeDir
   !insertmacro Desk2DNormalizeDirBody "un"
 FunctionEnd
 
+; Exact case-insensitive standalone command-line switch matcher backed by Win32 GetCommandLineW +
+; CommandLineToArgvW (skips argv[0] executable path, avoids NSIS GetOptions prefix collisions such
+; as "/DELETEAPPDATA=false" or "/DESK2D_UNINSTALL_FOO", and is immune to 1024-char $CMDLINE caps).
+; Stack in:  Push "/SWITCH"; Call [un.]Desk2DHasExactCmdSwitch; Pop $found ("1" or "0")
+; Preserves $0-$7.
+!macro Desk2DHasExactCmdSwitchBody SFX
+  Exch $0 ; $0 = target switch (e.g. "/DESK2D_UNINSTALL")
+  Push $1 ; lpCmdLine
+  Push $2 ; argc
+  Push $3 ; argv
+  Push $4 ; result ("0" or "1")
+  Push $5 ; loop index
+  Push $6 ; scratch addr / cmp
+  Push $7 ; argv[i] pointer
+
+  StrCpy $4 "0"
+  StrCmp $0 "" desk2d_sw_done_${SFX}
+  System::Call 'kernel32::GetCommandLineW() p .r1'
+  StrCmp $1 "0" desk2d_sw_done_${SFX}
+  StrCmp $1 "" desk2d_sw_done_${SFX}
+  StrCpy $2 0
+  System::Call 'shell32::CommandLineToArgvW(p r1, *i .r2) p .r3'
+  StrCmp $3 "0" desk2d_sw_done_${SFX}
+  StrCmp $3 "" desk2d_sw_done_${SFX}
+
+  ; Start at index 1 (skip argv[0] = executable path).
+  StrCpy $5 1
+desk2d_sw_loop_${SFX}:
+  IntCmp $5 $2 desk2d_sw_free_${SFX} 0 desk2d_sw_free_${SFX}
+  System::Int64Op $5 * ${NSIS_PTR_SIZE}
+  Pop $6
+  System::Int64Op $3 + $6
+  Pop $6
+  System::Call '*$6(p .r7)'
+  StrCmp $7 "0" desk2d_sw_next_${SFX}
+  StrCmp $7 "" desk2d_sw_next_${SFX}
+  System::Call 'kernel32::lstrcmpiW(p r7, w r0) i .r6'
+  IntCmp $6 0 desk2d_sw_found_${SFX}
+desk2d_sw_next_${SFX}:
+  IntOp $5 $5 + 1
+  Goto desk2d_sw_loop_${SFX}
+
+desk2d_sw_found_${SFX}:
+  StrCpy $4 "1"
+desk2d_sw_free_${SFX}:
+  System::Call 'kernel32::LocalFree(p r3)'
+desk2d_sw_done_${SFX}:
+  StrCpy $0 $4
+  Pop $7
+  Pop $6
+  Pop $5
+  Pop $4
+  Pop $3
+  Pop $2
+  Pop $1
+  Exch $0
+!macroend
+
+Function Desk2DHasExactCmdSwitch
+  !insertmacro Desk2DHasExactCmdSwitchBody "inst"
+FunctionEnd
+
+Function un.Desk2DHasExactCmdSwitch
+  !insertmacro Desk2DHasExactCmdSwitchBody "un"
+FunctionEnd
+
 ; Returns "1" iff the normalized path on top of the stack is an absolute non-root local drive path
 ; (e.g. "C:\Program Files\Desk2D", rejecting ".", relative paths, bare "C:", and network/UNC roots).
 ; Preserves $0-$2.
@@ -422,7 +488,7 @@ FunctionEnd
 ; Explicitly queries the current process token for TokenElevation (Win32 TokenInformationClass = 20).
 ; Stack out: "1" if elevated (TokenIsElevated != 0), "0" if confirmed not elevated, "2" on any
 ; token/API lookup failure (callers MUST fail closed when != "0"). Preserves $0-$3.
-Function Desk2DIsElevatedProcess
+!macro Desk2DIsElevatedProcessBody SFX
   Push $0 ; hProc / result
   Push $1 ; hToken
   Push $2 ; TokenIsElevated / rc
@@ -432,32 +498,40 @@ Function Desk2DIsElevatedProcess
   System::Call 'kernel32::GetCurrentProcess() p .r0'
   ; TOKEN_QUERY = 0x0008
   System::Call 'advapi32::OpenProcessToken(p r0, i 0x0008, *p .r1) i .r3'
-  IntCmp $3 0 desk2d_elev_err
-  StrCmp $1 "0" desk2d_elev_err
-  StrCmp $1 "-1" desk2d_elev_err
+  IntCmp $3 0 desk2d_elev_err_${SFX}
+  StrCmp $1 "0" desk2d_elev_err_${SFX}
+  StrCmp $1 "-1" desk2d_elev_err_${SFX}
 
   StrCpy $2 0
   StrCpy $3 0
   ; TokenElevation = 20, sizeof(TOKEN_ELEVATION) = 4
   System::Call 'advapi32::GetTokenInformation(p r1, i 20, *i .r2, i 4, *i .r3) i .r0'
   System::Call 'kernel32::CloseHandle(p r1)'
-  IntCmp $0 0 desk2d_elev_err
-  IntCmp $3 4 0 desk2d_elev_err desk2d_elev_err
-  IntCmp $2 0 desk2d_elev_no desk2d_elev_yes desk2d_elev_yes
+  IntCmp $0 0 desk2d_elev_err_${SFX}
+  IntCmp $3 4 0 desk2d_elev_err_${SFX} desk2d_elev_err_${SFX}
+  IntCmp $2 0 desk2d_elev_no_${SFX} desk2d_elev_yes_${SFX} desk2d_elev_yes_${SFX}
 
-desk2d_elev_yes:
+desk2d_elev_yes_${SFX}:
   StrCpy $0 "1"
-  Goto desk2d_elev_done
-desk2d_elev_no:
+  Goto desk2d_elev_done_${SFX}
+desk2d_elev_no_${SFX}:
   StrCpy $0 "0"
-  Goto desk2d_elev_done
-desk2d_elev_err:
+  Goto desk2d_elev_done_${SFX}
+desk2d_elev_err_${SFX}:
   StrCpy $0 "2"
-desk2d_elev_done:
+desk2d_elev_done_${SFX}:
   Pop $3
   Pop $2
   Pop $1
   Exch $0
+!macroend
+
+Function Desk2DIsElevatedProcess
+  !insertmacro Desk2DIsElevatedProcessBody "inst"
+FunctionEnd
+
+Function un.Desk2DIsElevatedProcess
+  !insertmacro Desk2DIsElevatedProcessBody "un"
 FunctionEnd
 
 ; Prunes stale dead/recycled/malformed PID values from <root>\Software\Desk2D_NsisActive while
@@ -886,9 +960,9 @@ FunctionEnd
 
 ; Checks whether the given path or ANY ancestor directory up to the drive root has
 ; FILE_ATTRIBUTE_REPARSE_POINT (0x0400).
-; Stack in:  Push path; Call Desk2DHasReparsePointInPath; Pop $hasReparse
+; Stack in:  Push path; Call [un.]Desk2DHasReparsePointInPath; Pop $hasReparse
 ; Stack out: "1" if any reparse point is detected, "0" if clean. Preserves $0-$4.
-Function Desk2DHasReparsePointInPath
+!macro Desk2DHasReparsePointInPathBody SFX PFX
   Exch $0 ; $0 = current path
   Push $1
   Push $2
@@ -896,65 +970,73 @@ Function Desk2DHasReparsePointInPath
   Push $4
 
   Push $0
-  Call Desk2DNormalizeDir
+  Call ${PFX}Desk2DNormalizeDir
   Pop $0
-  StrCmp $0 "" desk2d_rp_clean
+  StrCmp $0 "" desk2d_rp_clean_${SFX}
 
-desk2d_rp_loop:
+desk2d_rp_loop_${SFX}:
   System::Call 'kernel32::GetFileAttributesW(w r0) i .r2'
-  IntCmp $2 -1 desk2d_rp_parent
+  IntCmp $2 -1 desk2d_rp_parent_${SFX}
   IntOp $3 $2 & 0x0400
-  IntCmp $3 0 desk2d_rp_parent desk2d_rp_found desk2d_rp_found
+  IntCmp $3 0 desk2d_rp_parent_${SFX} desk2d_rp_found_${SFX} desk2d_rp_found_${SFX}
 
-desk2d_rp_parent:
+desk2d_rp_parent_${SFX}:
   StrLen $1 $0
-  IntCmp $1 3 desk2d_rp_check_root desk2d_rp_check_root
+  IntCmp $1 3 desk2d_rp_check_root_${SFX} desk2d_rp_check_root_${SFX}
   ; Scan backwards for last '\'
   StrCpy $2 $1
-desk2d_rp_scan:
+desk2d_rp_scan_${SFX}:
   IntOp $2 $2 - 1
-  IntCmp $2 0 desk2d_rp_clean desk2d_rp_clean
+  IntCmp $2 0 desk2d_rp_clean_${SFX} desk2d_rp_clean_${SFX}
   StrCpy $4 $0 1 $2
-  StrCmp $4 "\" desk2d_rp_cut
-  StrCmp $4 "/" desk2d_rp_cut desk2d_rp_scan
-desk2d_rp_cut:
+  StrCmp $4 "\" desk2d_rp_cut_${SFX}
+  StrCmp $4 "/" desk2d_rp_cut_${SFX} desk2d_rp_scan_${SFX}
+desk2d_rp_cut_${SFX}:
   StrCpy $0 $0 $2
   StrLen $1 $0
-  IntCmp $1 2 0 desk2d_rp_loop desk2d_rp_loop
+  IntCmp $1 2 0 desk2d_rp_loop_${SFX} desk2d_rp_loop_${SFX}
   ; Check drive root "X:\"
   StrCpy $0 "$0\"
-  Goto desk2d_rp_loop
+  Goto desk2d_rp_loop_${SFX}
 
-desk2d_rp_check_root:
+desk2d_rp_check_root_${SFX}:
   ; If $0 is "X:" (len 2), also inspect "X:\" once before finishing.
   StrLen $1 $0
-  IntCmp $1 2 0 desk2d_rp_clean desk2d_rp_clean
+  IntCmp $1 2 0 desk2d_rp_clean_${SFX} desk2d_rp_clean_${SFX}
   StrCpy $0 "$0\"
   System::Call 'kernel32::GetFileAttributesW(w r0) i .r2'
-  IntCmp $2 -1 desk2d_rp_clean
+  IntCmp $2 -1 desk2d_rp_clean_${SFX}
   IntOp $3 $2 & 0x0400
-  IntCmp $3 0 desk2d_rp_clean desk2d_rp_found desk2d_rp_found
+  IntCmp $3 0 desk2d_rp_clean_${SFX} desk2d_rp_found_${SFX} desk2d_rp_found_${SFX}
 
-desk2d_rp_found:
+desk2d_rp_found_${SFX}:
   StrCpy $0 "1"
-  Goto desk2d_rp_done
-desk2d_rp_clean:
+  Goto desk2d_rp_done_${SFX}
+desk2d_rp_clean_${SFX}:
   StrCpy $0 "0"
-desk2d_rp_done:
+desk2d_rp_done_${SFX}:
   Pop $4
   Pop $3
   Pop $2
   Pop $1
   Exch $0
+!macroend
+
+Function Desk2DHasReparsePointInPath
+  !insertmacro Desk2DHasReparsePointInPathBody "inst" ""
+FunctionEnd
+
+Function un.Desk2DHasReparsePointInPath
+  !insertmacro Desk2DHasReparsePointInPathBody "un" "un."
 FunctionEnd
 
 ; Checks whether a Windows SID pointer matches a trusted administrative principal:
 ;   S-1-5-18 (SYSTEM), S-1-5-32-544 (BUILTIN\Administrators),
 ;   S-1-5-80-956008885-3418522649-1831038044-1853292631-2271478464 (TrustedInstaller),
 ;   or (only when allowCreatorOwner == "1") S-1-3-0 (CREATOR OWNER for INHERIT_ONLY ACEs).
-; Stack in:  Push pSid; Push allowCreatorOwner; Call Desk2DIsTrustedAdminSid; Pop $ok
+; Stack in:  Push pSid; Push allowCreatorOwner; Call [un.]Desk2DIsTrustedAdminSid; Pop $ok
 ; Stack out: "1" if trusted, "0" otherwise. Preserves $0-$5.
-Function Desk2DIsTrustedAdminSid
+!macro Desk2DIsTrustedAdminSidBody SFX
   Exch $1 ; allowCreatorOwner
   Exch
   Exch $0 ; pSid
@@ -963,47 +1045,47 @@ Function Desk2DIsTrustedAdminSid
   Push $4
   Push $5
 
-  StrCmp $0 "" desk2d_tsid_no
-  StrCmp $0 "0" desk2d_tsid_no
+  StrCmp $0 "" desk2d_tsid_no_${SFX}
+  StrCmp $0 "0" desk2d_tsid_no_${SFX}
 
   ; 1. NT AUTHORITY\SYSTEM
   System::Call 'advapi32::ConvertStringSidToSidW(w "S-1-5-18", *p .r3) i .r4'
-  IntCmp $4 0 desk2d_tsid_chk_admin
+  IntCmp $4 0 desk2d_tsid_chk_admin_${SFX}
   System::Call 'advapi32::EqualSid(p r0, p r3) i .r5'
   System::Call 'kernel32::LocalFree(p r3)'
-  IntCmp $5 0 desk2d_tsid_chk_admin desk2d_tsid_yes desk2d_tsid_yes
+  IntCmp $5 0 desk2d_tsid_chk_admin_${SFX} desk2d_tsid_yes_${SFX} desk2d_tsid_yes_${SFX}
 
-desk2d_tsid_chk_admin:
+desk2d_tsid_chk_admin_${SFX}:
   ; 2. BUILTIN\Administrators
   System::Call 'advapi32::ConvertStringSidToSidW(w "S-1-5-32-544", *p .r3) i .r4'
-  IntCmp $4 0 desk2d_tsid_chk_ti
+  IntCmp $4 0 desk2d_tsid_chk_ti_${SFX}
   System::Call 'advapi32::EqualSid(p r0, p r3) i .r5'
   System::Call 'kernel32::LocalFree(p r3)'
-  IntCmp $5 0 desk2d_tsid_chk_ti desk2d_tsid_yes desk2d_tsid_yes
+  IntCmp $5 0 desk2d_tsid_chk_ti_${SFX} desk2d_tsid_yes_${SFX} desk2d_tsid_yes_${SFX}
 
-desk2d_tsid_chk_ti:
+desk2d_tsid_chk_ti_${SFX}:
   ; 3. NT SERVICE\TrustedInstaller
   System::Call 'advapi32::ConvertStringSidToSidW(w "S-1-5-80-956008885-3418522649-1831038044-1853292631-2271478464", *p .r3) i .r4'
-  IntCmp $4 0 desk2d_tsid_chk_co
+  IntCmp $4 0 desk2d_tsid_chk_co_${SFX}
   System::Call 'advapi32::EqualSid(p r0, p r3) i .r5'
   System::Call 'kernel32::LocalFree(p r3)'
-  IntCmp $5 0 desk2d_tsid_chk_co desk2d_tsid_yes desk2d_tsid_yes
+  IntCmp $5 0 desk2d_tsid_chk_co_${SFX} desk2d_tsid_yes_${SFX} desk2d_tsid_yes_${SFX}
 
-desk2d_tsid_chk_co:
-  StrCmp $1 "1" 0 desk2d_tsid_no
+desk2d_tsid_chk_co_${SFX}:
+  StrCmp $1 "1" 0 desk2d_tsid_no_${SFX}
   ; 4. CREATOR OWNER (permitted only on INHERIT_ONLY_ACE when owner and effective writers are admin-only)
   System::Call 'advapi32::ConvertStringSidToSidW(w "S-1-3-0", *p .r3) i .r4'
-  IntCmp $4 0 desk2d_tsid_no
+  IntCmp $4 0 desk2d_tsid_no_${SFX}
   System::Call 'advapi32::EqualSid(p r0, p r3) i .r5'
   System::Call 'kernel32::LocalFree(p r3)'
-  IntCmp $5 0 desk2d_tsid_no desk2d_tsid_yes desk2d_tsid_yes
+  IntCmp $5 0 desk2d_tsid_no_${SFX} desk2d_tsid_yes_${SFX} desk2d_tsid_yes_${SFX}
 
-desk2d_tsid_yes:
+desk2d_tsid_yes_${SFX}:
   StrCpy $0 "1"
-  Goto desk2d_tsid_done
-desk2d_tsid_no:
+  Goto desk2d_tsid_done_${SFX}
+desk2d_tsid_no_${SFX}:
   StrCpy $0 "0"
-desk2d_tsid_done:
+desk2d_tsid_done_${SFX}:
   Pop $5
   Pop $4
   Pop $3
@@ -1011,10 +1093,17 @@ desk2d_tsid_done:
   Exch $0
   Exch
   Pop $1
+!macroend
+
+Function Desk2DIsTrustedAdminSid
+  !insertmacro Desk2DIsTrustedAdminSidBody "inst"
 FunctionEnd
 
-; Verifies an elevated /UPDATE target directory (including every ancestor directory AND the
-; volume root "X:\"):
+Function un.Desk2DIsTrustedAdminSid
+  !insertmacro Desk2DIsTrustedAdminSidBody "un"
+FunctionEnd
+
+; Verifies an elevated target directory (including every ancestor directory AND the volume root "X:\"):
 ;   1. Rejects UNC paths and any reparse point anywhere along the path (including drive root).
 ;   2. Every non-root directory has a trusted admin Owner (SYSTEM / Administrators / TrustedInstaller),
 ;      a non-null DACL, and ZERO write/modify/create/delete/DACL/owner bits (0x500D0156) granted to
@@ -1023,9 +1112,9 @@ FunctionEnd
 ;      (non-INHERIT_ONLY) rename/delete-child/DACL/owner/write bits (0x500D0152) granted to any
 ;      non-admin SID.
 ; Uses System::Int64Op for x64-safe pointer arithmetic (pAce + 8).
-; Stack in:  Push dir; Call Desk2DIsTrustedElevatedDir; Pop $ok
+; Stack in:  Push dir; Call [un.]Desk2DIsTrustedElevatedDir; Pop $ok
 ; Stack out: "1" if trusted, "0" if untrusted or unreadable (fail-closed). Preserves $0-$9, $R0-$R5.
-Function Desk2DIsTrustedElevatedDir
+!macro Desk2DIsTrustedElevatedDirBody SFX PFX
   Exch $0 ; $0 = current directory
   Push $1
   Push $2
@@ -1044,75 +1133,69 @@ Function Desk2DIsTrustedElevatedDir
   Push $R5 ; "0" = non-root directory, "1" = volume root ("X:\")
 
   Push $0
-  Call Desk2DNormalizeDir
+  Call ${PFX}Desk2DNormalizeDir
   Pop $0
   StrLen $1 $0
-  IntCmp $1 3 desk2d_tdir_fail desk2d_tdir_fail
+  IntCmp $1 3 desk2d_tdir_fail_${SFX} desk2d_tdir_fail_${SFX}
   ; Reject UNC paths ("\\server\share\...") consistently with Rust.
   StrCpy $1 $0 2
-  StrCmp $1 "\\" desk2d_tdir_fail
-  StrCmp $1 "//" desk2d_tdir_fail
+  StrCmp $1 "\\" desk2d_tdir_fail_${SFX}
+  StrCmp $1 "//" desk2d_tdir_fail_${SFX}
 
   ; 1. Reject any reparse point along the entire path.
   Push $0
-  Call Desk2DHasReparsePointInPath
+  Call ${PFX}Desk2DHasReparsePointInPath
   Pop $1
-  StrCmp $1 "0" 0 desk2d_tdir_fail
+  StrCmp $1 "0" 0 desk2d_tdir_fail_${SFX}
 
-  ; 2. Walk every directory component from $INSTDIR up to AND including the volume root ("X:\"):
-  ;    - Non-root directories ($R5="0"): Owner must be admin-only, DACL non-null, and ZERO write/
-  ;      create/delete/DACL/owner bits (0x500D0156) for non-admin SIDs (only IO CREATOR OWNER allowed).
-  ;    - Volume root ($R5="1"): Owner must be admin-only, DACL non-null, and ZERO effective
-  ;      (non-INHERIT_ONLY) rename/delete-child/DACL/owner/write bits (0x500D0152, blocking
-  ;      FILE_DELETE_CHILD=0x40 while permitting stock Windows C:\ FILE_APPEND_DATA=0x04) for
-  ;      non-admin SIDs.
+  ; 2. Walk every directory component from dir up to AND including the volume root ("X:\").
   StrCpy $R5 "0"
-desk2d_tdir_walk:
+desk2d_tdir_walk_${SFX}:
   StrCpy $4 0
   ; SE_FILE_OBJECT = 1, OWNER_SECURITY_INFORMATION | DACL_SECURITY_INFORMATION = 5
   System::Call 'advapi32::GetNamedSecurityInfoW(w r0, i 1, i 5, *p .r2, p 0, *p .r3, p 0, *p .r4) i .r5'
-  IntCmp $5 0 0 desk2d_tdir_free_fail desk2d_tdir_free_fail
-  StrCmp $2 "0" desk2d_tdir_free_fail
-  StrCmp $2 "" desk2d_tdir_free_fail
+  IntCmp $5 0 0 desk2d_tdir_free_fail_${SFX} desk2d_tdir_free_fail_${SFX}
+  StrCmp $2 "0" desk2d_tdir_free_fail_${SFX}
+  StrCmp $2 "" desk2d_tdir_free_fail_${SFX}
   ; NULL DACL grants Everyone Full Control -> fail closed.
-  StrCmp $3 "0" desk2d_tdir_free_fail
-  StrCmp $3 "" desk2d_tdir_free_fail
+  StrCmp $3 "0" desk2d_tdir_free_fail_${SFX}
+  StrCmp $3 "" desk2d_tdir_free_fail_${SFX}
 
   ; Owner must be SYSTEM, BUILTIN\Administrators, or TrustedInstaller.
   Push $2
   Push "0"
-  Call Desk2DIsTrustedAdminSid
+  Call ${PFX}Desk2DIsTrustedAdminSid
   Pop $5
-  StrCmp $5 "1" 0 desk2d_tdir_free_fail
+  StrCmp $5 "1" 0 desk2d_tdir_free_fail_${SFX}
 
   ; Read ACL_SIZE_INFORMATION (12 bytes: DWORD AceCount, AclBytesInUse, AclBytesFree)
   System::Alloc 12
   Pop $5
-  StrCmp $5 "0" desk2d_tdir_free_fail
-  StrCmp $5 "" desk2d_tdir_free_fail
+  StrCmp $5 "0" desk2d_tdir_free_fail_${SFX}
+  StrCmp $5 "" desk2d_tdir_free_fail_${SFX}
   System::Call 'advapi32::GetAclInformation(p r3, p r5, i 12, i 2) i .r6'
-  IntCmp $6 0 desk2d_tdir_freebuf_fail
+  IntCmp $6 0 desk2d_tdir_freebuf_fail_${SFX}
   System::Call '*$5(i .r6)' ; $6 = AceCount
   System::Free $5
 
   StrCpy $7 0
-desk2d_tdir_ace_loop:
-  IntCmp $7 $6 desk2d_tdir_ace_done 0 desk2d_tdir_ace_done
+desk2d_tdir_ace_loop_${SFX}:
+  IntCmp $7 $6 desk2d_tdir_ace_done_${SFX} 0 desk2d_tdir_ace_done_${SFX}
   System::Call 'advapi32::GetAce(p r3, i r7, *p .r8) i .r9'
-  IntCmp $9 0 desk2d_tdir_free_fail
+  IntCmp $9 0 desk2d_tdir_free_fail_${SFX}
   ; ACCESS_ALLOWED_ACE: BYTE AceType (+0), BYTE AceFlags (+1), WORD AceSize (+2), DWORD Mask (+4), SID (+8)
   System::Call '*$8(&i1 .r9, &i1 .R0, &i2, i .R1)'
   ; Fail closed on object/callback allow ACEs (5, 9, 11).
-  IntCmp $9 5 desk2d_tdir_free_fail
-  IntCmp $9 9 desk2d_tdir_free_fail
-  IntCmp $9 11 desk2d_tdir_free_fail
+  IntCmp $9 5 desk2d_tdir_free_fail_${SFX}
+  IntCmp $9 9 desk2d_tdir_free_fail_${SFX}
+  IntCmp $9 11 desk2d_tdir_free_fail_${SFX}
   ; Only ACCESS_ALLOWED_ACE_TYPE (0) grants permissions.
-  IntCmp $9 0 0 desk2d_tdir_ace_next desk2d_tdir_ace_next
+  IntCmp $9 0 0 desk2d_tdir_ace_next_${SFX} desk2d_tdir_ace_next_${SFX}
 
-  StrCmp $R5 "1" desk2d_tdir_ace_root
+  StrCmp $R5 "1" desk2d_tdir_ace_root_${SFX}
   ; Non-root directory write/modify/create/delete/DACL/owner bits: 0x500D0156
   IntOp $R2 $R1 & 0x500D0156
-  IntCmp $R2 0 desk2d_tdir_ace_next
+  IntCmp $R2 0 desk2d_tdir_ace_next_${SFX}
 
   ; Compute pSid = pAce + 8 using 64-bit-safe System::Int64Op (safe on x86 and x64).
   System::Int64Op $8 + 8
@@ -1124,64 +1207,63 @@ desk2d_tdir_ace_loop:
     StrCpy $R4 "1"
   Push $R2
   Push $R4
-  Call Desk2DIsTrustedAdminSid
+  Call ${PFX}Desk2DIsTrustedAdminSid
   Pop $R3
-  StrCmp $R3 "1" desk2d_tdir_ace_next desk2d_tdir_free_fail
+  StrCmp $R3 "1" desk2d_tdir_ace_next_${SFX} desk2d_tdir_free_fail_${SFX}
 
-desk2d_tdir_ace_root:
+desk2d_tdir_ace_root_${SFX}:
   ; Volume root ("X:\"): ignore INHERIT_ONLY_ACE (0x08), which does not apply to X:\ itself.
   IntOp $R3 $R0 & 0x08
-  IntCmp $R3 0 0 desk2d_tdir_ace_next desk2d_tdir_ace_next
+  IntCmp $R3 0 0 desk2d_tdir_ace_next_${SFX} desk2d_tdir_ace_next_${SFX}
   ; Check root-rename/delete-child/DACL/owner/write bits: 0x500D0152
-  ; (blocks FILE_DELETE_CHILD=0x40, DELETE, WRITE_DAC, WRITE_OWNER, GENERIC_WRITE/ALL, etc.)
   IntOp $R2 $R1 & 0x500D0152
-  IntCmp $R2 0 desk2d_tdir_ace_next
+  IntCmp $R2 0 desk2d_tdir_ace_next_${SFX}
   System::Int64Op $8 + 8
   Pop $R2
   Push $R2
   Push "0"
-  Call Desk2DIsTrustedAdminSid
+  Call ${PFX}Desk2DIsTrustedAdminSid
   Pop $R3
-  StrCmp $R3 "1" 0 desk2d_tdir_free_fail
+  StrCmp $R3 "1" 0 desk2d_tdir_free_fail_${SFX}
 
-desk2d_tdir_ace_next:
+desk2d_tdir_ace_next_${SFX}:
   IntOp $7 $7 + 1
-  Goto desk2d_tdir_ace_loop
+  Goto desk2d_tdir_ace_loop_${SFX}
 
-desk2d_tdir_ace_done:
+desk2d_tdir_ace_done_${SFX}:
   System::Call 'kernel32::LocalFree(p r4)'
-  StrCmp $R5 "1" desk2d_tdir_ok
+  StrCmp $R5 "1" desk2d_tdir_ok_${SFX}
 
   ; Move up to parent directory component (and validate volume root "X:\" when len == 2).
   StrLen $1 $0
   StrCpy $2 $1
-desk2d_tdir_parent_scan:
+desk2d_tdir_parent_scan_${SFX}:
   IntOp $2 $2 - 1
-  IntCmp $2 0 desk2d_tdir_fail desk2d_tdir_fail
+  IntCmp $2 0 desk2d_tdir_fail_${SFX} desk2d_tdir_fail_${SFX}
   StrCpy $5 $0 1 $2
-  StrCmp $5 "\" desk2d_tdir_parent_cut
-  StrCmp $5 "/" desk2d_tdir_parent_cut desk2d_tdir_parent_scan
-desk2d_tdir_parent_cut:
+  StrCmp $5 "\" desk2d_tdir_parent_cut_${SFX}
+  StrCmp $5 "/" desk2d_tdir_parent_cut_${SFX} desk2d_tdir_parent_scan_${SFX}
+desk2d_tdir_parent_cut_${SFX}:
   StrCpy $0 $0 $2
   StrLen $1 $0
-  IntCmp $1 2 desk2d_tdir_enter_root desk2d_tdir_fail desk2d_tdir_walk
-desk2d_tdir_enter_root:
+  IntCmp $1 2 desk2d_tdir_enter_root_${SFX} desk2d_tdir_fail_${SFX} desk2d_tdir_walk_${SFX}
+desk2d_tdir_enter_root_${SFX}:
   StrCpy $0 "$0\"
   StrCpy $R5 "1"
-  Goto desk2d_tdir_walk
+  Goto desk2d_tdir_walk_${SFX}
 
-desk2d_tdir_freebuf_fail:
+desk2d_tdir_freebuf_fail_${SFX}:
   System::Free $5
-desk2d_tdir_free_fail:
-  StrCmp $4 "0" desk2d_tdir_fail
-  StrCmp $4 "" desk2d_tdir_fail
+desk2d_tdir_free_fail_${SFX}:
+  StrCmp $4 "0" desk2d_tdir_fail_${SFX}
+  StrCmp $4 "" desk2d_tdir_fail_${SFX}
   System::Call 'kernel32::LocalFree(p r4)'
-desk2d_tdir_fail:
+desk2d_tdir_fail_${SFX}:
   StrCpy $0 "0"
-  Goto desk2d_tdir_done
-desk2d_tdir_ok:
+  Goto desk2d_tdir_done_${SFX}
+desk2d_tdir_ok_${SFX}:
   StrCpy $0 "1"
-desk2d_tdir_done:
+desk2d_tdir_done_${SFX}:
   Pop $R5
   Pop $R4
   Pop $R3
@@ -1198,6 +1280,14 @@ desk2d_tdir_done:
   Pop $2
   Pop $1
   Exch $0
+!macroend
+
+Function Desk2DIsTrustedElevatedDir
+  !insertmacro Desk2DIsTrustedElevatedDirBody "inst" ""
+FunctionEnd
+
+Function un.Desk2DIsTrustedElevatedDir
+  !insertmacro Desk2DIsTrustedElevatedDirBody "un" "un."
 FunctionEnd
 
 ; Reparse-safe, flushing file copy with retry:
@@ -2490,10 +2580,13 @@ Function Desk2DAcquireNsisMutex
   Pop $1
 
   ; Step 1: Acquire primary process-owned exclusive lock BEFORE mutating volatile registry keys.
+  ; Treat both "" (uninitialized NSIS Var) and "0" as unacquired.
   StrCmp $1 "Admin" desk2d_acq_admin_primary
 
   ; Non-admin primary lock: per-user Temp lock file
-  StrCmp $Desk2DUserLockHandle "0" 0 desk2d_acq_reg_write
+  StrCmp $Desk2DUserLockHandle "" desk2d_acq_user_do
+  StrCmp $Desk2DUserLockHandle "0" desk2d_acq_user_do desk2d_acq_reg_write
+desk2d_acq_user_do:
   Call Desk2DAcquireUserTempLock
   Pop $0
   StrCmp $0 "0" desk2d_acq_fail
@@ -2502,7 +2595,9 @@ Function Desk2DAcquireNsisMutex
 
 desk2d_acq_admin_primary:
   ; Admin primary lock: BUILTIN\Administrators-only Private Object Namespace
-  StrCmp $Desk2DNsisAdminNs "0" 0 desk2d_acq_reg_write
+  StrCmp $Desk2DNsisAdminNs "" desk2d_acq_admin_do
+  StrCmp $Desk2DNsisAdminNs "0" desk2d_acq_admin_do desk2d_acq_reg_write
+desk2d_acq_admin_do:
   Call Desk2DAcquireAdminPrivateNs
   Pop $0
   StrCmp $0 "0" desk2d_acq_fail
@@ -2539,7 +2634,9 @@ desk2d_acq_prune_own:
   StrCmp $1 "Admin" desk2d_acq_admin_post
 
   ; Non-admin: best-effort Local\Desk2D_NsisActive mutex (WiX compat) + scan Admin-only HKLM.
-  StrCmp $Desk2DNsisLocalMutex "0" 0 desk2d_acq_na_chk_hklm
+  StrCmp $Desk2DNsisLocalMutex "" desk2d_acq_na_local_do
+  StrCmp $Desk2DNsisLocalMutex "0" desk2d_acq_na_local_do desk2d_acq_na_chk_hklm
+desk2d_acq_na_local_do:
   System::Call 'kernel32::CreateMutexW(p 0, i 0, w "Local\Desk2D_NsisActive") p .r0'
   StrCmp $0 "0" desk2d_acq_na_chk_hklm
   StrCmp $0 "-1" desk2d_acq_na_chk_hklm
@@ -2558,7 +2655,9 @@ desk2d_acq_na_chk_hklm:
 
 desk2d_acq_admin_post:
   ; Admin: best-effort Global + Local mutexes (WiX compat, never blocks Admin on squat).
-  StrCmp $Desk2DNsisGlobalMutex "0" 0 desk2d_acq_adm_try_local
+  StrCmp $Desk2DNsisGlobalMutex "" desk2d_acq_adm_global_do
+  StrCmp $Desk2DNsisGlobalMutex "0" desk2d_acq_adm_global_do desk2d_acq_adm_try_local
+desk2d_acq_adm_global_do:
   System::Call 'kernel32::CreateMutexW(p 0, i 0, w "Global\Desk2D_NsisActive") p .r0'
   StrCmp $0 "0" desk2d_acq_adm_try_local
   StrCmp $0 "-1" desk2d_acq_adm_try_local
@@ -2570,7 +2669,9 @@ desk2d_acq_admin_post:
 desk2d_acq_adm_global_owned:
   StrCpy $Desk2DNsisGlobalMutex $0
 desk2d_acq_adm_try_local:
-  StrCmp $Desk2DNsisLocalMutex "0" 0 desk2d_acq_adm_chk_hkcu
+  StrCmp $Desk2DNsisLocalMutex "" desk2d_acq_adm_local_do
+  StrCmp $Desk2DNsisLocalMutex "0" desk2d_acq_adm_local_do desk2d_acq_adm_chk_hkcu
+desk2d_acq_adm_local_do:
   System::Call 'kernel32::CreateMutexW(p 0, i 0, w "Local\Desk2D_NsisActive") p .r0'
   StrCmp $0 "0" desk2d_acq_adm_chk_hkcu
   StrCmp $0 "-1" desk2d_acq_adm_chk_hkcu
@@ -2875,6 +2976,11 @@ desk2d_rollback_release_lock:
   ; Now that executable rollback, uninstaller rollback, DisplayVersion restoration, and lock
   ; release have all finished, display any captured recovery guidance to the user.
   IfSilent desk2d_rollback_done
+  StrCmp $Desk2DIsPassive "1" 0 desk2d_rollback_interactive
+  StrCmp $Desk2DRollbackMsgKind "" desk2d_rollback_done
+  System::Call 'kernel32::OutputDebugStringW(w "Desk2D rollback ($Desk2DRollbackMsgKind, verRestoreFailed=$Desk2DVerRestoreFailed)")'
+  Goto desk2d_rollback_done
+desk2d_rollback_interactive:
   StrCmp $Desk2DRollbackMsgKind "failed" desk2d_rollback_show_failed
   StrCmp $Desk2DRollbackMsgKind "recovered" desk2d_rollback_show_recovered desk2d_rollback_show_ver_err
 
@@ -3243,7 +3349,8 @@ desk2d_preinstall_non_update_ver:
   desk2d_preinstall_chk_approved_ver:
     StrCmpS $0 $Desk2DApprovedDowngradeVer desk2d_preinstall_pop_done
     Call Desk2DReleaseUpdateLockOnly
-    StrCmp $PassiveMode 1 desk2d_preinstall_abort_pop
+    System::Call 'kernel32::OutputDebugStringW(w "Desk2D install: rejected newer/unrecognized existing version ($0)")'
+    StrCmp $PassiveMode 1 desk2d_preinstall_passive_quit
     MessageBox MB_OK|MB_ICONEXCLAMATION /SD IDOK \
       "A newer or unrecognized version of ${PRODUCTNAME} ($0) is now registered in this install scope.$\r$\n$\r$\nSetup was cancelled so the existing installation is not overwritten without confirmation. Please re-run Setup interactively if you intend to replace it."
     Goto desk2d_preinstall_abort_pop
@@ -3254,7 +3361,8 @@ desk2d_preinstall_non_update_ver:
     StrCmp $1 "" desk2d_preinstall_pop_done
     StrCmpS "__EMPTY__" $Desk2DApprovedDowngradeVer desk2d_preinstall_pop_done
     Call Desk2DReleaseUpdateLockOnly
-    StrCmp $PassiveMode 1 desk2d_preinstall_abort_pop
+    System::Call 'kernel32::OutputDebugStringW(w "Desk2D install: rejected existing registration with unreadable version")'
+    StrCmp $PassiveMode 1 desk2d_preinstall_passive_quit
     MessageBox MB_OK|MB_ICONEXCLAMATION /SD IDOK \
       "An existing ${PRODUCTNAME} installation is registered without a readable version.$\r$\n$\r$\nSetup was cancelled so it is not overwritten without confirmation. Please re-run Setup interactively if you intend to replace it."
     Goto desk2d_preinstall_abort_pop
@@ -3276,21 +3384,27 @@ desk2d_preinstall_check_main_exe:
 
 desk2d_preinstall_mutex_err:
   Call Desk2DReleaseUpdateLockOnly
+  System::Call 'kernel32::OutputDebugStringW(w "Desk2D install: cross-installer mutex busy or unavailable")'
   IfSilent desk2d_preinstall_abort_pop
+  StrCmp $PassiveMode 1 desk2d_preinstall_passive_quit
   MessageBox MB_OK|MB_ICONEXCLAMATION \
     "Another Desk2D installer, updater, or uninstaller is already running (or the cross-installer synchronization lock could not be acquired).$\r$\n$\r$\nThe operation was cancelled safely without modifying your installation. Please wait for it to finish and try again."
   Goto desk2d_preinstall_abort_pop
 
 desk2d_preinstall_other_dir_txn_err:
   Call Desk2DReleaseUpdateLockOnly
+  System::Call 'kernel32::OutputDebugStringW(w "Desk2D install: pending desk2d.txn in previous install directory")'
   IfSilent desk2d_preinstall_abort_pop
+  StrCmp $PassiveMode 1 desk2d_preinstall_passive_quit
   MessageBox MB_OK|MB_ICONEXCLAMATION \
     "An earlier interrupted Desk2D update transaction (desk2d.txn) is pending in — or could not be verified in — the previously registered installation folder.$\r$\n$\r$\nPlease run the Desk2D setup installer into that original installation folder to complete repair before moving Desk2D to a different folder."
   Goto desk2d_preinstall_abort_pop
 
 desk2d_preinstall_txn_err:
   Call Desk2DReleaseUpdateLockOnly
+  System::Call 'kernel32::OutputDebugStringW(w "Desk2D install: could not reconcile desk2d.txn")'
   IfSilent desk2d_preinstall_abort_pop
+  StrCmp $PassiveMode 1 desk2d_preinstall_passive_quit
   StrCmp $UpdateMode 1 0 desk2d_preinstall_txn_err_manual
   MessageBox MB_OK|MB_ICONEXCLAMATION \
     "Desk2D could not reconcile an earlier interrupted update transaction in the installation folder.$\r$\n$\r$\nPlease close all Desk2D windows and run the full Desk2D setup installer manually to repair your installation (do not delete recovery files manually)."
@@ -3318,35 +3432,45 @@ desk2d_preinstall_passive_quit:
 
 desk2d_preinstall_wix_conflict:
   Call Desk2DReleaseUpdateLockOnly
+  System::Call 'kernel32::OutputDebugStringW(w "Desk2D install: rejected due to installed Desk2D MSI")'
   IfSilent desk2d_preinstall_abort_pop
+  StrCmp $PassiveMode 1 desk2d_preinstall_passive_quit
   MessageBox MB_OK|MB_ICONEXCLAMATION \
     "A Desk2D MSI installation was detected on this machine.$\r$\n$\r$\nPlease uninstall the Desk2D MSI edition before installing or updating the Desk2D Setup (.exe) edition."
   Goto desk2d_preinstall_abort_pop
 
 desk2d_preinstall_msi_busy:
   Call Desk2DReleaseUpdateLockOnly
+  System::Call 'kernel32::OutputDebugStringW(w "Desk2D install: deferred because Windows Installer is active")'
   IfSilent desk2d_preinstall_abort_pop
+  StrCmp $PassiveMode 1 desk2d_preinstall_passive_quit
   MessageBox MB_OK|MB_ICONEXCLAMATION \
     "Another Windows Installer session is currently running on this machine.$\r$\n$\r$\nDesk2D was not updated. Please wait for it to finish and try again."
   Goto desk2d_preinstall_abort_pop
 
 desk2d_preinstall_missing_exe:
   Call Desk2DReleaseUpdateLockOnly
+  System::Call 'kernel32::OutputDebugStringW(w "Desk2D update: missing existing executable in target folder")'
   IfSilent desk2d_preinstall_abort_pop
+  StrCmp $PassiveMode 1 desk2d_preinstall_passive_quit
   MessageBox MB_OK|MB_ICONEXCLAMATION \
     "No existing Desk2D installation was found in the target folder for this in-app update.$\r$\n$\r$\nDesk2D was not updated. Please download and run the installer directly."
   Goto desk2d_preinstall_abort_pop
 
 desk2d_preinstall_target_mismatch:
   Call Desk2DReleaseUpdateLockOnly
+  System::Call 'kernel32::OutputDebugStringW(w "Desk2D update: target folder or registration changed before update")'
   IfSilent desk2d_preinstall_abort_pop
+  StrCmp $PassiveMode 1 desk2d_preinstall_passive_quit
   MessageBox MB_OK|MB_ICONEXCLAMATION \
     "The Desk2D installation folder or Windows registration changed before this update began.$\r$\n$\r$\nDesk2D was not updated. Please reopen Desk2D and install the latest version manually."
   Goto desk2d_preinstall_abort_pop
 
 desk2d_preinstall_ver_read_err:
   Call Desk2DReleaseUpdateLockOnly
+  System::Call 'kernel32::OutputDebugStringW(w "Desk2D update: could not verify installed version in registry")'
   IfSilent desk2d_preinstall_abort_pop
+  StrCmp $PassiveMode 1 desk2d_preinstall_passive_quit
   MessageBox MB_OK|MB_ICONEXCLAMATION \
     "Desk2D could not verify a valid installed version in the Windows registry.$\r$\n$\r$\nDesk2D was not updated. Please download and run the installer manually."
   Goto desk2d_preinstall_abort_pop
@@ -3380,14 +3504,18 @@ desk2d_preinstall_lockfile_err:
 
 desk2d_preinstall_lock_busy:
   Call Desk2DReleaseUpdateLockOnly
+  System::Call 'kernel32::OutputDebugStringW(w "Desk2D install: folder lock busy")'
   IfSilent desk2d_preinstall_abort_pop
+  StrCmp $PassiveMode 1 desk2d_preinstall_passive_quit
   MessageBox MB_OK|MB_ICONEXCLAMATION \
     "Another Desk2D installer or updater is already running.$\r$\n$\r$\nPlease wait for it to finish before retrying."
   Goto desk2d_preinstall_abort_pop
 
 desk2d_preinstall_downgrade_abort:
   Call Desk2DReleaseUpdateLockOnly
+  System::Call 'kernel32::OutputDebugStringW(w "Desk2D update: rejected downgrade ($0 -> ${VERSION})")'
   IfSilent desk2d_preinstall_abort_pop
+  StrCmp $PassiveMode 1 desk2d_preinstall_passive_quit
   MessageBox MB_OK|MB_ICONEXCLAMATION \
     "A newer version of Desk2D ($0) is already installed.$\r$\n$\r$\nThis older update (${VERSION}) was cancelled safely."
   Goto desk2d_preinstall_abort_pop
@@ -3395,14 +3523,18 @@ desk2d_preinstall_downgrade_abort:
 desk2d_preinstall_abort:
   IntCmp $2 5 desk2d_preinstall_access_denied
   Call Desk2DReleaseUpdateLockOnly
+  System::Call 'kernel32::OutputDebugStringW(w "Desk2D update: desk2d.exe remained locked by a running window")'
   IfSilent desk2d_preinstall_abort_pop
+  StrCmp $PassiveMode 1 desk2d_preinstall_passive_quit
   MessageBox MB_OK|MB_ICONEXCLAMATION \
     "Another Desk2D window or user session is still running.$\r$\n$\r$\nThe update was cancelled safely so no open CAD drawing is force-closed. Please close all other Desk2D windows and try again."
   Goto desk2d_preinstall_abort_pop
 
 desk2d_preinstall_access_denied:
   Call Desk2DReleaseUpdateLockOnly
+  System::Call 'kernel32::OutputDebugStringW(w "Desk2D install: access denied locking installation folder")'
   IfSilent desk2d_preinstall_abort_pop
+  StrCmp $PassiveMode 1 desk2d_preinstall_passive_quit
   MessageBox MB_OK|MB_ICONEXCLAMATION \
     "Desk2D could not lock its installation folder (access denied).$\r$\n$\r$\nThe operation was cancelled safely without closing any open drawings. Please re-run the installer with permission to modify this folder."
 
@@ -3730,11 +3862,16 @@ desk2d_swap_done:
 desk2d_enter_repair_fail:
   Pop $0
   Call Desk2DReleaseUpdateLockOnly
+  System::Call 'kernel32::OutputDebugStringW(w "Desk2D install: failed to enter manual repair transaction")'
   IfSilent desk2d_enter_repair_abort
+  StrCmp $PassiveMode 1 desk2d_enter_repair_passive_quit
   MessageBox MB_OK|MB_ICONEXCLAMATION \
     "Desk2D could not update the recovery transaction state in the installation folder (the file may be locked, a link/folder, or lack permissions).$\r$\n$\r$\nPlease close all Desk2D windows, restart Windows if needed, or uninstall Desk2D via Windows Settings -> Apps before reinstalling."
 desk2d_enter_repair_abort:
   Abort "Failed to enter manual repair transaction"
+desk2d_enter_repair_passive_quit:
+  SetErrorLevel 1
+  Quit
 desk2d_enter_repair_pop:
   Pop $0
 desk2d_enter_repair_done:
@@ -4495,14 +4632,18 @@ desk2d_preuninstall_reg_fail:
   Pop $4
 desk2d_preuninstall_mtx_err:
   Call un.Desk2DReleaseUninstLock
+  System::Call 'kernel32::OutputDebugStringW(w "Desk2D uninstall: cross-installer mutex busy or unavailable")'
   IfSilent desk2d_preuninstall_lock_abort
+  StrCmp $Desk2DUninstIsPassive "1" desk2d_preuninstall_passive_quit
   MessageBox MB_OK|MB_ICONEXCLAMATION \
     "Another Desk2D installer, updater, or uninstaller is already running (or the synchronization lock could not be acquired).$\r$\n$\r$\nPlease wait for it to finish before uninstalling Desk2D."
   Goto desk2d_preuninstall_lock_abort
 
 desk2d_preuninstall_msi_busy:
   Call un.Desk2DReleaseUninstLock
+  System::Call 'kernel32::OutputDebugStringW(w "Desk2D uninstall: deferred because Windows Installer is active")'
   IfSilent desk2d_preuninstall_lock_abort
+  StrCmp $Desk2DUninstIsPassive "1" desk2d_preuninstall_passive_quit
   MessageBox MB_OK|MB_ICONEXCLAMATION \
     "Another Windows Installer session is currently running on this machine.$\r$\n$\r$\nPlease wait for it to finish before uninstalling Desk2D."
   Goto desk2d_preuninstall_lock_abort
@@ -4510,15 +4651,28 @@ desk2d_preuninstall_msi_busy:
 desk2d_preuninstall_lock_err:
   Call un.Desk2DReleaseUninstLock
   IntCmp $2 32 desk2d_preuninstall_lock_busy
+  System::Call 'kernel32::OutputDebugStringW(w "Desk2D uninstall: access denied locking installation folder")'
   IfSilent desk2d_preuninstall_lock_abort
+  StrCmp $Desk2DUninstIsPassive "1" desk2d_preuninstall_passive_quit
   MessageBox MB_OK|MB_ICONEXCLAMATION \
     "Desk2D could not lock its installation folder for uninstalling (access denied).$\r$\n$\r$\nPlease re-run the uninstaller with permission to modify this folder."
   Goto desk2d_preuninstall_lock_abort
 
 desk2d_preuninstall_lock_busy:
+  System::Call 'kernel32::OutputDebugStringW(w "Desk2D uninstall: installation folder lock busy")'
   IfSilent desk2d_preuninstall_lock_abort
+  StrCmp $Desk2DUninstIsPassive "1" desk2d_preuninstall_passive_quit
   MessageBox MB_OK|MB_ICONEXCLAMATION \
     "Another Desk2D installer or updater is currently running.$\r$\n$\r$\nPlease wait for it to finish before uninstalling."
+  Goto desk2d_preuninstall_lock_abort
+
+desk2d_preuninstall_passive_quit:
+  Pop $3
+  Pop $2
+  Pop $1
+  Pop $0
+  SetErrorLevel 2
+  Quit
 
 desk2d_preuninstall_lock_abort:
   Pop $3
@@ -4716,13 +4870,35 @@ Function un.Desk2DSafeDeleteAppDataDir
   System::Call 'kernel32::MoveFileExW(w r1, w r0, i 0) i .r3'
   IntCmp $3 0 0 desk2d_sdel_done desk2d_sdel_done
   ; Restore rename failed (e.g. concurrent launch recreated $0): preserve $1 on disk, persist a
-  ; durable recovery record (HKCU registry preserving prior entries; if appending would exceed
-  ; NSIS's safe string cap or WriteRegStr fails, preserve existing registry record intact and write
-  ; losslessly in UTF-16LE via reparse-safe CreateFileW to $TEMP\desk2d-appdata-recovery.log; if
+  ; durable recovery record (HKCU registry preserving prior entries; only ERROR_FILE_NOT_FOUND
+  ; takes the fresh-write path, while unreadable/non-REG_SZ/over-cap entries stay untouched and
+  ; route to a UTF-16LE BOM-verified recovery log opened via ntdll::NtCreateFile anchored to a
+  ; verified directory handle — $WINDIR\Logs\Desk2D when elevated, $TEMP when non-elevated; if
   ; BOTH fail, set exit code 79!), and inform interactive users without blocking /S or /P runs.
+  Push $4 ; hKey
+  Push $5 ; rc / regType
+  Push $6 ; cbData
+  StrCpy $4 "0"
+  ; HKEY_CURRENT_USER = -2147483647, SAM = $Desk2DUninstSam (KEY_QUERY_VALUE | WOW64 view)
+  System::Call 'advapi32::RegOpenKeyExW(p -2147483647, w "Software\Desk2D", i 0, i $Desk2DUninstSam, *p .r4) i .r5'
+  IntCmp $5 2 desk2d_sdel_reg_pop_fresh
+  IntCmp $5 0 0 desk2d_sdel_reg_pop_fb desk2d_sdel_reg_pop_fb
+  StrCpy $5 0
+  StrCpy $6 0
+  System::Call 'advapi32::RegQueryValueExW(p r4, w "LastAppDataRecoveryPath", p 0, *i .r5, p 0, *i .r6) i .r2'
+  System::Call 'advapi32::RegCloseKey(p r4)'
+  IntCmp $2 2 desk2d_sdel_reg_pop_fresh
+  IntCmp $2 0 0 desk2d_sdel_reg_pop_fb desk2d_sdel_reg_pop_fb
+  ; Require REG_SZ (1) and byte length <= 2002 (<= 1000 WCHARs + NUL) before reading into NSIS var.
+  IntCmp $5 1 0 desk2d_sdel_reg_pop_fb desk2d_sdel_reg_pop_fb
+  IntCmp $6 2002 0 0 desk2d_sdel_reg_pop_fb
+  Pop $6
+  Pop $5
+  Pop $4
+
   ClearErrors
   ReadRegStr $3 HKCU "Software\Desk2D" "LastAppDataRecoveryPath"
-  IfErrors desk2d_sdel_reg_fresh
+  IfErrors desk2d_sdel_fallback_file
   StrCmp $3 "" desk2d_sdel_reg_fresh
   StrCmp $3 $1 desk2d_sdel_reg_write
   Push $4
@@ -4735,6 +4911,10 @@ Function un.Desk2DSafeDeleteAppDataDir
   IntCmp $2 1000 0 0 desk2d_sdel_fallback_file
   StrCpy $3 "$3;$1"
   Goto desk2d_sdel_reg_write
+desk2d_sdel_reg_pop_fresh:
+  Pop $6
+  Pop $5
+  Pop $4
 desk2d_sdel_reg_fresh:
   StrCpy $3 $1
 desk2d_sdel_reg_write:
@@ -4742,32 +4922,116 @@ desk2d_sdel_reg_write:
   WriteRegStr HKCU "Software\Desk2D" "LastAppDataRecoveryPath" "$3"
   IfErrors desk2d_sdel_fallback_file desk2d_sdel_diag_done
 
+desk2d_sdel_reg_pop_fb:
+  Pop $6
+  Pop $5
+  Pop $4
+
 desk2d_sdel_fallback_file:
-  ; Reparse-safe UTF-16LE fallback log under $TEMP (lossless for non-ACP Unicode profile paths).
-  Push $4 ; scratch attr / alloc buf
-  Push $5 ; byte count / file size
-  Push $6 ; bytes written / rc
+  ; Reparse-safe, directory-handle-anchored UTF-16LE fallback log (lossless for non-ACP Unicode
+  ; paths; elevated runs write ONLY to trusted admin-owned $WINDIR\Logs\Desk2D, never user $TEMP;
+  ; non-elevated runs write to $TEMP; dedicated filename avoids mixing with legacy ANSI logs).
+  Push $4 ; pBuf (64-byte scratch for BY_HANDLE_FILE_INFORMATION / BOM)
+  Push $5 ; rc / byte length / size
+  Push $6 ; bytes transferred / err
+  Push $7 ; hDir
+  Push $8 ; pName (UTF-16LE "desk2d-appdata-recovery-u16.log")
+  Push $9 ; pUs (UNICODE_STRING)
+  Push $R0 ; pOa (OBJECT_ATTRIBUTES)
+  Push $R1 ; pIosb (IO_STATUS_BLOCK)
+  Push $R2 ; verified target recovery directory
   StrCpy $2 "-1"
+  StrCpy $7 "-1"
   StrCpy $4 "0"
+  StrCpy $8 "0"
+  StrCpy $9 "0"
+  StrCpy $R0 "0"
+  StrCpy $R1 "0"
+  StrCpy $R2 ""
 
-  ; Reject reparse-point or non-directory $TEMP before opening the fallback log.
-  System::Call 'kernel32::GetFileAttributesW(w "$TEMP") i .r5'
-  IntCmp $5 -1 desk2d_sdel_file_fail
-  IntOp $6 $5 & 0x0010
-  IntCmp $6 0 desk2d_sdel_file_fail
-  IntOp $6 $5 & 0x0400
-  IntCmp $6 0 0 desk2d_sdel_file_fail desk2d_sdel_file_fail
+  ; Fail closed on elevation/account lookup errors -> require trusted elevated dir unless confirmed non-elevated.
+  Call un.Desk2DIsElevatedProcess
+  Pop $5
+  UserInfo::GetAccountType
+  Pop $6
+  StrCmp $5 "0" 0 desk2d_sdel_fb_elev_dir
+  StrCmp $6 "Admin" desk2d_sdel_fb_elev_dir
+  StrCmp $6 "" desk2d_sdel_fb_elev_dir
+  ; Confirmed non-elevated standard user -> use $TEMP after verifying zero reparse points.
+  StrCpy $R2 "$TEMP"
+  Push $R2
+  Call un.Desk2DHasReparsePointInPath
+  Pop $5
+  StrCmp $5 "0" desk2d_sdel_fb_open_dir desk2d_sdel_file_fail
 
-  ; SYNCHRONIZE (0x00100000) | FILE_READ_ATTRIBUTES (0x0080) | FILE_APPEND_DATA (0x0004) = 0x00100084,
-  ; FILE_SHARE_READ (1), OPEN_ALWAYS (4), FILE_FLAG_OPEN_REPARSE_POINT | FILE_ATTRIBUTE_NORMAL = 0x00200080.
-  System::Call 'kernel32::CreateFileW(w "$TEMP\desk2d-appdata-recovery.log", i 0x00100084, i 1, p 0, i 4, i 0x00200080, p 0) p .r2'
-  StrCmp $2 "-1" desk2d_sdel_file_fail
-  StrCmp $2 "0" desk2d_sdel_file_fail
+desk2d_sdel_fb_elev_dir:
+  ; Elevated/Admin: require admin-only $WINDIR\Logs\Desk2D (zero non-admin write/reparse bits along chain).
+  Push "$WINDIR\Logs"
+  Call un.Desk2DIsTrustedElevatedDir
+  Pop $5
+  StrCmp $5 "1" 0 desk2d_sdel_file_fail
+  System::Call 'kernel32::CreateDirectoryW(w "$WINDIR\Logs\Desk2D", p 0) i .r5 ?e'
+  Pop $6
+  IntCmp $5 0 0 desk2d_sdel_fb_chk_sub desk2d_sdel_fb_chk_sub
+  IntCmp $6 183 desk2d_sdel_fb_chk_sub desk2d_sdel_file_fail desk2d_sdel_file_fail
+desk2d_sdel_fb_chk_sub:
+  StrCpy $R2 "$WINDIR\Logs\Desk2D"
+  Push $R2
+  Call un.Desk2DIsTrustedElevatedDir
+  Pop $5
+  StrCmp $5 "1" 0 desk2d_sdel_file_fail
+
+desk2d_sdel_fb_open_dir:
+  ; Open verified directory handle hDir with FILE_LIST_DIRECTORY(1)|FILE_READ_ATTRIBUTES(0x80)=0x81,
+  ; share=R|W|D (7), OPEN_EXISTING (3), FILE_FLAG_BACKUP_SEMANTICS|FILE_FLAG_OPEN_REPARSE_POINT (0x02200000).
+  System::Call 'kernel32::CreateFileW(w R2, i 0x00000081, i 7, p 0, i 3, i 0x02200000, p 0) p .r7'
+  StrCmp $7 "-1" desk2d_sdel_file_fail
+  StrCmp $7 "0" desk2d_sdel_file_fail
 
   System::Alloc 64
   Pop $4
   StrCmp $4 "0" desk2d_sdel_file_fail
   StrCmp $4 "" desk2d_sdel_file_fail
+
+  ; Verify hDir itself is a directory (0x0010) and NOT a reparse point (0x0400).
+  System::Call 'kernel32::GetFileInformationByHandle(p r7, p r4) i .r6'
+  IntCmp $6 0 desk2d_sdel_file_fail
+  System::Call '*$4(&i4 .r5)'
+  IntOp $6 $5 & 0x0010
+  IntCmp $6 0 desk2d_sdel_file_fail
+  IntOp $6 $5 & 0x0400
+  IntCmp $6 0 0 desk2d_sdel_file_fail desk2d_sdel_file_fail
+
+  ; Anchor the file open directly to RootDirectory = hDir via ntdll::NtCreateFile so parent path
+  ; resolution is never re-traversed after hDir validation.
+  System::Call '*(w "desk2d-appdata-recovery-u16.log") p .r8'
+  StrCmp $8 "0" desk2d_sdel_file_fail
+  StrCmp $8 "" desk2d_sdel_file_fail
+  System::Alloc 16
+  Pop $9
+  StrCmp $9 "0" desk2d_sdel_file_fail
+  StrCmp $9 "" desk2d_sdel_file_fail
+  System::Call 'ntdll::RtlInitUnicodeString(p r9, p r8)'
+  !if ${NSIS_PTR_SIZE} == 8
+    System::Call '*(i 48, i 0, p r7, p r9, i 0x40, i 0, p 0, p 0) p .R0'
+  !else
+    System::Call '*(i 24, p r7, p r9, i 0x40, p 0, p 0) p .R0'
+  !endif
+  StrCmp $R0 "0" desk2d_sdel_file_fail
+  StrCmp $R0 "" desk2d_sdel_file_fail
+  System::Alloc 32
+  Pop $R1
+  StrCmp $R1 "0" desk2d_sdel_file_fail
+  StrCmp $R1 "" desk2d_sdel_file_fail
+
+  ; DesiredAccess: SYNCHRONIZE(0x100000)|FILE_READ_ATTRIBUTES(0x80)|FILE_APPEND_DATA(0x4)|FILE_READ_DATA(0x1) = 0x00100085
+  ; ShareAccess: FILE_SHARE_READ (1), CreateDisposition: FILE_OPEN_IF (3),
+  ; CreateOptions: FILE_SYNCHRONOUS_IO_NONALERT(0x20)|FILE_NON_DIRECTORY_FILE(0x40)|FILE_OPEN_REPARSE_POINT(0x200000) = 0x00200060.
+  StrCpy $2 "0"
+  System::Call 'ntdll::NtCreateFile(*p .r2, i 0x00100085, p R0, p R1, p 0, i 0x80, i 1, i 3, i 0x00200060, p 0, i 0) i .r5'
+  IntCmp $5 0 0 desk2d_sdel_file_fail desk2d_sdel_file_fail
+  StrCmp $2 "-1" desk2d_sdel_file_fail
+  StrCmp $2 "0" desk2d_sdel_file_fail
 
   ; Verify opened handle is a regular file (NOT directory 0x0010, NOT reparse point 0x0400).
   System::Call 'kernel32::GetFileInformationByHandle(p r2, p r4) i .r6'
@@ -4776,17 +5040,32 @@ desk2d_sdel_fallback_file:
   IntOp $6 $5 & 0x0410
   IntCmp $6 0 0 desk2d_sdel_file_fail desk2d_sdel_file_fail
 
-  ; Write UTF-16LE BOM (0xFF 0xFE) when initializing an empty log file.
+  ; On empty file write UTF-16LE BOM (0xFEFF); on non-empty file verify even size >= 2 and BOM == 0xFEFF
+  ; so we never silently produce a mixed-encoding recovery log.
   System::Call 'kernel32::GetFileSizeEx(p r2, *l .r5) i .r6'
   IntCmp $6 0 desk2d_sdel_file_fail
-  StrCmp $5 "0" 0 desk2d_sdel_write_line
+  StrCmp $5 "0" desk2d_sdel_write_bom
+  System::Int64Op $5 & 1
+  Pop $6
+  StrCmp $6 "0" 0 desk2d_sdel_file_fail
+  System::Int64Op $5 < 2
+  Pop $6
+  StrCmp $6 "0" 0 desk2d_sdel_file_fail
+  System::Call 'kernel32::ReadFile(p r2, p r4, i 2, *i .r6, p 0) i .r5'
+  IntCmp $5 0 desk2d_sdel_file_fail
+  IntCmp $6 2 0 desk2d_sdel_file_fail desk2d_sdel_file_fail
+  System::Call '*$4(&i2 .r5)'
+  IntOp $5 $5 & 0xFFFF
+  IntCmp $5 0xFEFF desk2d_sdel_write_line desk2d_sdel_file_fail desk2d_sdel_file_fail
+
+desk2d_sdel_write_bom:
   System::Call '*$4(&i2 0xFEFF)'
   System::Call 'kernel32::WriteFile(p r2, p r4, i 2, *i .r6, p 0) i .r5'
   IntCmp $5 0 desk2d_sdel_file_fail
   IntCmp $6 2 0 desk2d_sdel_file_fail desk2d_sdel_file_fail
 
 desk2d_sdel_write_line:
-  ; Write $1 directly in UTF-16LE, then CRLF (4 bytes), so even near-1023-char paths never truncate.
+  ; Write $1 directly in UTF-16LE, then CRLF (4 bytes), atomically appended at EOF (FILE_APPEND_DATA).
   StrLen $5 $1
   IntOp $5 $5 * 2 ; UTF-16LE byte length of $1
   System::Call 'kernel32::WriteFile(p r2, w r1, i r5, *i .r6, p 0) i .r3'
@@ -4798,22 +5077,59 @@ desk2d_sdel_write_line:
   System::Call 'kernel32::FlushFileBuffers(p r2) i .r3'
   IntCmp $3 0 desk2d_sdel_file_fail
 
+  System::Free $R1
+  System::Free $R0
+  System::Free $9
+  System::Free $8
   System::Free $4
   System::Call 'kernel32::CloseHandle(p r2)'
+  System::Call 'kernel32::CloseHandle(p r7)'
+  Pop $R2
+  Pop $R1
+  Pop $R0
+  Pop $9
+  Pop $8
+  Pop $7
   Pop $6
   Pop $5
   Pop $4
   Goto desk2d_sdel_diag_done
 
 desk2d_sdel_file_fail:
+  StrCmp $R1 "0" desk2d_sdel_ff_oa
+  StrCmp $R1 "" desk2d_sdel_ff_oa
+  System::Free $R1
+desk2d_sdel_ff_oa:
+  StrCmp $R0 "0" desk2d_sdel_ff_us
+  StrCmp $R0 "" desk2d_sdel_ff_us
+  System::Free $R0
+desk2d_sdel_ff_us:
+  StrCmp $9 "0" desk2d_sdel_ff_nm
+  StrCmp $9 "" desk2d_sdel_ff_nm
+  System::Free $9
+desk2d_sdel_ff_nm:
+  StrCmp $8 "0" desk2d_sdel_ff_buf
+  StrCmp $8 "" desk2d_sdel_ff_buf
+  System::Free $8
+desk2d_sdel_ff_buf:
   StrCmp $4 "0" desk2d_sdel_ff_cl
   StrCmp $4 "" desk2d_sdel_ff_cl
   System::Free $4
 desk2d_sdel_ff_cl:
-  StrCmp $2 "-1" desk2d_sdel_ff_pop
-  StrCmp $2 "0" desk2d_sdel_ff_pop
+  StrCmp $2 "-1" desk2d_sdel_ff_dir
+  StrCmp $2 "0" desk2d_sdel_ff_dir
   System::Call 'kernel32::CloseHandle(p r2)'
+desk2d_sdel_ff_dir:
+  StrCmp $7 "-1" desk2d_sdel_ff_pop
+  StrCmp $7 "0" desk2d_sdel_ff_pop
+  System::Call 'kernel32::CloseHandle(p r7)'
 desk2d_sdel_ff_pop:
+  Pop $R2
+  Pop $R1
+  Pop $R0
+  Pop $9
+  Pop $8
+  Pop $7
   Pop $6
   Pop $5
   Pop $4
@@ -4862,17 +5178,21 @@ FunctionEnd
   Pop $2
   StrCmp $2 "" desk2d_syncun_fail
 
-  ; In `both` mode, enforce that an explicitly requested /AllUsers or /CurrentUser scope actually
-  ; matches $MultiUser.InstallMode (never silently fall back to the opposite scope).
+  ; In `both` mode, enforce that an explicitly requested exact standalone /AllUsers or /CurrentUser
+  ; switch matches $MultiUser.InstallMode (never silently fall back to the opposite scope).
   !if "${INSTALLMODE}" == "both"
-    ${GetOptions} $CMDLINE "/AllUsers" $3
-    ${IfNot} ${Errors}
-      StrCmp $MultiUser.InstallMode "AllUsers" 0 desk2d_syncun_fail
-    ${EndIf}
-    ${GetOptions} $CMDLINE "/CurrentUser" $3
-    ${IfNot} ${Errors}
-      StrCmp $MultiUser.InstallMode "CurrentUser" 0 desk2d_syncun_fail
-    ${EndIf}
+    Push "/AllUsers"
+    Call Desk2DHasExactCmdSwitch
+    Pop $3
+    StrCmp $3 "1" 0 desk2d_syncun_chk_cu_arg
+    StrCmp $MultiUser.InstallMode "AllUsers" 0 desk2d_syncun_fail
+  desk2d_syncun_chk_cu_arg:
+    Push "/CurrentUser"
+    Call Desk2DHasExactCmdSwitch
+    Pop $3
+    StrCmp $3 "1" 0 desk2d_syncun_after_scope_args
+    StrCmp $MultiUser.InstallMode "CurrentUser" 0 desk2d_syncun_fail
+  desk2d_syncun_after_scope_args:
   !endif
 
   StrCmp $1 "1" desk2d_syncun_chk_elev
@@ -4973,10 +5293,12 @@ desk2d_syncun_build_cmd:
 desk2d_syncun_add_s:
   StrCpy $1 "$1 /S"
 desk2d_syncun_chk_appdata:
-  ${GetOptions} $CMDLINE "/DELETEAPPDATA" $2
-  ${IfNot} ${Errors}
+  ; Require exact standalone /DELETEAPPDATA switch (rejects /DELETEAPPDATA=false etc.).
+  Push "/DELETEAPPDATA"
+  Call Desk2DHasExactCmdSwitch
+  Pop $2
+  StrCmp $2 "1" 0 +2
     StrCpy $1 "$1 /DELETEAPPDATA"
-  ${EndIf}
   StrCpy $1 "$1 _?=$0"
 
   StrCpy $2 ""
@@ -4998,7 +5320,13 @@ desk2d_syncun_pin_closed:
 
 desk2d_syncun_cleanup:
   ; Lock-guarded post-uninstall cleanup of leftover $0\uninstall.exe + empty $0 (when using _?=).
-  ; Never touch $0 if a concurrent installer started, re-registered, repopulated, or planted a reparse point.
+  ; Explicitly initialize all cross-installer lock vars because .onInit runs before Section Install.
+  StrCpy $Desk2DUserLockHandle "0"
+  StrCpy $Desk2DNsisAdminNs "0"
+  StrCpy $Desk2DNsisGlobalMutex "0"
+  StrCpy $Desk2DNsisLocalMutex "0"
+  StrCpy $Desk2DNsisRegRoot ""
+  StrCpy $Desk2DNsisRegPid ""
   !if "${INSTALLMODE}" == "perMachine"
     StrCpy $Desk2DActiveHiveTag "HKLM"
   !else if "${INSTALLMODE}" == "both"
@@ -5014,29 +5342,91 @@ desk2d_syncun_cleanup:
   Pop $3
   StrCmp $3 "1" 0 desk2d_syncun_exit
 
-  ClearErrors
-  ReadRegStr $3 SHCTX "${UNINSTKEY}" "UninstallString"
-  IfErrors desk2d_syncun_cln_chk_exe
-  StrCmp $3 "" desk2d_syncun_cln_chk_exe desk2d_syncun_cln_unlock
-desk2d_syncun_cln_chk_exe:
-  IfFileExists "$0\${MAINBINARYNAME}.exe" desk2d_syncun_cln_unlock
+  ; Bail if Windows Installer / WiX is active or installed.
+  Call Desk2DHasWixOrMsiConflict
+  Pop $3
+  StrCmp $3 "0" 0 desk2d_syncun_cln_unlock
+
+  ; Require CONFIRMED Win32 ERROR_FILE_NOT_FOUND (2) absence of UninstallString in our scope hive
+  ; (never treat ERROR_ACCESS_DENIED or wrong-type errors as absence!).
+  Push $5 ; hKey / hDirLock
+  Push $6 ; sam / scratch
+  Push $7 ; regRoot / pBuf
+  StrCpy $5 "0"
+  StrCpy $7 "-2147483647" ; HKEY_CURRENT_USER
+  StrCmp $Desk2DActiveHiveTag "HKLM" 0 +2
+    StrCpy $7 "-2147483646" ; HKEY_LOCAL_MACHINE
+  !if "${ARCH}" == "x86"
+    StrCpy $6 0x0201 ; KEY_QUERY_VALUE | KEY_WOW64_32KEY
+  !else
+    StrCpy $6 0x0101 ; KEY_QUERY_VALUE | KEY_WOW64_64KEY
+  !endif
+  System::Call 'advapi32::RegOpenKeyExW(p r7, w "${UNINSTKEY}", i 0, i r6, *p .r5) i .r3'
+  IntCmp $3 2 desk2d_syncun_cln_reg_absent
+  IntCmp $3 0 0 desk2d_syncun_cln_pop_unlock desk2d_syncun_cln_pop_unlock
+  System::Call 'advapi32::RegQueryValueExW(p r5, w "UninstallString", p 0, p 0, p 0, p 0) i .r3'
+  System::Call 'advapi32::RegCloseKey(p r5)'
+  IntCmp $3 2 desk2d_syncun_cln_reg_absent desk2d_syncun_cln_pop_unlock desk2d_syncun_cln_pop_unlock
+
+desk2d_syncun_cln_reg_absent:
+  IfFileExists "$0\${MAINBINARYNAME}.exe" desk2d_syncun_cln_pop_unlock
   Push $0
   Call Desk2DHasReparsePointInPath
   Pop $3
-  StrCmp $3 "0" 0 desk2d_syncun_cln_unlock
-  StrCmp $4 "1" 0 desk2d_syncun_cln_chk_uninst
+  StrCmp $3 "0" 0 desk2d_syncun_cln_pop_unlock
+  StrCmp $4 "1" 0 desk2d_syncun_cln_dirlock
   Push $0
   Call Desk2DIsTrustedElevatedDir
   Pop $3
-  StrCmp $3 "1" 0 desk2d_syncun_cln_unlock
-desk2d_syncun_cln_chk_uninst:
+  StrCmp $3 "1" 0 desk2d_syncun_cln_pop_unlock
+
+desk2d_syncun_cln_dirlock:
+  ; Acquire exclusive $0\desk2d.lck (FILE_FLAG_DELETE_ON_CLOSE | FILE_FLAG_OPEN_REPARSE_POINT | HIDDEN)
+  ; so cleanup is serialized with PageLeaveReinstall and Rust recovery before deleting uninstall.exe.
+  StrCpy $5 "-1"
+  StrCpy $7 "0"
+  System::Call 'kernel32::CreateFileW(w "$0\desk2d.lck", i 0x40010080, i 0, p 0, i 4, i 0x04200002, p 0) p .r5'
+  StrCmp $5 "-1" desk2d_syncun_cln_pop_unlock
+  StrCmp $5 "0" desk2d_syncun_cln_pop_unlock
+  System::Alloc 64
+  Pop $7
+  StrCmp $7 "0" desk2d_syncun_cln_close_dl
+  StrCmp $7 "" desk2d_syncun_cln_close_dl
+  System::Call 'kernel32::GetFileInformationByHandle(p r5, p r7) i .r6'
+  IntCmp $6 0 desk2d_syncun_cln_close_dl
+  System::Call '*$7(&i4 .r3)'
+  IntOp $6 $3 & 0x0410
+  IntCmp $6 0 0 desk2d_syncun_cln_close_dl desk2d_syncun_cln_close_dl
+
+  ; Under both scope lock and $0\desk2d.lck, re-verify app binary is absent and uninstall.exe is regular.
+  IfFileExists "$0\${MAINBINARYNAME}.exe" desk2d_syncun_cln_close_dl
   System::Call 'kernel32::GetFileAttributesW(w "$0\uninstall.exe") i .r3'
-  IntCmp $3 -1 desk2d_syncun_cln_rmdir
+  IntCmp $3 -1 desk2d_syncun_cln_rel_dl_rmdir
   IntOp $1 $3 & 0x0410
-  IntCmp $1 0 0 desk2d_syncun_cln_unlock desk2d_syncun_cln_unlock
+  IntCmp $1 0 0 desk2d_syncun_cln_close_dl desk2d_syncun_cln_close_dl
   Delete "$0\uninstall.exe"
-desk2d_syncun_cln_rmdir:
+
+desk2d_syncun_cln_rel_dl_rmdir:
+  System::Free $7
+  StrCpy $7 "0"
+  ; Close $0\desk2d.lck (FILE_FLAG_DELETE_ON_CLOSE removes it atomically) BEFORE RMDir "$0".
+  System::Call 'kernel32::CloseHandle(p r5)'
+  StrCpy $5 "-1"
   RMDir "$0"
+  Goto desk2d_syncun_cln_pop_unlock
+
+desk2d_syncun_cln_close_dl:
+  StrCmp $7 "0" desk2d_syncun_cln_cl_h
+  StrCmp $7 "" desk2d_syncun_cln_cl_h
+  System::Free $7
+desk2d_syncun_cln_cl_h:
+  StrCmp $5 "-1" desk2d_syncun_cln_pop_unlock
+  StrCmp $5 "0" desk2d_syncun_cln_pop_unlock
+  System::Call 'kernel32::CloseHandle(p r5)'
+desk2d_syncun_cln_pop_unlock:
+  Pop $7
+  Pop $6
+  Pop $5
 desk2d_syncun_cln_unlock:
   Call Desk2DReleaseNsisMutex
 
