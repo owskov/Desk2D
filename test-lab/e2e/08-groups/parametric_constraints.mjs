@@ -1121,6 +1121,46 @@ export default {
         return 'Legacy offset references the same two vertices after reversal and reopen; the first solve satisfies both rules without moving any vertex';
       });
 
+      await recordStep('Signed offsets keep their physical direction when reversing a bound edge or arc', 'Horizontal distance → Reverse → edit or re-solve', 'Canvas + dimensions', async () => {
+        const ids = await sketch([line('10,5', '0,5'), line('0,0', '10,0'), line('0,0', '0,5'), line('10,0', '10,5')], ['-5,-8', '18,14']);
+        await ribbon('AUTOCONSTRAINT');
+        await escapeAll();
+        await pick('GCFIX', [[0, 0]]);
+        await pick('DCHORIZ', [[5, 5]], '-10');
+        await clickWorld(5, 5);
+        await submitCli(page, 'REVERSE');
+        await escapeAll();
+        const taller = await pick('DCDISTANCE', [[0, 2.5]], '8');
+        assert(near(len(ent(taller, ids[2])), 8) && near(len(ent(taller, ids[3])), 8), 'A reversed signed width prevented the height from solving');
+        assert(near(len(ent(taller, ids[0])), 10) && near(len(ent(taller, ids[1])), 10), 'Changing the height changed the signed width');
+        assert(cons(taller).some((c) => c.kind === 'horizontalDist' && c.expression === '-10' && c.pointIndices?.join(',') === '1,0'),
+          'Reverse did not preserve the ordered width reference');
+        await capture('reverse-signed-width-then-height');
+
+        const [arcId] = await sketch([['ARC', '10,0', '5,5', '0,0']], ['-5,-8', '18,14']);
+        const dimensioned = await pick('DCHORIZ', [[5, 5]], '-10');
+        const original = ent(dimensioned, arcId);
+        assert(cons(dimensioned).some((c) => c.kind === 'horizontalDist' && c.expression === '-10'), 'The signed arc offset did not apply');
+        await clickWorld(5, 5);
+        await submitCli(page, 'REVERSE');
+        await escapeAll();
+        const turned = await getActiveDoc(page);
+        const arc = ent(turned, arcId);
+        assert(near(arc.startAngle, original.endAngle) && near(arc.endAngle, original.startAngle), 'The arc did not reverse its endpoints');
+        assert(cons(turned).some((c) => c.kind === 'horizontalDist' && c.pointIndices?.join(',') === '1,0'), 'Reverse did not remap the signed arc offset');
+        await ribbon('PARAMETERS');
+        await page.getByRole('button', { name: /^(Re-solve all|Regn alt om)$/ }).click({ timeout: 4000 });
+        await waitRaf(page);
+        await visibleLog(/SOLVER:.*1\/1/);
+        const resolved = ent(await getActiveDoc(page), arcId);
+        assert(near(resolved.center.x, original.center.x) && near(resolved.center.y, original.center.y) &&
+          near(resolved.radius, original.radius) && near(resolved.startAngle, arc.startAngle) && near(resolved.endAngle, arc.endAngle),
+          'Re-solving moved the reversed arc');
+        await capture('reverse-signed-arc-resolve');
+        await escapeAll();
+        return 'The signed width survived a new 8-unit height and the signed arc re-solved in place';
+      });
+
       await recordStep('Blank Builder angle keeps a joined corner; Quick-Dim sets the same inside angle', 'Dimensions… → Angle; Live Constr → Angle', 'Verb-first Builder + canvas HUD', async () => {
         const ids = await sketch([line('0,0', '0,70'), line('0,70', '80,70'), line('80,70', '0,0')], ['-30,-35', '130,105']);
         await ribbon('AUTOCONSTRAINT');

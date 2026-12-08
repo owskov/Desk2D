@@ -82,6 +82,19 @@ function edge(e: CadEntity, start = 0, end?: number): Edge | undefined {
   if (p && q && i !== j) return { i, j, p, q, angle: angleOf(sub(q, p)), length: dist(p, q) };
 }
 
+/** Resolve the ordered points of a single-entity distance or alignment rule. */
+export function resolveSingleConstraintPointPair(
+  entity: CadEntity,
+  start?: number,
+  end?: number,
+  segment: Pick<Edge, 'i' | 'j'> | null = edge(entity, start, end) ?? null,
+): [number, number] | undefined {
+  if (segment) return [segment.i, segment.j];
+  const i = start ?? 0;
+  const j = end ?? 1;
+  if (i !== j && point(entity, i) && point(entity, j)) return [i, j];
+}
+
 function withEdge(e: CadEntity, s: Edge, p: Point2D, q: Point2D) {
   return withPoint(withPoint(e, s.i, p), s.j, q);
 }
@@ -897,8 +910,10 @@ function compile(c: ParametricConstraint, entities: Map<string, CadEntity>, fixe
     switch (c.kind) {
       case 'horizontal': case 'vertical':
       case 'horizontalDist': case 'verticalDist': case 'distance': case 'coincident': {
-        const i = b ? ia ?? (centered(a) ? 2 : 0) : s?.i ?? ia ?? 0;
-        const j = b ? ib ?? (centered(b) ? 2 : 0) : s?.j ?? ib ?? 1;
+        const singlePair = b ? undefined : resolveSingleConstraintPointPair(a, ia, ib, s ?? null);
+        const i = b ? ia ?? (centered(a) ? 2 : 0) : singlePair?.[0];
+        const j = b ? ib ?? (centered(b) ? 2 : 0) : singlePair?.[1];
+        if (i === undefined || j === undefined) return Infinity;
         const p = point(a, i), q = point(b ?? a, j);
         if (!p || !q || ((b ?? a).id === a.id && i === j)) return Infinity;
         const v = sub(q, p);
@@ -1205,31 +1220,27 @@ export function remapConstraintsAfterReverse(
     let localChanged = false;
 
     const single = c.entityIds.length === 1 ? revById.get(c.entityIds[0]) : undefined;
-    if (single?.type === 'polyline' && IMPLICIT_POLY_EDGE_KINDS.has(c.kind)) {
-      // Resolve the original segment, including the wrap to vertex 0 on a closed polyline.
-      const segment = edge(single, nextIdx[0], nextIdx[1]);
-      if (c.kind === 'angle' && nextIdx.length < 2) {
-        if (segment) {
-          nextIdx = [mapPointIndex(single, segment.i, false)];
-          localChanged = true;
-        }
-      } else if (segment || isPointIndexed || c.kind === 'horizontal' || c.kind === 'vertical') {
-        // Keep the same effective pair as compile(), even when the implicit segment is absent.
-        const start = segment?.i ?? nextIdx[0] ?? 0;
-        const end = segment?.j ?? nextIdx[1] ?? 1;
-        if (start !== end && point(single, start) && point(single, end)) {
-          nextIdx[0] = mapPointIndex(single, start, true);
-          nextIdx[1] = mapPointIndex(single, end, true);
-          localChanged = true;
-        }
+    const signedOffset = c.kind === 'horizontalDist' || c.kind === 'verticalDist';
+    const pointPairRule = signedOffset || c.kind === 'horizontal' || c.kind === 'vertical' ||
+      c.kind === 'distance' || c.kind === 'coincident';
+    if (single && pointPairRule && (single.type === 'polyline' || nextIdx.length > 0 || signedOffset)) {
+      const pair = resolveSingleConstraintPointPair(single, nextIdx[0], nextIdx[1]);
+      if (pair) {
+        nextIdx[0] = mapPointIndex(single, pair[0], true);
+        nextIdx[1] = mapPointIndex(single, pair[1], true);
+        localChanged = true;
       }
-    } else if (single?.type === 'line' && (c.kind === 'horizontalDist' || c.kind === 'verticalDist')) {
+    } else if (single?.type === 'polyline' && c.kind === 'angle') {
       const segment = edge(single, nextIdx[0], nextIdx[1]);
-      const start = segment?.i ?? nextIdx[0] ?? 0;
-      const end = segment?.j ?? nextIdx[1] ?? 1;
-      nextIdx[0] = mapPointIndex(single, start, true);
-      nextIdx[1] = mapPointIndex(single, end, true);
-      localChanged = true;
+      if (segment) {
+        if (nextIdx.length < 2) {
+          nextIdx = [mapPointIndex(single, segment.i, false)];
+        } else {
+          nextIdx[0] = mapPointIndex(single, segment.i, true);
+          nextIdx[1] = mapPointIndex(single, segment.j, true);
+        }
+        localChanged = true;
+      }
     } else if (c.entityIds.length >= 2 && nextIdx.length < 2 && (isPointIndexed || IMPLICIT_POLY_EDGE_KINDS.has(c.kind))) {
       const [aId, bId] = c.entityIds;
       const a = before(aId);

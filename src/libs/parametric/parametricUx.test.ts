@@ -12,6 +12,7 @@ import { tryApplyConstraintSafely } from './constraintHelpers';
 import { describeConstraint } from './parametricText';
 import { CONSTRAINT_SOLVE_TOLERANCE, movesPinnedPoint, solveConstraints } from './solver';
 import { measureJoinedLineAngle } from './inference';
+import { anchorsForConstraints } from './minimalSolver';
 import type { CircleEntity, ParametricConstraint } from '../core/types';
 
 const base = { layer: '0', color: 'BYLAYER', linetype: 'BYLAYER' as const, lineweight: -1, ltscale: 1 };
@@ -431,6 +432,81 @@ describe('GCFIX can lock a single point (report §2.8, §4)', () => {
       constraints: [...original.constraints!, { id: 'whole', kind: 'fix', category: 'geometric', entityIds: ['poly'] }],
     };
     expect(run(wholeFix, 'PEDIT', ['poly'], 'Reverse').doc).toBe(wholeFix);
+  });
+
+  it('resolves new dimensions after reversing an edge with a signed offset on a closed sketch', () => {
+    const rect: CadDocument = {
+      ...createBlankDocument(),
+      entities: [L('top', [10, 5], [0, 5]), L('bot', [0, 0], [10, 0]), L('left', [0, 0], [0, 5]), L('right', [10, 0], [10, 5])],
+      constraints: [
+        { id: 'top-h', kind: 'horizontal', category: 'geometric', entityIds: ['top'] },
+        { id: 'bot-h', kind: 'horizontal', category: 'geometric', entityIds: ['bot'] },
+        { id: 'left-v', kind: 'vertical', category: 'geometric', entityIds: ['left'] },
+        { id: 'right-v', kind: 'vertical', category: 'geometric', entityIds: ['right'] },
+        { id: 'tl', kind: 'coincident', category: 'geometric', entityIds: ['top', 'left'], pointIndices: [1, 1] },
+        { id: 'tr', kind: 'coincident', category: 'geometric', entityIds: ['top', 'right'], pointIndices: [0, 1] },
+        { id: 'bl', kind: 'coincident', category: 'geometric', entityIds: ['bot', 'left'], pointIndices: [0, 0] },
+        { id: 'br', kind: 'coincident', category: 'geometric', entityIds: ['bot', 'right'], pointIndices: [1, 0] },
+        { id: 'pin', kind: 'fix', category: 'geometric', entityIds: ['bot'], pointIndices: [0], anchorPoints: [{ x: 0, y: 0 }] },
+      ],
+    };
+    const withWidth = run(rect, 'DCHORIZ', ['top'], '-10').doc;
+    const reversed = run(withWidth, 'REVERSE', ['top']).doc;
+    const width = reversed.constraints?.find((c) => c.kind === 'horizontalDist');
+    expect(width?.pointIndices).toEqual([1, 0]);
+    const taller = tryApplyConstraintSafely(reversed, { kind: 'distance', category: 'dimensional', entityIds: ['left'], expression: '8' });
+    expect(taller.ok).toBe(true);
+    expect(len(line(taller.doc, 'left'))).toBeCloseTo(8, 5);
+    expect(len(line(taller.doc, 'right'))).toBeCloseTo(8, 5);
+
+    const edited = { ...width!, expression: '-12', targetValue: -12 };
+    const changed = solveConstraintsSafe(
+      { ...reversed, constraints: reversed.constraints?.map((c) => c.id === edited.id ? edited : c) },
+      { minimalChange: anchorsForConstraints([edited]) },
+    );
+    expect(changed.rolledBack).toBe(false);
+    expect(len(line(changed.doc, 'bot'))).toBeCloseTo(12, 5);
+    expect(len(line(changed.doc, 'left'))).toBeCloseTo(5, 5);
+  });
+
+  it('keeps the other leg in place when dimensioning an open sketch after reversing its signed edge', () => {
+    const doc: CadDocument = {
+      ...createBlankDocument(),
+      entities: [L('base', [10, 0], [0, 0]), L('right', [10, 0], [10, 5]), L('left', [0, 0], [0, 5])],
+      constraints: [
+        { id: 'h', kind: 'horizontal', category: 'geometric', entityIds: ['base'] },
+        { id: 'lv', kind: 'vertical', category: 'geometric', entityIds: ['left'] },
+        { id: 'rv', kind: 'vertical', category: 'geometric', entityIds: ['right'] },
+        { id: 'bl', kind: 'coincident', category: 'geometric', entityIds: ['base', 'left'], pointIndices: [1, 0] },
+        { id: 'br', kind: 'coincident', category: 'geometric', entityIds: ['base', 'right'], pointIndices: [0, 0] },
+        { id: 'pin', kind: 'fix', category: 'geometric', entityIds: ['base'], pointIndices: [0], anchorPoints: [{ x: 10, y: 0 }] },
+      ],
+    };
+    const withWidth = run(doc, 'DCHORIZ', ['base'], '-10').doc;
+    const reversed = run(withWidth, 'REVERSE', ['base']).doc;
+    expect(reversed.constraints?.find((c) => c.kind === 'horizontalDist')?.pointIndices).toEqual([1, 0]);
+    const taller = tryApplyConstraintSafely(reversed, { kind: 'distance', category: 'dimensional', entityIds: ['right'], expression: '8' });
+    expect(taller.ok).toBe(true);
+    expect(len(line(taller.doc, 'right'))).toBeCloseTo(8, 5);
+    expect(len(line(taller.doc, 'left'))).toBeCloseTo(5, 5);
+  });
+
+  it.each([
+    { cmd: 'DCHORIZ', kind: 'horizontalDist', center: { x: 5, y: 0 }, startAngle: 0, endAngle: Math.PI },
+    { cmd: 'DCVERT', kind: 'verticalDist', center: { x: 0, y: 5 }, startAngle: Math.PI / 2, endAngle: -Math.PI / 2 },
+  ])('REVERSE preserves a single arc with a signed $kind', ({ cmd, kind, center, startAngle, endAngle }) => {
+    const doc: CadDocument = {
+      ...createBlankDocument(),
+      entities: [{ ...base, id: 'arc', type: 'arc', center, radius: 5, startAngle, endAngle }],
+    };
+    const constrained = run(doc, cmd, ['arc'], '-10').doc;
+    expect(constrained.constraints?.find((c) => c.kind === kind)?.expression).toBe('-10');
+    const reversed = deserializeProject(serializeProject(run(constrained, 'REVERSE', ['arc']).doc));
+    expect(reversed.constraints?.find((c) => c.kind === kind)?.pointIndices).toEqual([1, 0]);
+    expect(solveConstraints(reversed, 0).maxError).toBeCloseTo(0, 8);
+    const solved = solveConstraintsSafe(reversed);
+    expect(solved.rolledBack).toBe(false);
+    expect(solved.doc.entities).toEqual(reversed.entities);
   });
 
   it.each([{ stored: [1] }, { stored: [1, 1] }])('REVERSE preserves a signed line distance stored as $stored', ({ stored }) => {

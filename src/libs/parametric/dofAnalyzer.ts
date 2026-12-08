@@ -11,6 +11,7 @@ import {
   isWholeEntityFix,
   movesPinnedPoint,
   resolveCoincidentPointIndices,
+  resolveSingleConstraintPointPair,
   solveConstraints,
   type SolveOptions,
   type SolveResult,
@@ -294,8 +295,8 @@ export function evalConstraintEquations(
   entityMap: Map<string, CadEntity>,
 ): number[] | null {
   const [id0, id1] = c.entityIds;
-  if (!id0 || !entityMap.has(id0)) return null;
   const e0 = entityMap.get(id0);
+  if (!e0) return null;
   const e1 = id1 ? entityMap.get(id1) : undefined;
   const i0 = c.pointIndices?.[0];
   const i1 = c.pointIndices?.[1];
@@ -315,15 +316,24 @@ export function evalConstraintEquations(
       }
       return out;
     }
-    case 'horizontal': {
-      const p = id1 ? readPtFromVars(id0, i0 ?? def0, layout, vars, entityMap) : readEdgeFromVars(id0, i0, i1, layout, vars, entityMap)?.p;
-      const q = id1 ? readPtFromVars(id1, i1 ?? def1, layout, vars, entityMap) : readEdgeFromVars(id0, i0, i1, layout, vars, entityMap)?.q;
-      return p && q ? [q.y - p.y] : null;
-    }
-    case 'vertical': {
-      const p = id1 ? readPtFromVars(id0, i0 ?? def0, layout, vars, entityMap) : readEdgeFromVars(id0, i0, i1, layout, vars, entityMap)?.p;
-      const q = id1 ? readPtFromVars(id1, i1 ?? def1, layout, vars, entityMap) : readEdgeFromVars(id0, i0, i1, layout, vars, entityMap)?.q;
-      return p && q ? [q.x - p.x] : null;
+    case 'horizontal':
+    case 'vertical':
+    case 'distance':
+    case 'horizontalDist':
+    case 'verticalDist': {
+      const indices = id1 ? [i0 ?? def0, i1 ?? def1] : resolveSingleConstraintPointPair(e0, i0, i1);
+      if (!indices) return null;
+      const p = readPtFromVars(id0, indices[0], layout, vars, entityMap);
+      const q = readPtFromVars(id1 ?? id0, indices[1], layout, vars, entityMap);
+      if (!p || !q) return null;
+      const dx = q.x - p.x;
+      const dy = q.y - p.y;
+      if (c.kind === 'horizontal') return [dy];
+      if (c.kind === 'vertical') return [dx];
+      if (target === undefined) return null;
+      if (c.kind === 'distance') return [Math.hypot(dx, dy) - target];
+      const offset = c.kind === 'horizontalDist' ? dx : dy;
+      return [(target <= 0 ? offset : Math.abs(offset)) - target];
     }
     case 'coincident': {
       if (!id1) return null;
@@ -368,26 +378,6 @@ export function evalConstraintEquations(
       const e2Edge = readEdgeFromVars(id1, i1, undefined, layout, vars, entityMap);
       if (!e1Edge || !e2Edge) return null;
       return [Math.hypot(e1Edge.q.x - e1Edge.p.x, e1Edge.q.y - e1Edge.p.y) - Math.hypot(e2Edge.q.x - e2Edge.p.x, e2Edge.q.y - e2Edge.p.y)];
-    }
-    case 'distance': {
-      if (target === undefined) return null;
-      const p = id1 ? readPtFromVars(id0, i0 ?? def0, layout, vars, entityMap) : readEdgeFromVars(id0, i0, i1, layout, vars, entityMap)?.p;
-      const q = id1 ? readPtFromVars(id1, i1 ?? def1, layout, vars, entityMap) : readEdgeFromVars(id0, i0, i1, layout, vars, entityMap)?.q;
-      return p && q ? [Math.hypot(q.x - p.x, q.y - p.y) - target] : null;
-    }
-    case 'horizontalDist': {
-      if (target === undefined) return null;
-      const p = id1 ? readPtFromVars(id0, i0 ?? def0, layout, vars, entityMap) : readEdgeFromVars(id0, i0, i1, layout, vars, entityMap)?.p;
-      const q = id1 ? readPtFromVars(id1, i1 ?? def1, layout, vars, entityMap) : readEdgeFromVars(id0, i0, i1, layout, vars, entityMap)?.q;
-      // Like solver.ts: a positive offset keeps the order, 0 / negative is a signed offset (smooth at 0).
-      return p && q ? [target <= 0 ? q.x - p.x - target : Math.abs(q.x - p.x) - target] : null;
-    }
-    case 'verticalDist': {
-      if (target === undefined) return null;
-      const p = id1 ? readPtFromVars(id0, i0 ?? def0, layout, vars, entityMap) : readEdgeFromVars(id0, i0, i1, layout, vars, entityMap)?.p;
-      const q = id1 ? readPtFromVars(id1, i1 ?? def1, layout, vars, entityMap) : readEdgeFromVars(id0, i0, i1, layout, vars, entityMap)?.q;
-      // Like solver.ts: a positive offset keeps the order, 0 / negative is a signed offset (smooth at 0).
-      return p && q ? [target <= 0 ? q.y - p.y - target : Math.abs(q.y - p.y) - target] : null;
     }
     case 'radius':
     case 'diameter': {
