@@ -130,6 +130,7 @@ export {
   buildSplitBomAndManifest,
   buildSplitPartsExportBatch,
   countSplitCleanupTargets,
+  previewSplitCleanupTexts,
   applySplitTextCleanupToDocument,
   type SplitDetectionMode,
   type SplitTextAssociationDirection,

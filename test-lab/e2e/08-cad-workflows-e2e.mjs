@@ -1552,6 +1552,7 @@ export async function runCadWorkflowsSuite({
   const out = runner.writeReport('suite08-cad-workflows');
   const auditFiles = writeFrictionAuditArtifacts(scorecard, out.summary);
   const overallOk = out.summary.results.length > 0 && out.summary.counts.FAIL === 0 && out.summary.counts.XPASS === 0;
+  if (out.summary.results.length === 0) console.error(`[Suite 08] No tests matched --only ${only}`);
   appendHistoryEntry(
     {
       executedAt: out.summary.executedAt,
