@@ -77,13 +77,14 @@ function equal(a: unknown, b: unknown, tol: number): boolean {
   return compareSignatureValues(a, b, (difference) => difference <= tol);
 }
 
-function requiredSignatureTolerance(a: unknown, b: unknown, limit: number): number {
+function requiredNumericTolerance(a: Float64Array, b: Float64Array, limit: number): number {
   let required = 0;
-  const comparable = compareSignatureValues(a, b, (difference) => {
-    required = Math.max(required, difference);
-    return difference <= limit;
-  });
-  return comparable ? required : Infinity;
+  for (let index = 0; index < a.length; index++) {
+    const difference = Math.abs(a[index] - b[index]);
+    if (difference > limit) return Infinity;
+    if (difference > required) required = difference;
+  }
+  return required;
 }
 
 /**
@@ -394,8 +395,8 @@ function assignIndependentMoves(candidates: GeometricMoveCandidate[], reverseOnT
 
 type BlockMoveClass = {
   id: number;
-  discreteKey: string;
-  signature: unknown;
+  shapeKey: string;
+  values: Float64Array;
 };
 
 function localizedBlockMove(entity: CadEntity, doc: CadDocument, offLayers?: ReadonlySet<string>) {
@@ -404,9 +405,16 @@ function localizedBlockMove(entity: CadEntity, doc: CadDocument, offLayers?: Rea
   const atOrigin = shiftAttributeOverrides(translateEntity(entity, dx, dy), dx, dy);
   const signature = compareSignature(atOrigin, doc, offLayers) as Record<string, unknown>;
   let exact = true;
-  const key = JSON.stringify(signature, function (this: unknown, name, value: unknown) {
+  const values: number[] = [];
+  // Keep the structure and discrete fields, including attribute values, in the key.
+  // The key also fixes the order of the numeric fields for the tolerance checks.
+  const shapeKey = JSON.stringify(signature, function (this: unknown, name, value: unknown) {
     if (COMPARE_IGNORED_KEYS.has(name)) return undefined;
-    if (typeof value === 'number' && !Number.isFinite(value)) exact = false;
+    if (typeof value === 'number') {
+      if (!Number.isFinite(value)) exact = false;
+      values.push(value);
+      return 0;
+    }
     if (value === undefined && Array.isArray(this)) exact = false;
     if (value && typeof value === 'object' && !Array.isArray(value)) {
       const fields = value as Record<string, unknown>;
@@ -415,10 +423,7 @@ function localizedBlockMove(entity: CadEntity, doc: CadDocument, offLayers?: Rea
     return value;
   });
   if (!exact) return undefined;
-  // Attribute text stays significant even when its layer or the attribute itself is hidden.
-  const discreteKey = JSON.stringify([entity.blockName, signature.layer, signature.visible,
-    signature.__attValues, signature.__extraAttValues]);
-  return { key, discreteKey, signature };
+  return { key: shapeKey + '\n' + values.join(','), shapeKey, values };
 }
 
 function findGeometricMoveMatches(
@@ -434,7 +439,7 @@ function findGeometricMoveMatches(
     if (!block) return undefined;
     const existing = blockClasses.get(block.key);
     if (existing) return existing;
-    const next = { id: blockClasses.size, discreteKey: block.discreteKey, signature: block.signature };
+    const next = { id: blockClasses.size, shapeKey: block.shapeKey, values: Float64Array.from(block.values) };
     blockClasses.set(block.key, next);
     return next;
   };
@@ -462,7 +467,7 @@ function findGeometricMoveMatches(
     }
     let distance = row.get(second.id);
     if (distance === undefined) {
-      distance = requiredSignatureTolerance(first.signature, second.signature, maxPairTolerance);
+      distance = requiredNumericTolerance(first.values, second.values, maxPairTolerance);
       row.set(second.id, distance);
     }
     return distance;
@@ -478,7 +483,7 @@ function findGeometricMoveMatches(
   for (const target of targets) {
     const family = moveFamily(target.entity);
     addTarget(targetsByFamily, family, target);
-    if (target.blockClass) addTarget(targetsByBlock, target.blockClass.discreteKey, target);
+    if (target.blockClass) addTarget(targetsByBlock, target.blockClass.shapeKey, target);
     else addTarget(unclassifiedByFamily, family, target);
   }
   const candidates: GeometricMoveCandidate[] = [];
@@ -486,7 +491,7 @@ function findGeometricMoveMatches(
   for (const { entity, point: from, hasHandle, blockClass: sourceBlock } of sources) {
     const family = moveFamily(entity);
     const groups = sourceBlock
-      ? [targetsByBlock.get(sourceBlock.discreteKey), unclassifiedByFamily.get(family)]
+      ? [targetsByBlock.get(sourceBlock.shapeKey), unclassifiedByFamily.get(family)]
       : [targetsByFamily.get(family)];
     for (const group of groups) {
       if (!group) continue;

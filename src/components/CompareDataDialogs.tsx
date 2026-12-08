@@ -97,7 +97,10 @@ export const CompareDialog: React.FC<CompareDataDialogProps> = ({
     // Counted in the chosen direction (older → newer), like the result card.
     const added = currentIsNewer ? raw.onlyInA.length : raw.onlyInB.length;
     const removed = currentIsNewer ? raw.onlyInB.length : raw.onlyInA.length;
-    onLog([`DWGCOMPARE: "${doc.name}" (${currentIsNewer ? 'newer' : 'older'}) compared with "${target.name}": ${removed} removed, ${added} added, ${raw.moved?.length ?? 0} moved, ${raw.unchanged.length} unchanged.`]);
+    const outcome = raw.moveMatchingIncomplete
+      ? 'Move matching incomplete. Run Compare again with fewer objects.'
+      : `${removed} removed, ${added} added, ${raw.moved?.length ?? 0} moved, ${raw.unchanged.length} unchanged.`;
+    onLog([`DWGCOMPARE: "${doc.name}" (${currentIsNewer ? 'newer' : 'older'}) compared with "${target.name}": ${outcome}`]);
     // §7.3 visible outcome: close the dialog and zoom to the changes; the small result panel stays open.
     // With the result panel, the panel itself zooms (it knows its own size and keeps the changes beside it).
     if (!onSetCompareSession) {

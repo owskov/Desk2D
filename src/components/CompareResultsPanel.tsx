@@ -177,6 +177,10 @@ export const CompareResultsPanel: React.FC<CompareResultsPanelProps> = ({
       matchDxfSaveMove,
     });
     onChangeSession({ ...session, raw, dxfIdentity, matchDxfSaveMove, runId: Date.now() + Math.random() });
+    if (raw.moveMatchingIncomplete) {
+      onLog(['DWGCOMPARE: Move matching incomplete. Run Compare again with fewer objects.']);
+      return;
+    }
     onLog([matchDxfSaveMove === undefined
       ? `DWGCOMPARE: Matched DXF objects by ${dxfIdentity === 'positions' ? 'drawing position' : 'DXF handle'}.`
       : `DWGCOMPARE: ${matchDxfSaveMove ? `Matched ${saveMatchCount} ${saveMatchCount === 1 ? 'move' : 'moves'} by position.` : 'Kept objects separate.'}`]);

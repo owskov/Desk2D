@@ -2136,6 +2136,28 @@ describe('Post round 10 fixes', () => {
     }
   });
 
+  it('matches 500 blocks with closely spaced rotations and a definition change within tolerance', () => {
+    const make = (name: string, shift: number, definitionChange: number) => {
+      const doc = withBlocks(createBlankDocument(name, 'mm'));
+      doc.blocks.STOL.entities = Array.from({ length: 32 }, (_, i) =>
+        line(doc, `edge-${i}`, i, 0, i, 30 + (i === 31 ? definitionChange : 0)));
+      doc.entities = Array.from({ length: 500 }, (_, i) => ({
+        ...chair(doc, `chair-${i}`, (i % 20) * 100 + shift, Math.floor(i / 20) * 100),
+        rotation: (i * 5e-9 * Math.PI) / 180,
+      }));
+      return doc;
+    };
+    const a = make('Older', 0, 0), b = make('Newer', 20, 5e-7);
+    for (const [left, right, dx] of [[a, b, 20], [b, a, -20]] as const) {
+      const result = compareDrawings(left, right, 1e-6, { detectMoves: true });
+      expect(result.moveMatchingIncomplete).toBeUndefined();
+      expect(result.onlyInA).toEqual([]);
+      expect(result.onlyInB).toEqual([]);
+      expect(result.moved).toHaveLength(500);
+      expect(result.moved?.every((move) => move.dx === dx && move.dy === 0)).toBe(true);
+    }
+  });
+
   it('marks a move search as incomplete instead of claiming all matching-limit objects are resolved', () => {
     const make = (name: string, shift: number) => {
       const doc = withBlocks(createBlankDocument(name, 'mm'));
