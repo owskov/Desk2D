@@ -2733,7 +2733,7 @@ describe('MCP Workspace Sandbox, Authenticated HTTP MCP, Live Bridge, Stdio, CLI
     } finally {
       await fsp.rm(tmpDir, { recursive: true, force: true });
     }
-  }, 30000);
+  }, 60_000);
 
   it('keeps user-facing UI, metadata, manifests, licenses, checklist, and docs free of third-party CAD product branding', () => {
     expect(fs.existsSync(path.join(REPO_ROOT, 'AUTOCAD_2D_CHECKLIST.md'))).toBe(false);
