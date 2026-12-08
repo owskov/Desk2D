@@ -1802,19 +1802,13 @@ function bridgeEndWallClearance(
   const hw = halfWidth + 1e-4;
   let bestS = Infinity;
 
-  const checkCandidate = (sHit: number, vHit: number, isHoleLoop: boolean) => {
-    if (sHit <= 1e-3 || sHit >= bestS) return;
+  const checkCandidate = (sHit: number, vHit: number, isHoleLoop: boolean): boolean => {
+    if (sHit <= 1e-3 || sHit >= bestS) return false;
     if (isHoleLoop) {
-      // A hit on `holePts` itself is a TRUE opposing cavity wall (C-hole back arm / septum finger)
-      // iff the ray at `vHit`: (1) starts in solid at the bridge exit plane `s = 1e-3`,
-      // (2) is in solid immediately before `sHit`, AND (3) strictly enters the hole void after `sHit`.
-      // This cleanly ignores entry steps, 2-step recesses, tilted lug faces, and protruding lug corners!
+      // A hit on `holePts` itself is a TRUE opposing cavity wall (C-hole back arm / septum finger,
+      // even behind a stepped or lugged entry wall!) iff moving across `sHit` along `+u` transitions
+      // strictly from SOLID (`!pointInPolygon(before)`) into VOID (`pointInPolygon(after)`).
       const step = Math.min(1e-3, sHit * 0.4);
-      const entryS = Math.min(1e-3, sHit * 0.25);
-      const atEntry = {
-        x: b.x + ux * entryS + nHatX * vHit,
-        y: b.y + uy * entryS + nHatY * vHit,
-      };
       const before = {
         x: b.x + ux * (sHit - step) + nHatX * vHit,
         y: b.y + uy * (sHit - step) + nHatY * vHit,
@@ -1823,9 +1817,10 @@ function bridgeEndWallClearance(
         x: b.x + ux * (sHit + step) + nHatX * vHit,
         y: b.y + uy * (sHit + step) + nHatY * vHit,
       };
-      if (pointInPolygon(atEntry, holePts) || pointInPolygon(before, holePts) || !pointInPolygon(after, holePts)) return;
+      if (pointInPolygon(before, holePts) || !pointInPolygon(after, holePts)) return false;
     }
     bestS = sHit;
+    return true;
   };
 
   for (const loop of outerObstacleLoops) {
@@ -1892,13 +1887,25 @@ function bridgeEndWallClearance(
       if (Math.abs(sA - sB) < 1e-5) {
         checkCandidate((sA + sB) * 0.5, (vA + vB) * 0.5, isHoleLoop);
       } else if (sA < sB) {
-        checkCandidate(sA, vA, isHoleLoop);
-        const tEps = tMin + (tMax - tMin) * 0.05;
-        checkCandidate(s1 + ds * tEps, v1 + dv * tEps, isHoleLoop);
+        if (!checkCandidate(sA, vA, isHoleLoop)) {
+          // Only probe slightly along the clipped edge (for sharp opposing spike tips) if the leading
+          // endpoint already sits behind solid material — not on a front-bay lug flank!
+          const stepLead = Math.min(1e-3, sA * 0.4);
+          const beforeLead = { x: b.x + ux * (sA - stepLead) + nHatX * vA, y: b.y + uy * (sA - stepLead) + nHatY * vA };
+          if (!isHoleLoop || !pointInPolygon(beforeLead, holePts)) {
+            const tEps = tMin + (tMax - tMin) * 0.05;
+            checkCandidate(s1 + ds * tEps, v1 + dv * tEps, isHoleLoop);
+          }
+        }
       } else {
-        checkCandidate(sB, vB, isHoleLoop);
-        const tEps = tMax - (tMax - tMin) * 0.05;
-        checkCandidate(s1 + ds * tEps, v1 + dv * tEps, isHoleLoop);
+        if (!checkCandidate(sB, vB, isHoleLoop)) {
+          const stepLead = Math.min(1e-3, sB * 0.4);
+          const beforeLead = { x: b.x + ux * (sB - stepLead) + nHatX * vB, y: b.y + uy * (sB - stepLead) + nHatY * vB };
+          if (!isHoleLoop || !pointInPolygon(beforeLead, holePts)) {
+            const tEps = tMax - (tMax - tMin) * 0.05;
+            checkCandidate(s1 + ds * tEps, v1 + dv * tEps, isHoleLoop);
+          }
+        }
       }
     }
   }
@@ -2024,12 +2031,13 @@ function findBestBridgeSpans(
 ): Array<{ a: Point2D; b: Point2D }> {
   // Build candidate anchor points along the island perimeter, including midpoints of long straight edges
   // so rectangular islands get centered full-width bridges instead of hanging half-width off corners!
-  const anchors: Array<{ pt: Point2D; edgeClearance: number; arcPos: number }> = [];
+  const anchors: Array<{ pt: Point2D; edgeClearance: number; arcPos: number; edgeDir: Point2D | null }> = [];
   let totalPerim = 0;
   for (let i = 0; i < islandPts.length; i++) {
     const p0 = islandPts[i];
     const p1 = islandPts[(i + 1) % islandPts.length];
     const edgeLen = dist(p0, p1);
+    const edgeDir = edgeLen > 1e-6 ? { x: (p1.x - p0.x) / edgeLen, y: (p1.y - p0.y) / edgeLen } : null;
     // Subtract 1e-6 before ceil so exact multiples like 6.0 / 2.0 don't flip 3 -> 4 under float rotation!
     const subdivs = Math.max(1, Math.min(8, Math.ceil(edgeLen / Math.max(bridgeWidthMm, 1) - 1e-6)));
     if (subdivs === 1) {
@@ -2038,16 +2046,17 @@ function findBestBridgeSpans(
         pt: { x: (p0.x + p1.x) * 0.5, y: (p0.y + p1.y) * 0.5 },
         edgeClearance: edgeLen * 0.5,
         arcPos: totalPerim + edgeLen * 0.5,
+        edgeDir,
       });
-      anchors.push({ pt: p0, edgeClearance: 0, arcPos: totalPerim });
+      anchors.push({ pt: p0, edgeClearance: 0, arcPos: totalPerim, edgeDir: null });
     } else {
       for (let k = 1; k < subdivs; k++) {
         const t = k / subdivs;
         const pt = { x: p0.x + (p1.x - p0.x) * t, y: p0.y + (p1.y - p0.y) * t };
         const clear = Math.min(t, 1 - t) * edgeLen;
-        anchors.push({ pt, edgeClearance: clear, arcPos: totalPerim + edgeLen * t });
+        anchors.push({ pt, edgeClearance: clear, arcPos: totalPerim + edgeLen * t, edgeDir });
       }
-      anchors.push({ pt: p0, edgeClearance: 0, arcPos: totalPerim });
+      anchors.push({ pt: p0, edgeClearance: 0, arcPos: totalPerim, edgeDir: null });
     }
     totalPerim += edgeLen;
   }
@@ -2066,36 +2075,56 @@ function findBestBridgeSpans(
       const h1 = holePts[h];
       const h2 = holePts[(h + stepH) % holePts.length];
       const res = pointToSegDist(pi, h1, h2);
-      if (res.d < bestD) {
-        bestD = res.d;
-        bestB = res.closest;
+      if (res.d <= 1e-3 || res.d >= bestD) continue;
+      const ux = (res.closest.x - pi.x) / res.d;
+      const uy = (res.closest.y - pi.y) / res.d;
+      // Ignore hole points that require shooting inward through the island or grazing along its own edge!
+      const epsIn = Math.min(1e-3, res.d * 0.01);
+      if (pointInPolygon({ x: pi.x + ux * epsIn, y: pi.y + uy * epsIn }, islandPts)) continue;
+      if (anc.edgeDir) {
+        const sinAngle = Math.abs(ux * anc.edgeDir.y - uy * anc.edgeDir.x);
+        if (sinAngle < 0.35) continue;
       }
+      bestD = res.d;
+      bestB = res.closest;
     }
     if (Number.isFinite(bestD) && bestD > 1e-3 && !spanCrossesObstacleLoops(pi, bestB, islandPts, siblingLoops)) {
+      let effClear = anc.edgeClearance;
+      if (anc.edgeDir && anc.edgeClearance > 0) {
+        const ux = (bestB.x - pi.x) / bestD;
+        const uy = (bestB.y - pi.y) / bestD;
+        const sinAngle = Math.abs(ux * anc.edgeDir.y - uy * anc.edgeDir.x);
+        effClear = anc.edgeClearance * sinAngle;
+      }
       candidates.push({
         arcPos: anc.arcPos,
         a: pi,
         b: bestB,
         d: bestD,
-        clearOk: anc.edgeClearance >= bridgeWidthMm * 0.45,
-        edgeClearance: anc.edgeClearance,
+        clearOk: effClear >= bridgeWidthMm * 0.45,
+        edgeClearance: effClear,
       });
     }
   }
   if (candidates.length === 0) return [];
   const rankCandidates = (pool: typeof candidates): void => {
+    // Always prioritize centered edge anchors (`clearOk === true`) over corner overhangs whenever any
+    // centered anchor exists in `pool`, computing `minD` within the `clearOk` subset so a nearby corner
+    // can never lock out centered full-width bridges!
+    const hasClear = pool.some((c) => c.clearOk);
     let minD = Infinity;
     for (const c of pool) {
+      if (hasClear && !c.clearOk) continue;
       if (c.d < minD) minD = c.d;
     }
     const nearMinLimit = minD + 0.25;
     pool.sort((p, q) => {
+      if (hasClear && p.clearOk !== q.clearOk) return p.clearOk ? -1 : 1;
       const pNear = p.d <= nearMinLimit;
       const qNear = q.d <= nearMinLimit;
       if (pNear !== qNear) return pNear ? -1 : 1;
-      if (pNear && qNear) {
-        if (p.clearOk !== q.clearOk) return p.clearOk ? -1 : 1;
-        if (Math.abs(q.edgeClearance - p.edgeClearance) > 1e-4) return q.edgeClearance - p.edgeClearance;
+      if (pNear && qNear && Math.abs(q.edgeClearance - p.edgeClearance) > 1e-4) {
+        return q.edgeClearance - p.edgeClearance;
       }
       return p.d - q.d;
     });

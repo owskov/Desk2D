@@ -2517,8 +2517,12 @@ class ContentInterpreter {
         } else {
           const subjectLoops = normalizeClipLoops(rawLoops, fillRule);
           if (subjectLoops.length === 0) {
-            for (const pi of filledPathIndices) filledHandled.add(pi);
-            if (!effStroke || filledHandled.size === paths.length) return;
+            // For fill+stroke (`B`), if opposing windings cancelled the fill to empty, still let the
+            // stroke-clipping pass below emit the visible strokes!
+            if (!effStroke) {
+              for (const pi of filledPathIndices) filledHandled.add(pi);
+              if (filledHandled.size === paths.length) return;
+            }
           } else {
             // Compare sorted per-loop signatures (area + bbox) instead of sum of areas so colliding
             // area sums (e.g. overlapping C-shapes forming an O-ring) never bypass normalization!
@@ -2572,8 +2576,10 @@ class ContentInterpreter {
             }
             if (!allInsideAndDisjoint) {
               const clippedLoops = booleanLoops2D(subjectLoops, clipPolys, 'intersect');
+              let emittedFill = 0;
               for (const loop of clippedLoops) {
                 if (loop.length < 3) continue;
+                emittedFill++;
                 this.pushEntity({
                   ...makeBase(),
                   type: 'polyline',
@@ -2581,8 +2587,12 @@ class ContentInterpreter {
                   closed: true,
                 });
               }
-              for (const pi of filledPathIndices) filledHandled.add(pi);
-              if (!effStroke || filledHandled.size === paths.length) return;
+              // For fill+stroke (`B`), if the filled area clipped to empty (e.g. sub-micron shallow curve),
+              // leave `filledPathIndices` unhandled so the stroke-clipping pass below preserves the visible stroke!
+              if (emittedFill > 0 || !effStroke) {
+                for (const pi of filledPathIndices) filledHandled.add(pi);
+                if (!effStroke || filledHandled.size === paths.length) return;
+              }
             } else {
               for (const pi of filledPathIndices) filledVerifiedInside.add(pi);
             }

@@ -1249,6 +1249,20 @@ describe('AIIMPORT — Adobe Illustrator (.ai) Importer', () => {
       if (e.type === 'polyline') expect(Math.max(...e.vertices.map((v) => v.x))).toBeLessThanOrEqual(35.35);
     }
 
+    // 7h. Visible B strokes survive under active clip even when the fill clips or cancels to empty (Neon R8 P2-3)!
+    for (const dy of ['20.000001', '20.0000005']) {
+      const thinStrokeB = await importAiToCadDocument(
+        mkPdf(`q 0 0 100 100 re W n 0 0 0 rg 1 0 0 RG 50 20 m 100 ${dy} 150 ${dy} 200 20 c B Q`),
+        `ThinStrokeB_${dy}.ai`,
+      );
+      expect(thinStrokeB.vectorCount).toBe(1);
+    }
+    const cancelFillB = await importAiToCadDocument(
+      mkPdf('q 0 0 100 100 re W n 0 0 0 rg 1 0 0 RG 10 10 m 50 10 l 50 50 l 10 50 l h 10 10 m 10 50 l 50 50 l 50 10 l h B Q'),
+      'CancelFillStrokedB.ai',
+    );
+    expect(cancelFillB.vectorCount).toBe(2);
+
     // 8. Overlapping CCW C-shapes forming O-ring where 2*Area(hole) === Area(overlap) (Neon P2-1): normalized 4+4 O-ring!
     // Left C: outer [10..60, 10..70], cutout [30..60, 30..50] -> area = 50*60 - 30*20 = 2400
     // Right C: outer [40..90, 10..70], cutout [40..70, 30..50] -> area = 2400

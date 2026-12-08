@@ -838,23 +838,26 @@ describe('AI-to-Laser Studio Engine (aiToLaser.ts)', () => {
     expect(acuteRes.ready).toBe(true);
     expect(acuteRes.stats.islandsBridged).toBe(1);
     expect(acuteRes.warnings).toEqual([]);
-    // Verify solid bridge thickness along y=0 from x=12..29 is at least 1.9 mm everywhere (no 0.39 mm tip pinch!)
+    // Verify solid bridge thickness across the actual placed bridge is at least 1.9 mm everywhere (no 0.39 mm tip pinch!)
     const acuteCutout = acuteRes.cutEntities.find(
       (e): e is PolylineEntity => e.type === 'polyline' && Math.max(...e.vertices.map((v) => v.x)) < 35,
     );
     expect(acuteCutout).toBeDefined();
-    for (const xProbe of [12, 14, 16, 17, 18, 20, 24, 28]) {
-      // Both (xProbe, +0.92) and (xProbe, -0.92) must be SOLID (not inside the cutout loop!)
-      expect(pip({ x: xProbe, y: 0.92 }, acuteCutout!.vertices)).toBe(false);
-      expect(pip({ x: xProbe, y: -0.92 }, acuteCutout!.vertices)).toBe(false);
+    const bpAcute = acuteRes.preview.bridgePoints[0];
+    expect(bpAcute).toBeDefined();
+    for (const xProbe of [bpAcute.x - 4, bpAcute.x - 2, bpAcute.x, bpAcute.x + 2, bpAcute.x + 4]) {
+      // Both (xProbe, bp.y + 0.92) and (xProbe, bp.y - 0.92) must be SOLID (not inside the cutout loop!)
+      expect(pip({ x: xProbe, y: bpAcute.y + 0.92 }, acuteCutout!.vertices)).toBe(false);
+      expect(pip({ x: xProbe, y: bpAcute.y - 0.92 }, acuteCutout!.vertices)).toBe(false);
     }
 
-    // 4. Tiny 0.8 mm thick diamond island with bridgeCount=1 & bridgeWidthMm=2.0 emits narrow-bridge warning even with 1 cutout loop!
+    // 4. Tiny 1.4 x 0.4 mm diamond island with bridgeCount=1 & bridgeWidthMm=2.0 (no edge wide enough for 2 mm!)
+    //    emits narrow-bridge warning even with 1 cutout loop!
     const tinyNeedleDoc = createBlankDocument('TinyNeedleIsland', 'mm');
     tinyNeedleDoc.entities = [
       makeRectPolyline(-40, -40, 80, 80, '0'),
       makeRectPolyline(-30, -30, 60, 60, '0'),
-      { ...makeRectPolyline(0, 0, 10, 10, '0'), vertices: [{ x: 18, y: 0 }, { x: 14, y: 0.4 }, { x: 10, y: 0 }, { x: 14, y: -0.4 }] },
+      { ...makeRectPolyline(0, 0, 10, 10, '0'), vertices: [{ x: 18, y: 0 }, { x: 17.3, y: 0.2 }, { x: 16.6, y: 0 }, { x: 17.3, y: -0.2 }] },
     ];
     const tinyNeedleRes = prepareAiForLaser(tinyNeedleDoc, {
       ...getAiLaserPreset('exact-curves'),
@@ -1158,13 +1161,14 @@ describe('AI-to-Laser Studio Engine (aiToLaser.ts)', () => {
       expect(tiltedSolid).toBe(true);
     }
 
-    // 7. Narrow horizontal strips (h in {0.04, 0.4, 0.8, 1.4}) & horizontal 0.04 mm sliver triangle all emit narrow-bridge warnings (Neon R6 P2-1)!
+    // 7. Micro-strips (1.4 mm x h, unable to seat a 2.0 mm bridge on ANY face) & 1.4 x 0.04 mm horizontal sliver triangle
+    //    all emit narrow-bridge warnings (Neon R6 P2-1), while a long 15 x 0.8 mm bar finds a full 2.0 mm bridge on its 15 mm face!
     for (const h of [0.04, 0.4, 0.8, 1.4]) {
-      const stripDoc = createBlankDocument(`Strip_${h}`, 'mm');
+      const stripDoc = createBlankDocument(`MicroStrip_${h}`, 'mm');
       stripDoc.entities = [
         makeRectPolyline(0, 0, 100, 100, '0'),
         makeRectPolyline(10, 10, 40, 80, '0'),
-        makeRectPolyline(30, 45 - h / 2, 15, h, '0'),
+        makeRectPolyline(43.6, 45 - h / 2, 1.4, h, '0'),
       ];
       const stripRes = prepareAiForLaser(stripDoc, {
         ...getAiLaserPreset('exact-curves'),
@@ -1175,11 +1179,26 @@ describe('AI-to-Laser Studio Engine (aiToLaser.ts)', () => {
       expect(stripRes.warnings.some((w) => /narrowed below requested/i.test(w))).toBe(true);
     }
 
+    const longBarDoc = createBlankDocument('LongBar15x08', 'mm');
+    longBarDoc.entities = [
+      makeRectPolyline(0, 0, 100, 100, '0'),
+      makeRectPolyline(10, 10, 40, 80, '0'),
+      makeRectPolyline(30, 44.6, 15, 0.8, '0'),
+    ];
+    const longBarRes = prepareAiForLaser(longBarDoc, {
+      ...getAiLaserPreset('exact-curves'),
+      floatingIslands: 'bridge',
+      bridgeCount: 1,
+      bridgeWidthMm: 2.0,
+    });
+    expect(longBarRes.ready).toBe(true);
+    expect(longBarRes.warnings.some((w) => /narrowed below requested/i.test(w))).toBe(false);
+
     const horizTriDoc = createBlankDocument('HorizSliverTri', 'mm');
     horizTriDoc.entities = [
       makeRectPolyline(0, 0, 100, 100, '0'),
       makeRectPolyline(10, 10, 40, 80, '0'),
-      { ...makeRectPolyline(0, 0, 10, 10, '0'), vertices: [{ x: 30, y: 45 }, { x: 45, y: 45 }, { x: 37.5, y: 45.04 }] },
+      { ...makeRectPolyline(0, 0, 10, 10, '0'), vertices: [{ x: 43.6, y: 45 }, { x: 45, y: 45 }, { x: 44.3, y: 45.04 }] },
     ];
     const horizTriRes = prepareAiForLaser(horizTriDoc, {
       ...getAiLaserPreset('exact-curves'),
@@ -1188,5 +1207,88 @@ describe('AI-to-Laser Studio Engine (aiToLaser.ts)', () => {
       bridgeWidthMm: 2.0,
     });
     expect(horizTriRes.warnings.some((w) => /narrowed below requested/i.test(w))).toBe(true);
+
+    // 8. Opposing C-hole cavities behind a stepped OR lugged entry wall are NEVER punctured (Neon R8 P1-1)!
+    const stepCHoleDoc = createBlankDocument('SteppedCHoleCavity', 'mm');
+    // 1-step entry wall: x=50.0 for y<=37, x=50.10 for y>37; opposing C-hole back arm at x=50.30..65, y=37.1..70 (0.20 mm solid wall)
+    stepCHoleDoc.entities = [
+      makeRectPolyline(0, 0, 100, 100, '0'),
+      {
+        ...makeRectPolyline(0, 0, 100, 100, '0'),
+        vertices: [
+          { x: 10, y: 10 }, { x: 50, y: 10 }, { x: 50, y: 37 }, { x: 50.1, y: 37 },
+          { x: 50.1, y: 78 }, { x: 50.3, y: 78 }, { x: 50.3, y: 37.1 }, { x: 65, y: 37.1 },
+          { x: 65, y: 90 }, { x: 10, y: 90 },
+        ],
+      },
+      makeRectPolyline(30, 35, 15, 6, '0'),
+    ];
+    const stepCHoleRes = prepareAiForLaser(stepCHoleDoc, {
+      ...getAiLaserPreset('exact-curves'),
+      floatingIslands: 'bridge',
+      bridgeCount: 1,
+      bridgeWidthMm: 2.0,
+    });
+    const stepCavitySolid = stepCHoleRes.cutEntities.reduce(
+      (v, e) => (e.type === 'polyline' && e.closed && pip({ x: 50.5, y: 37.5 }, e.vertices) ? !v : v),
+      false,
+    );
+    expect(stepCavitySolid).toBe(false);
+
+    for (const deg of [0, 30, 45, 90]) {
+      const rad = (deg * Math.PI) / 180;
+      const cos = Math.cos(rad);
+      const sin = Math.sin(rad);
+      const rot = (pts: Array<{ x: number; y: number }>) =>
+        pts.map((p) => ({ x: p.x * cos - p.y * sin, y: p.x * sin + p.y * cos }));
+      const lugCDoc = createBlankDocument(`LugCHoleCavity_${deg}`, 'mm');
+      lugCDoc.entities = [
+        { ...makeRectPolyline(0, 0, 100, 100, '0'), vertices: rot([{ x: 0, y: 0 }, { x: 100, y: 0 }, { x: 100, y: 100 }, { x: 0, y: 100 }]) },
+        {
+          ...makeRectPolyline(0, 0, 100, 100, '0'),
+          vertices: rot([
+            { x: 10, y: 10 }, { x: 50.15, y: 10 }, { x: 50.15, y: 38.75 }, { x: 50, y: 38.75 },
+            { x: 50, y: 39.25 }, { x: 50.15, y: 39.25 }, { x: 50.15, y: 78 }, { x: 50.35, y: 78 },
+            { x: 50.35, y: 39.3 }, { x: 65, y: 39.3 }, { x: 65, y: 90 }, { x: 10, y: 90 },
+          ]),
+        },
+        { ...makeRectPolyline(0, 0, 10, 10, '0'), vertices: rot([{ x: 30, y: 35 }, { x: 45, y: 35 }, { x: 45, y: 41 }, { x: 30, y: 41 }]) },
+      ];
+      const lugCRes = prepareAiForLaser(lugCDoc, {
+        ...getAiLaserPreset('exact-curves'),
+        floatingIslands: 'bridge',
+        bridgeCount: 1,
+        bridgeWidthMm: 2.0,
+      });
+      const probePt = rot([{ x: 50.55, y: 39.6 }])[0];
+      const lugCavitySolid = lugCRes.cutEntities.reduce(
+        (v, e) => (e.type === 'polyline' && e.closed && pip(probePt, e.vertices) ? !v : v),
+        false,
+      );
+      expect(lugCavitySolid).toBe(false);
+    }
+
+    // 9. Ordinary rectangular island near a hole corner NEVER pinches Bridge #2 onto a corner across 24 rotations (Neon R8 P1-2)!
+    for (let deg = 0; deg < 360; deg += 15) {
+      const rad = (deg * Math.PI) / 180;
+      const cos = Math.cos(rad);
+      const sin = Math.sin(rad);
+      const rot = (pts: Array<{ x: number; y: number }>) =>
+        pts.map((p) => ({ x: p.x * cos - p.y * sin, y: p.x * sin + p.y * cos }));
+      const cornerRectDoc = createBlankDocument(`CornerRect2B_${deg}`, 'mm');
+      cornerRectDoc.entities = [
+        { ...makeRectPolyline(0, 0, 100, 100, '0'), vertices: rot([{ x: 0, y: 0 }, { x: 100, y: 0 }, { x: 100, y: 100 }, { x: 0, y: 100 }]) },
+        { ...makeRectPolyline(0, 0, 100, 100, '0'), vertices: rot([{ x: 10, y: 10 }, { x: 50, y: 10 }, { x: 50, y: 46.1 }, { x: 10, y: 46.1 }]) },
+        { ...makeRectPolyline(0, 0, 10, 10, '0'), vertices: rot([{ x: 30, y: 35 }, { x: 45, y: 35 }, { x: 45, y: 41 }, { x: 30, y: 41 }]) },
+      ];
+      const cornerRectRes = prepareAiForLaser(cornerRectDoc, {
+        ...getAiLaserPreset('exact-curves'),
+        floatingIslands: 'bridge',
+        bridgeCount: 2,
+        bridgeWidthMm: 2.0,
+      });
+      expect(cornerRectRes.ready).toBe(true);
+      expect(cornerRectRes.warnings.some((w) => /narrowed below requested/i.test(w))).toBe(false);
+    }
   });
 });
