@@ -2380,6 +2380,7 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
     <div
       ref={containerRef}
       data-testid="cad-viewport"
+      data-active-pane={activePaneIdx}
       className={`cad-viewport ${doc.activeSpace === 'model' && activeCommand?.name !== 'PAN' ? 'crosshair-hidden' : ''}`}
       onPointerDown={(e) => {
         lastPointerTypeRef.current = e.pointerType || 'mouse';

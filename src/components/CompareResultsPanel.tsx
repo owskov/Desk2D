@@ -10,6 +10,7 @@ import {
   localeCsvSeparator,
 } from '@core/index';
 import { CompareFilterKind, compareResultToCsv, filterCompareResult } from '@export/index';
+import { computeTiledViewportRects } from '@renderer/index';
 
 /** A finished DWG Compare run, kept on the tab so the result panel survives closing the Compare dialog. */
 export interface CompareSession {
@@ -91,6 +92,47 @@ export function fitWindowBesidePanel(
   const cx = left + visW / 2, cy = (minY + maxY) / 2;
   const hw = (visW * 0.92) / 2, hh = (visH * 0.92) / 2;
   return [{ x: cx - hw, y: cy - hh }, { x: cx + hw, y: cy + hh }];
+}
+
+type ScreenRect = Pick<DOMRectReadOnly, 'left' | 'top' | 'right' | 'bottom'>;
+
+/** Fit the world window into the largest usable view of its aspect ratio between the visible panels. */
+function fitWindowAroundPanels(win: [Point2D, Point2D], pane: DOMRect, panels: ScreenRect[]): [Point2D, Point2D] {
+  const gap = 8;
+  let free: ScreenRect[] = [{ left: pane.left, top: pane.top, right: pane.right, bottom: pane.bottom }];
+  for (const panel of panels) {
+    free = free.flatMap((area) => {
+      const left = panel.left - gap, right = panel.right + gap;
+      const top = panel.top - gap, bottom = panel.bottom + gap;
+      if (right <= area.left || left >= area.right || bottom <= area.top || top >= area.bottom) return [area];
+      // Any rectangle that avoids this obstacle fits in at least one of these four strips.
+      return [
+        { ...area, right: left },
+        { ...area, left: right },
+        { ...area, bottom: top },
+        { ...area, top: bottom },
+      ].filter((piece) => piece.right > piece.left && piece.bottom > piece.top);
+    });
+  }
+
+  const worldWidth = win[1].x - win[0].x;
+  const worldHeight = win[1].y - win[0].y;
+  let best: ScreenRect | undefined;
+  let scale = 0;
+  for (const area of free) {
+    const fit = Math.min((area.right - area.left) / worldWidth, (area.bottom - area.top) / worldHeight);
+    if (fit > scale) {
+      scale = fit;
+      best = area;
+    }
+  }
+  if (!best) return win;
+  const x = (win[0].x + win[1].x) / 2 + (pane.left + pane.right - best.left - best.right) / (2 * scale);
+  const y = (win[0].y + win[1].y) / 2 + (best.top + best.bottom - pane.top - pane.bottom) / (2 * scale);
+  // The canvas fits a zoom window at 92% of the pane. Compensate so the computed scale is applied exactly.
+  const halfWidth = pane.width * 0.92 / (2 * scale);
+  const halfHeight = pane.height * 0.92 / (2 * scale);
+  return [{ x: x - halfWidth, y: y - halfHeight }, { x: x + halfWidth, y: y + halfHeight }];
 }
 
 interface CompareResultsPanelProps {
@@ -282,10 +324,22 @@ export const CompareResultsPanel: React.FC<CompareResultsPanelProps> = ({
     const win = compareChangeWindow(shown, doc, comparedDoc);
     if (!win) return;
     const card = panelRef.current?.getBoundingClientRect();
-    const pane = panelRef.current?.parentElement?.getBoundingClientRect();
-    // Only a card docked at the top right covers the drawing beside it (on narrow screens it docks at the bottom).
-    const dockedRight = card && pane && card.top < pane.top + pane.height / 2 && card.left > pane.left + pane.width / 2;
-    const fitted = card && pane && dockedRight ? fitWindowBesidePanel(win, pane.width, pane.height, pane.right - card.left + 12) : win;
+    const viewport = panelRef.current?.parentElement;
+    const bounds = viewport?.getBoundingClientRect();
+    let fitted = win;
+    if (card && viewport && bounds) {
+      const panes = doc.activeSpace === 'model' ? computeTiledViewportRects(doc.tiledVports, bounds.width, bounds.height, doc) : [];
+      const active = panes[Math.min(Number(viewport.dataset.activePane ?? 0), panes.length - 1)];
+      const pane = active ? new DOMRect(bounds.left + active.x, bounds.top + active.y, active.w, active.h) : bounds;
+      const parametricDock = parametricDockOpen && viewport.closest('.cad-app')?.querySelector('.modal-docked-host > .modal-docked');
+      if (parametricDock) {
+        const sideDocks = Array.from(viewport.parentElement?.querySelectorAll(':scope > .cad-dock-panel') ?? []);
+        const obstacles = [card, parametricDock.getBoundingClientRect(), ...sideDocks.map((dock) => dock.getBoundingClientRect())];
+        fitted = fitWindowAroundPanels(win, pane, obstacles);
+      } else if (card.top < pane.top + pane.height / 2 && card.left > pane.left + pane.width / 2) {
+        fitted = fitWindowBesidePanel(win, pane.width, pane.height, pane.right - card.left + 12);
+      }
+    }
     onZoomWindow(fitted[0], fitted[1]);
   };
   // A new compare run zooms to its changes once (visible outcome, AGENTS.md §7.3) — not again when the user

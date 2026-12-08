@@ -290,10 +290,18 @@ export const Dialogs: React.FC<DialogsProps> = (props) => {
     };
     focusStart();
     // A dialog opened from a canvas mouse-down loses focus to the browser's default mouse-down handling;
-    // put it back once (never moves focus that is already inside the dialog, so typing is never stolen).
+    // restore it once unless the user has since interacted with another control or the canvas.
+    const refocusGuard = new AbortController();
     const refocusRaf = window.requestAnimationFrame(() => {
+      refocusGuard.abort();
       if (!card.contains(document.activeElement)) focusStart();
     });
+    const cancelRefocus = () => {
+      window.cancelAnimationFrame(refocusRaf);
+      refocusGuard.abort();
+    };
+    document.addEventListener('pointerdown', cancelRefocus, { capture: true, signal: refocusGuard.signal });
+    document.addEventListener('keydown', cancelRefocus, { capture: true, signal: refocusGuard.signal });
 
     const onKeyDown = (e: KeyboardEvent) => {
       // Docked parametric panels are non-modal: no Tab focus trap.
@@ -312,7 +320,7 @@ export const Dialogs: React.FC<DialogsProps> = (props) => {
     };
     card.addEventListener('keydown', onKeyDown);
     return () => {
-      window.cancelAnimationFrame(refocusRaf);
+      cancelRefocus();
       card.removeEventListener('keydown', onKeyDown);
     };
   }, [dialog, isOwnedDialog]);

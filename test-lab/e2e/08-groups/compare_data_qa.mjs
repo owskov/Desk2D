@@ -36,6 +36,17 @@ export default {
 
     const summary = () => page.evaluate(() => window.__DESK2D_TEST__.getStateSummary());
     const noModal = () => page.waitForFunction(() => !document.querySelector('.modal-card'), null, { timeout: 3000 });
+    const waitForVisibleChanges = () => page.waitForFunction((points) => {
+      const viewport = document.querySelector('[data-testid="cad-viewport"]');
+      if (!viewport) return false;
+      const { left, top } = viewport.getBoundingClientRect();
+      return points.every(([x, y]) => {
+        const point = window.__DESK2D_TEST__.worldToScreen(x, y, 0);
+        if (!point) return false;
+        const target = document.elementFromPoint(left + point.x, top + point.y);
+        return viewport.contains(target) && !target.closest('.compare-results-panel');
+      });
+    }, [[5450, 3450], [5450, 550], [3000, 3790], [4550, 3550], [5570, 550], [3000, 3830]], { timeout: 4000 });
     const undo = async () => { await page.keyboard.press('Control+z'); await waitRaf(page); };
     const switchTab = async (re) => {
       await page.locator('.doc-tab', { hasText: re }).first().click();
@@ -116,11 +127,8 @@ export default {
         const n = async (k) => Number(await page.locator(`[data-testid="compare-count-${k}"]`).innerText());
         assert((await n('removed')) === 2 && (await n('added')) === 7 && (await n('moved')) === 1,
           `Unexpected counts removed=${await n('removed')} added=${await n('added')} moved=${await n('moved')}`);
-        const card = await page.locator('[data-testid="compare-results-panel"]').boundingBox();
-        for (const [x, y] of [[5450, 3450], [5450, 550], [3000, 3790]]) {
-          const p = await worldToPagePoint(page, x, y);
-          assert(p.x < card.x - 4 || p.y > card.y + card.height + 4, `Result card covers the change at (${x}, ${y})`);
-        }
+        // Auto-zoom is applied on the next canvas frames. Wait for its visible result.
+        await waitForVisibleChanges();
         await waitRaf(page);
         await capture('01-dwgcompare');
         assert(await canvasInkAt(3000, 3830, 'green', 8) > 0, 'New whiteboard block outline is missing its green highlight');
@@ -211,6 +219,7 @@ export default {
         await submitCli(page, 'PARAMETERS');
         const parameters = page.locator('.modal-docked[role="dialog"]');
         await parameters.waitFor();
+        await waitRaf(page);
         assert(await confirmImport.isVisible(), 'Opening docked Parameters closed the Copy confirmation');
         await page.keyboard.down('Shift');
         await page.mouse.click(canvasPoint.x, canvasPoint.y, { button: 'right' });
@@ -236,11 +245,17 @@ export default {
           assert(await filter.getAttribute('aria-pressed') === 'true', `${label} did not become the active Compare filter`);
         };
         const closeParameters = parameters.locator('.modal-header').getByRole('button', { name: 'Close', exact: true });
+        const zoomToVisibleChanges = async () => {
+          await panel.getByRole('button', { name: 'Zoom to changes', exact: true }).click();
+          await waitRaf(page);
+          await waitForVisibleChanges();
+        };
         await submitCli(page, 'PARAMETERS');
         await parameters.waitFor();
         await clickFilter('Text');
         await clickFilter('All');
         assert(await parameters.isVisible(), 'A Compare filter click closed Parameters');
+        await zoomToVisibleChanges();
         await closeParameters.click();
 
         await submitCli(page, 'TOOLPALETTES');
@@ -251,14 +266,28 @@ export default {
         await clickFilter('Geometry');
         await clickFilter('All');
         assert(await parameters.isVisible() && await symbolPalette.isVisible(), 'A Compare filter click closed a dock');
+        await zoomToVisibleChanges();
         await copyAdded.click();
         assert(await confirmImport.isVisible(), 'Copy could not open with both docks visible');
         await confirmImport.getByRole('button', { name: 'Cancel' }).click();
         assert(await allChanges.getAttribute('aria-pressed') === 'true', 'Cancelling Copy changed the Compare filter');
         await capture('01-dwgcompare-with-docks');
+
+        const originalViewport = page.viewportSize();
+        try {
+          for (const viewport of [{ width: 720, height: 540 }, { width: 800, height: 450 }]) {
+            await page.setViewportSize(viewport);
+            await clickFilter('Geometry');
+            await clickFilter('All');
+            assert(await parameters.isVisible() && await symbolPalette.isVisible(), 'A Compare click closed a dock after resizing');
+          }
+        } finally {
+          await page.setViewportSize(originalViewport);
+        }
         await closeParameters.click();
         await symbolPalette.getByRole('button', { name: 'Close Symbol Library' }).click();
         await symbolPalette.waitFor({ state: 'hidden' });
+        await zoomToVisibleChanges();
 
         for (const command of ['PARAMETERS', 'UNITS']) {
           await copyAdded.click();

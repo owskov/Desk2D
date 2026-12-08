@@ -7241,6 +7241,24 @@ html, body, #root {
 .compare-legend .muted { color: var(--text-muted); }
 .compare-filter-row, .compare-action-row { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 6px; }
 .compare-filter-row .mini-btn, .compare-action-row .mini-btn { min-width: max-content; white-space: nowrap; }
+/* Leave a usable canvas when the side drawers, Compare and the parametric panel share a small window. */
+@media (max-width: 1000px) {
+  body:has(.modal-docked-host) .cad-workspace:has(.compare-results-panel) > .cad-dock-panel {
+    position: absolute;
+    top: 0;
+    bottom: 0;
+    z-index: 25;
+    width: min(220px, calc(100vw - 40px));
+    box-shadow: 0 8px 28px rgba(0, 0, 0, 0.45);
+  }
+  body:has(.modal-docked-host) .cad-workspace:has(.compare-results-panel) > .left-dock { left: 0; }
+  body:has(.modal-docked-host) .cad-workspace:has(.compare-results-panel) > .right-dock { right: 0; }
+  body:has(.compare-results-panel) .modal-backdrop.modal-docked-host {
+    justify-content: flex-start;
+    padding-left: 14px;
+  }
+  body:has(.modal-docked-host) .compare-results-panel { z-index: 26; }
+}
 .compare-import-btn { width: 100%; margin-top: 2px; }
 .compare-results-panel :is(.mini-btn, .btn-secondary):disabled {
   background: var(--bg-panel-alt);
