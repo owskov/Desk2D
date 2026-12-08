@@ -309,8 +309,14 @@ const UNIT_TO_MM: Record<CadUnit, number> = {
 const DEFAULT_EXCLUDED_LAYERS = ['DEFPOINTS', 'VIEWPORTS', 'TITLEBLOCK', 'GRID'];
 const FRAME_LAYER_RE = /^(BORDER|FRAME|TITLEBLOCK|SHEET|DRAWINGFRAME|FORMAT|RAMME|TEGNINGSHOVED|A[0-4])$/i;
 const TITLE_FIELD_RE = /^(?:kunde|customer|client|tegn\.?\s*nr\.?|drawing\s*(?:no\.?|number)|skala|scale|målestok|maßstab|dato|date|rev\.?|revision|revisionstand|sheet\s*no\.?)\s*(?=[:#]|\d|\s)/i;
-const TITLE_DRAWING_FIELD_RE = /^(?:tegning|dwg\.?)\s*(?=[:#])/i;
-const POSITION_FIELD_RE = /^(?:pos|item|part)\b/i;
+const TITLE_DRAWING_FIELD_RE = /^(?:tegning|drawing|dwg\.?)\s*(?=[:#])/i;
+const TITLE_LAYER_RE = /^(TITLEBLOCK|TEGNINGSHOVED)$/i;
+const PART_LIST_COLUMNS = [
+  /\b(?:pos|part\s*no|item)\b/i,
+  /\b(?:betegnelse|beskrivelse|description|designation|benennung)\b/i,
+  /\b(?:materiale|material|werkstoff)\b/i,
+  /\b(?:antal|quantity|qty|menge|anzahl)\b/i,
+];
 const SHEET_NOTE_RE = /^(?:(?:alle|all)\s+(?:emner|dele|parts|items|teile)\b|(?:arknote|sheet\s+note|general\s+note|allgemeine\s+hinweise)\s*:)/i;
 const EDGE_NOTE_RE = /^(?:alle|all)\s+(?:kanter|edges|kanten)\b/i;
 const LOCAL_NOTE_RE = /^(?:note|bemærk|hinweis)\s*:/i;
@@ -764,28 +770,54 @@ function bboxContainsBBox(outer: BBox, inner: BBox, tol = 1e-4): boolean {
   );
 }
 
-type SheetSegment = { layer: string; bbox: BBox };
+type SheetSegment = { layer: string; fixed: number; start: number; end: number };
+const SHEET_EDGE_TOLERANCE = 1e-3;
+
+function joinSheetSegments(segments: SheetSegment[]): SheetSegment[] {
+  segments.sort((a, b) => a.layer.localeCompare(b.layer) || a.fixed - b.fixed);
+  const joined: SheetSegment[] = [];
+  let first = 0;
+  while (first < segments.length) {
+    const { layer, fixed } = segments[first];
+    let last = first + 1;
+    while (last < segments.length && segments[last].layer === layer &&
+      segments[last].fixed - fixed <= SHEET_EDGE_TOLERANCE) last++;
+    const collinear = segments.slice(first, last).sort((a, b) => a.start - b.start);
+    let current = { ...collinear[0], fixed };
+    for (const segment of collinear.slice(1)) {
+      if (segment.start <= current.end + SHEET_EDGE_TOLERANCE) {
+        current.end = Math.max(current.end, segment.end);
+      } else {
+        joined.push(current);
+        current = { ...segment, fixed };
+      }
+    }
+    joined.push(current);
+    first = last;
+  }
+  return joined;
+}
 
 function findOpenCornerBoxes(
   sheet: BBox,
   horizontal: readonly SheetSegment[],
   vertical: readonly SheetSegment[],
 ): Array<{ layer: string; bbox: BBox }> {
-  const tolerance = 1e-3;
+  const tolerance = SHEET_EDGE_TOLERANCE;
   const near = (a: number, b: number) => Math.abs(a - b) <= tolerance;
   const boxes: Array<{ layer: string; bbox: BBox }> = [];
-  for (const { layer, bbox: h } of horizontal) {
-    if (!bboxContainsBBox(sheet, h, tolerance)) continue;
-    const touchesLeft = near(h.minX, sheet.minX);
-    const touchesRight = near(h.maxX, sheet.maxX);
+  for (const { layer, fixed: y, start: minX, end: maxX } of horizontal) {
+    if (!bboxContainsBBox(sheet, { minX, maxX, minY: y, maxY: y }, tolerance)) continue;
+    const touchesLeft = near(minX, sheet.minX);
+    const touchesRight = near(maxX, sheet.maxX);
     if (touchesLeft === touchesRight) continue;
-    const joinX = touchesLeft ? h.maxX : h.minX;
-    for (const { layer: verticalLayer, bbox: v } of vertical) {
-      if (layer !== verticalLayer || !near(v.minX, joinX)) continue;
-      const closesAtBottom = near(v.minY, sheet.minY) && near(v.maxY, h.minY);
-      const closesAtTop = near(v.maxY, sheet.maxY) && near(v.minY, h.minY);
+    const joinX = touchesLeft ? maxX : minX;
+    for (const { layer: verticalLayer, fixed: x, start: minY, end: maxY } of vertical) {
+      if (layer !== verticalLayer || !near(x, joinX)) continue;
+      const closesAtBottom = near(minY, sheet.minY) && near(maxY, y);
+      const closesAtTop = near(maxY, sheet.maxY) && near(minY, y);
       if (closesAtBottom || closesAtTop) {
-        boxes.push({ layer, bbox: { minX: h.minX, maxX: h.maxX, minY: v.minY, maxY: v.maxY } });
+        boxes.push({ layer, bbox: { minX, maxX, minY, maxY } });
       }
     }
   }
@@ -2178,7 +2210,17 @@ export function analyzeSplitParts(
         }
       }
 
-      if (isFrameLayer && node.children.length >= 1) {
+      const { width, height } = bboxSize(node.bbox);
+      const looksLikeLabelledPlate = isFrameLayer && node.children.length > 0 &&
+        node.children.every((idx) => isConcentricHoleFeature(idx, Math.max(width, height))) &&
+        titleEvidence.some((t) => {
+          if (!PART_NAME_PATTERNS.some((re) => re.test(t.cleanText))) return false;
+          const anchor = t.origin ?? t.anchor;
+          const margin = 4 * (t.bbox.maxY - t.bbox.minY);
+          return pointToBBoxDistance(anchor, node.bbox) <= margin &&
+            node.children.every((idx) => pointToBBoxDistance(anchor, loops[idx].bbox) > margin);
+        });
+      if (isFrameLayer && node.children.length >= 1 && !looksLikeLabelledPlate) {
         return {
           isFrame: true,
           reasonCode: 'border-layer',
@@ -2272,6 +2314,7 @@ export function analyzeSplitParts(
       }
 
       return { isFrame: false, reasonCode: 'labelled-parts', reason: '' };
+
     };
 
     const ignoredTitleBlocks: BBox[] = [];
@@ -2283,15 +2326,19 @@ export function analyzeSplitParts(
       // Open dividers can share two edges with the sheet. Include their segments
       // even when a layer or selection hides the geometry from export.
       const points = entity.type === 'line' ? [entity.p1, entity.p2] :
-        entity.type === 'polyline' && !entity.closed && entity.vertices.length === 3 &&
+        entity.type === 'polyline' && !entity.closed &&
           entity.vertices.every((vertex) => !vertex.bulge) ? entity.vertices : [];
       for (let i = 1; i < points.length; i++) {
         const bbox = bboxFromPoints([points[i - 1], points[i]]);
         const { width, height } = bboxSize(bbox);
         if (!isBBoxValid(bbox)) continue;
-        const segment = { layer: entity.layer.toUpperCase(), bbox };
-        if (width > 1e-3 && height <= 1e-3) horizontalTitleLines.push(segment);
-        if (height > 1e-3 && width <= 1e-3) verticalTitleLines.push(segment);
+        const layer = entity.layer.toUpperCase();
+        if (width > SHEET_EDGE_TOLERANCE && height <= SHEET_EDGE_TOLERANCE) {
+          horizontalTitleLines.push({ layer, fixed: bbox.minY, start: bbox.minX, end: bbox.maxX });
+        }
+        if (height > SHEET_EDGE_TOLERANCE && width <= SHEET_EDGE_TOLERANCE) {
+          verticalTitleLines.push({ layer, fixed: bbox.minX, start: bbox.minY, end: bbox.maxY });
+        }
       }
       const excluded = excludedSet.has(entity.layer.toUpperCase());
       const outsideSelection = scopeIds !== null && !scopeIds.has(entity.id);
@@ -2324,35 +2371,88 @@ export function analyzeSplitParts(
     const contextualSheetBounds = [...hiddenContours, ...outOfScopeContours.map((loop) => ({
       bbox: bboxFromPoints(loop.outerPolygon), area: Math.abs(polygonArea(loop.outerPolygon)),
     }))].filter(isRectangular).map(({ bbox }) => bbox);
-    const isTitleBlockInSheet = (bbox: BBox, layer: string, sheetBounds: BBox, area: number) => {
-      const size = bboxSize(bbox);
+    const horizontalDividers = joinSheetSegments(horizontalTitleLines);
+    const verticalDividers = joinSheetSegments(verticalTitleLines);
+    const isSmallSheetRectangle = (bbox: BBox, area: number, sheetBounds: BBox) => {
       const sheetSize = bboxSize(sheetBounds);
-      if (!bboxContainsBBox(sheetBounds, bbox, 1e-3) || area > sheetSize.width * sheetSize.height * 0.22 ||
-          size.width < size.height || !isRectangular({ bbox, area })) return false;
-      if (Math.min(bbox.minY - sheetBounds.minY, sheetBounds.maxY - bbox.maxY) > sheetSize.height * 0.15) return false;
-      if (Math.min(bbox.minX - sheetBounds.minX, sheetBounds.maxX - bbox.maxX) > sheetSize.width * 0.15) return false;
+      return area <= sheetSize.width * sheetSize.height * 0.22 &&
+        bboxContainsBBox(sheetBounds, bbox, SHEET_EDGE_TOLERANCE) && isRectangular({ bbox, area });
+    };
+    const titleTextEvidence = new Map<BBox, ReturnType<typeof inspectTitleText>>();
+    function inspectTitleText(bbox: BBox) {
       const titleFields = new Set<string>();
+      const columns = new Set<RegExp>();
       let hasPartLabel = false;
       for (const t of titleEvidence) {
-        if (!pointInBBox(t.origin ?? t.anchor, bbox, 0)) continue;
+        const anchor = t.origin ?? t.anchor;
+        const inside = pointInBBox(anchor, bbox);
+        const nearby = pointToBBoxDistance(anchor, bbox) <= 4 * (t.bbox.maxY - t.bbox.minY);
+        if (!nearby) continue;
         for (const rawLine of t.cleanText.split('\n')) {
           const line = rawLine.trim();
           const field = (TITLE_FIELD_RE.exec(line) ?? TITLE_DRAWING_FIELD_RE.exec(line))?.[0].trim().toLowerCase();
-          if (field) titleFields.add(field);
-          else if (PART_NAME_PATTERNS.some((re) => re.test(line))) {
-            if (POSITION_FIELD_RE.test(line)) return false;
-            hasPartLabel = true;
+          if (inside && field) titleFields.add(field);
+          if (!field && PART_NAME_PATTERNS.some((re) => re.test(line))) hasPartLabel = true;
+          if (inside && !/\d/.test(line)) {
+            for (const column of PART_LIST_COLUMNS) if (column.test(line)) columns.add(column);
           }
         }
       }
-      return titleFields.size >= 2 || (FRAME_LAYER_RE.test(layer) && !hasPartLabel && size.width >= 1.35 * size.height);
+      return { titleFieldCount: titleFields.size, columnCount: columns.size, hasPartLabel };
+    }
+    const getTitleTextEvidence = (bbox: BBox) => {
+      const cached = titleTextEvidence.get(bbox);
+      if (cached) return cached;
+      const evidence = inspectTitleText(bbox);
+      titleTextEvidence.set(bbox, evidence);
+      return evidence;
     };
-    const openTitleBlocksInSheet = (sheet: BBox) => findOpenCornerBoxes(
-      sheet, horizontalTitleLines, verticalTitleLines,
-    ).filter(({ bbox, layer }) => {
-      const { width, height } = bboxSize(bbox);
-      return isTitleBlockInSheet(bbox, layer, sheet, width * height);
-    }).map(({ bbox }) => bbox);
+    const isTitleBlock = (bbox: BBox, layer: string, sheet: BBox, openCorner: boolean) => {
+      const { titleFieldCount, hasPartLabel } = getTitleTextEvidence(bbox);
+      if (titleFieldCount >= 2) return true;
+      if (!FRAME_LAYER_RE.test(layer)) return false;
+      const size = bboxSize(bbox);
+      const { width, height } = bboxSize(sheet);
+      const nearHorizontalEdge = Math.min(bbox.minY - sheet.minY, sheet.maxY - bbox.maxY) <= height * 0.15;
+      const nearVerticalEdge = Math.min(bbox.minX - sheet.minX, sheet.maxX - bbox.maxX) <= width * 0.15;
+      if (openCorner) return size.width >= 1.35 * size.height;
+      // A frame layer can also carry real parts. A closed corner rectangle needs
+      // a title field or a title-specific layer, and no competing part label.
+      return !hasPartLabel && nearHorizontalEdge && nearVerticalEdge && size.width >= 1.35 * size.height &&
+        (titleFieldCount > 0 || TITLE_LAYER_RE.test(layer));
+    };
+    const findSheetTitleRegions = <T extends { bbox: BBox; area: number; loop: { layer: string } }>(
+      sheet: BBox, contours: readonly T[],
+    ) => {
+      const open = findOpenCornerBoxes(sheet, horizontalDividers, verticalDividers)
+        .filter(({ bbox, layer }) => {
+          const { width, height } = bboxSize(bbox);
+          return isSmallSheetRectangle(bbox, width * height, sheet) && isTitleBlock(bbox, layer, sheet, true);
+        }).map(({ bbox }) => bbox);
+      const candidates = contours.filter(({ bbox, area }) => isSmallSheetRectangle(bbox, area, sheet));
+      const closed = candidates.filter(({ bbox, loop }) => isTitleBlock(bbox, loop.layer, sheet, false));
+      const titleBounds = [...open, ...closed.map(({ bbox }) => bbox)];
+      const { width, height } = bboxSize(sheet);
+      for (const candidate of candidates) {
+        const { bbox } = candidate;
+        if (titleBounds.includes(bbox)) continue;
+        const adjoinsTitle = titleBounds.some((title) => {
+          const verticalGap = Math.max(bbox.minY - title.maxY, title.minY - bbox.maxY);
+          return verticalGap >= -SHEET_EDGE_TOLERANCE && verticalGap <= 0.03 * height &&
+            Math.abs(bbox.minX - title.minX) <= 0.02 * width && Math.abs(bbox.maxX - title.maxX) <= 0.02 * width;
+        });
+        if (adjoinsTitle && getTitleTextEvidence(bbox).columnCount >= 2) closed.push(candidate);
+      }
+      return { open, closed };
+    };
+
+    const contextualTitleBounds = new Set<BBox>();
+    const rootLoops = loops.filter(({ parentIdx }) => parentIdx === -1);
+    for (const sheet of contextualSheetBounds) {
+      const regions = findSheetTitleRegions(sheet, [...rootLoops, ...hiddenContours]);
+      if (profile.ignoreEnclosingFrames) ignoredTitleBlocks.push(...regions.open);
+      for (const { bbox } of regions.closed) contextualTitleBounds.add(bbox);
+    }
 
     const recordedFrameLoops = new Set<number>();
     const registerTitleBlock = (idx: number, ignoreByDefault: boolean) => {
@@ -2383,20 +2483,18 @@ export function analyzeSplitParts(
       const node = loops[loopIdx];
       const frameId = `frame-${node.loop.id}`;
       const manualIgnore = overrides.frameIgnoreOverrides?.[frameId];
-      if (contextualSheetBounds.some((sheet) => isTitleBlockInSheet(node.bbox, node.loop.layer, sheet, node.area))) {
+      if (contextualTitleBounds.has(node.bbox)) {
         registerTitleBlock(loopIdx, profile.ignoreEnclosingFrames);
         return;
       }
-      const titleBlocks = node.children.filter((idx) => {
-        const child = loops[idx];
-        return isTitleBlockInSheet(child.bbox, child.loop.layer, node.bbox, child.area);
-      });
-      const openTitleBlocks = isRectangular(node) ? openTitleBlocksInSheet(node.bbox) : [];
+      const childLoops = node.children.map((idx) => loops[idx]);
+      const annotations = isRectangular(node)
+        ? findSheetTitleRegions(node.bbox, [...childLoops, ...hiddenContours]) : { open: [], closed: [] };
+      const titleBlocks = node.children.filter((idx) => annotations.closed.includes(loops[idx]));
       const ev = evaluateFrameCandidate(loopIdx, true);
       // On an unlabelled layer, a title block with distinct drawing fields identifies a sheet.
       // Geometry alone still requires the user's opt-in before peeling a possible plate.
-      if ((titleBlocks.length > 0 || openTitleBlocks.length > 0) &&
-          node.children.length > titleBlocks.length && isRectangular(node)) {
+      if ((annotations.closed.length > 0 || annotations.open.length > 0) && node.children.length > titleBlocks.length) {
         ev.isFrame = true;
         ev.autoSuggested = false;
         if (ev.reasonCode !== 'border-layer' || !ev.reason) {
@@ -2450,7 +2548,8 @@ export function analyzeSplitParts(
       });
       if (ignored) {
         ignoredFrameLoopIdxs.add(loopIdx);
-        ignoredTitleBlocks.push(...openTitleBlocks);
+        ignoredTitleBlocks.push(...annotations.open, ...annotations.closed
+          .filter((region) => !('parentIdx' in region)).map(({ bbox }) => bbox));
         for (const titleIdx of titleBlocks) registerTitleBlock(titleIdx, true);
         if (ev.childWrapperIdx !== undefined) {
           // Peeling an outer double-border (whether auto-ignored on a border layer OR explicitly opted-in by user)
@@ -2471,12 +2570,9 @@ export function analyzeSplitParts(
       }
     }
     if (profile.ignoreEnclosingFrames) {
-      const sheetBounds = [...contextualSheetBounds, ...frames.filter((frame) =>
-        frame.ignored && frame.reasonCode !== 'title-block').map((frame) => frame.bbox)];
-      for (const { bbox, area, loop } of hiddenContours) {
-        if (sheetBounds.some((sheet) => isTitleBlockInSheet(bbox, loop.layer, sheet, area))) ignoredTitleBlocks.push(bbox);
+      for (const { bbox } of hiddenContours) {
+        if (contextualTitleBounds.has(bbox)) ignoredTitleBlocks.push(bbox);
       }
-      for (const sheet of contextualSheetBounds) ignoredTitleBlocks.push(...openTitleBlocksInSheet(sheet));
     }
     if (ignoredTitleBlocks.length > 0) {
       texts = texts.filter((t) => !ignoredTitleBlocks.some((bb) => pointInBBox(t.origin ?? t.anchor, bb, 0)));

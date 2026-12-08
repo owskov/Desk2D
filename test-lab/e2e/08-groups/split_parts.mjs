@@ -132,7 +132,7 @@ function inspectExportedDxf(dxfText) {
 // Synthetic shop drawing. The layer-0 variant exercises the same topology without a naming convention.
 function customerSheetDxf(frameLayer, {
   titleLayer = frameLayer, titleTextLayer = titleLayer, singlePart = false, interiorNote = false,
-  openTitle = false, frameState = 'visible',
+  openTitle = false, frameState = 'visible', frameStateLayer = frameLayer, partsList = false,
 } = {}) {
   const layers = [...new Set(['0', frameLayer, titleLayer, titleTextLayer, 'LABELS'])];
   const rect = (layer, x1, y1, x2, y2) => [
@@ -140,7 +140,8 @@ function customerSheetDxf(frameLayer, {
   ];
   const text = (x, y, value, layer = 'LABELS') => [0, 'TEXT', 8, layer, 10, x, 20, y, 40, 4, 1, value];
   const titleGeometry = openTitle ? [
-    0, 'LWPOLYLINE', 8, titleLayer, 90, 3, 70, 0, 10, 200, 20, -110, 10, 200, 20, -25, 10, 340, 20, -25,
+    0, 'LWPOLYLINE', 8, titleLayer, 90, 4, 70, 0,
+    10, 200, 20, -110, 10, 200, 20, -65, 10, 200, 20, -25, 10, 340, 20, -25,
   ] : [
     ...rect(titleLayer, 200, -91, 330, -51),
     0, 'LINE', 8, titleLayer, 10, 200, 20, -71, 11, 330, 21, -71,
@@ -157,12 +158,18 @@ function customerSheetDxf(frameLayer, {
     0, 'SECTION', 2, 'HEADER', 9, '$ACADVER', 1, 'AC1015', 9, '$INSUNITS', 70, 4, 0, 'ENDSEC',
     0, 'SECTION', 2, 'TABLES', 0, 'TABLE', 2, 'LAYER', 70, layers.length,
     ...layers.flatMap((layer) => [0, 'LAYER', 2, layer,
-      70, layer === frameLayer && frameState === 'frozen' ? 1 : 0,
-      62, layer === frameLayer && frameState === 'off' ? -7 : 7, 6, 'CONTINUOUS']),
+      70, layer === frameStateLayer && frameState === 'frozen' ? 1 : 0,
+      62, layer === frameStateLayer && frameState === 'off' ? -7 : 7, 6, 'CONTINUOUS']),
     0, 'ENDTAB', 0, 'ENDSEC', 0, 'SECTION', 2, 'ENTITIES',
     ...rect(frameLayer, -40, -110, 340, 120),
     ...titleGeometry,
     ...titleText,
+    ...(partsList ? [
+      ...text(210, -54, 'Part No.: 4711', titleTextLayer),
+      ...rect(titleLayer, 200, -51, 330, -21),
+      ...text(210, -29, 'Betegnelse Materiale Antal', titleTextLayer),
+      ...text(210, -39, 'Pos 9 Lasche S235 3mm 6 stk', titleTextLayer),
+    ] : []),
     ...(openTitle ? [0, 'LINE', 8, frameLayer, 10, 240, 20, 20, 11, 280, 21, 40] : []),
     ...text(245, -49, 'ALLE KANTER AFGRATES'),
     ...text(8, -30, 'MATERIALE S235 8 MM'),
@@ -614,28 +621,70 @@ export default {
         return 'Downloaded two correct DXFs with the frame-layer work line and snapped leader note. Cleanup excluded all title metadata.';
       });
 
-      await recordStep('Split Parts Studio', 'Open sheets with hidden RAMME → preview cleanup', 'Off and frozen layers still protect visible title text', async () => {
-        for (const frameState of ['off', 'frozen']) {
+      await recordStep('Split Parts Studio', 'Open layer-0 sheets with hidden RAMME title box → export and clean', 'Off, frozen and filtered layers still identify the sheet', async () => {
+        for (const frameState of ['off', 'frozen', 'filtered']) {
           const name = `Title Frame ${frameState}.dxf`;
-          await openSheet(name, 'RAMME', { frameState, titleTextLayer: 'LABELS' });
+          await openSheet(name, '0', { frameState, frameStateLayer: 'RAMME', titleLayer: 'RAMME', titleTextLayer: 'LABELS' });
           await page.getByText(`Opened "${name}" (12 entities, 3 layers).`, { exact: true }).last().waitFor({ state: 'attached' });
           await submitCli(page, 'SPLITPARTS');
+          if (frameState === 'filtered') {
+            await page.getByTestId('split-tab-rules').click();
+            await page.locator('.split-layer-chip', { hasText: 'RAMME' }).click();
+            await page.getByTestId('split-tab-parts').click();
+          }
+          const [download] = await Promise.all([
+            page.waitForEvent('download', { timeout: 15000 }),
+            page.getByTestId('split-export-zip-btn').click(),
+          ]);
+          const zip = parseZipBuffer(fs.readFileSync(await download.path()));
+          const cuts = [...zip.keys()].filter((name) => name.endsWith('.dxf'));
+          assert(cuts.length === 2, `The visible layer-0 sheet must yield two cutting files with RAMME ${frameState}`);
+          for (const name of cuts) {
+            const exported = inspectExportedDxf(zip.get(name).toString('utf8'));
+            assert(exported.entityCounts.LWPOLYLINE === 1, `No sheet or title contour may enter ${name}`);
+          }
           await page.getByTestId('split-clean-active-btn').click();
           const changes = await page.getByTestId('split-clean-preview').locator('li').allTextContents();
           assert(changes.length === 2 && changes.every((row) => /LABELS.*Pos/.test(row)), `Only the part labels may be cleaned with RAMME ${frameState}: ${changes.join(', ')}`);
           await capture(`16-title-frame-${frameState}`);
           await page.keyboard.press('Escape');
           await page.keyboard.press('Escape');
+          if (frameState === 'filtered') await page.getByRole('button', { name: 'Discard & Close', exact: true }).click();
           await page.getByTestId('split-parts-dialog').waitFor({ state: 'hidden' });
         }
-        return 'The visible preview excludes both title texts with their geometry switched off or frozen.';
+        return 'Two clean DXFs and only intended labels in the visible cleanup preview with the title layer off, frozen or filtered.';
+      });
+
+      await recordStep('Split Parts Studio', 'Open sheet with Part No. and a parts list → export ZIP', 'Keep the sheet numbering and table rows out of cutting files', async () => {
+        await openSheet('Title and Parts List.dxf', 'RAMME', { partsList: true });
+        await page.getByText('Opened "Title and Parts List.dxf" (16 entities, 3 layers).', { exact: true }).last().waitFor({ state: 'attached' });
+        await submitCli(page, 'SPLITPARTS');
+        const [download] = await Promise.all([
+          page.waitForEvent('download', { timeout: 15000 }),
+          page.getByTestId('split-export-zip-btn').click(),
+        ]);
+        const zip = parseZipBuffer(fs.readFileSync(await download.path()));
+        assert([...zip.keys()].filter((name) => name.endsWith('.dxf')).length === 2 &&
+          zip.has('101_Bundplade_S355_8mm_4x.dxf') && zip.has('102_AISI_304_3mm_2x.dxf'),
+        'The title and parts list must not become separately exported contours');
+        const bom = [...zip.entries()].find(([name]) => name.endsWith('parts_bom.csv'))?.[1].toString('utf8');
+        assert(bom && !/4711|Pos 9|Betegnelse/.test(bom), 'Title numbering and table rows must not enter the BOM');
+        await page.getByTestId('split-clean-active-btn').click();
+        const changes = await page.getByTestId('split-clean-preview').locator('li').allTextContents();
+        assert(changes.length === 2 && changes.every((row) => /LABELS.*Pos/.test(row) && !row.includes('Pos 9')),
+          'The cleanup preview must preserve the title and parts list');
+        await capture('17-title-parts-list');
+        await page.keyboard.press('Escape');
+        await page.keyboard.press('Escape');
+        await page.getByTestId('split-parts-dialog').waitFor({ state: 'hidden' });
+        return 'Exactly two plate DXFs. Part number and parts list remain out of the BOM and cleanup preview.';
       });
 
       assert(
         guards.telemetry.pageErrors.length === 0 && guards.telemetry.consoleErrors.length === 0,
         `Page/console errors during Split Parts workflow: ${JSON.stringify(guards.telemetry)}`,
       );
-      return { ok: true, steps: 11, commands: ['SPLITPARTS'] };
+      return { ok: true, steps: 12, commands: ['SPLITPARTS'] };
     } finally {
       await context.close();
     }
