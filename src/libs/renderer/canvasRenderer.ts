@@ -1296,6 +1296,7 @@ function renderModelPaneOverlay(
       selected: false,
       hovered: false,
       ghost: true,
+      solidGhost: overlay.activeCommand === 'ELLIPSEARC' && ghost.type === 'ellipse' && ghost.startAngle !== undefined && ghost.endAngle !== undefined,
       viewDiagWorld,
     });
   }
@@ -1582,6 +1583,7 @@ interface DrawCtx {
   selected: boolean;
   hovered: boolean;
   ghost: boolean;
+  solidGhost?: boolean;
   viewDiagWorld: number;
   monochrome?: boolean;
   parentColor?: string;
@@ -1647,8 +1649,15 @@ function drawEntity(
   ctx.lineJoin = 'round';
 
   if (dc.ghost) {
-    ctx.globalAlpha = 0.78;
-    ctx.setLineDash([6, 4]);
+    if (dc.solidGhost) {
+      ctx.globalAlpha = 1;
+      ctx.strokeStyle = dc.theme === 'light' ? '#0369a1' : '#7dd3fc';
+      ctx.lineWidth = Math.max(2.4, strokeWidth);
+      ctx.setLineDash([]);
+    } else {
+      ctx.globalAlpha = 0.78;
+      ctx.setLineDash([6, 4]);
+    }
   } else if (dc.selected) {
     ctx.setLineDash([7, 4]);
     ctx.shadowColor = 'rgba(56, 189, 248, 0.45)';
