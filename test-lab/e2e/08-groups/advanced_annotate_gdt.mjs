@@ -732,7 +732,35 @@ async function runWorkflow(ctx, page) {
     assert(!/ZZPARTTOKEN|\bType\b/.test(await page.getByRole('dialog').textContent()), 'SPELL is reporting generated worksheet or imported table cells');
     await page.keyboard.press('Escape');
     await waitForNoModal(page);
-    return 'Worksheet omits an empty Label column; Refresh draws a new part label without moving the existing columns';
+    await screenshot('WORKSHEET-current');
+
+    // Load the pre-marker worksheet format through the same file input used by Open.
+    const doc = await getActiveDoc(page);
+    const flange = doc.entities.find((e) => e.cutListMeta?.partName === 'Flange plate');
+    assert(flange, 'The fixture needs geometry with a part name');
+    const legacy = {
+      ...ws,
+      title: 'LIVE WORKSHEET ? GEOMETRY',
+      worksheetBinding: { ...ws.worksheetBinding, deferredLabel: undefined },
+    };
+    const project = { format: 'Free2dCad', schemaVersion: 4, document: { ...doc, entities: [flange, legacy] } };
+    await page.locator('[data-testid="file-open-input"]').setInputFiles({
+      name: 'legacy-worksheet.f2d', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(project)),
+    });
+    await page.waitForFunction(() => document.querySelector('.doc-tab.active')?.textContent.includes('legacy-worksheet.f2d'));
+    await cli('ZOOM', 'E');
+    await annotate();
+    const beforeRefresh = await byId(ws.id);
+    assert(beforeRefresh.cols === 4 && beforeRefresh.worksheetBinding.deferredLabel === undefined, 'The legacy worksheet must load without Label or a deferred marker');
+    await watchRenderedText();
+    await clickRibbonTool(page, /^Worksheet$/i);
+    await clickChip(page, /^Refresh all worksheets/i);
+    await waitForNoCommand(page);
+    await page.waitForFunction(() => window.annotateDrawnText.some((draw) => draw.label === 'Flange plate'), null, { timeout: 3000 });
+    const migrated = await byId(ws.id);
+    assert(migrated.cells[0].join('|') === 'Type|Layer|Length|Area|Label', 'Refresh did not reveal the Label column from the legacy binding');
+    assert(JSON.stringify(migrated.colWidths.slice(0, 4)) === JSON.stringify(beforeRefresh.colWidths), 'Refresh moved the original legacy worksheet columns');
+    return 'Both new and saved four-column worksheets draw part labels after Refresh, preserving their columns';
   });
 
   // 20. SECTIONSTYLE: save, Select Objects on Canvas, Assign & Close.

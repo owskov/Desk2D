@@ -656,19 +656,23 @@ describe('advanced_annotate_gdt control film round 2', () => {
     expect(refreshedTable.colWidths.slice(0, 4)).toEqual(table.colWidths);
   });
 
-  it('reveals labels in a previously saved four-column preview worksheet', () => {
-    const doc = flangeDoc();
-    const table = createLiveWorksheet(doc, { x: 0, y: 0 }, {
-      title: 'LIVE WORKSHEET — GEOMETRY', columns: ['Type', 'Layer', 'Length', 'Area'],
-    });
-    const project = deserializeProject(serializeProject({ ...doc, entities: [...doc.entities, table] }));
-    project.entities = project.entities.map((entity) =>
-      entity.id === 'c1' ? { ...entity, cutListMeta: { partName: 'Flange' } } : entity);
-    const refreshed = refreshLiveWorksheet(project, table.id).entities.find((e) => e.id === table.id);
-    expect(refreshed).toMatchObject({
-      cells: expect.arrayContaining([['Type', 'Layer', 'Length', 'Area', 'Label'], expect.arrayContaining(['Flange'])]),
-    });
-  });
+  it.each(['LIVE WORKSHEET — GEOMETRY', 'LIVE WORKSHEET ? GEOMETRY', 'Renamed geometry worksheet'])(
+    'reveals labels in a previously saved four-column worksheet named %s',
+    (title) => {
+      const doc = flangeDoc();
+      const table = createLiveWorksheet(doc, { x: 0, y: 0 }, {
+        title, columns: ['Type', 'Layer', 'Length', 'Area'],
+      });
+      const project = deserializeProject(serializeProject({ ...doc, entities: [...doc.entities, table] }));
+      project.entities = project.entities.map((entity) =>
+        entity.id === 'c1' ? { ...entity, cutListMeta: { partName: 'Flange' } } : entity);
+      const refreshed = refreshLiveWorksheet(project, table.id).entities.find((e) => e.id === table.id);
+      expect(refreshed).toMatchObject({
+        title,
+        cells: expect.arrayContaining([['Type', 'Layer', 'Length', 'Area', 'Label'], expect.arrayContaining(['Flange'])]),
+      });
+    },
+  );
 
   it('checks drawing text and leaves data imported into tables out of SPELL', () => {
     const doc = createBlankDocument();

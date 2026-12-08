@@ -279,11 +279,9 @@ export function refreshLiveWorksheet(doc: CadDocument, tableId: string): CadDocu
   const tbl = doc.entities.find((e): e is TableEntity => e.id === tableId && e.type === 'table');
   if (!tbl || !tbl.worksheetBinding) return doc;
   const binding = tbl.worksheetBinding;
-  // Early preview worksheets hid Label without recording that it could reappear later.
-  const deferredLabel = binding.deferredLabel ?? (
-    binding.columns.join('|') === 'Type|Layer|Length|Area' &&
-    (tbl.title === 'LIVE WORKSHEET' || tbl.title?.startsWith('LIVE WORKSHEET — '))
-  );
+  // Early preview worksheets hid Label without storing a flag. Their binding identifies
+  // the four-column layout even if the display title was renamed or re-encoded.
+  const deferredLabel = binding.deferredLabel ?? (binding.columns.join('|') === 'Type|Layer|Length|Area');
   const rebuilt = createLiveWorksheet(doc, tbl.position, {
     title: tbl.title,
     filterTypes: binding.filterTypes,
