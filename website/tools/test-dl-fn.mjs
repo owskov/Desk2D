@@ -19,6 +19,25 @@ assert.equal(DOWNLOAD_TARGETS['win-setup-sha256'], config.downloads.primary.sha2
 assert.equal(DOWNLOAD_TARGETS['win-portable-sha256'], config.downloads.installer.sha256Url, 'win-portable-sha256 must match installer.sha256Url');
 assert.equal(DOWNLOAD_TARGETS.source, config.downloads.primary.sourceUrl, 'source must match primary.sourceUrl');
 
+const ghReleaseBase = config.downloads.primary.url.match(/^(https:\/\/github\.com\/[^/\s]+\/[^/\s]+\/releases\/download\/v([^/\s]+))\//);
+if (ghReleaseBase) {
+  const [, base, ver] = ghReleaseBase;
+  assert.equal(DOWNLOAD_TARGETS['win-msi'], `${base}/Desk2D-v${ver}-win-x64.msi`, 'win-msi must match release MSI');
+  assert.equal(DOWNLOAD_TARGETS['macos-dmg'], `${base}/Desk2D-v${ver}-macos.dmg`, 'macos-dmg must match release DMG');
+  assert.equal(DOWNLOAD_TARGETS['linux-appimage'], `${base}/Desk2D-v${ver}-linux-x86_64.AppImage`, 'linux-appimage must match release AppImage');
+  assert.equal(DOWNLOAD_TARGETS['linux-deb'], `${base}/Desk2D-v${ver}-linux-amd64.deb`, 'linux-deb must match release deb');
+  assert.equal(DOWNLOAD_TARGETS.sha256sums, `${base}/SHA256SUMS.txt`, 'sha256sums must match release SHA256SUMS.txt');
+  for (const slug of ['win-msi', 'macos-dmg', 'linux-appimage', 'linux-deb', 'sha256sums']) {
+    const res = onRequestGet({
+      request: new Request(`https://desk2d.com/dl/${slug}`, { method: 'GET' }),
+      params: { target: slug },
+    });
+    assert.equal(res.status, 302, `${slug} must return 302`);
+    assert.equal(res.headers.get('Location'), DOWNLOAD_TARGETS[slug], `${slug} Location header mismatch`);
+    assert.equal(res.headers.get('Set-Cookie'), null, `${slug} must not set cookies`);
+  }
+}
+
 // 2) Valid GET returns 302 with strict no-store, no-referrer, noindex, zero cookies
 {
   const res = onRequestGet({

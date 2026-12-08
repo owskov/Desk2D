@@ -154,6 +154,7 @@ function cmpSemverDesc(a, b) {
 const BRAND_SVG = `<svg class="brand-lockup__mark" viewBox="0 0 48 48" aria-hidden="true" focusable="false"><path fill="currentColor" fill-rule="evenodd" d="M10 7h17l11 11v12L27 41H10V7zm6.5 6.5v21h8.8l6.2-6.2v-8.6l-6.2-6.2H16.5Z"/><path class="brand-lockup__accent" d="M24 19l5 5-5 5-5-5 5-5Z"/><path class="brand-lockup__accent" d="M8 44h32v2H8v-2Zm0-2h2v4H8v-4Zm30 0h2v4h-2v-4Z"/></svg>`;
 const FOOTER_MARK = `<svg class="site-footer__mark" viewBox="0 0 48 48" aria-hidden="true" focusable="false"><path fill="currentColor" fill-rule="evenodd" d="M10 7h17l11 11v12L27 41H10V7zm6.5 6.5v21h8.8l6.2-6.2v-8.6l-6.2-6.2H16.5Z"/><path class="brand-lockup__accent" d="M24 19l5 5-5 5-5-5 5-5Z"/><path class="brand-lockup__accent" d="M8 44h32v2H8v-2Zm0-2h2v4H8v-4Zm30 0h2v4h-2v-4Z"/></svg>`;
 const DL_ICON = `<svg class="btn__icon" viewBox="0 0 20 20" aria-hidden="true"><path d="M10 3v9m0 0-3.5-3.5M10 12l3.5-3.5M4 15.5h12" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>`;
+const PLATFORM_DL_ICON = `<svg class="platform-link__icon" viewBox="0 0 20 20" aria-hidden="true"><path d="M10 3v9m0 0-3.5-3.5M10 12l3.5-3.5M4 15.5h12" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>`;
 const APP_ICON = `<svg class="btn__icon" viewBox="0 0 20 20" aria-hidden="true"><rect x="2.5" y="3.5" width="15" height="11" rx="1.5" fill="none" stroke="currentColor" stroke-width="1.5"/><path d="M8.5 6.8v4.4L12.3 9z" fill="currentColor"/><path d="M6.5 17h7" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></svg>`;
 const MENU_ICON = `<svg viewBox="0 0 20 20" aria-hidden="true"><path d="M3 5.5h14M3 10h14M3 14.5h14" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg>`;
 
@@ -320,7 +321,10 @@ function renderFooter({ t, lang, slug, config, vars, includeLightbox, extraScrip
     sourceLinks.push(`<li><a href="${esc(config.demo.sourceUrl)}"${config.demo.sourceUrl.startsWith('http') ? ' rel="noopener"' : ''}>${esc(t.footer.browserSourceCode)}</a></li>`);
   }
   if (hasDl && config.downloads?.primary?.sourceUrl) {
-    sourceLinks.push(`<li><a href="${esc(config.downloads.primary.sourceUrl)}"${config.downloads.primary.sourceUrl.startsWith('http') ? ' rel="noopener"' : ''}>${esc(t.footer.winSourceCode)}</a></li>`);
+    const winSrcHref = config.downloads?.primary?.redirectPath
+      ? '/dl/source'
+      : config.downloads.primary.sourceUrl;
+    sourceLinks.push(`<li><a href="${esc(winSrcHref)}"${winSrcHref.startsWith('http') ? ' rel="noopener"' : ''}>${esc(t.footer.winSourceCode)}</a></li>`);
   }
   if (config.links?.repository) {
     sourceLinks.push(`<li><a href="${esc(config.links.repository)}" rel="noopener">${esc(t.footer.sourceCode)}</a></li>`);
@@ -840,8 +844,11 @@ export function renderHomePage({ t, lang, config, vars, featuresData, videosData
   const demoSourceNote = lang === 'da' ? config.demo.sourceNoteDa : config.demo.sourceNote;
   const sizeBadge = config.downloads?.primary?.size ? ` · ${esc(config.downloads.primary.size)}` : '';
   const hasSha = Boolean(config.downloads?.primary?.sha256Url);
+  const shaHref = config.downloads?.primary?.redirectPath
+    ? `${config.downloads.primary.redirectPath}-sha256`
+    : (config.downloads?.primary?.sha256Url || '');
   const shaLine = hasSha
-    ? `<p class="download-card__sum mono"><a href="${esc(config.downloads.primary.sha256Url)}">${esc(t.a11y.sha256)}</a></p>`
+    ? `<p class="download-card__sum mono"><a href="${esc(shaHref)}">${esc(t.a11y.sha256)}</a></p>`
     : '';
 
   let downloadBodyHtml = '';
@@ -887,6 +894,46 @@ export function renderHomePage({ t, lang, config, vars, featuresData, videosData
           </div>`
       : '';
 
+    const isGhReleaseDl = hasDl && /^https:\/\/github\.com\/[^/\s]+\/[^/\s]+\/releases\/download\/v[^/\s]+\//.test(String(config.downloads?.primary?.url || '').trim());
+    const hasInstallerDl = Boolean(config.downloads?.installer?.url);
+    const portableHref = config.downloads?.installer?.redirectPath || '/dl/win-portable';
+    const platformsBlock = isGhReleaseDl
+      ? `<section class="download-card download-card--platforms" aria-labelledby="other-platforms-title">
+            <div class="platforms-head">
+              <h3 id="other-platforms-title">${esc(t.s7.otherPlatformsTitle)}</h3>
+              <p class="platforms-head__meta mono">${I(t.s7.otherPlatformsMeta)}</p>
+            </div>
+            <div class="platform-grid">
+              <div class="platform-col">
+                <h4 class="label mono">${esc(t.s7.platformMacLabel)}</h4>
+                <p class="platform-col__note">${esc(t.s7.platformMacNote)}</p>
+                <div class="platform-links">
+                  <a class="platform-link" href="/dl/macos-dmg" download data-track-event="cta_download" data-track-label="macos-dmg">${PLATFORM_DL_ICON}<span class="platform-link__name">${esc(t.s7.platformMacDmg)}</span><span class="platform-link__ext mono">.dmg</span></a>
+                </div>
+              </div>
+              <div class="platform-col">
+                <h4 class="label mono">${esc(t.s7.platformLinuxLabel)}</h4>
+                <p class="platform-col__note">${esc(t.s7.platformLinuxNote)}</p>
+                <div class="platform-links">
+                  <a class="platform-link" href="/dl/linux-appimage" download data-track-event="cta_download" data-track-label="linux-appimage">${PLATFORM_DL_ICON}<span class="platform-link__name">${esc(t.s7.platformLinuxAppImage)}</span><span class="platform-link__ext mono">.AppImage</span></a>
+                  <a class="platform-link" href="/dl/linux-deb" download data-track-event="cta_download" data-track-label="linux-deb">${PLATFORM_DL_ICON}<span class="platform-link__name">${esc(t.s7.platformLinuxDeb)}</span><span class="platform-link__ext mono">.deb</span></a>
+                </div>
+              </div>
+              <div class="platform-col">
+                <h4 class="label mono">${esc(t.s7.platformWinLabel)}</h4>
+                <p class="platform-col__note">${esc(t.s7.platformWinNote)}</p>
+                <div class="platform-links">
+                  <a class="platform-link" href="/dl/win-msi" download data-track-event="cta_download" data-track-label="win-msi">${PLATFORM_DL_ICON}<span class="platform-link__name">${esc(t.s7.platformWinMsi)}</span><span class="platform-link__ext mono">.msi</span></a>${hasInstallerDl ? `\n                  <a class="platform-link" href="${esc(portableHref)}" download data-track-event="cta_download" data-track-label="win-portable">${PLATFORM_DL_ICON}<span class="platform-link__name">${esc(t.s7.platformWinPortable)}</span><span class="platform-link__ext mono">.zip</span></a>` : ''}
+                </div>
+              </div>
+            </div>
+            <div class="platform-foot">
+              <p class="platform-foot__links mono"><a href="/dl/sha256sums">${esc(t.s7.allChecksumsLink)}</a> <span aria-hidden="true">·</span> <a href="/dl/source">${esc(t.s7.desktopSourceLink)}</a></p>
+              <p class="download-card__note">${esc(t.s7.otherPlatformsNote)}</p>
+            </div>
+          </section>`
+      : '';
+
     const moreCells = [];
     if (hasDemo) {
       const demoSrcLink = config.demo.sourceUrl
@@ -897,14 +944,19 @@ export function renderHomePage({ t, lang, config, vars, featuresData, videosData
       moreCells.push(`<div><h4 class="label mono">${esc(t.s7.browserTitle)}</h4><p>${esc(t.s7.pendingDemoNote)}</p></div>`);
     }
     if (hasDl) {
-      const winSrcLink = config.downloads.primary.sourceUrl
-        ? `<a href="${esc(config.downloads.primary.sourceUrl)}"${config.downloads.primary.sourceUrl.startsWith('http') ? ' rel="noopener"' : ''}>${esc(t.s7.sourceLink)}</a>. `
+      const winSrcHref = config.downloads?.primary?.redirectPath
+        ? '/dl/source'
+        : config.downloads.primary.sourceUrl;
+      const winSrcLink = winSrcHref
+        ? `<a href="${esc(winSrcHref)}"${winSrcHref.startsWith('http') ? ' rel="noopener"' : ''}>${esc(t.s7.sourceLink)}</a>. `
         : '';
       moreCells.push(`<div><h4 class="label mono">${esc(t.s7.winSourceLabel)}</h4><p>${winSrcLink}${esc(winSourceNote)}</p></div>`);
       const inst = config.downloads.installer;
       const instHref = inst?.redirectPath || inst?.url || '';
+      const instShaHref = inst?.redirectPath ? `${inst.redirectPath}-sha256` : (inst?.sha256Url || '');
+      const instSrcHref = inst?.redirectPath ? '/dl/source' : (inst?.sourceUrl || '');
       const instHtml = inst?.url
-        ? `<a href="${esc(instHref)}" download data-track-event="cta_download" data-track-label="win-portable">${esc(t.s7.installerLink)}</a> · <a href="${esc(inst.sha256Url)}">${esc(t.a11y.sha256)}</a> · <a href="${esc(inst.sourceUrl)}"${inst.sourceUrl.startsWith('http') ? ' rel="noopener"' : ''}>${esc(t.s7.sourceLink)}</a>`
+        ? `<a href="${esc(instHref)}" download data-track-event="cta_download" data-track-label="win-portable">${esc(t.s7.installerLink)}</a> · <a href="${esc(instShaHref)}">${esc(t.a11y.sha256)}</a> · <a href="${esc(instSrcHref)}"${instSrcHref.startsWith('http') ? ' rel="noopener"' : ''}>${esc(t.s7.sourceLink)}</a>`
         : esc(installerNote);
       moreCells.push(`<div><h4 class="label mono">${I(t.s7.installerLabel)}</h4><p>${instHtml}</p></div>`);
     } else {
@@ -916,7 +968,7 @@ export function renderHomePage({ t, lang, config, vars, featuresData, videosData
     const reqBody = (hasDemo && hasDl) ? t.s7.reqBodyBoth : (hasDemo ? t.s7.reqBodyDemo : t.s7.reqBodyDl);
     moreCells.push(`<div><h4 class="label mono">${esc(t.s7.reqLabel)}</h4><p>${esc(reqBody)}</p></div>`);
 
-    downloadBodyHtml = `<div class="download-grid">${browserBlock}${winBlock}<div class="download-card download-card--spec"><div class="spec-grid">${moreCells.join('')}</div><p class="download-card__note">${esc(t.s7.autosaveNote)}</p></div></div>`;
+    downloadBodyHtml = `<div class="download-grid">${browserBlock}${winBlock}${platformsBlock}<div class="download-card download-card--spec"><div class="spec-grid">${moreCells.join('')}</div><p class="download-card__note">${esc(t.s7.autosaveNote)}</p></div></div>`;
   }
 
   const allFaqItems = buildFaqList({ t, config, vars });

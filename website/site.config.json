@@ -34,8 +34,8 @@
       "size": "3.1 MB",
       "sha256Url": "https://github.com/owskov/Desk2D/releases/download/v1.0.0-beta.6/Desk2D-v1.0.0-beta.6-win-x64-setup.exe.sha256",
       "sourceUrl": "https://github.com/owskov/Desk2D/releases/download/v1.0.0-beta.6/Desk2D-v1.0.0-beta.6-source.zip",
-      "sourceNote": "Corresponding source archive for the Windows release (GPL-3.0-or-later).",
-      "sourceNoteDa": "Tilhørende kildearkiv til Windows-udgivelsen (GPL-3.0-or-later)."
+      "sourceNote": "Corresponding source archive for the desktop releases (GPL-3.0-or-later).",
+      "sourceNoteDa": "Tilhørende kildearkiv til desktop-udgivelserne (GPL-3.0-or-later)."
     },
     "installer": {
       "label": "Portable ZIP (no install)",

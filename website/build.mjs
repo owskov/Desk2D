@@ -682,6 +682,7 @@ if (hasPrimaryDl) {
     registerDlTarget('macos-dmg', `${ghBase}/Desk2D-v${ghVer}-macos.dmg`);
     registerDlTarget('linux-appimage', `${ghBase}/Desk2D-v${ghVer}-linux-x86_64.AppImage`);
     registerDlTarget('linux-deb', `${ghBase}/Desk2D-v${ghVer}-linux-amd64.deb`);
+    registerDlTarget('sha256sums', `${ghBase}/SHA256SUMS.txt`);
   }
 } else if (primaryRedirectPath) {
   fail('site.config.json: "downloads.primary.redirectPath" cannot be set without "downloads.primary.url".');
