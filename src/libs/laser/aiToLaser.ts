@@ -1551,20 +1551,20 @@ function joinOpenEntities(
       progress = false;
       let bestIdx = -1;
       let bestMode: 'tail-start' | 'tail-end' | 'head-end' | 'head-start' = 'tail-start';
-      let bestD = tolMm;
+      let bestD = tolMm + 1e-9;
 
       for (let j = 0; j < items.length; j++) {
         if (used[j] || items[j].sourceLayer !== sourceLayer) continue;
         const epj = endpoints[j];
         if (!epj) continue;
         const dTS = dist(tail, epj.start);
-        if (dTS <= bestD) { bestD = dTS; bestIdx = j; bestMode = 'tail-start'; }
+        if (dTS < bestD) { bestD = dTS; bestIdx = j; bestMode = 'tail-start'; }
         const dTE = dist(tail, epj.end);
-        if (dTE <= bestD) { bestD = dTE; bestIdx = j; bestMode = 'tail-end'; }
+        if (dTE < bestD) { bestD = dTE; bestIdx = j; bestMode = 'tail-end'; }
         const dHE = dist(head, epj.end);
-        if (dHE <= bestD) { bestD = dHE; bestIdx = j; bestMode = 'head-end'; }
+        if (dHE < bestD) { bestD = dHE; bestIdx = j; bestMode = 'head-end'; }
         const dHS = dist(head, epj.start);
-        if (dHS <= bestD) { bestD = dHS; bestIdx = j; bestMode = 'head-start'; }
+        if (dHS < bestD) { bestD = dHS; bestIdx = j; bestMode = 'head-start'; }
       }
 
       if (bestIdx >= 0) {
@@ -1587,7 +1587,8 @@ function joinOpenEntities(
         }
         head = chainVerts[0];
         tail = chainVerts[chainVerts.length - 1];
-        if (dist(head, tail) <= tolMm && chainVerts.length >= 3) break;
+        const chainHasBulge = chainVerts.some((v) => v.bulge && Math.abs(v.bulge) > 1e-6);
+        if (dist(head, tail) <= tolMm && (chainVerts.length >= 4 || (chainHasBulge && chainVerts.length >= 3))) break;
       }
     }
 
@@ -2352,6 +2353,7 @@ export function prepareAiForLaser(
     parentLayer?: string;
     parentHiddenLayer?: string;
     hiddenByNestedInsert?: boolean;
+    nestedOverrideRole?: AiLaserRole;
     isTextOrAnno: boolean;
   }
 
@@ -2387,6 +2389,7 @@ export function prepareAiForLaser(
     parentLayer?: string,
     parentHiddenLayer?: string,
     hiddenByNestedInsert?: boolean,
+    nestedOverrideRole?: AiLaserRole,
   ) => {
     if (e.visible === false) return;
     // Expand Region entities (both top-level AND inside exploded block inserts!) into closed polylines
@@ -2406,7 +2409,16 @@ export function prepareAiForLaser(
           vertices: loop.map((p) => ({ x: p.x, y: p.y })),
           closed: true,
         };
-        pushRaw(pl, sourceLayer, layerVisible, childLayerVisible, parentLayer, parentHiddenLayer, hiddenByNestedInsert);
+        pushRaw(
+          pl,
+          sourceLayer,
+          layerVisible,
+          childLayerVisible,
+          parentLayer,
+          parentHiddenLayer,
+          hiddenByNestedInsert,
+          nestedOverrideRole,
+        );
       }
       return;
     }
@@ -2427,6 +2439,7 @@ export function prepareAiForLaser(
         parentLayer,
         parentHiddenLayer,
         hiddenByNestedInsert,
+        nestedOverrideRole,
         isTextOrAnno: false,
       });
     } else {
@@ -2439,17 +2452,22 @@ export function prepareAiForLaser(
         parentLayer,
         parentHiddenLayer,
         hiddenByNestedInsert,
+        nestedOverrideRole,
         isTextOrAnno: true,
       });
     }
   };
 
-  // Precompute a shallow block-table clone where any nested INSERT on a hidden/frozen layer is flagged
-  // `visible: false`, so `explodeEntity` propagates nested hidden-layer state EVEN through `clipPolygon`!
+  // Precompute a shallow block-table clone where any nested INSERT on a hidden/frozen or `'ignore'`-overridden
+  // layer is flagged `visible: false`, so `explodeEntity` propagates nested hidden-layer state EVEN through `clipPolygon`!
+  // Also collect any nested INSERT layers that have explicit non-ignore `layerRoles` overrides (`'cut'|'score'|'engrave'`)
+  // so nested group role overrides are preserved at any nesting depth (and register hidden nested insert layers in `layers`).
   let flaggedNestedBlocksDoc: CadDocument | null = null;
+  const nestedOverrideDocs: Array<{ layer: string; role: AiLaserRole; flaggedDoc: CadDocument }> = [];
   {
     let anyFlagged = false;
     const nextBlocks: typeof doc.blocks = {};
+    const overriddenNestedLayerSet = new Set<string>();
     for (const [bName, blk] of Object.entries(doc.blocks)) {
       let blkChanged = false;
       const nextEnts = blk.entities.map((be) => {
@@ -2457,10 +2475,14 @@ export function prepareAiForLaser(
           const bl = getLayer(doc, be.layer);
           const ov = options.layerRoles[be.layer];
           const hiddenByLayer = bl ? (!bl.visible || bl.frozen) : false;
+          if (hiddenByLayer) touchLayer(be.layer);
           if (ov === 'ignore' || (options.ignoreHiddenLayers && hiddenByLayer && (!ov || ov === 'auto'))) {
             blkChanged = true;
             anyFlagged = true;
             return { ...be, visible: false };
+          }
+          if (ov && ov !== 'auto') {
+            overriddenNestedLayerSet.add(be.layer);
           }
         }
         return be;
@@ -2468,6 +2490,23 @@ export function prepareAiForLaser(
       nextBlocks[bName] = blkChanged ? { ...blk, entities: nextEnts } : blk;
     }
     if (anyFlagged) flaggedNestedBlocksDoc = { ...doc, blocks: nextBlocks };
+    for (const ovLayer of overriddenNestedLayerSet) {
+      const ovRole = options.layerRoles[ovLayer];
+      if (!ovRole || ovRole === 'auto' || ovRole === 'ignore') continue;
+      const ovBlocks: typeof doc.blocks = {};
+      for (const [bName, blk] of Object.entries(doc.blocks)) {
+        let changed = false;
+        const ents = blk.entities.map((be) => {
+          if (be.type === 'insert' && be.visible !== false && be.layer === ovLayer) {
+            changed = true;
+            return { ...be, visible: false };
+          }
+          return be;
+        });
+        ovBlocks[bName] = changed ? { ...blk, entities: ents } : blk;
+      }
+      nestedOverrideDocs.push({ layer: ovLayer, role: ovRole, flaggedDoc: { ...doc, blocks: ovBlocks } });
+    }
   }
 
   for (const e of doc.entities) {
@@ -2482,6 +2521,10 @@ export function prepareAiForLaser(
         if (exploded && exploded.length > 0) {
           if (!lVis) touchLayer(e.layer);
           const visChecked = flaggedNestedBlocksDoc ? explodeEntity(e, flaggedNestedBlocksDoc) : null;
+          const ovChecked = nestedOverrideDocs.map((entry) => ({
+            role: entry.role,
+            exploded: explodeEntity(e, entry.flaggedDoc),
+          }));
           for (let ci = 0; ci < exploded.length; ci++) {
             const child = exploded[ci];
             const childLayer = child.layer === '0' ? e.layer : child.layer;
@@ -2491,9 +2534,23 @@ export function prepareAiForLaser(
               visChecked && visChecked.length === exploded.length
                 ? visChecked[ci].visible === false && child.visible !== false
                 : false;
+            let nestedOverrideRole: AiLaserRole | undefined;
+            for (const ovEntry of ovChecked) {
+              if (
+                ovEntry.exploded &&
+                ovEntry.exploded.length === exploded.length &&
+                ovEntry.exploded[ci].visible === false &&
+                child.visible !== false
+              ) {
+                // Prefer explicit non-cut role (`score`/`engrave`) over plain re-enable (`cut`)
+                if (!nestedOverrideRole || (nestedOverrideRole === 'cut' && ovEntry.role !== 'cut')) {
+                  nestedOverrideRole = ovEntry.role;
+                }
+              }
+            }
             const cVis = lVis && !nestedHiddenByLayer && childOwnVis;
             const parentHiddenLayer = !lVis ? e.layer : undefined;
-            pushRaw(child, childLayer, cVis, childOwnVis, e.layer, parentHiddenLayer, nestedHiddenByLayer);
+            pushRaw(child, childLayer, cVis, childOwnVis, e.layer, parentHiddenLayer, nestedHiddenByLayer, nestedOverrideRole);
           }
           continue;
         }
@@ -2532,22 +2589,32 @@ export function prepareAiForLaser(
   }
 
   const resolveItemRole = (item: RawItem): AiLaserRole => {
-    // Respect hidden/ignored nested inserts, explicit parent-layer overrides, and hidden parent block inserts
-    // with exact precedence (never inverting `'ignore'` or blocking explicit re-enable overrides!).
+    // Respect hidden/ignored nested inserts, explicit parent-layer overrides, hidden parent block inserts,
+    // AND nested group overrides while preserving each child layer's own non-cut/ignore classification!
     if (item.hiddenByNestedInsert) return 'ignore';
     const parentOverride = item.parentLayer ? options.layerRoles[item.parentLayer] : undefined;
     if (parentOverride === 'ignore') return 'ignore';
     if (item.parentHiddenLayer && options.ignoreHiddenLayers) {
       if (!parentOverride || parentOverride === 'auto') return 'ignore';
-      // Hidden parent layer was explicitly re-enabled (`'cut' | 'score' | 'engrave'`):
-      // still respect child's own layer if explicitly ignored or hidden without override!
-      const childOverride = options.layerRoles[item.sourceLayer];
-      if (childOverride === 'ignore') return 'ignore';
-      if (!item.childLayerVisible && (!childOverride || childOverride === 'auto')) return 'ignore';
-      if (childOverride && childOverride !== 'auto') return childOverride;
-      return parentOverride;
     }
-    return layerRoleMap.get(item.sourceLayer) ?? 'cut';
+    const childOverride = options.layerRoles[item.sourceLayer];
+    if (childOverride === 'ignore') return 'ignore';
+    if (options.ignoreHiddenLayers && !item.childLayerVisible && (!childOverride || childOverride === 'auto')) {
+      return 'ignore';
+    }
+    const childRole = layerRoleMap.get(item.sourceLayer) ?? 'cut';
+    if (childRole === 'ignore') return 'ignore';
+    if (childOverride && childOverride !== 'auto') return childOverride;
+    // Apply explicit non-cut group override (`'score' | 'engrave'`) from a nested or top-level ancestor insert
+    // ONLY when the child's own role is default `'cut'`; never force-cut a child on `'engrave'` or `'guides'`!
+    const ancestorRole =
+      item.nestedOverrideRole && item.nestedOverrideRole !== 'cut'
+        ? item.nestedOverrideRole
+        : parentOverride && parentOverride !== 'auto' && parentOverride !== 'cut'
+          ? parentOverride
+          : undefined;
+    if (ancestorRole && childRole === 'cut') return ancestorRole;
+    return childRole;
   };
 
   // 3. Apply optional Target Width Scaling BEFORE mm-based manufacturing ops (gap close, bridging, arc fitting, thin-web QA)
@@ -2659,7 +2726,71 @@ export function prepareAiForLaser(
     }
   }
 
-  // 4. Smart Open-Path Triage (Join -> Auto-Close Micro-Gaps -> Route Internal Details)
+  // 4. Smart Open-Path Triage (Pre-Dedupe Open -> Join -> Auto-Close Micro-Gaps -> Route Internal Details)
+  let duplicatesRemoved = 0;
+  const createDedupeFn = () => {
+    interface DedupeEntry {
+      pts: Point2D[];
+      closed: boolean;
+      bbox: BBox;
+      perim: number;
+    }
+    const cellSize = 1.0;
+    const dedupeTol = 0.05;
+    const bbTol = 0.2;
+    const grid = new Map<string, DedupeEntry[]>();
+    return <T>(arr: T[], getEnt: (x: T) => CadEntity): T[] => {
+      const res: T[] = [];
+      for (const item of arr) {
+        const sig = entityCanonicalSignature(getEnt(item), dedupeTol);
+        if (sig) {
+          const prefix = sig.closed ? 'L' : 'O';
+          const gx = Math.floor(sig.bbox.minX / cellSize);
+          const gy = Math.floor(sig.bbox.minY / cellSize);
+          let isDup = false;
+          for (let dx = -1; dx <= 1 && !isDup; dx++) {
+            for (let dy = -1; dy <= 1 && !isDup; dy++) {
+              const bucket = grid.get(`${prefix}:${gx + dx},${gy + dy}`);
+              if (!bucket) continue;
+              for (const prev of bucket) {
+                if (
+                  Math.abs(prev.bbox.minX - sig.bbox.minX) > bbTol ||
+                  Math.abs(prev.bbox.maxX - sig.bbox.maxX) > bbTol ||
+                  Math.abs(prev.bbox.minY - sig.bbox.minY) > bbTol ||
+                  Math.abs(prev.bbox.maxY - sig.bbox.maxY) > bbTol
+                ) {
+                  continue;
+                }
+                const perimTol = Math.max(0.5, Math.max(prev.perim, sig.perim) * 0.05);
+                if (Math.abs(prev.perim - sig.perim) > perimTol) continue;
+                if (areCurvesGeometricallyEquivalent(prev.pts, prev.closed, sig.pts, sig.closed, dedupeTol)) {
+                  isDup = true;
+                  break;
+                }
+              }
+            }
+          }
+          if (isDup) {
+            duplicatesRemoved++;
+            continue;
+          }
+          const cellKey = `${prefix}:${gx},${gy}`;
+          const existing = grid.get(cellKey);
+          if (existing) existing.push(sig);
+          else grid.set(cellKey, [sig]);
+        }
+        res.push(item);
+      }
+      return res;
+    };
+  };
+
+  // Deduplicate open cut segments BEFORE joining so a duplicate edge never pairs with itself into a hairpin!
+  if (options.removeDuplicates && cutOpen.length > 1) {
+    const preDedupe = createDedupeFn();
+    cutOpen = preDedupe(cutOpen, (x) => x.entity);
+  }
+
   let joinedSegments = 0;
   if (cutOpen.length > 1 && options.joinToleranceMm > 0) {
     const jRes = joinOpenEntities(cutOpen, options.joinToleranceMm, sampleTol);
@@ -2672,7 +2803,7 @@ export function prepareAiForLaser(
     cutOpen = stillOpen;
   }
 
-  // Auto-close micro-gaps on near-closed open paths
+  // Auto-close micro-gaps on near-closed open paths (rejecting zero-area back-and-forth hairpins!)
   let microGapsClosed = 0;
   if (options.closeMicroGapMm > 0 && cutOpen.length > 0) {
     const stillOpen: Array<{ entity: CadEntity; sourceLayer: string }> = [];
@@ -2681,8 +2812,14 @@ export function prepareAiForLaser(
       const gap = ep ? dist(ep.start, ep.end) : Infinity;
       const sampled = sampleEntityPoints(item.entity, sampleTol);
       const perim = polylinePerimeter(sampled.pts, false);
-      // Only auto-close if the gap is tiny compared to the contour perimeter (avoid collapsing a tiny 0.4mm dash!)
-      if (gap <= options.closeMicroGapMm && perim > Math.max(gap * 3, 1.0) && sampled.pts.length >= 3) {
+      const enclosedArea = sampled.pts.length >= 3 ? Math.abs(polygonSignedArea(sampled.pts)) : 0;
+      // Only auto-close if the gap is tiny compared to perimeter AND encloses real non-zero area!
+      if (
+        gap <= options.closeMicroGapMm &&
+        perim > Math.max(gap * 3, 1.0) &&
+        sampled.pts.length >= 3 &&
+        enclosedArea > 1e-3
+      ) {
         microGapsClosed++;
         const e = item.entity;
         if (e.type === 'polyline') {
@@ -2690,7 +2827,16 @@ export function prepareAiForLaser(
           if (verts.length > 3 && dist(verts[0], verts[verts.length - 1]) <= 0.05) verts.pop();
           cutClosed.push({ entity: { ...e, vertices: verts, closed: true }, sourceLayer: item.sourceLayer });
         } else if (e.type === 'spline') {
-          cutClosed.push({ entity: { ...e, closed: true }, sourceLayer: item.sourceLayer });
+          // For clamped CV NURBS splines (explicit knot vector, e.g. imported .ai/.pdf Beziers), snap the final CV
+          // to `points[0]` so both `sampleSplineEntity` and exported DXF R2000 have a true 0.000 mm physical closure!
+          const deg = e.degree ?? 3;
+          if (e.mode === 'cv' && e.points.length >= 2 && e.knots && e.knots.length >= e.points.length + deg + 1) {
+            const pts = e.points.map((p) => ({ x: p.x, y: p.y }));
+            pts[pts.length - 1] = { x: pts[0].x, y: pts[0].y };
+            cutClosed.push({ entity: { ...e, points: pts, closed: true }, sourceLayer: item.sourceLayer });
+          } else {
+            cutClosed.push({ entity: { ...e, closed: true }, sourceLayer: item.sourceLayer });
+          }
         } else {
           const pl: PolylineEntity = {
             id: createId(),
@@ -2770,62 +2916,8 @@ export function prepareAiForLaser(
   const openRoutedToEngrave = openInsideRoutedToEngrave + openOutsideRoutedToEngrave;
 
   // 5. Duplicate Elimination (Double-Cut Prevention via boundary-safe 2D spatial grid + exact verification)
-  let duplicatesRemoved = 0;
   if (options.removeDuplicates) {
-    interface DedupeEntry {
-      pts: Point2D[];
-      closed: boolean;
-      bbox: BBox;
-      perim: number;
-    }
-    const cellSize = 1.0;
-    const dedupeTol = 0.05;
-    const bbTol = 0.2;
-    const grid = new Map<string, DedupeEntry[]>();
-    const dedupeList = <T>(arr: T[], getEnt: (x: T) => CadEntity): T[] => {
-      const res: T[] = [];
-      for (const item of arr) {
-        const sig = entityCanonicalSignature(getEnt(item), dedupeTol);
-        if (sig) {
-          const prefix = sig.closed ? 'L' : 'O';
-          const gx = Math.floor(sig.bbox.minX / cellSize);
-          const gy = Math.floor(sig.bbox.minY / cellSize);
-          let isDup = false;
-          for (let dx = -1; dx <= 1 && !isDup; dx++) {
-            for (let dy = -1; dy <= 1 && !isDup; dy++) {
-              const bucket = grid.get(`${prefix}:${gx + dx},${gy + dy}`);
-              if (!bucket) continue;
-              for (const prev of bucket) {
-                if (
-                  Math.abs(prev.bbox.minX - sig.bbox.minX) > bbTol ||
-                  Math.abs(prev.bbox.maxX - sig.bbox.maxX) > bbTol ||
-                  Math.abs(prev.bbox.minY - sig.bbox.minY) > bbTol ||
-                  Math.abs(prev.bbox.maxY - sig.bbox.maxY) > bbTol
-                ) {
-                  continue;
-                }
-                const perimTol = Math.max(0.5, Math.max(prev.perim, sig.perim) * 0.05);
-                if (Math.abs(prev.perim - sig.perim) > perimTol) continue;
-                if (areCurvesGeometricallyEquivalent(prev.pts, prev.closed, sig.pts, sig.closed, dedupeTol)) {
-                  isDup = true;
-                  break;
-                }
-              }
-            }
-          }
-          if (isDup) {
-            duplicatesRemoved++;
-            continue;
-          }
-          const cellKey = `${prefix}:${gx},${gy}`;
-          const existing = grid.get(cellKey);
-          if (existing) existing.push(sig);
-          else grid.set(cellKey, [sig]);
-        }
-        res.push(item);
-      }
-      return res;
-    };
+    const dedupeList = createDedupeFn();
     cutClosed = dedupeList(cutClosed, (x) => x.entity);
     cutOpen = dedupeList(cutOpen, (x) => x.entity);
     scoreItems = dedupeList(scoreItems, (x) => x);

@@ -1348,5 +1348,23 @@ describe('AIIMPORT — Adobe Illustrator (.ai) Importer', () => {
       .map((e) => e.vertices.length)
       .sort((a, b) => a - b);
     expect(vertCounts).toEqual([4, 4]); // normalized O-ring rectangles, NOT raw 8-vertex C-shapes!
+
+    // 9. Standard PostScript color operators (`setrgbcolor`, `setgray`, `setcmykcolor`) update BOTH fill & stroke color (Sol R12 P2-2)!
+    const psColorAi = ascii([
+      '%!PS-Adobe-3.0',
+      '%%BoundingBox: 0 0 100 100',
+      '0 0 1 setrgbcolor',
+      '10 10 m 90 10 l 90 90 l 10 90 l s',
+      '1 0 0 0 setcmykcolor',
+      '15 15 m 40 15 l 40 40 l 15 40 l s',
+      '0.5 setgray',
+      '50 50 m 80 50 l 80 80 l 50 80 l s',
+      '%%EOF',
+    ].join('\n'));
+    const psColorRes = await importAiToCadDocument(psColorAi, 'PsColors.ai');
+    expect(psColorRes.vectorCount).toBe(3);
+    expect(psColorRes.doc.entities[0].color).toBe('#0000ff');
+    expect(psColorRes.doc.entities[1].color).toBe('#00ffff');
+    expect(psColorRes.doc.entities[2].color).toBe('#808080');
   });
 });

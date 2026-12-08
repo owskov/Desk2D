@@ -600,25 +600,49 @@ function parseLegacyPostScriptAi(
           break;
         }
 
-        // Colors
+        // Colors (AI `g`/`k`/`rg` are fill-only; standard PostScript `setgray`/`setcmykcolor`/`setrgbcolor` set BOTH fill & stroke!)
         case 'g':
-        case 'setgray':
           if (v.length >= 1) gs.fillColor = componentsToHex([v[v.length - 1]]) ?? gs.fillColor;
+          break;
+        case 'setgray':
+          if (v.length >= 1) {
+            const hex = componentsToHex([v[v.length - 1]]);
+            if (hex) {
+              gs.fillColor = hex;
+              gs.strokeColor = hex;
+            }
+          }
           break;
         case 'G':
           if (v.length >= 1) gs.strokeColor = componentsToHex([v[v.length - 1]]) ?? gs.strokeColor;
           break;
         case 'k':
-        case 'setcmykcolor':
           if (v.length >= 4) gs.fillColor = componentsToHex(v.slice(-4)) ?? gs.fillColor;
+          break;
+        case 'setcmykcolor':
+          if (v.length >= 4) {
+            const hex = componentsToHex(v.slice(-4));
+            if (hex) {
+              gs.fillColor = hex;
+              gs.strokeColor = hex;
+            }
+          }
           break;
         case 'K':
           if (v.length >= 4) gs.strokeColor = componentsToHex(v.slice(-4)) ?? gs.strokeColor;
           break;
         case 'rg':
         case 'Xa':
-        case 'setrgbcolor':
           if (v.length >= 3) gs.fillColor = componentsToHex(v.slice(-3)) ?? gs.fillColor;
+          break;
+        case 'setrgbcolor':
+          if (v.length >= 3) {
+            const hex = componentsToHex(v.slice(-3));
+            if (hex) {
+              gs.fillColor = hex;
+              gs.strokeColor = hex;
+            }
+          }
           break;
         case 'RG':
         case 'XA':

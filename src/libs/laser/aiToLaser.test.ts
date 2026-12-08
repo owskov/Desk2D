@@ -1736,5 +1736,183 @@ describe('AI-to-Laser Studio Engine (aiToLaser.ts)', () => {
       );
       expect(mouthSolid).toBe(false);
     }
+
+    // 21. Nested hidden-block role override (`Outer` on 0 -> `Inner` on `HiddenGroup` -> rect on `Artwork`, `{ HiddenGroup: 'score' }`, Sol R12 P2-1)!
+    const nestedOvDoc = createBlankDocument('NestedOverrideRole', 'mm');
+    nestedOvDoc.layers.push(
+      { name: 'Artwork', color: '#ef4444', linetype: 'CONTINUOUS', lineweight: 0.1, visible: true, locked: false, frozen: false, printable: true },
+      { name: 'HiddenGroup', color: '#888888', linetype: 'CONTINUOUS', lineweight: 0.1, visible: false, locked: false, frozen: false, printable: true },
+    );
+    nestedOvDoc.blocks['InnerArt'] = {
+      name: 'InnerArt',
+      basePoint: { x: 0, y: 0 },
+      entities: [makeRectPolyline(0, 0, 20, 20, 'Artwork', '#ef4444')],
+    };
+    nestedOvDoc.blocks['OuterWrap'] = {
+      name: 'OuterWrap',
+      basePoint: { x: 0, y: 0 },
+      entities: [
+        {
+          id: createId(),
+          type: 'insert',
+          blockName: 'InnerArt',
+          position: { x: 0, y: 0 },
+          scaleX: 1,
+          scaleY: 1,
+          rotation: 0,
+          layer: 'HiddenGroup',
+          color: 'BYLAYER',
+          linetype: 'CONTINUOUS',
+          lineweight: 0.1,
+          ltscale: 1,
+          visible: true,
+        },
+      ],
+    };
+    nestedOvDoc.entities = [
+      {
+        id: createId(),
+        type: 'insert',
+        blockName: 'OuterWrap',
+        position: { x: 0, y: 0 },
+        scaleX: 1,
+        scaleY: 1,
+        rotation: 0,
+        layer: '0',
+        color: 'BYLAYER',
+        linetype: 'CONTINUOUS',
+        lineweight: 0.1,
+        ltscale: 1,
+        visible: true,
+      },
+      makeRectPolyline(40, 0, 20, 20, 'HiddenGroup', '#888888'),
+    ];
+    const nestedOvRes = prepareAiForLaser(nestedOvDoc, {
+      ...getAiLaserPreset('auto'),
+      ignoreHiddenLayers: true,
+      layerRoles: { HiddenGroup: 'score' },
+    });
+    expect(nestedOvRes.cutEntities.length).toBe(0);
+    expect(nestedOvRes.scoreEntities.length).toBe(2);
+
+    // 22. Hidden parent re-enable (`HiddenGroup: 'cut'`) preserves child `Engrave` & `Guides` auto-roles (Neon R12 P2-3)!
+    const multiChildDoc = createBlankDocument('HiddenParentMultiChild', 'mm');
+    multiChildDoc.layers.push(
+      { name: 'Cut', color: '#ef4444', linetype: 'CONTINUOUS', lineweight: 0.1, visible: true, locked: false, frozen: false, printable: true },
+      { name: 'Engrave', color: '#111111', linetype: 'CONTINUOUS', lineweight: 0.1, visible: true, locked: false, frozen: false, printable: true },
+      { name: 'Guides', color: '#00ffff', linetype: 'CONTINUOUS', lineweight: 0.1, visible: true, locked: false, frozen: false, printable: true },
+      { name: 'HiddenGroup', color: '#888888', linetype: 'CONTINUOUS', lineweight: 0.1, visible: false, locked: false, frozen: false, printable: true },
+    );
+    multiChildDoc.blocks['MultiBlk'] = {
+      name: 'MultiBlk',
+      basePoint: { x: 0, y: 0 },
+      entities: [
+        makeRectPolyline(0, 0, 20, 20, 'Cut', '#ef4444'),
+        makeRectPolyline(30, 0, 20, 20, 'Engrave', '#111111'),
+        makeRectPolyline(60, 0, 20, 20, 'Guides', '#00ffff'),
+      ],
+    };
+    multiChildDoc.entities = [
+      {
+        id: createId(),
+        type: 'insert',
+        blockName: 'MultiBlk',
+        position: { x: 0, y: 0 },
+        scaleX: 1,
+        scaleY: 1,
+        rotation: 0,
+        layer: 'HiddenGroup',
+        color: 'BYLAYER',
+        linetype: 'CONTINUOUS',
+        lineweight: 0.1,
+        ltscale: 1,
+        visible: true,
+      },
+    ];
+    const multiChildRes = prepareAiForLaser(multiChildDoc, {
+      ...getAiLaserPreset('auto'),
+      ignoreHiddenLayers: true,
+      layerRoles: { HiddenGroup: 'cut' },
+    });
+    expect(multiChildRes.cutEntities.length).toBe(1);
+    expect(multiChildRes.engraveEntities.length).toBe(1);
+    expect(multiChildRes.stats.ignoredCount).toBe(1);
+
+    // 23. Duplicate open segment on a 4-line square is deduped BEFORE joining (NEVER produces a zero-area hairpin! Neon R12 P1)!
+    const dupOpenSqDoc = createBlankDocument('DupOpenSquare', 'mm');
+    const mkLine = (x1: number, y1: number, x2: number, y2: number) => ({
+      id: createId(),
+      type: 'line' as const,
+      layer: '0',
+      color: '#ef4444',
+      linetype: 'CONTINUOUS' as const,
+      lineweight: 0.1,
+      ltscale: 1,
+      visible: true,
+      p1: { x: x1, y: y1 },
+      p2: { x: x2, y: y2 },
+    });
+    dupOpenSqDoc.entities = [
+      mkLine(0, 0, 50, 0),
+      mkLine(50, 0, 50, 50),
+      mkLine(50, 50, 0, 50),
+      mkLine(0, 50, 0, 0),
+      mkLine(0, 0, 50, 0), // duplicate edge!
+    ];
+    const dupOpenSqRes = prepareAiForLaser(dupOpenSqDoc, getAiLaserPreset('auto'));
+    expect(dupOpenSqRes.ready).toBe(true);
+    expect(dupOpenSqRes.stats.duplicatesRemoved).toBe(1);
+    expect(dupOpenSqRes.cutEntities.length).toBe(1);
+    expect(dupOpenSqRes.scoreEntities.length).toBe(0);
+    const sqEnt = dupOpenSqRes.cutEntities[0];
+    expect(sqEnt.type).toBe('polyline');
+    if (sqEnt.type === 'polyline') {
+      expect(sqEnt.closed).toBe(true);
+      expect(sqEnt.vertices.length).toBe(4);
+    }
+
+    // 24. Micro-gap close on clamped CV NURBS SplineEntity physically closes the gap (0.000 mm in both spline & DXF R2000! Neon R12 P2-2)!
+    const clampedSplineDoc = createBlankDocument('ClampedGapSpline', 'mm');
+    clampedSplineDoc.entities = [
+      {
+        id: createId(),
+        type: 'spline',
+        layer: '0',
+        color: '#ef4444',
+        linetype: 'CONTINUOUS',
+        lineweight: 0.1,
+        ltscale: 1,
+        visible: true,
+        mode: 'cv',
+        degree: 3,
+        closed: false,
+        knots: [0, 0, 0, 0, 1, 1, 1, 2, 2, 2, 3, 3, 3, 4, 4, 4, 4],
+        points: [
+          { x: 20, y: 0 }, { x: 20, y: 11 }, { x: 11, y: 20 }, { x: 0, y: 20 },
+          { x: -11, y: 20 }, { x: -20, y: 11 }, { x: -20, y: 0 },
+          { x: -20, y: -11 }, { x: -11, y: -20 }, { x: 0, y: -20 },
+          { x: 11, y: -20 }, { x: 20, y: -11 }, { x: 20, y: -0.3 }, // 0.3 mm physical gap!
+        ],
+      },
+    ];
+    const clampedSplineRes = prepareAiForLaser(clampedSplineDoc, getAiLaserPreset('exact-curves'));
+    expect(clampedSplineRes.ready).toBe(true);
+    expect(clampedSplineRes.stats.microGapsClosed).toBe(1);
+    const outSpline = clampedSplineRes.cutEntities[0];
+    expect(outSpline.type).toBe('spline');
+    if (outSpline.type === 'spline') {
+      const p0 = outSpline.points[0];
+      const pLast = outSpline.points[outSpline.points.length - 1];
+      expect(Math.hypot(pLast.x - p0.x, pLast.y - p0.y)).toBeLessThan(1e-6);
+    }
+    const r2000Dxf = writeAiLaserDxf(clampedSplineRes, 'dxf-r2000');
+    const rtSplineDoc = parseDxfWithStats(r2000Dxf, 'ClampedGapSpline.dxf').doc;
+    const rtSpline = rtSplineDoc.entities.find((e) => e.type === 'spline');
+    expect(rtSpline).toBeDefined();
+    if (rtSpline && rtSpline.type === 'spline') {
+      const p0 = rtSpline.points[0];
+      const pLast = rtSpline.points[rtSpline.points.length - 1];
+      expect(Math.hypot(pLast.x - p0.x, pLast.y - p0.y)).toBeLessThan(1e-3);
+    }
   });
 });
