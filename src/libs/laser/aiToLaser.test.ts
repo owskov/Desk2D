@@ -2143,5 +2143,130 @@ describe('AI-to-Laser Studio Engine (aiToLaser.ts)', () => {
       expect(bigAlmondRes.cutEntities[0].closed).toBe(true);
       expect(bigAlmondRes.cutEntities[0].vertices.length).toBe(2);
     }
+
+    // 31. Sol R14 P1: Adjacent 10x10 boxes in Sol's exact failing permutation + 24 shuffled/reversed permutations
+    //     ALL close into 2 clean 10x10 CUT contours (0 SCORE, width = 20 mm)!
+    const solPermCoords: Array<[number, number, number, number]> = [
+      [10, 10, 20, 10], [0, 10, 0, 0],
+      [10, 10, 10, 0], [10, 10, 0, 10],
+      [10, 0, 20, 0], [20, 10, 20, 0],
+      [10, 10, 10, 0], [10, 0, 0, 0],
+    ];
+    for (let trial = 0; trial < 25; trial++) {
+      const coords = solPermCoords.slice();
+      if (trial > 0) {
+        // Deterministic shuffle + orientation flip
+        let seed = trial * 2654435761;
+        for (let i = coords.length - 1; i > 0; i--) {
+          seed = (seed * 1664525 + 1013904223) >>> 0;
+          const j = seed % (i + 1);
+          [coords[i], coords[j]] = [coords[j], coords[i]];
+        }
+        for (let i = 0; i < coords.length; i++) {
+          seed = (seed * 1664525 + 1013904223) >>> 0;
+          if (seed & 1) coords[i] = [coords[i][2], coords[i][3], coords[i][0], coords[i][1]];
+        }
+      }
+      const pDoc = createBlankDocument(`SolPerm_${trial}`, 'mm');
+      pDoc.entities = coords.map(([x1, y1, x2, y2]) => mkLine(x1, y1, x2, y2));
+      const pRes = prepareAiForLaser(pDoc, getAiLaserPreset('auto'));
+      expect(pRes.ready).toBe(true);
+      expect(pRes.cutEntities.length).toBe(2);
+      expect(pRes.scoreEntities.length).toBe(0);
+      expect(pRes.stats.widthMm).toBeCloseTo(20, 1);
+    }
+
+    // 32. Sol R14 P2: Sharp acute diamond `(0,0)->(100,1)->(200,0)->(100,-1)->(0,0)` closes cleanly (NO angle-cutoff reject)!
+    const sharpDiaDoc = createBlankDocument('SharpDiamond', 'mm');
+    sharpDiaDoc.entities = [
+      mkLine(0, 0, 100, 1), mkLine(100, 1, 200, 0), mkLine(200, 0, 100, -1), mkLine(100, -1, 0, 0),
+    ];
+    for (const preset of ['auto', 'exact-curves', 'cut-only'] as const) {
+      const sdRes = prepareAiForLaser(sharpDiaDoc, getAiLaserPreset(preset));
+      expect(sdRes.ready).toBe(true);
+      expect(sdRes.cutEntities.length).toBe(1);
+      expect(sdRes.scoreEntities.length).toBe(0);
+    }
+
+    // 33. Neon R14 P1: Lollipop theft immunity (adjacent boxes + dup edge, box + leading slit, and open L + dup leg)!
+    const adjPlusDupDoc = createBlankDocument('AdjBoxesPlusDup', 'mm');
+    adjPlusDupDoc.entities = [
+      ...solPermCoords.map(([x1, y1, x2, y2]) => mkLine(x1, y1, x2, y2)),
+      mkLine(0, 0, 10, 0), // extra duplicate of Box 1 bottom edge!
+    ];
+    const adjPlusDupRes = prepareAiForLaser(adjPlusDupDoc, getAiLaserPreset('auto'));
+    expect(adjPlusDupRes.ready).toBe(true);
+    expect(adjPlusDupRes.cutEntities.length).toBe(2);
+    expect(adjPlusDupRes.scoreEntities.length).toBe(0);
+    expect(adjPlusDupRes.stats.duplicatesRemoved).toBe(1);
+
+    const slitFirstDoc = createBlankDocument('SlitFirstPlusBox', 'mm');
+    slitFirstDoc.entities = [
+      mkLine(0, 0, 10, 0), // dangling open slit listed FIRST!
+      mkLine(10, 0, 20, 0), mkLine(20, 0, 20, 10), mkLine(20, 10, 10, 10), mkLine(10, 10, 10, 0),
+    ];
+    const slitAutoRes = prepareAiForLaser(slitFirstDoc, getAiLaserPreset('auto'));
+    expect(slitAutoRes.ready).toBe(true);
+    expect(slitAutoRes.cutEntities.length).toBe(1);
+    expect(slitAutoRes.scoreEntities.length).toBe(1);
+    const slitCutOnlyRes = prepareAiForLaser(slitFirstDoc, getAiLaserPreset('cut-only'));
+    expect(slitCutOnlyRes.ready).toBe(true);
+    expect(slitCutOnlyRes.cutEntities.length).toBe(1);
+
+    // Optional open L-shape + duplicate leg dedupe:
+    const openLDupDoc = createBlankDocument('OpenLDupLeg', 'mm');
+    openLDupDoc.entities = [mkLine(0, 0, 20, 0), mkLine(0, 0, 20, 0), mkLine(20, 0, 20, 20)];
+    const openLDupRes = prepareAiForLaser(openLDupDoc, getAiLaserPreset('auto'));
+    expect(openLDupRes.scoreEntities.length).toBe(1);
+    expect(openLDupRes.stats.duplicatesRemoved).toBe(1);
+
+    // 34. Neon R14 P2-2: Boundary-to-boundary fold lines use true arc-length midpoint (orientation-independent)!
+    for (const [x1, y1, x2, y2] of [
+      [0, 30, 100, 30], [100, 30, 0, 30], [50, 0, 50, 60], [50, 60, 50, 0], [0, 0, 100, 60], [100, 60, 0, 0],
+    ] as const) {
+      const foldDoc = createBlankDocument(`Fold_${x1}_${y1}_${x2}_${y2}`, 'mm');
+      foldDoc.entities = [makeRectPolyline(0, 0, 100, 60, '0', '#ef4444'), mkLine(x1, y1, x2, y2)];
+      const foldRes = prepareAiForLaser(foldDoc, {
+        ...getAiLaserPreset('cut-only'),
+        openInsideAction: 'score',
+        openOutsideAction: 'ignore',
+      });
+      expect(foldRes.cutEntities.length).toBe(1);
+      expect(foldRes.scoreEntities.length).toBe(1);
+      expect(foldRes.stats.ignoredCount).toBe(0);
+    }
+
+    // 35. Neon R14 P2-3: R=150 mm 90-deg cubic Bezier quarter-circle fits cleanly at curveToleranceMm = 0.11 & 0.25!
+    const R150 = 150;
+    const k150 = (4 / 3) * Math.tan(Math.PI / 8) * R150;
+    const qCircleDoc = createBlankDocument('QuarterCircleR150', 'mm');
+    qCircleDoc.entities = [
+      {
+        id: createId(),
+        type: 'spline',
+        layer: '0',
+        color: '#ef4444',
+        linetype: 'CONTINUOUS',
+        lineweight: 0.1,
+        ltscale: 1,
+        visible: true,
+        mode: 'cv',
+        degree: 3,
+        closed: false,
+        knots: [0, 0, 0, 0, 1, 1, 1, 1],
+        points: [{ x: R150, y: 0 }, { x: R150, y: k150 }, { x: k150, y: R150 }, { x: 0, y: R150 }],
+      },
+    ];
+    for (const tol of [0.11, 0.25]) {
+      const qcRes = prepareAiForLaser(qCircleDoc, {
+        ...getAiLaserPreset('auto'),
+        curveToleranceMm: tol,
+        openOutsideAction: 'keep-cut',
+      });
+      expect(qcRes.stats.arcsFitted).toBe(1);
+      const outEnt = qcRes.cutEntities[0];
+      expect(outEnt.type).toBe('polyline');
+      if (outEnt.type === 'polyline') expect(outEnt.vertices.length).toBe(2);
+    }
   });
 });

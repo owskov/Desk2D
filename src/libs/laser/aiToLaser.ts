@@ -477,7 +477,7 @@ function sampleEntityPoints(e: CadEntity, tolMm = 0.05): { pts: Point2D[]; close
       const estSpanLen = diag / spans;
       const baseSteps = tolMm <= 0.02 ? 16 : tolMm <= 0.05 ? 12 : 8;
       const adaptiveSteps =
-        tolMm <= 0.05 && estSpanLen > 0 ? Math.ceil(Math.sqrt(estSpanLen / Math.max(tolMm, 0.005)) * 2.2) : baseSteps;
+        estSpanLen > 0 ? Math.ceil(Math.sqrt(estSpanLen / Math.max(tolMm, 0.005)) * 2.2) : baseSteps;
       const segsPerSpan = Math.min(64, Math.max(baseSteps, adaptiveSteps));
       const raw = getCachedSplinePoints(e, segsPerSpan);
       const pts = raw.map((p) => ({ x: p.x, y: p.y }));
@@ -1550,7 +1550,6 @@ function joinOpenEntities(
   const out: Array<{ entity: CadEntity; sourceLayer: string }> = [];
   let joinedCount = 0;
 
-  // Precompute endpoints and open vertex chains
   const endpoints = items.map((it) => entityEndpoints(it.entity));
   const vertsCache: Array<PolylineVertex[] | null> = new Array(items.length).fill(null);
   const getOpenVerts = (idx: number): PolylineVertex[] => {
@@ -1572,18 +1571,51 @@ function joinOpenEntities(
     const uy = dy / len;
     const bulge = a.bulge ?? 0;
     if (Math.abs(bulge) < 1e-6) return { x: ux, y: uy };
-    // Deflection angle between chord and arc tangent is 2*atan(bulge): -theta at start, +theta at end
     const theta = 2 * Math.atan(bulge) * (atEnd ? 1 : -1);
     const c = Math.cos(theta);
     const s = Math.sin(theta);
     return { x: ux * c - uy * s, y: ux * s + uy * c };
   };
 
-  const chainHasEnclosedArea = (verts: readonly PolylineVertex[]): boolean => {
-    if (verts.length < 3) return false;
-    const hasB = verts.some((v) => v.bulge && Math.abs(v.bulge) > 1e-6);
-    if (verts.length < 4 && !hasB) return false;
-    const loopVerts = verts.slice(0, -1);
+  // Exact geometric overlap check (ZERO angle cutoff!): rejects true collinear/duplicate retraces
+  // while preserving valid sharp acute corners like `(0,0)->(100,1)->(200,0)->(100,-1)->(0,0)`!
+  const isCollinearBacktrack = (
+    prevA: PolylineVertex,
+    prevB: PolylineVertex,
+    nextA: PolylineVertex,
+    nextB: PolylineVertex,
+  ): boolean => {
+    const bPrev = Math.abs(prevA.bulge ?? 0);
+    const bNext = Math.abs(nextA.bulge ?? 0);
+    const dupTol = Math.max(tolMm, 0.05);
+    if (bPrev < 1e-6 && bNext < 1e-6) {
+      const tIn = segTangent(prevA, prevB, true);
+      const tOut = segTangent(nextA, nextB, false);
+      if (!tIn || !tOut) return false;
+      if (tIn.x * tOut.x + tIn.y * tOut.y > -0.99) return false;
+      const midNext = { x: (nextA.x + nextB.x) * 0.5, y: (nextA.y + nextB.y) * 0.5 };
+      const midPrev = { x: (prevA.x + prevB.x) * 0.5, y: (prevA.y + prevB.y) * 0.5 };
+      return (
+        (pointToSegDist(midNext, prevA, prevB).d <= dupTol &&
+          (pointToSegDist(nextB, prevA, prevB).d <= dupTol || pointToSegDist(prevA, nextA, nextB).d <= dupTol)) ||
+        (pointToSegDist(midPrev, nextA, nextB).d <= dupTol &&
+          (pointToSegDist(prevA, nextA, nextB).d <= dupTol || pointToSegDist(nextB, prevA, prevB).d <= dupTol))
+      );
+    }
+    // For curved segments: only backtrack if endpoints match AND arc midpoints coincide (keeps 2-arc almonds!)
+    if (dist(nextB, prevA) > dupTol) return false;
+    const ptsP = bPrev >= 1e-6 ? bulgeArcPoints(prevA, prevB, prevA.bulge!, Math.max(0.05, curveTolMm)) : [prevA, prevB];
+    const ptsN = bNext >= 1e-6 ? bulgeArcPoints(nextA, nextB, nextA.bulge!, Math.max(0.05, curveTolMm)) : [nextA, nextB];
+    const mP = ptsP[Math.floor(ptsP.length / 2)];
+    const mN = ptsN[Math.floor(ptsN.length / 2)];
+    return dist(mP, mN) <= dupTol;
+  };
+
+  const loopEnclosedArea = (vertsWithClose: readonly PolylineVertex[]): number => {
+    if (vertsWithClose.length < 3) return 0;
+    const hasB = vertsWithClose.some((v) => v.bulge && Math.abs(v.bulge) > 1e-6);
+    if (vertsWithClose.length < 4 && !hasB) return 0;
+    const loopVerts = vertsWithClose.slice(0, -1);
     const pts: Point2D[] = [];
     const tol = Math.max(0.05, curveTolMm);
     for (let k = 0; k < loopVerts.length; k++) {
@@ -1596,9 +1628,225 @@ function joinOpenEntities(
         pts.push({ x: a.x, y: a.y });
       }
     }
-    return pts.length >= 3 && Math.abs(polygonSignedArea(pts)) > 1e-3;
+    return pts.length >= 3 ? Math.abs(polygonSignedArea(pts)) : 0;
   };
 
+  // Group indices by sourceLayer for independent planar cycle extraction & chaining
+  const byLayer = new Map<string, number[]>();
+  for (let i = 0; i < items.length; i++) {
+    if (!endpoints[i]) {
+      used[i] = 1;
+      out.push(items[i]);
+      continue;
+    }
+    const sl = items[i].sourceLayer;
+    const arr = byLayer.get(sl);
+    if (arr) arr.push(i);
+    else byLayer.set(sl, [i]);
+  }
+
+  // Helper: build snapped vertex cluster IDs for a set of unused edge indices on one layer
+  const buildClusters = (idxs: number[]) => {
+    const clusterPts: Point2D[] = [];
+    const edgeU = new Map<number, number>();
+    const edgeV = new Map<number, number>();
+    const adj = new Map<number, number[]>();
+    const findOrAdd = (p: Point2D): number => {
+      for (let c = 0; c < clusterPts.length; c++) {
+        if (dist(clusterPts[c], p) <= tolMm) return c;
+      }
+      const id = clusterPts.length;
+      clusterPts.push(p);
+      adj.set(id, []);
+      return id;
+    };
+    for (const idx of idxs) {
+      const ep = endpoints[idx]!;
+      const u = findOrAdd(ep.start);
+      const v = findOrAdd(ep.end);
+      edgeU.set(idx, u);
+      edgeV.set(idx, v);
+      adj.get(u)!.push(idx);
+      if (v !== u) adj.get(v)!.push(idx);
+    }
+    return { edgeU, edgeV, adj };
+  };
+
+  // PHASE 1: Order-independent minimal-area elementary cycle extraction (2-core peeled so dangling stems
+  // can NEVER steal closed box edges into open lollipops, and dual CCW/CW minimal-face walks so shared-edge
+  // adjacent boxes ALWAYS extract minimal boxes regardless of input line order or edge orientation!).
+  for (const [sourceLayer, layerIdxs] of byLayer.entries()) {
+    while (true) {
+      const active = layerIdxs.filter((idx) => !used[idx]);
+      if (active.length < 2) break;
+      const { edgeU, edgeV, adj } = buildClusters(active);
+
+      // Iteratively peel degree-1 dangling stems to obtain the exact 2-core!
+      const inCore = new Set<number>(active);
+      const deg = new Map<number, number>();
+      for (const [vid, list] of adj.entries()) deg.set(vid, list.length);
+      let peeled = true;
+      while (peeled) {
+        peeled = false;
+        for (const idx of Array.from(inCore)) {
+          const u = edgeU.get(idx)!;
+          const v = edgeV.get(idx)!;
+          if ((deg.get(u) ?? 0) < 2 || (deg.get(v) ?? 0) < 2) {
+            inCore.delete(idx);
+            deg.set(u, (deg.get(u) ?? 0) - 1);
+            if (v !== u) deg.set(v, (deg.get(v) ?? 0) - 1);
+            peeled = true;
+          }
+        }
+      }
+      if (inCore.size < 2) break;
+
+      const coreAdj = new Map<number, number[]>();
+      let hasJunction = false;
+      for (const idx of inCore) {
+        const u = edgeU.get(idx)!;
+        const v = edgeV.get(idx)!;
+        if (!coreAdj.has(u)) coreAdj.set(u, []);
+        coreAdj.get(u)!.push(idx);
+        if (v !== u) {
+          if (!coreAdj.has(v)) coreAdj.set(v, []);
+          coreAdj.get(v)!.push(idx);
+        }
+      }
+      for (const list of coreAdj.values()) {
+        if (list.length >= 3) {
+          hasJunction = true;
+          break;
+        }
+      }
+
+      // Walk strictly forward from `startIdx` using minimal CCW (`turnDir = 1`) or minimal CW (`turnDir = -1`) turns,
+      // peeling any self-returning lasso cycle cleanly!
+      const traceMinimalCycle = (
+        startIdx: number,
+        turnDir: 1 | -1,
+      ): { edges: number[]; verts: PolylineVertex[]; area: number } | null => {
+        const startVerts = getOpenVerts(startIdx);
+        if (startVerts.length < 2) return null;
+        const pathEdges: number[] = [startIdx];
+        const pathUsed = new Set<number>([startIdx]);
+        const pathVertOffsets: number[] = [0]; // start vertex index of each edge in `verts`
+        const pathNodeIds: number[] = [edgeU.get(startIdx)!];
+        let curNode = edgeV.get(startIdx)!;
+        let verts: PolylineVertex[] = [...startVerts];
+
+        const maxSteps = inCore.size + 1;
+        for (let step = 0; step < maxSteps; step++) {
+          // Check if `curNode` returned to an earlier vertex in the walk (closed cycle or peeled lasso!)
+          const hitPos = pathNodeIds.indexOf(curNode);
+          if (hitPos >= 0) {
+            const cycEdges = pathEdges.slice(hitPos);
+            const cycVerts = verts.slice(pathVertOffsets[hitPos]);
+            if (cycEdges.length >= 2 && dist(cycVerts[0], cycVerts[cycVerts.length - 1]) <= tolMm) {
+              const area = loopEnclosedArea(cycVerts);
+              if (area > 1e-3) return { edges: cycEdges, verts: cycVerts, area };
+            }
+            return null;
+          }
+
+          const prevA = verts[verts.length - 2];
+          const prevB = verts[verts.length - 1];
+          const tIn = segTangent(prevA, prevB, true);
+          const revInAng = tIn ? Math.atan2(-tIn.y, -tIn.x) : 0;
+
+          const incident = coreAdj.get(curNode) ?? [];
+          let bestNext = -1;
+          let bestOriented: PolylineVertex[] | null = null;
+          let bestNextNode = -1;
+          let bestAng = Infinity;
+
+          for (const cand of incident) {
+            if (pathUsed.has(cand)) continue;
+            const cU = edgeU.get(cand)!;
+            const cV = edgeV.get(cand)!;
+            const raw = getOpenVerts(cand);
+            if (raw.length < 2) continue;
+            const forward = cU === curNode && (cV !== curNode || dist(prevB, raw[0]) <= dist(prevB, raw[raw.length - 1]));
+            const oriented = forward ? raw : reversePolylineVertices(raw);
+            const nextNode = forward ? cV : cU;
+            if (isCollinearBacktrack(prevA, prevB, oriented[0], oriented[1])) continue;
+
+            const tOut = segTangent(oriented[0], oriented[1], false);
+            if (!tOut) continue;
+            const outAng = Math.atan2(tOut.y, tOut.x);
+            let delta = turnDir === 1 ? outAng - revInAng : revInAng - outAng;
+            while (delta <= 1e-7) delta += TWO_PI;
+            while (delta > TWO_PI + 1e-7) delta -= TWO_PI;
+
+            if (delta < bestAng - 1e-6) {
+              bestAng = delta;
+              bestNext = cand;
+              bestOriented = oriented;
+              bestNextNode = nextNode;
+            }
+          }
+
+          if (bestNext < 0 || !bestOriented) return null;
+          pathVertOffsets.push(verts.length - 1);
+          pathNodeIds.push(curNode);
+          pathEdges.push(bestNext);
+          pathUsed.add(bestNext);
+          verts = [...verts.slice(0, -1), ...bestOriented];
+          curNode = bestNextNode;
+        }
+        return null;
+      };
+
+      let bestCycle: { edges: number[]; verts: PolylineVertex[]; area: number } | null = null;
+      if (!hasJunction) {
+        // O(N) fast path: pure degree-2 simple loop(s) — first 2-core edge uniquely traces its cycle!
+        const firstIdx = inCore.values().next().value!;
+        bestCycle = traceMinimalCycle(firstIdx, 1) ?? traceMinimalCycle(firstIdx, -1);
+      } else {
+        // Junction component: probe minimal CCW & CW faces from all junction-incident 2-core edges
+        // (and fallback to all 2-core edges if needed) and commit the GLOBALLY smallest-area elementary face!
+        const seedEdges: number[] = [];
+        for (const idx of inCore) {
+          const uDeg = (coreAdj.get(edgeU.get(idx)!) ?? []).length;
+          const vDeg = (coreAdj.get(edgeV.get(idx)!) ?? []).length;
+          if (uDeg >= 3 || vDeg >= 3) seedEdges.push(idx);
+        }
+        const probes = seedEdges.length > 0 ? seedEdges : Array.from(inCore);
+        for (const seed of probes) {
+          for (const dir of [1, -1] as const) {
+            const cyc = traceMinimalCycle(seed, dir);
+            if (cyc && (!bestCycle || cyc.area < bestCycle.area - 1e-6)) {
+              bestCycle = cyc;
+            }
+          }
+        }
+      }
+
+      if (!bestCycle) break;
+
+      for (const eIdx of bestCycle.edges) used[eIdx] = 1;
+      joinedCount += bestCycle.edges.length;
+      const base = items[bestCycle.edges[0]].entity;
+      out.push({
+        entity: {
+          id: createId(),
+          type: 'polyline',
+          layer: base.layer,
+          color: base.color,
+          colorAci: base.colorAci,
+          linetype: base.linetype,
+          lineweight: base.lineweight,
+          ltscale: base.ltscale,
+          visible: true,
+          vertices: bestCycle.verts.slice(0, -1),
+          closed: true,
+        },
+        sourceLayer,
+      });
+    }
+  }
+
+  // PHASE 2: Join remaining open segments into open chains (using exact collinear anti-backtracking)
   for (let i = 0; i < items.length; i++) {
     if (used[i]) continue;
     const ep = endpoints[i];
@@ -1613,7 +1861,6 @@ function joinOpenEntities(
     let head = ep.start;
     let tail = ep.end;
     let members = 1;
-    let turnSum = 0;
     const base = items[i].entity;
     const sourceLayer = items[i].sourceLayer;
 
@@ -1625,112 +1872,35 @@ function joinOpenEntities(
       const curTail = curVerts[curVerts.length - 1];
       const curHead = curVerts[0];
       const curHeadNext = curVerts.length >= 2 ? curVerts[1] : null;
-      const tailInTan = curTailPrev ? segTangent(curTailPrev, curTail, true) : null;
-      const headOutTan = curHeadNext ? segTangent(curHead, curHeadNext, false) : null;
-      const prefSign = Math.abs(turnSum) > 0.2 ? Math.sign(turnSum) : 1;
 
       let bestIdx = -1;
       let bestMode: 'tail-start' | 'tail-end' | 'head-end' | 'head-start' = 'tail-start';
       let bestD = tolMm + 1e-9;
-      let bestPriority = -Infinity;
-      let bestTurnAng = 0;
 
       const consider = (
         j: number,
         mode: 'tail-start' | 'tail-end' | 'head-end' | 'head-start',
         d: number,
       ) => {
-        if (d > tolMm + 1e-9) return;
-        if (d > bestD + 1e-4) return;
+        if (d >= bestD) return;
         const rawNext = getOpenVerts(j);
         if (rawNext.length < 2) return;
         const oriented =
           mode === 'tail-end' || mode === 'head-start' ? reversePolylineVertices(rawNext) : rawNext;
         const attachAtTail = mode === 'tail-start' || mode === 'tail-end';
-
-        // Anti-backtrack guard: never immediately retrace the adjacent chain segment (prevents
-        // duplicate open edges from collapsing into 0-area hairpins while keeping shared edges intact!).
-        if (attachAtTail && curTailPrev) {
-          const outTan = segTangent(oriented[0], oriented[1], false);
-          if (tailInTan && outTan) {
-            const dot = tailInTan.x * outTan.x + tailInTan.y * outTan.y;
-            if (dot < -0.995) {
-              const prevBulge = Math.abs(curTailPrev.bulge ?? 0);
-              const nextBulge = Math.abs(oriented[0].bulge ?? 0);
-              if (
-                (prevBulge < 1e-6 && nextBulge < 1e-6) ||
-                dist(oriented[1], curTailPrev) <= Math.max(tolMm, 0.05)
-              ) {
-                return;
-              }
-            }
-          }
-        } else if (!attachAtTail && curHeadNext) {
-          const inTan = segTangent(oriented[oriented.length - 2], oriented[oriented.length - 1], true);
-          if (inTan && headOutTan) {
-            const dot = inTan.x * headOutTan.x + inTan.y * headOutTan.y;
-            if (dot < -0.995) {
-              const firstBulge = Math.abs(curHead.bulge ?? 0);
-              const prevNextBulge = Math.abs(oriented[oriented.length - 2].bulge ?? 0);
-              if (
-                (firstBulge < 1e-6 && prevNextBulge < 1e-6) ||
-                dist(oriented[oriented.length - 2], curHeadNext) <= Math.max(tolMm, 0.05)
-              ) {
-                return;
-              }
-            }
-          }
+        if (attachAtTail && curTailPrev && isCollinearBacktrack(curTailPrev, curTail, oriented[0], oriented[1])) {
+          return;
         }
-
-        // Compute signed turn angle and closure priority for deterministic junction resolution
-        let turnAng = 0;
-        if (attachAtTail && tailInTan) {
-          const outTan = segTangent(oriented[0], oriented[1], false);
-          if (outTan) {
-            turnAng = Math.atan2(
-              tailInTan.x * outTan.y - tailInTan.y * outTan.x,
-              tailInTan.x * outTan.x + tailInTan.y * outTan.y,
-            );
-          }
-        } else if (!attachAtTail && headOutTan) {
-          const inTan = segTangent(oriented[oriented.length - 2], oriented[oriented.length - 1], true);
-          if (inTan) {
-            turnAng = Math.atan2(
-              inTan.x * headOutTan.y - inTan.y * headOutTan.x,
-              inTan.x * headOutTan.x + inTan.y * headOutTan.y,
-            );
-          }
+        if (
+          !attachAtTail &&
+          curHeadNext &&
+          isCollinearBacktrack(oriented[oriented.length - 2], oriented[oriented.length - 1], curHead, curHeadNext)
+        ) {
+          return;
         }
-
-        const newHead = attachAtTail ? head : oriented[0];
-        const newTail = attachAtTail ? oriented[oriented.length - 1] : tail;
-        const candidateCloses = dist(newHead, newTail) <= tolMm;
-        let priority = 0;
-        if (candidateCloses) {
-          const candChain = attachAtTail
-            ? [...curVerts.slice(0, -1), ...oriented]
-            : [...oriented.slice(0, -1), ...curVerts];
-          if (chainHasEnclosedArea(candChain)) priority = 100;
-        }
-        if (priority === 0) {
-          // At T/X junctions (e.g. adjacent boxes sharing an edge), prefer minimal-cycle turning
-          // in the established winding direction over straight bypass!
-          if (Math.abs(turnAng) > 0.1) {
-            priority = turnAng * prefSign > 0 ? 2 + Math.abs(turnAng) : 0.5 - Math.abs(turnAng) / Math.PI;
-          } else {
-            priority = 1;
-          }
-        }
-
-        const strictlyCloser = d < bestD - 1e-4;
-        const tiedDistBetterPriority = Math.abs(d - bestD) <= 1e-4 && priority > bestPriority + 1e-6;
-        if (bestIdx < 0 || strictlyCloser || tiedDistBetterPriority) {
-          bestD = d;
-          bestIdx = j;
-          bestMode = mode;
-          bestPriority = priority;
-          bestTurnAng = turnAng;
-        }
+        bestD = d;
+        bestIdx = j;
+        bestMode = mode;
       };
 
       for (let j = 0; j < items.length; j++) {
@@ -1747,45 +1917,43 @@ function joinOpenEntities(
         used[bestIdx] = 1;
         members++;
         progress = true;
-        turnSum += bestTurnAng;
         if (!chainVerts) chainVerts = getOpenVerts(i);
         const nextVerts = getOpenVerts(bestIdx);
-
         if (bestMode === 'tail-start') {
           chainVerts = [...chainVerts.slice(0, -1), ...nextVerts];
         } else if (bestMode === 'tail-end') {
-          const rev = reversePolylineVertices(nextVerts);
-          chainVerts = [...chainVerts.slice(0, -1), ...rev];
+          chainVerts = [...chainVerts.slice(0, -1), ...reversePolylineVertices(nextVerts)];
         } else if (bestMode === 'head-end') {
           chainVerts = [...nextVerts.slice(0, -1), ...chainVerts];
         } else {
-          const rev = reversePolylineVertices(nextVerts);
-          chainVerts = [...rev.slice(0, -1), ...chainVerts];
+          chainVerts = [...reversePolylineVertices(nextVerts).slice(0, -1), ...chainVerts];
         }
         head = chainVerts[0];
         tail = chainVerts[chainVerts.length - 1];
-        if (dist(head, tail) <= tolMm && chainHasEnclosedArea(chainVerts)) break;
+        if (dist(head, tail) <= tolMm && loopEnclosedArea(chainVerts) > 1e-3) break;
       }
     }
 
     if (members > 1 && chainVerts) {
       joinedCount += members;
-      const closed = dist(chainVerts[0], chainVerts[chainVerts.length - 1]) <= tolMm && chainHasEnclosedArea(chainVerts);
+      const closed = dist(chainVerts[0], chainVerts[chainVerts.length - 1]) <= tolMm && loopEnclosedArea(chainVerts) > 1e-3;
       if (closed) chainVerts = chainVerts.slice(0, -1);
-      const pl: PolylineEntity = {
-        id: createId(),
-        type: 'polyline',
-        layer: base.layer,
-        color: base.color,
-        colorAci: base.colorAci,
-        linetype: base.linetype,
-        lineweight: base.lineweight,
-        ltscale: base.ltscale,
-        visible: true,
-        vertices: chainVerts,
-        closed,
-      };
-      out.push({ entity: pl, sourceLayer });
+      out.push({
+        entity: {
+          id: createId(),
+          type: 'polyline',
+          layer: base.layer,
+          color: base.color,
+          colorAci: base.colorAci,
+          linetype: base.linetype,
+          lineweight: base.lineweight,
+          ltscale: base.ltscale,
+          visible: true,
+          vertices: chainVerts,
+          closed,
+        },
+        sourceLayer,
+      });
     } else {
       out.push(items[i]);
     }
@@ -2995,25 +3163,42 @@ export function prepareAiForLaser(
   }
 
   // After joining closed loops (preserving shared edges between adjacent boxes!), drop any leftover open
-  // duplicate edge that lies 100% collinearly on the boundary of existing closed CUT contours (exact 1D
-  // interval coverage so diagonal score lines whose endpoints/midpoint touch corners are NEVER dropped!).
-  if (options.removeDuplicates && cutOpen.length > 0 && cutClosed.length > 0) {
-    const closedBoundaryLoops = cutClosed.map((c) => {
+  // duplicate edge that lies 100% collinearly on the boundary of existing closed CUT contours OR on a
+  // strictly longer open chain (exact 1D interval coverage so diagonals touching corners are NEVER dropped!).
+  if (options.removeDuplicates && cutOpen.length > 0) {
+    const boundaryPaths: Array<{ pts: Point2D[]; closed: boolean; bbox: BBox | null; ownerOpenIdx: number; len: number }> = [];
+    for (const c of cutClosed) {
       const s = sampleEntityPoints(c.entity, Math.max(0.05, sampleTol));
-      return { pts: s.pts, bbox: bboxOfPts(s.pts) };
+      boundaryPaths.push({ pts: s.pts, closed: true, bbox: bboxOfPts(s.pts), ownerOpenIdx: -1, len: Infinity });
+    }
+    const openSampled = cutOpen.map((o, idx) => {
+      const s = sampleEntityPoints(o.entity, Math.max(0.05, sampleTol));
+      const len = polylinePerimeter(s.pts, false);
+      boundaryPaths.push({ pts: s.pts, closed: false, bbox: bboxOfPts(s.pts), ownerOpenIdx: idx, len });
+      return { pts: s.pts, len };
     });
-    const isSegCoveredByClosed = (p: Point2D, q: Point2D, tol = 0.05): boolean => {
+    const isSegCovered = (p: Point2D, q: Point2D, selfOpenIdx: number, selfLen: number, tol = 0.05): boolean => {
       const segLen = Math.hypot(q.x - p.x, q.y - p.y);
       const minX = Math.min(p.x, q.x) - tol;
       const maxX = Math.max(p.x, q.x) + tol;
       const minY = Math.min(p.y, q.y) - tol;
       const maxY = Math.max(p.y, q.y) + tol;
+      const eligible = (bp: typeof boundaryPaths[number]): boolean => {
+        if (!bp.bbox || bp.bbox.maxX < minX || bp.bbox.minX > maxX || bp.bbox.maxY < minY || bp.bbox.minY > maxY) return false;
+        if (bp.ownerOpenIdx === selfOpenIdx) return false;
+        // Against another open path, only treat strictly longer paths (or equal-length earlier index) as covering host
+        if (bp.ownerOpenIdx >= 0 && (bp.len < selfLen - 1e-4 || (Math.abs(bp.len - selfLen) <= 1e-4 && bp.ownerOpenIdx > selfOpenIdx))) {
+          return false;
+        }
+        return true;
+      };
       if (segLen <= 1e-5) {
-        for (const cl of closedBoundaryLoops) {
-          if (!cl.bbox || cl.bbox.maxX < minX || cl.bbox.minX > maxX || cl.bbox.maxY < minY || cl.bbox.minY > maxY) continue;
-          const n = cl.pts.length;
-          for (let k = 0; k < n; k++) {
-            if (pointToSegDist(p, cl.pts[k], cl.pts[(k + 1) % n]).d <= tol) return true;
+        for (const bp of boundaryPaths) {
+          if (!eligible(bp)) continue;
+          const n = bp.pts.length;
+          const segCount = bp.closed ? n : n - 1;
+          for (let k = 0; k < segCount; k++) {
+            if (pointToSegDist(p, bp.pts[k], bp.pts[(k + 1) % n]).d <= tol) return true;
           }
         }
         return false;
@@ -3021,12 +3206,13 @@ export function prepareAiForLaser(
       const ux = (q.x - p.x) / segLen;
       const uy = (q.y - p.y) / segLen;
       const intervals: Array<[number, number]> = [];
-      for (const cl of closedBoundaryLoops) {
-        if (!cl.bbox || cl.bbox.maxX < minX || cl.bbox.minX > maxX || cl.bbox.maxY < minY || cl.bbox.minY > maxY) continue;
-        const n = cl.pts.length;
-        for (let k = 0; k < n; k++) {
-          const e1 = cl.pts[k];
-          const e2 = cl.pts[(k + 1) % n];
+      for (const bp of boundaryPaths) {
+        if (!eligible(bp)) continue;
+        const n = bp.pts.length;
+        const segCount = bp.closed ? n : n - 1;
+        for (let k = 0; k < segCount; k++) {
+          const e1 = bp.pts[k];
+          const e2 = bp.pts[(k + 1) % n];
           const d1x = e1.x - p.x;
           const d1y = e1.y - p.y;
           const d2x = e2.x - p.x;
@@ -3069,12 +3255,13 @@ export function prepareAiForLaser(
       return covered >= segLen - 1e-3;
     };
     const leftoverOpen: Array<{ entity: CadEntity; sourceLayer: string }> = [];
-    for (const item of cutOpen) {
-      const s = sampleEntityPoints(item.entity, Math.max(0.05, sampleTol));
-      if (s.pts.length >= 2) {
+    for (let oi = 0; oi < cutOpen.length; oi++) {
+      const item = cutOpen[oi];
+      const { pts, len } = openSampled[oi];
+      if (pts.length >= 2) {
         let allCovered = true;
-        for (let k = 0; k < s.pts.length - 1; k++) {
-          if (!isSegCoveredByClosed(s.pts[k], s.pts[k + 1], 0.05)) {
+        for (let k = 0; k < pts.length - 1; k++) {
+          if (!isSegCovered(pts[k], pts[k + 1], oi, len, 0.05)) {
             allCovered = false;
             break;
           }
@@ -3180,11 +3367,31 @@ export function prepareAiForLaser(
     });
     const remainingOpenCut: Array<{ entity: CadEntity; sourceLayer: string }> = [];
 
+    // Interpolate true arc-length midpoint (never `pts[Math.floor(2/2)] === p2` endpoint on 2-point lines!)
+    const arcMidpoint = (pts: readonly Point2D[]): Point2D | null => {
+      if (pts.length === 0) return null;
+      if (pts.length === 1) return pts[0];
+      let total = 0;
+      for (let k = 0; k < pts.length - 1; k++) total += dist(pts[k], pts[k + 1]);
+      if (total < 1e-9) return pts[0];
+      const half = total * 0.5;
+      let acc = 0;
+      for (let k = 0; k < pts.length - 1; k++) {
+        const seg = dist(pts[k], pts[k + 1]);
+        if (acc + seg >= half && seg > 1e-9) {
+          const t = (half - acc) / seg;
+          return { x: pts[k].x + (pts[k + 1].x - pts[k].x) * t, y: pts[k].y + (pts[k + 1].y - pts[k].y) * t };
+        }
+        acc += seg;
+      }
+      return pts[pts.length - 1];
+    };
+
     for (const item of cutOpen) {
       const s = sampleEntityPoints(item.entity, Math.max(0.08, sampleTol * 2));
-      const mid = s.pts[Math.floor(s.pts.length / 2)];
+      const mid = arcMidpoint(s.pts);
       const isInside =
-        Boolean(mid) &&
+        mid !== null &&
         closedSampled.some(
           (cl) =>
             cl.bbox &&
