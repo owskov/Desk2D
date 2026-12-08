@@ -155,15 +155,19 @@ export const CompareResultsPanel: React.FC<CompareResultsPanelProps> = ({
   const saveMatchCount = possibleSaveMoves?.length ?? (possibleSaveMove ? 1 : 0);
   const needsSaveChoice = saveMatchCount > 0 && session.matchDxfSaveMove === undefined;
   const needsMatchChoice = needsIdentityChoice || needsSaveChoice;
+  const incompleteMessage = session.raw.moveMatchingIncomplete
+    ? 'Too many objects could match as moves. Compare smaller drawings, or hide some layers and run Compare again with hidden layers ignored.'
+    : undefined;
+  const exportBlockedReason = incompleteMessage ?? (needsMatchChoice
+    ? (!comparedDoc ? 'Reopen the compared drawing and run Compare again.' : 'Choose how to match the DXF objects first.')
+    : undefined);
   const copyBlockedReason = !comparedDoc
     ? 'The compared drawing is no longer open.'
     : sourceChanged
       ? 'The compared drawing was changed after this comparison — click "Compare again…" first.'
       : doc.activeTraceId
         ? 'A review trace is active — exit it first so the objects go into the drawing itself.'
-        : needsMatchChoice
-          ? 'Choose how to match the DXF objects first.'
-          : null;
+        : incompleteMessage ?? (needsMatchChoice ? 'Choose how to match the DXF objects first.' : null);
   const chooseIdentity = (dxfIdentity?: 'positions' | 'handles', matchDxfSaveMove?: boolean) => {
     if (!comparedDoc) return;
     const raw = compareDrawings(doc, comparedDoc, 1e-6, {
@@ -224,6 +228,7 @@ export const CompareResultsPanel: React.FC<CompareResultsPanelProps> = ({
         <li><span className="swatch" style={{ background: '#3b82f6' }} />Moved (faded = old place, arrow = new place): <strong data-testid="compare-count-moved">{moved.length}</strong></li>
         <li className="muted">Unchanged: {shown.unchanged.length}{session.raw.skippedHidden ? ` · Ignored on hidden layers: ${session.raw.skippedHidden}` : ''}</li>
       </ul>
+      {incompleteMessage && <p className="warning-box" data-testid="compare-moves-incomplete">{incompleteMessage}</p>}
       {totalChanges === 0 && <p className="prop-hint">No differences found{session.filter !== 'all' ? ' for this filter' : ''}.</p>}
       {(needsIdentityChoice || session.dxfIdentity) && (
         <div className={needsIdentityChoice ? 'warning-box' : undefined} data-testid="compare-dxf-identity-choice">
@@ -283,8 +288,8 @@ export const CompareResultsPanel: React.FC<CompareResultsPanelProps> = ({
         <button
           type="button"
           className="mini-btn"
-          disabled={needsMatchChoice}
-          title={needsMatchChoice ? (!comparedDoc ? 'Reopen the compared drawing and run Compare again.' : 'Choose how to match the DXF objects first.') : undefined}
+          disabled={Boolean(exportBlockedReason)}
+          title={exportBlockedReason}
           onClick={() => {
             const csv = compareResultToCsv(shown, { current: session.currentName, compared: session.comparedName, currentIsNewer: newer }, localeCsvSeparator());
             onDownloadBlob(new Blob(['﻿' + csv], { type: 'text/csv;charset=utf-8' }), `${doc.name.replace(/[\\/:*?"<>|\s]+/g, '_')}_compare.csv`);
@@ -311,7 +316,7 @@ export const CompareResultsPanel: React.FC<CompareResultsPanelProps> = ({
             : `Copy ${shown.onlyInB.length} added ${shown.onlyInB.length === 1 ? 'object' : 'objects'} into this drawing…`}
         </button>
       )}
-      {shown.onlyInB.length > 0 && !importPreview && copyBlockedReason &&
+      {shown.onlyInB.length > 0 && !importPreview && copyBlockedReason && !incompleteMessage &&
         (!needsMatchChoice || !comparedDoc || sourceChanged || doc.activeTraceId) && (
         <p className="compare-copy-note" data-testid="compare-copy-blocked">{copyBlockedReason}</p>
       )}

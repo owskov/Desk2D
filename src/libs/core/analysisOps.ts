@@ -19,6 +19,8 @@ export interface DwgCompareResult {
   possibleDxfSaveMove?: { from: Point2D; to: Point2D };
   /** Position-based suggestions when several unmatched objects could have gained DXF handles. */
   possibleDxfSaveMoves?: { from: Point2D; to: Point2D }[];
+  /** The move search exceeded its work limit, so an unmatched object is not safely classified yet. */
+  moveMatchingIncomplete?: boolean;
   /** Objects skipped because their layer is off/frozen or the object is hidden (opt-in via `skipHiddenLayers`). */
   skippedHidden?: number;
   /**
@@ -75,11 +77,11 @@ function equal(a: unknown, b: unknown, tol: number): boolean {
   return compareSignatureValues(a, b, (difference) => difference <= tol);
 }
 
-function requiredSignatureTolerance(a: unknown, b: unknown): number {
+function requiredSignatureTolerance(a: unknown, b: unknown, limit: number): number {
   let required = 0;
   const comparable = compareSignatureValues(a, b, (difference) => {
     required = Math.max(required, difference);
-    return true;
+    return difference <= limit;
   });
   return comparable ? required : Infinity;
 }
@@ -246,6 +248,8 @@ function displacedHandleMoves(
 }
 
 type GeometricMoveCandidate = { pair: DwgCompareMovedPair; from: Point2D; to: Point2D; distance: number };
+type GeometricMoveSearch = { matches: GeometricMoveCandidate[]; incomplete: boolean };
+const MAX_GEOMETRIC_MOVE_WORK = 500_000;
 
 // Shortest augmenting paths for the rectangular assignment. Real costs are in [0, 1].
 // An unmatched row costs more than any total of real edges, so cardinality comes first.
@@ -345,7 +349,7 @@ function assignGeometricMoves(candidates: GeometricMoveCandidate[], reverseOnTie
   return chosen.map(([row, column]) => matrix[row][column]!);
 }
 
-function assignIndependentMoves(candidates: GeometricMoveCandidate[], reverseOnTie: boolean): GeometricMoveCandidate[] {
+function assignIndependentMoves(candidates: GeometricMoveCandidate[], reverseOnTie: boolean): GeometricMoveSearch {
   const bySource = new Map<CadEntity, GeometricMoveCandidate[]>();
   const byTarget = new Map<CadEntity, GeometricMoveCandidate[]>();
   const add = (index: Map<CadEntity, GeometricMoveCandidate[]>, entity: CadEntity, candidate: GeometricMoveCandidate) => {
@@ -361,10 +365,12 @@ function assignIndependentMoves(candidates: GeometricMoveCandidate[], reverseOnT
   // one component must not erase the difference between millimetre costs in another.
   const visitedSources = new Set<CadEntity>(), visitedTargets = new Set<CadEntity>();
   const selected: GeometricMoveCandidate[] = [];
+  let incomplete = false;
   for (const start of bySource.keys()) {
     if (visitedSources.has(start)) continue;
     const sources = [start];
     const component: GeometricMoveCandidate[] = [];
+    let targetCount = 0;
     visitedSources.add(start);
     for (const source of sources) {
       for (const candidate of bySource.get(source)!) {
@@ -372,6 +378,7 @@ function assignIndependentMoves(candidates: GeometricMoveCandidate[], reverseOnT
         const target = candidate.pair.to;
         if (visitedTargets.has(target)) continue;
         visitedTargets.add(target);
+        targetCount++;
         for (const { pair: { from } } of byTarget.get(target)!) {
           if (visitedSources.has(from)) continue;
           visitedSources.add(from);
@@ -379,9 +386,10 @@ function assignIndependentMoves(candidates: GeometricMoveCandidate[], reverseOnT
         }
       }
     }
-    selected.push(...assignGeometricMoves(component, reverseOnTie));
+    if (sources.length * targetCount > MAX_GEOMETRIC_MOVE_WORK) incomplete = true;
+    else selected.push(...assignGeometricMoves(component, reverseOnTie));
   }
-  return selected;
+  return { matches: selected, incomplete };
 }
 
 type BlockMoveClass = {
@@ -416,9 +424,8 @@ function localizedBlockMove(entity: CadEntity, doc: CadDocument, offLayers?: Rea
 function findGeometricMoveMatches(
   onlyInA: CadEntity[], onlyInB: CadEntity[], docA: CadDocument, docB: CadDocument,
   tol: number, offLayers?: ReadonlySet<string>, handleMode: 'any' | 'mixed' = 'any',
-) {
-  // Bound signature comparisons and the size of the assignment table for large change sets.
-  if (!onlyInA.length || !onlyInB.length || onlyInA.length * onlyInB.length > 250_000) return [];
+): GeometricMoveSearch {
+  if (!onlyInA.length || !onlyInB.length) return { matches: [], incomplete: false };
   // Compare rendered block geometry in local coordinates and reuse the measured
   // difference for each pair of block shapes, including slightly different ones.
   const blockClasses = new Map<string, BlockMoveClass>();
@@ -431,6 +438,19 @@ function findGeometricMoveMatches(
     blockClasses.set(block.key, next);
     return next;
   };
+  let maxCoordinate = 0;
+  const prepare = (entities: CadEntity[], doc: CadDocument) => entities.flatMap((entity) => {
+    const point = movePoint(entity, doc);
+    if (!point || !Number.isFinite(point.x) || !Number.isFinite(point.y)) return [];
+    maxCoordinate = Math.max(maxCoordinate, Math.abs(point.x), Math.abs(point.y));
+    return [{ entity, point, hasHandle: Boolean(drawingHandle(entity)), blockClass: classifyBlock(entity, doc) }];
+  });
+  const sources = prepare(onlyInA, docA);
+  const targets = prepare(onlyInB, docB).map((prepared) => ({
+    ...prepared, signature: compareSignature(prepared.entity, docB, offLayers),
+  }));
+  // The maximum coordinate difference is bounded by twice the largest absolute coordinate.
+  const maxPairTolerance = Math.max(tol, maxCoordinate * (Number.EPSILON * 16));
   const blockDifferences = new Map<number, Map<number, number>>();
   const blockDifference = (a: BlockMoveClass, b: BlockMoveClass): number => {
     if (a === b) return 0;
@@ -442,40 +462,62 @@ function findGeometricMoveMatches(
     }
     let distance = row.get(second.id);
     if (distance === undefined) {
-      distance = requiredSignatureTolerance(first.signature, second.signature);
+      distance = requiredSignatureTolerance(first.signature, second.signature, maxPairTolerance);
       row.set(second.id, distance);
     }
     return distance;
   };
-  const targets = onlyInB.map((entity) => ({
-    entity, point: movePoint(entity, docB), signature: compareSignature(entity, docB, offLayers),
-    hasHandle: Boolean(drawingHandle(entity)), blockClass: classifyBlock(entity, docB),
-  }));
+  const targetsByFamily = new Map<string, typeof targets>();
+  const targetsByBlock = new Map<string, typeof targets>();
+  const unclassifiedByFamily = new Map<string, typeof targets>();
+  const addTarget = (index: Map<string, typeof targets>, key: string, target: typeof targets[number]) => {
+    const group = index.get(key);
+    if (group) group.push(target);
+    else index.set(key, [target]);
+  };
+  for (const target of targets) {
+    const family = moveFamily(target.entity);
+    addTarget(targetsByFamily, family, target);
+    if (target.blockClass) addTarget(targetsByBlock, target.blockClass.discreteKey, target);
+    else addTarget(unclassifiedByFamily, family, target);
+  }
   const candidates: GeometricMoveCandidate[] = [];
-  for (const entity of onlyInA) {
-    const from = movePoint(entity, docA);
-    if (!from) continue;
-    const hasHandle = Boolean(drawingHandle(entity));
-    const sourceBlock = classifyBlock(entity, docA);
-    for (const { entity: target, point: to, signature, hasHandle: targetHasHandle, blockClass } of targets) {
-      if (!to || (handleMode === 'mixed' && hasHandle === targetHasHandle)) continue;
-      const dx = to.x - from.x, dy = to.y - from.y;
-      const distance = Math.hypot(dx, dy);
-      if (!Number.isFinite(distance) || distance <= tol) continue;
-      if (sourceBlock && blockClass) {
-        if (sourceBlock.discreteKey !== blockClass.discreteKey) continue;
-        const scale = Math.max(Math.abs(from.x), Math.abs(from.y), Math.abs(to.x), Math.abs(to.y), Math.abs(dx), Math.abs(dy));
-        if (blockDifference(sourceBlock, blockClass) <= Math.max(tol, scale * Number.EPSILON * 8)) {
-          candidates.push({ pair: { from: entity, to: target, dx, dy }, from, to, distance });
+  let inspected = 0, geometryChecks = 0;
+  for (const { entity, point: from, hasHandle, blockClass: sourceBlock } of sources) {
+    const family = moveFamily(entity);
+    const groups = sourceBlock
+      ? [targetsByBlock.get(sourceBlock.discreteKey), unclassifiedByFamily.get(family)]
+      : [targetsByFamily.get(family)];
+    for (const group of groups) {
+      if (!group) continue;
+      for (const { entity: target, point: to, signature, hasHandle: targetHasHandle, blockClass } of group) {
+        // Bound both the cheap scan and the full checks, after grouping compatible objects.
+        if (++inspected > MAX_GEOMETRIC_MOVE_WORK * 4) return { matches: [], incomplete: true };
+        if (handleMode === 'mixed' && hasHandle === targetHasHandle) continue;
+        const dx = to.x - from.x, dy = to.y - from.y;
+        const distance = Math.hypot(dx, dy);
+        if (!Number.isFinite(distance) || distance <= tol) continue;
+        if (sourceBlock && blockClass && entity.type === 'insert' && target.type === 'insert') {
+          const scale = Math.max(Math.abs(from.x), Math.abs(from.y), Math.abs(to.x), Math.abs(to.y), Math.abs(dx), Math.abs(dy));
+          const allowed = Math.max(tol, scale * Number.EPSILON * 8);
+          if (Math.abs(entity.rotation - target.rotation) > allowed ||
+              Math.abs(entity.scaleX - target.scaleX) > allowed ||
+              Math.abs(entity.scaleY - target.scaleY) > allowed) continue;
+          if (++geometryChecks > MAX_GEOMETRIC_MOVE_WORK) return { matches: [], incomplete: true };
+          if (blockDifference(sourceBlock, blockClass) <= allowed) {
+            candidates.push({ pair: { from: entity, to: target, dx, dy }, from, to, distance });
+          }
+          continue;
         }
-        continue;
+        if (++geometryChecks > MAX_GEOMETRIC_MOVE_WORK) return { matches: [], incomplete: true };
+        const pair = movedPair(entity, target, dx, dy, docA, to, signature, tol, offLayers);
+        if (pair) candidates.push({ pair, from, to, distance });
       }
-      const pair = movedPair(entity, target, dx, dy, docA, to, signature, tol, offLayers);
-      if (pair) candidates.push({ pair, from, to, distance });
     }
   }
-  return assignIndependentMoves(candidates, docA.id > docB.id)
-    .sort((a, b) => orderPoints(a.from, b.from) || orderPoints(a.to, b.to));
+  const result = assignIndependentMoves(candidates, docA.id > docB.id);
+  result.matches.sort((a, b) => orderPoints(a.from, b.from) || orderPoints(a.to, b.to));
+  return result;
 }
 
 /** True when two objects are the same drawing content (ignores internal ids and DXF handles). */
@@ -575,23 +617,29 @@ export function compareDrawings(docA: CadDocument, docB: CadDocument, tol = 1e-6
   let moved: DwgCompareMovedPair[] | undefined;
   let possibleDxfSaveMove: DwgCompareResult['possibleDxfSaveMove'];
   let possibleDxfSaveMoves: DwgCompareResult['possibleDxfSaveMoves'];
+  let moveMatchingIncomplete = false;
   if (opts.detectMoves) {
     const canMatchByProximity = (entity: CadEntity) => !protectedPositions.has(entity) && (!hasDxfHandles || Boolean(drawingHandle(entity)));
-    const movedByPosition = sharedDrawing || opts.dxfIdentity === 'handles' ? [] : findGeometricMoveMatches(
+    const positionSearch = sharedDrawing || opts.dxfIdentity === 'handles' ? undefined : findGeometricMoveMatches(
       onlyInA.filter(canMatchByProximity), onlyInB.filter(canMatchByProximity), cmpA, cmpB, moveTolerance, offOrNone,
-    ).map(({ pair }) => pair);
-    if (hasDxfHandles && !needsDxfIdentityChoice &&
+    );
+    const movedByPosition = positionSearch?.matches.map(({ pair }) => pair) ?? [];
+    moveMatchingIncomplete = positionSearch?.incomplete ?? false;
+    if (hasDxfHandles && !needsDxfIdentityChoice && !moveMatchingIncomplete &&
         (onlyInA.some((e) => !drawingHandle(e)) || onlyInB.some((e) => !drawingHandle(e)))) {
       const pairedA = new Set(movedByPosition.map((pair) => pair.from));
       const pairedB = new Set(movedByPosition.map((pair) => pair.to));
-      const matches = findGeometricMoveMatches(
+      const { matches, incomplete } = findGeometricMoveMatches(
         onlyInA.filter((e) => !pairedA.has(e) && !protectedPositions.has(e)),
         onlyInB.filter((e) => !pairedB.has(e) && !protectedPositions.has(e)),
         cmpA, cmpB, moveTolerance, offOrNone, 'mixed',
       );
-      if (matches.length === 1) possibleDxfSaveMove = { from: matches[0].from, to: matches[0].to };
-      else if (matches.length > 1) possibleDxfSaveMoves = matches.map(({ from, to }) => ({ from, to }));
-      if (opts.matchDxfSaveMove === true) for (const match of matches) movedByPosition.push(match.pair);
+      moveMatchingIncomplete = incomplete;
+      if (!incomplete) {
+        if (matches.length === 1) possibleDxfSaveMove = { from: matches[0].from, to: matches[0].to };
+        else if (matches.length > 1) possibleDxfSaveMoves = matches.map(({ from, to }) => ({ from, to }));
+        if (opts.matchDxfSaveMove === true) for (const match of matches) movedByPosition.push(match.pair);
+      }
     }
     const fromIds = new Set(movedByPosition.map((m) => m.from)), toIds = new Set(movedByPosition.map((m) => m.to));
     removed = onlyInA.filter((e) => !fromIds.has(e));
@@ -619,16 +667,18 @@ export function compareDrawings(docA: CadDocument, docB: CadDocument, tol = 1e-6
   const revClouds = changeCloudsFromBoxes(boxes, tol);
   const movedPart = moved ? `, ${moved.length} moved` : '';
   const hiddenPart = opts.skipHiddenLayers && skippedHidden > 0 ? ` (${skippedHidden} on hidden layers ignored)` : '';
+  const incompletePart = moveMatchingIncomplete ? ' (move matching incomplete)' : '';
   return {
     onlyInA: removed,
     onlyInB,
     unchanged,
     revClouds,
-    summary: `${removed.length} removed, ${onlyInB.length} added${movedPart}, ${unchanged.length} unchanged${hiddenPart}`,
+    summary: `${removed.length} removed, ${onlyInB.length} added${movedPart}, ${unchanged.length} unchanged${hiddenPart}${incompletePart}`,
     ...(moved ? { moved } : {}),
     ...(needsDxfIdentityChoice ? { needsDxfIdentityChoice: true } : {}),
     ...(possibleDxfSaveMove ? { possibleDxfSaveMove } : {}),
     ...(possibleDxfSaveMoves ? { possibleDxfSaveMoves } : {}),
+    ...(moveMatchingIncomplete ? { moveMatchingIncomplete: true } : {}),
     ...(opts.skipHiddenLayers ? { skippedHidden } : {}),
     comparedBlocks: docB.blocks,
     ...(cmpB !== docB ? { shownBlocks: cmpB.blocks } : {}),

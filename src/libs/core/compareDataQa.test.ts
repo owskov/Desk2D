@@ -2112,6 +2112,41 @@ describe('Post round 10 fixes', () => {
     }
   });
 
+  it('keeps 500 block moves and offers only the extra block for Copy', () => {
+    const make = (name: string, shift: number) => {
+      const doc = withBlocks(createBlankDocument(name, 'mm'));
+      doc.entities = Array.from({ length: 500 }, (_, i) => ({
+        ...chair(doc, `chair-${i}`, (i % 20) * 100 + shift, Math.floor(i / 20) * 100),
+        rotation: (i % 4) * Math.PI / 2,
+      }));
+      return doc;
+    };
+    const a = make('Older', 0), b = make('Newer', 20);
+    b.entities.push(chair(b, 'extra', 2020, 2400));
+
+    for (const [left, right, dx] of [[a, b, 20], [b, a, -20]] as const) {
+      const result = compareDrawings(left, right, 1e-6, { detectMoves: true });
+      expect(result.moveMatchingIncomplete).toBeUndefined();
+      expect(result.moved).toHaveLength(500);
+      expect(result.moved?.every((move) => move.dx === dx && move.dy === 0)).toBe(true);
+      expect(dx > 0 ? result.onlyInB : result.onlyInA).toMatchObject([{ id: 'extra' }]);
+      expect(dx > 0 ? result.onlyInA : result.onlyInB).toEqual([]);
+      const copied = importCompareEntitiesSafe(left, right, result.onlyInB);
+      expect(copied.doc.entities.slice(left.entities.length)).toMatchObject(dx > 0 ? [{ position: { x: 2020, y: 2400 } }] : []);
+    }
+  });
+
+  it('marks a move search as incomplete instead of claiming all matching-limit objects are resolved', () => {
+    const make = (name: string, shift: number) => {
+      const doc = withBlocks(createBlankDocument(name, 'mm'));
+      doc.entities = Array.from({ length: 710 }, (_, i) => chair(doc, `chair-${i}`, i * 100 + shift, 0));
+      return doc;
+    };
+    const result = compareDrawings(make('Older', 0), make('Newer', 20), 1e-6, { detectMoves: true });
+    expect(result.moveMatchingIncomplete).toBe(true);
+    expect(result.summary).toContain('move matching incomplete');
+  });
+
   it('ignores visual overrides on hidden attribute layers while comparing their parts-list values', () => {
     const make = (name: string, height: number, attribute: string) => {
       const doc = createBlankDocument(name, 'mm');
