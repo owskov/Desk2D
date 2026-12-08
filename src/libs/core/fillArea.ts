@@ -652,7 +652,7 @@ function verticesOnLoop(a: readonly Point2D[], b: readonly Point2D[], tol: numbe
 }
 
 function loopInside(inner: readonly Point2D[], outer: readonly Point2D[]): boolean {
-  if (!inner.every((p) => pointInPolygon(p, outer) || outer.some((q) => dist(p, q) < 1e-9))) return false;
+  if (!inner.every((p) => pointInPolygon(p, outer) || distToLoop(p, outer) <= 1e-9)) return false;
   // Vertices inside are not enough for a concave outer (a rectangle laid across the opening of a U has
   // all four corners in the arms): no edge of the inner loop may properly cross an edge of the outer.
   const c = loopsCross(inner, outer);

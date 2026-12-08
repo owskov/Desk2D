@@ -747,6 +747,44 @@ describe('REGION & 2D booleans — verb-first, keep originals, clear messages', 
     }
   });
 
+  it.each([
+    { tangentTo: 'solid outer', hasHole: false, chordRadius: 100, expectedCenter: false },
+    { tangentTo: 'ring outer', hasHole: true, chordRadius: 100, expectedCenter: false },
+    { tangentTo: 'ring cutout', hasHole: true, chordRadius: 70, expectedCenter: true },
+  ])('keeps fill parity at internal tangency to the middle of a $tangentTo chord', async ({ hasHole, chordRadius, expectedCenter }) => {
+    const { parseDxf, writeDxf } = await import('@dxf/index');
+    const angle = Math.PI / 64;
+    const sample = (radius: number) => Array.from({ length: 64 }, (_, i) => ({
+      x: radius * Math.cos(angle + i * 2 * angle), y: radius * Math.sin(angle + i * 2 * angle),
+    }));
+    const doc = createBlankDocument('region tangent to a circle', 'mm');
+    const region = { ...base, id: 'plate', type: 'region' as const, loops: hasHole ? [sample(100), sample(70).reverse()] : [sample(100)] };
+    const radius = 1.25;
+    const center = { x: chordRadius * Math.cos(angle) - radius, y: 0 };
+    const tangent = circle('tangent', center.x, center.y, radius);
+    const material = { x: 85, y: 0 };
+    const outside = { x: 100 * Math.cos(angle) + 0.01, y: 2.5 };
+    for (const entities of [[region, tangent], [tangent, region]]) {
+      const current = parseDxf(writeDxf({ ...doc, entities }), 'tangent-chord.dxf');
+      for (const command of ['HATCH', 'GRADIENT'] as const) {
+        const started = startCommand(command, current, new Set()).nextState!;
+        resetFillAreaHoverCache();
+        for (const result of [
+          handleCommandPoint(started, material, current, 0.01),
+          startCommand(command, current, new Set(current.entities.map((entity) => entity.id))),
+        ]) {
+          expect(result.pushUndo).toBe(true);
+          const exported = parseDxf(writeDxf(apply(current, result)), 'tangent-fill.dxf');
+          const fill = exported.entities.find((e) => e.type === 'hatch' || e.type === 'gradient')!;
+          expect(fill.loops.map((loop) => loop.length)).toEqual(hasHole ? [64, 64, 64] : [64, 64]);
+          expect(pointInLoops(center, fill.loops)).toBe(expectedCenter);
+          expect(pointInLoops(material, fill.loops)).toBe(true);
+          expect(pointInLoops(outside, fill.loops)).toBe(false);
+        }
+      }
+    }
+  });
+
   it('resolves equal-area cutouts on coincident regions consistently when the document order changes', () => {
     const doc = createBlankDocument('equal cutouts', 'mm');
     const sample = (x: number, radius: number) => Array.from({ length: 64 }, (_, i) => ({
