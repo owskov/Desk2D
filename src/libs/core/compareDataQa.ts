@@ -745,15 +745,18 @@ function stableStringify(v: unknown): string {
     : val));
 }
 
-/** A duplicate insert must share a position within the comparison tolerance. Use unit-sized cells
- * and their neighbours to include pairs across cell boundaries before running the exact check. */
+const COPY_DUPLICATE_TOLERANCE = 1e-6;
+// A power-of-two width at least as large as the tolerance keeps cell boundaries exact at CAD scales.
+const COPY_DUPLICATE_CELL_SIZE = 2 ** Math.ceil(Math.log2(COPY_DUPLICATE_TOLERANCE));
+
+/** Match inserts in the same or neighbouring cells before running the exact duplicate check. */
 function createCopyDuplicateIndex(entities: readonly CadEntity[] = []) {
   const ordinary = new Map<CadEntity['type'], CadEntity[]>();
   const inserts = new Map<string, CadEntity[]>();
   const cellKey = (x: number, y: number) => `${x}/${y}`;
   function add(entity: CadEntity) {
     if (entity.type === 'insert') {
-      const key = cellKey(Math.floor(entity.position.x), Math.floor(entity.position.y));
+      const key = cellKey(Math.floor(entity.position.x / COPY_DUPLICATE_CELL_SIZE), Math.floor(entity.position.y / COPY_DUPLICATE_CELL_SIZE));
       const cell = inserts.get(key);
       if (cell) cell.push(entity);
       else inserts.set(key, [entity]);
@@ -767,7 +770,8 @@ function createCopyDuplicateIndex(entities: readonly CadEntity[] = []) {
 
   function someNear(entity: CadEntity, matches: (other: CadEntity) => boolean | undefined): boolean {
     if (entity.type !== 'insert') return ordinary.get(entity.type)?.some(matches) ?? false;
-    const x = Math.floor(entity.position.x), y = Math.floor(entity.position.y);
+    const x = Math.floor(entity.position.x / COPY_DUPLICATE_CELL_SIZE);
+    const y = Math.floor(entity.position.y / COPY_DUPLICATE_CELL_SIZE);
     const rows = new Set([y - 1, y, y + 1]);
     for (const column of new Set([x - 1, x, x + 1])) {
       for (const row of rows) {
@@ -915,12 +919,12 @@ export function importCompareEntitiesSafe(
     const original = originalInserts.get(e);
     // The visibility mask must not turn a stacked copy of an existing insert into a new parts-list item.
     const dup = targetIndex.someNear(e, (t) =>
-      entitiesEquivalent(e, landed, t, target)
-      || (here && entitiesEquivalent(renamed(e), target, t, target))
-      || (original && (entitiesEquivalent(original, unmaskedOnLanding, t, target)
-        || entitiesEquivalent(original, comparisonSource, t, comparisonTarget, 1e-6, ignored))))
-      || acceptedIndex.someNear(e, (t) => entitiesEquivalent(e, source, t, source)
-        || (original && entitiesEquivalent(original, comparisonSource, originalInserts.get(t) ?? t, comparisonSource, 1e-6, ignored)));
+      entitiesEquivalent(e, landed, t, target, COPY_DUPLICATE_TOLERANCE)
+      || (here && entitiesEquivalent(renamed(e), target, t, target, COPY_DUPLICATE_TOLERANCE))
+      || (original && (entitiesEquivalent(original, unmaskedOnLanding, t, target, COPY_DUPLICATE_TOLERANCE)
+        || entitiesEquivalent(original, comparisonSource, t, comparisonTarget, COPY_DUPLICATE_TOLERANCE, ignored))))
+      || acceptedIndex.someNear(e, (t) => entitiesEquivalent(e, source, t, source, COPY_DUPLICATE_TOLERANCE)
+        || (original && entitiesEquivalent(original, comparisonSource, originalInserts.get(t) ?? t, comparisonSource, COPY_DUPLICATE_TOLERANCE, ignored)));
     if (dup) { skippedDuplicates++; continue; }
     accepted.push(e);
     acceptedIndex.add(e);

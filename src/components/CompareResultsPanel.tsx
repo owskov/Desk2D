@@ -136,6 +136,18 @@ export const CompareResultsPanel: React.FC<CompareResultsPanelProps> = ({
   useEffect(() => setImportPreview(null), previewBasis);
   // Checked while rendering too, so a stale confirmation is never shown for even one frame after a change.
   const importPreview = storedPreview && storedPreview.basis.every((v, i) => v === previewBasis[i]) ? storedPreview : null;
+  const copyButtonRef = useRef<HTMLButtonElement>(null);
+  const restoreCopyFocus = useRef(false);
+  const cancelCopy = () => {
+    restoreCopyFocus.current = true;
+    setImportPreview(null);
+  };
+  useEffect(() => {
+    if (!importPreview && restoreCopyFocus.current) {
+      restoreCopyFocus.current = false;
+      copyButtonRef.current?.focus();
+    }
+  }, [importPreview]);
   // The compared drawing was edited after this comparison: copying would mix old results with new content.
   const sourceChanged = useMemo(() => {
     if (!comparedDoc) return false;
@@ -309,6 +321,7 @@ export const CompareResultsPanel: React.FC<CompareResultsPanelProps> = ({
       )}
       {shown.onlyInB.length > 0 && !importPreview && (
         <button
+          ref={copyButtonRef}
           type="button"
           className="btn-secondary compare-import-btn"
           disabled={Boolean(copyBlockedReason)}
@@ -325,7 +338,12 @@ export const CompareResultsPanel: React.FC<CompareResultsPanelProps> = ({
         <p className="compare-copy-note" data-testid="compare-copy-blocked">{copyBlockedReason}</p>
       )}
       {importPreview && (
-        <div className="compare-import-confirm" role="alertdialog" aria-label="Confirm import">
+        <div className="compare-import-confirm" role="alertdialog" aria-label="Confirm import" onKeyDown={(event) => {
+          if (event.key !== 'Escape') return;
+          event.preventDefault();
+          event.stopPropagation();
+          cancelCopy();
+        }}>
           <p>
             Copy <strong>{importPreview.res.imported}</strong> {importPreview.res.imported === 1 ? 'object' : 'objects'} from <strong>{session.comparedName}</strong> into <strong>{session.currentName}</strong>?
             {(importPreview.res.skippedDuplicates > 0 || importPreview.res.skippedEmpty > 0) && (
@@ -369,7 +387,7 @@ export const CompareResultsPanel: React.FC<CompareResultsPanelProps> = ({
             >
               Copy {importPreview.res.imported} {importPreview.res.imported === 1 ? 'object' : 'objects'}
             </button>
-            <button type="button" className="btn-secondary" onClick={() => setImportPreview(null)}>Cancel</button>
+            <button type="button" className="btn-secondary" autoFocus onClick={cancelCopy}>Cancel</button>
           </div>
         </div>
       )}

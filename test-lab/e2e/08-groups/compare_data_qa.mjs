@@ -143,8 +143,17 @@ export default {
         const row = (...cells) => cells.join(cs);
         assert(csv.replace(/^﻿/, '').startsWith(row('Status', 'Type')) && csv.includes(row('MOVED', 'Block', 'PLANTE')) && csv.includes(row('ADDED', 'Block', 'TAVLE')) && csv.includes(row('REMOVED', 'Block', 'SKAB')) && csv.includes(row('REMOVED', 'Text', 'MEETING ROOM rev A')), `Compare CSV content wrong: ${csv.slice(0, 300)}`);
         // Copy added objects: confirmation is bound to the list (a filter change resets it), duplicates/zero-length skipped.
-        await panel.locator('button', { hasText: /^Copy 7 added object/ }).click();
-        assert(await panel.locator('[aria-label="Confirm import"]').isVisible(), 'No confirmation before copying');
+        const copyAdded = panel.locator('button', { hasText: /^Copy 7 added object/ });
+        const confirmImport = panel.getByRole('alertdialog', { name: 'Confirm import' });
+        await copyAdded.click();
+        await confirmImport.waitFor();
+        const cancel = confirmImport.getByRole('button', { name: 'Cancel' });
+        assert(await cancel.evaluate((button) => button === document.activeElement), 'Copy confirmation did not focus Cancel');
+        await page.keyboard.press('Escape');
+        await confirmImport.waitFor({ state: 'hidden' });
+        await page.waitForFunction(() => document.activeElement?.classList.contains('compare-import-btn'), null, { timeout: 3000 });
+        await copyAdded.click();
+        assert(await confirmImport.isVisible(), 'Copy did not reopen the confirmation after Escape');
         const wheelIsFree = await panel.evaluate((card) =>
           card.dispatchEvent(new WheelEvent('wheel', { bubbles: true, cancelable: true, deltaY: 72 })));
         assert(wheelIsFree, 'Canvas intercepted mouse-wheel scrolling over the result card');
