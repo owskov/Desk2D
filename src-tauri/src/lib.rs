@@ -651,14 +651,14 @@ enum TxnMarker {
 }
 
 /// Parses raw `desk2d.txn` bytes strictly, matching NSIS `Desk2DReconcilePriorTxn` byte-for-byte:
-/// requires `63 <= len <= 160`, printable ASCII only (`0x20..=0x7E`, rejecting embedded NULs or
-/// control characters), exact `"PENDING|<53-char-FileID>|<prevSemVer>"` format.
+/// requires `63 <= len <= 158` (`"PENDING|"` + 53-char ID + `"|"` + 1..96-char SemVer), printable
+/// ASCII only (`0x20..=0x7E`, rejecting embedded NULs or control characters).
 #[cfg_attr(not(windows), allow(dead_code))]
 fn parse_txn_marker_bytes(raw: Option<&[u8]>) -> TxnMarker {
     let Some(bytes) = raw else {
         return TxnMarker::Absent;
     };
-    if bytes.len() < 63 || bytes.len() > 160 {
+    if bytes.len() < 63 || bytes.len() > 158 {
         return TxnMarker::Invalid;
     }
     if !bytes.iter().all(|&b| (0x20..=0x7E).contains(&b)) {
@@ -875,6 +875,8 @@ mod win_assoc {
             lpft_last_write_time: *mut core::ffi::c_void,
         ) -> LSTATUS;
 
+        fn RegFlushKey(hkey: HKEY) -> LSTATUS;
+
         fn RegCloseKey(hkey: HKEY) -> LSTATUS;
 
         fn OpenProcessToken(
@@ -957,10 +959,6 @@ mod win_assoc {
             file_information_class: DWORD,
             lp_file_information: *mut core::ffi::c_void,
             dw_buffer_size: DWORD,
-        ) -> i32;
-        fn GetFileInformationByHandle(
-            h_file: isize,
-            lp_file_information: *mut core::ffi::c_void,
         ) -> i32;
         fn LocalFree(h_mem: *mut core::ffi::c_void) -> *mut core::ffi::c_void;
     }
@@ -1635,10 +1633,15 @@ mod win_assoc {
                     (val_data_w.len() * 2) as DWORD,
                 )
             };
+            let rc_flush = if rc_set == ERROR_SUCCESS {
+                unsafe { RegFlushKey(hkey) }
+            } else {
+                rc_set
+            };
             unsafe {
                 RegCloseKey(hkey);
             }
-            if rc_set != ERROR_SUCCESS {
+            if rc_set != ERROR_SUCCESS || rc_flush != ERROR_SUCCESS {
                 all_ok = false;
             }
         }
@@ -1661,10 +1664,10 @@ mod win_assoc {
 
     /// Reads the canonical 128-bit NTFS/ReFS Volume Serial + File ID
     /// (`"XXXXXXXX:XXXXXXXX:XXXXXXXX:XXXXXXXX:XXXXXXXX:XXXXXXXX"`, 53 chars) via
-    /// `GetFileInformationByHandleEx(FileIdInfo = 18)`, falling back on FAT32/exFAT (errors
-    /// 1/50/87) to zero-extended `GetFileInformationByHandle`, matching NSIS `Desk2DGetFileId`.
-    /// Returns `Ok(Some(id))` on success, `Ok(None)` ONLY on confirmed absence (error 2/3),
-    /// and `Err(())` on any other open/query error (fail closed).
+    /// `GetFileInformationByHandleEx(FileIdInfo = 18)`, matching NSIS `Desk2DGetFileId`.
+    /// Fails closed (`Err(())`) on filesystems without stable 128-bit FileIdInfo (such as
+    /// FAT32/exFAT, whose directory-offset file IDs mutate on rename) and distinguishes confirmed
+    /// absence (`Ok(None)` on error 2/3) from other open/query errors (`Err(())`).
     fn get_file_id_128(path: &std::path::Path) -> Result<Option<String>, ()> {
         const FILE_READ_ATTRIBUTES: DWORD = 0x0080;
         const FILE_SHARE_ALL: DWORD = 7;
@@ -1672,31 +1675,11 @@ mod win_assoc {
         const FILE_FLAG_OPEN_REPARSE_POINT: DWORD = 0x0020_0000;
         const INVALID_HANDLE_VALUE: isize = -1;
         const FILE_ID_INFO_CLASS: DWORD = 18;
-        const ERROR_INVALID_FUNCTION: DWORD = 1;
-        const ERROR_NOT_SUPPORTED: DWORD = 50;
-        const ERROR_INVALID_PARAMETER: DWORD = 87;
 
         // 8-byte aligned to satisfy FILE_ID_INFO's leading ULONGLONG alignment requirement.
         #[repr(C, align(8))]
         struct FileIdInfoRaw {
             words: [u32; 6],
-        }
-
-        #[repr(C)]
-        struct ByHandleFileInformation {
-            dw_file_attributes: DWORD,
-            ft_creation_low: DWORD,
-            ft_creation_high: DWORD,
-            ft_last_access_low: DWORD,
-            ft_last_access_high: DWORD,
-            ft_last_write_low: DWORD,
-            ft_last_write_high: DWORD,
-            dw_volume_serial_number: DWORD,
-            n_file_size_high: DWORD,
-            n_file_size_low: DWORD,
-            n_number_of_links: DWORD,
-            n_file_index_high: DWORD,
-            n_file_index_low: DWORD,
         }
 
         let path_w = path_to_wide(path);
@@ -1728,58 +1711,16 @@ mod win_assoc {
                 std::mem::size_of::<FileIdInfoRaw>() as DWORD,
             )
         };
-        if ok != 0 {
-            unsafe {
-                CloseHandle(h);
-            }
-            return Ok(Some(format!(
-                "{:08X}:{:08X}:{:08X}:{:08X}:{:08X}:{:08X}",
-                raw.words[0], raw.words[1], raw.words[2], raw.words[3], raw.words[4], raw.words[5]
-            )));
-        }
-        let err = unsafe { GetLastError() };
-        if matches!(
-            err,
-            ERROR_INVALID_FUNCTION | ERROR_NOT_SUPPORTED | ERROR_INVALID_PARAMETER
-        ) {
-            let mut legacy = ByHandleFileInformation {
-                dw_file_attributes: 0,
-                ft_creation_low: 0,
-                ft_creation_high: 0,
-                ft_last_access_low: 0,
-                ft_last_access_high: 0,
-                ft_last_write_low: 0,
-                ft_last_write_high: 0,
-                dw_volume_serial_number: 0,
-                n_file_size_high: 0,
-                n_file_size_low: 0,
-                n_number_of_links: 0,
-                n_file_index_high: 0,
-                n_file_index_low: 0,
-            };
-            let ok_legacy = unsafe {
-                GetFileInformationByHandle(
-                    h,
-                    (&mut legacy as *mut ByHandleFileInformation) as *mut core::ffi::c_void,
-                )
-            };
-            unsafe {
-                CloseHandle(h);
-            }
-            if ok_legacy != 0 {
-                return Ok(Some(format!(
-                    "{:08X}:00000000:{:08X}:{:08X}:00000000:00000000",
-                    legacy.dw_volume_serial_number,
-                    legacy.n_file_index_low,
-                    legacy.n_file_index_high
-                )));
-            }
-            return Err(());
-        }
         unsafe {
             CloseHandle(h);
         }
-        Err(())
+        if ok == 0 {
+            return Err(());
+        }
+        Ok(Some(format!(
+            "{:08X}:{:08X}:{:08X}:{:08X}:{:08X}:{:08X}",
+            raw.words[0], raw.words[1], raw.words[2], raw.words[3], raw.words[4], raw.words[5]
+        )))
     }
 
     /// Best-effort startup recovery serialized via the shared `desk2d.lck` (only acquires the
@@ -1839,6 +1780,10 @@ mod win_assoc {
             .iter()
             .any(|p| !matches!(p.try_exists(), Ok(false)));
         if !needs_cleanup {
+            // Always reconcile DisplayVersion even when WAL artifacts are absent (e.g. if a prior
+            // power loss dropped a lazy registry write after desk2d.txn deletion). Fast read-only
+            // check on the happy path when DisplayVersion already matches running_ver.
+            let _ = reconcile_display_version_for_dir(dir, running_ver);
             return;
         }
         if !has_no_reparse_points_in_path(dir) {
@@ -1907,9 +1852,18 @@ mod win_assoc {
         ) {
             super::StartupRecoveryAction::AbortPreserveArtifacts => false,
             super::StartupRecoveryAction::RestoreBoth => {
-                // Restore desk2d.exe.preupdate FIRST; on a running desk2d.exe this fails safely
-                // so we NEVER overwrite uninstall.exe or discard desk2d.txn/.preupdate artifacts.
-                if !move_file_replace(&main_pre, &main_exe) {
+                // Explicitly refuse to overwrite our own running executable image (never rely on OS
+                // sharing errors!): preserve ALL recovery artifacts so elevated NSIS finishes rollback.
+                let is_running_exe = match (
+                    std::env::current_exe().ok().and_then(|p| std::fs::canonicalize(p).ok()),
+                    std::fs::canonicalize(&main_exe).ok(),
+                ) {
+                    (Some(cur), Some(target)) => cur == target,
+                    _ => true,
+                };
+                if is_running_exe {
+                    false
+                } else if !move_file_replace(&main_pre, &main_exe) {
                     false
                 } else if uninst_pre_exists {
                     move_file_replace(&uninst_pre, &uninst)
