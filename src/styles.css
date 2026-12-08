@@ -1001,13 +1001,13 @@ html, body, #root {
 .prop-table-grid-row input {
   flex: 1;
   inline-size: 0;
-  min-inline-size: 4.5rem;
+  min-inline-size: 78px;
   padding: 2px 4px;
   border: 1px solid var(--border-bright);
   border-radius: 3px;
   background: var(--bg-chrome);
   color: var(--text-main);
-  font: 11px var(--font-mono);
+  font: 11px var(--font-sans);
 }
 .prop-hint {
   margin-top: 10px;
