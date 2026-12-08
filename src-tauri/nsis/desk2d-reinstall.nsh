@@ -93,7 +93,38 @@ Function FindWixInstall
   wix_loop_done:
 FunctionEnd
 
+; Re-reads current registered DisplayVersion and enforces the downgrade gate/warning before
+; entering in-place repair (used by PageReinstall AND both late PageLeaveReinstall repair routes).
+!macro Desk2DCheckRepairDowngradeGate _uid
+  ReadRegStr $ExistingVersion SHCTX "${UNINSTKEY}" "DisplayVersion"
+  nsis_tauri_utils::SemverCompare "${VERSION}" $ExistingVersion
+  Pop $VersionCompareResult
+  ${If} $VersionCompareResult = -1
+    !if "${ALLOWDOWNGRADES}" == "false"
+      IfSilent desk2d_rep_dg_quit_${_uid}
+      MessageBox MB_OK|MB_ICONEXCLAMATION "$(newerVersionInstalled)"
+    desk2d_rep_dg_quit_${_uid}:
+      SetErrorLevel 1
+      Quit
+    !else
+      IfSilent desk2d_rep_dg_ok_${_uid}
+      ${If} $PassiveMode <> 1
+        MessageBox MB_YESNO|MB_ICONEXCLAMATION \
+          "A newer version of ${PRODUCTNAME} ($ExistingVersion) is registered in $Desk2DRepairTargetDir alongside an unfinished update recovery file.$\r$\n$\r$\nDo you want to switch to an in-place repair using ${PRODUCTNAME} ${VERSION}?" \
+          /SD IDNO IDYES desk2d_rep_dg_ok_${_uid}
+        SetErrorLevel 1
+        Quit
+      ${EndIf}
+    !endif
+  ${EndIf}
+desk2d_rep_dg_ok_${_uid}:
+!macroend
+
 Function PageReinstall
+  ; Always clear any prior repair target binding first so navigating Back to install-mode and
+  ; switching scope never leaves a stale target from the previously inspected hive.
+  StrCpy $Desk2DRepairTargetDir ""
+
   ; Uninstall previous WiX installation if exists
   Call FindWixInstall
   ${If} $WixSearchResult != ""
@@ -158,23 +189,7 @@ Function PageReinstall
     Pop $1
     Pop $0
     ; Preserve downgrade policy and interactive downgrade warning even when skipping PageReinstall.
-    ${If} $VersionCompareResult = -1
-      !if "${ALLOWDOWNGRADES}" == "false"
-        IfSilent desk2d_reinst_downgrade_quit
-        MessageBox MB_OK|MB_ICONEXCLAMATION "$(newerVersionInstalled)"
-      desk2d_reinst_downgrade_quit:
-        Quit
-      !else
-        IfSilent desk2d_reinst_skip_for_repair
-        ${If} $PassiveMode <> 1
-          MessageBox MB_YESNO|MB_ICONEXCLAMATION \
-            "A newer version of ${PRODUCTNAME} ($ExistingVersion) is registered in $Desk2DRepairTargetDir alongside an unfinished update recovery file.$\r$\n$\r$\nDo you want to repair in-place using ${PRODUCTNAME} ${VERSION}?" \
-            /SD IDNO IDYES desk2d_reinst_skip_for_repair
-          Quit
-        ${EndIf}
-      !endif
-    ${EndIf}
-  desk2d_reinst_skip_for_repair:
+    !insertmacro Desk2DCheckRepairDowngradeGate "page"
     Abort
   desk2d_reinst_no_txn:
   ${EndIf}
@@ -337,6 +352,16 @@ Function PageLeaveReinstall
       Pop $1
       Pop $0
       BringToFront
+      ; Re-evaluate current registered DisplayVersion and enforce downgrade gate/warning before
+      ; switching from maintenance uninstall to in-place repair.
+      !insertmacro Desk2DCheckRepairDowngradeGate "leave_pre"
+      IfSilent desk2d_leave_pre_go
+      ${If} $PassiveMode <> 1
+      ${AndIf} $VersionCompareResult <> -1
+        MessageBox MB_OK|MB_ICONINFORMATION \
+          "An unfinished update recovery file was detected in $Desk2DRepairTargetDir.$\r$\n$\r$\nSetup will switch to an in-place repair to preserve your installation safely."
+      ${EndIf}
+    desk2d_leave_pre_go:
       Goto reinst_done
 
     desk2d_leave_exec_uninst:
@@ -349,9 +374,26 @@ Function PageLeaveReinstall
         Push $PreviousInstallDir
         Call Desk2DNormalizeDir
         Pop $Desk2DRepairTargetDir
-        StrCmp $Desk2DRepairTargetDir "" +2
+        ${If} $Desk2DRepairTargetDir == ""
+          ReadRegStr $Desk2DRepairTargetDir SHCTX "${UNINSTKEY}" "InstallLocation"
+          Push $Desk2DRepairTargetDir
+          Call Desk2DNormalizeDir
+          Pop $Desk2DRepairTargetDir
+        ${EndIf}
+        ${If} $Desk2DRepairTargetDir != ""
           StrCpy $INSTDIR $Desk2DRepairTargetDir
+        ${EndIf}
         BringToFront
+        ; Re-evaluate current registered DisplayVersion and enforce downgrade gate/warning before
+        ; switching from exit-77 guarded uninstall to in-place repair.
+        !insertmacro Desk2DCheckRepairDowngradeGate "leave_77"
+        IfSilent desk2d_leave_77_go
+        ${If} $PassiveMode <> 1
+        ${AndIf} $VersionCompareResult <> -1
+          MessageBox MB_OK|MB_ICONINFORMATION \
+            "An unfinished update recovery file was detected in $Desk2DRepairTargetDir.$\r$\n$\r$\nSetup will switch to an in-place repair to preserve your installation safely."
+        ${EndIf}
+      desk2d_leave_77_go:
         Goto reinst_done
       ${EndIf}
     ${EndIf}

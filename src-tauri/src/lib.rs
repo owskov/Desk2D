@@ -2160,10 +2160,6 @@ mod win_assoc {
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(None),
             Err(_) => return Err(()),
         };
-        let meta = file.metadata().map_err(|_| ())?;
-        if !meta.is_file() || meta.len() == 0 {
-            return Ok(None);
-        }
         let mut info = ByHandleFileInformation {
             dw_file_attributes: 0,
             _rest: [0; 12],
@@ -2176,6 +2172,10 @@ mod win_assoc {
         };
         if ok_info == 0 || (info.dw_file_attributes & FILE_ATTR_REPARSE_OR_DIR) != 0 {
             return Err(());
+        }
+        let meta = file.metadata().map_err(|_| ())?;
+        if !meta.is_file() || meta.len() == 0 {
+            return Ok(None);
         }
 
         let alg_name = to_wide("SHA256");
