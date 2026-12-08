@@ -767,7 +767,8 @@ export function importCompareEntitiesSafe(
   const landedLayers = [...target.layers, ...sourceOnlyLayers.map(([, layer]) => layer)];
   // Only mask parts that would reappear in the destination. An already hidden layer can keep its
   // original block definition, so its inserts still count together and remain editable in the usual way.
-  const maskLayers = new Set(ignoredLayers.map((name) => name.toLowerCase()).filter((name) => {
+  const ignored = new Set(ignoredLayers.map((name) => name.toLowerCase()));
+  const maskLayers = new Set([...ignored].filter((name) => {
     const layer = landedLayerMap.get(name);
     return layer?.visible && !layer.frozen;
   }));
@@ -797,6 +798,8 @@ export function importCompareEntitiesSafe(
   };
   const landed: CadDocument = { ...source, layers: landedLayers };
   const unmaskedOnLanding: CadDocument = { ...sourceDoc, layers: landedLayers };
+  const comparisonSource = hideBlockPartsOnLayers(unmaskedOnLanding, ignored);
+  const comparisonTarget = hideBlockPartsOnLayers(target, ignored);
 
   // Same name in both drawings: reuse it when identical, otherwise copy it under a new name so existing
   // inserts in this drawing keep their own geometry.
@@ -832,7 +835,7 @@ export function importCompareEntitiesSafe(
   for (const e of entities) {
     if (isEmptyGeometry(e)) { skippedEmpty++; continue; }
     const masked = maskAttributes(e);
-    if (maskLayers.size > 0 && e.type === 'insert') originalInserts.set(masked, e);
+    if (ignored.size > 0 && e.type === 'insert') originalInserts.set(masked, e);
     candidates.push(masked);
   }
 
@@ -877,8 +880,10 @@ export function importCompareEntitiesSafe(
     // The visibility mask must not turn a stacked copy of an existing insert into a new parts-list item.
     const dup = target.entities.some((t) =>
       (here ? entitiesEquivalent(renamed(e), target, t, target) : entitiesEquivalent(e, landed, t, target))
-      || (original && entitiesEquivalent(original, unmaskedOnLanding, t, target)))
-      || accepted.some((t) => entitiesEquivalent(e, source, t, source));
+      || (original && (entitiesEquivalent(original, unmaskedOnLanding, t, target)
+        || entitiesEquivalent(original, comparisonSource, t, comparisonTarget, 1e-6, ignored))))
+      || accepted.some((t) => entitiesEquivalent(e, source, t, source)
+        || (original && entitiesEquivalent(original, comparisonSource, originalInserts.get(t) ?? t, comparisonSource, 1e-6, ignored)));
     if (dup) { skippedDuplicates++; continue; }
     accepted.push(e);
   }

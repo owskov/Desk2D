@@ -602,7 +602,7 @@ export default {
       await recordStep('DWG Compare', 'Copy a true addition after DXF export has renumbered handles', 'Visible outcome', async () => {
         for (const rev of ['B', 'A']) {
           const file = path.join(tmpDir, `RenumberedLines_rev${rev}.dxf`);
-          fs.writeFileSync(file, makeRenumberedLineDxf(rev));
+          fs.writeFileSync(file, makeRenumberedLineDxf(rev, { hiddenReference: true }));
           await page.locator('[data-testid="file-open-input"]').setInputFiles(file);
           await page.waitForFunction((name) => document.querySelector('.doc-tab.active')?.textContent?.includes(name), `RenumberedLines_rev${rev}`);
         }
@@ -613,17 +613,17 @@ export default {
         const panel = page.getByTestId('compare-results-panel');
         assert(await panel.getByTestId('compare-count-moved').innerText() === '0', 'Renumbered handles created false arrows');
         assert(await panel.getByTestId('compare-count-added').innerText() === '1', 'The added line did not show in the result');
-        assert(/Unchanged: 3/.test(await panel.innerText()), 'Existing lines did not remain fixed');
+        assert(/Unchanged: 3.*Ignored on hidden layers: 2/.test(await panel.innerText()), 'Existing visible lines did not remain fixed, or the hidden reference was included');
         await panel.getByRole('button', { name: /Copy 1 added object into this drawing/ }).click();
         await capture('01-dwgcompare-renumbered-copy');
         await panel.getByRole('button', { name: 'Copy 1 object', exact: true }).click();
         await waitRaf(page);
         const doc = await getActiveDoc(page);
-        assert(doc.entities.length === 4 && doc.entities.some((e) => e.type === 'line' && e.p1.x === 300 && e.p2.x === 310),
+        assert(doc.entities.length === 5 && doc.entities.some((e) => e.type === 'line' && e.p1.x === 300 && e.p2.x === 310),
           'Copy did not produce the fourth line at its real position');
         await undo();
-        assert((await getActiveDoc(page)).entities.length === 3, 'Undo did not remove the copied line');
-        return '3 unchanged, 1 added, no false moves; Copy adds the line at X=300 and Undo removes it';
+        assert((await getActiveDoc(page)).entities.length === 4, 'Undo did not remove the copied line');
+        return '3 unchanged, 2 hidden reference occurrences ignored, 1 added, no false moves; Copy adds the line at X=300 and Undo removes it';
       });
 
       await recordStep('DWG Compare', 'Copy to an off destination layer with a different spelling', 'Actionable feedback', async () => {

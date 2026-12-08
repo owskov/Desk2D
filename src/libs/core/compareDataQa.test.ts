@@ -28,7 +28,7 @@ import {
   resolveDynamicInsertEntities,
   runPreExportCheck,
 } from '@core/index';
-import { compareResultToCsv, filterCompareResult } from '@export/index';
+import { compareResultToCsv, deserializeProject, filterCompareResult, serializeProject } from '@export/index';
 import { parseDxf, writeDxf } from '@dxf/index';
 import { dwgRawElevation } from '@dwg/index';
 import { guessCurrentIsNewer } from '../../components/CompareResultsPanel';
@@ -1417,6 +1417,63 @@ describe('Post round 10 fixes', () => {
     }
   });
 
+  it.each(['hidden line', 'attributed blocks', 'title block'])(
+    'keeps the real DXF additions when handles have gaps from %s',
+    (content) => {
+      const make = (name: string, positions: number[]) => {
+        const doc = withBlocks(createBlankDocument(name, 'mm'));
+        const entityAt = (x: number) => content === 'attributed blocks'
+          ? chair(doc, `at-${x}`, x, 0)
+          : line(doc, `at-${x}`, x, 0, x + 10, 0);
+        const [first, ...rest] = positions;
+        const extra: CadEntity[] = [];
+        if (content === 'hidden line') {
+          doc.layers.push({ ...doc.layers[0], name: 'HELPER', visible: false });
+          extra.push(line(doc, 'guide', -1000, 0, -990, 0, 'HELPER'));
+        }
+        if (content === 'title block') extra.push(chair(doc, 'title', -1000, 0));
+        doc.entities = [entityAt(first), ...extra, ...rest.map(entityAt)];
+        return parseDxf(writeDxf(doc), name);
+      };
+      const x = (entity: CadEntity) => entity.type === 'insert' ? entity.position.x : entity.type === 'line' ? entity.p1.x : NaN;
+      const scenarios = [
+        { a: [0, 100, 200, 300], b: [0, 200, 300, 400], added: 400, moved: [] },
+        { a: [0, 200, 300], b: [0, 100, 200, 350], added: 100, moved: [[300, 350]] },
+        { a: [-100, 0, 100, 200], b: [-100, 300, 0, 100, 200], added: 300, moved: [] },
+      ];
+      for (const { a, b, added, moved } of scenarios) {
+        const old = make('A', a), next = make('B', b);
+        for (const skipHiddenLayers of [true, false]) {
+          const result = compareDrawings(old, next, 1e-6, { detectMoves: true, skipHiddenLayers });
+          expect(result.moved?.map(({ from, to }) => [x(from), x(to)])).toEqual(moved);
+          expect(result.onlyInB.map(x)).toEqual([added]);
+          const copied = importCompareEntitiesSafe(old, next, result.onlyInB, result.ignoredLayers);
+          expect(copied.doc.entities.slice(old.entities.length).map(x)).toEqual([added]);
+        }
+      }
+    },
+  );
+
+  it.each([false, true])('uses saved object IDs for genuine moves in the same F2D drawing: addition %s', (addition) => {
+    const doc = createBlankDocument('Revision A', 'mm');
+    const at = (dxfHandle: string, x: number) => ({ ...line(doc, `object-${dxfHandle}`, x, 0, x + 10, 0), dxfHandle });
+    doc.entities = [at('20', 0), at('21', 100), at('22', 400)];
+    const rev = { ...doc, name: 'Revision B', entities: [at('20', 100), at('21', addition ? 250 : 200), at('22', 400)] };
+    if (addition) rev.entities.push(at('23', 0));
+    const [a, b] = [doc, rev].map((drawing) => deserializeProject(serializeProject(drawing)));
+    const result = compareDrawings(a, b, 1e-6, { detectMoves: true });
+    const x = (entity: CadEntity) => entity.type === 'line' ? entity.p1.x : NaN;
+    expect(result.moved?.map(({ from, to }) => [x(from), x(to)])).toEqual([[0, 100], [100, addition ? 250 : 200]]);
+    expect(result.onlyInA).toEqual([]);
+    expect(result.onlyInB.map(x)).toEqual(addition ? [0] : []);
+    expect(importCompareEntitiesSafe(a, b, result.onlyInB)).toMatchObject({ imported: 0, skippedDuplicates: addition ? 1 : 0 });
+    const other = { ...b, entities: [at('20', 100), at('22', 400), at('23', 900)] };
+    const realDeleteAdd = compareDrawings(a, other, 1e-6, { detectMoves: true });
+    expect(realDeleteAdd.moved?.map(({ from, to }) => [x(from), x(to)])).toEqual([[0, 100]]);
+    expect(realDeleteAdd.onlyInA.map(x)).toEqual([100]);
+    expect(realDeleteAdd.onlyInB.map(x)).toEqual([900]);
+  });
+
   it('ignores visual overrides on hidden attribute layers while comparing their parts-list values', () => {
     const make = (name: string, height: number, attribute: string) => {
       const doc = createBlankDocument(name, 'mm');
@@ -1438,6 +1495,14 @@ describe('Post round 10 fixes', () => {
     expect(result.unchanged).toHaveLength(1);
     expect(compareDrawings(a, b).onlyInB).toHaveLength(1);
     expect(compareDrawings(a, make('C', 8, 'Item-B'), 1e-6, { skipHiddenLayers: true }).onlyInB).toHaveLength(1);
+    const stacked = { ...b, entities: [...a.entities, ...b.entities] };
+    const filtered = compareDrawings(a, stacked, 1e-6, { skipHiddenLayers: true });
+    expect(filtered.onlyInB).toHaveLength(1);
+    expect(importCompareEntitiesSafe(a, stacked, filtered.onlyInB, filtered.ignoredLayers))
+      .toMatchObject({ imported: 0, skippedDuplicates: 1 });
+    const target = { ...a, entities: [] };
+    expect(importCompareEntitiesSafe(target, stacked, stacked.entities, filtered.ignoredLayers))
+      .toMatchObject({ imported: 1, skippedDuplicates: 1 });
   });
 
   it('warns for actual copies on off or frozen canonical destination layers', () => {
