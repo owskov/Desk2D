@@ -837,6 +837,14 @@ export default {
         }
         await esc();
         await closePalette();
+        // Closing the dock widens the viewport before the scene bitmap is redrawn.
+        await page.getByTestId('symbol-palette').waitFor({ state: 'hidden' });
+        await page.waitForFunction(() => {
+          const canvas = document.querySelector('[data-testid="cad-scene-canvas"]');
+          if (!canvas) return false;
+          const cssWidth = Math.floor(canvas.getBoundingClientRect().width);
+          return canvas.width === Math.floor(cssWidth * window.devicePixelRatio);
+        });
         const doc = await getActiveDoc(page);
         const tag = (name) => inserts(doc).find((ins) => ins.attributes?.TAG === name);
         const before = [await sceneSnapshot(), await sceneSnapshot()];
