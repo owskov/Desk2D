@@ -7,6 +7,7 @@ import {
   clipEntitiesToPolygon,
   createBlankDocument,
   DEFAULT_SUPERHATCH_OPTIONS,
+  fillAreaOfShape,
   groupSelectedFillAreas,
   InsertEntity,
   isEntityVisible,
@@ -150,37 +151,91 @@ describe('REGION & 2D booleans — verb-first, keep originals, clear messages', 
   });
 
   it.each([
-    { radius: 39.95, offset: 0, keep: false, retainCutter: false },
-    { radius: 39.96, offset: 0, keep: false, retainCutter: false },
-    { radius: 39.96, offset: 0, keep: true, retainCutter: false },
-    { radius: 39.99, offset: 0.005, keep: true, retainCutter: true },
-  ])('keeps an island near a legacy circular hole (radius $radius, offset $offset, keep $keep)', ({ radius, offset, keep, retainCutter }) => {
+    { radius: 39.95, offset: 0, keep: false, retainCutter: false, phase: 0, segments: 64 },
+    { radius: 39.96, offset: 0, keep: false, retainCutter: false, phase: 0, segments: 64 },
+    { radius: 39.96, offset: 0, keep: true, retainCutter: false, phase: 0, segments: 64 },
+    { radius: 39.96, offset: 0, keep: false, retainCutter: true, phase: 0.031, segments: 64 },
+    { radius: 39.99, offset: 0.005, keep: true, retainCutter: true, phase: 0.031, segments: 65 },
+    { radius: 39.99, offset: 0, keep: false, retainCutter: true, phase: 0, segments: 64 },
+    { radius: 39.99, offset: 0, keep: true, retainCutter: true, phase: 0, segments: 64 },
+    { radius: 39.99, offset: 0.02, keep: false, retainCutter: true, phase: 0.031, segments: 64, crosses: true },
+    { radius: 39.99, offset: 0.02, keep: true, retainCutter: true, phase: 0.031, segments: 65, crosses: true },
+  ])('fills an island only when it fits inside the legacy hole (radius $radius, offset $offset, keep $keep, phase $phase, $segments edges)', async ({ radius, offset, keep, retainCutter, phase, segments, crosses }) => {
     const center = { x: 200, y: 150 };
     const doc = gardenDoc();
     const slab = doc.entities.find((e) => e.type === 'polyline')!;
-    const hole = Array.from({ length: 64 }, (_, i) => {
-      const angle = 2 * Math.PI * i / 64;
+    const hole = Array.from({ length: segments }, (_, i) => {
+      const angle = phase + 2 * Math.PI * i / segments;
       return { x: center.x + 40 * Math.cos(angle), y: center.y + 40 * Math.sin(angle) };
     });
     const island = circle('island', center.x + offset, center.y, radius);
     doc.blocks = { T: tileBlock('T', 10, 10) };
     doc.entities = [{ ...base, id: 'legacy-slab', type: 'region', loops: [slab.vertices, hole] }, island];
     if (retainCutter) doc.entities.push(circle('original-cutter', center.x, center.y, 40));
-    const mixed = apply(doc, finishPickedBoolean('REGION', doc, [island.id], keep));
+    const mixedDoc = apply(doc, finishPickedBoolean('REGION', doc, [island.id], keep));
+    const { writeDxf, parseDxf } = await import('@dxf/index');
+    const mixed = phase ? parseDxf(writeDxf(mixedDoc), 'rotated-cutter.dxf') : mixedDoc;
     const selected = new Set(mixed.entities.map((e) => e.id));
     const filled = syncAssociativeHatches(apply(mixed, startCommand('GRADIENT', mixed, selected)));
     const gradient = filled.entities.find((e) => e.type === 'gradient')!;
-    const gap = { x: center.x + (40 + radius + offset) / 2, y: center.y };
-    expect(pointInLoops(center, gradient.loops)).toBe(true);
-    expect(pointInLoops(gap, gradient.loops)).toBe(false);
-    if (retainCutter) expect(gradient.associativeIds).not.toContain('original-cutter');
     const areas = groupSelectedFillAreas(mixed.entities);
-    expect(areas).toHaveLength(2);
+    expect(areas).toHaveLength(crosses ? 1 : 2);
+    expect(pointInLoops(center, gradient.loops)).toBe(!crosses);
+    if (crosses) return;
+    const gap = { x: center.x + (40 + radius + offset) / 2, y: center.y };
+    expect(pointInLoops(gap, gradient.loops)).toBe(false);
+    const islandSource = mixed.entities.find((e) => e.type === 'circle' && Math.abs(e.radius - radius) < 1e-8);
+    expect(gradient.associativeIds?.at(-1) ?? null).toBe(islandSource?.id ?? null);
+    if (retainCutter) {
+      const cutter = mixed.entities.find((e) => e.type === 'circle' && e.radius === 40)!;
+      expect(gradient.associativeIds ?? []).not.toContain(cutter.id);
+      const moved = { ...filled, entities: filled.entities.map((e) => e === cutter ? { ...e, center: { x: center.x + 50, y: center.y } } : e) };
+      expect(syncAssociativeHatches(moved).entities.find((e) => e.type === 'gradient')?.loops).toEqual(gradient.loops);
+    }
     expect(countSelectedHoles(mixed.entities, areas)).toBe(retainCutter ? 1 : 0);
     const islandArea = areas.find((area) => pointInLoops(center, area))!;
     const tiled = apply(mixed, applySuperHatchFill(mixed, islandArea, { ...DEFAULT_SUPERHATCH_OPTIONS, items: ['T'], spacingX: 5, spacingY: 5 }, {}));
     expect(tiled.entities.some((e) => e.type === 'insert' && !e.clipPolygon)).toBe(true);
-    expect(mixed.entities.find((e) => e.type === 'region')?.loops[1]).toHaveLength(64);
+    expect(mixed.entities.find((e) => e.type === 'region')?.loops[1]).toHaveLength(segments);
+  });
+
+  it.each([false, true])('preserves nesting between a native circle and a finer region (keep originals %s)', (keep) => {
+    const doc = gardenDoc();
+    const center = { x: 200, y: 150 };
+    const island = circle('island', center.x, center.y, 39.96);
+    doc.entities.push(island);
+    const mixed = apply(doc, finishPickedBoolean('REGION', doc, [island.id], keep));
+    const full = groupSelectedFillAreas(mixed.entities);
+    expect(full).toHaveLength(2);
+    expect(full.some((area) => pointInLoops(center, area))).toBe(true);
+    const ring = groupSelectedFillAreas(mixed.entities.filter((e) => e.id !== 'terrace'));
+    expect(ring).toHaveLength(1);
+    expect(ring[0]).toHaveLength(2);
+    expect(pointInLoops(center, ring[0])).toBe(false);
+    const rim = mixed.entities.find((e) => e.id === 'tree')!;
+    const byEdge = fillAreaOfShape(mixed, rim)!;
+    expect(byEdge).toHaveLength(2);
+    expect(pointInLoops(center, byEdge)).toBe(false);
+  });
+
+  it('updates a linked circle without replacing the finer gradient boundary with coarse chords', () => {
+    const doc = gardenDoc();
+    let cut = apply(doc, finishPickedBoolean('SUBTRACT', doc, ['terrace', 'tree'], true));
+    const island = circle('island', 200, 150, 39.96);
+    cut.entities.push(island);
+    cut = apply(cut, finishPickedBoolean('REGION', cut, [island.id]));
+    const picked = new Set(cut.entities.map((e) => e.id));
+    const filled = apply(cut, startCommand('GRADIENT', cut, picked));
+    const original = filled.entities.find((e) => e.type === 'gradient')!;
+    const holeIndex = original.associativeIds!.indexOf('tree');
+    expect(holeIndex).toBeGreaterThanOrEqual(0);
+    const resized = { ...filled, entities: filled.entities.map((e) => e.id === 'tree' ? { ...e, radius: 44 } : e) };
+    const updated = syncAssociativeHatches(resized).entities.find((e) => e.type === 'gradient')!;
+    expect(updated.loops[holeIndex]).toHaveLength(256);
+    expect(Math.max(...updated.loops[holeIndex].map((p) => Math.hypot(p.x - 200, p.y - 150)))).toBeCloseTo(44, 8);
+    const angle = Math.PI / 64;
+    const rim = { x: 200 + 39.958 * Math.cos(angle), y: 150 + 39.958 * Math.sin(angle) };
+    expect(pointInLoops(rim, updated.loops)).toBe(true);
   });
 
   it('REGION without a selection asks for shapes, then converts them on Enter', () => {
