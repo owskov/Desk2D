@@ -274,15 +274,90 @@ describe('REGION & 2D booleans — verb-first, keep originals, clear messages', 
     const mixed = apply(doc, finishPickedBoolean('REGION', doc, [inner.id], keep));
     for (const point of [{ x: 239.98, y: 150 }, { x: 239.931842, y: 151.961726 }]) {
       const gradientState = startCommand('GRADIENT', mixed, new Set()).nextState!;
+      const ghost = computeCommandPreview(gradientState, point, mixed).entities.find((e) => e.type === 'gradient');
       const filled = apply(mixed, handleCommandPoint(gradientState, point, mixed, 0.004));
       const gradient = filled.entities.find((e) => e.type === 'gradient')!;
       expect(gradient?.loops.map((loop) => loop.length)).toEqual([256, 256]);
       expect(pointInLoops({ x: 200, y: 150 }, gradient.loops)).toBe(false);
+      expect(ghost?.loops).toEqual(gradient.loops);
       const hatchState = createSuperHatchFillState(mixed, { ...DEFAULT_SUPERHATCH_OPTIONS, items: ['T'] });
+      const preview = computeCommandPreview(hatchState, point, mixed).entities.filter((e) => e.type === 'insert');
       const tiled = apply(mixed, handleCommandPoint(hatchState, point, mixed, 0.004));
       const inserts = tiled.entities.filter((e) => e.type === 'insert');
       expect(inserts.length).toBeGreaterThan(0);
       expect(inserts.some((e) => Math.hypot(e.position.x - 200, e.position.y - 150) < 30)).toBe(false);
+      expect(preview.map((e) => e.clipPolygon)).toEqual(inserts.map((e) => e.clipPolygon));
+    }
+  });
+
+  it.each([false, true])('previews the hole in a wide ring (enclosing frame %s)', (frame) => {
+    const doc = gardenDoc();
+    doc.entities = [circle('outer', 200, 150, 40), circle('inner', 200, 150, 20)];
+    if (frame) doc.entities.push(rect('frame', 0, 0, 400, 300));
+    doc.blocks = { T: tileBlock('T', 4, 4) };
+    const mixed = apply(doc, finishPickedBoolean('REGION', doc, ['inner'], false));
+    const point = { x: 230, y: 150 };
+    const center = { x: 200, y: 150 };
+    const gradientState = startCommand('GRADIENT', mixed, new Set()).nextState!;
+    const ghost = computeCommandPreview(gradientState, point, mixed).entities.find((e) => e.type === 'gradient');
+    const gradient = apply(mixed, handleCommandPoint(gradientState, point, mixed, 0.004)).entities.find((e) => e.type === 'gradient');
+    expect(ghost?.loops).toHaveLength(2);
+    expect(pointInLoops(center, ghost!.loops)).toBe(false);
+    expect(ghost!.loops).toEqual(gradient?.loops);
+
+    const hatchState = createSuperHatchFillState(mixed, { ...DEFAULT_SUPERHATCH_OPTIONS, items: ['T'] });
+    const preview = computeCommandPreview(hatchState, point, mixed).entities.filter((e) => e.type === 'insert');
+    const inserts = apply(mixed, handleCommandPoint(hatchState, point, mixed, 0.004)).entities.filter((e) => e.type === 'insert');
+    expect(preview.length).toBeGreaterThan(0);
+    expect(preview.map((e) => e.position)).toEqual(inserts.map((e) => e.position));
+    expect(preview.some((e) => Math.hypot(e.position.x - center.x, e.position.y - center.y) < 14)).toBe(false);
+  });
+
+  it.each([
+    { segments: 64, hole: 30 }, { segments: 65, hole: 30 },
+    { segments: 256, hole: 30 }, { segments: 256, hole: 1 },
+  ])('keeps the R$hole cutout of a $segments-point DXF ring with a retained outer circle', async ({ segments, hole }) => {
+    const { writeDxf, parseDxf } = await import('@dxf/index');
+    const doc = gardenDoc();
+    const center = { x: 200, y: 150 };
+    const sample = (radius: number) => Array.from({ length: segments }, (_, i) => ({
+      x: center.x + radius * Math.cos(2 * Math.PI * i / segments),
+      y: center.y + radius * Math.sin(2 * Math.PI * i / segments),
+    }));
+    doc.entities = [
+      circle('original', center.x, center.y, 40),
+      { ...base, id: 'ring', type: 'region', loops: [sample(40), sample(hole).reverse()] },
+    ];
+    doc.blocks = { T: tileBlock('T', 4, 4) };
+    const reopened = parseDxf(writeDxf(doc), 'ring-with-original.dxf');
+    for (const hatchIslandMode of ['normal', 'outer', 'ignore'] as const) {
+      const mixed = { ...reopened, settings: { ...reopened.settings, hatchIslandMode } };
+      for (const point of [{ x: 239.98, y: 150 }, { x: 239.931842, y: 151.961726 }]) {
+        const area = detectFillArea(mixed, point);
+        expect(area.loops).toHaveLength(2);
+        expect(pointInLoops(center, area.loops!)).toBe(false);
+        expect('fromRegion' in area && area.fromRegion).toBe(true);
+        const gradientState = startCommand('GRADIENT', mixed, new Set()).nextState!;
+        const ghost = computeCommandPreview(gradientState, point, mixed).entities.find((e) => e.type === 'gradient');
+        const filled = apply(mixed, handleCommandPoint(gradientState, point, mixed, 0.004));
+        expect(ghost?.loops).toEqual(area.loops);
+        expect(filled.entities.find((e) => e.type === 'gradient')?.loops).toEqual(area.loops);
+
+        const hatchState = createSuperHatchFillState(mixed, { ...DEFAULT_SUPERHATCH_OPTIONS, items: ['T'] });
+        const preview = computeCommandPreview(hatchState, point, mixed).entities.filter((e) => e.type === 'insert');
+        const tiled = apply(mixed, handleCommandPoint(hatchState, point, mixed, 0.004));
+        const inserts = tiled.entities.filter((e) => e.type === 'insert');
+        expect(inserts.length).toBeGreaterThan(0);
+        expect(preview.map((e) => e.position)).toEqual(inserts.map((e) => e.position));
+        for (const insert of inserts) {
+          let tiles = resolveInsertEntities(insert, tiled);
+          if (insert.clipPolygon) tiles = clipEntitiesToPolygon(tiles, insert.clipPolygon, tiled);
+          for (const tile of tiles) {
+            if (tile.type !== 'polyline') continue;
+            expect(tile.vertices.every((p) => Math.hypot(p.x - center.x, p.y - center.y) > hole * 0.998)).toBe(true);
+          }
+        }
+      }
     }
   });
 

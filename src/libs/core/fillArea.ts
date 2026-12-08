@@ -1,5 +1,5 @@
 import { booleanLoops2D, dist, filterHatchLoopsByIslandMode, Point2D, pointInPolygon, polarPoint, polygonArea, polygonBooleanArea } from '@geom/index';
-import type { AssociativeFillBoundary, CadDocument, CadEntity, CircleEntity, Layer } from './types';
+import type { AssociativeFillBoundary, CadDocument, CadEntity, CircleEntity, Layer, RegionEntity } from './types';
 import { detectEnclosedLoops, entityBBox, extractClosedLoop } from './entityOps';
 import { isEntityVisible } from './colors';
 import { detectEnclosedLoopsWithGapTol } from './v4ModifyOps';
@@ -112,15 +112,26 @@ function boundaryView(doc: CadDocument): CadDocument {
 }
 
 /** Smallest visible region containing `pt` (regions are filled areas, not traced edges). */
-function regionAt(doc: CadDocument, pt: Point2D): { id: string; loops: Point2D[][]; area: number } | null {
-  let best: { id: string; loops: Point2D[][]; area: number } | null = null;
+function regionAt(doc: CadDocument, pt: Point2D): { shape: RegionEntity; piece: FillComponent } | null {
+  let best: { shape: RegionEntity; piece: FillComponent } | null = null;
+  let circlesAtPoint: CircleEntity[] | undefined;
   for (const e of doc.entities) {
     if (e.type !== 'region' || e.loops.length === 0 || !isEntityVisible(e, doc)) continue;
-    if (!pointInLoops(pt, e.loops)) continue;
     // Only the piece under the point (a UNION of separate shapes is one region with several pieces).
-    const comp = regionComponentAt(e.loops, pt);
-    if (!comp) continue;
-    if (!best || comp.area < best.area) best = { id: e.id, loops: [comp.outer, ...comp.holes], area: comp.area };
+    let piece: FillComponent | null | undefined;
+    if (pointInLoops(pt, e.loops)) {
+      piece = regionComponentAt(e.loops, pt);
+    } else {
+      // The kept original circle can extend past the region's chords. Select the region there too,
+      // so the circle does not hide an explicit cutout in a different sampling of the same outline.
+      const candidates = circlesAtPoint ??= doc.entities.filter((shape): shape is CircleEntity =>
+        shape.type === 'circle' && isEntityVisible(shape, doc) && dist(pt, shape.center) < shape.radius);
+      if (!candidates.length) continue;
+      piece = cachedComponents(e.loops).find(({ outer, holes }) => holes.length > 0
+        && candidates.some((circle) => matchSampledCircles(outer, entityFillLoops(circle)![0]))
+        && pointInCircularFill(pt, [outer, ...holes]));
+    }
+    if (piece && (!best || piece.area < best.piece.area)) best = { shape: e, piece };
   }
   return best;
 }
@@ -165,20 +176,23 @@ function withRegion(doc: CadDocument, pt: Point2D, traced: Point2D[][] | null): 
   if (!region) return traced;
   // The region piece plus the closed shapes drawn inside it as islands (same island rules as an edge
   // click; the region's own cutouts stay holes).
-  const ent = doc.entities.find((e) => e.id === region.id);
-  const regionLoops = (ent && fillAreaOfShape(doc, ent, pt)) || region.loops;
+  const regionLoops = fillAreaOfPiece(doc, region.shape, region.piece) ?? [region.piece.outer, ...region.piece.holes];
   if (!traced) return regionLoops;
   // The click is inside an island of the region (a large circle drawn on it): the traced island wins.
-  if (!pointInLoops(pt, regionLoops)) return traced;
+  if (!pointInCircularFill(pt, regionLoops)) return traced;
   // The region is only the tighter boundary when it lies inside the traced outline; a region that
   // merely overlaps the clicked shape (and reaches far outside it) never replaces it.
   const rOuter = outerOf(regionLoops);
   const tOuter = outerOf(traced);
-  if (!loopNearlyInside(rOuter, tOuter)) return traced;
-  // Vertices inside are not enough for a concave outline (a frame laid across the notch of a U): the
-  // region must not reach outside the traced outline anywhere.
-  const rArea = Math.abs(polygonArea(rOuter));
-  if (polygonBooleanArea(booleanLoops2D([rOuter], [tOuter], 'subtract')) > rArea * 1e-3) return traced;
+  if (matchSampledCircles(rOuter, tOuter)) {
+    // Chord area can differ by more than a small cutout even though the outlines are the same circle.
+    if (traced.length === 1 && regionLoops.length > 1) return regionLoops;
+  } else {
+    if (!loopNearlyInside(rOuter, tOuter)) return traced;
+    // Vertices inside are not enough for a concave outline (a frame laid across the notch of a U).
+    const rArea = Math.abs(polygonArea(rOuter));
+    if (polygonBooleanArea(booleanLoops2D([rOuter], [tOuter], 'subtract')) > rArea * 1e-3) return traced;
+  }
   const tracedNet = polygonBooleanArea(traced);
   const regionNet = polygonBooleanArea(regionLoops);
   return tracedNet <= regionNet * (1 + 1e-6) + 1e-9 ? traced : regionLoops;
@@ -195,7 +209,14 @@ function withCircularShape(doc: CadDocument, point: Point2D, current: Point2D[][
     if (!loops || !pointInCircularFill(point, loops)) continue;
     if (best) {
       const currentOuter = outerOf(best);
-      if (!sameLoop(loops[0], currentOuter) && !loopNearlyInside(loops[0], currentOuter)) continue;
+      if (matchSampledCircles(loops[0], currentOuter)) {
+        if (loops.length === 1 && best.length > 1) continue;
+        if (best.length === 1 && loops.length > 1) {
+          best = loops;
+          bestArea = undefined;
+          continue;
+        }
+      } else if (!sameLoop(loops[0], currentOuter) && !loopNearlyInside(loops[0], currentOuter)) continue;
     }
     const previous = best;
     const equivalent = previous?.length === loops.length && loops.every((l) => previous.some((b) => sameLoop(l, b)));
@@ -792,7 +813,10 @@ export function fillAreaOfShape(doc: CadDocument, shape: CadEntity, near?: Point
   if (!own) return null;
   // The piece that was clicked (nearest edge), not simply the largest piece of a multi-piece region.
   const piece = near ? regionComponentAt(own, near) : cachedComponents(own)[0];
-  if (!piece?.outer) return null;
+  return piece ? fillAreaOfPiece(doc, shape, piece) : null;
+}
+
+function fillAreaOfPiece(doc: CadDocument, shape: CadEntity, piece: FillComponent): Point2D[][] | null {
   // Same drawing, layers, island mode and piece → same answer (hover inside a region repeats this on
   // every move; the island scan below walks the whole drawing).
   const mode = doc.settings.hatchIslandMode ?? 'normal';
@@ -1004,7 +1028,7 @@ export function hoverFillArea(doc: CadDocument, cursor: Point2D): Point2D[][] | 
   if (boundaryCrossingEstimate(boundaryView(doc)) > HOVER_MAX_CROSSINGS) return null;
   const now = typeof performance !== 'undefined' ? performance.now() : Date.now();
   if (hoverCache.doc === doc && hoverCache.cost > HOVER_SLOW_MS && now - hoverCache.at < HOVER_THROTTLE_MS) {
-    return hoverCache.loops && pointInLoops(cursor, hoverCache.loops) ? hoverCache.loops : null;
+    return hoverCache.loops && pointInCircularFill(cursor, hoverCache.loops) ? hoverCache.loops : null;
   }
   const view = boundaryView(doc);
   const islandMode = doc.settings.hatchIslandMode ?? 'normal';
@@ -1017,7 +1041,8 @@ export function hoverFillArea(doc: CadDocument, cursor: Point2D): Point2D[][] | 
     const traced = detectEnclosedLoops(view, cursor);
     filtered = traced && traced.length > 0 ? filterHatchLoopsByIslandMode(traced, islandMode) : null;
   }
-  const picked = withRegion(view, cursor, filtered);
+  const region = withRegion(view, cursor, filtered);
+  const picked = withCircularShape(view, cursor, region);
   let loops = picked ? normalizeFillLoops(picked) : null;
   // Same area as last time → same array, so per-area caches (SuperHatch layout, outline) keep hitting
   // while the cursor moves inside it, also across edits that do not touch it.
