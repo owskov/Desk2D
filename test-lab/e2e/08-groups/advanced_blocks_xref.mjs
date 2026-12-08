@@ -78,8 +78,23 @@ export default {
     'XREF', 'XATTACH', 'XCLIP', 'XBIND', 'DYNBLOCKEDITOR', 'RENAMEANONBLOCKS',
   ],
   async run(ctx) {
-    const { assert, submitCli, recordStep, getActiveDoc, worldToPagePoint, clickRibbonTab, clickRibbonTool, waitRaf, inspectOpenModalForDeadEnd } = ctx;
-    const { page, context, guards } = await ctx.openWorkflowPage();
+    const { assert, submitCli, getActiveDoc, worldToPagePoint, clickRibbonTab, clickRibbonTool, waitRaf, inspectOpenModalForDeadEnd } = ctx;
+    const width = Number(process.env.SUITE08_BLOCKS_WIDTH);
+    const { page, context, guards } = await ctx.openWorkflowPage(width ? { viewport: { width, height: width >= 1920 ? 1080 : 800 } } : undefined);
+    const evidence = process.env.SUITE08_BLOCKS_SCREENSHOTS;
+    const capture = async (label) => {
+      if (!evidence) return;
+      const dir = path.join(evidence, String(page.viewportSize().width));
+      fs.mkdirSync(dir, { recursive: true });
+      await waitRaf(page);
+      await page.screenshot({ path: path.join(dir, `${label}.png`) });
+    };
+    let step = 0;
+    const recordStep = (title, entry, mode, action) => ctx.recordStep(title, entry, mode, async () => {
+      const result = await action();
+      await capture(`${String(++step).padStart(2, '0')}-${title.replace(/[^a-z0-9]+/gi, '-').replace(/-$/, '').toLowerCase()}`);
+      return result;
+    });
     const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'desk2d-8g-blocks-'));
     const officePath = path.join(tmpDir, 'Office.dxf');
     const archPath = path.join(tmpDir, 'Architect.dxf');
@@ -121,6 +136,24 @@ export default {
       await page.mouse.click(pt.x, pt.y);
       await waitRaf(page);
     };
+    const canvasPatch = async (x1, y1, x2, y2) => {
+      const a = await worldToPagePoint(page, x1, y1);
+      const b = await worldToPagePoint(page, x2, y2);
+      return page.getByTestId('cad-scene-canvas').evaluate((canvas, { a, b }) => {
+        const bounds = canvas.getBoundingClientRect();
+        const sx = canvas.width / bounds.width;
+        const sy = canvas.height / bounds.height;
+        const data = canvas.getContext('2d').getImageData(
+          Math.floor((Math.min(a.x, b.x) - bounds.x) * sx), Math.floor((Math.min(a.y, b.y) - bounds.y) * sy),
+          Math.max(1, Math.floor(Math.abs(b.x - a.x) * sx)), Math.max(1, Math.floor(Math.abs(b.y - a.y) * sy)),
+        ).data;
+        let brightPixels = 0;
+        for (let i = 0; i < data.length; i += 4) {
+          if (data[i] > 170 && data[i + 1] > 170 && data[i + 2] > 170 && data[i + 3] > 170) brightPixels++;
+        }
+        return brightPixels;
+      }, { a, b });
+    };
     const inserts = (doc) => doc.entities.filter((e) => e.type === 'insert');
     const tableAt = (doc, x) => inserts(doc).find((e) => e.blockName === 'SKRIVEBORD' && Math.abs(e.position.x - x) < 1e-6);
     const undo = async () => {
@@ -140,18 +173,23 @@ export default {
       await openOffice();
 
       // 1. Ribbon reachability + verb-first with 0 selection (no dead ends, actionable messages).
-      await recordStep('Blocks & Xref Ribbon (0 selection)', 'Insert > Block Editor / Add Field / Sync Fields / Add Grips / Name Blocks / WBlock / Xrefs / Clip Xref', 'Verb-First (0 selection)', async () => {
+      await recordStep('Blocks & Xref Ribbon (0 selection)', 'Insert > block, field and Xref tools', 'Verb-First (0 selection)', async () => {
         await clickRibbonTab(page, 'Insert');
-        const labels = ['Block Editor', 'Add Field', 'Sync Fields', 'Add Grips', 'Name Blocks', 'WBlock', 'Xrefs', 'Attach Xref', 'Clip Xref'];
+        const labels = ['Block Editor', 'Add Field', 'Edit Values', 'Sync Fields', 'Add Grips', 'Name Blocks', 'WBlock', 'Xrefs', 'Attach Xref', 'Clip Xref', 'Bind Xref'];
         for (const l of labels) {
-          const n = await page.locator('.cad-ribbon-strip .cad-tool-btn', { hasText: new RegExp(`^${l}$`, 'i') }).count();
-          assert(n >= 1, `Ribbon button "${l}" must be visible on Insert (Preview ON)`);
+          const button = page.locator('.cad-ribbon-strip .cad-tool-btn', { hasText: new RegExp(`^${l}$`, 'i') });
+          assert(await button.count() === 1 && await button.isVisible(), `Ribbon button "${l}" must be visible on Insert (Preview ON)`);
+          assert(await button.evaluate((element) => {
+            const buttonBox = element.getBoundingClientRect();
+            const strip = element.closest('.cad-ribbon-strip').getBoundingClientRect();
+            return buttonBox.left >= strip.left - 1 && buttonBox.right <= strip.right + 1;
+          }), `Ribbon button "${l}" must fit without scrolling`);
         }
         const opened = [];
         for (const [label, expectTitle] of [
           [/^Block Editor$/i, /Block Editor/i],
           [/^Add Field$/i, /Block Attributes/i],
-          [/^Sync Fields$/i, /Block Attributes/i],
+          [/^Sync Fields$/i, /Sync Fields/i],
           [/^WBlock$/i, /Save as New Drawing File/i],
           [/^Xrefs$/i, /Xref/i],
         ]) {
@@ -164,6 +202,13 @@ export default {
           await page.keyboard.press('Escape');
           await waitNoModal();
         }
+        await submitCli(page, 'JSRUN');
+        const studio = page.locator('.modal-card', { hasText: /Desk2D Studio/ });
+        await studio.waitFor({ state: 'visible', timeout: 4000 });
+        assert(!/Dynamic Block Editor|Grip X|Add Dynamic Parameter/.test(await studio.innerText()), 'Studio must offer a single route to dynamic grips via the block tools');
+        await capture('studio-without-duplicate-grip-editor');
+        await page.keyboard.press('Escape');
+        await waitNoModal();
         // Add Grips (0 selection) goes straight to the canvas: click the block; chips switch type or open the full dialog.
         await escAll();
         await clickRibbonTool(page, /^Add Grips$/i);
@@ -194,6 +239,7 @@ export default {
         const input = page.locator('[data-testid="attr-value-PLADS"]').first();
         await input.waitFor({ state: 'visible', timeout: 3000 });
         assert((await page.locator('[data-testid="attr-values-missing-hint"]').count()) >= 1, 'Properties must explain that table 4 has no stored PLADS yet');
+        assert(await page.getByRole('button', { name: 'Sync 1 copy of "SKRIVEBORD"', exact: true }).isVisible(), 'Properties must offer one contextual sync action');
         const u0 = (await summary()).undoDepth;
         await input.click();
         await input.fill('4');
@@ -212,13 +258,14 @@ export default {
 
         // ATTEDIT verb-first: asks to click the block, then the values dialog opens on that copy; Save closes it.
         await escAll();
-        await submitCli(page, 'ATTEDIT');
+        await clickRibbonTool(page, /^Edit Values$/i);
         await waitCmd('ATTEDIT');
         await clickWorld(4800, 200); // inside table 3 (not on an edge)
         const dlgInput = page.locator('.modal-card [data-testid="attr-value-PLADS"]');
         await dlgInput.waitFor({ state: 'visible', timeout: 3000 });
         await waitFor('the cursor in the first ATTEDIT value', () => document.activeElement?.closest('.modal-card') && document.activeElement?.getAttribute('data-testid') === 'attr-value-PLADS', null);
         await dlgInput.fill('33');
+        await capture('attedit-values');
         await dlgInput.press('Enter');
         await waitNoModal();
         doc = await getActiveDoc(page);
@@ -240,6 +287,12 @@ export default {
         let doc = await getActiveDoc(page);
         assert(tableAt(doc, 6000)?.attributes?.PLADS === undefined, 'Precondition: table 4 has no PLADS');
         await clickRibbonTool(page, /^Sync Fields$/i);
+        const dialog = page.locator('.modal-card');
+        assert(await dialog.getByRole('heading', { name: 'Sync Fields (ATTSYNC)' }).isVisible(), 'ATTSYNC must open its own preview');
+        assert(await dialog.getByText('Add PLADS with the default value').isVisible(), 'The sync preview must name the missing field');
+        assert(await dialog.getByRole('button', { name: 'Sync 1 copy', exact: true }).isEnabled(), 'The singular sync button must offer one direct action');
+        assert(await dialog.locator('[data-testid="attdef-place-btn"], [data-testid="attr-values-editor"]').count() === 0, 'The sync preview must only show relevant actions');
+        await capture('attsync-one-copy');
         await page.locator('[data-testid="attsync-all-btn"]').click();
         await waitNoModal(); // result visible, not covered by the dialog
         doc = await getActiveDoc(page);
@@ -256,8 +309,10 @@ export default {
         await escAll();
         await page.keyboard.press('Escape');
         await clickRibbonTool(page, /^Add Field$/i);
+        assert(await page.locator('[data-testid="attdef-block"] option', { hasText: 'SKRIVEBORD (1 field)' }).count() === 1, 'The block list must use singular field counts');
         await page.waitForFunction(() => document.activeElement?.getAttribute('data-testid') === 'attdef-tag', null, { timeout: 3000 });
         await page.keyboard.type('REV');
+        await capture('attdef-field-form');
         await page.keyboard.press('Tab');
         await page.keyboard.type('A');
         await page.keyboard.press('Enter');
@@ -266,12 +321,13 @@ export default {
         // Click outside every block: refused with guidance, nothing added.
         await clickWorld(3000, -1000);
         assert(/Click on the block/i.test(await logText()), 'A click beside the blocks must explain to click on a block');
-        await clickWorld(2100, 650); // inside table 2
+        await clickWorld(2260, 530); // inside table 2, away from outline snaps at both widths
+        await capture('attdef-field-placed');
         let doc = await getActiveDoc(page);
         const rev = doc.blocks.SKRIVEBORD?.attDefs?.find((a) => a.tag === 'REV');
         assert(rev && Math.abs(rev.height - 120) < 1e-6, `REV must use the block text height 120 (got ${rev?.height})`);
         // ~2 screen pixels at this zoom (≈5 drawing units per pixel)
-        assert(Math.abs(rev.position.x - 100) < 12 && Math.abs(rev.position.y - 650) < 12, `REV must land where clicked (block space ≈100,650), got ${JSON.stringify(rev.position)}`);
+        assert(Math.abs(rev.position.x - 260) < 15 && Math.abs(rev.position.y - 530) < 15, `REV must land where clicked (block space ≈260,530), got ${JSON.stringify(rev.position)}`);
         assert(inserts(doc).filter((e) => e.blockName === 'SKRIVEBORD').every((e) => e.attributes?.REV === 'A'), 'Every copy must get REV=A');
         // Chained: next field typed straight away.
         await submitCli(page, 'DATE=2026-12-07');
@@ -295,7 +351,7 @@ export default {
         await waitNoCmd();
         doc = await getActiveDoc(page);
         assert(!doc.blocks.SKRIVEBORD.attDefs.some((a) => a.tag === 'TMP'), 'Esc must not add the field');
-        return 'REV placed by click at 100,650 height 120 on all copies; chained DATE=…; undo/Esc verified';
+        return 'REV placed by click at 260,530 height 120 on all copies; chained DATE=…; undo/Esc verified';
       });
 
       // 5. Dynamic grips: noun-first width grip in 3 clicks; verb-first via Block Editor tab; undo.
@@ -309,6 +365,43 @@ export default {
         let doc = await getActiveDoc(page);
         const grip = doc.blocks.SKRIVEBORD.dynamicParams?.[0];
         assert(grip?.kind === 'stretch' && grip.axis === 'x' && Math.abs(grip.position.x - 1600) < 1, `Width grip must sit on the right edge: ${JSON.stringify(grip)}`);
+        await capture('dynblockeditor-width-grip');
+        const widthAnchor = await worldToPagePoint(page, grip.position.x, grip.position.y);
+        const widthDestination = await worldToPagePoint(page, 1780, grip.position.y);
+        const undoBeforeCancel = (await summary()).undoDepth;
+        await page.mouse.move(widthAnchor.x, widthAnchor.y);
+        await page.mouse.down();
+        await page.mouse.click(widthAnchor.x, widthAnchor.y, { button: 'right' });
+        await page.mouse.move(widthDestination.x, widthDestination.y, { steps: 6 });
+        await page.mouse.up();
+        await waitRaf(page);
+        assert(!tableAt(await getActiveDoc(page), 0)?.dynamicValues?.stretchX, 'Right-click must cancel a held Width grip');
+
+        const viewport = await page.getByTestId('cad-viewport').boundingBox();
+        await page.mouse.move(widthAnchor.x, widthAnchor.y);
+        await page.mouse.down();
+        await page.mouse.move(viewport.x + viewport.width + 3, widthAnchor.y);
+        await page.mouse.up();
+        await clickWorld(2800, 0);
+        await waitRaf(page);
+        const otherTable = tableAt(await getActiveDoc(page), 2000);
+        const afterCancel = await summary();
+        assert(afterCancel.selectionIds.includes(otherTable.id) && afterCancel.undoDepth === undoBeforeCancel,
+          'Releasing outside must cancel the grip and leave the next selection and Undo unaffected');
+        assert(!tableAt(await getActiveDoc(page), 0)?.dynamicValues?.stretchX, 'Releasing outside must leave Width unchanged');
+        await escAll();
+        await clickWorld(800, 0);
+
+        await page.mouse.move(widthAnchor.x, widthAnchor.y);
+        await page.mouse.down();
+        await page.mouse.move(widthDestination.x, widthDestination.y, { steps: 6 });
+        await page.mouse.up();
+        await waitRaf(page);
+        const stretch = tableAt(await getActiveDoc(page), 0)?.dynamicValues?.stretchX;
+        assert(stretch !== undefined && Math.abs(stretch - 180) < 15, `Releasing the Width grip must stretch the table, got ${stretch}`);
+        await capture('dynblockeditor-width-dragged');
+        await undo();
+        assert(!tableAt(await getActiveDoc(page), 0)?.dynamicValues?.stretchX, 'One undo must restore the table width');
         await undo();
         doc = await getActiveDoc(page);
         assert(!(doc.blocks.SKRIVEBORD.dynamicParams ?? []).length, 'One undo must remove the grip');
@@ -334,8 +427,13 @@ export default {
         await waitCmd('DYNBLOCKEDITOR');
         await page.locator('.cli-opt-chip', { hasText: /More options/ }).first().click();
         await page.locator('[data-testid="dyngrip-place-btn"]').waitFor({ state: 'visible', timeout: 5000 });
+        await capture('dynblockeditor-options');
         await page.keyboard.press('Escape');
         await waitNoModal();
+        await clickWorld(800, 0);
+        await clickRibbonTool(page, /^Add Grips$/i);
+        await waitCmd('DYNBLOCKEDITOR');
+        await clickWorld(1600, 400); // keep this Width grip for the WBLOCK readback
         return 'Width grip at x=1600 in 3 clicks (no dialog); verb-first: Add Grips > Depth chip > click block (3 clicks, miss refused); More options opens dialog; undo verified';
       });
 
@@ -343,7 +441,9 @@ export default {
       await recordStep('Name unnamed blocks (RENAMEANONBLOCKS)', 'Insert > Name Blocks > type name > Rename', 'Verb-First', async () => {
         await escAll();
         await clickRibbonTool(page, /^Name Blocks$/i);
+        assert(await page.getByRole('heading', { name: 'Name Blocks (RENAMEANONBLOCKS)' }).isVisible(), 'The rename workflow must have its own title');
         await page.locator('[data-testid="anon-name-0"]').fill('shelf');
+        await capture('renameanonblocks-preview');
         await page.locator('[data-testid="anon-rename-btn"]').click();
         await waitNoModal();
         let doc = await getActiveDoc(page);
@@ -362,15 +462,127 @@ export default {
         await clickRibbonTool(page, /^Block Editor$/i);
         await page.locator('[data-testid="bedit-edit-geometry-btn"]').click();
         await waitNoModal();
+        await waitRaf(page);
         const before = (await getActiveDoc(page)).blocks.SKRIVEBORD.entities.length;
+        const oldInk = await canvasPatch(800, 394, 1190, 535);
+        const newInk = await canvasPatch(450, 180, 840, 315);
+        assert(oldInk > newInk + 25, 'BEDIT must draw the field name on the canvas');
+        await capture('bedit-field-name-before');
+        const geometry = (id) => page.evaluate((entityId) => window.__DESK2D_TEST__.getEntityGeometry(entityId), id);
+        await clickWorld(826, 445);
+        const [fieldId] = (await summary()).selectionIds;
+        const field = fieldId ? await geometry(fieldId) : null;
+        assert(field?.type === 'text' && field.text === 'PLADS', 'Clicking the label must select the field');
+        const inspector = page.getByTestId('bedit-field-properties');
+        assert(await inspector.getByText('PLADS', { exact: true }).isVisible(), 'The field name must appear in Properties');
+        assert(await inspector.locator('textarea, input[type="text"], select').count() === 0, 'Properties must not offer text or formatting edits that BSAVE cannot keep');
+        assert(await inspector.locator('input[type="number"]').count() === 4, 'Properties must expose position, height, and rotation');
+        await capture('bedit-field-properties');
+        const undoBeforeFieldCommands = (await summary()).undoDepth;
+        await submitCli(page, 'TXTEXP');
+        await waitRaf(page);
+        assert((await logText()).includes('Block fields cannot be converted to other objects') && await inspector.isVisible(),
+          'Converting a field to strokes must leave it in place and explain why');
+        await submitCli(page, 'COPY');
+        await submitCli(page, '800,400');
+        await submitCli(page, '450,185');
+        await waitRaf(page);
+        assert((await logText()).includes('Block fields have unique names') && (await summary()).undoDepth === undoBeforeFieldCommands,
+          'COPY must explain how to add a field and leave no plain text duplicate or undo step');
+        await page.keyboard.press('Escape');
+        await clickWorld(826, 445);
+        await clickRibbonTool(page, /^Create Block$/i);
+        const blockDialog = page.locator('.modal-card');
+        await blockDialog.getByLabel('Block Name').fill('FIELD_AS_GEOMETRY');
+        await blockDialog.getByRole('checkbox', { name: /Convert selected/i }).uncheck();
+        await blockDialog.getByRole('button', { name: /^Create Block \(/ }).click();
+        await waitNoModal();
+        await waitRaf(page);
+        assert(!(await getActiveDoc(page)).blocks.FIELD_AS_GEOMETRY && await inspector.isVisible() &&
+          (await logText()).includes('Select geometry without block fields'),
+          'BLOCK without conversion must keep the field intact and refuse to create a loose label');
+        const anchor = await worldToPagePoint(page, 800, 400);
+        const destination = await worldToPagePoint(page, 450, 185);
+        await page.mouse.move(anchor.x, anchor.y);
+        await page.mouse.down();
+        await page.mouse.move(destination.x, destination.y, { steps: 6 });
+        await page.mouse.up();
+        await waitRaf(page);
+        const moved = await geometry(field.id);
+        assert(Math.abs(moved.position.x - 450) < 5 && Math.abs(moved.position.y - 185) < 5, 'The field grip must follow the mouse');
+        await page.keyboard.press('Escape');
+        await waitRaf(page);
+        assert(await canvasPatch(450, 180, 840, 315) > newInk + 25 && await canvasPatch(800, 394, 1190, 535) < oldInk - 25,
+          'Moving the field must move the text pixels from the old spot to the new one');
+        await capture('bedit-field-name-moved');
         await submitCli(page, 'LINE');
         await submitCli(page, '100,100');
         await submitCli(page, '300,100');
         await submitCli(page, '');
+        const movedAnchor = await worldToPagePoint(page, moved.position.x, moved.position.y);
+        await clickWorld(moved.position.x + 26, moved.position.y + 45);
+        await page.mouse.click(movedAnchor.x, movedAnchor.y);
+        await page.keyboard.press('Control+x');
+        await waitRaf(page);
+        assert(!await geometry(field.id), 'Cut must remove the field from the editor until pasted');
+        const undoAfterCut = (await summary()).undoDepth;
+        await clickWorld(800, 0);
+        await waitRaf(page);
+        assert((await summary()).selectionIds.length === 1 && (await summary()).undoDepth === undoAfterCut,
+          'Clicking geometry after cutting a field with a pending grip must select without adding an Undo step');
+        await undo();
+        assert((await geometry(field.id))?.text === 'PLADS', 'One Undo must restore the cut field');
+        await page.keyboard.press('Escape');
+        await clickWorld(moved.position.x + 26, moved.position.y + 45);
+        await page.mouse.click(movedAnchor.x, movedAnchor.y);
+        await page.keyboard.press('Control+x');
+        await page.keyboard.press('Control+v');
+        await waitRaf(page);
+        const pastedField = await geometry(field.id);
+        assert(pastedField?.text === 'PLADS' && await inspector.isVisible(), 'Paste must restore a block field with its original identity');
+        const undoBeforeRepeat = (await summary()).undoDepth;
+        await page.keyboard.press('Control+v');
+        await waitRaf(page);
+        assert((await summary()).undoDepth === undoBeforeRepeat, 'Pasting the same field again must not create a duplicate');
+        await clickWorld(800, 0);
+        await waitRaf(page);
+        const fieldAfterClick = await geometry(field.id);
+        assert(fieldAfterClick.position.x === pastedField.position.x && fieldAfterClick.position.y === pastedField.position.y &&
+          (await summary()).undoDepth === undoBeforeRepeat,
+          'Clicking geometry after pasting a cut field must not move the restored field or add an Undo step');
+        await page.keyboard.press('Escape');
+        await clickWorld(pastedField.position.x + 26, pastedField.position.y + 45);
+        const pastedAnchor = await worldToPagePoint(page, pastedField.position.x, pastedField.position.y);
+        await page.mouse.click(pastedAnchor.x, pastedAnchor.y);
         await page.locator('button', { hasText: /^Save Block \(BSAVE\)$/ }).first().click();
         await waitRaf(page);
+        assert(await page.evaluate(() => window.__DESK2D_TEST__.getOverlayState().selectionBox) === null,
+          'Clicking Save Block must not start a canvas selection box');
         let doc = await getActiveDoc(page);
         assert(doc.blocks.SKRIVEBORD.entities.length === before + 1, `BSAVE must add the line to the block (${before} → ${doc.blocks.SKRIVEBORD.entities.length})`);
+        const savedField = doc.blocks.SKRIVEBORD.attDefs.find((a) => a.tag === 'PLADS');
+        assert(savedField?.position.x === pastedField.position.x && savedField.position.y === pastedField.position.y && savedField.defaultValue === '?', 'BSAVE must save the pasted position on the field definition and keep the default');
+        for (const [index, x] of [0, 2000, 4000].entries()) {
+          const copy = tableAt(doc, x);
+          const position = copy?.attributeOverrides?.PLADS?.position;
+          assert(copy?.attributes?.PLADS === String(index + 1), 'BSAVE must preserve each imported attribute value');
+          assert(position && Math.abs(position.x - x - pastedField.position.x) < 1e-6 && Math.abs(position.y - pastedField.position.y) < 1e-6,
+            `BSAVE must move the imported value on table ${index + 1}, got ${JSON.stringify(position)}`);
+        }
+        assert(!tableAt(doc, 6000)?.attributeOverrides?.PLADS?.position, 'The older copy must still inherit its field position');
+        await capture('bsave-field-positions-on-all-copies');
+        assert(!doc.blocks.SKRIVEBORD.entities.some((e) => e.type === 'text' && e.text === 'PLADS'), 'The BEDIT label must not become loose text in the definition');
+        const undoAfterSave = (await summary()).undoDepth;
+        await clickWorld(2800, 0);
+        await waitRaf(page);
+        const afterSaveClick = await summary();
+        assert(afterSaveClick.selectionIds.includes(tableAt(doc, 2000).id) && afterSaveClick.undoDepth === undoAfterSave,
+          'The first click after BSAVE must select the table without committing the old field grip');
+        await undo();
+        assert((await getActiveDoc(page)).blocks.SKRIVEBORD.attDefs.find((a) => a.tag === 'PLADS').position.x === 800,
+          'One Undo must restore the field position before BEDIT');
+        await page.keyboard.press('Control+y');
+        await waitRaf(page);
         // BCLOSE with unsaved changes asks in the bar; Discard keeps the block unchanged.
         await escAll();
         await clickWorld(800, 0);
@@ -381,12 +593,21 @@ export default {
         await submitCli(page, '100,200');
         await submitCli(page, '300,200');
         await submitCli(page, '');
+        await clickWorld(pastedField.position.x + 26, pastedField.position.y + 45);
+        await clickWorld(pastedField.position.x, pastedField.position.y);
         await page.locator('button', { hasText: /^Cancel \(BCLOSE\)$/ }).first().click();
         await page.locator('[data-testid="bclose-confirm"]').waitFor({ state: 'visible', timeout: 3000 });
+        await capture('bclose-confirm-discard');
         await page.locator('[data-testid="bclose-discard-btn"]').click();
         await waitRaf(page);
         doc = await getActiveDoc(page);
         assert(doc.blocks.SKRIVEBORD.entities.length === before + 1, 'BCLOSE › Discard must keep the saved block unchanged');
+        const undoAfterDiscard = (await summary()).undoDepth;
+        await clickWorld(2800, 0);
+        await waitRaf(page);
+        const afterDiscardClick = await summary();
+        assert(afterDiscardClick.selectionIds.includes(tableAt(doc, 2000).id) && afterDiscardClick.undoDepth === undoAfterDiscard,
+          'The first click after BCLOSE must select the table without committing the discarded field grip');
         return `BSAVE added 1 line to all copies; BCLOSE asked and discarded (${before + 1} block objects)`;
       });
 
@@ -394,29 +615,32 @@ export default {
       await recordStep('Save a block as a file (WBLOCK)', 'Click table > WBlock; WBlock > Objects I pick > Enter > base point', 'Noun-First + Verb-First', async () => {
         await escAll();
         await clickWorld(2800, 0);
-        let dlP = page.waitForEvent('download', { timeout: 8000 });
-        await clickRibbonTool(page, /^WBlock$/i);
-        let dl = await dlP;
+        // The notice expires on its own. Observe it when the save fires, before reading the downloaded file.
+        const notice = page.getByTestId('file-notice').filter({ hasText: 'SKRIVEBORD.dwg' });
+        let [dl] = await Promise.all([
+          page.waitForEvent('download', { timeout: 8000 }),
+          notice.waitFor({ state: 'visible', timeout: 8000 }).then(() => capture('wblock-download-notice')),
+          clickRibbonTool(page, /^WBlock$/i),
+        ]);
         let bytes = fs.readFileSync(await dl.path());
         assert(bytes.subarray(0, 6).toString('latin1') === 'AC1015', `WBLOCK must write DWG R2000 (AC1015), got "${bytes.subarray(0, 6).toString('latin1')}" (AC1004 no longer allowed)`);
         assert(dl.suggestedFilename() === 'SKRIVEBORD.dwg', `File name must be the block name (got ${dl.suggestedFilename()})`);
         wblockFile = path.join(tmpDir, 'SKRIVEBORD.dwg');
         fs.writeFileSync(wblockFile, bytes); // reopened in Desk2D at the end (field + block checked after a real round trip)
-        await page.locator('[data-testid="file-notice"]').waitFor({ state: 'visible', timeout: 3000 });
-        assert(/SKRIVEBORD\.dwg/.test(await page.locator('[data-testid="file-notice"]').innerText()), 'An on-screen notice must name the saved file');
 
         // Verb-first: nothing selected → dialog → pick objects on canvas → Enter → click base point.
         await escAll();
         await clickRibbonTool(page, /^WBlock$/i);
         await page.locator('[data-testid="wblock-src-selection"]').check();
         await page.locator('[data-testid="wblock-filename"]').fill('two-tables');
+        await capture('wblock-source-dialog');
         await page.locator('[data-testid="wblock-pick-objects-btn"]').click();
         await waitNoModal();
         await waitCmd('WBLOCK');
         await clickWorld(800, 0);
         await clickWorld(2800, 0);
         await submitCli(page, '');
-        dlP = page.waitForEvent('download', { timeout: 8000 });
+        const dlP = page.waitForEvent('download', { timeout: 8000 });
         await clickWorld(0, 0);
         dl = await dlP;
         bytes = fs.readFileSync(await dl.path());
@@ -448,6 +672,9 @@ export default {
         await (await chooserP).setFiles(archPath);
         await waitCmd('XATTACH');
         assert((await summary()).activeCommand?.prompt?.includes('Enter for 0,0'), 'XATTACH must offer Enter = 0,0');
+        const ghostPoint = await worldToPagePoint(page, 200, 300);
+        await page.mouse.move(ghostPoint.x, ghostPoint.y);
+        await capture('xattach-ghost-and-origin');
         await page.keyboard.press('Enter'); // focus is on the command line already
         await waitNoCmd();
         let doc = await getActiveDoc(page);
@@ -469,10 +696,17 @@ export default {
         await waitCmd('XATTACH');
         await page.locator('.cli-opt-chip', { hasText: /^Scale/ }).first().click();
         await submitCli(page, '0.5');
-        await clickWorld(5000, -1500);
+        await waitFor('Xref placement at scale 0.5', () => {
+          const command = window.__DESK2D_TEST__.getStateSummary().activeCommand;
+          return command?.mode === 'PLACE' && command.prompt.includes('Scale 0.5');
+        }, null);
+        // Test an arbitrary placement point on clear canvas, away from OSNAP targets.
+        await clickWorld(3400, -850);
+        await waitNoCmd();
         doc = await getActiveDoc(page);
-        const scaled = doc.entities.filter((e) => e.type === 'xref').find((x) => Math.abs(x.position.x - 5000) < 12 && Math.abs(x.position.y + 1500) < 12);
-        assert(scaled && Math.abs(scaled.scaleX - 0.5) < 1e-9, `Scaled Xref must be placed at the click with scale 0.5 (got ${JSON.stringify(scaled && { p: scaled.position, s: scaled.scaleX })})`);
+        const placed = doc.entities.filter((e) => e.type === 'xref').map((x) => ({ p: x.position, s: x.scaleX }));
+        const scaled = placed.find((x) => Math.abs(x.p.x - 3400) < 15 && Math.abs(x.p.y + 850) < 15);
+        assert(scaled && Math.abs(scaled.s - 0.5) < 1e-9, `Scaled Xref must be placed at the click with scale 0.5 (got ${JSON.stringify(placed)})`);
         await undo();
         doc = await getActiveDoc(page);
         assert(doc.entities.filter((e) => e.type === 'xref').length === 1, 'One undo must remove the last attach');
@@ -490,7 +724,8 @@ export default {
         let doc = await getActiveDoc(page);
         let xr = doc.entities.find((e) => e.type === 'xref');
         assert(xr?.clipPolygon?.length === 4, 'XCLIP must clip the Xref to 4 corners');
-        assert(Math.min(...xr.clipPolygon.map((p) => p.x)) <= -499 && Math.max(...xr.clipPolygon.map((p) => p.x)) >= 4199, `Clip corners wrong: ${JSON.stringify(xr.clipPolygon)}`);
+        assert(Math.abs(Math.min(...xr.clipPolygon.map((p) => p.x)) + 500) < 15 && Math.abs(Math.max(...xr.clipPolygon.map((p) => p.x)) - 4200) < 15, `Clip corners wrong: ${JSON.stringify(xr.clipPolygon)}`);
+        await capture('xclip-result');
         // Noun-first: Xref selected → corners straight away; Off removes the clip.
         await escAll();
         await clickWorld(3000, -200);
@@ -511,6 +746,7 @@ export default {
       await recordStep('Bind an Xref (XREF / XBIND)', 'Insert > Xrefs > Insert; XBIND > click Xref > Bind', 'Verb-First + Dialog', async () => {
         await escAll();
         await clickRibbonTool(page, /^Xrefs$/i);
+        await capture('xref-manager');
         await page.locator('.modal-card button', { hasText: /^Insert$/ }).first().click();
         await waitRaf(page);
         let doc = await getActiveDoc(page);
@@ -522,9 +758,11 @@ export default {
         doc = await getActiveDoc(page);
         assert(doc.entities.some((e) => e.type === 'xref'), 'Undo must bring the Xref back');
         await escAll();
-        await submitCli(page, 'XBIND');
+        await clickRibbonTool(page, /^Bind Xref$/i);
         await waitCmd('XBIND');
         await clickWorld(3000, -200);
+        assert(await page.locator('.cli-opt-chip', { hasText: /^Insert/ }).isVisible(), 'Bind Xref must present the Insert option after a canvas pick');
+        await capture('xbind-mode-choice');
         await page.locator('.cli-opt-chip', { hasText: /^Bind/ }).first().click();
         await waitNoCmd();
         doc = await getActiveDoc(page);
@@ -545,10 +783,15 @@ export default {
         assert(lines.length >= 4, `The reopened file must contain the table outline (got ${doc.entities.map((e) => e.type).join(',')})`);
         const fieldDefs = doc.blocks.SKRIVEBORD?.attDefs ?? [];
         assert(
-          (doc.blocks.SKRIVEBORD?.attDefs ?? []).some((a) => a.tag === 'PLADS' && Math.abs(a.height - 120) < 1e-6),
+          fieldDefs.some((a) => a.tag === 'PLADS' && a.defaultValue === '?' && Math.abs(a.height - 120) < 1e-6),
           `The reopened WBLOCK file must keep the field PLADS (blocks: ${Object.keys(doc.blocks).join(',')}; ${fieldDefs.length} field/text objects)`,
         );
-        return `Reopened SKRIVEBORD.dwg: ${lines.length} outline objects, field PLADS present`;
+        const label = doc.entities.find((e) => e.type === 'text' && e.text === 'PLADS');
+        assert(label && !doc.entities.some((e) => e.type === 'text' && e.text === '?'), 'The model space field must display PLADS instead of its default');
+        assert(doc.blocks.SKRIVEBORD?.dynamicParams?.some((p) => p.name === 'Width'), 'The named block must keep the Width grip');
+        assert(await canvasPatch(label.position.x, label.position.y - 5, label.position.x + 390, label.position.y + 130) > 25,
+          'The reopened file must draw the field name on the canvas');
+        return `Reopened SKRIVEBORD.dwg: ${lines.length} outline objects, visible field name PLADS, default value and Width grip preserved`;
       });
 
       // 13. Title blocks live on layouts: ATTDEF + ATTEDIT clicks land on the paper sheet (not a pan).

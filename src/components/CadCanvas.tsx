@@ -11,6 +11,7 @@ import { BBox, bboxCenter, bboxFromRect, bboxSize, dist, isBBoxValid, Point2D } 
 import {
   applyDynamicGripAction,
   applyEntityGripMove,
+  BlockAttributeDef,
   CadDocument,
   CameraState,
   computeQuickMeasure,
@@ -113,6 +114,7 @@ interface CadCanvasProps {
   } | null;
   onActiveZoomChange?: (zoom: number) => void;
   onSaveBedit?: () => void;
+  blockEditorFields?: ReadonlyMap<string, BlockAttributeDef>;
   onCloseBedit?: () => void;
   /** When set, the BEDIT bar asks "discard unsaved block changes?" in place (no browser dialog). */
   beditCloseConfirm?: boolean;
@@ -167,6 +169,7 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
   zoomSignal,
   onActiveZoomChange,
   onSaveBedit,
+  blockEditorFields,
   onCloseBedit,
   beditCloseConfirm,
   onConfirmCloseBedit,
@@ -249,6 +252,7 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
   const [hoveredId, setHoveredId] = useState<string | null>(null);
   const [hoveredGrip, setHoveredGrip] = useState<ActiveGripState | null>(null);
   const [activeGrip, setActiveGrip] = useState<ActiveGripState | null>(null);
+  const blockGripPress = useRef<{ grip: ActiveGripState; screen: Point2D; pane: TiledPaneRect } | null>(null);
   const [selectionBox, setSelectionBox] = useState<SelectionBoxState | null>(null);
   const [contextMenu, setContextMenu] = useState<{ x: number; y: number } | null>(null);
 
@@ -389,22 +393,33 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
     else setPaneCameras((prev) => ({ ...prev, [pane.index]: nextCam }));
   }, [zoomSignal, doc, activePaneIdx, paneCameras, size.width, size.height]);
 
-  // Escape / cancel signal from App clears any active grip drag, badge editor, or selection box immediately!
-  useEffect(() => {
-    if (cancelToken && cancelToken > 0) {
-      powerTrimRef.current = null;
-      setPowerTrimTrail(null);
-      setActiveGrip(null);
-      setHoveredGrip(null);
-      setSelectionBox(null);
-      setContextMenu(null);
-      setSnap(null);
-      setLiveInference(null);
-      setSelectedConstraintHit(null);
-      setQuickDimPending(null);
-      trackedPoints.current = [];
-    }
-  }, [cancelToken]);
+  // Canvas interaction belongs to the active editor session and ends when it is replaced or cancelled.
+  useLayoutEffect(() => {
+    powerTrimRef.current = null;
+    setPowerTrimTrail(null);
+    blockGripPress.current = null;
+    setActiveGrip(null);
+    setHoveredGrip(null);
+    setSelectionBox(null);
+    setContextMenu(null);
+    setSnap(null);
+    setLiveInference(null);
+    setSelectedConstraintHit(null);
+    setQuickDimPending(null);
+    trackedPoints.current = [];
+  }, [cancelToken, blockEditorFields]);
+
+  useLayoutEffect(() => {
+    if (!activeGrip) return;
+    const { entityId } = activeGrip;
+    if (selectedIds.has(entityId) && doc.entities.some((entity) => entity.id === entityId)) return;
+    // Cut, erase, and Undo can remove the owner without leaving the canvas or editor.
+    blockGripPress.current = null;
+    setActiveGrip(null);
+    setHoveredGrip(null);
+    setSnap(null);
+    trackedPoints.current = [];
+  }, [activeGrip, doc.entities, selectedIds]);
 
   // Track Ctrl key state for temporary live constraint inference suspension while drawing,
   // and handle capture-phase Delete/Escape on active constraint badges before App's global keydown runs!
@@ -1056,6 +1071,28 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
     return pickBestEntity(doc, wp, tol)?.id ?? null;
   };
 
+  const finishGripMove = (grip: ActiveGripState, wp: Point2D, paneCam: CameraState) => {
+    // Both click placement and drag-release use the event's pane/camera and a fresh snap.
+    const freshGripSnap =
+      typeof __FREE2DCAD_MUTANT_HARNESS__ !== 'undefined' && __FREE2DCAD_MUTANT_HARNESS__ && isMutantActive('M04_SNAP_DISABLED')
+        ? { point: wp, kind: null }
+        : resolveSnap(
+            wp, buildSnapDoc(doc), paneCam.zoom, grip.point,
+            trackedPoints.current, new Set([grip.entityId]), hoveredLineRef.current,
+          );
+    const rawTargetPt = freshGripSnap.point;
+    const targetPt =
+      typeof __FREE2DCAD_MUTANT_HARNESS__ !== 'undefined' && __FREE2DCAD_MUTANT_HARNESS__ && isMutantActive('M02_GRIP_DROP_OFFSET')
+        ? { x: rawTargetPt.x + 25, y: rawTargetPt.y }
+        : rawTargetPt;
+    if (grip.isDynamic) onDynamicGripCommit(grip.entityId, grip.gripId, targetPt);
+    else onGripCommit(grip.entityId, grip.gripId, targetPt);
+    blockGripPress.current = null;
+    setActiveGrip(null);
+    setSnap(null);
+    trackedPoints.current = [];
+  };
+
   const findConstraintBadgeAtScreen = (sp: Point2D, pane: TiledPaneRect): ConstraintBadgeHit | null => {
     if (doc.settings.showConstraints === false || (doc.constraints?.length ?? 0) === 0) return null;
     const paneCam = getPaneCamera(pane);
@@ -1489,33 +1526,7 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
 
     // Finish active grip move (standard OR Dynamic Block stretch/rotate!)
     if (activeGrip) {
-      // Resolve snap freshly against THIS clicked pane & camera (fixes DEFECT-04 stale frame-coalesced snap race!)
-      const gripSnapDoc = buildSnapDoc(doc);
-      const freshGripSnap =
-        typeof __FREE2DCAD_MUTANT_HARNESS__ !== 'undefined' && __FREE2DCAD_MUTANT_HARNESS__ && isMutantActive('M04_SNAP_DISABLED')
-          ? { point: wp, kind: null }
-          : resolveSnap(
-              wp,
-              gripSnapDoc,
-              paneCam.zoom,
-              activeGrip.point,
-              trackedPoints.current,
-              new Set([activeGrip.entityId]),
-              hoveredLineRef.current,
-            );
-      const rawTargetPt = freshGripSnap.point;
-      const targetPt =
-        typeof __FREE2DCAD_MUTANT_HARNESS__ !== 'undefined' && __FREE2DCAD_MUTANT_HARNESS__ && isMutantActive('M02_GRIP_DROP_OFFSET')
-          ? { x: rawTargetPt.x + 25, y: rawTargetPt.y }
-          : rawTargetPt;
-      if (activeGrip.isDynamic) {
-        onDynamicGripCommit(activeGrip.entityId, activeGrip.gripId, targetPt);
-      } else {
-        onGripCommit(activeGrip.entityId, activeGrip.gripId, targetPt);
-      }
-      setActiveGrip(null);
-      setSnap(null);
-      trackedPoints.current = [];
+      finishGripMove(activeGrip, wp, paneCam);
       return;
     }
 
@@ -1657,6 +1668,9 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
         onDynamicGripCommit(grip.entityId, grip.gripId, wp);
         return;
       }
+      if (grip.isDynamic || blockEditorFields?.has(grip.entityId)) {
+        blockGripPress.current = { grip, screen: sp, pane: targetPane };
+      }
       setActiveGrip(grip);
       return;
     }
@@ -1688,6 +1702,16 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
   };
 
   const handleMouseUp = (e: React.MouseEvent) => {
+    if (e.button === 0 && blockGripPress.current) {
+      const { grip, screen, pane } = blockGripPress.current;
+      blockGripPress.current = null;
+      const release = getLocalScreenPt(e);
+      if (activeGrip === grip && dist(screen, release) >= 6) {
+        finishGripMove(grip, paneScreenToWorld(release, pane), getPaneCamera(pane));
+      }
+      // Releasing at the grip keeps click-to-place active.
+      return;
+    }
     if (powerTrimRef.current && e.button === 0) {
       const st = powerTrimRef.current;
       powerTrimRef.current = null;
@@ -1858,7 +1882,10 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
       return;
     }
     if (activeGrip) {
+      blockGripPress.current = null;
       setActiveGrip(null);
+      setSnap(null);
+      trackedPoints.current = [];
       return;
     }
     if (selectionBox) {
@@ -2143,6 +2170,11 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
       }}
       onMouseUp={handleMouseUp}
       onMouseLeave={() => {
+        if (blockGripPress.current) {
+          blockGripPress.current = null;
+          setActiveGrip(null);
+          trackedPoints.current = [];
+        }
         if (powerTrimRef.current) {
           powerTrimRef.current = null;
           setPowerTrimTrail(null);
@@ -2199,9 +2231,14 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
         }`}
       >
         {activeBeditBlock && (
-          <div className="canvas-command-banner paper-banner" style={{ borderColor: '#22c55e' }}>
+          <div
+            className="canvas-command-banner paper-banner"
+            style={{ borderColor: '#22c55e' }}
+            onMouseDown={(e) => e.stopPropagation()}
+            onMouseUp={(e) => e.stopPropagation()}
+          >
             <span className="cmd-badge" style={{ background: '#22c55e' }}>BEDIT</span>
-            <span>Editing Block "{activeBeditBlock}" Geometry</span>
+            <span>Editing "{activeBeditBlock}"{blockEditorFields?.size ? ' · Select a field and move its grip' : ''}</span>
             {beditCloseConfirm ? (
               <>
                 <span role="alert" data-testid="bclose-confirm">Discard unsaved changes?</span>
