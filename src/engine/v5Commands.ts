@@ -146,8 +146,7 @@ export function tryStartV5Command(
     case 'DATALINK':
       return {
         nextState: null,
-        openDialog: 'v5Studio',
-        dialogTab: 'datalink',
+        openDialog: 'dataLink',
         logs: ['DATALINK: Opened CSV / TSV / Excel (.xlsx) Data Link Manager.'],
       };
 

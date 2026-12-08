@@ -224,9 +224,10 @@ type WorksheetFilter = 'geometry' | 'all' | 'layer';
 
 function worksheetOptions(state: ActiveCommandState, doc: CadDocument) {
   const filter = (state.mode as WorksheetFilter) || 'geometry';
-  if (filter === 'all') return { title: 'LIVE WORKSHEET', columns: WORKSHEET_COLUMNS };
-  if (filter === 'layer') return { title: `LIVE WORKSHEET — ${doc.currentLayer}`, filterLayer: doc.currentLayer, columns: WORKSHEET_COLUMNS };
-  return { title: 'LIVE WORKSHEET — GEOMETRY', filterTypes: GEOMETRY_TYPES, columns: WORKSHEET_COLUMNS };
+  const columns = { columns: WORKSHEET_COLUMNS, omitEmptyLabel: true };
+  if (filter === 'all') return { ...columns, title: 'LIVE WORKSHEET' };
+  if (filter === 'layer') return { ...columns, title: `LIVE WORKSHEET — ${doc.currentLayer}`, filterLayer: doc.currentLayer };
+  return { ...columns, title: 'LIVE WORKSHEET — GEOMETRY', filterTypes: GEOMETRY_TYPES };
 }
 
 export function buildWorksheetAt(state: ActiveCommandState, doc: CadDocument, at: Point2D) {
