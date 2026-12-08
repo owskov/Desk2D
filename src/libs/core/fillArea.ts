@@ -1,5 +1,5 @@
 import { booleanLoops2D, dist, filterHatchLoopsByIslandMode, Point2D, pointInPolygon, polygonArea, polygonBooleanArea } from '@geom/index';
-import type { CadDocument, CadEntity, CircleEntity, Layer } from './types';
+import type { CadDocument, CadEntity, Layer } from './types';
 import { detectEnclosedLoops, entityBBox, extractClosedLoop } from './entityOps';
 import { isEntityVisible } from './colors';
 import { detectEnclosedLoopsWithGapTol } from './v4ModifyOps';
@@ -236,26 +236,39 @@ interface FillComponent {
   holes: Point2D[][];
   area: number;
   box: { x0: number; y0: number; x1: number; y1: number };
-  circle?: CircleEntity;
 }
 
+const LEGACY_CIRCLE_MIN_SEGMENTS = 64;
+const LEGACY_CIRCLE_MAX_SEGMENTS = 512;
 export const REGION_CIRCLE_SEGMENTS = 256;
 
-/** A complete circle sampled by REGION may have more vertices than its kept source. */
-function matchesRegionCircle(loop: readonly Point2D[], circle?: CircleEntity): boolean {
-  if (!circle || loop.length !== REGION_CIRCLE_SEGMENTS) return false;
-  const { center, radius } = circle;
-  const step = (2 * Math.PI) / REGION_CIRCLE_SEGMENTS;
-  const chord = 2 * radius * Math.sin(step / 2);
-  const tolerance = Math.max(1e-9, radius * 2e-6);
-  return loop.every((p, i) =>
-    Math.abs(dist(p, center) - radius) <= tolerance &&
-    Math.abs(dist(p, loop[(i + 1) % loop.length]) - chord) <= tolerance,
-  );
+function isUniformCircleSample(loop: readonly Point2D[], x: number, y: number, radius: number, tol: number): boolean {
+  const chord = 2 * radius * Math.sin(Math.PI / loop.length);
+  const turn = (p: Point2D, q: Point2D) => Math.sign((p.x - x) * (q.y - y) - (p.y - y) * (q.x - x));
+  const sign = turn(loop[0], loop[1]);
+  return sign !== 0 && loop.every((p, i) => {
+    const next = loop[(i + 1) % loop.length];
+    return Math.abs(Math.hypot(p.x - x, p.y - y) - radius) <= tol
+      && Math.abs(dist(p, next) - chord) <= tol
+      && turn(p, next) === sign;
+  });
 }
 
-function samePieceOutline(loop: readonly Point2D[], piece: FillComponent): boolean {
-  return matchesRegionCircle(loop, piece.circle) || sameLoop(loop, piece.outer);
+/** Match old and new full-circle boundaries, even after their source circle was replaced or exported. */
+function sameSampledRegionCircle(a: readonly Point2D[], b: readonly Point2D[]): boolean {
+  if (a.length !== REGION_CIRCLE_SEGMENTS && b.length !== REGION_CIRCLE_SEGMENTS) return false;
+  const otherCount = a.length === REGION_CIRCLE_SEGMENTS ? b.length : a.length;
+  if (otherCount < LEGACY_CIRCLE_MIN_SEGMENTS || otherCount > LEGACY_CIRCLE_MAX_SEGMENTS) return false;
+  const reference = a.length === REGION_CIRCLE_SEGMENTS ? a : b;
+  const other = reference === a ? b : a;
+  // The new sample count is even, so its opposite samples give the centre at any orientation.
+  const first = reference[0];
+  const opposite = reference[reference.length / 2];
+  const x = first.x + (opposite.x - first.x) / 2;
+  const y = first.y + (opposite.y - first.y) / 2;
+  const radius = dist(first, opposite) / 2;
+  const tol = Math.max(1e-9, radius * 1e-8, Math.max(Math.abs(x), Math.abs(y)) * Number.EPSILON * 8);
+  return radius > tol && isUniformCircleSample(other, x, y, radius, tol) && isUniformCircleSample(reference, x, y, radius, tol);
 }
 
 function loopBox(l: readonly Point2D[]) {
@@ -275,6 +288,7 @@ function sameLoop(a: readonly Point2D[], b: readonly Point2D[]): boolean {
   // vertex-on-edge comparison below is O(n·m) and a 6000-vertex region compared with itself took ~1 s.
   if (a === b) return true;
   if (sameVertices(a, b)) return true;
+  if (sameSampledRegionCircle(a, b)) return true;
   const aa = Math.abs(polygonArea(a));
   const ab = Math.abs(polygonArea(b));
   if (Math.abs(aa - ab) > Math.max(1e-6, aa * 0.005)) return false;
@@ -414,11 +428,12 @@ export function groupSelectedFillAreas(ents: readonly CadEntity[]): Point2D[][][
     const loops = entityFillLoops(e);
     if (!loops) continue;
     for (const c of componentsOf(loops)) {
-      if (e.type === 'circle') c.circle = e;
-      const dup = comps.findIndex((o) => sameBoxAndArea(o, c) && (matchesRegionCircle(c.outer, o.circle) || samePieceOutline(o.outer, c)));
-      if (dup < 0) comps.push(c);
-      else if (c.holes.length > comps[dup].holes.length) comps[dup] = c; // keep the one that knows its holes
-      else if (c.holes.length === comps[dup].holes.length && matchesRegionCircle(c.outer, comps[dup].circle)) comps[dup] = c;
+      const dup = comps.findIndex((o) => sameSampledRegionCircle(o.outer, c.outer) || (sameBoxAndArea(o, c) && sameLoop(o.outer, c.outer)));
+      const prior = comps[dup];
+      if (!prior) comps.push(c);
+      // Keep known holes first, then the finer boundary when both represent the same circle.
+      else if (c.holes.length > prior.holes.length
+        || (c.holes.length === prior.holes.length && c.outer.length > prior.outer.length && sameSampledRegionCircle(c.outer, prior.outer))) comps[dup] = c;
     }
   }
   // 2. Pieces that overlap each other without nesting are one piece: the Boolean union of their complete
@@ -469,7 +484,8 @@ export function groupSelectedFillAreas(ents: readonly CadEntity[]): Point2D[][][
   // is counted once, through that piece — otherwise an island inside it would sit one level too deep.
   const samePieceAs = (h: Point2D[], hb: LoopBox, o: FillComponent) => {
     const tol = Math.max(1e-9, Math.hypot(hb.x1 - hb.x0, hb.y1 - hb.y0) * 1e-6);
-    return comps.some((m) => m !== o && boxContains(m.box, hb, tol) && boxContains(hb, m.box, tol) && samePieceOutline(h, m));
+    return comps.some((m) => m !== o && (sameSampledRegionCircle(h, m.outer)
+      || (boxContains(m.box, hb, tol) && boxContains(hb, m.box, tol) && sameLoop(h, m.outer))));
   };
   const pieceHoles = comps
     .flatMap((o) => o.holes.map((h) => ({ o, h, box: loopBox(h) })))
@@ -477,7 +493,7 @@ export function groupSelectedFillAreas(ents: readonly CadEntity[]): Point2D[][][
   const depth = comps.map(
     (c) =>
       comps.filter((o) => containsPiece(o, c)).length +
-      pieceHoles.filter((x) => x.o !== c && boxContains(x.box, c.box, 1e-9) && !samePieceOutline(x.h, c) && loopInside(c.outer, x.h)).length,
+      pieceHoles.filter((x) => x.o !== c && boxContains(x.box, c.box, 1e-9) && !sameLoop(x.h, c.outer) && loopInside(c.outer, x.h)).length,
   );
   const areas = new Map<FillComponent, Point2D[][]>();
   comps.forEach((c, i) => {
@@ -495,12 +511,13 @@ export function groupSelectedFillAreas(ents: readonly CadEntity[]): Point2D[][][
     const host: FillComponent = best;
     // The cutter's own holes are islands inside the cutout (a selected ring cuts a ring, not a disk).
     // Already a hole of that piece (e.g. the kept cutter circle of a SUBTRACT): only its islands are new.
-    if (!host.holes.some((h) => samePieceOutline(h, c))) areas.get(host)!.push(c.outer);
+    if (!host.holes.some((h) => sameLoop(h, c.outer))) areas.get(host)!.push(c.outer);
     // (An island that is also its own selected piece is already filled once: not added twice.)
     for (const h of c.holes) {
       const hb = loopBox(h);
       const tol = Math.max(1e-9, Math.hypot(hb.x1 - hb.x0, hb.y1 - hb.y0) * 1e-6);
-      if (!comps.some((o) => boxContains(o.box, hb, tol) && boxContains(hb, o.box, tol) && samePieceOutline(h, o))) areas.get(host)!.push(h);
+      if (!comps.some((o) => sameSampledRegionCircle(h, o.outer)
+        || (boxContains(o.box, hb, tol) && boxContains(hb, o.box, tol) && sameLoop(o.outer, h)))) areas.get(host)!.push(h);
     }
   });
   return [...areas.values()].map(normalizeFillLoops);
@@ -617,7 +634,9 @@ export function countSelectedHoles(ents: readonly CadEntity[], areas: readonly P
     const hit = componentsOf(loops).some((c) => {
       const tol = Math.max(1e-9, Math.hypot(c.box.x1 - c.box.x0, c.box.y1 - c.box.y0) * 1e-6);
       // An island inside a hole is its own filled area, not a hole.
-      if (outers.some((o) => boxContains(o.box, c.box, tol) && boxContains(c.box, o.box, tol) && sameLoop(o.l, c.outer))) return false;
+      if (outers.some((o) => sameSampledRegionCircle(o.l, c.outer)
+        || (boxContains(o.box, c.box, tol) && boxContains(c.box, o.box, tol) && sameLoop(o.l, c.outer)))) return false;
+      if (holes.some((x) => sameSampledRegionCircle(x.h, c.outer))) return true;
       const around = holes.filter((x) => boxContains(x.box, c.box, tol));
       if (around.some((x) => sameLoop(x.h, c.outer))) return true;
       return around.some((x) => polygonBooleanArea(booleanLoops2D([c.outer], [x.h], 'intersect')) >= 0.99 * c.area);

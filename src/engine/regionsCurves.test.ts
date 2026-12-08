@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it } from 'vitest';
-import { distPointToSegment, Point2D, polygonBooleanArea } from '@geom/index';
+import { distPointToSegment, Point2D, polygonBooleanArea, sampleArc } from '@geom/index';
 import {
   BlockDefinition,
   CadDocument,
@@ -10,6 +10,8 @@ import {
   groupSelectedFillAreas,
   InsertEntity,
   isEntityVisible,
+  pointInLoops,
+  countSelectedHoles,
   resetFillAreaHoverCache,
   resolveInsertEntities,
   sampleSplineEntity,
@@ -90,6 +92,47 @@ describe('REGION & 2D booleans — verb-first, keep originals, clear messages', 
       expect(fills[0]).toHaveLength(2);
       expect(polygonBooleanArea(fills[0])).toBeCloseTo(polygonBooleanArea(region.loops), 5);
     }
+  });
+
+  it.each([
+    { radius: 40, keep: false },
+    { radius: 40, keep: true },
+    { radius: 500, keep: true },
+  ])('matches a legacy DXF hole with its finer REGION (radius $radius, keep originals $keep)', async ({ radius, keep }) => {
+    const { writeDxf, parseDxf } = await import('@dxf/index');
+    const doc = gardenDoc();
+    doc.entities = [rect('slab', 0, 0, radius * 10, radius * 8), circle('cutter', radius * 5, radius * 4, radius)];
+    const slab = doc.entities.find((e) => e.type === 'polyline')!;
+    const cutter = doc.entities.find((e) => e.type === 'circle')!;
+    const startAngle = radius === 500 ? Math.PI / 66 : 0;
+    const oldHole = sampleArc({ center: cutter.center, radius: cutter.radius, startAngle, endAngle: startAngle + 2 * Math.PI }, 48).slice(0, -1).reverse();
+    doc.entities.push({ ...base, id: 'legacy-slab', type: 'region', loops: [slab.vertices, oldHole] });
+    const legacy = parseDxf(writeDxf(doc), 'legacy.dxf');
+    const source = legacy.entities.find((e) => e.type === 'circle')!;
+    const mixed = apply(legacy, finishPickedBoolean('REGION', legacy, [source.id], keep));
+    const picked = new Set(mixed.entities.map((e) => e.id));
+    const gradient = apply(mixed, startCommand('GRADIENT', mixed, picked)).entities.find((e) => e.type === 'gradient')!;
+    expect(gradient.loops).toHaveLength(2);
+    expect(pointInLoops(source.center, gradient.loops)).toBe(false);
+    const fillAreas = groupSelectedFillAreas(mixed.entities);
+    expect(fillAreas).toHaveLength(1);
+    expect(fillAreas[0]).toHaveLength(2);
+    expect(pointInLoops(source.center, fillAreas[0])).toBe(false);
+    // A genuinely smaller concentric shape must still be a filled island.
+    const island = circle('island', source.center.x, source.center.y, source.radius - 0.1);
+    expect(groupSelectedFillAreas([...mixed.entities, island]).some((area) => pointInLoops(source.center, area))).toBe(true);
+  });
+
+  it('does not count the retained outline of an island as a SuperHatch hole', () => {
+    const doc = gardenDoc();
+    const cut = apply(doc, finishPickedBoolean('SUBTRACT', doc, ['terrace', 'tree']));
+    const island = circle('island', 200, 150, 10);
+    cut.entities.push(island);
+    const mixed = apply(cut, finishPickedBoolean('REGION', cut, [island.id], true));
+    const areas = groupSelectedFillAreas(mixed.entities);
+    expect(areas).toHaveLength(2);
+    expect(areas.filter((area) => pointInLoops({ x: 200, y: 150 }, area))).toHaveLength(1);
+    expect(countSelectedHoles(mixed.entities, areas)).toBe(0);
   });
 
   it('REGION without a selection asks for shapes, then converts them on Enter', () => {
