@@ -188,7 +188,7 @@ function withRegion(doc: CadDocument, pt: Point2D, traced: Point2D[][] | null): 
 function withCircularShape(doc: CadDocument, point: Point2D, current: Point2D[][] | null): Point2D[][] | null {
   if (!doc.entities.some((e) => e.type === 'region' && isEntityVisible(e, doc))) return current;
   let best = current;
-  let bestArea = current ? polygonBooleanArea(current) : Infinity;
+  let bestArea: number | undefined;
   for (const entity of doc.entities) {
     if (entity.type !== 'circle' || !isEntityVisible(entity, doc) || dist(point, entity.center) >= entity.radius) continue;
     const loops = fillAreaOfShape(doc, entity);
@@ -197,11 +197,17 @@ function withCircularShape(doc: CadDocument, point: Point2D, current: Point2D[][
       const currentOuter = outerOf(best);
       if (!sameLoop(loops[0], currentOuter) && !loopNearlyInside(loops[0], currentOuter)) continue;
     }
-    const area = polygonBooleanArea(loops);
     const previous = best;
     const equivalent = previous?.length === loops.length && loops.every((l) => previous.some((b) => sameLoop(l, b)));
-    const preferFiner = equivalent && loops.reduce((n, l) => n + l.length, 0) > previous.reduce((n, l) => n + l.length, 0);
-    if (preferFiner || (!equivalent && area <= bestArea)) {
+    if (equivalent) {
+      if (loops.reduce((n, l) => n + l.length, 0) > previous.reduce((n, l) => n + l.length, 0)) {
+        best = loops;
+        bestArea = undefined;
+      }
+      continue;
+    }
+    const area = polygonBooleanArea(loops);
+    if (!previous || area <= (bestArea ??= polygonBooleanArea(previous))) {
       bestArea = area;
       best = loops;
     }
