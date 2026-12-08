@@ -1741,6 +1741,7 @@ html, body, #root {
 }
 .modal-body input[type="text"],
 .modal-body input[type="number"],
+.modal-body .alias-shortcut-filter,
 .modal-body select,
 .modal-body textarea {
   background: var(--bg-chrome);
@@ -1749,6 +1750,10 @@ html, body, #root {
   border-radius: 4px;
   padding: 6px 8px;
   font-size: 12px;
+}
+.alias-shortcut-filter {
+  margin: 6px 0;
+  width: 100%;
 }
 .span-2 {
   grid-column: span 2;
@@ -5993,6 +5998,13 @@ html, body, #root {
   gap: 6px;
   flex-wrap: wrap;
 }
+.split-active-source {
+  white-space: nowrap;
+}
+.split-profile-modified {
+  color: var(--text-dim);
+  font-size: 11px;
+}
 .split-ext-chip {
   display: inline-flex;
   align-items: center;
@@ -6139,8 +6151,9 @@ html, body, #root {
   flex-wrap: wrap;
   gap: 8px;
 }
-.split-frame-chip {
+.modal-split-parts .split-frame-chip {
   display: inline-flex;
+  flex-direction: row;
   align-items: center;
   gap: 5px;
   font-size: 11.5px;
@@ -6202,7 +6215,12 @@ html, body, #root {
   display: flex;
   gap: 4px;
 }
-.split-quick-action {
+.split-quick-checks .split-sheet-notes-btn {
+  flex: none;
+  white-space: nowrap;
+}
+.modal-split-parts .split-quick-action {
+  flex-direction: row;
   display: flex;
   align-items: center;
   gap: 6px;
@@ -6478,8 +6496,9 @@ html, body, #root {
   grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 6px;
 }
-.split-inline-check {
+.modal-split-parts .split-inline-check {
   display: inline-flex;
+  flex-direction: row;
   align-items: center;
   gap: 6px;
   font-size: 11.5px;
@@ -6519,8 +6538,9 @@ html, body, #root {
   flex-direction: column;
   gap: 6px;
 }
-.split-radio-card {
+.modal-split-parts .split-radio-card {
   display: flex;
+  flex-direction: row;
   align-items: flex-start;
   gap: 8px;
   padding: 7px 9px;
@@ -6644,6 +6664,17 @@ html, body, #root {
   font-size: 12px;
   border-bottom: 1px solid var(--amber);
 }
+.split-clean-targets {
+  flex: 1 0 100%;
+  max-height: min(160px, 23vh);
+  overflow: auto;
+  margin: 0;
+  padding-inline-start: 22px;
+  overflow-wrap: anywhere;
+}
+.split-clean-targets li + li {
+  margin-top: 4px;
+}
 .split-swatch-btn {
   width: 24px;
   height: 24px;
@@ -6720,4 +6751,149 @@ div.ribbon-smart-wide {
 .cad-tool-btn.large.ribbon-slideout-trigger {
   max-width: 46px;
   min-width: 30px;
+}
+
+/* ---------- SCRIPT CONSOLE (Scripts & Macros dock: .scr / LISP / JavaScript) ---------- */
+.script-dock {
+  width: 380px;
+}
+.script-dock-body {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  font-size: 12px;
+}
+.script-lang-tabs {
+  display: flex;
+  gap: 4px;
+  flex-wrap: wrap;
+}
+.script-intro {
+  margin: 0;
+}
+.script-toolbar {
+  flex-wrap: wrap;
+  gap: 4px;
+}
+.script-example-select {
+  max-width: 170px;
+}
+.script-example-select,
+.script-context select {
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  background: var(--bg-canvas);
+  color: var(--text-main);
+}
+.script-file-name {
+  margin: 0;
+  flex-shrink: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.script-editor {
+  display: flex;
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  background: var(--bg-canvas);
+  min-height: min(108px, 12vh);
+  height: 38vh;
+  overflow: hidden;
+}
+.script-gutter {
+  flex: 0 0 auto;
+  min-width: 30px;
+  padding: 6px 4px 6px 0;
+  text-align: right;
+  font-family: var(--font-mono);
+  font-size: 12px;
+  line-height: 18px;
+  color: var(--text-muted);
+  background: var(--bg-panel-alt);
+  border-right: 1px solid var(--border);
+  overflow: hidden;
+  user-select: none;
+}
+.script-editor textarea {
+  flex: 1;
+  min-width: 0;
+  resize: none;
+  border: none;
+  outline: none;
+  padding: 6px 8px;
+  font-family: var(--font-mono);
+  font-size: 12px;
+  line-height: 18px;
+  white-space: pre;
+  overflow: auto;
+  background: var(--bg-canvas);
+  color: var(--text-main);
+  tab-size: 2;
+}
+.script-editor textarea:focus-visible {
+  box-shadow: inset 0 0 0 2px var(--focus);
+}
+.script-context {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.script-context .prop-hint {
+  margin: 0;
+}
+.script-output {
+  flex: 0 0 auto;
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  background: var(--bg-chrome);
+  padding: 6px 8px;
+  max-height: clamp(80px, 13vh, 140px);
+  overflow: auto;
+  font-family: var(--font-mono);
+  font-size: 11.5px;
+  line-height: 16px;
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+.script-out-ok {
+  color: var(--green);
+}
+.script-out-error {
+  color: var(--red);
+  font-weight: 600;
+}
+.script-out-info {
+  color: var(--text-main);
+}
+.script-newcmds {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  align-items: center;
+}
+.script-newcmds .check-inline {
+  display: inline-flex;
+}
+.script-startup-name,
+.script-startup-status {
+  overflow-wrap: anywhere;
+}
+.script-details summary {
+  cursor: pointer;
+  color: var(--text-dim);
+}
+.script-api {
+  margin: 4px 0 0;
+  font-size: 11px;
+  white-space: pre-wrap;
+  background: var(--bg-chrome);
+  padding: 6px;
+  border-radius: 4px;
+  color: var(--text-main);
+}
+@media (max-width: 720px) {
+  .script-dock {
+    width: min(380px, calc(100vw - 24px));
+  }
 }

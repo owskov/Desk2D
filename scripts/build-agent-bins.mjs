@@ -1,3 +1,4 @@
+import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { build } from 'esbuild';
@@ -34,6 +35,15 @@ const commonOptions = {
     __FREE2DCAD_MUTANT_HARNESS__: 'false',
   },
   alias: aliasMap,
+  plugins: [{
+    name: 'js-macro-bootstrap',
+    setup(plugin) {
+      // Match Vite's ?raw import when the shared scripting code is bundled for Node.
+      plugin.onLoad({ filter: /[\\/]jsMacroFrame\.js$/ }, ({ path: file, suffix }) => {
+        if (suffix === '?raw') return { contents: fs.readFileSync(file, 'utf8'), loader: 'text' };
+      });
+    },
+  }],
   // Keep LibreDWG WASM external so Node resolves `node_modules/@mlightcad/libredwg-web/wasm` cleanly
   external: ['@mlightcad/libredwg-web'],
   logLevel: 'info',

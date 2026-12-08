@@ -117,7 +117,7 @@ import {
   rerouteConnectedWires,
   resolveBlockPinWorldPosition,
 } from '@niche/index';
-import { applyJsPluginDelta, runSandboxedJsPlugin, tryApplyJsPluginDelta } from '@scripting/index';
+import { applyJsPluginDelta, applyMacroOps, tryApplyJsPluginDelta } from '@scripting/index';
 import {
   AgentSessionManager,
   buildMarkupAssistTrace,
@@ -688,15 +688,11 @@ describe('Desk2D v4.0 Complete 46-Feature Suite (FR-001 – FR-046)', () => {
     const doc = createBlankDocument();
 
     // FR-045 Valid sandboxed plugin
-    const okRun = runSandboxedJsPlugin('cad.addLine(0,0,50,0); cad.addCircle(25,25,10); cad.log("done");', doc);
+    // (Real-JS worker isolation itself is covered in src/libs/scripting/jsMacroSandbox.test.ts.)
+    const okRun = applyMacroOps(doc, [{ op: 'add', kind: 'line', x1: 0, y1: 0, x2: 50, y2: 0 }, { op: 'add', kind: 'circle', cx: 25, cy: 25, r: 10 }], ['done']);
     expect(okRun.ok).toBe(true);
     expect(okRun.createdIds).toHaveLength(2);
     expect(okRun.logs).toEqual(['done']);
-
-    // FR-045 Security blocks
-    expect(runSandboxedJsPlugin('fetch("https://evil.test")', doc).ok).toBe(false);
-    expect(runSandboxedJsPlugin('globalThis.x = 1', doc).ok).toBe(false);
-    expect(runSandboxedJsPlugin('({}).constructor.constructor("return 1")()', doc).ok).toBe(false);
 
     // FR-046 Natural selection & batch modify (dry-run & apply)
     let aiDoc = createBlankDocument();
@@ -748,14 +744,14 @@ describe('Desk2D v4.0 Complete 46-Feature Suite (FR-001 – FR-046)', () => {
     const doc = createBlankDocument('Hardening', 'mm');
 
     // 1. JS Sandbox escape & DoS defenses (zero new Function / zero eval!)
-    expect(runSandboxedJsPlugin('cad["con"+"structor"]["con"+"structor"]("return 1")()', doc).ok).toBe(false);
-    expect(runSandboxedJsPlugin('const f = cad.addLine["constructor"]; f("return 1")()', doc).ok).toBe(false);
-    expect(runSandboxedJsPlugin('while (true) {}', doc, { maxSteps: 500 }).ok).toBe(false);
-    expect(runSandboxedJsPlugin('const o = {}; o["__proto__"]["polluted"] = 1;', doc).ok).toBe(false);
+    // Main-thread re-validation of untrusted macro output (worker isolation: jsMacroSandbox.test.ts)
+    expect(applyMacroOps(doc, [{ op: 'add', kind: 'line', x1: Infinity, y1: 0, x2: 1, y2: 1 }]).ok).toBe(false);
+    expect(applyMacroOps(doc, [{ op: '__proto__' }]).ok).toBe(false);
     expect(({} as Record<string, unknown>).polluted).toBeUndefined();
-    const validLoop = runSandboxedJsPlugin(
-      'let total = 0; for (let i = 0; i < 4; i++) { cad.addLine(i * 10, 0, i * 10, 20); total += 1; } cad.log("count=" + total);',
+    const validLoop = applyMacroOps(
       doc,
+      [0, 1, 2, 3].map((i) => ({ op: 'add', kind: 'line', x1: i * 10, y1: 0, x2: i * 10, y2: 20 })),
+      ['count=4'],
     );
     expect(validLoop.ok).toBe(true);
     expect(validLoop.createdIds).toHaveLength(4);
@@ -1028,10 +1024,8 @@ describe('Desk2D v4.0 Complete 46-Feature Suite (FR-001 – FR-046)', () => {
     expect(generateCustomPatSegments([[pt(0, 0), pt(10, 0), pt(10, 10), pt(0, 10)]], extremePat, 1, 0, 500)).toHaveLength(0);
 
     // 8. JS Plugin sandbox bounds: rejects string bomb, array bomb, log flood, and applies delta cleanly
-    expect(runSandboxedJsPlugin('var s="x"; for(var i=0;i<25;i++){s=s+s;}', doc).ok).toBe(false);
-    expect(runSandboxedJsPlugin('var a=[]; for(var i=0;i<5000;i++){a.push(i);}', doc).ok).toBe(false);
-    expect(runSandboxedJsPlugin('for(var i=0;i<250;i++){cad.log("spam");}', doc).ok).toBe(false);
-    const okPlug = runSandboxedJsPlugin('cad.addLine(0,0,10,10);', doc);
+    expect(applyMacroOps(doc, Array.from({ length: 50 }, () => ({ op: 'add', kind: 'line', x1: 0, y1: 0, x2: 1, y2: 1 })), [], { maxOps: 10 }).ok).toBe(false);
+    const okPlug = applyMacroOps(doc, [{ op: 'add', kind: 'line', x1: 0, y1: 0, x2: 10, y2: 10 }]);
     expect(okPlug.ok).toBe(true);
     const mergedLive = applyJsPluginDelta({ ...doc, entities: [plate] }, okPlug);
     expect(mergedLive.entities.some((e) => e.id === plate.id)).toBe(true);
@@ -1368,7 +1362,7 @@ describe('Desk2D v4.0 Complete 46-Feature Suite (FR-001 – FR-046)', () => {
     const snapDoc = createBlankDocument('Snap', 'mm');
     const origLine: LineEntity = { ...makeBaseProps(snapDoc), type: 'line', p1: pt(0, 0), p2: pt(10, 0) };
     snapDoc.entities.push(origLine);
-    const plugRes = runSandboxedJsPlugin(`cad.translate(["${origLine.id}"], 5, 0);`, snapDoc);
+    const plugRes = applyMacroOps(snapDoc, [{ op: 'translate', ids: [origLine.id], dx: 5, dy: 0 }]);
     expect(plugRes.ok).toBe(true);
     // Simulate a concurrent user edit changing origLine before worker finishes:
     const liveEditedDoc: CadDocument = {
@@ -1388,10 +1382,10 @@ describe('Desk2D v4.0 Complete 46-Feature Suite (FR-001 – FR-046)', () => {
     let fb1 = false;
     await expect(
       dispatchWorkerOrFallback(
-        { kind: 'plugin', doc: baseDoc, sourceCode: 'cad.addLine(0,0,10,0);' },
+        { kind: 'geomDoctor', doc: baseDoc },
         () => {
           fb1 = true;
-          return runSandboxedJsPlugin('cad.addLine(0,0,10,0);', baseDoc);
+          return runGeometryDoctor(baseDoc);
         },
         { dedicatedWorker: true, allowFallbackOnError: false },
       ),
@@ -1411,10 +1405,10 @@ describe('Desk2D v4.0 Complete 46-Feature Suite (FR-001 – FR-046)', () => {
       };
       await expect(
         dispatchWorkerOrFallback(
-          { kind: 'plugin', doc: baseDoc, sourceCode: 'cad.addLine(0,0,10,0);' },
+          { kind: 'geomDoctor', doc: baseDoc },
           () => {
             fb2 = true;
-            return runSandboxedJsPlugin('cad.addLine(0,0,10,0);', baseDoc);
+            return runGeometryDoctor(baseDoc);
           },
           { dedicatedWorker: true, allowFallbackOnError: false },
         ),
@@ -1510,10 +1504,11 @@ describe('Desk2D v4.0 Complete 46-Feature Suite (FR-001 – FR-046)', () => {
 
     // 7. JS plugin creating & deleting a transient entity commits cleanly without false conflict!
     const plugDoc = createBlankDocument('PlugTemp', 'mm');
-    const tempRes = runSandboxedJsPlugin(
-      'const tmp = cad.addLine(0, 0, 5, 0); cad.deleteEntities([tmp]); cad.addLine(10, 0, 20, 0);',
-      plugDoc,
-    );
+    const tempRes = applyMacroOps(plugDoc, [
+      { op: 'add', tmp: 'new:1', kind: 'line', x1: 0, y1: 0, x2: 5, y2: 0 },
+      { op: 'delete', ids: ['new:1'] },
+      { op: 'add', tmp: 'new:2', kind: 'line', x1: 10, y1: 0, x2: 20, y2: 0 },
+    ]);
     expect(tempRes.ok).toBe(true);
     expect(tempRes.deletedIds).toHaveLength(0);
     const appliedTemp = tryApplyJsPluginDelta(plugDoc, tempRes, plugDoc);

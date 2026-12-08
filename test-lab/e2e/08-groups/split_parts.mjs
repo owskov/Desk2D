@@ -1,6 +1,7 @@
 // test-lab/e2e/08-groups/split_parts.mjs
 // Per-feature-group Suite 08 L3 real-user workflow test for Split Parts Studio (SPLITPARTS).
 import fs from 'node:fs';
+import path from 'node:path';
 import zlib from 'node:zlib';
 
 /**
@@ -128,14 +129,225 @@ function inspectExportedDxf(dxfText) {
   return { acadVer, customProperties, entityCounts, lwVertices, circles };
 }
 
+// Synthetic shop drawing. The layer-0 variant exercises the same topology without a naming convention.
+function customerSheetDxf(frameLayer, {
+  titleLayer = frameLayer, titleTextLayer = titleLayer, singlePart = false, interiorNote = false,
+  openTitle = false, frameState = 'visible', frameStateLayer = frameLayer, partsList = false,
+  minimalTitle = false, smallBlanks = false, roundBlankWithMargins = false, roundBlankCustom = false,
+  standalonePlate = false, stackedCorner = false, looseEdgeRows = false, productionTitle = false, frameTip = false,
+  detachedPartsList = false, marginRows = false,
+} = {}) {
+  const layers = [...new Set(['0', frameLayer, titleLayer, titleTextLayer, 'LABELS'])];
+  const rect = (layer, x1, y1, x2, y2) => [
+    0, 'LWPOLYLINE', 8, layer, 90, 4, 70, 1, 10, x1, 20, y1, 10, x2, 20, y1, 10, x2, 20, y2, 10, x1, 20, y2,
+  ];
+  const text = (x, y, value, layer = 'LABELS') => [0, 'TEXT', 8, layer, 10, x, 20, y, 40, 4, 1, value];
+  const tableStroke = (x1, y1, x2, y2) => detachedPartsList === 'merged-polylines'
+    ? [0, 'LWPOLYLINE', 8, titleLayer, 90, 2, 70, 0, 10, x1, 20, y1, 10, x2, 20, y2]
+    : [0, 'LINE', 8, titleLayer, 10, x1, 20, y1, 11, x2, 21, y2];
+  const plainSheet = smallBlanks || roundBlankWithMargins || roundBlankCustom || standalonePlate ||
+    stackedCorner || looseEdgeRows || productionTitle || frameTip || detachedPartsList || marginRows;
+  const titleGeometry = plainSheet ? [] : openTitle ? [
+    0, 'LWPOLYLINE', 8, titleLayer, 90, 4, 70, 0,
+    10, 200, 20, -110, 10, 200, 20, -65, 10, 200, 20, -25, 10, 340, 20, -25,
+    0, 'LINE', 8, titleLayer, 10, 200, 20, -25, 11, 200, 21, -10,
+  ] : [
+    ...rect(titleLayer, 200, -91, 330, minimalTitle ? -28 : -51),
+    0, 'LINE', 8, titleLayer, 10, 200, 20, -71, 11, 330, 21, -71,
+  ];
+  const titleText = plainSheet ? [] : openTitle ? [
+    ...text(225, -36, 'Materiale: S235', titleTextLayer),
+    ...text(225, -48, 'Tykkelse: 8 mm', titleTextLayer),
+    ...text(225, -60, 'Antal: 1', titleTextLayer),
+  ] : [
+    ...text(210, -62, minimalTitle ? 'Materiale: S235' : 'Kunde: Testfirma', titleTextLayer),
+    ...text(210, -83, partsList ? 'Maskinstel' : 'Skala 1:1', titleTextLayer),
+  ];
+  const cuttingGeometry = standalonePlate === 'paper' ? [
+    ...rect('RAMME', 0, 0, 420, 297),
+    0, 'CIRCLE', 8, 'RAMME', 10, 53, 20, 26, 40, 10,
+    0, 'LINE', 8, 'RAMME', 10, 28, 20, 34, 11, 46, 21, 52,
+  ] : standalonePlate ? [
+    ...rect('RAMME', 20, 215, 120, 275), ...rect('RAMME', 68, 238, 78, 248),
+    0, 'LINE', 8, 'RAMME', 10, 28, 20, 250, 11, 46, 21, 268,
+    ...text(52, 248, 'Pos 7 Plade S235 5mm 2 stk'),
+  ] : roundBlankWithMargins ? [
+    ...rect(titleLayer, -35, -105, 335, 115),
+    0, 'CIRCLE', 8, '0', 10, -1, 20, 40, 40, 25,
+    ...text(-31, 6, 'Pos 1 Skive S235 5mm 4 stk'),
+  ] : roundBlankCustom ? [
+    0, 'CIRCLE', 8, frameLayer, 10, 130, 20, 145, 40, 12,
+    ...text(120, 126, 'Pos 1 Skive S235 5mm 2 stk'),
+    ...text(26, 279, 'Pos 1 laserskaeres'),
+  ] : looseEdgeRows ? [
+    ...rect('0', 324, 69, 384, 109),
+    ...text(334, 60, 'Pos 1 Lasche S235 5mm 2 stk'),
+    ...text(388, 95, 'Pos 1 Sheet row S355 8mm 4 stk'),
+    ...text(388, 77, 'Pos 2 Sheet row S355 8mm 4 stk'),
+    ...text(388, 98, 'Part No. AB-4711'),
+    ...text(30, 265, 'Pos 1 - 2 laserskaeres'),
+  ] : stackedCorner ? [
+    ...rect('RAMME', 300, 5, 400, 65), ...rect('RAMME', 368, 28, 378, 38),
+    0, 'LINE', 8, 'RAMME', 10, 308, 20, 40, 11, 326, 21, 58,
+    ...text(320, 52, 'Part No. 7'), ...text(320, 68, 'S235 5mm 2 stk'),
+  ] : productionTitle || frameTip ? [
+    ...rect('0', 40, 150, 140, 210), ...text(45, 140, 'Pos 1 Plade S235 5mm 2 stk'),
+    ...(productionTitle ? [
+      ...rect('0', 300, 5, 415, 65),
+      0, 'MTEXT', 8, 'LABELS', 10, 305, 20, 55, 40, 3, 41, 95, 71, 1, 1,
+      'Part No. 4711\\PMaterial: S235\\PThickness: 5 mm\\PQty: 4\\PFinish: powder coat',
+    ] : [0, 'CIRCLE', 8, '0', 10, 250, 20, 160, 40, 30]),
+  ] : marginRows === 'table' ? [
+    ...rect('0', 98, 100, 198, 160), ...text(108, 125, 'Pos 1 Lasche S235 5mm 2 stk'),
+    ...text(8, 130, 'Pos 1 Mounting plate'), ...text(8, 122, 'Pos 2 Support bracket'), ...text(8, 114, 'Pos 3 Gusset stiffener'),
+  ] : marginRows === 'distant' ? [
+    ...rect('0', 45, 50, 225, 230), ...text(10, 140, 'Pos 1 Plade S235 5mm 2 stk'),
+    ...text(10, 20, 'Pos 9 Sheet row'),
+  ] : marginRows === 'corner' ? [
+    ...rect('0', 40, 8, 140, 68), ...text(8, 20, 'Pos 1 Plade S235 5mm 2 stk'),
+  ] : marginRows === 'below' ? [
+    ...rect('0', 20, 40, 80, 100), ...text(6, 22, 'Pos 1 Lasche S235 5mm 2 stk'),
+  ] : marginRows === 'right' ? [
+    ...rect('0', 260, 5, 360, 65), ...text(375, 10, 'Pos 1 Plade S235 5mm 2 stk'),
+  ] : marginRows === 'small' ? [
+    ...rect('0', 60, 120, 105, 150), ...text(65, 132, 'Pos 1 Plade S235 5mm 2 stk'),
+    ...text(8, 82, 'Pos 1 Sheet row'), ...text(8, 64, 'Pos 2 Sheet row'),
+  ] : marginRows === 'selected' ? [
+    ...rect('0', 45, 100, 125, 120), ...text(10, 108, 'Pos 1 Beslag S235 5mm 2 stk'),
+    ...rect('0', 45, 125, 125, 145), ...text(10, 133, 'Pos 2 Vinkel S235 5mm 4 stk'),
+  ] : detachedPartsList === 'filtered' ? [
+    ...rect('0', 175, 10, 275, 70), ...text(180, 35, 'Pos 1 Plade S235 5mm 2 stk'),
+  ] : detachedPartsList === 'neighbor' ? [
+    ...rect('0', 300, 150, 380, 200), ...text(300, 137, 'Pos 1 Plade S235 5mm 2 stk'),
+  ] : detachedPartsList ? [
+    ...rect('0', 65, 70, 165, 130), ...text(70, 58, 'Pos 1 Plade S235 5mm 2 stk'),
+  ] : smallBlanks ? [
+    ...rect('0', 25, 129, 85, 169), ...text(30, 120, 'Pos 1 Lasche S235 3mm 2 stk'),
+    ...rect('0', 125, 129, 185, 169),
+  ] : [
+    ...rect('0', 0, 0, 120, 80),
+    0, 'CIRCLE', 8, '0', 10, 60, 20, 40, 40, 10,
+    ...text(5, -18, singlePart ? 'Pos 101 Bundplade S355 2,5mm 1 stk BORES M8' : 'Pos.101 - Bundplade - S355 8mm - 4 stk - Bukkes'),
+    ...(interiorNote ? text(10, 15, 'NOTE: DRILL THIS PART ONLY') : []),
+    ...(singlePart ? [] : [
+      ...rect(openTitle ? frameLayer : '0', 220, 0, 300, 60),
+      ...(openTitle ? text(260, 30, 'Part No. 102 AISI 304 3mm 2 pcs') : text(225, -18, 'Pos 102 - AISI 304 3mm - 2 pcs')),
+    ]),
+    ...(openTitle ? rect(frameLayer, 228, 3, 238, 13) : []),
+  ];
+  const lines = [
+    0, 'SECTION', 2, 'HEADER', 9, '$ACADVER', 1, 'AC1015', 9, '$INSUNITS', 70, 4, 0, 'ENDSEC',
+    0, 'SECTION', 2, 'TABLES', 0, 'TABLE', 2, 'LAYER', 70, layers.length,
+    ...layers.flatMap((layer) => [0, 'LAYER', 2, layer,
+      70, layer === frameStateLayer && frameState === 'frozen' ? 1 : 0,
+      62, layer === frameStateLayer && frameState === 'off' ? -7 : 7, 6, 'CONTINUOUS']),
+    0, 'ENDTAB', 0, 'ENDSEC', 0, 'SECTION', 2, 'ENTITIES',
+    ...(standalonePlate ? [] : roundBlankCustom ? rect(frameLayer, 20, 10, 410, 287) :
+      stackedCorner || looseEdgeRows || productionTitle || frameTip || detachedPartsList || marginRows
+        ? rect(frameLayer, 0, 0, looseEdgeRows ? 400 : 420, looseEdgeRows ? 277 : 297) :
+        rect(frameLayer, -40, -110, smallBlanks ? 380 : 340, smallBlanks ? 187 : 120)),
+    ...titleGeometry,
+    ...titleText,
+    ...(partsList ? [
+      ...text(210, -54, 'Part No. AB-4711', titleTextLayer),
+      ...rect(titleLayer, 200, -51, 330, -21),
+      ...text(210, -29, 'Betegnelse Materiale Antal', titleTextLayer),
+      ...text(210, -39, 'Pos 9 Lasche S235 3mm 6 stk', titleTextLayer),
+    ] : []),
+    ...(detachedPartsList === 'filtered' ? [
+      ...rect(titleLayer, 287, 0, 420, 60), ...text(294, 46, 'Drawing No: 4711'),
+      ...text(294, 34, 'Material: S355'), ...text(294, 22, 'Pos 9 Arkraekke S355 8mm 4 stk'),
+    ] : ['tall', 'into-title'].includes(detachedPartsList) ? [
+      ...rect(titleLayer, 287, 0, 411, 60), ...text(292, 45, 'Drawing No: 4711'), ...text(292, 33, 'Scale: 1:1'),
+      ...Array.from({ length: 4 }, (_, index) => (detachedPartsList === 'tall' ? 82 : 68) + 8 * index)
+        .flatMap((y) => [0, 'LINE', 8, titleLayer, 10, 287, 20, y, 11, 411, 21, y]),
+      ...(detachedPartsList === 'into-title' ? [300, 350, 387].flatMap((x) =>
+        [0, 'LINE', 8, titleLayer, 10, x, 20, 30, 11, x, 21, 92]) : []),
+      ...text(294, 62, 'Pos. Betegnelse Materiale Antal'),
+      ...Array.from({ length: 3 }, (_, index) => text(294,
+        (detachedPartsList === 'tall' ? 84 : 70) + 8 * index, `Pos ${index + 2} Arkraekke S355 8mm 4 stk`)).flat(),
+    ] : ['cells', 'tall-blank-cells', 'merged-cells', 'merged-polylines', 'merged-body',
+      'merged-body-with-cut', 'merged-body-with-extended-column'].includes(detachedPartsList) ? [
+      ...Array.from({ length: 10 }, (_, index) =>
+        detachedPartsList === 'tall-blank-cells' && index === 0 ? 90 : 100 + 10 * index).flatMap((y) =>
+        [[287, 300], [300, 350], [350, 387], [387, 411]]
+          .filter(([start]) => !detachedPartsList.startsWith('merged-body') || start !== 300 || (y !== 140 && y !== 150))
+          .flatMap(([start, end]) => tableStroke(start, y, end, y))),
+      ...[300, 350, 387].flatMap((x) => Array.from({ length: ['merged-cells', 'merged-polylines'].includes(detachedPartsList) ? 8 : 9 },
+        (_, index) => 100 + 10 * index)
+        .filter((y) => detachedPartsList !== 'merged-body-with-extended-column' || x !== 350 || y !== 180)
+        .flatMap((y) => tableStroke(x, detachedPartsList === 'tall-blank-cells' && y === 100 ? 90 : y, x, y + 10))),
+      ...(detachedPartsList === 'merged-body-with-cut' ? [
+        ...tableStroke(315, 143, 335, 143), ...tableStroke(335, 143, 335, 157),
+        ...tableStroke(335, 157, 315, 157), ...tableStroke(315, 157, 315, 143),
+      ] : []),
+      ...(detachedPartsList === 'merged-body-with-extended-column' ? tableStroke(350, 95, 350, 100) : []),
+      ...text(294, 183, 'Pos. Betegnelse Materiale Antal'),
+      ...Array.from({ length: detachedPartsList === 'tall-blank-cells' ? 7 : 8 },
+        (_, index) => text(294, 173 - 10 * index, `Pos ${index + 2} Arkraekke S355 8mm 4 stk`)).flat(),
+    ] : ['columns', 'bottom', 'blank', 'template', 'tall-blank'].includes(detachedPartsList) ? [
+      ...Array.from({ length: 10 }, (_, index) =>
+        detachedPartsList === 'tall-blank' && index === 0 ? 90 : 100 + 10 * index).flatMap((y) =>
+        [0, 'LINE', 8, titleLayer, 10, 287, 20, y, 11, 411, 21, y]),
+      ...(['columns', 'blank', 'tall-blank'].includes(detachedPartsList) ? [300, 350, 387].flatMap((x) =>
+        [0, 'LINE', 8, titleLayer, 10, x, 20, detachedPartsList === 'tall-blank' ? 90 : 93, 11, x, 21, 204]) : []),
+      ...text(294, detachedPartsList === 'bottom' ? 103 : 183, 'Pos. Betegnelse Materiale Antal'),
+      ...Array.from({ length: detachedPartsList === 'template' ? 3 : detachedPartsList === 'tall-blank' ? 7 : 8 }, (_, index) => index)
+        .filter((index) => detachedPartsList !== 'blank' || index !== 3)
+        .flatMap((index) => text(294,
+          detachedPartsList === 'bottom' ? 113 + 10 * index : 173 - 10 * index, `Pos ${index + 2} Arkraekke S355 8mm 4 stk`)),
+    ] : detachedPartsList ? [
+      ...(detachedPartsList === 'closed' ? rect(titleLayer, 287, 72, 411, 142) : []),
+      0, 'LINE', 8, titleLayer, 10, 287, 20, 120, 11, detachedPartsList === 'flush-offset' ? 420 : 411, 21, 120,
+      0, 'LINE', 8, titleLayer, 10, detachedPartsList === 'offset' ? 287.0008 : 287, 20, 101,
+      11, detachedPartsList === 'flush-offset' ? 420.0008 : 411, 21, 101,
+      ...text(294, 128, 'Pos. Betegnelse Materiale Antal'),
+      ...text(294, 108, 'Pos 1 Arkraekke S355 8mm 4 stk'),
+      ...text(294, 90, 'Pos 2 Arkraekke S355 8mm 4 stk'),
+    ] : []),
+    ...(openTitle ? [0, 'LINE', 8, frameLayer, 10, 240, 20, 20, 11, 280, 21, 40] : []),
+    ...(roundBlankWithMargins || roundBlankCustom || standalonePlate || stackedCorner || looseEdgeRows ||
+      productionTitle || frameTip || detachedPartsList || marginRows
+      ? [] : smallBlanks ? text(20, 175, 'Pos 1, 2 laserskaeres') : [
+      ...text(245, -49, 'ALLE KANTER AFGRATES'), ...text(8, -30, 'MATERIALE S235 8 MM'),
+    ]),
+    ...cuttingGeometry,
+    0, 'ENDSEC', 0, 'EOF',
+  ];
+  return Buffer.from(lines.join('\n') + '\n');
+}
+
 export default {
   id: 'split_parts',
   title: 'Split Parts Studio: Core Ribbon, Verb/Noun-First, Exact ZIP/DXF/BOM Disk Verification, Open Tabs, DWG Safeguard, Cleanup & Undo',
   commands: ['SPLITPARTS'],
   async run(ctx) {
     // Open in default Core mode (enablePreview: false) to prove Split Parts is graduated and directly reachable in Core Ribbon!
-    const { page, context, guards } = await ctx.openWorkflowPage({ enablePreview: false });
+    const width = Number(process.env.SPLIT_PARTS_VIEWPORT) || 1280;
+    const height = width >= 1920 ? 1080 : 720;
+    const { page, context, guards } = await ctx.openWorkflowPage({ enablePreview: false, viewport: { width, height } });
     const { assert, submitCli, recordStep, startBlankViaRibbon, getActiveDoc, worldToPagePoint, clickRibbonTab, clickRibbonTool, waitRaf, inspectOpenModalForDeadEnd } = ctx;
+    const capture = async (label) => {
+      const directory = process.env.SPLIT_PARTS_EVIDENCE_DIR;
+      if (!directory) return;
+      fs.mkdirSync(directory, { recursive: true });
+      await page.screenshot({ path: path.join(directory, `${width}-${label}.png`) });
+    };
+    const openSheet = (name, frameLayer, options) => page.getByTestId('file-open-input').setInputFiles({
+      name, mimeType: 'application/dxf', buffer: customerSheetDxf(frameLayer, options),
+    });
+    const inspectCheckLayout = async (selector) => {
+      const issues = await page.locator(selector).evaluateAll((labels) => labels.flatMap((label) => {
+        const input = label.querySelector('input');
+        const caption = input?.nextElementSibling;
+        if (!input || !caption) return [];
+        const control = input.getBoundingClientRect();
+        const copy = caption.getBoundingClientRect();
+        return control.right <= copy.left + 1 && control.bottom > copy.top && copy.bottom > control.top
+          ? [] : [caption.textContent];
+      }));
+      assert(issues.length === 0, `Controls must align beside their visible labels: ${issues.join(', ')}`);
+    };
 
     try {
       await startBlankViaRibbon(page);
@@ -155,6 +367,8 @@ export default {
         assert(await page.locator('[data-testid="split-empty-state"]').isVisible(), 'Expected empty-state guidance on blank drawing');
         const loadBtn = page.locator('[data-testid="split-load-files-cta"]');
         assert(await loadBtn.isVisible() && !(await loadBtn.isDisabled()), 'Expected enabled Load CAD File(s) escape hatch on blank drawing');
+        assert(await page.getByRole('heading', { name: 'Split Parts', exact: true }).isVisible(), 'Studio title must match the Ribbon command');
+        await capture('01-blank');
 
         // Esc cancels cleanly without leaving any modal behind
         await page.keyboard.press('Escape');
@@ -164,40 +378,8 @@ export default {
 
       // Step 2: Build realistic 2-part customer sheet (with bolt hole, BORDER frame, DK/EN labels) + CLI entry + DWG metadata safeguard
       await recordStep('Split Parts Studio', 'CLI SPLITPARTS + Tab 3 DWG Safeguard', 'Border Peel + Actionable Error Guidance', async () => {
-        // Draw explicit BORDER frame (-40,-40 -> 340,120) on layer BORDER to verify automatic border-frame peeling
-        await submitCli(page, '-LAYER');
-        await submitCli(page, 'M');
-        await submitCli(page, 'BORDER');
-        await submitCli(page, '');
-        await submitCli(page, 'RECTANG');
-        await submitCli(page, '-40,-40');
-        await submitCli(page, '340,120');
-
-        // Switch back to Home tab and layer 0 for cutting parts & labels
-        await clickRibbonTab(page, 'Home');
-        await page.locator('.layer-dropdown').selectOption('0');
-        await waitRaf(page);
-
-        // Part 1: 120x80 plate at (0,0) with central R=10 bolt hole at (60,40) + Danish shop-floor label below
-        await submitCli(page, 'RECTANG');
-        await submitCli(page, '0,0');
-        await submitCli(page, '120,80');
-        await submitCli(page, 'CIRCLE');
-        await submitCli(page, '60,40');
-        await submitCli(page, '10');
-        await submitCli(page, 'TEXT');
-        await submitCli(page, '5,-18');
-        await submitCli(page, 'Pos 101 - S355 8mm - 4 stk - Bukkes');
-
-        // Part 2: 80x60 plate at (220,0) + English label below
-        await submitCli(page, 'RECTANG');
-        await submitCli(page, '220,0');
-        await submitCli(page, '300,60');
-        await submitCli(page, 'TEXT');
-        await submitCli(page, '225,-18');
-        await submitCli(page, 'Pos 102 - AISI 304 3mm - 2 pcs');
-        await page.keyboard.press('Escape');
-        await waitRaf(page);
+        await openSheet('Customer Sheet.dxf', 'RAMME');
+        await page.getByText('Opened "Customer Sheet.dxf" (12 entities, 3 layers).', { exact: true }).last().waitFor({ state: 'attached' });
 
         // Launch via CLI SPLITPARTS command
         await submitCli(page, 'SPLITPARTS');
@@ -210,12 +392,49 @@ export default {
 
         const listText = await page.locator('[data-testid="split-parts-list"]').innerText();
         assert(
-          listText.includes('101_S355_8mm_4x.dxf') && listText.includes('102_AISI_304_3mm_2x.dxf'),
+          listText.includes('101_Bundplade_S355_8mm_4x.dxf') && listText.includes('102_AISI_304_3mm_2x.dxf'),
           `Parsed part metadata/filenames missing in list: ${listText.slice(0, 240)}`,
         );
+        assert(await page.getByRole('checkbox', { name: /Ignore title block/i }).isChecked(), 'Title block must be visibly ignored');
+        const plate = page.locator('.split-svg-part[aria-label="Part #1: 101 Bundplade"]');
+        assert(await plate.isVisible() && await plate.locator('polyline[stroke-opacity="1"]').count() === 2,
+          'The visible map must show the plate contour and hole as separate strokes');
+        assert(await page.locator('.split-svg-frame', { has: page.locator('title', { hasText: /^Title block$/ }) })
+          .locator('rect[stroke-dasharray][fill="none"]').count() === 1, 'The map must outline the title block separately from cutting geometry');
+        const sheetNotesButton = page.getByRole('button', { name: 'Sheet Notes (2)', exact: true });
+        const labelFits = await sheetNotesButton.evaluate((button) => {
+          const buttonBounds = button.getBoundingClientRect();
+          const label = document.createRange();
+          label.selectNodeContents(button);
+          const lines = [...label.getClientRects()];
+          return lines.length === 1 && lines[0].bottom <= buttonBounds.bottom && lines[0].right <= buttonBounds.right;
+        });
+        assert(labelFits, 'The Sheet Notes label must fit on one line inside its button');
+        await sheetNotesButton.click();
+        const note = page.locator('.split-text-item-unassigned', { hasText: 'ALLE KANTER AFGRATES' });
+        const materialNote = page.locator('.split-text-item-unassigned', { hasText: 'MATERIALE S235 8 MM' });
+        assert(await note.getByRole('button', { name: 'All', exact: true }).isVisible(), 'Sheet note must appear unassigned with an explicit Apply to All action');
+        assert(await materialNote.isVisible(), 'Detached sheet material heading must stay unassigned');
+        assert(await page.locator('.split-unassigned-hdr').evaluate((header) => document.activeElement === header),
+          'Sheet Notes shortcut must take keyboard focus to the drawer');
+        assert(!listText.includes('Kunde: Testfirma'), 'Title block text leaked into the part list');
+        await inspectCheckLayout('.split-map-toolbar .split-inline-check, .split-frame-chip');
+        await capture('02-parts');
+
+        await page.getByTestId('split-tab-rules').click();
+        await inspectCheckLayout('.split-settings-panel .split-inline-check');
+        await capture('03-rules');
+        const frameLayer = page.locator('.split-layer-chip', { hasText: 'RAMME' });
+        await frameLayer.click();
+        await page.getByTestId('split-tab-parts').click();
+        assert(await note.isVisible() && await materialNote.isVisible(), 'Excluding the frame layer must not attach either note to a cutting part');
+        await page.getByTestId('split-tab-rules').click();
+        await frameLayer.click();
 
         // Trigger DWG metadata-loss safeguard: switch to Tab 3, pick DWG, disable BOM CSV -> alert must appear across tabs with 1-click fix!
         await page.locator('[data-testid="split-tab-export"]').click();
+        await inspectCheckLayout('.split-radio-card, .split-settings-panel .split-inline-check');
+        await capture('04-export');
         await page.locator('[data-testid="split-export-format"]').selectOption('dwg');
         const bomCheckbox = page.locator('.split-check-grid input[type="checkbox"]').first();
         if (await bomCheckbox.isChecked()) await bomCheckbox.uncheck();
@@ -253,16 +472,17 @@ export default {
         const zipEntries = parseZipBuffer(fs.readFileSync(zipPath));
         const names = Array.from(zipEntries.keys()).sort();
 
-        assert(zipEntries.has('101_S355_4x.dxf'), `Missing 101_S355_4x.dxf in ZIP: ${JSON.stringify(names)}`);
+        assert(zipEntries.has('101_Bundplade_S355_4x.dxf'), `Missing descriptive part filename in ZIP: ${JSON.stringify(names)}`);
         assert(zipEntries.has('102_AISI_304_2x.dxf'), `Missing 102_AISI_304_2x.dxf in ZIP: ${JSON.stringify(names)}`);
+        assert(names.filter((name) => name.endsWith('.dxf')).length === 2, `Unexpected cutting files: ${names.join(', ')}`);
         const bomEntryName = names.find((n) => n === 'parts_bom.csv' || n.endsWith('_parts_bom.csv'));
         assert(bomEntryName, `Missing *_parts_bom.csv in ZIP: ${JSON.stringify(names)}`);
 
         // Inspect Part 101 DXF: AC1024 upgrade, custom properties, LWPOLYLINE + CIRCLE hole at (0,0) origin, zero leaked TEXT entities
-        const dxf101 = inspectExportedDxf(zipEntries.get('101_S355_4x.dxf').toString('utf8'));
+        const dxf101 = inspectExportedDxf(zipEntries.get('101_Bundplade_S355_4x.dxf').toString('utf8'));
         assert(dxf101.acadVer === 'AC1024', `Expected AC1024 upgrade for custom properties in Part 101 DXF, got "${dxf101.acadVer}"`);
         assert(dxf101.customProperties.KundeProvenu === 'S355 8mm | 4x | Bukkes', `Unexpected KundeProvenu in Part 101 DXF: ${JSON.stringify(dxf101.customProperties)}`);
-        assert(dxf101.customProperties.PartName === '101' && dxf101.customProperties.Material === 'S355' && dxf101.customProperties.Quantity === '4', `Structured properties mismatch in Part 101 DXF: ${JSON.stringify(dxf101.customProperties)}`);
+        assert(dxf101.customProperties.PartName === '101 Bundplade' && dxf101.customProperties.Material === 'S355' && dxf101.customProperties.Quantity === '4', `Structured properties mismatch in Part 101 DXF: ${JSON.stringify(dxf101.customProperties)}`);
         assert((dxf101.entityCounts.LWPOLYLINE || 0) === 1 && (dxf101.entityCounts.CIRCLE || 0) === 1, `Expected 1 LWPOLYLINE + 1 CIRCLE in Part 101 DXF, got ${JSON.stringify(dxf101.entityCounts)}`);
         assert((dxf101.entityCounts.TEXT || 0) === 0 && (dxf101.entityCounts.MTEXT || 0) === 0, `Source text should be stripped on move-to-property in Part 101 DXF: ${JSON.stringify(dxf101.entityCounts)}`);
         const minX101 = Math.min(...dxf101.lwVertices.map((v) => v.x));
@@ -285,9 +505,21 @@ export default {
         // Inspect UTF-8 BOM CSV contents
         const bomCsv = zipEntries.get(bomEntryName).toString('utf8');
         assert(bomCsv.startsWith('\uFEFF'), 'parts_bom.csv must start with UTF-8 BOM for Excel');
-        assert(bomCsv.includes('101_S355_4x.dxf') && bomCsv.includes('102_AISI_304_2x.dxf') && bomCsv.includes('S355 8mm | 4x | Bukkes'), `BOM CSV missing expected rows/values: ${bomCsv.slice(0, 320)}`);
+        assert(bomCsv.split(/\r?\n/, 1)[0].split(';').length > 5, 'The English UI must export a semicolon-delimited CSV for Danish Excel by default');
+        assert(bomCsv.includes('101_Bundplade_S355_4x.dxf') && bomCsv.includes('102_AISI_304_2x.dxf') && bomCsv.includes('S355 8mm | 4x | Bukkes'), `BOM CSV missing expected rows/values: ${bomCsv.slice(0, 320)}`);
+        assert(!/ALLE KANTER AFGRATES|MATERIALE S235|Testfirma|Skala/.test(bomCsv), 'Title block and unassigned sheet notes must stay out of exported metadata');
+        await capture('05-zip-result');
 
-        return 'ZIP verified on disk: 101_S355_4x.dxf (AC1024, KundeProvenu, bolt hole (60,40) r=10, origin 0,0), 102_AISI_304_2x.dxf (origin 0,0), UTF-8 BOM parts_bom.csv';
+        const delimiter = page.getByLabel(/CSV Delimiter \(Excel\)/);
+        await delimiter.selectOption(',');
+        const [commaDownload] = await Promise.all([
+          page.waitForEvent('download', { timeout: 15000 }),
+          page.getByTestId('split-export-zip-btn').click(),
+        ]);
+        const commaCsv = parseZipBuffer(fs.readFileSync(await commaDownload.path())).get(bomEntryName).toString('utf8');
+        assert(commaCsv.split(/\r?\n/, 1)[0].split(',').length > 5, 'The explicit comma override must change the on-disk CSV delimiter');
+
+        return 'Two DXFs on disk with clean contours, descriptive filenames and properties. BOM UTF-8 and semicolon-delimited.';
       });
 
       // Step 4: Open in Tabs -> modal closes (no obscuring overlay) + inspect KundeProvenu in PropertiesPanel
@@ -313,6 +545,7 @@ export default {
         await propsSection.waitFor({ state: 'visible', timeout: 4000 });
         const propsText = await propsSection.innerText();
         assert(/KundeProvenu/i.test(propsText), `PropertiesPanel did not render KundeProvenu custom property: "${propsText.slice(0, 180)}"`);
+        await capture('06-open-part-tab');
 
         // Switch back to the exact original multi-part drawing tab
         await page.locator('.cad-doc-tabs-scroll .doc-tab').nth(origTabIdx).click();
@@ -347,7 +580,20 @@ export default {
           /102/.test(scopedList) && /AISI[\s_]*304/i.test(scopedList) && !/101/.test(scopedList),
           `Noun-first scoped list mismatch (must contain only Part 102, never 101): "${scopedList.slice(0, 220)}"`,
         );
+        const sheetNote = page.locator('.split-text-item-unassigned', { hasText: 'ALLE KANTER AFGRATES' });
+        assert(await sheetNote.isVisible(), 'The unselected sheet note must stay in the sheet notes list');
+        assert(await page.locator('.split-text-item-unassigned', { hasText: 'MATERIALE S235 8 MM' }).isVisible(),
+          'The material heading must stay in the sheet notes list in a scoped selection');
+        const source = page.getByRole('button', { name: 'Active Drawing', exact: true });
+        const wrapped = await source.evaluate((button) => getComputedStyle(button).whiteSpace !== 'nowrap');
+        assert(!wrapped, 'The Active Drawing source label must stay on one line');
+        await page.getByTestId('split-clean-active-btn').click();
+        const selectedChanges = await page.getByTestId('split-clean-preview').locator('li').allTextContents();
+        assert(selectedChanges.length === 1 && selectedChanges[0].includes('Pos 102'),
+          `The nearby unselected RAMME title box must not be cleaned: ${JSON.stringify(selectedChanges)}`);
+        await capture('07-selection');
 
+        await page.keyboard.press('Escape');
         await page.keyboard.press('Escape');
         await page.waitForFunction(() => !document.querySelector('[data-testid="split-parts-dialog"]'), null, { timeout: 4000 });
         return 'Mouse-selected Part 2 scoped Split Parts cleanly to 1 part (102, AISI 304) without stealing Part 101';
@@ -364,7 +610,12 @@ export default {
         const cleanBtn = page.locator('[data-testid="split-clean-active-btn"]');
         assert(!(await cleanBtn.isDisabled()), 'Clean Active Drawing button should be enabled for 2 matched texts');
         await cleanBtn.click();
-        await page.waitForSelector('[data-testid="split-confirm-clean-btn"]', { timeout: 4000 });
+        const cleanPreview = page.getByTestId('split-clean-preview');
+        await cleanPreview.waitFor();
+        const changes = await cleanPreview.locator('li').allTextContents();
+        assert(changes.length === 2 && changes.every((line) => /Delete.*LABELS.*Pos/i.test(line)), `Preview must list exactly the two removed labels with actions: ${JSON.stringify(changes)}`);
+        assert(!/Kunde|Skala|ALLE KANTER|MATERIALE S235/.test(changes.join(' ')), 'Cleanup preview includes protected drawing annotations');
+        await capture('08-cleanup-preview');
         await page.locator('[data-testid="split-confirm-clean-btn"]').click();
         await waitRaf(page);
 
@@ -374,31 +625,582 @@ export default {
 
         const docAfterClean = await getActiveDoc(page);
         const textsAfterClean = docAfterClean.entities.filter((e) => e.type === 'text' || e.type === 'mtext');
-        assert(textsAfterClean.length === 0, `Expected 0 source texts after Active Drawing Cleanup, got ${textsAfterClean.length}`);
-        assert(docAfterClean.entities.filter((e) => e.type === 'polyline' && e.closed).length === 3, 'Expected all 3 closed polylines (2 parts + 1 border) preserved after cleanup');
+        assert(textsAfterClean.length === 4 && textsAfterClean.every((e) => /Kunde|Skala|ALLE KANTER|MATERIALE S235/.test(e.text)), 'Cleanup must preserve the actual title block texts and sheet notes');
+        assert(docAfterClean.entities.filter((e) => e.type === 'polyline' && e.closed).length === 4, 'Expected both contours, frame and title block preserved after cleanup');
         assert(docAfterClean.entities.filter((e) => e.type === 'circle').length === 1, 'Expected bolt-hole circle preserved after cleanup');
         assert(
           docAfterClean.customProperties?.SplitPart_01 && /101/.test(docAfterClean.customProperties.SplitPart_01) &&
             docAfterClean.customProperties?.SplitPart_02 && /102/.test(docAfterClean.customProperties.SplitPart_02),
           `Expected SplitPart_01 & SplitPart_02 preserved on source doc, got ${JSON.stringify(docAfterClean.customProperties)}`,
         );
+        await capture('09-cleanup-result');
 
         // Single Ctrl+Z reverts the entire cleanup (restores BOTH text annotations + clears SplitPart_01/02)
         await page.keyboard.press('Control+z');
         await waitRaf(page);
         const docAfterUndo = await getActiveDoc(page);
         const textsAfterUndo = docAfterUndo.entities.filter((e) => e.type === 'text' || e.type === 'mtext');
-        assert(textsAfterUndo.length === 2, `Expected Ctrl+Z to restore 2 text entities, got ${textsAfterUndo.length}`);
+        assert(textsAfterUndo.length === 6 && textsAfterUndo.filter((e) => /^Pos/.test(e.text)).length === 2, 'One Undo must restore both original labels alongside the protected annotations');
         assert(!docAfterUndo.customProperties?.SplitPart_01 && !docAfterUndo.customProperties?.SplitPart_02, `Expected Ctrl+Z to revert SplitPart_NN custom properties, got ${JSON.stringify(docAfterUndo.customProperties)}`);
 
         return 'Cleaned 2 matched texts into SplitPart_01/02 preserving all cutting geometry, then single Ctrl+Z restored both texts & cleared properties';
+      });
+
+      await recordStep('Split Parts Studio', 'Open layer-0 DXF → Split Parts → Detection & Rules', 'Layer-0 title block and unsaved profile', async () => {
+        await openSheet('Layer Zero Sheet.dxf', '0');
+        await page.getByText('Opened "Layer Zero Sheet.dxf" (12 entities, 2 layers).', { exact: true }).last().waitFor({ state: 'attached' });
+        await submitCli(page, 'SPLITPARTS');
+        assert(/2 parts/.test(await page.getByTestId('split-part-count-pill').innerText()), 'The layer-0 sheet must show exactly two exportable parts');
+        assert(await page.getByRole('checkbox', { name: /Ignore title block/i }).isChecked(), 'The layer-0 title block has to be identified and ignored');
+        await page.getByTestId('split-tab-rules').click();
+        await page.locator('.split-layer-chip', { hasText: 'LABELS' }).click();
+        assert(await page.getByText('Unsaved profile changes', { exact: true }).isVisible(), 'Layer filter changes must show a readable unsaved state');
+        await page.keyboard.press('Escape');
+        const discard = page.getByRole('button', { name: 'Discard & Close', exact: true });
+        assert(await discard.isVisible(), 'Escape must show the discard confirmation for edited profile settings');
+        await capture('10-unsaved-profile');
+        await page.keyboard.press('Escape');
+        assert(await page.getByTestId('split-parts-dialog').isVisible() && !(await discard.isVisible()), 'Escape must dismiss the confirmation and preserve edits');
+        await page.keyboard.press('Escape');
+        await discard.click();
+        await page.getByTestId('split-parts-dialog').waitFor({ state: 'hidden' });
+        await submitCli(page, 'SPLITPARTS');
+        await page.locator('.split-text-item-unassigned', { hasText: 'ALLE KANTER AFGRATES' })
+          .getByRole('button', { name: 'All', exact: true }).click();
+        assert(await page.getByText(/Applied .* across all 2 parts/).isVisible(), 'Applying the note must explicitly confirm that both parts received it');
+        const freeFields = await page.locator('.split-part-free-row textarea').evaluateAll((fields) => fields.map((field) => field.value));
+        assert(freeFields.length === 2 && freeFields.every((value) => value.includes('ALLE KANTER AFGRATES')),
+          'Both free fields must visibly contain the explicitly applied note');
+        await page.keyboard.press('Escape');
+        await page.getByRole('button', { name: 'Discard & Close', exact: true }).click();
+        return 'Title block on layer 0 ignored, explicit sheet note applied to both parts and Escape protects unsaved settings.';
+      });
+
+      await recordStep('Split Parts Studio', 'Open mixed-layer DXF → filter frame → preview cleanup', 'Protected mixed-layer title block and stacked heading', async () => {
+        await openSheet('Mixed Layer Sheet.dxf', 'RAMME', { titleTextLayer: 'LABELS', interiorNote: true });
+        await page.getByText('Opened "Mixed Layer Sheet.dxf" (13 entities, 3 layers).', { exact: true }).last().waitFor({ state: 'attached' });
+        await submitCli(page, 'SPLITPARTS');
+        await page.getByTestId('split-tab-rules').click();
+        await page.locator('.split-layer-chip', { hasText: 'RAMME' }).click();
+        await page.getByTestId('split-tab-parts').click();
+        assert(/2 parts/.test(await page.getByTestId('split-part-count-pill').innerText()), 'Filtering RAMME must keep the title block out of the part count');
+        await page.getByTestId('split-clean-active-btn').click();
+        const changes = await page.getByTestId('split-clean-preview').locator('li').allTextContents();
+        assert(changes.length === 3 && changes.some((row) => row.includes('DRILL THIS PART ONLY')), 'A note physically inside Part 101 must remain part-specific');
+        assert(!changes.some((row) => /MATERIALE S235|Testfirma|Skala/.test(row)), 'Preview must exclude the stacked sheet heading and title texts after filtering');
+        await capture('13-mixed-layer-cleanup');
+        await page.getByTestId('split-confirm-clean-btn').click();
+        await page.getByText(/^Cleaned 3 text object/).waitFor();
+        await page.keyboard.press('Escape');
+        await page.getByRole('button', { name: 'Discard & Close', exact: true }).click();
+        await page.getByTestId('split-parts-dialog').waitFor({ state: 'hidden' });
+        const savedTexts = (await getActiveDoc(page)).entities.filter((entity) => entity.type === 'text').map((entity) => entity.text);
+        assert(savedTexts.length === 4 && savedTexts.some((value) => /Kunde: Testfirma/.test(value)) &&
+          savedTexts.some((value) => /MATERIALE S235/.test(value)), 'Applying the preview must preserve the visible title texts and sheet material heading');
+        return 'Part-specific drilling note matched; separate sheet heading and title block survived the frame filter.';
+      });
+
+      await recordStep('Split Parts Studio', 'Open single-part layer-0 sheet → Split Parts', 'Layer-0 frame around one part', async () => {
+        await openSheet('Single Part Sheet.dxf', '0', { singlePart: true });
+        await page.getByText('Opened "Single Part Sheet.dxf" (10 entities, 2 layers).', { exact: true }).last().waitFor({ state: 'attached' });
+        await submitCli(page, 'SPLITPARTS');
+        assert(/1 part$/.test(await page.getByTestId('split-part-count-pill').innerText()), 'The frame and title block must be excluded even with one cutting part');
+        assert(await page.getByText('1/1 part selected', { exact: true }).isVisible(), 'The single-part footer must use the singular label');
+        const row = await page.getByTestId('split-part-row-1').innerText();
+        assert(row.includes('101_Bundplade_S355_2.5mm_1x.dxf') && !row.includes('BORES_M8'),
+          'The filename must preserve the complete decimal thickness and keep the drilling instruction out');
+        await capture('14-single-part-layer-zero');
+
+        await page.getByTestId('split-tab-export').click();
+        await page.getByLabel(/CSV Delimiter \(Excel\)/).selectOption(',');
+        await page.getByTestId('split-tab-rules').click();
+        await page.getByRole('button', { name: /Save as Customer Profile/ }).click();
+        await page.getByTestId('split-profile-name-input').fill('Temporary Comma Profile');
+        await page.locator('.split-inline-save').getByRole('button', { name: 'Save', exact: true }).click();
+        await page.getByRole('button', { name: 'Delete Profile', exact: true }).click();
+        await page.getByTestId('split-tab-export').click();
+        assert(await page.getByLabel(/CSV Delimiter \(Excel\)/).inputValue() === ';', 'Deleting a custom profile must restore the built-in semicolon default');
+        assert(await page.getByText('Unsaved profile changes', { exact: true }).count() === 0, 'Returning to factory defaults must clear the dirty indicator');
+        await page.keyboard.press('Escape');
+        await page.getByTestId('split-parts-dialog').waitFor({ state: 'hidden' });
+        return 'One cutting plate, two ignored sheet contours, correct decimal thickness, a process note outside the filename and clean profile fallback.';
+      });
+
+      await recordStep('Split Parts Studio', 'Open title corner → export ZIP → clean', 'Real cutting lines and edge leader survive title separation', async () => {
+        await openSheet('Open Title Corner.dxf', 'RAMME', { openTitle: true, titleTextLayer: 'LABELS' });
+        await page.getByText('Opened "Open Title Corner.dxf" (15 entities, 3 layers).', { exact: true }).last().waitFor({ state: 'attached' });
+        for (const input of ['LEADER', '300,30', '322,42', '', 'NOTE: DEBURR THIS EDGE']) await submitCli(page, input);
+        await submitCli(page, 'SPLITPARTS');
+        assert(await page.getByTestId('split-part-count-pill').innerText() === '2 parts', 'A frame-layer part remains eligible and the open title corner is excluded');
+        const [download] = await Promise.all([
+          page.waitForEvent('download', { timeout: 15000 }),
+          page.getByTestId('split-export-zip-btn').click(),
+        ]);
+        const zip = parseZipBuffer(fs.readFileSync(await download.path()));
+        assert([...zip.keys()].filter((name) => name.endsWith('.dxf')).length === 2, 'The ZIP must contain two cutting files and no open title divider');
+        const file = zip.get('102_AISI_304_3mm_2x.dxf');
+        assert(file, 'Title fields must not overwrite Part 102 material, thickness or quantity');
+        const exported = inspectExportedDxf(file.toString('utf8'));
+        assert(exported.entityCounts.LINE === 1 && exported.entityCounts.LWPOLYLINE === 2,
+          'The exported DXF must retain the actual plate, work line and rectangular cutout near the edge');
+        assert(exported.customProperties.PartInfo?.includes('NOTE: DEBURR THIS EDGE'), 'The exported DXF must retain the edge leader note in PartInfo');
+        await page.getByTestId('split-clean-active-btn').click();
+        const changes = await page.getByTestId('split-clean-preview').locator('li').allTextContents();
+        assert(changes.length === 3 && changes.some((row) => row.includes('DEBURR THIS EDGE')), 'The cleanup preview must list only the two plate labels and the edge leader');
+        assert(!changes.some((row) => /Materiale:|Tykkelse:|Antal:/.test(row)), 'The cleanup preview must preserve metadata in the open title corner');
+        await capture('15-open-title-cleanup');
+        await page.getByTestId('split-confirm-clean-btn').click();
+        await page.getByText(/^Cleaned 3 text object/).waitFor();
+        await page.keyboard.press('Escape');
+        await page.getByTestId('split-parts-dialog').waitFor({ state: 'hidden' });
+        return 'Downloaded two correct DXFs with the frame-layer work line and snapped leader note. Cleanup excluded all title metadata.';
+      });
+
+      await recordStep('Split Parts Studio', 'Open layer-0 sheets with hidden RAMME title box → export and clean', 'Off, frozen and filtered layers still identify the sheet', async () => {
+        for (const frameState of ['off', 'frozen', 'filtered']) {
+          const name = `Title Frame ${frameState}.dxf`;
+          await openSheet(name, '0', { frameState, frameStateLayer: 'RAMME', titleLayer: 'RAMME', titleTextLayer: 'LABELS', minimalTitle: true });
+          await page.getByText(`Opened "${name}" (12 entities, 3 layers).`, { exact: true }).last().waitFor({ state: 'attached' });
+          await submitCli(page, 'SPLITPARTS');
+          if (frameState === 'filtered') {
+            await page.getByTestId('split-tab-rules').click();
+            await page.locator('.split-layer-chip', { hasText: 'RAMME' }).click();
+            await page.getByTestId('split-tab-parts').click();
+          }
+          const [download] = await Promise.all([
+            page.waitForEvent('download', { timeout: 15000 }),
+            page.getByTestId('split-export-zip-btn').click(),
+          ]);
+          const zip = parseZipBuffer(fs.readFileSync(await download.path()));
+          const cuts = [...zip.keys()].filter((name) => name.endsWith('.dxf'));
+          assert(cuts.length === 2, `The visible layer-0 sheet must yield two cutting files with RAMME ${frameState}`);
+          for (const name of cuts) {
+            const exported = inspectExportedDxf(zip.get(name).toString('utf8'));
+            assert(exported.entityCounts.LWPOLYLINE === 1, `No sheet or title contour may enter ${name}`);
+          }
+          await page.getByTestId('split-clean-active-btn').click();
+          const changes = await page.getByTestId('split-clean-preview').locator('li').allTextContents();
+          assert(changes.length === 2 && changes.every((row) => /LABELS.*Pos/.test(row)), `Only the part labels may be cleaned with RAMME ${frameState}: ${changes.join(', ')}`);
+          await capture(`16-title-frame-${frameState}`);
+          await page.keyboard.press('Escape');
+          await page.keyboard.press('Escape');
+          if (frameState === 'filtered') await page.getByRole('button', { name: 'Discard & Close', exact: true }).click();
+          await page.getByTestId('split-parts-dialog').waitFor({ state: 'hidden' });
+        }
+        return 'Two clean DXFs and only intended labels in the visible cleanup preview with the title layer off, frozen or filtered.';
+      });
+
+      await recordStep('Split Parts Studio', 'Open sheet with Part No. and a parts list → export ZIP', 'Keep the sheet numbering and table rows out of cutting files', async () => {
+        await openSheet('Title and Parts List.dxf', 'RAMME', { partsList: true });
+        await page.getByText('Opened "Title and Parts List.dxf" (16 entities, 3 layers).', { exact: true }).last().waitFor({ state: 'attached' });
+        await submitCli(page, 'SPLITPARTS');
+        assert(await page.getByRole('checkbox', { name: 'Ignore title block', exact: true }).isChecked() &&
+          await page.getByRole('checkbox', { name: 'Ignore parts list', exact: true }).isChecked(),
+        'Each automatically excluded outline must be identifiable in the preview');
+        const [download] = await Promise.all([
+          page.waitForEvent('download', { timeout: 15000 }),
+          page.getByTestId('split-export-zip-btn').click(),
+        ]);
+        const zip = parseZipBuffer(fs.readFileSync(await download.path()));
+        assert([...zip.keys()].filter((name) => name.endsWith('.dxf')).length === 2 &&
+          zip.has('101_Bundplade_S355_8mm_4x.dxf') && zip.has('102_AISI_304_3mm_2x.dxf'),
+        'The title and parts list must not become separately exported contours');
+        const bom = [...zip.entries()].find(([name]) => name.endsWith('parts_bom.csv'))?.[1].toString('utf8');
+        assert(bom && !/4711|Pos 9|Betegnelse/.test(bom), 'Title numbering and table rows must not enter the BOM');
+        await page.getByTestId('split-clean-active-btn').click();
+        const changes = await page.getByTestId('split-clean-preview').locator('li').allTextContents();
+        assert(changes.length === 2 && changes.every((row) => /LABELS.*Pos/.test(row) && !row.includes('Pos 9')),
+          'The cleanup preview must preserve the title and parts list');
+        await capture('17-title-parts-list');
+        await page.keyboard.press('Escape');
+        await page.keyboard.press('Escape');
+        await page.getByTestId('split-parts-dialog').waitFor({ state: 'hidden' });
+        return 'Exactly two plate DXFs. Part number and parts list remain out of the BOM and cleanup preview.';
+      });
+
+      await recordStep('Split Parts Studio', 'Open RAMME sheet with small blanks and an edge note → export', 'A plain sheet border is not a cutting part', async () => {
+        await openSheet('Small Blanks.dxf', 'RAMME', { smallBlanks: true });
+        await page.getByText('Opened "Small Blanks.dxf" (5 entities, 3 layers).', { exact: true }).last().waitFor({ state: 'attached' });
+        await submitCli(page, 'SPLITPARTS');
+        const [download] = await Promise.all([
+          page.waitForEvent('download', { timeout: 15000 }),
+          page.getByTestId('split-export-zip-btn').click(),
+        ]);
+        const zip = parseZipBuffer(fs.readFileSync(await download.path()));
+        const cuts = [...zip.keys()].filter((name) => name.endsWith('.dxf')).sort();
+        assert(cuts.join() === '1_Lasche_S235_3mm_2x.dxf,Part_02_1x.dxf', 'A note must not cause the sheet border to capture both blanks');
+        for (const name of cuts) {
+          const exported = inspectExportedDxf(zip.get(name).toString('utf8'));
+          assert(exported.entityCounts.LWPOLYLINE === 1, `${name} must contain just its own blank contour`);
+        }
+        await page.getByTestId('split-clean-active-btn').click();
+        const changes = await page.getByTestId('split-clean-preview').locator('li').allTextContents();
+        assert(changes.length === 1 && !changes.some((row) => row.includes('laserskaeres')), 'The cleanup preview must leave the sheet note in the drawing');
+        await capture('18-small-blanks-sheet-note');
+        await page.getByTestId('split-confirm-clean-btn').click();
+        await page.getByText(/^Cleaned 1 text object/).waitFor();
+        await page.keyboard.press('Escape');
+        await page.getByTestId('split-parts-dialog').waitFor({ state: 'hidden' });
+        const remaining = (await getActiveDoc(page)).entities.filter((entity) => entity.type === 'text');
+        assert(remaining.map(({ text }) => text).join() === 'Pos 1, 2 laserskaeres',
+          'Confirming cleanup must leave the adjacent sheet note on the canvas');
+        await capture('18-small-blanks-after-cleanup');
+        return 'Each blank has one DXF with its own contour. The sheet note remains outside cleanup.';
+      });
+
+      await recordStep('Split Parts Studio', 'Export and clean drawings with different standalone parts lists',
+        'The parts lists stay on the drawing and the cutting parts export', async () => {
+        for (const [kind, entities, tableTexts, width, height] of [
+          ['open', 8, 3, 100, 60], ['closed', 9, 3, 100, 60], ['columns', 25, 9, 100, 60],
+          ['bottom', 22, 9, 100, 60], ['neighbor', 8, 3, 80, 50], ['filtered', 7, 3, 100, 60],
+          ['offset', 8, 3, 100, 60], ['blank', 24, 8, 100, 60],
+          ['template', 17, 4, 100, 60], ['tall', 14, 6, 100, 60], ['into-title', 17, 6, 100, 60],
+          ['cells', 79, 9, 100, 60],
+          ['tall-blank', 24, 8, 100, 60], ['tall-blank-cells', 78, 8, 100, 60],
+          ['flush-offset', 8, 3, 100, 60], ['merged-cells', 76, 9, 100, 60],
+          ['merged-polylines', 76, 9, 100, 60], ['merged-body', 77, 9, 100, 60],
+          ['merged-body-with-cut', 81, 9, 100, 60], ['merged-body-with-extended-column', 77, 9, 100, 60],
+        ]) {
+          const file = `Standalone Parts List ${kind}.dxf`;
+          await openSheet(file, 'RAMME', { detachedPartsList: kind, titleLayer: 'TITLE' });
+          await page.getByText(`Opened "${file}" (${entities} entities, 4 layers).`, { exact: true })
+            .last().waitFor({ state: 'attached' });
+          await submitCli(page, 'SPLITPARTS');
+          await page.getByTestId('split-tab-rules').click();
+          if (kind === 'filtered') await page.locator('.split-layer-chip', { hasText: 'TITLE' }).click();
+          else assert(await page.getByRole('checkbox', { name: 'Ignore parts list', exact: true }).isChecked(),
+            'The standalone table must have its own checked ignore control');
+          await capture(`27-${kind}-parts-list-rule`);
+          await page.getByTestId('split-tab-parts').click();
+          const [download] = await Promise.all([
+            page.waitForEvent('download', { timeout: 15000 }),
+            page.getByTestId('split-export-zip-btn').click(),
+          ]);
+          const zip = parseZipBuffer(fs.readFileSync(await download.path()));
+          const cuts = [...zip.keys()].filter((name) => name.endsWith('.dxf'));
+          const isolatedCut = kind === 'merged-body-with-cut';
+          const extendedColumn = kind === 'merged-body-with-extended-column';
+          assert(cuts.join() === ['1_Plade_S235_5mm_2x.dxf', ...(isolatedCut || extendedColumn ? ['Part_02_1x.dxf'] : [])].join(),
+            'The ZIP must contain exactly the expected cutting parts');
+          const { entityCounts, lwVertices } = inspectExportedDxf(zip.get(cuts[0]).toString('utf8'));
+          assert(Object.keys(entityCounts).filter((type) => type !== 'VIEWPORT').join() === 'LWPOLYLINE' &&
+            entityCounts.LWPOLYLINE === 1 && lwVertices.length === 4 &&
+            Math.max(...lwVertices.map(({ x }) => x)) === width && Math.max(...lwVertices.map(({ y }) => y)) === height,
+          'The cut DXF must contain the plate contour alone');
+          const bom = [...zip.entries()].find(([name]) => name.endsWith('parts_bom.csv'))?.[1].toString('utf8');
+          assert(bom?.includes(`;S235;5mm;2;${width};${height};`) && !/Arkraekke|Betegnelse|S355|4711/.test(bom),
+            'The BOM must contain the local material and quantity');
+          if (isolatedCut || extendedColumn) {
+            const cut = inspectExportedDxf(zip.get(cuts[1]).toString('utf8'));
+            const dimensions = extendedColumn ? '0;5' : '20;14';
+            assert(Object.keys(cut.entityCounts).filter((type) => type !== 'VIEWPORT').join() === 'LINE' &&
+              cut.entityCounts.LINE === (extendedColumn ? 1 : 4) && bom.includes(`;Part_02;;;1;${dimensions};`),
+              'The loose stroke or disconnected contour must export separately from the table grid');
+          }
+          await page.getByTestId('split-clean-active-btn').click();
+          const changes = await page.getByTestId('split-clean-preview').locator('li').allTextContents();
+          assert(changes.length === 1 && changes[0].includes('Pos 1 Plade'), 'The preview must list only the plate label');
+          await capture(`27-${kind}-parts-list-cleanup`);
+          await page.getByTestId('split-confirm-clean-btn').click();
+          await page.getByText(/^Cleaned 1 text object/).waitFor();
+          await page.keyboard.press('Escape');
+          if (kind === 'filtered') await page.getByRole('button', { name: 'Discard & Close', exact: true }).click();
+          await page.getByTestId('split-parts-dialog').waitFor({ state: 'hidden' });
+          const remaining = (await getActiveDoc(page)).entities.filter((entity) => entity.type === 'text');
+          assert(remaining.length === tableTexts && remaining.every(({ text }) => /Betegnelse|Arkraekke|Drawing No|Material:|Scale:/.test(text)),
+            'All parts-list text must survive confirmed cleanup');
+          await capture(`27-${kind}-parts-list-after-cleanup`);
+        }
+        return 'All parts lists and the filtered title block stay intact, with clean DXF and BOM downloads.';
+      });
+
+      await recordStep('Split Parts Studio', 'Open round blank inside two sheet margins → export ZIP', 'The DXF retains the round blank and excludes both sheet borders', async () => {
+        await openSheet('Round Blank with Margins.dxf', '0', { roundBlankWithMargins: true, titleLayer: 'RAMME' });
+        await page.getByText('Opened "Round Blank with Margins.dxf" (4 entities, 3 layers).', { exact: true }).last().waitFor({ state: 'attached' });
+        await submitCli(page, 'SPLITPARTS');
+        const [download] = await Promise.all([
+          page.waitForEvent('download', { timeout: 15000 }),
+          page.getByTestId('split-export-zip-btn').click(),
+        ]);
+        const zip = parseZipBuffer(fs.readFileSync(await download.path()));
+        const cuts = [...zip.keys()].filter((name) => name.endsWith('.dxf'));
+        assert(cuts.join() === '1_Skive_S235_5mm_4x.dxf', 'Only the named round blank should be in the archive');
+        const { entityCounts, circles } = inspectExportedDxf(zip.get(cuts[0]).toString('utf8'));
+        assert(entityCounts.LWPOLYLINE === undefined && circles.length === 1 && circles[0].r === 25,
+          'The DXF must contain the 50 mm round blank without an inner or outer sheet polyline');
+        const bom = [...zip.entries()].find(([name]) => name.endsWith('parts_bom.csv'))?.[1].toString('utf8');
+        assert(bom?.includes(';S235;5mm;4;50;50;'), 'The BOM dimensions must be those of the blank');
+        assert(await page.getByText(/^Exported 1 part to /).isVisible(), 'The ZIP success notice must use the singular for one part');
+        await capture('19-round-blank-double-border');
+        await page.keyboard.press('Escape');
+        await page.getByTestId('split-parts-dialog').waitFor({ state: 'hidden' });
+        return 'The downloaded DXF contains only the 50 mm blank and the BOM dimensions agree.';
+      });
+
+      await recordStep('Split Parts Studio', 'Open standalone plate with interior label → export ZIP', 'An interior part label retains the standalone outer contour', async () => {
+        await openSheet('Standalone Plate.dxf', 'RAMME', { standalonePlate: true });
+        await page.getByText('Opened "Standalone Plate.dxf" (4 entities, 3 layers).', { exact: true }).last().waitFor({ state: 'attached' });
+        await submitCli(page, 'SPLITPARTS');
+        const [download] = await Promise.all([
+          page.waitForEvent('download', { timeout: 15000 }),
+          page.getByTestId('split-export-zip-btn').click(),
+        ]);
+        const zip = parseZipBuffer(fs.readFileSync(await download.path()));
+        const cuts = [...zip.keys()].filter((name) => name.endsWith('.dxf'));
+        assert(cuts.join() === '7_Plade_S235_5mm_2x.dxf', 'The plate must remain one part with the interior position label');
+        const { entityCounts } = inspectExportedDxf(zip.get(cuts[0]).toString('utf8'));
+        assert(entityCounts.LWPOLYLINE === 2 && entityCounts.LINE === 1,
+          'The exported DXF must contain its outer contour, cutout and marking');
+        const bom = [...zip.entries()].find(([name]) => name.endsWith('parts_bom.csv'))?.[1].toString('utf8');
+        assert(bom?.includes(';S235;5mm;2;100;60;'), 'The BOM dimensions must be those of the standalone plate');
+        await capture('20-standalone-interior-label');
+        await page.keyboard.press('Escape');
+        await page.getByTestId('split-parts-dialog').waitFor({ state: 'hidden' });
+        return 'The downloaded plate DXF contains both contours and the marking. Its label supplied the BOM values.';
+      });
+
+      await recordStep('Split Parts Studio', 'Open inset frame with labelled round blank → export ZIP', 'A custom frame stays out of the round blank DXF', async () => {
+        await openSheet('Inset Frame.dxf', 'RAMME', { roundBlankCustom: true });
+        await page.getByText('Opened "Inset Frame.dxf" (4 entities, 3 layers).', { exact: true }).last().waitFor({ state: 'attached' });
+        await submitCli(page, 'SPLITPARTS');
+        const [download] = await Promise.all([
+          page.waitForEvent('download', { timeout: 15000 }),
+          page.getByTestId('split-export-zip-btn').click(),
+        ]);
+        const zip = parseZipBuffer(fs.readFileSync(await download.path()));
+        const cuts = [...zip.keys()].filter((name) => name.endsWith('.dxf'));
+        assert(cuts.join() === '1_Skive_S235_5mm_2x.dxf', 'The archive should contain only the labelled round blank');
+        const { entityCounts, circles } = inspectExportedDxf(zip.get(cuts[0]).toString('utf8'));
+        assert(entityCounts.LWPOLYLINE === undefined && circles.length === 1 && circles[0].r === 12,
+          'The output must omit the 390 × 277 mm frame and retain the Ø24 blank on the same layer');
+        const bom = [...zip.entries()].find(([name]) => name.endsWith('parts_bom.csv'))?.[1].toString('utf8');
+        assert(bom?.includes(';S235;5mm;2;24;24;') && !bom.includes('laserskaeres'), 'The BOM must use the blank dimensions and omit the sheet note');
+        await page.getByTestId('split-clean-active-btn').click();
+        const changes = await page.getByTestId('split-clean-preview').locator('li').allTextContents();
+        assert(changes.length === 1 && changes[0].includes('Pos 1 Skive'), 'Only the blank label may enter cleanup');
+        await capture('21-inset-frame');
+        await page.keyboard.press('Escape');
+        await page.keyboard.press('Escape');
+        await page.getByTestId('split-parts-dialog').waitFor({ state: 'hidden' });
+        return 'The ZIP contains a single Ø24 blank with matching BOM dimensions. The same-layer frame and the sheet note are excluded.';
+      });
+
+      await recordStep('Split Parts Studio', 'Open corner plate with a two-line part label → export ZIP', 'Stacked production data keeps the corner plate eligible', async () => {
+        await openSheet('Corner Plate.dxf', 'RAMME', { stackedCorner: true });
+        await page.getByText('Opened "Corner Plate.dxf" (6 entities, 3 layers).', { exact: true }).last().waitFor({ state: 'attached' });
+        await submitCli(page, 'SPLITPARTS');
+        const [download] = await Promise.all([
+          page.waitForEvent('download', { timeout: 15000 }),
+          page.getByTestId('split-export-zip-btn').click(),
+        ]);
+        const zip = parseZipBuffer(fs.readFileSync(await download.path()));
+        const cuts = [...zip.keys()].filter((name) => name.endsWith('.dxf'));
+        assert(cuts.join() === '7_S235_5mm_2x.dxf', 'The plate name, material and quantity must come from the two labels');
+        const { entityCounts } = inspectExportedDxf(zip.get(cuts[0]).toString('utf8'));
+        assert(entityCounts.LWPOLYLINE === 2 && entityCounts.LINE === 1,
+          'The corner plate must export with its cutout and marking');
+        const bom = [...zip.entries()].find(([name]) => name.endsWith('parts_bom.csv'))?.[1].toString('utf8');
+        assert(bom?.includes(';S235;5mm;2;100;60;'), 'The BOM must retain the stacked metadata and plate dimensions');
+        await page.getByTestId('split-clean-active-btn').click();
+        const changes = await page.getByTestId('split-clean-preview').locator('li').allTextContents();
+        assert(changes.length === 2 && changes.some((row) => row.includes('Part No. 7')) &&
+          changes.some((row) => row.includes('S235 5mm 2 stk')), 'The preview must list both lines of the part label');
+        await capture('22-stacked-part-number');
+        await page.keyboard.press('Escape');
+        await page.keyboard.press('Escape');
+        await page.getByTestId('split-parts-dialog').waitFor({ state: 'hidden' });
+        return 'The corner plate exports with its two contours, work line and production data from two separate labels.';
+      });
+
+      await recordStep('Split Parts Studio', 'Select A3 plate contours → clean → move → export again', 'Archived scoped metadata stays with the plate geometry', async () => {
+        await openSheet('Paper Size Plate.dxf', 'RAMME', { standalonePlate: 'paper' });
+        await page.getByText('Opened "Paper Size Plate.dxf" (3 entities, 3 layers).', { exact: true }).last().waitFor({ state: 'attached' });
+        for (const input of ['LEADER', '0,30', '-18,30', '', 'Pos 7 Plade S235 5mm 2 stk']) await submitCli(page, input);
+        for (const input of ['ZOOM', 'E']) await submitCli(page, input);
+        await waitRaf(page);
+        for (const [index, [x, y]] of [[210, 297], [63, 26], [40, 46]].entries()) {
+          const point = await worldToPagePoint(page, x, y);
+          if (index > 0) await page.keyboard.down('Shift');
+          await page.mouse.click(point.x, point.y);
+          if (index > 0) await page.keyboard.up('Shift');
+        }
+        for (const stage of ['initial', 'cleaned', 'moved']) {
+          if (stage === 'moved') {
+            for (const input of ['SELECTALL', 'MOVE', '0,0', '50,50', 'ZOOM', 'E']) await submitCli(page, input);
+            await page.keyboard.press('Escape');
+            const hole = (await getActiveDoc(page)).entities.find((entity) => entity.type === 'circle');
+            assert(hole?.center.x === 103 && hole.center.y === 76,
+              'The plate and its hole must be translated 50 mm in both directions before re-export');
+          }
+          await submitCli(page, 'SPLITPARTS');
+          if (stage === 'initial') assert(await page.getByRole('button', { name: 'Selection (3)', exact: true }).isVisible(),
+            'The first cleanup must start with the three cutting elements selected');
+          const [download] = await Promise.all([
+            page.waitForEvent('download', { timeout: 15000 }),
+            page.getByTestId('split-export-zip-btn').click(),
+          ]);
+          const zip = parseZipBuffer(fs.readFileSync(await download.path()));
+          const cuts = [...zip.keys()].filter((name) => name.endsWith('.dxf'));
+          assert(cuts.join() === '7_Plade_S235_5mm_2x.dxf', 'The A3-sized plate must have the same filename after cleanup and movement');
+          const { entityCounts, customProperties } = inspectExportedDxf(zip.get(cuts[0]).toString('utf8'));
+          assert(entityCounts.LWPOLYLINE === 1 && entityCounts.CIRCLE === 1 && entityCounts.LINE === 1,
+            'Both exports must retain the outer contour, hole and marking');
+          assert(customProperties.PartInfo?.includes('Pos 7 Plade S235 5mm 2 stk'), 'The DXF must preserve the leader text as metadata');
+          const bom = [...zip.entries()].find(([name]) => name.endsWith('parts_bom.csv'))?.[1].toString('utf8');
+          assert(bom?.includes(';S235;5mm;2;420;297;'), 'Both BOMs must preserve the A3 plate dimensions');
+          if (stage === 'initial') {
+            await page.getByTestId('split-clean-active-btn').click();
+            await page.getByTestId('split-confirm-clean-btn').click();
+            await page.getByText(/^Cleaned 1 text object/).waitFor();
+          } else {
+            await capture(`23-paper-size-plate-${stage}`);
+          }
+          await page.keyboard.press('Escape');
+          await page.getByTestId('split-parts-dialog').waitFor({ state: 'hidden' });
+          await page.keyboard.press('Escape');
+        }
+        return 'The re-exports retain the A3 plate, hole, line, filename and free-field text after cleanup and movement.';
+      });
+
+      await recordStep('Split Parts Studio', 'Filter a custom frame with a margin table → export and clean', 'Loose sheet rows stay outside the part BOM and cleanup', async () => {
+        await openSheet('Loose Edge Rows.dxf', 'RAMME', { looseEdgeRows: true });
+        await page.getByText('Opened "Loose Edge Rows.dxf" (7 entities, 3 layers).', { exact: true }).last().waitFor({ state: 'attached' });
+        await submitCli(page, 'SPLITPARTS');
+        await page.getByTestId('split-tab-rules').click();
+        await page.locator('.split-layer-chip', { hasText: 'RAMME' }).click();
+        await page.getByTestId('split-tab-parts').click();
+        const [download] = await Promise.all([
+          page.waitForEvent('download', { timeout: 15000 }),
+          page.getByTestId('split-export-zip-btn').click(),
+        ]);
+        const zip = parseZipBuffer(fs.readFileSync(await download.path()));
+        const cuts = [...zip.keys()].filter((name) => name.endsWith('.dxf'));
+        assert(cuts.join() === '1_Lasche_S235_5mm_2x.dxf', 'The exported part must use the local label instead of any margin row');
+        const { entityCounts, customProperties } = inspectExportedDxf(zip.get(cuts[0]).toString('utf8'));
+        assert(entityCounts.LWPOLYLINE === 1 && customProperties.PartInfo === 'Pos 1 Lasche S235 5mm 2 stk',
+          'The DXF must contain one outline and only the local production data');
+        const bom = [...zip.entries()].find(([name]) => name.endsWith('parts_bom.csv'))?.[1].toString('utf8');
+        assert(bom?.includes(';S235;5mm;2;60;40;') && !/Sheet row|AB-4711|laserskaeres/.test(bom),
+          'Sheet fields, range notes and table rows must stay out of the BOM');
+        await page.getByTestId('split-clean-active-btn').click();
+        const changes = await page.getByTestId('split-clean-preview').locator('li').allTextContents();
+        assert(changes.length === 1 && changes[0].includes('Pos 1 Lasche'), 'The preview must list only the local label');
+        await capture('24-margin-table-filtered');
+        await page.getByTestId('split-confirm-clean-btn').click();
+        await page.getByText(/^Cleaned 1 text object/).waitFor();
+        await page.keyboard.press('Escape');
+        await page.getByRole('button', { name: 'Discard & Close', exact: true }).click();
+        await page.getByTestId('split-parts-dialog').waitFor({ state: 'hidden' });
+        const remaining = (await getActiveDoc(page)).entities.filter((entity) => entity.type === 'text');
+        assert(remaining.length === 4 && remaining.every(({ text }) => /Sheet row|AB-4711|laserskaeres/.test(text)),
+          'Confirmed cleanup must leave all four sheet annotations on the drawing');
+        return 'The filtered sheet retains its margin annotations and downloads clean local production data.';
+      });
+
+      await recordStep('Split Parts Studio', 'Export a sheet with manufacturing fields in its title block, then a sheet with a leader on its border',
+        'Title and border annotations remain in the drawing', async () => {
+        for (const [file, options, expected, protectedText] of [
+          ['Title Manufacturing Fields.dxf', { productionTitle: true }, '1_Plade_S235_5mm_2x.dxf', /4711|Finish/],
+          ['Leader on Sheet Border.dxf', { frameTip: true }, '1_Plade_S235_5mm_2x.dxf,Part_02_1x.dxf', /Pos 2/],
+        ]) {
+          await openSheet(file, 'RAMME', options);
+          await page.getByText(`Opened "${file}" (${options.productionTitle ? 5 : 4} entities, 3 layers).`, { exact: true })
+            .last().waitFor({ state: 'attached' });
+          if (options.frameTip) {
+            for (const input of ['LEADER', '0,100', '20,110', '', 'Pos 2 Skive S235 5mm 4 stk']) await submitCli(page, input);
+          }
+          await submitCli(page, 'SPLITPARTS');
+          const [download] = await Promise.all([
+            page.waitForEvent('download', { timeout: 15000 }),
+            page.getByTestId('split-export-zip-btn').click(),
+          ]);
+          const zip = parseZipBuffer(fs.readFileSync(await download.path()));
+          const cuts = [...zip.keys()].filter((name) => name.endsWith('.dxf')).sort();
+          assert(cuts.join() === expected, 'The ZIP must contain only cutting parts');
+          const { entityCounts, lwVertices } = inspectExportedDxf(zip.get(cuts[0]).toString('utf8'));
+          const figureTypes = Object.keys(entityCounts).filter((type) => type !== 'VIEWPORT');
+          assert(entityCounts.LWPOLYLINE === 1 && figureTypes.length === 1 && lwVertices.length === 4 &&
+            Math.max(...lwVertices.map(({ x }) => x)) === 100 && Math.max(...lwVertices.map(({ y }) => y)) === 60,
+          `${file}: the plate DXF must contain the 100 × 60 mm cutting rectangle`);
+          if (options.frameTip) {
+            const { circles } = inspectExportedDxf(zip.get(cuts[1]).toString('utf8'));
+            assert(circles.length === 1 && circles[0].r === 30, 'The round blank must produce its own cut');
+          }
+          const bom = [...zip.entries()].find(([name]) => name.endsWith('parts_bom.csv'))?.[1].toString('utf8');
+          assert(bom?.includes(';S235;5mm;2;100;60;') && !protectedText.test(bom), 'The BOM must omit the sheet annotation');
+          await page.getByTestId('split-clean-active-btn').click();
+          const changes = await page.getByTestId('split-clean-preview').locator('li').allTextContents();
+          assert(changes.length === 1 && changes[0].includes('Pos 1 Plade'), 'The preview must protect the title or border annotation');
+          await capture(options.productionTitle ? '25-title-manufacturing-fields' : '26-leader-on-sheet-border');
+          await page.getByTestId('split-confirm-clean-btn').click();
+          await page.getByText(/^Cleaned 1 text object/).waitFor();
+          await page.keyboard.press('Escape');
+          await page.getByTestId('split-parts-dialog').waitFor({ state: 'hidden' });
+          assert((await getActiveDoc(page)).entities.some(({ text }) => protectedText.test(text ?? '')),
+            'The annotation must remain on the drawing after confirmation');
+        }
+        return 'Manufacturing fields in the title and a leader on the border are preserved. Each cutting outline has its own DXF.';
+      });
+
+      await recordStep('Split Parts Studio', 'Export and clean plates next to margin rows', 'Only each plate caption reaches the DXF and BOM', async () => {
+        for (const [kind, entities, name, size, sheetRows] of [
+          ['table', 6, 'Lasche', [100, 60], ['Pos 1 Mounting plate', 'Pos 2 Support bracket', 'Pos 3 Gusset stiffener']],
+          ['distant', 4, 'Plade', [180, 180], ['Pos 9 Sheet row']],
+          ['corner', 3, 'Plade', [100, 60], []],
+          ['below', 3, 'Lasche', [60, 60], []],
+          ['right', 3, 'Plade', [100, 60], []],
+          ['small', 5, 'Plade', [45, 30], ['Pos 1 Sheet row', 'Pos 2 Sheet row']],
+          ['selected', 5, 'Beslag', [80, 20], ['Pos 2 Vinkel S235 5mm 4 stk']],
+        ]) {
+          const file = `Sheet Margin ${kind}.dxf`;
+          await openSheet(file, 'RAMME', { marginRows: kind });
+          await page.getByText(`Opened "${file}" (${entities} entities, 3 layers).`, { exact: true })
+            .last().waitFor({ state: 'attached' });
+          if (kind === 'selected') {
+            await submitCli(page, 'ZOOM');
+            await submitCli(page, 'E');
+            const point = await worldToPagePoint(page, 85, 100);
+            await page.mouse.click(point.x, point.y);
+            await clickRibbonTab(page, 'Output');
+            await clickRibbonTool(page, /^Split Parts$/i);
+          } else await submitCli(page, 'SPLITPARTS');
+          const [download] = await Promise.all([
+            page.waitForEvent('download', { timeout: 15000 }),
+            page.getByTestId('split-export-zip-btn').click(),
+          ]);
+          const zip = parseZipBuffer(fs.readFileSync(await download.path()));
+          const cuts = [...zip.keys()].filter((entry) => entry.endsWith('.dxf'));
+          assert(cuts.join() === `1_${name}_S235_5mm_2x.dxf`, 'The part filename must use the local label and quantity');
+          const drawing = inspectExportedDxf(zip.get(cuts[0]).toString('utf8'));
+          const local = `Pos 1 ${name} S235 5mm 2 stk`;
+          assert(drawing.entityCounts.LWPOLYLINE === 1 && drawing.customProperties.PartInfo === local &&
+            Math.max(...drawing.lwVertices.map(({ x }) => x)) === size[0] &&
+            Math.max(...drawing.lwVertices.map(({ y }) => y)) === size[1],
+          'The DXF must contain the intended contour and only its own production text');
+          const bom = [...zip.entries()].find(([entry]) => entry.endsWith('parts_bom.csv'))?.[1].toString('utf8');
+          assert(bom?.includes(`;S235;5mm;2;${size[0]};${size[1]};`) &&
+            sheetRows.every((row) => !bom.includes(row)), 'The BOM must omit all margin rows');
+          await page.getByTestId('split-clean-active-btn').click();
+          const changes = await page.getByTestId('split-clean-preview').locator('li').allTextContents();
+          assert(changes.length === 1 && changes[0].includes(local), 'The preview must only list the part caption');
+          await capture(`28-margin-${kind}-cleanup`);
+          await page.getByTestId('split-confirm-clean-btn').click();
+          await page.getByText(/^Cleaned 1 text object/).waitFor();
+          await page.keyboard.press('Escape');
+          await page.getByTestId('split-parts-dialog').waitFor({ state: 'hidden' });
+          const retained = (await getActiveDoc(page)).entities.filter(({ type }) => type === 'text').map(({ text }) => text);
+          assert(retained.length === sheetRows.length && sheetRows.every((row) => retained.includes(row)),
+            'The original margin rows must remain visible after cleanup');
+          await capture(`28-margin-${kind}-after-cleanup`);
+        }
+        return 'Part files and BOM use the local label. All margin annotations survive confirmed cleanup.';
       });
 
       assert(
         guards.telemetry.pageErrors.length === 0 && guards.telemetry.consoleErrors.length === 0,
         `Page/console errors during Split Parts workflow: ${JSON.stringify(guards.telemetry)}`,
       );
-      return { ok: true, steps: 6, commands: ['SPLITPARTS'] };
+      return { ok: true, steps: 22, commands: ['SPLITPARTS'] };
     } finally {
       await context.close();
     }

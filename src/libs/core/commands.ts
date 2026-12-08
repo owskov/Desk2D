@@ -147,7 +147,7 @@ export const COMMAND_CATALOG: CommandMeta[] = [
   { name: 'SAVEALL', aliases: ['QSAVEALL'], label: 'Save All', category: 'file', description: 'Save all open drawings (single file or .zip bundle)', shortcut: 'Ctrl+Alt+S' },
   { name: 'EXPORTALLPDF', aliases: ['BATCHPDF', 'PDFALL'], label: 'Export All as PDF', category: 'file', description: 'Export all open drawings as one merged multi-page PDF or separate PDFs in a ZIP' },
   { name: 'BATCHEXPORT', aliases: ['EXPORTALL'], label: 'Batch Export All', category: 'file', description: 'Batch export all open drawings as PDF, DWG, DXF, F2D, or SVG' },
-  { name: 'SPLITPARTS', aliases: ['SPLIT', 'PARTSPLIT', 'OPDEL'], label: 'Split Parts to Files', category: 'file', description: 'Split a multi-part drawing into individual CAD files with flexible customer material/quantity text cleanup or custom property mapping' },
+  { name: 'SPLITPARTS', aliases: ['SPLIT', 'PARTSPLIT', 'OPDEL'], label: 'Split Parts', category: 'file', description: 'Split a multi-part drawing into individual CAD files with flexible customer material/quantity text cleanup or custom property mapping' },
   { name: 'RENAMEDWG', aliases: ['RENAMETAB'], label: 'Rename Drawing', category: 'file', description: 'Rename the active drawing tab' },
   { name: 'DUPLICATETAB', aliases: ['SAVECOPY', 'CLONEDWG'], label: 'Duplicate Tab', category: 'file', description: 'Duplicate the active drawing into a new independent tab' },
   { name: 'CLOSE', aliases: ['CLOSETAB'], label: 'Close Tab', category: 'file', description: 'Close the active drawing tab' },
@@ -370,7 +370,9 @@ export function resolveCommandName(input: string, customAliases?: Record<string,
   // Strip AutoCAD transparent (`'`), international (`_`), built-in (`.`), and command-line (`-`) prefixes (e.g. `'_.ZOOM`, `-LAYER`)
   const key = raw.replace(/^'+/, '').replace(/^[_.-]+/, '');
   if (!key) return null;
-  if (customAliases) {
+  // A "." prefix (".LINE", "_.LINE") forces the built-in command, so user shortcuts are skipped.
+  const forcedBuiltin = /^'*_?\./.test(raw);
+  if (customAliases && !forcedBuiltin) {
     const mapped = customAliases[raw] ?? customAliases[key];
     if (mapped) return resolveCommandName(mapped);
   }
@@ -381,7 +383,7 @@ export function resolveCommandName(input: string, customAliases?: Record<string,
   if (parts.length >= 2 && parts.length <= 3) {
     const first =
       ALIAS_MAP.get(parts[0]) ??
-      (customAliases?.[parts[0]] ? resolveCommandName(customAliases[parts[0]]) : null);
+      (!forcedBuiltin && customAliases?.[parts[0]] ? resolveCommandName(customAliases[parts[0]]) : null);
     // Accept interactive inline `UNDO <option> [suboption]` (e.g. `UNDO 2`, `UNDO BE`, `UNDO M`, `UNDO B`, `UNDO C NONE`, `UNDO XYZ`)
     if (parts[0] === 'UNDO' && first === 'UNDO') {
       return 'UNDO';
