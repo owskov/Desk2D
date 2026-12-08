@@ -2833,6 +2833,46 @@ export function measureConstraintDefaultValue(
   return dist(p, q);
 }
 
+/** The rays of a joined corner start at the shared endpoint, regardless of drawing direction. */
+export function measureJoinedLineAngle(entities: readonly CadEntity[]): {
+  value: number;
+  reference: NonNullable<ParametricConstraint['angleReference']>;
+} | undefined {
+  const [a, b] = entities;
+  if (a?.type !== 'line' || b?.type !== 'line') return undefined;
+  const endsA = [a.p1, a.p2];
+  const endsB = [b.p1, b.p2];
+  const tolerance = 1e-6 * Math.max(1, dist(a.p1, a.p2), dist(b.p1, b.p2));
+  const cornerA = endsA.findIndex((p) => endsB.some((q) => dist(p, q) <= tolerance));
+  if (cornerA < 0) return undefined;
+  const cornerB = endsB.findIndex((q) => dist(endsA[cornerA], q) <= tolerance);
+  const signed = measureConstraintDefaultValue('angle', entities);
+  if (signed === null) return undefined;
+  const offset = cornerA === cornerB ? 0 : 180;
+  const included = normalizeAngleSigned((signed - offset) * DEG2RAD) * RAD2DEG;
+  return { value: Math.abs(included), reference: { direction: included < 0 ? -1 : 1, offset } };
+}
+
+/** Value shown before a user enters or locks a dimension. Existing stored angles stay directed. */
+export function measureDimensionInputValue(
+  kind: DimensionalConstraintKind,
+  entities: readonly CadEntity[],
+  pointIndices?: readonly number[],
+): number | null {
+  return (kind === 'angle' ? measureJoinedLineAngle(entities)?.value : undefined) ??
+    measureConstraintDefaultValue(kind, entities, pointIndices);
+}
+
+export function joinedAngleReference(
+  kind: ParametricConstraint['kind'],
+  entities: readonly CadEntity[],
+  value: number | undefined,
+): ParametricConstraint['angleReference'] {
+  return kind === 'angle' && value !== undefined && value >= 0 && value <= 180
+    ? measureJoinedLineAngle(entities)?.reference
+    : undefined;
+}
+
 /** Return the applicable 1-click constraints for the currently selected entities (used by Quick-Constrain HUD). */
 export function computeApplicableConstraints(entities: readonly CadEntity[]): QuickConstraintOption[] {
   const valid = entities.filter(isConstrainableEntity);

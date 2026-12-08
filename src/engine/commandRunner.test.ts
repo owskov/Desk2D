@@ -249,8 +249,10 @@ describe('Command Engine — Interactive AutoCAD Workflows', () => {
     doc = acRes.docPatch!(doc);
     expect((doc.constraints ?? []).length).toBeGreaterThan(0);
 
+    // Several preselected objects: DELCONSTRAINT asks first (owner review), YES deletes.
     const dcRes = startCommand('DELCONSTRAINT', doc, new Set(['hl1', 'vl1']));
-    doc = dcRes.docPatch!(doc);
+    expect(dcRes.docPatch).toBeUndefined();
+    doc = handleCommandInput(dcRes.nextState!, 'YES', doc, null, 5).docPatch!(doc);
     expect(doc.constraints ?? []).toHaveLength(0);
 
     // Express Tools: TCASE + TXTEXP + REVERSE + QDIM

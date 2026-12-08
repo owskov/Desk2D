@@ -2688,7 +2688,7 @@ export function writeDxf(doc: CadDocument, options?: { version?: DxfExportVersio
  * Summarize any v3 entities that are exported as AC1015-compatible primitives in DXFOUT
  * so the command log is transparent whenever simplifications occur.
  */
-export function summarizeDxfExportSimplifications(doc: CadDocument): string[] {
+export function summarizeDxfExportSimplifications(doc: CadDocument, lang: 'en' | 'da' = 'en'): string[] {
   const notes: string[] = [];
   const all = [
     ...doc.entities,
@@ -2706,5 +2706,10 @@ export function summarizeDxfExportSimplifications(doc: CadDocument): string[] {
     notes.push('arc-length/jogged dimensions exported as primitives');
   }
   if (all.some((e) => e.type === 'xref')) notes.push('XREFs bound inline');
+  if (doc.constraints?.length || doc.parameters?.length) {
+    notes.push(lang === 'da'
+      ? 'DXF indeholder den beregnede geometri. Bindinger og variabler gemmes i .f2d'
+      : 'DXF contains the solved geometry. Constraints and variables are saved in .f2d');
+  }
   return notes;
 }

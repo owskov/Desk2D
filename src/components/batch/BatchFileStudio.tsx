@@ -504,6 +504,13 @@ export function BatchFileStudio<R>(props: BatchFileStudioProps<R>): React.ReactE
     userPickRef.current = id;
     setSelectedId(id);
     setPickSeq((n) => n + 1);
+    if (id) {
+      setItems((prev) => {
+        const target = prev.find((it) => it.id === id);
+        if (!target || target.reviewed || (target.status !== 'ready' && target.status !== 'warning')) return prev;
+        return prev.map((it) => (it.id === id ? { ...it, reviewed: true } : it));
+      });
+    }
   }, []);
 
   // Keep the selected row scrolled into view.

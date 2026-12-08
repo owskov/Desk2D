@@ -26,16 +26,12 @@ import {
   createToleranceEntity,
   dataExtractionToCsv,
   dataExtractionToTable,
-  DimensionalConstraintKind,
   DimStyle,
   DwgCompareResult,
   extractDrawingData,
   GDT_SYMBOL_CHAR,
   GdtSymbol,
-  GeometricConstraintKind,
   importCompareEntities,
-  isEntityLocked,
-  isEntityVisible,
   LayoutConfig,
   makeBaseProps,
   PlotStyleEntry,
@@ -49,21 +45,10 @@ import {
   setCurrentDimStyle,
   UserParameter,
 } from '@core/index';
-import { isMutantActive } from '@core/testHooks';
-import {
-  autoConstrainEntities,
-  deleteConstraintsForEntities,
-  getConstraintEntityBounds,
-  type InteractiveConstraintPickSpec,
-  isEntityCompatibleWithConstraint,
-  resolveParameters,
-  solveConstraints,
-  solveConstraintsSafe,
-  tryApplyConstraintSafely,
-  validateConstraintEntities,
-} from '@parametric/index';
-import { evaluateFieldText, HostHistoryState, refreshDocumentFields, runAutoLisp, runCadScript, UndoControlMode } from '@scripting/index';
+import type { InteractiveConstraintPickSpec } from '@parametric/index';
+import { evaluateFieldText, HostHistoryState, refreshDocumentFields, UndoControlMode } from '@scripting/index';
 import { SymbolLibraryBrowser } from './V4Dialogs';
+import { ConstraintBuilderPanel, ParametersPanel } from './ParametricPanels';
 import { AttributesPanel, WBlockPanel } from './BlockXrefPanels';
 import type { ActiveCommandState } from '../engine/commandRunner';
 import { createClipState, type WBlockRequest } from '../engine/blockXrefCommands';
@@ -101,7 +86,7 @@ export interface V3DialogsProps {
   onCommitDoc: (
     patch: (d: CadDocument) => CadDocument,
     pushUndo?: boolean,
-    opts?: { preFinalized?: boolean },
+    opts?: { preFinalized?: boolean; skipConstraintSolve?: boolean; onOutcome?: (applied: boolean) => void },
   ) => void;
   onLog: (lines: string[]) => void;
   onSelectIds: (ids: Set<string>) => void;
@@ -136,6 +121,10 @@ export interface V3DialogsProps {
   onOpenCreateBlock?: () => void;
   activeBeditBlock?: string | null;
   exportDoc?: CadDocument;
+  /** Constraint currently selected on the canvas (badge click). */
+  selectedConstraintId?: string | null;
+  /** Select/flash a constraint on the canvas (from the Parameters list). */
+  onFocusConstraint?: (constraintId: string) => void;
   /** ALIASEDIT: shortcuts saved for every drawing, and loaded LISP commands (valid alias targets). */
   userAliases?: Record<string, string>;
   /** False while Scripts & Macros (Preview) is off: "all drawings" shortcuts are dormant then. */
@@ -149,18 +138,10 @@ export interface V3DialogsProps {
   uiLang?: AppLanguage;
 }
 
-const GEOM_KINDS: GeometricConstraintKind[] = [
-  'horizontal', 'vertical', 'parallel', 'perpendicular', 'coincident',
-  'collinear', 'concentric', 'tangent', 'equal', 'symmetric', 'smooth', 'fix',
-];
-const DIM_KINDS: DimensionalConstraintKind[] = [
-  'distance', 'horizontalDist', 'verticalDist', 'radius', 'diameter', 'angle',
-];
-
 export const V3Dialogs: React.FC<V3DialogsProps> = (props) => {
   switch (props.dialog) {
-    case 'parameters': return <ParametersModal {...props} />;
-    case 'constraints': return <ConstraintsModal {...props} />;
+    case 'parameters': return <ParametersPanel {...props} uiLang={props.uiLang ?? 'en'} />;
+    case 'constraints': return <ConstraintBuilderPanel {...props} uiLang={props.uiLang ?? 'en'} />;
     case 'compare': return <CompareModal {...props} />;
     case 'count': return <CountModal {...props} />;
     case 'extract': return <ExtractModal {...props} />;
@@ -185,455 +166,6 @@ export const V3Dialogs: React.FC<V3DialogsProps> = (props) => {
         />
       );
   }
-};
-
-const ParametersModal: React.FC<V3DialogsProps> = ({ doc, selectedIds, onClose, onCommitDoc, onLog }) => {
-  const [name, setName] = useState(`d${(doc.parameters?.length ?? 0) + 1}`);
-  const [expr, setExpr] = useState('100');
-  const [formError, setFormError] = useState<string | null>(null);
-  const params = doc.parameters ?? [];
-  const constraints = doc.constraints ?? [];
-  const { resolved, errors } = useMemo(() => resolveParameters(params), [params]);
-
-  const addParam = () => {
-    if (doc.activeTraceId) {
-      setFormError('TRACE review mode is active: exit Trace before editing user parameters.');
-      return;
-    }
-    const clean = name.trim();
-    if (!clean) {
-      setFormError('Parameter name cannot be empty.');
-      return;
-    }
-    const exprClean = expr.trim() || '0';
-    const candidate: UserParameter[] = [
-      ...params.filter((p) => p.name !== clean),
-      { name: clean, expression: exprClean, value: 0 },
-    ];
-    const validation = resolveParameters(candidate);
-    if (validation.errors.length > 0) {
-      setFormError(validation.errors.join(' | '));
-      return;
-    }
-    const solved = solveConstraintsSafe({ ...doc, parameters: validation.resolved });
-    if (solved.rolledBack || !Number.isFinite(solved.maxError) || (solved.totalCount > 0 && !solved.converged && solved.maxError > 0.5)) {
-      const msg = solved.warning ?? `Could not satisfy constraints with "${clean} = ${exprClean}"; drawing left unchanged.`;
-      setFormError(msg);
-      onLog([`PARAMETERS: ${msg}`]);
-      return;
-    }
-    setFormError(null);
-    const solvedDoc = solved.doc;
-    onCommitDoc(() => solvedDoc, true);
-    setName(`d${params.length + 2}`);
-    onLog([`PARAMETERS: Added variable "${clean} = ${exprClean}" and solved constraints.`]);
-  };
-
-  return (
-    <>
-      <div className="modal-header">
-        <h3>Parameters & 2D Constraints Manager (PAR)</h3>
-        <button type="button" onClick={onClose} aria-label="Close dialog" title="Close (Esc)">✕</button>
-      </div>
-      <div className="modal-body">
-        <div className="prop-section-title">User Variables & Equations</div>
-        <div style={{ display: 'flex', gap: 6, marginBottom: 8 }}>
-          <input
-            type="text"
-            style={{ width: 90 }}
-            value={name}
-            onChange={(e) => { setName(e.target.value); setFormError(null); }}
-            placeholder="Name"
-          />
-          <input
-            type="text"
-            style={{ flex: 1 }}
-            value={expr}
-            onChange={(e) => { setExpr(e.target.value); setFormError(null); }}
-            placeholder="Expression (e.g. d1 * 2 + 10)"
-          />
-          <button type="button" className="btn-primary" onClick={addParam}>+ Set</button>
-        </div>
-        {(formError || errors.length > 0) && (
-          <div style={{ color: 'var(--red)', fontSize: 11, marginBottom: 6 }}>
-            {[formError, ...errors].filter(Boolean).join(' | ')}
-          </div>
-        )}
-        {resolved.length === 0 ? (
-          <p className="prop-hint">No user parameters yet. Define named equations like <code>w = 120</code> or <code>h = w * 0.5</code>.</p>
-        ) : (
-          <table className="help-table" style={{ marginBottom: 10 }}>
-            <thead><tr><th>Name</th><th>Expression</th><th>Value</th><th /></tr></thead>
-            <tbody>
-              {resolved.map((p) => (
-                <tr key={p.name}>
-                  <td><code>{p.name}</code></td>
-                  <td><code>{p.expression}</code></td>
-                  <td><strong>{Number.isFinite(p.value) ? p.value.toFixed(3) : 'ERR'}</strong></td>
-                  <td>
-                    <button
-                      type="button"
-                      className="mini-btn"
-                      onClick={() => onCommitDoc((d) => ({ ...d, parameters: (d.parameters ?? []).filter((x) => x.name !== p.name) }), true)}
-                    >
-                      ×
-                    </button>
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        )}
-
-        <div className="prop-section-title">Active 2D Constraints ({constraints.length})</div>
-        <div style={{ display: 'flex', gap: 6, marginBottom: 8 }}>
-          <button
-            type="button"
-            className="mini-btn accent"
-            onClick={() => {
-              const res = solveConstraints(doc);
-              onCommitDoc(() => res.doc, true);
-              onLog([`SOLVER: ${res.satisfiedCount}/${res.totalCount} constraints satisfied (${res.iterations} iter, maxErr=${res.maxError.toFixed(4)}).`]);
-            }}
-          >
-            Solve All Constraints
-          </button>
-          <button
-            type="button"
-            className="mini-btn"
-            onClick={() => {
-              const ids = selectedIds.size > 0 ? [...selectedIds] : doc.entities.map((e) => e.id);
-              const found = autoConstrainEntities(doc, ids);
-              onCommitDoc((d) => solveConstraints({ ...d, constraints: [...(d.constraints ?? []), ...found] }).doc, true);
-              onLog([`AUTOCONSTRAINT: Added ${found.length} geometric constraint(s).`]);
-            }}
-          >
-            Auto-Constrain ({selectedIds.size || 'All'})
-          </button>
-          <button
-            type="button"
-            className="mini-btn"
-            onClick={() => {
-              onCommitDoc((d) => deleteConstraintsForEntities(d), true);
-              onLog(['DELCONSTRAINT: Cleared all constraints.']);
-            }}
-          >
-            Clear All
-          </button>
-        </div>
-        {constraints.length > 0 && (
-          <div style={{ maxHeight: 150, overflowY: 'auto' }}>
-            <table className="help-table">
-              <thead><tr><th>Kind</th><th>Category</th><th>Entities</th><th>Expr / Value</th><th /></tr></thead>
-              <tbody>
-                {constraints.map((c) => (
-                  <tr key={c.id}>
-                    <td><code>{c.kind}</code></td>
-                    <td>{c.category}</td>
-                    <td>{c.entityIds.length}</td>
-                    <td>{c.expression ?? (c.targetValue !== undefined ? c.targetValue.toFixed(2) : '—')}</td>
-                    <td>
-                      <button
-                        type="button"
-                        className="mini-btn"
-                        onClick={() => onCommitDoc((d) => ({ ...d, constraints: (d.constraints ?? []).filter((x) => x.id !== c.id) }), true)}
-                      >
-                        ×
-                      </button>
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-        )}
-      </div>
-      <div className="modal-footer">
-        <button type="button" className="btn-primary" onClick={onClose}>Close</button>
-      </div>
-    </>
-  );
-};
-
-const ConstraintsModal: React.FC<V3DialogsProps> = ({
-  doc,
-  initialTab,
-  selectedIds,
-  activeBeditBlock,
-  onClose,
-  onCommitDoc,
-  onLog,
-  onStartConstrainPick,
-}) => {
-  const [cat, setCat] = useState<'geometric' | 'dimensional'>(initialTab === 'dim' ? 'dimensional' : 'geometric');
-  const [gKind, setGKind] = useState<GeometricConstraintKind>('horizontal');
-  const [dKind, setDKind] = useState<DimensionalConstraintKind>('distance');
-  const [expr, setExpr] = useState('100');
-  const [paramName, setParamName] = useState('');
-  const [overwriteExistingParam, setOverwriteExistingParam] = useState(false);
-  const [errorMsg, setErrorMsg] = useState<string | null>(null);
-  useEffect(() => {
-    if (initialTab === 'dim') setCat('dimensional');
-    else if (initialTab === 'geom') setCat('geometric');
-  }, [initialTab]);
-
-  const activeKind = cat === 'geometric' ? gKind : dKind;
-  const bounds = getConstraintEntityBounds(cat, activeKind);
-  const existingParam = useMemo(() => {
-    if (cat !== 'dimensional') return undefined;
-    const clean = paramName.trim();
-    if (!clean) return undefined;
-    return (doc.parameters ?? []).find((p) => p.name === clean);
-  }, [cat, paramName, doc.parameters]);
-
-  // Filter selected entities to unlocked, visible entities geometrically compatible with the chosen constraint kind
-  const { compatibleIds, compatibleEntities, preseedIds, compatibilityWarning } = useMemo(() => {
-    const byId = new Map(doc.entities.map((e) => [e.id, e]));
-    const picked: CadEntity[] = [];
-    for (const id of selectedIds) {
-      const ent = byId.get(id);
-      if (ent) picked.push(ent);
-    }
-    let skippedLocked = 0;
-    let skippedHidden = 0;
-    const compat: CadEntity[] = [];
-    for (const ent of picked) {
-      if (!isEntityVisible(ent, doc)) {
-        skippedHidden++;
-        continue;
-      }
-      if (isEntityLocked(ent, doc)) {
-        skippedLocked++;
-        continue;
-      }
-      if (activeKind === 'symmetric' && compat.length === 2) {
-        if (ent.type === 'line' || (ent.type === 'polyline' && ent.vertices.length >= 2)) {
-          compat.push(ent);
-        }
-        continue;
-      }
-      if (isEntityCompatibleWithConstraint(ent, cat, activeKind).ok) {
-        compat.push(ent);
-      }
-    }
-    const targetSlice = compat.slice(0, bounds.max);
-    const check = validateConstraintEntities(targetSlice, cat, activeKind, true);
-    let warn: string | null = null;
-    if (picked.length > 0 && !check.ok) {
-      if (targetSlice.length === 0 && skippedLocked > 0) {
-        warn = `${skippedLocked} selected object(s) are on a locked layer. Unlock the layer first or pick unlocked objects on canvas.`;
-      } else if (targetSlice.length === 0 && skippedHidden > 0) {
-        warn = `${skippedHidden} selected object(s) are on a hidden/frozen layer.`;
-      } else {
-        warn = check.reason ?? `Selected object(s) are not compatible with ${activeKind.toUpperCase()}.`;
-      }
-    }
-    const canPreseed =
-      targetSlice.length < bounds.min &&
-      validateConstraintEntities(targetSlice, cat, activeKind, false).ok;
-    return {
-      compatibleIds: targetSlice.map((e) => e.id),
-      compatibleEntities: targetSlice,
-      preseedIds: canPreseed ? targetSlice.map((e) => e.id) : [],
-      compatibilityWarning: warn,
-    };
-  }, [doc, selectedIds, cat, activeKind, bounds.min, bounds.max]);
-
-  const canApplyDirect =
-    compatibleEntities.length >= bounds.min &&
-    validateConstraintEntities(compatibleEntities, cat, activeKind, true).ok;
-
-  const deadEndMutant =
-    typeof __FREE2DCAD_MUTANT_HARNESS__ !== 'undefined' &&
-    __FREE2DCAD_MUTANT_HARNESS__ &&
-    isMutantActive('M16_CONSTRAINT_DEADEND_DISABLED');
-
-  const startCanvasPick = () => {
-    if (doc.activeTraceId) {
-      setErrorMsg('TRACE review mode is active: exit Trace before adding parametric constraints.');
-      return;
-    }
-    if (activeBeditBlock) {
-      setErrorMsg(`Block Editor ("${activeBeditBlock}") is active: close BEDIT before adding drawing-level constraints.`);
-      return;
-    }
-    if (!onStartConstrainPick) return;
-    const spec: InteractiveConstraintPickSpec = {
-      category: cat,
-      kind: activeKind,
-      ...(cat === 'dimensional'
-        ? {
-            expression: expr.trim() || '50',
-            parameterName: paramName.trim() || undefined,
-            overwriteExistingParam: Boolean(existingParam && overwriteExistingParam),
-          }
-        : {}),
-    };
-    onStartConstrainPick(spec, preseedIds);
-    onClose();
-  };
-
-  const apply = () => {
-    if (doc.activeTraceId) {
-      setErrorMsg('TRACE review mode is active: exit Trace before adding parametric constraints.');
-      return;
-    }
-    if (activeBeditBlock) {
-      setErrorMsg(`Block Editor ("${activeBeditBlock}") is active: close BEDIT before adding drawing-level constraints.`);
-      return;
-    }
-    if (!canApplyDirect) {
-      if (onStartConstrainPick) {
-        startCanvasPick();
-        return;
-      }
-      setErrorMsg(compatibilityWarning ?? `Select at least ${bounds.min} compatible object(s) first.`);
-      return;
-    }
-    const outcome = tryApplyConstraintSafely(doc, {
-      category: cat,
-      kind: activeKind,
-      entityIds: compatibleIds,
-      ...(cat === 'dimensional'
-        ? {
-            expression: expr.trim() || '50',
-            parameterName: paramName.trim() || undefined,
-            overwriteExistingParam: Boolean(existingParam && overwriteExistingParam),
-          }
-        : {}),
-    });
-    if (!outcome.ok) {
-      const msg = outcome.warning ?? `Could not satisfy ${activeKind.toUpperCase()}; drawing left unchanged.`;
-      setErrorMsg(msg);
-      onLog([`CONSTRAINT: ${msg}`]);
-      return;
-    }
-    setErrorMsg(null);
-    const solvedDoc = outcome.doc;
-    onCommitDoc(() => solvedDoc, true);
-    onLog([
-      `CONSTRAINT: Applied ${activeKind} to ${compatibleIds.length} object(s) and solved (${outcome.solveResult?.satisfiedCount ?? 0}/${outcome.solveResult?.totalCount ?? 0} satisfied).`,
-    ]);
-    onClose();
-  };
-
-  const countHint =
-    bounds.min === bounds.max
-      ? `${bounds.min} object${bounds.min > 1 ? 's' : ''}`
-      : `${bounds.min}–${bounds.max} objects`;
-
-  return (
-    <>
-      <div className="modal-header">
-        <h3>Apply 2D Parametric Constraint (GCON / DCON)</h3>
-        <button type="button" onClick={onClose} aria-label="Close dialog" title="Close (Esc)">✕</button>
-      </div>
-      <div className="modal-body grid-2">
-        <div className="span-2 mini-row">
-          <button
-            type="button"
-            data-testid="constraint-tab-geom"
-            className={`mini-btn ${cat === 'geometric' ? 'accent' : ''}`}
-            onClick={() => { setCat('geometric'); setErrorMsg(null); }}
-          >
-            Geometric (GCON)
-          </button>
-          <button
-            type="button"
-            data-testid="constraint-tab-dim"
-            className={`mini-btn ${cat === 'dimensional' ? 'accent' : ''}`}
-            onClick={() => { setCat('dimensional'); setErrorMsg(null); }}
-          >
-            Dimensional (DCON)
-          </button>
-        </div>
-        <p className="span-2 prop-hint">
-          Compatible selected: <strong>{compatibleIds.length}</strong> (of {selectedIds.size}) · <code>{activeKind.toUpperCase()}</code> takes <strong>{countHint}</strong>.{' '}
-          {canApplyDirect
-            ? 'Ready to apply immediately, or pick different objects on canvas.'
-            : 'Click "Pick Objects on Canvas" below to click target geometry directly.'}
-        </p>
-        {(errorMsg || compatibilityWarning) && (
-          <div role="alert" className="span-2" style={{ color: 'var(--red)', fontSize: 11.5 }}>
-            {errorMsg ?? compatibilityWarning}
-          </div>
-        )}
-        {cat === 'geometric' ? (
-          <label className="span-2">
-            Geometric Constraint Type
-            <select value={gKind} onChange={(e) => { setGKind(e.target.value as GeometricConstraintKind); setErrorMsg(null); }}>
-              {GEOM_KINDS.map((k) => <option key={k} value={k}>{k.toUpperCase()}</option>)}
-            </select>
-          </label>
-        ) : (
-          <>
-            <label>
-              Dimensional Type
-              <select value={dKind} onChange={(e) => { setDKind(e.target.value as DimensionalConstraintKind); setErrorMsg(null); }}>
-                {DIM_KINDS.map((k) => <option key={k} value={k}>{k.toUpperCase()}</option>)}
-              </select>
-            </label>
-            <label>
-              Value or Formula
-              <input type="text" value={expr} onChange={(e) => { setExpr(e.target.value); setErrorMsg(null); }} placeholder="e.g. 100 or d1*2" />
-            </label>
-            <label className="span-2">
-              Optional Parameter Name
-              <input
-                type="text"
-                value={paramName}
-                onChange={(e) => {
-                  setParamName(e.target.value);
-                  setOverwriteExistingParam(false);
-                  setErrorMsg(null);
-                }}
-                placeholder="e.g. width"
-              />
-            </label>
-            {existingParam && (
-              <div className="span-2" style={{ fontSize: 11.5, display: 'grid', gap: 4 }}>
-                <span className="prop-hint" style={{ margin: 0 }}>
-                  Parameter <code>{existingParam.name}</code> already exists (current value ={' '}
-                  <strong>{Number.isFinite(existingParam.value) ? existingParam.value.toFixed(3) : existingParam.expression}</strong>).
-                  By default this constraint links to its existing value without modifying other geometry.
-                </span>
-                <label className="check-inline">
-                  <input
-                    type="checkbox"
-                    data-testid="constraint-overwrite-param-checkbox"
-                    checked={overwriteExistingParam}
-                    onChange={(e) => setOverwriteExistingParam(e.target.checked)}
-                  />
-                  Overwrite existing <code>{existingParam.name}</code> with "{expr.trim() || '50'}"
-                </label>
-              </div>
-            )}
-          </>
-        )}
-      </div>
-      <div className="modal-footer">
-        <button type="button" className="btn-secondary" onClick={onClose}>Cancel</button>
-        {canApplyDirect && onStartConstrainPick && !deadEndMutant && (
-          <button type="button" className="btn-secondary" onClick={startCanvasPick}>
-            Pick on Canvas…
-          </button>
-        )}
-        <button
-          type="button"
-          data-testid="constraint-primary-btn"
-          className="btn-primary"
-          disabled={deadEndMutant && !canApplyDirect}
-          onClick={canApplyDirect ? apply : startCanvasPick}
-        >
-          {deadEndMutant && !canApplyDirect
-            ? 'Apply & Solve'
-            : canApplyDirect
-              ? 'Apply & Solve'
-              : `Pick ${Math.max(1, bounds.min - preseedIds.length)} Object${Math.max(1, bounds.min - preseedIds.length) > 1 ? 's' : ''} on Canvas →`}
-        </button>
-      </div>
-    </>
-  );
 };
 
 const CompareModal: React.FC<V3DialogsProps> = ({ doc, otherDocs, onClose, onCommitDoc, onLog, onSetCompareOverlay }) => {

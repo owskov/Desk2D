@@ -1,0 +1,430 @@
+import type { Point2D } from '@geom/index';
+import type { CadDocument, CadEntity, ParametricConstraint } from '../core/types';
+import { readAppLanguage, type AppLanguage } from '../core/i18n';
+import { evalParamExpr, resolveParameters } from './expressions';
+
+/**
+ * Plain-language (English / Danish) names, descriptions and messages for parametric constraints.
+ * Engine logs default to the user's UI language (`readAppLanguage()`), UI components pass their `uiLang`.
+ */
+
+type Kind = ParametricConstraint['kind'];
+
+export const CONSTRAINT_KIND_NAMES: Record<AppLanguage, Record<Kind, string>> = {
+  en: {
+    horizontal: 'Horizontal',
+    vertical: 'Vertical',
+    parallel: 'Parallel',
+    perpendicular: 'Perpendicular',
+    coincident: 'Join points',
+    collinear: 'Collinear',
+    concentric: 'Concentric',
+    tangent: 'Tangent',
+    equal: 'Equal size',
+    symmetric: 'Symmetric',
+    smooth: 'Smooth join',
+    fix: 'Fixed',
+    distance: 'Length / distance',
+    horizontalDist: 'Horizontal distance',
+    verticalDist: 'Vertical distance',
+    radius: 'Radius',
+    diameter: 'Diameter',
+    angle: 'Angle',
+  },
+  da: {
+    horizontal: 'Vandret',
+    vertical: 'Lodret',
+    parallel: 'Parallel',
+    perpendicular: 'Vinkelret',
+    coincident: 'Saml punkter',
+    collinear: 'På linje',
+    concentric: 'Samme centrum',
+    tangent: 'Tangent',
+    equal: 'Lige store',
+    symmetric: 'Symmetrisk',
+    smooth: 'Glat overgang',
+    fix: 'Fast (låst)',
+    distance: 'Længde / afstand',
+    horizontalDist: 'Vandret afstand',
+    verticalDist: 'Lodret afstand',
+    radius: 'Radius',
+    diameter: 'Diameter',
+    angle: 'Vinkel',
+  },
+};
+
+export const CONSTRAINT_KIND_HELP: Record<AppLanguage, Record<Kind, string>> = {
+  en: {
+    horizontal: 'Makes a line horizontal.',
+    vertical: 'Makes a line vertical.',
+    parallel: 'Turns the 2nd line parallel to the 1st.',
+    perpendicular: 'Turns the 2nd line to 90° against the 1st.',
+    coincident: 'Joins two end points into one corner.',
+    collinear: 'Puts the 2nd line on the same straight line as the 1st.',
+    concentric: 'Gives two circles/arcs the same centre.',
+    tangent: 'Makes a line or circle touch a circle in exactly one point.',
+    equal: 'Makes two lines equally long or two circles equally big.',
+    symmetric: 'Mirrors two objects about a centre line (3rd pick, or Enter for the midpoint).',
+    smooth: 'Joins a line and an arc/spline without a kink.',
+    fix: 'Locks an object where it is, so the solver never moves it. With GCFIX, click near an end to lock only that point.',
+    distance: 'Locks a length or the distance between two points.',
+    horizontalDist: 'Locks the horizontal (X) distance, e.g. edge to hole centre.',
+    verticalDist: 'Locks the vertical (Y) distance.',
+    radius: 'Locks the radius of a circle or arc.',
+    diameter: 'Locks the diameter of a circle.',
+    angle: 'Locks the angle of one line or the angle between two lines. At a shared corner, use the inside angle.',
+  },
+  da: {
+    horizontal: 'Gør en streg vandret.',
+    vertical: 'Gør en streg lodret.',
+    parallel: 'Drejer 2. streg parallel med 1. streg.',
+    perpendicular: 'Drejer 2. streg 90° på 1. streg.',
+    coincident: 'Samler to endepunkter til ét hjørne.',
+    collinear: 'Lægger 2. streg på samme rette linje som 1.',
+    concentric: 'Giver to cirkler/buer samme centrum.',
+    tangent: 'Får en streg eller cirkel til at røre en cirkel i præcis ét punkt.',
+    equal: 'Gør to streger lige lange eller to cirkler lige store.',
+    symmetric: 'Spejler to objekter om en midterlinje (3. klik, eller Enter for midten).',
+    smooth: 'Samler en streg og en bue/spline uden knæk.',
+    fix: 'Låser et objekt, så solveren aldrig flytter det. Med GCFIX: klik nær et endepunkt for kun at låse det punkt.',
+    distance: 'Låser en længde eller afstanden mellem to punkter.',
+    horizontalDist: 'Låser den vandrette (X) afstand, fx kant til hulcentrum.',
+    verticalDist: 'Låser den lodrette (Y) afstand.',
+    radius: 'Låser radius på en cirkel eller bue.',
+    diameter: 'Låser diameteren på en cirkel.',
+    angle: 'Låser vinklen på en streg eller mellem to streger. I et fælles hjørne bruges den indvendige vinkel.',
+  },
+};
+
+const MESSAGES: Record<AppLanguage, Record<string, string>> = {
+  en: {
+    autoNone: 'No new constraints needed — the selection is already described (or nothing lines up exactly).',
+    autoConflict: 'The found constraints conflict with existing constraints; nothing was added.',
+    autoApplied: 'Added {n} constraint(s) and solved ({implied} implied/duplicate ones skipped).',
+    autoFloatingRounds:
+      '{n} circle(s) are not tied to the outline — Auto Constrain never guesses positions. Use Horizontal/Vertical Distance from an edge to the centre.',
+    delPrompt:
+      'DELCONSTRAINT: Click the objects whose constraints you want to remove (Enter when done) — or type ALL to delete all {n} constraints:',
+    delNothing: 'DELCONSTRAINT: The drawing has no constraints.',
+    delAllConfirmPrompt: 'DELCONSTRAINT: Delete ALL {n} constraints in the drawing? Type YES to confirm (Enter/Esc cancels):',
+    delAllDone: 'DELCONSTRAINT: Deleted all {n} constraints (Ctrl+Z restores them).',
+    delSome: 'DELCONSTRAINT: Removed {n} constraint(s) from {m} object(s).',
+    delNone: 'DELCONSTRAINT: The selected objects have no constraints.',
+    delCancelled: 'DELCONSTRAINT: Cancelled — nothing deleted.',
+    conflictWith: 'Cannot satisfy this together with: {list}.',
+    conflictFix: 'Remove one of them, or change the value.',
+    conflictBetween: 'These constraints contradict each other: {list}.',
+    rolledBack: 'The drawing was left unchanged.',
+    fixedBlocks: '{what} is Fixed (locked) — the solver may not move it. Remove the Fixed lock or dimension another object.',
+    unstable: 'The constraints cannot all be satisfied at once with this value (the shape would collapse or jump).',
+    redundantSkip: 'Already determined by existing constraints — nothing added.',
+    dofNone: 'No constraints in the drawing.',
+    dofSummary: '{full} fully defined · {under} can still move · {over} over-defined.',
+    dofUnder: 'Can still move: {list}.',
+    dofOver: 'Over-defined / in conflict: {list}.',
+    dofMarked: 'The colours show them on the drawing; choose "Select" to select {what}.',
+    dofWhatOver: 'the over-defined objects (red)',
+    dofSelOver: 'Select over-defined ({n})',
+    dofSelUnder: 'Select movable ({n})',
+    dofDone: 'Done',
+    dofPrompt: 'DOFCHECK: select the listed objects, or Enter to finish:',
+    dofWhatUnder: 'the objects that can still move (light blue)',
+    dcValue: '{cmd} ({label}): type a number, a variable (e.g. width) or a formula (width/2) <{val}> — Enter keeps it:',
+    dcValueOrSecond: '{cmd} ({label}): type a number, a variable (e.g. width) or a formula <{val}>, or click a second object:',
+    dcSecond: '{cmd}: click the second object for {label}:',
+    gcFirst: '{cmd}: select the first object for {label}:',
+    gcSecond: '{cmd}: select the second object for {label}:',
+    gcNext: '{cmd}: select the first object for the next {label} (Esc/Enter to finish):',
+    lockChip: 'Keep {val}',
+    gcClickOne: '{cmd}: click an object to make it {label} (Esc/Enter to finish):',
+    dcFirst: '{cmd}: click the first object for {label}:',
+    dcCompatible: '{cmd}: Click a compatible object for {label}.',
+    dcCircle: '{cmd}: click a circle or arc for {label}:',
+    gcFixClick: '{cmd}: click near an end to lock only that point, or elsewhere on an object to lock all of it (Esc/Enter to finish):',
+    needRound: '"{kind}" requires a Circle or Arc (you picked: {type}).',
+    needEdge: '"{kind}" requires a Line or Polyline (you picked: {type}).',
+    needEdgeOrRound: '"{kind}" requires lines, polylines, circles or arcs (you picked: {type}).',
+    cannotApply: '"{kind}" cannot be applied to {type}.',
+    needCount: '"{kind}" needs at least {n} object(s).',
+    symAxis: 'The symmetry axis (3rd object) must be a line or polyline (you picked: {type}).',
+    singleDist: '"{kind}" on one object needs a line, arc or polyline — or pick 2 objects.',
+    equalMix: '"Equal" needs two circles/arcs or two lines — not a mix.',
+    tangentRound: '"Tangent" needs at least one circle or arc.',
+    hiddenLayer: 'The object is on a hidden or frozen layer ("{layer}").',
+    lockedLayer: 'The object is on locked layer "{layer}". Unlock the layer first.',
+    badParamName: 'Invalid variable name "{name}" — use letters, digits or _ and start with a letter (e.g. width).',
+    paramError: 'Variable problem: {errors}',
+    badFormula: '"{expr}" is not a number, a known variable or a valid formula.{known}',
+    mustBePositive: '{what} must be greater than 0 (got {v}).',
+    needValue: 'Type a value, a variable or a formula for this dimension.',
+    valueUpdated: 'Updated {what} to {v} and solved.',
+    removedOne: 'Removed "{what}".',
+    duplicateRule: '{what} already exists on these object(s).',
+    fixKept: 'The object was kept in place: it is locked with Fix.',
+    peditPick: 'PEDIT: Select a polyline on the drawing.',
+    peditReverse: 'Reverse',
+    peditReversed: 'PEDIT: Reversed polyline vertex order.',
+    gripCollapse: 'Grip edit ignored: constrained geometry cannot collapse to zero length or radius.',
+    knownVars: ' Known variables: {list}.',
+    resolveAll: 'Re-solved: {ok}/{total} constraints satisfied.',
+    collapseRejected: 'Edit rejected: constrained geometry cannot collapse to zero length or radius.',
+    editRejected: 'Edit rejected: constrained geometry could not be satisfied.',
+    budgetSkipped: ' ({n} candidate(s) skipped after solve budget)',
+    pickTarget: '{label}: click {target} on the drawing ({n}/{min}):',
+    pickReady: '{label}: {n} object(s) picked — click {target} or press Enter to apply:',
+    tOnly: 'the object',
+    tFirst: 'the 1st object',
+    tSecond: 'the 2nd object',
+    tAxis: 'an optional 3rd object (symmetry axis)',
+    tThird: 'an optional 3rd object',
+    chipApply: 'Apply Now',
+    chipCancel: 'Cancel',
+    pickNone: '{label}: nothing here — click directly on a matching object.',
+    pickLocked: '{label}: the object is on a locked layer.',
+    pickAgain: '{label}: already picked — click another object.',
+    pickInvalid: '{label}: {reason} Pick another object.',
+    pickedType: '{label}: picked a {type}.',
+    pickApplied: '{label}: added to {n} object(s) and solved.',
+    pickHelp: 'Click the objects on the drawing; Enter applies, Esc cancels.',
+    pickCancelled: 'Cancelled — drawing unchanged.',
+    pickModel: 'Switch to Model Space before adding constraints.',
+    pickTrace: 'Exit Trace review mode before adding constraints.',
+    delSomeConfirm: 'DELCONSTRAINT: delete {n} constraint(s) on the {m} selected object(s)?',
+    delPickedPrompt: 'DELCONSTRAINT: {m} object(s) picked ({n} constraint(s)) — click more, or Enter to remove them:',
+    dofLegend: 'Colours: green = fully defined · light blue = can still move · red = over-defined.',
+    gcNeedCompatible: '{cmd}: click an object that can take {label}.',
+    gcConflictSkipped: 'Conflicting rule — nothing added.',
+    gcAppliedNext: '{cmd}: added {label} (click the next object, or Esc/Enter to finish).',
+    gcDistinct: '{cmd}: pick a second, different object.',
+    gcAxis: '{cmd}: click the symmetry axis line (or press Enter for the midpoint axis):',
+    gcMidAxis: 'Midpoint axis',
+    gcApplied: '{cmd}: added {label} and solved.',
+    gcSymMid: '{cmd}: added Symmetric about the midpoint axis and solved.',
+    cmdFinished: '{cmd}: finished.',
+    cmdCancelled: '{cmd}: cancelled.',
+    dcOtherSecond: '{cmd}: click a different second object, or type a value.',
+    dcSecondFirst: '{cmd}: click the second object first.',
+    dcPositive: '{cmd}: type a value greater than 0 (or a formula).',
+    dcBadOrConflict: 'Invalid formula or conflicting rule.',
+    dcApplied: '{cmd}: set {label} = {v} and solved.',
+    openedParams: 'PARAMETERS: opened Parameters & constraints.',
+    openedGeomBuilder: 'GEOMCONSTRAINT: opened the constraint Builder (geometric rules).',
+    openedDimBuilder: 'DIMCONSTRAINT: opened the constraint Builder (dimensions).',
+    inferOn: 'CONSTRAINTINFER: ON — new lines get matching rules (horizontal, vertical …) and badges while you draw (hold Ctrl to skip).',
+    inferOff: 'CONSTRAINTINFER: OFF.',
+    traceBlocked: '{cmd}: Trace review is active — exit Trace to edit constraints on the base drawing.',
+    pickNeedsModel: 'CONSTRAINT: Switch to Model Space before applying 2D constraints.',
+    pickInBedit: 'CONSTRAINT: Block Editor is active ("{name}") — close it before adding drawing-level constraints.',
+    solvedHealthy: 'The sketches that can be solved were solved; old rules that were already broken were left unchanged.',
+    editKeptBroken: 'Edit applied; old rules that were already broken were left unsolved.',
+    solverPartial: 'Solver: {ok}/{total} rules satisfied (largest error {err}).',
+  },
+  da: {
+    autoNone: 'Ingen nye bindinger nødvendige — markeringen er allerede beskrevet (eller intet flugter præcist).',
+    autoConflict: 'De fundne bindinger er i konflikt med eksisterende bindinger; intet blev tilføjet.',
+    autoApplied: 'Tilføjede {n} binding(er) og regnede om ({implied} overflødige/dubletter sprunget over).',
+    autoFloatingRounds:
+      '{n} cirkel/cirkler er ikke bundet til omridset — Auto-bind gætter aldrig positioner. Brug Vandret/Lodret afstand fra en kant til centrum.',
+    delPrompt:
+      'DELCONSTRAINT: Klik på de objekter, hvis bindinger skal fjernes (Enter når du er færdig) — eller skriv ALLE for at slette alle {n} bindinger:',
+    delNothing: 'DELCONSTRAINT: Tegningen har ingen bindinger.',
+    delAllConfirmPrompt: 'DELCONSTRAINT: Slet ALLE {n} bindinger i tegningen? Skriv JA for at bekræfte (Enter/Esc fortryder):',
+    delAllDone: 'DELCONSTRAINT: Slettede alle {n} bindinger (Ctrl+Z henter dem igen).',
+    delSome: 'DELCONSTRAINT: Fjernede {n} binding(er) fra {m} objekt(er).',
+    delNone: 'DELCONSTRAINT: De valgte objekter har ingen bindinger.',
+    delCancelled: 'DELCONSTRAINT: Fortrudt — intet slettet.',
+    conflictWith: 'Kan ikke opfyldes sammen med: {list}.',
+    conflictFix: 'Fjern en af dem, eller ret værdien.',
+    conflictBetween: 'Disse bindinger modsiger hinanden: {list}.',
+    rolledBack: 'Tegningen er uændret.',
+    fixedBlocks: '{what} er Fast (låst) — solveren må ikke flytte den. Fjern låsen eller sæt målet på et andet objekt.',
+    unstable: 'Bindingerne kan ikke opfyldes samtidig med denne værdi (formen ville klappe sammen eller springe).',
+    redundantSkip: 'Er allerede bestemt af eksisterende bindinger — intet tilføjet.',
+    dofNone: 'Ingen bindinger i tegningen.',
+    dofSummary: '{full} helt bestemt · {under} kan stadig flytte sig · {over} overbestemt.',
+    dofUnder: 'Kan stadig flytte sig: {list}.',
+    dofOver: 'Overbestemt / i konflikt: {list}.',
+    dofMarked: 'Farverne viser dem på tegningen; vælg "Markér" for at markere {what}.',
+    dofWhatOver: 'de overbestemte objekter (røde)',
+    dofSelOver: 'Markér overbestemte ({n})',
+    dofSelUnder: 'Markér bevægelige ({n})',
+    dofDone: 'Færdig',
+    dofPrompt: 'DOFCHECK: markér de nævnte objekter, eller Enter for at afslutte:',
+    dofWhatUnder: 'de objekter, der stadig kan flytte sig (lyseblå)',
+    dcValue: '{cmd} ({label}): skriv et tal, en variabel (fx bredde) eller en formel (bredde/2) <{val}> — Enter beholder den:',
+    dcValueOrSecond: '{cmd} ({label}): skriv et tal, en variabel (fx bredde) eller en formel <{val}>, eller klik på et objekt mere:',
+    dcSecond: '{cmd}: klik på det andet objekt til {label}:',
+    gcFirst: '{cmd}: vælg det første objekt til {label}:',
+    gcSecond: '{cmd}: vælg det andet objekt til {label}:',
+    gcNext: '{cmd}: vælg det første objekt til næste {label} (Esc/Enter afslutter):',
+    lockChip: 'Behold {val}',
+    gcClickOne: '{cmd}: klik på et objekt for at gøre det {label} (Esc/Enter afslutter):',
+    dcFirst: '{cmd}: klik på det første objekt til {label}:',
+    dcCompatible: '{cmd}: Klik på et objekt, der kan bruges til {label}.',
+    dcCircle: '{cmd}: klik på en cirkel eller bue til {label}:',
+    gcFixClick: '{cmd}: klik nær et endepunkt for kun at låse det punkt, eller et andet sted på objektet for at låse det hele (Esc/Enter afslutter):',
+    needRound: '"{kind}" kræver en cirkel eller bue (du valgte: {type}).',
+    needEdge: '"{kind}" kræver en linje eller polylinje (du valgte: {type}).',
+    needEdgeOrRound: '"{kind}" kræver linjer, polylinjer, cirkler eller buer (du valgte: {type}).',
+    cannotApply: '"{kind}" kan ikke bruges på {type}.',
+    needCount: '"{kind}" kræver mindst {n} objekt(er).',
+    symAxis: 'Symmetriaksen (3. objekt) skal være en linje eller polylinje (du valgte: {type}).',
+    singleDist: '"{kind}" på ét objekt kræver en linje, bue eller polylinje — eller vælg 2 objekter.',
+    equalMix: '"Lige store" kræver to cirkler/buer eller to linjer — ikke en blanding.',
+    tangentRound: '"Tangent" kræver mindst én cirkel eller bue.',
+    hiddenLayer: 'Objektet ligger på et skjult eller frosset lag ("{layer}").',
+    lockedLayer: 'Objektet ligger på det låste lag "{layer}" (locked layer). Lås laget op først.',
+    badParamName: 'Ugyldigt variabelnavn "{name}" — brug bogstaver, tal eller _ og start med et bogstav (fx bredde).',
+    paramError: 'Problem med variabel: {errors}',
+    badFormula: '"{expr}" er hverken et tal, en kendt variabel eller en gyldig formel.{known}',
+    mustBePositive: '{what} skal være større end 0 (værdien er {v}).',
+    needValue: 'Skriv en værdi, en variabel eller en formel for dette mål.',
+    valueUpdated: 'Ændrede {what} til {v} og regnede om.',
+    removedOne: 'Fjernede "{what}".',
+    duplicateRule: '{what} findes allerede på de(t) valgte objekt(er).',
+    fixKept: 'Objektet blev holdt på plads: det er låst med Fix.',
+    peditPick: 'PEDIT: Vælg en polylinje på tegningen.',
+    peditReverse: 'Vend retning',
+    peditReversed: 'PEDIT: Polylinjens punktorden er vendt.',
+    gripCollapse: 'Grebet blev ignoreret: bundet geometri må ikke klappe sammen til længde eller radius 0.',
+    knownVars: ' Kendte variabler: {list}.',
+    resolveAll: 'Regnet om: {ok}/{total} bindinger opfyldt.',
+    collapseRejected: 'Ændringen er afvist: bundet geometri må ikke klappe sammen til længde eller radius 0.',
+    editRejected: 'Ændringen er afvist: bindingerne kunne ikke opfyldes.',
+    budgetSkipped: ' ({n} forslag sprunget over pga. tidsgrænsen)',
+    pickTarget: '{label}: klik på {target} på tegningen ({n}/{min}):',
+    pickReady: '{label}: {n} objekt(er) valgt — klik på {target} eller tryk Enter for at anvende:',
+    tOnly: 'objektet',
+    tFirst: 'det 1. objekt',
+    tSecond: 'det 2. objekt',
+    tAxis: 'evt. et 3. objekt (symmetriakse)',
+    tThird: 'evt. et 3. objekt',
+    chipApply: 'Anvend nu',
+    chipCancel: 'Fortryd',
+    pickNone: '{label}: intet her — klik direkte på et passende objekt.',
+    pickLocked: '{label}: objektet ligger på et låst lag.',
+    pickAgain: '{label}: allerede valgt — klik på et andet objekt.',
+    pickInvalid: '{label}: {reason} Vælg et andet objekt.',
+    pickedType: '{label}: valgte en {type}.',
+    pickApplied: '{label}: tilføjet på {n} objekt(er) og regnet om.',
+    pickHelp: 'Klik på objekterne på tegningen; Enter anvender, Esc fortryder.',
+    pickCancelled: 'Fortrudt — tegningen er uændret.',
+    pickModel: 'Skift til modelrummet før du tilføjer bindinger.',
+    pickTrace: 'Afslut Trace-gennemgang før du tilføjer bindinger.',
+    delSomeConfirm: 'DELCONSTRAINT: slet {n} binding(er) på de {m} valgte objekt(er)?',
+    delPickedPrompt: 'DELCONSTRAINT: {m} objekt(er) valgt ({n} binding(er)) — klik flere, eller Enter for at fjerne dem:',
+    dofLegend: 'Farver: grøn = helt bestemt · lyseblå = kan stadig flytte sig · rød = overbestemt.',
+    gcNeedCompatible: '{cmd}: klik på et objekt der kan få {label}.',
+    gcConflictSkipped: 'Reglen er i modstrid — intet tilføjet.',
+    gcAppliedNext: '{cmd}: tilføjede {label} (klik på det næste objekt, eller Esc/Enter for at afslutte).',
+    gcDistinct: '{cmd}: vælg et andet, forskelligt objekt.',
+    gcAxis: '{cmd}: klik på symmetriaksen (eller tryk Enter for midteraksen):',
+    gcMidAxis: 'Midterakse',
+    gcApplied: '{cmd}: tilføjede {label} og regnede om.',
+    gcSymMid: '{cmd}: tilføjede Symmetrisk om midteraksen og regnede om.',
+    cmdFinished: '{cmd}: færdig.',
+    cmdCancelled: '{cmd}: fortrudt.',
+    dcOtherSecond: '{cmd}: klik på et andet objekt, eller skriv en værdi.',
+    dcSecondFirst: '{cmd}: klik først på det andet objekt.',
+    dcPositive: '{cmd}: skriv en værdi større end 0 (eller en formel).',
+    dcBadOrConflict: 'Ugyldig formel eller modstridende regel.',
+    dcApplied: '{cmd}: satte {label} = {v} og regnede om.',
+    openedParams: 'PARAMETERS: åbnede Parametre og bindinger.',
+    openedGeomBuilder: 'GEOMCONSTRAINT: åbnede binding-byggeren (geometriske regler).',
+    openedDimBuilder: 'DIMCONSTRAINT: åbnede binding-byggeren (mål).',
+    inferOn: 'CONSTRAINTINFER: TIL — nye linjer får passende regler (vandret, lodret …) og mærker mens du tegner (hold Ctrl for at springe over).',
+    inferOff: 'CONSTRAINTINFER: FRA.',
+    traceBlocked: '{cmd}: Trace-gennemgang er aktiv — afslut Trace for at ændre bindinger i grundtegningen.',
+    pickNeedsModel: 'BINDING: Skift til Model Space før du tilføjer 2D-bindinger.',
+    pickInBedit: 'BINDING: Blokeditoren er aktiv ("{name}") — luk den før du tilføjer bindinger til tegningen.',
+    solvedHealthy: 'De skitser der kan løses, blev regnet om; gamle regler der allerede var brudt, blev ikke ændret.',
+    editKeptBroken: 'Ændringen er gennemført; gamle regler der allerede var brudt, blev ikke løst.',
+    solverPartial: 'Løser: {ok}/{total} regler opfyldt (største fejl {err}).',
+  },
+};
+
+export function paramLang(lang?: AppLanguage): AppLanguage {
+  return lang ?? readAppLanguage();
+}
+
+export function paramMsg(key: string, vars?: Record<string, string | number>, lang?: AppLanguage): string {
+  const l = paramLang(lang);
+  let text = MESSAGES[l][key] ?? MESSAGES.en[key] ?? key;
+  if (vars) for (const [k, v] of Object.entries(vars)) text = text.split(`{${k}}`).join(String(v));
+  return text;
+}
+
+export function constraintKindName(kind: Kind, lang?: AppLanguage): string {
+  return CONSTRAINT_KIND_NAMES[paramLang(lang)][kind] ?? kind;
+}
+
+export function constraintKindHelp(kind: Kind, lang?: AppLanguage): string {
+  return CONSTRAINT_KIND_HELP[paramLang(lang)][kind] ?? '';
+}
+
+function fmt(n: number, prec = 2): string {
+  return String(Number(n.toFixed(Math.max(0, Math.min(6, prec)))));
+}
+
+/** Plain object-type noun ("line" / "linje"). */
+export function entityTypeName(type: string, lang?: AppLanguage): string {
+  const da = paramLang(lang) === 'da';
+  const names: Record<string, [string, string]> = {
+    line: ['line', 'linje'], circle: ['circle', 'cirkel'], arc: ['arc', 'bue'], polyline: ['polyline', 'polylinje'],
+    point: ['point', 'punkt'], ellipse: ['ellipse', 'ellipse'], spline: ['spline', 'spline'], text: ['text', 'tekst'],
+    mtext: ['text', 'tekst'], insert: ['block', 'blok'], hatch: ['hatch', 'skravering'], dimension: ['dimension', 'målsætning'],
+  };
+  const n = names[type];
+  return n ? n[da ? 1 : 0] : type;
+}
+
+/** Use position as well as size to distinguish objects of the same type. */
+export function describeEntity(e: CadEntity | undefined, lang?: AppLanguage, prec = 2): string {
+  const da = paramLang(lang) === 'da';
+  if (!e) return da ? '(slettet objekt)' : '(deleted object)';
+  const at = (p: Point2D | undefined) => p ? ` (${fmt(p.x, prec)}, ${fmt(p.y, prec)})` : '';
+  switch (e.type) {
+    case 'line':
+      return `${da ? 'Linje' : 'Line'} ${fmt(Math.hypot(e.p2.x - e.p1.x, e.p2.y - e.p1.y), prec)}${at({
+        x: (e.p1.x + e.p2.x) / 2,
+        y: (e.p1.y + e.p2.y) / 2,
+      })}`;
+    case 'circle':
+      return `${da ? 'Cirkel' : 'Circle'} Ø${fmt(e.radius * 2, prec)}${at(e.center)}`;
+    case 'arc':
+      return `${da ? 'Bue' : 'Arc'} R${fmt(e.radius, prec)}${at(e.center)}`;
+    case 'polyline':
+      return `${da ? 'Polylinje' : 'Polyline'} (${e.vertices.length} ${da ? 'pkt.' : 'pts'})${at(e.vertices[0])}`;
+    case 'point':
+      return `${da ? 'Punkt' : 'Point'}${at(e.position)}`;
+    case 'ellipse':
+      return `Ellipse${at(e.center)}`;
+    case 'spline':
+      return `Spline${at(e.points[0])}`;
+    default:
+      return e.type;
+  }
+}
+
+/** "Vandret · Linje 120" / "Længde = bredde (150) · Linje 150". */
+export function describeConstraint(c: ParametricConstraint, doc: CadDocument, lang?: AppLanguage): string {
+  const l = paramLang(lang);
+  const byId = new Map(doc.entities.map((e) => [e.id, e]));
+  const objects = [...new Set(c.entityIds)].map((id) => describeEntity(byId.get(id), l, doc.settings.precision)).join(' + ');
+  const pointNote =
+    c.kind === 'fix' && c.anchorPoints?.length ? (l === 'da' ? ' (kun ét punkt)' : ' (one point only)') : '';
+  return `${constraintKindName(c.kind, l)}${pointNote}${constraintValueText(c, doc)} · ${objects}`;
+}
+
+/** " = 150" or " = bredde (150)" for dimensional constraints, "" otherwise. */
+export function constraintValueText(c: ParametricConstraint, doc: CadDocument): string {
+  if (c.category !== 'dimensional') return '';
+  const unit = c.kind === 'angle' ? '°' : '';
+  const expr = c.expression?.trim() || c.parameterName?.trim();
+  const values = resolveParameters(doc.parameters ?? []).values;
+  const evaluated = expr ? evalParamExpr(expr, values) : c.targetValue ?? null;
+  const prec = doc.settings.precision;
+  if (expr && Number.isFinite(Number(expr))) return ` = ${fmt(Number(expr), prec)}${unit}`;
+  if (expr) return ` = ${expr}${evaluated !== null && Number.isFinite(evaluated) ? ` (${fmt(evaluated, prec)}${unit})` : ''}`;
+  return c.targetValue !== undefined ? ` = ${fmt(c.targetValue, prec)}${unit}` : '';
+}
