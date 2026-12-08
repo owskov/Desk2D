@@ -471,6 +471,11 @@ describe('REGION & 2D booleans — verb-first, keep originals, clear messages', 
       { source: region, point: inside, covered: true },
       { source: cut, point: at(3997, Math.PI / 64), covered: true },
       { source: cut, point: at(3990, Math.PI / 64), covered: false },
+      {
+        source: { ...cut, entities: [...cut.entities, circle('bolt', 3830, 0, 20)] },
+        point: at(3997, Math.PI / 64),
+        covered: true,
+      },
     ];
     for (const { source, point, covered } of cases) {
       const reopened = parseDxf(writeDxf(source), 'faceted.dxf');
@@ -536,6 +541,49 @@ describe('REGION & 2D booleans — verb-first, keep originals, clear messages', 
     expect(ringArea.map((loop) => loop.length)).toEqual([64, 64]);
   });
 
+  it.each([
+    { segments: 64, inner: 4995, islandCenter: { x: 0, y: 0 }, radius: 4803, gap: { x: 4900, y: 0 } },
+    { segments: 64, inner: 4995, islandCenter: { x: 0, y: 0 }, radius: 4950, gap: { x: 4980, y: 0 } },
+    { segments: 64, inner: 4995, islandCenter: { x: 4982.441193506692, y: 244.77163999860838 }, radius: 0.25, gap: { x: 0, y: 0 } },
+    { segments: 256, inner: 4999.7, islandCenter: { x: 0, y: 0 }, radius: 4987.8, gap: { x: 4993, y: 0 } },
+  ])('keeps the explicit $segments-point ring and the separate R$radius island', async ({ segments, inner, islandCenter, radius, gap }) => {
+    const { parseDxf, writeDxf } = await import('@dxf/index');
+    const at = (r: number, angle: number) => ({ x: r * Math.cos(angle), y: r * Math.sin(angle) });
+    const polygon = (id: string, r: number): CadEntity => ({
+      ...base, id, type: 'polyline', closed: true,
+      vertices: Array.from({ length: segments }, (_, i) => at(r, i * 2 * Math.PI / segments)),
+    });
+    const doc = createBlankDocument('ring with separate island', 'mm');
+    doc.entities = segments === 64
+      ? [polygon('outer', 5000), polygon('inner', inner)]
+      : [circle('outer', 0, 0, 5000), circle('inner', 0, 0, inner)];
+    const cut = apply(doc, finishPickedBoolean('SUBTRACT', doc, ['outer', 'inner']));
+    const reopened = parseDxf(writeDxf({ ...cut, entities: [...cut.entities, circle('island', islandCenter.x, islandCenter.y, radius)] }), 'ring-with-island.dxf');
+    const angle = Math.PI / segments;
+    const chordRadius = 5000 * Math.cos(angle);
+    const material = at((5000 + inner) * Math.cos(angle) / 2, angle);
+    const outside = at((chordRadius + 5000) / 2, angle);
+    for (const command of ['HATCH', 'GRADIENT'] as const) {
+      const started = startCommand(command, reopened, new Set()).nextState!;
+      resetFillAreaHoverCache();
+      expect(computeCommandPreview(started, material, reopened).entities.length).toBeGreaterThan(0);
+      for (const result of [
+        handleCommandPoint(started, material, reopened, 0.01),
+        handleCommandPoint(started, at((5000 + inner) / 2, 0), reopened, 0.01),
+        startCommand(command, reopened, new Set(reopened.entities.map((entity) => entity.id))),
+      ]) {
+        expect(result.pushUndo).toBe(true);
+        const exported = parseDxf(writeDxf(apply(reopened, result)), 'ring-with-island-fill.dxf');
+        const fill = exported.entities.find((e) => e.type === 'hatch' || e.type === 'gradient')!;
+        expect(fill.loops.map((loop) => loop.length)).toEqual([segments, segments, 64]);
+        expect(pointInLoops(material, fill.loops)).toBe(true);
+        expect(pointInLoops(outside, fill.loops)).toBe(false);
+        expect(pointInLoops(gap, fill.loops)).toBe(false);
+        expect(pointInLoops(islandCenter, fill.loops)).toBe(true);
+      }
+    }
+  });
+
   it('covers the pick between the retained native circle and the coincident REGION chords', async () => {
     const { parseDxf, writeDxf } = await import('@dxf/index');
     const doc = createBlankDocument('retained circle', 'mm');
@@ -547,25 +595,59 @@ describe('REGION & 2D booleans — verb-first, keep originals, clear messages', 
     const small = { ...base, id: 'small', type: 'region' as const, loops: [sample(40, 0.013), sample(1).reverse()] };
     const large = { ...base, id: 'large', type: 'region' as const, loops: [sample(40, 0.015), sample(6).reverse()] };
     const pick = { x: 239.921854, y: 151.961235 };
+    const phasePick = { x: 239.9949882241621, y: 150.4908369883522 };
+    const nearEdge = { x: 200 + 39.99995 * Math.cos(Math.PI / 256), y: 150 - 39.99995 * Math.sin(Math.PI / 256) };
     const cutout = { x: 203, y: 150 };
     expect(pointInLoops(pick, small.loops)).toBe(false);
     expect(pointInLoops(pick, large.loops)).toBe(false);
     for (const entities of [[retained, small, large], [retained, large, small]]) {
       const current = parseDxf(writeDxf({ ...doc, entities }), 'coincident-circles.dxf');
       for (const command of ['HATCH', 'GRADIENT'] as const) {
-        const started = startCommand(command, current, new Set()).nextState!;
-        resetFillAreaHoverCache();
-        const preview = computeCommandPreview(started, pick, current).entities;
-        expect(preview.length).toBeGreaterThan(0);
-        const result = handleCommandPoint(started, pick, current, 0.01);
-        expect(result.pushUndo).toBe(true);
-        const exported = parseDxf(writeDxf(apply(current, result)), 'coincident-fill.dxf');
-        const fill = exported.entities.find((e) => e.type === 'hatch' || e.type === 'gradient')!;
-        expect(fill.loops).toHaveLength(2);
-        expect(pointInLoops(pick, fill.loops)).toBe(true);
-        expect(pointInLoops({ x: 230, y: 150 }, fill.loops)).toBe(true);
-        expect(pointInLoops(cutout, fill.loops)).toBe(false);
+        for (const point of [pick, phasePick, nearEdge]) {
+          const started = startCommand(command, current, new Set()).nextState!;
+          resetFillAreaHoverCache();
+          const preview = computeCommandPreview(started, point, current).entities;
+          expect(preview.length).toBeGreaterThan(0);
+          const result = handleCommandPoint(started, point, current, 0.01);
+          expect(result.pushUndo).toBe(true);
+          const exported = parseDxf(writeDxf(apply(current, result)), 'coincident-fill.dxf');
+          const fill = exported.entities.find((e) => e.type === 'hatch' || e.type === 'gradient')!;
+          expect(fill.loops).toHaveLength(2);
+          expect(pointInLoops(point, fill.loops)).toBe(true);
+          expect(pointInLoops({ x: 230, y: 150 }, fill.loops)).toBe(true);
+          expect(pointInLoops(cutout, fill.loops)).toBe(false);
+        }
       }
+    }
+  });
+
+  it.each([false, true])('keeps a circle beyond a straight REGION edge separate (cutout %s)', async (cutout) => {
+    const { parseDxf, writeDxf } = await import('@dxf/index');
+    const at = (r: number, angle: number) => ({ x: r * Math.cos(angle), y: r * Math.sin(angle) });
+    const sample = (r: number) => Array.from({ length: 64 }, (_, i) => at(r, i * Math.PI / 32));
+    const doc = createBlankDocument('disjoint disk beyond straight edge', 'mm');
+    const diskCenter = at(4997, Math.PI / 64);
+    doc.entities = [
+      { ...base, id: 'region', type: 'region', loops: cutout ? [sample(5000), sample(4995).reverse()] : [sample(5000)] },
+      circle('disk', diskCenter.x, diskCenter.y, 0.25),
+    ];
+    const reopened = parseDxf(writeDxf(doc), 'disjoint-disk.dxf');
+    const material = at(4991, Math.PI / 64);
+    const gap = at(4997, Math.PI / 64 + 0.001);
+    const areas = groupSelectedFillAreas(reopened.entities);
+    expect(areas).toHaveLength(2);
+    expect(areas.flat().every((loop) => loop.length === 64)).toBe(true);
+    expect(areas.some((area) => pointInLoops(material, area) && !pointInLoops(diskCenter, area))).toBe(true);
+    expect(areas.some((area) => pointInLoops(diskCenter, area) && !pointInLoops(material, area))).toBe(true);
+    for (const command of ['HATCH', 'GRADIENT'] as const) {
+      const result = startCommand(command, reopened, new Set(reopened.entities.map((entity) => entity.id)));
+      expect(result.pushUndo).toBe(true);
+      const exported = parseDxf(writeDxf(apply(reopened, result)), 'disjoint-disk-fill.dxf');
+      const fill = exported.entities.find((e) => e.type === 'hatch' || e.type === 'gradient')!;
+      expect(fill.loops).toHaveLength(cutout ? 3 : 2);
+      expect(pointInLoops(material, fill.loops)).toBe(true);
+      expect(pointInLoops(diskCenter, fill.loops)).toBe(true);
+      expect(pointInLoops(gap, fill.loops)).toBe(false);
     }
   });
 
