@@ -307,6 +307,74 @@ describe('Free2dCad v3.0 — Blocks, Attributes, Dynamic Blocks, XREFs & Symbol 
     expect(bbB.maxX).toBeCloseTo(340, 5); // 300 + 20 * 2
   });
 
+  it('moves a field in BEDIT relative to a nonzero block base point without changing stored values', () => {
+    const doc = createBlankDocument('Field drawing', 'mm');
+    const def = { tag: 'REV', prompt: 'Revision', defaultValue: '?', position: { x: 10, y: 20 }, height: 5, invisible: true };
+    doc.blocks.TITLE = { name: 'TITLE', basePoint: { x: 100, y: 200 }, entities: [], attDefs: [def] };
+    const copy: InsertEntity = {
+      ...makeBaseProps(doc),
+      type: 'insert',
+      blockName: 'TITLE',
+      position: { x: 500, y: 600 },
+      scaleX: 2,
+      scaleY: 3,
+      rotation: Math.PI / 2,
+      attributes: { REV: 'A' },
+      attributeOverrides: {
+        REV: { position: { x: 443, y: 616 }, height: 13, rotation: Math.PI / 2 + 0.2, color: '#334455' },
+      },
+    };
+    const olderCopy = { ...copy, id: 'old-title', attributes: undefined, attributeOverrides: undefined };
+    doc.entities = [copy, olderCopy];
+    doc.layouts[0].paperEntities = [{ ...copy, id: 'paper-title' }];
+    doc.blocks.SHEET_FRAME = { name: 'SHEET_FRAME', basePoint: { x: 0, y: 0 }, entities: [{ ...copy, id: 'nested-title' }] };
+
+    const session = enterBlockEditorSession(doc, 'TITLE')!;
+    const label = session.editingEntities[0] as TextEntity;
+    expect(label).toMatchObject({ type: 'text', text: 'REV', position: { x: 110, y: 220 }, visible: true });
+    label.position = { x: 120, y: 235 };
+    label.height = 10;
+    label.rotation = Math.PI / 2;
+    const saved = saveBlockEditorSession(doc, 'TITLE', session.editingEntities, session.basePoint, undefined, undefined, session.fields);
+    expect(saved.blocks.TITLE.entities).toEqual([]);
+    expect(saved.blocks.TITLE.attDefs).toEqual([expect.objectContaining({
+      ...def,
+      position: { x: 20, y: 35 },
+      height: 10,
+      rotation: Math.PI / 2,
+    })]);
+    const updated = saved.entities[0] as InsertEntity;
+    const override = updated.attributeOverrides?.REV;
+    expect(updated.attributes).toEqual({ REV: 'A' });
+    expect(override?.position?.x).toBeCloseTo(398);
+    expect(override?.position?.y).toBeCloseTo(636);
+    expect(override?.height).toBe(26);
+    expect(override?.rotation).toBeCloseTo(Math.PI + 0.2);
+    expect(override?.color).toBe('#334455');
+    expect(saved.entities[1]).toBe(olderCopy);
+    expect(saved.layouts[0].paperEntities?.[0]).toMatchObject({ attributes: { REV: 'A' }, attributeOverrides: { REV: override } });
+    expect(saved.blocks.SHEET_FRAME.entities[0]).toMatchObject({ attributes: { REV: 'A' }, attributeOverrides: { REV: override } });
+    expect(doc.entities[0]).toBe(copy);
+    expect(doc.blocks.TITLE.attDefs).toEqual([def]);
+  });
+
+  it('does not shift stored attribute positions when saving an untouched field at a fractional base point', () => {
+    const doc = createBlankDocument('Field drawing', 'mm');
+    const def = { tag: 'REV', prompt: 'Revision', defaultValue: '?', position: { x: 0.2, y: 0.1 }, height: 5 };
+    doc.blocks.TITLE = { name: 'TITLE', basePoint: { x: 0.1, y: 0.2 }, entities: [], attDefs: [def] };
+    const copy: InsertEntity = {
+      ...makeBaseProps(doc), type: 'insert', blockName: 'TITLE', position: { x: 10, y: 20 },
+      scaleX: 1, scaleY: 1, rotation: 0, attributes: { REV: 'A' },
+      attributeOverrides: { REV: { position: { x: 10.4, y: 20.1 } } },
+    };
+    doc.entities = [copy];
+
+    const session = enterBlockEditorSession(doc, 'TITLE')!;
+    const saved = saveBlockEditorSession(doc, 'TITLE', session.editingEntities, session.basePoint, undefined, undefined, session.fields);
+    expect(saved.blocks.TITLE.attDefs?.[0].position).toEqual(def.position);
+    expect(saved.entities[0]).toBe(copy);
+  });
+
   it('creates clean standalone WBLOCK documents shifted to (0,0) with used layers & blocks only', () => {
     const doc = createBlankDocument('MasterDrawing', 'mm');
     doc.layers.push(

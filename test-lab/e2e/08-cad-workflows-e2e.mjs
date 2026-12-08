@@ -300,6 +300,7 @@ export async function runCadWorkflowsSuite({
   // regression check before a branch reports done). Several values may be comma-separated. Default: everything.
   if (only) {
     const runTest = runner.test.bind(runner);
+    const wantedSet = String(only).split(',').map((s) => s.trim()).filter(Boolean);
     runner.test = (name, fn, opts) => {
       const isGroup = name.startsWith('8.G[');
       const wanted = wantedSet.some((w) => (w === 'core' ? !isGroup : w === 'groups' ? isGroup : name.startsWith(`8.G[${w}]`)));
