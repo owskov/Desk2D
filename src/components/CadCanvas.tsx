@@ -1707,6 +1707,10 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
     if (activeCommand) {
       // SKETCH: hold the left button and drag to draw freehand; a plain click still adds a point.
       if (activeCommand.name === 'SKETCH' && !activeCommand.mode && onCommandStroke) {
+        // The drag skips the normal snap update on mouse move. Release its last
+        // snap now so the crosshair tracks the freehand stroke on screen.
+        setSnap(null);
+        setLiveInference(null);
         powerTrimRef.current = {
           pts: [wp],
           screenPts: [sp],

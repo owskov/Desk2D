@@ -1,6 +1,7 @@
 import type { CadDocument, CadEntity, DimensionEntity } from '../core/types';
 import { isEntityLocked } from '../core/colors';
 import { extractClosedLoop } from '../core/entityOps';
+import { clipEditedFill, updateCircleFillBoundary } from '../core/fillArea';
 import { add, angleBetweenPoints, arcEndpoints, dist, eqPt, polarPoint, scale, sub, type Point2D } from '../geom/index';
 
 type Ref = NonNullable<DimensionEntity['assocRef1']>;
@@ -389,19 +390,21 @@ export function syncAssociativeHatches(doc: CadDocument): CadDocument {
   return syncEntities(doc, isAssociativeHatch, (entity, get) => {
     if ((entity.type !== 'hatch' && entity.type !== 'gradient') || !entity.associativeIds?.length) return entity;
     if (isEntityLocked(entity, doc)) return entity;
-    // Keep islands and their exact loop index alignment; skip null/empty slots for unmatched loops.
-    const loops = entity.loops.slice();
+    // Keep index alignment with source IDs even if a previous edit clipped away part of a hole.
+    const original = entity.associativeBoundary?.loops ?? entity.loops;
+    const loops = original.slice();
     let changed = false;
     for (const [i, id] of entity.associativeIds.entries()) {
       if (!id) continue;
       const source = get(id);
-      const loop = source && extractClosedLoop(source);
-      if (!loop || i > loops.length) continue;
+      if (!source || i > loops.length) continue;
       const previous = loops[i];
+      const loop = source.type === 'circle' && previous ? updateCircleFillBoundary(source, previous) : extractClosedLoop(source);
+      if (!loop || loop === previous) continue;
       if (previous?.length === loop.length && previous.every((p, j) => eqPt(p, loop[j], 0))) continue;
       loops[i] = loop;
       changed = true;
     }
-    return changed ? { ...entity, loops } : entity;
+    return changed ? { ...entity, ...clipEditedFill(original, loops, entity.associativeBoundary) } : entity;
   });
 }
