@@ -182,13 +182,16 @@ export const FEATURE_REGISTRY: readonly FeatureGroupSpec[] = [
     label: 'Block Editor, Attributes & XREFs',
     summary: 'In-place block editor, dynamic block authoring, block attributes, WBlock & external references.',
     tier: 'preview',
-    l3TestLabVerified: false,
+    l3TestLabVerified: true,
     ownerApproved: false,
     commands: [
       'BEDIT', 'BSAVE', 'BCLOSE', 'WBLOCK', 'ATTDEF', 'ATTEDIT', 'ATTSYNC',
       'XREF', 'XATTACH', 'XCLIP', 'XBIND', 'DYNBLOCKEDITOR', 'RENAMEANONBLOCKS',
     ],
-    primaryCommands: ['BEDIT', 'WBLOCK', 'ATTDEF', 'XREF'],
+    primaryCommands: [
+      'BEDIT', 'WBLOCK', 'ATTDEF', 'ATTEDIT', 'ATTSYNC', 'XREF', 'XATTACH', 'XCLIP', 'XBIND',
+      'DYNBLOCKEDITOR', 'RENAMEANONBLOCKS',
+    ],
     ribbonTabs: ['insert'],
   },
   {
@@ -200,7 +203,7 @@ export const FEATURE_REGISTRY: readonly FeatureGroupSpec[] = [
     ownerApproved: false,
     commands: [
       'GRADIENT', 'REGION', 'UNION', 'SUBTRACT', 'INTERSECT',
-      'HELIX', 'SKETCH', 'ELLIPSEARC', 'SPLINECV', 'BLEND', 'SUPERHATCH',
+      'SPIRAL', 'SKETCH', 'ELLIPSEARC', 'SPLINECV', 'BLEND', 'SUPERHATCH',
     ],
     primaryCommands: ['GRADIENT', 'SUPERHATCH', 'REGION', 'UNION', 'SUBTRACT', 'SKETCH', 'BLEND', 'SPLINECV'],
     ribbonTabs: ['home', 'insert'],

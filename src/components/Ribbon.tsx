@@ -184,8 +184,7 @@ const ToolBtn: React.FC<{
 });
 
 /**
- * Panel slide-out (AutoCAD-style "Draw ▾"): the group title becomes a button that drops a small
- * labelled tool list below the ribbon. Costs no ribbon width, so the 1280 px layout gate still holds.
+ * The More curves button opens a labelled tool list below the Draw panel.
  * Fixed positioning escapes the strip's overflow clipping; closes on pick, outside click or Escape.
  */
 /** True below 1400 px wide: the full Annotate tab no longer fits, so Rooms & Wiring collapses to a slide-out. */
@@ -590,12 +589,12 @@ export const Ribbon: React.FC<RibbonProps> = React.memo((props) => {
                 </div>
               </div>
               {feat('regions_boolean_curves') ? (
-                <RibbonSlideOut title="Draw" testId="ribbon-draw-more" hint="More curves: Freehand, CV Spline, Ellip Arc, Blend, Spiral">
+                <RibbonSlideOut title="Draw · More curves" testId="ribbon-draw-more" hint="More curves: Freehand, CV Spline, Ellip Arc, Blend, Spiral">
                   <ToolBtn cmd="SKETCH" label="Freehand" icon="SPLINE" title="Freehand sketch: hold the mouse button and drag; the stroke is smoothed into a polyline (SKETCH)" />
                   <ToolBtn cmd="SPLINECV" label="CV Spline" icon="SPLINE" title="Control-point spline: the curve is pulled towards the points but does not pass through them — unlike Spline, which passes through every point (SPLINECV)" />
                   <ToolBtn cmd="ELLIPSEARC" label="Ellip Arc" icon="ELLIPSE" title="Elliptical arc: part of an ellipse — centre, axes, then start and end (ELLIPSEARC)" />
-                  <ToolBtn cmd="BLEND" label="Blend" icon="SPLINE" title="Blend: smooth curve that joins the ends of two open curves without a kink (BLEND)" />
-                  <ToolBtn cmd="HELIX" label="Spiral" icon="ARC" title="Flat 2D spiral: centre, inner and outer radius; choose turns and direction (HELIX / SPIRAL)" />
+                  <ToolBtn cmd="BLEND" label="Blend" icon="SPLINE" title="Blend: smooth transition between open curve ends, with the option to join them into one polyline (BLEND)" />
+                  <ToolBtn cmd="SPIRAL" label="Spiral" icon="ARC" title="Flat 2D spiral: centre, inner and outer radius; choose turns and direction (SPIRAL)" />
                 </RibbonSlideOut>
               ) : (
                 <div className="ribbon-group-title">Draw</div>
@@ -728,27 +727,33 @@ export const Ribbon: React.FC<RibbonProps> = React.memo((props) => {
                 {feat('symbol_library') && (
                   <ToolBtn cmd="TOOLPALETTES" label="Symbol Library" icon="BLOCK" large />
                 )}
-                <ToolBtn cmd="INSERT" label="Insert Block" large />
-                <ToolBtn cmd="BLOCK" label="Create Block" large />
-                {feat('advanced_blocks_xref') && (
-                  <div className="ribbon-col">
-                    <ToolBtn cmd="ATTDEF" label="Add Field" icon="TEXT" />
-                    <ToolBtn cmd="ATTSYNC" label="Sync Fields" icon="TEXT" />
-                    <ToolBtn cmd="DYNBLOCKEDITOR" label="Add Grips" icon="BLOCK" />
-                  </div>
-                )}
-                {/* With the block tools on, Explode lives on Home only (keeps Insert inside the 1280 px ribbon). */}
-                <div className="ribbon-col">
-                  {feat('advanced_blocks_xref') ? (
-                    <>
-                      <ToolBtn cmd="BEDIT" label="Block Editor" icon="BLOCK" />
-                      <ToolBtn cmd="RENAMEANONBLOCKS" label="Name Blocks" icon="BLOCK" />
+                {feat('advanced_blocks_xref') ? (
+                  <>
+                    <div className="ribbon-col">
+                      <ToolBtn cmd="INSERT" label="Insert Block" />
+                      <ToolBtn cmd="BLOCK" label="Create Block" />
                       <ToolBtn cmd="WBLOCK" label="WBlock" icon="SAVE" />
-                    </>
-                  ) : (
-                    <ToolBtn cmd="EXPLODE" label="Explode" />
-                  )}
-                </div>
+                    </div>
+                    <div className="ribbon-col">
+                      <ToolBtn cmd="BEDIT" label="Block Editor" icon="BLOCK" />
+                      <ToolBtn cmd="DYNBLOCKEDITOR" label="Add Grips" icon="BLOCK" />
+                      <ToolBtn cmd="RENAMEANONBLOCKS" label="Name Blocks" icon="BLOCK" />
+                    </div>
+                    <div className="ribbon-col">
+                      <ToolBtn cmd="ATTDEF" label="Add Field" icon="TEXT" />
+                      <ToolBtn cmd="ATTEDIT" label="Edit Values" icon="TEXT" />
+                      <ToolBtn cmd="ATTSYNC" label="Sync Fields" icon="TEXT" />
+                    </div>
+                  </>
+                ) : (
+                  <>
+                    <ToolBtn cmd="INSERT" label="Insert Block" large />
+                    <ToolBtn cmd="BLOCK" label="Create Block" large />
+                    <div className="ribbon-col">
+                      <ToolBtn cmd="EXPLODE" label="Explode" />
+                    </div>
+                  </>
+                )}
               </div>
               <div className="ribbon-group-title">
                 {feat('symbol_library') ? `Blocks & Symbols (${Object.keys(doc.blocks).length})` : `Blocks (${Object.keys(doc.blocks).length})`}
@@ -780,15 +785,25 @@ export const Ribbon: React.FC<RibbonProps> = React.memo((props) => {
             </div>
             <div className="ribbon-group">
               <div className="ribbon-group-body">
-                {feat('advanced_blocks_xref') && (
-                  <div className="ribbon-col">
-                    <ToolBtn cmd="XREF" label="Xrefs" icon="OPEN" onClick={() => props.onOpenDialog('xref')} />
-                    <ToolBtn cmd="XATTACH" label="Attach Xref" icon="OPEN" />
-                    <ToolBtn cmd="XCLIP" label="Clip Xref" icon="TRIM" />
-                  </div>
+                {feat('advanced_blocks_xref') ? (
+                  <>
+                    <div className="ribbon-col">
+                      <ToolBtn cmd="XREF" label="Xrefs" icon="OPEN" onClick={() => props.onOpenDialog('xref')} />
+                      <ToolBtn cmd="XATTACH" label="Attach Xref" icon="OPEN" />
+                      <ToolBtn cmd="XCLIP" label="Clip Xref" icon="TRIM" />
+                    </div>
+                    <div className="ribbon-col">
+                      <ToolBtn cmd="XBIND" label="Bind Xref" icon="BLOCK" />
+                      <ToolBtn cmd="PDFIMPORT" label="PDF Import" icon="PLOT" onClick={props.onImportPdf} />
+                      <ToolBtn cmd="IMAGEATTACH" label="Image" icon="OPEN" onClick={props.onAttachImage} />
+                    </div>
+                  </>
+                ) : (
+                  <>
+                    <ToolBtn cmd="PDFIMPORT" label="PDF Import" icon="PLOT" large onClick={props.onImportPdf} />
+                    <ToolBtn cmd="IMAGEATTACH" label="Image" icon="OPEN" large onClick={props.onAttachImage} />
+                  </>
                 )}
-                <ToolBtn cmd="PDFIMPORT" label="PDF Import" icon="PLOT" large onClick={props.onImportPdf} />
-                <ToolBtn cmd="IMAGEATTACH" label="Image" icon="OPEN" large onClick={props.onAttachImage} />
                 <div className="ribbon-col">
                   <ToolBtn cmd="PDFATTACH" label="PDF Attach" icon="PLOT" />
                   <ToolBtn cmd="PDFCLIP" label="PDF Clip" icon="TRIM" />

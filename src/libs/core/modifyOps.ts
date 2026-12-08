@@ -1598,10 +1598,12 @@ export function breakEntityAtPoints(
  * Clone & transform a set of entities together, assigning fresh IDs, remapping associative
  * references (dimensions & hatches) within the cloned set (dropping references outside the set),
  * and giving each copied group its own fresh groupId so originals and copies never merge.
+ * Callers may retain a cut entity's ID when the original has already been removed.
  */
 export function cloneEntitySetWithRemap(
   entities: readonly CadEntity[],
   transform: (e: CadEntity) => CadEntity,
+  preserveIds?: ReadonlySet<string>,
 ): CadEntity[] {
   const idMap = new Map<string, string>();
   const groupMap = new Map<string, string>();
@@ -1609,7 +1611,7 @@ export function cloneEntitySetWithRemap(
 
   for (const orig of entities) {
     const copy = transform(orig);
-    const newId = createId();
+    const newId = preserveIds?.has(orig.id) ? orig.id : createId();
     idMap.set(orig.id, newId);
     copy.id = newId;
     if ('dxfHandle' in copy) delete (copy as { dxfHandle?: string }).dxfHandle;

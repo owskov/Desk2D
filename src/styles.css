@@ -428,10 +428,14 @@ html, body, #root {
 .ribbon-group-expander {
   display: block;
   width: 100%;
-  background: none;
-  border: none;
+  min-height: 22px;
+  background: var(--bg-panel-alt);
+  border: 1px solid var(--border-bright);
   border-radius: 3px;
-  padding: 0;
+  padding: 2px 6px;
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--text-main);
   font-family: inherit;
   cursor: pointer;
 }
@@ -979,6 +983,39 @@ html, body, #root {
   font-family: var(--font-mono);
   font-weight: 600;
 }
+.prop-table-fields {
+  min-inline-size: 0;
+}
+.prop-table-preview-note {
+  color: var(--text-dim);
+  font-size: 11px;
+}
+.prop-table-grid {
+  max-block-size: 140px;
+  overflow: auto;
+  margin: 4px 0;
+  padding: 3px;
+  border: 1px solid var(--border);
+  border-radius: 4px;
+}
+.prop-table-grid-row {
+  display: flex;
+  gap: 2px;
+}
+.prop-table-grid-row + .prop-table-grid-row {
+  margin-top: 2px;
+}
+.prop-table-grid-row input {
+  flex: 1;
+  inline-size: 0;
+  min-inline-size: 78px;
+  padding: 2px 4px;
+  border: 1px solid var(--border-bright);
+  border-radius: 3px;
+  background: var(--bg-chrome);
+  color: var(--text-main);
+  font: 11px var(--font-sans);
+}
 .prop-hint {
   margin-top: 10px;
   color: var(--text-muted);
@@ -1286,6 +1323,19 @@ html, body, #root {
 .cli-opt-chip:hover {
   background: var(--accent);
   color: var(--text-on-accent);
+}
+.cli-opt-chip[aria-pressed='true'] {
+  border-color: var(--text-main);
+  font-weight: 700;
+}
+.cli-color-swatch {
+  display: inline-block;
+  width: 10px;
+  height: 10px;
+  margin-right: 4px;
+  border: 1px solid var(--text-muted);
+  border-radius: 2px;
+  vertical-align: -1px;
 }
 
 .cli-input {

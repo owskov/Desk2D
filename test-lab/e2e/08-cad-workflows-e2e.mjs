@@ -271,10 +271,13 @@ export async function runCadWorkflowsSuite({
   releaseCandidate = false,
   only = process.env.SUITE08_ONLY || null,
 } = {}) {
-  const groups = await loadGroupSections();
-  if (only && only !== 'core') {
-    assert(only === 'groups' ? groups.length > 0 : groups.some((group) => group.id === only), `No Suite 08 group matches --only ${only}`);
+  const groupSections = await loadGroupSections();
+  const wantedSet = only ? String(only).split(',').map((value) => value.trim()).filter(Boolean) : [];
+  const validSelections = new Set(['core', 'groups', ...groupSections.map((group) => group.id)]);
+  if (only && (wantedSet.length === 0 || wantedSet.some((value) => !validSelections.has(value)))) {
+    throw new Error(`Unknown Suite 08 selection "${only}". Use core, groups, or comma-separated feature group IDs.`);
   }
+  assert(!wantedSet.includes('groups') || groupSections.length > 0, 'No Suite 08 groups found');
   const verifiedBuild = verifyBuildManifestArtifacts(['v1-test'], {
     requireLiveWorktreeMatch: releaseCandidate,
   });
@@ -298,7 +301,6 @@ export async function runCadWorkflowsSuite({
   // regression check before a branch reports done). Several values may be comma-separated. Default: everything.
   if (only) {
     const runTest = runner.test.bind(runner);
-    const wantedSet = String(only).split(',').map((s) => s.trim()).filter(Boolean);
     runner.test = (name, fn, opts) => {
       const isGroup = name.startsWith('8.G[');
       const wanted = wantedSet.some((w) => (w === 'core' ? !isGroup : w === 'groups' ? isGroup : name.startsWith(`8.G[${w}]`)));
@@ -1703,7 +1705,7 @@ export async function runCadWorkflowsSuite({
       waitRaf,
       inspectOpenModalForDeadEnd,
     };
-    for (const group of groups) {
+    for (const group of groupSections) {
       await runner.test(`8.G[${group.id}] ${group.title}`, () => group.run(groupCtx));
     }
   } finally {
