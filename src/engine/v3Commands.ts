@@ -2581,7 +2581,7 @@ export function tryStartV3Command(
             ? (da ? `DIMBREAK: Automatisk ved krydsninger på ${preAll.length} valgte mål, eller klik på det første måls linje for et manuelt brud:` : `DIMBREAK: Automatically break crossings on ${preAll.length} selected dimension(s), or click the first dimension line for a manual gap:`)
             : (da ? 'DIMBREAK: Automatisk ved krydsninger på alle synlige mål, eller klik på en mållinje for et manuelt brud:' : 'DIMBREAK: Automatically break crossings on all visible dimensions, or click a dimension line for a manual gap:'),
           options: [
-            { label: pre ? (da ? `Automatisk · ${preAll.length} valgte mål` : `Automatic · ${preAll.length} selected dimensions`) : (da ? 'Automatisk · alle synlige mål' : 'Automatic · all visible dimensions'), keyword: 'AUTO' },
+            { label: pre ? (da ? `Automatisk · ${preAll.length} valgte mål` : `Automatic · ${preAll.length} selected dimension${preAll.length === 1 ? '' : 's'}`) : (da ? 'Automatisk · alle synlige mål' : 'Automatic · all visible dimensions'), keyword: 'AUTO' },
             { label: da ? 'Annuller' : 'Cancel', keyword: 'CANCEL' },
           ],
           points: [],

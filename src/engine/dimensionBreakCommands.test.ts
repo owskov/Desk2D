@@ -43,6 +43,7 @@ describe('DIMBREAK automatic command', () => {
     const result = handleCommandInput(both.nextState!, 'AUTO', doc, null, 1);
     expect(dimension(result.docPatch!(doc), 'd2').breaks).toHaveLength(1);
     const single = startCommand('DIMBREAK', doc, new Set(['d2']));
+    expect(single.nextState?.options?.find((o) => o.keyword === 'AUTO')?.label).toBe('Automatic · 1 selected dimension');
     const selectedOnly = handleCommandInput(single.nextState!, 'AUTO', doc, null, 1).docPatch!(doc);
     expect(dimension(selectedOnly, 'd1')).toBe(dimension(doc, 'd1'));
     expect(dimension(selectedOnly, 'd2').breaks).toHaveLength(1);
