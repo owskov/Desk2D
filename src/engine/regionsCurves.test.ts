@@ -800,7 +800,15 @@ describe('REGION & 2D booleans — verb-first, keep originals, clear messages', 
     const tangent = circle('tangent', center.x, center.y, radius);
     const material = { x: size / 12, y: size / 12 };
     for (const entities of [[region, tangent], [tangent, region]]) {
-      for (const current of [{ ...doc, entities }, parseDxf(writeDxf({ ...doc, entities }), 'decimal-tangent.dxf')]) {
+      const documents = [{ ...doc, entities }, parseDxf(writeDxf({ ...doc, entities }), 'decimal-tangent.dxf')];
+      const variants = documents.flatMap((current) => (['normal', 'outer'] as const).map((hatchIslandMode) => ({
+        ...current, settings: { ...current.settings, hatchIslandMode },
+      })));
+      for (const current of variants) {
+        const areas = groupSelectedFillAreas(current.entities);
+        expect(areas).toHaveLength(1);
+        expect(areas[0].map((loop) => loop.length)).toEqual([4, 64]);
+        expect(countSelectedHoles(current.entities, areas)).toBe(1);
         resetFillAreaHoverCache();
         const hovered = hoverFillArea(current, material)!;
         expect(hovered).toHaveLength(2);
@@ -814,9 +822,50 @@ describe('REGION & 2D booleans — verb-first, keep originals, clear messages', 
             expect(result.pushUndo).toBe(true);
             const exported = parseDxf(writeDxf(apply(current, result)), 'decimal-tangent-fill.dxf');
             const fill = exported.entities.find((e) => e.type === 'hatch' || e.type === 'gradient')!;
-            expect(fill.loops).toHaveLength(2);
+            expect(fill.loops.map((loop) => loop.length)).toEqual([4, 64]);
             expect(pointInLoops(material, fill.loops)).toBe(true);
             expect(pointInLoops(center, fill.loops)).toBe(false);
+          }
+        }
+      }
+    }
+  });
+
+  it.each([false, true])('tiles a fraction-sized plate once around its tangent hole (island %s)', async (hasIsland) => {
+    const { parseDxf, writeDxf } = await import('@dxf/index');
+    const size = 100 / 3;
+    const radius = size / 2;
+    const center = { x: radius, y: radius };
+    const doc = createBlankDocument('selected plate with a tangent hole', 'mm');
+    doc.blocks = { TILE3: tileBlock('TILE3', 3, 3) };
+    const plate = { ...base, id: 'plate', type: 'region' as const, loops: [[
+      { x: 0, y: 0 }, { x: size, y: 0 }, { x: size, y: size }, { x: 0, y: size },
+    ]] };
+    const entities = [plate, circle('hole', center.x, center.y, radius)];
+    if (hasIsland) entities.push(circle('island', center.x, center.y, 5));
+    const options = { ...DEFAULT_SUPERHATCH_OPTIONS, items: ['TILE3'], spacingX: 0, spacingY: 0 };
+    for (const sources of [entities, [...entities].reverse()]) {
+      const current = parseDxf(writeDxf({ ...doc, entities: sources }), 'fraction-plate.dxf');
+      const areas = groupSelectedFillAreas(current.entities);
+      expect(areas).toHaveLength(hasIsland ? 2 : 1);
+      expect(countSelectedHoles(current.entities, areas)).toBe(1);
+      let tiled = current;
+      for (const area of areas) tiled = apply(tiled, applySuperHatchFill(tiled, area, options, {}));
+      const inserts = tiled.entities.filter((e): e is InsertEntity => e.type === 'insert');
+      expect(inserts.length).toBeGreaterThan(0);
+      expect(new Set(inserts.map((insert) => insert.groupId)).size).toBe(hasIsland ? 2 : 1);
+      // Disconnected clipped fragments can share a tile origin. Whole tiles must occur only once.
+      const whole = inserts.filter((insert) => !insert.clipPolygon);
+      expect(new Set(whole.map((insert) => `${insert.position.x},${insert.position.y}`)).size).toBe(whole.length);
+      for (const insert of inserts) {
+        let geometry = resolveInsertEntities(insert, tiled);
+        if (insert.clipPolygon) geometry = clipEntitiesToPolygon(geometry, insert.clipPolygon, tiled);
+        for (const entity of geometry) {
+          const points = entity.type === 'polyline' ? entity.vertices : entity.type === 'line' ? [entity.p1, entity.p2] : [];
+          for (let i = 0; i + 1 < points.length; i++) {
+            const midpoint = { x: (points[i].x + points[i + 1].x) / 2, y: (points[i].y + points[i + 1].y) / 2 };
+            const distance = Math.hypot(midpoint.x - center.x, midpoint.y - center.y);
+            expect(distance >= radius * Math.cos(Math.PI / 64) - 1e-6 || hasIsland && distance <= 5 + 1e-6).toBe(true);
           }
         }
       }

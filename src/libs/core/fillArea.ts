@@ -806,7 +806,7 @@ export function groupSelectedFillAreas(ents: readonly CadEntity[]): Point2D[][][
   }
   // 3. Nesting depth among pieces: even = filled area, odd = hole of the nearest even container.
   //    Every containment test is box-prefiltered (a plate with 900 selected holes stays fast).
-  const containsPiece = (o: FillComponent, c: FillComponent) => o !== c && o.area > c.area && boxContains(o.box, c.box, 1e-9) && loopInside(c.outer, o.outer);
+  const containsPiece = (o: FillComponent, c: FillComponent) => o !== c && o.area > c.area && boxContains(o.box, c.box) && loopInside(c.outer, o.outer);
   // The pieces' own holes count too: a shape inside a region's cutout is an island (filled again), not a
   // second hole. A hole with the same outline as the shape is that shape (a kept cutter), not around it.
   // A cutout that is also a selected piece of its own (the kept cutter of a Keep-originals SUBTRACT)
