@@ -210,7 +210,7 @@ describe('Command Engine — Interactive AutoCAD Workflows', () => {
     const unionRes = handleCommandInput(union, '', doc, null, 5);
     doc = unionRes.docPatch!(doc);
     expect(doc.entities.filter((e) => e.type === 'region')).toHaveLength(1);
-    expect(unionRes.logs?.[0]).toContain('15000.00');
+    expect(unionRes.logs?.[0]).toContain('area ≈15000 mm²');
 
     // HELIX (center 0,0 -> base R=20 -> top R=60)
     let hx = startCommand('HELIX', doc, new Set()).nextState!;

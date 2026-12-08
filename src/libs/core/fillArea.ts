@@ -1,5 +1,5 @@
 import { booleanLoops2D, dist, filterHatchLoopsByIslandMode, Point2D, pointInPolygon, polygonArea, polygonBooleanArea } from '@geom/index';
-import type { CadDocument, CadEntity, Layer } from './types';
+import type { CadDocument, CadEntity, CircleEntity, Layer } from './types';
 import { detectEnclosedLoops, entityBBox, extractClosedLoop } from './entityOps';
 import { isEntityVisible } from './colors';
 import { detectEnclosedLoopsWithGapTol } from './v4ModifyOps';
@@ -236,6 +236,26 @@ interface FillComponent {
   holes: Point2D[][];
   area: number;
   box: { x0: number; y0: number; x1: number; y1: number };
+  circle?: CircleEntity;
+}
+
+export const REGION_CIRCLE_SEGMENTS = 256;
+
+/** A complete circle sampled by REGION may have more vertices than its kept source. */
+function matchesRegionCircle(loop: readonly Point2D[], circle?: CircleEntity): boolean {
+  if (!circle || loop.length !== REGION_CIRCLE_SEGMENTS) return false;
+  const { center, radius } = circle;
+  const step = (2 * Math.PI) / REGION_CIRCLE_SEGMENTS;
+  const chord = 2 * radius * Math.sin(step / 2);
+  const tolerance = Math.max(1e-9, radius * 2e-6);
+  return loop.every((p, i) =>
+    Math.abs(dist(p, center) - radius) <= tolerance &&
+    Math.abs(dist(p, loop[(i + 1) % loop.length]) - chord) <= tolerance,
+  );
+}
+
+function samePieceOutline(loop: readonly Point2D[], piece: FillComponent): boolean {
+  return matchesRegionCircle(loop, piece.circle) || sameLoop(loop, piece.outer);
 }
 
 function loopBox(l: readonly Point2D[]) {
@@ -394,9 +414,11 @@ export function groupSelectedFillAreas(ents: readonly CadEntity[]): Point2D[][][
     const loops = entityFillLoops(e);
     if (!loops) continue;
     for (const c of componentsOf(loops)) {
-      const dup = comps.findIndex((o) => sameBoxAndArea(o, c) && sameLoop(o.outer, c.outer));
+      if (e.type === 'circle') c.circle = e;
+      const dup = comps.findIndex((o) => sameBoxAndArea(o, c) && (matchesRegionCircle(c.outer, o.circle) || samePieceOutline(o.outer, c)));
       if (dup < 0) comps.push(c);
       else if (c.holes.length > comps[dup].holes.length) comps[dup] = c; // keep the one that knows its holes
+      else if (c.holes.length === comps[dup].holes.length && matchesRegionCircle(c.outer, comps[dup].circle)) comps[dup] = c;
     }
   }
   // 2. Pieces that overlap each other without nesting are one piece: the Boolean union of their complete
@@ -447,7 +469,7 @@ export function groupSelectedFillAreas(ents: readonly CadEntity[]): Point2D[][][
   // is counted once, through that piece — otherwise an island inside it would sit one level too deep.
   const samePieceAs = (h: Point2D[], hb: LoopBox, o: FillComponent) => {
     const tol = Math.max(1e-9, Math.hypot(hb.x1 - hb.x0, hb.y1 - hb.y0) * 1e-6);
-    return comps.some((m) => m !== o && boxContains(m.box, hb, tol) && boxContains(hb, m.box, tol) && sameLoop(h, m.outer));
+    return comps.some((m) => m !== o && boxContains(m.box, hb, tol) && boxContains(hb, m.box, tol) && samePieceOutline(h, m));
   };
   const pieceHoles = comps
     .flatMap((o) => o.holes.map((h) => ({ o, h, box: loopBox(h) })))
@@ -455,7 +477,7 @@ export function groupSelectedFillAreas(ents: readonly CadEntity[]): Point2D[][][
   const depth = comps.map(
     (c) =>
       comps.filter((o) => containsPiece(o, c)).length +
-      pieceHoles.filter((x) => x.o !== c && boxContains(x.box, c.box, 1e-9) && !sameLoop(x.h, c.outer) && loopInside(c.outer, x.h)).length,
+      pieceHoles.filter((x) => x.o !== c && boxContains(x.box, c.box, 1e-9) && !samePieceOutline(x.h, c) && loopInside(c.outer, x.h)).length,
   );
   const areas = new Map<FillComponent, Point2D[][]>();
   comps.forEach((c, i) => {
@@ -473,12 +495,12 @@ export function groupSelectedFillAreas(ents: readonly CadEntity[]): Point2D[][][
     const host: FillComponent = best;
     // The cutter's own holes are islands inside the cutout (a selected ring cuts a ring, not a disk).
     // Already a hole of that piece (e.g. the kept cutter circle of a SUBTRACT): only its islands are new.
-    if (!host.holes.some((h) => sameLoop(h, c.outer))) areas.get(host)!.push(c.outer);
+    if (!host.holes.some((h) => samePieceOutline(h, c))) areas.get(host)!.push(c.outer);
     // (An island that is also its own selected piece is already filled once: not added twice.)
     for (const h of c.holes) {
       const hb = loopBox(h);
       const tol = Math.max(1e-9, Math.hypot(hb.x1 - hb.x0, hb.y1 - hb.y0) * 1e-6);
-      if (!comps.some((o) => boxContains(o.box, hb, tol) && boxContains(hb, o.box, tol) && sameLoop(o.outer, h))) areas.get(host)!.push(h);
+      if (!comps.some((o) => boxContains(o.box, hb, tol) && boxContains(hb, o.box, tol) && samePieceOutline(h, o))) areas.get(host)!.push(h);
     }
   });
   return [...areas.values()].map(normalizeFillLoops);

@@ -1279,6 +1279,21 @@ function renderModelPaneOverlay(
 
   // 4. Ghost Preview Entities (during active Draw / Modify command)
   for (const ghost of overlay.previewEntities) {
+    const controlPoints = overlay.activeCommand === 'SPLINECV' && ghost.type === 'spline' ? ghost.points : null;
+    if (controlPoints && controlPoints.length > 1) {
+      ctx.save();
+      ctx.strokeStyle = isDark ? '#fbbf24' : '#92400e';
+      ctx.lineWidth = 1.25;
+      ctx.setLineDash([5, 4]);
+      ctx.beginPath();
+      for (let i = 0; i < controlPoints.length; i++) {
+        const p = toScreen(controlPoints[i]);
+        if (i === 0) ctx.moveTo(p.x, p.y);
+        else ctx.lineTo(p.x, p.y);
+      }
+      ctx.stroke();
+      ctx.restore();
+    }
     drawEntity(ctx, ghost, doc, {
       toScreen,
       zoom: camera.zoom,
@@ -1286,9 +1301,19 @@ function renderModelPaneOverlay(
       selected: false,
       hovered: false,
       ghost: true,
-      solidGhost: overlay.activeCommand === 'ELLIPSEARC' && ghost.type === 'ellipse' && ghost.startAngle !== undefined && ghost.endAngle !== undefined,
+      solidGhost: controlPoints !== null || (overlay.activeCommand === 'ELLIPSEARC' && ghost.type === 'ellipse' && ghost.startAngle !== undefined && ghost.endAngle !== undefined),
       viewDiagWorld,
     });
+    if (controlPoints) {
+      ctx.save();
+      ctx.fillStyle = isDark ? '#fbbf24' : '#92400e';
+      // The final point follows the cursor; mark only the points already placed.
+      for (let i = 0; i < controlPoints.length - 1; i++) {
+        const p = toScreen(controlPoints[i]);
+        ctx.fillRect(p.x - 3, p.y - 3, 6, 6);
+      }
+      ctx.restore();
+    }
   }
 
   // 4b. Live Inferred Constraint Badges & Alignment Guides while drawing (CONSTRAINTINFER)

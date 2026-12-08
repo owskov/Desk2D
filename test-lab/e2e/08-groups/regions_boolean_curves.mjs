@@ -192,12 +192,28 @@ export default {
             const i = (py * w + px) * 4;
             if (prev) {
               if (Math.abs(d[i] - prev[i]) + Math.abs(d[i + 1] - prev[i + 1]) + Math.abs(d[i + 2] - prev[i + 2]) + Math.abs(d[i + 3] - prev[i + 3]) > 60) n++;
+            } else if (mode === 'cv-guide') {
+              if (d[i] >= 180 && d[i + 1] >= 105 && d[i] - d[i + 1] >= 30 && d[i + 2] < 90 && d[i + 3] > 60) n++;
+            } else if (mode === 'grip') {
+              if (d[i] < 40 && d[i + 1] >= 145 && d[i + 1] < 185 && d[i + 2] >= 215 && d[i + 3] >= 220) n++;
             } else if (d[i + 3] > 20) n++;
           }
         }
         return n;
       }, { a, b, m: mouse, mode, sample });
     };
+    const crosshairPixels = (p) => page.getByTestId('cad-overlay-canvas').evaluate((canvas, at) => {
+      const box = canvas.getBoundingClientRect();
+      const scale = canvas.width / box.width;
+      const x = Math.round((at.x - box.left + 12) * scale);
+      const y = Math.round((at.y - box.top - 2) * scale);
+      const pixels = canvas.getContext('2d').getImageData(x, y, Math.ceil(18 * scale), Math.ceil(5 * scale)).data;
+      let total = 0;
+      for (let i = 0; i < pixels.length; i += 4) {
+        if (pixels[i] >= 210 && pixels[i + 1] >= 220 && pixels[i + 2] >= 230 && pixels[i + 3] >= 115) total++;
+      }
+      return total;
+    }, p);
     const fresh = async (zoom) => {
       await ctx.startBlankViaRibbon(page);
       if (zoom) {
@@ -408,8 +424,10 @@ export default {
         await clickW(190, 200);
         await chip(/Done · Replace originals/);
         const reg = await ents('region');
-        const expected = 120000 - Math.PI * 1600;
-        assert(reg.length === 1 && reg[0].loops.length === 2 && Math.abs(loopsArea(reg[0].loops) - expected) / expected < 0.002, `SUBTRACT did not cut the tree hole (regions ${reg.length}, loops ${reg[0]?.loops.length}, area ${reg[0] && loopsArea(reg[0].loops)}, all ${(await ents()).map((e) => e.type)}; logs: ${(await summary()).lastLogs.slice(-6).join(' | ')})`);
+        const holeArea = Math.PI * 1600;
+        const expected = 120000 - holeArea;
+        assert(reg.length === 1 && reg[0].loops.length === 2 && Math.abs(loopsArea(reg[0].loops) - expected) / holeArea < 0.0002, `SUBTRACT circle area is too coarse: ${reg[0] && loopsArea(reg[0].loops)}`);
+        assert(/area ≈114970 \S+²/.test(await lastLogs()), 'The visible SUBTRACT result implies false area precision');
         assert((await ghostPixels(125, 180, 170, 220, 'scene-diff')) < 5, 'The tree hole was visibly filled');
         assert((await ghostPixels(40, 40, 120, 110, 'scene-diff', 'subtractMaterial')) > 50, 'The material around the hole was not visibly filled');
         await still('03-subtract');
@@ -425,7 +443,7 @@ export default {
         await ribbon('insert', 'SUBTRACT');
         await chip(/Done · Replace originals/);
         const nf = await ents('region');
-        assert(nf.length === 1 && nf[0].loops.length === 2 && Math.abs(loopsArea(nf[0].loops) - expected) / expected < 0.002, 'Noun-first SUBTRACT did not cut the hole');
+        assert(nf.length === 1 && nf[0].loops.length === 2 && Math.abs(loopsArea(nf[0].loops) - expected) / holeArea < 0.0002, 'Noun-first SUBTRACT did not cut the hole');
         await undo();
         assert((await ents('region')).length === 0 && (await ents()).length === 2, 'One Ctrl+Z did not revert the noun-first SUBTRACT');
         return `wrong order explained, nothing changed; terrace − tree = ${expected.toFixed(0)} verb-first and noun-first; Ctrl+Z restores`;
@@ -445,7 +463,8 @@ export default {
         await chip(/Done · Replace originals/);
         const reg = await ents('region');
         const lens = 2 * 10000 * Math.acos(0.5) - 50 * Math.sqrt(30000);
-        assert(reg.length === 1 && Math.abs(loopsArea(reg[0].loops) - lens) / lens < 0.01, `INTERSECT area ${reg.map((r) => loopsArea(r.loops))} ≠ ${lens}`);
+        assert(reg.length === 1 && Math.abs(loopsArea(reg[0].loops) - lens) / lens < 0.00035, `INTERSECT area ${reg.map((r) => loopsArea(r.loops))} ≠ ${lens}`);
+        assert(/area ≈\d+(?:\.\d)? \S+²/.test(await lastLogs()), 'The visible INTERSECT result implies false area precision');
         assert((await ents('circle')).length === 1 && /replaced/.test(await lastLogs()), 'INTERSECT did not say the originals were replaced');
         assert((await ghostPixels(25, -25, 75, 25, 'scene-diff')) > 50, 'The intersected lens was not visibly filled');
         await still('04-intersect');
@@ -459,7 +478,7 @@ export default {
         assert(/do not overlap/.test(await lastLogs()) && (await ents('region')).length === 1, `No-overlap INTERSECT not explained (regions ${(await ents('region')).length}; logs: ${(await summary()).lastLogs.slice(-6).join(' | ')})`);
         await undo();
         assert((await ents('region')).length === 0 && (await ents('circle')).length === 3, 'One Ctrl+Z did not restore the intersected circles');
-        return `lens area ${lens.toFixed(0)} ±1%; originals replaced (said so); no overlap explained; Ctrl+Z restores`;
+        return `lens area ${lens.toFixed(0)} ±0.035%, labelled approximate; originals replaced; no overlap explained; Ctrl+Z restores`;
       });
 
       // 6. GRADIENT: area outline + ghost before the click, Radial chip, sensible layer, associative (follows MOVE), Undo.
@@ -713,6 +732,10 @@ export default {
         await chip(/Direction/);
         await submitCli(page, '0,0');
         await submitCli(page, '20');
+        await hoverW(94, 32);
+        assert((await ghostPixels(-80, -70, 65, 65)) > 60, 'No visible spiral while choosing the outer radius');
+        assert((await ents()).length === 0, 'Spiral ghost was committed before the outer radius');
+        await still('07-spiral-outer-radius-preview');
         await submitCli(page, '100');
         const sp = (await ents('polyline'))[0];
         assert(sp?.layer === 'CURVES', 'Spiral did not use the default CURVES layer');
@@ -765,10 +788,17 @@ export default {
         await ghostPixels(0, -70, 400, 70, 'scene-snap');
         const s = await worldToPagePoint(page, 0, 0);
         await page.mouse.move(s.x, s.y);
+        await waitRaf(page);
+        assert((await crosshairPixels(s)) > 8, 'No initial crosshair to test freehand cursor tracking');
         await page.mouse.down();
         for (let i = 1; i <= 80; i++) {
           const p = await worldToPagePoint(page, i * 5, Math.sin(i / 8) * 60);
           await page.mouse.move(p.x, p.y);
+          if (i === 40) {
+            await waitRaf(page);
+            assert((await crosshairPixels(p)) > 8 && (await crosshairPixels(s)) < 4, 'Freehand crosshair is still at the starting snap point');
+            await still('08-freehand-crosshair');
+          }
         }
         await page.mouse.up();
         await waitRaf(page);
@@ -795,6 +825,12 @@ export default {
           await hoverW(x, y);
           await clickW(x, y);
         }
+        await hoverW(335, 65);
+        for (const [x, y] of cvs) {
+          assert((await ghostPixels(x - 4, y - 4, x + 4, y + 4, 'cv-guide')) > 6, `No placed CV marker at ${x},${y}`);
+        }
+        assert((await ghostPixels(35, 35, 65, 65, 'cv-guide')) > 8, 'No visible dashed control polygon between the placed CV markers');
+        await still('09-cv-spline-control-polygon');
         await enter();
         const sp = await ents('spline');
         assert(sp.length === 1 && sp[0].points.length === 4 && sp[0].mode === 'cv', `CV spline wrong: ${JSON.stringify(sp[0] && { n: sp[0].points.length, m: sp[0].mode })}`);
@@ -888,6 +924,8 @@ export default {
           joined.vertices.some((p) => Math.hypot(p.x - 200, p.y - 100) < 1e-6) &&
           (await ents('spline')).length === 0 && (await ents('line')).length === 0, 'Join did not replace both source lines with one continuous path');
         assert((await ghostPixels(110, 10, 190, 90, 'scene-diff')) > 20, 'The joined path is missing on the scene canvas');
+        const gripPixels = await ghostPixels(102, 3, 198, 97, 'grip');
+        assert(joined.vertices.length <= 32 && gripPixels > 20 && gripPixels < 900, `The selected blend grip band is too dense (${joined.vertices.length} points, ${gripPixels} grip pixels)`);
         await still('11-blend');
         await undo();
         assert((await ents('line')).length === 2 && (await ents('polyline')).length === 1, 'One Ctrl+Z did not restore the source curves');

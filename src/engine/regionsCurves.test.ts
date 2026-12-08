@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it } from 'vitest';
-import { Point2D, polygonBooleanArea } from '@geom/index';
+import { distPointToSegment, Point2D, polygonBooleanArea } from '@geom/index';
 import {
   BlockDefinition,
   CadDocument,
@@ -7,6 +7,7 @@ import {
   clipEntitiesToPolygon,
   createBlankDocument,
   DEFAULT_SUPERHATCH_OPTIONS,
+  groupSelectedFillAreas,
   InsertEntity,
   isEntityVisible,
   resetFillAreaHoverCache,
@@ -73,6 +74,24 @@ function finishPickedBoolean(cmd: string, doc: CadDocument, ids: string[], keep 
 }
 
 describe('REGION & 2D booleans — verb-first, keep originals, clear messages', () => {
+  it('improves circle area without counting a kept cutter again in selected fills', () => {
+    const doc = gardenDoc();
+    const result = finishPickedBoolean('SUBTRACT', doc, ['terrace', 'tree'], true);
+    const cut = apply(doc, result);
+    const region = cut.entities.find((e) => e.type === 'region')!;
+    const hole = Math.PI * 40 ** 2;
+    const expected = 120000 - hole;
+    const error = Math.abs(polygonBooleanArea(region.loops) - expected);
+    expect(error / hole).toBeLessThan(0.0002);
+    expect(result.logs?.[0]).toContain('area ≈114970 cm²');
+    for (const entities of [cut.entities, [...cut.entities].reverse()]) {
+      const fills = groupSelectedFillAreas(entities);
+      expect(fills).toHaveLength(1);
+      expect(fills[0]).toHaveLength(2);
+      expect(polygonBooleanArea(fills[0])).toBeCloseTo(polygonBooleanArea(region.loops), 5);
+    }
+  });
+
   it('REGION without a selection asks for shapes, then converts them on Enter', () => {
     let doc = gardenDoc();
     const start = startCommand('REGION', doc, new Set());
@@ -101,7 +120,7 @@ describe('REGION & 2D booleans — verb-first, keep originals, clear messages', 
     st = handleCommandPoint(st, { x: 150, y: 50 }, doc, 3).nextState!;
     const res = handleCommandInput(st, '', doc, null, 3);
     doc = apply(doc, res);
-    expect(res.logs?.[0]).toContain('15000.00');
+    expect(res.logs?.[0]).toContain('area ≈15000 cm²');
     expect(res.logs?.[0]).toMatch(/originals? shape\(s\) were kept/);
     expect(doc.entities.map((e) => e.id)).toEqual(expect.arrayContaining(['a', 'b']));
     expect(doc.entities.filter((e) => e.type === 'region')).toHaveLength(1);
@@ -640,6 +659,30 @@ describe('council round 4: SUBTRACT keeps tiny holes', () => {
 });
 
 describe('BLEND joined polyline', () => {
+  it('keeps the end chords but removes most bridge vertices within the stated geometric tolerance', () => {
+    const doc = gardenDoc();
+    const start = { x: 1250, y: 200 };
+    const end = { x: 1380, y: 400 };
+    doc.entities = [
+      { ...base, id: 'a', type: 'line', p1: { x: 1250, y: 0 }, p2: start },
+      { ...base, id: 'b', type: 'line', p1: end, p2: { x: 1600, y: 400 } },
+    ];
+    const ready = startCommand('BLEND', doc, new Set()).nextState!;
+    const picked = handleCommandPoint(ready, start, doc, 2).nextState!;
+    const spline = apply(doc, handleCommandPoint(picked, end, doc, 2)).entities.find((e) => e.type === 'spline')!;
+    const samples = sampleSplineEntity(spline, 128);
+    const join = handleCommandInput(picked, 'JOIN', doc, null, 2).nextState!;
+    const [path] = apply(doc, handleCommandPoint(join, end, doc, 2)).entities;
+    expect(path.type).toBe('polyline');
+    if (path.type !== 'polyline') return;
+    const bridge = path.vertices.slice(1, -1);
+    expect(bridge.length).toBeLessThan(24);
+    expect(bridge.slice(0, 2)).toEqual(samples.slice(0, 2));
+    expect(bridge.slice(-2)).toEqual(samples.slice(-2));
+    const error = Math.max(...samples.map((sample) => Math.min(...bridge.slice(1).map((vertex, i) => distPointToSegment(sample, bridge[i], vertex)))));
+    expect(error).toBeLessThanOrEqual(Math.hypot(end.x - start.x, end.y - start.y) * 0.001);
+  });
+
   it.each([[12, true], [12 + 1e-12, true], [8, false], [0, false]])('preserves matching source widths and rejects a different width (%s)', (width, matches) => {
     const doc = gardenDoc();
     doc.entities = [
