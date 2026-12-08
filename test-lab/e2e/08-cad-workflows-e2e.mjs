@@ -45,6 +45,7 @@ export const SUITE08_VERIFIED_COMMANDS = [
   'PROPERTIES',
   'LAYOUT',
   'AIIMPORT',
+  'AILASER',
 ];
 
 async function ensurePreviewFeaturesEnabled(page) {

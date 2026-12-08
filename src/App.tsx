@@ -293,6 +293,7 @@ import { EngraveDialog } from './components/EngraveDialog';
 import { createEngravePlaceState, ENGRAVE_PLACE_COMMAND } from './engine/engraveCommands';
 import { SplitPartsDialog } from './components/SplitPartsDialog';
 import { LaserCleanupDialog } from './components/LaserCleanupDialog';
+import { AiToLaserDialog } from './components/AiToLaserDialog';
 
 interface BeditTabSession {
   blockName: string;
@@ -3766,6 +3767,7 @@ export const App: React.FC = () => {
         const layerList = res.layers.length > 0 ? ` — ${res.layers.length} layer(s): ${res.layers.slice(0, 8).join(', ')}${res.layers.length > 8 ? '…' : ''}` : '';
         appendLogs([
           `AIIMPORT: Imported "${file.name}" [${formatLabel}] (${res.artboardCount} artboard(s), ${res.vectorCount} vectors${curveDetail}, ${res.textCount} texts${layerList}).`,
+          'Tip: Open Tools -> AI -> Laser (or type AILASER) to auto-close gaps, merge overlaps, add stencil bridges, fit smooth arcs & export laser-ready DXF/SVG.',
           ...res.warnings.map((w) => `AIIMPORT warning: ${w}`),
         ]);
       } catch (err) {
@@ -6731,7 +6733,7 @@ export const App: React.FC = () => {
           e.preventDefault();
           return;
         }
-        if (dialog === 'nesting' || dialog === 'splitParts' || dialog === 'laserClean' || dialog === 'engrave' || !hasFileDragPayload(e.dataTransfer)) return;
+        if (dialog === 'nesting' || dialog === 'splitParts' || dialog === 'laserClean' || dialog === 'aiToLaser' || dialog === 'engrave' || !hasFileDragPayload(e.dataTransfer)) return;
         e.preventDefault();
         fileDragDepthRef.current += 1;
         setIsFileDragActive(true);
@@ -6741,12 +6743,12 @@ export const App: React.FC = () => {
           e.preventDefault();
           return;
         }
-        if (dialog === 'nesting' || dialog === 'splitParts' || dialog === 'laserClean' || dialog === 'engrave' || !hasFileDragPayload(e.dataTransfer)) return;
+        if (dialog === 'nesting' || dialog === 'splitParts' || dialog === 'laserClean' || dialog === 'aiToLaser' || dialog === 'engrave' || !hasFileDragPayload(e.dataTransfer)) return;
         e.preventDefault();
         if (e.dataTransfer) e.dataTransfer.dropEffect = 'copy';
       }}
       onDragLeave={(e) => {
-        if (dialog === 'nesting' || dialog === 'splitParts' || dialog === 'laserClean' || dialog === 'engrave' || !hasFileDragPayload(e.dataTransfer)) return;
+        if (dialog === 'nesting' || dialog === 'splitParts' || dialog === 'laserClean' || dialog === 'aiToLaser' || dialog === 'engrave' || !hasFileDragPayload(e.dataTransfer)) return;
         fileDragDepthRef.current = Math.max(0, fileDragDepthRef.current - 1);
         if (fileDragDepthRef.current === 0) setIsFileDragActive(false);
       }}
@@ -6757,7 +6759,7 @@ export const App: React.FC = () => {
           setIsFileDragActive(false);
           return;
         }
-        if (dialog === 'nesting' || dialog === 'splitParts' || dialog === 'laserClean' || dialog === 'engrave') return;
+        if (dialog === 'nesting' || dialog === 'splitParts' || dialog === 'laserClean' || dialog === 'aiToLaser' || dialog === 'engrave') return;
         e.preventDefault();
         fileDragDepthRef.current = 0;
         setIsFileDragActive(false);
@@ -8382,6 +8384,30 @@ export const App: React.FC = () => {
         <LaserCleanupDialog
           doc={doc}
           selectedIds={selectedIds}
+          onApplyDoc={(updater, logMsg) => {
+            commitDocChange(updater, true, {
+              onOutcome: (applied) => {
+                if (applied) {
+                  setSelectedIds(new Set());
+                  appendLogs([logMsg]);
+                  handleZoomExtents();
+                }
+              },
+            });
+          }}
+          onDownload={(blob, fileName) => {
+            downloadBlob(blob, fileName);
+            appendLogs([`Exported "${fileName}".`]);
+          }}
+          onLog={(msg) => appendLogs([msg])}
+          onClose={() => setDialog(null)}
+        />
+      )}
+      {dialog === 'aiToLaser' && (
+        <AiToLaserDialog
+          doc={doc}
+          selectedIds={selectedIds}
+          uiLang={uiLang}
           onApplyDoc={(updater, logMsg) => {
             commitDocChange(updater, true, {
               onOutcome: (applied) => {

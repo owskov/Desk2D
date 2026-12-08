@@ -577,4 +577,56 @@ describe('AIIMPORT — Adobe Illustrator (.ai) Importer', () => {
       expect(nestLoad.doc.entities.filter((e) => e.type === 'circle')).toHaveLength(2);
     }
   });
+
+  it('resolves /Separation spot colors (CutContour), preserves true mm stroke widths, and applies scoped Illustrator clipping masks (q ... W n ... Q)', async () => {
+    const pt = (mm: number) => (mm * MM_TO_PT).toFixed(4);
+    const stream = [
+      // 1. Spot color stroke (/CS0 = Separation /CutContour -> red via Type 2 tint transform) with 0.567 pt (= 0.20 mm) stroke
+      '/CS0 CS 1 SCN 0.567 w',
+      `${pt(5)} ${pt(5)} ${pt(40)} ${pt(25)} re S`,
+      // 2. Spot color fill-only shape -> MUST NOT turn into #ffffff and MUST NOT be deleted!
+      '/CS0 cs 1 scn',
+      `${pt(55)} ${pt(5)} ${pt(20)} ${pt(20)} re f`,
+      // 3. Real Illustrator clipping mask inside q ... Q: 50x40 mm window at (10, 40) clipping a 100x40 mm rectangle & open diagonal line
+      'q',
+      `${pt(10)} ${pt(40)} ${pt(50)} ${pt(40)} re W n`,
+      '0 0 1 RG 0.2835 w',
+      `${pt(0)} ${pt(40)} ${pt(100)} ${pt(40)} re S`,
+      `${pt(0)} ${pt(60)} m ${pt(100)} ${pt(60)} l S`,
+      'Q',
+    ].join('\n');
+
+    const aiBytes = buildPdfAi([
+      '<< /Type /Catalog /Pages 2 0 R >>',
+      '<< /Type /Pages /Kids [3 0 R] /Count 1 /MediaBox [0 0 500 500] >>',
+      '<< /Type /Page /Parent 2 0 R /Resources << /ColorSpace << /CS0 5 0 R >> >> /Contents 4 0 R >>',
+      { dict: '', stream: ascii(stream) },
+      '[/Separation /CutContour /DeviceCMYK 6 0 R]',
+      '<< /FunctionType 2 /Domain [0 1] /C0 [0 0 0 0] /C1 [0 1 1 0] /N 1 >>',
+    ]);
+
+    const res = await importAiToCadDocument(aiBytes, 'SpotAndClip.ai');
+    expect(res.vectorCount).toBe(4);
+
+    // Spot-colored stroke & fill resolved to pure red (#ff0000), NOT white (#ffffff), with true 0.20 mm lineweight!
+    const spotStroke = res.doc.entities[0];
+    expect(spotStroke.color).toBe('#ff0000');
+    expect(spotStroke.lineweight).toBeCloseTo(0.2, 2);
+    const spotFill = res.doc.entities[1];
+    expect(spotFill.color).toBe('#ff0000');
+
+    // Clipped rectangle (was x=0..100, clipped to x=10..60 -> width 50 mm!)
+    const clippedRect = res.doc.entities[2] as Extract<typeof res.doc.entities[number], { type: 'polyline' }>;
+    expect(clippedRect.type).toBe('polyline');
+    expect(clippedRect.closed).toBe(true);
+    const xs = clippedRect.vertices.map((v) => v.x);
+    expect(Math.min(...xs)).toBeCloseTo(10, 1);
+    expect(Math.max(...xs)).toBeCloseTo(60, 1);
+
+    // Clipped open line (was x=0..100, clipped to x=10..60 -> length 50 mm!)
+    const clippedLine = res.doc.entities[3] as Extract<typeof res.doc.entities[number], { type: 'line' }>;
+    expect(clippedLine.type).toBe('line');
+    expect(Math.min(clippedLine.p1.x, clippedLine.p2.x)).toBeCloseTo(10, 1);
+    expect(Math.max(clippedLine.p1.x, clippedLine.p2.x)).toBeCloseTo(60, 1);
+  });
 });

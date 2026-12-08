@@ -1040,6 +1040,7 @@ export interface CommandActionResult {
     | 'dataLink'
     | 'nesting'
     | 'laserClean'
+    | 'aiToLaser'
     | 'engrave'
     | 'superhatch'
     | 'splitParts'

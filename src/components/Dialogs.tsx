@@ -89,6 +89,7 @@ export type ActiveDialog =
   | 'engrave'
   | 'splitParts'
   | 'laserClean'
+  | 'aiToLaser'
   | 'array'
   | 'block'
   | 'insert'

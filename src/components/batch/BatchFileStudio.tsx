@@ -282,6 +282,9 @@ export function BatchFileStudio<R>(props: BatchFileStudioProps<R>): React.ReactE
   const [sliderPct, setSliderPct] = useState(50);
   const [saveTarget, setSaveTarget] = useState<SaveTarget>('zip');
   const [naming, setNaming] = useState<BatchOutputNaming>({ mode: 'suffix', suffix: operation.defaultSuffix, ext: operation.outputExt });
+  useEffect(() => {
+    setNaming((prev) => (prev.ext === operation.outputExt ? prev : { ...prev, ext: operation.outputExt }));
+  }, [operation.outputExt]);
   const [includeReport, setIncludeReport] = useState(true);
   const [banner, setBanner] = useState<{ kind: 'info' | 'ok' | 'warn' | 'error'; text: string } | null>(null);
   const [confirmClose, setConfirmClose] = useState(false);

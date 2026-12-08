@@ -1,0 +1,404 @@
+import { describe, expect, it } from 'vitest';
+import {
+  createBlankDocument,
+  createId,
+  type CadDocument,
+  type CadEntity,
+  type PolylineEntity,
+  type SplineEntity,
+} from '@core/index';
+import { parseDxfWithStats } from '@dxf/index';
+import { importAiToCadDocument } from '../export/aiImporter';
+import {
+  applyAiLaserToDocument,
+  classifyLayerAutoRole,
+  fitSmoothArcsToPoints,
+  getAiLaserPreset,
+  prepareAiForLaser,
+  writeAiLaserDxf,
+  writeAiLaserOutput,
+  writeAiLaserSvg,
+} from './aiToLaser';
+
+function makeRectPolyline(
+  x: number,
+  y: number,
+  w: number,
+  h: number,
+  layer = 'Cut',
+  color = '#ef4444',
+): PolylineEntity {
+  return {
+    id: createId(),
+    type: 'polyline',
+    layer,
+    color,
+    linetype: 'CONTINUOUS',
+    lineweight: 0.1,
+    ltscale: 1,
+    visible: true,
+    closed: true,
+    vertices: [
+      { x, y },
+      { x: x + w, y },
+      { x: x + w, y: y + h },
+      { x, y: y + h },
+    ],
+  };
+}
+
+function addLayer(doc: CadDocument, name: string, visible = true, color = '#e6edf3'): void {
+  if (doc.layers.some((l) => l.name === name)) return;
+  doc.layers.push({
+    name,
+    color,
+    linetype: 'CONTINUOUS',
+    lineweight: 0.25,
+    visible,
+    frozen: false,
+    locked: false,
+    printable: true,
+  });
+}
+
+describe('AI-to-Laser Studio Engine (aiToLaser.ts)', () => {
+  it('classifies Illustrator layer names, visibility, and industry laser colors accurately', () => {
+    const opts = { ignoreHiddenLayers: true, ignoreTextAndAnnotations: true };
+    expect(classifyLayerAutoRole('Cut_Outer', true, '#e6edf3', false, opts)).toBe('cut');
+    expect(classifyLayerAutoRole('Score_Fold', true, '#e6edf3', false, opts)).toBe('score');
+    expect(classifyLayerAutoRole('Engrave_Logo', true, '#e6edf3', false, opts)).toBe('engrave');
+    expect(classifyLayerAutoRole('Guides', true, '#e6edf3', false, opts)).toBe('ignore');
+    expect(classifyLayerAutoRole('Layer_2', false, '#ff0000', false, opts)).toBe('ignore');
+    expect(classifyLayerAutoRole('Layer_2', false, '#ff0000', false, { ignoreHiddenLayers: false, ignoreTextAndAnnotations: true })).toBe('cut');
+    expect(classifyLayerAutoRole('Layer_Red', true, '#ff0000', false, opts)).toBe('cut');
+    expect(classifyLayerAutoRole('Layer_Blue', true, '#0055ff', false, opts)).toBe('score');
+    expect(classifyLayerAutoRole('Layer_Green', true, '#00bb22', false, opts)).toBe('engrave');
+    expect(classifyLayerAutoRole('AI_Text', true, '#e6edf3', true, opts)).toBe('ignore');
+  });
+
+  it('auto-closes micro-gaps, joins loose segments, and routes internal open details to SCORE with zero detail loss', () => {
+    const doc = createBlankDocument('ComplexArt', 'mm');
+    addLayer(doc, 'Artwork', true, '#e6edf3');
+    addLayer(doc, 'Draft_Hidden', false, '#4791fc');
+
+    // Outer closed frame 100x80 mm
+    const outer = makeRectPolyline(0, 0, 100, 80, 'Artwork', '#e6edf3');
+
+    // Near-closed inner hole with a 0.25 mm micro-gap (must auto-close into CUT)
+    const microGapHole: PolylineEntity = {
+      id: createId(),
+      type: 'polyline',
+      layer: 'Artwork',
+      color: '#e6edf3',
+      linetype: 'CONTINUOUS',
+      lineweight: 0.1,
+      ltscale: 1,
+      visible: true,
+      closed: false,
+      vertices: [
+        { x: 10, y: 10 },
+        { x: 30, y: 10 },
+        { x: 30, y: 30 },
+        { x: 10, y: 30 },
+        { x: 10, y: 10.25 },
+      ],
+    };
+
+    // 4 loose line segments forming a 20x20 hole with 0.05 mm endpoint jitter (must auto-join into closed CUT)
+    const looseLines: CadEntity[] = [
+      { id: createId(), type: 'line', layer: 'Artwork', color: '#e6edf3', linetype: 'CONTINUOUS', lineweight: 0.1, ltscale: 1, visible: true, p1: { x: 60, y: 10 }, p2: { x: 80, y: 10 } },
+      { id: createId(), type: 'line', layer: 'Artwork', color: '#e6edf3', linetype: 'CONTINUOUS', lineweight: 0.1, ltscale: 1, visible: true, p1: { x: 80.04, y: 10 }, p2: { x: 80, y: 30 } },
+      { id: createId(), type: 'line', layer: 'Artwork', color: '#e6edf3', linetype: 'CONTINUOUS', lineweight: 0.1, ltscale: 1, visible: true, p1: { x: 80, y: 30.03 }, p2: { x: 60, y: 30 } },
+      { id: createId(), type: 'line', layer: 'Artwork', color: '#e6edf3', linetype: 'CONTINUOUS', lineweight: 0.1, ltscale: 1, visible: true, p1: { x: 60, y: 30 }, p2: { x: 60, y: 10.02 } },
+    ];
+
+    // Internal decorative open stroke inside outer silhouette (must route to SCORE, preserving detail!)
+    const internalVein: CadEntity = {
+      id: createId(),
+      type: 'line',
+      layer: 'Artwork',
+      color: '#e6edf3',
+      linetype: 'CONTINUOUS',
+      lineweight: 0.1,
+      ltscale: 1,
+      visible: true,
+      p1: { x: 15, y: 55 },
+      p2: { x: 85, y: 55 },
+    };
+
+    // Exact duplicate of outer contour (must be removed so laser never double-cuts!)
+    const duplicateOuter = makeRectPolyline(0, 0, 100, 80, 'Artwork', '#e6edf3');
+
+    // Hidden layer draft box (must be ignored by default!)
+    const hiddenDraft = makeRectPolyline(0, 0, 200, 200, 'Draft_Hidden', '#4791fc');
+
+    doc.entities = [outer, microGapHole, ...looseLines, internalVein, duplicateOuter, hiddenDraft];
+
+    const res = prepareAiForLaser(doc, getAiLaserPreset('auto'));
+    expect(res.ready).toBe(true);
+    expect(res.stats.hiddenSkipped).toBe(1);
+    expect(res.stats.joinedSegments).toBe(4);
+    expect(res.stats.microGapsClosed).toBe(1);
+    expect(res.stats.openRoutedToScore).toBe(1);
+    expect(res.stats.duplicatesRemoved).toBe(1);
+    expect(res.stats.openCutsAfter).toBe(0);
+    expect(res.stats.cutCount).toBe(3); // outer + microGapHole + joined hole
+    expect(res.stats.scoreCount).toBe(1); // internalVein preserved on SCORE!
+    expect(res.stats.widthMm).toBeCloseTo(100, 1);
+    expect(res.stats.heightMm).toBeCloseTo(80, 1);
+
+    // Inside-first cut ordering: SCORE first, then inner holes, then outer silhouette last!
+    expect(res.allEntities[0].layer).toBe('SCORE');
+    const lastCut = res.cutEntities[res.cutEntities.length - 1] as PolylineEntity;
+    expect(lastCut.layer).toBe('CUT');
+    const xs = lastCut.vertices.map((v) => v.x);
+    expect(Math.max(...xs) - Math.min(...xs)).toBeCloseTo(100, 1);
+
+    // Optional expand-to-slot converts internal open stroke into a closed CUT slot!
+    const slotRes = prepareAiForLaser(doc, { ...getAiLaserPreset('auto'), openInsideAction: 'expand-slot', expandSlotWidthMm: 2 });
+    expect(slotRes.stats.openExpandedToSlots).toBe(1);
+    expect(slotRes.stats.openCutsAfter).toBe(0);
+    expect(slotRes.stats.cutCount).toBe(4);
+  });
+
+  it('merges overlapping/crossing closed CUT contours via 2D Boolean union and repairs self-intersections', () => {
+    const doc = createBlankDocument('OverlapTest', 'mm');
+    addLayer(doc, 'LayerA', true);
+    addLayer(doc, 'LayerB', true);
+
+    // Two overlapping squares (0..60 and 30..90) across different Illustrator layers -> crossing!
+    const sqA = makeRectPolyline(0, 0, 60, 60, 'LayerA');
+    const sqB = makeRectPolyline(30, 0, 60, 60, 'LayerB');
+
+    // A separate untouched circle that does NOT cross anything -> must stay native CircleEntity!
+    const untouchedCircle: CadEntity = {
+      id: createId(),
+      type: 'circle',
+      layer: 'LayerA',
+      color: '#ef4444',
+      linetype: 'CONTINUOUS',
+      lineweight: 0.1,
+      ltscale: 1,
+      visible: true,
+      center: { x: 140, y: 30 },
+      radius: 15,
+    };
+
+    // Self-intersecting bowtie loop at x=180..220
+    const bowtie: PolylineEntity = {
+      id: createId(),
+      type: 'polyline',
+      layer: 'LayerA',
+      color: '#ef4444',
+      linetype: 'CONTINUOUS',
+      lineweight: 0.1,
+      ltscale: 1,
+      visible: true,
+      closed: true,
+      vertices: [
+        { x: 180, y: 0 },
+        { x: 220, y: 40 },
+        { x: 220, y: 0 },
+        { x: 180, y: 40 },
+      ],
+    };
+
+    doc.entities = [sqA, sqB, untouchedCircle, bowtie];
+
+    const res = prepareAiForLaser(doc, getAiLaserPreset('auto'));
+    expect(res.ready).toBe(true);
+    expect(res.stats.crossingsBefore).toBeGreaterThanOrEqual(1);
+    expect(res.stats.crossingsAfter).toBe(0);
+    expect(res.stats.mergedOverlapGroups).toBe(1);
+    expect(res.stats.selfIntersectionsBefore).toBe(1);
+    expect(res.stats.selfIntersectionsRepaired).toBe(1);
+    // Untouched circle stayed a native CircleEntity!
+    const circles = res.cutEntities.filter((e) => e.type === 'circle');
+    expect(circles.length).toBe(1);
+    expect((circles[0] as Extract<CadEntity, { type: 'circle' }>).radius).toBeCloseTo(15, 2);
+  });
+
+  it('detects floating inner islands (depth >= 2) and automatically cuts clean stencil bridges (tabs)', () => {
+    const doc = createBlankDocument('StencilO', 'mm');
+    addLayer(doc, 'Cut', true);
+
+    // Classic stenciled letter "O" inside a 100x100 plaque:
+    // Depth 0: outer plaque (0..100)
+    // Depth 1: outer ring cutout hole (15..85)
+    // Depth 2: FLOATING inner island (35..65) that would fall out without bridges!
+    doc.entities = [
+      makeRectPolyline(0, 0, 100, 100, 'Cut'),
+      makeRectPolyline(15, 15, 70, 70, 'Cut'),
+      makeRectPolyline(35, 35, 30, 30, 'Cut'),
+    ];
+
+    // Mode 1: Warn only -> detects 1 floating island
+    const warnRes = prepareAiForLaser(doc, { ...getAiLaserPreset('auto'), floatingIslands: 'warn' });
+    expect(warnRes.ready).toBe(false);
+    expect(warnRes.stats.floatingIslandsBefore).toBe(1);
+    expect(warnRes.stats.floatingIslandsAfter).toBe(1);
+    expect(warnRes.warnings.some((w) => /floating inner island/i.test(w))).toBe(true);
+
+    // Mode 2: Auto stencil bridges (2 opposing 3 mm tabs) -> 0 floating islands, 0 crossings, 100% ready!
+    const bridgeRes = prepareAiForLaser(doc, { ...getAiLaserPreset('auto'), floatingIslands: 'bridge', bridgeWidthMm: 3.0, bridgeCount: 2 });
+    expect(bridgeRes.ready).toBe(true);
+    expect(bridgeRes.stats.floatingIslandsBefore).toBe(1);
+    expect(bridgeRes.stats.floatingIslandsAfter).toBe(0);
+    expect(bridgeRes.stats.islandsBridged).toBe(1);
+    expect(bridgeRes.stats.crossingsAfter).toBe(0);
+    expect(bridgeRes.preview.bridgePoints.length).toBe(2);
+    // Outer plaque + 2 split D-shaped cutout holes = 3 closed cut contours
+    expect(bridgeRes.stats.cutCount).toBe(3);
+
+    // Mode 3: Move island to SCORE -> 0 floating islands on CUT, 1 island on SCORE
+    const scoreRes = prepareAiForLaser(doc, { ...getAiLaserPreset('auto'), floatingIslands: 'to-score' });
+    expect(scoreRes.ready).toBe(true);
+    expect(scoreRes.stats.floatingIslandsAfter).toBe(0);
+    expect(scoreRes.stats.islandsMovedToMark).toBe(1);
+    expect(scoreRes.stats.scoreCount).toBe(1);
+  });
+
+  it('fits smooth tangent circular arcs to NURBS splines within strict tolerance without distorting sharp corners', () => {
+    // 1. Sampled circular arc with 40 points -> compressed to 1-2 bulged arc vertices within 0.03 mm!
+    const pts = [];
+    for (let i = 0; i <= 40; i++) {
+      const a = (i / 40) * (Math.PI * 0.6);
+      pts.push({ x: 50 * Math.cos(a), y: 50 * Math.sin(a) });
+    }
+    const fitted = fitSmoothArcsToPoints(pts, false, 0.03);
+    expect(fitted.arcCount).toBeGreaterThanOrEqual(1);
+    expect(fitted.vertices.length).toBeLessThan(8);
+
+    // 2. Sharp square (4 corners) -> stays exact 4-corner straight polyline (0 corner rounding!)
+    const sq = [
+      { x: 0, y: 0 },
+      { x: 40, y: 0 },
+      { x: 40, y: 40 },
+      { x: 0, y: 40 },
+    ];
+    const sqFit = fitSmoothArcsToPoints(sq, true, 0.03);
+    expect(sqFit.arcCount).toBe(0);
+    expect(sqFit.vertices.length).toBe(4);
+    expect(sqFit.vertices.every((v) => !v.bulge)).toBe(true);
+
+    // 3. Spline entity in prepareAiForLaser('fit-arcs') -> converted to smooth bulged polyline writable in R12!
+    const doc = createBlankDocument('SplinePart', 'mm');
+    const spline: SplineEntity = {
+      id: createId(),
+      type: 'spline',
+      layer: '0',
+      color: '#ef4444',
+      linetype: 'CONTINUOUS',
+      lineweight: 0.1,
+      ltscale: 1,
+      visible: true,
+      mode: 'fit',
+      degree: 3,
+      closed: true,
+      points: [
+        { x: 0, y: 20 },
+        { x: 20, y: 45 },
+        { x: 60, y: 40 },
+        { x: 80, y: 20 },
+        { x: 60, y: 0 },
+        { x: 20, y: -5 },
+      ],
+    };
+    doc.entities = [spline];
+
+    const res = prepareAiForLaser(doc, getAiLaserPreset('auto'));
+    expect(res.ready).toBe(true);
+    expect(res.stats.arcsFitted).toBeGreaterThan(0);
+    expect(res.cutEntities[0].type).toBe('polyline');
+
+    // Round-trip DXF R12, DXF R2000, SVG 1:1 mm, and Apply to Document
+    const dxfR12 = writeAiLaserDxf(res, 'dxf-r12', 'SplinePart');
+    expect(dxfR12).toContain('AC1009');
+    expect(dxfR12).toContain('CUT');
+    const parsedR12 = parseDxfWithStats(dxfR12, 'SplinePart.dxf');
+    expect(parsedR12.doc.entities.length).toBe(res.allEntities.length);
+
+    const dxfR2000 = writeAiLaserDxf(res, 'dxf-r2000', 'SplinePart');
+    const parsedR2000 = parseDxfWithStats(dxfR2000, 'SplinePart_r2000.dxf');
+    expect(parsedR2000.doc.entities.length).toBe(res.allEntities.length);
+
+    const svg = writeAiLaserSvg(res, 'SplinePart');
+    expect(svg).toContain('mm"');
+    expect(svg).toContain('<g id="CUT"');
+
+    const outSvg = writeAiLaserOutput({ ...res, options: { ...res.options, outputFormat: 'svg' } }, 'SplinePart');
+    expect(outSvg.ext).toBe('.svg');
+    expect(outSvg.mimeType).toBe('image/svg+xml');
+
+    const applied = applyAiLaserToDocument(doc, res);
+    expect(applied.layers.some((l) => l.name === 'CUT')).toBe(true);
+    expect(applied.entities.length).toBe(res.allEntities.length);
+  });
+
+  it('supports target width scaling, thin-web warnings, per-layer role overrides, and end-to-end synthetic .ai import -> laser ready', async () => {
+    // Build a synthetic PDF-compatible .ai file with OCG layers, overlapping shapes, floating island, internal open detail, and hidden layer
+    const MM_TO_PT = 72 / 25.4;
+    const pt = (mm: number) => (mm * MM_TO_PT).toFixed(4);
+    const stream = [
+      // Hidden reference layer (must be skipped)
+      '/OC /MC2 BDC',
+      '0 0 1 RG 0.283 w',
+      `0 0 ${pt(150)} ${pt(150)} re S`,
+      'EMC',
+      // Visible Art layer: outer plaque + cutout hole + floating island + overlapping badge + internal score line
+      '/OC /MC0 BDC',
+      '0 0 0 RG 0.567 w',
+      `${pt(10)} ${pt(10)} ${pt(80)} ${pt(60)} re S`,
+      `${pt(20)} ${pt(20)} ${pt(30)} ${pt(40)} re S`,
+      `${pt(28)} ${pt(30)} ${pt(14)} ${pt(20)} re S`,
+      `${pt(75)} ${pt(25)} ${pt(30)} ${pt(30)} re S`,
+      `${pt(58)} ${pt(20)} m ${pt(58)} ${pt(60)} l S`,
+      'EMC',
+      // Visible Engrave layer
+      '/OC /MC1 BDC',
+      '0 1 0 RG 0.283 w',
+      `${pt(62)} ${pt(35)} ${pt(8)} ${pt(8)} re S`,
+      'EMC',
+    ].join('\n');
+
+    const objs = [
+      '<< /Type /Catalog /Pages 2 0 R /OCProperties << /OCGs [5 0 R 6 0 R 7 0 R] /D << /OFF [7 0 R] >> >> >>',
+      '<< /Type /Pages /Kids [3 0 R] /Count 1 /MediaBox [0 0 500 500] >>',
+      '<< /Type /Page /Parent 2 0 R /Resources << /Properties << /MC0 5 0 R /MC1 6 0 R /MC2 7 0 R >> >> /Contents 4 0 R >>',
+      `<< /Length ${stream.length} >>\nstream\n${stream}\nendstream`,
+      '<< /Type /OCG /Name (Art) >>',
+      '<< /Type /OCG /Name (Engrave) >>',
+      '<< /Type /OCG /Name (HiddenDraft) >>',
+    ];
+    const pdfStr = `%PDF-1.6\n${objs.map((b, i) => `${i + 1} 0 obj\n${b}\nendobj\n`).join('')}trailer\n<< /Root 1 0 R >>\n%%EOF\n`;
+    const bytes = new Uint8Array(Array.from(pdfStr, (c) => c.charCodeAt(0)));
+
+    const imported = await importAiToCadDocument(bytes, 'SyntheticOrnament.ai');
+    // Verify true mm stroke width fix (0.567 pt = 0.20 mm, NOT double-scaled 0.07 mm!)
+    const artEntity = imported.doc.entities.find((e) => e.layer === 'Art');
+    expect(artEntity?.lineweight).toBeCloseTo(0.2, 2);
+
+    // Run AI-to-Laser Studio engine with targetWidthMm = 190 mm (2x scale of 95 mm merged width)
+    const opts = { ...getAiLaserPreset('auto'), targetWidthMm: 190 };
+    const res = prepareAiForLaser(imported.doc, opts);
+
+    expect(res.ready).toBe(true);
+    expect(res.stats.hiddenSkipped).toBe(1);
+    expect(res.stats.openCutsAfter).toBe(0);
+    expect(res.stats.openRoutedToScore).toBe(1);
+    expect(res.stats.crossingsBefore).toBeGreaterThanOrEqual(1);
+    expect(res.stats.crossingsAfter).toBe(0);
+    expect(res.stats.floatingIslandsBefore).toBe(1);
+    expect(res.stats.floatingIslandsAfter).toBe(0);
+    expect(res.stats.islandsBridged).toBe(1);
+    expect(res.stats.engraveCount).toBe(1);
+    expect(res.stats.widthMm).toBeCloseTo(190, 0);
+
+    // Per-layer override: force Engrave layer -> Ignore
+    const ovRes = prepareAiForLaser(imported.doc, {
+      ...getAiLaserPreset('auto'),
+      layerRoles: { Engrave: 'ignore' },
+    });
+    expect(ovRes.stats.engraveCount).toBe(0);
+  });
+});

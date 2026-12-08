@@ -428,8 +428,10 @@ function parseLegacyPostScriptAi(
       current = null;
       return;
     }
-    const widthPt = gs.lineWidth * Math.sqrt(Math.abs(gs.ctm.a * gs.ctm.d - gs.ctm.b * gs.ctm.c));
-    const widthMm = stroke ? Math.round(widthPt * PT_TO_MM * 100) / 100 : 0;
+    // gs.ctm already includes PT_TO_MM, so det-scale converts PostScript points directly to mm
+    const widthMm = stroke
+      ? Math.round(gs.lineWidth * Math.sqrt(Math.abs(gs.ctm.a * gs.ctm.d - gs.ctm.b * gs.ctm.c)) * 100) / 100
+      : 0;
     const targetLayer = activeLayer ?? defaultGeomLayer;
     if (activeLayer) {
       const info = discoveredLayers.get(activeLayer);

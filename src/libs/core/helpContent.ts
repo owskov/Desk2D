@@ -131,9 +131,10 @@ export const HELP_ARTICLES: readonly HelpArticle[] = [
     tips: [
       'Native binary DWG import/export runs 100% locally in WebAssembly — your drawings never leave your computer.',
       'AIIMPORT preserves Adobe Illustrator layers (Cut, Engrave, Score…), recognizes smooth circular arcs/circles for laser cutting, and supports both PDF-compatible CS+ and legacy PostScript .ai files. In Illustrator, keep "Create PDF Compatible File" enabled when saving.',
+      'Use AI → Laser Studio (Tools → AI → Laser or AILASER) to automatically turn complex .ai files into 100% laser-cut-ready DXF/SVG files (auto-close gaps, route internal open details to SCORE, merge overlapping cuts, add stencil bridges to floating islands, and fit smooth arcs).',
       'Use TEMPLATE (DWT) to save your company layers, text styles, dim styles, and title blocks as a reusable template.',
     ],
-    relatedCommands: ['NEW', 'SAVE', 'DWGOUT', 'DXFOUT', 'PDFIMPORT', 'AIIMPORT', 'SVGIMPORT', 'TEMPLATE'],
+    relatedCommands: ['NEW', 'SAVE', 'DWGOUT', 'DXFOUT', 'PDFIMPORT', 'AIIMPORT', 'AILASER', 'SVGIMPORT', 'TEMPLATE'],
   },
   {
     id: 'navigation-zoom-pan',
@@ -554,6 +555,27 @@ export const HELP_ARTICLES: readonly HelpArticle[] = [
     ],
     relatedCommands: ['ENGRAVETEXT', 'NEST', 'DXFOUT', 'JOIN'],
     requiresFeatures: ['dxf_engrave_filename'],
+  },
+  {
+    id: 'ai-to-laser-studio',
+    category: 'files-plot',
+    categoryLabel: HELP_CATEGORY_LABELS['files-plot'],
+    title: 'AI → Laser Studio — Illustrator (.ai) to Laser-Ready Files (AILASER)',
+    summary: 'Automatically prepare complex Adobe Illustrator (.ai), SVG, PDF, or open CAD drawings for laser cutting with zero detail loss: layer/operation mapping (CUT / SCORE / ENGRAVE), micro-gap closing, overlap union, automatic stencil bridges on floating islands, smooth tangent arc fitting, and 1-click DXF/SVG export.',
+    keywords: ['ai', 'illustrator', 'ailaser', 'laser', 'cut', 'score', 'engrave', 'stencil', 'bridge', 'tab', 'island', 'overlap', 'union', 'gap', 'arc', 'r12', 'svg', 'lightburn', 'batch'],
+    steps: [
+      'Open Tools → AI → Laser (or type AILASER / AILASERSTUDIO). With a drawing open or objects selected it loads immediately; on an empty drawing click + Add files or drop one or more .ai/.svg/.pdf files.',
+      'Compare Before and After side by side or with the swipe slider. Open cut ends appear as red dots, overlapping crossings as orange rings, floating drop-out islands in purple dashed outline, and added stencil bridges in teal.',
+      'Inspect the scoreboard (Open cuts, Crossings, Islands, Fitted arcs, Nodes, Size in mm) and override any Illustrator layer role directly (Auto / CUT / SCORE / ENGRAVE / Ignore).',
+      'Choose a preset (Auto Cut + Score, Cut Only, or Preserve Exact Curves), adjust bridge width, gap tolerance, curve tolerance (default 0.03 mm), or optional target width in mm.',
+      'Click Apply to Drawing to replace the active canvas with clean CUT/SCORE/ENGRAVE layers in one Undo step (Ctrl+Z), or click Save to export laser-ready DXF R12, DXF R2000, or 1:1 mm SVG (single file or batch ZIP + CSV/JSON report).',
+    ],
+    tips: [
+      'Internal open strokes inside closed shapes (decorative details, veins, fold lines) are automatically routed to SCORE so zero fine detail is lost while CUT stays 100% closed.',
+      'Floating inner islands (depth ≥ 2 inside a cutout hole) are automatically anchored with crisp opposing stencil bridges (tabs) so nothing falls out during cutting.',
+      'Smooth tangent arc fitting replaces heavy splines and dense micro-segments with true circular arcs (<= 0.03 mm chord error), ensuring fast, scorch-free G02/G03 laser cutting in both DXF R12 and SVG.',
+    ],
+    relatedCommands: ['AILASER', 'AIIMPORT', 'LASERCLEAN', 'NEST', 'DXFOUT', 'SVGOUT'],
   },
   {
     id: 'dxf-laser-cleanup',

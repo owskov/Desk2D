@@ -1312,6 +1312,18 @@ export const Ribbon: React.FC<RibbonProps> = React.memo((props) => {
                     onClick={() => props.onOpenDialog('splitParts')}
                     title="Split multi-part drawing into individual CAD files with material/qty text cleanup & custom properties (SPLITPARTS)"
                   />
+                  <ToolBtn
+                    cmd="AILASER"
+                    label="AI → Laser"
+                    icon="TRIM"
+                    large
+                    onClick={() => props.onOpenDialog('aiToLaser')}
+                    title={
+                      props.uiLang === 'da'
+                        ? 'AI → Laser Studio: omdan komplekse Adobe Illustrator (.ai), SVG eller PDF-filer til 100 % laserklare CUT/SCORE/ENGRAVE-filer uden detaljetab (AILASER)'
+                        : 'AI → Laser Studio: convert complex Adobe Illustrator (.ai), SVG, or PDF files into 100% laser-ready CUT / SCORE / ENGRAVE files without losing detail (AILASER)'
+                    }
+                  />
                   {feat('compare_data_qa') && (
                     <ToolBtn cmd="AUDIT" label="Audit & Fix" icon="UNITS" large />
                   )}
