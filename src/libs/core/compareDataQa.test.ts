@@ -1911,7 +1911,7 @@ describe('Post round 10 fixes', () => {
 
   it.each([0, 1])('keeps handles from paper layout index %i out of model replacement matches', (layoutIndex) => {
     const make = (name: string, objects: [string, number][]) => {
-      const doc = createBlankDocument(name, 'mm');
+      const doc = withBlocks(createBlankDocument(name, 'mm'));
       doc.entities = objects.map(([dxfHandle, x]) => ({ ...line(doc, dxfHandle, x, 0, x + 10, 0), dxfHandle }));
       if (layoutIndex === 1) doc.layouts.push({ ...doc.layouts[0], id: 'layout-test-2', name: 'Layout 2' });
       doc.layouts[layoutIndex].paperEntities = [line(doc, 'paper', 5, 5, 15, 5)];
@@ -1920,6 +1920,9 @@ describe('Post round 10 fixes', () => {
     const a = make('A', [['A0', -1000], ['A4', 100], ['A8', 200]]);
     const paperHandle = a.layouts[layoutIndex].paperEntities![0].dxfHandle!;
     expect(a.dxfAuxiliaryHandles).toContain(paperHandle);
+    const definitionHandle = a.blocks.STOL.entities[0].dxfHandle;
+    expect(definitionHandle).toBeDefined();
+    expect(a.dxfAuxiliaryHandles).not.toContain(definitionHandle);
     const b = make('B', [['A0', -1000], ['A4', 0], ['A8', 100], [paperHandle, 200]]);
     for (const [left, right] of [[a, b], [b, a]] as const) {
       const result = compareDrawings(left, right, 1e-6, { detectMoves: true });

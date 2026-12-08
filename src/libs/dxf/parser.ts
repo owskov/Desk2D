@@ -3176,9 +3176,6 @@ export function parseDxfWithStats(
           }
         }
       } else if (secName === 'BLOCKS') {
-        // Named blocks and additional paper-space layouts live outside ENTITIES.
-        // Their handles, including child records, are still occupied in this file.
-        for (const pair of secPairs) addAuxiliaryHandle(auxiliaryHandles, pair);
         let k = 0;
         while (k < secPairs.length) {
           if (secPairs[k].code === 0 && secPairs[k].value.toUpperCase() === 'BLOCK') {
@@ -3224,6 +3221,8 @@ export function parseDxfWithStats(
                 }
               }
             } else if (upperBlk === '*PAPER_SPACE' || /^\*PAPER_SPACE(\d+)$/.test(upperBlk)) {
+              // Additional layouts store their paper entities in BLOCKS, including child records.
+              for (const pair of blkSlice) addAuxiliaryHandle(auxiliaryHandles, pair);
               const blkVps: RawDxfViewport[] = [];
               const pEnts = parseEntitySequence(blkSlice, { viewportsOut: blkVps, budget: docBudget });
               if (pEnts.length > 0) {
@@ -3237,6 +3236,7 @@ export function parseDxfWithStats(
                 viewportsByBlockName.set(upperBlk, prevVps);
               }
             } else if (/^\*P(\d+)$/.test(upperBlk)) {
+              for (const pair of blkSlice) addAuxiliaryHandle(auxiliaryHandles, pair);
               const m = /^\*P(\d+)$/.exec(upperBlk);
               const lIdx = m ? parseInt(m[1], 10) : 0;
               const pEnts = parseEntitySequence(blkSlice, { budget: docBudget });
