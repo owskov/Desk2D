@@ -200,12 +200,14 @@ describe('Command Engine — Interactive AutoCAD Workflows', () => {
         vertices: [{ x: 50, y: 0 }, { x: 150, y: 0 }, { x: 150, y: 100 }, { x: 50, y: 100 }],
       },
     );
-    const regRes = startCommand('REGION', doc, new Set(['r1', 'r2']));
+    const region = startCommand('REGION', doc, new Set(['r1', 'r2'])).nextState!;
+    const regRes = handleCommandInput(region, '', doc, null, 5);
     doc = regRes.docPatch!(doc);
     expect(doc.entities.filter((e) => e.type === 'region')).toHaveLength(2);
     const regIds = new Set(doc.entities.filter((e) => e.type === 'region').map((e) => e.id));
 
-    const unionRes = startCommand('UNION', doc, regIds);
+    const union = startCommand('UNION', doc, regIds).nextState!;
+    const unionRes = handleCommandInput(union, '', doc, null, 5);
     doc = unionRes.docPatch!(doc);
     expect(doc.entities.filter((e) => e.type === 'region')).toHaveLength(1);
     expect(unionRes.logs?.[0]).toContain('15000.00');

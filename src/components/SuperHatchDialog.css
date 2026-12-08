@@ -4,16 +4,32 @@
   max-width: 96vw;
   max-height: 90vh;
 }
-.sh-body {
+.modal-superhatch .sh-body {
   display: grid;
   grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr);
   gap: 16px;
-  overflow: auto;
+  overflow-y: auto;
 }
 @media (max-width: 760px) {
-  .sh-body {
+  .modal-superhatch .sh-body {
     grid-template-columns: minmax(0, 1fr);
   }
+}
+.sh-layout .grid-2 {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+.sh-layout .grid-2 > label,
+.sh-layout .sh-fieldset {
+  min-width: 0;
+}
+.sh-layout .grid-2 input[type='number'],
+.sh-layout .grid-2 select {
+  width: 100%;
+  min-width: 0;
+  box-sizing: border-box;
+}
+.sh-items .modal-tabs {
+  flex-wrap: wrap;
 }
 .sh-items,
 .sh-layout {
@@ -84,6 +100,7 @@
 }
 .sh-chosen {
   font-size: 13px;
+  overflow-wrap: anywhere;
 }
 .sh-size {
   color: var(--text-dim);
@@ -99,6 +116,11 @@
   gap: 16px;
   flex-wrap: wrap;
   margin-bottom: 6px;
+}
+.sh-radio-row > label,
+.sh-layout .sh-check {
+  flex-direction: row;
+  align-items: center;
 }
 .sh-check {
   display: flex;
