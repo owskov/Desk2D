@@ -920,6 +920,7 @@ describe('Split Parts Studio Engine (SPLITPARTS)', () => {
     'open', 'closed', 'long', 'bottom header', 'open columns', 'small endpoint offset', 'blank row', 'template end',
     'tall header', 'columns in title', 'cell lines', 'tall blank end', 'tall blank with cell lines',
     'merged header cells', 'merged polyline cells', 'merged body cells', 'flush offset',
+    'merged body with isolated lines', 'merged body with isolated polylines',
   ])('keeps a %s parts list out of the cuts', (kind) => {
     const doc = createBlankDocument('Standalone parts list', 'mm');
     addRect(doc, 0, 0, 420, 297, 'RAMME');
@@ -929,7 +930,8 @@ describe('Split Parts Studio Engine (SPLITPARTS)', () => {
     const short = kind === 'open' || kind === 'closed' || kind === 'small endpoint offset' || kind === 'flush offset';
     const adjoiningTitle = kind === 'tall header' || kind === 'columns in title';
     const mergedHeader = kind === 'merged header cells' || kind === 'merged polyline cells';
-    const mergedBody = kind === 'merged body cells';
+    const isolatedContour = kind === 'merged body with isolated lines' || kind === 'merged body with isolated polylines';
+    const mergedBody = kind === 'merged body cells' || isolatedContour;
     const splitCells = kind === 'cell lines' || kind === 'tall blank with cell lines' || mergedHeader || mergedBody;
     const tallBlank = kind === 'tall blank end' || kind === 'tall blank with cell lines';
     const yDividers = short ? [120, 101] : adjoiningTitle
@@ -939,9 +941,10 @@ describe('Split Parts Studio Engine (SPLITPARTS)', () => {
     const columnEdges = splitCells ? [287, 300, 350, 387, 411] : [287, kind === 'flush offset' ? 420 : 411];
     const addStroke = (p1: { x: number; y: number }, p2: { x: number; y: number }) => {
       const base = { ...makeBaseProps(doc), layer: 'TITLE' };
-      doc.entities.push(kind === 'merged polyline cells'
+      doc.entities.push(kind === 'merged polyline cells' || kind === 'merged body with isolated polylines'
         ? { ...base, type: 'polyline', vertices: [p1, p2], closed: false }
         : { ...base, type: 'line', p1, p2 });
+      return base.id;
     };
     for (const y of yDividers) {
       for (const [index, end] of columnEdges.slice(1).entries()) {
@@ -985,10 +988,15 @@ describe('Split Parts Studio Engine (SPLITPARTS)', () => {
         doc.entities.push({ ...makeBaseProps(doc), type: 'line', layer: 'TITLE', p1: { x, y: 30 }, p2: { x, y: 92 } });
       }
     }
+    const isolatedIds: string[] = [];
+    if (isolatedContour) {
+      const points = [{ x: 315, y: 143 }, { x: 335, y: 143 }, { x: 335, y: 157 }, { x: 315, y: 157 }];
+      points.forEach((point, index) => isolatedIds.push(addStroke(point, points[(index + 1) % points.length])));
+    }
     for (const scope of ['whole', 'selected', 'filtered']) {
       const profile = createDefaultSplitProfile();
       if (scope === 'filtered') profile.excludedLayers.push('TITLE');
-      const entityIds = scope === 'selected' ? [part] : undefined;
+      const entityIds = scope === 'selected' ? [part, ...isolatedIds] : undefined;
       const analysis = analyzeSplitParts(doc, profile, { entityIds });
       if (scope === 'whole') {
         const lists = analysis.frames.filter(({ reasonCode }) => reasonCode === 'parts-list');
@@ -997,15 +1005,25 @@ describe('Split Parts Studio Engine (SPLITPARTS)', () => {
         expect(buildSplitPartsExportBatch(doc, included, profile).artifacts.length).toBeGreaterThan(1);
       }
       const batch = buildSplitPartsExportBatch(doc, analysis, profile);
-      expect(batch.artifacts.map(({ serialized }) => serialized.fileName)).toEqual(['1_Plade_S235_5mm_2x.dxf']);
+      const expectIsolatedContour = isolatedContour && scope !== 'filtered';
+      expect(batch.artifacts.map(({ serialized }) => serialized.fileName)).toEqual([
+        '1_Plade_S235_5mm_2x.dxf', ...(expectIsolatedContour ? ['Part_02_1x.dxf'] : []),
+      ]);
       const exported = parseDxf(new TextDecoder().decode(batch.artifacts[0].serialized.bytes));
       expect(exported.entities.map(({ type }) => type)).toEqual(['polyline']);
+      if (expectIsolatedContour) {
+        const cuts = parseDxf(new TextDecoder().decode(batch.artifacts[1].serialized.bytes));
+        expect(cuts.entities.map(({ type }) => type)).toEqual(Array(4).fill(
+          kind === 'merged body with isolated lines' ? 'line' : 'polyline'));
+        expect(batch.bomCsv?.content).toContain(';Part_02;;;1;20;14;');
+      }
       expect(batch.bomCsv?.content).toContain(';S235;5mm;2;100;60;');
       expect(batch.bomCsv?.content).not.toMatch(/Arkrække|Betegnelse|S355/);
       expect(previewSplitCleanupTexts(doc, resolveSplitPartsForExport(doc, analysis, profile), Boolean(entityIds))
         .map(({ id }) => id)).toEqual([local]);
       const cleaned = parseDxf(writeDxf(applySplitTextCleanupToDocument(doc, analysis, profile).doc));
       expect(cleaned.entities.flatMap((entity) => entity.type === 'text' ? [entity.text] : [])).toEqual(tableTexts);
+      expect(cleaned.entities.length).toBe(doc.entities.length - 1);
     }
   });
 

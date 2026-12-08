@@ -833,6 +833,35 @@ function joinSheetSegments(segments: SheetSegment[]): SheetSegment[] {
   return joined;
 }
 
+function connectedTableStrokeIds(
+  horizontal: readonly SheetSegment[],
+  vertical: readonly SheetSegment[],
+  seeds: ReadonlySet<SheetSegment>,
+): Set<string> {
+  const remaining = [new Set(horizontal), new Set(vertical)];
+  const queue: { segment: SheetSegment; axis: number }[] = [];
+  for (const [axis, segments] of remaining.entries()) {
+    for (const segment of segments) {
+      if (!seeds.has(segment)) continue;
+      segments.delete(segment);
+      queue.push({ segment, axis });
+    }
+  }
+  // Collinear runs are already joined. Follow intersections between rows and columns.
+  const tolerance = SHEET_EDGE_TOLERANCE;
+  for (let index = 0; index < queue.length; index++) {
+    const { segment, axis } = queue[index];
+    const oppositeAxis = 1 - axis;
+    for (const other of remaining[oppositeAxis]) {
+      if (other.fixed < segment.start - tolerance || other.fixed > segment.end + tolerance ||
+          segment.fixed < other.start - tolerance || segment.fixed > other.end + tolerance) continue;
+      remaining[oppositeAxis].delete(other);
+      queue.push({ segment: other, axis: oppositeAxis });
+    }
+  }
+  return new Set(queue.flatMap(({ segment }) => segment.entityIds));
+}
+
 function findOpenCornerBoxes(
   sheet: BBox,
   horizontal: readonly SheetSegment[],
@@ -2545,7 +2574,7 @@ export function analyzeSplitParts(
     };
 
     const ignoredTitleBlocks: BBox[] = [];
-    const ignoredOpenPartsLists: { bbox: BBox; layer: string }[] = [];
+    const ignoredOpenPartsLists: { bbox: BBox; layer: string; gridIds: Set<string> }[] = [];
     const ignoredPartsListDividers = new Set<string>();
     const ignoredTitleDividers = new Set<string>();
     const ignoreOpenTitleCorners = (corners: readonly OpenTitleCorner[]) => {
@@ -2559,7 +2588,7 @@ export function analyzeSplitParts(
     const titleEvidence = [...texts];
     const horizontalTitleLines: SheetSegment[] = [];
     const verticalTitleLines: SheetSegment[] = [];
-    const orthogonalSheetStrokes = new Map<string, string>();
+    const orthogonalSheetStrokes = new Set<string>();
     for (const entity of doc.entities) {
       // Open dividers can share two edges with the sheet. Include their segments
       // even when a layer or selection hides the geometry from export.
@@ -2583,7 +2612,7 @@ export function analyzeSplitParts(
           verticalTitleLines.push({ layer, fixed: bbox.minX, start: bbox.minY, end: bbox.maxY, entityIds: [entity.id] });
         }
       }
-      if (orthogonal) orthogonalSheetStrokes.set(entity.id, layer);
+      if (orthogonal) orthogonalSheetStrokes.add(entity.id);
       const excluded = excludedSet.has(layer);
       const outsideSelection = scopeIds !== null && !scopeIds.has(entity.id);
       const invisible = !isEntityVisible(entity, doc);
@@ -2899,7 +2928,20 @@ export function analyzeSplitParts(
               frames.push({ id, entityIds, bbox, enclosedPartCount: 0, ignored, reasonCode: 'parts-list', reason: 'Parts list' });
             }
             if (ignored) {
-              ignoredOpenPartsLists.push({ bbox, layer: first.layer });
+              const seeds = new Set([...horizontal, ...vertical]);
+              const gridSegments = (segments: readonly SheetSegment[], horizontalAxis: boolean) => segments.filter((segment) => {
+                if (segment.layer !== first.layer) return false;
+                if (seeds.has(segment)) return true;
+                if (!segment.entityIds.every((entityId) => orthogonalSheetStrokes.has(entityId))) return false;
+                const { start, end, fixed } = segment;
+                const bounds = horizontalAxis
+                  ? { minX: start, maxX: end, minY: fixed, maxY: fixed }
+                  : { minX: fixed, maxX: fixed, minY: start, maxY: end };
+                return bboxContainsBBox(bbox, bounds, SHEET_EDGE_TOLERANCE);
+              });
+              const gridIds = connectedTableStrokeIds(
+                gridSegments(horizontalDividers, true), gridSegments(verticalDividers, false), seeds);
+              ignoredOpenPartsLists.push({ bbox, layer: first.layer, gridIds });
               for (const entityId of entityIds) ignoredPartsListDividers.add(entityId);
             }
           }
@@ -3072,8 +3114,8 @@ export function analyzeSplitParts(
         const ids = loop.sourceEntityIds;
         const layer = loop.layer.toUpperCase();
         const tableCell = ignoredOpenPartsLists.some((list) => list.layer === layer &&
-          bboxContainsBBox(list.bbox, bbox, SHEET_EDGE_TOLERANCE)) &&
-          ids.every((id) => orthogonalSheetStrokes.get(id) === layer);
+          bboxContainsBBox(list.bbox, bbox, SHEET_EDGE_TOLERANCE) &&
+          ids.every((id) => orthogonalSheetStrokes.has(id) && list.gridIds.has(id)));
         if (ids.length > 0 && (ids.every((id) => ignoredPartsListDividers.has(id)) || tableCell)) {
           ignoredFrameLoopIdxs.add(index);
         }
