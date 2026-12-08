@@ -734,7 +734,27 @@ export default {
         await page.waitForFunction(() => !document.querySelector('.modal-card'), null, { timeout: 3000 });
         await undo();
         assert((await getActiveDoc(page)).entities.every((e) => e.layer !== 'DEFPOINTS'), 'Undo did not restore the border layer');
-        return 'selected panel inside a 1220×2440 border → "cut as holes" warning → Move border to DEFPOINTS → 1 part; Undo restores';
+        const languageToggle = page.getByTestId('lang-toggle-btn');
+        await languageToggle.click();
+        await page.locator('.cad-ribbon-strip').getByRole('button', { name: 'CNC/CAM-studie', exact: true }).click();
+        await page.getByTestId('cam-border-to-defpoints').click();
+        await page.waitForFunction(() => /Pladerammen er flyttet til DEFPOINTS/.test(document.querySelector('[data-testid="cam-status"]')?.textContent ?? ''), null, { timeout: 4000 });
+        const cutDepth = page.getByRole('spinbutton', { name: /Skæredybde/ });
+        const originalDepth = await cutDepth.inputValue();
+        await cutDepth.fill('0');
+        const fieldError = page.locator('#cam-cut-depth-error');
+        assert(await fieldError.innerText() === 'Indtast en skæredybde større end 0.', 'Missing Danish cut-depth guidance');
+        for (const action of ['cam-simulate', 'cam-export-gcode']) {
+          await page.getByTestId(action).click();
+          assert(await cutDepth.evaluate((input) => input === document.activeElement), `${action} did not return focus to the invalid field`);
+          assert(await page.getByTestId('cam-toolpath-preview').count() === 0, `${action} simulated an invalid cut depth`);
+        }
+        await capture('cut-depth-error-da');
+        await cutDepth.fill(originalDepth);
+        assert(await fieldError.count() === 0, 'Valid cut depth left a stale error');
+        await page.getByRole('button', { name: 'Luk dialog', exact: true }).click();
+        await languageToggle.click();
+        return 'sheet border moved to DEFPOINTS, Undo restores it, Danish confirmation and cut-depth validation work through Simulate and Export';
       });
 
       await recordStep('CNC / CAM Studio', 'Output > CNC / CAM > Advanced', 'GRBL drill markers and LinuxCNC programmed contour', async () => {
@@ -757,8 +777,10 @@ export default {
         await drill.selectOption('G83');
         await simulate.click();
         const preview = page.locator('[data-testid="cam-toolpath-preview"]');
-        await preview.locator('svg circle').waitFor({ timeout: 4000 });
-        assert(await preview.locator('svg circle').count() === 1, 'One GRBL G83 hole must have one bore marker');
+        const boreMarker = preview.locator('svg circle');
+        await boreMarker.waitFor({ timeout: 4000 });
+        assert(await boreMarker.count() === 1, 'One GRBL G83 hole must have one bore marker');
+        if (captureDir) await boreMarker.scrollIntoViewIfNeeded();
         await capture('grbl-drill-preview');
         await drill.selectOption('none');
         await machine.selectOption('linuxcnc');

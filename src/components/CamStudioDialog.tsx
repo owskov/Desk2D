@@ -312,7 +312,7 @@ export const CamStudioDialog: React.FC<CamStudioDialogProps> = ({
     const bb = e ? entityBBox(e, doc) : null;
     const size = bb && isBBoxValid(bb) ? `${Number((bb.maxX - bb.minX).toPrecision(5))} × ${Number((bb.maxY - bb.minY).toPrecision(5))} ${units}` : '';
     const locked = !!e && !!doc.layers.find((l) => l.name === e.layer)?.locked;
-    const at = bb && isBBoxValid(bb) ? `at ${Number(bb.minX.toPrecision(6))}, ${Number(bb.minY.toPrecision(6))}` : '';
+    const at = bb && isBBoxValid(bb) ? `${tr('at', 'ved')} ${Number(bb.minX.toPrecision(6))}, ${Number(bb.minY.toPrecision(6))}` : '';
     return { id, size, at, locked, layer: e?.layer ?? '' };
   });
   const movableBorders = borderInfo.filter((b) => !b.locked).map((b) => b.id);
@@ -323,7 +323,10 @@ export const CamStudioDialog: React.FC<CamStudioDialogProps> = ({
       `CNC / CAM: moved ${ids.length} sheet border outline(s) to layer DEFPOINTS — the parts inside are cut as parts again.`,
       undefined,
       (applied) => {
-        if (mountedRef.current && applied) setCamMsg(`Moved ${ids.length} border outline(s) to layer DEFPOINTS (never cut). The parts inside are now parts.`);
+        if (mountedRef.current && applied) setCamMsg(tr(
+          `Moved ${ids.length} border outline(s) to layer DEFPOINTS (never cut). The parts inside are now parts.`,
+          `${ids.length === 1 ? 'Pladerammen er flyttet' : `${ids.length} pladerammer er flyttet`} til DEFPOINTS. De indre omrids skæres nu som emner.`,
+        ));
       },
     );
   const referenceLayers = useMemo(() => referenceLayerOutlines(doc), [doc]);
@@ -516,6 +519,17 @@ export const CamStudioDialog: React.FC<CamStudioDialogProps> = ({
   const previewRef = useRef<HTMLDivElement>(null);
   const revealResult = () => requestAnimationFrame(() => previewRef.current?.scrollIntoView({ block: 'nearest', behavior: 'smooth' }));
   const simStale = Boolean(camSim && camSim.key !== jobKey);
+  const cutDepthInputRef = useRef<HTMLInputElement>(null);
+  const cutDepthError = Number.isFinite(cutDepth) && cutDepth > 0
+    ? ''
+    : tr('Enter a cut depth greater than 0.', 'Indtast en skæredybde større end 0.');
+  const validateCutDepth = () => {
+    if (!cutDepthError) return true;
+    setCamSim(null);
+    setCamMsg('');
+    cutDepthInputRef.current?.focus();
+    return false;
+  };
 
   const compensationNote = (comp: 'G41' | 'G42') => tr(
     `The preview shows the programmed contour before ${comp}. The CNC controller calculates the cutter-centre path using its tool table. Check the diameter there before cutting.`,
@@ -545,6 +559,7 @@ export const CamStudioDialog: React.FC<CamStudioDialogProps> = ({
       : tr('Nothing to cut: draw closed part outlines (open paths need "Also cut open paths").', 'Ingen skærebaner. Tegn lukkede emneomrids, eller vælg at medtage åbne baner.');
 
   const simulate = () => {
+    if (!validateCutDepth()) return;
     if (cutIds.length === 0) {
       setCamSim(null);
       setCamMsg(nothingToCut());
@@ -565,13 +580,14 @@ export const CamStudioDialog: React.FC<CamStudioDialogProps> = ({
     setCamMsg(
       tr(
         `Simulated ${formatToolpathCount(res.pathCount, res.passCount)}: cut ${sim.totalCutDistance.toFixed(0)} ${sim.units}, rapid moves ${sim.totalRapidDistance.toFixed(0)} ${sim.units}.${onTheLine ? ` ⚠ Parts are ${onTheLineMsg}.` : ''}`,
-        `Simuleret ${res.pathCount} baner i ${res.passCount} gennemløb. Snit ${sim.totalCutDistance.toFixed(0)} ${sim.units}, hurtige bevægelser ${sim.totalRapidDistance.toFixed(0)} ${sim.units}.${onTheLine ? ` ⚠ ${onTheLineMsg}.` : ''}`,
+        `Simuleret ${res.pathCount} ${res.pathCount === 1 ? 'bane' : 'baner'} i ${res.passCount} gennemløb. Snit ${sim.totalCutDistance.toFixed(0)} ${sim.units}, hurtige bevægelser ${sim.totalRapidDistance.toFixed(0)} ${sim.units}.${onTheLine ? ` ⚠ ${onTheLineMsg}.` : ''}`,
       ),
     );
     revealResult();
   };
 
   const exportGcode = () => {
+    if (!validateCutDepth()) return;
     if (cutIds.length === 0) {
       setCamMsg(nothingToCut());
       return;
@@ -593,8 +609,8 @@ export const CamStudioDialog: React.FC<CamStudioDialogProps> = ({
     const parts = [
       tr(
         `Exported ${camPost.toUpperCase()} G-code (${format}): ${formatToolpathCount(res.pathCount, res.passCount)}`,
-        `${camPost.toUpperCase()} G-kode eksporteret (${format}) med ${res.pathCount} baner i ${res.passCount} gennemløb`,
-      ) + (arcCount > 0 ? tr(`, ${arcCount} G2/G3 arc move(s).`, ` og ${arcCount} G2/G3-buer.`) : '.'),
+        `${camPost.toUpperCase()} G-kode eksporteret (${format}) med ${res.pathCount} ${res.pathCount === 1 ? 'bane' : 'baner'} i ${res.passCount} gennemløb`,
+      ) + (arcCount > 0 ? tr(`, ${arcCount} G2/G3 arc move(s).`, ` og ${arcCount} ${arcCount === 1 ? 'G2/G3-bue' : 'G2/G3-buer'}.`) : '.'),
     ];
     if (tooSmall.skip.length > 0) parts.push(tr(
       `${tooSmall.skip.length} outline(s) narrower than the cutter are NOT in the file.`,
@@ -641,7 +657,7 @@ export const CamStudioDialog: React.FC<CamStudioDialogProps> = ({
       `Exported ${ids.size} cut path(s) as ${kind.toUpperCase()}${kerfCount > 0 ? ' (kerf-compensated toolpaths)' : ' (on the line — apply step 3 first for a true-size cut)'} in ${units}${
         fileSkip.length > 0 ? `; ${fileSkip.length} outline(s) narrower than the cutter are NOT in the file` : ''
       }. Load it in your laser / plasma software.`,
-      `Eksporterede ${ids.size} skærebaner som ${kind.toUpperCase()} i ${units} ${kerfCount > 0 ? 'med snitkompensation' : 'langs omridset. Brug trin 3 for at bevare emnernes mål'}.${
+      `Eksporterede ${ids.size} ${ids.size === 1 ? 'skærebane' : 'skærebaner'} som ${kind.toUpperCase()} i ${units} ${kerfCount > 0 ? 'med snitkompensation' : 'langs omridset. Brug trin 3 for at bevare emnernes mål'}.${
         fileSkip.length > 0 ? ` ${fileSkip.length} omrids er smallere end værktøjet og er udeladt.` : ''
       } Åbn filen i styringen til laser eller plasma.`,
     ));
@@ -1035,10 +1051,15 @@ export const CamStudioDialog: React.FC<CamStudioDialogProps> = ({
                     <option value="marlin">Marlin</option>
                   </select>
                 </label>
-                <label style={field} title={`${tr('To cut through: material thickness + about', 'Ved gennemskæring: materialetykkelse plus ca.')} ${camGcodeUnit === 'in' ? tr('0.01 in', '0,01 in') : tr('0.3 mm', '0,3 mm')}`}>
-                  {tr('Cut depth', 'Skæredybde')} ({camGcodeUnit})
-                  <input style={control} type="number" min={0} step={camGcodeUnit === 'in' ? '0.025' : '0.5'} value={cutDepth} onChange={(e) => setCutDepth(Number(e.target.value))} />
-                </label>
+                <div style={field}>
+                  <label htmlFor="cam-cut-depth" title={`${tr('To cut through: material thickness + about', 'Ved gennemskæring: materialetykkelse plus ca.')} ${camGcodeUnit === 'in' ? tr('0.01 in', '0,01 in') : tr('0.3 mm', '0,3 mm')}`}>
+                    {tr('Cut depth', 'Skæredybde')} ({camGcodeUnit})
+                  </label>
+                  <input id="cam-cut-depth" ref={cutDepthInputRef} style={control} type="number" min={0} step={camGcodeUnit === 'in' ? '0.025' : '0.5'} value={cutDepth}
+                    aria-invalid={Boolean(cutDepthError)} aria-describedby={cutDepthError ? 'cam-cut-depth-error' : undefined}
+                    onChange={(e) => setCutDepth(Number(e.target.value))} />
+                  {cutDepthError && <p id="cam-cut-depth-error" style={{ ...hint, color: 'var(--amber)' }}>{cutDepthError}</p>}
+                </div>
                 <label style={field}>{tr('Depth per pass', 'Dybde pr. gennemløb')} ({camGcodeUnit})<input style={control} type="number" min={0} step={camGcodeUnit === 'in' ? '0.01' : '0.25'} value={stepDown} onChange={(e) => setStepDown(Number(e.target.value))} /></label>
                 <label style={field}>{tr('Feed F', 'Fremføring F')} ({camGcodeUnit}/min)<input style={control} type="number" min={1} step={camGcodeUnit === 'in' ? '5' : '50'} value={feedRate} onChange={(e) => setFeedRate(Number(e.target.value))} /></label>
                 <label style={field}>{tr('Spindle S (rpm)', 'Spindel S (omdr./min.)')}<input style={control} type="number" min={0} step={500} value={spindleRpm} data-testid="cam-spindle" onChange={(e) => setSpindleRpm(Math.max(0, Number(e.target.value) || 0))} /></label>

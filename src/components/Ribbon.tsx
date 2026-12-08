@@ -491,7 +491,7 @@ export const Ribbon: React.FC<RibbonProps> = React.memo((props) => {
             title="Open Sample Drawing or Blank Template"
           >
             <option value="" disabled>
-              {da ? 'Tegninger…' : 'Drawings…'}
+              {da ? 'Tegning' : 'Drawings…'}
             </option>
             <option value="floorplan">{da ? 'Plantegning (mm)' : 'Architectural Floor Plan (mm)'}</option>
             <option value="flange">{da ? 'Montageflange (mm)' : 'Mechanical Mounting Flange (mm)'}</option>
