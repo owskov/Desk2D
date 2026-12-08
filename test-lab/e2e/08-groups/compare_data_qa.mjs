@@ -145,13 +145,20 @@ export default {
         // Copy added objects: confirmation is bound to the list (a filter change resets it), duplicates/zero-length skipped.
         const copyAdded = panel.locator('button', { hasText: /^Copy 7 added object/ });
         const confirmImport = panel.getByRole('alertdialog', { name: 'Confirm import' });
-        await copyAdded.click();
-        await confirmImport.waitFor();
-        const cancel = confirmImport.getByRole('button', { name: 'Cancel' });
-        assert(await cancel.evaluate((button) => button === document.activeElement), 'Copy confirmation did not focus Cancel');
-        await page.keyboard.press('Escape');
-        await confirmImport.waitFor({ state: 'hidden' });
-        await page.waitForFunction(() => document.activeElement?.classList.contains('compare-import-btn'), null, { timeout: 3000 });
+        for (const keys of [[], ['Tab'], ['Shift+Tab', 'Shift+Tab']]) {
+          await copyAdded.click();
+          await confirmImport.waitFor();
+          const cancel = confirmImport.getByRole('button', { name: 'Cancel' });
+          assert(await cancel.evaluate((button) => button === document.activeElement), 'Copy confirmation did not focus Cancel');
+          for (const key of keys) await page.keyboard.press(key);
+          if (keys.length) {
+            assert(await confirmImport.evaluate((dialog) => !dialog.contains(document.activeElement)),
+              'The test must move focus outside the Copy confirmation');
+          }
+          await page.keyboard.press('Escape');
+          await confirmImport.waitFor({ state: 'hidden' });
+          await page.waitForFunction(() => document.activeElement?.classList.contains('compare-import-btn'), null, { timeout: 3000 });
+        }
         await copyAdded.click();
         assert(await confirmImport.isVisible(), 'Copy did not reopen the confirmation after Escape');
         const wheelIsFree = await panel.evaluate((card) =>

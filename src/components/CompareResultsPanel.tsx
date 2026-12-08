@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { Point2D } from '@geom/index';
 import {
   CadDocument,
@@ -138,10 +138,23 @@ export const CompareResultsPanel: React.FC<CompareResultsPanelProps> = ({
   const importPreview = storedPreview && storedPreview.basis.every((v, i) => v === previewBasis[i]) ? storedPreview : null;
   const copyButtonRef = useRef<HTMLButtonElement>(null);
   const restoreCopyFocus = useRef(false);
-  const cancelCopy = () => {
+  const cancelCopy = useCallback(() => {
     restoreCopyFocus.current = true;
     setImportPreview(null);
-  };
+  }, []);
+  useEffect(() => {
+    if (!importPreview) return;
+    const onEscape = (event: KeyboardEvent) => {
+      if (event.key !== 'Escape' || event.defaultPrevented) return;
+      // Other dialogs take precedence over this non-modal confirmation.
+      if (document.querySelector('.modal-backdrop, [aria-modal="true"]')) return;
+      event.preventDefault();
+      event.stopPropagation();
+      cancelCopy();
+    };
+    window.addEventListener('keydown', onEscape, true);
+    return () => window.removeEventListener('keydown', onEscape, true);
+  }, [importPreview, cancelCopy]);
   useEffect(() => {
     if (!importPreview && restoreCopyFocus.current) {
       restoreCopyFocus.current = false;
@@ -338,12 +351,7 @@ export const CompareResultsPanel: React.FC<CompareResultsPanelProps> = ({
         <p className="compare-copy-note" data-testid="compare-copy-blocked">{copyBlockedReason}</p>
       )}
       {importPreview && (
-        <div className="compare-import-confirm" role="alertdialog" aria-label="Confirm import" onKeyDown={(event) => {
-          if (event.key !== 'Escape') return;
-          event.preventDefault();
-          event.stopPropagation();
-          cancelCopy();
-        }}>
+        <div className="compare-import-confirm" role="alertdialog" aria-label="Confirm import">
           <p>
             Copy <strong>{importPreview.res.imported}</strong> {importPreview.res.imported === 1 ? 'object' : 'objects'} from <strong>{session.comparedName}</strong> into <strong>{session.currentName}</strong>?
             {(importPreview.res.skippedDuplicates > 0 || importPreview.res.skippedEmpty > 0) && (
