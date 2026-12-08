@@ -7,6 +7,21 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.0.0-beta.7] - 2026-12-08
+
+Unified Web (`/app/`) and Cross-Platform Desktop release (`.exe`, `.msi`, Portable ZIP, macOS `.dmg`, Linux `.deb`/`.AppImage`) built from the exact same commit — adding **Ctrl+V screenshot paste in Feedback**, **consent-gated anonymous update statistics**, and **free Windows MSIX/SignPath distribution & work-PC download UX**.
+
+### Added
+- **Direct Clipboard Screenshot Paste in Feedback (`FEEDBACK` & `desk2d.com/feedback/`):**
+  - Paste screenshots directly with `Ctrl+V`, drag and drop image files, and inspect/remove live thumbnail previews before submitting in both the in-app `FeedbackDialog` and `website/src/assets/feedback.js` (EN/DA).
+- **Consent-Gated Anonymous Update Statistics (`CHECKUPDATE`, `OPTIONS`, `/api/track`):**
+  - Added privacy-first, cookie-free anonymous update telemetry (app version, runtime/OS, and Cloudflare country/region/timezone — zero IP storage, zero user/device IDs).
+  - Automatic updates (`auto`) and 1-click in-app updates now require explicit opt-in to anonymous update statistics; manual updates via direct download links remain always available with zero telemetry.
+  - Updated bilingual EN/DA cookie & privacy policy copy on `desk2d.com`.
+- **Free Windows Distribution, MSIX Packaging & SignPath Readiness:**
+  - Added Microsoft Store MSIX packaging script (`scripts/build-msix.ps1`, `src-tauri/msix/AppxManifest.xml.template`), SignPath Foundation policy (`docs/CODE_SIGNING_POLICY.md`), conditional release workflow signing hook, and Windows distribution guide (`docs/WINDOWS_DISTRIBUTION_FREE.md`).
+  - Added clearer work-PC PWA & Windows SmartScreen guidance alongside direct cookie-free cross-platform `/dl/*` download links (Windows `.exe`/`.msi`/Portable ZIP, macOS `.dmg`, Linux `.AppImage`/`.deb`, `SHA256SUMS.txt`, GPL source) on `desk2d.com` (EN/DA).
+
 ## [1.0.0-beta.6] - 2026-12-08
 
 Unified Web (`/app/`) and Cross-Platform Desktop release (`.exe`, `.msi`, Portable ZIP, macOS `.dmg`, Linux `.deb`/`.AppImage`) built from the exact same commit — introducing **1-Click In-App Auto-Updates** across all runtimes alongside batch DXF production tools.
