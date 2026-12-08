@@ -372,6 +372,60 @@ describe('REGION & 2D booleans — verb-first, keep originals, clear messages', 
   });
 
   it.each([
+    { radius: 40, pilot: 1, bolt: 5 }, { radius: 500, pilot: 15, bolt: 20 },
+  ])('preserves both holes after SUBTRACT from a retained R$radius circle', ({ radius, pilot, bolt }) => {
+    const doc = createBlankDocument('flange', 'mm');
+    doc.entities = [circle('flange', 0, 0, radius), circle('pilot', 0, 0, pilot)];
+    doc.blocks = { T: tileBlock('T', radius / 10, radius / 10) };
+    const converted = apply(doc, finishPickedBoolean('REGION', doc, ['flange'], true));
+    const ring = converted.entities.find((e) => e.type === 'region')!;
+    const cut = apply(converted, finishPickedBoolean('SUBTRACT', converted, [ring.id, 'pilot']));
+    const boltCenter = { x: radius / 2, y: 0 };
+    const entities = [...cut.entities, circle('bolt', boltCenter.x, boltCenter.y, bolt)];
+    for (const hatchIslandMode of ['normal', 'outer', 'ignore'] as const) {
+      const current = { ...cut, entities, settings: { ...cut.settings, hatchIslandMode } };
+      const angle = Math.PI / 64;
+      for (const point of [{ x: -radius / 2, y: 0 }, { x: (radius - 0.02) * Math.cos(angle), y: (radius - 0.02) * Math.sin(angle) }]) {
+        const area = detectFillArea(current, point);
+        expect(area.loops).toHaveLength(hatchIslandMode === 'ignore' ? 2 : 3);
+        expect(pointInLoops({ x: 0, y: 0 }, area.loops!)).toBe(false);
+        expect(pointInLoops(boltCenter, area.loops!)).toBe(hatchIslandMode === 'ignore');
+        const gradient = startCommand('GRADIENT', current, new Set()).nextState!;
+        expect(computeCommandPreview(gradient, point, current).entities.find((e) => e.type === 'gradient')?.loops).toEqual(area.loops);
+        const hatch = startCommand('HATCH', current, new Set()).nextState!;
+        const hatched = apply(current, handleCommandPoint(hatch, point, current, 0.004));
+        expect(hatched.entities.find((e) => e.type === 'hatch')?.loops).toEqual(area.loops);
+        const superHatch = createSuperHatchFillState(current, { ...DEFAULT_SUPERHATCH_OPTIONS, items: ['T'] });
+        const inside = apply(current, handleCommandPoint(superHatch, point, current, 0.004));
+        const onEdge = apply(current, handleCommandPoint(superHatch, { x: radius + 0.001, y: 0 }, current, 0.004));
+        const inserts = inside.entities.filter((e) => e.type === 'insert');
+        expect(inserts.length).toBeGreaterThan(0);
+        expect(inserts.map((e) => e.clipPolygon))
+          .toEqual(onEdge.entities.filter((e) => e.type === 'insert').map((e) => e.clipPolygon));
+      }
+    }
+  });
+
+  it.each([65, 256])('chooses the same %i-point REGION inside and on a coincident edge', (segments) => {
+    const doc = createBlankDocument('coincident circles', 'mm');
+    const outer = circle('outer', 0, 0, 40);
+    const sample = (radius: number, phase = 0) => Array.from({ length: segments }, (_, i) => {
+      const angle = phase + 2 * Math.PI * i / segments;
+      return { x: radius * Math.cos(angle), y: radius * Math.sin(angle) };
+    });
+    const small: CadEntity = { ...base, id: 'small', type: 'region', loops: [sample(40, 0.013), sample(1).reverse()] };
+    const large: CadEntity = { ...base, id: 'large', type: 'region', loops: [sample(40, 0.015), sample(6).reverse()] };
+    for (const entities of [[outer, small, large], [outer, large, small]]) {
+      const current = { ...doc, entities };
+      const inside = detectFillArea(current, { x: 39.999, y: 0 }).loops!;
+      const edge = fillAreaOfShape(current, outer, { x: 40.001, y: 0 });
+      expect(edge).toEqual(inside);
+      expect(pointInLoops({ x: 3, y: 0 }, inside)).toBe(false);
+      expect(pointInLoops({ x: 7, y: 0 }, inside)).toBe(true);
+    }
+  });
+
+  it.each([
     { excess: -0.001, keep: false }, { excess: -0.001, keep: true },
     { excess: 0.001, keep: false }, { excess: 0.001, keep: true },
   ])('distinguishes a $excess mm grazing crossing from clearance (keep originals $keep)', async ({ excess, keep }) => {

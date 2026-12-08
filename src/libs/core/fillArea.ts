@@ -131,9 +131,22 @@ function regionAt(doc: CadDocument, pt: Point2D): { shape: RegionEntity; piece: 
         && candidates.some((circle) => matchSampledCircles(outer, entityFillLoops(circle)![0]))
         && pointInCircularFill(pt, [outer, ...holes]));
     }
-    if (piece && (!best || piece.area < best.piece.area)) best = { shape: e, piece };
+    if (piece && preferRegionPiece(piece, best?.piece)) best = { shape: e, piece };
   }
   return best;
+}
+
+/** Match the same region on both sides of a coincident circle edge. */
+function preferRegionPiece(candidate: FillComponent, current?: FillComponent): boolean {
+  if (!current) return true;
+  if (!matchSampledCircles(candidate.outer, current.outer)) return candidate.area < current.area;
+  // The actual outer circle cancels: compare the cutouts, not the sampled chord areas.
+  const candidateCutouts = candidate.holes.reduce((area, hole) => area + Math.abs(polygonArea(hole)), 0);
+  const currentCutouts = current.holes.reduce((area, hole) => area + Math.abs(polygonArea(hole)), 0);
+  const tolerance = 1e-9 * Math.max(candidateCutouts, currentCutouts, 1);
+  return Math.abs(candidateCutouts - currentCutouts) > tolerance
+    ? candidateCutouts > currentCutouts
+    : candidate.outer.length > current.outer.length;
 }
 
 const componentCache = new WeakMap<readonly Point2D[][], FillComponent[]>();
@@ -185,8 +198,8 @@ function withRegion(doc: CadDocument, pt: Point2D, traced: Point2D[][] | null): 
   const rOuter = outerOf(regionLoops);
   const tOuter = outerOf(traced);
   if (matchSampledCircles(rOuter, tOuter)) {
-    // Chord area can differ by more than a small cutout even though the outlines are the same circle.
-    if (traced.length === 1 && regionLoops.length > 1) return regionLoops;
+    // A region owns its cutouts, even if tracing around the original circle found other islands.
+    if (region.piece.holes.length > 0) return regionLoops;
   } else {
     if (!loopNearlyInside(rOuter, tOuter)) return traced;
     // Vertices inside are not enough for a concave outline (a frame laid across the notch of a U).
@@ -199,7 +212,7 @@ function withRegion(doc: CadDocument, pt: Point2D, traced: Point2D[][] | null): 
 }
 
 /** Use the closed-shape grouping when a region forms a boundary of a native circle's fill. */
-function withCircularShape(doc: CadDocument, point: Point2D, current: Point2D[][] | null): Point2D[][] | null {
+function withCircularShape(doc: CadDocument, point: Point2D, current: Point2D[][] | null, currentFromRegion: boolean): Point2D[][] | null {
   if (!doc.entities.some((e) => e.type === 'region' && isEntityVisible(e, doc))) return current;
   let best = current;
   let bestArea: number | undefined;
@@ -210,6 +223,8 @@ function withCircularShape(doc: CadDocument, point: Point2D, current: Point2D[][
     if (best) {
       const currentOuter = outerOf(best);
       if (matchSampledCircles(loops[0], currentOuter)) {
+        // A coincident native circle does not override the cutouts of the chosen region.
+        if (currentFromRegion && best === current && best.length > 1) continue;
         if (loops.length === 1 && best.length > 1) continue;
         if (best.length === 1 && loops.length > 1) {
           best = loops;
@@ -280,7 +295,7 @@ export function detectFillArea(doc: CadDocument, pt: Point2D): FillAreaResult | 
     doc.settings.hatchIslandMode ?? 'normal',
   );
   const region = withRegion(view, pt, detected.loops);
-  const picked = withCircularShape(view, pt, region);
+  const picked = withCircularShape(view, pt, region, region !== detected.loops);
   if (!picked) return { loops: null, leakPoints: detected.leakPoints };
   const loops = normalizeFillLoops(picked);
   const traced = picked === detected.loops;
@@ -813,12 +828,16 @@ export function fillAreaOfShape(doc: CadDocument, shape: CadEntity, near?: Point
   if (!own) return null;
   if (near && shape.type === 'circle') {
     // The edge picker may hit the kept circle instead of the region that owns the cutouts.
+    let best: { shape: RegionEntity; piece: FillComponent } | null = null;
     for (const entity of doc.entities) {
       if (entity.type !== 'region' || !isEntityVisible(entity, doc)) continue;
-      const piece = cachedComponents(entity.loops).find((c) =>
-        c.holes.length > 0 && matchSampledCircles(c.outer, own[0]));
-      if (piece) return fillAreaOfPiece(doc, entity, piece);
+      for (const piece of cachedComponents(entity.loops)) {
+        if (piece.holes.length > 0 && matchSampledCircles(piece.outer, own[0]) && preferRegionPiece(piece, best?.piece)) {
+          best = { shape: entity, piece };
+        }
+      }
     }
+    if (best) return fillAreaOfPiece(doc, best.shape, best.piece);
   }
   // The piece that was clicked (nearest edge), not simply the largest piece of a multi-piece region.
   const piece = near ? regionComponentAt(own, near) : cachedComponents(own)[0];
@@ -1051,7 +1070,7 @@ export function hoverFillArea(doc: CadDocument, cursor: Point2D): Point2D[][] | 
     filtered = traced && traced.length > 0 ? filterHatchLoopsByIslandMode(traced, islandMode) : null;
   }
   const region = withRegion(view, cursor, filtered);
-  const picked = withCircularShape(view, cursor, region);
+  const picked = withCircularShape(view, cursor, region, region !== filtered);
   let loops = picked ? normalizeFillLoops(picked) : null;
   // Same area as last time → same array, so per-area caches (SuperHatch layout, outline) keep hitting
   // while the cursor moves inside it, also across edits that do not touch it.
