@@ -139,11 +139,12 @@ function readMarks(item: BatchItem<EngraveResult>, key = MARKS_OK_KEY): EngraveF
   const raw = item.fields?.[key];
   if (!raw) return undefined;
   try {
-    const v = JSON.parse(raw) as { layer?: unknown; ids?: unknown; keepOuter?: unknown };
+    const v = JSON.parse(raw) as { layer?: unknown; ids?: unknown; keepOuter?: unknown; signature?: unknown };
     if (typeof v.layer !== 'string' || !Array.isArray(v.ids)) return undefined;
     return {
       layer: v.layer,
       ids: v.ids.filter((x): x is string => typeof x === 'string'),
+      ...(typeof v.signature === 'string' ? { signature: v.signature } : {}),
       ...(v.keepOuter === true ? { keepOuter: true as const } : {}),
     };
   } catch {
@@ -854,7 +855,11 @@ export function EngraveDialog(props: EngraveDialogProps): React.ReactElement {
         id: 'fit',
         header: 'Fit · height',
         title: 'Whether the text fits inside the part, and the engraved cap height',
-        value: (it) => (it.result ? `${FIT_LABEL[it.result.plan.status]} ${(it.result.plan.height * unitToMm(it.result.units)).toFixed(1)}` : ''),
+        value: ({ result }) => {
+          if (!result) return '';
+          const label = FIT_LABEL[result.plan.status];
+          return result.plan.status === 'unsupported-units' ? label : `${label} ${(result.plan.height * unitToMm(result.units)).toFixed(1)}`;
+        },
         render: (it) =>
           it.result ? (
             <span className="eng-fit-cell">
@@ -946,7 +951,7 @@ export function EngraveDialog(props: EngraveDialogProps): React.ReactElement {
                     data-testid="eng-frame-ok"
                     title="Only if that shape is a drawing/reference frame — if it is a cut-out, the engraving would land on scrap."
                     onClick={() => api.setFields({
-                      [FRAME_OK_KEY]: JSON.stringify({ layer: p.frameLayer!, ids: p.frameIds ?? [] }),
+                      [FRAME_OK_KEY]: JSON.stringify({ layer: p.frameLayer, ids: p.frameIds, signature: p.frameSignature }),
                       ...(p.outerFrame ? { [MANUAL_KEY]: undefined } : {}),
                     })}
                   >
@@ -958,7 +963,7 @@ export function EngraveDialog(props: EngraveDialogProps): React.ReactElement {
                       className="mini-btn"
                       data-testid="eng-frame-keep-outer"
                       onClick={() => api.setFields({
-                        [FRAME_OK_KEY]: JSON.stringify({ layer: p.frameLayer!, ids: p.frameIds ?? [], keepOuter: true }),
+                        [FRAME_OK_KEY]: JSON.stringify({ layer: p.frameLayer, ids: p.frameIds, signature: p.frameSignature, keepOuter: true }),
                       })}
                     >
                       Use outer contour
@@ -1008,7 +1013,9 @@ export function EngraveDialog(props: EngraveDialogProps): React.ReactElement {
           {isDrawing && existing > 0 && (profile.replaceExisting || liveOwnIds().length === 0) && (
             <div className="bfs-dim" data-testid="eng-already">
               ✓ The drawing already has {existing} object(s) on layer {profile.layer} (shown in Before).{' '}
-              {profile.replaceExisting ? 'Apply replaces the engraving inside this part.' : 'Apply adds another engraving (Replace old engraving is off).'}
+              {profile.replaceExisting
+                ? (p.outer ? 'Apply replaces the engraving inside this part.' : 'Existing engraving is kept because there is no closed part boundary.')
+                : 'Apply adds another engraving (Replace old engraving is off).'}
             </div>
           )}
           {lossy && (
@@ -1141,14 +1148,15 @@ export function EngraveDialog(props: EngraveDialogProps): React.ReactElement {
     reportFields: (item): Record<string, string | number> => {
       const r = item.result;
       if (!r) return {};
+      const unsupportedUnits = r.plan.status === 'unsupported-units';
       return {
         engraved: r.plan.text,
         subLine: r.plan.subText,
         fit: FIT_LABEL[r.plan.status],
-        heightMm: Number((r.plan.height * unitToMm(r.units)).toFixed(2)),
-        rotationDeg: Number(r.plan.rotationDeg.toFixed(2)),
-        centerX: Number(r.plan.center.x.toFixed(3)),
-        centerY: Number(r.plan.center.y.toFixed(3)),
+        heightMm: unsupportedUnits ? '' : Number((r.plan.height * unitToMm(r.units)).toFixed(2)),
+        rotationDeg: unsupportedUnits ? '' : Number(r.plan.rotationDeg.toFixed(2)),
+        centerX: unsupportedUnits ? '' : Number(r.plan.center.x.toFixed(3)),
+        centerY: unsupportedUnits ? '' : Number(r.plan.center.y.toFixed(3)),
         layer: profile.layer,
         pen: profile.aci,
       };

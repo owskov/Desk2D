@@ -96,7 +96,10 @@ describe('ENGRAVEPLACE canvas placement', () => {
     const click = handleCommandPoint(createEngravePlaceState(payload), { x: 60, y: 30 }, doc, 1);
     expect(click.docPatch).toBeUndefined();
     expect(click.logs?.join(' ')).toMatch(/REF/);
-    const ok = handleCommandPoint(createEngravePlaceState({ ...payload, frameOk: { layer: 'REF', ids: ['f'] } }), { x: 60, y: 30 }, doc, 1);
+    const center = { x: 60, y: 30 };
+    const preview = planEngraving(doc, { fileName: payload.fileName, index: 1, manual: { center, rotationDeg: 0 } }, payload.profile);
+    const frameOk = { layer: 'REF', ids: ['f'], signature: preview.frameSignature };
+    const ok = handleCommandPoint(createEngravePlaceState({ ...payload, frameOk }), center, doc, 1);
     expect(ok.docPatch).toBeDefined();
   });
 

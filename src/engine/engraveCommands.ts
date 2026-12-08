@@ -56,6 +56,7 @@ function readPayload(state: ActiveCommandState): EngravePlacePayload | null {
           ? {
               layer: raw.frameOk.layer,
               ids: raw.frameOk.ids.filter((x): x is string => typeof x === 'string'),
+              ...(typeof raw.frameOk.signature === 'string' ? { signature: raw.frameOk.signature } : {}),
               ...(raw.frameOk.keepOuter === true ? { keepOuter: true as const } : {}),
             }
           : undefined,

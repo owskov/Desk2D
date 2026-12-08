@@ -399,6 +399,14 @@ export default {
         assert(await page.locator('[data-testid="bfs-apply-drawing"]').isDisabled(), 'Apply must stay disabled');
         assert(await page.locator('[data-testid="eng-place-canvas"]').isDisabled(), 'Canvas placement must stay disabled');
         assert(await page.locator('[data-testid="bfs-add-files"]').isEnabled(), 'Add Files remains available');
+        const [jsonReport] = await Promise.all([page.waitForEvent('download'), page.locator('[data-testid="bfs-report-json"]').click()]);
+        const row = JSON.parse(readFileSync(await jsonReport.path(), 'utf8')).items[0];
+        assert(row.fit === 'Unsupported units' && ['heightMm', 'rotationDeg', 'centerX', 'centerY'].every((field) => row[field] === ''),
+          'JSON must omit unverified measurements for the blocked drawing');
+        const [csvReport] = await Promise.all([page.waitForEvent('download'), page.locator('[data-testid="bfs-report-csv"]').click()]);
+        const csv = readFileSync(await csvReport.path(), 'utf8');
+        assert(csv.includes(',fit,heightMm,rotationDeg,centerX,centerY,layer,pen') && csv.includes(`,Unsupported units,,,,,${LAYER},${PEN}`),
+          'CSV must leave the height, rotation, and centre blank for the blocked drawing');
         await capture('unsupported-source-units');
         await page.locator('[data-testid="bfs-list"]').focus();
         await page.keyboard.press('Escape');
@@ -421,6 +429,7 @@ export default {
       });
 
       // ── Batch of 100+ files ──
+      const downloadsBeforeBatch = downloads.length;
       const files = [];
       files.push({ name: 'PART-001_S235_rev-B.dxf', mimeType: 'application/dxf', buffer: Buffer.from(plateDxf(120, 40, [{ x: 60, y: 20, r: 10 }, { x: 10, y: 10, r: 3 }])) });
       files.push({ name: 'PART-002_ALU.dxf', mimeType: 'application/dxf', buffer: Buffer.from(plateDxf(12, 5)) }); // too small → "Too big"
@@ -620,7 +629,7 @@ export default {
       });
 
       await recordStep('Engrave Name', 'Footer > Save (ZIP)', 'Nothing written before Save; DXF verified', async () => {
-        assert(downloads.length === 0, 'Adding, editing and reviewing files must not download outputs');
+        assert(downloads.length === downloadsBeforeBatch, 'Adding, editing and reviewing files must not download outputs');
         const dlPromise = page.waitForEvent('download', { timeout: 30000 });
         await page.locator('[data-testid="bfs-save"]').click();
         const dl = await dlPromise;

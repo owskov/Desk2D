@@ -5549,6 +5549,7 @@ html, body, #root {
 .eng-fit-bad { background: rgba(239, 68, 68, 0.2); color: var(--text-main); }
 .eng-details { display: flex; flex-direction: column; gap: 6px; font-size: 12px; }
 .eng-detail-actions { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+.eng-detail-actions .mini-btn:disabled { opacity: 0.5; cursor: default; }
 .bfs-modal .mini-btn { flex: 0 0 auto; width: auto; }
 .eng-fit-cell { white-space: nowrap; }
 /* Engrave: the list carries two editable text columns, so it gets more of the width than the preview. */
