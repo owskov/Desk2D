@@ -34,6 +34,7 @@ import {
   getCachedSplinePoints,
   getLayer,
   hexToRgb,
+  resolveInsertEntities,
   type ArcEntity,
   type CadDocument,
   type CadEntity,
@@ -1868,10 +1869,7 @@ function bridgeEndWallClearance(
       let sA = s1 + ds * tMin;
       let sB = s1 + ds * tMax;
       if (sA <= 1e-3 && sB <= 1e-3) continue;
-      // On `holePts`, skip near-longitudinal grazing lug/step side edges that start on/in front of the
-      // bridge entry plane (`min(sA,sB) <= 1e-3 && |dv| <= 0.15*|ds|`), while STILL keeping transverse
-      // slanted opposing back walls that cross `s <= 1e-3` near one lateral edge!
-      if (isHoleLoop && Math.min(sA, sB) <= 1e-3 && Math.abs(dv) <= Math.abs(ds) * 0.15) continue;
+      const crossedZero = Math.min(sA, sB) <= 1e-3;
       if (Math.abs(ds) > 1e-12) {
         const tZero = (1.5e-3 - s1) / ds;
         if (sA <= 1e-3 && sB > 1.5e-3 && tZero >= tMin && tZero <= tMax) {
@@ -1881,6 +1879,17 @@ function bridgeEndWallClearance(
           tMax = tZero;
           sB = s1 + ds * tMax;
         }
+      }
+      if (isHoleLoop && crossedZero) {
+        // Exact entry-side solid-vs-void check (no slope heuristic!): if open hole void sits immediately
+        // in front of `s = 0` at `vEntry`, this edge is an entry lug/step flank (skip so the bridge
+        // extends past the recess); if solid sits in front of `s = 0`, this is an opposing cavity wall!
+        const vEntry = sA < sB ? v1 + dv * tMin : v1 + dv * tMax;
+        const pFront = {
+          x: b.x - ux * 1e-3 + nHatX * vEntry,
+          y: b.y - uy * 1e-3 + nHatY * vEntry,
+        };
+        if (pointInPolygon(pFront, holePts)) continue;
       }
 
       const vA = v1 + dv * tMin;
@@ -1892,9 +1901,9 @@ function bridgeEndWallClearance(
         const sLead = leadIsA ? sA : sB;
         const vLead = leadIsA ? vA : vB;
         if (!checkCandidate(sLead, vLead, isHoleLoop)) {
-          // For sharp opposing V-cavity tips (e.g. a 15 mm edge grazed at its tip), probe small FIXED
-          // physical offsets (2 um, 10 um, 50 um — never 5% of edge length!) along the clipped edge,
-          // only when the leading endpoint already sits behind solid material.
+          // For sharp opposing V-cavity tips (e.g. a 500 mm edge grazed at its tip), probe small FIXED
+          // physical offsets (2 um, 10 um, 50 um) along the clipped edge (converting mm -> original edge
+          // parameter via `offMm * dtSpan / clippedLen === offMm / origLen`), only when `beforeLead` is solid.
           const stepLead = Math.min(1e-3, sLead * 0.4);
           const beforeLead = {
             x: b.x + ux * (sLead - stepLead) + nHatX * vLead,
@@ -1905,7 +1914,7 @@ function bridgeEndWallClearance(
             const clippedLen = Math.hypot(ds * dtSpan, dv * dtSpan);
             if (clippedLen > 1e-6 && dtSpan > 1e-12) {
               for (const offMm of [2e-3, 1e-2, 5e-2]) {
-                const dt = Math.min(dtSpan * 0.5, offMm / clippedLen);
+                const dt = Math.min(dtSpan * 0.5, (offMm * dtSpan) / clippedLen);
                 const tProbe = leadIsA ? tMin + dt : tMax - dt;
                 if (checkCandidate(s1 + ds * tProbe, v1 + dv * tProbe, isHoleLoop)) break;
               }
@@ -2127,19 +2136,30 @@ function findBestBridgeSpans(
     totalPerim += edgeLen;
   }
 
-  const stepA = Math.max(1, Math.floor(anchors.length / 72));
-  const stepH = Math.max(1, Math.floor(holePts.length / 96));
+  const stepA = Math.max(1, Math.floor(anchors.length / 144));
+  const hLen = holePts.length;
 
-  // Evaluate distance from candidate island anchors to the enclosing hole boundary
+  // Evaluate distance from candidate island anchors to EVERY real edge of the enclosing hole boundary
+  // (never chord-skipping `holePts` with a stride, which could target phantom chords in empty void!).
   const candidates: Array<{ arcPos: number; a: Point2D; b: Point2D; d: number; clearOk: boolean; edgeClearance: number }> = [];
   for (let i = 0; i < anchors.length; i += stepA) {
     const anc = anchors[i];
     const pi = anc.pt;
     let bestD = Infinity;
     let bestB: Point2D = holePts[0];
-    for (let h = 0; h < holePts.length; h += stepH) {
+    for (let h = 0; h < hLen; h++) {
       const h1 = holePts[h];
-      const h2 = holePts[(h + stepH) % holePts.length];
+      const h2 = holePts[(h + 1) % hLen];
+      if (bestD < Infinity) {
+        if (
+          (h1.x > pi.x + bestD && h2.x > pi.x + bestD) ||
+          (h1.x < pi.x - bestD && h2.x < pi.x - bestD) ||
+          (h1.y > pi.y + bestD && h2.y > pi.y + bestD) ||
+          (h1.y < pi.y - bestD && h2.y < pi.y - bestD)
+        ) {
+          continue;
+        }
+      }
       const res = pointToSegDist(pi, h1, h2);
       if (res.d <= 1e-3 || res.d >= bestD) continue;
       const ux = (res.closest.x - pi.x) / res.d;
@@ -2317,6 +2337,8 @@ export function prepareAiForLaser(
     entity: CadEntity;
     sourceLayer: string;
     layerVisible: boolean;
+    parentHiddenLayer?: string;
+    hiddenByNestedInsert?: boolean;
     isTextOrAnno: boolean;
   }
 
@@ -2344,7 +2366,13 @@ export function prepareAiForLaser(
     return st;
   };
 
-  const pushRaw = (e: CadEntity, sourceLayer: string, layerVisible: boolean) => {
+  const pushRaw = (
+    e: CadEntity,
+    sourceLayer: string,
+    layerVisible: boolean,
+    parentHiddenLayer?: string,
+    hiddenByNestedInsert?: boolean,
+  ) => {
     if (e.visible === false) return;
     const st = touchLayer(sourceLayer);
     st.entityCount++;
@@ -2355,10 +2383,10 @@ export function prepareAiForLaser(
       const scaled = Math.abs(toMm - 1) > 1e-9 ? scaleEntity(e, toMm, { x: 0, y: 0 }) : e;
       if (isEntityClosed(scaled)) st.closedCount++;
       else st.openCount++;
-      rawItems.push({ entity: scaled, sourceLayer, layerVisible, isTextOrAnno: false });
+      rawItems.push({ entity: scaled, sourceLayer, layerVisible, parentHiddenLayer, hiddenByNestedInsert, isTextOrAnno: false });
     } else {
       st.textCount++;
-      rawItems.push({ entity: e, sourceLayer, layerVisible, isTextOrAnno: true });
+      rawItems.push({ entity: e, sourceLayer, layerVisible, parentHiddenLayer, hiddenByNestedInsert, isTextOrAnno: true });
     }
   };
 
@@ -2372,10 +2400,21 @@ export function prepareAiForLaser(
       try {
         const exploded = explodeEntity(e, doc);
         if (exploded && exploded.length > 0) {
-          for (const child of exploded) {
+          if (!lVis) touchLayer(e.layer);
+          const visChecked =
+            lVis && (!e.clipPolygon || e.clipPolygon.length < 3)
+              ? resolveInsertEntities(e, doc, 0, new Set(), undefined, undefined, { applyLayerVisibility: true })
+              : null;
+          for (let ci = 0; ci < exploded.length; ci++) {
+            const child = exploded[ci];
             const cl = getLayer(doc, child.layer);
-            const cVis = lVis && (cl ? cl.visible && !cl.frozen : true);
-            pushRaw(child, child.layer === '0' ? e.layer : child.layer, cVis);
+            const nestedHiddenByLayer =
+              visChecked && visChecked.length === exploded.length
+                ? visChecked[ci].visible === false && child.visible !== false
+                : false;
+            const cVis = lVis && !nestedHiddenByLayer && (cl ? cl.visible && !cl.frozen : true);
+            const parentHiddenLayer = !lVis ? e.layer : undefined;
+            pushRaw(child, child.layer === '0' ? e.layer : child.layer, cVis, parentHiddenLayer, nestedHiddenByLayer);
           }
           continue;
         }
@@ -2433,6 +2472,23 @@ export function prepareAiForLaser(
     });
   }
 
+  const resolveItemRole = (item: RawItem): AiLaserRole => {
+    // Respect hidden parent/nested block instances and per-item visibility when
+    // `ignoreHiddenLayers` is enabled — even if the exploded child entity itself lives on a visible layer!
+    if (options.ignoreHiddenLayers) {
+      if (item.hiddenByNestedInsert) return 'ignore';
+      if (item.parentHiddenLayer) {
+        const parentOverride = options.layerRoles[item.parentHiddenLayer];
+        if (!(parentOverride && parentOverride !== 'auto')) return 'ignore';
+      }
+      if (!item.layerVisible) {
+        const override = options.layerRoles[item.sourceLayer];
+        if (!(override && override !== 'auto')) return 'ignore';
+      }
+    }
+    return layerRoleMap.get(item.sourceLayer) ?? 'cut';
+  };
+
   // 3. Apply optional Target Width Scaling BEFORE mm-based manufacturing ops (gap close, bridging, arc fitting, thin-web QA)
   // using exact analytic entity bounds over ALL CUT entities (closed AND unjoined open borders) so unjoined outlines
   // never explode on a small inner circle and curved targets hit exact physical mm size!
@@ -2440,7 +2496,7 @@ export function prepareAiForLaser(
   let initialActiveBBox: BBox | null = null;
   for (const item of rawItems) {
     if (item.isTextOrAnno) continue;
-    const role = layerRoleMap.get(item.sourceLayer) ?? 'cut';
+    const role = resolveItemRole(item);
     if (role === 'ignore') continue;
     const bb = entityExactBBox(item.entity, sampleTol);
     initialActiveBBox = unionBBox(initialActiveBBox, bb);
@@ -2474,7 +2530,7 @@ export function prepareAiForLaser(
   let engraveItems: CadEntity[] = [];
 
   for (const item of rawItems) {
-    const role = layerRoleMap.get(item.sourceLayer) ?? 'cut';
+    const role = resolveItemRole(item);
     if (!item.isTextOrAnno) {
       verticesBefore += countEntityVertices(item.entity);
       const sampled = sampleEntityPoints(item.entity, Math.max(0.08, sampleTol * 2));

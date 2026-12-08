@@ -2590,16 +2590,67 @@ class ContentInterpreter {
                   closed: true,
                 });
               }
-              // For fill+stroke (`B`/`B*`), check EACH filled subpath individually: if its visible inside-clip
-              // boundary is NOT covered by `emittedLoops` (e.g. partial fill cancellation or sub-micron curve),
-              // route it to the stroke-clipping pass as a stroke fallback (without inventing closing edges)!
-              const isPointNearLoops = (p: Point2D, loops: readonly Point2D[][]): boolean => {
+              // For fill+stroke (`B`/`B*`), check EACH filled subpath individually using exact 1D interval coverage:
+              // if ANY inside-clip stroked span is NOT fully covered by `emittedLoops` (e.g. partial fill
+              // cancellation, midpoint touching an emitted edge, or sub-micron curve), route it to the
+              // stroke-clipping pass as a stroke fallback (without inventing closing edges)!
+              const isSegCoveredByLoops = (p: Point2D, q: Point2D, loops: readonly Point2D[][], tol = 1e-3): boolean => {
+                const segLen = Math.hypot(q.x - p.x, q.y - p.y);
+                if (segLen <= 1e-5) {
+                  for (const loop of loops) {
+                    for (let i = 0; i < loop.length; i++) {
+                      if (pointToSegmentDistSq(p, loop[i], loop[(i + 1) % loop.length]) <= tol * tol) return true;
+                    }
+                  }
+                  return false;
+                }
+                const ux = (q.x - p.x) / segLen;
+                const uy = (q.y - p.y) / segLen;
+                const intervals: Array<[number, number]> = [];
                 for (const loop of loops) {
                   for (let i = 0; i < loop.length; i++) {
-                    if (pointToSegmentDistSq(p, loop[i], loop[(i + 1) % loop.length]) <= 1e-4) return true;
+                    const e1 = loop[i];
+                    const e2 = loop[(i + 1) % loop.length];
+                    const d1x = e1.x - p.x;
+                    const d1y = e1.y - p.y;
+                    const d2x = e2.x - p.x;
+                    const d2y = e2.y - p.y;
+                    const s1 = d1x * ux + d1y * uy;
+                    const perp1 = -d1x * uy + d1y * ux;
+                    const s2 = d2x * ux + d2y * uy;
+                    const perp2 = -d2x * uy + d2y * ux;
+                    if ((perp1 > tol && perp2 > tol) || (perp1 < -tol && perp2 < -tol)) continue;
+                    let tMin = 0;
+                    let tMax = 1;
+                    const dPerp = perp2 - perp1;
+                    if (Math.abs(dPerp) > 1e-12) {
+                      let ta = (-tol - perp1) / dPerp;
+                      let tb = (tol - perp1) / dPerp;
+                      if (ta > tb) {
+                        const tmp = ta;
+                        ta = tb;
+                        tb = tmp;
+                      }
+                      tMin = Math.max(tMin, ta);
+                      tMax = Math.min(tMax, tb);
+                      if (tMin > tMax + 1e-12) continue;
+                    }
+                    const sA = s1 + (s2 - s1) * tMin;
+                    const sB = s1 + (s2 - s1) * tMax;
+                    const lo = Math.max(0, Math.min(sA, sB) - tol);
+                    const hi = Math.min(segLen, Math.max(sA, sB) + tol);
+                    if (hi > lo) intervals.push([lo, hi]);
                   }
                 }
-                return false;
+                if (intervals.length === 0) return false;
+                intervals.sort((a, b) => a[0] - b[0]);
+                let covered = 0;
+                for (const [lo, hi] of intervals) {
+                  if (lo > covered + 1e-4) return false;
+                  if (hi > covered) covered = hi;
+                  if (covered >= segLen - 1e-4) return true;
+                }
+                return covered >= segLen - 1e-4;
               };
               for (let idx = 0; idx < filledPathIndices.length; idx++) {
                 const pi = filledPathIndices[idx];
@@ -2622,10 +2673,7 @@ class ContentInterpreter {
                 let hasUncoveredInClip = false;
                 for (const chain of clippedStrokeChains) {
                   for (let k = 0; k < chain.length - 1; k++) {
-                    const p = chain[k];
-                    const q = chain[k + 1];
-                    const mid = { x: (p.x + q.x) * 0.5, y: (p.y + q.y) * 0.5 };
-                    if (!isPointNearLoops(mid, emittedLoops)) {
+                    if (!isSegCoveredByLoops(chain[k], chain[k + 1], emittedLoops)) {
                       hasUncoveredInClip = true;
                       break;
                     }

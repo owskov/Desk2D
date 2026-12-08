@@ -1302,6 +1302,22 @@ describe('AIIMPORT — Adobe Illustrator (.ai) Importer', () => {
     const openClipped = partialCancelCrossOpenB.doc.entities.filter((e) => e.type === 'polyline' && !e.closed);
     expect(openClipped).toHaveLength(2);
 
+    // 7k. Clipped compound B/B* whose cancelled subpaths' segment midpoints touch emittedLoops still preserve ALL strokes (Neon R10 P2-2)!
+    for (const op of ['B', 'B*'] as const) {
+      const sub2 = op === 'B' ? '20 20 m 120 120 l 20 120 l h' : '20 20 m 20 120 l 120 120 l h';
+      const midTouchB = await importAiToCadDocument(
+        mkPdf(`q 0 0 150 150 re W n 0 0 0 rg 1 0 0 RG 1 w 20 20 m 20 120 l 120 120 l ${sub2} 20 70 m 180 70 l 180 120 l 20 120 l h ${op} Q`),
+        `MidpointTouch_${op}.ai`,
+      );
+      expect(midTouchB.vectorCount).toBe(3);
+      const minY = Math.min(
+        ...midTouchB.doc.entities.flatMap((e) =>
+          e.type === 'polyline' ? e.vertices.map((v) => v.y) : e.type === 'line' ? [e.p1.y, e.p2.y] : [Infinity],
+        ),
+      );
+      expect(minY).toBeLessThan(8); // visible strokes reaching y = 20 pt (~7.06 mm) survive!
+    }
+
     // 8. Overlapping CCW C-shapes forming O-ring where 2*Area(hole) === Area(overlap) (Neon P2-1): normalized 4+4 O-ring!
     // Left C: outer [10..60, 10..70], cutout [30..60, 30..50] -> area = 50*60 - 30*20 = 2400
     // Right C: outer [40..90, 10..70], cutout [40..70, 30..50] -> area = 2400

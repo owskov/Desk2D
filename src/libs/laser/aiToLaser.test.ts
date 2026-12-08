@@ -1411,5 +1411,151 @@ describe('AI-to-Laser Studio Engine (aiToLaser.ts)', () => {
       );
       expect(vTipSolid).toBe(false);
     }
+
+    // 13. 500 mm ultra-long V-cavity edges (`offMm * dtSpan / clippedLen` parameter conversion, Sol R10 P2-1)!
+    for (const deg of [0, 45, 90]) {
+      const rad = (deg * Math.PI) / 180;
+      const cos = Math.cos(rad);
+      const sin = Math.sin(rad);
+      const rot = (pts: Array<{ x: number; y: number }>) =>
+        pts.map((p) => ({ x: p.x * cos - p.y * sin, y: p.x * sin + p.y * cos }));
+      const longVDoc = createBlankDocument(`LongV500_${deg}`, 'mm');
+      longVDoc.entities = [
+        { ...makeRectPolyline(0, 0, 520, 530, '0'), vertices: rot([{ x: 0, y: 0 }, { x: 520, y: 0 }, { x: 520, y: 530 }, { x: 0, y: 530 }]) },
+        {
+          ...makeRectPolyline(0, 0, 520, 530, '0'),
+          vertices: rot([
+            { x: 10, y: 10 }, { x: 50, y: 10 }, { x: 50, y: 510 }, { x: 500, y: 510 },
+            { x: 500, y: 500 }, { x: 50.15, y: 39.05 }, { x: 500, y: 450 }, { x: 500, y: 10 },
+            { x: 510, y: 10 }, { x: 510, y: 520 }, { x: 10, y: 520 },
+          ]),
+        },
+        { ...makeRectPolyline(0, 0, 10, 10, '0'), vertices: rot([{ x: 35, y: 36 }, { x: 45, y: 36 }, { x: 45, y: 44 }, { x: 35, y: 44 }]) },
+      ];
+      const longVRes = prepareAiForLaser(longVDoc, {
+        ...getAiLaserPreset('exact-curves'),
+        floatingIslands: 'bridge',
+        bridgeCount: 1,
+        bridgeWidthMm: 2.0,
+      });
+      const probe = rot([{ x: 50.2, y: 39.0985 }])[0];
+      const longVSolid = longVRes.cutEntities.reduce(
+        (v, e) => (e.type === 'polyline' && e.closed && pip(probe, e.vertices) ? !v : v),
+        false,
+      );
+      expect(longVSolid).toBe(false);
+    }
+
+    // 14. Hidden block instance (`HiddenInst` layer visible=false) containing visible `Cut` geometry emits 0 CUT contours (Sol R10 P2-2)!
+    const hiddenBlockDoc = createBlankDocument('HiddenBlockInsert', 'mm');
+    hiddenBlockDoc.layers.push(
+      { name: 'Cut', color: '#ef4444', linetype: 'CONTINUOUS', lineweight: 0.1, visible: true, locked: false, frozen: false, printable: true },
+      { name: 'HiddenInst', color: '#888888', linetype: 'CONTINUOUS', lineweight: 0.1, visible: false, locked: false, frozen: false, printable: true },
+    );
+    hiddenBlockDoc.blocks['TestPart'] = {
+      name: 'TestPart',
+      basePoint: { x: 0, y: 0 },
+      entities: [makeRectPolyline(0, 0, 20, 20, 'Cut', '#ef4444')],
+    };
+    hiddenBlockDoc.entities = [
+      {
+        id: createId(),
+        type: 'insert',
+        blockName: 'TestPart',
+        position: { x: 10, y: 10 },
+        scaleX: 1,
+        scaleY: 1,
+        rotation: 0,
+        layer: 'HiddenInst',
+        color: 'BYLAYER',
+        linetype: 'CONTINUOUS',
+        lineweight: 0.1,
+        ltscale: 1,
+        visible: true,
+      },
+    ];
+    const hiddenBlockRes = prepareAiForLaser(hiddenBlockDoc, {
+      ...getAiLaserPreset('auto'),
+      ignoreHiddenLayers: true,
+    });
+    expect(hiddenBlockRes.cutEntities.length).toBe(0);
+    expect(hiddenBlockRes.stats.hiddenSkipped).toBe(1);
+
+    // 15. High-vertex holes (299-vert D-hole & 192-vert R=600 circle) NEVER chord-skip into phantom void (Neon R10 P1)!
+    const denseDHoleDoc = createBlankDocument('DenseDHole299', 'mm');
+    const denseDHolePts: Array<{ x: number; y: number }> = [];
+    for (let k = 0; k < 297; k++) {
+      const a = Math.PI / 2 + (Math.PI * k) / 296;
+      denseDHolePts.push({ x: 50 + 40 * Math.cos(a), y: 60 + 40 * Math.sin(a) });
+    }
+    denseDHolePts.push({ x: 100, y: 20 }, { x: 100, y: 100 });
+    denseDHoleDoc.entities = [
+      makeRectPolyline(0, 0, 120, 120, '0'),
+      { ...makeRectPolyline(0, 0, 120, 120, '0'), vertices: denseDHolePts },
+      makeRectPolyline(60, 65, 12, 12, '0'),
+    ];
+    const denseDHoleRes = prepareAiForLaser(denseDHoleDoc, {
+      ...getAiLaserPreset('exact-curves'),
+      floatingIslands: 'bridge',
+      bridgeCount: 1,
+      bridgeWidthMm: 2.0,
+    });
+    expect(denseDHoleRes.stats.floatingIslandsAfter).toBe(0);
+    expect(denseDHoleRes.ready).toBe(true);
+
+    const bigCircleHoleDoc = createBlankDocument('BigCircleHole192', 'mm');
+    const mkCirclePoly = (r: number, n: number) =>
+      Array.from({ length: n }, (_, k) => {
+        const a = (2 * Math.PI * k) / n;
+        return { x: r * Math.cos(a), y: r * Math.sin(a) };
+      });
+    bigCircleHoleDoc.entities = [
+      { ...makeRectPolyline(0, 0, 10, 10, '0'), vertices: mkCirclePoly(700, 64) },
+      { ...makeRectPolyline(0, 0, 10, 10, '0'), vertices: mkCirclePoly(600, 192) },
+      { ...makeRectPolyline(0, 0, 10, 10, '0'), vertices: mkCirclePoly(500, 64) },
+    ];
+    const bigCircleHoleRes = prepareAiForLaser(bigCircleHoleDoc, {
+      ...getAiLaserPreset('exact-curves'),
+      floatingIslands: 'bridge',
+      bridgeCount: 2,
+      bridgeWidthMm: 0.6,
+    });
+    expect(bigCircleHoleRes.stats.floatingIslandsAfter).toBe(0);
+    expect(bigCircleHoleRes.ready).toBe(true);
+
+    // 16. Shallowly-slanted opposing C-hole back arm (|dv|=0.138*|ds|) behind x=49.7 solid step is NEVER punctured (Neon R10 P2-3)!
+    for (const deg of [0, 45, 90]) {
+      const rad = (deg * Math.PI) / 180;
+      const cos = Math.cos(rad);
+      const sin = Math.sin(rad);
+      const rot = (pts: Array<{ x: number; y: number }>) =>
+        pts.map((p) => ({ x: p.x * cos - p.y * sin, y: p.x * sin + p.y * cos }));
+      const shallowBackDoc = createBlankDocument(`ShallowBackArm_${deg}`, 'mm');
+      shallowBackDoc.entities = [
+        { ...makeRectPolyline(0, 0, 100, 100, '0'), vertices: rot([{ x: 0, y: 0 }, { x: 100, y: 0 }, { x: 100, y: 100 }, { x: 0, y: 100 }]) },
+        {
+          ...makeRectPolyline(0, 0, 100, 100, '0'),
+          vertices: rot([
+            { x: 10, y: 10 }, { x: 85, y: 10 }, { x: 85, y: 85 }, { x: 60, y: 85 },
+            { x: 60, y: 52.35 }, { x: 49.9, y: 50.95 }, { x: 60, y: 49.55 }, { x: 70, y: 49.55 },
+            { x: 70, y: 20 }, { x: 50, y: 20 }, { x: 50, y: 50.85 }, { x: 49.7, y: 50.85 },
+            { x: 49.7, y: 85 }, { x: 10, y: 85 },
+          ]),
+        },
+        { ...makeRectPolyline(0, 0, 10, 10, '0'), vertices: rot([{ x: 43, y: 48 }, { x: 49, y: 48 }, { x: 49, y: 52 }, { x: 43, y: 52 }]) },
+      ];
+      const shallowBackRes = prepareAiForLaser(shallowBackDoc, {
+        ...getAiLaserPreset('exact-curves'),
+        floatingIslands: 'bridge',
+        bridgeCount: 1,
+        bridgeWidthMm: 2.0,
+      });
+      const probe = rot([{ x: 50.4, y: 50.95 }])[0];
+      const shallowBackSolid = shallowBackRes.cutEntities.reduce(
+        (v, e) => (e.type === 'polyline' && e.closed && pip(probe, e.vertices) ? !v : v),
+        false,
+      );
+      expect(shallowBackSolid).toBe(false);
+    }
   });
 });
