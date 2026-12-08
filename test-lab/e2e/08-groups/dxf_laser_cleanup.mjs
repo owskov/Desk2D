@@ -498,13 +498,19 @@ export default {
         assert(await cell(matching.last(), 'kept').innerText() === '2', 'inspection alone preserves the export');
         await capture('batch-layer-highlight');
         const remove = panel.getByRole('checkbox', { name: /^Remove layer SHOP_A from the batch$/i });
+        const waitForCutCount = (expected) => page.waitForFunction((count) => {
+          const row = document.querySelector('[data-testid="bfs-row"][data-file="supplier_2.dxf"]');
+          return row && ['ready', 'warning'].includes(row.dataset.status) &&
+            row.querySelector('td[data-col="kept"]')?.textContent === count;
+        }, expected);
         await remove.check();
+        await waitForCutCount('1');
         await waitAllProcessed(3);
-        assert(await cell(matching.last(), 'kept').innerText() === '1', 'removal updates the preview and output count');
         await remove.uncheck();
+        await waitForCutCount('2');
         await waitAllProcessed(3);
-        assert(await cell(matching.last(), 'kept').innerText() === '2', 'clearing Remove restores the result');
         await remove.check();
+        await waitForCutCount('1');
         await waitAllProcessed(3);
         const layerZip = path.join(tmp, 'layers.zip');
         await clickedDownload(layerZip);
