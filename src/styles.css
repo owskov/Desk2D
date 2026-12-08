@@ -1284,6 +1284,10 @@ html, body, #root {
   background: var(--accent);
   color: var(--text-on-accent);
 }
+.cli-opt-chip[aria-pressed='true'] {
+  border-color: var(--text-main);
+  font-weight: 700;
+}
 .cli-color-swatch {
   display: inline-block;
   width: 10px;
