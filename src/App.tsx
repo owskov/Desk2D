@@ -6966,6 +6966,7 @@ export const App: React.FC = () => {
               <CompareResultsPanel
                 session={currentTab.compareSession}
                 doc={doc}
+                hasActiveCommand={Boolean(activeCommand)}
                 comparedDoc={(() => {
                   // Another tab (never this one: a "Save As" revision keeps the same id), preferring the same name.
                   const s = currentTab.compareSession;

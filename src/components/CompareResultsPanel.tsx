@@ -96,6 +96,7 @@ export function fitWindowBesidePanel(
 interface CompareResultsPanelProps {
   session: CompareSession;
   doc: CadDocument;
+  hasActiveCommand: boolean;
   comparedDoc: CadDocument | null;
   onChangeSession: (next: CompareSession | null) => void;
   onCommitDoc: (patch: (d: CadDocument) => CadDocument, pushUndo?: boolean, opts?: { onOutcome: (applied: boolean) => void }) => void;
@@ -119,6 +120,7 @@ const FILTERS: Array<{ key: CompareFilterKind; label: string }> = [
 export const CompareResultsPanel: React.FC<CompareResultsPanelProps> = ({
   session,
   doc,
+  hasActiveCommand,
   comparedDoc,
   onChangeSession,
   onCommitDoc,
@@ -136,6 +138,7 @@ export const CompareResultsPanel: React.FC<CompareResultsPanelProps> = ({
   useEffect(() => setImportPreview(null), previewBasis);
   // Checked while rendering too, so a stale confirmation is never shown for even one frame after a change.
   const importPreview = storedPreview && storedPreview.basis.every((v, i) => v === previewBasis[i]) ? storedPreview : null;
+  const panelRef = useRef<HTMLDivElement | null>(null);
   const copyButtonRef = useRef<HTMLButtonElement>(null);
   const restoreCopyFocus = useRef(false);
   const cancelCopy = useCallback(() => {
@@ -149,6 +152,7 @@ export const CompareResultsPanel: React.FC<CompareResultsPanelProps> = ({
       // Let focused editors and overlays handle Escape before the Copy confirmation.
       if (document.querySelector('.modal-backdrop:not(.modal-docked-host), [aria-modal="true"], .cad-context-menu, .ribbon-slideout')) return;
       const target = event.target;
+      if (hasActiveCommand && !(target instanceof Node && panelRef.current?.contains(target))) return;
       if (target instanceof HTMLElement && (
         target.closest('.ai-dock, .modal-docked') ||
         (target.closest('.cad-dock-panel') &&
@@ -160,7 +164,7 @@ export const CompareResultsPanel: React.FC<CompareResultsPanelProps> = ({
     };
     document.addEventListener('keydown', onEscape);
     return () => document.removeEventListener('keydown', onEscape);
-  }, [importPreview, cancelCopy]);
+  }, [importPreview, hasActiveCommand, cancelCopy]);
   useEffect(() => {
     if (!importPreview && restoreCopyFocus.current) {
       restoreCopyFocus.current = false;
@@ -224,7 +228,6 @@ export const CompareResultsPanel: React.FC<CompareResultsPanelProps> = ({
   const removedCount = newer ? shown.onlyInB.length : shown.onlyInA.length;
   const addedCount = newer ? shown.onlyInA.length : shown.onlyInB.length;
 
-  const panelRef = useRef<HTMLDivElement | null>(null);
   const zoomToChanges = () => {
     const win = compareChangeWindow(shown, doc, comparedDoc);
     if (!win) return;

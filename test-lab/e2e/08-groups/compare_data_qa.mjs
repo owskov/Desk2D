@@ -237,8 +237,32 @@ export default {
           await dialog.waitFor({ state: 'hidden' });
           await cancelCopyFromIdleCli();
         }
+        await copyAdded.click();
+        await submitCli(page, 'LINE');
+        await page.mouse.click(canvasPoint.x, canvasPoint.y);
+        const prompt = page.getByTestId('cli-prompt');
+        await prompt.filter({ hasText: /next point/i }).waitFor();
+        assert(await cli.evaluate((input) => document.activeElement !== input),
+          'Placing the first point should leave focus outside the command input');
+        await page.keyboard.press('Escape');
+        const activeCommandRow = page.locator('.cli-input-row-active');
+        await activeCommandRow.waitFor({ state: 'hidden' });
+        assert(await confirmImport.isVisible(), 'Escape after a canvas click closed Copy before cancelling LINE');
+        await page.keyboard.press('Escape');
+        await confirmImport.waitFor({ state: 'hidden' });
+        await page.waitForFunction(() => document.activeElement?.classList.contains('compare-import-btn'), null, { timeout: 3000 });
+
+        await copyAdded.click();
+        await submitCli(page, 'LINE');
+        await activeCommandRow.waitFor();
+        await confirmImport.getByRole('button', { name: 'Cancel' }).focus();
+        await page.keyboard.press('Escape');
+        await confirmImport.waitFor({ state: 'hidden' });
+        assert(await activeCommandRow.isVisible(), 'Escape on the Copy Cancel button also cancelled LINE');
+        await page.keyboard.press('Escape');
+        await activeCommandRow.waitFor({ state: 'hidden' });
         assert(JSON.stringify((await getActiveDoc(page)).entities) === JSON.stringify(entitiesBeforeEscape),
-          'Dismissing the context menus or Copy confirmation changed the drawing');
+          'Cancelling LINE or dismissing the context menus or Copy confirmation changed the drawing');
         await copyAdded.click();
         assert(await confirmImport.isVisible(), 'Copy did not reopen the confirmation after Escape');
         const wheelIsFree = await panel.evaluate((card) =>
