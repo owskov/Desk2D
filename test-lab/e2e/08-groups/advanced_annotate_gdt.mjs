@@ -948,6 +948,55 @@ async function runWorkflow(ctx, page) {
       await waitRaf(page);
       assert((await byId(unbroken.id)).breaks.length === 2, 'Redo did not restore both automatic gaps');
 
+      // Real crossings at internal vertices and sampled ellipse axes, plus an extension stroke.
+      await startBlankViaRibbon(page);
+      await cli('DIMLINEAR', '10,0', '110,0', '60,-10');
+      await cli('PLINE', '25,-20', '25,-10', '25,0', '');
+      await cli('ELLIPSE', '50,-10', '55,-10', '50,0');
+      await cli('LINE', '5,-5', '15,-5', '');
+      await cli('ZOOM', 'W', '-15,-40', '115,20');
+      await annotate();
+      const internalDim = (await ents('dimension'))[0];
+      const beforeVertexGap = await scenePixel(24.5, -10);
+      const beforeExtensionGap = await scenePixel(10, -6);
+      await clickRibbonTool(page, /^Dim Break$/i);
+      await clickChip(page, /^Automatic/);
+      await waitForNoCommand(page);
+      await page.keyboard.press('Escape');
+      await waitRaf(page);
+      const internalBreaks = (await byId(internalDim.id)).breaks ?? [];
+      for (const [x, y] of [[25, -10], [45, -10], [55, -10], [10, -5]]) {
+        assert(internalBreaks.some((p) => Math.hypot(p.x - x, p.y - y) < 1e-5), `Missing automatic internal/extension crossing ${x},${y}: ${JSON.stringify(internalBreaks)}`);
+      }
+      assert(internalBreaks.length === 4, 'Internal primitive boundaries produced duplicate automatic gaps');
+      const afterVertexGap = await scenePixel(24.5, -10);
+      const afterExtensionGap = await scenePixel(10, -6);
+      await screenshot('Automatic-internal-and-extension-crossings');
+      assert(beforeVertexGap.slice(0, 3).some((c, i) => Math.abs(c - afterVertexGap[i]) > 25), 'Polyline vertex gap is not visible');
+      assert(beforeExtensionGap.slice(0, 3).some((c, i) => Math.abs(c - afterExtensionGap[i]) > 25), `Automatic extension-line gap is not visible: ${beforeExtensionGap} -> ${afterExtensionGap}`);
+      await page.keyboard.press('Control+Z');
+      await waitRaf(page);
+      assert(((await byId(internalDim.id)).breaks ?? []).length === 0, 'One Undo did not restore all four internal/extension crossings');
+
+      // A typed manual point at an angular arc start must not wrap its 90° arc into a circle.
+      await startBlankViaRibbon(page);
+      await cli('DIMANGULAR', '0,0', '100,0', '0,100', '50,0');
+      await cli('ZOOM', 'W', '-65,-65', '115,115');
+      await annotate();
+      const angular = (await ents('dimension'))[0];
+      const arcDiagonal = 50 / Math.sqrt(2);
+      const outsideArcPoints = [[arcDiagonal, -arcDiagonal], [-arcDiagonal, arcDiagonal], [-arcDiagonal, -arcDiagonal]];
+      const outsideArcBefore = await Promise.all(outsideArcPoints.map(([x, y]) => scenePixel(x, y)));
+      await clickRibbonTool(page, /^Dim Break$/i);
+      await submitCli(page, '50,0');
+      await waitForNoCommand(page);
+      await page.keyboard.press('Escape');
+      await waitRaf(page);
+      assert((await byId(angular.id)).breaks.length === 1, 'Typed DIMBREAK coordinates were not accepted');
+      const outsideArcAfter = await Promise.all(outsideArcPoints.map(([x, y]) => scenePixel(x, y)));
+      assert(outsideArcAfter.every((pixel, k) => pixel.slice(0, 3).every((c, i) => Math.abs(c - outsideArcBefore[k][i]) < 10)), 'Arc-start break drew outside the original quarter arc');
+      await screenshot('DIMBREAK-typed-arc-start');
+
       await annotate();
       await clickRibbonTool(page, /^GD&T Tol$/i);
       const dialog = page.getByRole('dialog');
@@ -980,7 +1029,7 @@ async function runWorkflow(ctx, page) {
       await dialog.getByLabel(/Leader arrow to the feature/).uncheck();
       await placeFromDialog(/Place on Canvas/i);
       const frameIds = await idsOf('tolerance');
-      await clickWorld(10, 15);
+      await clickWorld(10, -20);
       await waitForNoCommand(page);
       const [tol] = await newest('tolerance', frameIds);
       assert(tol?.rawRows?.length === 2 && tol.rawRows[0][0] === '⊥' && tol.rawRows[1][0] === '∥' && tol.rawRows[0].includes('CⓂ') && tol.rawRows[1].includes('D'), `Built GD&T rows incorrect: ${JSON.stringify(tol?.rawRows)}`);

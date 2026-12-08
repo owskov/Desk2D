@@ -58,4 +58,30 @@ describe('DIMBREAK export parity', () => {
     expect(labels(broken.doc)).toEqual(labels(plain.doc));
     expect(broken.vectorCount).toBe(plain.vectorCount + 1);
   });
+
+  it.each([{ x: 50, y: 0 }, { x: 50, y: -1e-8 }])('SVG and PDF keep a quarter arc when a manual break lies at its start: %s', async (point) => {
+    const doc = createBlankDocument('Angular start gap', 'mm');
+    const base = { layer: '0', color: '#008800', linetype: 'BYLAYER' as const, lineweight: 0.25, ltscale: 1 };
+    const dimension: DimensionEntity = { ...base, id: 'angle', type: 'dimension', dimType: 'angular',
+      p1: { x: 0, y: 0 }, p2: { x: 100, y: 0 }, p3: { x: 0, y: 100 }, textPos: { x: 50, y: 0 }, breaks: [point] };
+    doc.entities = [dimension];
+    const svg = exportDocumentToSvg(doc, { background: false });
+    const strokes = [...svg.matchAll(/<line x1="([^"]+)" y1="([^"]+)" x2="([^"]+)" y2="([^"]+)"/g)]
+      .map((match) => match.slice(1).map(Number));
+    expect(strokes.length).toBeLessThan(50);
+    for (const [x1, y1, x2, y2] of strokes) {
+      expect([x1, y1, x2, y2].every(Number.isFinite)).toBe(true);
+      // SVG inverts world Y. The dimension must remain in the first world quadrant.
+      expect(Math.min(x1, x2)).toBeGreaterThanOrEqual(-1e-6);
+      expect(Math.max(y1, y2)).toBeLessThanOrEqual(1e-6);
+    }
+    const imported = await importPdfToCadDocument(exportDocumentToPdf(doc, doc.layouts[0]));
+    const plainDoc = { ...doc, entities: [{ ...dimension, breaks: undefined }] };
+    const plain = await importPdfToCadDocument(exportDocumentToPdf(plainDoc, plainDoc.layouts[0]));
+    // A quarter arc uses fewer than 50 stroke pieces; the previous wrap generated a near-full circle.
+    expect(imported.vectorCount).toBeLessThan(70);
+    expect(imported.vectorCount).toBeGreaterThan(plain.vectorCount - 5);
+    const labels = (drawing: CadDocument) => drawing.entities.flatMap((e) => e.type === 'text' ? [e.text] : []);
+    expect(labels(imported.doc)).toEqual(labels(plain.doc));
+  });
 });

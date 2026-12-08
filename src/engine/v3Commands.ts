@@ -2578,10 +2578,10 @@ export function tryStartV3Command(
           name: 'DIMBREAK',
           step: 0,
           prompt: pre
-            ? (da ? `DIMBREAK: Automatisk ved krydsninger på ${preAll.length} valgte mål, eller klik på det første måls linje for et manuelt brud:` : `DIMBREAK: Automatically break crossings on ${preAll.length} selected dimension(s), or click the first dimension line for a manual gap:`)
+            ? (da ? `DIMBREAK: Automatisk ved krydsninger på ${preAll.length} ${preAll.length === 1 ? 'valgt' : 'valgte'} mål, eller klik på det første måls linje for et manuelt brud:` : `DIMBREAK: Automatically break crossings on ${preAll.length} selected dimension${preAll.length === 1 ? '' : 's'}, or click the first dimension line for a manual gap:`)
             : (da ? 'DIMBREAK: Automatisk ved krydsninger på alle synlige mål, eller klik på en mållinje for et manuelt brud:' : 'DIMBREAK: Automatically break crossings on all visible dimensions, or click a dimension line for a manual gap:'),
           options: [
-            { label: pre ? (da ? `Automatisk · ${preAll.length} valgte mål` : `Automatic · ${preAll.length} selected dimension${preAll.length === 1 ? '' : 's'}`) : (da ? 'Automatisk · alle synlige mål' : 'Automatic · all visible dimensions'), keyword: 'AUTO' },
+            { label: pre ? (da ? `Automatisk · ${preAll.length} ${preAll.length === 1 ? 'valgt' : 'valgte'} mål` : `Automatic · ${preAll.length} selected dimension${preAll.length === 1 ? '' : 's'}`) : (da ? 'Automatisk · alle synlige mål' : 'Automatic · all visible dimensions'), keyword: 'AUTO' },
             { label: da ? 'Annuller' : 'Cancel', keyword: 'CANCEL' },
           ],
           points: [],
@@ -3122,7 +3122,8 @@ export function tryHandleV3CommandInput(
       const da = paramLang() === 'da';
       if (kw === 'CANCEL' || kw === 'ANNULLER') return { nextState: null };
       if (kw !== 'AUTO' && kw !== 'AUTOMATIC' && kw !== 'AUTOMATISK' && kw !== 'A') {
-        return { nextState: state, logs: [da ? 'DIMBREAK: Vælg Automatisk, eller klik på mållinjen til et manuelt brud.' : 'DIMBREAK: Choose Automatic, or click the dimension line for a manual gap.'] };
+        // Coordinates and transparent M2P/FROM modifiers belong to the shared point parser.
+        return kw ? null : { nextState: state, logs: [da ? 'DIMBREAK: Vælg Automatisk, eller klik på mållinjen til et manuelt brud.' : 'DIMBREAK: Choose Automatic, or click the dimension line for a manual gap.'] };
       }
       const onlyIds = state.entityIds?.length ? new Set(state.entityIds) : undefined;
       const result = breakDimensionsAtCrossings(doc, onlyIds);

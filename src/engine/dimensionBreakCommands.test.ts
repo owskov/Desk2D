@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { createBlankDocument, type CadDocument, type CadEntity, type DimensionEntity } from '@core/index';
 import { handleCommandInput, handleCommandPoint, startCommand } from './commandRunner';
 
@@ -61,6 +61,65 @@ describe('DIMBREAK automatic command', () => {
     expect(cancel.docPatch).toBeUndefined();
     expect(cancel.pushUndo).not.toBe(true);
     expect(cancel.nextState).toBeNull();
+  });
+
+  it.each(['50,-10', '#50,-10'])('preserves typed absolute point input %s for a manual gap', (input) => {
+    const doc = crossingDrawing();
+    const state = startCommand('DIMBREAK', doc, new Set(['d1'])).nextState!;
+    const result = handleCommandInput(state, input, doc, null, 0.1);
+    expect(result.pushUndo).toBe(true);
+    expect(result.nextState).toBeNull();
+    expect(dimension(result.docPatch!(doc), 'd1').breaks).toEqual([{ x: 50, y: -10 }]);
+  });
+
+  it('preserves typed relative points using the command base point', () => {
+    const doc = crossingDrawing();
+    const state = { ...startCommand('DIMBREAK', doc, new Set(['d1'])).nextState!, basePoint: { x: 20, y: 5 } };
+    const result = handleCommandInput(state, '@30,-15', doc, null, 0.1);
+    expect(dimension(result.docPatch!(doc), 'd1').breaks).toEqual([{ x: 50, y: -10 }]);
+    expect(result.pushUndo).toBe(true);
+  });
+
+  it('supports M2P with two typed points before making the manual gap', () => {
+    const doc = crossingDrawing();
+    let state = startCommand('DIMBREAK', doc, new Set(['d1'])).nextState!;
+    state = handleCommandInput(state, 'M2P', doc, null, 0.1).nextState!;
+    expect(state.pointModifier?.kind).toBe('m2p');
+    const first = handleCommandInput(state, '30,-20', doc, null, 0.1);
+    expect(first.docPatch).toBeUndefined();
+    state = first.nextState!;
+    expect(state.pointModifier?.firstPoint).toEqual({ x: 30, y: -20 });
+    const result = handleCommandInput(state, '70,0', doc, null, 0.1);
+    expect(dimension(result.docPatch!(doc), 'd1').breaks).toEqual([{ x: 50, y: -10 }]);
+    expect(result.nextState).toBeNull();
+  });
+
+  it('supports FROM with a typed base point and relative offset', () => {
+    const doc = crossingDrawing();
+    let state = startCommand('DIMBREAK', doc, new Set(['d1'])).nextState!;
+    state = handleCommandInput(state, 'FROM', doc, null, 0.1).nextState!;
+    expect(state.pointModifier?.kind).toBe('from');
+    const basePoint = handleCommandInput(state, '20,10', doc, null, 0.1);
+    expect(basePoint.docPatch).toBeUndefined();
+    state = basePoint.nextState!;
+    const result = handleCommandInput(state, '@30,-20', doc, null, 0.1);
+    expect(dimension(result.docPatch!(doc), 'd1').breaks).toEqual([{ x: 50, y: -10 }]);
+    expect(result.nextState).toBeNull();
+  });
+
+  it('uses Danish singular for one selected dimension and plural for several', () => {
+    vi.stubGlobal('window', { localStorage: { getItem: () => 'da' } });
+    try {
+      const doc = crossingDrawing();
+      const single = startCommand('DIMBREAK', doc, new Set(['d1'])).nextState!;
+      expect(single.options?.find((o) => o.keyword === 'AUTO')?.label).toBe('Automatisk · 1 valgt mål');
+      expect(single.prompt).toContain('1 valgt mål');
+      const multiple = startCommand('DIMBREAK', doc, new Set(['d1', 'd2'])).nextState!;
+      expect(multiple.options?.find((o) => o.keyword === 'AUTO')?.label).toBe('Automatisk · 2 valgte mål');
+      expect(multiple.prompt).toContain('2 valgte mål');
+    } finally {
+      vi.unstubAllGlobals();
+    }
   });
 
   it('automatic and manual gaps cannot change locked or hidden dimensions', () => {

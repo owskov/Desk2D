@@ -117,4 +117,116 @@ describe('automatic dimension crossings and physical stroke gaps', () => {
     expect(svg).toContain('<line x1="25" y1="20" x2="25" y2="-20"');
     expect(svg).not.toContain('<mask');
   });
+
+  it('finds an internal polyline node crossing, but does not break a free line endpoint touch', () => {
+    const doc = createBlankDocument();
+    doc.entities = [horizontal(), { ...base, id: 'polyline', type: 'polyline', closed: false,
+      vertices: [{ x: 25, y: -20 }, { x: 25, y: -10 }, { x: 25, y: 0 }] }];
+    const result = breakDimensionsAtCrossings(doc);
+    expect(result.addedCount).toBe(1);
+    expect(broken(result.doc, 'horizontal').breaks).toEqual([{ x: 25, y: -10 }]);
+    doc.entities = [horizontal(), { ...base, id: 'free-line', type: 'line', p1: { x: 25, y: -20 }, p2: { x: 25, y: -10 } }];
+    expect(breakDimensionsAtCrossings(doc)).toEqual({ doc, addedCount: 0, dimensionIds: [] });
+  });
+
+  it('finds both intersections at ellipse tessellation nodes', () => {
+    const doc = createBlankDocument();
+    doc.entities = [horizontal(), { ...base, id: 'ellipse', type: 'ellipse', center: { x: 50, y: -10 }, rx: 5, ry: 10, rotation: 0 }];
+    const result = breakDimensionsAtCrossings(doc);
+    const gaps = broken(result.doc, 'horizontal').breaks!;
+    expect(result.addedCount).toBe(2);
+    expect(gaps).toHaveLength(2);
+    for (const point of [{ x: 45, y: -10 }, { x: 55, y: -10 }]) {
+      expect(gaps.some((p) => dist(p, point) < 1e-6)).toBe(true);
+    }
+  });
+
+  it.each([undefined, new Set(['horizontal'])])('also automatically breaks the target’s own extension line (selection %s)', (selection) => {
+    const doc = createBlankDocument();
+    doc.entities = [horizontal(), { ...base, id: 'crossing', type: 'line', p1: { x: -5, y: -5 }, p2: { x: 5, y: -5 } }];
+    const result = breakDimensionsAtCrossings(doc, selection);
+    const dim = broken(result.doc, 'horizontal');
+    expect(result.addedCount).toBe(1);
+    expect(dim.breaks).toEqual([{ x: 0, y: -5 }]);
+    const strokes = dimensionStrokeSegments(dim, computeDimensionGeometry(dim, result.doc), result.doc);
+    expect(minStrokeDistance({ x: 0, y: -5 }, strokes)).toBeGreaterThan(0.5);
+    expect(minStrokeDistance({ x: 50, y: -10 }, strokes)).toBe(0);
+    expect(result.doc.entities[1]).toBe(doc.entities[1]);
+  });
+
+  it.each([{ x: 50, y: 0 }, { x: 50, y: -1e-8 }])('keeps an angular start break %s inside its original quarter arc', (point) => {
+    const doc = createBlankDocument();
+    const dim: DimensionEntity = { ...base, id: 'angle-start', type: 'dimension', dimType: 'angular',
+      p1: { x: 0, y: 0 }, p2: { x: 100, y: 0 }, p3: { x: 0, y: 100 }, textPos: { x: 50, y: 0 }, breaks: [point] };
+    const g = computeDimensionGeometry(dim, doc);
+    const strokes = dimensionStrokeSegments(dim, g, doc);
+    const originalLength = Math.PI * 50 / 2 + dist(g.ext1Start!, g.ext1End!) + dist(g.ext2Start!, g.ext2End!);
+    const remaining = strokes.reduce((sum, [a, b]) => sum + dist(a, b), 0);
+    expect(strokes.length).toBeLessThan(50);
+    expect(remaining).toBeLessThan(originalLength);
+    const gap = doc.dimStyle.arrowSize * doc.dimStyle.scale * 0.75;
+    // At the shared arc/extension start both incident strokes may be shortened.
+    expect(remaining).toBeGreaterThan(originalLength - 2 * gap - 0.1);
+    for (const p of strokes.flat()) {
+      expect(Number.isFinite(p.x) && Number.isFinite(p.y)).toBe(true);
+      expect(p.x).toBeGreaterThanOrEqual(-1e-6);
+      expect(p.y).toBeGreaterThanOrEqual(-1e-6);
+      const arcDistance = Math.abs(Math.hypot(p.x, p.y) - 50);
+      const extDistance = Math.min(closestPointOnSegment(p, g.ext1Start!, g.ext1End!).dist, closestPointOnSegment(p, g.ext2Start!, g.ext2End!).dist);
+      expect(Math.min(arcDistance, extDistance)).toBeLessThan(1e-6);
+    }
+  });
+
+  it('breaks a jogged radius crossing only once and honors an explicit other target', () => {
+    const doc = createBlankDocument();
+    const jogged: DimensionEntity = { ...base, id: 'a', type: 'dimension', dimType: 'jogged',
+      p1: { x: 0, y: 0 }, p2: { x: 100, y: 0 }, jogPoint: { x: 20, y: 30 }, textPos: { x: 60, y: 10 } };
+    const upright: DimensionEntity = { ...vertical('z'), p1: { x: 80, y: -20 }, p2: { x: 80, y: 20 }, textPos: { x: 85, y: 0 } };
+    doc.entities = [jogged, upright];
+    const result = breakDimensionsAtCrossings(doc);
+    expect(result.addedCount).toBe(1);
+    expect(broken(result.doc, 'a').breaks).toEqual([{ x: 85, y: 0 }]);
+    expect(broken(result.doc, 'z').breaks).toBeUndefined();
+    const selected = breakDimensionsAtCrossings(doc, new Set(['z']));
+    expect(selected.addedCount).toBe(1);
+    expect(broken(selected.doc, 'a')).toBe(jogged);
+    expect(broken(selected.doc, 'z').breaks).toEqual([{ x: 85, y: 0 }]);
+    const manual = { ...doc, entities: [jogged, { ...upright, breaks: [{ x: 85, y: 0 }] }] };
+    expect(breakDimensionsAtCrossings(manual)).toEqual({ doc: manual, addedCount: 0, dimensionIds: [] });
+    expect(breakDimensionsAtCrossings(manual, new Set(['a'])).addedCount).toBe(0); // Unselected manual gap already resolves the crossing.
+  });
+
+  it('prefers the main stroke over an extension regardless of entity order', () => {
+    const doc = createBlankDocument();
+    const main = horizontal('z');
+    const inner: DimensionEntity = { ...horizontal('a'), p1: { x: 20, y: 20 }, p2: { x: 80, y: 20 }, textPos: { x: 50, y: -20 } };
+    for (const entities of [[main, inner], [inner, main]]) {
+      const result = breakDimensionsAtCrossings({ ...doc, entities });
+      expect(result.addedCount).toBe(2);
+      expect(broken(result.doc, 'z').breaks).toEqual([{ x: 20, y: -10 }, { x: 80, y: -10 }]);
+      expect(broken(result.doc, 'a').breaks).toBeUndefined();
+    }
+    const withManual = { ...doc, entities: [{ ...main, breaks: [{ x: 50, y: -10 }] }, { ...inner, breaks: [{ x: 20, y: -10 }] }] };
+    const result = breakDimensionsAtCrossings(withManual);
+    expect(result.addedCount).toBe(1);
+    expect(broken(result.doc, 'z').breaks).toEqual([{ x: 50, y: -10 }, { x: 80, y: -10 }]);
+    expect(broken(result.doc, 'a').breaks).toEqual([{ x: 20, y: -10 }]);
+    expect(breakDimensionsAtCrossings(result.doc).addedCount).toBe(0);
+  });
+
+  it('resolves extension/extension crossings deterministically with selection precedence', () => {
+    const doc = createBlankDocument();
+    const h = horizontal('z');
+    const v: DimensionEntity = { ...vertical('a'), p1: { x: -10, y: -5 }, p2: { x: -10, y: 50 }, textPos: { x: 10, y: 20 } };
+    for (const entities of [[h, v], [v, h]]) {
+      const result = breakDimensionsAtCrossings({ ...doc, entities });
+      expect(result.addedCount).toBe(1);
+      expect(broken(result.doc, 'a').breaks).toEqual([{ x: 0, y: -5 }]);
+      expect(broken(result.doc, 'z').breaks).toBeUndefined();
+    }
+    const selected = breakDimensionsAtCrossings({ ...doc, entities: [h, v] }, new Set(['z']));
+    expect(selected.addedCount).toBe(1);
+    expect(broken(selected.doc, 'z').breaks).toEqual([{ x: 0, y: -5 }]);
+    expect(broken(selected.doc, 'a')).toBe(v);
+  });
 });
