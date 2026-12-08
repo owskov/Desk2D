@@ -194,9 +194,10 @@ export function createLiveWorksheet(
     filterTypes?: EntityType[];
     filterLayer?: string;
     columns?: string[];
+    omitEmptyLabel?: boolean;
   },
 ): TableEntity {
-  const columns = options?.columns ?? ['ID', 'Type', 'Layer', 'Label', 'Length', 'Area'];
+  const requestedColumns = options?.columns ?? ['ID', 'Type', 'Layer', 'Label', 'Length', 'Area'];
   const matching = doc.entities.filter((e) => {
     if (e.type === 'table') return false;
     // Engraving strokes from STROKEFONT (group "stroke_*") are text, not parts — also on Refresh.
@@ -206,12 +207,18 @@ export function createLiveWorksheet(
     return true;
   });
 
-  const rows: string[][] = [columns];
+  const rows: string[][] = [requestedColumns.slice()];
   const rowEntityIds: string[] = [];
   for (const e of matching) {
     rowEntityIds.push(e.id);
-    rows.push(formatWorksheetRow(e, doc, columns));
+    rows.push(formatWorksheetRow(e, doc, requestedColumns));
   }
+  const labelIndex = requestedColumns.indexOf('Label');
+  const deferredLabel = options?.omitEmptyLabel && labelIndex >= 0 && rows.every((row, i) => i === 0 || !row[labelIndex].trim());
+  if (deferredLabel) {
+    for (const row of rows) row.splice(labelIndex, 1);
+  }
+  const columns = rows[0];
 
   const h = doc.settings.textHeight || 10;
   return {
@@ -229,6 +236,7 @@ export function createLiveWorksheet(
       filterTypes: options?.filterTypes,
       filterLayer: options?.filterLayer,
       columns,
+      ...(deferredLabel ? { deferredLabel: true } : {}),
       bidirectional: true,
       rowEntityIds,
     },
@@ -270,15 +278,20 @@ function isValidCadColorInput(val: string): boolean {
 export function refreshLiveWorksheet(doc: CadDocument, tableId: string): CadDocument {
   const tbl = doc.entities.find((e): e is TableEntity => e.id === tableId && e.type === 'table');
   if (!tbl || !tbl.worksheetBinding) return doc;
+  const binding = tbl.worksheetBinding;
+  // Early preview worksheets hid Label without storing a flag. Their binding identifies
+  // the four-column layout even if the display title was renamed or re-encoded.
+  const deferredLabel = binding.deferredLabel ?? (binding.columns.join('|') === 'Type|Layer|Length|Area');
   const rebuilt = createLiveWorksheet(doc, tbl.position, {
     title: tbl.title,
-    filterTypes: tbl.worksheetBinding.filterTypes,
-    filterLayer: tbl.worksheetBinding.filterLayer,
-    columns: tbl.worksheetBinding.columns,
+    filterTypes: binding.filterTypes,
+    filterLayer: binding.filterLayer,
+    // Append the label column when it becomes meaningful so existing column indices stay valid.
+    columns: deferredLabel ? [...binding.columns, 'Label'] : binding.columns,
+    omitEmptyLabel: deferredLabel,
   });
   // Preserve custom styling, sizing, merges, and formulas on the existing worksheet table
-  const preservedColWidths =
-    tbl.colWidths.length === rebuilt.colWidths.length ? tbl.colWidths.slice() : rebuilt.colWidths;
+  const preservedColWidths = rebuilt.colWidths.map((width, idx) => tbl.colWidths[idx] ?? width);
   const preservedRowHeights = rebuilt.rowHeights.map((rh, idx) => tbl.rowHeights[idx] ?? rh);
   const refreshed: TableEntity = {
     ...rebuilt,
