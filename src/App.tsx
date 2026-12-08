@@ -29,6 +29,8 @@ import {
   CadEntity,
   CadUnit,
   CameraState,
+  MAX_CAMERA_ZOOM,
+  MIN_CAMERA_ZOOM,
   CapturedSourceFile,
   cloneEntity,
   cloneEntitySetWithRemap,
@@ -697,8 +699,8 @@ function fitCameraForDoc(targetDoc: CadDocument, w: number, h: number): CameraSt
   const sz = bboxSize(bb);
   const c = bboxCenter(bb);
   const zoom = Math.max(
-    1e-5,
-    Math.min(10000, Math.min(w / Math.max(sz.width, 10), h / Math.max(sz.height, 10)) * 0.85),
+    MIN_CAMERA_ZOOM,
+    Math.min(MAX_CAMERA_ZOOM, Math.min(w / Math.max(sz.width, 10), h / Math.max(sz.height, 10)) * 0.85),
   );
   return { x: c.x, y: c.y, zoom };
 }
@@ -1771,7 +1773,7 @@ export const App: React.FC = () => {
   const handleZoomFactor = useCallback(
     (factor: number) => {
       commitDocChange(
-        (d) => ({ ...d, camera: { ...d.camera, zoom: Math.max(1e-5, Math.min(10000, d.camera.zoom * factor)) } }),
+        (d) => ({ ...d, camera: { ...d.camera, zoom: Math.max(MIN_CAMERA_ZOOM, Math.min(MAX_CAMERA_ZOOM, d.camera.zoom * factor)) } }),
         false,
       );
     },

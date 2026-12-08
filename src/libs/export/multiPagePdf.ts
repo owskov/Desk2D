@@ -2283,9 +2283,11 @@ function renderEntity(t: RenderTarget, entity: CadEntity, parentColor?: string, 
         const rh = entity.rowHeights[r] ?? entity.textHeight * 2;
         let cx = left;
         for (let c = 0; c < entity.cols; c++) {
+          const cw = entity.colWidths[c] ?? 60;
+          const inset = Math.min(entity.textHeight / 3, cw / 10);
           const val = entity.cells[r]?.[c] ?? '';
-          if (val) text(evaluateFieldText(val, doc, entity), { x: cx + 3, y: cy - rh * 0.7 }, entity.textHeight, 0);
-          cx += entity.colWidths[c] ?? 60;
+          if (val) text(evaluateFieldText(val, doc, entity), { x: cx + inset, y: cy - rh * 0.7 }, entity.textHeight, 0);
+          cx += cw;
         }
         cy -= rh;
         stroke([{ x: left, y: cy }, { x: left + totalW, y: cy }]);

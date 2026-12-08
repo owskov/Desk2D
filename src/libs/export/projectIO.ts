@@ -8,6 +8,8 @@ import {
   CUSTOM_PROPERTY_MAX_COUNT,
   CUSTOM_PROPERTY_MAX_KEY_LEN,
   CUSTOM_PROPERTY_MAX_VALUE_LEN,
+  MAX_CAMERA_ZOOM,
+  MIN_CAMERA_ZOOM,
   sanitizeCustomProperties,
 } from '@core/index';
 import { isMutantActive } from '@core/testHooks';
@@ -74,8 +76,8 @@ function isValidCamera(cam: unknown): boolean {
     isFiniteNum(cam.y) &&
     Math.abs(cam.y) <= 1e100 &&
     isFiniteNum(cam.zoom) &&
-    cam.zoom >= 1e-9 &&
-    cam.zoom <= 1e12
+    cam.zoom >= MIN_CAMERA_ZOOM &&
+    cam.zoom <= MAX_CAMERA_ZOOM
   );
 }
 

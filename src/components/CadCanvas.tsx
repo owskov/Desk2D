@@ -25,6 +25,8 @@ import {
   isEntityVisible,
   isLargeDocumentForIndex,
   LineEntity,
+  MAX_CAMERA_ZOOM,
+  MIN_CAMERA_ZOOM,
   parseNumberExpr,
   pickBestEntity,
   resolveSnap,
@@ -65,9 +67,6 @@ import {
 } from '../engine/commandRunner';
 import { pickPaperBlockAt } from '../engine/blockXrefCommands';
 import { computePaperSheetTransform, paperMmToScreen, screenToPaperMm, snapPaperPoint } from '@core/paperSheet';
-
-const MIN_CAMERA_ZOOM = 1e-5;
-const MAX_CAMERA_ZOOM = 10000;
 
 function ensureCanvasSize(
   canvas: HTMLCanvasElement,
@@ -346,7 +345,7 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
       const bb = bboxFromRect(zoomSignal.p1, zoomSignal.p2);
       const sz = bboxSize(bb);
       const c = bboxCenter(bb);
-      if (sz.width < 1e-3 || sz.height < 1e-3) return;
+      if (sz.width <= 0 || sz.height <= 0) return;
       const zoom = Math.max(
         MIN_CAMERA_ZOOM,
         Math.min(MAX_CAMERA_ZOOM, Math.min(pane.w / sz.width, pane.h / sz.height) * 0.92),

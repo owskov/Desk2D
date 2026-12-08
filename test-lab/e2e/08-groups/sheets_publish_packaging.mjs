@@ -422,6 +422,31 @@ export default {
         return 'Table at the clicked point, no modal over it, set (PRJ-007) kept, Ctrl+Z removes it';
       });
 
+      await recordStep('The maximum-size index still fits after placement', 'Output › Sheet Set › Place Index Table', 'Canvas framing + Undo', async () => {
+        await clickCmd('Output', 'SHEETSET');
+        await page.getByRole('textbox', { name: 'Index print scale (1:N)' }).fill('100000');
+        await page.getByRole('textbox', { name: 'Index text on paper (mm)' }).fill('100');
+        await page.getByRole('button', { name: /^Place Index Table on Canvas/ }).click();
+        await page.waitForFunction(() => !document.querySelector('.modal-card'));
+        const viewport = await page.getByTestId('cad-viewport').boundingBox();
+        await page.mouse.click(viewport.x + viewport.width / 2, viewport.y + viewport.height / 2);
+        await waitRaf(page);
+        const index = (await getActiveDoc(page)).entities.filter((entity) => entity.type === 'table').at(-1);
+        assert(index?.textHeight === 100 * 100000, 'Placement did not retain the requested maximum sizing');
+        const width = index.colWidths.reduce((sum, column) => sum + column, 0);
+        const height = index.rowHeights.reduce((sum, row) => sum + row, 0) + index.textHeight * 2.2;
+        const topLeft = await worldToPagePoint(page, index.position.x, index.position.y);
+        const bottomRight = await worldToPagePoint(page, index.position.x + width, index.position.y - height);
+        assert(topLeft.x >= viewport.x && topLeft.y >= viewport.y
+          && bottomRight.x <= viewport.x + viewport.width && bottomRight.y <= viewport.y + viewport.height,
+          'The maximum-size index is clipped after placement');
+        await capture('SHEETSET-maximum-index-on-canvas');
+        await page.keyboard.press('Control+z');
+        await waitRaf(page);
+        assert(!(await getActiveDoc(page)).entities.some((entity) => entity.id === index.id), 'Ctrl+Z did not remove the large index');
+        return 'Both corners of the index stay inside the drawing area, and Ctrl+Z removes it';
+      });
+
       // 10–13. Package & Exchange
       await recordStep('eTransmit ZIP contains the drawing, DXF and the pen table', 'Output › Send as ZIP', 'Visible + correct outcome', async () => {
         await clickCmd('Output', 'ETRANSMIT');
@@ -610,6 +635,55 @@ export default {
         assert(await page.getByRole('button', { name: 'Add a sheet →' }).isVisible(), 'Reopening the model-only DXF created a drawing sheet');
         await closeModal();
         return 'Downloaded DXF has an unlinked paper-space block and reopens with its line and zero sheets';
+      });
+
+      await recordStep('A sheet index from a metre drawing prints inside its columns', 'Sheet Set › Place Index Table › Plot PDF at 1:50', 'File content', async () => {
+        const metreDxf = '0\nSECTION\n2\nHEADER\n9\n$INSUNITS\n70\n6\n0\nENDSEC\n0\nSECTION\n2\nENTITIES\n0\nLINE\n8\n0\n10\n0\n20\n0\n11\n1\n21\n1\n0\nENDSEC\n0\nEOF\n';
+        await page.getByTestId('file-open-input').setInputFiles({ name: 'Metre plan.dxf', mimeType: 'application/dxf', buffer: Buffer.from(metreDxf) });
+        await page.waitForFunction(() => JSON.parse(window.__DESK2D_TEST__.serializeActiveProject()).document.name === 'Metre plan');
+        assert((await getActiveDoc(page)).settings.units === 'm', 'The DXF fixture was not opened in metres');
+        const placeIndex = async (scale, height) => {
+          await clickCmd('Output', 'SHEETSET');
+          await page.getByRole('textbox', { name: 'Index print scale (1:N)' }).fill(scale);
+          await page.getByRole('textbox', { name: 'Index text on paper (mm)' }).fill(height);
+          await page.getByRole('button', { name: /^Place Index Table on Canvas/ }).click();
+          await page.waitForFunction(() => !document.querySelector('.modal-card'));
+          const viewport = await page.getByTestId('cad-viewport').boundingBox();
+          await page.mouse.click(viewport.x + viewport.width / 2, viewport.y + viewport.height / 2);
+          await waitRaf(page);
+          return viewport;
+        };
+        const viewport = await placeIndex('0.01', '0.1');
+        const smallIndex = (await getActiveDoc(page)).entities.find((entity) => entity.type === 'table');
+        assert(smallIndex && Math.abs(smallIndex.textHeight - 0.000001) < 1e-12, 'Placement did not retain the requested minimum sizing');
+        const width = smallIndex.colWidths.reduce((sum, column) => sum + column, 0);
+        const left = await worldToPagePoint(page, smallIndex.position.x, smallIndex.position.y);
+        const right = await worldToPagePoint(page, smallIndex.position.x + width, smallIndex.position.y);
+        assert(left.x >= viewport.x && right.x <= viewport.x + viewport.width && right.x - left.x > viewport.width / 2,
+          'The minimum-size index is not fully visible after placement');
+        await capture('SHEETSET-minimum-index-on-canvas');
+        await page.keyboard.press('Control+z');
+        await waitRaf(page);
+        await placeIndex('50', '3');
+        await submitCli(page, 'PLOT');
+        await page.getByRole('textbox', { name: /Plot Scale/ }).fill('50');
+        const [pdf] = await withDownloads(1, () => page.getByRole('button', { name: 'Download Vector PDF' }).click());
+        const content = pdf.bytes.toString('latin1');
+        const ptPerMm = 72 / 25.4;
+        const topBorder = [...content.matchAll(/^([\d.]+) ([\d.]+) m ([\d.]+) \2 l S$/gm)]
+          .find(([, left, , right]) => Math.abs(Number(right) - Number(left) - 225 * ptPerMm) < 0.01);
+        assert(topBorder, 'The downloaded PDF does not show the 225 mm-wide index');
+        let columnLeft = Number(topBorder[1]);
+        const headers = ['SHEET NO.', 'SHEET TITLE', 'DRAWING FILE', 'LAYOUT', 'REV'];
+        const columnWidths = [36, 72, 60, 36, 21];
+        const labels = [...content.matchAll(/([\d.]+) [\d.]+ Tm \(([^)]+)\) Tj/g)];
+        for (const [i, header] of headers.entries()) {
+          const x = Number(labels.find(([, , label]) => label === header)?.[1]);
+          const columnRight = columnLeft + columnWidths[i] * ptPerMm;
+          assert(x > columnLeft && x < columnRight, `${header} starts outside its PDF column: ${x} not in ${columnLeft}–${columnRight}`);
+          columnLeft = columnRight;
+        }
+        return 'The smallest index is visible after placement; all five headings start inside their printed cells at 1:50';
       });
 
       await recordStep('Danish labels in the sheet and CAD styles dialogs', 'Danish UI › Sheet commands', 'Visible localization', async () => {

@@ -34,6 +34,7 @@ import {
   addDocumentToSheetSet,
   createETransmitPackageWithListing,
   createSheetSetProject,
+  exportMultiLayoutPdf,
   generateSheetSetTocTable,
   readDwgVersionMagic,
   readZipArchiveEntries,
@@ -724,6 +725,22 @@ describe('RAPPORT 2.8 / §7.2 / §7.3 — Index Table is placed on the canvas', 
     expect(generateSheetSetTocTable(drawing, set, { x: 0, y: 0 }, print).textHeight).toBe(125);
     expect(generateSheetSetTocTable(imperial, set, { x: 0, y: 0 }, print).textHeight * 25.4).toBeCloseTo(125);
   });
+  it('prints the same index column insets at 1:50 for metre and millimetre drawings', () => {
+    const headerPositions = (units: 'm' | 'mm') => {
+      const doc = createBlankDocument('Plans', units);
+      const set = createSheetSetProject('Plans', [{ fileName: 'Plans.dxf', doc }]);
+      doc.entities.push(generateSheetSetTocTable(doc, set, { x: 0, y: 0 }, { scale: 50, textHeightMm: 3 }));
+      doc.layouts = [{ ...doc.layouts[0], scale: 50, viewports: [] }];
+      const pdf = new TextDecoder().decode(exportMultiLayoutPdf(doc));
+      return [...pdf.matchAll(/([\d.]+) [\d.]+ Tm \((SHEET NO\.|SHEET TITLE|DRAWING FILE|LAYOUT|REV)\) Tj/g)]
+        .map((match) => Number(match[1]));
+    };
+
+    const millimetres = headerPositions('mm');
+    expect(millimetres).toHaveLength(5);
+    expect(headerPositions('m')).toEqual(millimetres);
+  });
+
   it('follows the cursor as a ghost and lands exactly where the user clicks', () => {
     const doc = createBlankDocument('Anneks', 'mm');
     const table = {

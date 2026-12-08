@@ -51,6 +51,7 @@ import {
   layoutStrokeTextSegments,
   LINETYPE_DASHES,
   MAX_BLOCK_RECURSION_DEPTH,
+  MIN_CAMERA_ZOOM,
   PAPER_SIZES_MM,
   resolveDimStyle,
   resolveDynamicInsertEntities,
@@ -166,7 +167,7 @@ export function computeTiledViewportRects(
     x: extCenter.x,
     y: extCenter.y,
     zoom: Math.max(
-      1e-5,
+      MIN_CAMERA_ZOOM,
       Math.min((pw * 0.82) / Math.max(10, extSize.width), (ph * 0.82) / Math.max(10, extSize.height)),
     ),
   });
