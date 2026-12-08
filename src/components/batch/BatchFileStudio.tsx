@@ -109,6 +109,10 @@ export interface BatchOperation<R> {
   renderPreview: (item: BatchItem<R>, side: 'before' | 'after', api: BatchItemApi) => React.ReactNode;
   /** Extra per-item details under the preview (e.g. removed objects per category). */
   renderDetails?: (item: BatchItem<R>, api: BatchItemApi) => React.ReactNode;
+  /** Optional batch-wide inspection controls above the file list. */
+  renderListTools?: (items: readonly BatchItem<R>[]) => React.ReactNode;
+  /** Visually highlight related rows without selecting them or changing filters. */
+  isRowHighlighted?: (item: BatchItem<R>) => boolean;
   /**
    * Output bytes for one processed item. `fileName` is ignored — the studio names the file from
    * the original name + the user's naming choice. Returning `null` marks the item "not saved".
@@ -1313,6 +1317,7 @@ export function BatchFileStudio<R>(props: BatchFileStudioProps<R>): React.ReactE
 
         <div className="bfs-body">
           <div className="bfs-list-pane">
+            {operation.renderListTools?.(items)}
             {items.length === 0 ? (
               <div className="bfs-empty" data-testid="bfs-empty">
                 <div className="bfs-empty-title">No files yet</div>
@@ -1374,6 +1379,7 @@ export function BatchFileStudio<R>(props: BatchFileStudioProps<R>): React.ReactE
                           data-testid="bfs-row"
                           data-file={it.fileName}
                           data-status={it.status}
+                          data-highlighted={operation.isRowHighlighted?.(it) || undefined}
                           aria-selected={isSel}
                           className={`bfs-row ${isSel ? 'selected' : ''} ${it.include ? '' : 'excluded'} bfs-status-${it.status}`}
                           onMouseDown={() => pick(it.id)}

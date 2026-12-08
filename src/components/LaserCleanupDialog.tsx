@@ -102,13 +102,16 @@ const LaserPreviewSvg = React.memo(function LaserPreviewSvg({
   side,
   fit,
   thumb = false,
+  activeLayer,
 }: {
   result: LaserCleanupResult;
   side: 'before' | 'after';
   fit: PreviewFit;
   thumb?: boolean;
+  activeLayer?: string | null;
 }) {
   // Both sides always share one view box so side-by-side and the slider stay aligned.
+  const layer = activeLayer == null ? undefined : result.preview.layers.get(activeLayer);
   const bb = (fit === 'part' ? result.preview.cutBBox : null) ?? result.preview.bbox;
   if (!bb) return <div className="bfs-preview-empty bfs-dim">Nothing to draw.</div>;
   const w = Math.max(bb.maxX - bb.minX, 1e-6);
@@ -127,11 +130,14 @@ const LaserPreviewSvg = React.memo(function LaserPreviewSvg({
             data-cat={p.cat}
             stroke={CAT_COLORS[p.cat]}
             strokeWidth={p.cat === 'keep' ? 1.4 : 1}
-            strokeOpacity={p.cat === 'keep' || side === 'after' ? 1 : 0.75}
+            strokeOpacity={side === 'before' && layer?.path ? 0.22 : p.cat === 'keep' || side === 'after' ? 1 : 0.75}
             strokeDasharray={side === 'before' && p.cat !== 'keep' ? '4 3' : undefined}
             vectorEffect="non-scaling-stroke"
           />
         ))}
+        {side === 'before' && layer?.path && (
+          <path d={layer.path} stroke="#f59e0b" strokeWidth={2.5} vectorEffect="non-scaling-stroke" data-testid="laser-layer-geometry" />
+        )}
         {side === 'after' &&
           result.preview.openEnds.map((pt, i) => (
             <circle key={i} cx={pt.x} cy={pt.y} r={dotR} fill="#ef4444" data-testid={thumb ? undefined : 'laser-open-end'} />
@@ -140,6 +146,61 @@ const LaserPreviewSvg = React.memo(function LaserPreviewSvg({
     </svg>
   );
 });
+
+function BatchLayers({
+  items, activeLayer, removedLayers, selectLayer, toggleLayer, resetRemovals,
+}: {
+  items: readonly BatchItem<LaserItemResult>[];
+  activeLayer: string | null;
+  removedLayers: ReadonlySet<string>;
+  selectLayer: (layer: string | null) => void;
+  toggleLayer: (layer: string) => void;
+  resetRemovals: () => void;
+}) {
+  const layers = useMemo(() => {
+    const used = new Map<string, { name: string; count: number }>();
+    for (const item of items) {
+      for (const [key, layer] of item.result?.res.preview.layers ?? []) {
+        const entry = used.get(key);
+        if (entry) entry.count += 1;
+        else used.set(key, { name: layer.name, count: 1 });
+      }
+    }
+    return [...used].sort((a, b) => a[1].name.localeCompare(b[1].name, undefined, { numeric: true }));
+  }, [items]);
+  const [query, setQuery] = useState('');
+  if (!items.length) return null;
+  return (
+    <details className="laser-batch-layers" data-testid="laser-batch-layers">
+      <summary>Batch layers ({layers.length}){removedLayers.size > 0 && ` · ${removedLayers.size} set to remove`}</summary>
+      <p className="bfs-dim">Select a layer to highlight matching files and its geometry in Before. Remove affects every matching file in this batch.</p>
+      {(layers.length > 0 || activeLayer !== null || removedLayers.size > 0) && (
+        <div className="laser-layer-tools">
+          <input type="search" aria-label="Search batch layers" placeholder="Search layers…" value={query} onChange={(event) => setQuery(event.target.value)} />
+          {activeLayer !== null && <button type="button" className="mini-btn" onClick={() => selectLayer(null)}>Clear highlight</button>}
+          {removedLayers.size > 0 && <button type="button" className="mini-btn" onClick={resetRemovals}>Reset removals</button>}
+        </div>
+      )}
+      <ul className="laser-layer-list">
+        {layers.filter(([key]) => key.includes(query.trim().toLowerCase())).map(([key, { name, count }]) => (
+          <li key={key}>
+            <button type="button" className={`mini-btn ${activeLayer === key ? 'accent' : ''}`} aria-pressed={activeLayer === key}
+              onClick={() => selectLayer(activeLayer === key ? null : key)} title={name}>
+              <span>{name}</span> <small>{count} {count === 1 ? 'file' : 'files'}</small>
+            </button>
+            <label>
+              <input type="checkbox" checked={removedLayers.has(key)} aria-label={`Remove layer ${name} from the batch`} onChange={() => toggleLayer(key)} />
+              Remove
+            </label>
+          </li>
+        ))}
+      </ul>
+      {layers.length === 0 && <p className="bfs-dim">Layer names appear as drawings are read.</p>}
+      {items.some((item) => item.status === 'error' && !item.result) &&
+        <p className="bfs-dim">Files that could not be read are missing from the layer list.</p>}
+    </details>
+  );
+}
 
 const OPEN_COLUMN: BatchColumn<LaserItemResult> = {
   id: 'open',
@@ -179,6 +240,8 @@ export function LaserCleanupDialog(props: LaserCleanupDialogProps): React.ReactE
   // Parsed source documents per item. Errors are never cached, so "Retry failed files" re-reads.
   const parsedCache = useRef(new Map<string, { doc: CadDocument; warnings: string[] }>());
   const [fit, setFit] = useState<PreviewFit>('sheet');
+  const [activeLayer, setActiveLayer] = useState<string | null>(null);
+  const [removedLayers, setRemovedLayers] = useState<ReadonlySet<string>>(() => new Set());
 
   const allProfiles = useMemo(() => [...BUILTIN_LASER_PROFILES, ...customProfiles], [customProfiles]);
   const baseProfile = allProfiles.find((p) => p.id === baseProfileId);
@@ -241,6 +304,8 @@ export function LaserCleanupDialog(props: LaserCleanupDialogProps): React.ReactE
 
   const profileRef = useRef(profile);
   profileRef.current = profile;
+  const removedLayersRef = useRef(removedLayers);
+  removedLayersRef.current = removedLayers;
 
   const process = useCallback(async (item: BatchItem<LaserItemResult>) => {
     let parsed: { doc: CadDocument; warnings: string[] } | { error: string } | undefined = parsedCache.current.get(item.id);
@@ -262,14 +327,16 @@ export function LaserCleanupDialog(props: LaserCleanupDialogProps): React.ReactE
     }
     if ('error' in parsed) return { error: `Could not read file: ${parsed.error}` };
     const badUnits = parsed.doc.settings.unsupportedSourceUnits;
-    if (badUnits && !item.overrides[CORRECT_UNITS]) {
-      return { error: `${badUnits} If the coordinates are already in millimetres, enable “Correct source units to mm” under Exceptions.` };
-    }
+    const correctUnits = Boolean(badUnits && item.overrides[CORRECT_UNITS]);
     const scopeIds = item.source.kind === 'custom' ? (item.source.data as DrawingSourceData).scopeIds : null;
-    const res = cleanDocumentForLaser(badUnits ? withCorrectedUnits(parsed.doc) : parsed.doc, profileRef.current, {
+    const res = cleanDocumentForLaser(correctUnits ? withCorrectedUnits(parsed.doc) : parsed.doc, profileRef.current, {
       overrides: item.overrides,
       scopeIds: scopeIds ? new Set(scopeIds) : null,
+      removedLayerKeys: removedLayersRef.current,
     });
+    if (badUnits && !correctUnits) {
+      return { result: { res }, error: `${badUnits} If the coordinates are already in millimetres, enable “Correct source units to mm” under Exceptions.` };
+    }
     const warnings = [...parsed.warnings];
     if (badUnits) warnings.push('Unit declaration corrected to millimetres for this file. Coordinates were used at their original values.');
     return { result: { res }, warnings: [...warnings, ...res.warnings] };
@@ -322,7 +389,7 @@ export function LaserCleanupDialog(props: LaserCleanupDialogProps): React.ReactE
   const profileKey = JSON.stringify(profile);
   // Only what changes the cleanup result: saving the same settings as a named profile (new id/name,
   // builtIn false) must not re-process the batch and wipe the review marks.
-  const configKey = JSON.stringify({ ...profile, id: '', name: '', builtIn: false, output: { format: profile.output.format } });
+  const configKey = JSON.stringify({ ...profile, id: '', name: '', builtIn: false, output: { format: profile.output.format }, removedLayers: [...removedLayers].sort() });
 
   const operation = useMemo<BatchOperation<LaserItemResult>>(
     () => ({
@@ -360,12 +427,32 @@ export function LaserCleanupDialog(props: LaserCleanupDialogProps): React.ReactE
       onRemoveItems: (ids) => {
         for (const id of ids) parsedCache.current.delete(id);
       },
-      renderPreview: (item, side) => (item.result ? <LaserPreviewSvg result={item.result.res} side={side} fit={fit} /> : null),
+      renderListTools: (items) => <BatchLayers items={items} activeLayer={activeLayer} removedLayers={removedLayers}
+        selectLayer={(key) => {
+          setActiveLayer(key);
+          if (key !== null) setFit('sheet');
+        }}
+        resetRemovals={() => setRemovedLayers(new Set())}
+        toggleLayer={(key) => {
+          setActiveLayer(key);
+          setFit('sheet');
+          setRemovedLayers((current) => {
+            const next = new Set(current);
+            if (!next.delete(key)) next.add(key);
+            return next;
+          });
+        }} />,
+      isRowHighlighted: (item) => activeLayer !== null && Boolean(item.result?.res.preview.layers.has(activeLayer)),
+      renderPreview: (item, side) => (item.result ? <LaserPreviewSvg result={item.result.res} side={side} fit={fit} activeLayer={activeLayer} /> : null),
       renderDetails: (item) => {
         if (!item.result) return null;
         const r = item.result.res;
+        const selectedLayer = activeLayer === null ? undefined : r.preview.layers.get(activeLayer);
         return (
           <div className="laser-details" data-testid="laser-details">
+            {activeLayer !== null && <div role="status">{selectedLayer
+              ? selectedLayer.path ? `Layer ${selectedLayer.name} highlighted in Before` : `Layer ${selectedLayer.name} has no previewable geometry`
+              : 'This file does not use the selected layer.'}</div>}
             <div>
               <b>{r.kept.length}</b> cut object(s): {r.closedContours} closed{r.openContours > 0 ? <span className="bfs-err-text">, {r.openContours} open</span> : ''}
               {r.joinedSegments > 0 ? ` · ${r.joinedSegments} segments joined` : ''} · removed {r.removedTotal}: {summarizeLaserCounts(r.counts)}
@@ -418,12 +505,13 @@ export function LaserCleanupDialog(props: LaserCleanupDialogProps): React.ReactE
           closedContours: r.closedContours,
           openContours: r.openContours,
           removedTotal: r.removedTotal,
+          batchLayersRemoved: [...r.preview.layers].filter(([key]) => removedLayers.has(key)).map(([, layer]) => layer.name).join(', '),
           ...Object.fromEntries(Object.entries(r.counts).map(([k, v]) => [`removed_${k}`, v])),
           overlaps: r.overlaps,
         };
       },
       // Closes over THIS profile: one Save = one operation object = one set of settings.
-      reportMeta: () => ({ profile }),
+      reportMeta: () => ({ profile, removedLayerKeys: [...removedLayers].sort() }),
       applyToDrawing: {
         label: 'Apply to Drawing',
         canApply: (item) =>
@@ -613,7 +701,7 @@ export function LaserCleanupDialog(props: LaserCleanupDialogProps): React.ReactE
       ),
     }),
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [profileKey, configKey, columns, process, baseProfileId, allProfiles, modified, newProfileName, customProfiles, fit],
+    [profileKey, configKey, columns, process, baseProfileId, allProfiles, modified, newProfileName, customProfiles, fit, activeLayer, removedLayers],
   );
 
   return (

@@ -467,6 +467,58 @@ export default {
         return 'Unsupported units blocked Save and Apply until explicit correction; coordinates unchanged and Undo/Redo restore both declarations';
       });
 
+      await recordStep('DXF Laser Cleanup', 'Studio > Batch layers', 'Inspect and remove source layers across files', async () => {
+        await ctx.startBlankViaRibbon(page);
+        await openStudioViaRibbon();
+        const sources = ['SHOP_A', 'SHOP_B', 'shop_a'].map((layer, i) => {
+          const dxf = buildDxf({
+            layers: [{ name: 'CUT' }, { name: layer }, { name: 'UNUSED' }],
+            entities: [
+              { t: 'CIRCLE', layer: 'CUT', c: [10, 10], r: 4 },
+              { t: 'CIRCLE', layer, c: [35, 35], r: 2 },
+            ],
+          });
+          const file = path.join(tmp, `supplier_${i}.dxf`);
+          fs.writeFileSync(file, dxf);
+          return { file, dxf };
+        });
+        await page.setInputFiles('[data-testid="bfs-file-input"]', sources.map(({ file }) => file));
+        await waitAllProcessed(3);
+        const panel = studio.getByTestId('laser-batch-layers');
+        await panel.locator('summary').click();
+        assert(await panel.getByRole('button', { name: 'SHOP_B 1 file' }).isVisible(), 'other supplier layer is listed');
+        assert(await panel.getByText('UNUSED', { exact: true }).count() === 0, 'unused layer is omitted');
+        await panel.getByRole('button', { name: /^SHOP_A 2 files$/i }).click();
+        const matching = studio.locator('[data-testid="bfs-row"][data-highlighted="true"]');
+        assert((await matching.count()) === 2, 'same layer name highlights both matching files; other supplier is untouched');
+        assert((await rows.count()) === 3, 'all files remain visible');
+        await matching.last().locator('td').nth(2).click();
+        const geometry = studio.getByTestId('bfs-before').getByTestId('laser-layer-geometry');
+        assert(await geometry.isVisible() && (await geometry.getAttribute('d'))?.includes('37'), 'selected source layer geometry is visibly highlighted');
+        assert(await cell(matching.last(), 'kept').innerText() === '2', 'inspection alone preserves the export');
+        await capture('batch-layer-highlight');
+        const remove = panel.getByRole('checkbox', { name: /^Remove layer SHOP_A from the batch$/i });
+        await remove.check();
+        await waitAllProcessed(3);
+        assert(await cell(matching.last(), 'kept').innerText() === '1', 'removal updates the preview and output count');
+        await remove.uncheck();
+        await waitAllProcessed(3);
+        assert(await cell(matching.last(), 'kept').innerText() === '2', 'clearing Remove restores the result');
+        await remove.check();
+        await waitAllProcessed(3);
+        const layerZip = path.join(tmp, 'layers.zip');
+        await clickedDownload(layerZip);
+        const files = readStoredZip(fs.readFileSync(layerZip));
+        assert(dxfEntityTypes(files.get('supplier_0_laser.dxf').toString('utf8')).CIRCLE === 1, 'supplier 0 removed the selected layer');
+        assert(dxfEntityTypes(files.get('supplier_1_laser.dxf').toString('utf8')).CIRCLE === 2, 'supplier 1 retained its different layer');
+        assert(dxfEntityTypes(files.get('supplier_2_laser.dxf').toString('utf8')).CIRCLE === 1, 'supplier 2 matched the same layer case-insensitively');
+        const report = JSON.parse(files.get('laser-clean-report.json').toString('utf8'));
+        assert(report.removedLayerKeys.join() === 'shop_a', 'report records exact batch removal');
+        assert(sources.every(({ file, dxf }) => fs.readFileSync(file, 'utf8') === dxf), 'source bytes unchanged');
+        await capture('batch-layer-saved');
+        return 'Cross-file layer list, row and geometry highlight, reversible toggle and exported content verified';
+      });
+
       ctx.assert(guards.telemetry.pageErrors.length === 0 && guards.telemetry.consoleErrors.length === 0, `Console/page errors: ${JSON.stringify(guards.telemetry).slice(0, 400)}`);
     } finally {
       await context.close();

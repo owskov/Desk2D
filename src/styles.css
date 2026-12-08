@@ -6389,6 +6389,8 @@ html, body, #root {
 .bfs-row { cursor: pointer; }
 .bfs-row:hover { background: var(--bg-hover); }
 .bfs-row.selected { background: var(--bg-active); box-shadow: inset 3px 0 0 var(--accent); }
+.bfs-row[data-highlighted="true"] { background: color-mix(in srgb, #f59e0b 16%, var(--bg-panel)); }
+.bfs-row[data-highlighted="true"] td:first-child { border-inline-start: 3px solid #f59e0b; }
 .bfs-row.excluded td { opacity: 0.55; }
 .bfs-right { text-align: right; }
 .bfs-center { text-align: center; }
@@ -6497,6 +6499,16 @@ html, body, #root {
 .laser-settings input[type="text"] { width: 150px; }
 .laser-settings input.laser-short { width: 64px; }
 .laser-rules { display: flex; flex-wrap: wrap; gap: 4px 12px; align-items: center; }
+.laser-batch-layers { padding: 5px 8px; border-bottom: 1px solid var(--border); }
+.laser-batch-layers summary { cursor: pointer; font-weight: 600; }
+.laser-batch-layers p { margin: 4px 0; }
+.laser-layer-tools { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; }
+.laser-layer-tools input { flex: 1; min-width: 90px; }
+.laser-layer-list { max-height: 120px; list-style: none; overflow: auto; margin: 4px 0 0; padding: 0 4px; }
+.laser-layer-list li { display: flex; gap: 8px; align-items: center; margin: 3px 0; }
+.laser-layer-list li > button { display: flex; justify-content: space-between; gap: 8px; flex: 1; min-width: 0; text-align: left; }
+.laser-layer-list li > button span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.laser-layer-list small, .laser-layer-list label { white-space: nowrap; }
 .laser-rules-title { font-weight: 600; color: var(--text-main); }
 .laser-rule { display: inline-flex; align-items: center; gap: 4px; }
 .laser-sep { width: 1px; height: 16px; background: var(--border); }

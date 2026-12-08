@@ -381,6 +381,8 @@ export interface LaserPreview {
   cutBBox: { minX: number; minY: number; maxX: number; maxY: number } | null;
   before: LaserPreviewPath[];
   after: LaserPreviewPath[];
+  /** Source layers keyed by case-insensitive name, with geometry in the Before coordinate system. */
+  layers: ReadonlyMap<string, { name: string; path: string }>;
   /** Endpoints of open contours in the cleaned result (highlighted in the preview). */
   openEnds: Point2D[];
 }
@@ -2382,6 +2384,8 @@ export interface LaserCleanupOptions {
   overrides?: Partial<Record<string, boolean>>;
   /** Only process these top-level entity ids (noun-first selection). */
   scopeIds?: ReadonlySet<string> | null;
+  /** Exact source-layer keys explicitly removed in this batch (lowercase, no wildcard matching). */
+  removedLayerKeys?: ReadonlySet<string>;
 }
 
 export function cleanDocumentForLaser(
@@ -2399,7 +2403,12 @@ export function cleanDocumentForLaser(
   flattenEntities(doc, options.scopeIds ?? null, flat, unresolved);
 
   // Pass 1: block-name based title blocks (whole reference), types and names.
-  for (const it of flat) it.cat = classifyByTypeAndName(it, ctx);
+  const removedLayerKeys = options.removedLayerKeys;
+  for (const it of flat) {
+    it.cat = removedLayerKeys?.size && patternLayers(it).some((layer) => removedLayerKeys.has(layer.toLowerCase()))
+      ? 'custom'
+      : classifyByTypeAndName(it, ctx);
+  }
   protectHoleCircles(flat, ctx, notes);
   // Pass 2: geometry heuristics on what is left.
   const geoWarnings: string[] = [];
@@ -2452,6 +2461,8 @@ export function cleanDocumentForLaser(
     warnings.push(
       flat.length === 0
         ? 'The file contains no drawable objects.'
+        : removedLayerKeys?.size && counts.custom
+          ? 'No cut geometry left — review the highlighted layers and clear Remove under “Batch layers”, or adjust the cleanup rules.'
         : 'No cut geometry left — every object matched a cleanup rule. Turn a rule off for this file (Exceptions) or add the part layer to “Keep layers”.',
     );
   }
@@ -2508,9 +2519,19 @@ export function cleanDocumentForLaser(
   // Preview.
   const before: LaserPreviewPath[] = [];
   const byCat = new Map<LaserCategory | 'keep', string[]>();
+  const byLayer = new Map<string, { name: string; paths: string[] }>();
   let bbox: BBox | null = null;
   for (const it of flat) {
     const d = entityToSvgPath(it.e, doc);
+    const seen = new Set<string>();
+    for (const name of patternLayers(it)) {
+      const key = name.toLowerCase();
+      if (seen.has(key)) continue;
+      seen.add(key);
+      const layer = byLayer.get(key) ?? { name, paths: [] };
+      if (d) layer.paths.push(d);
+      byLayer.set(key, layer);
+    }
     if (!d) continue;
     const cat = it.cat ?? 'keep';
     const arr = byCat.get(cat) ?? [];
@@ -2545,6 +2566,7 @@ export function cleanDocumentForLaser(
       cutBBox: bboxOfPoints(joined.entities.flatMap((e) => entityPoints(e))),
       before,
       after,
+      layers: new Map([...byLayer].map(([key, { name, paths }]) => [key, { name, path: paths.join('') }])),
       openEnds: joined.openEnds,
     },
   };
