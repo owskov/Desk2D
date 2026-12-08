@@ -99,7 +99,10 @@ FunctionEnd
 ; so NSIS_HOOK_PREINSTALL can re-verify under lock that a newer build did not install mid-wizard.
 !macro Desk2DCheckRepairDowngradeGate _uid
   StrCpy $Desk2DApprovedDowngradeVer ""
+  ClearErrors
   ReadRegStr $ExistingVersion SHCTX "${UNINSTKEY}" "DisplayVersion"
+  IfErrors 0 +2
+    StrCpy $ExistingVersion ""
   nsis_tauri_utils::SemverCompare "${VERSION}" $ExistingVersion
   Pop $VersionCompareResult
   ${If} $VersionCompareResult = -1
@@ -199,9 +202,17 @@ Function PageReinstall
   compare_version:
   StrCpy $ExistingVersionKind "$(older)"
   ${If} $WixUninstallKey != ""
+    ClearErrors
     ReadRegStr $ExistingVersion HKLM "$WixUninstallKey" "DisplayVersion"
+    IfErrors 0 +2
+      StrCpy $ExistingVersion ""
   ${Else}
+    ; Type-aware read: if DisplayVersion is missing or wrong registry type (e.g. REG_DWORD sets
+    ; NSIS Error flag while returning numeric text), classify identically as "" ("__EMPTY__").
+    ClearErrors
     ReadRegStr $ExistingVersion SHCTX "${UNINSTKEY}" "DisplayVersion"
+    IfErrors 0 +2
+      StrCpy $ExistingVersion ""
     ; Bind maintenance uninstall consent to the exact displayed DisplayVersion and target directory
     ; so a newer version installed while PageReinstall sits open can never be silently removed.
     StrCpy $Desk2DMaintExpectedVer $ExistingVersion
@@ -265,6 +276,7 @@ Function PageReinstall
     IfSilent desk2d_reinst_page_skip
     ${If} $PassiveMode <> 1
     ${AndIf} $VersionCompareResult <> -1
+    ${AndIf} $Desk2DApprovedDowngradeVer == ""
       MessageBox MB_OK|MB_ICONINFORMATION \
         "An unfinished update recovery file was detected in $Desk2DRepairTargetDir.$\r$\n$\r$\nSetup will perform an in-place repair in that folder to preserve your installation safely."
     ${EndIf}
@@ -472,6 +484,7 @@ Function PageLeaveReinstall
       IfSilent desk2d_leave_pre_go
       ${If} $PassiveMode <> 1
       ${AndIf} $VersionCompareResult <> -1
+      ${AndIf} $Desk2DApprovedDowngradeVer == ""
         MessageBox MB_OK|MB_ICONINFORMATION \
           "An unfinished update recovery file was detected in $Desk2DRepairTargetDir.$\r$\n$\r$\nSetup will switch to an in-place repair to preserve your installation safely."
       ${EndIf}
@@ -523,16 +536,25 @@ Function PageLeaveReinstall
       ${StrLoc} $1 $Desk2DMaintExpectedVer '"' ">"
       StrCmp $1 "" 0 desk2d_leave_invalid_uninst
 
-      ; First re-check live DisplayVersion against $Desk2DMaintExpectedVer before spawning anything.
+      ; First re-check live DisplayVersion (type-aware: IfErrors -> "") against $Desk2DMaintExpectedVer.
       ClearErrors
       ReadRegStr $1 SHCTX "${UNINSTKEY}" "DisplayVersion"
+      IfErrors 0 +2
+        StrCpy $1 ""
       StrCmpS $1 $Desk2DMaintExpectedVer 0 desk2d_leave_stale_cancel
 
-      ; Never launch an HKCU-registered executable while running elevated as Admin (cross-privilege
-      ; boundary): route elevated CurrentUser maintenance safely to in-place install or manual removal.
-      UserInfo::GetAccountType
+      ; Explicit Win32 TokenElevation + UserInfo check (FAIL CLOSED on any token/account lookup error!):
+      ; Never launch an HKCU-registered executable while elevated or when privilege state is uncertain.
+      Call Desk2DIsElevatedProcess
       Pop $1
-      StrCmp $1 "Admin" 0 desk2d_leave_chk_proto_dir
+      StrCmp $1 "2" desk2d_leave_legacy_uninst ; token lookup error -> fail closed
+      UserInfo::GetAccountType
+      Pop $2
+      StrCmp $2 "" desk2d_leave_legacy_uninst ; account lookup error -> fail closed
+      StrCmp $1 "1" desk2d_leave_elevated_chk
+      StrCmp $2 "Admin" desk2d_leave_elevated_chk desk2d_leave_chk_proto_dir
+
+    desk2d_leave_elevated_chk:
       !if "${INSTALLMODE}" == "currentUser"
         Goto desk2d_leave_legacy_uninst
       !else if "${INSTALLMODE}" == "both"
@@ -592,12 +614,13 @@ Function PageLeaveReinstall
       ; Legacy, unverified, or elevated-HKCU uninstaller detected: NEVER spawn it destructively!
       ; - On same-version "Uninstall" ($VersionCompareResult = 0): stop and ask user to uninstall
       ;   the existing build via Windows Settings -> Apps.
-      ; - On upgrade/downgrade: verify live DisplayVersion still matches $Desk2DMaintExpectedVer
-      ;   (else cancel safely), then route into in-place installation so NSIS_HOOK_PREINSTALL
-      ;   enforces the full under-lock downgrade/version gate without running an unguarded child!
+      ; - On upgrade/downgrade: verify live DisplayVersion (type-aware) still matches
+      ;   $Desk2DMaintExpectedVer (else cancel safely), then route into in-place installation so
+      ;   NSIS_HOOK_PREINSTALL enforces the full under-lock downgrade/version gate!
       ${If} $VersionCompareResult = 0
         BringToFront
         IfSilent desk2d_leave_legacy_quit
+        StrCmp $PassiveMode 1 desk2d_leave_legacy_quit
         MessageBox MB_OK|MB_ICONEXCLAMATION /SD IDOK \
           "The existing ${PRODUCTNAME} installation cannot be automatically uninstalled in this mode (older or unverified uninstaller).$\r$\n$\r$\nPlease uninstall it from Windows Settings -> Apps, then re-run Setup."
       desk2d_leave_legacy_quit:
@@ -606,6 +629,8 @@ Function PageLeaveReinstall
       ${EndIf}
       ClearErrors
       ReadRegStr $1 SHCTX "${UNINSTKEY}" "DisplayVersion"
+      IfErrors 0 +2
+        StrCpy $1 ""
       StrCmpS $1 $Desk2DMaintExpectedVer 0 desk2d_leave_stale_cancel
       ${If} $PassiveMode <> 1
         ${If} $VersionCompareResult = -1
@@ -627,6 +652,7 @@ Function PageLeaveReinstall
     desk2d_leave_stale_cancel:
       BringToFront
       IfSilent desk2d_leave_stale_quit
+      StrCmp $PassiveMode 1 desk2d_leave_stale_quit
       MessageBox MB_OK|MB_ICONEXCLAMATION /SD IDOK \
         "The existing ${PRODUCTNAME} installation changed while Setup was open.$\r$\n$\r$\nSetup was cancelled safely so the newer installation is not removed. Please re-run Setup."
       Goto desk2d_leave_stale_quit
@@ -675,6 +701,7 @@ Function PageLeaveReinstall
       ${ElseIf} $UninstallExitCode = 78
         BringToFront
         IfSilent desk2d_leave_stale_quit
+        StrCmp $PassiveMode 1 desk2d_leave_stale_quit
         MessageBox MB_OK|MB_ICONEXCLAMATION /SD IDOK \
           "The existing ${PRODUCTNAME} installation changed while Setup was open.$\r$\n$\r$\nSetup was cancelled safely so the newer installation is not removed. Please re-run Setup."
       desk2d_leave_stale_quit:
@@ -692,6 +719,7 @@ Function PageLeaveReinstall
         IfSilent desk2d_leave_77_go
         ${If} $PassiveMode <> 1
         ${AndIf} $VersionCompareResult <> -1
+        ${AndIf} $Desk2DApprovedDowngradeVer == ""
           MessageBox MB_OK|MB_ICONINFORMATION \
             "An unfinished update recovery file was detected in $Desk2DRepairTargetDir.$\r$\n$\r$\nSetup will switch to an in-place repair to preserve your installation safely."
         ${EndIf}

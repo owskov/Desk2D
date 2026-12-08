@@ -34,6 +34,7 @@ Var Desk2DUninstKeyPath
 Var Desk2DManuKeyPath
 Var Desk2DIsBothMode
 Var Desk2DUninstIsAllUsers
+Var Desk2DUninstIsPassive
 Var Desk2DPreupdateSwapped
 Var Desk2DUninstSwapped
 Var Desk2DUpdateLockHandle
@@ -417,18 +418,60 @@ Function un.Desk2DHasLiveNsisInRoot
   !insertmacro Desk2DHasLiveNsisInRootBody "un"
 FunctionEnd
 
+; Explicitly queries the current process token for TokenElevation (Win32 TokenInformationClass = 20).
+; Stack out: "1" if elevated (TokenIsElevated != 0), "0" if confirmed not elevated, "2" on any
+; token/API lookup failure (callers MUST fail closed when != "0"). Preserves $0-$3.
+Function Desk2DIsElevatedProcess
+  Push $0 ; hProc / result
+  Push $1 ; hToken
+  Push $2 ; TokenIsElevated / rc
+  Push $3 ; retLen / rc
+
+  StrCpy $1 "0"
+  System::Call 'kernel32::GetCurrentProcess() p .r0'
+  ; TOKEN_QUERY = 0x0008
+  System::Call 'advapi32::OpenProcessToken(p r0, i 0x0008, *p .r1) i .r3'
+  IntCmp $3 0 desk2d_elev_err
+  StrCmp $1 "0" desk2d_elev_err
+  StrCmp $1 "-1" desk2d_elev_err
+
+  StrCpy $2 0
+  StrCpy $3 0
+  ; TokenElevation = 20, sizeof(TOKEN_ELEVATION) = 4
+  System::Call 'advapi32::GetTokenInformation(p r1, i 20, *i .r2, i 4, *i .r3) i .r0'
+  System::Call 'kernel32::CloseHandle(p r1)'
+  IntCmp $0 0 desk2d_elev_err
+  IntCmp $3 4 0 desk2d_elev_err desk2d_elev_err
+  IntCmp $2 0 desk2d_elev_no desk2d_elev_yes desk2d_elev_yes
+
+desk2d_elev_yes:
+  StrCpy $0 "1"
+  Goto desk2d_elev_done
+desk2d_elev_no:
+  StrCpy $0 "0"
+  Goto desk2d_elev_done
+desk2d_elev_err:
+  StrCpy $0 "2"
+desk2d_elev_done:
+  Pop $3
+  Pop $2
+  Pop $1
+  Exch $0
+FunctionEnd
+
 ; Prunes stale dead/recycled/malformed PID values from <root>\Software\Desk2D_NsisActive while
 ; holding the scope's exclusive primary lock (Admin Private Namespace for HKLM, desk2d-user.lck
-; for HKCU). Enumerates value names independently of payload sizes (p 0, p 0) so oversized
-; malformed values (ERROR_MORE_DATA on RegQueryValueExW) and PPL-recycled PIDs (ERROR_ACCESS_DENIED)
-; are reliably pruned instead of lingering until reboot.
+; for HKCU). Sizes the value-name buffer dynamically via RegQueryInfoKeyW (so even maximum-length
+; 16,383-char Windows registry value names are enumerated cleanly), enumerates names independently
+; of payload sizes (p 0, p 0), and prunes unnamed default values, oversized payloads (ERROR_MORE_DATA),
+; non-REG_SZ values, dead/mismatched PIDs, and PPL-recycled PIDs (ERROR_ACCESS_DENIED).
 ; Stack in:  Push regRoot (-2147483647 or -2147483646); Call [un.]Desk2DPruneStaleNsisInRoot
-; Preserves $0-$9.
+; Preserves $0-$9, $R0-$R1.
 !macro Desk2DPruneStaleNsisInRootBody _uid
   Exch $0 ; regRoot -> becomes hKey
   Push $1 ; rc / scratch
   Push $2 ; enum index
-  Push $3 ; buf (2184 B: [0..2047] name WCHAR[1024], [2048..2175] data WCHAR[64], [2176..2179] cch, [2180..2183] cb)
+  Push $3 ; buf: [0..nameBytes-1] name, [nameBytes..nameBytes+127] data WCHAR[64], [+128..+131] cch, [+132..+135] cb
   Push $4 ; ptr cchName
   Push $5 ; ptr cbData
   Push $6 ; regType / hProc
@@ -436,6 +479,7 @@ FunctionEnd
   Push $8 ; valueName (PID) / rc
   Push $9 ; valueData (CreationTime)
   Push $R0 ; scratch rc
+  Push $R1 ; nameChars (allocated WCHAR capacity for value name)
 
   StrCpy $1 $0
   StrCpy $0 "0"
@@ -446,33 +490,50 @@ FunctionEnd
   StrCmp $0 "0" desk2d_prune_done_${_uid}
   StrCmp $0 "-1" desk2d_prune_done_${_uid}
 
-  System::Alloc 2184
+  ; Query lpcMaxValueNameLen via RegQueryInfoKeyW so even maximum-length value names fit cleanly.
+  StrCpy $1 0
+  System::Call 'advapi32::RegQueryInfoKeyW(p r0, p 0, p 0, p 0, p 0, p 0, p 0, p 0, *i .r1, p 0, p 0, p 0) i .r8'
+  IntCmp $8 0 0 desk2d_prune_done_${_uid} desk2d_prune_done_${_uid}
+  ; nameChars = max(64, maxValueNameLen + 1), rounded up to a multiple of 4 WCHARs (8-byte aligned!)
+  IntOp $R1 $1 + 4
+  IntOp $R1 $R1 & 0xFFFFFFFC
+  IntCmp $R1 64 0 desk2d_prune_min_chars_${_uid} desk2d_prune_alloc_${_uid}
+desk2d_prune_min_chars_${_uid}:
+  StrCpy $R1 64
+desk2d_prune_alloc_${_uid}:
+  IntOp $8 $R1 * 2 ; nameBytes (multiple of 8)
+  IntOp $9 $8 + 136 ; total alloc: nameBytes + 128 (data) + 4 (cch) + 4 (cb)
+  System::Alloc $9
   Pop $3
   StrCmp $3 "0" desk2d_prune_done_${_uid}
   StrCmp $3 "" desk2d_prune_done_${_uid}
 
-  System::Int64Op $3 + 2048
-  Pop $7
-  System::Int64Op $3 + 2176
-  Pop $4
-  System::Int64Op $3 + 2180
-  Pop $5
+  System::Int64Op $3 + $8
+  Pop $7 ; ptr data
+  IntOp $9 $8 + 128
+  System::Int64Op $3 + $9
+  Pop $4 ; ptr cchName
+  IntOp $9 $8 + 132
+  System::Int64Op $3 + $9
+  Pop $5 ; ptr cbData
   StrCpy $2 0
 
 desk2d_prune_loop_${_uid}:
   ; Enumerate value name independently of payload size (lpData = NULL, lpcbData = NULL) so an
   ; oversized payload never causes RegEnumValueW to fail with ERROR_MORE_DATA!
-  System::Call 'ntdll::RtlZeroMemory(p r3, p 2176)'
-  System::Call '*$4(i 1024, i 128)'
+  IntOp $9 $R1 * 2
+  IntOp $9 $9 + 128
+  System::Call 'ntdll::RtlZeroMemory(p r3, p r9)'
+  System::Call '*$4(i R1, i 128)'
   System::Call 'advapi32::RegEnumValueW(p r0, i r2, p r3, p r4, p 0, *i .r6, p 0, p 0) i .r8'
   IntCmp $8 259 desk2d_prune_done_${_uid} ; ERROR_NO_MORE_ITEMS
-  IntCmp $8 234 desk2d_prune_skip_${_uid} ; value name > 1023 chars: skip safely
   IntCmp $8 0 0 desk2d_prune_done_${_uid} desk2d_prune_done_${_uid}
 
-  ; Delete non-REG_SZ or oversized-name (> 63 chars, cannot be a decimal PID) directly by raw pointer $3.
+  ; Delete non-REG_SZ, unnamed default values (cchName == 0), or oversized names (> 63 chars)
+  ; directly by raw pointer $3.
   IntCmp $6 1 0 desk2d_prune_del_ptr_${_uid} desk2d_prune_del_ptr_${_uid}
   System::Call '*$4(&i4 .r1)'
-  IntCmp $1 0 desk2d_prune_skip_${_uid}
+  IntCmp $1 0 desk2d_prune_del_ptr_${_uid}
   IntCmp $1 63 0 0 desk2d_prune_del_ptr_${_uid}
 
   ; Query payload into 128-byte buffer ($7); ERROR_MORE_DATA (234) means oversized malformed payload -> delete!
@@ -484,7 +545,7 @@ desk2d_prune_loop_${_uid}:
 
   System::Call '*$3(&w64 .r8)'
   System::Call '*$7(&w64 .r9)'
-  StrCmp $8 "" desk2d_prune_skip_${_uid}
+  StrCmp $8 "" desk2d_prune_del_ptr_${_uid}
   StrCmp $9 "" desk2d_prune_del_ptr_${_uid}
 
   System::Call 'kernel32::OpenProcess(i 0x1000, i 0, i r8) p .r6 ?e'
@@ -533,6 +594,7 @@ desk2d_prune_cl_key_${_uid}:
   StrCmp $0 "-1" desk2d_prune_pop_${_uid}
   System::Call 'advapi32::RegCloseKey(p r0)'
 desk2d_prune_pop_${_uid}:
+  Pop $R1
   Pop $R0
   Pop $9
   Pop $8
@@ -3697,7 +3759,10 @@ desk2d_postinstall_verify_loop:
 
   ; Bind the maintenance protocol capability to the EXACT SHA-256 digest of this verified, pinned
   ; uninstall.exe so a same-version legacy overwrite can never spoof Desk2DMaintProto!
+  ; Verify WriteRegStr succeeded BEFORE committing/flushing so a failed write never silently degrades.
+  ClearErrors
   WriteRegStr SHCTX "${UNINSTKEY}" "Desk2DMaintUninstSha256" "$4"
+  IfErrors desk2d_postinstall_verify_failed
 
   ; Two-phase durable commit point (WHILE BOTH live binaries are pinned with FILE_SHARE_READ=1 and
   ; match the trusted staged SHA-256 digests $3/$4, BEFORE any DeleteFileW call is ever issued!):
@@ -3964,6 +4029,9 @@ desk2d_postinstall_unlock_only:
   StrCpy $Desk2DUninstHadDirLock "0"
   StrCpy $Desk2DUninstKeyPath "${UNINSTKEY}"
   StrCpy $Desk2DManuKeyPath "${MANUPRODUCTKEY}"
+  StrCpy $Desk2DUninstIsPassive "0"
+  StrCmp $PassiveMode 1 0 +2
+    StrCpy $Desk2DUninstIsPassive "1"
   !if "${ARCH}" == "x86"
     StrCpy $Desk2DUninstSam 0x0201 ; KEY_QUERY_VALUE | KEY_WOW64_32KEY
   !else
@@ -4612,9 +4680,12 @@ Function un.Desk2DSafeDeleteAppDataDir
   ; Opposite-scope install appeared concurrently -> restore original directory safely!
   System::Call 'kernel32::MoveFileExW(w r1, w r0, i 0) i .r3'
   IntCmp $3 0 0 desk2d_sdel_done desk2d_sdel_done
-  ; Restore rename failed (e.g. concurrent launch recreated $0): preserve $1 and inform the user.
+  ; Restore rename failed (e.g. concurrent launch recreated $0): preserve $1 on disk, persist a
+  ; durable diagnostic record (visible for unattended /P and /S runs), and inform interactive users.
+  WriteRegStr HKCU "Software\Desk2D" "LastAppDataRecoveryPath" "$1"
+  System::Call 'kernel32::OutputDebugStringW(w "Desk2D uninstall: preserved AppData at $1")'
   IfSilent desk2d_sdel_done
-  StrCmp $PassiveMode 1 desk2d_sdel_done
+  StrCmp $Desk2DUninstIsPassive "1" desk2d_sdel_done
   MessageBox MB_OK|MB_ICONINFORMATION /SD IDOK \
     "Another Desk2D installation became active while cleaning up app data.$\r$\n$\r$\nYour previous app data was preserved safely at:$\r$\n$1"
   Goto desk2d_sdel_done
