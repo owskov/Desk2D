@@ -1557,5 +1557,184 @@ describe('AI-to-Laser Studio Engine (aiToLaser.ts)', () => {
       );
       expect(shallowBackSolid).toBe(false);
     }
+
+    // 17. Clipped outer INSERT (`clipPolygon`) STILL filters nested hidden-layer INSERTs (Sol R11 P2-1 / Neon R11 P2-2)!
+    const clippedNestedDoc = createBlankDocument('ClippedNestedHidden', 'mm');
+    clippedNestedDoc.layers.push(
+      { name: 'Cut', color: '#ef4444', linetype: 'CONTINUOUS', lineweight: 0.1, visible: true, locked: false, frozen: false, printable: true },
+      { name: 'HiddenNested', color: '#888888', linetype: 'CONTINUOUS', lineweight: 0.1, visible: false, locked: false, frozen: false, printable: true },
+    );
+    clippedNestedDoc.blocks['InnerBlk'] = {
+      name: 'InnerBlk',
+      basePoint: { x: 0, y: 0 },
+      entities: [makeRectPolyline(0, 0, 20, 20, 'Cut', '#ef4444')],
+    };
+    clippedNestedDoc.blocks['OuterBlk'] = {
+      name: 'OuterBlk',
+      basePoint: { x: 0, y: 0 },
+      entities: [
+        {
+          id: createId(),
+          type: 'insert',
+          blockName: 'InnerBlk',
+          position: { x: 0, y: 0 },
+          scaleX: 1,
+          scaleY: 1,
+          rotation: 0,
+          layer: 'HiddenNested',
+          color: 'BYLAYER',
+          linetype: 'CONTINUOUS',
+          lineweight: 0.1,
+          ltscale: 1,
+          visible: true,
+        },
+      ],
+    };
+    clippedNestedDoc.entities = [
+      {
+        id: createId(),
+        type: 'insert',
+        blockName: 'OuterBlk',
+        position: { x: 0, y: 0 },
+        scaleX: 1,
+        scaleY: 1,
+        rotation: 0,
+        layer: '0',
+        color: 'BYLAYER',
+        linetype: 'CONTINUOUS',
+        lineweight: 0.1,
+        ltscale: 1,
+        visible: true,
+        clipPolygon: [{ x: -5, y: -5 }, { x: 25, y: -5 }, { x: 25, y: 25 }, { x: -5, y: 25 }],
+      },
+    ];
+    const clippedNestedRes = prepareAiForLaser(clippedNestedDoc, {
+      ...getAiLaserPreset('auto'),
+      ignoreHiddenLayers: true,
+    });
+    expect(clippedNestedRes.cutEntities.length).toBe(0);
+    expect(clippedNestedRes.stats.hiddenSkipped).toBe(1);
+
+    // 18. REGION inside a Block (`InsertEntity`) expands cleanly into CUT geometry (Sol R11 P2-2 / Neon R11 P2-4)!
+    const regBlockDoc = createBlankDocument('RegionInBlock', 'mm');
+    regBlockDoc.blocks['RegBlk'] = {
+      name: 'RegBlk',
+      basePoint: { x: 0, y: 0 },
+      entities: [
+        {
+          id: createId(),
+          type: 'region',
+          loops: [[{ x: 0, y: 0 }, { x: 20, y: 0 }, { x: 20, y: 20 }, { x: 0, y: 20 }]],
+          layer: '0',
+          color: '#ef4444',
+          linetype: 'CONTINUOUS',
+          lineweight: 0.1,
+          ltscale: 1,
+          visible: true,
+        },
+      ],
+    };
+    regBlockDoc.entities = [
+      {
+        id: createId(),
+        type: 'insert',
+        blockName: 'RegBlk',
+        position: { x: 0, y: 0 },
+        scaleX: 1,
+        scaleY: 1,
+        rotation: 0,
+        layer: '0',
+        color: '#ef4444',
+        linetype: 'CONTINUOUS',
+        lineweight: 0.1,
+        ltscale: 1,
+        visible: true,
+      },
+      makeRectPolyline(40, 0, 10, 10, '0', '#ef4444'),
+    ];
+    const regBlockRes = prepareAiForLaser(regBlockDoc, getAiLaserPreset('auto'));
+    expect(regBlockRes.cutEntities.length).toBe(2);
+    expect(regBlockRes.ready).toBe(true);
+
+    // 19. Explicit `layerRoles` overrides on hidden parent block inserts work without inversion (Neon R11 P2-1)!
+    const overrideBlockDoc = createBlankDocument('OverrideHiddenParent', 'mm');
+    overrideBlockDoc.layers.push(
+      { name: 'Artwork', color: '#ef4444', linetype: 'CONTINUOUS', lineweight: 0.1, visible: true, locked: false, frozen: false, printable: true },
+      { name: 'HiddenGroup', color: '#888888', linetype: 'CONTINUOUS', lineweight: 0.1, visible: false, locked: false, frozen: false, printable: true },
+    );
+    overrideBlockDoc.blocks['ArtBlk'] = {
+      name: 'ArtBlk',
+      basePoint: { x: 0, y: 0 },
+      entities: [makeRectPolyline(0, 0, 20, 20, 'Artwork', '#ef4444')],
+    };
+    overrideBlockDoc.entities = [
+      makeRectPolyline(40, 0, 20, 20, 'Artwork', '#ef4444'),
+      {
+        id: createId(),
+        type: 'insert',
+        blockName: 'ArtBlk',
+        position: { x: 0, y: 0 },
+        scaleX: 1,
+        scaleY: 1,
+        rotation: 0,
+        layer: 'HiddenGroup',
+        color: 'BYLAYER',
+        linetype: 'CONTINUOUS',
+        lineweight: 0.1,
+        ltscale: 1,
+        visible: true,
+      },
+    ];
+    const ignOverrideRes = prepareAiForLaser(overrideBlockDoc, {
+      ...getAiLaserPreset('auto'),
+      ignoreHiddenLayers: true,
+      layerRoles: { HiddenGroup: 'ignore', Artwork: 'cut' },
+    });
+    expect(ignOverrideRes.cutEntities.length).toBe(1);
+    expect(ignOverrideRes.stats.ignoredCount).toBe(1);
+
+    const scoreOverrideRes = prepareAiForLaser(overrideBlockDoc, {
+      ...getAiLaserPreset('auto'),
+      ignoreHiddenLayers: true,
+      layerRoles: { HiddenGroup: 'score' },
+    });
+    expect(scoreOverrideRes.scoreEntities.length).toBe(1);
+    expect(scoreOverrideRes.cutEntities.length).toBe(1);
+    expect(scoreOverrideRes.stats.ignoredCount).toBe(0);
+
+    // 20. Hooked T-island with 0.6 mm top flange & 0.4 mm stem clamps `extIsland` cleanly — ZERO punch-through/cavity plug (Neon R11 P2-3)!
+    for (const deg of [0, 45, 90]) {
+      const rad = (deg * Math.PI) / 180;
+      const cos = Math.cos(rad);
+      const sin = Math.sin(rad);
+      const rot = (pts: Array<{ x: number; y: number }>) =>
+        pts.map((p) => ({ x: p.x * cos - p.y * sin, y: p.x * sin + p.y * cos }));
+      const hookTDoc = createBlankDocument(`HookedTFlange_${deg}`, 'mm');
+      const hookTPts = [
+        { x: 40, y: 85 }, { x: 60, y: 85 }, { x: 60, y: 84.4 }, { x: 50.2, y: 84.4 },
+        { x: 50.2, y: 70 }, { x: 40, y: 70 }, { x: 40, y: 83.5 }, { x: 49.2, y: 83.5 },
+        { x: 49.2, y: 82.0 }, { x: 42, y: 82.0 }, { x: 42, y: 72 }, { x: 49.8, y: 72 },
+        { x: 49.8, y: 84.4 }, { x: 40, y: 84.4 },
+      ];
+      hookTDoc.entities = [
+        { ...makeRectPolyline(0, 0, 100, 100, '0'), vertices: rot([{ x: 0, y: 0 }, { x: 100, y: 0 }, { x: 100, y: 100 }, { x: 0, y: 100 }]) },
+        { ...makeRectPolyline(10, 10, 80, 80, '0'), vertices: rot([{ x: 10, y: 10 }, { x: 90, y: 10 }, { x: 90, y: 90 }, { x: 10, y: 90 }]) },
+        { ...makeRectPolyline(0, 0, 10, 10, '0'), vertices: rot(hookTPts) },
+      ];
+      const hookTRes = prepareAiForLaser(hookTDoc, {
+        ...getAiLaserPreset('exact-curves'),
+        floatingIslands: 'bridge',
+        bridgeCount: 1,
+        bridgeWidthMm: 2.0,
+      });
+      expect(hookTRes.ready).toBe(true);
+      expect(hookTRes.cutEntities.length).toBe(2); // outer + 1 bridged hole (NO spurious trapped cavity hole!)
+      const mouthProbe = rot([{ x: 49.5, y: 84.1 }])[0];
+      const mouthSolid = hookTRes.cutEntities.reduce(
+        (v, e) => (e.type === 'polyline' && e.closed && pip(mouthProbe, e.vertices) ? !v : v),
+        false,
+      );
+      expect(mouthSolid).toBe(false);
+    }
   });
 });

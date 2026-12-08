@@ -34,7 +34,6 @@ import {
   getCachedSplinePoints,
   getLayer,
   hexToRgb,
-  resolveInsertEntities,
   type ArcEntity,
   type CadDocument,
   type CadEntity,
@@ -1795,20 +1794,23 @@ function bridgeEndWallClearance(
   ux: number,
   uy: number,
   halfWidth: number,
-  holePts: readonly Point2D[],
-  outerObstacleLoops: readonly Point2D[][],
+  refLoop: readonly Point2D[],
+  obstacleLoops: readonly (readonly Point2D[])[],
+  refSolidInside = false,
 ): number {
   const nHatX = -uy;
   const nHatY = ux;
   const hw = halfWidth + 1e-4;
   let bestS = Infinity;
+  const isSolidRef = (pt: Point2D): boolean => (refSolidInside ? pointInPolygon(pt, refLoop) : !pointInPolygon(pt, refLoop));
+  const isVoidRef = (pt: Point2D): boolean => !isSolidRef(pt);
 
-  const checkCandidate = (sHit: number, vHit: number, isHoleLoop: boolean): boolean => {
+  const checkCandidate = (sHit: number, vHit: number, isRefLoop: boolean): boolean => {
     if (sHit <= 1e-3 || sHit >= bestS) return false;
-    if (isHoleLoop) {
-      // A hit on `holePts` itself is a TRUE opposing cavity wall (C-hole back arm / septum finger,
-      // even behind a stepped or lugged entry wall!) iff moving across `sHit` along `+u` transitions
-      // strictly from SOLID (`!pointInPolygon(before)`) into VOID (`pointInPolygon(after)`).
+    if (isRefLoop) {
+      // A hit on `refLoop` itself is a TRUE opposing cavity/flange wall iff moving across `sHit` along `u`
+      // transitions strictly from SOLID into VOID (`!pointInPolygon -> pointInPolygon` for `holePts`,
+      // or `pointInPolygon -> !pointInPolygon` for `islandPts`).
       const step = Math.min(1e-3, sHit * 0.4);
       const before = {
         x: b.x + ux * (sHit - step) + nHatX * vHit,
@@ -1818,16 +1820,16 @@ function bridgeEndWallClearance(
         x: b.x + ux * (sHit + step) + nHatX * vHit,
         y: b.y + uy * (sHit + step) + nHatY * vHit,
       };
-      if (pointInPolygon(before, holePts) || !pointInPolygon(after, holePts)) return false;
+      if (!isSolidRef(before) || !isVoidRef(after)) return false;
     }
     bestS = sHit;
     return true;
   };
 
-  for (const loop of outerObstacleLoops) {
+  for (const loop of obstacleLoops) {
     const n = loop.length;
     if (n < 2) continue;
-    const isHoleLoop = loop === holePts;
+    const isRefLoop = loop === refLoop;
     for (let i = 0; i < n; i++) {
       const p = loop[i];
       const q = loop[(i + 1) % n];
@@ -1847,8 +1849,8 @@ function bridgeEndWallClearance(
       let tMin = 0;
       let tMax = 1;
       const dv = v2 - v1;
-      // Skip longitudinal edges of `holePts` parallel to `+u` (true opposing walls/fingers always have non-longitudinal cap/tip edges)
-      if (isHoleLoop && Math.abs(dv) < 1e-6) continue;
+      // Skip longitudinal edges of `refLoop` parallel to `u` (true opposing walls/flanges/fingers have non-longitudinal edges)
+      if (isRefLoop && Math.abs(dv) < 1e-6) continue;
       if (Math.abs(dv) < 1e-12) {
         if (v1 < -hw || v1 > hw) continue;
       } else {
@@ -1880,27 +1882,27 @@ function bridgeEndWallClearance(
           sB = s1 + ds * tMax;
         }
       }
-      if (isHoleLoop && crossedZero) {
-        // Exact entry-side solid-vs-void check (no slope heuristic!): if open hole void sits immediately
-        // in front of `s = 0` at `vEntry`, this edge is an entry lug/step flank (skip so the bridge
-        // extends past the recess); if solid sits in front of `s = 0`, this is an opposing cavity wall!
+      if (isRefLoop && crossedZero) {
+        // Exact entry-side solid-vs-void check (no slope heuristic!): if open void sits immediately
+        // in front of `s = 0` at `vEntry`, this edge is an entry lug/step/taper flank (skip);
+        // if solid sits in front of `s = 0`, this is an opposing cavity wall!
         const vEntry = sA < sB ? v1 + dv * tMin : v1 + dv * tMax;
         const pFront = {
           x: b.x - ux * 1e-3 + nHatX * vEntry,
           y: b.y - uy * 1e-3 + nHatY * vEntry,
         };
-        if (pointInPolygon(pFront, holePts)) continue;
+        if (isVoidRef(pFront)) continue;
       }
 
       const vA = v1 + dv * tMin;
       const vB = v1 + dv * tMax;
       if (Math.abs(sA - sB) < 1e-5) {
-        checkCandidate((sA + sB) * 0.5, (vA + vB) * 0.5, isHoleLoop);
+        checkCandidate((sA + sB) * 0.5, (vA + vB) * 0.5, isRefLoop);
       } else {
         const leadIsA = sA < sB;
         const sLead = leadIsA ? sA : sB;
         const vLead = leadIsA ? vA : vB;
-        if (!checkCandidate(sLead, vLead, isHoleLoop)) {
+        if (!checkCandidate(sLead, vLead, isRefLoop)) {
           // For sharp opposing V-cavity tips (e.g. a 500 mm edge grazed at its tip), probe small FIXED
           // physical offsets (2 um, 10 um, 50 um) along the clipped edge (converting mm -> original edge
           // parameter via `offMm * dtSpan / clippedLen === offMm / origLen`), only when `beforeLead` is solid.
@@ -1909,14 +1911,14 @@ function bridgeEndWallClearance(
             x: b.x + ux * (sLead - stepLead) + nHatX * vLead,
             y: b.y + uy * (sLead - stepLead) + nHatY * vLead,
           };
-          if (!isHoleLoop || !pointInPolygon(beforeLead, holePts)) {
+          if (!isRefLoop || isSolidRef(beforeLead)) {
             const dtSpan = tMax - tMin;
             const clippedLen = Math.hypot(ds * dtSpan, dv * dtSpan);
             if (clippedLen > 1e-6 && dtSpan > 1e-12) {
               for (const offMm of [2e-3, 1e-2, 5e-2]) {
                 const dt = Math.min(dtSpan * 0.5, (offMm * dtSpan) / clippedLen);
                 const tProbe = leadIsA ? tMin + dt : tMax - dt;
-                if (checkCandidate(s1 + ds * tProbe, v1 + dv * tProbe, isHoleLoop)) break;
+                if (checkCandidate(s1 + ds * tProbe, v1 + dv * tProbe, isRefLoop)) break;
               }
             }
           }
@@ -1930,9 +1932,10 @@ function bridgeEndWallClearance(
 
 /**
  * Build a stencil retention bridge rectangle spanning island anchor `a` -> enclosing hole point `b`.
- * Uses adaptive transverse seating inside `islandPts` (so acute tips and circular islands reach full
- * `widthMm` without punching through thin islands) and clamps `extHole` using exact continuous
- * full-width clearance against `outerObstacleLoops` (including `holePts` itself for non-convex C/U-shaped holes).
+ * Uses adaptive transverse seating inside `islandPts` clamped by exact continuous full-width
+ * island clearance along `-u` (preventing thin-flange/serif punch-throughs and cavity sealing),
+ * and clamps `extHole` using exact continuous full-width clearance against `outerObstacleLoops`
+ * (including `holePts` itself for non-convex C/U-shaped holes).
  */
 function buildBridgeRect(
   a: Point2D,
@@ -1941,6 +1944,7 @@ function buildBridgeRect(
   islandPts: readonly Point2D[],
   holePts: readonly Point2D[],
   outerObstacleLoops: readonly Point2D[][] = [],
+  islandObstacleLoops: readonly (readonly Point2D[])[] = [islandPts],
 ): { rect: Point2D[]; extIsland: number; extHole: number; islandDepth: number } {
   const dx = b.x - a.x;
   const dy = b.y - a.y;
@@ -1951,15 +1955,22 @@ function buildBridgeRect(
   const nx = -uy * (widthMm * 0.5);
   const ny = ux * (widthMm * 0.5);
 
-  // Measure local island thickness along `-u` so curved/acute islands seat to full bridgeWidthMm
-  // while ultra-thin strip islands (< 0.1 mm) are never punched all the way through.
-  const islandDepth = rayFirstHitDist(a, { x: -ux, y: -uy }, [islandPts]);
+  // Measure BOTH centerline depth AND exact continuous full-width clearance along `-u` across `[a - hw, a + hw]`
+  // (against both `islandPts` itself and any depth-3 inner holes!) so thin flanges/serifs and thin-walled
+  // ring islands are NEVER punched through into open cavities or inner holes!
+  const islandDepth = rayFirstHitDist(a, { x: -ux, y: -uy }, islandObstacleLoops);
+  const islandWallClear = bridgeEndWallClearance(a, -ux, -uy, widthMm * 0.5, islandPts, islandObstacleLoops, true);
+  const effIslandDepth = Math.min(islandDepth, islandWallClear);
   const baseIslandExt = Math.max(0.25, widthMm * 0.55);
-  const safeFallbackExt = Number.isFinite(islandDepth)
-    ? Math.min(baseIslandExt, Math.max(1e-4, islandDepth * 0.42))
+  const safeFallbackExt = Number.isFinite(effIslandDepth)
+    ? Math.min(baseIslandExt, Math.max(1e-4, effIslandDepth * 0.42))
     : Math.min(baseIslandExt, Math.max(0.15, len * 0.25));
-  const maxSafeIslandExt = Number.isFinite(islandDepth)
-    ? Math.min(islandDepth * 0.45, Math.max(baseIslandExt, widthMm * 6))
+  const maxSafeIslandExt = Number.isFinite(effIslandDepth)
+    ? Math.min(
+        Number.isFinite(islandDepth) ? islandDepth * 0.45 : Infinity,
+        Number.isFinite(islandWallClear) ? islandWallClear * 0.85 : Infinity,
+        Math.max(baseIslandExt, widthMm * 6),
+      )
     : safeFallbackExt;
 
   const backEdgeSeated = (d: number): boolean => {
@@ -2337,6 +2348,8 @@ export function prepareAiForLaser(
     entity: CadEntity;
     sourceLayer: string;
     layerVisible: boolean;
+    childLayerVisible: boolean;
+    parentLayer?: string;
     parentHiddenLayer?: string;
     hiddenByNestedInsert?: boolean;
     isTextOrAnno: boolean;
@@ -2370,10 +2383,33 @@ export function prepareAiForLaser(
     e: CadEntity,
     sourceLayer: string,
     layerVisible: boolean,
+    childLayerVisible: boolean,
+    parentLayer?: string,
     parentHiddenLayer?: string,
     hiddenByNestedInsert?: boolean,
   ) => {
     if (e.visible === false) return;
+    // Expand Region entities (both top-level AND inside exploded block inserts!) into closed polylines
+    if (e.type === 'region') {
+      for (const loop of e.loops) {
+        if (loop.length < 3) continue;
+        const pl: PolylineEntity = {
+          id: createId(),
+          type: 'polyline',
+          layer: sourceLayer,
+          color: e.color,
+          colorAci: e.colorAci,
+          linetype: 'CONTINUOUS',
+          lineweight: e.lineweight,
+          ltscale: 1,
+          visible: true,
+          vertices: loop.map((p) => ({ x: p.x, y: p.y })),
+          closed: true,
+        };
+        pushRaw(pl, sourceLayer, layerVisible, childLayerVisible, parentLayer, parentHiddenLayer, hiddenByNestedInsert);
+      }
+      return;
+    }
     const st = touchLayer(sourceLayer);
     st.entityCount++;
     const col = e.color && e.color !== 'BYLAYER' ? e.color : st.color;
@@ -2383,12 +2419,56 @@ export function prepareAiForLaser(
       const scaled = Math.abs(toMm - 1) > 1e-9 ? scaleEntity(e, toMm, { x: 0, y: 0 }) : e;
       if (isEntityClosed(scaled)) st.closedCount++;
       else st.openCount++;
-      rawItems.push({ entity: scaled, sourceLayer, layerVisible, parentHiddenLayer, hiddenByNestedInsert, isTextOrAnno: false });
+      rawItems.push({
+        entity: scaled,
+        sourceLayer,
+        layerVisible,
+        childLayerVisible,
+        parentLayer,
+        parentHiddenLayer,
+        hiddenByNestedInsert,
+        isTextOrAnno: false,
+      });
     } else {
       st.textCount++;
-      rawItems.push({ entity: e, sourceLayer, layerVisible, parentHiddenLayer, hiddenByNestedInsert, isTextOrAnno: true });
+      rawItems.push({
+        entity: e,
+        sourceLayer,
+        layerVisible,
+        childLayerVisible,
+        parentLayer,
+        parentHiddenLayer,
+        hiddenByNestedInsert,
+        isTextOrAnno: true,
+      });
     }
   };
+
+  // Precompute a shallow block-table clone where any nested INSERT on a hidden/frozen layer is flagged
+  // `visible: false`, so `explodeEntity` propagates nested hidden-layer state EVEN through `clipPolygon`!
+  let flaggedNestedBlocksDoc: CadDocument | null = null;
+  {
+    let anyFlagged = false;
+    const nextBlocks: typeof doc.blocks = {};
+    for (const [bName, blk] of Object.entries(doc.blocks)) {
+      let blkChanged = false;
+      const nextEnts = blk.entities.map((be) => {
+        if (be.type === 'insert' && be.visible !== false && be.layer !== '0') {
+          const bl = getLayer(doc, be.layer);
+          const ov = options.layerRoles[be.layer];
+          const hiddenByLayer = bl ? (!bl.visible || bl.frozen) : false;
+          if (ov === 'ignore' || (options.ignoreHiddenLayers && hiddenByLayer && (!ov || ov === 'auto'))) {
+            blkChanged = true;
+            anyFlagged = true;
+            return { ...be, visible: false };
+          }
+        }
+        return be;
+      });
+      nextBlocks[bName] = blkChanged ? { ...blk, entities: nextEnts } : blk;
+    }
+    if (anyFlagged) flaggedNestedBlocksDoc = { ...doc, blocks: nextBlocks };
+  }
 
   for (const e of doc.entities) {
     if (scopeIds && !scopeIds.has(e.id)) continue;
@@ -2401,20 +2481,19 @@ export function prepareAiForLaser(
         const exploded = explodeEntity(e, doc);
         if (exploded && exploded.length > 0) {
           if (!lVis) touchLayer(e.layer);
-          const visChecked =
-            lVis && (!e.clipPolygon || e.clipPolygon.length < 3)
-              ? resolveInsertEntities(e, doc, 0, new Set(), undefined, undefined, { applyLayerVisibility: true })
-              : null;
+          const visChecked = flaggedNestedBlocksDoc ? explodeEntity(e, flaggedNestedBlocksDoc) : null;
           for (let ci = 0; ci < exploded.length; ci++) {
             const child = exploded[ci];
-            const cl = getLayer(doc, child.layer);
+            const childLayer = child.layer === '0' ? e.layer : child.layer;
+            const cl = getLayer(doc, childLayer);
+            const childOwnVis = cl ? cl.visible && !cl.frozen : true;
             const nestedHiddenByLayer =
               visChecked && visChecked.length === exploded.length
                 ? visChecked[ci].visible === false && child.visible !== false
                 : false;
-            const cVis = lVis && !nestedHiddenByLayer && (cl ? cl.visible && !cl.frozen : true);
+            const cVis = lVis && !nestedHiddenByLayer && childOwnVis;
             const parentHiddenLayer = !lVis ? e.layer : undefined;
-            pushRaw(child, child.layer === '0' ? e.layer : child.layer, cVis, parentHiddenLayer, nestedHiddenByLayer);
+            pushRaw(child, childLayer, cVis, childOwnVis, e.layer, parentHiddenLayer, nestedHiddenByLayer);
           }
           continue;
         }
@@ -2422,27 +2501,7 @@ export function prepareAiForLaser(
         /* fall through */
       }
     }
-    if (e.type === 'region') {
-      for (const loop of e.loops) {
-        if (loop.length < 3) continue;
-        const pl: PolylineEntity = {
-          id: createId(),
-          type: 'polyline',
-          layer: e.layer,
-          color: e.color,
-          colorAci: e.colorAci,
-          linetype: 'CONTINUOUS',
-          lineweight: e.lineweight,
-          ltscale: 1,
-          visible: true,
-          vertices: loop.map((p) => ({ x: p.x, y: p.y })),
-          closed: true,
-        };
-        pushRaw(pl, e.layer, lVis);
-      }
-      continue;
-    }
-    pushRaw(e, e.layer, lVis);
+    pushRaw(e, e.layer, lVis, lVis);
   }
 
   // 2. Compute layer info & auto/effective role
@@ -2473,18 +2532,20 @@ export function prepareAiForLaser(
   }
 
   const resolveItemRole = (item: RawItem): AiLaserRole => {
-    // Respect hidden parent/nested block instances and per-item visibility when
-    // `ignoreHiddenLayers` is enabled — even if the exploded child entity itself lives on a visible layer!
-    if (options.ignoreHiddenLayers) {
-      if (item.hiddenByNestedInsert) return 'ignore';
-      if (item.parentHiddenLayer) {
-        const parentOverride = options.layerRoles[item.parentHiddenLayer];
-        if (!(parentOverride && parentOverride !== 'auto')) return 'ignore';
-      }
-      if (!item.layerVisible) {
-        const override = options.layerRoles[item.sourceLayer];
-        if (!(override && override !== 'auto')) return 'ignore';
-      }
+    // Respect hidden/ignored nested inserts, explicit parent-layer overrides, and hidden parent block inserts
+    // with exact precedence (never inverting `'ignore'` or blocking explicit re-enable overrides!).
+    if (item.hiddenByNestedInsert) return 'ignore';
+    const parentOverride = item.parentLayer ? options.layerRoles[item.parentLayer] : undefined;
+    if (parentOverride === 'ignore') return 'ignore';
+    if (item.parentHiddenLayer && options.ignoreHiddenLayers) {
+      if (!parentOverride || parentOverride === 'auto') return 'ignore';
+      // Hidden parent layer was explicitly re-enabled (`'cut' | 'score' | 'engrave'`):
+      // still respect child's own layer if explicitly ignored or hidden without override!
+      const childOverride = options.layerRoles[item.sourceLayer];
+      if (childOverride === 'ignore') return 'ignore';
+      if (!item.childLayerVisible && (!childOverride || childOverride === 'auto')) return 'ignore';
+      if (childOverride && childOverride !== 'auto') return childOverride;
+      return parentOverride;
     }
     return layerRoleMap.get(item.sourceLayer) ?? 'cut';
   };
@@ -2970,6 +3031,10 @@ export function prepareAiForLaser(
               siblingLoops,
             );
             for (const sp of spans) {
+              const islandObstacleLoops: Array<readonly Point2D[]> = [isl.pts];
+              for (const hItem of hierarchy) {
+                if (hItem.parentIdx === iIdx && hItem.pts.length >= 3) islandObstacleLoops.push(hItem.pts);
+              }
               const built = buildBridgeRect(
                 sp.a,
                 sp.b,
@@ -2977,6 +3042,7 @@ export function prepareAiForLaser(
                 isl.pts,
                 hole.pts,
                 outerObstacleLoops,
+                islandObstacleLoops,
               );
               if (built.rect.length === 4) {
                 bridgeRects.push(built.rect);
