@@ -364,41 +364,49 @@ Function .onInit
   ${EndIf}
 
   ; Pre-extract and verify runtime plugins BEFORE MULTIUSER_INIT or any other plugin call.
-  ; Under /P passive mode, temporarily assert SetSilent silent + SetErrorLevel 2 so a failed
-  ; InitPluginsDir (build.cpp:3860) or plugin EW_EXTRACTFILE never pops a blocking modal dialog
-  ; and exits unattended with code 2. Check Errors BEFORE popping plugin results so failed DLL
-  ; loads never consume pushed arguments off the stack.
+  ; SetErrorLevel 2 unconditionally across InitPluginsDir so even /S or /P /S exits with code 2
+  ; (not 0) if NSIS's generated initializer (build.cpp:3860) calls Quit on failure. Under /P
+  ; passive mode (not /S), also assert SetSilent silent to suppress native extraction modals.
+  ; Check Errors BEFORE popping plugin results so failed DLL loads never consume pushed arguments.
+  SetErrorLevel 2
   ${If} $PassiveMode = 1
   ${AndIf} $Desk2DOrigSilent != "1"
     SetSilent silent
-    SetErrorLevel 2
   ${EndIf}
   InitPluginsDir
   ClearErrors
   UserInfo::GetAccountType
   ${If} ${Errors}
-    SetErrorLevel 2
-    Quit
+    Goto desk2d_oninit_plugin_fail
   ${EndIf}
   Pop $0
   ClearErrors
   System::Call 'kernel32::GetCurrentProcessId() i .r0'
   ${If} ${Errors}
-    SetErrorLevel 2
-    Quit
+    Goto desk2d_oninit_plugin_fail
   ${EndIf}
   ClearErrors
   nsis_tauri_utils::SemverCompare "0.0.0" "0.0.0"
   ${If} ${Errors}
-    SetErrorLevel 2
-    Quit
+    Goto desk2d_oninit_plugin_fail
   ${EndIf}
   Pop $0
+  SetErrorLevel -1
   ${If} $PassiveMode = 1
   ${AndIf} $Desk2DOrigSilent != "1"
-    SetErrorLevel -1
     SetSilent normal
   ${EndIf}
+  Goto desk2d_oninit_plugins_ok
+
+desk2d_oninit_plugin_fail:
+  ${If} $PassiveMode <> 1
+  ${AndIf} $Desk2DOrigSilent != "1"
+    MessageBox MB_OK|MB_ICONSTOP "Setup could not initialize its required runtime plugin. Please check free disk space in %TEMP% and try again."
+  ${EndIf}
+  SetErrorLevel 2
+  Quit
+
+desk2d_oninit_plugins_ok:
 
   ${GetOptions} $CMDLINE "/NS" $NoShortcutMode
   ${IfNot} ${Errors}
@@ -561,6 +569,37 @@ Section -Desk2DPostWebView2Passive
   ${AndIf} $Desk2DOrigSilent != "1"
     SetSilent normal
   ${EndIf}
+  ; Guard against upstream webview2.nsh treating ExecWait CreateProcess failure
+  ; ($Webview2InstallExitCode == "") as numeric 0: verify WebView2 is actually registered
+  ; after Section WebView2 completes on non-/UPDATE installs when a WebView2 mode is active.
+  !if "${INSTALLWEBVIEW2MODE}" != ""
+    ${If} $UpdateMode <> 1
+      StrCpy $0 ""
+      ${If} ${RunningX64}
+        ClearErrors
+        ReadRegStr $0 HKLM "SOFTWARE\WOW6432Node\Microsoft\EdgeUpdate\Clients\${WEBVIEW2APPGUID}" "pv"
+        ${If} ${Errors}
+          StrCpy $0 ""
+        ${EndIf}
+      ${Else}
+        ClearErrors
+        ReadRegStr $0 HKLM "SOFTWARE\Microsoft\EdgeUpdate\Clients\${WEBVIEW2APPGUID}" "pv"
+        ${If} ${Errors}
+          StrCpy $0 ""
+        ${EndIf}
+      ${EndIf}
+      ${If} $0 == ""
+        ClearErrors
+        ReadRegStr $0 HKCU "SOFTWARE\Microsoft\EdgeUpdate\Clients\${WEBVIEW2APPGUID}" "pv"
+        ${If} ${Errors}
+          StrCpy $0 ""
+        ${EndIf}
+      ${EndIf}
+      ${If} $0 == ""
+        !insertmacro Desk2DPassiveOrAbort "WebView2 runtime installation failed"
+      ${EndIf}
+    ${EndIf}
+  !endif
 SectionEnd
 
 ; Size of the installation in KB and the amount of files and directories
@@ -587,28 +626,24 @@ Section Install
   ClearErrors
   nsis_tauri_utils::SemverCompare "0.0.0" "0.0.0"
   ${If} ${Errors}
-    ${If} $R0 == "1"
-      SetSilent normal
-    ${EndIf}
     !insertmacro Desk2DPassiveOrAbort "Failed to load nsis_tauri_utils plugin"
   ${EndIf}
   Pop $0
   ClearErrors
   UserInfo::GetAccountType
   ${If} ${Errors}
-    ${If} $R0 == "1"
-      SetSilent normal
-    ${EndIf}
     !insertmacro Desk2DPassiveOrAbort "Failed to load UserInfo plugin"
   ${EndIf}
   Pop $0
   ClearErrors
   System::Call 'kernel32::GetCurrentProcessId() i .r0'
   ${If} ${Errors}
-    ${If} $R0 == "1"
-      SetSilent normal
+    ; Do not re-invoke System::Call when System.dll itself failed to load.
+    ${If} $PassiveMode = 1
+      SetErrorLevel 2
+      Quit
     ${EndIf}
-    !insertmacro Desk2DPassiveOrAbort "Failed to load System plugin"
+    Abort "Failed to load System plugin"
   ${EndIf}
   CreateDirectory "$PLUGINSDIR\stage"
   SetOutPath "$PLUGINSDIR\stage"
@@ -891,41 +926,49 @@ Function un.onInit
   ${EndIf}
 
   ; Pre-extract and verify runtime plugins BEFORE MULTIUSER_UNINIT or any other plugin call.
-  ; Under /P passive mode, temporarily assert SetSilent silent + SetErrorLevel 2 so a failed
-  ; InitPluginsDir (build.cpp:3860) or plugin EW_EXTRACTFILE never pops a blocking modal dialog
-  ; and exits unattended with code 2. Check Errors BEFORE popping plugin results so failed DLL
-  ; loads never consume pushed arguments off the stack.
+  ; SetErrorLevel 2 unconditionally across InitPluginsDir so even /S or /P /S exits with code 2
+  ; (not 0) if NSIS's generated initializer (build.cpp:3860) calls Quit on failure. Under /P
+  ; passive mode (not /S), also assert SetSilent silent to suppress native extraction modals.
+  ; Check Errors BEFORE popping plugin results so failed DLL loads never consume pushed arguments.
+  SetErrorLevel 2
   ${If} $PassiveMode = 1
   ${AndIf} $Desk2DOrigSilent != "1"
     SetSilent silent
-    SetErrorLevel 2
   ${EndIf}
   InitPluginsDir
   ClearErrors
   UserInfo::GetAccountType
   ${If} ${Errors}
-    SetErrorLevel 2
-    Quit
+    Goto desk2d_unoninit_plugin_fail
   ${EndIf}
   Pop $0
   ClearErrors
   System::Call 'kernel32::GetCurrentProcessId() i .r0'
   ${If} ${Errors}
-    SetErrorLevel 2
-    Quit
+    Goto desk2d_unoninit_plugin_fail
   ${EndIf}
   ClearErrors
   nsis_tauri_utils::StrReplace "a" "b" "c"
   ${If} ${Errors}
-    SetErrorLevel 2
-    Quit
+    Goto desk2d_unoninit_plugin_fail
   ${EndIf}
   Pop $0
+  SetErrorLevel -1
   ${If} $PassiveMode = 1
   ${AndIf} $Desk2DOrigSilent != "1"
-    SetErrorLevel -1
     SetSilent normal
   ${EndIf}
+  Goto desk2d_unoninit_plugins_ok
+
+desk2d_unoninit_plugin_fail:
+  ${If} $PassiveMode <> 1
+  ${AndIf} $Desk2DOrigSilent != "1"
+    MessageBox MB_OK|MB_ICONSTOP "Uninstall could not initialize its required runtime plugin. Please check free disk space in %TEMP% and try again."
+  ${EndIf}
+  SetErrorLevel 2
+  Quit
+
+desk2d_unoninit_plugins_ok:
 
   !insertmacro SetContext
 
@@ -1034,28 +1077,24 @@ Section Uninstall
   ClearErrors
   nsis_tauri_utils::StrReplace "a" "b" "c"
   ${If} ${Errors}
-    ${If} $R0 == "1"
-      SetSilent normal
-    ${EndIf}
     !insertmacro Desk2DPassiveOrAbort "Failed to load nsis_tauri_utils plugin"
   ${EndIf}
   Pop $0
   ClearErrors
   UserInfo::GetAccountType
   ${If} ${Errors}
-    ${If} $R0 == "1"
-      SetSilent normal
-    ${EndIf}
     !insertmacro Desk2DPassiveOrAbort "Failed to load UserInfo plugin"
   ${EndIf}
   Pop $0
   ClearErrors
   System::Call 'kernel32::GetCurrentProcessId() i .r0'
   ${If} ${Errors}
-    ${If} $R0 == "1"
-      SetSilent normal
+    ; Do not re-invoke System::Call when System.dll itself failed to load.
+    ${If} $PassiveMode = 1
+      SetErrorLevel 2
+      Quit
     ${EndIf}
-    !insertmacro Desk2DPassiveOrAbort "Failed to load System plugin"
+    Abort "Failed to load System plugin"
   ${EndIf}
   ${If} $R0 == "1"
     SetSilent normal
