@@ -1474,6 +1474,82 @@ describe('Post round 10 fixes', () => {
     expect(realDeleteAdd.onlyInB.map(x)).toEqual([900]);
   });
 
+  it.each(['A', 'B'])('still recognizes ordered DXF handles after a line is drawn in revision %s', (edited) => {
+    const make = (name: string, positions: number[]) => {
+      const doc = createBlankDocument(name, 'mm');
+      doc.entities = positions.map((x) => line(doc, `at-${x}`, x, 0, x + 10, 0));
+      const imported = parseDxf(writeDxf(doc), name);
+      if (name === edited) imported.entities.push(line(imported, 'drawn', 5000, 0, 5010, 0));
+      return imported;
+    };
+    const x = (entity: CadEntity) => entity.type === 'line' ? entity.p1.x : NaN;
+    for (const positions of [[0, 100, 200, 300], [300, 0, 100, 200], [0, 200, 400]]) {
+      const a = make('A', [0, 100, 200]), b = make('B', positions);
+      const result = compareDrawings(a, b, 1e-6, { detectMoves: true });
+      expect(result.moved).toEqual([]);
+      const additions = [positions.includes(300) ? 300 : 400, ...(edited === 'B' ? [5000] : [])];
+      expect(result.onlyInB.map(x)).toEqual(additions);
+      expect(importCompareEntitiesSafe(a, b, result.onlyInB).doc.entities.slice(a.entities.length).map(x)).toEqual(additions);
+    }
+  });
+
+  it.each([false, true])('does not make the handles on an ignored guide appear exclusive: addition %s', (addition) => {
+    const make = (name: string, guide: boolean, add: boolean) => {
+      const doc = createBlankDocument(name, 'mm');
+      doc.layers.push({ ...doc.layers[0], name: 'REFERENCE', visible: false });
+      doc.entities = [line(doc, 'zero', 0, 0, 10, 0)];
+      if (guide) doc.entities.push(line(doc, 'guide', -1000, 0, -990, 0, 'REFERENCE'));
+      doc.entities.push(line(doc, 'one', 100, 0, 110, 0), line(doc, 'two', 200, 0, 210, 0));
+      if (add) doc.entities.push(line(doc, 'three', 300, 0, 310, 0));
+      return parseDxf(writeDxf(doc), name);
+    };
+    const a = make('A', true, false), b = make('B', false, addition);
+    const result = compareDrawings(a, b, 1e-6, { skipHiddenLayers: true, detectMoves: true });
+    expect(result.unchanged).toHaveLength(3);
+    expect(result.moved).toEqual([]);
+    expect(result.onlyInA).toEqual([]);
+    expect(result.onlyInB).toHaveLength(addition ? 1 : 0);
+    const copied = importCompareEntitiesSafe(a, b, result.onlyInB);
+    expect(copied.imported).toBe(addition ? 1 : 0);
+    if (addition) expect(copied.doc.entities.at(-1)).toMatchObject({ p1: { x: 300, y: 0 } });
+  });
+
+  it.each([false, true])('does not turn a DXF attribute-block addition into moves of unchanged lines: deletion %s', (deletion) => {
+    const make = (name: string, withBlock: boolean, end: number) => {
+      const doc = withBlocks(createBlankDocument(name, 'mm'));
+      doc.entities = [line(doc, 'zero', 0, 0, 10, 0)];
+      if (withBlock) doc.entities.push(chair(doc, 'insert', 900, 0));
+      for (let x = 100; x <= end; x += 100) doc.entities.push(line(doc, `at-${x}`, x, 0, x + 10, 0));
+      return parseDxf(writeDxf(doc), name);
+    };
+    const a = make('A', false, 500), b = make('B', true, deletion ? 400 : 500);
+    const result = compareDrawings(a, b, 1e-6, { detectMoves: true });
+    expect(result.unchanged).toHaveLength(deletion ? 5 : 6);
+    expect(result.moved).toEqual([]);
+    expect(result.onlyInB).toMatchObject([{ type: 'insert', position: { x: 900 } }]);
+    expect(result.onlyInA).toMatchObject(deletion ? [{ type: 'line', p1: { x: 500 } }] : []);
+  });
+
+  it('flags conflicting DXF evidence and honours an explicit identity choice', () => {
+    const make = (name: string, positions: number[]) => {
+      const doc = withBlocks(createBlankDocument(name, 'mm'));
+      doc.entities = positions.map((x) => chair(doc, `at-${x}`, x, 0));
+      return parseDxf(writeDxf(doc), name);
+    };
+    const a = make('A', [0, 100, 200]), b = make('B', [0, 200, 350]);
+    expect(compareDrawings(a, b, 1e-6, { detectMoves: true }).needsDxfIdentityChoice).toBe(true);
+    const handles = compareDrawings(a, b, 1e-6, { detectMoves: true, dxfIdentity: 'handles' });
+    expect(handles.moved?.map(({ dx }) => dx)).toEqual([100, 150]);
+    expect(handles.onlyInB).toEqual([]);
+    expect(handles.needsDxfIdentityChoice).toBeUndefined();
+    const old = make('A', [-1000, 100, 200]), next = make('B', [-1000, 0, 100, 200]);
+    expect(compareDrawings(old, next, 1e-6, { detectMoves: true }).needsDxfIdentityChoice).toBe(true);
+    const byPosition = compareDrawings(old, next, 1e-6, { detectMoves: true, dxfIdentity: 'positions' });
+    expect(byPosition.moved).toEqual([]);
+    expect(byPosition.onlyInB).toMatchObject([{ type: 'insert', position: { x: 0 } }]);
+    expect(importCompareEntitiesSafe(old, next, byPosition.onlyInB).doc.entities.at(-1)).toMatchObject({ type: 'insert', position: { x: 0 } });
+  });
+
   it('ignores visual overrides on hidden attribute layers while comparing their parts-list values', () => {
     const make = (name: string, height: number, attribute: string) => {
       const doc = createBlankDocument(name, 'mm');

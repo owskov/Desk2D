@@ -651,6 +651,34 @@ export default {
         return 'Warns about off destination Helper before copying; the copied object uses that exact layer';
       });
 
+      await recordStep('DWG Compare', 'Choose how to match DXF objects before copying or exporting ambiguous results', 'Actionable feedback', async () => {
+        for (const rev of ['B', 'A']) {
+          const name = `IdentityChoice_rev${rev}`;
+          const file = path.join(tmpDir, `${name}.dxf`);
+          fs.writeFileSync(file, makeRenumberedLineDxf(rev, { linePositions: rev === 'B' ? [0, 200, 350] : [0, 100, 200] }));
+          await page.locator('[data-testid="file-open-input"]').setInputFiles(file);
+          await page.waitForFunction((label) => document.querySelector('.doc-tab.active')?.textContent?.includes(label), name);
+        }
+        await clickRibbonTool(page, /^DWG Compare$/i);
+        await page.getByTestId('compare-run-btn').click();
+        const panel = page.getByTestId('compare-results-panel');
+        const choice = panel.getByTestId('compare-dxf-identity-choice');
+        assert(await choice.isVisible(), 'The user was not asked how to match conflicting DXF evidence');
+        assert(await panel.getByRole('button', { name: 'Export CSV' }).isDisabled(), 'The unconfirmed comparison can be exported');
+        assert(await panel.getByRole('button', { name: /Copy 1 added object into this drawing/ }).isDisabled(),
+          'The user can copy an unconfirmed addition');
+        await capture('01-dwgcompare-identity-choice');
+        await choice.getByRole('button', { name: 'Use preserved handles' }).click();
+        assert(await panel.getByTestId('compare-count-moved').innerText() === '2', 'Preserved handles did not reproduce both moves');
+        assert(await panel.getByTestId('compare-count-added').innerText() === '0', 'A moved object can be copied as an addition');
+        await panel.getByRole('button', { name: 'Compare again…' }).click();
+        await page.getByTestId('compare-run-btn').click();
+        await choice.getByRole('button', { name: 'Match positions' }).click();
+        await panel.getByRole('button', { name: /Copy 1 added object into this drawing/ }).click();
+        assert(await panel.getByRole('button', { name: 'Copy 1 object', exact: true }).isEnabled(), 'The chosen position comparison cannot be copied');
+        return 'Warns before Copy or CSV; preserved handles show two moves, while position matching allows one chosen copy';
+      });
+
       ctx.assert(guards.telemetry.pageErrors.length === 0 && guards.telemetry.consoleErrors.length === 0,
         `Console/page errors: ${JSON.stringify([...guards.telemetry.pageErrors, ...guards.telemetry.consoleErrors]).slice(0, 400)}`);
     } finally {

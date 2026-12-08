@@ -13,6 +13,8 @@ export interface DwgCompareResult {
   summary: string;
   /** Objects that only changed position (opt-in via `detectMoves`): `from` lives in A, `to` in B. */
   moved?: DwgCompareMovedPair[];
+  /** Position and DXF handle matches can imply different additions or removals. */
+  needsDxfIdentityChoice?: boolean;
   /** Objects skipped because their layer is off/frozen or the object is hidden (opt-in via `skipHiddenLayers`). */
   skippedHidden?: number;
   /**
@@ -42,6 +44,8 @@ export interface DwgCompareOptions {
   skipHiddenLayers?: boolean;
   /** Report objects that only moved as one "moved" pair instead of one removed + one added. */
   detectMoves?: boolean;
+  /** Explicit choice for independent revisions when DXF handles disagree with in-place geometry. */
+  dxfIdentity?: 'positions' | 'handles';
 }
 /** Keys that differ between revisions without being a drawing change (internal ids, DXF handles, import diagnostics). */
 const COMPARE_IGNORED_KEYS = new Set(['id', 'dxfHandle', 'importedZ']);
@@ -145,36 +149,42 @@ function uniqueAddresses(
 type IndexedMove = { a: number; b: number; pair: DwgCompareMovedPair };
 
 function usesOrderedHandles(entities: readonly CadEntity[]): boolean {
-  if (entities.length < 2) return false;
   let previous = -1n;
+  let count = 0;
   for (const entity of entities) {
     const handle = drawingHandle(entity);
-    if (!handle || !/^[0-9A-F]+$/.test(handle)) return false;
+    if (!handle) continue;
+    if (!/^[0-9A-F]+$/.test(handle)) return false;
     const value = BigInt(`0x${handle}`);
     // ATTRIB, VERTEX and other DXF subrecords can consume handles between model objects.
     if (value <= previous) return false;
     previous = value;
+    count++;
   }
-  return true;
+  return count >= 2;
 }
 
 function displacedHandleMoves(
   candidates: IndexedMove[], unchanged: ReadonlyMap<number, number>,
-  entsA: CadEntity[], entsB: CadEntity[], orderedHandles: boolean, tol: number,
+  entsA: CadEntity[], entsB: CadEntity[], uniqueA: ReadonlyMap<string, number | null>, uniqueB: ReadonlyMap<string, number | null>,
+  orderedHandles: boolean, tol: number,
 ) {
   const confirmed: IndexedMove[] = [];
   const ambiguousA = new Set<CadEntity>();
   const ambiguousB = new Set<CadEntity>();
-  if (candidates.length === 0) return { confirmed, ambiguousA, ambiguousB };
+  let identityConflict = false;
+  if (candidates.length === 0) return { confirmed, ambiguousA, ambiguousB, identityConflict };
   const unchangedInB = new Map(Array.from(unchanged, ([a, b]) => [b, a]));
   const byA = new Map(candidates.map((move) => [move.a, move]));
-  const uniqueA = uniqueAddresses(entsA, drawingHandle);
-  const uniqueB = uniqueAddresses(entsB, drawingHandle);
   const anchoredIdentity = [...unchanged].some(([a, b]) => {
     const handle = drawingHandle(entsA[a]);
-    return handle && uniqueA.get(handle) === a && uniqueB.get(handle) === b;
+    return handle && handle === drawingHandle(entsB[b]) && uniqueA.get(handle) != null && uniqueB.get(handle) != null;
   });
-  const countChanged = entsA.length !== entsB.length;
+  const shiftedAnchors = new Set([...unchanged].flatMap(([a, b]) => {
+    const handleA = drawingHandle(entsA[a]), handleB = drawingHandle(entsB[b]);
+    return handleA && handleB && handleA !== handleB ? [a] : [];
+  }));
+  const countChanged = entsA.filter(drawingHandle).length !== entsB.filter(drawingHandle).length;
   const exclusiveHandle = (entity: CadEntity, own: ReadonlyMap<string, number | null>, other: ReadonlyMap<string, number | null>) => {
     const handle = drawingHandle(entity);
     return Boolean(handle && own.get(handle) != null && !other.has(handle));
@@ -196,29 +206,44 @@ function displacedHandleMoves(
     }
     if (!tail) continue;
     if (replaced || replacedAtDestination) {
+      if (replaced && replacedAtDestination) continue;
       // Reusing a position is ambiguous without an independent same-handle match. For ordered
       // handles also require a consistent motion along the chain instead of a wrap after renumbering.
       if (!anchoredIdentity || (orderedHandles && chain.some(({ pair }) => Math.hypot(pair.dx - first.pair.dx, pair.dy - first.pair.dy) > tol))) continue;
+      if (orderedHandles) {
+        const shiftedInChain = new Set<number>();
+        for (const { a, b } of chain) {
+          if (shiftedAnchors.has(a)) shiftedInChain.add(a);
+          const other = unchangedInB.get(b);
+          if (other !== undefined && shiftedAnchors.has(other)) shiftedInChain.add(other);
+        }
+        if (shiftedAnchors.size > shiftedInChain.size) continue;
+        identityConflict = true;
+      }
     } else if (chain.length > 1 && orderedHandles && (countChanged || anchoredIdentity)) {
       // A bulk renumbering can move each handle up one index. Keep the verified in-place matches.
       // With balanced counts, leave the two uncertain endpoints available as removal and addition.
       if (!countChanged) {
         ambiguousA.add(first.pair.from);
         ambiguousB.add(tail.pair.to);
+        identityConflict = true;
       }
       continue;
     }
     for (const move of chain) confirmed.push(move);
   }
-  return { confirmed, ambiguousA, ambiguousB };
+  return { confirmed, ambiguousA, ambiguousB, identityConflict };
 }
 
-function detectMovedPairs(onlyInA: CadEntity[], onlyInB: CadEntity[], docA: CadDocument, docB: CadDocument, tol: number, offLayers?: ReadonlySet<string>): DwgCompareMovedPair[] {
+function detectMovedPairs(
+  onlyInA: CadEntity[], onlyInB: CadEntity[], docA: CadDocument, docB: CadDocument,
+  tol: number, offLayers?: ReadonlySet<string>, separateUnassignedHandles = false,
+): DwgCompareMovedPair[] {
   // Bounded fallback keeps huge change sets responsive (unmatched moves are then reported as removed + added).
   if (onlyInA.length * onlyInB.length > 250_000 || onlyInA.length === 0 || onlyInB.length === 0) return [];
   // Start with the scarcer side so a distant deletion does not claim the only new candidate before a nearby move.
   if (onlyInA.length > onlyInB.length) {
-    const reversed = detectMovedPairs(onlyInB, onlyInA, docB, docA, tol, offLayers);
+    const reversed = detectMovedPairs(onlyInB, onlyInA, docB, docA, tol, offLayers, separateUnassignedHandles);
     return reversed.map(({ from, to, dx, dy }) => ({ from: to, to: from, dx: -dx || 0, dy: -dy || 0 }));
   }
   const byPosition = (a: { entity: CadEntity; point: Point2D }, b: { entity: CadEntity; point: Point2D }) =>
@@ -231,10 +256,11 @@ function detectMovedPairs(onlyInA: CadEntity[], onlyInB: CadEntity[], docA: CadD
   const used = new Set<CadEntity>();
   const matches = new Map<CadEntity, DwgCompareMovedPair>();
   for (const a of positioned(onlyInA, docA)) {
+    const tagged = Boolean(drawingHandle(a.entity));
     let bestDistance = Infinity;
     let best: DwgCompareMovedPair | undefined;
     for (const b of candidates) {
-      if (used.has(b.entity)) continue;
+      if (used.has(b.entity) || (separateUnassignedHandles && tagged !== Boolean(drawingHandle(b.entity)))) continue;
       const dx = b.point.x - a.point.x, dy = b.point.y - a.point.y;
       const distance = Math.hypot(dx, dy);
       if (distance >= bestDistance) continue;
@@ -280,6 +306,8 @@ export function compareDrawings(docA: CadDocument, docB: CadDocument, tol = 1e-6
   const equalInPlace = (a: number, b: number) => equal(sigA[a], sigB[b], Math.max(0, tol));
   const moveTolerance = Math.max(tol, 1e-9);
   const sharedDrawing = Boolean(docA.id && docA.id === docB.id);
+  const rawHandlesA = opts.detectMoves && !sharedDrawing ? uniqueAddresses(docA.entities, drawingHandle) : new Map<string, number | null>();
+  const rawHandlesB = opts.detectMoves && !sharedDrawing ? uniqueAddresses(docB.entities, drawingHandle) : new Map<string, number | null>();
   if (opts.detectMoves) {
     // Desk2D projects preserve object IDs across Save As. Separate DXF imports can reallocate handles.
     const address = sharedDrawing ? (entity: CadEntity) => entity.id : drawingHandle;
@@ -287,6 +315,7 @@ export function compareDrawings(docA: CadDocument, docB: CadDocument, tol = 1e-6
     for (const [key, i] of uniqueAddresses(entsA, address)) {
       const j = addressesB.get(key);
       if (i == null || j == null) continue;
+      if (!sharedDrawing && (rawHandlesA.get(key) == null || rawHandlesB.get(key) == null)) continue;
       if (equalInPlace(i, j)) {
         unchangedMatches.set(i, j);
         used.add(j);
@@ -316,10 +345,11 @@ export function compareDrawings(docA: CadDocument, docB: CadDocument, tol = 1e-6
     }
   };
   matchAtSamePosition();
-  const { confirmed: trustedMoves, ambiguousA, ambiguousB } = displacedHandleMoves(
-    handleCandidates, unchangedMatches, entsA, entsB,
-    handleCandidates.length > 0 && usesOrderedHandles(docA.entities) && usesOrderedHandles(docB.entities), moveTolerance,
+  const orderedHandles = Boolean(opts.detectMoves) && !sharedDrawing && usesOrderedHandles(docA.entities) && usesOrderedHandles(docB.entities);
+  const { confirmed, ambiguousA, ambiguousB, identityConflict } = displacedHandleMoves(
+    handleCandidates, unchangedMatches, entsA, entsB, rawHandlesA, rawHandlesB, orderedHandles, moveTolerance,
   );
+  const trustedMoves = opts.dxfIdentity === 'handles' ? handleCandidates : opts.dxfIdentity === 'positions' ? [] : confirmed;
   if (trustedMoves.length > 0) {
     const movedInB = new Set(trustedMoves.map(({ b }) => b));
     for (const { pair } of trustedMoves) matchedMoves.set(pair.from, pair);
@@ -343,8 +373,10 @@ export function compareDrawings(docA: CadDocument, docB: CadDocument, tol = 1e-6
   let moved: DwgCompareMovedPair[] | undefined;
   if (opts.detectMoves) {
     const movedByPosition = sharedDrawing ? [] : detectMovedPairs(
-      onlyInA.filter((entity) => !ambiguousA.has(entity)), onlyInB.filter((entity) => !ambiguousB.has(entity)),
+      onlyInA.filter((entity) => !ambiguousA.has(entity) && (opts.dxfIdentity !== 'handles' || !drawingHandle(entity))),
+      onlyInB.filter((entity) => !ambiguousB.has(entity) && (opts.dxfIdentity !== 'handles' || !drawingHandle(entity))),
       cmpA, cmpB, moveTolerance, offOrNone,
+      orderedHandles,
     );
     const fromIds = new Set(movedByPosition.map((m) => m.from)), toIds = new Set(movedByPosition.map((m) => m.to));
     removed = onlyInA.filter((e) => !fromIds.has(e));
@@ -379,6 +411,7 @@ export function compareDrawings(docA: CadDocument, docB: CadDocument, tol = 1e-6
     revClouds,
     summary: `${removed.length} removed, ${onlyInB.length} added${movedPart}, ${unchanged.length} unchanged${hiddenPart}`,
     ...(moved ? { moved } : {}),
+    ...(identityConflict && !opts.dxfIdentity ? { needsDxfIdentityChoice: true } : {}),
     ...(opts.skipHiddenLayers ? { skippedHidden } : {}),
     comparedBlocks: docB.blocks,
     ...(cmpB !== docB ? { shownBlocks: cmpB.blocks } : {}),

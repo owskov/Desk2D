@@ -4,6 +4,7 @@ import {
   CadDocument,
   CadEntity,
   DwgCompareResult,
+  compareDrawings,
   entityBBox,
   importCompareEntitiesSafe,
   localeCsvSeparator,
@@ -146,13 +147,26 @@ export const CompareResultsPanel: React.FC<CompareResultsPanelProps> = ({
     const live = new Set(doc.entities);
     return session.raw.onlyInA.some((e) => !live.has(e)) || (session.raw.moved ?? []).some((m) => !live.has(m.from));
   }, [doc.entities, session.raw]);
+  const needsIdentityChoice = Boolean(session.raw.needsDxfIdentityChoice);
   const copyBlockedReason = !comparedDoc
     ? 'The compared drawing is no longer open.'
     : sourceChanged
       ? 'The compared drawing was changed after this comparison — click "Compare again…" first.'
       : doc.activeTraceId
         ? 'A review trace is active — exit it first so the objects go into the drawing itself.'
-        : null;
+        : needsIdentityChoice
+          ? 'Choose how to match the DXF objects first.'
+          : null;
+  const chooseIdentity = (dxfIdentity: 'positions' | 'handles') => {
+    if (!comparedDoc) return;
+    const raw = compareDrawings(doc, comparedDoc, 1e-6, {
+      detectMoves: true,
+      skipHiddenLayers: session.raw.skippedHidden !== undefined,
+      dxfIdentity,
+    });
+    onChangeSession({ ...session, raw, runId: Date.now() + Math.random() });
+    onLog([`DWGCOMPARE: Matched DXF objects by ${dxfIdentity === 'positions' ? 'drawing position' : 'DXF handle'}.`]);
+  };
   const totalChanges = shown.onlyInA.length + shown.onlyInB.length + moved.length;
   const newer = Boolean(session.currentIsNewer);
   const olderName = newer ? session.comparedName : session.currentName;
@@ -200,6 +214,15 @@ export const CompareResultsPanel: React.FC<CompareResultsPanelProps> = ({
         <li className="muted">Unchanged: {shown.unchanged.length}{session.raw.skippedHidden ? ` · Ignored on hidden layers: ${session.raw.skippedHidden}` : ''}</li>
       </ul>
       {totalChanges === 0 && <p className="prop-hint">No differences found{session.filter !== 'all' ? ' for this filter' : ''}.</p>}
+      {needsIdentityChoice && comparedDoc && (
+        <div className="warning-box" data-testid="compare-dxf-identity-choice">
+          <p>DXF handles and drawing positions suggest different changes. Choose before copying or exporting.</p>
+          <div className="compare-action-row">
+            <button type="button" className="mini-btn" onClick={() => chooseIdentity('positions')}>Match positions</button>
+            <button type="button" className="mini-btn" onClick={() => chooseIdentity('handles')}>Use preserved handles</button>
+          </div>
+        </div>
+      )}
       <div className="compare-filter-row" role="group" aria-label="Show changes">
         {FILTERS.map((f) => (
           <button
@@ -218,6 +241,7 @@ export const CompareResultsPanel: React.FC<CompareResultsPanelProps> = ({
         <button
           type="button"
           className="mini-btn"
+          disabled={needsIdentityChoice}
           onClick={() => {
             const csv = compareResultToCsv(shown, { current: session.currentName, compared: session.comparedName, currentIsNewer: newer }, localeCsvSeparator());
             onDownloadBlob(new Blob(['﻿' + csv], { type: 'text/csv;charset=utf-8' }), `${doc.name.replace(/[\\/:*?"<>|\s]+/g, '_')}_compare.csv`);
@@ -244,7 +268,8 @@ export const CompareResultsPanel: React.FC<CompareResultsPanelProps> = ({
             : `Copy ${shown.onlyInB.length} added ${shown.onlyInB.length === 1 ? 'object' : 'objects'} into this drawing…`}
         </button>
       )}
-      {shown.onlyInB.length > 0 && !importPreview && copyBlockedReason && (
+      {shown.onlyInB.length > 0 && !importPreview && copyBlockedReason &&
+        (!needsIdentityChoice || !comparedDoc || sourceChanged || doc.activeTraceId) && (
         <p className="compare-copy-note" data-testid="compare-copy-blocked">{copyBlockedReason}</p>
       )}
       {importPreview && (
