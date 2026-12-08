@@ -499,7 +499,7 @@
     "privacyAppTitle": "The Desk2D app",
     "privacyApp": [
       "Processes, edits and exports every drawing 100% locally on your machine — nothing is uploaded unless you attach a drawing to a bug report yourself.",
-      "Runs with zero tracking and zero AI services by default. Optional anonymous update statistics are strictly opt-in (off by default, configurable anytime under Update / Settings) and never include drawings, filenames, email or IP addresses. If something goes wrong, Desk2D asks before sending a scrubbed technical error report.",
+      "Runs with zero tracking and zero AI services by default. Anonymous update statistics (OS, version, country — never drawings, filenames, email or IP) is opt-in and required only to enable automatic or 1-click in-app updates; manual downloads from desk2d.com always work with zero telemetry. If something goes wrong, Desk2D asks before sending a scrubbed technical error report.",
       "The portable Windows launcher listens strictly on 127.0.0.1 and shuts down when idle."
     ],
     "privacyPolicyLink": "Read Cookie & Privacy Policy →",
@@ -593,7 +593,7 @@
       },
       {
         "q": "Does Desk2D include AI or telemetry?",
-        "a": "The standard Desk2D app contains zero AI and zero tracking by default. Optional anonymous update statistics are strictly off unless you explicitly opt in under Update / Settings (and never include drawings, filenames, email or IP addresses). If an error occurs, the app asks before sending a scrubbed technical report. On desk2d.com, optional website analytics only run if you consent via the cookie banner."
+        "a": "The standard Desk2D app contains zero AI and zero tracking by default. Anonymous update statistics (OS, version, country — never drawings, filenames, email or IP) is strictly off unless you opt in under Update / Settings to enable automatic or 1-click in-app updates; manual downloads from desk2d.com always remain available without any telemetry. If an error occurs, the app asks before sending a scrubbed technical report. On desk2d.com, optional website analytics only run if you consent via the cookie banner."
       }
     ],
     "platformFaqQ": "Does it work on macOS and Linux, or only Windows?",
@@ -714,7 +714,7 @@
       "Strictly necessary cookies only store your cookie consent preference so we do not ask you on every page.",
       "Statistics/analytics cookies and event beacons only run if you actively click 'Accept analytics'. Before consent — or if you choose 'Necessary only' — no analytics cookies or tracking beacons are sent.",
       "We collect aggregate usage metrics (pages visited, referring domain, viewport category, language switches, and clicks on Launch App, Download and YouTube video links) to improve desk2d.com.",
-      "The browser edition (/app/) and desktop app remain 100% zero-tracking by default. Optional anonymous update statistics (OS, CPU architecture, package/runtime type, manual vs automatic trigger, version transition, UI language, screen size bucket, and server-derived country/region without IP storage) are only sent if you explicitly opt in under Update or Settings, and can be disabled anytime.",
+      "The browser edition (/app/) and desktop app remain 100% zero-tracking by default. Anonymous update statistics (OS, CPU architecture, package/runtime type, manual vs automatic trigger, version transition, UI language, screen size bucket, and server-derived country/region without IP storage) is strictly opt-in and required only to enable automatic updates or 1-click in-app updates under Update or Settings (can be disabled anytime); manual downloads from desk2d.com always remain available with zero telemetry.",
       "We never sell data, never use advertising pixels, and never track you across other websites."
     ],
     "tableHeading": "Cookies & browser storage used on desk2d.com",

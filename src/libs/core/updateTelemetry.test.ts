@@ -30,14 +30,19 @@ import {
   _resetAppUpdaterForTest,
   applyAppUpdate,
   checkForAppUpdates,
+  getAppUpdateState,
   initAppUpdater,
+  openManualAppUpdateDownload,
   setAppUpdateMode,
   setAppUpdateTelemetryConsent,
+  syncSwUpdateToAppUpdater,
 } from './appUpdater';
 import {
   _resetSwUpdateForTest,
+  getSwUpdateMode,
   initServiceWorkerUpdates,
 } from './swUpdate';
+import { writeAppUpdateMode } from './appPreferences';
 import { writeAppLanguage } from './i18n';
 
 function makeMemoryStorage(): PreferenceStorageLike & { map: Map<string, string> } {
@@ -427,9 +432,14 @@ describe('appUpdater + swUpdate end-to-end telemetry integration', () => {
     _resetUpdateTelemetryForTest();
   });
 
-  it('emits ZERO /api/track calls during Tauri manual update when consent is OFF', async () => {
+  it('blocks auto mode and 1-click Tauri install when consent is OFF (zero telemetry), unlocks when ON, and always allows zero-telemetry manual download', async () => {
     const store = makeMemoryStorage();
-    const fetchMock = vi.fn().mockResolvedValue(makeOkResponse(SAMPLE_MANIFEST, 200));
+    // Even if 'auto' was previously saved in storage, consent OFF must clamp effective mode to 'notify'
+    writeAppUpdateMode('auto', store);
+    const fetchMock = vi.fn(async (url: string | URL | Request, _init?: RequestInit) => {
+      if (String(url).includes('/api/track')) return makeOkResponse({ ok: true }, 202);
+      return makeOkResponse(SAMPLE_MANIFEST, 200);
+    });
     const tauriInvoke = vi.fn(async (cmd: string) => {
       if (cmd === 'get_updater_capabilities') {
         return {
@@ -447,6 +457,7 @@ describe('appUpdater + swUpdate end-to-end telemetry integration', () => {
       }
       if (cmd === 'get_running_instance_count') return 1;
       if (cmd === 'download_desktop_update' || cmd === 'install_desktop_update') return true;
+      if (cmd === 'open_external_url') return true;
       return null;
     });
 
@@ -460,13 +471,126 @@ describe('appUpdater + swUpdate end-to-end telemetry integration', () => {
       startupDelayMs: Infinity,
     });
 
-    await checkForAppUpdates({ manual: true });
-    const res = await applyAppUpdate();
-    expect(res.ok).toBe(true);
+    // Stored 'auto' is clamped to 'notify' while consent is OFF
+    expect(getAppUpdateState().mode).toBe('notify');
+    expect(getAppUpdateState().telemetryConsent).toBe(false);
 
-    const trackCalls = fetchMock.mock.calls.filter(([u]) => String(u).includes('/api/track'));
-    expect(trackCalls).toHaveLength(0);
+    // Calling setAppUpdateMode('auto') without consent is blocked/clamped to 'notify'
+    expect(setAppUpdateMode('auto')).toBe('notify');
+    expect(getAppUpdateState().mode).toBe('notify');
+    expect(getAppUpdateState().errorCode).toBe('telemetry-consent-required');
+
+    // Background check finds update, must NOT auto-download without consent
+    await checkForAppUpdates({ manual: false });
+    expect(getAppUpdateState().status).toBe('available');
+    expect(tauriInvoke).not.toHaveBeenCalledWith('download_desktop_update', expect.anything());
+
+    // 1-click applyAppUpdate is blocked with structured result and ZERO telemetry
+    const blocked = await applyAppUpdate();
+    expect(blocked).toEqual({ ok: false, action: 'blocked-telemetry-consent' });
+    expect(getAppUpdateState().errorCode).toBe('telemetry-consent-required');
+    expect(tauriInvoke).not.toHaveBeenCalledWith('download_desktop_update', expect.anything());
+    expect(tauriInvoke).not.toHaveBeenCalledWith('install_desktop_update', expect.anything());
+
+    // Zero-telemetry manual download ALWAYS works while consent is OFF!
+    const fakeWin = { open: vi.fn() } as unknown as Window;
+    const manualDl = await openManualAppUpdateDownload(fakeWin);
+    expect(manualDl).toEqual({ ok: true, action: 'opened-download' });
+    expect(fakeWin.open).toHaveBeenCalledWith(
+      'https://desk2d.com/dl/win-setup',
+      '_blank',
+      'noopener,noreferrer',
+    );
+    expect(fetchMock.mock.calls.filter(([u]) => String(u).includes('/api/track'))).toHaveLength(0);
     expect(readPendingUpdateTransition(store)).toBeNull();
+
+    // Enabling consent unlocks both 'auto' mode and 1-click install immediately
+    expect(setAppUpdateTelemetryConsent(true)).toBe(true);
+    expect(getAppUpdateState().telemetryConsent).toBe(true);
+    expect(getAppUpdateState().errorCode).toBeNull();
+    expect(setAppUpdateMode('auto')).toBe('auto');
+    expect(getSwUpdateMode()).toBe('auto');
+
+    // Turning consent OFF while mode is 'auto' automatically downgrades to 'notify', syncs SW mode,
+    // and prevents any in-flight auto-download from auto-installing!
+    expect(setAppUpdateTelemetryConsent(false)).toBe(false);
+    expect(getAppUpdateState().mode).toBe('notify');
+    expect(getSwUpdateMode()).toBe('notify');
+    await vi.waitFor(() => {
+      expect(getAppUpdateState().status).toBe('ready-to-restart');
+    });
+    expect(getAppUpdateState().autoUpdateDeferredReason).toBe('telemetry-consent-required');
+    expect(tauriInvoke).not.toHaveBeenCalledWith('install_desktop_update', expect.anything());
+
+    // Re-enabling consent lets 1-click applyAppUpdate finish installation cleanly
+    setAppUpdateTelemetryConsent(true);
+    const unlocked = await applyAppUpdate();
+    expect(unlocked).toEqual({ ok: true, action: 'installed' });
+  });
+
+  it('blocks 1-click Web SW reload when consent is OFF while keeping zero-telemetry manual web & manifest downloads working', async () => {
+    const store = makeMemoryStorage();
+    const fetchMock = vi.fn().mockResolvedValue(makeOkResponse(SAMPLE_MANIFEST, 200));
+
+    initAppUpdater({
+      currentVersion: '1.0.0-beta.6',
+      runtime: 'web',
+      platform: 'linux',
+      storage: store,
+      fetchFn: fetchMock as unknown as typeof fetch,
+      startupDelayMs: Infinity,
+    });
+    expect(getAppUpdateState().mode).toBe('notify');
+    syncSwUpdateToAppUpdater({ updateAvailable: true, dismissed: false });
+
+    const blockedWeb = await applyAppUpdate();
+    expect(blockedWeb).toEqual({ ok: false, action: 'blocked-telemetry-consent' });
+    expect(fetchMock.mock.calls.filter(([u]) => String(u).includes('/api/track'))).toHaveLength(0);
+
+    // Web manual escape hatch opens /app/ cleanly with zero telemetry
+    const fakeWin = { open: vi.fn() } as unknown as Window;
+    const manualWeb = await openManualAppUpdateDownload(fakeWin);
+    expect(manualWeb).toEqual({ ok: true, action: 'opened-download' });
+    expect(fakeWin.open).toHaveBeenCalledWith('/app/', '_blank', 'noopener,noreferrer');
+    expect(fetchMock.mock.calls.filter(([u]) => String(u).includes('/api/track'))).toHaveLength(0);
+
+    // Desktop manifest-download fallback (e.g. Linux .deb / Windows MSI) works directly via applyAppUpdate without consent & zero telemetry
+    _resetAppUpdaterForTest();
+    const tauriNoNative = vi.fn(async (cmd: string) => {
+      if (cmd === 'get_updater_capabilities') {
+        return {
+          configured: false,
+          inAppSupported: false,
+          platform: 'windows',
+          arch: 'x86_64',
+          bundleKind: 'msi',
+          currentVersion: '1.0.0-beta.6',
+        };
+      }
+      if (cmd === 'open_external_url') return true;
+      return null;
+    });
+    const prevWin = (globalThis as { window?: unknown }).window;
+    (globalThis as { window?: unknown }).window = { open: vi.fn() };
+    try {
+      initAppUpdater({
+        currentVersion: '1.0.0-beta.6',
+        runtime: 'tauri',
+        platform: 'windows',
+        storage: store,
+        fetchFn: fetchMock as unknown as typeof fetch,
+        tauriInvoke: tauriNoNative,
+        startupDelayMs: Infinity,
+      });
+      await checkForAppUpdates({ manual: true });
+      expect(getAppUpdateState().updateSource).toBe('manifest-download');
+      const dlRes = await applyAppUpdate();
+      expect(dlRes).toEqual({ ok: true, action: 'opened-download' });
+      expect(fetchMock.mock.calls.filter(([u]) => String(u).includes('/api/track'))).toHaveLength(0);
+    } finally {
+      if (prevWin === undefined) delete (globalThis as { window?: unknown }).window;
+      else (globalThis as { window?: unknown }).window = prevWin;
+    }
   });
 
   it('tracks Tauri manual update start -> boot completion and failure with sanitized errorCode when consent is ON', async () => {

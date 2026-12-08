@@ -223,16 +223,28 @@ export function normalizeAppUpdateMode(value: unknown, fallback: AppUpdateMode =
 }
 
 /**
- * Default update mode by runtime:
- * - Online web PWA (`/app/`): `'auto'` so returning visitors with clean tabs always receive fresh builds
- *   (while tabs with unsaved drawings show the non-blocking update button/banner).
- * - Native desktop & portable loopback: `'notify'` so a compact update button appears when a release is out
- *   without restarting the desktop app unless the user explicitly enables `'auto'`.
+ * Default update mode by runtime & telemetry consent:
+ * - While `updateTelemetryConsent` is `false` (default), Desk2D stays strictly zero-tracking
+ *   and defaults to `'notify'` across every runtime (never auto-downloading/reloading without opt-in).
+ * - Once opted in on Web PWA (`/app/`), `'auto'` is available and recommended for clean tabs;
+ *   native desktop & portable loopback default to `'notify'` unless the user opts into `'auto'`.
  */
 export function getDefaultAppUpdateMode(
   runtime: 'web' | 'tauri' | 'desktop-loopback' | 'unknown' = 'unknown',
+  telemetryConsent = false,
 ): AppUpdateMode {
-  return runtime === 'web' ? 'auto' : 'notify';
+  return runtime === 'web' && telemetryConsent ? 'auto' : 'notify';
+}
+
+/**
+ * Resolve the effective update mode honoring the opt-in telemetry consent requirement:
+ * automatic updates (`'auto'`) are never active while `telemetryConsent` is `false`.
+ */
+export function resolveEffectiveAppUpdateMode(
+  mode: AppUpdateMode,
+  telemetryConsent: boolean,
+): AppUpdateMode {
+  return mode === 'auto' && !telemetryConsent ? 'notify' : mode;
 }
 
 export function readAppUpdateMode(

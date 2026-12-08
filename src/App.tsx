@@ -56,6 +56,7 @@ import {
   getAppUpdateState,
   initAppUpdater,
   notifyLoopbackLauncherAvailable,
+  openManualAppUpdateDownload,
   setAppUpdateMode,
   setAppUpdateSafetyContext,
   setAppUpdateTelemetryConsent,
@@ -801,7 +802,9 @@ export const App: React.FC = () => {
       } else if (e.key === COMMAND_LEARNING_HINTS_STORAGE_KEY) {
         setCommandLearningHints(readCommandLearningHints());
       } else if (e.key === UPDATE_TELEMETRY_CONSENT_STORAGE_KEY) {
-        setUpdateTelemetryConsent(readUpdateTelemetryConsent());
+        const nextConsent = readUpdateTelemetryConsent();
+        setUpdateTelemetryConsent(nextConsent);
+        setAppUpdateTelemetryConsent(nextConsent);
       } else if (e.key === DEFAULT_APP_PROMPT_SUPPRESSED_KEY) {
         setSuppressDefaultAppPrompt(readSuppressDefaultAppPrompt());
       }
@@ -1339,6 +1342,10 @@ export const App: React.FC = () => {
 
   const handleApplyAppUpdate = useCallback((options?: ApplyAppUpdateOptions) => {
     void applyAppUpdate(options);
+  }, []);
+
+  const handleManualDownloadAppUpdate = useCallback(() => {
+    void openManualAppUpdateDownload();
   }, []);
 
   const handleSkipAppUpdate = useCallback(() => {
@@ -7561,6 +7568,7 @@ export const App: React.FC = () => {
         onUpdateTelemetryConsent={handleUpdateTelemetryConsent}
         onCheckAppUpdates={handleCheckAppUpdates}
         onApplyAppUpdate={handleApplyAppUpdate}
+        onManualDownloadAppUpdate={handleManualDownloadAppUpdate}
         onSkipAppUpdate={handleSkipAppUpdate}
         onOpenUpdateDialog={() => {
           openModal('update');

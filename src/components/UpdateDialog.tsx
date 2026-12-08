@@ -9,6 +9,7 @@ import {
   DESK2D_RELEASES_URL,
   hasActionableAppUpdate,
   openAllowedUpdateUrl,
+  openManualAppUpdateDownload,
   refreshAppUpdateSafetyStatus,
   tUi,
 } from '@core/index';
@@ -21,6 +22,7 @@ export interface UpdateDialogProps {
   onClose: () => void;
   onCheckNow: () => void;
   onApplyUpdate: (options?: ApplyAppUpdateOptions) => void;
+  onManualDownloadNoStats?: () => void;
   onSkipVersion: () => void;
   onChangeMode: (mode: AppUpdateMode) => void;
   updateTelemetryConsent?: boolean;
@@ -43,6 +45,7 @@ export const UpdateDialog: React.FC<UpdateDialogProps> = ({
   onClose,
   onCheckNow,
   onApplyUpdate,
+  onManualDownloadNoStats,
   onSkipVersion,
   onChangeMode,
   updateTelemetryConsent = false,
@@ -89,6 +92,7 @@ export const UpdateDialog: React.FC<UpdateDialogProps> = ({
     updateState.runtime === 'web' ||
     updateState.updateSource === 'sw' ||
     updateState.updateSource === 'tauri-native';
+  const needsTelemetryConsent = actionable && requiresRestartOrReload && !updateTelemetryConsent;
   const needsDiscardConfirmation = actionable && requiresRestartOrReload && hasUnsavedWork;
   const blockedByMultiInstance =
     actionable &&
@@ -98,6 +102,7 @@ export const UpdateDialog: React.FC<UpdateDialogProps> = ({
       updateState.instanceProbeFailed);
   const primaryBlocked =
     busy ||
+    needsTelemetryConsent ||
     (needsDiscardConfirmation && !confirmDiscard) ||
     blockedByMultiInstance;
 
@@ -159,7 +164,16 @@ export const UpdateDialog: React.FC<UpdateDialogProps> = ({
     updateState.errorCode !== 'unsaved-work' &&
     updateState.errorCode !== 'other-instances' &&
     updateState.errorCode !== 'other-sessions' &&
-    updateState.errorCode !== 'instance-probe-failed';
+    updateState.errorCode !== 'instance-probe-failed' &&
+    updateState.errorCode !== 'telemetry-consent-required';
+
+  const handleManualNoStats = () => {
+    if (onManualDownloadNoStats) {
+      onManualDownloadNoStats();
+      return;
+    }
+    void openManualAppUpdateDownload();
+  };
 
   const handleOpenExternal = (e: React.MouseEvent<HTMLAnchorElement>, url: string) => {
     e.preventDefault();
@@ -404,18 +418,18 @@ export const UpdateDialog: React.FC<UpdateDialogProps> = ({
 
         {/* Auto-update & opt-in update statistics preferences right inside the dialog */}
         <div className="update-pref-box">
-          <label className="check-inline">
-            <input
-              type="checkbox"
-              data-testid="update-dialog-auto-toggle"
-              checked={updateState.mode === 'auto'}
-              onChange={(e) => onChangeMode(e.target.checked ? 'auto' : 'notify')}
-            />
-            <span>{tUi('update.dialog.autoToggle', uiLang)}</span>
-          </label>
+          {needsTelemetryConsent && (
+            <div className="update-status-card" role="status" data-testid="update-telemetry-consent-gate" style={{ marginBottom: 8 }}>
+              <p className="update-status-sub" style={{ margin: 0 }}>
+                {updateState.runtime === 'web'
+                  ? tUi('update.dialog.consentRequiredHintWeb', uiLang)
+                  : tUi('update.dialog.consentRequiredHint', uiLang)}
+              </p>
+            </div>
+          )}
           {onChangeTelemetryConsent && (
             <>
-              <label className="check-inline" style={{ marginTop: 8 }}>
+              <label className="check-inline">
                 <input
                   type="checkbox"
                   data-testid="update-dialog-telemetry-toggle"
@@ -424,10 +438,25 @@ export const UpdateDialog: React.FC<UpdateDialogProps> = ({
                 />
                 <span>{tUi('settings.updates.telemetryToggle', uiLang)}</span>
               </label>
-              <p className="prop-hint" style={{ margin: '4px 0 0' }}>
+              <p className="prop-hint" style={{ margin: '4px 0 8px' }}>
                 {tUi('settings.updates.telemetryDesc', uiLang)}
               </p>
             </>
+          )}
+          <label className="check-inline" style={{ opacity: updateTelemetryConsent ? 1 : 0.65 }}>
+            <input
+              type="checkbox"
+              data-testid="update-dialog-auto-toggle"
+              checked={updateTelemetryConsent && updateState.mode === 'auto'}
+              disabled={!updateTelemetryConsent}
+              onChange={(e) => onChangeMode(e.target.checked ? 'auto' : 'notify')}
+            />
+            <span>{tUi('update.dialog.autoToggle', uiLang)}</span>
+          </label>
+          {!updateTelemetryConsent && (
+            <p className="prop-hint" data-testid="update-dialog-auto-consent-hint" style={{ margin: '4px 0 0' }}>
+              {tUi('settings.updates.autoConsentHint', uiLang)}
+            </p>
           )}
           <p className="prop-hint" style={{ margin: '6px 0 0' }}>
             {tUi('settings.updates.privacyHint', uiLang)}
@@ -464,6 +493,19 @@ export const UpdateDialog: React.FC<UpdateDialogProps> = ({
           <button type="button" className="btn-secondary" disabled={installing} onClick={onClose}>
             {tUi('dialog.close', uiLang)}
           </button>
+          {needsTelemetryConsent && (
+            <button
+              type="button"
+              className="btn-secondary"
+              data-testid="update-manual-download-no-stats-btn"
+              disabled={installing}
+              onClick={handleManualNoStats}
+            >
+              {updateState.runtime === 'web'
+                ? tUi('update.dialog.actionManualWebNoStats', uiLang)
+                : tUi('update.dialog.actionManualDownloadNoStats', uiLang)}
+            </button>
+          )}
           {actionable && (
             <button
               type="button"

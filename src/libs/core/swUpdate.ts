@@ -11,7 +11,7 @@
  * - Otherwise exposes `updateAvailable: true` so the UI renders the compact top-bar
  *   update button and opens the save-gated Update dialog.
  */
-import type { AppUpdateMode } from './appPreferences';
+import { resolveEffectiveAppUpdateMode, type AppUpdateMode } from './appPreferences';
 
 export const SW_SKIP_WAITING_MESSAGE = { type: 'DESK2D_SKIP_WAITING' } as const;
 const AUTO_RELOAD_GUARD_KEY = 'desk2d_sw_auto_reloaded_at';
@@ -38,7 +38,8 @@ type Listener = (state: SwUpdateState) => void;
 
 let hasUnsavedWork = false;
 let hasUserDrawingOpen = false;
-let updateMode: AppUpdateMode = 'auto';
+let telemetryConsent = false;
+let updateMode: AppUpdateMode = 'notify';
 let activeRegistration: ServiceWorkerRegistration | null = null;
 let waitingWorker: ServiceWorker | null = null;
 let controllerChangedAwaitingReload = false;
@@ -95,7 +96,7 @@ function markAutoReloaded(): void {
 }
 
 function isSafeForAutoReload(): boolean {
-  return updateMode === 'auto' && !hasUnsavedWork && !hasUserDrawingOpen;
+  return updateMode === 'auto' && telemetryConsent && !hasUnsavedWork && !hasUserDrawingOpen;
 }
 
 function scheduleReloadAbortRecovery(delayMs = RELOAD_ABORT_RECOVERY_MS): void {
@@ -166,11 +167,22 @@ export function setSwUpdateSafetyContext(ctx: {
 }
 
 export function setSwUpdateMode(mode: AppUpdateMode): void {
-  updateMode = mode;
+  updateMode = resolveEffectiveAppUpdateMode(mode, telemetryConsent);
 }
 
 export function getSwUpdateMode(): AppUpdateMode {
   return updateMode;
+}
+
+export function setSwUpdateTelemetryConsent(enabled: boolean): void {
+  telemetryConsent = Boolean(enabled);
+  if (!telemetryConsent && updateMode === 'auto') {
+    updateMode = 'notify';
+  }
+}
+
+export function getSwUpdateTelemetryConsent(): boolean {
+  return telemetryConsent;
 }
 
 function notifyBeforeAutoReloadOnce(): void {
@@ -286,6 +298,10 @@ export function applyPendingSwUpdate(options?: {
   allowReloadWithoutWaiting?: boolean;
   allowDiscardUnsaved?: boolean;
 }): boolean {
+  // 1-click in-app SW reload requires explicit anonymous update statistics opt-in.
+  if (!telemetryConsent) {
+    return false;
+  }
   const allowDiscard = Boolean(options?.allowDiscardUnsaved);
   // Enforce CAD Save Gate right before activation/reload.
   if (hasUnsavedWork && !allowDiscard) {
@@ -463,7 +479,8 @@ export function _resetSwUpdateForTest(): void {
   }
   hasUnsavedWork = false;
   hasUserDrawingOpen = false;
-  updateMode = 'auto';
+  telemetryConsent = false;
+  updateMode = 'notify';
   activeRegistration = null;
   waitingWorker = null;
   controllerChangedAwaitingReload = false;

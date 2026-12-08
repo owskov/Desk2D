@@ -499,7 +499,7 @@
     "privacyAppTitle": "Desk2D-programmet",
     "privacyApp": [
       "Åbner, redigerer og eksporterer alle tegninger 100% lokalt på din maskine — intet uploades, medmindre du selv vedhæfter en tegning til en fejlrapport.",
-      "Kører helt uden sporing og uden AI-tjenester som standard. Valgfri, anonym opdateringsstatistik er et aktivt tilvalg (slået fra som standard, kan ændres når som helst under Opdatering / Indstillinger) og omfatter aldrig tegninger, filnavne, e-mail eller IP-adresser. Sker der en fejl, spørger Desk2D før der sendes en renset teknisk fejlrapport.",
+      "Kører helt uden sporing og uden AI-tjenester som standard. Anonym opdateringsstatistik (OS, version, land — aldrig tegninger, filnavne, e-mail eller IP) er et tilvalg, som kun kræves for at aktivere automatiske eller 1-kliks opdateringer i appen; manuel hentning fra desk2d.com virker altid helt uden telemetri. Sker der en fejl, spørger Desk2D før der sendes en renset teknisk fejlrapport.",
       "Den portable Windows-launcher lytter kun på 127.0.0.1 og lukker selv ned i tomgang."
     ],
     "privacyPolicyLink": "Læs cookie- & privatlivspolitik →",
@@ -593,7 +593,7 @@
       },
       {
         "q": "Er der AI eller telemetri i Desk2D?",
-        "a": "Standardudgaven af Desk2D-appen indeholder nul AI og nul sporing som standard. Valgfri, anonym opdateringsstatistik er slået helt fra, medmindre du selv slår den til under Opdatering / Indstillinger (og omfatter aldrig tegninger, filnavne, e-mail eller IP-adresser). Sker der en fejl, spørger programmet før der sendes en renset teknisk fejlrapport. På desk2d.com kører valgfri besøgsstatistik kun, hvis du giver samtykke i cookie-banneret."
+        "a": "Standardudgaven af Desk2D-appen indeholder nul AI og nul sporing som standard. Anonym opdateringsstatistik (OS, version, land — aldrig tegninger, filnavne, e-mail eller IP) er slået helt fra, medmindre du tilvælger den under Opdatering / Indstillinger for at aktivere automatiske eller 1-kliks opdateringer i appen; manuel hentning fra desk2d.com er altid tilgængelig uden nogen telemetri. Sker der en fejl, spørger programmet før der sendes en renset teknisk fejlrapport. På desk2d.com kører valgfri besøgsstatistik kun, hvis du giver samtykke i cookie-banneret."
       }
     ],
     "platformFaqQ": "Virker det på macOS og Linux, eller kun Windows?",
@@ -714,7 +714,7 @@
       "Strengt nødvendige cookies gemmer kun dit cookie-valg, så du ikke bliver spurgt på hver side.",
       "Statistik-cookies og hændelsesdata aktiveres kun, hvis du aktivt klikker 'Acceptér statistik'. Før samtykke — eller hvis du vælger 'Kun nødvendige' — sættes ingen statistik-cookies og sendes ingen sporingsdata.",
       "Vi indsamler overordnet, anonym brugsstatistik (besøgte sider, henvisningsdomæne, skærmstørrelse, sprogskift samt klik på Start app, Download og YouTube-videoguides) for at forbedre desk2d.com.",
-      "Browser-udgaven (/app/) og desktop-appen er fortsat 100% uden sporing som standard. Valgfri, anonym opdateringsstatistik (styresystem, CPU-arkitektur, pakke-/app-type, manuel vs. automatisk udløsning, versionsskift, sprog, skærmstørrelse samt land/region udledt på serveren uden IP-lagring) sendes kun, hvis du aktivt slår den til under Opdatering eller Indstillinger, og kan slås fra når som helst.",
+      "Browser-udgaven (/app/) og desktop-appen er fortsat 100% uden sporing som standard. Anonym opdateringsstatistik (OS, CPU-arkitektur, pakke-/app-type, manuel vs. automatisk udløsning, versionsskift, sprog, skærmstørrelse samt land/region udledt på serveren uden IP-lagring) er et aktivt tilvalg og kræves kun for at aktivere automatiske opdateringer eller 1-kliks opdatering i appen under Opdatering eller Indstillinger (kan slås fra når som helst); manuel hentning fra desk2d.com er altid tilgængelig uden nogen telemetri.",
       "Vi sælger aldrig data, bruger ingen annonce-pixels og sporer dig aldrig på tværs af andre hjemmesider."
     ],
     "tableHeading": "Cookies & lokal lagring på desk2d.com",
