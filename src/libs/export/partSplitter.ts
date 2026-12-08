@@ -836,13 +836,13 @@ function joinSheetSegments(segments: SheetSegment[]): SheetSegment[] {
 function connectedTableStrokeIds(
   horizontal: readonly SheetSegment[],
   vertical: readonly SheetSegment[],
-  seeds: ReadonlySet<SheetSegment>,
+  seedIds: ReadonlySet<string>,
 ): Set<string> {
   const remaining = [new Set(horizontal), new Set(vertical)];
   const queue: { segment: SheetSegment; axis: number }[] = [];
   for (const [axis, segments] of remaining.entries()) {
     for (const segment of segments) {
-      if (!seeds.has(segment)) continue;
+      if (!segment.entityIds.some((id) => seedIds.has(id))) continue;
       segments.delete(segment);
       queue.push({ segment, axis });
     }
@@ -2928,19 +2928,20 @@ export function analyzeSplitParts(
               frames.push({ id, entityIds, bbox, enclosedPartCount: 0, ignored, reasonCode: 'parts-list', reason: 'Parts list' });
             }
             if (ignored) {
-              const seeds = new Set([...horizontal, ...vertical]);
-              const gridSegments = (segments: readonly SheetSegment[], horizontalAxis: boolean) => segments.filter((segment) => {
-                if (segment.layer !== first.layer) return false;
-                if (seeds.has(segment)) return true;
-                if (!segment.entityIds.every((entityId) => orthogonalSheetStrokes.has(entityId))) return false;
-                const { start, end, fixed } = segment;
-                const bounds = horizontalAxis
-                  ? { minX: start, maxX: end, minY: fixed, maxY: fixed }
-                  : { minX: fixed, maxX: fixed, minY: start, maxY: end };
-                return bboxContainsBBox(bbox, bounds, SHEET_EDGE_TOLERANCE);
-              });
+              const gridSegments = (segments: readonly SheetSegment[], horizontalAxis: boolean) => {
+                const minFixed = horizontalAxis ? bbox.minY : bbox.minX;
+                const maxFixed = horizontalAxis ? bbox.maxY : bbox.maxX;
+                const minSpan = horizontalAxis ? bbox.minX : bbox.minY;
+                const maxSpan = horizontalAxis ? bbox.maxX : bbox.maxY;
+                // Keep only the orthogonal strokes in this table before joining.
+                // A collinear title divider or diagonal contour can share an axis.
+                return joinSheetSegments(segments.filter(({ layer, entityIds: ids, fixed, start, end }) =>
+                  layer === first.layer && ids.every((id) => orthogonalSheetStrokes.has(id)) &&
+                  fixed >= minFixed - SHEET_EDGE_TOLERANCE && fixed <= maxFixed + SHEET_EDGE_TOLERANCE &&
+                  Math.min(end, maxSpan) - Math.max(start, minSpan) > SHEET_EDGE_TOLERANCE));
+              };
               const gridIds = connectedTableStrokeIds(
-                gridSegments(horizontalDividers, true), gridSegments(verticalDividers, false), seeds);
+                gridSegments(horizontalTitleLines, true), gridSegments(verticalTitleLines, false), new Set(entityIds));
               ignoredOpenPartsLists.push({ bbox, layer: first.layer, gridIds });
               for (const entityId of entityIds) ignoredPartsListDividers.add(entityId);
             }
@@ -3110,14 +3111,33 @@ export function analyzeSplitParts(
       }
     }
     if (ignoredPartsListDividers.size > 0) {
-      for (const [index, { loop, bbox }] of loops.entries()) {
+      for (const [index, { loop }] of loops.entries()) {
         const ids = loop.sourceEntityIds;
-        const layer = loop.layer.toUpperCase();
-        const tableCell = ignoredOpenPartsLists.some((list) => list.layer === layer &&
-          bboxContainsBBox(list.bbox, bbox, SHEET_EDGE_TOLERANCE) &&
-          ids.every((id) => orthogonalSheetStrokes.has(id) && list.gridIds.has(id)));
-        if (ids.length > 0 && (ids.every((id) => ignoredPartsListDividers.has(id)) || tableCell)) {
+        if (ids.length > 0 && ids.every((id) => ignoredPartsListDividers.has(id))) {
           ignoredFrameLoopIdxs.add(index);
+        }
+      }
+      for (const list of ignoredOpenPartsLists) {
+        const independentContourIds = new Set<string>();
+        const mixedLoops: { index: number; outsideGrid: string[] }[] = [];
+        for (const [index, { loop, bbox }] of loops.entries()) {
+          if (ignoredFrameLoopIdxs.has(index) || loop.layer.toUpperCase() !== list.layer ||
+              !bboxContainsBBox(list.bbox, bbox, SHEET_EDGE_TOLERANCE)) continue;
+          const ids = loop.sourceEntityIds;
+          if (ids.length === 0) continue;
+          const outsideGrid = ids.filter((id) => !orthogonalSheetStrokes.has(id) || !list.gridIds.has(id));
+          if (outsideGrid.length === 0) {
+            ignoredFrameLoopIdxs.add(index);
+          } else if (outsideGrid.length === ids.length) {
+            for (const id of outsideGrid) independentContourIds.add(id);
+          } else {
+            mixedLoops.push({ index, outsideGrid });
+          }
+        }
+        // Contour chaining tolerates small gaps. Remove a mixed grid loop only
+        // when its non-grid strokes already form independent contours.
+        for (const mixed of mixedLoops) {
+          if (mixed.outsideGrid.every((id) => independentContourIds.has(id))) ignoredFrameLoopIdxs.add(mixed.index);
         }
       }
     }

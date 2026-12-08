@@ -921,6 +921,9 @@ describe('Split Parts Studio Engine (SPLITPARTS)', () => {
     'tall header', 'columns in title', 'cell lines', 'tall blank end', 'tall blank with cell lines',
     'merged header cells', 'merged polyline cells', 'merged body cells', 'flush offset',
     'merged body with isolated lines', 'merged body with isolated polylines',
+    'merged body with a line extension', 'merged body with a polyline extension',
+    'merged body with a cut close to a column',
+    'merged header above a title block', 'merged columns above a title block', 'merged body with a touching triangle',
   ])('keeps a %s parts list out of the cuts', (kind) => {
     const doc = createBlankDocument('Standalone parts list', 'mm');
     addRect(doc, 0, 0, 420, 297, 'RAMME');
@@ -929,26 +932,34 @@ describe('Split Parts Studio Engine (SPLITPARTS)', () => {
     if (kind === 'closed') addRect(doc, 287, 72, 124, 70, 'TITLE');
     const short = kind === 'open' || kind === 'closed' || kind === 'small endpoint offset' || kind === 'flush offset';
     const adjoiningTitle = kind === 'tall header' || kind === 'columns in title';
-    const mergedHeader = kind === 'merged header cells' || kind === 'merged polyline cells';
-    const isolatedContour = kind === 'merged body with isolated lines' || kind === 'merged body with isolated polylines';
-    const mergedBody = kind === 'merged body cells' || isolatedContour;
-    const splitCells = kind === 'cell lines' || kind === 'tall blank with cell lines' || mergedHeader || mergedBody;
+    const headerAboveTitle = kind === 'merged header above a title block';
+    const mergedColumns = kind === 'merged columns above a title block';
+    const titleStack = headerAboveTitle || mergedColumns;
+    const mergedHeader = kind === 'merged header cells' || kind === 'merged polyline cells' || headerAboveTitle;
+    const closeToColumn = kind === 'merged body with a cut close to a column';
+    const isolatedContour = kind === 'merged body with isolated lines' || kind === 'merged body with isolated polylines' || closeToColumn;
+    const extendedColumn = kind === 'merged body with a line extension' || kind === 'merged body with a polyline extension';
+    const triangleCut = kind === 'merged body with a touching triangle';
+    const mergedBody = kind === 'merged body cells' || isolatedContour || extendedColumn || triangleCut;
+    const splitCells = kind === 'cell lines' || kind === 'tall blank with cell lines' || mergedHeader || mergedBody || mergedColumns;
     const tallBlank = kind === 'tall blank end' || kind === 'tall blank with cell lines';
     const yDividers = short ? [120, 101] : adjoiningTitle
       ? kind === 'tall header' ? [82, 90, 98, 106] : [68, 76, 84, 92]
       : Array.from({ length: 10 }, (_, index) => 190 - 10 * index);
     if (tallBlank) yDividers[yDividers.length - 1] = 90;
     const columnEdges = splitCells ? [287, 300, 350, 387, 411] : [287, kind === 'flush offset' ? 420 : 411];
-    const addStroke = (p1: { x: number; y: number }, p2: { x: number; y: number }) => {
+    const addStroke = (p1: { x: number; y: number }, p2: { x: number; y: number },
+      asPolyline = kind === 'merged polyline cells' || kind === 'merged body with isolated polylines') => {
       const base = { ...makeBaseProps(doc), layer: 'TITLE' };
-      doc.entities.push(kind === 'merged polyline cells' || kind === 'merged body with isolated polylines'
+      doc.entities.push(asPolyline
         ? { ...base, type: 'polyline', vertices: [p1, p2], closed: false }
         : { ...base, type: 'line', p1, p2 });
       return base.id;
     };
     for (const y of yDividers) {
       for (const [index, end] of columnEdges.slice(1).entries()) {
-        if (mergedBody && index === 1 && (y === 150 || y === 140)) continue;
+        if (closeToColumn ? index === 2 && (y === 150 || y === 160) :
+          mergedBody && index === 1 && (y === 150 || y === 140)) continue;
         const start = kind === 'small endpoint offset' && y === 101 ? 287.0008 : columnEdges[index];
         const finish = kind === 'flush offset' && y === 101 ? end + 0.0008 : end;
         addStroke({ x: start, y }, { x: finish, y });
@@ -956,7 +967,9 @@ describe('Split Parts Studio Engine (SPLITPARTS)', () => {
     }
     if (splitCells) for (const x of columnEdges.slice(1, -1)) {
       for (const [index, y] of yDividers.slice(1).entries()) {
-        if (mergedHeader && index === 0) continue;
+        if ((mergedHeader || closeToColumn) && index === 0) continue;
+        if (extendedColumn && x === 350 && index === 0) continue;
+        if (mergedColumns && x === 350 && y === 140) continue;
         addStroke({ x, y }, { x, y: yDividers[index] });
       }
     }
@@ -977,26 +990,43 @@ describe('Split Parts Studio Engine (SPLITPARTS)', () => {
       tableLevels.splice(4, 1);
     }
     tableTexts.forEach((value, index) => addText(doc, 294, tableLevels[index], value, 'LABELS', 4));
-    if (adjoiningTitle) {
-      addRect(doc, 287, 0, 124, 60, 'TITLE');
+    if (adjoiningTitle || titleStack) {
+      addRect(doc, 287, 0, 124, titleStack ? 100 : 60, 'TITLE');
       tableTexts.push('Drawing No: 4711', 'Scale: 1:1');
       addText(doc, 292, 45, tableTexts[tableTexts.length - 2], 'LABELS', 4);
       addText(doc, 292, 33, tableTexts[tableTexts.length - 1], 'LABELS', 4);
+    }
+    if (titleStack) {
+      for (const x of headerAboveTitle ? [300, 350, 387] : [350]) {
+        addStroke({ x, y: headerAboveTitle ? 30 : 0 }, { x, y: 100 });
+      }
     }
     if (kind === 'columns in title') {
       for (const x of [300, 350, 387]) {
         doc.entities.push({ ...makeBaseProps(doc), type: 'line', layer: 'TITLE', p1: { x, y: 30 }, p2: { x, y: 92 } });
       }
     }
-    const isolatedIds: string[] = [];
+    const separateCutIds: string[] = [];
     if (isolatedContour) {
-      const points = [{ x: 315, y: 143 }, { x: 335, y: 143 }, { x: 335, y: 157 }, { x: 315, y: 157 }];
-      points.forEach((point, index) => isolatedIds.push(addStroke(point, points[(index + 1) % points.length])));
+      const { x, y } = closeToColumn ? { x: 350.01, y: 146 } : { x: 315, y: 143 };
+      const points = [{ x, y }, { x: x + 20, y }, { x: x + 20, y: y + 14 }, { x, y: y + 14 }];
+      points.forEach((point, index) => separateCutIds.push(addStroke(point, points[(index + 1) % points.length])));
+    }
+    if (extendedColumn) {
+      separateCutIds.push(addStroke({ x: 350, y: 95 }, { x: 350, y: 100 }, kind === 'merged body with a polyline extension'));
+    }
+    if (triangleCut) {
+      const base = { ...makeBaseProps(doc), layer: 'TITLE' };
+      doc.entities.push({ ...base, type: 'polyline', closed: false,
+        vertices: [{ x: 360, y: 140 }, { x: 380, y: 140 }, { x: 370, y: 148 }, { x: 360, y: 140 }] });
+      separateCutIds.push(base.id);
     }
     for (const scope of ['whole', 'selected', 'filtered']) {
       const profile = createDefaultSplitProfile();
       if (scope === 'filtered') profile.excludedLayers.push('TITLE');
-      const entityIds = scope === 'selected' ? [part, ...isolatedIds] : undefined;
+      const selectedCuts = extendedColumn || closeToColumn || titleStack || triangleCut
+        ? doc.entities.filter(({ layer }) => layer === 'TITLE').map(({ id }) => id) : separateCutIds;
+      const entityIds = scope === 'selected' ? [part, ...selectedCuts] : undefined;
       const analysis = analyzeSplitParts(doc, profile, { entityIds });
       if (scope === 'whole') {
         const lists = analysis.frames.filter(({ reasonCode }) => reasonCode === 'parts-list');
@@ -1005,17 +1035,19 @@ describe('Split Parts Studio Engine (SPLITPARTS)', () => {
         expect(buildSplitPartsExportBatch(doc, included, profile).artifacts.length).toBeGreaterThan(1);
       }
       const batch = buildSplitPartsExportBatch(doc, analysis, profile);
-      const expectIsolatedContour = isolatedContour && scope !== 'filtered';
+      const expectSeparateCut = separateCutIds.length > 0 && scope !== 'filtered';
       expect(batch.artifacts.map(({ serialized }) => serialized.fileName)).toEqual([
-        '1_Plade_S235_5mm_2x.dxf', ...(expectIsolatedContour ? ['Part_02_1x.dxf'] : []),
+        '1_Plade_S235_5mm_2x.dxf', ...(expectSeparateCut ? ['Part_02_1x.dxf'] : []),
       ]);
       const exported = parseDxf(new TextDecoder().decode(batch.artifacts[0].serialized.bytes));
       expect(exported.entities.map(({ type }) => type)).toEqual(['polyline']);
-      if (expectIsolatedContour) {
+      if (expectSeparateCut) {
         const cuts = parseDxf(new TextDecoder().decode(batch.artifacts[1].serialized.bytes));
-        expect(cuts.entities.map(({ type }) => type)).toEqual(Array(4).fill(
-          kind === 'merged body with isolated lines' ? 'line' : 'polyline'));
-        expect(batch.bomCsv?.content).toContain(';Part_02;;;1;20;14;');
+        const strokeType = kind === 'merged body with isolated polylines' || kind === 'merged body with a polyline extension' || triangleCut
+          ? 'polyline' : 'line';
+        expect(cuts.entities.map(({ type }) => type)).toEqual(Array(separateCutIds.length).fill(strokeType));
+        const dimensions = extendedColumn ? '0;5' : triangleCut ? '20;8' : '20;14';
+        expect(batch.bomCsv?.content).toContain(`;Part_02;;;1;${dimensions};`);
       }
       expect(batch.bomCsv?.content).toContain(';S235;5mm;2;100;60;');
       expect(batch.bomCsv?.content).not.toMatch(/Arkrække|Betegnelse|S355/);

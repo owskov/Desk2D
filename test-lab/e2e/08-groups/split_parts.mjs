@@ -266,19 +266,22 @@ function customerSheetDxf(frameLayer, {
       ...text(294, 62, 'Pos. Betegnelse Materiale Antal'),
       ...Array.from({ length: 3 }, (_, index) => text(294,
         (detachedPartsList === 'tall' ? 84 : 70) + 8 * index, `Pos ${index + 2} Arkraekke S355 8mm 4 stk`)).flat(),
-    ] : ['cells', 'tall-blank-cells', 'merged-cells', 'merged-polylines', 'merged-body', 'merged-body-with-cut'].includes(detachedPartsList) ? [
+    ] : ['cells', 'tall-blank-cells', 'merged-cells', 'merged-polylines', 'merged-body',
+      'merged-body-with-cut', 'merged-body-with-extended-column'].includes(detachedPartsList) ? [
       ...Array.from({ length: 10 }, (_, index) =>
         detachedPartsList === 'tall-blank-cells' && index === 0 ? 90 : 100 + 10 * index).flatMap((y) =>
         [[287, 300], [300, 350], [350, 387], [387, 411]]
           .filter(([start]) => !detachedPartsList.startsWith('merged-body') || start !== 300 || (y !== 140 && y !== 150))
           .flatMap(([start, end]) => tableStroke(start, y, end, y))),
       ...[300, 350, 387].flatMap((x) => Array.from({ length: ['merged-cells', 'merged-polylines'].includes(detachedPartsList) ? 8 : 9 },
-        (_, index) => 100 + 10 * index).flatMap((y) =>
-        tableStroke(x, detachedPartsList === 'tall-blank-cells' && y === 100 ? 90 : y, x, y + 10))),
+        (_, index) => 100 + 10 * index)
+        .filter((y) => detachedPartsList !== 'merged-body-with-extended-column' || x !== 350 || y !== 180)
+        .flatMap((y) => tableStroke(x, detachedPartsList === 'tall-blank-cells' && y === 100 ? 90 : y, x, y + 10))),
       ...(detachedPartsList === 'merged-body-with-cut' ? [
         ...tableStroke(315, 143, 335, 143), ...tableStroke(335, 143, 335, 157),
         ...tableStroke(335, 157, 315, 157), ...tableStroke(315, 157, 315, 143),
       ] : []),
+      ...(detachedPartsList === 'merged-body-with-extended-column' ? tableStroke(350, 95, 350, 100) : []),
       ...text(294, 183, 'Pos. Betegnelse Materiale Antal'),
       ...Array.from({ length: detachedPartsList === 'tall-blank-cells' ? 7 : 8 },
         (_, index) => text(294, 173 - 10 * index, `Pos ${index + 2} Arkraekke S355 8mm 4 stk`)).flat(),
@@ -856,7 +859,7 @@ export default {
           ['tall-blank', 24, 8, 100, 60], ['tall-blank-cells', 78, 8, 100, 60],
           ['flush-offset', 8, 3, 100, 60], ['merged-cells', 76, 9, 100, 60],
           ['merged-polylines', 76, 9, 100, 60], ['merged-body', 77, 9, 100, 60],
-          ['merged-body-with-cut', 81, 9, 100, 60],
+          ['merged-body-with-cut', 81, 9, 100, 60], ['merged-body-with-extended-column', 77, 9, 100, 60],
         ]) {
           const file = `Standalone Parts List ${kind}.dxf`;
           await openSheet(file, 'RAMME', { detachedPartsList: kind, titleLayer: 'TITLE' });
@@ -876,7 +879,8 @@ export default {
           const zip = parseZipBuffer(fs.readFileSync(await download.path()));
           const cuts = [...zip.keys()].filter((name) => name.endsWith('.dxf'));
           const isolatedCut = kind === 'merged-body-with-cut';
-          assert(cuts.join() === ['1_Plade_S235_5mm_2x.dxf', ...(isolatedCut ? ['Part_02_1x.dxf'] : [])].join(),
+          const extendedColumn = kind === 'merged-body-with-extended-column';
+          assert(cuts.join() === ['1_Plade_S235_5mm_2x.dxf', ...(isolatedCut || extendedColumn ? ['Part_02_1x.dxf'] : [])].join(),
             'The ZIP must contain exactly the expected cutting parts');
           const { entityCounts, lwVertices } = inspectExportedDxf(zip.get(cuts[0]).toString('utf8'));
           assert(Object.keys(entityCounts).filter((type) => type !== 'VIEWPORT').join() === 'LWPOLYLINE' &&
@@ -886,11 +890,12 @@ export default {
           const bom = [...zip.entries()].find(([name]) => name.endsWith('parts_bom.csv'))?.[1].toString('utf8');
           assert(bom?.includes(`;S235;5mm;2;${width};${height};`) && !/Arkraekke|Betegnelse|S355|4711/.test(bom),
             'The BOM must contain the local material and quantity');
-          if (isolatedCut) {
+          if (isolatedCut || extendedColumn) {
             const cut = inspectExportedDxf(zip.get(cuts[1]).toString('utf8'));
+            const dimensions = extendedColumn ? '0;5' : '20;14';
             assert(Object.keys(cut.entityCounts).filter((type) => type !== 'VIEWPORT').join() === 'LINE' &&
-              cut.entityCounts.LINE === 4 && bom.includes(';Part_02;;;1;20;14;'),
-              'The disconnected contour inside the list bounds must export as a separate 20 × 14 mm part');
+              cut.entityCounts.LINE === (extendedColumn ? 1 : 4) && bom.includes(`;Part_02;;;1;${dimensions};`),
+              'The loose stroke or disconnected contour must export separately from the table grid');
           }
           await page.getByTestId('split-clean-active-btn').click();
           const changes = await page.getByTestId('split-clean-preview').locator('li').allTextContents();
