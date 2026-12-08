@@ -401,6 +401,7 @@ Function .onInit
   !endif
 
   StrCpy $Desk2DRepairTargetDir ""
+  StrCpy $Desk2DApprovedDowngradeVer ""
   ; For in-app /UPDATE runs, validate /DESK2D_TARGET and WiX/MSI conflicts in .onInit
   ; (runs in GUI, /P passive, AND /S silent BEFORE any page or Section Install / SetOutPath).
   ${If} $UpdateMode = 1
@@ -746,10 +747,13 @@ Section Uninstall
   !insertmacro CheckIfAppIsRunning "$INSTDIR\${MAINBINARYNAME}.exe" "${PRODUCTNAME}" un.Desk2DReleaseUninstLock
 
   ; Clean up Desk2D file associations ONLY AFTER CheckIfAppIsRunning succeeds (still under lock),
-  ; so cancelling uninstall never leaves a running installation with broken file associations.
-  !ifmacrodef Desk2DCleanupFileAssociations
-    !insertmacro Desk2DCleanupFileAssociations
-  !endif
+  ; AND ONLY when this uninstaller's $INSTDIR owns the active registry installation (so uninstalling
+  ; an old folder never strips associations belonging to a newer installation in another folder).
+  ${If} $Desk2DUninstOwnsReg == "1"
+    !ifmacrodef Desk2DCleanupFileAssociations
+      !insertmacro Desk2DCleanupFileAssociations
+    !endif
+  ${EndIf}
 
   ; Delete the app directory and its content from disk
   ; Copy main executable
@@ -765,12 +769,14 @@ Section Uninstall
     Delete "$INSTDIR\\{{this}}"
   {{/each}}
 
-  ; Delete app associations
-  {{#each file_associations as |association| ~}}
-    {{#each association.ext as |ext| ~}}
-      !insertmacro APP_UNASSOCIATE "{{ext}}" "{{or association.name ext}}"
+  ; Delete app associations only if this $INSTDIR owns the active installation registration.
+  ${If} $Desk2DUninstOwnsReg == "1"
+    {{#each file_associations as |association| ~}}
+      {{#each association.ext as |ext| ~}}
+        !insertmacro APP_UNASSOCIATE "{{ext}}" "{{or association.name ext}}"
+      {{/each}}
     {{/each}}
-  {{/each}}
+  ${EndIf}
 
   ; Delete deep links
   {{#each deep_link_protocols as |protocol| ~}}
@@ -803,7 +809,9 @@ Section Uninstall
 
   ; Remove shortcuts if not updating
   ${If} $UpdateMode <> 1
-    !insertmacro DeleteAppUserModelId
+    ${If} $Desk2DUninstOwnsReg == "1"
+      !insertmacro DeleteAppUserModelId
+    ${EndIf}
 
     ; Remove start menu shortcut
     !insertmacro MUI_STARTMENU_GETFOLDER Application $AppStartMenuFolder
@@ -830,35 +838,41 @@ Section Uninstall
     ${EndIf}
   ${EndIf}
 
-  ; Remove registry information for add/remove programs
-  !if "${INSTALLMODE}" == "both"
-    DeleteRegKey SHCTX "${UNINSTKEY}"
-  !else if "${INSTALLMODE}" == "perMachine"
-    DeleteRegKey HKLM "${UNINSTKEY}"
-  !else
-    DeleteRegKey HKCU "${UNINSTKEY}"
-  !endif
+  ; Remove registry information for add/remove programs ONLY when this $INSTDIR still owns the
+  ; active installation registration (prevents an old-folder uninstaller from erasing another
+  ; active folder's Uninstall entry and breaking WAL ownership/recovery for that folder!).
+  ${If} $Desk2DUninstOwnsReg == "1"
+    !if "${INSTALLMODE}" == "both"
+      DeleteRegKey SHCTX "${UNINSTKEY}"
+    !else if "${INSTALLMODE}" == "perMachine"
+      DeleteRegKey HKLM "${UNINSTKEY}"
+    !else
+      DeleteRegKey HKCU "${UNINSTKEY}"
+    !endif
 
-  ; Removes the Autostart entry for ${PRODUCTNAME} from the HKCU Run key if it exists.
-  ; This ensures the program does not launch automatically after uninstallation if it exists.
-  ; If it doesn't exist, it does nothing.
-  ; We do this when not updating (to preserve the registry value on updates)
-  ${If} $UpdateMode <> 1
-    DeleteRegValue HKCU "Software\Microsoft\Windows\CurrentVersion\Run" "${PRODUCTNAME}"
+    ; Removes the Autostart entry for ${PRODUCTNAME} from the HKCU Run key if it exists.
+    ; This ensures the program does not launch automatically after uninstallation if it exists.
+    ; If it doesn't exist, it does nothing.
+    ; We do this when not updating (to preserve the registry value on updates)
+    ${If} $UpdateMode <> 1
+      DeleteRegValue HKCU "Software\Microsoft\Windows\CurrentVersion\Run" "${PRODUCTNAME}"
+    ${EndIf}
   ${EndIf}
 
   ; Delete app data if the checkbox is selected
   ; and if not updating
   ${If} $DeleteAppDataCheckboxState = 1
   ${AndIf} $UpdateMode <> 1
-    ; Clear the install location $INSTDIR from registry
-    DeleteRegKey SHCTX "${MANUPRODUCTKEY}"
-    DeleteRegKey /ifempty SHCTX "${MANUKEY}"
+    ${If} $Desk2DUninstOwnsReg == "1"
+      ; Clear the install location $INSTDIR from registry
+      DeleteRegKey SHCTX "${MANUPRODUCTKEY}"
+      DeleteRegKey /ifempty SHCTX "${MANUKEY}"
 
-    ; Clear the install language from registry
-    DeleteRegValue HKCU "${MANUPRODUCTKEY}" "Installer Language"
-    DeleteRegKey /ifempty HKCU "${MANUPRODUCTKEY}"
-    DeleteRegKey /ifempty HKCU "${MANUKEY}"
+      ; Clear the install language from registry
+      DeleteRegValue HKCU "${MANUPRODUCTKEY}" "Installer Language"
+      DeleteRegKey /ifempty HKCU "${MANUPRODUCTKEY}"
+      DeleteRegKey /ifempty HKCU "${MANUKEY}"
+    ${EndIf}
 
     SetShellVarContext current
     RmDir /r "$APPDATA\${BUNDLEID}"
