@@ -273,8 +273,15 @@ Function Desk2DPageReinstall
 FunctionEnd
 Page custom Desk2DPageReinstall PageLeaveReinstall
 
-; 5. Choose install directory page (also skipped on /UPDATE so $INSTDIR stays bound to /DESK2D_TARGET)
-!define MUI_PAGE_CUSTOMFUNCTION_PRE SkipIfPassiveOrUpdate
+; 5. Choose install directory page (also skipped on /UPDATE and during WAL repair so $INSTDIR stays bound)
+Function Desk2DSkipDirectoryPage
+  ${If} $PassiveMode = 1
+  ${OrIf} $UpdateMode = 1
+  ${OrIf} $Desk2DRepairTargetDir != ""
+    Abort
+  ${EndIf}
+FunctionEnd
+!define MUI_PAGE_CUSTOMFUNCTION_PRE Desk2DSkipDirectoryPage
 !insertmacro MUI_PAGE_DIRECTORY
 
 ; 6. Start menu shortcut page
@@ -393,6 +400,7 @@ Function .onInit
     !insertmacro MULTIUSER_INIT
   !endif
 
+  StrCpy $Desk2DRepairTargetDir ""
   ; For in-app /UPDATE runs, validate /DESK2D_TARGET and WiX/MSI conflicts in .onInit
   ; (runs in GUI, /P passive, AND /S silent BEFORE any page or Section Install / SetOutPath).
   ${If} $UpdateMode = 1
@@ -704,6 +712,14 @@ Function un.onInit
   ${GetOptions} $CMDLINE "/DELETEAPPDATA" $DeleteAppDataCheckboxState
   ${IfNot} ${Errors}
     StrCpy $DeleteAppDataCheckboxState 1
+  ${EndIf}
+
+  ; Set when launched by PageLeaveReinstall ("Uninstall before installing") so NSIS_HOOK_PREUNINSTALL
+  ; re-checks desk2d.txn under desk2d.lck and aborts with exit code 77 if a journal appeared mid-dialog.
+  StrCpy $Desk2DMaintUninst ""
+  ${GetOptions} $CMDLINE "/DESK2D_MAINT_UNINST" $0
+  ${IfNot} ${Errors}
+    StrCpy $Desk2DMaintUninst "1"
   ${EndIf}
 FunctionEnd
 

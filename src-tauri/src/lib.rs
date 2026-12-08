@@ -1059,6 +1059,10 @@ mod win_assoc {
             dw_flags_and_attributes: DWORD,
             h_template_file: isize,
         ) -> isize;
+        fn GetFileInformationByHandle(
+            h_file: isize,
+            lp_file_information: *mut core::ffi::c_void,
+        ) -> i32;
         fn GetFileInformationByHandleEx(
             h_file: isize,
             file_information_class: DWORD,
@@ -2096,14 +2100,28 @@ mod win_assoc {
     }
 
     /// Computes the 64-char uppercase hex SHA-256 content digest of a non-empty regular file via
-    /// Windows CNG (`bcrypt.dll`, zero external crates), matching NSIS `Desk2DHashFileSha256`.
-    /// Distinguishes confirmed absence (`Ok(None)`) and 0-byte truncated files (`Ok(None)`) from
-    /// reparse points / directories / I/O errors (`Err(())`).
-    fn sha256_file_hex(path: &std::path::Path) -> Result<Option<String>, ()> {
+    /// Windows CNG (`bcrypt.dll`, zero external crates) AND returns the open `File` handle pinned
+    /// with `FILE_SHARE_READ` (`1`, denying concurrent write, truncate, delete, and rename!),
+    /// matching NSIS `Desk2DHashAndPinFileSha256`.
+    /// Post-open verifies `meta.is_file()`, `meta.len() > 0`, and `GetFileInformationByHandle`
+    /// `(dwFileAttributes & 0x0410) == 0` directly on the pinned handle (zero TOCTOU).
+    /// Distinguishes confirmed absence / 0-byte files (`Ok(None)`) from reparse/dir/I/O errors (`Err(())`).
+    pub(crate) fn sha256_and_pin_file_hex(
+        path: &std::path::Path,
+    ) -> Result<Option<(std::fs::File, String)>, ()> {
         use std::io::Read;
         use std::os::windows::fs::OpenOptionsExt;
+        use std::os::windows::io::AsRawHandle;
         // FILE_FLAG_SEQUENTIAL_SCAN (0x0800_0000) | FILE_FLAG_OPEN_REPARSE_POINT (0x0020_0000)
         const OPEN_FLAGS: u32 = 0x0820_0000;
+        const FILE_SHARE_READ: u32 = 1;
+        const FILE_ATTR_REPARSE_OR_DIR: DWORD = 0x0410;
+
+        #[repr(C)]
+        struct ByHandleFileInformation {
+            dw_file_attributes: DWORD,
+            _rest: [DWORD; 12],
+        }
 
         struct BcryptAlgGuard(isize);
         impl Drop for BcryptAlgGuard {
@@ -2134,6 +2152,7 @@ mod win_assoc {
 
         let mut file = match std::fs::OpenOptions::new()
             .read(true)
+            .share_mode(FILE_SHARE_READ)
             .custom_flags(OPEN_FLAGS)
             .open(path)
         {
@@ -2142,8 +2161,21 @@ mod win_assoc {
             Err(_) => return Err(()),
         };
         let meta = file.metadata().map_err(|_| ())?;
-        if meta.len() == 0 {
+        if !meta.is_file() || meta.len() == 0 {
             return Ok(None);
+        }
+        let mut info = ByHandleFileInformation {
+            dw_file_attributes: 0,
+            _rest: [0; 12],
+        };
+        let ok_info = unsafe {
+            GetFileInformationByHandle(
+                file.as_raw_handle() as isize,
+                (&mut info as *mut ByHandleFileInformation) as *mut core::ffi::c_void,
+            )
+        };
+        if ok_info == 0 || (info.dw_file_attributes & FILE_ATTR_REPARSE_OR_DIR) != 0 {
+            return Err(());
         }
 
         let alg_name = to_wide("SHA256");
@@ -2192,7 +2224,7 @@ mod win_assoc {
             use std::fmt::Write;
             let _ = write!(&mut hex, "{b:02X}");
         }
-        Ok(Some(hex))
+        Ok(Some((file, hex)))
     }
 
     /// Best-effort startup recovery:
@@ -2356,22 +2388,30 @@ mod win_assoc {
         } else {
             None
         };
-        let (live_main_sha256, live_uninst_sha256) =
+        // Pin BOTH verified live handles with FILE_SHARE_READ (denying write/truncate/delete/rename!)
+        // and keep _pinned_main / _pinned_uninst alive through DisplayVersion flush, backup deletion,
+        // and desk2d.txn deletion so no out-of-band writer can invalidate the verified binaries!
+        let (_pinned_main, live_main_sha256, _pinned_uninst, live_uninst_sha256) =
             if matches!(marker, super::TxnMarker::Committed { .. }) {
-                let Ok(main_sha) = sha256_file_hex(&main_exe) else {
+                let Ok(main_res) = sha256_and_pin_file_hex(&main_exe) else {
                     return;
                 };
-                let uninst_sha = if uninst_exists {
-                    match sha256_file_hex(&uninst) {
-                        Ok(sha_opt) => sha_opt,
+                let (pin_m, sha_m) = match main_res {
+                    Some((f, h)) => (Some(f), Some(h)),
+                    None => (None, None),
+                };
+                let (pin_u, sha_u) = if uninst_exists {
+                    match sha256_and_pin_file_hex(&uninst) {
+                        Ok(Some((f, h))) => (Some(f), Some(h)),
+                        Ok(None) => (None, None),
                         Err(()) => return,
                     }
                 } else {
-                    None
+                    (None, None)
                 };
-                (main_sha, uninst_sha)
+                (pin_m, sha_m, pin_u, sha_u)
             } else {
-                (None, None)
+                (None, None, None, None)
             };
 
         let restore_ok = match super::decide_startup_recovery(
@@ -4073,5 +4113,37 @@ mod tests {
                 assert!(win_assoc::is_trusted_elevated_install_dir(&pf_path));
             }
         }
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn windows_cng_sha256_and_pin_verifies_known_vector_rejects_empty_and_blocks_writes() {
+        let dir = std::env::temp_dir().join(format!("desk2d-sha256-test-{}", std::process::id()));
+        let _ = std::fs::create_dir_all(&dir);
+        let abc_path = dir.join("abc.bin");
+        let empty_path = dir.join("empty.bin");
+        let missing_path = dir.join("missing.bin");
+
+        std::fs::write(&abc_path, b"abc").expect("write abc");
+        std::fs::write(&empty_path, b"").expect("write empty");
+
+        let (pinned, digest) = win_assoc::sha256_and_pin_file_hex(&abc_path)
+            .expect("CNG hash ok")
+            .expect("non-empty file");
+        assert_eq!(
+            digest,
+            "BA7816BF8F01CFEA414140DE5DAE2223B00361A396177A9CB410FF61F20015AD"
+        );
+        // While pinned with FILE_SHARE_READ, concurrent writers MUST be blocked!
+        assert!(std::fs::OpenOptions::new().write(true).open(&abc_path).is_err());
+        drop(pinned);
+
+        // 0-byte truncated file and missing file MUST return Ok(None).
+        assert!(win_assoc::sha256_and_pin_file_hex(&empty_path).expect("empty ok").is_none());
+        assert!(win_assoc::sha256_and_pin_file_hex(&missing_path).expect("missing ok").is_none());
+
+        let _ = std::fs::remove_file(&abc_path);
+        let _ = std::fs::remove_file(&empty_path);
+        let _ = std::fs::remove_dir(&dir);
     }
 }

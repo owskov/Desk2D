@@ -106,35 +106,6 @@ Function PageReinstall
   ReadRegStr $ExistingUninstallString SHCTX "${UNINSTKEY}" "UninstallString"
   ${IfThen} "$ExistingUninstallKeyValue$ExistingUninstallString" == "" ${|} Abort ${|}
 
-  ; If an earlier interrupted /UPDATE or REPAIR transaction (desk2d.txn) exists in the installed
-  ; directory, skip the maintenance/uninstall page completely and route directly into in-place
-  ; repair so the old (or broken/updater-aware) uninstaller can NEVER run before NSIS_HOOK_PREINSTALL
-  ; and delete .preupdate backups or desk2d.txn before both replacement binaries are verified.
-  Push $0
-  Push $1
-  Push $INSTDIR
-  Call Desk2DHasTxnInDir
-  Pop $0
-  StrCmp $0 "1" desk2d_reinst_skip_for_repair
-  ReadRegStr $1 SHCTX "${UNINSTKEY}" "InstallLocation"
-  Push $1
-  Call Desk2DHasTxnInDir
-  Pop $0
-  StrCmp $0 "1" desk2d_reinst_skip_for_repair
-  ReadRegStr $1 SHCTX "${MANUPRODUCTKEY}" ""
-  Push $1
-  Call Desk2DHasTxnInDir
-  Pop $0
-  StrCmp $0 "1" desk2d_reinst_skip_for_repair
-  Pop $1
-  Pop $0
-  Goto compare_version
-
-desk2d_reinst_skip_for_repair:
-  Pop $1
-  Pop $0
-  Abort
-
   ; Compare this installar version with the existing installation
   ; and modify the messages presented to the user accordingly
   compare_version:
@@ -150,6 +121,63 @@ desk2d_reinst_skip_for_repair:
 
   nsis_tauri_utils::SemverCompare "${VERSION}" $ExistingVersion
   Pop $VersionCompareResult
+
+  ; If migrating from an existing NSIS install (not WiX) and an earlier interrupted /UPDATE or
+  ; REPAIR transaction (desk2d.txn) exists on a local drive, bind repair directly to that exact
+  ; directory and skip the maintenance/uninstall page so the old uninstaller can NEVER run before
+  ; NSIS_HOOK_PREINSTALL and wipe backups/journal, while preserving downgrade protection/warnings.
+  ${If} $WixUninstallKey == ""
+    Push $0
+    Push $1
+    StrCpy $Desk2DRepairTargetDir ""
+    ReadRegStr $1 SHCTX "${UNINSTKEY}" "InstallLocation"
+    Push $1
+    Call Desk2DHasTxnInDir
+    Pop $0
+    StrCmp $0 "1" desk2d_reinst_bind_r1
+    ReadRegStr $1 SHCTX "${MANUPRODUCTKEY}" ""
+    Push $1
+    Call Desk2DHasTxnInDir
+    Pop $0
+    StrCmp $0 "1" desk2d_reinst_bind_r1
+    StrCpy $1 $INSTDIR
+    Push $1
+    Call Desk2DHasTxnInDir
+    Pop $0
+    StrCmp $0 "1" desk2d_reinst_bind_r1
+    Pop $1
+    Pop $0
+    Goto desk2d_reinst_no_txn
+
+  desk2d_reinst_bind_r1:
+    Push $1
+    Call Desk2DNormalizeDir
+    Pop $1
+    StrCpy $Desk2DRepairTargetDir $1
+    StrCpy $INSTDIR $1
+    Pop $1
+    Pop $0
+    ; Preserve downgrade policy and interactive downgrade warning even when skipping PageReinstall.
+    ${If} $VersionCompareResult = -1
+      !if "${ALLOWDOWNGRADES}" == "false"
+        IfSilent desk2d_reinst_downgrade_quit
+        MessageBox MB_OK|MB_ICONEXCLAMATION "$(newerVersionInstalled)"
+      desk2d_reinst_downgrade_quit:
+        Quit
+      !else
+        IfSilent desk2d_reinst_skip_for_repair
+        ${If} $PassiveMode <> 1
+          MessageBox MB_YESNO|MB_ICONEXCLAMATION \
+            "A newer version of ${PRODUCTNAME} ($ExistingVersion) is registered in $Desk2DRepairTargetDir alongside an unfinished update recovery file.$\r$\n$\r$\nDo you want to repair in-place using ${PRODUCTNAME} ${VERSION}?" \
+            /SD IDNO IDYES desk2d_reinst_skip_for_repair
+          Quit
+        ${EndIf}
+      !endif
+    ${EndIf}
+  desk2d_reinst_skip_for_repair:
+    Abort
+  desk2d_reinst_no_txn:
+  ${EndIf}
 
   ; Read the install choice header through `$ChooseHowToInstallText` so a custom language
   ; file that only defines the misspelled `choowHowToInstall` still shows its own text
@@ -276,11 +304,56 @@ Function PageLeaveReinstall
       ExecWait '$UninstallCommand' $UninstallExitCode
     ${Else}
       ReadRegStr $PreviousInstallDir SHCTX "${MANUPRODUCTKEY}" ""
+      ; Re-check for a desk2d.txn journal right before launching uninstall.exe in case an /UPDATE
+      ; ran while PageReinstall stayed open; also pass /DESK2D_MAINT_UNINST so NSIS_HOOK_PREUNINSTALL
+      ; re-checks desk2d.txn UNDER desk2d.lck and returns exit code 77 instead of wiping backups.
+      Push $0
+      Push $1
+      StrCpy $1 $PreviousInstallDir
+      Push $1
+      Call Desk2DHasTxnInDir
+      Pop $0
+      StrCmp $0 "1" desk2d_leave_route_repair
+      ReadRegStr $1 SHCTX "${UNINSTKEY}" "InstallLocation"
+      Push $1
+      Call Desk2DHasTxnInDir
+      Pop $0
+      StrCmp $0 "1" desk2d_leave_route_repair
+      StrCpy $1 $INSTDIR
+      Push $1
+      Call Desk2DHasTxnInDir
+      Pop $0
+      StrCmp $0 "1" desk2d_leave_route_repair
+      Pop $1
+      Pop $0
+      Goto desk2d_leave_exec_uninst
+
+    desk2d_leave_route_repair:
+      Push $1
+      Call Desk2DNormalizeDir
+      Pop $1
+      StrCpy $Desk2DRepairTargetDir $1
+      StrCpy $INSTDIR $1
+      Pop $1
+      Pop $0
+      BringToFront
+      Goto reinst_done
+
+    desk2d_leave_exec_uninst:
       ReadRegStr $UninstallCommand SHCTX "${UNINSTKEY}" "UninstallString"
       ${IfThen} $UpdateMode = 1 ${|} StrCpy $UninstallCommand "$UninstallCommand /UPDATE" ${|} ; append /UPDATE
       ${IfThen} $PassiveMode = 1 ${|} StrCpy $UninstallCommand "$UninstallCommand /P" ${|} ; append /P
-      StrCpy $UninstallCommand "$UninstallCommand _?=$PreviousInstallDir" ; append uninstall directory
+      StrCpy $UninstallCommand "$UninstallCommand /DESK2D_MAINT_UNINST _?=$PreviousInstallDir" ; append maintenance guard + uninstall dir
       ExecWait '$UninstallCommand' $UninstallExitCode
+      ${If} $UninstallExitCode = 77
+        Push $PreviousInstallDir
+        Call Desk2DNormalizeDir
+        Pop $Desk2DRepairTargetDir
+        StrCmp $Desk2DRepairTargetDir "" +2
+          StrCpy $INSTDIR $Desk2DRepairTargetDir
+        BringToFront
+        Goto reinst_done
+      ${EndIf}
     ${EndIf}
 
     BringToFront
