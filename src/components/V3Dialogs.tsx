@@ -2,7 +2,7 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { NumberInput } from './NumberInput';
 import { stashDialogDraft, useDialogDraft } from './dialogDrafts';
 import { SectionStylesPanel } from './SectionStylesPanel';
-import { annotationLayerFor, placementBlockedReason, type PlaceEntitiesRequest } from '../engine/annotatePlacement';
+import { annotationLayerFor, createVerbFirstPickState, placementBlockedReason, type PlaceEntitiesRequest } from '../engine/annotatePlacement';
 import { DEG2RAD, Point2D } from '@geom/index';
 import {
   compareResultToCsv,
@@ -41,6 +41,8 @@ import {
   ToleranceEntity,
   TraceOverlay,
   upsertDimStyle,
+  setCurrentDimStyle,
+  UserParameter,
 } from '@core/index';
 import type { InteractiveConstraintPickSpec } from '@parametric/index';
 import { evaluateFieldText, HostHistoryState, refreshDocumentFields, runAutoLisp, runCadScript, UndoControlMode } from '@scripting/index';
@@ -739,7 +741,7 @@ const ToleranceModal: React.FC<V3DialogsProps> = ({ doc, onClose, onCommitDoc, o
   );
 };
 
-const StylesModal: React.FC<V3DialogsProps> = ({ initialTab, doc, selectedIds, onClose, onCommitDoc, onLog, onDownloadBlob, onSelectIds, onStartSectionStylePick, uiLang }) => {
+const StylesModal: React.FC<V3DialogsProps> = ({ initialTab, doc, selectedIds, onClose, onCommitDoc, onLog, onDownloadBlob, onSelectIds, onStartSectionStylePick, onStartCommandState, uiLang }) => {
   const da = uiLang === 'da';
   const tr = (en: string, dk: string) => (da ? dk : en);
   type StylesTab = 'text' | 'dim' | 'layerState' | 'ctb' | 'section';
@@ -760,7 +762,7 @@ const StylesModal: React.FC<V3DialogsProps> = ({ initialTab, doc, selectedIds, o
   const selectedEnts = doc.entities.filter((e) => selectedIds.has(e.id));
   const scopeEnts = (selectedEnts.length ? selectedEnts : doc.entities).filter((e) => editableLayer(e.layer));
   const textTargets = scopeEnts.filter((e) => e.type === 'text' || e.type === 'mtext');
-  const dimTargets = scopeEnts.filter((e) => e.type === 'dimension');
+  const dimTargets = selectedEnts.filter((e) => e.type === 'dimension' && editableLayer(e.layer));
   const scopeWord = selectedEnts.length ? 'selected' : 'all';
   const scopeLabel = (n: number) => (selectedEnts.length ? `Apply to ${n} selected` : `Apply to all ${n} in drawing`);
   const [applyMsg, setApplyMsg] = useState('');
@@ -911,6 +913,20 @@ const StylesModal: React.FC<V3DialogsProps> = ({ initialTab, doc, selectedIds, o
 
         {tab === 'dim' && (
           <div className="grid-2">
+            <p className="prop-hint span-2">Set the current style for new dimensions. Select dimensions to change their existing style.</p>
+            <button type="button" className="btn-secondary span-2" onClick={() => {
+              const blocked = placementBlockedReason(doc);
+              if (blocked) {
+                setApplyMsg(blocked);
+                return;
+              }
+              const { nextState } = createVerbFirstPickState('DIMSTYLE', 'the dimensions to restyle');
+              if (!nextState || !onStartCommandState) return;
+              onClose();
+              onStartCommandState(nextState);
+            }}>
+              Select Dimensions on Canvas →
+            </button>
             <label>Style Name<input type="text" value={dsName} onChange={(e) => setDsName(e.target.value)} /></label>
             <label>Tick Style
               <select value={dsTick} onChange={(e) => setDsTick(e.target.value as DimStyle['tickStyle'])}>
@@ -934,6 +950,9 @@ const StylesModal: React.FC<V3DialogsProps> = ({ initialTab, doc, selectedIds, o
               <>
                 <label>Upper Tol<NumberInput step={0.01} value={dsTolUp} onChange={(e) => setDsTolUp(Number(e.target.value) || 0)} /></label>
                 <label>Lower Tol<NumberInput step={0.01} value={dsTolLo} onChange={(e) => setDsTolLo(Number(e.target.value) || 0)} /></label>
+                <p className="prop-hint span-2">{dsTolMode === 'limits'
+                  ? 'Both limits use the same rounded measurement, retaining a second decimal when needed. Extra digits preserve the entered tolerances.'
+                  : 'Tolerances use Precision, with extra digits when needed to show the entered tolerances accurately.'}</p>
               </>
             )}
             <label className="check-inline span-2">
@@ -958,7 +977,7 @@ const StylesModal: React.FC<V3DialogsProps> = ({ initialTab, doc, selectedIds, o
                   altScale: 1 / 25.4,
                   altSuffix: 'in',
                 };
-                onCommitDoc((d) => upsertDimStyle(d, nextStyle, true), true);
+                onCommitDoc((d) => setCurrentDimStyle(d, nextStyle), true);
                 onLog([`DIMSTYLE: Saved & activated "${nextStyle.name}".`]);
               }}
             >
@@ -973,7 +992,7 @@ const StylesModal: React.FC<V3DialogsProps> = ({ initialTab, doc, selectedIds, o
                     className="mini-btn"
                     style={{ flex: '0 0 auto', marginLeft: 'auto', marginRight: 4 }}
                     disabled={dimTargets.length === 0}
-                    title={`Give ${scopeWord} existing dimensions (${dimTargets.length}) this style`}
+                    title="Give only the selected dimensions this style"
                     onClick={() => {
                       const ids = new Set(dimTargets.map((e) => e.id));
                       onCommitDoc((d) => ({
@@ -981,17 +1000,17 @@ const StylesModal: React.FC<V3DialogsProps> = ({ initialTab, doc, selectedIds, o
                         entities: d.entities.map((e) => (ids.has(e.id) && e.type === 'dimension' ? { ...e, styleName: ds.name } : e)),
                       }), true);
                       onLog([`DIMSTYLE: Applied "${ds.name}" to ${ids.size} existing dimension(s).`]);
-                      setApplyMsg(`Applied "${ds.name}" to ${ids.size} dimension(s). Ctrl+Z undoes it.`);
+                      onClose();
                     }}
                   >
-                    {scopeLabel(dimTargets.length)}
+                    {dimTargets.length ? `Apply to ${dimTargets.length} selected` : 'Apply to selection'}
                   </button>
                   <button
                     type="button"
                     className={`mini-btn ${doc.dimStyle.name === ds.name ? 'accent' : ''}`}
                     style={{ flex: '0 0 auto' }}
                     onClick={() => {
-                      onCommitDoc((d) => upsertDimStyle(d, ds, true), true);
+                      onCommitDoc((d) => setCurrentDimStyle(d, ds), true);
                       onLog([`DIMSTYLE: Active dimension style set to "${ds.name}".`]);
                     }}
                   >
@@ -1468,36 +1487,50 @@ const TraceModal: React.FC<V3DialogsProps> = ({ doc, onClose, onCommitDoc, onLog
 
 const SpellModal: React.FC<V3DialogsProps> = ({ doc, onClose, onCommitDoc, onLog }) => {
   const [ignored, setIgnored] = useState<string[]>([]);
-  const issues = useMemo(() => spellCheckDocument(doc, ignored), [doc, ignored]);
-  const replaceWord = (entityId: string, wrong: string, fixed: string) => {
-    // Unicode-aware word boundary (JS \b is ASCII-only, so words with Æ/Ø/Å at either end were never replaced).
-    const re = new RegExp(`(?<![\\p{L}\\p{N}_])${wrong.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(?![\\p{L}\\p{N}_])`, 'gu');
+  const issues = useMemo(() => {
+    const groups = new Map<string, ReturnType<typeof spellCheckDocument>>();
+    for (const issue of spellCheckDocument(doc, ignored)) {
+      const key = issue.word.toLowerCase().replace(/’/g, "'");
+      const group = groups.get(key);
+      if (group) group.push(issue);
+      else groups.set(key, [issue]);
+    }
+    return [...groups.values()];
+  }, [doc, ignored]);
+  const replaceWord = (group: ReturnType<typeof spellCheckDocument>, fixed: string) => {
+    const ids = new Set(group.map((issue) => issue.entityId));
+    const keys = new Set(group.map((issue) => issue.word.toLowerCase()));
+    const replace = (value: string) => value.replace(
+      /%<[\s\S]*?>%|\\[ACcFfHhQqTtWw][^;]*;|%%[cdop]|\\[LlOoKk~{}]|\\P|(?<![\p{L}\p{N}_])[\p{L}]+(?:['’][\p{L}]+)*(?![\p{L}\p{N}_])/gu,
+      (word) => {
+        if (!keys.has(word.toLowerCase())) return word;
+        if (word === word.toUpperCase()) return fixed.toUpperCase();
+        if (word === word.toLowerCase()) return fixed.toLowerCase();
+        if (word[0] === word[0].toUpperCase() && word.slice(1) === word.slice(1).toLowerCase()) {
+          return fixed[0].toUpperCase() + fixed.slice(1).toLowerCase();
+        }
+        return fixed;
+      },
+    );
     onCommitDoc(
       (d) => ({
         ...d,
         entities: d.entities.map((e) => {
-          if (e.id !== entityId) return e;
+          if (!ids.has(e.id)) return e;
           if (e.type === 'text' || e.type === 'mtext' || e.type === 'leader' || e.type === 'arctext') {
-            return { ...e, text: e.text.replace(re, fixed) };
-          }
-          if (e.type === 'table') {
-            return {
-              ...e,
-              ...(e.title ? { title: e.title.replace(re, fixed) } : {}),
-              cells: e.cells.map((row) => row.map((cell) => cell.replace(re, fixed))),
-            };
+            return { ...e, text: replace(e.text) };
           }
           if (e.type === 'dimension') {
             return {
               ...e,
-              ...(e.textOverride ? { textOverride: e.textOverride.replace(re, fixed) } : {}),
-              ...(e.inspection?.label ? { inspection: { ...e.inspection, label: e.inspection.label.replace(re, fixed) } } : {}),
+              ...(e.textOverride ? { textOverride: replace(e.textOverride) } : {}),
+              ...(e.inspection?.label ? { inspection: { ...e.inspection, label: replace(e.inspection.label) } } : {}),
             };
           }
           if (e.type === 'insert' && e.attributes) {
             const nextAttrs: Record<string, string> = {};
             for (const [k, v] of Object.entries(e.attributes)) {
-              nextAttrs[k] = v.replace(re, fixed);
+              nextAttrs[k] = replace(v);
             }
             return { ...e, attributes: nextAttrs };
           }
@@ -1506,7 +1539,7 @@ const SpellModal: React.FC<V3DialogsProps> = ({ doc, onClose, onCommitDoc, onLog
       }),
       true,
     );
-    onLog([`SPELL: Replaced "${wrong}" with "${fixed}".`]);
+    onLog([`SPELL: Replaced "${group[0].word}" with "${fixed}" in ${ids.size} object(s).`]);
   };
 
   return (
@@ -1516,50 +1549,54 @@ const SpellModal: React.FC<V3DialogsProps> = ({ doc, onClose, onCommitDoc, onLog
         <button type="button" onClick={onClose} aria-label="Close dialog" title="Close (Esc)">✕</button>
       </div>
       <div className="modal-body">
+        <p className="prop-hint">Checks drawing annotations. Table cells and generated fields are skipped.</p>
         {issues.length === 0 ? (
           <p className="prop-hint" style={{ color: 'var(--green)' }}>✓ No spelling issues found across the drawing.</p>
         ) : (
           <div style={{ maxHeight: 240, overflowY: 'auto' }}>
-            {issues.map((iss, idx) => (
-              <div key={`${iss.entityId}-${iss.word}-${idx}`} className="layer-card" style={{ marginBottom: 6 }}>
-                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 6 }}>
-                  <div><strong>{iss.word}</strong> <span style={{ fontSize: 10, color: 'var(--text-dim)' }}>in "{iss.context}"</span></div>
-                  <button
-                    type="button"
-                    className="mini-btn"
-                    style={{ flex: '0 0 auto' }}
-                    onClick={() => setIgnored((prev) => [...prev, iss.word])}
-                    title={`Skip every "${iss.word}" in this drawing until you close the checker (any upper/lower case)`}
-                  >
-                    Ignore all “{iss.word}”
-                  </button>
-                </div>
-                <div style={{ display: 'flex', gap: 4, marginTop: 4, flexWrap: 'wrap' }}>
-                  {iss.suggestions.map((s) => (
-                    <button key={s} type="button" className="mini-btn accent" style={{ flex: '0 0 auto' }} onClick={() => replaceWord(iss.entityId, iss.word, s)}>
-                      → {s}
+            {issues.map((group) => {
+              const [iss] = group;
+              return (
+                <div key={iss.word} className="layer-card" style={{ marginBottom: 6 }}>
+                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 6 }}>
+                    <div><strong>{iss.word}</strong> <span style={{ fontSize: 10, color: 'var(--text-dim)' }}>{group.length > 1 ? `· ${group.length} occurrences` : `in "${iss.context}"`}</span></div>
+                    <button
+                      type="button"
+                      className="mini-btn"
+                      style={{ flex: '0 0 auto' }}
+                      onClick={() => setIgnored((prev) => [...prev, iss.word])}
+                      title={`Skip every "${iss.word}" in this drawing until you close the checker (any upper/lower case)`}
+                    >
+                      Ignore all “{iss.word}”
                     </button>
-                  ))}
-                  <form
-                    style={{ display: 'flex', gap: 4 }}
-                    onSubmit={(e) => {
-                      e.preventDefault();
-                      const v = (new FormData(e.currentTarget).get('fix') as string | null)?.trim();
-                      if (v) replaceWord(iss.entityId, iss.word, v);
-                    }}
-                  >
-                    <input
-                      name="fix"
-                      type="text"
-                      aria-label={`Correct "${iss.word}"`}
-                      placeholder={iss.suggestions.length === 0 ? 'No suggestion — type the fix' : 'or type the fix'}
-                      style={{ width: 150, padding: '2px 5px', fontSize: 11 }}
-                    />
-                    <button type="submit" className="mini-btn" style={{ flex: '0 0 auto' }}>Replace</button>
-                  </form>
+                  </div>
+                  <div style={{ display: 'flex', gap: 4, marginTop: 4, flexWrap: 'wrap' }}>
+                    {iss.suggestions.map((s) => (
+                      <button key={s} type="button" className="mini-btn accent" style={{ flex: '0 0 auto' }} onClick={() => replaceWord(group, s)} title={`Replace all ${group.length} occurrence(s)`}>
+                        → {s}
+                      </button>
+                    ))}
+                    <form
+                      style={{ display: 'flex', gap: 4 }}
+                      onSubmit={(e) => {
+                        e.preventDefault();
+                        const v = (new FormData(e.currentTarget).get('fix') as string | null)?.trim();
+                        if (v) replaceWord(group, v);
+                      }}
+                    >
+                      <input
+                        name="fix"
+                        type="text"
+                        aria-label={`Correct "${iss.word}"`}
+                        placeholder={iss.suggestions.length === 0 ? 'No suggestion — type the fix' : 'or type the fix'}
+                        style={{ width: 150, padding: '2px 5px', fontSize: 11 }}
+                      />
+                      <button type="submit" className="mini-btn" style={{ flex: '0 0 auto' }}>{group.length === 1 ? 'Replace' : 'Replace all'}</button>
+                    </form>
+                  </div>
                 </div>
-              </div>
-            ))}
+              );
+            })}
           </div>
         )}
       </div>
