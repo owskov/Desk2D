@@ -35,6 +35,8 @@ Var Desk2DUninstRegRoot
 Var Desk2DUninstRegPid
 Var Desk2DActiveRegRoot
 Var Desk2DActiveRegSam
+Var Desk2DActiveHiveTag
+Var Desk2DCommittedFileId
 
 ; Normalizes a directory path on top of the stack by stripping surrounding quotes and trailing
 ; path separators ('\' and '/'). Preserves all registers.
@@ -633,11 +635,24 @@ Function Desk2DGetFileId
   StrCmp $1 "-1" desk2d_fid_open_err
   StrCmp $1 "0" desk2d_fid_open_err
 
-  System::Alloc 24
+  ; Allocate 64 bytes (fits both 32-wchar volume FS name AND 24-byte FILE_ID_INFO).
+  System::Alloc 64
   Pop $2
   StrCmp $2 "0" desk2d_fid_io_err
   StrCmp $2 "" desk2d_fid_io_err
 
+  ; Explicitly allowlist NTFS and ReFS via GetVolumeInformationByHandleW on the opened handle so
+  ; FAT32/exFAT drivers (whose directory-offset file IDs mutate on rename) always fail closed.
+  System::Call 'kernel32::GetVolumeInformationByHandleW(p r1, p 0, i 0, p 0, p 0, p 0, p r2, i 32) i .r3 ?e'
+  Pop $Desk2DLastCopyErr
+  IntCmp $3 0 desk2d_fid_err_keep
+  System::Call '*$2(&w32 .r4)'
+  StrCmp $4 "NTFS" desk2d_fid_fs_ok
+  StrCmp $4 "ReFS" desk2d_fid_fs_ok
+  StrCpy $Desk2DLastCopyErr 50 ; ERROR_NOT_SUPPORTED
+  Goto desk2d_fid_err_keep
+
+desk2d_fid_fs_ok:
   ; FileIdInfo = 18, sizeof(FILE_ID_INFO) = 24 bytes (6 DWORDs)
   System::Call 'kernel32::GetFileInformationByHandleEx(p r1, i 18, p r2, i 24) i .r3 ?e'
   Pop $Desk2DLastCopyErr
@@ -894,14 +909,20 @@ desk2d_delc_done:
   Exch $0
 FunctionEnd
 
-; Publishes the two-phase WAL record "PENDING|<53-char-FileID>|<prevDisplayVersion>" to
-; $INSTDIR\desk2d.txn AFTER both .preupdate backups are flushed and BEFORE touching any live file.
-; Enforces the exact 96-char SemVer cap matching Desk2DReconcilePriorTxn and Rust (total <= 158 B).
+; Publishes the two-phase WAL record "PENDING|<HKLM|HKCU>|<53-char-FileID>|<prevDisplayVersion>"
+; to $INSTDIR\desk2d.txn AFTER both .preupdate backups are flushed and BEFORE touching any live
+; file. Saves the 53-char File ID in $Desk2DCommittedFileId so NSIS_HOOK_POSTINSTALL can atomically
+; write the durable "COMMITTED|<HKLM|HKCU>|<53-char-FileID>" decision BEFORE deleting any backups.
+; Enforces the exact 96-char SemVer cap matching Desk2DReconcilePriorTxn and Rust (total <= 163 B).
 ; Stack out: "1" on success, "0" on failure (sets $Desk2DLastCopyErr). Preserves $0-$1.
 Function Desk2DWriteTxnMarker
   Push $0
   Push $1
-  ; Require valid pre-update DisplayVersion (<= 96 chars) so recovery can always restore metadata.
+  StrCpy $Desk2DCommittedFileId ""
+  ; Require valid owning hive tag ("HKLM" or "HKCU") and valid pre-update DisplayVersion (<= 96 chars).
+  StrCmpS $Desk2DActiveHiveTag "HKLM" desk2d_txn_hive_ok
+  StrCmpS $Desk2DActiveHiveTag "HKCU" desk2d_txn_hive_ok desk2d_txn_bad_id
+desk2d_txn_hive_ok:
   StrCmp $Desk2DPrevDisplayVersion "" desk2d_txn_bad_id
   StrLen $1 $Desk2DPrevDisplayVersion
   IntCmp $1 96 0 0 desk2d_txn_bad_id
@@ -916,9 +937,15 @@ Function Desk2DWriteTxnMarker
   Call Desk2DIsValidFileId
   Pop $1
   StrCmp $1 "1" 0 desk2d_txn_bad_id
-  Push "PENDING|$0|$Desk2DPrevDisplayVersion"
+  Push "PENDING|$Desk2DActiveHiveTag|$0|$Desk2DPrevDisplayVersion"
   Call Desk2DWriteTxnString
-  Pop $0
+  Pop $1
+  StrCmp $1 "1" 0 desk2d_txn_write_fail
+  StrCpy $Desk2DCommittedFileId $0
+  StrCpy $0 "1"
+  Goto desk2d_txn_done
+desk2d_txn_write_fail:
+  StrCpy $0 "0"
   Goto desk2d_txn_done
 desk2d_txn_bad_id:
   IntCmp $Desk2DLastCopyErr 0 0 +2 +2
@@ -929,20 +956,20 @@ desk2d_txn_done:
   Exch $0
 FunctionEnd
 
-; Reconciles any leftover two-phase WAL record ("PENDING|<53-char-FileID>|<prevDisplayVersion>")
-; in $INSTDIR\desk2d.txn under desk2d.lck BEFORE this installer stages or backs up any files:
-;   - Rejects reparse points, non-NotFound lookup/read errors, oversized/empty files, embedded NUL
-;     or non-printable bytes (validating raw byte length identically to Rust), and malformed payloads.
-;   - When live desk2d.exe == committed File ID:
-;       * If desk2d.exe.preupdate is CONFIRMED ABSENT (error 2/3): POSTINSTALL already verified and
-;         committed the update -> clean up leftover uninstall.exe.preupdate + desk2d.txn.
-;       * If desk2d.exe.preupdate EXISTS: POSTINSTALL verification never completed -> restore
-;         desk2d.exe.preupdate FIRST, uninstall.exe.preupdate SECOND, DisplayVersion = <prevVer>
-;         THIRD (fail closed on registry error), and ONLY THEN delete desk2d.txn.
-;   - When live desk2d.exe != committed File ID (never swapped or partially rolled back):
-;       * Restore desk2d.exe.preupdate only if live desk2d.exe is missing, restore
-;         uninstall.exe.preupdate if present, restore DisplayVersion = <prevVer>, remove redundant
-;         desk2d.exe.preupdate, and ONLY THEN delete desk2d.txn.
+; Reconciles any leftover two-phase WAL record in $INSTDIR\desk2d.txn under desk2d.lck BEFORE
+; this installer stages or backs up any files:
+;   - Accepts ONLY exact raw printable-ASCII bytes (68..=163 B, 0x20..=0x7E, zero embedded NULs)
+;     in one of two strict formats whose owning hive tag MUST match $Desk2DActiveHiveTag:
+;       1. "COMMITTED|<HKLM|HKCU>|<53-char-FileID>" (exact 68 B): POSTINSTALL already verified both
+;          binaries and durably committed -> flush the owning Uninstall key, remove any leftover
+;          .preupdate backups, and confirm desk2d.txn absence (NEVER rolls back!).
+;       2. "PENDING|<HKLM|HKCU>|<53-char-FileID>|<prevSemVer>" (68..=163 B): uncommitted!
+;          * If live desk2d.exe == committed File ID: POSTINSTALL never committed -> require
+;            desk2d.exe.preupdate and restore desk2d.exe FIRST, uninstall.exe SECOND,
+;            DisplayVersion = <prevVer> + RegFlushKey THIRD, then confirm desk2d.txn absence.
+;          * If live desk2d.exe != committed File ID: restore desk2d.exe only if missing, restore
+;            uninstall.exe if present, restore DisplayVersion = <prevVer> + RegFlushKey, delete
+;            redundant desk2d.exe.preupdate, then confirm desk2d.txn absence.
 ; Stack out: "1" on clean/reconciled, "0" on fail-closed error. Preserves $0-$7.
 Function Desk2DReconcilePriorTxn
   Push $0 ; txn payload
@@ -970,16 +997,16 @@ desk2d_rec_read_txn:
   StrCmp $1 "-1" desk2d_rec_fail
   StrCmp $1 "0" desk2d_rec_fail
 
-  ; Require 63 <= exact file size <= 158 ("PENDING|" + 53-char ID + "|" + 1..96-char SemVer).
+  ; Require 68 <= exact file size <= 163 ("COMMITTED|HKLM|<53>" = 68 B; "PENDING|HKLM|<53>|<1..96>" = 68..163 B).
   ; Check decimal string length <= 3 FIRST so 64-bit file sizes >= 4 GiB cannot wrap 32-bit IntCmp.
   System::Call 'kernel32::GetFileSizeEx(p r1, *l .r5) i .r4'
   IntCmp $4 0 desk2d_rec_close_fail
   StrLen $4 $5
   IntCmp $4 3 0 0 desk2d_rec_close_fail
-  IntCmp $5 63 0 desk2d_rec_close_fail
-  IntCmp $5 158 0 0 desk2d_rec_close_fail
+  IntCmp $5 68 0 desk2d_rec_close_fail
+  IntCmp $5 163 0 0 desk2d_rec_close_fail
 
-  System::Alloc 161
+  System::Alloc 165
   Pop $2
   StrCmp $2 "0" desk2d_rec_close_fail
   StrCmp $2 "" desk2d_rec_close_fail
@@ -989,7 +1016,7 @@ desk2d_rec_read_txn:
   IntCmp $3 $5 0 desk2d_rec_free_fail desk2d_rec_free_fail
 
   ; Validate every raw byte in [0..size-1] is printable ASCII (0x20..0x7E) so embedded NULs or
-  ; trailing control bytes are rejected identically to Rust's std::fs::read check.
+  ; trailing control bytes are rejected identically to Rust's bounded read check.
   StrCpy $4 0
 desk2d_rec_byte_loop:
   IntCmp $4 $5 desk2d_rec_bytes_ok 0 desk2d_rec_bytes_ok
@@ -1006,21 +1033,42 @@ desk2d_rec_bytes_ok:
   System::Int64Op $2 + $5
   Pop $7
   System::Call '*$7(&i1 0)'
-  System::Call '*$2(&m161 .r0)'
+  System::Call '*$2(&m165 .r0)'
   System::Free $2
 
-  ; Strict parse: "PENDING|" + <53-char uppercase hex ID> + "|" + <valid SemVer prevVersion>.
+  ; Check for durable COMMITTED record: "COMMITTED|<HKLM|HKCU>|<53-char-ID>" (exact 68 bytes).
+  StrCpy $4 $0 10
+  StrCmpS $4 "COMMITTED|" 0 desk2d_rec_parse_pending
+  IntCmp $5 68 0 desk2d_rec_fail desk2d_rec_fail
+  StrCpy $4 $0 4 10
+  StrCmpS $4 $Desk2DActiveHiveTag 0 desk2d_rec_fail
+  StrCpy $4 $0 1 14
+  StrCmpS $4 "|" 0 desk2d_rec_fail
+  StrCpy $1 $0 53 15
+  Push $1
+  Call Desk2DIsValidFileId
+  Pop $4
+  StrCmp $4 "1" desk2d_rec_committed desk2d_rec_fail
+
+desk2d_rec_parse_pending:
+  ; Strict parse: "PENDING|" + <HKLM|HKCU> + "|" + <53-char ID> + "|" + <valid <=96-char SemVer>.
   StrCpy $4 $0 8
   StrCmpS $4 "PENDING|" 0 desk2d_rec_fail
-  StrCpy $1 $0 53 8
+  StrCpy $4 $0 4 8
+  StrCmpS $4 $Desk2DActiveHiveTag 0 desk2d_rec_fail
+  StrCpy $4 $0 1 12
+  StrCmpS $4 "|" 0 desk2d_rec_fail
+  StrCpy $1 $0 53 13
   Push $1
   Call Desk2DIsValidFileId
   Pop $4
   StrCmp $4 "1" 0 desk2d_rec_fail
-  StrCpy $4 $0 1 61
+  StrCpy $4 $0 1 66
   StrCmpS $4 "|" 0 desk2d_rec_fail
-  StrCpy $6 $0 "" 62
+  StrCpy $6 $0 "" 67
   StrCmp $6 "" desk2d_rec_fail
+  StrLen $4 $6
+  IntCmp $4 96 0 0 desk2d_rec_fail
   nsis_tauri_utils::SemverCompare $6 "__INVALID__"
   Pop $4
   StrCmp $4 "1" 0 desk2d_rec_fail
@@ -1030,24 +1078,14 @@ desk2d_rec_bytes_ok:
   Call Desk2DGetFileId
   Pop $7
   StrCmp $7 "ERR" desk2d_rec_fail
-  StrCmpS $1 $7 desk2d_rec_live_matches_new
+  StrCmpS $1 $7 desk2d_rec_restore_main_then_uninst
 
   ; Live desk2d.exe != committed File ID: either never swapped, rolled back, or missing.
   StrCmp $7 "MISSING" desk2d_rec_restore_main_then_uninst desk2d_rec_restore_uninst_and_ver
 
-desk2d_rec_live_matches_new:
-  ; Live desk2d.exe == committed File ID:
-  ; - If desk2d.exe.preupdate is CONFIRMED ABSENT (error 2/3): POSTINSTALL already verified and
-  ;   committed -> clean up leftover uninstall.exe.preupdate & desk2d.txn (do NOT roll back).
-  ; - If desk2d.exe.preupdate EXISTS: POSTINSTALL verification never completed -> roll back BOTH!
-  System::Call 'kernel32::GetFileAttributesW(w "$INSTDIR\desk2d.exe.preupdate") i .r4 ?e'
-  Pop $3
-  IntCmp $4 -1 0 desk2d_rec_do_main desk2d_rec_do_main
-  IntCmp $3 2 desk2d_rec_committed
-  IntCmp $3 3 desk2d_rec_committed desk2d_rec_fail desk2d_rec_fail
-
 desk2d_rec_restore_main_then_uninst:
-  ; Live desk2d.exe is MISSING: require desk2d.exe.preupdate to exist and restore it FIRST.
+  ; Uncommitted swap (live == new) OR live desk2d.exe is MISSING: require desk2d.exe.preupdate
+  ; to exist and restore it FIRST.
   System::Call 'kernel32::GetFileAttributesW(w "$INSTDIR\desk2d.exe.preupdate") i .r4 ?e'
   Pop $3
   IntCmp $4 -1 desk2d_rec_fail
@@ -1100,7 +1138,14 @@ desk2d_rec_restore_ver:
   Goto desk2d_rec_clear_txn
 
 desk2d_rec_committed:
-  ; Prior swap ALREADY verified & committed: remove any leftover uninstall.exe.preupdate before clearing journal.
+  ; Durably COMMITTED update: flush the owning Uninstall key, remove any leftover .preupdate
+  ; backups, and confirm desk2d.txn absence (NEVER roll back a committed transaction!).
+  Call Desk2DFlushUninstallKey
+  Pop $4
+  StrCmp $4 "1" 0 desk2d_rec_fail
+  Push "$INSTDIR\desk2d.exe.preupdate"
+  Call Desk2DClearReadOnlySafe
+  System::Call 'kernel32::DeleteFileW(w "$INSTDIR\desk2d.exe.preupdate")'
   Push "$INSTDIR\uninstall.exe.preupdate"
   Call Desk2DClearReadOnlySafe
   System::Call 'kernel32::DeleteFileW(w "$INSTDIR\uninstall.exe.preupdate")'
@@ -1679,31 +1724,16 @@ desk2d_rollback_mark_ver_err:
   StrCpy $Desk2DVerRestoreFailed "1"
 
 desk2d_rollback_maybe_del_txn:
-  ; 4. Delete desk2d.txn ONLY for /UPDATE runs AND ONLY when BOTH binaries AND DisplayVersion
-  ;    agree (otherwise retain PENDING WAL + .preupdate so next startup/retry heals cleanly).
+  ; 4. Delete desk2d.txn (via Desk2DDeleteFileConfirmed) ONLY for /UPDATE runs AND ONLY when BOTH
+  ;    binaries AND DisplayVersion agree (otherwise retain PENDING WAL + .preupdate for recovery).
   StrCmp $Desk2DIsUpdateRun "1" 0 desk2d_rollback_release_lock
   StrCmp $Desk2DPreupdateSwapped "1" desk2d_rollback_release_lock
   StrCmp $Desk2DUninstSwapped "1" desk2d_rollback_release_lock
   StrCmp $Desk2DVerRestoreFailed "1" desk2d_rollback_release_lock
   Push $0
-  Push $1
-  Push $2
-  StrCpy $0 0
-desk2d_rollback_del_txn_retry:
   Push "$INSTDIR\desk2d.txn"
-  Call Desk2DClearReadOnlySafe
-  System::Call 'kernel32::DeleteFileW(w "$INSTDIR\desk2d.txn") i .r1 ?e'
-  Pop $2
-  IntCmp $1 0 0 desk2d_rollback_del_txn_done desk2d_rollback_del_txn_done
-  IntCmp $2 2 desk2d_rollback_del_txn_done
-  IntCmp $2 3 desk2d_rollback_del_txn_done
-  IntOp $0 $0 + 1
-  IntCmp $0 8 desk2d_rollback_del_txn_done
-  Sleep 250
-  Goto desk2d_rollback_del_txn_retry
-desk2d_rollback_del_txn_done:
-  Pop $2
-  Pop $1
+  Call Desk2DDeleteFileConfirmed
+  Pop $0
   Pop $0
 
 desk2d_rollback_release_lock:
@@ -1809,9 +1839,19 @@ FunctionEnd
   ; 3. During /UPDATE: self-heal if a prior crash left .preupdate without desk2d.exe, require an
   ;    existing desk2d.exe in $INSTDIR, and poll up to ~3s (12 attempts, 250ms apart) to confirm
   ;    no Desk2D window holds desk2d.exe locked.
-  StrCpy $Desk2DActiveRegRoot "-2147483647" ; HKEY_CURRENT_USER
-  StrCmp $MultiUser.InstallMode "AllUsers" 0 +2
+  !if "${INSTALLMODE}" == "perMachine"
     StrCpy $Desk2DActiveRegRoot "-2147483646" ; HKEY_LOCAL_MACHINE
+    StrCpy $Desk2DActiveHiveTag "HKLM"
+  !else if "${INSTALLMODE}" == "both"
+    StrCpy $Desk2DActiveRegRoot "-2147483647" ; HKEY_CURRENT_USER
+    StrCpy $Desk2DActiveHiveTag "HKCU"
+    StrCmp $MultiUser.InstallMode "AllUsers" 0 +3
+      StrCpy $Desk2DActiveRegRoot "-2147483646" ; HKEY_LOCAL_MACHINE
+      StrCpy $Desk2DActiveHiveTag "HKLM"
+  !else
+    StrCpy $Desk2DActiveRegRoot "-2147483647" ; HKEY_CURRENT_USER
+    StrCpy $Desk2DActiveHiveTag "HKCU"
+  !endif
   !if "${ARCH}" == "x86"
     ; KEY_QUERY_VALUE (0x0001) | KEY_SET_VALUE (0x0002) | KEY_WOW64_32KEY (0x0200)
     StrCpy $Desk2DActiveRegSam 0x0203
@@ -1819,6 +1859,7 @@ FunctionEnd
     ; KEY_QUERY_VALUE (0x0001) | KEY_SET_VALUE (0x0002) | KEY_WOW64_64KEY (0x0100)
     StrCpy $Desk2DActiveRegSam 0x0103
   !endif
+  StrCpy $Desk2DCommittedFileId ""
   StrCpy $Desk2DIsUpdateRun ""
   StrCmp $UpdateMode 1 0 +2
     StrCpy $Desk2DIsUpdateRun "1"
@@ -2424,54 +2465,42 @@ desk2d_postinstall_verify_loop:
   Pop $0
   StrCmp $0 "1" 0 desk2d_postinstall_verify_retry
 
-  ; Two-phase commit point (AFTER both desk2d.exe and uninstall.exe passed byte-for-byte verification):
-  ; 1. Flush the active Uninstall\Desk2D registry key (RegFlushKey with KEY_QUERY_VALUE|KEY_SET_VALUE)
-  ;    so the updated DisplayVersion is durable on disk BEFORE committing/clearing desk2d.txn.
-  ; 2. Delete desk2d.exe.preupdate FIRST via Desk2DDeleteFileConfirmed (requiring GetFileAttributesW
-  ;    to confirm ERROR_FILE_NOT_FOUND/ERROR_PATH_NOT_FOUND — never trusting STATUS_DELETE_PENDING!).
-  ;    - If confirmed absent: transaction is COMMITTED -> delete uninstall.exe.preupdate and desk2d.txn.
-  ;    - If desk2d.exe.preupdate could NOT be confirmed absent: DO NOT delete uninstall.exe.preupdate
-  ;      first; confirm absence of desk2d.txn instead. Only if desk2d.txn is confirmed absent
-  ;      (committed!) delete uninstall.exe.preupdate; if BOTH fail, preserve BOTH backups and
-  ;      desk2d.txn untouched and abort so rollback stays consistent.
-  StrCmp $Desk2DIsUpdateRun "1" 0 desk2d_postinstall_commit_del
+  ; Two-phase durable commit point (AFTER both desk2d.exe and uninstall.exe passed byte-for-byte
+  ; verification, BEFORE any DeleteFileW call is ever issued!):
+  ; 1. For /UPDATE runs: flush the active Uninstall\Desk2D registry key (RegFlushKey with
+  ;    KEY_QUERY_VALUE|KEY_SET_VALUE), then atomically overwrite & flush desk2d.txn with
+  ;    "COMMITTED|<HKLM|HKCU>|<53-char-FileID>" via Desk2DWriteTxnString.
+  ;    - If flush or COMMITTED write fails: ZERO backups or journals have been scheduled for
+  ;      deletion -> jump to desk2d_postinstall_verify_failed to roll back cleanly!
+  ;    - Once COMMITTED is durably written: clear swap flags (NEVER enter rollback after this
+  ;      point!) and clean up .preupdate backups, desk2d.txn (via Desk2DDeleteFileConfirmed), and
+  ;      staging leftovers; any interrupted/pending delete finishes safely on next launch/NSIS run!
+  StrCmp $Desk2DIsUpdateRun "1" 0 desk2d_postinstall_cleanup_only
   Call Desk2DFlushUninstallKey
   Pop $0
-  StrCmp $0 "1" desk2d_postinstall_commit_del desk2d_postinstall_verify_failed
+  StrCmp $0 "1" 0 desk2d_postinstall_verify_failed
 
-desk2d_postinstall_commit_del:
-  Push "$INSTDIR\desk2d.exe.preupdate"
-  Call Desk2DDeleteFileConfirmed
-  Pop $0
-  StrCmp $0 "1" 0 desk2d_postinstall_mainpre_stuck
-
-  ; desk2d.exe.preupdate is confirmed absent from the namespace -> COMMITTED!
-  StrCpy $Desk2DPreupdateSwapped ""
-  StrCpy $Desk2DUninstSwapped ""
-  StrCpy $Desk2DDisplayVersionUpdated ""
-  Push "$INSTDIR\uninstall.exe.preupdate"
-  Call Desk2DClearReadOnlySafe
-  System::Call 'kernel32::DeleteFileW(w "$INSTDIR\uninstall.exe.preupdate")'
-  Push "$INSTDIR\desk2d.txn"
-  Call Desk2DDeleteFileConfirmed
-  Pop $0
-  Goto desk2d_postinstall_del_txn_done
-
-desk2d_postinstall_mainpre_stuck:
-  ; desk2d.exe.preupdate could not be confirmed absent: commit by confirming desk2d.txn absence FIRST,
-  ; and ONLY delete uninstall.exe.preupdate if desk2d.txn is confirmed absent!
-  Push "$INSTDIR\desk2d.txn"
-  Call Desk2DDeleteFileConfirmed
+  StrCmp $Desk2DCommittedFileId "" desk2d_postinstall_verify_failed
+  Push "COMMITTED|$Desk2DActiveHiveTag|$Desk2DCommittedFileId"
+  Call Desk2DWriteTxnString
   Pop $0
   StrCmp $0 "1" 0 desk2d_postinstall_verify_failed
+
+desk2d_postinstall_cleanup_only:
+  ; Durably committed (or non-/UPDATE manual install): clear rollback flags and clean up.
   StrCpy $Desk2DPreupdateSwapped ""
   StrCpy $Desk2DUninstSwapped ""
   StrCpy $Desk2DDisplayVersionUpdated ""
+  StrCpy $Desk2DCommittedFileId ""
+  Push "$INSTDIR\desk2d.exe.preupdate"
+  Call Desk2DClearReadOnlySafe
+  System::Call 'kernel32::DeleteFileW(w "$INSTDIR\desk2d.exe.preupdate")'
   Push "$INSTDIR\uninstall.exe.preupdate"
   Call Desk2DClearReadOnlySafe
   System::Call 'kernel32::DeleteFileW(w "$INSTDIR\uninstall.exe.preupdate")'
-
-desk2d_postinstall_del_txn_done:
+  Push "$INSTDIR\desk2d.txn"
+  Call Desk2DDeleteFileConfirmed
+  Pop $0
   Delete "$INSTDIR\desk2d.txn.d2dtmp"
   Delete "$INSTDIR\desk2d.exe.preupdate.d2dtmp"
   Delete "$INSTDIR\desk2d.exe.d2dtmp"
