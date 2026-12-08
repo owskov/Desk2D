@@ -272,8 +272,10 @@ export async function runCadWorkflowsSuite({
   only = process.env.SUITE08_ONLY || null,
 } = {}) {
   const groupSections = await loadGroupSections();
-  if (only && only !== 'core' && only !== 'groups' && !groupSections.some((group) => group.id === only)) {
-    throw new Error(`Unknown Suite 08 selection "${only}". Use core, groups, or a feature group ID.`);
+  const wantedSet = only ? String(only).split(',').map((value) => value.trim()).filter(Boolean) : [];
+  const validSelections = new Set(['core', 'groups', ...groupSections.map((group) => group.id)]);
+  if (only && (wantedSet.length === 0 || wantedSet.some((value) => !validSelections.has(value)))) {
+    throw new Error(`Unknown Suite 08 selection "${only}". Use core, groups, or comma-separated feature group IDs.`);
   }
   const verifiedBuild = verifyBuildManifestArtifacts(['v1-test'], {
     requireLiveWorktreeMatch: releaseCandidate,
@@ -294,12 +296,13 @@ export async function runCadWorkflowsSuite({
   });
 
   // `--only <groupId>` / SUITE08_ONLY=<groupId>: run just that 8.G group section (fast per-branch loop).
-  // `--only core` runs the built-in tests; `--only groups` runs every 8.G section.
+  // `--only core` runs only the built-in 8.1–8.x tests; `--only groups` runs every 8.G group section (cross-group
+  // regression check before a branch reports done). Several values may be comma-separated. Default: everything.
   if (only) {
     const runTest = runner.test.bind(runner);
     runner.test = (name, fn, opts) => {
       const isGroup = name.startsWith('8.G[');
-      const wanted = only === 'core' ? !isGroup : only === 'groups' ? isGroup : name.startsWith(`8.G[${only}]`);
+      const wanted = wantedSet.some((w) => (w === 'core' ? !isGroup : w === 'groups' ? isGroup : name.startsWith(`8.G[${w}]`)));
       return wanted ? runTest(name, fn, opts) : Promise.resolve();
     };
   }

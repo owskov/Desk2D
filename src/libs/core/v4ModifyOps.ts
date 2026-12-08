@@ -1001,7 +1001,7 @@ export function runGeometryDoctor(doc: CadDocument, opts: GeometryDoctorOptions 
   const zeroIds = new Set(
     selectZeroLengthEntities(working, 1e-5).filter((id) => {
       const ent = working.entities.find((x) => x.id === id);
-      return ent ? canEdit(ent) : false;
+      return ent ? canEdit(ent) && !isRef(ent) : false;
     }),
   );
   zeroLengthRemoved = zeroIds.size;
@@ -1159,7 +1159,7 @@ export function runGeometryDoctor(doc: CadDocument, opts: GeometryDoctorOptions 
       const postZero = new Set(
         selectZeroLengthEntities(working, 1e-5).filter((id) => {
           const ent = working.entities.find((x) => x.id === id);
-          return ent ? canEdit(ent) : false;
+          return ent ? canEdit(ent) && !isRef(ent) : false;
         }),
       );
       if (postZero.size > 0) {

@@ -56,3 +56,18 @@ node test-lab/e2e/08-cad-workflows-e2e.mjs --only groups      # every 8.G sectio
 ```
 
 Without `--only`, the full suite (built-ins + every group) runs — that is the gate on `main`.
+
+## Before a branch reports done
+
+Merge `main` into the branch, rebuild the test lab, then run **every** group section plus the core
+workflows, so a change in one group cannot silently break another:
+
+```bash
+node test-lab/scripts/build-profiles.mjs --verify-mutant-guard
+node test-lab/e2e/08-cad-workflows-e2e.mjs --only groups
+node test-lab/e2e/08-cad-workflows-e2e.mjs --only core
+```
+
+`--only` also accepts a comma-separated list (e.g. `--only cam_nesting,sheets_publish_packaging`).
+Each step should assert the **visible** outcome (canvas pixels, dialog text, written file contents),
+not only document properties.

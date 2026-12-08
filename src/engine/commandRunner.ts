@@ -44,6 +44,7 @@ import {
   aciToHex,
   alignEntities2Point,
   allocateUniqueTableHandle,
+  type AppLanguage,
   BlockDefinition,
   breakEntityAtPoints,
   CadDocument,
@@ -137,6 +138,7 @@ export {
 import {
   DIRECT_DIM_CONSTRAINT_NAMES,
   DIRECT_GEOM_CONSTRAINT_NAMES,
+  makeSelectedTextAnnotative,
   tryComputeV3Preview,
   tryHandleV3CommandInput,
   tryHandleV3CommandPoint,
@@ -185,6 +187,7 @@ export interface CommandOptionChip {
   label: string;
   keyword: string;
   pressed?: boolean;
+  colorSwatches?: readonly string[];
 }
 
 export interface ActiveCommandState {
@@ -199,12 +202,16 @@ export interface ActiveCommandState {
   mode?: string;
   /** Entity IDs captured during command (e.g., first line for fillet, source entity for offset/matchprop) */
   entityIds?: string[];
+  /** Applies only to the current REGION or boolean operation. */
+  keepBooleanSources?: boolean;
   /** Extra click locations (e.g., fillet click1) */
   clickPoints?: Point2D[];
   /** Temporary numeric parameters */
   numbers?: number[];
   /** Pending text content for TEXT/LEADER */
   pendingText?: string;
+  /** CUTLIST table language, captured once for both the canvas ghost and the placed table. */
+  cutListLanguage?: AppLanguage;
   /** Deferred block definition for live PLACEBLOCK ghost preview (registered atomically on first stamp!) */
   pendingBlockDef?: BlockDefinition;
   /** Payload for Block Editor / Attributes / XREF canvas flows (blockXrefCommands.ts). */
@@ -870,12 +877,13 @@ export interface CommandActionResult {
     | 'v4Studio'
     | 'camStudio'
     | 'v5Studio'
+    | 'dataLink'
     | 'nesting'
     | 'laserClean'
     | 'superhatch'
     | 'splitParts'
     | 'package';
-  zoomAction?: 'extents' | 'all' | { window: [Point2D, Point2D] } | { factor: number };
+  zoomAction?: 'extents' | 'all' | { window: [Point2D, Point2D]; onlyIfClipped?: boolean } | { factor: number };
   /** Open this (already normalized, safe-scheme) hyperlink in a new browser tab (GOTOURL › Open link). */
   openUrl?: string;
   exportAction?:
@@ -2435,7 +2443,7 @@ export function handleCommandPoint(
         ...state,
         entityIds: nextIds,
         prompt:
-          v3SelectPrompt(state, nextIds.length, doc) ??
+          v3SelectPrompt(state, nextIds.length) ??
           `${state.name} (${nextIds.length} selected) Click more objects or press Enter to continue:`,
       },
       selection: current,
@@ -5112,6 +5120,7 @@ function handleCommandInputInner(
     }
     if (!trimmed || upper === 'DONE' || upper === 'D') {
       const chosen = new Set(state.entityIds ?? []);
+      if (state.name === 'CANNOSCALE') return makeSelectedTextAnnotative(state, doc);
       if (state.name === 'SELECT') {
         return {
           nextState: null,
