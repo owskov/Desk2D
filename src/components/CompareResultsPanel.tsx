@@ -98,7 +98,7 @@ interface CompareResultsPanelProps {
   doc: CadDocument;
   comparedDoc: CadDocument | null;
   onChangeSession: (next: CompareSession | null) => void;
-  onCommitDoc: (patch: (d: CadDocument) => CadDocument, pushUndo?: boolean) => void;
+  onCommitDoc: (patch: (d: CadDocument) => CadDocument, pushUndo?: boolean, opts?: { onOutcome: (applied: boolean) => void }) => void;
   onLog: (lines: string[]) => void;
   onZoomWindow: (p1: Point2D, p2: Point2D) => void;
   onDownloadBlob: (blob: Blob, filename: string) => void;
@@ -132,7 +132,7 @@ export const CompareResultsPanel: React.FC<CompareResultsPanelProps> = ({
   // The confirmation is bound to the exact list it was computed for; any change (filter, run, drawing) resets it.
   // (Not on doc itself: zoom and pan change doc.camera and must not drop the confirmation.)
   const previewBasis = [session.raw, session.filter, doc.entities, doc.blocks, doc.layers, comparedDoc?.entities, comparedDoc?.blocks, comparedDoc?.layers] as const;
-  const [storedPreview, setImportPreview] = useState<{ res: ReturnType<typeof importCompareEntitiesSafe>; list: CadEntity[]; basis: readonly unknown[] } | null>(null);
+  const [storedPreview, setImportPreview] = useState<{ res: ReturnType<typeof importCompareEntitiesSafe>; basis: readonly unknown[] } | null>(null);
   useEffect(() => setImportPreview(null), previewBasis);
   // Checked while rendering too, so a stale confirmation is never shown for even one frame after a change.
   const importPreview = storedPreview && storedPreview.basis.every((v, i) => v === previewBasis[i]) ? storedPreview : null;
@@ -313,7 +313,7 @@ export const CompareResultsPanel: React.FC<CompareResultsPanelProps> = ({
           className="btn-secondary compare-import-btn"
           disabled={Boolean(copyBlockedReason)}
           title={copyBlockedReason ?? undefined}
-          onClick={() => comparedDoc && !copyBlockedReason && setImportPreview({ res: importCompareEntitiesSafe(doc, comparedDoc, shown.onlyInB, session.raw.ignoredLayers), list: shown.onlyInB, basis: previewBasis })}
+          onClick={() => comparedDoc && !copyBlockedReason && setImportPreview({ res: importCompareEntitiesSafe(doc, comparedDoc, shown.onlyInB, session.raw.ignoredLayers), basis: previewBasis })}
         >
           {newer
             ? `Copy ${shown.onlyInB.length} removed ${shown.onlyInB.length === 1 ? 'object' : 'objects'} back into this drawing…`
@@ -349,17 +349,22 @@ export const CompareResultsPanel: React.FC<CompareResultsPanelProps> = ({
               className="btn-primary"
               disabled={importPreview.res.imported === 0 || Boolean(copyBlockedReason)}
               onClick={() => {
-                const src = comparedDoc;
-                if (!src) return;
-                const list = importPreview.list;
-                let res = importPreview.res;
+                if (copyBlockedReason) return;
+                const res = importPreview.res;
                 onCommitDoc((d) => {
-                  res = importCompareEntitiesSafe(d, src, list, session.raw.ignoredLayers);
-                  return res.doc;
-                }, true);
-                onLog([`DWGCOMPARE: Copied ${res.imported} object(s) from "${session.comparedName}" (skipped ${res.skippedDuplicates} duplicate(s), ${res.skippedEmpty} zero-length). Ctrl+Z undoes.`]);
+                  if (d.activeTraceId || d.entities !== doc.entities || d.blocks !== doc.blocks || d.layers !== doc.layers) return d;
+                  return { ...d, entities: res.doc.entities, blocks: res.doc.blocks, layers: res.doc.layers };
+                }, true, {
+                  onOutcome: (applied) => {
+                    if (!applied) {
+                      onLog(['DWGCOMPARE: Copy was not applied. Run Compare again to refresh the result.']);
+                      return;
+                    }
+                    onLog([`DWGCOMPARE: Copied ${res.imported} object(s) from "${session.comparedName}" (skipped ${res.skippedDuplicates} duplicate(s), ${res.skippedEmpty} zero-length). Ctrl+Z undoes.`]);
+                    onChangeSession(null);
+                  },
+                });
                 setImportPreview(null);
-                onChangeSession(null);
               }}
             >
               Copy {importPreview.res.imported} {importPreview.res.imported === 1 ? 'object' : 'objects'}

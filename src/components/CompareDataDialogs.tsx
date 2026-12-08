@@ -41,6 +41,7 @@ export interface CompareDataDialogProps {
   otherDocs: CadDocument[];
   /** Tab ids, same order as otherDocs. */
   otherTabIds?: string[];
+  previousCompare?: CompareSession;
   selectedIds: Set<string>;
   onClose: () => void;
   onCommitDoc: (
@@ -75,14 +76,18 @@ function useDefaultSeparator(): ',' | ';' {
 // =============================================================================================
 
 export const CompareDialog: React.FC<CompareDataDialogProps> = ({
-  doc, otherDocs, otherTabIds, onClose, onLog, onSetCompareOverlay, onSetCompareSession, onZoomWindow, onRunHostAction,
+  doc, otherDocs, otherTabIds, previousCompare, onClose, onLog, onSetCompareOverlay, onSetCompareSession, onZoomWindow, onRunHostAction,
 }) => {
-  // By position, not id: a "Save As" copy of a drawing keeps the same id as the original.
-  const [targetIdx, setTargetIdx] = useState(() => Math.max(0, pickDefaultCompareIndex(doc, otherDocs, SAMPLE_DRAWING_NAMES)));
-  const [skipHidden, setSkipHidden] = useState(true);
+  const [targetIdx, setTargetIdx] = useState(() => {
+    if (!previousCompare) return Math.max(0, pickDefaultCompareIndex(doc, otherDocs, SAMPLE_DRAWING_NAMES));
+    if (previousCompare.comparedTabId) return otherTabIds?.indexOf(previousCompare.comparedTabId) ?? -1;
+    return otherDocs.findIndex((other) => other.id === previousCompare.comparedDocId && other.name === previousCompare.comparedName);
+  });
+  const [skipHidden, setSkipHidden] = useState(() => !previousCompare || previousCompare.raw.skippedHidden !== undefined);
   const target = otherDocs[targetIdx] ?? null;
   // Which one is older? Guessed from the names (rev A < rev B, v2 < v3), always shown and changeable.
-  const [newerChoice, setNewerChoice] = useState<boolean | null>(null);
+  const [newerChoice, setNewerChoice] = useState<boolean | null>(() =>
+    targetIdx >= 0 ? previousCompare?.currentIsNewer ?? null : null);
   const currentIsNewer = newerChoice ?? (target ? guessCurrentIsNewer(doc.name, target.name) : false);
 
   const run = () => {
@@ -132,6 +137,7 @@ export const CompareDialog: React.FC<CompareDataDialogProps> = ({
             <label>
               <span>Compare this drawing (<strong>{doc.name}</strong>) with:</span>
               <select data-testid="compare-target-select" value={String(targetIdx)} onChange={(e) => { setTargetIdx(Number(e.target.value)); setNewerChoice(null); }}>
+                {targetIdx < 0 && <option value="-1" disabled>Select the drawing to compare</option>}
                 {otherDocs.map((d, i) => (
                   <option key={i} value={String(i)}>{d.name} ({d.entities.length} objects)</option>
                 ))}

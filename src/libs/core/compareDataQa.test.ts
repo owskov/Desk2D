@@ -2136,6 +2136,32 @@ describe('Post round 10 fixes', () => {
     }
   });
 
+  it('skips nearby insert duplicates across cells and within a copy batch', () => {
+    const target = withBlocks(createBlankDocument('Older', 'mm'));
+    const source = withBlocks(createBlankDocument('Newer', 'mm'));
+    const h = 1e-7;
+    target.entities = [
+      chair(target, 'corner', -h, -h),
+      chair(target, 'negative', -1 - h, 10 - h),
+      chair(target, 'far', 1e12, 0),
+    ];
+    source.entities = [
+      chair(source, 'near-corner', h, h),
+      chair(source, 'near-negative', -1 + h, 10 + h),
+      chair(source, 'near-far', 1e12, 0),
+      chair(source, 'first-new', -20 - h, 8),
+      chair(source, 'duplicate-in-batch', -20 + h, 8),
+      chair(source, 'outside-tolerance', -20 + 2e-6, 8),
+    ];
+    const result = importCompareEntitiesSafe(target, source, source.entities);
+    expect(result.skippedDuplicates).toBe(4);
+    expect(result.imported).toBe(2);
+    expect(result.doc.entities.slice(target.entities.length)).toMatchObject([
+      { position: { x: -20 - h, y: 8 } },
+      { position: { x: -20 + 2e-6, y: 8 } },
+    ]);
+  });
+
   it('matches 500 blocks with closely spaced rotations and a definition change within tolerance', () => {
     const make = (name: string, shift: number, definitionChange: number) => {
       const doc = withBlocks(createBlankDocument(name, 'mm'));

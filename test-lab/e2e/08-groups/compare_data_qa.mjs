@@ -836,7 +836,38 @@ export default {
           assert(csv.match(/moved by X 80 \/ Y 0/g)?.length === 2, 'Both R12 tabs should export two 80 mm moves');
           if (revision === 'B') await capture('01-dwgcompare-two-r12');
         }
-        return 'Each tab displays both moves, and both export +80 mm from older to newer';
+        const reference = path.join(tmpDir, 'BothR12_revA-reference.dxf');
+        fs.copyFileSync(files[0], reference);
+        await page.getByTestId('file-open-input').setInputFiles(reference);
+        await switchTab(/BothR12_revA-reference/);
+        await switchTab(/BothR12_revA\.dxf\b/);
+        await clickRibbonTool(page, /^DWG Compare$/i);
+        const target = page.getByTestId('compare-target-select');
+        const newerRevision = await target.locator('option', { hasText: /BothR12_revB/ }).getAttribute('value');
+        await target.selectOption(newerRevision);
+        await page.getByTestId('compare-current-newer').check();
+        const hidden = page.getByRole('checkbox', { name: 'Ignore objects on hidden (off/frozen) layers' });
+        await hidden.uncheck();
+        const run = page.getByTestId('compare-run-btn');
+        await run.click();
+        const panel = page.getByTestId('compare-results-panel');
+        const again = panel.getByRole('button', { name: 'Compare again…' });
+        await again.click();
+        assert(await target.inputValue() === newerRevision && await page.getByTestId('compare-current-newer').isChecked() &&
+          !await hidden.isChecked(), 'Compare again changed the revision, revision direction or layer filter');
+        await run.click();
+        const retryDownload = page.waitForEvent('download', { timeout: 5000 });
+        await panel.getByRole('button', { name: 'Export CSV' }).click();
+        const retryCsv = await readDownload(await retryDownload);
+        assert(retryCsv.match(/moved by X -80 \/ Y 0/g)?.length === 2, 'Compare again did not retain the manually reversed direction');
+        await page.locator('.doc-tab', { hasText: /BothR12_revB/ }).locator('.doc-tab-close').click();
+        await again.click();
+        assert(await run.isDisabled(), 'Compare again silently selected a replacement for the closed revision');
+        await target.selectOption({ label: await target.locator('option', { hasText: /BothR12_revA-reference/ }).innerText() });
+        assert(await run.isEnabled(), 'Compare again does not let the user select an open revision');
+        await page.keyboard.press('Escape');
+        await noModal();
+        return 'Both tabs agree. Compare again preserves the chosen revision, direction and filter, and asks for a replacement if the revision was closed';
       });
 
       await recordStep('DWG Compare', 'Copy only distant additions after matching the two nearer moves', 'Visible outcome', async () => {

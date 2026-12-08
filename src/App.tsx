@@ -6478,7 +6478,7 @@ export const App: React.FC = () => {
                 onLog={appendLogs}
                 onZoomWindow={handleZoomWindow}
                 onDownloadBlob={downloadBlob}
-                onReopenCompare={() => openModal('compare')}
+                onReopenCompare={() => openModal('compare', 'retry')}
               />
             ) : null
           }
@@ -6755,6 +6755,7 @@ export const App: React.FC = () => {
         doc={doc}
         otherDocs={tabs.filter((_, i) => i !== safeIdx).map((t) => (t.beditSession ? t.beditSession.savedDoc : t.doc))}
         otherTabIds={tabs.filter((_, i) => i !== safeIdx).map((t) => t.tabId)}
+        previousCompare={dialog === 'compare' && dialogTab === 'retry' ? currentTab.compareSession ?? undefined : undefined}
         selectedIds={selectedIds}
         cursorWorld={cursorWorldRef.current}
         feedbackInitialDescription={feedbackPrefill}

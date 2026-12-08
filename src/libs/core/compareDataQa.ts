@@ -745,6 +745,40 @@ function stableStringify(v: unknown): string {
     : val));
 }
 
+/** A duplicate insert must share a position within the comparison tolerance. Use unit-sized cells
+ * and their neighbours to include pairs across cell boundaries before running the exact check. */
+function createCopyDuplicateIndex(entities: readonly CadEntity[] = []) {
+  const ordinary = new Map<CadEntity['type'], CadEntity[]>();
+  const inserts = new Map<string, CadEntity[]>();
+  const cellKey = (x: number, y: number) => `${x}/${y}`;
+  function add(entity: CadEntity) {
+    if (entity.type === 'insert') {
+      const key = cellKey(Math.floor(entity.position.x), Math.floor(entity.position.y));
+      const cell = inserts.get(key);
+      if (cell) cell.push(entity);
+      else inserts.set(key, [entity]);
+      return;
+    }
+    const group = ordinary.get(entity.type);
+    if (group) group.push(entity);
+    else ordinary.set(entity.type, [entity]);
+  }
+  for (const entity of entities) add(entity);
+
+  function someNear(entity: CadEntity, matches: (other: CadEntity) => boolean | undefined): boolean {
+    if (entity.type !== 'insert') return ordinary.get(entity.type)?.some(matches) ?? false;
+    const x = Math.floor(entity.position.x), y = Math.floor(entity.position.y);
+    const rows = new Set([y - 1, y, y + 1]);
+    for (const column of new Set([x - 1, x, x + 1])) {
+      for (const row of rows) {
+        if (inserts.get(cellKey(column, row))?.some(matches)) return true;
+      }
+    }
+    return false;
+  }
+  return { add, someNear };
+}
+
 /**
  * Import added objects from a compared revision, skipping obvious junk: zero-length geometry and exact copies
  * of objects that already exist in the target (or earlier in the same import).
@@ -872,21 +906,24 @@ export function importCompareEntitiesSafe(
   }
   const renamed = <T extends CadEntity>(e: T): T => (e.type === 'insert' && rename.has(e.blockName) ? { ...e, blockName: rename.get(e.blockName)! } : e);
 
+  const targetIndex = createCopyDuplicateIndex(target.entities);
+  const acceptedIndex = createCopyDuplicateIndex();
   for (const e of candidates) {
     // An insert whose block is copied under another name is compared as it will be here (an earlier copy of
     // it uses that NAME_REVn); everything else as it will look on this drawing's layers.
     const here = e.type === 'insert' && rename.has(e.blockName);
     const original = originalInserts.get(e);
     // The visibility mask must not turn a stacked copy of an existing insert into a new parts-list item.
-    const dup = target.entities.some((t) =>
+    const dup = targetIndex.someNear(e, (t) =>
       entitiesEquivalent(e, landed, t, target)
       || (here && entitiesEquivalent(renamed(e), target, t, target))
       || (original && (entitiesEquivalent(original, unmaskedOnLanding, t, target)
         || entitiesEquivalent(original, comparisonSource, t, comparisonTarget, 1e-6, ignored))))
-      || accepted.some((t) => entitiesEquivalent(e, source, t, source)
+      || acceptedIndex.someNear(e, (t) => entitiesEquivalent(e, source, t, source)
         || (original && entitiesEquivalent(original, comparisonSource, originalInserts.get(t) ?? t, comparisonSource, 1e-6, ignored)));
     if (dup) { skippedDuplicates++; continue; }
     accepted.push(e);
+    acceptedIndex.add(e);
   }
   // Only the blocks that the accepted objects really need are created / reported.
   const neededNow = new Set(postOrder(accepted));
