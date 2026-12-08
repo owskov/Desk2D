@@ -3364,8 +3364,9 @@ desk2d_preinstall_non_update_ver:
     Call Desk2DReleaseUpdateLockOnly
     System::Call 'kernel32::OutputDebugStringW(w "Desk2D install: rejected newer/unrecognized existing version ($0)")'
     StrCmp $PassiveMode 1 desk2d_preinstall_passive_quit
-    MessageBox MB_OK|MB_ICONEXCLAMATION /SD IDOK \
-      "A newer or unrecognized version of ${PRODUCTNAME} ($0) is now registered in this install scope.$\r$\n$\r$\nSetup was cancelled so the existing installation is not overwritten without confirmation. Please re-run Setup interactively if you intend to replace it."
+    MessageBox MB_OK|MB_ICONEXCLAMATION \
+      "A newer or unrecognized version of ${PRODUCTNAME} ($0) is now registered in this install scope.$\r$\n$\r$\nSetup was cancelled so the existing installation is not overwritten without confirmation. Please re-run Setup interactively if you intend to replace it." \
+      /SD IDOK
     Goto desk2d_preinstall_abort_pop
 
   desk2d_preinstall_else_ver_missing:
@@ -3376,8 +3377,9 @@ desk2d_preinstall_non_update_ver:
     Call Desk2DReleaseUpdateLockOnly
     System::Call 'kernel32::OutputDebugStringW(w "Desk2D install: rejected existing registration with unreadable version")'
     StrCmp $PassiveMode 1 desk2d_preinstall_passive_quit
-    MessageBox MB_OK|MB_ICONEXCLAMATION /SD IDOK \
-      "An existing ${PRODUCTNAME} installation is registered without a readable version.$\r$\n$\r$\nSetup was cancelled so it is not overwritten without confirmation. Please re-run Setup interactively if you intend to replace it."
+    MessageBox MB_OK|MB_ICONEXCLAMATION \
+      "An existing ${PRODUCTNAME} installation is registered without a readable version.$\r$\n$\r$\nSetup was cancelled so it is not overwritten without confirmation. Please re-run Setup interactively if you intend to replace it." \
+      /SD IDOK
     Goto desk2d_preinstall_abort_pop
   !endif
 
@@ -5209,8 +5211,9 @@ desk2d_sdel_diag_done:
   System::Call 'kernel32::OutputDebugStringW(w "Desk2D uninstall: preserved AppData at $1")'
   IfSilent desk2d_sdel_done
   StrCmp $Desk2DUninstIsPassive "1" desk2d_sdel_done
-  MessageBox MB_OK|MB_ICONINFORMATION /SD IDOK \
-    "Another Desk2D installation became active while cleaning up app data.$\r$\n$\r$\nYour previous app data was preserved safely at:$\r$\n$1"
+  MessageBox MB_OK|MB_ICONINFORMATION \
+    "Another Desk2D installation became active while cleaning up app data.$\r$\n$\r$\nYour previous app data was preserved safely at:$\r$\n$1" \
+    /SD IDOK
   Goto desk2d_sdel_done
 
 desk2d_sdel_commit:
