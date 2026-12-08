@@ -882,6 +882,9 @@ export default {
           if (stage === 'moved') {
             for (const input of ['SELECTALL', 'MOVE', '0,0', '50,50', 'ZOOM', 'E']) await submitCli(page, input);
             await page.keyboard.press('Escape');
+            const hole = (await getActiveDoc(page)).entities.find((entity) => entity.type === 'circle');
+            assert(hole?.center.x === 103 && hole.center.y === 76,
+              'The plate and its hole must be translated 50 mm in both directions before re-export');
           }
           await submitCli(page, 'SPLITPARTS');
           if (stage === 'initial') assert(await page.getByRole('button', { name: 'Selection (3)', exact: true }).isVisible(),
