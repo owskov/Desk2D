@@ -117,7 +117,9 @@ function regionAt(doc: CadDocument, pt: Point2D): { shape: RegionEntity; piece: 
   for (const e of doc.entities) {
     if (e.type !== 'region' || e.loops.length === 0 || !isEntityVisible(e, doc)) continue;
     for (const piece of cachedComponents(e.loops)) {
-      if (pointInFillLoop(pt, piece.outer) && !piece.holes.some((hole) => pointInFillLoop(pt, hole))
+      const insideOuter = pointInPolygon(pt, piece.outer)
+        || (piece.holes.length > 0 && withinRetainedCircle(doc, pt, piece.outer));
+      if (insideOuter && !piece.holes.some((hole) => pointInPolygon(pt, hole))
         && preferRegionPiece(piece, best?.piece)) best = { shape: e, piece };
     }
   }
@@ -192,9 +194,9 @@ function withRegion(doc: CadDocument, pt: Point2D, traced: Point2D[][] | null): 
   // The region piece plus the closed shapes drawn inside it as islands (same island rules as an edge
   // click; the region's own cutouts stay holes).
   const regionLoops = fillAreaOfPiece(doc, region.shape, region.piece) ?? [region.piece.outer, ...region.piece.holes];
-  if (!traced) return regionLoops;
   // The click is inside an island of the region (a large circle drawn on it): the traced island wins.
-  if (!pointInCircularFill(pt, regionLoops)) return traced;
+  if (!pointInDetectedFill(doc, pt, regionLoops)) return traced;
+  if (!traced) return regionLoops;
   // The region is only the tighter boundary when it lies inside the traced outline; a region that
   // merely overlaps the clicked shape (and reaches far outside it) never replaces it.
   const rOuter = outerOf(regionLoops);
@@ -221,7 +223,7 @@ function withCircularShape(doc: CadDocument, point: Point2D, current: Point2D[][
   for (const entity of doc.entities) {
     if (entity.type !== 'circle' || !isEntityVisible(entity, doc) || dist(point, entity.center) >= entity.radius) continue;
     const loops = fillAreaOfShape(doc, entity);
-    if (!loops || !pointInCircularFill(point, loops)) continue;
+    if (!loops || !pointInDetectedFill(doc, point, loops)) continue;
     if (best) {
       const currentOuter = outerOf(best);
       if (matchSampledCircles(loops[0], currentOuter)) {
@@ -253,16 +255,19 @@ function withCircularShape(doc: CadDocument, point: Point2D, current: Point2D[][
   return best;
 }
 
-// Test the seed against the actual radii so it can reach the ring between sampled chords.
-function pointInCircularFill(point: Point2D, loops: readonly Point2D[][]): boolean {
-  let inside = false;
-  for (const loop of loops) if (pointInFillLoop(point, loop)) inside = !inside;
-  return inside;
+function pointInDetectedFill(doc: CadDocument, point: Point2D, loops: Point2D[][]): boolean {
+  if (!loops.length) return false;
+  if (pointInLoops(point, loops)) return true;
+  const outer = outerOf(loops);
+  return !pointInPolygon(point, outer) && withinRetainedCircle(doc, point, outer)
+    && !loops.some((loop) => loop !== outer && pointInPolygon(point, loop));
 }
 
-function pointInFillLoop(point: Point2D, loop: readonly Point2D[]): boolean {
-  const circle = readSampledCircle(loop);
-  return circle ? dist(point, circle.center) < circle.radius : pointInPolygon(point, loop);
+/** A regular polygon's equal radii alone cannot establish that its edges came from a circle. */
+function withinRetainedCircle(doc: CadDocument, pt: Point2D, loop: Point2D[]): boolean {
+  if (!readSampledCircle(loop)) return false;
+  return doc.entities.some((e) => e.type === 'circle' && isEntityVisible(e, doc) && dist(pt, e.center) < e.radius
+    && matchSampledCircles(loop, entityFillLoops(e)![0]));
 }
 
 /** The largest loop of an even-odd loop set (its outer boundary). */
@@ -1085,7 +1090,7 @@ export function hoverFillArea(doc: CadDocument, cursor: Point2D): Point2D[][] | 
   if (boundaryCrossingEstimate(boundaryView(doc)) > HOVER_MAX_CROSSINGS) return null;
   const now = typeof performance !== 'undefined' ? performance.now() : Date.now();
   if (hoverCache.doc === doc && hoverCache.cost > HOVER_SLOW_MS && now - hoverCache.at < HOVER_THROTTLE_MS) {
-    return hoverCache.loops && pointInCircularFill(cursor, hoverCache.loops) ? hoverCache.loops : null;
+    return hoverCache.loops && pointInLoops(cursor, hoverCache.loops) ? hoverCache.loops : null;
   }
   const view = boundaryView(doc);
   const islandMode = doc.settings.hatchIslandMode ?? 'normal';

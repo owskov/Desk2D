@@ -418,12 +418,12 @@ describe('REGION & 2D booleans — verb-first, keep originals, clear messages', 
     const small: CadEntity = { ...base, id: 'small', type: 'region', loops: [sample(40, 0.013), sample(1).reverse()] };
     const large: CadEntity = { ...base, id: 'large', type: 'region', loops: [sample(40, 0.015), sample(6).reverse()] };
     const options = { ...DEFAULT_SUPERHATCH_OPTIONS, items: ['T'] };
-    const pick = { x: 39.999, y: 0 };
     const edgePick = { x: 40.001, y: 0 };
     const cutout = { x: 3, y: 0 };
     const material = { x: 7, y: 0 };
     for (const entities of [[outer, small, large], [outer, large, small], [small, large], [large, small]]) {
       const current = { ...doc, entities };
+      const pick = { x: entities.includes(outer) ? 39.999 : 30, y: 0 };
       const inside = detectFillArea(current, pick).loops!;
       for (const shape of entities) expect(fillAreaOfShape(current, shape, edgePick)).toEqual(inside);
       expect(pointInLoops(cutout, inside)).toBe(false);
@@ -447,6 +447,45 @@ describe('REGION & 2D booleans — verb-first, keep originals, clear messages', 
       for (const point of [pick, edgePick]) {
         const placed = apply(current, handleCommandPoint(superHatch, point, current, 0.1)).entities.filter((e) => e.type === 'insert');
         expect(placed.map((e) => e.clipPolygon)).toEqual(inserts.map((e) => e.clipPolygon));
+      }
+    }
+  });
+
+  it('uses the straight edges of a 64-sided REGION and its 64-sided cutout for point picks', async () => {
+    const { parseDxf, writeDxf } = await import('@dxf/index');
+    const at = (radius: number, angle: number) => ({ x: radius * Math.cos(angle), y: radius * Math.sin(angle) });
+    const polygon = (id: string, radius: number): CadEntity => ({
+      ...base, id, type: 'polyline', closed: true,
+      vertices: Array.from({ length: 64 }, (_, i) => at(radius, i * Math.PI / 32)),
+    });
+    const doc = createBlankDocument('faceted region', 'mm');
+    doc.entities = [polygon('outer', 5000)];
+    const region = apply(doc, finishPickedBoolean('REGION', doc, ['outer']));
+    const outside = at(4997, Math.PI / 64);
+    const inside = at(4990, Math.PI / 64);
+    const cutter = polygon('cutter', 4000);
+    const plate = { ...region, entities: [...region.entities, cutter] };
+    const cut = apply(plate, finishPickedBoolean('SUBTRACT', plate, plate.entities.map((e) => e.id)));
+    const cases = [
+      { source: region, point: outside, covered: false },
+      { source: region, point: inside, covered: true },
+      { source: cut, point: at(3997, Math.PI / 64), covered: true },
+      { source: cut, point: at(3990, Math.PI / 64), covered: false },
+    ];
+    for (const { source, point, covered } of cases) {
+      const reopened = parseDxf(writeDxf(source), 'faceted.dxf');
+      const outline = reopened.entities.find((e) => e.type === 'region')!;
+      expect(pointInLoops(point, outline.loops)).toBe(covered);
+      for (const command of ['HATCH', 'GRADIENT'] as const) {
+        resetFillAreaHoverCache();
+        const started = startCommand(command, reopened, new Set()).nextState!;
+        const ghost = computeCommandPreview(started, point, reopened).entities.length > 0;
+        const result = handleCommandPoint(started, point, reopened, 0.01);
+        const fill = apply(reopened, result).entities.find((e) => e.type === 'hatch' || e.type === 'gradient');
+        const label = `${command} at (${point.x.toFixed(3)}, ${point.y.toFixed(3)})`;
+        expect(ghost, `${label} preview`).toBe(covered);
+        expect(Boolean(fill), `${label} commit`).toBe(covered);
+        if (fill) expect(pointInLoops(point, fill.loops)).toBe(true);
       }
     }
   });
