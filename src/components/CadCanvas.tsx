@@ -110,6 +110,8 @@ interface CadCanvasProps {
   compareOverlay?: DwgCompareResult | null;
   activeBeditBlock?: string | null;
   activeTraceName?: string | null;
+  /** Non-blocking floating panels rendered over the viewport (e.g. the DWG Compare result card). */
+  overlayPanels?: React.ReactNode;
   cancelToken?: number;
   zoomSignal?: {
     id: number;
@@ -179,6 +181,7 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
   compareOverlay,
   activeBeditBlock,
   activeTraceName,
+  overlayPanels,
   cancelToken,
   zoomSignal,
   onActiveZoomChange,
@@ -420,6 +423,7 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
     setHoveredGrip(null);
     setSelectionBox(null);
     setContextMenu(null);
+    setOsnapMenu(null);
     setSnap(null);
     setLiveInference(null);
     setSelectedConstraintHit(null);
@@ -502,12 +506,23 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
         return;
       }
       if (e.type !== 'keydown') return;
-      if (e.key === 'Escape' && (selectedConstraintHit || quickDimPending)) {
-        const ae0 = document.activeElement as HTMLElement | null;
-        // Escape typed inside a docked panel (Parameters / Builder) belongs to the panel: it ends the field's edit or
-        // closes the panel; the marked rule stays marked until Escape is pressed on the canvas.
-        const inPanelField = ae0 instanceof HTMLInputElement || ae0 instanceof HTMLTextAreaElement || ae0 instanceof HTMLSelectElement;
-        if (ae0?.closest('.modal-docked') && inPanelField) return;
+      if (e.key === 'Escape' && (contextMenu || osnapMenu || selectedConstraintHit || quickDimPending)) {
+        if (e.defaultPrevented || document.querySelector('.modal-backdrop:not(.modal-docked-host), [aria-modal="true"], .ribbon-slideout')) return;
+        const copyConfirmation = document.querySelector('.compare-import-confirm');
+        if (contextMenu || osnapMenu) {
+          if (copyConfirmation) {
+            e.preventDefault();
+            e.stopImmediatePropagation();
+            setContextMenu(null);
+            setOsnapMenu(null);
+          }
+          return;
+        }
+        const target = e.target;
+        const inConstraintEditor = target instanceof Element && target.closest('.constraint-inline-popover, .quick-constrain-bar');
+        if (!inConstraintEditor && copyConfirmation) return;
+        const inPanelField = target instanceof HTMLInputElement || target instanceof HTMLTextAreaElement || target instanceof HTMLSelectElement;
+        if (inPanelField && target.closest('.modal-docked')) return;
         e.preventDefault();
         e.stopImmediatePropagation();
         setSelectedConstraintHit(null);
@@ -550,7 +565,7 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
       window.removeEventListener('keyup', onKey, true);
       window.removeEventListener('blur', onBlur);
     };
-  }, [selectedConstraintHit, quickDimPending, onDeleteConstraint]);
+  }, [contextMenu, osnapMenu, selectedConstraintHit, quickDimPending, onDeleteConstraint]);
 
   // Clear inline badge editor / quick dim when selection or command changes
   useEffect(() => {
@@ -646,12 +661,27 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
     }
   }, [activeCommand?.pointModifier]);
 
+  // A drag-box started in a "select objects" step of a command (released on the canvas → handleMouseUp).
+  const commandBoxRef = useRef(false);
+  useEffect(() => {
+    // The command ended or moved on (Enter, Esc, chip) while a drag-box was open: drop the box.
+    if (commandBoxRef.current && activeCommand?.mode !== 'SELECT') {
+      commandBoxRef.current = false;
+      setSelectionBox(null);
+    }
+  }, [activeCommand]);
+
   // Clear stuck PowerTrim drag if mouseup occurs outside the canvas
   useEffect(() => {
     const onWinMouseUp = () => {
       if (powerTrimRef.current) {
         powerTrimRef.current = null;
         setPowerTrimTrail(null);
+      }
+      // Released outside the canvas (canvas mouseup clears the ref first): cancel the command drag-box.
+      if (commandBoxRef.current) {
+        commandBoxRef.current = false;
+        setSelectionBox(null);
       }
     };
     window.addEventListener('mouseup', onWinMouseUp);
@@ -1706,6 +1736,16 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
         };
         return;
       }
+      if (commandBoxRef.current) {
+        commandBoxRef.current = false;
+        setSelectionBox(null);
+      }
+      if (activeCommand.mode === 'SELECT' && isObjectPickStep(activeCommand) && !findEntityAtWorld(wp, paneCam.zoom)) {
+        // Empty spot in a "select objects" step: drag = window/crossing box (like plain selection), plain click = normal pick.
+        commandBoxRef.current = true;
+        setSelectionBox({ startWorld: wp, endWorld: wp, crossing: false });
+        return;
+      }
       if (isObjectPickStep(activeCommand) || activeCommand.name === 'ZOOM') {
         // Object-pick step: pass raw world click coordinate so OSNAP never hijacks rim picks,
         // while preserving Ctrl suppression for FILLET/CHAMFER corner inference!
@@ -1904,6 +1944,21 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
       commitLiveCamera();
       return;
     }
+    if (selectionBox && e.button === 0 && activeCommand?.mode === 'SELECT' && commandBoxRef.current) {
+      commandBoxRef.current = false;
+      const sp = getLocalScreenPt(e);
+      const pane = getActivePane();
+      const startSp = paneWorldToScreen(selectionBox.startWorld, pane);
+      const paneCam = getPaneCamera(pane);
+      const pickTol = 10 / Math.max(paneCam.zoom, 1e-6);
+      if (Math.hypot(sp.x - startSp.x, sp.y - startSp.y) > 12) {
+        onCommandPoint(selectionBox.startWorld, pickTol, { selectBoxTo: paneScreenToWorld(sp, pane), selectBoxCrossing: sp.x < startSp.x });
+      } else {
+        onCommandPoint(selectionBox.startWorld, pickTol);
+      }
+      setSelectionBox(null);
+      return;
+    }
     // Also allow drag-release box selection if dragged > 12px!
     if (selectionBox && e.button === 0) {
       const sp = getLocalScreenPt(e);
@@ -1924,6 +1979,7 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
   // Attach a non-passive native wheel listener so Ctrl+wheel / trackpad pinch can reliably call preventDefault()!
   const wheelHandlerRef = useRef<(e: WheelEvent) => void>(() => {});
   wheelHandlerRef.current = (e: WheelEvent) => {
+    if (e.target instanceof Element && e.target.closest('.compare-results-panel')) return;
     e.preventDefault();
     const rect = containerRef.current?.getBoundingClientRect();
     if (!rect) return;
@@ -2328,6 +2384,7 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
     <div
       ref={containerRef}
       data-testid="cad-viewport"
+      data-active-pane={activePaneIdx}
       className={`cad-viewport ${doc.activeSpace === 'model' && activeCommand?.name !== 'PAN' ? 'crosshair-hidden' : ''}`}
       onPointerDown={(e) => {
         lastPointerTypeRef.current = e.pointerType || 'mouse';
@@ -2395,6 +2452,11 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
 
       {/* Stacked Canvas Banners (BEDIT / TRACE / Active Command / Paper Space) — shifts to bottom-center in split VPORTS so VP1/VP2 badges are never covered! */}
       <div
+        // Banner buttons (Exit Trace, BSAVE, Cancel, Plot…) must never click through to the drawing below:
+        // without this the mousedown reaches the viewport and starts a selection window that follows the mouse.
+        onMouseDown={(e) => e.stopPropagation()}
+        onDoubleClick={(e) => e.stopPropagation()}
+        data-testid="canvas-banner-stack"
         className={`canvas-banner-stack${
           doc.activeSpace === 'model' && doc.tiledVports && doc.tiledVports !== 'single' ? ' split-vports' : ''
         }`}
@@ -2427,8 +2489,8 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
         {activeTraceName && doc.activeSpace === 'model' && (
           <div className="canvas-command-banner paper-banner" style={{ borderColor: '#06b6d4' }}>
             <span className="cmd-badge" style={{ background: '#06b6d4' }}>TRACE</span>
-            <span>Markup Layer "{activeTraceName}" Active (new entities go to Trace)</span>
-            <button type="button" className="mini-btn" onClick={onExitTrace}>Exit Trace</button>
+            <span>Drawing on review layer "{activeTraceName}" — the drawing itself is not changed</span>
+            <button type="button" className="mini-btn" data-testid="trace-exit-btn" onClick={onExitTrace}>Exit Trace</button>
           </div>
         )}
 
@@ -2968,6 +3030,7 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
           )}
         </div>
       )}
+      {overlayPanels}
     </div>
   );
 };

@@ -316,6 +316,20 @@ describe('Desk2D v4.0 Complete 46-Feature Suite (FR-001 – FR-046)', () => {
       1e-3,
     );
     expect(leaks.length).toBeGreaterThanOrEqual(2);
+    const nearContacts = [
+      pt(5, 7.0005),
+      pt(17.0005, 0),
+      pt(30, 0.0005),
+    ];
+    const isolatedEnds = [pt(5, 11), pt(20, 0), pt(30, 5)];
+    const junctionLeaks = findBoundaryLeakPoints([
+      { kind: 'circle', center: pt(5, 5), radius: 2 },
+      { kind: 'arc', center: pt(15, 0), radius: 2, startAngle: Math.PI * 1.5, endAngle: Math.PI / 2 },
+      { kind: 'segment', p1: pt(25, 0), p2: pt(35, 0) },
+      ...nearContacts.map((p1, i) => ({ kind: 'segment' as const, p1, p2: isolatedEnds[i] })),
+    ]);
+    for (const contact of nearContacts) expect(junctionLeaks).not.toContainEqual(contact);
+    for (const end of isolatedEnds) expect(junctionLeaks).toContainEqual(end);
 
     const bridged = traceEnclosedCycleWithGapTolerance(
       [

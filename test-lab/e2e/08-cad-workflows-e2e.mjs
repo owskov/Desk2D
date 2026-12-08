@@ -1650,7 +1650,7 @@ export async function runCadWorkflowsSuite({
         await clickRibbonTab(page, 'View');
         await clickRibbonTool(page, /^Review Trace$/i);
         await page.waitForSelector('.modal-card', { timeout: 4000 });
-        await page.locator('.modal-card button', { hasText: /New & Activate|New Trace|Start Trace/i }).first().click();
+        await page.locator('.modal-card button', { hasText: /New & Start|New & Activate|New Trace|Start Trace/i }).first().click();
         await waitRaf(page);
         await page.keyboard.press('Escape');
         const activeTrace = await page.evaluate(() => JSON.parse(window.__DESK2D_TEST__.serializeActiveProject()).document.activeTraceId);
@@ -1850,7 +1850,7 @@ export async function runCadWorkflowsSuite({
   const out = runner.writeReport('suite08-cad-workflows');
   const auditFiles = writeFrictionAuditArtifacts(scorecard, out.summary);
   const overallOk = out.summary.results.length > 0 && out.summary.counts.FAIL === 0 && out.summary.counts.XPASS === 0;
-  if (out.summary.results.length === 0) console.error(`[Suite 08] No tests matched --only ${only}`);
+  if (!out.summary.results.length) console.error(`[Suite 08] No tests matched --only ${only}`);
   appendHistoryEntry(
     {
       executedAt: out.summary.executedAt,

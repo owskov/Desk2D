@@ -15,7 +15,7 @@ import {
   WipeoutEntity,
   XrefEntity,
 } from './types';
-import { createId, entityBBox, getEntityMetrics, makeBaseProps, resolveDimStyle, scaleEntity } from './entityOps';
+import { computeDimensionGeometry, computeDimensionTextPos, createId, entityBBox, getEntityMetrics, makeBaseProps, resolveDimStyle, scaleEntity } from './entityOps';
 
 // ============================================================================
 // FR-020: Intelligent Collision-Free Dimensioning (DIMAUTOSPACE)
@@ -26,7 +26,7 @@ export function resolveDimensionCollisions(
   minSpacing?: number,
   /** Only these dimensions may move; the others stay put and act as obstacles (default: all move). */
   movable?: (d: DimensionEntity) => boolean,
-): { doc: CadDocument; adjustedCount: number; unresolvedCount: number } {
+): { doc: CadDocument; adjustedCount: number; unresolvedCount: number; unresolvedIds: string[] } {
   // Dimensions on hidden or frozen layers are neither moved nor obstacles (nothing visible overlaps them).
   const shown = (layer: string) => {
     const l = doc.layers.find((x) => x.name === layer);
@@ -35,10 +35,11 @@ export function resolveDimensionCollisions(
   const all = doc.entities.filter((e): e is DimensionEntity => e.type === 'dimension' && e.visible !== false && shown(e.layer));
   // Fixed dimensions are placed first so the movable ones make room around them.
   const dims = movable ? [...all.filter((d) => !movable(d)), ...all.filter((d) => movable(d))] : all;
-  if (dims.length < 2) return { doc, adjustedCount: 0, unresolvedCount: 0 };
+  if (dims.length < 2) return { doc, adjustedCount: 0, unresolvedCount: 0, unresolvedIds: [] };
 
-  const placed: Array<{ id: string; x: number; y: number; w: number; h: number }> = [];
+  const placed: Array<{ x: number; y: number; w: number; h: number }> = [];
   const updates = new Map<string, Point2D>();
+  const unresolvedIds: string[] = [];
   let adjustedCount = 0;
   let unresolvedCount = 0;
 
@@ -47,50 +48,78 @@ export function resolveDimensionCollisions(
     const effScale = Math.max(1e-4, d.dimScale ?? ds.scale ?? 1);
     const th = Math.max(1e-4, ds.textHeight * effScale);
     const step = minSpacing !== undefined && minSpacing > 0 ? minSpacing : th * 2.2;
-    const charLen = Math.max(3, (d.textOverride ?? '000.00').length);
-    const w = th * Math.max(3.5, charLen * 0.72);
-    const h = th * 1.4;
+    // Collisions are checked where the text is DRAWN (the renderer centres it on the dimension line, which
+    // is not always textPos), with the size of the label actually shown. Moving still steps textPos.
+    const drawnBox = (x: number, y: number) => {
+      const g = computeDimensionGeometry({ ...d, textPos: pt(x, y) }, doc);
+      const c = computeDimensionTextPos(g, th);
+      const tw = th * Math.max(3.5, Math.max(3, g.label.length) * 0.72);
+      const tH = th * 1.4;
+      const cs = Math.abs(Math.cos(g.textAngle)), sn = Math.abs(Math.sin(g.textAngle));
+      return { x: c.x, y: c.y, w: tw * cs + tH * sn, h: tw * sn + tH * cs };
+    };
 
     let tx = d.textPos.x;
     let ty = d.textPos.y;
-    const isVert =
-      d.linearDir === 'vertical' ||
-      (d.linearDir !== 'horizontal' && Math.abs(d.p2.y - d.p1.y) > Math.abs(d.p2.x - d.p1.x) * 1.5);
+    let box = drawnBox(tx, ty);
+    const collidesAt = (b: { x: number; y: number; w: number; h: number }) =>
+      placed.some((p) => Math.abs(b.x - p.x) < (b.w + p.w) * 0.5 && Math.abs(b.y - p.y) < (b.h + p.h) * 0.5);
 
-    // Always move outward, away from the measured geometry: a label below its feature moves further down,
-    // a label left of it moves further left (never into the part — RAPPORT 2.9).
-    const midX = (d.p1.x + d.p2.x) / 2;
-    const midY = (d.p1.y + d.p2.y) / 2;
-    const outward = isVert ? Math.sign(tx - midX) || 1 : Math.sign(ty - midY) || 1;
+    // Move direction: away from the measured object — the normal of the dimension line (linear/aligned) or
+    // radially (angular/arc). The text point also decides what is measured (auto horizontal/vertical, the
+    // angular sector), so a position is only used when the dimension still shows the same value.
+    const g0 = computeDimensionGeometry(d, doc);
+    let dir = { x: 0, y: 1 };
+    if (g0.arc) {
+      const vx = d.textPos.x - g0.arc.center.x, vy = d.textPos.y - g0.arc.center.y;
+      const len = Math.hypot(vx, vy);
+      if (len > 1e-9) dir = { x: vx / len, y: vy / len };
+    } else {
+      const lx = g0.dimLineEnd.x - g0.dimLineStart.x, ly = g0.dimLineEnd.y - g0.dimLineStart.y;
+      const len = Math.hypot(lx, ly);
+      if (len > 1e-9) {
+        dir = { x: -ly / len, y: lx / len };
+        const side = (d.textPos.x - d.p1.x) * dir.x + (d.textPos.y - d.p1.y) * dir.y;
+        if (side < 0) dir = { x: -dir.x, y: -dir.y };
+      } else {
+        const isVert =
+          d.linearDir === 'vertical' ||
+          (d.linearDir !== 'horizontal' && Math.abs(d.p2.y - d.p1.y) > Math.abs(d.p2.x - d.p1.x) * 1.5);
+        dir = isVert ? { x: 1, y: 0 } : { x: 0, y: 1 };
+      }
+    }
 
     let moved = false;
-    let resolved = false;
-    if (movable && !movable(d)) {
-      placed.push({ id: d.id, x: tx, y: ty, w, h });
-      continue;
-    }
-    for (let guard = 0; guard < 32; guard++) {
-      const collides = placed.some(
-        (p) => Math.abs(tx - p.x) < (w + p.w) * 0.5 && Math.abs(ty - p.y) < (h + p.h) * 0.5,
-      );
-      if (!collides) {
-        resolved = true;
-        break;
-      }
+    const fixed = movable ? !movable(d) : false;
+    let resolved = !collidesAt(box);
+    // Always outward, away from the measured geometry (never into the part), and only to a position where the
+    // dimension still measures the same thing.
+    for (let k = 1; !fixed && !resolved && k <= 32; k++) {
+      const cx = d.textPos.x + dir.x * step * k;
+      const cy = d.textPos.y + dir.y * step * k;
+      const g = computeDimensionGeometry({ ...d, textPos: pt(cx, cy) }, doc);
+      if (g.label !== g0.label || Math.abs(g.value - g0.value) > 1e-9 * Math.max(1, Math.abs(g0.value))) continue;
+      const b = drawnBox(cx, cy);
+      if (collidesAt(b)) continue;
+      tx = cx;
+      ty = cy;
+      box = b;
       moved = true;
-      if (isVert) tx += step * outward;
-      else ty += step * outward;
+      resolved = true;
     }
-    if (!resolved) unresolvedCount++;
+    if (!resolved) {
+      unresolvedIds.push(d.id);
+      if (!fixed) unresolvedCount++;
+    }
 
-    placed.push({ id: d.id, x: tx, y: ty, w, h });
+    placed.push(box);
     if (moved) {
       adjustedCount++;
       updates.set(d.id, pt(tx, ty));
     }
   }
 
-  if (adjustedCount === 0) return { doc, adjustedCount: 0, unresolvedCount };
+  if (adjustedCount === 0) return { doc, adjustedCount: 0, unresolvedCount, unresolvedIds };
   const entities = doc.entities.map((e) => {
     const nextPos = updates.get(e.id);
     if (nextPos && e.type === 'dimension') {
@@ -98,7 +127,7 @@ export function resolveDimensionCollisions(
     }
     return e;
   });
-  return { doc: { ...doc, entities }, adjustedCount, unresolvedCount };
+  return { doc: { ...doc, entities }, adjustedCount, unresolvedCount, unresolvedIds };
 }
 
 // ============================================================================

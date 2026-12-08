@@ -23,6 +23,7 @@ import {
   CadDocument,
   CadEntity,
   CameraState,
+  hideBlockPartsOnLayers,
   CompiledInsert,
   computeDimensionArrowheads,
   computeDimensionGeometry,
@@ -131,7 +132,21 @@ export interface RenderOverlayState {
   theme: 'dark' | 'light';
   showCrosshair: boolean;
   quickMeasure?: QuickMeasureOverlay | null;
-  compareOverlay?: { onlyInA: CadEntity[]; onlyInB: CadEntity[]; revClouds: Point2D[][] } | null;
+  compareOverlay?: {
+    onlyInA: CadEntity[];
+    onlyInB: CadEntity[];
+    revClouds: Point2D[][];
+    moved?: ReadonlyArray<{ from: CadEntity; to: CadEntity }>;
+    /** Drawing B's own blocks/layers: B-only objects are drawn with these (new or edited blocks). */
+    comparedBlocks?: CadDocument['blocks'];
+    comparedLayers?: CadDocument['layers'];
+    /** B's blocks with parts on ignored (hidden) layers hidden; preferred over comparedBlocks when set. */
+    shownBlocks?: CadDocument['blocks'];
+    /** Ignored (hidden) layers, lower case: block parts on them are not highlighted in this drawing either. */
+    ignoredLayers?: string[];
+    /** Drawing A is the newer revision: A-only objects are "added" (green), B-only "removed" (red). */
+    currentIsNewer?: boolean;
+  } | null;
   lassoOrFence?: { points: Point2D[]; mode: LassoMode } | null;
   activePaneIdx?: number;
   paneCameras?: Record<number, CameraState>;
@@ -904,6 +919,15 @@ function drawDocumentEntitiesFast(
   batcher.flushAll(ctx);
 }
 
+/** DWG Compare: the "other drawing" view (its blocks + layers), cached per compare result. */
+const compareDocBCache = new WeakMap<object, { doc: CadDocument; docB: CadDocument }>();
+const compareDocACache = new WeakMap<object, { doc: CadDocument; docA: CadDocument }>();
+
+function hideCompareOverlayLayers(layers: CadDocument['layers'], ignored: ReadonlySet<string>): CadDocument['layers'] {
+  if (ignored.size === 0) return layers;
+  return layers.map((layer) => (layer.visible && ignored.has(layer.name.toLowerCase()) ? { ...layer, visible: false } : layer));
+}
+
 /**
  * Render ONLY the static scene (background, grid, origin, entities, selection highlight, constraints, compare, traces, UCS, pane chrome).
  * Paired with `renderCadOverlay` for 120 FPS dual-layer canvas interaction where cursor movement never redraws scene geometry!
@@ -1154,18 +1178,66 @@ function renderModelPaneScene(
       ghost: false,
       viewDiagWorld,
       parentColor: overrideColor,
+      forceColor: overrideColor,
     });
   };
 
   if (overlay.compareOverlay) {
-    drawCompareOverlay(
-      ctx,
-      overlay.compareOverlay.onlyInA,
-      overlay.compareOverlay.onlyInB,
-      overlay.compareOverlay.revClouds,
-      toScreen,
-      drawSimpleEntity,
-    );
+    const co = overlay.compareOverlay;
+    // Objects from drawing B are drawn with B's block definitions (and layers), not with this drawing's.
+    // Built once per compare result + drawing, not per frame. Only B's own blocks: a block deleted in B
+    // must not fall back to this drawing's definition.
+    let docB: CadDocument = doc;
+    if (co.comparedBlocks) {
+      const cached = compareDocBCache.get(co);
+      if (cached && cached.doc === doc) docB = cached.docB;
+      else {
+        const layers = hideCompareOverlayLayers(co.comparedLayers ?? doc.layers, new Set(co.ignoredLayers));
+        docB = { ...doc, blocks: co.shownBlocks ?? co.comparedBlocks, layers };
+        compareDocBCache.set(co, { doc, docB });
+      }
+    }
+    const drawEntityB = (ent: CadEntity, overrideColor?: string) => {
+      drawEntity(ctx, ent, docB, {
+        toScreen,
+        zoom: camera.zoom,
+        theme: overlay.theme,
+        selected: false,
+        hovered: false,
+        ghost: false,
+        viewDiagWorld,
+        parentColor: overrideColor,
+        forceColor: overrideColor,
+      });
+    };
+    // This drawing's side: block parts on ignored layers are not highlighted (same rule as the comparison).
+    let docA: CadDocument = doc;
+    if (co.ignoredLayers && co.ignoredLayers.length > 0) {
+      const cachedA = compareDocACache.get(co);
+      if (cachedA && cachedA.doc === doc) docA = cachedA.docA;
+      else {
+        const ignored = new Set(co.ignoredLayers);
+        docA = { ...hideBlockPartsOnLayers(doc, ignored), layers: hideCompareOverlayLayers(doc.layers, ignored) };
+        compareDocACache.set(co, { doc, docA });
+      }
+    }
+    const drawEntityA = docA === doc ? drawSimpleEntity : (ent: CadEntity, overrideColor?: string) => {
+      drawEntity(ctx, ent, docA, {
+        toScreen,
+        zoom: camera.zoom,
+        theme: overlay.theme,
+        selected: false,
+        hovered: false,
+        ghost: false,
+        viewDiagWorld,
+        parentColor: overrideColor,
+        forceColor: overrideColor,
+      });
+    };
+    drawCompareOverlay(ctx, co.onlyInA, co.onlyInB, co.revClouds, toScreen, drawEntityA, co.moved ?? [], {
+      drawEntityB,
+      currentIsNewer: co.currentIsNewer,
+    });
   }
 
   if (doc.traces && doc.traces.length > 0) {
@@ -1613,6 +1685,8 @@ interface DrawCtx {
   viewDiagWorld: number;
   monochrome?: boolean;
   parentColor?: string;
+  /** Overlay colour forced onto the object and every nested block child (DWG Compare red/green/blue). */
+  forceColor?: string;
   isPaperSpace?: boolean;
 }
 
@@ -1647,9 +1721,11 @@ function drawEntity(
     ? '#38bdf8'
     : dc.selected
       ? '#60a5fa'
-      : dc.monochrome
-        ? '#111827'
-        : dofColor ?? rawColor;
+      : dc.forceColor
+        ? dc.forceColor
+        : dc.monochrome
+          ? '#111827'
+          : dofColor ?? rawColor;
 
   const lt = resolveEntityLinetype(entity, doc);
   const lwMm = secStyle?.lineweight ?? resolveEntityLineweight(entity, doc);
@@ -1991,8 +2067,9 @@ function drawEntity(
             const spSize = fontSize * sp.heightScale;
             const spWeight = sp.bold ? '700' : '500';
             const spItalic = sp.italic ? 'italic ' : '';
-            let spColor = sp.color && !dc.selected && !dc.monochrome ? sp.color : color;
-            if (sp.color && !dc.selected && !dc.monochrome && dc.theme === 'light' && (spColor.toLowerCase() === '#e6edf3' || spColor.toLowerCase() === '#ffffff')) {
+            const inlineColor = dc.selected || dc.monochrome || dc.forceColor ? undefined : sp.color;
+            let spColor = inlineColor ?? color;
+            if (inlineColor && dc.theme === 'light' && (spColor.toLowerCase() === '#e6edf3' || spColor.toLowerCase() === '#ffffff')) {
               spColor = '#111827';
             }
             ctx.fillStyle = spColor;

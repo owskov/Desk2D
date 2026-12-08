@@ -1772,6 +1772,9 @@ export function drawQuickMeasureOverlay(
 
 const COMPARE_ONLY_A = '#ef4444';
 const COMPARE_ONLY_B = '#22c55e';
+const COMPARE_MOVED = '#3b82f6';
+/** Default colour for Trace markups drawn with BYLAYER/BYBLOCK colour, so review notes never look like base geometry. */
+export const TRACE_MARKUP_COLOR = '#f43f5e';
 
 /** Clone with an explicit color override (recursing into Xref snapshots, which carry own colors). */
 function recolored(entity: CadEntity, color: string): CadEntity {
@@ -1779,6 +1782,36 @@ function recolored(entity: CadEntity, color: string): CadEntity {
     return { ...entity, color, entities: entity.entities.map((e) => recolored(e, color)) };
   }
   return { ...entity, color };
+}
+
+function movedAnchor(e: CadEntity): Point2D | null {
+  if ('position' in e && e.position && typeof e.position === 'object') return e.position as Point2D;
+  if ('center' in e && e.center && typeof e.center === 'object') return e.center as Point2D;
+  if ('p1' in e && e.p1 && typeof e.p1 === 'object') return e.p1 as Point2D;
+  if (e.type === 'polyline' && e.vertices.length > 0) return e.vertices[0];
+  return null;
+}
+
+function drawMoveArrow(ctx: CanvasRenderingContext2D, a: Point2D, b: Point2D): void {
+  if (!isFinitePoint(a) || !isFinitePoint(b) || Math.hypot(b.x - a.x, b.y - a.y) < 6) return;
+  ctx.save();
+  ctx.strokeStyle = COMPARE_MOVED;
+  ctx.fillStyle = COMPARE_MOVED;
+  ctx.lineWidth = 1.5;
+  ctx.setLineDash([6, 4]);
+  ctx.beginPath();
+  ctx.moveTo(a.x, a.y);
+  ctx.lineTo(b.x, b.y);
+  ctx.stroke();
+  ctx.setLineDash([]);
+  const ang = Math.atan2(b.y - a.y, b.x - a.x);
+  ctx.beginPath();
+  ctx.moveTo(b.x, b.y);
+  ctx.lineTo(b.x - 10 * Math.cos(ang - 0.4), b.y - 10 * Math.sin(ang - 0.4));
+  ctx.lineTo(b.x - 10 * Math.cos(ang + 0.4), b.y - 10 * Math.sin(ang + 0.4));
+  ctx.closePath();
+  ctx.fill();
+  ctx.restore();
 }
 
 /** Render each entity in an isolated canvas state, restoring it even when the callback throws. */
@@ -1823,11 +1856,34 @@ export function drawCompareOverlay(
   revClouds: Point2D[][],
   toScreen: ToScreen,
   drawEntityFn: OverlayDrawEntityFn,
+  moved: ReadonlyArray<{ from: CadEntity; to: CadEntity }> = [],
+  opts: {
+    /** Draws objects of drawing B (with B's block definitions). Defaults to `drawEntityFn`. */
+    drawEntityB?: OverlayDrawEntityFn;
+    /** Drawing A is the newer revision: swap the removed/added colours and the move direction. */
+    currentIsNewer?: boolean;
+  } = {},
 ): void {
+  const drawB = opts.drawEntityB ?? drawEntityFn;
+  const newer = Boolean(opts.currentIsNewer);
   ctx.save();
   try {
-    for (const e of onlyInA) drawIsolated(ctx, e, drawEntityFn, COMPARE_ONLY_A);
-    for (const e of onlyInB) drawIsolated(ctx, e, drawEntityFn, COMPARE_ONLY_B);
+    for (const e of onlyInA) drawIsolated(ctx, e, drawEntityFn, newer ? COMPARE_ONLY_B : COMPARE_ONLY_A);
+    for (const e of onlyInB) drawIsolated(ctx, e, drawB, newer ? COMPARE_ONLY_A : COMPARE_ONLY_B);
+    if (moved.length > 0) {
+      // Old position faded, new position solid blue, joined by a dashed arrow (old → new).
+      for (const m of moved) {
+        const oldEnt = newer ? m.to : m.from, newEnt = newer ? m.from : m.to;
+        const drawOld = newer ? drawB : drawEntityFn, drawNew = newer ? drawEntityFn : drawB;
+        ctx.save();
+        ctx.globalAlpha = 0.35;
+        drawIsolated(ctx, oldEnt, drawOld, COMPARE_MOVED);
+        ctx.restore();
+        drawIsolated(ctx, newEnt, drawNew, COMPARE_MOVED);
+        const a = movedAnchor(oldEnt), b = movedAnchor(newEnt);
+        if (a && b) drawMoveArrow(ctx, toScreen(a), toScreen(b));
+      }
+    }
 
     setSolidCrisp(ctx);
     ctx.globalAlpha = 1;
@@ -1866,7 +1922,9 @@ export function drawTraceBannerAndOverlay(
   if (!trace.visible) return;
   ctx.save();
   try {
-    for (const e of trace.entities) drawIsolated(ctx, e, drawEntityFn);
+    for (const e of trace.entities) {
+      drawIsolated(ctx, e, drawEntityFn, e.color === 'BYLAYER' || e.color === 'BYBLOCK' ? TRACE_MARKUP_COLOR : undefined);
+    }
 
     if (isActiveTrace) {
       setSolidCrisp(ctx);

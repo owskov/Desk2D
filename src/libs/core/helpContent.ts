@@ -435,6 +435,23 @@ export const HELP_ARTICLES: readonly HelpArticle[] = [
     relatedCommands: ['APPLOAD', 'SCRIPT', 'DWGCOMPARE', 'TRACE', 'ALIASEDIT', 'AUDIT'],
   },
   {
+    id: 'compare-bom-review',
+    requiresFeatures: ['compare_data_qa'],
+    category: 'desktop-tips',
+    categoryLabel: HELP_CATEGORY_LABELS['desktop-tips'],
+    title: 'Compare Revisions, Count, Parts List (BOM) & Client Review',
+    summary: 'See what changed between two revisions, count blocks, make a parts list with quantities, check a drawing before export, and collect client comments.',
+    keywords: ['compare', 'dwgcompare', 'revision', 'moved', 'count', 'bom', 'parts list', 'stykliste', 'dataextraction', 'csv', 'attributes', 'trace', 'review', 'redline', 'markup', 'shareviewer', 'importredlines', 'preexportaudit', 'preflight', 'audit'],
+    steps: [
+      'Tools › DWG Compare: open both revisions and click Compare; the dialog guesses which drawing is older from the names (change it if needed). Red = removed, green = added, blue = moved, counted from the older to the newer drawing. The result card stays beside the drawing with filters, Export CSV and "Copy added objects" (skips duplicates and zero-length lines).',
+      'Tools › Count: counts the whole drawing or your selection, warns about blocks stacked on top of each other ("Select the extra copies" then Delete), and places a count table where you click.',
+      'Tools › Parts List (BOM): one row per block with Qty and one column per attribute (e.g. item number). Choose rows, block types and columns, then Download CSV (use ";" for Danish/European Excel) or place the table on the canvas with ghost preview and object snaps.',
+      'Tools › Pre-Export Check: lists drawing errors, zero-length objects, height (Z) values, loose line ends, overlapping dimensions and stacked copies — each with "Select & zoom" and a fix. Audit & Fix asks before it deletes anything (Ctrl+Z undoes).',
+      'View › Review Trace: a red comment layer on top of the drawing; the drawing itself never changes. Tools › Share for Review saves an offline HTML page for your client; their saved .json comes back with Import Markups as a new (inactive) review layer.',
+    ],
+    relatedCommands: ['DWGCOMPARE', 'COUNT', 'DATAEXTRACTION', 'PREEXPORTAUDIT', 'AUDIT', 'TRACE', 'SHAREVIEWER', 'IMPORTREDLINES'],
+  },
+  {
     id: 'autosave-recovery',
     category: 'desktop-tips',
     categoryLabel: HELP_CATEGORY_LABELS['desktop-tips'],

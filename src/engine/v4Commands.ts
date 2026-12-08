@@ -1,7 +1,7 @@
 import { angleBetweenPoints, BBox, bboxFromRect, dist, Point2D, pt } from '@geom/index';
 import {
-  auditAndRecoverDocument,
   autoNumberEntities,
+  getPreExportCheck,
   CadDocument,
   CadEntity,
   CadUnit,
@@ -523,7 +523,7 @@ export function tryStartV4Command(
     case 'SHAREVIEWER':
       return { nextState: null, exportAction: 'shareViewer', logs: ['SHAREVIEWER: Exporting standalone offline HTML redline review viewer...'] };
     case 'IMPORTREDLINES':
-      return { nextState: null, exportAction: 'importRedlines', logs: ['IMPORTREDLINES: Choose client redlines .json file to import into TRACE overlay...'] };
+      return { nextState: null, exportAction: 'importRedlines', logs: ['IMPORTREDLINES: Choose the .json file your reviewer saved.'] };
 
     // --- FR-032: 2-Point Calibration & Curve Simplification ---
     case 'CALIBRATE':
@@ -574,18 +574,15 @@ export function tryStartV4Command(
 
     // --- FR-046: Comprehensive Pre-Export Drawing Audit (Pure Core, Zero AI Dependency) ---
     case 'PREEXPORTAUDIT': {
-      const dbAudit = auditAndRecoverDocument(doc, false);
-      const leaks = diagnoseHatchBoundaryLeaks(doc, 1e-3);
-      const zCheck = enforcePure2DDocument(doc);
-      const zeros = selectZeroLengthEntities(doc);
-      const dimCheck = resolveDimensionCollisions(doc);
-      const nonPrintLayers = new Set(doc.layers.filter((l) => !l.printable || !l.visible).map((l) => l.name));
-      const hiddenCount = doc.entities.filter((e) => nonPrintLayers.has(e.layer) || e.visible === false).length;
+      // Read-only check; the dialog lists each finding with "Select & zoom" and a fix button (AGENTS.md §7.3).
+      const cats = getPreExportCheck(doc);
+      const n = (k: string) => cats.find((c) => c.key === k)?.count ?? 0;
       return {
         nextState: null,
         executed: true,
+        openDialog: 'preflight',
         logs: [
-          `PREEXPORTAUDIT: ${dbAudit.issues.length} DB issue(s), ${zeros.length} zero-length, ${zCheck.zValuesFound} Z-drift coord(s), ${leaks.length} open cut endpoint(s), ${dimCheck.adjustedCount} overlapping dim(s), ${hiddenCount} hidden/non-printable entity/entities.`,
+          `PREEXPORTAUDIT: ${n('database')} drawing error(s), ${n('zeroLength')} zero-length object(s), ${n('zDrift')} object(s) with height (Z), ${n('openEnds')} loose line end(s), ${n('dimOverlap')} overlapping dimension text(s), ${n('stackedBlocks')} stacked block copy/copies, ${n('hidden')} hidden or non-printing object(s).`,
         ],
       };
     }

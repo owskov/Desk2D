@@ -29,6 +29,7 @@ import {
   ArcTextEntity,
   SplineEntity,
   auditAndRecoverDocument,
+  planAudit,
   breakEntityAtPoints,
   burstBlockInsert,
   CadDocument,
@@ -1829,11 +1830,11 @@ export function tryStartV3Command(
     case 'SCRIPT':
       return { nextState: null, openDialog: 'scripting', dialogTab: 'scr', logs: ['SCRIPT: Opened the Script Console (.scr command script).'] };
     case 'DWGCOMPARE':
-      return { nextState: null, openDialog: 'compare', logs: ['DWGCOMPARE: Opened Visual Revision Compare tool.'] };
+      return { nextState: null, openDialog: 'compare', logs: ['DWGCOMPARE: Opened DWG Compare.'] };
     case 'COUNT':
       return { nextState: null, openDialog: 'count', logs: ['COUNT: Opened Automated Object & Block Counter.'] };
     case 'DATAEXTRACTION':
-      return { nextState: null, openDialog: 'extract', logs: ['DATAEXTRACTION: Opened BOM / CSV Data Extraction Wizard.'] };
+      return { nextState: null, openDialog: 'extract', logs: ['DATAEXTRACTION: Opened Parts List / BOM.'] };
     case 'TOOLPALETTES':
       return { nextState: null, openDialog: 'palettes', logs: ['TOOLPALETTES: Opened 2D CAD Symbol & Dynamic Block Library.'] };
     case 'TOLERANCE':
@@ -1849,7 +1850,7 @@ export function tryStartV3Command(
     case 'XREF':
       return { nextState: null, openDialog: 'xref', logs: ['XREF: Opened External References Manager.'] };
     case 'TRACE':
-      return { nextState: null, openDialog: 'trace', logs: ['TRACE: Opened Non-Destructive Review Trace Manager.'] };
+      return { nextState: null, openDialog: 'trace', logs: ['TRACE: Opened Review Trace (comment layers on top of the drawing).'] };
     case 'LAYOUT':
     case 'MVIEW':
     case 'PAGESETUP':
@@ -1965,15 +1966,52 @@ export function tryStartV3Command(
 
     // --- IMMEDIATE ONE-CLICK DOCUMENT / SELECTION OPERATIONS ---
     case 'AUDIT': {
-      const res = auditAndRecoverDocument(doc, true);
+      // Safe repairs (bad numbers, missing layer, duplicate ids) run at once; deleting objects is always confirmed.
+      // The deletion list is taken from the repaired drawing, and only exactly these objects can be deleted.
+      const plan = planAudit(doc);
+      const readable = (items: { text: string }[]) => items.slice(0, 6).map((i) => `  • ${i.text}`);
+      const more = (n: number) => (n > 6 ? [`  … and ${n - 6} more`] : []);
+      const deletionCount = plan.deletions.length;
+      const lockedCount = plan.locked?.length ?? 0;
+      const found = plan.repairs.length + deletionCount + lockedCount;
+      const logs = [
+        `AUDIT: Checked ${doc.entities.length} ${doc.entities.length === 1 ? 'object' : 'objects'}. Found ${found} ${found === 1 ? 'error' : 'errors'}, repaired ${plan.repairsApplied}.`,
+        ...readable(plan.repairs),
+        ...more(plan.repairs.length),
+        ...(lockedCount > 0 ? [`AUDIT: Kept ${lockedCount} broken ${lockedCount === 1 ? 'object' : 'objects'} on locked layers. Unlock the layers and run AUDIT again.`] : []),
+      ];
+      const repaired = plan.repairsApplied > 0;
+      if (deletionCount === 0) {
+        return {
+          nextState: null,
+          executed: true,
+          docPatch: repaired ? () => plan.repairedDoc : undefined,
+          pushUndo: repaired,
+          logs,
+        };
+      }
       return {
-        nextState: null,
+        nextState: {
+          name: 'AUDIT',
+          step: 0,
+          mode: 'CONFIRM_DELETE',
+          entityIds: plan.deletions.map((i) => i.entityId).filter((v): v is string => Boolean(v)),
+          prompt: `AUDIT: ${deletionCount} ${deletionCount === 1 ? 'object cannot' : 'objects cannot'} be drawn. [Show/Delete/Keep] <Show>:`,
+          options: [
+            { label: 'Show', keyword: 'SHOW' },
+            { label: 'Delete', keyword: 'DELETE' },
+            { label: 'Keep', keyword: 'KEEP' },
+          ],
+          points: [],
+        },
         executed: true,
-        docPatch: res.errorsFixed > 0 ? () => res.doc : undefined,
-        pushUndo: res.errorsFixed > 0,
+        docPatch: repaired ? () => plan.repairedDoc : undefined,
+        pushUndo: repaired,
         logs: [
-          `AUDIT: Checked ${doc.entities.length} objects — ${res.errorsFound} error(s) found, ${res.errorsFixed} repaired.`,
-          ...res.issues.slice(0, 6),
+          ...logs,
+          `AUDIT: Delete would remove ${deletionCount === 1 ? 'this object' : `these ${deletionCount} objects`}:`,
+          ...readable(plan.deletions),
+          ...(plan.deletions.length > 6 ? [`  … and ${plan.deletions.length - 6} more — choose Show to select all ${plan.deletions.length} on the canvas before deciding.`] : []),
         ],
       };
     }

@@ -1,0 +1,752 @@
+/**
+ * Dialogs for the `compare_data_qa` preview group: DWG Compare, Count, BOM / parts list (DATAEXTRACTION),
+ * Review Trace and the pre-export drawing check (PREEXPORTAUDIT).
+ *
+ * AGENTS.md §7: every dialog works noun-first (uses the current selection) and verb-first (offers
+ * "Pick objects on canvas →"), tables are placed on the canvas with ghost preview + OSNAP, and results
+ * never stay hidden behind a modal.
+ */
+import React, { useEffect, useMemo, useRef, useState } from 'react';
+import type { Point2D } from '@geom/index';
+import {
+  applyPreflightFix,
+  AuditPlan,
+  BOM_TABLE_MAX_ROWS,
+  boundsOfEntities,
+  bomToCsv,
+  bomToTable,
+  buildBom,
+  BomGroupBy,
+  CadDocument,
+  compareDrawings,
+  countDrawingObjects,
+  createCountTableEntity,
+  createId,
+  DwgCompareResult,
+  pickDefaultCompareIndex,
+  planAudit,
+  PreflightCategory,
+  PreflightFix,
+  getPreExportCheck,
+  TableEntity,
+  TraceOverlay,
+} from '@core/index';
+import { CompareSession, compareChangeWindow, guessCurrentIsNewer } from './CompareResultsPanel';
+
+/** Bundled sample drawings are never the default "other revision" in DWG Compare. */
+export const SAMPLE_DRAWING_NAMES = ['Studio_FloorPlan', 'Mounting_Flange_DN80'];
+
+export interface CompareDataDialogProps {
+  doc: CadDocument;
+  otherDocs: CadDocument[];
+  /** Tab ids, same order as otherDocs. */
+  otherTabIds?: string[];
+  previousCompare?: CompareSession;
+  selectedIds: Set<string>;
+  onClose: () => void;
+  onCommitDoc: (
+    patch: (d: CadDocument) => CadDocument,
+    pushUndo?: boolean,
+    opts?: { preFinalized?: boolean; onOutcome?: (applied: boolean) => void },
+  ) => void;
+  onLog: (lines: string[]) => void;
+  onSelectIds: (ids: Set<string>) => void;
+  onDownloadBlob: (blob: Blob, filename: string) => void;
+  onSetCompareOverlay: (res: DwgCompareResult | null) => void;
+  onSetCompareSession?: (session: CompareSession | null) => void;
+  onStartPlaceTable?: (table: TableEntity, label: string) => void;
+  onZoomWindow?: (p1: Point2D, p2: Point2D) => void;
+  onStartDialogPick?: (dialog: 'extract' | 'count') => void;
+  onRunHostAction?: (action: string) => void;
+}
+
+function useDefaultSeparator(): ',' | ';' {
+  return useMemo(() => {
+    try {
+      // Locales that write decimals with a comma (da, de, nl, fr…) expect ';' in Excel CSV files.
+      return (1.5).toLocaleString().includes(',') ? ';' : ',';
+    } catch {
+      return ',';
+    }
+  }, []);
+}
+
+// =============================================================================================
+// DWG Compare
+// =============================================================================================
+
+export const CompareDialog: React.FC<CompareDataDialogProps> = ({
+  doc, otherDocs, otherTabIds, previousCompare, onClose, onLog, onSetCompareOverlay, onSetCompareSession, onZoomWindow, onRunHostAction,
+}) => {
+  const [targetIdx, setTargetIdx] = useState(() => {
+    if (!previousCompare) return Math.max(0, pickDefaultCompareIndex(doc, otherDocs, SAMPLE_DRAWING_NAMES));
+    if (previousCompare.comparedTabId) return otherTabIds?.indexOf(previousCompare.comparedTabId) ?? -1;
+    return otherDocs.findIndex((other) => other.id === previousCompare.comparedDocId && other.name === previousCompare.comparedName);
+  });
+  const [skipHidden, setSkipHidden] = useState(() => !previousCompare || previousCompare.raw.skippedHidden !== undefined);
+  const target = otherDocs[targetIdx] ?? null;
+  // Which one is older? Guessed from the names (rev A < rev B, v2 < v3), always shown and changeable.
+  const [newerChoice, setNewerChoice] = useState<boolean | null>(() =>
+    targetIdx >= 0 ? previousCompare?.currentIsNewer ?? null : null);
+  const currentIsNewer = newerChoice ?? (target ? guessCurrentIsNewer(doc.name, target.name) : false);
+
+  const run = () => {
+    if (!target) return;
+    const raw = compareDrawings(doc, target, 1e-6, { skipHiddenLayers: skipHidden, detectMoves: true });
+    const session: CompareSession = {
+      raw, filter: 'all', currentName: doc.name, comparedName: target.name, comparedDocId: target.id,
+      comparedTabId: otherTabIds?.[targetIdx], currentIsNewer, runId: Date.now() + Math.random(),
+    };
+    if (onSetCompareSession) onSetCompareSession(session);
+    else onSetCompareOverlay(raw);
+    // Counted in the chosen direction (older → newer), like the result card.
+    const added = currentIsNewer ? raw.onlyInA.length : raw.onlyInB.length;
+    const removed = currentIsNewer ? raw.onlyInB.length : raw.onlyInA.length;
+    const outcome = raw.moveMatchingIncomplete
+      ? 'Move matching incomplete. Run Compare again with fewer objects.'
+      : `${removed} removed, ${added} added, ${raw.moved?.length ?? 0} moved, ${raw.unchanged.length} unchanged.`;
+    onLog([`DWGCOMPARE: "${doc.name}" (${currentIsNewer ? 'newer' : 'older'}) compared with "${target.name}": ${outcome}`]);
+    // §7.3 visible outcome: close the dialog and zoom to the changes; the small result panel stays open.
+    // With the result panel, the panel itself zooms (it knows its own size and keeps the changes beside it).
+    if (!onSetCompareSession) {
+      const win = compareChangeWindow(raw, doc, target);
+      if (win && onZoomWindow) onZoomWindow(win[0], win[1]);
+    }
+    onClose();
+  };
+
+  return (
+    <>
+      <div className="modal-header">
+        <h3>DWG Compare (DWGCOMPARE)</h3>
+        <button type="button" onClick={onClose} aria-label="Close dialog" title="Close (Esc)">✕</button>
+      </div>
+      <div className="modal-body">
+        {otherDocs.length === 0 ? (
+          <>
+            <p className="prop-hint">Compare needs two drawings. Open the other revision (.dwg, .dxf or .f2d) in a second tab, then run DWG Compare again.</p>
+            {onRunHostAction && (
+              <button type="button" className="btn-primary" onClick={() => { onClose(); onRunHostAction('open'); }}>
+                Open drawing to compare →
+              </button>
+            )}
+          </>
+        ) : (
+          <>
+            <p className="prop-hint">Red = removed, green = added, blue = moved — counted from the older to the newer drawing.</p>
+            <label>
+              <span>Compare this drawing (<strong>{doc.name}</strong>) with:</span>
+              <select data-testid="compare-target-select" value={String(targetIdx)} onChange={(e) => { setTargetIdx(Number(e.target.value)); setNewerChoice(null); }}>
+                {targetIdx < 0 && <option value="-1" disabled>Select the drawing to compare</option>}
+                {otherDocs.map((d, i) => (
+                  <option key={i} value={String(i)}>{d.name} ({d.entities.length} objects)</option>
+                ))}
+              </select>
+            </label>
+            <div className="scope-row" role="radiogroup" aria-label="Which drawing is older">
+              <span>This drawing is the</span>
+              <label>
+                <input type="radio" name="compare-direction" data-testid="compare-current-older" checked={!currentIsNewer} onChange={() => setNewerChoice(false)} /> older revision
+              </label>
+              <label>
+                <input type="radio" name="compare-direction" data-testid="compare-current-newer" checked={currentIsNewer} onChange={() => setNewerChoice(true)} /> newer revision
+              </label>
+            </div>
+            <label className="checkbox-row">
+              <input type="checkbox" checked={skipHidden} onChange={(e) => setSkipHidden(e.target.checked)} />
+              Ignore objects on hidden (off/frozen) layers
+            </label>
+          </>
+        )}
+      </div>
+      <div className="modal-footer">
+        <button type="button" className="btn-secondary" onClick={onClose}>Cancel</button>
+        {otherDocs.length > 0 && (
+          <button type="button" className="btn-primary" data-testid="compare-run-btn" disabled={!target} onClick={run}>Compare</button>
+        )}
+      </div>
+    </>
+  );
+};
+
+// =============================================================================================
+// COUNT
+// =============================================================================================
+
+/** Empty drawing: explain why nothing can be listed and offer a 1-click way forward (AGENTS.md §7.1 / §7.3). */
+const EmptyDrawingNote: React.FC<{ doc: CadDocument }> = ({ doc }) =>
+  doc.entities.length === 0 ? (
+    <p className="warning-box" role="status" data-testid="empty-drawing-note">
+      This drawing is empty — there is nothing to count or list yet. Open a drawing, or draw / insert blocks first.
+    </p>
+  ) : null;
+
+const OpenDrawingButton: React.FC<{ doc: CadDocument; onClose: () => void; onRunHostAction?: (action: string) => void }> = ({ doc, onClose, onRunHostAction }) =>
+  doc.entities.length === 0 && onRunHostAction ? (
+    <button type="button" className="btn-secondary" data-testid="open-drawing-btn" onClick={() => { onClose(); onRunHostAction('open'); }}>
+      Open a drawing →
+    </button>
+  ) : null;
+
+export const CountDialog: React.FC<CompareDataDialogProps> = ({
+  doc, selectedIds, onClose, onLog, onSelectIds, onStartPlaceTable, onCommitDoc, onZoomWindow, onStartDialogPick, onRunHostAction,
+}) => {
+  const hasSelection = selectedIds.size > 0;
+  const [useSelection, setUseSelection] = useState(hasSelection);
+  // Objects picked on the canvas arrive with (or just after) the dialog: follow a new selection.
+  useEffect(() => { if (selectedIds.size > 0) setUseSelection(true); }, [selectedIds]);
+  const scopeIds = useSelection && hasSelection ? selectedIds : undefined;
+  const report = useMemo(() => countDrawingObjects(doc, { ids: scopeIds }), [doc, scopeIds]);
+  const extraIds = report.duplicates.flatMap((d) => d.extraIds);
+
+  const placeTable = () => {
+    const tbl = createCountTableEntity(doc, { x: 0, y: 0 }, { ids: scopeIds });
+    if (onStartPlaceTable) {
+      onStartPlaceTable(tbl, 'Count table');
+    } else {
+      const place = { x: Math.round(doc.camera.x), y: Math.round(doc.camera.y) };
+      onCommitDoc((d) => ({ ...d, entities: [...d.entities, { ...tbl, position: place }] }), true);
+      onLog([`COUNT: Inserted count table at (${place.x}, ${place.y}).`]);
+    }
+    onClose();
+  };
+
+  return (
+    <>
+      <div className="modal-header">
+        <h3>Count Objects & Blocks (COUNT)</h3>
+        <button type="button" onClick={onClose} aria-label="Close dialog" title="Close (Esc)">✕</button>
+      </div>
+      <div className="modal-body">
+        <EmptyDrawingNote doc={doc} />
+        <div className="scope-row" role="radiogroup" aria-label="What to count">
+          <label><input type="radio" name="count-scope" checked={!useSelection || !hasSelection} onChange={() => setUseSelection(false)} /> Whole drawing</label>
+          <label title={hasSelection ? undefined : 'Select objects first, or use "Pick objects on canvas"'}>
+            <input type="radio" name="count-scope" disabled={!hasSelection} checked={useSelection && hasSelection} onChange={() => setUseSelection(true)} /> Selected objects ({selectedIds.size})
+          </label>
+          {onStartDialogPick && (
+            <button type="button" className="mini-btn" onClick={() => { onClose(); onStartDialogPick('count'); }}>Pick objects on canvas →</button>
+          )}
+        </div>
+        <p className="prop-hint">Visible objects counted: <strong data-testid="count-total">{report.totalObjects}</strong> (objects on hidden layers are not counted).</p>
+        {report.duplicates.length > 0 && (
+          <div className="warning-box" role="alert">
+            {report.duplicates.map((d) => (
+              <div key={d.keepId}>⚠ {d.extraIds.length + 1} × block <strong>{d.blockName}</strong> lie exactly on top of each other at ({Math.round(d.position.x)}, {Math.round(d.position.y)}) — probably an accidental copy.</div>
+            ))}
+            <div className="mini-row">
+              <button
+                type="button"
+                className="mini-btn accent"
+                data-testid="count-select-duplicates"
+                onClick={() => {
+                  onSelectIds(new Set(extraIds));
+                  const win = boundsOfEntities(doc, extraIds);
+                  if (win && onZoomWindow) onZoomWindow(win[0], win[1]);
+                  onLog([`COUNT: Selected ${extraIds.length} extra stacked copy/copies — press Delete to remove them.`]);
+                  onClose();
+                }}
+              >
+                Select the extra copies ({extraIds.length})
+              </button>
+            </div>
+          </div>
+        )}
+        <div style={{ maxHeight: 240, overflowY: 'auto' }}>
+          <table className="help-table">
+            <thead><tr><th>Item</th><th>Kind</th><th>Qty</th><th /></tr></thead>
+            <tbody>
+              {report.items.map((it) => (
+                <tr key={`${it.kind}:${it.key}`}>
+                  <td><strong>{it.kind === 'block' ? it.key : it.label}</strong>{it.warning ? <span className="warn-chip" title={it.warning}> ⚠</span> : null}</td>
+                  <td>{it.kind === 'block' ? 'Block' : 'Object'}</td>
+                  <td>{it.count}</td>
+                  <td>
+                    <button
+                      type="button"
+                      className="mini-btn"
+                      onClick={() => {
+                        onSelectIds(new Set(it.entityIds));
+                        onLog([`COUNT: Selected ${it.count} × ${it.kind === 'block' ? `block ${it.key}` : it.label}.`]);
+                        onClose();
+                      }}
+                    >
+                      Select
+                    </button>
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      </div>
+      <div className="modal-footer">
+        <button type="button" className="btn-secondary" onClick={onClose}>Close</button>
+        <OpenDrawingButton doc={doc} onClose={onClose} onRunHostAction={onRunHostAction} />
+        <button type="button" className="btn-primary" data-testid="count-place-table" disabled={report.items.length === 0} onClick={placeTable}>
+          Place Count Table on Canvas →
+        </button>
+      </div>
+    </>
+  );
+};
+
+// =============================================================================================
+// BOM / parts list (DATAEXTRACTION)
+// =============================================================================================
+
+export const BomDialog: React.FC<CompareDataDialogProps> = ({
+  doc, selectedIds, onClose, onLog, onDownloadBlob, onStartPlaceTable, onCommitDoc, onStartDialogPick, onRunHostAction, onSelectIds, onZoomWindow,
+}) => {
+  const hasSelection = selectedIds.size > 0;
+  const [useSelection, setUseSelection] = useState(hasSelection);
+  // Objects picked on the canvas arrive with (or just after) the dialog: follow a new selection.
+  useEffect(() => { if (selectedIds.size > 0) setUseSelection(true); }, [selectedIds]);
+  const [groupBy, setGroupBy] = useState<BomGroupBy>('blockAndAttributes');
+  const [includeHidden, setIncludeHidden] = useState(false);
+  const [blocksOnlyChoice, setBlocksOnlyChoice] = useState<boolean | null>(null);
+  const [blockFilter, setBlockFilter] = useState<Set<string> | null>(null);
+  const defaultSep = useDefaultSeparator();
+  const [separator, setSeparator] = useState<',' | ';'>(defaultSep);
+  const scopeIds = useSelection && hasSelection ? selectedIds : undefined;
+  // Another scope has other block types: a filter from the old scope could hide everything with no way back.
+  useEffect(() => setBlockFilter(null), [scopeIds]);
+  const bom = useMemo(
+    () => buildBom(doc, {
+      ids: scopeIds,
+      includeHidden,
+      groupBy,
+      ...(blocksOnlyChoice !== null ? { blocksOnly: blocksOnlyChoice } : {}),
+      ...(blockFilter ? { blockNames: blockFilter } : {}),
+    }),
+    [doc, scopeIds, includeHidden, groupBy, blocksOnlyChoice, blockFilter],
+  );
+  const blocksOnly = blocksOnlyChoice ?? bom.hasBlocks;
+  const [columnKeys, setColumnKeys] = useState<string[] | null>(null);
+  // Re-seed the chosen columns whenever the available columns change (new scope / attributes).
+  const columnSig = bom.columns.map((c) => c.key).join('|');
+  useEffect(() => { setColumnKeys(null); }, [columnSig]);
+  const chosen = columnKeys ?? bom.defaultColumnKeys;
+  const chosenCols = bom.columns.filter((c) => chosen.includes(c.key));
+
+  const toggleColumn = (key: string) => {
+    const set = new Set(chosen);
+    if (set.has(key)) set.delete(key);
+    else set.add(key);
+    setColumnKeys(bom.columns.map((c) => c.key).filter((k) => set.has(k)));
+  };
+  const skippedParts = [
+    bom.skipped.hidden > 0 ? `${bom.skipped.hidden} on hidden layers` : '',
+    bom.skipped.empty > 0 ? `${bom.skipped.empty} empty/zero-length` : '',
+    bom.skipped.notBlock > 0 ? `${bom.skipped.notBlock} non-block objects` : '',
+    bom.skipped.otherBlock > 0 ? `${bom.skipped.otherBlock} other blocks` : '',
+  ].filter(Boolean);
+  const totalQty = bom.rows.reduce((n, r) => n + Number(r.values.qty || 0), 0);
+  const fileBase = doc.name.replace(/[\\/:*?"<>|]+/g, '_');
+
+  return (
+    <>
+      <div className="modal-header">
+        <h3>Parts List / BOM (DATAEXTRACTION)</h3>
+        <button type="button" onClick={onClose} aria-label="Close dialog" title="Close (Esc)">✕</button>
+      </div>
+      <div className="modal-body bom-body">
+        <EmptyDrawingNote doc={doc} />
+        <div className="scope-row" role="radiogroup" aria-label="Objects to list">
+          <label><input type="radio" name="bom-scope" checked={!useSelection || !hasSelection} onChange={() => setUseSelection(false)} /> Whole drawing</label>
+          <label title={hasSelection ? undefined : 'Select objects first, or use "Pick objects on canvas"'}>
+            <input type="radio" name="bom-scope" data-testid="bom-scope-selection" disabled={!hasSelection} checked={useSelection && hasSelection} onChange={() => setUseSelection(true)} /> Selected objects ({selectedIds.size})
+          </label>
+          {onStartDialogPick && (
+            <button type="button" className="mini-btn" data-testid="bom-pick-btn" onClick={() => { onClose(); onStartDialogPick('extract'); }}>Pick objects on canvas →</button>
+          )}
+        </div>
+        <div className="bom-options">
+          <label>
+            Rows:
+            <select value={groupBy} onChange={(e) => setGroupBy(e.target.value as BomGroupBy)}>
+              <option value="blockAndAttributes">One row per block + attribute values (with Qty)</option>
+              <option value="block">One row per block name (with Qty)</option>
+              <option value="none">One row per object</option>
+            </select>
+          </label>
+          {bom.hasBlocks && (
+            <label className="checkbox-row">
+              <input type="checkbox" checked={blocksOnly} onChange={(e) => setBlocksOnlyChoice(e.target.checked)} /> Blocks only (skip lines, walls, text…)
+            </label>
+          )}
+          <label className="checkbox-row">
+            <input type="checkbox" checked={includeHidden} onChange={(e) => setIncludeHidden(e.target.checked)} /> Include objects on hidden layers
+          </label>
+        </div>
+        {bom.blockNames.length > 1 && (
+          <fieldset className="bom-fieldset">
+            <legend>Block types</legend>
+            {bom.blockNames.map((n) => (
+              <label key={n} className="chip-check">
+                <input
+                  type="checkbox"
+                  checked={!blockFilter || blockFilter.has(n)}
+                  onChange={(e) => {
+                    const next = new Set(blockFilter ?? bom.blockNames);
+                    if (e.target.checked) next.add(n);
+                    else next.delete(n);
+                    setBlockFilter(next.size === bom.blockNames.length ? null : next);
+                  }}
+                />
+                {n}
+              </label>
+            ))}
+          </fieldset>
+        )}
+        <fieldset className="bom-fieldset">
+          <legend>Columns</legend>
+          {bom.columns.map((c) => (
+            <label key={c.key} className="chip-check">
+              <input type="checkbox" checked={chosen.includes(c.key)} onChange={() => toggleColumn(c.key)} />
+              {c.kind === 'attribute' ? <em>{c.label}</em> : c.label}
+            </label>
+          ))}
+        </fieldset>
+        <p className="prop-hint" data-testid="bom-summary">
+          <strong>{bom.rows.length}</strong> {bom.rows.length === 1 ? 'row' : 'rows'}, <strong>{totalQty}</strong> {totalQty === 1 ? 'object' : 'objects'} in total.
+          {skippedParts.length > 0 && <> Not listed: {skippedParts.join(', ')}.</>}
+        </p>
+        {bom.stackedCopyIds.length > 0 && (
+          <div className="warning-box" role="alert" data-testid="bom-stacked-warning">
+            ⚠ Qty includes {bom.stackedCopyIds.length} {bom.stackedCopyIds.length === 1 ? 'extra copy' : 'extra copies'} stacked on identical blocks.
+            <div className="mini-row">
+              <button
+                type="button"
+                className="mini-btn accent"
+                onClick={() => {
+                  onSelectIds(new Set(bom.stackedCopyIds));
+                  const win = boundsOfEntities(doc, bom.stackedCopyIds);
+                  if (win && onZoomWindow) onZoomWindow(win[0], win[1]);
+                  onLog([`DATAEXTRACTION: Selected ${bom.stackedCopyIds.length} stacked copy/copies — press Delete to remove them, then open the parts list again.`]);
+                  onClose();
+                }}
+              >
+                Select the extra copies ({bom.stackedCopyIds.length})
+              </button>
+            </div>
+          </div>
+        )}
+        {bom.rows.length > BOM_TABLE_MAX_ROWS && (
+          <p className="warning-box" role="status">
+            The table placed on the drawing holds the first {BOM_TABLE_MAX_ROWS} of {bom.rows.length} rows. Download CSV for the complete list.
+          </p>
+        )}
+        {bom.rows.length > 100 && <p className="prop-hint">The preview below shows the first 100 rows.</p>}
+        <div style={{ maxHeight: 220, overflowY: 'auto' }}>
+          <table className="help-table" data-testid="bom-table">
+            <thead><tr>{chosenCols.map((c) => <th key={c.key}>{c.label}</th>)}</tr></thead>
+            <tbody>
+              {bom.rows.slice(0, 100).map((r) => (
+                <tr key={r.entityIds[0]}>
+                  {chosenCols.map((c) => <td key={c.key}>{String(r.values[c.key] ?? '')}</td>)}
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      </div>
+      <div className="modal-footer bom-footer">
+        <label className="inline-label" title="Danish/European Excel uses ; between columns">
+          CSV separator
+          <select value={separator} onChange={(e) => setSeparator(e.target.value as ',' | ';')}>
+            <option value=";">; (Excel, comma decimals)</option>
+            <option value=",">, (standard)</option>
+          </select>
+        </label>
+        <OpenDrawingButton doc={doc} onClose={onClose} onRunHostAction={onRunHostAction} />
+        <button
+          type="button"
+          className="btn-secondary"
+          disabled={bom.rows.length === 0 || chosenCols.length === 0}
+          onClick={() => {
+            const csv = bomToCsv(bom, chosen, separator);
+            onDownloadBlob(new Blob([csv], { type: 'text/csv;charset=utf-8' }), `${fileBase}_parts_list.csv`);
+            onLog([`DATAEXTRACTION: Saved parts list with ${bom.rows.length} row(s) to "${fileBase}_parts_list.csv".`]);
+          }}
+        >
+          Download CSV
+        </button>
+        <button
+          type="button"
+          className="btn-primary"
+          data-testid="bom-place-table"
+          disabled={bom.rows.length === 0 || chosenCols.length === 0}
+          onClick={() => {
+            const tbl = bomToTable(bom, chosen, doc, { x: 0, y: 0 });
+            if (bom.rows.length > BOM_TABLE_MAX_ROWS) {
+              onLog([`DATAEXTRACTION: The table holds the first ${BOM_TABLE_MAX_ROWS} of ${bom.rows.length} rows — the CSV has all of them.`]);
+            }
+            if (onStartPlaceTable) onStartPlaceTable(tbl, 'Parts list table');
+            else {
+              const place = { x: Math.round(doc.camera.x), y: Math.round(doc.camera.y) };
+              onCommitDoc((d) => ({ ...d, entities: [...d.entities, { ...tbl, position: place }] }), true);
+              onLog([`DATAEXTRACTION: Inserted parts list table at (${place.x}, ${place.y}).`]);
+            }
+            onClose();
+          }}
+        >
+          Place Table on Canvas →
+        </button>
+      </div>
+    </>
+  );
+};
+
+// =============================================================================================
+// Review Trace
+// =============================================================================================
+
+function nextTraceName(traces: readonly TraceOverlay[]): string {
+  const used = new Set(traces.map((t) => t.name));
+  let n = traces.length + 1;
+  while (used.has(`Review ${n}`)) n++;
+  return `Review ${n}`;
+}
+
+export const TraceDialog: React.FC<CompareDataDialogProps> = ({ doc, onClose, onCommitDoc, onLog }) => {
+  const traces = doc.traces ?? [];
+  const [name, setName] = useState('');
+  const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
+  const suggested = nextTraceName(traces);
+  return (
+    <>
+      <div className="modal-header">
+        <h3>Review Trace — comment layer (TRACE)</h3>
+        <button type="button" onClick={onClose} aria-label="Close dialog" title="Close (Esc)">✕</button>
+      </div>
+      <div className="modal-body">
+        <p className="prop-hint">
+          A review trace is a comment layer on top of the drawing. While it is active, everything you draw (lines,
+          clouds, text) goes into the comment layer in red, and the drawing itself is never changed. Click
+          <strong> Exit Trace</strong> in the blue bar when you are done.
+        </p>
+        <div style={{ display: 'flex', gap: 6, marginBottom: 8 }}>
+          <input
+            type="text"
+            style={{ flex: 1 }}
+            value={name}
+            placeholder={`Name (e.g. ${suggested})`}
+            aria-label="Name of the new review trace"
+            onChange={(e) => setName(e.target.value)}
+          />
+          <button
+            type="button"
+            className="btn-primary"
+            data-testid="trace-new-btn"
+            onClick={() => {
+              // Strictly non-destructive: NEVER remove or move base-drawing entities into a Trace!
+              const tr: TraceOverlay = {
+                id: createId('trace'),
+                name: name.trim() || suggested,
+                author: 'Reviewer',
+                createdAt: new Date().toISOString(),
+                visible: true,
+                entities: [],
+              };
+              onCommitDoc((d) => ({ ...d, traces: [...(d.traces ?? []), tr], activeTraceId: tr.id }), true);
+              onLog([`TRACE: Started review layer "${tr.name}". Draw your comments now — click Exit Trace in the blue bar when done.`]);
+              onClose();
+            }}
+          >
+            + New & Start Drawing
+          </button>
+        </div>
+        {traces.length === 0 ? (
+          <p className="prop-hint">No review traces yet.</p>
+        ) : (
+          traces.map((tr) => {
+            const isActive = doc.activeTraceId === tr.id;
+            return (
+              <div key={tr.id} className="layer-card trace-layer-row">
+                <span className="trace-layer-name"><strong>{tr.name}</strong> ({tr.entities.length} {tr.entities.length === 1 ? 'comment' : 'comments'}{tr.author && tr.author !== 'Reviewer' ? ` by ${tr.author}` : ''}){isActive ? ' · DRAWING NOW' : ''}</span>
+                <div className="trace-layer-actions">
+                  <button
+                    type="button"
+                    className={`mini-btn ${isActive ? 'accent' : ''}`}
+                    title={isActive ? 'Stop drawing into this comment layer' : 'Draw more comments into this layer'}
+                    onClick={() => {
+                      // Drawing on a layer you cannot see makes no sense: Draw On also shows the layer.
+                      onCommitDoc((d) => ({
+                        ...d,
+                        activeTraceId: isActive ? null : tr.id,
+                        traces: isActive ? d.traces : (d.traces ?? []).map((t) => (t.id === tr.id ? { ...t, visible: true } : t)),
+                      }), false);
+                      if (!isActive) onClose();
+                    }}
+                  >
+                    {isActive ? 'Exit Trace' : 'Draw On'}
+                  </button>
+                  <button
+                    type="button"
+                    className={`mini-btn ${tr.visible ? 'accent' : ''}`}
+                    aria-pressed={tr.visible}
+                    title={tr.visible ? 'Hide this comment layer' : 'Show this comment layer'}
+                    onClick={() => onCommitDoc((d) => ({
+                      ...d,
+                      // Hiding the layer you draw on also stops drawing on it.
+                      activeTraceId: tr.visible && d.activeTraceId === tr.id ? null : d.activeTraceId,
+                      traces: (d.traces ?? []).map((t) => (t.id === tr.id ? { ...t, visible: !t.visible } : t)),
+                    }), false)}
+                  >
+                    {tr.visible ? 'Shown' : 'Hidden'}
+                  </button>
+                  <button
+                    type="button"
+                    className={confirmDeleteId === tr.id ? 'mini-btn trace-delete-confirm' : 'mini-btn'}
+                    aria-label={`Delete review trace ${tr.name}`}
+                    title="Delete this comment layer (Ctrl+Z to undo)"
+                    onClick={() => {
+                      if (tr.entities.length > 0 && confirmDeleteId !== tr.id) { setConfirmDeleteId(tr.id); return; }
+                      setConfirmDeleteId(null);
+                      onCommitDoc((d) => ({
+                        ...d,
+                        activeTraceId: d.activeTraceId === tr.id ? null : d.activeTraceId,
+                        traces: (d.traces ?? []).filter((t) => t.id !== tr.id),
+                      }), true);
+                      onLog([`TRACE: Deleted review layer "${tr.name}" with ${tr.entities.length} comment(s). Ctrl+Z brings it back.`]);
+                    }}
+                  >
+                    {confirmDeleteId === tr.id ? `Delete ${tr.entities.length} ${tr.entities.length === 1 ? 'comment' : 'comments'}?` : "×"}
+                  </button>
+                </div>
+              </div>
+            );
+          })
+        )}
+      </div>
+      <div className="modal-footer">
+        <button type="button" className="btn-secondary" onClick={onClose}>Close</button>
+      </div>
+    </>
+  );
+};
+
+// =============================================================================================
+// Pre-export check (PREEXPORTAUDIT)
+// =============================================================================================
+
+export const PreflightDialog: React.FC<CompareDataDialogProps> = ({ doc, onClose, onCommitDoc, onLog, onSelectIds, onZoomWindow }) => {
+  const cats = getPreExportCheck(doc);
+  const [confirmAudit, setConfirmAudit] = useState(false);
+  const traceActive = Boolean(doc.activeTraceId);
+  // One plan for both the confirmation text and the repair: exactly the listed objects are deleted.
+  const audit = useMemo(() => (confirmAudit ? planAudit(doc) : null), [confirmAudit, doc]);
+  const confirmRef = useRef<HTMLDivElement | null>(null);
+  useEffect(() => { if (confirmAudit) confirmRef.current?.scrollIntoView({ block: 'nearest' }); }, [confirmAudit]);
+  const problems = cats.filter((c) => c.count > 0 && c.key !== 'hidden');
+
+  const show = (c: PreflightCategory) => {
+    onSelectIds(new Set(c.entityIds));
+    const win = boundsOfEntities(doc, c.entityIds, c.points);
+    if (win && onZoomWindow) onZoomWindow(win[0], win[1]);
+    onLog([c.entityIds.length > 0
+      ? `PREEXPORTAUDIT: ${c.title}: selected ${c.entityIds.length} object(s).`
+      : `PREEXPORTAUDIT: ${c.title}: zoomed to ${c.points.length} place(s).`]);
+    onClose();
+  };
+  const traceMessage = 'A review trace is active. Exit it first to change the drawing.';
+  const commitFix = (action: PreflightFix, explanation: string, plan?: AuditPlan) => {
+    let result: ReturnType<typeof applyPreflightFix> | undefined;
+    let blockedReason: string | undefined;
+    onCommitDoc((live) => {
+      blockedReason = live.activeTraceId ? traceMessage
+        : plan && live !== doc ? 'The drawing changed. Review the repair list again before applying it.'
+        : undefined;
+      result = blockedReason ? undefined : applyPreflightFix(live, action, plan);
+      return result?.changed ? result.doc : live;
+    }, true, {
+      onOutcome: (applied) => {
+        if (applied && result) {
+          onLog([`PREEXPORTAUDIT: ${result.log} (Ctrl+Z to undo)`]);
+        } else if (blockedReason) {
+          onLog([`PREEXPORTAUDIT: ${blockedReason}`]);
+        } else if (result?.changed === 0) {
+          onLog([`PREEXPORTAUDIT: Nothing changed. ${explanation}`]);
+        }
+      },
+    });
+  };
+  const fix = (c: PreflightCategory) => {
+    if (!c.fix) return;
+    if (doc.activeTraceId) {
+      onLog([`PREEXPORTAUDIT: ${traceMessage}`]);
+      return;
+    }
+    if (c.fix === 'audit') { setConfirmAudit(true); return; }
+    commitFix(c.fix, c.explanation);
+  };
+
+  return (
+    <>
+      <div className="modal-header">
+        <h3>Check Drawing Before Export (PREEXPORTAUDIT)</h3>
+        <button type="button" onClick={onClose} aria-label="Close dialog" title="Close (Esc)">✕</button>
+      </div>
+      <div className="modal-body preflight-body">
+        <p className="prop-hint" data-testid="preflight-summary">
+          {problems.length === 0
+            ? '✓ No problems found. The drawing is ready to send or export.'
+            : `${problems.length} ${problems.length === 1 ? 'item' : 'items'} to check before you send or export. Nothing changes until you choose a fix.`}
+        </p>
+        {traceActive && (
+          <p className="warning-box" data-testid="preflight-trace-active">
+            A review trace is active. The fix buttons change the drawing itself — exit the trace first (blue banner on the canvas).
+          </p>
+        )}
+        <ul className="preflight-list">
+          {cats.map((c) => (
+            <li key={c.key} className={c.count > 0 && c.key !== 'hidden' ? 'has-issue' : ''} data-testid={`preflight-${c.key}`}>
+              <div className="preflight-head">
+                <span className="preflight-badge">{c.count > 0 ? c.count : '✓'}</span>
+                <strong>{c.title}</strong>
+              </div>
+              <div className="preflight-text">{c.explanation}</div>
+              {c.count > 0 && (
+                <div className="mini-row">
+                  {c.key !== 'hidden' && (c.entityIds.length > 0 || c.points.length > 0) && (
+                    <button type="button" className="mini-btn" onClick={() => show(c)}>Select & zoom</button>
+                  )}
+                  {c.fix && <button type="button" className="mini-btn accent" disabled={traceActive} title={traceActive ? 'Exit the review trace first' : undefined} onClick={() => fix(c)}>{c.fixLabel}</button>}
+                </div>
+              )}
+            </li>
+          ))}
+        </ul>
+        {confirmAudit && audit && (
+          <div ref={confirmRef} className="warning-box" role="alertdialog" aria-label="Confirm repair" data-testid="preflight-audit-confirm">
+            {audit.repairs.length > 0 && <p><strong>Will be repaired ({audit.repairs.length}):</strong></p>}
+            <ul className="preflight-confirm-list">{audit.repairs.map((i, n) => <li key={`r${n}`}>{i.text}</li>)}</ul>
+            {audit.deletions.length > 0 && <p><strong>Will be deleted ({audit.deletions.length}):</strong></p>}
+            <ul className="preflight-confirm-list" data-testid="preflight-audit-deletions">{audit.deletions.map((i, n) => <li key={`d${n}`}>{i.text}</li>)}</ul>
+            {(audit.locked?.length ?? 0) > 0 && (
+              <p data-testid="preflight-audit-locked">Not deleted ({audit.locked!.length}): on locked layers — unlock the layer and check again.</p>
+            )}
+            <div className="mini-row">
+              <button
+                type="button"
+                className="btn-primary"
+                disabled={audit.repairs.length + audit.deletions.length === 0}
+                onClick={() => {
+                  commitFix('audit', 'Review the remaining locked objects in the repair list.', audit);
+                  setConfirmAudit(false);
+                }}
+              >
+                Repair now
+              </button>
+              <button type="button" className="btn-secondary" onClick={() => setConfirmAudit(false)}>Cancel</button>
+            </div>
+          </div>
+        )}
+      </div>
+      <div className="modal-footer">
+        <button type="button" className="btn-primary" onClick={onClose}>Close</button>
+      </div>
+    </>
+  );
+};

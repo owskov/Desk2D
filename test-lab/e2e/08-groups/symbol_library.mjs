@@ -847,6 +847,8 @@ export default {
         });
         const doc = await getActiveDoc(page);
         const tag = (name) => inserts(doc).find((ins) => ins.attributes?.TAG === name);
+        // The palette changes the canvas width. Take the baseline from the expanded, repainted canvas.
+        await waitRaf(page);
         const before = [await sceneSnapshot(), await sceneSnapshot()];
         await annotateTool(/^Connect Wire$/i);
         for (const [from, fromPin, to, toPin] of [['F1', '2', 'S1', '1'], ['S1', '1', 'H1', 'X1'], ['F1', '2', 'H1', 'X2']]) {

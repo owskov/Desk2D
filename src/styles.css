@@ -7215,6 +7215,97 @@ html, body, #root {
   outline: 2px solid var(--focus);
 }
 
+/* ---- compare_data_qa: DWG Compare result card, BOM / Count / Pre-export dialogs ---- */
+.compare-results-panel {
+  position: absolute;
+  top: 56px;
+  right: 12px;
+  z-index: 16;
+  width: min(340px, calc(100% - 24px));
+  max-height: calc(100% - 72px);
+  overflow-y: auto;
+  background: var(--bg-banner);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  padding: 10px 12px;
+  color: var(--text-main);
+  font-size: 12px;
+  box-shadow: 0 8px 28px rgba(0, 0, 0, 0.35);
+  cursor: default;
+}
+.compare-results-head { display: flex; justify-content: space-between; align-items: center; margin-bottom: 4px; }
+.compare-results-names { display: flex; flex-direction: column; gap: 2px; color: var(--text-muted); margin-bottom: 6px; }
+.compare-results-names span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.compare-legend { list-style: none; margin: 0 0 8px; padding: 0; display: flex; flex-direction: column; gap: 3px; }
+.compare-legend .swatch { display: inline-block; width: 10px; height: 10px; border-radius: 2px; margin-right: 6px; vertical-align: -1px; }
+.compare-legend .muted { color: var(--text-muted); }
+.compare-filter-row, .compare-action-row { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 6px; }
+.compare-filter-row .mini-btn, .compare-action-row .mini-btn { min-width: max-content; white-space: nowrap; }
+/* Leave a usable canvas when the side drawers, Compare and the parametric panel share a small window. */
+@media (max-width: 1000px) {
+  .cad-workspace:has(.compare-results-panel) {
+    --compare-drawer-width: min(220px, calc(100vw - 40px));
+  }
+  .cad-workspace:has(.compare-results-panel) > .cad-dock-panel {
+    position: absolute;
+    top: 0;
+    bottom: 0;
+    z-index: 25;
+    width: var(--compare-drawer-width);
+    box-shadow: 0 8px 28px rgba(0, 0, 0, 0.45);
+  }
+  .cad-workspace:has(.compare-results-panel) > .left-dock { left: 0; }
+  .cad-workspace:has(.compare-results-panel) > .right-dock { right: 0; }
+  .cad-workspace:has(> .left-dock) { --compare-left-drawer: var(--compare-drawer-width); }
+  .cad-workspace:has(> .right-dock) { --compare-right-drawer: var(--compare-drawer-width); }
+  body:not(:has(.modal-docked-host)) .compare-results-panel {
+    right: min(calc(12px + var(--compare-right-drawer, 0px)), max(12px, calc(100% - 192px)));
+    width: min(340px, max(min(180px, calc(100% - 24px)), calc(100% - 24px - var(--compare-left-drawer, 0px) - var(--compare-right-drawer, 0px))));
+  }
+  body:has(.compare-results-panel) .modal-backdrop.modal-docked-host {
+    justify-content: flex-start;
+    padding-left: 14px;
+  }
+  .compare-results-panel { z-index: 26; }
+}
+.compare-import-btn { width: 100%; margin-top: 2px; }
+.compare-results-panel :is(.mini-btn, .btn-secondary):disabled {
+  background: var(--bg-panel-alt);
+  color: var(--text-muted);
+  border-color: var(--border);
+  cursor: not-allowed;
+  opacity: 0.65;
+}
+.compare-copy-note { margin: 4px 0 0; font-size: 11px; color: var(--text-muted, #94a3b8); }
+.compare-import-confirm { border-top: 1px solid var(--border); margin-top: 6px; padding-top: 6px; }
+.scope-row { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; margin-bottom: 8px; }
+.modal-body .scope-row label, .modal-body .checkbox-row, .modal-body .chip-check, .scope-row label, .checkbox-row, .chip-check { display: inline-flex; flex-direction: row; align-items: center; gap: 5px; cursor: pointer; font-size: 12px; color: var(--text-main); }
+.checkbox-row { margin-top: 6px; }
+.bom-options { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; margin-bottom: 6px; }
+.bom-fieldset { border: 1px solid var(--border); border-radius: 4px; padding: 4px 8px 6px; margin: 0 0 6px; display: flex; flex-wrap: wrap; gap: 4px 12px; }
+.bom-fieldset legend { font-size: 11px; color: var(--text-muted); padding: 0 4px; }
+.bom-footer button { white-space: nowrap; }
+.inline-label { display: inline-flex; align-items: center; gap: 6px; margin-right: auto; font-size: 12px; }
+.warning-box { background: rgba(251, 191, 36, 0.12); border: 1px solid #f59e0b; padding: 6px 8px; border-radius: 4px; font-size: 12px; margin-bottom: 8px; }
+.warning-box ul { margin: 2px 0 6px; padding-left: 18px; }
+.warn-chip { color: #f59e0b; }
+.trace-layer-row { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; margin-bottom: 4px; }
+.trace-layer-name { flex: 1 1 10rem; min-width: 0; overflow-wrap: anywhere; }
+.trace-layer-actions { display: flex; gap: 4px; max-width: 100%; }
+.trace-layer-actions .mini-btn { flex: 0 0 auto; white-space: nowrap; }
+.trace-layer-actions .trace-delete-confirm { height: auto; min-height: 20px; padding-block: 2px; }
+.preflight-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; max-height: 52vh; overflow-y: auto; }
+.preflight-list li { border: 1px solid var(--border); border-radius: 4px; padding: 6px 8px; }
+.preflight-confirm-list { max-height: 160px; overflow-y: auto; margin: 2px 0 6px; padding-left: 18px; }
+.preflight-list li.has-issue { border-color: #f59e0b; }
+.preflight-head { display: flex; align-items: center; gap: 8px; }
+.preflight-badge { min-width: 22px; text-align: center; border-radius: 10px; padding: 1px 6px; font-weight: 600; background: var(--bg-panel-alt); }
+.preflight-list li.has-issue .preflight-badge { background: #f59e0b; color: #1b1f24; }
+.preflight-text { color: var(--text-muted); font-size: 12px; margin: 3px 0 4px; }
+@media (max-width: 720px) {
+  .compare-results-panel { top: auto; bottom: 12px; right: 12px; max-height: 45%; }
+}
+
 /* Annotate > Rooms & Wiring below 1400 px: one slim slide-out button (the tab is full at 1280 px) */
 div.ribbon-smart-wide {
   display: flex;

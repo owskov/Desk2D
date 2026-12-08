@@ -287,6 +287,8 @@ export interface BaseEntity {
   id: string;
   /** Optional preserved DXF object handle (group code 5, uppercase hex) imported from DXF for HANDENT / ENTGET / DXFOUT round-trip. */
   dxfHandle?: string;
+  /** Largest |Z| the DXF/DWG import flattened away for this object (kept so PREEXPORTAUDIT can report Z-drift). */
+  importedZ?: number;
   type: string;
   layer: string;
   color: EntityColor;
@@ -1040,6 +1042,10 @@ export interface CadDocument {
   version: string;
   entities: CadEntity[];
   layers: Layer[];
+  /** Older project files recorded only the attribute and sequence-end handles. */
+  dxfAttributeHandles?: string[];
+  /** Occupied DXF handles that have no corresponding model-space object. */
+  dxfAuxiliaryHandles?: string[];
   currentLayer: string;
   blocks: Record<string, BlockDefinition>;
   dimStyle: DimStyle;

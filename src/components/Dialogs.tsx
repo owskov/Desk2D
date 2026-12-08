@@ -56,6 +56,7 @@ import { evaluateTableFormulas, HostHistoryState, parseCsvToTableData, UndoContr
 import type { InteractiveConstraintPickSpec } from '@parametric/index';
 import { computeTiledPdfGrid } from '@export/index';
 import { V3DialogName, V3Dialogs } from './V3Dialogs';
+import type { CompareSession } from './CompareResultsPanel';
 import { AnonBlocksSection, DynamicGripsSection } from './BlockXrefPanels';
 import type { ActiveCommandState } from '../engine/commandRunner';
 import type { WBlockRequest } from '../engine/blockXrefCommands';
@@ -111,7 +112,7 @@ export type ActiveDialog =
 const V3_DIALOG_SET = new Set<string>([
   'parameters', 'constraints', 'scripting', 'compare', 'count', 'extract',
   'palettes', 'tolerance', 'styles', 'xref', 'trace', 'layouts',
-  'spell', 'aliases', 'field', 'attributes', 'wireReport', 'wblock',
+  'spell', 'aliases', 'field', 'attributes', 'preflight', 'wireReport', 'wblock',
 ]);
 
 interface DialogsProps {
@@ -121,6 +122,8 @@ interface DialogsProps {
   feedbackInitialDescription?: string;
   doc: CadDocument;
   otherDocs: CadDocument[];
+  otherTabIds?: string[];
+  previousCompare?: CompareSession;
   selectedIds: Set<string>;
   cursorWorld: Point2D;
   onClose: () => void;
@@ -194,7 +197,11 @@ interface DialogsProps {
   onSaveView: (name: string) => void;
   onRestoreView: (cam: CameraState) => void;
   onDeleteView: (id: string) => void;
-  onCommitDoc: (patch: (d: CadDocument) => CadDocument, pushUndo?: boolean) => void;
+  onCommitDoc: (
+    patch: (d: CadDocument) => CadDocument,
+    pushUndo?: boolean,
+    opts?: { preFinalized?: boolean; onOutcome?: (applied: boolean) => void },
+  ) => void;
   onLog: (lines: string[]) => void;
   /** SUPERHATCH dialog → canvas steps (fill areas / pick item geometry) and direct fill of selected shapes. */
   onStartSuperHatchFill?: (opts: SuperHatchOptions, pending: Record<string, BlockDefinition>) => void;
@@ -220,6 +227,10 @@ interface DialogsProps {
   onUpdateUndoMeta?: (undoMeta: { undoGroupStarts?: number[]; undoMarks?: number[]; undoControl?: UndoControlMode; undoAuto?: boolean }) => void;
   onRegisterLispCommands: (cmds: Record<string, string>, nextEnv: Map<string, unknown>) => void;
   onSetCompareOverlay: (res: DwgCompareResult | null) => void;
+  onSetCompareSession?: (session: CompareSession | null) => void;
+  onStartPlaceTable?: (table: TableEntity, label: string) => void;
+  onZoomWindow?: (p1: Point2D, p2: Point2D) => void;
+  onStartDialogPick?: (dialog: 'extract' | 'count') => void;
   onDownloadBlob: (blob: Blob, filename: string) => void;
   onRunHostAction?: (action: string, overrideDoc?: CadDocument, keepDirty?: boolean) => void;
   onRunCommand?: (cmd: string) => void;
@@ -279,10 +290,18 @@ export const Dialogs: React.FC<DialogsProps> = (props) => {
     };
     focusStart();
     // A dialog opened from a canvas mouse-down loses focus to the browser's default mouse-down handling;
-    // put it back once (never moves focus that is already inside the dialog, so typing is never stolen).
+    // restore it once unless the user has since interacted with another control or the canvas.
+    const refocusGuard = new AbortController();
     const refocusRaf = window.requestAnimationFrame(() => {
+      refocusGuard.abort();
       if (!card.contains(document.activeElement)) focusStart();
     });
+    const cancelRefocus = () => {
+      window.cancelAnimationFrame(refocusRaf);
+      refocusGuard.abort();
+    };
+    document.addEventListener('pointerdown', cancelRefocus, { capture: true, signal: refocusGuard.signal });
+    document.addEventListener('keydown', cancelRefocus, { capture: true, signal: refocusGuard.signal });
 
     const onKeyDown = (e: KeyboardEvent) => {
       // Docked parametric panels are non-modal: no Tab focus trap.
@@ -301,7 +320,7 @@ export const Dialogs: React.FC<DialogsProps> = (props) => {
     };
     card.addEventListener('keydown', onKeyDown);
     return () => {
-      window.cancelAnimationFrame(refocusRaf);
+      cancelRefocus();
       card.removeEventListener('keydown', onKeyDown);
     };
   }, [dialog, isOwnedDialog]);
@@ -554,6 +573,8 @@ export const Dialogs: React.FC<DialogsProps> = (props) => {
             initialTab={props.dialogTab}
             doc={doc}
             otherDocs={props.otherDocs}
+            otherTabIds={props.otherTabIds}
+            previousCompare={props.previousCompare}
             selectedIds={selectedIds}
             cursorWorld={cursorWorld}
             onClose={onClose}
@@ -570,6 +591,10 @@ export const Dialogs: React.FC<DialogsProps> = (props) => {
             onUpdateUndoMeta={props.onUpdateUndoMeta}
             onRegisterLispCommands={props.onRegisterLispCommands}
             onSetCompareOverlay={props.onSetCompareOverlay}
+            onSetCompareSession={props.onSetCompareSession}
+            onStartPlaceTable={props.onStartPlaceTable}
+            onZoomWindow={props.onZoomWindow}
+            onStartDialogPick={props.onStartDialogPick}
             onDownloadBlob={props.onDownloadBlob}
             onRunHostAction={props.onRunHostAction}
             onEnterBedit={props.onEnterBedit}
