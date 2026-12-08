@@ -423,6 +423,7 @@ function isValidEntityRecord(e: unknown, depth = 0): boolean {
         (e.dataLinkMeta === undefined ||
           (isPlainObject(e.dataLinkMeta) &&
             typeof e.dataLinkMeta.sourceName === 'string' &&
+            (e.dataLinkMeta.sessionSourceId === undefined || typeof e.dataLinkMeta.sessionSourceId === 'string') &&
             (e.dataLinkMeta.format === 'csv' || e.dataLinkMeta.format === 'tsv' || e.dataLinkMeta.format === 'xlsx') &&
             (e.dataLinkMeta.sheetName === undefined || typeof e.dataLinkMeta.sheetName === 'string') &&
             (e.dataLinkMeta.lastSyncedAt === undefined || typeof e.dataLinkMeta.lastSyncedAt === 'string') &&
