@@ -836,7 +836,7 @@ export default {
         await closePalette();
         const doc = await getActiveDoc(page);
         const tag = (name) => inserts(doc).find((ins) => ins.attributes?.TAG === name);
-        const before = await sceneSnapshot();
+        const before = [await sceneSnapshot(), await sceneSnapshot()];
         await annotateTool(/^Connect Wire$/i);
         for (const [from, fromPin, to, toPin] of [['F1', '2', 'S1', '1'], ['S1', '1', 'H1', 'X1'], ['F1', '2', 'H1', 'X2']]) {
           const a = pinWorld(doc, tag(from), fromPin);
@@ -861,9 +861,9 @@ export default {
           assert(left.label.text === left.number && left.label.align === 'right' && left.label.position.x < left.x, 'Left branch text is not outside its own wire');
           assert(right.label.text === right.number && right.label.align === 'left' && right.label.position.x > right.x, 'Right branch text is not outside its own wire');
           if (beforePlacement) {
-            for (const { label } of branches) {
+            for (const [i, { label }] of branches.entries()) {
               const dx = (label.align === 'right' ? -1 : 1) * label.height;
-              assert(await changedScenePixels(beforePlacement, { x: label.position.x + dx, y: label.position.y + label.height / 2 }, 9) > 15, `${label.text} was not painted beside the wire`);
+              assert(await changedScenePixels(beforePlacement[i], { x: label.position.x + dx, y: label.position.y + label.height / 2 }, 9) > 15, `${label.text} was not painted beside the wire`);
             }
           }
         };
