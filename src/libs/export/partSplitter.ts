@@ -1251,7 +1251,7 @@ const PART_METADATA_PATTERNS = [...MATERIAL_PATTERNS, ...THICKNESS_PATTERNS, ...
 const NON_PARTNAME_WORD_RE =
   /^(?:galvaniseret|elgalv(?:aniseret)?|varmgalv(?:aniseret)?|galvanized|bukket|buk|bent|bend|malet|pulverlakeret|lakeret|painted|coated|anodiseret|anodized|laserskåret|laser|plasma|vandskåret|deburr|afgrat(?:et)?|svejset|welded|rustfri|rustfrit|syrefast|stål|steel|alu|aluminium|aluminum|materiale?|werkstoff|finish|note|bemærk|obs|rev\.?\s*[a-z0-9]*)$/i;
 const PART_PROCESS_RE = /^(?:bukkes|afgrates|afrundes|bores|sænkbores|skæres|svejses|deburr|entgraten|lasersk(?:æ|ae)res|laser[ -]cut|skal\s+(?:bukkes|afgrates|svejses)|bemærk|note)\b/i;
-const POSITION_RANGE_RE = /^(?:pos|item|part|emne|del)\.?\s*[:=#]?\s*\d+\s*(?:[-–—/]|til\b|to\b)\s*\d+(?=$|[\s:;,])/i;
+const POSITION_RANGE_RE = /^(?:pos|item|part|emne|del)\.?\s*[:=#]?\s*\d+(?:\s*(?:[-–—/,]|til\b|to\b)\s*\d+)+(?=$|[\s:;,])/i;
 
 function isPositionProcessNote(line: string, match: RegExpExecArray): boolean {
   const range = POSITION_RANGE_RE.exec(line);
@@ -2545,6 +2545,7 @@ export function analyzeSplitParts(
     };
 
     const ignoredTitleBlocks: BBox[] = [];
+    const ignoredOpenPartsLists: { bbox: BBox; layer: string }[] = [];
     const ignoredTitleDividers = new Set<string>();
     const ignoreOpenTitleCorners = (corners: readonly OpenTitleCorner[]) => {
       for (const { bbox, entityIds } of corners) {
@@ -2742,6 +2743,52 @@ export function analyzeSplitParts(
         (TITLE_LAYER_RE.test(layer) || (!hasPartLabel && titleFieldCount > 0));
     };
     const partsListBounds = new Set<BBox>();
+    const tableRowAnchors = titleEvidence.flatMap((text) => {
+      const line = text.cleanText.split('\n')[0].trim();
+      const position = PLATE_POSITION_RE.test(line) && PART_NAME_PATTERNS[0].exec(line);
+      return text.kind !== 'leader' && (position || /^\d+$/.test(line)) ? [text.origin ?? text.anchor] : [];
+    });
+    const hasTableRows = (bbox: BBox) => {
+      const firstRow = tableRowAnchors.find((anchor) => pointInBBox(anchor, bbox));
+      return firstRow !== undefined && tableRowAnchors.some((anchor) =>
+        Math.abs(firstRow.y - anchor.y) > SHEET_EDGE_TOLERANCE && pointInBBox(anchor, bbox));
+    };
+    const registerOpenPartsLists = (sheet: BBox, closed: readonly { bbox: BBox }[], ignoreByDefault: boolean) => {
+      const dividers = horizontalDividers.filter((line) => line.fixed > sheet.minY && line.fixed < sheet.maxY &&
+        line.start >= sheet.minX && line.end <= sheet.maxX && line.end - line.start < (sheet.maxX - sheet.minX) * 0.8);
+      for (const [index, top] of dividers.entries()) {
+        let bottom: SheetSegment | undefined;
+        for (let previous = index - 1; previous >= 0; previous--) {
+          const line = dividers[previous];
+          if (line.layer !== top.layer || top.fixed - line.fixed > (sheet.maxY - sheet.minY) * 0.22) break;
+          if (top.fixed > line.fixed + SHEET_EDGE_TOLERANCE && Math.abs(line.start - top.start) <= SHEET_EDGE_TOLERANCE &&
+              Math.abs(line.end - top.end) <= SHEET_EDGE_TOLERANCE) {
+            bottom = line;
+            break;
+          }
+        }
+        if (!bottom) continue;
+        const spacing = top.fixed - bottom.fixed;
+        const bbox = {
+          minX: top.start,
+          maxX: top.end,
+          minY: Math.max(sheet.minY, bottom.fixed - spacing),
+          maxY: Math.min(sheet.maxY, top.fixed + spacing),
+        };
+        if (!isSmallSheetRectangle(bbox, (bbox.maxX - bbox.minX) * (bbox.maxY - bbox.minY), sheet) ||
+            closed.some((region) => bboxContainsBBox(region.bbox, bbox)) ||
+            getTitleTextEvidence({ ...bbox, minY: top.fixed }).columnCount < 3 ||
+            !hasTableRows({ ...bbox, maxY: top.fixed })) continue;
+        const entityIds = [...new Set([...bottom.entityIds, ...top.entityIds])].sort();
+        const id = `frame-table-${entityIds.join('|')}`;
+        if (frames.some((frame) => frame.id === id)) continue;
+        const ignored = overrides.frameIgnoreOverrides?.[id] ?? ignoreByDefault;
+        if (entityIds.some((entityId) => workingEntById.has(entityId))) {
+          frames.push({ id, entityIds, bbox, enclosedPartCount: 0, ignored, reasonCode: 'parts-list', reason: 'Parts list' });
+        }
+        if (ignored) ignoredOpenPartsLists.push({ bbox, layer: top.layer });
+      }
+    };
     const findSheetTitleRegions = <T extends { bbox: BBox; area: number; loop: { layer: string } }>(
       sheet: BBox, contours: readonly T[],
     ) => {
@@ -2756,13 +2803,19 @@ export function analyzeSplitParts(
       const { width, height } = bboxSize(sheet);
       for (const candidate of candidates) {
         const { bbox } = candidate;
+        const columns = getTitleTextEvidence(bbox).columnCount;
+        if (columns >= 3 && hasTableRows(bbox)) {
+          if (!closed.includes(candidate)) closed.push(candidate);
+          partsListBounds.add(bbox);
+          continue;
+        }
         if (titleBounds.includes(bbox)) continue;
         const adjoinsTitle = titleBounds.some((title) => {
           const verticalGap = Math.max(bbox.minY - title.maxY, title.minY - bbox.maxY);
           return verticalGap >= -SHEET_EDGE_TOLERANCE && verticalGap <= 0.03 * height &&
             Math.abs(bbox.minX - title.minX) <= 0.02 * width && Math.abs(bbox.maxX - title.maxX) <= 0.02 * width;
         });
-        if (adjoinsTitle && getTitleTextEvidence(bbox).columnCount >= 2) {
+        if (adjoinsTitle && columns >= 2) {
           closed.push(candidate);
           partsListBounds.add(bbox);
         }
@@ -2776,6 +2829,7 @@ export function analyzeSplitParts(
       const regions = findSheetTitleRegions(sheet, [...rootLoops, ...hiddenContours]);
       if (profile.ignoreEnclosingFrames) ignoreOpenTitleCorners(regions.open);
       for (const { bbox } of regions.closed) contextualTitleBounds.add(bbox);
+      registerOpenPartsLists(sheet, regions.closed, profile.ignoreEnclosingFrames);
     }
 
     const recordedFrameLoops = new Set<number>();
@@ -2871,6 +2925,7 @@ export function analyzeSplitParts(
         reasonCode: ev.reasonCode,
         reason: ev.reason,
       });
+      if (isRectangular(node)) registerOpenPartsLists(node.bbox, annotations.closed, ignored);
       if (ignored) {
         ignoredFrameLoopIdxs.add(loopIdx);
         ignoreOpenTitleCorners(annotations.open);
@@ -2911,8 +2966,9 @@ export function analyzeSplitParts(
           matchesPaperSize(width, height, doc.settings.units)))) hiddenSheetTextBounds.push(bbox);
       }
     }
-    if (ignoredTitleBlocks.length > 0) {
-      texts = texts.filter((t) => !ignoredTitleBlocks.some((bb) => pointInBBox(t.origin ?? t.anchor, bb, 0)));
+    if (ignoredTitleBlocks.length > 0 || ignoredOpenPartsLists.length > 0) {
+      const ignoredTextBounds = [...ignoredTitleBlocks, ...ignoredOpenPartsLists.map(({ bbox }) => bbox)];
+      texts = texts.filter((t) => !ignoredTextBounds.some((bb) => pointInBBox(t.origin ?? t.anchor, bb, 0)));
     }
 
     // Collect top-level parts from the containment tree (keeping concentric countersink inner circles attached to their parent plate!)
@@ -3036,6 +3092,8 @@ export function analyzeSplitParts(
       const bb = entityBBox(ent, workingDoc);
       if (!isBBoxValid(bb)) continue;
       if (ignoredTitleBlocks.some((title) => bboxContainsBBox(title, bb, 1e-3))) continue;
+      if (ignoredOpenPartsLists.some(({ bbox, layer }) =>
+        ent.layer.toUpperCase() === layer && bboxContainsBBox(bbox, bb, SHEET_EDGE_TOLERANCE))) continue;
       const center = bboxCenter(bb);
       if (ignoredTitleDividers.has(ent.id) && !workingClusters.some((cluster) =>
         bboxContainsBBox(cluster.bbox, bb) && cluster.outerPolygon && pointInPolygon(center, cluster.outerPolygon))) continue;
@@ -3316,6 +3374,8 @@ export function analyzeSplitParts(
     frame.reasonCode !== 'title-block' && frame.reasonCode !== 'parts-list').map(({ bbox }) => bbox)];
   const isOnPart = (point: Point2D) => workingClusters.some((cluster) =>
     cluster.outerPolygon && pointInsideOrOnPolygon(point, cluster.outerPolygon));
+  const maxStackDist = effectiveSearchDistance * 1.35;
+  const rowSpacingFloor = 25 / (UNIT_TO_MM[doc.settings.units] ?? 1);
   const edgePositionRows = texts.flatMap((text) => {
     if (text.kind !== 'text' && text.kind !== 'mtext') return [];
     if (!PLATE_POSITION_RE.test(text.cleanText) || !PART_NAME_PATTERNS[0].test(text.cleanText)) return [];
@@ -3326,12 +3386,15 @@ export function analyzeSplitParts(
       Math.max(4 * height, (bbox.maxX - bbox.minX) * 0.1));
     if (!sheet || isOnPart(point)) return [];
     let nearest: WorkingPartCluster | undefined;
-    let nearestDistance = effectiveSearchDistance;
+    let nearestDistance = maxStackDist;
+    let nearestOriginDistance = Infinity;
     for (const cluster of workingClusters) {
-      const distance = pointToBBoxDistance(point, cluster.bbox);
-      if (distance < nearestDistance) {
+      const distance = bboxDistance(text.bbox, cluster.bbox);
+      const originDistance = pointToBBoxDistance(point, cluster.bbox);
+      if (distance < nearestDistance || (distance === nearestDistance && originDistance < nearestOriginDistance)) {
         nearest = cluster;
         nearestDistance = distance;
+        nearestOriginDistance = originDistance;
       }
     }
     return nearest ? [{ text, point, height, sheet, nearest }] : [];
@@ -3344,7 +3407,8 @@ export function analyzeSplitParts(
       if (row.sheet !== other.sheet || row.text.layer !== other.text.layer || row.nearest !== other.nearest) continue;
       const height = Math.max(row.height, other.height);
       const spacing = Math.abs(row.point.y - other.point.y);
-      if (Math.abs(row.point.x - other.point.x) > height || spacing <= height) continue;
+      if (Math.abs(row.point.x - other.point.x) > height || spacing <= height ||
+          spacing > Math.max(8 * height, rowSpacingFloor)) continue;
       // Separate parts can have their own aligned labels. Stacked rows competing for
       // the same contour at the margin are a sheet table rather than two part labels.
       stackedSheetRows.add(row.text.id);
@@ -3385,7 +3449,8 @@ export function analyzeSplitParts(
     const verticalEdge = Math.min(anchor.x - bbox.minX, bbox.maxX - anchor.x);
     // A row running along the sheet margin needs a nearby part in the same
     // column. A fitting caption can start slightly outside its part's edge.
-    return horizontalEdge < verticalEdge && !workingClusters.some(({ bbox: partBounds }) => {
+    const nearHorizontalEdge = horizontalEdge <= verticalEdge || horizontalEdge <= 6 * height;
+    return nearHorizontalEdge && !workingClusters.some(({ bbox: partBounds }) => {
       if (pointToBBoxDistance(anchor, partBounds) <= horizontalEdge) return true;
       if (bboxDistance(t.bbox, partBounds) > edgeMargin) return false;
       if (anchor.x >= partBounds.minX && anchor.x <= partBounds.maxX) return true;
@@ -3591,7 +3656,6 @@ export function analyzeSplitParts(
 
   // 4. Stacked single-line TEXT propagation (respects `textDirection !== 'inside'`, search distance cap, and unselected neighbour guard)
   if (workingClusters.length > 0 && texts.length > 1 && profile.textDirection !== 'inside') {
-    const maxStackDist = effectiveSearchDistance * 1.35;
     let changed = true;
     let passes = 0;
     while (changed && passes < 4) {

@@ -826,6 +826,97 @@ describe('Split Parts Studio Engine (SPLITPARTS)', () => {
       .toEqual(expect.arrayContaining(rows));
   });
 
+  it.each([
+    { x: 98, y: 100, height: 60, labelX: 108, labelY: 125,
+      rows: [[8, 130, 'Pos 1 Mounting plate'], [8, 122, 'Pos 2 Support bracket'], [8, 114, 'Pos 3 Gusset stiffener']] },
+    { x: 60, y: 120, height: 60, labelX: 70, labelY: 145,
+      rows: [[8, 55, 'Pos 1 Sheet row'], [8, 37, 'Pos 2 Sheet row']] },
+    { x: 45, y: 50, height: 180, labelX: 10, labelY: 140,
+      rows: [[10, 10, 'Pos 9 Sheet row']] },
+    { x: 45, y: 50, height: 180, labelX: 10, labelY: 140,
+      rows: [[10, 20, 'Pos 9 Sheet row']] },
+  ] as const)('protects margin rows without moving the label at ($labelX, $labelY)', ({
+    x, y, height, labelX, labelY, rows,
+  }) => {
+    const doc = createBlankDocument('Margin rows and local label', 'mm');
+    addRect(doc, 0, 0, 420, 297, 'RAMME');
+    const width = height === 180 ? 180 : 100;
+    const part = addRect(doc, x, y, width, height);
+    const label = 'Pos 1 Lasche S235 5mm 2 stk';
+    const local = addText(doc, labelX, labelY, label, 'TEXT', 4);
+    for (const [rowX, rowY, note] of rows) addText(doc, rowX, rowY, note, 'TEXT', 4);
+    for (const scope of ['whole', 'selected', 'filtered']) {
+      const profile = createDefaultSplitProfile();
+      if (scope === 'filtered') profile.excludedLayers.push('RAMME');
+      const entityIds = scope === 'selected' ? [part] : undefined;
+      const analysis = analyzeSplitParts(doc, profile, { entityIds });
+      const batch = buildSplitPartsExportBatch(doc, analysis, profile);
+      expect(batch.artifacts.map(({ serialized }) => serialized.fileName)).toEqual(['1_Lasche_S235_5mm_2x.dxf']);
+      const exported = parseDxf(new TextDecoder().decode(batch.artifacts[0].serialized.bytes));
+      expect(exported.entities.map(({ type }) => type)).toEqual(['polyline']);
+      expect(batch.bomCsv?.content).toContain(`;S235;5mm;2;${width};${height};`);
+      expect(batch.bomCsv?.content).toContain(label);
+      for (const [, , note] of rows) expect(batch.bomCsv?.content).not.toContain(note);
+      expect(previewSplitCleanupTexts(doc, resolveSplitPartsForExport(doc, analysis, profile), Boolean(entityIds))
+        .map(({ id }) => id)).toEqual([local]);
+      const cleaned = parseDxf(writeDxf(applySplitTextCleanupToDocument(doc, analysis, profile).doc));
+      expect(cleaned.entities.flatMap((entity) => entity.type === 'text' ? [entity.text] : [])).toEqual(rows.map((row) => row[2]));
+    }
+  });
+
+  it.each(['open', 'closed'])('exports only the cut part beside a standalone %s parts list', (kind) => {
+    const doc = createBlankDocument('Standalone parts list', 'mm');
+    addRect(doc, 0, 0, 420, 297, 'RAMME');
+    const part = addRect(doc, 65, 70, 100, 60, 'CUT');
+    const local = addText(doc, 70, 58, 'Pos 1 Plade S235 5mm 2 stk', 'LABELS', 4);
+    if (kind === 'closed') addRect(doc, 287, 72, 124, 70, 'TITLE');
+    for (const y of [120, 101]) {
+      doc.entities.push({ ...makeBaseProps(doc), type: 'line', layer: 'TITLE', p1: { x: 287, y }, p2: { x: 411, y } });
+    }
+    const tableTexts = ['Pos. Betegnelse Materiale Antal', 'Pos 1 Arkrække S355 8mm 4 stk', 'Pos 2 Arkrække S355 8mm 4 stk'];
+    tableTexts.forEach((value, index) => addText(doc, 294, [128, 108, 90][index], value, 'LABELS', 4));
+    for (const scope of ['whole', 'selected', 'filtered']) {
+      const profile = createDefaultSplitProfile();
+      if (scope === 'filtered') profile.excludedLayers.push('TITLE');
+      const entityIds = scope === 'selected' ? [part] : undefined;
+      const analysis = analyzeSplitParts(doc, profile, { entityIds });
+      if (scope === 'whole') {
+        const lists = analysis.frames.filter(({ reasonCode }) => reasonCode === 'parts-list');
+        expect(lists.map(({ ignored }) => ignored)).toEqual([true]);
+        const included = analyzeSplitParts(doc, profile, { overrides: { frameIgnoreOverrides: { [lists[0].id]: false } } });
+        expect(buildSplitPartsExportBatch(doc, included, profile).artifacts.length).toBeGreaterThan(1);
+      }
+      const batch = buildSplitPartsExportBatch(doc, analysis, profile);
+      expect(batch.artifacts.map(({ serialized }) => serialized.fileName)).toEqual(['1_Plade_S235_5mm_2x.dxf']);
+      const exported = parseDxf(new TextDecoder().decode(batch.artifacts[0].serialized.bytes));
+      expect(exported.entities.map(({ type }) => type)).toEqual(['polyline']);
+      expect(batch.bomCsv?.content).toContain(';S235;5mm;2;100;60;');
+      expect(batch.bomCsv?.content).not.toMatch(/Arkrække|Betegnelse|S355/);
+      expect(previewSplitCleanupTexts(doc, resolveSplitPartsForExport(doc, analysis, profile), Boolean(entityIds))
+        .map(({ id }) => id)).toEqual([local]);
+      const cleaned = parseDxf(writeDxf(applySplitTextCleanupToDocument(doc, analysis, profile).doc));
+      expect(cleaned.entities.flatMap((entity) => entity.type === 'text' ? [entity.text] : [])).toEqual(tableTexts);
+    }
+  });
+
+  it.each(['Pos 1, 2 laserskæres', 'Pos 1, 2, 3 laserskæres'])('keeps the production note "%s" on the sheet', (note) => {
+    const doc = createBlankDocument('Position list on sheet', 'mm');
+    addRect(doc, 0, 0, 420, 297, 'RAMME');
+    addRect(doc, 25, 239, 60, 40);
+    addRect(doc, 125, 239, 60, 40);
+    const local = addText(doc, 30, 230, 'Pos 1 Lasche S235 3mm 2 stk', 'LABELS', 4);
+    addText(doc, 20, 285, note, 'LABELS', 4);
+    const profile = createDefaultSplitProfile();
+    const analysis = analyzeSplitParts(doc, profile);
+    const batch = buildSplitPartsExportBatch(doc, analysis, profile);
+    expect(batch.artifacts.map(({ serialized }) => serialized.fileName)).toEqual(['1_Lasche_S235_3mm_2x.dxf', 'Part_02_1x.dxf']);
+    expect(batch.bomCsv?.content).not.toContain('laserskæres');
+    expect(previewSplitCleanupTexts(doc, resolveSplitPartsForExport(doc, analysis, profile), false)
+      .map(({ id }) => id)).toEqual([local]);
+    const cleaned = parseDxf(writeDxf(applySplitTextCleanupToDocument(doc, analysis, profile).doc));
+    expect(cleaned.entities.flatMap((entity) => entity.type === 'text' ? [entity.text] : [])).toEqual([note]);
+  });
+
   it('retains the sheet context for a large part when a custom frame is out of scope', () => {
     const doc = createBlankDocument('Large part on custom sheet', 'mm');
     addRect(doc, 0, 0, 390, 277, 'RAMME');
