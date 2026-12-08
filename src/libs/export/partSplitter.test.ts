@@ -835,12 +835,18 @@ describe('Split Parts Studio Engine (SPLITPARTS)', () => {
       rows: [[10, 10, 'Pos 9 Sheet row']] },
     { x: 45, y: 50, height: 180, labelX: 10, labelY: 140,
       rows: [[10, 20, 'Pos 9 Sheet row']] },
+    { x: 40, y: 8, height: 60, labelX: 8, labelY: 20, rows: [] },
+    { x: 40, y: 229, height: 60, labelX: 8, labelY: 277, rows: [] },
+    { x: 20, y: 40, height: 60, labelX: 6, labelY: 22, rows: [] },
+    { x: 260, y: 5, height: 60, labelX: 375, labelY: 10, rows: [] },
+    { x: 60, y: 120, height: 30, labelX: 65, labelY: 132,
+      rows: [[8, 82, 'Pos 1 Sheet row'], [8, 64, 'Pos 2 Sheet row']] },
   ] as const)('protects margin rows without moving the label at ($labelX, $labelY)', ({
     x, y, height, labelX, labelY, rows,
   }) => {
     const doc = createBlankDocument('Margin rows and local label', 'mm');
     addRect(doc, 0, 0, 420, 297, 'RAMME');
-    const width = height === 180 ? 180 : 100;
+    const width = height === 180 ? 180 : height === 30 ? 45 : x === 20 ? 60 : 100;
     const part = addRect(doc, x, y, width, height);
     const label = 'Pos 1 Lasche S235 5mm 2 stk';
     const local = addText(doc, labelX, labelY, label, 'TEXT', 4);
@@ -864,17 +870,74 @@ describe('Split Parts Studio Engine (SPLITPARTS)', () => {
     }
   });
 
-  it.each(['open', 'closed'])('exports only the cut part beside a standalone %s parts list', (kind) => {
+  it.each(['left', 'right'])('keeps the selected part’s label among aligned %s-margin captions', (side) => {
+    const doc = createBlankDocument('Aligned captions by separate parts', 'mm');
+    addRect(doc, 0, 0, 420, 297, 'RAMME');
+    const x = side === 'left' ? 45 : 255;
+    const labelX = side === 'left' ? 10 : 350;
+    const part = addRect(doc, x, 100, 80, 20, 'CUT');
+    addRect(doc, x, 125, 80, 20, 'CUT');
+    const local = addText(doc, labelX, 108, 'Pos 1 Beslag S235 5mm 2 stk', 'LABELS', 4);
+    const neighbor = 'Pos 2 Vinkel S235 5mm 4 stk';
+    addText(doc, labelX, 133, neighbor, 'LABELS', 4);
+    const profile = createDefaultSplitProfile();
+    for (const entityIds of [[part], [part, local]]) {
+      const analysis = analyzeSplitParts(doc, profile, { entityIds });
+      const batch = buildSplitPartsExportBatch(doc, analysis, profile);
+      expect(batch.artifacts.map(({ serialized }) => serialized.fileName)).toEqual(['1_Beslag_S235_5mm_2x.dxf']);
+      expect(batch.bomCsv?.content).toContain(';S235;5mm;2;80;20;');
+      expect(batch.bomCsv?.content).not.toContain('Vinkel');
+      expect(previewSplitCleanupTexts(doc, resolveSplitPartsForExport(doc, analysis, profile), true)
+        .map(({ id }) => id)).toEqual([local]);
+      const cleaned = parseDxf(writeDxf(applySplitTextCleanupToDocument(doc, analysis, profile).doc));
+      expect(cleaned.entities.flatMap((entity) => entity.type === 'text' ? [entity.text] : [])).toEqual([neighbor]);
+    }
+  });
+
+  it.each(['parts list', 'title block'])('keeps an excluded closed TITLE %s out of the part metadata', (kind) => {
+    const doc = createBlankDocument('Excluded title layer', 'mm');
+    addRect(doc, 0, 0, 420, 297, 'RAMME');
+    addRect(doc, 175, 10, 100, 60, 'CUT');
+    const label = addText(doc, 180, 35, 'Pos 1 Plade S235 5mm 2 stk', 'LABELS', 4);
+    addRect(doc, 287, 0, 133, 60, 'TITLE');
+    const notes = kind === 'parts list'
+      ? ['Pos. Betegnelse Materiale Antal', 'Pos 2 Arkrække S355 8mm 4 stk', 'Pos 3 Arkrække S355 8mm 4 stk']
+      : ['Drawing No: 4711', 'Material: S355', 'Pos 9 Arkrække S355 8mm 4 stk'];
+    notes.forEach((value, index) => addText(doc, 294, 46 - 12 * index, value, 'LABELS', 4));
+    const profile = createDefaultSplitProfile();
+    profile.excludedLayers.push('TITLE');
+    const analysis = analyzeSplitParts(doc, profile);
+    const batch = buildSplitPartsExportBatch(doc, analysis, profile);
+    expect(batch.artifacts.map(({ serialized }) => serialized.fileName)).toEqual(['1_Plade_S235_5mm_2x.dxf']);
+    expect(batch.bomCsv?.content).not.toMatch(/S355|4711|Betegnelse/);
+    expect(previewSplitCleanupTexts(doc, resolveSplitPartsForExport(doc, analysis, profile), false)
+      .map(({ id }) => id)).toEqual([label]);
+    const cleaned = parseDxf(writeDxf(applySplitTextCleanupToDocument(doc, analysis, profile).doc));
+    expect(cleaned.entities.flatMap((entity) => entity.type === 'text' ? [entity.text] : [])).toEqual(notes);
+  });
+
+  it.each(['open', 'closed', 'long', 'bottom header', 'open columns'])('keeps a standalone %s parts list out of the cuts', (kind) => {
     const doc = createBlankDocument('Standalone parts list', 'mm');
     addRect(doc, 0, 0, 420, 297, 'RAMME');
     const part = addRect(doc, 65, 70, 100, 60, 'CUT');
     const local = addText(doc, 70, 58, 'Pos 1 Plade S235 5mm 2 stk', 'LABELS', 4);
     if (kind === 'closed') addRect(doc, 287, 72, 124, 70, 'TITLE');
-    for (const y of [120, 101]) {
+    const short = kind === 'open' || kind === 'closed';
+    const yDividers = short ? [120, 101] : Array.from({ length: 10 }, (_, index) => 190 - 10 * index);
+    for (const y of yDividers) {
       doc.entities.push({ ...makeBaseProps(doc), type: 'line', layer: 'TITLE', p1: { x: 287, y }, p2: { x: 411, y } });
     }
-    const tableTexts = ['Pos. Betegnelse Materiale Antal', 'Pos 1 Arkrække S355 8mm 4 stk', 'Pos 2 Arkrække S355 8mm 4 stk'];
-    tableTexts.forEach((value, index) => addText(doc, 294, [128, 108, 90][index], value, 'LABELS', 4));
+    if (kind === 'open columns') {
+      for (const x of [300, 350, 387]) {
+        doc.entities.push({ ...makeBaseProps(doc), type: 'line', layer: 'TITLE', p1: { x, y: 93 }, p2: { x, y: 204 } });
+      }
+    }
+    const tableTexts = ['Pos. Betegnelse Materiale Antal', ...Array.from({ length: short ? 2 : 8 },
+      (_, index) => `Pos ${index + 1} Arkrække S355 8mm 4 stk`)];
+    const tableLevels = short ? [128, 108, 90] : kind === 'bottom header'
+      ? tableTexts.map((_, index) => 103 + 10 * index)
+      : tableTexts.map((_, index) => 183 - 10 * index);
+    tableTexts.forEach((value, index) => addText(doc, 294, tableLevels[index], value, 'LABELS', 4));
     for (const scope of ['whole', 'selected', 'filtered']) {
       const profile = createDefaultSplitProfile();
       if (scope === 'filtered') profile.excludedLayers.push('TITLE');
@@ -899,7 +962,29 @@ describe('Split Parts Studio Engine (SPLITPARTS)', () => {
     }
   });
 
-  it.each(['Pos 1, 2 laserskæres', 'Pos 1, 2, 3 laserskæres'])('keeps the production note "%s" on the sheet', (note) => {
+  it('keeps the production caption directly above an open table header', () => {
+    const doc = createBlankDocument('Part above parts list', 'mm');
+    addRect(doc, 0, 0, 420, 297, 'RAMME');
+    addRect(doc, 300, 150, 80, 50, 'CUT');
+    const label = addText(doc, 300, 137, 'Pos 4 Knægt S235 5mm 3 stk', 'LABELS', 4);
+    for (const y of [120, 101]) {
+      doc.entities.push({ ...makeBaseProps(doc), type: 'line', layer: 'TITLE', p1: { x: 287, y }, p2: { x: 411, y } });
+    }
+    const tableTexts = ['Pos. Betegnelse Materiale Antal', 'Pos 2 Arkrække S355 8mm 4 stk', 'Pos 3 Arkrække S355 8mm 4 stk'];
+    tableTexts.forEach((value, index) => addText(doc, 294, [128, 108, 90][index], value, 'LABELS', 4));
+    const profile = createDefaultSplitProfile();
+    const analysis = analyzeSplitParts(doc, profile);
+    const batch = buildSplitPartsExportBatch(doc, analysis, profile);
+    expect(batch.artifacts.map(({ serialized }) => serialized.fileName)).toEqual(['4_Knægt_S235_5mm_3x.dxf']);
+    expect(batch.bomCsv?.content).toContain(';S235;5mm;3;80;50;');
+    expect(previewSplitCleanupTexts(doc, resolveSplitPartsForExport(doc, analysis, profile), false)
+      .map(({ id }) => id)).toEqual([label]);
+    const cleaned = parseDxf(writeDxf(applySplitTextCleanupToDocument(doc, analysis, profile).doc));
+    expect(cleaned.entities.flatMap((entity) => entity.type === 'text' ? [entity.text] : [])).toEqual(tableTexts);
+  });
+
+  it.each(['Pos 1, 2 laserskæres', 'Pos 1, 2, 3 laserskæres', 'Pos 1, 2; bukkes', 'Pos 1, 2 og 3 afgrates'])(
+    'keeps the production note "%s" on the sheet', (note) => {
     const doc = createBlankDocument('Position list on sheet', 'mm');
     addRect(doc, 0, 0, 420, 297, 'RAMME');
     addRect(doc, 25, 239, 60, 40);
@@ -910,7 +995,7 @@ describe('Split Parts Studio Engine (SPLITPARTS)', () => {
     const analysis = analyzeSplitParts(doc, profile);
     const batch = buildSplitPartsExportBatch(doc, analysis, profile);
     expect(batch.artifacts.map(({ serialized }) => serialized.fileName)).toEqual(['1_Lasche_S235_3mm_2x.dxf', 'Part_02_1x.dxf']);
-    expect(batch.bomCsv?.content).not.toContain('laserskæres');
+    expect(batch.bomCsv?.content).not.toContain(note);
     expect(previewSplitCleanupTexts(doc, resolveSplitPartsForExport(doc, analysis, profile), false)
       .map(({ id }) => id)).toEqual([local]);
     const cleaned = parseDxf(writeDxf(applySplitTextCleanupToDocument(doc, analysis, profile).doc));
