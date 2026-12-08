@@ -5,6 +5,32 @@ export interface DownloadBlobResult {
   cancelled: boolean;
   via: 'tauri' | 'browser';
   path?: string;
+  error?: string;
+}
+
+/** Serialize native OS Save As dialogs so rapid multi-file calls never overlap. */
+let nativeSaveQueue: Promise<unknown> = Promise.resolve();
+
+function enqueueNativeSave<T>(task: () => Promise<T>): Promise<T> {
+  const run = nativeSaveQueue.then(task, task);
+  nativeSaveQueue = run.then(
+    () => undefined,
+    () => undefined,
+  );
+  return run;
+}
+
+function isUnsupportedSaveCommandError(err: unknown): boolean {
+  const msg = err instanceof Error ? err.message : String(err ?? '');
+  return /unknown command|command\s+.*not found|not allowed|not implemented/i.test(msg);
+}
+
+/** Extract a clean basename from a native OS path (`/` or `\`) without keeping directory segments. */
+export function basenameFromPath(filePath: string): string {
+  const trimmed = String(filePath || '').trim();
+  if (!trimmed) return '';
+  const parts = trimmed.split(/[\\/]/);
+  return parts[parts.length - 1] || '';
 }
 
 /**
@@ -30,7 +56,6 @@ async function readBlobAsUint8Array(blob: Blob): Promise<Uint8Array> {
   if (typeof blob.arrayBuffer === 'function') {
     return new Uint8Array(await blob.arrayBuffer());
   }
-  // Fallback for older/mocked Blob implementations in unit tests
   return new Promise<Uint8Array>((resolve, reject) => {
     const reader = new FileReader();
     reader.onload = () => {
@@ -73,10 +98,11 @@ function triggerBrowserBlobDownload(blob: Blob, filename: string): boolean {
 /**
  * Cross-platform file save helper:
  * - Inside the native Tauri desktop app (Windows WebView2, macOS WKWebView, Linux WebKitGTK),
- *   invokes the native OS "Save As" dialog (`save_exported_file`) so exports work reliably on
- *   macOS and Linux WebKit where `<a download href="blob:...">` is ignored or blocked.
- * - In standard browser mode (or if an older desktop host lacks `save_exported_file`), falls back
- *   to an `<a download>` blob download with a WebKit-safe object URL lifetime.
+ *   serializes and invokes the native OS "Save As" dialog (`save_exported_file`) so exports work
+ *   reliably on macOS and Linux WebKit where `<a download href="blob:...">` is ignored or blocked.
+ * - Real native write/size errors are surfaced to the caller (`saved: false, error`) rather than
+ *   silently lost; browser `<a download>` fallback is used ONLY when outside Tauri or when an older
+ *   desktop host lacks the `save_exported_file` command.
  */
 export async function downloadBlobFile(
   blob: Blob,
@@ -86,36 +112,53 @@ export async function downloadBlobFile(
   const safeName = (filename || 'drawing.f2d').trim() || 'drawing.f2d';
   const tauriInvoke = getTauriInvoke(opts?.win);
   if (tauriInvoke) {
-    try {
-      const bytes = await readBlobAsUint8Array(blob);
-      const dataBase64 = uint8ArrayToBase64(bytes);
-      const res = (await tauriInvoke('save_exported_file', {
-        filename: safeName,
-        dataBase64,
-      })) as { saved?: boolean; cancelled?: boolean; path?: string } | null | undefined;
-      if (res && typeof res === 'object') {
-        if (res.cancelled) {
-          return { saved: false, cancelled: true, via: 'tauri' };
+    return enqueueNativeSave(async () => {
+      try {
+        const bytes = await readBlobAsUint8Array(blob);
+        const dataBase64 = uint8ArrayToBase64(bytes);
+        const res = (await tauriInvoke('save_exported_file', {
+          filename: safeName,
+          dataBase64,
+        })) as { saved?: boolean; cancelled?: boolean; path?: string } | null | undefined;
+        if (res && typeof res === 'object') {
+          if (res.cancelled) {
+            return { saved: false, cancelled: true, via: 'tauri' };
+          }
+          if (res.saved) {
+            return {
+              saved: true,
+              cancelled: false,
+              via: 'tauri',
+              ...(typeof res.path === 'string' ? { path: res.path } : {}),
+            };
+          }
         }
-        if (res.saved) {
-          return {
-            saved: true,
-            cancelled: false,
-            via: 'tauri',
-            ...(typeof res.path === 'string' ? { path: res.path } : {}),
-          };
+        return {
+          saved: false,
+          cancelled: false,
+          via: 'tauri',
+          error: 'Desktop save dialog did not confirm file write.',
+        };
+      } catch (err) {
+        if (isUnsupportedSaveCommandError(err)) {
+          const ok = triggerBrowserBlobDownload(blob, safeName);
+          return { saved: ok, cancelled: false, via: 'browser' };
         }
+        return {
+          saved: false,
+          cancelled: false,
+          via: 'tauri',
+          error: err instanceof Error ? err.message : String(err ?? 'Desktop save failed.'),
+        };
       }
-    } catch {
-      // Fall through to browser blob download if running against an older Tauri host or IPC error
-    }
+    });
   }
 
   const ok = triggerBrowserBlobDownload(blob, safeName);
   return { saved: ok, cancelled: false, via: 'browser' };
 }
 
-/** Fire-and-forget convenience wrapper for synchronous UI event handlers. */
-export function downloadBlob(blob: Blob, filename: string): void {
-  void downloadBlobFile(blob, filename);
+/** Convenience wrapper returning the save outcome promise so callers can await or inspect results. */
+export function downloadBlob(blob: Blob, filename: string): Promise<DownloadBlobResult> {
+  return downloadBlobFile(blob, filename);
 }

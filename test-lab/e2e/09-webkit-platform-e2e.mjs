@@ -109,16 +109,27 @@ async function runSuite() {
       await page.goto(server.baseUrl, { waitUntil: 'domcontentloaded', timeout: 30000 });
       await waitForDesk2dReady(page, { requireTestHooks: false, timeoutMs: 25000 });
 
-      // Wait until starter drawing renders non-empty pixels on the 2D canvas
-      await page.waitForFunction(() => {
+      // Wait until starter drawing renders non-background pixels on the 2D canvas
+      const distinctColors = await page.waitForFunction(() => {
         const canvas = document.querySelector('[data-testid="cad-scene-canvas"]');
-        if (!canvas || !(canvas instanceof HTMLCanvasElement)) return false;
-        return canvas.width > 100 && canvas.height > 100;
-      }, { timeout: 15000 });
+        if (!canvas || !(canvas instanceof HTMLCanvasElement)) return 0;
+        if (canvas.width <= 100 || canvas.height <= 100) return 0;
+        const ctx = canvas.getContext('2d');
+        if (!ctx) return 0;
+        const data = ctx.getImageData(0, 0, canvas.width, canvas.height).data;
+        const seen = new Set();
+        for (let i = 0; i < data.length; i += 4 * 17) {
+          if (data[i + 3] === 0) continue;
+          seen.add((data[i] << 16) | (data[i + 1] << 8) | data[i + 2]);
+          if (seen.size >= 4) return seen.size;
+        }
+        return 0;
+      }, { timeout: 15000 }).then((h) => h.jsonValue());
 
       const count = await readEntityCountFromStatus(page);
       assert.ok(count > 0, `Expected starter drawing entities > 0, got ${count}`);
-      return `starter=${count} obj`;
+      assert.ok(distinctColors >= 4, `Expected painted non-background canvas pixels, got ${distinctColors} distinct colors`);
+      return `starter=${count} obj, paintedColors>=${distinctColors}`;
     });
 
     await runCheck('P2', 'Binary .dwg (GNU LibreDWG WASM) & .dxf import under strict CSP', async () => {
@@ -220,7 +231,7 @@ async function runSuite() {
       return `DXF=${dxfBuf.length}B, SAVE=${f2dBuf.length}B, PDF=${pdfBuf.length}B`;
     });
 
-    await runCheck('P5', 'Cross-platform input: wheel zoom, Meta/Ctrl undo & modifier keys', async () => {
+    await runCheck('P5', 'Cross-platform input: wheel zoom, Meta modifier & Meta+Z undo', async () => {
       const canvas = page.locator('[data-testid="cad-scene-canvas"]').first();
       const box = await canvas.boundingBox();
       assert.ok(box && box.width > 100 && box.height > 100, 'Canvas bounding box missing');
@@ -228,12 +239,37 @@ async function runSuite() {
       await page.mouse.wheel(0, -120);
       await page.mouse.wheel(0, 120);
 
-      // Verify Meta/Cmd modifier press/release & Meta+Z undo do not throw in WebKit
+      // Make a known undoable edit, verify count increases, then undo with Meta+Z and assert restoration
+      const beforeEdit = await readEntityCountFromStatus(page);
+      await submitCli(page, 'CIRCLE');
+      await submitCli(page, '300,300');
+      await submitCli(page, '25');
+      await page.waitForFunction(
+        (prev) => {
+          const txt = document.querySelector('[data-testid="status-sel-badge"]')?.textContent || '';
+          const m = txt.match(/(\d+)\s*obj/i);
+          return Boolean(m && Number(m[1]) === prev + 1);
+        },
+        beforeEdit,
+        { timeout: 10000 },
+      );
+
+      // Focus canvas, verify Meta/Cmd modifier press/release, then press Meta+Z and assert count returns to beforeEdit
+      await canvas.click({ position: { x: 10, y: 10 } });
       await page.keyboard.down('Meta');
       await page.mouse.move(box.x + box.width / 2 + 12, box.y + box.height / 2 + 12);
       await page.keyboard.up('Meta');
       await page.keyboard.press('Meta+z');
-      return 'wheel + Meta modifier + Meta+Z clean';
+      await page.waitForFunction(
+        (expected) => {
+          const txt = document.querySelector('[data-testid="status-sel-badge"]')?.textContent || '';
+          const m = txt.match(/(\d+)\s*obj/i);
+          return Boolean(m && Number(m[1]) === expected);
+        },
+        beforeEdit,
+        { timeout: 10000 },
+      );
+      return `wheel + Meta modifier + Meta+Z undo (${beforeEdit} -> ${beforeEdit + 1} -> ${beforeEdit} obj)`;
     });
 
     const csp1 = await guards.collectCspViolations();
@@ -265,7 +301,7 @@ async function runSuite() {
             return {
               saved: true,
               cancelled: false,
-              path: `/tmp/${args?.filename || 'out.dxf'}`,
+              path: `exports/${args?.filename || 'out.dxf'}`,
               bytesWritten: typeof args?.dataBase64 === 'string' ? args.dataBase64.length : 0,
             };
           }
@@ -301,7 +337,7 @@ async function runSuite() {
       };
     }, sampleDxfBytes);
 
-    await runCheck('P6', 'Tauri desktop IPC: native save_exported_file & macOS RunEvent::Opened bridge', async () => {
+    await runCheck('P6', 'Frontend Tauri IPC contract: save_exported_file & pending-open-files drain', async () => {
       await tauriPage.goto(server.baseUrl, { waitUntil: 'domcontentloaded', timeout: 30000 });
       await waitForDesk2dReady(tauriPage, { requireTestHooks: false, timeoutMs: 25000 });
 

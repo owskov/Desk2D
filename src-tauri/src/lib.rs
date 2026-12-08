@@ -3114,23 +3114,112 @@ fn decode_base64_strict(input: &str, max_bytes: usize) -> Result<Vec<u8>, String
 }
 
 fn write_file_safe(target: &std::path::Path, bytes: &[u8]) -> Result<(), String> {
-    if let Some(parent) = target.parent() {
+    use std::io::Write;
+    use std::time::{SystemTime, UNIX_EPOCH};
+
+    let parent = target
+        .parent()
+        .filter(|p| !p.as_os_str().is_empty())
+        .ok_or_else(|| "Invalid save destination directory.".to_string())?;
+
+    #[cfg(unix)]
+    let existing_perms = std::fs::metadata(target).ok().map(|m| m.permissions());
+
+    let pid = std::process::id();
+    let mut created: Option<(PathBuf, std::fs::File)> = None;
+    let mut last_create_err: Option<std::io::Error> = None;
+
+    for attempt in 0..16u32 {
         let seq = SAVE_TMP_COUNTER.fetch_add(1, Ordering::Relaxed);
-        let tmp_name = format!(".desk2d-save-tmp-{}-{seq}", std::process::id());
+        let nanos = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .map(|d| d.as_nanos())
+            .unwrap_or(0);
+        let tmp_name = format!(".desk2d-save-{pid}-{seq}-{nanos:x}-{attempt}.tmp");
         let tmp_path = parent.join(tmp_name);
-        match std::fs::write(&tmp_path, bytes) {
-            Ok(()) => {
-                if std::fs::rename(&tmp_path, target).is_ok() {
-                    return Ok(());
-                }
-                let _ = std::fs::remove_file(&tmp_path);
+
+        let mut opts = std::fs::OpenOptions::new();
+        opts.write(true).create_new(true);
+        #[cfg(unix)]
+        if existing_perms.is_some() {
+            use std::os::unix::fs::OpenOptionsExt;
+            opts.mode(0o600);
+        }
+
+        match opts.open(&tmp_path) {
+            Ok(file) => {
+                created = Some((tmp_path, file));
+                break;
             }
-            Err(_) => {
-                let _ = std::fs::remove_file(&tmp_path);
+            Err(err) if err.kind() == std::io::ErrorKind::AlreadyExists => {
+                last_create_err = Some(err);
+                continue;
+            }
+            Err(err) => {
+                last_create_err = Some(err);
+                break;
             }
         }
     }
-    std::fs::write(target, bytes).map_err(|e| format!("Failed to write file: {e}"))
+
+    if let Some((tmp_path, mut file)) = created {
+        #[cfg(unix)]
+        if let Some(perms) = existing_perms {
+            if let Err(err) = file.set_permissions(perms) {
+                drop(file);
+                let _ = std::fs::remove_file(&tmp_path);
+                return Err(format!("Failed to preserve file permissions: {err}"));
+            }
+        }
+
+        if let Err(err) = file.write_all(bytes).and_then(|()| file.sync_all()) {
+            drop(file);
+            let _ = std::fs::remove_file(&tmp_path);
+            return Err(format!("Failed to write temporary export file: {err}"));
+        }
+        drop(file);
+
+        if let Err(err) = std::fs::rename(&tmp_path, target) {
+            let _ = std::fs::remove_file(&tmp_path);
+            return Err(format!(
+                "Failed to replace destination file without losing prior contents: {err}"
+            ));
+        }
+        return Ok(());
+    }
+
+    // Only allow direct create_new write when the directory forbids sibling temp creation
+    // AND the destination does not yet exist (never truncate an existing user drawing).
+    if let Some(ref err) = last_create_err {
+        if err.kind() == std::io::ErrorKind::PermissionDenied && !target.exists() {
+            let mut file = std::fs::OpenOptions::new()
+                .write(true)
+                .create_new(true)
+                .open(target)
+                .map_err(|e| format!("Failed to create destination file: {e}"))?;
+            file.write_all(bytes)
+                .and_then(|()| file.sync_all())
+                .map_err(|e| format!("Failed to write destination file: {e}"))?;
+            return Ok(());
+        }
+        return Err(format!("Failed to create temporary export file: {err}"));
+    }
+
+    Err("Failed to create unique temporary export file.".to_string())
+}
+
+fn enqueue_opened_cad_paths(state: &PendingFilesState, paths: Vec<PathBuf>) -> usize {
+    let valid: Vec<PathBuf> = paths
+        .into_iter()
+        .filter(|p| is_supported_cad_file(p) && p.is_file())
+        .collect();
+    let count = valid.len();
+    if count > 0 {
+        if let Ok(mut guard) = state.0.lock() {
+            guard.extend(valid);
+        }
+    }
+    count
 }
 
 #[tauri::command]
@@ -3790,14 +3879,12 @@ pub fn run() {
             let paths: Vec<PathBuf> = urls
                 .into_iter()
                 .filter_map(|u| u.to_file_path().ok())
-                .filter(|p| is_supported_cad_file(p) && p.is_file())
                 .collect();
-            if !paths.is_empty() {
-                if let Some(state) = app_handle.try_state::<PendingFilesState>() {
-                    if let Ok(mut guard) = state.0.lock() {
-                        guard.extend(paths);
-                    }
-                }
+            let added = app_handle
+                .try_state::<PendingFilesState>()
+                .map(|state| enqueue_opened_cad_paths(&state, paths))
+                .unwrap_or(0);
+            if added > 0 {
                 if let Some(win) = app_handle.get_webview_window("main") {
                     let _ = win.eval("window.dispatchEvent(new Event('desk2d:pending-open-files'))");
                 }
@@ -4402,8 +4489,41 @@ mod tests {
         let dest = dir.join("exported.dxf");
         write_file_safe(&dest, b"0\nEOF\n").expect("initial write");
         assert_eq!(std::fs::read(&dest).expect("read 1"), b"0\nEOF\n");
+
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            std::fs::set_permissions(&dest, std::fs::Permissions::from_mode(0o600))
+                .expect("set 0600");
+        }
+
         write_file_safe(&dest, b"0\nSECTION\n0\nEOF\n").expect("overwrite");
         assert_eq!(std::fs::read(&dest).expect("read 2"), b"0\nSECTION\n0\nEOF\n");
+
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            let mode = std::fs::metadata(&dest).expect("meta").permissions().mode() & 0o777;
+            assert_eq!(mode, 0o600, "overwrite must preserve restrictive Unix mode");
+        }
+
+        // Verify enqueue_opened_cad_paths filters unsupported extensions & preserves FIFO order
+        let txt_path = dir.join("ignore.txt");
+        let second_dxf = dir.join("second.dxf");
+        std::fs::write(&txt_path, b"not cad").expect("write txt");
+        std::fs::write(&second_dxf, b"0\nEOF\n").expect("write second dxf");
+        let pending = PendingFilesState(Mutex::new(Vec::new()));
+        let added = enqueue_opened_cad_paths(
+            &pending,
+            vec![dest.clone(), txt_path.clone(), second_dxf.clone()],
+        );
+        assert_eq!(added, 2);
+        let queued = pending.0.lock().unwrap();
+        assert_eq!(*queued, vec![dest.clone(), second_dxf.clone()]);
+        drop(queued);
+
+        let _ = std::fs::remove_file(&txt_path);
+        let _ = std::fs::remove_file(&second_dxf);
         let _ = std::fs::remove_file(&dest);
         let _ = std::fs::remove_dir(&dir);
     }

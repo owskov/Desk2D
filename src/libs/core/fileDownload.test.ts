@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import { downloadBlobFile, uint8ArrayToBase64 } from './fileDownload';
+import { basenameFromPath, downloadBlobFile, uint8ArrayToBase64 } from './fileDownload';
 
 describe('fileDownload cross-platform save helper', () => {
   it('encodes empty, small, and multi-chunk Uint8Arrays to RFC 4648 base64 accurately', () => {
@@ -17,11 +17,17 @@ describe('fileDownload cross-platform save helper', () => {
     expect(bin.charCodeAt(69_999)).toBe(69_999 & 0xff);
   });
 
+  it('extracts basenames cleanly from POSIX and Windows relative paths', () => {
+    expect(basenameFromPath('exports/sub/plan.dxf')).toBe('plan.dxf');
+    expect(basenameFromPath('exports\\sub\\sheet.pdf')).toBe('sheet.pdf');
+    expect(basenameFromPath('single.f2d')).toBe('single.f2d');
+  });
+
   it('uses Tauri save_exported_file IPC when running inside desktop app', async () => {
     const invoke = vi.fn().mockResolvedValue({
       saved: true,
       cancelled: false,
-      path: '/Users/demo/plan.dxf',
+      path: 'exports/plan.dxf',
       bytesWritten: 9,
     });
     const fakeWin = { __TAURI_INTERNALS__: { invoke } };
@@ -38,7 +44,7 @@ describe('fileDownload cross-platform save helper', () => {
       saved: true,
       cancelled: false,
       via: 'tauri',
-      path: '/Users/demo/plan.dxf',
+      path: 'exports/plan.dxf',
     });
   });
 
@@ -59,13 +65,88 @@ describe('fileDownload cross-platform save helper', () => {
     });
   });
 
-  it('falls back cleanly to browser download when Tauri IPC throws', async () => {
-    const invoke = vi.fn().mockRejectedValue(new Error('unknown command'));
+  it('surfaces real Tauri write errors without silently reporting success', async () => {
+    const invoke = vi.fn().mockRejectedValue(new Error('Failed to write destination file: disk full'));
     const fakeWin = { __TAURI_INTERNALS__: { invoke } };
-    const blob = new Blob(['fallback'], { type: 'text/plain' });
+    const blob = new Blob(['data'], { type: 'application/octet-stream' });
 
-    const res = await downloadBlobFile(blob, 'fallback.f2d', { win: fakeWin });
-    expect(invoke).toHaveBeenCalledTimes(1);
-    expect(res.via).toBe('browser');
+    const res = await downloadBlobFile(blob, 'drawing.f2d', { win: fakeWin });
+    expect(res.saved).toBe(false);
+    expect(res.cancelled).toBe(false);
+    expect(res.via).toBe('tauri');
+    expect(res.error).toContain('disk full');
+  });
+
+  it('falls back to browser download only for unsupported host command errors and verifies anchor click', async () => {
+    const click = vi.fn();
+    const appendChild = vi.fn();
+    const removeChild = vi.fn();
+    const createObjectURL = vi.fn(() => 'blob:mock-fallback');
+    const revokeObjectURL = vi.fn();
+    const fakeAnchor = { href: '', download: '', click };
+
+    vi.stubGlobal('document', {
+      createElement: vi.fn(() => fakeAnchor),
+      body: { appendChild, removeChild },
+    });
+    const origCreate = URL.createObjectURL;
+    const origRevoke = URL.revokeObjectURL;
+    URL.createObjectURL = createObjectURL;
+    URL.revokeObjectURL = revokeObjectURL;
+
+    try {
+      const invoke = vi.fn().mockRejectedValue(new Error('Command save_exported_file not found'));
+      const fakeWin = { __TAURI_INTERNALS__: { invoke } };
+      const blob = new Blob(['fallback'], { type: 'text/plain' });
+
+      const res = await downloadBlobFile(blob, 'fallback.f2d', { win: fakeWin });
+      expect(invoke).toHaveBeenCalledTimes(1);
+      expect(res).toEqual({ saved: true, cancelled: false, via: 'browser' });
+      expect(fakeAnchor.download).toBe('fallback.f2d');
+      expect(click).toHaveBeenCalledTimes(1);
+      expect(appendChild).toHaveBeenCalledWith(fakeAnchor);
+      expect(removeChild).toHaveBeenCalledWith(fakeAnchor);
+    } finally {
+      URL.createObjectURL = origCreate;
+      URL.revokeObjectURL = origRevoke;
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it('serializes concurrent native Tauri save requests so dialogs never overlap', async () => {
+    const events: string[] = [];
+    let markFirstStarted!: () => void;
+    const firstStarted = new Promise<void>((resolve) => {
+      markFirstStarted = resolve;
+    });
+    let releaseFirst!: () => void;
+    const firstDone = new Promise<void>((resolve) => {
+      releaseFirst = resolve;
+    });
+
+    const invoke = vi.fn(async (_cmd: string, args?: Record<string, unknown>) => {
+      const name = String(args?.filename || '');
+      events.push(`start:${name}`);
+      if (name === 'first.dxf') {
+        markFirstStarted();
+        await firstDone;
+      }
+      events.push(`end:${name}`);
+      return { saved: true, cancelled: false, path: `exports/${name}`, bytesWritten: 4 };
+    });
+    const fakeWin = { __TAURI_INTERNALS__: { invoke } };
+
+    const p1 = downloadBlobFile(new Blob(['one']), 'first.dxf', { win: fakeWin });
+    const p2 = downloadBlobFile(new Blob(['two']), 'second.dxf', { win: fakeWin });
+
+    await firstStarted;
+    await new Promise((r) => setTimeout(r, 10));
+    expect(events).toEqual(['start:first.dxf']);
+
+    releaseFirst();
+    const [r1, r2] = await Promise.all([p1, p2]);
+    expect(r1.saved).toBe(true);
+    expect(r2.saved).toBe(true);
+    expect(events).toEqual(['start:first.dxf', 'end:first.dxf', 'start:second.dxf', 'end:second.dxf']);
   });
 });

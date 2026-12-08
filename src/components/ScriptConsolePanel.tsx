@@ -516,11 +516,17 @@ export const ScriptConsolePanel: React.FC<ScriptConsolePanelProps> = (props) => 
     });
   };
 
-  const onSaveFile = () => {
+  const onSaveFile = async () => {
     const name = buf.fileName ?? `macro${info.ext}`;
     const blob = new Blob([buf.code], { type: 'text/plain;charset=utf-8' });
-    downloadBlob(blob, name);
-    setOutput([{ kind: 'info', text: `Saved "${name}".` }]);
+    const res = await downloadBlob(blob, name);
+    if (res.cancelled) {
+      setOutput([{ kind: 'info', text: `Save cancelled ("${name}").` }]);
+    } else if (!res.saved) {
+      setOutput([{ kind: 'error', text: `Could not save "${name}": ${res.error ?? 'Unknown error'}` }]);
+    } else {
+      setOutput([{ kind: 'info', text: `Saved "${name}".` }]);
+    }
   };
 
   const removeStartup = (name: string) => {

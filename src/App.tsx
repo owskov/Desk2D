@@ -65,6 +65,7 @@ import {
   syncSwUpdateToAppUpdater,
   detachOwnAutosaveForRecovery,
   detachOwnLargeAutosaveIdb,
+  basenameFromPath,
   DimStyle,
   documentBBox,
   downloadBlob,
@@ -2668,9 +2669,12 @@ export const App: React.FC = () => {
   }, [dialog, fetchFileAssociations]);
 
   const handleSaveProject = useCallback(
-    (overrideDoc?: CadDocument, keepDirty = false, forceFormat?: DefaultDrawingFormat) => {
-      const targetDoc = currentTab.beditSession
-        ? currentTab.beditSession.savedDoc
+    async (overrideDoc?: CadDocument, keepDirty = false, forceFormat?: DefaultDrawingFormat): Promise<boolean> => {
+      const savedTabId = currentTab.tabId;
+      const snapshotDoc = currentTab.doc;
+      const snapshotBedit = currentTab.beditSession;
+      const targetDoc = snapshotBedit
+        ? snapshotBedit.savedDoc
         : isCadDoc(overrideDoc)
           ? overrideDoc
           : exportableDoc;
@@ -2678,17 +2682,15 @@ export const App: React.FC = () => {
       const savedName = formatDrawingFileName(targetDoc.name, saveFormat);
       let saveLogs: string[];
       let isLossySave = false;
+      let blobToSave: Blob;
       try {
         if (saveFormat === 'dwg') {
           const dwgBytes = writeDwg(targetDoc);
           const simplifications = summarizeDwgExportSimplifications(targetDoc);
           isLossySave = simplifications.length > 0;
-          downloadBlob(
-            new Blob([dwgBytes as unknown as BlobPart], { type: 'application/octet-stream' }),
-            savedName,
-          );
+          blobToSave = new Blob([dwgBytes as unknown as BlobPart], { type: 'application/octet-stream' });
           saveLogs = [
-            currentTab.beditSession
+            snapshotBedit
               ? `Saved pre-BEDIT binary DWG "${savedName}" (AC1004, ${dwgBytes.length} bytes). (Use BSAVE to commit pending block edits.)`
               : `Saved binary DWG "${savedName}" (AC1004, ${dwgBytes.length} bytes, ${targetDoc.entities.length} entities, ${targetDoc.layers.length} layers).`,
             ...(simplifications.length > 0
@@ -2699,9 +2701,9 @@ export const App: React.FC = () => {
           const dxf = writeDxf(targetDoc);
           const simplifications = summarizeDxfExportSimplifications(targetDoc);
           isLossySave = simplifications.length > 0;
-          downloadBlob(new Blob([dxf], { type: 'application/dxf' }), savedName);
+          blobToSave = new Blob([dxf], { type: 'application/dxf' });
           saveLogs = [
-            currentTab.beditSession
+            snapshotBedit
               ? `Saved pre-BEDIT ASCII DXF "${savedName}". (Use BSAVE to commit pending block edits.)`
               : `Saved ASCII DXF "${savedName}" (${targetDoc.entities.length} entities, ${targetDoc.layers.length} layers).`,
             ...(simplifications.length > 0
@@ -2710,23 +2712,57 @@ export const App: React.FC = () => {
           ];
         } else {
           const json = serializeProject(targetDoc);
-          downloadBlob(new Blob([json], { type: 'application/json' }), savedName);
+          blobToSave = new Blob([json], { type: 'application/json' });
           saveLogs = [
-            currentTab.beditSession
+            snapshotBedit
               ? `Saved pre-BEDIT drawing "${savedName}". (Use BSAVE to commit pending block edits.)`
               : `Saved project "${savedName}".`,
           ];
         }
       } catch (err) {
         appendLogs([`Save error (${savedName}): ${(err as Error).message}`]);
-        return;
+        return false;
       }
-      const keepDirtyEffective = keepDirty || isLossySave || Boolean(currentTab.beditSession?.dirty);
-      mutateTab((tab) => ({ ...tab, dirty: keepDirtyEffective, sourceFileName: savedName }));
-      // Release or shrink this window's autosave slot ONLY when the save is lossless and no BEDIT edits remain pending
+
+      const saveRes = await downloadBlob(blobToSave, savedName);
+      if (saveRes.cancelled) {
+        appendLogs([`Save cancelled ("${savedName}").`]);
+        return false;
+      }
+      if (!saveRes.saved) {
+        appendLogs([`Save error (${savedName}): ${saveRes.error ?? 'Could not write file.'}`]);
+        return false;
+      }
+
+      const pickedBase = saveRes.path ? basenameFromPath(saveRes.path) : '';
+      const confirmedName =
+        pickedBase && resolveDrawingFileFormat(pickedBase, saveFormat) === saveFormat ? pickedBase : savedName;
+      if (confirmedName !== savedName) {
+        saveLogs = saveLogs.map((line) => line.replace(`"${savedName}"`, `"${confirmedName}"`));
+      }
+
+      const latestTabs = tabsRef.current;
+      const latestIdx = latestTabs.findIndex((t) => t.tabId === savedTabId);
+      const latestTab = latestIdx >= 0 ? latestTabs[latestIdx] : null;
+      const editedDuringDialog = Boolean(latestTab && latestTab.doc !== snapshotDoc);
+      const keepDirtyEffective =
+        keepDirty || isLossySave || editedDuringDialog || Boolean(latestTab?.beditSession?.dirty ?? snapshotBedit?.dirty);
+
+      const nextTabs = latestTabs.map((tab) =>
+        tab.tabId === savedTabId
+          ? {
+              ...tab,
+              dirty: keepDirtyEffective,
+              sourceFileName: confirmedName,
+            }
+          : tab,
+      );
+      setTabs(nextTabs);
+
+      // Release or shrink this window's autosave slot ONLY when the save is lossless, snapshot is still current, and no BEDIT edits remain pending
       if (!keepDirtyEffective) {
-        const remainingDirtyDocs = tabs
-          .filter((t, i) => i !== safeIdx && (t.dirty || Boolean(t.beditSession?.dirty)))
+        const remainingDirtyDocs = nextTabs
+          .filter((t) => t.dirty || Boolean(t.beditSession?.dirty))
           .map((t) => {
             if (t.beditSession?.dirty) {
               try {
@@ -2785,15 +2821,15 @@ export const App: React.FC = () => {
         }
       }
       appendLogs(saveLogs);
+      return true;
     },
     [
       exportableDoc,
+      currentTab.tabId,
+      currentTab.doc,
       currentTab.beditSession,
       currentTab.sourceFileName,
       defaultDrawingFormat,
-      tabs,
-      safeIdx,
-      mutateTab,
       appendLogs,
     ],
   );
@@ -3115,8 +3151,9 @@ export const App: React.FC = () => {
   );
 
   const handleSaveAll = useCallback(
-    (options?: { onlyDirty?: boolean; preserveRecovery?: boolean }): boolean => {
+    async (options?: { onlyDirty?: boolean; preserveRecovery?: boolean }): Promise<boolean> => {
       const currentTabs = tabsRef.current;
+      const snapshotDocsByTabId = new Map(currentTabs.map((t) => [t.tabId, t.doc]));
       const sources = currentTabs.map((t) => ({
         tabId: t.tabId,
         doc: t.beditSession ? t.beditSession.savedDoc : t.doc,
@@ -3135,36 +3172,82 @@ export const App: React.FC = () => {
       try {
         if (artifacts.length === 1) {
           const single = artifacts[0];
-          downloadBlob(new Blob([single.bytes as unknown as BlobPart], { type: single.mimeType }), single.fileName);
-          if (!keepDirty) {
-            const nextTabs = currentTabs.map((t, i) =>
-              i === single.tabIndex ? { ...t, dirty: false, sourceFileName: single.fileName } : t,
-            );
+          const singleTabId = currentTabs[single.tabIndex]?.tabId;
+          const res = await downloadBlob(
+            new Blob([single.bytes as unknown as BlobPart], { type: single.mimeType }),
+            single.fileName,
+          );
+          if (res.cancelled) {
+            appendLogs([`SAVEALL cancelled ("${single.fileName}").`]);
+            return false;
+          }
+          if (!res.saved) {
+            appendLogs([`SAVEALL error: ${res.error ?? 'Could not write file.'}`]);
+            return false;
+          }
+          const pickedBase = res.path ? basenameFromPath(res.path) : '';
+          const confirmedName = pickedBase || single.fileName;
+          if (!keepDirty && singleTabId) {
+            const latestTabs = tabsRef.current;
+            const nextTabs = latestTabs.map((t) => {
+              if (t.tabId !== singleTabId) return t;
+              const editedDuringDialog = t.doc !== snapshotDocsByTabId.get(t.tabId);
+              return {
+                ...t,
+                dirty: editedDuringDialog || Boolean(t.beditSession?.dirty),
+                sourceFileName: confirmedName,
+              };
+            });
             setTabs(nextTabs);
             reconcileInstanceAutosaveForTabs(nextTabs);
           }
           appendLogs([
             keepDirty
-              ? `SAVEALL (Backup): Downloaded "${single.fileName}" (${single.bytes.length} bytes). Recovery state preserved until update confirmation.`
-              : `SAVEALL: Saved "${single.fileName}" (${single.bytes.length} bytes).`,
+              ? `SAVEALL (Backup): Saved "${confirmedName}" (${single.bytes.length} bytes). Recovery state preserved until update confirmation.`
+              : `SAVEALL: Saved "${confirmedName}" (${single.bytes.length} bytes).`,
             ...(single.notices.length > 0 ? [`SAVEALL notice: ${single.notices.join('; ')}.`] : []),
           ]);
         } else {
           const zip = buildSaveAllZip(artifacts);
-          downloadBlob(new Blob([zip.bytes as unknown as BlobPart], { type: zip.mimeType }), zip.fileName);
+          const res = await downloadBlob(
+            new Blob([zip.bytes as unknown as BlobPart], { type: zip.mimeType }),
+            zip.fileName,
+          );
+          if (res.cancelled) {
+            appendLogs([`SAVEALL cancelled ("${zip.fileName}").`]);
+            return false;
+          }
+          if (!res.saved) {
+            appendLogs([`SAVEALL error: ${res.error ?? 'Could not write archive.'}`]);
+            return false;
+          }
+          const pickedBase = res.path ? basenameFromPath(res.path) : '';
+          const confirmedZipName = pickedBase || zip.fileName;
           if (!keepDirty) {
-            const savedMap = new Map(artifacts.map((a) => [a.tabIndex, a.fileName]));
-            const nextTabs = currentTabs.map((t, i) =>
-              savedMap.has(i) ? { ...t, dirty: false, sourceFileName: savedMap.get(i) } : t,
+            const savedTabIds = new Map(
+              artifacts
+                .map((a) => [currentTabs[a.tabIndex]?.tabId, a.fileName] as const)
+                .filter((pair): pair is readonly [string, string] => Boolean(pair[0])),
             );
+            const latestTabs = tabsRef.current;
+            const nextTabs = latestTabs.map((t) => {
+              const savedFile = savedTabIds.get(t.tabId);
+              if (!savedFile) return t;
+              const editedDuringDialog = t.doc !== snapshotDocsByTabId.get(t.tabId);
+              return {
+                ...t,
+                dirty: editedDuringDialog || Boolean(t.beditSession?.dirty),
+                sourceFileName: savedFile,
+              };
+            });
             setTabs(nextTabs);
             reconcileInstanceAutosaveForTabs(nextTabs);
           }
-          const beditOpenCount = currentTabs.filter((t) => Boolean(t.beditSession)).length;
+          const beditOpenCount = tabsRef.current.filter((t) => Boolean(t.beditSession)).length;
           appendLogs([
             keepDirty
-              ? `SAVEALL (Backup): Downloaded ${zip.count} drawing(s) into "${zip.fileName}" (${zip.bytes.length} bytes). Recovery state preserved until update confirmation.`
-              : `SAVEALL: Saved ${zip.count} drawing(s) into "${zip.fileName}" (${zip.bytes.length} bytes).`,
+              ? `SAVEALL (Backup): Saved ${zip.count} drawing(s) into "${confirmedZipName}" (${zip.bytes.length} bytes). Recovery state preserved until update confirmation.`
+              : `SAVEALL: Saved ${zip.count} drawing(s) into "${confirmedZipName}" (${zip.bytes.length} bytes).`,
             ...(beditOpenCount > 0
               ? [`SAVEALL note: ${beditOpenCount} tab(s) have active Block Editor sessions (use BSAVE to commit block edits).`]
               : []),
@@ -5217,20 +5300,34 @@ export const App: React.FC = () => {
   useEffect(() => {
     const tauriInvoke = getTauriInvoke();
     if (tauriInvoke) {
+      let draining = false;
+      let rescanNeeded = false;
       const drainPendingOpenFiles = () => {
-        void tauriInvoke('take_pending_open_files')
-          .then(async (items) => {
-            if (!Array.isArray(items)) return;
-            for (const item of items) {
-              if (item && typeof item.name === 'string' && Array.isArray(item.bytes)) {
-                const f = new File([new Uint8Array(item.bytes as number[])], item.name);
-                await desktopOpenFileRef.current(f);
+        if (draining) {
+          rescanNeeded = true;
+          return;
+        }
+        draining = true;
+        void (async () => {
+          try {
+            do {
+              rescanNeeded = false;
+              const items = await tauriInvoke('take_pending_open_files');
+              if (Array.isArray(items)) {
+                for (const item of items) {
+                  if (item && typeof item.name === 'string' && Array.isArray(item.bytes)) {
+                    const f = new File([new Uint8Array(item.bytes as number[])], item.name);
+                    await desktopOpenFileRef.current(f);
+                  }
+                }
               }
-            }
-          })
-          .catch(() => {
+            } while (rescanNeeded);
+          } catch {
             // Ignore outside desktop shell
-          });
+          } finally {
+            draining = false;
+          }
+        })();
       };
       if (!desktopBootOpenRanRef.current) {
         desktopBootOpenRanRef.current = true;
@@ -8027,33 +8124,43 @@ export const App: React.FC = () => {
         onSaveAndClose={() => {
           const state = closeConfirmState;
           if (!state) return;
-          if (state.mode === 'all') {
-            if (handleSaveAll({ onlyDirty: true })) {
-              executeCloseAllTabs();
-            }
-          } else {
-            const keepIdx = state.keepIdx ?? safeIdx;
-            const others = tabsRef.current
-              .map((t, i) => ({ t, i }))
-              .filter(({ t, i }) => i !== keepIdx && Boolean(t.dirty));
-            if (others.length > 0) {
-              const sources = others.map(({ t }) => ({
-                tabId: t.tabId,
-                doc: t.beditSession ? t.beditSession.savedDoc : t.doc,
-                sourceFileName: t.sourceFileName,
-                dirty: true,
-              }));
-              const artifacts = buildSaveAllArtifacts(sources, defaultDrawingFormat);
-              if (artifacts.length === 1) {
-                const a = artifacts[0];
-                downloadBlob(new Blob([a.bytes as unknown as BlobPart], { type: a.mimeType }), a.fileName);
-              } else if (artifacts.length > 1) {
-                const zip = buildSaveAllZip(artifacts, 'Desk2D_Saved_Before_Close');
-                downloadBlob(new Blob([zip.bytes as unknown as BlobPart], { type: zip.mimeType }), zip.fileName);
+          void (async () => {
+            if (state.mode === 'all') {
+              if (await handleSaveAll({ onlyDirty: true })) {
+                executeCloseAllTabs();
               }
+            } else {
+              const keepIdx = state.keepIdx ?? safeIdx;
+              const others = tabsRef.current
+                .map((t, i) => ({ t, i }))
+                .filter(({ t, i }) => i !== keepIdx && Boolean(t.dirty));
+              if (others.length > 0) {
+                const sources = others.map(({ t }) => ({
+                  tabId: t.tabId,
+                  doc: t.beditSession ? t.beditSession.savedDoc : t.doc,
+                  sourceFileName: t.sourceFileName,
+                  dirty: true,
+                }));
+                const artifacts = buildSaveAllArtifacts(sources, defaultDrawingFormat);
+                if (artifacts.length === 1) {
+                  const a = artifacts[0];
+                  const res = await downloadBlob(
+                    new Blob([a.bytes as unknown as BlobPart], { type: a.mimeType }),
+                    a.fileName,
+                  );
+                  if (!res.saved) return;
+                } else if (artifacts.length > 1) {
+                  const zip = buildSaveAllZip(artifacts, 'Desk2D_Saved_Before_Close');
+                  const res = await downloadBlob(
+                    new Blob([zip.bytes as unknown as BlobPart], { type: zip.mimeType }),
+                    zip.fileName,
+                  );
+                  if (!res.saved) return;
+                }
+              }
+              executeCloseOtherTabs(keepIdx);
             }
-            executeCloseOtherTabs(keepIdx);
-          }
+          })();
         }}
         onDiscardAndClose={() => {
           if (closeConfirmState?.mode === 'others') {
