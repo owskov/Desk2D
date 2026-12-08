@@ -175,8 +175,8 @@ export const FEATURE_REGISTRY: readonly FeatureGroupSpec[] = [
     commands: [
       'TOOLPALETTES', 'WALLOPENING', 'ROOMTAG', 'WIRECONNECT', 'AUTOWIRENUM', 'WIREREPORT',
     ],
-    primaryCommands: ['TOOLPALETTES'],
-    ribbonTabs: ['insert'],
+    primaryCommands: ['TOOLPALETTES', 'WALLOPENING', 'ROOMTAG', 'WIRECONNECT', 'WIREREPORT', 'AUTOWIRENUM'],
+    ribbonTabs: ['insert', 'annotate'],
   },
   {
     id: 'advanced_blocks_xref',

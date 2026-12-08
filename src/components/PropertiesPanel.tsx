@@ -27,6 +27,7 @@ import {
 } from '@core/index';
 import { evaluateTableFormulas, exportTableToCsv } from '@scripting/index';
 import { isCamPartCandidate, isContourInsideAnother } from '@cam/index';
+import { isOpeningBlockInsert } from '@niche/index';
 import { AttributeValuesEditor } from './BlockXrefPanels';
 
 /** Commit numeric property edits on blur / Enter / spinner step so typing "125" creates 1 undo entry, not 3! */
@@ -578,24 +579,32 @@ export const PropertiesPanel: React.FC<PropertiesPanelProps> = React.memo(({
                       );
                     }
                     if (param.kind === 'stretch') {
-                      const isY = stretchParamAxis(param, doc.blocks[single.blockName].basePoint) === 'y';
+                      // Opening symbols expose the drawing size. Other dynamic blocks expose the original offset.
+                      const openingSize = isOpeningBlockInsert(doc, single);
+                      const bp = doc.blocks[single.blockName].basePoint;
+                      const isY = stretchParamAxis(param, bp) === 'y';
+                      const baseLen = isY ? param.position.y - bp.y : param.position.x - bp.x;
+                      const scale = Math.abs(isY ? single.scaleY : single.scaleX) || 1;
+                      const stretch = isY ? (single.dynamicValues?.stretchY ?? 0) : (single.dynamicValues?.stretchX ?? 0);
+                      const shown = Number(((baseLen + stretch) * scale).toFixed(6));
                       return (
                         <React.Fragment key={param.id}>
                           {numField(
-                            `${param.name} offset (${doc.settings.units})`,
-                            isY ? (single.dynamicValues?.stretchY ?? 0) : (single.dynamicValues?.stretchX ?? 0),
+                            `${param.name}${openingSize ? '' : ' offset'} (${doc.settings.units})`,
+                            openingSize ? shown : stretch,
                             (v) =>
                               updateSingle((c) => {
-                                if (c.type === 'insert') {
+                                if (c.type === 'insert' && Number.isFinite(v) && (!openingSize || v > 0)) {
+                                  const next = openingSize ? Number((v / scale - baseLen).toFixed(9)) : v;
                                   c.dynamicValues = {
                                     ...(c.dynamicValues ?? {}),
-                                    ...(isY ? { stretchY: v } : { stretchX: v }),
+                                    ...(isY ? { stretchY: next } : { stretchX: next }),
                                   };
                                   syncLinkedFields(c);
                                 }
                               }),
-                            5,
-                            'Stretch relative to the original block size, before insert scaling. 0 keeps the original size.',
+                            openingSize ? Math.max(1e-6, 5 * scale) : 5,
+                            openingSize ? undefined : 'Stretch relative to the original block size, before insert scaling. 0 keeps the original size.',
                           )}
                         </React.Fragment>
                       );

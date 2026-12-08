@@ -103,6 +103,8 @@ export interface WireNet {
   to: WirePinRef;
   signalName?: string;
   gauge?: string;
+  /** TEXT entity that shows the wire number on the drawing (kept at the wire midpoint on reroute) */
+  labelEntityId?: string;
 }
 
 export interface DimStyle {
@@ -347,6 +349,11 @@ export interface LineEntity extends BaseEntity {
   p2: Point2D;
   /** Memory metadata when created by CHAMFER (FR-006) */
   filletMemory?: FilletMemoryMeta;
+  /**
+   * FR-042: jamb line of a LINE/PLINE wall opening cut by WALLOPENING. Both jambs of one opening share
+   * the id; p1 lies on the picked wall face, p2 on the other face. Lets room areas bridge the opening.
+   */
+  wallJamb?: string;
 }
 
 export interface SlotMeta {
@@ -871,6 +878,10 @@ export interface BlockDefinition {
   attrParamLinks?: BlockAttrParamLink[];
   /** Electrical / schematic connection pins for smart wires (FR-044) */
   connectionPins?: BlockConnectionPin[];
+  /** IEC 81346 reference designator letter auto-numbered on placement into the `TAG` attribute (e.g. 'F' -> F1, F2) */
+  designatorPrefix?: string;
+  /** Local Y of the wall centreline for door/window blocks (WALLOPENING centres this line in the wall). Default 0. */
+  wallCenterY?: number;
 }
 
 export type GeometricConstraintKind =

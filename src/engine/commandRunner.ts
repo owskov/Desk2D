@@ -39,6 +39,8 @@ import {
   unitDir,
 } from '@geom/index';
 import {
+  getDesignatorPrefix,
+  nextFreeDesignator,
   detectFillArea,
   aciToHex,
   alignEntities2Point,
@@ -227,6 +229,8 @@ export interface ActiveCommandState {
   cutListLanguage?: AppLanguage;
   /** Deferred block definition for live PLACEBLOCK ghost preview (registered atomically on first stamp!) */
   pendingBlockDef?: BlockDefinition;
+  /** PLACEBLOCK started from the Symbol Library palette: when it ends nothing stays selected (the next smart tool starts verb-first). */
+  fromSymbolLibrary?: boolean;
   /** Payload for Block Editor / Attributes / XREF canvas flows (blockXrefCommands.ts). */
   blockXref?: BlockXrefPayload;
   /** PLACEENTITIES: prepared annotation entities that follow the cursor as a ghost until clicked.
@@ -396,14 +400,66 @@ export function createPlaceBlockCommandState(
     ...(pendingBlockDef ? { pendingBlockDef } : {}),
     numbers: [sx, sy, rot],
     points: [],
-    prompt: `PLACEBLOCK "${blockName}" (scale ${formatScaleLabel(sx, sy)}, rot ${rot}°) — Click point to place [Rotate +90°/Scale/Flip/Done]:`,
-    options: [
-      { label: 'Rotate +90°', keyword: 'R90' },
-      { label: 'Angle…', keyword: 'R' },
-      { label: 'Scale…', keyword: 'S' },
-      { label: 'Flip X', keyword: 'F' },
-      { label: 'Done', keyword: 'DONE' },
-    ],
+    prompt: placeBlockPrompt(blockName, sx, sy, rot, 0),
+    options: PLACEBLOCK_OPTIONS,
+  };
+}
+
+/** Command-line chips while stamping symbols/blocks (R / F also work as single keys on the canvas). */
+export const PLACEBLOCK_OPTIONS: NonNullable<ActiveCommandState['options']> = [
+  { label: 'Rotate +90° (R)', keyword: 'R90' },
+  { label: 'Flip (F)', keyword: 'F' },
+  { label: 'Angle…', keyword: 'A' },
+  { label: 'Scale…', keyword: 'S' },
+  { label: 'Done (Enter)', keyword: 'DONE' },
+];
+
+/**
+ * Resize the symbol on the cursor (palette Size %), keeping rotation, flip, stamps placed and block:
+ * `scale` sets the absolute scale (sign of each axis kept, so a flip survives), `ratio` multiplies.
+ */
+export function rescalePlaceBlockState(state: ActiveCommandState, change: { scale: number } | { ratio: number } | number): ActiveCommandState {
+  if (state.name !== 'PLACEBLOCK') return state;
+  const [sx0 = 1, sy0 = sx0, rot = 0] = state.numbers ?? [];
+  const c = typeof change === 'number' ? { ratio: change } : change;
+  let sx: number;
+  let sy: number;
+  if ('scale' in c) {
+    if (!(c.scale > 0) || !Number.isFinite(c.scale)) return state;
+    sx = Math.sign(sx0 || 1) * c.scale;
+    sy = Math.sign(sy0 || 1) * c.scale;
+  } else {
+    if (!(c.ratio > 0) || !Number.isFinite(c.ratio)) return state;
+    sx = sx0 * c.ratio;
+    sy = sy0 * c.ratio;
+  }
+  // A size change from the palette also leaves an open Angle…/Scale… prompt (the prompt text says "Click to place").
+  const mode = state.mode === 'ROTATE_INPUT' || state.mode === 'SCALE_INPUT' ? 'PLACE' : state.mode;
+  return { ...state, mode, numbers: [sx, sy, rot], prompt: placeBlockPrompt(state.pendingText ?? '', sx, sy, rot, state.step ?? 0) };
+}
+
+function placeBlockPrompt(blockName: string, sx: number, sy: number, rot: number, count: number): string {
+  return `PLACEBLOCK "${blockName}" (${count > 0 ? `${count} placed · ` : ''}scale ${formatScaleLabel(sx, sy)}, rot ${rot}°) — Click to place · R rotate 90° · F flip · Esc/Enter done:`;
+}
+
+/**
+ * Switch an active PLACEBLOCK to another symbol without leaving the command (palette stays open,
+ * rotation & flip carry over so the next symbol is stamped the same way).
+ */
+export function switchPlaceBlockSymbol(
+  state: ActiveCommandState,
+  blockName: string,
+  scale: number,
+  pendingBlockDef?: BlockDefinition,
+): ActiveCommandState {
+  const prevSx = state.numbers?.[0] ?? 1;
+  const rot = state.numbers?.[2] ?? 0;
+  const s = Number.isFinite(scale) && scale > 0 ? scale : 1;
+  const sx = prevSx < 0 ? -s : s;
+  return {
+    ...createPlaceBlockCommandState(blockName, sx, s, rot, pendingBlockDef),
+    step: state.step ?? 0,
+    prompt: placeBlockPrompt(blockName, sx, s, rot, state.step ?? 0),
   };
 }
 
@@ -780,6 +836,8 @@ export function isCommandTextStep(state: ActiveCommandState | null): boolean {
   if (!state) return false;
   if (state.name === 'TEXT' && state.step === 1) return true;
   if (state.name === 'GOTOURL' || state.mode === 'TEXT') return true;
+  // Room names may hold spaces ("Living Room"): the NAME prompt is always free text.
+  if (state.name === 'ROOMTAG' && state.mode === 'NAME') return true;
   return state.name === 'ARCTEXT' && state.step === 0 && (state.entityIds?.length ?? 0) > 0;
 }
 
@@ -821,6 +879,9 @@ export function isObjectPickStep(state: ActiveCommandState | null): boolean {
     case 'WALLOPENING':
     case 'WIRECONNECT':
       return true;
+    // A click INSIDE a room must stay where it is (OSNAP would pull it onto a wall and miss the room)
+    case 'ROOMTAG':
+      return state.mode !== 'NAME';
     case 'FILLETRAD':
     case 'ARRAYEDIT':
       return state.step === 0;
@@ -900,6 +961,7 @@ export interface CommandActionResult {
     | 'count'
     | 'extract'
     | 'palettes'
+    | 'wireReport'
     | 'tolerance'
     | 'styles'
     | 'xref'
@@ -2308,10 +2370,36 @@ export function handleCommandPoint(
     const sx = state.numbers?.[0] ?? 1;
     const sy = state.numbers?.[1] ?? sx;
     const rotDeg = state.numbers?.[2] ?? 0;
+    // Zoomed far out, OSNAP can pull a click onto an existing stamp's insertion point — never stack an identical
+    // copy (same symbol, point, rotation and scale) there, whether it was placed now or earlier. Overlaps with a
+    // different symbol, rotation or scale, and unsnapped clicks, stay possible.
+    if (pointMeta?.endSnap?.kind) {
+      const dupTol = Math.max(1e-9, pickTol * 1e-3);
+      const rotRad = rotDeg * DEG2RAD;
+      const same = (e: CadEntity) =>
+        e.type === 'insert' &&
+        e.blockName === blockName &&
+        Math.abs(e.position.x - worldPt.x) < dupTol &&
+        Math.abs(e.position.y - worldPt.y) < dupTol &&
+        // same angle modulo a full turn (0° and 360° stack exactly)
+        Math.abs(Math.atan2(Math.sin((e.rotation ?? 0) - rotRad), Math.cos((e.rotation ?? 0) - rotRad))) < 1e-9 &&
+        e.scaleX === sx &&
+        e.scaleY === sy;
+      if (doc.entities.some(same)) {
+        return {
+          nextState: state,
+          logs: [`PLACEBLOCK: Skipped — OSNAP pulled this click onto an identical symbol already there. Zoom in, or press F3 to turn OSNAP off.`],
+        };
+      }
+    }
     const attributes =
       blockDef.attDefs && blockDef.attDefs.length > 0
         ? Object.fromEntries(blockDef.attDefs.map((a) => [a.tag, a.defaultValue]))
         : undefined;
+    // Electrical symbols get the next free reference designator (F1, S1, H1, H2 …) instead of "H?"
+    const designatorPrefix = attributes && attributes.TAG?.endsWith('?') ? getDesignatorPrefix(blockDef) : null;
+    const designator = designatorPrefix ? nextFreeDesignator(doc, designatorPrefix) : null;
+    if (attributes && designator) attributes.TAG = designator;
     const ins: InsertEntity = {
       ...makeBaseProps(doc),
       type: 'insert',
@@ -2330,7 +2418,7 @@ export function handleCommandPoint(
         step: placedCount,
         mode: 'PLACE',
         basePoint: worldPt,
-        prompt: `PLACEBLOCK "${blockName}" (${placedCount} placed · scale ${formatScaleLabel(sx, sy)}, rot ${rotDeg}°) — Click next point or press Esc/Enter:`,
+        prompt: placeBlockPrompt(blockName, sx, sy, rotDeg, placedCount),
       },
       docPatch: (d) => ({
         ...d,
@@ -2342,7 +2430,7 @@ export function handleCommandPoint(
       }),
       pushUndo: true,
       selection: new Set([ins.id]),
-      logs: [`PLACEBLOCK: Placed "${blockName}" at (${worldPt.x.toFixed(2)}, ${worldPt.y.toFixed(2)}), rot ${rotDeg}°, scale ${formatScaleLabel(sx, sy)}.`],
+      logs: [`PLACEBLOCK: Placed "${blockName}"${designator ? ` ${designator}` : ''} at (${worldPt.x.toFixed(2)}, ${worldPt.y.toFixed(2)}), rot ${rotDeg}°, scale ${formatScaleLabel(sx, sy)}.`],
     };
   }
 
@@ -2546,6 +2634,18 @@ export function handleCommandPoint(
       if (state.step === 0) {
         return {
           nextState: { ...state, step: 1, points: [worldPt], basePoint: worldPt, prompt: 'ZOOM Specify opposite corner:' },
+        };
+      }
+      // A window only a few pixels wide (or both clicks OSNAP'ed onto the same point) used to be ignored silently.
+      // the canvas ignores windows under 0.001 drawing units (CadCanvas zoomSignal): never log a zoom that did not happen
+      const minSide = Math.max(1e-3, pickTol * 0.25);
+      const dxw = Math.abs(worldPt.x - state.points[0].x), dyw = Math.abs(worldPt.y - state.points[0].y);
+      // Paper Space zooms only windows over 8 units each way (the canvas ignores smaller ones): same rule here
+      const tooSmall = doc.activeSpace !== 'model' ? dxw <= 8 || dyw <= 8 : dxw < minSide || dyw < minSide;
+      if (tooSmall) {
+        return {
+          nextState: { ...state, prompt: 'ZOOM Specify opposite corner (drag the window larger):' },
+          logs: ['ZOOM: The window is too small — pick the opposite corner further away (or press F3 if OSNAP pulled both corners to the same point).'],
         };
       }
       return {
@@ -5204,9 +5304,12 @@ function handleCommandInputInner(
     const sx = state.numbers?.[0] ?? 1;
     const sy = state.numbers?.[1] ?? sx;
     const rotDeg = state.numbers?.[2] ?? 0;
-    const makePrompt = (nsx: number, nsy: number, nrot: number, count: number) =>
-      `PLACEBLOCK "${blockName}" (${count > 0 ? `${count} placed · ` : ''}scale ${formatScaleLabel(nsx, nsy)}, rot ${nrot}°) — Click point to place [Rotate +90°/Scale/Flip/Done]:`;
+    const makePrompt = (nsx: number, nsy: number, nrot: number, count: number) => placeBlockPrompt(blockName, nsx, nsy, nrot, count);
 
+    // Palette ⟲ 90° / ⇋ Flip pressed while the Angle…/Scale… prompt is open: leave the prompt and apply them.
+    if ((state.mode === 'ROTATE_INPUT' || state.mode === 'SCALE_INPUT') && /^(R|R90|R-90|R270|F|FLIP)$/.test(upper)) {
+      return handleCommandInputInner({ ...state, mode: 'PLACE' }, rawInput, doc, cursorWorld, pickTol, prevSelectionIds, inputMeta);
+    }
     if (state.mode === 'ROTATE_INPUT') {
       const parsedAng = parseFloat(trimmed);
       if (!Number.isFinite(parsedAng)) {
@@ -5232,17 +5335,20 @@ function handleCommandInputInner(
     if (!trimmed || upper === 'DONE' || upper === 'D') {
       return {
         nextState: null,
+        // Symbol Library stamping: leave nothing selected so the next tool (e.g. WALLOPENING) starts verb-first,
+        // not on the last stamp. A plain Insert Block keeps the last copy selected (ATTDEF/Properties use it).
+        ...(state.fromSymbolLibrary ? { selection: new Set<string>() } : {}),
         logs: [state.step > 0 ? `PLACEBLOCK: Finished placing ${state.step} "${blockName}" instance(s).` : 'PLACEBLOCK: Cancelled.'],
       };
     }
-    if (upper === 'R90') {
-      const nextRot = (rotDeg + 90) % 360;
+    if (upper === 'R90' || upper === 'R' || upper === 'R-90' || upper === 'R270') {
+      const nextRot = (((rotDeg + (upper === 'R-90' || upper === 'R270' ? 270 : 90)) % 360) + 360) % 360;
       return {
         nextState: { ...state, numbers: [sx, sy, nextRot], prompt: makePrompt(sx, sy, nextRot, state.step) },
         logs: [`PLACEBLOCK: Rotated to ${nextRot}°.`],
       };
     }
-    if (upper === 'R' || upper === 'ROTATE') {
+    if (upper === 'A' || upper === 'ANGLE' || upper === 'ROTATE') {
       return {
         nextState: { ...state, mode: 'ROTATE_INPUT', prompt: `PLACEBLOCK: Enter rotation angle in degrees <${rotDeg}>:` },
         expectText: true,
@@ -5265,7 +5371,7 @@ function handleCommandInputInner(
     if (coord.kind === 'point') {
       return handleCommandPoint(state, coord.point, doc, pickTol);
     }
-    return { nextState: state, logs: ['PLACEBLOCK: Click on canvas, type x,y, or use [R90/R/S/F/Done].'] };
+    return { nextState: state, logs: ['PLACEBLOCK: Click on the canvas or type x,y. R = rotate 90°, F = flip, A = angle, S = scale, Enter/Esc = done.'] };
   }
 
   // Interactive Constraint Pick keyboard handling (supports Enter/APPLY for variable-count kinds like 1-line DISTANCE/ANGLE or 2-obj SYMMETRIC!)
@@ -6932,6 +7038,8 @@ export function computeCommandPreview(
   state: ActiveCommandState | null,
   cursor: Point2D | null,
   doc: CadDocument,
+  /** Zoom of the view the cursor is in (split viewports): pick-box sized previews match the click there */
+  viewZoom?: number,
 ): CommandPreview {
   if (!state) return { entities: [], rubberBands: [] };
   const powerPrev = tryComputePowerEditPreview(state, cursor, doc);
@@ -6949,7 +7057,7 @@ export function computeCommandPreview(
   if (sheetPrev) return sheetPrev;
   const v3Prev = tryComputeV3Preview(state, cursor, doc);
   if (v3Prev) return v3Prev;
-  const v4Prev = tryComputeV4Preview(state, cursor, doc);
+  const v4Prev = tryComputeV4Preview(state, cursor, doc, viewZoom);
   if (v4Prev) return v4Prev;
   const engravePrev = tryComputeEngravePreview(state, cursor, doc);
   if (engravePrev) return engravePrev;

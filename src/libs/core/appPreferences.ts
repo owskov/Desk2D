@@ -496,3 +496,40 @@ export function clearRecentSymbolIds(storage?: PreferenceStorageLike | null): st
   }
   return [];
 }
+
+export const FAVORITE_SYMBOLS_STORAGE_KEY = 'desk2d_favorite_symbols_v1';
+
+/** Read the user's starred Symbol Library items (in starred order). */
+export function readFavoriteSymbolIds(storage?: PreferenceStorageLike | null): string[] {
+  const store = storage === undefined ? getDefaultStorage() : storage;
+  if (!store) return [];
+  try {
+    const raw = store.getItem(FAVORITE_SYMBOLS_STORAGE_KEY);
+    if (!raw) return [];
+    const parsed: unknown = JSON.parse(raw);
+    if (!Array.isArray(parsed)) return [];
+    const out: string[] = [];
+    for (const v of parsed) {
+      if (typeof v === 'string' && v.trim() && !out.includes(v.trim()) && out.length < 64) out.push(v.trim());
+    }
+    return out;
+  } catch {
+    return [];
+  }
+}
+
+/** Star / unstar a Symbol Library item, persist, and return the updated list. */
+export function toggleFavoriteSymbolId(symbolId: string, storage?: PreferenceStorageLike | null): string[] {
+  const id = symbolId.trim();
+  const current = readFavoriteSymbolIds(storage);
+  const next = current.includes(id) ? current.filter((x) => x !== id) : [...current, id].slice(-64);
+  const store = storage === undefined ? getDefaultStorage() : storage;
+  if (store) {
+    try {
+      store.setItem(FAVORITE_SYMBOLS_STORAGE_KEY, JSON.stringify(next));
+    } catch {
+      // Ignore storage quota / privacy mode errors
+    }
+  }
+  return next;
+}

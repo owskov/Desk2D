@@ -1,34 +1,11 @@
-import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { NumberInput } from './NumberInput';
-import { parsePatFile, Point2D } from '@geom/index';
-import {
-  BlockDefinition,
-  CadDocument,
-  createId,
-  detectHardwareCapabilities,
-  dispatchWorkerOrFallback,
-  ExpandedSymbolCategory,
-  parseLffFont,
-  recordRecentSymbolIds,
-  searchSymbolLibrary,
-  SectionStyle,
-  StrokeFontFamily,
-} from '@core/index';
-import { SymbolSvgPreview } from './SymbolPreview';
-import {
-  METRIC_FASTENER_TABLE,
-  METRIC_SIZES,
-  MetricSize,
-  PARAMETRIC_STANDARD_PART_COUNT,
-  searchParametricStandardParts,
-  StandardPartKind,
-} from '@niche/index';
+import React, { useEffect, useRef, useState } from 'react';
+import { parsePatFile } from '@geom/index';
+import { CadDocument, parseLffFont } from '@core/index';
 
-export type V4StudioTab = 'styles' | 'symbols';
+export type V4StudioTab = 'styles';
 
 interface V4StudioDialogProps {
   doc: CadDocument;
-  selectedIds: ReadonlySet<string>;
   initialTab?: V4StudioTab;
   onApplyDoc: (
     updater: (d: CadDocument) => CadDocument,
@@ -36,395 +13,19 @@ interface V4StudioDialogProps {
     nextSelection?: Set<string>,
     onOutcome?: (applied: boolean) => void,
   ) => void;
-  onStartPlaceSymbol?: (block: BlockDefinition, displayName: string, scale: number, rotDeg: number) => void;
-  onOpenStandardParts?: (kind?: StandardPartKind) => void;
-  onZoomExtents?: () => void;
-  onZoomWindow?: (p1: Point2D, p2: Point2D) => void;
-  onDownloadText: (fileName: string, content: string, mime?: string) => void;
-  onOpenNesting?: () => void;
   onClose: () => void;
 }
 
-type SymbolBrowserCategory = ExpandedSymbolCategory | 'All' | 'ISOParts';
-
-/**
- * Unified CAD Symbol Library Browser (56 deduplicated built-in symbols + live parametric
- * ISO/DIN M3–M24 fasteners & gears from `standardParts.ts` / `STDPART`) shared across
- * `TOOLPALETTES` / `SYMBOLS` and `V4StudioDialog`.
- * Enforces single-UI consistency, unit-aware scale defaults, WCAG labels, and canvas-first placement.
- */
-export const SymbolLibraryBrowser: React.FC<{
-  doc: CadDocument;
-  onPlaceSymbol: (block: BlockDefinition, displayName: string, scale: number, rotDeg: number) => void;
-  onOpenStandardParts?: (kind?: StandardPartKind) => void;
-  onSaveFolder?: (folderName: string) => void;
-  showPreviewZoomSlider?: boolean;
-}> = ({ doc, onPlaceSymbol, onOpenStandardParts, onSaveFolder, showPreviewZoomSlider = false }) => {
-  const defaultScale =
-    doc.settings.units === 'in'
-      ? Number((1 / 25.4).toFixed(4))
-      : doc.settings.units === 'ft'
-        ? Number((1 / 304.8).toFixed(4))
-        : doc.settings.units === 'm'
-          ? 0.001
-          : doc.settings.units === 'cm'
-            ? 0.1
-            : 1;
-  const [query, setQuery] = useState('');
-  const [cat, setCat] = useState<SymbolBrowserCategory>('All');
-  const [isoSize, setIsoSize] = useState<MetricSize>('M10');
-  const [isoView, setIsoView] = useState<'top' | 'side'>('top');
-  const [isoLen, setIsoLen] = useState(30);
-  const [scaleText, setScaleText] = useState(String(defaultScale));
-  const [rotDeg, setRotDeg] = useState(0);
-  const [previewZoom, setPreviewZoom] = useState(0.95);
-  const [customFolderName, setCustomFolderName] = useState('My Custom Parts');
-
-  useEffect(() => {
-    setScaleText(String(defaultScale));
-  }, [defaultScale]);
-
-  const includeIsoParts = cat === 'All' || cat === 'Mechanical' || cat === 'ISOParts';
-
-  const isoSearch = useMemo(
-    () =>
-      includeIsoParts
-        ? searchParametricStandardParts(query, { size: isoSize, view: isoView, lengthMm: isoLen })
-        : null,
-    [includeIsoParts, query, isoSize, isoView, isoLen],
-  );
-  const isoItems = isoSearch?.items ?? [];
-  const effectiveIsoSize = isoSearch?.effectiveSize ?? isoSize;
-  const effectiveIsoView = isoSearch?.effectiveView ?? isoView;
-  const hasMetricIsoItems = isoItems.some((item) => item.isMetricFastener);
-  const showIsoPartsBar = includeIsoParts && isoItems.length > 0;
-
-  const staticItems = useMemo(
-    () => (cat === 'ISOParts' ? [] : searchSymbolLibrary(query, cat, doc.paletteFolders)),
-    [query, cat, doc.paletteFolders],
-  );
-
-  const totalShown = isoItems.length + staticItems.length;
-
-  const parsedScale = Number(scaleText);
-  const safeScale = scaleText.trim() !== '' && Number.isFinite(parsedScale) && parsedScale > 0 ? parsedScale : defaultScale;
-  const safeRot = Number.isFinite(rotDeg) ? rotDeg : 0;
-
-  const handleIsoSizeChange = (nextSize: MetricSize) => {
-    setIsoSize(nextSize);
-    if (isoSearch?.matchedSize) {
-      setQuery((prev) =>
-        prev
-          .split(/\s+/)
-          .filter((tok) => tok.toUpperCase() !== isoSearch.matchedSize)
-          .join(' '),
-      );
-    }
-  };
-
-  const handleIsoViewChange = (nextView: 'top' | 'side') => {
-    setIsoView(nextView);
-    if (isoSearch?.matchedView) {
-      setQuery((prev) =>
-        prev
-          .split(/\s+/)
-          .filter((tok) => !['top', 'plan', 'side', 'elevation', 'section'].includes(tok.toLowerCase()))
-          .join(' '),
-      );
-    }
-  };
-
-  const preferredStdPartKind: StandardPartKind | undefined =
-    isoItems.length === 1 ? isoItems[0].kind : undefined;
-
-  return (
-    <div style={{ display: 'grid', gap: 8 }}>
-      <p className="prop-hint" style={{ margin: 0 }}>
-        Click <strong>Place on Canvas</strong> on any symbol ({totalShown} shown) to stamp it directly on your drawing with live preview &amp; OSNAP (press <code>R</code> to rotate, <code>Esc</code> when done).
-      </p>
-      <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', alignItems: 'center' }}>
-        <input
-          type="search"
-          aria-label="Search symbol library"
-          data-testid="symbol-search-input"
-          style={{ flex: 1, minWidth: 160 }}
-          placeholder="Search symbols & ISO parts (door, bolt, m10, nut, washer, sofa, valve, plc, gear...)"
-          value={query}
-          onChange={(e) => setQuery(e.target.value)}
-        />
-        <select
-          aria-label="Symbol Category"
-          data-testid="symbol-category-select"
-          value={cat}
-          onChange={(e) => setCat(e.target.value as SymbolBrowserCategory)}
-        >
-          <option value="All">All Categories</option>
-          <option value="Architectural">Architectural</option>
-          <option value="Interior">Interior</option>
-          <option value="Plumbing">Plumbing</option>
-          <option value="Mechanical">Mechanical</option>
-          <option value="ISOParts">ISO Fasteners &amp; Gears (M3–M24)</option>
-          <option value="Electrical">Electrical</option>
-          <option value="HVAC">HVAC</option>
-          <option value="Annotation">Annotation</option>
-          <option value="Custom">Custom Folders</option>
-        </select>
-        <label style={{ display: 'flex', alignItems: 'center', gap: 4, fontSize: 11.5 }}>
-          Scale
-          <NumberInput
-            step="any"
-            min={0.0001}
-            style={{ width: 66 }}
-            value={scaleText}
-            onChange={(e) => setScaleText(e.target.value)}
-            onBlur={() => {
-              const v = Number(scaleText);
-              if (!scaleText.trim() || !Number.isFinite(v) || v <= 0) {
-                setScaleText(String(defaultScale));
-              }
-            }}
-          />
-        </label>
-        <label style={{ display: 'flex', alignItems: 'center', gap: 4, fontSize: 11.5 }}>
-          Rot (°)
-          <NumberInput
-            step={15}
-            style={{ width: 58 }}
-            value={rotDeg}
-            onChange={(e) => setRotDeg(Number(e.target.value) || 0)}
-          />
-        </label>
-        {showPreviewZoomSlider && (
-          <label style={{ display: 'flex', alignItems: 'center', gap: 4, fontSize: 11.5 }}>
-            Zoom
-            <input
-              type="range"
-              aria-label="Symbol preview zoom"
-              min={0.8}
-              max={1.8}
-              step={0.2}
-              value={previewZoom}
-              onChange={(e) => setPreviewZoom(Number(e.target.value))}
-            />
-          </label>
-        )}
-      </div>
-      {showIsoPartsBar && (
-        <div
-          data-testid="symbol-iso-parts-bar"
-          style={{
-            display: 'flex',
-            gap: 8,
-            flexWrap: 'wrap',
-            alignItems: 'center',
-            justifyContent: 'space-between',
-            padding: '6px 10px',
-            borderRadius: 6,
-            border: '1px solid var(--border)',
-            background: 'var(--bg-panel-alt)',
-            fontSize: 11.5,
-          }}
-        >
-          <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center' }}>
-            <strong>Parametric ISO / DIN Parts (M3–M24)</strong>
-            {hasMetricIsoItems && (
-              <>
-                <label style={{ display: 'flex', alignItems: 'center', gap: 4 }}>
-                  Size
-                  <select
-                    aria-label="ISO Fastener Size"
-                    data-testid="symbol-iso-size-select"
-                    value={effectiveIsoSize}
-                    onChange={(e) => handleIsoSizeChange(e.target.value as MetricSize)}
-                  >
-                    {METRIC_SIZES.map((sz) => (
-                      <option key={sz} value={sz}>
-                        {sz} (s={METRIC_FASTENER_TABLE[sz].s} mm)
-                      </option>
-                    ))}
-                  </select>
-                </label>
-                <label style={{ display: 'flex', alignItems: 'center', gap: 4 }}>
-                  View
-                  <select
-                    aria-label="ISO Part View"
-                    data-testid="symbol-iso-view-select"
-                    value={effectiveIsoView}
-                    onChange={(e) => handleIsoViewChange(e.target.value as 'top' | 'side')}
-                  >
-                    <option value="top">Top / Plan</option>
-                    <option value="side">Side Elevation</option>
-                  </select>
-                </label>
-                {effectiveIsoView === 'side' && (
-                  <label style={{ display: 'flex', alignItems: 'center', gap: 4 }}>
-                    L (mm)
-                    <NumberInput
-                      aria-label="ISO Fastener Length mm"
-                      min={5}
-                      max={500}
-                      step={5}
-                      style={{ width: 58 }}
-                      value={isoLen}
-                      onChange={(e) => setIsoLen(Math.max(5, Number(e.target.value) || 30))}
-                    />
-                  </label>
-                )}
-              </>
-            )}
-          </div>
-          {onOpenStandardParts && (
-            <button
-              type="button"
-              data-testid="symbol-open-stdpart-btn"
-              className="mini-btn"
-              onClick={() => onOpenStandardParts(preferredStdPartKind)}
-            >
-              Open ISO Parts (STDPART) ↗
-            </button>
-          )}
-        </div>
-      )}
-      {onSaveFolder && Object.keys(doc.blocks).length > 0 && (
-        <div style={{ display: 'flex', gap: 6, alignItems: 'center', flexWrap: 'wrap' }}>
-          <input
-            type="text"
-            aria-label="Custom palette folder name"
-            style={{ width: 170 }}
-            value={customFolderName}
-            onChange={(e) => setCustomFolderName(e.target.value)}
-            placeholder="Custom folder name"
-          />
-          <button
-            type="button"
-            className="mini-btn"
-            onClick={() => onSaveFolder(customFolderName.trim() || 'Custom Folder')}
-          >
-            + Save Drawing Blocks to Folder
-          </button>
-        </div>
-      )}
-      {totalShown === 0 ? (
-        <div
-          data-testid="symbol-empty-state"
-          style={{
-            padding: '16px 12px',
-            borderRadius: 6,
-            border: '1px solid var(--border)',
-            background: 'var(--bg-panel-alt)',
-            display: 'flex',
-            flexWrap: 'wrap',
-            alignItems: 'center',
-            justifyContent: 'space-between',
-            gap: 8,
-            fontSize: 12,
-          }}
-        >
-          <span>
-            No matching symbols{cat !== 'All' ? ` in ${cat === 'ISOParts' ? 'ISO Fasteners & Gears' : cat}` : ''}{query.trim() ? ` for "${query.trim()}"` : ''}.
-          </span>
-          <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
-            {cat !== 'All' && (
-              <button type="button" className="mini-btn accent" onClick={() => setCat('All')}>
-                Show All Categories
-              </button>
-            )}
-            {query.trim() !== '' && (
-              <button type="button" className="mini-btn" onClick={() => setQuery('')}>
-                Clear Search
-              </button>
-            )}
-            {onOpenStandardParts && (
-              <button type="button" className="mini-btn" onClick={() => onOpenStandardParts()}>
-                Open ISO Parts (STDPART) ↗
-              </button>
-            )}
-          </div>
-        </div>
-      ) : (
-        <div
-          data-testid="symbol-grid"
-          style={{
-            display: 'grid',
-            gridTemplateColumns: `repeat(auto-fill, minmax(${Math.round(154 * previewZoom)}px, 1fr))`,
-            gap: 8,
-            maxHeight: 290,
-            overflowY: 'auto',
-          }}
-        >
-          {isoItems.map((item) => (
-            <div
-              key={item.id}
-              className="layer-card"
-              style={{ display: 'flex', flexDirection: 'column', gap: 4, padding: 6 }}
-            >
-              <SymbolSvgPreview block={item.block} height={Math.round(52 * previewZoom)} rotationDeg={safeRot} />
-              <strong style={{ fontSize: 11.5 }}>{item.name}</strong>
-              <div style={{ fontSize: 10, color: 'var(--text-dim)' }}>{item.subtitle}</div>
-              <button
-                type="button"
-                data-testid={`symbol-place-${item.id}`}
-                data-commit=""
-                aria-label={`Place ${item.name} on canvas`}
-                className="mini-btn accent"
-                onClick={() => {
-                  recordRecentSymbolIds([item.block.name]);
-                  onPlaceSymbol(item.block, item.name, safeScale, safeRot);
-                }}
-              >
-                Place on Canvas
-              </button>
-            </div>
-          ))}
-          {staticItems.map((item) => (
-            <div
-              key={item.id}
-              className="layer-card"
-              style={{ display: 'flex', flexDirection: 'column', gap: 4, padding: 6 }}
-            >
-              <SymbolSvgPreview block={item.block} height={Math.round(52 * previewZoom)} rotationDeg={safeRot} />
-              <strong style={{ fontSize: 11.5 }}>{item.name}</strong>
-              <div style={{ fontSize: 10, color: 'var(--text-dim)' }}>{item.category}</div>
-              <button
-                type="button"
-                data-testid={`symbol-place-${item.id}`}
-                data-commit=""
-                aria-label={`Place ${item.name} on canvas`}
-                className="mini-btn accent"
-                onClick={() => {
-                  recordRecentSymbolIds([item.id]);
-                  onPlaceSymbol(item.block, item.name, safeScale, safeRot);
-                }}
-              >
-                Place on Canvas
-              </button>
-            </div>
-          ))}
-        </div>
-      )}
-    </div>
-  );
-};
 
 export const V4StudioDialog: React.FC<V4StudioDialogProps> = ({
   doc,
-  selectedIds,
   initialTab = 'styles',
   onApplyDoc,
-  onStartPlaceSymbol,
-  onOpenStandardParts,
-  onZoomExtents,
-  onZoomWindow,
-  onDownloadText,
-  onOpenNesting,
   onClose,
 }) => {
   const [tab, setTab] = useState<V4StudioTab>(initialTab);
 
-  const hw = useMemo(() => detectHardwareCapabilities(), []);
   const mountedRef = useRef(true);
-  const liveDocRef = useRef(doc);
-  liveDocRef.current = doc;
 
   const cardRef = useRef<HTMLDivElement>(null);
   const openerRef = useRef<HTMLElement | null>(null);
@@ -475,20 +76,9 @@ export const V4StudioDialog: React.FC<V4StudioDialogProps> = ({
   }, []);
 
   // Section Styles, .PAT & Stroke Font state
-  const [styleName, setStyleName] = useState('Concrete Cut');
-  const [styleStroke, setStyleStroke] = useState('#e2e8f0');
-  const [styleFill, setStyleFill] = useState('#475569');
-  const [styleLw, setStyleLw] = useState(0.35);
   const [patInput, setPatInput] = useState('*MYDIAG, 45-deg custom\n45, 0,0, 0,10');
   const [lffInput, setLffInput] = useState('# LetterSpacing: 2\n[0041]\n0,0;3,9;6,0\n1,3;5,3');
-  const [activeStrokeFam, setActiveStrokeFam] = useState<StrokeFontFamily | 'none'>('simplex');
   const [styleMsg, setStyleMsg] = useState('');
-
-
-  const totalSymbolCount = useMemo(
-    () => searchSymbolLibrary('', 'All', doc.paletteFolders).length + PARAMETRIC_STANDARD_PART_COUNT,
-    [doc.paletteFolders],
-  );
 
   return (
     <div className="modal-backdrop" onMouseDown={onClose}>
@@ -513,7 +103,6 @@ export const V4StudioDialog: React.FC<V4StudioDialogProps> = ({
           {(
             [
               ['styles', '.PAT & LFF Import'],
-              ['symbols', `Symbol Library (${totalSymbolCount})`],
             ] as const
           ).map(([id, label]) => (
             <button
@@ -582,32 +171,6 @@ export const V4StudioDialog: React.FC<V4StudioDialogProps> = ({
             <textarea rows={3} value={lffInput} onChange={(e) => setLffInput(e.target.value)} style={{ width: '100%', fontFamily: 'monospace', fontSize: 11 }} />
             {styleMsg && <div style={{ fontSize: 12, color: 'var(--accent)' }}>{styleMsg}</div>}
           </div>
-        )}
-
-        {tab === 'symbols' && (
-          <SymbolLibraryBrowser
-            doc={doc}
-            showPreviewZoomSlider
-            onOpenStandardParts={onOpenStandardParts}
-            onSaveFolder={(name) => {
-              onApplyDoc(
-                (d) => ({
-                  ...d,
-                  paletteFolders: [
-                    ...(d.paletteFolders ?? []),
-                    { id: createId('pal'), name, blocks: structuredClone(d.blocks) },
-                  ],
-                }),
-                `SYMBOLS: Saved ${Object.keys(doc.blocks).length} drawing block(s) into custom palette folder "${name}".`,
-              );
-            }}
-            onPlaceSymbol={(block, displayName, scale, rotDeg) => {
-              if (onStartPlaceSymbol) {
-                onStartPlaceSymbol(block, displayName, scale, rotDeg);
-                onClose();
-              }
-            }}
-          />
         )}
 
       </div>
