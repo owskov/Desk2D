@@ -220,9 +220,9 @@ Komplet, prioriteret feature request-liste baseret på systematisk research af 2
 - [x] **`FR-038` (`P1`) — CNC/Laser: *True-Shape 2D Nesting* (`NEST`)**
   - *Efterspurgt på:* [r/lasercutting](https://www.reddit.com/r/lasercutting/) · [r/CNC](https://www.reddit.com/r/CNC/)
   - *Implementering:* `nestParts2D` ([`src/libs/cam/camOps.ts`](./src/libs/cam/camOps.ts)) — afviser overdimensionerede emner sikkert (`unplacedIds`), eksakt polygon-kollisions- og minimumsafstandskontrol (`spacing`) + worker-kørsel i [`V4Dialogs.tsx`](./src/components/V4Dialogs.tsx).
-- [x] **`FR-039` (`P1`) — CNC/Laser/Snedkeri: *Dog-Bone / T-Bone*, *Finger-Joints* & *Tab-and-Slot* (`DOGBONE`, `FINGERJOINT`, `TABSLOT`)**
+- [x] **`FR-039` (`P1`) — CNC/Laser/Snedkeri: *Dog-Bone / T-Bone* (`DOGBONE`)**
   - *Efterspurgt på:* [r/CNC](https://www.reddit.com/r/CNC/) · [r/lasercutting](https://www.reddit.com/r/lasercutting/) · [r/woodworking](https://www.reddit.com/r/woodworking/)
-  - *Implementering:* `applyDogBoneFillets` (ægte cirkulære bue-bulges der klarer hjørnet præcist, inkl. `'concave'`/`'all'` pocket-mode), `generateFingerJointPanel` (eksakte 90°-hjørner + edge-polaritet) og `generateTabAndSlotPair` i [`src/libs/cam/camOps.ts`](./src/libs/cam/camOps.ts).
+  - *Implementering:* `applyDogBoneFillets` laver cirkulære hjørnefrigange med valg mellem indvendige hjørner og alle hjørner. Preview-prototyperne til finger- og tap-og-slids-samlinger er trukket tilbage. Et nyt forsøg kræver parrede plader med valgfri mål, materialetykkelse og spillerum.
 - [x] **`FR-040` (`P2`) — 2D CAM / G-Code eksport (`GCODEOUT`)**
   - *Efterspurgt på:* [r/hobbycnc](https://www.reddit.com/r/hobbycnc/) · [r/CNC](https://www.reddit.com/r/CNC/)
   - *Implementering:* `exportDocumentToGcode` ([`src/libs/cam/camOps.ts`](./src/libs/cam/camOps.ts)) — fysisk enhedskonvertering til `G21`/`G20`, `G17 G94`, indre-før-ydre orden, spildside lead-ins og buelængde-holding-tabs på alle passes under `tabZ`.

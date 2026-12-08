@@ -7,7 +7,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
-- Placeholder for upcoming v1.x bug fixes and drafting improvements (see `docs/VERSIONING_AND_RELEASES.md`).
+### Changed
+- CNC/CAM Preview now has visible Output tools, a review step for geometry repairs, an on-canvas cut list that counts holes separately, and a guided G-code workflow with a zoomable preview.
+
+### Removed
+- Retired the experimental `FINGERJOINT` and `TABSLOT` commands. They did not produce configurable, matched parts ready for assembly.
 
 ## [1.0.0-beta.5] - 2026-12-06
 

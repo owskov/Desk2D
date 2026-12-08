@@ -901,7 +901,7 @@ export const App: React.FC = () => {
   const [clipboard, setClipboard] = useState<ClipboardPayload | null>(null);
   const [quickMeasureActive, setQuickMeasureActive] = useState(false);
   const [cancelToken, setCancelToken] = useState(0);
-  const [zoomSignal, setZoomSignal] = useState<{ id: number; kind: 'extents' | 'window'; p1?: Point2D; p2?: Point2D } | null>(null);
+  const [zoomSignal, setZoomSignal] = useState<{ id: number; kind: 'extents' | 'window'; p1?: Point2D; p2?: Point2D; onlyIfClipped?: boolean } | null>(null);
   const [activePaneZoom, setActivePaneZoom] = useState<number>(0.54);
   // Isolated per-window instance ID computed STRICTLY ONCE on mount (never runs on re-renders!).
   // Also detaches any prior own-window crash snapshot into a separate `rec_...` slot so a second F5,
@@ -1866,8 +1866,8 @@ export const App: React.FC = () => {
     setZoomSignal((prev) => ({ id: (prev?.id ?? 0) + 1, kind: 'extents' }));
   }, []);
 
-  const handleZoomWindow = useCallback((p1: Point2D, p2: Point2D) => {
-    setZoomSignal((prev) => ({ id: (prev?.id ?? 0) + 1, kind: 'window', p1, p2 }));
+  const handleZoomWindow = useCallback((p1: Point2D, p2: Point2D, onlyIfClipped?: boolean) => {
+    setZoomSignal((prev) => ({ id: (prev?.id ?? 0) + 1, kind: 'window', p1, p2, onlyIfClipped }));
   }, []);
 
   /** After a script/macro run: if new objects lie outside the current view, zoom out to show them too. */
@@ -3859,7 +3859,7 @@ export const App: React.FC = () => {
       if (res.zoomAction === 'extents' || res.zoomAction === 'all') {
         handleZoomExtents();
       } else if (res.zoomAction && 'window' in res.zoomAction) {
-        handleZoomWindow(res.zoomAction.window[0], res.zoomAction.window[1]);
+        if (!blockedByTrace) handleZoomWindow(res.zoomAction.window[0], res.zoomAction.window[1], res.zoomAction.onlyIfClipped);
       } else if (res.zoomAction && 'factor' in res.zoomAction) {
         handleZoomFactor(res.zoomAction.factor);
       }
@@ -7372,6 +7372,7 @@ export const App: React.FC = () => {
       {dialog === 'camStudio' && (
         <CamStudioDialog
           doc={doc}
+          uiLang={uiLang}
           selectedIds={selectedIds}
           onApplyDoc={(updater, logMsg, nextSel, onOutcome) => {
             commitDocChange(updater, true, {
