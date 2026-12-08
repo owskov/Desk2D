@@ -2767,8 +2767,8 @@ export function analyzeSplitParts(
     });
     const registerOpenPartsLists = (sheet: BBox, closed: readonly { bbox: BBox }[], ignoreByDefault: boolean) => {
       const sorted = horizontalDividers.filter((divider) =>
-        divider.fixed > sheet.minY && divider.fixed < sheet.maxY && divider.start >= sheet.minX &&
-        divider.end <= sheet.maxX && divider.end - divider.start < (sheet.maxX - sheet.minX) * 0.8)
+        divider.fixed > sheet.minY && divider.fixed < sheet.maxY && divider.start >= sheet.minX - SHEET_EDGE_TOLERANCE &&
+        divider.end <= sheet.maxX + SHEET_EDGE_TOLERANCE && divider.end - divider.start < (sheet.maxX - sheet.minX) * 0.8)
         .sort((a, b) => a.layer.localeCompare(b.layer) || a.start - b.start);
       const bySpan: SheetSegment[][] = [];
       for (const divider of sorted) {
@@ -2793,6 +2793,8 @@ export function analyzeSplitParts(
         const last = dividers[dividers.length - 1];
         const lowPitch = dividers[1].fixed - first.fixed;
         const highPitch = last.fixed - dividers[dividers.length - 2].fixed;
+        const tableColumns = verticalDividers.filter((line) => line.layer === first.layer &&
+          line.fixed >= minX - SHEET_EDGE_TOLERANCE && line.fixed <= maxX + SHEET_EDGE_TOLERANCE);
         const alignedBoxes = closed.map(({ bbox }) => bbox).filter((bbox) =>
           Math.abs(bbox.minX - minX) <= SHEET_EDGE_TOLERANCE && Math.abs(bbox.maxX - maxX) <= SHEET_EDGE_TOLERANCE);
         const maxHeaderHeight = (sheet.maxY - sheet.minY) * 0.1;
@@ -2822,7 +2824,17 @@ export function analyzeSplitParts(
           if (index <= 0 || index >= bands.length - 1 || bands[index].rows.length > 0 || headerIndices.has(index)) return false;
           const pitch = bandPitch(index);
           const neighboringPitch = bandPitch(neighboringIndex);
-          return pitch <= 1.5 * neighboringPitch && neighboringPitch <= 1.5 * pitch;
+          if (pitch <= 1.5 * neighboringPitch && neighboringPitch <= 1.5 * pitch) return true;
+          // A pair of columns crossing both rows also bounds a blank cell of a different height.
+          const low = Math.min(bands[index].bbox.minY, bands[neighboringIndex].bbox.minY);
+          const high = Math.max(bands[index].bbox.maxY, bands[neighboringIndex].bbox.maxY);
+          let firstColumnX: number | undefined;
+          for (const column of tableColumns) {
+            if (column.start > low + SHEET_EDGE_TOLERANCE || column.end < high - SHEET_EDGE_TOLERANCE) continue;
+            if (firstColumnX === undefined) firstColumnX = column.fixed;
+            else if (Math.abs(column.fixed - firstColumnX) > SHEET_EDGE_TOLERANCE) return true;
+          }
+          return false;
         };
         for (const headerIndex of headerIndices) {
           const header = bands[headerIndex];
@@ -2863,8 +2875,7 @@ export function analyzeSplitParts(
             const { width, height } = bboxSize(bbox);
             if (!isSmallSheetRectangle(bbox, width * height, sheet) ||
                 closed.some((region) => bboxContainsBBox(region.bbox, bbox, SHEET_EDGE_TOLERANCE))) continue;
-            const crossingColumns = verticalDividers.filter((line) => line.layer === first.layer &&
-              line.fixed >= bbox.minX - SHEET_EDGE_TOLERANCE && line.fixed <= bbox.maxX + SHEET_EDGE_TOLERANCE &&
+            const crossingColumns = tableColumns.filter((line) =>
               line.start <= bottom + SHEET_EDGE_TOLERANCE && line.end >= top - SHEET_EDGE_TOLERANCE);
             // Columns can continue together into adjacent rows or the title block.
             const columnMinY = Math.min(bottom - 2 * lowPitch, below?.minY ?? bottom);
@@ -3050,9 +3061,18 @@ export function analyzeSplitParts(
       }
     }
     if (ignoredPartsListDividers.size > 0) {
-      for (const [index, { loop }] of loops.entries()) {
+      for (const [index, { loop, bbox }] of loops.entries()) {
         const ids = loop.sourceEntityIds;
-        if (ids.length > 0 && ids.every((id) => ignoredPartsListDividers.has(id))) {
+        const tableCell = ids.some((id) => ignoredPartsListDividers.has(id)) &&
+          ignoredOpenPartsLists.some((list) => list.layer === loop.layer.toUpperCase() &&
+            bboxContainsBBox(list.bbox, bbox, SHEET_EDGE_TOLERANCE)) &&
+          ids.every((id) => {
+            const entity = workingEntById.get(id);
+            return entity?.type === 'line' && entity.layer.toUpperCase() === loop.layer.toUpperCase() &&
+              (Math.abs(entity.p1.x - entity.p2.x) <= SHEET_EDGE_TOLERANCE ||
+                Math.abs(entity.p1.y - entity.p2.y) <= SHEET_EDGE_TOLERANCE);
+          });
+        if (ids.length > 0 && (ids.every((id) => ignoredPartsListDividers.has(id)) || tableCell)) {
           ignoredFrameLoopIdxs.add(index);
         }
       }

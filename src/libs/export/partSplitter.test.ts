@@ -918,36 +918,42 @@ describe('Split Parts Studio Engine (SPLITPARTS)', () => {
 
   it.each([
     'open', 'closed', 'long', 'bottom header', 'open columns', 'small endpoint offset', 'blank row', 'template end',
-    'tall header', 'columns in title', 'cell lines',
+    'tall header', 'columns in title', 'cell lines', 'tall blank end', 'tall blank with cell lines',
+    'merged header cells', 'flush offset',
   ])('keeps a %s parts list out of the cuts', (kind) => {
     const doc = createBlankDocument('Standalone parts list', 'mm');
     addRect(doc, 0, 0, 420, 297, 'RAMME');
     const part = addRect(doc, 65, 70, 100, 60, 'CUT');
     const local = addText(doc, 70, 58, 'Pos 1 Plade S235 5mm 2 stk', 'LABELS', 4);
     if (kind === 'closed') addRect(doc, 287, 72, 124, 70, 'TITLE');
-    const short = kind === 'open' || kind === 'closed' || kind === 'small endpoint offset';
+    const short = kind === 'open' || kind === 'closed' || kind === 'small endpoint offset' || kind === 'flush offset';
     const adjoiningTitle = kind === 'tall header' || kind === 'columns in title';
+    const splitCells = kind === 'cell lines' || kind === 'tall blank with cell lines' || kind === 'merged header cells';
+    const tallBlank = kind === 'tall blank end' || kind === 'tall blank with cell lines';
     const yDividers = short ? [120, 101] : adjoiningTitle
       ? kind === 'tall header' ? [82, 90, 98, 106] : [68, 76, 84, 92]
       : Array.from({ length: 10 }, (_, index) => 190 - 10 * index);
-    const columnEdges = kind === 'cell lines' ? [287, 300, 350, 387, 411] : [287, 411];
+    if (tallBlank) yDividers[yDividers.length - 1] = 90;
+    const columnEdges = splitCells ? [287, 300, 350, 387, 411] : [287, kind === 'flush offset' ? 420 : 411];
     for (const y of yDividers) {
       for (const [index, end] of columnEdges.slice(1).entries()) {
         const start = kind === 'small endpoint offset' && y === 101 ? 287.0008 : columnEdges[index];
-        doc.entities.push({ ...makeBaseProps(doc), type: 'line', layer: 'TITLE', p1: { x: start, y }, p2: { x: end, y } });
+        const finish = kind === 'flush offset' && y === 101 ? end + 0.0008 : end;
+        doc.entities.push({ ...makeBaseProps(doc), type: 'line', layer: 'TITLE', p1: { x: start, y }, p2: { x: finish, y } });
       }
     }
-    if (kind === 'cell lines') for (const x of columnEdges.slice(1, -1)) {
+    if (splitCells) for (const x of columnEdges.slice(1, -1)) {
       for (const [index, y] of yDividers.slice(1).entries()) {
+        if (kind === 'merged header cells' && index === 0) continue;
         doc.entities.push({ ...makeBaseProps(doc), type: 'line', layer: 'TITLE', p1: { x, y }, p2: { x, y: yDividers[index] } });
       }
     }
-    if (kind === 'open columns' || kind === 'blank row') {
+    if (kind === 'open columns' || kind === 'blank row' || kind === 'tall blank end') {
       for (const x of [300, 350, 387]) {
-        doc.entities.push({ ...makeBaseProps(doc), type: 'line', layer: 'TITLE', p1: { x, y: 93 }, p2: { x, y: 204 } });
+        doc.entities.push({ ...makeBaseProps(doc), type: 'line', layer: 'TITLE', p1: { x, y: tallBlank ? 90 : 93 }, p2: { x, y: 204 } });
       }
     }
-    const rowCount = short ? 2 : kind === 'template end' || adjoiningTitle ? 3 : 8;
+    const rowCount = short ? 2 : kind === 'template end' || adjoiningTitle ? 3 : tallBlank ? 7 : 8;
     const tableTexts = ['Pos. Betegnelse Materiale Antal', ...Array.from({ length: rowCount },
       (_, index) => `Pos ${index + 1} Arkrække S355 8mm 4 stk`)];
     const tableLevels = short ? [128, 108, 90] : adjoiningTitle

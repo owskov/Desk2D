@@ -263,28 +263,34 @@ function customerSheetDxf(frameLayer, {
       ...text(294, 62, 'Pos. Betegnelse Materiale Antal'),
       ...Array.from({ length: 3 }, (_, index) => text(294,
         (detachedPartsList === 'tall' ? 84 : 70) + 8 * index, `Pos ${index + 2} Arkraekke S355 8mm 4 stk`)).flat(),
-    ] : detachedPartsList === 'cells' ? [
-      ...Array.from({ length: 10 }, (_, index) => 100 + 10 * index).flatMap((y) =>
+    ] : ['cells', 'tall-blank-cells', 'merged-cells'].includes(detachedPartsList) ? [
+      ...Array.from({ length: 10 }, (_, index) =>
+        detachedPartsList === 'tall-blank-cells' && index === 0 ? 90 : 100 + 10 * index).flatMap((y) =>
         [[287, 300], [300, 350], [350, 387], [387, 411]].flatMap(([start, end]) =>
           [0, 'LINE', 8, titleLayer, 10, start, 20, y, 11, end, 21, y])),
-      ...[300, 350, 387].flatMap((x) => Array.from({ length: 9 }, (_, index) => 100 + 10 * index).flatMap((y) =>
-        [0, 'LINE', 8, titleLayer, 10, x, 20, y, 11, x, 21, y + 10])),
+      ...[300, 350, 387].flatMap((x) => Array.from({ length: detachedPartsList === 'merged-cells' ? 8 : 9 },
+        (_, index) => 100 + 10 * index).flatMap((y) =>
+        [0, 'LINE', 8, titleLayer, 10, x, 20, detachedPartsList === 'tall-blank-cells' && y === 100 ? 90 : y,
+          11, x, 21, y + 10])),
       ...text(294, 183, 'Pos. Betegnelse Materiale Antal'),
-      ...Array.from({ length: 8 }, (_, index) => text(294, 173 - 10 * index, `Pos ${index + 2} Arkraekke S355 8mm 4 stk`)).flat(),
-    ] : ['columns', 'bottom', 'blank', 'template'].includes(detachedPartsList) ? [
-      ...Array.from({ length: 10 }, (_, index) => 100 + 10 * index).flatMap((y) =>
+      ...Array.from({ length: detachedPartsList === 'tall-blank-cells' ? 7 : 8 },
+        (_, index) => text(294, 173 - 10 * index, `Pos ${index + 2} Arkraekke S355 8mm 4 stk`)).flat(),
+    ] : ['columns', 'bottom', 'blank', 'template', 'tall-blank'].includes(detachedPartsList) ? [
+      ...Array.from({ length: 10 }, (_, index) =>
+        detachedPartsList === 'tall-blank' && index === 0 ? 90 : 100 + 10 * index).flatMap((y) =>
         [0, 'LINE', 8, titleLayer, 10, 287, 20, y, 11, 411, 21, y]),
-      ...(detachedPartsList === 'columns' || detachedPartsList === 'blank' ? [300, 350, 387].flatMap((x) =>
-        [0, 'LINE', 8, titleLayer, 10, x, 20, 93, 11, x, 21, 204]) : []),
+      ...(['columns', 'blank', 'tall-blank'].includes(detachedPartsList) ? [300, 350, 387].flatMap((x) =>
+        [0, 'LINE', 8, titleLayer, 10, x, 20, detachedPartsList === 'tall-blank' ? 90 : 93, 11, x, 21, 204]) : []),
       ...text(294, detachedPartsList === 'bottom' ? 103 : 183, 'Pos. Betegnelse Materiale Antal'),
-      ...Array.from({ length: detachedPartsList === 'template' ? 3 : 8 }, (_, index) => index)
+      ...Array.from({ length: detachedPartsList === 'template' ? 3 : detachedPartsList === 'tall-blank' ? 7 : 8 }, (_, index) => index)
         .filter((index) => detachedPartsList !== 'blank' || index !== 3)
         .flatMap((index) => text(294,
           detachedPartsList === 'bottom' ? 113 + 10 * index : 173 - 10 * index, `Pos ${index + 2} Arkraekke S355 8mm 4 stk`)),
     ] : detachedPartsList ? [
       ...(detachedPartsList === 'closed' ? rect(titleLayer, 287, 72, 411, 142) : []),
-      0, 'LINE', 8, titleLayer, 10, 287, 20, 120, 11, 411, 21, 120,
-      0, 'LINE', 8, titleLayer, 10, detachedPartsList === 'offset' ? 287.0008 : 287, 20, 101, 11, 411, 21, 101,
+      0, 'LINE', 8, titleLayer, 10, 287, 20, 120, 11, detachedPartsList === 'flush-offset' ? 420 : 411, 21, 120,
+      0, 'LINE', 8, titleLayer, 10, detachedPartsList === 'offset' ? 287.0008 : 287, 20, 101,
+      11, detachedPartsList === 'flush-offset' ? 420.0008 : 411, 21, 101,
       ...text(294, 128, 'Pos. Betegnelse Materiale Antal'),
       ...text(294, 108, 'Pos 1 Arkraekke S355 8mm 4 stk'),
       ...text(294, 90, 'Pos 2 Arkraekke S355 8mm 4 stk'),
@@ -840,6 +846,8 @@ export default {
           ['offset', 8, 3, 100, 60], ['blank', 24, 8, 100, 60],
           ['template', 17, 4, 100, 60], ['tall', 14, 6, 100, 60], ['into-title', 17, 6, 100, 60],
           ['cells', 79, 9, 100, 60],
+          ['tall-blank', 24, 8, 100, 60], ['tall-blank-cells', 78, 8, 100, 60],
+          ['flush-offset', 8, 3, 100, 60], ['merged-cells', 76, 9, 100, 60],
         ]) {
           const file = `Standalone Parts List ${kind}.dxf`;
           await openSheet(file, 'RAMME', { detachedPartsList: kind, titleLayer: 'TITLE' });
