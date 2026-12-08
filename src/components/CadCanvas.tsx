@@ -374,23 +374,21 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
     else setPaneCameras((prev) => ({ ...prev, [pane.index]: nextCam }));
   }, [zoomSignal, doc, activePaneIdx, size.width, size.height]);
 
-  // Escape / cancel signal from App clears any active grip drag, badge editor, or selection box immediately!
-  useEffect(() => {
-    if (cancelToken && cancelToken > 0) {
-      powerTrimRef.current = null;
-      setPowerTrimTrail(null);
-      blockGripPress.current = null;
-      setActiveGrip(null);
-      setHoveredGrip(null);
-      setSelectionBox(null);
-      setContextMenu(null);
-      setSnap(null);
-      setLiveInference(null);
-      setSelectedConstraintHit(null);
-      setQuickDimPending(null);
-      trackedPoints.current = [];
-    }
-  }, [cancelToken]);
+  // Canvas interaction belongs to the active editor session and ends when it is replaced or cancelled.
+  useLayoutEffect(() => {
+    powerTrimRef.current = null;
+    setPowerTrimTrail(null);
+    blockGripPress.current = null;
+    setActiveGrip(null);
+    setHoveredGrip(null);
+    setSelectionBox(null);
+    setContextMenu(null);
+    setSnap(null);
+    setLiveInference(null);
+    setSelectedConstraintHit(null);
+    setQuickDimPending(null);
+    trackedPoints.current = [];
+  }, [cancelToken, blockEditorFields]);
 
   // Track Ctrl key state for temporary live constraint inference suspension while drawing,
   // and handle capture-phase Delete/Escape on active constraint badges before App's global keydown runs!
@@ -1662,7 +1660,7 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
       const { grip, screen, pane } = blockGripPress.current;
       blockGripPress.current = null;
       const release = getLocalScreenPt(e);
-      if (dist(screen, release) >= 6) {
+      if (activeGrip === grip && dist(screen, release) >= 6) {
         finishGripMove(grip, paneScreenToWorld(release, pane), getPaneCamera(pane));
       }
       // Releasing at the grip keeps click-to-place active.
@@ -1838,7 +1836,10 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
       return;
     }
     if (activeGrip) {
+      blockGripPress.current = null;
       setActiveGrip(null);
+      setSnap(null);
+      trackedPoints.current = [];
       return;
     }
     if (selectionBox) {
@@ -2123,6 +2124,11 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
       }}
       onMouseUp={handleMouseUp}
       onMouseLeave={() => {
+        if (blockGripPress.current) {
+          blockGripPress.current = null;
+          setActiveGrip(null);
+          trackedPoints.current = [];
+        }
         if (powerTrimRef.current) {
           powerTrimRef.current = null;
           setPowerTrimTrail(null);

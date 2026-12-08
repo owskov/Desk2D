@@ -580,9 +580,11 @@ export function enterBlockEditorSession(
   for (const def of blk.attDefs ?? []) {
     // A field is editable as text in the isolated canvas. Its tag and value
     // stay in the definition, even when the displayed label is moved or resized.
+    const base = makeBaseProps(doc);
     const text: TextEntity = {
-      ...makeBaseProps(doc),
+      ...base,
       type: 'text',
+      blockEditorFieldSourceId: base.id,
       layer: def.layer ?? '0',
       color: def.color ?? 'BYLAYER',
       text: def.tag,
@@ -602,6 +604,31 @@ export function enterBlockEditorSession(
     basePoint: { x: blk.basePoint.x, y: blk.basePoint.y },
     fields,
   };
+}
+
+/** A projected block field keeps its type and identity unless the user explicitly erases or cuts it. */
+export function getBlockEditorFieldWarning(
+  original: readonly CadEntity[],
+  edited: readonly CadEntity[],
+  fields: ReadonlyMap<string, BlockAttributeDef>,
+  allowRemoval: boolean,
+): string | undefined {
+  if (!fields.size || original === edited) return;
+  const remaining = new Set<string>();
+  for (const entity of edited) {
+    if (entity.type === 'text' && entity.blockEditorFieldSourceId && entity.blockEditorFieldSourceId !== entity.id) {
+      return 'Block fields have unique names. Use Add Field to create another field.';
+    }
+    const def = fields.get(entity.id);
+    if (!def) continue;
+    if (entity.type !== 'text' || entity.text !== def.tag) {
+      return 'Use Add Field to define block fields. Use the field grip or Properties to change its placement.';
+    }
+    remaining.add(entity.id);
+  }
+  if (!allowRemoval && original.some((entity) => fields.has(entity.id) && !remaining.has(entity.id))) {
+    return 'Block fields cannot be converted to other objects. To remove a field from every copy, select it and press Delete.';
+  }
 }
 
 function entityListReferencesTarget(
@@ -666,9 +693,12 @@ export function saveBlockEditorSession(
     if (!def) {
       clonedEntities.push(cloneEntity(entity, false));
     } else if (entity.type === 'text') {
+      // Avoid subtracting the base point from an unchanged projection, which can introduce rounding drift.
+      const samePosition = entity.position.x === basePoint.x + def.position.x &&
+        entity.position.y === basePoint.y + def.position.y;
       const after = {
         ...def,
-        position: pt(entity.position.x - basePoint.x, entity.position.y - basePoint.y),
+        position: samePosition ? def.position : pt(entity.position.x - basePoint.x, entity.position.y - basePoint.y),
         height: entity.height,
         rotation: entity.rotation,
         align: entity.align,

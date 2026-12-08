@@ -55,6 +55,7 @@ import {
   DrawingSettings,
   DwgCompareResult,
   enterBlockEditorSession,
+  getBlockEditorFieldWarning,
   extractDroppedFiles,
   FileAssociationStatusResponse,
   findAndReplaceText,
@@ -390,6 +391,7 @@ interface ClipboardPayload {
   layers: Layer[];
   textStyles: NonNullable<CadDocument['textStyles']>;
   dimStyles: NonNullable<CadDocument['dimStyles']>;
+  cutFromBedit?: BeditTabSession['fields'];
   pasteCount: number;
 }
 
@@ -1203,6 +1205,7 @@ export const App: React.FC = () => {
         priorityEntityIds?: ReadonlySet<string>;
         skipConstraintSolve?: boolean;
         preFinalized?: boolean;
+        allowBlockFieldRemoval?: boolean;
       },
     ) => {
       const reqId = ++commitSeqRef.current;
@@ -1231,6 +1234,13 @@ export const App: React.FC = () => {
             return prev;
           }
           if (pushUndo) {
+            const fieldWarning = getBlockEditorFieldWarning(
+              tab.doc.entities, nextDoc.entities, tab.beditSession.fields, opts?.allowBlockFieldRemoval ?? false,
+            );
+            if (fieldWarning) {
+              recordOutcome(false, [fieldWarning], true);
+              return prev;
+            }
             nextDoc = repairDimensionVertexRefs(tab.doc, nextDoc);
             nextDoc = syncAssociativeHatches(syncAssociativeDimensions(nextDoc));
             nextDoc = syncDocumentTableFormulas(nextDoc);
@@ -3470,10 +3480,16 @@ export const App: React.FC = () => {
   );
 
   // Cross-drawing Clipboard operations (preserves referenced blocks, layers, associative links & staggered offset!)
-  const handleCopyClip = useCallback((silent = false) => {
-    const ents = doc.entities.filter((e) => selectedIds.has(e.id));
+  const handleCopyClip = useCallback((cutSelection?: CadEntity[]) => {
+    const ents = cutSelection ?? doc.entities.filter((e) => selectedIds.has(e.id));
     if (ents.length === 0) {
-      if (!silent) appendLogs(['COPYCLIP: No objects selected.']);
+      appendLogs(['COPYCLIP: No objects selected.']);
+      return;
+    }
+    const fields = currentTab.beditSession?.fields;
+    const includesField = fields && ents.some((e) => fields.has(e.id));
+    if (includesField && !cutSelection) {
+      appendLogs(['COPYCLIP: Block fields have unique names. Use Add Field to create another field.']);
       return;
     }
     const neededBlocks: Record<string, BlockDefinition> = {};
@@ -3520,10 +3536,11 @@ export const App: React.FC = () => {
       layers: neededLayers,
       textStyles: neededTextStyles,
       dimStyles: neededDimStyles,
+      cutFromBedit: includesField ? fields : undefined,
       pasteCount: 0,
     });
-    if (!silent) appendLogs([`Copied ${ents.length} object(s) to clipboard.`]);
-  }, [doc.entities, doc.blocks, doc.layers, doc.textStyles, doc.dimStyles, selectedIds, appendLogs]);
+    if (!cutSelection) appendLogs([`Copied ${ents.length} object(s) to clipboard.`]);
+  }, [doc.entities, doc.blocks, doc.layers, doc.textStyles, doc.dimStyles, currentTab.beditSession?.fields, selectedIds, appendLogs]);
 
   const handleCutClip = useCallback(() => {
     if (activeCommand || doc.activeSpace !== 'model') return;
@@ -3536,7 +3553,7 @@ export const App: React.FC = () => {
       appendLogs(['CUTCLIP: No unlocked objects selected.']);
       return;
     }
-    handleCopyClip(true);
+    handleCopyClip(ents);
     const rm = new Set(ents.map((e) => e.id));
     const erasedClones = ents.map((e) => cloneEntity(e));
     const erasedCons = (doc.constraints ?? []).filter((c) => c.entityIds.some((id) => rm.has(id)));
@@ -3551,6 +3568,7 @@ export const App: React.FC = () => {
     commitDocChange(
       (d) => pruneOrphanedConstraints({ ...d, entities: d.entities.filter((e) => !rm.has(e.id)) }),
       true,
+      { allowBlockFieldRemoval: true },
     );
     setSelectedIds(new Set());
     appendLogs([`Cut ${ents.length} object(s) to clipboard.`]);
@@ -3564,6 +3582,20 @@ export const App: React.FC = () => {
     if (!clipboard || clipboard.entities.length === 0) {
       appendLogs(['Clipboard is empty.']);
       return;
+    }
+    let fieldIds: Set<string> | undefined;
+    const cutFromBedit = clipboard.cutFromBedit;
+    if (cutFromBedit) {
+      if (currentTab.beditSession?.fields !== cutFromBedit) {
+        appendLogs(['PASTE: Paste cut block fields back into the Block Editor session they came from.']);
+        return;
+      }
+      const cutFieldIds = new Set(clipboard.entities.filter((e) => cutFromBedit.has(e.id)).map((e) => e.id));
+      if (doc.entities.some((e) => cutFieldIds.has(e.id))) {
+        appendLogs(['PASTE: A field from this clipboard is already in the block. Each field name can appear once.']);
+        return;
+      }
+      fieldIds = cutFieldIds;
     }
     if (currentTab.beditSession) {
       const combinedBlocks = { ...doc.blocks, ...clipboard.blocks };
@@ -3586,7 +3618,7 @@ export const App: React.FC = () => {
     const offset = step * nextPasteIdx;
 
     // Shared clone+remap: remaps associative refs within pasted set, drops refs to unpasted originals, and assigns fresh groupIds!
-    const pasted = cloneEntitySetWithRemap(clipboard.entities, (e) => translateEntity(cloneEntity(e, false), offset, offset));
+    const pasted = cloneEntitySetWithRemap(clipboard.entities, (e) => translateEntity(cloneEntity(e, false), offset, offset), fieldIds);
 
     setClipboard((prev) => (prev ? { ...prev, pasteCount: nextPasteIdx } : null));
     commitDocChange((d) => {
@@ -3641,6 +3673,7 @@ export const App: React.FC = () => {
     doc.activeSpace,
     doc.activeTraceId,
     doc.blocks,
+    doc.entities,
     doc.settings.gridSpacing,
     commitDocChange,
     setSelectedIds,
@@ -3699,6 +3732,7 @@ export const App: React.FC = () => {
         const pendingSelection = res.selection;
         const restoredPrevCmd = clearCommandPointModifier(activeCommandRef.current);
         commitDocChange(res.docPatch, !!res.pushUndo, {
+          allowBlockFieldRemoval: Boolean(res.erasedEntities?.length),
           onOutcome: (applied, rejected, finalDoc) => {
             if (rejected) {
               clearCliHint();
@@ -4455,6 +4489,7 @@ export const App: React.FC = () => {
     commitDocChange(
       (d) => pruneOrphanedConstraints({ ...d, entities: d.entities.filter((e) => !rm.has(e.id)) }),
       true,
+      { allowBlockFieldRemoval: true },
     );
     setSelectedIds(new Set());
     appendLogs([`ERASE: Deleted ${rm.size} object(s). (Type OOPS to restore.)`]);

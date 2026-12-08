@@ -368,6 +368,30 @@ export default {
         await capture('dynblockeditor-width-grip');
         const widthAnchor = await worldToPagePoint(page, grip.position.x, grip.position.y);
         const widthDestination = await worldToPagePoint(page, 1780, grip.position.y);
+        const undoBeforeCancel = (await summary()).undoDepth;
+        await page.mouse.move(widthAnchor.x, widthAnchor.y);
+        await page.mouse.down();
+        await page.mouse.click(widthAnchor.x, widthAnchor.y, { button: 'right' });
+        await page.mouse.move(widthDestination.x, widthDestination.y, { steps: 6 });
+        await page.mouse.up();
+        await waitRaf(page);
+        assert(!tableAt(await getActiveDoc(page), 0)?.dynamicValues?.stretchX, 'Right-click must cancel a held Width grip');
+
+        const viewport = await page.getByTestId('cad-viewport').boundingBox();
+        await page.mouse.move(widthAnchor.x, widthAnchor.y);
+        await page.mouse.down();
+        await page.mouse.move(viewport.x + viewport.width + 3, widthAnchor.y);
+        await page.mouse.up();
+        await clickWorld(2800, 0);
+        await waitRaf(page);
+        const otherTable = tableAt(await getActiveDoc(page), 2000);
+        const afterCancel = await summary();
+        assert(afterCancel.selectionIds.includes(otherTable.id) && afterCancel.undoDepth === undoBeforeCancel,
+          'Releasing outside must cancel the grip and leave the next selection and Undo unaffected');
+        assert(!tableAt(await getActiveDoc(page), 0)?.dynamicValues?.stretchX, 'Releasing outside must leave Width unchanged');
+        await escAll();
+        await clickWorld(800, 0);
+
         await page.mouse.move(widthAnchor.x, widthAnchor.y);
         await page.mouse.down();
         await page.mouse.move(widthDestination.x, widthDestination.y, { steps: 6 });
@@ -454,6 +478,19 @@ export default {
         assert(await inspector.locator('textarea, input[type="text"], select').count() === 0, 'Properties must not offer text or formatting edits that BSAVE cannot keep');
         assert(await inspector.locator('input[type="number"]').count() === 4, 'Properties must expose position, height, and rotation');
         await capture('bedit-field-properties');
+        const undoBeforeFieldCommands = (await summary()).undoDepth;
+        await submitCli(page, 'TXTEXP');
+        await waitRaf(page);
+        assert((await logText()).includes('Block fields cannot be converted to other objects') && await inspector.isVisible(),
+          'Converting a field to strokes must leave it in place and explain why');
+        await submitCli(page, 'COPY');
+        await submitCli(page, '800,400');
+        await submitCli(page, '450,185');
+        await waitRaf(page);
+        assert((await logText()).includes('Block fields have unique names') && (await summary()).undoDepth === undoBeforeFieldCommands,
+          'COPY must explain how to add a field and leave no plain text duplicate or undo step');
+        await page.keyboard.press('Escape');
+        await clickWorld(826, 445);
         const anchor = await worldToPagePoint(page, 800, 400);
         const destination = await worldToPagePoint(page, 450, 185);
         await page.mouse.move(anchor.x, anchor.y);
@@ -472,6 +509,20 @@ export default {
         await submitCli(page, '100,100');
         await submitCli(page, '300,100');
         await submitCli(page, '');
+        await clickWorld(moved.position.x + 26, moved.position.y + 45);
+        await page.keyboard.press('Control+x');
+        await waitRaf(page);
+        assert(!await geometry(field.id), 'Cut must remove the field from the editor until pasted');
+        await page.keyboard.press('Control+v');
+        await waitRaf(page);
+        const pastedField = await geometry(field.id);
+        assert(pastedField?.text === 'PLADS' && await inspector.isVisible(), 'Paste must restore a block field with its original identity');
+        const undoBeforeRepeat = (await summary()).undoDepth;
+        await page.keyboard.press('Control+v');
+        await waitRaf(page);
+        assert((await summary()).undoDepth === undoBeforeRepeat, 'Pasting the same field again must not create a duplicate');
+        const pastedAnchor = await worldToPagePoint(page, pastedField.position.x, pastedField.position.y);
+        await page.mouse.click(pastedAnchor.x, pastedAnchor.y);
         await page.locator('button', { hasText: /^Save Block \(BSAVE\)$/ }).first().click();
         await waitRaf(page);
         assert(await page.evaluate(() => window.__DESK2D_TEST__.getOverlayState().selectionBox) === null,
@@ -479,17 +530,28 @@ export default {
         let doc = await getActiveDoc(page);
         assert(doc.blocks.SKRIVEBORD.entities.length === before + 1, `BSAVE must add the line to the block (${before} → ${doc.blocks.SKRIVEBORD.entities.length})`);
         const savedField = doc.blocks.SKRIVEBORD.attDefs.find((a) => a.tag === 'PLADS');
-        assert(savedField?.position.x === moved.position.x && savedField.position.y === moved.position.y && savedField.defaultValue === '?', 'BSAVE must store the position on the field definition and keep the default');
+        assert(savedField?.position.x === pastedField.position.x && savedField.position.y === pastedField.position.y && savedField.defaultValue === '?', 'BSAVE must save the pasted position on the field definition and keep the default');
         for (const [index, x] of [0, 2000, 4000].entries()) {
           const copy = tableAt(doc, x);
           const position = copy?.attributeOverrides?.PLADS?.position;
           assert(copy?.attributes?.PLADS === String(index + 1), 'BSAVE must preserve each imported attribute value');
-          assert(position && Math.abs(position.x - x - moved.position.x) < 1e-6 && Math.abs(position.y - moved.position.y) < 1e-6,
+          assert(position && Math.abs(position.x - x - pastedField.position.x) < 1e-6 && Math.abs(position.y - pastedField.position.y) < 1e-6,
             `BSAVE must move the imported value on table ${index + 1}, got ${JSON.stringify(position)}`);
         }
         assert(!tableAt(doc, 6000)?.attributeOverrides?.PLADS?.position, 'The older copy must still inherit its field position');
         await capture('bsave-field-positions-on-all-copies');
         assert(!doc.blocks.SKRIVEBORD.entities.some((e) => e.type === 'text' && e.text === 'PLADS'), 'The BEDIT label must not become loose text in the definition');
+        const undoAfterSave = (await summary()).undoDepth;
+        await clickWorld(2800, 0);
+        await waitRaf(page);
+        const afterSaveClick = await summary();
+        assert(afterSaveClick.selectionIds.includes(tableAt(doc, 2000).id) && afterSaveClick.undoDepth === undoAfterSave,
+          'The first click after BSAVE must select the table without committing the old field grip');
+        await undo();
+        assert((await getActiveDoc(page)).blocks.SKRIVEBORD.attDefs.find((a) => a.tag === 'PLADS').position.x === 800,
+          'One Undo must restore the field position before BEDIT');
+        await page.keyboard.press('Control+y');
+        await waitRaf(page);
         // BCLOSE with unsaved changes asks in the bar; Discard keeps the block unchanged.
         await escAll();
         await clickWorld(800, 0);
@@ -500,6 +562,8 @@ export default {
         await submitCli(page, '100,200');
         await submitCli(page, '300,200');
         await submitCli(page, '');
+        await clickWorld(pastedField.position.x + 26, pastedField.position.y + 45);
+        await clickWorld(pastedField.position.x, pastedField.position.y);
         await page.locator('button', { hasText: /^Cancel \(BCLOSE\)$/ }).first().click();
         await page.locator('[data-testid="bclose-confirm"]').waitFor({ state: 'visible', timeout: 3000 });
         await capture('bclose-confirm-discard');
@@ -507,6 +571,12 @@ export default {
         await waitRaf(page);
         doc = await getActiveDoc(page);
         assert(doc.blocks.SKRIVEBORD.entities.length === before + 1, 'BCLOSE › Discard must keep the saved block unchanged');
+        const undoAfterDiscard = (await summary()).undoDepth;
+        await clickWorld(2800, 0);
+        await waitRaf(page);
+        const afterDiscardClick = await summary();
+        assert(afterDiscardClick.selectionIds.includes(tableAt(doc, 2000).id) && afterDiscardClick.undoDepth === undoAfterDiscard,
+          'The first click after BCLOSE must select the table without committing the discarded field grip');
         return `BSAVE added 1 line to all copies; BCLOSE asked and discarded (${before + 1} block objects)`;
       });
 

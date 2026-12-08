@@ -358,6 +358,23 @@ describe('Free2dCad v3.0 — Blocks, Attributes, Dynamic Blocks, XREFs & Symbol 
     expect(doc.blocks.TITLE.attDefs).toEqual([def]);
   });
 
+  it('does not shift stored attribute positions when saving an untouched field at a fractional base point', () => {
+    const doc = createBlankDocument('Field drawing', 'mm');
+    const def = { tag: 'REV', prompt: 'Revision', defaultValue: '?', position: { x: 0.2, y: 0.1 }, height: 5 };
+    doc.blocks.TITLE = { name: 'TITLE', basePoint: { x: 0.1, y: 0.2 }, entities: [], attDefs: [def] };
+    const copy: InsertEntity = {
+      ...makeBaseProps(doc), type: 'insert', blockName: 'TITLE', position: { x: 10, y: 20 },
+      scaleX: 1, scaleY: 1, rotation: 0, attributes: { REV: 'A' },
+      attributeOverrides: { REV: { position: { x: 10.4, y: 20.1 } } },
+    };
+    doc.entities = [copy];
+
+    const session = enterBlockEditorSession(doc, 'TITLE')!;
+    const saved = saveBlockEditorSession(doc, 'TITLE', session.editingEntities, session.basePoint, undefined, undefined, session.fields);
+    expect(saved.blocks.TITLE.attDefs?.[0].position).toEqual(def.position);
+    expect(saved.entities[0]).toBe(copy);
+  });
+
   it('creates clean standalone WBLOCK documents shifted to (0,0) with used layers & blocks only', () => {
     const doc = createBlankDocument('MasterDrawing', 'mm');
     doc.layers.push(
