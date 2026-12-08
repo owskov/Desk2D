@@ -688,6 +688,9 @@ export default {
           const start = await point(2500, 3300);
           const end = await point(3600, 3300);
           await viewer.getByRole('button', { name: 'Tegn', exact: true }).click();
+          await viewer.keyboard.press('Control+a');
+          assert(await viewer.evaluate(() => getSelection()?.toString()),
+            'The review page had no selection before the drag regression check');
           await viewer.mouse.move(start.x, start.y);
           await viewer.mouse.down();
           await viewer.mouse.move(end.x, end.y, { steps: 10 });
@@ -699,7 +702,15 @@ export default {
           const note = await point(3100, 3150);
           await viewer.getByRole('button', { name: 'Tilføj note' }).click();
           await viewer.mouse.click(note.x, note.y);
-          await viewer.getByPlaceholder('Skriv din note').fill('Flyt bordet');
+          const noteInput = viewer.getByPlaceholder('Skriv din note');
+          assert(await noteInput.evaluate(el => document.activeElement === el),
+            'Placing a note did not keep focus in the note field');
+          await viewer.keyboard.type('Kladde');
+          assert(await noteInput.inputValue() === 'Kladde', 'Typing immediately after placing a note lost the text');
+          await viewer.keyboard.press('Control+a');
+          assert(await noteInput.evaluate(el => el.selectionStart === 0 && el.selectionEnd === el.value.length),
+            'Ctrl+A did not select the draft note');
+          await viewer.keyboard.type('Flyt bordet');
           await viewer.getByRole('button', { name: 'Tilføj', exact: true }).click();
           const hasInk = await viewer.locator('#overlay').evaluate((canvas) => {
             const data = canvas.getContext('2d').getImageData(0, 0, canvas.width, canvas.height).data;

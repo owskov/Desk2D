@@ -231,6 +231,9 @@ export function exportShareableRedlineHtml(doc: CadDocument, title?: string): st
   var dragging=false, lx=0, ly=0;
   stage.onpointerdown=function(e){
     if(e.target&&e.target.closest&&(e.target.closest('#noteBox')||e.target.closest('#zoomBtns')))return;
+    e.preventDefault();
+    var selection=window.getSelection();
+    if(selection&&!selection.isCollapsed)selection.removeAllRanges();
     var wpt=clientToCad(e.clientX,e.clientY);
     if(mode==='note'){openNote(e.clientX,e.clientY,wpt);return;}
     dragging=true; lx=e.clientX; ly=e.clientY;
