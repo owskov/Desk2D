@@ -160,6 +160,36 @@ export default {
           await page.waitForFunction(() => document.activeElement?.classList.contains('compare-import-btn'), null, { timeout: 3000 });
         }
         await copyAdded.click();
+        const wall = await worldToPagePoint(page, 1500, 75);
+        await page.mouse.click(wall.x, wall.y);
+        const ltScale = page.getByLabel('LT Scale', { exact: true });
+        if (!(await ltScale.isVisible())) await page.keyboard.press('Control+1');
+        await ltScale.waitFor();
+        const scaleBefore = await ltScale.inputValue();
+        const entitiesBeforeEscape = (await getActiveDoc(page)).entities;
+        await ltScale.fill('99999');
+        await page.keyboard.press('Escape');
+        assert(await ltScale.inputValue() === scaleBefore, 'Escape did not discard the Properties edit');
+        assert(JSON.stringify((await getActiveDoc(page)).entities) === JSON.stringify(entitiesBeforeEscape),
+          'Escape in Properties changed the drawing');
+        assert(await confirmImport.isVisible(), 'Escape in Properties closed the Copy confirmation');
+
+        const cli = page.getByTestId('cli-input');
+        await cli.fill('LINE');
+        await page.keyboard.press('Escape');
+        assert(await cli.inputValue() === '', 'Escape did not clear the command line');
+        assert(await confirmImport.isVisible(), 'Escape in the command line closed the Copy confirmation');
+
+        const canvasPoint = await worldToPagePoint(page, 3000, 500);
+        await page.mouse.click(canvasPoint.x, canvasPoint.y, { button: 'right' });
+        const contextMenu = page.locator('.cad-context-menu');
+        await contextMenu.waitFor();
+        await page.keyboard.press('Escape');
+        await contextMenu.waitFor({ state: 'hidden' });
+        assert(await confirmImport.isVisible(), 'Escape closed both the context menu and Copy confirmation');
+        await page.keyboard.press('Escape');
+        await confirmImport.waitFor({ state: 'hidden' });
+        await copyAdded.click();
         assert(await confirmImport.isVisible(), 'Copy did not reopen the confirmation after Escape');
         const wheelIsFree = await panel.evaluate((card) =>
           card.dispatchEvent(new WheelEvent('wheel', { bubbles: true, cancelable: true, deltaY: 72 })));

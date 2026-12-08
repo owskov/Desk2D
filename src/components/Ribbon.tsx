@@ -207,7 +207,9 @@ const RibbonSlideOut: React.FC<{ title: string; testId: string; hint: string; ch
       setAnchor(null);
     };
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') setAnchor(null);
+      if (e.key !== 'Escape' || e.defaultPrevented || document.querySelector('.modal-backdrop, [aria-modal="true"]')) return;
+      e.preventDefault();
+      setAnchor(null);
     };
     window.addEventListener('pointerdown', onDown, true);
     window.addEventListener('keydown', onKey, true);

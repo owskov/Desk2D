@@ -146,14 +146,20 @@ export const CompareResultsPanel: React.FC<CompareResultsPanelProps> = ({
     if (!importPreview) return;
     const onEscape = (event: KeyboardEvent) => {
       if (event.key !== 'Escape' || event.defaultPrevented) return;
-      // Other dialogs take precedence over this non-modal confirmation.
-      if (document.querySelector('.modal-backdrop, [aria-modal="true"]')) return;
+      // Let focused editors and overlays handle Escape before the Copy confirmation.
+      if (document.querySelector('.modal-backdrop, [aria-modal="true"], .cad-context-menu, .ribbon-slideout')) return;
+      const target = event.target;
+      if (target instanceof HTMLElement && (
+        target.closest('.ai-dock') ||
+        (target.closest('.cad-dock-panel') &&
+          (target.isContentEditable || target.matches('textarea, input:not([type]), input[type="text"], input[type="number"], input[type="search"], input[type="url"]')))
+      )) return;
       event.preventDefault();
       event.stopPropagation();
       cancelCopy();
     };
-    window.addEventListener('keydown', onEscape, true);
-    return () => window.removeEventListener('keydown', onEscape, true);
+    document.addEventListener('keydown', onEscape);
+    return () => document.removeEventListener('keydown', onEscape);
   }, [importPreview, cancelCopy]);
   useEffect(() => {
     if (!importPreview && restoreCopyFocus.current) {

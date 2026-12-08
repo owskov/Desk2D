@@ -475,6 +475,10 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
       }
       if (e.type !== 'keydown') return;
       if (e.key === 'Escape' && (selectedConstraintHit || quickDimPending)) {
+        if (e.defaultPrevented || document.querySelector('.modal-backdrop, [aria-modal="true"], .cad-context-menu, .ribbon-slideout')) return;
+        const target = e.target;
+        const inConstraintEditor = target instanceof Element && target.closest('.constraint-inline-popover, .quick-constrain-bar');
+        if (!inConstraintEditor && document.querySelector('.compare-import-confirm')) return;
         e.preventDefault();
         e.stopImmediatePropagation();
         setSelectedConstraintHit(null);
