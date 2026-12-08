@@ -639,6 +639,10 @@ Section Install
   !else
     WriteRegStr SHCTX "${UNINSTKEY}" "UninstallString" "$\"$INSTDIR\uninstall.exe$\""
   !endif
+  ; Maintenance protocol capability markers (2 + matching version = enforces /DESK2D_MAINT_UNINST
+  ; exit 77 and /DESK2D_MAINT_VER exit 78 under lock before deleting any files or registry keys).
+  WriteRegDWORD SHCTX "${UNINSTKEY}" "Desk2DMaintProto" 2
+  WriteRegStr SHCTX "${UNINSTKEY}" "Desk2DMaintProtoVer" "${VERSION}"
   WriteRegDWORD SHCTX "${UNINSTKEY}" "NoModify" "1"
   WriteRegDWORD SHCTX "${UNINSTKEY}" "NoRepair" "1"
 
@@ -904,12 +908,15 @@ Section Uninstall
       DeleteRegKey /ifempty HKCU "${MANUKEY}"
     ${EndIf}
 
-    ; Only delete shared AppData folders with positive ownership AND no surviving Desk2D install
-    ; in the other scope (HKLM vs HKCU).
+    ; Only delete shared AppData folders with positive ownership AND cross-account race-safe
+    ; atomic stage-rename + post-rename opposite-scope verification (restores if another scope
+    ; appears concurrently, never deleting AppData used by a surviving installation).
     ${If} $Desk2DUninstCanDeleteAppData == "1"
       SetShellVarContext current
-      RmDir /r "$APPDATA\${BUNDLEID}"
-      RmDir /r "$LOCALAPPDATA\${BUNDLEID}"
+      Push "$APPDATA\${BUNDLEID}"
+      Call un.Desk2DSafeDeleteAppDataDir
+      Push "$LOCALAPPDATA\${BUNDLEID}"
+      Call un.Desk2DSafeDeleteAppDataDir
     ${EndIf}
   ${EndIf}
 

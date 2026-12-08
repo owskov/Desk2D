@@ -110,18 +110,47 @@ FunctionEnd
       SetErrorLevel 1
       Quit
     !else
-      IfSilent desk2d_rep_dg_allow_${_uid}
-      ${If} $PassiveMode <> 1
-        MessageBox MB_YESNO|MB_ICONEXCLAMATION \
-          "A newer version of ${PRODUCTNAME} ($ExistingVersion) is registered in $Desk2DRepairTargetDir alongside an unfinished update recovery file.$\r$\n$\r$\nDo you want to switch to an in-place repair using ${PRODUCTNAME} ${VERSION}?" \
-          /SD IDNO IDYES desk2d_rep_dg_allow_${_uid}
+      ; Under ALLOWDOWNGRADES == true: /S silent proceeds; /P passive aborts safely without
+      ; setting approval; interactive GUI records approval ONLY after explicit IDYES confirmation.
+      IfSilent desk2d_rep_dg_done_${_uid}
+      ${If} $PassiveMode = 1
         SetErrorLevel 1
         Quit
       ${EndIf}
+      MessageBox MB_YESNO|MB_ICONEXCLAMATION \
+        "A newer version of ${PRODUCTNAME} ($ExistingVersion) is registered in $Desk2DRepairTargetDir alongside an unfinished update recovery file.$\r$\n$\r$\nDo you want to switch to an in-place repair using ${PRODUCTNAME} ${VERSION}?" \
+        /SD IDNO IDYES desk2d_rep_dg_allow_${_uid}
+      SetErrorLevel 1
+      Quit
     desk2d_rep_dg_allow_${_uid}:
       StrCpy $Desk2DApprovedDowngradeVer $ExistingVersion
+    desk2d_rep_dg_done_${_uid}:
     !endif
   ${EndIf}
+  !if "${ALLOWDOWNGRADES}" == "true"
+    ; Handle non-SemVer existing DisplayVersion in interactive repair so it is never a dead end
+    ; while still blocking passive /P runs and requiring interactive confirmation.
+    ${If} $VersionCompareResult <> -1
+    ${AndIf} $ExistingVersion != ""
+      nsis_tauri_utils::SemverCompare $ExistingVersion "__INVALID__"
+      Pop $0
+      ${If} $0 != "1"
+        IfSilent desk2d_rep_nsv_done_${_uid}
+        ${If} $PassiveMode = 1
+          SetErrorLevel 1
+          Quit
+        ${EndIf}
+        MessageBox MB_YESNO|MB_ICONEXCLAMATION \
+          "An unrecognized version of ${PRODUCTNAME} ($ExistingVersion) is registered in $Desk2DRepairTargetDir alongside an unfinished update recovery file.$\r$\n$\r$\nDo you want to repair it using ${PRODUCTNAME} ${VERSION}?" \
+          /SD IDNO IDYES desk2d_rep_nsv_allow_${_uid}
+        SetErrorLevel 1
+        Quit
+      desk2d_rep_nsv_allow_${_uid}:
+        StrCpy $Desk2DApprovedDowngradeVer $ExistingVersion
+      desk2d_rep_nsv_done_${_uid}:
+      ${EndIf}
+    ${EndIf}
+  !endif
 !macroend
 
 Function PageReinstall
@@ -329,6 +358,16 @@ Function PageLeaveReinstall
     ${If} $ReinstallSelection = 1  ; User chose to uninstall
       Goto reinst_uninstall
     ${Else}
+      ; If existing DisplayVersion was non-SemVer (treated as upgrade by SemverCompare) and the
+      ; user interactively confirmed "Do not uninstall", record consent so PREINSTALL doesn't dead-end.
+      ${If} $PassiveMode <> 1
+      ${AndIf} $ExistingVersion != ""
+        nsis_tauri_utils::SemverCompare $ExistingVersion "__INVALID__"
+        Pop $0
+        ${If} $0 != "1"
+          StrCpy $Desk2DApprovedDowngradeVer $ExistingVersion
+        ${EndIf}
+      ${EndIf}
       Goto reinst_done             ; User chose NOT to uninstall
     ${EndIf}
   ${ElseIf} $VersionCompareResult = -1 ; Downgrading
@@ -379,7 +418,7 @@ Function PageLeaveReinstall
       Call Desk2DHasTxnInDir
       Pop $0
       StrCmp $0 "1" desk2d_leave_route_repair
-      ReadRegStr $1 SHCTX "${UNINSTKEY}" "InstallLocation"
+      ReadRegStr $1 SHCTX "${MANUPRODUCTKEY}" ""
       Push $1
       Call Desk2DHasTxnInDir
       Pop $0
@@ -441,17 +480,77 @@ Function PageLeaveReinstall
       IfFileExists "$0\*.*" desk2d_leave_invalid_uninst
       StrCmp $PreviousInstallDir $0 desk2d_leave_chk_exp_dir desk2d_leave_invalid_uninst
     desk2d_leave_chk_exp_dir:
-      StrCmp $Desk2DMaintExpectedDir "" desk2d_leave_target_ok
+      ; Fail closed if PageReinstall could not bind a target directory (never launch unbound maintenance).
+      StrCmp $Desk2DMaintExpectedDir "" desk2d_leave_invalid_uninst
       IfFileExists "$PreviousInstallDir\*.*" 0 desk2d_leave_exp_cmp_str
       IfFileExists "$Desk2DMaintExpectedDir\*.*" 0 desk2d_leave_invalid_uninst
       Push $PreviousInstallDir
       Push $Desk2DMaintExpectedDir
       Call Desk2DIsSameInstallDir
       Pop $1
-      StrCmp $1 "1" desk2d_leave_target_ok desk2d_leave_invalid_uninst
+      StrCmp $1 "1" desk2d_leave_chk_proto desk2d_leave_invalid_uninst
     desk2d_leave_exp_cmp_str:
       IfFileExists "$Desk2DMaintExpectedDir\*.*" desk2d_leave_invalid_uninst
-      StrCmp $PreviousInstallDir $Desk2DMaintExpectedDir desk2d_leave_target_ok desk2d_leave_invalid_uninst
+      StrCmp $PreviousInstallDir $Desk2DMaintExpectedDir desk2d_leave_chk_proto desk2d_leave_invalid_uninst
+
+    desk2d_leave_chk_proto:
+      ; Reject any quote in $Desk2DMaintExpectedVer before command-line interpolation.
+      ${StrLoc} $1 $Desk2DMaintExpectedVer '"' ">"
+      StrCmp $1 "" 0 desk2d_leave_invalid_uninst
+
+      ; First re-check live DisplayVersion against $Desk2DMaintExpectedVer before spawning anything.
+      ClearErrors
+      ReadRegStr $1 SHCTX "${UNINSTKEY}" "DisplayVersion"
+      StrCmpS $1 $Desk2DMaintExpectedVer 0 desk2d_leave_stale_cancel
+
+      ; Require verified support for the locked maintenance protocol (Desk2DMaintProto == 2 AND
+      ; Desk2DMaintProtoVer == $Desk2DMaintExpectedVer) BEFORE launching any destructive child
+      ; uninstaller! Legacy uninstallers (or an in-place legacy overwrite leaving a stale proto
+      ; marker) ignore /DESK2D_MAINT_VER and must never be launched destructively.
+      ClearErrors
+      ReadRegDWORD $1 SHCTX "${UNINSTKEY}" "Desk2DMaintProto"
+      IfErrors desk2d_leave_legacy_uninst
+      IntCmp $1 2 0 desk2d_leave_legacy_uninst desk2d_leave_legacy_uninst
+      ClearErrors
+      ReadRegStr $1 SHCTX "${UNINSTKEY}" "Desk2DMaintProtoVer"
+      IfErrors desk2d_leave_legacy_uninst
+      StrCmp $1 "" desk2d_leave_legacy_uninst
+      StrCmpS $1 $Desk2DMaintExpectedVer desk2d_leave_target_ok desk2d_leave_legacy_uninst
+
+    desk2d_leave_legacy_uninst:
+      ; Legacy uninstaller detected: NEVER spawn it destructively!
+      ; - On same-version "Uninstall" ($VersionCompareResult = 0): stop and ask user to uninstall
+      ;   the legacy build via Windows Settings -> Apps.
+      ; - On upgrade/downgrade: verify live DisplayVersion still matches $Desk2DMaintExpectedVer
+      ;   (else cancel safely), then route into in-place installation so NSIS_HOOK_PREINSTALL
+      ;   enforces the full under-lock downgrade/version gate without running an unguarded child!
+      ${If} $VersionCompareResult = 0
+        BringToFront
+        IfSilent desk2d_leave_legacy_quit
+        MessageBox MB_OK|MB_ICONEXCLAMATION /SD IDOK \
+          "The existing ${PRODUCTNAME} installation uses an older uninstaller format.$\r$\n$\r$\nPlease uninstall it from Windows Settings -> Apps, then re-run Setup."
+      desk2d_leave_legacy_quit:
+        SetErrorLevel 1
+        Quit
+      ${EndIf}
+      ClearErrors
+      ReadRegStr $1 SHCTX "${UNINSTKEY}" "DisplayVersion"
+      StrCmpS $1 $Desk2DMaintExpectedVer 0 desk2d_leave_stale_cancel
+      ${If} $VersionCompareResult = -1
+      ${AndIf} $PassiveMode <> 1
+        StrCpy $Desk2DApprovedDowngradeVer $Desk2DMaintExpectedVer
+      ${EndIf}
+      StrCpy $INSTDIR $PreviousInstallDir
+      BringToFront
+      Goto reinst_done
+
+    desk2d_leave_stale_cancel:
+      BringToFront
+      IfSilent desk2d_leave_stale_quit
+      MessageBox MB_OK|MB_ICONEXCLAMATION /SD IDOK \
+        "The existing ${PRODUCTNAME} installation changed while Setup was open.$\r$\n$\r$\nSetup was cancelled safely so the newer installation is not removed. Please re-run Setup."
+      Goto desk2d_leave_stale_quit
+
     desk2d_leave_invalid_uninst:
       StrCpy $UninstallExitCode 2
       Goto desk2d_leave_after_uninst
