@@ -2453,5 +2453,245 @@ describe('AI-to-Laser Studio Engine (aiToLaser.ts)', () => {
       expect(caRes.stats.duplicatesRemoved).toBe(1);
       expect(caRes.scoreEntities.length).toBe(0);
     }
+
+    // 44. Sol R16 P1-1: Self-intersection beyond vertex 2,000 is caught & repaired (NO 2000-vertex cap)!
+    const denseSelfXVerts = Array.from({ length: 1999 }, (_, idx) => ({
+      x: (100 * idx) / 1998,
+      y: 0,
+    }));
+    denseSelfXVerts.push({ x: 0, y: 100 }, { x: 120, y: 100 });
+    const denseSelfXDoc = createBlankDocument('DenseSelfX2001', 'mm');
+    denseSelfXDoc.entities = [
+      {
+        id: createId(), type: 'polyline', layer: '0', color: '#ef4444', linetype: 'CONTINUOUS', lineweight: 0.1, ltscale: 1, visible: true, closed: true,
+        vertices: denseSelfXVerts,
+      },
+    ];
+    const dsxRes = prepareAiForLaser(denseSelfXDoc, { ...getAiLaserPreset('exact-curves'), repairSelfIntersections: true });
+    expect(dsxRes.stats.selfIntersectionsBefore).toBe(1);
+    expect(dsxRes.stats.selfIntersectionsRepaired).toBe(1);
+    expect(dsxRes.stats.selfIntersectionsAfter).toBe(0);
+    expect(dsxRes.cutEntities.length).toBe(2);
+    expect(dsxRes.ready).toBe(true);
+
+    // 45. Sol R16 P2-2 + Neon R16 P2-2: Large circles (R=300..2000), bulged circle (R=200), and R=200 Bezier on circle deduplicate cleanly!
+    for (const R of [300, 500, 1000, 2000]) {
+      const lcDoc = createBlankDocument(`LargeCirc_${R}`, 'mm');
+      lcDoc.entities = [
+        { id: createId(), type: 'circle', layer: '0', color: '#ef4444', linetype: 'CONTINUOUS', lineweight: 0.1, ltscale: 1, visible: true, center: { x: 0, y: 0 }, radius: R },
+        mkArcEnt(0, 0, R, 17, 107),
+      ];
+      const lcRes = prepareAiForLaser(lcDoc, getAiLaserPreset('auto'));
+      expect(lcRes.stats.duplicatesRemoved).toBe(1);
+      expect(lcRes.scoreEntities.length).toBe(0);
+    }
+    const bulgedCircDoc = createBlankDocument('BulgedCircR200', 'mm');
+    bulgedCircDoc.entities = [
+      {
+        id: createId(), type: 'polyline', layer: '0', color: '#ef4444', linetype: 'CONTINUOUS', lineweight: 0.1, ltscale: 1, visible: true, closed: true,
+        vertices: [{ x: 200, y: 0, bulge: 1 }, { x: -200, y: 0, bulge: 1 }],
+      },
+      mkArcEnt(0, 0, 200, 15, 105),
+    ];
+    const bcRes = prepareAiForLaser(bulgedCircDoc, getAiLaserPreset('auto'));
+    expect(bcRes.stats.duplicatesRemoved).toBe(1);
+    expect(bcRes.scoreEntities.length).toBe(0);
+
+    const k200 = (4 / 3) * Math.tan(Math.PI / 8) * 200;
+    const bezCircDoc = createBlankDocument('CircPlusBezierR200', 'mm');
+    bezCircDoc.entities = [
+      { id: createId(), type: 'circle', layer: '0', color: '#ef4444', linetype: 'CONTINUOUS', lineweight: 0.1, ltscale: 1, visible: true, center: { x: 0, y: 0 }, radius: 200 },
+      {
+        id: createId(), type: 'spline', layer: '0', color: '#ef4444', linetype: 'CONTINUOUS', lineweight: 0.1, ltscale: 1, visible: true,
+        mode: 'cv', degree: 3, closed: false, knots: [0, 0, 0, 0, 1, 1, 1, 1],
+        points: [{ x: 200, y: 0 }, { x: 200, y: k200 }, { x: k200, y: 200 }, { x: 0, y: 200 }],
+      },
+    ];
+    const bezCircRes = prepareAiForLaser(bezCircDoc, getAiLaserPreset('auto'));
+    expect(bezCircRes.stats.duplicatesRemoved).toBe(1);
+    expect(bezCircRes.scoreEntities.length).toBe(0);
+
+    // 46. Sol R16 P2-3: Near-full R=1000 mm arc (gap = 0.09 mm) stays open when closeMicroGapMm=0 and exports as ARC in R12!
+    const nearFullArcDoc = createBlankDocument('NearFullArcR1000', 'mm');
+    nearFullArcDoc.entities = [
+      {
+        id: createId(), type: 'arc', layer: '0', color: '#ef4444', linetype: 'CONTINUOUS', lineweight: 0.1, ltscale: 1, visible: true,
+        center: { x: 0, y: 0 }, radius: 1000, startAngle: 0, endAngle: Math.PI * 2 - 0.00009, clockwise: false,
+      },
+    ];
+    const nfaRes = prepareAiForLaser(nearFullArcDoc, {
+      ...getAiLaserPreset('exact-curves'),
+      closeMicroGapMm: 0,
+      joinToleranceMm: 0,
+      openOutsideAction: 'keep-cut',
+    });
+    expect(nfaRes.stats.openCutsAfter).toBe(1);
+    expect(nfaRes.ready).toBe(false);
+    const nfaR12 = writeAiLaserDxf(nfaRes, 'dxf-r12');
+    expect(nfaR12).toMatch(/\r?\nARC\r?\n/);
+    expect(nfaR12).not.toMatch(/\r?\nCIRCLE\r?\n/);
+
+    // 47. Sol R16 P2-4: High-weight rational NURBS [1, 100, 100, 1] stays strictly within curveToleranceMm = 0.03 everywhere!
+    const ratDoc = createBlankDocument('WeightedNurbs100', 'mm');
+    ratDoc.entities = [
+      {
+        id: createId(), type: 'spline', layer: '0', color: '#ef4444', linetype: 'CONTINUOUS', lineweight: 0.1, ltscale: 1, visible: true,
+        mode: 'cv', degree: 3, closed: false, knots: [0, 0, 0, 0, 1, 1, 1, 1],
+        weights: [1, 100, 100, 1],
+        points: [{ x: 0, y: 0 }, { x: 0, y: 100 }, { x: 100, y: 100 }, { x: 100, y: 0 }],
+      },
+    ];
+    const ratRes = prepareAiForLaser(ratDoc, {
+      ...getAiLaserPreset('auto'),
+      curveToleranceMm: 0.03,
+      openOutsideAction: 'keep-cut',
+      removeMicroSegmentsMm: 0,
+    });
+    const ratOut = ratRes.cutEntities[0];
+    expect(ratOut.type).toBe('polyline');
+    if (ratOut.type === 'polyline') {
+      // Exact rational curve point at t = 0.00275 is (0.1246914756, 45.3419379808)
+      const probePt = { x: 0.1246914756, y: 45.3419379808 };
+      let minDist = Infinity;
+      const vs = ratOut.vertices;
+      for (let k = 0; k < vs.length - 1; k++) {
+        const a = vs[k];
+        const b = vs[k + 1];
+        const segPts = a.bulge && Math.abs(a.bulge) > 1e-6
+          ? (() => {
+              const chord = Math.hypot(b.x - a.x, b.y - a.y);
+              const th = 4 * Math.atan(a.bulge!);
+              const r = chord / (2 * Math.sin(Math.abs(th) * 0.5));
+              const ux = (b.x - a.x) / chord;
+              const uy = (b.y - a.y) / chord;
+              const ap = (chord * 0.5) * ((1 - a.bulge! * a.bulge!) / (2 * a.bulge!));
+              const cx = (a.x + b.x) * 0.5 - uy * ap;
+              const cy = (a.y + b.y) * 0.5 + ux * ap;
+              const a0 = Math.atan2(a.y - cy, a.x - cx);
+              return Array.from({ length: 33 }, (_, i) => ({
+                x: cx + r * Math.cos(a0 + (th * i) / 32),
+                y: cy + r * Math.sin(a0 + (th * i) / 32),
+              }));
+            })()
+          : [a, b];
+        for (let m = 0; m < segPts.length - 1; m++) {
+          const p1 = segPts[m];
+          const p2 = segPts[m + 1];
+          const dx = p2.x - p1.x;
+          const dy = p2.y - p1.y;
+          const l2 = dx * dx + dy * dy;
+          const t = l2 > 1e-12 ? Math.max(0, Math.min(1, ((probePt.x - p1.x) * dx + (probePt.y - p1.y) * dy) / l2)) : 0;
+          const d = Math.hypot(probePt.x - (p1.x + t * dx), probePt.y - (p1.y + t * dy));
+          if (d < minDist) minDist = d;
+        }
+      }
+      expect(minDist).toBeLessThan(0.03);
+    }
+
+    // 48. Neon R16 P1-1: Mixed Arc + 24-segment Polyline (and Arc + cubic Bezier Spline) deduplicates cleanly without bogus CUT slivers!
+    const polyQuarter = Array.from({ length: 25 }, (_, i) => {
+      const a = (Math.PI * 0.5 * i) / 24;
+      return { x: 50 * Math.cos(a), y: 50 * Math.sin(a) };
+    });
+    const mixedPolyDoc = createBlankDocument('ArcPlusPolyDup', 'mm');
+    mixedPolyDoc.entities = [
+      makeRectPolyline(-100, -100, 200, 200, '0', '#ef4444'),
+      mkArcEnt(0, 0, 50, 0, 90),
+      { id: createId(), type: 'polyline', layer: '0', color: '#ef4444', linetype: 'CONTINUOUS', lineweight: 0.1, ltscale: 1, visible: true, closed: false, vertices: polyQuarter },
+    ];
+    const mpRes = prepareAiForLaser(mixedPolyDoc, getAiLaserPreset('auto'));
+    expect(mpRes.ready).toBe(true);
+    expect(mpRes.cutEntities.length).toBe(1);
+    expect(mpRes.scoreEntities.length).toBe(1);
+    expect(mpRes.stats.duplicatesRemoved).toBe(1);
+
+    const k50 = (4 / 3) * Math.tan(Math.PI / 8) * 50;
+    const mixedBezDoc = createBlankDocument('ArcPlusBezDup', 'mm');
+    mixedBezDoc.entities = [
+      makeRectPolyline(-100, -100, 200, 200, '0', '#ef4444'),
+      mkArcEnt(0, 0, 50, 0, 90),
+      {
+        id: createId(), type: 'spline', layer: '0', color: '#ef4444', linetype: 'CONTINUOUS', lineweight: 0.1, ltscale: 1, visible: true,
+        mode: 'cv', degree: 3, closed: false, knots: [0, 0, 0, 0, 1, 1, 1, 1],
+        points: [{ x: 50, y: 0 }, { x: 50, y: k50 }, { x: k50, y: 50 }, { x: 0, y: 50 }],
+      },
+    ];
+    const mbRes = prepareAiForLaser(mixedBezDoc, getAiLaserPreset('auto'));
+    expect(mbRes.ready).toBe(true);
+    expect(mbRes.cutEntities.length).toBe(1);
+    expect(mbRes.scoreEntities.length).toBe(1);
+    expect(mbRes.stats.duplicatesRemoved).toBe(1);
+
+    // 49. Neon R16 P1-2: DCEL ±π branch-cut tangent junction preserves BOTH closed CUT faces!
+    const yUp = 20 * (1 - Math.cos(Math.PI / 6));
+    const branchCutDoc = createBlankDocument('BranchCutPiTangent', 'mm');
+    branchCutDoc.entities = [
+      { id: createId(), type: 'polyline', layer: '0', color: '#ef4444', linetype: 'CONTINUOUS', lineweight: 0.1, ltscale: 1, visible: true, closed: false, vertices: [{ x: -10, y: yUp, bulge: Math.tan((30 * Math.PI) / 180 / 4) }, { x: 0, y: 0 }] },
+      mkLine(-10, yUp, -10, 0),
+      mkLine(0, 0, -10, 0),
+      mkLine(-10, 0, -10, -10),
+      { id: createId(), type: 'polyline', layer: '0', color: '#ef4444', linetype: 'CONTINUOUS', lineweight: 0.1, ltscale: 1, visible: true, closed: false, vertices: [{ x: -10, y: -10, bulge: -Math.tan(Math.PI / 8) }, { x: 0, y: 0 }] },
+    ];
+    const bcPiRes = prepareAiForLaser(branchCutDoc, { ...getAiLaserPreset('auto'), mergeOverlappingCuts: 'off', curveMode: 'exact' });
+    expect(bcPiRes.ready).toBe(true);
+    expect(bcPiRes.cutEntities.length).toBe(2);
+    expect(bcPiRes.scoreEntities.length).toBe(0);
+
+    // 50. Neon R16 P1-3: 3 near-equal-length duplicate open lines NEVER drop each other in a cycle!
+    const threeDupDoc = createBlankDocument('ThreeNearEqualDups', 'mm');
+    threeDupDoc.entities = [
+      makeRectPolyline(-50, -50, 100, 100, '0', '#ef4444'),
+      mkLine(0, 0, 10.0, 0),
+      mkLine(0, 0, 10.00008, 0),
+      mkLine(0, 0, 10.00016, 0),
+    ];
+    const tdRes = prepareAiForLaser(threeDupDoc, getAiLaserPreset('auto'));
+    expect(tdRes.ready).toBe(true);
+    expect(tdRes.scoreEntities.length).toBe(1);
+    expect(tdRes.stats.duplicatesRemoved).toBe(2);
+
+    // 51. Neon R16 P1-4: Unconsumed Phase 1 parallelDup NEVER fuses onto touching internal creases or external stems!
+    const dupTopCreaseDoc = createBlankDocument('DupTopPlusCrease', 'mm');
+    dupTopCreaseDoc.entities = [
+      mkLine(0, 0, 10, 0), mkLine(10, 0, 10, 10), mkLine(10, 10, 0, 10), mkLine(0, 10, 0, 0),
+      mkLine(10, 10, 0, 10), // duplicate top wall
+      mkLine(10, 10, 7, 7),  // short internal crease touching corner
+    ];
+    const dtcRes = prepareAiForLaser(dupTopCreaseDoc, { ...getAiLaserPreset('cut-only'), openInsideAction: 'score', openOutsideAction: 'ignore' });
+    expect(dtcRes.cutEntities.length).toBe(1);
+    expect(dtcRes.scoreEntities.length).toBe(1);
+    expect(dtcRes.stats.ignoredCount).toBe(0);
+    expect(dtcRes.stats.duplicatesRemoved).toBe(1);
+
+    const dupBotStemDoc = createBlankDocument('DupBotPlusStem', 'mm');
+    dupBotStemDoc.entities = [
+      mkLine(0, 0, 10, 0), mkLine(10, 0, 10, 10), mkLine(10, 10, 0, 10), mkLine(0, 10, 0, 0),
+      mkLine(0, 0, 10, 0),  // duplicate bottom wall
+      mkLine(10, 0, 20, 0), // external stem
+    ];
+    const dbsRes = prepareAiForLaser(dupBotStemDoc, getAiLaserPreset('auto'));
+    expect(dbsRes.cutEntities.length).toBe(1);
+    expect(dbsRes.scoreEntities.length).toBe(1);
+    expect(dbsRes.stats.duplicatesRemoved).toBe(1);
+
+    // 52. Neon R16 P2-1: Narrow valid 2-polyline diamond (0.04 mm & 0.06 mm wide) + touching stem is NEVER collapsed!
+    const narrow2PolyDoc = createBlankDocument('Narrow2PolyDiamond', 'mm');
+    narrow2PolyDoc.entities = [
+      mkLine(-10, 0, 0, 0),
+      { id: createId(), type: 'polyline', layer: '0', color: '#ef4444', linetype: 'CONTINUOUS', lineweight: 0.1, ltscale: 1, visible: true, closed: false, vertices: [{ x: 0, y: 0 }, { x: 100, y: 0.02 }, { x: 200, y: 0 }] },
+      { id: createId(), type: 'polyline', layer: '0', color: '#ef4444', linetype: 'CONTINUOUS', lineweight: 0.1, ltscale: 1, visible: true, closed: false, vertices: [{ x: 200, y: 0 }, { x: 100, y: -0.02 }, { x: 0, y: 0 }] },
+    ];
+    const n2pRes = prepareAiForLaser(narrow2PolyDoc, {
+      ...getAiLaserPreset('auto'),
+      joinToleranceMm: 0.01,
+      closeMicroGapMm: 0,
+      removeDuplicates: false,
+      removeMicroSegmentsMm: 0,
+      curveMode: 'exact',
+      mergeOverlappingCuts: 'off',
+    });
+    expect(n2pRes.ready).toBe(true);
+    expect(n2pRes.cutEntities.length).toBe(1);
+    expect(n2pRes.scoreEntities.length).toBe(1);
   });
 });
