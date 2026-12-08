@@ -791,6 +791,7 @@ export function importCompareEntitiesSafe(
     })),
   };
   const landed: CadDocument = { ...source, layers: landedLayers };
+  const unmaskedOnLanding: CadDocument = { ...sourceDoc, layers: landedLayers };
 
   // Same name in both drawings: reuse it when identical, otherwise copy it under a new name so existing
   // inserts in this drawing keep their own geometry.
@@ -821,9 +822,12 @@ export function importCompareEntitiesSafe(
   };
 
   const candidates: CadEntity[] = [];
+  const originalInserts = new Map<CadEntity, CadEntity>();
   for (const e of entities) {
     if (isEmptyGeometry(e)) { skippedEmpty++; continue; }
-    candidates.push(maskAttributes(e));
+    const masked = maskAttributes(e);
+    if (maskLayers.size > 0 && e.type === 'insert') originalInserts.set(masked, e);
+    candidates.push(masked);
   }
 
   // Every block the candidates need, including blocks nested inside blocks — in post-order
@@ -863,7 +867,11 @@ export function importCompareEntitiesSafe(
     // An insert whose block is copied under another name is compared as it will be here (an earlier copy of
     // it uses that NAME_REVn); everything else as it will look on this drawing's layers.
     const here = e.type === 'insert' && rename.has(e.blockName);
-    const dup = target.entities.some((t) => (here ? entitiesEquivalent(renamed(e), target, t, target) : entitiesEquivalent(e, landed, t, target)))
+    const original = originalInserts.get(e);
+    // The visibility mask must not turn a stacked copy of an existing insert into a new parts-list item.
+    const dup = target.entities.some((t) =>
+      (here ? entitiesEquivalent(renamed(e), target, t, target) : entitiesEquivalent(e, landed, t, target))
+      || (original && entitiesEquivalent(original, unmaskedOnLanding, t, target)))
       || accepted.some((t) => entitiesEquivalent(e, source, t, source));
     if (dup) { skippedDuplicates++; continue; }
     accepted.push(e);

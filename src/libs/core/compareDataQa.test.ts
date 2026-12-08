@@ -1277,6 +1277,22 @@ describe('Post round 10 fixes', () => {
     expect(importCompareEntitiesSafe(copied.doc, source, res.onlyInB, res.ignoredLayers).skippedDuplicates).toBe(1);
   });
 
+  it('does not turn a stacked insert into a new block when applying the copy visibility mask', () => {
+    const a = createBlankDocument('A', 'mm');
+    const b = createBlankDocument('B', 'mm');
+    for (const [doc, visible] of [[a, true], [b, false]] as const) {
+      doc.layers.push({ ...doc.layers[0], name: 'HELPER', visible });
+      doc.blocks.CHAIR = { name: 'CHAIR', basePoint: { x: 0, y: 0 }, entities: [line(doc, 'v', 0, 0, 10, 0), line(doc, 'h', 0, 0, 10, 10, 'HELPER')] };
+      doc.entities.push(ins(doc, 'original', 'CHAIR', 100, 100));
+    }
+    b.entities.push(ins(b, 'extra', 'CHAIR', 100, 100));
+    const res = compareDrawings(a, b, 1e-6, { skipHiddenLayers: true });
+    expect(res.onlyInB).toHaveLength(1);
+    const copied = importCompareEntitiesSafe(a, b, res.onlyInB, res.ignoredLayers);
+    expect(copied).toMatchObject({ imported: 0, skippedDuplicates: 1 });
+    expect(copied.doc).toEqual(a);
+  });
+
   it('pairs reordered identical inserts by unique DXF handle, even when a move lands at another old position', () => {
     const a = withBlocks(createBlankDocument('A', 'mm'));
     const b = withBlocks(createBlankDocument('B', 'mm'));
