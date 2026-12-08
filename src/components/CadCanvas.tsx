@@ -405,6 +405,7 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
     setHoveredGrip(null);
     setSelectionBox(null);
     setContextMenu(null);
+    setOsnapMenu(null);
     setSnap(null);
     setLiveInference(null);
     setSelectedConstraintHit(null);

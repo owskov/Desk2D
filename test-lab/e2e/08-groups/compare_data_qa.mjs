@@ -187,8 +187,20 @@ export default {
         await page.keyboard.press('Escape');
         await contextMenu.waitFor({ state: 'hidden' });
         assert(await confirmImport.isVisible(), 'Escape closed both the context menu and Copy confirmation');
+
+        await page.keyboard.down('Shift');
+        await page.mouse.click(canvasPoint.x, canvasPoint.y, { button: 'right' });
+        await page.keyboard.up('Shift');
+        const osnapMenu = contextMenu.filter({ hasText: /ONE-SHOT OSNAP OVERRIDE/i });
+        await osnapMenu.waitFor();
+        await page.keyboard.press('Escape');
+        await osnapMenu.waitFor({ state: 'hidden' });
+        assert(await confirmImport.isVisible(), 'Escape closed both the OSNAP menu and Copy confirmation');
         await page.keyboard.press('Escape');
         await confirmImport.waitFor({ state: 'hidden' });
+        await page.waitForFunction(() => document.activeElement?.classList.contains('compare-import-btn'), null, { timeout: 3000 });
+        assert(JSON.stringify((await getActiveDoc(page)).entities) === JSON.stringify(entitiesBeforeEscape),
+          'Dismissing the context menus or Copy confirmation changed the drawing');
         await copyAdded.click();
         assert(await confirmImport.isVisible(), 'Copy did not reopen the confirmation after Escape');
         const wheelIsFree = await panel.evaluate((card) =>
