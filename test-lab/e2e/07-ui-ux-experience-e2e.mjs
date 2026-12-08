@@ -745,6 +745,14 @@ export async function runUiUxExperienceSuite({ recordHistory = false, releaseCan
         await page.keyboard.press('Escape');
         await page.waitForFunction(() => !document.querySelector('.modal-card'), null, { timeout: 3000 });
 
+        await submitCli(page, 'FEEDBACK');
+        await page.getByTestId('feedback-description').waitFor({ timeout: 4000 });
+        const feedbackModal = await auditModalContrast(page, label, [
+          { name: 'feedback_attachment_filename', sel: '.feedback-check-row code', min: 4.5 },
+        ]);
+        await page.keyboard.press('Escape');
+        await page.waitForFunction(() => !document.querySelector('.modal-card'), null, { timeout: 3000 });
+
         await submitCli(page, 'CHECKUPDATE');
         await page.waitForSelector('[data-testid="update-dialog"]', { timeout: 4000 });
         const updateDialogA11y = await page.evaluate(() => {
@@ -864,9 +872,9 @@ export async function runUiUxExperienceSuite({ recordHistory = false, releaseCan
         if (prevVp) await page.setViewportSize(prevVp);
 
         return {
-          results: [...chrome.results, ...optModal.results, ...updateModal.results, ...v4Modal.results, ...nestModal.results],
-          failures: [...chrome.failures, ...optModal.failures, ...updateModal.failures, ...v4Modal.failures, ...nestModal.failures],
-          elementsChecked: chrome.elementsChecked + optModal.elementsChecked + updateModal.elementsChecked + v4Modal.elementsChecked + nestModal.elementsChecked,
+          results: [...chrome.results, ...optModal.results, ...feedbackModal.results, ...updateModal.results, ...v4Modal.results, ...nestModal.results],
+          failures: [...chrome.failures, ...optModal.failures, ...feedbackModal.failures, ...updateModal.failures, ...v4Modal.failures, ...nestModal.failures],
+          elementsChecked: chrome.elementsChecked + optModal.elementsChecked + feedbackModal.elementsChecked + updateModal.elementsChecked + v4Modal.elementsChecked + nestModal.elementsChecked,
         };
       };
 
