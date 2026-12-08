@@ -7,6 +7,7 @@ import {
   isFeatureEnabled,
   type FeatureGroupId,
 } from './featureRegistry';
+import { SCRIPTING_HELP_ARTICLES } from './helpScripting';
 
 export type HelpArticleCategory =
   | 'getting-started'
@@ -402,7 +403,7 @@ export const HELP_ARTICLES: readonly HelpArticle[] = [
     summary: 'Automate repetitive drafting tasks, compare drawing revisions visually, and repair damaged imports.',
     keywords: ['lisp', 'cadlisp', 'appload', 'script', 'scr', 'macro', 'automation', 'compare', 'dwgcompare', 'revision', 'trace', 'audit', 'recover', 'alias', 'aliasedit'],
     steps: [
-      'Type any CAD LISP expression starting with ( directly in the Command Line, or open APPLOAD (LISP) on the Tools tab to load and run .lsp and .scr files.',
+      'Type any CAD LISP expression starting with ( directly in the Command Line. For longer code use the Script Console (Tools → LISP, Run Script or JS Macro) — see “Scripts & Macros: repeat work automatically”.',
       'Use DWGCOMPARE to visually overlay two drawings (red/green differences + revision clouds) and inspect changes between revisions.',
       'Use TRACE to add non-destructive review markups on top of a protected base drawing without modifying original geometry.',
       'Customize your own command shortcuts with ALIASEDIT and run AUDIT to check and repair drawing database integrity.',
@@ -439,12 +440,13 @@ export const HELP_ARTICLES: readonly HelpArticle[] = [
       'Web Mode (Desk2D-Web.cmd) opens Desk2D as a standard browser tab on local port 42740 (use Alt+N for a new blank drawing tab).',
       'To open .dwg, .dxf, .f2d, and .dwt files directly from Windows Explorer, open Settings (⚙ Settings or OPTIONS) -> Windows File Associations and click Set as Default App.',
       'No Administrator rights are required: both Start Menu shortcuts and file associations register cleanly per user under HKCU.',
+      'Check for new Desk2D releases or configure optional auto-updates via Settings (OPTIONS) -> App Updates & Auto-Update or the CHECKUPDATE (UPDATE) command. When a newer release is available, a compact update button appears in the top bar without interrupting unsaved drawings.',
       'When you close the last App Mode window, the local loopback backend automatically shuts down after 30 seconds of inactivity.',
     ],
     tips: [
       'If a file opens in another program after registering, click Open Windows Default Apps in Settings to confirm Windows 11 user choice.',
     ],
-    relatedCommands: ['OPTIONS', 'NEW', 'SAVE', 'DWGOUT'],
+    relatedCommands: ['OPTIONS', 'CHECKUPDATE', 'NEW', 'SAVE', 'DWGOUT'],
   },
   {
     id: 'dynamic-parametric-constraints',
@@ -485,6 +487,31 @@ export const HELP_ARTICLES: readonly HelpArticle[] = [
       'Run background true-shape nesting (internal bolt holes stay locked to their parent part), then Export Sheet DXF per sheet or click Apply to Drawing.',
     ],
     relatedCommands: ['NEST', 'DXFOUT', 'OVERKILL', 'JOIN', 'BOUNDARY'],
+  },
+  {
+    id: 'engrave-file-name',
+    category: 'files-plot',
+    categoryLabel: HELP_CATEGORY_LABELS['files-plot'],
+    title: 'Engrave File Name into DXF Parts (ENGRAVETEXT)',
+    summary: 'Put the file name, part of it, or free text inside each part as single-line engraving text on its own layer and pen colour — for the open drawing or a batch of 100+ DXF files, reviewed file by file before anything is saved.',
+    keywords: ['engrave', 'engraving', 'file name', 'filename', 'label', 'part number', 'laser', 'batch', 'dxf', 'pen', 'layer', 'stroke font', 'single line', 'marking'],
+    steps: [
+      'Open Output -> Engrave Name (or type ENGRAVETEXT / ENGRAVE). Select a part first to limit the text to that part; otherwise the largest closed contour of the open drawing is used.',
+      'Under Rules & Output pick the engraving layer, pen number (colour), single-line font, text height, minimum height, margin and rotation. Save it as a preset for the next time.',
+      'Set the text template, e.g. {base} for the file name, {part:_:1} for the first part of the name, {re:\\d+} for the first number, {n:3} for a running number. Add a sub line with free text if needed.',
+      'Click + Add Files or + Add Folder (or drop files) to add a batch. Each row shows the file name, the text that will be engraved (edit it in place), the sub line, height, fit and warnings.',
+      'Browse with the arrow keys or Prev/Next and compare Before / After. Drag the text in the After view to move it for one file; Rotate 90° and Auto place are under the preview.',
+      'For the open drawing click Apply to Drawing (one Undo step) or Place on Canvas to click the position yourself with ghost preview and object snaps (a red box is not placed; R rotates, Esc cancels and brings the batch back). The open drawing is changed in place only. For the batch files click Save: nothing is written before that, originals are never overwritten without asking, and a report (CSV/JSON) is included.',
+    ],
+    tips: [
+      'Text that does not fit at the minimum height, or that has no closed contour, is marked "To check" and is not saved until you move it or change the settings.',
+      'Choose "Exploded lines" when the laser/CAM software does not read TEXT entities. TEXT uses the matching SHX single-line font (simplex.shx, romans.shx …).',
+      'Replace old engraving removes text and identified Desk2D engraving strokes in the part. Untagged lines and polylines are kept, including strokes from older exports.',
+      'The engraving layer is kept separate from the cutting layer, so the machine can map it to a marking pen. If a drawing already has its cut contour on that layer, the row is blocked until you pick another layer.',
+      'The built-in single-line fonts are capitals only, so the text is shown and written in capitals. Characters the font cannot draw block the row until the text is edited.',
+    ],
+    relatedCommands: ['ENGRAVETEXT', 'NEST', 'DXFOUT', 'JOIN'],
+    requiresFeatures: ['dxf_engrave_filename'],
   },
   {
     id: 'dxf-laser-cleanup',
@@ -560,6 +587,7 @@ export const HELP_ARTICLES: readonly HelpArticle[] = [
     ],
     relatedCommands: ['IMAGETRACE', 'TILEDPLOT', 'TRIM', 'IMPORTPOINTS', 'PDFATTACH', 'PDFCLIP', 'PLOTSTYLE', 'SHEETSET', 'ISOPROJECT', 'DATALINK', 'STDPART', 'GEAR', 'GCODEOUT', 'LANGUAGE'],
   },
+  ...SCRIPTING_HELP_ARTICLES,
   {
     id: 'split-parts-to-files',
     category: 'files-plot',

@@ -6,6 +6,9 @@ import { placementBlockedReason, type PlaceEntitiesRequest } from '../engine/ann
 import { HatchPatternName, Point2D } from '@geom/index';
 import {
   AppLanguage,
+  AppUpdateMode,
+  AppUpdateState,
+  ApplyAppUpdateOptions,
   BlockDefinition,
   blockReferencesTarget,
   CAD_FILE_ASSOCIATION_DEFAULTS,
@@ -41,6 +44,7 @@ import {
   PaperSizeName,
   parseNumberExpr,
   searchHelpContent,
+  HELP_ARTICLES,
   TableEntity,
   tUi,
   updateAssociativeArray,
@@ -58,6 +62,7 @@ import { FeedbackDialog } from './FeedbackDialog';
 import { SuperHatchDialog } from './SuperHatchDialog';
 import type { SuperHatchOptions } from '@core/index';
 import { PackageExportDialog } from './PackageExportDialog';
+import { UpdateDialog } from './UpdateDialog';
 
 export interface BlockCreateDraft {
   name: string;
@@ -78,8 +83,9 @@ export type ActiveDialog =
   | 'v5Studio'
   | 'dataLink'
   | 'nesting'
-  | 'laserClean'
+  | 'engrave'
   | 'splitParts'
+  | 'laserClean'
   | 'array'
   | 'block'
   | 'insert'
@@ -97,6 +103,7 @@ export type ActiveDialog =
   | 'feedback'
   | 'superhatch'
   | 'package'
+  | 'update'
   | V3DialogName;
 
 const V3_DIALOG_SET = new Set<string>([
@@ -154,6 +161,15 @@ interface DialogsProps {
   onUpdateShowPreviewFeatures: (enabled: boolean) => void;
   commandLearningHints: boolean;
   onUpdateCommandLearningHints: (enabled: boolean) => void;
+  appUpdate?: AppUpdateState;
+  hasUnsavedWork?: boolean;
+  hasActiveBedit?: boolean;
+  onUpdateAppUpdateMode?: (mode: AppUpdateMode) => void;
+  onCheckAppUpdates?: () => void;
+  onApplyAppUpdate?: (options?: ApplyAppUpdateOptions) => void;
+  onSkipAppUpdate?: () => void;
+  onOpenUpdateDialog?: () => void;
+  onSaveAllDrawings?: () => boolean;
   uiLang?: AppLanguage;
   fileAssocStatus: FileAssociationStatusResponse | null;
   fileAssocLoading: boolean;
@@ -185,6 +201,11 @@ interface DialogsProps {
   onAttachXrefFile: () => void;
   onReloadXrefFile: (xrefId: string) => void;
   lispEnv?: Map<string, unknown>;
+  /** ALIASEDIT: user-wide shortcuts + loaded LISP commands. */
+  userAliases?: Record<string, string>;
+  userAliasesActive?: boolean;
+  onSetUserAliases?: (next: Record<string, string>) => void;
+  lispCommands?: Record<string, string>;
   undoStack?: CadDocument[];
   redoStack?: CadDocument[];
   hostHistory?: HostHistoryState;
@@ -239,7 +260,7 @@ export const Dialogs: React.FC<DialogsProps> = (props) => {
     const getVisibleFocusable = () =>
       Array.from(
         card.querySelectorAll<HTMLElement>(
-          'input:not([type="hidden"]):not([disabled]), select:not([disabled]), textarea:not([disabled]), button:not([disabled])',
+          'a[href], input:not([type="hidden"]):not([disabled]), select:not([disabled]), textarea:not([disabled]), button:not([disabled])',
         ),
       ).filter((el) => {
         const st = window.getComputedStyle(el);
@@ -287,13 +308,16 @@ export const Dialogs: React.FC<DialogsProps> = (props) => {
 
   // Parametric panels stay docked & non-modal so the drawing (and its live re-solve) stays visible and clickable.
   const docked = dialog === 'parameters' || dialog === 'constraints';
+  const updateInstallLocked = dialog === 'update' && props.appUpdate?.status === 'installing';
+
   return (
-    <div className={`modal-backdrop${docked ? ' modal-docked-host' : ''}`} onMouseDown={docked ? undefined : onClose}>
+    <div className={`modal-backdrop${docked ? ' modal-docked-host' : ''}`} onMouseDown={docked || updateInstallLocked ? undefined : onClose}>
       <div
         ref={cardRef}
         className={`modal-card${dialog === 'help' ? ' modal-help' : ''}${dialog === 'feedback' ? ' modal-feedback' : ''}${dialog === 'palettes' ? ' modal-palettes' : ''}${dialog === 'superhatch' ? ' modal-superhatch' : ''}${docked ? ' modal-docked' : ''}`}
         role="dialog"
         aria-modal={docked ? 'false' : 'true'}
+        aria-labelledby={dialog === 'update' ? 'desk2d-modal-title' : undefined}
         tabIndex={-1}
         onMouseDown={(e) => e.stopPropagation()}
       >
@@ -389,6 +413,7 @@ export const Dialogs: React.FC<DialogsProps> = (props) => {
             defaultDrawingFormat={props.defaultDrawingFormat}
             showPreviewFeatures={props.showPreviewFeatures}
             commandLearningHints={props.commandLearningHints}
+            appUpdate={props.appUpdate}
             uiLang={props.uiLang ?? 'en'}
             fileAssocStatus={props.fileAssocStatus}
             fileAssocLoading={props.fileAssocLoading}
@@ -399,6 +424,8 @@ export const Dialogs: React.FC<DialogsProps> = (props) => {
             onSaveDefaultDrawingFormat={props.onUpdateDefaultDrawingFormat}
             onSaveShowPreviewFeatures={props.onUpdateShowPreviewFeatures}
             onSaveCommandLearningHints={props.onUpdateCommandLearningHints}
+            onSaveAppUpdateMode={props.onUpdateAppUpdateMode}
+            onOpenUpdateDialog={props.onOpenUpdateDialog}
             onRefreshFileAssociations={props.onRefreshFileAssociations}
             onApplyFileAssociations={props.onApplyFileAssociations}
             onOpenWindowsDefaultApps={props.onOpenWindowsDefaultApps}
@@ -474,6 +501,21 @@ export const Dialogs: React.FC<DialogsProps> = (props) => {
             onClose={onClose}
             onRunCommand={props.onRunCommand}
             onOpenFeedback={props.onOpenFeedback}
+            initialArticleId={props.dialogTab}
+          />
+        )}
+        {dialog === 'update' && props.appUpdate && (
+          <UpdateDialog
+            updateState={props.appUpdate}
+            uiLang={props.uiLang ?? 'en'}
+            hasUnsavedWork={Boolean(props.hasUnsavedWork)}
+            hasActiveBedit={Boolean(props.hasActiveBedit)}
+            onClose={updateInstallLocked ? () => undefined : onClose}
+            onCheckNow={() => props.onCheckAppUpdates?.()}
+            onApplyUpdate={(opts) => props.onApplyAppUpdate?.(opts)}
+            onSkipVersion={() => props.onSkipAppUpdate?.()}
+            onChangeMode={(m) => props.onUpdateAppUpdateMode?.(m)}
+            onSaveAllDrawings={props.onSaveAllDrawings}
           />
         )}
         {dialog === 'feedback' && (
@@ -544,6 +586,10 @@ export const Dialogs: React.FC<DialogsProps> = (props) => {
             onOpenCreateBlock={props.onOpenCreateBlock}
             activeBeditBlock={props.activeBeditBlock ?? null}
             exportDoc={props.exportDoc}
+            userAliases={props.userAliases}
+            userAliasesActive={props.userAliasesActive}
+            onSetUserAliases={props.onSetUserAliases}
+            lispCommands={props.lispCommands}
           />
         )}
       </div>
@@ -1443,6 +1489,7 @@ const UnitsModal: React.FC<{
   defaultDrawingFormat: DefaultDrawingFormat;
   showPreviewFeatures: boolean;
   commandLearningHints: boolean;
+  appUpdate?: AppUpdateState;
   uiLang: AppLanguage;
   fileAssocStatus: FileAssociationStatusResponse | null;
   fileAssocLoading: boolean;
@@ -1453,6 +1500,8 @@ const UnitsModal: React.FC<{
   onSaveDefaultDrawingFormat: (format: DefaultDrawingFormat) => void;
   onSaveShowPreviewFeatures: (enabled: boolean) => void;
   onSaveCommandLearningHints: (enabled: boolean) => void;
+  onSaveAppUpdateMode?: (mode: AppUpdateMode) => void;
+  onOpenUpdateDialog?: () => void;
   onRefreshFileAssociations: () => void;
   onApplyFileAssociations: (
     extensions: CadAssociationExt[],
@@ -1468,6 +1517,7 @@ const UnitsModal: React.FC<{
   defaultDrawingFormat,
   showPreviewFeatures,
   commandLearningHints,
+  appUpdate,
   uiLang,
   fileAssocStatus,
   fileAssocLoading,
@@ -1478,6 +1528,8 @@ const UnitsModal: React.FC<{
   onSaveDefaultDrawingFormat,
   onSaveShowPreviewFeatures,
   onSaveCommandLearningHints,
+  onSaveAppUpdateMode,
+  onOpenUpdateDialog,
   onRefreshFileAssociations,
   onApplyFileAssociations,
   onOpenWindowsDefaultApps,
@@ -1490,7 +1542,14 @@ const UnitsModal: React.FC<{
   const [newFileFormat, setNewFileFormat] = useState<DefaultDrawingFormat>(defaultDrawingFormat);
   const [previewEnabled, setPreviewEnabled] = useState<boolean>(showPreviewFeatures);
   const [hintsEnabled, setHintsEnabled] = useState<boolean>(commandLearningHints);
+  const [updateMode, setUpdateMode] = useState<AppUpdateMode>(appUpdate?.mode ?? 'notify');
   const [suppressPrompt, setSuppressPrompt] = useState<boolean>(suppressDefaultAppPrompt);
+
+  useEffect(() => {
+    if (appUpdate?.mode) {
+      setUpdateMode(appUpdate.mode);
+    }
+  }, [appUpdate?.mode]);
   const graduationSummary = useMemo(() => getFeatureGraduationSummary(), []);
   const [assocSelected, setAssocSelected] = useState<Set<CadAssociationExt>>(
     () =>
@@ -1514,6 +1573,50 @@ const UnitsModal: React.FC<{
       else next.add(ext);
       return next;
     });
+  };
+
+  const commitAllSettings = () => {
+    const safeS = {
+      ...s,
+      precision: Number.isFinite(s.precision) ? Math.max(0, Math.min(6, Math.round(s.precision))) : 2,
+      gridSpacing: Number.isFinite(s.gridSpacing) ? Math.max(0.001, Math.min(1e9, s.gridSpacing)) : 10,
+      snapSpacing: Number.isFinite(s.snapSpacing) ? Math.max(0.001, Math.min(1e9, s.snapSpacing)) : 5,
+      ltscale: Number.isFinite(s.ltscale) ? Math.max(0.001, Math.min(1e6, s.ltscale)) : 1,
+      pdmode: Number.isFinite(s.pdmode) ? Math.max(0, Math.min(100, Math.round(s.pdmode))) : 34,
+    };
+    const dimStyleChanged =
+      ds.textHeight !== dimStyle.textHeight ||
+      ds.arrowSize !== dimStyle.arrowSize ||
+      ds.tickStyle !== dimStyle.tickStyle ||
+      ds.precision !== dimStyle.precision ||
+      ds.unitSuffix !== dimStyle.unitSuffix ||
+      ds.scale !== dimStyle.scale;
+    const safeDs = {
+      ...ds,
+      textHeight: Number.isFinite(ds.textHeight) ? Math.max(0.001, Math.min(1e9, ds.textHeight)) : 10,
+      arrowSize: Number.isFinite(ds.arrowSize) ? Math.max(0, Math.min(1e9, ds.arrowSize)) : 6,
+      precision: Number.isFinite(ds.precision) ? Math.max(0, Math.min(8, Math.round(ds.precision))) : 2,
+      scale: Number.isFinite(ds.scale) ? Math.max(0.001, Math.min(1e6, ds.scale)) : 1,
+    };
+    if (newFileFormat !== defaultDrawingFormat) {
+      onSaveDefaultDrawingFormat(newFileFormat);
+    }
+    if (previewEnabled !== showPreviewFeatures) {
+      onSaveShowPreviewFeatures(previewEnabled);
+    }
+    if (hintsEnabled !== commandLearningHints) {
+      onSaveCommandLearningHints(hintsEnabled);
+    }
+    if (appUpdate && updateMode !== appUpdate.mode) {
+      onSaveAppUpdateMode?.(updateMode);
+    }
+    if (suppressPrompt !== suppressDefaultAppPrompt) {
+      onSaveSuppressDefaultAppPrompt(suppressPrompt);
+    }
+    onSaveSettings(safeS);
+    if (dimStyleChanged) {
+      onSaveDimStyle(safeDs);
+    }
   };
 
   return (
@@ -1612,6 +1715,41 @@ const UnitsModal: React.FC<{
               </tbody>
             </table>
           </details>
+        </div>
+
+        <div className="span-2 prop-section-title" style={{ marginTop: 6 }}>{tUi('settings.updates.section', uiLang)}</div>
+        <div className="span-2 feature-gate-box">
+          <div className="settings-update-row">
+            <label style={{ flex: 1, minWidth: 220 }}>
+              {tUi('settings.updates.modeLabel', uiLang)}
+              <select
+                data-testid="settings-update-mode"
+                value={updateMode}
+                onChange={(e) => setUpdateMode(e.target.value as AppUpdateMode)}
+              >
+                <option value="notify">{tUi('settings.updates.modeNotify', uiLang)}</option>
+                <option value="auto">{tUi('settings.updates.modeAuto', uiLang)}</option>
+                <option value="off">{tUi('settings.updates.modeOff', uiLang)}</option>
+              </select>
+            </label>
+            {onOpenUpdateDialog && (
+              <button
+                type="button"
+                className="mini-btn accent"
+                data-testid="settings-check-updates-btn"
+                onClick={() => {
+                  commitAllSettings();
+                  onOpenUpdateDialog();
+                }}
+              >
+                {tUi('settings.updates.checkBtn', uiLang)}
+              </button>
+            )}
+          </div>
+          <p className="prop-hint" style={{ margin: '6px 0 0' }}>
+            {appUpdate ? `Desk2D v${appUpdate.currentVersion} · ` : ''}
+            {tUi('settings.updates.privacyHint', uiLang)}
+          </p>
         </div>
 
         <div className="span-2 prop-section-title" style={{ marginTop: 6 }}>Windows Default App & File Associations</div>
@@ -1736,44 +1874,7 @@ const UnitsModal: React.FC<{
           type="button"
           className="btn-primary"
           onClick={() => {
-            const safeS = {
-              ...s,
-              precision: Number.isFinite(s.precision) ? Math.max(0, Math.min(6, Math.round(s.precision))) : 2,
-              gridSpacing: Number.isFinite(s.gridSpacing) ? Math.max(0.001, Math.min(1e9, s.gridSpacing)) : 10,
-              snapSpacing: Number.isFinite(s.snapSpacing) ? Math.max(0.001, Math.min(1e9, s.snapSpacing)) : 5,
-              ltscale: Number.isFinite(s.ltscale) ? Math.max(0.001, Math.min(1e6, s.ltscale)) : 1,
-              pdmode: Number.isFinite(s.pdmode) ? Math.max(0, Math.min(100, Math.round(s.pdmode))) : 34,
-            };
-            const dimStyleChanged =
-              ds.textHeight !== dimStyle.textHeight ||
-              ds.arrowSize !== dimStyle.arrowSize ||
-              ds.tickStyle !== dimStyle.tickStyle ||
-              ds.precision !== dimStyle.precision ||
-              ds.unitSuffix !== dimStyle.unitSuffix ||
-              ds.scale !== dimStyle.scale;
-            const safeDs = {
-              ...ds,
-              textHeight: Number.isFinite(ds.textHeight) ? Math.max(0.001, Math.min(1e9, ds.textHeight)) : 10,
-              arrowSize: Number.isFinite(ds.arrowSize) ? Math.max(0, Math.min(1e9, ds.arrowSize)) : 6,
-              precision: Number.isFinite(ds.precision) ? Math.max(0, Math.min(8, Math.round(ds.precision))) : 2,
-              scale: Number.isFinite(ds.scale) ? Math.max(0.001, Math.min(1e6, ds.scale)) : 1,
-            };
-            if (newFileFormat !== defaultDrawingFormat) {
-              onSaveDefaultDrawingFormat(newFileFormat);
-            }
-            if (previewEnabled !== showPreviewFeatures) {
-              onSaveShowPreviewFeatures(previewEnabled);
-            }
-            if (hintsEnabled !== commandLearningHints) {
-              onSaveCommandLearningHints(hintsEnabled);
-            }
-            if (suppressPrompt !== suppressDefaultAppPrompt) {
-              onSaveSuppressDefaultAppPrompt(suppressPrompt);
-            }
-            onSaveSettings(safeS);
-            if (dimStyleChanged) {
-              onSaveDimStyle(safeDs);
-            }
+            commitAllSettings();
             onClose();
           }}
         >
@@ -1934,18 +2035,23 @@ const HelpModal: React.FC<{
   onClose: () => void;
   onRunCommand?: (cmd: string) => void;
   onOpenFeedback?: (mode?: 'bug' | 'feature') => void;
+  /** Open with this guide expanded (e.g. from the Script Console's Help button). */
+  initialArticleId?: string;
 }> = ({
   showPreviewFeatures,
   onClose,
   onRunCommand,
   onOpenFeedback,
+  initialArticleId,
 }) => {
   const [q, setQ] = useState('');
   const [activeTab, setActiveTab] = useState<HelpTabId>('guides');
-  const [guideCategory, setGuideCategory] = useState<'all' | HelpArticleCategory>('all');
+  const [guideCategory, setGuideCategory] = useState<'all' | HelpArticleCategory>(
+    () => HELP_ARTICLES.find((a) => a.id === initialArticleId)?.category ?? 'all',
+  );
   const [videoCategory, setVideoCategory] = useState<'all' | HelpArticleCategory>('all');
   const [cmdCategory, setCmdCategory] = useState<string>('all');
-  const [expandedId, setExpandedId] = useState<string | null>('getting-started-overview');
+  const [expandedId, setExpandedId] = useState<string | null>(initialArticleId ?? 'getting-started-overview');
 
   const results = useMemo(
     () => searchHelpContent(q, COMMAND_CATALOG, showPreviewFeatures),
@@ -1962,13 +2068,14 @@ const HelpModal: React.FC<{
           : 'all'
     : activeTab;
 
-  const visibleArticles = useMemo(
-    () =>
-      guideCategory === 'all' || isSearching
-        ? results.articles
-        : results.articles.filter((a) => a.category === guideCategory),
-    [results.articles, guideCategory, isSearching],
-  );
+  const visibleArticles = useMemo(() => {
+    const listed = guideCategory === 'all' || isSearching
+      ? results.articles
+      : results.articles.filter((a) => a.category === guideCategory);
+    if (isSearching || !initialArticleId || listed.some((a) => a.id === initialArticleId)) return listed;
+    const direct = HELP_ARTICLES.find((a) => a.id === initialArticleId);
+    return direct && (guideCategory === 'all' || direct.category === guideCategory) ? [direct, ...listed] : listed;
+  }, [results.articles, guideCategory, isSearching, initialArticleId]);
 
   const videoCategories = useMemo(() => {
     const present = new Set<HelpArticleCategory>(results.videos.map((v) => v.category));

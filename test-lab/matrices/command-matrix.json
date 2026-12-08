@@ -1,28 +1,28 @@
 {
-  "generatedAt": "2026-12-07T15:30:24.256Z",
+  "generatedAt": "2026-12-08T06:01:30.162Z",
   "totals": {
-    "declared": 286,
-    "v1Active": 285,
-    "v2Active": 286,
+    "declared": 290,
+    "v1Active": 289,
+    "v2Active": 290,
     "families": 11,
     "byFamily": {
-      "draw": 28,
+      "draw": 29,
       "modify": 46,
       "annotate": 34,
       "blocks": 22,
       "inquiry": 14,
       "view": 22,
-      "settings": 30,
+      "settings": 31,
       "layers": 16,
-      "file": 32,
+      "file": 33,
       "parametric": 24,
-      "express": 18
+      "express": 19
     },
     "byMaturity": {
       "L0": 1,
       "L1": 241,
-      "L2": 26,
-      "L3": 18
+      "L2": 27,
+      "L3": 21
     }
   },
   "commands": [
@@ -3152,6 +3152,35 @@
       }
     },
     {
+      "canonicalName": "SPLITPARTS",
+      "aliases": [
+        "SPLIT",
+        "PARTSPLIT",
+        "OPDEL"
+      ],
+      "label": "Split Parts",
+      "category": "file",
+      "v1Active": true,
+      "v2Active": true,
+      "entryPoints": [
+        "cli"
+      ],
+      "spacePolicy": {
+        "model": "supported",
+        "paper": "pan_no_op"
+      },
+      "inputPaths": [
+        "cli_coords"
+      ],
+      "oracleFamily": "file",
+      "maturity": {
+        "level": "L1",
+        "l1Engine": true,
+        "l2UiChrome": false,
+        "l3Workflow": false
+      }
+    },
+    {
       "canonicalName": "RENAMEDWG",
       "aliases": [
         "RENAMETAB"
@@ -3397,6 +3426,34 @@
         "level": "L1",
         "l1Engine": true,
         "l2UiChrome": false,
+        "l3Workflow": false
+      }
+    },
+    {
+      "canonicalName": "CHECKUPDATE",
+      "aliases": [
+        "UPDATE",
+        "UPDATES"
+      ],
+      "label": "Check for Updates",
+      "category": "settings",
+      "v1Active": true,
+      "v2Active": true,
+      "entryPoints": [
+        "cli"
+      ],
+      "spacePolicy": {
+        "model": "supported",
+        "paper": "pan_no_op"
+      },
+      "inputPaths": [
+        "cli_coords"
+      ],
+      "oracleFamily": "settings",
+      "maturity": {
+        "level": "L2",
+        "l1Engine": true,
+        "l2UiChrome": true,
         "l3Workflow": false
       }
     },
@@ -3702,7 +3759,7 @@
       "aliases": [
         "SPE"
       ],
-      "label": "Spline Edit",
+      "label": "Edit Spline",
       "category": "modify",
       "v1Active": true,
       "v2Active": true,
@@ -3729,7 +3786,7 @@
       "aliases": [
         "OOPS"
       ],
-      "label": "Oops (Restore)",
+      "label": "Unerase (Oops)",
       "category": "modify",
       "v1Active": true,
       "v2Active": true,
@@ -5274,10 +5331,10 @@
       ],
       "oracleFamily": "blocks",
       "maturity": {
-        "level": "L1",
+        "level": "L3",
         "l1Engine": true,
-        "l2UiChrome": false,
-        "l3Workflow": false
+        "l2UiChrome": true,
+        "l3Workflow": true
       }
     },
     {
@@ -5301,10 +5358,10 @@
       ],
       "oracleFamily": "blocks",
       "maturity": {
-        "level": "L1",
+        "level": "L3",
         "l1Engine": true,
-        "l2UiChrome": false,
-        "l3Workflow": false
+        "l2UiChrome": true,
+        "l3Workflow": true
       }
     },
     {
@@ -6038,7 +6095,7 @@
       "aliases": [
         "TEXTEXPLODE"
       ],
-      "label": "Explode Text",
+      "label": "Text to Lines",
       "category": "express",
       "v1Active": true,
       "v2Active": true,
@@ -6146,8 +6203,8 @@
       "aliases": [
         "SHATCH"
       ],
-      "label": "SuperHatch Block",
-      "category": "express",
+      "label": "SuperHatch",
+      "category": "draw",
       "v1Active": true,
       "v2Active": true,
       "entryPoints": [
@@ -6160,7 +6217,7 @@
       "inputPaths": [
         "cli_coords"
       ],
-      "oracleFamily": "express",
+      "oracleFamily": "draw",
       "maturity": {
         "level": "L1",
         "l1Engine": true,
@@ -6173,7 +6230,7 @@
       "aliases": [
         "FLT"
       ],
-      "label": "Flatten 2D",
+      "label": "Flatten Z",
       "category": "express",
       "v1Active": true,
       "v2Active": true,
@@ -6227,7 +6284,7 @@
       "aliases": [
         "HYPERLINK"
       ],
-      "label": "Attach URL",
+      "label": "Hyperlink",
       "category": "express",
       "v1Active": true,
       "v2Active": true,
@@ -6445,7 +6502,7 @@
         "SO",
         "OFFSET2"
       ],
-      "label": "Symmetric Offset",
+      "label": "Two-Side Offset",
       "category": "modify",
       "v1Active": true,
       "v2Active": true,
@@ -6472,7 +6529,7 @@
       "aliases": [
         "MLN"
       ],
-      "label": "Midpoint Line",
+      "label": "Mid-Line",
       "category": "draw",
       "v1Active": true,
       "v2Active": true,
@@ -6526,7 +6583,7 @@
       "aliases": [
         "SLTEQ"
       ],
-      "label": "Equalize Slots",
+      "label": "Equal Slots",
       "category": "modify",
       "v1Active": true,
       "v2Active": true,
@@ -6553,7 +6610,7 @@
       "aliases": [
         "Z0"
       ],
-      "label": "Enforce Pure 2D",
+      "label": "Keep 2D",
       "category": "express",
       "v1Active": true,
       "v2Active": true,
@@ -6607,7 +6664,7 @@
       "aliases": [
         "FRAD"
       ],
-      "label": "Edit Fillet Radius",
+      "label": "Fillet Radius",
       "category": "modify",
       "v1Active": true,
       "v2Active": true,
@@ -6661,7 +6718,7 @@
       "aliases": [
         "AE"
       ],
-      "label": "Edit Associative Array",
+      "label": "Edit Array",
       "category": "modify",
       "v1Active": true,
       "v2Active": true,
@@ -6715,7 +6772,7 @@
       "aliases": [
         "SL"
       ],
-      "label": "Select Layer",
+      "label": "Select by Layer",
       "category": "view",
       "v1Active": true,
       "v2Active": true,
@@ -6769,7 +6826,7 @@
       "aliases": [
         "SCLOSED"
       ],
-      "label": "Select Closed Curves",
+      "label": "Select Closed Shapes",
       "category": "view",
       "v1Active": true,
       "v2Active": true,
@@ -7165,10 +7222,10 @@
       ],
       "oracleFamily": "blocks",
       "maturity": {
-        "level": "L1",
+        "level": "L3",
         "l1Engine": true,
-        "l2UiChrome": false,
-        "l3Workflow": false
+        "l2UiChrome": true,
+        "l3Workflow": true
       }
     },
     {
@@ -7257,7 +7314,7 @@
       "aliases": [
         "CAL2P"
       ],
-      "label": "2-Point Calibrate",
+      "label": "Calibrate Scale",
       "category": "modify",
       "v1Active": true,
       "v2Active": true,
@@ -7284,7 +7341,7 @@
       "aliases": [
         "FITARCS"
       ],
-      "label": "Simplify & Fit Arcs",
+      "label": "Simplify Curves",
       "category": "modify",
       "v1Active": true,
       "v2Active": true,
@@ -7386,6 +7443,62 @@
         "l1Engine": true,
         "l2UiChrome": true,
         "l3Workflow": true
+      }
+    },
+    {
+      "canonicalName": "ENGRAVETEXT",
+      "aliases": [
+        "ENGRAVE",
+        "ENGRAVENAME"
+      ],
+      "label": "Engrave File Name",
+      "category": "express",
+      "v1Active": true,
+      "v2Active": true,
+      "entryPoints": [
+        "cli"
+      ],
+      "spacePolicy": {
+        "model": "supported",
+        "paper": "pan_no_op"
+      },
+      "inputPaths": [
+        "cli_coords"
+      ],
+      "oracleFamily": "express",
+      "maturity": {
+        "level": "L1",
+        "l1Engine": true,
+        "l2UiChrome": false,
+        "l3Workflow": false
+      }
+    },
+    {
+      "canonicalName": "LASERCLEAN",
+      "aliases": [
+        "DXFCLEAN",
+        "LASERPREP"
+      ],
+      "label": "DXF Laser Cleanup",
+      "category": "express",
+      "v1Active": true,
+      "v2Active": true,
+      "entryPoints": [
+        "cli"
+      ],
+      "spacePolicy": {
+        "model": "supported",
+        "paper": "pan_no_op"
+      },
+      "inputPaths": [
+        "cli_coords"
+      ],
+      "oracleFamily": "express",
+      "maturity": {
+        "level": "L1",
+        "l1Engine": true,
+        "l2UiChrome": false,
+        "l3Workflow": false
       }
     },
     {
@@ -7859,7 +7972,7 @@
         "ISOPROJ",
         "PROJ2D"
       ],
-      "label": "2D Projection",
+      "label": "Iso Projection",
       "category": "modify",
       "v1Active": true,
       "v2Active": true,

@@ -653,7 +653,7 @@ export function tryStartV4Command(
 
     // --- FR-045: Sandboxed JS Plugin Console ---
     case 'JSRUN':
-      return { nextState: null, openDialog: 'v4Studio', dialogTab: 'js', logs: ['JSRUN: Opened Sandboxed JavaScript Macro & Plugin Console.'] };
+      return { nextState: null, openDialog: 'scripting', dialogTab: 'js', logs: ['JSRUN: Opened the JavaScript macro console.'] };
 
     // --- FR-046: Comprehensive Pre-Export Drawing Audit (Pure Core, Zero AI Dependency) ---
     case 'PREEXPORTAUDIT': {

@@ -15,6 +15,27 @@ export const CadIcon: React.FC<IconProps> = ({ name, size = 18 }) => {
   const warn = '#fbbf24';
 
   switch (name) {
+    case 'SCRIPT':
+      return (
+        <svg {...s}>
+          <path d="M5 3h10l4 4v14H5z M15 3v5h4 M8 10h4 M8 13h3" />
+          <path d="m12 13 5 3-5 3z" fill={accent} stroke={accent} />
+        </svg>
+      );
+    case 'APPLOAD':
+      return (
+        <svg {...s}>
+          <path d="M8 4C3 7 3 17 8 20 M16 4c5 3 5 13 0 16" />
+          <path d="M10 8v8h4" stroke={accent} />
+        </svg>
+      );
+    case 'JSRUN':
+      return (
+        <svg {...s}>
+          <path d="M7 4H5v6l-2 2 2 2v6h2 M17 4h2v6l2 2-2 2v6h-2" />
+          <path d="m13 7-4 6h5l-3 5" stroke={accent} />
+        </svg>
+      );
     case 'LINE':
       return (
         <svg {...s}>

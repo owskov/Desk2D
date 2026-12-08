@@ -1813,9 +1813,9 @@ export function tryStartV3Command(
     case 'DIMCONSTRAINT':
       return { nextState: null, openDialog: 'constraints', dialogTab: 'dim', logs: [paramMsg('openedDimBuilder')] };
     case 'APPLOAD':
-      return { nextState: null, openDialog: 'scripting', dialogTab: 'lisp', logs: ['APPLOAD: Opened CAD LISP Console.'] };
+      return { nextState: null, openDialog: 'scripting', dialogTab: 'lisp', logs: ['APPLOAD: Opened the Script Console (LISP).'] };
     case 'SCRIPT':
-      return { nextState: null, openDialog: 'scripting', dialogTab: 'scr', logs: ['SCRIPT: Opened .SCR Batch Script Runner.'] };
+      return { nextState: null, openDialog: 'scripting', dialogTab: 'scr', logs: ['SCRIPT: Opened the Script Console (.scr command script).'] };
     case 'DWGCOMPARE':
       return { nextState: null, openDialog: 'compare', logs: ['DWGCOMPARE: Opened Visual Revision Compare tool.'] };
     case 'COUNT':

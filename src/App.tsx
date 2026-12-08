@@ -9,9 +9,7 @@ import {
   updateTestBridgeState,
 } from '@core/testHooks';
 import {
-  applyPendingSwUpdate,
-  dismissSwUpdateBanner,
-  setSwUpdateHasUnsavedWork,
+  setSwUpdateSafetyContext,
   subscribeSwUpdate,
   SwUpdateState,
 } from '@core/swUpdate';
@@ -19,8 +17,12 @@ import { bboxCenter, bboxFromRect, bboxSize, DEG2RAD, isBBoxValid, Point2D } fro
 import {
   acquireInstanceWebLock,
   allocateUniqueTableHandle,
+  applyAppUpdate,
+  type ApplyAppUpdateOptions,
   applyDynamicGripAction,
   applyEntityGripMove,
+  AppUpdateMode,
+  AppUpdateState,
   AUTOSAVE_INDEX_KEY,
   BlockDefinition,
   blockReferencesTarget,
@@ -30,6 +32,7 @@ import {
   CadUnit,
   CameraState,
   CapturedSourceFile,
+  checkForAppUpdates,
   cloneEntity,
   cloneEntitySetWithRemap,
   createBlankDocument,
@@ -48,6 +51,14 @@ import {
   DefaultDrawingFormat,
   deleteAutosaveSlot,
   deleteLargeAutosaveIdb,
+  getAppUpdateState,
+  initAppUpdater,
+  notifyLoopbackLauncherAvailable,
+  setAppUpdateMode,
+  setAppUpdateSafetyContext,
+  skipAvailableAppUpdate,
+  subscribeAppUpdate,
+  syncSwUpdateToAppUpdater,
   detachOwnAutosaveForRecovery,
   detachOwnLargeAutosaveIdb,
   DimStyle,
@@ -112,6 +123,10 @@ import {
   reloadXrefEntity,
   remapDynamicVisibilityIndices,
   resolveCommandName,
+  readUserAliases,
+  writeUserAliases,
+  mergeAliases,
+  entityBBox as entityBBoxForReveal,
   resolveDrawingFileFormat,
   enforcePure2DDocument,
   AppLanguage,
@@ -194,7 +209,7 @@ import {
   syncAssociativeHatches,
   dimensionValueMustBePositive,
 } from '@parametric/index';
-import { evaluateTableFormulas, HostHistoryState, runAutoLisp, UndoControlMode } from '@scripting/index';
+import { evaluateTableFormulas, HostHistoryState, loadStartupLisp, runAutoLisp, UndoControlMode } from '@scripting/index';
 import { screenToWorld } from '@renderer/index';
 import {
   ActiveCommandState,
@@ -241,6 +256,7 @@ import {
 import { CadCanvas } from './components/CadCanvas';
 import { PropertiesPanel } from './components/PropertiesPanel';
 import { LayerManager } from './components/LayerManager';
+import { ScriptConsolePanel, SCRIPT_EXAMPLES, diffDrawing, type ScriptBuffer, type ScriptLang } from './components/ScriptConsolePanel';
 import {
   AiAssistantPanel,
   type ApplyAgentDocumentRequest,
@@ -261,8 +277,10 @@ import { V4StudioDialog, type V4StudioTab } from './components/V4Dialogs';
 import { CamStudioDialog } from './components/CamStudioDialog';
 import { V5StudioDialog, type V5StudioTab } from './components/V5Dialogs';
 import { NestingDialog } from './components/NestingDialog';
-import { LaserCleanupDialog } from './components/LaserCleanupDialog';
+import { EngraveDialog } from './components/EngraveDialog';
+import { createEngravePlaceState, ENGRAVE_PLACE_COMMAND } from './engine/engraveCommands';
 import { SplitPartsDialog } from './components/SplitPartsDialog';
+import { LaserCleanupDialog } from './components/LaserCleanupDialog';
 
 interface BeditTabSession {
   blockName: string;
@@ -415,7 +433,15 @@ function nextUntitledDrawingName(tabs: readonly DocTabState[]): string {
   return `Drawing${n}`;
 }
 
+/** Startup-LISP load errors waiting to be shown once in the command log (see App effect). */
+const pendingStartupLispErrors: string[] = [];
+
 function makeFreshTab(doc: CadDocument, sourceFileName?: string): DocTabState {
+  // LISP files the user chose to "load in every drawing" (definitions only; the drawing is never changed).
+  // Preview group: only active while Scripts & Macros is enabled, so it can always be managed in the UI.
+  const scriptingOn = isFeatureEnabled('automation_scripting', readShowPreviewFeatures());
+  const startup = scriptingOn ? loadStartupLisp(doc) : { env: new Map<string, unknown>(), commands: {}, errors: [] as string[] };
+  for (const e of startup.errors) if (!pendingStartupLispErrors.includes(e)) pendingStartupLispErrors.push(e);
   return {
     tabId: createId('tab'),
     doc,
@@ -432,8 +458,8 @@ function makeFreshTab(doc: CadDocument, sourceFileName?: string): DocTabState {
     lastErasedConstraints: [],
     preIsolateLayers: null,
     compareOverlay: null,
-    lispCommands: {},
-    lispEnv: new Map<string, unknown>(),
+    lispCommands: startup.commands,
+    lispEnv: startup.env,
     dirty: false,
     editRevision: 0,
   };
@@ -781,6 +807,42 @@ export const App: React.FC = () => {
     typeof window !== 'undefined' ? window.innerWidth > 720 : true,
   );
   const [showAiPanel, setShowAiPanel] = useState(false);
+  // Scripts & Macros dock (APPLOAD / SCRIPT / JSRUN): docked beside the canvas so results stay visible.
+  const [scriptConsole, setScriptConsole] = useState<{ open: boolean; lang: ScriptLang }>({ open: false, lang: 'lisp' });
+  const [scriptBuffers, setScriptBuffers] = useState<Record<ScriptLang, ScriptBuffer>>(() => ({
+    scr: { code: SCRIPT_EXAMPLES.scr[0].code },
+    lisp: { code: SCRIPT_EXAMPLES.lisp[0].code },
+    js: { code: SCRIPT_EXAMPLES.js[0].code },
+  }));
+  const layersHiddenForScriptsRef = useRef(false);
+  const openScriptConsole = useCallback((lang: ScriptLang) => {
+    setScriptConsole({ open: true, lang });
+    // Keep the canvas wide enough to see the result: park the Layers dock on smaller screens.
+    if (typeof window !== 'undefined' && window.innerWidth <= 1600) {
+      setShowLayersPanel((v) => {
+        if (v) layersHiddenForScriptsRef.current = true;
+        return false;
+      });
+      setShowAiPanel(false);
+    }
+  }, []);
+  /** `forResult`: closed to show a script's result. On phone-width screens the Layers drawer would overlay
+   *  that result, so it is not brought back then (Layers stays one click away). */
+  const closeScriptConsole = useCallback((forResult?: boolean) => {
+    setScriptConsole((c) => ({ ...c, open: false }));
+    if (layersHiddenForScriptsRef.current) {
+      layersHiddenForScriptsRef.current = false;
+      const narrow = typeof window !== 'undefined' && window.innerWidth <= 720;
+      if (!(forResult === true && narrow)) setShowLayersPanel(true);
+    }
+    // Phone width: the Properties drawer overlays the canvas too, so it steps aside for the result as well.
+    if (forResult === true && typeof window !== 'undefined' && window.innerWidth <= 720) setShowPropsPanel(false);
+  }, []);
+  // ALIASEDIT shortcuts saved for every drawing on this computer (acad.pgp equivalent).
+  const [userAliases, setUserAliasesState] = useState<Record<string, string>>(() => readUserAliases());
+  const setUserAliases = useCallback((next: Record<string, string>) => {
+    setUserAliasesState(writeUserAliases(next));
+  }, []);
   const openPropsPanel = useCallback(() => {
     setShowPropsPanel(true);
     if (typeof window !== 'undefined' && window.innerWidth <= 720) {
@@ -843,6 +905,10 @@ export const App: React.FC = () => {
     return () => window.removeEventListener('resize', onResize);
   }, []);
   const [dialog, setDialog] = useState<ActiveDialog>(null);
+  // ENGRAVETEXT batch studio parked (mounted, hidden) while ENGRAVEPLACE runs on the canvas; it comes back afterwards.
+  const [engraveParked, setEngraveParked] = useState(false);
+  // Drawing tab the ENGRAVETEXT studio was opened on: its "open drawing" row only acts on that tab.
+  const [engraveTabId, setEngraveTabId] = useState<string | null>(null);
   const [dialogTab, setDialogTab] = useState<string | undefined>(undefined);
   useEffect(() => {
     notifyActiveCommandChanged(activeCommand?.name ?? null);
@@ -850,6 +916,15 @@ export const App: React.FC = () => {
   useEffect(() => {
     notifyModalStateChanged(dialog !== null && dialog !== 'parameters' && dialog !== 'constraints');
   }, [dialog]);
+  /** Single-drawing placement: the studio is parked too (row edits kept) but only comes back when Esc cancels. */
+  const engraveParkRef = useRef<{ single: boolean; pendingCommit: boolean } | null>(null);
+  useEffect(() => {
+    if (!engraveParked || activeCommand?.name === ENGRAVE_PLACE_COMMAND || engraveParkRef.current?.pendingCommit) return;
+    // Cancelling leaves the studio and its row edits intact, even after camera changes.
+    engraveParkRef.current = null;
+    setEngraveParked(false);
+    if (dialog === null) setDialog('engrave');
+  }, [engraveParked, activeCommand?.name, dialog]);
   const [blockCreateDraft, setBlockCreateDraft] = useState<BlockCreateDraft | null>(null);
   const [lastOpenedSourceFile, setLastOpenedSourceFile] = useState<CapturedSourceFile | null>(null);
   // Keep live cursor coordinates in a ref + subscriber set so mouse movement triggers ZERO root <App /> re-renders!
@@ -920,6 +995,10 @@ export const App: React.FC = () => {
 
   const safeIdx = Math.min(activeTabIdx, tabs.length - 1);
   const currentTab = tabs[safeIdx];
+  useEffect(() => {
+    if (dialog === 'engrave' && engraveTabId === null) setEngraveTabId(currentTab.tabId);
+    else if (dialog !== 'engrave' && !engraveParked && engraveTabId !== null) setEngraveTabId(null);
+  }, [dialog, engraveParked, engraveTabId, currentTab.tabId]);
   const currentTabIdRef = useRef(currentTab.tabId);
   currentTabIdRef.current = currentTab.tabId;
   const doc = currentTab.doc;
@@ -934,8 +1013,16 @@ export const App: React.FC = () => {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [currentTab.tabId, doc.settings.gradientStyle, doc.settings.gradientColor1, doc.settings.gradientColor2]);
   const selectedIds = currentTab.selectedIds;
+  const scriptingEnabled = isFeatureEnabled('automation_scripting', showPreviewFeatures);
+  const effectiveAliases = useMemo(
+    () => mergeAliases(scriptingEnabled ? userAliases : undefined, doc.customAliases),
+    [scriptingEnabled, userAliases, doc.customAliases],
+  );
 
   const getTabMutationBlockReason = useCallback((tab: DocTabState): string | null => {
+    if (getAppUpdateState().status === 'installing') {
+      return 'Desk2D update is currently installing — drawing edits are paused.';
+    }
     if (tab.beditSession) {
       return `Block Editor (BEDIT: ${tab.beditSession.blockName}) is active — save or close BEDIT before applying AI edits.`;
     }
@@ -986,6 +1073,50 @@ export const App: React.FC = () => {
     if (!lines || lines.length === 0) return;
     setLogs((prev) => [...prev.slice(-500), ...lines]);
   }, []);
+  // Turning Scripts & Macros on mid-session loads the startup LISP files into the open drawings
+  // (makeFreshTab only does it for drawings opened while the group was already on).
+  const prevScriptingEnabled = useRef(scriptingEnabled);
+  useEffect(() => {
+    const was = prevScriptingEnabled.current;
+    prevScriptingEnabled.current = scriptingEnabled;
+    // Turning the group off mid-session closes the console (typed commands like JSRUN still open it on purpose).
+    if (was && !scriptingEnabled && scriptConsole.open) closeScriptConsole(); // also restores a parked Layers panel
+    if (!scriptingEnabled || was) return;
+    const loaded = new Map<string, ReturnType<typeof loadStartupLisp>>();
+    const errors: string[] = [];
+    for (const t of tabs) {
+      const startup = loadStartupLisp(t.doc);
+      loaded.set(t.tabId, startup);
+      for (const e of startup.errors) if (!errors.includes(e)) errors.push(e);
+    }
+    setTabs((prev) =>
+      prev.map((t) => {
+        const startup = loaded.get(t.tabId);
+        // Also files with only helper (defun …) functions and no c: commands.
+        if (!startup || (Object.keys(startup.commands).length === 0 && startup.env.size === 0)) return t;
+        const env = new Map(startup.env);
+        t.lispEnv.forEach((v, k) => env.set(k, v)); // what the user defined in this session wins
+        return { ...t, lispCommands: { ...startup.commands, ...t.lispCommands }, lispEnv: env };
+      }),
+    );
+    if (errors.length) {
+      appendLogs(errors.map((e) => `Startup LISP not loaded — ${e}. Fix it in Scripts & Macros (Tools → LISP) or untick "Load in every drawing".`));
+    }
+  }, [scriptingEnabled, tabs, appendLogs, scriptConsole.open, closeScriptConsole]);
+
+  useEffect(() => {
+    if (pendingStartupLispErrors.length === 0) return;
+    const lines = pendingStartupLispErrors.splice(0).map((e) => `Startup LISP not loaded — ${e}. Fix it in Scripts & Macros (Tools → LISP) or untick "Load in every drawing".`);
+    appendLogs(lines);
+  }, [currentTab.tabId, appendLogs]);
+
+  // Narrow screens: the Script Console overlays the canvas, so a command-line LISP result steps it aside
+  // (same as a run from the console itself). The code in the console is kept.
+  const stepConsoleAsideForResult = useCallback(() => {
+    if (!scriptConsole.open || typeof window === 'undefined' || window.innerWidth > 720) return;
+    closeScriptConsole(true);
+    appendLogs(['Script console closed to show the result — your code is kept (Tools → LISP / Run Script / JS Macro).']);
+  }, [scriptConsole.open, closeScriptConsole, appendLogs]);
 
   const clearLogs = useCallback(() => {
     setLogs([]);
@@ -1136,6 +1267,66 @@ export const App: React.FC = () => {
   const [swUpdate, setSwUpdate] = useState<SwUpdateState>({ updateAvailable: false, dismissed: false });
   useEffect(() => subscribeSwUpdate(setSwUpdate), []);
 
+  const [appUpdate, setAppUpdate] = useState<AppUpdateState>(() => getAppUpdateState());
+  const flushAutosaveBeforeUpdateRef = useRef<() => Promise<void>>(() => Promise.resolve());
+  useEffect(() => {
+    initAppUpdater({
+      currentVersion: APP_VERSION,
+      onBeforeInstallFlush: () => flushAutosaveBeforeUpdateRef.current(),
+    });
+    return subscribeAppUpdate(setAppUpdate);
+  }, []);
+  useEffect(() => {
+    syncSwUpdateToAppUpdater(swUpdate);
+  }, [swUpdate]);
+
+  // Permanent capture-phase input & file-drop freeze registered via useLayoutEffect (BEFORE child
+  // useEffect listeners such as CadCanvas's window keydown handler) so stopImmediatePropagation()
+  // blocks all keyboard, paste, and drag/drop mutations during the update install handoff.
+  const installingShieldRef = useRef<HTMLDivElement | null>(null);
+  useLayoutEffect(() => {
+    const blockDuringInstall = (e: Event) => {
+      if (getAppUpdateState().status !== 'installing') return;
+      e.preventDefault();
+      e.stopImmediatePropagation();
+    };
+    window.addEventListener('keydown', blockDuringInstall, true);
+    window.addEventListener('keypress', blockDuringInstall, true);
+    window.addEventListener('keyup', blockDuringInstall, true);
+    window.addEventListener('paste', blockDuringInstall, true);
+    window.addEventListener('dragover', blockDuringInstall, true);
+    window.addEventListener('drop', blockDuringInstall, true);
+    return () => {
+      window.removeEventListener('keydown', blockDuringInstall, true);
+      window.removeEventListener('keypress', blockDuringInstall, true);
+      window.removeEventListener('keyup', blockDuringInstall, true);
+      window.removeEventListener('paste', blockDuringInstall, true);
+      window.removeEventListener('dragover', blockDuringInstall, true);
+      window.removeEventListener('drop', blockDuringInstall, true);
+    };
+  }, []);
+  useEffect(() => {
+    if (appUpdate.status === 'installing') {
+      installingShieldRef.current?.focus();
+    }
+  }, [appUpdate.status]);
+
+  const handleUpdateAppUpdateMode = useCallback((mode: AppUpdateMode) => {
+    setAppUpdateMode(mode);
+  }, []);
+
+  const handleCheckAppUpdates = useCallback(() => {
+    void checkForAppUpdates({ manual: true });
+  }, []);
+
+  const handleApplyAppUpdate = useCallback((options?: ApplyAppUpdateOptions) => {
+    void applyAppUpdate(options);
+  }, []);
+
+  const handleSkipAppUpdate = useCallback(() => {
+    skipAvailableAppUpdate();
+  }, []);
+
   // User-confirmed error reporting: an unexpected error only *offers* a report (throttled, session-scoped);
   // nothing leaves the machine unless the user reviews it in the Feedback dialog and clicks Send.
   const errorReportGateRef = useRef(createErrorReportPromptGate());
@@ -1154,7 +1345,17 @@ export const App: React.FC = () => {
   // Warn on browser unload when any drawing (or active BEDIT session) has unsaved edits
   useEffect(() => {
     const anyDirty = tabs.some((t) => t.dirty || Boolean(t.beditSession?.dirty));
-    setSwUpdateHasUnsavedWork(anyDirty);
+    const anyUserDrawingOpen = tabs.some(
+      (t) => t.dirty || t.doc.entities.length > 0 || Boolean(t.sourceFileName) || Boolean(t.beditSession),
+    );
+    setSwUpdateSafetyContext({
+      hasUnsavedWork: anyDirty,
+      hasUserDrawingOpen: anyUserDrawingOpen,
+    });
+    setAppUpdateSafetyContext({
+      hasUnsavedWork: anyDirty,
+      hasUserDrawingOpen: anyUserDrawingOpen,
+    });
     if (!anyDirty) return;
     const onBeforeUnload = (e: BeforeUnloadEvent) => {
       e.preventDefault();
@@ -1166,6 +1367,7 @@ export const App: React.FC = () => {
 
   const mutateTab = useCallback(
     (updater: (tab: DocTabState) => DocTabState) => {
+      if (getAppUpdateState().status === 'installing') return;
       setTabs((prev) => prev.map((t, i) => (i === safeIdx ? updater(t) : t)));
     },
     [safeIdx],
@@ -1179,10 +1381,14 @@ export const App: React.FC = () => {
         appendLogs(['TRACE is not available inside Block Editor (BEDIT). Save or close the block first.']);
         return;
       }
+      if (dlg === 'scripting') {
+        openScriptConsole(initialSubTab === 'scr' || initialSubTab === 'js' ? initialSubTab : 'lisp');
+        return;
+      }
       setDialogTab(initialSubTab);
       setDialog(dlg);
     },
-    [currentTab.beditSession, appendLogs],
+    [currentTab.beditSession, appendLogs, openScriptConsole],
   );
 
   const commitSeqRef = useRef(0);
@@ -1224,6 +1430,10 @@ export const App: React.FC = () => {
         allowBlockFieldRemoval?: boolean;
       },
     ) => {
+      if (getAppUpdateState().status === 'installing') {
+        opts?.onOutcome?.(false, true);
+        return;
+      }
       const reqId = ++commitSeqRef.current;
       const targetTabId = currentTab.tabId;
       pendingCallbacksRef.current.set(reqId, opts?.onOutcome);
@@ -1816,6 +2026,37 @@ export const App: React.FC = () => {
     setZoomSignal((prev) => ({ id: (prev?.id ?? 0) + 1, kind: 'window', p1, p2, onlyIfClipped }));
   }, []);
 
+  /** After a script/macro run: if new objects lie outside the current view, zoom out to show them too. */
+  const handleRevealEntities = useCallback(
+    (resultDoc: CadDocument, ids: string[]) => {
+      const canvas = canvasRef.current;
+      if (!canvas || ids.length === 0) return;
+      // Only the single model view maps the canvas 1:1 to world space; layouts and tiled panes keep their view.
+      if (resultDoc.activeSpace !== 'model' || (resultDoc.tiledVports && resultDoc.tiledVports !== 'single')) return;
+      const wanted = new Set(ids);
+      let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
+      for (const e of resultDoc.entities) {
+        if (!wanted.has(e.id)) continue;
+        const b = entityBBoxForReveal(e, resultDoc);
+        if (!Number.isFinite(b.minX) || !Number.isFinite(b.maxX)) continue;
+        minX = Math.min(minX, b.minX); minY = Math.min(minY, b.minY);
+        maxX = Math.max(maxX, b.maxX); maxY = Math.max(maxY, b.maxY);
+      }
+      if (!Number.isFinite(minX)) return;
+      const cam = resultDoc.camera;
+      const w = canvas.clientWidth || canvas.width;
+      const h = canvas.clientHeight || canvas.height;
+      const halfW = w / 2 / cam.zoom, halfH = h / 2 / cam.zoom;
+      const view = { minX: cam.x - halfW, maxX: cam.x + halfW, minY: cam.y - halfH, maxY: cam.y + halfH };
+      if (minX >= view.minX && maxX <= view.maxX && minY >= view.minY && maxY <= view.maxY) return;
+      const ux0 = Math.min(minX, view.minX), uy0 = Math.min(minY, view.minY);
+      const ux1 = Math.max(maxX, view.maxX), uy1 = Math.max(maxY, view.maxY);
+      const padX = (ux1 - ux0) * 0.04, padY = (uy1 - uy0) * 0.04;
+      handleZoomWindow({ x: ux0 - padX, y: uy0 - padY }, { x: ux1 + padX, y: uy1 + padY });
+    },
+    [handleZoomWindow],
+  );
+
   const handleZoomFactor = useCallback(
     (factor: number) => {
       commitDocChange(
@@ -2274,6 +2515,7 @@ export const App: React.FC = () => {
         }
         const parsed = normalizeFileAssociationStatus(await res.json());
         setFileAssocStatus(parsed);
+        notifyLoopbackLauncherAvailable(parsed.updateCheckSupported ?? parsed.supported);
         return parsed;
       } finally {
         if (timer !== null) window.clearTimeout(timer);
@@ -2608,6 +2850,7 @@ export const App: React.FC = () => {
 
   const handleAttachImageFile = useCallback(
     (file: File) => {
+      if (getAppUpdateState().status === 'installing') return;
       if (doc.activeSpace !== 'model') {
         const layoutName = doc.layouts.find((l) => l.id === doc.activeSpace)?.name ?? 'Paper Space';
         appendLogs([
@@ -2617,10 +2860,12 @@ export const App: React.FC = () => {
       }
       const reader = new FileReader();
       reader.onload = () => {
+        if (getAppUpdateState().status === 'installing') return;
         const rawDataUrl = String(reader.result || '');
         if (!rawDataUrl) return;
         const img = new Image();
         img.onload = () => {
+          if (getAppUpdateState().status === 'installing') return;
           // Normalize WebP/GIF/BMP/SVG attachments to PNG data URLs so Vector PDF export embeds every browser-attached image!
           let finalDataUrl = rawDataUrl;
           if (!/^image\/(png|jpe?g)$/i.test(file.type) && img.naturalWidth > 0 && img.naturalHeight > 0) {
@@ -2875,7 +3120,7 @@ export const App: React.FC = () => {
   );
 
   const handleSaveAll = useCallback(
-    (options?: { onlyDirty?: boolean }): boolean => {
+    (options?: { onlyDirty?: boolean; preserveRecovery?: boolean }): boolean => {
       const currentTabs = tabsRef.current;
       const sources = currentTabs.map((t) => ({
         tabId: t.tabId,
@@ -2891,31 +3136,40 @@ export const App: React.FC = () => {
         appendLogs(['SAVEALL: No open drawings to save.']);
         return false;
       }
+      const keepDirty = Boolean(options?.preserveRecovery);
       try {
         if (artifacts.length === 1) {
           const single = artifacts[0];
           downloadBlob(new Blob([single.bytes as unknown as BlobPart], { type: single.mimeType }), single.fileName);
-          const nextTabs = currentTabs.map((t, i) =>
-            i === single.tabIndex ? { ...t, dirty: false, sourceFileName: single.fileName } : t,
-          );
-          setTabs(nextTabs);
-          reconcileInstanceAutosaveForTabs(nextTabs);
+          if (!keepDirty) {
+            const nextTabs = currentTabs.map((t, i) =>
+              i === single.tabIndex ? { ...t, dirty: false, sourceFileName: single.fileName } : t,
+            );
+            setTabs(nextTabs);
+            reconcileInstanceAutosaveForTabs(nextTabs);
+          }
           appendLogs([
-            `SAVEALL: Saved "${single.fileName}" (${single.bytes.length} bytes).`,
+            keepDirty
+              ? `SAVEALL (Backup): Downloaded "${single.fileName}" (${single.bytes.length} bytes). Recovery state preserved until update confirmation.`
+              : `SAVEALL: Saved "${single.fileName}" (${single.bytes.length} bytes).`,
             ...(single.notices.length > 0 ? [`SAVEALL notice: ${single.notices.join('; ')}.`] : []),
           ]);
         } else {
           const zip = buildSaveAllZip(artifacts);
           downloadBlob(new Blob([zip.bytes as unknown as BlobPart], { type: zip.mimeType }), zip.fileName);
-          const savedMap = new Map(artifacts.map((a) => [a.tabIndex, a.fileName]));
-          const nextTabs = currentTabs.map((t, i) =>
-            savedMap.has(i) ? { ...t, dirty: false, sourceFileName: savedMap.get(i) } : t,
-          );
-          setTabs(nextTabs);
-          reconcileInstanceAutosaveForTabs(nextTabs);
+          if (!keepDirty) {
+            const savedMap = new Map(artifacts.map((a) => [a.tabIndex, a.fileName]));
+            const nextTabs = currentTabs.map((t, i) =>
+              savedMap.has(i) ? { ...t, dirty: false, sourceFileName: savedMap.get(i) } : t,
+            );
+            setTabs(nextTabs);
+            reconcileInstanceAutosaveForTabs(nextTabs);
+          }
           const beditOpenCount = currentTabs.filter((t) => Boolean(t.beditSession)).length;
           appendLogs([
-            `SAVEALL: Saved ${zip.count} drawing(s) into "${zip.fileName}" (${zip.bytes.length} bytes).`,
+            keepDirty
+              ? `SAVEALL (Backup): Downloaded ${zip.count} drawing(s) into "${zip.fileName}" (${zip.bytes.length} bytes). Recovery state preserved until update confirmation.`
+              : `SAVEALL: Saved ${zip.count} drawing(s) into "${zip.fileName}" (${zip.bytes.length} bytes).`,
             ...(beditOpenCount > 0
               ? [`SAVEALL note: ${beditOpenCount} tab(s) have active Block Editor sessions (use BSAVE to commit block edits).`]
               : []),
@@ -3379,9 +3633,11 @@ export const App: React.FC = () => {
 
   const handleImportPdfFile = useCallback(
     async (file: File) => {
+      if (getAppUpdateState().status === 'installing') return;
       try {
         appendLogs([`PDFIMPORT: Extracting vector paths & text from "${file.name}"...`]);
         const res = await importPdfToCadDocument(await file.arrayBuffer(), file.name);
+        if (getAppUpdateState().status === 'installing') return;
         const canvas = canvasRef.current;
         res.doc.camera = fitCameraForDoc(res.doc, canvas?.clientWidth || 900, canvas?.clientHeight || 600);
         setTabs((prev) => {
@@ -3400,9 +3656,11 @@ export const App: React.FC = () => {
 
   const handleAttachPdfUnderlay = useCallback(
     async (file: File) => {
+      if (getAppUpdateState().status === 'installing') return;
       try {
         appendLogs([`PDFATTACH: Parsing "${file.name}" for live PDF underlay...`]);
         const parsed = await parsePdfPagesForUnderlay(await file.arrayBuffer());
+        if (getAppUpdateState().status === 'installing') return;
         let attachedId = '';
         commitDocChange((d) => {
           const mmPerUnit =
@@ -3773,10 +4031,19 @@ export const App: React.FC = () => {
         const pendingLogs = res.logs;
         const pendingSelection = res.selection;
         const restoredPrevCmd = clearCommandPointModifier(activeCommandRef.current);
+        const engravePark = restoredPrevCmd?.name === ENGRAVE_PLACE_COMMAND && res.nextState === null
+          ? engraveParkRef.current : null;
+        if (engravePark) engravePark.pendingCommit = true;
         commitDocChange(res.docPatch, !!res.pushUndo, {
           ...(res.preSolved ? { skipConstraintSolve: true } : {}),
           allowBlockFieldRemoval: Boolean(res.erasedEntities?.length),
           onOutcome: (applied, rejected, finalDoc) => {
+            if (engravePark && engraveParkRef.current === engravePark) {
+              engraveParkRef.current = null;
+              setEngraveParked(false);
+              if (applied && !rejected && engravePark.single) setEngraveTabId(null);
+              else setDialog((current) => current ?? 'engrave');
+            }
             if (rejected) {
               clearCliHint();
               clearRibbonHighlight();
@@ -4013,11 +4280,17 @@ export const App: React.FC = () => {
 
       // 1. Check registered AutoLISP c:* commands for CLI invocations only (UI/Ribbon buttons keep canonical identity)
       const lispCmdKey = upper.startsWith('C:') ? upper.slice(2) : upper;
-      const registeredLisp = fromCli
-        ? (currentTab.lispCommands[lispCmdKey] ?? currentTab.lispCommands[`C:${lispCmdKey}`])
-        : undefined;
+      const lookupLisp = (k: string) => currentTab.lispCommands[k] ?? currentTab.lispCommands[`C:${k}`];
+      // A user alias may point at a LISP command (e.g. NR -> NUMMERER).
+      // A shortcut runs LISP only when saved as C:NAME or when its target is not a built-in command
+      // (so HUL → CIRCLE keeps drawing a normal circle even after a c:CIRCLE is loaded).
+      const rawAliasTarget = fromCli ? effectiveAliases?.[lispCmdKey]?.toUpperCase() : undefined;
+      const aliasTarget =
+        rawAliasTarget && (rawAliasTarget.startsWith('C:') || !resolveCommandName(rawAliasTarget)) ? rawAliasTarget.replace(/^C:/, '') : undefined;
+      const registeredLisp = fromCli ? (lookupLisp(lispCmdKey) ?? (aliasTarget ? lookupLisp(aliasTarget) : undefined)) : undefined;
       if (registeredLisp) {
         clearRibbonHighlight();
+        // Paper Space is guarded per command inside the LISP engine ((command …), entmake/entmod/entdel).
         const invokeExpr = `(c:${registeredLisp.replace(/^c:/i, '')})`;
         const hostHist: HostHistoryState = currentTab.beditSession
           ? {
@@ -4036,7 +4309,7 @@ export const App: React.FC = () => {
               undoControl: currentTab.undoControl,
               undoAuto: currentTab.undoAuto,
             };
-        const res = runAutoLisp(invokeExpr, doc, currentTab.lispEnv, hostHist);
+        const res = runAutoLisp(invokeExpr, doc, currentTab.lispEnv, hostHist, { selection: selectedIds });
         if (res.error) {
           appendLogs([`> ${upper}`, `CAD LISP Error: ${res.error}`]);
         } else {
@@ -4051,6 +4324,12 @@ export const App: React.FC = () => {
           }
           mutateTab((tab) => ({ ...tab, lispEnv: res.env }));
           appendLogs([`> ${upper}`, ...res.output, `CAD LISP c:${registeredLisp.replace(/^c:/i, '')} finished.`]);
+          // Bring new AND changed objects into view (a moved object may have left the screen).
+          const lispDiff = diffDrawing(doc, res.doc);
+          const touchedIds = [...lispDiff.created, ...lispDiff.changedIds];
+          if (touchedIds.length) handleRevealEntities(res.doc, touchedIds);
+          // Deletions are a visible result too: step the console aside on narrow screens.
+          if (touchedIds.length || lispDiff.deleted > 0) stepConsoleAsideForResult();
           const hostActions =
             res.requestedHostActions ?? (res.requestedActions ?? []).map((a) => ({ action: a, doc: res.doc, keepDirty: false }));
           for (const ha of hostActions) handleRunHostAction(ha.action, ha.doc, ha.keepDirty);
@@ -4062,11 +4341,18 @@ export const App: React.FC = () => {
       // Only CLI-typed invocations apply user customAliases; Ribbon/UI clicks always keep canonical tool identity!
       const resolved = isDashLayer
         ? '-LAYER'
-        : resolveCommandName(rawCmd, fromCli ? doc.customAliases : undefined);
+        : resolveCommandName(rawCmd, fromCli ? effectiveAliases : undefined);
       if (!resolved) {
         clearCliHint();
         clearRibbonHighlight();
-        appendLogs([`> ${upper}`, `Unknown command "${rawCmd.trim()}". Type HELP for all 155+ commands.`]);
+        // A shortcut that points at a LISP command which is not loaded (e.g. NR → NUMMERER in a new session).
+        const shortcutTarget = fromCli ? effectiveAliases?.[rawCmd.trim().toUpperCase()] : undefined;
+        appendLogs([
+          `> ${upper}`,
+          shortcutTarget
+            ? `${rawCmd.trim().toUpperCase()} runs ${shortcutTarget.toUpperCase().replace(/^C:/, '')}, a LISP command that is not loaded in this drawing. Load it in Tools → LISP (or tick "Load in every drawing" there).`
+            : `Unknown command "${rawCmd.trim()}". Type HELP for all 155+ commands.`,
+        ]);
         return;
       }
 
@@ -4126,7 +4412,7 @@ export const App: React.FC = () => {
         'PLOT', 'PUBLISH', 'TILEDPLOT', 'SHEETSET', 'LANGUAGE', 'LAYOUT', 'MVIEW', 'PSPACE', 'MSPACE', 'PAGESETUP',
         'DWGOUT', 'DXFOUT', 'SVGOUT', 'SAVE', 'SAVEAS', 'SAVEALL', 'EXPORTALLPDF', 'BATCHEXPORT', 'SPLITPARTS', 'RENAMEDWG',
         'DUPLICATETAB', 'CLOSE', 'CLOSEOTHERS', 'CLOSEALL',
-        'HELP', 'TEXTSCR', 'GRAPHSCR', 'FEEDBACK', 'UNITS', 'LAYER', '-LAYER', 'PROPERTIES', 'CAL',
+        'HELP', 'TEXTSCR', 'GRAPHSCR', 'FEEDBACK', 'CHECKUPDATE', 'UNITS', 'LAYER', '-LAYER', 'PROPERTIES', 'CAL',
         'UNDO', 'REDO', 'ZE', 'ZA', 'ZW', 'ZOOM', 'PAN', 'ISOPLANE',
         'ORTHO', 'GRID', 'POLAR', 'OSNAP', 'OTRACK', 'DYNMODE', 'LWT', 'CONSTRAINTINFER',
         'LIST', 'COUNT', 'DIST', 'ID', 'AREA', 'VIEW', 'REGEN', 'REDRAW',
@@ -4136,6 +4422,9 @@ export const App: React.FC = () => {
         'ATTDEF', 'ATTEDIT', 'ATTSYNC',
         // WBLOCK only reads: on a layout it saves the selected (title) block, or lets you click one on the sheet.
         'WBLOCK',
+        // Opening the Script Console is safe; the LISP/.scr engines guard Paper Space per command when they run,
+        // and JavaScript refuses at Run with a 1-step remedy (the code can still be read, loaded and edited).
+        'APPLOAD', 'SCRIPT', 'JSRUN',
       ].includes(resolved);
       recordDiagnosticCommand(resolved);
       if (resolved === 'FEEDBACK') {
@@ -4143,6 +4432,12 @@ export const App: React.FC = () => {
         const mode = upper === 'FEATUREREQUEST' ? 'feature' : 'bug';
         openModal('feedback', mode);
         appendLogs([`> ${upper}`, 'Opened Bug Report & Feature Request dialog.']);
+        return;
+      }
+      if (resolved === 'CHECKUPDATE') {
+        openModal('update');
+        void checkForAppUpdates({ manual: true });
+        appendLogs([`> ${upper}`, 'Opened Desk2D Software Update dialog and checked for updates.']);
         return;
       }
       if (ENABLE_AI && resolved === 'AICHAT') {
@@ -4275,6 +4570,9 @@ export const App: React.FC = () => {
       handleRunHostAction,
       openModal,
       showPreviewFeatures,
+      effectiveAliases,
+      handleRevealEntities,
+      stepConsoleAsideForResult,
     ],
   );
 
@@ -4339,7 +4637,7 @@ export const App: React.FC = () => {
           (activeCommand.name === 'GOTOURL' && activeCommand.step === 0);
         if (!isLiteralTextStep && trimmed.startsWith("'")) {
           const tUp = trimmed.toUpperCase();
-          const tCmd = isReservedDashLayerToken(tUp) ? '-LAYER' : resolveCommandName(trimmed, doc.customAliases);
+          const tCmd = isReservedDashLayerToken(tUp) ? '-LAYER' : resolveCommandName(trimmed, effectiveAliases);
           if (tCmd && TRANSPARENT_COMMANDS.has(tCmd)) {
             runCommandByName(trimmed, true);
             return;
@@ -4381,7 +4679,7 @@ export const App: React.FC = () => {
               undoControl: currentTab.undoControl,
               undoAuto: currentTab.undoAuto,
             };
-        const res = runAutoLisp(trimmed, doc, currentTab.lispEnv, hostHist);
+        const res = runAutoLisp(trimmed, doc, currentTab.lispEnv, hostHist, { selection: selectedIds });
         if (res.error) {
           appendLogs([`> ${trimmed}`, `CAD LISP Error: ${res.error}`]);
           return;
@@ -4405,6 +4703,12 @@ export const App: React.FC = () => {
           };
         });
         appendLogs([`> ${trimmed}`, ...res.output, `=> ${res.formattedValue}`]);
+        if (res.doc !== doc) {
+          const exprDiff = diffDrawing(doc, res.doc);
+          const exprTouched = [...exprDiff.created, ...exprDiff.changedIds];
+          if (exprTouched.length) handleRevealEntities(res.doc, exprTouched);
+          if (exprTouched.length || exprDiff.deleted > 0) stepConsoleAsideForResult();
+        }
         const hostActions =
           res.requestedHostActions ?? (res.requestedActions ?? []).map((a) => ({ action: a, doc: res.doc, keepDirty: false }));
         for (const ha of hostActions) handleRunHostAction(ha.action, ha.doc, ha.keepDirty);
@@ -4435,6 +4739,10 @@ export const App: React.FC = () => {
       commitDocChange,
       mutateTab,
       handleRunHostAction,
+      effectiveAliases,
+      selectedIds,
+      handleRevealEntities,
+      stepConsoleAsideForResult,
     ],
   );
 
@@ -4794,6 +5102,7 @@ export const App: React.FC = () => {
   // Open .dwg, .dxf, .pdf, .dwt, .f2d or dropped raster image
   const loadImportedFile = useCallback(
     async (file: File) => {
+      if (getAppUpdateState().status === 'installing') return;
       try {
         const lower = file.name.toLowerCase();
         if (!/\.(png|jpe?g|webp|gif|bmp)$/i.test(lower)) {
@@ -4827,6 +5136,7 @@ export const App: React.FC = () => {
         }
         if (lower.endsWith('.svg')) {
           const svgText = await file.text();
+          if (getAppUpdateState().status === 'installing') return;
           const res = importSvgToCadDocument(svgText, file.name.replace(/\.svg$/i, ''), {
             targetUnits: doc.settings.units,
           });
@@ -4925,6 +5235,7 @@ export const App: React.FC = () => {
         }
         const canvas = canvasRef.current;
         opened.camera = fitCameraForDoc(opened, canvas?.clientWidth || 900, canvas?.clientHeight || 600);
+        if (getAppUpdateState().status === 'installing') return;
         setTabs((prev) => {
           const next = [...prev, makeFreshTab(opened, file.name)];
           setActiveTabIdx(next.length - 1);
@@ -5208,6 +5519,35 @@ export const App: React.FC = () => {
     },
     [appendLogs, buildWindowAutosavePayload],
   );
+
+  // Flush any pending autosave (including awaiting IndexedDB for heavy drawings) right before an update install/restart.
+  flushAutosaveBeforeUpdateRef.current = async () => {
+    try {
+      let hasHeavyDirty = false;
+      for (const snap of tabSnapshotsRef.current.values()) {
+        if (snap.dirty && isHeavyAutosaveDoc(snap.doc)) {
+          hasHeavyDirty = true;
+          break;
+        }
+      }
+      if (hasHeavyDirty) {
+        const built = buildWindowAutosavePayload();
+        if (built) {
+          const ok = await writeLargeAutosaveIdb(instanceIdRef.current, built.docName, built.serialized);
+          if (ok) {
+            releaseInstanceAutosave(instanceIdRef.current);
+            for (const [id, snap] of tabSnapshotsRef.current.entries()) {
+              if (snap.dirty) savedRevisionsRef.current.set(id, snap.editRevision);
+            }
+          }
+        }
+        return;
+      }
+      writeAutosaveIfNewer(undefined, true);
+    } catch {
+      // Never block an explicitly confirmed update install on a best-effort autosave flush.
+    }
+  };
 
   // Live window Web Lock + heartbeat + BroadcastChannel duplicate-ID guard + live recovery discovery + clean pagehide release
   const anyDirtyRef = useRef<boolean>(false);
@@ -6124,23 +6464,37 @@ export const App: React.FC = () => {
       className="cad-app"
       data-theme={theme}
       onDragEnter={(e) => {
-        if (dialog === 'nesting' || dialog === 'splitParts' || dialog === 'laserClean' || !hasFileDragPayload(e.dataTransfer)) return;
+        if (getAppUpdateState().status === 'installing') {
+          e.preventDefault();
+          return;
+        }
+        if (dialog === 'nesting' || dialog === 'splitParts' || dialog === 'laserClean' || dialog === 'engrave' || !hasFileDragPayload(e.dataTransfer)) return;
         e.preventDefault();
         fileDragDepthRef.current += 1;
         setIsFileDragActive(true);
       }}
       onDragOver={(e) => {
-        if (dialog === 'nesting' || dialog === 'splitParts' || dialog === 'laserClean' || !hasFileDragPayload(e.dataTransfer)) return;
+        if (getAppUpdateState().status === 'installing') {
+          e.preventDefault();
+          return;
+        }
+        if (dialog === 'nesting' || dialog === 'splitParts' || dialog === 'laserClean' || dialog === 'engrave' || !hasFileDragPayload(e.dataTransfer)) return;
         e.preventDefault();
         if (e.dataTransfer) e.dataTransfer.dropEffect = 'copy';
       }}
       onDragLeave={(e) => {
-        if (dialog === 'nesting' || dialog === 'splitParts' || dialog === 'laserClean' || !hasFileDragPayload(e.dataTransfer)) return;
+        if (dialog === 'nesting' || dialog === 'splitParts' || dialog === 'laserClean' || dialog === 'engrave' || !hasFileDragPayload(e.dataTransfer)) return;
         fileDragDepthRef.current = Math.max(0, fileDragDepthRef.current - 1);
         if (fileDragDepthRef.current === 0) setIsFileDragActive(false);
       }}
       onDrop={(e) => {
-        if (dialog === 'nesting' || dialog === 'splitParts' || dialog === 'laserClean') return;
+        if (getAppUpdateState().status === 'installing') {
+          e.preventDefault();
+          fileDragDepthRef.current = 0;
+          setIsFileDragActive(false);
+          return;
+        }
+        if (dialog === 'nesting' || dialog === 'splitParts' || dialog === 'laserClean' || dialog === 'engrave') return;
         e.preventDefault();
         fileDragDepthRef.current = 0;
         setIsFileDragActive(false);
@@ -6290,6 +6644,7 @@ export const App: React.FC = () => {
         doc={doc}
         activeCommand={activeCommand?.name ?? null}
         lispCommands={currentTab.lispCommands}
+        customAliases={effectiveAliases}
         canUndo={canUndo}
         canRedo={canRedo}
         theme={theme}
@@ -6361,6 +6716,7 @@ export const App: React.FC = () => {
         onToggleAiPanel={toggleAiPanel}
         onZoomExtents={handleZoomExtents}
         onZoomFactor={handleZoomFactor}
+        appUpdate={appUpdate}
       />
 
       {/* Multi-Document Tabs (scrollable tabs + pinned '+' and 'Restore Autosave' actions — never pushed off-screen!) */}
@@ -6688,6 +7044,56 @@ export const App: React.FC = () => {
           />
         )}
 
+        {scriptConsole.open && (
+          <ScriptConsolePanel
+            lang={scriptConsole.lang}
+            onLangChange={(lang) => setScriptConsole((c) => ({ ...c, lang }))}
+            buffers={scriptBuffers}
+            onBufferChange={(lang, next) => setScriptBuffers((b) => ({ ...b, [lang]: next }))}
+            doc={doc}
+            selectedIds={selectedIds}
+            aliases={effectiveAliases}
+            startupActive={scriptingEnabled}
+            onBeforeJsRun={() => {
+              // A runaway macro can exhaust memory and take the tab down: autosave unsaved edits first.
+              if (anyDirtyRef.current) writeAutosaveIfNewer(undefined, true);
+            }}
+            lispEnv={currentTab.lispEnv}
+            hostHistory={
+              currentTab.beditSession
+                ? {
+                    undoStack: currentTab.beditSession.undoStack,
+                    redoStack: currentTab.beditSession.redoStack,
+                    undoGroupStarts: currentTab.beditSession.undoGroupStarts,
+                    undoMarks: currentTab.beditSession.undoMarks,
+                    undoControl: currentTab.beditSession.undoControl,
+                    undoAuto: currentTab.beditSession.undoAuto,
+                  }
+                : {
+                    undoStack: currentTab.undoStack,
+                    redoStack: currentTab.redoStack,
+                    undoGroupStarts: currentTab.undoGroupStarts,
+                    undoMarks: currentTab.undoMarks,
+                    undoControl: currentTab.undoControl,
+                    undoAuto: currentTab.undoAuto,
+                  }
+            }
+            onApplyScriptHistory={applyScriptHistoryResult}
+            onUpdateUndoMeta={updateUndoMeta}
+            onCommitDoc={commitDocChange}
+            onLog={appendLogs}
+            onRegisterLispCommands={(cmds, nextEnv) => {
+              mutateTab((tab) => ({ ...tab, lispCommands: { ...tab.lispCommands, ...cmds }, lispEnv: nextEnv }));
+            }}
+            onRunHostAction={handleRunHostAction}
+            onRunCommand={runCommandByName}
+            onSetCurrentLayer={(name) => commitDocChange((d) => ({ ...d, currentLayer: name }), false)}
+            onRevealEntities={handleRevealEntities}
+            onOpenHelp={(articleId) => openModal('help', articleId)}
+            onClose={closeScriptConsole}
+          />
+        )}
+
         {/* Keep AiAssistantPanel mounted while hidden in AI builds; completely tree-shaken out of v1 builds (ENABLE_AI = false) */}
         {ENABLE_AI && (
           <AiAssistantPanel
@@ -6723,7 +7129,7 @@ export const App: React.FC = () => {
       <CommandBar
         logs={logs}
         activeCommand={activeCommand}
-        customAliases={doc.customAliases}
+        customAliases={effectiveAliases}
         lispCommands={currentTab.lispCommands}
         uiLang={uiLang}
         showPreviewFeatures={showPreviewFeatures}
@@ -6812,6 +7218,10 @@ export const App: React.FC = () => {
           xrefInputRef.current?.click();
         }}
         lispEnv={currentTab.lispEnv}
+        userAliases={userAliases}
+        userAliasesActive={scriptingEnabled}
+        onSetUserAliases={setUserAliases}
+        lispCommands={currentTab.lispCommands}
         undoStack={currentTab.beditSession ? currentTab.beditSession.undoStack : currentTab.undoStack}
         redoStack={currentTab.beditSession ? currentTab.beditSession.redoStack : currentTab.redoStack}
         hostHistory={
@@ -7227,6 +7637,18 @@ export const App: React.FC = () => {
         onUpdateShowPreviewFeatures={handleUpdateShowPreviewFeatures}
         commandLearningHints={commandLearningHints}
         onUpdateCommandLearningHints={handleUpdateCommandLearningHints}
+        appUpdate={appUpdate}
+        hasUnsavedWork={tabs.some((t) => t.dirty || Boolean(t.beditSession?.dirty))}
+        hasActiveBedit={tabs.some((t) => Boolean(t.beditSession?.dirty))}
+        onUpdateAppUpdateMode={handleUpdateAppUpdateMode}
+        onCheckAppUpdates={handleCheckAppUpdates}
+        onApplyAppUpdate={handleApplyAppUpdate}
+        onSkipAppUpdate={handleSkipAppUpdate}
+        onOpenUpdateDialog={() => {
+          openModal('update');
+          void checkForAppUpdates({ manual: true });
+        }}
+        onSaveAllDrawings={() => handleSaveAll({ onlyDirty: false, preserveRecovery: true })}
         uiLang={uiLang}
         fileAssocStatus={fileAssocStatus}
         fileAssocLoading={fileAssocLoading}
@@ -7395,27 +7817,45 @@ export const App: React.FC = () => {
           onClose={() => setDialog(null)}
         />
       )}
-      {dialog === 'laserClean' && (
-        <LaserCleanupDialog
+      {(dialog === 'engrave' || engraveParked) && (
+        <EngraveDialog
+          hidden={engraveParked}
+          drawingActive={engraveTabId === null || engraveTabId === currentTab.tabId}
           doc={doc}
-          selectedIds={selectedIds}
+          drawingFileName={currentTab.sourceFileName ?? `${doc.name}.dxf`}
+          selectionIds={dialogTab === 'selection' ? [...selectedIds] : undefined}
           onApplyDoc={(updater, logMsg) => {
             commitDocChange(updater, true, {
               onOutcome: (applied) => {
-                if (applied) {
-                  setSelectedIds(new Set());
-                  appendLogs([logMsg]);
-                  handleZoomExtents();
-                }
+                if (applied) appendLogs([logMsg]);
               },
             });
+          }}
+          onStartCanvasPlace={(payload, keepStudio) => {
+            if (doc.activeSpace !== 'model') {
+              appendLogs(['ENGRAVE: Switch to Model Space before placing engraving text.']);
+              return;
+            }
+            // Park the studio (rows and edits are kept). With other files it comes back after placing; with only
+            // the open drawing it comes back on Esc (a committed placement closes it to show the result).
+            engraveParkRef.current = { single: !keepStudio, pendingCommit: false };
+            setEngraveParked(true);
+            setDialog(null);
+            setActiveCommand(createEngravePlaceState(payload));
+            appendLogs([
+              `ENGRAVE: Click inside the part to place "${payload.text}" (R = rotate +90°, Esc = cancel)${keepStudio ? ' — the studio comes back afterwards' : ''}.`,
+            ]);
           }}
           onDownload={(blob, fileName) => {
             downloadBlob(blob, fileName);
             appendLogs([`Exported "${fileName}".`]);
           }}
           onLog={(msg) => appendLogs([msg])}
-          onClose={() => setDialog(null)}
+          onClose={() => {
+            setEngraveParked(false);
+            setEngraveTabId(null);
+            setDialog(null);
+          }}
         />
       )}
       {dialog === 'splitParts' && (
@@ -7459,6 +7899,29 @@ export const App: React.FC = () => {
             });
           }}
           onLog={(lines) => appendLogs(lines)}
+          onClose={() => setDialog(null)}
+        />
+      )}
+      {dialog === 'laserClean' && (
+        <LaserCleanupDialog
+          doc={doc}
+          selectedIds={selectedIds}
+          onApplyDoc={(updater, logMsg) => {
+            commitDocChange(updater, true, {
+              onOutcome: (applied) => {
+                if (applied) {
+                  setSelectedIds(new Set());
+                  appendLogs([logMsg]);
+                  handleZoomExtents();
+                }
+              },
+            });
+          }}
+          onDownload={(blob, fileName) => {
+            downloadBlob(blob, fileName);
+            appendLogs([`Exported "${fileName}".`]);
+          }}
+          onLog={(msg) => appendLogs([msg])}
           onClose={() => setDialog(null)}
         />
       )}
@@ -7700,33 +8163,27 @@ export const App: React.FC = () => {
           </div>
         </div>
       )}
-      {swUpdate.updateAvailable && !swUpdate.dismissed && (
+      {appUpdate.status === 'installing' && (
         <div
-          className="sw-update-banner"
-          role="status"
-          aria-live="polite"
-          data-testid="sw-update-banner"
+          ref={installingShieldRef}
+          className="update-installing-shield"
+          role="alertdialog"
+          aria-modal="true"
+          aria-labelledby="update-installing-title"
+          aria-live="assertive"
+          tabIndex={-1}
+          data-testid="update-installing-lock"
+          onDragOver={(e) => {
+            e.preventDefault();
+            e.stopPropagation();
+          }}
+          onDrop={(e) => {
+            e.preventDefault();
+            e.stopPropagation();
+          }}
         >
-          <span className="sw-update-banner__text">
-            {uiLang === 'da'
-              ? 'En ny version af Desk2D er klar. Gem eventuelle ændringer og genindlæs for at opdatere.'
-              : 'A new version of Desk2D is ready. Save your work and reload to update.'}
-          </span>
-          <div className="sw-update-banner__actions">
-            <button
-              type="button"
-              className="sw-update-banner__btn sw-update-banner__btn--primary"
-              onClick={() => applyPendingSwUpdate()}
-            >
-              {uiLang === 'da' ? 'Genindlæs nu' : 'Reload now'}
-            </button>
-            <button
-              type="button"
-              className="sw-update-banner__btn"
-              onClick={() => dismissSwUpdateBanner()}
-            >
-              {uiLang === 'da' ? 'Senere' : 'Later'}
-            </button>
+          <div id="update-installing-title" className="update-installing-card">
+            {tUi('update.dialog.installing', uiLang)}
           </div>
         </div>
       )}

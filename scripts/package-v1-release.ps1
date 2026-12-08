@@ -86,17 +86,21 @@ $forbiddenMarkers = @(
   'Live MCP Co-pilot Bridge',
   'AICHAT',
   'sync-from-ui',
-  'EventSource',
   '__DESK2D_TEST__',
   '__DESK2D_MUTANT_ACTIVE__'
 )
 $forbiddenRegex = '\b(?:M01_CROSSING_INVERT|M02_GRIP_DROP_OFFSET|M03_DPR_WRONG_DIVISOR|M04_SNAP_DISABLED|M05_GEOM_BULGE_SIGN|M06_FILLET_RADIUS_EPS|M07_DRAWORDER_SWAP|M08_LAYER_FREEZE_DROP|M09_DWG_UNDECLARED_DROP|M10_UNDO_SKIP|M11_BRIDGE_CONFLICT_DROP|M12_BRIDGE_ECHO_LOOP|M13_AUTOSAVE_CORRUPT|M14_PAPER_SPACE_ALLOW_DRAW|M15_LOCKED_LAYER_DELETE|isMutantActive)\b'
+# The JS macro sandbox names EventSource in its blocked globals. The Live Bridge constructs it.
+$eventSourceConstructor = '\bnew\s+(?:(?:globalThis|window|self)\s*\.\s*)?EventSource\s*\('
 foreach ($jf in $jsBundles) {
   $content = Get-Content -LiteralPath $jf.FullName -Raw -Encoding UTF8
   foreach ($marker in $forbiddenMarkers) {
     if ($content.Contains($marker)) {
       throw "Clean v1 verification FAILED: found forbidden marker '$marker' inside $($jf.Name). Rebuild with VITE_ENABLE_AI=false and VITE_TEST_HOOKS=false."
     }
+  }
+  if ($content -match $eventSourceConstructor) {
+    throw "Clean v1 verification FAILED: found an EventSource constructor inside $($jf.Name)."
   }
   if ($content -match $forbiddenRegex) {
     throw "Clean v1 verification FAILED: found forbidden mutant identifier '$($Matches[0])' inside $($jf.Name)."
