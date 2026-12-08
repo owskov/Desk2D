@@ -106,6 +106,35 @@ Function PageReinstall
   ReadRegStr $ExistingUninstallString SHCTX "${UNINSTKEY}" "UninstallString"
   ${IfThen} "$ExistingUninstallKeyValue$ExistingUninstallString" == "" ${|} Abort ${|}
 
+  ; If an earlier interrupted /UPDATE or REPAIR transaction (desk2d.txn) exists in the installed
+  ; directory, skip the maintenance/uninstall page completely and route directly into in-place
+  ; repair so the old (or broken/updater-aware) uninstaller can NEVER run before NSIS_HOOK_PREINSTALL
+  ; and delete .preupdate backups or desk2d.txn before both replacement binaries are verified.
+  Push $0
+  Push $1
+  Push $INSTDIR
+  Call Desk2DHasTxnInDir
+  Pop $0
+  StrCmp $0 "1" desk2d_reinst_skip_for_repair
+  ReadRegStr $1 SHCTX "${UNINSTKEY}" "InstallLocation"
+  Push $1
+  Call Desk2DHasTxnInDir
+  Pop $0
+  StrCmp $0 "1" desk2d_reinst_skip_for_repair
+  ReadRegStr $1 SHCTX "${MANUPRODUCTKEY}" ""
+  Push $1
+  Call Desk2DHasTxnInDir
+  Pop $0
+  StrCmp $0 "1" desk2d_reinst_skip_for_repair
+  Pop $1
+  Pop $0
+  Goto compare_version
+
+desk2d_reinst_skip_for_repair:
+  Pop $1
+  Pop $0
+  Abort
+
   ; Compare this installar version with the existing installation
   ; and modify the messages presented to the user accordingly
   compare_version:
@@ -286,7 +315,8 @@ Function PageLeaveReinstall
       IfFileExists "$PreviousInstallDir\*.*" 0 desk2d_reinst_cleanup_done
       Push $0
       Push $1
-      System::Call 'kernel32::CreateFileW(w "$PreviousInstallDir\desk2d.lck", i 0x40000000, i 0, p 0, i 2, i 0x04200002, p 0) p .r0 ?e'
+      ; OPEN_ALWAYS (4) + FILE_FLAG_DELETE_ON_CLOSE | FILE_FLAG_OPEN_REPARSE_POINT | FILE_ATTRIBUTE_HIDDEN
+      System::Call 'kernel32::CreateFileW(w "$PreviousInstallDir\desk2d.lck", i 0x40000000, i 0, p 0, i 4, i 0x04200002, p 0) p .r0 ?e'
       Pop $1
       IntCmp $0 -1 desk2d_reinst_cleanup_pop
       IntCmp $0 0 desk2d_reinst_cleanup_pop

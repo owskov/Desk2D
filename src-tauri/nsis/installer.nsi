@@ -532,6 +532,10 @@ Section Install
     !insertmacro Desk2DAtomicSwapMainBinary
   ${Else}
     !insertmacro CheckIfAppIsRunning "$INSTDIR\${MAINBINARYNAME}.exe" "${PRODUCTNAME}" Desk2DRollbackAndReleaseLock
+    ; If an earlier interrupted WAL could not be reconciled in PREINSTALL, durably publish
+    ; "REPAIR|<HKLM|HKCU>" ONLY NOW (after CheckIfAppIsRunning succeeded and right before modifying
+    ; any binary) so cancelling earlier never clobbers a self-healable PENDING/COMMITTED WAL.
+    !insertmacro Desk2DEnterRepairTxnIfNeeded
 
     ; Stage to sibling .d2dtmp files via reparse-safe CreateFileW(CREATE_NEW) + FlushFileBuffers
     ; and commit via atomic MoveFileExW so a failed manual repair never removes the live binary.

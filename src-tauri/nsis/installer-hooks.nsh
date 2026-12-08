@@ -92,6 +92,34 @@ desk2d_abs_done:
   Exch $0
 FunctionEnd
 
+; Returns "1" if "$dir\desk2d.txn" exists OR cannot be confirmed absent (fail-closed on any
+; GetFileAttributesW error other than ERROR_FILE_NOT_FOUND=2 / ERROR_PATH_NOT_FOUND=3), or "0"
+; if dir is empty or desk2d.txn is confirmed absent. Used by PageReinstall to route recovery
+; installations directly to in-place repair instead of invoking the old uninstaller. Preserves $0-$2.
+Function Desk2DHasTxnInDir
+  Exch $0 ; dir
+  Push $1
+  Push $2
+  Push $0
+  Call Desk2DNormalizeDir
+  Pop $0
+  StrCmp $0 "" desk2d_hastxn_no
+  System::Call 'kernel32::GetFileAttributesW(w "$0\desk2d.txn") i .r1 ?e'
+  Pop $2
+  IntCmp $1 -1 0 desk2d_hastxn_yes desk2d_hastxn_yes
+  IntCmp $2 2 desk2d_hastxn_no
+  IntCmp $2 3 desk2d_hastxn_no desk2d_hastxn_yes desk2d_hastxn_yes
+desk2d_hastxn_no:
+  StrCpy $0 "0"
+  Goto desk2d_hastxn_done
+desk2d_hastxn_yes:
+  StrCpy $0 "1"
+desk2d_hastxn_done:
+  Pop $2
+  Pop $1
+  Exch $0
+FunctionEnd
+
 ; Extracts the Rust-verified /DESK2D_TARGET="<dir>" value from $CMDLINE using StrLoc
 ; (immune to apostrophes in forwarded /ARGS paths) and leaves the normalized path on top of
 ; the stack, or "" if missing/malformed. Preserves all registers.
@@ -785,6 +813,179 @@ desk2d_vfid_done:
   Exch $0
 FunctionEnd
 
+; Validates that the string on top of the stack is a 64-char uppercase hex SHA-256 digest.
+; Stack in:  Push str; Call Desk2DIsValidSha256; Pop $ok
+; Stack out: "1" if valid, "0" otherwise. Preserves $0-$2.
+Function Desk2DIsValidSha256
+  Exch $0
+  Push $1
+  Push $2
+
+  StrLen $1 $0
+  IntCmp $1 64 0 desk2d_vsha_no desk2d_vsha_no
+  StrCpy $1 0
+desk2d_vsha_loop:
+  IntCmp $1 64 desk2d_vsha_yes 0 desk2d_vsha_yes
+  StrCpy $2 $0 1 $1
+  StrCmpS $2 "0" desk2d_vsha_next
+  StrCmpS $2 "1" desk2d_vsha_next
+  StrCmpS $2 "2" desk2d_vsha_next
+  StrCmpS $2 "3" desk2d_vsha_next
+  StrCmpS $2 "4" desk2d_vsha_next
+  StrCmpS $2 "5" desk2d_vsha_next
+  StrCmpS $2 "6" desk2d_vsha_next
+  StrCmpS $2 "7" desk2d_vsha_next
+  StrCmpS $2 "8" desk2d_vsha_next
+  StrCmpS $2 "9" desk2d_vsha_next
+  StrCmpS $2 "A" desk2d_vsha_next
+  StrCmpS $2 "B" desk2d_vsha_next
+  StrCmpS $2 "C" desk2d_vsha_next
+  StrCmpS $2 "D" desk2d_vsha_next
+  StrCmpS $2 "E" desk2d_vsha_next
+  StrCmpS $2 "F" desk2d_vsha_next desk2d_vsha_no
+desk2d_vsha_next:
+  IntOp $1 $1 + 1
+  Goto desk2d_vsha_loop
+
+desk2d_vsha_yes:
+  StrCpy $0 "1"
+  Goto desk2d_vsha_done
+desk2d_vsha_no:
+  StrCpy $0 "0"
+desk2d_vsha_done:
+  Pop $2
+  Pop $1
+  Exch $0
+FunctionEnd
+
+; Computes the 64-char uppercase hex SHA-256 content digest of a non-empty regular file via
+; Windows CNG (bcrypt.dll, zero external dependencies, works on all filesystems). Rejects
+; missing files, reparse points, directories, and 0-byte truncated files.
+; Stack in:  Push path; Call Desk2DHashFileSha256; Pop $hex
+; Stack out: 64-char uppercase hex SHA-256 string on success, "" on error. Preserves $0-$9, $R0.
+Function Desk2DHashFileSha256
+  Exch $0 ; path
+  Push $1 ; hFile
+  Push $2 ; hAlg
+  Push $3 ; hHash
+  Push $4 ; readBuf (65536 B)
+  Push $5 ; digestBuf (32 B)
+  Push $6 ; scratch / attr / status / fileSize
+  Push $7 ; scratch / bytesRead / loop idx
+  Push $8 ; scratch / byte ptr
+  Push $9 ; hex accumulator
+  Push $R0 ; 2-char hex pair
+
+  StrCpy $1 "-1"
+  StrCpy $2 "0"
+  StrCpy $3 "0"
+  StrCpy $4 "0"
+  StrCpy $5 "0"
+
+  ; Reject missing files, reparse points (0x0400), and directories (0x0010).
+  System::Call 'kernel32::GetFileAttributesW(w r0) i .r6'
+  IntCmp $6 -1 desk2d_sha_fail
+  IntOp $7 $6 & 0x0410
+  IntCmp $7 0 0 desk2d_sha_fail desk2d_sha_fail
+
+  ; GENERIC_READ (0x80000000), FILE_SHARE_ALL (7), OPEN_EXISTING (3),
+  ; FILE_FLAG_SEQUENTIAL_SCAN | FILE_FLAG_OPEN_REPARSE_POINT (0x08200000).
+  System::Call 'kernel32::CreateFileW(w r0, i 0x80000000, i 7, p 0, i 3, i 0x08200000, p 0) p .r1'
+  StrCmp $1 "-1" desk2d_sha_fail
+  StrCmp $1 "0" desk2d_sha_fail
+
+  ; Require strictly non-zero 64-bit file size (explicitly rejects 0-byte truncated files).
+  System::Call 'kernel32::GetFileSizeEx(p r1, *l .r6) i .r7'
+  IntCmp $7 0 desk2d_sha_fail
+  StrCmp $6 "0" desk2d_sha_fail
+
+  System::Call 'bcrypt::BCryptOpenAlgorithmProvider(*p .r2, w "SHA256", p 0, i 0) i .r6'
+  IntCmp $6 0 0 desk2d_sha_fail desk2d_sha_fail
+  StrCmp $2 "0" desk2d_sha_fail
+  StrCmp $2 "" desk2d_sha_fail
+
+  System::Call 'bcrypt::BCryptCreateHash(p r2, *p .r3, p 0, i 0, p 0, i 0, i 0) i .r6'
+  IntCmp $6 0 0 desk2d_sha_fail desk2d_sha_fail
+  StrCmp $3 "0" desk2d_sha_fail
+  StrCmp $3 "" desk2d_sha_fail
+
+  System::Alloc 65536
+  Pop $4
+  StrCmp $4 "0" desk2d_sha_fail
+  StrCmp $4 "" desk2d_sha_fail
+  System::Alloc 32
+  Pop $5
+  StrCmp $5 "0" desk2d_sha_fail
+  StrCmp $5 "" desk2d_sha_fail
+
+  StrCpy $9 "0" ; non-zero read sentinel ("1" once at least 1 byte has been hashed)
+desk2d_sha_read_loop:
+  System::Call 'kernel32::ReadFile(p r1, p r4, i 65536, *i .r7, p 0) i .r6'
+  IntCmp $6 0 desk2d_sha_fail
+  IntCmp $7 0 desk2d_sha_finish
+  StrCpy $9 "1"
+  System::Call 'bcrypt::BCryptHashData(p r3, p r4, i r7, i 0) i .r6'
+  IntCmp $6 0 desk2d_sha_read_loop desk2d_sha_fail desk2d_sha_fail
+
+desk2d_sha_finish:
+  StrCmp $9 "1" 0 desk2d_sha_fail
+  System::Call 'bcrypt::BCryptFinishHash(p r3, p r5, i 32, i 0) i .r6'
+  IntCmp $6 0 0 desk2d_sha_fail desk2d_sha_fail
+
+  StrCpy $9 ""
+  StrCpy $7 0
+desk2d_sha_hex_loop:
+  IntCmp $7 32 desk2d_sha_ok
+  System::Int64Op $5 + $7
+  Pop $8
+  System::Call '*$8(&i1 .r6)'
+  IntOp $6 $6 & 0xFF
+  IntFmt $R0 "%02X" $6
+  StrCpy $9 "$9$R0"
+  IntOp $7 $7 + 1
+  Goto desk2d_sha_hex_loop
+
+desk2d_sha_ok:
+  StrCpy $0 $9
+  Goto desk2d_sha_cleanup
+
+desk2d_sha_fail:
+  StrCpy $0 ""
+
+desk2d_sha_cleanup:
+  StrCmp $5 "0" desk2d_sha_free4
+  StrCmp $5 "" desk2d_sha_free4
+  System::Free $5
+desk2d_sha_free4:
+  StrCmp $4 "0" desk2d_sha_dest_hash
+  StrCmp $4 "" desk2d_sha_dest_hash
+  System::Free $4
+desk2d_sha_dest_hash:
+  StrCmp $3 "0" desk2d_sha_close_alg
+  StrCmp $3 "" desk2d_sha_close_alg
+  System::Call 'bcrypt::BCryptDestroyHash(p r3)'
+desk2d_sha_close_alg:
+  StrCmp $2 "0" desk2d_sha_close_file
+  StrCmp $2 "" desk2d_sha_close_file
+  System::Call 'bcrypt::BCryptCloseAlgorithmProvider(p r2, i 0)'
+desk2d_sha_close_file:
+  StrCmp $1 "-1" desk2d_sha_pop
+  StrCmp $1 "0" desk2d_sha_pop
+  System::Call 'kernel32::CloseHandle(p r1)'
+desk2d_sha_pop:
+  Pop $R0
+  Pop $9
+  Pop $8
+  Pop $7
+  Pop $6
+  Pop $5
+  Pop $4
+  Pop $3
+  Pop $2
+  Pop $1
+  Exch $0
+FunctionEnd
+
 ; Atomically writes and flushes an ASCII payload string to $INSTDIR\desk2d.txn via
 ; desk2d.txn.d2dtmp + FlushFileBuffers + MoveFileExW(..., MOVEFILE_REPLACE_EXISTING|WRITE_THROUGH=9)
 ; with 12x250ms retry on BOTH staging creation/write AND final atomic rename.
@@ -943,9 +1144,9 @@ FunctionEnd
 
 ; Publishes the two-phase WAL record "PENDING|<HKLM|HKCU>|<53-char-main-ID>|<prevDisplayVersion>"
 ; to $INSTDIR\desk2d.txn AFTER both .preupdate backups are flushed and BEFORE touching any live
-; file. Saves the 53-char File ID in $Desk2DCommittedFileId so NSIS_HOOK_POSTINSTALL can atomically
-; write the durable "COMMITTED|<HKLM|HKCU>|<53-char-main-ID>|<53-char-uninst-ID>" decision BEFORE
-; deleting any backups.
+; file. Saves the 53-char File ID in $Desk2DCommittedFileId so NSIS_HOOK_POSTINSTALL can verify the
+; swapped binary and atomically write the durable 144-byte SHA-256
+; "COMMITTED|<HKLM|HKCU>|<64-hex-main-sha256>|<64-hex-uninst-sha256>" decision BEFORE deleting backups.
 ; Enforces the exact 96-char SemVer cap matching Desk2DReconcilePriorTxn and Rust (total <= 163 B).
 ; Stack out: "1" on success, "0" on failure (sets $Desk2DLastCopyErr). Preserves $0-$1.
 Function Desk2DWriteTxnMarker
@@ -993,13 +1194,14 @@ FunctionEnd
 ; this installer stages or backs up any files:
 ;   - Accepts ONLY exact raw printable-ASCII bytes (68..=163 B, 0x20..=0x7E, zero embedded NULs)
 ;     in one of two strict formats whose owning hive tag MUST match $Desk2DActiveHiveTag:
-;       1. "COMMITTED|<HKLM|HKCU>|<53-char-main-ID>|<53-char-uninst-ID>" (exact 122 B): verify
-;          owning hive's absolute InstallLocation matches $INSTDIR by 128-bit NTFS/ReFS handle ID,
-;          verify BOTH live desk2d.exe AND live uninstall.exe are regular files (non-reparse,
-;          non-directory) whose 128-bit File IDs match the recorded committed IDs, flush the owning
-;          Uninstall key, confirm BOTH .preupdate backups absent, and ONLY THEN confirm desk2d.txn absent.
+;       1. "COMMITTED|<HKLM|HKCU>|<64-hex-main-sha256>|<64-hex-uninst-sha256>" (exact 144 B):
+;          verify owning hive's absolute local InstallLocation matches $INSTDIR by 128-bit NTFS/ReFS
+;          handle ID, verify BOTH live desk2d.exe AND live uninstall.exe are non-empty regular files
+;          whose SHA-256 content hashes match BOTH recorded digests (catching in-place truncation or
+;          tampering even if the file ID stayed identical!), flush the owning Uninstall key, confirm
+;          BOTH .preupdate backups absent, and ONLY THEN confirm desk2d.txn absent.
 ;       2. "PENDING|<HKLM|HKCU>|<53-char-main-ID>|<prevSemVer>" (68..=163 B): verify owning hive's
-;          absolute InstallLocation matches $INSTDIR by 128-bit handle ID BEFORE mutating any file/registry:
+;          absolute local InstallLocation matches $INSTDIR by 128-bit handle ID BEFORE mutating any file/registry:
 ;          * If live desk2d.exe == committed File ID: POSTINSTALL never committed -> require
 ;            desk2d.exe.preupdate and restore desk2d.exe FIRST, uninstall.exe SECOND,
 ;            DisplayVersion = <prevVer> + RegFlushKey THIRD, confirm both backups absent, then desk2d.txn.
@@ -1033,7 +1235,7 @@ desk2d_rec_read_txn:
   StrCmp $1 "-1" desk2d_rec_fail
   StrCmp $1 "0" desk2d_rec_fail
 
-  ; Require 68 <= exact file size <= 163 ("COMMITTED|HKLM|<53>" = 68 B; "PENDING|HKLM|<53>|<1..96>" = 68..163 B).
+  ; Require 68 <= exact file size <= 163 ("COMMITTED|HKLM|<64>|<64>" = 144 B; "PENDING|HKLM|<53>|<1..96>" = 68..163 B).
   ; Check decimal string length <= 3 FIRST so 64-bit file sizes >= 4 GiB cannot wrap 32-bit IntCmp.
   System::Call 'kernel32::GetFileSizeEx(p r1, *l .r5) i .r4'
   IntCmp $4 0 desk2d_rec_close_fail
@@ -1072,27 +1274,27 @@ desk2d_rec_bytes_ok:
   System::Call '*$2(&m165 .r0)'
   System::Free $2
 
-  ; Check for durable COMMITTED record: "COMMITTED|<HKLM|HKCU>|<53-char-main-ID>|<53-char-uninst-ID>" (exact 122 bytes).
+  ; Check for durable COMMITTED record: "COMMITTED|<HKLM|HKCU>|<64-hex-main-sha256>|<64-hex-uninst-sha256>" (exact 144 bytes).
   StrCpy $4 $0 10
   StrCmpS $4 "COMMITTED|" 0 desk2d_rec_parse_pending
-  IntCmp $5 122 0 desk2d_rec_fail desk2d_rec_fail
+  IntCmp $5 144 0 desk2d_rec_fail desk2d_rec_fail
   StrCpy $4 $0 4 10
   StrCmpS $4 $Desk2DActiveHiveTag 0 desk2d_rec_fail
   StrCpy $4 $0 1 14
   StrCmpS $4 "|" 0 desk2d_rec_fail
-  StrCpy $1 $0 53 15
+  StrCpy $1 $0 64 15
   Push $1
-  Call Desk2DIsValidFileId
+  Call Desk2DIsValidSha256
   Pop $4
   StrCmp $4 "1" 0 desk2d_rec_fail
-  StrCpy $4 $0 1 68
+  StrCpy $4 $0 1 79
   StrCmpS $4 "|" 0 desk2d_rec_fail
-  StrCpy $6 $0 53 69
+  StrCpy $6 $0 64 80
   Push $6
-  Call Desk2DIsValidFileId
+  Call Desk2DIsValidSha256
   Pop $4
   StrCmp $4 "1" 0 desk2d_rec_fail
-  ; Positively confirm the owning hive's absolute InstallLocation resolves to the EXACT same
+  ; Positively confirm the owning hive's absolute local InstallLocation resolves to the EXACT same
   ; 128-bit NTFS/ReFS directory identity as $INSTDIR (immune to NTFS per-directory case sensitivity!).
   ClearErrors
   ReadRegStr $4 SHCTX "Software\Microsoft\Windows\CurrentVersion\Uninstall\Desk2D" "InstallLocation"
@@ -1115,24 +1317,15 @@ desk2d_rec_bytes_ok:
   Call Desk2DGetFileId
   Pop $7
   StrCmpS $4 $7 0 desk2d_rec_fail
-  ; Verify BOTH live binaries are ACTUALLY intact regular files matching their committed 128-bit IDs
-  ; before discarding any backups or COMMITTED WAL:
-  ; (1) live desk2d.exe is a regular file (not reparse/dir) AND 128-bit File ID == $1, AND
-  ; (2) live uninstall.exe is a regular file (not reparse/dir) AND 128-bit File ID == $6!
-  System::Call 'kernel32::GetFileAttributesW(w "$INSTDIR\desk2d.exe") i .r4'
-  IntCmp $4 -1 desk2d_rec_fail
-  IntOp $4 $4 & 0x0410
-  IntCmp $4 0 0 desk2d_rec_fail desk2d_rec_fail
+  ; Verify BOTH live binaries are non-empty regular files matching their committed SHA-256 content
+  ; digests before discarding any backups or COMMITTED WAL (catches in-place 0-byte truncation or
+  ; content tampering even when the file's 128-bit ID stayed identical!).
   Push "$INSTDIR\desk2d.exe"
-  Call Desk2DGetFileId
+  Call Desk2DHashFileSha256
   Pop $7
   StrCmpS $1 $7 0 desk2d_rec_fail
-  System::Call 'kernel32::GetFileAttributesW(w "$INSTDIR\uninstall.exe") i .r4'
-  IntCmp $4 -1 desk2d_rec_fail
-  IntOp $4 $4 & 0x0410
-  IntCmp $4 0 0 desk2d_rec_fail desk2d_rec_fail
   Push "$INSTDIR\uninstall.exe"
-  Call Desk2DGetFileId
+  Call Desk2DHashFileSha256
   Pop $7
   StrCmpS $6 $7 desk2d_rec_committed desk2d_rec_fail
 
@@ -1819,11 +2012,27 @@ desk2d_rollback_check_outcome:
   StrCmp $Desk2DPreupdateSwapped "1" desk2d_rollback_mark_failed
   StrCmp $Desk2DUninstSwapped "1" desk2d_rollback_mark_failed
   StrCmp $Desk2DIsUpdateRun "1" 0 desk2d_rollback_check_missing_flag
-  IfFileExists "$INSTDIR\desk2d.exe" desk2d_rollback_check_uninst_present
-  IfFileExists "$INSTDIR\desk2d.exe.preupdate" desk2d_rollback_mark_failed
-desk2d_rollback_check_uninst_present:
-  IfFileExists "$INSTDIR\uninstall.exe" desk2d_rollback_check_missing_flag
-  IfFileExists "$INSTDIR\uninstall.exe.preupdate" desk2d_rollback_mark_failed
+  Push $0
+  System::Call 'kernel32::GetFileAttributesW(w "$INSTDIR\desk2d.exe") i .r0'
+  IntCmp $0 -1 desk2d_rollback_chk_main_pre
+  IntOp $0 $0 & 0x0410
+  IntCmp $0 0 desk2d_rollback_chk_uninst_live desk2d_rollback_chk_main_pre desk2d_rollback_chk_main_pre
+desk2d_rollback_chk_main_pre:
+  Pop $0
+  IfFileExists "$INSTDIR\desk2d.exe.preupdate" desk2d_rollback_mark_failed desk2d_rollback_chk_uninst_entry
+desk2d_rollback_chk_uninst_live:
+  Pop $0
+desk2d_rollback_chk_uninst_entry:
+  Push $0
+  System::Call 'kernel32::GetFileAttributesW(w "$INSTDIR\uninstall.exe") i .r0'
+  IntCmp $0 -1 desk2d_rollback_chk_uninst_pre
+  IntOp $0 $0 & 0x0410
+  IntCmp $0 0 desk2d_rollback_chk_uninst_ok desk2d_rollback_chk_uninst_pre desk2d_rollback_chk_uninst_pre
+desk2d_rollback_chk_uninst_pre:
+  Pop $0
+  IfFileExists "$INSTDIR\uninstall.exe.preupdate" desk2d_rollback_mark_failed desk2d_rollback_check_missing_flag
+desk2d_rollback_chk_uninst_ok:
+  Pop $0
 desk2d_rollback_check_missing_flag:
   StrCmp $Desk2DMissingExeAbort "1" 0 desk2d_rollback_restore_ver
   StrCpy $Desk2DMissingExeAbort ""
@@ -1983,7 +2192,7 @@ FunctionEnd
   ; File decompression modal dialog can ever run while holding desk2d.lck):
   ; 0. Acquire an exclusive cross-session directory lock file ($INSTDIR\desk2d.lck,
   ;    FILE_ATTRIBUTE_HIDDEN | FILE_FLAG_DELETE_ON_CLOSE; a power-loss leftover is reopened
-  ;    cleanly via CREATE_ALWAYS on the next run and deleted on close/uninstall).
+  ;    cleanly via OPEN_ALWAYS on the next run and deleted on close/uninstall).
   ; 1. During /UPDATE: re-validate under the lock that /DESK2D_TARGET, MANUPRODUCTKEY, and
   ;    Uninstall\Desk2D\InstallLocation all still match $INSTDIR (preflight rejections call
   ;    Desk2DReleaseUpdateLockOnly so existing files are never touched).
@@ -2056,10 +2265,11 @@ FunctionEnd
 
 desk2d_preinstall_acquire_lock:
   ; Acquire exclusive cross-session directory lock for EVERY install mode:
-  ; GENERIC_WRITE (0x40000000), dwShareMode=0 (exclusive), CREATE_ALWAYS (2),
+  ; GENERIC_WRITE (0x40000000), dwShareMode=0 (exclusive), OPEN_ALWAYS (4, compliant with
+  ; FILE_FLAG_OPEN_REPARSE_POINT and matching Rust OpenOptions::create(true)),
   ; FILE_ATTRIBUTE_HIDDEN (0x2) | FILE_FLAG_OPEN_REPARSE_POINT (0x00200000) |
   ; FILE_FLAG_DELETE_ON_CLOSE (0x04000000) = 0x04200002
-  System::Call 'kernel32::CreateFileW(w "$INSTDIR\desk2d.lck", i 0x40000000, i 0, p 0, i 2, i 0x04200002, p 0) p .r0 ?e'
+  System::Call 'kernel32::CreateFileW(w "$INSTDIR\desk2d.lck", i 0x40000000, i 0, p 0, i 4, i 0x04200002, p 0) p .r0 ?e'
   Pop $2
   IntCmp $0 -1 desk2d_preinstall_lockfile_err
   IntCmp $0 0 desk2d_preinstall_lockfile_err
@@ -2085,19 +2295,14 @@ desk2d_preinstall_acquire_lock:
   StrCmp $0 "1" desk2d_preinstall_txn_ok
   ; On /UPDATE runs, NEVER proceed past an unreconciled WAL (fail closed, preserving all backups & WAL).
   StrCmp $UpdateMode 1 desk2d_preinstall_txn_err
-  ; On manual (non-/UPDATE) setup runs, allow a full repair install that replaces & byte-verifies
-  ; BOTH desk2d.exe and uninstall.exe while preserving existing backups until POSTINSTALL confirms
-  ; both replacements! Verify desk2d.txn is a regular file (neither reparse point nor directory),
-  ; then atomically publish the fail-closed "REPAIR|<HKLM|HKCU>" marker so Rust startup recovery
-  ; can NEVER mis-restore a stale backup if this manual repair is interrupted partway through!
+  ; On manual (non-/UPDATE) setup runs, verify desk2d.txn is a regular file (neither reparse point
+  ; nor directory) and arm $Desk2DRepairMode = "1". We defer writing "REPAIR|<HKLM|HKCU>" until
+  ; Desk2DEnterRepairTxnIfNeeded (AFTER non-update version checks and CheckIfAppIsRunning succeed)
+  ; so cancelling or declining a downgrade never clobbers a self-healable PENDING/COMMITTED WAL!
   System::Call 'kernel32::GetFileAttributesW(w "$INSTDIR\desk2d.txn") i .r0'
   IntCmp $0 -1 desk2d_preinstall_txn_err
   IntOp $0 $0 & 0x0410
   IntCmp $0 0 0 desk2d_preinstall_txn_err desk2d_preinstall_txn_err
-  Push "REPAIR|$Desk2DActiveHiveTag"
-  Call Desk2DWriteTxnString
-  Pop $0
-  StrCmp $0 "1" 0 desk2d_preinstall_txn_err
   StrCpy $Desk2DRepairMode "1"
 desk2d_preinstall_txn_ok:
 
@@ -2206,8 +2411,13 @@ desk2d_preinstall_mutex_err:
 desk2d_preinstall_txn_err:
   Call Desk2DReleaseUpdateLockOnly
   IfSilent desk2d_preinstall_abort_pop
+  StrCmp $UpdateMode 1 0 desk2d_preinstall_txn_err_manual
   MessageBox MB_OK|MB_ICONEXCLAMATION \
     "Desk2D could not reconcile an earlier interrupted update transaction in the installation folder.$\r$\n$\r$\nPlease close all Desk2D windows and run the full Desk2D setup installer manually to repair your installation (do not delete recovery files manually)."
+  Goto desk2d_preinstall_abort_pop
+desk2d_preinstall_txn_err_manual:
+  MessageBox MB_OK|MB_ICONEXCLAMATION \
+    "Desk2D could not access or update the recovery transaction state in the installation folder (the file may be locked, a link/folder, or lack permissions).$\r$\n$\r$\nPlease close all Desk2D windows, restart Windows if needed, or uninstall Desk2D via Windows Settings -> Apps before reinstalling."
   Goto desk2d_preinstall_abort_pop
 
 desk2d_preinstall_untrusted_dir:
@@ -2613,6 +2823,34 @@ desk2d_swap_done:
   Pop $0
 !macroend
 
+!macro Desk2DEnterRepairTxnIfNeeded
+  ; Invoked in the manual (non-/UPDATE) install branch AFTER CheckIfAppIsRunning succeeds and
+  ; immediately BEFORE replacing any live binary. When PREINSTALL armed $Desk2DRepairMode = "1",
+  ; atomically publish the fail-closed "REPAIR|<HKLM|HKCU>" marker so Rust startup recovery can
+  ; NEVER mis-restore a stale backup if this manual repair is interrupted partway through.
+  StrCmp $Desk2DRepairMode "1" 0 desk2d_enter_repair_done
+  Push $0
+  System::Call 'kernel32::GetFileAttributesW(w "$INSTDIR\desk2d.txn") i .r0'
+  IntCmp $0 -1 desk2d_enter_repair_fail
+  IntOp $0 $0 & 0x0410
+  IntCmp $0 0 0 desk2d_enter_repair_fail desk2d_enter_repair_fail
+  Push "REPAIR|$Desk2DActiveHiveTag"
+  Call Desk2DWriteTxnString
+  Pop $0
+  StrCmp $0 "1" desk2d_enter_repair_pop
+desk2d_enter_repair_fail:
+  Pop $0
+  Call Desk2DReleaseUpdateLockOnly
+  IfSilent desk2d_enter_repair_abort
+  MessageBox MB_OK|MB_ICONEXCLAMATION \
+    "Desk2D could not update the recovery transaction state in the installation folder (the file may be locked, a link/folder, or lack permissions).$\r$\n$\r$\nPlease close all Desk2D windows, restart Windows if needed, or uninstall Desk2D via Windows Settings -> Apps before reinstalling."
+desk2d_enter_repair_abort:
+  Abort "Failed to enter manual repair transaction"
+desk2d_enter_repair_pop:
+  Pop $0
+desk2d_enter_repair_done:
+!macroend
+
 !macro NSIS_HOOK_POSTINSTALL
   ; Verify BOTH the installed $INSTDIR\desk2d.exe AND $INSTDIR\uninstall.exe are non-reparse,
   ; non-empty, and match $PLUGINSDIR\stage\ byte-for-byte while THIS installer still owns
@@ -2642,56 +2880,46 @@ desk2d_postinstall_verify_loop:
   ; Two-phase durable commit point (AFTER both desk2d.exe and uninstall.exe passed byte-for-byte
   ; verification, BEFORE any DeleteFileW call is ever issued!):
   ; 1. For /UPDATE runs: flush the active Uninstall\Desk2D registry key (RegFlushKey with
-  ;    KEY_QUERY_VALUE|KEY_SET_VALUE), verify live desk2d.exe == $Desk2DCommittedFileId, read live
-  ;    uninstall.exe 128-bit NTFS/ReFS File ID, and atomically overwrite & flush desk2d.txn with
-  ;    "COMMITTED|<HKLM|HKCU>|<53-char-main-ID>|<53-char-uninst-ID>" via Desk2DWriteTxnString.
-  ;    - If flush, ID verification, or COMMITTED write fails: ZERO backups or journals have been
+  ;    KEY_QUERY_VALUE|KEY_SET_VALUE), confirm live desk2d.exe 128-bit ID == $Desk2DCommittedFileId,
+  ;    compute SHA-256 content digests of BOTH live desk2d.exe AND live uninstall.exe via Windows
+  ;    CNG (bcrypt.dll), and atomically overwrite & flush desk2d.txn with the exact 144-byte
+  ;    "COMMITTED|<HKLM|HKCU>|<64-hex-main-sha256>|<64-hex-uninst-sha256>" record.
+  ;    - If flush, ID/hash check, or COMMITTED write fails: ZERO backups or journals have been
   ;      scheduled for deletion -> jump to desk2d_postinstall_verify_failed to roll back cleanly!
-  ; 2. For manual repair runs ($Desk2DRepairMode == "1"): flush the active Uninstall\Desk2D key and,
-  ;    on NTFS/ReFS volumes, upgrade REPAIR|<hive> to COMMITTED|<hive>|<main-ID>|<uninst-ID>
-  ;    BEFORE deleting .preupdate backups (or retain REPAIR|<hive> on non-NTFS until both backups
-  ;    are confirmed absent).
+  ; 2. For manual repair runs ($Desk2DRepairMode == "1"): flush the active Uninstall\Desk2D key and
+  ;    atomically upgrade REPAIR|<hive> to the exact 144-byte SHA-256 COMMITTED record (works on
+  ;    ALL filesystems; any flush/hash/write error fails closed, preserving REPAIR|<hive> & backups!).
   StrCmp $Desk2DIsUpdateRun "1" 0 desk2d_postinstall_non_update
   Call Desk2DFlushUninstallKey
   Pop $0
   StrCmp $0 "1" 0 desk2d_postinstall_verify_failed
-
   StrCmp $Desk2DCommittedFileId "" desk2d_postinstall_verify_failed
   Push "$INSTDIR\desk2d.exe"
   Call Desk2DGetFileId
   Pop $0
-  StrCmpS $0 $Desk2DCommittedFileId 0 desk2d_postinstall_verify_failed
-  Push "$INSTDIR\uninstall.exe"
-  Call Desk2DGetFileId
-  Pop $1
-  Push $1
-  Call Desk2DIsValidFileId
-  Pop $2
-  StrCmp $2 "1" 0 desk2d_postinstall_verify_failed
-  Push "COMMITTED|$Desk2DActiveHiveTag|$Desk2DCommittedFileId|$1"
-  Call Desk2DWriteTxnString
-  Pop $0
-  StrCmp $0 "1" desk2d_postinstall_cleanup_only desk2d_postinstall_verify_failed
+  StrCmpS $0 $Desk2DCommittedFileId desk2d_postinstall_write_committed desk2d_postinstall_verify_failed
 
 desk2d_postinstall_non_update:
   StrCmp $Desk2DRepairMode "1" 0 desk2d_postinstall_cleanup_only
   Call Desk2DFlushUninstallKey
   Pop $0
   StrCmp $0 "1" 0 desk2d_postinstall_verify_failed
+
+desk2d_postinstall_write_committed:
   Push "$INSTDIR\desk2d.exe"
-  Call Desk2DGetFileId
+  Call Desk2DHashFileSha256
   Pop $0
   Push $0
-  Call Desk2DIsValidFileId
+  Call Desk2DIsValidSha256
   Pop $2
-  StrCmp $2 "1" 0 desk2d_postinstall_cleanup_only
+  StrCmp $2 "1" 0 desk2d_postinstall_verify_failed
   Push "$INSTDIR\uninstall.exe"
-  Call Desk2DGetFileId
+  Call Desk2DHashFileSha256
   Pop $1
   Push $1
-  Call Desk2DIsValidFileId
+  Call Desk2DIsValidSha256
   Pop $2
-  StrCmp $2 "1" 0 desk2d_postinstall_cleanup_only
+  StrCmp $2 "1" 0 desk2d_postinstall_verify_failed
   Push "COMMITTED|$Desk2DActiveHiveTag|$0|$1"
   Call Desk2DWriteTxnString
   Pop $2
@@ -2810,7 +3038,7 @@ desk2d_postinstall_register:
 
   ; User declined: re-acquire lock and verify installation still exists before writing preference.
   Push $0
-  System::Call 'kernel32::CreateFileW(w "$INSTDIR\desk2d.lck", i 0x40000000, i 0, p 0, i 2, i 0x04200002, p 0) p .r0'
+  System::Call 'kernel32::CreateFileW(w "$INSTDIR\desk2d.lck", i 0x40000000, i 0, p 0, i 4, i 0x04200002, p 0) p .r0'
   IntCmp $0 -1 desk2d_assoc_relock_skip
   IntCmp $0 0 desk2d_assoc_relock_skip
   StrCpy $Desk2DUpdateLockHandle $0
@@ -2825,7 +3053,7 @@ desk2d_postinstall_register:
 
 desk2d_assoc_yes_relock:
   Push $0
-  System::Call 'kernel32::CreateFileW(w "$INSTDIR\desk2d.lck", i 0x40000000, i 0, p 0, i 2, i 0x04200002, p 0) p .r0'
+  System::Call 'kernel32::CreateFileW(w "$INSTDIR\desk2d.lck", i 0x40000000, i 0, p 0, i 4, i 0x04200002, p 0) p .r0'
   IntCmp $0 -1 desk2d_assoc_relock_skip
   IntCmp $0 0 desk2d_assoc_relock_skip
   StrCpy $Desk2DUpdateLockHandle $0
@@ -2894,7 +3122,8 @@ desk2d_postinstall_unlock_only:
   Push $1
   Push $2
   Push $3
-  System::Call 'kernel32::CreateFileW(w "$INSTDIR\desk2d.lck", i 0x40000000, i 0, p 0, i 2, i 0x04200002, p 0) p .r0 ?e'
+  ; OPEN_ALWAYS (4) complies with Win32 CreateFileW contract for FILE_FLAG_OPEN_REPARSE_POINT.
+  System::Call 'kernel32::CreateFileW(w "$INSTDIR\desk2d.lck", i 0x40000000, i 0, p 0, i 4, i 0x04200002, p 0) p .r0 ?e'
   Pop $2
   IntCmp $0 -1 desk2d_preuninstall_lock_err
   IntCmp $0 0 desk2d_preuninstall_lock_err
