@@ -110,8 +110,10 @@ export default {
           const left = point ? Math.max(0, x - Math.round(radius * dx)) : 0;
           const top = point ? Math.max(0, y - Math.round(radius * dy)) : 0;
           const right = point ? Math.min(canvas.width, x + Math.round(radius * dx)) : canvas.width;
-          const bottom = point ? Math.min(canvas.height, y + Math.round(radius * dy)) : canvas.height;
-          if (left >= right || top >= bottom || before.width !== canvas.width || before.height !== canvas.height) return 0;
+          // A command dock height change keeps the top of the drawing fixed.
+          // Compare a local sample within both canvases, even when their heights differ.
+          const bottom = point ? Math.min(canvas.height, before.height, y + Math.round(radius * dy)) : canvas.height;
+          if (left >= right || top >= bottom || before.width !== canvas.width || (!point && before.height !== canvas.height)) return 0;
           const w = right - left;
           const after = canvas.getContext('2d').getImageData(left, top, w, bottom - top).data;
           let changed = 0;
@@ -225,6 +227,7 @@ export default {
         assert(ins.length === 1 && ptNear(ins[0].position, { x: 3000, y: 0 }, 1e-6), `OSNAP endpoint missed: ${JSON.stringify(ins[0]?.position)}`);
         assert(near(Math.abs(ins[0].scaleX), 10) && near(Math.abs(ins[0].scaleY), 10), `Door not real size in mm: scale ${ins[0].scaleX}`);
         assert(await changedScenePixels(beforeStamp, { x: 3450, y: 780 }, 22) > 10, 'Stamped door swing was not painted');
+        await capture('TOOLPALETTES-stamped');
 
         // R rotates 90°, F flips; continuous stamping
         await moveWorld(1000, -800);
