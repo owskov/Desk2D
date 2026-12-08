@@ -592,6 +592,10 @@ const installerUrl = trimStr(get(config, 'downloads.installer.url'));
 const installerRedirectPath = trimStr(get(config, 'downloads.installer.redirectPath'));
 const installerSha = trimStr(get(config, 'downloads.installer.sha256Url'));
 const installerSrc = trimStr(get(config, 'downloads.installer.sourceUrl'));
+const storeCfg = get(config, 'downloads.microsoftStore') || {};
+const storeEnabled = storeCfg.enabled === true;
+const storeUrl = trimStr(storeCfg.url);
+const storeRedirectPath = trimStr(storeCfg.redirectPath);
 const rawContactEmail = get(config, 'author.contactEmail');
 const contactEmail = trimStr(rawContactEmail);
 const profileUrl = trimStr(get(config, 'author.profileUrl'));
@@ -618,6 +622,18 @@ const hasDirectContact = Boolean(issuesUrl || contactEmail || profileUrl);
 
 if (installerUrl && !hasPrimaryDl) {
   fail('site.config.json: "downloads.installer.url" cannot be set without "downloads.primary.url" (installer is an optional companion to the primary ZIP).');
+}
+if (typeof storeCfg.enabled !== 'undefined' && typeof storeCfg.enabled !== 'boolean') {
+  fail('site.config.json: "downloads.microsoftStore.enabled" must be a boolean.');
+}
+if (storeUrl && !validUrl(storeUrl)) {
+  fail(`site.config.json: "downloads.microsoftStore.url" must be an https:// URL or /root-relative path (got "${storeUrl}")`);
+}
+if (storeEnabled && !storeUrl) {
+  fail('site.config.json: "downloads.microsoftStore.url" is required when "downloads.microsoftStore.enabled" is true.');
+}
+if (storeEnabled && !hasPrimaryDl) {
+  fail('site.config.json: "downloads.microsoftStore.enabled" cannot be true without "downloads.primary.url".');
 }
 if (hasPrimaryDl && !primaryFileName) {
   fail('site.config.json: "downloads.primary.fileName" is required whenever "downloads.primary.url" is set.');
@@ -698,6 +714,17 @@ if (installerUrl) {
   registerDlTarget(`${installerSlug}-sha256`, installerSha);
 } else if (installerRedirectPath) {
   fail('site.config.json: "downloads.installer.redirectPath" cannot be set without "downloads.installer.url".');
+}
+if (hasPrimaryDl && storeUrl) {
+  const storeSlug = storeRedirectPath
+    ? (storeRedirectPath.match(DL_REDIRECT_RE)?.[1] || fail(`site.config.json: "downloads.microsoftStore.redirectPath" must match /dl/<slug> (got "${storeRedirectPath}")`))
+    : 'win-store';
+  if (storeSlug in downloadRedirectTargets && downloadRedirectTargets[storeSlug] !== storeUrl) {
+    fail(`site.config.json: duplicate download redirect slug "/dl/${storeSlug}"`);
+  }
+  registerDlTarget(storeSlug, storeUrl);
+} else if (storeRedirectPath && !storeUrl) {
+  fail('site.config.json: "downloads.microsoftStore.redirectPath" cannot be set without "downloads.microsoftStore.url".');
 }
 const allowedDlRedirectPaths = new Set(Object.keys(downloadRedirectTargets).map((slug) => `/dl/${slug}`));
 const dlTargetsFile = path.join(ROOT, 'functions', 'dl', 'targets.js');
@@ -874,6 +901,7 @@ const versionManifest = {
     da: h.da,
   })),
   downloads: {
+    ...(storeEnabled && downloadRedirectTargets['win-store'] ? { windowsStore: `${siteBase}/dl/win-store` } : {}),
     ...(downloadRedirectTargets['win-setup'] ? { windowsSetup: `${siteBase}/dl/win-setup` } : {}),
     ...(downloadRedirectTargets['win-portable'] ? { windowsPortable: `${siteBase}/dl/win-portable` } : {}),
     ...(downloadRedirectTargets['win-msi'] ? { windowsMsi: `${siteBase}/dl/win-msi` } : {}),
@@ -1059,6 +1087,7 @@ for (const file of files.filter((f) => f.endsWith('.html'))) {
         problems.push(`${rel(file)}: <${tag} ${k}="${v}"> points off-site`);
       } else if (/^(src|poster|data|action|formaction|background|manifest|xlink:href)$/.test(k) || (tag === 'link' && k === 'href') || /^data-(full|poster|poster-sm|src)$/.test(k) || (/^data-/.test(k) && /^[./]/.test(v))) {
         if (k === 'data-track-endpoint' && v === '/api/track') continue;
+        if (/^data-/.test(k) && allowedDlRedirectPaths.has(v.trim())) continue;
         checkLocal(`${rel(file)}: <${tag} ${k}>`, v, urlOf(file));
       } else if (/^(srcset|imagesrcset)$/.test(k)) {
         for (const part of v.split(',')) checkLocal(`${rel(file)}: <${tag} ${k}>`, part.trim().split(/\s+/)[0], urlOf(file));

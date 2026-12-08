@@ -468,4 +468,66 @@
     if (searchInput) searchInput.addEventListener('input', () => applySearch(false));
     applySearch(true);
   }
+
+  // ---- OS-adapted Hero CTA & Recommended Download card (pure client-side, zero cookies/storage/network) ----
+  const detectDesktopOs = () => {
+    const uad = navigator.userAgentData && navigator.userAgentData.platform ? String(navigator.userAgentData.platform) : '';
+    const plat = uad || String(navigator.platform || '');
+    const ua = String(navigator.userAgent || '');
+    const combined = `${plat} ${ua}`;
+    if (/android|iphone|ipad|ipod|mobile/i.test(combined)) return 'mobile';
+    if (/mac/i.test(plat) && navigator.maxTouchPoints > 1) return 'mobile';
+    if (/win/i.test(plat) || /windows/i.test(ua)) return 'windows';
+    if (/mac/i.test(plat) || /macintosh|mac os x/i.test(ua)) return 'macos';
+    if (/linux|x11|cros/i.test(plat) || /linux/i.test(ua)) return 'linux';
+    return 'unknown';
+  };
+
+  const detectedOs = detectDesktopOs();
+
+  const heroOsCta = document.querySelector('[data-os-hero-cta]');
+  if (heroOsCta) {
+    const key = detectedOs === 'windows' ? 'win' : (detectedOs === 'macos' ? 'mac' : (detectedOs === 'linux' ? 'linux' : 'fallback'));
+    const nextHref = heroOsCta.dataset[`${key}Href`];
+    const nextLabel = heroOsCta.dataset[`${key}Label`];
+    const nextTrack = heroOsCta.dataset[`${key}Track`];
+    const nextDownload = heroOsCta.dataset[`${key}Download`] === 'true';
+    const nextExternal = heroOsCta.dataset[`${key}External`] === 'true';
+    const nextIcon = heroOsCta.dataset[`${key}Icon`] || 'dl';
+    if (nextHref && nextLabel) {
+      heroOsCta.setAttribute('href', nextHref);
+      const labelEl = heroOsCta.querySelector('[data-os-cta-label]');
+      if (labelEl) labelEl.textContent = nextLabel;
+      if (nextTrack) heroOsCta.dataset.trackLabel = nextTrack;
+      if (nextDownload) heroOsCta.setAttribute('download', '');
+      else heroOsCta.removeAttribute('download');
+      if (nextExternal) {
+        heroOsCta.setAttribute('target', '_blank');
+        heroOsCta.setAttribute('rel', 'noopener');
+      } else {
+        heroOsCta.removeAttribute('target');
+        heroOsCta.removeAttribute('rel');
+      }
+      heroOsCta.querySelectorAll('[data-os-icon]').forEach((ico) => {
+        ico.hidden = ico.dataset.osIcon !== nextIcon;
+      });
+    }
+  }
+
+  const osRec = document.querySelector('[data-os-rec]');
+  if (osRec) {
+    const panels = Array.from(osRec.querySelectorAll('[data-os-panel]'));
+    const targetOs = (detectedOs === 'macos' || detectedOs === 'linux') ? detectedOs : 'windows';
+    if (panels.some((p) => p.dataset.osPanel === targetOs)) {
+      panels.forEach((p) => { p.hidden = p.dataset.osPanel !== targetOs; });
+    }
+  }
+
+  // Open the collapsible "Other downloads" section when triggered from the 3-point guide
+  document.querySelectorAll('[data-open-other-downloads]').forEach((trigger) => {
+    trigger.addEventListener('click', () => {
+      const details = document.getElementById('other-downloads');
+      if (details && details.tagName === 'DETAILS') details.open = true;
+    });
+  });
 })();

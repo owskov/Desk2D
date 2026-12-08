@@ -25,6 +25,12 @@
     "license": "GPL-3.0-or-later"
   },
   "downloads": {
+    "microsoftStore": {
+      "enabled": false,
+      "storeId": "9PDX50LBDZB5",
+      "url": "https://apps.microsoft.com/detail/9PDX50LBDZB5",
+      "redirectPath": "/dl/win-store"
+    },
     "primary": {
       "label": "Windows Installer (x64)",
       "labelDa": "Windows-installationspakke (x64)",

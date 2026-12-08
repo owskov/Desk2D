@@ -10,5 +10,6 @@ export const DOWNLOAD_TARGETS = Object.freeze({
   "linux-deb": "https://github.com/owskov/Desk2D/releases/download/v1.0.0-beta.7/Desk2D-v1.0.0-beta.7-linux-amd64.deb",
   "sha256sums": "https://github.com/owskov/Desk2D/releases/download/v1.0.0-beta.7/SHA256SUMS.txt",
   "win-portable": "https://github.com/owskov/Desk2D/releases/download/v1.0.0-beta.7/Desk2D-v1.0.0-beta.7-win-x64.zip",
-  "win-portable-sha256": "https://github.com/owskov/Desk2D/releases/download/v1.0.0-beta.7/Desk2D-v1.0.0-beta.7-win-x64.zip.sha256"
+  "win-portable-sha256": "https://github.com/owskov/Desk2D/releases/download/v1.0.0-beta.7/Desk2D-v1.0.0-beta.7-win-x64.zip.sha256",
+  "win-store": "https://apps.microsoft.com/detail/9PDX50LBDZB5"
 });
