@@ -188,11 +188,17 @@ export function isFullEllipseSweep(start: number, end: number, eps = 1e-6): bool
   return ((raw % TWO_PI) + TWO_PI) % TWO_PI >= TWO_PI - eps;
 }
 
+/** Use the raw parameters so even a short arc crossing zero keeps its full sweep. */
+export function ellipseArcSweep(start: number, end: number): number {
+  const sweep = (end - start) % TWO_PI;
+  return sweep <= 0 ? sweep + TWO_PI : sweep;
+}
+
 export function sampleEllipse(el: Ellipse2D, segments = 72): Point2D[] {
   const start = el.startAngle ?? 0;
   const end = el.endAngle ?? TWO_PI;
   const isFull = (el.startAngle === undefined && el.endAngle === undefined) || isFullEllipseSweep(start, end);
-  const sweep = isFull ? TWO_PI : arcSweepCCW(start, end);
+  const sweep = isFull ? TWO_PI : ellipseArcSweep(start, end);
   const n = Math.max(16, Math.round((sweep / TWO_PI) * segments));
   const pts: Point2D[] = [];
   for (let i = 0; i <= n; i++) {
