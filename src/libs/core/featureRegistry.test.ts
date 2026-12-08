@@ -5,8 +5,12 @@ import {
   FEATURE_GRADUATION_POLICY,
   FEATURE_REGISTRY,
   FeatureGroupSpec,
+  filterVisibleRibbonTabs,
+  getEffectiveRibbonTabs,
   getFeatureForCommand,
   getFeatureGraduationSummary,
+  getRibbonTabLabel,
+  getRibbonTabSummary,
   getVisibleRibbonTabs,
   getVisibleRibbonTabsForSpecs,
   isCommandInPreview,
@@ -197,6 +201,24 @@ describe('Feature Maturity & Graduation Registry', () => {
         actual,
         `Ribbon.tsx feat('${spec.id}') tabs [${actual.join(', ')}] drifted from featureRegistry.ts ribbonTabs [${declared.join(', ')}]`,
       ).toEqual(declared);
+    }
+  });
+
+  it('filters hidden top-menu tabs cleanly while guaranteeing at least one visible tab and localized labels', () => {
+    const core = getVisibleRibbonTabs(false);
+    expect(filterVisibleRibbonTabs(core, [])).toEqual(core);
+    expect(filterVisibleRibbonTabs(core, ['insert', 'annotate', 'view', 'output'])).toEqual(['home', 'tools']);
+    // Fallback to 'home' if every available tab is marked hidden
+    expect(filterVisibleRibbonTabs(core, core)).toEqual(['home']);
+    // Newly revealed preview tabs remain visible unless explicitly hidden
+    expect(getEffectiveRibbonTabs(true, ['insert', 'output'])).toEqual([
+      'home', 'annotate', 'parametric', 'view', 'tools', 'poweredit',
+    ]);
+    for (const tab of RIBBON_TAB_ORDER) {
+      expect(getRibbonTabLabel(tab, 'en').length).toBeGreaterThan(0);
+      expect(getRibbonTabLabel(tab, 'da').length).toBeGreaterThan(0);
+      expect(getRibbonTabSummary(tab, 'en').length).toBeGreaterThan(0);
+      expect(getRibbonTabSummary(tab, 'da').length).toBeGreaterThan(0);
     }
   });
 });

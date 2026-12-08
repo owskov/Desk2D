@@ -7,12 +7,16 @@ import {
   DefaultDrawingFormat,
   DrawingSettings,
   FeatureGroupId,
+  filterVisibleRibbonTabs,
   formatRibbonButtonTitle,
   formatPowerEditTooltip,
+  getRibbonTabLabel,
+  getRibbonTabSummary,
   getVisibleRibbonTabs,
   hasActionableAppUpdate,
   isFeatureEnabled,
   RibbonTabId,
+  setRibbonTabVisibility,
   tUi,
 } from '@core/index';
 import { CadIcon } from './CadIcons';
@@ -297,6 +301,8 @@ interface RibbonProps {
   showAiPanel: boolean;
   aiEnabled?: boolean;
   showPreviewFeatures?: boolean;
+  hiddenRibbonTabs?: readonly RibbonTabId[];
+  onUpdateHiddenRibbonTabs?: (hiddenTabs: RibbonTabId[]) => void;
   quickMeasureActive: boolean;
   onRunCommand: (cmd: string) => void;
   onUndo: () => void;
@@ -352,16 +358,71 @@ export const Ribbon: React.FC<RibbonProps> = React.memo((props) => {
   const [fileMenuOpen, setFileMenuOpen] = useState(false);
   const [fileMenuAnchor, setFileMenuAnchor] = useState<DOMRect | null>(null);
   const fileMenuBtnRef = useRef<HTMLButtonElement>(null);
+  const [tabMenuOpen, setTabMenuOpen] = useState(false);
+  const [tabMenuPos, setTabMenuPos] = useState<{ top: number; left: number } | null>(null);
+  const tabCustomizeBtnRef = useRef<HTMLButtonElement>(null);
+  const tabMenuRef = useRef<HTMLDivElement>(null);
   const { doc, activeCommand, onRunCommand } = props;
   const aiEnabled = COMPILE_ENABLE_AI && props.aiEnabled !== false;
   const showPreview = props.showPreviewFeatures === true;
-  const visibleTabs = useMemo(() => getVisibleRibbonTabs(showPreview), [showPreview]);
-  const activeTab: RibbonTab = visibleTabs.includes(tab) ? tab : 'home';
+  const hiddenRibbonTabs = props.hiddenRibbonTabs ?? [];
+  const availableTabs = useMemo(() => getVisibleRibbonTabs(showPreview), [showPreview]);
+  const visibleTabs = useMemo(
+    () => filterVisibleRibbonTabs(availableTabs, hiddenRibbonTabs),
+    [availableTabs, hiddenRibbonTabs],
+  );
+  const visibleTabSet = useMemo(() => new Set<RibbonTab>(visibleTabs), [visibleTabs]);
+  const hiddenAvailableCount = availableTabs.length - visibleTabs.length;
+  const activeTab: RibbonTab = visibleTabs.includes(tab) ? tab : (visibleTabs[0] ?? 'home');
   useEffect(() => {
     if (!visibleTabs.includes(tab)) {
-      setTab('home');
+      setTab(visibleTabs[0] ?? 'home');
     }
   }, [tab, visibleTabs]);
+  useEffect(() => {
+    if (!tabMenuOpen) return;
+    const onPointerDown = (e: MouseEvent) => {
+      const target = e.target as HTMLElement | null;
+      if (tabMenuRef.current?.contains(target)) return;
+      if (target?.closest('[data-testid="ribbon-tabs-customize-btn"]')) return;
+      setTabMenuOpen(false);
+    };
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        e.preventDefault();
+        e.stopPropagation();
+        setTabMenuOpen(false);
+      }
+    };
+    const onResize = () => setTabMenuOpen(false);
+    window.addEventListener('mousedown', onPointerDown, true);
+    window.addEventListener('keydown', onKeyDown, true);
+    window.addEventListener('resize', onResize);
+    return () => {
+      window.removeEventListener('mousedown', onPointerDown, true);
+      window.removeEventListener('keydown', onKeyDown, true);
+      window.removeEventListener('resize', onResize);
+    };
+  }, [tabMenuOpen]);
+  const openTabMenuAt = (anchorX: number, anchorBottom: number) => {
+    const menuWidth = 286;
+    const vw = typeof window !== 'undefined' ? window.innerWidth : 1280;
+    const left = Math.max(8, Math.min(anchorX, vw - menuWidth - 8));
+    setTabMenuPos({ top: anchorBottom + 4, left });
+    setTabMenuOpen(true);
+  };
+  const toggleTabMenu = () => {
+    if (tabMenuOpen) {
+      setTabMenuOpen(false);
+      return;
+    }
+    const rect = tabCustomizeBtnRef.current?.getBoundingClientRect();
+    if (rect) {
+      openTabMenuAt(rect.right - 286, rect.bottom);
+    } else {
+      openTabMenuAt(240, 34);
+    }
+  };
   const feat = (id: FeatureGroupId) => isFeatureEnabled(id, showPreview);
   const narrowRibbon = useNarrowRibbon();
   const uiLang: AppLanguage = props.uiLang ?? 'en';
@@ -484,19 +545,18 @@ export const Ribbon: React.FC<RibbonProps> = React.memo((props) => {
         </div>
 
         {/* Ribbon Tabs */}
-        <nav className="cad-ribbon-tabs" aria-label="Ribbon Tabs">
+        <nav
+          className="cad-ribbon-tabs"
+          aria-label="Ribbon Tabs"
+          onContextMenu={(e) => {
+            if (!props.onUpdateHiddenRibbonTabs) return;
+            e.preventDefault();
+            const navRect = e.currentTarget.getBoundingClientRect();
+            openTabMenuAt(e.clientX, navRect.bottom);
+          }}
+        >
           {visibleTabs.map((t) => {
-            const daTabLabels: Record<RibbonTab, string> = {
-              home: 'Start',
-              insert: 'Indsæt',
-              annotate: 'Annotation',
-              parametric: 'Parametrisk',
-              view: 'Visning',
-              tools: 'Værktøjer',
-              poweredit: 'Power Edit',
-              output: 'Output',
-            };
-            const lbl = props.uiLang === 'da' ? daTabLabels[t] : t === 'poweredit' ? 'Power Edit' : t.charAt(0).toUpperCase() + t.slice(1);
+            const lbl = getRibbonTabLabel(t, uiLang);
             return (
               <RibbonTabButton
                 key={t}
@@ -510,6 +570,37 @@ export const Ribbon: React.FC<RibbonProps> = React.memo((props) => {
               />
             );
           })}
+          {props.onUpdateHiddenRibbonTabs && (
+            <button
+              ref={tabCustomizeBtnRef}
+              type="button"
+              data-testid="ribbon-tabs-customize-btn"
+              className={`ribbon-tabs-customize-btn ${tabMenuOpen ? 'active' : ''} ${hiddenAvailableCount > 0 ? 'has-hidden' : ''}`}
+              aria-haspopup="menu"
+              aria-expanded={tabMenuOpen}
+              aria-label={tUi('ribbon.customize.buttonTitle', uiLang)}
+              title={
+                hiddenAvailableCount > 0
+                  ? `${tUi('ribbon.customize.buttonTitle', uiLang)} (${hiddenAvailableCount} ${uiLang === 'da' ? 'skjult' : 'hidden'})`
+                  : tUi('ribbon.customize.buttonTitle', uiLang)
+              }
+              onClick={toggleTabMenu}
+            >
+              <svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" aria-hidden="true">
+                <line x1="2.5" y1="4" x2="13.5" y2="4" />
+                <circle cx="5.5" cy="4" r="1.5" fill="currentColor" stroke="none" />
+                <line x1="2.5" y1="8" x2="13.5" y2="8" />
+                <circle cx="10.5" cy="8" r="1.5" fill="currentColor" stroke="none" />
+                <line x1="2.5" y1="12" x2="13.5" y2="12" />
+                <circle cx="6.5" cy="12" r="1.5" fill="currentColor" stroke="none" />
+              </svg>
+              {hiddenAvailableCount > 0 && (
+                <span className="ribbon-customize-dot" data-testid="ribbon-tabs-hidden-count" aria-hidden="true">
+                  +{hiddenAvailableCount}
+                </span>
+              )}
+            </button>
+          )}
         </nav>
 
         <div className="cad-topbar-right">
@@ -1505,6 +1596,68 @@ export const Ribbon: React.FC<RibbonProps> = React.memo((props) => {
         onCloseSavedTabs={props.onCloseSavedTabs}
         onCloseAllTabs={props.onCloseAllTabs}
       />
+      {tabMenuOpen && tabMenuPos && props.onUpdateHiddenRibbonTabs && (
+        <div
+          ref={tabMenuRef}
+          className="ribbon-tabs-customize-menu"
+          data-testid="ribbon-tabs-customize-menu"
+          role="dialog"
+          aria-label={tUi('ribbon.customize.title', uiLang)}
+          style={{ top: tabMenuPos.top, left: tabMenuPos.left }}
+        >
+          <div className="ribbon-customize-header">
+            <span className="ribbon-customize-title">{tUi('ribbon.customize.title', uiLang)}</span>
+            <span className="ribbon-customize-count">
+              {visibleTabs.length}/{availableTabs.length}
+            </span>
+          </div>
+          <p className="ribbon-customize-subtitle">{tUi('ribbon.customize.subtitle', uiLang)}</p>
+          <div className="ribbon-customize-list">
+            {availableTabs.map((t) => {
+              const isVisible = visibleTabSet.has(t);
+              const isLastVisible = isVisible && visibleTabs.length <= 1;
+              return (
+                <label
+                  key={t}
+                  className={`ribbon-customize-row ${isVisible ? 'is-on' : 'is-off'} ${isLastVisible ? 'is-locked' : ''}`}
+                  title={isLastVisible ? tUi('ribbon.customize.lastTabHint', uiLang) : undefined}
+                >
+                  <input
+                    type="checkbox"
+                    data-testid={`ribbon-customize-toggle-${t}`}
+                    checked={isVisible}
+                    disabled={isLastVisible}
+                    onChange={(e) => {
+                      const next = setRibbonTabVisibility(
+                        hiddenRibbonTabs,
+                        t,
+                        e.target.checked,
+                        availableTabs,
+                      );
+                      props.onUpdateHiddenRibbonTabs?.(next);
+                    }}
+                  />
+                  <span className="ribbon-customize-text">
+                    <span className="ribbon-customize-name">{getRibbonTabLabel(t, uiLang)}</span>
+                    <span className="ribbon-customize-desc">{getRibbonTabSummary(t, uiLang)}</span>
+                  </span>
+                </label>
+              );
+            })}
+          </div>
+          <div className="ribbon-customize-footer">
+            <button
+              type="button"
+              className="mini-btn"
+              data-testid="ribbon-customize-show-all"
+              disabled={hiddenAvailableCount === 0}
+              onClick={() => props.onUpdateHiddenRibbonTabs?.([])}
+            >
+              {tUi('ribbon.customize.showAll', uiLang)}
+            </button>
+          </div>
+        </div>
+      )}
     </header>
     </RibbonToolContext.Provider>
   );

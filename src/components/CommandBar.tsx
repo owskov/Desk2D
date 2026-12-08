@@ -4,12 +4,13 @@ import {
   filterCommandAutocompleteSuggestions,
   formatCommandAliasHint,
   formatCommandHintTooltip,
-  getVisibleRibbonTabs,
+  getEffectiveRibbonTabs,
   isCommandInPreview,
   isCommandVisibleInUi,
   isFeatureEnabled,
   isShortPrefixOfOtherCommand,
   resolveCliRibbonTarget,
+  RibbonTabId,
   searchCommands,
   tUi,
   VerifiedAutocompleteSuggestion,
@@ -34,6 +35,7 @@ interface CommandBarProps {
   lispCommands?: Record<string, string>;
   uiLang?: AppLanguage;
   showPreviewFeatures?: boolean;
+  hiddenRibbonTabs?: readonly RibbonTabId[];
   aiEnabled?: boolean;
   inputRef: React.RefObject<HTMLInputElement | null>;
   historyExpanded?: boolean;
@@ -52,6 +54,7 @@ export const CommandBar: React.FC<CommandBarProps> = ({
   lispCommands,
   uiLang = 'en',
   showPreviewFeatures = false,
+  hiddenRibbonTabs,
   aiEnabled = false,
   inputRef,
   historyExpanded = false,
@@ -76,7 +79,10 @@ export const CommandBar: React.FC<CommandBarProps> = ({
 
   const learningEnabled = useCommandLearningEnabled();
   const cliHint = useCliCommandHint();
-  const visibleTabs = useMemo(() => getVisibleRibbonTabs(showPreviewFeatures), [showPreviewFeatures]);
+  const visibleTabs = useMemo(
+    () => getEffectiveRibbonTabs(showPreviewFeatures, hiddenRibbonTabs),
+    [showPreviewFeatures, hiddenRibbonTabs],
+  );
 
   const scriptingVisible = isFeatureEnabled('automation_scripting', showPreviewFeatures);
   const isLispExpr = !activeCommand && text.trim().startsWith('(');
