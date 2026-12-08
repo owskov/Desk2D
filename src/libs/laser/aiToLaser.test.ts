@@ -2268,5 +2268,190 @@ describe('AI-to-Laser Studio Engine (aiToLaser.ts)', () => {
       expect(outEnt.type).toBe('polyline');
       if (outEnt.type === 'polyline') expect(outEnt.vertices.length).toBe(2);
     }
+
+    // 36. Neon R15 P1-1 + Sol R15 P1-1: Dead 2-core component (2-way dup, 3-way dup, or 0-area collinear triangle)
+    // listed BEFORE a valid lollipop box NEVER aborts Phase 1 for other components on the layer!
+    for (const deadPrefix of [
+      [mkLine(0, 0, 20, 0), mkLine(0, 0, 20, 0)],
+      [mkLine(0, 0, 20, 0), mkLine(0, 0, 20, 0), mkLine(0, 0, 20, 0)],
+      [mkLine(0, 0, 10, 0), mkLine(10, 0, 20, 0), mkLine(20, 0, 0, 0)],
+    ]) {
+      const deadCompDoc = createBlankDocument('DeadCompBeforeBox', 'mm');
+      deadCompDoc.entities = [
+        ...deadPrefix,
+        mkLine(50, 0, 60, 0), // dangling slit
+        mkLine(60, 0, 70, 0), mkLine(70, 0, 70, 10), mkLine(70, 10, 60, 10), mkLine(60, 10, 60, 0),
+      ];
+      const dAuto = prepareAiForLaser(deadCompDoc, getAiLaserPreset('auto'));
+      expect(dAuto.ready).toBe(true);
+      expect(dAuto.cutEntities.length).toBe(1);
+      const dCutOnly = prepareAiForLaser(deadCompDoc, getAiLaserPreset('cut-only'));
+      expect(dCutOnly.ready).toBe(true);
+      expect(dCutOnly.cutEntities.length).toBe(1);
+    }
+
+    // 37. Sol R15 P1-2: Nearly closed single-polyline contour (0.1 mm gap) + touching external stem is NEVER stolen!
+    const nearClosedStemDoc = createBlankDocument('NearClosedPolyStem', 'mm');
+    nearClosedStemDoc.entities = [
+      mkLine(-10, 0, 0, 0),
+      {
+        id: createId(),
+        type: 'polyline',
+        layer: '0',
+        color: '#ef4444',
+        linetype: 'CONTINUOUS',
+        lineweight: 0.1,
+        ltscale: 1,
+        visible: true,
+        closed: false,
+        vertices: [{ x: 0, y: 0 }, { x: 10, y: 0 }, { x: 10, y: 10 }, { x: 0, y: 10 }, { x: 0, y: 0.1 }],
+      },
+    ];
+    const ncsAuto = prepareAiForLaser(nearClosedStemDoc, getAiLaserPreset('auto'));
+    expect(ncsAuto.ready).toBe(true);
+    expect(ncsAuto.cutEntities.length).toBe(1);
+    expect(ncsAuto.scoreEntities.length).toBe(1);
+    expect(ncsAuto.stats.microGapsClosed).toBe(1);
+    const ncsCutOnly = prepareAiForLaser(nearClosedStemDoc, getAiLaserPreset('cut-only'));
+    expect(ncsCutOnly.ready).toBe(true);
+    expect(ncsCutOnly.cutEntities.length).toBe(1);
+    expect(ncsCutOnly.stats.microGapsClosed).toBe(1);
+
+    // 38. Sol R15 P1-3: Two boxes sharing ONE physical common edge (7 lines) preserve BOTH closed CUT faces (20 mm width)!
+    const shared7Coords: Array<[number, number, number, number]> = [
+      [0, 0, 10, 0], [10, 0, 10, 10], [10, 10, 0, 10], [0, 10, 0, 0],
+      [10, 0, 20, 0], [20, 0, 20, 10], [20, 10, 10, 10],
+    ];
+    const shared7Doc = createBlankDocument('SharedEdge7Lines', 'mm');
+    shared7Doc.entities = shared7Coords.map(([x1, y1, x2, y2]) => mkLine(x1, y1, x2, y2));
+    for (const preset of ['auto', 'cut-only'] as const) {
+      const s7Res = prepareAiForLaser(shared7Doc, getAiLaserPreset(preset));
+      expect(s7Res.ready).toBe(true);
+      expect(s7Res.cutEntities.length).toBe(2);
+      expect(s7Res.scoreEntities.length).toBe(0);
+      expect(s7Res.stats.widthMm).toBeCloseTo(20, 1);
+    }
+
+    // 39. Neon R15 P1-2 + Sol R15 P1-4: Exact duplicate open arcs (odd bulgeArcPoints sampling) NEVER fuse into double-burn hairpins!
+    const mkArcEnt = (cx: number, cy: number, r: number, startDeg: number, endDeg: number): CadEntity => ({
+      id: createId(),
+      type: 'arc',
+      layer: '0',
+      color: '#ef4444',
+      linetype: 'CONTINUOUS',
+      lineweight: 0.1,
+      ltscale: 1,
+      visible: true,
+      center: { x: cx, y: cy },
+      radius: r,
+      startAngle: (startDeg * Math.PI) / 180,
+      endAngle: (endDeg * Math.PI) / 180,
+      clockwise: false,
+    });
+    const dupArcDoc = createBlankDocument('DupOddArc', 'mm');
+    dupArcDoc.entities = [makeRectPolyline(-50, -50, 100, 100, '0', '#ef4444'), mkArcEnt(0, 0, 10, 0, 50), mkArcEnt(0, 0, 10, 0, 50)];
+    const dupArcRes = prepareAiForLaser(dupArcDoc, getAiLaserPreset('auto'));
+    expect(dupArcRes.ready).toBe(true);
+    expect(dupArcRes.stats.duplicatesRemoved).toBe(1);
+    expect(dupArcRes.scoreEntities.length).toBe(1);
+
+    const solArcDupDoc = createBlankDocument('SolBulgeArcDup', 'mm');
+    solArcDupDoc.entities = [
+      {
+        id: createId(), type: 'polyline', layer: '0', color: '#ef4444', linetype: 'CONTINUOUS', lineweight: 0.1, ltscale: 1, visible: true, closed: false,
+        vertices: [{ x: 0, y: 0, bulge: 0.5 }, { x: 20, y: 0 }, { x: 30, y: 0 }],
+      },
+      {
+        id: createId(), type: 'polyline', layer: '0', color: '#ef4444', linetype: 'CONTINUOUS', lineweight: 0.1, ltscale: 1, visible: true, closed: false,
+        vertices: [{ x: 0, y: 0, bulge: 0.5 }, { x: 20, y: 0 }],
+      },
+    ];
+    const solArcDupRes = prepareAiForLaser(solArcDupDoc, { ...getAiLaserPreset('auto'), openOutsideAction: 'keep-cut' });
+    expect(solArcDupRes.stats.duplicatesRemoved).toBe(1);
+    expect(solArcDupRes.cutEntities.length).toBe(1);
+    if (solArcDupRes.cutEntities[0].type === 'polyline') {
+      expect(solArcDupRes.cutEntities[0].vertices.length).toBe(3);
+    }
+
+    // 40. Sol R15 P2-5: Loose-line symmetric self-intersecting bowtie reaches repairSelfIntersections -> 2 triangular CUT faces!
+    const bowtieDoc = createBlankDocument('LooseBowtie', 'mm');
+    bowtieDoc.entities = [mkLine(0, 0, 10, 10), mkLine(10, 10, 0, 10), mkLine(0, 10, 10, 0), mkLine(10, 0, 0, 0)];
+    const bowtieRes = prepareAiForLaser(bowtieDoc, getAiLaserPreset('auto'));
+    expect(bowtieRes.ready).toBe(true);
+    expect(bowtieRes.cutEntities.length).toBe(2);
+    expect(bowtieRes.scoreEntities.length).toBe(0);
+    expect(bowtieRes.stats.selfIntersectionsRepaired).toBe(1);
+
+    // 41. Neon R15 P2-3 + Sol R15 P2-6: Tight collinearity guard preserves valid sharp acute corners (4.29 deg & 0.023 deg)!
+    const sharpTriDoc = createBlankDocument('SharpTri4deg', 'mm');
+    sharpTriDoc.entities = [mkLine(0, 0, 20, 0.5), mkLine(20, 0.5, 2, -0.1), mkLine(2, -0.1, 0, 0)];
+    const sharpTriRes = prepareAiForLaser(sharpTriDoc, getAiLaserPreset('auto'));
+    expect(sharpTriRes.ready).toBe(true);
+    expect(sharpTriRes.cutEntities.length).toBe(1);
+    expect(sharpTriRes.scoreEntities.length).toBe(0);
+
+    const ultraNarrowDoc = createBlankDocument('UltraNarrowDiamond', 'mm');
+    ultraNarrowDoc.entities = [
+      mkLine(0, 0, 100, 0.02), mkLine(100, 0.02, 200, 0), mkLine(200, 0, 100, -0.02), mkLine(100, -0.02, 0, 0),
+    ];
+    const ultraRes = prepareAiForLaser(ultraNarrowDoc, {
+      ...getAiLaserPreset('auto'),
+      joinToleranceMm: 0.01,
+      closeMicroGapMm: 0,
+      removeDuplicates: false,
+      removeMicroSegmentsMm: 0,
+      curveMode: 'exact',
+      mergeOverlappingCuts: 'off',
+    });
+    expect(ultraRes.ready).toBe(true);
+    expect(ultraRes.cutEntities.length).toBe(1);
+    expect(ultraRes.scoreEntities.length).toBe(0);
+
+    // 42. Neon R15 P2-1: Symmetrical internal V-creases touching ANY edge (top/right/bottom/left) route INSIDE,
+    // while external V-lines touching ANY edge route OUTSIDE!
+    const internalVs: Array<Array<{ x: number; y: number }>> = [
+      [{ x: 10, y: 50 }, { x: 50, y: 0 }, { x: 90, y: 50 }],
+      [{ x: 50, y: 10 }, { x: 0, y: 30 }, { x: 50, y: 50 }],
+      [{ x: 10, y: 10 }, { x: 50, y: 60 }, { x: 90, y: 10 }],
+      [{ x: 50, y: 10 }, { x: 100, y: 30 }, { x: 50, y: 50 }],
+    ];
+    for (const verts of internalVs) {
+      const vDoc = createBlankDocument('InternalVCrease', 'mm');
+      vDoc.entities = [
+        makeRectPolyline(0, 0, 100, 60, '0', '#ef4444'),
+        { id: createId(), type: 'polyline', layer: '0', color: '#ef4444', linetype: 'CONTINUOUS', lineweight: 0.1, ltscale: 1, visible: true, closed: false, vertices: verts },
+      ];
+      const vRes = prepareAiForLaser(vDoc, { ...getAiLaserPreset('cut-only'), openInsideAction: 'score', openOutsideAction: 'ignore' });
+      expect(vRes.scoreEntities.length).toBe(1);
+      expect(vRes.stats.ignoredCount).toBe(0);
+    }
+    const externalVs: Array<Array<{ x: number; y: number }>> = [
+      [{ x: 10, y: -30 }, { x: 50, y: 0 }, { x: 90, y: -30 }],
+      [{ x: -30, y: 10 }, { x: 0, y: 30 }, { x: -30, y: 50 }],
+      [{ x: 10, y: 90 }, { x: 50, y: 60 }, { x: 90, y: 90 }],
+      [{ x: 130, y: 10 }, { x: 100, y: 30 }, { x: 130, y: 50 }],
+    ];
+    for (const verts of externalVs) {
+      const evDoc = createBlankDocument('ExternalVLine', 'mm');
+      evDoc.entities = [
+        makeRectPolyline(0, 0, 100, 60, '0', '#ef4444'),
+        { id: createId(), type: 'polyline', layer: '0', color: '#ef4444', linetype: 'CONTINUOUS', lineweight: 0.1, ltscale: 1, visible: true, closed: false, vertices: verts },
+      ];
+      const evRes = prepareAiForLaser(evDoc, { ...getAiLaserPreset('cut-only'), openInsideAction: 'score', openOutsideAction: 'ignore' });
+      expect(evRes.scoreEntities.length).toBe(0);
+      expect(evRes.stats.ignoredCount).toBe(1);
+    }
+
+    // 43. Neon R15 P2-2: Open arc duplicate on closed circle is removed across ALL curveToleranceMm (0.02..0.25)!
+    const circArcDoc = createBlankDocument('CirclePlusDupArc', 'mm');
+    circArcDoc.entities = [
+      { id: createId(), type: 'circle', layer: '0', color: '#ef4444', linetype: 'CONTINUOUS', lineweight: 0.1, ltscale: 1, visible: true, center: { x: 0, y: 0 }, radius: 100 },
+      mkArcEnt(0, 0, 100, 17, 107),
+    ];
+    for (const tol of [0.02, 0.05, 0.10, 0.15, 0.25]) {
+      const caRes = prepareAiForLaser(circArcDoc, { ...getAiLaserPreset('auto'), curveToleranceMm: tol });
+      expect(caRes.stats.duplicatesRemoved).toBe(1);
+      expect(caRes.scoreEntities.length).toBe(0);
+    }
   });
 });
