@@ -410,7 +410,7 @@ export const CommandBar: React.FC<CommandBarProps> = ({
       </div>
 
       {/* Prompt + Clickable Option Chips + Input */}
-      <div className="cli-input-row">
+      <div className={activeCommand ? 'cli-input-row cli-input-row-active' : 'cli-input-row'}>
         <span className="cli-prompt" data-testid="cli-prompt">
           {activeCommand
             ? activeCommand.prompt
