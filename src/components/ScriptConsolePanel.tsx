@@ -69,7 +69,7 @@ export const SCRIPT_LANG_INFO: Record<ScriptLang, { tab: string; ext: string; he
     tab: 'LISP (.lsp)',
     ext: '.lsp',
     help: 'scripts-lisp',
-    intro: 'AutoCAD-style LISP: loops, maths and your own commands with (defun c:NAME …).',
+    intro: 'Classic CAD LISP: loops, maths and your own commands with (defun c:NAME …).',
     run: 'Run LISP',
   },
   js: {

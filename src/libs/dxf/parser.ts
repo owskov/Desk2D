@@ -2786,27 +2786,19 @@ export function parseDxfWithStats(
   const skipped = { count: 0, types: new Set<string>() };
   const docBudget = createDxfExpansionBudget();
 
-  // Scan top-level group 999 comments for Free2dCad layout sheet metadata
+  // Read current and legacy layout metadata from top-level group 999 comments.
   for (const p of pairs) {
     if (p.code !== 999) continue;
-    if (p.value.startsWith('FREE2DCAD_LAYOUTS:')) {
-      try {
-        const parsed = JSON.parse(decodeAutoCadText(p.value.slice('FREE2DCAD_LAYOUTS:'.length)));
-        if (parsed && Array.isArray(parsed.layouts) && parsed.layouts.length > 0) {
-          storedLayoutMeta = parsed;
-        }
-      } catch {
-        // Ignore malformed comment metadata
+    const tag = /^(DESK2D_LAYOUTS_B64|FREE2DCAD_LAYOUTS_B64|FREE2DCAD_LAYOUTS):/.exec(p.value)?.[0];
+    if (!tag) continue;
+    try {
+      const payload = p.value.slice(tag.length);
+      const parsed = JSON.parse(tag.endsWith('_B64:') ? decodeBase64Utf8(payload.trim()) : decodeAutoCadText(payload));
+      if (parsed && Array.isArray(parsed.layouts) && parsed.layouts.length > 0) {
+        storedLayoutMeta = parsed;
       }
-    } else if (p.value.startsWith('FREE2DCAD_LAYOUTS_B64:')) {
-      try {
-        const parsed = JSON.parse(decodeBase64Utf8(p.value.slice('FREE2DCAD_LAYOUTS_B64:'.length).trim()));
-        if (parsed && Array.isArray(parsed.layouts) && parsed.layouts.length > 0) {
-          storedLayoutMeta = parsed;
-        }
-      } catch {
-        // Ignore malformed comment metadata
-      }
+    } catch {
+      // Ignore malformed comment metadata.
     }
   }
 
@@ -3580,6 +3572,7 @@ export function parseDxfWithStats(
       return sheet;
     });
   } else {
+    doc.layouts = [];
     // External DXF without OBJECTS/LAYOUT or comment metadata: order `*Paper_Space` first, then numeric `*Paper_Space{N}`
     // sequentially so sparse/large suffixes (e.g. `*Paper_Space999`) never allocate hundreds of empty sheets!
     const allPaperBlkNames = new Set<string>([

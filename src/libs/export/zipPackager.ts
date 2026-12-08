@@ -1,6 +1,7 @@
 import { CadDocument, CadEntity, ImageEntity } from '@core/index';
-import { writeDwg } from '@dwg/writer';
+import { describeLayoutViewportReport } from '@dwg/r2000Writer';
 import { writeDxf } from '@dxf/writer';
+import { describeDwgVersion, exportDwgExchange, type DwgExchangeResult } from './dwgExchange';
 import { serializeCtbFile, serializeStbFile } from './plotStyleIO';
 import { serializeProject } from './projectIO';
 
@@ -168,6 +169,8 @@ function buildManifest(
   entities: CadEntity[],
   images: string[],
   packaged: string[],
+  dwgName: string,
+  dwg: Pick<DwgExchangeResult, 'dwgVersion' | 'report'>,
 ): string {
   const typeCounts = new Map<string, number>();
   for (const e of doc.entities) typeCounts.set(e.type, (typeCounts.get(e.type) ?? 0) + 1);
@@ -178,6 +181,7 @@ function buildManifest(
     ...(rows.length > 0 ? rows.map((r) => `  ${r}`) : ['  (none)']),
   ];
 
+  const viewportNote = describeLayoutViewportReport(dwg.report.layoutViewports);
   return [
     'Desk2D eTransmit Manifest',
     '============================',
@@ -188,6 +192,8 @@ function buildManifest(
     `Modified:  ${doc.modifiedAt}`,
     `Packaged:  ${new Date().toISOString()}`,
     `Model space entities: ${doc.entities.length}`,
+    `${dwgName}: ${describeDwgVersion(dwg.dwgVersion)}`,
+    ...(viewportNote ? [viewportNote, 'Use the accompanying DXF for native paper-space viewports.'] : []),
     ...section('Package files', packaged),
     ...section('Entity types', [...typeCounts].map(([type, count]) => `${type}: ${count}`)),
     ...section(
@@ -226,11 +232,19 @@ export function createETransmitPackage(doc: CadDocument, options: ETransmitOptio
 export function createETransmitPackageWithListing(
   doc: CadDocument,
   options: ETransmitOptions = {},
-): { zip: Uint8Array; files: Array<{ name: string; bytes: number }> } {
+): {
+  zip: Uint8Array;
+  files: Array<{ name: string; bytes: number }>;
+  dwgName: string;
+  dwgVersion: DwgExchangeResult['dwgVersion'];
+  dwgReport: DwgExchangeResult['report'];
+} {
   const base = (doc.name || 'Drawing').replace(/\.(dwg|dxf|f2d)$/i, '').replace(/[\\/<>:"|?*\x00-\x1f]/g, '_').trim() || 'Drawing';
+  const dwgName = `${base}.dwg`;
+  const dwg = exportDwgExchange(doc, { includeDxf: false });
 
   const files: Array<{ name: string; data: Uint8Array | string }> = [
-    { name: `${base}.dwg`, data: writeDwg(doc) },
+    { name: dwgName, data: dwg.dwgBytes },
     { name: `${base}.dxf`, data: writeDxf(doc) },
     { name: `${base}.f2d`, data: serializeProject(doc) },
   ];
@@ -269,11 +283,14 @@ export function createETransmitPackageWithListing(
 
   const manifestName = `${base}_manifest.txt`;
   const packaged = [...files.map((f) => f.name), manifestName];
-  files.push({ name: manifestName, data: buildManifest(doc, entities, imageRows, packaged) });
+  files.push({ name: manifestName, data: buildManifest(doc, entities, imageRows, packaged, dwgName, dwg) });
 
   const enc = new TextEncoder();
   return {
     zip: createZipArchive(files),
     files: files.map((f) => ({ name: f.name, bytes: typeof f.data === 'string' ? enc.encode(f.data).length : f.data.length })),
+    dwgName,
+    dwgVersion: dwg.dwgVersion,
+    dwgReport: dwg.report,
   };
 }

@@ -776,6 +776,28 @@ html, body, #root {
   line-height: 1.2;
   white-space: nowrap;
 }
+.bedit-banner {
+  flex-wrap: wrap;
+  justify-content: center;
+}
+.xref-manager-row {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: center;
+  gap: 6px 12px;
+  margin-bottom: 6px;
+  overflow-wrap: anywhere;
+}
+.xref-manager-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+.xref-manager-actions .mini-btn {
+  flex: 0 0 auto;
+  white-space: nowrap;
+}
 .cmd-badge {
   padding: 1px 6px;
   border-radius: 4px;
@@ -1316,6 +1338,23 @@ html, body, #root {
 .cli-opt-chip:hover {
   background: var(--accent);
   color: var(--text-on-accent);
+}
+.cli-sheet-command,
+.cli-sheet-command .cli-options {
+  flex-wrap: wrap;
+}
+.cli-sheet-command .cli-options {
+  flex-shrink: 1;
+  min-width: 0;
+}
+.cli-opt-layer {
+  max-width: 18ch;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.cli-opt-start-group {
+  margin-inline-start: 10px;
 }
 .cli-opt-chip[aria-pressed='true'] {
   border-color: var(--text-main);

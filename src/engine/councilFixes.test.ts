@@ -4464,7 +4464,7 @@ describe('Council R16 Regression Suite — Paper Space Script Guards, Native Mul
     const dxf = writeDxf(doc);
     // 1. Native OBJECTS / LAYOUT section exists and uses base64 999 comment (preserving literal `C:\U+0041` in sheet title!)
     expect(dxf).toContain('ACAD_LAYOUT');
-    expect(dxf).toContain('FREE2DCAD_LAYOUTS_B64:');
+    expect(dxf).toContain('DESK2D_LAYOUTS_B64:');
 
     const rtFull = parseDxf(dxf, 'native3.dxf');
     expect(rtFull.layouts).toHaveLength(3);

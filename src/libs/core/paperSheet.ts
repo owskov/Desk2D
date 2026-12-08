@@ -7,6 +7,7 @@ import type { Point2D } from '@geom/index';
 import {
   type CadDocument,
   type LayoutConfig,
+  createDefaultLayouts,
   PAPER_SIZES_MM,
   type PaperViewport,
 } from './types';
@@ -266,6 +267,18 @@ export function resolveSheetTitle(layout: LayoutConfig, drawingName: string): st
   if (layout.title && layout.title !== DEFAULT_LAYOUT_TITLE) return layout.title;
   if (layout.name && !isDefaultLayoutName(layout.name)) return layout.name;
   return drawingBaseName(drawingName);
+}
+
+/** Text shown in the title block on screen and on paper. */
+export function sheetScaleLabel(layout: LayoutConfig): string {
+  const first = layout.viewports?.length ? layout.viewports[0].scale : layout.scale;
+  if (layout.viewports?.some((viewport) => viewport.scale !== first)) return 'AS SHOWN';
+  return first > 0 ? `1:${first}` : 'FIT';
+}
+
+/** A model-only drawing can be printed on one temporary sheet without changing the drawing. */
+export function paperLayoutsForPublishing(doc: CadDocument): LayoutConfig[] {
+  return doc.layouts.length > 0 ? doc.layouts : [createDefaultLayouts(doc.settings.units)[0]];
 }
 
 /**

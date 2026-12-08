@@ -237,8 +237,8 @@ export const PropertiesPanel: React.FC<PropertiesPanelProps> = React.memo(({
     [doc, single, showCutListMeta],
   );
 
-  const numField = (label: string, val: number, onChange: (n: number) => void, step = 1) => (
-    <div className="prop-row" key={label}>
+  const numField = (label: string, val: number, onChange: (n: number) => void, step = 1, title?: string) => (
+    <div className="prop-row" key={label} title={title}>
       <label>{label}</label>
       <DraftNumberInput value={val} step={step} label={label} disabled={singleLocked} onCommit={onChange} />
     </div>
@@ -582,7 +582,7 @@ export const PropertiesPanel: React.FC<PropertiesPanelProps> = React.memo(({
                       return (
                         <React.Fragment key={param.id}>
                           {numField(
-                            param.name,
+                            `${param.name} offset (${doc.settings.units})`,
                             isY ? (single.dynamicValues?.stretchY ?? 0) : (single.dynamicValues?.stretchX ?? 0),
                             (v) =>
                               updateSingle((c) => {
@@ -595,6 +595,7 @@ export const PropertiesPanel: React.FC<PropertiesPanelProps> = React.memo(({
                                 }
                               }),
                             5,
+                            'Stretch relative to the original block size, before insert scaling. 0 keeps the original size.',
                           )}
                         </React.Fragment>
                       );

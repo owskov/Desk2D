@@ -995,9 +995,10 @@ for (const file of appFiles) {
     for (const m of text.matchAll(/["'`]((?:https?:)?\/\/([a-z0-9.-]+\.[a-z]{2,})[^\s"'`<>]*)/gi)) {
       const fullUrl = m[1];
       const host = m[2];
-      // Static ISO/PDF-A XMP XML namespace URIs (never fetched; identical in nature to xmlns="http://www.w3.org/2000/svg")
+      // Static ISO/PDF-A XMP & SVG metadata XML namespace URIs (never fetched; identical in nature to xmlns="http://www.w3.org/2000/svg")
       const isStaticXmlNamespace =
-        /^http:\/\/(purl\.org\/dc\/elements\/1\.1\/|ns\.adobe\.com\/(xap\/1\.0|pdf\/1\.3)\/)$/i.test(fullUrl);
+        /^http:\/\/(purl\.org\/dc\/elements\/1\.1\/|ns\.adobe\.com\/(xap\/1\.0|pdf\/1\.3)\/)$/i.test(fullUrl) ||
+        fullUrl === 'https://desk2d.com/ns/properties';
       // First-party opt-in feedback endpoint used by packaged Tauri desktop builds (never called on web /app/ or in the background)
       const isFirstPartyFeedbackEndpoint = fullUrl === 'https://desk2d.com/api/feedback';
       // First-party user-clicked Help Center video tutorial redirect links (never fetched or embedded by /app/)

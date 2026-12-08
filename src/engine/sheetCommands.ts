@@ -12,8 +12,9 @@
  *   and a visible result instead of silent downloads, §7.3).
  */
 import type { Point2D } from '@geom/index';
-import type { CadDocument, CadEntity, LayoutConfig, PaperViewport } from '@core/index';
-import { translateEntity, createId } from '@core/index';
+import { bboxUnion, emptyBBox, isBBoxValid } from '@geom/index';
+import type { AppLanguage, CadDocument, CadEntity, LayoutConfig, PaperViewport } from '@core/index';
+import { translateEntity, createId, entityBBox } from '@core/index';
 import {
   arrangeViewports,
   createViewportFromRect,
@@ -32,8 +33,8 @@ export const SHEET_PAPER_SPACE_SAFE_COMMANDS: readonly string[] = [
 
 export type PackageExportMode = 'etransmit' | 'template' | 'git' | 'dwg';
 
-const MVIEW_SCALE_CHIPS: Array<{ label: string; keyword: string }> = [
-  { label: 'Fit', keyword: 'FIT' },
+const MVIEW_SCALE_CHIPS: ActiveCommandState['options'] = [
+  { label: 'Fit', labelDa: 'Tilpas', keyword: 'FIT' },
   { label: '1:20', keyword: '20' },
   { label: '1:50', keyword: '50' },
   { label: '1:100', keyword: '100' },
@@ -43,19 +44,21 @@ function scaleLabel(scale: number): string {
   return scale > 0 ? `1:${scale}` : 'Fit';
 }
 
-function mviewPrompt(layout: LayoutConfig, step: number, scale: number, placed: number): string {
-  const head = `MVIEW (sheet "${layout.name}", scale ${scaleLabel(scale)}${placed > 0 ? `, ${placed} placed` : ''})`;
-  return step === 0
-    ? `${head}: Click the FIRST corner of the new viewport on the sheet [Fit/1:20/1:50/1:100/Auto-arrange/Sheets dialog/Done]:`
-    : `${head}: Click the OPPOSITE corner (Esc ends MVIEW):`;
+function mviewPrompt(step: number, scale: number, placed: number): Pick<ActiveCommandState, 'prompt' | 'promptDa'> {
+  const head = `MVIEW (${scaleLabel(scale)}${placed > 0 ? `, ${placed} placed` : ''})`;
+  const headDa = `MVIEW (${scale > 0 ? scaleLabel(scale) : 'Tilpas'}${placed > 0 ? `, ${placed} placeret` : ''})`;
+  return {
+    prompt: `${head}: ${step === 0 ? 'Click the first corner' : 'Click the opposite corner (Esc to finish)'}:`,
+    promptDa: `${headDa}: ${step === 0 ? 'Klik på det første hjørne' : 'Klik på det modsatte hjørne (Esc afslutter)'}:`,
+  };
 }
 
 function mviewOptions(): ActiveCommandState['options'] {
   return [
     ...MVIEW_SCALE_CHIPS,
-    { label: 'Auto-arrange', keyword: 'ARRANGE' },
-    { label: 'Sheets dialog…', keyword: 'DIALOG' },
-    { label: 'Done', keyword: 'DONE' },
+    { label: 'Auto-arrange', labelDa: 'Arrangér automatisk', keyword: 'ARRANGE' },
+    { label: 'Open Sheets…', labelDa: 'Åbn ark…', keyword: 'DIALOG' },
+    { label: 'Done', labelDa: 'Afslut', keyword: 'DONE' },
   ];
 }
 
@@ -66,7 +69,7 @@ function makeMviewState(layout: LayoutConfig, scale = 0, placed = 0, returnSpace
     ...(returnSpace ? { pendingText: `${MVIEW_RETURN_PREFIX}${returnSpace}` } : {}),
     name: 'MVIEW',
     step: 0,
-    prompt: mviewPrompt(layout, 0, scale, placed),
+    ...mviewPrompt(0, scale, placed),
     options: mviewOptions(),
     points: [],
     entityIds: [layout.id],
@@ -103,22 +106,35 @@ function findLayoutsWithViewports(doc: CadDocument): LayoutConfig[] {
   return doc.layouts.filter((l) => (l.viewports?.length ?? 0) > 0);
 }
 
-function vplayerLayerPrompt(layout: LayoutConfig, vpIndex: number): string {
-  return `VPLAYER (sheet "${layout.name}", viewport ${vpIndex + 1}): Click a chip or type a layer name to hide/show it in this viewport only (LAYER,#color sets a colour) [Panel/Done]:`;
+function vplayerLayerPrompt(vpIndex: number): Pick<ActiveCommandState, 'prompt' | 'promptDa'> {
+  return {
+    prompt: `VPLAYER · Viewport ${vpIndex + 1}: Choose a layer to show or hide:`,
+    promptDa: `VPLAYER · Viewport ${vpIndex + 1}: Vælg et lag, der skal vises eller skjules:`,
+  };
 }
 
 const VPLAYER_MAX_CHIPS = 8;
 
 function vplayerLayerOptions(doc: CadDocument, layout: LayoutConfig, vpId: string): ActiveCommandState['options'] {
   const vp = layout.viewports?.find((v) => v.id === vpId);
-  const layers = doc.layers.filter((l) => l.name !== 'DEFPOINTS');
+  const used = new Set(doc.entities.map((entity) => entity.layer.toUpperCase()));
+  const layers = doc.layers
+    .filter((layer) => layer.name.toUpperCase() !== 'DEFPOINTS')
+    .sort((a, b) => Number(used.has(b.name.toUpperCase())) - Number(used.has(a.name.toUpperCase())));
   const layerChips = layers.slice(0, VPLAYER_MAX_CHIPS).map((l) => {
     const isHidden = vp ? isLayerHiddenInViewport(vp, l.name) : false;
     // Explicit action, so a layer named DONE or PANEL is hidden/shown instead of running that option.
-    return { label: `${isHidden ? 'Show' : 'Hide'} ${l.name}`, keyword: `${l.name},${isHidden ? 'SHOW' : 'HIDE'}` };
+    return {
+      label: `${isHidden ? 'Show' : 'Hide'} ${l.name}`,
+      labelDa: `${isHidden ? 'Vis' : 'Skjul'} ${l.name}`,
+      keyword: `${l.name},${isHidden ? 'SHOW' : 'HIDE'}`,
+    };
   });
-  const more = layers.length > VPLAYER_MAX_CHIPS ? `All ${layers.length} layers…` : 'VP layer panel…';
-  return [...layerChips, { label: more, keyword: 'PANEL' }, { label: 'Done', keyword: 'DONE' }];
+  return [
+    ...layerChips,
+    { label: 'All layers in Sheets…', labelDa: 'Alle lag i Ark…', keyword: 'PANEL' },
+    { label: 'Done', labelDa: 'Afslut', keyword: 'DONE' },
+  ];
 }
 
 function vplayerLayerState(doc: CadDocument, layout: LayoutConfig, idx: number, base: ActiveCommandState): ActiveCommandState {
@@ -128,7 +144,7 @@ function vplayerLayerState(doc: CadDocument, layout: LayoutConfig, idx: number, 
     name: 'VPLAYER',
     step: 1,
     entityIds: [layout.id, vp.id],
-    prompt: vplayerLayerPrompt(layout, idx),
+    ...vplayerLayerPrompt(idx),
     options: vplayerLayerOptions(doc, layout, vp.id),
   };
 }
@@ -171,8 +187,13 @@ function startVplayer(doc: CadDocument): CommandActionResult {
       nextState: {
         name: 'VPLAYER',
         step: 0,
-        prompt: `VPLAYER (sheet "${layout.name}"): Click a viewport on the sheet (or type its number) [${viewports.map((_, i) => i + 1).join('/')}]:`,
-        options: viewports.map((v, idx) => ({ label: `Viewport ${idx + 1}${v.scale > 0 ? ` (1:${v.scale})` : ' (Fit)'}`, keyword: String(idx + 1) })),
+        prompt: 'VPLAYER: Click a viewport or enter its number:',
+        promptDa: 'VPLAYER: Klik på en viewport, eller indtast nummeret:',
+        options: viewports.map((v, idx) => ({
+          label: `Viewport ${idx + 1} (${scaleLabel(v.scale)})`,
+          labelDa: `Viewport ${idx + 1} (${v.scale > 0 ? scaleLabel(v.scale) : 'Tilpas'})`,
+          keyword: String(idx + 1),
+        })),
         points: [],
         entityIds: [layout.id],
       },
@@ -185,7 +206,7 @@ function startVplayer(doc: CadDocument): CommandActionResult {
     nextState: {
       name: 'VPLAYER',
       step: 1,
-      prompt: vplayerLayerPrompt(layout, 0),
+      ...vplayerLayerPrompt(0),
       options: vplayerLayerOptions(doc, layout, viewports[0].id),
       points: [],
       entityIds: [layout.id, viewports[0].id],
@@ -238,13 +259,14 @@ export function createPlaceEntitiesState(
   entities: CadEntity[],
   anchor: Point2D,
   logTemplate: string,
+  uiLang: AppLanguage = 'en',
 ): ActiveCommandState {
   return {
     name: 'PLACEENTS',
     step: 0,
     mode: 'PLACE',
-    prompt: `${label}: Click where to place it (top-left corner, OSNAP active) [Cancel]:`,
-    options: [{ label: 'Cancel', keyword: 'CANCEL' }],
+    prompt: `${label}: ${uiLang === 'da' ? 'Klik, hvor det øverste venstre hjørne skal stå (OSNAP)' : 'Click to place the top-left corner (OSNAP)'}:`,
+    options: [{ label: 'Cancel', labelDa: 'Annullér', keyword: 'CANCEL' }],
     points: [],
     pendingText: logTemplate,
     pendingEntities: entities,
@@ -270,12 +292,19 @@ export function tryHandleSheetCommandPoint(
     const ents = placedEntities(state, pt).map((e) => ({ ...e, id: createId() }));
     if (ents.length === 0) return { nextState: null };
     const ids = new Set(ents.map((e) => e.id));
+    const bounds = ents.reduce((box, entity) => bboxUnion(box, entityBBox(entity, doc)), emptyBBox());
     const tmpl = state.pendingText ?? 'Placed object at (%x, %y).';
     return {
       nextState: null,
       docPatch: (d) => ({ ...d, entities: [...d.entities, ...ents] }),
       pushUndo: true,
       selection: ids,
+      ...(isBBoxValid(bounds) ? {
+        zoomAction: {
+          window: [{ x: bounds.minX, y: bounds.minY }, { x: bounds.maxX, y: bounds.maxY }],
+          restoreViewOnUndo: true,
+        },
+      } : {}),
       logs: [tmpl.replace('%x', pt.x.toFixed(1)).replace('%y', pt.y.toFixed(1))],
     };
   }
@@ -292,14 +321,14 @@ export function tryHandleSheetCommandPoint(
     const placed = state.numbers?.[1] ?? 0;
     if (state.step === 0) {
       return {
-        nextState: { ...state, step: 1, points: [snapped], basePoint: snapped, prompt: mviewPrompt(layout, 1, scale, placed) },
+        nextState: { ...state, step: 1, points: [snapped], basePoint: snapped, ...mviewPrompt(1, scale, placed) },
       };
     }
     const first = state.points[0] ?? snapped;
     const rect = normalizePaperRect(first, snapped, layout);
     if (!rect) {
       return {
-        nextState: { ...state, step: 0, points: [], basePoint: null, prompt: mviewPrompt(layout, 0, scale, placed) },
+        nextState: { ...state, step: 0, points: [], basePoint: null, ...mviewPrompt(0, scale, placed) },
         logs: ['MVIEW: That rectangle is smaller than 5 mm — click the first corner again.'],
       };
     }
@@ -314,7 +343,7 @@ export function tryHandleSheetCommandPoint(
         points: [],
         basePoint: null,
         numbers: [scale, nextPlaced, state.numbers?.[2] ?? 0],
-        prompt: mviewPrompt(layout, 0, scale, nextPlaced),
+        ...mviewPrompt(0, scale, nextPlaced),
       },
       docPatch: (d) => ({
         ...d,
@@ -411,7 +440,7 @@ export function tryHandleSheetCommandInput(
     if (upper === 'FIT' || (Number.isFinite(scaleRaw) && scaleRaw > 0 && !trimmed.includes(','))) {
       const scale = upper === 'FIT' ? 0 : scaleRaw;
       return {
-        nextState: { ...state, numbers: [scale, placed, state.numbers?.[2] ?? 0], prompt: mviewPrompt(layout, state.step, scale, placed) },
+        nextState: { ...state, numbers: [scale, placed, state.numbers?.[2] ?? 0], ...mviewPrompt(state.step, scale, placed) },
         logs: [`MVIEW: New viewports will use scale ${scaleLabel(scale)}.`],
       };
     }
@@ -426,8 +455,8 @@ export function tryHandleSheetCommandInput(
     if (!layout) return { nextState: null };
     const viewports = layout.viewports ?? [];
     if (upper === 'DONE' || (!trimmed && state.step === 1)) return { nextState: null, logs: ['VPLAYER: Done.'] };
-    if (upper === 'PANEL') {
-      return { nextState: null, openDialog: 'layouts', dialogTab: 'sheets', logs: ['VPLAYER: Opened the viewport layer panel (VP Freeze) in Sheets & Viewports.'] };
+    if (upper === 'PANEL' && state.step === 1) {
+      return { nextState: null, openDialog: 'layouts', dialogTab: `vp-layers:${state.entityIds?.[1]}`, logs: ['VPLAYER: Opened the selected viewport’s layers in Sheets & Viewports.'] };
     }
     if (state.step === 0) {
       const idx = Math.floor(Number(trimmed)) - 1;

@@ -256,7 +256,7 @@ describe('ETRANSMIT', () => {
       'images/logo.png',
       `${name}_manifest.txt`,
     ]);
-    expect(latin1(entries.get(`${name}.dwg`)!.subarray(0, 6))).toBe('AC1004');
+    expect(latin1(entries.get(`${name}.dwg`)!.subarray(0, 6))).toBe('AC1015');
     expect(Array.from(entries.get('images/logo.png')!.subarray(0, 4))).toEqual([0x89, 0x50, 0x4e, 0x47]);
     const manifest = new TextDecoder().decode(entries.get(`${name}_manifest.txt`)!);
     expect(manifest).toContain('DIMENSIONS');
