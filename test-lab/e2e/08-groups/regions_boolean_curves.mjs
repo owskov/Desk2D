@@ -1,11 +1,13 @@
 /**
  * Suite 08 · 8.G[regions_boolean_curves] — Regions, 2D Booleans & Specialty Curves (L3, mouse-first).
  *
- * Covers every command of the group (REGION, UNION, SUBTRACT, INTERSECT, GRADIENT, SUPERHATCH, HELIX,
+ * Covers every command of the group (REGION, UNION, SUBTRACT, INTERSECT, GRADIENT, SUPERHATCH, SPIRAL,
  * SKETCH, SPLINECV, ELLIPSEARC, BLEND) along the 7 points of README.md and the owner checklist in the
  * group's internal review (terrace + tree hole, bed ∩ sprinkler, pool gradient, path blend …).
  * Synthetic geometry only (no customer drawings).
  */
+
+import { join } from 'node:path';
 
 const GROUP_CMDS = [
   ['insert', 'REGION'],
@@ -14,7 +16,7 @@ const GROUP_CMDS = [
   ['insert', 'INTERSECT'],
   ['insert', 'GRADIENT'],
   ['insert', 'SUPERHATCH'],
-  ['draw', 'HELIX'],
+  ['draw', 'SPIRAL'],
   ['draw', 'SKETCH'],
   ['draw', 'SPLINECV'],
   ['draw', 'ELLIPSEARC'],
@@ -112,7 +114,13 @@ export default {
   commands: GROUP_CMDS.map(([, c]) => c),
   async run(ctx) {
     const { assert, submitCli, recordStep, getActiveDoc, worldToPagePoint, clickRibbonTab, waitRaf, inspectOpenModalForDeadEnd } = ctx;
-    const { page, context, guards } = await ctx.openWorkflowPage();
+    const captureDir = process.env.REGIONS_REVIEW_STILLS;
+    const width = Number(process.env.REGIONS_REVIEW_WIDTH);
+    const viewport = width ? { width, height: Math.round(width * 9 / 16) } : undefined;
+    const { page, context, guards } = await ctx.openWorkflowPage({ viewport });
+    const still = async (name) => {
+      if (captureDir) await page.screenshot({ path: join(captureDir, String(page.viewportSize().width), name + '.png') });
+    };
     const summary = () => page.evaluate(() => window.__DESK2D_TEST__.getStateSummary());
     const active = async () => (await summary()).activeCommand;
     const lastLogs = async () => (await summary()).lastLogs.join('\n');
@@ -135,12 +143,13 @@ export default {
       mouse = { x: p.x + 1, y: p.y + 1 };
       await waitRaf(page);
     };
-    /** Non-empty overlay (ghost) pixels inside a world-space box. */
-    const ghostPixels = async (x0, y0, x1, y1, mode = 'count') => {
+    /** Pixels in a world-space box. Overlay counts ghosts, scene mode compares committed geometry. */
+    const ghostPixels = async (x0, y0, x1, y1, mode = 'count', sample = '') => {
       const a = await worldToPagePoint(page, x0, y0);
       const b = await worldToPagePoint(page, x1, y1);
-      return page.evaluate(({ a, b, m, mode }) => {
-        const ov = document.querySelector('[data-testid="cad-overlay-canvas"]');
+      return page.evaluate(({ a, b, m, mode, sample }) => {
+        const scene = mode.startsWith('scene-');
+        const ov = document.querySelector(scene ? '[data-testid="cad-scene-canvas"]' : '[data-testid="cad-overlay-canvas"]');
         if (!ov) return 0;
         const r = ov.getBoundingClientRect();
         const k = ov.width / r.width;
@@ -149,6 +158,20 @@ export default {
         const w = Math.max(1, Math.round(Math.abs(b.x - a.x) * k));
         const h = Math.max(1, Math.round(Math.abs(b.y - a.y) * k));
         const d = ov.getContext('2d').getImageData(x, y, w, h).data;
+        if (mode === 'solid-arc') {
+          // The bright active stroke must span the box without the gaps of the reference ellipse.
+          let columns = 0;
+          for (let px = 0; px < w; px++) {
+            for (let py = 0; py < h; py++) {
+              const i = (py * w + px) * 4;
+              if (d[i] >= 95 && d[i + 1] >= 190 && d[i + 2] >= 230 && d[i + 3] >= 190) {
+                columns++;
+                break;
+              }
+            }
+          }
+          return columns / w;
+        }
         // The full-width crosshair (and pick box/snap marker) is not a ghost: skip the cursor's row and
         // column bands and a box around the pointer.
         const cx = m ? (m.x - r.left) * k - x : -1e9;
@@ -157,13 +180,15 @@ export default {
         const box = 16 * k;
         // mode 'snap' remembers the box; 'diff' counts pixels that changed since the snap (e.g. a solid arc
         // drawn over a reference ellipse changes their colour even where it adds no new pixels).
-        const prev = mode === 'diff' ? window.__ghostSnap : null;
-        if (mode === 'snap') window.__ghostSnap = d;
+        const snapKey = (scene ? '__regionsSceneSnap' : '__regionsGhostSnap') + sample;
+        const prev = mode.endsWith('diff') ? window[snapKey] : null;
+        if (mode.endsWith('snap')) window[snapKey] = d;
         let n = 0;
         for (let py = 0; py < h; py++) {
-          if (Math.abs(py - cy) <= band) continue;
+          if (!scene && Math.abs(py - cy) <= band) continue;
           for (let px = 0; px < w; px++) {
-            if (Math.abs(px - cx) <= band || (Math.abs(px - cx) <= box && Math.abs(py - cy) <= box)) continue;
+            if (!scene && Math.abs(px - cx) <= band) continue;
+            if (!scene && Math.abs(px - cx) <= box && Math.abs(py - cy) <= box) continue;
             const i = (py * w + px) * 4;
             if (prev) {
               if (Math.abs(d[i] - prev[i]) + Math.abs(d[i + 1] - prev[i + 1]) + Math.abs(d[i + 2] - prev[i + 2]) + Math.abs(d[i + 3] - prev[i + 3]) > 60) n++;
@@ -171,7 +196,7 @@ export default {
           }
         }
         return n;
-      }, { a, b, m: mouse, mode });
+      }, { a, b, m: mouse, mode, sample });
     };
     const fresh = async (zoom) => {
       await ctx.startBlankViaRibbon(page);
@@ -206,7 +231,10 @@ export default {
       if ((await active()) !== null) await page.keyboard.press('Escape');
       if (where === 'draw') {
         await clickRibbonTab(page, 'Home');
-        await page.locator('[data-testid="ribbon-draw-more"]').click();
+        const more = page.getByRole('button', { name: /Draw · More curves/ });
+        const bounds = await more.boundingBox();
+        assert(bounds && bounds.height >= 20, 'More curves is not visible as a Draw button');
+        await more.click();
         const btn = page.locator(`[data-testid="ribbon-draw-more-panel"] [data-ribbon-cmd="${cmd}"]`);
         await btn.waitFor({ state: 'visible', timeout: 3000 });
         await btn.click();
@@ -260,11 +288,12 @@ export default {
       });
 
       // 2. REGION: verb-first asks for shapes (explains what a region is), Enter converts; one Undo reverts;
-      //    noun-first converts the selection at once.
+      //    noun-first confirms the effect on the existing selection without re-picking.
       await recordStep('REGION', 'Insert › Region', 'Verb-first + Noun-first + Undo', async () => {
         await fresh([-50, -150, 450, 250]);
         await rect(0, 0, 100, 100);
         await circle(300, 50, 40);
+        await ghostPixels(20, 20, 80, 80, 'scene-snap');
         await ribbon('insert', 'REGION');
         const a = await active();
         assert(a?.name === 'REGION' && /region/i.test(a.prompt), `REGION did not ask for shapes: ${JSON.stringify(a)}`);
@@ -272,6 +301,9 @@ export default {
         await clickW(340, 50);
         await enter();
         let regions = await ents('region');
+        assert(/A region is a filled, closed 2D area/.test(await lastLogs()), 'The REGION result does not explain a region');
+        assert((await ghostPixels(20, 20, 80, 80, 'scene-diff')) > 50, 'The region was not visibly filled');
+        await still('01-region');
         assert(regions.length === 2, `REGION made ${regions.length} regions (expected 2)`);
         assert((await ents('polyline')).length === 0 && (await ents('circle')).length === 0, 'REGION left the source shapes');
         const areas = regions.map((r) => loopsArea(r.loops)).sort((x, y) => x - y);
@@ -286,8 +318,9 @@ export default {
         await clickW(100, 50);
         assert((await summary()).selectionIds.length === 1, 'Could not select the square');
         await ribbon('insert', 'REGION');
+        await chip(/Done · Replace originals/);
         regions = await ents('region');
-        assert(regions.length === 1 && (await active()) === null, 'Noun-first REGION did not convert the selection directly');
+        assert(regions.length === 1 && (await active()) === null, 'Noun-first REGION did not convert the selection');
         // A large circle drawn on the region: a click inside it fills the circle, a click beside it the
         // region band around it (the region must not win just because its net area is smaller).
         await page.keyboard.press('Escape');
@@ -311,7 +344,7 @@ export default {
             Math.abs(loopsArea(diskFill.loops) - disk) / disk < 0.01 && Math.abs(loopsArea(bandFill.loops) - (10000 - disk)) / (10000 - disk) < 0.01,
           `Fills in/around a circle on a region wrong: areas ${gs.map((g) => loopsArea(g.loops).toFixed(0))}, centre ${gs.map((g) => filledAt(g, { x: 50, y: 50 }))}, corner ${gs.map((g) => filledAt(g, { x: 3, y: 3 }))}`,
         );
-        return 'verb-first 2 shapes → 2 regions (10000 / π·40²); Undo restores; noun-first converts at once; circle on a region: fill inside = disk, beside = band';
+        return 'verb-first 2 shapes → 2 regions (10000 / π·40²); Undo restores; noun-first confirms using the existing selection; circle on a region: fill inside = disk, beside = band';
       });
 
       // 3. UNION: terrace parts (overlapping) with "Keep originals"; separate shapes become one region in 2 pieces.
@@ -319,6 +352,7 @@ export default {
         await fresh([-50, -50, 950, 400]);
         await rect(0, 0, 400, 300);
         await rect(300, 0, 650, 180);
+        await ghostPixels(30, 30, 260, 145, 'scene-snap');
         await ribbon('insert', 'UNION');
         await chip(/Keep originals: Off/);
         assert((await page.locator('.cli-opt-chip', { hasText: /Keep originals: On/ }).count()) === 1, 'Keep originals chip did not switch on');
@@ -329,9 +363,13 @@ export default {
         assert(reg.length === 1 && Math.abs(loopsArea(reg[0].loops) - 165000) < 1, `UNION area wrong: ${reg.map((r) => loopsArea(r.loops))}`);
         assert((await ents('polyline')).length === 2, 'Keep originals: the two terrace parts were deleted');
         assert(/kept/i.test(await lastLogs()), 'UNION log does not say the originals were kept');
+        assert((await ghostPixels(30, 30, 260, 145, 'scene-diff')) > 50, 'UNION did not visibly fill the interior');
+        await still('02-union');
         // Separate shapes: one region with two pieces, and the log says so.
         await rect(800, 0, 900, 100);
         await ribbon('insert', 'UNION');
+        assert(await page.getByRole('button', { name: 'Keep originals: Off' }).isVisible(), 'A new boolean inherited Keep originals');
+        assert(await page.getByRole('button', { name: 'Done · Replace originals' }).isVisible(), 'The boolean does not warn that originals will be replaced');
         await clickW(400, 250);
         await clickW(900, 50);
         await enter();
@@ -355,6 +393,8 @@ export default {
         await fresh([-50, -50, 450, 350]);
         await rect(0, 0, 400, 300);
         await circle(150, 200, 40);
+        await ghostPixels(125, 180, 170, 220, 'scene-snap');
+        await ghostPixels(40, 40, 120, 110, 'scene-snap', 'subtractMaterial');
         await ribbon('insert', 'SUBTRACT');
         assert(/step 1 of 2/.test((await active())?.prompt ?? ''), 'SUBTRACT does not ask for the base first');
         await clickW(190, 200); // tree as base = wrong order
@@ -362,17 +402,20 @@ export default {
         await enter();
         assert(/Wrong order|Nothing would be left/i.test(await lastLogs()), `Wrong order not explained: ${await lastLogs()}`);
         assert((await ents('region')).length === 0 && (await ents()).length === 2, 'Wrong-order SUBTRACT changed the drawing');
-        await ribbon('insert', 'SUBTRACT');
+        assert((await active())?.name === 'SUBTRACT' && /step 1 of 2/.test((await active()).prompt), 'SUBTRACT did not return to the base-pick prompt');
+        await still('03-subtract-retry');
         await clickW(0, 150);
         await clickW(190, 200);
-        await clickW(0, 150); // clicking the base again keeps it as the base
-        await enter();
+        await chip(/Done · Replace originals/);
         const reg = await ents('region');
         const expected = 120000 - Math.PI * 1600;
         assert(reg.length === 1 && reg[0].loops.length === 2 && Math.abs(loopsArea(reg[0].loops) - expected) / expected < 0.002, `SUBTRACT did not cut the tree hole (regions ${reg.length}, loops ${reg[0]?.loops.length}, area ${reg[0] && loopsArea(reg[0].loops)}, all ${(await ents()).map((e) => e.type)}; logs: ${(await summary()).lastLogs.slice(-6).join(' | ')})`);
+        assert((await ghostPixels(125, 180, 170, 220, 'scene-diff')) < 5, 'The tree hole was visibly filled');
+        assert((await ghostPixels(40, 40, 120, 110, 'scene-diff', 'subtractMaterial')) > 50, 'The material around the hole was not visibly filled');
+        await still('03-subtract');
         await undo();
         assert((await ents('region')).length === 0 && (await ents()).length === 2, 'One Undo did not revert SUBTRACT');
-        // Noun-first: base first, Shift+click the hole, then the Ribbon button (runs at once, right order).
+        // Noun-first: base first, Shift+click the hole, then the Ribbon button and confirm the effect.
         await page.keyboard.press('Escape');
         await clickW(0, 150);
         await page.keyboard.down('Shift');
@@ -380,6 +423,7 @@ export default {
         await page.keyboard.up('Shift');
         assert((await summary()).selectionIds.length === 2, `Noun-first: could not select base + hole (${(await summary()).selectionIds.length})`);
         await ribbon('insert', 'SUBTRACT');
+        await chip(/Done · Replace originals/);
         const nf = await ents('region');
         assert(nf.length === 1 && nf[0].loops.length === 2 && Math.abs(loopsArea(nf[0].loops) - expected) / expected < 0.002, 'Noun-first SUBTRACT did not cut the hole');
         await undo();
@@ -393,14 +437,18 @@ export default {
         await circle(0, 0, 100);
         await circle(100, 0, 100);
         await circle(350, 0, 30);
+        await ghostPixels(25, -25, 75, 25, 'scene-snap');
         await clickW(-100, 0);
         await clickW(200, 0);
         assert((await summary()).selectionIds.length === 2, 'Could not select the two circles');
         await ribbon('insert', 'INTERSECT');
+        await chip(/Done · Replace originals/);
         const reg = await ents('region');
         const lens = 2 * 10000 * Math.acos(0.5) - 50 * Math.sqrt(30000);
         assert(reg.length === 1 && Math.abs(loopsArea(reg[0].loops) - lens) / lens < 0.01, `INTERSECT area ${reg.map((r) => loopsArea(r.loops))} ≠ ${lens}`);
         assert((await ents('circle')).length === 1 && /replaced/.test(await lastLogs()), 'INTERSECT did not say the originals were replaced');
+        assert((await ghostPixels(25, -25, 75, 25, 'scene-diff')) > 50, 'The intersected lens was not visibly filled');
+        await still('04-intersect');
         // The result stays selected (so the user sees it); Esc clears it before a fresh verb-first pick.
         await page.keyboard.press('Escape');
         assert((await summary()).selectionIds.length === 0, 'Esc did not clear the selection');
@@ -419,6 +467,7 @@ export default {
         await fresh([-50, -50, 450, 250]);
         await rect(0, 0, 300, 140);
         const poolId = (await ents('polyline'))[0].id;
+        await ghostPixels(100, 40, 200, 100, 'scene-snap');
         await ribbon('insert', 'GRADIENT');
         await hoverW(150, 70);
         assert((await ghostPixels(100, 40, 200, 100)) > 50, 'GRADIENT shows no fill preview before the click');
@@ -430,6 +479,8 @@ export default {
         const g = await ents('gradient');
         assert(g.length === 1 && g[0].gradientStyle === 'radial' && g[0].layer !== '0', `Gradient wrong: ${JSON.stringify(g[0] && { s: g[0].gradientStyle, l: g[0].layer })}`);
         assert((g[0].associativeIds ?? []).includes(poolId), 'Gradient is not associative to the pool outline');
+        assert((await ghostPixels(100, 40, 200, 100, 'scene-diff')) > 50, 'Committed gradient is missing on the scene canvas');
+        await still('05-gradient');
         await clickW(300, 70);
         {
           const sel = (await summary()).selectionIds;
@@ -495,13 +546,18 @@ export default {
         await page.locator('[data-testid="sh-spacing-x"]').fill('20');
         await waitRaf(page);
         const result = await page.locator('[data-testid="sh-result"]').innerText();
+        await still('06-superhatch-dialog');
         const m = /(\d+) × (\S+) \((\d+) whole \+ (\d+) cut\)/.exec(result);
         assert(m, `No live material list: "${result}"`);
+        await ghostPixels(50, 50, 150, 100, 'scene-snap');
         await page.locator('[data-testid="sh-fill-selected"]').click();
         await page.waitForFunction(() => !document.querySelector('.modal-card'), null, { timeout: 3000 });
+        await waitRaf(page);
         const first = (await ents('insert'));
         assert(first.length === Number(m[1]), `Dialog promised ${m[1]} items, the fill placed ${first.length}`);
         assert(first.every((e) => e.layer !== '0'), 'SuperHatch items on layer 0');
+        assert((await ghostPixels(50, 50, 150, 100, 'scene-diff')) > 20, 'The SuperHatch items were not drawn on the canvas');
+        await still('06-superhatch');
         {
           const bad = itemsInHole(await getActiveDoc(page), first, { x: 200, y: 150 }, 40);
           assert(bad.length === 0, `${bad.length} item(s) (whole or cut) reach into the tree hole`);
@@ -578,6 +634,20 @@ export default {
         await ribbon('insert', 'SUPERHATCH');
         await page.locator('[role="tab"]', { hasText: /Blocks in drawing/ }).click();
         const cards = page.locator('[data-testid="sh-card"]');
+        assert((await cards.count()) === 1 && (await cards.first().getAttribute('aria-pressed')) === 'false', 'The single block was chosen automatically');
+        assert(await page.getByRole('button', { name: /Pick Objects on Canvas/ }).isEnabled(), 'No active route to pick own geometry');
+        assert(await page.locator('[data-testid="sh-fill-canvas"]').isDisabled(), 'The canvas fill can start without choosing an item');
+        const layout = await page.locator('.modal-superhatch').evaluate((modal) => {
+          const body = modal.querySelector('.sh-body');
+          const right = body.getBoundingClientRect().right;
+          const fields = [...modal.querySelectorAll('.sh-layout select, .sh-layout input[type="number"]')];
+          return {
+            overflow: body.scrollWidth - body.clientWidth,
+            clips: fields.filter((el) => el.getBoundingClientRect().right > right - 1).map((el) => el.parentElement.innerText),
+          };
+        });
+        assert(layout.overflow <= 1 && layout.clips.length === 0, 'SuperHatch right column is clipped: ' + JSON.stringify(layout));
+        await still('06-superhatch-single-block');
         await page.locator('[data-testid="sh-search"]').fill('zz-no-such-block');
         await waitRaf(page);
         assert((await cards.count()) === 0, 'Search for a name that does not exist still shows blocks');
@@ -617,19 +687,27 @@ export default {
         await color1.fill('#ff0000');
         await page.locator('.modal-card button', { hasText: /^Apply$/ }).click();
         await page.waitForFunction(() => !document.querySelector('.modal-card'), null, { timeout: 3000 });
-        assert((await active())?.name === 'GRADIENT' && /#ff0000/i.test((await active())?.prompt ?? ''), `GRADIENT prompt does not show the new colour: ${(await active())?.prompt}`);
+        const swatches = page.getByRole('button', { name: /Colours & angle/ }).locator('.cli-color-swatch');
+        assert((await swatches.count()) === 2 && await swatches.first().isVisible(), 'Gradient colour swatches are not visible');
+        assert(await swatches.first().evaluate((el) => getComputedStyle(el).backgroundColor) === 'rgb(255, 0, 0)', 'Gradient swatch did not follow the colour setting');
+        assert(!(await active())?.prompt.includes('#'), 'The gradient prompt still exposes hex codes');
+        await still('05-gradient-swatches');
         await clickW(150, 70);
         await enter();
         const g = (await ents('gradient'))[0];
         assert(g && /^#ff0000$/i.test(g.color1), `The fill did not use the dialog colour (${g && g.color1})`);
-        return 'Colours & angle… opens the shared Hatch & Gradient dialog; colour 1 #ff0000 shown in the prompt and used by the fill';
+        return 'Colours & angle… opens the shared settings; the swatch and fill use the selected colour';
       });
 
-      // 8. HELIX (2D spiral): turns + direction chips, typed radii, exact geometry.
-      await recordStep('HELIX', 'Home › Draw ▾ › Spiral', 'Turns/direction + radii', async () => {
+      // 8. SPIRAL: turns + direction chips, typed radii, exact geometry.
+      await recordStep('SPIRAL', 'Home › Draw · More curves › Spiral', 'Turns/direction + radii', async () => {
         await fresh([-150, -150, 150, 150]);
-        await ribbon('draw', 'HELIX');
-        assert(/SPIRAL/.test((await active())?.prompt ?? ''), 'HELIX prompt is not in 2D spiral language');
+        await submitCli(page, 'HELIX');
+        assert((await active())?.name === 'SPIRAL', 'The historical HELIX alias did not start SPIRAL');
+        await page.keyboard.press('Escape');
+        await ribbon('draw', 'SPIRAL');
+        assert((await active())?.name === 'SPIRAL' && /SPIRAL/.test((await active()).prompt), 'Spiral does not have a canonical 2D command name');
+        await ghostPixels(-100, -100, 100, 100, 'scene-snap');
         await chip(/Turns:/);
         await submitCli(page, '2');
         await chip(/Direction/);
@@ -637,7 +715,9 @@ export default {
         await submitCli(page, '20');
         await submitCli(page, '100');
         const sp = (await ents('polyline'))[0];
-        assert(sp, 'No spiral polyline');
+        assert(sp?.layer === 'CURVES', 'Spiral did not use the default CURVES layer');
+        assert((await ghostPixels(-100, -100, 100, 100, 'scene-diff')) > 50, 'Spiral is missing on the scene canvas');
+        await still('07-spiral');
         const v = sp.vertices;
         const r0 = Math.hypot(v[0].x, v[0].y);
         const r1 = Math.hypot(v[v.length - 1].x, v[v.length - 1].y);
@@ -655,10 +735,34 @@ export default {
         return `R 20→100, 2 turns clockwise (sweep ${(sweep / Math.PI).toFixed(2)}π); Ctrl+Z removes it`;
       });
 
+      await recordStep('SPIRAL', 'Home › Draw · More curves › Spiral', 'Visible layer when CURVES is off', async () => {
+        await fresh([-150, -150, 150, 150]);
+        const layerDock = page.getByTestId('layer-manager');
+        await layerDock.getByTestId('layer-add-input').fill('CURVES');
+        await layerDock.getByTestId('layer-add-btn').click();
+        const curves = layerDock.locator('.layer-card').filter({ has: page.locator('.layer-name', { hasText: /^CURVES$/ }) });
+        const zero = layerDock.locator('.layer-card').filter({ has: page.locator('.layer-name', { hasText: /^0$/ }) });
+        await zero.getByTitle('Set as Current Layer').click();
+        await curves.getByTitle('Hide Layer (On)').click();
+        await waitRaf(page);
+        assert(await curves.getByTitle('Show Layer (Off)').isVisible(), 'The source CURVES layer did not turn off');
+        await ghostPixels(-100, -100, 100, 100, 'scene-snap');
+        await ribbon('draw', 'SPIRAL');
+        await submitCli(page, '0,0');
+        await submitCli(page, '20');
+        await submitCli(page, '100');
+        const [spiral] = await ents('polyline');
+        assert(spiral?.layer === 'CURVES-2' && await curves.getByTitle('Show Layer (Off)').isVisible(), 'The spiral did not find an available CURVES layer');
+        assert((await ghostPixels(-100, -100, 100, 100, 'scene-diff')) > 50, 'The spiral is invisible with CURVES turned off');
+        await still('07-spiral-layer-fallback');
+        return 'The spiral appears on CURVES-2 while CURVES remains off';
+      });
+
       // 9. SKETCH: real freehand — drag with the mouse, smoothed into a polyline.
       await recordStep('SKETCH', 'Home › Draw ▾ › Freehand', 'Mouse drag', async () => {
         await fresh([-20, -100, 420, 100]);
         await ribbon('draw', 'SKETCH');
+        await ghostPixels(0, -70, 400, 70, 'scene-snap');
         const s = await worldToPagePoint(page, 0, 0);
         await page.mouse.move(s.x, s.y);
         await page.mouse.down();
@@ -670,7 +774,9 @@ export default {
         await waitRaf(page);
         await enter();
         const pl = await ents('polyline');
-        assert(pl.length === 1, `Freehand drag made ${pl.length} polylines`);
+        assert(pl.length === 1 && pl[0].layer === 'CURVES', 'Freehand did not make one polyline on CURVES');
+        assert((await ghostPixels(0, -70, 400, 70, 'scene-diff')) > 50, 'Freehand is missing on the scene canvas');
+        await still('08-freehand');
         const n = pl[0].vertices.length;
         const end = pl[0].vertices[n - 1];
         assert(n >= 6 && n < 80 && Math.abs(end.x - 400) < 6, `Freehand stroke not smoothed/complete (${n} vertices, end ${end.x})`);
@@ -683,6 +789,7 @@ export default {
       await recordStep('SPLINECV', 'Home › Draw ▾ › CV Spline', 'Clicks + Enter + Undo', async () => {
         await fresh([-50, -50, 350, 150]);
         await ribbon('draw', 'SPLINECV');
+        await ghostPixels(0, 0, 300, 100, 'scene-snap');
         const cvs = [[0, 0], [100, 100], [200, 0], [300, 100]];
         for (const [x, y] of cvs) {
           await hoverW(x, y);
@@ -692,6 +799,9 @@ export default {
         const sp = await ents('spline');
         assert(sp.length === 1 && sp[0].points.length === 4 && sp[0].mode === 'cv', `CV spline wrong: ${JSON.stringify(sp[0] && { n: sp[0].points.length, m: sp[0].mode })}`);
         assert(sp[0].points.every((p, i) => Math.hypot(p.x - cvs[i][0], p.y - cvs[i][1]) < 2), `CV spline vertices are not where the mouse clicked: ${JSON.stringify(sp[0].points)}`);
+        assert(sp[0].layer === 'CURVES', 'CV Spline did not use CURVES');
+        assert((await ghostPixels(0, 0, 300, 100, 'scene-diff')) > 50, 'CV Spline is missing on the scene canvas');
+        await still('09-cv-spline');
         await undo();
         assert((await ents('spline')).length === 0, 'Undo did not remove the CV spline');
         return 'cv spline with 4 mouse-clicked control points; Undo removes it';
@@ -701,6 +811,7 @@ export default {
       await recordStep('ELLIPSEARC', 'Home › Draw ▾ › Ellip Arc', 'Ghost every step + Esc', async () => {
         await fresh([-150, -150, 150, 150]);
         await ribbon('draw', 'ELLIPSEARC');
+        await ghostPixels(-5, 5, 105, 55, 'scene-snap');
         await clickW(0, 0);
         await hoverW(100, 30); // off the axis, so the crosshair band does not cover the ghost
         assert((await ghostPixels(-5, -5, 105, 35)) > 10, 'No axis ghost in step 2');
@@ -714,17 +825,26 @@ export default {
         await clickW(0, 0);
         await clickW(100, 0);
         await clickW(0, 50);
-        // Before the start angle only the dashed reference ellipse shows; afterwards the solid arc is drawn
-        // over it, so the same box must gain pixels (the reference ellipse alone cannot pass).
-        await hoverW(0, 50);
+        // Hover along the final radial direction beyond the ellipse so the dynamic input box
+        // cannot cover the active stroke that this test measures.
+        await hoverW(0, 100);
         const refOnly = await ghostPixels(-5, 5, 105, 55, 'snap');
         await clickW(100, 0);
-        await hoverW(0, 50);
+        await hoverW(0, 100);
         const changed = await ghostPixels(-5, 5, 105, 55, 'diff');
+        await still('10-ellipse-arc-ghost');
         assert(changed > 40, `No arc ghost over the reference ellipse (${changed} px changed of ${refOnly})`);
+        const solidCoverage = await ghostPixels(40, 22, 87, 51, 'solid-arc');
+        assert(solidCoverage >= 0.95, `Active arc is broken or missing over the dashed reference (coverage ${solidCoverage})`);
         await clickW(0, 50);
         const e = (await ents('ellipse'))[0];
-        assert(e && Math.abs(e.rx - 100) < 0.5 && Math.abs(e.ry - 50) < 0.5, `Ellipse arc axes wrong ${JSON.stringify(e && [e.rx, e.ry])}`);
+        const centrePx = await worldToPagePoint(page, 0, 0);
+        const majorPx = await worldToPagePoint(page, 100, 0);
+        const axisTolerance = 150 / Math.abs(majorPx.x - centrePx.x); // 1.5 px allows for both mouse-pick coordinates.
+        assert(e && Math.abs(e.rx - 100) < axisTolerance && Math.abs(e.ry - 50) < axisTolerance, `Ellipse arc axes wrong ${JSON.stringify(e && [e.rx, e.ry])}`);
+        assert(e.layer === 'CURVES', 'Ellip Arc did not use CURVES');
+        assert((await ghostPixels(-5, 5, 105, 55, 'scene-diff')) > 30, 'Ellipse arc is missing from the scene canvas');
+        await still('10-ellipse-arc');
         const sweep = ((e.endAngle - e.startAngle) + 2 * Math.PI) % (2 * Math.PI);
         assert(Math.abs(sweep - Math.PI / 2) < 0.02, `Ellipse arc sweep ${sweep}`);
         await undo();
@@ -738,6 +858,7 @@ export default {
         await line(0, 0, 100, 0);
         await line(200, 100, 300, 100);
         await rect(0, -80, 60, -40);
+        await ghostPixels(110, 10, 190, 90, 'scene-snap');
         await ribbon('draw', 'BLEND');
         await clickW(60, -60); // closed rectangle
         assert(/closed|not an open curve/i.test(await lastLogs()), 'Closed pick not explained');
@@ -750,11 +871,89 @@ export default {
         const sp = (await ents('spline'))[0];
         const pts = sp?.points ?? [];
         assert(pts.length >= 2 && Math.hypot(pts[0].x - 100, pts[0].y) < 1e-6 && Math.hypot(pts[pts.length - 1].x - 200, pts[pts.length - 1].y - 100) < 1e-6, 'Blend ends are not the curve ends');
+        assert((await ghostPixels(110, 10, 190, 90, 'scene-diff')) > 20, 'The blend spline is missing on the scene canvas');
         await undo();
         assert((await ents('spline')).length === 0 && (await ents('line')).length === 2, 'One Ctrl+Z did not remove the blend');
-        return 'ghost before 2nd click; blend (100,0)→(200,100); closed and same-end picks explained; Ctrl+Z removes it';
+        await ribbon('draw', 'BLEND');
+        await chip(/Result: Blend spline only/);
+        assert(await page.getByRole('button', { name: 'Result: Joined polyline' }).isVisible(), 'Joined polyline mode is not visible');
+        assert((await active()).prompt.includes('Replaces curves of equal width'), 'Join mode does not warn it replaces the two curves');
+        await ghostPixels(110, 10, 190, 90, 'scene-snap');
+        await clickW(99, 0);
+        await hoverW(201, 100);
+        await still('11-blend-join-ghost');
+        await clickW(201, 100);
+        const joined = (await ents('polyline')).find((e) => !e.closed);
+        assert(joined?.vertices.some((p) => Math.hypot(p.x - 100, p.y) < 1e-6) &&
+          joined.vertices.some((p) => Math.hypot(p.x - 200, p.y - 100) < 1e-6) &&
+          (await ents('spline')).length === 0 && (await ents('line')).length === 0, 'Join did not replace both source lines with one continuous path');
+        assert((await ghostPixels(110, 10, 190, 90, 'scene-diff')) > 20, 'The joined path is missing on the scene canvas');
+        await still('11-blend');
+        await undo();
+        assert((await ents('line')).length === 2 && (await ents('polyline')).length === 1, 'One Ctrl+Z did not restore the source curves');
+        return 'Tangent spline mode with ghost and exact ends. Join mode visibly produces one polyline. Ctrl+Z restores both sources.';
       });
 
+      await recordStep('BLEND', 'Home › Draw · More curves › Blend', 'Retains polyline width and Undo', async () => {
+        await fresh([-50, -100, 400, 250]);
+        await ghostPixels(20, 3, 80, 5, 'scene-snap');
+        for (const [x, y] of [[0, 0], [200, 100]]) {
+          await submitCli(page, 'PLINE');
+          await submitCli(page, `${x},${y}`);
+          await submitCli(page, `${x + 100},${y}`);
+          await enter();
+          await page.keyboard.press('Escape');
+          await clickW(x + 50, y);
+          await submitCli(page, 'PEDIT');
+          await submitCli(page, 'W');
+          await submitCli(page, '12');
+          await page.keyboard.press('Escape');
+        }
+        assert((await ents('polyline')).every((e) => e.width === 12), 'The two source paths must have width 12');
+        await ribbon('draw', 'BLEND');
+        await chip(/Result: Blend spline only/);
+        await clickW(99, 0);
+        await clickW(201, 100);
+        const paths = await ents('polyline');
+        assert(paths.length === 1 && paths[0].width === 12, 'Blend Join did not retain the polyline width');
+        assert((await ghostPixels(20, 3, 80, 5, 'scene-diff')) > 10, 'Joined path no longer has visible width away from its centreline');
+        await still('11-blend-join-width');
+        await undo();
+        const restored = await ents('polyline');
+        assert(restored.length === 2 && restored.every((e) => e.width === 12), 'Undo did not restore both wide polylines');
+        return 'One continuous path stays 12 units wide. Undo restores both wide sources.';
+      });
+
+      await recordStep('BLEND', 'Home › Draw · More curves › Blend', 'Join follows picked ends at a shared vertex', async () => {
+        await fresh([-100, -90, 200, 150]);
+        await line(0, 0, 100, 0);
+        await line(100, 0, 100, 100);
+        await ghostPixels(20, -25, 80, -3, 'scene-snap');
+        await ribbon('draw', 'BLEND');
+        await chip(/Result: Blend spline only/);
+        await clickW(5, 0);
+        await clickW(100, 10);
+        const [path] = await ents('polyline');
+        assert(path && !path.closed && (await ents('line')).length === 0, 'Shared endpoint prevented BLEND from joining the picked ends');
+        const startsAtShared = Math.hypot(path.vertices[0].x - 100, path.vertices[0].y) < 1e-8;
+        const last = path.vertices.at(-1);
+        assert(startsAtShared && Math.hypot(last.x - 100, last.y - 100) < 1e-8, 'Joined path did not follow the picked orientation');
+        assert((await ghostPixels(20, -25, 80, -3, 'scene-diff')) > 20, 'The join omitted the visible blend between the picked ends');
+        await still('11-blend-join-shared-endpoint');
+        await undo();
+        assert((await ents('line')).length === 2, 'Undo did not restore the two paths sharing an endpoint');
+        return 'The joined path follows the selected ends even when the source paths already meet.';
+      });
+
+      await recordStep('Boolean aliases', 'Command line', 'Explicit abbreviations', async () => {
+        await fresh();
+        for (const [alias, name] of [['SUB', 'SUBTRACT'], ['ISECT', 'INTERSECT']]) {
+          await submitCli(page, alias);
+          assert((await active())?.name === name && (await active()).prompt.includes('Click'), alias + ' did not visibly start ' + name);
+          await page.keyboard.press('Escape');
+        }
+        return 'SUB starts Subtract and ISECT starts Intersect with visible prompts';
+      });
       assert(guards.telemetry.pageErrors.length === 0 && guards.telemetry.consoleErrors.length === 0, `Console/page errors: ${JSON.stringify(guards.telemetry).slice(0, 400)}`);
     } finally {
       await context.close();

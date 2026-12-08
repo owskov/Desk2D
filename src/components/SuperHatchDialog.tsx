@@ -30,7 +30,7 @@ type Source = 'drawing' | 'library' | 'selection';
 export interface SuperHatchDialogProps {
   doc: CadDocument;
   selectedIds: Set<string>;
-  /** `item:<blockName>` preselects a freshly made item. */
+  /** `item:<blockName>` preselects a freshly made item. `resume` restores the current fill choices. */
   initialTab?: string;
   onClose: () => void;
   onCommitDoc: (patch: (d: CadDocument) => CadDocument, pushUndo?: boolean) => void;
@@ -93,17 +93,17 @@ export const SuperHatchDialog: React.FC<SuperHatchDialogProps> = ({
   const holeCount = useMemo(() => countSelectedHoles(selectedShapes, selectedAreas), [selectedShapes, selectedAreas]);
   const selectedOther = selectedIds.size - selectedShapes.length;
 
-  const [pending, setPending] = useState<Record<string, BlockDefinition>>(() => ({ ...lastPending }));
+  const [pending, setPending] = useState<Record<string, BlockDefinition>>(() => initialTab === 'resume' ? { ...lastPending } : {});
   const allBlocks = useMemo(() => ({ ...pending, ...doc.blocks }), [pending, doc.blocks]);
 
   const [items, setItems] = useState<string[]>(() => {
     if (madeItem) return [madeItem];
-    const keep = (last?.items ?? []).filter((n) => doc.blocks[n] || lastPending[n]);
-    if (keep.length > 0) return keep;
-    return drawingBlocks[0] ? [drawingBlocks[0].name] : [];
+    if (initialTab === 'resume') return (last?.items ?? []).filter((name) => doc.blocks[name] || lastPending[name]);
+    return [];
   });
   const [source, setSource] = useState<Source>(() =>
-    madeItem || drawingBlocks.length > 0 ? 'drawing' : selectedOther > 0 ? 'selection' : 'library',
+    initialTab === 'resume' && items.some((name) => !doc.blocks[name]) ? 'library'
+      : madeItem || drawingBlocks.length > 0 ? 'drawing' : selectedOther > 0 ? 'selection' : 'library',
   );
   const [query, setQuery] = useState('');
 
@@ -392,9 +392,9 @@ export const SuperHatchDialog: React.FC<SuperHatchDialogProps> = ({
             <label>
               At the edge
               <select value={edge} onChange={(e) => setEdge(e.target.value as SuperHatchOptions['edge'])}>
-                <option value="cut">Cut items to the edge (tiles, paving)</option>
+                <option value="cut">Cut at edge (tiles)</option>
                 <option value="whole">Only whole items</option>
-                <option value="center">Every item whose centre is inside (plants)</option>
+                <option value="center">Centre inside (plants)</option>
               </select>
             </label>
             <label>

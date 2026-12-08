@@ -200,7 +200,7 @@ export const FEATURE_REGISTRY: readonly FeatureGroupSpec[] = [
     ownerApproved: false,
     commands: [
       'GRADIENT', 'REGION', 'UNION', 'SUBTRACT', 'INTERSECT',
-      'HELIX', 'SKETCH', 'ELLIPSEARC', 'SPLINECV', 'BLEND', 'SUPERHATCH',
+      'SPIRAL', 'SKETCH', 'ELLIPSEARC', 'SPLINECV', 'BLEND', 'SUPERHATCH',
     ],
     primaryCommands: ['GRADIENT', 'SUPERHATCH', 'REGION', 'UNION', 'SUBTRACT', 'SKETCH', 'BLEND', 'SPLINECV'],
     ribbonTabs: ['home', 'insert'],
