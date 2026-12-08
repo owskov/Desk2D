@@ -2490,6 +2490,7 @@ class ContentInterpreter {
     // and clip as a unified region so holes, winding multiplicity, and enclosed clip holes are exact.
     const filledHandled = new Set<number>();
     const filledVerifiedInside = new Set<number>();
+    const strokeFallbackIndices = new Set<number>();
     const pathHasArea = paths.map((p) => subPathHasNonDegenerateArea(p, fillRule));
     if (clipPolys && clipPolys.length > 0 && clipBB && effFill) {
       const rawLoops: Point2D[][] = [];
@@ -2517,9 +2518,11 @@ class ContentInterpreter {
         } else {
           const subjectLoops = normalizeClipLoops(rawLoops, fillRule);
           if (subjectLoops.length === 0) {
-            // For fill+stroke (`B`), if opposing windings cancelled the fill to empty, still let the
-            // stroke-clipping pass below emit the visible strokes!
-            if (!effStroke) {
+            // For fill+stroke (`B`), if opposing windings cancelled the fill to empty, route those subpaths
+            // to the stroke-clipping pass WITHOUT inventing closing edges on open strokes!
+            if (effStroke) {
+              for (const pi of filledPathIndices) strokeFallbackIndices.add(pi);
+            } else {
               for (const pi of filledPathIndices) filledHandled.add(pi);
               if (filledHandled.size === paths.length) return;
             }
@@ -2576,10 +2579,10 @@ class ContentInterpreter {
             }
             if (!allInsideAndDisjoint) {
               const clippedLoops = booleanLoops2D(subjectLoops, clipPolys, 'intersect');
-              let emittedFill = 0;
+              const emittedLoops: Point2D[][] = [];
               for (const loop of clippedLoops) {
                 if (loop.length < 3) continue;
-                emittedFill++;
+                emittedLoops.push(loop);
                 this.pushEntity({
                   ...makeBase(),
                   type: 'polyline',
@@ -2587,12 +2590,52 @@ class ContentInterpreter {
                   closed: true,
                 });
               }
-              // For fill+stroke (`B`), if the filled area clipped to empty (e.g. sub-micron shallow curve),
-              // leave `filledPathIndices` unhandled so the stroke-clipping pass below preserves the visible stroke!
-              if (emittedFill > 0 || !effStroke) {
-                for (const pi of filledPathIndices) filledHandled.add(pi);
-                if (!effStroke || filledHandled.size === paths.length) return;
+              // For fill+stroke (`B`/`B*`), check EACH filled subpath individually: if its visible inside-clip
+              // boundary is NOT covered by `emittedLoops` (e.g. partial fill cancellation or sub-micron curve),
+              // route it to the stroke-clipping pass as a stroke fallback (without inventing closing edges)!
+              const isPointNearLoops = (p: Point2D, loops: readonly Point2D[][]): boolean => {
+                for (const loop of loops) {
+                  for (let i = 0; i < loop.length; i++) {
+                    if (pointToSegmentDistSq(p, loop[i], loop[(i + 1) % loop.length]) <= 1e-4) return true;
+                  }
+                }
+                return false;
+              };
+              for (let idx = 0; idx < filledPathIndices.length; idx++) {
+                const pi = filledPathIndices[idx];
+                if (!effStroke) {
+                  filledHandled.add(pi);
+                  continue;
+                }
+                if (emittedLoops.length === 0) {
+                  strokeFallbackIndices.add(pi);
+                  continue;
+                }
+                const pts = rawLoops[idx];
+                const sp = paths[pi];
+                const spClosed = sp.closed || closeAll || subPathClosesByEndpoint(sp);
+                const spChain =
+                  spClosed && pts.length >= 2 && !samePoint(pts[0], pts[pts.length - 1], 1e-5)
+                    ? [...pts, pts[0]]
+                    : pts;
+                const clippedStrokeChains = spChain.length >= 2 ? clipOpenPolylineToLoops(spChain, clipPolys) : [];
+                let hasUncoveredInClip = false;
+                for (const chain of clippedStrokeChains) {
+                  for (let k = 0; k < chain.length - 1; k++) {
+                    const p = chain[k];
+                    const q = chain[k + 1];
+                    const mid = { x: (p.x + q.x) * 0.5, y: (p.y + q.y) * 0.5 };
+                    if (!isPointNearLoops(mid, emittedLoops)) {
+                      hasUncoveredInClip = true;
+                      break;
+                    }
+                  }
+                  if (hasUncoveredInClip) break;
+                }
+                if (hasUncoveredInClip) strokeFallbackIndices.add(pi);
+                else filledHandled.add(pi);
               }
+              if (!effStroke || filledHandled.size === paths.length) return;
             } else {
               for (const pi of filledPathIndices) filledVerifiedInside.add(pi);
             }
@@ -2601,7 +2644,7 @@ class ContentInterpreter {
       } else if (!effStroke) {
         return;
       }
-      // Strictly inside clip with no enclosed clip holes (or remaining open `B` stroke subpaths): fall through!
+      // Strictly inside clip with no enclosed clip holes (or remaining open/fallback `B` stroke subpaths): fall through!
     }
 
     for (let pi = 0; pi < paths.length; pi++) {
@@ -2682,9 +2725,9 @@ class ContentInterpreter {
         }
       }
 
-      // Never let a degenerate zero-area fill (e.g. a 3-point collinear open stroke in a mixed `B` path)
-      // force `closed: true` on an unclipped open stroke — while preserving real shallow curves (`hasArea === true`)!
-      const closeForFill = effFill && hasArea;
+      // Never let a degenerate zero-area fill or a cancelled-fill stroke fallback force `closed: true`
+      // on an open stroke — while preserving real shallow filled curves (`hasArea === true`)!
+      const closeForFill = effFill && hasArea && !strokeFallbackIndices.has(pi);
       const ent = convertSubPathToCadEntity(path, makeBase(), closeAll || closeForFill, {
         curveToleranceMm: this.curveToleranceMm,
         recognizeArcsAndCircles: this.recognizeArcsAndCircles,

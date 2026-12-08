@@ -1263,6 +1263,45 @@ describe('AIIMPORT — Adobe Illustrator (.ai) Importer', () => {
     );
     expect(cancelFillB.vectorCount).toBe(2);
 
+    // 7i. Canceled-fill open L-strokes under B stay OPEN (never invent closing diagonals! Sol R9 P2-1)
+    const cancelOpenB = await importAiToCadDocument(
+      mkPdf('q 0 0 100 100 re W n 0 0 0 rg 1 0 0 RG 10 10 m 50 10 l 50 50 l 50 50 m 50 10 l 10 10 l B Q'),
+      'CancelOpenLB.ai',
+    );
+    expect(cancelOpenB.vectorCount).toBe(2);
+    for (const e of cancelOpenB.doc.entities) {
+      expect(e.type).toBe('polyline');
+      if (e.type === 'polyline') expect(e.closed).toBe(false);
+    }
+
+    // 7j. Partial fill cancellation & sub-micron curves in compound B / B* preserve ALL visible strokes (Sol R9 P2-2 / Neon R9 P2-2)
+    const partialCancelB = await importAiToCadDocument(
+      mkPdf('q 0 0 100 100 re W n 0 0 0 rg 1 0 0 RG 10 10 m 50 10 l 50 50 l 10 50 l h 10 10 m 10 50 l 50 50 l 50 10 l h 70 70 10 10 re B Q'),
+      'PartialCancelB.ai',
+    );
+    expect(partialCancelB.vectorCount).toBe(3);
+
+    const partialShallowB = await importAiToCadDocument(
+      mkPdf('q 0 0 100 100 re W n 0 0 0 rg 1 0 0 RG -10 60 30 30 re 50 20 m 100 20.000001 150 20.000001 200 20 c B Q'),
+      'PartialShallowB.ai',
+    );
+    expect(partialShallowB.vectorCount).toBe(2);
+
+    const partialCancelBStar = await importAiToCadDocument(
+      mkPdf('q 0 0 100 100 re W n 0 0 0 rg 1 0 0 RG -10 10 30 30 re 50 50 30 30 re 50 50 30 30 re B* Q'),
+      'PartialCancelBStar.ai',
+    );
+    expect(partialCancelBStar.vectorCount).toBe(3);
+
+    // Partial cancel where open V-stroke crosses clip edge with raw segment midpoints OUTSIDE the clip!
+    const partialCancelCrossOpenB = await importAiToCadDocument(
+      mkPdf('q 0 0 100 100 re W n 0 0 0 rg 1 0 0 RG 70 70 10 10 re -50 20 m 10 20 l -50 40 l -50 40 m 10 20 l -50 20 l B Q'),
+      'PartialCancelCrossOpenB.ai',
+    );
+    expect(partialCancelCrossOpenB.vectorCount).toBe(3);
+    const openClipped = partialCancelCrossOpenB.doc.entities.filter((e) => e.type === 'polyline' && !e.closed);
+    expect(openClipped).toHaveLength(2);
+
     // 8. Overlapping CCW C-shapes forming O-ring where 2*Area(hole) === Area(overlap) (Neon P2-1): normalized 4+4 O-ring!
     // Left C: outer [10..60, 10..70], cutout [30..60, 30..50] -> area = 50*60 - 30*20 = 2400
     // Right C: outer [40..90, 10..70], cutout [40..70, 30..50] -> area = 2400

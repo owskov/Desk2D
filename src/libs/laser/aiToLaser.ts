@@ -1868,9 +1868,10 @@ function bridgeEndWallClearance(
       let sA = s1 + ds * tMin;
       let sB = s1 + ds * tMax;
       if (sA <= 1e-3 && sB <= 1e-3) continue;
-      // On `holePts` itself, any clipped edge that starts on/in front of the bridge entry plane (`min(sA, sB) <= 1e-3`)
-      // belongs to the entry wall (steps, lugs, tilted lug faces, concave noses), NOT a separate opposing cavity behind solid!
-      if (isHoleLoop && Math.min(sA, sB) <= 1e-3) continue;
+      // On `holePts`, skip near-longitudinal grazing lug/step side edges that start on/in front of the
+      // bridge entry plane (`min(sA,sB) <= 1e-3 && |dv| <= 0.15*|ds|`), while STILL keeping transverse
+      // slanted opposing back walls that cross `s <= 1e-3` near one lateral edge!
+      if (isHoleLoop && Math.min(sA, sB) <= 1e-3 && Math.abs(dv) <= Math.abs(ds) * 0.15) continue;
       if (Math.abs(ds) > 1e-12) {
         const tZero = (1.5e-3 - s1) / ds;
         if (sA <= 1e-3 && sB > 1.5e-3 && tZero >= tMin && tZero <= tMax) {
@@ -1886,24 +1887,29 @@ function bridgeEndWallClearance(
       const vB = v1 + dv * tMax;
       if (Math.abs(sA - sB) < 1e-5) {
         checkCandidate((sA + sB) * 0.5, (vA + vB) * 0.5, isHoleLoop);
-      } else if (sA < sB) {
-        if (!checkCandidate(sA, vA, isHoleLoop)) {
-          // Only probe slightly along the clipped edge (for sharp opposing spike tips) if the leading
-          // endpoint already sits behind solid material — not on a front-bay lug flank!
-          const stepLead = Math.min(1e-3, sA * 0.4);
-          const beforeLead = { x: b.x + ux * (sA - stepLead) + nHatX * vA, y: b.y + uy * (sA - stepLead) + nHatY * vA };
-          if (!isHoleLoop || !pointInPolygon(beforeLead, holePts)) {
-            const tEps = tMin + (tMax - tMin) * 0.05;
-            checkCandidate(s1 + ds * tEps, v1 + dv * tEps, isHoleLoop);
-          }
-        }
       } else {
-        if (!checkCandidate(sB, vB, isHoleLoop)) {
-          const stepLead = Math.min(1e-3, sB * 0.4);
-          const beforeLead = { x: b.x + ux * (sB - stepLead) + nHatX * vB, y: b.y + uy * (sB - stepLead) + nHatY * vB };
+        const leadIsA = sA < sB;
+        const sLead = leadIsA ? sA : sB;
+        const vLead = leadIsA ? vA : vB;
+        if (!checkCandidate(sLead, vLead, isHoleLoop)) {
+          // For sharp opposing V-cavity tips (e.g. a 15 mm edge grazed at its tip), probe small FIXED
+          // physical offsets (2 um, 10 um, 50 um — never 5% of edge length!) along the clipped edge,
+          // only when the leading endpoint already sits behind solid material.
+          const stepLead = Math.min(1e-3, sLead * 0.4);
+          const beforeLead = {
+            x: b.x + ux * (sLead - stepLead) + nHatX * vLead,
+            y: b.y + uy * (sLead - stepLead) + nHatY * vLead,
+          };
           if (!isHoleLoop || !pointInPolygon(beforeLead, holePts)) {
-            const tEps = tMax - (tMax - tMin) * 0.05;
-            checkCandidate(s1 + ds * tEps, v1 + dv * tEps, isHoleLoop);
+            const dtSpan = tMax - tMin;
+            const clippedLen = Math.hypot(ds * dtSpan, dv * dtSpan);
+            if (clippedLen > 1e-6 && dtSpan > 1e-12) {
+              for (const offMm of [2e-3, 1e-2, 5e-2]) {
+                const dt = Math.min(dtSpan * 0.5, offMm / clippedLen);
+                const tProbe = leadIsA ? tMin + dt : tMax - dt;
+                if (checkCandidate(s1 + ds * tProbe, v1 + dv * tProbe, isHoleLoop)) break;
+              }
+            }
           }
         }
       }
@@ -2031,32 +2037,92 @@ function findBestBridgeSpans(
 ): Array<{ a: Point2D; b: Point2D }> {
   // Build candidate anchor points along the island perimeter, including midpoints of long straight edges
   // so rectangular islands get centered full-width bridges instead of hanging half-width off corners!
+  // Precompute per-edge lengths and unit tangents so we can measure smooth-curve clearance
+  // across tessellated smooth arcs (up to 45 deg cumulative turn, stopping at sharp corners >= 32 deg!).
+  const m = islandPts.length;
+  const edgeLens: number[] = new Array(m);
+  const edgeDirs: Array<Point2D | null> = new Array(m);
+  for (let i = 0; i < m; i++) {
+    const p0 = islandPts[i];
+    const p1 = islandPts[(i + 1) % m];
+    const l = dist(p0, p1);
+    edgeLens[i] = l;
+    edgeDirs[i] = l > 1e-6 ? { x: (p1.x - p0.x) / l, y: (p1.y - p0.y) / l } : null;
+  }
+  const smoothWalk = (startEdge: number, initLen: number, stepDir: 1 | -1, initTurn = 0): number => {
+    let acc = initLen;
+    let cur = startEdge;
+    let curDir = edgeDirs[cur];
+    if (!curDir) return acc;
+    let cumTurn = initTurn;
+    const maxLen = bridgeWidthMm * 2;
+    const maxTurn = Math.PI * 0.25; // 45 deg cumulative turn cap (keeps tiny R=0.6 mm circles < 0.9 mm!)
+    for (let k = 0; k < m - 1 && acc < maxLen; k++) {
+      const nxt = (cur + stepDir + m) % m;
+      const nxtDir = edgeDirs[nxt];
+      if (!nxtDir) break;
+      const dot = Math.max(-1, Math.min(1, curDir.x * nxtDir.x + curDir.y * nxtDir.y));
+      if (dot < 0.85) break; // stop at sharp corner (> ~31.8 deg turn)
+      const turn = Math.acos(dot);
+      cumTurn += turn;
+      if (cumTurn > maxTurn) break;
+      acc += edgeLens[nxt];
+      cur = nxt;
+      curDir = nxtDir;
+    }
+    return acc;
+  };
+
   const anchors: Array<{ pt: Point2D; edgeClearance: number; arcPos: number; edgeDir: Point2D | null }> = [];
   let totalPerim = 0;
-  for (let i = 0; i < islandPts.length; i++) {
+  for (let i = 0; i < m; i++) {
     const p0 = islandPts[i];
-    const p1 = islandPts[(i + 1) % islandPts.length];
-    const edgeLen = dist(p0, p1);
-    const edgeDir = edgeLen > 1e-6 ? { x: (p1.x - p0.x) / edgeLen, y: (p1.y - p0.y) / edgeLen } : null;
+    const p1 = islandPts[(i + 1) % m];
+    const edgeLen = edgeLens[i];
+    const edgeDir = edgeDirs[i];
+    // At smooth curve vertices (turn < ~31.8 deg), compute smooth-arc clearance & tangent so high-segment
+    // curves remain smooth even when anchor subsampling (`stepA > 1`) lands on vertices; sharp corners stay 0!
+    let vClear = 0;
+    let vDir: Point2D | null = null;
+    const prevIdx = (i - 1 + m) % m;
+    const prevDir = edgeDirs[prevIdx];
+    if (prevDir && edgeDir) {
+      const vDot = Math.max(-1, Math.min(1, prevDir.x * edgeDir.x + prevDir.y * edgeDir.y));
+      if (vDot >= 0.85) {
+        const sx = prevDir.x + edgeDir.x;
+        const sy = prevDir.y + edgeDir.y;
+        const sl = Math.hypot(sx, sy);
+        if (sl > 1e-6) {
+          vDir = { x: sx / sl, y: sy / sl };
+          const halfTurn = Math.acos(vDot) * 0.5;
+          vClear = Math.min(
+            smoothWalk(prevIdx, edgeLens[prevIdx], -1, halfTurn),
+            smoothWalk(i, edgeLens[i], 1, halfTurn),
+          );
+        }
+      }
+    }
     // Subtract 1e-6 before ceil so exact multiples like 6.0 / 2.0 don't flip 3 -> 4 under float rotation!
     const subdivs = Math.max(1, Math.min(8, Math.ceil(edgeLen / Math.max(bridgeWidthMm, 1) - 1e-6)));
     if (subdivs === 1) {
-      // Include the edge midpoint as well as the corner so narrow strips get centered bridges instead of corner overhangs!
+      // Measure smooth-arc clearance across adjacent smooth chords so tessellated curves (capsules, D-counters)
+      // recognize their full smooth arc clearance while sharp rectangle corners remain 0!
+      const smoothHalf = Math.min(smoothWalk(i, edgeLen * 0.5, -1), smoothWalk(i, edgeLen * 0.5, 1));
       anchors.push({
         pt: { x: (p0.x + p1.x) * 0.5, y: (p0.y + p1.y) * 0.5 },
-        edgeClearance: edgeLen * 0.5,
+        edgeClearance: smoothHalf,
         arcPos: totalPerim + edgeLen * 0.5,
         edgeDir,
       });
-      anchors.push({ pt: p0, edgeClearance: 0, arcPos: totalPerim, edgeDir: null });
+      anchors.push({ pt: p0, edgeClearance: vClear, arcPos: totalPerim, edgeDir: vDir });
     } else {
       for (let k = 1; k < subdivs; k++) {
         const t = k / subdivs;
         const pt = { x: p0.x + (p1.x - p0.x) * t, y: p0.y + (p1.y - p0.y) * t };
-        const clear = Math.min(t, 1 - t) * edgeLen;
+        const clear = Math.min(smoothWalk(i, edgeLen * t, -1), smoothWalk(i, edgeLen * (1 - t), 1));
         anchors.push({ pt, edgeClearance: clear, arcPos: totalPerim + edgeLen * t, edgeDir });
       }
-      anchors.push({ pt: p0, edgeClearance: 0, arcPos: totalPerim, edgeDir: null });
+      anchors.push({ pt: p0, edgeClearance: vClear, arcPos: totalPerim, edgeDir: vDir });
     }
     totalPerim += edgeLen;
   }

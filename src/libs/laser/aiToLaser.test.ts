@@ -1290,5 +1290,126 @@ describe('AI-to-Laser Studio Engine (aiToLaser.ts)', () => {
       expect(cornerRectRes.ready).toBe(true);
       expect(cornerRectRes.warnings.some((w) => /narrowed below requested/i.test(w))).toBe(false);
     }
+
+    // 10. Slanted opposing C-hole septum back wall crossing s <= 1e-3 is NEVER skipped (Neon R9 P1-1)!
+    for (const deg of [0, 23, 45, 90, 180]) {
+      const rad = (deg * Math.PI) / 180;
+      const cos = Math.cos(rad);
+      const sin = Math.sin(rad);
+      const rot = (pts: Array<{ x: number; y: number }>) =>
+        pts.map((p) => ({ x: p.x * cos - p.y * sin, y: p.x * sin + p.y * cos }));
+      const slantDoc = createBlankDocument(`SlantedSeptum_${deg}`, 'mm');
+      slantDoc.entities = [
+        { ...makeRectPolyline(0, 0, 100, 100, '0'), vertices: rot([{ x: 0, y: 0 }, { x: 100, y: 0 }, { x: 100, y: 100 }, { x: 0, y: 100 }]) },
+        {
+          ...makeRectPolyline(0, 0, 100, 100, '0'),
+          vertices: rot([
+            { x: 10, y: 10 }, { x: 50, y: 10 }, { x: 50, y: 40.2 }, { x: 49.9, y: 40.9 },
+            { x: 49.98, y: 40.95 }, { x: 50.8, y: 38.5 }, { x: 50.8, y: 15 }, { x: 75, y: 15 },
+            { x: 75, y: 80 }, { x: 10, y: 80 },
+          ]),
+        },
+        { ...makeRectPolyline(0, 0, 10, 10, '0'), vertices: rot([{ x: 38, y: 36 }, { x: 48, y: 36 }, { x: 48, y: 44 }, { x: 38, y: 44 }]) },
+      ];
+      const slantRes = prepareAiForLaser(slantDoc, {
+        ...getAiLaserPreset('exact-curves'),
+        floatingIslands: 'bridge',
+        bridgeCount: 1,
+        bridgeWidthMm: 2.0,
+      });
+      const probe = rot([{ x: 50.55, y: 40.0 }])[0];
+      const slantSolid = slantRes.cutEntities.reduce(
+        (v, e) => (e.type === 'polyline' && e.closed && pip(probe, e.vertices) ? !v : v),
+        false,
+      );
+      expect(slantSolid).toBe(false);
+    }
+
+    // 11. Smooth tessellated capsule ends (R=4 mm, 2 mm from left/right walls) beat distant 36 mm flat sides (Neon R9 P1-2)!
+    const capDoc = createBlankDocument('CapsuleSmoothArcs', 'mm');
+    const capPts: Array<{ x: number; y: number }> = [];
+    for (let k = 0; k <= 24; k++) {
+      const a = -Math.PI / 2 + (Math.PI * k) / 24;
+      capPts.push({ x: 35 + 4 * Math.cos(a), y: 50 + 4 * Math.sin(a) });
+    }
+    for (let k = 0; k <= 24; k++) {
+      const a = Math.PI / 2 + (Math.PI * k) / 24;
+      capPts.push({ x: 25 + 4 * Math.cos(a), y: 50 + 4 * Math.sin(a) });
+    }
+    capDoc.entities = [
+      makeRectPolyline(0, 0, 60, 100, '0'),
+      makeRectPolyline(19, 10, 22, 80, '0'),
+      { ...makeRectPolyline(0, 0, 10, 10, '0'), vertices: capPts },
+    ];
+    const capRes = prepareAiForLaser(capDoc, {
+      ...getAiLaserPreset('exact-curves'),
+      floatingIslands: 'bridge',
+      bridgeCount: 2,
+      bridgeWidthMm: 2.0,
+    });
+    expect(capRes.ready).toBe(true);
+    expect(capRes.warnings.some((w) => /narrowed below requested/i.test(w))).toBe(false);
+    expect(capRes.preview.bridgePoints.length).toBe(2);
+    for (const bp of capRes.preview.bridgePoints) {
+      expect(Math.abs(bp.y - 50)).toBeLessThan(2.5); // horizontal 2 mm bridges on curved ends, NOT 36 mm vertical bridges!
+    }
+
+    // 11b. High-segment (72-seg) letter-D counter with odd straight-edge subdivisions (`stepA = 2` landing on arc vertices)
+    //      still recognizes smooth arc clearance and bridges to the close curved side (2 mm), NOT the distant straight side (20 mm)!
+    const dCounterDoc = createBlankDocument('DCounter72Seg', 'mm');
+    const dPts: Array<{ x: number; y: number }> = [];
+    for (let k = 0; k <= 72; k++) {
+      const a = -Math.PI / 2 + (Math.PI * k) / 72;
+      dPts.push({ x: 40 + 3 * Math.cos(a), y: 50 + 3 * Math.sin(a) });
+    }
+    dCounterDoc.entities = [
+      makeRectPolyline(0, 0, 80, 100, '0'),
+      makeRectPolyline(15, 10, 30, 80, '0'), // left wall x=15 (25 mm from straight edge), right wall x=45 (2 mm from arc apex x=43!)
+      { ...makeRectPolyline(0, 0, 10, 10, '0'), vertices: dPts },
+    ];
+    const dCounterRes = prepareAiForLaser(dCounterDoc, {
+      ...getAiLaserPreset('exact-curves'),
+      floatingIslands: 'bridge',
+      bridgeCount: 1,
+      bridgeWidthMm: 2.0,
+    });
+    expect(dCounterRes.ready).toBe(true);
+    expect(dCounterRes.warnings.some((w) => /narrowed below requested/i.test(w))).toBe(false);
+    expect(dCounterRes.preview.bridgePoints.length).toBe(1);
+    expect(dCounterRes.preview.bridgePoints[0].x).toBeGreaterThan(41); // bridged right to x=45 (2 mm), NOT left to x=15 (25 mm)!
+
+    // 12. Long 14.85 mm tilted opposing V-cavity tip at (50.15, 39.05) is NEVER punctured (Neon R9 P2-1)!
+    for (const deg of [0, 45, 90]) {
+      const rad = (deg * Math.PI) / 180;
+      const cos = Math.cos(rad);
+      const sin = Math.sin(rad);
+      const rot = (pts: Array<{ x: number; y: number }>) =>
+        pts.map((p) => ({ x: p.x * cos - p.y * sin, y: p.x * sin + p.y * cos }));
+      const vTipDoc = createBlankDocument(`LongVTip_${deg}`, 'mm');
+      vTipDoc.entities = [
+        { ...makeRectPolyline(0, 0, 100, 100, '0'), vertices: rot([{ x: 0, y: 0 }, { x: 100, y: 0 }, { x: 100, y: 100 }, { x: 0, y: 100 }]) },
+        {
+          ...makeRectPolyline(0, 0, 100, 100, '0'),
+          vertices: rot([
+            { x: 10, y: 10 }, { x: 50, y: 10 }, { x: 50, y: 78 }, { x: 65, y: 78 },
+            { x: 65, y: 40.99 }, { x: 50.15, y: 39.05 }, { x: 65, y: 39.1 }, { x: 65, y: 10 },
+            { x: 75, y: 10 }, { x: 75, y: 90 }, { x: 10, y: 90 },
+          ]),
+        },
+        { ...makeRectPolyline(0, 0, 10, 10, '0'), vertices: rot([{ x: 35, y: 36 }, { x: 45, y: 36 }, { x: 45, y: 44 }, { x: 35, y: 44 }]) },
+      ];
+      const vTipRes = prepareAiForLaser(vTipDoc, {
+        ...getAiLaserPreset('exact-curves'),
+        floatingIslands: 'bridge',
+        bridgeCount: 1,
+        bridgeWidthMm: 2.0,
+      });
+      const probe = rot([{ x: 50.35, y: 39.063 }])[0];
+      const vTipSolid = vTipRes.cutEntities.reduce(
+        (v, e) => (e.type === 'polyline' && e.closed && pip(probe, e.vertices) ? !v : v),
+        false,
+      );
+      expect(vTipSolid).toBe(false);
+    }
   });
 });
