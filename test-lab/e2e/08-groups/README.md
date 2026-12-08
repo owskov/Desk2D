@@ -61,3 +61,18 @@ For Danish Parametric review screenshots, set `PARAMETRIC_REVIEW_DIR` to an igno
 directory and set `PARAMETRIC_REVIEW_WIDTH` to `1280` or `1920` before running
 `--only parametric_constraints`. The group saves each command's verified outcome in a subdirectory
 named for the viewport width.
+
+## Before a branch reports done
+
+Merge `main` into the branch, rebuild the test lab, then run **every** group section plus the core
+workflows, so a change in one group cannot silently break another:
+
+```bash
+node test-lab/scripts/build-profiles.mjs --verify-mutant-guard
+node test-lab/e2e/08-cad-workflows-e2e.mjs --only groups
+node test-lab/e2e/08-cad-workflows-e2e.mjs --only core
+```
+
+`--only` also accepts a comma-separated list (e.g. `--only cam_nesting,sheets_publish_packaging`).
+Each step should assert the **visible** outcome (canvas pixels, dialog text, written file contents),
+not only document properties.

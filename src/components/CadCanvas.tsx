@@ -111,7 +111,7 @@ interface CadCanvasProps {
   activeBeditBlock?: string | null;
   activeTraceName?: string | null;
   cancelToken?: number;
-  zoomSignal?: { id: number; kind: 'extents' | 'window'; p1?: Point2D; p2?: Point2D } | null;
+  zoomSignal?: { id: number; kind: 'extents' | 'window'; p1?: Point2D; p2?: Point2D; onlyIfClipped?: boolean } | null;
   onActiveZoomChange?: (zoom: number) => void;
   onSaveBedit?: () => void;
   onCloseBedit?: () => void;
@@ -365,6 +365,12 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
       const sz = bboxSize(bb);
       const c = bboxCenter(bb);
       if (sz.width < 1e-3 || sz.height < 1e-3) return;
+      if (zoomSignal.onlyIfClipped) {
+        const cam = pane.index === 0 ? doc.camera : (paneCameras[pane.index] ?? pane.defaultCamera);
+        const topLeft = worldToScreen({ x: bb.minX, y: bb.maxY }, cam, pane.w, pane.h);
+        const bottomRight = worldToScreen({ x: bb.maxX, y: bb.minY }, cam, pane.w, pane.h);
+        if (topLeft.x >= 2 && topLeft.y >= 2 && bottomRight.x <= pane.w - 2 && bottomRight.y <= pane.h - 2) return;
+      }
       const zoom = Math.max(
         MIN_CAMERA_ZOOM,
         Math.min(MAX_CAMERA_ZOOM, Math.min(pane.w / sz.width, pane.h / sz.height) * 0.92),
@@ -386,7 +392,7 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
     }
     if (pane.index === 0) onCamChangeRef.current(nextCam);
     else setPaneCameras((prev) => ({ ...prev, [pane.index]: nextCam }));
-  }, [zoomSignal, doc, activePaneIdx, size.width, size.height]);
+  }, [zoomSignal, doc, activePaneIdx, paneCameras, size.width, size.height]);
 
   // Escape / cancel signal from App clears any active grip drag, badge editor, or selection box immediately!
   useEffect(() => {
@@ -678,11 +684,17 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
   useEffect(() => {
     const el = containerRef.current;
     if (!el) return;
+    let windowWidth = window.innerWidth;
+    let windowHeight = window.innerHeight;
     const update = () => {
       const rect = el.getBoundingClientRect();
       const next = { width: Math.max(100, Math.floor(rect.width)), height: Math.max(100, Math.floor(rect.height)) };
       const prev = prevSizeRef.current;
-      if (prev && (Math.abs(next.width - prev.width) > 4 || Math.abs(next.height - prev.height) > 4)) {
+      const windowResized = windowWidth !== window.innerWidth || windowHeight !== window.innerHeight;
+      windowWidth = window.innerWidth;
+      windowHeight = window.innerHeight;
+      // When the command dock wraps, keep the same world point at the top of the canvas.
+      if (prev && (Math.abs(next.width - prev.width) > 4 || (windowResized && Math.abs(next.height - prev.height) > 4))) {
         const scale = Math.min(next.width / prev.width, next.height / prev.height);
         if (Number.isFinite(scale) && scale > 0.2 && scale < 5 && Math.abs(scale - 1) > 0.01) {
           const cur = camRef.current;
@@ -691,6 +703,11 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
             zoom: Math.max(MIN_CAMERA_ZOOM, Math.min(MAX_CAMERA_ZOOM, cur.zoom * scale)),
           });
         }
+      } else if (prev && !windowResized && next.width === prev.width && next.height !== prev.height) {
+        const cur = camRef.current;
+        const anchored = { ...cur, y: cur.y + (prev.height - next.height) / (2 * cur.zoom) };
+        camRef.current = anchored;
+        onCamChangeRef.current(anchored);
       }
       prevSizeRef.current = next;
       setSize(next);

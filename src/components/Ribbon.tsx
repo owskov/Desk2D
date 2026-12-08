@@ -322,6 +322,7 @@ interface RibbonProps {
 const COMPILE_ENABLE_AI = typeof __FREE2DCAD_ENABLE_AI__ !== 'undefined' ? __FREE2DCAD_ENABLE_AI__ : true;
 
 export const Ribbon: React.FC<RibbonProps> = React.memo((props) => {
+  const da = props.uiLang === 'da';
   const [tab, setTab] = useState<RibbonTab>('home');
   const [fileMenuOpen, setFileMenuOpen] = useState(false);
   const [fileMenuAnchor, setFileMenuAnchor] = useState<DOMRect | null>(null);
@@ -501,12 +502,12 @@ export const Ribbon: React.FC<RibbonProps> = React.memo((props) => {
             title="Open Sample Drawing or Blank Template"
           >
             <option value="" disabled>
-              Samples / Templates...
+              {da ? 'Tegning' : 'Drawings…'}
             </option>
-            <option value="floorplan">Architectural Floor Plan (mm)</option>
-            <option value="flange">Mechanical Mounting Flange (mm)</option>
-            <option value="blank-mm">Blank Metric (mm)</option>
-            <option value="blank-in">Blank Imperial (in)</option>
+            <option value="floorplan">{da ? 'Plantegning (mm)' : 'Architectural Floor Plan (mm)'}</option>
+            <option value="flange">{da ? 'Montageflange (mm)' : 'Mechanical Mounting Flange (mm)'}</option>
+            <option value="blank-mm">{da ? 'Tom tegning (mm)' : 'Blank Metric (mm)'}</option>
+            <option value="blank-in">{da ? 'Tom tegning (tommer)' : 'Blank Imperial (in)'}</option>
           </select>
           <button type="button" className="qat-btn" onClick={props.onToggleTheme} title="Toggle Dark/Light Canvas Theme">
             {props.theme === 'dark' ? '☀ Light' : '☾ Dark'}
@@ -1233,17 +1234,18 @@ export const Ribbon: React.FC<RibbonProps> = React.memo((props) => {
           <>
             <div className="ribbon-group">
               <div className="ribbon-group-body">
-                <ToolBtn cmd="PLOT" label="Plot PDF" large onClick={() => props.onOpenDialog('plot')} />
-                <ToolBtn
-                  cmd="EXPORTALLPDF"
-                  label={props.uiLang === 'da' ? 'Alle PDF' : 'All to PDF'}
-                  icon="PLOT"
-                  large
-                  onClick={props.onOpenBatchPdf}
-                  title="Export all open drawings to a merged PDF or ZIP of PDFs (EXPORTALLPDF)"
-                />
                 <div className="ribbon-col">
-                  <ToolBtn cmd="TILEDPLOT" label="Tiled 1:1" icon="GRID" />
+                  <ToolBtn cmd="PLOT" label={da ? 'Udskriv PDF' : 'Plot PDF'} onClick={() => props.onOpenDialog('plot')} />
+                  <ToolBtn
+                    cmd="EXPORTALLPDF"
+                    label={da ? 'Alle PDF' : 'All to PDF'}
+                    icon="PLOT"
+                    onClick={props.onOpenBatchPdf}
+                    title={da ? 'Eksportér alle åbne tegninger til én PDF eller en ZIP med PDF-filer (EXPORTALLPDF)' : 'Export all open drawings to a merged PDF or ZIP of PDFs (EXPORTALLPDF)'}
+                  />
+                </div>
+                <div className="ribbon-col">
+                  <ToolBtn cmd="TILEDPLOT" label={da ? 'Fordelt 1:1' : 'Tiled 1:1'} icon="GRID" />
                   <ToolBtn
                     cmd="BATCHEXPORT"
                     label={props.uiLang === 'da' ? 'Batch ZIP' : 'Batch ZIP'}
@@ -1253,7 +1255,7 @@ export const Ribbon: React.FC<RibbonProps> = React.memo((props) => {
                   />
                 </div>
               </div>
-              <div className="ribbon-group-title">Plot & Print</div>
+              <div className="ribbon-group-title">{da ? 'Plot og udskrift' : 'Plot & Print'}</div>
             </div>
             {feat('sheets_publish_packaging') && (
               <div className="ribbon-group" data-ribbon-group="sheets-publish">
@@ -1288,61 +1290,66 @@ export const Ribbon: React.FC<RibbonProps> = React.memo((props) => {
             )}
             <div className="ribbon-group">
               <div className="ribbon-group-body">
-                <ToolBtn cmd="DWGOUT" label="Export DWG" icon="SAVE" large onClick={props.onExportDwg} />
-                <ToolBtn cmd="DXFOUT" label="Export DXF" icon="SAVE" large onClick={props.onExportDxf} />
-                <ToolBtn cmd="SAVE" hintCmd={null} label="Save .f2d" icon="SAVE" large onClick={props.onSaveF2d} title="Save native Desk2D .f2d project" />
-                <ToolBtn cmd="SVGOUT" label="Export SVG" icon="SAVE" large onClick={props.onExportSvg} />
-                <ToolBtn cmd="PNG" hintCmd={null} label="Export PNG" icon="SAVE" large onClick={props.onExportPng} />
+                <div className="ribbon-col">
+                  <ToolBtn cmd="DWGOUT" label={da ? 'Eksportér DWG' : 'Export DWG'} icon="SAVE" onClick={props.onExportDwg} />
+                  <ToolBtn cmd="DXFOUT" label={da ? 'Eksportér DXF' : 'Export DXF'} icon="SAVE" onClick={props.onExportDxf} />
+                </div>
+                <div className="ribbon-col">
+                  <ToolBtn cmd="SAVE" hintCmd={null} label={da ? 'Gem .f2d' : 'Save .f2d'} icon="SAVE" onClick={props.onSaveF2d} title={da ? 'Gem Desk2D-projekt som .f2d' : 'Save native Desk2D .f2d project'} />
+                  <ToolBtn cmd="SVGOUT" label={da ? 'Eksportér SVG' : 'Export SVG'} icon="SAVE" onClick={props.onExportSvg} />
+                  <ToolBtn cmd="PNG" hintCmd={null} label={da ? 'Eksportér PNG' : 'Export PNG'} icon="SAVE" onClick={props.onExportPng} />
+                </div>
               </div>
-              <div className="ribbon-group-title">CAD & Vector Export</div>
+              <div className="ribbon-group-title">{da ? 'CAD- og vektoreksport' : 'CAD & Vector Export'}</div>
             </div>
             <div className="ribbon-group">
               <div className="ribbon-group-body">
-                <ToolBtn
-                  cmd="SPLITPARTS"
-                  label={props.uiLang === 'da' ? 'Opdel Emner' : 'Split Parts'}
-                  icon="SPLITPARTS"
-                  large
-                  onClick={() => props.onOpenDialog('splitParts')}
-                  title="Split multi-part drawing into individual CAD files with material/qty text cleanup & custom properties (SPLITPARTS)"
-                />
-                {feat('nesting_2d') && (
-                  <ToolBtn cmd="NEST" label="2D Nesting" icon="NEST" large onClick={() => props.onOpenDialog('nesting')} title="2D True-Shape Sheet Nesting Studio (NEST)" />
-                )}
+                <div className="ribbon-col">
+                  <ToolBtn
+                    cmd="SPLITPARTS"
+                    label={da ? 'Opdel emner' : 'Split Parts'}
+                    icon="SPLITPARTS"
+                    onClick={() => props.onOpenDialog('splitParts')}
+                    title={da ? 'Opdel tegningen i en CAD-fil pr. emne med materialer, antal og egenskaber (SPLITPARTS)' : 'Split multi-part drawing into individual CAD files with material/qty text cleanup & custom properties (SPLITPARTS)'}
+                  />
+                  {feat('nesting_2d') && (
+                    <ToolBtn cmd="NEST" label="2D Nesting" icon="NEST" onClick={() => props.onOpenDialog('nesting')} title={da ? 'Placér emner på plader (NEST)' : '2D True-Shape Sheet Nesting Studio (NEST)'} />
+                  )}
+                  {feat('dxf_laser_cleanup') && (
+                    <ToolBtn cmd="LASERCLEAN" label={da ? 'Laserrens' : 'Laser Clean'} icon="LASERCLEAN" title={da ? 'Rens en eller flere DXF-tegninger til laserskæring (LASERCLEAN)' : 'DXF Laser Cleanup — strip title block, text, dimensions, bend lines… from one drawing or a batch of files (LASERCLEAN)'} />
+                  )}
+                </div>
                 {feat('cam_nesting') && (
                   <>
                     <div className="ribbon-col">
-                      <ToolBtn cmd="GEOMDOCTOR" label="Geometry Doctor" title="CNC step 1 — clean duplicates, close tiny gaps (preview before apply)" />
-                      <ToolBtn cmd="DOGBONE" label="Dog-bones" title="CNC step 2 (router) — round corner reliefs so square parts fit" />
-                      <ToolBtn cmd="KERFCOMP" label="Kerf Offset" title="CNC step 3 — offset outlines by half the kerf / bit diameter" />
+                      <ToolBtn cmd="GEOMDOCTOR" label={da ? 'Reparér geometri' : 'Geometry Doctor'} title={da ? 'CNC trin 1 — se og godkend lukning af små gab og fjernelse af dubletter' : 'CNC step 1 — clean duplicates, close tiny gaps (preview before apply)'} />
+                      <ToolBtn cmd="DOGBONE" label={da ? 'Fræsehjørner' : 'Dog-bones'} title={da ? 'CNC trin 2 — fræs runde frigange, så firkantede emner passer' : 'CNC step 2 (router) — round corner reliefs so square parts fit'} />
+                      <ToolBtn cmd="KERFCOMP" label={da ? 'Snitkompensation' : 'Kerf Offset'} title={da ? 'CNC trin 3 — forskyd omrids med halvdelen af snitbredden eller fræserens diameter' : 'CNC step 3 — offset outlines by half the kerf / bit diameter'} />
                     </div>
-                    <ToolBtn cmd="GCODEOUT" label="CNC / CAM" large onClick={() => props.onOpenDialog('camStudio')} title="CNC step 4 — CNC / CAM Studio: guided workflow, toolpath simulation & G-code export" />
                     <div className="ribbon-col">
-                      <ToolBtn cmd="CUTLIST" label="Cut List" title="Panel cut list table (holes counted inside their panel)" />
+                      <ToolBtn cmd="GCODEOUT" label={da ? 'CNC/CAM-studie' : 'CNC / CAM'} onClick={() => props.onOpenDialog('camStudio')} title={da ? 'CNC trin 4 — simulér værktøjsbaner og eksportér G-kode' : 'CNC step 4 — CNC / CAM Studio: guided workflow, toolpath simulation & G-code export'} />
+                      <ToolBtn cmd="CUTLIST" label={da ? 'Skæreliste' : 'Cut List'} title={da ? 'Lav en skæreliste, hvor huller tælles under deres plade' : 'Panel cut list table (holes counted inside their panel)'} />
                     </div>
                   </>
                 )}
-                {feat('dxf_laser_cleanup') && (
-                  <ToolBtn cmd="LASERCLEAN" label="Laser Clean" icon="LASERCLEAN" large title="DXF Laser Cleanup — strip title block, text, dimensions, bend lines… from one drawing or a batch of files (LASERCLEAN)" />
-                )}
               </div>
               <div className="ribbon-group-title">
-                {feat('cam_nesting') && feat('dxf_laser_cleanup')
-                  ? 'Parts, CNC, Laser & Nesting'
-                  : feat('cam_nesting')
-                    ? 'Parts, CNC & Nesting'
-                    : feat('dxf_laser_cleanup')
-                      ? 'Parts, Laser & Nesting'
-                      : 'Parts & Nesting'}
+                {feat('cam_nesting')
+                  ? (da ? 'CNC, laser og nesting' : 'CNC, Laser & Nesting')
+                  : feat('dxf_laser_cleanup')
+                    ? (da ? 'Emner, laser og nesting' : 'Parts, Laser & Nesting')
+                    : (da ? 'Emner og nesting' : 'Parts & Nesting')}
               </div>
             </div>
             <div className="ribbon-group">
               <div className="ribbon-group-body">
-                <ToolBtn cmd="PURGE" label="Purge" icon="ERASE" large />
-                <ToolBtn cmd="OVERKILL" label="Overkill" icon="TRIM" large />
-                <ToolBtn cmd="UNITS" label="Units & Scale" large onClick={() => props.onOpenDialog('units')} />
+                <div className="ribbon-col">
+                  <ToolBtn cmd="PURGE" label={da ? 'Ryd ubrugte' : 'Purge'} icon="ERASE" />
+                  <ToolBtn cmd="OVERKILL" label={da ? 'Fjern dubletter' : 'Overkill'} icon="TRIM" />
+                  <ToolBtn cmd="UNITS" label={da ? 'Enheder og skala' : 'Units & Scale'} onClick={() => props.onOpenDialog('units')} />
+                </div>
               </div>
-              <div className="ribbon-group-title">Cleanup & Setup</div>
+              <div className="ribbon-group-title">{da ? 'Oprydning og opsætning' : 'Cleanup & Setup'}</div>
             </div>
           </>
         )}

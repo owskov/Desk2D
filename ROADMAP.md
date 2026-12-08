@@ -15,7 +15,7 @@ Desk2D follows a quality-first engineering rollout: ship a rock-solid core 2D CA
 ## Gradual Feature Graduation
 Preview feature groups in [`src/libs/core/featureRegistry.ts`](./src/libs/core/featureRegistry.ts) graduate into the default UI **one group at a time** once they pass interactive UI polish and automated Test Lab L3 workflow verification (`l3TestLabVerified: true`, `ownerApproved: true`):
 
-- **CAM & CNC Fabrication** (`cam_nesting`: `KERFCOMP`, `DOGBONE`, `FINGERJOINT`, `TABSLOT`, `CUTLIST`, `GEOMDOCTOR`, `GCODEOUT`)
+- **CAM & CNC Fabrication** (`cam_nesting`: `GEOMDOCTOR`, `DOGBONE`, `KERFCOMP`, `GCODEOUT`, `CUTLIST`)
 - **Parametric & 2D Constraints** (`parametric_constraints`: `GEOMCONSTRAINT`, `DIMCONSTRAINT`, `PARAMETERS`, `DOFCHECK`)
 - **Symbol Library & Smart Domain Tools** (`symbol_library`: `TOOLPALETTES`, `WALLOPENING`, `ROOMTAG`, `WIRECONNECT`)
 - **Block Editor, Attributes & XREFs** (`advanced_blocks_xref`: `BEDIT`, `DYNBLOCKEDITOR`, `ATTDEF`, `XREF`)
