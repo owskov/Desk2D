@@ -864,6 +864,26 @@ function patternLayers(item: FlatItem): string[] {
   return item.insLayers && item.insLayers.length > 0 ? [item.e.layer, ...item.insLayers] : [item.e.layer];
 }
 
+function batchLayerNames(item: FlatItem): string[] {
+  // Block expansion already resolves inherited layer 0. A neutral INSERT on 0
+  // does not move its explicitly layered children onto that layer.
+  return [item.e.layer, ...(item.insLayers?.filter((layer) => layer !== '0') ?? [])];
+}
+
+/** Source-layer inventory for readable drawings whose units still need correction. */
+export function collectLaserSourceLayers(doc: CadDocument, scopeIds: ReadonlySet<string> | null): ReadonlyMap<string, { name: string }> {
+  const flat: FlatItem[] = [];
+  flattenEntities(doc, scopeIds, flat, new Set());
+  const layers = new Map<string, { name: string }>();
+  for (const item of flat) {
+    for (const name of batchLayerNames(item)) {
+      const key = name.toLowerCase();
+      if (!layers.has(key)) layers.set(key, { name });
+    }
+  }
+  return layers;
+}
+
 /** Enclosing Keep patterns protect solid geometry; styled marks still follow the linetype rules. */
 function isItemKeep(ctx: ClassifyCtx, item: FlatItem): boolean {
   if (!item.inheritedLayer && isKeepLayer(ctx, item.e.layer)) return true;
@@ -2405,7 +2425,7 @@ export function cleanDocumentForLaser(
   // Pass 1: block-name based title blocks (whole reference), types and names.
   const removedLayerKeys = options.removedLayerKeys;
   for (const it of flat) {
-    it.cat = removedLayerKeys?.size && patternLayers(it).some((layer) => removedLayerKeys.has(layer.toLowerCase()))
+    it.cat = removedLayerKeys?.size && batchLayerNames(it).some((layer) => removedLayerKeys.has(layer.toLowerCase()))
       ? 'custom'
       : classifyByTypeAndName(it, ctx);
   }
@@ -2524,7 +2544,7 @@ export function cleanDocumentForLaser(
   for (const it of flat) {
     const d = entityToSvgPath(it.e, doc);
     const seen = new Set<string>();
-    for (const name of patternLayers(it)) {
+    for (const name of batchLayerNames(it)) {
       const key = name.toLowerCase();
       if (seen.has(key)) continue;
       seen.add(key);

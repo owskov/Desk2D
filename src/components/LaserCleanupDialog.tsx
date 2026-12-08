@@ -12,6 +12,7 @@ import {
   LASER_RULES,
   applyLaserCleanupToDocument,
   cleanDocumentForLaser,
+  collectLaserSourceLayers,
   cloneLaserProfile,
   laserWritable,
   getDefaultLaserProfile,
@@ -28,7 +29,8 @@ const PROFILE_STORE_KEY = 'desk2d.laserCleanup.profiles.v1';
 const ACTIVE_PROFILE_KEY = 'desk2d.laserCleanup.activeProfile.v1';
 
 interface LaserItemResult {
-  res: LaserCleanupResult;
+  res?: LaserCleanupResult;
+  sourceLayers: ReadonlyMap<string, { name: string }>;
 }
 
 interface DrawingSourceData {
@@ -160,7 +162,7 @@ function BatchLayers({
   const layers = useMemo(() => {
     const used = new Map<string, { name: string; count: number }>();
     for (const item of items) {
-      for (const [key, layer] of item.result?.res.preview.layers ?? []) {
+      for (const [key, layer] of item.result?.sourceLayers ?? []) {
         const entry = used.get(key);
         if (entry) entry.count += 1;
         else used.set(key, { name: layer.name, count: 1 });
@@ -212,9 +214,9 @@ const OPEN_COLUMN: BatchColumn<LaserItemResult> = {
   header: 'Open',
   title: 'Open contours in the result (should be 0)',
   align: 'right',
-  value: (it) => (it.result ? it.result.res.openContours : null),
+  value: (it) => it.result?.res?.openContours ?? null,
   render: (it) => {
-    if (!it.result) return '';
+    if (!it.result?.res) return '';
     const v = it.result.res.openContours;
     return v > 0 ? <span className="bfs-err-text">{v}</span> : <span className="bfs-dim">0</span>;
   },
@@ -334,20 +336,24 @@ export function LaserCleanupDialog(props: LaserCleanupDialogProps): React.ReactE
     const badUnits = parsed.doc.settings.unsupportedSourceUnits;
     const correctUnits = Boolean(badUnits && item.overrides[CORRECT_UNITS]);
     const scopeIds = item.source.kind === 'custom' ? (item.source.data as DrawingSourceData).scopeIds : null;
+    const scope = scopeIds ? new Set(scopeIds) : null;
+    if (badUnits && !correctUnits) {
+      return {
+        result: { sourceLayers: collectLaserSourceLayers(parsed.doc, scope) } satisfies LaserItemResult,
+        error: `${badUnits} If the coordinates are already in millimetres, enable “Correct source units to mm” under Exceptions.`,
+      };
+    }
     const res = cleanDocumentForLaser(correctUnits ? withCorrectedUnits(parsed.doc) : parsed.doc, profileRef.current, {
       overrides: item.overrides,
-      scopeIds: scopeIds ? new Set(scopeIds) : null,
+      scopeIds: scope,
       removedLayerKeys: removedLayersRef.current,
     });
-    if (badUnits && !correctUnits) {
-      return { result: { res }, error: `${badUnits} If the coordinates are already in millimetres, enable “Correct source units to mm” under Exceptions.` };
-    }
     const warnings = [...parsed.warnings];
     if (badUnits) warnings.push('Unit declaration corrected to millimetres for this file. Coordinates were used at their original values.');
-    return { result: { res }, warnings: [...warnings, ...res.warnings] };
+    return { result: { res, sourceLayers: res.preview.layers }, warnings: [...warnings, ...res.warnings] };
   }, []);
 
-  const num = (fn: (r: LaserCleanupResult) => number) => (it: BatchItem<LaserItemResult>) => (it.result ? fn(it.result.res) : null);
+  const num = (fn: (r: LaserCleanupResult) => number) => (it: BatchItem<LaserItemResult>) => (it.result?.res ? fn(it.result.res) : null);
   const columns = useMemo<BatchColumn<LaserItemResult>[]>(() => {
     const c = (id: string, header: string, title: string, fn: (r: LaserCleanupResult) => number): BatchColumn<LaserItemResult> => ({
       id,
@@ -356,7 +362,7 @@ export function LaserCleanupDialog(props: LaserCleanupDialogProps): React.ReactE
       align: 'right',
       value: num(fn),
       render: (it) => {
-        const v = it.result ? fn(it.result.res) : null;
+        const v = it.result?.res ? fn(it.result.res) : null;
         return v === null ? '' : v === 0 ? <span className="bfs-dim">0</span> : v;
       },
     });
@@ -369,7 +375,7 @@ export function LaserCleanupDialog(props: LaserCleanupDialogProps): React.ReactE
         sortable: false,
         value: () => null,
         render: (it) =>
-          it.result ? (
+          it.result?.res ? (
             <span className="laser-thumb" aria-hidden="true">
               <LaserPreviewSvg result={it.result.res} side="after" fit="part" thumb />
             </span>
@@ -428,7 +434,7 @@ export function LaserCleanupDialog(props: LaserCleanupDialogProps): React.ReactE
       columns,
       itemVerb: 'cleaned',
       // Only when the chosen DXF version can hold at least one kept object.
-      canSave: (item) => Boolean(item.result && item.result.res.kept.some((e) => laserWritable(e, profile.output.format))),
+      canSave: (item) => Boolean(item.result?.res?.kept.some((e) => laserWritable(e, profile.output.format))),
       onRemoveItems: (ids) => {
         for (const id of ids) parsedCache.current.delete(id);
       },
@@ -447,10 +453,10 @@ export function LaserCleanupDialog(props: LaserCleanupDialogProps): React.ReactE
             return next;
           });
         }} />,
-      isRowHighlighted: (item) => activeLayer !== null && Boolean(item.result?.res.preview.layers.has(activeLayer)),
-      renderPreview: (item, side) => (item.result ? <LaserPreviewSvg result={item.result.res} side={side} fit={fit} activeLayer={activeLayer} /> : null),
+      isRowHighlighted: (item) => activeLayer !== null && Boolean(item.result?.sourceLayers.has(activeLayer)),
+      renderPreview: (item, side) => (item.result?.res ? <LaserPreviewSvg result={item.result.res} side={side} fit={fit} activeLayer={activeLayer} /> : null),
       renderDetails: (item) => {
-        if (!item.result) return null;
+        if (!item.result?.res) return null;
         const r = item.result.res;
         const selectedLayer = activeLayer === null ? undefined : r.preview.layers.get(activeLayer);
         return (
@@ -497,13 +503,13 @@ export function LaserCleanupDialog(props: LaserCleanupDialogProps): React.ReactE
         );
       },
       buildOutput: (item) => {
-        if (!item.result) return null;
+        if (!item.result?.res) return null;
         if (item.result.res.kept.length === 0) return null;
         const { text } = writeLaserDxf(item.result.res, profile.output, item.fileName.replace(/\.[^.]+$/, ''));
         return { fileName: item.fileName, bytes: new TextEncoder().encode(text), mimeType: 'application/dxf' };
       },
       reportFields: (item) => {
-        if (!item.result) return {};
+        if (!item.result?.res) return {};
         const r = item.result.res;
         return {
           cutObjects: r.kept.length,
@@ -520,12 +526,12 @@ export function LaserCleanupDialog(props: LaserCleanupDialogProps): React.ReactE
       applyToDrawing: {
         label: 'Apply to Drawing',
         canApply: (item) =>
-          item.source.kind === 'custom' && Boolean(item.result) && ((item.result?.res.removedTotal ?? 0) > 0 ||
-            (item.result?.res.joinedSources.length ?? 0) > 0 ||
-            (item.result?.res.joinedCreated.length ?? 0) > 0 ||
+          item.source.kind === 'custom' && Boolean(item.result?.res) && ((item.result?.res?.removedTotal ?? 0) > 0 ||
+            (item.result?.res?.joinedSources.length ?? 0) > 0 ||
+            (item.result?.res?.joinedCreated.length ?? 0) > 0 ||
             Boolean(item.overrides[CORRECT_UNITS] && doc.settings.unsupportedSourceUnits)),
         apply: (item) => {
-          if (!item.result) return;
+          if (!item.result?.res) return;
           const r = item.result.res;
           const unitCorrection = item.overrides[CORRECT_UNITS] && doc.settings.unsupportedSourceUnits;
           const bridgeOnly = r.joinedCreated.filter((e) => e.type === 'line').length;

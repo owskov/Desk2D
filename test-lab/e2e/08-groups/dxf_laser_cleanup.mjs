@@ -534,6 +534,19 @@ export default {
         await remove.check();
         await waitForCutCount('1');
         await waitAllProcessed(3);
+        const blockedUnits = path.join(tmp, 'supplier_unsupported_units.dxf');
+        fs.writeFileSync(blockedUnits, buildDxf({
+          units: 10,
+          layers: [{ name: 'UNITS_MARK' }, { name: 'SHOP_A' }],
+          entities: [{ t: 'CIRCLE', layer: 'UNITS_MARK', c: [10, 10], r: 4 }, { t: 'CIRCLE', layer: 'SHOP_A', c: [25, 25], r: 3 }],
+        }));
+        await page.setInputFiles('[data-testid="bfs-file-input"]', blockedUnits);
+        await waitAllProcessed(4);
+        const blocked = rows.filter({ hasText: 'supplier_unsupported_units.dxf' });
+        await panel.getByRole('button', { name: 'UNITS_MARK 1 file' }).click();
+        assert(await blocked.getAttribute('data-highlighted') === 'true', 'readable source layers remain discoverable for blocked units');
+        assert(await cell(blocked, 'kept').innerText() === '' && await cell(blocked, 'removed').innerText() === '' &&
+          await cell(blocked, 'thumb').locator('svg').count() === 0, 'unit error does not show cleaned metrics or thumbnail');
         const layerZip = path.join(tmp, 'layers.zip');
         await clickedDownload(layerZip);
         const files = readStoredZip(fs.readFileSync(layerZip));
@@ -542,6 +555,10 @@ export default {
         assert(dxfEntityTypes(files.get('supplier_2_laser.dxf').toString('utf8')).CIRCLE === 1, 'supplier 2 matched the same layer case-insensitively');
         const report = JSON.parse(files.get('laser-clean-report.json').toString('utf8'));
         assert(report.removedLayerKeys.join() === 'shop_a', 'report records exact batch removal');
+        const failedRow = report.items.find((item) => item.file === 'supplier_unsupported_units.dxf');
+        assert(failedRow?.status === 'error' && !Object.hasOwn(failedRow, 'cutObjects') && !Object.hasOwn(failedRow, 'batchLayersRemoved'),
+          'report lists unit error without claiming an analysis or layer removal');
+        assert(!files.has('supplier_unsupported_units_laser.dxf'), 'unit error stays out of ZIP');
         assert(sources.every(({ file, dxf }) => fs.readFileSync(file, 'utf8') === dxf), 'source bytes unchanged');
         await capture('batch-layer-saved');
         return 'Cross-file layer list, row and geometry highlight, reversible toggle and exported content verified';
