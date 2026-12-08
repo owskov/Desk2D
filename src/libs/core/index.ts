@@ -34,3 +34,4 @@ export * from './fillArea';
 export * from './superHatch';
 export * from './powerEditOps';
 export * from './powerEditCatalog';
+export * from './appUpdater';

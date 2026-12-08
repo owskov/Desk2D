@@ -1,6 +1,7 @@
 import React, { createContext, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import {
   AppLanguage,
+  AppUpdateState,
   CadDocument,
   CadUnit,
   DefaultDrawingFormat,
@@ -9,8 +10,10 @@ import {
   formatRibbonButtonTitle,
   formatPowerEditTooltip,
   getVisibleRibbonTabs,
+  hasActionableAppUpdate,
   isFeatureEnabled,
   RibbonTabId,
+  tUi,
 } from '@core/index';
 import { CadIcon } from './CadIcons';
 import { PowerEditRibbonGroups } from './PowerEditRibbonGroups';
@@ -307,6 +310,7 @@ interface RibbonProps {
   onToggleAiPanel: () => void;
   onZoomExtents: () => void;
   onZoomFactor: (factor: number) => void;
+  appUpdate?: AppUpdateState;
 }
 
 const COMPILE_ENABLE_AI = typeof __FREE2DCAD_ENABLE_AI__ !== 'undefined' ? __FREE2DCAD_ENABLE_AI__ : true;
@@ -502,6 +506,25 @@ export const Ribbon: React.FC<RibbonProps> = React.memo((props) => {
           <button type="button" className="qat-btn" onClick={props.onToggleTheme} title="Toggle Dark/Light Canvas Theme">
             {props.theme === 'dark' ? '☀ Light' : '☾ Dark'}
           </button>
+          {props.appUpdate && hasActionableAppUpdate(props.appUpdate) && (
+            <button
+              type="button"
+              data-testid="ribbon-update-btn"
+              className={`qat-btn qat-update-btn ${props.appUpdate.status === 'ready-to-restart' ? 'ready' : ''}`}
+              onClick={() => props.onOpenDialog('update')}
+              title={`${tUi('update.btn.tooltip', uiLang)}${props.appUpdate.availableVersion ? ` (v${props.appUpdate.availableVersion})` : ''}`}
+            >
+              {props.appUpdate.status === 'downloading'
+                ? `↓ ${props.appUpdate.downloadProgress !== null ? `${props.appUpdate.downloadProgress}%` : '…'}`
+                : props.appUpdate.status === 'installing'
+                  ? `↻ ${tUi('update.btn.installing', uiLang)}`
+                  : props.appUpdate.status === 'ready-to-restart'
+                    ? `↻ ${tUi('update.btn.restart', uiLang)}`
+                    : props.appUpdate.availableVersion
+                      ? `↑ v${props.appUpdate.availableVersion}`
+                      : `↑ ${tUi('update.btn.available', uiLang)}`}
+            </button>
+          )}
           <RibbonHintButton
             hintCmd="OPTIONS"
             data-testid="ribbon-settings"

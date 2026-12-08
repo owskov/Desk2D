@@ -65,4 +65,22 @@ Desk2D follows **Semantic Versioning 2.0.0 (`MAJOR.MINOR.PATCH`)** and **Keep a 
    ```bash
    npm run release:verify-live -- --expect-commit $(git rev-parse HEAD)
    ```
-   This verifies live production across `/` (version & zero cookies), `/app/` (CSP & entry bundle), `/app/sw.js` (uncached `no-store`, zero `max-age`, matching precache manifest, `DESK2D_SKIP_WAITING` handshake), the live JS bundle (exact version & zero AI bytes), and `/app/source/SOURCES.txt` (exact version & commit SHA). Also confirm `/api/feedback` (in-app + website) and Windows release SHA-256 parity.
+   This verifies live production across `/` (version & zero cookies), `/version.json` (version & `no-store`), `/app/` (CSP & entry bundle), `/app/sw.js` (uncached `no-store`, zero `max-age`, matching precache manifest, `DESK2D_SKIP_WAITING` handshake), the live JS bundle (exact version & zero AI bytes), and `/app/source/SOURCES.txt` (exact version & commit SHA). Also confirm `/api/feedback` (in-app + website) and Windows release SHA-256 parity.
+
+## Native Desktop In-App Auto-Updater Signing (One-Time Setup)
+Desk2D's Tauri 2 desktop app supports Ed25519-verified in-app updates on **Windows NSIS (`.exe`)**, **macOS (`.app`)**, and **Linux (`.AppImage`)**. **Windows MSI (`.msi`)**, **Portable ZIP**, **Linux `.deb`**, and unsigned local builds automatically fall back to direct download links on `desk2d.com/dl/*`.
+
+To activate signed in-app updates on GitHub Releases:
+1. Generate an Ed25519 Tauri signing keypair locally (never commit the private key):
+   ```bash
+   npx --yes @tauri-apps/cli@2.13.0 signer generate -w ~/.tauri/desk2d-updater.key
+   ```
+2. Add the **private key** content as GitHub Actions Repository Secrets (used ONLY in the isolated signing step of `publish-release`, never exposed to `cargo build`):
+   - `TAURI_SIGNING_PRIVATE_KEY` (contents of `desk2d-updater.key`)
+   - `TAURI_SIGNING_PRIVATE_KEY_PASSWORD` (the password you chose, or empty if none)
+3. Add the **public key** content (contents of `desk2d-updater.key.pub`) either as a GitHub Actions Repository Variable named `TAURI_UPDATER_PUBKEY`, or commit it under `plugins.updater.pubkey` in `src-tauri/tauri.conf.json`.
+4. Push a `v*` release tag — `.github/workflows/release.yml` signs the staged NSIS `.exe`, macOS `.app.tar.gz`, and Linux `.AppImage` artifacts in an isolated post-build step, publishes `latest.json` to both the release tag and the rolling `updater-latest` tag (so both beta pre-releases and stable releases are discoverable immediately).
+
+> **Rolling manifest recovery (`updater-latest`):** The `update-rolling-manifest` job is serialized with `concurrency.queue: max` and enforces strict SemVer 2.0.0 anti-rollback. If a transient GitHub failure ever leaves `updater-latest` without a completed `latest.json` asset, re-run the latest release tag's workflow (or publish the next `v*` tag) — the job automatically verifies it against published releases and self-heals `latest.json`.
+>
+> **Unattended Windows NSIS uninstall automation:** Standard NSIS `uninstall.exe` detaches through a temporary bootstrap process unless invoked with `_?=<InstallDir>`. For automated deployments that need synchronous completion and exact worker exit codes (including exit code `79` if an AppData recovery path could not be recorded to `HKCU\Software\Desk2D\LastAppDataRecoveryPath` or the UTF-16LE fallback log `%WINDIR%\Logs\Desk2D\desk2d-appdata-recovery-u16.log` when elevated / `%TEMP%\desk2d-appdata-recovery-u16.log` when non-elevated), invoke the setup executable with exact standalone switches `Desk2D-setup.exe /DESK2D_UNINSTALL [/AllUsers|/CurrentUser] [/S|/P] [/DELETEAPPDATA]`. `/AllUsers` requires an elevated caller and `/CurrentUser` requires a non-elevated caller (an elevated caller intentionally fails closed with exit code `1` rather than running a user-writable HKCU uninstaller). The wrapper verifies and pins the registered `uninstall.exe`, waits synchronously with `_?=<InstallDir>`, cleans up the remaining uninstaller binary and empty folder under the scope and directory locks, and forwards the worker's exact exit code.

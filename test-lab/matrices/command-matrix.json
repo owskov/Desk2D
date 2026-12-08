@@ -1,9 +1,9 @@
 {
-  "generatedAt": "2026-12-07T22:03:49.958Z",
+  "generatedAt": "2026-12-08T05:58:50.243Z",
   "totals": {
-    "declared": 287,
-    "v1Active": 286,
-    "v2Active": 287,
+    "declared": 290,
+    "v1Active": 289,
+    "v2Active": 290,
     "families": 11,
     "byFamily": {
       "draw": 29,
@@ -12,16 +12,16 @@
       "blocks": 22,
       "inquiry": 14,
       "view": 22,
-      "settings": 30,
+      "settings": 31,
       "layers": 16,
       "file": 33,
       "parametric": 24,
-      "express": 17
+      "express": 19
     },
     "byMaturity": {
       "L0": 1,
-      "L1": 240,
-      "L2": 28,
+      "L1": 242,
+      "L2": 29,
       "L3": 18
     }
   },
@@ -3158,7 +3158,7 @@
         "PARTSPLIT",
         "OPDEL"
       ],
-      "label": "Split Parts to Files",
+      "label": "Split Parts",
       "category": "file",
       "v1Active": true,
       "v2Active": true,
@@ -3426,6 +3426,34 @@
         "level": "L1",
         "l1Engine": true,
         "l2UiChrome": false,
+        "l3Workflow": false
+      }
+    },
+    {
+      "canonicalName": "CHECKUPDATE",
+      "aliases": [
+        "UPDATE",
+        "UPDATES"
+      ],
+      "label": "Check for Updates",
+      "category": "settings",
+      "v1Active": true,
+      "v2Active": true,
+      "entryPoints": [
+        "cli"
+      ],
+      "spacePolicy": {
+        "model": "supported",
+        "paper": "pan_no_op"
+      },
+      "inputPaths": [
+        "cli_coords"
+      ],
+      "oracleFamily": "settings",
+      "maturity": {
+        "level": "L2",
+        "l1Engine": true,
+        "l2UiChrome": true,
         "l3Workflow": false
       }
     },
@@ -7415,6 +7443,62 @@
         "l1Engine": true,
         "l2UiChrome": true,
         "l3Workflow": true
+      }
+    },
+    {
+      "canonicalName": "ENGRAVETEXT",
+      "aliases": [
+        "ENGRAVE",
+        "ENGRAVENAME"
+      ],
+      "label": "Engrave File Name",
+      "category": "express",
+      "v1Active": true,
+      "v2Active": true,
+      "entryPoints": [
+        "cli"
+      ],
+      "spacePolicy": {
+        "model": "supported",
+        "paper": "pan_no_op"
+      },
+      "inputPaths": [
+        "cli_coords"
+      ],
+      "oracleFamily": "express",
+      "maturity": {
+        "level": "L1",
+        "l1Engine": true,
+        "l2UiChrome": false,
+        "l3Workflow": false
+      }
+    },
+    {
+      "canonicalName": "LASERCLEAN",
+      "aliases": [
+        "DXFCLEAN",
+        "LASERPREP"
+      ],
+      "label": "DXF Laser Cleanup",
+      "category": "express",
+      "v1Active": true,
+      "v2Active": true,
+      "entryPoints": [
+        "cli"
+      ],
+      "spacePolicy": {
+        "model": "supported",
+        "paper": "pan_no_op"
+      },
+      "inputPaths": [
+        "cli_coords"
+      ],
+      "oracleFamily": "express",
+      "maturity": {
+        "level": "L1",
+        "l1Engine": true,
+        "l2UiChrome": false,
+        "l3Workflow": false
       }
     },
     {
