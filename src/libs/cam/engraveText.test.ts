@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { aciToHex, createBlankDocument, layerColorAci, type CadDocument, type CadEntity, type TextEntity } from '@core/index';
 import { parseDxf, writeDxf } from '@dxf/index';
+import { sampleEllipticalArc } from '@geom/index';
 import { parseDxfWithStats } from '../dxf/parser';
 import {
   applyEngravePlan,
@@ -1053,6 +1054,20 @@ describe('engrave apply + DXF output', () => {
     const tinyClosed = parseDxf(writeDxf(inBlock([{ ...tiny, endAngle: 2 * Math.PI }])));
     expect(planEngraving(shortWrapped, input, P()).status).toBe('ok');
     expect(planEngraving(tinyArc, input, P()).status).toBe('ok');
+    const raw = writeDxf(inBlock([ellipse])).replace(/\n41\n0\n42\n3\.14159[^\n]*/, '\n41\n6.283185306579586\n42\n2e-10');
+    const micro = parseDxf(raw);
+    expect(micro.blocks.MARK.entities[0]).toMatchObject({ type: 'ellipse', startAngle: 6.283185306579586, endAngle: 2e-10 });
+    const microPlan = planEngraving(micro, input, P());
+    expect(microPlan.fits).toBe(true);
+    const reread = parseDxf(writeDxf(applyEngravePlan(micro, microPlan, P()).doc));
+    const rereadArc = reread.blocks.MARK.entities[0];
+    if (rereadArc.type !== 'ellipse' || rereadArc.startAngle === undefined || rereadArc.endAngle === undefined) {
+      throw new Error('The saved ellipse must still be a partial arc');
+    }
+    expect(rereadArc.endAngle - rereadArc.startAngle).toBeCloseTo(8e-10, 13);
+    const points = sampleEllipticalArc(rereadArc, 8);
+    expect(points.at(-1)!.y - points[0].y).toBeCloseTo(1e-8, 12);
+    expect(planEngraving(reread, input, P()).status).toBe('ok');
     const complete = inBlock([{ ...ellipse, endAngle: 2 * Math.PI }]);
     const chained = inBlock([ellipse, { ...base, layer: '0', id: 'diameter', type: 'line', p1: { x: 75, y: 50 }, p2: { x: 125, y: 50 } }]);
     for (const blocked of [complete, chained, tinyClosed]) {

@@ -109,10 +109,10 @@ function addDxfEntities(dxf, groups) {
   return dxf.replace('0\nENDSEC\n0\nEOF', `${groups.join('\n')}\n0\nENDSEC\n0\nEOF`);
 }
 
-function plateWithEllipse({ inBlock, endAngle, radius = 25 }) {
+function plateWithEllipse({ inBlock, startAngle = 0, endAngle, radius = 25 }) {
   const plate = plateDxf(200, 100);
   const ellipse = ['0', 'ELLIPSE', '8', inBlock ? '0' : LAYER, '10', '100', '20', '50', '30', '0',
-    '11', String(radius), '21', '0', '31', '0', '40', '0.5', '41', '0', '42', String(endAngle)];
+    '11', String(radius), '21', '0', '31', '0', '40', '0.5', '41', String(startAngle), '42', String(endAngle)];
   if (!inBlock) return addDxfEntities(plate, ellipse);
   const blocks = ['0', 'SECTION', '2', 'BLOCKS', '0', 'BLOCK', '8', '0', '2', 'ELLIPSE_MARK', '70', '0',
     '10', '0', '20', '0', '30', '0', ...ellipse, '0', 'ENDBLK', '8', '0', '0', 'ENDSEC'].join('\n');
@@ -427,16 +427,17 @@ export default {
 
       await recordStep('Engrave Name', 'Add Files > Save ZIP', 'Open elliptical marks in or out of a block remain saveable', async () => {
         await openStudio();
-        const fixture = (name, inBlock, endAngle, radius) => ({
-          name, mimeType: 'application/dxf', buffer: Buffer.from(plateWithEllipse({ inBlock, endAngle, radius })),
+        const fixture = (name, inBlock, endAngle, radius, startAngle) => ({
+          name, mimeType: 'application/dxf', buffer: Buffer.from(plateWithEllipse({ inBlock, endAngle, radius, startAngle })),
         });
         await page.locator('[data-testid="bfs-file-input"]').setInputFiles([
           fixture('FLAT-ARC.dxf', false, Math.PI), fixture('BLOCK-ARC.dxf', true, Math.PI), fixture('FULL-ELLIPSE.dxf', true, 2 * Math.PI),
           fixture('TINY-FULL-ELLIPSE.dxf', true, 2 * Math.PI, 0.005),
+          fixture('MICRO-BLOCK-ARC.dxf', true, 2e-10, 25, 6.283185306579586),
         ]);
-        await page.waitForFunction(() => document.querySelectorAll('[data-testid="bfs-row"]').length === 5);
+        await page.waitForFunction(() => document.querySelectorAll('[data-testid="bfs-row"]').length === 6);
         await waitIdle();
-        for (const name of ['FLAT-ARC.dxf', 'BLOCK-ARC.dxf']) {
+        for (const name of ['FLAT-ARC.dxf', 'BLOCK-ARC.dxf', 'MICRO-BLOCK-ARC.dxf']) {
           const fit = await page.locator(`[data-file="${name}"] [data-testid="eng-fit"]`).getAttribute('data-fit');
           assert(fit === 'ok', `${name} must fit, got ${fit}`);
         }
@@ -450,17 +451,20 @@ export default {
         const [download] = await Promise.all([page.waitForEvent('download'), page.locator('[data-testid="bfs-save"]').click()]);
         const zip = readStoredZip(readFileSync(await download.path()));
         assert(!zip['FULL-ELLIPSE_engraved.dxf'] && !zip['TINY-FULL-ELLIPSE_engraved.dxf'], 'both closed ellipses must stay out of Save');
-        for (const [name, section] of [['FLAT-ARC', 'ENTITIES'], ['BLOCK-ARC', 'BLOCKS']]) {
+        for (const [name, section, sweep] of [
+          ['FLAT-ARC', 'ENTITIES', Math.PI], ['BLOCK-ARC', 'BLOCKS', Math.PI], ['MICRO-BLOCK-ARC', 'BLOCKS', 8e-10],
+        ]) {
           const output = zip[`${name}_engraved.dxf`].toString('utf8');
           const arc = dxfRecords(output, section).find(({ type }) => type === 'ELLIPSE');
-          assert(arc && Math.abs(Number(arc.g[42]) - Math.PI) < 1e-6, `${name} must keep the original open ellipse arc`);
+          assert(arc && Math.abs(Number(arc.g[42]) - Number(arc.g[41]) - sweep) < Math.min(sweep / 10, 1e-6),
+            `${name} must keep the original open ellipse arc and its sweep`);
           assert(dxfEntities(output).some(({ type, g }) => type === 'TEXT' && g[8] === LAYER && Number(g[62]) === PEN), `${name} must contain new text on the selected layer and pen`);
         }
         await page.locator('[data-testid="bfs-list"]').focus();
         await page.keyboard.press('Escape');
         if (await page.locator('[data-testid="bfs-confirm-discard"]').isVisible()) await page.locator('[data-testid="bfs-confirm-discard"]').click();
         await page.waitForSelector(studio, { state: 'detached', timeout: 3000 });
-        return 'both open arcs exported and were preserved with the engraving; both closed ellipses stayed out of the ZIP';
+        return 'all three open arcs kept their sweep and new engraving; both closed ellipses stayed out of the ZIP';
       });
 
       await recordStep('Engrave Name', 'Blank drawing > Engrave Name', 'Actionable error (no contour)', async () => {

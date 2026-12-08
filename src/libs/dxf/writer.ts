@@ -1,6 +1,7 @@
 import {
   angleBetweenPoints,
   arcSweepCCW,
+  ellipseArcSweep,
   bboxCenter,
   bboxSize,
   booleanLoops2D,
@@ -977,8 +978,10 @@ function writeEntity(
       if (!isFull) {
         // When ry > rx we rotate the DXF major axis by +pi/2, so parametric angles shift by -pi/2!
         const shift = majorIsX ? 0 : -Math.PI * 0.5;
-        pStart = normalizeAngle(e.startAngle! + shift);
-        pEnd = pStart + arcSweepCCW(e.startAngle!, e.endAngle!);
+        const turn = Math.PI * 2;
+        pStart = (e.startAngle! + shift) % turn;
+        if (pStart < 0) pStart += turn;
+        pEnd = pStart + ellipseArcSweep(e.startAngle!, e.endAngle!);
       }
       b.pair(0, 'ELLIPSE');
       writeCommonProps(b, e, ownerHandle, inPaperSpace);
@@ -990,8 +993,9 @@ function writeEntity(
       b.pair(21, major * Math.sin(rot));
       b.pair(31, 0);
       b.pair(40, minor / major);
-      b.pair(41, pStart);
-      b.pair(42, pEnd);
+      // Coordinate precision would round both ends of a very short arc to the same angle.
+      b.pair(41, Number.isFinite(pStart) ? String(pStart) : '0');
+      b.pair(42, Number.isFinite(pEnd) ? String(pEnd) : '0');
       break;
     }
 
