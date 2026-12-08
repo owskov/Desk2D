@@ -509,13 +509,20 @@ type Token =
 
 const NUMBER_RE = /^[+-]?(?:\d+\.?\d*|\.\d+)(?:[eE][+-]?\d+)?$/;
 
-function tokenizeLisp(code: string): Token[] {
+function tokenizeLisp(code: string, starts?: number[], cursor?: { at: number }): Token[] {
   const tokens: Token[] = [];
   let i = 0;
   const n = code.length;
+  let tokStart = 0;
+  const pushTok = (t: Token): void => {
+    tokens.push(t);
+    starts?.push(tokStart);
+  };
 
   while (i < n) {
     const ch = code[i];
+    tokStart = i;
+    if (cursor) cursor.at = i;
 
     // Whitespace
     if (ch === ' ' || ch === '\t' || ch === '\r' || ch === '\n') {
@@ -551,17 +558,17 @@ function tokenizeLisp(code: string): Token[] {
     }
 
     if (ch === '(') {
-      tokens.push({ kind: 'lparen' });
+      pushTok({ kind: 'lparen' });
       i++;
       continue;
     }
     if (ch === ')') {
-      tokens.push({ kind: 'rparen' });
+      pushTok({ kind: 'rparen' });
       i++;
       continue;
     }
     if (ch === "'") {
-      tokens.push({ kind: 'quote' });
+      pushTok({ kind: 'quote' });
       i++;
       continue;
     }
@@ -593,7 +600,7 @@ function tokenizeLisp(code: string): Token[] {
       if (!closed) {
         throw new LispError('Unterminated string literal.');
       }
-      tokens.push({ kind: 'str', value: buf });
+      pushTok({ kind: 'str', value: buf });
       continue;
     }
 
@@ -619,23 +626,38 @@ function tokenizeLisp(code: string): Token[] {
     }
 
     if (raw === '.') {
-      tokens.push({ kind: 'dot' });
+      pushTok({ kind: 'dot' });
     } else if (NUMBER_RE.test(raw)) {
       const num = Number(raw);
       if (!Number.isFinite(num)) {
         throw new LispError(`Invalid numeric literal "${raw}".`);
       }
-      tokens.push({ kind: 'num', value: num, isReal: /[.eE]/.test(raw) });
+      pushTok({ kind: 'num', value: num, isReal: /[.eE]/.test(raw) });
     } else {
-      tokens.push({ kind: 'sym', name: raw.toUpperCase() });
+      pushTok({ kind: 'sym', name: raw.toUpperCase() });
     }
   }
 
   return tokens;
 }
 
-function parseLisp(code: string): LispAst[] {
-  const tokens = tokenizeLisp(code);
+/** 1-based line number of a character offset. */
+function lineOfOffset(code: string, offset: number): number {
+  let line = 1;
+  for (let k = 0; k < offset && k < code.length; k++) if (code.charCodeAt(k) === 10) line++;
+  return line;
+}
+
+function parseLisp(code: string, formLines?: number[]): LispAst[] {
+  const starts: number[] = [];
+  const cursor = { at: 0 };
+  let tokens: Token[];
+  try {
+    tokens = tokenizeLisp(code, starts, cursor);
+  } catch (err) {
+    // Tokenizer errors (unterminated string/comment, bad number) point at the token being read.
+    throw new LispError(`Line ${lineOfOffset(code, cursor.at)}: ${(err as Error).message}`);
+  }
   let pos = 0;
 
   const parseExpr = (): LispAst => {
@@ -709,7 +731,15 @@ function parseLisp(code: string): LispAst[] {
 
   const exprs: LispAst[] = [];
   while (pos < tokens.length) {
-    exprs.push(parseExpr());
+    const formStart = pos;
+    try {
+      exprs.push(parseExpr());
+    } catch (err) {
+      const at = starts[Math.min(formStart, starts.length - 1)] ?? 0;
+      const msg = err instanceof Error ? err.message : String(err);
+      throw new LispError(/^Line \d+:/.test(msg) ? msg : `Line ${lineOfOffset(code, at)}: ${msg}`);
+    }
+    formLines?.push(lineOfOffset(code, starts[formStart] ?? 0));
   }
   return exprs;
 }
@@ -2407,11 +2437,20 @@ function createBuiltins(): Map<string, LispBuiltin> {
       Array.isArray(v) && v.length > 0 && (isDottedPair(v[0]) || (Array.isArray(v[0]) && isNumeric(v[0][0])));
     const arg0 = args[0] ?? null;
 
-    // (ssget) or (ssget filterList)
+    // (ssget) or (ssget filterList): in AutoCAD this asks the user to pick objects. Scripts cannot
+    // pause for picks here, so we use the objects selected BEFORE the command ran (PICKFIRST)
+    // and never silently fall back to the whole drawing.
     if (args.length === 0 || isNil(arg0) || isFilterListArg(arg0)) {
       const filter = isFilterListArg(arg0) ? arg0 : null;
+      if (ctx.selection.size === 0) {
+        appendLispOutput(
+          ctx,
+          'ssget: nothing is selected. Select objects on the canvas first and run the command again, or use (ssget "X") for the whole drawing.',
+        );
+        return null;
+      }
       const ids = ctx.doc.entities
-        .filter((e) => isEntityVisible(e, ctx.doc) && (!filter || entityMatchesFilter(e, filter)))
+        .filter((e) => ctx.selection.has(e.id) && isEntityVisible(e, ctx.doc) && (!filter || entityMatchesFilter(e, filter)))
         .map((e) => e.id);
       return returnSs(ids);
     }
@@ -4111,12 +4150,26 @@ function toLispValue(v: unknown): LispValue {
  * Run AutoLISP code safely in a sandboxed pure-TypeScript interpreter (no JS eval())
  * with direct access to Free2dCad commands and entity database queries.
  */
+export interface LispRunOptions {
+  /**
+   * Objects the user selected before running the code (PICKFIRST). Seen by `(ssget)`,
+   * `(ssget "I")`, `(ssget "P")` and by commands started with `(command ...)`.
+   */
+  selection?: Iterable<string>;
+}
+
 export function runAutoLisp(
   code: string,
   doc: CadDocument,
   customEnv?: LispEnv,
   hostHistory?: HostHistoryState,
+  options?: LispRunOptions,
 ): LispRunResult {
+  const pickfirst = new Set<string>();
+  if (options?.selection) {
+    const live = new Set(doc.entities.map((e) => e.id));
+    for (const id of options.selection) if (live.has(id)) pickfirst.add(id);
+  }
   const builtins = createBuiltins();
   const builtinKeys = new Set<string>(['PI', 'T', 'NIL']);
   const globalBindings = new Map<string, LispValue>();
@@ -4165,8 +4218,8 @@ export function runAutoLisp(
     mutationSeq: 0,
     requestedActions: [],
     requestedHostActions: [],
-    selection: new Set<string>(),
-    prevSelection: new Set<string>(),
+    selection: new Set<string>(pickfirst),
+    prevSelection: new Set<string>(pickfirst),
     activeCmd: null,
     output: [],
     registeredCommands: new Set<string>(),
@@ -4181,14 +4234,22 @@ export function runAutoLisp(
   let lastValue: LispValue = null;
   let error: string | undefined;
 
+  const formLines: number[] = [];
+  let formIdx = -1;
   try {
-    const asts = parseLisp(code);
+    const asts = parseLisp(code, formLines);
     for (const ast of asts) {
+      formIdx++;
       lastValue = evalAst(ast, globalEnv, ctx);
     }
+    formIdx = -1;
     flushActiveCommand(ctx);
   } catch (err) {
     error = err instanceof Error ? err.message : String(err);
+    const multiLine = code.includes('\n');
+    if (multiLine && formIdx >= 0 && formLines[formIdx] && !/^Line \d+:/.test(error)) {
+      error = `Line ${formLines[formIdx]}: ${error}`;
+    }
   }
 
   const persistedEnv = new Map<string, LispValue>() as Map<string, LispValue> & { __tblnextCursors?: Map<string, number> };

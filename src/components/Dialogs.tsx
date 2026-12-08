@@ -41,6 +41,7 @@ import {
   PaperSizeName,
   parseNumberExpr,
   searchHelpContent,
+  HELP_ARTICLES,
   TableEntity,
   tUi,
   updateAssociativeArray,
@@ -189,6 +190,11 @@ interface DialogsProps {
   onAttachXrefFile: () => void;
   onReloadXrefFile: (xrefId: string) => void;
   lispEnv?: Map<string, unknown>;
+  /** ALIASEDIT: user-wide shortcuts + loaded LISP commands. */
+  userAliases?: Record<string, string>;
+  userAliasesActive?: boolean;
+  onSetUserAliases?: (next: Record<string, string>) => void;
+  lispCommands?: Record<string, string>;
   undoStack?: CadDocument[];
   redoStack?: CadDocument[];
   hostHistory?: HostHistoryState;
@@ -479,6 +485,7 @@ export const Dialogs: React.FC<DialogsProps> = (props) => {
             onClose={onClose}
             onRunCommand={props.onRunCommand}
             onOpenFeedback={props.onOpenFeedback}
+            initialArticleId={props.dialogTab}
           />
         )}
         {dialog === 'feedback' && (
@@ -552,6 +559,10 @@ export const Dialogs: React.FC<DialogsProps> = (props) => {
             onOpenCreateBlock={props.onOpenCreateBlock}
             activeBeditBlock={props.activeBeditBlock ?? null}
             exportDoc={props.exportDoc}
+            userAliases={props.userAliases}
+            userAliasesActive={props.userAliasesActive}
+            onSetUserAliases={props.onSetUserAliases}
+            lispCommands={props.lispCommands}
             uiLang={props.uiLang ?? 'en'}
           />
         )}
@@ -1943,18 +1954,23 @@ const HelpModal: React.FC<{
   onClose: () => void;
   onRunCommand?: (cmd: string) => void;
   onOpenFeedback?: (mode?: 'bug' | 'feature') => void;
+  /** Open with this guide expanded (e.g. from the Script Console's Help button). */
+  initialArticleId?: string;
 }> = ({
   showPreviewFeatures,
   onClose,
   onRunCommand,
   onOpenFeedback,
+  initialArticleId,
 }) => {
   const [q, setQ] = useState('');
   const [activeTab, setActiveTab] = useState<HelpTabId>('guides');
-  const [guideCategory, setGuideCategory] = useState<'all' | HelpArticleCategory>('all');
+  const [guideCategory, setGuideCategory] = useState<'all' | HelpArticleCategory>(
+    () => HELP_ARTICLES.find((a) => a.id === initialArticleId)?.category ?? 'all',
+  );
   const [videoCategory, setVideoCategory] = useState<'all' | HelpArticleCategory>('all');
   const [cmdCategory, setCmdCategory] = useState<string>('all');
-  const [expandedId, setExpandedId] = useState<string | null>('getting-started-overview');
+  const [expandedId, setExpandedId] = useState<string | null>(initialArticleId ?? 'getting-started-overview');
 
   const results = useMemo(
     () => searchHelpContent(q, COMMAND_CATALOG, showPreviewFeatures),
@@ -1971,13 +1987,14 @@ const HelpModal: React.FC<{
           : 'all'
     : activeTab;
 
-  const visibleArticles = useMemo(
-    () =>
-      guideCategory === 'all' || isSearching
-        ? results.articles
-        : results.articles.filter((a) => a.category === guideCategory),
-    [results.articles, guideCategory, isSearching],
-  );
+  const visibleArticles = useMemo(() => {
+    const listed = guideCategory === 'all' || isSearching
+      ? results.articles
+      : results.articles.filter((a) => a.category === guideCategory);
+    if (isSearching || !initialArticleId || listed.some((a) => a.id === initialArticleId)) return listed;
+    const direct = HELP_ARTICLES.find((a) => a.id === initialArticleId);
+    return direct && (guideCategory === 'all' || direct.category === guideCategory) ? [direct, ...listed] : listed;
+  }, [results.articles, guideCategory, isSearching, initialArticleId]);
 
   const videoCategories = useMemo(() => {
     const present = new Set<HelpArticleCategory>(results.videos.map((v) => v.category));

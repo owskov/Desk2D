@@ -31,6 +31,7 @@ if (hasAppDemo) {
   variants['app connect-src to another origin'] = orig.replace("connect-src 'self' data: blob:", "connect-src 'self' https://evil.example data: blob:");
   variants['app sw.js missing no-store'] = orig.replace('Cache-Control: no-cache, no-store, must-revalidate', 'Cache-Control: no-cache');
   variants['app sw.js missing CDN-Cache-Control no-store'] = orig.replace(/^\s*CDN-Cache-Control: no-store\r?\n/gm, '');
+  variants['app document CSP missing JSRUN hash'] = orig.replace(/ 'sha256-[^']+'/g, '');
 }
 
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'd2d-audit-'));
@@ -45,6 +46,9 @@ try {
   const repoRegSrc = path.resolve(SITE, '..', 'src', 'libs', 'core', 'featureRegistry.ts');
   const tmpRegDst = path.join(tmp, 'src', 'libs', 'core', 'featureRegistry.ts');
   fs.copyFileSync(repoRegSrc, tmpRegDst);
+  const bootstrap = path.join('src', 'libs', 'scripting', 'jsMacroFrame.js');
+  fs.mkdirSync(path.dirname(path.join(tmp, bootstrap)), { recursive: true });
+  fs.copyFileSync(path.resolve(SITE, '..', bootstrap), path.join(tmp, bootstrap));
   for (const [name, text] of Object.entries(variants)) {
     if (text === orig) { console.log(`✖ variant "${name}" did not change _headers (test is stale)`); ok = false; continue; }
     fs.writeFileSync(path.join(work, '_headers'), text);

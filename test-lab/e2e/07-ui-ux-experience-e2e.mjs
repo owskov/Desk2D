@@ -87,7 +87,6 @@ export const SUITE07_MODAL_CLI_COMMANDS = [
   'ALIASEDIT',
   'CAM',
   'NEST',
-  'JSRUN',
   'TOOLPALETTES',
   'GEOMCONSTRAINT',
   'DIMCONSTRAINT',
@@ -113,6 +112,8 @@ export const SUITE07_UI_VERIFIED_COMMANDS = Array.from(
     'PROPERTIES',
     'FILLET',
     'HELP',
+    // Docked (non-modal) Script Console, verified in 7.2 side panels
+    'JSRUN',
     ...SUITE07_MODAL_CLI_COMMANDS.map((cmd) => SUITE07_ALIAS_TO_CANONICAL[cmd] ?? cmd),
   ]),
 );
@@ -529,6 +530,17 @@ export async function runUiUxExperienceSuite({ recordHistory = false, releaseCan
       await page.waitForSelector('[data-testid="layer-manager"]', { timeout: 4000 });
       await submitCli(page, 'PROPERTIES');
       await page.waitForSelector('.cad-dock-panel', { timeout: 4000 });
+      // JSRUN opens the docked Script Console (never a modal that covers the result): fits, labelled, Esc closes it.
+      await submitCli(page, 'JSRUN');
+      await page.waitForSelector('[data-testid="script-console"]', { timeout: 4000 });
+      const dock = await page.evaluate(() => {
+        const el = document.querySelector('[data-testid="script-console"]');
+        const r = el.getBoundingClientRect();
+        return { modal: document.querySelectorAll('.modal-card').length, label: el.getAttribute('aria-label'), top: r.top, bottom: r.bottom, left: r.left, right: r.right };
+      });
+      assert(dock.modal === 0 && dock.label && dock.top >= 0 && dock.left >= 0 && dock.bottom <= 720 && dock.right <= 1280, `Script Console must dock inside the viewport: ${JSON.stringify(dock)}`);
+      await page.locator('[data-testid="script-editor"]').press('Escape');
+      await page.waitForFunction(() => !document.querySelector('[data-testid="script-console"]'), null, { timeout: 3000 });
       assert(guards.telemetry.pageErrors.length === 0 && guards.telemetry.consoleErrors.length === 0, 'Unexpected console/page errors during modal/panel UX sweep');
 
       await context.close();
