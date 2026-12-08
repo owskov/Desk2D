@@ -810,6 +810,82 @@ async function runWorkflow(ctx, page) {
     return 'Style assigned to the rectangle and hole; both fills stay visible after Esc and one Undo removes both';
   });
 
+  await recordStep('Table inspector', 'Select a Cut List or a Table on canvas', 'Read, scroll, edit and export', async () => {
+    if (page.viewportSize().width === 1280) await page.setViewportSize({ width: 1280, height: 720 });
+    await startBlankViaRibbon(page);
+    await cli('RECTANG', '0,0', '300,200', 'ZOOM', 'W', '-80,-210', '610,330');
+    const inspector = page.locator('.left-dock .dock-body');
+    const title = inspector.getByRole('textbox', { name: 'Title', exact: true });
+    const height = inspector.getByRole('spinbutton', { name: 'Text Height', exact: true });
+    const grid = inspector.getByRole('region', { name: 'Table cells' });
+    const exportCsv = inspector.getByRole('button', { name: 'Export Table CSV' });
+    const inspect = async (table) => {
+      await page.keyboard.press('Escape');
+      await clickWorld(table.position.x + table.colWidths[0] / 2, table.position.y - table.textHeight);
+      await title.waitFor();
+      assert(await title.inputValue() === table.title, 'The table title is missing from the inspector');
+      assert(Number(await height.inputValue()) === table.textHeight, 'The table text height is missing from the inspector');
+      const bounds = await inspector.evaluate((element) => {
+        const limits = element.getBoundingClientRect();
+        return {
+          overflow: element.scrollWidth - element.clientWidth,
+          clipped: Array.from(element.querySelectorAll('.prop-table-fields > .prop-row input, .prop-table-fields > .prop-kv strong, .prop-table-fields > button'))
+            .some((control) => control.getBoundingClientRect().right > limits.right),
+        };
+      });
+      assert(bounds.overflow <= 1 && !bounds.clipped, `Table geometry pushes controls outside the inspector: ${JSON.stringify(bounds)}`);
+      assert(await inspector.getByText(`${table.rows} × ${table.cols}`, { exact: true }).isVisible(), 'The table grid dimensions are hidden');
+      assert(await exportCsv.isVisible(), 'Export Table CSV is hidden');
+    };
+
+    await clickRibbonTab(page, 'Output');
+    await clickRibbonTool(page, /^Cut List$/i);
+    await cli('Plywood 18');
+    await waitForCommand(page, 'CUTLIST');
+    await clickWorld(0, -55);
+    await waitForNoCommand(page);
+    const cutList = (await ents('table'))[0];
+    assert(cutList?.cols === 9, 'CUTLIST must create the nine-column table used in the film');
+    await inspect(cutList);
+    const firstCell = grid.getByRole('textbox', { name: 'Row 1, column 1', exact: true });
+    const cellColors = await firstCell.evaluate((cell) => {
+      const style = getComputedStyle(cell);
+      return { fg: style.color, bg: style.backgroundColor, theme: getComputedStyle(cell.parentElement).getPropertyValue('--bg-chrome').trim() };
+    });
+    assert(cellColors.bg !== 'rgb(255, 255, 255)' && cellColors.bg !== 'rgba(0, 0, 0, 0)' && cellColors.fg !== cellColors.bg,
+      `The dark theme did not style the table input: ${JSON.stringify(cellColors)}`);
+    await screenshot('Inspector-CUTLIST');
+    await grid.hover();
+    await page.mouse.wheel(1200, 0);
+    await page.waitForFunction(() => document.querySelector('.prop-table-grid').scrollLeft > 0);
+    const lastCell = grid.getByRole('textbox', { name: 'Row 1, column 9', exact: true });
+    assert(await lastCell.inputValue() === cutList.cells[0][8], 'The far-right cut-list column is missing');
+    const [viewport, farRight] = await Promise.all([grid.boundingBox(), lastCell.boundingBox()]);
+    assert(farRight.x >= viewport.x && farRight.x + farRight.width <= viewport.x + viewport.width, 'The final column cannot be scrolled into view');
+    await screenshot('Inspector-CUTLIST-last-column');
+
+    await annotate();
+    await clickRibbonTool(page, /^Table$/i);
+    await page.getByRole('dialog').getByLabel('Title').fill('Parts list');
+    await placeFromDialog(/Place on Canvas/i);
+    await clickWorld(400, 200);
+    await waitForNoCommand(page);
+    const table = (await ents('table')).find((entity) => entity.title === 'Parts list');
+    assert(table, 'TABLE did not create the parts list');
+    await inspect(table);
+    await grid.getByRole('textbox', { name: 'Row 2, column 3', exact: true }).fill('=1+2');
+    await height.fill('4');
+    await height.press('Enter');
+    assert(Number(await height.inputValue()) === 4, 'Text Height edit did not commit');
+    await screenshot('Inspector-TABLE');
+    const downloadReady = page.waitForEvent('download');
+    await exportCsv.click();
+    const download = await downloadReady;
+    const csv = await fs.readFile(await download.path(), 'utf8');
+    assert(download.suggestedFilename() === 'Parts list.csv' && /(?:^|[,;])3\r?$/m.test(csv), `CSV lost the edited formula result: ${csv}`);
+    return 'Cut List and TABLE keep Title, Text Height and CSV export in the dock; the themed inner grid scrolls to column nine';
+  });
+
   await page.keyboard.press('Escape');
   return clicks;
 }
