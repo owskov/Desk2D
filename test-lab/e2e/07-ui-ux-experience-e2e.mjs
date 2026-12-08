@@ -1072,6 +1072,55 @@ export async function runUiUxExperienceSuite({ recordHistory = false, releaseCan
         narrowHidden,
       };
     });
+    await runner.test('7.7 Selection prompts and themed native dialog controls', async () => {
+      const { context, page, guards } = await openUiPage(browser, srv.baseUrl);
+      try {
+        await page.locator('[data-testid="ribbon-settings"]').click();
+        await page.getByTestId('settings-preview-features-toggle').check();
+        await page.locator('.modal-footer .btn-primary').click();
+
+        const prompt = page.getByTestId('cli-prompt');
+        const cli = page.getByTestId('cli-input');
+        for (const [command, instruction] of [['MOVE', /select objects/i], ['SUBTRACT', /click the shape to cut FROM/i]]) {
+          await submitCli(page, command);
+          assert(instruction.test(await prompt.innerText()), `${command} should ask the user to select an object`);
+          assert(!await cli.getAttribute('placeholder'), `${command} must not suggest entering a point while selecting objects`);
+          await page.keyboard.press('Escape');
+        }
+        await submitCli(page, 'LINE');
+        assert(/coordinate/i.test(await cli.getAttribute('placeholder') ?? ''), 'Point entry still needs its CLI hint');
+        await page.keyboard.press('Escape');
+
+        // The app theme should control native widget chrome even on a light OS.
+        await page.emulateMedia({ colorScheme: 'light' });
+        const themeToggle = page.getByTitle('Toggle Dark/Light Canvas Theme');
+        for (const [width, height] of [[1280, 720], [1920, 1080]]) {
+          await page.setViewportSize({ width, height });
+          for (const theme of ['dark', 'light']) {
+            await submitCli(page, 'GRADIENT');
+            await page.locator('.cli-options button', { hasText: /Colours & angle/ }).click();
+            const dialog = page.getByRole('dialog');
+            const color = dialog.getByLabel('Colour 1');
+            const native = await color.evaluate((el) => {
+              const style = getComputedStyle(el);
+              const [red, green, blue] = style.backgroundColor.match(/\d+/g).map(Number);
+              return { scheme: style.colorScheme, brightness: (red + green + blue) / 3 };
+            });
+            assert(native.scheme === theme, `Native color input should follow the ${theme} app theme at ${width}px`);
+            assert(theme === 'dark' ? native.brightness < 128 : native.brightness > 128,
+              `Native color picker frame has the wrong background in ${theme} mode at ${width}px`);
+            await dialog.getByRole('button', { name: 'Cancel', exact: true }).click();
+            await page.keyboard.press('Escape');
+            await themeToggle.click();
+          }
+        }
+        assert(guards.telemetry.pageErrors.length === 0 && guards.telemetry.consoleErrors.length === 0,
+          'Unexpected browser errors in Selection prompts and native theme audit');
+        return { selectionPrompts: 2, nativeThemeChecks: 4 };
+      } finally {
+        await context.close();
+      }
+    });
   } finally {
     await browser.close();
     await srv.close();
