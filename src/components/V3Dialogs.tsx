@@ -28,6 +28,7 @@ import {
   dataExtractionToTable,
   DimensionalConstraintKind,
   DimStyle,
+  downloadBlob,
   DwgCompareResult,
   extractDrawingData,
   GDT_SYMBOL_CHAR,
@@ -661,12 +662,7 @@ const CompareModal: React.FC<V3DialogsProps> = ({ doc, otherDocs, onClose, onCom
     if (!shownRes) return;
     const csv = compareResultToCsv(shownRes);
     const blob = new Blob([csv], { type: 'text/csv;charset=utf-8' });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = `${doc.name.replace(/\W+/g, '_')}_compare.csv`;
-    a.click();
-    URL.revokeObjectURL(url);
+    downloadBlob(blob, `${doc.name.replace(/\W+/g, '_')}_compare.csv`);
     onLog(['DWGCOMPARE: Exported revision delta report CSV.']);
   };
 

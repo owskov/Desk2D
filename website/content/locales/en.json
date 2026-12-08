@@ -548,7 +548,7 @@
     "recWinExeAltPrefix": "Work PC or prefer zero install?",
     "recWinExeAltLink": "Launch in Browser →",
     "recMacTitle": "Desk2D for macOS",
-    "recMacTrust": "Native desktop app · 100% local · first launch: right-click → Open",
+    "recMacTrust": "Universal desktop app (Apple Silicon & Intel) · 100% local · unsigned beta",
     "recMacBtn": "Download for macOS (.dmg)",
     "recAltBrowserPrefix": "Prefer zero install?",
     "recAltBrowserLink": "Launch in Browser →",
@@ -587,11 +587,11 @@
     "installerLink": "Download Portable ZIP",
     "otherPlatformsTitle": "Other platforms, Portable ZIP & IT / MSI",
     "otherPlatformsMeta": "Windows .exe / .msi / ZIP · macOS · Linux · SHA-256 · GPL-3.0 · v{{release.version}}",
-    "platformMacLabel": "macOS",
-    "platformMacNote": "Native desktop app bundle.",
-    "platformMacDmg": "macOS",
+    "platformMacLabel": "macOS (Universal)",
+    "platformMacNote": "Native desktop app for Apple Silicon (M1–M4) & Intel Macs (macOS 11+).",
+    "platformMacDmg": "macOS Universal",
     "platformLinuxLabel": "Linux (x86_64)",
-    "platformLinuxNote": "Portable AppImage or Debian / Ubuntu package.",
+    "platformLinuxNote": "Portable AppImage or Debian / Ubuntu package (Ubuntu 22.04+ / WebKitGTK 4.1).",
     "platformLinuxAppImage": "Linux AppImage",
     "platformLinuxDeb": "Debian / Ubuntu",
     "platformWinLabel": "Windows (x64)",
@@ -605,18 +605,49 @@
     "portableShaLabel": "Portable ZIP SHA-256",
     "allChecksumsLink": "All checksums (SHA256SUMS.txt)",
     "desktopSourceLink": "GPL-3.0 corresponding source",
-    "otherPlatformsNote": "Direct builds are unsigned — on Windows click More info → Run anyway; on macOS right-click → Open on first launch; on Linux run chmod +x before starting the AppImage.",
+    "otherPlatformsNote": "Direct builds are unsigned — on Windows click More info → Run anyway; on macOS allow first launch via System Settings → Privacy & Security → Open Anyway (or right-click → Open on macOS 14 and earlier); on Linux run chmod +x before starting the AppImage (requires libfuse2 or --appimage-extract-and-run).",
     "browserSourceLabel": "Browser source (GPL-3.0)",
     "winSourceLabel": "Desktop source (GPL-3.0)",
     "sourceLink": "Download source archive",
     "repoLabel": "Git repository",
     "repoLink": "Browse source repository",
+    "releasesArchiveLabel": "Previous versions",
+    "releasesArchiveLink": "Browse all releases on GitHub ↗",
     "pendingWinNote": "Portable Windows x64 ZIP is in preparation and will be linked here once packaged with its SHA-256 checksum and source archive.",
     "pendingDemoNote": "The zero-install browser edition is in preparation and will be linked here once published.",
     "reqLabel": "Requirements",
-    "reqBodyBoth": "Windows 10/11 (x64), macOS, or Linux (x86_64) for the desktop packages — or a modern Chromium-based desktop browser (Chrome, Edge, Brave) for the zero-install browser edition.",
+    "reqBodyBoth": "Windows 10/11 (x64), macOS 11+ (Apple Silicon & Intel), or Linux (x86_64) for the desktop packages — or a modern Chromium-based desktop browser (Chrome, Edge, Brave) for the zero-install browser edition.",
     "reqBodyDemo": "A modern Chromium-based desktop browser (Chrome, Edge, Brave) on Windows, macOS or Linux.",
-    "reqBodyDl": "Windows 10/11 (x64) with Microsoft Edge or Google Chrome installed."
+    "reqBodyDl": "Windows 10/11 (x64) with Microsoft Edge or Google Chrome installed.",
+    "sysreqTitle": "System requirements",
+    "sysreqSub": "Lightweight · ~3 MB desktop app · 4 GB RAM · no dedicated GPU required · works offline",
+    "sysreqItems": [
+      {
+        "label": "Browser (/app/)",
+        "value": "Modern Chromium browser (Chrome, Edge, Brave) on Windows, macOS, or Linux.",
+        "note": "Runs 100% locally (WebAssembly + Web Worker) and works offline after first load. Designed for desktop, not phones/tablets."
+      },
+      {
+        "label": "Windows Desktop",
+        "value": "Windows 10 or 11 (64-bit / x64).",
+        "note": "Uses Microsoft Edge WebView2 (built into Windows 11, auto-bootstrapped on Windows 10). No admin rights required."
+      },
+      {
+        "label": "macOS Desktop",
+        "value": "macOS 11 Big Sur or newer — Universal (Apple Silicon M1–M4 & Intel).",
+        "note": "Unsigned open-source beta: approve first launch via System Settings → Privacy & Security → Open Anyway."
+      },
+      {
+        "label": "Linux Desktop",
+        "value": "64-bit Linux (x86_64) with WebKitGTK 4.1 (Ubuntu 22.04+, Debian 12+, Mint, etc.).",
+        "note": ".deb installs runtime dependencies automatically; .AppImage needs chmod +x and libfuse2 (or --appimage-extract-and-run)."
+      },
+      {
+        "label": "Hardware & input",
+        "value": "64-bit CPU · 4 GB RAM (8 GB recommended for large DWGs > 50,000 entities) · < 50 MB disk.",
+        "note": "No dedicated GPU needed. Minimum 1280 × 720 display (960 × 640 min. window); scroll-wheel mouse recommended for pan/zoom."
+      }
+    ]
   },
   "s8": {
     "num": "09",

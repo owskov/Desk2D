@@ -1,5 +1,5 @@
 import React, { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import type { CadDocument } from '@core/index';
+import { downloadBlob, type CadDocument } from '@core/index';
 import {
   JS_MACRO_API_DOC,
   applyJsPluginDelta,
@@ -519,15 +519,8 @@ export const ScriptConsolePanel: React.FC<ScriptConsolePanelProps> = (props) => 
   const onSaveFile = () => {
     const name = buf.fileName ?? `macro${info.ext}`;
     const blob = new Blob([buf.code], { type: 'text/plain;charset=utf-8' });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = name;
-    document.body.appendChild(a);
-    a.click();
-    document.body.removeChild(a);
-    setTimeout(() => URL.revokeObjectURL(url), 0);
-    setOutput([{ kind: 'info', text: `Saved "${name}" to your downloads.` }]);
+    downloadBlob(blob, name);
+    setOutput([{ kind: 'info', text: `Saved "${name}".` }]);
   };
 
   const removeStartup = (name: string) => {

@@ -5,16 +5,32 @@
 use serde::Serialize;
 use std::io::Read;
 use std::path::PathBuf;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 #[cfg(desktop)]
 use std::time::Duration;
-use tauri::{AppHandle, Manager, State};
+use tauri::{AppHandle, Manager, State, WebviewWindow};
+#[cfg(desktop)]
+use tauri_plugin_dialog::DialogExt;
 #[cfg(desktop)]
 use tauri_plugin_updater::UpdaterExt;
 
 /// Maximum file size (64 MiB) accepted from CLI file-association launch arguments.
 const MAX_OPEN_FILE_BYTES: u64 = 64 * 1024 * 1024;
+/// Maximum file size (128 MiB) accepted for native Save As exports from the frontend.
+const MAX_EXPORT_FILE_BYTES: usize = 128 * 1024 * 1024;
+
+static SAVE_TMP_COUNTER: AtomicU64 = AtomicU64::new(1);
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct DesktopSaveFileResult {
+    pub saved: bool,
+    pub cancelled: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub path: Option<String>,
+    pub bytes_written: usize,
+}
 
 #[derive(Serialize)]
 pub struct PendingOpenFile {
@@ -2984,6 +3000,186 @@ fn read_bounded_cad_file(path: &std::path::Path) -> Option<PendingOpenFile> {
     Some(PendingOpenFile { name, bytes })
 }
 
+fn sanitize_export_filename(raw: &str) -> String {
+    let base = raw.rsplit(['/', '\\']).next().unwrap_or("").trim();
+    let cleaned: String = base
+        .chars()
+        .map(|c| {
+            if c.is_control() || matches!(c, '<' | '>' | ':' | '"' | '/' | '\\' | '|' | '?' | '*') {
+                '_'
+            } else {
+                c
+            }
+        })
+        .collect();
+    let trimmed = cleaned.trim().trim_start_matches('.').trim();
+    let bounded: String = trimmed.chars().take(180).collect();
+    if bounded.is_empty() {
+        "drawing.f2d".to_string()
+    } else {
+        bounded
+    }
+}
+
+fn export_filter_for_filename(filename: &str) -> Option<(&'static str, &'static [&'static str])> {
+    let ext = std::path::Path::new(filename)
+        .extension()
+        .and_then(|e| e.to_str())
+        .map(|s| s.to_ascii_lowercase())?;
+    match ext.as_str() {
+        "f2d" => Some(("Desk2D Drawing", &["f2d"])),
+        "dwt" => Some(("Desk2D Template", &["dwt"])),
+        "dxf" => Some(("AutoCAD DXF", &["dxf"])),
+        "dwg" => Some(("AutoCAD DWG", &["dwg"])),
+        "pdf" => Some(("PDF Document", &["pdf"])),
+        "svg" => Some(("SVG Vector Image", &["svg"])),
+        "zip" => Some(("ZIP Archive", &["zip"])),
+        "json" => Some(("JSON Data", &["json"])),
+        "csv" => Some(("CSV Spreadsheet", &["csv"])),
+        "html" | "htm" => Some(("HTML Document", &["html", "htm"])),
+        "nc" | "gcode" => Some(("G-Code Toolpath", &["nc", "gcode"])),
+        "lsp" => Some(("AutoLISP Script", &["lsp"])),
+        "scr" => Some(("CAD Script", &["scr"])),
+        "js" => Some(("JavaScript Macro", &["js"])),
+        "png" => Some(("PNG Image", &["png"])),
+        "ctb" => Some(("Color Plot Style", &["ctb"])),
+        "stb" => Some(("Named Plot Style", &["stb"])),
+        _ => None,
+    }
+}
+
+fn b64_val(b: u8) -> Option<u8> {
+    match b {
+        b'A'..=b'Z' => Some(b - b'A'),
+        b'a'..=b'z' => Some(b - b'a' + 26),
+        b'0'..=b'9' => Some(b - b'0' + 52),
+        b'+' => Some(62),
+        b'/' => Some(63),
+        _ => None,
+    }
+}
+
+fn decode_base64_strict(input: &str, max_bytes: usize) -> Result<Vec<u8>, String> {
+    let clean: Vec<u8> = input
+        .bytes()
+        .filter(|b| !b.is_ascii_whitespace())
+        .collect();
+    if clean.is_empty() {
+        return Ok(Vec::new());
+    }
+    if clean.len() % 4 != 0 {
+        return Err("Invalid base64 payload length.".to_string());
+    }
+    let pad = if clean.ends_with(b"==") {
+        2
+    } else if clean.ends_with(b"=") {
+        1
+    } else {
+        0
+    };
+    let expected_len = (clean.len() / 4) * 3 - pad;
+    if expected_len > max_bytes {
+        return Err(format!(
+            "Export payload exceeds maximum size ({max_bytes} bytes)."
+        ));
+    }
+    let mut out = Vec::with_capacity(expected_len);
+    let chunks = clean.len() / 4;
+    for (idx, quad) in clean.chunks_exact(4).enumerate() {
+        let is_last = idx + 1 == chunks;
+        let a = b64_val(quad[0]).ok_or_else(|| "Invalid base64 character.".to_string())?;
+        let b = b64_val(quad[1]).ok_or_else(|| "Invalid base64 character.".to_string())?;
+        if quad[2] == b'=' {
+            if !is_last || quad[3] != b'=' {
+                return Err("Invalid base64 padding.".to_string());
+            }
+            out.push((a << 2) | (b >> 4));
+        } else {
+            let c = b64_val(quad[2]).ok_or_else(|| "Invalid base64 character.".to_string())?;
+            if quad[3] == b'=' {
+                if !is_last {
+                    return Err("Invalid base64 padding.".to_string());
+                }
+                out.push((a << 2) | (b >> 4));
+                out.push((b << 4) | (c >> 2));
+            } else {
+                let d = b64_val(quad[3]).ok_or_else(|| "Invalid base64 character.".to_string())?;
+                out.push((a << 2) | (b >> 4));
+                out.push((b << 4) | (c >> 2));
+                out.push((c << 6) | d);
+            }
+        }
+    }
+    Ok(out)
+}
+
+fn write_file_safe(target: &std::path::Path, bytes: &[u8]) -> Result<(), String> {
+    if let Some(parent) = target.parent() {
+        let seq = SAVE_TMP_COUNTER.fetch_add(1, Ordering::Relaxed);
+        let tmp_name = format!(".desk2d-save-tmp-{}-{seq}", std::process::id());
+        let tmp_path = parent.join(tmp_name);
+        match std::fs::write(&tmp_path, bytes) {
+            Ok(()) => {
+                if std::fs::rename(&tmp_path, target).is_ok() {
+                    return Ok(());
+                }
+                let _ = std::fs::remove_file(&tmp_path);
+            }
+            Err(_) => {
+                let _ = std::fs::remove_file(&tmp_path);
+            }
+        }
+    }
+    std::fs::write(target, bytes).map_err(|e| format!("Failed to write file: {e}"))
+}
+
+#[tauri::command]
+async fn save_exported_file(
+    app: AppHandle,
+    window: WebviewWindow,
+    filename: String,
+    data_base64: String,
+) -> Result<DesktopSaveFileResult, String> {
+    let safe_name = sanitize_export_filename(&filename);
+    let bytes = decode_base64_strict(&data_base64, MAX_EXPORT_FILE_BYTES)?;
+
+    #[cfg(desktop)]
+    {
+        let mut dialog = app
+            .dialog()
+            .file()
+            .set_parent(&window)
+            .set_file_name(&safe_name);
+        if let Some((label, exts)) = export_filter_for_filename(&safe_name) {
+            dialog = dialog.add_filter(label, exts);
+        }
+        let Some(picked) = dialog.blocking_save_file() else {
+            return Ok(DesktopSaveFileResult {
+                saved: false,
+                cancelled: true,
+                path: None,
+                bytes_written: 0,
+            });
+        };
+        let dest = picked
+            .into_path()
+            .map_err(|e| format!("Unsupported save destination: {e}"))?;
+        write_file_safe(&dest, &bytes)?;
+        Ok(DesktopSaveFileResult {
+            saved: true,
+            cancelled: false,
+            path: Some(dest.to_string_lossy().into_owned()),
+            bytes_written: bytes.len(),
+        })
+    }
+
+    #[cfg(not(desktop))]
+    {
+        let _ = (app, window, safe_name, bytes);
+        Err("Native file save dialog is only available on desktop.".to_string())
+    }
+}
+
 #[tauri::command]
 fn take_pending_open_files(state: State<'_, PendingFilesState>) -> Vec<PendingOpenFile> {
     let paths = {
@@ -3543,8 +3739,11 @@ pub fn run() {
         .filter(|p| is_supported_cad_file(p) && p.is_file())
         .collect();
 
-    tauri::Builder::default()
+    let app = tauri::Builder::default()
         .setup(|app| {
+            #[cfg(desktop)]
+            app.handle().plugin(tauri_plugin_dialog::init())?;
+
             let mut updater_configured = app
                 .config()
                 .plugins
@@ -3570,6 +3769,7 @@ pub fn run() {
         .manage(PendingFilesState(Mutex::new(initial_files)))
         .invoke_handler(tauri::generate_handler![
             take_pending_open_files,
+            save_exported_file,
             get_file_association_status,
             set_file_associations,
             open_windows_default_apps,
@@ -3581,8 +3781,31 @@ pub fn run() {
             download_desktop_update,
             install_desktop_update
         ])
-        .run(tauri::generate_context!())
-        .expect("error while running Desk2D desktop application");
+        .build(tauri::generate_context!())
+        .expect("error while building Desk2D desktop application");
+
+    app.run(|app_handle, event| {
+        #[cfg(any(target_os = "macos", target_os = "ios"))]
+        if let tauri::RunEvent::Opened { urls } = event {
+            let paths: Vec<PathBuf> = urls
+                .into_iter()
+                .filter_map(|u| u.to_file_path().ok())
+                .filter(|p| is_supported_cad_file(p) && p.is_file())
+                .collect();
+            if !paths.is_empty() {
+                if let Some(state) = app_handle.try_state::<PendingFilesState>() {
+                    if let Ok(mut guard) = state.0.lock() {
+                        guard.extend(paths);
+                    }
+                }
+                if let Some(win) = app_handle.get_webview_window("main") {
+                    let _ = win.eval("window.dispatchEvent(new Event('desk2d:pending-open-files'))");
+                }
+            }
+        }
+        #[cfg(not(any(target_os = "macos", target_os = "ios")))]
+        let _ = (app_handle, event);
+    });
 }
 
 #[cfg(test)]
@@ -4144,6 +4367,44 @@ mod tests {
 
         let _ = std::fs::remove_file(&abc_path);
         let _ = std::fs::remove_file(&empty_path);
+        let _ = std::fs::remove_dir(&dir);
+    }
+
+    #[test]
+    fn export_filename_sanitization_and_filters_are_cross_platform_safe() {
+        assert_eq!(sanitize_export_filename("floorplan.dxf"), "floorplan.dxf");
+        assert_eq!(sanitize_export_filename("../../etc/passwd.f2d"), "passwd.f2d");
+        assert_eq!(sanitize_export_filename("folder\\sub\\a:b*c?.pdf"), "a_b_c_.pdf");
+        assert_eq!(sanitize_export_filename("...hidden"), "hidden");
+        assert_eq!(sanitize_export_filename("   "), "drawing.f2d");
+        assert_eq!(export_filter_for_filename("plan.DXF"), Some(("AutoCAD DXF", &["dxf"][..])));
+        assert_eq!(export_filter_for_filename("sheet.pdf"), Some(("PDF Document", &["pdf"][..])));
+        assert_eq!(export_filter_for_filename("pack.zip"), Some(("ZIP Archive", &["zip"][..])));
+        assert_eq!(export_filter_for_filename("noext"), None);
+    }
+
+    #[test]
+    fn base64_decoder_and_safe_writer_roundtrip_and_reject_invalid_inputs() {
+        assert_eq!(decode_base64_strict("", 1024).unwrap(), Vec::<u8>::new());
+        assert_eq!(
+            decode_base64_strict("RGVzazJEIENBRA==", 1024).unwrap(),
+            b"Desk2D CAD"
+        );
+        assert_eq!(decode_base64_strict("YWI=", 1024).unwrap(), b"ab");
+        assert_eq!(decode_base64_strict("YWJj", 1024).unwrap(), b"abc");
+        assert!(decode_base64_strict("abc", 1024).is_err());
+        assert!(decode_base64_strict("====", 1024).is_err());
+        assert!(decode_base64_strict("YW=j", 1024).is_err());
+        assert!(decode_base64_strict("RGVzazJEIENBRA==", 5).is_err());
+
+        let dir = std::env::temp_dir().join(format!("desk2d-save-test-{}", std::process::id()));
+        let _ = std::fs::create_dir_all(&dir);
+        let dest = dir.join("exported.dxf");
+        write_file_safe(&dest, b"0\nEOF\n").expect("initial write");
+        assert_eq!(std::fs::read(&dest).expect("read 1"), b"0\nEOF\n");
+        write_file_safe(&dest, b"0\nSECTION\n0\nEOF\n").expect("overwrite");
+        assert_eq!(std::fs::read(&dest).expect("read 2"), b"0\nSECTION\n0\nEOF\n");
+        let _ = std::fs::remove_file(&dest);
         let _ = std::fs::remove_dir(&dir);
     }
 }

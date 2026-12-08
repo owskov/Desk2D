@@ -67,6 +67,7 @@ import {
   detachOwnLargeAutosaveIdb,
   DimStyle,
   documentBBox,
+  downloadBlob,
   DrawingSettings,
   DwgCompareResult,
   enterBlockEditorSession,
@@ -478,17 +479,6 @@ function isCadDoc(v: unknown): v is CadDocument {
       Array.isArray((v as CadDocument).entities) &&
       Array.isArray((v as CadDocument).layers),
   );
-}
-
-function downloadBlob(blob: Blob, filename: string): void {
-  const url = URL.createObjectURL(blob);
-  const a = document.createElement('a');
-  a.href = url;
-  a.download = filename;
-  document.body.appendChild(a);
-  a.click();
-  document.body.removeChild(a);
-  setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
 
 /** Preserve non-geometric edits (layer/color/visibility) while restoring geometry of a `fix`-constrained entity. */
@@ -5218,31 +5208,41 @@ export const App: React.FC = () => {
     [appendLogs, clearAllCommands, handleAttachImageFile, handleImportPdfFile],
   );
 
-  // Desktop / RDS file-association boot hook:
-  // 1) Native Tauri 2 desktop app (`take_pending_open_files` IPC command)
+  // Desktop / RDS file-association boot & macOS Finder open-while-running hook:
+  // 1) Native Tauri 2 desktop app (`take_pending_open_files` IPC command + `desk2d:pending-open-files` event)
   // 2) Zero-dependency Windows RDS Edge `--app` launcher (`?openToken=...` one-time loopback endpoint)
+  const desktopOpenFileRef = useRef(loadImportedFile);
+  desktopOpenFileRef.current = loadImportedFile;
   const desktopBootOpenRanRef = useRef(false);
   useEffect(() => {
+    const tauriInvoke = getTauriInvoke();
+    if (tauriInvoke) {
+      const drainPendingOpenFiles = () => {
+        void tauriInvoke('take_pending_open_files')
+          .then(async (items) => {
+            if (!Array.isArray(items)) return;
+            for (const item of items) {
+              if (item && typeof item.name === 'string' && Array.isArray(item.bytes)) {
+                const f = new File([new Uint8Array(item.bytes as number[])], item.name);
+                await desktopOpenFileRef.current(f);
+              }
+            }
+          })
+          .catch(() => {
+            // Ignore outside desktop shell
+          });
+      };
+      if (!desktopBootOpenRanRef.current) {
+        desktopBootOpenRanRef.current = true;
+        drainPendingOpenFiles();
+      }
+      window.addEventListener('desk2d:pending-open-files', drainPendingOpenFiles);
+      return () => {
+        window.removeEventListener('desk2d:pending-open-files', drainPendingOpenFiles);
+      };
+    }
     if (desktopBootOpenRanRef.current) return;
     desktopBootOpenRanRef.current = true;
-    const tauriInvoke = (window as unknown as { __TAURI_INTERNALS__?: { invoke?: (cmd: string) => Promise<unknown> } })
-      .__TAURI_INTERNALS__?.invoke;
-    if (typeof tauriInvoke === 'function') {
-      void tauriInvoke('take_pending_open_files')
-        .then(async (items) => {
-          if (!Array.isArray(items)) return;
-          for (const item of items) {
-            if (item && typeof item.name === 'string' && Array.isArray(item.bytes)) {
-              const f = new File([new Uint8Array(item.bytes as number[])], item.name);
-              await loadImportedFile(f);
-            }
-          }
-        })
-        .catch(() => {
-          // Ignore outside desktop shell
-        });
-      return;
-    }
     try {
       const params = new URLSearchParams(window.location.search);
       const token = params.get('openToken');

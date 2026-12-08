@@ -451,7 +451,7 @@ jobs:
           retention-days: 14
 
   build-macos-release:
-    name: Build macOS (.dmg)
+    name: Build macOS Universal (.dmg — Apple Silicon + Intel)
     runs-on: macos-latest
     env:
       VITE_ENABLE_AI: 'false'
@@ -470,9 +470,15 @@ jobs:
         run: npm run build
       - name: Smoke-test POSIX macOS/Linux launcher
         run: bash ./desktop/launch-desk2d.sh --smoke-test
-      - name: Setup Rust stable toolchain
+      - name: Setup Rust stable toolchain (Apple Silicon + Intel Universal targets)
         uses: dtolnay/rust-toolchain@stable
-      - name: Build Tauri 2 macOS .dmg and .app bundles (public updater key only; signing runs in isolated publish step)
+        with:
+          targets: aarch64-apple-darwin,x86_64-apple-darwin
+      - name: Cache Rust build artifacts (macOS)
+        uses: swatinem/rust-cache@v2
+        with:
+          workspaces: './src-tauri -> target'
+      - name: Build Tauri 2 macOS Universal .dmg and .app bundles (public updater key only; signing runs in isolated publish step)
         env:
           TAURI_UPDATER_PUBKEY: ${{ vars.TAURI_UPDATER_PUBKEY }}
         run: |
@@ -491,22 +497,59 @@ jobs:
           REPO="${GITHUB_REPOSITORY:-owskov/Desk2D}"
           PK="$PUBKEY" RP="$REPO" node -e "const cfg={build:{beforeBuildCommand:''}}; if((process.env.PK||'').length>=20){cfg.plugins={updater:{pubkey:process.env.PK,requireSignedVersion:true,endpoints:['https://github.com/'+process.env.RP+'/releases/download/updater-latest/latest.json']}};} require('fs').writeFileSync(process.argv[1], JSON.stringify(cfg,null,2));" "$CFG_FILE"
           if [ -f src-tauri/Cargo.lock ]; then
-            npx --yes @tauri-apps/cli@2.13.0 build --bundles dmg,app --config "$CFG_FILE" -- --locked
+            npx --yes @tauri-apps/cli@2.13.0 build --target universal-apple-darwin --bundles dmg,app --config "$CFG_FILE" -- --locked
           else
-            npx --yes @tauri-apps/cli@2.13.0 build --bundles dmg,app --config "$CFG_FILE"
+            npx --yes @tauri-apps/cli@2.13.0 build --target universal-apple-darwin --bundles dmg,app --config "$CFG_FILE"
           fi
+      - name: Verify macOS Universal .dmg mount, lipo slices & Desk2D.app startup smoke
+        run: |
+          set -euo pipefail
+          DMG="$(ls src-tauri/target/universal-apple-darwin/release/bundle/dmg/*.dmg | head -n 1)"
+          MOUNT_DIR="$(mktemp -d)"
+          STAGE_DIR="$(mktemp -d)"
+          cleanup_mac_smoke() {
+            hdiutil detach "$MOUNT_DIR" -force >/dev/null 2>&1 || true
+            rm -rf "$MOUNT_DIR" "$STAGE_DIR"
+          }
+          trap cleanup_mac_smoke EXIT
+          hdiutil attach "$DMG" -mountpoint "$MOUNT_DIR" -nobrowse -readonly -quiet
+          MOUNTED_APP="$(find "$MOUNT_DIR" -maxdepth 2 -name '*.app' -print | head -n 1)"
+          if [ -z "$MOUNTED_APP" ]; then
+            echo "::error::Mounted macOS .dmg is missing Desk2D.app bundle!"
+            exit 1
+          fi
+          cp -R "$MOUNTED_APP" "$STAGE_DIR/Desk2D.app"
+          BIN="$STAGE_DIR/Desk2D.app/Contents/MacOS/desk2d"
+          test -x "$BIN"
+          ARCHS="$(lipo -archs "$BIN")"
+          echo "Verified macOS Universal binary architectures: $ARCHS"
+          echo "$ARCHS" | grep -qw "arm64"
+          echo "$ARCHS" | grep -qw "x86_64"
+          SMOKE_LOG="$STAGE_DIR/smoke.log"
+          "$BIN" >"$SMOKE_LOG" 2>&1 &
+          APP_PID=$!
+          for _ in 1 2 3 4 5 6 7 8; do
+            sleep 1
+            if ! kill -0 "$APP_PID" 2>/dev/null; then
+              cat "$SMOKE_LOG" || true
+              echo "::error::macOS Desk2D.app binary exited prematurely during startup smoke test!"
+              exit 1
+            fi
+          done
+          kill -TERM "$APP_PID" 2>/dev/null || true
+          sleep 1
+          kill -KILL "$APP_PID" 2>/dev/null || true
+          wait "$APP_PID" 2>/dev/null || true
+          echo "Verified macOS Universal .dmg mount, arm64+x86_64 slices, and clean startup smoke!"
       - name: Stage macOS release artifacts + SHA-256 + GPL source
         run: |
           set -euo pipefail
           VER="$(node -p "require('./package.json').version")"
-          ARCH_RAW="$(uname -m)"
-          MAC_ARCH="x86_64"
-          if [ "$ARCH_RAW" = "arm64" ] || [ "$ARCH_RAW" = "aarch64" ]; then MAC_ARCH="aarch64"; fi
           mkdir -p release-artifacts-macos
-          DMG="$(ls src-tauri/target/release/bundle/dmg/*.dmg | head -n 1)"
+          DMG="$(ls src-tauri/target/universal-apple-darwin/release/bundle/dmg/*.dmg | head -n 1)"
           cp "$DMG" "release-artifacts-macos/Desk2D-v${VER}-macos.dmg"
-          APP_BUNDLE="$(ls -d src-tauri/target/release/bundle/macos/*.app | head -n 1)"
-          COPYFILE_DISABLE=1 tar -czf "release-artifacts-macos/Desk2D-v${VER}-macos-${MAC_ARCH}.app.tar.gz" -C "$(dirname "$APP_BUNDLE")" "$(basename "$APP_BUNDLE")"
+          APP_BUNDLE="$(ls -d src-tauri/target/universal-apple-darwin/release/bundle/macos/*.app | head -n 1)"
+          COPYFILE_DISABLE=1 tar -czf "release-artifacts-macos/Desk2D-v${VER}-macos-universal.app.tar.gz" -C "$(dirname "$APP_BUNDLE")" "$(basename "$APP_BUNDLE")"
           git archive --format=zip --prefix="Desk2D-v${VER}/" -o "release-artifacts-macos/Desk2D-v${VER}-source-macos.zip" HEAD
           git rev-parse HEAD > release-artifacts-macos/SOURCE_COMMIT-macos.txt
           (cd release-artifacts-macos && shasum -a 256 * > SHA256SUMS-macos.txt)
@@ -519,18 +562,18 @@ jobs:
           retention-days: 14
 
   build-linux-release:
-    name: Build Linux (.AppImage & .deb)
-    runs-on: ubuntu-latest
+    name: Build Linux (.AppImage & .deb — Ubuntu 22.04 glibc baseline)
+    runs-on: ubuntu-22.04
     env:
       VITE_ENABLE_AI: 'false'
       VITE_TEST_HOOKS: 'false'
     steps:
       - name: Checkout Desk2D
         uses: actions/checkout@v4
-      - name: Install Linux Tauri WebKitGTK dependencies
+      - name: Install Linux Tauri WebKitGTK & Xvfb dependencies
         run: |
           sudo apt-get update
-          sudo apt-get install -y libwebkit2gtk-4.1-dev build-essential curl wget file libxdo-dev libssl-dev libayatana-appindicator3-dev librsvg2-dev
+          sudo apt-get install -y libwebkit2gtk-4.1-dev build-essential curl wget file libxdo-dev libssl-dev libayatana-appindicator3-dev librsvg2-dev xvfb
       - name: Setup Node.js 22
         uses: actions/setup-node@v4
         with:
@@ -544,6 +587,10 @@ jobs:
         run: bash ./desktop/launch-desk2d.sh --smoke-test
       - name: Setup Rust stable toolchain
         uses: dtolnay/rust-toolchain@stable
+      - name: Cache Rust build artifacts (Linux)
+        uses: swatinem/rust-cache@v2
+        with:
+          workspaces: './src-tauri -> target'
       - name: Build Tauri 2 Linux .deb and .AppImage bundles (public updater key only; signing runs in isolated publish step)
         env:
           TAURI_UPDATER_PUBKEY: ${{ vars.TAURI_UPDATER_PUBKEY }}
@@ -567,6 +614,42 @@ jobs:
           else
             npx --yes @tauri-apps/cli@2.13.0 build --bundles deb,appimage --config "$CFG_FILE"
           fi
+      - name: Verify Linux .deb install, Xvfb startup smoke & .AppImage launch
+        run: |
+          set -euo pipefail
+          DEB="$(ls src-tauri/target/release/bundle/deb/*.deb | head -n 1)"
+          APPIMG="$(ls src-tauri/target/release/bundle/appimage/*.AppImage | head -n 1)"
+          dpkg-deb --info "$DEB"
+          sudo apt-get install -y "./$DEB"
+          which desk2d
+
+          DEB_LOG="$(mktemp)"
+          set +e
+          timeout -k 3s 8s xvfb-run -a env WEBKIT_DISABLE_COMPOSITING_MODE=1 LIBGL_ALWAYS_SOFTWARE=1 desk2d >"$DEB_LOG" 2>&1
+          DEB_RC=$?
+          set -e
+          if [ "$DEB_RC" -ne 124 ]; then
+            cat "$DEB_LOG" || true
+            rm -f "$DEB_LOG"
+            echo "::error::Installed Linux .deb desk2d exited early (exit=$DEB_RC) during Xvfb startup smoke!"
+            exit 1
+          fi
+          rm -f "$DEB_LOG"
+
+          chmod +x "$APPIMG"
+          IMG_LOG="$(mktemp)"
+          set +e
+          timeout -k 3s 8s xvfb-run -a env WEBKIT_DISABLE_COMPOSITING_MODE=1 LIBGL_ALWAYS_SOFTWARE=1 "$APPIMG" --appimage-extract-and-run >"$IMG_LOG" 2>&1
+          IMG_RC=$?
+          set -e
+          if [ "$IMG_RC" -ne 124 ]; then
+            cat "$IMG_LOG" || true
+            rm -f "$IMG_LOG"
+            echo "::error::Linux .AppImage exited early (exit=$IMG_RC) during Xvfb startup smoke!"
+            exit 1
+          fi
+          rm -f "$IMG_LOG"
+          echo "Verified Linux .deb dependency install, installed desk2d Xvfb boot, and .AppImage Xvfb boot!"
       - name: Stage Linux release artifacts + SHA-256 + GPL source
         run: |
           set -euo pipefail
@@ -679,7 +762,10 @@ jobs:
               "publish-stage/Desk2D-v${VER}-linux-x86_64.AppImage"
             )
             REQ_PLATFORMS="windows-x86_64-nsis,windows-x86_64,linux-x86_64"
-            if [ -f "publish-stage/Desk2D-v${VER}-macos-aarch64.app.tar.gz" ]; then
+            if [ -f "publish-stage/Desk2D-v${VER}-macos-universal.app.tar.gz" ]; then
+              SIGN_TARGETS+=("publish-stage/Desk2D-v${VER}-macos-universal.app.tar.gz")
+              REQ_PLATFORMS="${REQ_PLATFORMS},darwin-aarch64,darwin-x86_64"
+            elif [ -f "publish-stage/Desk2D-v${VER}-macos-aarch64.app.tar.gz" ]; then
               SIGN_TARGETS+=("publish-stage/Desk2D-v${VER}-macos-aarch64.app.tar.gz")
               REQ_PLATFORMS="${REQ_PLATFORMS},darwin-aarch64"
             elif [ -f "publish-stage/Desk2D-v${VER}-macos-x86_64.app.tar.gz" ]; then

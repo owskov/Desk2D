@@ -548,7 +548,7 @@
     "recWinExeAltPrefix": "Arbejds-PC eller helt uden installation?",
     "recWinExeAltLink": "Start i browseren →",
     "recMacTitle": "Desk2D til macOS",
-    "recMacTrust": "Native desktop-app · 100% lokal · første start: højreklik → Åbn",
+    "recMacTrust": "Universal desktop-app (Apple Silicon & Intel) · 100% lokal · usigneret beta",
     "recMacBtn": "Download til macOS (.dmg)",
     "recAltBrowserPrefix": "Vil du køre uden installation?",
     "recAltBrowserLink": "Start i browseren →",
@@ -587,11 +587,11 @@
     "installerLink": "Download portabel ZIP",
     "otherPlatformsTitle": "Andre platforme, Portabel ZIP & IT / MSI",
     "otherPlatformsMeta": "Windows .exe / .msi / ZIP · macOS · Linux · SHA-256 · GPL-3.0 · v{{release.version}}",
-    "platformMacLabel": "macOS",
-    "platformMacNote": "Native desktop-app til macOS.",
-    "platformMacDmg": "macOS",
+    "platformMacLabel": "macOS (Universal)",
+    "platformMacNote": "Native desktop-app til Apple Silicon (M1–M4) og Intel Mac (macOS 11+).",
+    "platformMacDmg": "macOS Universal",
     "platformLinuxLabel": "Linux (x86_64)",
-    "platformLinuxNote": "Portabel AppImage eller Debian / Ubuntu-pakke.",
+    "platformLinuxNote": "Portabel AppImage eller Debian / Ubuntu-pakke (Ubuntu 22.04+ / WebKitGTK 4.1).",
     "platformLinuxAppImage": "Linux AppImage",
     "platformLinuxDeb": "Debian / Ubuntu",
     "platformWinLabel": "Windows (x64)",
@@ -605,18 +605,49 @@
     "portableShaLabel": "Portabel ZIP SHA-256",
     "allChecksumsLink": "Alle tjeksummer (SHA256SUMS.txt)",
     "desktopSourceLink": "GPL-3.0 tilhørende kildekode",
-    "otherPlatformsNote": "Direkte pakker er ikke-signerede — på Windows klik Flere oplysninger → Kør alligevel; på macOS højreklik → Åbn første gang; på Linux kør chmod +x før start af AppImage.",
+    "otherPlatformsNote": "Direkte pakker er ikke-signerede — på Windows klik Flere oplysninger → Kør alligevel; på macOS åbn første gang via Systemindstillinger → Anonymitet og sikkerhed → Åbn alligevel (eller højreklik → Åbn på macOS 14 og ældre); på Linux kør chmod +x før start af AppImage (kræver libfuse2 eller --appimage-extract-and-run).",
     "browserSourceLabel": "Browser-kildekode (GPL-3.0)",
     "winSourceLabel": "Desktop-kildekode (GPL-3.0)",
     "sourceLink": "Hent kildearkiv",
     "repoLabel": "Git-repository",
     "repoLink": "Se kildekode-repository",
+    "releasesArchiveLabel": "Tidligere versioner",
+    "releasesArchiveLink": "Se alle udgivelser på GitHub Releases ↗",
     "pendingWinNote": "Den portable Windows x64 ZIP er under klargøring og linkes her, så snart pakken, SHA-256-tjeksummen og kildearkivet er offentliggjort.",
     "pendingDemoNote": "Browser-udgaven uden installation er under klargøring og linkes her ved offentliggørelse.",
     "reqLabel": "Systemkrav",
-    "reqBodyBoth": "Windows 10/11 (x64), macOS eller Linux (x86_64) til desktop-pakkerne — eller en moderne Chromium-baseret desktop-browser (Chrome, Edge, Brave) til browser-udgaven uden installation.",
+    "reqBodyBoth": "Windows 10/11 (x64), macOS 11+ (Apple Silicon & Intel) eller Linux (x86_64) til desktop-pakkerne — eller en moderne Chromium-baseret desktop-browser (Chrome, Edge, Brave) til browser-udgaven uden installation.",
     "reqBodyDemo": "En moderne Chromium-baseret desktop-browser (Chrome, Edge, Brave) på Windows, macOS eller Linux.",
-    "reqBodyDl": "Windows 10/11 (x64) med Microsoft Edge eller Google Chrome installeret."
+    "reqBodyDl": "Windows 10/11 (x64) med Microsoft Edge eller Google Chrome installeret.",
+    "sysreqTitle": "Systemkrav",
+    "sysreqSub": "Letvægt · ~3 MB desktop-app · 4 GB RAM · intet dedikeret grafikkort · virker offline",
+    "sysreqItems": [
+      {
+        "label": "Browser (/app/)",
+        "value": "Moderne Chromium-browser (Chrome, Edge, Brave) på Windows, macOS eller Linux.",
+        "note": "Kører 100% lokalt (WebAssembly + Web Worker) og virker offline efter første indlæsning. Beregnet til desktop, ikke mobil/tablet."
+      },
+      {
+        "label": "Windows Desktop",
+        "value": "Windows 10 eller 11 (64-bit / x64).",
+        "note": "Bruger Microsoft Edge WebView2 (indbygget i Win 11, hentes automatisk på Win 10). Kræver ingen admin-rettigheder."
+      },
+      {
+        "label": "macOS Desktop",
+        "value": "macOS 11 Big Sur eller nyere — Universal (Apple Silicon M1–M4 & Intel).",
+        "note": "Usigneret open source-beta: første start godkendes under Systemindstillinger → Anonymitet og sikkerhed → Åbn alligevel."
+      },
+      {
+        "label": "Linux Desktop",
+        "value": "64-bit Linux (x86_64) med WebKitGTK 4.1 (Ubuntu 22.04+, Debian 12+, Mint m.fl.).",
+        "note": ".deb installerer afhængigheder automatisk; .AppImage kræver chmod +x og libfuse2 (eller --appimage-extract-and-run)."
+      },
+      {
+        "label": "Hardware & input",
+        "value": "64-bit CPU · 4 GB RAM (8 GB anbefalet til store DWG'er > 50.000 objekter) · < 50 MB disk.",
+        "note": "Intet krav om dedikeret GPU. Skærm min. 1280 × 720 (vindue min. 960 × 640); mus med scrollhjul anbefales til pan/zoom."
+      }
+    ]
   },
   "s8": {
     "num": "09",
