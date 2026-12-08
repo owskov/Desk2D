@@ -237,7 +237,7 @@ if (-not $MsixVersion) {
 Assert-StoreMsixVersion -Ver $MsixVersion
 
 # Resolve Partner Center identity fields
-$placeholderIdentity = 'Desk2D.Desk2D'
+$placeholderIdentity = '00000Placeholder.Desk2D'
 $placeholderPublisher = 'CN=00000000-0000-0000-0000-000000000000'
 
 if (-not $IdentityName -and $env:MSIX_IDENTITY_NAME) { $IdentityName = $env:MSIX_IDENTITY_NAME.Trim() }
