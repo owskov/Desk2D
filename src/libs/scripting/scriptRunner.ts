@@ -685,9 +685,10 @@ export function runCadScript(
       if (aliasHit && /^[A-Za-z0-9_:\-]+$/.test(aliasHit)) {
         const builtinTarget = !/^C:/i.test(aliasHit) && Boolean(resolveCommandName(aliasHit));
         const lispTarget = aliasHit.toUpperCase().replace(/^C:/, '');
-        // The user may have saved the LISP shortcut in a drawing that already had its file loaded.
         if (!builtinTarget && !lispEnv.has(`C:${lispTarget}`)) {
-          error = `${aliasKey} runs the LISP command ${lispTarget}, which is not loaded. Load its .lsp file first (Tools → LISP).`;
+          error = /^C:/i.test(aliasHit)
+            ? `${aliasKey} runs the LISP command ${lispTarget}, which is not loaded. Load its .lsp file first (Tools → LISP).`
+            : `${aliasKey} runs ${lispTarget}, which is not available. If this is a LISP command, load its .lsp file first (Tools → LISP). Otherwise, edit the shortcut in Tools → Aliases.`;
           break;
         }
         // A plain built-in target stays the built-in even if a LISP command of that name is loaded.

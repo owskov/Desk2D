@@ -196,10 +196,20 @@ describe('council round 2 — startup files without browser storage', () => {
 
 describe('council round 3 — .scr uses command shortcuts', () => {
   it('explains why a shortcut to an unloaded LISP command cannot run', () => {
-    for (const target of ['NUMMERER', 'C:NUMMERER']) {
+    for (const [target, message] of [
+      ['NUMMERER', /^Line 1: NR runs NUMMERER, which is not available/],
+      ['C:NUMMERER', /^Line 1: NR runs the LISP command NUMMERER, which is not loaded/],
+    ] as const) {
       const res = runCadScript('NR\n', beslag(), undefined, undefined, undefined, { NR: target });
-      expect(res.error).toMatch(/^Line 1: NR runs the LISP command NUMMERER, which is not loaded/);
+      expect(res.error).toMatch(message);
+      expect(res.error).toMatch(/\.lsp file first/);
     }
+  });
+  it('explains an unknown legacy shortcut target without assuming that it is LISP', () => {
+    const doc = { ...beslag(), customAliases: { OLD: 'EXTERNALCAD' } };
+    const res = runCadScript('OLD\n', doc, undefined, undefined, undefined, doc.customAliases);
+    expect(res.error).toMatch(/^Line 1: OLD runs EXTERNALCAD, which is not available/);
+    expect(res.error).toMatch(/If this is a LISP command/);
   });
   it('runs a user alias like the command line does', () => {
     const before = beslag().entities.length;

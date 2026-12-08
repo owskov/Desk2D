@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { createBlankDocument, makeBaseProps, MAX_BLOCK_RECURSION_DEPTH, type CadDocument, type InsertEntity } from '@core/index';
+import { createBlankDocument, entityBBox, makeBaseProps, MAX_BLOCK_RECURSION_DEPTH, type CadDocument, type InsertEntity, type XrefEntity } from '@core/index';
 import {
   JS_MACRO_ALLOWED_GLOBALS,
   JS_MACRO_FORBIDDEN_PROBES,
@@ -591,8 +591,20 @@ describe('macro transform geometry limits', () => {
       doc.blocks[name] = { name, entities: [nested], basePoint };
       nested = insert(name);
     }
-    doc.entities = [insert('Assembly20'), nested];
-    expect(applyMacroOps(doc, [{ op: 'translate', ids: [doc.entities[0].id], dx: 1, dy: 0 }]).ok).toBe(true);
+    const direct = insert(`Assembly${MAX_BLOCK_RECURSION_DEPTH - 1}`);
+    const xref: XrefEntity = {
+      ...makeBaseProps(doc), type: 'xref', name: 'External', fileName: 'external.dxf',
+      position: { x: 0, y: 0 }, scaleX: 1, scaleY: 1, rotation: 0, opacity: 1, loaded: true,
+      entities: [insert(direct.blockName)],
+    };
+    doc.entities = [direct, xref, nested];
+    const bounds = entityBBox(direct, doc);
+    expect(bounds.minX).toBeLessThan(bounds.maxX);
+    expect(entityBBox(xref, doc)).toEqual(bounds);
+    const moved = applyMacroOps(doc, [{ op: 'translate', ids: [direct.id, xref.id], dx: 10, dy: 0 }]);
+    expect(moved.error).toBeUndefined();
+    expect(entityBBox(moved.doc.entities[0], moved.doc).minX).toBe(bounds.minX + 10);
+    expect(entityBBox(moved.doc.entities[1], moved.doc)).toEqual(entityBBox(moved.doc.entities[0], moved.doc));
     expect(applyMacroOps(doc, [{ op: 'translate', ids: [nested.id], dx: 1, dy: 0 }]).error).toMatch(/geometry nested more than/);
   });
 });

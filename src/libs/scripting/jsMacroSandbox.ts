@@ -671,29 +671,40 @@ export function applyMacroOps(
   const blockExtent = new Map<string, number>();
   const activeBlocks = new Set<string>();
   const xrefCost = new WeakMap<CadEntity[], number>();
-  // Charge the geometry before calculating its bounds, stopping at the same nesting limit as the geometry engine.
-  const chargeNestedGeometry = (e: CadEntity, depth: number): void => {
-    if (depth > MAX_BLOCK_RECURSION_DEPTH) {
+  const getBlock = (name: string) =>
+    Object.prototype.hasOwnProperty.call(working.blocks, name) ? working.blocks[name] : undefined;
+  // The CAD engine resolves and flattens each chain of INSERTs separately from bounding-box traversal.
+  // An INSERT reached through an Xref starts a new block chain, even though its bounds are already nested.
+  const chargeNestedGeometry = (e: CadEntity, boundsDepth: number, blockDepth = 0): void => {
+    if (boundsDepth > MAX_BLOCK_RECURSION_DEPTH || (e.type === 'insert' && blockDepth > MAX_BLOCK_RECURSION_DEPTH)) {
       throw new Error(`The macro cannot transform geometry nested more than ${MAX_BLOCK_RECURSION_DEPTH} levels deep.`);
     }
     chargeTransform(transformCostOf(e));
     if (e.type === 'insert') {
-      const def = working.blocks[e.blockName];
+      const def = getBlock(e.blockName);
       if (!Array.isArray(def?.entities) || activeBlocks.has(e.blockName)) return;
       activeBlocks.add(e.blockName);
-      for (const child of def.entities) chargeNestedGeometry(child, depth + 1);
+      for (const child of def.entities) {
+        if (child.type === 'insert') chargeNestedGeometry(child, boundsDepth, blockDepth + 1);
+        else chargeNestedGeometry(child, boundsDepth + 1);
+      }
       activeBlocks.delete(e.blockName);
     } else if (e.type === 'xref') {
-      for (const child of e.entities) chargeNestedGeometry(child, depth + 1);
+      for (const child of e.entities) chargeNestedGeometry(child, boundsDepth + 1);
     }
   };
   const extentOfBlock = (name: string): number => {
     const known = blockExtent.get(name);
     if (known !== undefined) return known;
-    const def = working.blocks?.[name];
+    const def = getBlock(name);
     let ext = 0;
-    if (def) {
-      for (const child of def.entities) chargeNestedGeometry(child, 0);
+    if (Array.isArray(def?.entities)) {
+      activeBlocks.add(name);
+      for (const child of def.entities) {
+        if (child.type === 'insert') chargeNestedGeometry(child, 0, 1);
+        else chargeNestedGeometry(child, 1);
+      }
+      activeBlocks.delete(name);
       for (const c of def.entities) {
         const b = entityBBox(c, working, 1, true);
         for (const v of [b.minX - def.basePoint.x, b.maxX - def.basePoint.x, b.minY - def.basePoint.y, b.maxY - def.basePoint.y]) {
