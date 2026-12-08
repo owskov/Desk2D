@@ -622,8 +622,9 @@ Function PageLeaveReinstall
         BringToFront
         IfSilent desk2d_leave_legacy_quit
         StrCmp $PassiveMode 1 desk2d_leave_legacy_quit
-        MessageBox MB_OK|MB_ICONEXCLAMATION /SD IDOK \
-          "The existing ${PRODUCTNAME} installation cannot be automatically uninstalled in this mode (older or unverified uninstaller).$\r$\n$\r$\nPlease uninstall it from Windows Settings -> Apps, then re-run Setup."
+        MessageBox MB_OK|MB_ICONEXCLAMATION \
+          "The existing ${PRODUCTNAME} installation cannot be automatically uninstalled in this mode (older or unverified uninstaller).$\r$\n$\r$\nPlease uninstall it from Windows Settings -> Apps, then re-run Setup." \
+          /SD IDOK
       desk2d_leave_legacy_quit:
         SetErrorLevel 1
         Quit
@@ -654,8 +655,9 @@ Function PageLeaveReinstall
       BringToFront
       IfSilent desk2d_leave_stale_quit
       StrCmp $PassiveMode 1 desk2d_leave_stale_quit
-      MessageBox MB_OK|MB_ICONEXCLAMATION /SD IDOK \
-        "The existing ${PRODUCTNAME} installation changed while Setup was open.$\r$\n$\r$\nSetup was cancelled safely so the newer installation is not removed. Please re-run Setup."
+      MessageBox MB_OK|MB_ICONEXCLAMATION \
+        "The existing ${PRODUCTNAME} installation changed while Setup was open.$\r$\n$\r$\nSetup was cancelled safely so the newer installation is not removed. Please re-run Setup." \
+        /SD IDOK
       Goto desk2d_leave_stale_quit
 
     desk2d_leave_invalid_uninst:
@@ -703,8 +705,9 @@ Function PageLeaveReinstall
         BringToFront
         IfSilent desk2d_leave_stale_quit
         StrCmp $PassiveMode 1 desk2d_leave_stale_quit
-        MessageBox MB_OK|MB_ICONEXCLAMATION /SD IDOK \
-          "The existing ${PRODUCTNAME} installation changed while Setup was open.$\r$\n$\r$\nSetup was cancelled safely so the newer installation is not removed. Please re-run Setup."
+        MessageBox MB_OK|MB_ICONEXCLAMATION \
+          "The existing ${PRODUCTNAME} installation changed while Setup was open.$\r$\n$\r$\nSetup was cancelled safely so the newer installation is not removed. Please re-run Setup." \
+          /SD IDOK
       desk2d_leave_stale_quit:
         SetErrorLevel 1
         Quit

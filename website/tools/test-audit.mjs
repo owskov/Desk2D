@@ -408,6 +408,7 @@ try {
       assert(ck.includes('d2d_consent') && ck.includes('d2d_sid'), 'cookie policy missing required cookie disclosures');
       if (stateName === 'pre-release') {
         assert(!h.includes('href="/app/"') && !h.includes('download>'), 'pre-release must not expose /app/ or ZIP download');
+        assert(!h.includes('/dl/macos-dmg') && !h.includes('/dl/linux-appimage') && !h.includes('/dl/linux-deb') && !h.includes('/dl/win-msi') && !h.includes('/dl/win-portable') && !h.includes('/dl/source'), 'pre-release must not expose /dl/* desktop links');
         assert(!hJson.includes('"datePublished"') && !hJson.includes('"downloadUrl"') && !hJson.includes('"installUrl"'), 'pre-release JSON-LD must omit live URLs and datePublished');
         assert(ch.includes(t.changelogPage.releasedLabelPre), 'pre-release changelog missing pre-release label');
       } else {
@@ -417,6 +418,7 @@ try {
       if (stateName === 'demo-only') {
         assert(h.includes('href="/app/"') && h.includes('/app/source/'), 'demo-only missing /app/ or /app/source/');
         assert(h.includes(t.s6.busCopyDemoOnly) && !h.includes(c.downloads.primary.fileName), 'demo-only leaked ZIP button or wrong bus copy');
+        assert(!h.includes('/dl/macos-dmg') && !h.includes('/dl/linux-appimage') && !h.includes('/dl/linux-deb') && !h.includes('/dl/win-msi') && !h.includes('/dl/win-portable') && !h.includes('/dl/source'), 'demo-only must not expose /dl/* desktop links');
         assert(hJson.includes('"installUrl"') && !hJson.includes('"downloadUrl"'), 'demo-only JSON-LD URL exclusivity mismatch');
       }
       if (stateName === 'zip-only') {
@@ -432,6 +434,27 @@ try {
       }
     }
     console.log(`✔ verified render & JSON-LD exclusivity matrix: ${stateName} (EN + DA)`);
+  }
+
+  // Verify live GitHub-backed config renders all cross-platform /dl/* desktop links in EN + DA
+  if (cfg.downloads?.primary?.url && cfg.downloads.primary.url.includes('github.com/')) {
+    const vars = { ...cfg, stats: { commands: 257, coreCommands: 136, previewCommands: 121, aliases: 303 }, _previewCommands: ['XREF', 'PUBLISH'] };
+    for (const lang of ['en', 'da']) {
+      const t = locales[lang];
+      const hJson = makeJsonLd({ lang, slug: '', t, config: cfg, vars, featuresData });
+      const h = renderHomePage({ t, lang, config: cfg, vars, featuresData, videosData, youtubeData, compareData, jsonLdTag: hJson });
+      for (const pathLink of ['/dl/win-setup', '/dl/win-msi', '/dl/win-portable', '/dl/macos-dmg', '/dl/linux-appimage', '/dl/linux-deb', '/dl/sha256sums', '/dl/source']) {
+        if (!h.includes(`href="${pathLink}"`)) {
+          console.log(`✖ live cross-platform links (${lang}): missing href="${pathLink}"`);
+          ok = false;
+        }
+      }
+      if (!h.includes(t.s7.otherPlatformsTitle)) {
+        console.log(`✖ live cross-platform links (${lang}): missing "${t.s7.otherPlatformsTitle}" heading`);
+        ok = false;
+      }
+    }
+    console.log('✔ verified live GitHub cross-platform /dl/* download strip (EN + DA)');
   }
 
   if (hasAppDemo) {
