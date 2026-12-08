@@ -669,12 +669,16 @@ export interface TableEntity extends BaseEntity {
     filterTypes?: EntityType[];
     filterLayer?: string;
     columns: string[];
+    /** A Label column was omitted because no row had a label when the worksheet was created. */
+    deferredLabel?: boolean;
     bidirectional: boolean;
     rowEntityIds: string[];
   };
   /** Optional external CSV / XLSX data link metadata (GAP-11) */
   dataLinkMeta?: {
     sourceName: string;
+    /** Identifies the selected file within the browser session. File handles are never serialized. */
+    sessionSourceId?: string;
     format: 'csv' | 'tsv' | 'xlsx';
     sheetName?: string;
     range?: string;

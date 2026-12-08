@@ -290,7 +290,7 @@ export async function runCadWorkflowsSuite({
   });
 
   // `--only <groupId>` / SUITE08_ONLY=<groupId>: run just that 8.G group section (fast per-branch loop).
-  // `--only groups` runs all 8.G sections; `--only core` runs the built-in 8.1–8.x tests.
+  // `--only core` runs the built-in 8.1–8.x tests; `--only groups` runs every 8.G section.
   if (only) {
     const runTest = runner.test.bind(runner);
     runner.test = (name, fn, opts) => {

@@ -1115,31 +1115,35 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
     onSelectChange(matched);
   };
 
-  const buildSnapDoc = (baseDoc: CadDocument): CadDocument =>
-    oneShotOsnap
+  const buildSnapDoc = (baseDoc: CadDocument, placingLeaderTip = false): CadDocument => {
+    // At the leader tip, snap to the contour by default. A deliberate one-shot snap still takes precedence.
+    const mode = oneShotOsnap ?? (placingLeaderTip && baseDoc.settings.osnapEnabled ? 'nearest' : null);
+    return mode
       ? {
           ...baseDoc,
           settings: {
             ...baseDoc.settings,
             osnapEnabled: true,
             osnapModes: {
-              endpoint: oneShotOsnap === 'endpoint',
-              midpoint: oneShotOsnap === 'midpoint',
-              center: oneShotOsnap === 'center',
-              geometricCenter: oneShotOsnap === 'geometricCenter',
-              intersection: oneShotOsnap === 'intersection',
-              quadrant: oneShotOsnap === 'quadrant',
-              perpendicular: oneShotOsnap === 'perpendicular',
-              tangent: oneShotOsnap === 'tangent',
-              nearest: oneShotOsnap === 'nearest',
-              node: oneShotOsnap === 'node',
-              insertion: oneShotOsnap === 'insertion',
-              extension: oneShotOsnap === 'extension',
-              parallel: oneShotOsnap === 'parallel',
+              endpoint: mode === 'endpoint',
+              midpoint: mode === 'midpoint',
+              center: mode === 'center',
+              geometricCenter: mode === 'geometricCenter',
+              intersection: mode === 'intersection',
+              quadrant: mode === 'quadrant',
+              perpendicular: mode === 'perpendicular',
+              tangent: mode === 'tangent',
+              nearest: mode === 'nearest',
+              node: mode === 'node',
+              insertion: mode === 'insertion',
+              extension: mode === 'extension',
+              parallel: mode === 'parallel',
             },
           },
         }
       : baseDoc;
+  };
+  const placingLeaderTip = activeCommand?.name === 'PLACEENTITIES' && activeCommand.mode === 'LEADER' && activeCommand.step === 0;
 
   // ---- MVIEW: viewport placement directly on the Paper Space sheet (AGENTS.md §7.2) ----
   const mviewLayout =
@@ -1288,7 +1292,7 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
     if (activeCommand || activeGrip) {
       const basePt = activeGrip ? activeGrip.point : activeCommand?.basePoint ?? null;
       const exclude = activeGrip ? new Set([activeGrip.entityId]) : undefined;
-      const snapDoc = buildSnapDoc(doc);
+      const snapDoc = buildSnapDoc(doc, !activeGrip && placingLeaderTip);
       const res = resolveSnap(
         wp,
         snapDoc,
@@ -1548,7 +1552,7 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
         onCommandPoint(wp, pickTol, e.ctrlKey ? { suppressConstraints: true } : undefined);
       } else {
         // Point-entry step: resolve snap freshly against THIS clicked pane's camera & honor one-shot OSNAP override!
-        const cmdSnapDoc = buildSnapDoc(doc);
+        const cmdSnapDoc = buildSnapDoc(doc, placingLeaderTip);
         const freshSnap: SnapResult =
           typeof __FREE2DCAD_MUTANT_HARNESS__ !== 'undefined' && __FREE2DCAD_MUTANT_HARNESS__ && isMutantActive('M04_SNAP_DISABLED')
             ? { point: wp, kind: null, label: '', guides: [] }
