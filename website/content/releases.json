@@ -2,6 +2,40 @@
   "$comment": "Chronological changelog (newest first). Prepend a new release object here and run `npm run build` to publish it on /changelog/ and /da/changelog/. Set per-release `status` ('pre-release' | 'released') and optional `featureId` on highlights to deep-link into /features/.",
   "releases": [
     {
+      "version": "1.0.0-beta.8",
+      "date": "2026-12-08",
+      "status": "released",
+      "headlineEn": "7 Major CAD Toolsets Graduated to Default UI & Customizable Ribbon Tabs",
+      "headlineDa": "7 store CAD-værktøjsgrupper nu aktive som standard & tilpasning af topmenu-faner",
+      "headlinePreEn": "7 Major CAD Toolsets & Customizable Ribbon Tabs (in preparation)",
+      "headlinePreDa": "7 store CAD-værktøjsgrupper & tilpasning af topmenu-faner (under klargøring)",
+      "summaryEn": "Graduates seven verified CAD toolsets into the default Ribbon UI — Power Edit, Blocks/Attributes/XREF, DXF Filename Engraving, Sheets/Publish/Packaging, Parametric Constraints, Drawing Compare/BOM/QA, and Symbol Library — adds customizable top-menu Ribbon tabs so you can show or hide tabs to fit your workflow, and keeps CNC/CAM, Split Parts, Regions/Booleans, Tables/GD&T, Scripting, and DXF Laser Cleanup cleanly organized in Preview.",
+      "summaryDa": "Gør syv gennemtestede CAD-værktøjsgrupper aktive som standard i værktøjslinjen — Power Edit, Blokke/attributter/XREF, Filnavnsgravering i DXF, Ark/publicering/pakning, Parametrisk tegning, Sammenligning/stykliste/kvalitetstjek og Symbolbibliotek — tilføjer brugerdefinerbare topmenu-faner så du selv kan tænde og slukke faner, og holder CNC/CAM, Split Parts, Regioner/booleans, Tabeller/GD&T, Scripting og DXF laserrensning samlet i Preview.",
+      "highlights": [
+        {
+          "tagEn": "7 Toolsets Now Active",
+          "tagDa": "7 værktøjsgrupper nu aktive",
+          "commands": ["GEOMCONSTRAINT", "PARAMETERS", "DWGCOMPARE", "DATAEXTRACTION", "LAYOUT", "PUBLISH", "TOOLPALETTES", "ENGRAVETEXT"],
+          "en": "Power Edit, Blocks/Attributes/XREF, DXF Filename Engraving (ENGRAVETEXT), Sheets/Layouts/Publish/eTransmit & Drafting Aids, Parametric Constraints, Drawing Compare/Count/BOM/QA, and the interactive Symbol Library are now enabled by default in the Ribbon and F1 Help.",
+          "da": "Power Edit, Blokke/attributter/XREF, Filnavnsgravering i DXF (ENGRAVETEXT), Ark/layouts/publicering/eTransmit og tegnehjælp, Parametrisk tegning, Tegningssammenligning/optælling/stykliste/kvalitetstjek samt Symbolbiblioteket er nu tændt som standard i værktøjslinjen og F1 Hjælp."
+        },
+        {
+          "tagEn": "Customizable Ribbon Tabs",
+          "tagDa": "Tilpasning af topmenu-faner",
+          "commands": ["OPTIONS"],
+          "en": "Show or hide individual top-menu Ribbon tabs directly from Settings or the Ribbon bar to keep your 2D workspace as focused or comprehensive as you prefer.",
+          "da": "Tænd og sluk enkelte topmenu-faner direkte fra Indstillinger eller fanebjælken, så dit 2D-arbejdsrum er præcis så enkelt eller komplet, som du ønsker."
+        },
+        {
+          "tagEn": "Updated Preview Suite",
+          "tagDa": "Opdateret Preview-pakke",
+          "commands": ["HELP", "OPTIONS"],
+          "en": "CNC/CAM, Split Parts, LISP/Scripts/JS Macros, Regions/Booleans/Curves, Tables/GD&T, and DXF Laser Cleanup remain opt-in under Settings → Preview with major accuracy and workflow improvements.",
+          "da": "CNC/CAM, Split Parts, LISP/scripts/JS-makroer, Regioner/booleans/kurver, Tabeller/GD&T og DXF laserrensning forbliver tilvalg under Indstillinger → Preview med store præcisions- og arbejdsgangsforbedringer."
+        }
+      ]
+    },
+    {
       "version": "1.0.0-beta.7",
       "date": "2026-12-08",
       "status": "released",

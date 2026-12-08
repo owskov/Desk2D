@@ -7,6 +7,28 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.0.0-beta.8] - 2026-12-08
+
+Unified Web (`/app/`) and Cross-Platform Desktop release (`.exe`, `.msi`, Portable ZIP, macOS `.dmg`, Linux `.deb`/`.AppImage`) built from the exact same commit — graduating **7 major CAD toolsets** into the default Core UI alongside **customizable top-menu Ribbon tabs**.
+
+### Added
+- **7 Graduated CAD Toolsets Active by Default in Core UI (`featureRegistry.ts`):**
+  1. **Power Edit & Drafting Utilities (`power_edit_tools`):** Advanced polyline/edit workflows directly in the default Ribbon.
+  2. **Blocks, Attributes & XREF (`advanced_blocks_xref`):** Block editor (`BEDIT`), attributes, dynamic block tools, and external references (`XATTACH`/`XCLIP`).
+  3. **DXF Filename Engraving (`dxf_engrave_filename`):** Batch and single-part filename/text engraving (`ENGRAVETEXT`) for laser & CNC parts.
+  4. **Sheets, Publish, Packaging & View Drafting Aids (`sheets_publish_packaging`, `view_drafting_aids`):** Paper-space layouts (`LAYOUT`, `MVIEW`), multi-sheet `PUBLISH`, `SHEETSET`, `ETRANSMIT`, `LAYERSTATE`, `ISOPLANE`, and `VPORTS`.
+  5. **Parametric Constraints (`parametric_constraints`):** Geometric & dimensional constraints (`GEOMCONSTRAINT`, `DCDISTANCE`, `PARAMETERS`, `AUTOCONSTRAINT`, `CONSTRAINTINFER`).
+  6. **Compare, BOM & Quality Assurance (`compare_data_qa`):** Visual `DWGCOMPARE`, `COUNT`, `DATAEXTRACTION`, `TRACE`, `AUDIT`, `PREEXPORTAUDIT`, `SHAREVIEWER`, and `IMPORTREDLINES`.
+  7. **Symbol Library (`symbol_library`):** Interactive `TOOLPALETTES`, architectural wall/room helpers (`WALLOPENING`, `ROOMTAG`), and electrical wiring tools (`WIRECONNECT`, `WIREREPORT`, `AUTOWIRENUM`).
+- **Customizable Top-Menu Ribbon Tabs (`feat/customize-ribbon-tabs`):**
+  - Users can toggle individual Ribbon tabs on or off to tailor the top menu to their workflow, persisted cleanly in preferences.
+- **Website & YouTube Campaign Links:**
+  - Added 14 new cookie-free `/go/yt-*` campaign redirects for the 7 new feature-group walkthrough videos and kept the simplified OS-aware 3-layer download UX on `desk2d.com`.
+
+### Changed
+- **Preview Feature Groups (opt-in via Settings → Preview):**
+  - `split_parts` (`SPLITPARTS`) is now organized under Preview alongside `cam_nesting` (CNC/CAM), `automation_scripting` (LISP/Scripts/JS Macros), `regions_boolean_curves` (Regions/Booleans/Curves), `advanced_annotate_gdt` (Tables/GD&T), and `dxf_laser_cleanup` (DXF Laser Cleanup), all with hardened fill/tolerance/workflow fixes.
+
 ## [1.0.0-beta.7] - 2026-12-08
 
 Unified Web (`/app/`) and Cross-Platform Desktop release (`.exe`, `.msi`, Portable ZIP, macOS `.dmg`, Linux `.deb`/`.AppImage`) built from the exact same commit — adding **Ctrl+V screenshot paste in Feedback**, **consent-gated anonymous update statistics**, and **free Windows MSIX/SignPath distribution & work-PC download UX**.
