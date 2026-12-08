@@ -4,6 +4,10 @@ export const DOWNLOAD_TARGETS = Object.freeze({
   "win-setup": "https://github.com/owskov/Desk2D/releases/download/v1.0.0-beta.5/Desk2D-v1.0.0-beta.5-win-x64-setup.exe",
   "win-setup-sha256": "https://github.com/owskov/Desk2D/releases/download/v1.0.0-beta.5/Desk2D-v1.0.0-beta.5-win-x64-setup.exe.sha256",
   "source": "https://github.com/owskov/Desk2D/releases/download/v1.0.0-beta.5/Desk2D-v1.0.0-beta.5-source.zip",
+  "win-msi": "https://github.com/owskov/Desk2D/releases/download/v1.0.0-beta.5/Desk2D-v1.0.0-beta.5-win-x64.msi",
+  "macos-dmg": "https://github.com/owskov/Desk2D/releases/download/v1.0.0-beta.5/Desk2D-v1.0.0-beta.5-macos.dmg",
+  "linux-appimage": "https://github.com/owskov/Desk2D/releases/download/v1.0.0-beta.5/Desk2D-v1.0.0-beta.5-linux-x86_64.AppImage",
+  "linux-deb": "https://github.com/owskov/Desk2D/releases/download/v1.0.0-beta.5/Desk2D-v1.0.0-beta.5-linux-amd64.deb",
   "win-portable": "https://github.com/owskov/Desk2D/releases/download/v1.0.0-beta.5/Desk2D-v1.0.0-beta.5-win-x64.zip",
   "win-portable-sha256": "https://github.com/owskov/Desk2D/releases/download/v1.0.0-beta.5/Desk2D-v1.0.0-beta.5-win-x64.zip.sha256"
 });

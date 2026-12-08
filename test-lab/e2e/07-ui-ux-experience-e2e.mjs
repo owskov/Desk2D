@@ -66,6 +66,7 @@ export const SUITE07_RIBBON_HOME_TOOLS = [
 
 export const SUITE07_MODAL_CLI_COMMANDS = [
   'OPTIONS',
+  'CHECKUPDATE',
   'PLOT',
   'BLOCK',
   'INSERT',
@@ -694,11 +695,29 @@ export async function runUiUxExperienceSuite({ recordHistory = false, releaseCan
 
       const auditOneTheme = async (label) => {
         const chrome = await auditThemeContrast(page, label);
-        // Also audit standard modal header/body (OPTIONS) + V4StudioDialog status text (CAM -> Export G-Code status message)!
+        // Also audit standard modal header/body (OPTIONS) + Update Dialog (CHECKUPDATE) + V4StudioDialog status text!
         await submitCli(page, 'OPTIONS');
         await page.waitForSelector('.modal-card', { timeout: 4000 });
+        await page.waitForSelector('[data-testid="settings-update-mode"]', { timeout: 3000 });
         const optModal = await auditModalContrast(page, label, [
           { name: 'modal_body_text', sel: '.modal-card .modal-body label', min: 4.5 },
+        ]);
+        await page.keyboard.press('Escape');
+        await page.waitForFunction(() => !document.querySelector('.modal-card'), null, { timeout: 3000 });
+
+        await submitCli(page, 'CHECKUPDATE');
+        await page.waitForSelector('[data-testid="update-dialog"]', { timeout: 4000 });
+        const updateDialogA11y = await page.evaluate(() => {
+          const card = document.querySelector('.modal-card');
+          const title = document.getElementById('desk2d-modal-title');
+          return Boolean(card && card.getAttribute('aria-labelledby') === 'desk2d-modal-title' && title);
+        });
+        assert(updateDialogA11y, `${label}: CHECKUPDATE modal missing aria-labelledby="desk2d-modal-title"`);
+        const updateModal = await auditModalContrast(page, label, [
+          { name: 'update_version_val', sel: '.update-version-value', min: 4.5 },
+          { name: 'update_status_card', sel: '.update-status-card', min: 4.5 },
+          { name: 'update_pref_label', sel: '.update-pref-box .check-inline span', min: 4.5 },
+          { name: 'update_privacy_note', sel: '.update-pref-box .prop-hint', min: 4.5 },
         ]);
         await page.keyboard.press('Escape');
         await page.waitForFunction(() => !document.querySelector('.modal-card'), null, { timeout: 3000 });
@@ -805,9 +824,9 @@ export async function runUiUxExperienceSuite({ recordHistory = false, releaseCan
         if (prevVp) await page.setViewportSize(prevVp);
 
         return {
-          results: [...chrome.results, ...optModal.results, ...v4Modal.results, ...nestModal.results],
-          failures: [...chrome.failures, ...optModal.failures, ...v4Modal.failures, ...nestModal.failures],
-          elementsChecked: chrome.elementsChecked + optModal.elementsChecked + v4Modal.elementsChecked + nestModal.elementsChecked,
+          results: [...chrome.results, ...optModal.results, ...updateModal.results, ...v4Modal.results, ...nestModal.results],
+          failures: [...chrome.failures, ...optModal.failures, ...updateModal.failures, ...v4Modal.failures, ...nestModal.failures],
+          elementsChecked: chrome.elementsChecked + optModal.elementsChecked + updateModal.elementsChecked + v4Modal.elementsChecked + nestModal.elementsChecked,
         };
       };
 

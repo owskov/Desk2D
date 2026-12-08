@@ -157,6 +157,7 @@ export const COMMAND_CATALOG: CommandMeta[] = [
   { name: 'TEXTSCR', aliases: ['CMDHIST', 'HISTORY'], label: 'Command History', category: 'view', description: 'Open expanded Command History text window (F2)', shortcut: 'F2' },
   { name: 'GRAPHSCR', aliases: [], label: 'Graphics Screen', category: 'view', description: 'Close expanded Command History text window and return to canvas (F2)' },
   { name: 'FEEDBACK', aliases: ['BUG', 'BUGREPORT', 'FEATUREREQUEST', 'DIAGNOSTICS'], label: 'Bug / Feature', category: 'settings', description: 'Send a bug report or feature request with optional diagnostics and drawing bundle' },
+  { name: 'CHECKUPDATE', aliases: ['UPDATE', 'UPDATES'], label: 'Check for Updates', category: 'settings', description: 'Check for a new Desk2D release, view release notes, install updates, or configure auto-update' },
 
   // --- v3.0 COMPLETE 2D AUTOCAD COMMANDS ---
   // DRAW v3

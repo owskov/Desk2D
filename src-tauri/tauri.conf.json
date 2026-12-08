@@ -49,7 +49,8 @@
     "license": "GPL-3.0-or-later",
     "resources": {
       "../LICENSE": "LICENSE",
-      "../LICENSES.md": "LICENSES.md"
+      "../LICENSES.md": "LICENSES.md",
+      "./nsis/LICENSE-TAURI-MIT.txt": "LICENSE-TAURI-MIT.txt"
     },
     "fileAssociations": [
       {
@@ -77,10 +78,17 @@
       },
       "nsis": {
         "installMode": "both",
+        "template": "./nsis/installer.nsi",
         "installerHooks": "./nsis/installer-hooks.nsh"
       },
       "wix": {
-        "language": "en-US"
+        "language": "en-US",
+        "fragmentPaths": [
+          "./wix/nsis-conflict-guard.wxs"
+        ],
+        "componentGroupRefs": [
+          "Desk2DNsisConflictGuard"
+        ]
       }
     },
     "macOS": {

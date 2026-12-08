@@ -9,9 +9,7 @@ import {
   updateTestBridgeState,
 } from '@core/testHooks';
 import {
-  applyPendingSwUpdate,
-  dismissSwUpdateBanner,
-  setSwUpdateHasUnsavedWork,
+  setSwUpdateSafetyContext,
   subscribeSwUpdate,
   SwUpdateState,
 } from '@core/swUpdate';
@@ -19,8 +17,12 @@ import { bboxCenter, bboxFromRect, bboxSize, DEG2RAD, isBBoxValid, Point2D } fro
 import {
   acquireInstanceWebLock,
   allocateUniqueTableHandle,
+  applyAppUpdate,
+  type ApplyAppUpdateOptions,
   applyDynamicGripAction,
   applyEntityGripMove,
+  AppUpdateMode,
+  AppUpdateState,
   AUTOSAVE_INDEX_KEY,
   BlockDefinition,
   blockReferencesTarget,
@@ -30,6 +32,7 @@ import {
   CadUnit,
   CameraState,
   CapturedSourceFile,
+  checkForAppUpdates,
   cloneEntity,
   cloneEntitySetWithRemap,
   createBlankDocument,
@@ -48,6 +51,14 @@ import {
   DefaultDrawingFormat,
   deleteAutosaveSlot,
   deleteLargeAutosaveIdb,
+  getAppUpdateState,
+  initAppUpdater,
+  notifyLoopbackLauncherAvailable,
+  setAppUpdateMode,
+  setAppUpdateSafetyContext,
+  skipAvailableAppUpdate,
+  subscribeAppUpdate,
+  syncSwUpdateToAppUpdater,
   detachOwnAutosaveForRecovery,
   detachOwnLargeAutosaveIdb,
   DimStyle,
@@ -993,6 +1004,9 @@ export const App: React.FC = () => {
   );
 
   const getTabMutationBlockReason = useCallback((tab: DocTabState): string | null => {
+    if (getAppUpdateState().status === 'installing') {
+      return 'Desk2D update is currently installing — drawing edits are paused.';
+    }
     if (tab.beditSession) {
       return `Block Editor (BEDIT: ${tab.beditSession.blockName}) is active — save or close BEDIT before applying AI edits.`;
     }
@@ -1237,6 +1251,66 @@ export const App: React.FC = () => {
   const [swUpdate, setSwUpdate] = useState<SwUpdateState>({ updateAvailable: false, dismissed: false });
   useEffect(() => subscribeSwUpdate(setSwUpdate), []);
 
+  const [appUpdate, setAppUpdate] = useState<AppUpdateState>(() => getAppUpdateState());
+  const flushAutosaveBeforeUpdateRef = useRef<() => Promise<void>>(() => Promise.resolve());
+  useEffect(() => {
+    initAppUpdater({
+      currentVersion: APP_VERSION,
+      onBeforeInstallFlush: () => flushAutosaveBeforeUpdateRef.current(),
+    });
+    return subscribeAppUpdate(setAppUpdate);
+  }, []);
+  useEffect(() => {
+    syncSwUpdateToAppUpdater(swUpdate);
+  }, [swUpdate]);
+
+  // Permanent capture-phase input & file-drop freeze registered via useLayoutEffect (BEFORE child
+  // useEffect listeners such as CadCanvas's window keydown handler) so stopImmediatePropagation()
+  // blocks all keyboard, paste, and drag/drop mutations during the update install handoff.
+  const installingShieldRef = useRef<HTMLDivElement | null>(null);
+  useLayoutEffect(() => {
+    const blockDuringInstall = (e: Event) => {
+      if (getAppUpdateState().status !== 'installing') return;
+      e.preventDefault();
+      e.stopImmediatePropagation();
+    };
+    window.addEventListener('keydown', blockDuringInstall, true);
+    window.addEventListener('keypress', blockDuringInstall, true);
+    window.addEventListener('keyup', blockDuringInstall, true);
+    window.addEventListener('paste', blockDuringInstall, true);
+    window.addEventListener('dragover', blockDuringInstall, true);
+    window.addEventListener('drop', blockDuringInstall, true);
+    return () => {
+      window.removeEventListener('keydown', blockDuringInstall, true);
+      window.removeEventListener('keypress', blockDuringInstall, true);
+      window.removeEventListener('keyup', blockDuringInstall, true);
+      window.removeEventListener('paste', blockDuringInstall, true);
+      window.removeEventListener('dragover', blockDuringInstall, true);
+      window.removeEventListener('drop', blockDuringInstall, true);
+    };
+  }, []);
+  useEffect(() => {
+    if (appUpdate.status === 'installing') {
+      installingShieldRef.current?.focus();
+    }
+  }, [appUpdate.status]);
+
+  const handleUpdateAppUpdateMode = useCallback((mode: AppUpdateMode) => {
+    setAppUpdateMode(mode);
+  }, []);
+
+  const handleCheckAppUpdates = useCallback(() => {
+    void checkForAppUpdates({ manual: true });
+  }, []);
+
+  const handleApplyAppUpdate = useCallback((options?: ApplyAppUpdateOptions) => {
+    void applyAppUpdate(options);
+  }, []);
+
+  const handleSkipAppUpdate = useCallback(() => {
+    skipAvailableAppUpdate();
+  }, []);
+
   // User-confirmed error reporting: an unexpected error only *offers* a report (throttled, session-scoped);
   // nothing leaves the machine unless the user reviews it in the Feedback dialog and clicks Send.
   const errorReportGateRef = useRef(createErrorReportPromptGate());
@@ -1255,7 +1329,17 @@ export const App: React.FC = () => {
   // Warn on browser unload when any drawing (or active BEDIT session) has unsaved edits
   useEffect(() => {
     const anyDirty = tabs.some((t) => t.dirty || Boolean(t.beditSession?.dirty));
-    setSwUpdateHasUnsavedWork(anyDirty);
+    const anyUserDrawingOpen = tabs.some(
+      (t) => t.dirty || t.doc.entities.length > 0 || Boolean(t.sourceFileName) || Boolean(t.beditSession),
+    );
+    setSwUpdateSafetyContext({
+      hasUnsavedWork: anyDirty,
+      hasUserDrawingOpen: anyUserDrawingOpen,
+    });
+    setAppUpdateSafetyContext({
+      hasUnsavedWork: anyDirty,
+      hasUserDrawingOpen: anyUserDrawingOpen,
+    });
     if (!anyDirty) return;
     const onBeforeUnload = (e: BeforeUnloadEvent) => {
       e.preventDefault();
@@ -1267,6 +1351,7 @@ export const App: React.FC = () => {
 
   const mutateTab = useCallback(
     (updater: (tab: DocTabState) => DocTabState) => {
+      if (getAppUpdateState().status === 'installing') return;
       setTabs((prev) => prev.map((t, i) => (i === safeIdx ? updater(t) : t)));
     },
     [safeIdx],
@@ -1329,6 +1414,10 @@ export const App: React.FC = () => {
         allowBlockFieldRemoval?: boolean;
       },
     ) => {
+      if (getAppUpdateState().status === 'installing') {
+        opts?.onOutcome?.(false, true);
+        return;
+      }
       const reqId = ++commitSeqRef.current;
       const targetTabId = currentTab.tabId;
       pendingCallbacksRef.current.set(reqId, opts?.onOutcome);
@@ -2389,6 +2478,7 @@ export const App: React.FC = () => {
         }
         const parsed = normalizeFileAssociationStatus(await res.json());
         setFileAssocStatus(parsed);
+        notifyLoopbackLauncherAvailable(parsed.updateCheckSupported ?? parsed.supported);
         return parsed;
       } finally {
         if (timer !== null) window.clearTimeout(timer);
@@ -2718,6 +2808,7 @@ export const App: React.FC = () => {
 
   const handleAttachImageFile = useCallback(
     (file: File) => {
+      if (getAppUpdateState().status === 'installing') return;
       if (doc.activeSpace !== 'model') {
         const layoutName = doc.layouts.find((l) => l.id === doc.activeSpace)?.name ?? 'Paper Space';
         appendLogs([
@@ -2727,10 +2818,12 @@ export const App: React.FC = () => {
       }
       const reader = new FileReader();
       reader.onload = () => {
+        if (getAppUpdateState().status === 'installing') return;
         const rawDataUrl = String(reader.result || '');
         if (!rawDataUrl) return;
         const img = new Image();
         img.onload = () => {
+          if (getAppUpdateState().status === 'installing') return;
           // Normalize WebP/GIF/BMP/SVG attachments to PNG data URLs so Vector PDF export embeds every browser-attached image!
           let finalDataUrl = rawDataUrl;
           if (!/^image\/(png|jpe?g)$/i.test(file.type) && img.naturalWidth > 0 && img.naturalHeight > 0) {
@@ -2985,7 +3078,7 @@ export const App: React.FC = () => {
   );
 
   const handleSaveAll = useCallback(
-    (options?: { onlyDirty?: boolean }): boolean => {
+    (options?: { onlyDirty?: boolean; preserveRecovery?: boolean }): boolean => {
       const currentTabs = tabsRef.current;
       const sources = currentTabs.map((t) => ({
         tabId: t.tabId,
@@ -3001,31 +3094,40 @@ export const App: React.FC = () => {
         appendLogs(['SAVEALL: No open drawings to save.']);
         return false;
       }
+      const keepDirty = Boolean(options?.preserveRecovery);
       try {
         if (artifacts.length === 1) {
           const single = artifacts[0];
           downloadBlob(new Blob([single.bytes as unknown as BlobPart], { type: single.mimeType }), single.fileName);
-          const nextTabs = currentTabs.map((t, i) =>
-            i === single.tabIndex ? { ...t, dirty: false, sourceFileName: single.fileName } : t,
-          );
-          setTabs(nextTabs);
-          reconcileInstanceAutosaveForTabs(nextTabs);
+          if (!keepDirty) {
+            const nextTabs = currentTabs.map((t, i) =>
+              i === single.tabIndex ? { ...t, dirty: false, sourceFileName: single.fileName } : t,
+            );
+            setTabs(nextTabs);
+            reconcileInstanceAutosaveForTabs(nextTabs);
+          }
           appendLogs([
-            `SAVEALL: Saved "${single.fileName}" (${single.bytes.length} bytes).`,
+            keepDirty
+              ? `SAVEALL (Backup): Downloaded "${single.fileName}" (${single.bytes.length} bytes). Recovery state preserved until update confirmation.`
+              : `SAVEALL: Saved "${single.fileName}" (${single.bytes.length} bytes).`,
             ...(single.notices.length > 0 ? [`SAVEALL notice: ${single.notices.join('; ')}.`] : []),
           ]);
         } else {
           const zip = buildSaveAllZip(artifacts);
           downloadBlob(new Blob([zip.bytes as unknown as BlobPart], { type: zip.mimeType }), zip.fileName);
-          const savedMap = new Map(artifacts.map((a) => [a.tabIndex, a.fileName]));
-          const nextTabs = currentTabs.map((t, i) =>
-            savedMap.has(i) ? { ...t, dirty: false, sourceFileName: savedMap.get(i) } : t,
-          );
-          setTabs(nextTabs);
-          reconcileInstanceAutosaveForTabs(nextTabs);
+          if (!keepDirty) {
+            const savedMap = new Map(artifacts.map((a) => [a.tabIndex, a.fileName]));
+            const nextTabs = currentTabs.map((t, i) =>
+              savedMap.has(i) ? { ...t, dirty: false, sourceFileName: savedMap.get(i) } : t,
+            );
+            setTabs(nextTabs);
+            reconcileInstanceAutosaveForTabs(nextTabs);
+          }
           const beditOpenCount = currentTabs.filter((t) => Boolean(t.beditSession)).length;
           appendLogs([
-            `SAVEALL: Saved ${zip.count} drawing(s) into "${zip.fileName}" (${zip.bytes.length} bytes).`,
+            keepDirty
+              ? `SAVEALL (Backup): Downloaded ${zip.count} drawing(s) into "${zip.fileName}" (${zip.bytes.length} bytes). Recovery state preserved until update confirmation.`
+              : `SAVEALL: Saved ${zip.count} drawing(s) into "${zip.fileName}" (${zip.bytes.length} bytes).`,
             ...(beditOpenCount > 0
               ? [`SAVEALL note: ${beditOpenCount} tab(s) have active Block Editor sessions (use BSAVE to commit block edits).`]
               : []),
@@ -3489,9 +3591,11 @@ export const App: React.FC = () => {
 
   const handleImportPdfFile = useCallback(
     async (file: File) => {
+      if (getAppUpdateState().status === 'installing') return;
       try {
         appendLogs([`PDFIMPORT: Extracting vector paths & text from "${file.name}"...`]);
         const res = await importPdfToCadDocument(await file.arrayBuffer(), file.name);
+        if (getAppUpdateState().status === 'installing') return;
         const canvas = canvasRef.current;
         res.doc.camera = fitCameraForDoc(res.doc, canvas?.clientWidth || 900, canvas?.clientHeight || 600);
         setTabs((prev) => {
@@ -3510,9 +3614,11 @@ export const App: React.FC = () => {
 
   const handleAttachPdfUnderlay = useCallback(
     async (file: File) => {
+      if (getAppUpdateState().status === 'installing') return;
       try {
         appendLogs([`PDFATTACH: Parsing "${file.name}" for live PDF underlay...`]);
         const parsed = await parsePdfPagesForUnderlay(await file.arrayBuffer());
+        if (getAppUpdateState().status === 'installing') return;
         let attachedId = '';
         commitDocChange((d) => {
           const mmPerUnit =
@@ -4263,7 +4369,7 @@ export const App: React.FC = () => {
         'PLOT', 'PUBLISH', 'TILEDPLOT', 'SHEETSET', 'LANGUAGE', 'LAYOUT', 'MVIEW', 'PSPACE', 'MSPACE', 'PAGESETUP',
         'DWGOUT', 'DXFOUT', 'SVGOUT', 'SAVE', 'SAVEAS', 'SAVEALL', 'EXPORTALLPDF', 'BATCHEXPORT', 'SPLITPARTS', 'RENAMEDWG',
         'DUPLICATETAB', 'CLOSE', 'CLOSEOTHERS', 'CLOSEALL',
-        'HELP', 'TEXTSCR', 'GRAPHSCR', 'FEEDBACK', 'UNITS', 'LAYER', '-LAYER', 'PROPERTIES', 'CAL',
+        'HELP', 'TEXTSCR', 'GRAPHSCR', 'FEEDBACK', 'CHECKUPDATE', 'UNITS', 'LAYER', '-LAYER', 'PROPERTIES', 'CAL',
         'UNDO', 'REDO', 'ZE', 'ZA', 'ZW', 'ZOOM', 'PAN', 'ISOPLANE',
         'ORTHO', 'GRID', 'POLAR', 'OSNAP', 'OTRACK', 'DYNMODE', 'LWT', 'CONSTRAINTINFER',
         'LIST', 'COUNT', 'DIST', 'ID', 'AREA', 'VIEW', 'REGEN', 'REDRAW',
@@ -4283,6 +4389,12 @@ export const App: React.FC = () => {
         const mode = upper === 'FEATUREREQUEST' ? 'feature' : 'bug';
         openModal('feedback', mode);
         appendLogs([`> ${upper}`, 'Opened Bug Report & Feature Request dialog.']);
+        return;
+      }
+      if (resolved === 'CHECKUPDATE') {
+        openModal('update');
+        void checkForAppUpdates({ manual: true });
+        appendLogs([`> ${upper}`, 'Opened Desk2D Software Update dialog and checked for updates.']);
         return;
       }
       if (ENABLE_AI && resolved === 'AICHAT') {
@@ -4901,6 +5013,7 @@ export const App: React.FC = () => {
   // Open .dwg, .dxf, .pdf, .dwt, .f2d or dropped raster image
   const loadImportedFile = useCallback(
     async (file: File) => {
+      if (getAppUpdateState().status === 'installing') return;
       try {
         const lower = file.name.toLowerCase();
         if (!/\.(png|jpe?g|webp|gif|bmp)$/i.test(lower)) {
@@ -4934,6 +5047,7 @@ export const App: React.FC = () => {
         }
         if (lower.endsWith('.svg')) {
           const svgText = await file.text();
+          if (getAppUpdateState().status === 'installing') return;
           const res = importSvgToCadDocument(svgText, file.name.replace(/\.svg$/i, ''), {
             targetUnits: doc.settings.units,
           });
@@ -5032,6 +5146,7 @@ export const App: React.FC = () => {
         }
         const canvas = canvasRef.current;
         opened.camera = fitCameraForDoc(opened, canvas?.clientWidth || 900, canvas?.clientHeight || 600);
+        if (getAppUpdateState().status === 'installing') return;
         setTabs((prev) => {
           const next = [...prev, makeFreshTab(opened, file.name)];
           setActiveTabIdx(next.length - 1);
@@ -5315,6 +5430,35 @@ export const App: React.FC = () => {
     },
     [appendLogs, buildWindowAutosavePayload],
   );
+
+  // Flush any pending autosave (including awaiting IndexedDB for heavy drawings) right before an update install/restart.
+  flushAutosaveBeforeUpdateRef.current = async () => {
+    try {
+      let hasHeavyDirty = false;
+      for (const snap of tabSnapshotsRef.current.values()) {
+        if (snap.dirty && isHeavyAutosaveDoc(snap.doc)) {
+          hasHeavyDirty = true;
+          break;
+        }
+      }
+      if (hasHeavyDirty) {
+        const built = buildWindowAutosavePayload();
+        if (built) {
+          const ok = await writeLargeAutosaveIdb(instanceIdRef.current, built.docName, built.serialized);
+          if (ok) {
+            releaseInstanceAutosave(instanceIdRef.current);
+            for (const [id, snap] of tabSnapshotsRef.current.entries()) {
+              if (snap.dirty) savedRevisionsRef.current.set(id, snap.editRevision);
+            }
+          }
+        }
+        return;
+      }
+      writeAutosaveIfNewer(undefined, true);
+    } catch {
+      // Never block an explicitly confirmed update install on a best-effort autosave flush.
+    }
+  };
 
   // Live window Web Lock + heartbeat + BroadcastChannel duplicate-ID guard + live recovery discovery + clean pagehide release
   const anyDirtyRef = useRef<boolean>(false);
@@ -6207,12 +6351,20 @@ export const App: React.FC = () => {
       className="cad-app"
       data-theme={theme}
       onDragEnter={(e) => {
+        if (getAppUpdateState().status === 'installing') {
+          e.preventDefault();
+          return;
+        }
         if (dialog === 'nesting' || dialog === 'splitParts' || dialog === 'laserClean' || dialog === 'engrave' || !hasFileDragPayload(e.dataTransfer)) return;
         e.preventDefault();
         fileDragDepthRef.current += 1;
         setIsFileDragActive(true);
       }}
       onDragOver={(e) => {
+        if (getAppUpdateState().status === 'installing') {
+          e.preventDefault();
+          return;
+        }
         if (dialog === 'nesting' || dialog === 'splitParts' || dialog === 'laserClean' || dialog === 'engrave' || !hasFileDragPayload(e.dataTransfer)) return;
         e.preventDefault();
         if (e.dataTransfer) e.dataTransfer.dropEffect = 'copy';
@@ -6223,6 +6375,12 @@ export const App: React.FC = () => {
         if (fileDragDepthRef.current === 0) setIsFileDragActive(false);
       }}
       onDrop={(e) => {
+        if (getAppUpdateState().status === 'installing') {
+          e.preventDefault();
+          fileDragDepthRef.current = 0;
+          setIsFileDragActive(false);
+          return;
+        }
         if (dialog === 'nesting' || dialog === 'splitParts' || dialog === 'laserClean' || dialog === 'engrave') return;
         e.preventDefault();
         fileDragDepthRef.current = 0;
@@ -6445,6 +6603,7 @@ export const App: React.FC = () => {
         onToggleAiPanel={toggleAiPanel}
         onZoomExtents={handleZoomExtents}
         onZoomFactor={handleZoomFactor}
+        appUpdate={appUpdate}
       />
 
       {/* Multi-Document Tabs (scrollable tabs + pinned '+' and 'Restore Autosave' actions — never pushed off-screen!) */}
@@ -7349,6 +7508,18 @@ export const App: React.FC = () => {
         onUpdateShowPreviewFeatures={handleUpdateShowPreviewFeatures}
         commandLearningHints={commandLearningHints}
         onUpdateCommandLearningHints={handleUpdateCommandLearningHints}
+        appUpdate={appUpdate}
+        hasUnsavedWork={tabs.some((t) => t.dirty || Boolean(t.beditSession?.dirty))}
+        hasActiveBedit={tabs.some((t) => Boolean(t.beditSession?.dirty))}
+        onUpdateAppUpdateMode={handleUpdateAppUpdateMode}
+        onCheckAppUpdates={handleCheckAppUpdates}
+        onApplyAppUpdate={handleApplyAppUpdate}
+        onSkipAppUpdate={handleSkipAppUpdate}
+        onOpenUpdateDialog={() => {
+          openModal('update');
+          void checkForAppUpdates({ manual: true });
+        }}
+        onSaveAllDrawings={() => handleSaveAll({ onlyDirty: false, preserveRecovery: true })}
         uiLang={uiLang}
         fileAssocStatus={fileAssocStatus}
         fileAssocLoading={fileAssocLoading}
@@ -7863,33 +8034,27 @@ export const App: React.FC = () => {
           </div>
         </div>
       )}
-      {swUpdate.updateAvailable && !swUpdate.dismissed && (
+      {appUpdate.status === 'installing' && (
         <div
-          className="sw-update-banner"
-          role="status"
-          aria-live="polite"
-          data-testid="sw-update-banner"
+          ref={installingShieldRef}
+          className="update-installing-shield"
+          role="alertdialog"
+          aria-modal="true"
+          aria-labelledby="update-installing-title"
+          aria-live="assertive"
+          tabIndex={-1}
+          data-testid="update-installing-lock"
+          onDragOver={(e) => {
+            e.preventDefault();
+            e.stopPropagation();
+          }}
+          onDrop={(e) => {
+            e.preventDefault();
+            e.stopPropagation();
+          }}
         >
-          <span className="sw-update-banner__text">
-            {uiLang === 'da'
-              ? 'En ny version af Desk2D er klar. Gem eventuelle ændringer og genindlæs for at opdatere.'
-              : 'A new version of Desk2D is ready. Save your work and reload to update.'}
-          </span>
-          <div className="sw-update-banner__actions">
-            <button
-              type="button"
-              className="sw-update-banner__btn sw-update-banner__btn--primary"
-              onClick={() => applyPendingSwUpdate()}
-            >
-              {uiLang === 'da' ? 'Genindlæs nu' : 'Reload now'}
-            </button>
-            <button
-              type="button"
-              className="sw-update-banner__btn"
-              onClick={() => dismissSwUpdateBanner()}
-            >
-              {uiLang === 'da' ? 'Senere' : 'Later'}
-            </button>
+          <div id="update-installing-title" className="update-installing-card">
+            {tUi('update.dialog.installing', uiLang)}
           </div>
         </div>
       )}
