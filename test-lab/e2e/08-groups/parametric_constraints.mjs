@@ -1198,6 +1198,42 @@ export default {
         return 'Each fresh legacy drawing resized to x=-2…10; the original reference at x=10 stayed in place';
       });
 
+      await recordStep('An ordinary length keeps its reference end when edited after reversing', 'Distance → save and reopen → REVERSE → edit dimension badge', 'Canvas + Native file', async () => {
+        const [id] = await sketch([line('10,0', '0,0')], ['-5,-8', '15,8']);
+        const doc = await pick('DCDISTANCE', [[5, 0]], '10');
+        const dim = cons(doc).find((c) => c.kind === 'distance' && c.entityIds.includes(id));
+        assert(dim && !dim.pointIndices?.length, 'The fixture must exercise the implicit reference of an ordinary length');
+        const saved = await page.evaluate(() => window.__DESK2D_TEST__.serializeActiveProject());
+        const buffer = Buffer.from(saved);
+        for (const turns of [0, 1, 2]) {
+          await ctx.startBlankViaRibbon(page);
+          await page.getByTestId('file-open-input').setInputFiles({
+            name: `ordinary-length-${turns}.f2d`, mimeType: 'application/json', buffer,
+          });
+          await page.waitForFunction(() => window.__DESK2D_TEST__.getStateSummary().entityCount === 1, null, { timeout: 8000 });
+          for (let i = 0; i < turns; i++) {
+            await clickWorld(5, 0);
+            await submitCli(page, 'REVERSE');
+            await escapeAll();
+          }
+          await visibleBadge([dim.id]);
+          const badge = (await page.evaluate(() => window.__DESK2D_TEST__.getConstraintBadges())).find((b) => b.constraintId === dim.id);
+          const viewport = await page.locator('[data-testid="cad-viewport"]').boundingBox();
+          await page.mouse.dblclick(viewport.x + badge.x + badge.w / 2, viewport.y + badge.y + badge.h / 2);
+          const value = page.getByTestId('constraint-inline-popover').locator('input');
+          await value.fill('12');
+          await value.press('Enter');
+          await waitRaf(page);
+          const resized = ent(await getActiveDoc(page), id);
+          assert(near(Math.min(resized.p1.x, resized.p2.x), -2) && near(Math.max(resized.p1.x, resized.p2.x), 10),
+            `Ordinary length edit after ${turns} reversals moved the x=10 reference end`);
+          await visibleBadge([dim.id]);
+          await capture(`ordinary-length-edited-${turns}-reversals`);
+          await escapeAll();
+        }
+        return 'Each fresh drawing resized to x=-2…10; the same end stayed in place before and after reversing';
+      });
+
       await recordStep('Blank Builder angle keeps a joined corner; Quick-Dim sets the same inside angle', 'Dimensions… → Angle; Live Constr → Angle', 'Verb-first Builder + canvas HUD', async () => {
         const ids = await sketch([line('0,0', '0,70'), line('0,70', '80,70'), line('80,70', '0,0')], ['-30,-35', '130,105']);
         await ribbon('AUTOCONSTRAINT');

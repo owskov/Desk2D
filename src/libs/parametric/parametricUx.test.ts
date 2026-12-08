@@ -461,6 +461,27 @@ describe('GCFIX can lock a single point (report §2.8, §4)', () => {
     }
   });
 
+  it.each([{ stored: undefined }, { stored: [] }])('keeps the physical anchor of a DCDISTANCE stored with $stored indices', ({ stored }) => {
+    const original = run({ ...createBlankDocument(), entities: [L('line', [10, 0], [0, 0])] }, 'DCDISTANCE', ['line'], '10').doc;
+    expect(original.constraints?.[0].pointIndices).toBeUndefined();
+    let doc = deserializeProject(serializeProject({
+      ...original, constraints: original.constraints?.map((rule) => ({ ...rule, pointIndices: stored })),
+    }));
+    for (let turns = 0; turns < 3; turns++) {
+      expect(doc.constraints?.[0].pointIndices).toEqual(turns === 0 ? stored : turns === 1 ? [1, 0] : [0, 1]);
+      const updated = { ...doc.constraints![0], expression: '12', targetValue: 12 };
+      const solved = solveConstraintsSafe(
+        { ...doc, constraints: [updated] },
+        { scopeEntityIds: new Set(['line']), minimalChange: anchorsForConstraints([updated], doc.entities) },
+      );
+      expect(solved.rolledBack).toBe(false);
+      const resized = line(solved.doc, 'line');
+      expect(Math.min(resized.p1.x, resized.p2.x)).toBeCloseTo(-2, 7);
+      expect(Math.max(resized.p1.x, resized.p2.x)).toBeCloseTo(10, 7);
+      doc = deserializeProject(serializeProject(run(doc, 'REVERSE', ['line']).doc));
+    }
+  });
+
   it('resolves new dimensions after reversing an edge with a signed offset on a closed sketch', () => {
     const rect: CadDocument = {
       ...createBlankDocument(),

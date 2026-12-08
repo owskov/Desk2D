@@ -1220,10 +1220,10 @@ export function remapConstraintsAfterReverse(
     let localChanged = false;
 
     const single = c.entityIds.length === 1 ? revById.get(c.entityIds[0]) : undefined;
-    const signedOffset = c.kind === 'horizontalDist' || c.kind === 'verticalDist';
-    const pointPairRule = signedOffset || c.kind === 'horizontal' || c.kind === 'vertical' ||
-      c.kind === 'distance' || c.kind === 'coincident';
-    if (single && pointPairRule && (single.type === 'polyline' || nextIdx.length > 0 || signedOffset)) {
+    const distanceRule = c.kind === 'distance' || c.kind === 'horizontalDist' || c.kind === 'verticalDist';
+    const pointPairRule = distanceRule || c.kind === 'horizontal' || c.kind === 'vertical' || c.kind === 'coincident';
+    // Even an unsigned dimension keeps its physical reference end for the next edit.
+    if (single && pointPairRule && (single.type === 'polyline' || nextIdx.length > 0 || distanceRule)) {
       const pair = resolveSingleConstraintPointPair(single, nextIdx[0], nextIdx[1]);
       if (pair) {
         nextIdx[0] = mapPointIndex(single, pair[0], true);
