@@ -434,6 +434,33 @@ describe('GCFIX can lock a single point (report §2.8, §4)', () => {
     expect(run(wholeFix, 'PEDIT', ['poly'], 'Reverse').doc).toBe(wholeFix);
   });
 
+  it.each([
+    { stored: [1], kind: 'horizontalDist', start: [10, 0], end: [0, 0], axis: 'x' },
+    { stored: [1, 1], kind: 'horizontalDist', start: [10, 0], end: [0, 0], axis: 'x' },
+    { stored: [1], kind: 'verticalDist', start: [0, 10], end: [0, 0], axis: 'y' },
+    { stored: [1, 1], kind: 'verticalDist', start: [0, 10], end: [0, 0], axis: 'y' },
+  ] as const)('keeps the physical anchor when editing a legacy $kind stored as $stored', ({ stored, kind, start, end, axis }) => {
+    let doc = deserializeProject(serializeProject({
+      ...createBlankDocument(),
+      entities: [L('line', [...start], [...end])],
+      constraints: [
+        { id: 'legacy', kind, category: 'dimensional', entityIds: ['line'], pointIndices: [...stored], targetValue: -10 },
+      ],
+    }));
+    for (let turns = 0; turns < 3; turns++) {
+      const updated = { ...doc.constraints![0], expression: '-12', targetValue: -12 };
+      const solved = solveConstraintsSafe(
+        { ...doc, constraints: [updated] },
+        { scopeEntityIds: new Set(['line']), minimalChange: anchorsForConstraints([updated], doc.entities) },
+      );
+      expect(solved.rolledBack).toBe(false);
+      const resized = line(solved.doc, 'line');
+      expect(Math.min(resized.p1[axis], resized.p2[axis])).toBeCloseTo(-2, 7);
+      expect(Math.max(resized.p1[axis], resized.p2[axis])).toBeCloseTo(10, 7);
+      doc = deserializeProject(serializeProject(run(doc, 'REVERSE', ['line']).doc));
+    }
+  });
+
   it('resolves new dimensions after reversing an edge with a signed offset on a closed sketch', () => {
     const rect: CadDocument = {
       ...createBlankDocument(),
@@ -462,7 +489,7 @@ describe('GCFIX can lock a single point (report §2.8, §4)', () => {
     const edited = { ...width!, expression: '-12', targetValue: -12 };
     const changed = solveConstraintsSafe(
       { ...reversed, constraints: reversed.constraints?.map((c) => c.id === edited.id ? edited : c) },
-      { minimalChange: anchorsForConstraints([edited]) },
+      { minimalChange: anchorsForConstraints([edited], reversed.entities) },
     );
     expect(changed.rolledBack).toBe(false);
     expect(len(line(changed.doc, 'bot'))).toBeCloseTo(12, 5);
@@ -758,7 +785,7 @@ describe('Council round 2', () => {
     doc = run(doc, 'DCHORIZ', ['l', 'h'], '20').doc;
     const params = resolveParameters([{ name: 'bredde', expression: '200', value: 0 }, { name: 'hh', expression: 'bredde * 0.5', value: 0 }]).resolved;
     const driven = doc.constraints!.filter((c) => c.expression === 'bredde' || c.expression === 'hh');
-    const sol = solveConstraintsSafe({ ...doc, parameters: params }, { minimalChange: anchorsForConstraints(driven), scopeEntityIds: new Set(driven.flatMap((c) => c.entityIds)) });
+    const sol = solveConstraintsSafe({ ...doc, parameters: params }, { minimalChange: anchorsForConstraints(driven, doc.entities), scopeEntityIds: new Set(driven.flatMap((c) => c.entityIds)) });
     expect(sol.rolledBack).toBe(false);
     expect(len(line(sol.doc, 'b'))).toBeCloseTo(200, 4);
     expect(len(line(sol.doc, 'r'))).toBeCloseTo(100, 4);
@@ -1185,7 +1212,7 @@ describe('Council round 6 (Sol): a shared variable keeps the reference of each s
     expect(driven.length).toBe(2);
     const sol = solveConstraintsSafe(
       { ...doc, parameters: params },
-      { minimalChange: anchorsForConstraints(driven), scopeEntityIds: new Set(driven.flatMap((c) => c.entityIds)) },
+      { minimalChange: anchorsForConstraints(driven, doc.entities), scopeEntityIds: new Set(driven.flatMap((c) => c.entityIds)) },
     );
     expect(sol.rolledBack).toBe(false);
     const b = line(sol.doc, 'b');
@@ -1295,7 +1322,7 @@ describe('Council round 7 (Opus): one variable over many separate sketches stays
     const t0 = performance.now();
     const sol = solveConstraintsSafe(
       { ...doc, parameters: params },
-      { minimalChange: anchorsForConstraints(driven), scopeEntityIds: new Set(driven.flatMap((c) => c.entityIds)) },
+      { minimalChange: anchorsForConstraints(driven, doc.entities), scopeEntityIds: new Set(driven.flatMap((c) => c.entityIds)) },
     );
     const ms = performance.now() - t0;
     expect(sol.rolledBack).toBe(false);
@@ -1334,7 +1361,7 @@ describe('Council round 7 (Sol): symmetry about the plate edge keeps the plate a
     expect(driven.length).toBe(2);
     const sol = solveConstraintsSafe(
       { ...doc, parameters: params },
-      { minimalChange: anchorsForConstraints(driven), scopeEntityIds: new Set(driven.flatMap((c) => c.entityIds)) },
+      { minimalChange: anchorsForConstraints(driven, doc.entities), scopeEntityIds: new Set(driven.flatMap((c) => c.entityIds)) },
     );
     expect(sol.rolledBack).toBe(false);
     const b = line(sol.doc, 'b');
@@ -1373,7 +1400,7 @@ describe('Council round 7 (Neon): per-sketch solve keeps associative dimensions 
     const driven = doc.constraints!.filter((c) => c.expression === 'width');
     const sol = solveConstraintsSafe(
       { ...doc, parameters: params },
-      { minimalChange: anchorsForConstraints(driven), scopeEntityIds: new Set(driven.flatMap((c) => c.entityIds)) },
+      { minimalChange: anchorsForConstraints(driven, doc.entities), scopeEntityIds: new Set(driven.flatMap((c) => c.entityIds)) },
     );
     expect(sol.rolledBack).toBe(false);
     expect(len(line(sol.doc, 'b'))).toBeCloseTo(150, 4);
@@ -1393,7 +1420,7 @@ describe('Council round 8 (Sol): midpoint and polyline symmetry axes keep the pl
     void from;
     return solveConstraintsSafe(
       { ...doc, parameters: params },
-      { minimalChange: anchorsForConstraints(driven), scopeEntityIds: new Set(driven.flatMap((c) => c.entityIds)) },
+      { minimalChange: anchorsForConstraints(driven, doc.entities), scopeEntityIds: new Set(driven.flatMap((c) => c.entityIds)) },
     );
   };
 
@@ -1500,7 +1527,7 @@ describe('Council round 8 (Neon): several mirrored pairs on one axis stay on the
     const driven = doc.constraints!.filter((c) => c.expression === 'width');
     const sol = solveConstraintsSafe(
       { ...doc, parameters: params },
-      { minimalChange: anchorsForConstraints(driven), scopeEntityIds: new Set(driven.flatMap((c) => c.entityIds)) },
+      { minimalChange: anchorsForConstraints(driven, doc.entities), scopeEntityIds: new Set(driven.flatMap((c) => c.entityIds)) },
     );
     expect(sol.rolledBack).toBe(false);
     const b = line(sol.doc, 'b');
@@ -1592,7 +1619,7 @@ describe('Council round 9 (Sol): a mirrored polyline plate grows from its refere
     const driven = doc.constraints!.filter((c) => c.expression === 'width');
     const sol = solveConstraintsSafe(
       { ...doc, parameters: params },
-      { minimalChange: anchorsForConstraints(driven), scopeEntityIds: new Set(driven.flatMap((c) => c.entityIds)) },
+      { minimalChange: anchorsForConstraints(driven, doc.entities), scopeEntityIds: new Set(driven.flatMap((c) => c.entityIds)) },
     );
     expect(sol.rolledBack).toBe(false);
     const vs = (id: string) => (sol.doc.entities.find((e) => e.id === id) as unknown as { vertices: Array<{ x: number; y: number }> }).vertices;
@@ -1640,7 +1667,7 @@ describe('Council round 9 (Neon): the midpoint axis stays where the stored geome
     doc = dim.doc;
     const h = doc.constraints!.find((c) => c.kind === 'distance' && c.entityIds[0] === 'l')!;
     const edited: CadDocument = { ...doc, constraints: doc.constraints!.map((c) => (c.id === h.id ? { ...c, expression: '80', targetValue: 80 } : c)) };
-    const sol = solveConstraintsSafe(edited, { minimalChange: anchorsForConstraints([h]), scopeEntityIds: new Set(h.entityIds) });
+    const sol = solveConstraintsSafe(edited, { minimalChange: anchorsForConstraints([h], edited.entities), scopeEntityIds: new Set(h.entityIds) });
     expect(sol.rolledBack).toBe(false);
     const t = line(sol.doc, 't'), m = line(sol.doc, 'm');
     expect(len(line(sol.doc, 'l'))).toBeCloseTo(80, 4);
@@ -1694,7 +1721,7 @@ describe('Council round 10 (Opus): each sketch of a split solve grows from its o
     expect(driven.length).toBe(2);
     const sol = solveConstraintsSafe(
       { ...doc, parameters: params },
-      { minimalChange: anchorsForConstraints(driven), scopeEntityIds: new Set(driven.flatMap((c) => c.entityIds)) },
+      { minimalChange: anchorsForConstraints(driven, doc.entities), scopeEntityIds: new Set(driven.flatMap((c) => c.entityIds)) },
     );
     expect(sol.rolledBack).toBe(false);
     const a = line(sol.doc, 'Ab'), b = line(sol.doc, 'Bb');

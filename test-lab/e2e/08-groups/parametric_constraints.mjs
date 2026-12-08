@@ -1161,6 +1161,43 @@ export default {
         return 'The signed width survived a new 8-unit height and the signed arc re-solved in place';
       });
 
+      await recordStep('Editing a legacy signed distance keeps the same physical end before and after reversing', 'Open .f2d → Reverse → edit dimension badge', 'Native file + Canvas', async () => {
+        const [id] = await sketch([line('10,0', '0,0')], ['-5,-8', '15,8']);
+        const project = JSON.parse(await page.evaluate(() => window.__DESK2D_TEST__.serializeActiveProject()));
+        project.document.settings.showConstraints = true;
+        project.document.constraints = [
+          { id: 'legacy-width', kind: 'horizontalDist', category: 'dimensional', entityIds: [id], pointIndices: [1], targetValue: -10 },
+        ];
+        const buffer = Buffer.from(JSON.stringify(project));
+        for (const turns of [0, 1, 2]) {
+          await ctx.startBlankViaRibbon(page);
+          await page.getByTestId('file-open-input').setInputFiles({
+            name: `legacy-signed-width-${turns}.f2d`, mimeType: 'application/json', buffer,
+          });
+          await page.waitForFunction(() => window.__DESK2D_TEST__.getStateSummary().entityCount === 1, null, { timeout: 8000 });
+          for (let i = 0; i < turns; i++) {
+            await clickWorld(5, 0);
+            await submitCli(page, 'REVERSE');
+            await escapeAll();
+          }
+          await visibleBadge(['legacy-width']);
+          const badge = (await page.evaluate(() => window.__DESK2D_TEST__.getConstraintBadges())).find((b) => b.constraintId === 'legacy-width');
+          const viewport = await page.locator('[data-testid="cad-viewport"]').boundingBox();
+          await page.mouse.dblclick(viewport.x + badge.x + badge.w / 2, viewport.y + badge.y + badge.h / 2);
+          const value = page.getByTestId('constraint-inline-popover').locator('input');
+          await value.fill('-12');
+          await value.press('Enter');
+          await waitRaf(page);
+          const resized = ent(await getActiveDoc(page), id);
+          assert(near(Math.min(resized.p1.x, resized.p2.x), -2) && near(Math.max(resized.p1.x, resized.p2.x), 10),
+            `Badge edit after ${turns} reversals moved the reference end`);
+          await visibleBadge(['legacy-width']);
+          await capture(`legacy-signed-width-edited-${turns}-reversals`);
+          await escapeAll();
+        }
+        return 'Each fresh legacy drawing resized to x=-2…10; the original reference at x=10 stayed in place';
+      });
+
       await recordStep('Blank Builder angle keeps a joined corner; Quick-Dim sets the same inside angle', 'Dimensions… → Angle; Live Constr → Angle', 'Verb-first Builder + canvas HUD', async () => {
         const ids = await sketch([line('0,0', '0,70'), line('0,70', '80,70'), line('80,70', '0,0')], ['-30,-35', '130,105']);
         await ribbon('AUTOCONSTRAINT');

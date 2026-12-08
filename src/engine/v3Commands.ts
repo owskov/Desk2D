@@ -863,7 +863,7 @@ function applyDirectConstraintPatch(
   const solved = solveConstraintsSafe(
     cleanDoc,
     scopeEntityIds.size > 0
-      ? { scopeEntityIds, minimalChange: anchorsForConstraints(nonRedundant) }
+      ? { scopeEntityIds, minimalChange: anchorsForConstraints(nonRedundant, cleanDoc.entities) }
       : undefined,
   );
   if (solved.rolledBack) {
@@ -3043,7 +3043,7 @@ export function tryHandleV3CommandInput(
         // Only the edited rule's sketch is re-solved: an independent sketch elsewhere never moves or blocks the fix.
         const solved = solveConstraintsSafe(trial, {
           scopeEntityIds: new Set(patched.entityIds),
-          minimalChange: anchorsForConstraints([patched]),
+          minimalChange: anchorsForConstraints([patched], trial.entities),
         });
         if (solved.rolledBack || (solved.totalCount > 0 && !solved.converged && solved.maxError > 0.5)) {
           return { nextState: pending.next ?? null, logs: [`${cmd}: ${solved.warning ?? paramMsg('unstable')}`] };

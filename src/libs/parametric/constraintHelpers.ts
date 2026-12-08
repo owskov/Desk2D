@@ -566,7 +566,7 @@ export function tryApplyConstraintSafely(
   }
   const solved = solveConstraintsSafe(candidateDoc, {
     scopeEntityIds: new Set(anchorCons.flatMap((c) => c.entityIds)),
-    minimalChange: anchorsForConstraints(anchorCons),
+    minimalChange: anchorsForConstraints(anchorCons, candidateDoc.entities),
   });
   if (solved.rolledBack || !Number.isFinite(solved.maxError) || (solved.totalCount > 0 && !solved.converged && solved.maxError > 0.5)) {
     // Search for the blocking rule around EVERY dimension the value drives (an overwritten variable can fail elsewhere).
@@ -627,13 +627,14 @@ export function explainConstraintFailure(
   const ordered = [...existing].sort((a, b) => rank(a) - rank(b)).slice(0, maxTrials);
   // Budget: stop after a few hits or ~300 ms so a large sketch never freezes the UI.
   const now = () => (typeof performance !== 'undefined' ? performance.now() : Date.now());
+  const minimalChange = anchorsForConstraints(newCons, withNew.entities);
   const t0 = now();
   for (const c of ordered) {
     if (removable.length >= 2 || now() - t0 > 300) break;
     const trial: CadDocument = { ...withNew, constraints: (withNew.constraints ?? []).filter((x) => x.id !== c.id) };
     const solved = solveConstraintsSafe(trial, {
       scopeEntityIds: new Set(seeds),
-      minimalChange: anchorsForConstraints(newCons),
+      minimalChange,
     });
     // Same acceptance test as the real apply, so an offered "Remove … & apply" never fails when clicked.
     const accepted =

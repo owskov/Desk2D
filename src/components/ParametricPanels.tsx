@@ -632,7 +632,7 @@ export const ParametersPanel: React.FC<ParametricPanelProps> = ({
     const solved = solveConstraintsSafe(
       { ...baseDoc, parameters: validation.resolved },
       driven.length > 0
-        ? { minimalChange: anchorsForConstraints(driven), scopeEntityIds: new Set(driven.flatMap((c) => c.entityIds)) }
+        ? { minimalChange: anchorsForConstraints(driven, baseDoc.entities), scopeEntityIds: new Set(driven.flatMap((c) => c.entityIds)) }
         : undefined,
     );
     if (solved.rolledBack || !Number.isFinite(solved.maxError) || (solved.totalCount > 0 && !solved.converged && solved.maxError > 0.5)) {

@@ -2,7 +2,7 @@ import type { CadDocument, CadEntity, ParametricConstraint } from '../core/types
 import { isEntityLocked } from '../core/colors';
 import { evalParamExpr, resolveParameters } from './expressions';
 import { evalConstraintEquations, packFreeVariables, symmetricAxisSupported, type VarLayout } from './dofAnalyzer';
-import { isPointFix, solveConstraints } from './solver';
+import { isPointFix, resolveSingleConstraintPointPair, solveConstraints } from './solver';
 
 /**
  * Minimal-change parametric solve (damped Gauss-Newton, weighted minimum-norm steps).
@@ -536,7 +536,11 @@ function lengthKeepingRows(
  * - pair constraints keep their first (reference) object in place;
  * - single-object dimensions keep the first point of the measured edge (or a circle's centre) in place.
  */
-export function anchorsForConstraints(constraints: readonly ParametricConstraint[]): MinimalChangeAnchors {
+export function anchorsForConstraints(
+  constraints: readonly ParametricConstraint[],
+  entities: readonly CadEntity[],
+): MinimalChangeAnchors {
+  const entitiesById = new Map(entities.map((entity) => [entity.id, entity]));
   const entityIds: string[] = [];
   const points: Array<{ entityId: string; index: number }> = [];
   for (const c of constraints) {
@@ -547,8 +551,16 @@ export function anchorsForConstraints(constraints: readonly ParametricConstraint
       // Symmetric: the axis stays too — only the second object is mirrored into place (same as the classic solver).
       if (c.kind === 'symmetric' && c.entityIds[2]) entityIds.push(c.entityIds[2]);
     } else {
-      // Circles/arcs keep their centre (one anchor); edges keep their first point.
-      points.push({ entityId: first, index: c.kind === 'radius' || c.kind === 'diameter' ? 2 : (c.pointIndices?.[0] ?? 0) });
+      let index = c.pointIndices?.[0] ?? 0;
+      if (c.kind === 'radius' || c.kind === 'diameter') {
+        index = 2;
+      } else if (!second && (c.kind === 'distance' || c.kind === 'horizontalDist' || c.kind === 'verticalDist')) {
+        // A legacy stored index can differ from the actual first point of the dimension.
+        const entity = entitiesById.get(first);
+        const pair = entity && resolveSingleConstraintPointPair(entity, c.pointIndices?.[0], c.pointIndices?.[1]);
+        if (pair) index = pair[0];
+      }
+      points.push({ entityId: first, index });
     }
   }
   return { entityIds, points };

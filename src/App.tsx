@@ -4537,7 +4537,7 @@ export const App: React.FC = () => {
         const trial = { ...d, constraints: (d.constraints ?? []).map((c) => c.id === constraintId ? updated : c) };
         const solved = solveConstraintsSafe(trial, {
           scopeEntityIds: new Set(target.entityIds),
-          minimalChange: anchorsForConstraints([updated]),
+          minimalChange: anchorsForConstraints([updated], trial.entities),
         });
         return { trial, solved };
       };
@@ -4690,7 +4690,7 @@ export const App: React.FC = () => {
         };
         const solved = solveConstraintsSafe(trial, {
           scopeEntityIds,
-          minimalChange: anchorsForConstraints([cornered.constraint]),
+          minimalChange: anchorsForConstraints([cornered.constraint], trial.entities),
         });
         return { constraint: cornered.constraint, solved };
       };
