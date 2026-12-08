@@ -1234,6 +1234,86 @@ export default {
         return 'Each fresh drawing resized to x=-2…10; the same end stayed in place before and after reversing';
       });
 
+      await recordStep('Builder updates the same length after reversing its line', 'REVERSE → Dimensions… → keep length → resize', 'Verb-first and noun-first Builder + canvas badge', async () => {
+        const [id] = await sketch([line('10,0', '0,0')], ['-5,-8', '15,8']);
+        const dim = cons(await pick('DCDISTANCE', [[5, 0]], '10')).find((c) => c.kind === 'distance');
+        await clickWorld(5, 0);
+        await submitCli(page, 'REVERSE');
+        await escapeAll();
+        await ribbon('DIMCONSTRAINT');
+        const primary = page.getByTestId('constraint-primary-btn');
+        await primary.click();
+        await waitCommand('CONSTRAIN_PICK');
+        await clickWorld(5, 0);
+        if ((await summary()).activeCommand?.name === 'CONSTRAIN_PICK') await submitCli(page, '');
+        await escapeAll();
+        const checkDimension = async (target) => {
+          const doc = await getActiveDoc(page);
+          const rules = cons(doc);
+          assert(rules.length === 1 && rules[0].id === dim.id && rules[0].targetValue === target &&
+            rules[0].pointIndices?.join(',') === '1,0', `Expected the same dimension at ${target}, got ${JSON.stringify(rules)}`);
+          const resized = ent(doc, id);
+          assert(near(resized.p1.x, 10 - target) && near(resized.p2.x, 10), 'Builder or badge moved the physical reference end');
+          await visibleBadge([dim.id]);
+        };
+        await checkDimension(10);
+        await clickWorld(5, 0);
+        await ribbon('DIMCONSTRAINT');
+        await page.getByTestId('constraint-value-input').fill('12');
+        await primary.click();
+        await primary.waitFor({ state: 'hidden', timeout: 4000 });
+        await waitRaf(page);
+        await checkDimension(12);
+        const badge = (await page.evaluate(() => window.__DESK2D_TEST__.getConstraintBadges())).find((b) => b.constraintId === dim.id);
+        const vp = await page.getByTestId('cad-viewport').boundingBox();
+        await page.mouse.dblclick(vp.x + badge.x + badge.w / 2, vp.y + badge.y + badge.h / 2);
+        const input = page.getByTestId('constraint-inline-popover').locator('input');
+        await input.fill('14');
+        await input.press('Enter');
+        await waitRaf(page);
+        await checkDimension(14);
+        await capture('reverse-length-builder-and-badge');
+        await escapeAll();
+        return 'The Builder kept one length rule and its physical reference through edits from 10 to 12 and then 14';
+      });
+
+      await recordStep('A reversed arc keeps its editable length badge on the visible curve', 'Distance → zoom to arc → REVERSE → edit the badge', 'Zoom window + canvas badge', async () => {
+        const [id] = await sketch([['ARC', '10,0', '5,5', '0,0']], ['-5,-8', '18,14']);
+        const dim = cons(await pick('DCDISTANCE', [[5, 5]], '10')).find((c) => c.kind === 'distance');
+        for (const token of ['ZOOM', 'W', '4,4', '6,6']) await submitCli(page, token);
+        await escapeAll();
+        const vp = await page.getByTestId('cad-viewport').boundingBox();
+        const chord = await page.evaluate(() => window.__DESK2D_TEST__.worldToScreen(5, 0, 0));
+        assert(chord.y > vp.height + 40, 'The fixture must zoom far enough to take the chord out of view');
+        for (let turns = 0; turns < 3; turns++) {
+          if (turns) {
+            await clickWorld(5, 5);
+            await submitCli(page, 'REVERSE');
+            await escapeAll();
+          }
+          await visibleBadge([dim.id]);
+          await capture(`arc-length-badge-${turns}-reversals`);
+          const badge = (await page.evaluate(() => window.__DESK2D_TEST__.getConstraintBadges())).find((b) => b.constraintId === dim.id);
+          await page.mouse.dblclick(vp.x + badge.x + badge.w / 2, vp.y + badge.y + badge.h / 2);
+          const popover = page.getByTestId('constraint-inline-popover');
+          await popover.waitFor({ state: 'visible', timeout: 4000 });
+          if (turns === 2) {
+            const input = popover.locator('input');
+            await input.fill('12');
+            await input.press('Enter');
+            await waitRaf(page);
+          } else {
+            await escapeAll();
+          }
+        }
+        const doc = await getActiveDoc(page);
+        const arc = ent(doc, id);
+        const length = Math.abs(2 * arc.radius * Math.sin((arc.endAngle - arc.startAngle) / 2));
+        assert(near(length, 12) && cons(doc).some((c) => c.id === dim.id && c.targetValue === 12), 'Editing the visible arc badge did not resize the chord');
+        await escapeAll();
+        return 'The same arc badge stayed visible and editable with its chord outside the view after both reversals';
+      });
+
       await recordStep('Blank Builder angle keeps a joined corner; Quick-Dim sets the same inside angle', 'Dimensions… → Angle; Live Constr → Angle', 'Verb-first Builder + canvas HUD', async () => {
         const ids = await sketch([line('0,0', '0,70'), line('0,70', '80,70'), line('80,70', '0,0')], ['-30,-35', '130,105']);
         await ribbon('AUTOCONSTRAINT');

@@ -1029,6 +1029,15 @@ const POINT_KINDS = new Set<ParametricConstraint['kind']>([
 /** Anchor of the constraint's `i`-th entity, following the parametric solver's index conventions. */
 function badgeAnchor(c: ParametricConstraint, e: CadEntity, i: number, doc: CadDocument): Point2D | null {
   const idx = c.pointIndices ?? [];
+  if (e.type === 'arc' && c.entityIds.length === 1 &&
+      (c.kind === 'distance' || c.kind === 'horizontalDist' || c.kind === 'verticalDist')) {
+    const start = idx[0] ?? 0;
+    const end = idx[1] ?? 1;
+    if ((start === 0 && end === 1) || (start === 1 && end === 0)) {
+      // An endpoint-to-endpoint dimension stays on the visible arc, even when REVERSE records the chord explicitly.
+      return constraintAnchor(e, doc);
+    }
+  }
   if (c.entityIds.length === 1 && idx.length >= 2) {
     // One entity, two indices: the constraint spans a pair of its points.
     const a = constraintAnchor(e, doc, idx[0]);

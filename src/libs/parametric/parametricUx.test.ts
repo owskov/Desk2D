@@ -482,6 +482,65 @@ describe('GCFIX can lock a single point (report §2.8, §4)', () => {
     }
   });
 
+  it.each([
+    { kind: 'distance', cmd: 'DCDISTANCE', start: [10, 0], axis: 'x', value: 10 },
+    { kind: 'horizontalDist', cmd: 'DCHORIZ', start: [10, 0], axis: 'x', value: -10 },
+    { kind: 'verticalDist', cmd: 'DCVERT', start: [0, 10], axis: 'y', value: -10 },
+  ] as const)('Builder updates the same $kind and reference after reversing a line', ({ kind, cmd, start, axis, value }) => {
+    let doc = run({ ...createBlankDocument(), entities: [L('line', [...start], [0, 0])] }, cmd, ['line'], String(value)).doc;
+    const originalId = doc.constraints![0].id;
+    const spec = { category: 'dimensional', kind, entityIds: ['line'] } as const;
+    for (let turns = 0; turns < 3; turns++) {
+      doc = deserializeProject(serializeProject(doc));
+      const keep = tryApplyConstraintSafely(doc, { ...spec, expression: '' });
+      expect(keep.ok).toBe(true);
+      expect(keep.doc.constraints?.map((rule) => rule.id)).toEqual([originalId]);
+      expect(keep.doc.entities).toEqual(doc.entities);
+      const result = tryApplyConstraintSafely(keep.doc, { ...spec, expression: String(Math.sign(value) * 12) });
+      expect(result.ok).toBe(true);
+      expect(result.doc.constraints?.map((rule) => rule.id)).toEqual([originalId]);
+      expect(result.constraint?.pointIndices).toEqual(doc.constraints![0].pointIndices);
+      const resized = line(result.doc, 'line');
+      expect(Math.min(resized.p1[axis], resized.p2[axis])).toBeCloseTo(-2, 7);
+      expect(Math.max(resized.p1[axis], resized.p2[axis])).toBeCloseTo(10, 7);
+      doc = run(doc, 'REVERSE', ['line']).doc;
+    }
+  });
+
+  it('Builder preserves a distance on a distinct polyline segment', () => {
+    const doc: CadDocument = {
+      ...createBlankDocument(),
+      entities: [{ ...base, id: 'poly', type: 'polyline', vertices: [{ x: 0, y: 0 }, { x: 10, y: 0 }, { x: 15, y: 0 }], closed: false }],
+      constraints: [{ id: 'other', kind: 'distance', category: 'dimensional', entityIds: ['poly'], pointIndices: [1, 2], targetValue: 5 }],
+    };
+    const result = tryApplyConstraintSafely(doc, { category: 'dimensional', kind: 'distance', entityIds: ['poly'], expression: '10' });
+    expect(result.ok).toBe(true);
+    expect(result.doc.constraints).toHaveLength(2);
+    expect(result.doc.constraints?.[0]).toEqual(doc.constraints?.[0]);
+  });
+
+  it.each([
+    ['DCDISTANCE', '10'], ['DCHORIZ', '-10'],
+  ])('keeps the %s chord badge visible on a reversed arc when its chord is out of view', async (command, value) => {
+    const { layoutConstraintBadges } = await import('../renderer/advancedDraw');
+    const original: CadDocument = {
+      ...createBlankDocument(),
+      entities: [{ ...base, id: 'arc', type: 'arc', center: { x: 5, y: 0 }, radius: 5, startAngle: 0, endAngle: Math.PI }],
+    };
+    let doc = run(original, command, ['arc'], value).doc;
+    const id = doc.constraints![0].id;
+    const toScreen = (p: { x: number; y: number }) => ({ x: p.x * 200 - 400, y: 1100 - p.y * 200 });
+    for (let turns = 0; turns < 3; turns++) {
+      doc = deserializeProject(serializeProject(doc));
+      const hits = layoutConstraintBadges(doc, toScreen, 200, undefined, { width: 1200, height: 700 });
+      expect(hits).toHaveLength(1);
+      expect(hits[0].constraint.id).toBe(id);
+      expect(hits[0].anchorWorld.x).toBeCloseTo(5);
+      expect(hits[0].anchorWorld.y).toBeCloseTo(5);
+      doc = run(doc, 'REVERSE', ['arc']).doc;
+    }
+  });
+
   it('resolves new dimensions after reversing an edge with a signed offset on a closed sketch', () => {
     const rect: CadDocument = {
       ...createBlankDocument(),

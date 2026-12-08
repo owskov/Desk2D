@@ -12,7 +12,7 @@ import {
 import { dimensionValueMustBePositive, evalParamExpr, exactValueText, exprUsesVariable, resolveParameters } from './expressions';
 import { solveConstraintsSafe, type SafeSolveResult } from './dofAnalyzer';
 import { anchorsForConstraints } from './minimalSolver';
-import { extractConstraintComponent } from './solver';
+import { extractConstraintComponent, resolveSingleConstraintPointPair } from './solver';
 import { measureDimensionInputValue, joinedAngleReference } from './inference';
 import { constraintKindName, describeConstraint, describeEntity, entityTypeName, paramLang, paramMsg } from './parametricText';
 import { localizeParamErrors } from './variableDelete';
@@ -237,7 +237,7 @@ function isOrderSensitiveConstraint(c: ParametricConstraint, paramValues?: Recor
 
 /**
  * Upsert a parametric constraint cleanly:
- * - Matches exact `pointIndices` so edge-level constraints on the same polyline are NEVER clobbered.
+ * - Matches exact `pointIndices`, or the same physical pair for an implicit single-entity distance.
  * - Matches solver semantics: `distance` and `symmetric` (partners) are order-insensitive;
  *   `horizontalDist`/`verticalDist` are order-insensitive unless signed negative (literal or expression); `angle` preserves order.
  * - Replaces mutually exclusive pairs (`radius`<->`diameter`, `horizontal`<->`vertical`, `parallel`<->`perpendicular`<->`angle`).
@@ -247,17 +247,28 @@ export function upsertParametricConstraint(
   existing: readonly ParametricConstraint[] | undefined,
   next: ParametricConstraint,
   paramValues?: Record<string, number>,
+  singleTarget?: CadEntity,
 ): ParametricConstraint[] {
   const list = existing ?? [];
   const isSizeDim = next.category === 'dimensional' && (next.kind === 'radius' || next.kind === 'diameter');
   const isOrientation = next.category === 'geometric' && (next.kind === 'horizontal' || next.kind === 'vertical');
   const isAngular = next.entityIds.length === 2 && isAngularRelationKind(next.kind);
+  const implicitDistancePair = singleTarget && next.entityIds.length === 1 && next.entityIds[0] === singleTarget.id &&
+    next.category === 'dimensional' && !next.pointIndices?.length &&
+    (next.kind === 'distance' || next.kind === 'horizontalDist' || next.kind === 'verticalDist')
+    ? resolveSingleConstraintPointPair(singleTarget)
+    : undefined;
 
-  let replacedId: string | null = null;
+  let replaced: ParametricConstraint | undefined;
   const filtered = list.filter((c) => {
-    if (!samePointIndices(c.pointIndices, next.pointIndices)) return true;
-
     const exactSameKind = c.category === next.category && c.kind === next.kind;
+    if (!samePointIndices(c.pointIndices, next.pointIndices)) {
+      if (!implicitDistancePair || !singleTarget || !exactSameKind || c.entityIds.length !== 1 || c.entityIds[0] !== singleTarget.id) return true;
+      const pair = resolveSingleConstraintPointPair(singleTarget, c.pointIndices?.[0], c.pointIndices?.[1]);
+      const [start, end] = implicitDistancePair;
+      if (!pair || !((pair[0] === start && pair[1] === end) || (pair[0] === end && pair[1] === start))) return true;
+    }
+
     if (exactSameKind) {
       const targetMatches =
         next.kind === 'symmetric'
@@ -268,7 +279,7 @@ export function upsertParametricConstraint(
               isOrderSensitiveConstraint(next, paramValues) || isOrderSensitiveConstraint(c, paramValues),
             );
       if (targetMatches) {
-        replacedId = replacedId ?? c.id;
+        replaced ??= c;
         return false;
       }
       return true;
@@ -276,21 +287,21 @@ export function upsertParametricConstraint(
 
     if (isSizeDim && c.category === 'dimensional' && (c.kind === 'radius' || c.kind === 'diameter')) {
       if (sameEntityTarget(c.entityIds, next.entityIds, false)) {
-        replacedId = replacedId ?? c.id;
+        replaced ??= c;
         return false;
       }
     }
 
     if (isOrientation && c.category === 'geometric' && (c.kind === 'horizontal' || c.kind === 'vertical')) {
       if (sameEntityTarget(c.entityIds, next.entityIds, false)) {
-        replacedId = replacedId ?? c.id;
+        replaced ??= c;
         return false;
       }
     }
 
     if (isAngular && c.entityIds.length === 2 && isAngularRelationKind(c.kind)) {
       if (sameEntityTarget(c.entityIds, next.entityIds, false)) {
-        replacedId = replacedId ?? c.id;
+        replaced ??= c;
         return false;
       }
     }
@@ -298,7 +309,10 @@ export function upsertParametricConstraint(
     return true;
   });
 
-  const finalConstraint: ParametricConstraint = replacedId ? { ...next, id: replacedId } : next;
+  // An implicit edit leaves the existing ordered reference intact, including for signed offsets.
+  const finalConstraint = replaced
+    ? { ...next, id: replaced.id, ...(implicitDistancePair ? { pointIndices: replaced.pointIndices } : {}) }
+    : next;
   return [...filtered, finalConstraint];
 }
 
@@ -521,7 +535,7 @@ export function tryApplyConstraintSafely(
   // (so an existing identical corner is recognised) and without the rules the user chose to remove.
   const baseDoc: CadDocument = { ...doc, constraints: baseConstraints };
   const corner = closeCornerForCoincident(baseDoc, constraint);
-  const upsertedConstraints = upsertParametricConstraint(baseConstraints, corner.constraint, resolvedValues);
+  const upsertedConstraints = upsertParametricConstraint(baseConstraints, corner.constraint, resolvedValues, targetEntities[0]);
   const finalConstraint = upsertedConstraints[upsertedConstraints.length - 1];
   const candidateDoc: CadDocument = {
     ...corner.doc,
