@@ -1403,30 +1403,78 @@ export function BatchFileStudio<R>(props: BatchFileStudioProps<R>): React.ReactE
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (e.key !== 'Escape' || props.hidden) return;
+      if (props.hidden) return;
       const t = e.target as HTMLElement | null;
-      if (t && t.tagName === 'INPUT' && (t as HTMLInputElement).type === 'search' && (t as HTMLInputElement).value) return;
-      e.preventDefault();
-      e.stopPropagation();
-      if (overwritePrompt) {
-        setOverwritePrompt(null);
+      if (e.key === 'Escape') {
+        if (t && t.tagName === 'INPUT' && (t as HTMLInputElement).type === 'search' && (t as HTMLInputElement).value) return;
+        e.preventDefault();
+        e.stopPropagation();
+        if (overwritePrompt) {
+          setOverwritePrompt(null);
+          return;
+        }
+        // Esc on the "not saved" question means "keep working" — only the button discards.
+        if (confirmClose) {
+          setConfirmClose(false);
+          return;
+        }
+        // Esc in Full-Browser Preview returns to the split studio first without discarding or closing.
+        if (previewExpanded) {
+          setPreviewExpanded(false);
+          return;
+        }
+        requestClose();
         return;
       }
-      // Esc on the "not saved" question means "keep working" — only the button discards.
-      if (confirmClose) {
-        setConfirmClose(false);
-        return;
+      if (!zoomPanEnabled || !selected || e.defaultPrevented || e.altKey || e.ctrlKey || e.metaKey) return;
+      const textLike =
+        t &&
+        ((t.tagName === 'INPUT' && !['checkbox', 'radio', 'button', 'submit', 'range'].includes((t as HTMLInputElement).type)) ||
+          t.tagName === 'SELECT' ||
+          t.tagName === 'TEXTAREA' ||
+          t.isContentEditable);
+      if (textLike) return;
+      if (e.key === 'f' || e.key === 'F') {
+        e.preventDefault();
+        setPreviewExpanded((v) => !v);
+      } else if (e.key === '+' || e.key === '=') {
+        e.preventDefault();
+        zoomPreviewAt(1.4, 0, 0);
+      } else if (e.key === '-' || e.key === '_') {
+        e.preventDefault();
+        zoomPreviewAt(1 / 1.4, 0, 0);
+      } else if (e.key === '0') {
+        e.preventDefault();
+        resetPreviewZoom();
+      } else if (
+        previewExpanded &&
+        ['ArrowDown', 'ArrowUp', 'PageDown', 'PageUp'].includes(e.key) &&
+        visible.length > 0 &&
+        !(t && t.tagName === 'INPUT' && (t as HTMLInputElement).type === 'range') &&
+        (!t || !cardRef.current?.contains(t))
+      ) {
+        e.preventDefault();
+        const cur = visible.findIndex((v) => v.id === selectedId);
+        const ni = nextBatchIndex(cur, visible.length, e.key);
+        if (ni >= 0) pick(visible[ni].id);
       }
-      // Esc in Full-Browser Preview returns to the split studio first without discarding or closing.
-      if (previewExpanded) {
-        setPreviewExpanded(false);
-        return;
-      }
-      requestClose();
     };
     window.addEventListener('keydown', onKey, true);
     return () => window.removeEventListener('keydown', onKey, true);
-  }, [requestClose, overwritePrompt, confirmClose, previewExpanded, props.hidden]);
+  }, [
+    requestClose,
+    overwritePrompt,
+    confirmClose,
+    previewExpanded,
+    props.hidden,
+    zoomPanEnabled,
+    selected,
+    zoomPreviewAt,
+    resetPreviewZoom,
+    visible,
+    selectedId,
+    pick,
+  ]);
 
   const onListKeyDown = (e: React.KeyboardEvent) => {
     const target = e.target as HTMLElement;
@@ -1466,35 +1514,13 @@ export function BatchFileStudio<R>(props: BatchFileStudioProps<R>): React.ReactE
     }
   };
 
-  /** ↑/↓/PgUp/PgDn browse the list; when previewZoomPan is enabled, F toggles full view and +/-/0 zoom. */
+  /** ↑/↓/PgUp/PgDn anywhere in the studio (outside text fields) browse the list. */
   const onCardKeyDown = (e: React.KeyboardEvent) => {
     if (e.defaultPrevented || e.altKey || e.ctrlKey || e.metaKey) return;
+    if (!['ArrowDown', 'ArrowUp', 'PageDown', 'PageUp'].includes(e.key)) return;
     const t = e.target as HTMLElement;
     const textLike = t.tagName === 'INPUT' && !['checkbox', 'radio', 'button', 'submit'].includes((t as HTMLInputElement).type);
     if (textLike || t.tagName === 'SELECT' || t.tagName === 'TEXTAREA' || t.isContentEditable) return;
-    if (zoomPanEnabled && selected) {
-      if (e.key === 'f' || e.key === 'F') {
-        e.preventDefault();
-        setPreviewExpanded((v) => !v);
-        return;
-      }
-      if (e.key === '+' || e.key === '=') {
-        e.preventDefault();
-        zoomPreviewAt(1.4, 0, 0);
-        return;
-      }
-      if (e.key === '-' || e.key === '_') {
-        e.preventDefault();
-        zoomPreviewAt(1 / 1.4, 0, 0);
-        return;
-      }
-      if (e.key === '0') {
-        e.preventDefault();
-        resetPreviewZoom();
-        return;
-      }
-    }
-    if (!['ArrowDown', 'ArrowUp', 'PageDown', 'PageUp'].includes(e.key)) return;
     if (visible.length === 0) return;
     e.preventDefault();
     const cur = visible.findIndex((v) => v.id === selectedId);

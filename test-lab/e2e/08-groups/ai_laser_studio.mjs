@@ -189,10 +189,11 @@ export default {
         assert(
           fullMetrics &&
             fullMetrics.expanded === 'true' &&
-            fullMetrics.modalW >= fullMetrics.vw * 0.95 &&
-            fullMetrics.modalH >= fullMetrics.vh * 0.90 &&
+            fullMetrics.modalW >= fullMetrics.vw * 0.96 &&
+            fullMetrics.modalH >= fullMetrics.vh * 0.94 &&
+            fullMetrics.canvasW >= fullMetrics.modalW * 0.90 &&
             fullMetrics.canvasH >= fullMetrics.vh * 0.65,
-          `Full-browser preview did not fill viewport: ${JSON.stringify(fullMetrics)}`,
+          `Full-browser preview did not fill viewport width & height: ${JSON.stringify(fullMetrics)}`,
         );
 
         // Synchronized mouse-wheel zoom + pointer pan on Before/After SVGs
