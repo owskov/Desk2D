@@ -1986,7 +1986,9 @@ function optimizeEntityCurves(
   const sampled = sampleEntityPoints(e, isParametricCurve ? Math.min(0.01, tolMm * 0.25) : Math.max(0.01, tolMm * 0.5));
   if (sampled.pts.length < 2) return { entity: e, microRemoved: 0, arcsFitted: 0, samplingTruncated: sampled.truncated };
 
-  const cleaned = cleanMicroSegments(sampled.pts, sampled.closed, minSegMm);
+  const cleaned = isParametricCurve
+    ? { pts: sampled.pts, removed: 0 }
+    : cleanMicroSegments(sampled.pts, sampled.closed, minSegMm);
   const fitted = fitSmoothArcsToPoints(cleaned.pts, sampled.closed, isParametricCurve ? tolMm * 0.75 : tolMm);
 
   const baseStyle = {
@@ -3496,7 +3498,7 @@ function findBestBridgeSpans(
 // ---------------------------------------------------------------------------------------------
 
 function fmtSvg(n: number): string {
-  return Number.isFinite(n) ? String(Math.round(n * 1e4) / 1e4) : '0';
+  return Number.isFinite(n) ? String(Math.round(n * 1e6) / 1e6) : '0';
 }
 
 function entityToPreviewD(e: CadEntity, tolMm = 0.08): string {
@@ -3506,18 +3508,37 @@ function entityToPreviewD(e: CadEntity, tolMm = 0.08): string {
     case 'circle': {
       const { x, y } = e.center;
       const r = e.radius;
-      return `M${fmtSvg(x + r)} ${fmtSvg(y)}A${fmtSvg(r)} ${fmtSvg(r)} 0 1 1 ${fmtSvg(x - r)} ${fmtSvg(y)}A${fmtSvg(r)} ${fmtSvg(r)} 0 1 1 ${fmtSvg(x + r)} ${fmtSvg(y)}`;
+      const rs = fmtSvg(r);
+      return (
+        `M${fmtSvg(x + r)} ${fmtSvg(y)}` +
+        `A${rs} ${rs} 0 0 1 ${fmtSvg(x)} ${fmtSvg(y + r)}` +
+        `A${rs} ${rs} 0 0 1 ${fmtSvg(x - r)} ${fmtSvg(y)}` +
+        `A${rs} ${rs} 0 0 1 ${fmtSvg(x)} ${fmtSvg(y - r)}` +
+        `A${rs} ${rs} 0 0 1 ${fmtSvg(x + r)} ${fmtSvg(y)}Z`
+      );
     }
     case 'arc': {
       const { s, sweep } = arcCcw(e);
+      const { x, y } = e.center;
+      const r = e.radius;
+      const rs = fmtSvg(r);
       if (isArcFullCircle(e)) {
-        const { x, y } = e.center;
-        const r = e.radius;
-        return `M${fmtSvg(x + r)} ${fmtSvg(y)}A${fmtSvg(r)} ${fmtSvg(r)} 0 1 1 ${fmtSvg(x - r)} ${fmtSvg(y)}A${fmtSvg(r)} ${fmtSvg(r)} 0 1 1 ${fmtSvg(x + r)} ${fmtSvg(y)}`;
+        return (
+          `M${fmtSvg(x + r)} ${fmtSvg(y)}` +
+          `A${rs} ${rs} 0 0 1 ${fmtSvg(x)} ${fmtSvg(y + r)}` +
+          `A${rs} ${rs} 0 0 1 ${fmtSvg(x - r)} ${fmtSvg(y)}` +
+          `A${rs} ${rs} 0 0 1 ${fmtSvg(x)} ${fmtSvg(y - r)}` +
+          `A${rs} ${rs} 0 0 1 ${fmtSvg(x + r)} ${fmtSvg(y)}Z`
+        );
       }
-      const p1 = { x: e.center.x + e.radius * Math.cos(s), y: e.center.y + e.radius * Math.sin(s) };
-      const p2 = { x: e.center.x + e.radius * Math.cos(s + sweep), y: e.center.y + e.radius * Math.sin(s + sweep) };
-      return `M${fmtSvg(p1.x)} ${fmtSvg(p1.y)}A${fmtSvg(e.radius)} ${fmtSvg(e.radius)} 0 ${sweep > Math.PI ? 1 : 0} 1 ${fmtSvg(p2.x)} ${fmtSvg(p2.y)}`;
+      // Split circular arcs into <= 90 deg sub-arcs to avoid the W3C F.6.5 180 deg antipodal singularity
+      const segs = Math.max(1, Math.ceil(sweep / (Math.PI * 0.5)));
+      let d = `M${fmtSvg(x + r * Math.cos(s))} ${fmtSvg(y + r * Math.sin(s))}`;
+      for (let i = 1; i <= segs; i++) {
+        const ang = s + (sweep * i) / segs;
+        d += `A${rs} ${rs} 0 0 1 ${fmtSvg(x + r * Math.cos(ang))} ${fmtSvg(y + r * Math.sin(ang))}`;
+      }
+      return d;
     }
     case 'polyline': {
       const v = e.vertices;
@@ -3533,9 +3554,23 @@ function entityToPreviewD(e: CadEntity, tolMm = 0.08): string {
           const sinH = Math.sin(Math.abs(theta) * 0.5);
           if (chord > 1e-6 && sinH > 1e-6) {
             const r = chord / (2 * sinH);
-            const large = Math.abs(theta) > Math.PI ? 1 : 0;
             const sweepFlag = a.bulge > 0 ? 1 : 0;
-            d += `A${fmtSvg(r)} ${fmtSvg(r)} 0 ${large} ${sweepFlag} ${fmtSvg(b.x)} ${fmtSvg(b.y)}`;
+            if (Math.abs(theta) > Math.PI * 0.75) {
+              const ux = (b.x - a.x) / chord;
+              const uy = (b.y - a.y) / chord;
+              const ap = (chord * 0.5) * ((1 - a.bulge * a.bulge) / (2 * a.bulge));
+              const cx = (a.x + b.x) * 0.5 - uy * ap;
+              const cy = (a.y + b.y) * 0.5 + ux * ap;
+              const a0 = Math.atan2(a.y - cy, a.x - cx);
+              const segs = Math.ceil(Math.abs(theta) / (Math.PI * 0.5));
+              const rs = fmtSvg(r);
+              for (let k = 1; k <= segs; k++) {
+                const pt = k === segs ? b : { x: cx + r * Math.cos(a0 + (theta * k) / segs), y: cy + r * Math.sin(a0 + (theta * k) / segs) };
+                d += `A${rs} ${rs} 0 0 ${sweepFlag} ${fmtSvg(pt.x)} ${fmtSvg(pt.y)}`;
+              }
+            } else {
+              d += `A${fmtSvg(r)} ${fmtSvg(r)} 0 0 ${sweepFlag} ${fmtSvg(b.x)} ${fmtSvg(b.y)}`;
+            }
           } else {
             d += `L${fmtSvg(b.x)} ${fmtSvg(b.y)}`;
           }
@@ -3549,7 +3584,9 @@ function entityToPreviewD(e: CadEntity, tolMm = 0.08): string {
       if (e.rx <= 1e-6 || e.ry <= 1e-6) return '';
       const cosR = Math.cos(e.rotation);
       const sinR = Math.sin(e.rotation);
-      const rotDeg = (e.rotation * 180) / Math.PI;
+      const rotDeg = fmtSvg((e.rotation * 180) / Math.PI);
+      const rxs = fmtSvg(e.rx);
+      const rys = fmtSvg(e.ry);
       const ptAt = (t: number): Point2D => {
         const lx = e.rx * Math.cos(t);
         const ly = e.ry * Math.sin(t);
@@ -3558,20 +3595,31 @@ function entityToPreviewD(e: CadEntity, tolMm = 0.08): string {
           y: e.center.y + lx * sinR + ly * cosR,
         };
       };
+      // Emit <= 90 deg quarter-ellipse A arcs so W3C F.6.5 endpoint-to-center math stays strictly away from
+      // the 180 deg antipodal sqrt(1 - lambda) singularity across all rotations and aspect ratios!
       if (isEllipseFullCircle(e)) {
         const p0 = ptAt(0);
-        const p1 = ptAt(Math.PI);
-        return `M${fmtSvg(p0.x)} ${fmtSvg(p0.y)}A${fmtSvg(e.rx)} ${fmtSvg(e.ry)} ${fmtSvg(rotDeg)} 1 1 ${fmtSvg(p1.x)} ${fmtSvg(p1.y)}A${fmtSvg(e.rx)} ${fmtSvg(e.ry)} ${fmtSvg(rotDeg)} 1 1 ${fmtSvg(p0.x)} ${fmtSvg(p0.y)}Z`;
+        const p1 = ptAt(Math.PI * 0.5);
+        const p2 = ptAt(Math.PI);
+        const p3 = ptAt(Math.PI * 1.5);
+        return (
+          `M${fmtSvg(p0.x)} ${fmtSvg(p0.y)}` +
+          `A${rxs} ${rys} ${rotDeg} 0 1 ${fmtSvg(p1.x)} ${fmtSvg(p1.y)}` +
+          `A${rxs} ${rys} ${rotDeg} 0 1 ${fmtSvg(p2.x)} ${fmtSvg(p2.y)}` +
+          `A${rxs} ${rys} ${rotDeg} 0 1 ${fmtSvg(p3.x)} ${fmtSvg(p3.y)}` +
+          `A${rxs} ${rys} ${rotDeg} 0 1 ${fmtSvg(p0.x)} ${fmtSvg(p0.y)}Z`
+        );
       }
       const s = e.startAngle ?? 0;
       const sweep = ellipseCcwSweep(e);
+      const segs = Math.max(1, Math.ceil(sweep / (Math.PI * 0.5)));
       const pStart = ptAt(s);
-      const pEnd = ptAt(s + sweep);
-      if (sweep > Math.PI) {
-        const pMid = ptAt(s + sweep * 0.5);
-        return `M${fmtSvg(pStart.x)} ${fmtSvg(pStart.y)}A${fmtSvg(e.rx)} ${fmtSvg(e.ry)} ${fmtSvg(rotDeg)} 0 1 ${fmtSvg(pMid.x)} ${fmtSvg(pMid.y)}A${fmtSvg(e.rx)} ${fmtSvg(e.ry)} ${fmtSvg(rotDeg)} 0 1 ${fmtSvg(pEnd.x)} ${fmtSvg(pEnd.y)}`;
+      let d = `M${fmtSvg(pStart.x)} ${fmtSvg(pStart.y)}`;
+      for (let i = 1; i <= segs; i++) {
+        const pt = ptAt(s + (sweep * i) / segs);
+        d += `A${rxs} ${rys} ${rotDeg} 0 1 ${fmtSvg(pt.x)} ${fmtSvg(pt.y)}`;
       }
-      return `M${fmtSvg(pStart.x)} ${fmtSvg(pStart.y)}A${fmtSvg(e.rx)} ${fmtSvg(e.ry)} ${fmtSvg(rotDeg)} 0 1 ${fmtSvg(pEnd.x)} ${fmtSvg(pEnd.y)}`;
+      return d;
     }
     default: {
       const sampled = sampleEntityPoints(e, tolMm);
@@ -4159,6 +4207,29 @@ export function prepareAiForLaser(
       const bb = bboxOfPts(pts);
       const bbDiag = bb ? Math.hypot(bb.maxX - bb.minX, bb.maxY - bb.minY) : 0;
       const isBezierHost = o.entity.type === 'spline' || (o.entity.type === 'polyline' && !hasBulge && pts.length >= 12);
+      // Classify smoothly curving runs on joined sampled-spline polylines as `'spline'` so joined Bezier
+      // quarter-arcs on a native Circle deduplicate identically to single Bezier fragments, while keeping
+      // collinear straight runs strictly at `'straight'` (0.05 mm)!
+      if (o.entity.type === 'polyline' && !hasBulge && pts.length >= 12) {
+        const cosMaxTurn = Math.cos((20 * Math.PI) / 180);
+        const segCount = pts.length - 1;
+        const vertexSmooth = new Uint8Array(pts.length);
+        for (let k = 1; k < pts.length - 1; k++) {
+          const ax = pts[k].x - pts[k - 1].x;
+          const ay = pts[k].y - pts[k - 1].y;
+          const bx = pts[k + 1].x - pts[k].x;
+          const by = pts[k + 1].y - pts[k].y;
+          const la = Math.hypot(ax, ay);
+          const lb = Math.hypot(bx, by);
+          if (la > 1e-6 && lb > 1e-6) {
+            const cos = (ax * bx + ay * by) / (la * lb);
+            if (cos > cosMaxTurn && cos < 1 - 1e-8) vertexSmooth[k] = 1;
+          }
+        }
+        for (let k = 0; k < segCount; k++) {
+          if (vertexSmooth[k] || vertexSmooth[k + 1]) segKinds[k] = 'spline';
+        }
+      }
       const isCurved =
         isBezierHost ||
         o.entity.type === 'arc' ||
@@ -4468,14 +4539,42 @@ export function prepareAiForLaser(
     engraveItems = dedupeList(engraveItems, (x) => x);
   }
 
-  // Reject degenerate zero-area / sub-kerf chord-discretization pinch slivers from 2D Boolean ops
-  const isValidBooleanLoop = (loop: readonly Point2D[]): boolean => {
+  // Distinguish curved source geometry (which can emit chord-discretization pinch slivers in 2D Booleans)
+  // from purely straight-edged polygons (where small faces like 0.0144 mm^2 are genuine source features!).
+  const entityHasCurvedSource = (e: CadEntity): boolean => {
+    if (e.type === 'circle' || e.type === 'arc' || e.type === 'ellipse' || e.type === 'spline') return true;
+    if (e.type !== 'polyline') return false;
+    if (e.vertices.some((v) => Boolean(v.bulge && Math.abs(v.bulge) > 1e-6))) return true;
+    if (e.vertices.length >= 16) {
+      const cosMaxTurn = Math.cos((20 * Math.PI) / 180);
+      let smoothCount = 0;
+      const n = e.vertices.length;
+      for (let i = 0; i < n; i++) {
+        const p0 = e.vertices[(i - 1 + n) % n];
+        const p1 = e.vertices[i];
+        const p2 = e.vertices[(i + 1) % n];
+        const ax = p1.x - p0.x, ay = p1.y - p0.y;
+        const bx = p2.x - p1.x, by = p2.y - p1.y;
+        const la = Math.hypot(ax, ay), lb = Math.hypot(bx, by);
+        if (la > 1e-6 && lb > 1e-6) {
+          const cos = (ax * bx + ay * by) / (la * lb);
+          if (cos > cosMaxTurn && cos < 1 - 1e-8) smoothCount++;
+        }
+      }
+      if (smoothCount >= 8) return true;
+    }
+    return false;
+  };
+  const isValidBooleanLoop = (loop: readonly Point2D[], hasCurvedSource: boolean): boolean => {
     if (loop.length < 3) return false;
     const area = Math.abs(polygonSignedArea(loop));
-    if (area < 1e-3) return false;
-    if (area < 0.02) {
-      const perim = polylinePerimeter(loop, true);
-      if (perim > 1e-9 && (2 * area) / perim < 0.05) return false;
+    if (area < 1e-6) return false;
+    if (hasCurvedSource) {
+      if (area < 1e-3) return false;
+      if (area < 0.02) {
+        const perim = polylinePerimeter(loop, true);
+        if (perim > 1e-9 && (2 * area) / perim < 0.05) return false;
+      }
     }
     return true;
   };
@@ -4487,7 +4586,8 @@ export function prepareAiForLaser(
     for (const item of cutClosed) {
       const s = sampleEntityPoints(item.entity, Math.min(0.01, sampleTol * 0.5));
       if (s.closed && s.pts.length >= 3 && hasSelfIntersection(s.pts, true)) {
-        const fixedLoops = booleanLoops2D([s.pts], [], 'union').filter(isValidBooleanLoop);
+        const curvedSrc = entityHasCurvedSource(item.entity);
+        const fixedLoops = booleanLoops2D([s.pts], [], 'union').filter((loop) => isValidBooleanLoop(loop, curvedSrc));
         if (fixedLoops.length > 0) {
           selfIntersectionsRepaired++;
           for (const loop of fixedLoops) {
@@ -4573,7 +4673,8 @@ export function prepareAiForLaser(
           const next = booleanLoops2D(acc, [loopData[cluster[k]].pts], 'union');
           if (next.length > 0) acc = next;
         }
-        const validAcc = acc.filter(isValidBooleanLoop);
+        const clusterCurved = cluster.some((idx) => entityHasCurvedSource(loopData[idx].item.entity));
+        const validAcc = acc.filter((loop) => isValidBooleanLoop(loop, clusterCurved));
         if (validAcc.length > 0) {
           mergedOverlapGroups++;
           const baseItem = loopData[cluster[0]].item;
@@ -4713,7 +4814,9 @@ export function prepareAiForLaser(
               bridgedLoops = booleanLoops2D(bridgedLoops, [br], 'subtract');
               if (bridgedLoops.length === 0) break;
             }
-            bridgedLoops = bridgedLoops.filter(isValidBooleanLoop);
+            const bridgeCurved =
+              entityHasCurvedSource(hole.entity) || islandIdxs.some((iIdx) => entityHasCurvedSource(hierarchy[iIdx].entity));
+            bridgedLoops = bridgedLoops.filter((loop) => isValidBooleanLoop(loop, bridgeCurved));
             if (bridgedLoops.length > 0) {
               // Verify actual physical neck width across ALL placed bridges (both 1-bridge C-cutouts
               // and 2+-bridge split cutouts) against requested bridgeWidthMm.

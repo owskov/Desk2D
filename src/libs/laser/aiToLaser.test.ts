@@ -2997,7 +2997,7 @@ describe('AI-to-Laser Studio Engine (aiToLaser.ts)', () => {
     }
     expect(maxHugeErr).toBeLessThanOrEqual(0.005);
     const heSvg = writeAiLaserSvg(heRes);
-    expect(heSvg).toMatch(/A10000 5000 0 1 1/);
+    expect(heSvg).toMatch(/A10000 5000 0 0 1/);
 
     // 64. Neon R18 P2-3: Multi-turn ellipse (startAngle=0, endAngle=2*PI+0.05) is treated as full closed ellipse within tol=0.01!
     const multiTurnDoc = createBlankDocument('MultiTurnEllipse', 'mm');
@@ -3051,5 +3051,178 @@ describe('AI-to-Laser Studio Engine (aiToLaser.ts)', () => {
     const c5Res = prepareAiForLaser(coarse5Doc, { ...getAiLaserPreset('auto'), openOutsideAction: 'keep-cut' });
     expect(c5Res.ready).toBe(true);
     expect(c5Res.cutEntities.length).toBe(5);
+
+    // 66. Sol R19 P2-1 + Neon R19 P1-1: SVG analytic A arcs split into <= 90 deg segments with 6-decimal precision,
+    // eliminating the W3C F.6.5 180 deg antipodal sqrt(1 - lambda) singularity across rotated ellipses & 180 deg arcs!
+    const evalSvgArcMaxErr = (svg: string, expectedPointAt: (p: { x: number; y: number }) => number): number => {
+      const m = svg.match(/<path d="([^"]+)"/);
+      expect(m).toBeTruthy();
+      const dStr = m![1];
+      const tokens = dStr.match(/[MLAZ]|-?\d+(?:\.\d+)?/g) ?? [];
+      let idx = 0;
+      let cx = 0, cy = 0;
+      let maxErr = 0;
+      while (idx < tokens.length) {
+        const cmd = tokens[idx++];
+        if (cmd === 'M') {
+          cx = Number(tokens[idx++]);
+          cy = Number(tokens[idx++]);
+          maxErr = Math.max(maxErr, expectedPointAt({ x: cx, y: cy }));
+        } else if (cmd === 'A') {
+          let rx = Math.abs(Number(tokens[idx++]));
+          let ry = Math.abs(Number(tokens[idx++]));
+          const phi = (Number(tokens[idx++]) * Math.PI) / 180;
+          const fa = Number(tokens[idx++]);
+          const fs = Number(tokens[idx++]);
+          const x2 = Number(tokens[idx++]);
+          const y2 = Number(tokens[idx++]);
+          // W3C SVG F.6.5 endpoint-to-center conversion
+          const cosP = Math.cos(phi), sinP = Math.sin(phi);
+          const dx2 = (cx - x2) * 0.5, dy2 = (cy - y2) * 0.5;
+          const x1p = cosP * dx2 + sinP * dy2;
+          const y1p = -sinP * dx2 + cosP * dy2;
+          const lam = (x1p * x1p) / (rx * rx) + (y1p * y1p) / (ry * ry);
+          if (lam > 1) { const s = Math.sqrt(lam); rx *= s; ry *= s; }
+          const num = Math.max(0, rx * rx * ry * ry - rx * rx * y1p * y1p - ry * ry * x1p * x1p);
+          const den = rx * rx * y1p * y1p + ry * ry * x1p * x1p;
+          const k = (fa === fs ? -1 : 1) * Math.sqrt(den > 0 ? num / den : 0);
+          const cxp = (k * rx * y1p) / ry;
+          const cyp = (-k * ry * x1p) / rx;
+          const centerX = cosP * cxp - sinP * cyp + (cx + x2) * 0.5;
+          const centerY = sinP * cxp + cosP * cyp + (cy + y2) * 0.5;
+          const vecAng = (ux: number, uy: number, vx: number, vy: number) => {
+            const dot = (ux * vx + uy * vy) / (Math.hypot(ux, uy) * Math.hypot(vx, vy));
+            const ang = Math.acos(Math.max(-1, Math.min(1, dot)));
+            return ux * vy - uy * vx < 0 ? -ang : ang;
+          };
+          const ux = (x1p - cxp) / rx, uy = (y1p - cyp) / ry;
+          const vx = (-x1p - cxp) / rx, vy = (-y1p - cyp) / ry;
+          const t1 = vecAng(1, 0, ux, uy);
+          let dt = vecAng(ux, uy, vx, vy);
+          if (fs === 0 && dt > 0) dt -= Math.PI * 2;
+          if (fs === 1 && dt < 0) dt += Math.PI * 2;
+          for (let s = 1; s <= 16; s++) {
+            const t = t1 + (dt * s) / 16;
+            const lx = rx * Math.cos(t), ly = ry * Math.sin(t);
+            const px = centerX + cosP * lx - sinP * ly;
+            const py = centerY + sinP * lx + cosP * ly;
+            maxErr = Math.max(maxErr, expectedPointAt({ x: px, y: py }));
+          }
+          cx = x2; cy = y2;
+        }
+      }
+      return maxErr;
+    };
+    for (const [rx, ry, rot] of [[100, 50, 0.3], [500, 200, 0.27], [20, 500, 0.4]] as const) {
+      const rotEllDoc = createBlankDocument('RotEllSvg', 'mm');
+      rotEllDoc.entities = [
+        {
+          id: createId(), type: 'ellipse', layer: '0', color: '#ef4444', linetype: 'CONTINUOUS', lineweight: 0.1, ltscale: 1, visible: true,
+          center: { x: 0, y: 0 }, rx, ry, rotation: rot,
+        },
+      ];
+      const rotRes = prepareAiForLaser(rotEllDoc, { ...getAiLaserPreset('exact-curves'), outputFormat: 'svg', curveToleranceMm: 0.005 });
+      const rotSvg = writeAiLaserSvg(rotRes);
+      const cosR = Math.cos(rot), sinR = Math.sin(rot);
+      const err = evalSvgArcMaxErr(rotSvg, (p) => {
+        const lx = cosR * p.x + sinR * p.y;
+        const ly = -sinR * p.x + cosR * p.y;
+        const t = Math.atan2(ly / ry, lx / rx);
+        return Math.hypot(lx - rx * Math.cos(t), ly - ry * Math.sin(t));
+      });
+      expect(err).toBeLessThan(0.0005);
+    }
+    const semiArcDoc = createBlankDocument('SemiArcSvg', 'mm');
+    semiArcDoc.entities = [
+      {
+        id: createId(), type: 'arc', layer: '0', color: '#ef4444', linetype: 'CONTINUOUS', lineweight: 0.1, ltscale: 1, visible: true,
+        center: { x: 0, y: 0 }, radius: 500, startAngle: 0.27, endAngle: 0.27 + Math.PI, clockwise: false,
+      },
+    ];
+    const semiArcRes = prepareAiForLaser(semiArcDoc, { ...getAiLaserPreset('exact-curves'), outputFormat: 'svg', openOutsideAction: 'keep-cut' });
+    const semiArcErr = evalSvgArcMaxErr(writeAiLaserSvg(semiArcRes), (p) => Math.abs(Math.hypot(p.x, p.y) - 500));
+    expect(semiArcErr).toBeLessThan(0.0005);
+
+    // 67. Sol R19 P2-2: Genuine small straight-polygon face (0.0144 mm^2) in self-intersection repair is PRESERVED!
+    const smallBowtieDoc = createBlankDocument('StraightSmallBowtie', 'mm');
+    smallBowtieDoc.entities = [
+      {
+        id: createId(), type: 'polyline', layer: '0', color: '#ef4444', linetype: 'CONTINUOUS', lineweight: 0.1, ltscale: 1, visible: true, closed: true,
+        vertices: [{ x: -0.12, y: -0.12 }, { x: 10, y: 10 }, { x: -10, y: 10 }, { x: 0.12, y: -0.12 }],
+      },
+    ];
+    const sbTinyRes = prepareAiForLaser(smallBowtieDoc, {
+      ...getAiLaserPreset('exact-curves'),
+      repairSelfIntersections: true,
+      removeMicroSegmentsMm: 0,
+      mergeOverlappingCuts: 'off',
+      minFeatureMm: 0,
+      minWebMm: 0,
+    });
+    expect(sbTinyRes.ready).toBe(true);
+    expect(sbTinyRes.stats.selfIntersectionsRepaired).toBe(1);
+    expect(sbTinyRes.cutEntities.length).toBe(2);
+
+    // 68. Neon R19 P2-1: Joined open cubic Bezier quarter-arcs on a native Circle deduplicate identically to single Bezier!
+    const joinedBezDoc = createBlankDocument('CirclePlusJoinedBeziers', 'mm');
+    joinedBezDoc.entities = [
+      { id: createId(), type: 'circle', layer: '0', color: '#ef4444', linetype: 'CONTINUOUS', lineweight: 0.1, ltscale: 1, visible: true, center: { x: 0, y: 0 }, radius: 250 },
+      {
+        id: createId(), type: 'spline', layer: '0', color: '#ef4444', linetype: 'CONTINUOUS', lineweight: 0.1, ltscale: 1, visible: true,
+        mode: 'cv', degree: 3, closed: false, knots: [0, 0, 0, 0, 1, 1, 1, 1],
+        points: [{ x: 250, y: 0 }, { x: 250, y: k250 }, { x: k250, y: 250 }, { x: 0, y: 250 }],
+      },
+      {
+        id: createId(), type: 'spline', layer: '0', color: '#ef4444', linetype: 'CONTINUOUS', lineweight: 0.1, ltscale: 1, visible: true,
+        mode: 'cv', degree: 3, closed: false, knots: [0, 0, 0, 0, 1, 1, 1, 1],
+        points: [{ x: 0, y: 250 }, { x: -k250, y: 250 }, { x: -250, y: k250 }, { x: -250, y: 0 }],
+      },
+    ];
+    const jbRes = prepareAiForLaser(joinedBezDoc, getAiLaserPreset('auto'));
+    expect(jbRes.ready).toBe(true);
+    expect(jbRes.cutEntities.length).toBe(1);
+    expect(jbRes.scoreEntities.length).toBe(0);
+    expect(jbRes.stats.duplicatesRemoved).toBe(1);
+
+    // 69. Neon R19 P2-2: Freshly sampled parametric curves skip cleanMicroSegments(0.02) so curveToleranceMm = 0.005 holds!
+    const thinEllDoc = createBlankDocument('ThinEllipse005', 'mm');
+    thinEllDoc.entities = [
+      {
+        id: createId(), type: 'ellipse', layer: '0', color: '#ef4444', linetype: 'CONTINUOUS', lineweight: 0.1, ltscale: 1, visible: true,
+        center: { x: 0, y: 0 }, rx: 10, ry: 0.1, rotation: 0,
+      },
+    ];
+    const teRes = prepareAiForLaser(thinEllDoc, { ...getAiLaserPreset('auto'), curveToleranceMm: 0.005 });
+    let maxThinErr = 0;
+    for (let i = 0; i < 64; i++) {
+      const a = (Math.PI * 2 * i) / 64;
+      const d = distToFittedPolyline({ x: 10 * Math.cos(a), y: 0.1 * Math.sin(a) }, teRes.cutEntities[0]);
+      if (d > maxThinErr) maxThinErr = d;
+    }
+    expect(maxThinErr).toBeLessThanOrEqual(0.005);
+
+    const tightUTurnDoc = createBlankDocument('TightUTurn005', 'mm');
+    tightUTurnDoc.entities = [
+      {
+        id: createId(), type: 'spline', layer: '0', color: '#ef4444', linetype: 'CONTINUOUS', lineweight: 0.1, ltscale: 1, visible: true,
+        mode: 'cv', degree: 3, closed: false, knots: [0, 0, 0, 0, 1, 1, 1, 1],
+        points: [{ x: 0, y: 0 }, { x: 1, y: 0 }, { x: 1, y: 0.1 }, { x: 0, y: 0.1 }],
+      },
+    ];
+    const tuRes = prepareAiForLaser(tightUTurnDoc, {
+      ...getAiLaserPreset('auto'),
+      curveToleranceMm: 0.005,
+      openOutsideAction: 'keep-cut',
+      closeMicroGapMm: 0,
+    });
+    let maxTuErr = 0;
+    for (let i = 0; i <= 40; i++) {
+      const t = i / 40, mt = 1 - t;
+      const x = 3 * mt * mt * t + 3 * mt * t * t;
+      const y = 3 * mt * t * t * 0.1 + t * t * t * 0.1;
+      const d = distToFittedPolyline({ x, y }, tuRes.cutEntities[0]);
+      if (d > maxTuErr) maxTuErr = d;
+    }
+    expect(maxTuErr).toBeLessThanOrEqual(0.005);
   });
 });

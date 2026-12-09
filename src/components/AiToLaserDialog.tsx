@@ -325,7 +325,11 @@ export function AiToLaserDialog(props: AiToLaserDialogProps): React.ReactElement
     ];
   }, [da]);
 
-  const configKey = JSON.stringify({ ...options, outputFormat: undefined, uiLang });
+  const configKey = JSON.stringify({
+    ...options,
+    outputFormat: options.curveMode === 'exact' ? options.outputFormat : undefined,
+    uiLang,
+  });
   const outputKey = options.outputFormat;
 
   const renderDetails = useCallback(
