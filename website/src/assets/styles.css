@@ -1369,6 +1369,11 @@ a.yt-card:hover .yt-thumb__badge--play {
 .cookie-dialog__policy { font-size: 0.8125rem; }
 
 /* Responsive reflow: no horizontal overflow at 320px */
+@media (max-width: 1420px) {
+  .topbar__inner { gap: var(--nds-space-2) var(--nds-space-3); }
+  .topbar__nav { gap: var(--nds-space-1) var(--nds-space-3); }
+  .brand-lockup__ver { display: none; }
+}
 @media (max-width: 1080px) {
   .band__layout { grid-template-columns: minmax(0, 1fr); }
   .band__index { grid-column: auto; position: static; }
