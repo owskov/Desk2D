@@ -4254,5 +4254,156 @@ describe('AI-to-Laser Studio Engine (aiToLaser.ts)', () => {
     expect(boRes.ready).toBe(true);
     expect(boRes.cutEntities.length).toBe(2);
     expect(boRes.stats.openCutsAfter).toBe(0);
+
+    // 104. Sol R28 P1-1: Large-coordinate (X=1e9) shallow bowtie crossing is still detected & repaired cleanly!
+    for (const repair of [true, false] as const) {
+      const farBowDoc = createBlankDocument('SolR28FarShallowBowtie', 'mm');
+      farBowDoc.entities = [
+        {
+          id: createId(), type: 'polyline', layer: '0', color: '#ef4444', linetype: 'CONTINUOUS',
+          lineweight: 0.1, ltscale: 1, visible: true, closed: true,
+          vertices: [
+            { x: 1_000_000_000, y: 0 },
+            { x: 1_000_001_000, y: 0.3 },
+            { x: 1_000_000_000, y: 0.3 },
+            { x: 1_000_001_000, y: 0 },
+          ],
+        },
+      ];
+      const fbRes = prepareAiForLaser(farBowDoc, {
+        ...getAiLaserPreset('auto'),
+        repairSelfIntersections: repair,
+        minFeatureMm: 0,
+        minWebMm: 0,
+      });
+      expect(fbRes.stats.selfIntersectionsBefore).toBe(1);
+      if (repair) {
+        expect(fbRes.ready).toBe(true);
+        expect(fbRes.stats.selfIntersectionsRepaired).toBe(1);
+        expect(fbRes.cutEntities.length).toBe(2);
+      } else {
+        expect(fbRes.ready).toBe(false);
+        expect(fbRes.stats.selfIntersectionsAfter).toBe(1);
+      }
+    }
+
+    // 105. Sol R28 P2-1: Narrow-tip (0.04 mm & 0.01 mm) exact closed outline with shared right wall preserves tip
+    // under both removeDuplicates=false/true and reversed directions!
+    for (const tipGap of [0.04, 0.01] as const) {
+      for (const removeDups of [false, true] as const) {
+        for (const reverseDir of [false, true] as const) {
+          const narrowWedgeDoc = createBlankDocument('SolR28NarrowWedge', 'mm');
+          const vertsA = [{ x: 0, y: 0 }, { x: 50, y: 0 }, { x: 50, y: 50 }, { x: 0, y: 50 }, { x: 0, y: tipGap }];
+          const vertsD = [{ x: 50, y: 10 }, { x: 50, y: 40 }, { x: 90, y: 40 }, { x: 90, y: 0 }, { x: 50, y: 0 }];
+          narrowWedgeDoc.entities = [
+            {
+              id: createId(), type: 'polyline', layer: '0', color: '#ef4444', linetype: 'CONTINUOUS',
+              lineweight: 0.1, ltscale: 1, visible: true, closed: false,
+              vertices: reverseDir ? vertsA.slice().reverse() : vertsA,
+            },
+            reverseDir ? mkLine(-10, tipGap * 0.5, 0, tipGap) : mkLine(0, tipGap, -10, tipGap * 0.5),
+            reverseDir ? mkLine(0, 0, -10, tipGap * 0.5) : mkLine(-10, tipGap * 0.5, 0, 0),
+            {
+              id: createId(), type: 'polyline', layer: '0', color: '#ef4444', linetype: 'CONTINUOUS',
+              lineweight: 0.1, ltscale: 1, visible: true, closed: false,
+              vertices: reverseDir ? vertsD.slice().reverse() : vertsD,
+            },
+          ];
+          const nwRes = prepareAiForLaser(narrowWedgeDoc, {
+            ...exactKeepOpts,
+            removeDuplicates: removeDups,
+            removeMicroSegmentsMm: 0,
+          });
+          expect(nwRes.ready).toBe(true);
+          expect(nwRes.cutEntities.length).toBe(2);
+          expect(nwRes.stats.openCutsAfter).toBe(0);
+          const hasTip = nwRes.cutEntities.some(
+            (e) =>
+              e.type === 'polyline' &&
+              e.closed &&
+              e.vertices.some((v) => Math.hypot(v.x + 10, v.y - tipGap * 0.5) < 1e-3),
+          );
+          expect(hasTip).toBe(true);
+        }
+      }
+    }
+
+    // 106. Neon R28 P1-1: General N-component ring cycle check (3-box & 4-box rings close cleanly,
+    // while hanging solo stems/chains remain strictly blocked!)
+    const ring3Doc = createBlankDocument('NeonR28Ring3', 'mm');
+    ring3Doc.entities = [
+      mkLine(0, 0, 40, 0), mkLine(40, 0, 40, 40), mkLine(40, 40, 0, 40), mkLine(0, 40, 0, 0),
+      mkLine(80, 0, 120, 0), mkLine(120, 0, 120, 40), mkLine(120, 40, 80, 40), mkLine(80, 40, 80, 0),
+      mkLine(40, 80, 80, 80), mkLine(80, 80, 80, 120), mkLine(80, 120, 40, 120), mkLine(40, 120, 40, 80),
+      mkLine(40, 0, 79.9, 0),
+      mkLine(80, 40, 80, 79.9),
+      mkLine(40, 80, 40, 40.1),
+    ];
+    const r3Exact = prepareAiForLaser(ring3Doc, exactKeepOpts);
+    expect(r3Exact.ready).toBe(true);
+    expect(r3Exact.cutEntities.length).toBe(4);
+    expect(r3Exact.stats.openCutsAfter).toBe(0);
+
+    const ring4Doc = createBlankDocument('NeonR28Ring4', 'mm');
+    ring4Doc.entities = [
+      mkLine(0, 0, 30, 0), mkLine(30, 0, 30, 30), mkLine(30, 30, 0, 30), mkLine(0, 30, 0, 0),
+      mkLine(60, 0, 90, 0), mkLine(90, 0, 90, 30), mkLine(90, 30, 60, 30), mkLine(60, 30, 60, 0),
+      mkLine(60, 60, 90, 60), mkLine(90, 60, 90, 90), mkLine(90, 90, 60, 90), mkLine(60, 90, 60, 60),
+      mkLine(0, 60, 30, 60), mkLine(30, 60, 30, 90), mkLine(30, 90, 0, 90), mkLine(0, 90, 0, 60),
+      mkLine(30, 0, 59.9, 0),
+      mkLine(90, 30, 90, 59.9),
+      mkLine(60, 90, 30.1, 90),
+      mkLine(0, 60, 0, 30.1),
+    ];
+    const r4Exact = prepareAiForLaser(ring4Doc, exactKeepOpts);
+    expect(r4Exact.ready).toBe(true);
+    expect(r4Exact.cutEntities.length).toBe(5);
+    expect(r4Exact.stats.openCutsAfter).toBe(0);
+
+    // 107. Neon R28 P1-2: Outer fixed-point loop retries Pass 0/1 merges unlocked by Pass 1/Pass 2 unification!
+    const p1UnlocksP0Doc = createBlankDocument('NeonR28Pass1UnlocksP0', 'mm');
+    p1UnlocksP0Doc.entities = [
+      mkLine(0, 0, 40, 0), mkLine(40, 0, 40, 40), mkLine(40, 40, 0, 40), mkLine(0, 40, 0, 0),
+      mkLine(80.02, 0, 120, 0), mkLine(120, 0, 120, 40), mkLine(120, 40, 80, 40), mkLine(80, 40, 80, 0.02),
+      mkLine(40, 0, 79.90, 0),
+      mkLine(40.08, 40, 79.92, 40),
+    ];
+    const p1p0Res = prepareAiForLaser(p1UnlocksP0Doc, exactKeepOpts);
+    expect(p1p0Res.ready).toBe(true);
+    expect(p1p0Res.cutEntities.length).toBe(3);
+    expect(p1p0Res.stats.openCutsAfter).toBe(0);
+
+    const p2UnlocksP1Doc = createBlankDocument('NeonR28Pass2UnlocksP1', 'mm');
+    p2UnlocksP1Doc.entities = [
+      mkLine(0, 0, 40, 0), mkLine(40, 0, 40, 30), mkLine(40, 30, 40, 40), mkLine(40, 40, 0, 40), mkLine(0, 40, 0, 0),
+      mkLine(80, 0, 120, 0), mkLine(120, 0, 120, 40), mkLine(120, 40, 80, 40), mkLine(80, 40, 80, 0),
+      mkLine(40, 40, 80, 40.06), mkLine(40, 30, 80, 39.94),
+      mkLine(40, 0, 79.90, 0),
+    ];
+    const p2p1Res = prepareAiForLaser(p2UnlocksP1Doc, exactKeepOpts);
+    expect(p2p1Res.ready).toBe(true);
+    expect(p2p1Res.cutEntities.length).toBe(4);
+    expect(p2p1Res.stats.openCutsAfter).toBe(0);
+
+    // 108. Neon R28 P2-1: Phase 2 re-joining collinear-split fragments of a single original entity never reports
+    // "Joined 1 loose segment" (and stays order-independent for end-aligned sub-duplicates!)
+    for (const pair of [
+      [mkLine(0, 0, 20, 0), mkLine(5, 0, 15, 0)],
+      [mkLine(0, 0, 20, 0), mkLine(10, 0, 20, 0)],
+      [mkLine(10, 0, 20, 0), mkLine(0, 0, 20, 0)],
+    ]) {
+      const dupLineDoc = createBlankDocument('NeonR28Phase2SplitDup', 'mm');
+      dupLineDoc.entities = pair;
+      const dlRes = prepareAiForLaser(dupLineDoc, {
+        ...getAiLaserPreset('exact-curves'),
+        joinToleranceMm: 0.2,
+        openOutsideAction: 'keep-cut',
+        minFeatureMm: 0,
+        minWebMm: 0,
+      });
+      expect(dlRes.stats.joinedSegments).toBe(0);
+      expect(dlRes.stats.duplicatesRemoved).toBe(1);
+      expect(dlRes.notes.some((n) => /Joined 1 loose segment/i.test(n))).toBe(false);
+    }
   });
 });

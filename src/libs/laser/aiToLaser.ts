@@ -998,21 +998,35 @@ function segIntersectPoint(a: Point2D, b: Point2D, c: Point2D, d: Point2D): Poin
     Math.abs(a.x), Math.abs(a.y), Math.abs(b.x), Math.abs(b.y),
     Math.abs(c.x), Math.abs(c.y), Math.abs(d.x), Math.abs(d.y),
   );
+  // First-order IEEE-754 backward rounding bound for coordinates of magnitude `coordScale` (~64 ulps):
+  // keeps rotation/translation noise on collinear shared edges below threshold WITHOUT turning `coordScale`
+  // into an angular rejection threshold that would suppress genuine shallow crossings at large coordinates!
+  const uCoord = 64 * Number.EPSILON * coordScale;
   const denom = dx1 * dy2 - dy1 * dx2;
-  // Scale- and coordinate-magnitude-invariant collinearity guard (prevents IEEE-754 rotation/translation
-  // rounding noise on shared collinear edges from producing false interior crossings!)
-  if (Math.abs(denom) <= len1 * len2 * Math.max(1e-9, 1e-12 * coordScale)) return null;
+  const denomEps = len1 * len2 * 1e-9 + 2 * (len1 + len2) * uCoord;
+  if (Math.abs(denom) <= denomEps) return null;
   // Strict proper-crossing orientation check: endpoints of each segment must straddle the other segment's
-  // infinite line by strictly more than floating-point rounding noise on both sides!
-  const perpEps = Math.max(1e-9, 1e-11 * coordScale);
-  const pc = (dx1 * (c.y - a.y) - dy1 * (c.x - a.x)) / len1;
-  const pd = (dx1 * (d.y - a.y) - dy1 * (d.x - a.x)) / len1;
-  if (!((pc > perpEps && pd < -perpEps) || (pc < -perpEps && pd > perpEps))) return null;
-  const pa = (dx2 * (a.y - c.y) - dy2 * (a.x - c.x)) / len2;
-  const pb = (dx2 * (b.y - c.y) - dy2 * (b.x - c.x)) / len2;
-  if (!((pa > perpEps && pb < -perpEps) || (pa < -perpEps && pb > perpEps))) return null;
-  const t = ((c.x - a.x) * dy2 - (c.y - a.y) * dx2) / denom;
-  const u = ((c.x - a.x) * dy1 - (c.y - a.y) * dx1) / denom;
+  // infinite line by strictly more than the exact lever-arm floating-point perturbation bound on both sides!
+  const acx = c.x - a.x;
+  const acy = c.y - a.y;
+  const adx = d.x - a.x;
+  const ady = d.y - a.y;
+  const pc = (dx1 * acy - dy1 * acx) / len1;
+  const pd = (dx1 * ady - dy1 * adx) / len1;
+  const perpEpsC = 1e-9 + 2 * (1 + Math.hypot(acx, acy) / len1) * uCoord;
+  const perpEpsD = 1e-9 + 2 * (1 + Math.hypot(adx, ady) / len1) * uCoord;
+  if (!((pc > perpEpsC && pd < -perpEpsD) || (pc < -perpEpsC && pd > perpEpsD))) return null;
+  const cax = a.x - c.x;
+  const cay = a.y - c.y;
+  const cbx = b.x - c.x;
+  const cby = b.y - c.y;
+  const pa = (dx2 * cay - dy2 * cax) / len2;
+  const pb = (dx2 * cby - dy2 * cbx) / len2;
+  const perpEpsA = 1e-9 + 2 * (1 + Math.hypot(cax, cay) / len2) * uCoord;
+  const perpEpsB = 1e-9 + 2 * (1 + Math.hypot(cbx, cby) / len2) * uCoord;
+  if (!((pa > perpEpsA && pb < -perpEpsB) || (pa < -perpEpsA && pb > perpEpsB))) return null;
+  const t = (acx * dy2 - acy * dx2) / denom;
+  const u = (acx * dy1 - acy * dx1) / denom;
   if (t > 1e-6 && t < 1 - 1e-6 && u > 1e-6 && u < 1 - 1e-6) {
     return { x: a.x + t * dx1, y: a.y + t * dy1 };
   }
@@ -2231,6 +2245,7 @@ function joinOpenEntities(
     prevB: PolylineVertex,
     nextA: PolylineVertex,
     nextB: PolylineVertex,
+    strictExactColTol = false,
   ): boolean => {
     const bPrev = Math.abs(prevA.bulge ?? 0);
     const bNext = Math.abs(nextA.bulge ?? 0);
@@ -2239,7 +2254,10 @@ function joinOpenEntities(
       const tOut = segTangent(nextA, nextB, false);
       if (!tIn || !tOut) return false;
       if (tIn.x * tOut.x + tIn.y * tOut.y > -0.9999) return false;
-      const colTol = Math.min(tolMm * 0.5, 0.02);
+      // Inside Phase-1 DCEL 2-core (`strictExactColTol`), exact vertex-to-vertex junctions match
+      // `checkSelfIntersection`'s 1e-3 mm hairpin retrace threshold (preserving sharp exact V-tips down to 0.005 mm);
+      // Phase-2 open chaining keeps `min(tolMm * 0.5, 0.02)` so peeled jittered duplicate stems never fold!
+      const colTol = strictExactColTol && dist(prevB, nextA) <= 1e-4 ? 1e-3 : Math.min(tolMm * 0.5, 0.02);
       const midNext = { x: (nextA.x + nextB.x) * 0.5, y: (nextA.y + nextB.y) * 0.5 };
       const midPrev = { x: (prevA.x + prevB.x) * 0.5, y: (prevA.y + prevB.y) * 0.5 };
       return (
@@ -2683,8 +2701,13 @@ function joinOpenEntities(
           const h = j * 2 + (useStart ? 0 : 1);
           if (visitedHalf[h]) return false;
           const walkJ = useStart ? rawJ : reversePolylineVertices(rawJ);
-          if (isCollinearBacktrack(cur.prevA, cur.prevB, walkJ[0], walkJ[1])) return false;
           const farPt = walkJ[walkJ.length - 1];
+          const exactBridgeTol = Math.min(tolMm, 1e-4);
+          const isExactVTipClose =
+            dist(cur.pt, walkJ[0]) <= exactBridgeTol &&
+            dist(farPt, epSelf.end) <= exactBridgeTol &&
+            dist(farPt, cur.prevA) > 2e-3;
+          if (!isExactVTipClose && isCollinearBacktrack(cur.prevA, cur.prevB, walkJ[0], walkJ[1])) return false;
           if (dist(farPt, epSelf.end) <= tolMm && dist(farPt, epSelf.end) < dist(farPt, epSelf.start)) {
             return true;
           }
@@ -2838,15 +2861,61 @@ function joinOpenEntities(
         exactAdj.get(u)!.add(idx);
         exactAdj.get(v)!.add(idx);
       }
+      // Compute plain exact-topology 2-core (peeling ONLY exact degree-1 nodes without near-duplicate collapsing)
+      // so edges belonging to an exact closed cycle (e.g. narrow 0.04 mm wedge tips or fine exact slots) are
+      // NEVER falsely grouped as near-duplicate stems and peeled away!
+      const exactTwoCoreEdges = new Set<number>(exactCoreEdges);
+      const exactDegTmp = new Map<number, number>();
+      for (const [node, inc] of exactAdj.entries()) exactDegTmp.set(node, inc.size);
+      const twoCoreQueue: number[] = [];
+      for (const [node, deg] of exactDegTmp.entries()) {
+        if (deg === 1) twoCoreQueue.push(node);
+      }
+      while (twoCoreQueue.length > 0) {
+        const node = twoCoreQueue.pop()!;
+        if ((exactDegTmp.get(node) ?? 0) !== 1) continue;
+        for (const eIdx of exactAdj.get(node) ?? []) {
+          if (!exactTwoCoreEdges.has(eIdx)) continue;
+          exactTwoCoreEdges.delete(eIdx);
+          const u = edgeU.get(eIdx)!;
+          const v = edgeV.get(eIdx)!;
+          const other = u === node ? v : u;
+          exactDegTmp.set(node, 0);
+          const nd = (exactDegTmp.get(other) ?? 0) - 1;
+          exactDegTmp.set(other, nd);
+          if (nd === 1) twoCoreQueue.push(other);
+        }
+      }
+      const isSharpExactVTipPair = (eA: number, eB: number): boolean => {
+        const uA = edgeU.get(eA)!;
+        const vA = edgeV.get(eA)!;
+        const uB = edgeU.get(eB)!;
+        const vB = edgeV.get(eB)!;
+        let otherA = -1;
+        let otherB = -1;
+        if (uA === uB) { otherA = vA; otherB = vB; }
+        else if (uA === vB) { otherA = vA; otherB = uB; }
+        else if (vA === uB) { otherA = uA; otherB = vB; }
+        else if (vA === vB) { otherA = uA; otherB = uB; }
+        return (
+          otherA >= 0 &&
+          otherB >= 0 &&
+          otherA !== otherB &&
+          (exactAdj.get(otherA)?.size ?? 0) >= 2 &&
+          (exactAdj.get(otherB)?.size ?? 0) >= 2
+        );
+      };
       // Group physically near-duplicate open edges (e.g. jittered double-stroked stems whose endpoints differ by
       // > exactTol but <= tolMm) so their tips cannot qualify each other as independent fuzzy neighbors during
-      // Tier-1 dead-end peeling, while preserving distinct nearby walls of closed contours!
+      // Tier-1 dead-end peeling, while preserving exact closed cycles and sharp V-tip boundary wedges!
       const physDupGroup = new Map<number, number>();
+      const physGroupMembers = new Map<number, number[]>();
       const physGrid = new Map<string, number[]>();
       const physCell = Math.max(tolMm * 2, 1.0);
       const edgeMid = new Map<number, Point2D>();
       for (const idx of exactCanonEdges) {
         physDupGroup.set(idx, idx);
+        physGroupMembers.set(idx, [idx]);
         const ep = endpoints[idx]!;
         const mid = { x: (ep.start.x + ep.end.x) * 0.5, y: (ep.start.y + ep.end.y) * 0.5 };
         edgeMid.set(idx, mid);
@@ -2869,6 +2938,7 @@ function joinOpenEntities(
         return r;
       };
       for (const a of exactCanonEdges) {
+        if (exactTwoCoreEdges.has(a)) continue;
         const epA = endpoints[a]!;
         const midA = edgeMid.get(a)!;
         const gx = Math.floor(midA.x / physCell);
@@ -2878,7 +2948,7 @@ function joinOpenEntities(
             const cell = physGrid.get(`${gx + dx},${gy + dy}`);
             if (!cell) continue;
             for (const b of cell) {
-              if (b <= a) continue;
+              if (b <= a || exactTwoCoreEdges.has(b)) continue;
               const ra = findPhysRep(a);
               const rb = findPhysRep(b);
               if (ra === rb) continue;
@@ -2886,9 +2956,23 @@ function joinOpenEntities(
               const fwd = dist(epA.start, epB.start) <= tolMm && dist(epA.end, epB.end) <= tolMm;
               const rev = dist(epA.start, epB.end) <= tolMm && dist(epA.end, epB.start) <= tolMm;
               if (!fwd && !rev) continue;
-              if (areParallelDuplicateEdges(a, b)) {
-                physDupGroup.set(rb, ra);
+              if (!areParallelDuplicateEdges(a, b)) continue;
+              const mA = physGroupMembers.get(ra)!;
+              const mB = physGroupMembers.get(rb)!;
+              let sharpVConflict = false;
+              for (const ea of mA) {
+                for (const eb of mB) {
+                  if (isSharpExactVTipPair(ea, eb)) {
+                    sharpVConflict = true;
+                    break;
+                  }
+                }
+                if (sharpVConflict) break;
               }
+              if (sharpVConflict) continue;
+              physDupGroup.set(rb, ra);
+              mA.push(...mB);
+              physGroupMembers.delete(rb);
             }
           }
         }
@@ -3061,7 +3145,6 @@ function joinOpenEntities(
         }
         compOpenCount.push(classReps.length);
       }
-      const compRemainingOpen = compOpenCount.slice();
       const openTipClassClosed = new Uint8Array(nextTipClass);
 
       // Union-Find over Tier-1 component IDs tracking live merged connected components during Tier-2 clustering
@@ -3251,36 +3334,60 @@ function joinOpenEntities(
         if (Math.abs(x.k2 - y.k2) > 1e-9) return x.k2 - y.k2;
         return x.k3 - y.k3;
       });
-      // Symmetric cut-crossing bridge check between two distinct live merged components `mcA !== mcB`:
-      // returns true iff there exist at least 2 valid candidate merges `(rA1, rB1)` and `(rA2, rB2)` across
-      // `(mcA, mcB)` with distinct junctions on BOTH sides (`rA1 !== rA2 && rB1 !== rB2`) and disjoint unclosed
-      // open-tip classes (supporting two-way bridge cells and merged multi-part components while blocking solo
-      // dangling stems or multi-stem boxes pointing at separate unrelated boxes!).
-      const hasTwoIndependentBridgesBetween = (mcA: number, mcB: number): boolean => {
-        const valid: Array<{ rA: number; rB: number; tipClasses: number[] }> = [];
+      // General N-component cycle check for cross-component solo stems (`mcStem !== mcTarget`):
+      // returns true iff the multigraph of currently valid cross-component candidate merges contains
+      // a simple component path from `mcStem` to `mcTarget` that leaves `mcStem` at a distinct junction
+      // (`rFrom !== stemR`), enters `mcTarget` at a distinct junction (`rTo !== targetR`), never reuses an
+      // entry junction on an intermediate component, and uses strictly disjoint unclosed `openTipClassId` sets!
+      // Any N-component closed ring (2-box, 3-box, 4-box, loose-bar rings, etc.) has an alternate path and closes
+      // cleanly, while any solo stem, open chain, or tree of stems pointing at separate boxes stays blocked!
+      const hasAlternateComponentPath = (stemR: number, targetR: number): boolean => {
+        const mcStem = clusterMergedComp(stemR);
+        const mcTarget = clusterMergedComp(targetR);
+        if (mcStem < 0 || mcTarget < 0 || mcStem === mcTarget) return false;
+        const baseTipClasses = new Set<number>();
+        for (const tip of clusterOpenTips[stemR]) {
+          const tc = openTipClassId[tip];
+          if (tc >= 0 && !openTipClassClosed[tc]) baseTipClasses.add(tc);
+        }
+        for (const tip of clusterOpenTips[targetR]) {
+          const tc = openTipClassId[tip];
+          if (tc >= 0 && !openTipClassClosed[tc]) baseTipClasses.add(tc);
+        }
+        if (baseTipClasses.size === 0) return false;
+
+        interface CompEdge {
+          toMc: number;
+          rFrom: number;
+          rTo: number;
+          tipClasses: number[];
+        }
+        const compAdj = new Map<number, CompEdge[]>();
+        const seenRootPair = new Set<string>();
+        const addEdge = (fromMc: number, toMc: number, rFrom: number, rTo: number, tipClasses: number[]) => {
+          let list = compAdj.get(fromMc);
+          if (!list) {
+            list = [];
+            compAdj.set(fromMc, list);
+          }
+          list.push({ toMc, rFrom, rTo, tipClasses });
+        };
+
         for (const cand of merges) {
           const r1 = findRoot(cand.a);
           const r2 = findRoot(cand.b);
           if (r1 === r2) continue;
           if (exactClosed[r1] && exactClosed[r2]) continue;
-          if (activePairs.has(pairKey(r1, r2))) continue;
+          const rk = pairKey(r1, r2);
+          if (seenRootPair.has(rk) || activePairs.has(rk)) continue;
+          seenRootPair.add(rk);
           const m1 = clusterMergedComp(r1);
           const m2 = clusterMergedComp(r2);
-          let rA = -1;
-          let rB = -1;
-          if (m1 === mcA && m2 === mcB) {
-            rA = r1;
-            rB = r2;
-          } else if (m1 === mcB && m2 === mcA) {
-            rA = r2;
-            rB = r1;
-          } else {
-            continue;
-          }
-          // Verify diameter guard still allows this candidate
+          if (m1 < 0 || m2 < 0 || m1 === m2) continue;
+          if ((r1 === stemR && r2 === targetR) || (r1 === targetR && r2 === stemR)) continue;
           let okDiam = true;
-          for (const pa of clusterMembers[rA]) {
-            for (const pb of clusterMembers[rB]) {
+          for (const pa of clusterMembers[r1]) {
+            for (const pb of clusterMembers[r2]) {
               if (dist(pa, pb) > tolMm) {
                 okDiam = false;
                 break;
@@ -3290,30 +3397,66 @@ function joinOpenEntities(
           }
           if (!okDiam) continue;
           const tcSet = new Set<number>();
-          for (const tip of clusterOpenTips[rA]) {
+          let overlapsBase = false;
+          for (const tip of clusterOpenTips[r1]) {
             const tc = openTipClassId[tip];
-            if (tc >= 0 && !openTipClassClosed[tc]) tcSet.add(tc);
+            if (tc >= 0 && !openTipClassClosed[tc]) {
+              if (baseTipClasses.has(tc)) {
+                overlapsBase = true;
+                break;
+              }
+              tcSet.add(tc);
+            }
           }
-          for (const tip of clusterOpenTips[rB]) {
+          if (overlapsBase) continue;
+          for (const tip of clusterOpenTips[r2]) {
             const tc = openTipClassId[tip];
-            if (tc >= 0 && !openTipClassClosed[tc]) tcSet.add(tc);
+            if (tc >= 0 && !openTipClassClosed[tc]) {
+              if (baseTipClasses.has(tc)) {
+                overlapsBase = true;
+                break;
+              }
+              tcSet.add(tc);
+            }
           }
-          if (tcSet.size === 0) continue;
+          if (overlapsBase || tcSet.size === 0) continue;
           const tipClasses = Array.from(tcSet);
-          for (const prev of valid) {
-            if (prev.rA === rA || prev.rB === rB) continue;
-            let disjoint = true;
-            for (const tc of tipClasses) {
-              if (prev.tipClasses.includes(tc)) {
-                disjoint = false;
+          addEdge(m1, m2, r1, r2, tipClasses);
+          addEdge(m2, m1, r2, r1, tipClasses);
+        }
+
+        if (!compAdj.has(mcStem) || !compAdj.has(mcTarget)) return false;
+
+        const visitedComps = new Set<number>([mcStem]);
+        const usedTipClasses = new Set<number>(baseTipClasses);
+        let visits = 0;
+        const MAX_VISITS = 2048;
+        const dfs = (curMc: number, enteredAt: number): boolean => {
+          if (++visits > MAX_VISITS) return false;
+          const edges = compAdj.get(curMc);
+          if (!edges) return false;
+          for (const e of edges) {
+            if (e.rFrom === enteredAt) continue;
+            if (e.toMc === mcTarget && e.rTo === targetR) continue;
+            if (visitedComps.has(e.toMc)) continue;
+            let conflict = false;
+            for (const tc of e.tipClasses) {
+              if (usedTipClasses.has(tc)) {
+                conflict = true;
                 break;
               }
             }
-            if (disjoint) return true;
+            if (conflict) continue;
+            if (e.toMc === mcTarget) return true;
+            visitedComps.add(e.toMc);
+            for (const tc of e.tipClasses) usedTipClasses.add(tc);
+            if (dfs(e.toMc, e.rTo)) return true;
+            for (const tc of e.tipClasses) usedTipClasses.delete(tc);
+            visitedComps.delete(e.toMc);
           }
-          valid.push({ rA, rB, tipClasses });
-        }
-        return false;
+          return false;
+        };
+        return dfs(mcStem, stemR);
       };
       const isCrossCompSoloStem = (stemR: number, targetR: number): boolean => {
         if (exactClosed[stemR] || clusterPhysGroups[stemR].size !== 1 || clusterOpenTips[stemR].length === 0) return false;
@@ -3322,7 +3465,7 @@ function joinOpenEntities(
         const mcStem = clusterMergedComp(stemR);
         const mcTarget = clusterMergedComp(targetR);
         if (mcStem < 0 || mcTarget < 0 || mcStem === mcTarget) return false;
-        return !hasTwoIndependentBridgesBetween(mcStem, mcTarget);
+        return !hasAlternateComponentPath(stemR, targetR);
       };
       const tryExecuteMerge = (m: (typeof merges)[number], prio3Stage: 0 | 1 | 2): boolean => {
         const ra = findRoot(m.a);
@@ -3396,7 +3539,6 @@ function joinOpenEntities(
             const tc = openTipClassId[tip];
             if (tc >= 0 && !openTipClassClosed[tc]) {
               openTipClassClosed[tc] = 1;
-              compRemainingOpen[compId[tip]]--;
             }
           }
         }
@@ -3407,28 +3549,40 @@ function joinOpenEntities(
         }
         return true;
       };
-      // Pass 0: fixed-point over all open+open merges (prio 0, 1, 2)
-      let progressed = true;
-      while (progressed) {
-        progressed = false;
-        for (const m of merges) {
-          if (m.prio < 3 && tryExecuteMerge(m, 0)) progressed = true;
+      // Outer fixed-point loop preserving strict pass precedence (Pass 0 > Pass 1 > Pass 2):
+      // Whenever a Pass 1 or Pass 2 merge succeeds (potentially unifying two components), restart from Pass 0
+      // so any newly unlocked earlier-pass merge is executed before lower-precedence merges!
+      // Termination is guaranteed in <= clusterPts.length - 1 iterations since each true merge decreases root count by 1.
+      let anyProgressed = true;
+      while (anyProgressed) {
+        anyProgressed = false;
+        // Pass 0: fixed-point over all open+open merges (prio 0, 1, 2)
+        let p0 = true;
+        while (p0) {
+          p0 = false;
+          for (const m of merges) {
+            if (m.prio < 3 && tryExecuteMerge(m, 0)) {
+              p0 = true;
+              anyProgressed = true;
+            }
+          }
         }
-      }
-      // Pass 1 of prio 3: fixed-point over single-group open -> exact merges (retries merges unlocked by unification!)
-      progressed = true;
-      while (progressed) {
-        progressed = false;
+        // Pass 1 of prio 3: single-group open -> exact merges; restart from Pass 0 on first success
+        let p1Hit = false;
         for (const m of merges) {
-          if (m.prio === 3 && tryExecuteMerge(m, 1)) progressed = true;
+          if (m.prio === 3 && tryExecuteMerge(m, 1)) {
+            p1Hit = true;
+            anyProgressed = true;
+            break;
+          }
         }
-      }
-      // Pass 2 of prio 3: fixed-point over already-closed fuzzy -> exact merges (retries V-braces unlocked by chords!)
-      progressed = true;
-      while (progressed) {
-        progressed = false;
+        if (p1Hit) continue;
+        // Pass 2 of prio 3: already-closed fuzzy -> exact merges; restart from Pass 0 on first success
         for (const m of merges) {
-          if (m.prio === 3 && tryExecuteMerge(m, 2)) progressed = true;
+          if (m.prio === 3 && tryExecuteMerge(m, 2)) {
+            anyProgressed = true;
+            break;
+          }
         }
       }
       for (let c = 0; c < clusterPts.length; c++) {
@@ -3711,7 +3865,7 @@ function joinOpenEntities(
           } else {
             const prevA = cycVerts[cycVerts.length - 2];
             const prevB = cycVerts[cycVerts.length - 1];
-            if (isCollinearBacktrack(prevA, prevB, he.verts[0], he.verts[1])) return;
+            if (isCollinearBacktrack(prevA, prevB, he.verts[0], he.verts[1], true)) return;
             cycVerts = [...cycVerts.slice(0, -1), ...he.verts];
           }
           cycSegKinds.push(...he.segKinds);
@@ -3719,7 +3873,7 @@ function joinOpenEntities(
         // Also guard closing corner against collinear backtrack
         if (
           cycVerts.length >= 3 &&
-          isCollinearBacktrack(cycVerts[cycVerts.length - 2], cycVerts[cycVerts.length - 1], cycVerts[0], cycVerts[1])
+          isCollinearBacktrack(cycVerts[cycVerts.length - 2], cycVerts[cycVerts.length - 1], cycVerts[0], cycVerts[1], true)
         ) {
           return;
         }
@@ -3884,6 +4038,20 @@ function joinOpenEntities(
         }
       }
     }
+  }
+
+  // Map each Phase-1b parallel-duplicate group ID to the set of original source entity IDs it represents
+  const dupGroupOrigIds = new Map<number, Set<string>>();
+  for (let idx = 0; idx < items.length; idx++) {
+    const g = dupGroupId[idx];
+    if (g < 0) continue;
+    const oid = origIdByEntId.get(items[idx].entity.id) ?? items[idx].entity.id;
+    let s = dupGroupOrigIds.get(g);
+    if (!s) {
+      s = new Set();
+      dupGroupOrigIds.set(g, s);
+    }
+    s.add(oid);
   }
 
   // PHASE 2: Join remaining open segments into open chains (using tight collinear/arc anti-backtracking)
@@ -4089,7 +4257,46 @@ function joinOpenEntities(
     }
 
     if (memberIdxs.length > 1 && chainVerts) {
-      for (const mIdx of memberIdxs) markJoinedIdx(mIdx);
+      // Only attribute Phase-2 chaining to `joinedOrigIds` when no single original entity already covers every
+      // fragment of the chain (directly or via an exact parallel duplicate created by `splitCollinearOverlaps`).
+      let commonOrigIds: Set<string> | null = null;
+      const nonDupOrigIds = new Set<string>();
+      for (const mIdx of memberIdxs) {
+        const g = dupGroupId[mIdx];
+        const rawOid = origIdByEntId.get(items[mIdx].entity.id) ?? items[mIdx].entity.id;
+        const mOrigs = g >= 0 && dupGroupOrigIds.has(g) ? dupGroupOrigIds.get(g)! : new Set([rawOid]);
+        if (g < 0) nonDupOrigIds.add(rawOid);
+        if (commonOrigIds === null) {
+          commonOrigIds = new Set(mOrigs);
+        } else {
+          for (const oid of Array.from(commonOrigIds)) {
+            if (!mOrigs.has(oid)) commonOrigIds.delete(oid);
+          }
+        }
+      }
+      if (!commonOrigIds || commonOrigIds.size === 0) {
+        const attributed = new Set<string>(nonDupOrigIds);
+        for (const mIdx of memberIdxs) {
+          const g = dupGroupId[mIdx];
+          if (g < 0) continue;
+          const mOrigs = dupGroupOrigIds.get(g);
+          let alreadyCovered = false;
+          if (mOrigs) {
+            for (const oid of mOrigs) {
+              if (attributed.has(oid)) {
+                alreadyCovered = true;
+                break;
+              }
+            }
+          }
+          if (!alreadyCovered) {
+            attributed.add(origIdByEntId.get(items[mIdx].entity.id) ?? items[mIdx].entity.id);
+          }
+        }
+        if (attributed.size >= 2) {
+          for (const oid of attributed) joinedOrigIds.add(oid);
+        }
+      }
       let closed = false;
       const finalGap = dist(chainVerts[0], chainVerts[chainVerts.length - 1]);
       if (finalGap <= tolMm) {
