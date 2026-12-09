@@ -71,9 +71,18 @@
     let targetT = 0;
     let rafId = 0;
     let activeSectionId = '';
+    let isMeasuring = false;
     const SCROLL_SPAN = 280;
+    const navLinkSet = new Set(navLinks);
+    const consentBanner = document.querySelector('aside[data-track-endpoint]');
+
+    const getScrollY = () => Math.max(0, window.scrollY || document.documentElement.scrollTop || 0);
 
     const resetRopeTransforms = () => {
+      if (rafId) {
+        cancelAnimationFrame(rafId);
+        rafId = 0;
+      }
       items.forEach((el) => {
         el.style.transform = '';
         el.classList.remove('is-rope-flying');
@@ -83,108 +92,137 @@
       topbar.style.removeProperty('--rope-path-alpha');
       topbar.style.removeProperty('--rail-line-alpha');
       topbar.style.removeProperty('--rail-dot-alpha');
+      topbar.style.removeProperty('--brand-dock-w');
+      topbar.style.removeProperty('--brand-full-w');
       topbar.classList.remove('is-rope-docked');
       document.documentElement.classList.remove('nav-rope-docked');
     };
 
     const measure = () => {
-      if (!inner) return;
-      // Temporarily restore resting horizontal layout for accurate measurements
-      const wasRope = topbar.classList.contains('is-rope-mode');
-      const wasStuck = topbar.classList.contains('is-stuck');
-      topbar.classList.remove('is-rope-mode', 'is-rope-docked', 'is-stuck');
-      document.documentElement.classList.remove('nav-rope-docked');
-      items.forEach((el) => {
-        el.style.transform = '';
-        el.classList.remove('is-rope-flying');
-      });
-
-      const tbRect = topbar.getBoundingClientRect();
-      const innerRect = inner.getBoundingClientRect();
-      const padLeft = parseFloat(getComputedStyle(inner).paddingLeft) || 24;
-      const contentLeft = innerRect.left + padLeft;
-      const topbarH = Math.round(tbRect.height) || 68;
-      document.documentElement.style.setProperty('--topbar-h', `${topbarH}px`);
-
-      const rects = items.map((el) => {
-        const r = el.getBoundingClientRect();
-        return {
-          el,
-          x: r.left - tbRect.left,
-          y: r.top - tbRect.top,
-          w: r.width,
-          h: r.height,
-        };
-      });
-
-      // Measure effective max item width in the left rail (brand without fading version badge)
-      let maxRailW = 0;
-      rects.forEach((r) => {
-        if (r.el === brand) {
-          const mark = brand.querySelector('.brand-lockup__mark');
-          const name = brand.querySelector('.brand-lockup__name');
-          const bw = (mark ? mark.getBoundingClientRect().width : 32)
-            + (name ? name.getBoundingClientRect().width : 72) + 14;
-          if (bw > maxRailW) maxRailW = bw;
-        } else if (r.w > maxRailW) {
-          maxRailW = r.w;
-        }
-      });
-      maxRailW = Math.ceil(maxRailW);
-
-      const navStep = 34;
-      const actStep = 40;
-      const brandH = 40;
-      const navGapBefore = 10;
-      const actGapBefore = 14;
-      const totalRailH = brandH + navGapBefore + navLinks.length * navStep + actGapBefore + actionLinks.length * actStep;
-
-      const fitsWidth = window.innerWidth > 1080 && contentLeft >= maxRailW + 38;
-      const fitsHeight = window.innerHeight >= Math.max(540, totalRailH + 64);
-      canRope = !reduceMotion.matches && fitsWidth && fitsHeight && Boolean(ropeSvg);
-
-      if (canRope) {
-        baseRects = rects;
-        const idealOffset = Math.max(maxRailW + 44, 184);
-        const railX = Math.max(18, Math.round(contentLeft - idealOffset));
-        const railTop = Math.max(24, Math.min(72, Math.round((window.innerHeight - totalRailH) * 0.22)));
-        railAxisX = Math.max(8, railX - 10);
-
-        let curY = railTop;
-        let firstNavY = 0;
-        let lastNavY = 0;
-        railTargets = rects.map((r, idx) => {
-          let y = curY;
-          if (r.el === brand) {
-            curY += brandH + navGapBefore;
-          } else if (idx <= navLinks.length) {
-            if (idx === 1) firstNavY = y + r.h * 0.5;
-            lastNavY = y + r.h * 0.5;
-            curY += navStep;
-            if (idx === navLinks.length) curY += actGapBefore;
-          } else {
-            curY += actStep;
-          }
-          return { x: railX, y };
+      if (!inner || isMeasuring) return;
+      isMeasuring = true;
+      try {
+        // Temporarily restore resting horizontal layout for accurate measurements
+        const wasRope = topbar.classList.contains('is-rope-mode');
+        const wasStuck = topbar.classList.contains('is-stuck');
+        topbar.classList.remove('is-rope-mode', 'is-rope-docked', 'is-stuck');
+        document.documentElement.classList.remove('nav-rope-docked');
+        items.forEach((el) => {
+          el.style.transform = '';
+          el.classList.remove('is-rope-flying');
         });
-        railLineY1 = firstNavY || railTop + 48;
-        railLineY2 = lastNavY || railTop + 260;
-        topbar.classList.add('is-rope-mode');
-        if (ropeSvg) ropeSvg.setAttribute('viewBox', `0 0 ${window.innerWidth} ${window.innerHeight}`);
-      } else {
-        baseRects = [];
-        railTargets = [];
-        resetRopeTransforms();
-        if (wasStuck) topbar.classList.add('is-stuck');
-      }
 
-      if (wasRope && !canRope) curT = 0;
-      targetT = Math.max(0, Math.min(1, window.scrollY / SCROLL_SPAN));
-      if (canRope) {
-        curT = targetT;
-        renderRope(curT);
-      } else {
-        updateStickyState();
+        const vw = document.documentElement.clientWidth || window.innerWidth;
+        const vh = document.documentElement.clientHeight || window.innerHeight;
+        const tbRect = topbar.getBoundingClientRect();
+        const innerRect = inner.getBoundingClientRect();
+        const padLeft = parseFloat(getComputedStyle(inner).paddingLeft) || 24;
+        const contentLeft = innerRect.left + padLeft;
+        const topbarH = Math.round(tbRect.height) || 68;
+        document.documentElement.style.setProperty('--topbar-h', `${topbarH}px`);
+
+        const rects = items.map((el) => {
+          const r = el.getBoundingClientRect();
+          return {
+            el,
+            x: r.left - tbRect.left,
+            y: r.top - tbRect.top,
+            w: r.width,
+            h: r.height,
+          };
+        });
+
+        // Measure effective max item width and real item heights (handles 44px touch targets & 200% text zoom)
+        let maxRailW = 0;
+        let brandDockW = 124;
+        let brandFullW = 124;
+        let brandH = 40;
+        let maxNavH = 36;
+        let maxActH = 36;
+
+        rects.forEach((r) => {
+          if (r.el === brand) {
+            const mark = brand.querySelector('.brand-lockup__mark');
+            const name = brand.querySelector('.brand-lockup__name');
+            const nameRight = name ? name.getBoundingClientRect().right : (mark ? mark.getBoundingClientRect().right : r.x + 110);
+            const brandLeft = brand.getBoundingClientRect().left;
+            brandDockW = Math.ceil(Math.max(80, nameRight - brandLeft + 6));
+            brandFullW = Math.ceil(r.w);
+            brandH = Math.ceil(Math.max(40, r.h));
+            if (brandDockW > maxRailW) maxRailW = brandDockW;
+          } else {
+            if (r.w > maxRailW) maxRailW = r.w;
+            if (navLinkSet.has(r.el)) {
+              if (r.h > maxNavH) maxNavH = r.h;
+            } else if (r.h > maxActH) {
+              maxActH = r.h;
+            }
+          }
+        });
+        maxRailW = Math.ceil(maxRailW);
+
+        const navStep = Math.max(34, Math.ceil(maxNavH) + 2);
+        const actStep = Math.max(40, Math.ceil(maxActH) + 6);
+        const navGapBefore = 10;
+        const actGapBefore = 14;
+        const totalRailH = brandH + navGapBefore + navLinks.length * navStep + actGapBefore + actionLinks.length * actStep;
+
+        const bannerH = (consentBanner && !consentBanner.hidden)
+          ? Math.ceil(consentBanner.getBoundingClientRect().height)
+          : 0;
+        const availH = vh - (bannerH > 0 ? bannerH + 16 : 24);
+
+        const fitsWidth = vw > 1080 && contentLeft >= maxRailW + 38;
+        const fitsHeight = availH >= totalRailH + 36;
+        canRope = !reduceMotion.matches && fitsWidth && fitsHeight && Boolean(ropeSvg);
+
+        if (canRope) {
+          baseRects = rects;
+          topbar.style.setProperty('--brand-dock-w', `${brandDockW}px`);
+          topbar.style.setProperty('--brand-full-w', `${brandFullW}px`);
+          const idealOffset = Math.max(maxRailW + 44, 184);
+          const railX = Math.max(18, Math.round(contentLeft - idealOffset));
+          const railTop = Math.max(20, Math.min(72, Math.round((availH - totalRailH) * 0.22)));
+          railAxisX = Math.max(8, railX - 10);
+
+          let curY = railTop;
+          let firstNavY = 0;
+          let lastNavY = 0;
+          railTargets = rects.map((r, idx) => {
+            const y = curY;
+            if (r.el === brand) {
+              curY += brandH + navGapBefore;
+            } else if (navLinkSet.has(r.el)) {
+              if (!firstNavY) firstNavY = y + r.h * 0.5;
+              lastNavY = y + r.h * 0.5;
+              curY += navStep;
+              if (idx === navLinks.length) curY += actGapBefore;
+            } else {
+              curY += actStep;
+            }
+            return { x: railX, y };
+          });
+          railLineY1 = firstNavY || railTop + 48;
+          railLineY2 = lastNavY || railTop + 260;
+          topbar.classList.add('is-rope-mode');
+          if (ropeSvg) ropeSvg.setAttribute('viewBox', `0 0 ${vw} ${vh}`);
+        } else {
+          baseRects = [];
+          railTargets = [];
+          resetRopeTransforms();
+          if (wasStuck) topbar.classList.add('is-stuck');
+        }
+
+        if (wasRope && !canRope) curT = 0;
+        targetT = Math.max(0, Math.min(1, getScrollY() / SCROLL_SPAN));
+        if (canRope) {
+          curT = targetT;
+          renderRope(curT);
+        } else {
+          updateStickyState();
+        }
+      } finally {
+        isMeasuring = false;
       }
     };
 
@@ -193,18 +231,20 @@
         topbar.classList.remove('is-stuck');
         return;
       }
-      const stuck = window.scrollY > 24 && window.innerHeight > 460;
+      const vh = document.documentElement.clientHeight || window.innerHeight;
+      const stuck = getScrollY() > 24 && vh > 460;
       topbar.classList.toggle('is-stuck', stuck);
     };
 
     const updateScrollSpy = () => {
       if (!spySections.length) return '';
-      const vh = window.innerHeight || 800;
-      const atBottom = window.scrollY + vh >= document.documentElement.scrollHeight - 24;
+      const vh = document.documentElement.clientHeight || window.innerHeight || 800;
+      const sy = getScrollY();
+      const atBottom = sy + vh >= document.documentElement.scrollHeight - 24;
       let nextActive = '';
       if (atBottom) {
         nextActive = spySections[spySections.length - 1].id;
-      } else if (window.scrollY > 80) {
+      } else if (sy > 80) {
         const threshold = canRope ? Math.min(220, vh * 0.3) : 130;
         for (let i = 0; i < spySections.length; i++) {
           const top = spySections[i].el.getBoundingClientRect().top;
@@ -268,7 +308,7 @@
         }
 
         pts.push({ x: cx + 6, y: cy + s.h * 0.5 });
-        if (activeSectionId && s.el.getAttribute('href') === `#${activeSectionId}`) {
+        if (activeSectionId && navLinkSet.has(s.el) && s.el.getAttribute('href') === `#${activeSectionId}`) {
           activeDotY = cy + s.h * 0.5;
         }
       }
@@ -328,12 +368,13 @@
     };
 
     const scheduleTick = () => {
-      targetT = Math.max(0, Math.min(1, window.scrollY / SCROLL_SPAN));
+      targetT = Math.max(0, Math.min(1, getScrollY() / SCROLL_SPAN));
       if (!rafId) rafId = requestAnimationFrame(tick);
     };
 
     let resizeTimer = 0;
     const onResize = () => {
+      if (isMeasuring) return;
       clearTimeout(resizeTimer);
       resizeTimer = setTimeout(() => {
         measure();
@@ -344,6 +385,32 @@
 
     window.addEventListener('scroll', scheduleTick, { passive: true });
     window.addEventListener('resize', onResize, { passive: true });
+    if (window.visualViewport) {
+      window.visualViewport.addEventListener('resize', onResize, { passive: true });
+    }
+    if ('ResizeObserver' in window && inner) {
+      let lastInnerW = Math.round(inner.getBoundingClientRect().width);
+      let lastFont = getComputedStyle(document.documentElement).fontSize;
+      let lastLine = getComputedStyle(inner).lineHeight;
+      const ro = new ResizeObserver((entries) => {
+        if (isMeasuring) return;
+        const entry = entries[0];
+        const w = entry ? Math.round(entry.contentRect.width) : lastInnerW;
+        const font = getComputedStyle(document.documentElement).fontSize;
+        const line = getComputedStyle(inner).lineHeight;
+        if (w !== lastInnerW || font !== lastFont || line !== lastLine) {
+          lastInnerW = w;
+          lastFont = font;
+          lastLine = line;
+          onResize();
+        }
+      });
+      ro.observe(inner);
+    }
+    if ('MutationObserver' in window && consentBanner) {
+      const mo = new MutationObserver(onResize);
+      mo.observe(consentBanner, { attributes: true, attributeFilter: ['hidden'] });
+    }
     reduceMotion.addEventListener('change', measure);
     if (document.fonts && document.fonts.ready) {
       document.fonts.ready.then(() => {
