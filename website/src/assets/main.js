@@ -36,17 +36,20 @@
     const items = [brand, ...navLinks, ...actionLinks].filter(Boolean);
     items.forEach((el) => el.classList.add('topbar__item'));
 
-    // Smooth scroll to top when clicking the brand logo on the same page while scrolled
+    const getScrollY = () => Math.max(0, window.scrollY || document.documentElement.scrollTop || 0);
+
+    // Smooth scroll to top when clicking the brand logo on the same page while scrolled (unmodified primary click only)
     if (brand) {
       brand.addEventListener('click', (e) => {
-        if (window.scrollY > 36 && brand.pathname === window.location.pathname) {
+        if (e.defaultPrevented || e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
+        if (getScrollY() > 36 && brand.pathname === window.location.pathname) {
           e.preventDefault();
           window.scrollTo({ top: 0, behavior: reduceMotion.matches ? 'auto' : 'smooth' });
         }
       });
     }
 
-    // Collect in-page anchor targets for scroll-spy (only #hash links pointing to real sections on this page)
+    // Collect in-page anchor targets for scroll-spy in DOM document order
     const anchorLinks = [...navLinks, ...actionLinks, ...mobileLinks].filter((a) => {
       const href = a.getAttribute('href') || '';
       return href.startsWith('#') && href.length > 1;
@@ -59,7 +62,9 @@
       if (!sectionMap.has(id)) sectionMap.set(id, { id, el: sec, links: [] });
       sectionMap.get(id).links.push(a);
     });
-    const spySections = Array.from(sectionMap.values());
+    const spySections = Array.from(sectionMap.values()).sort((a, b) => (
+      a.el === b.el ? 0 : (a.el.compareDocumentPosition(b.el) & Node.DOCUMENT_POSITION_FOLLOWING ? -1 : 1)
+    ));
 
     let canRope = false;
     let baseRects = [];
@@ -67,16 +72,18 @@
     let railAxisX = 14;
     let railLineY1 = 0;
     let railLineY2 = 0;
+    let lastTopbarH = 68;
     let curT = 0;
     let targetT = 0;
+    let lastRenderedT = -1;
+    let lastRenderedActive = null;
     let rafId = 0;
     let activeSectionId = '';
     let isMeasuring = false;
     const SCROLL_SPAN = 280;
     const navLinkSet = new Set(navLinks);
+    const lastNavLink = navLinks.length ? navLinks[navLinks.length - 1] : null;
     const consentBanner = document.querySelector('aside[data-track-endpoint]');
-
-    const getScrollY = () => Math.max(0, window.scrollY || document.documentElement.scrollTop || 0);
 
     const resetRopeTransforms = () => {
       if (rafId) {
@@ -119,7 +126,11 @@
         const padLeft = parseFloat(getComputedStyle(inner).paddingLeft) || 24;
         const contentLeft = innerRect.left + padLeft;
         const topbarH = Math.round(tbRect.height) || 68;
+        lastTopbarH = topbarH;
         document.documentElement.style.setProperty('--topbar-h', `${topbarH}px`);
+        const flowMenu = vw <= 1080 && (vh - topbarH < 180 || vh <= 460);
+        topbar.classList.toggle('is-flow-menu', flowMenu);
+        document.documentElement.classList.toggle('nav-flow-menu', flowMenu);
 
         const rects = items.map((el) => {
           const r = el.getBoundingClientRect();
@@ -146,7 +157,7 @@
             const name = brand.querySelector('.brand-lockup__name');
             const nameRight = name ? name.getBoundingClientRect().right : (mark ? mark.getBoundingClientRect().right : r.x + 110);
             const brandLeft = brand.getBoundingClientRect().left;
-            brandDockW = Math.ceil(Math.max(80, nameRight - brandLeft + 6));
+            brandDockW = Math.ceil(Math.max(80, nameRight - brandLeft + 8));
             brandFullW = Math.ceil(r.w);
             brandH = Math.ceil(Math.max(40, r.h));
             if (brandDockW > maxRailW) maxRailW = brandDockW;
@@ -188,7 +199,7 @@
           let curY = railTop;
           let firstNavY = 0;
           let lastNavY = 0;
-          railTargets = rects.map((r, idx) => {
+          railTargets = rects.map((r) => {
             const y = curY;
             if (r.el === brand) {
               curY += brandH + navGapBefore;
@@ -196,7 +207,7 @@
               if (!firstNavY) firstNavY = y + r.h * 0.5;
               lastNavY = y + r.h * 0.5;
               curY += navStep;
-              if (idx === navLinks.length) curY += actGapBefore;
+              if (r.el === lastNavLink) curY += actGapBefore;
             } else {
               curY += actStep;
             }
@@ -213,6 +224,8 @@
           if (wasStuck) topbar.classList.add('is-stuck');
         }
 
+        lastRenderedT = -1;
+        lastRenderedActive = null;
         if (wasRope && !canRope) curT = 0;
         targetT = Math.max(0, Math.min(1, getScrollY() / SCROLL_SPAN));
         if (canRope) {
@@ -227,7 +240,7 @@
     };
 
     const updateStickyState = () => {
-      if (canRope) {
+      if (canRope || topbar.classList.contains('is-flow-menu')) {
         topbar.classList.remove('is-stuck');
         return;
       }
@@ -245,7 +258,7 @@
       if (atBottom) {
         nextActive = spySections[spySections.length - 1].id;
       } else if (sy > 80) {
-        const threshold = canRope ? Math.min(220, vh * 0.3) : 130;
+        const threshold = canRope ? Math.min(220, vh * 0.3) : Math.max(130, lastTopbarH + 40);
         for (let i = 0; i < spySections.length; i++) {
           const top = spySections[i].el.getBoundingClientRect().top;
           if (top <= threshold) nextActive = spySections[i].id;
@@ -267,6 +280,8 @@
     const renderRope = (t) => {
       if (!canRope || !baseRects.length) return;
       const clamped = Math.max(0, Math.min(1, t));
+      lastRenderedT = clamped;
+      lastRenderedActive = activeSectionId;
       const bgAlpha = Math.max(0, 1 - clamped * 1.55);
       const verAlpha = Math.max(0, 1 - clamped * 2.2);
       const docked = clamped > 0.55;
@@ -308,14 +323,18 @@
         }
 
         pts.push({ x: cx + 6, y: cy + s.h * 0.5 });
-        if (activeSectionId && navLinkSet.has(s.el) && s.el.getAttribute('href') === `#${activeSectionId}`) {
-          activeDotY = cy + s.h * 0.5;
+        if (navLinkSet.has(s.el)) {
+          if (activeSectionId && s.el.getAttribute('href') === `#${activeSectionId}`) {
+            activeDotY = cy + s.h * 0.5;
+          } else if (!activeSectionId && s.el.getAttribute('aria-current') === 'page') {
+            activeDotY = cy + s.h * 0.5;
+          }
         }
       }
 
       if (ropePath && railLine && railDot) {
         const motionAlpha = Math.sin(clamped * Math.PI) * 0.42;
-        if (clamped > 0.015 && pts.length > 1) {
+        if (clamped > 0.015 && clamped < 0.985 && pts.length > 1) {
           let d = `M ${pts[0].x.toFixed(1)} ${pts[0].y.toFixed(1)}`;
           for (let i = 1; i < pts.length; i++) {
             const prev = pts[i - 1];
@@ -359,7 +378,9 @@
       const diff = targetT - curT;
       if (Math.abs(diff) < 0.0015) {
         curT = targetT;
-        renderRope(curT);
+        if (curT !== lastRenderedT || activeSectionId !== lastRenderedActive) {
+          renderRope(curT);
+        }
         return;
       }
       curT += diff * 0.22;
