@@ -16,6 +16,7 @@ import {
   selectManifestDownload,
   setAppUpdateMode,
   setAppUpdateSafetyContext,
+  setAppUsageCounterEnabled,
   skipAvailableAppUpdate,
   subscribeAppUpdate,
   syncSwUpdateToAppUpdater,
@@ -1118,5 +1119,49 @@ describe('appUpdater coordinator across Web, Tauri & Portable runtimes', () => {
       expect(getAppUpdateState().updateSource).toBe('manifest-download');
       expect(getAppUpdateState().status).toBe('available');
     }
+  });
+
+  it('wipes usage analytics keys before persisting opt-out so disabling telemetry succeeds even when localStorage is at quota', () => {
+    const backing = new Map<string, string>();
+    const MAX_KEYS = 2;
+    const quotaStore = {
+      get length() {
+        return backing.size;
+      },
+      key(i: number) {
+        return Array.from(backing.keys())[i] ?? null;
+      },
+      getItem(k: string) {
+        return backing.has(k) ? backing.get(k)! : null;
+      },
+      setItem(k: string, v: string) {
+        if (!backing.has(k) && backing.size >= MAX_KEYS) {
+          throw new Error('QuotaExceededError');
+        }
+        backing.set(k, String(v));
+      },
+      removeItem(k: string) {
+        backing.delete(k);
+      },
+    };
+
+    // Fill storage to exact quota with usage summary spill/log keys before opting out
+    backing.set('desk2d_usage_spill_v1_tab1_2026-12-09', '[{"day":"2026-12-09"}]');
+    backing.set('desk2d_usage_log_v1_tab1_1', '{"kind":"drain"}');
+
+    initAppUpdater({
+      currentVersion: '1.0.0-beta.8',
+      runtime: 'web',
+      storage: quotaStore,
+      fetchFn: vi.fn().mockResolvedValue(makeJsonResponse(SAMPLE_MANIFEST)) as unknown as typeof fetch,
+      startupDelayMs: Infinity,
+    });
+
+    const saved = setAppUsageCounterEnabled(false);
+    expect(saved).toBe(false);
+    // Opt-out flag MUST be durably persisted in storage (surviving reload) because spill/log keys were wiped first
+    expect(backing.get('desk2d_usage_counter_enabled_v1')).toBe('0');
+    expect(backing.has('desk2d_usage_spill_v1_tab1_2026-12-09')).toBe(false);
+    expect(backing.has('desk2d_usage_log_v1_tab1_1')).toBe(false);
   });
 });

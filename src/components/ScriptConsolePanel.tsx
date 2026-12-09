@@ -36,7 +36,13 @@ export interface ScriptConsolePanelProps {
   startupActive: boolean;
   lispEnv: Map<string, unknown>;
   hostHistory: HostHistoryState;
-  onApplyScriptHistory: (doc: CadDocument, undoStack: CadDocument[], redoStack: CadDocument[], undoMeta?: UndoMeta) => void;
+  onApplyScriptHistory: (
+    doc: CadDocument,
+    undoStack: CadDocument[],
+    redoStack: CadDocument[],
+    undoMeta?: UndoMeta,
+    onOutcome?: (applied: boolean, rejected?: boolean) => void,
+  ) => void;
   onUpdateUndoMeta: (undoMeta: UndoMeta) => void;
   onCommitDoc: (
     patch: (d: CadDocument) => CadDocument,
@@ -46,6 +52,8 @@ export interface ScriptConsolePanelProps {
   onLog: (lines: string[]) => void;
   /** Save unsaved work right away (autosave) before running code that could exhaust memory and crash the tab. */
   onBeforeJsRun?: () => void;
+  /** Called once per completed, accepted script/LISP/JS run (never on errors or rejected commits). */
+  onRunSuccess?: () => void;
   onRegisterLispCommands: (cmds: Record<string, string>, nextEnv: Map<string, unknown>) => void;
   onRunHostAction: (action: string, overrideDoc?: CadDocument, keepDirty?: boolean) => void;
   onRunCommand: (cmd: string, fromCli?: boolean) => void;
@@ -55,6 +63,53 @@ export interface ScriptConsolePanelProps {
   onOpenHelp: (articleId: string) => void;
   /** `forResult`: closed to show a script result (narrow screens), not by the user. */
   onClose: (forResult?: boolean) => void;
+}
+
+export function commitScriptMutationAndReportSuccess(params: {
+  hasError: boolean;
+  docChanged: boolean;
+  nextDoc: CadDocument;
+  hostHistoryMutated?: boolean;
+  undoStack?: CadDocument[];
+  redoStack?: CadDocument[];
+  undoMeta?: UndoMeta;
+  onApplyScriptHistory: ScriptConsolePanelProps['onApplyScriptHistory'];
+  onCommitDoc: ScriptConsolePanelProps['onCommitDoc'];
+  onUpdateUndoMeta: ScriptConsolePanelProps['onUpdateUndoMeta'];
+  onRunSuccess?: () => void;
+}): void {
+  const {
+    hasError,
+    docChanged,
+    nextDoc,
+    hostHistoryMutated,
+    undoStack,
+    redoStack,
+    undoMeta,
+    onApplyScriptHistory,
+    onCommitDoc,
+    onUpdateUndoMeta,
+    onRunSuccess,
+  } = params;
+  const notifySuccess = hasError ? undefined : onRunSuccess;
+  if (hostHistoryMutated && undoStack && redoStack) {
+    onApplyScriptHistory(nextDoc, undoStack, redoStack, undoMeta, (applied, rejected) => {
+      if (applied && !rejected) notifySuccess?.();
+    });
+    return;
+  }
+  if (docChanged) {
+    onCommitDoc(() => nextDoc, true, {
+      preFinalized: true,
+      onOutcome: (applied, rejected) => {
+        if (applied && !rejected) notifySuccess?.();
+      },
+    });
+    if (undoMeta) onUpdateUndoMeta(undoMeta);
+    return;
+  }
+  if (undoMeta) onUpdateUndoMeta(undoMeta);
+  notifySuccess?.();
 }
 
 export const SCRIPT_LANG_INFO: Record<ScriptLang, { tab: string; ext: string; help: string; intro: string; run: string }> = {
@@ -324,12 +379,19 @@ export const ScriptConsolePanel: React.FC<ScriptConsolePanelProps> = (props) => 
     const undoMeta = res.undoMetaMutated
       ? { undoGroupStarts: res.undoGroupStarts, undoMarks: res.undoMarks, undoControl: res.undoControl, undoAuto: res.undoAuto }
       : undefined;
-    if (res.hostHistoryMutated && res.undoStack && res.redoStack) {
-      props.onApplyScriptHistory(res.doc, res.undoStack, res.redoStack, undoMeta);
-    } else {
-      if (res.doc !== doc) props.onCommitDoc(() => res.doc, true, { preFinalized: true });
-      if (undoMeta) props.onUpdateUndoMeta(undoMeta);
-    }
+    commitScriptMutationAndReportSuccess({
+      hasError: false,
+      docChanged: res.doc !== doc,
+      nextDoc: res.doc,
+      hostHistoryMutated: res.hostHistoryMutated,
+      undoStack: res.undoStack,
+      redoStack: res.redoStack,
+      undoMeta,
+      onApplyScriptHistory: props.onApplyScriptHistory,
+      onCommitDoc: props.onCommitDoc,
+      onUpdateUndoMeta: props.onUpdateUndoMeta,
+      onRunSuccess: props.onRunSuccess,
+    });
     const cmdMap: Record<string, string> = {};
     for (const c of res.registeredCommands) cmdMap[c.toUpperCase()] = c;
     props.onRegisterLispCommands(cmdMap, res.env as Map<string, unknown>);
@@ -369,12 +431,19 @@ export const ScriptConsolePanel: React.FC<ScriptConsolePanelProps> = (props) => 
       ? { undoGroupStarts: res.undoGroupStarts, undoMarks: res.undoMarks, undoControl: res.undoControl, undoAuto: res.undoAuto }
       : undefined;
     if (!(res.error && res.commandsExecuted === 0)) {
-      if (res.hostHistoryMutated && res.undoStack && res.redoStack) {
-        props.onApplyScriptHistory(res.doc, res.undoStack, res.redoStack, undoMeta);
-      } else {
-        if (res.commandsExecuted > 0 && res.doc !== doc) props.onCommitDoc(() => res.doc, true, { preFinalized: true });
-        if (undoMeta) props.onUpdateUndoMeta(undoMeta);
-      }
+      commitScriptMutationAndReportSuccess({
+        hasError: Boolean(res.error),
+        docChanged: res.commandsExecuted > 0 && res.doc !== doc,
+        nextDoc: res.doc,
+        hostHistoryMutated: res.hostHistoryMutated,
+        undoStack: res.undoStack,
+        redoStack: res.redoStack,
+        undoMeta,
+        onApplyScriptHistory: props.onApplyScriptHistory,
+        onCommitDoc: props.onCommitDoc,
+        onUpdateUndoMeta: props.onUpdateUndoMeta,
+        onRunSuccess: props.onRunSuccess,
+      });
       if (res.lispEnv) {
         const cmdMap: Record<string, string> = {};
         for (const c of res.registeredCommands ?? []) cmdMap[c.toUpperCase()] = c;
@@ -450,6 +519,7 @@ export const ScriptConsolePanel: React.FC<ScriptConsolePanelProps> = (props) => 
         const succeed = (resultDoc: CadDocument) => {
           if (mountedRef.current) setOutput([...res.logs.map((t) => ({ kind: 'info' as const, text: t })), { kind: 'ok', text: summary }], 'js');
           props.onLog([summary]);
+          props.onRunSuccess?.();
           finishRun(changedDrawing, resultDoc, [...res.createdIds, ...(res.modifiedEntities ?? []).map((e) => e.id)]);
         };
         // A read-only macro (e.g. only cad.log) must not dirty the drawing or add an empty undo step.
@@ -460,8 +530,8 @@ export const ScriptConsolePanel: React.FC<ScriptConsolePanelProps> = (props) => 
         if (mountedRef.current) setOutput([...res.logs.map((t) => ({ kind: 'info' as const, text: t })), { kind: 'info', text: 'Applying the result…' }], 'js');
         // Report success only once the commit has really been applied (TRACE, constraints… can still reject it).
         props.onCommitDoc((d) => applyJsPluginDelta(d, res, snapDoc), true, {
-          onOutcome: (applied, _rejected, finalDoc) => {
-            if (applied) succeed(finalDoc ?? check.doc);
+          onOutcome: (applied, rejected, finalDoc) => {
+            if (applied && !rejected) succeed(finalDoc ?? check.doc);
             else
               reportError(
                 liveDocRef.current.activeTraceId

@@ -504,7 +504,7 @@
     "privacyAppTitle": "The Desk2D app",
     "privacyApp": [
       "Processes, edits and exports every drawing 100% locally on your machine — nothing is uploaded unless you attach a drawing to a bug report yourself.",
-      "Runs with zero AI services, zero cookies, and zero user/device IDs. Inside the app, an anonymous ID-free daily usage counter is on by default (at most one ping per UTC calendar day with platform, desktop app vs. browser, package type, CPU architecture, version, UI language, and country — never drawings, filenames, or IP; immediate 1-click opt-out in Settings). Anonymous update statistics are opt-in when choosing automatic or 1-click in-app updates; manual downloads via desk2d.com/#download work without update statistics. If something goes wrong, Desk2D asks before sending a scrubbed technical error report.",
+      "Runs with zero AI services, zero cookies, and zero user/device IDs. Inside the app, an anonymous ID-free daily usage and feature counter is on by default (at most one active-day ping per UTC calendar day plus aggregated allowlisted feature, file-format, workflow, F1 Help, friction/error enum counts, and coarse workspace settings like units/theme/Preview/size bucket to help prioritize development and guides — never drawings, filenames, search text, or IP; immediate 1-click opt-out in Settings). Anonymous update statistics are opt-in when choosing automatic or 1-click in-app updates; manual downloads via desk2d.com/#download work without update statistics. If something goes wrong, Desk2D asks before sending a scrubbed technical error report.",
       "The portable Windows launcher listens strictly on 127.0.0.1 and shuts down when idle."
     ],
     "privacyPolicyLink": "Read Cookie & Privacy Policy →",
@@ -672,7 +672,7 @@
       },
       {
         "q": "Does Desk2D include AI or telemetry?",
-        "a": "The standard Desk2D app contains zero AI, zero cookies, and zero user or device IDs. To count active users (daily/weekly/monthly by platform and desktop app vs. browser), the app sends at most one ID-free ping per UTC calendar day by default (platform, package type, CPU architecture, version, UI language, and country — never drawings, filenames, or IP), which can be turned off immediately with one click in Settings. Anonymous update statistics are opt-in when you choose automatic or 1-click in-app updates; manual downloads via desk2d.com/#download work without update statistics. If an error occurs, the app asks before sending a scrubbed technical report. On desk2d.com, optional website analytics only run if you consent via the cookie banner."
+        "a": "The standard Desk2D app contains zero AI, zero cookies, and zero user or device IDs. To count active users (daily/weekly/monthly by platform and desktop app vs. browser) and understand which features, file formats, and guides are most useful, the app sends an anonymous ID-free daily active ping plus aggregated allowlisted feature, file-format, workflow, F1 Help, friction/error enum counts, and coarse workspace settings (units, theme, Preview toggle, drawing-size bucket) by default (never drawings, filenames, search text, or IP), which can be turned off immediately with one click in Settings. Anonymous update statistics are opt-in when you choose automatic or 1-click in-app updates; manual downloads via desk2d.com/#download work without update statistics. If an error occurs, the app asks before sending a scrubbed technical report. On desk2d.com, optional website analytics only run if you consent via the cookie banner."
       }
     ],
     "platformFaqQ": "Does it work on macOS and Linux, or only Windows?",
@@ -793,7 +793,7 @@
       "Strictly necessary cookies only store your cookie consent preference so we do not ask you on every page.",
       "Statistics/analytics cookies and event beacons only run if you actively click 'Accept analytics'. Before consent — or if you choose 'Necessary only' — no analytics cookies or tracking beacons are sent.",
       "We collect aggregate usage metrics (pages visited, referring domain, viewport category, language switches, and clicks on Launch App, Download and YouTube video links) to improve desk2d.com.",
-      "Inside the Desk2D app (/app/ and desktop), zero cookies and zero user or device IDs are stored, and your drawings stay 100% local. An anonymous, ID-free daily usage counter is on by default (at most one ping per UTC calendar day with OS/platform, desktop app vs. browser, package type, CPU architecture, version, UI language, and server-derived country without IP storage; can be disabled immediately with one click in Settings). Anonymous update statistics are additionally opt-in when choosing Automatic (*) or 1-Click in App (**) updates; Manual Download via desk2d.com/#download (***) sends no update statistics.",
+      "Inside the Desk2D app (/app/ and desktop), zero cookies and zero user or device IDs are stored, and your drawings stay 100% local. An anonymous, ID-free daily usage and feature counter is on by default (at most one active-day ping per UTC calendar day with OS/platform, desktop app vs. browser, package type, CPU architecture, version, UI language, and server-derived country without IP storage, plus aggregated allowlisted feature, file-format, workflow, F1 Help, friction/error enum counts, and coarse workspace settings such as units, theme, Preview toggle, and drawing-size bucket — never drawings, filenames, or search text; can be disabled immediately with one click in Settings). Anonymous update statistics are additionally opt-in when choosing Automatic (*) or 1-Click in App (**) updates; Manual Download via desk2d.com/#download (***) sends no update statistics.",
       "We never sell data, never use advertising pixels, and never track you across other websites."
     ],
     "tableHeading": "Cookies & browser storage used on desk2d.com",
@@ -818,7 +818,7 @@
         "provider": "desk2d.com/app/",
         "category": "Necessary (app)",
         "duration": "Until cleared",
-        "purpose": "Used solely inside the /app/ CAD editor for offline availability, local crash-recovery autosave, local app preferences (including your anonymous daily usage counter and optional update statistics settings), plus three local calendar markers (day/week/month — never transmitted) to ensure at most one ID-free active ping per UTC calendar day. Drawings stay on your device."
+        "purpose": "Used solely inside the /app/ CAD editor for offline availability, local crash-recovery autosave, local app preferences (including your anonymous daily usage/feature counter and optional update statistics settings), plus local UTC calendar markers (day/week/month) and aggregated local feature/format/Help counters (cleared immediately if turned off). Drawings stay on your device."
       }
     ],
     "neverHeading": "What we never collect",
@@ -830,7 +830,7 @@
     "youtubeHeading": "External links (YouTube & GitHub)",
     "youtubeBody": "Video guide cards on desk2d.com use local preview images and link directly to YouTube in a new tab. No YouTube iframe or Google cookie is loaded while you browse desk2d.com. Once you click through to YouTube or GitHub, their respective privacy and cookie policies apply.",
     "rightsHeading": "Withdrawing consent & contact",
-    "rightsBody": "You can withdraw or change your website cookie consent at any time using the button above or the 'Cookie settings' link in the footer. Declining analytics immediately deletes the d2d_sid cookie and stops further analytics beacons. Inside Desk2D, both the anonymous daily usage counter and optional update statistics can be toggled off anytime under Settings (immediately clearing local period markers). Questions about privacy can be submitted via the Feedback page."
+    "rightsBody": "You can withdraw or change your website cookie consent at any time using the button above or the 'Cookie settings' link in the footer. Declining analytics immediately deletes the d2d_sid cookie and stops further analytics beacons. Inside Desk2D, both the anonymous daily usage/feature counter and optional update statistics can be toggled off anytime under Settings (immediately clearing local period markers and feature counters). Questions about privacy can be submitted via the Feedback page."
   },
   "cookieBanner": {
     "ariaLabel": "Cookie consent",

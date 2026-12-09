@@ -420,4 +420,176 @@ function attachCf(req, cf) {
   assert.equal(failedBody.error, 'storage_write_failed');
 }
 
-console.log('✔ /api/track function tests passed (10/10)');
+// 11) Accepts valid ID-free app_usage_summary from Tauri & desk2d.com, scrubs PII/unknown keys/geo, enforces strict canonical allowlists
+{
+  const todayUtc = new Date().toISOString().slice(0, 10);
+  for (const [origin, runtime, os] of [
+    ['http://tauri.localhost', 'tauri', 'windows'],
+    ['tauri://localhost', 'tauri', 'macos'],
+    ['https://desk2d.com', 'web', 'linux'],
+  ]) {
+    const bucket = makeMockBucket();
+    const req = attachCf(
+      new Request('https://desk2d.com/api/track', {
+        method: 'POST',
+        headers: {
+          Origin: origin,
+          'Content-Type': 'application/json',
+          'CF-Connecting-IP': '198.51.100.88',
+        },
+        body: JSON.stringify({
+          event: 'app_usage_summary',
+          day: todayUtc,
+          runtime,
+          os,
+          version: 'v1.0.0-beta.8+dev',
+          lang: 'da',
+          cont: true,
+          ctx: { preview: true, theme: 'light', units: 'mm', size: 'l', sample: 2 },
+          g: { core_drafting: 12, nesting_2d: 3, evil_group: 99, __proto__: 7, constructor: 4 },
+          c: {
+            LINE: 8,
+            NEST: 3,
+            SECRET_CUSTOM_MACRO: 9,
+            'C:\\secret\\file.dwg': 5,
+            lowercase_bad: 4,
+            TRIM: true,
+            ARC: '5',
+          },
+          of: { dxf: 2, dwg: 1, secret_ext: 7 },
+          ef: { pdf: 1, dxf: 2, exe: 9 },
+          h: { '2d-sheet-nesting': 1, 'scripts-lisp': 2, 'command-aliases': 1, 'non-existent-secret': 2 },
+          so: { nesting: 2, evilModal: 4 },
+          sd: { nesting: 1 },
+          se: { cli_unknown_cmd: 3, raw_error_stack: 5 },
+          in: { ribbon: 9, cli: 4, keylogger: 10 },
+          nr: ['g:nesting_2d', 'c:NEST', 'c:SECRET_CUSTOM_MACRO', 'c:CIRCLE', 'h:not-allowed', 'g:nesting_2d'],
+          // Must all be dropped:
+          country: 'DK',
+          region: '84',
+          sid: 'should-drop',
+          userId: 'secret-user',
+          drawingFile: 'Secret.dwg',
+        }),
+      }),
+      { country: 'DK', regionCode: '84', city: 'Aarhus', timezone: 'Europe/Copenhagen' },
+    );
+
+    const res = await onRequestPost({ request: req, env: { FEEDBACK_BUCKET: bucket } });
+    assert.equal(res.status, 202, `app_usage_summary should succeed for ${origin}`);
+    assert.equal(res.headers.get('Set-Cookie'), null);
+    assert.equal(bucket.items.size, 1);
+
+    const [[key, rec]] = [...bucket.items.entries()];
+    assert.match(key, /^analytics\/\d{4}-\d{2}-\d{2}\/\d{2}\/usage-/);
+    assert.equal(rec.event, 'app_usage_summary');
+    assert.equal(rec.day, todayUtc);
+    assert.equal(rec.runtime, runtime);
+    assert.equal(rec.os, os);
+    assert.equal(rec.version, '1.0.0-beta.8');
+    assert.equal(rec.lang, 'da');
+    assert.equal(rec.cont, true);
+    assert.deepEqual(rec.ctx, { preview: true, theme: 'light', units: 'mm', size: 'l', sample: 2 });
+    assert.deepEqual(rec.g, { core_drafting: 12, nesting_2d: 3 });
+    // Non-canonical uppercase macro + booleans + string counts MUST be rejected!
+    assert.deepEqual(rec.c, { LINE: 8, NEST: 3 });
+    assert.deepEqual(rec.of, { dxf: 2, dwg: 1 });
+    assert.deepEqual(rec.ef, { dxf: 2, pdf: 1 });
+    assert.deepEqual(rec.h, { 'scripts-lisp': 2, '2d-sheet-nesting': 1, 'command-aliases': 1 });
+    assert.deepEqual(rec.so, { nesting: 2 });
+    assert.deepEqual(rec.sd, { nesting: 1 });
+    assert.deepEqual(rec.se, { cli_unknown_cmd: 3 });
+    assert.deepEqual(rec.in, { ribbon: 9, cli: 4 });
+    // nr retains ONLY allowlisted tokens actually present in rec[cat] (drops c:CIRCLE and c:SECRET_CUSTOM_MACRO)
+    assert.deepEqual(rec.nr, ['g:nesting_2d', 'c:NEST']);
+    // Strict minimization: no geo, no IP, no IDs, no filenames
+    assert.equal('country' in rec, false);
+    assert.equal('region' in rec, false);
+    assert.equal('timezone' in rec, false);
+    assert.equal('sid' in rec, false);
+    assert.equal('userId' in rec, false);
+    assert.equal('drawingFile' in rec, false);
+    assert.equal(JSON.stringify(rec).includes('198.51.100.88'), false);
+    assert.equal(JSON.stringify(rec).includes('Secret'), false);
+    assert.equal(JSON.stringify(rec).includes('SECRET_CUSTOM_MACRO'), false);
+  }
+}
+
+// 12) app_usage_summary size limits (2049-4096 B accepted, >4096 B rejected), day clamping, cont:false ignores nr, empty 400, R2 503
+{
+  const todayUtc = new Date().toISOString().slice(0, 10);
+  const bucketMedium = makeMockBucket();
+  const mediumRes = await onRequestPost({
+    request: new Request('https://desk2d.com/api/track', {
+      method: 'POST',
+      headers: { Origin: 'https://desk2d.com', 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        event: 'app_usage_summary',
+        day: '1999-01-01', // out-of-range day must clamp to server UTC day
+        runtime: 'web',
+        os: 'windows',
+        cont: false,
+        nr: ['g:core_drafting'], // ignored when cont === false
+        g: { core_drafting: 5 },
+        ignoredPadding: 'x'.repeat(2400),
+      }),
+    }),
+    env: { FEEDBACK_BUCKET: bucketMedium },
+  });
+  assert.equal(mediumRes.status, 202);
+  const [[, medRec]] = [...bucketMedium.items.entries()];
+  assert.equal(medRec.day, todayUtc);
+  assert.equal('nr' in medRec, false);
+  assert.equal('ignoredPadding' in medRec, false);
+
+  const emptyRes = await onRequestPost({
+    request: new Request('https://desk2d.com/api/track', {
+      method: 'POST',
+      headers: { Origin: 'https://desk2d.com', 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        event: 'app_usage_summary',
+        runtime: 'web',
+        os: 'windows',
+        cont: false,
+        ctx: { preview: false, theme: 'dark', units: 'mm', size: 'empty', sample: 0 },
+        g: { not_allowed: 5 },
+        c: { CUSTOM_SECRET_MACRO: 3 },
+      }),
+    }),
+    env: { FEEDBACK_BUCKET: makeMockBucket() },
+  });
+  assert.equal(emptyRes.status, 400);
+
+  const hugeSummaryRes = await onRequestPost({
+    request: new Request('https://desk2d.com/api/track', {
+      method: 'POST',
+      headers: { Origin: 'https://desk2d.com', 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        event: 'app_usage_summary',
+        runtime: 'web',
+        os: 'windows',
+        g: { core_drafting: 1 },
+        pad: 'x'.repeat(4500),
+      }),
+    }),
+    env: { FEEDBACK_BUCKET: makeMockBucket() },
+  });
+  assert.equal(hugeSummaryRes.status, 413);
+
+  const noBucketRes = await onRequestPost({
+    request: new Request('https://desk2d.com/api/track', {
+      method: 'POST',
+      headers: { Origin: 'https://desk2d.com', 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        event: 'app_usage_summary',
+        runtime: 'web',
+        os: 'windows',
+        g: { core_drafting: 1 },
+      }),
+    }),
+    env: {},
+  });
+  assert.equal(noBucketRes.status, 503);
+}
+
+console.log('✔ /api/track function tests passed (12/12)');

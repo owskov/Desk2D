@@ -64,6 +64,13 @@ import {
   UpdateTelemetryOs,
   UpdateTelemetryTrigger,
 } from './updateTelemetry';
+import {
+  _resetUsageAnalyticsForTest,
+  configureUsageAnalyticsRuntime,
+  flushUsageSummaryIfNeeded,
+  syncUsageSummaryState,
+  UsageFlushMode,
+} from './usageAnalytics';
 
 export type AppUpdateRuntime = 'web' | 'tauri' | 'desktop-loopback' | 'unknown';
 export type DesktopPlatform = 'windows' | 'macos' | 'linux' | 'unknown';
@@ -784,6 +791,7 @@ let autoDownloadTriggeredVersion: string | null = null;
 let startupTimer: ReturnType<typeof setTimeout> | null = null;
 let periodicTimer: ReturnType<typeof setInterval> | null = null;
 let visibilityHandler: (() => void) | null = null;
+let pagehideHandler: (() => void) | null = null;
 
 function createInitialState(
   currentVersion = '1.0.0',
@@ -2195,13 +2203,39 @@ function triggerDailyUsagePingIfEnabled(): void {
   );
 }
 
+function triggerUsageSummaryFlushIfEnabled(mode: UsageFlushMode): void {
+  if (!isUsageCounterEnabledNow()) return;
+  if (state.runtime !== 'tauri' && state.runtime !== 'web') return;
+  void flushUsageSummaryIfNeeded(
+    {
+      mode,
+      currentVersion: state.currentVersion,
+      runtime: state.runtime,
+      os: resolveTelemetryOsOverride(),
+    },
+    getTelemetryOptions(),
+  );
+}
+
+export function flushAppUsageSummary(mode: UsageFlushMode = 'background'): void {
+  triggerUsageSummaryFlushIfEnabled(mode);
+}
+
 export function setAppUsageCounterEnabled(enabled: boolean): boolean {
   const next = Boolean(enabled);
   usageCounterEnabledRuntime = next;
+  if (!next) {
+    // Wipe analytics/telemetry keys FIRST to free localStorage quota before persisting the opt-out flag,
+    // so opting out never fails silently with QuotaExceededError and re-enables on reload.
+    syncUsageCounterState(false, storageRef);
+    syncUsageSummaryState(false, storageRef);
+  }
   const saved = writeUsageCounterEnabled(next, storageRef);
   syncUsageCounterState(saved, storageRef);
+  syncUsageSummaryState(saved, storageRef);
   if (saved && initialized && Number.isFinite(startupDelayMsSetting)) {
     triggerDailyUsagePingIfEnabled();
+    triggerUsageSummaryFlushIfEnabled('rollover');
   }
   return saved;
 }
@@ -2210,6 +2244,7 @@ export function setAppUsageCounterEnabled(enabled: boolean): boolean {
 export function syncAppUsageCounterEnabledFromStorage(): boolean {
   const current = readUsageCounterEnabled(storageRef);
   usageCounterEnabledRuntime = current;
+  syncUsageSummaryState(current, storageRef);
   return current;
 }
 
@@ -2246,6 +2281,7 @@ export function initAppUpdater(options: InitAppUpdaterOptions): void {
     telemetryConsent,
     skippedVersion,
   };
+  configureUsageAnalyticsRuntime(runtime, getTelemetryOptions());
   emit();
 
   // Strictly opt-in boot-completion reporting (zero network/IPC/storage writes when consent is OFF).
@@ -2318,6 +2354,7 @@ export function initAppUpdater(options: InitAppUpdaterOptions): void {
     startupTimer = setTimeout(() => {
       startupTimer = null;
       triggerDailyUsagePingIfEnabled();
+      triggerUsageSummaryFlushIfEnabled('rollover');
       if (state.mode !== 'off') {
         void checkForAppUpdates({ manual: false });
       }
@@ -2327,6 +2364,7 @@ export function initAppUpdater(options: InitAppUpdaterOptions): void {
   if (Number.isFinite(startupDelayMsSetting) && (runtime === 'tauri' || runtime === 'web' || runtime === 'desktop-loopback')) {
     periodicTimer = setInterval(() => {
       triggerDailyUsagePingIfEnabled();
+      triggerUsageSummaryFlushIfEnabled('rollover');
       if (state.mode !== 'off') {
         void checkForAppUpdates({ manual: false });
       }
@@ -2334,8 +2372,13 @@ export function initAppUpdater(options: InitAppUpdaterOptions): void {
 
     if (typeof document !== 'undefined') {
       visibilityHandler = () => {
+        if (document.visibilityState === 'hidden') {
+          triggerUsageSummaryFlushIfEnabled('background');
+          return;
+        }
         if (document.visibilityState !== 'visible') return;
         triggerDailyUsagePingIfEnabled();
+        triggerUsageSummaryFlushIfEnabled('rollover');
         if (state.mode === 'off') return;
         const last = state.lastCheckedAt ?? 0;
         if (Date.now() - last >= AUTO_CHECK_INTERVAL_MS) {
@@ -2343,6 +2386,13 @@ export function initAppUpdater(options: InitAppUpdaterOptions): void {
         }
       };
       document.addEventListener('visibilitychange', visibilityHandler);
+    }
+
+    if (typeof window !== 'undefined' && typeof window.addEventListener === 'function') {
+      pagehideHandler = () => {
+        triggerUsageSummaryFlushIfEnabled('exit');
+      };
+      window.addEventListener('pagehide', pagehideHandler);
     }
   }
 }
@@ -2370,9 +2420,14 @@ export function _resetAppUpdaterForTest(): void {
     document.removeEventListener('visibilitychange', visibilityHandler);
     visibilityHandler = null;
   }
+  if (pagehideHandler && typeof window !== 'undefined' && typeof window.removeEventListener === 'function') {
+    window.removeEventListener('pagehide', pagehideHandler);
+    pagehideHandler = null;
+  }
   setSwReloadAbortedHandler(null);
   setSwBeforeAutoReloadHandler(null);
   _resetUpdateTelemetryForTest();
+  _resetUsageAnalyticsForTest();
   _resetUsageCounterPreferenceMemoryForTest();
   initialized = false;
   storageRef = undefined;

@@ -4,6 +4,7 @@
 // Never stores IP addresses, raw User-Agent strings, city/GPS data, drawing data, or personal identifiers.
 
 const MAX_BODY_BYTES = 2048;
+const MAX_SUMMARY_BODY_BYTES = 4096;
 
 const WEBSITE_EVENTS = new Set([
   'pageview',
@@ -22,6 +23,7 @@ const APP_UPDATE_EVENTS = new Set([
 
 const APP_USAGE_EVENTS = new Set([
   'app_active_ping',
+  'app_usage_summary',
 ]);
 
 const APP_ALLOWED_EVENTS = new Set([
@@ -75,6 +77,153 @@ const ALLOWED_ERROR_CODES = new Set([
   'check-failed',
   'generic',
 ]);
+
+const ALLOWED_USAGE_FEATURE_GROUPS = new Set([
+  'core_drafting',
+  'nesting_2d',
+  'parametric_constraints',
+  'cam_nesting',
+  'split_parts',
+  'symbol_library',
+  'advanced_blocks_xref',
+  'regions_boolean_curves',
+  'advanced_annotate_gdt',
+  'automation_scripting',
+  'compare_data_qa',
+  'power_edit_tools',
+  'sheets_publish_packaging',
+  'dxf_engrave_filename',
+  'view_drafting_aids',
+  'dxf_laser_cleanup',
+  'ai_laser',
+]);
+
+const ALLOWED_USAGE_OPEN_FORMATS = new Set([
+  'dwg', 'dxf', 'f2d', 'dwt', 'f2dt', 'svg', 'pdf', 'ai', 'image', 'csv', 'other',
+]);
+
+const ALLOWED_USAGE_EXPORT_FORMATS = new Set([
+  'dwg', 'dxf', 'f2d', 'dwt', 'svg', 'pdf', 'png', 'gcode', 'zip', 'csv', 'html', 'other',
+]);
+
+const ALLOWED_USAGE_HELP_ARTICLES = new Set([
+  'getting-started-overview',
+  'new-open-save',
+  'navigation-zoom-pan',
+  'selection-modes',
+  'coordinates-input',
+  'osnap-precision',
+  'drawing-geometry',
+  'regions-fills-curves',
+  'editing-modifying',
+  'layers-properties',
+  'blocks-xrefs',
+  'symbol-library-domain-tools',
+  'dimensions-annotation',
+  'parametric-constraints',
+  'layouts-plotting-pdf',
+  'sheets-publish-package',
+  'scripting-automation',
+  'scripts-console',
+  'scripts-scr',
+  'scripts-lisp',
+  'scripts-js',
+  'command-aliases',
+  'compare-bom-review',
+  'autosave-recovery',
+  'desktop-associations-faq',
+  'dynamic-parametric-constraints',
+  '2d-sheet-nesting',
+  'engrave-file-name',
+  'dxf-laser-cleanup',
+  'cnc-cam-workflow',
+  'v5-studio-production-tools',
+  'split-parts-to-files',
+  'power-edit-tools',
+]);
+
+const ALLOWED_USAGE_COMMANDS = new Set([
+  '-LAYER', 'AICHAT', 'AIIMPORT', 'AILASER', 'ALIASEDIT', 'ALIGN', 'APPLOAD', 'ARC', 'ARCTEXT',
+  'AREA', 'ARRAY', 'ARRAYEDIT', 'ATTDEF', 'ATTEDIT', 'ATTSYNC', 'AUDIT', 'AUTOCONSTRAINT',
+  'AUTOWIRENUM', 'BATCHEXPORT', 'BCLOSE', 'BEDIT', 'BLEND', 'BLOCK', 'BOUNDARY', 'BREAK',
+  'BREAKATPOINT', 'BSAVE', 'BURST', 'CAL', 'CALIBRATE', 'CANNOSCALE', 'CENTERLINE', 'CENTERMARK',
+  'CETRANSPARENCY', 'CHAMFER', 'CHECKUPDATE', 'CIRCLE', 'CLOSE', 'CLOSEALL', 'CLOSEOTHERS',
+  'CONSTRAINTINFER', 'COPY', 'COPYCLIP', 'COUNT', 'CUTCLIP', 'CUTLIST', 'DATAEXTRACTION',
+  'DATALINK', 'DCANGLE', 'DCDIAMETER', 'DCDISTANCE', 'DCHORIZ', 'DCRADIUS', 'DCVERT',
+  'DEFAULTAPPS', 'DELCONSTRAINT', 'DIMALIGNED', 'DIMANGULAR', 'DIMARC', 'DIMAUTOSPACE',
+  'DIMBASELINE', 'DIMBREAK', 'DIMCONSTRAINT', 'DIMCONTINUE', 'DIMDIAMETER', 'DIMINSPECT',
+  'DIMJOGGED', 'DIMLINEAR', 'DIMORDINATE', 'DIMRADIUS', 'DIMSPACE', 'DIMSTYLE', 'DIST',
+  'DIVIDE', 'DOFCHECK', 'DOGBONE', 'DONUT', 'DRAWORDER', 'DUPLICATETAB', 'DWGCOMPARE', 'DWGOUT',
+  'DWGOUTMODERN', 'DXFOUT', 'DYNBLOCKEDITOR', 'DYNMODE', 'ELLIPSE', 'ELLIPSEARC', 'ENGRAVETEXT',
+  'ERASE', 'ETRANSMIT', 'EXPLODE', 'EXPORTALLPDF', 'EXTEND', 'FEEDBACK', 'FENCE', 'FIELD',
+  'FILLET', 'FILLETRAD', 'FIND', 'FLATTEN', 'GCCOINCIDENT', 'GCCOLLINEAR', 'GCCONCENTRIC',
+  'GCEQUAL', 'GCFIX', 'GCHORIZONTAL', 'GCODEOUT', 'GCPARALLEL', 'GCPERPENDICULAR', 'GCSMOOTH',
+  'GCSYMMETRIC', 'GCTANGENT', 'GCVERTICAL', 'GEAR', 'GEOMCONSTRAINT', 'GEOMDOCTOR', 'GOTOURL',
+  'GRADIENT', 'GRANULARUNDO', 'GRAPHSCR', 'GRID', 'GROUP', 'HATCH', 'HATCHLEAKS', 'HELP',
+  'HIDEOBJECTS', 'HPGAPTOL', 'ID', 'IMAGEATTACH', 'IMAGECLIP', 'IMAGETRACE', 'IMPORTPOINTS',
+  'IMPORTREDLINES', 'INSERT', 'INTERSECT', 'ISOLATEOBJECTS', 'ISOPLANE', 'ISOPROJECT', 'JOIN',
+  'JSRUN', 'KERFCOMP', 'LANGUAGE', 'LASERCLEAN', 'LASSO', 'LAYDEL', 'LAYER', 'LAYERSTATE',
+  'LAYFRZ', 'LAYISO', 'LAYLCK', 'LAYMCUR', 'LAYMRG', 'LAYOFF', 'LAYON', 'LAYOUT', 'LAYTHW',
+  'LAYULK', 'LAYUNISO', 'LEADER', 'LENGTHEN', 'LINE', 'LISP_RUN', 'LIST', 'LWT', 'MATCHPROP',
+  'MEASURE', 'MEASUREGEOM', 'MIDLINE', 'MIRROR', 'MLEADERALIGN', 'MLINE', 'MOVE', 'MSPACE',
+  'MSTRETCH', 'MTEXT', 'MVIEW', 'NCOPY', 'NEST', 'NEW', 'OFFSET', 'OOPS', 'OPTIONS', 'ORTHO',
+  'OSNAP', 'OTRACK', 'OVERKILL', 'PAGESETUP', 'PAN', 'PARAMETERS', 'PASTECLIP', 'PDFATTACH',
+  'PDFCLIP', 'PDFIMPORT', 'PEDIT', 'PERSISTSEL', 'PLACEBLOCK', 'PLINE', 'PLOT', 'PLOTSTYLE',
+  'POINT', 'POLAR', 'POLYGON', 'PREEXPORTAUDIT', 'PROPERTIES', 'PSPACE', 'PUBLISH', 'PURE2D',
+  'PURGE', 'QDIM', 'QSELECT', 'RAY', 'RECTANG', 'REDO', 'REGEN', 'REGION', 'RENAMEANONBLOCKS',
+  'RENAMEDWG', 'RESTORECORNER', 'REVCLOUD', 'REVERSE', 'ROOMTAG', 'ROTATE', 'SAVE', 'SAVEALL',
+  'SAVEAS', 'SAVEGIT', 'SCALE', 'SCRIPT', 'SECTIONSTYLE', 'SELCLOSED', 'SELDUPLICATES', 'SELECT',
+  'SELECTALL', 'SELECTSIMILAR', 'SELLAYER', 'SELOPENCRV', 'SELZERO', 'SHAREVIEWER', 'SHEETSET',
+  'SIMPLIFYCURVES', 'SKETCH', 'SLOT', 'SLOTEQUAL', 'SPELL', 'SPIRAL', 'SPLINE', 'SPLINECV',
+  'SPLINEDIT', 'SPLITPARTS', 'STDPART', 'STRETCH', 'STROKEFONT', 'STYLE', 'SUBTRACT',
+  'SUPERHATCH', 'SVGIMPORT', 'SVGOUT', 'SYMOFFSET', 'TABLE', 'TCASE', 'TCOUNT', 'TEMPLATE',
+  'TEXT', 'TEXTSCR', 'TILEDPLOT', 'TOLERANCE', 'TOOLPALETTES', 'TRACE', 'TRIM', 'TXTEXP', 'UCS',
+  'UNDO', 'UNGROUP', 'UNION', 'UNISOLATEOBJECTS', 'UNITS', 'UNITSWITCH', 'VIEW', 'VPLAYER',
+  'VPORTS', 'WALLOPENING', 'WBLOCK', 'WIPEOUT', 'WIRECONNECT', 'WIREREPORT', 'WORKSHEET',
+  'XATTACH', 'XBIND', 'XCLIP', 'XLINE', 'XREF', 'ZA', 'ZE', 'ZOOM', 'ZW',
+]);
+
+const ALLOWED_USAGE_WORKFLOWS = new Set([
+  'nesting', 'camStudio', 'laserClean', 'engrave', 'splitParts',
+  'v4Studio', 'v5Studio', 'plot', 'batchExport', 'package',
+  'compare', 'extract', 'block', 'insert', 'superhatch',
+  'table', 'find', 'views', 'palettes', 'scripting', 'aiLaser',
+]);
+
+const ALLOWED_USAGE_FRICTION_KEYS = new Set([
+  'import_failed_dwg',
+  'import_failed_dxf',
+  'import_failed_svg',
+  'import_failed_pdf',
+  'import_failed_other',
+  'cli_unknown_cmd',
+  'command_rejected',
+]);
+
+const ALLOWED_USAGE_INPUT_SOURCES = new Set(['ribbon', 'cli', 'shortcut', 'help', 'menu']);
+const ALLOWED_USAGE_THEMES = new Set(['dark', 'light']);
+const ALLOWED_USAGE_UNITS = new Set(['mm', 'cm', 'm', 'in', 'ft']);
+const ALLOWED_USAGE_SIZES = new Set(['empty', 'xs', 's', 'm', 'l', 'xl']);
+const USAGE_MAP_CATEGORIES = ['g', 'c', 'of', 'ef', 'h', 'so', 'sd', 'se', 'in'];
+const MAX_USAGE_MAP_ENTRIES = 32;
+const MAX_USAGE_COUNT = 99999;
+const MAX_USAGE_SAMPLE = 999;
+const MAX_USAGE_NEW_REACH = 64;
+const USAGE_DAY_RE = /^(\d{4})-(\d{2})-(\d{2})$/;
+const MAX_USAGE_DAY_PAST_DAYS = 14;
+const MAX_USAGE_DAY_FUTURE_DAYS = 1;
+
+export const USAGE_SUMMARY_ALLOWLISTS = Object.freeze({
+  g: ALLOWED_USAGE_FEATURE_GROUPS,
+  c: ALLOWED_USAGE_COMMANDS,
+  of: ALLOWED_USAGE_OPEN_FORMATS,
+  ef: ALLOWED_USAGE_EXPORT_FORMATS,
+  h: ALLOWED_USAGE_HELP_ARTICLES,
+  so: ALLOWED_USAGE_WORKFLOWS,
+  sd: ALLOWED_USAGE_WORKFLOWS,
+  se: ALLOWED_USAGE_FRICTION_KEYS,
+  in: ALLOWED_USAGE_INPUT_SOURCES,
+});
 
 const STRICT_SEMVER_RE =
   /^[vV]?((?:0|[1-9]\d*)\.(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)(?:-(?:0|[1-9]\d*|\d*[A-Za-z-][0-9A-Za-z-]*)(?:\.(?:0|[1-9]\d*|\d*[A-Za-z-][0-9A-Za-z-]*))*)?)(?:\+[0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*)?$/;
@@ -186,6 +335,100 @@ function cleanTimezone(v) {
   return /^[A-Za-z_]+(?:\/[A-Za-z0-9_+-]+){0,2}$/.test(s) ? s : '';
 }
 
+function isAllowedUsageKey(cat, key) {
+  if (typeof key !== 'string' || !key || key.length > 40) return false;
+  switch (cat) {
+    case 'g':
+      return ALLOWED_USAGE_FEATURE_GROUPS.has(key);
+    case 'c':
+      return ALLOWED_USAGE_COMMANDS.has(key);
+    case 'of':
+      return ALLOWED_USAGE_OPEN_FORMATS.has(key);
+    case 'ef':
+      return ALLOWED_USAGE_EXPORT_FORMATS.has(key);
+    case 'h':
+      return ALLOWED_USAGE_HELP_ARTICLES.has(key);
+    case 'so':
+    case 'sd':
+      return ALLOWED_USAGE_WORKFLOWS.has(key);
+    case 'se':
+      return ALLOWED_USAGE_FRICTION_KEYS.has(key);
+    case 'in':
+      return ALLOWED_USAGE_INPUT_SOURCES.has(key);
+    default:
+      return false;
+  }
+}
+
+function cleanUsageCountMap(cat, raw) {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null;
+  const entries = [];
+  for (const [k, v] of Object.entries(raw)) {
+    if (!isAllowedUsageKey(cat, k)) continue;
+    // Reject booleans, arrays, and strings (only strict finite positive numbers)
+    if (typeof v !== 'number' || !Number.isFinite(v) || v < 1) continue;
+    entries.push([k, Math.min(MAX_USAGE_COUNT, Math.floor(v))]);
+  }
+  if (entries.length === 0) return null;
+  entries.sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]));
+  const out = Object.create(null);
+  for (const [k, count] of entries.slice(0, MAX_USAGE_MAP_ENTRIES)) {
+    out[k] = count;
+  }
+  return out;
+}
+
+function cleanUsageContext(raw) {
+  const obj = raw && typeof raw === 'object' && !Array.isArray(raw) ? raw : {};
+  const sample = typeof obj.sample === 'number' && Number.isFinite(obj.sample) && obj.sample >= 1
+    ? Math.min(MAX_USAGE_SAMPLE, Math.floor(obj.sample))
+    : 0;
+  return {
+    preview: obj.preview === true,
+    theme: cleanEnum(obj.theme, ALLOWED_USAGE_THEMES, 'dark'),
+    units: cleanEnum(obj.units, ALLOWED_USAGE_UNITS, 'mm'),
+    size: cleanEnum(obj.size, ALLOWED_USAGE_SIZES, 'empty'),
+    sample,
+  };
+}
+
+function cleanUsageDay(raw, serverUtcDay) {
+  if (typeof raw !== 'string') return serverUtcDay;
+  const trimmed = raw.trim();
+  const m = USAGE_DAY_RE.exec(trimmed);
+  if (!m) return serverUtcDay;
+  const parsedMs = Date.UTC(Number(m[1]), Number(m[2]) - 1, Number(m[3]));
+  const check = new Date(parsedMs);
+  if (Number.isNaN(parsedMs) || check.toISOString().slice(0, 10) !== trimmed) return serverUtcDay;
+  const serverMs = Date.parse(`${serverUtcDay}T00:00:00.000Z`);
+  const diffDays = Math.round((parsedMs - serverMs) / 86_400_000);
+  if (diffDays < -MAX_USAGE_DAY_PAST_DAYS || diffDays > MAX_USAGE_DAY_FUTURE_DAYS) return serverUtcDay;
+  return trimmed;
+}
+
+function cleanUsageNewReach(raw, summaryRecord) {
+  if (!Array.isArray(raw)) return null;
+  const seen = new Set();
+  const out = [];
+  for (const item of raw) {
+    if (typeof item !== 'string') continue;
+    const colon = item.indexOf(':');
+    if (colon <= 0) continue;
+    const cat = item.slice(0, colon);
+    const key = item.slice(colon + 1);
+    if (!USAGE_MAP_CATEGORIES.includes(cat)) continue;
+    if (!isAllowedUsageKey(cat, key)) continue;
+    // Only retain nr tokens whose key actually appears in the sanitized summaryRecord[cat]
+    if (!summaryRecord[cat] || !Object.prototype.hasOwnProperty.call(summaryRecord[cat], key)) continue;
+    const token = `${cat}:${key}`;
+    if (seen.has(token)) continue;
+    seen.add(token);
+    out.push(token);
+    if (out.length >= MAX_USAGE_NEW_REACH) break;
+  }
+  return out.length > 0 ? out : null;
+}
+
 export async function onRequestOptions({ request, env }) {
   const { origin, kind } = classifyOrigin(request, env);
   if (kind === 'disallowed' || !origin) return new Response(null, { status: 403, headers: headers(null) });
@@ -202,7 +445,7 @@ export async function onRequestPost({ request, env }) {
   }
 
   const contentLength = Number(request.headers.get('Content-Length') || '0');
-  if (contentLength > MAX_BODY_BYTES) {
+  if (contentLength > MAX_SUMMARY_BODY_BYTES) {
     return new Response(JSON.stringify({ ok: false, error: 'payload_too_large' }), {
       status: 413,
       headers: headers(validOrigin),
@@ -219,7 +462,7 @@ export async function onRequestPost({ request, env }) {
     });
   }
   const rawBytes = new TextEncoder().encode(rawText).byteLength;
-  if (rawBytes > MAX_BODY_BYTES) {
+  if (rawBytes > MAX_SUMMARY_BODY_BYTES) {
     return new Response(JSON.stringify({ ok: false, error: 'payload_too_large' }), {
       status: 413,
       headers: headers(validOrigin),
@@ -251,6 +494,13 @@ export async function onRequestPost({ request, env }) {
     });
   }
 
+  if (event !== 'app_usage_summary' && rawBytes > MAX_BODY_BYTES) {
+    return new Response(JSON.stringify({ ok: false, error: 'payload_too_large' }), {
+      status: 413,
+      headers: headers(validOrigin),
+    });
+  }
+
   // Enforce strict origin boundary: packaged Tauri / app-only origins may ONLY emit app telemetry events.
   if (originKind === 'app' && !APP_ALLOWED_EVENTS.has(event)) {
     return new Response(JSON.stringify({ ok: false, error: 'origin_not_allowed' }), {
@@ -265,7 +515,11 @@ export async function onRequestPost({ request, env }) {
   const hour = iso.slice(11, 13);
   const country = cleanCountry(request.cf?.country || request.headers.get('CF-IPCountry'));
 
-  if (APP_USAGE_EVENTS.has(event)) {
+  const isActivePing = event === 'app_active_ping';
+  const isUsageSummary = event === 'app_usage_summary';
+  const isAppUsageEvent = APP_USAGE_EVENTS.has(event);
+
+  if (isActivePing) {
     const newDay = body.newDay === true;
     const newWeek = body.newWeek === true;
     const newMonth = body.newMonth === true;
@@ -277,58 +531,93 @@ export async function onRequestPost({ request, env }) {
     }
   }
 
-  const isAppUsageEvent = APP_USAGE_EVENTS.has(event);
-  const record = isAppUsageEvent
-    ? {
-        ts: iso,
-        event,
-        newDay: body.newDay === true,
-        newWeek: body.newWeek === true,
-        newMonth: body.newMonth === true,
-        runtime: cleanEnum(body.runtime, ALLOWED_RUNTIMES, 'unknown'),
-        bundleKind: cleanEnum(body.bundleKind, ALLOWED_BUNDLE_KINDS, 'unknown'),
-        os: cleanEnum(body.os, ALLOWED_OS, 'unknown'),
-        arch: cleanEnum(body.arch, ALLOWED_ARCH, 'unknown'),
-        version: cleanSemver(body.version),
-        lang: cleanLang(body.lang),
-        country,
+  let record;
+  if (isUsageSummary) {
+    const cleanCtx = cleanUsageContext(body.ctx);
+    const cont = body.cont === true;
+    const summaryRecord = {
+      ts: iso,
+      day: cleanUsageDay(body.day, day),
+      event,
+      runtime: cleanEnum(body.runtime, ALLOWED_RUNTIMES, 'unknown'),
+      os: cleanEnum(body.os, ALLOWED_OS, 'unknown'),
+      version: cleanSemver(body.version),
+      lang: cleanLang(body.lang),
+      cont,
+      ctx: cleanCtx,
+    };
+    let hasAnyMap = false;
+    for (const cat of USAGE_MAP_CATEGORIES) {
+      const cleaned = cleanUsageCountMap(cat, body[cat]);
+      if (cleaned) {
+        summaryRecord[cat] = cleaned;
+        hasAnyMap = true;
       }
-    : APP_UPDATE_EVENTS.has(event)
-      ? {
-          ts: iso,
-          event,
-          trigger: cleanEnum(body.trigger, ALLOWED_TRIGGERS, 'unknown'),
-          runtime: cleanEnum(body.runtime, ALLOWED_RUNTIMES, 'unknown'),
-          bundleKind: cleanEnum(body.bundleKind, ALLOWED_BUNDLE_KINDS, 'unknown'),
-          os: cleanEnum(body.os, ALLOWED_OS, 'unknown'),
-          arch: cleanEnum(body.arch, ALLOWED_ARCH, 'unknown'),
-          fromVersion: cleanSemver(body.fromVersion),
-          toVersion: cleanSemver(body.toVersion),
-          lang: cleanLang(body.lang),
-          vp: cleanViewportBucket(body.vw),
-          country,
-          region: cleanRegion(request.cf?.regionCode || request.cf?.region),
-          timezone: cleanTimezone(request.cf?.timezone),
-          ...(event === 'app_update_failed'
-            ? { errorCode: cleanEnum(body.errorCode, ALLOWED_ERROR_CODES, 'generic') }
-            : {}),
-        }
-      : {
-          ts: iso,
-          event,
-          path: cleanPath(body.path),
-          lang: cleanLang(body.lang),
-          label: cleanLabel(body.label),
-          refHost: cleanReferrerHost(body.referrer),
-          sid: cleanSessionId(body.sid),
-          vp: cleanViewportBucket(body.vw),
-          country,
-        };
+    }
+    if (!hasAnyMap && cleanCtx.sample <= 0) {
+      return new Response(JSON.stringify({ ok: false, error: 'invalid_usage_summary' }), {
+        status: 400,
+        headers: headers(validOrigin),
+      });
+    }
+    if (cont) {
+      const cleanNr = cleanUsageNewReach(body.nr, summaryRecord);
+      if (cleanNr) summaryRecord.nr = cleanNr;
+    }
+    record = summaryRecord;
+  } else if (isActivePing) {
+    record = {
+      ts: iso,
+      event,
+      newDay: body.newDay === true,
+      newWeek: body.newWeek === true,
+      newMonth: body.newMonth === true,
+      runtime: cleanEnum(body.runtime, ALLOWED_RUNTIMES, 'unknown'),
+      bundleKind: cleanEnum(body.bundleKind, ALLOWED_BUNDLE_KINDS, 'unknown'),
+      os: cleanEnum(body.os, ALLOWED_OS, 'unknown'),
+      arch: cleanEnum(body.arch, ALLOWED_ARCH, 'unknown'),
+      version: cleanSemver(body.version),
+      lang: cleanLang(body.lang),
+      country,
+    };
+  } else if (APP_UPDATE_EVENTS.has(event)) {
+    record = {
+      ts: iso,
+      event,
+      trigger: cleanEnum(body.trigger, ALLOWED_TRIGGERS, 'unknown'),
+      runtime: cleanEnum(body.runtime, ALLOWED_RUNTIMES, 'unknown'),
+      bundleKind: cleanEnum(body.bundleKind, ALLOWED_BUNDLE_KINDS, 'unknown'),
+      os: cleanEnum(body.os, ALLOWED_OS, 'unknown'),
+      arch: cleanEnum(body.arch, ALLOWED_ARCH, 'unknown'),
+      fromVersion: cleanSemver(body.fromVersion),
+      toVersion: cleanSemver(body.toVersion),
+      lang: cleanLang(body.lang),
+      vp: cleanViewportBucket(body.vw),
+      country,
+      region: cleanRegion(request.cf?.regionCode || request.cf?.region),
+      timezone: cleanTimezone(request.cf?.timezone),
+      ...(event === 'app_update_failed'
+        ? { errorCode: cleanEnum(body.errorCode, ALLOWED_ERROR_CODES, 'generic') }
+        : {}),
+    };
+  } else {
+    record = {
+      ts: iso,
+      event,
+      path: cleanPath(body.path),
+      lang: cleanLang(body.lang),
+      label: cleanLabel(body.label),
+      refHost: cleanReferrerHost(body.referrer),
+      sid: cleanSessionId(body.sid),
+      vp: cleanViewportBucket(body.vw),
+      country,
+    };
+  }
 
   const bucket = env?.ANALYTICS_BUCKET || env?.FEEDBACK_BUCKET;
   if (bucket && typeof bucket.put === 'function') {
     const rand = (globalThis.crypto?.randomUUID?.() || `${Date.now()}-${Math.random().toString(16).slice(2)}`).replace(/[^a-z0-9-]/gi, '');
-    const keyPrefix = isAppUsageEvent ? 'ping-' : '';
+    const keyPrefix = isActivePing ? 'ping-' : isUsageSummary ? 'usage-' : '';
     const key = `analytics/${day}/${hour}/${keyPrefix}${Date.now()}-${rand.slice(0, 12)}.json`;
     try {
       await bucket.put(key, JSON.stringify(record), {

@@ -47,6 +47,7 @@ import {
   PAPER_SIZES_MM,
   PaperSizeName,
   parseNumberExpr,
+  recordUsageHelpArticle,
   RibbonTabId,
   searchHelpContent,
   HELP_ARTICLES,
@@ -2227,6 +2228,15 @@ const HelpModal: React.FC<{
   const [videoCategory, setVideoCategory] = useState<'all' | HelpArticleCategory>('all');
   const [cmdCategory, setCmdCategory] = useState<string>('all');
   const [expandedId, setExpandedId] = useState<string | null>(initialArticleId ?? 'getting-started-overview');
+  // Do not inflate 'getting-started-overview' on generic F1 opens; record only explicit initialArticleId
+  // opens, explicit user article expansions (re-armed on collapse), or search-result article interactions.
+  const recordedInitialHelpRef = useRef<string | null>(null);
+  useEffect(() => {
+    if (initialArticleId && recordedInitialHelpRef.current !== initialArticleId) {
+      recordedInitialHelpRef.current = initialArticleId;
+      recordUsageHelpArticle(initialArticleId);
+    }
+  }, [initialArticleId]);
 
   const results = useMemo(
     () => searchHelpContent(q, COMMAND_CATALOG, showPreviewFeatures),
@@ -2429,12 +2439,21 @@ const HelpModal: React.FC<{
                 const artVideos = getVideosForHelpArticle(art.id, showPreviewFeatures);
                 return (
                   <article key={art.id} className={`help-article-card ${isOpen ? 'open' : ''}`}>
-                    <button
-                      type="button"
-                      className="help-article-head"
-                      onClick={() => setExpandedId(isOpen && !isSearching ? null : art.id)}
-                      aria-expanded={isOpen}
-                    >
+                      <button
+                        type="button"
+                        className="help-article-head"
+                        onClick={() => {
+                          if (isSearching) {
+                            recordUsageHelpArticle(art.id);
+                            setExpandedId(art.id);
+                            return;
+                          }
+                          const nextOpen = isOpen ? null : art.id;
+                          if (nextOpen) recordUsageHelpArticle(nextOpen);
+                          setExpandedId(nextOpen);
+                        }}
+                        aria-expanded={isOpen}
+                      >
                       <div className="help-article-head-main">
                         <span className="help-cat-badge">{art.categoryLabel}</span>
                         {artVideos.length > 0 && (

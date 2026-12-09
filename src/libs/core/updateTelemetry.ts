@@ -94,6 +94,13 @@ export interface UpdateTelemetryEnvironmentOptions {
     maxTouchPoints?: number;
     webdriver?: boolean;
     userAgentData?: { architecture?: string; platform?: string };
+    locks?: {
+      request<T>(
+        name: string,
+        options: { mode?: 'exclusive' | 'shared'; ifAvailable?: boolean },
+        callback: (lock: unknown) => Promise<T> | T,
+      ): Promise<T>;
+    } | null;
   } | null;
 }
 

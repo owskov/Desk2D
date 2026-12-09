@@ -38,4 +38,5 @@ export * from './powerEditOps';
 export * from './powerEditCatalog';
 export * from './appUpdater';
 export * from './updateTelemetry';
+export * from './usageAnalytics';
 export * from './fileDownload';
