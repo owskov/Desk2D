@@ -516,13 +516,13 @@ function renderSubpageCta({ t, lang, config, vars }) {
 function renderContinueBand({ href, title, cta, t }) {
   const cb = t.continueBand;
   return `
-        <a class="continue-band" href="${esc(href)}" data-continue-home aria-labelledby="continue-band-title">
+        <a class="continue-band" href="${esc(href)}" data-continue-home aria-labelledby="continue-band-cta continue-band-title">
           <div class="continue-band__copy">
             <p class="continue-band__kicker mono">${esc(cb.kicker)}</p>
             <p class="continue-band__title" id="continue-band-title">${esc(title)}</p>
-            <p class="continue-band__hint mono" id="continue-band-hint">${esc(cb.scrollHint)}</p>
+            <p class="continue-band__hint mono" id="continue-band-hint" aria-hidden="true">${esc(cb.scrollHint)}</p>
           </div>
-          <span class="btn btn--primary continue-band__btn" aria-hidden="true">${esc(cta)}</span>
+          <span class="btn btn--primary continue-band__btn" id="continue-band-cta" aria-hidden="true">${esc(cta)}</span>
           <span class="continue-band__progress" aria-hidden="true"><span></span></span>
         </a>`;
 }

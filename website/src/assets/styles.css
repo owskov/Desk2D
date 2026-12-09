@@ -439,8 +439,8 @@ kbd {
   overflow: clip;
 }
 .topbar.is-rope-docked .brand-lockup__ver { pointer-events: none; }
-.topbar__nav { display: flex; flex-wrap: wrap; gap: var(--nds-space-1) var(--nds-space-2); margin-inline-start: auto; align-items: center; max-width: 100%; }
-.topbar__nav a { display: inline-flex; align-items: center; min-height: 36px; padding: 3px 6px; border-radius: var(--nds-radius-md); color: var(--nds-text-secondary); text-decoration: none; font-size: 0.875rem; font-weight: 500; white-space: nowrap; border: 1px solid transparent; transition: color var(--nds-duration-fast) var(--nds-ease-standard), background-color var(--nds-duration-fast) var(--nds-ease-standard), border-color var(--nds-duration-fast) var(--nds-ease-standard); }
+.topbar__nav { display: flex; flex-wrap: wrap; gap: var(--nds-space-1) 6px; margin-inline-start: auto; align-items: center; max-width: 100%; }
+.topbar__nav a { display: inline-flex; align-items: center; min-height: 36px; padding: 3px 5px; border-radius: var(--nds-radius-md); color: var(--nds-text-secondary); text-decoration: none; font-size: 0.875rem; font-weight: 500; white-space: nowrap; border: 1px solid transparent; transition: color var(--nds-duration-fast) var(--nds-ease-standard), background-color var(--nds-duration-fast) var(--nds-ease-standard), border-color var(--nds-duration-fast) var(--nds-ease-standard); }
 .topbar__nav a:visited { color: var(--nds-text-secondary); }
 .topbar__nav a:hover { color: var(--nds-text-primary); text-decoration: underline; }
 .topbar__nav a[aria-current="location"],
@@ -1486,7 +1486,7 @@ a.yt-card:hover .yt-thumb__badge--play {
   .topbar__inner { gap: var(--nds-space-2) var(--nds-space-3); }
   .topbar__nav { gap: var(--nds-space-1) 4px; }
 }
-@media (max-width: 1180px) {
+@media (max-width: 1220px) {
   .topbar__nav { display: none; }
   .topbar__menu { display: block; margin-left: auto; }
   .topbar__actions { margin-left: auto; }

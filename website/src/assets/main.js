@@ -124,7 +124,7 @@
         const topbarH = Math.round(topbar.getBoundingClientRect().height) || 68;
         lastTopbarH = topbarH;
         document.documentElement.style.setProperty('--topbar-h', `${topbarH}px`);
-        const flowMenu = vw <= 1180 && (vh - topbarH < 180 || vh <= 460);
+        const flowMenu = vw <= 1220 && (vh - topbarH < 180 || vh <= 460);
         topbar.classList.toggle('is-flow-menu', flowMenu);
         document.documentElement.classList.toggle('nav-flow-menu', flowMenu);
 
@@ -185,7 +185,7 @@
           : 0;
         const availH = vh - (bannerH > 0 ? bannerH + 16 : 24);
 
-        const fitsWidth = vw > 1180 && contentLeft >= maxRailW + 38;
+        const fitsWidth = vw > 1220 && contentLeft >= maxRailW + 38;
         const fitsHeight = availH >= totalRailH + 36;
         canRope = !reduceMotion.matches && fitsWidth && fitsHeight && Boolean(ropeSvg);
 
@@ -810,6 +810,9 @@
       if (vStatus) {
         vStatus.textContent = (vStatus.dataset.msgMany || '{{count}} videos').replace('{{count}}', String(shown));
       }
+      if (typeof window.dispatchEvent === 'function' && typeof Event === 'function') {
+        window.dispatchEvent(new Event('desk2d:layout-change'));
+      }
     };
     vChips.forEach((chip) => {
       chip.addEventListener('click', () => setVideoCat(chip.dataset.vcat || 'all'));
@@ -1114,11 +1117,9 @@
       const ready = !reduceMotion.matches && maxScroll > 40;
       if (ready) {
         continueBand.setAttribute('data-continue-scroll', 'ready');
-        continueBand.setAttribute('aria-describedby', 'continue-band-hint');
         if (atBottom() && !bottomArmed && !armTimer) scheduleArm();
       } else {
         continueBand.removeAttribute('data-continue-scroll');
-        continueBand.removeAttribute('aria-describedby');
         clearTimeout(armTimer);
         armTimer = 0;
         bottomArmed = false;
@@ -1134,7 +1135,7 @@
       decayTimer = 0;
       armTimer = 0;
       setProgress(1);
-      const supportsCrossDocVT = typeof CSS !== 'undefined' && typeof CSS.supports === 'function' && CSS.supports('view-transition-name: none');
+      const supportsCrossDocVT = 'CSSViewTransitionRule' in window;
       if (reduceMotion.matches || supportsCrossDocVT) {
         window.location.assign(targetHref);
         return;

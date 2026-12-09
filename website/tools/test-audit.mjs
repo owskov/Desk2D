@@ -470,13 +470,19 @@ try {
       assert(mobileDlCount === 1, `mobile menu must have exactly one #download link (got ${mobileDlCount})`);
       const footerMatch = h.match(/<footer class="site-footer">([\s\S]*?)<\/footer>/);
       assert(footerMatch && footerMatch[1].includes(`href="${tradesHref}"`), `footer missing link to ${tradesHref}`);
-      // Verify all 4 subpage continuation bands point to the exact next homepage section
-      assert(v.includes(`href="${homeHref}#trades" data-continue-home`), `/videos/ continue band must target ${homeHref}#trades`);
-      assert(tr.includes('id="trade-cnc"') && tr.includes('id="trade-wood"') && tr.includes(`href="${homeHref}#wishes" data-continue-home`), `/trades/ missing trade showcases or continue band to ${homeHref}#wishes`);
-      assert(f.includes('id="forum-videos"') && f.includes(`href="${homeHref}#compare" data-continue-home`), `/features/ missing #forum-videos or continue band to ${homeHref}#compare`);
+      // Verify all 4 subpage continuation bands point to the exact next homepage section & include visible CTA in accessible name (WCAG 2.5.3)
+      const checkContinue = (html, expectedHref, expectedCta, label) => {
+        assert(html.includes(`href="${expectedHref}" data-continue-home aria-labelledby="continue-band-cta continue-band-title"`), `${label} continue band must target ${expectedHref} with WCAG 2.5.3 aria-labelledby`);
+        assert(html.includes(`id="continue-band-cta" aria-hidden="true">${expectedCta}</span>`), `${label} continue band missing visible CTA span referenced by aria-labelledby`);
+      };
+      checkContinue(v, `${homeHref}#trades`, t.continueBand.videosCta, '/videos/');
+      assert(tr.includes('id="trade-cnc"') && tr.includes('id="trade-wood"'), '/trades/ missing trade showcases');
+      checkContinue(tr, `${homeHref}#wishes`, t.continueBand.tradesCta, '/trades/');
+      assert(f.includes('id="forum-videos"'), '/features/ missing #forum-videos');
+      checkContinue(f, `${homeHref}#compare`, t.continueBand.featuresCta, '/features/');
       const featureVidCount = (f.match(/class="showcase-card showcase-card--video"/g) || []).length;
       assert(featureVidCount === videosData.videos.length, `/features/ should render all ${videosData.videos.length} real-time feature videos (got ${featureVidCount})`);
-      assert(ch.includes(`href="${homeHref}#download" data-continue-home`), `/changelog/ continue band must target ${homeHref}#download`);
+      checkContinue(ch, `${homeHref}#download`, t.continueBand.changelogCta, '/changelog/');
       assert(vJson.includes('"CollectionPage"') && vJson.includes('"BreadcrumbList"'), '/videos/ JSON-LD missing CollectionPage or BreadcrumbList');
       assert(trJson.includes('"CollectionPage"') && trJson.includes('"BreadcrumbList"'), '/trades/ JSON-LD missing CollectionPage or BreadcrumbList');
       assert(v.includes('data-yt-filter') && v.includes('data-yt-grid'), '/videos/ page missing filter/grid hooks');
@@ -773,6 +779,7 @@ try {
         clearTimeout: clearTimeoutFake,
         getComputedStyle: (el) => ({ overflowY: el._overflowY || 'visible' }),
       };
+      if (cssSupportsVT) win.CSSViewTransitionRule = function CSSViewTransitionRule() {};
 
       const ctx = {
         window: win,
