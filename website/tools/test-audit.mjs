@@ -316,6 +316,9 @@ try {
   preCfgForRel.downloads.installer.redirectPath = '';
   preCfgForRel.downloads.installer.sha256Url = '';
   preCfgForRel.downloads.installer.sourceUrl = '';
+  if (preCfgForRel.downloads.microsoftStore) {
+    preCfgForRel.downloads.microsoftStore.enabled = false;
+  }
   preCfgForRel.release.publishedDate = '';
   fs.writeFileSync(cfgPath, JSON.stringify(preCfgForRel, null, 2));
   fs.writeFileSync(relPath, origRel.replace('"status": "pre-release"', '"status": "released"'));
