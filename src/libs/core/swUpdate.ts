@@ -43,6 +43,22 @@ let updateMode: AppUpdateMode = 'notify';
 let activeRegistration: ServiceWorkerRegistration | null = null;
 let waitingWorker: ServiceWorker | null = null;
 let controllerChangedAwaitingReload = false;
+let suppressAutoReloadDepth = 0;
+
+/**
+ * Suppress background SW auto-reload across `updatefound`, `statechange`, `handleWaitingWorker`,
+ * and `controllerchange` while a manual update flow owns check + autosave flush + reload handoff.
+ * Returns an idempotent release callback.
+ */
+export function beginSwManualUpdateHandoff(): () => void {
+  suppressAutoReloadDepth += 1;
+  let released = false;
+  return () => {
+    if (released) return;
+    released = true;
+    suppressAutoReloadDepth = Math.max(0, suppressAutoReloadDepth - 1);
+  };
+}
 let updateAvailable = false;
 let dismissed = false;
 let reloadRequested = false;
@@ -129,13 +145,13 @@ function triggerReloadOnce(): void {
   reloadFn();
 }
 
-function handleWaitingWorker(worker: ServiceWorker | null): void {
+function handleWaitingWorker(worker: ServiceWorker | null, suppressAutoReload = false): void {
   if (!worker) return;
   waitingWorker = worker;
 
-  // Auto-apply immediately ONLY when auto mode is active and the workspace is clean & empty,
-  // guarded against reload loops via sessionStorage.
-  if (isSafeForAutoReload() && canAutoReloadNow()) {
+  // Auto-apply immediately ONLY when auto mode is active, no manual update handoff is active,
+  // and the workspace is clean & empty, guarded against reload loops via sessionStorage.
+  if (!suppressAutoReload && suppressAutoReloadDepth === 0 && isSafeForAutoReload() && canAutoReloadNow()) {
     markAutoReloaded();
     reloadRequested = true;
     notifyBeforeAutoReloadOnce();
@@ -228,7 +244,7 @@ function waitForInstallingWorker(installing: ServiceWorker): Promise<boolean> {
   });
 }
 
-export async function checkSwUpdateNow(): Promise<SwCheckResult> {
+export async function checkSwUpdateNow(options?: { suppressAutoReload?: boolean }): Promise<SwCheckResult> {
   if (!activeRegistration) {
     return {
       supported: false,
@@ -238,17 +254,19 @@ export async function checkSwUpdateNow(): Promise<SwCheckResult> {
       failed: false,
     };
   }
+  const suppressAutoReload = Boolean(options?.suppressAutoReload);
+  const releaseSuppression = suppressAutoReload ? beginSwManualUpdateHandoff() : null;
   lastUpdateCheckAt = Date.now();
   try {
     await activeRegistration.update();
     if (activeRegistration.waiting) {
-      handleWaitingWorker(activeRegistration.waiting);
+      handleWaitingWorker(activeRegistration.waiting, suppressAutoReload);
       return { supported: true, checked: true, waiting: true, installing: false, failed: false };
     }
     if (activeRegistration.installing) {
       const becameInstalled = await waitForInstallingWorker(activeRegistration.installing);
       if (becameInstalled && activeRegistration.waiting) {
-        handleWaitingWorker(activeRegistration.waiting);
+        handleWaitingWorker(activeRegistration.waiting, suppressAutoReload);
         return { supported: true, checked: true, waiting: true, installing: false, failed: false };
       }
       return {
@@ -274,6 +292,8 @@ export async function checkSwUpdateNow(): Promise<SwCheckResult> {
       installing: false,
       failed: true,
     };
+  } finally {
+    releaseSuppression?.();
   }
 }
 
@@ -407,9 +427,9 @@ export function initServiceWorkerUpdates(options?: InitSwUpdateOptions): void {
       triggerReloadOnce();
       return;
     }
-    // Re-check CAD safety & mode at handoff time (drawing may have become dirty or mode switched to Off
-    // between posting SKIP_WAITING and controllerchange firing!).
-    if (isSafeForAutoReload() && (reloadRequested || canAutoReloadNow())) {
+    // Re-check CAD safety, manual-handoff suppression & mode at handoff time (drawing may have become
+    // dirty, a manual flush may still be running, or mode switched to Off before controllerchange fired).
+    if (suppressAutoReloadDepth === 0 && isSafeForAutoReload() && (reloadRequested || canAutoReloadNow())) {
       if (!reloadRequested) markAutoReloaded();
       notifyBeforeAutoReloadOnce();
       triggerReloadOnce();
@@ -484,6 +504,7 @@ export function _resetSwUpdateForTest(): void {
   activeRegistration = null;
   waitingWorker = null;
   controllerChangedAwaitingReload = false;
+  suppressAutoReloadDepth = 0;
   updateAvailable = false;
   dismissed = false;
   reloadRequested = false;

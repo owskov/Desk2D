@@ -35,6 +35,7 @@ import {
   MIN_CAMERA_ZOOM,
   CapturedSourceFile,
   checkForAppUpdates,
+  classifyEntitySizeBucket,
   cloneEntity,
   cloneEntitySetWithRemap,
   createBlankDocument,
@@ -56,12 +57,22 @@ import {
   getAppUpdateState,
   initAppUpdater,
   notifyLoopbackLauncherAvailable,
-  openManualAppUpdateDownload,
   setAppUpdateMode,
   setAppUpdateSafetyContext,
   setAppUpdateTelemetryConsent,
+  setAppUsageCounterEnabled,
+  recordUsageCommand,
+  recordUsageContextSnapshot,
+  recordUsageFileExport,
+  recordUsageFileOpen,
+  recordUsageFriction,
+  recordUsageWorkflowDone,
+  recordUsageWorkflowOpen,
+  type UsageInputSource,
+  type UsageWorkflowId,
   skipAvailableAppUpdate,
   subscribeAppUpdate,
+  syncAppUsageCounterEnabledFromStorage,
   syncSwUpdateToAppUpdater,
   detachOwnAutosaveForRecovery,
   detachOwnLargeAutosaveIdb,
@@ -122,7 +133,9 @@ import {
   readSuppressDefaultAppPrompt,
   RibbonTabId,
   readUpdateTelemetryConsent,
+  readUsageCounterEnabled,
   UPDATE_TELEMETRY_CONSENT_STORAGE_KEY,
+  USAGE_COUNTER_ENABLED_STORAGE_KEY,
   reconcileLiveInstancesWithLocks,
   recordDiagnosticCommand,
   recordDiagnosticError,
@@ -184,6 +197,7 @@ import {
   instantiateTemplateDocument,
   exportDocumentToPdf,
   exportDocumentToSvg,
+  importAiToCadDocument,
   importPdfToCadDocument,
   importSvgToCadDocument,
   parsePdfPagesForUnderlay,
@@ -303,6 +317,7 @@ import { EngraveDialog } from './components/EngraveDialog';
 import { createEngravePlaceState, ENGRAVE_PLACE_COMMAND } from './engine/engraveCommands';
 import { SplitPartsDialog } from './components/SplitPartsDialog';
 import { LaserCleanupDialog } from './components/LaserCleanupDialog';
+import { AiToLaserDialog } from './components/AiToLaserDialog';
 
 interface BeditTabSession {
   blockName: string;
@@ -778,7 +793,9 @@ export const App: React.FC = () => {
   const activeCommandRef = useRef<ActiveCommandState | null>(null);
   activeCommandRef.current = activeCommand;
   const [suspendedStack, setSuspendedStack] = useState<ActiveCommandState[]>([]);
+  const pendingWorkflowDoneRef = useRef<{ cmdName: string; workflowId: UsageWorkflowId } | null>(null);
   const clearAllCommands = useCallback(() => {
+    pendingWorkflowDoneRef.current = null;
     setActiveCommand(null);
     setSuspendedStack([]);
   }, []);
@@ -787,12 +804,12 @@ export const App: React.FC = () => {
   const [logs, setLogs] = useState<string[]>(() =>
     ENABLE_AI
       ? [
-          `Desk2D v${APP_VERSION} — Strictly 2D CAD Studio: Native DWG/DXF/PDF Import, Parametric Constraints, CAD LISP/.SCR, Dynamic Blocks, XREFs, Multi-Viewport Publish, AI/Voice Assistant & 155+ Commands.`,
-          'Loaded sample "Studio_FloorPlan". Drop .DWG / .DXF / .PDF / .F2D / .DWT / Images, type any CAD command or (LISP), open AI Chat (AICHAT), or press F1 for searchable Help.',
+          `Desk2D v${APP_VERSION} — Strictly 2D CAD Studio: Native DWG/DXF/PDF/AI Import, Parametric Constraints, CAD LISP/.SCR, Dynamic Blocks, XREFs, Multi-Viewport Publish, AI/Voice Assistant & 155+ Commands.`,
+          'Loaded sample "Studio_FloorPlan". Drop .DWG / .DXF / .PDF / .AI / .SVG / .F2D / .DWT / Images, type any CAD command or (LISP), open AI Chat (AICHAT), or press F1 for searchable Help.',
         ]
       : [
-          `Desk2D v${APP_VERSION} — Strictly 2D CAD Studio: Native DWG/DXF/SVG/Vector-PDF, Layers, Blocks, Dimensions & Precision 2D Drafting.`,
-          'Loaded sample "Studio_FloorPlan". Drop .DWG / .DXF / .PDF / .F2D / .DWT / Images, type any CAD command, press F1 for Help, or open Settings (OPTIONS) to toggle Preview Features.',
+          `Desk2D v${APP_VERSION} — Strictly 2D CAD Studio: Native DWG/DXF/SVG/AI/Vector-PDF, Layers, Blocks, Dimensions & Precision 2D Drafting.`,
+          'Loaded sample "Studio_FloorPlan". Drop .DWG / .DXF / .PDF / .AI / .SVG / .F2D / .DWT / Images, type any CAD command, press F1 for Help, or open Settings (OPTIONS) to toggle Preview Features.',
         ],
   );
   const [cliHistoryExpanded, setCliHistoryExpanded] = useState(false);
@@ -802,6 +819,7 @@ export const App: React.FC = () => {
   const [hiddenRibbonTabs, setHiddenRibbonTabs] = useState<RibbonTabId[]>(() => readHiddenRibbonTabs());
   const [commandLearningHints, setCommandLearningHints] = useState<boolean>(() => readCommandLearningHints());
   const [updateTelemetryConsent, setUpdateTelemetryConsent] = useState<boolean>(() => readUpdateTelemetryConsent());
+  const [usageCounterEnabled, setUsageCounterEnabled] = useState<boolean>(() => readUsageCounterEnabled());
   const [suppressDefaultAppPrompt, setSuppressDefaultAppPrompt] = useState<boolean>(() => readSuppressDefaultAppPrompt());
   const [fileAssocStatus, setFileAssocStatus] = useState<FileAssociationStatusResponse | null>(null);
   const [fileAssocLoading, setFileAssocLoading] = useState<boolean>(false);
@@ -827,6 +845,8 @@ export const App: React.FC = () => {
         const nextConsent = readUpdateTelemetryConsent();
         setUpdateTelemetryConsent(nextConsent);
         setAppUpdateTelemetryConsent(nextConsent);
+      } else if (e.key === USAGE_COUNTER_ENABLED_STORAGE_KEY) {
+        setUsageCounterEnabled(syncAppUsageCounterEnabledFromStorage());
       } else if (e.key === DEFAULT_APP_PROMPT_SUPPRESSED_KEY) {
         setSuppressDefaultAppPrompt(readSuppressDefaultAppPrompt());
       }
@@ -1011,6 +1031,7 @@ export const App: React.FC = () => {
   const pdfImportInputRef = useRef<HTMLInputElement>(null);
   const pdfAttachInputRef = useRef<HTMLInputElement>(null);
   const svgImportInputRef = useRef<HTMLInputElement>(null);
+  const aiImportInputRef = useRef<HTMLInputElement>(null);
   const [uiLang, setUiLang] = useState<AppLanguage>(() => readAppLanguage());
   // Parametric: constraint selected on the canvas, and requests to select one from the Parameters list
   const [canvasSelectedConstraintId, setCanvasSelectedConstraintId] = useState<string | null>(null);
@@ -1366,16 +1387,29 @@ export const App: React.FC = () => {
     setUpdateTelemetryConsent(saved);
   }, []);
 
+  const handleUpdateUsageCounterEnabled = useCallback((enabled: boolean) => {
+    const saved = setAppUsageCounterEnabled(enabled);
+    setUsageCounterEnabled(saved);
+  }, []);
+
+  const usageEntitySizeBucket = classifyEntitySizeBucket(doc.entities.length);
+  useEffect(() => {
+    recordUsageContextSnapshot({
+      preview: showPreviewFeatures,
+      theme,
+      units: doc.settings.units,
+      entityCount: doc.entities.length,
+    });
+  }, [showPreviewFeatures, theme, doc.settings.units, usageEntitySizeBucket, usageCounterEnabled]);
+
   const handleCheckAppUpdates = useCallback(() => {
     void checkForAppUpdates({ manual: true });
   }, []);
 
   const handleApplyAppUpdate = useCallback((options?: ApplyAppUpdateOptions) => {
-    void applyAppUpdate(options);
-  }, []);
-
-  const handleManualDownloadAppUpdate = useCallback(() => {
-    void openManualAppUpdateDownload();
+    void applyAppUpdate(options).finally(() => {
+      setUpdateTelemetryConsent(getAppUpdateState().telemetryConsent);
+    });
   }, []);
 
   const handleSkipAppUpdate = useCallback(() => {
@@ -1443,14 +1477,17 @@ export const App: React.FC = () => {
           appendLogs(['SYMBOLS: Switch to Model Space to place symbols.']);
           return;
         }
+        recordUsageWorkflowOpen('palettes');
         setDialog((current) => current === 'parameters' || current === 'constraints' ? current : null);
         setSymbolPaletteOpen(true);
         return;
       }
       if (dlg === 'scripting') {
+        recordUsageWorkflowOpen('scripting');
         openScriptConsole(initialSubTab === 'scr' || initialSubTab === 'js' ? initialSubTab : 'lisp');
         return;
       }
+      if (dlg) recordUsageWorkflowOpen(dlg);
       setDialogTab(initialSubTab);
       setDialog(dlg);
     },
@@ -2025,7 +2062,13 @@ export const App: React.FC = () => {
   );
 
   const handleStartPlaceSymbol = useCallback(
-    (block: BlockDefinition, displayName: string, scale: number, rotDeg: number) => {
+    (
+      block: BlockDefinition,
+      displayName: string,
+      scale: number,
+      rotDeg: number,
+      workflowId?: UsageWorkflowId,
+    ) => {
       if (doc.activeSpace !== 'model') {
         appendLogs(['SYMBOLS: Switch to Model Space before placing symbols on canvas.']);
         return;
@@ -2078,6 +2121,9 @@ export const App: React.FC = () => {
       }
       // Defer block registration until the first actual stamp so Esc never leaks orphan blocks & Ctrl+Z undoes atomically!
       const pendingDef = doc.blocks[blockKey] ? undefined : candidateDef;
+      if (workflowId) {
+        pendingWorkflowDoneRef.current = { cmdName: 'PLACEBLOCK', workflowId };
+      }
       const cur = activeCommandRef.current;
       setPlacingSymbol({ key: blockKey, label: displayName, sourceName: block.name });
       if (cur?.name === 'PLACEBLOCK') {
@@ -2105,6 +2151,9 @@ export const App: React.FC = () => {
         return;
       }
       const next = createPlaceEntitiesCommandState(req);
+      if (req.returnTo?.dialog === 'table') {
+        pendingWorkflowDoneRef.current = { cmdName: next.name, workflowId: 'table' };
+      }
       setActiveCommand(next);
       setDialog(null);
       appendLogs([next.prompt]);
@@ -2210,6 +2259,7 @@ export const App: React.FC = () => {
       nextUndo: CadDocument[],
       nextRedo: CadDocument[],
       undoMeta?: { undoGroupStarts?: number[]; undoMarks?: number[]; undoControl?: UndoControlMode; undoAuto?: boolean },
+      onOutcome?: (applied: boolean, rejected?: boolean) => void,
     ) => {
       mutateTab((tab) => {
         const docChanged = rawNextDoc !== tab.doc;
@@ -2273,6 +2323,7 @@ export const App: React.FC = () => {
           selectedIds: docChanged ? new Set() : tab.selectedIds,
         };
       });
+      onOutcome?.(true, false);
     },
     [mutateTab],
   );
@@ -2795,6 +2846,19 @@ export const App: React.FC = () => {
     }
   }, [dialog, fetchFileAssociations]);
 
+  /** Record export format and optional workflow completion ONLY when the download/native save actually succeeded. */
+  const downloadBlobWithUsage = useCallback(
+    async (blob: Blob, filename: string, formatHint?: string, workflowId?: UsageWorkflowId | string | null) => {
+      const res = await downloadBlob(blob, filename);
+      if (res.saved) {
+        recordUsageFileExport(formatHint ?? filename);
+        if (workflowId) recordUsageWorkflowDone(workflowId);
+      }
+      return res;
+    },
+    [],
+  );
+
   const handleSaveProject = useCallback(
     async (overrideDoc?: CadDocument, keepDirty = false, forceFormat?: DefaultDrawingFormat): Promise<boolean> => {
       const savedTabId = currentTab.tabId;
@@ -2862,6 +2926,7 @@ export const App: React.FC = () => {
         appendLogs([`Save error (${savedName}): ${saveRes.error ?? 'Could not write file.'}`]);
         return false;
       }
+      recordUsageFileExport(saveFormat);
 
       const pickedBase = saveRes.path ? basenameFromPath(saveRes.path) : '';
       const confirmedName =
@@ -2974,9 +3039,10 @@ export const App: React.FC = () => {
             : exportableDoc;
         const dwgBytes = writeDwg(targetDoc);
         const simplifications = summarizeDwgExportSimplifications(targetDoc);
-        downloadBlob(
+        void downloadBlobWithUsage(
           new Blob([dwgBytes as unknown as BlobPart], { type: 'application/octet-stream' }),
           `${targetDoc.name}.dwg`,
+          'dwg',
         );
         appendLogs([
           `Exported binary DWG "${targetDoc.name}.dwg" (AC1004, ${dwgBytes.length} bytes, ${targetDoc.entities.length} entities, ${targetDoc.layers.length} layers).`,
@@ -2998,7 +3064,7 @@ export const App: React.FC = () => {
           : exportableDoc;
       const dxf = writeDxf(targetDoc);
       const simplifications = summarizeDxfExportSimplifications(targetDoc, uiLang);
-      downloadBlob(new Blob([dxf], { type: 'application/dxf' }), `${targetDoc.name}.dxf`);
+      void downloadBlobWithUsage(new Blob([dxf], { type: 'application/dxf' }), `${targetDoc.name}.dxf`, 'dxf');
       appendLogs([
         `Exported ASCII DXF "${targetDoc.name}.dxf" (${targetDoc.entities.length} entities, ${targetDoc.layers.length} layers).`,
         ...(simplifications.length > 0
@@ -3063,6 +3129,7 @@ export const App: React.FC = () => {
           };
           commitDocChange((d) => ({ ...d, entities: [...d.entities, ent] }), true);
           setSelectedIds(new Set([ent.id]));
+          recordUsageFileOpen('image');
           appendLogs([`IMAGEATTACH: Placed "${file.name}" (${worldW}×${worldH}) at (${place.x}, ${place.y}).`]);
         };
         img.onerror = () => {
@@ -3083,7 +3150,7 @@ export const App: React.FC = () => {
           ? overrideDoc
           : exportableDoc;
       const svg = exportDocumentToSvg(targetDoc, { theme: 'light', background: true });
-      downloadBlob(new Blob([svg], { type: 'image/svg+xml' }), `${targetDoc.name}.svg`);
+      void downloadBlobWithUsage(new Blob([svg], { type: 'image/svg+xml' }), `${targetDoc.name}.svg`, 'svg');
       appendLogs([`Exported Vector SVG "${targetDoc.name}.svg".`]);
     },
     [exportableDoc, currentTab.beditSession, appendLogs],
@@ -3094,9 +3161,11 @@ export const App: React.FC = () => {
       // Unified with PUBLISH: full v3 entities (GD&T, Regions, Gradients, ArcText, XREFs), MVIEW, paperEntities, FIELD & .ctb!
       const pdfBytes = exportDocumentToPdf(exportableDoc, layout);
       const pdfNotices = summarizePdfExportSimplifications(exportableDoc);
-      downloadBlob(
+      void downloadBlobWithUsage(
         new Blob([pdfBytes as unknown as BlobPart], { type: 'application/pdf' }),
         `${exportableDoc.name}_${layout.paperSize}.pdf`,
+        'pdf',
+        'plot',
       );
       appendLogs([
         `Plotted Vector PDF "${exportableDoc.name}_${layout.paperSize}.pdf" (${layout.paperSize} ${layout.orientation}).`,
@@ -3111,7 +3180,7 @@ export const App: React.FC = () => {
     if (!canvas) return;
     canvas.toBlob((blob) => {
       if (!blob) return;
-      downloadBlob(blob, `${doc.name}.png`);
+      void downloadBlobWithUsage(blob, `${doc.name}.png`, 'png');
       appendLogs([`Exported viewport snapshot "${doc.name}.png".`]);
     }, 'image/png');
   }, [doc.name, appendLogs]);
@@ -3204,7 +3273,10 @@ export const App: React.FC = () => {
       const saveFormat = resolveDrawingFileFormat(targetTab.sourceFileName, defaultDrawingFormat);
       try {
         const serialized = serializeDrawingForFormat(targetDoc, saveFormat);
-        downloadBlob(new Blob([serialized.bytes as unknown as BlobPart], { type: serialized.mimeType }), serialized.fileName);
+        void downloadBlobWithUsage(
+          new Blob([serialized.bytes as unknown as BlobPart], { type: serialized.mimeType }),
+          serialized.fileName,
+        );
         const nextTabs = tabsRef.current.map((t, i) =>
           i === tabIdx ? { ...t, dirty: false, sourceFileName: serialized.fileName } : t,
         );
@@ -3245,7 +3317,7 @@ export const App: React.FC = () => {
       const targetDoc = targetTab.beditSession ? targetTab.beditSession.savedDoc : targetTab.doc;
       try {
         const serialized = serializeDrawingForFormat(targetDoc, format, baseName);
-        downloadBlob(
+        void downloadBlobWithUsage(
           new Blob([serialized.bytes as unknown as BlobPart], { type: serialized.mimeType }),
           serialized.fileName,
         );
@@ -3317,6 +3389,7 @@ export const App: React.FC = () => {
             appendLogs([`SAVEALL error: ${res.error ?? 'Could not write file.'}`]);
             return false;
           }
+          recordUsageFileExport(single.fileName);
           const pickedBase = res.path ? basenameFromPath(res.path) : '';
           const confirmedName = pickedBase || single.fileName;
           if (!keepDirty && singleTabId) {
@@ -3353,6 +3426,7 @@ export const App: React.FC = () => {
             appendLogs([`SAVEALL error: ${res.error ?? 'Could not write archive.'}`]);
             return false;
           }
+          recordUsageFileExport(zip.fileName);
           const pickedBase = res.path ? basenameFromPath(res.path) : '';
           const confirmedZipName = pickedBase || zip.fileName;
           if (!keepDirty) {
@@ -3418,6 +3492,7 @@ export const App: React.FC = () => {
     try {
       const dirHandle = await picker({ mode: 'readwrite' });
       const written = await writeArtifactsToDirectory(dirHandle, artifacts);
+      for (const a of artifacts) recordUsageFileExport(a.fileName);
       const savedMap = new Map(artifacts.map((a) => [a.tabIndex, a.fileName]));
       const nextTabs = currentTabs.map((t, i) =>
         savedMap.has(i) ? { ...t, dirty: false, sourceFileName: savedMap.get(i) } : t,
@@ -3477,7 +3552,12 @@ export const App: React.FC = () => {
                   format.replace('-zip', '') as 'dwg' | 'dxf' | 'f2d' | 'svg',
                   archiveBaseName,
                 );
-        downloadBlob(new Blob([result.bytes as unknown as BlobPart], { type: result.mimeType }), result.fileName);
+        void downloadBlobWithUsage(
+          new Blob([result.bytes as unknown as BlobPart], { type: result.mimeType }),
+          result.fileName,
+          result.fileName,
+          'batchExport',
+        );
         setDialog(null);
         const unitLabel = format === 'pdf-merged' || format === 'pdf-zip' ? 'sheet(s)' : 'drawing(s)';
         appendLogs([
@@ -3613,7 +3693,11 @@ export const App: React.FC = () => {
       const fileBase = (request.fileName || wdoc.name || 'WBlock').replace(/\.dwg$/i, '').replace(/[<>:"/\\|?*]/g, '_').replace(/^_+/, '') || 'WBlock';
       // R2000 (AC1015): keeps the block definition with its fields + dynamic grips (Desk2D xdata), and loose field definitions.
       const { bytes, skipped, simplified, layoutViewports, blockMetaDropped } = writeDwgR2000WithReport(wdoc, { modelSpaceAttDefs });
-      downloadBlob(new Blob([bytes as unknown as BlobPart], { type: 'application/octet-stream' }), `${fileBase}.dwg`);
+      void downloadBlobWithUsage(
+        new Blob([bytes as unknown as BlobPart], { type: 'application/octet-stream' }),
+        `${fileBase}.dwg`,
+        'dwg',
+      );
       const fieldCount = modelSpaceAttDefs.length;
       const fieldNote = fieldCount > 0 ? `, ${fieldCount} ${fieldCount === 1 ? 'field' : 'fields'}` : '';
       // Count grips only when the writer actually stored them.
@@ -3853,9 +3937,45 @@ export const App: React.FC = () => {
           return next;
         });
         clearAllCommands();
+        recordUsageFileOpen('pdf');
         appendLogs([`PDFIMPORT: Imported "${file.name}" (${res.pageCount} page(s), ${res.vectorCount} vectors, ${res.textCount} texts).`]);
       } catch (err) {
+        recordUsageFriction('import_failed_pdf');
         appendLogs([`PDFIMPORT error: ${(err as Error).message}`]);
+      }
+    },
+    [appendLogs, clearAllCommands],
+  );
+
+  const handleImportAiFile = useCallback(
+    async (file: File) => {
+      if (getAppUpdateState().status === 'installing') return;
+      try {
+        appendLogs([`AIIMPORT: Extracting vector paths, curves & layers from "${file.name}"...`]);
+        const res = await importAiToCadDocument(await file.arrayBuffer(), file.name);
+        if (getAppUpdateState().status === 'installing') return;
+        const canvas = canvasRef.current;
+        res.doc.camera = fitCameraForDoc(res.doc, canvas?.clientWidth || 900, canvas?.clientHeight || 600);
+        setTabs((prev) => {
+          const next = [...prev, makeFreshTab(res.doc, file.name)];
+          setActiveTabIdx(next.length - 1);
+          return next;
+        });
+        clearAllCommands();
+        const curveParts: string[] = [];
+        if (res.circleCount > 0) curveParts.push(`${res.circleCount} circle${res.circleCount === 1 ? '' : 's'}`);
+        if (res.arcCount > 0) curveParts.push(`${res.arcCount} arc${res.arcCount === 1 ? '' : 's'}`);
+        if (res.splineCount > 0) curveParts.push(`${res.splineCount} spline${res.splineCount === 1 ? '' : 's'}`);
+        const curveDetail = curveParts.length > 0 ? ` (${curveParts.join(', ')})` : '';
+        const formatLabel = res.format === 'pdf-compatible' ? 'PDF-compatible .ai' : 'Legacy PostScript .ai';
+        const layerList = res.layers.length > 0 ? ` — ${res.layers.length} layer(s): ${res.layers.slice(0, 8).join(', ')}${res.layers.length > 8 ? '…' : ''}` : '';
+        appendLogs([
+          `AIIMPORT: Imported "${file.name}" [${formatLabel}] (${res.artboardCount} artboard(s), ${res.vectorCount} vectors${curveDetail}, ${res.textCount} texts${layerList}).`,
+          'Tip: Open Tools -> AI -> Laser (or type AILASER) to auto-close gaps, merge overlaps, add stencil bridges, fit smooth arcs & export laser-ready DXF/SVG.',
+          ...res.warnings.map((w) => `AIIMPORT warning: ${w}`),
+        ]);
+      } catch (err) {
+        appendLogs([`AIIMPORT error: ${(err as Error).message}`]);
       }
     },
     [appendLogs, clearAllCommands],
@@ -3893,10 +4013,12 @@ export const App: React.FC = () => {
           return res.doc;
         }, true);
         if (attachedId) setSelectedIds(new Set([attachedId]));
+        recordUsageFileOpen('pdf');
         appendLogs([
           `PDFATTACH: Attached live PDF underlay "${file.name}" (${parsed.pageCount} page(s), ${parsed.widthMm.toFixed(0)}×${parsed.heightMm.toFixed(0)} mm) with OSNAP enabled. Use PDFCLIP to clip or switch pages.`,
         ]);
       } catch (err) {
+        recordUsageFriction('import_failed_pdf');
         appendLogs([`PDFATTACH error: ${(err as Error).message}`]);
       }
     },
@@ -3951,6 +4073,7 @@ export const App: React.FC = () => {
         } else {
           refDoc = deserializeProject(await file.text(), file.name);
         }
+        recordUsageFileOpen(lower);
 
         if (currentTabIdRef.current !== startTabId) {
           appendLogs([`XREF: "${file.name}" finished loading after you switched drawing — nothing was attached. Run XATTACH again in this drawing.`]);
@@ -4251,8 +4374,23 @@ export const App: React.FC = () => {
             if (engravePark && engraveParkRef.current === engravePark) {
               engraveParkRef.current = null;
               setEngraveParked(false);
+              if (applied && !rejected) {
+                recordUsageWorkflowDone('engrave');
+              }
               if (applied && !rejected && engravePark.single) setEngraveTabId(null);
               else setDialog((current) => current ?? 'engrave');
+            }
+            if (
+              applied &&
+              !rejected &&
+              pendingWorkflowDoneRef.current &&
+              restoredPrevCmd?.name === pendingWorkflowDoneRef.current.cmdName
+            ) {
+              const completedWorkflow = pendingWorkflowDoneRef.current.workflowId;
+              pendingWorkflowDoneRef.current = null;
+              recordUsageWorkflowDone(completedWorkflow);
+            } else if ((!applied || rejected) && !preserveActiveCommand && res.nextState === null) {
+              pendingWorkflowDoneRef.current = null;
             }
             if (rejected) {
               clearCliHint();
@@ -4279,6 +4417,9 @@ export const App: React.FC = () => {
           },
         });
       } else {
+        if (!preserveActiveCommand && res.nextState === null && (suppressResume || suspendedStack.length === 0)) {
+          pendingWorkflowDoneRef.current = null;
+        }
         if (!blockedByTrace && res.selection) {
           setSelectedIds(res.selection);
         }
@@ -4304,9 +4445,17 @@ export const App: React.FC = () => {
       else if (res.exportAction === 'dwgModern') {
         void exportDocumentToDwgModern(doc, { version: 'AC1032', includeCompanionDxf: true })
           .then((out) => {
-            downloadBlob(new Blob([out.bytes as unknown as BlobPart], { type: 'application/octet-stream' }), `${doc.name}.dwg`);
+            void downloadBlobWithUsage(
+              new Blob([out.bytes as unknown as BlobPart], { type: 'application/octet-stream' }),
+              `${doc.name}.dwg`,
+              'dwg',
+            );
             if (out.companionDxf) {
-              downloadBlob(new Blob([out.companionDxf], { type: 'application/dxf' }), `${doc.name}_AC1015.dxf`);
+              void downloadBlobWithUsage(
+                new Blob([out.companionDxf], { type: 'application/dxf' }),
+                `${doc.name}_AC1015.dxf`,
+                'dxf',
+              );
             }
             appendLogs([
               `DWGOUTMODERN: Exported ${out.actualVersion} binary DWG (${out.bytes.byteLength} bytes)${out.companionDxf ? ' + AC1015 companion DXF' : ''}.`,
@@ -4320,6 +4469,7 @@ export const App: React.FC = () => {
       else if (res.exportAction === 'dxf') handleExportDxf();
       else if (res.exportAction === 'svg') handleExportSvg();
       else if (res.exportAction === 'svgImport') svgImportInputRef.current?.click();
+      else if (res.exportAction === 'aiImport') aiImportInputRef.current?.click();
       else if (res.exportAction === 'save') handleSaveProject();
       else if (res.exportAction === 'saveAll') handleSaveAll();
       else if (res.exportAction === 'batchExportPdf') handleOpenBatchExport('pdf-merged');
@@ -4330,12 +4480,12 @@ export const App: React.FC = () => {
       else if (res.exportAction === 'closeAllTabs') closeTabActionsRef.current.closeAll();
       else if (res.exportAction === 'saveCanonicalGit') {
         const canonical = serializeProjectCanonical(doc, { deterministicTimestamp: true });
-        downloadBlob(new Blob([canonical], { type: 'application/json' }), `${doc.name}.f2d`);
+        void downloadBlobWithUsage(new Blob([canonical], { type: 'application/json' }), `${doc.name}.f2d`, 'f2d');
         appendLogs([`SAVEGIT: Saved deterministic Git-friendly "${doc.name}.f2d".`]);
       }
       else if (res.exportAction === 'shareViewer') {
         const html = exportShareableRedlineHtml(doc, doc.name);
-        downloadBlob(new Blob([html], { type: 'text/html' }), `${doc.name}_review.html`);
+        void downloadBlobWithUsage(new Blob([html], { type: 'text/html' }), `${doc.name}_review.html`, 'html');
         appendLogs([
           `SHAREVIEWER: Saved "${doc.name}_review.html" on this computer (nothing is uploaded).`,
           'SHAREVIEWER: Send the file to your client. They open it in any browser, draw or add notes, click "Save my comments" and send the .json file back — then use Import Markups (IMPORTREDLINES).',
@@ -4488,9 +4638,10 @@ export const App: React.FC = () => {
   );
 
   const runCommandByName = useCallback(
-    (rawCmd: string, fromCli = false, selectionOverride?: ReadonlySet<string>) => {
+    (rawCmd: string, fromCli = false, selectionOverride?: ReadonlySet<string>, inputSource?: UsageInputSource) => {
       const upper = rawCmd.trim().toUpperCase();
       if (!upper) return;
+      const effectiveSource: UsageInputSource = inputSource ?? (fromCli ? 'cli' : 'ribbon');
 
       const emitAcceptedCliSpotlight = (spotlightCmd: string) => {
         if (!fromCli) return;
@@ -4517,6 +4668,7 @@ export const App: React.FC = () => {
         rawAliasTarget && (rawAliasTarget.startsWith('C:') || !resolveCommandName(rawAliasTarget)) ? rawAliasTarget.replace(/^C:/, '') : undefined;
       const registeredLisp = fromCli ? (lookupLisp(lispCmdKey) ?? (aliasTarget ? lookupLisp(aliasTarget) : undefined)) : undefined;
       if (registeredLisp) {
+        recordUsageCommand('LISP_RUN', effectiveSource, { isCustomLisp: true });
         clearRibbonHighlight();
         // Paper Space is guarded per command inside the LISP engine ((command …), entmake/entmod/entdel).
         const invokeExpr = `(c:${registeredLisp.replace(/^c:/i, '')})`;
@@ -4571,6 +4723,7 @@ export const App: React.FC = () => {
         ? '-LAYER'
         : resolveCommandName(rawCmd, fromCli ? effectiveAliases : undefined);
       if (!resolved) {
+        if (fromCli) recordUsageFriction('cli_unknown_cmd');
         clearCliHint();
         clearRibbonHighlight();
         // A shortcut that points at a LISP command which is not loaded (e.g. NR → NUMMERER in a new session).
@@ -4590,26 +4743,31 @@ export const App: React.FC = () => {
       }
 
       if (resolved === 'BSAVE') {
+        recordUsageCommand(resolved, effectiveSource);
         handleSaveBedit();
         return;
       }
       if (resolved === 'BCLOSE') {
+        recordUsageCommand(resolved, effectiveSource);
         handleCloseBedit();
         return;
       }
       if (resolved === 'TRACE' && currentTab.beditSession) {
+        recordUsageFriction('command_rejected');
         clearCliHint();
         clearRibbonHighlight();
         appendLogs(['> TRACE', 'TRACE is not available inside Block Editor (BEDIT). Save or close the block first.']);
         return;
       }
       if (resolved === 'PURGE' && doc.activeTraceId) {
+        recordUsageFriction('command_rejected');
         clearCliHint();
         clearRibbonHighlight();
         appendLogs(['> PURGE', 'TRACE mode active: exit Trace before running PURGE on the base drawing.']);
         return;
       }
       if (resolved === 'PURGE' && currentTab.beditSession) {
+        recordUsageFriction('command_rejected');
         clearCliHint();
         clearRibbonHighlight();
         appendLogs(['> PURGE', 'PURGE is not available inside Block Editor (BEDIT). Save or close the block first.']);
@@ -4625,6 +4783,7 @@ export const App: React.FC = () => {
           DIRECT_GEOM_CONSTRAINT_NAMES.has(resolved) ||
           DIRECT_DIM_CONSTRAINT_NAMES.has(resolved))
       ) {
+        recordUsageFriction('command_rejected');
         clearCliHint();
         clearRibbonHighlight();
         appendLogs([
@@ -4656,6 +4815,7 @@ export const App: React.FC = () => {
       ].includes(resolved);
       recordDiagnosticCommand(resolved);
       if (resolved === 'FEEDBACK') {
+        recordUsageCommand(resolved, effectiveSource);
         emitAcceptedCliSpotlight('FEEDBACK');
         const mode = upper === 'FEATUREREQUEST' ? 'feature' : 'bug';
         openModal('feedback', mode);
@@ -4663,18 +4823,21 @@ export const App: React.FC = () => {
         return;
       }
       if (resolved === 'CHECKUPDATE') {
+        recordUsageCommand(resolved, effectiveSource);
         openModal('update');
         void checkForAppUpdates({ manual: true });
         appendLogs([`> ${upper}`, 'Opened Desk2D Software Update dialog and checked for updates.']);
         return;
       }
       if (ENABLE_AI && resolved === 'AICHAT') {
+        recordUsageCommand(resolved, effectiveSource);
         emitAcceptedCliSpotlight('AICHAT');
         openAiPanel();
         appendLogs(['> AICHAT', 'Opened AI & Voice Drafting Assistant panel.']);
         return;
       }
       if (doc.activeSpace !== 'model' && !paperSpaceSafe && !(typeof __FREE2DCAD_MUTANT_HARNESS__ !== 'undefined' && __FREE2DCAD_MUTANT_HARNESS__ && isMutantActive('M14_PAPER_SPACE_ALLOW_DRAW'))) {
+        recordUsageFriction('command_rejected');
         clearCliHint();
         clearRibbonHighlight();
         if (selectedIds.size > 0) setSelectedIds(new Set());
@@ -4685,12 +4848,14 @@ export const App: React.FC = () => {
         ]);
         return;
       }
+      recordUsageCommand(resolved, effectiveSource);
       if (resolved === 'PSPACE' && selectedIds.size > 0) {
         setSelectedIds(new Set());
       }
 
       const isTransparent = TRANSPARENT_COMMANDS.has(resolved) && activeCommand !== null;
       if (!isTransparent) {
+        pendingWorkflowDoneRef.current = null;
         setLastCommandName(resolved);
         if (suspendedStack.length > 0) setSuspendedStack([]);
       }
@@ -4768,6 +4933,7 @@ export const App: React.FC = () => {
         return;
       }
       if (rejectedAtStart) {
+        recordUsageFriction('command_rejected');
         applyActionResult(res, isTransparent, !isTransparent);
         clearCliHint();
         clearRibbonHighlight();
@@ -4881,6 +5047,7 @@ export const App: React.FC = () => {
         if (interruptCmd) {
           if (!TRANSPARENT_COMMANDS.has(interruptCmd)) {
             appendLogs([`${activeCommand.name}: Finished — starting ${interruptCmd}.`]);
+            pendingWorkflowDoneRef.current = null;
             setActiveCommand(null);
           }
           runCommandByName(trimmed, true);
@@ -4900,7 +5067,7 @@ export const App: React.FC = () => {
         return;
       }
       if (!trimmed) {
-        if (lastCommandName) runCommandByName(lastCommandName);
+        if (lastCommandName) runCommandByName(lastCommandName, false, undefined, 'cli');
         return;
       }
       // Direct AutoLISP evaluation using persistent tab lispEnv & persistent undo metadata (NEVER replays earlier top-level side effects!)
@@ -5008,6 +5175,7 @@ export const App: React.FC = () => {
     if (prev === key || prev.split('|')[0] !== key.split('|')[0]) return;
     if (!activeCommand || activeCommand.name === 'TRACE') return;
     if (activeCommand.name === 'BLOCK_PICK') setBlockCreateDraft(null);
+    pendingWorkflowDoneRef.current = null;
     setActiveCommand(null);
     setSuspendedStack([]);
     appendLogs([`*Cancel* ${activeCommand.name} — the review trace changed, so the unfinished command was ended.`]);
@@ -5020,6 +5188,9 @@ export const App: React.FC = () => {
       // A transparent 'ZW/'PAN may be running on top of a suspended PLACEBLOCK: drop that too,
       // so stamping never resumes behind a closed palette when the zoom ends.
       const suspendedIdx = suspendedStack.findIndex((s) => s.name === 'PLACEBLOCK');
+      if (pendingWorkflowDoneRef.current?.cmdName === 'PLACEBLOCK') {
+        pendingWorkflowDoneRef.current = null;
+      }
       if (activeCommand?.name !== 'PLACEBLOCK') {
         if (suspendedIdx < 0) return;
         const placed = suspendedStack[suspendedIdx];
@@ -5067,6 +5238,7 @@ export const App: React.FC = () => {
       // Esc while placing a dialog's object: back to that dialog with its values (nothing is placed).
       if (activeCommand.name === PLACE_ENTITIES_CMD && activeCommand.placeReturn) {
         const back = cancelPlaceEntities(activeCommand);
+        pendingWorkflowDoneRef.current = null;
         setActiveCommand(null);
         if (back.openDialog && back.openDialog !== 'layers') openModal(back.openDialog, back.dialogTab);
         appendLogs(back.logs ?? []);
@@ -5078,6 +5250,7 @@ export const App: React.FC = () => {
         setActiveCommand(resumed);
         appendLogs([`*Cancel transparent ${activeCommand.name}* — Resuming ${resumed.name}: ${resumed.prompt}`]);
       } else {
+        pendingWorkflowDoneRef.current = null;
         setActiveCommand(null);
         if (activeCommand.name === 'PLACEBLOCK' && activeCommand.fromSymbolLibrary) setSelectedIds(new Set());
         const back = sheetCommandCancelResult(activeCommand);
@@ -5422,6 +5595,10 @@ export const App: React.FC = () => {
           await handleImportPdfFile(file);
           return;
         }
+        if (lower.endsWith('.ai')) {
+          await handleImportAiFile(file);
+          return;
+        }
         if (lower.endsWith('.svg')) {
           const svgText = await file.text();
           if (getAppUpdateState().status === 'installing') return;
@@ -5436,6 +5613,7 @@ export const App: React.FC = () => {
             return next;
           });
           clearAllCommands();
+          recordUsageFileOpen('svg');
           appendLogs([
             `Opened "${file.name}" (${res.entityCount} entities, ${res.doc.layers.length} layers) [Vector SVG].`,
             ...res.warnings.map((w) => `SVGIMPORT warning: ${w}`),
@@ -5530,17 +5708,29 @@ export const App: React.FC = () => {
           return next;
         });
         clearAllCommands();
+        recordUsageFileOpen(lower);
         appendLogs([
           ...(dwgRecoveryWarning ? [dwgRecoveryWarning] : []),
           `Opened "${file.name}" (${opened.entities.length} entities, ${sourceLayerCount ?? opened.layers.length} layers)${extraMsg}.`,
         ]);
       } catch (err) {
         const msg = (err as Error).message || String(err);
+        const failLower = file.name.toLowerCase();
+        const failKey = failLower.endsWith('.dwg')
+          ? 'import_failed_dwg'
+          : failLower.endsWith('.dxf')
+            ? 'import_failed_dxf'
+            : failLower.endsWith('.svg')
+              ? 'import_failed_svg'
+              : failLower.endsWith('.pdf')
+                ? 'import_failed_pdf'
+                : 'import_failed_other';
+        recordUsageFriction(failKey);
         recordDiagnosticError('import', `Error opening "${file.name}": ${msg}`);
         appendLogs([`Error opening "${file.name}": ${msg} (Type FEEDBACK or click ⚑ Feedback to report with diagnostics.)`]);
       }
     },
-    [appendLogs, clearAllCommands, handleAttachImageFile, handleImportPdfFile],
+    [appendLogs, clearAllCommands, handleAttachImageFile, handleImportPdfFile, handleImportAiFile],
   );
 
   // Desktop / RDS file-association boot & macOS Finder open-while-running hook:
@@ -6393,12 +6583,12 @@ export const App: React.FC = () => {
       if (e.key === 'F3') { e.preventDefault(); updateSettings({ osnapEnabled: !doc.settings.osnapEnabled }); appendLogs([`OSNAP ${!doc.settings.osnapEnabled ? 'ON' : 'OFF'}`]); return; }
       if (e.key === 'F5') {
         e.preventDefault();
-        runCommandByName('ISOPLANE');
+        runCommandByName('ISOPLANE', false, undefined, 'shortcut');
         return;
       }
       if (e.key === 'F6') {
         e.preventDefault();
-        runCommandByName('CONSTRAINTINFER');
+        runCommandByName('CONSTRAINTINFER', false, undefined, 'shortcut');
         return;
       }
       if (e.key === 'F7') { e.preventDefault(); updateSettings({ gridVisible: !doc.settings.gridVisible }); appendLogs([`GRID ${!doc.settings.gridVisible ? 'ON' : 'OFF'}`]); return; }
@@ -6411,7 +6601,7 @@ export const App: React.FC = () => {
       // Ctrl shortcuts
       if (e.ctrlKey || e.metaKey) {
         const k = e.key.toLowerCase();
-        if (k === 'e' && !blockedByInput) { e.preventDefault(); runCommandByName('ISOPLANE'); return; }
+        if (k === 'e' && !blockedByInput) { e.preventDefault(); runCommandByName('ISOPLANE', false, undefined, 'shortcut'); return; }
         if (k === 'z' && !blockedByInput) { e.preventDefault(); e.shiftKey ? handleRedo() : handleUndo(); return; }
         if (k === 'y' && !blockedByInput) { e.preventDefault(); handleRedo(); return; }
         if (k === 's') {
@@ -6837,7 +7027,7 @@ export const App: React.FC = () => {
           e.preventDefault();
           return;
         }
-        if (dialog === 'nesting' || dialog === 'splitParts' || dialog === 'laserClean' || dialog === 'engrave' || dialog === 'feedback' || !hasFileDragPayload(e.dataTransfer)) return;
+        if (dialog === 'nesting' || dialog === 'splitParts' || dialog === 'laserClean' || dialog === 'aiToLaser' || dialog === 'engrave' || dialog === 'feedback' || !hasFileDragPayload(e.dataTransfer)) return;
         e.preventDefault();
         fileDragDepthRef.current += 1;
         setIsFileDragActive(true);
@@ -6847,12 +7037,12 @@ export const App: React.FC = () => {
           e.preventDefault();
           return;
         }
-        if (dialog === 'nesting' || dialog === 'splitParts' || dialog === 'laserClean' || dialog === 'engrave' || dialog === 'feedback' || !hasFileDragPayload(e.dataTransfer)) return;
+        if (dialog === 'nesting' || dialog === 'splitParts' || dialog === 'laserClean' || dialog === 'aiToLaser' || dialog === 'engrave' || dialog === 'feedback' || !hasFileDragPayload(e.dataTransfer)) return;
         e.preventDefault();
         if (e.dataTransfer) e.dataTransfer.dropEffect = 'copy';
       }}
       onDragLeave={(e) => {
-        if (dialog === 'nesting' || dialog === 'splitParts' || dialog === 'laserClean' || dialog === 'engrave' || dialog === 'feedback' || !hasFileDragPayload(e.dataTransfer)) return;
+        if (dialog === 'nesting' || dialog === 'splitParts' || dialog === 'laserClean' || dialog === 'aiToLaser' || dialog === 'engrave' || dialog === 'feedback' || !hasFileDragPayload(e.dataTransfer)) return;
         fileDragDepthRef.current = Math.max(0, fileDragDepthRef.current - 1);
         if (fileDragDepthRef.current === 0) setIsFileDragActive(false);
       }}
@@ -6863,7 +7053,7 @@ export const App: React.FC = () => {
           setIsFileDragActive(false);
           return;
         }
-        if (dialog === 'nesting' || dialog === 'splitParts' || dialog === 'laserClean' || dialog === 'engrave' || dialog === 'feedback') return;
+        if (dialog === 'nesting' || dialog === 'splitParts' || dialog === 'laserClean' || dialog === 'aiToLaser' || dialog === 'engrave' || dialog === 'feedback') return;
         e.preventDefault();
         fileDragDepthRef.current = 0;
         setIsFileDragActive(false);
@@ -6886,7 +7076,7 @@ export const App: React.FC = () => {
         <div className="cad-drop-overlay" aria-live="polite">
           <div className="cad-drop-overlay-card">
             <div className="cad-drop-overlay-title">Drop drawing file to open in Desk2D</div>
-            <div className="cad-drop-overlay-sub">.DWG · .DXF · .F2D · .DWT · .PDF · .SVG · Images</div>
+            <div className="cad-drop-overlay-sub">.DWG · .DXF · .F2D · .DWT · .PDF · .AI · .SVG · Images</div>
           </div>
         </div>
       )}
@@ -6895,7 +7085,7 @@ export const App: React.FC = () => {
         data-testid="file-open-input"
         type="file"
         multiple
-        accept=".dwg,.dxf,.pdf,.dwt,.f2dt,.f2d,.json"
+        accept=".dwg,.dxf,.pdf,.ai,.svg,.dwt,.f2dt,.f2d,.json"
         style={{ display: 'none' }}
         onChange={(e) => {
           const files = Array.from(e.target.files ?? []);
@@ -6932,6 +7122,18 @@ export const App: React.FC = () => {
         }}
       />
       <input
+        ref={aiImportInputRef}
+        data-testid="ai-import-input"
+        type="file"
+        accept=".ai,application/postscript,application/illustrator,application/pdf"
+        style={{ display: 'none' }}
+        onChange={(e) => {
+          const f = e.target.files?.[0];
+          if (f) void handleImportAiFile(f);
+          e.target.value = '';
+        }}
+      />
+      <input
         ref={pdfAttachInputRef}
         type="file"
         accept=".pdf,application/pdf"
@@ -6964,6 +7166,7 @@ export const App: React.FC = () => {
                 };
                 return d.settings.enforcePure2D ? enforcePure2DDocument(merged).doc : merged;
               }, true);
+              recordUsageFileOpen('svg');
               appendLogs([
                 `SVGIMPORT: Imported "${f.name}" (${res.entityCount} entities, ${res.layersCreated.length} layers).`,
                 ...res.warnings.map((w) => `SVGIMPORT warning: ${w}`),
@@ -7070,9 +7273,10 @@ export const App: React.FC = () => {
         onUndo={() => handleUndo()}
         onRedo={() => handleRedo()}
         onNewBlank={handleNewBlankDrawing}
-        onLoadSample={(which) =>
-          addNewTab(which === 'floorplan' ? createFloorPlanSample() : createMechanicalFlangeSample())
-        }
+        onLoadSample={(which) => {
+          recordUsageFileOpen('sample', { isSample: true });
+          addNewTab(which === 'floorplan' ? createFloorPlanSample() : createMechanicalFlangeSample());
+        }}
         onOpenFile={() => fileInputRef.current?.click()}
         onSaveProject={() => handleSaveProject()}
         onOpenSaveAs={() => handleOpenSaveAs(safeIdx)}
@@ -7102,6 +7306,7 @@ export const App: React.FC = () => {
         onExportPng={handleExportPng}
         onAttachImage={() => imageInputRef.current?.click()}
         onImportPdf={() => pdfImportInputRef.current?.click()}
+        onImportAi={() => aiImportInputRef.current?.click()}
         onAttachXref={() => {
           reloadXrefTargetIdRef.current = null;
           xrefInputRef.current?.click();
@@ -7286,7 +7491,9 @@ export const App: React.FC = () => {
                 onCommitDoc={commitDocChange}
                 onLog={appendLogs}
                 onZoomWindow={handleZoomWindow}
-                onDownloadBlob={downloadBlob}
+                onDownloadBlob={(blob, filename) =>
+                  downloadBlobWithUsage(blob, filename, filename, 'compare')
+                }
                 onReopenCompare={() => openModal('compare', 'retry')}
               />
             ) : null
@@ -7312,6 +7519,7 @@ export const App: React.FC = () => {
             const unfinished = activeCommand?.name;
             if (unfinished) {
               if (unfinished === 'BLOCK_PICK') setBlockCreateDraft(null);
+              pendingWorkflowDoneRef.current = null;
               setActiveCommand(null);
               setSuspendedStack([]);
             }
@@ -7434,7 +7642,9 @@ export const App: React.FC = () => {
                   }
                 : null
             }
-            onPlaceSymbol={(block, displayName, scale, rotDeg) => handleStartPlaceSymbol(block, displayName, scale, rotDeg)}
+            onPlaceSymbol={(block, displayName, scale, rotDeg) => {
+              handleStartPlaceSymbol(block, displayName, scale, rotDeg, 'palettes');
+            }}
             onActiveSizeChange={(change) => {
               setActiveCommand((prev) => (prev ? rescalePlaceBlockState(prev, change) : prev));
               appendLogs(['SYMBOLS: The symbol on the cursor now uses the new size (the tile shows its real size).']);
@@ -7556,6 +7766,7 @@ export const App: React.FC = () => {
               // A runaway macro can exhaust memory and take the tab down: autosave unsaved edits first.
               if (anyDirtyRef.current) writeAutosaveIfNewer(undefined, true);
             }}
+            onRunSuccess={() => recordUsageWorkflowDone('scripting')}
             lispEnv={currentTab.lispEnv}
             hostHistory={
               currentTab.beditSession
@@ -7754,6 +7965,7 @@ export const App: React.FC = () => {
         onExportPdf={handleExportPdf}
         onEnterBedit={handleEnterBedit}
         onStartCommandState={(state) => {
+          pendingWorkflowDoneRef.current = null;
           // Block copies are placed in Model Space (a layout click pans), so "Insert a Copy" from a layout switches first.
           if (state.name === 'PLACEBLOCK' && doc.activeSpace !== 'model') {
             setSelectedIds(new Set());
@@ -7767,7 +7979,7 @@ export const App: React.FC = () => {
         activeBeditBlock={currentTab.beditSession?.blockName ?? null}
         onCommitDoc={commitDocChange}
         onLog={appendLogs}
-        onRunCommand={runCommandByName}
+        onRunCommand={(cmd) => runCommandByName(cmd, false, undefined, dialog === 'help' ? 'help' : 'menu')}
         onAttachXrefFile={() => {
           reloadXrefTargetIdRef.current = null;
           xrefInputRef.current?.click();
@@ -7818,15 +8030,19 @@ export const App: React.FC = () => {
           }));
         }}
         onSetCompareOverlay={(ov) => mutateTab((tab) => ({ ...tab, compareOverlay: ov, ...(ov ? {} : { compareSession: null }) }))}
-        onSetCompareSession={(session) =>
-          mutateTab((tab) => ({ ...tab, compareSession: session, compareOverlay: compareSessionOverlay(session) }))
-        }
+        onSetCompareSession={(session) => {
+          if (session) recordUsageWorkflowDone('compare');
+          mutateTab((tab) => ({ ...tab, compareSession: session, compareOverlay: compareSessionOverlay(session) }));
+        }}
         onStartPlaceTable={(table, label) => {
           if (doc.activeSpace !== 'model') {
             appendLogs(['PLACETABLE: Switch to Model Space before placing a table.']);
             return;
           }
           const nextCmd = createPlaceTableCommandState(table, label);
+          if (dialog === 'extract') {
+            pendingWorkflowDoneRef.current = { cmdName: nextCmd.name, workflowId: 'extract' };
+          }
           setActiveCommand(nextCmd);
           appendLogs([nextCmd.prompt]);
         }}
@@ -7841,7 +8057,9 @@ export const App: React.FC = () => {
           setActiveCommand(nextCmd);
           appendLogs([nextCmd.prompt]);
         }}
-        onDownloadBlob={downloadBlob}
+        onDownloadBlob={(blob, filename) =>
+          downloadBlobWithUsage(blob, filename, filename, dialog)
+        }
         onRunHostAction={handleRunHostAction}
         onSaveLayout={(cfg) => {
           commitDocChange(
@@ -7987,6 +8205,11 @@ export const App: React.FC = () => {
                 : d.entities,
             }),
             true,
+            {
+              onOutcome: (applied, rejected) => {
+                if (applied && !rejected) recordUsageWorkflowDone('block');
+              },
+            },
           );
           if (convertSelection) setSelectedIds(new Set([ins.id]));
           setBlockCreateDraft(null);
@@ -8021,7 +8244,11 @@ export const App: React.FC = () => {
             rotation: rotDeg * DEG2RAD,
             ...(attributes ? { attributes } : {}),
           };
-          commitDocChange((d) => ({ ...d, entities: [...d.entities, ins] }), true);
+          commitDocChange((d) => ({ ...d, entities: [...d.entities, ins] }), true, {
+            onOutcome: (applied, rejected) => {
+              if (applied && !rejected) recordUsageWorkflowDone('insert');
+            },
+          });
           setSelectedIds(new Set([ins.id]));
           appendLogs([`INSERT: Placed block "${name}" at (${pos.x}, ${pos.y}).`]);
         }}
@@ -8039,10 +8266,13 @@ export const App: React.FC = () => {
             ]);
             return;
           }
+          pendingWorkflowDoneRef.current = { cmdName: 'PLACEBLOCK', workflowId: 'insert' };
           setActiveCommand(createPlaceBlockCommandState(name, scaleX, scaleY, rotDeg));
           appendLogs([`PLACEBLOCK: Click on the canvas to place "${name}" (R rotate 90° · F flip · Esc/Enter done).`]);
         }}
-        onStartPlaceSymbol={handleStartPlaceSymbol}
+        onStartPlaceSymbol={(block, displayName, scale, rotDeg) => {
+          handleStartPlaceSymbol(block, displayName, scale, rotDeg, 'palettes');
+        }}
         selectedConstraintId={canvasSelectedConstraintId}
         onFocusConstraint={(id: string) => setConstraintFocusRequest({ id, nonce: Date.now() })}
         onStartPlaceEntities={handleStartPlaceEntities}
@@ -8051,6 +8281,7 @@ export const App: React.FC = () => {
           setDialog(null);
           setDialogTab(undefined);
           const st = createSuperHatchFillState(doc, opts, pending);
+          pendingWorkflowDoneRef.current = { cmdName: st.name, workflowId: 'superhatch' };
           setActiveCommand(st);
           appendLogs([st.prompt]);
         }}
@@ -8076,7 +8307,13 @@ export const App: React.FC = () => {
               work = res.docPatch(work);
             }
           }
-          if (patches.length > 0) commitDocChange((d) => patches.reduce((acc, patch) => patch(acc), d), true);
+          if (patches.length > 0) {
+            commitDocChange((d) => patches.reduce((acc, patch) => patch(acc), d), true, {
+              onOutcome: (applied, rejected) => {
+                if (applied && !rejected) recordUsageWorkflowDone('superhatch');
+              },
+            });
+          }
           setSelectedIds(new Set());
           appendLogs(logs);
         }}
@@ -8223,13 +8460,14 @@ export const App: React.FC = () => {
         onUpdateCommandLearningHints={handleUpdateCommandLearningHints}
         appUpdate={appUpdate}
         updateTelemetryConsent={updateTelemetryConsent}
+        usageCounterEnabled={usageCounterEnabled}
         hasUnsavedWork={tabs.some((t) => t.dirty || Boolean(t.beditSession?.dirty))}
         hasActiveBedit={tabs.some((t) => Boolean(t.beditSession?.dirty))}
         onUpdateAppUpdateMode={handleUpdateAppUpdateMode}
         onUpdateTelemetryConsent={handleUpdateTelemetryConsent}
+        onUpdateUsageCounterEnabled={handleUpdateUsageCounterEnabled}
         onCheckAppUpdates={handleCheckAppUpdates}
         onApplyAppUpdate={handleApplyAppUpdate}
-        onManualDownloadAppUpdate={handleManualDownloadAppUpdate}
         onSkipAppUpdate={handleSkipAppUpdate}
         onOpenUpdateDialog={() => {
           openModal('update');
@@ -8295,7 +8533,11 @@ export const App: React.FC = () => {
           }
           const { doc: nextDoc, matchCount } = findAndReplaceText(doc, query, replacement, caseSensitive);
           if (matchCount > 0) {
-            commitDocChange(() => nextDoc, true);
+            commitDocChange(() => nextDoc, true, {
+              onOutcome: (applied, rejected) => {
+                if (applied && !rejected) recordUsageWorkflowDone('find');
+              },
+            });
             appendLogs([`FIND: Replaced ${matchCount} occurrence(s) of "${query}" with "${replacement}".`]);
           } else {
             appendLogs([`FIND: No matches found for "${query}".`]);
@@ -8308,10 +8550,12 @@ export const App: React.FC = () => {
             camera: { ...doc.camera },
           };
           commitDocChange((d) => ({ ...d, namedViews: [...d.namedViews, nv] }), false);
+          recordUsageWorkflowDone('views');
           appendLogs([`VIEW: Saved named view "${name}".`]);
         }}
         onRestoreView={(cam) => {
           commitDocChange((d) => ({ ...d, camera: { ...cam } }), false);
+          recordUsageWorkflowDone('views');
           appendLogs(['VIEW: Restored saved camera view.']);
         }}
         onDeleteView={(id) => {
@@ -8327,6 +8571,7 @@ export const App: React.FC = () => {
             commitDocChange(updater, true, {
               onOutcome: (applied) => {
                 if (applied) {
+                  recordUsageWorkflowDone('v4Studio');
                   if (nextSel) setSelectedIds(nextSel);
                   appendLogs([logMsg]);
                 }
@@ -8346,6 +8591,7 @@ export const App: React.FC = () => {
             commitDocChange(updater, true, {
               onOutcome: (applied) => {
                 if (applied) {
+                  recordUsageWorkflowDone('camStudio');
                   if (nextSel) setSelectedIds(nextSel);
                   appendLogs([logMsg]);
                 }
@@ -8354,7 +8600,7 @@ export const App: React.FC = () => {
             });
           }}
           onDownloadText={(fileName, content, mime = 'text/plain') => {
-            downloadBlob(new Blob([content], { type: mime }), fileName);
+            void downloadBlobWithUsage(new Blob([content], { type: mime }), fileName, fileName, 'camStudio');
             appendLogs([`Exported "${fileName}".`]);
           }}
           onRunCommand={(cmd, scopeIds) => {
@@ -8379,6 +8625,7 @@ export const App: React.FC = () => {
             commitDocChange(updater, true, {
               onOutcome: (applied) => {
                 if (applied) {
+                  recordUsageWorkflowDone('nesting');
                   if (nextSel) setSelectedIds(nextSel);
                   appendLogs([logMsg]);
                   if (zoomExtents) handleZoomExtents();
@@ -8388,7 +8635,7 @@ export const App: React.FC = () => {
             });
           }}
           onDownloadText={(fileName, content, mime = 'text/plain') => {
-            downloadBlob(new Blob([content], { type: mime }), fileName);
+            void downloadBlobWithUsage(new Blob([content], { type: mime }), fileName, fileName, 'nesting');
             appendLogs([`Exported "${fileName}".`]);
           }}
           onClose={() => setDialog(null)}
@@ -8404,7 +8651,10 @@ export const App: React.FC = () => {
           onApplyDoc={(updater, logMsg) => {
             commitDocChange(updater, true, {
               onOutcome: (applied) => {
-                if (applied) appendLogs([logMsg]);
+                if (applied) {
+                  recordUsageWorkflowDone('engrave');
+                  appendLogs([logMsg]);
+                }
               },
             });
           }}
@@ -8424,7 +8674,7 @@ export const App: React.FC = () => {
             ]);
           }}
           onDownload={(blob, fileName) => {
-            downloadBlob(blob, fileName);
+            void downloadBlobWithUsage(blob, fileName, fileName, 'engrave');
             appendLogs([`Exported "${fileName}".`]);
           }}
           onLog={(msg) => appendLogs([msg])}
@@ -8441,13 +8691,14 @@ export const App: React.FC = () => {
           selectedIds={selectedIds}
           uiLang={uiLang}
           onDownloadBinary={(fileName, data, mime = 'application/octet-stream') => {
-            downloadBlob(new Blob([data as BlobPart], { type: mime }), fileName);
+            void downloadBlobWithUsage(new Blob([data as BlobPart], { type: mime }), fileName, fileName, 'splitParts');
           }}
           onDownloadText={(fileName, content, mime = 'text/plain') => {
-            downloadBlob(new Blob([content], { type: mime }), fileName);
+            void downloadBlobWithUsage(new Blob([content], { type: mime }), fileName, fileName, 'splitParts');
           }}
           onOpenDocsAsTabs={(entries) => {
             if (entries.length === 0) return;
+            recordUsageWorkflowDone('splitParts');
             const canvas = canvasRef.current;
             const w = canvas?.clientWidth || 900;
             const h = canvas?.clientHeight || 600;
@@ -8470,7 +8721,10 @@ export const App: React.FC = () => {
             }
             commitDocChange(updater, true, {
               onOutcome: (applied) => {
-                if (applied) appendLogs([logMsg]);
+                if (applied) {
+                  recordUsageWorkflowDone('splitParts');
+                  appendLogs([logMsg]);
+                }
                 onOutcome?.(applied);
               },
             });
@@ -8483,6 +8737,31 @@ export const App: React.FC = () => {
         <LaserCleanupDialog
           doc={doc}
           selectedIds={selectedIds}
+          onApplyDoc={(updater, logMsg) => {
+            commitDocChange(updater, true, {
+              onOutcome: (applied) => {
+                if (applied) {
+                  recordUsageWorkflowDone('laserClean');
+                  setSelectedIds(new Set());
+                  appendLogs([logMsg]);
+                  handleZoomExtents();
+                }
+              },
+            });
+          }}
+          onDownload={(blob, fileName) => {
+            void downloadBlobWithUsage(blob, fileName, fileName, 'laserClean');
+            appendLogs([`Exported "${fileName}".`]);
+          }}
+          onLog={(msg) => appendLogs([msg])}
+          onClose={() => setDialog(null)}
+        />
+      )}
+      {dialog === 'aiToLaser' && (
+        <AiToLaserDialog
+          doc={doc}
+          selectedIds={selectedIds}
+          uiLang={uiLang}
           onApplyDoc={(updater, logMsg) => {
             commitDocChange(updater, true, {
               onOutcome: (applied) => {
@@ -8521,7 +8800,9 @@ export const App: React.FC = () => {
                 : undefined
           }
           uiLang={uiLang}
-          onStartPlaceSymbol={handleStartPlaceSymbol}
+          onStartPlaceSymbol={(block, displayName, scale, rotDeg) => {
+            handleStartPlaceSymbol(block, displayName, scale, rotDeg, 'v5Studio');
+          }}
           onStartPlaceSheetIndex={(label, entities, anchor, logTemplate) => {
             if (doc.activeTraceId) {
               return 'A review TRACE is active, so the drawing is protected. Exit Trace (View › Review Trace) and try again.';
@@ -8530,7 +8811,9 @@ export const App: React.FC = () => {
               setSelectedIds(new Set());
               commitDocChange((d) => ({ ...d, activeSpace: 'model' }), false);
             }
-            setActiveCommand(createPlaceEntitiesState(label, entities, anchor, logTemplate, uiLang));
+            const nextPlace = createPlaceEntitiesState(label, entities, anchor, logTemplate, uiLang);
+            pendingWorkflowDoneRef.current = { cmdName: nextPlace.name, workflowId: 'v5Studio' };
+            setActiveCommand(nextPlace);
             const sheetName = doc.layouts.find((l) => l.id === doc.activeSpace)?.name;
             appendLogs([
               `${label}: ${sheetName ? `Switched to Model Space (click the "${sheetName}" tab to go back). ` : ''}Click on the canvas where it should go (live preview & OSNAP, Esc to cancel).`,
@@ -8542,6 +8825,7 @@ export const App: React.FC = () => {
             commitDocChange(updater, true, {
               onOutcome: (applied) => {
                 if (applied) {
+                  recordUsageWorkflowDone('v5Studio');
                   if (nextSel) setSelectedIds(nextSel);
                   appendLogs([logMsg]);
                 }
@@ -8550,11 +8834,11 @@ export const App: React.FC = () => {
             return true;
           }}
           onDownloadText={(fileName, content, mime = 'text/plain') => {
-            downloadBlob(new Blob([content], { type: mime }), fileName);
+            void downloadBlobWithUsage(new Blob([content], { type: mime }), fileName, fileName, 'v5Studio');
             appendLogs([`Exported "${fileName}".`]);
           }}
           onDownloadBlob={(fileName, bytes, mime) => {
-            downloadBlob(new Blob([bytes as BlobPart], { type: mime }), fileName);
+            void downloadBlobWithUsage(new Blob([bytes as BlobPart], { type: mime }), fileName, fileName, 'v5Studio');
             appendLogs([`Exported "${fileName}" (${bytes.length} bytes).`]);
           }}
           onAttachImage={() => imageInputRef.current?.click()}
@@ -8657,6 +8941,7 @@ export const App: React.FC = () => {
                     a.fileName,
                   );
                   if (!res.saved) return;
+                  recordUsageFileExport(a.fileName);
                 } else if (artifacts.length > 1) {
                   const zip = buildSaveAllZip(artifacts, 'Desk2D_Saved_Before_Close');
                   const res = await downloadBlob(
@@ -8664,6 +8949,7 @@ export const App: React.FC = () => {
                     zip.fileName,
                   );
                   if (!res.saved) return;
+                  recordUsageFileExport(zip.fileName);
                 }
               }
               executeCloseOtherTabs(keepIdx);

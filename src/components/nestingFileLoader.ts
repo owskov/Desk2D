@@ -4,14 +4,15 @@ import { parseDwg } from '@dwg/index';
 import {
   deserializeProject,
   deserializeTemplate,
+  importAiToCadDocument,
   importPdfToCadDocument,
   importSvgToCadDocument,
 } from '@export/index';
 
-export const NESTING_FILE_ACCEPT = '.dxf,.dwg,.svg,.f2d,.dwt,.pdf';
-export const NESTING_SUPPORTED_EXT_LABEL = '.DXF · .DWG · .SVG · .F2D · .DWT · .PDF';
+export const NESTING_FILE_ACCEPT = '.dxf,.dwg,.svg,.f2d,.dwt,.pdf,.ai';
+export const NESTING_SUPPORTED_EXT_LABEL = '.DXF · .DWG · .SVG · .F2D · .DWT · .PDF · .AI';
 
-const SUPPORTED_EXT_RE = /\.(dxf|dwg|svg|f2d|dwt|pdf)$/i;
+const SUPPORTED_EXT_RE = /\.(dxf|dwg|svg|f2d|dwt|pdf|ai)$/i;
 
 export function isSupportedNestingFileName(fileName: string): boolean {
   return SUPPORTED_EXT_RE.test(fileName.trim());
@@ -91,6 +92,13 @@ export async function parseExternalCadFileForNesting(
     if (lower.endsWith('.pdf')) {
       const buf = await file.arrayBuffer();
       const res = await importPdfToCadDocument(buf, fileName);
+      return { ok: true, fileName, doc: res.doc, originalUnits: res.doc.settings.units, warnings };
+    }
+
+    if (lower.endsWith('.ai')) {
+      const buf = await file.arrayBuffer();
+      const res = await importAiToCadDocument(buf, fileName);
+      if (res.warnings.length > 0) warnings.push(...res.warnings);
       return { ok: true, fileName, doc: res.doc, originalUnits: res.doc.settings.units, warnings };
     }
 

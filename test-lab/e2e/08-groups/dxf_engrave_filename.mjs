@@ -1006,11 +1006,89 @@ export default {
         assert(Math.abs(Number(await hIn.inputValue()) - 7) < 0.1, 'Per-file height must update to 7 mm');
         assert((await page.getByTestId('eng-item-height-reset').count()) === 1, 'Per-file height reset button must appear');
 
-        // 5) Click-to-place on row 2 in Slider mode (left/Before half of Slider)
+        // 5) Full-browser Before/After & Slider mode with synchronized zoom, Shift+drag pan, slider handle, and zoomed click-to-place
         await row2.click({ position: { x: 40, y: 8 } });
         await waitRaf(page);
         await waitIdle();
         await page.getByTestId('bfs-view-slider').click();
+        await waitRaf(page);
+        await page.getByTestId('bfs-preview-expand').click();
+        await waitRaf(page);
+        await waitRaf(page);
+        const fullMetrics = await page.evaluate(() => {
+          const modal = document.querySelector('[data-testid="batch-file-studio"]');
+          const stack = document.querySelector('.bfs-slider-stack');
+          if (!modal || !stack) return null;
+          const mr = modal.getBoundingClientRect();
+          const sr = stack.getBoundingClientRect();
+          return {
+            expanded: modal.getAttribute('data-preview-expanded'),
+            modalW: Math.round(mr.width),
+            modalH: Math.round(mr.height),
+            canvasW: Math.round(sr.width),
+            canvasH: Math.round(sr.height),
+            vw: window.innerWidth,
+            vh: window.innerHeight,
+          };
+        });
+        assert(
+          fullMetrics &&
+            fullMetrics.expanded === 'true' &&
+            fullMetrics.modalW >= fullMetrics.vw * 0.96 &&
+            fullMetrics.modalH >= fullMetrics.vh * 0.94 &&
+            fullMetrics.canvasW >= fullMetrics.modalW * 0.90 &&
+            fullMetrics.canvasH >= fullMetrics.vh * 0.65,
+          `Engrave Full-Browser preview did not fill viewport: ${JSON.stringify(fullMetrics)}`,
+        );
+
+        // Synchronized zoom updates Before and After SVG viewBoxes identically
+        const vbBeforeZoom = await page.evaluate(() => ({
+          b: document.querySelector('[data-testid="eng-preview-before"]')?.getAttribute('viewBox') || '',
+          a: document.querySelector('[data-testid="eng-preview-after"]')?.getAttribute('viewBox') || '',
+        }));
+        assert(vbBeforeZoom.b && vbBeforeZoom.b === vbBeforeZoom.a, `Before/After viewBox mismatch at 100%: ${JSON.stringify(vbBeforeZoom)}`);
+        await page.getByTestId('bfs-zoom-in').click();
+        await page.getByTestId('bfs-zoom-in').click();
+        await waitRaf(page);
+        const zoomPct = Number.parseInt((await page.getByTestId('bfs-zoom-reset').innerText()).trim(), 10);
+        assert(zoomPct >= 180, `Expected synchronized zoom >= 180%, got ${zoomPct}%`);
+        const vbAfterZoom = await page.evaluate(() => ({
+          b: document.querySelector('[data-testid="eng-preview-before"]')?.getAttribute('viewBox') || '',
+          a: document.querySelector('[data-testid="eng-preview-after"]')?.getAttribute('viewBox') || '',
+        }));
+        assert(vbAfterZoom.b !== vbBeforeZoom.b && vbAfterZoom.b === vbAfterZoom.a, `Synchronized SVG viewBox zoom failed: ${JSON.stringify(vbAfterZoom)}`);
+
+        // Shift+drag pans both Before and After SVGs identically without moving engraving
+        const stackBox = await page.locator('.bfs-slider-stack').boundingBox();
+        assert(stackBox, 'Slider stack missing in fullscreen');
+        const prePanX = Number(await page.getByTestId('eng-x').inputValue());
+        await page.keyboard.down('Shift');
+        await page.mouse.move(stackBox.x + stackBox.width * 0.35, stackBox.y + stackBox.height * 0.5);
+        await page.mouse.down();
+        await page.mouse.move(stackBox.x + stackBox.width * 0.52, stackBox.y + stackBox.height * 0.6, { steps: 6 });
+        await page.mouse.up();
+        await page.keyboard.up('Shift');
+        await waitRaf(page);
+        const vbAfterPan = await page.evaluate(() => ({
+          b: document.querySelector('[data-testid="eng-preview-before"]')?.getAttribute('viewBox') || '',
+          a: document.querySelector('[data-testid="eng-preview-after"]')?.getAttribute('viewBox') || '',
+        }));
+        assert(vbAfterPan.b !== vbAfterZoom.b && vbAfterPan.b === vbAfterPan.a, `Shift+drag pan failed: ${JSON.stringify(vbAfterPan)}`);
+        assert(Math.abs(Number(await page.getByTestId('eng-x').inputValue()) - prePanX) < 0.1, 'Shift+drag pan must not move engraving');
+
+        // Dragging interactive slider handle moves split without moving engraving
+        const handleBox = await page.getByTestId('bfs-slider-handle').boundingBox();
+        assert(handleBox, 'Interactive slider divider handle missing');
+        await page.mouse.move(handleBox.x + handleBox.width / 2, handleBox.y + handleBox.height / 2);
+        await page.mouse.down();
+        await page.mouse.move(stackBox.x + stackBox.width * 0.68, handleBox.y + handleBox.height / 2, { steps: 5 });
+        await page.mouse.up();
+        await waitRaf(page);
+        assert(Number(await page.getByTestId('bfs-slider').inputValue()) >= 60, 'Dragging slider handle did not move split');
+        assert(Math.abs(Number(await page.getByTestId('eng-x').inputValue()) - prePanX) < 0.1, 'Slider handle drag must not move engraving');
+
+        // Reset zoom and click-to-place in Full-Browser Slider mode (left/Before half)
+        await page.getByTestId('bfs-zoom-reset').click();
         await waitRaf(page);
         const target2 = await toScreen('eng-preview-before', 45, 78);
         await page.mouse.click(target2.x, target2.y);
@@ -1020,6 +1098,13 @@ export default {
         const clickX2 = Number(await page.getByTestId('eng-x').inputValue());
         const clickY2 = Number(await page.getByTestId('eng-y').inputValue());
         assert(Math.abs(clickX2 - 45) < 3 && Math.abs(clickY2 - 78) < 3, `Slider click landed at (${clickX2}, ${clickY2}) instead of ~(45, 78)`);
+
+        // Esc exits Full-Browser preview FIRST without closing the studio
+        await page.keyboard.press('Escape');
+        await waitRaf(page);
+        await waitRaf(page);
+        assert(await page.locator(studio).isVisible(), 'Esc in Full-Browser mode must not close the studio');
+        assert((await page.locator(studio).getAttribute('data-preview-expanded')) === 'false', 'Esc must exit Full-Browser mode');
 
         // 6) Save ZIP and verify actual written DXF text, sub line, height, and clicked positions
         const [dl] = await Promise.all([page.waitForEvent('download', { timeout: 30000 }), page.getByTestId('bfs-save').click()]);

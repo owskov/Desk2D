@@ -1,6 +1,6 @@
 [package]
 name = "desk2d"
-version = "1.0.0-beta.8"
+version = "1.0.0-beta.9"
 description = "Desk2D — Open-source strictly 2D CAD drafting studio (Multi-Instance Windows RDS Desktop App)"
 authors = ["Desk2D Contributors"]
 license = "GPL-3.0-or-later"

@@ -24,6 +24,7 @@ import {
   CadDocument,
   CadEntity,
   computeDimensionGeometry,
+  dimensionStrokeSegments,
   computeDimensionTextPos,
   computeDimensionTicks,
   computeMLineOutlineSegments,
@@ -457,7 +458,12 @@ function renderEntitySvg(
       const th = ds.textHeight * sc;
 
       const parts: string[] = [];
-      if (g.jogPath && g.jogPath.length >= 2) {
+      const hasBreaks = !!entity.breaks?.length;
+      if (hasBreaks) {
+        for (const [start, end] of dimensionStrokeSegments(entity, g, doc)) {
+          parts.push(`<line x1="${fmt(start.x)}" y1="${Y(start.y)}" x2="${fmt(end.x)}" y2="${Y(end.y)}" ${strokeAttrs}/>`);
+        }
+      } else if (g.jogPath && g.jogPath.length >= 2) {
         const d = `M ${fmt(g.jogPath[0].x)} ${Y(g.jogPath[0].y)} ` + g.jogPath.slice(1).map((p) => `L ${fmt(p.x)} ${Y(p.y)}`).join(' ');
         parts.push(`<path d="${d}" ${strokeAttrs}/>`);
       } else if (g.arc) {
@@ -480,10 +486,10 @@ function renderEntitySvg(
           parts.push(`<polygon points="${pts}" fill="${color}"/>`);
         }
       }
-      if (g.ext1Start && g.ext1End) {
+      if (!hasBreaks && g.ext1Start && g.ext1End) {
         parts.push(`<line x1="${fmt(g.ext1Start.x)}" y1="${Y(g.ext1Start.y)}" x2="${fmt(g.ext1End.x)}" y2="${Y(g.ext1End.y)}" ${strokeAttrs}/>`);
       }
-      if (g.ext2Start && g.ext2End) {
+      if (!hasBreaks && g.ext2Start && g.ext2End) {
         parts.push(`<line x1="${fmt(g.ext2Start.x)}" y1="${Y(g.ext2Start.y)}" x2="${fmt(g.ext2End.x)}" y2="${Y(g.ext2End.y)}" ${strokeAttrs}/>`);
       }
       const rotDeg = -(g.textAngle * RAD2DEG);

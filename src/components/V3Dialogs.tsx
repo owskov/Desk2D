@@ -1,5 +1,6 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { AliasEditor } from './AliasEditor';
+import { ToleranceBuilder } from './ToleranceBuilder';
 import { NumberInput } from './NumberInput';
 import { stashDialogDraft, useDialogDraft } from './dialogDrafts';
 import { SectionStylesPanel } from './SectionStylesPanel';
@@ -18,11 +19,8 @@ import {
   CadDocument,
   CadEntity,
   createId,
-  createToleranceEntity,
   DimStyle,
   DwgCompareResult,
-  GDT_SYMBOL_CHAR,
-  GdtSymbol,
   LayoutConfig,
   makeBaseProps,
   PlotStyleEntry,
@@ -31,7 +29,6 @@ import {
   spellCheckDocument,
   TableEntity,
   TextStyle,
-  ToleranceEntity,
   upsertDimStyle,
   setCurrentDimStyle,
 } from '@core/index';
@@ -174,124 +171,7 @@ export const V3Dialogs: React.FC<V3DialogsProps> = (props) => {
   }
 };
 
-const ToleranceModal: React.FC<V3DialogsProps> = ({ doc, onClose, onCommitDoc, onLog, onSelectIds, onStartPlaceEntities }) => {
-  const defaultTolVal = doc.settings.units === 'in' ? '0.002' : doc.settings.units === 'm' ? '0.001' : '0.05';
-  const defaultTolH = doc.dimStyle.textHeight > 0 ? doc.dimStyle.textHeight : doc.settings.textHeight > 0 ? doc.settings.textHeight : 0.125;
-  // Values come back after "‹ Back to dialog" / Esc during placement (see dialogDrafts.ts).
-  const draft = useDialogDraft<{ symbol: GdtSymbol; dia: boolean; val: string; mc: '' | 'M' | 'L' | 'S'; d1: string; d2: string; d3: string; h: number; withLeader: boolean }>('TOLERANCE');
-  const [placeBlock, setPlaceBlock] = useState('');
-  const [symbol, setSymbol] = useState<GdtSymbol>(draft.symbol ?? 'position');
-  const [dia, setDia] = useState(draft.dia ?? true);
-  const [val, setVal] = useState(draft.val ?? defaultTolVal);
-  const [mc, setMc] = useState<'' | 'M' | 'L' | 'S'>(draft.mc ?? 'M');
-  const [d1, setD1] = useState(draft.d1 ?? 'A');
-  const [d2, setD2] = useState(draft.d2 ?? 'B');
-  const [d3, setD3] = useState(draft.d3 ?? '');
-  const [h, setH] = useState(draft.h ?? defaultTolH);
-  const [withLeader, setWithLeader] = useState(draft.withLeader ?? true);
-
-  return (
-    <>
-      <div className="modal-header">
-        <h3>GD&T Geometric Tolerance Frame (TOLERANCE)</h3>
-        <button type="button" onClick={onClose} aria-label="Close dialog" title="Close (Esc)">✕</button>
-      </div>
-      <div className="modal-body grid-2">
-        <div className="span-2" style={{ background: 'var(--bg-chrome)', border: '1px solid var(--border)', padding: 10, borderRadius: 4, textAlign: 'center', fontFamily: 'var(--font-mono)', fontSize: 15 }}>
-          [ {GDT_SYMBOL_CHAR[symbol]} | {dia ? 'Ø' : ''}{val}{mc ? ` (${mc})` : ''}{d1 ? ` | ${d1}` : ''}{d2 ? ` | ${d2}` : ''}{d3 ? ` | ${d3}` : ''} ]
-        </div>
-        <label>
-          Characteristic Symbol
-          <select value={symbol} onChange={(e) => setSymbol(e.target.value as GdtSymbol)}>
-            {(Object.keys(GDT_SYMBOL_CHAR) as GdtSymbol[]).map((k) => (
-              <option key={k} value={k}>{GDT_SYMBOL_CHAR[k]} {k}</option>
-            ))}
-          </select>
-        </label>
-        <label>Tolerance Value<input type="text" value={val} onChange={(e) => setVal(e.target.value)} /></label>
-        <label>
-          Material Condition
-          <select value={mc} onChange={(e) => setMc(e.target.value as '' | 'M' | 'L' | 'S')}>
-            <option value="">None (RFS)</option>
-            <option value="M">Ⓜ MMC</option>
-            <option value="L">Ⓛ LMC</option>
-            <option value="S">Ⓢ RFS</option>
-          </select>
-        </label>
-        <label>Height<NumberInput min={0.001} step="any" value={h} onChange={(e) => setH(Number(e.target.value) || defaultTolH)} /></label>
-        <label className="check-inline">
-          <input type="checkbox" checked={dia} onChange={(e) => setDia(e.target.checked)} />
-          Include Diameter Symbol (Ø)
-        </label>
-        <label className="check-inline span-2">
-          <input type="checkbox" checked={withLeader} onChange={(e) => setWithLeader(e.target.checked)} />
-          Leader arrow to the feature (click the hole/edge first, then where the frame goes)
-        </label>
-        <label>Primary Datum<input type="text" maxLength={3} value={d1} onChange={(e) => setD1(e.target.value.toUpperCase())} /></label>
-        <label>Secondary Datum<input type="text" maxLength={3} value={d2} onChange={(e) => setD2(e.target.value.toUpperCase())} /></label>
-        <label className="span-2">Tertiary Datum<input type="text" maxLength={3} value={d3} onChange={(e) => setD3(e.target.value.toUpperCase())} /></label>
-      </div>
-      <div className="modal-footer">
-        <button type="button" className="btn-secondary" onClick={onClose}>Cancel</button>
-        {placeBlock && (
-          <p className="prop-hint" role="alert" style={{ margin: 0, color: 'var(--red, #ef4444)' }}>
-            {placeBlock}
-          </p>
-        )}
-        <button
-          type="button"
-          className="btn-primary"
-          onClick={() => {
-            // Placement needs the Model tab and no TRACE overlay: say so here and keep the dialog open.
-            const blocked = placementBlockedReason(doc);
-            if (blocked) {
-              // Keep the values for when the dialog is opened again from the Model tab.
-              stashDialogDraft('TOLERANCE', { symbol, dia, val, mc, d1, d2, d3, h, withLeader });
-              setPlaceBlock(blocked);
-              return;
-            }
-            const anchor = { x: Math.round(doc.camera.x), y: Math.round(doc.camera.y) };
-            const ent: ToleranceEntity = {
-              ...createToleranceEntity(doc, {
-                position: anchor,
-                height: h,
-                symbol,
-                diameterSymbol: dia,
-                toleranceValue: val,
-                materialCondition: mc,
-                datum1: d1 || undefined,
-                datum2: d2 || undefined,
-                datum3: d3 || undefined,
-              }),
-              layer: annotationLayerFor(doc, 'dim'),
-            };
-            if (onStartPlaceEntities) {
-              stashDialogDraft('TOLERANCE', { symbol, dia, val, mc, d1, d2, d3, h, withLeader });
-              onStartPlaceEntities({
-                label: 'TOLERANCE',
-                entities: [ent],
-                anchor,
-                noun: 'GD&T frame',
-                allowLeader: true,
-                startWithLeader: withLeader,
-                returnTo: { dialog: 'tolerance', draftKey: 'TOLERANCE' },
-              });
-              onClose();
-              return;
-            }
-            onCommitDoc((d) => ({ ...d, entities: [...d.entities, ent] }), true);
-            onSelectIds(new Set([ent.id]));
-            onLog([`TOLERANCE: Placed GD&T frame (${GDT_SYMBOL_CHAR[symbol]} ${val}) at the view centre.`]);
-            onClose();
-          }}
-          title="Close the dialog and place the frame on the canvas (ghost preview + OSNAP)"
-        >
-          Place on Canvas →
-        </button>
-      </div>
-    </>
-  );
-};
+const ToleranceModal: React.FC<V3DialogsProps> = (props) => <ToleranceBuilder {...props} />;
 
 const StylesModal: React.FC<V3DialogsProps> = ({ initialTab, doc, selectedIds, onClose, onCommitDoc, onLog, onDownloadBlob, onSelectIds, onStartSectionStylePick, onStartCommandState, uiLang }) => {
   const da = uiLang === 'da';

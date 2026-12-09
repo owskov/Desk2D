@@ -47,6 +47,7 @@ import {
   PAPER_SIZES_MM,
   PaperSizeName,
   parseNumberExpr,
+  recordUsageHelpArticle,
   RibbonTabId,
   searchHelpContent,
   HELP_ARTICLES,
@@ -94,6 +95,7 @@ export type ActiveDialog =
   | 'engrave'
   | 'splitParts'
   | 'laserClean'
+  | 'aiToLaser'
   | 'array'
   | 'block'
   | 'insert'
@@ -175,13 +177,14 @@ interface DialogsProps {
   onUpdateCommandLearningHints: (enabled: boolean) => void;
   appUpdate?: AppUpdateState;
   updateTelemetryConsent?: boolean;
+  usageCounterEnabled?: boolean;
   hasUnsavedWork?: boolean;
   hasActiveBedit?: boolean;
   onUpdateAppUpdateMode?: (mode: AppUpdateMode) => void;
   onUpdateTelemetryConsent?: (enabled: boolean) => void;
+  onUpdateUsageCounterEnabled?: (enabled: boolean) => void;
   onCheckAppUpdates?: () => void;
   onApplyAppUpdate?: (options?: ApplyAppUpdateOptions) => void;
-  onManualDownloadAppUpdate?: () => void;
   onSkipAppUpdate?: () => void;
   onOpenUpdateDialog?: () => void;
   onSaveAllDrawings?: () => boolean | Promise<boolean>;
@@ -267,8 +270,17 @@ export const Dialogs: React.FC<DialogsProps> = (props) => {
   const openerRef = useRef<HTMLElement | null>(null);
 
   // Accessible modal focus management: focus first control inside modal, trap Tab, restore focus on close!
-  // Note: 'v4Studio', 'camStudio', 'v5Studio', and 'nesting' are rendered exclusively by their own dedicated dialog components.
-  const isOwnedDialog = Boolean(dialog && dialog !== 'v4Studio' && dialog !== 'camStudio' && dialog !== 'v5Studio' && dialog !== 'nesting');
+  // Note: dedicated studio dialogs mount their own modal backdrop/card directly in App.tsx.
+  const isExternalDialog =
+    dialog === 'v4Studio' ||
+    dialog === 'camStudio' ||
+    dialog === 'v5Studio' ||
+    dialog === 'nesting' ||
+    dialog === 'splitParts' ||
+    dialog === 'laserClean' ||
+    dialog === 'aiToLaser' ||
+    dialog === 'engrave';
+  const isOwnedDialog = Boolean(dialog && !isExternalDialog);
   useEffect(() => {
     if (!isOwnedDialog) {
       if (openerRef.current && document.contains(openerRef.current)) {
@@ -335,7 +347,7 @@ export const Dialogs: React.FC<DialogsProps> = (props) => {
     };
   }, [dialog, isOwnedDialog]);
 
-  if (!dialog || dialog === 'v4Studio' || dialog === 'camStudio' || dialog === 'v5Studio' || dialog === 'nesting' || dialog === 'splitParts') return null;
+  if (!dialog || isExternalDialog) return null;
 
   // Parametric panels stay docked & non-modal so the drawing (and its live re-solve) stays visible and clickable.
   const docked = dialog === 'parameters' || dialog === 'constraints';
@@ -345,7 +357,7 @@ export const Dialogs: React.FC<DialogsProps> = (props) => {
     <div className={`modal-backdrop${docked ? ' modal-docked-host' : ''}`} onMouseDown={docked || updateInstallLocked ? undefined : onClose}>
       <div
         ref={cardRef}
-        className={`modal-card${dialog === 'help' ? ' modal-help' : ''}${dialog === 'feedback' ? ' modal-feedback' : ''}${dialog === 'palettes' ? ' modal-palettes' : ''}${dialog === 'superhatch' ? ' modal-superhatch' : ''}${docked ? ' modal-docked' : ''}`}
+        className={`modal-card${dialog === 'help' ? ' modal-help' : ''}${dialog === 'feedback' ? ' modal-feedback' : ''}${dialog === 'palettes' ? ' modal-palettes' : ''}${dialog === 'superhatch' ? ' modal-superhatch' : ''}${dialog === 'update' ? ' modal-update' : ''}${docked ? ' modal-docked' : ''}`}
         role="dialog"
         aria-modal={docked ? 'false' : 'true'}
         aria-labelledby={dialog === 'update' ? 'desk2d-modal-title' : undefined}
@@ -447,6 +459,7 @@ export const Dialogs: React.FC<DialogsProps> = (props) => {
             commandLearningHints={props.commandLearningHints}
             appUpdate={props.appUpdate}
             updateTelemetryConsent={Boolean(props.updateTelemetryConsent)}
+            usageCounterEnabled={props.usageCounterEnabled ?? true}
             uiLang={props.uiLang ?? 'en'}
             fileAssocStatus={props.fileAssocStatus}
             fileAssocLoading={props.fileAssocLoading}
@@ -460,6 +473,7 @@ export const Dialogs: React.FC<DialogsProps> = (props) => {
             onSaveCommandLearningHints={props.onUpdateCommandLearningHints}
             onSaveAppUpdateMode={props.onUpdateAppUpdateMode}
             onSaveUpdateTelemetryConsent={props.onUpdateTelemetryConsent}
+            onSaveUsageCounterEnabled={props.onUpdateUsageCounterEnabled}
             onOpenUpdateDialog={props.onOpenUpdateDialog}
             onRefreshFileAssociations={props.onRefreshFileAssociations}
             onApplyFileAssociations={props.onApplyFileAssociations}
@@ -548,7 +562,6 @@ export const Dialogs: React.FC<DialogsProps> = (props) => {
             onClose={updateInstallLocked ? () => undefined : onClose}
             onCheckNow={() => props.onCheckAppUpdates?.()}
             onApplyUpdate={(opts) => props.onApplyAppUpdate?.(opts)}
-            onManualDownloadNoStats={() => props.onManualDownloadAppUpdate?.()}
             onSkipVersion={() => props.onSkipAppUpdate?.()}
             onChangeMode={(m) => props.onUpdateAppUpdateMode?.(m)}
             updateTelemetryConsent={Boolean(props.updateTelemetryConsent)}
@@ -1536,6 +1549,7 @@ const UnitsModal: React.FC<{
   commandLearningHints: boolean;
   appUpdate?: AppUpdateState;
   updateTelemetryConsent: boolean;
+  usageCounterEnabled: boolean;
   uiLang: AppLanguage;
   fileAssocStatus: FileAssociationStatusResponse | null;
   fileAssocLoading: boolean;
@@ -1549,6 +1563,7 @@ const UnitsModal: React.FC<{
   onSaveCommandLearningHints: (enabled: boolean) => void;
   onSaveAppUpdateMode?: (mode: AppUpdateMode) => void;
   onSaveUpdateTelemetryConsent?: (enabled: boolean) => void;
+  onSaveUsageCounterEnabled?: (enabled: boolean) => void;
   onOpenUpdateDialog?: () => void;
   onRefreshFileAssociations: () => void;
   onApplyFileAssociations: (
@@ -1568,6 +1583,7 @@ const UnitsModal: React.FC<{
   commandLearningHints,
   appUpdate,
   updateTelemetryConsent,
+  usageCounterEnabled,
   uiLang,
   fileAssocStatus,
   fileAssocLoading,
@@ -1581,6 +1597,7 @@ const UnitsModal: React.FC<{
   onSaveCommandLearningHints,
   onSaveAppUpdateMode,
   onSaveUpdateTelemetryConsent,
+  onSaveUsageCounterEnabled,
   onOpenUpdateDialog,
   onRefreshFileAssociations,
   onApplyFileAssociations,
@@ -1597,6 +1614,7 @@ const UnitsModal: React.FC<{
   const [hintsEnabled, setHintsEnabled] = useState<boolean>(commandLearningHints);
   const [updateMode, setUpdateMode] = useState<AppUpdateMode>(appUpdate?.mode ?? 'notify');
   const [telemetryConsent, setTelemetryConsent] = useState<boolean>(updateTelemetryConsent);
+  const [usageCounter, setUsageCounter] = useState<boolean>(usageCounterEnabled);
   const [suppressPrompt, setSuppressPrompt] = useState<boolean>(suppressDefaultAppPrompt);
 
   useEffect(() => {
@@ -1607,6 +1625,9 @@ const UnitsModal: React.FC<{
   useEffect(() => {
     setTelemetryConsent(updateTelemetryConsent);
   }, [updateTelemetryConsent]);
+  useEffect(() => {
+    setUsageCounter(usageCounterEnabled);
+  }, [usageCounterEnabled]);
   const graduationSummary = useMemo(() => getFeatureGraduationSummary(), []);
   const settingsAvailableTabs = useMemo(() => getVisibleRibbonTabs(previewEnabled), [previewEnabled]);
   const settingsVisibleTabs = useMemo(
@@ -1893,6 +1914,24 @@ const UnitsModal: React.FC<{
               {tUi('settings.updates.autoConsentHint', uiLang)}
             </p>
           )}
+          <label className="check-inline" style={{ marginTop: 10 }}>
+            <input
+              type="checkbox"
+              data-testid="settings-usage-counter-toggle"
+              checked={usageCounter}
+              onChange={(e) => {
+                const next = e.target.checked;
+                setUsageCounter(next);
+                onSaveUsageCounterEnabled?.(next);
+              }}
+            />
+            <span>
+              <strong>{tUi('settings.updates.usageCounterToggle', uiLang)}</strong>
+            </span>
+          </label>
+          <p className="prop-hint" style={{ margin: '4px 0 0' }}>
+            {tUi('settings.updates.usageCounterDesc', uiLang)}
+          </p>
           <p className="prop-hint" style={{ margin: '6px 0 0' }}>
             {appUpdate ? `Desk2D v${appUpdate.currentVersion} · ` : ''}
             {tUi('settings.updates.privacyHint', uiLang)}
@@ -2199,6 +2238,15 @@ const HelpModal: React.FC<{
   const [videoCategory, setVideoCategory] = useState<'all' | HelpArticleCategory>('all');
   const [cmdCategory, setCmdCategory] = useState<string>('all');
   const [expandedId, setExpandedId] = useState<string | null>(initialArticleId ?? 'getting-started-overview');
+  // Do not inflate 'getting-started-overview' on generic F1 opens; record only explicit initialArticleId
+  // opens, explicit user article expansions (re-armed on collapse), or search-result article interactions.
+  const recordedInitialHelpRef = useRef<string | null>(null);
+  useEffect(() => {
+    if (initialArticleId && recordedInitialHelpRef.current !== initialArticleId) {
+      recordedInitialHelpRef.current = initialArticleId;
+      recordUsageHelpArticle(initialArticleId);
+    }
+  }, [initialArticleId]);
 
   const results = useMemo(
     () => searchHelpContent(q, COMMAND_CATALOG, showPreviewFeatures),
@@ -2401,12 +2449,21 @@ const HelpModal: React.FC<{
                 const artVideos = getVideosForHelpArticle(art.id, showPreviewFeatures);
                 return (
                   <article key={art.id} className={`help-article-card ${isOpen ? 'open' : ''}`}>
-                    <button
-                      type="button"
-                      className="help-article-head"
-                      onClick={() => setExpandedId(isOpen && !isSearching ? null : art.id)}
-                      aria-expanded={isOpen}
-                    >
+                      <button
+                        type="button"
+                        className="help-article-head"
+                        onClick={() => {
+                          if (isSearching) {
+                            recordUsageHelpArticle(art.id);
+                            setExpandedId(art.id);
+                            return;
+                          }
+                          const nextOpen = isOpen ? null : art.id;
+                          if (nextOpen) recordUsageHelpArticle(nextOpen);
+                          setExpandedId(nextOpen);
+                        }}
+                        aria-expanded={isOpen}
+                      >
                       <div className="help-article-head-main">
                         <span className="help-cat-badge">{art.categoryLabel}</span>
                         {artVideos.length > 0 && (

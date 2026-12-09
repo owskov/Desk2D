@@ -26,7 +26,7 @@ import {
   type EngraveProfile,
   engraveViewDoc,
 } from '@cam/engraveText';
-import { BatchFileStudio, type BatchItemApi, type BatchOperation } from './batch/BatchFileStudio';
+import { BatchFileStudio, type BatchItemApi, type BatchOperation, type BatchPreviewViewport } from './batch/BatchFileStudio';
 import type { BatchItem, BatchSource } from '../libs/batch/batchModel';
 import { parseExternalCadFileForNesting } from './nestingFileLoader';
 import type { EngravePlacePayload } from '../engine/engraveCommands';
@@ -309,18 +309,43 @@ function strokesPath(strokes: Point2D[][], dx = 0, dy = 0): string {
     .join('');
 }
 
+function engravePreviewBounds(doc: CadDocument, profile: EngraveProfile, plan: EngravePlan) {
+  const shownDoc = engraveViewDoc(doc, profile.layer);
+  const bounds = docShape(shownDoc, []);
+  let { minX, minY, maxX, maxY } = bounds;
+  for (const p of plan.box) {
+    minX = Math.min(minX, p.x);
+    maxX = Math.max(maxX, p.x);
+    minY = Math.min(minY, p.y);
+    maxY = Math.max(maxY, p.y);
+  }
+  const span = Math.max(maxX - minX, maxY - minY, 1e-6);
+  const pad = span * 0.06;
+  return {
+    shownDoc,
+    x0: minX - pad,
+    y0: minY - pad,
+    baseW: maxX - minX + 2 * pad,
+    baseH: maxY - minY + 2 * pad,
+    cx0: (minX + maxX) / 2,
+    cy0: (minY + maxY) / 2,
+    span,
+  };
+}
+
 const EngravePreview: React.FC<{
   item: BatchItem<EngraveResult>;
   side: 'before' | 'after';
   api: BatchItemApi;
   doc: CadDocument;
   profile: EngraveProfile;
-}> = ({ item, side, api, doc, profile }) => {
+  viewport?: BatchPreviewViewport;
+}> = ({ item, side, api, doc, profile, viewport }) => {
   const res = item.result!;
   const plan = res.plan;
   // "After" shows the file as saved: the engraving layer turned on, old engraving replaced.
-  const shownDoc = engraveViewDoc(doc, profile.layer);
-  const bounds = docShape(shownDoc, []);
+  const b = engravePreviewBounds(doc, profile, plan);
+  const shownDoc = b.shownDoc;
   const shape =
     side === 'after' ? docShape(shownDoc, profile.replaceExisting ? plan.removeIds : []) : docShape(doc, []);
   const svgRef = useRef<SVGSVGElement>(null);
@@ -335,17 +360,24 @@ const EngravePreview: React.FC<{
   useEffect(() => {
     setDrag(null);
   }, [item.id]);
-  let { minX, minY, maxX, maxY } = bounds;
-  for (const p of plan.box) {
-    minX = Math.min(minX, p.x);
-    maxX = Math.max(maxX, p.x);
-    minY = Math.min(minY, p.y);
-    maxY = Math.max(maxY, p.y);
+  let viewX = b.x0;
+  let viewY = -(b.y0 + b.baseH);
+  let viewW = b.baseW;
+  let viewH = b.baseH;
+  if (viewport && Number.isFinite(viewport.aspect) && viewport.aspect > 0.05) {
+    const z = Math.max(1, Math.min(50, viewport.zoom));
+    const aspect = viewport.aspect;
+    const fitW = Math.max(b.baseW, b.baseH * aspect);
+    const fitH = fitW / aspect;
+    viewW = fitW / z;
+    viewH = fitH / z;
+    const cx = b.cx0 + viewport.panX * b.baseW;
+    const cy = b.cy0 + viewport.panY * b.baseH;
+    viewX = cx - viewW / 2;
+    viewY = -(cy + viewH / 2);
   }
-  const span = Math.max(maxX - minX, maxY - minY, 1e-6);
-  const pad = span * 0.06;
-  const vb = `${minX - pad} ${-(maxY + pad)} ${maxX - minX + 2 * pad} ${maxY - minY + 2 * pad}`;
-  const sw = span / 400;
+  const vb = `${viewX} ${viewY} ${viewW} ${viewH}`;
+  const sw = Math.min(viewW, viewH) / 400;
   const toWorld = (e: React.PointerEvent): Point2D | null => {
     const svg = svgRef.current;
     const ctm = svg?.getScreenCTM();
@@ -382,7 +414,7 @@ const EngravePreview: React.FC<{
         touchAction: 'none',
       }}
       onPointerDown={(e) => {
-        if (!interactive || e.button !== 0) return;
+        if (!interactive || e.button !== 0 || e.shiftKey) return;
         const w = toWorld(e);
         if (!w) return;
         try {
@@ -1299,6 +1331,14 @@ export function EngraveDialog(props: EngraveDialogProps): React.ReactElement {
     // Only what changes the result re-processes the batch (not the preset name).
     configKey: JSON.stringify({ ...profile, name: '' }),
     outputKey: JSON.stringify([...confirmedLossyIds]),
+    previewZoomPan: true,
+    previewLeftClickPlaces: true,
+    getPreviewSize: (item) => {
+      const doc = docFor(item);
+      if (!doc || !item.result) return null;
+      const b = engravePreviewBounds(doc, profile, item.result.plan);
+      return { width: b.baseW, height: b.baseH };
+    },
     // The open drawing is changed in place (Apply to Drawing / Place on Canvas), never written by batch Save.
     saveCustomSources: false,
     onRemoveItems: (ids) => {
@@ -1382,11 +1422,11 @@ export function EngraveDialog(props: EngraveDialogProps): React.ReactElement {
           ),
       },
     ],
-    renderPreview: (item, side, api) => {
+    renderPreview: (item, side, api, viewport) => {
       if (item.source.kind === 'custom') drawingApiRef.current = api;
       const doc = docFor(item);
       if (!doc || !item.result) return null;
-      return <EngravePreview item={item} side={side} api={api} doc={doc} profile={profile} />;
+      return <EngravePreview item={item} side={side} api={api} doc={doc} profile={profile} viewport={viewport} />;
     },
     renderDetails: (item, api) => {
       const r = item.result;

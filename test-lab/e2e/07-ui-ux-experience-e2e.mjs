@@ -101,6 +101,7 @@ export const SUITE07_MODAL_CLI_COMMANDS = [
   'TILEDPLOT',
   'TRACE',
   'PREEXPORTAUDIT',
+  'AILASER',
 ];
 
 const SUITE07_ALIAS_TO_CANONICAL = { CAM: 'GCODEOUT' };
@@ -118,10 +119,11 @@ export const SUITE07_UI_VERIFIED_COMMANDS = Array.from(
     'TOOLPALETTES',
     // Docked (non-modal) Script Console, verified in 7.2 side panels
     'JSRUN',
-    // Interactive canvas-pick / shared BEDIT & XREF dialog commands verified alongside BEDIT/XREF
+    // Interactive canvas-pick / shared BEDIT, XREF & AI Import commands verified alongside their studio modals
     'DYNBLOCKEDITOR',
     'XATTACH',
     'XCLIP',
+    'AIIMPORT',
     ...SUITE07_MODAL_CLI_COMMANDS.map((cmd) => SUITE07_ALIAS_TO_CANONICAL[cmd] ?? cmd),
   ]),
 );
@@ -763,10 +765,13 @@ export async function runUiUxExperienceSuite({ recordHistory = false, releaseCan
         });
         assert(updateDialogA11y, `${label}: CHECKUPDATE modal missing aria-labelledby="desk2d-modal-title"`);
         const updateModal = await auditModalContrast(page, label, [
-          { name: 'update_version_val', sel: '.update-version-value', min: 4.5 },
+          { name: 'update_version_pill', sel: '.update-ver-pill', min: 4.5 },
           { name: 'update_status_card', sel: '.update-status-card', min: 4.5 },
-          { name: 'update_pref_label', sel: '.update-pref-box .check-inline span', min: 4.5 },
-          { name: 'update_privacy_note', sel: '.update-pref-box .prop-hint', min: 4.5 },
+          { name: 'update_mode_name', sel: '.update-mode-tile.is-selected .update-mode-name', min: 4.5 },
+          { name: 'update_mode_desc', sel: '.update-mode-tile .update-mode-desc', min: 4.5 },
+          { name: 'update_action_title', sel: '.update-action-title', min: 4.5 },
+          { name: 'update_trace_active', sel: '.update-trace-row.is-active', min: 4.5 },
+          { name: 'update_download_link', sel: '.update-download-section-link', min: 4.5 },
         ]);
         await page.keyboard.press('Escape');
         await page.waitForFunction(() => !document.querySelector('.modal-card'), null, { timeout: 3000 });

@@ -20,6 +20,7 @@ import {
 import { applyDataLinkToDocument, deserializeProject, serializeProject } from '@export/index';
 import { computeCommandPreview, handleCommandInput, handleCommandPoint, startCommand } from './commandRunner';
 import { annotationLayerFor, createPlaceEntitiesCommandState, placementBlockedReason } from './annotatePlacement';
+import { intersectSegments } from '@geom/index';
 
 const base = { color: 'BYLAYER', linetype: 'BYLAYER' as const, lineweight: -1, ltscale: 1, visible: true };
 
@@ -52,21 +53,47 @@ function apply(doc: CadDocument, res: { docPatch?: (d: CadDocument) => CadDocume
 }
 
 describe('advanced_annotate_gdt review fixes', () => {
+  it('Auto Space removes extension crossings even when the labels do not overlap, on every side of a part', () => {
+    for (const [horizontal, side] of [[false, -1], [false, 1], [true, -1], [true, 1]] as const) {
+      const doc = createBlankDocument();
+      const point = (along: number, outward: number) => horizontal ? { x: along, y: outward * side } : { x: outward * side, y: along };
+      doc.entities = [
+        { ...base, id: 'outer', layer: '0', type: 'dimension', dimType: 'linear', linearDir: horizontal ? 'horizontal' : 'vertical', p1: point(0, 0), p2: point(80, 0), textPos: point(40, 16) },
+        { ...base, id: 'inner', layer: '0', type: 'dimension', dimType: 'linear', linearDir: horizontal ? 'horizontal' : 'vertical', p1: point(15, 0), p2: point(65, 0), textPos: point(40, 35) },
+      ];
+      const result = resolveDimensionCollisions(doc);
+      expect(result.adjustedCount).toBe(1);
+      expect(result.unresolvedCount).toBe(0);
+      const [outer, inner] = result.doc.entities;
+      expect(inner).toBe(doc.entities[1]);
+      if (outer.type !== 'dimension' || inner.type !== 'dimension') throw new Error('Dimensions lost');
+      expect((horizontal ? outer.textPos.y : outer.textPos.x) * side).toBeGreaterThan(35);
+      expect(outer.p1).toEqual(doc.entities[0].type === 'dimension' && doc.entities[0].p1);
+      const big = computeDimensionGeometry(outer, result.doc), small = computeDimensionGeometry(inner, result.doc);
+      for (const [a, b] of [[small.ext1Start, small.ext1End], [small.ext2Start, small.ext2End]]) {
+        expect(intersectSegments(big.dimLineStart, big.dimLineEnd, a!, b!)).toBeNull();
+      }
+      expect(resolveDimensionCollisions(result.doc).adjustedCount).toBe(0);
+      expect(computeDimensionGeometry(outer, doc).value).toBe(80);
+      expect(computeDimensionGeometry(inner, doc).value).toBe(50);
+    }
+  });
+
   it('2.9 DIMAUTOSPACE moves crowded labels outward, never into the part', () => {
     const doc = flangeDoc();
     const res = resolveDimensionCollisions(doc);
     expect(res.adjustedCount).toBeGreaterThan(0);
-    const d120 = res.doc.entities.find((e) => e.id === 'd120');
-    const d50 = res.doc.entities.find((e) => e.id === 'd50');
-    expect(d120?.type === 'dimension' && d120.textPos.y).toBeLessThan(-13); // further below
-    expect(d50?.type === 'dimension' && d50.textPos.x).toBeLessThan(-16); // further left, not into the plate (x ≥ 0)
+    const d160 = res.doc.entities.find((e) => e.id === 'd160');
+    const d80 = res.doc.entities.find((e) => e.id === 'd80');
+    expect(d160?.type === 'dimension' && d160.textPos.y).toBeLessThan(-13); // longer dimension outside
+    expect(d80?.type === 'dimension' && d80.textPos.x).toBeLessThan(-16); // longer dimension outside
     // Nothing selected: ask before changing the whole drawing, with a ghost of what moves.
     const started = startCommand('DIMAUTOSPACE', doc, new Set());
     expect(started.docPatch).toBeUndefined();
     expect(started.nextState?.options?.map((o) => o.keyword)).toEqual(['ALL', 'PICK', 'CANCEL']);
     expect(computeCommandPreview(started.nextState!, null, doc).entities.length).toBeGreaterThan(0);
     const all = handleCommandInput(started.nextState!, 'ALL', doc, null, 1);
-    expect(all.selection && [...all.selection]).toEqual(expect.arrayContaining(['d120', 'd50']));
+    expect(all.selection && [...all.selection]).toEqual(expect.arrayContaining(['d160', 'd80']));
   });
 
   it('2.10 ARCTEXT uses normal letter spacing (centred) instead of spreading over the whole arc', () => {
@@ -368,10 +395,14 @@ describe('advanced_annotate_gdt QDIM with nothing to chain', () => {
 describe('advanced_annotate_gdt council round 2 fixes', () => {
   it('DIMAUTOSPACE with a selection moves only the selected dimensions; locked layers never move', () => {
     const doc = flangeDoc();
-    const res = startCommand('DIMAUTOSPACE', doc, new Set(['d50']));
+    const res = startCommand('DIMAUTOSPACE', doc, new Set(['d80']));
     const after = apply(doc, res);
     expect(after.entities.find((e) => e.id === 'd120')).toBe(doc.entities.find((e) => e.id === 'd120'));
-    expect(after.entities.find((e) => e.id === 'd50')).not.toBe(doc.entities.find((e) => e.id === 'd50'));
+    expect(after.entities.find((e) => e.id === 'd80')).not.toBe(doc.entities.find((e) => e.id === 'd80'));
+    expect(after.entities.find((e) => e.id === 'd50')).toBe(doc.entities.find((e) => e.id === 'd50'));
+    const shortOnly = startCommand('DIMAUTOSPACE', doc, new Set(['d50']));
+    expect(shortOnly.docPatch).toBeUndefined();
+    expect(shortOnly.logs?.join(' ')).toMatch(/select both dimensions/i);
     const locked = flangeDoc();
     locked.layers = locked.layers.map((l) => (l.name === 'MAAL' ? { ...l, locked: true } : l));
     const none = startCommand('DIMAUTOSPACE', locked, new Set());
@@ -454,7 +485,7 @@ describe('advanced_annotate_gdt council round 3 fixes', () => {
 
   it('DIMBREAK prompt says which of several selected dimensions it breaks', () => {
     const st = startCommand('DIMBREAK', flangeDoc(), new Set(['d120', 'd160'])).nextState!;
-    expect(st.prompt).toMatch(/first of 2 selected/);
+    expect(st.prompt).toMatch(/2 selected.*first dimension line/);
   });
 });
 

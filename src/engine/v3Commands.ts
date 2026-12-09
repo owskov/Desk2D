@@ -23,6 +23,7 @@ import {
 } from '@geom/index';
 import {
   addDimensionBreak,
+  breakDimensionsAtCrossings,
   computeDimensionGeometry,
   type DimensionEntity,
   alignMultileaders,
@@ -2577,19 +2578,26 @@ export function tryStartV3Command(
       };
     }
     case 'DIMBREAK': {
-      // Noun-first: a preselected dimension is the one that gets the gap, even at a crossing.
-      const preAll = pickedOfType(doc, selectedIds, 'dimension');
+      // Manual placement keeps its first target; automatic placement uses the whole selection.
+      const preAll = doc.entities.filter((e) => selectedIds.has(e.id) && e.type === 'dimension' && isEntityVisible(e, doc) && !isEntityLocked(e, doc)).map((e) => e.id);
       const pre = preAll[0];
+      const da = paramLang() === 'da';
+      if (!pre && doc.entities.some((e) => selectedIds.has(e.id) && e.type === 'dimension')) {
+        return { nextState: null, logs: [da ? 'DIMBREAK: De valgte mål er skjult eller på låste/frosne lag. Vis eller lås laget op i lagpanelet først.' : 'DIMBREAK: The selected dimensions are hidden or on locked/frozen layers. Show or unlock their layers in the Layers panel first.'] };
+      }
       return {
         nextState: {
           name: 'DIMBREAK',
           step: 0,
           prompt: pre
-            ? `DIMBREAK: Click on the selected dimension line where the break gap goes${preAll.length > 1 ? ` (first of ${preAll.length} selected)` : ''}:`
-            : 'DIMBREAK: Click on a dimension line where you want a visual break gap:',
-          options: [],
+            ? (da ? `DIMBREAK: Automatisk ved krydsninger på ${preAll.length} ${preAll.length === 1 ? 'valgt' : 'valgte'} mål, eller klik på det første måls linje for et manuelt brud:` : `DIMBREAK: Automatically break crossings on ${preAll.length} selected dimension${preAll.length === 1 ? '' : 's'}, or click the first dimension line for a manual gap:`)
+            : (da ? 'DIMBREAK: Automatisk ved krydsninger på alle synlige mål, eller klik på en mållinje for et manuelt brud:' : 'DIMBREAK: Automatically break crossings on all visible dimensions, or click a dimension line for a manual gap:'),
+          options: [
+            { label: pre ? (da ? `Automatisk · ${preAll.length} ${preAll.length === 1 ? 'valgt' : 'valgte'} mål` : `Automatic · ${preAll.length} selected dimension${preAll.length === 1 ? '' : 's'}`) : (da ? 'Automatisk · alle synlige mål' : 'Automatic · all visible dimensions'), keyword: 'AUTO' },
+            { label: da ? 'Annuller' : 'Cancel', keyword: 'CANCEL' },
+          ],
           points: [],
-          ...(pre ? { entityIds: [pre] } : {}),
+          ...(pre ? { entityIds: preAll } : {}),
         },
       };
     }
@@ -2874,7 +2882,7 @@ export function tryHandleV3CommandPoint(
       // line is often just as close and used to steal the break (RAPPORT 2.3 / §4).
       const onlyId = state.entityIds?.[0];
       const dims = doc.entities.filter(
-        (e): e is DimensionEntity => isEntityVisible(e, doc) && e.type === 'dimension' && (!onlyId || e.id === onlyId),
+        (e): e is DimensionEntity => isEntityVisible(e, doc) && !isEntityLocked(e, doc) && e.type === 'dimension' && (!onlyId || e.id === onlyId),
       );
       const lineDist = (e: DimensionEntity) => {
         const g = computeDimensionGeometry(e, doc);
@@ -3122,6 +3130,27 @@ export function tryHandleV3CommandInput(
 ): CommandActionResult | null {
   const kw = rawInput.trim().toUpperCase();
   switch (state.name) {
+    case 'DIMBREAK': {
+      const da = paramLang() === 'da';
+      if (kw === 'CANCEL' || kw === 'ANNULLER') return { nextState: null };
+      if (kw !== 'AUTO' && kw !== 'AUTOMATIC' && kw !== 'AUTOMATISK' && kw !== 'A') {
+        // Coordinates and transparent M2P/FROM modifiers belong to the shared point parser.
+        return kw ? null : { nextState: state, logs: [da ? 'DIMBREAK: Vælg Automatisk, eller klik på mållinjen til et manuelt brud.' : 'DIMBREAK: Choose Automatic, or click the dimension line for a manual gap.'] };
+      }
+      const onlyIds = state.entityIds?.length ? new Set(state.entityIds) : undefined;
+      const result = breakDimensionsAtCrossings(doc, onlyIds);
+      if (!result.addedCount) return {
+        nextState: null,
+        logs: [da ? 'DIMBREAK: Ingen nye krydsninger på de synlige, ulåste mål. Eksisterende brud er bevaret.' : 'DIMBREAK: No new crossings on the visible, unlocked dimensions. Existing gaps were preserved.'],
+      };
+      return {
+        nextState: null,
+        docPatch: (d) => breakDimensionsAtCrossings(d, onlyIds).doc,
+        pushUndo: true,
+        selection: new Set(result.dimensionIds),
+        logs: [da ? `DIMBREAK: Tilføjede ${result.addedCount} automatiske brud på ${result.dimensionIds.length} mål.` : `DIMBREAK: Added ${result.addedCount} automatic gap(s) on ${result.dimensionIds.length} dimension(s).`],
+      };
+    }
     case 'DELCONSTRAINT': {
       const total = doc.constraints?.length ?? 0;
       const da = paramLang() === 'da';

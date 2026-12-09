@@ -1,0 +1,7717 @@
+/**
+ * AI-to-Laser Studio Engine (AILASER) — Pure TypeScript, ZERO runtime dependencies.
+ *
+ * Transforms complex Adobe Illustrator (`.ai`), `.svg`, `.pdf`, or active Desk2D drawings
+ * into 100% laser-cut-ready multi-operation CAD geometry (`CUT` / `SCORE` / `ENGRAVE`)
+ * without losing fine artistic or technical details:
+ *
+ * 1. Smart Layer & Operation Classification (`CUT` / `SCORE` / `ENGRAVE` / `IGNORE`)
+ *    with hidden Illustrator OCG layer filtering and per-layer overrides.
+ * 2. Smart Open-Path Triage: auto-joins touching segments, auto-closes micro-gaps,
+ *    routes internal open detail strokes to `SCORE`/`ENGRAVE` (or expands strokes to cut slots).
+ * 3. Geometry Integrity: removes duplicate double-cuts & micro-segments, untangles
+ *    self-intersections, and merges overlapping/crossing closed cut contours via 2D Booleans
+ *    while preserving untouched native `Circle`, `Arc`, and `Polyline` entities.
+ * 4. Floating Inner Island Detection & Automatic Stencil Bridges (Tabs): detects depth >= 2
+ *    drop-out islands inside cutout holes and cuts crisp retention bridges into the enclosing hole.
+ * 5. Laser Curve Optimizer: fits smooth tangent circular arcs (bulged polylines + native circles)
+ *    to NURBS splines and dense polylines within strict chordal tolerance (default 0.03 mm) for
+ *    smooth high-speed G02/G03 laser cutting and universal DXF R12/R2000/SVG compatibility.
+ * 6. Inside-First Cut Ordering & Manufacturability QA (thin webs, tiny features, physical mm size).
+ */
+import {
+  booleanLoops2D,
+  pointInPolygon,
+  polygonSignedArea,
+  type Point2D,
+  type PolylineVertex,
+} from '@geom/index';
+import {
+  createBlankDocument,
+  createId,
+  explodeEntity,
+  getCachedEllipsePoints,
+  getCachedSplinePoints,
+  getLayer,
+  hexToRgb,
+  type ArcEntity,
+  type CadDocument,
+  type CadEntity,
+  type CadUnit,
+  type CircleEntity,
+  type LineEntity,
+  type PolylineEntity,
+  type SplineEntity,
+} from '@core/index';
+import { writeDxf } from '@dxf/index';
+import { classifyCadName, hasCutWord, tokenizeCadName } from './laserCleanup';
+
+// ---------------------------------------------------------------------------------------------
+// Public Types & Presets
+// ---------------------------------------------------------------------------------------------
+
+export type AiLaserRole = 'cut' | 'score' | 'engrave' | 'ignore';
+export type AiLaserLayerOverride = 'auto' | AiLaserRole;
+export type AiLaserPresetId = 'auto' | 'cut-only' | 'exact-curves';
+export type AiLaserOpenAction = 'score' | 'engrave' | 'expand-slot' | 'keep-cut' | 'ignore';
+export type AiLaserMergeMode = 'off' | 'same-layer' | 'all-cut';
+export type AiLaserIslandMode = 'warn' | 'bridge' | 'to-score' | 'to-engrave';
+export type AiLaserCurveMode = 'fit-arcs' | 'exact';
+export type AiLaserOutputFormat = 'dxf-r12' | 'dxf-r2000' | 'svg';
+
+export interface AiLaserOptions {
+  preset: AiLaserPresetId;
+  ignoreHiddenLayers: boolean;
+  ignoreTextAndAnnotations: boolean;
+  /** When true (Cut Only preset), auto-detected SCORE / ENGRAVE layers are ignored unless manually overridden. */
+  ignoreMarkLayers?: boolean;
+  /** Per-layer role override (`layerName -> 'auto' | 'cut' | 'score' | 'engrave' | 'ignore'`). */
+  layerRoles: Record<string, AiLaserLayerOverride>;
+  /** Join open segment chains whose endpoints are within this tolerance (mm). */
+  joinToleranceMm: number;
+  /** Auto-close a single open contour when its own start/end gap is <= this distance (mm). */
+  closeMicroGapMm: number;
+  /** How to handle remaining open paths located INSIDE a closed cut silhouette. */
+  openInsideAction: AiLaserOpenAction;
+  /** How to handle remaining open paths located OUTSIDE any closed cut silhouette. */
+  openOutsideAction: 'keep-cut' | 'score' | 'ignore';
+  /** Slot width (mm) when expanding open strokes to cut slots. */
+  expandSlotWidthMm: number;
+  /** Remove duplicate / overlapping identical contours so the laser never double-cuts. */
+  removeDuplicates: boolean;
+  /** Remove zero-length and sub-threshold micro-segments (mm) while preserving sharp corners. */
+  removeMicroSegmentsMm: number;
+  /** Repair self-intersecting closed cut contours via planar arrangement. */
+  repairSelfIntersections: boolean;
+  /** Boolean-union overlapping/crossing closed cut contours (`off` / `same-layer` / `all-cut`). */
+  mergeOverlappingCuts: AiLaserMergeMode;
+  /** Floating inner island (drop-out) handling (`warn` / `bridge` / `to-score` / `to-engrave`). */
+  floatingIslands: AiLaserIslandMode;
+  /** Retention bridge (stencil tab) width in mm when `floatingIslands === 'bridge'`. */
+  bridgeWidthMm: number;
+  /** Number of opposing stencil bridges per island (1 or 2). */
+  bridgeCount: 1 | 2;
+  /** `fit-arcs`: fit smooth tangent arcs within `curveToleranceMm`; `exact`: keep native NURBS splines. */
+  curveMode: AiLaserCurveMode;
+  /** Max chordal deviation in mm for smooth arc fitting & curve sampling (default 0.03 mm). */
+  curveToleranceMm: number;
+  /** Warn when two adjacent cut contours come closer than this web width (mm). */
+  minWebMm: number;
+  /** Warn when a closed cut hole is smaller than this dimension (mm). */
+  minFeatureMm: number;
+  /** Order output ENGRAVE -> SCORE -> inner CUT holes deepest-first -> outer CUT silhouettes last. */
+  insideFirstOrder: boolean;
+  /** Optional target overall width in mm (null = keep exact 1:1 original size). */
+  targetWidthMm: number | null;
+  /** Export format (`dxf-r12` / `dxf-r2000` / `svg`). */
+  outputFormat: AiLaserOutputFormat;
+}
+
+export const AI_LASER_LAYER_STYLES: Record<Exclude<AiLaserRole, 'ignore'>, { name: string; color: string; aci: number }> = {
+  cut: { name: 'CUT', color: '#ef4444', aci: 1 },
+  score: { name: 'SCORE', color: '#3b82f6', aci: 5 },
+  engrave: { name: 'ENGRAVE', color: '#22c55e', aci: 3 },
+};
+
+export interface AiLaserPresetSpec {
+  id: AiLaserPresetId;
+  labelEn: string;
+  labelDa: string;
+  descEn: string;
+  descDa: string;
+  options: AiLaserOptions;
+}
+
+export const AI_LASER_PRESETS: readonly AiLaserPresetSpec[] = [
+  {
+    id: 'auto',
+    labelEn: 'Auto Cut + Score (Recommended)',
+    labelDa: 'Auto Skær + Rids (Anbefalet)',
+    descEn: 'Auto-closes micro-gaps, routes internal open details to SCORE, merges overlapping cuts, bridges floating islands, and fits smooth laser arcs (<= 0.03 mm).',
+    descDa: 'Lukker mikrogab, flytter interne åbne detaljer til SCORE, samler overlappende snit, brobygger løse øer og optimerer kurver med glatte buer (<= 0,03 mm).',
+    options: {
+      preset: 'auto',
+      ignoreHiddenLayers: true,
+      ignoreTextAndAnnotations: true,
+      layerRoles: {},
+      joinToleranceMm: 0.15,
+      closeMicroGapMm: 0.5,
+      openInsideAction: 'score',
+      openOutsideAction: 'score',
+      expandSlotWidthMm: 1.0,
+      removeDuplicates: true,
+      removeMicroSegmentsMm: 0.02,
+      repairSelfIntersections: true,
+      mergeOverlappingCuts: 'all-cut',
+      floatingIslands: 'bridge',
+      bridgeWidthMm: 2.0,
+      bridgeCount: 2,
+      curveMode: 'fit-arcs',
+      curveToleranceMm: 0.03,
+      minWebMm: 0.8,
+      minFeatureMm: 1.0,
+      insideFirstOrder: true,
+      targetWidthMm: null,
+      outputFormat: 'dxf-r12',
+    },
+  },
+  {
+    id: 'cut-only',
+    labelEn: 'Cut Only (Strict Silhouette)',
+    labelDa: 'Kun skæring (ren kontur)',
+    descEn: 'Produces pure closed CUT contours only: ignores open internal details, merges all overlapping cuts, bridges floating islands, fits smooth R12 arcs.',
+    descDa: 'Laver kun lukkede CUT-konturer: ignorerer åbne interne streger, samler alle overlappende snit, brobygger løse øer og passer glatte R12-buer.',
+    options: {
+      preset: 'cut-only',
+      ignoreHiddenLayers: true,
+      ignoreTextAndAnnotations: true,
+      ignoreMarkLayers: true,
+      layerRoles: {},
+      joinToleranceMm: 0.2,
+      closeMicroGapMm: 0.5,
+      openInsideAction: 'ignore',
+      openOutsideAction: 'ignore',
+      expandSlotWidthMm: 1.0,
+      removeDuplicates: true,
+      removeMicroSegmentsMm: 0.02,
+      repairSelfIntersections: true,
+      mergeOverlappingCuts: 'all-cut',
+      floatingIslands: 'bridge',
+      bridgeWidthMm: 2.0,
+      bridgeCount: 2,
+      curveMode: 'fit-arcs',
+      curveToleranceMm: 0.03,
+      minWebMm: 0.8,
+      minFeatureMm: 1.0,
+      insideFirstOrder: true,
+      targetWidthMm: null,
+      outputFormat: 'dxf-r12',
+    },
+  },
+  {
+    id: 'exact-curves',
+    labelEn: 'Preserve Exact Curves (R2000 / SVG)',
+    labelDa: 'Bevar eksakte kurver (R2000 / SVG)',
+    descEn: 'Keeps native NURBS splines, circles & arcs intact, routes internal open details to SCORE, closes micro-gaps, removes duplicates & warns on overlaps/islands.',
+    descDa: 'Bevarer NURBS-splines, cirkler og buer 100 % eksakt, flytter interne åbne detaljer til SCORE, lukker mikrogab, fjerner dubletter og advarer om overlap/øer.',
+    options: {
+      preset: 'exact-curves',
+      ignoreHiddenLayers: true,
+      ignoreTextAndAnnotations: true,
+      layerRoles: {},
+      joinToleranceMm: 0.15,
+      closeMicroGapMm: 0.5,
+      openInsideAction: 'score',
+      openOutsideAction: 'score',
+      expandSlotWidthMm: 1.0,
+      removeDuplicates: true,
+      removeMicroSegmentsMm: 0.01,
+      repairSelfIntersections: false,
+      mergeOverlappingCuts: 'off',
+      floatingIslands: 'warn',
+      bridgeWidthMm: 2.0,
+      bridgeCount: 2,
+      curveMode: 'exact',
+      curveToleranceMm: 0.02,
+      minWebMm: 0.8,
+      minFeatureMm: 1.0,
+      insideFirstOrder: true,
+      targetWidthMm: null,
+      outputFormat: 'dxf-r2000',
+    },
+  },
+];
+
+export function getAiLaserPreset(id: AiLaserPresetId = 'auto'): AiLaserOptions {
+  const found = AI_LASER_PRESETS.find((p) => p.id === id) ?? AI_LASER_PRESETS[0];
+  return { ...found.options, layerRoles: { ...found.options.layerRoles } };
+}
+
+export interface AiLaserLayerInfo {
+  name: string;
+  visible: boolean;
+  color: string;
+  entityCount: number;
+  closedCount: number;
+  openCount: number;
+  textCount: number;
+  autoRole: AiLaserRole;
+  effectiveRole: AiLaserRole;
+}
+
+export interface AiLaserStats {
+  inputEntities: number;
+  outputEntities: number;
+  cutCount: number;
+  scoreCount: number;
+  engraveCount: number;
+  ignoredCount: number;
+  hiddenSkipped: number;
+  openCutsBefore: number;
+  openCutsAfter: number;
+  joinedSegments: number;
+  microGapsClosed: number;
+  openRoutedToScore: number;
+  openRoutedToEngrave: number;
+  openExpandedToSlots: number;
+  duplicatesRemoved: number;
+  microSegmentsRemoved: number;
+  selfIntersectionsBefore: number;
+  selfIntersectionsAfter: number;
+  selfIntersectionsRepaired: number;
+  crossingsBefore: number;
+  crossingsAfter: number;
+  mergedOverlapGroups: number;
+  floatingIslandsBefore: number;
+  floatingIslandsAfter: number;
+  islandsBridged: number;
+  islandsMovedToMark: number;
+  arcsFitted: number;
+  verticesBefore: number;
+  verticesAfter: number;
+  thinWebsCount: number;
+  tinyFeaturesCount: number;
+  widthMm: number;
+  heightMm: number;
+  scaleApplied: number;
+}
+
+export interface AiLaserPreviewPath {
+  d: string;
+  role: AiLaserRole;
+  /** Highlight problem tags on `before` preview (e.g. `island`, `crossing`). */
+  tag?: 'island' | 'crossing' | 'bridge';
+}
+
+export interface AiLaserPreview {
+  bbox: { minX: number; minY: number; maxX: number; maxY: number } | null;
+  cutBBox: { minX: number; minY: number; maxX: number; maxY: number } | null;
+  /** Bounds of all final exported entities (CUT + SCORE + ENGRAVE), excluding ignored/hidden before-geometry. */
+  outputBBox: { minX: number; minY: number; maxX: number; maxY: number } | null;
+  before: AiLaserPreviewPath[];
+  after: AiLaserPreviewPath[];
+  beforeOpenEnds: Point2D[];
+  afterOpenEnds: Point2D[];
+  crossingPoints: Point2D[];
+  thinWebPoints: Point2D[];
+  bridgePoints: Point2D[];
+}
+
+export interface AiLaserResult {
+  units: CadUnit;
+  options: AiLaserOptions;
+  layers: AiLaserLayerInfo[];
+  cutEntities: CadEntity[];
+  scoreEntities: CadEntity[];
+  engraveEntities: CadEntity[];
+  /** All output entities in optimized laser cut order (ENGRAVE -> SCORE -> inner CUT -> outer CUT). */
+  allEntities: CadEntity[];
+  stats: AiLaserStats;
+  warnings: string[];
+  notes: string[];
+  ready: boolean;
+  preview: AiLaserPreview;
+}
+
+// ---------------------------------------------------------------------------------------------
+// Geometry Primitives & Helpers
+// ---------------------------------------------------------------------------------------------
+
+const TWO_PI = Math.PI * 2;
+type BBox = { minX: number; minY: number; maxX: number; maxY: number };
+
+const dist = (a: Point2D, b: Point2D) => Math.hypot(a.x - b.x, a.y - b.y);
+const samePt = (a: Point2D, b: Point2D, eps = 1e-5) => Math.abs(a.x - b.x) <= eps && Math.abs(a.y - b.y) <= eps;
+
+function unitToMmFactor(units: CadUnit): number {
+  switch (units) {
+    case 'cm':
+      return 10;
+    case 'm':
+      return 1000;
+    case 'in':
+      return 25.4;
+    case 'ft':
+      return 304.8;
+    default:
+      return 1;
+  }
+}
+
+function bboxOfPts(pts: readonly Point2D[]): BBox | null {
+  if (pts.length === 0) return null;
+  let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
+  for (const p of pts) {
+    if (!Number.isFinite(p.x) || !Number.isFinite(p.y)) continue;
+    if (p.x < minX) minX = p.x;
+    if (p.y < minY) minY = p.y;
+    if (p.x > maxX) maxX = p.x;
+    if (p.y > maxY) maxY = p.y;
+  }
+  return Number.isFinite(minX) ? { minX, minY, maxX, maxY } : null;
+}
+
+function unionBBox(a: BBox | null, b: BBox | null): BBox | null {
+  if (!a) return b;
+  if (!b) return a;
+  return {
+    minX: Math.min(a.minX, b.minX),
+    minY: Math.min(a.minY, b.minY),
+    maxX: Math.max(a.maxX, b.maxX),
+    maxY: Math.max(a.maxY, b.maxY),
+  };
+}
+
+function bboxesOverlap(a: BBox, b: BBox, pad = 0): boolean {
+  return a.maxX + pad >= b.minX && b.maxX + pad >= a.minX && a.maxY + pad >= b.minY && b.maxY + pad >= a.minY;
+}
+
+function arcCcw(a: ArcEntity): { s: number; sweep: number } {
+  const s0 = a.clockwise ? a.endAngle : a.startAngle;
+  const e0 = a.clockwise ? a.startAngle : a.endAngle;
+  let sweep = (e0 - s0) % TWO_PI;
+  if (sweep <= 1e-12) sweep += TWO_PI;
+  return { s: s0, sweep };
+}
+
+function isArcFullCircle(a: ArcEntity): boolean {
+  const { sweep } = arcCcw(a);
+  const rem = TWO_PI - sweep;
+  if (rem <= 1e-9) return true;
+  // Treat a native ARC as closed ONLY when its physical endpoint gap is negligible (< 1e-4 mm)
+  return rem * Math.max(a.radius, 1) < 1e-4;
+}
+
+function ellipseCcwSweep(e: Extract<CadEntity, { type: 'ellipse' }>): number {
+  if (e.startAngle === undefined || e.endAngle === undefined) return TWO_PI;
+  const rawDiff = Math.abs(e.endAngle - e.startAngle);
+  if (rawDiff < 1e-12 || rawDiff >= TWO_PI - 1e-12) return TWO_PI;
+  let sweep = (e.endAngle - e.startAngle) % TWO_PI;
+  if (sweep <= 1e-12) sweep += TWO_PI;
+  return sweep;
+}
+
+function isEllipseFullCircle(e: Extract<CadEntity, { type: 'ellipse' }>): boolean {
+  const sweep = ellipseCcwSweep(e);
+  const rem = TWO_PI - sweep;
+  if (rem <= 1e-9) return true;
+  return rem * Math.max(e.rx, e.ry, 1) < 1e-4;
+}
+
+/**
+ * Adaptive error-bounded sampling of a weighted/rational (or huge) NURBS CV spline via homogeneous Cox–de Boor.
+ * Subdivides parameter spans wherever true curve deviation exceeds `tolMm * 0.45` or parameter velocity
+ * spikes sharply (e.g. high rational weights like `[1, 100, 100, 1]`), scaling the point budget with active
+ * knot spans and returning `truncated: true` if any span exceeds the error bound at budget exhaustion.
+ */
+function sampleNurbsAdaptive(e: SplineEntity, tolMm: number): { pts: Point2D[]; truncated: boolean } {
+  const controlPoints = e.points;
+  const n = controlPoints.length;
+  if (n < 2) return { pts: controlPoints.map((p) => ({ x: p.x, y: p.y })), truncated: false };
+  const p = Math.max(1, Math.min(Math.round(e.degree ?? 3), n - 1));
+  const hasKnots = Boolean(e.knots && e.knots.length >= n + p + 1);
+  let ptsIn = controlPoints;
+  let W: number[] = [];
+  for (let i = 0; i < n; i++) {
+    const wi = e.weights && i < e.weights.length ? e.weights[i] : 1;
+    W.push(Number.isFinite(wi) && wi > 1e-12 ? wi : 1);
+  }
+  let K: number[];
+  let m = n;
+  if (hasKnots && e.knots) {
+    K = e.knots.slice(0, n + p + 1);
+  } else if (e.closed && n >= 3) {
+    let baseCount = n;
+    if (dist(controlPoints[0], controlPoints[n - 1]) < 1e-9) baseCount = n - 1;
+    const basePts = controlPoints.slice(0, baseCount);
+    const baseW = W.slice(0, baseCount);
+    const pClosed = Math.max(1, Math.min(p, baseCount - 1));
+    ptsIn = [...basePts, ...basePts.slice(0, pClosed)];
+    W = [...baseW, ...baseW.slice(0, pClosed)];
+    m = ptsIn.length;
+    K = [];
+    for (let i = 0; i <= m + pClosed; i++) K.push(i);
+  } else {
+    K = [];
+    const interior = n - p;
+    for (let i = 0; i <= p; i++) K.push(0);
+    for (let i = 1; i < interior; i++) K.push(i);
+    for (let i = 0; i <= p; i++) K.push(Math.max(1, interior));
+  }
+
+  const degEff = Math.min(p, Math.max(1, K.length - m - 1));
+  const evalHomog = (span: number, u: number): Point2D => {
+    let spanMaxW = 0;
+    for (let j = 0; j <= degEff; j++) {
+      const idx = Math.max(0, Math.min(m - 1, j + span - degEff));
+      if (W[idx] > spanMaxW) spanMaxW = W[idx];
+    }
+    const invSpanMaxW = spanMaxW > 0 ? 1 / spanMaxW : 1;
+    const hx: number[] = [];
+    const hy: number[] = [];
+    const hw: number[] = [];
+    for (let j = 0; j <= degEff; j++) {
+      const idx = Math.max(0, Math.min(m - 1, j + span - degEff));
+      const w = W[idx] * invSpanMaxW;
+      hx.push(ptsIn[idx].x * w);
+      hy.push(ptsIn[idx].y * w);
+      hw.push(w);
+    }
+    for (let r = 1; r <= degEff; r++) {
+      for (let j = degEff; j >= r; j--) {
+        const left = K[j + span - degEff];
+        const right = K[j + 1 + span - r];
+        const denom = right - left;
+        const alpha = Math.abs(denom) > 1e-15 ? (u - left) / denom : 0;
+        const oma = 1 - alpha;
+        hx[j] = hx[j - 1] * oma + hx[j] * alpha;
+        hy[j] = hy[j - 1] * oma + hy[j] * alpha;
+        hw[j] = hw[j - 1] * oma + hw[j] * alpha;
+      }
+    }
+    const fw = Math.abs(hw[degEff]) > 1e-15 ? hw[degEff] : 1;
+    return { x: hx[degEff] / fw, y: hy[degEff] / fw };
+  };
+
+  let activeSpans = 0;
+  for (let span = degEff; span < m; span++) {
+    if (K[span + 1] > K[span] + 1e-12) activeSpans++;
+  }
+  const targetErr = Math.max(1e-4, tolMm * 0.45);
+  const maxPts = Math.min(65_536, Math.max(4096, activeSpans * 512));
+  const out: Point2D[] = [];
+  let started = false;
+  let truncated = false;
+
+  const subdivide = (span: number, uA: number, pA: Point2D, uB: number, pB: Point2D, depth: number) => {
+    const uM = (uA + uB) * 0.5;
+    const pM = evalHomog(span, uM);
+    const uQ1 = uA + (uB - uA) * 0.25;
+    const pQ1 = evalHomog(span, uQ1);
+    const uQ3 = uA + (uB - uA) * 0.75;
+    const pQ3 = evalHomog(span, uQ3);
+    const err = Math.max(
+      pointToSegDist(pM, pA, pB).d,
+      pointToSegDist(pQ1, pA, pB).d,
+      pointToSegDist(pQ3, pA, pB).d,
+    );
+    const chord = dist(pA, pB);
+    const d1 = dist(pA, pM);
+    const d2 = dist(pM, pB);
+    const speedSpike = chord > Math.max(targetErr * 4, 0.5) && Math.max(d1, d2) > 3.5 * Math.max(Math.min(d1, d2), 1e-6);
+    if (err > targetErr || speedSpike) {
+      if (out.length >= maxPts || depth >= 18 || uB - uA <= 1e-12) {
+        if (err > targetErr) truncated = true;
+        out.push(pB);
+        return;
+      }
+      subdivide(span, uA, pA, uM, pM, depth + 1);
+      subdivide(span, uM, pM, uB, pB, depth + 1);
+    } else {
+      out.push(pB);
+    }
+  };
+
+  for (let span = degEff; span < m; span++) {
+    const u0 = K[span];
+    const u1 = K[span + 1];
+    if (!(u1 > u0 + 1e-12)) continue;
+    const seedSegs = 8;
+    let prevU = u0;
+    let prevP = evalHomog(span, u0);
+    if (!started) {
+      out.push(prevP);
+      started = true;
+    }
+    for (let s = 1; s <= seedSegs; s++) {
+      const nextU = s === seedSegs ? u1 : u0 + ((u1 - u0) * s) / seedSegs;
+      const nextP = evalHomog(span, nextU);
+      subdivide(span, prevU, prevP, nextU, nextP, 0);
+      prevU = nextU;
+      prevP = nextP;
+    }
+  }
+  return { pts: out, truncated };
+}
+
+/**
+ * Per-span error-bounded sampler for unweighted CV B-splines (`mode: 'cv'`).
+ * Sizes each knot span independently from its own control polygon (eliminating `diag / spans`
+ * underestimation on compound paths mixing huge curves with tiny spans), emits 1 segment for
+ * flat straight spans, keeps uniform per-span spacing for compact smooth bi-arc fitting, and
+ * adaptively refines any chord exceeding `tolMm * 0.45` (setting `truncated: true` if budget hits).
+ */
+function sampleCvSplinePerSpan(e: SplineEntity, tolMm: number): { pts: Point2D[]; truncated: boolean } {
+  const controlPoints = e.points;
+  const n = controlPoints.length;
+  if (n < 2) return { pts: controlPoints.map((p) => ({ x: p.x, y: p.y })), truncated: false };
+  const p = Math.max(1, Math.min(Math.round(e.degree ?? 3), n - 1));
+  const hasKnots = Boolean(e.knots && e.knots.length >= n + p + 1);
+  let ptsIn = controlPoints;
+  let K: number[];
+  let m = n;
+  if (hasKnots && e.knots) {
+    K = e.knots.slice(0, n + p + 1);
+  } else if (e.closed && n >= 3) {
+    let baseCount = n;
+    if (dist(controlPoints[0], controlPoints[n - 1]) < 1e-9) baseCount = n - 1;
+    const basePts = controlPoints.slice(0, baseCount);
+    const pClosed = Math.max(1, Math.min(p, baseCount - 1));
+    ptsIn = [...basePts, ...basePts.slice(0, pClosed)];
+    m = ptsIn.length;
+    K = [];
+    for (let i = 0; i <= m + pClosed; i++) K.push(i);
+  } else {
+    K = [];
+    const interior = n - p;
+    for (let i = 0; i <= p; i++) K.push(0);
+    for (let i = 1; i < interior; i++) K.push(i);
+    for (let i = 0; i <= p; i++) K.push(Math.max(1, interior));
+  }
+
+  const degEff = Math.min(p, Math.max(1, K.length - m - 1));
+  const dxBuf = new Float64Array(degEff + 1);
+  const dyBuf = new Float64Array(degEff + 1);
+  const evalBspline = (span: number, u: number): Point2D => {
+    for (let j = 0; j <= degEff; j++) {
+      const idx = Math.max(0, Math.min(m - 1, j + span - degEff));
+      dxBuf[j] = ptsIn[idx].x;
+      dyBuf[j] = ptsIn[idx].y;
+    }
+    for (let r = 1; r <= degEff; r++) {
+      for (let j = degEff; j >= r; j--) {
+        const left = K[j + span - degEff];
+        const right = K[j + 1 + span - r];
+        const denom = right - left;
+        const alpha = Math.abs(denom) > 1e-15 ? (u - left) / denom : 0;
+        const oma = 1 - alpha;
+        dxBuf[j] = dxBuf[j - 1] * oma + dxBuf[j] * alpha;
+        dyBuf[j] = dyBuf[j - 1] * oma + dyBuf[j] * alpha;
+      }
+    }
+    return { x: dxBuf[degEff], y: dyBuf[degEff] };
+  };
+
+  let activeSpans = 0;
+  for (let span = degEff; span < m; span++) {
+    if (K[span + 1] > K[span] + 1e-12) activeSpans++;
+  }
+  const targetErr = Math.max(1e-4, tolMm * 0.45);
+  const baseSteps = tolMm <= 0.02 ? 16 : tolMm <= 0.05 ? 12 : 8;
+  const maxPts = Math.min(65_536, Math.max(4096, activeSpans * 512));
+  const out: Point2D[] = [];
+  let started = false;
+  let truncated = false;
+
+  const emitChord = (span: number, uA: number, pA: Point2D, uB: number, pB: Point2D, depth: number) => {
+    const uM = (uA + uB) * 0.5;
+    const pM = evalBspline(span, uM);
+    const uQ1 = uA + (uB - uA) * 0.25;
+    const pQ1 = evalBspline(span, uQ1);
+    const uQ3 = uA + (uB - uA) * 0.75;
+    const pQ3 = evalBspline(span, uQ3);
+    const err = Math.max(
+      pointToSegDist(pM, pA, pB).d,
+      pointToSegDist(pQ1, pA, pB).d,
+      pointToSegDist(pQ3, pA, pB).d,
+    );
+    if (err > targetErr) {
+      if (out.length >= maxPts || depth >= 18 || uB - uA <= 1e-12) {
+        truncated = true;
+        out.push(pB);
+        return;
+      }
+      emitChord(span, uA, pA, uM, pM, depth + 1);
+      emitChord(span, uM, pM, uB, pB, depth + 1);
+    } else {
+      out.push(pB);
+    }
+  };
+
+  for (let span = degEff; span < m; span++) {
+    const u0 = K[span];
+    const u1 = K[span + 1];
+    if (!(u1 > u0 + 1e-12)) continue;
+    const p0 = evalBspline(span, u0);
+    const p1 = evalBspline(span, u1);
+    if (!started) {
+      out.push(p0);
+      started = true;
+    }
+
+    // Measure this span's own control polygon flatness and second-difference bound
+    let maxSecDiff = 0;
+    let spanFlatErr = 0;
+    const cFirst = ptsIn[Math.max(0, Math.min(m - 1, span - degEff))];
+    const cLast = ptsIn[Math.max(0, Math.min(m - 1, span))];
+    for (let j = 1; j < degEff; j++) {
+      const prev = ptsIn[Math.max(0, Math.min(m - 1, j - 1 + span - degEff))];
+      const cur = ptsIn[Math.max(0, Math.min(m - 1, j + span - degEff))];
+      const next = ptsIn[Math.max(0, Math.min(m - 1, j + 1 + span - degEff))];
+      const sdx = prev.x - 2 * cur.x + next.x;
+      const sdy = prev.y - 2 * cur.y + next.y;
+      const sd = Math.hypot(sdx, sdy);
+      if (sd > maxSecDiff) maxSecDiff = sd;
+      const fErr = pointToSegDist(cur, cFirst, cLast).d;
+      if (fErr > spanFlatErr) spanFlatErr = fErr;
+    }
+
+    // Monotonic flat/straight span shortcut: 1 segment instead of wasting points on straight spans
+    if (degEff === 1 || spanFlatErr <= Math.min(targetErr * 0.25, 1e-4)) {
+      const pM = evalBspline(span, (u0 + u1) * 0.5);
+      const pQ1 = evalBspline(span, u0 + (u1 - u0) * 0.25);
+      const pQ3 = evalBspline(span, u0 + (u1 - u0) * 0.75);
+      const flatChordErr = Math.max(
+        pointToSegDist(pM, p0, p1).d,
+        pointToSegDist(pQ1, p0, p1).d,
+        pointToSegDist(pQ3, p0, p1).d,
+      );
+      const polyPath = dist(p0, pQ1) + dist(pQ1, pM) + dist(pM, pQ3) + dist(pQ3, p1);
+      if (flatChordErr <= targetErr * 0.25 && polyPath <= dist(p0, p1) + targetErr * 0.25) {
+        out.push(p1);
+        continue;
+      }
+    }
+
+    const secBound = degEff >= 2 ? ((degEff * (degEff - 1)) / 8) * maxSecDiff : 0;
+    const nFromSec = secBound > 0 ? Math.ceil(Math.sqrt(secBound / targetErr)) : 0;
+    const nSpan = Math.min(1024, Math.max(baseSteps, nFromSec));
+
+    let prevU = u0;
+    let prevP = p0;
+    for (let s = 1; s <= nSpan; s++) {
+      const nextU = s === nSpan ? u1 : u0 + ((u1 - u0) * s) / nSpan;
+      const nextP = s === nSpan ? p1 : evalBspline(span, nextU);
+      emitChord(span, prevU, prevP, nextU, nextP, 0);
+      prevU = nextU;
+      prevP = nextP;
+    }
+  }
+  return { pts: out, truncated };
+}
+
+/**
+ * Per-span error-bounded sampler for centripetal Catmull-Rom fit splines (`mode: 'fit'`).
+ * Matches `sampleSpline` identically while sizing each span from its own length & curvature.
+ */
+function sampleFitSplinePerSpan(e: SplineEntity, tolMm: number): { pts: Point2D[]; truncated: boolean } {
+  const points = e.points;
+  const n = points.length;
+  if (n < 2) return { pts: points.map((p) => ({ x: p.x, y: p.y })), truncated: false };
+  if (n === 2) return { pts: [{ x: points[0].x, y: points[0].y }, { x: points[1].x, y: points[1].y }], truncated: false };
+
+  const closed = Boolean(e.closed);
+  const totalSpans = closed ? n : n - 1;
+  const alpha = 0.5;
+  const targetErr = Math.max(1e-4, tolMm * 0.45);
+  const baseSteps = tolMm <= 0.02 ? 16 : tolMm <= 0.05 ? 12 : 8;
+  const maxPts = Math.min(65_536, Math.max(4096, totalSpans * 512));
+
+  const getP = (idx: number): Point2D => {
+    if (closed) return points[((idx % n) + n) % n];
+    if (idx < 0) return { x: 2 * points[0].x - points[1].x, y: 2 * points[0].y - points[1].y };
+    if (idx >= n) return { x: 2 * points[n - 1].x - points[n - 2].x, y: 2 * points[n - 1].y - points[n - 2].y };
+    return points[idx];
+  };
+
+  const interpCR = (a: Point2D, b: Point2D, ta: number, tb: number, t: number): Point2D => {
+    const denom = tb - ta;
+    if (Math.abs(denom) < 1e-12) return a;
+    const u = (t - ta) / denom;
+    return { x: a.x + (b.x - a.x) * u, y: a.y + (b.y - a.y) * u };
+  };
+
+  const out: Point2D[] = [{ x: points[0].x, y: points[0].y }];
+  let truncated = false;
+
+  for (let i = 0; i < totalSpans; i++) {
+    const p0 = getP(i - 1);
+    const p1 = getP(i);
+    const p2 = getP(i + 1);
+    const p3 = getP(i + 2);
+
+    const d01 = Math.max(dist(p0, p1), 1e-4);
+    const d12 = Math.max(dist(p1, p2), 1e-4);
+    const d23 = Math.max(dist(p2, p3), 1e-4);
+
+    const t0 = 0;
+    const t1 = t0 + Math.pow(d01, alpha);
+    const t2 = t1 + Math.pow(d12, alpha);
+    const t3 = t2 + Math.pow(d23, alpha);
+
+    const evalFit = (t: number): Point2D => {
+      const A1 = interpCR(p0, p1, t0, t1, t);
+      const A2 = interpCR(p1, p2, t1, t2, t);
+      const A3 = interpCR(p2, p3, t2, t3, t);
+      const B1 = interpCR(A1, A2, t0, t2, t);
+      const B2 = interpCR(A2, A3, t1, t3, t);
+      return interpCR(B1, B2, t1, t2, t);
+    };
+
+    const emitChord = (tA: number, ptA: Point2D, tB: number, ptB: Point2D, depth: number) => {
+      const tM = (tA + tB) * 0.5;
+      const ptM = evalFit(tM);
+      const tQ1 = tA + (tB - tA) * 0.25;
+      const ptQ1 = evalFit(tQ1);
+      const tQ3 = tA + (tB - tA) * 0.75;
+      const ptQ3 = evalFit(tQ3);
+      const err = Math.max(
+        pointToSegDist(ptM, ptA, ptB).d,
+        pointToSegDist(ptQ1, ptA, ptB).d,
+        pointToSegDist(ptQ3, ptA, ptB).d,
+      );
+      if (err > targetErr) {
+        if (out.length >= maxPts || depth >= 18 || tB - tA <= 1e-12) {
+          truncated = true;
+          out.push(ptB);
+          return;
+        }
+        emitChord(tA, ptA, tM, ptM, depth + 1);
+        emitChord(tM, ptM, tB, ptB, depth + 1);
+      } else {
+        out.push(ptB);
+      }
+    };
+
+    const nSpan = Math.min(512, Math.max(baseSteps, Math.ceil(Math.sqrt(d12 / Math.max(tolMm, 0.002)) * 2.5)));
+    let prevT = t1;
+    let prevP = { x: p1.x, y: p1.y };
+    for (let s = 1; s <= nSpan; s++) {
+      const nextT = s === nSpan ? t2 : t1 + ((t2 - t1) * s) / nSpan;
+      const nextP = s === nSpan ? { x: p2.x, y: p2.y } : evalFit(nextT);
+      emitChord(prevT, prevP, nextT, nextP, 0);
+      prevT = nextT;
+      prevP = nextP;
+    }
+  }
+  return { pts: out, truncated };
+}
+
+function bulgeArcPoints(p1: Point2D, p2: Point2D, bulge: number, tolMm: number): Point2D[] {
+  const chord = dist(p1, p2);
+  if (!bulge || chord < 1e-9) return [p1, p2];
+  const theta = 4 * Math.atan(bulge);
+  const absTheta = Math.abs(theta);
+  const sinHalf = Math.sin(absTheta * 0.5);
+  if (sinHalf < 1e-9) return [p1, p2];
+  const r = chord / (2 * sinHalf);
+  const midX = (p1.x + p2.x) * 0.5;
+  const midY = (p1.y + p2.y) * 0.5;
+  const dx = (p2.x - p1.x) / chord;
+  const dy = (p2.y - p1.y) / chord;
+  const apothem = (chord * 0.5) * ((1 - bulge * bulge) / (2 * bulge));
+  const cx = midX - dy * apothem;
+  const cy = midY + dx * apothem;
+  const a0 = Math.atan2(p1.y - cy, p1.x - cx);
+  // Chordal error <= tolMm -> step angle <= 2 * acos(1 - tol/r)
+  const ratio = Math.min(0.5, Math.max(1e-7, tolMm / Math.max(r, tolMm * 2)));
+  const maxStep = Math.max(0.002, 2 * Math.acos(1 - ratio));
+  const n = Math.min(1024, Math.max(4, Math.ceil(absTheta / maxStep)));
+  const pts: Point2D[] = [];
+  for (let i = 0; i <= n; i++) {
+    const ang = a0 + (theta * i) / n;
+    pts.push({ x: cx + r * Math.cos(ang), y: cy + r * Math.sin(ang) });
+  }
+  pts[0] = p1;
+  pts[n] = p2;
+  return pts;
+}
+
+function sampleEntityPoints(
+  e: CadEntity,
+  tolMm = 0.05,
+): { pts: Point2D[]; closed: boolean; truncated?: boolean } {
+  switch (e.type) {
+    case 'line':
+      return { pts: [e.p1, e.p2], closed: false };
+    case 'circle': {
+      const r = Math.max(1e-6, e.radius);
+      const ratio = Math.min(0.5, Math.max(1e-7, tolMm / Math.max(r, tolMm * 2)));
+      const step = Math.max(0.002, 2 * Math.acos(1 - ratio));
+      const n = Math.min(2048, Math.max(24, Math.ceil(TWO_PI / step)));
+      const pts: Point2D[] = [];
+      for (let i = 0; i < n; i++) {
+        const a = (i / n) * TWO_PI;
+        pts.push({ x: e.center.x + r * Math.cos(a), y: e.center.y + r * Math.sin(a) });
+      }
+      return { pts, closed: true };
+    }
+    case 'arc': {
+      const { s, sweep } = arcCcw(e);
+      const r = Math.max(1e-6, e.radius);
+      const ratio = Math.min(0.5, Math.max(1e-7, tolMm / Math.max(r, tolMm * 2)));
+      const step = Math.max(0.002, 2 * Math.acos(1 - ratio));
+      const n = Math.min(2048, Math.max(6, Math.ceil(sweep / step)));
+      const pts: Point2D[] = [];
+      for (let i = 0; i <= n; i++) {
+        const a = s + (sweep * i) / n;
+        pts.push({ x: e.center.x + r * Math.cos(a), y: e.center.y + r * Math.sin(a) });
+      }
+      const isFull = isArcFullCircle(e);
+      if (isFull && pts.length > 2) pts.pop();
+      return { pts, closed: isFull };
+    }
+    case 'polyline': {
+      const v = e.vertices;
+      if (v.length === 0) return { pts: [], closed: false };
+      const pts: Point2D[] = [];
+      const segs = e.closed ? v.length : v.length - 1;
+      for (let i = 0; i < segs; i++) {
+        const a = v[i];
+        const b = v[(i + 1) % v.length];
+        if (a.bulge && Math.abs(a.bulge) > 1e-6) {
+          const arcPts = bulgeArcPoints(a, b, a.bulge, tolMm);
+          for (let k = 0; k < arcPts.length - 1; k++) pts.push(arcPts[k]);
+        } else {
+          pts.push({ x: a.x, y: a.y });
+        }
+      }
+      if (!e.closed && v.length > 0) {
+        pts.push({ x: v[v.length - 1].x, y: v[v.length - 1].y });
+      }
+      return { pts, closed: Boolean(e.closed) && pts.length >= 3 };
+    }
+    case 'ellipse': {
+      const maxR = Math.max(e.rx, e.ry, 1);
+      const sweep = ellipseCcwSweep(e);
+      const ratio = Math.min(0.5, Math.max(1e-9, tolMm / Math.max(maxR, tolMm * 2)));
+      const dTheta = Math.max(1e-5, 2 * Math.acos(1 - ratio));
+      const MAX_ELLIPSE_STEPS = 16_384;
+      const reqSteps = Math.max(32, Math.ceil(sweep / dTheta));
+      const truncated = reqSteps > MAX_ELLIPSE_STEPS;
+      const steps = Math.min(MAX_ELLIPSE_STEPS, reqSteps);
+      const pts = getCachedEllipsePoints(e, steps).map((p) => ({ x: p.x, y: p.y }));
+      const closed = isEllipseFullCircle(e);
+      if (closed && pts.length > 3 && samePt(pts[0], pts[pts.length - 1], 1e-6)) pts.pop();
+      return { pts, closed, truncated };
+    }
+    case 'spline': {
+      if (e.points.length < 2) return { pts: [], closed: false };
+      const hasNonUnitWeights = Boolean(
+        e.mode === 'cv' &&
+          e.weights &&
+          e.weights.length >= e.points.length &&
+          e.weights.some((w) => Number.isFinite(w) && w > 1e-12 && Math.abs(w - 1) > 1e-6),
+      );
+      const res = hasNonUnitWeights
+        ? sampleNurbsAdaptive(e, tolMm)
+        : e.mode === 'cv'
+          ? sampleCvSplinePerSpan(e, tolMm)
+          : sampleFitSplinePerSpan(e, tolMm);
+      const pts = res.pts;
+      const closed = Boolean(e.closed) || (pts.length >= 3 && samePt(pts[0], pts[pts.length - 1], 1e-3));
+      if (closed && pts.length > 3 && samePt(pts[0], pts[pts.length - 1], 1e-3)) pts.pop();
+      return { pts, closed, truncated: res.truncated };
+    }
+    default:
+      return { pts: [], closed: false };
+  }
+}
+
+function isEntityClosed(e: CadEntity): boolean {
+  if (e.type === 'circle') return true;
+  if (e.type === 'arc') return isArcFullCircle(e);
+  if (e.type === 'polyline') {
+    if (!e.closed) return false;
+    if (e.vertices.length >= 3) return true;
+    return e.vertices.length === 2 && e.vertices.some((v) => v.bulge && Math.abs(v.bulge) > 1e-6);
+  }
+  if (e.type === 'spline') {
+    if (e.closed) return true;
+    if (e.mode === 'cv') {
+      const pts = getCachedSplinePoints(e, 16);
+      return pts.length >= 3 && samePt(pts[0], pts[pts.length - 1], 1e-3);
+    }
+    return e.points.length >= 3 && samePt(e.points[0], e.points[e.points.length - 1], 1e-3);
+  }
+  if (e.type === 'ellipse') {
+    return isEllipseFullCircle(e);
+  }
+  return false;
+}
+
+function countEntityVertices(e: CadEntity): number {
+  if (e.type === 'line') return 2;
+  if (e.type === 'circle' || e.type === 'arc' || e.type === 'ellipse') return 1;
+  if (e.type === 'polyline') return e.vertices.length;
+  if (e.type === 'spline') return e.points.length;
+  return 0;
+}
+
+function entityEndpoints(e: CadEntity): { start: Point2D; end: Point2D } | null {
+  if (e.type === 'line') return { start: e.p1, end: e.p2 };
+  if (e.type === 'arc') {
+    if (isArcFullCircle(e)) return null;
+    const { s, sweep } = arcCcw(e);
+    return {
+      start: { x: e.center.x + e.radius * Math.cos(s), y: e.center.y + e.radius * Math.sin(s) },
+      end: { x: e.center.x + e.radius * Math.cos(s + sweep), y: e.center.y + e.radius * Math.sin(s + sweep) },
+    };
+  }
+  if (e.type === 'ellipse' && !isEntityClosed(e)) {
+    const rot = e.rotation ?? 0;
+    const cosR = Math.cos(rot);
+    const sinR = Math.sin(rot);
+    const ptAt = (t: number): Point2D => {
+      const lx = e.rx * Math.cos(t);
+      const ly = e.ry * Math.sin(t);
+      return {
+        x: e.center.x + lx * cosR - ly * sinR,
+        y: e.center.y + lx * sinR + ly * cosR,
+      };
+    };
+    return { start: ptAt(e.startAngle ?? 0), end: ptAt(e.endAngle ?? TWO_PI) };
+  }
+  if (e.type === 'polyline' && !isEntityClosed(e) && e.vertices.length >= 2) {
+    return {
+      start: { x: e.vertices[0].x, y: e.vertices[0].y },
+      end: { x: e.vertices[e.vertices.length - 1].x, y: e.vertices[e.vertices.length - 1].y },
+    };
+  }
+  if (e.type === 'spline' && !e.closed && e.points.length >= 2) {
+    if (e.mode === 'cv') {
+      const pts = getCachedSplinePoints(e, 16);
+      if (pts.length >= 2) {
+        return {
+          start: { x: pts[0].x, y: pts[0].y },
+          end: { x: pts[pts.length - 1].x, y: pts[pts.length - 1].y },
+        };
+      }
+    }
+    return { start: e.points[0], end: e.points[e.points.length - 1] };
+  }
+  return null;
+}
+
+// Error-free IEEE-754 double-double helpers (Knuth TwoDiff + Dekker-Veltkamp TwoProd) for exact 2D orientation
+const DD_SPLIT = 134217729; // 2^27 + 1
+function twoDiff(a: number, b: number): [number, number] {
+  const s = a - b;
+  const v = s - a;
+  const e = (a - (s - v)) - (b + v);
+  return [s, e];
+}
+function twoProd(a: number, b: number): [number, number] {
+  const p = a * b;
+  const ca = DD_SPLIT * a;
+  const aHi = ca - (ca - a);
+  const aLo = a - aHi;
+  const cb = DD_SPLIT * b;
+  const bHi = cb - (cb - b);
+  const bLo = b - bHi;
+  const e = ((aHi * bHi - p) + aHi * bLo + aLo * bHi) + aLo * bLo;
+  return [p, e];
+}
+function orient2dSignExact(a: Point2D, b: Point2D, c: Point2D): -1 | 0 | 1 {
+  const [dx1, dx1e] = twoDiff(b.x, a.x);
+  const [dy1, dy1e] = twoDiff(b.y, a.y);
+  const [dx2, dx2e] = twoDiff(c.x, a.x);
+  const [dy2, dy2e] = twoDiff(c.y, a.y);
+  const detLeft = dx1 * dy2;
+  const detRight = dy1 * dx2;
+  const det = detLeft - detRight;
+  const errBound =
+    (Math.abs(detLeft) + Math.abs(detRight)) * 3.3306690738754716e-16 +
+    Math.abs(dx1e * dy2) + Math.abs(dx1 * dy2e) + Math.abs(dy1e * dx2) + Math.abs(dy1 * dx2e);
+  if (det > errBound) return 1;
+  if (det < -errBound) return -1;
+  const [p1, e1] = twoProd(dx1, dy2);
+  const [p2, e2] = twoProd(dy1, dx2);
+  const [dHi, dLo] = twoDiff(p1, p2);
+  const corr =
+    dLo +
+    (e1 - e2) +
+    (dx1 * dy2e + dx1e * dy2 + dx1e * dy2e) -
+    (dy1 * dx2e + dy1e * dx2 + dy1e * dx2e);
+  const total = dHi + corr;
+  if (total > 0) return 1;
+  if (total < 0) return -1;
+  return 0;
+}
+
+function segIntersectPoint(
+  a: Point2D,
+  b: Point2D,
+  c: Point2D,
+  d: Point2D,
+  exactStoredCoords = false,
+): Point2D | null {
+  const dx1 = b.x - a.x;
+  const dy1 = b.y - a.y;
+  const dx2 = d.x - c.x;
+  const dy2 = d.y - c.y;
+  const len1Sq = dx1 * dx1 + dy1 * dy1;
+  const len2Sq = dx2 * dx2 + dy2 * dy2;
+  if (len1Sq < 1e-18 || len2Sq < 1e-18) return null;
+  const denom = dx1 * dy2 - dy1 * dx2;
+  if (exactStoredCoords) {
+    // Exact orientation on stored float64 coordinates (zero coordScale attenuation even at X = 1e11+!)
+    // paired with coordinate-independent interior parameter & 1-picometer straddle guards so post-boolean
+    // grazing vertex touches (t ~ 1e-14) never trigger false self-intersections!
+    const o1 = orient2dSignExact(a, b, c);
+    const o2 = orient2dSignExact(a, b, d);
+    if (o1 === 0 || o2 === 0 || o1 === o2) return null;
+    const o3 = orient2dSignExact(c, d, a);
+    const o4 = orient2dSignExact(c, d, b);
+    if (o3 === 0 || o4 === 0 || o3 === o4) return null;
+    const len1 = Math.sqrt(len1Sq);
+    const len2 = Math.sqrt(len2Sq);
+    // Exact orientation already proved segments are strictly non-parallel (denom !== 0); use double-double
+    // difference if float64 cancellation makes `denom` tiny (e.g. 4e-10 rad crossing on 1e8 mm edges!).
+    let exactDenom = denom;
+    if (Math.abs(exactDenom) <= 4 * Number.EPSILON * (Math.abs(dx1 * dy2) + Math.abs(dy1 * dx2))) {
+      const [p1, e1] = twoProd(dx1, dy2);
+      const [p2, e2] = twoProd(dy1, dx2);
+      const [dHi, dLo] = twoDiff(p1, p2);
+      exactDenom = dHi + (dLo + (e1 - e2));
+    }
+    if (exactDenom === 0) return null;
+    const acx = c.x - a.x;
+    const acy = c.y - a.y;
+    const adx = d.x - a.x;
+    const ady = d.y - a.y;
+    const pc = Math.abs(dx1 * acy - dy1 * acx) / len1;
+    const pd = Math.abs(dx1 * ady - dy1 * adx) / len1;
+    if (pc <= 1e-9 || pd <= 1e-9) return null;
+    const cax = a.x - c.x;
+    const cay = a.y - c.y;
+    const cbx = b.x - c.x;
+    const cby = b.y - c.y;
+    const pa = Math.abs(dx2 * cay - dy2 * cax) / len2;
+    const pb = Math.abs(dx2 * cby - dy2 * cbx) / len2;
+    if (pa <= 1e-9 || pb <= 1e-9) return null;
+    const t = (acx * dy2 - acy * dx2) / exactDenom;
+    const u = (acx * dy1 - acy * dx1) / exactDenom;
+    // Absolute 1-nanometer physical endpoint-touch floor (independent of edge length, capped at 1e-6 fraction
+    // for sub-millimeter edges) so crossings near the end of long edges (e.g. 0.05 mm on a 100,000 mm edge)
+    // are always detected while post-boolean grazing vertex touches (<= 1e-6 mm) stay excluded!
+    const tMin = Math.min(1e-6, 1e-6 / len1);
+    const uMin = Math.min(1e-6, 1e-6 / len2);
+    if (t > tMin && t < 1 - tMin && u > uMin && u < 1 - uMin) {
+      return { x: a.x + t * dx1, y: a.y + t * dy1 };
+    }
+    return null;
+  }
+  const len1 = Math.sqrt(len1Sq);
+  const len2 = Math.sqrt(len2Sq);
+  // Anisotropic component-wise backward rounding bound (~4 ulps per axis): suppresses rotation/translation noise
+  // on shared collinear edges between distinct contours WITHOUT swallowing shallow crossings at large X or Y!
+  const uX = 4 * Number.EPSILON * Math.max(Math.abs(a.x), Math.abs(b.x), Math.abs(c.x), Math.abs(d.x));
+  const uY = 4 * Number.EPSILON * Math.max(Math.abs(a.y), Math.abs(b.y), Math.abs(c.y), Math.abs(d.y));
+  const errCross = (ux: number, uy: number, vx: number, vy: number) =>
+    (Math.abs(ux) + Math.abs(vx)) * uY +
+    (Math.abs(uy) + Math.abs(vy)) * uX +
+    4 * Number.EPSILON * (Math.abs(ux * vy) + Math.abs(uy * vx));
+  const denomEps = len1 * len2 * 1e-9 + errCross(dx1, dy1, dx2, dy2);
+  if (Math.abs(denom) <= denomEps) return null;
+  const acx = c.x - a.x;
+  const acy = c.y - a.y;
+  const adx = d.x - a.x;
+  const ady = d.y - a.y;
+  const oc = dx1 * acy - dy1 * acx;
+  const od = dx1 * ady - dy1 * adx;
+  const errC = len1 * 1e-9 + errCross(dx1, dy1, acx, acy);
+  const errD = len1 * 1e-9 + errCross(dx1, dy1, adx, ady);
+  if (!((oc > errC && od < -errD) || (oc < -errC && od > errD))) return null;
+  const cax = a.x - c.x;
+  const cay = a.y - c.y;
+  const cbx = b.x - c.x;
+  const cby = b.y - c.y;
+  const oa = dx2 * cay - dy2 * cax;
+  const ob = dx2 * cby - dy2 * cbx;
+  const errA = len2 * 1e-9 + errCross(dx2, dy2, cax, cay);
+  const errB = len2 * 1e-9 + errCross(dx2, dy2, cbx, cby);
+  if (!((oa > errA && ob < -errB) || (oa < -errA && ob > errB))) return null;
+  const t = (acx * dy2 - acy * dx2) / denom;
+  const u = (acx * dy1 - acy * dx1) / denom;
+  const tMin = Math.min(1e-6, 1e-6 / len1);
+  const uMin = Math.min(1e-6, 1e-6 / len2);
+  if (t > tMin && t < 1 - tMin && u > uMin && u < 1 - uMin) {
+    return { x: a.x + t * dx1, y: a.y + t * dy1 };
+  }
+  return null;
+}
+
+function polylinePerimeter(pts: readonly Point2D[], closed: boolean): number {
+  if (pts.length < 2) return 0;
+  let len = 0;
+  const n = closed ? pts.length : pts.length - 1;
+  for (let i = 0; i < n; i++) len += dist(pts[i], pts[(i + 1) % pts.length]);
+  return len;
+}
+
+function pointToSegDist(p: Point2D, a: Point2D, b: Point2D): { d: number; closest: Point2D } {
+  const dx = b.x - a.x;
+  const dy = b.y - a.y;
+  const lenSq = dx * dx + dy * dy;
+  if (lenSq < 1e-12) return { d: dist(p, a), closest: a };
+  const t = Math.max(0, Math.min(1, ((p.x - a.x) * dx + (p.y - a.y) * dy) / lenSq));
+  const closest = { x: a.x + t * dx, y: a.y + t * dy };
+  return { d: dist(p, closest), closest };
+}
+
+function segCrossesOrOverlaps(a1: Point2D, a2: Point2D, b1: Point2D, b2: Point2D): boolean {
+  if (segIntersectPoint(a1, a2, b1, b2, true)) return true;
+  // Detect positive-length collinear overlap between non-adjacent edges (double-cut retrace within one contour).
+  // Symmetric: always project the shorter segment onto the longer segment's axis, and require strict collinearity
+  // (`|u × v| <= 1e-4`) so non-collinear sharp V-tips (e.g. 0.04 mm over 10 mm, |u × v| ~ 0.004) are never flagged!
+  let p1 = a1, p2 = a2, q1 = b1, q2 = b2;
+  let lenP = Math.hypot(p2.x - p1.x, p2.y - p1.y);
+  let lenQ = Math.hypot(q2.x - q1.x, q2.y - q1.y);
+  if (lenP <= 1e-3 || lenQ <= 1e-3) return false;
+  if (lenP < lenQ) {
+    p1 = b1; p2 = b2; q1 = a1; q2 = a2;
+    const tmp = lenP; lenP = lenQ; lenQ = tmp;
+  }
+  const ux = (p2.x - p1.x) / lenP;
+  const uy = (p2.y - p1.y) / lenP;
+  const vx = (q2.x - q1.x) / lenQ;
+  const vy = (q2.y - q1.y) / lenQ;
+  if (Math.abs(ux * vy - uy * vx) > 1e-4) return false;
+  const perp1 = -(q1.x - p1.x) * uy + (q1.y - p1.y) * ux;
+  const perp2 = -(q2.x - p1.x) * uy + (q2.y - p1.y) * ux;
+  if (Math.abs(perp1) > 1e-3 || Math.abs(perp2) > 1e-3) return false;
+  const s1 = (q1.x - p1.x) * ux + (q1.y - p1.y) * uy;
+  const s2 = (q2.x - p1.x) * ux + (q2.y - p1.y) * uy;
+  const lo = Math.max(0, Math.min(s1, s2));
+  const hi = Math.min(lenP, Math.max(s1, s2));
+  return hi - lo > 1e-3;
+}
+
+function checkSelfIntersection(
+  pts: readonly Point2D[],
+  closed: boolean,
+): { hit: boolean; truncated: boolean } {
+  const n = pts.length;
+  if (n < 3) return { hit: false, truncated: false };
+  const segCount = closed ? n : n - 1;
+
+  // 1. Coalesce exact collinear same-direction subdivisions (retaining all segments > 1e-9 mm matching
+  // `segIntersectPoint`'s floor, with <= 1e-9 junction gap and <= 1e-6 mm transverse deviation guard so neither
+  // micro-crossing segments nor dense curves are ever skipped!) into `nonDegSegs`, then check consecutive runs
+  // for true 180° collinear hairpin retraces (`u1·u2 < 0 && |u1×u2| <= 1e-4` with both endpoints & midpoint <= 1e-3).
+  const nonDegSegs: Array<{ a: Point2D; b: Point2D; len: number; ux: number; uy: number }> = [];
+  for (let i = 0; i < segCount; i++) {
+    const a = pts[i];
+    const b = pts[(i + 1) % n];
+    const len = dist(a, b);
+    if (len > 1e-9) {
+      const ux = (b.x - a.x) / len;
+      const uy = (b.y - a.y) / len;
+      if (nonDegSegs.length > 0) {
+        const prev = nonDegSegs[nonDegSegs.length - 1];
+        if (
+          dist(prev.b, a) <= 1e-9 &&
+          prev.ux * ux + prev.uy * uy > 1 - 1e-9 &&
+          Math.abs(prev.ux * uy - prev.uy * ux) <= 1e-6 &&
+          pointToSegDist(a, prev.a, b).d <= 1e-6
+        ) {
+          const nLen = dist(prev.a, b);
+          if (nLen > 1e-9) {
+            prev.b = b;
+            prev.len = nLen;
+            prev.ux = (b.x - prev.a.x) / nLen;
+            prev.uy = (b.y - prev.a.y) / nLen;
+            continue;
+          }
+        }
+      }
+      nonDegSegs.push({ a, b, len, ux, uy });
+    }
+  }
+  if (closed && nonDegSegs.length >= 2) {
+    const first = nonDegSegs[0];
+    const last = nonDegSegs[nonDegSegs.length - 1];
+    if (
+      dist(last.b, first.a) <= 1e-9 &&
+      last.ux * first.ux + last.uy * first.uy > 1 - 1e-9 &&
+      Math.abs(last.ux * first.uy - last.uy * first.ux) <= 1e-6 &&
+      pointToSegDist(first.a, last.a, first.b).d <= 1e-6
+    ) {
+      const nLen = dist(last.a, first.b);
+      if (nLen > 1e-9) {
+        first.a = last.a;
+        first.len = nLen;
+        first.ux = (first.b.x - last.a.x) / nLen;
+        first.uy = (first.b.y - last.a.y) / nLen;
+        nonDegSegs.pop();
+      }
+    }
+  }
+  const m = nonDegSegs.length;
+  if (m < 2) return { hit: false, truncated: false };
+  const adjPairs = closed ? m : m - 1;
+  for (let k = 0; k < adjPairs; k++) {
+    const s1 = nonDegSegs[k];
+    const s2 = nonDegSegs[(k + 1) % m];
+    if (Math.min(s1.len, s2.len) <= 1e-3) continue;
+    if (s1.ux * s2.ux + s1.uy * s2.uy < 0 && Math.abs(s1.ux * s2.uy - s1.uy * s2.ux) <= 1e-4) {
+      const shortSeg = s1.len <= s2.len ? s1 : s2;
+      const longSeg = s1.len <= s2.len ? s2 : s1;
+      const mid = { x: (shortSeg.a.x + shortSeg.b.x) * 0.5, y: (shortSeg.a.y + shortSeg.b.y) * 0.5 };
+      if (
+        pointToSegDist(mid, longSeg.a, longSeg.b).d <= 1e-3 &&
+        pointToSegDist(shortSeg.a, longSeg.a, longSeg.b).d <= 1e-3 &&
+        pointToSegDist(shortSeg.b, longSeg.a, longSeg.b).d <= 1e-3
+      ) {
+        return { hit: true, truncated: false };
+      }
+    }
+  }
+
+  // Classify bent vertices landing strictly in the interior of a non-adjacent edge (`orient2dSignExact === 0`):
+  // returns true ONLY when incoming & outgoing branches lie on strictly opposite sides of the edge (transverse
+  // crossing), preserving same-side grazing touches cleanly!
+  const vertexCrossesSeg = (
+    e1: Point2D,
+    e2: Point2D,
+    prevPt: Point2D,
+    v: Point2D,
+    nextPt: Point2D,
+  ): boolean => {
+    if (orient2dSignExact(e1, e2, v) !== 0) return false;
+    const edx = e2.x - e1.x;
+    const edy = e2.y - e1.y;
+    const eLen = Math.hypot(edx, edy);
+    if (eLen <= 1e-9) return false;
+    const proj = ((v.x - e1.x) * edx + (v.y - e1.y) * edy) / eLen;
+    if (proj <= 1e-6 || proj >= eLen - 1e-6) return false;
+    const oPrev = orient2dSignExact(e1, e2, prevPt);
+    const oNext = orient2dSignExact(e1, e2, nextPt);
+    if (oPrev === 0 || oNext === 0 || oPrev === oNext) return false;
+    const dPrev = Math.abs(edx * (prevPt.y - e1.y) - edy * (prevPt.x - e1.x)) / eLen;
+    const dNext = Math.abs(edx * (nextPt.y - e1.y) - edy * (nextPt.x - e1.x)) / eLen;
+    return dPrev > 1e-9 && dNext > 1e-9;
+  };
+  const pairCrosses = (i: number, j: number): boolean => {
+    const a1 = nonDegSegs[i].a;
+    const a2 = nonDegSegs[i].b;
+    const b1 = nonDegSegs[j].a;
+    const b2 = nonDegSegs[j].b;
+    if (segCrossesOrOverlaps(a1, a2, b1, b2)) return true;
+    if ((closed || j > 0) && vertexCrossesSeg(a1, a2, nonDegSegs[(j - 1 + m) % m].a, b1, b2)) return true;
+    if ((closed || i > 0) && vertexCrossesSeg(b1, b2, nonDegSegs[(i - 1 + m) % m].a, a1, a2)) return true;
+    return false;
+  };
+
+  if (m < (closed ? 4 : 3)) return { hit: false, truncated: false };
+  if (m <= 256) {
+    for (let i = 0; i < m; i++) {
+      const a1 = nonDegSegs[i].a;
+      const a2 = nonDegSegs[i].b;
+      const minAx = Math.min(a1.x, a2.x) - 1e-3, maxAx = Math.max(a1.x, a2.x) + 1e-3;
+      const minAy = Math.min(a1.y, a2.y) - 1e-3, maxAy = Math.max(a1.y, a2.y) + 1e-3;
+      for (let j = i + 2; j < m; j++) {
+        if (closed && i === 0 && j === m - 1) continue;
+        const b1 = nonDegSegs[j].a;
+        const b2 = nonDegSegs[j].b;
+        if (
+          Math.max(b1.x, b2.x) < minAx ||
+          Math.min(b1.x, b2.x) > maxAx ||
+          Math.max(b1.y, b2.y) < minAy ||
+          Math.min(b1.y, b2.y) > maxAy
+        ) {
+          continue;
+        }
+        if (pairCrosses(i, j)) return { hit: true, truncated: false };
+      }
+    }
+    return { hit: false, truncated: false };
+  }
+
+  // 2. Exact full-edge spatial sweep over coalesced `nonDegSegs` (ZERO vertex truncation!): sweep along whichever
+  // axis (X or Y) has tighter average segment span so dense 2,000..50,000+ vertex contours check in O(N log N)!
+  const minX = new Float64Array(m);
+  const maxX = new Float64Array(m);
+  const minY = new Float64Array(m);
+  const maxY = new Float64Array(m);
+  let sumSpanX = 0;
+  let sumSpanY = 0;
+  for (let i = 0; i < m; i++) {
+    const a1 = nonDegSegs[i].a;
+    const a2 = nonDegSegs[i].b;
+    const lx = a1.x < a2.x ? a1.x : a2.x;
+    const hx = a1.x > a2.x ? a1.x : a2.x;
+    const ly = a1.y < a2.y ? a1.y : a2.y;
+    const hy = a1.y > a2.y ? a1.y : a2.y;
+    minX[i] = lx;
+    maxX[i] = hx;
+    minY[i] = ly;
+    maxY[i] = hy;
+    sumSpanX += hx - lx;
+    sumSpanY += hy - ly;
+  }
+  const sweepX = sumSpanX <= sumSpanY;
+  const priMin = sweepX ? minX : minY;
+  const priMax = sweepX ? maxX : maxY;
+  const secMin = sweepX ? minY : minX;
+  const secMax = sweepX ? maxY : maxX;
+
+  const order = new Int32Array(m);
+  for (let i = 0; i < m; i++) order[i] = i;
+  order.sort((a, b) => priMin[a] - priMin[b]);
+
+  const MAX_PAIR_TESTS = 5_000_000;
+  let pairTests = 0;
+  for (let oi = 0; oi < m; oi++) {
+    const i = order[oi];
+    const iPriMax = priMax[i] + 1e-3;
+    const iSecMin = secMin[i] - 1e-3;
+    const iSecMax = secMax[i] + 1e-3;
+    for (let oj = oi + 1; oj < m; oj++) {
+      const j = order[oj];
+      if (priMin[j] > iPriMax) break;
+      if (secMax[j] < iSecMin || secMin[j] > iSecMax) continue;
+      const diff = Math.abs(i - j);
+      if (diff <= 1 || (closed && diff === m - 1)) continue;
+      if (++pairTests > MAX_PAIR_TESTS) return { hit: false, truncated: true };
+      if (pairCrosses(i, j)) return { hit: true, truncated: false };
+    }
+  }
+  return { hit: false, truncated: false };
+}
+
+function hasSelfIntersection(pts: readonly Point2D[], closed: boolean): boolean {
+  return checkSelfIntersection(pts, closed).hit;
+}
+
+function findFirstLoopCrossing(ptsA: readonly Point2D[], ptsB: readonly Point2D[], bboxA?: BBox, bboxB?: BBox): Point2D | null {
+  const nA = ptsA.length;
+  const nB = ptsB.length;
+  if (nA < 3 || nB < 3) return null;
+  // Filter to only segments inside the overlap bbox of A and B for exact & fast detection!
+  const ovMinX = bboxA && bboxB ? Math.max(bboxA.minX, bboxB.minX) - 1e-4 : -Infinity;
+  const ovMaxX = bboxA && bboxB ? Math.min(bboxA.maxX, bboxB.maxX) + 1e-4 : Infinity;
+  const ovMinY = bboxA && bboxB ? Math.max(bboxA.minY, bboxB.minY) - 1e-4 : -Infinity;
+  const ovMaxY = bboxA && bboxB ? Math.min(bboxA.maxY, bboxB.maxY) + 1e-4 : Infinity;
+
+  const segsA: number[] = [];
+  for (let i = 0; i < nA; i++) {
+    const a1 = ptsA[i];
+    const a2 = ptsA[(i + 1) % nA];
+    if (Math.max(a1.x, a2.x) < ovMinX || Math.min(a1.x, a2.x) > ovMaxX || Math.max(a1.y, a2.y) < ovMinY || Math.min(a1.y, a2.y) > ovMaxY) {
+      continue;
+    }
+    segsA.push(i);
+  }
+  if (segsA.length === 0) return null;
+
+  const segsB: number[] = [];
+  for (let j = 0; j < nB; j++) {
+    const b1 = ptsB[j];
+    const b2 = ptsB[(j + 1) % nB];
+    if (Math.max(b1.x, b2.x) < ovMinX || Math.min(b1.x, b2.x) > ovMaxX || Math.max(b1.y, b2.y) < ovMinY || Math.min(b1.y, b2.y) > ovMaxY) {
+      continue;
+    }
+    segsB.push(j);
+  }
+  if (segsB.length === 0) return null;
+
+  for (const i of segsA) {
+    const a1 = ptsA[i];
+    const a2 = ptsA[(i + 1) % nA];
+    const minAx = Math.min(a1.x, a2.x), maxAx = Math.max(a1.x, a2.x);
+    const minAy = Math.min(a1.y, a2.y), maxAy = Math.max(a1.y, a2.y);
+    for (const j of segsB) {
+      const b1 = ptsB[j];
+      const b2 = ptsB[(j + 1) % nB];
+      if (Math.max(b1.x, b2.x) < minAx || Math.min(b1.x, b2.x) > maxAx || Math.max(b1.y, b2.y) < minAy || Math.min(b1.y, b2.y) > maxAy) {
+        continue;
+      }
+      const hit = segIntersectPoint(a1, a2, b1, b2);
+      if (hit) return hit;
+    }
+  }
+
+  // Also detect partial overlaps whose boundaries meet at exact T-junctions or collinear shared edges
+  // (e.g. two overlapping rectangles sharing the same top/bottom baseline): check symmetrically (A in B and B in A).
+  const checkPartial = (src: readonly Point2D[], dst: readonly Point2D[], dstSegs: readonly number[]): Point2D | null => {
+    let insidePt: Point2D | null = null;
+    let hasOutside = false;
+    const nS = src.length;
+    const nD = dst.length;
+    const step = Math.max(1, Math.floor(nS / 24));
+    for (let i = 0; i < nS; i += step) {
+      const p1 = src[i];
+      const p2 = src[(i + 1) % nS];
+      const mid = { x: (p1.x + p2.x) * 0.5, y: (p1.y + p2.y) * 0.5 };
+      let onBoundary = false;
+      for (const j of dstSegs) {
+        if (pointToSegDist(mid, dst[j], dst[(j + 1) % nD]).d < 1e-3) {
+          onBoundary = true;
+          break;
+        }
+      }
+      if (onBoundary) continue;
+      if (pointInPolygon(mid, dst)) {
+        if (!insidePt) insidePt = mid;
+      } else {
+        hasOutside = true;
+      }
+      if (insidePt && hasOutside) return insidePt;
+    }
+    return null;
+  };
+  return checkPartial(ptsA, ptsB, segsB) ?? checkPartial(ptsB, ptsA, segsA);
+}
+
+function scaleEntity(e: CadEntity, factor: number, origin: Point2D): CadEntity {
+  if (Math.abs(factor - 1) < 1e-9) return e;
+  const sp = (p: Point2D): Point2D => ({
+    x: origin.x + (p.x - origin.x) * factor,
+    y: origin.y + (p.y - origin.y) * factor,
+  });
+  switch (e.type) {
+    case 'line':
+      return { ...e, p1: sp(e.p1), p2: sp(e.p2) };
+    case 'circle':
+      return { ...e, center: sp(e.center), radius: e.radius * factor };
+    case 'arc':
+      return { ...e, center: sp(e.center), radius: e.radius * factor };
+    case 'polyline':
+      return {
+        ...e,
+        vertices: e.vertices.map((v) => ({ ...v, x: origin.x + (v.x - origin.x) * factor, y: origin.y + (v.y - origin.y) * factor })),
+      };
+    case 'ellipse':
+      return {
+        ...e,
+        center: sp(e.center),
+        rx: e.rx * factor,
+        ry: e.ry * factor,
+      };
+    case 'spline':
+      return { ...e, points: e.points.map(sp) };
+    default:
+      return e;
+  }
+}
+
+// ---------------------------------------------------------------------------------------------
+// Layer & Color Role Classification
+// ---------------------------------------------------------------------------------------------
+
+const SCORE_WORDS = new Set(['score', 'scoring', 'fold', 'crease', 'bend', 'buk', 'rids', 'mark', 'marking', 'etchline', 'kiss']);
+const ENGRAVE_WORDS = new Set(['engrave', 'engraving', 'etch', 'etching', 'raster', 'graver', 'gravering', 'fill', 'fills']);
+const IGNORE_WORDS = new Set([
+  'guide', 'guides', 'hjælp', 'hjaelp', 'ref', 'reference', 'template', 'artboard', 'frame', 'border', 'ramme',
+  'title', 'notes', 'note', 'info', 'dim', 'dims', 'text', 'tekst', 'defpoints', 'hidden', 'draft', 'skitse', 'bg', 'background',
+]);
+
+function classifyColorRole(hex: string | undefined): AiLaserRole | null {
+  if (!hex || hex === 'BYLAYER') return null;
+  const [r, g, b] = hexToRgb(hex);
+  // Pure/vivid red -> CUT (industry standard across Epilog, Trotec, LightBurn, Illustrator laser templates)
+  if (r >= 200 && g <= 80 && b <= 80) return 'cut';
+  // Pure/vivid blue -> SCORE
+  if (b >= 180 && r <= 90 && g <= 130) return 'score';
+  // Pure/vivid green -> ENGRAVE
+  if (g >= 150 && r <= 90 && b <= 90) return 'engrave';
+  // Magenta (CutContour) -> CUT
+  if (r >= 190 && b >= 190 && g <= 90) return 'cut';
+  return null;
+}
+
+export function classifyLayerAutoRole(
+  layerName: string,
+  visible: boolean,
+  dominantColor: string | undefined,
+  textOnly: boolean,
+  options: Pick<AiLaserOptions, 'ignoreHiddenLayers' | 'ignoreTextAndAnnotations' | 'ignoreMarkLayers'>,
+): AiLaserRole {
+  if (!visible && options.ignoreHiddenLayers) return 'ignore';
+  if (textOnly && options.ignoreTextAndAnnotations) return 'ignore';
+  const markRole = (r: 'score' | 'engrave'): AiLaserRole => (options.ignoreMarkLayers ? 'ignore' : r);
+  if (hasCutWord(layerName)) return 'cut';
+  const tokens = tokenizeCadName(layerName);
+  if (tokens.some((t) => SCORE_WORDS.has(t))) return markRole('score');
+  if (tokens.some((t) => ENGRAVE_WORDS.has(t))) return markRole('engrave');
+  if (tokens.some((t) => IGNORE_WORDS.has(t))) return 'ignore';
+  const cadCat = classifyCadName(layerName);
+  if (cadCat === 'bend') return markRole('score');
+  if (cadCat === 'titleblock' || cadCat === 'dimension' || cadCat === 'text' || cadCat === 'construction' || cadCat === 'centerline') {
+    return 'ignore';
+  }
+  const colRole = classifyColorRole(dominantColor);
+  if (colRole) {
+    if (colRole === 'score' || colRole === 'engrave') return markRole(colRole);
+    return colRole;
+  }
+  return 'cut';
+}
+
+// ---------------------------------------------------------------------------------------------
+// Micro-Segment Removal, Duplicate Detection & Smooth Tangent Arc Fitting
+// ---------------------------------------------------------------------------------------------
+
+function cleanMicroSegments(pts: readonly Point2D[], closed: boolean, minSegMm: number): { pts: Point2D[]; removed: number } {
+  if (pts.length < 3 || minSegMm <= 0) return { pts: pts.slice(), removed: 0 };
+  const out: Point2D[] = [pts[0]];
+  let removed = 0;
+  for (let i = 1; i < pts.length; i++) {
+    const prev = out[out.length - 1];
+    const cur = pts[i];
+    const d = dist(prev, cur);
+    if (d < minSegMm) {
+      // Preserve sharp corner if last point of an open polyline
+      if (!closed && i === pts.length - 1) {
+        out[out.length - 1] = cur;
+      }
+      removed++;
+    } else {
+      out.push(cur);
+    }
+  }
+  if (closed && out.length > 3 && dist(out[0], out[out.length - 1]) < minSegMm) {
+    out.pop();
+    removed++;
+  }
+  if (out.length < (closed ? 3 : 2)) return { pts: pts.slice(), removed: 0 };
+  return { pts: out, removed };
+}
+
+function polygonCentroid(pts: readonly Point2D[]): Point2D {
+  if (pts.length === 0) return { x: 0, y: 0 };
+  let area2 = 0;
+  let cx = 0;
+  let cy = 0;
+  for (let i = 0; i < pts.length; i++) {
+    const a = pts[i];
+    const b = pts[(i + 1) % pts.length];
+    const cross = a.x * b.y - b.x * a.y;
+    area2 += cross;
+    cx += (a.x + b.x) * cross;
+    cy += (a.y + b.y) * cross;
+  }
+  if (Math.abs(area2) > 1e-9) {
+    return { x: cx / (3 * area2), y: cy / (3 * area2) };
+  }
+  let sx = 0, sy = 0;
+  for (const p of pts) { sx += p.x; sy += p.y; }
+  return { x: sx / pts.length, y: sy / pts.length };
+}
+
+function entityExactBBox(e: CadEntity, tolMm = 0.02): BBox | null {
+  switch (e.type) {
+    case 'line':
+      return {
+        minX: Math.min(e.p1.x, e.p2.x),
+        minY: Math.min(e.p1.y, e.p2.y),
+        maxX: Math.max(e.p1.x, e.p2.x),
+        maxY: Math.max(e.p1.y, e.p2.y),
+      };
+    case 'circle':
+      return {
+        minX: e.center.x - e.radius,
+        minY: e.center.y - e.radius,
+        maxX: e.center.x + e.radius,
+        maxY: e.center.y + e.radius,
+      };
+    case 'arc': {
+      const { s, sweep } = arcCcw(e);
+      if (isArcFullCircle(e)) {
+        return {
+          minX: e.center.x - e.radius,
+          minY: e.center.y - e.radius,
+          maxX: e.center.x + e.radius,
+          maxY: e.center.y + e.radius,
+        };
+      }
+      const pts: Point2D[] = [
+        { x: e.center.x + e.radius * Math.cos(s), y: e.center.y + e.radius * Math.sin(s) },
+        { x: e.center.x + e.radius * Math.cos(s + sweep), y: e.center.y + e.radius * Math.sin(s + sweep) },
+      ];
+      const baseTurn = Math.floor(s / (Math.PI * 0.5)) * (Math.PI * 0.5);
+      for (let k = 1; k <= 4; k++) {
+        const a = baseTurn + k * Math.PI * 0.5;
+        if (a > s && a < s + sweep) {
+          pts.push({ x: e.center.x + e.radius * Math.cos(a), y: e.center.y + e.radius * Math.sin(a) });
+        }
+      }
+      return bboxOfPts(pts);
+    }
+    case 'polyline': {
+      const v = e.vertices;
+      if (v.length === 0) return null;
+      let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
+      const push = (x: number, y: number) => {
+        if (x < minX) minX = x;
+        if (y < minY) minY = y;
+        if (x > maxX) maxX = x;
+        if (y > maxY) maxY = y;
+      };
+      for (const p of v) push(p.x, p.y);
+      const segs = e.closed ? v.length : Math.max(0, v.length - 1);
+      for (let i = 0; i < segs; i++) {
+        const a = v[i];
+        const b = v[(i + 1) % v.length];
+        if (a.bulge && Math.abs(a.bulge) > 1e-6) {
+          const dx = b.x - a.x;
+          const dy = b.y - a.y;
+          const chord = Math.hypot(dx, dy);
+          if (chord > 1e-9) {
+            const theta = 4 * Math.atan(a.bulge);
+            const sinHalf = Math.sin(Math.abs(theta) * 0.5);
+            if (sinHalf > 1e-7) {
+              const r = chord / (2 * sinHalf);
+              const cotHalf = Math.cos(theta * 0.5) / Math.sin(theta * 0.5);
+              const mx = (a.x + b.x) * 0.5;
+              const my = (a.y + b.y) * 0.5;
+              const cx = mx - (dy * 0.5) * cotHalf;
+              const cy = my + (dx * 0.5) * cotHalf;
+              const sAng = Math.atan2(a.y - cy, a.x - cx);
+              const dir = theta >= 0 ? 1 : -1;
+              const sweepAbs = Math.abs(theta);
+              for (let k = 0; k < 4; k++) {
+                const card = k * Math.PI * 0.5;
+                let diff = (card - sAng) * dir;
+                while (diff < 0) diff += TWO_PI;
+                while (diff >= TWO_PI) diff -= TWO_PI;
+                if (diff > 1e-7 && diff < sweepAbs - 1e-7) {
+                  push(cx + r * Math.cos(card), cy + r * Math.sin(card));
+                }
+              }
+            }
+          }
+        }
+      }
+      return Number.isFinite(minX) ? { minX, minY, maxX, maxY } : null;
+    }
+    case 'ellipse': {
+      if (isEntityClosed(e)) {
+        const rot = e.rotation ?? 0;
+        const cosR = Math.cos(rot);
+        const sinR = Math.sin(rot);
+        const halfW = Math.hypot(e.rx * cosR, e.ry * sinR);
+        const halfH = Math.hypot(e.rx * sinR, e.ry * cosR);
+        return {
+          minX: e.center.x - halfW,
+          minY: e.center.y - halfH,
+          maxX: e.center.x + halfW,
+          maxY: e.center.y + halfH,
+        };
+      }
+      return bboxOfPts(sampleEntityPoints(e, Math.min(tolMm, 0.01)).pts);
+    }
+    default:
+      return bboxOfPts(sampleEntityPoints(e, Math.min(tolMm, 0.01)).pts);
+  }
+}
+
+interface SegSpatialIndex {
+  cellSize: number;
+  cells: Map<string, number[]>;
+  largeSegs: number[];
+}
+
+function buildSegSpatialIndex(
+  pts: readonly Point2D[],
+  closed: boolean,
+  segIndices: readonly number[] | null,
+  cellSize: number,
+): SegSpatialIndex {
+  const cs = Math.max(0.05, cellSize);
+  const cells = new Map<string, number[]>();
+  const largeSegs: number[] = [];
+  const n = pts.length;
+  const count = segIndices ? segIndices.length : closed ? n : Math.max(0, n - 1);
+  for (let idx = 0; idx < count; idx++) {
+    const i = segIndices ? segIndices[idx] : idx;
+    const a = pts[i];
+    const b = pts[(i + 1) % n];
+    const gx0 = Math.floor(Math.min(a.x, b.x) / cs);
+    const gx1 = Math.floor(Math.max(a.x, b.x) / cs);
+    const gy0 = Math.floor(Math.min(a.y, b.y) / cs);
+    const gy1 = Math.floor(Math.max(a.y, b.y) / cs);
+    const span = (gx1 - gx0 + 1) * (gy1 - gy0 + 1);
+    if (span > 64) {
+      largeSegs.push(i);
+      continue;
+    }
+    for (let gx = gx0; gx <= gx1; gx++) {
+      for (let gy = gy0; gy <= gy1; gy++) {
+        const key = `${gx},${gy}`;
+        let arr = cells.get(key);
+        if (!arr) {
+          arr = [];
+          cells.set(key, arr);
+        }
+        arr.push(i);
+      }
+    }
+  }
+  return { cellSize: cs, cells, largeSegs };
+}
+
+function pointToIndexedBoundaryDist(
+  p: Point2D,
+  pts: readonly Point2D[],
+  index: SegSpatialIndex,
+  maxRadius: number,
+): { d: number; closest: Point2D | null } {
+  const cs = index.cellSize;
+  const gx0 = Math.floor((p.x - maxRadius) / cs);
+  const gx1 = Math.floor((p.x + maxRadius) / cs);
+  const gy0 = Math.floor((p.y - maxRadius) / cs);
+  const gy1 = Math.floor((p.y + maxRadius) / cs);
+  const n = pts.length;
+  let bestD = Infinity;
+  let bestPt: Point2D | null = null;
+  const seen = new Set<number>();
+
+  const testSeg = (j: number) => {
+    const b1 = pts[j];
+    const b2 = pts[(j + 1) % n];
+    if (
+      p.x < Math.min(b1.x, b2.x) - maxRadius ||
+      p.x > Math.max(b1.x, b2.x) + maxRadius ||
+      p.y < Math.min(b1.y, b2.y) - maxRadius ||
+      p.y > Math.max(b1.y, b2.y) + maxRadius
+    ) {
+      return;
+    }
+    const res = pointToSegDist(p, b1, b2);
+    if (res.d < bestD) {
+      bestD = res.d;
+      bestPt = res.closest;
+    }
+  };
+
+  for (const j of index.largeSegs) testSeg(j);
+  for (let gx = gx0; gx <= gx1; gx++) {
+    for (let gy = gy0; gy <= gy1; gy++) {
+      const bucket = index.cells.get(`${gx},${gy}`);
+      if (!bucket) continue;
+      for (const j of bucket) {
+        if (seen.has(j)) continue;
+        seen.add(j);
+        testSeg(j);
+        if (bestD <= 1e-6) return { d: bestD, closest: bestPt };
+      }
+    }
+  }
+  return { d: bestD, closest: bestPt };
+}
+
+/**
+ * Exact unsampled bidirectional geometric equivalence check using a 2D spatial index:
+ * inspects EVERY vertex and EVERY segment midpoint so no small notch can slip between samples,
+ * and works across different entity representations (e.g. native Circle vs 2-bulge closed polyline).
+ */
+function areCurvesGeometricallyEquivalent(
+  ptsA: readonly Point2D[],
+  closedA: boolean,
+  ptsB: readonly Point2D[],
+  closedB: boolean,
+  tolMm: number,
+  strictTol = false,
+): boolean {
+  if (closedA !== closedB || ptsA.length < 2 || ptsB.length < 2) return false;
+  const tol = strictTol ? Math.max(1e-4, tolMm) : Math.max(0.05, tolMm * 1.5);
+  if (!closedA) {
+    const fwd = samePt(ptsA[0], ptsB[0], tol) && samePt(ptsA[ptsA.length - 1], ptsB[ptsB.length - 1], tol);
+    const rev = samePt(ptsA[0], ptsB[ptsB.length - 1], tol) && samePt(ptsA[ptsA.length - 1], ptsB[0], tol);
+    if (!fwd && !rev) return false;
+  }
+  const checkOneWay = (src: readonly Point2D[], dst: readonly Point2D[], closed: boolean): boolean => {
+    const bb = bboxOfPts(dst);
+    const diag = bb ? Math.hypot(bb.maxX - bb.minX, bb.maxY - bb.minY) : 10;
+    const index = buildSegSpatialIndex(dst, closed, null, Math.max(tol * 4, diag / 48));
+    const segCount = closed ? src.length : src.length - 1;
+    for (let i = 0; i < src.length; i++) {
+      if (pointToIndexedBoundaryDist(src[i], dst, index, tol).d > tol) return false;
+    }
+    for (let i = 0; i < segCount; i++) {
+      const a = src[i];
+      const b = src[(i + 1) % src.length];
+      const mid = { x: (a.x + b.x) * 0.5, y: (a.y + b.y) * 0.5 };
+      if (pointToIndexedBoundaryDist(mid, dst, index, tol).d > tol) return false;
+    }
+    return true;
+  };
+  return checkOneWay(ptsA, ptsB, closedA) && checkOneWay(ptsB, ptsA, closedB);
+}
+
+/** Representation-independent geometric signature for spatial-grid deduplication. */
+function entityCanonicalSignature(
+  e: CadEntity,
+  tolMm: number,
+): { pts: Point2D[]; closed: boolean; bbox: BBox; perim: number } | null {
+  const { pts, closed } = sampleEntityPoints(e, Math.max(0.02, tolMm * 0.4));
+  if (pts.length < 2) return null;
+  const bbox = entityExactBBox(e, Math.max(0.02, tolMm * 0.4)) ?? bboxOfPts(pts);
+  if (!bbox) return null;
+  const perim = polylinePerimeter(pts, closed);
+  return { pts, closed, bbox, perim };
+}
+
+function tryFitArcSubrange(
+  pts: readonly Point2D[],
+  startIdx: number,
+  endIdx: number,
+  tolMm: number,
+): { kind: 'line' } | { kind: 'arc'; bulge: number } | null {
+  const a = pts[startIdx];
+  const b = pts[endIdx];
+  const chord = dist(a, b);
+  if (chord < 1e-6) return null;
+
+  // 1. Check straight line fit
+  const dx = (b.x - a.x) / chord;
+  const dy = (b.y - a.y) / chord;
+  let maxLineErr = 0;
+  for (let k = startIdx + 1; k < endIdx; k++) {
+    const px = pts[k].x - a.x;
+    const py = pts[k].y - a.y;
+    const proj = px * dx + py * dy;
+    if (proj < -tolMm || proj > chord + tolMm) {
+      maxLineErr = Infinity;
+      break;
+    }
+    const perp = Math.abs(px * dy - py * dx);
+    if (perp > maxLineErr) maxLineErr = perp;
+    if (maxLineErr > tolMm) break;
+  }
+  if (maxLineErr <= tolMm) return { kind: 'line' };
+
+  // 2. Check circular arc fit via circumcircle of (a, mid, b).
+  // Require at least 4 points (3 segments) so we have genuine overdetermined error checking
+  // (any 3 points lie on their own circumcircle with 0 residual, which would round corners!).
+  if (endIdx - startIdx < 3) return null;
+  const mid = pts[Math.floor((startIdx + endIdx) / 2)];
+  const ax = a.x - mid.x;
+  const ay = a.y - mid.y;
+  const bx = b.x - mid.x;
+  const by = b.y - mid.y;
+  const denom = 2 * (ax * by - ay * bx);
+  if (!Number.isFinite(denom) || Math.abs(denom) < 1e-9) return null;
+  const a2 = ax * ax + ay * ay;
+  const b2 = bx * bx + by * by;
+  const ux = (by * a2 - ay * b2) / denom;
+  const uy = (ax * b2 - bx * a2) / denom;
+  const cx = mid.x + ux;
+  const cy = mid.y + uy;
+  const r = Math.hypot(ux, uy);
+  if (!Number.isFinite(r) || r < 0.05 || r > 50_000) return null;
+
+  // Verify every interior point AND segment midpoint stays within tolMm of the fitted circle and advances monotonically
+  let prevAng = Math.atan2(a.y - cy, a.x - cx);
+  let sign = 0;
+  let totalSweep = 0;
+  for (let k = startIdx + 1; k <= endIdx; k++) {
+    const prevP = pts[k - 1];
+    const p = pts[k];
+    const radErr = Math.abs(Math.hypot(p.x - cx, p.y - cy) - r);
+    if (radErr > tolMm) return null;
+    // Check TRUE flat-chord-to-arc sagitta deviation at every segment midpoint against the fitted circle radius!
+    const segMidX = (prevP.x + p.x) * 0.5;
+    const segMidY = (prevP.y + p.y) * 0.5;
+    const midErr = Math.abs(Math.hypot(segMidX - cx, segMidY - cy) - r);
+    if (midErr > tolMm) return null;
+
+    const ang = Math.atan2(p.y - cy, p.x - cx);
+    let dAng = ang - prevAng;
+    while (dAng > Math.PI) dAng -= TWO_PI;
+    while (dAng <= -Math.PI) dAng += TWO_PI;
+    if (Math.abs(dAng) < 1e-7) continue;
+    const s = dAng > 0 ? 1 : -1;
+    if (sign === 0) sign = s;
+    else if (s !== sign) return null;
+    totalSweep += dAng;
+    prevAng = ang;
+    if (Math.abs(totalSweep) > Math.PI * 0.85) return null;
+  }
+  if (Math.abs(totalSweep) < 0.001) return null;
+
+  // Verify endpoint tangency: first & last chords must be nearly perpendicular to their radii (< ~18 deg)
+  const checkEndTangent = (pEnd: Point2D, pAdj: Point2D, dirSign: number): boolean => {
+    const tx = (pAdj.x - pEnd.x) * dirSign;
+    const ty = (pAdj.y - pEnd.y) * dirSign;
+    const tl = Math.hypot(tx, ty);
+    if (tl < 1e-6) return false;
+    // Expected tangent along sweep direction is (-sign * ry, sign * rx)
+    const rx = pEnd.x - cx;
+    const ry = pEnd.y - cy;
+    const rl = Math.hypot(rx, ry);
+    if (rl < 1e-6) return false;
+    const etx = (-sign * ry) / rl;
+    const ety = (sign * rx) / rl;
+    const dot = (tx * etx + ty * ety) / tl;
+    return dot >= 0.94; // within ~19.9 deg
+  };
+  if (!checkEndTangent(a, pts[startIdx + 1], 1) || !checkEndTangent(b, pts[endIdx - 1], -1)) {
+    return null;
+  }
+
+  const sagitta = r * (1 - Math.cos(Math.abs(totalSweep) * 0.5));
+  if (sagitta <= tolMm * 0.5) return { kind: 'line' };
+
+  const bulge = Math.tan(totalSweep * 0.25);
+  if (!Number.isFinite(bulge) || Math.abs(bulge) > 0.9) return null;
+  return { kind: 'arc', bulge };
+}
+
+function tryFitWholeCircle(pts: readonly Point2D[], tolMm: number): { center: Point2D; radius: number } | null {
+  if (pts.length < 12) return null;
+  let mx = 0, my = 0;
+  for (const p of pts) {
+    mx += p.x;
+    my += p.y;
+  }
+  mx /= pts.length;
+  my /= pts.length;
+  let sxx = 0, sxy = 0, syy = 0, sxz = 0, syz = 0, sz = 0;
+  for (const p of pts) {
+    const x = p.x - mx;
+    const y = p.y - my;
+    const z = x * x + y * y;
+    sxx += x * x;
+    sxy += x * y;
+    syy += y * y;
+    sxz += x * z;
+    syz += y * z;
+    sz += z;
+  }
+  const det = 4 * (sxx * syy - sxy * sxy);
+  if (!Number.isFinite(det) || Math.abs(det) < 1e-10) return null;
+  const a = (2 * syy * sxz - 2 * sxy * syz) / det;
+  const b = (2 * sxx * syz - 2 * sxy * sxz) / det;
+  const rSq = a * a + b * b + sz / pts.length;
+  if (!Number.isFinite(rSq) || rSq <= 1e-4) return null;
+  const cx = mx + a;
+  const cy = my + b;
+  const r = Math.sqrt(rSq);
+  if (!Number.isFinite(r) || r < 0.05 || r > 50_000) return null;
+  const maxErr = tolMm;
+  let prevAng = Math.atan2(pts[0].y - cy, pts[0].x - cx);
+  let sign = 0;
+  let sweep = 0;
+  for (let i = 1; i <= pts.length; i++) {
+    const prevP = pts[i - 1];
+    const p = pts[i % pts.length];
+    if (Math.abs(Math.hypot(p.x - cx, p.y - cy) - r) > maxErr) return null;
+    // Also verify every edge midpoint stays within absolute tolMm of radius r (prevents rounding regular polygons!)
+    const midX = (prevP.x + p.x) * 0.5;
+    const midY = (prevP.y + p.y) * 0.5;
+    if (Math.abs(Math.hypot(midX - cx, midY - cy) - r) > maxErr) return null;
+    const ang = Math.atan2(p.y - cy, p.x - cx);
+    let d = ang - prevAng;
+    while (d > Math.PI) d -= TWO_PI;
+    while (d <= -Math.PI) d += TWO_PI;
+    if (Math.abs(d) > 1e-6) {
+      const s = d > 0 ? 1 : -1;
+      if (sign === 0) sign = s;
+      else if (s !== sign) return null;
+      sweep += d;
+    }
+    prevAng = ang;
+  }
+  if (Math.abs(Math.abs(sweep) - TWO_PI) > 0.05) return null;
+  return { center: { x: cx, y: cy }, radius: r };
+}
+
+/**
+ * Fit smooth tangent circular arcs + lines to a polyline/spline point chain within `tolMm`,
+ * splitting at sharp corners (> 20 deg) so deliberate polygon corners are preserved 100%.
+ */
+export function fitSmoothArcsToPoints(
+  rawPts: readonly Point2D[],
+  closed: boolean,
+  tolMm: number,
+): { circle?: { center: Point2D; radius: number }; vertices: PolylineVertex[]; arcCount: number } {
+  const pts = rawPts.slice();
+  if (closed && pts.length > 2 && samePt(pts[0], pts[pts.length - 1], 1e-4)) pts.pop();
+  if (pts.length < (closed ? 3 : 2)) {
+    return { vertices: pts.map((p) => ({ x: p.x, y: p.y })), arcCount: 0 };
+  }
+
+  // Detect sharp corners (> 20 deg turning angle) BEFORE whole-circle conversion so regular polygons stay faceted!
+  const cosCorner = Math.cos((20 * Math.PI) / 180);
+  if (closed) {
+    let hasCorner = false;
+    for (let i = 0; i < pts.length; i++) {
+      const prev = pts[(i - 1 + pts.length) % pts.length];
+      const cur = pts[i];
+      const next = pts[(i + 1) % pts.length];
+      const v1x = cur.x - prev.x, v1y = cur.y - prev.y;
+      const v2x = next.x - cur.x, v2y = next.y - cur.y;
+      const l1 = Math.hypot(v1x, v1y), l2 = Math.hypot(v2x, v2y);
+      if (l1 > 1e-6 && l2 > 1e-6 && (v1x * v2x + v1y * v2y) / (l1 * l2) < cosCorner) {
+        hasCorner = true;
+        break;
+      }
+    }
+    if (!hasCorner) {
+      const circle = tryFitWholeCircle(pts, tolMm);
+      if (circle) return { circle, vertices: [], arcCount: 1 };
+    }
+  }
+
+  // Build open chain (duplicate start at end when closed)
+  const chain: Point2D[] = closed ? [...pts, pts[0]] : pts;
+  const n = chain.length;
+
+  const cornerIndices: number[] = [0];
+  for (let i = 1; i < n - 1; i++) {
+    const v1x = chain[i].x - chain[i - 1].x;
+    const v1y = chain[i].y - chain[i - 1].y;
+    const v2x = chain[i + 1].x - chain[i].x;
+    const v2y = chain[i + 1].y - chain[i].y;
+    const l1 = Math.hypot(v1x, v1y);
+    const l2 = Math.hypot(v2x, v2y);
+    if (l1 > 1e-6 && l2 > 1e-6) {
+      const cos = (v1x * v2x + v1y * v2y) / (l1 * l2);
+      if (cos < cosCorner) cornerIndices.push(i);
+    }
+  }
+  cornerIndices.push(n - 1);
+
+  const vertices: PolylineVertex[] = [];
+  let arcCount = 0;
+
+  for (let c = 0; c < cornerIndices.length - 1; c++) {
+    let i = cornerIndices[c];
+    const runEnd = cornerIndices[c + 1];
+    while (i < runEnd) {
+      let bestEnd = i + 1;
+      let bestFit: { kind: 'line' } | { kind: 'arc'; bulge: number } = { kind: 'line' };
+
+      // Check straight 2-step first, then exponential search from step = 3 (min span for circular arc)
+      if (i + 2 <= runEnd) {
+        const fit2 = tryFitArcSubrange(chain, i, i + 2, tolMm);
+        if (fit2) {
+          bestEnd = i + 2;
+          bestFit = fit2;
+        }
+      }
+      let step = 3;
+      while (i + step <= runEnd) {
+        const fit = tryFitArcSubrange(chain, i, i + step, tolMm);
+        if (!fit) break;
+        bestEnd = i + step;
+        bestFit = fit;
+        step *= 2;
+      }
+      let lo = bestEnd + 1;
+      let hi = Math.min(runEnd, i + step - 1);
+      while (lo <= hi) {
+        const mid = (lo + hi) >> 1;
+        const fit = tryFitArcSubrange(chain, i, mid, tolMm);
+        if (fit) {
+          bestEnd = mid;
+          bestFit = fit;
+          lo = mid + 1;
+        } else {
+          hi = mid - 1;
+        }
+      }
+
+      if (bestFit.kind === 'arc') {
+        vertices.push({ x: chain[i].x, y: chain[i].y, bulge: bestFit.bulge });
+        arcCount++;
+      } else {
+        vertices.push({ x: chain[i].x, y: chain[i].y });
+      }
+      i = bestEnd;
+    }
+  }
+
+  if (!closed) {
+    vertices.push({ x: chain[n - 1].x, y: chain[n - 1].y });
+  }
+  return { vertices, arcCount };
+}
+
+function optimizeEntityCurves(
+  e: CadEntity,
+  mode: AiLaserCurveMode,
+  tolMm: number,
+  minSegMm: number,
+  isFreshCurved = false,
+): { entity: CadEntity; microRemoved: number; arcsFitted: number; samplingTruncated?: boolean } {
+  if (e.type === 'circle' || e.type === 'arc' || e.type === 'line') {
+    return { entity: e, microRemoved: 0, arcsFitted: 0 };
+  }
+
+  if (mode === 'exact') {
+    if (
+      !isFreshCurved &&
+      e.type === 'polyline' &&
+      minSegMm > 0 &&
+      !e.vertices.some((v) => v.bulge && Math.abs(v.bulge) > 1e-6)
+    ) {
+      const cleaned = cleanMicroSegments(e.vertices, Boolean(e.closed), minSegMm);
+      if (cleaned.removed > 0) {
+        return {
+          entity: { ...e, vertices: cleaned.pts.map((p) => ({ x: p.x, y: p.y })) },
+          microRemoved: cleaned.removed,
+          arcsFitted: 0,
+        };
+      }
+    }
+    return { entity: e, microRemoved: 0, arcsFitted: 0 };
+  }
+
+  // `fit-arcs` mode: optimize splines, ellipses, and polylines (preserving existing exact bulges!)
+  if (e.type === 'polyline' && e.vertices.some((v) => v.bulge && Math.abs(v.bulge) > 1e-6)) {
+    // Preserve exact bulged arcs while fitting smooth arcs to any dense un-bulged curve runs!
+    const v = e.vertices;
+    const isClosed = Boolean(e.closed);
+    const n = v.length;
+    if (n < 6) return { entity: e, microRemoved: 0, arcsFitted: 0 };
+    const segCount = isClosed ? n : n - 1;
+    const newVerts: PolylineVertex[] = [];
+    let totalMicro = 0;
+    let totalArcs = 0;
+    let i = 0;
+    while (i < segCount) {
+      if (v[i].bulge && Math.abs(v[i].bulge!) > 1e-6) {
+        newVerts.push({ ...v[i] });
+        i++;
+      } else {
+        const runPts: Point2D[] = [{ x: v[i].x, y: v[i].y }];
+        while (i < segCount && !(v[i].bulge && Math.abs(v[i].bulge!) > 1e-6)) {
+          const nxt = v[(i + 1) % n];
+          runPts.push({ x: nxt.x, y: nxt.y });
+          i++;
+        }
+        if (runPts.length >= 4) {
+          const cleaned = isFreshCurved
+            ? { pts: runPts, removed: 0 }
+            : cleanMicroSegments(runPts, false, Math.min(minSegMm, tolMm * 0.25));
+          totalMicro += cleaned.removed;
+          const fitted = fitSmoothArcsToPoints(cleaned.pts, false, isFreshCurved ? tolMm * 0.75 : tolMm);
+          totalArcs += fitted.arcCount;
+          for (let k = 0; k < fitted.vertices.length - 1; k++) newVerts.push(fitted.vertices[k]);
+        } else {
+          for (let k = 0; k < runPts.length - 1; k++) newVerts.push({ x: runPts[k].x, y: runPts[k].y });
+        }
+      }
+    }
+    if (!isClosed) newVerts.push({ x: v[n - 1].x, y: v[n - 1].y });
+    const minMixedVerts = isClosed && totalArcs === 0 ? 3 : 2;
+    if (newVerts.length >= minMixedVerts && newVerts.length < v.length) {
+      return {
+        entity: { ...e, vertices: newVerts },
+        microRemoved: totalMicro,
+        arcsFitted: totalArcs,
+      };
+    }
+    return { entity: e, microRemoved: 0, arcsFitted: 0 };
+  }
+
+  const shouldFit = e.type === 'spline' || e.type === 'ellipse' || e.type === 'polyline';
+
+  if (!shouldFit) {
+    return { entity: e, microRemoved: 0, arcsFitted: 0 };
+  }
+
+  const isParametricCurve = e.type === 'spline' || e.type === 'ellipse';
+  const sampled = sampleEntityPoints(e, isParametricCurve ? Math.min(0.01, tolMm * 0.25) : Math.max(0.01, tolMm * 0.5));
+  if (sampled.pts.length < 2) return { entity: e, microRemoved: 0, arcsFitted: 0, samplingTruncated: sampled.truncated };
+
+  const preserveSampledTolerance = isParametricCurve || isFreshCurved;
+  const cleaned = preserveSampledTolerance
+    ? { pts: sampled.pts, removed: 0 }
+    : cleanMicroSegments(sampled.pts, sampled.closed, minSegMm);
+  const fitted = fitSmoothArcsToPoints(cleaned.pts, sampled.closed, preserveSampledTolerance ? tolMm * 0.75 : tolMm);
+
+  const baseStyle = {
+    id: e.id,
+    layer: e.layer,
+    color: e.color,
+    colorAci: e.colorAci,
+    linetype: e.linetype,
+    lineweight: e.lineweight,
+    ltscale: e.ltscale,
+    visible: true,
+  };
+
+  if (fitted.circle) {
+    return {
+      entity: {
+        ...baseStyle,
+        type: 'circle',
+        center: fitted.circle.center,
+        radius: fitted.circle.radius,
+      },
+      microRemoved: cleaned.removed,
+      arcsFitted: 1,
+      samplingTruncated: sampled.truncated,
+    };
+  }
+
+  if (fitted.vertices.length === 2 && !sampled.closed && !fitted.vertices[0].bulge) {
+    return {
+      entity: {
+        ...baseStyle,
+        type: 'line',
+        p1: { x: fitted.vertices[0].x, y: fitted.vertices[0].y },
+        p2: { x: fitted.vertices[1].x, y: fitted.vertices[1].y },
+      },
+      microRemoved: cleaned.removed,
+      arcsFitted: 0,
+      samplingTruncated: sampled.truncated,
+    };
+  }
+
+  const minFittedVerts = sampled.closed && fitted.arcCount === 0 ? 3 : 2;
+  if (fitted.vertices.length >= minFittedVerts) {
+    return {
+      entity: {
+        ...baseStyle,
+        type: 'polyline',
+        vertices: fitted.vertices,
+        closed: sampled.closed,
+      },
+      microRemoved: cleaned.removed,
+      arcsFitted: fitted.arcCount,
+      samplingTruncated: sampled.truncated,
+    };
+  }
+
+  return { entity: e, microRemoved: cleaned.removed, arcsFitted: 0, samplingTruncated: sampled.truncated };
+}
+
+// ---------------------------------------------------------------------------------------------
+// Open-Path Joining & Stroke-to-Slot Expansion
+// ---------------------------------------------------------------------------------------------
+
+function entityToOpenVertices(e: CadEntity, tolMm: number): PolylineVertex[] {
+  if (e.type === 'line') return [{ x: e.p1.x, y: e.p1.y }, { x: e.p2.x, y: e.p2.y }];
+  if (e.type === 'arc') {
+    const { s, sweep } = arcCcw(e);
+    const p1 = { x: e.center.x + e.radius * Math.cos(s), y: e.center.y + e.radius * Math.sin(s) };
+    const p2 = { x: e.center.x + e.radius * Math.cos(s + sweep), y: e.center.y + e.radius * Math.sin(s + sweep) };
+    if (sweep <= Math.PI * 1.9) {
+      return [{ x: p1.x, y: p1.y, bulge: Math.tan(sweep * 0.25) }, { x: p2.x, y: p2.y }];
+    }
+    const mid = s + sweep * 0.5;
+    const pm = { x: e.center.x + e.radius * Math.cos(mid), y: e.center.y + e.radius * Math.sin(mid) };
+    const b = Math.tan(sweep * 0.125);
+    return [{ x: p1.x, y: p1.y, bulge: b }, { x: pm.x, y: pm.y, bulge: b }, { x: p2.x, y: p2.y }];
+  }
+  if (e.type === 'polyline') return e.vertices.map((v) => ({ ...v }));
+  const sampled = sampleEntityPoints(e, tolMm);
+  return sampled.pts.map((p) => ({ x: p.x, y: p.y }));
+}
+
+function reversePolylineVertices(verts: readonly PolylineVertex[]): PolylineVertex[] {
+  const n = verts.length;
+  const out: PolylineVertex[] = new Array(n);
+  for (let i = 0; i < n; i++) {
+    const src = verts[n - 1 - i];
+    const prevSrc = i < n - 1 ? verts[n - 2 - i] : null;
+    const bulge = prevSrc?.bulge ? -prevSrc.bulge : undefined;
+    out[i] = bulge ? { x: src.x, y: src.y, bulge } : { x: src.x, y: src.y };
+  }
+  return out;
+}
+
+type JoinSegKind = 'straight' | 'exact-curve' | 'spline';
+
+function joinOpenEntities(
+  items: Array<{ entity: CadEntity; sourceLayer: string }>,
+  tolMm: number,
+  curveTolMm: number,
+  closeMicroGapMm = 0,
+): {
+  joined: Array<{ entity: CadEntity; sourceLayer: string }>;
+  joinedCount: number;
+  curvedSourceIds: Set<string>;
+  joinedSegKinds: Map<string, JoinSegKind[]>;
+} {
+  const curvedSourceIds = new Set<string>();
+  const joinedSegKinds = new Map<string, JoinSegKind[]>();
+  if (items.length < 2 || tolMm <= 0) {
+    return { joined: items, joinedCount: 0, curvedSourceIds, joinedSegKinds };
+  }
+
+  let used = new Uint8Array(items.length);
+  const out: Array<{ entity: CadEntity; sourceLayer: string }> = [];
+  const origIdByEntId = new Map<string, string>();
+  const origGeoKey = new Map<string, string>();
+  const joinedOrigIds = new Set<string>();
+
+  const isNativeCurved = (e: CadEntity): boolean =>
+    e.type === 'circle' ||
+    e.type === 'arc' ||
+    e.type === 'ellipse' ||
+    e.type === 'spline' ||
+    (e.type === 'polyline' && e.vertices.some((v) => Boolean(v.bulge && Math.abs(v.bulge) > 1e-6)));
+
+  let endpoints = items.map((it) => entityEndpoints(it.entity));
+  const canonicalEntityKey = (e: CadEntity, ep: { start: Point2D; end: Point2D } | null): string => {
+    const f = (v: number) => (Math.abs(v) < 5e-7 ? '0.000000' : v.toFixed(6));
+    if (e.type === 'line') {
+      const k1 = `${f(e.p1.x)},${f(e.p1.y)}|${f(e.p2.x)},${f(e.p2.y)}`;
+      const k2 = `${f(e.p2.x)},${f(e.p2.y)}|${f(e.p1.x)},${f(e.p1.y)}`;
+      return `L:${k1 < k2 ? k1 : k2}`;
+    }
+    if (e.type === 'polyline') {
+      const fwd = e.vertices.map((v) => `${f(v.x)},${f(v.y)},${f(v.bulge ?? 0)}`).join(';');
+      const revVerts = reversePolylineVertices(e.vertices);
+      const rev = revVerts.map((v) => `${f(v.x)},${f(v.y)},${f(v.bulge ?? 0)}`).join(';');
+      return `P:${e.closed ? 1 : 0}:${fwd < rev ? fwd : rev}`;
+    }
+    if (e.type === 'arc') {
+      return `A:${f(e.center.x)},${f(e.center.y)},${f(e.radius)},${f(e.startAngle)},${f(e.endAngle)},${e.clockwise ? 1 : 0}`;
+    }
+    if (e.type === 'ellipse') {
+      return `E:${f(e.center.x)},${f(e.center.y)},${f(e.rx)},${f(e.ry)},${f(e.rotation)},${f(e.startAngle ?? 0)},${f(e.endAngle ?? TWO_PI)}`;
+    }
+    if (e.type === 'spline') {
+      const fwd = e.points.map((v) => `${f(v.x)},${f(v.y)}`).join(';');
+      const rev = e.points.slice().reverse().map((v) => `${f(v.x)},${f(v.y)}`).join(';');
+      return `S:${e.mode ?? 'fit'}:${e.degree ?? 3}:${fwd < rev ? fwd : rev}`;
+    }
+    if (ep) {
+      const k1 = `${f(ep.start.x)},${f(ep.start.y)}|${f(ep.end.x)},${f(ep.end.y)}`;
+      const k2 = `${f(ep.end.x)},${f(ep.end.y)}|${f(ep.start.x)},${f(ep.start.y)}`;
+      return `${e.type}:${k1 < k2 ? k1 : k2}`;
+    }
+    return `${e.type}:${e.id}`;
+  };
+  for (let i = 0; i < items.length; i++) {
+    origGeoKey.set(items[i].entity.id, canonicalEntityKey(items[i].entity, endpoints[i]));
+  }
+  let vertsCache: Array<PolylineVertex[] | null> = new Array(items.length).fill(null);
+  const getOpenVerts = (idx: number): PolylineVertex[] => {
+    let v = vertsCache[idx];
+    if (!v) {
+      v = entityToOpenVertices(items[idx].entity, curveTolMm);
+      vertsCache[idx] = v;
+    }
+    return v;
+  };
+  const getOpenSegKinds = (idx: number): JoinSegKind[] => {
+    const e = items[idx].entity;
+    const v = getOpenVerts(idx);
+    const segCount = Math.max(0, v.length - 1);
+    if (e.type === 'spline') return new Array(segCount).fill('spline');
+    if (e.type === 'arc' || e.type === 'ellipse') return new Array(segCount).fill('exact-curve');
+    if (e.type === 'polyline') {
+      const kinds: JoinSegKind[] = new Array(segCount);
+      for (let k = 0; k < segCount; k++) {
+        kinds[k] = v[k].bulge && Math.abs(v[k].bulge!) > 1e-6 ? 'exact-curve' : 'straight';
+      }
+      return kinds;
+    }
+    return new Array(segCount).fill('straight');
+  };
+
+  // Exact analytical midpoint of a straight or bulged polyline segment (O(1), symmetric under reversal!)
+  const segMidpoint = (a: PolylineVertex, b: PolylineVertex): Point2D => {
+    const mx = (a.x + b.x) * 0.5;
+    const my = (a.y + b.y) * 0.5;
+    const bulge = a.bulge ?? 0;
+    if (Math.abs(bulge) < 1e-6) return { x: mx, y: my };
+    const dx = b.x - a.x;
+    const dy = b.y - a.y;
+    return { x: mx + dy * bulge * 0.5, y: my - dx * bulge * 0.5 };
+  };
+
+  // Tangent of a polyline segment `a -> b` (with optional bulge on `a`) at start (`atEnd=false`) or end (`atEnd=true`).
+  const segTangent = (a: PolylineVertex, b: PolylineVertex, atEnd: boolean): Point2D | null => {
+    const dx = b.x - a.x;
+    const dy = b.y - a.y;
+    const len = Math.hypot(dx, dy);
+    if (len < 1e-9) return null;
+    const ux = dx / len;
+    const uy = dy / len;
+    const bulge = a.bulge ?? 0;
+    if (Math.abs(bulge) < 1e-6) return { x: ux, y: uy };
+    const theta = 2 * Math.atan(bulge) * (atEnd ? 1 : -1);
+    const c = Math.cos(theta);
+    const s = Math.sin(theta);
+    return { x: ux * c - uy * s, y: ux * s + uy * c };
+  };
+
+  // Outgoing tangent angle and signed curvature of the first non-degenerate segment of an oriented chain.
+  // Positive bulge bends LEFT (+curvature); negative bulge bends RIGHT (-curvature).
+  // Sorting outgoing half-edges around a vertex by `(ang ASC, curv ASC)` gives exact CCW cyclic order
+  // even at tangent junctions (e.g. Norman arches or nested tangent arcs)!
+  const chainStartDir = (verts: readonly PolylineVertex[]): { ang: number; curv: number } | null => {
+    for (let k = 0; k < verts.length - 1; k++) {
+      const a = verts[k];
+      const b = verts[k + 1];
+      const len = dist(a, b);
+      if (len < 1e-7) continue;
+      const t = segTangent(a, b, false);
+      if (!t) continue;
+      const bulge = a.bulge ?? 0;
+      const curv = Math.abs(bulge) < 1e-6 ? 0 : (4 * bulge) / (len * (1 + bulge * bulge));
+      // Canonicalize the `±π` branch cut of `atan2` so `-x`-tangent outgoing half-edges always
+      // sort cleanly by `outCurv ASC` instead of splitting across opposite ends of the array!
+      let ang = Math.atan2(t.y, t.x);
+      if (ang <= -Math.PI + 1e-6) ang = Math.PI;
+      return { ang, curv };
+    }
+    return null;
+  };
+
+  // Tight geometric collinear/duplicate overlap guard: rejects true collinear/duplicate retraces
+  // (straight, curved, AND mixed arc+polyline/spline!) while respecting tight `tolMm` and preserving sharp acute corners!
+  const isCollinearBacktrack = (
+    prevA: PolylineVertex,
+    prevB: PolylineVertex,
+    nextA: PolylineVertex,
+    nextB: PolylineVertex,
+    strictExactColTol = false,
+  ): boolean => {
+    const bPrev = Math.abs(prevA.bulge ?? 0);
+    const bNext = Math.abs(nextA.bulge ?? 0);
+    if (bPrev < 1e-6 && bNext < 1e-6) {
+      const tIn = segTangent(prevA, prevB, true);
+      const tOut = segTangent(nextA, nextB, false);
+      if (!tIn || !tOut) return false;
+      const dot = tIn.x * tOut.x + tIn.y * tOut.y;
+      const exactVtx = strictExactColTol && dist(prevB, nextA) <= 1e-4;
+      if (exactVtx) {
+        // Inside Phase-1 DCEL 2-core at an exact vertex, require true 180-deg collinear overlap
+        // (`dot < 0 && |tIn × tOut| <= 1e-4`) so non-collinear sharp V-tips (even slightly bent or translated
+        // to 1e11) are never misclassified as retraces!
+        if (dot >= 0 || Math.abs(tIn.x * tOut.y - tIn.y * tOut.x) > 1e-4) return false;
+      } else if (dot > -0.9999) {
+        return false;
+      }
+      const colTol = exactVtx ? 1e-3 : Math.min(tolMm * 0.5, 0.02);
+      const midNext = { x: (nextA.x + nextB.x) * 0.5, y: (nextA.y + nextB.y) * 0.5 };
+      const midPrev = { x: (prevA.x + prevB.x) * 0.5, y: (prevA.y + prevB.y) * 0.5 };
+      return (
+        (pointToSegDist(midNext, prevA, prevB).d <= colTol &&
+          (pointToSegDist(nextB, prevA, prevB).d <= colTol || pointToSegDist(prevA, nextA, nextB).d <= colTol)) ||
+        (pointToSegDist(midPrev, nextA, nextB).d <= colTol &&
+          (pointToSegDist(prevA, nextA, nextB).d <= colTol || pointToSegDist(nextB, prevA, prevB).d <= colTol))
+      );
+    }
+    const arcDupTol = Math.min(tolMm, 0.05);
+    if (dist(nextB, prevA) <= arcDupTol && dist(segMidpoint(prevA, prevB), segMidpoint(nextA, nextB)) <= arcDupTol) {
+      return true;
+    }
+    const arcParams = (a: PolylineVertex, b: PolylineVertex) => {
+      const bulge = a.bulge ?? 0;
+      const chord = dist(a, b);
+      if (Math.abs(bulge) < 1e-6 || chord < 1e-6) return null;
+      const theta = 4 * Math.atan(bulge);
+      const sinHalf = Math.sin(Math.abs(theta) * 0.5);
+      if (sinHalf < 1e-7) return null;
+      const r = chord / (2 * sinHalf);
+      const ux = (b.x - a.x) / chord;
+      const uy = (b.y - a.y) / chord;
+      const apothem = (chord * 0.5) * ((1 - bulge * bulge) / (2 * bulge));
+      const cx = (a.x + b.x) * 0.5 - uy * apothem;
+      const cy = (a.y + b.y) * 0.5 + ux * apothem;
+      const a0 = Math.atan2(a.y - cy, a.x - cx);
+      return { cx, cy, r, a0, theta };
+    };
+    const ptInArcSweep = (p: Point2D, cx: number, cy: number, a0: number, theta: number): boolean => {
+      let rel = Math.atan2(p.y - cy, p.x - cx) - a0;
+      if (theta > 0) {
+        while (rel < -1e-4) rel += TWO_PI;
+        while (rel >= TWO_PI - 1e-4) rel -= TWO_PI;
+        return rel >= -1e-4 && rel <= theta + 1e-4;
+      }
+      while (rel > 1e-4) rel -= TWO_PI;
+      while (rel <= -TWO_PI + 1e-4) rel += TWO_PI;
+      return rel <= 1e-4 && rel >= theta - 1e-4;
+    };
+    const ptOnBulgeArc = (p: Point2D, a: PolylineVertex, b: PolylineVertex): boolean => {
+      const ap = arcParams(a, b);
+      if (!ap) return false;
+      if (Math.abs(Math.hypot(p.x - ap.cx, p.y - ap.cy) - ap.r) > arcDupTol) return false;
+      return ptInArcSweep(p, ap.cx, ap.cy, ap.a0, ap.theta);
+    };
+    const chordInscribedOnBulgeArc = (
+      sStart: PolylineVertex,
+      sEnd: PolylineVertex,
+      arcA: PolylineVertex,
+      arcB: PolylineVertex,
+      farEnd: PolylineVertex,
+      otherArcEnd: PolylineVertex,
+    ): boolean => {
+      // If `farEnd` matches `otherArcEnd`, this single straight chord spans the entire arc (a valid D-shape /
+      // circular segment whose sagitta > arcDupTol, since sagitta <= arcDupTol was already rejected above!).
+      if (dist(farEnd, otherArcEnd) <= arcDupTol) return false;
+      const ap = arcParams(arcA, arcB);
+      if (!ap) return false;
+      const chordLen = dist(sStart, sEnd);
+      if (chordLen < 1e-6 || chordLen > ap.r * 0.6) return false;
+      if (!ptOnBulgeArc(farEnd, arcA, arcB)) return false;
+      const mid = { x: (sStart.x + sEnd.x) * 0.5, y: (sStart.y + sEnd.y) * 0.5 };
+      if (!ptInArcSweep(mid, ap.cx, ap.cy, ap.a0, ap.theta)) return false;
+      const expectedMidR = Math.sqrt(Math.max(0, ap.r * ap.r - (chordLen * 0.5) * (chordLen * 0.5)));
+      return Math.abs(Math.hypot(mid.x - ap.cx, mid.y - ap.cy) - expectedMidR) <= arcDupTol;
+    };
+    const tIn = segTangent(prevA, prevB, true);
+    const tOut = segTangent(nextA, nextB, false);
+    if (!tIn || !tOut) return false;
+    const dot = tIn.x * tOut.x + tIn.y * tOut.y;
+    if (bPrev >= 1e-6 && bNext >= 1e-6) {
+      if (dot <= -0.999) {
+        const mPrev = segMidpoint(prevA, prevB);
+        const mNext = segMidpoint(nextA, nextB);
+        if (
+          (ptOnBulgeArc(mPrev, nextA, nextB) && ptOnBulgeArc(prevA, nextA, nextB)) ||
+          (ptOnBulgeArc(mNext, prevA, prevB) && ptOnBulgeArc(nextB, prevA, prevB))
+        ) {
+          return true;
+        }
+      }
+      return false;
+    }
+    // Mixed (bulged, straight) or (straight, bulged): catch both fine & coarse inscribed Polyline/Spline chords
+    // retracing a native Arc while preserving valid D-shapes / shallow circular segments!
+    if (dot <= -0.95) {
+      if (bPrev >= 1e-6 && bNext < 1e-6) {
+        return chordInscribedOnBulgeArc(nextA, nextB, prevA, prevB, nextB, prevA);
+      }
+      if (bPrev < 1e-6 && bNext >= 1e-6) {
+        return chordInscribedOnBulgeArc(prevA, prevB, nextA, nextB, prevA, nextB);
+      }
+    }
+    return false;
+  };
+
+  // Sample closed vertex loop (last vertex repeats first) and return both signed area and sampled polygon points.
+  const loopSignedAreaAndPts = (
+    vertsWithClose: readonly PolylineVertex[],
+  ): { signedArea: number; pts: Point2D[] } => {
+    if (vertsWithClose.length < 3) return { signedArea: 0, pts: [] };
+    const hasB = vertsWithClose.some((v) => v.bulge && Math.abs(v.bulge) > 1e-6);
+    if (vertsWithClose.length < 4 && !hasB) return { signedArea: 0, pts: [] };
+    const loopVerts = vertsWithClose.slice(0, -1);
+    const pts: Point2D[] = [];
+    const tol = Math.max(0.05, curveTolMm);
+    for (let k = 0; k < loopVerts.length; k++) {
+      const a = loopVerts[k];
+      const b = loopVerts[(k + 1) % loopVerts.length];
+      if (a.bulge && Math.abs(a.bulge) > 1e-6) {
+        const arcPts = bulgeArcPoints(a, b, a.bulge, tol);
+        for (let m = 0; m < arcPts.length - 1; m++) pts.push(arcPts[m]);
+      } else {
+        pts.push({ x: a.x, y: a.y });
+      }
+    }
+    return { signedArea: pts.length >= 3 ? polygonSignedArea(pts) : 0, pts };
+  };
+
+  // Check whether two open edges sharing the same unordered endpoint cluster pair `{u, v}` are geometrically
+  // identical / collinear duplicates (distinguishes duplicate straight/curved edges from distinct parallel edges
+  // like 2-arc almonds, narrow slots, or 2-polyline diamonds!).
+  const areParallelDuplicateEdges = (idxA: number, idxB: number): boolean => {
+    const dupTol = Math.min(tolMm, 0.05);
+    const colTol = Math.min(tolMm * 0.5, 0.02);
+    const va = getOpenVerts(idxA);
+    const vb = getOpenVerts(idxB);
+    if (va.length === 2 && vb.length === 2) {
+      const bA = Math.abs(va[0].bulge ?? 0);
+      const bB = Math.abs(vb[0].bulge ?? 0);
+      if (bA < 1e-6 && bB < 1e-6) {
+        const mA = segMidpoint(va[0], va[1]);
+        const mB = segMidpoint(vb[0], vb[1]);
+        return pointToSegDist(mA, vb[0], vb[1]).d <= colTol && pointToSegDist(mB, va[0], va[1]).d <= colTol;
+      }
+      const fwd = dist(va[0], vb[0]) <= tolMm && dist(va[1], vb[1]) <= tolMm;
+      const rev = dist(va[0], vb[1]) <= tolMm && dist(va[1], vb[0]) <= tolMm;
+      if (!fwd && !rev) return false;
+      const mA = segMidpoint(va[0], va[1]);
+      const vbOrient = fwd ? vb : reversePolylineVertices(vb);
+      const mB = segMidpoint(vbOrient[0], vbOrient[1]);
+      return dist(mA, mB) <= dupTol;
+    }
+    const ptsA = sampleEntityPoints(items[idxA].entity, Math.min(0.01, curveTolMm)).pts;
+    const ptsB = sampleEntityPoints(items[idxB].entity, Math.min(0.01, curveTolMm)).pts;
+    return areCurvesGeometricallyEquivalent(ptsA, false, ptsB, false, colTol, true);
+  };
+
+  // Protect standalone near-closed single-entity loops (e.g. a square polyline with a 0.1 mm gap) from being
+  // stolen into an open lollipop by a touching external stem during Phase 1 or Phase 2, UNLESS a genuine
+  // connected path of non-standalone-loop open edges on the same layer bridges its start and end!
+  const computeStandaloneNearClosed = (
+    list: Array<{ entity: CadEntity; sourceLayer: string }>,
+    eps: Array<{ start: Point2D; end: Point2D } | null>,
+  ): Uint8Array => {
+    const flags = new Uint8Array(list.length);
+    const reserveGap = closeMicroGapMm > 0 ? closeMicroGapMm : 1e-6;
+    for (let i = 0; i < list.length; i++) {
+      const ep = eps[i];
+      if (!ep) continue;
+      const selfGap = dist(ep.start, ep.end);
+      if (selfGap <= reserveGap) {
+        const s = sampleEntityPoints(list[i].entity, curveTolMm);
+        const perim = polylinePerimeter(s.pts, false);
+        const area = s.pts.length >= 3 ? Math.abs(polygonSignedArea(s.pts)) : 0;
+        const isSelfX = s.pts.length >= 4 && hasSelfIntersection(s.pts, true);
+        if (s.pts.length >= 3 && perim > Math.max(selfGap * 3, 1.0) && (area > 1e-3 || isSelfX)) {
+          flags[i] = 1;
+        }
+      }
+    }
+    return flags;
+  };
+  let isStandaloneNearClosed = computeStandaloneNearClosed(items, endpoints);
+
+  // Reusable O(N log N) sweep-line collinear partial-overlap splitter for `line` and multi-segment open `polyline`
+  // straight sub-segments on the same layer. Used first before `isBridgedByNonLoopPath` (skipping standalone
+  // near-closed loops so offset near-closed squares stay intact), and again on `byLayer` if any bridged
+  // near-closed loop enters Phase-1 DCEL!
+  const splitTol = Math.min(tolMm, 1e-4);
+  const splitCollinearOverlaps = (
+    src: Array<{ entity: CadEntity; sourceLayer: string }>,
+    skipFlags: Uint8Array | null,
+  ): Array<{ entity: CadEntity; sourceLayer: string }> | null => {
+    interface StraightSegRef {
+      itemIdx: number;
+      segIdx: number;
+      p1: Point2D;
+      p2: Point2D;
+      minX: number;
+      maxX: number;
+      minY: number;
+      maxY: number;
+      dx: number;
+      dy: number;
+      len: number;
+    }
+    const segsByLayer = new Map<string, StraightSegRef[]>();
+    const pushSeg = (layer: string, itemIdx: number, segIdx: number, p1: Point2D, p2: Point2D) => {
+      const dx = p2.x - p1.x;
+      const dy = p2.y - p1.y;
+      const len = Math.hypot(dx, dy);
+      if (len <= splitTol) return;
+      const ref: StraightSegRef = {
+        itemIdx,
+        segIdx,
+        p1,
+        p2,
+        minX: Math.min(p1.x, p2.x) - splitTol,
+        maxX: Math.max(p1.x, p2.x) + splitTol,
+        minY: Math.min(p1.y, p2.y) - splitTol,
+        maxY: Math.max(p1.y, p2.y) + splitTol,
+        dx,
+        dy,
+        len,
+      };
+      const arr = segsByLayer.get(layer);
+      if (arr) arr.push(ref);
+      else segsByLayer.set(layer, [ref]);
+    };
+    for (let i = 0; i < src.length; i++) {
+      if (skipFlags && skipFlags[i]) continue;
+      const e = src[i].entity;
+      const sl = src[i].sourceLayer;
+      if (e.type === 'line') {
+        pushSeg(sl, i, 0, e.p1, e.p2);
+      } else if (e.type === 'polyline' && !e.closed && e.vertices.length >= 2) {
+        for (let s = 0; s < e.vertices.length - 1; s++) {
+          if (Math.abs(e.vertices[s].bulge ?? 0) < 1e-6) {
+            pushSeg(sl, i, s, e.vertices[s], e.vertices[s + 1]);
+          }
+        }
+      }
+    }
+    const segSplits = new Map<string, number[]>();
+    const overlappedSegs = new Set<string>();
+    const itemsToNormalize = new Set<number>();
+    for (const segs of segsByLayer.values()) {
+      if (segs.length < 2) continue;
+      segs.sort((x, y) => x.minX - y.minX);
+      const addSplit = (itemIdx: number, segIdx: number, t: number) => {
+        const k = `${itemIdx}:${segIdx}`;
+        let arr = segSplits.get(k);
+        if (!arr) {
+          arr = [];
+          segSplits.set(k, arr);
+        }
+        arr.push(t);
+        itemsToNormalize.add(itemIdx);
+      };
+      const checkCollinearSplit = (host: StraightSegRef, other: StraightSegRef) => {
+        if (host.len <= splitTol || other.len <= splitTol) return;
+        const sinAng = Math.abs(host.dx * other.dy - host.dy * other.dx) / (host.len * other.len);
+        if (sinAng > 1e-5) return;
+        const d1 = Math.abs(host.dx * (other.p1.y - host.p1.y) - host.dy * (other.p1.x - host.p1.x)) / host.len;
+        if (d1 > splitTol) return;
+        const d2 = Math.abs(host.dx * (other.p2.y - host.p1.y) - host.dy * (other.p2.x - host.p1.x)) / host.len;
+        if (d2 > splitTol) return;
+        const lenSq = host.len * host.len;
+        const tMin = splitTol / host.len;
+        const tMax = 1 - tMin;
+        const t1 = ((other.p1.x - host.p1.x) * host.dx + (other.p1.y - host.p1.y) * host.dy) / lenSq;
+        const t2 = ((other.p2.x - host.p1.x) * host.dx + (other.p2.y - host.p1.y) * host.dy) / lenSq;
+        const ovLo = Math.max(0, Math.min(t1, t2));
+        const ovHi = Math.min(1, Math.max(t1, t2));
+        if (ovHi - ovLo <= tMin) return;
+        const hostEnt = src[host.itemIdx].entity;
+        if (hostEnt.type === 'polyline' && hostEnt.vertices.length >= 3) {
+          overlappedSegs.add(`${host.itemIdx}:${host.segIdx}`);
+          itemsToNormalize.add(host.itemIdx);
+        }
+        if (host.len > splitTol * 2) {
+          if (t1 > tMin && t1 < tMax) addSplit(host.itemIdx, host.segIdx, t1);
+          if (t2 > tMin && t2 < tMax) addSplit(host.itemIdx, host.segIdx, t2);
+        }
+      };
+      for (let a = 0; a < segs.length; a++) {
+        const ba = segs[a];
+        for (let b = a + 1; b < segs.length; b++) {
+          const bb = segs[b];
+          if (bb.minX > ba.maxX) break;
+          if (bb.itemIdx === ba.itemIdx) continue;
+          if (bb.maxY < ba.minY || bb.minY > ba.maxY) continue;
+          checkCollinearSplit(ba, bb);
+          checkCollinearSplit(bb, ba);
+        }
+      }
+    }
+    if (itemsToNormalize.size === 0) return null;
+    const normalized: Array<{ entity: CadEntity; sourceLayer: string }> = [];
+    for (let i = 0; i < src.length; i++) {
+      if (!itemsToNormalize.has(i)) {
+        normalized.push(src[i]);
+        continue;
+      }
+      const orig = src[i].entity;
+      const sl = src[i].sourceLayer;
+      if (orig.type === 'line') {
+        const ts = segSplits.get(`${i}:0`);
+        if (!ts || ts.length === 0) {
+          normalized.push(src[i]);
+          continue;
+        }
+        const len = Math.hypot(orig.p2.x - orig.p1.x, orig.p2.y - orig.p1.y);
+        const tEps = splitTol / Math.max(len, 1e-6);
+        ts.sort((x, y) => x - y);
+        const uniqT: number[] = [];
+        for (const t of ts) {
+          if (uniqT.length === 0 || t - uniqT[uniqT.length - 1] > tEps) uniqT.push(t);
+        }
+        const pts: Point2D[] = [orig.p1];
+        for (const t of uniqT) {
+          pts.push({ x: orig.p1.x + (orig.p2.x - orig.p1.x) * t, y: orig.p1.y + (orig.p2.y - orig.p1.y) * t });
+        }
+        pts.push(orig.p2);
+        const origRootId = origIdByEntId.get(orig.id) ?? orig.id;
+        for (let k = 0; k < pts.length - 1; k++) {
+          const newId = k === 0 ? orig.id : createId();
+          origIdByEntId.set(newId, origRootId);
+          normalized.push({
+            entity: { ...orig, id: newId, p1: pts[k], p2: pts[k + 1] },
+            sourceLayer: sl,
+          });
+        }
+      } else if (orig.type === 'polyline' && !orig.closed && orig.vertices.length >= 2) {
+        let emittedFirst = false;
+        const origRootId = origIdByEntId.get(orig.id) ?? orig.id;
+        const emitSubPoly = (verts: PolylineVertex[]) => {
+          if (verts.length < 2) return;
+          const newId = !emittedFirst ? orig.id : createId();
+          origIdByEntId.set(newId, origRootId);
+          normalized.push({
+            entity: { ...orig, id: newId, vertices: verts, closed: false },
+            sourceLayer: sl,
+          });
+          emittedFirst = true;
+        };
+        let curVerts: PolylineVertex[] = [{ ...orig.vertices[0] }];
+        for (let s = 0; s < orig.vertices.length - 1; s++) {
+          const v0 = orig.vertices[s];
+          const v1 = orig.vertices[s + 1];
+          const k = `${i}:${s}`;
+          const ts = segSplits.get(k);
+          const isOv = overlappedSegs.has(k);
+          if ((ts && ts.length > 0) || isOv) {
+            if (curVerts.length >= 2) {
+              const last = curVerts[curVerts.length - 1];
+              curVerts[curVerts.length - 1] = { x: last.x, y: last.y };
+              emitSubPoly(curVerts);
+            }
+            const len = Math.hypot(v1.x - v0.x, v1.y - v0.y);
+            const tEps = splitTol / Math.max(len, 1e-6);
+            const uniqT: number[] = [];
+            if (ts && ts.length > 0) {
+              ts.sort((x, y) => x - y);
+              for (const t of ts) {
+                if (uniqT.length === 0 || t - uniqT[uniqT.length - 1] > tEps) uniqT.push(t);
+              }
+            }
+            const pts: Point2D[] = [{ x: v0.x, y: v0.y }];
+            for (const t of uniqT) {
+              pts.push({ x: v0.x + (v1.x - v0.x) * t, y: v0.y + (v1.y - v0.y) * t });
+            }
+            pts.push({ x: v1.x, y: v1.y });
+            for (let m = 0; m < pts.length - 1; m++) {
+              emitSubPoly([{ x: pts[m].x, y: pts[m].y }, { x: pts[m + 1].x, y: pts[m + 1].y }]);
+            }
+            curVerts = [{ ...v1 }];
+          } else {
+            curVerts.push({ ...v1 });
+          }
+        }
+        if (curVerts.length >= 2) emitSubPoly(curVerts);
+      } else {
+        normalized.push(src[i]);
+      }
+    }
+    return normalized;
+  };
+  const preSplit = splitCollinearOverlaps(items, isStandaloneNearClosed);
+  if (preSplit) {
+    items = preSplit;
+    used = new Uint8Array(items.length);
+    endpoints = items.map((it) => entityEndpoints(it.entity));
+    vertsCache = new Array(items.length).fill(null);
+    isStandaloneNearClosed = computeStandaloneNearClosed(items, endpoints);
+  }
+  const isBridgedByNonLoopPath = (selfIdx: number): boolean => {
+    const epSelf = endpoints[selfIdx]!;
+    const selfGap = dist(epSelf.start, epSelf.end);
+    if (selfGap <= 1e-6) return false;
+    const slSelf = items[selfIdx].sourceLayer;
+    const cands: number[] = [];
+    for (let j = 0; j < items.length; j++) {
+      if (j === selfIdx || isStandaloneNearClosed[j] || items[j].sourceLayer !== slSelf || !endpoints[j]) continue;
+      cands.push(j);
+    }
+    if (cands.length === 0) return false;
+    const visitedHalf = new Uint8Array(items.length * 2);
+    const queue: Array<{ pt: Point2D; prevA: PolylineVertex; prevB: PolylineVertex; edgeIdx: number }> = [];
+    for (const j of cands) {
+      const epJ = endpoints[j]!;
+      const dSS = dist(epSelf.start, epJ.start);
+      const dSE = dist(epSelf.start, epJ.end);
+      const dES = dist(epSelf.end, epJ.start);
+      const dEE = dist(epSelf.end, epJ.end);
+      // 1-edge direct bridge connecting start <-> end (strictly closer to each respective endpoint)
+      if (
+        (dSS <= tolMm && dEE <= tolMm && dSS < dES && dEE < dSE) ||
+        (dSE <= tolMm && dES <= tolMm && dSE < dEE && dES < dSS)
+      ) {
+        return true;
+      }
+      // Multi-edge bridge seed (fully orientation-independent, including distance ties & short seed edges)
+      const seedS = dSS <= tolMm && dSS < dES;
+      const seedE = dSE <= tolMm && dSE < dEE;
+      if (seedS || seedE) {
+        const rawJ = getOpenVerts(j);
+        if (rawJ.length < 2) continue;
+        if (seedS) {
+          visitedHalf[j * 2] = 1;
+          queue.push({ pt: rawJ[rawJ.length - 1], prevA: rawJ[rawJ.length - 2], prevB: rawJ[rawJ.length - 1], edgeIdx: j });
+        }
+        if (seedE) {
+          const revJ = reversePolylineVertices(rawJ);
+          visitedHalf[j * 2 + 1] = 1;
+          queue.push({ pt: revJ[revJ.length - 1], prevA: revJ[revJ.length - 2], prevB: revJ[revJ.length - 1], edgeIdx: j });
+        }
+      }
+    }
+    while (queue.length > 0) {
+      const cur = queue.shift()!;
+      for (const j of cands) {
+        if (j === cur.edgeIdx) continue;
+        const epJ = endpoints[j]!;
+        const dS = dist(cur.pt, epJ.start);
+        const dE = dist(cur.pt, epJ.end);
+        if (dS > tolMm && dE > tolMm) continue;
+        const rawJ = getOpenVerts(j);
+        if (rawJ.length < 2) continue;
+        const tryStep = (useStart: boolean): boolean => {
+          const h = j * 2 + (useStart ? 0 : 1);
+          if (visitedHalf[h]) return false;
+          const walkJ = useStart ? rawJ : reversePolylineVertices(rawJ);
+          const farPt = walkJ[walkJ.length - 1];
+          const exactBridgeTol = Math.min(tolMm, 1e-4);
+          // At an exact vertex-to-vertex straight junction, reject ONLY true exact 180-deg collinear retraces
+          // (`|sin(theta)| <= 1e-6`), so multi-segment / collinearly subdivided sharp exact V-tips pass cleanly!
+          const isExactStraightJunction =
+            dist(cur.pt, walkJ[0]) <= exactBridgeTol &&
+            Math.abs(cur.prevA.bulge ?? 0) < 1e-6 &&
+            Math.abs(walkJ[0].bulge ?? 0) < 1e-6;
+          if (isExactStraightJunction) {
+            const tIn = segTangent(cur.prevA, cur.prevB, true);
+            const tOut = segTangent(walkJ[0], walkJ[1], false);
+            if (tIn && tOut && tIn.x * tOut.x + tIn.y * tOut.y < 0 && Math.abs(tIn.x * tOut.y - tIn.y * tOut.x) <= 1e-6) {
+              return false;
+            }
+          } else if (isCollinearBacktrack(cur.prevA, cur.prevB, walkJ[0], walkJ[1], true)) {
+            return false;
+          }
+          if (dist(farPt, epSelf.end) <= tolMm && dist(farPt, epSelf.end) < dist(farPt, epSelf.start)) {
+            return true;
+          }
+          visitedHalf[h] = 1;
+          queue.push({ pt: farPt, prevA: walkJ[walkJ.length - 2], prevB: farPt, edgeIdx: j });
+          return false;
+        };
+        if (dS <= tolMm && tryStep(true)) return true;
+        if (dE <= tolMm && tryStep(false)) return true;
+      }
+    }
+    return false;
+  };
+
+  let hasBridgedStandalone = false;
+  const unreserved: Array<{ entity: CadEntity; sourceLayer: string }> = [];
+  for (let i = 0; i < items.length; i++) {
+    const ep = endpoints[i];
+    if (!ep) {
+      used[i] = 1;
+      out.push(items[i]);
+      continue;
+    }
+    if (isStandaloneNearClosed[i]) {
+      if (!isBridgedByNonLoopPath(i)) {
+        const selfGap = dist(ep.start, ep.end);
+        used[i] = 1;
+        const ent = items[i].entity;
+        if (closeMicroGapMm <= 0 && selfGap <= 1e-6 && ent.type === 'polyline') {
+          const verts = ent.vertices.slice();
+          if (verts.length > 3 && dist(verts[0], verts[verts.length - 1]) <= 1e-5) verts.pop();
+          out.push({ entity: { ...ent, vertices: verts, closed: true }, sourceLayer: items[i].sourceLayer });
+        } else {
+          // Defer untouched to closeMicroGaps so microGapsClosed is counted identically to standalone contours
+          out.push(items[i]);
+        }
+        continue;
+      }
+      hasBridgedStandalone = true;
+    }
+    unreserved.push(items[i]);
+  }
+  // If any bridged `isStandaloneNearClosed` loop entered Phase 1, run collinear partial-overlap splitting across
+  // `unreserved` so collinear overlaps along its walls are resolved cleanly before DCEL face extraction!
+  if (hasBridgedStandalone && unreserved.length >= 2) {
+    const bridgedSplit = splitCollinearOverlaps(unreserved, null);
+    if (bridgedSplit) {
+      items = bridgedSplit;
+      used = new Uint8Array(items.length);
+      endpoints = items.map((it) => entityEndpoints(it.entity));
+      vertsCache = new Array(items.length).fill(null);
+    } else {
+      items = unreserved;
+      used = new Uint8Array(items.length);
+      endpoints = items.map((it) => entityEndpoints(it.entity));
+      vertsCache = new Array(items.length).fill(null);
+    }
+  } else {
+    items = unreserved;
+    used = new Uint8Array(items.length);
+    endpoints = items.map((it) => entityEndpoints(it.entity));
+    vertsCache = new Array(items.length).fill(null);
+  }
+  const byLayer = new Map<string, number[]>();
+  for (let i = 0; i < items.length; i++) {
+    const sl = items[i].sourceLayer;
+    const arr = byLayer.get(sl);
+    if (arr) arr.push(i);
+    else byLayer.set(sl, [i]);
+  }
+
+  // Track duplicate-group IDs discovered in Phase 1b so Phase 2 can NEVER fuse two known geometric duplicates
+  // (e.g. mixed Arc + sampled Polyline/Bezier Spline) into a bogus self-intersecting closed hairpin!
+  const dupGroupId = new Int32Array(items.length).fill(-1);
+
+  // PHASE 1: Order-independent planar DCEL minimal-face extraction per connected 2-edge-connected component!
+  // 1. Collapse geometrically identical parallel duplicates (keeping 1 canonical edge per physical curve).
+  // 2. Iteratively peel degree-1 dangling stems AND Tarjan graph bridges (so stems/bridges never steal loops).
+  // 3. Process each remaining 2-edge-connected component independently (dead components NEVER abort valid ones!).
+  // 4. Trace DCEL half-edge faces turning sharpest-CW (`predecessor` in CCW-sorted outgoing list), decompose any
+  //    vertex-pinched walks into simple sub-cycles, and emit every bounded CCW face (`signedArea > 1e-3`) plus
+  //    symmetric zero-area self-intersecting bowties (repaired cleanly downstream by `repairSelfIntersections`).
+  //    Shared edges between adjacent boxes are naturally traversed once per side -> BOTH boxes stay closed CUT!
+  for (const [sourceLayer, layerIdxs] of byLayer.entries()) {
+    const active = layerIdxs.filter((idx) => !used[idx]);
+    if (active.length < 2) continue;
+
+    // 1a. Build 2-tier exact-first vertex clusters:
+    // Tier 1 merges exact CAD junctions (<= 1e-4 mm) first so fine features smaller than `tolMm`
+    // (e.g. R=0.1 mm split quarter-arc end caps or 0.12 mm narrow slots under tolMm=0.15 mm) NEVER
+    // falsely collapse into self-loops; Tier 2 then bridges genuinely open degree-1 gaps within `tolMm`.
+    const exactTol = Math.min(tolMm, 1e-4);
+    const clusterPts: Point2D[] = [];
+    const edgeU = new Map<number, number>();
+    const edgeV = new Map<number, number>();
+    const findOrAddExact = (p: Point2D): number => {
+      for (let c = 0; c < clusterPts.length; c++) {
+        if (dist(clusterPts[c], p) <= exactTol) return c;
+      }
+      const id = clusterPts.length;
+      clusterPts.push(p);
+      return id;
+    };
+    for (const idx of active) {
+      const ep = endpoints[idx]!;
+      edgeU.set(idx, findOrAddExact(ep.start));
+      edgeV.set(idx, findOrAddExact(ep.end));
+    }
+    // Track canonical snapped coordinate for any Tier-2 fuzzy-merged cluster so all half-edges meeting at a
+    // bridged multi-way/T-junction share the EXACT same vertex coordinate (preventing spurious overlaps in Step 7!).
+    const clusterSnapPt: Array<Point2D | null> = new Array(clusterPts.length).fill(null);
+    if (tolMm > exactTol) {
+      // Compute immutable Tier-1 `exactClosed[]` on the exact-tier physical 2-core:
+      // 1) collapse exact-tier parallel duplicates so a duplicated open wall tip stays deg=1;
+      // 2) peel exact-tier degree-1 dangling stems so stemmed fuzzy corners stay open for Tier-2 gap bridging;
+      // 3) mark a Tier-1 cluster `exactClosed = 1` iff its remaining exact 2-core degree >= 2 (protecting fine
+      //    exact features like R=0.1 mm split quarter-arc caps while allowing fuzzy 4-way/T-junctions to cluster!).
+      const exactPairBuckets = new Map<string, number[]>();
+      const exactCanonEdges: number[] = [];
+      for (const idx of active) {
+        const u = edgeU.get(idx)!;
+        const v = edgeV.get(idx)!;
+        if (u === v) continue;
+        const key = u < v ? `${u}:${v}` : `${v}:${u}`;
+        let bucket = exactPairBuckets.get(key);
+        if (!bucket) {
+          bucket = [idx];
+          exactPairBuckets.set(key, bucket);
+          exactCanonEdges.push(idx);
+          continue;
+        }
+        let isDup = false;
+        for (const cIdx of bucket) {
+          if (areParallelDuplicateEdges(cIdx, idx)) {
+            isDup = true;
+            break;
+          }
+        }
+        if (!isDup) {
+          bucket.push(idx);
+          exactCanonEdges.push(idx);
+        }
+      }
+      const exactCoreEdges = new Set<number>(exactCanonEdges);
+      const exactAdj = new Map<number, Set<number>>();
+      for (const idx of exactCoreEdges) {
+        const u = edgeU.get(idx)!;
+        const v = edgeV.get(idx)!;
+        if (!exactAdj.has(u)) exactAdj.set(u, new Set());
+        if (!exactAdj.has(v)) exactAdj.set(v, new Set());
+        exactAdj.get(u)!.add(idx);
+        exactAdj.get(v)!.add(idx);
+      }
+      // Compute plain exact-topology 2-core (peeling ONLY exact degree-1 nodes without near-duplicate collapsing)
+      // so edges belonging to an exact closed cycle (e.g. narrow 0.04 mm wedge tips or fine exact slots) are
+      // NEVER falsely grouped as near-duplicate stems and peeled away!
+      const exactTwoCoreEdges = new Set<number>(exactCoreEdges);
+      const exactDegTmp = new Map<number, number>();
+      for (const [node, inc] of exactAdj.entries()) exactDegTmp.set(node, inc.size);
+      const twoCoreQueue: number[] = [];
+      for (const [node, deg] of exactDegTmp.entries()) {
+        if (deg === 1) twoCoreQueue.push(node);
+      }
+      while (twoCoreQueue.length > 0) {
+        const node = twoCoreQueue.pop()!;
+        if ((exactDegTmp.get(node) ?? 0) !== 1) continue;
+        for (const eIdx of exactAdj.get(node) ?? []) {
+          if (!exactTwoCoreEdges.has(eIdx)) continue;
+          exactTwoCoreEdges.delete(eIdx);
+          const u = edgeU.get(eIdx)!;
+          const v = edgeV.get(eIdx)!;
+          const other = u === node ? v : u;
+          exactDegTmp.set(node, 0);
+          const nd = (exactDegTmp.get(other) ?? 0) - 1;
+          exactDegTmp.set(other, nd);
+          if (nd === 1) twoCoreQueue.push(other);
+        }
+      }
+      const isSharpExactVTipPair = (eA: number, eB: number): boolean => {
+        const uA = edgeU.get(eA)!;
+        const vA = edgeV.get(eA)!;
+        const uB = edgeU.get(eB)!;
+        const vB = edgeV.get(eB)!;
+        let otherA = -1;
+        let otherB = -1;
+        if (uA === uB) { otherA = vA; otherB = vB; }
+        else if (uA === vB) { otherA = vA; otherB = uB; }
+        else if (vA === uB) { otherA = uA; otherB = vB; }
+        else if (vA === vB) { otherA = uA; otherB = uB; }
+        return (
+          otherA >= 0 &&
+          otherB >= 0 &&
+          otherA !== otherB &&
+          (exactAdj.get(otherA)?.size ?? 0) >= 2 &&
+          (exactAdj.get(otherB)?.size ?? 0) >= 2
+        );
+      };
+      // Group physically near-duplicate open edges (e.g. jittered double-stroked stems whose endpoints differ by
+      // > exactTol but <= tolMm) so their tips cannot qualify each other as independent fuzzy neighbors during
+      // Tier-1 dead-end peeling, while preserving exact closed cycles and sharp V-tip boundary wedges!
+      const physDupGroup = new Map<number, number>();
+      const physGroupMembers = new Map<number, number[]>();
+      const physGrid = new Map<string, number[]>();
+      const physCell = Math.max(tolMm * 2, 1.0);
+      const edgeMid = new Map<number, Point2D>();
+      for (const idx of exactCanonEdges) {
+        physDupGroup.set(idx, idx);
+        physGroupMembers.set(idx, [idx]);
+        const ep = endpoints[idx]!;
+        const mid = { x: (ep.start.x + ep.end.x) * 0.5, y: (ep.start.y + ep.end.y) * 0.5 };
+        edgeMid.set(idx, mid);
+        const gx = Math.floor(mid.x / physCell);
+        const gy = Math.floor(mid.y / physCell);
+        const key = `${gx},${gy}`;
+        const cell = physGrid.get(key);
+        if (cell) cell.push(idx);
+        else physGrid.set(key, [idx]);
+      }
+      const findPhysRep = (e: number): number => {
+        let r = e;
+        while (physDupGroup.get(r)! !== r) r = physDupGroup.get(r)!;
+        let c = e;
+        while (c !== r) {
+          const nxt = physDupGroup.get(c)!;
+          physDupGroup.set(c, r);
+          c = nxt;
+        }
+        return r;
+      };
+      for (const a of exactCanonEdges) {
+        if (exactTwoCoreEdges.has(a)) continue;
+        const epA = endpoints[a]!;
+        const midA = edgeMid.get(a)!;
+        const gx = Math.floor(midA.x / physCell);
+        const gy = Math.floor(midA.y / physCell);
+        for (let dx = -1; dx <= 1; dx++) {
+          for (let dy = -1; dy <= 1; dy++) {
+            const cell = physGrid.get(`${gx + dx},${gy + dy}`);
+            if (!cell) continue;
+            for (const b of cell) {
+              if (b <= a || exactTwoCoreEdges.has(b)) continue;
+              const ra = findPhysRep(a);
+              const rb = findPhysRep(b);
+              if (ra === rb) continue;
+              const epB = endpoints[b]!;
+              const fwd = dist(epA.start, epB.start) <= tolMm && dist(epA.end, epB.end) <= tolMm;
+              const rev = dist(epA.start, epB.end) <= tolMm && dist(epA.end, epB.start) <= tolMm;
+              if (!fwd && !rev) continue;
+              if (!areParallelDuplicateEdges(a, b)) continue;
+              const mA = physGroupMembers.get(ra)!;
+              const mB = physGroupMembers.get(rb)!;
+              let sharpVConflict = false;
+              for (const ea of mA) {
+                for (const eb of mB) {
+                  if (isSharpExactVTipPair(ea, eb)) {
+                    sharpVConflict = true;
+                    break;
+                  }
+                }
+                if (sharpVConflict) break;
+              }
+              if (sharpVConflict) continue;
+              physDupGroup.set(rb, ra);
+              mA.push(...mB);
+              physGroupMembers.delete(rb);
+            }
+          }
+        }
+      }
+      for (const idx of exactCanonEdges) physDupGroup.set(idx, findPhysRep(idx));
+
+      const nodeDistinctGroupInfo = (node: number): { count: number; singleGroup: number } => {
+        const inc = exactAdj.get(node);
+        if (!inc || inc.size === 0) return { count: 0, singleGroup: -1 };
+        let g1 = -1;
+        let cnt = 0;
+        for (const eIdx of inc) {
+          const g = physDupGroup.get(eIdx)!;
+          if (g1 < 0) {
+            g1 = g;
+            cnt = 1;
+          } else if (g !== g1) {
+            cnt = 2;
+            break;
+          }
+        }
+        return { count: cnt, singleGroup: g1 };
+      };
+
+      // Peel ONLY true unbridgeable dead-end stems (tips with 1 distinct physical edge group and NO other active
+      // Tier-1 cluster within `tolMm` carrying an edge from a DIFFERENT physical group), stopping immediately at
+      // fuzzy gap endpoints so interior exact corners stay `exactClosed = 1` while isolated & jittered-duplicate
+      // dangling stems are stripped completely before Tier-2 clustering!
+      const hasFuzzyNeighborOutsideGroup = (node: number, singleGroup: number, excludeOthers: Set<number>): boolean => {
+        const pt = clusterPts[node];
+        for (const [c, incC] of exactAdj.entries()) {
+          if (c === node || excludeOthers.has(c) || incC.size === 0) continue;
+          if (dist(pt, clusterPts[c]) > tolMm) continue;
+          for (const eC of incC) {
+            if (physDupGroup.get(eC)! !== singleGroup) return true;
+          }
+        }
+        return false;
+      };
+      let peeledExact = true;
+      while (peeledExact) {
+        peeledExact = false;
+        for (const [node, inc] of exactAdj.entries()) {
+          if (inc.size === 0) continue;
+          const info = nodeDistinctGroupInfo(node);
+          if (info.count === 1) {
+            const incList = Array.from(inc);
+            const excludeOthers = new Set<number>();
+            for (const eIdx of incList) {
+              const u = edgeU.get(eIdx)!;
+              const v = edgeV.get(eIdx)!;
+              excludeOthers.add(u === node ? v : u);
+            }
+            if (hasFuzzyNeighborOutsideGroup(node, info.singleGroup, excludeOthers)) continue;
+            for (const eIdx of incList) {
+              const u = edgeU.get(eIdx)!;
+              const v = edgeV.get(eIdx)!;
+              const other = u === node ? v : u;
+              inc.delete(eIdx);
+              exactAdj.get(other)?.delete(eIdx);
+              exactCoreEdges.delete(eIdx);
+            }
+            peeledExact = true;
+          }
+        }
+      }
+
+      const coreNodes = new Uint8Array(clusterPts.length);
+      const exactClosed = new Uint8Array(clusterPts.length);
+      const exactAnchor: Array<Point2D | null> = new Array(clusterPts.length).fill(null);
+      const nodeExactDeg = new Int32Array(clusterPts.length);
+      for (const [node, inc] of exactAdj.entries()) {
+        if (inc.size >= 1) {
+          coreNodes[node] = 1;
+          const groups = new Set<number>();
+          for (const eIdx of inc) groups.add(physDupGroup.get(eIdx)!);
+          nodeExactDeg[node] = groups.size;
+          if (groups.size >= 2) {
+            exactClosed[node] = 1;
+            exactAnchor[node] = clusterPts[node];
+          }
+        }
+      }
+
+      // Classify whether each open tip is branch-rooted (walking along `deg === 2` reaches a `deg >= 3` branch
+      // vertex rather than another open tip, e.g. an attached dangling stem or internal rib)
+      const isBranchRootedTip = new Uint8Array(clusterPts.length);
+      for (let c = 0; c < clusterPts.length; c++) {
+        if (!coreNodes[c] || exactClosed[c]) continue;
+        let prev = -1;
+        let cur = c;
+        const limit = exactAdj.size + 1;
+        for (let step = 0; step < limit; step++) {
+          if (cur !== c) {
+            if (nodeExactDeg[cur] >= 3) {
+              isBranchRootedTip[c] = 1;
+              break;
+            }
+            if (nodeExactDeg[cur] !== 2) break;
+          }
+          let nextNode = -1;
+          for (const eIdx of exactAdj.get(cur) ?? []) {
+            const u = edgeU.get(eIdx)!;
+            const v = edgeV.get(eIdx)!;
+            const nb = u === cur ? v : u;
+            if (nb !== prev) {
+              nextNode = nb;
+              break;
+            }
+          }
+          if (nextNode < 0) break;
+          prev = cur;
+          cur = nextNode;
+        }
+      }
+
+      // Compute exact connected components & per-component distinct physical open-tip end counts on `exactCoreEdges`.
+      // Two open tips in a component belong to the same physical tip class ONLY if they share the same `physDupGroup`,
+      // lie within `tolMm` of each other, and are NOT opposite endpoints of the same edge — so an isolated single-edge
+      // segment gets `compOpenCount = 2` while jittered duplicate tips of an attached stem get `compOpenCount = 1`!
+      const compId = new Int32Array(clusterPts.length).fill(-1);
+      const compOpenCount: number[] = [];
+      const openTipClassId = new Int32Array(clusterPts.length).fill(-1);
+      let nextTipClass = 0;
+      let nextComp = 0;
+      const nodesShareEdge = (a: number, b: number): boolean => {
+        for (const eIdx of exactAdj.get(a) ?? []) {
+          const u = edgeU.get(eIdx)!;
+          const v = edgeV.get(eIdx)!;
+          if ((u === a && v === b) || (u === b && v === a)) return true;
+        }
+        return false;
+      };
+      for (let c = 0; c < clusterPts.length; c++) {
+        if (!coreNodes[c] || compId[c] >= 0) continue;
+        const cid = nextComp++;
+        const compOpenNodes: number[] = [];
+        const cq: number[] = [c];
+        compId[c] = cid;
+        while (cq.length > 0) {
+          const cur = cq.shift()!;
+          if (!exactClosed[cur]) compOpenNodes.push(cur);
+          for (const eIdx of exactAdj.get(cur) ?? []) {
+            const u = edgeU.get(eIdx)!;
+            const v = edgeV.get(eIdx)!;
+            const nxt = u === cur ? v : u;
+            if (compId[nxt] < 0) {
+              compId[nxt] = cid;
+              cq.push(nxt);
+            }
+          }
+        }
+        const classReps: Array<{ node: number; group: number; classId: number }> = [];
+        for (const u of compOpenNodes) {
+          const gU = nodeDistinctGroupInfo(u).singleGroup;
+          let matched = -1;
+          for (const rep of classReps) {
+            if (rep.group === gU && dist(clusterPts[u], clusterPts[rep.node]) <= tolMm && !nodesShareEdge(u, rep.node)) {
+              matched = rep.classId;
+              break;
+            }
+          }
+          if (matched >= 0) {
+            openTipClassId[u] = matched;
+          } else {
+            const tc = nextTipClass++;
+            openTipClassId[u] = tc;
+            classReps.push({ node: u, group: gU, classId: tc });
+          }
+        }
+        compOpenCount.push(classReps.length);
+      }
+      const openTipClassClosed = new Uint8Array(nextTipClass);
+
+      // Union-Find over Tier-1 component IDs tracking live merged connected components during Tier-2 clustering
+      const mergedCompParent = Array.from({ length: nextComp }, (_, i) => i);
+      const findMergedComp = (c: number): number => {
+        while (mergedCompParent[c] !== c) {
+          mergedCompParent[c] = mergedCompParent[mergedCompParent[c]];
+          c = mergedCompParent[c];
+        }
+        return c;
+      };
+      const unionMergedComps = (c1: number, c2: number): void => {
+        const r1 = findMergedComp(c1);
+        const r2 = findMergedComp(c2);
+        if (r1 !== r2) mergedCompParent[r1] = r2;
+      };
+
+      // Check whether walking from an open tip along unbranched `deg === 2` vertices in `exactCoreEdges`
+      // directly reaches `targetExact` (protecting adjacent micro-notches & split-arc fillets from pinch-off!).
+      const sameDeg2Chain = (openTip: number, targetExact: number): boolean => {
+        let prev = -1;
+        let cur = openTip;
+        const limit = exactAdj.size + 1;
+        for (let step = 0; step < limit; step++) {
+          if (cur !== openTip) {
+            if (cur === targetExact) return true;
+            if (nodeExactDeg[cur] !== 2) return false;
+          }
+          let nextNode = -1;
+          for (const eIdx of exactAdj.get(cur) ?? []) {
+            const u = edgeU.get(eIdx)!;
+            const v = edgeV.get(eIdx)!;
+            const nb = u === cur ? v : u;
+            if (nb !== prev) {
+              nextNode = nb;
+              break;
+            }
+          }
+          if (nextNode < 0) return false;
+          prev = cur;
+          cur = nextNode;
+        }
+        return false;
+      };
+
+      const chordCrossesExactNode = (fuzzyPts: Point2D[], exNode: number): boolean => {
+        const exPt = clusterPts[exNode];
+        for (let i = 0; i < fuzzyPts.length; i++) {
+          for (let j = i + 1; j < fuzzyPts.length; j++) {
+            const pa = fuzzyPts[i];
+            const pb = fuzzyPts[j];
+            if (pointToSegDist(exPt, pa, pb).d <= exactTol) return true;
+            for (const eIdx of exactAdj.get(exNode) ?? []) {
+              const p1 = clusterPts[edgeU.get(eIdx)!];
+              const p2 = clusterPts[edgeV.get(eIdx)!];
+              if (segIntersectPoint(pa, pb, p1, p2)) return true;
+            }
+          }
+        }
+        return false;
+      };
+
+      // Geometric multi-rib T-junction check: allow an already-closed fuzzy cluster to snap onto an `exactClosed`
+      // vertex without chord crossing ONLY when `exNode` is a collinear 180-deg wall split vertex AND every open tip
+      // in the fuzzy cluster is ALREADY connected into the same live merged component as `exNode` (supporting both
+      // attached and exploded V-brace ribs while NEVER welding separate rotated parts!) and approaches non-parallel
+      // INTO the wall toward `exNode`!
+      const isCollinearSplitWithInboundRibs = (exNode: number, fzOpenTips: number[]): boolean => {
+        if (nodeExactDeg[exNode] !== 2 || fzOpenTips.length < 2) return false;
+        const exMc = findMergedComp(compId[exNode]);
+        const exDirs: Array<{ x: number; y: number }> = [];
+        const seenG = new Set<number>();
+        const exPt = clusterPts[exNode];
+        for (const eIdx of exactAdj.get(exNode) ?? []) {
+          const g = physDupGroup.get(eIdx)!;
+          if (seenG.has(g)) continue;
+          seenG.add(g);
+          const raw = getOpenVerts(eIdx);
+          if (raw.length < 2) return false;
+          const u = edgeU.get(eIdx)!;
+          const oriented = u === exNode ? raw : reversePolylineVertices(raw);
+          const t = segTangent(oriented[0], oriented[1], false);
+          if (!t) return false;
+          exDirs.push(t);
+        }
+        if (exDirs.length !== 2) return false;
+        if (exDirs[0].x * exDirs[1].x + exDirs[0].y * exDirs[1].y > -0.995) return false;
+        const wallDir = exDirs[0];
+        for (const tip of fzOpenTips) {
+          if (findMergedComp(compId[tip]) !== exMc) return false;
+          const tipPt = clusterPts[tip];
+          const toX = exPt.x - tipPt.x;
+          const toY = exPt.y - tipPt.y;
+          const toLen = Math.hypot(toX, toY);
+          if (toLen < 1e-9) continue;
+          const ux = toX / toLen;
+          const uy = toY / toLen;
+          const inc = exactAdj.get(tip);
+          if (!inc || inc.size === 0) return false;
+          const eIdx = inc.values().next().value!;
+          const raw = getOpenVerts(eIdx);
+          if (raw.length < 2) return false;
+          const v = edgeV.get(eIdx)!;
+          const arriving = v === tip ? raw : reversePolylineVertices(raw);
+          const ribIn = segTangent(arriving[arriving.length - 2], arriving[arriving.length - 1], true);
+          if (!ribIn) return false;
+          const crossWall = Math.abs(wallDir.x * ribIn.y - wallDir.y * ribIn.x);
+          const towardEx = ribIn.x * ux + ribIn.y * uy;
+          if (crossWall <= 0.25 || towardEx <= 0.25) return false;
+        }
+        return true;
+      };
+
+      const parent = Array.from({ length: clusterPts.length }, (_, i) => i);
+      const clusterMembers: Point2D[][] = clusterPts.map((pt) => [pt]);
+      const clusterPhysGroups: Array<Set<number>> = Array.from({ length: clusterPts.length }, (_, i) => {
+        const gs = new Set<number>();
+        for (const eIdx of exactAdj.get(i) ?? []) gs.add(physDupGroup.get(eIdx)!);
+        return gs;
+      });
+      const clusterCompIds: Array<Set<number>> = Array.from({ length: clusterPts.length }, (_, i) =>
+        compId[i] >= 0 ? new Set([compId[i]]) : new Set(),
+      );
+      const clusterOpenTips: number[][] = Array.from({ length: clusterPts.length }, (_, i) =>
+        coreNodes[i] && !exactClosed[i] ? [i] : [],
+      );
+      const clusterExactNodes: number[][] = Array.from({ length: clusterPts.length }, (_, i) =>
+        exactClosed[i] ? [i] : [],
+      );
+      const findRoot = (x: number): number => {
+        while (parent[x] !== x) {
+          parent[x] = parent[parent[x]];
+          x = parent[x];
+        }
+        return x;
+      };
+      const clusterMergedComp = (r: number): number => {
+        for (const cid of clusterCompIds[r]) return findMergedComp(cid);
+        return -1;
+      };
+      // Build edge-pair set from remaining core edges so fuzzy merging never collapses a core edge into a self-loop
+      const activePairs = new Set<string>();
+      const pairKey = (a: number, b: number) => (a < b ? `${a}:${b}` : `${b}:${a}`);
+      for (const idx of exactCoreEdges) {
+        const u = edgeU.get(idx)!;
+        const v = edgeV.get(idx)!;
+        if (u !== v) activePairs.add(pairKey(u, v));
+      }
+      // Consider only remaining core Tier-1 cluster pairs within `tolMm`, merging whenever at least one side
+      // is NOT already exact-closed, no core edge collapses into a self-loop, and diameter <= `tolMm`!
+      const merges: Array<{ a: number; b: number; d: number; prio: number; k0: number; k1: number; k2: number; k3: number }> = [];
+      for (let a = 0; a < clusterPts.length; a++) {
+        if (!coreNodes[a]) continue;
+        for (let b = a + 1; b < clusterPts.length; b++) {
+          if (!coreNodes[b]) continue;
+          if (exactClosed[a] && exactClosed[b]) continue;
+          const d = dist(clusterPts[a], clusterPts[b]);
+          if (d > tolMm) continue;
+          let prio = 3;
+          if (!exactClosed[a] && !exactClosed[b]) {
+            if (compId[a] === compId[b]) {
+              prio = 0; // Same-component open+open gap (highest priority!)
+            } else if (
+              compOpenCount[compId[a]] >= 2 &&
+              compOpenCount[compId[b]] >= 2 &&
+              !isBranchRootedTip[a] &&
+              !isBranchRootedTip[b]
+            ) {
+              prio = 1; // Multi-gap non-branch-rooted cross-component open+open (exploded grids & multi-gap contours!)
+            } else {
+              prio = 2; // Branch-rooted or solo-tip cross-component open+open (attached dangling stems / T-frames)
+            }
+          }
+          const pa = clusterPts[a];
+          const pb = clusterPts[b];
+          const aFirst = pa.x < pb.x - 1e-9 || (Math.abs(pa.x - pb.x) <= 1e-9 && pa.y <= pb.y);
+          const pLo = aFirst ? pa : pb;
+          const pHi = aFirst ? pb : pa;
+          merges.push({ a, b, d, prio, k0: pLo.x, k1: pLo.y, k2: pHi.x, k3: pHi.y });
+        }
+      }
+      merges.sort((x, y) => {
+        if (x.prio !== y.prio) return x.prio - y.prio;
+        if (Math.abs(x.d - y.d) > 1e-9) return x.d - y.d;
+        if (Math.abs(x.k0 - y.k0) > 1e-9) return x.k0 - y.k0;
+        if (Math.abs(x.k1 - y.k1) > 1e-9) return x.k1 - y.k1;
+        if (Math.abs(x.k2 - y.k2) > 1e-9) return x.k2 - y.k2;
+        return x.k3 - y.k3;
+      });
+      // General N-component cycle check for cross-component solo stems (`mcStem !== mcTarget`):
+      // returns true iff the multigraph of currently valid cross-component candidate merges contains
+      // a simple component path from `mcStem` to `mcTarget` that leaves `mcStem` at a distinct junction
+      // (`rFrom !== stemR`), enters `mcTarget` at a distinct junction (`rTo !== targetR`), never reuses an
+      // entry junction on an intermediate component, and uses strictly disjoint unclosed `openTipClassId` sets!
+      // Any N-component closed ring (2-box, 3-box, 4-box, loose-bar rings, etc.) has an alternate path and closes
+      // cleanly, while any solo stem, open chain, or tree of stems pointing at separate boxes stays blocked!
+      const hasAlternateComponentPath = (stemR: number, targetR: number, allowEmptyBase = false): boolean => {
+        const mcStem = clusterMergedComp(stemR);
+        const mcTarget = clusterMergedComp(targetR);
+        if (mcStem < 0 || mcTarget < 0 || mcStem === mcTarget) return false;
+        const baseTipClasses = new Set<number>();
+        for (const tip of clusterOpenTips[stemR]) {
+          const tc = openTipClassId[tip];
+          if (tc >= 0 && !openTipClassClosed[tc]) baseTipClasses.add(tc);
+        }
+        for (const tip of clusterOpenTips[targetR]) {
+          const tc = openTipClassId[tip];
+          if (tc >= 0 && !openTipClassClosed[tc]) baseTipClasses.add(tc);
+        }
+        if (!allowEmptyBase && baseTipClasses.size === 0) return false;
+
+        interface CompEdge {
+          toMc: number;
+          rFrom: number;
+          rTo: number;
+          tipClasses: number[];
+        }
+        const compAdj = new Map<number, CompEdge[]>();
+        const seenRootPair = new Set<string>();
+        const addEdge = (fromMc: number, toMc: number, rFrom: number, rTo: number, tipClasses: number[]) => {
+          let list = compAdj.get(fromMc);
+          if (!list) {
+            list = [];
+            compAdj.set(fromMc, list);
+          }
+          list.push({ toMc, rFrom, rTo, tipClasses });
+        };
+
+        for (const cand of merges) {
+          const r1 = findRoot(cand.a);
+          const r2 = findRoot(cand.b);
+          if (r1 === r2) continue;
+          if (exactClosed[r1] && exactClosed[r2]) continue;
+          const rk = pairKey(r1, r2);
+          if (seenRootPair.has(rk) || activePairs.has(rk)) continue;
+          seenRootPair.add(rk);
+          const m1 = clusterMergedComp(r1);
+          const m2 = clusterMergedComp(r2);
+          if (m1 < 0 || m2 < 0 || m1 === m2) continue;
+          if ((r1 === stemR && r2 === targetR) || (r1 === targetR && r2 === stemR)) continue;
+          let okDiam = true;
+          for (const pa of clusterMembers[r1]) {
+            for (const pb of clusterMembers[r2]) {
+              if (dist(pa, pb) > tolMm) {
+                okDiam = false;
+                break;
+              }
+            }
+            if (!okDiam) break;
+          }
+          if (!okDiam) continue;
+          const tcSet = new Set<number>();
+          let overlapsBase = false;
+          for (const tip of clusterOpenTips[r1]) {
+            const tc = openTipClassId[tip];
+            if (tc >= 0 && !openTipClassClosed[tc]) {
+              if (baseTipClasses.has(tc)) {
+                overlapsBase = true;
+                break;
+              }
+              tcSet.add(tc);
+            }
+          }
+          if (overlapsBase) continue;
+          for (const tip of clusterOpenTips[r2]) {
+            const tc = openTipClassId[tip];
+            if (tc >= 0 && !openTipClassClosed[tc]) {
+              if (baseTipClasses.has(tc)) {
+                overlapsBase = true;
+                break;
+              }
+              tcSet.add(tc);
+            }
+          }
+          if (overlapsBase || tcSet.size === 0) continue;
+          const tipClasses = Array.from(tcSet);
+          addEdge(m1, m2, r1, r2, tipClasses);
+          addEdge(m2, m1, r2, r1, tipClasses);
+        }
+
+        if (!compAdj.has(mcStem) || !compAdj.has(mcTarget)) return false;
+
+        const visitedComps = new Set<number>([mcStem]);
+        const usedTipClasses = new Set<number>(baseTipClasses);
+        let visits = 0;
+        const MAX_VISITS = 2048;
+        const dfs = (curMc: number, enteredAt: number): boolean => {
+          if (++visits > MAX_VISITS) return false;
+          const edges = compAdj.get(curMc);
+          if (!edges) return false;
+          for (const e of edges) {
+            if (e.rFrom === enteredAt) continue;
+            if (e.toMc === mcTarget && e.rTo === targetR) continue;
+            if (visitedComps.has(e.toMc)) continue;
+            let conflict = false;
+            for (const tc of e.tipClasses) {
+              if (usedTipClasses.has(tc)) {
+                conflict = true;
+                break;
+              }
+            }
+            if (conflict) continue;
+            if (e.toMc === mcTarget) return true;
+            visitedComps.add(e.toMc);
+            for (const tc of e.tipClasses) usedTipClasses.add(tc);
+            if (dfs(e.toMc, e.rTo)) return true;
+            for (const tc of e.tipClasses) usedTipClasses.delete(tc);
+            visitedComps.delete(e.toMc);
+          }
+          return false;
+        };
+        return dfs(mcStem, stemR);
+      };
+      const isCrossCompSoloStem = (stemR: number, targetR: number): boolean => {
+        if (exactClosed[stemR] || clusterPhysGroups[stemR].size !== 1 || clusterOpenTips[stemR].length === 0) return false;
+        const tip = clusterOpenTips[stemR][0];
+        if (!isBranchRootedTip[tip]) return false;
+        const mcStem = clusterMergedComp(stemR);
+        const mcTarget = clusterMergedComp(targetR);
+        if (mcStem < 0 || mcTarget < 0 || mcStem === mcTarget) return false;
+        return !hasAlternateComponentPath(stemR, targetR);
+      };
+      const tryExecuteMerge = (m: (typeof merges)[number], prio3Stage: 0 | 1 | 2): boolean => {
+        const ra = findRoot(m.a);
+        const rb = findRoot(m.b);
+        if (ra === rb) return false;
+        if (exactClosed[ra] && exactClosed[rb]) return false;
+        if (activePairs.has(pairKey(ra, rb))) return false;
+        if (prio3Stage > 0 && exactClosed[ra] !== exactClosed[rb]) {
+          const fzR = exactClosed[ra] ? rb : ra;
+          if (prio3Stage === 1 && clusterPhysGroups[fzR].size >= 2) return false;
+          if (prio3Stage === 2 && clusterPhysGroups[fzR].size < 2) return false;
+        }
+        // Block a branch-rooted dangling stem from merging into an already-closed cluster on a DIFFERENT merged
+        // component unless there exist >= 2 symmetric independent cut-crossing bridges between those two components!
+        if (clusterPhysGroups[rb].size >= 2 && isCrossCompSoloStem(ra, rb)) return false;
+        if (clusterPhysGroups[ra].size >= 2 && isCrossCompSoloStem(rb, ra)) return false;
+        // Block an already-closed fuzzy cluster (clusterPhysGroups.size >= 2) from being swallowed into a nearby
+        // `exactClosed` vertex UNLESS a fuzzy chord crosses the exact node OR `exNode` is a 180-deg straight wall
+        // split vertex with same-merged-component inbound ribs!
+        if (exactClosed[ra] !== exactClosed[rb]) {
+          const exR = exactClosed[ra] ? ra : rb;
+          const fzR = exactClosed[ra] ? rb : ra;
+          if (clusterPhysGroups[fzR].size >= 2) {
+            let blockedByDeg2Chain = false;
+            for (const tip of clusterOpenTips[fzR]) {
+              for (const exNode of clusterExactNodes[exR]) {
+                if (sameDeg2Chain(tip, exNode)) {
+                  blockedByDeg2Chain = true;
+                  break;
+                }
+              }
+              if (blockedByDeg2Chain) break;
+            }
+            if (blockedByDeg2Chain) return false;
+            let allowedJunction = false;
+            const isConvergingBranchRibsToExactCorner = (exNode: number, fzOpenTips: number[]): boolean => {
+              if (fzOpenTips.length < 2) return false;
+              const exPt = clusterPts[exNode];
+              const exMc = findMergedComp(compId[exNode]);
+              const tier1Comps = new Set<number>();
+              let allSameMergedComp = true;
+              for (const tip of fzOpenTips) {
+                if (!isBranchRootedTip[tip]) return false;
+                tier1Comps.add(compId[tip]);
+                if (findMergedComp(compId[tip]) !== exMc) allSameMergedComp = false;
+              }
+              if (!allSameMergedComp && tier1Comps.size < 2) return false;
+              const inSameAssembly = allSameMergedComp || hasAlternateComponentPath(fzR, exR, true);
+              const perpTol = Math.min(tolMm * 0.1, 0.01);
+              for (const tip of fzOpenTips) {
+                const tipPt = clusterPts[tip];
+                const toX = exPt.x - tipPt.x;
+                const toY = exPt.y - tipPt.y;
+                const toLen = Math.hypot(toX, toY);
+                if (toLen < 1e-9) continue;
+                const inc = exactAdj.get(tip);
+                if (!inc || inc.size === 0) return false;
+                const eIdx = inc.values().next().value!;
+                const raw = getOpenVerts(eIdx);
+                if (raw.length < 2) return false;
+                const v = edgeV.get(eIdx)!;
+                const arriving = v === tip ? raw : reversePolylineVertices(raw);
+                const ribIn = segTangent(arriving[arriving.length - 2], arriving[arriving.length - 1], true);
+                if (!ribIn) return false;
+                const towardEx = ribIn.x * (toX / toLen) + ribIn.y * (toY / toLen);
+                if (inSameAssembly) {
+                  if (towardEx <= 0.7) return false;
+                } else {
+                  // Cross-component snap into an unconnected exact corner: require every converging rib to aim
+                  // strictly along its own line directly through `exPt` so separate nearby 2-part assemblies
+                  // can NEVER be yanked onto an unrelated closed part!
+                  const perpToEx = Math.abs(ribIn.x * toY - ribIn.y * toX);
+                  if (towardEx <= 0.98 || perpToEx > perpTol) return false;
+                }
+              }
+              return true;
+            };
+            for (const exNode of clusterExactNodes[exR]) {
+              if (
+                chordCrossesExactNode(clusterMembers[fzR], exNode) ||
+                isCollinearSplitWithInboundRibs(exNode, clusterOpenTips[fzR]) ||
+                isConvergingBranchRibsToExactCorner(exNode, clusterOpenTips[fzR])
+              ) {
+                allowedJunction = true;
+                break;
+              }
+            }
+            if (!allowedJunction) return false;
+          }
+        }
+        // Strict cluster-diameter guard: every point in `ra` must stay within `tolMm` of every point in `rb`
+        for (const pa of clusterMembers[ra]) {
+          for (const pb of clusterMembers[rb]) {
+            if (dist(pa, pb) > tolMm) return false;
+          }
+        }
+        // Merge `ra` into `rb`
+        const mcA = clusterMergedComp(ra);
+        const mcB = clusterMergedComp(rb);
+        if (mcA >= 0 && mcB >= 0) unionMergedComps(mcA, mcB);
+        parent[ra] = rb;
+        exactClosed[rb] = exactClosed[ra] | exactClosed[rb];
+        for (const g of clusterPhysGroups[ra]) clusterPhysGroups[rb].add(g);
+        for (const cid of clusterCompIds[ra]) clusterCompIds[rb].add(cid);
+        clusterOpenTips[rb].push(...clusterOpenTips[ra]);
+        clusterOpenTips[ra] = [];
+        clusterExactNodes[rb].push(...clusterExactNodes[ra]);
+        clusterExactNodes[ra] = [];
+        if (!exactAnchor[rb] && exactAnchor[ra]) exactAnchor[rb] = exactAnchor[ra];
+        clusterMembers[rb].push(...clusterMembers[ra]);
+        clusterMembers[ra] = [];
+        if (clusterPhysGroups[rb].size >= 2) {
+          for (const tip of clusterOpenTips[rb]) {
+            const tc = openTipClassId[tip];
+            if (tc >= 0 && !openTipClassClosed[tc]) {
+              openTipClassClosed[tc] = 1;
+            }
+          }
+        }
+        for (const idx of exactCoreEdges) {
+          const ru = findRoot(edgeU.get(idx)!);
+          const rv = findRoot(edgeV.get(idx)!);
+          if (ru !== rv) activePairs.add(pairKey(ru, rv));
+        }
+        return true;
+      };
+      // Outer fixed-point loop preserving strict pass precedence (Pass 0 > Pass 1 > Pass 2):
+      // Whenever a Pass 1 or Pass 2 merge succeeds (potentially unifying two components), restart from Pass 0
+      // so any newly unlocked earlier-pass merge is executed before lower-precedence merges!
+      // Termination is guaranteed in <= clusterPts.length - 1 iterations since each true merge decreases root count by 1.
+      let anyProgressed = true;
+      while (anyProgressed) {
+        anyProgressed = false;
+        // Pass 0: fixed-point over all open+open merges (prio 0, 1, 2)
+        let p0 = true;
+        while (p0) {
+          p0 = false;
+          for (const m of merges) {
+            if (m.prio < 3 && tryExecuteMerge(m, 0)) {
+              p0 = true;
+              anyProgressed = true;
+            }
+          }
+        }
+        // Pass 1 of prio 3: single-group open -> exact merges; restart from Pass 0 on first success
+        let p1Hit = false;
+        for (const m of merges) {
+          if (m.prio === 3 && tryExecuteMerge(m, 1)) {
+            p1Hit = true;
+            anyProgressed = true;
+            break;
+          }
+        }
+        if (p1Hit) continue;
+        // Pass 2 of prio 3: already-closed fuzzy -> exact merges; restart from Pass 0 on first success
+        for (const m of merges) {
+          if (m.prio === 3 && tryExecuteMerge(m, 2)) {
+            anyProgressed = true;
+            break;
+          }
+        }
+      }
+      for (let c = 0; c < clusterPts.length; c++) {
+        if (parent[c] === c && clusterMembers[c].length > 1) {
+          if (exactAnchor[c]) {
+            clusterSnapPt[c] = exactAnchor[c];
+          } else {
+            let sx = 0;
+            let sy = 0;
+            for (const pt of clusterMembers[c]) {
+              sx += pt.x;
+              sy += pt.y;
+            }
+            clusterSnapPt[c] = { x: sx / clusterMembers[c].length, y: sy / clusterMembers[c].length };
+          }
+        }
+      }
+      for (const idx of active) {
+        edgeU.set(idx, findRoot(edgeU.get(idx)!));
+        edgeV.set(idx, findRoot(edgeV.get(idx)!));
+      }
+    }
+    const nonSelfEdges: number[] = [];
+    for (const idx of active) {
+      if (edgeU.get(idx)! !== edgeV.get(idx)!) nonSelfEdges.push(idx);
+    }
+    if (nonSelfEdges.length < 2) continue;
+
+    // 1b. Collapse geometrically identical parallel edges into canonical representatives
+    const pairBuckets = new Map<string, number[]>();
+    const canonicalEdges: number[] = [];
+    const parallelDups = new Map<number, number[]>();
+    for (const idx of nonSelfEdges) {
+      const u = edgeU.get(idx)!;
+      const v = edgeV.get(idx)!;
+      const key = u < v ? `${u}:${v}` : `${v}:${u}`;
+      let bucket = pairBuckets.get(key);
+      if (!bucket) {
+        bucket = [idx];
+        pairBuckets.set(key, bucket);
+        canonicalEdges.push(idx);
+        continue;
+      }
+      let matchedCanon = -1;
+      for (const cIdx of bucket) {
+        if (areParallelDuplicateEdges(cIdx, idx)) {
+          matchedCanon = cIdx;
+          break;
+        }
+      }
+      if (matchedCanon >= 0) {
+        dupGroupId[matchedCanon] = matchedCanon;
+        dupGroupId[idx] = matchedCanon;
+        let dList = parallelDups.get(matchedCanon);
+        if (!dList) {
+          dList = [];
+          parallelDups.set(matchedCanon, dList);
+        }
+        dList.push(idx);
+      } else {
+        bucket.push(idx);
+        canonicalEdges.push(idx);
+      }
+    }
+
+    // 1c. Iteratively peel degree-1 edges and Tarjan graph bridges (multiedge-safe via parent edge ID!)
+    const inCore = new Set<number>(canonicalEdges);
+    let reduced = true;
+    while (reduced && inCore.size >= 2) {
+      reduced = false;
+      // Degree-1 peeling
+      const deg = new Map<number, number>();
+      for (const idx of inCore) {
+        const u = edgeU.get(idx)!;
+        const v = edgeV.get(idx)!;
+        deg.set(u, (deg.get(u) ?? 0) + 1);
+        deg.set(v, (deg.get(v) ?? 0) + 1);
+      }
+      let degPeeled = true;
+      while (degPeeled) {
+        degPeeled = false;
+        for (const idx of Array.from(inCore)) {
+          const u = edgeU.get(idx)!;
+          const v = edgeV.get(idx)!;
+          if ((deg.get(u) ?? 0) < 2 || (deg.get(v) ?? 0) < 2) {
+            inCore.delete(idx);
+            deg.set(u, (deg.get(u) ?? 0) - 1);
+            deg.set(v, (deg.get(v) ?? 0) - 1);
+            degPeeled = true;
+            reduced = true;
+          }
+        }
+      }
+      if (inCore.size < 2) break;
+
+      // Iterative Tarjan bridge finder on remaining `inCore` edges (parent tracked by edge ID for 2-arc almonds!)
+      const bAdj = new Map<number, Array<{ to: number; eIdx: number }>>();
+      for (const idx of inCore) {
+        const u = edgeU.get(idx)!;
+        const v = edgeV.get(idx)!;
+        if (!bAdj.has(u)) bAdj.set(u, []);
+        if (!bAdj.has(v)) bAdj.set(v, []);
+        bAdj.get(u)!.push({ to: v, eIdx: idx });
+        bAdj.get(v)!.push({ to: u, eIdx: idx });
+      }
+      const disc = new Map<number, number>();
+      const low = new Map<number, number>();
+      const bridges: number[] = [];
+      let timer = 0;
+      for (const startNode of bAdj.keys()) {
+        if (disc.has(startNode)) continue;
+        // Explicit stack frames: { node, parentEdge, nextChildIdx }
+        const stack: Array<{ node: number; parentEdge: number; childPos: number }> = [
+          { node: startNode, parentEdge: -1, childPos: 0 },
+        ];
+        disc.set(startNode, timer);
+        low.set(startNode, timer);
+        timer++;
+        while (stack.length > 0) {
+          const frame = stack[stack.length - 1];
+          const nbrs = bAdj.get(frame.node) ?? [];
+          if (frame.childPos < nbrs.length) {
+            const { to, eIdx } = nbrs[frame.childPos++];
+            if (eIdx === frame.parentEdge) continue;
+            if (!disc.has(to)) {
+              disc.set(to, timer);
+              low.set(to, timer);
+              timer++;
+              stack.push({ node: to, parentEdge: eIdx, childPos: 0 });
+            } else {
+              const curLow = low.get(frame.node)!;
+              const toDisc = disc.get(to)!;
+              if (toDisc < curLow) low.set(frame.node, toDisc);
+            }
+          } else {
+            stack.pop();
+            if (stack.length > 0) {
+              const parent = stack[stack.length - 1];
+              const childLow = low.get(frame.node)!;
+              const parentDisc = disc.get(parent.node)!;
+              if (childLow < low.get(parent.node)!) low.set(parent.node, childLow);
+              if (childLow > parentDisc) bridges.push(frame.parentEdge);
+            }
+          }
+        }
+      }
+      if (bridges.length > 0) {
+        for (const bIdx of bridges) inCore.delete(bIdx);
+        reduced = true;
+      }
+    }
+    if (inCore.size < 2) continue;
+
+    // 1d. Decompose `inCore` into independent connected components via BFS
+    const coreNodeAdj = new Map<number, number[]>();
+    for (const idx of inCore) {
+      const u = edgeU.get(idx)!;
+      const v = edgeV.get(idx)!;
+      if (!coreNodeAdj.has(u)) coreNodeAdj.set(u, []);
+      if (!coreNodeAdj.has(v)) coreNodeAdj.set(v, []);
+      coreNodeAdj.get(u)!.push(idx);
+      coreNodeAdj.get(v)!.push(idx);
+    }
+    const visitedCoreEdge = new Set<number>();
+    const components: number[][] = [];
+    for (const seedEdge of inCore) {
+      if (visitedCoreEdge.has(seedEdge)) continue;
+      const comp: number[] = [];
+      const q: number[] = [seedEdge];
+      visitedCoreEdge.add(seedEdge);
+      while (q.length > 0) {
+        const cur = q.shift()!;
+        comp.push(cur);
+        for (const node of [edgeU.get(cur)!, edgeV.get(cur)!]) {
+          for (const nbEdge of coreNodeAdj.get(node) ?? []) {
+            if (!visitedCoreEdge.has(nbEdge)) {
+              visitedCoreEdge.add(nbEdge);
+              q.push(nbEdge);
+            }
+          }
+        }
+      }
+      if (comp.length >= 2) components.push(comp);
+    }
+
+    // 1e. Trace DCEL half-edge minimal faces independently for each connected component
+    const edgeUseCount = new Map<number, number>();
+    const emittedEdgeKeys = new Set<string>();
+
+    for (const compEdges of components) {
+      interface HalfEdge {
+        hId: number;
+        edgeIdx: number;
+        from: number;
+        to: number;
+        verts: PolylineVertex[];
+        segKinds: JoinSegKind[];
+        outAng: number;
+        outCurv: number;
+      }
+      const halfEdges: HalfEdge[] = [];
+      const outgoing = new Map<number, number[]>();
+
+      for (const eIdx of compEdges) {
+        const rawOrig = getOpenVerts(eIdx);
+        if (rawOrig.length < 2) continue;
+        const u = edgeU.get(eIdx)!;
+        const v = edgeV.get(eIdx)!;
+        const snapU = clusterSnapPt[u];
+        const snapV = clusterSnapPt[v];
+        const raw =
+          snapU || snapV
+            ? rawOrig.map((pt, k) => {
+                if (k === 0 && snapU) return pt.bulge ? { x: snapU.x, y: snapU.y, bulge: pt.bulge } : { x: snapU.x, y: snapU.y };
+                if (k === rawOrig.length - 1 && snapV) return { x: snapV.x, y: snapV.y };
+                return pt;
+              })
+            : rawOrig;
+        const rev = reversePolylineVertices(raw);
+        const rawKinds = getOpenSegKinds(eIdx);
+        const revKinds = rawKinds.slice().reverse();
+        const dirFwd = chainStartDir(raw);
+        const dirRev = chainStartDir(rev);
+        if (!dirFwd || !dirRev) continue;
+        const hFwd = halfEdges.length;
+        halfEdges.push({ hId: hFwd, edgeIdx: eIdx, from: u, to: v, verts: raw, segKinds: rawKinds, outAng: dirFwd.ang, outCurv: dirFwd.curv });
+        const hRev = halfEdges.length;
+        halfEdges.push({ hId: hRev, edgeIdx: eIdx, from: v, to: u, verts: rev, segKinds: revKinds, outAng: dirRev.ang, outCurv: dirRev.curv });
+        if (!outgoing.has(u)) outgoing.set(u, []);
+        if (!outgoing.has(v)) outgoing.set(v, []);
+        outgoing.get(u)!.push(hFwd);
+        outgoing.get(v)!.push(hRev);
+      }
+      if (halfEdges.length < 4) continue;
+
+      // Sort outgoing half-edges at every vertex in exact CCW order: `(outAng ASC, outCurv ASC, geometric tie-break)`
+      const posInOutgoing = new Int32Array(halfEdges.length);
+      for (const list of outgoing.values()) {
+        list.sort((a, b) => {
+          const ha = halfEdges[a];
+          const hb = halfEdges[b];
+          const dAng = ha.outAng - hb.outAng;
+          if (Math.abs(dAng) > 1e-6) return dAng;
+          const dCurv = ha.outCurv - hb.outCurv;
+          if (Math.abs(dCurv) > 1e-7) return dCurv;
+          const ea = ha.verts[ha.verts.length - 1];
+          const eb = hb.verts[hb.verts.length - 1];
+          const la = dist(ha.verts[0], ea);
+          const lb = dist(hb.verts[0], eb);
+          if (Math.abs(la - lb) > 1e-6) return la - lb;
+          if (Math.abs(ea.x - eb.x) > 1e-6) return ea.x - eb.x;
+          if (Math.abs(ea.y - eb.y) > 1e-6) return ea.y - eb.y;
+          return ha.edgeIdx - hb.edgeIdx;
+        });
+        for (let k = 0; k < list.length; k++) posInOutgoing[list[k]] = k;
+      }
+
+      // Next half-edge around minimal CCW face: predecessor of `twin(h)` in `h.to`'s CCW-sorted outgoing list!
+      const nextHalf = new Int32Array(halfEdges.length);
+      for (let h = 0; h < halfEdges.length; h++) {
+        const twin = h ^ 1;
+        const outList = outgoing.get(halfEdges[h].to)!;
+        const tPos = posInOutgoing[twin];
+        nextHalf[h] = outList[(tPos - 1 + outList.length) % outList.length];
+      }
+
+      const emitSimpleSubCycle = (subHalfs: number[]) => {
+        if (subHalfs.length < 2) return;
+        const seenEdges = new Set<number>();
+        const cycEdges: number[] = [];
+        let cycVerts: PolylineVertex[] = [];
+        const cycSegKinds: JoinSegKind[] = [];
+        for (let k = 0; k < subHalfs.length; k++) {
+          const he = halfEdges[subHalfs[k]];
+          if (seenEdges.has(he.edgeIdx)) return; // reject pinched slit reusing same undirected edge twice
+          seenEdges.add(he.edgeIdx);
+          cycEdges.push(he.edgeIdx);
+          if (k === 0) {
+            cycVerts = [...he.verts];
+          } else {
+            cycVerts = [...cycVerts.slice(0, -1), ...he.verts];
+          }
+          cycSegKinds.push(...he.segKinds);
+        }
+        if (dist(cycVerts[0], cycVerts[cycVerts.length - 1]) > tolMm) return;
+        // Validate every corner around the closed cycle AFTER coalescing consecutive exact collinear straight
+        // subdivisions (so splitting one side of an exact V-tip never triggers a false local retrace rejection!).
+        const runs: Array<{ a: PolylineVertex; b: PolylineVertex; straight: boolean; ux: number; uy: number }> = [];
+        for (let k = 0; k < cycVerts.length - 1; k++) {
+          const a = cycVerts[k];
+          const b = cycVerts[k + 1];
+          const straight = Math.abs(a.bulge ?? 0) < 1e-6;
+          if (straight) {
+            const len = dist(a, b);
+            if (len <= 1e-7) continue;
+            const ux = (b.x - a.x) / len;
+            const uy = (b.y - a.y) / len;
+            if (runs.length > 0) {
+              const prev = runs[runs.length - 1];
+              if (
+                prev.straight &&
+                dist(prev.b, a) <= 1e-4 &&
+                prev.ux * ux + prev.uy * uy > 1 - 1e-9 &&
+                Math.abs(prev.ux * uy - prev.uy * ux) <= 1e-6 &&
+                pointToSegDist(a, prev.a, b).d <= 1e-6
+              ) {
+                const nLen = dist(prev.a, b);
+                if (nLen > 1e-7) {
+                  prev.b = b;
+                  prev.ux = (b.x - prev.a.x) / nLen;
+                  prev.uy = (b.y - prev.a.y) / nLen;
+                  continue;
+                }
+              }
+            }
+            runs.push({ a, b, straight: true, ux, uy });
+          } else {
+            runs.push({ a, b, straight: false, ux: 0, uy: 0 });
+          }
+        }
+        if (runs.length >= 2) {
+          const first = runs[0];
+          const last = runs[runs.length - 1];
+          if (
+            first.straight &&
+            last.straight &&
+            dist(last.b, first.a) <= 1e-4 &&
+            last.ux * first.ux + last.uy * first.uy > 1 - 1e-9 &&
+            Math.abs(last.ux * first.uy - last.uy * first.ux) <= 1e-6 &&
+            pointToSegDist(first.a, last.a, first.b).d <= 1e-6
+          ) {
+            const nLen = dist(last.a, first.b);
+            if (nLen > 1e-7) {
+              first.a = last.a;
+              first.ux = (first.b.x - last.a.x) / nLen;
+              first.uy = (first.b.y - last.a.y) / nLen;
+              runs.pop();
+            }
+          }
+        }
+        for (let k = 0; k < runs.length; k++) {
+          const rPrev = runs[k];
+          const rNext = runs[(k + 1) % runs.length];
+          if (isCollinearBacktrack(rPrev.a, rPrev.b, rNext.a, rNext.b, true)) return;
+        }
+
+        const { signedArea, pts } = loopSignedAreaAndPts(cycVerts);
+        let accept = signedArea > 1e-3;
+        if (!accept && Math.abs(signedArea) <= 1e-3 && pts.length >= 4 && hasSelfIntersection(pts, true)) {
+          // Symmetric zero-area self-intersecting bowtie (e.g. 4 loose crossed lines): emit ONCE so
+          // downstream `repairSelfIntersections` splits it cleanly into its 2 triangular CUT faces!
+          const key = [...cycEdges].sort((a, b) => a - b).join(',');
+          if (!emittedEdgeKeys.has(key)) {
+            emittedEdgeKeys.add(key);
+            accept = true;
+          }
+        }
+        if (!accept) return;
+
+        for (const eIdx of cycEdges) edgeUseCount.set(eIdx, (edgeUseCount.get(eIdx) ?? 0) + 1);
+        const base = items[cycEdges[0]].entity;
+        const newId = createId();
+        if (cycEdges.some((eIdx) => isNativeCurved(items[eIdx].entity))) curvedSourceIds.add(newId);
+        const closeGap = dist(cycVerts[0], cycVerts[cycVerts.length - 1]);
+        const lastSegBulged = Boolean(cycVerts.length >= 2 && cycVerts[cycVerts.length - 2].bulge && Math.abs(cycVerts[cycVerts.length - 2].bulge!) > 1e-6);
+        const finalVerts = closeGap > 1e-4 && lastSegBulged ? cycVerts : cycVerts.slice(0, -1);
+        if (finalVerts.length === cycSegKinds.length + 1) cycSegKinds.push('straight');
+        joinedSegKinds.set(newId, cycSegKinds);
+        out.push({
+          entity: {
+            id: newId,
+            type: 'polyline',
+            layer: base.layer,
+            color: base.color,
+            colorAci: base.colorAci,
+            linetype: base.linetype,
+            lineweight: base.lineweight,
+            ltscale: base.ltscale,
+            visible: true,
+            vertices: finalVerts,
+            closed: true,
+          },
+          sourceLayer,
+        });
+      };
+
+      const visitedH = new Uint8Array(halfEdges.length);
+      for (let h0 = 0; h0 < halfEdges.length; h0++) {
+        if (visitedH[h0]) continue;
+        const faceHalfs: number[] = [];
+        let cur = h0;
+        for (let step = 0; step <= halfEdges.length; step++) {
+          if (visitedH[cur]) break;
+          visitedH[cur] = 1;
+          faceHalfs.push(cur);
+          cur = nextHalf[cur];
+          if (cur === h0) break;
+        }
+        if (cur !== h0 || faceHalfs.length < 2) continue;
+
+        // Decompose vertex-pinched DCEL faces (e.g. hole touching outer box at 1 vertex) into simple sub-cycles
+        const stackHalfs: number[] = [];
+        const stackFromNodes: number[] = [];
+        for (const h of faceHalfs) {
+          const he = halfEdges[h];
+          stackHalfs.push(h);
+          stackFromNodes.push(he.from);
+          const hitPos = stackFromNodes.indexOf(he.to);
+          if (hitPos >= 0) {
+            const sub = stackHalfs.splice(hitPos);
+            stackFromNodes.splice(hitPos);
+            emitSimpleSubCycle(sub);
+          }
+        }
+      }
+    }
+
+    // Mark all canonical edges used by emitted faces (plus consumed duplicate wall copies for 2-sided shared edges)
+    // and attribute `joinedOrigIds` via a permutation-invariant multi-cover hitting set over each consumed edge's
+    // parallel-duplicate `origId` group! Any remaining unconsumed duplicate copies of a used boundary edge are
+    // emitted directly to `out` (and marked `used`) so Phase 2 cannot fuse them onto touching stems or creases;
+    // post-join `isSegCovered` then removes them cleanly when `removeDuplicates` is enabled!
+    interface Phase1Demand {
+      origs: Set<string>;
+      need: number;
+    }
+    const p1NonDupOrigs = new Set<string>();
+    const p1Demands: Phase1Demand[] = [];
+    const p1TotFreq = new Map<string, number>();
+    for (const [eIdx, useCnt] of edgeUseCount.entries()) {
+      if (useCnt <= 0) continue;
+      if (!used[eIdx]) used[eIdx] = 1;
+      const dups = parallelDups.get(eIdx);
+      const rawOid = origIdByEntId.get(items[eIdx].entity.id) ?? items[eIdx].entity.id;
+      if (!dups || dups.length === 0) {
+        p1NonDupOrigs.add(rawOid);
+      } else {
+        const mOrigs = new Set<string>([rawOid]);
+        for (const dIdx of dups) {
+          mOrigs.add(origIdByEntId.get(items[dIdx].entity.id) ?? items[dIdx].entity.id);
+        }
+        p1Demands.push({ origs: mOrigs, need: Math.min(useCnt, mOrigs.size) });
+        for (const oid of mOrigs) p1TotFreq.set(oid, (p1TotFreq.get(oid) ?? 0) + 1);
+      }
+      if (dups) {
+        const consume = useCnt >= 2 ? Math.min(useCnt - 1, dups.length) : 0;
+        for (let k = 0; k < dups.length; k++) {
+          const dIdx = dups[k];
+          if (used[dIdx]) continue;
+          used[dIdx] = 1;
+          if (k >= consume) {
+            // Snap unconsumed parallel duplicates to the same Tier-2 `clusterSnapPt` used by the canonical DCEL
+            // boundary edge so post-join `isSegCovered` matches at 0.00 mm even when snap shift > 0.05 mm!
+            const du = edgeU.get(dIdx)!;
+            const dv = edgeV.get(dIdx)!;
+            const dSnapU = clusterSnapPt[du];
+            const dSnapV = clusterSnapPt[dv];
+            if (dSnapU || dSnapV) {
+              const dupEnt = items[dIdx].entity;
+              if (dupEnt.type === 'line') {
+                out.push({
+                  entity: {
+                    ...dupEnt,
+                    p1: dSnapU ? { x: dSnapU.x, y: dSnapU.y } : dupEnt.p1,
+                    p2: dSnapV ? { x: dSnapV.x, y: dSnapV.y } : dupEnt.p2,
+                  },
+                  sourceLayer: items[dIdx].sourceLayer,
+                });
+              } else if (dupEnt.type === 'polyline' && dupEnt.vertices.length >= 2) {
+                const verts = dupEnt.vertices.map((pt, vi) => {
+                  if (vi === 0 && dSnapU) {
+                    return pt.bulge ? { x: dSnapU.x, y: dSnapU.y, bulge: pt.bulge } : { x: dSnapU.x, y: dSnapU.y };
+                  }
+                  if (vi === dupEnt.vertices.length - 1 && dSnapV) return { x: dSnapV.x, y: dSnapV.y };
+                  return pt;
+                });
+                out.push({
+                  entity: { ...dupEnt, vertices: verts },
+                  sourceLayer: items[dIdx].sourceLayer,
+                });
+              } else {
+                const rawOrig = getOpenVerts(dIdx);
+                if (rawOrig.length >= 2) {
+                  const verts = rawOrig.map((pt, vi) => {
+                    if (vi === 0 && dSnapU) {
+                      return pt.bulge ? { x: dSnapU.x, y: dSnapU.y, bulge: pt.bulge } : { x: dSnapU.x, y: dSnapU.y };
+                    }
+                    if (vi === rawOrig.length - 1 && dSnapV) return { x: dSnapV.x, y: dSnapV.y };
+                    return pt;
+                  });
+                  const snappedEnt: PolylineEntity = {
+                    id: dupEnt.id,
+                    type: 'polyline',
+                    layer: dupEnt.layer,
+                    color: dupEnt.color,
+                    ...(dupEnt.colorAci !== undefined ? { colorAci: dupEnt.colorAci } : {}),
+                    linetype: dupEnt.linetype,
+                    lineweight: dupEnt.lineweight,
+                    ltscale: dupEnt.ltscale,
+                    visible: true,
+                    vertices: verts,
+                    closed: false,
+                  };
+                  if (isNativeCurved(dupEnt)) {
+                    curvedSourceIds.add(snappedEnt.id);
+                    joinedSegKinds.set(snappedEnt.id, getOpenSegKinds(dIdx));
+                  }
+                  out.push({ entity: snappedEnt, sourceLayer: items[dIdx].sourceLayer });
+                } else {
+                  out.push(items[dIdx]);
+                }
+              }
+            } else {
+              out.push(items[dIdx]);
+            }
+          }
+        }
+      }
+    }
+    const p1Attributed = new Set<string>(p1NonDupOrigs);
+    const p1RemainingNeed = (d: Phase1Demand): number => {
+      let have = 0;
+      for (const oid of d.origs) if (p1Attributed.has(oid)) have++;
+      return Math.max(0, d.need - have);
+    };
+    while (true) {
+      const remFreq = new Map<string, number>();
+      for (const d of p1Demands) {
+        if (p1RemainingNeed(d) <= 0) continue;
+        for (const oid of d.origs) {
+          if (!p1Attributed.has(oid)) remFreq.set(oid, (remFreq.get(oid) ?? 0) + 1);
+        }
+      }
+      if (remFreq.size === 0) break;
+      let bestOid = '';
+      let bestRem = -1;
+      let bestTot = -1;
+      let bestKey = '';
+      for (const [oid, rf] of remFreq.entries()) {
+        const tf = p1TotFreq.get(oid) ?? 0;
+        const gk = origGeoKey.get(oid) ?? oid;
+        if (
+          rf > bestRem ||
+          (rf === bestRem && tf > bestTot) ||
+          (rf === bestRem && tf === bestTot && (bestOid === '' || gk < bestKey))
+        ) {
+          bestOid = oid;
+          bestRem = rf;
+          bestTot = tf;
+          bestKey = gk;
+        }
+      }
+      if (!bestOid) break;
+      p1Attributed.add(bestOid);
+    }
+    if (p1Attributed.size >= 2) {
+      for (const oid of p1Attributed) joinedOrigIds.add(oid);
+    }
+  }
+
+  // Map each Phase-1b parallel-duplicate group ID to the set of original source entity IDs it represents
+  const dupGroupOrigIds = new Map<number, Set<string>>();
+  for (let idx = 0; idx < items.length; idx++) {
+    const g = dupGroupId[idx];
+    if (g < 0) continue;
+    const oid = origIdByEntId.get(items[idx].entity.id) ?? items[idx].entity.id;
+    let s = dupGroupOrigIds.get(g);
+    if (!s) {
+      s = new Set();
+      dupGroupOrigIds.set(g, s);
+    }
+    s.add(oid);
+  }
+
+  // PHASE 2: Join remaining open segments into open chains (using tight collinear/arc anti-backtracking)
+  for (let i = 0; i < items.length; i++) {
+    if (used[i]) continue;
+    const ep = endpoints[i];
+    if (!ep) {
+      used[i] = 1;
+      out.push(items[i]);
+      continue;
+    }
+
+    used[i] = 1;
+    const chainDupGroups = new Set<number>();
+    if (dupGroupId[i] >= 0) chainDupGroups.add(dupGroupId[i]);
+    let chainVerts: PolylineVertex[] | null = null;
+    let chainSegKinds: JoinSegKind[] | null = null;
+    let chainHasCurved = isNativeCurved(items[i].entity);
+    let head = ep.start;
+    let tail = ep.end;
+    const memberIdxs: number[] = [i];
+    const base = items[i].entity;
+    const sourceLayer = items[i].sourceLayer;
+
+    let progress = true;
+    while (progress) {
+      progress = false;
+      const curVerts = chainVerts ?? getOpenVerts(i);
+      const curTailPrev = curVerts.length >= 2 ? curVerts[curVerts.length - 2] : null;
+      const curTail = curVerts[curVerts.length - 1];
+      const curHead = curVerts[0];
+      const curHeadNext = curVerts.length >= 2 ? curVerts[1] : null;
+
+      let bestIdx = -1;
+      let bestMode: 'tail-start' | 'tail-end' | 'head-end' | 'head-start' = 'tail-start';
+      let bestD = tolMm + 1e-9;
+
+      const consider = (
+        j: number,
+        mode: 'tail-start' | 'tail-end' | 'head-end' | 'head-start',
+        d: number,
+      ) => {
+        if (d >= bestD) return;
+        if (dupGroupId[j] >= 0 && chainDupGroups.has(dupGroupId[j])) return;
+        const rawNext = getOpenVerts(j);
+        if (rawNext.length < 2) return;
+        const oriented =
+          mode === 'tail-end' || mode === 'head-start' ? reversePolylineVertices(rawNext) : rawNext;
+        const attachAtTail = mode === 'tail-start' || mode === 'tail-end';
+        if (attachAtTail && curTailPrev && isCollinearBacktrack(curTailPrev, curTail, oriented[0], oriented[1])) {
+          return;
+        }
+        if (
+          !attachAtTail &&
+          curHeadNext &&
+          isCollinearBacktrack(oriented[oriented.length - 2], oriented[oriented.length - 1], curHead, curHeadNext)
+        ) {
+          return;
+        }
+        bestD = d;
+        bestIdx = j;
+        bestMode = mode;
+      };
+
+      for (let j = 0; j < items.length; j++) {
+        if (used[j] || items[j].sourceLayer !== sourceLayer) continue;
+        const epj = endpoints[j];
+        if (!epj) continue;
+        consider(j, 'tail-start', dist(tail, epj.start));
+        consider(j, 'tail-end', dist(tail, epj.end));
+        consider(j, 'head-end', dist(head, epj.end));
+        consider(j, 'head-start', dist(head, epj.start));
+      }
+
+      if (bestIdx >= 0) {
+        used[bestIdx] = 1;
+        if (dupGroupId[bestIdx] >= 0) chainDupGroups.add(dupGroupId[bestIdx]);
+        if (isNativeCurved(items[bestIdx].entity)) chainHasCurved = true;
+        memberIdxs.push(bestIdx);
+        progress = true;
+        if (!chainVerts) {
+          chainVerts = getOpenVerts(i);
+          chainSegKinds = getOpenSegKinds(i);
+        }
+        const nextVerts = getOpenVerts(bestIdx);
+        const nextKinds = getOpenSegKinds(bestIdx);
+        if (bestMode === 'tail-start') {
+          chainVerts = [...chainVerts.slice(0, -1), ...nextVerts];
+          chainSegKinds = [...chainSegKinds!, ...nextKinds];
+        } else if (bestMode === 'tail-end') {
+          chainVerts = [...chainVerts.slice(0, -1), ...reversePolylineVertices(nextVerts)];
+          chainSegKinds = [...chainSegKinds!, ...nextKinds.slice().reverse()];
+        } else if (bestMode === 'head-end') {
+          chainVerts = [...nextVerts.slice(0, -1), ...chainVerts];
+          chainSegKinds = [...nextKinds, ...chainSegKinds!];
+        } else {
+          chainVerts = [...reversePolylineVertices(nextVerts).slice(0, -1), ...chainVerts];
+          chainSegKinds = [...nextKinds.slice().reverse(), ...chainSegKinds!];
+        }
+        head = chainVerts[0];
+        tail = chainVerts[chainVerts.length - 1];
+        const loopGap = dist(head, tail);
+        if (loopGap <= tolMm) {
+          // Only defer fuzzy closure (loopGap > 1e-4) if an unused non-backtracking continuation from `tail`
+          // (or `head`) actually reaches the OPPOSITE chain endpoint via unused same-layer edges — never for
+          // dead-end external stems!
+          let hasCloserExactCont = false;
+          if (loopGap > 1e-4) {
+            const exactCut = Math.min(loopGap * 0.5, 1e-3);
+            const cands: number[] = [];
+            for (let j = 0; j < items.length; j++) {
+              if (used[j] || items[j].sourceLayer !== sourceLayer) continue;
+              if (dupGroupId[j] >= 0 && chainDupGroups.has(dupGroupId[j])) continue;
+              if (!endpoints[j]) continue;
+              cands.push(j);
+            }
+            const canReachOpposite = (startPt: Point2D, goalPt: Point2D, attachAtTail: boolean): boolean => {
+              const visHalf = new Uint8Array(items.length * 2);
+              const q: Array<{ pt: Point2D; prevA: PolylineVertex; prevB: PolylineVertex; edgeIdx: number }> = [];
+              const refPrev = attachAtTail ? chainVerts![chainVerts!.length - 2] : null;
+              const refEnd = attachAtTail ? chainVerts![chainVerts!.length - 1] : chainVerts![0];
+              const refNext = !attachAtTail ? chainVerts![1] : null;
+              const trySeedDir = (j: number, rawNext: PolylineVertex[], useStart: boolean): boolean => {
+                const h = j * 2 + (useStart ? 0 : 1);
+                if (visHalf[h]) return false;
+                const walkVerts = useStart ? rawNext : reversePolylineVertices(rawNext);
+                const oriented = attachAtTail ? walkVerts : reversePolylineVertices(walkVerts);
+                if (attachAtTail && refPrev && isCollinearBacktrack(refPrev, refEnd, oriented[0], oriented[1])) {
+                  return false;
+                }
+                if (
+                  !attachAtTail &&
+                  refNext &&
+                  isCollinearBacktrack(oriented[oriented.length - 2], oriented[oriented.length - 1], refEnd, refNext)
+                ) {
+                  return false;
+                }
+                const farPt = walkVerts[walkVerts.length - 1];
+                if (dist(farPt, goalPt) <= tolMm && dist(farPt, goalPt) < dist(farPt, startPt)) return true;
+                visHalf[h] = 1;
+                q.push({
+                  pt: farPt,
+                  prevA: walkVerts[walkVerts.length - 2],
+                  prevB: farPt,
+                  edgeIdx: j,
+                });
+                return false;
+              };
+              for (const j of cands) {
+                const epj = endpoints[j]!;
+                const dS = dist(startPt, epj.start);
+                const dE = dist(startPt, epj.end);
+                if (dS > exactCut && dE > exactCut) continue;
+                const rawNext = getOpenVerts(j);
+                if (rawNext.length < 2) continue;
+                if (dS <= exactCut && trySeedDir(j, rawNext, true)) return true;
+                if (dE <= exactCut && trySeedDir(j, rawNext, false)) return true;
+              }
+              while (q.length > 0) {
+                const cur = q.shift()!;
+                for (const j of cands) {
+                  if (j === cur.edgeIdx) continue;
+                  const epj = endpoints[j]!;
+                  const dS = dist(cur.pt, epj.start);
+                  const dE = dist(cur.pt, epj.end);
+                  if (dS > tolMm && dE > tolMm) continue;
+                  const rawNext = getOpenVerts(j);
+                  if (rawNext.length < 2) continue;
+                  const tryStepDir = (useStart: boolean): boolean => {
+                    const h = j * 2 + (useStart ? 0 : 1);
+                    if (visHalf[h]) return false;
+                    const walkVerts = useStart ? rawNext : reversePolylineVertices(rawNext);
+                    if (isCollinearBacktrack(cur.prevA, cur.prevB, walkVerts[0], walkVerts[1])) return false;
+                    const farPt = walkVerts[walkVerts.length - 1];
+                    if (dist(farPt, goalPt) <= tolMm && dist(farPt, goalPt) < dist(farPt, startPt)) return true;
+                    visHalf[h] = 1;
+                    q.push({
+                      pt: farPt,
+                      prevA: walkVerts[walkVerts.length - 2],
+                      prevB: farPt,
+                      edgeIdx: j,
+                    });
+                    return false;
+                  };
+                  if (dS <= tolMm && tryStepDir(true)) return true;
+                  if (dE <= tolMm && tryStepDir(false)) return true;
+                }
+              }
+              return false;
+            };
+            if (cands.length > 0) {
+              hasCloserExactCont = canReachOpposite(tail, head, true) || canReachOpposite(head, tail, false);
+            }
+          }
+          if (!hasCloserExactCont) {
+            const check = loopSignedAreaAndPts(chainVerts);
+            if (Math.abs(check.signedArea) > 1e-3 || (check.pts.length >= 4 && hasSelfIntersection(check.pts, true))) {
+              break;
+            }
+          }
+        }
+      }
+    }
+
+    if (memberIdxs.length > 1 && chainVerts) {
+      // Only attribute Phase-2 chaining to `joinedOrigIds` when no single original entity already covers every
+      // fragment of the chain (directly or via an exact parallel duplicate created by `splitCollinearOverlaps`).
+      let commonOrigIds: Set<string> | null = null;
+      const nonDupOrigIds = new Set<string>();
+      for (const mIdx of memberIdxs) {
+        const g = dupGroupId[mIdx];
+        const rawOid = origIdByEntId.get(items[mIdx].entity.id) ?? items[mIdx].entity.id;
+        const mOrigs = g >= 0 && dupGroupOrigIds.has(g) ? dupGroupOrigIds.get(g)! : new Set([rawOid]);
+        if (g < 0) nonDupOrigIds.add(rawOid);
+        if (commonOrigIds === null) {
+          commonOrigIds = new Set(mOrigs);
+        } else {
+          for (const oid of Array.from(commonOrigIds)) {
+            if (!mOrigs.has(oid)) commonOrigIds.delete(oid);
+          }
+        }
+      }
+      if (!commonOrigIds || commonOrigIds.size === 0) {
+        const attributed = new Set<string>(nonDupOrigIds);
+        // Permutation-invariant minimal hitting-set selection over remaining uncovered fragment `mOrigs` sets
+        // (breaks ties by remaining frequency DESC, total chain frequency DESC, then deterministic `origGeoKey` ASC).
+        const allFragSets: Array<Set<string>> = [];
+        const totalFreq = new Map<string, number>();
+        for (const mIdx of memberIdxs) {
+          const g = dupGroupId[mIdx];
+          if (g < 0) continue;
+          const mOrigs = dupGroupOrigIds.get(g);
+          if (!mOrigs || mOrigs.size === 0) continue;
+          allFragSets.push(mOrigs);
+          for (const oid of mOrigs) totalFreq.set(oid, (totalFreq.get(oid) ?? 0) + 1);
+        }
+        let uncovered = allFragSets.filter((s) => {
+          for (const oid of s) if (attributed.has(oid)) return false;
+          return true;
+        });
+        while (uncovered.length > 0) {
+          const remFreq = new Map<string, number>();
+          for (const s of uncovered) {
+            for (const oid of s) remFreq.set(oid, (remFreq.get(oid) ?? 0) + 1);
+          }
+          let bestOid = '';
+          let bestRem = -1;
+          let bestTot = -1;
+          let bestKey = '';
+          for (const [oid, rf] of remFreq.entries()) {
+            const tf = totalFreq.get(oid) ?? 0;
+            const gk = origGeoKey.get(oid) ?? oid;
+            if (
+              rf > bestRem ||
+              (rf === bestRem && tf > bestTot) ||
+              (rf === bestRem && tf === bestTot && (bestOid === '' || gk < bestKey))
+            ) {
+              bestOid = oid;
+              bestRem = rf;
+              bestTot = tf;
+              bestKey = gk;
+            }
+          }
+          if (!bestOid) break;
+          attributed.add(bestOid);
+          uncovered = uncovered.filter((s) => !s.has(bestOid));
+        }
+        if (attributed.size >= 2) {
+          for (const oid of attributed) joinedOrigIds.add(oid);
+        }
+      }
+      let closed = false;
+      const finalGap = dist(chainVerts[0], chainVerts[chainVerts.length - 1]);
+      if (finalGap <= tolMm) {
+        const check = loopSignedAreaAndPts(chainVerts);
+        closed = Math.abs(check.signedArea) > 1e-3 || (check.pts.length >= 4 && hasSelfIntersection(check.pts, true));
+      }
+      if (closed) {
+        const lastSegBulged = Boolean(
+          chainVerts.length >= 2 &&
+            chainVerts[chainVerts.length - 2].bulge &&
+            Math.abs(chainVerts[chainVerts.length - 2].bulge!) > 1e-6,
+        );
+        if (finalGap <= 1e-4 || !lastSegBulged) {
+          chainVerts = chainVerts.slice(0, -1);
+        } else if (chainSegKinds) {
+          chainSegKinds = [...chainSegKinds, 'straight'];
+        }
+      }
+      const newId = createId();
+      if (chainHasCurved) curvedSourceIds.add(newId);
+      if (chainSegKinds) joinedSegKinds.set(newId, chainSegKinds);
+      out.push({
+        entity: {
+          id: newId,
+          type: 'polyline',
+          layer: base.layer,
+          color: base.color,
+          colorAci: base.colorAci,
+          linetype: base.linetype,
+          lineweight: base.lineweight,
+          ltscale: base.ltscale,
+          visible: true,
+          vertices: chainVerts,
+          closed,
+        },
+        sourceLayer,
+      });
+    } else {
+      out.push(items[i]);
+    }
+  }
+
+  return { joined: out, joinedCount: joinedOrigIds.size, curvedSourceIds, joinedSegKinds };
+}
+
+/** Expand an open stroke into a closed laser-cut slot of width `slotWidthMm` with rounded caps. */
+function expandOpenStrokeToSlot(e: CadEntity, slotWidthMm: number, tolMm: number): PolylineEntity | null {
+  const { pts } = sampleEntityPoints(e, tolMm);
+  if (pts.length < 2) return null;
+  const r = Math.max(0.15, slotWidthMm * 0.5);
+  const left: Point2D[] = [];
+  const right: Point2D[] = [];
+
+  for (let i = 0; i < pts.length; i++) {
+    let tx = 0, ty = 0;
+    if (i > 0) {
+      const dx = pts[i].x - pts[i - 1].x;
+      const dy = pts[i].y - pts[i - 1].y;
+      const l = Math.hypot(dx, dy);
+      if (l > 1e-9) { tx += dx / l; ty += dy / l; }
+    }
+    if (i < pts.length - 1) {
+      const dx = pts[i + 1].x - pts[i].x;
+      const dy = pts[i + 1].y - pts[i].y;
+      const l = Math.hypot(dx, dy);
+      if (l > 1e-9) { tx += dx / l; ty += dy / l; }
+    }
+    const tl = Math.hypot(tx, ty);
+    if (tl < 1e-9) continue;
+    const nx = -ty / tl;
+    const ny = tx / tl;
+    left.push({ x: pts[i].x + nx * r, y: pts[i].y + ny * r });
+    right.push({ x: pts[i].x - nx * r, y: pts[i].y - ny * r });
+  }
+  if (left.length < 2) return null;
+
+  // Build closed outline with semicircular end caps via bulges!
+  const vertices: PolylineVertex[] = [];
+  for (let i = 0; i < left.length - 1; i++) vertices.push({ x: left[i].x, y: left[i].y });
+  // End cap from left[last] -> right[last] (clockwise semicircle = bulge -1)
+  vertices.push({ x: left[left.length - 1].x, y: left[left.length - 1].y, bulge: -1 });
+  for (let i = right.length - 1; i > 0; i--) vertices.push({ x: right[i].x, y: right[i].y });
+  // Start cap from right[0] -> left[0] (clockwise semicircle = bulge -1)
+  vertices.push({ x: right[0].x, y: right[0].y, bulge: -1 });
+
+  return {
+    id: createId(),
+    type: 'polyline',
+    layer: e.layer,
+    color: e.color,
+    colorAci: e.colorAci,
+    linetype: 'CONTINUOUS',
+    lineweight: e.lineweight,
+    ltscale: 1,
+    visible: true,
+    vertices,
+    closed: true,
+  };
+}
+
+// ---------------------------------------------------------------------------------------------
+// Stencil Bridge (Tab) Builder for Floating Inner Islands
+// ---------------------------------------------------------------------------------------------
+
+interface LoopRecord {
+  id: string;
+  entity: CadEntity;
+  sourceLayer: string;
+  pts: Point2D[];
+  bbox: BBox;
+  area: number;
+  depth: number;
+  parentIdx: number;
+}
+
+function buildLoopHierarchy(
+  items: Array<{ entity: CadEntity; sourceLayer: string }>,
+  tolMm: number,
+): LoopRecord[] {
+  const recs: LoopRecord[] = [];
+  for (const it of items) {
+    const sampled = sampleEntityPoints(it.entity, tolMm);
+    if (!sampled.closed || sampled.pts.length < 3) continue;
+    const bb = bboxOfPts(sampled.pts);
+    if (!bb) continue;
+    const area = Math.abs(polygonSignedArea(sampled.pts));
+    if (area < 1e-6) continue;
+    recs.push({
+      id: it.entity.id,
+      entity: it.entity,
+      sourceLayer: it.sourceLayer,
+      pts: sampled.pts,
+      bbox: bb,
+      area,
+      depth: 0,
+      parentIdx: -1,
+    });
+  }
+
+  const minDistToLoopEdges = (pt: Point2D, loop: readonly Point2D[]): number => {
+    let best = Infinity;
+    const n = loop.length;
+    for (let k = 0; k < n; k++) {
+      const d = pointToSegDist(pt, loop[k], loop[(k + 1) % n]).d;
+      if (d < best) best = d;
+    }
+    return best;
+  };
+
+  // Compute a guaranteed strictly interior witness point of a closed polygon (invariant to vertex cycling
+  // and safe for concave/C-shaped/ring polygons where centroid may fall outside!).
+  const polygonInteriorWitness = (pts: readonly Point2D[], bb: BBox): Point2D => {
+    const n = pts.length;
+    if (n < 3) return pts[0];
+    // Fast path: Green's-theorem area-weighted centroid
+    let a2 = 0;
+    let cx = 0;
+    let cy = 0;
+    for (let k = 0; k < n; k++) {
+      const p0 = pts[k];
+      const p1 = pts[(k + 1) % n];
+      const cross = p0.x * p1.y - p1.x * p0.y;
+      a2 += cross;
+      cx += (p0.x + p1.x) * cross;
+      cy += (p0.y + p1.y) * cross;
+    }
+    if (Math.abs(a2) > 1e-12) {
+      const cent: Point2D = { x: cx / (3 * a2), y: cy / (3 * a2) };
+      if (pointInPolygon(cent, pts) && minDistToLoopEdges(cent, pts) > 1e-4) {
+        return cent;
+      }
+    }
+    // Fallback for concave/C-shaped/crescent polygons: horizontal scanline odd-even interior midpoint with max clearance
+    let bestPt: Point2D | null = null;
+    let bestClear = -1;
+    const h = bb.maxY - bb.minY;
+    if (h > 1e-9) {
+      for (const frac of [0.5, 0.37, 0.63, 0.23, 0.77]) {
+        const y = bb.minY + h * frac;
+        const xs: number[] = [];
+        for (let k = 0; k < n; k++) {
+          const p0 = pts[k];
+          const p1 = pts[(k + 1) % n];
+          if ((p0.y <= y && p1.y > y) || (p1.y <= y && p0.y > y)) {
+            xs.push(p0.x + ((y - p0.y) * (p1.x - p0.x)) / (p1.y - p0.y));
+          }
+        }
+        xs.sort((a, b) => a - b);
+        for (let m = 0; m + 1 < xs.length; m += 2) {
+          const mid: Point2D = { x: (xs[m] + xs[m + 1]) * 0.5, y };
+          if (pointInPolygon(mid, pts)) {
+            const clr = minDistToLoopEdges(mid, pts);
+            if (clr > bestClear) {
+              bestClear = clr;
+              bestPt = mid;
+            }
+          }
+        }
+      }
+    }
+    return bestPt ?? pts[0];
+  };
+
+  const witnesses = recs.map((r) => polygonInteriorWitness(r.pts, r.bbox));
+  const extremes = recs.map((r) => {
+    let minXPt = r.pts[0];
+    let maxXPt = r.pts[0];
+    let minYPt = r.pts[0];
+    let maxYPt = r.pts[0];
+    for (const p of r.pts) {
+      if (p.x < minXPt.x) minXPt = p;
+      if (p.x > maxXPt.x) maxXPt = p;
+      if (p.y < minYPt.y) minYPt = p;
+      if (p.y > maxYPt.y) maxYPt = p;
+    }
+    return [minXPt, maxXPt, minYPt, maxYPt];
+  });
+
+  for (let i = 0; i < recs.length; i++) {
+    const bbI = recs[i].bbox;
+    const witnessI = witnesses[i];
+    const extI = extremes[i];
+    let depth = 0;
+    let parentIdx = -1;
+    let parentArea = Infinity;
+    for (let j = 0; j < recs.length; j++) {
+      if (i === j) continue;
+      if (recs[j].area <= recs[i].area * 1.001) continue;
+      const bbJ = recs[j].bbox;
+      // Whole-loop bounding-box containment guard (instantly rejects adjacent cells sharing vertices/edges!)
+      if (
+        bbI.minX < bbJ.minX - 1e-3 ||
+        bbI.maxX > bbJ.maxX + 1e-3 ||
+        bbI.minY < bbJ.minY - 1e-3 ||
+        bbI.maxY > bbJ.maxY + 1e-3
+      ) {
+        continue;
+      }
+      // Strictly interior witness containment (never fooled by boundary-point ray casting!)
+      if (!pointInPolygon(witnessI, recs[j].pts) || minDistToLoopEdges(witnessI, recs[j].pts) <= 1e-5) {
+        continue;
+      }
+      // Verify no extreme vertex of `i` lies strictly outside `j` (handles shared-edge non-nested loops)
+      let allInsideOrOn = true;
+      for (const ep of extI) {
+        if (!pointInPolygon(ep, recs[j].pts) && minDistToLoopEdges(ep, recs[j].pts) > 1e-3) {
+          allInsideOrOn = false;
+          break;
+        }
+      }
+      if (!allInsideOrOn) continue;
+      depth++;
+      if (recs[j].area < parentArea) {
+        parentArea = recs[j].area;
+        parentIdx = j;
+      }
+    }
+    recs[i].depth = depth;
+    recs[i].parentIdx = parentIdx;
+  }
+  return recs;
+}
+
+/** Ray-polygon first hit distance along unit direction `dir` (for exact local material thickness clamping). */
+function rayFirstHitDist(
+  origin: Point2D,
+  dir: Point2D,
+  loops: readonly (readonly Point2D[])[],
+  minT = 1e-3,
+): number {
+  let bestT = Infinity;
+  for (const loop of loops) {
+    const n = loop.length;
+    for (let i = 0; i < n; i++) {
+      const c = loop[i];
+      const d = loop[(i + 1) % n];
+      const ex = d.x - c.x;
+      const ey = d.y - c.y;
+      const denom = dir.x * ey - dir.y * ex;
+      if (Math.abs(denom) < 1e-11) continue;
+      const t = ((c.x - origin.x) * ey - (c.y - origin.y) * ex) / denom;
+      const u = ((c.x - origin.x) * dir.y - (c.y - origin.y) * dir.x) / denom;
+      if (t > minT && u >= -1e-6 && u <= 1 + 1e-6 && t < bestT) {
+        bestT = t;
+      }
+    }
+  }
+  return bestT;
+}
+
+/** Check whether an open segment `(p0, p1)` strictly crosses any edge of `poly`. */
+function segCrossesPolygonEdges(p0: Point2D, p1: Point2D, poly: readonly Point2D[]): boolean {
+  const n = poly.length;
+  for (let i = 0; i < n; i++) {
+    if (segIntersectPoint(p0, p1, poly[i], poly[(i + 1) % n])) return true;
+  }
+  return false;
+}
+
+/** Even-odd point-in-region test across a list of closed cutout loops. */
+function isPointInsideLoopsEvenOdd(p: Point2D, loops: readonly (readonly Point2D[])[]): boolean {
+  let inside = false;
+  for (const loop of loops) {
+    if (loop.length >= 3 && pointInPolygon(p, loop)) inside = !inside;
+  }
+  return inside;
+}
+
+/**
+ * Exact continuous minimum clearance along `+u` from the full bridge-end segment `[b - hw*nHat, b + hw*nHat]`
+ * to all edges of `outerObstacleLoops` (excluding entry walls of `holePts` itself).
+ * Eliminates all blind gaps between discrete rays: even a narrow opposing septum finger anywhere across
+ * the bridge width clamps `extHole` accurately.
+ */
+function bridgeEndWallClearance(
+  b: Point2D,
+  ux: number,
+  uy: number,
+  halfWidth: number,
+  refLoop: readonly Point2D[],
+  obstacleLoops: readonly (readonly Point2D[])[],
+  refSolidInside = false,
+): number {
+  const nHatX = -uy;
+  const nHatY = ux;
+  const hw = halfWidth + 1e-4;
+  let bestS = Infinity;
+  const isSolidRef = (pt: Point2D): boolean => (refSolidInside ? pointInPolygon(pt, refLoop) : !pointInPolygon(pt, refLoop));
+  const isVoidRef = (pt: Point2D): boolean => !isSolidRef(pt);
+
+  const checkCandidate = (sHit: number, vHit: number, isRefLoop: boolean): boolean => {
+    if (sHit <= 1e-3 || sHit >= bestS) return false;
+    if (isRefLoop) {
+      // A hit on `refLoop` itself is a TRUE opposing cavity/flange wall iff moving across `sHit` along `u`
+      // transitions strictly from SOLID into VOID (`!pointInPolygon -> pointInPolygon` for `holePts`,
+      // or `pointInPolygon -> !pointInPolygon` for `islandPts`).
+      const step = Math.min(1e-3, sHit * 0.4);
+      const before = {
+        x: b.x + ux * (sHit - step) + nHatX * vHit,
+        y: b.y + uy * (sHit - step) + nHatY * vHit,
+      };
+      const after = {
+        x: b.x + ux * (sHit + step) + nHatX * vHit,
+        y: b.y + uy * (sHit + step) + nHatY * vHit,
+      };
+      if (!isSolidRef(before) || !isVoidRef(after)) return false;
+    }
+    bestS = sHit;
+    return true;
+  };
+
+  for (const loop of obstacleLoops) {
+    const n = loop.length;
+    if (n < 2) continue;
+    const isRefLoop = loop === refLoop;
+    for (let i = 0; i < n; i++) {
+      const p = loop[i];
+      const q = loop[(i + 1) % n];
+      const px = p.x - b.x;
+      const py = p.y - b.y;
+      const qx = q.x - b.x;
+      const qy = q.y - b.y;
+      const s1 = px * ux + py * uy;
+      const v1 = px * nHatX + py * nHatY;
+      const s2 = qx * ux + qy * uy;
+      const v2 = qx * nHatX + qy * nHatY;
+
+      if (s1 <= 1e-3 && s2 <= 1e-3) continue;
+      if (s1 >= bestS && s2 >= bestS) continue;
+      if ((v1 < -hw && v2 < -hw) || (v1 > hw && v2 > hw)) continue;
+
+      let tMin = 0;
+      let tMax = 1;
+      const dv = v2 - v1;
+      // Skip longitudinal edges of `refLoop` parallel to `u` (true opposing walls/flanges/fingers have non-longitudinal edges)
+      if (isRefLoop && Math.abs(dv) < 1e-6) continue;
+      if (Math.abs(dv) < 1e-12) {
+        if (v1 < -hw || v1 > hw) continue;
+      } else {
+        let ta = (-hw - v1) / dv;
+        let tb = (hw - v1) / dv;
+        if (ta > tb) {
+          const tmp = ta;
+          ta = tb;
+          tb = tmp;
+        }
+        tMin = Math.max(tMin, ta);
+        tMax = Math.min(tMax, tb);
+        if (tMin > tMax + 1e-12) continue;
+        if (tMin > tMax) tMin = tMax = (tMin + tMax) * 0.5;
+      }
+
+      const ds = s2 - s1;
+      let sA = s1 + ds * tMin;
+      let sB = s1 + ds * tMax;
+      if (sA <= 1e-3 && sB <= 1e-3) continue;
+      const crossedZero = Math.min(sA, sB) <= 1e-3;
+      if (Math.abs(ds) > 1e-12) {
+        const tZero = (1.5e-3 - s1) / ds;
+        if (sA <= 1e-3 && sB > 1.5e-3 && tZero >= tMin && tZero <= tMax) {
+          tMin = tZero;
+          sA = s1 + ds * tMin;
+        } else if (sB <= 1e-3 && sA > 1.5e-3 && tZero >= tMin && tZero <= tMax) {
+          tMax = tZero;
+          sB = s1 + ds * tMax;
+        }
+      }
+      if (isRefLoop && crossedZero) {
+        // Exact entry-side solid-vs-void check (no slope heuristic!): if open void sits immediately
+        // in front of `s = 0` at `vEntry`, this edge is an entry lug/step/taper flank (skip);
+        // if solid sits in front of `s = 0`, this is an opposing cavity wall!
+        const vEntry = sA < sB ? v1 + dv * tMin : v1 + dv * tMax;
+        const pFront = {
+          x: b.x - ux * 1e-3 + nHatX * vEntry,
+          y: b.y - uy * 1e-3 + nHatY * vEntry,
+        };
+        if (isVoidRef(pFront)) continue;
+      }
+
+      const vA = v1 + dv * tMin;
+      const vB = v1 + dv * tMax;
+      if (Math.abs(sA - sB) < 1e-5) {
+        checkCandidate((sA + sB) * 0.5, (vA + vB) * 0.5, isRefLoop);
+      } else {
+        const leadIsA = sA < sB;
+        const sLead = leadIsA ? sA : sB;
+        const vLead = leadIsA ? vA : vB;
+        if (!checkCandidate(sLead, vLead, isRefLoop)) {
+          // For sharp opposing V-cavity tips (e.g. a 500 mm edge grazed at its tip), probe small FIXED
+          // physical offsets (2 um, 10 um, 50 um) along the clipped edge (converting mm -> original edge
+          // parameter via `offMm * dtSpan / clippedLen === offMm / origLen`), only when `beforeLead` is solid.
+          const stepLead = Math.min(1e-3, sLead * 0.4);
+          const beforeLead = {
+            x: b.x + ux * (sLead - stepLead) + nHatX * vLead,
+            y: b.y + uy * (sLead - stepLead) + nHatY * vLead,
+          };
+          if (!isRefLoop || isSolidRef(beforeLead)) {
+            const dtSpan = tMax - tMin;
+            const clippedLen = Math.hypot(ds * dtSpan, dv * dtSpan);
+            if (clippedLen > 1e-6 && dtSpan > 1e-12) {
+              for (const offMm of [2e-3, 1e-2, 5e-2]) {
+                const dt = Math.min(dtSpan * 0.5, (offMm * dtSpan) / clippedLen);
+                const tProbe = leadIsA ? tMin + dt : tMax - dt;
+                if (checkCandidate(s1 + ds * tProbe, v1 + dv * tProbe, isRefLoop)) break;
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+
+  return bestS;
+}
+
+/**
+ * Build a stencil retention bridge rectangle spanning island anchor `a` -> enclosing hole point `b`.
+ * Uses adaptive transverse seating inside `islandPts` clamped by exact continuous full-width
+ * island clearance along `-u` (preventing thin-flange/serif punch-throughs and cavity sealing),
+ * and clamps `extHole` using exact continuous full-width clearance against `outerObstacleLoops`
+ * (including `holePts` itself for non-convex C/U-shaped holes).
+ */
+function buildBridgeRect(
+  a: Point2D,
+  b: Point2D,
+  widthMm: number,
+  islandPts: readonly Point2D[],
+  holePts: readonly Point2D[],
+  outerObstacleLoops: readonly Point2D[][] = [],
+  islandObstacleLoops: readonly (readonly Point2D[])[] = [islandPts],
+): { rect: Point2D[]; extIsland: number; extHole: number; islandDepth: number } {
+  const dx = b.x - a.x;
+  const dy = b.y - a.y;
+  const len = Math.hypot(dx, dy);
+  if (len < 1e-6) return { rect: [], extIsland: 0, extHole: 0, islandDepth: 0 };
+  const ux = dx / len;
+  const uy = dy / len;
+  const nx = -uy * (widthMm * 0.5);
+  const ny = ux * (widthMm * 0.5);
+
+  // Measure BOTH centerline depth AND exact continuous full-width clearance along `-u` across `[a - hw, a + hw]`
+  // (against both `islandPts` itself and any depth-3 inner holes!) so thin flanges/serifs and thin-walled
+  // ring islands are NEVER punched through into open cavities or inner holes!
+  const islandDepth = rayFirstHitDist(a, { x: -ux, y: -uy }, islandObstacleLoops);
+  const islandWallClear = bridgeEndWallClearance(a, -ux, -uy, widthMm * 0.5, islandPts, islandObstacleLoops, true);
+  const effIslandDepth = Math.min(islandDepth, islandWallClear);
+  const baseIslandExt = Math.max(0.25, widthMm * 0.55);
+  const safeFallbackExt = Number.isFinite(effIslandDepth)
+    ? Math.min(baseIslandExt, Math.max(1e-4, effIslandDepth * 0.42))
+    : Math.min(baseIslandExt, Math.max(0.15, len * 0.25));
+  const maxSafeIslandExt = Number.isFinite(effIslandDepth)
+    ? Math.min(
+        Number.isFinite(islandDepth) ? islandDepth * 0.45 : Infinity,
+        Number.isFinite(islandWallClear) ? islandWallClear * 0.85 : Infinity,
+        Math.max(baseIslandExt, widthMm * 6),
+      )
+    : safeFallbackExt;
+
+  const backEdgeSeated = (d: number): boolean => {
+    const c = { x: a.x - ux * d, y: a.y - uy * d };
+    const left = { x: c.x + nx, y: c.y + ny };
+    const right = { x: c.x - nx, y: c.y - ny };
+    return (
+      pointInPolygon(c, islandPts) &&
+      pointInPolygon(left, islandPts) &&
+      pointInPolygon(right, islandPts) &&
+      !segCrossesPolygonEdges(left, right, islandPts)
+    );
+  };
+
+  let extIsland = safeFallbackExt;
+  if (maxSafeIslandExt > safeFallbackExt + 1e-4 && !backEdgeSeated(extIsland)) {
+    const steps = 24;
+    for (let k = 1; k <= steps; k++) {
+      const d = safeFallbackExt + ((maxSafeIslandExt - safeFallbackExt) * k) / steps;
+      if (backEdgeSeated(d)) {
+        const padded = Math.min(maxSafeIslandExt, d + Math.min(0.15, widthMm * 0.1));
+        extIsland = backEdgeSeated(padded) ? padded : d;
+        break;
+      }
+    }
+  }
+
+  // Exact continuous full-width wall clearance across `[b - n, b + n]` along `+u` so bridges
+  // never punch into thin opposing walls or narrow septum fingers anywhere across the bridge width.
+  const wallDepth =
+    outerObstacleLoops.length > 0
+      ? bridgeEndWallClearance(b, ux, uy, widthMm * 0.5, holePts, outerObstacleLoops)
+      : Infinity;
+  const desiredHoleExt = Math.max(0.25, widthMm * 0.35);
+  const extHole = Number.isFinite(wallDepth)
+    ? Math.min(desiredHoleExt, Math.max(1e-4, wallDepth * 0.42))
+    : desiredHoleExt;
+
+  const p0 = { x: a.x - ux * extIsland, y: a.y - uy * extIsland };
+  const p1 = { x: b.x + ux * extHole, y: b.y + uy * extHole };
+  return {
+    rect: [
+      { x: p0.x + nx, y: p0.y + ny },
+      { x: p1.x + nx, y: p1.y + ny },
+      { x: p1.x - nx, y: p1.y - ny },
+      { x: p0.x - nx, y: p0.y - ny },
+    ],
+    extIsland,
+    extHole,
+    islandDepth: Number.isFinite(islandDepth) ? islandDepth : extIsland * 2,
+  };
+}
+
+function spanCrossesObstacleLoops(a: Point2D, b: Point2D, islandPts: readonly Point2D[], siblingLoops: readonly Point2D[][]): boolean {
+  const dx = b.x - a.x;
+  const dy = b.y - a.y;
+  const len = Math.hypot(dx, dy);
+  if (len < 1e-6) return false;
+  // Shrink by a tiny fixed epsilon (never 4% of span length, which could skip over thin islands!)
+  const epsFrac = Math.min(0.01, 1e-3 / len);
+  const p0 = { x: a.x + dx * epsFrac, y: a.y + dy * epsFrac };
+  const p1 = { x: a.x + dx * (1 - epsFrac), y: a.y + dy * (1 - epsFrac) };
+  const mid = { x: (a.x + b.x) * 0.5, y: (a.y + b.y) * 0.5 };
+  if (pointInPolygon(p0, islandPts) || pointInPolygon(mid, islandPts)) return true;
+  for (let i = 0; i < islandPts.length; i++) {
+    if (segIntersectPoint(p0, p1, islandPts[i], islandPts[(i + 1) % islandPts.length])) return true;
+  }
+  for (const sib of siblingLoops) {
+    if (sib.length < 3) continue;
+    if (pointInPolygon(mid, sib)) return true;
+    for (let i = 0; i < sib.length; i++) {
+      if (segIntersectPoint(p0, p1, sib[i], sib[(i + 1) % sib.length])) return true;
+    }
+  }
+  return false;
+}
+
+function findBestBridgeSpans(
+  islandPts: readonly Point2D[],
+  holePts: readonly Point2D[],
+  bridgeWidthMm: number,
+  desiredCount: 1 | 2,
+  siblingLoops: readonly Point2D[][] = [],
+): Array<{ a: Point2D; b: Point2D }> {
+  // Build candidate anchor points along the island perimeter, including midpoints of long straight edges
+  // so rectangular islands get centered full-width bridges instead of hanging half-width off corners!
+  // Precompute per-edge lengths and unit tangents so we can measure smooth-curve clearance
+  // across tessellated smooth arcs (up to 45 deg cumulative turn, stopping at sharp corners >= 32 deg!).
+  const m = islandPts.length;
+  const edgeLens: number[] = new Array(m);
+  const edgeDirs: Array<Point2D | null> = new Array(m);
+  for (let i = 0; i < m; i++) {
+    const p0 = islandPts[i];
+    const p1 = islandPts[(i + 1) % m];
+    const l = dist(p0, p1);
+    edgeLens[i] = l;
+    edgeDirs[i] = l > 1e-6 ? { x: (p1.x - p0.x) / l, y: (p1.y - p0.y) / l } : null;
+  }
+  const smoothWalk = (startEdge: number, initLen: number, stepDir: 1 | -1, initTurn = 0): number => {
+    let acc = initLen;
+    let cur = startEdge;
+    let curDir = edgeDirs[cur];
+    if (!curDir) return acc;
+    let cumTurn = initTurn;
+    const maxLen = bridgeWidthMm * 2;
+    const maxTurn = Math.PI * 0.25; // 45 deg cumulative turn cap (keeps tiny R=0.6 mm circles < 0.9 mm!)
+    for (let k = 0; k < m - 1 && acc < maxLen; k++) {
+      const nxt = (cur + stepDir + m) % m;
+      const nxtDir = edgeDirs[nxt];
+      if (!nxtDir) break;
+      const dot = Math.max(-1, Math.min(1, curDir.x * nxtDir.x + curDir.y * nxtDir.y));
+      if (dot < 0.85) break; // stop at sharp corner (> ~31.8 deg turn)
+      const turn = Math.acos(dot);
+      cumTurn += turn;
+      if (cumTurn > maxTurn) break;
+      acc += edgeLens[nxt];
+      cur = nxt;
+      curDir = nxtDir;
+    }
+    return acc;
+  };
+
+  const anchors: Array<{ pt: Point2D; edgeClearance: number; arcPos: number; edgeDir: Point2D | null }> = [];
+  let totalPerim = 0;
+  for (let i = 0; i < m; i++) {
+    const p0 = islandPts[i];
+    const p1 = islandPts[(i + 1) % m];
+    const edgeLen = edgeLens[i];
+    const edgeDir = edgeDirs[i];
+    // At smooth curve vertices (turn < ~31.8 deg), compute smooth-arc clearance & tangent so high-segment
+    // curves remain smooth even when anchor subsampling (`stepA > 1`) lands on vertices; sharp corners stay 0!
+    let vClear = 0;
+    let vDir: Point2D | null = null;
+    const prevIdx = (i - 1 + m) % m;
+    const prevDir = edgeDirs[prevIdx];
+    if (prevDir && edgeDir) {
+      const vDot = Math.max(-1, Math.min(1, prevDir.x * edgeDir.x + prevDir.y * edgeDir.y));
+      if (vDot >= 0.85) {
+        const sx = prevDir.x + edgeDir.x;
+        const sy = prevDir.y + edgeDir.y;
+        const sl = Math.hypot(sx, sy);
+        if (sl > 1e-6) {
+          vDir = { x: sx / sl, y: sy / sl };
+          const halfTurn = Math.acos(vDot) * 0.5;
+          vClear = Math.min(
+            smoothWalk(prevIdx, edgeLens[prevIdx], -1, halfTurn),
+            smoothWalk(i, edgeLens[i], 1, halfTurn),
+          );
+        }
+      }
+    }
+    // Subtract 1e-6 before ceil so exact multiples like 6.0 / 2.0 don't flip 3 -> 4 under float rotation!
+    const subdivs = Math.max(1, Math.min(8, Math.ceil(edgeLen / Math.max(bridgeWidthMm, 1) - 1e-6)));
+    if (subdivs === 1) {
+      // Measure smooth-arc clearance across adjacent smooth chords so tessellated curves (capsules, D-counters)
+      // recognize their full smooth arc clearance while sharp rectangle corners remain 0!
+      const smoothHalf = Math.min(smoothWalk(i, edgeLen * 0.5, -1), smoothWalk(i, edgeLen * 0.5, 1));
+      anchors.push({
+        pt: { x: (p0.x + p1.x) * 0.5, y: (p0.y + p1.y) * 0.5 },
+        edgeClearance: smoothHalf,
+        arcPos: totalPerim + edgeLen * 0.5,
+        edgeDir,
+      });
+      anchors.push({ pt: p0, edgeClearance: vClear, arcPos: totalPerim, edgeDir: vDir });
+    } else {
+      for (let k = 1; k < subdivs; k++) {
+        const t = k / subdivs;
+        const pt = { x: p0.x + (p1.x - p0.x) * t, y: p0.y + (p1.y - p0.y) * t };
+        const clear = Math.min(smoothWalk(i, edgeLen * t, -1), smoothWalk(i, edgeLen * (1 - t), 1));
+        anchors.push({ pt, edgeClearance: clear, arcPos: totalPerim + edgeLen * t, edgeDir });
+      }
+      anchors.push({ pt: p0, edgeClearance: vClear, arcPos: totalPerim, edgeDir: vDir });
+    }
+    totalPerim += edgeLen;
+  }
+
+  const stepA = Math.max(1, Math.floor(anchors.length / 144));
+  const hLen = holePts.length;
+
+  // Evaluate distance from candidate island anchors to EVERY real edge of the enclosing hole boundary
+  // (never chord-skipping `holePts` with a stride, which could target phantom chords in empty void!).
+  const candidates: Array<{ arcPos: number; a: Point2D; b: Point2D; d: number; clearOk: boolean; edgeClearance: number }> = [];
+  for (let i = 0; i < anchors.length; i += stepA) {
+    const anc = anchors[i];
+    const pi = anc.pt;
+    let bestD = Infinity;
+    let bestB: Point2D = holePts[0];
+    for (let h = 0; h < hLen; h++) {
+      const h1 = holePts[h];
+      const h2 = holePts[(h + 1) % hLen];
+      if (bestD < Infinity) {
+        if (
+          (h1.x > pi.x + bestD && h2.x > pi.x + bestD) ||
+          (h1.x < pi.x - bestD && h2.x < pi.x - bestD) ||
+          (h1.y > pi.y + bestD && h2.y > pi.y + bestD) ||
+          (h1.y < pi.y - bestD && h2.y < pi.y - bestD)
+        ) {
+          continue;
+        }
+      }
+      const res = pointToSegDist(pi, h1, h2);
+      if (res.d <= 1e-3 || res.d >= bestD) continue;
+      const ux = (res.closest.x - pi.x) / res.d;
+      const uy = (res.closest.y - pi.y) / res.d;
+      // Ignore hole points that require shooting inward through the island or grazing along its own edge!
+      const epsIn = Math.min(1e-3, res.d * 0.01);
+      if (pointInPolygon({ x: pi.x + ux * epsIn, y: pi.y + uy * epsIn }, islandPts)) continue;
+      if (anc.edgeDir) {
+        const sinAngle = Math.abs(ux * anc.edgeDir.y - uy * anc.edgeDir.x);
+        if (sinAngle < 0.35) continue;
+      }
+      bestD = res.d;
+      bestB = res.closest;
+    }
+    if (Number.isFinite(bestD) && bestD > 1e-3 && !spanCrossesObstacleLoops(pi, bestB, islandPts, siblingLoops)) {
+      let effClear = anc.edgeClearance;
+      if (anc.edgeDir && anc.edgeClearance > 0) {
+        const ux = (bestB.x - pi.x) / bestD;
+        const uy = (bestB.y - pi.y) / bestD;
+        const sinAngle = Math.abs(ux * anc.edgeDir.y - uy * anc.edgeDir.x);
+        effClear = anc.edgeClearance * sinAngle;
+      }
+      candidates.push({
+        arcPos: anc.arcPos,
+        a: pi,
+        b: bestB,
+        d: bestD,
+        clearOk: effClear >= bridgeWidthMm * 0.45,
+        edgeClearance: effClear,
+      });
+    }
+  }
+  if (candidates.length === 0) return [];
+  const rankCandidates = (pool: typeof candidates): void => {
+    // Always prioritize centered edge anchors (`clearOk === true`) over corner overhangs whenever any
+    // centered anchor exists in `pool`, computing `minD` within the `clearOk` subset so a nearby corner
+    // can never lock out centered full-width bridges!
+    const hasClear = pool.some((c) => c.clearOk);
+    let minD = Infinity;
+    for (const c of pool) {
+      if (hasClear && !c.clearOk) continue;
+      if (c.d < minD) minD = c.d;
+    }
+    const nearMinLimit = minD + 0.25;
+    pool.sort((p, q) => {
+      if (hasClear && p.clearOk !== q.clearOk) return p.clearOk ? -1 : 1;
+      const pNear = p.d <= nearMinLimit;
+      const qNear = q.d <= nearMinLimit;
+      if (pNear !== qNear) return pNear ? -1 : 1;
+      if (pNear && qNear && Math.abs(q.edgeClearance - p.edgeClearance) > 1e-4) {
+        return q.edgeClearance - p.edgeClearance;
+      }
+      return p.d - q.d;
+    });
+  };
+
+  rankCandidates(candidates);
+
+  const first = candidates[0];
+  const out: Array<{ a: Point2D; b: Point2D }> = [{ a: first.a, b: first.b }];
+
+  if (desiredCount === 2 && totalPerim >= bridgeWidthMm * 5) {
+    // Pick a second bridge on the opposite side of the island (at least 30% of perimeter away),
+    // ranking opposite-side candidates with the exact same near-shortest + centered-edge priority
+    // so Bridge #2 never hangs off a corner by float jitter!
+    const minArcGap = totalPerim * 0.3;
+    const secondPool = candidates.filter((c) => {
+      const rawDiff = Math.abs(c.arcPos - first.arcPos);
+      const arcDist = Math.min(rawDiff, totalPerim - rawDiff);
+      return arcDist >= minArcGap && dist(c.a, first.a) >= bridgeWidthMm * 2.2;
+    });
+    if (secondPool.length > 0) {
+      rankCandidates(secondPool);
+      out.push({ a: secondPool[0].a, b: secondPool[0].b });
+    }
+  }
+  return out;
+}
+
+// ---------------------------------------------------------------------------------------------
+// SVG Preview Helper
+// ---------------------------------------------------------------------------------------------
+
+function fmtSvg(n: number): string {
+  return Number.isFinite(n) ? String(Math.round(n * 1e6) / 1e6) : '0';
+}
+
+function entityToPreviewD(e: CadEntity, tolMm = 0.08): string {
+  switch (e.type) {
+    case 'line':
+      return `M${fmtSvg(e.p1.x)} ${fmtSvg(e.p1.y)}L${fmtSvg(e.p2.x)} ${fmtSvg(e.p2.y)}`;
+    case 'circle': {
+      const { x, y } = e.center;
+      const r = e.radius;
+      const rs = fmtSvg(r);
+      return (
+        `M${fmtSvg(x + r)} ${fmtSvg(y)}` +
+        `A${rs} ${rs} 0 0 1 ${fmtSvg(x)} ${fmtSvg(y + r)}` +
+        `A${rs} ${rs} 0 0 1 ${fmtSvg(x - r)} ${fmtSvg(y)}` +
+        `A${rs} ${rs} 0 0 1 ${fmtSvg(x)} ${fmtSvg(y - r)}` +
+        `A${rs} ${rs} 0 0 1 ${fmtSvg(x + r)} ${fmtSvg(y)}Z`
+      );
+    }
+    case 'arc': {
+      const { s, sweep } = arcCcw(e);
+      const { x, y } = e.center;
+      const r = e.radius;
+      const rs = fmtSvg(r);
+      if (isArcFullCircle(e)) {
+        return (
+          `M${fmtSvg(x + r)} ${fmtSvg(y)}` +
+          `A${rs} ${rs} 0 0 1 ${fmtSvg(x)} ${fmtSvg(y + r)}` +
+          `A${rs} ${rs} 0 0 1 ${fmtSvg(x - r)} ${fmtSvg(y)}` +
+          `A${rs} ${rs} 0 0 1 ${fmtSvg(x)} ${fmtSvg(y - r)}` +
+          `A${rs} ${rs} 0 0 1 ${fmtSvg(x + r)} ${fmtSvg(y)}Z`
+        );
+      }
+      // Split circular arcs into <= 90 deg sub-arcs to avoid the W3C F.6.5 180 deg antipodal singularity
+      const segs = Math.max(1, Math.ceil(sweep / (Math.PI * 0.5)));
+      let d = `M${fmtSvg(x + r * Math.cos(s))} ${fmtSvg(y + r * Math.sin(s))}`;
+      for (let i = 1; i <= segs; i++) {
+        const ang = s + (sweep * i) / segs;
+        d += `A${rs} ${rs} 0 0 1 ${fmtSvg(x + r * Math.cos(ang))} ${fmtSvg(y + r * Math.sin(ang))}`;
+      }
+      return d;
+    }
+    case 'polyline': {
+      const v = e.vertices;
+      if (v.length === 0) return '';
+      let d = `M${fmtSvg(v[0].x)} ${fmtSvg(v[0].y)}`;
+      const n = e.closed ? v.length : v.length - 1;
+      for (let i = 0; i < n; i++) {
+        const a = v[i];
+        const b = v[(i + 1) % v.length];
+        if (a.bulge && Math.abs(a.bulge) > 1e-6) {
+          const theta = 4 * Math.atan(a.bulge);
+          const chord = dist(a, b);
+          const sinH = Math.sin(Math.abs(theta) * 0.5);
+          if (chord > 1e-6 && sinH > 1e-6) {
+            const r = chord / (2 * sinH);
+            const sweepFlag = a.bulge > 0 ? 1 : 0;
+            if (Math.abs(theta) > Math.PI * 0.75) {
+              const ux = (b.x - a.x) / chord;
+              const uy = (b.y - a.y) / chord;
+              const ap = (chord * 0.5) * ((1 - a.bulge * a.bulge) / (2 * a.bulge));
+              const cx = (a.x + b.x) * 0.5 - uy * ap;
+              const cy = (a.y + b.y) * 0.5 + ux * ap;
+              const a0 = Math.atan2(a.y - cy, a.x - cx);
+              const segs = Math.ceil(Math.abs(theta) / (Math.PI * 0.5));
+              const rs = fmtSvg(r);
+              for (let k = 1; k <= segs; k++) {
+                const pt = k === segs ? b : { x: cx + r * Math.cos(a0 + (theta * k) / segs), y: cy + r * Math.sin(a0 + (theta * k) / segs) };
+                d += `A${rs} ${rs} 0 0 ${sweepFlag} ${fmtSvg(pt.x)} ${fmtSvg(pt.y)}`;
+              }
+            } else {
+              d += `A${fmtSvg(r)} ${fmtSvg(r)} 0 0 ${sweepFlag} ${fmtSvg(b.x)} ${fmtSvg(b.y)}`;
+            }
+          } else {
+            d += `L${fmtSvg(b.x)} ${fmtSvg(b.y)}`;
+          }
+        } else {
+          d += `L${fmtSvg(b.x)} ${fmtSvg(b.y)}`;
+        }
+      }
+      return e.closed ? `${d}Z` : d;
+    }
+    case 'ellipse': {
+      if (e.rx <= 1e-6 || e.ry <= 1e-6) return '';
+      const cosR = Math.cos(e.rotation);
+      const sinR = Math.sin(e.rotation);
+      const rotDeg = fmtSvg((e.rotation * 180) / Math.PI);
+      const rxs = fmtSvg(e.rx);
+      const rys = fmtSvg(e.ry);
+      const ptAt = (t: number): Point2D => {
+        const lx = e.rx * Math.cos(t);
+        const ly = e.ry * Math.sin(t);
+        return {
+          x: e.center.x + lx * cosR - ly * sinR,
+          y: e.center.y + lx * sinR + ly * cosR,
+        };
+      };
+      // Emit <= 90 deg quarter-ellipse A arcs so W3C F.6.5 endpoint-to-center math stays strictly away from
+      // the 180 deg antipodal sqrt(1 - lambda) singularity across all rotations and aspect ratios!
+      if (isEllipseFullCircle(e)) {
+        const p0 = ptAt(0);
+        const p1 = ptAt(Math.PI * 0.5);
+        const p2 = ptAt(Math.PI);
+        const p3 = ptAt(Math.PI * 1.5);
+        return (
+          `M${fmtSvg(p0.x)} ${fmtSvg(p0.y)}` +
+          `A${rxs} ${rys} ${rotDeg} 0 1 ${fmtSvg(p1.x)} ${fmtSvg(p1.y)}` +
+          `A${rxs} ${rys} ${rotDeg} 0 1 ${fmtSvg(p2.x)} ${fmtSvg(p2.y)}` +
+          `A${rxs} ${rys} ${rotDeg} 0 1 ${fmtSvg(p3.x)} ${fmtSvg(p3.y)}` +
+          `A${rxs} ${rys} ${rotDeg} 0 1 ${fmtSvg(p0.x)} ${fmtSvg(p0.y)}Z`
+        );
+      }
+      const s = e.startAngle ?? 0;
+      const sweep = ellipseCcwSweep(e);
+      const segs = Math.max(1, Math.ceil(sweep / (Math.PI * 0.5)));
+      const pStart = ptAt(s);
+      let d = `M${fmtSvg(pStart.x)} ${fmtSvg(pStart.y)}`;
+      for (let i = 1; i <= segs; i++) {
+        const pt = ptAt(s + (sweep * i) / segs);
+        d += `A${rxs} ${rys} ${rotDeg} 0 1 ${fmtSvg(pt.x)} ${fmtSvg(pt.y)}`;
+      }
+      return d;
+    }
+    default: {
+      const sampled = sampleEntityPoints(e, tolMm);
+      if (sampled.pts.length < 2) return '';
+      return `M${sampled.pts.map((p) => `${fmtSvg(p.x)} ${fmtSvg(p.y)}`).join('L')}${sampled.closed ? 'Z' : ''}`;
+    }
+  }
+}
+
+// ---------------------------------------------------------------------------------------------
+// Main Conversion Pipeline
+// ---------------------------------------------------------------------------------------------
+
+const VECTOR_TYPES = new Set(['line', 'arc', 'circle', 'polyline', 'ellipse', 'spline']);
+
+function styleEntityForRole(e: CadEntity, role: Exclude<AiLaserRole, 'ignore'>): CadEntity {
+  const st = AI_LASER_LAYER_STYLES[role];
+  return {
+    ...e,
+    layer: st.name,
+    color: st.color,
+    colorAci: st.aci,
+    linetype: 'CONTINUOUS',
+    lineweight: role === 'cut' ? 0.1 : 0.15,
+    visible: true,
+  };
+}
+
+export function prepareAiForLaser(
+  doc: CadDocument,
+  options: AiLaserOptions = getAiLaserPreset('auto'),
+  scopeIds?: ReadonlySet<string> | null,
+  lang: 'en' | 'da' = 'en',
+): AiLaserResult {
+  const da = lang === 'da';
+  const warnings: string[] = [];
+  const notes: string[] = [];
+  const toMm = unitToMmFactor(doc.settings.units);
+  const sampleTol = Math.max(0.005, options.curveToleranceMm);
+  const curveSampleTol = Math.min(0.01, sampleTol * 0.25);
+
+  // 1. Flatten top-level entities (resolve inserts & regions to world vectors, convert to mm if needed)
+  interface RawItem {
+    entity: CadEntity;
+    sourceLayer: string;
+    layerVisible: boolean;
+    childLayerVisible: boolean;
+    parentLayer?: string;
+    parentHiddenLayer?: string;
+    hiddenByNestedInsert?: boolean;
+    nestedOverrideRole?: AiLaserRole;
+    isTextOrAnno: boolean;
+  }
+
+  const rawItems: RawItem[] = [];
+  const layerStats = new Map<
+    string,
+    { visible: boolean; color: string; entityCount: number; closedCount: number; openCount: number; textCount: number; colors: Map<string, number> }
+  >();
+
+  const touchLayer = (name: string) => {
+    let st = layerStats.get(name);
+    if (!st) {
+      const l = getLayer(doc, name);
+      st = {
+        visible: l ? l.visible && !l.frozen : true,
+        color: l?.color ?? '#e6edf3',
+        entityCount: 0,
+        closedCount: 0,
+        openCount: 0,
+        textCount: 0,
+        colors: new Map(),
+      };
+      layerStats.set(name, st);
+    }
+    return st;
+  };
+
+  const pushRaw = (
+    e: CadEntity,
+    sourceLayer: string,
+    layerVisible: boolean,
+    childLayerVisible: boolean,
+    parentLayer?: string,
+    parentHiddenLayer?: string,
+    hiddenByNestedInsert?: boolean,
+    nestedOverrideRole?: AiLaserRole,
+  ) => {
+    if (e.visible === false) return;
+    // Expand Region entities (both top-level AND inside exploded block inserts!) into closed polylines
+    if (e.type === 'region') {
+      for (const loop of e.loops) {
+        if (loop.length < 3) continue;
+        const pl: PolylineEntity = {
+          id: createId(),
+          type: 'polyline',
+          layer: sourceLayer,
+          color: e.color,
+          colorAci: e.colorAci,
+          linetype: 'CONTINUOUS',
+          lineweight: e.lineweight,
+          ltscale: 1,
+          visible: true,
+          vertices: loop.map((p) => ({ x: p.x, y: p.y })),
+          closed: true,
+        };
+        pushRaw(
+          pl,
+          sourceLayer,
+          layerVisible,
+          childLayerVisible,
+          parentLayer,
+          parentHiddenLayer,
+          hiddenByNestedInsert,
+          nestedOverrideRole,
+        );
+      }
+      return;
+    }
+    const st = touchLayer(sourceLayer);
+    st.entityCount++;
+    const col = e.color && e.color !== 'BYLAYER' ? e.color : st.color;
+    st.colors.set(col, (st.colors.get(col) ?? 0) + 1);
+
+    if (VECTOR_TYPES.has(e.type)) {
+      const scaled = Math.abs(toMm - 1) > 1e-9 ? scaleEntity(e, toMm, { x: 0, y: 0 }) : e;
+      if (isEntityClosed(scaled)) st.closedCount++;
+      else st.openCount++;
+      rawItems.push({
+        entity: scaled,
+        sourceLayer,
+        layerVisible,
+        childLayerVisible,
+        parentLayer,
+        parentHiddenLayer,
+        hiddenByNestedInsert,
+        nestedOverrideRole,
+        isTextOrAnno: false,
+      });
+    } else {
+      st.textCount++;
+      rawItems.push({
+        entity: e,
+        sourceLayer,
+        layerVisible,
+        childLayerVisible,
+        parentLayer,
+        parentHiddenLayer,
+        hiddenByNestedInsert,
+        nestedOverrideRole,
+        isTextOrAnno: true,
+      });
+    }
+  };
+
+  // Collect ONLY blocks actually referenced by active top-level entities (respecting `scopeIds` & visibility),
+  // computing exact nesting depth for each nested INSERT so:
+  // 1) Unreferenced blocks NEVER leak hidden layers into `result.layers`
+  // 2) Hidden/ignored nested INSERTs propagate through `clipPolygon`
+  // 3) Explicit nested `layerRoles` overrides apply in deterministic outermost->innermost depth order
+  //    (completely independent of `doc.blocks` key order, and letting inner `'cut'` override outer `'engrave'`!).
+  const collectReachableNestedInserts = (
+    rootBlockName: string,
+  ): {
+    hiddenKeys: Set<string>;
+    overrideByDepth: Map<number, Map<AiLaserRole, Set<string>>>;
+  } => {
+    const hiddenKeys = new Set<string>();
+    const overrideByDepth = new Map<number, Map<AiLaserRole, Set<string>>>();
+    const visit = (bName: string, depth: number, ancestors: Set<string>) => {
+      if (depth > 12 || ancestors.has(bName)) return;
+      const blk = doc.blocks[bName];
+      if (!blk) return;
+      const nextAnc = new Set(ancestors);
+      nextAnc.add(bName);
+      for (let ei = 0; ei < blk.entities.length; ei++) {
+        const be = blk.entities[ei];
+        if (be.type !== 'insert' || be.visible === false) continue;
+        if (be.layer !== '0') {
+          const bl = getLayer(doc, be.layer);
+          const ov = options.layerRoles[be.layer];
+          const hiddenByLayer = bl ? (!bl.visible || bl.frozen) : false;
+          touchLayer(be.layer);
+          const key = `${bName}\0${ei}`;
+          if (ov === 'ignore' || (options.ignoreHiddenLayers && hiddenByLayer && (!ov || ov === 'auto'))) {
+            hiddenKeys.add(key);
+          } else if (ov && ov !== 'auto') {
+            let roleMap = overrideByDepth.get(depth);
+            if (!roleMap) {
+              roleMap = new Map();
+              overrideByDepth.set(depth, roleMap);
+            }
+            let keySet = roleMap.get(ov);
+            if (!keySet) {
+              keySet = new Set();
+              roleMap.set(ov, keySet);
+            }
+            keySet.add(key);
+          }
+        }
+        visit(be.blockName, depth + 1, nextAnc);
+      }
+    };
+    visit(rootBlockName, 1, new Set());
+    return { hiddenKeys, overrideByDepth };
+  };
+
+  const makeFlaggedDoc = (keysToHide: ReadonlySet<string>): CadDocument => {
+    const nextBlocks: typeof doc.blocks = {};
+    for (const [bName, blk] of Object.entries(doc.blocks)) {
+      let changed = false;
+      const ents = blk.entities.map((be, ei) => {
+        if (be.type === 'insert' && be.visible !== false && keysToHide.has(`${bName}\0${ei}`)) {
+          changed = true;
+          return { ...be, visible: false };
+        }
+        return be;
+      });
+      nextBlocks[bName] = changed ? { ...blk, entities: ents } : blk;
+    }
+    return { ...doc, blocks: nextBlocks };
+  };
+
+  for (const e of doc.entities) {
+    if (scopeIds && !scopeIds.has(e.id)) continue;
+    if (e.visible === false) continue;
+    const l = getLayer(doc, e.layer);
+    const lVis = l ? l.visible && !l.frozen : true;
+
+    if (e.type === 'insert') {
+      try {
+        const exploded = explodeEntity(e, doc);
+        if (exploded && exploded.length > 0) {
+          if (!lVis || e.layer !== '0') touchLayer(e.layer);
+          const { hiddenKeys, overrideByDepth } = collectReachableNestedInserts(e.blockName);
+          const visChecked = hiddenKeys.size > 0 ? explodeEntity(e, makeFlaggedDoc(hiddenKeys)) : null;
+          // Evaluate nested overrides strictly shallowest -> deepest so innermost ancestor ALWAYS wins!
+          const depthsAsc = Array.from(overrideByDepth.keys()).sort((a, b) => a - b);
+          const childNestedOverride: Array<AiLaserRole | undefined> = new Array(exploded.length).fill(undefined);
+          for (const d of depthsAsc) {
+            const roleMap = overrideByDepth.get(d)!;
+            for (const [ovRole, keySet] of roleMap.entries()) {
+              const ovExploded = explodeEntity(e, makeFlaggedDoc(keySet));
+              if (!ovExploded || ovExploded.length !== exploded.length) continue;
+              for (let ci = 0; ci < exploded.length; ci++) {
+                if (ovExploded[ci].visible === false && exploded[ci].visible !== false) {
+                  childNestedOverride[ci] = ovRole;
+                }
+              }
+            }
+          }
+          for (let ci = 0; ci < exploded.length; ci++) {
+            const child = exploded[ci];
+            const childLayer = child.layer === '0' ? e.layer : child.layer;
+            const cl = getLayer(doc, childLayer);
+            const childOwnVis = cl ? cl.visible && !cl.frozen : true;
+            const nestedHiddenByLayer =
+              visChecked && visChecked.length === exploded.length
+                ? visChecked[ci].visible === false && child.visible !== false
+                : false;
+            const cVis = lVis && !nestedHiddenByLayer && childOwnVis;
+            const parentHiddenLayer = !lVis ? e.layer : undefined;
+            pushRaw(
+              child,
+              childLayer,
+              cVis,
+              childOwnVis,
+              e.layer,
+              parentHiddenLayer,
+              nestedHiddenByLayer,
+              childNestedOverride[ci],
+            );
+          }
+          continue;
+        }
+      } catch {
+        /* fall through */
+      }
+    }
+    pushRaw(e, e.layer, lVis, lVis);
+  }
+
+  // 2. Compute layer info & auto/effective role
+  const layers: AiLaserLayerInfo[] = [];
+  const layerRoleMap = new Map<string, AiLaserRole>();
+  for (const [name, st] of layerStats.entries()) {
+    let domColor = st.color;
+    let bestC = 0;
+    for (const [col, cnt] of st.colors.entries()) {
+      if (cnt > bestC) { bestC = cnt; domColor = col; }
+    }
+    const textOnly = st.entityCount > 0 && st.closedCount === 0 && st.openCount === 0 && st.textCount > 0;
+    const autoRole = classifyLayerAutoRole(name, st.visible, domColor, textOnly, options);
+    const override = options.layerRoles[name];
+    const effectiveRole: AiLaserRole = override && override !== 'auto' ? override : autoRole;
+    layerRoleMap.set(name, effectiveRole);
+    layers.push({
+      name,
+      visible: st.visible,
+      color: domColor,
+      entityCount: st.entityCount,
+      closedCount: st.closedCount,
+      openCount: st.openCount,
+      textCount: st.textCount,
+      autoRole,
+      effectiveRole,
+    });
+  }
+
+  const resolveItemRole = (item: RawItem): AiLaserRole => {
+    // Respect hidden/ignored nested inserts, explicit parent-layer overrides, hidden parent block inserts,
+    // AND nested group overrides while preserving each child layer's own non-cut/ignore classification!
+    if (item.hiddenByNestedInsert) return 'ignore';
+    const parentOverride = item.parentLayer ? options.layerRoles[item.parentLayer] : undefined;
+    if (parentOverride === 'ignore') return 'ignore';
+    if (item.parentHiddenLayer && options.ignoreHiddenLayers) {
+      if (!parentOverride || parentOverride === 'auto') return 'ignore';
+    }
+    const childOverride = options.layerRoles[item.sourceLayer];
+    if (childOverride === 'ignore') return 'ignore';
+    if (options.ignoreHiddenLayers && !item.childLayerVisible && (!childOverride || childOverride === 'auto')) {
+      return 'ignore';
+    }
+    const childRole = layerRoleMap.get(item.sourceLayer) ?? 'cut';
+    if (childRole === 'ignore') return 'ignore';
+    if (childOverride && childOverride !== 'auto') return childOverride;
+    // Innermost ancestor override (`nestedOverrideRole`) always takes precedence over outer `parentOverride`
+    // (including explicit inner `'cut'` overriding outer `'engrave'`). When the effective ancestor role is
+    // `'cut'`, preserve each child layer's own non-cut/ignore classification (`Engrave`, `Guides`); when it is
+    // `'score'` or `'engrave'`, route default-cut children to that role!
+    const effectiveAncestorRole =
+      item.nestedOverrideRole ?? (parentOverride && parentOverride !== 'auto' ? parentOverride : undefined);
+    if (effectiveAncestorRole && effectiveAncestorRole !== 'cut' && childRole === 'cut') {
+      return effectiveAncestorRole;
+    }
+    return childRole;
+  };
+
+  // 3. Apply optional Target Width Scaling BEFORE mm-based manufacturing ops (gap close, bridging, arc fitting, thin-web QA)
+  // using exact analytic entity bounds over ALL CUT entities (closed AND unjoined open borders) so unjoined outlines
+  // never explode on a small inner circle and curved targets hit exact physical mm size!
+  let initialCutBBox: BBox | null = null;
+  let initialActiveBBox: BBox | null = null;
+  for (const item of rawItems) {
+    if (item.isTextOrAnno) continue;
+    const role = resolveItemRole(item);
+    if (role === 'ignore') continue;
+    const bb = entityExactBBox(item.entity, sampleTol);
+    initialActiveBBox = unionBBox(initialActiveBBox, bb);
+    if (role === 'cut') {
+      initialCutBBox = unionBBox(initialCutBBox, bb);
+    }
+  }
+  let scaleApplied = 1;
+  const scaleRefBox = initialCutBBox ?? initialActiveBBox;
+  if (options.targetWidthMm && options.targetWidthMm > 0 && scaleRefBox && scaleRefBox.maxX - scaleRefBox.minX > 1e-3) {
+    scaleApplied = options.targetWidthMm / (scaleRefBox.maxX - scaleRefBox.minX);
+    const scaleOrigin = { x: scaleRefBox.minX, y: scaleRefBox.minY };
+    for (const item of rawItems) {
+      if (!item.isTextOrAnno) {
+        item.entity = scaleEntity(item.entity, scaleApplied, scaleOrigin);
+      }
+    }
+  }
+
+  // Partition into roles, build `before` preview & measure baseline issues (in final physical mm scale)
+  const beforePreview: AiLaserPreviewPath[] = [];
+  const beforeOpenEnds: Point2D[] = [];
+  let beforeBBox: BBox | null = null;
+  let verticesBefore = 0;
+  let hiddenSkipped = 0;
+  let ignoredCount = 0;
+
+  let cutClosed: Array<{ entity: CadEntity; sourceLayer: string }> = [];
+  let cutOpen: Array<{ entity: CadEntity; sourceLayer: string }> = [];
+  let scoreItems: CadEntity[] = [];
+  let engraveItems: CadEntity[] = [];
+
+  for (const item of rawItems) {
+    const role = resolveItemRole(item);
+    if (!item.isTextOrAnno) {
+      verticesBefore += countEntityVertices(item.entity);
+      const sampled = sampleEntityPoints(item.entity, Math.max(0.08, sampleTol * 2));
+      const bb = bboxOfPts(sampled.pts);
+      beforeBBox = unionBBox(beforeBBox, bb);
+      const d = entityToPreviewD(item.entity, Math.max(0.08, sampleTol * 2));
+      if (d) beforePreview.push({ d, role });
+    }
+
+    if (role === 'ignore') {
+      ignoredCount++;
+      if (!item.layerVisible) hiddenSkipped++;
+      continue;
+    }
+    if (item.isTextOrAnno) {
+      if (options.ignoreTextAndAnnotations) {
+        ignoredCount++;
+      }
+      continue;
+    }
+
+    if (role === 'score') {
+      scoreItems.push(item.entity);
+    } else if (role === 'engrave') {
+      engraveItems.push(item.entity);
+    } else {
+      if (isEntityClosed(item.entity)) {
+        cutClosed.push({ entity: item.entity, sourceLayer: item.sourceLayer });
+      } else {
+        cutOpen.push({ entity: item.entity, sourceLayer: item.sourceLayer });
+        const ep = entityEndpoints(item.entity);
+        if (ep) beforeOpenEnds.push(ep.start, ep.end);
+      }
+    }
+  }
+
+  const openCutsBefore = cutOpen.length;
+
+  // Baseline topology check on cutClosed (before repairs) for accurate Before/After counters!
+  const beforeLoops = buildLoopHierarchy(cutClosed, Math.max(0.05, sampleTol));
+  let selfIntersectionsBefore = 0;
+  for (const item of cutClosed) {
+    const s = sampleEntityPoints(item.entity, Math.max(0.05, sampleTol));
+    if (s.closed && s.pts.length >= 3 && hasSelfIntersection(s.pts, true)) selfIntersectionsBefore++;
+  }
+  const floatingIslandsBefore = beforeLoops.filter((r) => r.depth >= 2 && r.depth % 2 === 0).length;
+  const crossingPoints: Point2D[] = [];
+  let crossingsBefore = 0;
+  for (let i = 0; i < beforeLoops.length; i++) {
+    for (let j = i + 1; j < beforeLoops.length; j++) {
+      if (!bboxesOverlap(beforeLoops[i].bbox, beforeLoops[j].bbox)) continue;
+      const hit = findFirstLoopCrossing(beforeLoops[i].pts, beforeLoops[j].pts, beforeLoops[i].bbox, beforeLoops[j].bbox);
+      if (hit) {
+        crossingsBefore++;
+        if (crossingPoints.length < 120) crossingPoints.push(hit);
+      }
+    }
+  }
+
+  // Highlight floating islands in the Before preview
+  for (const rec of beforeLoops) {
+    if (rec.depth >= 2 && rec.depth % 2 === 0) {
+      const d = entityToPreviewD(rec.entity, Math.max(0.08, sampleTol * 2));
+      if (d) beforePreview.push({ d, role: 'cut', tag: 'island' });
+    }
+  }
+
+  // 4. Smart Open-Path Triage (Pre-Dedupe Open -> Join -> Auto-Close Micro-Gaps -> Route Internal Details)
+  let duplicatesRemoved = 0;
+  const createDedupeFn = () => {
+    interface DedupeEntry {
+      pts: Point2D[];
+      closed: boolean;
+      bbox: BBox;
+      perim: number;
+    }
+    const cellSize = 1.0;
+    const dedupeTol = 0.05;
+    const bbTol = 0.2;
+    const grid = new Map<string, DedupeEntry[]>();
+    return <T>(arr: T[], getEnt: (x: T) => CadEntity): T[] => {
+      const res: T[] = [];
+      for (const item of arr) {
+        const sig = entityCanonicalSignature(getEnt(item), dedupeTol);
+        if (sig) {
+          const prefix = sig.closed ? 'L' : 'O';
+          const gx = Math.floor(sig.bbox.minX / cellSize);
+          const gy = Math.floor(sig.bbox.minY / cellSize);
+          let isDup = false;
+          for (let dx = -1; dx <= 1 && !isDup; dx++) {
+            for (let dy = -1; dy <= 1 && !isDup; dy++) {
+              const bucket = grid.get(`${prefix}:${gx + dx},${gy + dy}`);
+              if (!bucket) continue;
+              for (const prev of bucket) {
+                if (
+                  Math.abs(prev.bbox.minX - sig.bbox.minX) > bbTol ||
+                  Math.abs(prev.bbox.maxX - sig.bbox.maxX) > bbTol ||
+                  Math.abs(prev.bbox.minY - sig.bbox.minY) > bbTol ||
+                  Math.abs(prev.bbox.maxY - sig.bbox.maxY) > bbTol
+                ) {
+                  continue;
+                }
+                const perimTol = Math.max(0.5, Math.max(prev.perim, sig.perim) * 0.05);
+                if (Math.abs(prev.perim - sig.perim) > perimTol) continue;
+                if (areCurvesGeometricallyEquivalent(prev.pts, prev.closed, sig.pts, sig.closed, dedupeTol)) {
+                  isDup = true;
+                  break;
+                }
+              }
+            }
+          }
+          if (isDup) {
+            duplicatesRemoved++;
+            continue;
+          }
+          const cellKey = `${prefix}:${gx},${gy}`;
+          const existing = grid.get(cellKey);
+          if (existing) existing.push(sig);
+          else grid.set(cellKey, [sig]);
+        }
+        res.push(item);
+      }
+      return res;
+    };
+  };
+
+  let joinedSegments = 0;
+  const curvedSourceIds = new Set<string>();
+  let joinedSegKinds = new Map<string, JoinSegKind[]>();
+  if (cutOpen.length > 1 && options.joinToleranceMm > 0) {
+    const jRes = joinOpenEntities(cutOpen, options.joinToleranceMm, curveSampleTol, options.closeMicroGapMm);
+    joinedSegments = jRes.joinedCount;
+    for (const id of jRes.curvedSourceIds) curvedSourceIds.add(id);
+    joinedSegKinds = jRes.joinedSegKinds;
+    const stillOpen: Array<{ entity: CadEntity; sourceLayer: string }> = [];
+    for (const item of jRes.joined) {
+      if (isEntityClosed(item.entity)) cutClosed.push(item);
+      else stillOpen.push(item);
+    }
+    cutOpen = stillOpen;
+  }
+
+  // After joining closed loops (preserving shared edges between adjacent boxes!), drop any leftover open
+  // duplicate edge that lies 100% collinearly on the boundary of existing closed CUT contours OR on a
+  // strictly longer open chain (exact 1D interval coverage so diagonals touching corners are NEVER dropped!).
+  if (options.removeDuplicates && cutOpen.length > 0) {
+    // Sample curves at <= 0.01 mm chordal sagitta so arc/circle discretizations stay strictly within the 0.05 mm
+    // coverage tolerance across practical radii (up to R = 2000+ mm) regardless of `curveToleranceMm`!
+    const covSampleTol = Math.min(0.01, sampleTol);
+    const sampleWithSegKinds = (
+      entity: CadEntity,
+      isClosed: boolean,
+    ): { pts: Point2D[]; segKinds: JoinSegKind[] } => {
+      if (entity.type === 'polyline') {
+        const v = entity.vertices;
+        const rawKinds = joinedSegKinds.get(entity.id);
+        const pts: Point2D[] = [];
+        const segKinds: JoinSegKind[] = [];
+        const edgeCount = isClosed ? v.length : Math.max(0, v.length - 1);
+        for (let i = 0; i < edgeCount; i++) {
+          const a = v[i];
+          const b = v[(i + 1) % v.length];
+          if (a.bulge && Math.abs(a.bulge) > 1e-6) {
+            const arcPts = bulgeArcPoints(a, b, a.bulge, covSampleTol);
+            for (let k = 0; k < arcPts.length - 1; k++) {
+              pts.push(arcPts[k]);
+              segKinds.push('exact-curve');
+            }
+          } else {
+            pts.push({ x: a.x, y: a.y });
+            segKinds.push(rawKinds?.[i] ?? 'straight');
+          }
+        }
+        if (!isClosed && v.length > 0) pts.push({ x: v[v.length - 1].x, y: v[v.length - 1].y });
+        return { pts, segKinds };
+      }
+      const s = sampleEntityPoints(entity, covSampleTol);
+      const kind: JoinSegKind =
+        entity.type === 'spline'
+          ? 'spline'
+          : entity.type === 'circle' || entity.type === 'arc' || entity.type === 'ellipse'
+            ? 'exact-curve'
+            : 'straight';
+      const segCount = isClosed ? s.pts.length : Math.max(0, s.pts.length - 1);
+      return { pts: s.pts, segKinds: new Array(segCount).fill(kind) };
+    };
+    const boundaryPaths: Array<{
+      pts: Point2D[];
+      segKinds: JoinSegKind[];
+      closed: boolean;
+      bbox: BBox | null;
+      bbDiag: number;
+      ownerOpenIdx: number;
+      len: number;
+    }> = [];
+    for (const c of cutClosed) {
+      const { pts, segKinds } = sampleWithSegKinds(c.entity, true);
+      const bb = bboxOfPts(pts);
+      const bbDiag = bb ? Math.hypot(bb.maxX - bb.minX, bb.maxY - bb.minY) : 0;
+      boundaryPaths.push({ pts, segKinds, closed: true, bbox: bb, bbDiag, ownerOpenIdx: -1, len: Infinity });
+    }
+    const openSampled = cutOpen.map((o, idx) => {
+      const { pts, segKinds } = sampleWithSegKinds(o.entity, false);
+      const len = polylinePerimeter(pts, false);
+      const bb = bboxOfPts(pts);
+      const bbDiag = bb ? Math.hypot(bb.maxX - bb.minX, bb.maxY - bb.minY) : 0;
+      boundaryPaths.push({ pts, segKinds, closed: false, bbox: bb, bbDiag, ownerOpenIdx: idx, len });
+      return { pts, segKinds, len, bbox: bb, bbDiag };
+    });
+    const droppedOpen = new Uint8Array(cutOpen.length);
+    const isSegCovered = (
+      p: Point2D,
+      q: Point2D,
+      selfOpenIdx: number,
+      selfLen: number,
+      segKind: JoinSegKind,
+      selfBbDiag: number,
+    ): boolean => {
+      const segLen = Math.hypot(q.x - p.x, q.y - p.y);
+      const maxTol = segKind === 'straight' ? 0.05 : 0.1;
+      const minX = Math.min(p.x, q.x) - maxTol;
+      const maxX = Math.max(p.x, q.x) + maxTol;
+      const minY = Math.min(p.y, q.y) - maxTol;
+      const maxY = Math.max(p.y, q.y) + maxTol;
+      // Exact per-segment Bezier circle-approximation allowance (up to 0.10 mm) ONLY when one side
+      // is a true spline segment and the other is curved — keeping exact native Arc/Circle/Ellipse
+      // segments and straight-edged polygon segments strictly at 0.05 mm!
+      const tolForHostSeg = (bp: typeof boundaryPaths[number], hostKind: JoinSegKind): number => {
+        const allowBez =
+          (segKind === 'spline' && hostKind !== 'straight') ||
+          (segKind === 'exact-curve' && hostKind === 'spline');
+        return allowBez
+          ? Math.max(0.05, Math.min(0.1, Math.max(selfBbDiag, bp.bbDiag) * 0.00025))
+          : 0.05;
+      };
+      const eligible = (bp: typeof boundaryPaths[number]): boolean => {
+        if (!bp.bbox || bp.bbox.maxX < minX || bp.bbox.minX > maxX || bp.bbox.maxY < minY || bp.bbox.minY > maxY) return false;
+        if (bp.ownerOpenIdx === selfOpenIdx) return false;
+        if (bp.ownerOpenIdx >= 0) {
+          if (droppedOpen[bp.ownerOpenIdx]) return false;
+          // Strict total order (NO fuzzy tie band!): strictly longer open path (or earlier index on exact tie) wins!
+          if (bp.len < selfLen || (bp.len === selfLen && bp.ownerOpenIdx > selfOpenIdx)) {
+            return false;
+          }
+        }
+        return true;
+      };
+      if (segLen <= 1e-5) {
+        for (const bp of boundaryPaths) {
+          if (!eligible(bp)) continue;
+          const n = bp.pts.length;
+          const segCount = bp.closed ? n : n - 1;
+          for (let k = 0; k < segCount; k++) {
+            const tol = tolForHostSeg(bp, bp.segKinds[k] ?? 'straight');
+            if (pointToSegDist(p, bp.pts[k], bp.pts[(k + 1) % n]).d <= tol) return true;
+          }
+        }
+        return false;
+      }
+      const ux = (q.x - p.x) / segLen;
+      const uy = (q.y - p.y) / segLen;
+      const intervals: Array<[number, number]> = [];
+      for (const bp of boundaryPaths) {
+        if (!eligible(bp)) continue;
+        const n = bp.pts.length;
+        const segCount = bp.closed ? n : n - 1;
+        for (let k = 0; k < segCount; k++) {
+          const tol = tolForHostSeg(bp, bp.segKinds[k] ?? 'straight');
+          const e1 = bp.pts[k];
+          const e2 = bp.pts[(k + 1) % n];
+          const d1x = e1.x - p.x;
+          const d1y = e1.y - p.y;
+          const d2x = e2.x - p.x;
+          const d2y = e2.y - p.y;
+          const s1 = d1x * ux + d1y * uy;
+          const perp1 = -d1x * uy + d1y * ux;
+          const s2 = d2x * ux + d2y * uy;
+          const perp2 = -d2x * uy + d2y * ux;
+          if ((perp1 > tol && perp2 > tol) || (perp1 < -tol && perp2 < -tol)) continue;
+          let tMin = 0;
+          let tMax = 1;
+          const dPerp = perp2 - perp1;
+          if (Math.abs(dPerp) > 1e-12) {
+            let ta = (-tol - perp1) / dPerp;
+            let tb = (tol - perp1) / dPerp;
+            if (ta > tb) {
+              const tmp = ta;
+              ta = tb;
+              tb = tmp;
+            }
+            tMin = Math.max(tMin, ta);
+            tMax = Math.min(tMax, tb);
+            if (tMin > tMax + 1e-12) continue;
+          }
+          const sA = s1 + (s2 - s1) * tMin;
+          const sB = s1 + (s2 - s1) * tMax;
+          const lo = Math.max(0, Math.min(sA, sB) - tol);
+          const hi = Math.min(segLen, Math.max(sA, sB) + tol);
+          if (hi > lo) intervals.push([lo, hi]);
+        }
+      }
+      if (intervals.length === 0) return false;
+      intervals.sort((a, b) => a[0] - b[0]);
+      let covered = 0;
+      for (const [lo, hi] of intervals) {
+        if (lo > covered + 1e-3) return false;
+        if (hi > covered) covered = hi;
+        if (covered >= segLen - 1e-3) return true;
+      }
+      return covered >= segLen - 1e-3;
+    };
+    // Process shortest-first (and later-index-first on exact tie) so a dropped path NEVER covers a survivor!
+    const evalOrder = Array.from({ length: cutOpen.length }, (_, idx) => idx).sort(
+      (a, b) => openSampled[a].len - openSampled[b].len || b - a,
+    );
+    for (const oi of evalOrder) {
+      const { pts, segKinds, len, bbDiag } = openSampled[oi];
+      if (pts.length >= 2) {
+        let allCovered = true;
+        for (let k = 0; k < pts.length - 1; k++) {
+          if (!isSegCovered(pts[k], pts[k + 1], oi, len, segKinds[k] ?? 'straight', bbDiag)) {
+            allCovered = false;
+            break;
+          }
+        }
+        if (allCovered) {
+          droppedOpen[oi] = 1;
+          duplicatesRemoved++;
+        }
+      }
+    }
+    cutOpen = cutOpen.filter((_, oi) => !droppedOpen[oi]);
+  }
+
+  // Auto-close micro-gaps on near-closed open paths (rejecting zero-area back-and-forth hairpins!)
+  let microGapsClosed = 0;
+  if (options.closeMicroGapMm > 0 && cutOpen.length > 0) {
+    const stillOpen: Array<{ entity: CadEntity; sourceLayer: string }> = [];
+    for (const item of cutOpen) {
+      const ep = entityEndpoints(item.entity);
+      const gap = ep ? dist(ep.start, ep.end) : Infinity;
+      const sampled = sampleEntityPoints(item.entity, curveSampleTol);
+      const perim = polylinePerimeter(sampled.pts, false);
+      const enclosedArea = sampled.pts.length >= 3 ? Math.abs(polygonSignedArea(sampled.pts)) : 0;
+      const isSelfX = sampled.pts.length >= 4 && hasSelfIntersection(sampled.pts, true);
+      // Only auto-close if the gap is tiny compared to perimeter AND encloses real area (or self-intersecting bowtie)!
+      if (
+        gap <= options.closeMicroGapMm &&
+        perim > Math.max(gap * 3, 1.0) &&
+        sampled.pts.length >= 3 &&
+        (enclosedArea > 1e-3 || isSelfX)
+      ) {
+        microGapsClosed++;
+        const e = item.entity;
+        if (e.type === 'polyline') {
+          const verts = e.vertices.slice();
+          if (verts.length > 3 && dist(verts[0], verts[verts.length - 1]) <= 0.05) verts.pop();
+          cutClosed.push({ entity: { ...e, vertices: verts, closed: true }, sourceLayer: item.sourceLayer });
+        } else if (e.type === 'spline') {
+          // For CV NURBS splines with explicit knot vector: verify actual clamping before snapping terminal CVs;
+          // if unclamped, emit a physically closed polyline from the evaluated curve points instead!
+          const deg = e.degree ?? 3;
+          const nPts = e.points.length;
+          if (e.mode === 'cv' && nPts >= 2 && e.knots && e.knots.length >= nPts + deg + 1) {
+            const k = e.knots;
+            const isClamped =
+              Math.abs(k[0] - k[deg]) < 1e-9 && Math.abs(k[nPts] - k[nPts + deg]) < 1e-9;
+            if (isClamped) {
+              const pts = e.points.map((p) => ({ x: p.x, y: p.y }));
+              pts[pts.length - 1] = { x: pts[0].x, y: pts[0].y };
+              cutClosed.push({ entity: { ...e, points: pts, closed: true }, sourceLayer: item.sourceLayer });
+            } else {
+              const pl: PolylineEntity = {
+                id: e.id,
+                type: 'polyline',
+                layer: e.layer,
+                color: e.color,
+                colorAci: e.colorAci,
+                linetype: e.linetype,
+                lineweight: e.lineweight,
+                ltscale: e.ltscale,
+                visible: true,
+                vertices: sampled.pts.map((p) => ({ x: p.x, y: p.y })),
+                closed: true,
+              };
+              curvedSourceIds.add(pl.id);
+              cutClosed.push({ entity: pl, sourceLayer: item.sourceLayer });
+            }
+          } else {
+            cutClosed.push({ entity: { ...e, closed: true }, sourceLayer: item.sourceLayer });
+          }
+        } else {
+          const pl: PolylineEntity = {
+            id: createId(),
+            type: 'polyline',
+            layer: e.layer,
+            color: e.color,
+            colorAci: e.colorAci,
+            linetype: e.linetype,
+            lineweight: e.lineweight,
+            ltscale: e.ltscale,
+            visible: true,
+            vertices: sampled.pts.map((p) => ({ x: p.x, y: p.y })),
+            closed: true,
+          };
+          if (e.type === 'arc' || e.type === 'ellipse') curvedSourceIds.add(pl.id);
+          cutClosed.push({ entity: pl, sourceLayer: item.sourceLayer });
+        }
+      } else {
+        stillOpen.push(item);
+      }
+    }
+    cutOpen = stillOpen;
+  }
+
+  // Route remaining open paths based on whether they sit INSIDE a closed cut silhouette
+  let openInsideRoutedToScore = 0;
+  let openOutsideRoutedToScore = 0;
+  let openInsideRoutedToEngrave = 0;
+  let openOutsideRoutedToEngrave = 0;
+  let openExpandedToSlots = 0;
+  if (cutOpen.length > 0) {
+    const closedSampled = cutClosed.map((c) => {
+      const s = sampleEntityPoints(c.entity, Math.max(0.08, sampleTol * 2));
+      return { pts: s.pts, bbox: bboxOfPts(s.pts) };
+    });
+    const remainingOpenCut: Array<{ entity: CadEntity; sourceLayer: string }> = [];
+
+    // Interpolate true arc-length position at `frac` in [0, 1] and use 2-of-3 majority across {0.25, 0.5, 0.75}
+    // so symmetric V-creases whose apex touches ANY polygon edge (top/right/bottom/left) are classified identically
+    // while external V-lines touching a boundary remain strictly OUTSIDE!
+    const arcPointAt = (pts: readonly Point2D[], frac: number): Point2D | null => {
+      if (pts.length === 0) return null;
+      if (pts.length === 1) return pts[0];
+      let total = 0;
+      for (let k = 0; k < pts.length - 1; k++) total += dist(pts[k], pts[k + 1]);
+      if (total < 1e-9) return pts[0];
+      const target = total * frac;
+      let acc = 0;
+      for (let k = 0; k < pts.length - 1; k++) {
+        const seg = dist(pts[k], pts[k + 1]);
+        if (acc + seg >= target && seg > 1e-9) {
+          const t = (target - acc) / seg;
+          return { x: pts[k].x + (pts[k + 1].x - pts[k].x) * t, y: pts[k].y + (pts[k + 1].y - pts[k].y) * t };
+        }
+        acc += seg;
+      }
+      return pts[pts.length - 1];
+    };
+
+    for (const item of cutOpen) {
+      const s = sampleEntityPoints(item.entity, Math.max(0.08, sampleTol * 2));
+      const p25 = arcPointAt(s.pts, 0.25);
+      const p50 = arcPointAt(s.pts, 0.5);
+      const p75 = arcPointAt(s.pts, 0.75);
+      const samplePts = [p25, p50, p75].filter((p): p is Point2D => p !== null);
+      const isInside =
+        samplePts.length > 0 &&
+        closedSampled.some((cl) => {
+          if (!cl.bbox) return false;
+          let hits = 0;
+          for (const pt of samplePts) {
+            if (
+              pt.x >= cl.bbox.minX &&
+              pt.x <= cl.bbox.maxX &&
+              pt.y >= cl.bbox.minY &&
+              pt.y <= cl.bbox.maxY &&
+              pointInPolygon(pt, cl.pts)
+            ) {
+              hits++;
+              if (hits >= 2) return true;
+            }
+          }
+          return false;
+        });
+
+      const action = isInside ? options.openInsideAction : options.openOutsideAction;
+      if (action === 'score') {
+        scoreItems.push(item.entity);
+        if (isInside) openInsideRoutedToScore++;
+        else openOutsideRoutedToScore++;
+      } else if (action === 'engrave') {
+        engraveItems.push(item.entity);
+        if (isInside) openInsideRoutedToEngrave++;
+        else openOutsideRoutedToEngrave++;
+      } else if (action === 'expand-slot') {
+        const w = item.entity.lineweight >= 0.4 ? item.entity.lineweight : options.expandSlotWidthMm;
+        const slot = expandOpenStrokeToSlot(item.entity, w, curveSampleTol);
+        if (slot) {
+          curvedSourceIds.add(slot.id);
+          cutClosed.push({ entity: slot, sourceLayer: item.sourceLayer });
+          openExpandedToSlots++;
+        }
+      } else if (action === 'ignore') {
+        ignoredCount++;
+      } else {
+        remainingOpenCut.push(item);
+      }
+    }
+    cutOpen = remainingOpenCut;
+  }
+  const openRoutedToScore = openInsideRoutedToScore + openOutsideRoutedToScore;
+  const openRoutedToEngrave = openInsideRoutedToEngrave + openOutsideRoutedToEngrave;
+
+  // 5. Duplicate Elimination (Double-Cut Prevention via boundary-safe 2D spatial grid + exact verification)
+  if (options.removeDuplicates) {
+    const dedupeList = createDedupeFn();
+    cutClosed = dedupeList(cutClosed, (x) => x.entity);
+    cutOpen = dedupeList(cutOpen, (x) => x.entity);
+    scoreItems = dedupeList(scoreItems, (x) => x);
+    engraveItems = dedupeList(engraveItems, (x) => x);
+  }
+
+  // Distinguish curved source geometry (exact provenance — zero vertex-count heuristics!)
+  // from purely straight-edged polygons so genuine small polygon faces are NEVER deleted.
+  const entityHasCurvedSource = (e: CadEntity): boolean => {
+    if (e.type === 'circle' || e.type === 'arc' || e.type === 'ellipse' || e.type === 'spline') return true;
+    if (curvedSourceIds.has(e.id)) return true;
+    if (e.type === 'polyline' && e.vertices.some((v) => Boolean(v.bulge && Math.abs(v.bulge) > 1e-6))) return true;
+    return false;
+  };
+  const isValidBooleanLoop = (loop: readonly Point2D[], hasCurvedSource: boolean): boolean => {
+    if (loop.length < 3) return false;
+    const area = Math.abs(polygonSignedArea(loop));
+    if (area < 1e-6) return false;
+    if (hasCurvedSource) {
+      if (area < 1e-3) return false;
+      if (area < 0.02) {
+        const perim = polylinePerimeter(loop, true);
+        if (perim > 1e-9 && (2 * area) / perim < 0.05) return false;
+      }
+    }
+    return true;
+  };
+
+  // 6. Self-Intersection Repair on closed CUT contours
+  let selfIntersectionsRepaired = 0;
+  if (options.repairSelfIntersections && cutClosed.length > 0) {
+    const repaired: Array<{ entity: CadEntity; sourceLayer: string }> = [];
+    for (const item of cutClosed) {
+      const s = sampleEntityPoints(item.entity, curveSampleTol);
+      if (s.closed && s.pts.length >= 3 && hasSelfIntersection(s.pts, true)) {
+        const curvedSrc = entityHasCurvedSource(item.entity);
+        // Shift to local origin before 2D boolean union + area validation so large coordinates (e.g. X=1e11)
+        // retain full 53-bit IEEE-754 precision. For extreme aspect-ratio contours (e.g. 1e8 x 0.04 mm), also
+        // normalize both axes into [0, 1000] during planar splitting (affine-invariant for 2D booleans) so
+        // `booleanLoops2D`'s diagonal snap tolerance never collapses the narrow axis!
+        const bb = bboxOfPts(s.pts);
+        const ox = bb ? bb.minX : s.pts[0].x;
+        const oy = bb ? bb.minY : s.pts[0].y;
+        const dx = bb ? bb.maxX - bb.minX : 0;
+        const dy = bb ? bb.maxY - bb.minY : 0;
+        const aniso = dx > 1e-9 && dy > 1e-9 && Math.max(dx / dy, dy / dx) > 1000;
+        const sx = aniso ? 1000 / dx : 1;
+        const sy = aniso ? 1000 / dy : 1;
+        const localPts = s.pts.map((p) => ({ x: (p.x - ox) * sx, y: (p.y - oy) * sy }));
+        const fixedLoops = booleanLoops2D([localPts], [], 'union')
+          .map((loop) => (aniso ? loop.map((p) => ({ x: p.x / sx, y: p.y / sy })) : loop))
+          .filter((loop) => isValidBooleanLoop(loop, curvedSrc))
+          .map((loop) => loop.map((p) => ({ x: p.x + ox, y: p.y + oy })));
+        if (fixedLoops.length > 0) {
+          selfIntersectionsRepaired++;
+          for (const loop of fixedLoops) {
+            const newId = createId();
+            if (curvedSrc) curvedSourceIds.add(newId);
+            repaired.push({
+              sourceLayer: item.sourceLayer,
+              entity: {
+                id: newId,
+                type: 'polyline',
+                layer: item.entity.layer,
+                color: item.entity.color,
+                colorAci: item.entity.colorAci,
+                linetype: 'CONTINUOUS',
+                lineweight: item.entity.lineweight,
+                ltscale: 1,
+                visible: true,
+                vertices: loop.map((p) => ({ x: p.x, y: p.y })),
+                closed: true,
+              },
+            });
+          }
+          continue;
+        }
+      }
+      repaired.push(item);
+    }
+    cutClosed = repaired;
+  }
+
+  // 7. Merge Overlapping / Crossing Closed CUT Contours (Only crossing clusters are Boolean-united!)
+  let mergedOverlapGroups = 0;
+  if (options.mergeOverlappingCuts !== 'off' && cutClosed.length >= 2) {
+    const loopData = cutClosed.map((item) => {
+      const s = sampleEntityPoints(item.entity, curveSampleTol);
+      return { item, pts: s.pts, bbox: bboxOfPts(s.pts) };
+    });
+
+    // Build adjacency list of crossing closed loops (disjoint & strictly nested loops stay untouched!)
+    const adj: number[][] = Array.from({ length: loopData.length }, () => []);
+    for (let i = 0; i < loopData.length; i++) {
+      const bi = loopData[i].bbox;
+      if (!bi || loopData[i].pts.length < 3) continue;
+      for (let j = i + 1; j < loopData.length; j++) {
+        if (options.mergeOverlappingCuts === 'same-layer' && loopData[i].item.sourceLayer !== loopData[j].item.sourceLayer) {
+          continue;
+        }
+        const bj = loopData[j].bbox;
+        if (!bj || loopData[j].pts.length < 3 || !bboxesOverlap(bi, bj)) continue;
+        if (findFirstLoopCrossing(loopData[i].pts, loopData[j].pts, bi, bj)) {
+          adj[i].push(j);
+          adj[j].push(i);
+        }
+      }
+    }
+
+    const visited = new Uint8Array(loopData.length);
+    const merged: Array<{ entity: CadEntity; sourceLayer: string }> = [];
+
+    for (let i = 0; i < loopData.length; i++) {
+      if (visited[i]) continue;
+      if (adj[i].length === 0) {
+        visited[i] = 1;
+        merged.push(loopData[i].item);
+        continue;
+      }
+      // BFS connected component of crossing loops (cap single Boolean cluster to 40 loops for responsiveness)
+      const cluster: number[] = [];
+      const queue: number[] = [i];
+      visited[i] = 1;
+      while (queue.length > 0 && cluster.length < 40) {
+        const cur = queue.shift()!;
+        cluster.push(cur);
+        for (const nxt of adj[cur]) {
+          if (!visited[nxt] && cluster.length + queue.length < 40) {
+            visited[nxt] = 1;
+            queue.push(nxt);
+          }
+        }
+      }
+      if (cluster.length >= 2) {
+        // Pairwise sequential union across the crossing cluster (in local coordinates for full float64 precision)
+        const refPt = loopData[cluster[0]].pts[0];
+        const ox = refPt ? refPt.x : 0;
+        const oy = refPt ? refPt.y : 0;
+        let acc: Point2D[][] = [loopData[cluster[0]].pts.map((p) => ({ x: p.x - ox, y: p.y - oy }))];
+        for (let k = 1; k < cluster.length; k++) {
+          const next = booleanLoops2D(
+            acc,
+            [loopData[cluster[k]].pts.map((p) => ({ x: p.x - ox, y: p.y - oy }))],
+            'union',
+          );
+          if (next.length > 0) acc = next;
+        }
+        const clusterCurved = cluster.some((idx) => entityHasCurvedSource(loopData[idx].item.entity));
+        const validAcc = acc
+          .filter((loop) => isValidBooleanLoop(loop, clusterCurved))
+          .map((loop) => loop.map((p) => ({ x: p.x + ox, y: p.y + oy })));
+        if (validAcc.length > 0) {
+          mergedOverlapGroups++;
+          const baseItem = loopData[cluster[0]].item;
+          for (const loop of validAcc) {
+            const newId = createId();
+            if (clusterCurved) curvedSourceIds.add(newId);
+            merged.push({
+              sourceLayer: baseItem.sourceLayer,
+              entity: {
+                id: newId,
+                type: 'polyline',
+                layer: baseItem.entity.layer,
+                color: baseItem.entity.color,
+                colorAci: baseItem.entity.colorAci,
+                linetype: 'CONTINUOUS',
+                lineweight: baseItem.entity.lineweight,
+                ltscale: 1,
+                visible: true,
+                vertices: loop.map((p) => ({ x: p.x, y: p.y })),
+                closed: true,
+              },
+            });
+          }
+        } else {
+          for (const idx of cluster) merged.push(loopData[idx].item);
+        }
+      } else {
+        merged.push(loopData[i].item);
+      }
+    }
+    cutClosed = merged;
+  }
+
+  // 8. Floating Inner Islands (Drop-Out Prevention via Stencil Bridges or Move to Score/Engrave)
+  let islandsBridged = 0;
+  let islandsMovedToMark = 0;
+  let narrowBridgesCount = 0;
+  const bridgePoints: Point2D[] = [];
+
+  if (cutClosed.length >= 3 && options.floatingIslands !== 'warn') {
+    const hierarchy = buildLoopHierarchy(cutClosed, curveSampleTol);
+    const floatingIndices = hierarchy
+      .map((r, idx) => ({ r, idx }))
+      .filter(({ r }) => r.depth >= 2 && r.depth % 2 === 0 && r.parentIdx >= 0);
+
+    if (floatingIndices.length > 0) {
+      if (options.floatingIslands === 'to-score' || options.floatingIslands === 'to-engrave') {
+        const dropSet = new Set(floatingIndices.map((x) => x.idx));
+        // Also move descendant holes inside dropped floating islands so depth-3 holes are never stranded on CUT
+        let addedDesc = true;
+        while (addedDesc) {
+          addedDesc = false;
+          for (let i = 0; i < hierarchy.length; i++) {
+            if (!dropSet.has(i) && hierarchy[i].parentIdx >= 0 && dropSet.has(hierarchy[i].parentIdx)) {
+              dropSet.add(i);
+              addedDesc = true;
+            }
+          }
+        }
+        const nextClosed: Array<{ entity: CadEntity; sourceLayer: string }> = [];
+        for (let i = 0; i < hierarchy.length; i++) {
+          if (dropSet.has(i)) {
+            if (options.floatingIslands === 'to-score') scoreItems.push(hierarchy[i].entity);
+            else engraveItems.push(hierarchy[i].entity);
+            if (hierarchy[i].depth >= 2 && hierarchy[i].depth % 2 === 0) islandsMovedToMark++;
+          } else {
+            nextClosed.push({ entity: hierarchy[i].entity, sourceLayer: hierarchy[i].sourceLayer });
+          }
+        }
+        cutClosed = nextClosed;
+      } else if (options.floatingIslands === 'bridge') {
+        // Group floating islands by their enclosing parent hole index
+        const byHole = new Map<number, number[]>();
+        for (const { r, idx } of floatingIndices) {
+          const list = byHole.get(r.parentIdx) ?? [];
+          list.push(idx);
+          byHole.set(r.parentIdx, list);
+        }
+
+        const replaced = new Set<number>();
+        const bridgeReplacements: Array<{ entity: CadEntity; sourceLayer: string }> = [];
+
+        for (const [holeIdx, islandIdxs] of byHole.entries()) {
+          const hole = hierarchy[holeIdx];
+          const bridgeRects: Point2D[][] = [];
+          const placedBridges: Array<{ a: Point2D; b: Point2D; extIsland: number; extHole: number; islandDepth: number }> = [];
+          const pendingBridgePts: Point2D[] = [];
+          const inputLoops: Point2D[][] = [hole.pts];
+
+          // Include `hole.pts` itself so opposing arms of non-convex C/U-shaped holes clamp `extHole`
+          const outerObstacleLoops = hierarchy
+            .filter((_, idx) => !islandIdxs.includes(idx))
+            .map((r) => r.pts);
+
+          for (const iIdx of islandIdxs) {
+            const isl = hierarchy[iIdx];
+            inputLoops.push(isl.pts);
+            const siblingLoops = islandIdxs.filter((other) => other !== iIdx).map((other) => hierarchy[other].pts);
+            const spans = findBestBridgeSpans(
+              isl.pts,
+              hole.pts,
+              Math.max(0.5, options.bridgeWidthMm),
+              options.bridgeCount,
+              siblingLoops,
+            );
+            for (const sp of spans) {
+              const islandObstacleLoops: Array<readonly Point2D[]> = [isl.pts];
+              for (const hItem of hierarchy) {
+                if (hItem.parentIdx === iIdx && hItem.pts.length >= 3) islandObstacleLoops.push(hItem.pts);
+              }
+              const built = buildBridgeRect(
+                sp.a,
+                sp.b,
+                Math.max(0.5, options.bridgeWidthMm),
+                isl.pts,
+                hole.pts,
+                outerObstacleLoops,
+                islandObstacleLoops,
+              );
+              if (built.rect.length === 4) {
+                bridgeRects.push(built.rect);
+                placedBridges.push({
+                  a: sp.a,
+                  b: sp.b,
+                  extIsland: built.extIsland,
+                  extHole: built.extHole,
+                  islandDepth: built.islandDepth,
+                });
+                pendingBridgePts.push({ x: (sp.a.x + sp.b.x) * 0.5, y: (sp.a.y + sp.b.y) * 0.5 });
+              }
+            }
+          }
+
+          if (bridgeRects.length > 0) {
+            // Shift hole/island loops and bridge rectangles to local origin before `booleanLoops2D` +
+            // `isValidBooleanLoop` so large coordinates (e.g. X = 1e12) keep full float64 precision!
+            // Subtract bridge rectangles sequentially so overlapping bridges always union (`A \ B \ C = A \ (B U C)`)
+            // and can NEVER cancel each other out under even-odd clip semantics!
+            const refPt = hole.pts[0] ?? inputLoops[0]?.[0];
+            const ox = refPt ? refPt.x : 0;
+            const oy = refPt ? refPt.y : 0;
+            let bridgedLoops: Point2D[][] = inputLoops.map((lp) => lp.map((p) => ({ x: p.x - ox, y: p.y - oy })));
+            for (const br of bridgeRects) {
+              const localBr = br.map((p) => ({ x: p.x - ox, y: p.y - oy }));
+              bridgedLoops = booleanLoops2D(bridgedLoops, [localBr], 'subtract');
+              if (bridgedLoops.length === 0) break;
+            }
+            const bridgeCurved =
+              entityHasCurvedSource(hole.entity) || islandIdxs.some((iIdx) => entityHasCurvedSource(hierarchy[iIdx].entity));
+            bridgedLoops = bridgedLoops
+              .filter((loop) => isValidBooleanLoop(loop, bridgeCurved))
+              .map((loop) => loop.map((p) => ({ x: p.x + ox, y: p.y + oy })));
+            if (bridgedLoops.length > 0) {
+              // Verify actual physical neck width across ALL placed bridges (both 1-bridge C-cutouts
+              // and 2+-bridge split cutouts) against requested bridgeWidthMm.
+              const reqW = Math.max(0.5, options.bridgeWidthMm);
+              let minNeck = Infinity;
+              for (const pb of placedBridges) {
+                const dx = pb.b.x - pb.a.x;
+                const dy = pb.b.y - pb.a.y;
+                const len = Math.hypot(dx, dy);
+                if (len < 1e-6) continue;
+                const ux = dx / len;
+                const uy = dy / len;
+                const nPos = { x: -uy, y: ux };
+                const nNeg = { x: uy, y: -ux };
+                const rem = Math.max(0, pb.islandDepth - pb.extIsland);
+                // Probe strictly at the bridge seat junction (within <= 0.15 mm of `p0`, scaled down
+                // proportionally for ultra-thin islands) plus across the bridge span — NEVER 80% across
+                // the far back tip of a tapered triangle or small circular island!
+                const probeOffsets = [
+                  ...(rem > 1e-4
+                    ? [
+                        -pb.extIsland - Math.min(0.03, rem * 0.25),
+                        -pb.extIsland - Math.min(0.15, rem * 0.5),
+                      ]
+                    : []),
+                  len * 0.05,
+                  len * 0.25,
+                  len * 0.5,
+                  len * 0.75,
+                  len * 0.95,
+                  len + pb.extHole + 0.03,
+                ];
+                const lateralOffsets = [0, 1e-4, -1e-4, 1e-3, -1e-3];
+                for (const s of probeOffsets) {
+                  const basePt = { x: pb.a.x + ux * s, y: pb.a.y + uy * s };
+                  // Evaluate centerline plus tiny lateral perturbations (±0.0001 / ±0.001 mm): total chord width
+                  // `dPlus + dMinus` is invariant inside a healthy solid, while stepping off a boundary-lying
+                  // centerline (e.g. asymmetric horizontal sliver triangle) reveals the exact true neck width.
+                  for (const lat of lateralOffsets) {
+                    const pt = lat === 0 ? basePt : { x: basePt.x + nPos.x * lat, y: basePt.y + nPos.y * lat };
+                    if (isPointInsideLoopsEvenOdd(pt, bridgedLoops)) continue;
+                    const dPlus = rayFirstHitDist(pt, nPos, bridgedLoops, 1e-6);
+                    const dMinus = rayFirstHitDist(pt, nNeg, bridgedLoops, 1e-6);
+                    if (Number.isFinite(dPlus) && Number.isFinite(dMinus)) {
+                      const neck = dPlus + dMinus;
+                      if (neck < minNeck) minNeck = neck;
+                    }
+                  }
+                }
+              }
+              if (bridgedLoops.length >= 2) {
+                // Only inspect vertices inside a placed bridge's axial corridor `s in [-extIsland, len]`
+                // (never behind `b` where `s > len`), so pre-existing thin walls behind a C-hole anchor
+                // are reported by thin-web QA rather than misattributed as narrow stencil bridges.
+                const isInBridgeCorridor = (pt: Point2D): boolean =>
+                  placedBridges.some((pb) => {
+                    const dx = pb.b.x - pb.a.x;
+                    const dy = pb.b.y - pb.a.y;
+                    const len = Math.hypot(dx, dy);
+                    if (len < 1e-6) return false;
+                    const ux = dx / len;
+                    const uy = dy / len;
+                    const s = (pt.x - pb.a.x) * ux + (pt.y - pb.a.y) * uy;
+                    if (s < -pb.extIsland - 0.1 || s > len - 1e-3) return false;
+                    const perp = Math.abs(-(pt.x - pb.a.x) * uy + (pt.y - pb.a.y) * ux);
+                    return perp <= reqW * 1.25;
+                  });
+                for (let a = 0; a < bridgedLoops.length; a++) {
+                  const bbA = bboxOfPts(bridgedLoops[a]);
+                  if (!bbA) continue;
+                  for (let b = a + 1; b < bridgedLoops.length; b++) {
+                    const bbB = bboxOfPts(bridgedLoops[b]);
+                    if (!bbB || !bboxesOverlap(bbA, bbB, reqW)) continue;
+                    const idxB = buildSegSpatialIndex(bridgedLoops[b], true, null, Math.max(reqW, 1));
+                    for (const pt of bridgedLoops[a]) {
+                      if (!isInBridgeCorridor(pt)) continue;
+                      const res = pointToIndexedBoundaryDist(pt, bridgedLoops[b], idxB, reqW);
+                      if (res.closest && isInBridgeCorridor(res.closest) && res.d < minNeck) minNeck = res.d;
+                    }
+                    const idxA = buildSegSpatialIndex(bridgedLoops[a], true, null, Math.max(reqW, 1));
+                    for (const pt of bridgedLoops[b]) {
+                      if (!isInBridgeCorridor(pt)) continue;
+                      const res = pointToIndexedBoundaryDist(pt, bridgedLoops[a], idxA, reqW);
+                      if (res.closest && isInBridgeCorridor(res.closest) && res.d < minNeck) minNeck = res.d;
+                    }
+                  }
+                }
+              }
+              if (Number.isFinite(minNeck) && minNeck < reqW * 0.75) {
+                narrowBridgesCount++;
+              }
+              bridgePoints.push(...pendingBridgePts);
+              replaced.add(holeIdx);
+              for (const iIdx of islandIdxs) {
+                replaced.add(iIdx);
+                islandsBridged++;
+              }
+              for (const loop of bridgedLoops) {
+                if (loop.length < 3) continue;
+                const newId = createId();
+                if (bridgeCurved) curvedSourceIds.add(newId);
+                bridgeReplacements.push({
+                  sourceLayer: hole.sourceLayer,
+                  entity: {
+                    id: newId,
+                    type: 'polyline',
+                    layer: hole.entity.layer,
+                    color: hole.entity.color,
+                    colorAci: hole.entity.colorAci,
+                    linetype: 'CONTINUOUS',
+                    lineweight: hole.entity.lineweight,
+                    ltscale: 1,
+                    visible: true,
+                    vertices: loop.map((p) => ({ x: p.x, y: p.y })),
+                    closed: true,
+                  },
+                });
+              }
+            }
+          }
+        }
+
+        if (replaced.size > 0) {
+          const nextClosed: Array<{ entity: CadEntity; sourceLayer: string }> = [];
+          for (let i = 0; i < hierarchy.length; i++) {
+            if (!replaced.has(i)) nextClosed.push({ entity: hierarchy[i].entity, sourceLayer: hierarchy[i].sourceLayer });
+          }
+          nextClosed.push(...bridgeReplacements);
+          cutClosed = nextClosed;
+        }
+      }
+    }
+  }
+
+  // 9. Curve Optimization (Smooth Tangent Arc Fitting & Micro-Segment Cleanup)
+  let microSegmentsRemoved = 0;
+  let arcsFitted = 0;
+  let curveSamplingTruncated = false;
+  const optCutClosed: Array<{ entity: CadEntity; sourceLayer: string }> = [];
+  for (const item of cutClosed) {
+    const r = optimizeEntityCurves(
+      item.entity,
+      options.curveMode,
+      options.curveToleranceMm,
+      options.removeMicroSegmentsMm,
+      curvedSourceIds.has(item.entity.id),
+    );
+    microSegmentsRemoved += r.microRemoved;
+    arcsFitted += r.arcsFitted;
+    if (r.samplingTruncated) curveSamplingTruncated = true;
+    optCutClosed.push({ entity: styleEntityForRole(r.entity, 'cut'), sourceLayer: item.sourceLayer });
+  }
+  const optCutOpen: CadEntity[] = [];
+  for (const item of cutOpen) {
+    const r = optimizeEntityCurves(
+      item.entity,
+      options.curveMode,
+      options.curveToleranceMm,
+      options.removeMicroSegmentsMm,
+      curvedSourceIds.has(item.entity.id),
+    );
+    microSegmentsRemoved += r.microRemoved;
+    arcsFitted += r.arcsFitted;
+    if (r.samplingTruncated) curveSamplingTruncated = true;
+    optCutOpen.push(styleEntityForRole(r.entity, 'cut'));
+  }
+  const optScore: CadEntity[] = [];
+  for (const e of scoreItems) {
+    const r = optimizeEntityCurves(
+      e,
+      options.curveMode,
+      options.curveToleranceMm,
+      options.removeMicroSegmentsMm,
+      curvedSourceIds.has(e.id),
+    );
+    microSegmentsRemoved += r.microRemoved;
+    arcsFitted += r.arcsFitted;
+    if (r.samplingTruncated) curveSamplingTruncated = true;
+    optScore.push(styleEntityForRole(r.entity, 'score'));
+  }
+  const optEngrave: CadEntity[] = [];
+  for (const e of engraveItems) {
+    const r = optimizeEntityCurves(
+      e,
+      options.curveMode,
+      options.curveToleranceMm,
+      options.removeMicroSegmentsMm,
+      curvedSourceIds.has(e.id),
+    );
+    microSegmentsRemoved += r.microRemoved;
+    arcsFitted += r.arcsFitted;
+    if (r.samplingTruncated) curveSamplingTruncated = true;
+    optEngrave.push(styleEntityForRole(r.entity, 'engrave'));
+  }
+
+  // When `exact` curve mode targets a format that must discretize splines/ellipses at export time
+  // (DXF R12 for splines/ellipses; SVG for splines), verify sampling budgets up-front so truncation blocks `ready`.
+  if (options.curveMode === 'exact' && options.outputFormat !== 'dxf-r2000') {
+    const expTol =
+      options.outputFormat === 'dxf-r12'
+        ? Math.min(0.01, Math.max(0.005, options.curveToleranceMm) * 0.25)
+        : Math.max(0.002, options.curveToleranceMm * 0.5);
+    const checkExportSampling = (e: CadEntity) => {
+      if (e.type === 'spline' || (e.type === 'ellipse' && options.outputFormat === 'dxf-r12')) {
+        if (sampleEntityPoints(e, expTol).truncated) curveSamplingTruncated = true;
+      }
+    };
+    for (const c of optCutClosed) checkExportSampling(c.entity);
+    for (const c of optCutOpen) checkExportSampling(c);
+    for (const s of optScore) checkExportSampling(s);
+    for (const g of optEngrave) checkExportSampling(g);
+  }
+
+  // 10. Compute exact final output bounds (`cutBBox` for Fit Cut preview, `allOutBBox` for 1:1 SVG export & dimensions)
+  let cutBBox: BBox | null = null;
+  let allOutBBox: BBox | null = null;
+  for (const c of optCutClosed) {
+    const bb = entityExactBBox(c.entity, sampleTol);
+    cutBBox = unionBBox(cutBBox, bb);
+    allOutBBox = unionBBox(allOutBBox, bb);
+  }
+  for (const c of optCutOpen) {
+    const bb = entityExactBBox(c, sampleTol);
+    cutBBox = unionBBox(cutBBox, bb);
+    allOutBBox = unionBBox(allOutBBox, bb);
+  }
+  for (const s of optScore) allOutBBox = unionBBox(allOutBBox, entityExactBBox(s, sampleTol));
+  for (const g of optEngrave) allOutBBox = unionBBox(allOutBBox, entityExactBBox(g, sampleTol));
+
+  // 11. Final Topology QA & Inside-First Ordering
+  const finalLoops = buildLoopHierarchy(optCutClosed, Math.max(0.05, sampleTol));
+  const floatingIslandsAfter = finalLoops.filter((r) => r.depth >= 2 && r.depth % 2 === 0).length;
+
+  let selfIntersectionsAfter = 0;
+  let qaIncomplete = false;
+  for (const item of optCutClosed) {
+    const s = sampleEntityPoints(item.entity, Math.max(0.05, sampleTol));
+    if (s.truncated) curveSamplingTruncated = true;
+    if (s.closed && s.pts.length >= 3) {
+      const sx = checkSelfIntersection(s.pts, true);
+      if (sx.hit) selfIntersectionsAfter++;
+      if (sx.truncated) qaIncomplete = true;
+    }
+  }
+
+  let crossingsAfter = 0;
+  let thinWebsCount = 0;
+  let tinyFeaturesCount = 0;
+  const thinWebPoints: Point2D[] = [];
+
+  // Exact unsampled point-to-segment minimum distance between two non-crossing closed loops via spatial grid
+  const minEdgeDistBetweenLoops = (
+    ptsA: readonly Point2D[],
+    ptsB: readonly Point2D[],
+    padMm: number,
+    bboxA: BBox,
+    bboxB: BBox,
+  ): { d: number; mid: Point2D | null } => {
+    const ovMinX = Math.max(bboxA.minX, bboxB.minX) - padMm;
+    const ovMaxX = Math.min(bboxA.maxX, bboxB.maxX) + padMm;
+    const ovMinY = Math.max(bboxA.minY, bboxB.minY) - padMm;
+    const ovMaxY = Math.min(bboxA.maxY, bboxB.maxY) + padMm;
+    const segsB: number[] = [];
+    for (let j = 0; j < ptsB.length; j++) {
+      const b1 = ptsB[j];
+      const b2 = ptsB[(j + 1) % ptsB.length];
+      if (Math.max(b1.x, b2.x) < ovMinX || Math.min(b1.x, b2.x) > ovMaxX || Math.max(b1.y, b2.y) < ovMinY || Math.min(b1.y, b2.y) > ovMaxY) {
+        continue;
+      }
+      segsB.push(j);
+    }
+    const segsA: number[] = [];
+    for (let i = 0; i < ptsA.length; i++) {
+      const a1 = ptsA[i];
+      const a2 = ptsA[(i + 1) % ptsA.length];
+      if (Math.max(a1.x, a2.x) < ovMinX || Math.min(a1.x, a2.x) > ovMaxX || Math.max(a1.y, a2.y) < ovMinY || Math.min(a1.y, a2.y) > ovMaxY) {
+        continue;
+      }
+      segsA.push(i);
+    }
+    if (segsA.length === 0 || segsB.length === 0) return { d: Infinity, mid: null };
+    let minD = Infinity;
+    let midWeb: Point2D | null = null;
+    const cellSize = Math.max(padMm * 2, 0.5);
+    const checkPtsAgainstSegs = (srcPts: readonly Point2D[], srcSegs: readonly number[], dstPts: readonly Point2D[], dstSegs: readonly number[]) => {
+      const dstIndex = buildSegSpatialIndex(dstPts, true, dstSegs, cellSize);
+      for (let si = 0; si < srcSegs.length; si++) {
+        const i = srcSegs[si];
+        const p1 = srcPts[i];
+        const p2 = srcPts[(i + 1) % srcPts.length];
+        const r1 = pointToIndexedBoundaryDist(p1, dstPts, dstIndex, padMm);
+        if (r1.d < minD && r1.closest) {
+          minD = r1.d;
+          midWeb = { x: (p1.x + r1.closest.x) * 0.5, y: (p1.y + r1.closest.y) * 0.5 };
+        }
+        const mid = { x: (p1.x + p2.x) * 0.5, y: (p1.y + p2.y) * 0.5 };
+        const r2 = pointToIndexedBoundaryDist(mid, dstPts, dstIndex, padMm);
+        if (r2.d < minD && r2.closest) {
+          minD = r2.d;
+          midWeb = { x: (mid.x + r2.closest.x) * 0.5, y: (mid.y + r2.closest.y) * 0.5 };
+        }
+      }
+    };
+    checkPtsAgainstSegs(ptsA, segsA, ptsB, segsB);
+    checkPtsAgainstSegs(ptsB, segsB, ptsA, segsA);
+    return { d: minD, mid: midWeb };
+  };
+
+  for (let i = 0; i < finalLoops.length; i++) {
+    const li = finalLoops[i];
+    const w = li.bbox.maxX - li.bbox.minX;
+    const h = li.bbox.maxY - li.bbox.minY;
+    if (li.depth > 0 && Math.max(w, h) < options.minFeatureMm) tinyFeaturesCount++;
+
+    for (let j = i + 1; j < finalLoops.length; j++) {
+      const lj = finalLoops[j];
+      const crosses = bboxesOverlap(li.bbox, lj.bbox) && Boolean(findFirstLoopCrossing(li.pts, lj.pts, li.bbox, lj.bbox));
+      if (crosses) {
+        crossingsAfter++;
+        continue;
+      }
+      if (options.minWebMm > 0 && bboxesOverlap(li.bbox, lj.bbox, options.minWebMm)) {
+        const web = minEdgeDistBetweenLoops(li.pts, lj.pts, options.minWebMm, li.bbox, lj.bbox);
+        if (web.d > 0.03 && web.d < options.minWebMm && web.mid) {
+          thinWebsCount++;
+          if (thinWebPoints.length < 80) thinWebPoints.push(web.mid);
+        }
+      }
+    }
+  }
+
+  // Order closed cut contours deepest-first (inside holes before outer profile!)
+  let orderedCutClosed: CadEntity[];
+  if (options.insideFirstOrder && finalLoops.length === optCutClosed.length) {
+    orderedCutClosed = [...finalLoops].sort((a, b) => b.depth - a.depth || a.area - b.area).map((r) => r.entity);
+  } else {
+    orderedCutClosed = optCutClosed.map((c) => c.entity);
+  }
+
+  const cutEntities: CadEntity[] = [...orderedCutClosed, ...optCutOpen];
+  const allEntities: CadEntity[] = [...optEngrave, ...optScore, ...cutEntities];
+
+  // Build After preview & vertex count
+  const afterPreview: AiLaserPreviewPath[] = [];
+  const afterOpenEnds: Point2D[] = [];
+  let verticesAfter = 0;
+
+  for (const e of optEngrave) {
+    verticesAfter += countEntityVertices(e);
+    const d = entityToPreviewD(e, Math.max(0.08, sampleTol * 2));
+    if (d) afterPreview.push({ d, role: 'engrave' });
+  }
+  for (const e of optScore) {
+    verticesAfter += countEntityVertices(e);
+    const d = entityToPreviewD(e, Math.max(0.08, sampleTol * 2));
+    if (d) afterPreview.push({ d, role: 'score' });
+  }
+  for (const e of cutEntities) {
+    verticesAfter += countEntityVertices(e);
+    const d = entityToPreviewD(e, Math.max(0.08, sampleTol * 2));
+    if (d) afterPreview.push({ d, role: 'cut' });
+    if (!isEntityClosed(e)) {
+      const ep = entityEndpoints(e);
+      if (ep) afterOpenEnds.push(ep.start, ep.end);
+    }
+  }
+
+  // 12. Warnings & Notes (localized EN / DA with proper singular/plural)
+  const pl = (n: number, en1: string, enN: string, da1: string, daN: string) =>
+    `${n} ${da ? (n === 1 ? da1 : daN) : n === 1 ? en1 : enN}`;
+
+  if (allEntities.length === 0) {
+    warnings.push(
+      da
+        ? 'Ingen laser-geometri tilbage. Tjek lag-mapping eller slå "Ignorér skjulte lag" fra.'
+        : 'No laser output geometry remains. Check layer role overrides or uncheck "Ignore hidden layers".',
+    );
+  } else if (cutEntities.length === 0) {
+    warnings.push(
+      da
+        ? 'Ingen lukkede CUT-konturer fundet — kun SCORE/ENGRAVE-baner tilbage.'
+        : 'No closed CUT contours found — only SCORE/ENGRAVE paths remain.',
+    );
+  }
+  if (optCutOpen.length > 0) {
+    warnings.push(
+      da
+        ? `${pl(optCutOpen.length, '', '', 'åben CUT-kontur', 'åbne CUT-konturer')} tilbage — flyt interne detaljer til SCORE eller øg gab-tolerancen.`
+        : `${pl(optCutOpen.length, 'open CUT contour', 'open CUT contours', '', '')} ${optCutOpen.length === 1 ? 'remains' : 'remain'} — route internal open details to SCORE or increase micro-gap close tolerance.`,
+    );
+  }
+  if (selfIntersectionsAfter > 0) {
+    warnings.push(
+      da
+        ? `${pl(selfIntersectionsAfter, '', '', 'selvskærende lukket CUT-kontur', 'selvskærende lukkede CUT-konturer')} tilbage — aktivér "Ret selvskæring" for ren laserskæring.`
+        : `${pl(selfIntersectionsAfter, 'self-intersecting closed CUT contour', 'self-intersecting closed CUT contours', '', '')} ${selfIntersectionsAfter === 1 ? 'remains' : 'remain'} — enable "Repair self-X" for clean laser cutting.`,
+    );
+  }
+  if (crossingsAfter > 0) {
+    warnings.push(
+      da
+        ? `${pl(crossingsAfter, '', '', 'overlappende CUT-kryds', 'overlappende CUT-kryds')} tilbage — aktivér "Saml overlappende snit" for at undgå fejlskæring.`
+        : `${pl(crossingsAfter, 'overlapping CUT crossing', 'overlapping CUT crossings', '', '')} ${crossingsAfter === 1 ? 'remains' : 'remain'} — enable "Merge overlapping cuts" (Same Layer or All Cut Layers) to prevent destructive cross-cuts.`,
+    );
+  }
+  if (floatingIslandsAfter > 0) {
+    warnings.push(
+      da
+        ? `${pl(floatingIslandsAfter, '', '', 'løs indre ø', 'løse indre øer')} falder ud ved skæring — aktivér "Auto stensil-broer" eller flyt øer til SCORE/ENGRAVE.`
+        : `${pl(floatingIslandsAfter, 'floating inner island', 'floating inner islands', '', '')} will drop out when cut — enable "Auto stencil bridges" or move islands to SCORE/ENGRAVE.`,
+    );
+  }
+  if (narrowBridgesCount > 0) {
+    warnings.push(
+      da
+        ? `${pl(narrowBridgesCount, '', '', 'stensil-bro', 'stensil-broer')} blev smallere end ønsket (${options.bridgeWidthMm} mm) på grund af meget smal ø-geometri.`
+        : `${pl(narrowBridgesCount, 'stencil bridge', 'stencil bridges', '', '')} narrowed below requested ${options.bridgeWidthMm} mm due to very small island geometry.`,
+    );
+  }
+  if (thinWebsCount > 0) {
+    warnings.push(
+      da
+        ? `${pl(thinWebsCount, '', '', 'tynd bro', 'tynde broer')} under ${options.minWebMm} mm fundet (gule prikker) — risiko for gennembrænding.`
+        : `${pl(thinWebsCount, 'narrow web', 'narrow webs', '', '')} thinner than ${options.minWebMm} mm detected (amber dots in preview) — risk of burn-through on thin materials.`,
+    );
+  }
+  if (tinyFeaturesCount > 0) {
+    warnings.push(
+      da
+        ? `${pl(tinyFeaturesCount, '', '', 'lille udskæring', 'små udskæringer')} under ${options.minFeatureMm} mm — tjek snitbredde (kerf).`
+        : `${pl(tinyFeaturesCount, 'tiny cutout', 'tiny cutouts', '', '')} smaller than ${options.minFeatureMm} mm — verify kerf clearance.`,
+    );
+  }
+
+  if (hiddenSkipped > 0) {
+    notes.push(
+      da
+        ? `Udelod ${pl(hiddenSkipped, '', '', 'objekt', 'objekter')} på skjulte Illustrator-lag.`
+        : `Skipped ${pl(hiddenSkipped, 'object', 'objects', '', '')} on hidden Illustrator layer(s).`,
+    );
+  }
+  if (joinedSegments > 0) {
+    notes.push(
+      da
+        ? `Samlede ${pl(joinedSegments, '', '', 'løst segment', 'løse segmenter')} til sammenhængende konturer.`
+        : `Joined ${pl(joinedSegments, 'loose segment', 'loose segments', '', '')} into continuous contours.`,
+    );
+  }
+  if (microGapsClosed > 0) {
+    notes.push(
+      da
+        ? `Lukkede automatisk ${pl(microGapsClosed, '', '', 'mikrogab', 'mikrogab')} (≤ ${options.closeMicroGapMm} mm).`
+        : `Auto-closed ${pl(microGapsClosed, 'micro-gap', 'micro-gaps', '', '')} (<= ${options.closeMicroGapMm} mm).`,
+    );
+  }
+  if (openInsideRoutedToScore > 0) {
+    notes.push(
+      da
+        ? `Flyttede ${pl(openInsideRoutedToScore, '', '', 'intern åben detaljestreg', 'interne åbne detaljestreger')} til SCORE (intet detaljetab).`
+        : `Routed ${pl(openInsideRoutedToScore, 'internal open detail path', 'internal open detail paths', '', '')} to SCORE (zero detail loss).`,
+    );
+  }
+  if (openOutsideRoutedToScore > 0) {
+    notes.push(
+      da
+        ? `Flyttede ${pl(openOutsideRoutedToScore, '', '', 'åben linje', 'åbne linjer')} til SCORE (uden omgivende skærekontur).`
+        : `Routed ${pl(openOutsideRoutedToScore, 'open path', 'open paths', '', '')} to SCORE (outside closed CUT contours).`,
+    );
+  }
+  if (openInsideRoutedToEngrave > 0) {
+    notes.push(
+      da
+        ? `Flyttede ${pl(openInsideRoutedToEngrave, '', '', 'intern åben detaljestreg', 'interne åbne detaljestreger')} til ENGRAVE.`
+        : `Routed ${pl(openInsideRoutedToEngrave, 'internal open detail path', 'internal open detail paths', '', '')} to ENGRAVE.`,
+    );
+  }
+  if (openOutsideRoutedToEngrave > 0) {
+    notes.push(
+      da
+        ? `Flyttede ${pl(openOutsideRoutedToEngrave, '', '', 'åben linje', 'åbne linjer')} til ENGRAVE.`
+        : `Routed ${pl(openOutsideRoutedToEngrave, 'open path', 'open paths', '', '')} to ENGRAVE.`,
+    );
+  }
+  if (openExpandedToSlots > 0) {
+    notes.push(
+      da
+        ? `Udvidet ${pl(openExpandedToSlots, '', '', 'åben streg', 'åbne streger')} til lukkede skæreslidser.`
+        : `Expanded ${pl(openExpandedToSlots, 'open stroke', 'open strokes', '', '')} into closed laser-cut slots.`,
+    );
+  }
+  if (duplicatesRemoved > 0) {
+    notes.push(
+      da
+        ? `Fjernede ${pl(duplicatesRemoved, '', '', 'dobbelt-skæring', 'dobbelt-skæringer')}.`
+        : `Removed ${pl(duplicatesRemoved, 'duplicate/overlapping double-cut path', 'duplicate/overlapping double-cut paths', '', '')}.`,
+    );
+  }
+  if (selfIntersectionsRepaired > 0) {
+    notes.push(
+      da
+        ? `Rettede ${pl(selfIntersectionsRepaired, '', '', 'selvskærende lukket kontur', 'selvskærende lukkede konturer')}.`
+        : `Repaired ${pl(selfIntersectionsRepaired, 'self-intersecting closed contour', 'self-intersecting closed contours', '', '')}.`,
+    );
+  }
+  if (mergedOverlapGroups > 0) {
+    notes.push(
+      da
+        ? `Samlede ${pl(mergedOverlapGroups, '', '', 'overlappende snitgruppe', 'overlappende snitgrupper')} med 2D Boolean union.`
+        : `Merged ${pl(mergedOverlapGroups, 'overlapping cut cluster', 'overlapping cut clusters', '', '')} via 2D Boolean union.`,
+    );
+  }
+  if (islandsBridged > 0) {
+    notes.push(
+      da
+        ? `Tilføjede ${pl(bridgePoints.length, '', '', 'stensil-bro', 'stensil-broer')} (${options.bridgeWidthMm} mm) til ${pl(islandsBridged, '', '', 'løs indre ø', 'løse indre øer')}.`
+        : `Added ${pl(bridgePoints.length, 'stencil bridge tab', 'stencil bridge tabs', '', '')} (${options.bridgeWidthMm} mm) to hold ${pl(islandsBridged, 'floating inner island', 'floating inner islands', '', '')}.`,
+    );
+  }
+  if (islandsMovedToMark > 0) {
+    notes.push(
+      da
+        ? `Flyttede ${pl(islandsMovedToMark, '', '', 'løs indre ø', 'løse indre øer')} til ${options.floatingIslands === 'to-score' ? 'SCORE' : 'ENGRAVE'}.`
+        : `Moved ${pl(islandsMovedToMark, 'floating inner island', 'floating inner islands', '', '')} to ${options.floatingIslands === 'to-score' ? 'SCORE' : 'ENGRAVE'}.`,
+    );
+  }
+  if (arcsFitted > 0) {
+    notes.push(
+      da
+        ? `Tilpassede ${pl(arcsFitted, '', '', 'glat cirkelbue', 'glatte cirkelbuer')} (afvigelse ≤ ${options.curveToleranceMm} mm; knuder ${verticesBefore} → ${verticesAfter}).`
+        : `Fitted ${pl(arcsFitted, 'smooth tangent circular arc', 'smooth tangent circular arcs', '', '')} (chord error <= ${options.curveToleranceMm} mm; nodes ${verticesBefore} -> ${verticesAfter}).`,
+    );
+  }
+  if (Math.abs(scaleApplied - 1) > 1e-4) {
+    notes.push(
+      da
+        ? `Skaleret ensartet med ${(scaleApplied * 100).toFixed(1)} % til målbredde ${options.targetWidthMm} mm.`
+        : `Scaled uniformly by ${(scaleApplied * 100).toFixed(1)}% to target width ${options.targetWidthMm} mm.`,
+    );
+  }
+
+  const finalBox = cutBBox ?? allOutBBox ?? beforeBBox;
+  const widthMm = finalBox ? Math.round((finalBox.maxX - finalBox.minX) * 10) / 10 : 0;
+  const heightMm = finalBox ? Math.round((finalBox.maxY - finalBox.minY) * 10) / 10 : 0;
+
+  const stats: AiLaserStats = {
+    inputEntities: rawItems.length,
+    outputEntities: allEntities.length,
+    cutCount: cutEntities.length,
+    scoreCount: optScore.length,
+    engraveCount: optEngrave.length,
+    ignoredCount,
+    hiddenSkipped,
+    openCutsBefore,
+    openCutsAfter: optCutOpen.length,
+    joinedSegments,
+    microGapsClosed,
+    openRoutedToScore,
+    openRoutedToEngrave,
+    openExpandedToSlots,
+    duplicatesRemoved,
+    microSegmentsRemoved,
+    selfIntersectionsBefore,
+    selfIntersectionsAfter,
+    selfIntersectionsRepaired,
+    crossingsBefore,
+    crossingsAfter,
+    mergedOverlapGroups,
+    floatingIslandsBefore,
+    floatingIslandsAfter,
+    islandsBridged,
+    islandsMovedToMark,
+    arcsFitted,
+    verticesBefore,
+    verticesAfter,
+    thinWebsCount,
+    tinyFeaturesCount,
+    widthMm,
+    heightMm,
+    scaleApplied,
+  };
+
+  if (qaIncomplete) {
+    warnings.push(
+      da
+        ? 'Selvskæringstjekket ramte beregningsgrænsen på en ekstremt tæt kontur — gennemgå konturerne manuelt før skæring.'
+        : 'Self-intersection QA exceeded the pair-check budget on an extremely dense contour — inspect manually before cutting.',
+    );
+  }
+  if (curveSamplingTruncated) {
+    warnings.push(
+      da
+        ? 'Kurveinddelingen ramte punktbudgettet på en ekstremt kompleks NURBS-kurve — gennemgå tolerance eller brug Exact-tilstand.'
+        : 'Adaptive curve subdivision reached its point/depth budget on an extremely complex NURBS curve — inspect tolerance or export in Exact mode.',
+    );
+  }
+
+  const ready =
+    cutEntities.length > 0 &&
+    optCutOpen.length === 0 &&
+    selfIntersectionsAfter === 0 &&
+    crossingsAfter === 0 &&
+    floatingIslandsAfter === 0 &&
+    !qaIncomplete &&
+    !curveSamplingTruncated;
+
+  return {
+    units: 'mm',
+    options,
+    layers,
+    cutEntities,
+    scoreEntities: optScore,
+    engraveEntities: optEngrave,
+    allEntities,
+    stats,
+    warnings,
+    notes,
+    ready,
+    preview: {
+      bbox: unionBBox(beforeBBox, allOutBBox),
+      cutBBox: cutBBox ?? allOutBBox,
+      outputBBox: allOutBBox,
+      before: beforePreview,
+      after: afterPreview,
+      beforeOpenEnds,
+      afterOpenEnds,
+      crossingPoints,
+      thinWebPoints,
+      bridgePoints,
+    },
+  };
+}
+
+// ---------------------------------------------------------------------------------------------
+// Apply to Drawing & Multi-Layer Laser Exporters (DXF R12 / DXF R2000 / 1:1 mm SVG)
+// ---------------------------------------------------------------------------------------------
+
+export function buildAiLaserDocument(result: AiLaserResult, name = 'laser_ready'): CadDocument {
+  const outDoc = createBlankDocument(name, 'mm');
+  const existing = new Set(outDoc.layers.map((l) => l.name));
+  const ensureLayer = (role: Exclude<AiLaserRole, 'ignore'>, desc: string) => {
+    const st = AI_LASER_LAYER_STYLES[role];
+    if (!existing.has(st.name)) {
+      outDoc.layers.push({
+        name: st.name,
+        color: st.color,
+        colorAci: st.aci,
+        linetype: 'CONTINUOUS',
+        lineweight: role === 'cut' ? 0.1 : 0.15,
+        visible: true,
+        frozen: false,
+        locked: false,
+        printable: true,
+        description: desc,
+      });
+      existing.add(st.name);
+    }
+  };
+  if (result.cutEntities.length > 0) ensureLayer('cut', 'Laser through-cut contours (CUT)');
+  if (result.scoreEntities.length > 0) ensureLayer('score', 'Laser vector score / mark paths (SCORE)');
+  if (result.engraveEntities.length > 0) ensureLayer('engrave', 'Laser engraving geometry (ENGRAVE)');
+  outDoc.entities = result.allEntities.map((e) => ({ ...e, id: createId() }));
+  outDoc.currentLayer = result.cutEntities.length > 0 ? 'CUT' : '0';
+  return outDoc;
+}
+
+export function applyAiLaserToDocument(
+  doc: CadDocument,
+  result: AiLaserResult,
+  opts?: { scopeIds?: ReadonlySet<string> | null; append?: boolean },
+): CadDocument {
+  const built = buildAiLaserDocument(result, doc.name);
+  const existing = new Map(doc.layers.map((l) => [l.name, l]));
+  for (const l of built.layers) {
+    const prev = existing.get(l.name);
+    if (!prev) {
+      existing.set(l.name, l);
+    } else if (!prev.visible || prev.frozen) {
+      // Never place laser output onto an invisible/frozen pre-existing CUT/SCORE/ENGRAVE layer
+      existing.set(l.name, { ...prev, visible: true, frozen: false });
+    }
+  }
+  const retainExisting = Boolean(opts?.append) || Boolean(opts?.scopeIds && opts.scopeIds.size > 0);
+  const keepDestUnits = retainExisting && doc.entities.length > 0 && doc.settings.units !== 'mm';
+  const fromMm = keepDestUnits ? 1 / unitToMmFactor(doc.settings.units) : 1;
+  const scaledBuilt =
+    Math.abs(fromMm - 1) > 1e-9
+      ? built.entities.map((e) => scaleEntity(e, fromMm, { x: 0, y: 0 }))
+      : built.entities;
+  const entities = opts?.append
+    ? [...doc.entities, ...scaledBuilt]
+    : opts?.scopeIds && opts.scopeIds.size > 0
+      ? [...doc.entities.filter((e) => !opts.scopeIds!.has(e.id)), ...scaledBuilt]
+      : scaledBuilt;
+  return {
+    ...doc,
+    settings: { ...doc.settings, units: keepDestUnits ? doc.settings.units : 'mm' },
+    layers: [...existing.values()],
+    currentLayer: built.currentLayer,
+    entities,
+  };
+}
+
+function dxfNum(n: number): string {
+  if (!Number.isFinite(n)) return '0';
+  return String(Math.round(n * 1e6) / 1e6);
+}
+
+/** Write clean multi-layer DXF R12 (AC1009) with CUT (ACI 1), SCORE (ACI 5), ENGRAVE (ACI 3). */
+export function writeAiLaserDxfR12(result: AiLaserResult): string {
+  const out: string[] = [];
+  const p = (code: number, val: string | number) => {
+    out.push(String(code), String(val));
+  };
+
+  p(0, 'SECTION');
+  p(2, 'HEADER');
+  p(9, '$ACADVER');
+  p(1, 'AC1009');
+  p(9, '$MEASUREMENT');
+  p(70, 1);
+  p(9, '$LUNITS');
+  p(70, 2);
+  p(0, 'ENDSEC');
+
+  // Layer table
+  const usedRoles: Array<Exclude<AiLaserRole, 'ignore'>> = [];
+  if (result.cutEntities.length > 0) usedRoles.push('cut');
+  if (result.scoreEntities.length > 0) usedRoles.push('score');
+  if (result.engraveEntities.length > 0) usedRoles.push('engrave');
+
+  p(0, 'SECTION');
+  p(2, 'TABLES');
+  p(0, 'TABLE');
+  p(2, 'LTYPE');
+  p(70, 1);
+  p(0, 'LTYPE');
+  p(2, 'CONTINUOUS');
+  p(70, 0);
+  p(3, 'Solid line');
+  p(72, 65);
+  p(73, 0);
+  p(40, 0);
+  p(0, 'ENDTAB');
+
+  p(0, 'TABLE');
+  p(2, 'LAYER');
+  p(70, usedRoles.length + 1);
+  p(0, 'LAYER');
+  p(2, '0');
+  p(70, 0);
+  p(62, 7);
+  p(6, 'CONTINUOUS');
+  for (const role of usedRoles) {
+    const st = AI_LASER_LAYER_STYLES[role];
+    p(0, 'LAYER');
+    p(2, st.name);
+    p(70, 0);
+    p(62, st.aci);
+    p(6, 'CONTINUOUS');
+  }
+  p(0, 'ENDTAB');
+  p(0, 'ENDSEC');
+
+  p(0, 'SECTION');
+  p(2, 'ENTITIES');
+  const writePolyline = (layer: string, aci: number, vertices: readonly PolylineVertex[], closed: boolean) => {
+    if (vertices.length < 2) return;
+    p(0, 'POLYLINE');
+    p(8, layer);
+    p(62, aci);
+    p(66, 1);
+    p(10, 0);
+    p(20, 0);
+    p(30, 0);
+    p(70, closed ? 1 : 0);
+    for (const v of vertices) {
+      p(0, 'VERTEX');
+      p(8, layer);
+      p(10, dxfNum(v.x));
+      p(20, dxfNum(v.y));
+      p(30, 0);
+      if (v.bulge && Math.abs(v.bulge) > 1e-7) p(42, dxfNum(v.bulge));
+    }
+    p(0, 'SEQEND');
+    p(8, layer);
+  };
+
+  for (const e of result.allEntities) {
+    const aci = e.colorAci ?? 7;
+    if (e.type === 'line') {
+      p(0, 'LINE');
+      p(8, e.layer);
+      p(62, aci);
+      p(10, dxfNum(e.p1.x));
+      p(20, dxfNum(e.p1.y));
+      p(30, 0);
+      p(11, dxfNum(e.p2.x));
+      p(21, dxfNum(e.p2.y));
+      p(31, 0);
+    } else if (e.type === 'circle') {
+      p(0, 'CIRCLE');
+      p(8, e.layer);
+      p(62, aci);
+      p(10, dxfNum(e.center.x));
+      p(20, dxfNum(e.center.y));
+      p(30, 0);
+      p(40, dxfNum(e.radius));
+    } else if (e.type === 'arc') {
+      const { s, sweep } = arcCcw(e);
+      if (isArcFullCircle(e)) {
+        p(0, 'CIRCLE');
+        p(8, e.layer);
+        p(62, aci);
+        p(10, dxfNum(e.center.x));
+        p(20, dxfNum(e.center.y));
+        p(30, 0);
+        p(40, dxfNum(e.radius));
+      } else {
+        const dxfDeg = (rad: number) => {
+          const deg = Math.round(((((rad * 180) / Math.PI) % 360 + 360) % 360) * 1e6) / 1e6;
+          return deg >= 360 ? '0' : String(deg);
+        };
+        p(0, 'ARC');
+        p(8, e.layer);
+        p(62, aci);
+        p(10, dxfNum(e.center.x));
+        p(20, dxfNum(e.center.y));
+        p(30, 0);
+        p(40, dxfNum(e.radius));
+        p(50, dxfDeg(s));
+        p(51, dxfDeg(s + sweep));
+      }
+    } else if (e.type === 'polyline') {
+      writePolyline(e.layer, aci, e.vertices, Boolean(e.closed));
+    } else {
+      // Spline / Ellipse fallback in R12 -> triangle-inequality sampling/fitting budget within curveToleranceMm
+      const tol = Math.max(0.005, result.options.curveToleranceMm);
+      const sampled = sampleEntityPoints(e, Math.min(0.01, tol * 0.25));
+      const fitted = fitSmoothArcsToPoints(sampled.pts, sampled.closed, tol * 0.75);
+      if (fitted.circle) {
+        p(0, 'CIRCLE');
+        p(8, e.layer);
+        p(62, aci);
+        p(10, dxfNum(fitted.circle.center.x));
+        p(20, dxfNum(fitted.circle.center.y));
+        p(30, 0);
+        p(40, dxfNum(fitted.circle.radius));
+      } else {
+        writePolyline(e.layer, aci, fitted.vertices, sampled.closed);
+      }
+    }
+  }
+  p(0, 'ENDSEC');
+  p(0, 'EOF');
+  return out.join('\r\n') + '\r\n';
+}
+
+export function writeAiLaserDxf(result: AiLaserResult, format: 'dxf-r12' | 'dxf-r2000', name = 'laser_ready'): string {
+  if (format === 'dxf-r12') return writeAiLaserDxfR12(result);
+  const outDoc = buildAiLaserDocument(result, name);
+  return writeDxf(outDoc);
+}
+
+/** Write clean 1:1 mm physical-unit laser SVG with `<g id="ENGRAVE">`, `<g id="SCORE">`, `<g id="CUT">`. */
+export function writeAiLaserSvg(result: AiLaserResult, name = 'laser_ready'): string {
+  const bb = result.preview.outputBBox ?? result.preview.cutBBox ?? result.preview.bbox ?? { minX: 0, minY: 0, maxX: 100, maxY: 100 };
+  const pad = 1;
+  const w = Math.max(1, bb.maxX - bb.minX + pad * 2);
+  const h = Math.max(1, bb.maxY - bb.minY + pad * 2);
+  const minX = bb.minX - pad;
+  const maxY = bb.maxY + pad;
+
+  const renderGroup = (id: string, stroke: string, entities: readonly CadEntity[]): string => {
+    if (entities.length === 0) return '';
+    const paths = entities
+      .map((e) => entityToPreviewD(e, Math.max(0.002, result.options.curveToleranceMm * 0.5)))
+      .filter(Boolean)
+      .map((d) => `    <path d="${d}" />`)
+      .join('\n');
+    return `  <g id="${id}" stroke="${stroke}" stroke-width="0.1" fill="none" stroke-linecap="round" stroke-linejoin="round">\n${paths}\n  </g>`;
+  };
+
+  const groups = [
+    renderGroup('ENGRAVE', '#00aa00', result.engraveEntities),
+    renderGroup('SCORE', '#0066ff', result.scoreEntities),
+    renderGroup('CUT', '#ff0000', result.cutEntities),
+  ]
+    .filter(Boolean)
+    .join('\n');
+
+  const safeTitle = name.replace(/[<>&"']/g, '');
+  return [
+    `<?xml version="1.0" encoding="UTF-8"?>`,
+    `<svg xmlns="http://www.w3.org/2000/svg" width="${fmtSvg(w)}mm" height="${fmtSvg(h)}mm" viewBox="0 0 ${fmtSvg(w)} ${fmtSvg(h)}">`,
+    `  <title>${safeTitle} (Desk2D AI-to-Laser 1:1 mm)</title>`,
+    `  <g transform="translate(${fmtSvg(-minX)}, ${fmtSvg(maxY)}) scale(1, -1)">`,
+    groups,
+    `  </g>`,
+    `</svg>`,
+    '',
+  ].join('\n');
+}
+
+export function writeAiLaserOutput(
+  result: AiLaserResult,
+  baseName = 'laser_ready',
+  formatOverride?: AiLaserOutputFormat,
+): { bytes: Uint8Array; ext: '.dxf' | '.svg'; mimeType: string } {
+  const enc = new TextEncoder();
+  const fmt = formatOverride ?? result.options.outputFormat;
+  if (fmt === 'svg') {
+    return {
+      bytes: enc.encode(writeAiLaserSvg(result, baseName)),
+      ext: '.svg',
+      mimeType: 'image/svg+xml',
+    };
+  }
+  const text = writeAiLaserDxf(result, fmt, baseName);
+  return {
+    bytes: enc.encode(text),
+    ext: '.dxf',
+    mimeType: 'application/dxf',
+  };
+}

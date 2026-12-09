@@ -251,6 +251,28 @@ export default {
         assert(/100 files/.test(s) && /6 to check/.test(s), `summary: ${s}`);
         assert(await page.getByRole('columnheader', { name: /Note/ }).isVisible(), 'free-text column is visible');
         assert(await rows.first().getAttribute('data-file') === batch[0].name, 'actual file name in list');
+        if (width === 1280) {
+          await studio.getByTestId('laser-batch-layers').locator('summary').click();
+          const layout = await studio.evaluate((root) => {
+            const list = root.querySelector('.bfs-table-wrap');
+            const view = list.getBoundingClientRect();
+            const removed = root.querySelector('th[data-col="removed"]').getBoundingClientRect();
+            const preview = root.querySelector('.bfs-preview-pane').getBoundingClientRect();
+            const fitPart = root.querySelector('[data-testid="laser-fit-part"]').getBoundingClientRect();
+            return {
+              fullRows: [...list.querySelectorAll('tbody tr')].filter((row) => row.getBoundingClientRect().bottom <= view.bottom).length,
+              removedFits: removed.right <= view.left + list.clientWidth + 1,
+              fitPartVisible: fitPart.bottom <= preview.bottom,
+            };
+          });
+          assert(layout.fullRows >= 4 && layout.removedFits && layout.fitPartVisible, `compact layout: ${JSON.stringify(layout)}`);
+          const extraColumns = studio.getByRole('checkbox', { name: 'Show category columns' });
+          await extraColumns.check();
+          assert(await studio.getByTestId('bfs-sort-bend').isVisible(), 'compact view can reveal category columns');
+          await extraColumns.uncheck();
+          await capture('batch100-compact-layers');
+          await studio.getByTestId('laser-batch-layers').locator('summary').click();
+        }
         return 'Folder import listed all 100 DXFs with file names, Note and six warnings';
       });
 
@@ -465,6 +487,81 @@ export default {
           { timeout: 5000 },
         );
         return 'Unsupported units blocked Save and Apply until explicit correction; coordinates unchanged and Undo/Redo restore both declarations';
+      });
+
+      await recordStep('DXF Laser Cleanup', 'Studio > Batch layers', 'Inspect and remove source layers across files', async () => {
+        await ctx.startBlankViaRibbon(page);
+        await openStudioViaRibbon();
+        const sources = ['SHOP_A', 'SHOP_B', 'shop_a'].map((layer, i) => {
+          const dxf = buildDxf({
+            layers: [{ name: 'CUT' }, { name: layer }, { name: 'UNUSED' }],
+            entities: [
+              { t: 'CIRCLE', layer: 'CUT', c: [10, 10], r: 4 },
+              { t: 'CIRCLE', layer, c: [35, 35], r: 2 },
+            ],
+          });
+          const file = path.join(tmp, `supplier_${i}.dxf`);
+          fs.writeFileSync(file, dxf);
+          return { file, dxf };
+        });
+        await page.setInputFiles('[data-testid="bfs-file-input"]', sources.map(({ file }) => file));
+        await waitAllProcessed(3);
+        const panel = studio.getByTestId('laser-batch-layers');
+        await panel.locator('summary').click();
+        assert(await panel.getByRole('button', { name: 'SHOP_B 1 file' }).isVisible(), 'other supplier layer is listed');
+        assert(await panel.getByText('UNUSED', { exact: true }).count() === 0, 'unused layer is omitted');
+        await panel.getByRole('button', { name: /^SHOP_A 2 files$/i }).click();
+        const matching = studio.locator('[data-testid="bfs-row"][data-highlighted="true"]');
+        assert((await matching.count()) === 2, 'same layer name highlights both matching files; other supplier is untouched');
+        assert((await rows.count()) === 3, 'all files remain visible');
+        await matching.last().locator('td').nth(2).click();
+        const geometry = studio.getByTestId('bfs-before').getByTestId('laser-layer-geometry');
+        assert(await geometry.isVisible() && (await geometry.getAttribute('d'))?.includes('37'), 'selected source layer geometry is visibly highlighted');
+        assert(await cell(matching.last(), 'kept').innerText() === '2', 'inspection alone preserves the export');
+        await capture('batch-layer-highlight');
+        const remove = panel.getByRole('checkbox', { name: /^Remove layer SHOP_A from the batch$/i });
+        const waitForCutCount = (expected) => page.waitForFunction((count) => {
+          const row = document.querySelector('[data-testid="bfs-row"][data-file="supplier_2.dxf"]');
+          return row && ['ready', 'warning'].includes(row.dataset.status) &&
+            row.querySelector('td[data-col="kept"]')?.textContent === count;
+        }, expected);
+        await remove.check();
+        await waitForCutCount('1');
+        await waitAllProcessed(3);
+        await remove.uncheck();
+        await waitForCutCount('2');
+        await waitAllProcessed(3);
+        await remove.check();
+        await waitForCutCount('1');
+        await waitAllProcessed(3);
+        const blockedUnits = path.join(tmp, 'supplier_unsupported_units.dxf');
+        fs.writeFileSync(blockedUnits, buildDxf({
+          units: 10,
+          layers: [{ name: 'UNITS_MARK' }, { name: 'SHOP_A' }],
+          entities: [{ t: 'CIRCLE', layer: 'UNITS_MARK', c: [10, 10], r: 4 }, { t: 'CIRCLE', layer: 'SHOP_A', c: [25, 25], r: 3 }],
+        }));
+        await page.setInputFiles('[data-testid="bfs-file-input"]', blockedUnits);
+        await waitAllProcessed(4);
+        const blocked = rows.filter({ hasText: 'supplier_unsupported_units.dxf' });
+        await panel.getByRole('button', { name: 'UNITS_MARK 1 file' }).click();
+        assert(await blocked.getAttribute('data-highlighted') === 'true', 'readable source layers remain discoverable for blocked units');
+        assert(await cell(blocked, 'kept').innerText() === '' && await cell(blocked, 'removed').innerText() === '' &&
+          await cell(blocked, 'thumb').locator('svg').count() === 0, 'unit error does not show cleaned metrics or thumbnail');
+        const layerZip = path.join(tmp, 'layers.zip');
+        await clickedDownload(layerZip);
+        const files = readStoredZip(fs.readFileSync(layerZip));
+        assert(dxfEntityTypes(files.get('supplier_0_laser.dxf').toString('utf8')).CIRCLE === 1, 'supplier 0 removed the selected layer');
+        assert(dxfEntityTypes(files.get('supplier_1_laser.dxf').toString('utf8')).CIRCLE === 2, 'supplier 1 retained its different layer');
+        assert(dxfEntityTypes(files.get('supplier_2_laser.dxf').toString('utf8')).CIRCLE === 1, 'supplier 2 matched the same layer case-insensitively');
+        const report = JSON.parse(files.get('laser-clean-report.json').toString('utf8'));
+        assert(report.removedLayerKeys.join() === 'shop_a', 'report records exact batch removal');
+        const failedRow = report.items.find((item) => item.file === 'supplier_unsupported_units.dxf');
+        assert(failedRow?.status === 'error' && !Object.hasOwn(failedRow, 'cutObjects') && !Object.hasOwn(failedRow, 'batchLayersRemoved'),
+          'report lists unit error without claiming an analysis or layer removal');
+        assert(!files.has('supplier_unsupported_units_laser.dxf'), 'unit error stays out of ZIP');
+        assert(sources.every(({ file, dxf }) => fs.readFileSync(file, 'utf8') === dxf), 'source bytes unchanged');
+        await capture('batch-layer-saved');
+        return 'Cross-file layer list, row and geometry highlight, reversible toggle and exported content verified';
       });
 
       ctx.assert(guards.telemetry.pageErrors.length === 0 && guards.telemetry.consoleErrors.length === 0, `Console/page errors: ${JSON.stringify(guards.telemetry).slice(0, 400)}`);
