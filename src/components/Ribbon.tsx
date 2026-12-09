@@ -941,7 +941,9 @@ export const Ribbon: React.FC<RibbonProps> = React.memo((props) => {
                 </div>
                 <div className="ribbon-col">
                   <ToolBtn cmd="SVGIMPORT" label="SVG Import" icon="OPEN" />
-                  <ToolBtn cmd="AIIMPORT" label="AI Import" icon="OPEN" onClick={props.onImportAi} />
+                  {feat('ai_laser_studio') && (
+                    <ToolBtn cmd="AIIMPORT" label="AI Import" icon="OPEN" onClick={props.onImportAi} />
+                  )}
                   <ToolBtn cmd="IMPORTPOINTS" label="ASCII Pts" icon="POINT" />
                 </div>
                 <div className="ribbon-col">
@@ -956,7 +958,9 @@ export const Ribbon: React.FC<RibbonProps> = React.memo((props) => {
                 </div>
               </div>
               <div className="ribbon-group-title">
-                {feat('advanced_blocks_xref') ? 'Xref, PDF/AI, Trace & Parts' : 'PDF/AI, Image, Trace & Parts'}
+                {feat('advanced_blocks_xref')
+                  ? (feat('ai_laser_studio') ? 'Xref, PDF/AI, Trace & Parts' : 'Xref, PDF, Trace & Parts')
+                  : (feat('ai_laser_studio') ? 'PDF/AI, Image, Trace & Parts' : 'PDF, Image, Trace & Parts')}
               </div>
             </div>
           </>
@@ -1403,18 +1407,20 @@ export const Ribbon: React.FC<RibbonProps> = React.memo((props) => {
                     onClick={() => props.onOpenDialog('splitParts')}
                     title="Split multi-part drawing into individual CAD files with material/qty text cleanup & custom properties (SPLITPARTS)"
                   />
-                  <ToolBtn
-                    cmd="AILASER"
-                    label="AI → Laser"
-                    icon="TRIM"
-                    large
-                    onClick={() => props.onOpenDialog('aiToLaser')}
-                    title={
-                      props.uiLang === 'da'
-                        ? 'AI → Laser Studio: omdan komplekse Adobe Illustrator (.ai), SVG eller PDF-filer til 100 % laserklare CUT/SCORE/ENGRAVE-filer uden detaljetab (AILASER)'
-                        : 'AI → Laser Studio: convert complex Adobe Illustrator (.ai), SVG, or PDF files into 100% laser-ready CUT / SCORE / ENGRAVE files without losing detail (AILASER)'
-                    }
-                  />
+                  {feat('ai_laser_studio') && (
+                    <ToolBtn
+                      cmd="AILASER"
+                      label="AI → Laser"
+                      icon="TRIM"
+                      large
+                      onClick={() => props.onOpenDialog('aiToLaser')}
+                      title={
+                        props.uiLang === 'da'
+                          ? 'AI → Laser Studio: omdan komplekse Adobe Illustrator (.ai), SVG eller PDF-filer til 100 % laserklare CUT/SCORE/ENGRAVE-filer uden detaljetab (AILASER)'
+                          : 'AI → Laser Studio: convert complex Adobe Illustrator (.ai), SVG, or PDF files into 100% laser-ready CUT / SCORE / ENGRAVE files without losing detail (AILASER)'
+                      }
+                    />
+                  )}
                   {feat('compare_data_qa') && (
                     <ToolBtn cmd="AUDIT" label="Audit & Fix" icon="UNITS" large />
                   )}

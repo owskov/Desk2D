@@ -360,11 +360,20 @@ export async function runCadWorkflowsSuite({
         await page.waitForFunction(() => !document.querySelector('.modal-card'), null, { timeout: 3000 });
 
         await clickRibbonTab(page, 'Insert');
-        for (const lbl of [/^Spur Gear$/i, /^SVG Import$/i, /^AI Import$/i, /^Img Clip$/i]) {
+        for (const lbl of [/^Spur Gear$/i, /^SVG Import$/i, /^Img Clip$/i]) {
           const count = await page.locator('.cad-ribbon-strip .cad-tool-btn', { hasText: lbl }).count();
           assert(count >= 1, `Core Insert button ${lbl} missing in default Core mode`);
         }
-        return `Verified default Core top-menu tabs [${coreTabs.join(', ')}]: 2D Nesting on Tools+Output & Spur Gear/SVG Import/AI Import/Img Clip on Insert`;
+        assert(
+          (await page.locator('.cad-ribbon-strip .cad-tool-btn', { hasText: /^AI Import$/i }).count()) === 0,
+          'Preview-gated AI Import should be hidden in default Core mode',
+        );
+        await clickRibbonTab(page, 'Tools');
+        assert(
+          (await page.locator('.cad-ribbon-strip .cad-tool-btn', { hasText: /^AI → Laser$/i }).count()) === 0,
+          'Preview-gated AI → Laser should be hidden in default Core mode',
+        );
+        return `Verified default Core top-menu tabs [${coreTabs.join(', ')}]: 2D Nesting on Tools+Output, Spur Gear/SVG Import/Img Clip on Insert, and Preview-gated AI Import/AI → Laser hidden`;
       });
 
       await ensurePreviewFeaturesEnabled(page);
@@ -1903,8 +1912,8 @@ export async function runCadWorkflowsSuite({
     });
 
     // 8.6 ADOBE ILLUSTRATOR (.ai) LASER WORKFLOW: Import -> Layers & Canvas -> Interactive TRIM -> DXFOUT -> Non-PDF Error Guard
-    await runner.test('8.6 Adobe Illustrator (.ai) workflow: Core Ribbon discoverability, OCG layers, 4-bezier circle, interactive TRIM & DXFOUT', async () => {
-      const { context, page, guards } = await openWorkflowPage(browser, srv.baseUrl, { width: 1440, height: 900 }, { enablePreview: false });
+    await runner.test('8.6 Adobe Illustrator (.ai) workflow: Preview Ribbon discoverability, OCG layers, 4-bezier circle, interactive TRIM & DXFOUT', async () => {
+      const { context, page, guards } = await openWorkflowPage(browser, srv.baseUrl, { width: 1440, height: 900 }, { enablePreview: true });
 
       const MM_TO_PT = 72 / 25.4;
       const KAPPA = (4 * (Math.SQRT2 - 1)) / 3;
@@ -1959,10 +1968,10 @@ export async function runCadWorkflowsSuite({
         '<< /Type /OCG /Name (Engrave) >>',
       ]);
 
-      await recordStep('AI Import (Core UI)', 'Insert -> AI Import -> Layers & Circle', 'AIIMPORT', async () => {
+      await recordStep('AI Import (Preview UI)', 'Insert -> AI Import -> Layers & Circle', 'AIIMPORT', async () => {
         await clickRibbonTab(page, 'Insert');
         const aiBtn = page.locator('.cad-ribbon-strip .cad-tool-btn[data-ribbon-cmd="AIIMPORT"]').first();
-        assert((await aiBtn.count()) === 1, 'Insert tab missing AIIMPORT button in default Core mode');
+        assert((await aiBtn.count()) === 1, 'Insert tab missing AIIMPORT button when Preview features are enabled');
 
         await page.locator('[data-testid="ai-import-input"]').setInputFiles({
           name: 'LaserBracket.ai',

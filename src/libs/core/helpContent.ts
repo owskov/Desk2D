@@ -117,6 +117,8 @@ export const HELP_ARTICLES: readonly HelpArticle[] = [
   },
   {
     id: 'new-open-save',
+    coreTitle: 'Creating, Opening & Saving Drawings (DWG, DXF, F2D, PDF, SVG)',
+    coreSummary: 'Open binary .DWG, .DXF, .F2D, .DWT templates, vector PDFs, or SVG files, configure your default file format, and save cleanly.',
     category: 'files-plot',
     categoryLabel: HELP_CATEGORY_LABELS['files-plot'],
     title: 'Creating, Opening & Saving Drawings (DWG, DXF, F2D, PDF, AI, SVG)',
@@ -125,7 +127,8 @@ export const HELP_ARTICLES: readonly HelpArticle[] = [
     steps: [
       'Create a blank drawing with + New, Ctrl+N (App Mode), Alt+N (Web Mode), or the NEW / QNEW command.',
       'Choose your preferred default file type (.dwg, .dxf, or .f2d) in Settings (⚙ Settings or OPTIONS) -> Default New Drawing File Type.',
-      'Open existing files with Ctrl+O, Open Files…, Insert → AI Import / PDF Import / SVG Import, or by dragging and dropping .dwg, .dxf, .f2d, .dwt, .pdf, .ai, .svg, or raster images directly onto the canvas.',
+      'Open existing files with Ctrl+O, Open Files…, Insert → PDF Import / SVG Import, or by dragging and dropping .dwg, .dxf, .f2d, .dwt, .pdf, .svg, or raster images directly onto the canvas.',
+      'Import Adobe Illustrator (.ai) artwork via Insert → AI Import (AIIMPORT) or drag-and-drop.',
       'Press Ctrl+S (or Save) to save in the drawing’s active format, or use DWGOUT, DXFOUT, SVGOUT, PNG, and PLOT for explicit exports.',
     ],
     tips: [
@@ -558,6 +561,7 @@ export const HELP_ARTICLES: readonly HelpArticle[] = [
   },
   {
     id: 'ai-to-laser-studio',
+    requiresFeatures: ['ai_laser_studio'],
     category: 'files-plot',
     categoryLabel: HELP_CATEGORY_LABELS['files-plot'],
     title: 'AI → Laser Studio — Illustrator (.ai) to Laser-Ready Files (AILASER)',

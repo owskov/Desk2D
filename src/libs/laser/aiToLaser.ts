@@ -1056,7 +1056,16 @@ function segIntersectPoint(
     if (o3 === 0 || o4 === 0 || o3 === o4) return null;
     const len1 = Math.sqrt(len1Sq);
     const len2 = Math.sqrt(len2Sq);
-    if (Math.abs(denom) <= len1 * len2 * 1e-9) return null;
+    // Exact orientation already proved segments are strictly non-parallel (denom !== 0); use double-double
+    // difference if float64 cancellation makes `denom` tiny (e.g. 4e-10 rad crossing on 1e8 mm edges!).
+    let exactDenom = denom;
+    if (Math.abs(exactDenom) <= 4 * Number.EPSILON * (Math.abs(dx1 * dy2) + Math.abs(dy1 * dx2))) {
+      const [p1, e1] = twoProd(dx1, dy2);
+      const [p2, e2] = twoProd(dy1, dx2);
+      const [dHi, dLo] = twoDiff(p1, p2);
+      exactDenom = dHi + (dLo + (e1 - e2));
+    }
+    if (exactDenom === 0) return null;
     const acx = c.x - a.x;
     const acy = c.y - a.y;
     const adx = d.x - a.x;
@@ -1071,8 +1080,8 @@ function segIntersectPoint(
     const pa = Math.abs(dx2 * cay - dy2 * cax) / len2;
     const pb = Math.abs(dx2 * cby - dy2 * cbx) / len2;
     if (pa <= 1e-9 || pb <= 1e-9) return null;
-    const t = (acx * dy2 - acy * dx2) / denom;
-    const u = (acx * dy1 - acy * dx1) / denom;
+    const t = (acx * dy2 - acy * dx2) / exactDenom;
+    const u = (acx * dy1 - acy * dx1) / exactDenom;
     // Absolute 1-nanometer physical endpoint-touch floor (independent of edge length, capped at 1e-6 fraction
     // for sub-millimeter edges) so crossings near the end of long edges (e.g. 0.05 mm on a 100,000 mm edge)
     // are always detected while post-boolean grazing vertex touches (<= 1e-6 mm) stay excluded!
@@ -1177,28 +1186,28 @@ function checkSelfIntersection(
   if (n < 3) return { hit: false, truncated: false };
   const segCount = closed ? n : n - 1;
 
-  // 1. Coalesce exact collinear same-direction subdivisions (with <= 1e-6 mm transverse deviation guard so dense
-  // smooth curves never drift-merge!) into `nonDegSegs`, then check consecutive runs for true 180° collinear
-  // hairpin retraces (`u1·u2 < 0 && |u1×u2| <= 1e-4`) so narrow non-collinear V-tips (even slightly bent or
-  // translated to 1e11) are NEVER falsely rejected!
+  // 1. Coalesce exact collinear same-direction subdivisions (retaining all segments > 1e-9 mm matching
+  // `segIntersectPoint`'s floor, with <= 1e-9 junction gap and <= 1e-6 mm transverse deviation guard so neither
+  // micro-crossing segments nor dense curves are ever skipped!) into `nonDegSegs`, then check consecutive runs
+  // for true 180° collinear hairpin retraces (`u1·u2 < 0 && |u1×u2| <= 1e-4` with both endpoints & midpoint <= 1e-3).
   const nonDegSegs: Array<{ a: Point2D; b: Point2D; len: number; ux: number; uy: number }> = [];
   for (let i = 0; i < segCount; i++) {
     const a = pts[i];
     const b = pts[(i + 1) % n];
     const len = dist(a, b);
-    if (len > 1e-5) {
+    if (len > 1e-9) {
       const ux = (b.x - a.x) / len;
       const uy = (b.y - a.y) / len;
       if (nonDegSegs.length > 0) {
         const prev = nonDegSegs[nonDegSegs.length - 1];
         if (
-          dist(prev.b, a) <= 1e-4 &&
+          dist(prev.b, a) <= 1e-9 &&
           prev.ux * ux + prev.uy * uy > 1 - 1e-9 &&
           Math.abs(prev.ux * uy - prev.uy * ux) <= 1e-6 &&
           pointToSegDist(a, prev.a, b).d <= 1e-6
         ) {
           const nLen = dist(prev.a, b);
-          if (nLen > 1e-5) {
+          if (nLen > 1e-9) {
             prev.b = b;
             prev.len = nLen;
             prev.ux = (b.x - prev.a.x) / nLen;
@@ -1214,13 +1223,13 @@ function checkSelfIntersection(
     const first = nonDegSegs[0];
     const last = nonDegSegs[nonDegSegs.length - 1];
     if (
-      dist(last.b, first.a) <= 1e-4 &&
+      dist(last.b, first.a) <= 1e-9 &&
       last.ux * first.ux + last.uy * first.uy > 1 - 1e-9 &&
       Math.abs(last.ux * first.uy - last.uy * first.ux) <= 1e-6 &&
       pointToSegDist(first.a, last.a, first.b).d <= 1e-6
     ) {
       const nLen = dist(last.a, first.b);
-      if (nLen > 1e-5) {
+      if (nLen > 1e-9) {
         first.a = last.a;
         first.len = nLen;
         first.ux = (first.b.x - last.a.x) / nLen;
@@ -1240,13 +1249,52 @@ function checkSelfIntersection(
       const shortSeg = s1.len <= s2.len ? s1 : s2;
       const longSeg = s1.len <= s2.len ? s2 : s1;
       const mid = { x: (shortSeg.a.x + shortSeg.b.x) * 0.5, y: (shortSeg.a.y + shortSeg.b.y) * 0.5 };
-      if (pointToSegDist(mid, longSeg.a, longSeg.b).d <= 1e-3) {
+      if (
+        pointToSegDist(mid, longSeg.a, longSeg.b).d <= 1e-3 &&
+        pointToSegDist(shortSeg.a, longSeg.a, longSeg.b).d <= 1e-3 &&
+        pointToSegDist(shortSeg.b, longSeg.a, longSeg.b).d <= 1e-3
+      ) {
         return { hit: true, truncated: false };
       }
     }
   }
 
-  if (m < 4) return { hit: false, truncated: false };
+  // Classify bent vertices landing strictly in the interior of a non-adjacent edge (`orient2dSignExact === 0`):
+  // returns true ONLY when incoming & outgoing branches lie on strictly opposite sides of the edge (transverse
+  // crossing), preserving same-side grazing touches cleanly!
+  const vertexCrossesSeg = (
+    e1: Point2D,
+    e2: Point2D,
+    prevPt: Point2D,
+    v: Point2D,
+    nextPt: Point2D,
+  ): boolean => {
+    if (orient2dSignExact(e1, e2, v) !== 0) return false;
+    const edx = e2.x - e1.x;
+    const edy = e2.y - e1.y;
+    const eLen = Math.hypot(edx, edy);
+    if (eLen <= 1e-9) return false;
+    const proj = ((v.x - e1.x) * edx + (v.y - e1.y) * edy) / eLen;
+    if (proj <= 1e-6 || proj >= eLen - 1e-6) return false;
+    const oPrev = orient2dSignExact(e1, e2, prevPt);
+    const oNext = orient2dSignExact(e1, e2, nextPt);
+    if (oPrev === 0 || oNext === 0 || oPrev === oNext) return false;
+    const dPrev = Math.abs(edx * (prevPt.y - e1.y) - edy * (prevPt.x - e1.x)) / eLen;
+    const dNext = Math.abs(edx * (nextPt.y - e1.y) - edy * (nextPt.x - e1.x)) / eLen;
+    return dPrev > 1e-9 && dNext > 1e-9;
+  };
+  const pairCrosses = (i: number, j: number): boolean => {
+    const a1 = nonDegSegs[i].a;
+    const a2 = nonDegSegs[i].b;
+    const b1 = nonDegSegs[j].a;
+    const b2 = nonDegSegs[j].b;
+    if (segCrossesOrOverlaps(a1, a2, b1, b2)) return true;
+    if ((closed || j > 0) && vertexCrossesSeg(a1, a2, nonDegSegs[(j - 1 + m) % m].a, b1, b2)) return true;
+    if ((closed || i > 0) && vertexCrossesSeg(b1, b2, nonDegSegs[(i - 1 + m) % m].a, a1, a2)) return true;
+    return false;
+  };
+
+  if (m < (closed ? 4 : 3)) return { hit: false, truncated: false };
   if (m <= 256) {
     for (let i = 0; i < m; i++) {
       const a1 = nonDegSegs[i].a;
@@ -1265,7 +1313,7 @@ function checkSelfIntersection(
         ) {
           continue;
         }
-        if (segCrossesOrOverlaps(a1, a2, b1, b2)) return { hit: true, truncated: false };
+        if (pairCrosses(i, j)) return { hit: true, truncated: false };
       }
     }
     return { hit: false, truncated: false };
@@ -1310,8 +1358,6 @@ function checkSelfIntersection(
     const iPriMax = priMax[i] + 1e-3;
     const iSecMin = secMin[i] - 1e-3;
     const iSecMax = secMax[i] + 1e-3;
-    const a1 = nonDegSegs[i].a;
-    const a2 = nonDegSegs[i].b;
     for (let oj = oi + 1; oj < m; oj++) {
       const j = order[oj];
       if (priMin[j] > iPriMax) break;
@@ -1319,9 +1365,7 @@ function checkSelfIntersection(
       const diff = Math.abs(i - j);
       if (diff <= 1 || (closed && diff === m - 1)) continue;
       if (++pairTests > MAX_PAIR_TESTS) return { hit: false, truncated: true };
-      const b1 = nonDegSegs[j].a;
-      const b2 = nonDegSegs[j].b;
-      if (segCrossesOrOverlaps(a1, a2, b1, b2)) return { hit: true, truncated: false };
+      if (pairCrosses(i, j)) return { hit: true, truncated: false };
     }
   }
   return { hit: false, truncated: false };
@@ -2297,17 +2341,39 @@ function joinOpenEntities(
     (e.type === 'polyline' && e.vertices.some((v) => Boolean(v.bulge && Math.abs(v.bulge) > 1e-6)));
 
   let endpoints = items.map((it) => entityEndpoints(it.entity));
-  for (let i = 0; i < items.length; i++) {
-    const eid = items[i].entity.id;
-    const ep = endpoints[i];
-    if (ep) {
-      const aFirst = ep.start.x < ep.end.x - 1e-9 || (Math.abs(ep.start.x - ep.end.x) <= 1e-9 && ep.start.y <= ep.end.y);
-      const pLo = aFirst ? ep.start : ep.end;
-      const pHi = aFirst ? ep.end : ep.start;
-      origGeoKey.set(eid, `${pLo.x.toFixed(6)},${pLo.y.toFixed(6)}:${pHi.x.toFixed(6)},${pHi.y.toFixed(6)}:${items[i].entity.type}`);
-    } else {
-      origGeoKey.set(eid, eid);
+  const canonicalEntityKey = (e: CadEntity, ep: { start: Point2D; end: Point2D } | null): string => {
+    const f = (v: number) => (Math.abs(v) < 5e-7 ? '0.000000' : v.toFixed(6));
+    if (e.type === 'line') {
+      const k1 = `${f(e.p1.x)},${f(e.p1.y)}|${f(e.p2.x)},${f(e.p2.y)}`;
+      const k2 = `${f(e.p2.x)},${f(e.p2.y)}|${f(e.p1.x)},${f(e.p1.y)}`;
+      return `L:${k1 < k2 ? k1 : k2}`;
     }
+    if (e.type === 'polyline') {
+      const fwd = e.vertices.map((v) => `${f(v.x)},${f(v.y)},${f(v.bulge ?? 0)}`).join(';');
+      const revVerts = reversePolylineVertices(e.vertices);
+      const rev = revVerts.map((v) => `${f(v.x)},${f(v.y)},${f(v.bulge ?? 0)}`).join(';');
+      return `P:${e.closed ? 1 : 0}:${fwd < rev ? fwd : rev}`;
+    }
+    if (e.type === 'arc') {
+      return `A:${f(e.center.x)},${f(e.center.y)},${f(e.radius)},${f(e.startAngle)},${f(e.endAngle)},${e.clockwise ? 1 : 0}`;
+    }
+    if (e.type === 'ellipse') {
+      return `E:${f(e.center.x)},${f(e.center.y)},${f(e.rx)},${f(e.ry)},${f(e.rotation)},${f(e.startAngle ?? 0)},${f(e.endAngle ?? TWO_PI)}`;
+    }
+    if (e.type === 'spline') {
+      const fwd = e.points.map((v) => `${f(v.x)},${f(v.y)}`).join(';');
+      const rev = e.points.slice().reverse().map((v) => `${f(v.x)},${f(v.y)}`).join(';');
+      return `S:${e.mode ?? 'fit'}:${e.degree ?? 3}:${fwd < rev ? fwd : rev}`;
+    }
+    if (ep) {
+      const k1 = `${f(ep.start.x)},${f(ep.start.y)}|${f(ep.end.x)},${f(ep.end.y)}`;
+      const k2 = `${f(ep.end.x)},${f(ep.end.y)}|${f(ep.start.x)},${f(ep.start.y)}`;
+      return `${e.type}:${k1 < k2 ? k1 : k2}`;
+    }
+    return `${e.type}:${e.id}`;
+  };
+  for (let i = 0; i < items.length; i++) {
+    origGeoKey.set(items[i].entity.id, canonicalEntityKey(items[i].entity, endpoints[i]));
   }
   let vertsCache: Array<PolylineVertex[] | null> = new Array(items.length).fill(null);
   const getOpenVerts = (idx: number): PolylineVertex[] => {
@@ -6459,11 +6525,20 @@ export function prepareAiForLaser(
       if (s.closed && s.pts.length >= 3 && hasSelfIntersection(s.pts, true)) {
         const curvedSrc = entityHasCurvedSource(item.entity);
         // Shift to local origin before 2D boolean union + area validation so large coordinates (e.g. X=1e11)
-        // retain full 53-bit IEEE-754 precision!
-        const ox = s.pts[0].x;
-        const oy = s.pts[0].y;
-        const localPts = s.pts.map((p) => ({ x: p.x - ox, y: p.y - oy }));
+        // retain full 53-bit IEEE-754 precision. For extreme aspect-ratio contours (e.g. 1e8 x 0.04 mm), also
+        // normalize both axes into [0, 1000] during planar splitting (affine-invariant for 2D booleans) so
+        // `booleanLoops2D`'s diagonal snap tolerance never collapses the narrow axis!
+        const bb = bboxOfPts(s.pts);
+        const ox = bb ? bb.minX : s.pts[0].x;
+        const oy = bb ? bb.minY : s.pts[0].y;
+        const dx = bb ? bb.maxX - bb.minX : 0;
+        const dy = bb ? bb.maxY - bb.minY : 0;
+        const aniso = dx > 1e-9 && dy > 1e-9 && Math.max(dx / dy, dy / dx) > 1000;
+        const sx = aniso ? 1000 / dx : 1;
+        const sy = aniso ? 1000 / dy : 1;
+        const localPts = s.pts.map((p) => ({ x: (p.x - ox) * sx, y: (p.y - oy) * sy }));
         const fixedLoops = booleanLoops2D([localPts], [], 'union')
+          .map((loop) => (aniso ? loop.map((p) => ({ x: p.x / sx, y: p.y / sy })) : loop))
           .filter((loop) => isValidBooleanLoop(loop, curvedSrc))
           .map((loop) => loop.map((p) => ({ x: p.x + ox, y: p.y + oy })));
         if (fixedLoops.length > 0) {

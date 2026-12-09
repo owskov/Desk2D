@@ -41,7 +41,8 @@ export type FeatureGroupId =
   | 'sheets_publish_packaging'
   | 'dxf_engrave_filename'
   | 'view_drafting_aids'
-  | 'dxf_laser_cleanup';
+  | 'dxf_laser_cleanup'
+  | 'ai_laser_studio';
 
 export type RibbonTabId = 'home' | 'insert' | 'annotate' | 'parametric' | 'view' | 'tools' | 'poweredit' | 'output';
 
@@ -113,13 +114,13 @@ export const FEATURE_REGISTRY: readonly FeatureGroupSpec[] = [
       'NEW', 'PLOT', 'TILEDPLOT', 'DWGOUT', 'DXFOUT', 'SVGOUT', 'SAVE',
       'SAVEAS', 'SAVEALL', 'EXPORTALLPDF', 'BATCHEXPORT', 'SPLITPARTS', 'RENAMEDWG', 'DUPLICATETAB',
       'CLOSE', 'CLOSEOTHERS', 'CLOSEALL',
-      'PDFIMPORT', 'PDFATTACH', 'PDFCLIP', 'SVGIMPORT', 'AIIMPORT', 'AILASER', 'IMAGETRACE', 'IMPORTPOINTS',
+      'PDFIMPORT', 'PDFATTACH', 'PDFCLIP', 'SVGIMPORT', 'IMAGETRACE', 'IMPORTPOINTS',
       'IMAGECLIP', 'STDPART', 'GEAR',
     ],
     primaryCommands: [
       'LINE', 'PLINE', 'CIRCLE', 'MOVE', 'TRIM', 'OFFSET',
       'DIMLINEAR', 'TEXT', 'HATCH', 'BLOCK', 'INSERT', 'LAYER',
-      'PLOT', 'EXPORTALLPDF', 'BATCHEXPORT', 'SPLITPARTS', 'STDPART', 'GEAR', 'SVGIMPORT', 'AIIMPORT', 'AILASER', 'IMAGECLIP',
+      'PLOT', 'EXPORTALLPDF', 'BATCHEXPORT', 'SPLITPARTS', 'STDPART', 'GEAR', 'SVGIMPORT', 'IMAGECLIP',
     ],
     ribbonTabs: ['home', 'insert', 'annotate', 'view', 'tools', 'output'],
   },
@@ -326,6 +327,18 @@ export const FEATURE_REGISTRY: readonly FeatureGroupSpec[] = [
     commands: ['LASERCLEAN'],
     primaryCommands: ['LASERCLEAN'],
     ribbonTabs: ['output'],
+  },
+  {
+    id: 'ai_laser_studio',
+    label: 'Adobe Illustrator (.ai) & AI → Laser Studio',
+    summary: 'Import Adobe Illustrator (.ai) files directly and convert complex .ai, SVG & PDF artwork into laser-ready CUT / SCORE / ENGRAVE files with auto-repair, stencil bridges, layer roles and batch DXF/SVG export.',
+    tier: 'preview',
+    l3TestLabVerified: true,
+    ownerApproved: false,
+    flowDoc: 'test-lab/e2e/08-groups/ai_laser_studio.mjs',
+    commands: ['AIIMPORT', 'AILASER'],
+    primaryCommands: ['AIIMPORT', 'AILASER'],
+    ribbonTabs: ['insert', 'tools'],
   },
 ];
 

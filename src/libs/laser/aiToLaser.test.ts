@@ -4777,5 +4777,156 @@ describe('AI-to-Laser Studio Engine (aiToLaser.ts)', () => {
       expect(fbRes.ready).toBe(true);
       expect(fbRes.cutEntities.length).toBe(3);
     }
+
+    // 119. Sol R31 P1-1: Transverse self-crossing landing strictly on a bent vertex `(50,50)` of a non-adjacent
+    // edge `(0,0)-(100,100)` is detected (both <=256 and >256 spatial sweep) and repaired into 2 closed CUT faces,
+    // while a same-side grazing touch stays clean!
+    for (const repair of [false, true] as const) {
+      const bentXDoc = createBlankDocument('SolR31BentVertexCrossing', 'mm');
+      bentXDoc.entities = [
+        {
+          id: createId(), type: 'polyline', layer: '0', color: '#ef4444', linetype: 'CONTINUOUS',
+          lineweight: 0.1, ltscale: 1, visible: true, closed: true,
+          vertices: [
+            { x: 0, y: 0 }, { x: 100, y: 100 }, { x: 0, y: 100 }, { x: 50, y: 50 }, { x: 90, y: 0 },
+          ],
+        },
+      ];
+      const bxRes = prepareAiForLaser(bentXDoc, {
+        ...getAiLaserPreset('exact-curves'),
+        repairSelfIntersections: repair,
+        minFeatureMm: 0,
+        minWebMm: 0,
+      });
+      expect(bxRes.stats.selfIntersectionsBefore).toBe(1);
+      if (repair) {
+        expect(bxRes.ready).toBe(true);
+        expect(bxRes.stats.selfIntersectionsRepaired).toBe(1);
+        expect(bxRes.cutEntities.length).toBe(2);
+      } else {
+        expect(bxRes.ready).toBe(false);
+        expect(bxRes.stats.selfIntersectionsAfter).toBe(1);
+      }
+    }
+
+    // 120. Sol R31 P2-1: Extreme-aspect-ratio proper crossing (4e-10 rad over 1e8 mm edges, 0.02 mm straddle)
+    // is detected and repaired cleanly (no fixed 1e-9 angular blind spot)!
+    for (const repair of [false, true] as const) {
+      const ultraShallowDoc = createBlankDocument('SolR31UltraShallow1e8', 'mm');
+      ultraShallowDoc.entities = [
+        {
+          id: createId(), type: 'polyline', layer: '0', color: '#ef4444', linetype: 'CONTINUOUS',
+          lineweight: 0.1, ltscale: 1, visible: true, closed: true,
+          vertices: [
+            { x: 0, y: 0 }, { x: 100_000_000, y: 0 }, { x: 0, y: 0.02 }, { x: 100_000_000, y: -0.02 },
+          ],
+        },
+      ];
+      const usRes = prepareAiForLaser(ultraShallowDoc, {
+        ...getAiLaserPreset('exact-curves'),
+        repairSelfIntersections: repair,
+        minFeatureMm: 0,
+        minWebMm: 0,
+      });
+      expect(usRes.stats.selfIntersectionsBefore).toBe(1);
+      if (repair) {
+        expect(usRes.ready).toBe(true);
+        expect(usRes.stats.selfIntersectionsRepaired).toBe(1);
+        expect(usRes.cutEntities.length).toBe(2);
+      } else {
+        expect(usRes.ready).toBe(false);
+        expect(usRes.stats.selfIntersectionsAfter).toBe(1);
+      }
+    }
+
+    // 121. Neon R31 P1-1: Micro-segment crossing (`8e-6 mm` segment) is retained in `checkSelfIntersection` Step 2
+    // so both `auto` (repair ON) and `exact-curves` (`removeMicroSegmentsMm: 0`, repair OFF) detect & repair it!
+    {
+      const microXVerts = [
+        { x: 0, y: 0 }, { x: 20, y: 0 }, { x: 20, y: 20 }, { x: 0, y: 20 },
+        { x: 0, y: 10 }, { x: 10, y: 10 }, { x: 10, y: 15 }, { x: 5, y: 15 },
+        { x: 5, y: 10.000004 }, { x: 5, y: 9.999996 }, { x: 8, y: 5 }, { x: 0, y: 5 },
+      ];
+      const mkMicroDoc = () => {
+        const d = createBlankDocument('NeonR31MicroCross', 'mm');
+        d.entities = [{
+          id: createId(), type: 'polyline', layer: '0', color: '#ef4444', linetype: 'CONTINUOUS',
+          lineweight: 0.1, ltscale: 1, visible: true, closed: true, vertices: microXVerts,
+        }];
+        return d;
+      };
+      const mxAuto = prepareAiForLaser(mkMicroDoc(), { ...getAiLaserPreset('auto'), minFeatureMm: 0, minWebMm: 0 });
+      expect(mxAuto.ready).toBe(true);
+      expect(mxAuto.stats.selfIntersectionsBefore).toBe(1);
+      expect(mxAuto.stats.selfIntersectionsRepaired).toBe(1);
+      expect(mxAuto.cutEntities.length).toBe(2);
+      const mxExactOff = prepareAiForLaser(mkMicroDoc(), {
+        ...getAiLaserPreset('exact-curves'),
+        removeMicroSegmentsMm: 0,
+        repairSelfIntersections: false,
+        minFeatureMm: 0,
+        minWebMm: 0,
+      });
+      expect(mxExactOff.ready).toBe(false);
+      expect(mxExactOff.stats.selfIntersectionsBefore).toBe(1);
+      expect(mxExactOff.stats.selfIntersectionsAfter).toBe(1);
+    }
+
+    // 122. Neon R31 P2-1: Full canonicalized `origGeoKey` eliminates endpoint-collision order dependence in Phase-1 DCEL!
+    {
+      const mkPolyEnt = (vertices: Array<{ x: number; y: number; bulge?: number }>): PolylineEntity => ({
+        id: createId(), type: 'polyline', layer: '0', color: '#ef4444', linetype: 'CONTINUOUS',
+        lineweight: 0.1, ltscale: 1, visible: true, closed: false, vertices,
+      });
+      const mkCollisionEnts = () => [
+        mkPolyEnt([{ x: 10, y: 0 }, { x: 10, y: -10 }, { x: 0, y: -10 }, { x: 0, y: 0 }]),
+        mkPolyEnt([{ x: 10, y: 20 }, { x: 20, y: 20 }, { x: 20, y: 10 }, { x: 10, y: 10 }]),
+        mkPolyEnt([{ x: 0, y: 0 }, { x: 10, y: 0 }, { x: 10, y: 10 }]),
+        mkPolyEnt([{ x: 0, y: 0 }, { x: 10, y: 0, bulge: 0.5 }, { x: 10, y: 10 }]),
+        mkLine(10, 0, 10, 10),
+        mkPolyEnt([{ x: 10, y: 0, bulge: 0.5 }, { x: 10, y: 10 }, { x: 10, y: 20 }]),
+        mkLine(10, 10, 10, 20),
+      ];
+      const d1 = createBlankDocument('NeonR31OrigGeoKeyA', 'mm');
+      d1.entities = mkCollisionEnts();
+      const d2 = createBlankDocument('NeonR31OrigGeoKeyB', 'mm');
+      const e2 = mkCollisionEnts();
+      [e2[2], e2[3]] = [e2[3], e2[2]];
+      d2.entities = e2;
+      const r1 = prepareAiForLaser(d1, { ...getAiLaserPreset('exact-curves'), minFeatureMm: 0, minWebMm: 0 });
+      const r2 = prepareAiForLaser(d2, { ...getAiLaserPreset('exact-curves'), minFeatureMm: 0, minWebMm: 0 });
+      expect(r1.ready).toBe(true);
+      expect(r2.ready).toBe(true);
+      expect(r1.stats.joinedSegments).toBe(r2.stats.joinedSegments);
+    }
+
+    // 123. Neon R31 P2-2: Valid positive-area contours with opening width in (1e-3, 2e-3] mm (e.g. 0.0019 mm over 20 mm)
+    // are accepted consistently across DCEL, repairSelfIntersections, and checkSelfIntersection Step 1!
+    {
+      const opts19 = { ...getAiLaserPreset('exact-curves'), repairSelfIntersections: true, minFeatureMm: 0, minWebMm: 0 };
+      const tri19 = createBlankDocument('NeonR31Tri19um', 'mm');
+      tri19.entities = [{
+        id: createId(), type: 'polyline', layer: '0', color: '#ef4444', linetype: 'CONTINUOUS',
+        lineweight: 0.1, ltscale: 1, visible: true, closed: true,
+        vertices: [{ x: 0, y: 0 }, { x: 0.0019, y: 0 }, { x: 0.0019, y: 20 }],
+      }];
+      const t19Res = prepareAiForLaser(tri19, opts19);
+      expect(t19Res.ready).toBe(true);
+      expect(t19Res.stats.selfIntersectionsBefore).toBe(0);
+      expect(t19Res.stats.selfIntersectionsAfter).toBe(0);
+
+      const le19 = createBlankDocument('NeonR31LongEdge19um', 'mm');
+      le19.entities = [{
+        id: createId(), type: 'polyline', layer: '0', color: '#ef4444', linetype: 'CONTINUOUS',
+        lineweight: 0.1, ltscale: 1, visible: true, closed: true,
+        vertices: [{ x: 0, y: 0 }, { x: 100000, y: 0 }, { x: 0.0019, y: -20 }, { x: 0.0019, y: 20 }],
+      }];
+      const le19Res = prepareAiForLaser(le19, opts19);
+      expect(le19Res.ready).toBe(true);
+      expect(le19Res.stats.selfIntersectionsBefore).toBe(1);
+      expect(le19Res.stats.selfIntersectionsRepaired).toBe(1);
+      expect(le19Res.stats.selfIntersectionsAfter).toBe(0);
+      expect(le19Res.cutEntities.length).toBe(2);
+    }
   });
 });

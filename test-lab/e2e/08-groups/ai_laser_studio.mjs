@@ -88,7 +88,7 @@ export default {
   title: 'AI -> Laser Studio (AILASER): Complex .ai Auto Repair, Stencil Bridges, Layer Roles, DXF/SVG Export & Apply/Undo',
   commands: ['AILASER'],
   async run(ctx) {
-    const { context, page, guards } = await ctx.openWorkflowPage({ viewport: { width: 1280, height: 720 }, enablePreview: false });
+    const { context, page, guards } = await ctx.openWorkflowPage({ viewport: { width: 1280, height: 720 }, enablePreview: true });
     const assert = ctx.assert;
     try {
       await ctx.startBlankViaRibbon(page);
@@ -98,7 +98,7 @@ export default {
       await ctx.recordStep('AILASER Verb-First Open & Complex .ai Batch Auto-Prep', 'Tools -> AI -> Laser (blank 1280x720) -> drop 2 .ai -> presets, Slider layout, direct & ZIP export, Apply', 'AILASER', async () => {
         await ctx.clickRibbonTab(page, 'Tools');
         const btn = page.locator('.cad-ribbon-strip .cad-tool-btn[data-ribbon-cmd="AILASER"]').first();
-        assert((await btn.count()) === 1, 'Tools tab missing AILASER button in default Core mode');
+        assert((await btn.count()) === 1, 'Tools tab missing AILASER button when Preview features are enabled');
         await btn.click();
 
         const studio = page.locator('[data-testid="batch-file-studio"]');

@@ -71,7 +71,7 @@ describe('Feature Maturity & Graduation Registry', () => {
     }
 
     // Non-core / pending-flow commands are hidden by default and visible when Preview mode is enabled
-    for (const cmd of ['GEOMCONSTRAINT', 'DIMCONSTRAINT', 'GCODEOUT', 'KERFCOMP', 'TOOLPALETTES', 'APPLOAD', 'DWGCOMPARE', 'COUNT', 'DATAEXTRACTION', 'XREF', 'TABLE', 'TOLERANCE']) {
+    for (const cmd of ['GEOMCONSTRAINT', 'DIMCONSTRAINT', 'GCODEOUT', 'KERFCOMP', 'TOOLPALETTES', 'APPLOAD', 'DWGCOMPARE', 'COUNT', 'DATAEXTRACTION', 'XREF', 'TABLE', 'TOLERANCE', 'AIIMPORT', 'AILASER']) {
       expect(isCommandVisibleInUi(cmd, false), `${cmd} should be gated off by default`).toBe(false);
       expect(isCommandVisibleInUi(cmd, true), `${cmd} should be visible when Preview is ON`).toBe(true);
       expect(isCommandInPreview(cmd), `${cmd} should be marked Preview`).toBe(true);
