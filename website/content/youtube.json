@@ -604,6 +604,318 @@
         "title": "2D-nesting i dybden — pladestørrelse, afstand, rotation, DXF",
         "summary": "En rigtig værkstedsopgave med mange forskellige emner, nestet trin for trin: hele tegningen eller en markering, hvad der sker med åbne konturer, antal, pladestørrelse, afstand og kant, rotation og åretegning, og en ren DXF af pladen til CNC’en."
       }
+    },
+    {
+      "id": "minute-poweredit",
+      "featured": false,
+      "status": "live",
+      "youtubeId": "YgxbI6ZhgHk",
+      "duration": "1:18",
+      "poster": "/media/yt-p3-poweredit-1280.webp",
+      "posterSm": "/media/yt-p3-poweredit-640.webp",
+      "posterW": 1280,
+      "posterH": 720,
+      "commands": ["CALIBRATE", "SIMPLIFYCURVES", "SLOT"],
+      "en": {
+        "kicker": "Desk2D in 1 Minute",
+        "langBadge": "Audio + subtitles in 9 languages",
+        "title": "Clean Up a Supplier DXF with Power Edit Tools",
+        "summary": "Got a supplier DXF at the wrong scale with jagged PDF curves and a missing mounting slot? The Power Edit tab fixes all three in seconds with Calibrate Scale, Simplify Curves and Slot."
+      },
+      "da": {
+        "kicker": "Desk2D på 1 minut",
+        "langBadge": "Lyd + undertekster på 9 sprog",
+        "title": "Ryd op i en leverandør-DXF med Power Edit",
+        "summary": "Har du fået en leverandør-DXF i forkert målestok med hakkede PDF-kurver og et manglende langhul? Fanen Power Edit klarer alle tre på få sekunder med Calibrate Scale, Simplify Curves og Slot."
+      }
+    },
+    {
+      "id": "minute-xref",
+      "featured": false,
+      "status": "live",
+      "youtubeId": "gl5jgdZgJvs",
+      "duration": "1:18",
+      "poster": "/media/yt-p3-xref-1280.webp",
+      "posterSm": "/media/yt-p3-xref-640.webp",
+      "posterW": 1280,
+      "posterH": 720,
+      "commands": ["BEDIT", "ATTEDIT", "XATTACH", "XCLIP"],
+      "en": {
+        "kicker": "Desk2D in 1 Minute",
+        "langBadge": "Audio + subtitles in 9 languages",
+        "title": "Edit Blocks & Attach XREFs",
+        "summary": "Need to update every copy of a block at once, fix one attribute, or bring in another drawing without copying it? Edit the block with BEDIT, update a single label with ATTEDIT, attach a floor plan with XATTACH, and clip it cleanly with XCLIP."
+      },
+      "da": {
+        "kicker": "Desk2D på 1 minut",
+        "langBadge": "Lyd + undertekster på 9 sprog",
+        "title": "Ret blokke og vedhæft XREFs",
+        "summary": "Skal alle kopier af en blok opdateres på én gang, eller skal du hente en grundplan ind uden at kopiere den? Ret blokken i BEDIT, opdatér et enkelt felt med ATTEDIT, vedhæft planen med XATTACH, og beskær den rent med XCLIP."
+      }
+    },
+    {
+      "id": "minute-engrave",
+      "featured": false,
+      "status": "live",
+      "youtubeId": "v-G2xra2K5M",
+      "duration": "1:24",
+      "poster": "/media/yt-p3-engrave-1280.webp",
+      "posterSm": "/media/yt-p3-engrave-640.webp",
+      "posterW": 1280,
+      "posterH": 720,
+      "commands": ["ENGRAVETEXT"],
+      "en": {
+        "kicker": "Desk2D in 1 Minute",
+        "langBadge": "Audio + subtitles in 9 languages",
+        "title": "Batch-Engrave DXF Parts: Trim Names, Batch Text & Fullscreen",
+        "summary": "Trim long shop-floor filenames into clean part codes, add shared batch text or charge numbers, click directly in the preview to place text inside or outside parts, and inspect before/after in full-browser vector zoom."
+      },
+      "da": {
+        "kicker": "Desk2D på 1 minut",
+        "langBadge": "Lyd + undertekster på 9 sprog",
+        "title": "DXF-gravering: Trim filnavne, ekstra tekst & fuldskærm",
+        "summary": "Trim lange værksteds-filnavne til korte emnekoder, tilføj fælles batch-tekst eller charge-numre, klik direkte i forhåndsvisningen for at placere tekst inde i eller uden for emnet, og tjek før/efter i fuldskærms vektor-zoom."
+      }
+    },
+    {
+      "id": "minute-sheets",
+      "featured": false,
+      "status": "live",
+      "youtubeId": "5OCkhcSG-yA",
+      "duration": "1:13",
+      "poster": "/media/yt-p3-sheets-1280.webp",
+      "posterSm": "/media/yt-p3-sheets-640.webp",
+      "posterW": 1280,
+      "posterH": 720,
+      "commands": ["LAYOUT", "MVIEW", "VPLAYER", "PUBLISH"],
+      "en": {
+        "kicker": "Desk2D in 1 Minute",
+        "langBadge": "Audio + subtitles in 9 languages",
+        "title": "Paper Space Sheets and PDF",
+        "summary": "Need a clean 1:50 floorplan sheet without the furniture while keeping Model Space untouched? Create a Paper Space sheet with LAYOUT, place a 1:50 viewport with MVIEW, hide a layer per viewport with VPLAYER, and export with PUBLISH."
+      },
+      "da": {
+        "kicker": "Desk2D på 1 minut",
+        "langBadge": "Lyd + undertekster på 9 sprog",
+        "title": "Papirark, viewports og PDF",
+        "summary": "Skal du bruge et rent planark i 1:50 uden møbler, mens modellen forbliver urørt? Opret et papirark med LAYOUT, placér en viewport i 1:50 med MVIEW, skjul et lag pr. viewport med VPLAYER, og eksportér med PUBLISH."
+      }
+    },
+    {
+      "id": "minute-parametric",
+      "featured": false,
+      "status": "live",
+      "youtubeId": "g8w0uz0EmXc",
+      "duration": "1:13",
+      "poster": "/media/yt-p3-parametric-1280.webp",
+      "posterSm": "/media/yt-p3-parametric-640.webp",
+      "posterW": 1280,
+      "posterH": 720,
+      "commands": ["GEOMCONSTRAINT", "DCDISTANCE", "PARAMETERS"],
+      "en": {
+        "kicker": "Desk2D in 1 Minute",
+        "langBadge": "Audio + subtitles in 9 languages",
+        "title": "Parametric 2D Constraints",
+        "summary": "Need to resize a part without breaking its corners or hole alignment? Lock the shape on the Parametric tab with GEOMCONSTRAINT, drive dimensions with DCDISTANCE, and update everything live from PARAMETERS."
+      },
+      "da": {
+        "kicker": "Desk2D på 1 minut",
+        "langBadge": "Lyd + undertekster på 9 sprog",
+        "title": "Parametriske 2D-bindinger",
+        "summary": "Skal du ændre mål på et emne uden at ødelægge hjørner eller hulafstande? Lås formen på fanen Parametric med GEOMCONSTRAINT, styr målene med DCDISTANCE, og opdatér det hele live fra PARAMETERS."
+      }
+    },
+    {
+      "id": "minute-compare",
+      "featured": false,
+      "status": "live",
+      "youtubeId": "HAHtIYaldRA",
+      "duration": "1:10",
+      "poster": "/media/yt-p3-compare-1280.webp",
+      "posterSm": "/media/yt-p3-compare-640.webp",
+      "posterW": 1280,
+      "posterH": 720,
+      "commands": ["DWGCOMPARE", "COUNT", "DATAEXTRACTION"],
+      "en": {
+        "kicker": "Desk2D in 1 Minute",
+        "langBadge": "Audio + subtitles in 9 languages",
+        "title": "Compare Revisions & Parts List",
+        "summary": "Got revision B of a drawing and need to see what changed? Run DWG Compare (DWGCOMPARE) on the Tools tab to spot removed, added and moved objects immediately, count blocks with COUNT, and build a parts list with DATAEXTRACTION."
+      },
+      "da": {
+        "kicker": "Desk2D på 1 minut",
+        "langBadge": "Lyd + undertekster på 9 sprog",
+        "title": "Sammenlign revisioner & stykliste",
+        "summary": "Har du fået revision B af en tegning og skal se, hvad der er ændret? Kør DWG Compare (DWGCOMPARE) på fanen Tools for straks at se fjernede, tilføjede og flyttede objekter, tæl blokke med COUNT, og lav en stykliste med DATAEXTRACTION."
+      }
+    },
+    {
+      "id": "minute-symbols",
+      "featured": false,
+      "status": "live",
+      "youtubeId": "MUmjzHxsklE",
+      "duration": "1:26",
+      "poster": "/media/yt-p3-symbols-1280.webp",
+      "posterSm": "/media/yt-p3-symbols-640.webp",
+      "posterW": 1280,
+      "posterH": 720,
+      "commands": ["TOOLPALETTES", "WALLOPENING", "WIRECONNECT"],
+      "en": {
+        "kicker": "Desk2D in 1 Minute",
+        "langBadge": "Audio + subtitles in 9 languages",
+        "title": "Symbol Library, Smart Wall Openings and Wires",
+        "summary": "Furnish a floorplan and wire up electrical symbols without drawing every piece by hand. Open the docked Symbol Library on the Insert tab to stamp doors at real size, cut smart wall openings that move with the door, and route wires that follow moved components."
+      },
+      "da": {
+        "kicker": "Desk2D på 1 minut",
+        "langBadge": "Lyd + undertekster på 9 sprog",
+        "title": "Symbolbibliotek, smarte væghuller og ledninger",
+        "summary": "Indret en plantegning og forbind el-symboler uden at tegne hver enkelt del i hånden. Åbn det forankrede Symbol Library på fanen Insert for at stemple døre i rigtig størrelse, skære smarte væghuller der følger døren, og trække ledninger der følger med."
+      }
+    },
+    {
+      "id": "minute-regions",
+      "featured": false,
+      "status": "live",
+      "youtubeId": "QjnxoPXPZxk",
+      "duration": "1:28",
+      "poster": "/media/yt-p3-regions-1280.webp",
+      "posterSm": "/media/yt-p3-regions-640.webp",
+      "posterW": 1280,
+      "posterH": 720,
+      "commands": ["REGION", "SUBTRACT", "SUPERHATCH", "GRADIENT", "BLEND"],
+      "en": {
+        "kicker": "Desk2D in 1 Minute",
+        "langBadge": "Audio + subtitles in 9 languages",
+        "title": "2D Booleans, SuperHatch & Blend",
+        "summary": "Cut a hole in a patio, count paving tiles, fill a pool with a gradient, and blend a curved garden path. Desk2D handles 2D booleans, SuperHatch item fills with live material counts, gradients, and smooth tangent curves in one workflow."
+      },
+      "da": {
+        "kicker": "Desk2D på 1 minut",
+        "langBadge": "Lyd + undertekster på 9 sprog",
+        "title": "2D-booleans, SuperHatch og Blend",
+        "summary": "Skær et hul i en terrasse, tæl belægningssten, giv en pool en farveovergang og forbind en buet havesti. Desk2D klarer 2D-booleans, SuperHatch-flisefyld med live styktal, gradienter og bløde tangentkurver i ét forløb."
+      }
+    },
+    {
+      "id": "minute-ailaser",
+      "featured": false,
+      "status": "live",
+      "youtubeId": "x4MeGJqE8sM",
+      "duration": "1:24",
+      "poster": "/media/yt-p3-ailaser-1280.webp",
+      "posterSm": "/media/yt-p3-ailaser-640.webp",
+      "posterW": 1280,
+      "posterH": 720,
+      "commands": ["AIIMPORT", "AILASER"],
+      "en": {
+        "kicker": "Desk2D in 1 Minute",
+        "langBadge": "Audio + subtitles in 9 languages",
+        "title": "Fix Illustrator (.ai) Files for Laser Cutting in 1 Click",
+        "summary": "Turn complex Adobe Illustrator (.ai) artwork into laser-ready DXF R12 or SVG files with CUT, SCORE and ENGRAVE layers: auto-close micro-gaps, union overlaps, add stencil bridges to floating islands, fit smooth tangent arcs, and inspect details in 5,000% full-browser zoom."
+      },
+      "da": {
+        "kicker": "Desk2D på 1 minut",
+        "langBadge": "Lyd + undertekster på 9 sprog",
+        "title": "Gør Illustrator (.ai) klar til laserskæring på 1 klik",
+        "summary": "Forvandl komplekse Adobe Illustrator-filer (.ai) til laserklare DXF R12- eller SVG-filer med CUT-, SCORE- og ENGRAVE-lag: luk mikro-gab, saml overlap, tilføj stensil-broer på løse øer, tilpas glatte tangentbuer og inspicér i 5.000 % fuldskærms-zoom."
+      }
+    },
+    {
+      "id": "minute-splitparts",
+      "featured": false,
+      "status": "live",
+      "youtubeId": "TNKjUvkM1RI",
+      "duration": "1:14",
+      "poster": "/media/yt-p3-splitparts-1280.webp",
+      "posterSm": "/media/yt-p3-splitparts-640.webp",
+      "posterW": 1280,
+      "posterH": 720,
+      "commands": ["SPLITPARTS"],
+      "en": {
+        "kicker": "Preview · 1 min",
+        "langBadge": "Audio + subtitles in 9 languages",
+        "title": "Split One Multi-Part DXF Sheet Into Part Files",
+        "summary": "Got one customer DXF sheet packed with separate laser parts and text labels? Split Parts (Settings → Preview) groups each outer contour with its holes, moves material and quantity text into DXF properties, and exports individual part files plus a BOM CSV in one ZIP."
+      },
+      "da": {
+        "kicker": "Preview · 1 min",
+        "langBadge": "Lyd + undertekster på 9 sprog",
+        "title": "Opdel ét DXF-ark til individuelle emnefiler",
+        "summary": "Har du ét kunde-DXF-ark fyldt med separate laseremner og tekstnoter? Split Parts (Indstillinger → Preview) samler hver yderkontur med sine huller, flytter materiale- og antalstekst til DXF-egenskaber og eksporterer individuelle emnefiler og stykliste i én ZIP."
+      }
+    },
+    {
+      "id": "minute-cam",
+      "featured": false,
+      "status": "live",
+      "youtubeId": "8Wjk3hoip3g",
+      "duration": "1:32",
+      "poster": "/media/yt-p3-cam-1280.webp",
+      "posterSm": "/media/yt-p3-cam-640.webp",
+      "posterW": 1280,
+      "posterH": 720,
+      "commands": ["DOGBONE", "KERFCOMP", "CUTLIST", "GCODEOUT"],
+      "en": {
+        "kicker": "Preview · 1 min",
+        "langBadge": "Audio + subtitles in 9 languages",
+        "title": "CNC Dogbones, Kerf Offset, Cut List and G-Code",
+        "summary": "Sending a plywood cabinet drawing to a CNC router? Enable Settings → Preview to add corner dogbones, kerf compensation, a panel cut list, and 2D GRBL G-code with holding tabs directly inside Desk2D."
+      },
+      "da": {
+        "kicker": "Preview · 1 min",
+        "langBadge": "Lyd + undertekster på 9 sprog",
+        "title": "CNC-fræsehjørner, snitbredde, skæreliste & G-kode",
+        "summary": "Skal en tegning af krydsfinerplader til CNC-fræseren? Slå Indstillinger → Preview til for at tilføje fræsehjørner (dogbones), snitkompensation, skæreliste og 2D GRBL G-kode med holdetappe direkte i Desk2D."
+      }
+    },
+    {
+      "id": "minute-scripts",
+      "featured": false,
+      "status": "live",
+      "youtubeId": "kTA4TQmet2E",
+      "duration": "1:25",
+      "poster": "/media/yt-p3-scripts-1280.webp",
+      "posterSm": "/media/yt-p3-scripts-640.webp",
+      "posterW": 1280,
+      "posterH": 720,
+      "commands": ["APPLOAD", "SCRIPT", "JSRUN", "ALIASEDIT"],
+      "en": {
+        "kicker": "Preview · 1 min",
+        "langBadge": "Audio + subtitles in 9 languages",
+        "title": "LISP, Scripts & JS Macros",
+        "summary": "Repeating the same CAD steps on every drawing? Enable Settings → Preview to automate them with CAD LISP, .scr command scripts, JavaScript macros, and custom command aliases right inside Desk2D."
+      },
+      "da": {
+        "kicker": "Preview · 1 min",
+        "langBadge": "Lyd + undertekster på 9 sprog",
+        "title": "LISP, scripts og JS-makroer",
+        "summary": "Gentager du de samme CAD-trin på hver tegning? Slå Indstillinger → Preview til for at automatisere dem med CAD LISP, .scr-kommandoscripts, JavaScript-makroer og egne kommando-genveje direkte i Desk2D."
+      }
+    },
+    {
+      "id": "minute-laserclean",
+      "featured": false,
+      "status": "live",
+      "youtubeId": "SAORRKsXilU",
+      "duration": "1:18",
+      "poster": "/media/yt-p3-laserclean-1280.webp",
+      "posterSm": "/media/yt-p3-laserclean-640.webp",
+      "posterW": 1280,
+      "posterH": 720,
+      "commands": ["LASERCLEAN"],
+      "en": {
+        "kicker": "Preview · 1 min",
+        "langBadge": "Audio + subtitles in 9 languages",
+        "title": "Clean DXF Files for Laser Cutting (Batch)",
+        "summary": "Got DXF workshop drawings packed with title blocks, dimensions, bend lines and extra layers? Laser Clean (Settings → Preview) strips non-cut annotations across a whole batch with before/after review and exports clean DXF files in one ZIP."
+      },
+      "da": {
+        "kicker": "Preview · 1 min",
+        "langBadge": "Lyd + undertekster på 9 sprog",
+        "title": "Rens DXF-filer til laserskæring i batch",
+        "summary": "Har du værkstedstegninger i DXF fyldt med tegningshoveder, mål, bukkelinjer og ekstra lag? Laser Clean (Indstillinger → Preview) fjerner alt der ikke skal skæres i en hel batch med før/efter-gennemgang og gemmer rene DXF-filer i én ZIP."
+      }
     }
   ]
 }

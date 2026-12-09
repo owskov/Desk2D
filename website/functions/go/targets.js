@@ -82,6 +82,10 @@ export const CAMPAIGN_TARGETS = Object.freeze({
   'yt-scripts-da': '/da/',
   'yt-laserclean': '/',
   'yt-laserclean-da': '/da/',
+  'yt-ailaser': '/',
+  'yt-ailaser-da': '/da/',
+  'yt-gdt': '/',
+  'yt-gdt-da': '/da/',
   // Facebook groups (Danish)
   'fb': '/da/',
   'fb-laser': '/da/',

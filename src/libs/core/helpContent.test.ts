@@ -161,11 +161,25 @@ describe('English Help Center & Search', () => {
       expect(ids).toContain('dynamic-parametric-constraints');
       expect(ids).toContain('power-edit-tools');
       expect(ids).toContain('regions-fills-curves');
+      expect(ids).toContain('ai-to-laser-studio');
       expect(ids).not.toContain('scripting-automation');
       expect(ids).not.toContain('split-parts-to-files');
       expect(ids).toContain('drawing-geometry');
       expect(ids).toContain('layouts-plotting-pdf');
-      expect(videos.length).toBe(HELP_VIDEO_TUTORIALS.length);
+
+      const videoSlugs = videos.map((v) => v.slug);
+      expect(videoSlugs).toContain('nest');
+      expect(videoSlugs).toContain('deep-nestdeep');
+      expect(videoSlugs).toContain('poweredit');
+      expect(videoSlugs).toContain('engrave');
+      expect(videoSlugs).toContain('regions');
+      expect(videoSlugs).toContain('ailaser');
+      expect(videoSlugs).not.toContain('splitparts');
+      expect(videoSlugs).not.toContain('cam');
+      expect(videoSlugs).not.toContain('scripts');
+      expect(videoSlugs).not.toContain('laserclean');
+      expect(videos.length).toBe(HELP_VIDEO_TUTORIALS.length - 4);
+
       const drawing = articles.find((a) => a.id === 'drawing-geometry');
       expect(drawing?.steps.some((s) => s.startsWith('HATCH (H)'))).toBe(true);
       expect(shortcuts.some((s) => s.keys === 'F6')).toBe(true);
@@ -181,6 +195,8 @@ describe('English Help Center & Search', () => {
       expect(res.commands.some((c) => c.name === 'REGION')).toBe(true);
       expect(res.commands.some((c) => c.name === 'SUPERHATCH')).toBe(true);
       expect(res.commands.some((c) => c.name === 'GRADIENT')).toBe(true);
+      expect(res.commands.some((c) => c.name === 'AIIMPORT')).toBe(true);
+      expect(res.commands.some((c) => c.name === 'AILASER')).toBe(true);
       expect(res.commands.some((c) => c.name === 'GCODEOUT')).toBe(false);
       expect(res.commands.some((c) => c.name === 'SPLITPARTS')).toBe(false);
       expect(searchHelpContent('lisp', COMMAND_CATALOG, false).articles.map((a) => a.id)).not.toContain(
