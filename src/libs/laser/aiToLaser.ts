@@ -983,7 +983,59 @@ function entityEndpoints(e: CadEntity): { start: Point2D; end: Point2D } | null 
   return null;
 }
 
-function segIntersectPoint(a: Point2D, b: Point2D, c: Point2D, d: Point2D): Point2D | null {
+// Error-free IEEE-754 double-double helpers (Knuth TwoDiff + Dekker-Veltkamp TwoProd) for exact 2D orientation
+const DD_SPLIT = 134217729; // 2^27 + 1
+function twoDiff(a: number, b: number): [number, number] {
+  const s = a - b;
+  const v = s - a;
+  const e = (a - (s - v)) - (b + v);
+  return [s, e];
+}
+function twoProd(a: number, b: number): [number, number] {
+  const p = a * b;
+  const ca = DD_SPLIT * a;
+  const aHi = ca - (ca - a);
+  const aLo = a - aHi;
+  const cb = DD_SPLIT * b;
+  const bHi = cb - (cb - b);
+  const bLo = b - bHi;
+  const e = ((aHi * bHi - p) + aHi * bLo + aLo * bHi) + aLo * bLo;
+  return [p, e];
+}
+function orient2dSignExact(a: Point2D, b: Point2D, c: Point2D): -1 | 0 | 1 {
+  const [dx1, dx1e] = twoDiff(b.x, a.x);
+  const [dy1, dy1e] = twoDiff(b.y, a.y);
+  const [dx2, dx2e] = twoDiff(c.x, a.x);
+  const [dy2, dy2e] = twoDiff(c.y, a.y);
+  const detLeft = dx1 * dy2;
+  const detRight = dy1 * dx2;
+  const det = detLeft - detRight;
+  const errBound =
+    (Math.abs(detLeft) + Math.abs(detRight)) * 3.3306690738754716e-16 +
+    Math.abs(dx1e * dy2) + Math.abs(dx1 * dy2e) + Math.abs(dy1e * dx2) + Math.abs(dy1 * dx2e);
+  if (det > errBound) return 1;
+  if (det < -errBound) return -1;
+  const [p1, e1] = twoProd(dx1, dy2);
+  const [p2, e2] = twoProd(dy1, dx2);
+  const [dHi, dLo] = twoDiff(p1, p2);
+  const corr =
+    dLo +
+    (e1 - e2) +
+    (dx1 * dy2e + dx1e * dy2 + dx1e * dy2e) -
+    (dy1 * dx2e + dy1e * dx2 + dy1e * dx2e);
+  const total = dHi + corr;
+  if (total > 0) return 1;
+  if (total < 0) return -1;
+  return 0;
+}
+
+function segIntersectPoint(
+  a: Point2D,
+  b: Point2D,
+  c: Point2D,
+  d: Point2D,
+  exactStoredCoords = false,
+): Point2D | null {
   const dx1 = b.x - a.x;
   const dy1 = b.y - a.y;
   const dx2 = d.x - c.x;
@@ -991,40 +1043,71 @@ function segIntersectPoint(a: Point2D, b: Point2D, c: Point2D, d: Point2D): Poin
   const len1Sq = dx1 * dx1 + dy1 * dy1;
   const len2Sq = dx2 * dx2 + dy2 * dy2;
   if (len1Sq < 1e-18 || len2Sq < 1e-18) return null;
+  const denom = dx1 * dy2 - dy1 * dx2;
+  if (exactStoredCoords) {
+    // Exact orientation on stored float64 coordinates (zero coordScale attenuation even at X = 1e11+!)
+    // paired with coordinate-independent interior parameter & 1-picometer straddle guards so post-boolean
+    // grazing vertex touches (t ~ 1e-14) never trigger false self-intersections!
+    const o1 = orient2dSignExact(a, b, c);
+    const o2 = orient2dSignExact(a, b, d);
+    if (o1 === 0 || o2 === 0 || o1 === o2) return null;
+    const o3 = orient2dSignExact(c, d, a);
+    const o4 = orient2dSignExact(c, d, b);
+    if (o3 === 0 || o4 === 0 || o3 === o4) return null;
+    const len1 = Math.sqrt(len1Sq);
+    const len2 = Math.sqrt(len2Sq);
+    if (Math.abs(denom) <= len1 * len2 * 1e-9) return null;
+    const acx = c.x - a.x;
+    const acy = c.y - a.y;
+    const adx = d.x - a.x;
+    const ady = d.y - a.y;
+    const pc = Math.abs(dx1 * acy - dy1 * acx) / len1;
+    const pd = Math.abs(dx1 * ady - dy1 * adx) / len1;
+    if (pc <= 1e-9 || pd <= 1e-9) return null;
+    const cax = a.x - c.x;
+    const cay = a.y - c.y;
+    const cbx = b.x - c.x;
+    const cby = b.y - c.y;
+    const pa = Math.abs(dx2 * cay - dy2 * cax) / len2;
+    const pb = Math.abs(dx2 * cby - dy2 * cbx) / len2;
+    if (pa <= 1e-9 || pb <= 1e-9) return null;
+    const t = (acx * dy2 - acy * dx2) / denom;
+    const u = (acx * dy1 - acy * dx1) / denom;
+    if (t > 1e-6 && t < 1 - 1e-6 && u > 1e-6 && u < 1 - 1e-6) {
+      return { x: a.x + t * dx1, y: a.y + t * dy1 };
+    }
+    return null;
+  }
   const len1 = Math.sqrt(len1Sq);
   const len2 = Math.sqrt(len2Sq);
-  const coordScale = Math.max(
-    1,
-    Math.abs(a.x), Math.abs(a.y), Math.abs(b.x), Math.abs(b.y),
-    Math.abs(c.x), Math.abs(c.y), Math.abs(d.x), Math.abs(d.y),
-  );
-  // First-order IEEE-754 backward rounding bound for coordinates of magnitude `coordScale` (~64 ulps):
-  // keeps rotation/translation noise on collinear shared edges below threshold WITHOUT turning `coordScale`
-  // into an angular rejection threshold that would suppress genuine shallow crossings at large coordinates!
-  const uCoord = 64 * Number.EPSILON * coordScale;
-  const denom = dx1 * dy2 - dy1 * dx2;
-  const denomEps = len1 * len2 * 1e-9 + 2 * (len1 + len2) * uCoord;
+  // Anisotropic component-wise backward rounding bound (~4 ulps per axis): suppresses rotation/translation noise
+  // on shared collinear edges between distinct contours WITHOUT swallowing shallow crossings at large X or Y!
+  const uX = 4 * Number.EPSILON * Math.max(Math.abs(a.x), Math.abs(b.x), Math.abs(c.x), Math.abs(d.x));
+  const uY = 4 * Number.EPSILON * Math.max(Math.abs(a.y), Math.abs(b.y), Math.abs(c.y), Math.abs(d.y));
+  const errCross = (ux: number, uy: number, vx: number, vy: number) =>
+    (Math.abs(ux) + Math.abs(vx)) * uY +
+    (Math.abs(uy) + Math.abs(vy)) * uX +
+    4 * Number.EPSILON * (Math.abs(ux * vy) + Math.abs(uy * vx));
+  const denomEps = len1 * len2 * 1e-9 + errCross(dx1, dy1, dx2, dy2);
   if (Math.abs(denom) <= denomEps) return null;
-  // Strict proper-crossing orientation check: endpoints of each segment must straddle the other segment's
-  // infinite line by strictly more than the exact lever-arm floating-point perturbation bound on both sides!
   const acx = c.x - a.x;
   const acy = c.y - a.y;
   const adx = d.x - a.x;
   const ady = d.y - a.y;
-  const pc = (dx1 * acy - dy1 * acx) / len1;
-  const pd = (dx1 * ady - dy1 * adx) / len1;
-  const perpEpsC = 1e-9 + 2 * (1 + Math.hypot(acx, acy) / len1) * uCoord;
-  const perpEpsD = 1e-9 + 2 * (1 + Math.hypot(adx, ady) / len1) * uCoord;
-  if (!((pc > perpEpsC && pd < -perpEpsD) || (pc < -perpEpsC && pd > perpEpsD))) return null;
+  const oc = dx1 * acy - dy1 * acx;
+  const od = dx1 * ady - dy1 * adx;
+  const errC = len1 * 1e-9 + errCross(dx1, dy1, acx, acy);
+  const errD = len1 * 1e-9 + errCross(dx1, dy1, adx, ady);
+  if (!((oc > errC && od < -errD) || (oc < -errC && od > errD))) return null;
   const cax = a.x - c.x;
   const cay = a.y - c.y;
   const cbx = b.x - c.x;
   const cby = b.y - c.y;
-  const pa = (dx2 * cay - dy2 * cax) / len2;
-  const pb = (dx2 * cby - dy2 * cbx) / len2;
-  const perpEpsA = 1e-9 + 2 * (1 + Math.hypot(cax, cay) / len2) * uCoord;
-  const perpEpsB = 1e-9 + 2 * (1 + Math.hypot(cbx, cby) / len2) * uCoord;
-  if (!((pa > perpEpsA && pb < -perpEpsB) || (pa < -perpEpsA && pb > perpEpsB))) return null;
+  const oa = dx2 * cay - dy2 * cax;
+  const ob = dx2 * cby - dy2 * cbx;
+  const errA = len2 * 1e-9 + errCross(dx2, dy2, cax, cay);
+  const errB = len2 * 1e-9 + errCross(dx2, dy2, cbx, cby);
+  if (!((oa > errA && ob < -errB) || (oa < -errA && ob > errB))) return null;
   const t = (acx * dy2 - acy * dx2) / denom;
   const u = (acx * dy1 - acy * dx1) / denom;
   if (t > 1e-6 && t < 1 - 1e-6 && u > 1e-6 && u < 1 - 1e-6) {
@@ -1052,7 +1135,7 @@ function pointToSegDist(p: Point2D, a: Point2D, b: Point2D): { d: number; closes
 }
 
 function segCrossesOrOverlaps(a1: Point2D, a2: Point2D, b1: Point2D, b2: Point2D): boolean {
-  if (segIntersectPoint(a1, a2, b1, b2)) return true;
+  if (segIntersectPoint(a1, a2, b1, b2, true)) return true;
   // Detect positive-length collinear overlap between non-adjacent edges (double-cut retrace within one contour)
   const adx = a2.x - a1.x;
   const ady = a2.y - a1.y;
@@ -1084,14 +1167,52 @@ function checkSelfIntersection(
   if (n < 3) return { hit: false, truncated: false };
   const segCount = closed ? n : n - 1;
 
-  // 1. Check consecutive non-degenerate edges for positive-length 180° hairpin retraces (e.g. (0,0)->(10,0)->(5,0))
+  // 1. Check consecutive non-degenerate edges (after coalescing exact collinear same-direction subdivisions!)
+  // for positive-length 180° hairpin retraces (e.g. (0,0)->(10,0)->(5,0)) without falsely flagging subdivided sharp V-tips!
   const nonDegSegs: Array<{ a: Point2D; b: Point2D; len: number; ux: number; uy: number }> = [];
   for (let i = 0; i < segCount; i++) {
     const a = pts[i];
     const b = pts[(i + 1) % n];
     const len = dist(a, b);
     if (len > 1e-5) {
-      nonDegSegs.push({ a, b, len, ux: (b.x - a.x) / len, uy: (b.y - a.y) / len });
+      const ux = (b.x - a.x) / len;
+      const uy = (b.y - a.y) / len;
+      if (nonDegSegs.length > 0) {
+        const prev = nonDegSegs[nonDegSegs.length - 1];
+        if (
+          dist(prev.b, a) <= 1e-4 &&
+          prev.ux * ux + prev.uy * uy > 1 - 1e-9 &&
+          Math.abs(prev.ux * uy - prev.uy * ux) <= 1e-6
+        ) {
+          const nLen = dist(prev.a, b);
+          if (nLen > 1e-5) {
+            prev.b = b;
+            prev.len = nLen;
+            prev.ux = (b.x - prev.a.x) / nLen;
+            prev.uy = (b.y - prev.a.y) / nLen;
+            continue;
+          }
+        }
+      }
+      nonDegSegs.push({ a, b, len, ux, uy });
+    }
+  }
+  if (closed && nonDegSegs.length >= 2) {
+    const first = nonDegSegs[0];
+    const last = nonDegSegs[nonDegSegs.length - 1];
+    if (
+      dist(last.b, first.a) <= 1e-4 &&
+      last.ux * first.ux + last.uy * first.uy > 1 - 1e-9 &&
+      Math.abs(last.ux * first.uy - last.uy * first.ux) <= 1e-6
+    ) {
+      const nLen = dist(last.a, first.b);
+      if (nLen > 1e-5) {
+        first.a = last.a;
+        first.len = nLen;
+        first.ux = (first.b.x - last.a.x) / nLen;
+        first.uy = (first.b.y - last.a.y) / nLen;
+        nonDegSegs.pop();
+      }
     }
   }
   const adjPairs = closed ? nonDegSegs.length : nonDegSegs.length - 1;
@@ -2149,6 +2270,7 @@ function joinOpenEntities(
   let used = new Uint8Array(items.length);
   const out: Array<{ entity: CadEntity; sourceLayer: string }> = [];
   const origIdByEntId = new Map<string, string>();
+  const origGeoKey = new Map<string, string>();
   const joinedOrigIds = new Set<string>();
   const markJoinedIdx = (idx: number) => {
     const eid = items[idx].entity.id;
@@ -2163,6 +2285,18 @@ function joinOpenEntities(
     (e.type === 'polyline' && e.vertices.some((v) => Boolean(v.bulge && Math.abs(v.bulge) > 1e-6)));
 
   let endpoints = items.map((it) => entityEndpoints(it.entity));
+  for (let i = 0; i < items.length; i++) {
+    const eid = items[i].entity.id;
+    const ep = endpoints[i];
+    if (ep) {
+      const aFirst = ep.start.x < ep.end.x - 1e-9 || (Math.abs(ep.start.x - ep.end.x) <= 1e-9 && ep.start.y <= ep.end.y);
+      const pLo = aFirst ? ep.start : ep.end;
+      const pHi = aFirst ? ep.end : ep.start;
+      origGeoKey.set(eid, `${pLo.x.toFixed(6)},${pLo.y.toFixed(6)}:${pHi.x.toFixed(6)},${pHi.y.toFixed(6)}:${items[i].entity.type}`);
+    } else {
+      origGeoKey.set(eid, eid);
+    }
+  }
   let vertsCache: Array<PolylineVertex[] | null> = new Array(items.length).fill(null);
   const getOpenVerts = (idx: number): PolylineVertex[] => {
     let v = vertsCache[idx];
@@ -2511,6 +2645,8 @@ function joinOpenEntities(
       };
       const checkCollinearSplit = (host: StraightSegRef, other: StraightSegRef) => {
         if (host.len <= splitTol || other.len <= splitTol) return;
+        const sinAng = Math.abs(host.dx * other.dy - host.dy * other.dx) / (host.len * other.len);
+        if (sinAng > 1e-5) return;
         const d1 = Math.abs(host.dx * (other.p1.y - host.p1.y) - host.dy * (other.p1.x - host.p1.x)) / host.len;
         if (d1 > splitTol) return;
         const d2 = Math.abs(host.dx * (other.p2.y - host.p1.y) - host.dy * (other.p2.x - host.p1.x)) / host.len;
@@ -2703,11 +2839,21 @@ function joinOpenEntities(
           const walkJ = useStart ? rawJ : reversePolylineVertices(rawJ);
           const farPt = walkJ[walkJ.length - 1];
           const exactBridgeTol = Math.min(tolMm, 1e-4);
-          const isExactVTipClose =
+          // At an exact vertex-to-vertex straight junction, reject ONLY true exact 180-deg collinear retraces
+          // (`|sin(theta)| <= 1e-6`), so multi-segment / collinearly subdivided sharp exact V-tips pass cleanly!
+          const isExactStraightJunction =
             dist(cur.pt, walkJ[0]) <= exactBridgeTol &&
-            dist(farPt, epSelf.end) <= exactBridgeTol &&
-            dist(farPt, cur.prevA) > 2e-3;
-          if (!isExactVTipClose && isCollinearBacktrack(cur.prevA, cur.prevB, walkJ[0], walkJ[1])) return false;
+            Math.abs(cur.prevA.bulge ?? 0) < 1e-6 &&
+            Math.abs(walkJ[0].bulge ?? 0) < 1e-6;
+          if (isExactStraightJunction) {
+            const tIn = segTangent(cur.prevA, cur.prevB, true);
+            const tOut = segTangent(walkJ[0], walkJ[1], false);
+            if (tIn && tOut && tIn.x * tOut.x + tIn.y * tOut.y < 0 && Math.abs(tIn.x * tOut.y - tIn.y * tOut.x) <= 1e-6) {
+              return false;
+            }
+          } else if (isCollinearBacktrack(cur.prevA, cur.prevB, walkJ[0], walkJ[1], true)) {
+            return false;
+          }
           if (dist(farPt, epSelf.end) <= tolMm && dist(farPt, epSelf.end) < dist(farPt, epSelf.start)) {
             return true;
           }
@@ -3501,10 +3647,40 @@ function joinOpenEntities(
             }
             if (blockedByDeg2Chain) return false;
             let allowedJunction = false;
+            const isConvergingBranchRibsToExactCorner = (exNode: number, fzOpenTips: number[]): boolean => {
+              if (fzOpenTips.length < 2) return false;
+              const exPt = clusterPts[exNode];
+              const exMc = findMergedComp(compId[exNode]);
+              const tier1Comps = new Set<number>();
+              let allSameMergedComp = true;
+              for (const tip of fzOpenTips) {
+                if (!isBranchRootedTip[tip]) return false;
+                tier1Comps.add(compId[tip]);
+                if (findMergedComp(compId[tip]) !== exMc) allSameMergedComp = false;
+                const tipPt = clusterPts[tip];
+                const toX = exPt.x - tipPt.x;
+                const toY = exPt.y - tipPt.y;
+                const toLen = Math.hypot(toX, toY);
+                if (toLen < 1e-9) continue;
+                const inc = exactAdj.get(tip);
+                if (!inc || inc.size === 0) return false;
+                const eIdx = inc.values().next().value!;
+                const raw = getOpenVerts(eIdx);
+                if (raw.length < 2) return false;
+                const v = edgeV.get(eIdx)!;
+                const arriving = v === tip ? raw : reversePolylineVertices(raw);
+                const ribIn = segTangent(arriving[arriving.length - 2], arriving[arriving.length - 1], true);
+                if (!ribIn) return false;
+                const towardEx = ribIn.x * (toX / toLen) + ribIn.y * (toY / toLen);
+                if (towardEx <= 0.7) return false;
+              }
+              return tier1Comps.size >= 2 || allSameMergedComp;
+            };
             for (const exNode of clusterExactNodes[exR]) {
               if (
                 chordCrossesExactNode(clusterMembers[fzR], exNode) ||
-                isCollinearSplitWithInboundRibs(exNode, clusterOpenTips[fzR])
+                isCollinearSplitWithInboundRibs(exNode, clusterOpenTips[fzR]) ||
+                isConvergingBranchRibsToExactCorner(exNode, clusterOpenTips[fzR])
               ) {
                 allowedJunction = true;
                 break;
@@ -3863,21 +4039,69 @@ function joinOpenEntities(
           if (k === 0) {
             cycVerts = [...he.verts];
           } else {
-            const prevA = cycVerts[cycVerts.length - 2];
-            const prevB = cycVerts[cycVerts.length - 1];
-            if (isCollinearBacktrack(prevA, prevB, he.verts[0], he.verts[1], true)) return;
             cycVerts = [...cycVerts.slice(0, -1), ...he.verts];
           }
           cycSegKinds.push(...he.segKinds);
         }
-        // Also guard closing corner against collinear backtrack
-        if (
-          cycVerts.length >= 3 &&
-          isCollinearBacktrack(cycVerts[cycVerts.length - 2], cycVerts[cycVerts.length - 1], cycVerts[0], cycVerts[1], true)
-        ) {
-          return;
-        }
         if (dist(cycVerts[0], cycVerts[cycVerts.length - 1]) > tolMm) return;
+        // Validate every corner around the closed cycle AFTER coalescing consecutive exact collinear straight
+        // subdivisions (so splitting one side of an exact V-tip never triggers a false local retrace rejection!).
+        const runs: Array<{ a: PolylineVertex; b: PolylineVertex; straight: boolean; ux: number; uy: number }> = [];
+        for (let k = 0; k < cycVerts.length - 1; k++) {
+          const a = cycVerts[k];
+          const b = cycVerts[k + 1];
+          const straight = Math.abs(a.bulge ?? 0) < 1e-6;
+          if (straight) {
+            const len = dist(a, b);
+            if (len <= 1e-7) continue;
+            const ux = (b.x - a.x) / len;
+            const uy = (b.y - a.y) / len;
+            if (runs.length > 0) {
+              const prev = runs[runs.length - 1];
+              if (
+                prev.straight &&
+                dist(prev.b, a) <= 1e-4 &&
+                prev.ux * ux + prev.uy * uy > 1 - 1e-9 &&
+                Math.abs(prev.ux * uy - prev.uy * ux) <= 1e-6
+              ) {
+                const nLen = dist(prev.a, b);
+                if (nLen > 1e-7) {
+                  prev.b = b;
+                  prev.ux = (b.x - prev.a.x) / nLen;
+                  prev.uy = (b.y - prev.a.y) / nLen;
+                  continue;
+                }
+              }
+            }
+            runs.push({ a, b, straight: true, ux, uy });
+          } else {
+            runs.push({ a, b, straight: false, ux: 0, uy: 0 });
+          }
+        }
+        if (runs.length >= 2) {
+          const first = runs[0];
+          const last = runs[runs.length - 1];
+          if (
+            first.straight &&
+            last.straight &&
+            dist(last.b, first.a) <= 1e-4 &&
+            last.ux * first.ux + last.uy * first.uy > 1 - 1e-9 &&
+            Math.abs(last.ux * first.uy - last.uy * first.ux) <= 1e-6
+          ) {
+            const nLen = dist(last.a, first.b);
+            if (nLen > 1e-7) {
+              first.a = last.a;
+              first.ux = (first.b.x - last.a.x) / nLen;
+              first.uy = (first.b.y - last.a.y) / nLen;
+              runs.pop();
+            }
+          }
+        }
+        for (let k = 0; k < runs.length; k++) {
+          const rPrev = runs[k];
+          const rNext = runs[(k + 1) % runs.length];
+          if (isCollinearBacktrack(rPrev.a, rPrev.b, rNext.a, rNext.b, true)) return;
+        }
 
         const { signedArea, pts } = loopSignedAreaAndPts(cycVerts);
         let accept = signedArea > 1e-3;
@@ -4276,22 +4500,48 @@ function joinOpenEntities(
       }
       if (!commonOrigIds || commonOrigIds.size === 0) {
         const attributed = new Set<string>(nonDupOrigIds);
+        // Permutation-invariant minimal hitting-set selection over remaining uncovered fragment `mOrigs` sets
+        // (breaks ties by remaining frequency DESC, total chain frequency DESC, then deterministic `origGeoKey` ASC).
+        const allFragSets: Array<Set<string>> = [];
+        const totalFreq = new Map<string, number>();
         for (const mIdx of memberIdxs) {
           const g = dupGroupId[mIdx];
           if (g < 0) continue;
           const mOrigs = dupGroupOrigIds.get(g);
-          let alreadyCovered = false;
-          if (mOrigs) {
-            for (const oid of mOrigs) {
-              if (attributed.has(oid)) {
-                alreadyCovered = true;
-                break;
-              }
+          if (!mOrigs || mOrigs.size === 0) continue;
+          allFragSets.push(mOrigs);
+          for (const oid of mOrigs) totalFreq.set(oid, (totalFreq.get(oid) ?? 0) + 1);
+        }
+        let uncovered = allFragSets.filter((s) => {
+          for (const oid of s) if (attributed.has(oid)) return false;
+          return true;
+        });
+        while (uncovered.length > 0) {
+          const remFreq = new Map<string, number>();
+          for (const s of uncovered) {
+            for (const oid of s) remFreq.set(oid, (remFreq.get(oid) ?? 0) + 1);
+          }
+          let bestOid = '';
+          let bestRem = -1;
+          let bestTot = -1;
+          let bestKey = '';
+          for (const [oid, rf] of remFreq.entries()) {
+            const tf = totalFreq.get(oid) ?? 0;
+            const gk = origGeoKey.get(oid) ?? oid;
+            if (
+              rf > bestRem ||
+              (rf === bestRem && tf > bestTot) ||
+              (rf === bestRem && tf === bestTot && (bestOid === '' || gk < bestKey))
+            ) {
+              bestOid = oid;
+              bestRem = rf;
+              bestTot = tf;
+              bestKey = gk;
             }
           }
-          if (!alreadyCovered) {
-            attributed.add(origIdByEntId.get(items[mIdx].entity.id) ?? items[mIdx].entity.id);
-          }
+          if (!bestOid) break;
+          attributed.add(bestOid);
+          uncovered = uncovered.filter((s) => !s.has(bestOid));
         }
         if (attributed.size >= 2) {
           for (const oid of attributed) joinedOrigIds.add(oid);
@@ -6122,7 +6372,14 @@ export function prepareAiForLaser(
       const s = sampleEntityPoints(item.entity, curveSampleTol);
       if (s.closed && s.pts.length >= 3 && hasSelfIntersection(s.pts, true)) {
         const curvedSrc = entityHasCurvedSource(item.entity);
-        const fixedLoops = booleanLoops2D([s.pts], [], 'union').filter((loop) => isValidBooleanLoop(loop, curvedSrc));
+        // Shift to local origin before 2D boolean union + area validation so large coordinates (e.g. X=1e11)
+        // retain full 53-bit IEEE-754 precision!
+        const ox = s.pts[0].x;
+        const oy = s.pts[0].y;
+        const localPts = s.pts.map((p) => ({ x: p.x - ox, y: p.y - oy }));
+        const fixedLoops = booleanLoops2D([localPts], [], 'union')
+          .filter((loop) => isValidBooleanLoop(loop, curvedSrc))
+          .map((loop) => loop.map((p) => ({ x: p.x + ox, y: p.y + oy })));
         if (fixedLoops.length > 0) {
           selfIntersectionsRepaired++;
           for (const loop of fixedLoops) {
@@ -6204,14 +6461,23 @@ export function prepareAiForLaser(
         }
       }
       if (cluster.length >= 2) {
-        // Pairwise sequential union across the crossing cluster
-        let acc: Point2D[][] = [loopData[cluster[0]].pts];
+        // Pairwise sequential union across the crossing cluster (in local coordinates for full float64 precision)
+        const refPt = loopData[cluster[0]].pts[0];
+        const ox = refPt ? refPt.x : 0;
+        const oy = refPt ? refPt.y : 0;
+        let acc: Point2D[][] = [loopData[cluster[0]].pts.map((p) => ({ x: p.x - ox, y: p.y - oy }))];
         for (let k = 1; k < cluster.length; k++) {
-          const next = booleanLoops2D(acc, [loopData[cluster[k]].pts], 'union');
+          const next = booleanLoops2D(
+            acc,
+            [loopData[cluster[k]].pts.map((p) => ({ x: p.x - ox, y: p.y - oy }))],
+            'union',
+          );
           if (next.length > 0) acc = next;
         }
         const clusterCurved = cluster.some((idx) => entityHasCurvedSource(loopData[idx].item.entity));
-        const validAcc = acc.filter((loop) => isValidBooleanLoop(loop, clusterCurved));
+        const validAcc = acc
+          .filter((loop) => isValidBooleanLoop(loop, clusterCurved))
+          .map((loop) => loop.map((p) => ({ x: p.x + ox, y: p.y + oy })));
         if (validAcc.length > 0) {
           mergedOverlapGroups++;
           const baseItem = loopData[cluster[0]].item;

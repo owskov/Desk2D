@@ -4405,5 +4405,166 @@ describe('AI-to-Laser Studio Engine (aiToLaser.ts)', () => {
       expect(dlRes.stats.duplicatesRemoved).toBe(1);
       expect(dlRes.notes.some((n) => /Joined 1 loose segment/i.test(n))).toBe(false);
     }
+
+    // 109. Sol R29 P1-1: Exact double-double orient2d + local-origin boolean union handles X=1e11 shallow
+    // 0.005 mm bowtie (both repair on/off & DXF R12 round-trip) without breaking X=1e11 rotated shared edges!
+    for (const tx of [0, 100_000_000_000] as const) {
+      for (const repair of [true, false] as const) {
+        const ultraBowDoc = createBlankDocument('SolR29UltraFarBowtie', 'mm');
+        ultraBowDoc.entities = [
+          {
+            id: createId(), type: 'polyline', layer: '0', color: '#ef4444', linetype: 'CONTINUOUS',
+            lineweight: 0.1, ltscale: 1, visible: true, closed: true,
+            vertices: [
+              { x: tx, y: 0 },
+              { x: tx + 1000, y: 0.005 },
+              { x: tx, y: 0.005 },
+              { x: tx + 1000, y: 0 },
+            ],
+          },
+        ];
+        const ubRes = prepareAiForLaser(ultraBowDoc, {
+          ...getAiLaserPreset('auto'),
+          repairSelfIntersections: repair,
+          minFeatureMm: 0,
+          minWebMm: 0,
+        });
+        expect(ubRes.stats.selfIntersectionsBefore).toBe(1);
+        if (repair) {
+          expect(ubRes.ready).toBe(true);
+          expect(ubRes.stats.selfIntersectionsRepaired).toBe(1);
+          expect(ubRes.cutEntities.length).toBe(2);
+          const ubR12 = parseDxfWithStats(writeAiLaserDxf(ubRes, 'dxf-r12')).doc.entities.filter((e) => e.layer === 'CUT');
+          expect(ubR12.length).toBe(2);
+        } else {
+          expect(ubRes.ready).toBe(false);
+          expect(ubRes.stats.selfIntersectionsAfter).toBe(1);
+        }
+      }
+    }
+
+    // 110. Sol R29 P2-1 + Neon R29 P1-1: Collinearly subdivided exact narrow V-tips (0.1 mm split & 3-/4-edge
+    // splits at tipGap = 0.04, 0.01, 0.005 mm) remain closed CUT contours with exact apex preserved!
+    for (const tipGap of [0.04, 0.01, 0.005] as const) {
+      for (const removeDups of [false, true] as const) {
+        for (const rev of [false, true] as const) {
+          const splitVDoc = createBlankDocument('R29SplitVTip', 'mm');
+          const vA = [{ x: 0, y: 0 }, { x: 50, y: 0 }, { x: 50, y: 50 }, { x: 0, y: 50 }, { x: 0, y: tipGap }];
+          const vD = [{ x: 50, y: 10 }, { x: 50, y: 40 }, { x: 90, y: 40 }, { x: 90, y: 0 }, { x: 50, y: 0 }];
+          const yMid = tipGap * 0.5;
+          const ySplit = yMid * (9.9 / 10);
+          splitVDoc.entities = [
+            {
+              id: createId(), type: 'polyline', layer: '0', color: '#ef4444', linetype: 'CONTINUOUS',
+              lineweight: 0.1, ltscale: 1, visible: true, closed: false,
+              vertices: rev ? vA.slice().reverse() : vA,
+            },
+            rev ? mkLine(-10, yMid, 0, tipGap) : mkLine(0, tipGap, -10, yMid),
+            rev ? mkLine(-9.9, ySplit, -10, yMid) : mkLine(-10, yMid, -9.9, ySplit),
+            rev ? mkLine(0, 0, -9.9, ySplit) : mkLine(-9.9, ySplit, 0, 0),
+            {
+              id: createId(), type: 'polyline', layer: '0', color: '#ef4444', linetype: 'CONTINUOUS',
+              lineweight: 0.1, ltscale: 1, visible: true, closed: false,
+              vertices: rev ? vD.slice().reverse() : vD,
+            },
+          ];
+          const svRes = prepareAiForLaser(splitVDoc, {
+            ...exactKeepOpts,
+            removeDuplicates: removeDups,
+            removeMicroSegmentsMm: 0,
+            repairSelfIntersections: true,
+          });
+          expect(svRes.ready).toBe(true);
+          expect(svRes.cutEntities.length).toBe(2);
+          expect(svRes.stats.openCutsAfter).toBe(0);
+          expect(svRes.stats.selfIntersectionsAfter).toBe(0);
+          const hasApex = svRes.cutEntities.some(
+            (e) => e.type === 'polyline' && e.closed && e.vertices.some((v) => Math.hypot(v.x + 10, v.y - yMid) < 1e-3),
+          );
+          expect(hasApex).toBe(true);
+        }
+      }
+    }
+
+    // 111. Neon R29 P1-2: Converging multi-component branch-rooted ribs targeting a shared exact 90-deg box corner
+    // snap cleanly onto the exact corner across 3-box rings, 2x3 grids, 3x3 grids, and framed 2x3 grids!
+    const threeBoxCornerDoc = createBlankDocument('NeonR29ThreeBoxCorner', 'mm');
+    const mkBoxLines = (x0: number, y0: number, s = 20) => [
+      mkLine(x0, y0, x0 + s, y0), mkLine(x0 + s, y0, x0 + s, y0 + s),
+      mkLine(x0 + s, y0 + s, x0, y0 + s), mkLine(x0, y0 + s, x0, y0),
+    ];
+    threeBoxCornerDoc.entities = [
+      ...mkBoxLines(0, 0), ...mkBoxLines(40, 0), ...mkBoxLines(40, 40),
+      mkLine(20, 0, 39.95, 0),
+      mkLine(40, 20, 40, 39.95),
+      mkLine(20, 20, 39.95, 40),
+      mkLine(60, 40, 60, 20.05),
+    ];
+    const tbcRes = prepareAiForLaser(threeBoxCornerDoc, exactKeepOpts);
+    expect(tbcRes.ready).toBe(true);
+    expect(tbcRes.cutEntities.length).toBe(5);
+    expect(tbcRes.stats.openCutsAfter).toBe(0);
+
+    for (const gap of [0.02, 0.08, 0.14] as const) {
+      const g23Doc = createBlankDocument('NeonR29Grid2x3', 'mm');
+      for (let r = 0; r < 2; r++) {
+        for (let c = 0; c < 3; c++) g23Doc.entities.push(...mkBoxLines(c * 40, r * 40));
+      }
+      for (let r = 0; r < 2; r++) {
+        for (let c = 0; c < 2; c++) g23Doc.entities.push(mkLine(c * 40 + 20, r * 40, (c + 1) * 40 - gap, r * 40));
+      }
+      for (let c = 0; c < 3; c++) g23Doc.entities.push(mkLine(c * 40, 20, c * 40, 40 - gap));
+      const g23Res = prepareAiForLaser(g23Doc, exactKeepOpts);
+      expect(g23Res.ready).toBe(true);
+      expect(g23Res.cutEntities.length).toBe(8);
+      expect(g23Res.stats.openCutsAfter).toBe(0);
+    }
+
+    const g33Doc = createBlankDocument('NeonR29Grid3x3', 'mm');
+    for (let r = 0; r < 3; r++) {
+      for (let c = 0; c < 3; c++) g33Doc.entities.push(...mkBoxLines(c * 40, r * 40));
+    }
+    for (let r = 0; r < 3; r++) {
+      for (let c = 0; c < 2; c++) g33Doc.entities.push(mkLine(c * 40 + 20, r * 40, (c + 1) * 40 - 0.08, r * 40));
+    }
+    for (let r = 0; r < 2; r++) {
+      for (let c = 0; c < 3; c++) g33Doc.entities.push(mkLine(c * 40, r * 40 + 20, c * 40, (r + 1) * 40 - 0.08));
+    }
+    const g33Res = prepareAiForLaser(g33Doc, exactKeepOpts);
+    expect(g33Res.ready).toBe(true);
+    expect(g33Res.cutEntities.length).toBe(13);
+    expect(g33Res.stats.openCutsAfter).toBe(0);
+
+    // 112. Neon R29 P2-1: Phase-2 hitting-set `joinedOrigIds` attribution is 100% permutation-invariant
+    // even when every fragment belongs to a parallel-duplicate group (all 24 permutations -> joinedSegments === 2)!
+    const permBase = [
+      () => mkLine(0, 0, 20, 0),
+      () => mkLine(10, 0, 30, 0),
+      () => mkLine(0, 0, 10, 0),
+      () => mkLine(20, 0, 30, 0),
+    ];
+    const permOrders: number[][] = [];
+    const buildPerms = (arr: number[], l: number) => {
+      if (l === arr.length) { permOrders.push(arr.slice()); return; }
+      for (let i = l; i < arr.length; i++) {
+        [arr[l], arr[i]] = [arr[i], arr[l]];
+        buildPerms(arr, l + 1);
+        [arr[l], arr[i]] = [arr[i], arr[l]];
+      }
+    };
+    buildPerms([0, 1, 2, 3], 0);
+    for (const ord of permOrders) {
+      const pDoc = createBlankDocument('NeonR29Phase2Perm', 'mm');
+      pDoc.entities = ord.map((i) => permBase[i]());
+      const pRes = prepareAiForLaser(pDoc, {
+        ...getAiLaserPreset('exact-curves'),
+        joinToleranceMm: 0.2,
+        openOutsideAction: 'keep-cut',
+        minFeatureMm: 0,
+        minWebMm: 0,
+      });
+      expect(pRes.stats.joinedSegments).toBe(2);
+      expect(pRes.stats.duplicatesRemoved).toBe(1);
+    }
   });
 });
