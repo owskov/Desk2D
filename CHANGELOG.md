@@ -7,9 +7,27 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.0.0-beta.9] - 2026-12-09
+
+Unified Web (`/app/`) and Cross-Platform Desktop release (`.exe`, `.msi`, `.msix`, Portable ZIP, Universal macOS `.dmg`, Linux `.deb`/`.AppImage`) built from the exact same commit — graduating **Regions, 2D Booleans & Curves** to the default Core UI, adding **Adobe Illustrator (`.ai`) import & AI-to-Laser Studio** in Preview, redesigning the **Update dialog**, and adding **ID-free daily usage summaries**.
+
+### Added
+- **Regions, 2D Booleans & Curves Graduated to Core UI (`regions_boolean_curves`):**
+  - `REGION`, `UNION`, `SUBTRACT`, `INTERSECT`, `GRADIENT`, `SUPERHATCH`, `SKETCH`, `BLEND`, and `SPLINECV` are now active by default in the Ribbon and offline F1 Help Center, with hardened DXF-safe fill containment and tangent tolerances.
+- **Adobe Illustrator (`.ai`) Import & AI-to-Laser Studio (Preview — `ai_laser_studio`):**
+  - Added native `.ai` vector/OCG layer import (`AIIMPORT`) and `AILASER` Studio (opt-in via Settings → Preview) with exact DCEL/winding nested-hole handling, automatic 1/2-bridge island retention, thin-web QA, layer inspection/removal, and a full-browser synchronized vector before/after & split-slider preview.
+- **Redesigned Update Dialog & Privacy-First Daily Usage Summaries (Model 2A / F-003):**
+  - Redesigned `UpdateDialog` with 3 clear visual modes (`auto`, `notify`, `off`), keyboard-accessible radio navigation, and manual-save guardrails.
+  - Added anonymous, cookie-free, ID-free daily active usage & feature workflow summaries (`usageAnalytics.ts` + `/api/track` allowlists) with immediate 1-click opt-out in Settings (zero IP storage, zero user/device IDs, zero drawing filenames).
+- **Responsive Sticky/Rope Topbar Navigation on `desk2d.com`:**
+  - Upgraded `desk2d.com` with WCAG 2.2 AA sticky/rope-transpose topbar navigation verified across Chromium & WebKit, plus new `/go/yt-*` campaign slugs.
+
 ### Changed
-- Preview annotation tools: Auto Space orders shorter dimensions inside longer ones to avoid crossing extension lines. Dim Break can find crossings automatically in selected or all visible dimensions, with matching empty stroke gaps on canvas, SVG and PDF.
-- GD&T feature-control frames can be assembled from symbol, tolerance and datum menus with a live preview and multiple control rows before canvas placement.
+- **Architectural Wall Openings & Multilines (`WALLOPENING`, `MLINE`):**
+  - Cut collinear cavity runs cleanly with exact segment-parameter spans, ignore distant worktops, and harden `MLINE` option/`WAIT_W` states.
+- **Preview Annotation & GD&T Tools:**
+  - Auto Space orders shorter dimensions inside longer ones to avoid crossing extension lines; Dim Break automatically detects crossings in selected or all visible dimensions with matching empty stroke gaps on canvas, SVG, and PDF.
+  - GD&T feature-control frames can be assembled from symbol, tolerance, and datum menus with a live preview and multiple control rows before canvas placement.
 
 ## [1.0.0-beta.8] - 2026-12-08
 

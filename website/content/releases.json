@@ -2,6 +2,40 @@
   "$comment": "Chronological changelog (newest first). Prepend a new release object here and run `npm run build` to publish it on /changelog/ and /da/changelog/. Set per-release `status` ('pre-release' | 'released') and optional `featureId` on highlights to deep-link into /features/.",
   "releases": [
     {
+      "version": "1.0.0-beta.9",
+      "date": "2026-12-09",
+      "status": "released",
+      "headlineEn": "Regions & 2D Booleans Graduated to Default UI, AI-to-Laser Studio (Preview) & Redesigned Updater",
+      "headlineDa": "Regioner & 2D Booleans nu aktive som standard, AI-til-Laser Studio (Preview) & ny opdateringsdialog",
+      "headlinePreEn": "Regions & 2D Booleans, AI-to-Laser Studio & Redesigned Updater (in preparation)",
+      "headlinePreDa": "Regioner & 2D Booleans, AI-til-Laser Studio & ny opdateringsdialog (under klargøring)",
+      "summaryEn": "Graduates Regions, 2D Booleans, Gradients, SuperHatch & Curves into the default Ribbon UI, adds Adobe Illustrator (.ai) import and AI-to-Laser Studio with synchronized full-browser before/after preview in Preview mode, redesigns the Update dialog with 3 clear modes and privacy-first ID-free daily usage summaries (1-click opt-out), hardens WALLOPENING/MLINE cavity cuts and Preview GD&T/dimension tools, and upgrades desk2d.com with a responsive sticky topbar.",
+      "summaryDa": "Gør Regioner, 2D Booleans, Gradient, SuperHatch & Kurver aktive som standard i værktøjslinjen, tilføjer Adobe Illustrator (.ai)-import og AI-til-Laser Studio med synkroniseret fuldskærms før/efter-forhåndsvisning under Preview, redesigner opdateringsdialogen med 3 tydelige tilstande og anonym, ID-fri daglig brugsstatistik (1-kliks fravalg), forbedrer WALLOPENING/MLINE-hulmursudskæringer og Preview GD&T/målsætning samt opgraderer desk2d.com med responsiv sticky topbar.",
+      "highlights": [
+        {
+          "tagEn": "Regions & Booleans (Core)",
+          "tagDa": "Regioner & Booleans (Core)",
+          "commands": ["REGION", "UNION", "SUBTRACT", "GRADIENT", "SUPERHATCH", "BLEND", "SPLINECV"],
+          "en": "Regions, 2D Boolean operations (UNION, SUBTRACT, INTERSECT), GRADIENT, SUPERHATCH, SKETCH, BLEND, and SPLINECV are now enabled by default in the Ribbon and F1 Help with DXF-safe fill tolerances.",
+          "da": "Regioner, 2D Boolean-operationer (UNION, SUBTRACT, INTERSECT), GRADIENT, SUPERHATCH, SKETCH, BLEND og SPLINECV er nu aktive som standard i værktøjslinjen og F1 Hjælp med DXF-sikre udfyldningstolerancer."
+        },
+        {
+          "tagEn": "AI → Laser Studio (Preview)",
+          "tagDa": "AI → Laser Studio (Preview)",
+          "commands": ["OPTIONS", "HELP"],
+          "en": "Added Adobe Illustrator (.ai) import and AI-to-Laser Studio under Settings → Preview — featuring automatic island/bridge generation, thin-web QA, and a full-browser synchronized before/after & split-slider vector preview.",
+          "da": "Tilføjet Adobe Illustrator (.ai)-import og AI-til-Laser Studio under Indstillinger → Preview — med automatisk ø-/bro-generering, tyndvægs-QA samt fuldskærms synkroniseret før/efter- og slider-vektorforhåndsvisning."
+        },
+        {
+          "tagEn": "Updater, Privacy & Drafting Polish",
+          "tagDa": "Updater, privatliv & tegneforbedringer",
+          "commands": ["CHECKUPDATE", "OPTIONS", "WALLOPENING", "MLINE"],
+          "en": "Redesigned the Update dialog with 3 clear visual modes, added ID-free anonymous daily feature usage summaries with 1-click opt-out, improved WALLOPENING/MLINE cavity handling and Preview GD&T/Dim Break tools, and shipped a responsive sticky topbar on desk2d.com.",
+          "da": "Redesignet opdateringsdialogen med 3 overskuelige tilstande, tilføjet ID-fri anonym daglig funktionsstatistik med 1-kliks fravalg, forbedret WALLOPENING/MLINE-hulmursudskæring og Preview GD&T/Dim Break samt ny responsiv sticky topbar på desk2d.com."
+        }
+      ]
+    },
+    {
       "version": "1.0.0-beta.8",
       "date": "2026-12-08",
       "status": "released",
