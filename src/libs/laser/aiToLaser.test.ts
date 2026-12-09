@@ -2693,5 +2693,205 @@ describe('AI-to-Laser Studio Engine (aiToLaser.ts)', () => {
     expect(n2pRes.ready).toBe(true);
     expect(n2pRes.cutEntities.length).toBe(1);
     expect(n2pRes.scoreEntities.length).toBe(1);
+
+    // Helper for exact distance from a point to a fitted polyline (supporting bulged arcs!)
+    const distToFittedPolyline = (pt: { x: number; y: number }, ent: CadEntity): number => {
+      if (ent.type !== 'polyline') return Infinity;
+      let minD = Infinity;
+      const vs = ent.vertices;
+      const segs = ent.closed ? vs.length : vs.length - 1;
+      for (let k = 0; k < segs; k++) {
+        const a = vs[k];
+        const b = vs[(k + 1) % vs.length];
+        const segPts = a.bulge && Math.abs(a.bulge) > 1e-6
+          ? (() => {
+              const chord = Math.hypot(b.x - a.x, b.y - a.y);
+              const th = 4 * Math.atan(a.bulge!);
+              const r = chord / (2 * Math.sin(Math.abs(th) * 0.5));
+              const ux = (b.x - a.x) / chord;
+              const uy = (b.y - a.y) / chord;
+              const ap = (chord * 0.5) * ((1 - a.bulge! * a.bulge!) / (2 * a.bulge!));
+              const cx = (a.x + b.x) * 0.5 - uy * ap;
+              const cy = (a.y + b.y) * 0.5 + ux * ap;
+              const a0 = Math.atan2(a.y - cy, a.x - cx);
+              return Array.from({ length: 33 }, (_, i) => ({
+                x: cx + r * Math.cos(a0 + (th * i) / 32),
+                y: cy + r * Math.sin(a0 + (th * i) / 32),
+              }));
+            })()
+          : [a, b];
+        for (let m = 0; m < segPts.length - 1; m++) {
+          const p1 = segPts[m];
+          const p2 = segPts[m + 1];
+          const dx = p2.x - p1.x;
+          const dy = p2.y - p1.y;
+          const l2 = dx * dx + dy * dy;
+          const t = l2 > 1e-12 ? Math.max(0, Math.min(1, ((pt.x - p1.x) * dx + (pt.y - p1.y) * dy) / l2)) : 0;
+          const d = Math.hypot(pt.x - (p1.x + t * dx), pt.y - (p1.y + t * dy));
+          if (d < minD) minD = d;
+        }
+      }
+      return minD;
+    };
+
+    // 53. Sol R17 P1-1: Closed contour containing a positive-length retrace `(0,0)->(10,0)->(5,0)->(5,10)->(0,10)` is
+    // detected & repaired cleanly (and blocks readiness when repairSelfIntersections=false)!
+    const retraceDoc = createBlankDocument('ClosedRetraceSpur', 'mm');
+    retraceDoc.entities = [
+      {
+        id: createId(), type: 'polyline', layer: '0', color: '#ef4444', linetype: 'CONTINUOUS', lineweight: 0.1, ltscale: 1, visible: true, closed: true,
+        vertices: [{ x: 0, y: 0 }, { x: 10, y: 0 }, { x: 5, y: 0 }, { x: 5, y: 10 }, { x: 0, y: 10 }],
+      },
+    ];
+    const rtRepaired = prepareAiForLaser(retraceDoc, getAiLaserPreset('auto'));
+    expect(rtRepaired.stats.selfIntersectionsBefore).toBe(1);
+    expect(rtRepaired.stats.selfIntersectionsRepaired).toBe(1);
+    expect(rtRepaired.stats.selfIntersectionsAfter).toBe(0);
+    expect(rtRepaired.ready).toBe(true);
+    expect(rtRepaired.stats.widthMm).toBeCloseTo(5, 1);
+
+    const rtNoRepair = prepareAiForLaser(retraceDoc, { ...getAiLaserPreset('auto'), repairSelfIntersections: false });
+    expect(rtNoRepair.stats.selfIntersectionsAfter).toBe(1);
+    expect(rtNoRepair.ready).toBe(false);
+
+    // 54. Sol R17 P1-2: 40-span weighted rational NURBS `[1,100,100,1]` stays within 0.03 mm on span 39!
+    const pts40: Array<{ x: number; y: number }> = [{ x: 0, y: 0 }];
+    const w40: number[] = [1];
+    for (let s = 0; s < 40; s++) {
+      pts40.push({ x: 50 * s, y: 50 }, { x: 50 * (s + 1), y: 50 }, { x: 50 * (s + 1), y: 0 });
+      w40.push(100, 100, 1);
+    }
+    const k40: number[] = [0, 0, 0, 0];
+    for (let s = 1; s < 40; s++) k40.push(s, s, s);
+    k40.push(40, 40, 40, 40);
+    const nurbs40Doc = createBlankDocument('Nurbs40Spans', 'mm');
+    nurbs40Doc.entities = [
+      makeRectPolyline(-10, -10, 2020, 80, '0', '#ef4444'),
+      {
+        id: createId(), type: 'spline', layer: '0', color: '#0000ff', linetype: 'CONTINUOUS', lineweight: 0.1, ltscale: 1, visible: true,
+        mode: 'cv', degree: 3, closed: false, knots: k40, weights: w40, points: pts40,
+      },
+    ];
+    const n40Res = prepareAiForLaser(nurbs40Doc, getAiLaserPreset('auto'));
+    expect(n40Res.ready).toBe(true);
+    expect(n40Res.scoreEntities.length).toBe(1);
+    expect(distToFittedPolyline({ x: 1999.2608540070237, y: 42.23440632845707 }, n40Res.scoreEntities[0])).toBeLessThan(0.03);
+
+    // 55. Sol R17 P2-3 + Neon R17 P2-2: Large unweighted unit-weight cubic Bezier splines stay <= 0.03 mm & fit arcs!
+    const arch1000Doc = createBlankDocument('UnitWeightArch1000', 'mm');
+    arch1000Doc.entities = [
+      makeRectPolyline(-50, -50, 1100, 1100, '0', '#ef4444'),
+      {
+        id: createId(), type: 'spline', layer: '0', color: '#0000ff', linetype: 'CONTINUOUS', lineweight: 0.1, ltscale: 1, visible: true,
+        mode: 'cv', degree: 3, closed: false, knots: [0, 0, 0, 0, 1, 1, 1, 1],
+        points: [{ x: 0, y: 0 }, { x: 0, y: 1000 }, { x: 1000, y: 1000 }, { x: 1000, y: 0 }],
+      },
+    ];
+    const a1000Res = prepareAiForLaser(arch1000Doc, getAiLaserPreset('auto'));
+    expect(a1000Res.ready).toBe(true);
+    expect(a1000Res.stats.arcsFitted).toBeGreaterThanOrEqual(1);
+    expect(distToFittedPolyline({ x: 587.497539888, y: 739.69812 }, a1000Res.scoreEntities[0])).toBeLessThan(0.03);
+
+    // 56. Neon R17 P1-1 + Sol R17 P2-4: Wrapped DXF-CCW elliptical arcs sample accurately & classify closure cleanly!
+    const wrapEllDoc = createBlankDocument('WrappedEllipseArc', 'mm');
+    wrapEllDoc.entities = [
+      makeRectPolyline(-150, -100, 300, 200, '0', '#ef4444'),
+      {
+        id: createId(), type: 'ellipse', layer: '0', color: '#0000ff', linetype: 'CONTINUOUS', lineweight: 0.1, ltscale: 1, visible: true,
+        center: { x: 0, y: 0 }, rx: 100, ry: 50, rotation: 0, startAngle: 1.0, endAngle: 0.99,
+      },
+    ];
+    const weRes = prepareAiForLaser(wrapEllDoc, getAiLaserPreset('auto'));
+    expect(weRes.ready).toBe(true);
+    expect(distToFittedPolyline({ x: -99.65360845288635, y: 4.158074143122638 }, weRes.scoreEntities[0])).toBeLessThan(0.03);
+
+    for (const [sa, ea] of [[Math.PI, Math.PI - 1e-8], [1.0, 1.0]] as const) {
+      const fullEllDoc = createBlankDocument('FullWrappedEllipse', 'mm');
+      fullEllDoc.entities = [
+        {
+          id: createId(), type: 'ellipse', layer: '0', color: '#ef4444', linetype: 'CONTINUOUS', lineweight: 0.1, ltscale: 1, visible: true,
+          center: { x: 0, y: 0 }, rx: 100, ry: 50, rotation: 0, startAngle: sa, endAngle: ea,
+        },
+      ];
+      const feRes = prepareAiForLaser(fullEllDoc, { ...getAiLaserPreset('exact-curves'), closeMicroGapMm: 0, openOutsideAction: 'keep-cut' });
+      expect(feRes.stats.openCutsAfter).toBe(0);
+      expect(feRes.ready).toBe(true);
+    }
+
+    // 57. Neon R17 P1-2: Coarse inscribed 16-seg polyline (sagitta 0.06 mm) + native Arc NEVER explodes into bogus CUT slivers
+    // or hairpins, while a valid 2-entity 30-deg circular segment (1 arc + 1 straight chord) STILL closes cleanly!
+    const coarse16 = Array.from({ length: 17 }, (_, i) => {
+      const a = (Math.PI * 0.5 * i) / 16;
+      return { x: 50 * Math.cos(a), y: 50 * Math.sin(a) };
+    });
+    const coarseMixedDoc = createBlankDocument('ArcPlusCoarse16', 'mm');
+    coarseMixedDoc.entities = [
+      mkArcEnt(0, 0, 50, 0, 90),
+      { id: createId(), type: 'polyline', layer: '0', color: '#ef4444', linetype: 'CONTINUOUS', lineweight: 0.1, ltscale: 1, visible: true, closed: false, vertices: coarse16 },
+    ];
+    const cmRes = prepareAiForLaser(coarseMixedDoc, { ...getAiLaserPreset('auto'), openOutsideAction: 'keep-cut', openInsideAction: 'keep-cut' });
+    expect(cmRes.stats.joinedSegments).toBe(0);
+    expect(cmRes.cutEntities.length).toBeLessThanOrEqual(2);
+
+    const partialCoarseDoc = createBlankDocument('Arc180PlusCoarse90', 'mm');
+    partialCoarseDoc.entities = [
+      mkArcEnt(0, 0, 50, 0, 180),
+      { id: createId(), type: 'polyline', layer: '0', color: '#ef4444', linetype: 'CONTINUOUS', lineweight: 0.1, ltscale: 1, visible: true, closed: false, vertices: coarse16 },
+    ];
+    const pcRes = prepareAiForLaser(partialCoarseDoc, { ...getAiLaserPreset('auto'), openOutsideAction: 'keep-cut' });
+    expect(pcRes.stats.joinedSegments).toBe(0);
+
+    // Valid 30-deg circular segment (1 arc + 1 straight chord spanning full arc) MUST still close!
+    const circSegDoc = createBlankDocument('CircSeg30Deg', 'mm');
+    circSegDoc.entities = [
+      mkArcEnt(0, 0, 100, 0, 30),
+      mkLine(100, 0, 100 * Math.cos((30 * Math.PI) / 180), 100 * Math.sin((30 * Math.PI) / 180)),
+    ];
+    const csRes = prepareAiForLaser(circSegDoc, getAiLaserPreset('auto'));
+    expect(csRes.ready).toBe(true);
+    expect(csRes.cutEntities.length).toBe(1);
+    expect(csRes.scoreEntities.length).toBe(0);
+
+    // 58. Neon R17 P2-1: Symmetric Bezier-vs-Arc dedupe — native Arc(R=200) on closed 4-Bezier circle(R=200) deduplicates!
+    const bezCirclePts = [
+      { x: 200, y: 0 }, { x: 200, y: k200 }, { x: k200, y: 200 }, { x: 0, y: 200 },
+      { x: -k200, y: 200 }, { x: -200, y: k200 }, { x: -200, y: 0 },
+      { x: -200, y: -k200 }, { x: -k200, y: -200 }, { x: 0, y: -200 },
+      { x: k200, y: -200 }, { x: 200, y: -k200 }, { x: 200, y: 0 },
+    ];
+    const bezCircleKnots = [0, 0, 0, 0, 1, 1, 1, 2, 2, 2, 3, 3, 3, 4, 4, 4, 4];
+    const symBezDoc = createBlankDocument('ClosedBezierPlusArc', 'mm');
+    symBezDoc.entities = [
+      {
+        id: createId(), type: 'spline', layer: '0', color: '#ef4444', linetype: 'CONTINUOUS', lineweight: 0.1, ltscale: 1, visible: true,
+        mode: 'cv', degree: 3, closed: true, knots: bezCircleKnots, points: bezCirclePts,
+      },
+      mkArcEnt(0, 0, 200, 0, 90),
+    ];
+    const sbRes = prepareAiForLaser(symBezDoc, getAiLaserPreset('auto'));
+    expect(sbRes.ready).toBe(true);
+    expect(sbRes.cutEntities.length).toBe(1);
+    expect(sbRes.scoreEntities.length).toBe(0);
+    expect(sbRes.stats.duplicatesRemoved).toBe(1);
+
+    // 59. Neon R17 P2-3: writeAiLaserDxfR12 spline/ellipse fallback respects tight curveToleranceMm = 0.01 mm!
+    const r12EllDoc = createBlankDocument('R12TightEllipse', 'mm');
+    r12EllDoc.entities = [
+      {
+        id: createId(), type: 'ellipse', layer: '0', color: '#ef4444', linetype: 'CONTINUOUS', lineweight: 0.1, ltscale: 1, visible: true,
+        center: { x: 0, y: 0 }, rx: 500, ry: 100, rotation: 0,
+      },
+    ];
+    const r12EllRes = prepareAiForLaser(r12EllDoc, { ...getAiLaserPreset('exact-curves'), curveToleranceMm: 0.01 });
+    const r12EllDxf = writeAiLaserDxf(r12EllRes, 'dxf-r12');
+    const r12Parsed = parseDxfWithStats(r12EllDxf);
+    expect(r12Parsed.doc.entities.length).toBe(1);
+    let maxEllErr = 0;
+    for (let i = 0; i < 64; i++) {
+      const a = (Math.PI * 2 * i) / 64;
+      const d = distToFittedPolyline({ x: 500 * Math.cos(a), y: 100 * Math.sin(a) }, r12Parsed.doc.entities[0]);
+      if (d > maxEllErr) maxEllErr = d;
+    }
+    expect(maxEllErr).toBeLessThanOrEqual(0.01);
   });
 });

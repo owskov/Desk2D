@@ -382,23 +382,31 @@ function isArcFullCircle(a: ArcEntity): boolean {
   return rem * Math.max(a.radius, 1) < 1e-4;
 }
 
+function ellipseCcwSweep(e: Extract<CadEntity, { type: 'ellipse' }>): number {
+  if (e.startAngle === undefined || e.endAngle === undefined) return TWO_PI;
+  if (Math.abs(e.endAngle - e.startAngle) < 1e-12) return TWO_PI;
+  let sweep = (e.endAngle - e.startAngle) % TWO_PI;
+  if (sweep <= 1e-12) sweep += TWO_PI;
+  return sweep;
+}
+
 function isEllipseFullCircle(e: Extract<CadEntity, { type: 'ellipse' }>): boolean {
-  if (e.startAngle === undefined || e.endAngle === undefined) return true;
-  const sweep = Math.abs(e.endAngle - e.startAngle);
+  const sweep = ellipseCcwSweep(e);
   const rem = TWO_PI - sweep;
   if (rem <= 1e-9) return true;
   return rem * Math.max(e.rx, e.ry, 1) < 1e-4;
 }
 
 /**
- * Adaptive error-bounded sampling of a weighted/rational NURBS CV spline via homogeneous Cox–de Boor.
- * Subdivides parameter spans wherever true curve deviation exceeds `tolMm * 0.5` or parameter velocity
- * spikes sharply (e.g. high rational weights like `[1, 100, 100, 1]`), guaranteeing chord error <= `tolMm * 0.5`.
+ * Adaptive error-bounded sampling of a weighted/rational (or huge) NURBS CV spline via homogeneous Cox–de Boor.
+ * Subdivides parameter spans wherever true curve deviation exceeds `tolMm * 0.45` or parameter velocity
+ * spikes sharply (e.g. high rational weights like `[1, 100, 100, 1]`), scaling the point budget with active
+ * knot spans and returning `truncated: true` if any span exceeds the error bound at budget exhaustion.
  */
-function sampleNurbsAdaptive(e: SplineEntity, tolMm: number): Point2D[] {
+function sampleNurbsAdaptive(e: SplineEntity, tolMm: number): { pts: Point2D[]; truncated: boolean } {
   const controlPoints = e.points;
   const n = controlPoints.length;
-  if (n < 2) return controlPoints.map((p) => ({ x: p.x, y: p.y }));
+  if (n < 2) return { pts: controlPoints.map((p) => ({ x: p.x, y: p.y })), truncated: false };
   const p = Math.max(1, Math.min(Math.round(e.degree ?? 3), n - 1));
   const hasKnots = Boolean(e.knots && e.knots.length >= n + p + 1);
   let ptsIn = controlPoints;
@@ -464,16 +472,17 @@ function sampleNurbsAdaptive(e: SplineEntity, tolMm: number): Point2D[] {
     return { x: hx[degEff] / fw, y: hy[degEff] / fw };
   };
 
+  let activeSpans = 0;
+  for (let span = degEff; span < m; span++) {
+    if (K[span + 1] > K[span] + 1e-12) activeSpans++;
+  }
   const targetErr = Math.max(1e-4, tolMm * 0.45);
-  const maxPts = 4096;
+  const maxPts = Math.min(65_536, Math.max(4096, activeSpans * 512));
   const out: Point2D[] = [];
   let started = false;
+  let truncated = false;
 
   const subdivide = (span: number, uA: number, pA: Point2D, uB: number, pB: Point2D, depth: number) => {
-    if (out.length >= maxPts || depth >= 16 || uB - uA <= 1e-12) {
-      out.push(pB);
-      return;
-    }
     const uM = (uA + uB) * 0.5;
     const pM = evalHomog(span, uM);
     const uQ1 = uA + (uB - uA) * 0.25;
@@ -490,6 +499,11 @@ function sampleNurbsAdaptive(e: SplineEntity, tolMm: number): Point2D[] {
     const d2 = dist(pM, pB);
     const speedSpike = chord > Math.max(targetErr * 4, 0.5) && Math.max(d1, d2) > 3.5 * Math.max(Math.min(d1, d2), 1e-6);
     if (err > targetErr || speedSpike) {
+      if (out.length >= maxPts || depth >= 18 || uB - uA <= 1e-12) {
+        if (err > targetErr) truncated = true;
+        out.push(pB);
+        return;
+      }
       subdivide(span, uA, pA, uM, pM, depth + 1);
       subdivide(span, uM, pM, uB, pB, depth + 1);
     } else {
@@ -516,7 +530,7 @@ function sampleNurbsAdaptive(e: SplineEntity, tolMm: number): Point2D[] {
       prevP = nextP;
     }
   }
-  return out;
+  return { pts: out, truncated };
 }
 
 function bulgeArcPoints(p1: Point2D, p2: Point2D, bulge: number, tolMm: number): Point2D[] {
@@ -549,7 +563,10 @@ function bulgeArcPoints(p1: Point2D, p2: Point2D, bulge: number, tolMm: number):
   return pts;
 }
 
-function sampleEntityPoints(e: CadEntity, tolMm = 0.05): { pts: Point2D[]; closed: boolean } {
+function sampleEntityPoints(
+  e: CadEntity,
+  tolMm = 0.05,
+): { pts: Point2D[]; closed: boolean; truncated?: boolean } {
   switch (e.type) {
     case 'line':
       return { pts: [e.p1, e.p2], closed: false };
@@ -602,15 +619,14 @@ function sampleEntityPoints(e: CadEntity, tolMm = 0.05): { pts: Point2D[]; close
     }
     case 'ellipse': {
       const maxR = Math.max(e.rx, e.ry, 1);
-      const sweep =
-        e.startAngle === undefined || e.endAngle === undefined
-          ? TWO_PI
-          : Math.min(TWO_PI, Math.abs(e.endAngle - e.startAngle));
-      const dTheta = 2 * Math.acos(Math.max(-1, Math.min(1, 1 - Math.max(tolMm, 0.005) / maxR)));
-      const steps = Math.max(32, Math.min(1024, Math.ceil(sweep / Math.max(dTheta, 0.004))));
-      const pts = getCachedEllipsePoints(e, steps);
+      const sweep = ellipseCcwSweep(e);
+      const ratio = Math.min(0.5, Math.max(1e-7, tolMm / Math.max(maxR, tolMm * 2)));
+      const dTheta = 2 * Math.acos(1 - ratio);
+      const steps = Math.max(32, Math.min(2048, Math.ceil(sweep / Math.max(dTheta, 0.002))));
+      const pts = getCachedEllipsePoints(e, steps).map((p) => ({ x: p.x, y: p.y }));
       const closed = isEllipseFullCircle(e);
-      return { pts: pts.map((p) => ({ x: p.x, y: p.y })), closed };
+      if (closed && pts.length > 3 && samePt(pts[0], pts[pts.length - 1], 1e-6)) pts.pop();
+      return { pts, closed };
     }
     case 'spline': {
       if (e.points.length < 2) return { pts: [], closed: false };
@@ -621,21 +637,30 @@ function sampleEntityPoints(e: CadEntity, tolMm = 0.05): { pts: Point2D[]; close
           e.weights.some((w) => Number.isFinite(w) && w > 1e-12 && Math.abs(w - 1) > 1e-6),
       );
       if (hasNonUnitWeights) {
-        const pts = sampleNurbsAdaptive(e, tolMm);
+        const res = sampleNurbsAdaptive(e, tolMm);
+        const pts = res.pts;
         const closed = Boolean(e.closed) || (pts.length >= 3 && samePt(pts[0], pts[pts.length - 1], 1e-3));
         if (closed && pts.length > 3 && samePt(pts[0], pts[pts.length - 1], 1e-3)) pts.pop();
-        return { pts, closed };
+        return { pts, closed, truncated: res.truncated };
       }
-      // Adapt spline sampling density to span size vs `tolMm` so larger-radius Bezier arcs (e.g. R=25..1000 mm)
-      // never exceed chord-sagitta tolerance during `fit-arcs`, while keeping coarse preview sampling fast!
+      // Adapt unweighted spline sampling density to span size vs `tolMm` without premature 128-seg cap,
+      // keeping uniform per-span spacing for compact smooth bi-arc fitting while falling back to adaptive
+      // Cox–de Boor subdivision if a gigantic span requires > 2048 steps!
       const bb = bboxOfPts(e.points);
       const diag = bb ? Math.hypot(bb.maxX - bb.minX, bb.maxY - bb.minY) : 0;
       const spans = Math.max(1, Math.ceil((e.points.length - 1) / Math.max(1, e.degree ?? 3)));
       const estSpanLen = diag / spans;
       const baseSteps = tolMm <= 0.02 ? 16 : tolMm <= 0.05 ? 12 : 8;
       const adaptiveSteps =
-        estSpanLen > 0 ? Math.ceil(Math.sqrt(estSpanLen / Math.max(tolMm, 0.005)) * 2.2) : baseSteps;
-      const segsPerSpan = Math.min(128, Math.max(baseSteps, adaptiveSteps));
+        estSpanLen > 0 ? Math.ceil(Math.sqrt(estSpanLen / Math.max(tolMm, 0.002)) * 2.5) : baseSteps;
+      if (e.mode === 'cv' && adaptiveSteps > 2048) {
+        const res = sampleNurbsAdaptive(e, tolMm);
+        const pts = res.pts;
+        const closed = Boolean(e.closed) || (pts.length >= 3 && samePt(pts[0], pts[pts.length - 1], 1e-3));
+        if (closed && pts.length > 3 && samePt(pts[0], pts[pts.length - 1], 1e-3)) pts.pop();
+        return { pts, closed, truncated: res.truncated };
+      }
+      const segsPerSpan = Math.min(2048, Math.max(baseSteps, adaptiveSteps));
       const raw = getCachedSplinePoints(e, segsPerSpan);
       const pts = raw.map((p) => ({ x: p.x, y: p.y }));
       const closed = Boolean(e.closed) || (pts.length >= 3 && samePt(pts[0], pts[pts.length - 1], 1e-3));
@@ -755,19 +780,71 @@ function pointToSegDist(p: Point2D, a: Point2D, b: Point2D): { d: number; closes
   return { d: dist(p, closest), closest };
 }
 
+function segCrossesOrOverlaps(a1: Point2D, a2: Point2D, b1: Point2D, b2: Point2D): boolean {
+  if (segIntersectPoint(a1, a2, b1, b2)) return true;
+  // Detect positive-length collinear overlap between non-adjacent edges (double-cut retrace within one contour)
+  const adx = a2.x - a1.x;
+  const ady = a2.y - a1.y;
+  const bdx = b2.x - b1.x;
+  const bdy = b2.y - b1.y;
+  const lenA = Math.hypot(adx, ady);
+  const lenB = Math.hypot(bdx, bdy);
+  if (lenA <= 1e-3 || lenB <= 1e-3) return false;
+  const ux = adx / lenA;
+  const uy = ady / lenA;
+  const vx = bdx / lenB;
+  const vy = bdy / lenB;
+  if (Math.abs(ux * vy - uy * vx) >= 0.014) return false;
+  const perp1 = -(b1.x - a1.x) * uy + (b1.y - a1.y) * ux;
+  const perp2 = -(b2.x - a1.x) * uy + (b2.y - a1.y) * ux;
+  if (Math.abs(perp1) > 1e-3 || Math.abs(perp2) > 1e-3) return false;
+  const s1 = (b1.x - a1.x) * ux + (b1.y - a1.y) * uy;
+  const s2 = (b2.x - a1.x) * ux + (b2.y - a1.y) * uy;
+  const lo = Math.max(0, Math.min(s1, s2));
+  const hi = Math.min(lenA, Math.max(s1, s2));
+  return hi - lo > 1e-3;
+}
+
 function checkSelfIntersection(
   pts: readonly Point2D[],
   closed: boolean,
 ): { hit: boolean; truncated: boolean } {
   const n = pts.length;
-  if (n < 4) return { hit: false, truncated: false };
+  if (n < 3) return { hit: false, truncated: false };
   const segCount = closed ? n : n - 1;
+
+  // 1. Check consecutive non-degenerate edges for positive-length 180° hairpin retraces (e.g. (0,0)->(10,0)->(5,0))
+  const nonDegSegs: Array<{ a: Point2D; b: Point2D; len: number; ux: number; uy: number }> = [];
+  for (let i = 0; i < segCount; i++) {
+    const a = pts[i];
+    const b = pts[(i + 1) % n];
+    const len = dist(a, b);
+    if (len > 1e-5) {
+      nonDegSegs.push({ a, b, len, ux: (b.x - a.x) / len, uy: (b.y - a.y) / len });
+    }
+  }
+  const adjPairs = closed ? nonDegSegs.length : nonDegSegs.length - 1;
+  for (let k = 0; k < adjPairs; k++) {
+    const s1 = nonDegSegs[k];
+    const s2 = nonDegSegs[(k + 1) % nonDegSegs.length];
+    if (Math.min(s1.len, s2.len) <= 1e-3) continue;
+    if (s1.ux * s2.ux + s1.uy * s2.uy < -0.9999) {
+      const shortSeg = s1.len <= s2.len ? s1 : s2;
+      const longSeg = s1.len <= s2.len ? s2 : s1;
+      const mid = { x: (shortSeg.a.x + shortSeg.b.x) * 0.5, y: (shortSeg.a.y + shortSeg.b.y) * 0.5 };
+      if (pointToSegDist(mid, longSeg.a, longSeg.b).d <= 1e-3) {
+        return { hit: true, truncated: false };
+      }
+    }
+  }
+
+  if (n < 4) return { hit: false, truncated: false };
   if (segCount <= 256) {
     for (let i = 0; i < segCount; i++) {
       const a1 = pts[i];
       const a2 = pts[(i + 1) % n];
-      const minAx = Math.min(a1.x, a2.x), maxAx = Math.max(a1.x, a2.x);
-      const minAy = Math.min(a1.y, a2.y), maxAy = Math.max(a1.y, a2.y);
+      const minAx = Math.min(a1.x, a2.x) - 1e-3, maxAx = Math.max(a1.x, a2.x) + 1e-3;
+      const minAy = Math.min(a1.y, a2.y) - 1e-3, maxAy = Math.max(a1.y, a2.y) + 1e-3;
       for (let j = i + 2; j < segCount; j++) {
         if (closed && i === 0 && j === segCount - 1) continue;
         const b1 = pts[j];
@@ -780,13 +857,13 @@ function checkSelfIntersection(
         ) {
           continue;
         }
-        if (segIntersectPoint(a1, a2, b1, b2)) return { hit: true, truncated: false };
+        if (segCrossesOrOverlaps(a1, a2, b1, b2)) return { hit: true, truncated: false };
       }
     }
     return { hit: false, truncated: false };
   }
 
-  // Exact full-edge spatial sweep (ZERO vertex truncation!): sweep along whichever axis (X or Y)
+  // 2. Exact full-edge spatial sweep (ZERO vertex truncation!): sweep along whichever axis (X or Y)
   // has tighter average segment span so dense 2,000..50,000+ vertex contours check in O(N log N)!
   const minX = new Float64Array(segCount);
   const maxX = new Float64Array(segCount);
@@ -822,9 +899,9 @@ function checkSelfIntersection(
   let pairTests = 0;
   for (let oi = 0; oi < segCount; oi++) {
     const i = order[oi];
-    const iPriMax = priMax[i];
-    const iSecMin = secMin[i];
-    const iSecMax = secMax[i];
+    const iPriMax = priMax[i] + 1e-3;
+    const iSecMin = secMin[i] - 1e-3;
+    const iSecMax = secMax[i] + 1e-3;
     const a1 = pts[i];
     const a2 = pts[(i + 1) % n];
     for (let oj = oi + 1; oj < segCount; oj++) {
@@ -836,7 +913,7 @@ function checkSelfIntersection(
       if (++pairTests > MAX_PAIR_TESTS) return { hit: false, truncated: true };
       const b1 = pts[j];
       const b2 = pts[(j + 1) % n];
-      if (segIntersectPoint(a1, a2, b1, b2)) return { hit: true, truncated: false };
+      if (segCrossesOrOverlaps(a1, a2, b1, b2)) return { hit: true, truncated: false };
     }
   }
   return { hit: false, truncated: false };
@@ -1598,7 +1675,7 @@ function optimizeEntityCurves(
   mode: AiLaserCurveMode,
   tolMm: number,
   minSegMm: number,
-): { entity: CadEntity; microRemoved: number; arcsFitted: number } {
+): { entity: CadEntity; microRemoved: number; arcsFitted: number; samplingTruncated?: boolean } {
   if (e.type === 'circle' || e.type === 'arc' || e.type === 'line') {
     return { entity: e, microRemoved: 0, arcsFitted: 0 };
   }
@@ -1671,7 +1748,7 @@ function optimizeEntityCurves(
 
   const isParametricCurve = e.type === 'spline' || e.type === 'ellipse';
   const sampled = sampleEntityPoints(e, isParametricCurve ? Math.min(0.01, tolMm * 0.25) : Math.max(0.01, tolMm * 0.5));
-  if (sampled.pts.length < 2) return { entity: e, microRemoved: 0, arcsFitted: 0 };
+  if (sampled.pts.length < 2) return { entity: e, microRemoved: 0, arcsFitted: 0, samplingTruncated: sampled.truncated };
 
   const cleaned = cleanMicroSegments(sampled.pts, sampled.closed, minSegMm);
   const fitted = fitSmoothArcsToPoints(cleaned.pts, sampled.closed, isParametricCurve ? tolMm * 0.75 : tolMm);
@@ -1697,6 +1774,7 @@ function optimizeEntityCurves(
       },
       microRemoved: cleaned.removed,
       arcsFitted: 1,
+      samplingTruncated: sampled.truncated,
     };
   }
 
@@ -1710,6 +1788,7 @@ function optimizeEntityCurves(
       },
       microRemoved: cleaned.removed,
       arcsFitted: 0,
+      samplingTruncated: sampled.truncated,
     };
   }
 
@@ -1724,10 +1803,11 @@ function optimizeEntityCurves(
       },
       microRemoved: cleaned.removed,
       arcsFitted: fitted.arcCount,
+      samplingTruncated: sampled.truncated,
     };
   }
 
-  return { entity: e, microRemoved: cleaned.removed, arcsFitted: 0 };
+  return { entity: e, microRemoved: cleaned.removed, arcsFitted: 0, samplingTruncated: sampled.truncated };
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -1867,21 +1947,23 @@ function joinOpenEntities(
     if (dist(nextB, prevA) <= arcDupTol && dist(segMidpoint(prevA, prevB), segMidpoint(nextA, nextB)) <= arcDupTol) {
       return true;
     }
-    const ptOnBulgeArc = (p: Point2D, a: PolylineVertex, b: PolylineVertex): boolean => {
+    const arcParams = (a: PolylineVertex, b: PolylineVertex) => {
       const bulge = a.bulge ?? 0;
       const chord = dist(a, b);
-      if (Math.abs(bulge) < 1e-6 || chord < 1e-6) return false;
+      if (Math.abs(bulge) < 1e-6 || chord < 1e-6) return null;
       const theta = 4 * Math.atan(bulge);
       const sinHalf = Math.sin(Math.abs(theta) * 0.5);
-      if (sinHalf < 1e-7) return false;
+      if (sinHalf < 1e-7) return null;
       const r = chord / (2 * sinHalf);
       const ux = (b.x - a.x) / chord;
       const uy = (b.y - a.y) / chord;
       const apothem = (chord * 0.5) * ((1 - bulge * bulge) / (2 * bulge));
       const cx = (a.x + b.x) * 0.5 - uy * apothem;
       const cy = (a.y + b.y) * 0.5 + ux * apothem;
-      if (Math.abs(Math.hypot(p.x - cx, p.y - cy) - r) > arcDupTol) return false;
       const a0 = Math.atan2(a.y - cy, a.x - cx);
+      return { cx, cy, r, a0, theta };
+    };
+    const ptInArcSweep = (p: Point2D, cx: number, cy: number, a0: number, theta: number): boolean => {
       let rel = Math.atan2(p.y - cy, p.x - cx) - a0;
       if (theta > 0) {
         while (rel < -1e-4) rel += TWO_PI;
@@ -1891,6 +1973,33 @@ function joinOpenEntities(
       while (rel > 1e-4) rel -= TWO_PI;
       while (rel <= -TWO_PI + 1e-4) rel += TWO_PI;
       return rel <= 1e-4 && rel >= theta - 1e-4;
+    };
+    const ptOnBulgeArc = (p: Point2D, a: PolylineVertex, b: PolylineVertex): boolean => {
+      const ap = arcParams(a, b);
+      if (!ap) return false;
+      if (Math.abs(Math.hypot(p.x - ap.cx, p.y - ap.cy) - ap.r) > arcDupTol) return false;
+      return ptInArcSweep(p, ap.cx, ap.cy, ap.a0, ap.theta);
+    };
+    const chordInscribedOnBulgeArc = (
+      sStart: PolylineVertex,
+      sEnd: PolylineVertex,
+      arcA: PolylineVertex,
+      arcB: PolylineVertex,
+      farEnd: PolylineVertex,
+      otherArcEnd: PolylineVertex,
+    ): boolean => {
+      // If `farEnd` matches `otherArcEnd`, this single straight chord spans the entire arc (a valid D-shape /
+      // circular segment whose sagitta > arcDupTol, since sagitta <= arcDupTol was already rejected above!).
+      if (dist(farEnd, otherArcEnd) <= arcDupTol) return false;
+      const ap = arcParams(arcA, arcB);
+      if (!ap) return false;
+      const chordLen = dist(sStart, sEnd);
+      if (chordLen < 1e-6 || chordLen > ap.r * 0.6) return false;
+      if (!ptOnBulgeArc(farEnd, arcA, arcB)) return false;
+      const mid = { x: (sStart.x + sEnd.x) * 0.5, y: (sStart.y + sEnd.y) * 0.5 };
+      if (!ptInArcSweep(mid, ap.cx, ap.cy, ap.a0, ap.theta)) return false;
+      const expectedMidR = Math.sqrt(Math.max(0, ap.r * ap.r - (chordLen * 0.5) * (chordLen * 0.5)));
+      return Math.abs(Math.hypot(mid.x - ap.cx, mid.y - ap.cy) - expectedMidR) <= arcDupTol;
     };
     const tIn = segTangent(prevA, prevB, true);
     const tOut = segTangent(nextA, nextB, false);
@@ -1909,15 +2018,14 @@ function joinOpenEntities(
       }
       return false;
     }
-    // Mixed (bulged, straight) or (straight, bulged): catch sampled Polyline/Spline chords retracing a native Arc!
-    if (dot <= -0.99) {
+    // Mixed (bulged, straight) or (straight, bulged): catch both fine & coarse inscribed Polyline/Spline chords
+    // retracing a native Arc while preserving valid D-shapes / shallow circular segments!
+    if (dot <= -0.95) {
       if (bPrev >= 1e-6 && bNext < 1e-6) {
-        const mNext = { x: (nextA.x + nextB.x) * 0.5, y: (nextA.y + nextB.y) * 0.5 };
-        return ptOnBulgeArc(mNext, prevA, prevB) && ptOnBulgeArc(nextB, prevA, prevB);
+        return chordInscribedOnBulgeArc(nextA, nextB, prevA, prevB, nextB, prevA);
       }
       if (bPrev < 1e-6 && bNext >= 1e-6) {
-        const mPrev = { x: (prevA.x + prevB.x) * 0.5, y: (prevA.y + prevB.y) * 0.5 };
-        return ptOnBulgeArc(mPrev, nextA, nextB) && ptOnBulgeArc(prevA, nextA, nextB);
+        return chordInscribedOnBulgeArc(prevA, prevB, nextA, nextB, prevA, nextB);
       }
     }
     return false;
@@ -3622,7 +3730,7 @@ export function prepareAiForLaser(
   let selfIntersectionsBefore = 0;
   for (const item of cutClosed) {
     const s = sampleEntityPoints(item.entity, Math.max(0.05, sampleTol));
-    if (s.closed && s.pts.length >= 4 && hasSelfIntersection(s.pts, true)) selfIntersectionsBefore++;
+    if (s.closed && s.pts.length >= 3 && hasSelfIntersection(s.pts, true)) selfIntersectionsBefore++;
   }
   const floatingIslandsBefore = beforeLoops.filter((r) => r.depth >= 2 && r.depth % 2 === 0).length;
   const crossingPoints: Point2D[] = [];
@@ -3724,25 +3832,51 @@ export function prepareAiForLaser(
     // Sample curves at <= 0.01 mm chordal sagitta so arc/circle discretizations stay strictly within the 0.05 mm
     // coverage tolerance across practical radii (up to R = 2000+ mm) regardless of `curveToleranceMm`!
     const covSampleTol = Math.min(0.01, sampleTol);
-    const boundaryPaths: Array<{ pts: Point2D[]; closed: boolean; bbox: BBox | null; ownerOpenIdx: number; len: number }> = [];
+    const boundaryPaths: Array<{
+      pts: Point2D[];
+      closed: boolean;
+      bbox: BBox | null;
+      ownerOpenIdx: number;
+      len: number;
+      isCurved: boolean;
+    }> = [];
     for (const c of cutClosed) {
       const s = sampleEntityPoints(c.entity, covSampleTol);
-      boundaryPaths.push({ pts: s.pts, closed: true, bbox: bboxOfPts(s.pts), ownerOpenIdx: -1, len: Infinity });
+      const isCurved =
+        c.entity.type === 'spline' ||
+        c.entity.type === 'circle' ||
+        c.entity.type === 'arc' ||
+        c.entity.type === 'ellipse' ||
+        (c.entity.type === 'polyline' && s.pts.length >= 12);
+      boundaryPaths.push({ pts: s.pts, closed: true, bbox: bboxOfPts(s.pts), ownerOpenIdx: -1, len: Infinity, isCurved });
     }
     const openSampled = cutOpen.map((o, idx) => {
       const s = sampleEntityPoints(o.entity, covSampleTol);
       const len = polylinePerimeter(s.pts, false);
       const bb = bboxOfPts(s.pts);
-      boundaryPaths.push({ pts: s.pts, closed: false, bbox: bb, ownerOpenIdx: idx, len });
+      const isCurved =
+        o.entity.type === 'spline' ||
+        o.entity.type === 'arc' ||
+        o.entity.type === 'ellipse' ||
+        (o.entity.type === 'polyline' && s.pts.length >= 12);
+      boundaryPaths.push({ pts: s.pts, closed: false, bbox: bb, ownerOpenIdx: idx, len, isCurved });
       return { pts: s.pts, len, bbox: bb };
     });
     const droppedOpen = new Uint8Array(cutOpen.length);
-    const isSegCovered = (p: Point2D, q: Point2D, selfOpenIdx: number, selfLen: number, tol = 0.05): boolean => {
+    const isSegCovered = (
+      p: Point2D,
+      q: Point2D,
+      selfOpenIdx: number,
+      selfLen: number,
+      baseTol = 0.05,
+      curvedHostTol = baseTol,
+    ): boolean => {
       const segLen = Math.hypot(q.x - p.x, q.y - p.y);
-      const minX = Math.min(p.x, q.x) - tol;
-      const maxX = Math.max(p.x, q.x) + tol;
-      const minY = Math.min(p.y, q.y) - tol;
-      const maxY = Math.max(p.y, q.y) + tol;
+      const maxTol = Math.max(baseTol, curvedHostTol);
+      const minX = Math.min(p.x, q.x) - maxTol;
+      const maxX = Math.max(p.x, q.x) + maxTol;
+      const minY = Math.min(p.y, q.y) - maxTol;
+      const maxY = Math.max(p.y, q.y) + maxTol;
       const eligible = (bp: typeof boundaryPaths[number]): boolean => {
         if (!bp.bbox || bp.bbox.maxX < minX || bp.bbox.minX > maxX || bp.bbox.maxY < minY || bp.bbox.minY > maxY) return false;
         if (bp.ownerOpenIdx === selfOpenIdx) return false;
@@ -3758,6 +3892,7 @@ export function prepareAiForLaser(
       if (segLen <= 1e-5) {
         for (const bp of boundaryPaths) {
           if (!eligible(bp)) continue;
+          const tol = bp.isCurved ? curvedHostTol : baseTol;
           const n = bp.pts.length;
           const segCount = bp.closed ? n : n - 1;
           for (let k = 0; k < segCount; k++) {
@@ -3771,6 +3906,7 @@ export function prepareAiForLaser(
       const intervals: Array<[number, number]> = [];
       for (const bp of boundaryPaths) {
         if (!eligible(bp)) continue;
+        const tol = bp.isCurved ? curvedHostTol : baseTol;
         const n = bp.pts.length;
         const segCount = bp.closed ? n : n - 1;
         for (let k = 0; k < segCount; k++) {
@@ -3825,13 +3961,16 @@ export function prepareAiForLaser(
       const item = cutOpen[oi];
       const { pts, len, bbox } = openSampled[oi];
       if (pts.length >= 2) {
-        // For cubic-Bezier splines (whose standard quarter-circle deviates by 0.027% of R), allow up to
-        // `0.0003 * bboxDiag` (capped at 0.10 mm) while keeping lines, arcs & polylines strictly at 0.05 mm!
+        // Symmetrically allow up to `0.0003 * bboxDiag` (capped at 0.10 mm) for cubic-Bezier quarter-circle
+        // approximation error (`0.027% * R`) whether the open duplicate is a spline OR a native arc lying on a
+        // curved spline/polyline host, while keeping straight line-vs-line tolerances strictly at 0.05 mm!
         const bbDiag = bbox ? Math.hypot(bbox.maxX - bbox.minX, bbox.maxY - bbox.minY) : 0;
-        const covTol = item.entity.type === 'spline' ? Math.max(0.05, Math.min(0.1, bbDiag * 0.0003)) : 0.05;
+        const bezTol = Math.max(0.05, Math.min(0.1, bbDiag * 0.0003));
+        const baseTol = item.entity.type === 'spline' ? bezTol : 0.05;
+        const curvedHostTol = item.entity.type === 'spline' || item.entity.type === 'arc' ? bezTol : 0.05;
         let allCovered = true;
         for (let k = 0; k < pts.length - 1; k++) {
-          if (!isSegCovered(pts[k], pts[k + 1], oi, len, covTol)) {
+          if (!isSegCovered(pts[k], pts[k + 1], oi, len, baseTol, curvedHostTol)) {
             allCovered = false;
             break;
           }
@@ -4027,7 +4166,7 @@ export function prepareAiForLaser(
     const repaired: Array<{ entity: CadEntity; sourceLayer: string }> = [];
     for (const item of cutClosed) {
       const s = sampleEntityPoints(item.entity, sampleTol);
-      if (s.closed && s.pts.length >= 4 && hasSelfIntersection(s.pts, true)) {
+      if (s.closed && s.pts.length >= 3 && hasSelfIntersection(s.pts, true)) {
         const fixedLoops = booleanLoops2D([s.pts], [], 'union');
         if (fixedLoops.length > 0) {
           selfIntersectionsRepaired++;
@@ -4390,11 +4529,13 @@ export function prepareAiForLaser(
   // 9. Curve Optimization (Smooth Tangent Arc Fitting & Micro-Segment Cleanup)
   let microSegmentsRemoved = 0;
   let arcsFitted = 0;
+  let curveSamplingTruncated = false;
   const optCutClosed: Array<{ entity: CadEntity; sourceLayer: string }> = [];
   for (const item of cutClosed) {
     const r = optimizeEntityCurves(item.entity, options.curveMode, options.curveToleranceMm, options.removeMicroSegmentsMm);
     microSegmentsRemoved += r.microRemoved;
     arcsFitted += r.arcsFitted;
+    if (r.samplingTruncated) curveSamplingTruncated = true;
     optCutClosed.push({ entity: styleEntityForRole(r.entity, 'cut'), sourceLayer: item.sourceLayer });
   }
   const optCutOpen: CadEntity[] = [];
@@ -4402,6 +4543,7 @@ export function prepareAiForLaser(
     const r = optimizeEntityCurves(item.entity, options.curveMode, options.curveToleranceMm, options.removeMicroSegmentsMm);
     microSegmentsRemoved += r.microRemoved;
     arcsFitted += r.arcsFitted;
+    if (r.samplingTruncated) curveSamplingTruncated = true;
     optCutOpen.push(styleEntityForRole(r.entity, 'cut'));
   }
   const optScore: CadEntity[] = [];
@@ -4409,6 +4551,7 @@ export function prepareAiForLaser(
     const r = optimizeEntityCurves(e, options.curveMode, options.curveToleranceMm, options.removeMicroSegmentsMm);
     microSegmentsRemoved += r.microRemoved;
     arcsFitted += r.arcsFitted;
+    if (r.samplingTruncated) curveSamplingTruncated = true;
     optScore.push(styleEntityForRole(r.entity, 'score'));
   }
   const optEngrave: CadEntity[] = [];
@@ -4416,6 +4559,7 @@ export function prepareAiForLaser(
     const r = optimizeEntityCurves(e, options.curveMode, options.curveToleranceMm, options.removeMicroSegmentsMm);
     microSegmentsRemoved += r.microRemoved;
     arcsFitted += r.arcsFitted;
+    if (r.samplingTruncated) curveSamplingTruncated = true;
     optEngrave.push(styleEntityForRole(r.entity, 'engrave'));
   }
 
@@ -4443,7 +4587,8 @@ export function prepareAiForLaser(
   let qaIncomplete = false;
   for (const item of optCutClosed) {
     const s = sampleEntityPoints(item.entity, Math.max(0.05, sampleTol));
-    if (s.closed && s.pts.length >= 4) {
+    if (s.truncated) curveSamplingTruncated = true;
+    if (s.closed && s.pts.length >= 3) {
       const sx = checkSelfIntersection(s.pts, true);
       if (sx.hit) selfIntersectionsAfter++;
       if (sx.truncated) qaIncomplete = true;
@@ -4793,6 +4938,13 @@ export function prepareAiForLaser(
         : 'Self-intersection QA exceeded the pair-check budget on an extremely dense contour — inspect manually before cutting.',
     );
   }
+  if (curveSamplingTruncated) {
+    warnings.push(
+      da
+        ? 'Kurveinddelingen ramte punktbudgettet på en ekstremt kompleks NURBS-kurve — gennemgå tolerance eller brug Exact-tilstand.'
+        : 'Adaptive curve subdivision reached its point/depth budget on an extremely complex NURBS curve — inspect tolerance or export in Exact mode.',
+    );
+  }
 
   const ready =
     cutEntities.length > 0 &&
@@ -4800,7 +4952,8 @@ export function prepareAiForLaser(
     selfIntersectionsAfter === 0 &&
     crossingsAfter === 0 &&
     floatingIslandsAfter === 0 &&
-    !qaIncomplete;
+    !qaIncomplete &&
+    !curveSamplingTruncated;
 
   return {
     units: 'mm',
@@ -5032,9 +5185,10 @@ export function writeAiLaserDxfR12(result: AiLaserResult): string {
     } else if (e.type === 'polyline') {
       writePolyline(e.layer, aci, e.vertices, Boolean(e.closed));
     } else {
-      // Spline / Ellipse fallback in R12 -> smooth fitted arcs at curveToleranceMm
-      const sampled = sampleEntityPoints(e, Math.max(0.02, result.options.curveToleranceMm * 0.5));
-      const fitted = fitSmoothArcsToPoints(sampled.pts, sampled.closed, result.options.curveToleranceMm);
+      // Spline / Ellipse fallback in R12 -> triangle-inequality sampling/fitting budget within curveToleranceMm
+      const tol = Math.max(0.005, result.options.curveToleranceMm);
+      const sampled = sampleEntityPoints(e, Math.min(0.01, tol * 0.25));
+      const fitted = fitSmoothArcsToPoints(sampled.pts, sampled.closed, tol * 0.75);
       if (fitted.circle) {
         p(0, 'CIRCLE');
         p(8, e.layer);
@@ -5071,7 +5225,7 @@ export function writeAiLaserSvg(result: AiLaserResult, name = 'laser_ready'): st
   const renderGroup = (id: string, stroke: string, entities: readonly CadEntity[]): string => {
     if (entities.length === 0) return '';
     const paths = entities
-      .map((e) => entityToPreviewD(e, Math.max(0.02, result.options.curveToleranceMm)))
+      .map((e) => entityToPreviewD(e, Math.max(0.005, result.options.curveToleranceMm)))
       .filter(Boolean)
       .map((d) => `    <path d="${d}" />`)
       .join('\n');
