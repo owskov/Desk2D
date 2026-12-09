@@ -4,9 +4,57 @@
     "url": "https://www.youtube.com/channel/UCePlCw9bOBNfLISWrZNSdoQ",
     "handle": "Desk2D"
   },
+  "categories": [
+    {
+      "id": "start",
+      "en": {
+        "label": "Get started"
+      },
+      "da": {
+        "label": "Kom i gang"
+      }
+    },
+    {
+      "id": "drafting",
+      "en": {
+        "label": "Draw & edit"
+      },
+      "da": {
+        "label": "Tegn & redigér"
+      }
+    },
+    {
+      "id": "files",
+      "en": {
+        "label": "Files, sheets & print"
+      },
+      "da": {
+        "label": "Filer, ark & print"
+      }
+    },
+    {
+      "id": "laser",
+      "en": {
+        "label": "Laser & CNC"
+      },
+      "da": {
+        "label": "Laser & CNC"
+      }
+    },
+    {
+      "id": "blocks",
+      "en": {
+        "label": "Blocks, symbols & automation"
+      },
+      "da": {
+        "label": "Blokke, symboler & teknik"
+      }
+    }
+  ],
   "videos": [
     {
       "id": "tour-3min",
+      "category": "start",
       "featured": true,
       "status": "live",
       "youtubeId": "t9zdJVr1UDM",
@@ -15,7 +63,12 @@
       "posterSm": "/media/yt-p2-tour-640.webp",
       "posterW": 1280,
       "posterH": 720,
-      "commands": ["ZOOM", "DIST", "LAYER", "PLOT"],
+      "commands": [
+        "ZOOM",
+        "DIST",
+        "LAYER",
+        "PLOT"
+      ],
       "en": {
         "kicker": "Walkthrough · 3 min",
         "langBadge": "Audio + subtitles in 7 languages",
@@ -31,6 +84,7 @@
     },
     {
       "id": "minute-measure",
+      "category": "start",
       "featured": false,
       "status": "live",
       "youtubeId": "o_5sOKjqwM4",
@@ -39,7 +93,10 @@
       "posterSm": "/media/yt-p2-measure-640.webp",
       "posterW": 1280,
       "posterH": 720,
-      "commands": ["DIST", "AREA"],
+      "commands": [
+        "DIST",
+        "AREA"
+      ],
       "en": {
         "kicker": "Desk2D in 1 Minute",
         "langBadge": "Audio + subtitles in 7 languages",
@@ -55,7 +112,9 @@
     },
     {
       "id": "minute-layers",
+      "category": "start",
       "featured": false,
+      "homePick": true,
       "status": "live",
       "youtubeId": "RWMJrz0yROQ",
       "duration": "0:58",
@@ -63,7 +122,11 @@
       "posterSm": "/media/yt-p2-layers-640.webp",
       "posterW": 1280,
       "posterH": 720,
-      "commands": ["LAYER", "LAYISO", "LAYON"],
+      "commands": [
+        "LAYER",
+        "LAYISO",
+        "LAYON"
+      ],
       "en": {
         "kicker": "Desk2D in 1 Minute",
         "langBadge": "Audio + subtitles in 7 languages",
@@ -79,7 +142,9 @@
     },
     {
       "id": "minute-pdf",
+      "category": "start",
       "featured": false,
+      "homePick": true,
       "status": "live",
       "youtubeId": "dQfaq_3Ba5E",
       "duration": "0:53",
@@ -87,7 +152,9 @@
       "posterSm": "/media/yt-p2-pdf-640.webp",
       "posterW": 1280,
       "posterH": 720,
-      "commands": ["PLOT"],
+      "commands": [
+        "PLOT"
+      ],
       "en": {
         "kicker": "Desk2D in 1 Minute",
         "langBadge": "Audio + subtitles in 7 languages",
@@ -103,6 +170,7 @@
     },
     {
       "id": "minute-draw",
+      "category": "start",
       "featured": false,
       "status": "live",
       "youtubeId": "pz9kJ7OvT1Y",
@@ -111,7 +179,11 @@
       "posterSm": "/media/yt-p3-draw-640.webp",
       "posterW": 1280,
       "posterH": 720,
-      "commands": ["LINE", "RECTANG", "ORTHO"],
+      "commands": [
+        "LINE",
+        "RECTANG",
+        "ORTHO"
+      ],
       "en": {
         "kicker": "Desk2D in 1 Minute",
         "langBadge": "Audio + subtitles in 9 languages",
@@ -127,6 +199,7 @@
     },
     {
       "id": "minute-offset",
+      "category": "drafting",
       "featured": false,
       "status": "live",
       "youtubeId": "j__HG4Vzi38",
@@ -135,7 +208,11 @@
       "posterSm": "/media/yt-p3-offset-640.webp",
       "posterW": 1280,
       "posterH": 720,
-      "commands": ["OFFSET", "TRIM", "FILLET"],
+      "commands": [
+        "OFFSET",
+        "TRIM",
+        "FILLET"
+      ],
       "en": {
         "kicker": "Desk2D in 1 Minute",
         "langBadge": "Audio + subtitles in 9 languages",
@@ -151,6 +228,7 @@
     },
     {
       "id": "minute-dims",
+      "category": "drafting",
       "featured": false,
       "status": "live",
       "youtubeId": "kokmCcOwVBE",
@@ -159,7 +237,11 @@
       "posterSm": "/media/yt-p3-dims-640.webp",
       "posterW": 1280,
       "posterH": 720,
-      "commands": ["DIMLINEAR", "DIMCONTINUE", "DIMRADIUS"],
+      "commands": [
+        "DIMLINEAR",
+        "DIMCONTINUE",
+        "DIMRADIUS"
+      ],
       "en": {
         "kicker": "Desk2D in 1 Minute",
         "langBadge": "Audio + subtitles in 9 languages",
@@ -175,6 +257,7 @@
     },
     {
       "id": "minute-hatch",
+      "category": "drafting",
       "featured": false,
       "status": "live",
       "youtubeId": "Cisl8KEqXts",
@@ -183,7 +266,11 @@
       "posterSm": "/media/yt-p3-hatch-640.webp",
       "posterW": 1280,
       "posterH": 720,
-      "commands": ["HATCH", "HATCHLEAKS", "HPGAPTOL"],
+      "commands": [
+        "HATCH",
+        "HATCHLEAKS",
+        "HPGAPTOL"
+      ],
       "en": {
         "kicker": "Desk2D in 1 Minute",
         "langBadge": "Audio + subtitles in 9 languages",
@@ -199,6 +286,7 @@
     },
     {
       "id": "minute-text",
+      "category": "drafting",
       "featured": false,
       "status": "live",
       "youtubeId": "olj2caqg0Ro",
@@ -207,7 +295,11 @@
       "posterSm": "/media/yt-p3-text-640.webp",
       "posterW": 1280,
       "posterH": 720,
-      "commands": ["TEXT", "MTEXT", "LEADER"],
+      "commands": [
+        "TEXT",
+        "MTEXT",
+        "LEADER"
+      ],
       "en": {
         "kicker": "Desk2D in 1 Minute",
         "langBadge": "Audio + subtitles in 9 languages",
@@ -223,6 +315,7 @@
     },
     {
       "id": "minute-blocks",
+      "category": "blocks",
       "featured": false,
       "status": "live",
       "youtubeId": "UfzADXPnh0k",
@@ -231,7 +324,10 @@
       "posterSm": "/media/yt-p3-blocks-640.webp",
       "posterW": 1280,
       "posterH": 720,
-      "commands": ["BLOCK", "INSERT"],
+      "commands": [
+        "BLOCK",
+        "INSERT"
+      ],
       "en": {
         "kicker": "Desk2D in 1 Minute",
         "langBadge": "Audio + subtitles in 9 languages",
@@ -247,6 +343,7 @@
     },
     {
       "id": "minute-copy",
+      "category": "drafting",
       "featured": false,
       "status": "live",
       "youtubeId": "4NAnLGkWSUY",
@@ -255,7 +352,11 @@
       "posterSm": "/media/yt-p3-copy-640.webp",
       "posterW": 1280,
       "posterH": 720,
-      "commands": ["COPY", "MIRROR", "ARRAY"],
+      "commands": [
+        "COPY",
+        "MIRROR",
+        "ARRAY"
+      ],
       "en": {
         "kicker": "Desk2D in 1 Minute",
         "langBadge": "Audio + subtitles in 9 languages",
@@ -271,6 +372,7 @@
     },
     {
       "id": "minute-pdfimport",
+      "category": "files",
       "featured": false,
       "status": "live",
       "youtubeId": "TPmxK9-r2f0",
@@ -279,7 +381,11 @@
       "posterSm": "/media/yt-p3-pdfimport-640.webp",
       "posterW": 1280,
       "posterH": 720,
-      "commands": ["PDFIMPORT", "SCALE", "DIST"],
+      "commands": [
+        "PDFIMPORT",
+        "SCALE",
+        "DIST"
+      ],
       "en": {
         "kicker": "Desk2D in 1 Minute",
         "langBadge": "Audio + subtitles in 9 languages",
@@ -295,6 +401,7 @@
     },
     {
       "id": "minute-export",
+      "category": "files",
       "featured": false,
       "status": "live",
       "youtubeId": "vtm8GZ7QNQc",
@@ -303,7 +410,11 @@
       "posterSm": "/media/yt-p3-export-640.webp",
       "posterW": 1280,
       "posterH": 720,
-      "commands": ["DWGOUT", "DXFOUT", "SVGOUT"],
+      "commands": [
+        "DWGOUT",
+        "DXFOUT",
+        "SVGOUT"
+      ],
       "en": {
         "kicker": "Desk2D in 1 Minute",
         "langBadge": "Audio + subtitles in 9 languages",
@@ -319,6 +430,7 @@
     },
     {
       "id": "minute-image",
+      "category": "files",
       "featured": false,
       "status": "live",
       "youtubeId": "nhuVwckxpVg",
@@ -327,7 +439,11 @@
       "posterSm": "/media/yt-p3-image-640.webp",
       "posterW": 1280,
       "posterH": 720,
-      "commands": ["IMAGEATTACH", "IMAGECLIP", "IMAGETRACE"],
+      "commands": [
+        "IMAGEATTACH",
+        "IMAGECLIP",
+        "IMAGETRACE"
+      ],
       "en": {
         "kicker": "Desk2D in 1 Minute",
         "langBadge": "Audio + subtitles in 9 languages",
@@ -343,6 +459,7 @@
     },
     {
       "id": "minute-props",
+      "category": "drafting",
       "featured": false,
       "status": "live",
       "youtubeId": "xdOULM6c6kw",
@@ -351,7 +468,11 @@
       "posterSm": "/media/yt-p3-props-640.webp",
       "posterW": 1280,
       "posterH": 720,
-      "commands": ["QSELECT", "PROPERTIES", "MATCHPROP"],
+      "commands": [
+        "QSELECT",
+        "PROPERTIES",
+        "MATCHPROP"
+      ],
       "en": {
         "kicker": "Desk2D in 1 Minute",
         "langBadge": "Audio + subtitles in 9 languages",
@@ -367,6 +488,7 @@
     },
     {
       "id": "minute-parts",
+      "category": "blocks",
       "featured": false,
       "status": "live",
       "youtubeId": "jI2ZZsNhxzI",
@@ -375,7 +497,11 @@
       "posterSm": "/media/yt-p3-parts-640.webp",
       "posterW": 1280,
       "posterH": 720,
-      "commands": ["STDPART", "INSERT", "GEAR"],
+      "commands": [
+        "STDPART",
+        "INSERT",
+        "GEAR"
+      ],
       "en": {
         "kicker": "Desk2D in 1 Minute",
         "langBadge": "Audio + subtitles in 9 languages",
@@ -391,6 +517,7 @@
     },
     {
       "id": "minute-edit",
+      "category": "drafting",
       "featured": false,
       "status": "live",
       "youtubeId": "_UsK6ieMLTo",
@@ -399,7 +526,11 @@
       "posterSm": "/media/yt-p3-edit-640.webp",
       "posterW": 1280,
       "posterH": 720,
-      "commands": ["STRETCH", "SCALE", "ALIGN"],
+      "commands": [
+        "STRETCH",
+        "SCALE",
+        "ALIGN"
+      ],
       "en": {
         "kicker": "Desk2D in 1 Minute",
         "langBadge": "Audio + subtitles in 9 languages",
@@ -415,6 +546,7 @@
     },
     {
       "id": "minute-markup",
+      "category": "drafting",
       "featured": false,
       "status": "live",
       "youtubeId": "3L2aGrB7vlw",
@@ -423,7 +555,11 @@
       "posterSm": "/media/yt-p3-markup-640.webp",
       "posterW": 1280,
       "posterH": 720,
-      "commands": ["REVCLOUD", "LEADER", "TEXT"],
+      "commands": [
+        "REVCLOUD",
+        "LEADER",
+        "TEXT"
+      ],
       "en": {
         "kicker": "Desk2D in 1 Minute",
         "langBadge": "Audio + subtitles in 9 languages",
@@ -439,6 +575,7 @@
     },
     {
       "id": "minute-tiles",
+      "category": "files",
       "featured": false,
       "status": "live",
       "youtubeId": "O0iTR0WC3MI",
@@ -447,7 +584,9 @@
       "posterSm": "/media/yt-p3-tiles-640.webp",
       "posterW": 1280,
       "posterH": 720,
-      "commands": ["TILEDPLOT"],
+      "commands": [
+        "TILEDPLOT"
+      ],
       "en": {
         "kicker": "Desk2D in 1 Minute",
         "langBadge": "Audio + subtitles in 9 languages",
@@ -463,6 +602,7 @@
     },
     {
       "id": "minute-polyline",
+      "category": "drafting",
       "featured": false,
       "status": "live",
       "youtubeId": "fYkc6ybtejE",
@@ -471,7 +611,11 @@
       "posterSm": "/media/yt-p3-polyline-640.webp",
       "posterW": 1280,
       "posterH": 720,
-      "commands": ["JOIN", "BREAK", "PEDIT"],
+      "commands": [
+        "JOIN",
+        "BREAK",
+        "PEDIT"
+      ],
       "en": {
         "kicker": "Desk2D in 1 Minute",
         "langBadge": "Audio + subtitles in 9 languages",
@@ -487,6 +631,7 @@
     },
     {
       "id": "minute-select",
+      "category": "start",
       "featured": false,
       "status": "live",
       "youtubeId": "O05AfnsXMxk",
@@ -495,7 +640,11 @@
       "posterSm": "/media/yt-p3-select-640.webp",
       "posterW": 1280,
       "posterH": 720,
-      "commands": ["QSELECT", "ISOLATEOBJECTS", "UNISOLATEOBJECTS"],
+      "commands": [
+        "QSELECT",
+        "ISOLATEOBJECTS",
+        "UNISOLATEOBJECTS"
+      ],
       "en": {
         "kicker": "Desk2D in 1 Minute",
         "langBadge": "Audio + subtitles in 9 languages",
@@ -511,6 +660,7 @@
     },
     {
       "id": "minute-points",
+      "category": "files",
       "featured": false,
       "status": "live",
       "youtubeId": "o3lx-QYJWbY",
@@ -519,7 +669,11 @@
       "posterSm": "/media/yt-p3-points-640.webp",
       "posterW": 1280,
       "posterH": 720,
-      "commands": ["IMPORTPOINTS", "PLINE", "POINT"],
+      "commands": [
+        "IMPORTPOINTS",
+        "PLINE",
+        "POINT"
+      ],
       "en": {
         "kicker": "Desk2D in 1 Minute",
         "langBadge": "Audio + subtitles in 9 languages",
@@ -535,6 +689,7 @@
     },
     {
       "id": "minute-units",
+      "category": "start",
       "featured": false,
       "status": "live",
       "youtubeId": "WMIkfPW6ykw",
@@ -543,7 +698,11 @@
       "posterSm": "/media/yt-p3-units-640.webp",
       "posterW": 1280,
       "posterH": 720,
-      "commands": ["UNITS", "UNITSWITCH", "CAL"],
+      "commands": [
+        "UNITS",
+        "UNITSWITCH",
+        "CAL"
+      ],
       "en": {
         "kicker": "Desk2D in 1 Minute",
         "langBadge": "Audio + subtitles in 9 languages",
@@ -559,7 +718,9 @@
     },
     {
       "id": "minute-nest",
+      "category": "laser",
       "featured": false,
+      "homePick": true,
       "status": "live",
       "youtubeId": "8DKKBvDAEdM",
       "duration": "1:12",
@@ -567,7 +728,9 @@
       "posterSm": "/media/yt-p3-nest-640.webp",
       "posterW": 1280,
       "posterH": 720,
-      "commands": ["NEST"],
+      "commands": [
+        "NEST"
+      ],
       "en": {
         "kicker": "Desk2D in 1 Minute",
         "langBadge": "Audio + subtitles in 9 languages",
@@ -583,6 +746,7 @@
     },
     {
       "id": "deep-nestdeep",
+      "category": "laser",
       "featured": false,
       "status": "live",
       "youtubeId": "iJOsL-Dpr7o",
@@ -591,7 +755,9 @@
       "posterSm": "/media/yt-p3-nestdeep-640.webp",
       "posterW": 1280,
       "posterH": 720,
-      "commands": ["NEST"],
+      "commands": [
+        "NEST"
+      ],
       "en": {
         "kicker": "In depth · 3 min",
         "langBadge": "Audio + subtitles in 9 languages",
@@ -607,6 +773,7 @@
     },
     {
       "id": "minute-poweredit",
+      "category": "laser",
       "featured": false,
       "status": "live",
       "youtubeId": "YgxbI6ZhgHk",
@@ -615,7 +782,11 @@
       "posterSm": "/media/yt-p3-poweredit-640.webp",
       "posterW": 1280,
       "posterH": 720,
-      "commands": ["CALIBRATE", "SIMPLIFYCURVES", "SLOT"],
+      "commands": [
+        "CALIBRATE",
+        "SIMPLIFYCURVES",
+        "SLOT"
+      ],
       "en": {
         "kicker": "Desk2D in 1 Minute",
         "langBadge": "Audio + subtitles in 9 languages",
@@ -631,6 +802,7 @@
     },
     {
       "id": "minute-xref",
+      "category": "blocks",
       "featured": false,
       "status": "live",
       "youtubeId": "gl5jgdZgJvs",
@@ -639,7 +811,12 @@
       "posterSm": "/media/yt-p3-xref-640.webp",
       "posterW": 1280,
       "posterH": 720,
-      "commands": ["BEDIT", "ATTEDIT", "XATTACH", "XCLIP"],
+      "commands": [
+        "BEDIT",
+        "ATTEDIT",
+        "XATTACH",
+        "XCLIP"
+      ],
       "en": {
         "kicker": "Desk2D in 1 Minute",
         "langBadge": "Audio + subtitles in 9 languages",
@@ -655,6 +832,7 @@
     },
     {
       "id": "minute-engrave",
+      "category": "laser",
       "featured": false,
       "status": "live",
       "youtubeId": "v-G2xra2K5M",
@@ -663,7 +841,9 @@
       "posterSm": "/media/yt-p3-engrave-640.webp",
       "posterW": 1280,
       "posterH": 720,
-      "commands": ["ENGRAVETEXT"],
+      "commands": [
+        "ENGRAVETEXT"
+      ],
       "en": {
         "kicker": "Desk2D in 1 Minute",
         "langBadge": "Audio + subtitles in 9 languages",
@@ -679,6 +859,7 @@
     },
     {
       "id": "minute-sheets",
+      "category": "files",
       "featured": false,
       "status": "live",
       "youtubeId": "5OCkhcSG-yA",
@@ -687,7 +868,12 @@
       "posterSm": "/media/yt-p3-sheets-640.webp",
       "posterW": 1280,
       "posterH": 720,
-      "commands": ["LAYOUT", "MVIEW", "VPLAYER", "PUBLISH"],
+      "commands": [
+        "LAYOUT",
+        "MVIEW",
+        "VPLAYER",
+        "PUBLISH"
+      ],
       "en": {
         "kicker": "Desk2D in 1 Minute",
         "langBadge": "Audio + subtitles in 9 languages",
@@ -703,6 +889,7 @@
     },
     {
       "id": "minute-parametric",
+      "category": "blocks",
       "featured": false,
       "status": "live",
       "youtubeId": "g8w0uz0EmXc",
@@ -711,7 +898,11 @@
       "posterSm": "/media/yt-p3-parametric-640.webp",
       "posterW": 1280,
       "posterH": 720,
-      "commands": ["GEOMCONSTRAINT", "DCDISTANCE", "PARAMETERS"],
+      "commands": [
+        "GEOMCONSTRAINT",
+        "DCDISTANCE",
+        "PARAMETERS"
+      ],
       "en": {
         "kicker": "Desk2D in 1 Minute",
         "langBadge": "Audio + subtitles in 9 languages",
@@ -727,6 +918,7 @@
     },
     {
       "id": "minute-compare",
+      "category": "files",
       "featured": false,
       "status": "live",
       "youtubeId": "HAHtIYaldRA",
@@ -735,7 +927,11 @@
       "posterSm": "/media/yt-p3-compare-640.webp",
       "posterW": 1280,
       "posterH": 720,
-      "commands": ["DWGCOMPARE", "COUNT", "DATAEXTRACTION"],
+      "commands": [
+        "DWGCOMPARE",
+        "COUNT",
+        "DATAEXTRACTION"
+      ],
       "en": {
         "kicker": "Desk2D in 1 Minute",
         "langBadge": "Audio + subtitles in 9 languages",
@@ -751,6 +947,7 @@
     },
     {
       "id": "minute-symbols",
+      "category": "blocks",
       "featured": false,
       "status": "live",
       "youtubeId": "MUmjzHxsklE",
@@ -759,7 +956,11 @@
       "posterSm": "/media/yt-p3-symbols-640.webp",
       "posterW": 1280,
       "posterH": 720,
-      "commands": ["TOOLPALETTES", "WALLOPENING", "WIRECONNECT"],
+      "commands": [
+        "TOOLPALETTES",
+        "WALLOPENING",
+        "WIRECONNECT"
+      ],
       "en": {
         "kicker": "Desk2D in 1 Minute",
         "langBadge": "Audio + subtitles in 9 languages",
@@ -775,6 +976,7 @@
     },
     {
       "id": "minute-regions",
+      "category": "drafting",
       "featured": false,
       "status": "live",
       "youtubeId": "QjnxoPXPZxk",
@@ -783,7 +985,13 @@
       "posterSm": "/media/yt-p3-regions-640.webp",
       "posterW": 1280,
       "posterH": 720,
-      "commands": ["REGION", "SUBTRACT", "SUPERHATCH", "GRADIENT", "BLEND"],
+      "commands": [
+        "REGION",
+        "SUBTRACT",
+        "SUPERHATCH",
+        "GRADIENT",
+        "BLEND"
+      ],
       "en": {
         "kicker": "Desk2D in 1 Minute",
         "langBadge": "Audio + subtitles in 9 languages",
@@ -799,7 +1007,9 @@
     },
     {
       "id": "minute-ailaser",
+      "category": "laser",
       "featured": false,
+      "homePick": true,
       "status": "live",
       "youtubeId": "x4MeGJqE8sM",
       "duration": "1:24",
@@ -807,7 +1017,10 @@
       "posterSm": "/media/yt-p3-ailaser-640.webp",
       "posterW": 1280,
       "posterH": 720,
-      "commands": ["AIIMPORT", "AILASER"],
+      "commands": [
+        "AIIMPORT",
+        "AILASER"
+      ],
       "en": {
         "kicker": "Desk2D in 1 Minute",
         "langBadge": "Audio + subtitles in 9 languages",
@@ -823,6 +1036,7 @@
     },
     {
       "id": "minute-splitparts",
+      "category": "laser",
       "featured": false,
       "status": "live",
       "youtubeId": "TNKjUvkM1RI",
@@ -831,7 +1045,9 @@
       "posterSm": "/media/yt-p3-splitparts-640.webp",
       "posterW": 1280,
       "posterH": 720,
-      "commands": ["SPLITPARTS"],
+      "commands": [
+        "SPLITPARTS"
+      ],
       "en": {
         "kicker": "Preview · 1 min",
         "langBadge": "Audio + subtitles in 9 languages",
@@ -847,6 +1063,7 @@
     },
     {
       "id": "minute-cam",
+      "category": "laser",
       "featured": false,
       "status": "live",
       "youtubeId": "8Wjk3hoip3g",
@@ -855,7 +1072,12 @@
       "posterSm": "/media/yt-p3-cam-640.webp",
       "posterW": 1280,
       "posterH": 720,
-      "commands": ["DOGBONE", "KERFCOMP", "CUTLIST", "GCODEOUT"],
+      "commands": [
+        "DOGBONE",
+        "KERFCOMP",
+        "CUTLIST",
+        "GCODEOUT"
+      ],
       "en": {
         "kicker": "Preview · 1 min",
         "langBadge": "Audio + subtitles in 9 languages",
@@ -871,6 +1093,7 @@
     },
     {
       "id": "minute-scripts",
+      "category": "blocks",
       "featured": false,
       "status": "live",
       "youtubeId": "kTA4TQmet2E",
@@ -879,7 +1102,12 @@
       "posterSm": "/media/yt-p3-scripts-640.webp",
       "posterW": 1280,
       "posterH": 720,
-      "commands": ["APPLOAD", "SCRIPT", "JSRUN", "ALIASEDIT"],
+      "commands": [
+        "APPLOAD",
+        "SCRIPT",
+        "JSRUN",
+        "ALIASEDIT"
+      ],
       "en": {
         "kicker": "Preview · 1 min",
         "langBadge": "Audio + subtitles in 9 languages",
@@ -895,6 +1123,7 @@
     },
     {
       "id": "minute-laserclean",
+      "category": "laser",
       "featured": false,
       "status": "live",
       "youtubeId": "SAORRKsXilU",
@@ -903,7 +1132,9 @@
       "posterSm": "/media/yt-p3-laserclean-640.webp",
       "posterW": 1280,
       "posterH": 720,
-      "commands": ["LASERCLEAN"],
+      "commands": [
+        "LASERCLEAN"
+      ],
       "en": {
         "kicker": "Preview · 1 min",
         "langBadge": "Audio + subtitles in 9 languages",

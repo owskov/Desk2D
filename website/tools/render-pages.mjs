@@ -93,30 +93,36 @@ export function makeJsonLd({ lang, slug, t, config, vars, featuresData }) {
   const pageName = interpolate(
     slug === 'features'
       ? t.meta.featuresTitle
-      : slug === 'feedback'
-        ? t.meta.feedbackTitle
-        : slug === 'cookies'
-          ? t.meta.cookiesTitle
-          : t.meta.changelogTitle,
+      : slug === 'videos'
+        ? t.meta.videosTitle
+        : slug === 'feedback'
+          ? t.meta.feedbackTitle
+          : slug === 'cookies'
+            ? t.meta.cookiesTitle
+            : t.meta.changelogTitle,
     vars,
   );
   const pageDesc = interpolate(
     slug === 'features'
       ? t.meta.featuresDesc
-      : slug === 'feedback'
-        ? t.meta.feedbackDesc
-        : slug === 'cookies'
-          ? t.meta.cookiesDesc
-          : t.meta.changelogDesc,
+      : slug === 'videos'
+        ? t.meta.videosDesc
+        : slug === 'feedback'
+          ? t.meta.feedbackDesc
+          : slug === 'cookies'
+            ? t.meta.cookiesDesc
+            : t.meta.changelogDesc,
     vars,
   );
   const crumbName = slug === 'features'
     ? t.nav.features
-    : slug === 'feedback'
-      ? t.nav.feedback
-      : slug === 'cookies'
-        ? t.nav.cookies
-        : t.nav.changelog;
+    : slug === 'videos'
+      ? t.nav.videos
+      : slug === 'feedback'
+        ? t.nav.feedback
+        : slug === 'cookies'
+          ? t.nav.cookies
+          : t.nav.changelog;
   const pageType = slug === 'feedback' ? 'ContactPage' : (slug === 'cookies' ? 'WebPage' : 'CollectionPage');
   const graph = {
     '@context': 'https://schema.org',
@@ -227,6 +233,7 @@ function renderHead({ t, lang, slug, title, description, config, preloadHero, js
 
 function renderHeader({ t, lang, slug, config }) {
   const home = pageUrl(lang, '');
+  const videosHref = pageUrl(lang, 'videos');
   const featuresHref = pageUrl(lang, 'features');
   const changelogHref = pageUrl(lang, 'changelog');
   const feedbackHref = pageUrl(lang, 'feedback');
@@ -264,7 +271,7 @@ function renderHeader({ t, lang, slug, config }) {
       </a>
       <nav class="topbar__nav" aria-label="${esc(t.nav.primaryAria)}">
         <a href="${esc(anc('familiar'))}">${esc(t.nav.workflow)}</a>
-        <a href="${esc(anc('videos'))}">${esc(t.nav.videos)}</a>
+        <a href="${esc(videosHref)}"${slug === 'videos' ? ' aria-current="page"' : ''}>${esc(t.nav.videos)}</a>
         <a href="${esc(anc('trades'))}">${esc(t.nav.trades)}</a>
         <a href="${esc(featuresHref)}"${slug === 'features' ? ' aria-current="page"' : ''}>${esc(t.nav.features)}</a>
         <a href="${esc(changelogHref)}"${slug === 'changelog' ? ' aria-current="page"' : ''}>${esc(t.nav.changelog)}</a>
@@ -281,7 +288,7 @@ function renderHeader({ t, lang, slug, config }) {
         <nav class="topbar__menu-panel" aria-label="${esc(t.nav.sectionsAria)}">
           ${mobileCtaLink}
           <a href="${esc(anc('familiar'))}">${esc(t.nav.workflow)}</a>
-          <a href="${esc(anc('videos'))}">${esc(t.nav.videos)}</a>
+          <a href="${esc(videosHref)}"${slug === 'videos' ? ' aria-current="page"' : ''}>${esc(t.nav.videos)}</a>
           <a href="${esc(anc('trades'))}">${esc(t.nav.trades)}</a>
           <a href="${esc(featuresHref)}">${esc(t.nav.features)}</a>
           <a href="${esc(changelogHref)}">${esc(t.nav.changelog)}</a>
@@ -297,6 +304,7 @@ function renderHeader({ t, lang, slug, config }) {
 
 function renderFooter({ t, lang, slug, config, vars, includeLightbox, extraScripts = '' }) {
   const home = pageUrl(lang, '');
+  const videosHref = pageUrl(lang, 'videos');
   const featuresHref = pageUrl(lang, 'features');
   const changelogHref = pageUrl(lang, 'changelog');
   const feedbackHref = pageUrl(lang, 'feedback');
@@ -409,7 +417,7 @@ function renderFooter({ t, lang, slug, config, vars, includeLightbox, extraScrip
           <ul class="site-footer__list">
             ${startLinks}
             <li><a href="${esc(home)}#familiar">${esc(t.nav.workflow)}</a></li>
-            <li><a href="${esc(home)}#videos">${esc(t.footer.videos)}</a></li>
+            <li><a href="${esc(videosHref)}">${esc(t.footer.videos)}</a></li>
             <li><a href="${esc(home)}#trades">${esc(t.nav.trades)}</a></li>
             <li><a href="${esc(home)}#compare">${esc(t.nav.compare)}</a></li>
           </ul>
@@ -510,6 +518,59 @@ function bandIndex(num, tag, titleId, title, lede, extra = '') {
         </div>`;
 }
 
+const YT_PLAY_SVG = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8.5 6.2v11.6L18.2 12 8.5 6.2Z" fill="currentColor"/></svg>';
+const YT_CLOCK_SVG = '<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8.5" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="M12 7.5V12l3.2 2" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>';
+
+function renderYtCard(v, { lang, t, isFeatured = false, compact = false, headingTag = 'h3', filterable = false, catLabel = '' }) {
+  const loc = v[lang];
+  const isLiveVid = v.status === 'live' && Boolean(v.youtubeId);
+  const ytHref = isLiveVid ? `https://www.youtube.com/watch?v=${encodeURIComponent(v.youtubeId)}` : '';
+  const cmds = Array.isArray(v.commands) ? v.commands : [];
+  const cmdsHtml = cmds.length
+    ? `<ul class="cmd-tags mono" aria-label="${esc(t.a11y.commands)}">${cmds.map((c) => `<li>${esc(c)}</li>`).join('')}</ul>`
+    : '';
+  const posterSizes = isFeatured
+    ? '(min-width: 900px) 520px, 100vw'
+    : (compact ? '(min-width: 1081px) 380px, (min-width: 721px) 46vw, 100vw' : '(min-width: 900px) 360px, 100vw');
+  const posterSrcset = v.posterSm && v.posterSm !== v.poster
+    ? ` srcset="${esc(v.posterSm)} 640w, ${esc(v.poster)} ${v.posterW}w" sizes="${posterSizes}"`
+    : '';
+  const filterAttrs = filterable
+    ? ` data-cat="${esc(v.category || '')}" data-search="${esc(`${loc.title} ${loc.summary} ${loc.kicker} ${catLabel} ${cmds.join(' ')}`.toLowerCase())}"`
+    : '';
+  const thumbInner = `
+            <div class="yt-thumb">
+              <img src="${esc(v.poster)}"${posterSrcset} width="${v.posterW}" height="${v.posterH}" loading="lazy" decoding="async" alt="${esc(loc.title)}">
+              <span class="yt-thumb__scrim" aria-hidden="true"></span>
+              <span class="yt-thumb__badge ${isLiveVid ? 'yt-thumb__badge--play' : 'yt-thumb__badge--soon'}" aria-hidden="true">${isLiveVid ? YT_PLAY_SVG : YT_CLOCK_SVG}</span>
+              <span class="yt-thumb__dur mono">${esc(v.duration)}</span>
+            </div>`;
+  const bodyInner = `
+            <div class="yt-card__body">
+              <div class="yt-card__meta mono">
+                <span class="tag">${esc(loc.kicker)}</span>
+                <span class="yt-card__lang">${esc(isLiveVid ? loc.langBadge : t.yt.comingSoonBadge)}</span>
+              </div>
+              <${headingTag}>${esc(loc.title)}</${headingTag}>
+              <p>${esc(loc.summary)}</p>
+              ${cmdsHtml}
+              <p class="yt-card__cta mono">${isLiveVid ? esc(t.yt.watchCta) : esc(t.yt.comingSoonNote)}</p>
+            </div>`;
+  const cls = `yt-card${isFeatured ? ' yt-card--featured' : ''}${compact && !isFeatured ? ' yt-card--compact' : ''}${isLiveVid ? '' : ' yt-card--upcoming'}`;
+  if (isLiveVid) {
+    return `
+          <a class="${cls}" href="${esc(ytHref)}" target="_blank" rel="noopener" aria-label="${esc(t.yt.ariaWatchPrefix)} ${esc(loc.title)}" data-track-event="youtube_click" data-track-label="${esc(v.id)}"${filterAttrs}>
+            ${thumbInner}
+            ${bodyInner}
+          </a>`;
+  }
+  return `
+          <article class="${cls}" aria-label="${esc(loc.title)}"${filterAttrs}>
+            ${thumbInner}
+            ${bodyInner}
+          </article>`;
+}
+
 export function renderHomePage({ t, lang, config, vars, featuresData, videosData, youtubeData = { channel: { url: '' }, videos: [] }, compareData, jsonLdTag }) {
   const I = (s) => esc(interpolate(s, vars));
   const hasDl = Boolean(config.downloads?.primary?.url);
@@ -520,6 +581,7 @@ export function renderHomePage({ t, lang, config, vars, featuresData, videosData
   const storeHref = storeCfg.redirectPath || storeCfg.url || '';
   const primaryHref = config.downloads?.primary?.redirectPath || config.downloads?.primary?.url || '';
   const isGhReleaseDl = hasDl && /^https:\/\/github\.com\/[^/\s]+\/[^/\s]+\/releases\/download\/v[^/\s]+\//.test(String(config.downloads?.primary?.url || '').trim());
+  const videosHref = pageUrl(lang, 'videos');
   const featuresHref = pageUrl(lang, 'features');
   const changelogHref = pageUrl(lang, 'changelog');
   const cookiesHref = pageUrl(lang, 'cookies');
@@ -782,62 +844,25 @@ export function renderHomePage({ t, lang, config, vars, featuresData, videosData
     ? `<nav class="solo-links mono" aria-label="${esc(t.s6.linksHeading)}">${soloLinks.join(' <span aria-hidden="true">·</span> ')}</nav>`
     : '';
 
-  // YouTube video guides showcase (data-driven via content/youtube.json, zero embeds/third-party requests)
+  // Curated YouTube video guides showcase on homepage (1 featured + 4 highlights; full searchable catalog at /videos/)
   const ytVideos = youtubeData?.videos || [];
   const ytFeatured = ytVideos.find((v) => v.featured) || ytVideos[0] || null;
-  const ytGridItems = ytVideos.filter((v) => v !== ytFeatured);
-  const YT_PLAY_SVG = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8.5 6.2v11.6L18.2 12 8.5 6.2Z" fill="currentColor"/></svg>';
-  const YT_CLOCK_SVG = '<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8.5" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="M12 7.5V12l3.2 2" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>';
+  const ytHomePicks = ytVideos.filter((v) => v !== ytFeatured && v.homePick);
+  const ytGridItems = (ytHomePicks.length ? ytHomePicks : ytVideos.filter((v) => v !== ytFeatured)).slice(0, 4);
 
-  const renderYtCard = (v, isFeatured) => {
-    const loc = v[lang];
-    const isLiveVid = v.status === 'live' && Boolean(v.youtubeId);
-    const ytHref = isLiveVid ? `https://www.youtube.com/watch?v=${encodeURIComponent(v.youtubeId)}` : '';
-    const cmdsHtml = Array.isArray(v.commands) && v.commands.length
-      ? `<ul class="cmd-tags mono" aria-label="${esc(t.a11y.commands)}">${v.commands.map((c) => `<li>${esc(c)}</li>`).join('')}</ul>`
-      : '';
-    const posterSrcset = v.posterSm && v.posterSm !== v.poster
-      ? ` srcset="${esc(v.posterSm)} 640w, ${esc(v.poster)} ${v.posterW}w" sizes="${isFeatured ? '(min-width: 900px) 520px, 100vw' : '(min-width: 900px) 360px, 100vw'}"`
-      : '';
-    const thumbInner = `
-            <div class="yt-thumb">
-              <img src="${esc(v.poster)}"${posterSrcset} width="${v.posterW}" height="${v.posterH}" loading="lazy" decoding="async" alt="${esc(loc.title)}">
-              <span class="yt-thumb__scrim" aria-hidden="true"></span>
-              <span class="yt-thumb__badge ${isLiveVid ? 'yt-thumb__badge--play' : 'yt-thumb__badge--soon'}" aria-hidden="true">${isLiveVid ? YT_PLAY_SVG : YT_CLOCK_SVG}</span>
-              <span class="yt-thumb__dur mono">${esc(v.duration)}</span>
-            </div>`;
-    const bodyInner = `
-            <div class="yt-card__body">
-              <div class="yt-card__meta mono">
-                <span class="tag">${esc(loc.kicker)}</span>
-                <span class="yt-card__lang">${esc(isLiveVid ? loc.langBadge : t.yt.comingSoonBadge)}</span>
-              </div>
-              <h3>${esc(loc.title)}</h3>
-              <p>${esc(loc.summary)}</p>
-              ${cmdsHtml}
-              <p class="yt-card__cta mono">${isLiveVid ? esc(t.yt.watchCta) : esc(t.yt.comingSoonNote)}</p>
-            </div>`;
-    const cls = `yt-card${isFeatured ? ' yt-card--featured' : ''}${isLiveVid ? '' : ' yt-card--upcoming'}`;
-    if (isLiveVid) {
-      return `
-          <a class="${cls}" href="${esc(ytHref)}" target="_blank" rel="noopener" aria-label="${esc(t.yt.ariaWatchPrefix)} ${esc(loc.title)}" data-track-event="youtube_click" data-track-label="${esc(v.id)}">
-            ${thumbInner}
-            ${bodyInner}
-          </a>`;
-    }
-    return `
-          <article class="${cls}" aria-label="${esc(loc.title)}">
-            ${thumbInner}
-            ${bodyInner}
-          </article>`;
-  };
-
-  const ytChannelBarHtml = youtubeData?.channel?.url
-    ? `<div class="yt-channel-bar">
+  const ytAllVideosCta = String(t.yt.allVideosCta || '').replace('{{count}}', String(ytVideos.length));
+  const ytChannelActions = [
+    `<a class="btn btn--primary" href="${esc(videosHref)}">${esc(ytAllVideosCta)}</a>`,
+    youtubeData?.channel?.url
+      ? `<a class="btn btn--quiet" href="${esc(youtubeData.channel.url)}" target="_blank" rel="noopener" data-track-event="youtube_click" data-track-label="channel">${esc(t.yt.channelCta)}</a>`
+      : '',
+  ].filter(Boolean).join('\n            ');
+  const ytChannelBarHtml = `<div class="yt-channel-bar">
           <p class="yt-channel-bar__note">${esc(t.yt.channelNote)}</p>
-          <a class="btn btn--quiet" href="${esc(youtubeData.channel.url)}" target="_blank" rel="noopener" data-track-event="youtube_click" data-track-label="channel">${esc(t.yt.channelCta)}</a>
-        </div>`
-    : '';
+          <div class="yt-channel-bar__actions">
+            ${ytChannelActions}
+          </div>
+        </div>`;
 
   const ytSectionHtml = ytVideos.length
     ? `
@@ -846,8 +871,8 @@ export function renderHomePage({ t, lang, config, vars, featuresData, videosData
         ${bandIndex(t.yt.num, t.yt.tag, 'videos-title', I(t.yt.title), I(t.yt.lede))}
         <div class="band__content">
           <div class="yt-showcase">
-            ${ytFeatured ? renderYtCard(ytFeatured, true) : ''}
-            ${ytGridItems.length ? `<div class="yt-grid">${ytGridItems.map((v) => renderYtCard(v, false)).join('')}</div>` : ''}
+            ${ytFeatured ? renderYtCard(ytFeatured, { lang, t, isFeatured: true, headingTag: 'h3' }) : ''}
+            ${ytGridItems.length ? `<div class="yt-grid">${ytGridItems.map((v) => renderYtCard(v, { lang, t, isFeatured: false, headingTag: 'h3' })).join('')}</div>` : ''}
             ${ytChannelBarHtml}
           </div>
         </div>
@@ -1469,6 +1494,105 @@ ${renderHeader({ t, lang, slug: '', config })}
     </section>
   </main>
 ${renderFooter({ t, lang, slug: '', config, vars, includeLightbox: true })}`;
+}
+
+export function renderVideosPage({ t, lang, config, vars, youtubeData = { channel: { url: '' }, categories: [], videos: [] }, jsonLdTag }) {
+  const I = (s) => esc(interpolate(s, vars));
+  const home = pageUrl(lang, '');
+  const featuresHref = pageUrl(lang, 'features');
+  const changelogHref = pageUrl(lang, 'changelog');
+  const vp = t.videosPage;
+  const ytVideos = youtubeData?.videos || [];
+  const ytCategories = youtubeData?.categories || [];
+  const catMap = new Map(ytCategories.map((c) => [c.id, c]));
+  const catCounts = new Map();
+  for (const v of ytVideos) {
+    if (v.category) catCounts.set(v.category, (catCounts.get(v.category) || 0) + 1);
+  }
+  const ytFeatured = ytVideos.find((v) => v.featured) || null;
+  const ytRest = ytVideos.filter((v) => v !== ytFeatured);
+
+  const catButtons = [
+    `<button class="filter-chip is-active" type="button" data-cat="all" aria-pressed="true">${esc(vp.allCategories)} (${ytVideos.length})</button>`,
+    ...ytCategories.map((c) => `<button class="filter-chip" type="button" data-cat="${esc(c.id)}" aria-pressed="false">${esc(c[lang].label)} (${catCounts.get(c.id) || 0})</button>`),
+  ].join('\n          ');
+
+  const cardsHtml = [
+    ...(ytFeatured
+      ? [renderYtCard(ytFeatured, {
+          lang,
+          t,
+          isFeatured: true,
+          compact: false,
+          headingTag: 'h2',
+          filterable: true,
+          catLabel: catMap.get(ytFeatured.category)?.[lang]?.label || '',
+        })]
+      : []),
+    ...ytRest.map((v) => renderYtCard(v, {
+      lang,
+      t,
+      isFeatured: false,
+      compact: true,
+      headingTag: 'h2',
+      filterable: true,
+      catLabel: catMap.get(v.category)?.[lang]?.label || '',
+    })),
+  ].join('');
+
+  const ytChannelBarHtml = youtubeData?.channel?.url
+    ? `<div class="yt-channel-bar yt-channel-bar--subpage">
+          <p class="yt-channel-bar__note">${esc(t.yt.channelNote)}</p>
+          <a class="btn btn--quiet" href="${esc(youtubeData.channel.url)}" target="_blank" rel="noopener" data-track-event="youtube_click" data-track-label="channel">${esc(t.yt.channelCta)}</a>
+        </div>`
+    : '';
+
+  return `${renderHead({
+    t,
+    lang,
+    slug: 'videos',
+    title: interpolate(t.meta.videosTitle, vars),
+    description: interpolate(t.meta.videosDesc, vars),
+    config,
+    preloadHero: false,
+    jsonLdTag,
+  })}
+<body>
+${renderHeader({ t, lang, slug: 'videos', config })}
+  <main id="main">
+    <section class="page-hero">
+      <div class="container">
+        <p class="crumbs mono"><a href="${esc(home)}">${esc(vp.backHome)}</a> · <a href="${esc(featuresHref)}">${esc(vp.viewFeatures)}</a> · <a href="${esc(changelogHref)}">${esc(vp.viewChangelog)}</a></p>
+        <div class="page-hero__grid">
+          <div>
+            <p class="band__kicker mono"><span class="band__num">${esc(String(ytVideos.length))}</span> ${esc(vp.tag)}</p>
+            <h1>${esc(vp.title)}</h1>
+          </div>
+          <p class="page-hero__lede">${I(vp.lede)}</p>
+        </div>
+        <div class="filter-bar" data-yt-filter>
+          <div class="filter-chips" role="group" aria-label="${esc(vp.filterAria)}">
+            ${catButtons}
+          </div>
+          <div class="filter-search">
+            <label for="yt-search-input">${esc(vp.searchVisibleLabel)}</label>
+            <input id="yt-search-input" type="search" placeholder="${esc(vp.searchPlaceholder)}" aria-describedby="yt-search-help" data-yt-search>
+            <span id="yt-search-help" class="filter-help">${esc(vp.searchHelp)}</span>
+          </div>
+        </div>
+        <div class="filter-status-row">
+          <p class="filter-status mono" role="status" aria-live="polite" data-yt-status data-msg-zero="${esc(vp.resultsZero)}" data-msg-one="${esc(vp.resultsOne)}" data-msg-many="${esc(vp.resultsMany)}"></p>
+          <button class="btn btn--sm btn--quiet filter-reset" type="button" data-yt-reset hidden>${esc(t.a11y.resetFilter)}</button>
+        </div>
+        <div class="yt-grid yt-grid--catalog" data-yt-grid>
+          ${cardsHtml}
+        </div>
+        ${ytChannelBarHtml}
+        ${renderSubpageCta({ t, lang, config, vars })}
+      </div>
+    </section>
+  </main>
+${renderFooter({ t, lang, slug: 'videos', config, vars, includeLightbox: false })}`;
 }
 
 export function renderFeaturesPage({ t, lang, config, vars, featuresData, jsonLdTag }) {

@@ -691,15 +691,16 @@
     });
   }
 
-  // ---- Pure-DOM feature catalog filter with live WCAG 4.1.3 status announcements ----
-  const filterRoot = document.querySelector('[data-feature-filter]');
-  const featureGrid = document.querySelector('[data-feature-grid]');
-  if (filterRoot && featureGrid) {
+  // ---- Pure-DOM catalog filters (features & YouTube video guides) with live WCAG 4.1.3 status announcements ----
+  const initCatalogFilter = ({ rootSel, gridSel, searchSel, statusSel, resetSel }) => {
+    const filterRoot = document.querySelector(rootSel);
+    const grid = document.querySelector(gridSel);
+    if (!filterRoot || !grid) return;
     const chips = Array.from(filterRoot.querySelectorAll('.filter-chip'));
-    const searchInput = filterRoot.querySelector('[data-feature-search]');
-    const cards = Array.from(featureGrid.querySelectorAll('[data-cat]'));
-    const statusEl = document.querySelector('[data-feature-status]');
-    const resetBtn = document.querySelector('[data-feature-reset]');
+    const searchInput = filterRoot.querySelector(searchSel);
+    const cards = Array.from(grid.querySelectorAll('[data-cat]'));
+    const statusEl = document.querySelector(statusSel);
+    const resetBtn = document.querySelector(resetSel);
     let activeCat = 'all';
     let announceTimer = 0;
 
@@ -760,7 +761,22 @@
 
     if (searchInput) searchInput.addEventListener('input', () => applyFilter(false));
     applyFilter(true);
-  }
+  };
+
+  initCatalogFilter({
+    rootSel: '[data-feature-filter]',
+    gridSel: '[data-feature-grid]',
+    searchSel: '[data-feature-search]',
+    statusSel: '[data-feature-status]',
+    resetSel: '[data-feature-reset]',
+  });
+  initCatalogFilter({
+    rootSel: '[data-yt-filter]',
+    gridSel: '[data-yt-grid]',
+    searchSel: '[data-yt-search]',
+    statusSel: '[data-yt-status]',
+    resetSel: '[data-yt-reset]',
+  });
 
   // ---- Pure-DOM forum video category filter (pauses hidden videos, zero storage) ----
   const vidFilterRoot = document.querySelector('[data-video-filter]');

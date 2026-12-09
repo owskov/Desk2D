@@ -385,7 +385,7 @@ try {
   fs.writeFileSync(enLocalePath, origEnForHero);
 
   // Render & JSON-LD exclusivity matrix across all 4 channel states x 2 languages (EN + DA)
-  const { makeJsonLd, renderHomePage, renderFeaturesPage, renderChangelogPage, renderCookiesPage } = await import('./render-pages.mjs');
+  const { makeJsonLd, renderHomePage, renderVideosPage, renderFeaturesPage, renderChangelogPage, renderCookiesPage } = await import('./render-pages.mjs');
   const featuresData = JSON.parse(origFeat);
   const releasesData = JSON.parse(origRel);
   const videosData = JSON.parse(fs.readFileSync(path.join(work, 'content', 'videos.json'), 'utf8'));
@@ -425,18 +425,27 @@ try {
     for (const lang of ['en', 'da']) {
       const t = locales[lang];
       const hJson = makeJsonLd({ lang, slug: '', t, config: c, vars, featuresData });
+      const vJson = makeJsonLd({ lang, slug: 'videos', t, config: c, vars, featuresData });
       const fJson = makeJsonLd({ lang, slug: 'features', t, config: c, vars, featuresData });
       const chJson = makeJsonLd({ lang, slug: 'changelog', t, config: c, vars, featuresData });
       const ckJson = makeJsonLd({ lang, slug: 'cookies', t, config: c, vars, featuresData });
       const h = renderHomePage({ t, lang, config: c, vars, featuresData, videosData, youtubeData, compareData, jsonLdTag: hJson });
+      const v = renderVideosPage({ t, lang, config: c, vars, youtubeData, jsonLdTag: vJson });
       const f = renderFeaturesPage({ t, lang, config: c, vars, featuresData, jsonLdTag: fJson });
       const ch = renderChangelogPage({ t, lang, config: c, vars, releasesData: rels, jsonLdTag: chJson });
       const ck = renderCookiesPage({ t, lang, config: c, vars, jsonLdTag: ckJson });
       const assert = (cond, msg) => { if (!cond) { console.log(`✖ render matrix (${stateName}/${lang}): ${msg}`); ok = false; } };
       const unreplaced = (s) => /\{\{(?!count\}\})/.test(s);
-      assert(!unreplaced(h) && !unreplaced(f) && !unreplaced(ch) && !unreplaced(ck), 'unreplaced template token');
+      assert(!unreplaced(h) && !unreplaced(v) && !unreplaced(f) && !unreplaced(ch) && !unreplaced(ck), 'unreplaced template token');
       assert(h.includes(`<html lang="${lang}">`), 'missing html lang attribute');
       assert(h.includes('id="videos"'), 'missing YouTube video guides section');
+      const homeYtCount = (h.match(/data-track-event="youtube_click" data-track-label="(?!channel")/g) || []).length;
+      assert(homeYtCount === 5, `homepage should show 5 curated YouTube guides (got ${homeYtCount})`);
+      const videosHref = lang === 'da' ? '/da/videos/' : '/videos/';
+      assert(h.includes(`href="${videosHref}"`), `homepage missing link to ${videosHref}`);
+      assert(v.includes('data-yt-filter') && v.includes('data-yt-grid'), '/videos/ page missing filter/grid hooks');
+      const catalogYtCount = (v.match(/data-track-event="youtube_click" data-track-label="(?!channel")/g) || []).length;
+      assert(catalogYtCount === youtubeData.videos.length, `/videos/ page should render all ${youtubeData.videos.length} guides (got ${catalogYtCount})`);
       assert(ck.includes('d2d_consent') && ck.includes('d2d_sid'), 'cookie policy missing required cookie disclosures');
       if (stateName === 'pre-release') {
         assert(!h.includes('href="/app/"') && !h.includes('download>'), 'pre-release must not expose /app/ or ZIP download');
