@@ -1073,7 +1073,12 @@ function segIntersectPoint(
     if (pa <= 1e-9 || pb <= 1e-9) return null;
     const t = (acx * dy2 - acy * dx2) / denom;
     const u = (acx * dy1 - acy * dx1) / denom;
-    if (t > 1e-6 && t < 1 - 1e-6 && u > 1e-6 && u < 1 - 1e-6) {
+    // Absolute 1-nanometer physical endpoint-touch floor (independent of edge length, capped at 1e-6 fraction
+    // for sub-millimeter edges) so crossings near the end of long edges (e.g. 0.05 mm on a 100,000 mm edge)
+    // are always detected while post-boolean grazing vertex touches (<= 1e-6 mm) stay excluded!
+    const tMin = Math.min(1e-6, 1e-6 / len1);
+    const uMin = Math.min(1e-6, 1e-6 / len2);
+    if (t > tMin && t < 1 - tMin && u > uMin && u < 1 - uMin) {
       return { x: a.x + t * dx1, y: a.y + t * dy1 };
     }
     return null;
@@ -1110,7 +1115,9 @@ function segIntersectPoint(
   if (!((oa > errA && ob < -errB) || (oa < -errA && ob > errB))) return null;
   const t = (acx * dy2 - acy * dx2) / denom;
   const u = (acx * dy1 - acy * dx1) / denom;
-  if (t > 1e-6 && t < 1 - 1e-6 && u > 1e-6 && u < 1 - 1e-6) {
+  const tMin = Math.min(1e-6, 1e-6 / len1);
+  const uMin = Math.min(1e-6, 1e-6 / len2);
+  if (t > tMin && t < 1 - tMin && u > uMin && u < 1 - uMin) {
     return { x: a.x + t * dx1, y: a.y + t * dy1 };
   }
   return null;
@@ -1136,26 +1143,29 @@ function pointToSegDist(p: Point2D, a: Point2D, b: Point2D): { d: number; closes
 
 function segCrossesOrOverlaps(a1: Point2D, a2: Point2D, b1: Point2D, b2: Point2D): boolean {
   if (segIntersectPoint(a1, a2, b1, b2, true)) return true;
-  // Detect positive-length collinear overlap between non-adjacent edges (double-cut retrace within one contour)
-  const adx = a2.x - a1.x;
-  const ady = a2.y - a1.y;
-  const bdx = b2.x - b1.x;
-  const bdy = b2.y - b1.y;
-  const lenA = Math.hypot(adx, ady);
-  const lenB = Math.hypot(bdx, bdy);
-  if (lenA <= 1e-3 || lenB <= 1e-3) return false;
-  const ux = adx / lenA;
-  const uy = ady / lenA;
-  const vx = bdx / lenB;
-  const vy = bdy / lenB;
-  if (Math.abs(ux * vy - uy * vx) >= 0.014) return false;
-  const perp1 = -(b1.x - a1.x) * uy + (b1.y - a1.y) * ux;
-  const perp2 = -(b2.x - a1.x) * uy + (b2.y - a1.y) * ux;
+  // Detect positive-length collinear overlap between non-adjacent edges (double-cut retrace within one contour).
+  // Symmetric: always project the shorter segment onto the longer segment's axis, and require strict collinearity
+  // (`|u × v| <= 1e-4`) so non-collinear sharp V-tips (e.g. 0.04 mm over 10 mm, |u × v| ~ 0.004) are never flagged!
+  let p1 = a1, p2 = a2, q1 = b1, q2 = b2;
+  let lenP = Math.hypot(p2.x - p1.x, p2.y - p1.y);
+  let lenQ = Math.hypot(q2.x - q1.x, q2.y - q1.y);
+  if (lenP <= 1e-3 || lenQ <= 1e-3) return false;
+  if (lenP < lenQ) {
+    p1 = b1; p2 = b2; q1 = a1; q2 = a2;
+    const tmp = lenP; lenP = lenQ; lenQ = tmp;
+  }
+  const ux = (p2.x - p1.x) / lenP;
+  const uy = (p2.y - p1.y) / lenP;
+  const vx = (q2.x - q1.x) / lenQ;
+  const vy = (q2.y - q1.y) / lenQ;
+  if (Math.abs(ux * vy - uy * vx) > 1e-4) return false;
+  const perp1 = -(q1.x - p1.x) * uy + (q1.y - p1.y) * ux;
+  const perp2 = -(q2.x - p1.x) * uy + (q2.y - p1.y) * ux;
   if (Math.abs(perp1) > 1e-3 || Math.abs(perp2) > 1e-3) return false;
-  const s1 = (b1.x - a1.x) * ux + (b1.y - a1.y) * uy;
-  const s2 = (b2.x - a1.x) * ux + (b2.y - a1.y) * uy;
+  const s1 = (q1.x - p1.x) * ux + (q1.y - p1.y) * uy;
+  const s2 = (q2.x - p1.x) * ux + (q2.y - p1.y) * uy;
   const lo = Math.max(0, Math.min(s1, s2));
-  const hi = Math.min(lenA, Math.max(s1, s2));
+  const hi = Math.min(lenP, Math.max(s1, s2));
   return hi - lo > 1e-3;
 }
 
@@ -1167,8 +1177,10 @@ function checkSelfIntersection(
   if (n < 3) return { hit: false, truncated: false };
   const segCount = closed ? n : n - 1;
 
-  // 1. Check consecutive non-degenerate edges (after coalescing exact collinear same-direction subdivisions!)
-  // for positive-length 180° hairpin retraces (e.g. (0,0)->(10,0)->(5,0)) without falsely flagging subdivided sharp V-tips!
+  // 1. Coalesce exact collinear same-direction subdivisions (with <= 1e-6 mm transverse deviation guard so dense
+  // smooth curves never drift-merge!) into `nonDegSegs`, then check consecutive runs for true 180° collinear
+  // hairpin retraces (`u1·u2 < 0 && |u1×u2| <= 1e-4`) so narrow non-collinear V-tips (even slightly bent or
+  // translated to 1e11) are NEVER falsely rejected!
   const nonDegSegs: Array<{ a: Point2D; b: Point2D; len: number; ux: number; uy: number }> = [];
   for (let i = 0; i < segCount; i++) {
     const a = pts[i];
@@ -1182,7 +1194,8 @@ function checkSelfIntersection(
         if (
           dist(prev.b, a) <= 1e-4 &&
           prev.ux * ux + prev.uy * uy > 1 - 1e-9 &&
-          Math.abs(prev.ux * uy - prev.uy * ux) <= 1e-6
+          Math.abs(prev.ux * uy - prev.uy * ux) <= 1e-6 &&
+          pointToSegDist(a, prev.a, b).d <= 1e-6
         ) {
           const nLen = dist(prev.a, b);
           if (nLen > 1e-5) {
@@ -1203,7 +1216,8 @@ function checkSelfIntersection(
     if (
       dist(last.b, first.a) <= 1e-4 &&
       last.ux * first.ux + last.uy * first.uy > 1 - 1e-9 &&
-      Math.abs(last.ux * first.uy - last.uy * first.ux) <= 1e-6
+      Math.abs(last.ux * first.uy - last.uy * first.ux) <= 1e-6 &&
+      pointToSegDist(first.a, last.a, first.b).d <= 1e-6
     ) {
       const nLen = dist(last.a, first.b);
       if (nLen > 1e-5) {
@@ -1215,12 +1229,14 @@ function checkSelfIntersection(
       }
     }
   }
-  const adjPairs = closed ? nonDegSegs.length : nonDegSegs.length - 1;
+  const m = nonDegSegs.length;
+  if (m < 2) return { hit: false, truncated: false };
+  const adjPairs = closed ? m : m - 1;
   for (let k = 0; k < adjPairs; k++) {
     const s1 = nonDegSegs[k];
-    const s2 = nonDegSegs[(k + 1) % nonDegSegs.length];
+    const s2 = nonDegSegs[(k + 1) % m];
     if (Math.min(s1.len, s2.len) <= 1e-3) continue;
-    if (s1.ux * s2.ux + s1.uy * s2.uy < -0.9999) {
+    if (s1.ux * s2.ux + s1.uy * s2.uy < 0 && Math.abs(s1.ux * s2.uy - s1.uy * s2.ux) <= 1e-4) {
       const shortSeg = s1.len <= s2.len ? s1 : s2;
       const longSeg = s1.len <= s2.len ? s2 : s1;
       const mid = { x: (shortSeg.a.x + shortSeg.b.x) * 0.5, y: (shortSeg.a.y + shortSeg.b.y) * 0.5 };
@@ -1230,17 +1246,17 @@ function checkSelfIntersection(
     }
   }
 
-  if (n < 4) return { hit: false, truncated: false };
-  if (segCount <= 256) {
-    for (let i = 0; i < segCount; i++) {
-      const a1 = pts[i];
-      const a2 = pts[(i + 1) % n];
+  if (m < 4) return { hit: false, truncated: false };
+  if (m <= 256) {
+    for (let i = 0; i < m; i++) {
+      const a1 = nonDegSegs[i].a;
+      const a2 = nonDegSegs[i].b;
       const minAx = Math.min(a1.x, a2.x) - 1e-3, maxAx = Math.max(a1.x, a2.x) + 1e-3;
       const minAy = Math.min(a1.y, a2.y) - 1e-3, maxAy = Math.max(a1.y, a2.y) + 1e-3;
-      for (let j = i + 2; j < segCount; j++) {
-        if (closed && i === 0 && j === segCount - 1) continue;
-        const b1 = pts[j];
-        const b2 = pts[(j + 1) % n];
+      for (let j = i + 2; j < m; j++) {
+        if (closed && i === 0 && j === m - 1) continue;
+        const b1 = nonDegSegs[j].a;
+        const b2 = nonDegSegs[j].b;
         if (
           Math.max(b1.x, b2.x) < minAx ||
           Math.min(b1.x, b2.x) > maxAx ||
@@ -1255,17 +1271,17 @@ function checkSelfIntersection(
     return { hit: false, truncated: false };
   }
 
-  // 2. Exact full-edge spatial sweep (ZERO vertex truncation!): sweep along whichever axis (X or Y)
-  // has tighter average segment span so dense 2,000..50,000+ vertex contours check in O(N log N)!
-  const minX = new Float64Array(segCount);
-  const maxX = new Float64Array(segCount);
-  const minY = new Float64Array(segCount);
-  const maxY = new Float64Array(segCount);
+  // 2. Exact full-edge spatial sweep over coalesced `nonDegSegs` (ZERO vertex truncation!): sweep along whichever
+  // axis (X or Y) has tighter average segment span so dense 2,000..50,000+ vertex contours check in O(N log N)!
+  const minX = new Float64Array(m);
+  const maxX = new Float64Array(m);
+  const minY = new Float64Array(m);
+  const maxY = new Float64Array(m);
   let sumSpanX = 0;
   let sumSpanY = 0;
-  for (let i = 0; i < segCount; i++) {
-    const a1 = pts[i];
-    const a2 = pts[(i + 1) % n];
+  for (let i = 0; i < m; i++) {
+    const a1 = nonDegSegs[i].a;
+    const a2 = nonDegSegs[i].b;
     const lx = a1.x < a2.x ? a1.x : a2.x;
     const hx = a1.x > a2.x ? a1.x : a2.x;
     const ly = a1.y < a2.y ? a1.y : a2.y;
@@ -1283,28 +1299,28 @@ function checkSelfIntersection(
   const secMin = sweepX ? minY : minX;
   const secMax = sweepX ? maxY : maxX;
 
-  const order = new Int32Array(segCount);
-  for (let i = 0; i < segCount; i++) order[i] = i;
+  const order = new Int32Array(m);
+  for (let i = 0; i < m; i++) order[i] = i;
   order.sort((a, b) => priMin[a] - priMin[b]);
 
   const MAX_PAIR_TESTS = 5_000_000;
   let pairTests = 0;
-  for (let oi = 0; oi < segCount; oi++) {
+  for (let oi = 0; oi < m; oi++) {
     const i = order[oi];
     const iPriMax = priMax[i] + 1e-3;
     const iSecMin = secMin[i] - 1e-3;
     const iSecMax = secMax[i] + 1e-3;
-    const a1 = pts[i];
-    const a2 = pts[(i + 1) % n];
-    for (let oj = oi + 1; oj < segCount; oj++) {
+    const a1 = nonDegSegs[i].a;
+    const a2 = nonDegSegs[i].b;
+    for (let oj = oi + 1; oj < m; oj++) {
       const j = order[oj];
       if (priMin[j] > iPriMax) break;
       if (secMax[j] < iSecMin || secMin[j] > iSecMax) continue;
       const diff = Math.abs(i - j);
-      if (diff <= 1 || (closed && diff === segCount - 1)) continue;
+      if (diff <= 1 || (closed && diff === m - 1)) continue;
       if (++pairTests > MAX_PAIR_TESTS) return { hit: false, truncated: true };
-      const b1 = pts[j];
-      const b2 = pts[(j + 1) % n];
+      const b1 = nonDegSegs[j].a;
+      const b2 = nonDegSegs[j].b;
       if (segCrossesOrOverlaps(a1, a2, b1, b2)) return { hit: true, truncated: false };
     }
   }
@@ -2272,10 +2288,6 @@ function joinOpenEntities(
   const origIdByEntId = new Map<string, string>();
   const origGeoKey = new Map<string, string>();
   const joinedOrigIds = new Set<string>();
-  const markJoinedIdx = (idx: number) => {
-    const eid = items[idx].entity.id;
-    joinedOrigIds.add(origIdByEntId.get(eid) ?? eid);
-  };
 
   const isNativeCurved = (e: CadEntity): boolean =>
     e.type === 'circle' ||
@@ -2387,11 +2399,17 @@ function joinOpenEntities(
       const tIn = segTangent(prevA, prevB, true);
       const tOut = segTangent(nextA, nextB, false);
       if (!tIn || !tOut) return false;
-      if (tIn.x * tOut.x + tIn.y * tOut.y > -0.9999) return false;
-      // Inside Phase-1 DCEL 2-core (`strictExactColTol`), exact vertex-to-vertex junctions match
-      // `checkSelfIntersection`'s 1e-3 mm hairpin retrace threshold (preserving sharp exact V-tips down to 0.005 mm);
-      // Phase-2 open chaining keeps `min(tolMm * 0.5, 0.02)` so peeled jittered duplicate stems never fold!
-      const colTol = strictExactColTol && dist(prevB, nextA) <= 1e-4 ? 1e-3 : Math.min(tolMm * 0.5, 0.02);
+      const dot = tIn.x * tOut.x + tIn.y * tOut.y;
+      const exactVtx = strictExactColTol && dist(prevB, nextA) <= 1e-4;
+      if (exactVtx) {
+        // Inside Phase-1 DCEL 2-core at an exact vertex, require true 180-deg collinear overlap
+        // (`dot < 0 && |tIn × tOut| <= 1e-4`) so non-collinear sharp V-tips (even slightly bent or translated
+        // to 1e11) are never misclassified as retraces!
+        if (dot >= 0 || Math.abs(tIn.x * tOut.y - tIn.y * tOut.x) > 1e-4) return false;
+      } else if (dot > -0.9999) {
+        return false;
+      }
+      const colTol = exactVtx ? 1e-3 : Math.min(tolMm * 0.5, 0.02);
       const midNext = { x: (nextA.x + nextB.x) * 0.5, y: (nextA.y + nextB.y) * 0.5 };
       const midPrev = { x: (prevA.x + prevB.x) * 0.5, y: (prevA.y + prevB.y) * 0.5 };
       return (
@@ -3487,7 +3505,7 @@ function joinOpenEntities(
       // entry junction on an intermediate component, and uses strictly disjoint unclosed `openTipClassId` sets!
       // Any N-component closed ring (2-box, 3-box, 4-box, loose-bar rings, etc.) has an alternate path and closes
       // cleanly, while any solo stem, open chain, or tree of stems pointing at separate boxes stays blocked!
-      const hasAlternateComponentPath = (stemR: number, targetR: number): boolean => {
+      const hasAlternateComponentPath = (stemR: number, targetR: number, allowEmptyBase = false): boolean => {
         const mcStem = clusterMergedComp(stemR);
         const mcTarget = clusterMergedComp(targetR);
         if (mcStem < 0 || mcTarget < 0 || mcStem === mcTarget) return false;
@@ -3500,7 +3518,7 @@ function joinOpenEntities(
           const tc = openTipClassId[tip];
           if (tc >= 0 && !openTipClassClosed[tc]) baseTipClasses.add(tc);
         }
-        if (baseTipClasses.size === 0) return false;
+        if (!allowEmptyBase && baseTipClasses.size === 0) return false;
 
         interface CompEdge {
           toMc: number;
@@ -3657,6 +3675,11 @@ function joinOpenEntities(
                 if (!isBranchRootedTip[tip]) return false;
                 tier1Comps.add(compId[tip]);
                 if (findMergedComp(compId[tip]) !== exMc) allSameMergedComp = false;
+              }
+              if (!allSameMergedComp && tier1Comps.size < 2) return false;
+              const inSameAssembly = allSameMergedComp || hasAlternateComponentPath(fzR, exR, true);
+              const perpTol = Math.min(tolMm * 0.1, 0.01);
+              for (const tip of fzOpenTips) {
                 const tipPt = clusterPts[tip];
                 const toX = exPt.x - tipPt.x;
                 const toY = exPt.y - tipPt.y;
@@ -3672,9 +3695,17 @@ function joinOpenEntities(
                 const ribIn = segTangent(arriving[arriving.length - 2], arriving[arriving.length - 1], true);
                 if (!ribIn) return false;
                 const towardEx = ribIn.x * (toX / toLen) + ribIn.y * (toY / toLen);
-                if (towardEx <= 0.7) return false;
+                if (inSameAssembly) {
+                  if (towardEx <= 0.7) return false;
+                } else {
+                  // Cross-component snap into an unconnected exact corner: require every converging rib to aim
+                  // strictly along its own line directly through `exPt` so separate nearby 2-part assemblies
+                  // can NEVER be yanked onto an unrelated closed part!
+                  const perpToEx = Math.abs(ribIn.x * toY - ribIn.y * toX);
+                  if (towardEx <= 0.98 || perpToEx > perpTol) return false;
+                }
               }
-              return tier1Comps.size >= 2 || allSameMergedComp;
+              return true;
             };
             for (const exNode of clusterExactNodes[exR]) {
               if (
@@ -4062,7 +4093,8 @@ function joinOpenEntities(
                 prev.straight &&
                 dist(prev.b, a) <= 1e-4 &&
                 prev.ux * ux + prev.uy * uy > 1 - 1e-9 &&
-                Math.abs(prev.ux * uy - prev.uy * ux) <= 1e-6
+                Math.abs(prev.ux * uy - prev.uy * ux) <= 1e-6 &&
+                pointToSegDist(a, prev.a, b).d <= 1e-6
               ) {
                 const nLen = dist(prev.a, b);
                 if (nLen > 1e-7) {
@@ -4086,7 +4118,8 @@ function joinOpenEntities(
             last.straight &&
             dist(last.b, first.a) <= 1e-4 &&
             last.ux * first.ux + last.uy * first.uy > 1 - 1e-9 &&
-            Math.abs(last.ux * first.uy - last.uy * first.ux) <= 1e-6
+            Math.abs(last.ux * first.uy - last.uy * first.ux) <= 1e-6 &&
+            pointToSegDist(first.a, last.a, first.b).d <= 1e-6
           ) {
             const nLen = dist(last.a, first.b);
             if (nLen > 1e-7) {
@@ -4174,26 +4207,40 @@ function joinOpenEntities(
       }
     }
 
-    // Mark all canonical edges used by emitted faces (plus consumed duplicate wall copies for 2-sided shared edges).
-    // Any remaining unconsumed duplicate copies of a used boundary edge are emitted directly to `out` (and marked
-    // `used`) so Phase 2 cannot fuse them onto touching stems or internal creases; post-join `isSegCovered` then
-    // removes them cleanly when `removeDuplicates` is enabled!
+    // Mark all canonical edges used by emitted faces (plus consumed duplicate wall copies for 2-sided shared edges)
+    // and attribute `joinedOrigIds` via a permutation-invariant multi-cover hitting set over each consumed edge's
+    // parallel-duplicate `origId` group! Any remaining unconsumed duplicate copies of a used boundary edge are
+    // emitted directly to `out` (and marked `used`) so Phase 2 cannot fuse them onto touching stems or creases;
+    // post-join `isSegCovered` then removes them cleanly when `removeDuplicates` is enabled!
+    interface Phase1Demand {
+      origs: Set<string>;
+      need: number;
+    }
+    const p1NonDupOrigs = new Set<string>();
+    const p1Demands: Phase1Demand[] = [];
+    const p1TotFreq = new Map<string, number>();
     for (const [eIdx, useCnt] of edgeUseCount.entries()) {
       if (useCnt <= 0) continue;
-      if (!used[eIdx]) {
-        used[eIdx] = 1;
-        markJoinedIdx(eIdx);
-      }
+      if (!used[eIdx]) used[eIdx] = 1;
       const dups = parallelDups.get(eIdx);
+      const rawOid = origIdByEntId.get(items[eIdx].entity.id) ?? items[eIdx].entity.id;
+      if (!dups || dups.length === 0) {
+        p1NonDupOrigs.add(rawOid);
+      } else {
+        const mOrigs = new Set<string>([rawOid]);
+        for (const dIdx of dups) {
+          mOrigs.add(origIdByEntId.get(items[dIdx].entity.id) ?? items[dIdx].entity.id);
+        }
+        p1Demands.push({ origs: mOrigs, need: Math.min(useCnt, mOrigs.size) });
+        for (const oid of mOrigs) p1TotFreq.set(oid, (p1TotFreq.get(oid) ?? 0) + 1);
+      }
       if (dups) {
         const consume = useCnt >= 2 ? Math.min(useCnt - 1, dups.length) : 0;
         for (let k = 0; k < dups.length; k++) {
           const dIdx = dups[k];
           if (used[dIdx]) continue;
           used[dIdx] = 1;
-          if (k < consume) {
-            markJoinedIdx(dIdx);
-          } else {
+          if (k >= consume) {
             // Snap unconsumed parallel duplicates to the same Tier-2 `clusterSnapPt` used by the canonical DCEL
             // boundary edge so post-join `isSegCovered` matches at 0.00 mm even when snap shift > 0.05 mm!
             const du = edgeU.get(dIdx)!;
@@ -4261,6 +4308,45 @@ function joinOpenEntities(
           }
         }
       }
+    }
+    const p1Attributed = new Set<string>(p1NonDupOrigs);
+    const p1RemainingNeed = (d: Phase1Demand): number => {
+      let have = 0;
+      for (const oid of d.origs) if (p1Attributed.has(oid)) have++;
+      return Math.max(0, d.need - have);
+    };
+    while (true) {
+      const remFreq = new Map<string, number>();
+      for (const d of p1Demands) {
+        if (p1RemainingNeed(d) <= 0) continue;
+        for (const oid of d.origs) {
+          if (!p1Attributed.has(oid)) remFreq.set(oid, (remFreq.get(oid) ?? 0) + 1);
+        }
+      }
+      if (remFreq.size === 0) break;
+      let bestOid = '';
+      let bestRem = -1;
+      let bestTot = -1;
+      let bestKey = '';
+      for (const [oid, rf] of remFreq.entries()) {
+        const tf = p1TotFreq.get(oid) ?? 0;
+        const gk = origGeoKey.get(oid) ?? oid;
+        if (
+          rf > bestRem ||
+          (rf === bestRem && tf > bestTot) ||
+          (rf === bestRem && tf === bestTot && (bestOid === '' || gk < bestKey))
+        ) {
+          bestOid = oid;
+          bestRem = rf;
+          bestTot = tf;
+          bestKey = gk;
+        }
+      }
+      if (!bestOid) break;
+      p1Attributed.add(bestOid);
+    }
+    if (p1Attributed.size >= 2) {
+      for (const oid of p1Attributed) joinedOrigIds.add(oid);
     }
   }
 
@@ -6612,16 +6698,24 @@ export function prepareAiForLaser(
           }
 
           if (bridgeRects.length > 0) {
+            // Shift hole/island loops and bridge rectangles to local origin before `booleanLoops2D` +
+            // `isValidBooleanLoop` so large coordinates (e.g. X = 1e12) keep full float64 precision!
             // Subtract bridge rectangles sequentially so overlapping bridges always union (`A \ B \ C = A \ (B U C)`)
             // and can NEVER cancel each other out under even-odd clip semantics!
-            let bridgedLoops: Point2D[][] = inputLoops;
+            const refPt = hole.pts[0] ?? inputLoops[0]?.[0];
+            const ox = refPt ? refPt.x : 0;
+            const oy = refPt ? refPt.y : 0;
+            let bridgedLoops: Point2D[][] = inputLoops.map((lp) => lp.map((p) => ({ x: p.x - ox, y: p.y - oy })));
             for (const br of bridgeRects) {
-              bridgedLoops = booleanLoops2D(bridgedLoops, [br], 'subtract');
+              const localBr = br.map((p) => ({ x: p.x - ox, y: p.y - oy }));
+              bridgedLoops = booleanLoops2D(bridgedLoops, [localBr], 'subtract');
               if (bridgedLoops.length === 0) break;
             }
             const bridgeCurved =
               entityHasCurvedSource(hole.entity) || islandIdxs.some((iIdx) => entityHasCurvedSource(hierarchy[iIdx].entity));
-            bridgedLoops = bridgedLoops.filter((loop) => isValidBooleanLoop(loop, bridgeCurved));
+            bridgedLoops = bridgedLoops
+              .filter((loop) => isValidBooleanLoop(loop, bridgeCurved))
+              .map((loop) => loop.map((p) => ({ x: p.x + ox, y: p.y + oy })));
             if (bridgedLoops.length > 0) {
               // Verify actual physical neck width across ALL placed bridges (both 1-bridge C-cutouts
               // and 2+-bridge split cutouts) against requested bridgeWidthMm.

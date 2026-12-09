@@ -4566,5 +4566,216 @@ describe('AI-to-Laser Studio Engine (aiToLaser.ts)', () => {
       expect(pRes.stats.joinedSegments).toBe(2);
       expect(pRes.stats.duplicatesRemoved).toBe(1);
     }
+
+    // 113. Sol R30 P1-1: Interior crossing near end of a 100,000 mm edge (t = 5e-7, 0.05 mm from start) is detected
+    // and repaired identically whether unsplit or split, in both orientations, and across R12/R2000/SVG exports!
+    for (const withSplit of [false, true] as const) {
+      for (const reverseDir of [false, true] as const) {
+        for (const repair of [false, true] as const) {
+          const longEdgeDoc = createBlankDocument('SolR30LongEdgeCrossing', 'mm');
+          const verts = withSplit
+            ? [{ x: 0, y: 0 }, { x: 1, y: 0 }, { x: 100000, y: 0 }, { x: 0.05, y: -10 }, { x: 0.05, y: 10 }]
+            : [{ x: 0, y: 0 }, { x: 100000, y: 0 }, { x: 0.05, y: -10 }, { x: 0.05, y: 10 }];
+          longEdgeDoc.entities = [
+            {
+              id: createId(), type: 'polyline', layer: '0', color: '#ef4444', linetype: 'CONTINUOUS',
+              lineweight: 0.1, ltscale: 1, visible: true, closed: true,
+              vertices: reverseDir ? verts.slice().reverse() : verts,
+            },
+          ];
+          const leRes = prepareAiForLaser(longEdgeDoc, {
+            ...getAiLaserPreset('exact-curves'),
+            repairSelfIntersections: repair,
+            minFeatureMm: 0,
+            minWebMm: 0,
+          });
+          expect(leRes.stats.selfIntersectionsBefore).toBe(1);
+          if (repair) {
+            expect(leRes.ready).toBe(true);
+            expect(leRes.stats.selfIntersectionsRepaired).toBe(1);
+            expect(leRes.cutEntities.length).toBe(2);
+            expect(parseDxfWithStats(writeAiLaserDxf(leRes, 'dxf-r12')).doc.entities.filter((e) => e.layer === 'CUT').length).toBe(2);
+            expect(parseDxfWithStats(writeAiLaserDxf(leRes, 'dxf-r2000')).doc.entities.filter((e) => e.layer === 'CUT').length).toBe(2);
+            expect(writeAiLaserSvg(leRes)).toContain('id="CUT"');
+          } else {
+            expect(leRes.ready).toBe(false);
+            expect(leRes.stats.selfIntersectionsAfter).toBe(1);
+          }
+        }
+      }
+    }
+
+    // 114. Sol R30 P2-1: Slightly bent narrow V-tip (0.04 mm over 10 mm) AND exact split V-tip translated to
+    // (1e11, 1e11) are never falsely flagged as self-intersecting retraces!
+    for (const repair of [false, true] as const) {
+      const bentVDoc = createBlankDocument('SolR30SlightlyBentV', 'mm');
+      bentVDoc.entities = [
+        {
+          id: createId(), type: 'polyline', layer: '0', color: '#ef4444', linetype: 'CONTINUOUS',
+          lineweight: 0.1, ltscale: 1, visible: true, closed: true,
+          vertices: [
+            { x: 0, y: 0 }, { x: 50, y: 0 }, { x: 50, y: 50 }, { x: 0, y: 50 },
+            { x: 0, y: 0.04 }, { x: -10, y: 0.02 }, { x: -9.9, y: 0.01981 },
+          ],
+        },
+      ];
+      const bvRes = prepareAiForLaser(bentVDoc, {
+        ...getAiLaserPreset('exact-curves'),
+        repairSelfIntersections: repair,
+        minFeatureMm: 0,
+        minWebMm: 0,
+      });
+      expect(bvRes.ready).toBe(true);
+      expect(bvRes.stats.selfIntersectionsBefore).toBe(0);
+      expect(bvRes.stats.selfIntersectionsRepaired).toBe(0);
+      expect(bvRes.stats.selfIntersectionsAfter).toBe(0);
+    }
+    {
+      const tx = 1e11, ty = 1e11;
+      const farVDoc = createBlankDocument('SolR30FarSplitV', 'mm');
+      farVDoc.entities = [
+        {
+          id: createId(), type: 'polyline', layer: '0', color: '#ef4444', linetype: 'CONTINUOUS',
+          lineweight: 0.1, ltscale: 1, visible: true, closed: false,
+          vertices: [
+            { x: tx, y: ty }, { x: tx + 50, y: ty }, { x: tx + 50, y: ty + 50 },
+            { x: tx, y: ty + 50 }, { x: tx, y: ty + 0.04 },
+          ],
+        },
+        mkLine(tx, ty + 0.04, tx - 10, ty + 0.02),
+        mkLine(tx - 10, ty + 0.02, tx - 9.9, ty + 0.0198),
+        mkLine(tx - 9.9, ty + 0.0198, tx, ty),
+        {
+          id: createId(), type: 'polyline', layer: '0', color: '#ef4444', linetype: 'CONTINUOUS',
+          lineweight: 0.1, ltscale: 1, visible: true, closed: false,
+          vertices: [
+            { x: tx + 50, y: ty + 10 }, { x: tx + 50, y: ty + 40 }, { x: tx + 90, y: ty + 40 },
+            { x: tx + 90, y: ty }, { x: tx + 50, y: ty },
+          ],
+        },
+      ];
+      const fvRes = prepareAiForLaser(farVDoc, { ...exactKeepOpts, removeMicroSegmentsMm: 0, repairSelfIntersections: true });
+      expect(fvRes.ready).toBe(true);
+      expect(fvRes.cutEntities.length).toBe(2);
+      expect(fvRes.stats.openCutsAfter).toBe(0);
+      expect(fvRes.stats.selfIntersectionsBefore).toBe(0);
+    }
+
+    // 115. Neon R30 P1-1: Doubly collinearly-subdivided narrow V-tip stays clean across both <=256 and >256 sweeps!
+    for (const padCount of [0, 260] as const) {
+      for (const repair of [false, true] as const) {
+        const dblVDoc = createBlankDocument('NeonR30DoublySplitV', 'mm');
+        const verts: Array<{ x: number; y: number }> = [{ x: 0, y: 0 }];
+        for (let k = 1; k <= padCount; k++) {
+          verts.push({ x: (50 * k) / (padCount + 1), y: 0 });
+        }
+        verts.push(
+          { x: 50, y: 0 }, { x: 50, y: 50 }, { x: 0, y: 50 },
+          { x: 0, y: 0.04 }, { x: -10, y: 0.02 },
+          { x: -9.9, y: 0.02 * 0.99 }, { x: -9.75, y: 0.02 * 0.975 },
+        );
+        dblVDoc.entities = [
+          {
+            id: createId(), type: 'polyline', layer: '0', color: '#ef4444', linetype: 'CONTINUOUS',
+            lineweight: 0.1, ltscale: 1, visible: true, closed: true, vertices: verts,
+          },
+        ];
+        const dvRes = prepareAiForLaser(dblVDoc, {
+          ...exactKeepOpts,
+          repairSelfIntersections: repair,
+          removeMicroSegmentsMm: 0,
+        });
+        expect(dvRes.ready).toBe(true);
+        expect(dvRes.stats.selfIntersectionsBefore).toBe(0);
+        expect(dvRes.stats.selfIntersectionsRepaired).toBe(0);
+        expect(dvRes.stats.selfIntersectionsAfter).toBe(0);
+      }
+    }
+
+    // 116. Neon R30 P1-2: Separate 2-component assembly strictly inside x<=39.92, y<=39.92 is NEVER welded
+    // onto an unrelated nearby closed part in [40, 60] x [40, 60]!
+    {
+      const sepAsmDoc = createBlankDocument('NeonR30Separate2CompAsm', 'mm');
+      sepAsmDoc.entities = [
+        ...mkBoxLines(40, 40, 20),
+        ...mkBoxLines(0, 19.92, 20),
+        ...mkBoxLines(19.92, -5, 20),
+        mkLine(20, 39.92, 39.88, 39.92),
+        mkLine(39.92, 15, 39.92, 39.88),
+        mkLine(0, 19.92, 0, -5),
+        mkLine(0, -5, 19.88, -5),
+      ];
+      const saRes = prepareAiForLaser(sepAsmDoc, exactKeepOpts);
+      expect(saRes.ready).toBe(true);
+      const partBPolys = saRes.cutEntities.filter(
+        (e): e is PolylineEntity => e.type === 'polyline' && e.vertices.some((v) => v.x < 10),
+      );
+      expect(partBPolys.length).toBeGreaterThanOrEqual(1);
+      const maxBX = Math.max(...partBPolys.flatMap((p) => p.vertices.map((v) => v.x)));
+      const maxBY = Math.max(...partBPolys.flatMap((p) => p.vertices.map((v) => v.y)));
+      expect(maxBX).toBeLessThanOrEqual(39.95);
+      expect(maxBY).toBeLessThanOrEqual(39.95);
+    }
+
+    // 117. Neon R30 P2-1: Phase-1 DCEL `joinedOrigIds` attribution is 100% permutation-invariant on overlapping
+    // collinear edges across all 24 permutations!
+    {
+      const mkP1PermEnts = [
+        () => ({
+          id: createId(), type: 'polyline' as const, layer: '0', color: '#ef4444', linetype: 'CONTINUOUS' as const,
+          lineweight: 0.1, ltscale: 1, visible: true, closed: false,
+          vertices: [{ x: 0, y: 0 }, { x: 20, y: 0 }, { x: 20, y: 10 }, { x: 40, y: 10 }, { x: 40, y: 0 }],
+        }),
+        () => ({
+          id: createId(), type: 'polyline' as const, layer: '0', color: '#ef4444', linetype: 'CONTINUOUS' as const,
+          lineweight: 0.1, ltscale: 1, visible: true, closed: false,
+          vertices: [{ x: 0, y: 0 }, { x: 0, y: 20 }, { x: 20, y: 20 }, { x: 20, y: 0 }, { x: 40, y: 0 }],
+        }),
+        () => mkLine(0, 0, 20, 0),
+        () => mkLine(20, 0, 40, 0),
+      ];
+      for (const ord of permOrders) {
+        const p1pDoc = createBlankDocument('NeonR30Phase1Perm', 'mm');
+        p1pDoc.entities = ord.map((i) => mkP1PermEnts[i]());
+        const p1pRes = prepareAiForLaser(p1pDoc, exactKeepOpts);
+        expect(p1pRes.ready).toBe(true);
+        expect(p1pRes.cutEntities.length).toBe(2);
+        expect(p1pRes.stats.joinedSegments).toBe(2);
+        expect(p1pRes.stats.duplicatesRemoved).toBe(2);
+      }
+    }
+
+    // 118. Neon R30 P2-2: Island bridging (`floatingIslands: 'bridge'`) uses local-origin boolean subtraction so
+    // fine bridged hole-halves stay intact even at X = 1e12!
+    for (const tx of [0, 1e12] as const) {
+      const farBridgeDoc = createBlankDocument('NeonR30FarBridge', 'mm');
+      farBridgeDoc.entities = [
+        {
+          id: createId(), type: 'polyline', layer: '0', color: '#ef4444', linetype: 'CONTINUOUS',
+          lineweight: 0.1, ltscale: 1, visible: true, closed: true,
+          vertices: [{ x: tx, y: 0 }, { x: tx + 100, y: 0 }, { x: tx + 100, y: 100 }, { x: tx, y: 100 }],
+        },
+        {
+          id: createId(), type: 'polyline', layer: '0', color: '#ef4444', linetype: 'CONTINUOUS',
+          lineweight: 0.1, ltscale: 1, visible: true, closed: true,
+          vertices: [{ x: tx + 20, y: 20 }, { x: tx + 80, y: 20 }, { x: tx + 80, y: 80 }, { x: tx + 20, y: 80 }],
+        },
+        {
+          id: createId(), type: 'polyline', layer: '0', color: '#ef4444', linetype: 'CONTINUOUS',
+          lineweight: 0.1, ltscale: 1, visible: true, closed: true,
+          vertices: [{ x: tx + 40, y: 50 }, { x: tx + 60, y: 50 }, { x: tx + 60, y: 50.008 }, { x: tx + 40, y: 50.008 }],
+        },
+      ];
+      const fbRes = prepareAiForLaser(farBridgeDoc, {
+        ...getAiLaserPreset('auto'),
+        floatingIslands: 'bridge',
+        bridgeWidthMm: 2,
+        bridgeCount: 2,
+        minFeatureMm: 0,
+        minWebMm: 0,
+      });
+      expect(fbRes.ready).toBe(true);
+      expect(fbRes.cutEntities.length).toBe(3);
+    }
   });
 });
