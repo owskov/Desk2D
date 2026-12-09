@@ -16,6 +16,7 @@
 import {
   PreferenceStorageLike,
   readUpdateTelemetryConsent,
+  readUsageCounterEnabled,
 } from './appPreferences';
 import { AppLanguage, readAppLanguage } from './i18n';
 
@@ -23,6 +24,8 @@ export type UpdateTelemetryEvent =
   | 'app_update_started'
   | 'app_update_completed'
   | 'app_update_failed';
+
+export type UsageCounterEvent = 'app_active_ping';
 
 export type UpdateTelemetryTrigger = 'manual' | 'auto';
 export type UpdateTelemetryRuntime = 'tauri' | 'web' | 'desktop-loopback' | 'unknown';
@@ -36,7 +39,7 @@ export type UpdateTelemetryBundleKind =
   | 'portable'
   | 'pwa'
   | 'unknown';
-export type UpdateTelemetryOs = 'windows' | 'macos' | 'linux' | 'unknown';
+export type UpdateTelemetryOs = 'windows' | 'macos' | 'linux' | 'ios' | 'android' | 'chromeos' | 'unknown';
 export type UpdateTelemetryArch = 'x64' | 'arm64' | 'unknown';
 export type UpdateTelemetryErrorCode =
   | 'offline'
@@ -89,8 +92,39 @@ export interface UpdateTelemetryEnvironmentOptions {
     userAgent?: string;
     platform?: string;
     webdriver?: boolean;
-    userAgentData?: { architecture?: string };
+    userAgentData?: { architecture?: string; platform?: string };
   } | null;
+}
+
+export interface UsageCounterPeriods {
+  day: string;
+  week: string;
+  month: string;
+}
+
+export interface DailyUsagePingPayload {
+  event: UsageCounterEvent;
+  newDay: boolean;
+  newWeek: boolean;
+  newMonth: boolean;
+  runtime: UpdateTelemetryRuntime;
+  bundleKind: UpdateTelemetryBundleKind;
+  os: UpdateTelemetryOs;
+  arch: UpdateTelemetryArch;
+  version: string;
+  lang: AppLanguage;
+  vw: number;
+}
+
+export interface DailyUsagePingResult {
+  sent: boolean;
+  skipped?: 'disabled' | 'environment' | 'already-reported-today' | 'in-flight' | 'backoff' | 'no-fetch' | 'failed';
+  newDay?: boolean;
+  newWeek?: boolean;
+  newMonth?: boolean;
+  day?: string;
+  week?: string;
+  month?: string;
 }
 
 export interface SendUpdateTelemetryInput {
@@ -119,9 +153,11 @@ export interface BootUpdateCompletionResult {
 export const DESK2D_TRACK_ENDPOINT = 'https://desk2d.com/api/track';
 export const UPDATE_TELEMETRY_PENDING_STORAGE_KEY = 'desk2d_update_telemetry_pending_v1';
 export const UPDATE_TELEMETRY_LAST_VERSION_STORAGE_KEY = 'desk2d_update_telemetry_last_version_v1';
+export const USAGE_COUNTER_PERIODS_STORAGE_KEY = 'desk2d_usage_counter_periods_v1';
 
 const PENDING_TRANSITION_TTL_MS = 24 * 60 * 60 * 1000; // 24 hours
 const TELEMETRY_FETCH_TIMEOUT_MS = 4_000;
+const USAGE_PING_FAILURE_BACKOFF_MS = 30 * 60 * 1000; // 30 minutes backoff when offline/unreachable
 
 const STRICT_SEMVER_CORE_RE =
   /^[vV]?((?:0|[1-9]\d*)\.(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)(?:-(?:0|[1-9]\d*|\d*[A-Za-z-][0-9A-Za-z-]*)(?:\.(?:0|[1-9]\d*|\d*[A-Za-z-][0-9A-Za-z-]*))*)?)(?:\+[0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*)?$/;
@@ -141,6 +177,8 @@ const ALLOWED_ERROR_CODES: ReadonlySet<UpdateTelemetryErrorCode> = new Set([
 ]);
 
 const sentDedupeKeys = new Set<string>();
+let usagePingInFlightDay: string | null = null;
+let usagePingLastFailureAt = 0;
 
 function getDefaultStorage(): PreferenceStorageLike | null {
   try {
@@ -224,11 +262,34 @@ function compareTelemetrySemver(aRaw: string, bRaw: string): -1 | 0 | 1 | null {
 
 export function normalizeTelemetryOs(raw: unknown): UpdateTelemetryOs {
   const s = String(raw ?? '').trim().toLowerCase();
+  if (!s) return 'unknown';
+  // Check mobile/ChromeOS BEFORE macOS/Linux because iOS UAs contain "like Mac OS X" and Android UAs contain "Linux".
+  if (s.includes('iphone') || s.includes('ipad') || s.includes('ipod') || /\bios\b/.test(s)) return 'ios';
+  if (s.includes('android')) return 'android';
+  if (s.includes('cros') || s.includes('chromeos') || s.includes('chrome os')) return 'chromeos';
   // Check macOS/Darwin BEFORE Windows because "darwin" contains the substring "win".
   if (s.includes('mac') || s.includes('darwin')) return 'macos';
   if (s.includes('win')) return 'windows';
   if (s.includes('linux')) return 'linux';
   return 'unknown';
+}
+
+export function detectTelemetryOs(
+  nav?: { userAgent?: string; platform?: string; userAgentData?: { platform?: string } } | null,
+): UpdateTelemetryOs {
+  const source =
+    nav !== undefined
+      ? nav
+      : typeof navigator !== 'undefined'
+        ? (navigator as Navigator & { userAgentData?: { platform?: string } })
+        : null;
+  if (!source) return 'unknown';
+  const chPlatform = source.userAgentData?.platform?.trim();
+  if (chPlatform) {
+    const fromCh = normalizeTelemetryOs(chPlatform);
+    if (fromCh !== 'unknown') return fromCh;
+  }
+  return normalizeTelemetryOs(`${source.platform ?? ''} ${source.userAgent ?? ''}`);
 }
 
 export function normalizeTelemetryArch(raw: unknown): UpdateTelemetryArch {
@@ -373,13 +434,13 @@ export function buildUpdateTelemetryPayload(
     opts?.navigatorLike !== undefined
       ? opts.navigatorLike
       : typeof navigator !== 'undefined'
-        ? (navigator as Navigator & { userAgentData?: { architecture?: string } })
+        ? (navigator as Navigator & { userAgentData?: { architecture?: string; platform?: string } })
         : null;
 
   const rawVw = input.vw ?? win?.innerWidth ?? 0;
   const vw = typeof rawVw === 'number' && Number.isFinite(rawVw) && rawVw > 0 ? Math.round(rawVw) : 0;
 
-  const os = input.os ? normalizeTelemetryOs(input.os) : normalizeTelemetryOs(`${nav?.platform ?? ''} ${nav?.userAgent ?? ''}`);
+  const os = input.os ? normalizeTelemetryOs(input.os) : detectTelemetryOs(nav);
   const arch =
     input.arch && normalizeTelemetryArch(input.arch) !== 'unknown'
       ? normalizeTelemetryArch(input.arch)
@@ -703,7 +764,259 @@ export async function reportBootUpdateCompletionIfNeeded(
   return { reported: false };
 }
 
+// ---------------------------------------------------------------------------
+// Model 2A: Anonymous, ID-Free Daily Active Usage Counter (DAU / WAU / MAU)
+// ---------------------------------------------------------------------------
+// Zero cookies, zero user/device IDs, zero IP storage, zero drawing data.
+// Stores ONLY 3 UTC calendar markers locally (`day`, `week`, `month`) so each active
+// installation emits at most one `app_active_ping` per UTC day with boolean
+// `newDay` / `newWeek` / `newMonth` flags. Can be turned off anytime in Settings.
+
+export function formatUtcDayKey(date: Date): string {
+  const y = date.getUTCFullYear();
+  const m = String(date.getUTCMonth() + 1).padStart(2, '0');
+  const d = String(date.getUTCDate()).padStart(2, '0');
+  return `${y}-${m}-${d}`;
+}
+
+export function formatUtcMonthKey(date: Date): string {
+  const y = date.getUTCFullYear();
+  const m = String(date.getUTCMonth() + 1).padStart(2, '0');
+  return `${y}-${m}`;
+}
+
+/** ISO-8601 UTC week key (`YYYY-Www`, Monday-start). */
+export function formatIsoUtcWeekKey(date: Date): string {
+  const target = new Date(Date.UTC(date.getUTCFullYear(), date.getUTCMonth(), date.getUTCDate()));
+  // ISO week date: Thursday in current week decides the year
+  const dayNum = target.getUTCDay() || 7;
+  target.setUTCDate(target.getUTCDate() + 4 - dayNum);
+  const isoYear = target.getUTCFullYear();
+  const yearStart = new Date(Date.UTC(isoYear, 0, 1));
+  const weekNo = Math.ceil(((target.getTime() - yearStart.getTime()) / 86_400_000 + 1) / 7);
+  return `${isoYear}-W${String(weekNo).padStart(2, '0')}`;
+}
+
+export function readUsageCounterPeriods(
+  storage?: PreferenceStorageLike | null,
+): UsageCounterPeriods | null {
+  const store = storage === undefined ? getDefaultStorage() : storage;
+  if (!store) return null;
+  try {
+    const raw = store.getItem(USAGE_COUNTER_PERIODS_STORAGE_KEY);
+    if (!raw || !raw.trim()) return null;
+    const obj = JSON.parse(raw) as Record<string, unknown>;
+    if (!obj || typeof obj !== 'object' || Array.isArray(obj)) return null;
+    const day = typeof obj.day === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(obj.day) ? obj.day : '';
+    const week = typeof obj.week === 'string' && /^\d{4}-W\d{2}$/.test(obj.week) ? obj.week : '';
+    const month = typeof obj.month === 'string' && /^\d{4}-\d{2}$/.test(obj.month) ? obj.month : '';
+    if (!day && !week && !month) return null;
+    return { day, week, month };
+  } catch {
+    return null;
+  }
+}
+
+function writeUsageCounterPeriods(
+  periods: UsageCounterPeriods,
+  storage?: PreferenceStorageLike | null,
+): void {
+  const store = storage === undefined ? getDefaultStorage() : storage;
+  if (!store) return;
+  try {
+    store.setItem(USAGE_COUNTER_PERIODS_STORAGE_KEY, JSON.stringify(periods));
+  } catch {
+    // Ignore storage quota / privacy mode errors
+  }
+}
+
+/**
+ * Clear local usage counter period markers immediately when the user turns the
+ * daily usage counter OFF in Settings.
+ */
+export function syncUsageCounterState(
+  enabled: boolean,
+  storage?: PreferenceStorageLike | null,
+): void {
+  if (enabled) return;
+  const store = storage === undefined ? getDefaultStorage() : storage;
+  if (!store) return;
+  removeOrClearStorageKey(store, USAGE_COUNTER_PERIODS_STORAGE_KEY);
+}
+
+export function buildDailyUsagePingPayload(
+  input: {
+    newDay: boolean;
+    newWeek: boolean;
+    newMonth: boolean;
+    runtime: UpdateTelemetryRuntime;
+    bundleKind?: string | null;
+    os?: string | null;
+    arch?: string | null;
+    currentVersion?: string | null;
+    lang?: AppLanguage;
+    vw?: number;
+  },
+  opts?: UpdateTelemetryEnvironmentOptions,
+): DailyUsagePingPayload {
+  const runtime = normalizeTelemetryRuntime(input.runtime);
+  const win =
+    opts?.windowLike !== undefined
+      ? opts.windowLike
+      : typeof window !== 'undefined'
+        ? window
+        : null;
+  const nav =
+    opts?.navigatorLike !== undefined
+      ? opts.navigatorLike
+      : typeof navigator !== 'undefined'
+        ? (navigator as Navigator & { userAgentData?: { architecture?: string; platform?: string } })
+        : null;
+
+  const rawVw = input.vw ?? win?.innerWidth ?? 0;
+  const vw = typeof rawVw === 'number' && Number.isFinite(rawVw) && rawVw > 0 ? Math.round(rawVw) : 0;
+  const os = input.os ? normalizeTelemetryOs(input.os) : detectTelemetryOs(nav);
+  const arch =
+    input.arch && normalizeTelemetryArch(input.arch) !== 'unknown'
+      ? normalizeTelemetryArch(input.arch)
+      : detectTelemetryArch(nav);
+  const bundleKind = normalizeTelemetryBundleKind(input.bundleKind, runtime);
+  const lang = input.lang ?? readAppLanguage(opts?.storage);
+
+  return {
+    event: 'app_active_ping',
+    newDay: Boolean(input.newDay),
+    newWeek: Boolean(input.newWeek),
+    newMonth: Boolean(input.newMonth),
+    runtime,
+    bundleKind,
+    os,
+    arch,
+    version: sanitizeTelemetrySemver(input.currentVersion),
+    lang: lang === 'da' ? 'da' : 'en',
+    vw,
+  };
+}
+
+/**
+ * Report at most one ID-free `app_active_ping` per UTC calendar day (Model 2A).
+ * Guarantees:
+ * - Zero storage writes and zero network calls when disabled in Settings OR on loopback/webdriver/offline test envs.
+ * - Transmits zero user/device IDs, zero cookies, zero IPs, and zero drawing data.
+ * - Persists local `{ day, week, month }` markers only after a 2xx response so offline boots can report once online.
+ */
+export async function reportDailyActiveUsageIfNeeded(
+  ctx: {
+    currentVersion: string;
+    runtime: UpdateTelemetryRuntime;
+    bundleKind?: string | null;
+    os?: string | null;
+    arch?: string | null;
+    lang?: AppLanguage;
+    vw?: number;
+    nowMs?: number;
+  },
+  opts?: UpdateTelemetryEnvironmentOptions,
+): Promise<DailyUsagePingResult> {
+  if (!readUsageCounterEnabled(opts?.storage)) {
+    return { sent: false, skipped: 'disabled' };
+  }
+
+  const runtime = normalizeTelemetryRuntime(ctx.runtime);
+  const hasCustomFetch = typeof opts?.fetchFn === 'function';
+  if (
+    shouldSkipTelemetryEnvironment(runtime, {
+      allowLoopback: opts?.allowLoopback,
+      hasCustomFetch,
+      windowLike: opts?.windowLike,
+      navigatorLike: opts?.navigatorLike,
+    })
+  ) {
+    return { sent: false, skipped: 'environment' };
+  }
+
+  const nowMs = typeof ctx.nowMs === 'number' && Number.isFinite(ctx.nowMs) ? ctx.nowMs : Date.now();
+  const nowDate = new Date(nowMs);
+  const day = formatUtcDayKey(nowDate);
+  const week = formatIsoUtcWeekKey(nowDate);
+  const month = formatUtcMonthKey(nowDate);
+
+  const prev = readUsageCounterPeriods(opts?.storage);
+  if (prev?.day === day) {
+    return { sent: false, skipped: 'already-reported-today', day, week, month };
+  }
+
+  if (usagePingInFlightDay === day) {
+    return { sent: false, skipped: 'in-flight', day, week, month };
+  }
+
+  if (usagePingLastFailureAt > 0 && nowMs - usagePingLastFailureAt < USAGE_PING_FAILURE_BACKOFF_MS) {
+    return { sent: false, skipped: 'backoff', day, week, month };
+  }
+
+  const doFetch = opts?.fetchFn ?? (typeof fetch === 'function' ? fetch : null);
+  if (!doFetch) {
+    return { sent: false, skipped: 'no-fetch', day, week, month };
+  }
+
+  const newDay = true;
+  const newWeek = prev?.week !== week;
+  const newMonth = prev?.month !== month;
+  const payload = buildDailyUsagePingPayload(
+    {
+      newDay,
+      newWeek,
+      newMonth,
+      runtime,
+      bundleKind: ctx.bundleKind,
+      os: ctx.os,
+      arch: ctx.arch,
+      currentVersion: ctx.currentVersion,
+      lang: ctx.lang,
+      vw: ctx.vw,
+    },
+    opts,
+  );
+
+  const endpoint = resolveUpdateTelemetryEndpoint(runtime, opts?.windowLike, opts?.endpoint);
+  const ctrl = typeof AbortController !== 'undefined' ? new AbortController() : null;
+  const timer = ctrl ? setTimeout(() => ctrl.abort(), TELEMETRY_FETCH_TIMEOUT_MS) : null;
+
+  usagePingInFlightDay = day;
+  try {
+    const res = await doFetch(endpoint, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload),
+      credentials: 'omit',
+      referrerPolicy: 'no-referrer',
+      keepalive: true,
+      ...(ctrl ? { signal: ctrl.signal } : {}),
+    });
+    if (res?.ok) {
+      usagePingLastFailureAt = 0;
+      // Re-check opt-out in case the user toggled OFF while the ping was in flight.
+      if (readUsageCounterEnabled(opts?.storage)) {
+        writeUsageCounterPeriods({ day, week, month }, opts?.storage);
+      }
+      return { sent: true, newDay, newWeek, newMonth, day, week, month };
+    }
+    usagePingLastFailureAt = nowMs;
+    return { sent: false, skipped: 'failed', newDay, newWeek, newMonth, day, week, month };
+  } catch {
+    usagePingLastFailureAt = nowMs;
+    return { sent: false, skipped: 'failed', newDay, newWeek, newMonth, day, week, month };
+  } finally {
+    if (timer) clearTimeout(timer);
+    if (usagePingInFlightDay === day) {
+      usagePingInFlightDay = null;
+    }
+  }
+}
+
 /** Test-only reset helper for deduplication cache. */
 export function _resetUpdateTelemetryForTest(): void {
   sentDedupeKeys.clear();
+  usagePingInFlightDay = null;
+  usagePingLastFailureAt = 0;
 }

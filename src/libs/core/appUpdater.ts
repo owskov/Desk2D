@@ -22,12 +22,15 @@ import {
   readAppUpdateMode,
   readSkippedUpdateVersion,
   readUpdateTelemetryConsent,
+  readUsageCounterEnabled,
   resolveEffectiveAppUpdateMode,
   TauriInvokeFn,
   writeAppUpdateMode,
   writeSkippedUpdateVersion,
   writeUpdateTelemetryConsent,
+  writeUsageCounterEnabled,
 } from './appPreferences';
+import { AppLanguage, readAppLanguage } from './i18n';
 import { detectRuntimeMode } from './diagnostics';
 import {
   applyPendingSwUpdate,
@@ -49,8 +52,10 @@ import {
   readTelemetryLastSeenVersion,
   recordPendingUpdateTransition,
   reportBootUpdateCompletionIfNeeded,
+  reportDailyActiveUsageIfNeeded,
   sendUpdateTelemetryEvent,
   syncUpdateTelemetryConsentState,
+  syncUsageCounterState,
   UpdateTelemetryArch,
   UpdateTelemetryEnvironmentOptions,
   UpdateTelemetryErrorCode,
@@ -213,6 +218,10 @@ export interface AppUpdateState {
 
 export interface ApplyAppUpdateOptions {
   allowDiscardUnsaved?: boolean;
+  /** Explicitly opt into anonymous update statistics as part of confirming a 1-click/auto update choice. */
+  enableTelemetryConsent?: boolean;
+  /** Atomically save the user's chosen update mode (`auto` or `notify`) without triggering a competing background download. */
+  nextMode?: AppUpdateMode;
 }
 
 export interface ApplyAppUpdateResult {
@@ -232,7 +241,14 @@ export interface ApplyAppUpdateResult {
 export const DESK2D_VERSION_MANIFEST_URL = 'https://desk2d.com/version.json';
 export const DESK2D_CHANGELOG_URL_EN = 'https://desk2d.com/changelog/';
 export const DESK2D_CHANGELOG_URL_DA = 'https://desk2d.com/da/changelog/';
+export const DESK2D_DOWNLOAD_SECTION_URL_EN = 'https://desk2d.com/#download';
+export const DESK2D_DOWNLOAD_SECTION_URL_DA = 'https://desk2d.com/da/#download';
 export const DESK2D_RELEASES_URL = 'https://desk2d.com/changelog/';
+
+export function getManualDownloadSectionUrl(lang?: AppLanguage): string {
+  const effectiveLang = lang ?? readAppLanguage(storageRef);
+  return effectiveLang === 'da' ? DESK2D_DOWNLOAD_SECTION_URL_DA : DESK2D_DOWNLOAD_SECTION_URL_EN;
+}
 
 const AUTO_CHECK_INTERVAL_MS = 6 * 60 * 60 * 1000; // 6 hours
 const AUTO_CHECK_STARTUP_DELAY_MS = 4_000;
@@ -1702,18 +1718,7 @@ export async function applyAppUpdate(options?: ApplyAppUpdateOptions): Promise<A
   const requiresRestartOrReload =
     state.runtime === 'web' || state.updateSource === 'sw' || state.updateSource === 'tauri-native';
 
-  // Opt-in anonymous update statistics gate for 1-click in-app updates (manual downloads remain zero-telemetry)
-  if (requiresRestartOrReload && !readUpdateTelemetryConsent(storageRef)) {
-    patchState({
-      telemetryConsent: false,
-      error: null,
-      errorPhase: null,
-      errorCode: 'telemetry-consent-required',
-    });
-    return { ok: false, action: 'blocked-telemetry-consent' };
-  }
-
-  // Shared CAD Save Gate (pre-check)
+  // Shared CAD Save Gate (pre-check BEFORE mutating consent/mode when blocked)
   if (requiresRestartOrReload && hasUnsavedWork && !allowDiscard) {
     patchState({
       autoUpdateDeferredReason: 'unsaved-work',
@@ -1722,6 +1727,39 @@ export async function applyAppUpdate(options?: ApplyAppUpdateOptions): Promise<A
       errorCode: 'unsaved-work',
     });
     return { ok: false, action: 'blocked-unsaved' };
+  }
+
+  // Atomic opt-in + mode persistence when confirmed via the Update Dialog mode selector
+  if (options?.enableTelemetryConsent) {
+    const savedConsent = writeUpdateTelemetryConsent(true, storageRef);
+    syncUpdateTelemetryConsentState(savedConsent, state.currentVersion, storageRef);
+    setSwUpdateTelemetryConsent(savedConsent);
+    patchState({
+      telemetryConsent: savedConsent,
+      ...(state.errorCode === 'telemetry-consent-required'
+        ? { error: null, errorPhase: null, errorCode: null }
+        : {}),
+    });
+  }
+
+  if (options?.nextMode) {
+    const consentNow = readUpdateTelemetryConsent(storageRef);
+    const requested = normalizeAppUpdateMode(options.nextMode, getDefaultAppUpdateMode(state.runtime, consentNow));
+    const effective = resolveEffectiveAppUpdateMode(requested, consentNow);
+    const savedMode = writeAppUpdateMode(effective, storageRef);
+    setSwUpdateMode(savedMode);
+    patchState({ mode: savedMode, telemetryConsent: consentNow });
+  }
+
+  // Opt-in anonymous update statistics gate for 1-click in-app updates (manual downloads remain zero update stats)
+  if (requiresRestartOrReload && !readUpdateTelemetryConsent(storageRef)) {
+    patchState({
+      telemetryConsent: false,
+      error: null,
+      errorPhase: null,
+      errorCode: 'telemetry-consent-required',
+    });
+    return { ok: false, action: 'blocked-telemetry-consent' };
   }
 
   applyInFlight = true;
@@ -2019,33 +2057,107 @@ export async function applyAppUpdate(options?: ApplyAppUpdateOptions): Promise<A
 }
 
 /**
- * Always-available zero-telemetry manual update action:
- * - On desktop (Tauri / Portable ZIP): opens the direct download link (`desk2d.com/dl/...` or changelog).
- * - On web (`/app/`): opens a fresh `/app/` tab (or changelog fallback) so users can update manually
- *   without opting into anonymous update statistics.
- * Never sends telemetry and never blocks on telemetry consent.
+ * Always-available manual download action (zero update statistics):
+ * - Opens the website download section (`https://desk2d.com/#download` / `/da/#download`)
+ *   so the user chooses and downloads the installer from desk2d.com themselves.
+ * - On web (`/app/`), opens `/app/` when no explicit website link is requested.
+ * Never sends update statistics and never blocks on update telemetry consent.
  */
-export async function openManualAppUpdateDownload(win?: Window | null): Promise<ApplyAppUpdateResult> {
+export async function openManualAppUpdateDownload(
+  win?: Window | null,
+  lang?: AppLanguage,
+): Promise<ApplyAppUpdateResult> {
   if (state.runtime === 'web') {
     const targetWin = win !== undefined ? win : typeof window !== 'undefined' ? window : null;
     if (targetWin && typeof targetWin.open === 'function') {
       targetWin.open('/app/', '_blank', 'noopener,noreferrer');
       return { ok: true, action: 'opened-download' };
     }
-    const openedFallback = await openAllowedUpdateUrl(DESK2D_RELEASES_URL, win);
+    const openedFallback = await openAllowedUpdateUrl(getManualDownloadSectionUrl(lang), win);
     return openedFallback
       ? { ok: true, action: 'opened-download' }
       : { ok: false, action: 'noop', error: 'Could not open the manual update link in your browser.' };
   }
 
-  const dlUrl = state.releaseNotes?.downloadUrl ?? DESK2D_RELEASES_URL;
-  const opened = await openAllowedUpdateUrl(dlUrl, win);
+  const dlPageUrl = getManualDownloadSectionUrl(lang);
+  const opened = await openAllowedUpdateUrl(dlPageUrl, win);
   if (opened) {
     return { ok: true, action: 'opened-download' };
   }
   const msg = 'Could not open the download link in your browser.';
   patchState({ error: msg, errorPhase: 'download', errorCode: 'generic' });
   return { ok: false, action: 'noop', error: msg };
+}
+
+function triggerDailyUsagePingIfEnabled(): void {
+  if (!readUsageCounterEnabled(storageRef)) return;
+  if (state.runtime !== 'tauri' && state.runtime !== 'web') return;
+
+  const opts = getTelemetryOptions();
+  const invoke = getActiveTauriInvoke();
+  if (state.runtime === 'tauri' && state.bundleKind === 'unknown' && invoke) {
+    void invoke('get_updater_capabilities')
+      .then((raw) => {
+        const parsed = normalizeCapabilities(raw, state.currentVersion);
+        if (parsed) {
+          const capArch = normalizeTelemetryArch(parsed.arch);
+          if (capArch !== 'unknown') detectedArch = capArch;
+          return reportDailyActiveUsageIfNeeded(
+            {
+              currentVersion: parsed.currentVersion,
+              runtime: state.runtime,
+              bundleKind: parsed.bundleKind,
+              os: parsed.platform !== 'unknown' ? parsed.platform : state.platform,
+              arch: capArch !== 'unknown' ? capArch : detectedArch,
+            },
+            opts,
+          );
+        }
+        return reportDailyActiveUsageIfNeeded(
+          {
+            currentVersion: state.currentVersion,
+            runtime: state.runtime,
+            bundleKind: state.bundleKind,
+            os: state.platform !== 'unknown' ? state.platform : undefined,
+            arch: detectedArch,
+          },
+          opts,
+        );
+      })
+      .catch(() =>
+        reportDailyActiveUsageIfNeeded(
+          {
+            currentVersion: state.currentVersion,
+            runtime: state.runtime,
+            bundleKind: state.bundleKind,
+            os: state.platform !== 'unknown' ? state.platform : undefined,
+            arch: detectedArch,
+          },
+          opts,
+        ),
+      );
+    return;
+  }
+
+  void reportDailyActiveUsageIfNeeded(
+    {
+      currentVersion: state.currentVersion,
+      runtime: state.runtime,
+      bundleKind: state.bundleKind,
+      os: state.platform !== 'unknown' ? state.platform : undefined,
+      arch: detectedArch,
+    },
+    opts,
+  );
+}
+
+export function setAppUsageCounterEnabled(enabled: boolean): boolean {
+  const saved = writeUsageCounterEnabled(enabled, storageRef);
+  syncUsageCounterState(saved, storageRef);
+  if (saved && initialized && Number.isFinite(startupDelayMsSetting)) {
+    triggerDailyUsagePingIfEnabled();
+  }
+  return saved;
 }
 
 export function initAppUpdater(options: InitAppUpdaterOptions): void {
@@ -2149,9 +2261,10 @@ export function initAppUpdater(options: InitAppUpdaterOptions): void {
     }
   }
 
-  if (mode !== 'off' && Number.isFinite(startupDelayMsSetting) && (runtime === 'tauri' || runtime === 'web')) {
+  if (Number.isFinite(startupDelayMsSetting) && (runtime === 'tauri' || runtime === 'web')) {
     startupTimer = setTimeout(() => {
       startupTimer = null;
+      triggerDailyUsagePingIfEnabled();
       if (state.mode !== 'off') {
         void checkForAppUpdates({ manual: false });
       }
@@ -2160,6 +2273,7 @@ export function initAppUpdater(options: InitAppUpdaterOptions): void {
 
   if (Number.isFinite(startupDelayMsSetting) && (runtime === 'tauri' || runtime === 'web' || runtime === 'desktop-loopback')) {
     periodicTimer = setInterval(() => {
+      triggerDailyUsagePingIfEnabled();
       if (state.mode !== 'off') {
         void checkForAppUpdates({ manual: false });
       }
@@ -2167,7 +2281,9 @@ export function initAppUpdater(options: InitAppUpdaterOptions): void {
 
     if (typeof document !== 'undefined') {
       visibilityHandler = () => {
-        if (document.visibilityState !== 'visible' || state.mode === 'off') return;
+        if (document.visibilityState !== 'visible') return;
+        triggerDailyUsagePingIfEnabled();
+        if (state.mode === 'off') return;
         const last = state.lastCheckedAt ?? 0;
         if (Date.now() - last >= AUTO_CHECK_INTERVAL_MS) {
           void checkForAppUpdates({ manual: false });

@@ -13,6 +13,7 @@ export const APP_UPDATE_MODE_STORAGE_KEY = 'desk2d_app_update_mode_v1';
 export const APP_UPDATE_SKIPPED_VERSION_STORAGE_KEY = 'desk2d_app_update_skipped_version_v1';
 export const HIDDEN_RIBBON_TABS_STORAGE_KEY = 'desk2d_hidden_ribbon_tabs_v1';
 export const UPDATE_TELEMETRY_CONSENT_STORAGE_KEY = 'desk2d_update_telemetry_consent_v1';
+export const USAGE_COUNTER_ENABLED_STORAGE_KEY = 'desk2d_usage_counter_enabled_v1';
 export const RECENT_SYMBOLS_STORAGE_KEY = 'desk2d_recent_symbols_v1';
 export const MAX_RECENT_SYMBOLS = 16;
 
@@ -410,6 +411,38 @@ export function writeUpdateTelemetryConsent(
   if (store) {
     try {
       store.setItem(UPDATE_TELEMETRY_CONSENT_STORAGE_KEY, next ? '1' : '0');
+    } catch {
+      // Ignore storage quota / privacy mode errors
+    }
+  }
+  return next;
+}
+
+/**
+ * Read whether the anonymous, ID-free daily active usage counter (Model 2A) is enabled.
+ * Defaults to `true` (opt-out toggle in Settings). Never stores user IDs, cookies, IP, or drawings.
+ */
+export function readUsageCounterEnabled(storage?: PreferenceStorageLike | null): boolean {
+  const store = storage === undefined ? getDefaultStorage() : storage;
+  if (!store) return true;
+  try {
+    const raw = store.getItem(USAGE_COUNTER_ENABLED_STORAGE_KEY);
+    if (raw === null) return true;
+    return raw !== '0' && raw !== 'false';
+  } catch {
+    return true;
+  }
+}
+
+export function writeUsageCounterEnabled(
+  enabled: boolean,
+  storage?: PreferenceStorageLike | null,
+): boolean {
+  const next = Boolean(enabled);
+  const store = storage === undefined ? getDefaultStorage() : storage;
+  if (store) {
+    try {
+      store.setItem(USAGE_COUNTER_ENABLED_STORAGE_KEY, next ? '1' : '0');
     } catch {
       // Ignore storage quota / privacy mode errors
     }

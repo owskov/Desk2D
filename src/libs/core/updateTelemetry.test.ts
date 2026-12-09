@@ -2,39 +2,52 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   PreferenceStorageLike,
   readUpdateTelemetryConsent,
+  readUsageCounterEnabled,
   UPDATE_TELEMETRY_CONSENT_STORAGE_KEY,
+  USAGE_COUNTER_ENABLED_STORAGE_KEY,
   writeUpdateTelemetryConsent,
+  writeUsageCounterEnabled,
 } from './appPreferences';
 import {
   _resetUpdateTelemetryForTest,
   buildUpdateTelemetryPayload,
   DESK2D_TRACK_ENDPOINT,
   detectTelemetryArch,
+  detectTelemetryOs,
+  formatIsoUtcWeekKey,
+  formatUtcDayKey,
+  formatUtcMonthKey,
   normalizeTelemetryArch,
   normalizeTelemetryBundleKind,
   normalizeTelemetryErrorCode,
   normalizeTelemetryOs,
   readPendingUpdateTransition,
   readTelemetryLastSeenVersion,
+  readUsageCounterPeriods,
   recordPendingUpdateTransition,
   reportBootUpdateCompletionIfNeeded,
+  reportDailyActiveUsageIfNeeded,
   resolveUpdateTelemetryEndpoint,
   sanitizeTelemetrySemver,
   sendUpdateTelemetryEvent,
   shouldSkipTelemetryEnvironment,
   syncUpdateTelemetryConsentState,
+  syncUsageCounterState,
   UPDATE_TELEMETRY_LAST_VERSION_STORAGE_KEY,
   UPDATE_TELEMETRY_PENDING_STORAGE_KEY,
+  USAGE_COUNTER_PERIODS_STORAGE_KEY,
 } from './updateTelemetry';
 import {
   _resetAppUpdaterForTest,
   applyAppUpdate,
   checkForAppUpdates,
   getAppUpdateState,
+  getManualDownloadSectionUrl,
   initAppUpdater,
   openManualAppUpdateDownload,
   setAppUpdateMode,
   setAppUpdateTelemetryConsent,
+  setAppUsageCounterEnabled,
   syncSwUpdateToAppUpdater,
 } from './appUpdater';
 import {
@@ -492,12 +505,19 @@ describe('appUpdater + swUpdate end-to-end telemetry integration', () => {
     expect(tauriInvoke).not.toHaveBeenCalledWith('download_desktop_update', expect.anything());
     expect(tauriInvoke).not.toHaveBeenCalledWith('install_desktop_update', expect.anything());
 
-    // Zero-telemetry manual download ALWAYS works while consent is OFF!
+    // Zero-update-stats manual download ALWAYS opens the website download section while consent is OFF!
     const fakeWin = { open: vi.fn() } as unknown as Window;
-    const manualDl = await openManualAppUpdateDownload(fakeWin);
+    const manualDl = await openManualAppUpdateDownload(fakeWin, 'en');
     expect(manualDl).toEqual({ ok: true, action: 'opened-download' });
     expect(fakeWin.open).toHaveBeenCalledWith(
-      'https://desk2d.com/dl/win-setup',
+      'https://desk2d.com/#download',
+      '_blank',
+      'noopener,noreferrer',
+    );
+    const manualDlDa = await openManualAppUpdateDownload(fakeWin, 'da');
+    expect(manualDlDa).toEqual({ ok: true, action: 'opened-download' });
+    expect(fakeWin.open).toHaveBeenCalledWith(
+      'https://desk2d.com/da/#download',
       '_blank',
       'noopener,noreferrer',
     );
@@ -789,5 +809,227 @@ describe('appUpdater + swUpdate end-to-end telemetry integration', () => {
       fromVersion: '1.0.0-beta.6',
       toVersion: '1.0.0-beta.7',
     });
+  });
+
+  it('atomically enables consent & mode when applyAppUpdate is confirmed via UpdateDialog (no duplicate auto-download race)', async () => {
+    const store = makeMemoryStorage();
+    const fetchMock = vi.fn(async (url: string) => {
+      if (url.includes('/version.json')) return makeOkResponse(SAMPLE_MANIFEST, 200);
+      return makeOkResponse({ ok: true }, 202);
+    });
+    const tauriInvoke = vi.fn(async (cmd: string) => {
+      if (cmd === 'get_updater_capabilities') {
+        return {
+          configured: true,
+          inAppSupported: true,
+          platform: 'windows',
+          arch: 'x86_64',
+          bundleKind: 'nsis',
+          currentVersion: '1.0.0-beta.6',
+          runningInstanceCount: 1,
+        };
+      }
+      if (cmd === 'check_desktop_update') {
+        return { available: true, currentVersion: '1.0.0-beta.6', version: '1.0.0-beta.7', runningInstanceCount: 1 };
+      }
+      if (cmd === 'get_running_instance_count') return 1;
+      if (cmd === 'download_desktop_update' || cmd === 'install_desktop_update') return true;
+      return null;
+    });
+
+    initAppUpdater({
+      currentVersion: '1.0.0-beta.6',
+      runtime: 'tauri',
+      platform: 'windows',
+      storage: store,
+      fetchFn: fetchMock as unknown as typeof fetch,
+      tauriInvoke,
+      startupDelayMs: Infinity,
+    });
+    await checkForAppUpdates({ manual: false });
+    expect(getAppUpdateState().telemetryConsent).toBe(false);
+    expect(getAppUpdateState().mode).toBe('notify');
+
+    const res = await applyAppUpdate({ enableTelemetryConsent: true, nextMode: 'auto' });
+    expect(res).toEqual({ ok: true, action: 'installed' });
+    expect(getAppUpdateState().telemetryConsent).toBe(true);
+    expect(getAppUpdateState().mode).toBe('auto');
+    expect(tauriInvoke.mock.calls.filter(([c]) => c === 'download_desktop_update')).toHaveLength(1);
+    expect(tauriInvoke.mock.calls.filter(([c]) => c === 'install_desktop_update')).toHaveLength(1);
+    expect(getManualDownloadSectionUrl('en')).toBe('https://desk2d.com/#download');
+    expect(getManualDownloadSectionUrl('da')).toBe('https://desk2d.com/da/#download');
+  });
+});
+
+describe('Model 2A: ID-free daily active usage counter (DAU / WAU / MAU + platform × channel)', () => {
+  beforeEach(() => {
+    _resetUpdateTelemetryForTest();
+    _resetAppUpdaterForTest();
+  });
+
+  it('defaults usageCounterEnabled to true, persists opt-out, and wipes local period markers when disabled', () => {
+    const store = makeMemoryStorage();
+    expect(readUsageCounterEnabled(store)).toBe(true);
+    expect(readUsageCounterEnabled(null)).toBe(true);
+
+    store.setItem(USAGE_COUNTER_PERIODS_STORAGE_KEY, JSON.stringify({ day: '2026-12-09', week: '2026-W50', month: '2026-12' }));
+    expect(readUsageCounterPeriods(store)).toEqual({ day: '2026-12-09', week: '2026-W50', month: '2026-12' });
+
+    expect(writeUsageCounterEnabled(false, store)).toBe(false);
+    expect(store.getItem(USAGE_COUNTER_ENABLED_STORAGE_KEY)).toBe('0');
+    expect(readUsageCounterEnabled(store)).toBe(false);
+
+    syncUsageCounterState(false, store);
+    expect(readUsageCounterPeriods(store)).toBeNull();
+  });
+
+  it('classifies iOS, Android, ChromeOS before macOS/Linux so mobile browsers are never miscounted as desktop macOS/Linux', () => {
+    expect(normalizeTelemetryOs('Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X)')).toBe('ios');
+    expect(normalizeTelemetryOs('Mozilla/5.0 (iPad; CPU OS 18_0 like Mac OS X)')).toBe('ios');
+    expect(normalizeTelemetryOs('Mozilla/5.0 (Linux; Android 14; Pixel 8)')).toBe('android');
+    expect(normalizeTelemetryOs('Mozilla/5.0 (X11; CrOS x86_64 14541.0.0)')).toBe('chromeos');
+    expect(normalizeTelemetryOs('Darwin arm64')).toBe('macos');
+    expect(normalizeTelemetryOs('Win32 Windows NT 10.0')).toBe('windows');
+    expect(normalizeTelemetryOs('Linux x86_64')).toBe('linux');
+    expect(
+      detectTelemetryOs({
+        platform: 'MacIntel',
+        userAgent: 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7)',
+        userAgentData: { platform: 'macOS' },
+      }),
+    ).toBe('macos');
+  });
+
+  it('computes exact UTC day, ISO week, and month keys across week/year boundaries', () => {
+    expect(formatUtcDayKey(new Date('2026-12-09T07:00:00Z'))).toBe('2026-12-09');
+    expect(formatIsoUtcWeekKey(new Date('2026-12-09T07:00:00Z'))).toBe('2026-W50');
+    expect(formatUtcMonthKey(new Date('2026-12-09T07:00:00Z'))).toBe('2026-12');
+    // Sunday Dec 13 is still W50, Monday Dec 14 starts W51
+    expect(formatIsoUtcWeekKey(new Date('2026-12-13T23:59:59Z'))).toBe('2026-W50');
+    expect(formatIsoUtcWeekKey(new Date('2026-12-14T00:00:01Z'))).toBe('2026-W51');
+  });
+
+  it('emits at most one ID-free app_active_ping per UTC day with accurate newDay/newWeek/newMonth flags and respects opt-out/loopback', async () => {
+    const store = makeMemoryStorage();
+    writeAppLanguage('da', store);
+    const fetchMock = vi.fn().mockResolvedValue(makeOkResponse({ ok: true }, 202));
+
+    // Loopback / webdriver makes ZERO calls and ZERO storage writes
+    const skippedLoopback = await reportDailyActiveUsageIfNeeded(
+      { currentVersion: '1.0.0-beta.8', runtime: 'web', os: 'macos', nowMs: Date.parse('2026-12-09T08:00:00Z') },
+      { storage: store, fetchFn: fetchMock as unknown as typeof fetch, windowLike: { location: { hostname: '127.0.0.1', protocol: 'http:' } } },
+    );
+    expect(skippedLoopback).toEqual({ sent: false, skipped: 'environment' });
+    expect(fetchMock).not.toHaveBeenCalled();
+    expect(readUsageCounterPeriods(store)).toBeNull();
+
+    const prodOpts = {
+      storage: store,
+      fetchFn: fetchMock as unknown as typeof fetch,
+      windowLike: { innerWidth: 1440, location: { origin: 'https://desk2d.com', hostname: 'desk2d.com', protocol: 'https:' } },
+      navigatorLike: { webdriver: false, platform: 'MacIntel', userAgent: 'Macintosh' },
+    };
+
+    // Day 1 (Wed Dec 9): newDay + newWeek + newMonth
+    const r1 = await reportDailyActiveUsageIfNeeded(
+      { currentVersion: '1.0.0-beta.8', runtime: 'web', bundleKind: 'pwa', os: 'macos', arch: 'arm64', nowMs: Date.parse('2026-12-09T08:00:00Z') },
+      prodOpts,
+    );
+    expect(r1).toMatchObject({ sent: true, newDay: true, newWeek: true, newMonth: true });
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    const p1 = JSON.parse(String(fetchMock.mock.calls[0][1]?.body));
+    expect(p1).toEqual({
+      event: 'app_active_ping',
+      newDay: true,
+      newWeek: true,
+      newMonth: true,
+      runtime: 'web',
+      bundleKind: 'pwa',
+      os: 'macos',
+      arch: 'arm64',
+      version: '1.0.0-beta.8',
+      lang: 'da',
+      vw: 1440,
+    });
+    expect('sid' in p1).toBe(false);
+    expect('userId' in p1).toBe(false);
+
+    // Same UTC day: suppressed (0 extra network calls)
+    const rSame = await reportDailyActiveUsageIfNeeded(
+      { currentVersion: '1.0.0-beta.8', runtime: 'web', os: 'macos', nowMs: Date.parse('2026-12-09T20:00:00Z') },
+      prodOpts,
+    );
+    expect(rSame).toMatchObject({ sent: false, skipped: 'already-reported-today' });
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+
+    // Day 2 (Thu Dec 10, same week & month): newDay only
+    const r2 = await reportDailyActiveUsageIfNeeded(
+      { currentVersion: '1.0.0-beta.8', runtime: 'web', os: 'macos', nowMs: Date.parse('2026-12-10T09:00:00Z') },
+      prodOpts,
+    );
+    expect(r2).toMatchObject({ sent: true, newDay: true, newWeek: false, newMonth: false });
+
+    // Next Monday (Dec 14, new ISO week, same month): newDay + newWeek
+    const r3 = await reportDailyActiveUsageIfNeeded(
+      { currentVersion: '1.0.0-beta.8', runtime: 'web', os: 'macos', nowMs: Date.parse('2026-12-14T09:00:00Z') },
+      prodOpts,
+    );
+    expect(r3).toMatchObject({ sent: true, newDay: true, newWeek: true, newMonth: false });
+
+    // Next month (Jan 2 2027, still W53 of 2026, new month): newDay + newMonth
+    const r4 = await reportDailyActiveUsageIfNeeded(
+      { currentVersion: '1.0.0-beta.8', runtime: 'web', os: 'macos', nowMs: Date.parse('2027-01-02T09:00:00Z') },
+      prodOpts,
+    );
+    expect(r4).toMatchObject({ sent: true, newDay: true, newMonth: true });
+
+    // Turning OFF via setAppUsageCounterEnabled immediately blocks future pings & clears periods
+    initAppUpdater({ currentVersion: '1.0.0-beta.8', runtime: 'web', storage: store, startupDelayMs: Infinity });
+    expect(setAppUsageCounterEnabled(false)).toBe(false);
+    expect(readUsageCounterPeriods(store)).toBeNull();
+
+    const rDisabled = await reportDailyActiveUsageIfNeeded(
+      { currentVersion: '1.0.0-beta.8', runtime: 'web', os: 'macos', nowMs: Date.parse('2027-01-05T09:00:00Z') },
+      prodOpts,
+    );
+    expect(rDisabled).toEqual({ sent: false, skipped: 'disabled' });
+    expect(fetchMock).toHaveBeenCalledTimes(4);
+  });
+
+  it('does not mark the day as reported when offline/failed and retries after backoff', async () => {
+    const store = makeMemoryStorage();
+    const fetchMock = vi
+      .fn()
+      .mockRejectedValueOnce(new Error('network offline'))
+      .mockResolvedValueOnce(makeOkResponse({ ok: true }, 202));
+
+    const opts = {
+      storage: store,
+      fetchFn: fetchMock as unknown as typeof fetch,
+      allowLoopback: true,
+    };
+
+    const failRes = await reportDailyActiveUsageIfNeeded(
+      { currentVersion: '1.0.0-beta.8', runtime: 'tauri', bundleKind: 'dmg', os: 'macos', nowMs: Date.parse('2026-12-09T08:00:00Z') },
+      opts,
+    );
+    expect(failRes).toMatchObject({ sent: false, skipped: 'failed' });
+    expect(readUsageCounterPeriods(store)).toBeNull();
+
+    // Immediate retry within 30 min backoff is skipped
+    const backoffRes = await reportDailyActiveUsageIfNeeded(
+      { currentVersion: '1.0.0-beta.8', runtime: 'tauri', bundleKind: 'dmg', os: 'macos', nowMs: Date.parse('2026-12-09T08:10:00Z') },
+      opts,
+    );
+    expect(backoffRes).toMatchObject({ sent: false, skipped: 'backoff' });
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+
+    // Retry after 31 minutes succeeds and persists local markers
+    const okRes = await reportDailyActiveUsageIfNeeded(
+      { currentVersion: '1.0.0-beta.8', runtime: 'tauri', bundleKind: 'dmg', os: 'macos', nowMs: Date.parse('2026-12-09T08:31:00Z') },
+      opts,
+    );
+    expect(okRes).toMatchObject({ sent: true, newDay: true, newWeek: true, newMonth: true });
+    expect(readUsageCounterPeriods(store)).toEqual({ day: '2026-12-09', week: '2026-W50', month: '2026-12' });
   });
 });

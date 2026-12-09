@@ -301,4 +301,76 @@ function attachCf(req, cf) {
   assert.equal(getRes.status, 405);
 }
 
-console.log('✔ /api/track function tests passed (8/8)');
+// 9) Accepts ID-free app_active_ping (DAU/WAU/MAU + platform × channel) from Tauri & desk2d.com, scrubs PII, rejects all-false pings
+{
+  const badRes = await onRequestPost({
+    request: new Request('https://desk2d.com/api/track', {
+      method: 'POST',
+      headers: { Origin: 'https://desk2d.com', 'Content-Type': 'application/json' },
+      body: JSON.stringify({ event: 'app_active_ping', newDay: false, newWeek: false, newMonth: false }),
+    }),
+    env: {},
+  });
+  assert.equal(badRes.status, 400);
+
+  for (const [origin, runtime, bundleKind, os] of [
+    ['tauri://localhost', 'tauri', 'dmg', 'macos'],
+    ['http://tauri.localhost', 'tauri', 'nsis', 'windows'],
+    ['https://desk2d.com', 'web', 'pwa', 'macos'],
+    ['https://desk2d.com', 'web', 'pwa', 'ios'],
+    ['https://desk2d.com', 'web', 'pwa', 'android'],
+    ['https://desk2d.com', 'web', 'pwa', 'chromeos'],
+  ]) {
+    const bucket = makeMockBucket();
+    const req = attachCf(
+      new Request('https://desk2d.com/api/track', {
+        method: 'POST',
+        headers: {
+          Origin: origin,
+          'Content-Type': 'application/json',
+          'CF-Connecting-IP': '198.51.100.77',
+        },
+        body: JSON.stringify({
+          event: 'app_active_ping',
+          newDay: true,
+          newWeek: true,
+          newMonth: false,
+          runtime,
+          bundleKind,
+          os,
+          arch: 'arm64',
+          version: 'v1.0.0-beta.8+local',
+          lang: 'da',
+          vw: 1440,
+          sid: 'must-be-dropped',
+          userId: 'secret-user',
+          drawingFile: 'SecretDrawing.dwg',
+        }),
+      }),
+      { country: 'DK', regionCode: '84', city: 'Aarhus', timezone: 'Europe/Copenhagen' },
+    );
+    const res = await onRequestPost({ request: req, env: { FEEDBACK_BUCKET: bucket } });
+    assert.equal(res.status, 202, `app_active_ping should succeed for ${origin}/${os}`);
+    assert.equal(res.headers.get('Set-Cookie'), null);
+    assert.equal(bucket.items.size, 1);
+    const [[, rec]] = [...bucket.items.entries()];
+    assert.equal(rec.event, 'app_active_ping');
+    assert.equal(rec.newDay, true);
+    assert.equal(rec.newWeek, true);
+    assert.equal(rec.newMonth, false);
+    assert.equal(rec.runtime, runtime);
+    assert.equal(rec.bundleKind, bundleKind);
+    assert.equal(rec.os, os);
+    assert.equal(rec.arch, 'arm64');
+    assert.equal(rec.version, '1.0.0-beta.8');
+    assert.equal(rec.lang, 'da');
+    assert.equal(rec.country, 'DK');
+    assert.equal('sid' in rec, false);
+    assert.equal('userId' in rec, false);
+    assert.equal('drawingFile' in rec, false);
+    assert.equal('city' in rec, false);
+    assert.equal(JSON.stringify(rec).includes('198.51.100.77'), false);
+  }
+}
+
+console.log('✔ /api/track function tests passed (9/9)');

@@ -504,7 +504,7 @@
     "privacyAppTitle": "Desk2D-programmet",
     "privacyApp": [
       "Åbner, redigerer og eksporterer alle tegninger 100% lokalt på din maskine — intet uploades, medmindre du selv vedhæfter en tegning til en fejlrapport.",
-      "Kører helt uden sporing og uden AI-tjenester som standard. Anonym opdateringsstatistik (OS, version, land — aldrig tegninger, filnavne, e-mail eller IP) er et tilvalg, som kun kræves for at aktivere automatiske eller 1-kliks opdateringer i appen; manuel hentning fra desk2d.com virker altid helt uden telemetri. Sker der en fejl, spørger Desk2D før der sendes en renset teknisk fejlrapport.",
+      "Kører uden AI-tjenester, uden cookies og uden bruger-/enheds-ID. Inde i appen er en anonym, ID-fri daglig brugstæller slået til som standard (højst ét ping pr. 24 timer med platform, desktop-app vs. browser, version og land — aldrig tegninger, filnavne eller IP; kan slås fra med ét klik i Indstillinger). Anonym opdateringsstatistik er et aktivt tilvalg, når du vælger automatisk eller 1-kliks opdatering i appen; manuel hentning fra desk2d.com/da/#download virker uden opdateringsstatistik. Sker der en fejl, spørger Desk2D før der sendes en renset teknisk fejlrapport.",
       "Den portable Windows-launcher lytter kun på 127.0.0.1 og lukker selv ned i tomgang."
     ],
     "privacyPolicyLink": "Læs cookie- & privatlivspolitik →",
@@ -672,7 +672,7 @@
       },
       {
         "q": "Er der AI eller telemetri i Desk2D?",
-        "a": "Standardudgaven af Desk2D-appen indeholder nul AI og nul sporing som standard. Anonym opdateringsstatistik (OS, version, land — aldrig tegninger, filnavne, e-mail eller IP) er slået helt fra, medmindre du tilvælger den under Opdatering / Indstillinger for at aktivere automatiske eller 1-kliks opdateringer i appen; manuel hentning fra desk2d.com er altid tilgængelig uden nogen telemetri. Sker der en fejl, spørger programmet før der sendes en renset teknisk fejlrapport. På desk2d.com kører valgfri besøgsstatistik kun, hvis du giver samtykke i cookie-banneret."
+        "a": "Standardudgaven af Desk2D-appen indeholder nul AI, nul cookies og intet bruger- eller enheds-ID. For at tælle aktive brugere (dagligt/ugentligt/månedligt pr. platform og app vs. browser) sender appen som standard højst ét ID-frit ping pr. 24 timer (platform, version, land — aldrig tegninger, filnavne eller IP), som kan slås fra når som helst i Indstillinger. Anonym opdateringsstatistik er et tilvalg, når du vælger automatisk eller 1-kliks opdatering i appen; manuel hentning via desk2d.com/da/#download virker uden opdateringsstatistik. Sker der en fejl, spørger programmet før der sendes en renset teknisk fejlrapport. På desk2d.com kører valgfri besøgsstatistik kun, hvis du giver samtykke i cookie-banneret."
       }
     ],
     "platformFaqQ": "Virker det på macOS og Linux, eller kun Windows?",
@@ -781,7 +781,7 @@
     "tag": "Cookie- & privatlivspolitik",
     "title": "Cookie- & privatlivspolitik.",
     "lede": "Vi holder statistik enkel, gennemsigtig og strengt samtykkebaseret på desk2d.com. Dine CAD-tegninger i Desk2D forbliver altid 100% lokalt på din egen computer.",
-    "updatedLabel": "Sidst opdateret: 2026-12-08",
+    "updatedLabel": "Sidst opdateret: 2026-12-09",
     "backHome": "← Tilbage til forsiden",
     "statusHeading": "Dit aktuelle cookie-valg",
     "statusPending": "Ikke valgt endnu — statistik er i øjeblikket SLÅET FRA.",
@@ -793,7 +793,7 @@
       "Strengt nødvendige cookies gemmer kun dit cookie-valg, så du ikke bliver spurgt på hver side.",
       "Statistik-cookies og hændelsesdata aktiveres kun, hvis du aktivt klikker 'Acceptér statistik'. Før samtykke — eller hvis du vælger 'Kun nødvendige' — sættes ingen statistik-cookies og sendes ingen sporingsdata.",
       "Vi indsamler overordnet, anonym brugsstatistik (besøgte sider, henvisningsdomæne, skærmstørrelse, sprogskift samt klik på Start app, Download og YouTube-videoguides) for at forbedre desk2d.com.",
-      "Browser-udgaven (/app/) og desktop-appen er fortsat 100% uden sporing som standard. Anonym opdateringsstatistik (OS, CPU-arkitektur, pakke-/app-type, manuel vs. automatisk udløsning, versionsskift, sprog, skærmstørrelse samt land/region udledt på serveren uden IP-lagring) er et aktivt tilvalg og kræves kun for at aktivere automatiske opdateringer eller 1-kliks opdatering i appen under Opdatering eller Indstillinger (kan slås fra når som helst); manuel hentning fra desk2d.com er altid tilgængelig uden nogen telemetri.",
+      "Inde i Desk2D-appen (/app/ og desktop) sættes ingen cookies og intet bruger- eller enheds-ID, og dine tegninger forbliver 100% lokale. En anonym, ID-fri daglig brugstæller er slået til som standard (højst ét ping pr. 24 timer med platform, app vs. browser, pakketype, version, sprog samt server-udledt land/region uden IP-lagring; kan slås fra med ét klik i Indstillinger). Derudover sendes anonym opdateringsstatistik kun, når du vælger automatisk (*) eller 1-kliks opdatering (**) i opdateringsdialogen eller Indstillinger; manuel hentning via desk2d.com/da/#download (***) sender ingen opdateringsstatistik.",
       "Vi sælger aldrig data, bruger ingen annonce-pixels og sporer dig aldrig på tværs af andre hjemmesider."
     ],
     "tableHeading": "Cookies & lokal lagring på desk2d.com",
@@ -818,7 +818,7 @@
         "provider": "desk2d.com/app/",
         "category": "Nødvendig (app)",
         "duration": "Indtil ryddet",
-        "purpose": "Bruges udelukkende inde i /app/ CAD-programmet til offline-adgang, lokal nød-autosave og lokale app-indstillinger (herunder dit tilvalg af anonym opdateringsstatistik, slået fra som standard). Tegninger forlader aldrig din enhed."
+        "purpose": "Bruges udelukkende inde i /app/ CAD-programmet til offline-adgang, lokal nød-autosave, lokale app-indstillinger (herunder til-/fravalg af anonym daglig brugstæller og valgfri opdateringsstatistik) samt tre lokale datomarkører (dag/uge/måned — sendes aldrig ud af enheden) for at sikre højst ét ID-frit brugsping pr. 24 timer. Tegninger forlader aldrig din enhed."
       }
     ],
     "neverHeading": "Hvad vi aldrig indsamler",
@@ -830,7 +830,7 @@
     "youtubeHeading": "Eksterne links (YouTube & GitHub)",
     "youtubeBody": "Videoguides på desk2d.com bruger lokale forhåndsvisningsbilleder og linker direkte til YouTube i en ny fane. Der indlæses ingen YouTube-iframe eller Google-cookies, mens du besøger desk2d.com. Klikker du videre til YouTube eller GitHub, gælder deres respektive cookie- og privatlivspolitikker.",
     "rightsHeading": "Tilbagekaldelse af samtykke & kontakt",
-    "rightsBody": "Du kan når som helst ændre eller trække dit samtykke til hjemmesiden tilbage via knappen ovenfor eller linket 'Cookie-indstillinger' i sidefoden. Afviser du statistik, slettes d2d_sid-cookien straks, og yderligere statistik stoppes. Inde i Desk2D kan valgfri opdateringsstatistik slås fra når som helst under Opdatering eller Indstillinger. Spørgsmål om privatliv kan sendes via Feedback-siden."
+    "rightsBody": "Du kan når som helst ændre eller trække dit samtykke til hjemmesiden tilbage via knappen ovenfor eller linket 'Cookie-indstillinger' i sidefoden. Afviser du statistik, slettes d2d_sid-cookien straks, og yderligere statistik stoppes. Inde i Desk2D kan både den anonyme daglige brugstæller og valgfri opdateringsstatistik slås fra når som helst under Indstillinger (hvilket straks sletter de lokale datomarkører). Spørgsmål om privatliv kan sendes via Feedback-siden."
   },
   "cookieBanner": {
     "ariaLabel": "Cookie-samtykke",

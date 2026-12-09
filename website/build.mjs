@@ -1030,15 +1030,17 @@ for (const file of appFiles) {
         fullUrl === 'https://desk2d.com/ns/properties';
       // First-party opt-in feedback endpoint used by packaged Tauri desktop builds (never called on web /app/ or in the background)
       const isFirstPartyFeedbackEndpoint = fullUrl === 'https://desk2d.com/api/feedback';
-      // First-party strictly opt-in anonymous update statistics endpoint (off by default; zero calls unless user opts in)
+      // First-party anonymous, ID-free daily usage counter (Model 2A, opt-out in Settings) & opt-in update statistics endpoint
       const isFirstPartyUpdateTelemetryEndpoint = fullUrl === 'https://desk2d.com/api/track';
       // First-party user-clicked Help Center video tutorial redirect links (never fetched or embedded by /app/)
       const isFirstPartyHelpVideoLink = /^https:\/\/desk2d\.com\/v(?:\/[a-z0-9-]+)?$/i.test(fullUrl);
-      // First-party release manifest (Tauri desktop) & user-clicked changelog links for the in-app updater
+      // First-party release manifest (Tauri desktop) & user-clicked changelog/download-section links for the in-app updater
       const isFirstPartyUpdaterUrl =
         fullUrl === 'https://desk2d.com/version.json' ||
         fullUrl === 'https://desk2d.com/changelog/' ||
-        fullUrl === 'https://desk2d.com/da/changelog/';
+        fullUrl === 'https://desk2d.com/da/changelog/' ||
+        fullUrl === 'https://desk2d.com/#download' ||
+        fullUrl === 'https://desk2d.com/da/#download';
       if (
         !/^(www\.w3\.org|react\.dev)$/i.test(host) &&
         !isStaticXmlNamespace &&
