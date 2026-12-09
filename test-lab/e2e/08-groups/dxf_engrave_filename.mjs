@@ -934,6 +934,23 @@ export default {
         assert(t1 === '1234-REV3', `Expected 1234-REV3, got ${t1}`);
         assert(t2 === '5678-REV1', `Expected 5678-REV1, got ${t2}`);
 
+        // Clearing a numeric rule count and pausing longer than the 250 ms debounce must not snap back.
+        const countInput = page.getByTestId('eng-rule-count').first();
+        await countInput.click();
+        await countInput.press('Backspace');
+        await page.waitForTimeout(350);
+        assert((await countInput.inputValue()) === '', `Cleared rule count snapped back after debounce pause: "${await countInput.inputValue()}"`);
+        await countInput.type('2');
+        await countInput.press('Enter');
+        await waitRaf(page);
+        await waitIdle();
+        assert((await countInput.inputValue()) === '2', 'Rule count must accept 2 after clearing and pausing');
+        await countInput.fill('1');
+        await countInput.press('Enter');
+        await waitRaf(page);
+        await waitIdle();
+        assert((await row1.getByTestId('bfs-edit-text').inputValue()) === '1234-REV3', 'Restoring count to 1 must restore 1234-REV3');
+
         // 2) Batch-wide extra text: after (same line) and below (2nd line)
         const extraInput = page.getByTestId('eng-extra-text');
         await extraInput.fill(' charge 41235');

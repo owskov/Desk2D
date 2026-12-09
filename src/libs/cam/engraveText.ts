@@ -315,36 +315,273 @@ function findNthDelim(str: string, delim: string, count: number, from: 'left' | 
 
 const MAX_ENGRAVE_TEXT_LEN = 512;
 const MAX_ENGRAVE_REGEX_LEN = 128;
-const MAX_UNBOUNDED_QUANTS = 5;
+const MAX_VAR_REPEATS = 5;
+const MAX_OPTIONAL_QUANTS = 6;
+const MAX_ALT_BRANCHES = 10;
+const MAX_QUANT_BOUND = 50;
 
 function escapeRegExp(s: string): string {
   return s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 }
 
+/** 128-bit ASCII bitmap plus a conservative non-ASCII flag for sound regex-overlap analysis. */
+interface RegexCharSet {
+  w0: number;
+  w1: number;
+  w2: number;
+  w3: number;
+  nonAscii: boolean;
+}
+
+function emptyCharSet(): RegexCharSet {
+  return { w0: 0, w1: 0, w2: 0, w3: 0, nonAscii: false };
+}
+
+function allCharSet(): RegexCharSet {
+  return { w0: ~0, w1: ~0, w2: ~0, w3: ~0, nonAscii: true };
+}
+
+function cloneCharSet(c: RegexCharSet | null): RegexCharSet | null {
+  return c ? { w0: c.w0, w1: c.w1, w2: c.w2, w3: c.w3, nonAscii: c.nonAscii } : null;
+}
+
+function isCharSetEmpty(c: RegexCharSet): boolean {
+  return !c.nonAscii && (c.w0 | c.w1 | c.w2 | c.w3) === 0;
+}
+
+function unionCharSets(a: RegexCharSet, b: RegexCharSet): RegexCharSet {
+  return {
+    w0: a.w0 | b.w0,
+    w1: a.w1 | b.w1,
+    w2: a.w2 | b.w2,
+    w3: a.w3 | b.w3,
+    nonAscii: a.nonAscii || b.nonAscii,
+  };
+}
+
+function unionNullableCharSets(a: RegexCharSet | null, b: RegexCharSet | null): RegexCharSet | null {
+  if (!a) return cloneCharSet(b);
+  if (!b) return cloneCharSet(a);
+  return unionCharSets(a, b);
+}
+
+function invertCharSet(c: RegexCharSet): RegexCharSet {
+  // Conservatively keep nonAscii=true on negated classes since 65k+ non-ASCII code units exist.
+  return { w0: ~c.w0, w1: ~c.w1, w2: ~c.w2, w3: ~c.w3, nonAscii: true };
+}
+
+function charSetsOverlap(a: RegexCharSet, b: RegexCharSet): boolean {
+  return (
+    (a.nonAscii && b.nonAscii) ||
+    ((a.w0 & b.w0) | (a.w1 & b.w1) | (a.w2 & b.w2) | (a.w3 & b.w3)) !== 0
+  );
+}
+
+function setAsciiBit(cs: RegexCharSet, code: number): void {
+  const bit = 1 << (code & 31);
+  const word = code >>> 5;
+  if (word === 0) cs.w0 |= bit;
+  else if (word === 1) cs.w1 |= bit;
+  else if (word === 2) cs.w2 |= bit;
+  else if (word === 3) cs.w3 |= bit;
+}
+
+function addCodeToCharSet(cs: RegexCharSet, code: number, ignoreCase: boolean): void {
+  if (code < 0) return;
+  if (code >= 128) {
+    cs.nonAscii = true;
+    if (ignoreCase) {
+      const ch = String.fromCharCode(code);
+      const lo = ch.toLowerCase();
+      const hi = ch.toUpperCase();
+      if (lo.length === 1 && lo.charCodeAt(0) < 128) addCodeToCharSet(cs, lo.charCodeAt(0), true);
+      if (hi.length === 1 && hi.charCodeAt(0) < 128) addCodeToCharSet(cs, hi.charCodeAt(0), true);
+    }
+    return;
+  }
+  setAsciiBit(cs, code);
+  if (ignoreCase) {
+    if (code >= 65 && code <= 90) setAsciiBit(cs, code + 32);
+    else if (code >= 97 && code <= 122) setAsciiBit(cs, code - 32);
+  }
+}
+
+function addRangeToCharSet(cs: RegexCharSet, start: number, end: number, ignoreCase: boolean): void {
+  const lo = Math.max(0, start);
+  const hi = Math.max(lo, end);
+  const asciiHi = Math.min(127, hi);
+  for (let c = lo; c <= asciiHi; c++) addCodeToCharSet(cs, c, ignoreCase);
+  if (hi >= 128) {
+    cs.nonAscii = true;
+    if (ignoreCase) {
+      // Unicode characters whose case folding crosses into ASCII (İ, ı, ſ, K).
+      for (const special of [0x0130, 0x0131, 0x017f, 0x212a]) {
+        if (special >= lo && special <= hi) addCodeToCharSet(cs, special, true);
+      }
+    }
+  }
+}
+
+function shorthandCharSet(ch: string): RegexCharSet | null {
+  if (ch === 'd' || ch === 'D') {
+    const cs = emptyCharSet();
+    for (let c = 48; c <= 57; c++) setAsciiBit(cs, c);
+    return ch === 'd' ? cs : invertCharSet(cs);
+  }
+  if (ch === 'w' || ch === 'W') {
+    const cs = emptyCharSet();
+    for (let c = 48; c <= 57; c++) setAsciiBit(cs, c);
+    for (let c = 65; c <= 90; c++) setAsciiBit(cs, c);
+    for (let c = 97; c <= 122; c++) setAsciiBit(cs, c);
+    setAsciiBit(cs, 95); // '_'
+    return ch === 'w' ? cs : invertCharSet(cs);
+  }
+  if (ch === 's' || ch === 'S') {
+    const cs = emptyCharSet();
+    for (const c of [9, 10, 11, 12, 13, 32]) setAsciiBit(cs, c);
+    if (ch === 's') {
+      cs.nonAscii = true;
+      return cs;
+    }
+    return invertCharSet(cs);
+  }
+  return null;
+}
+
+function dotCharSet(): RegexCharSet {
+  const cs = allCharSet();
+  cs.w0 &= ~((1 << 10) | (1 << 13)); // excludes \n and \r
+  return cs;
+}
+
+/** Parse one escape starting at `pattern[pos] === '\\'`. Returns end index (inclusive), optional single char code, and CharSet. */
+function parseRegexEscape(
+  pattern: string,
+  pos: number,
+  ignoreCase: boolean,
+): { end: number; cs: RegexCharSet; singleCode?: number } {
+  const next = pattern[pos + 1];
+  if (!next) return { end: pos, cs: allCharSet() };
+  const sh = shorthandCharSet(next);
+  if (sh) return { end: pos + 1, cs: sh };
+  if (next === 'p' || next === 'P') {
+    const close = pattern[pos + 2] === '{' ? pattern.indexOf('}', pos + 3) : -1;
+    return { end: close >= 0 ? close : pos + 1, cs: allCharSet() };
+  }
+  let code: number | undefined;
+  let end = pos + 1;
+  if (next === 't') code = 9;
+  else if (next === 'n') code = 10;
+  else if (next === 'v') code = 11;
+  else if (next === 'f') code = 12;
+  else if (next === 'r') code = 13;
+  else if (next === '0') code = 0;
+  else if (next === 'x' && /^[0-9a-fA-F]{2}/.test(pattern.slice(pos + 2, pos + 4))) {
+    code = parseInt(pattern.slice(pos + 2, pos + 4), 16);
+    end = pos + 3;
+  } else if (next === 'u' && /^[0-9a-fA-F]{4}/.test(pattern.slice(pos + 2, pos + 6))) {
+    code = parseInt(pattern.slice(pos + 2, pos + 6), 16);
+    end = pos + 5;
+  } else if (next === 'c' && pos + 2 < pattern.length && /[A-Za-z]/.test(pattern[pos + 2])) {
+    code = pattern.charCodeAt(pos + 2) & 31;
+    end = pos + 2;
+  } else {
+    code = next.charCodeAt(0);
+  }
+  const cs = emptyCharSet();
+  addCodeToCharSet(cs, code, ignoreCase);
+  return { end, cs, singleCode: code };
+}
+
+/** Parse a bracket character class starting at `pattern[start] === '['`. Returns null if unterminated. */
+function parseRegexCharClass(
+  pattern: string,
+  start: number,
+  ignoreCase: boolean,
+): { end: number; cs: RegexCharSet } | null {
+  let i = start + 1;
+  const negated = pattern[i] === '^';
+  if (negated) i++;
+  let cs = emptyCharSet();
+  while (i < pattern.length) {
+    if (pattern[i] === ']') {
+      return { end: i, cs: negated ? invertCharSet(cs) : cs };
+    }
+    let itemCs: RegexCharSet;
+    let singleCode: number | undefined;
+    if (pattern[i] === '\\') {
+      const esc = parseRegexEscape(pattern, i, ignoreCase);
+      itemCs = esc.cs;
+      singleCode = esc.singleCode;
+      i = esc.end + 1;
+    } else {
+      singleCode = pattern.charCodeAt(i);
+      itemCs = emptyCharSet();
+      addCodeToCharSet(itemCs, singleCode, ignoreCase);
+      i++;
+    }
+    // Check range `a-z` (only when left side is a single char and `-` is not right before `]`).
+    if (singleCode !== undefined && pattern[i] === '-' && i + 1 < pattern.length && pattern[i + 1] !== ']') {
+      const dashPos = i;
+      i++;
+      let endCode: number | undefined;
+      let endCs: RegexCharSet;
+      if (pattern[i] === '\\') {
+        const esc = parseRegexEscape(pattern, i, ignoreCase);
+        endCode = esc.singleCode;
+        endCs = esc.cs;
+        i = esc.end + 1;
+      } else {
+        endCode = pattern.charCodeAt(i);
+        endCs = emptyCharSet();
+        addCodeToCharSet(endCs, endCode, ignoreCase);
+        i++;
+      }
+      if (endCode !== undefined && singleCode <= endCode) {
+        addRangeToCharSet(cs, singleCode, endCode, ignoreCase);
+      } else {
+        // Non-range (e.g. `[a-\d]`): union start, literal `-`, and rhs conservatively.
+        cs = unionCharSets(cs, itemCs);
+        addCodeToCharSet(cs, pattern.charCodeAt(dashPos), ignoreCase);
+        cs = unionCharSets(cs, endCs);
+      }
+    } else {
+      cs = unionCharSets(cs, itemCs);
+    }
+  }
+  return null;
+}
+
 /**
- * Lightweight linear-time guard against catastrophic-backtracking (ReDoS) regexes in user-typed
- * filename rules and `{re:...}` templates. Rejects nested variable-length quantifiers, repeated
- * alternations/lookarounds, backreferences, excessive unbounded quantifiers, and overlapping
- * adjacent unbounded quantifiers while accepting standard CAD patterns (`[A-Z]+\d+`, `REV\s*\d+`,
- * `\D+\d+`, `.*?\d+`, `(?<part>\d+)`, `(\d{2})$|(\d{4})`, `-rev\d+$`, etc.).
+ * Sound, conservative guard against catastrophic-backtracking (ReDoS) regexes in user-typed
+ * filename rules and `{re:...}` templates. Rejects backreferences, nested variable-length or
+ * repeated groups, excessive alternations/optionals, and any two overlapping variable-length
+ * repeating quantifiers whose disjointness cannot be proved (across character classes,
+ * case-insensitive matching, optional atoms, and group boundaries), while accepting normal
+ * disjoint CAD patterns (`[A-Z]+\d+`, `REV\s*\d+`, `\D+\d+`, `\w+-\w+`, `^[^_]*_(\d+)$`,
+ * `(?<part>\d+)`, `(\d{2})$|(\d{4})`, `(?:rev)?\d+`, `-rev\d+$`, etc.).
  */
-export function validateSafeEngraveRegex(pattern: string): string | null {
+export function validateSafeEngraveRegex(pattern: string, ignoreCase = false): string | null {
   if (pattern.length > MAX_ENGRAVE_REGEX_LEN) {
     return `regex exceeds ${MAX_ENGRAVE_REGEX_LEN} characters`;
   }
   const readQuant = (
     s: string,
     pos: number,
-  ): { end: number; unbounded: boolean; repeats: boolean; varLen: boolean } | null => {
+  ): { end: number; min: number; max: number; repeats: boolean; varLen: boolean; overBound: boolean } | null => {
     if (pos >= s.length) return null;
     const ch = s[pos];
-    if (ch === '*' || ch === '+') {
+    if (ch === '*') {
       const end = s[pos + 1] === '?' ? pos + 2 : pos + 1;
-      return { end, unbounded: true, repeats: true, varLen: true };
+      return { end, min: 0, max: Infinity, repeats: true, varLen: true, overBound: false };
+    }
+    if (ch === '+') {
+      const end = s[pos + 1] === '?' ? pos + 2 : pos + 1;
+      return { end, min: 1, max: Infinity, repeats: true, varLen: true, overBound: false };
     }
     if (ch === '?') {
       const end = s[pos + 1] === '?' ? pos + 2 : pos + 1;
-      return { end, unbounded: false, repeats: false, varLen: true };
+      return { end, min: 0, max: 1, repeats: false, varLen: true, overBound: false };
     }
     if (ch === '{') {
       const m = /^\{(\d+)(?:,(\d*))?\}\??/.exec(s.slice(pos));
@@ -353,137 +590,216 @@ export function validateSafeEngraveRegex(pattern: string): string | null {
       const max = m[2] === undefined ? min : m[2] === '' ? Infinity : Number(m[2]);
       return {
         end: pos + m[0].length,
-        unbounded: !Number.isFinite(max) || max > 50,
+        min,
+        max,
         repeats: max > 1,
         varLen: min !== max,
+        overBound: min > MAX_QUANT_BOUND || (Number.isFinite(max) && max > MAX_QUANT_BOUND),
       };
     }
     return null;
   };
-  const atomsOverlap = (a: string, b: string): boolean => {
-    if (a === b) return true;
-    return (a === '.' && b === '\\S') || (a === '\\S' && b === '.');
-  };
+
   interface Frame {
+    entryActive: RegexCharSet | null;
+    branchActive: RegexCharSet | null;
+    exitActive: RegexCharSet | null;
+    allChars: RegexCharSet;
     hasVarQuant: boolean;
     hasAlt: boolean;
     hasLookaround: boolean;
+    isLookaround: boolean;
+    ignoreCase: boolean;
   }
-  const stack: Frame[] = [{ hasVarQuant: false, hasAlt: false, hasLookaround: false }];
-  let inClass = false;
-  let classStart = 0;
-  let prevUnboundedAtom: string | null = null;
-  let unboundedCount = 0;
+  const stack: Frame[] = [
+    {
+      entryActive: null,
+      branchActive: null,
+      exitActive: null,
+      allChars: emptyCharSet(),
+      hasVarQuant: false,
+      hasAlt: false,
+      hasLookaround: false,
+      isLookaround: false,
+      ignoreCase,
+    },
+  ];
+  let varRepeatCount = 0;
+  let optionalCount = 0;
+  let altCount = 0;
 
-  const handleAtomQuant = (atom: string, afterPos: number): { nextIdx: number; error?: string } => {
+  const handleAtom = (atomCs: RegexCharSet, afterPos: number): { nextIdx: number; error?: string } => {
+    const frame = stack[stack.length - 1];
+    frame.allChars = unionCharSets(frame.allChars, atomCs);
     const q = readQuant(pattern, afterPos);
     if (!q) {
-      prevUnboundedAtom = null;
+      if (frame.branchActive !== null && !charSetsOverlap(frame.branchActive, atomCs)) {
+        frame.branchActive = null;
+      }
       return { nextIdx: afterPos - 1 };
     }
-    if (q.unbounded) {
-      unboundedCount++;
-      if (unboundedCount > MAX_UNBOUNDED_QUANTS) {
-        return { nextIdx: q.end - 1, error: `too many unbounded quantifiers (max ${MAX_UNBOUNDED_QUANTS})` };
-      }
-      if (prevUnboundedAtom !== null && atomsOverlap(prevUnboundedAtom, atom)) {
-        return { nextIdx: q.end - 1, error: 'adjacent overlapping unbounded quantifiers are not allowed' };
-      }
-      prevUnboundedAtom = atom;
-    } else {
-      prevUnboundedAtom = null;
+    if (q.overBound) {
+      return { nextIdx: q.end - 1, error: `quantifier bound exceeds ${MAX_QUANT_BOUND}` };
     }
-    if (q.varLen || q.repeats) stack[stack.length - 1].hasVarQuant = true;
+    if (q.varLen && q.repeats) {
+      varRepeatCount++;
+      if (varRepeatCount > MAX_VAR_REPEATS) {
+        return { nextIdx: q.end - 1, error: `too many variable-length quantifiers (max ${MAX_VAR_REPEATS})` };
+      }
+      if (frame.branchActive !== null && charSetsOverlap(frame.branchActive, atomCs)) {
+        return { nextIdx: q.end - 1, error: 'overlapping variable-length quantifiers are not allowed' };
+      }
+      frame.branchActive = q.min === 0 ? unionNullableCharSets(frame.branchActive, atomCs) : cloneCharSet(atomCs);
+    } else if (q.varLen) {
+      optionalCount++;
+      if (optionalCount > MAX_OPTIONAL_QUANTS) {
+        return { nextIdx: q.end - 1, error: `too many optional quantifiers (max ${MAX_OPTIONAL_QUANTS})` };
+      }
+    } else if (q.min >= 1 && frame.branchActive !== null && !charSetsOverlap(frame.branchActive, atomCs)) {
+      frame.branchActive = null;
+    }
+    if (q.varLen || q.repeats) frame.hasVarQuant = true;
     return { nextIdx: q.end - 1 };
   };
 
   for (let i = 0; i < pattern.length; i++) {
     const ch = pattern[i];
+    const frame = stack[stack.length - 1];
     if (ch === '\\') {
       const next = pattern[i + 1];
       if (!next) break;
-      if (!inClass && ((next >= '1' && next <= '9') || next === 'k')) {
+      if ((next >= '1' && next <= '9') || next === 'k') {
         return 'backreferences are not allowed in engraving regexes';
       }
-      const atom = `\\${next}`;
-      i++;
-      if (!inClass) {
-        const res = handleAtomQuant(atom, i + 1);
-        if (res.error) return res.error;
-        i = res.nextIdx;
+      if (next === 'b' || next === 'B') {
+        // Zero-width word-boundary assertion: consumes no characters, cannot clear branchActive.
+        i++;
+        continue;
       }
-      continue;
-    }
-    if (inClass) {
-      if (ch === ']') {
-        inClass = false;
-        const atom = pattern.slice(classStart, i + 1);
-        const res = handleAtomQuant(atom, i + 1);
-        if (res.error) return res.error;
-        i = res.nextIdx;
-      }
+      const esc = parseRegexEscape(pattern, i, frame.ignoreCase);
+      const res = handleAtom(esc.cs, esc.end + 1);
+      if (res.error) return res.error;
+      i = res.nextIdx;
       continue;
     }
     if (ch === '[') {
-      inClass = true;
-      classStart = i;
+      const cls = parseRegexCharClass(pattern, i, frame.ignoreCase);
+      if (!cls) return null; // Unterminated class will be reported as invalid regex by `new RegExp`.
+      const res = handleAtom(cls.cs, cls.end + 1);
+      if (res.error) return res.error;
+      i = res.nextIdx;
       continue;
     }
     if (ch === '(') {
       let isLookaround = false;
+      let childIgnoreCase = frame.ignoreCase;
       if (pattern[i + 1] === '?') {
-        const tag = pattern.slice(i + 2, i + 4);
-        if (tag.startsWith('=') || tag.startsWith('!') || tag === '<=' || tag === '<!') {
+        const rest = pattern.slice(i + 2);
+        if (rest.startsWith(':')) {
+          i += 2;
+        } else if (rest.startsWith('=') || rest.startsWith('!')) {
           isLookaround = true;
+          i += 2;
+        } else if (rest.startsWith('<=') || rest.startsWith('<!')) {
+          isLookaround = true;
+          i += 3;
+        } else if (rest.startsWith('<')) {
+          const gt = pattern.indexOf('>', i + 3);
+          if (gt > i + 3) i = gt;
+        } else {
+          const mod = /^([a-z]*)(?:-([a-z]*))?:/.exec(rest);
+          if (mod) {
+            if (mod[1].includes('i')) childIgnoreCase = true;
+            else if (mod[2]?.includes('i')) childIgnoreCase = false;
+            i += 1 + mod[0].length;
+          }
         }
       }
-      stack.push({ hasVarQuant: false, hasAlt: false, hasLookaround: isLookaround });
-      prevUnboundedAtom = null;
+      stack.push({
+        entryActive: cloneCharSet(frame.branchActive),
+        branchActive: cloneCharSet(frame.branchActive),
+        exitActive: null,
+        allChars: emptyCharSet(),
+        hasVarQuant: false,
+        hasAlt: false,
+        hasLookaround: isLookaround,
+        isLookaround,
+        ignoreCase: childIgnoreCase,
+      });
       continue;
     }
     if (ch === ')') {
       if (stack.length > 1) {
         const popped = stack.pop()!;
         const parent = stack[stack.length - 1];
-        const q = readQuant(pattern, i + 1);
+        const groupExit = unionNullableCharSets(popped.exitActive, popped.branchActive);
+        if (!popped.isLookaround) {
+          parent.allChars = unionCharSets(parent.allChars, popped.allChars);
+        }
         // Always propagate descendant safety metadata through group wrappers (quantified or not).
         if (popped.hasVarQuant) parent.hasVarQuant = true;
         if (popped.hasAlt) parent.hasAlt = true;
         if (popped.hasLookaround) parent.hasLookaround = true;
+        const q = readQuant(pattern, i + 1);
         if (q) {
+          if (q.overBound) return `quantifier bound exceeds ${MAX_QUANT_BOUND}`;
           if (q.repeats && (popped.hasVarQuant || popped.hasAlt || popped.hasLookaround)) {
             return 'unsafe regex (nested quantifier or repeated alternation)';
           }
-          if (q.unbounded) {
-            unboundedCount++;
-            if (unboundedCount > MAX_UNBOUNDED_QUANTS) {
-              return `too many unbounded quantifiers (max ${MAX_UNBOUNDED_QUANTS})`;
+          if (q.repeats && isCharSetEmpty(popped.allChars)) {
+            return 'unsafe regex (repeated empty group)';
+          }
+          if (q.varLen && q.repeats) {
+            varRepeatCount++;
+            if (varRepeatCount > MAX_VAR_REPEATS) {
+              return `too many variable-length quantifiers (max ${MAX_VAR_REPEATS})`;
             }
-            if (prevUnboundedAtom === '()') {
-              return 'adjacent overlapping unbounded quantifiers are not allowed';
+            if (popped.entryActive !== null && charSetsOverlap(popped.entryActive, popped.allChars)) {
+              return 'overlapping variable-length quantifiers are not allowed';
             }
-            prevUnboundedAtom = '()';
-          } else {
-            prevUnboundedAtom = null;
+            if (!popped.isLookaround) {
+              parent.branchActive =
+                q.min === 0 ? unionNullableCharSets(popped.entryActive, popped.allChars) : cloneCharSet(popped.allChars);
+            }
+          } else if (q.varLen) {
+            optionalCount++;
+            if (optionalCount > MAX_OPTIONAL_QUANTS) {
+              return `too many optional quantifiers (max ${MAX_OPTIONAL_QUANTS})`;
+            }
+            if (!popped.isLookaround) {
+              parent.branchActive = unionNullableCharSets(popped.entryActive, groupExit);
+            }
+          } else if (!popped.isLookaround) {
+            parent.branchActive = q.min === 0 ? popped.entryActive : groupExit;
           }
           if (q.varLen || q.repeats) parent.hasVarQuant = true;
           i = q.end - 1;
-        } else {
-          prevUnboundedAtom = null;
+        } else if (!popped.isLookaround) {
+          parent.branchActive = groupExit;
         }
       }
       continue;
     }
     if (ch === '|') {
-      stack[stack.length - 1].hasAlt = true;
-      prevUnboundedAtom = null;
+      altCount++;
+      if (altCount > MAX_ALT_BRANCHES) {
+        return `too many alternations (max ${MAX_ALT_BRANCHES})`;
+      }
+      frame.hasAlt = true;
+      frame.exitActive = unionNullableCharSets(frame.exitActive, frame.branchActive);
+      frame.branchActive = cloneCharSet(frame.entryActive);
       continue;
     }
     if (ch === '^' || ch === '$') {
-      prevUnboundedAtom = null;
+      // Zero-width anchors: do not consume characters and cannot act as barriers.
       continue;
     }
-    const res = handleAtomQuant(ch, i + 1);
+    const atomCs = ch === '.' ? dotCharSet() : (() => {
+      const cs = emptyCharSet();
+      addCodeToCharSet(cs, ch.charCodeAt(0), frame.ignoreCase);
+      return cs;
+    })();
+    const res = handleAtom(atomCs, i + 1);
     if (res.error) return res.error;
     i = res.nextIdx;
   }
@@ -566,7 +882,7 @@ function safeRegexReplace(
   ignoreCase: boolean,
   maxLen: number,
 ): { text: string; error?: string } {
-  const unsafe = validateSafeEngraveRegex(pattern);
+  const unsafe = validateSafeEngraveRegex(pattern, ignoreCase);
   if (unsafe) return { text: input, error: unsafe };
   let re: RegExp;
   try {

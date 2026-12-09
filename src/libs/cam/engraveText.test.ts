@@ -1490,15 +1490,43 @@ describe('flexible filename extraction rules, batch extra text, and placement ru
     expect(validateSafeEngraveRegex('\\w+\\w+')).not.toBeNull();
     expect(validateSafeEngraveRegex('(\\w+)\\1')).not.toBeNull();
     expect(validateSafeEngraveRegex('(.*)(.*)(.*)(.*)(.*)(.*)X')).not.toBeNull();
-    // Standard CAD filename regexes must be accepted without false positives.
+    // Overlapping character classes, case-insensitive overlaps, cross-group overlaps, and optional barriers.
+    expect(validateSafeEngraveRegex('[a-z]+\\w+')).not.toBeNull();
+    expect(validateSafeEngraveRegex('[0-9]+\\d+')).not.toBeNull();
+    expect(validateSafeEngraveRegex('.*\\w+.*\\w+.*!')).not.toBeNull();
+    expect(validateSafeEngraveRegex('.*\\d+')).not.toBeNull();
+    expect(validateSafeEngraveRegex('(\\w+)(\\w+)')).not.toBeNull();
+    expect(validateSafeEngraveRegex('a+(a+)')).not.toBeNull();
+    expect(validateSafeEngraveRegex('a+(?<g>a+)')).not.toBeNull();
+    expect(validateSafeEngraveRegex('(a+)b?(a+)')).not.toBeNull();
+    expect(validateSafeEngraveRegex('a+(?:b|a)a+')).not.toBeNull();
+    expect(validateSafeEngraveRegex('(ab)+(ab)+')).not.toBeNull();
+    expect(validateSafeEngraveRegex('a{0,50}a{0,50}')).not.toBeNull();
+    expect(validateSafeEngraveRegex('a?a?a?a?a?a?a?')).not.toBeNull();
+    // Case-insensitive overlap vs case-sensitive disjointness.
+    expect(validateSafeEngraveRegex('a+A+', false)).toBeNull();
+    expect(validateSafeEngraveRegex('a+A+', true)).not.toBeNull();
+    expect(validateSafeEngraveRegex('[a-z]+[A-Z]+', false)).toBeNull();
+    expect(validateSafeEngraveRegex('[a-z]+[A-Z]+', true)).not.toBeNull();
+    expect(validateSafeEngraveRegex('([a-z]+)([A-Z]+)', true)).not.toBeNull();
+    expect(
+      applyEngraveNameRules('aaaaAAAA!', [
+        { kind: 'replace', find: '[a-z]+[A-Z]+', replaceWith: 'X', regex: true, ignoreCase: true },
+      ]).errors[0],
+    ).toMatch(/overlapping/i);
+    // Standard disjoint CAD filename regexes must be accepted without false positives.
     expect(validateSafeEngraveRegex('(\\d{2})$|(\\d{4})')).toBeNull();
     expect(validateSafeEngraveRegex('-rev\\d+$')).toBeNull();
     expect(validateSafeEngraveRegex('[A-Z]+\\d+')).toBeNull();
+    expect(validateSafeEngraveRegex('[A-Z]+\\d+', true)).toBeNull();
     expect(validateSafeEngraveRegex('^[A-Z]+\\d+$')).toBeNull();
     expect(validateSafeEngraveRegex('REV\\s*\\d+')).toBeNull();
     expect(validateSafeEngraveRegex('\\D+\\d+')).toBeNull();
-    expect(validateSafeEngraveRegex('^.*?\\d+')).toBeNull();
+    expect(validateSafeEngraveRegex('^[^_]*_(\\d+)$')).toBeNull();
+    expect(validateSafeEngraveRegex('\\w+-\\w+')).toBeNull();
     expect(validateSafeEngraveRegex('(?:rev)?\\d+')).toBeNull();
+    expect(validateSafeEngraveRegex('(?<part>\\d+)')).toBeNull();
+    expect(validateSafeEngraveRegex('a+(?:b|c)a+')).toBeNull();
 
     // Standard JS capture-substitution semantics ($<name>, $12 fallback) and Unicode case-insensitive literal replace.
     expect(
