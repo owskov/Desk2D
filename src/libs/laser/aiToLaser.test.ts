@@ -4120,5 +4120,139 @@ describe('AI-to-Laser Studio Engine (aiToLaser.ts)', () => {
       .filter((e): e is PolylineEntity => e.type === 'polyline')
       .find((p) => p.vertices.some((v) => v.x > 20));
     expect(Math.min(...(box2Right?.vertices.map((v) => v.x) ?? []))).toBeCloseTo(15.1, 4);
+
+    // 99. Sol R27 P1-1: Scale- and precision-aware `segIntersectPoint` preserves adjacent touching contours
+    // sharing a collinear edge after arbitrary rotation and large translation (X=10,000 mm) for BOTH merge on & off!
+    const rawTriA = [[0, 0], [-5, 0], [-2, -5]];
+    const rawTriB = [[-1, 0], [20, 0], [0, 20]];
+    const ang70 = (70 * Math.PI) / 180;
+    const xform70 = ([x, y]: number[]) => ({
+      x: 10000 + x * Math.cos(ang70) - y * Math.sin(ang70),
+      y: x * Math.sin(ang70) + y * Math.cos(ang70),
+    });
+    for (const revOrder of [false, true]) {
+      for (const mergeMode of ['all-cut', 'off'] as const) {
+        const triDoc = createBlankDocument('SolR27RotatedSharedEdge', 'mm');
+        const vA = rawTriA.map(xform70);
+        const vB = rawTriB.map(xform70);
+        if (revOrder) {
+          vA.reverse();
+          vB.reverse();
+        }
+        triDoc.entities = [
+          {
+            id: createId(), type: 'polyline', layer: '0', color: '#ef4444', linetype: 'CONTINUOUS',
+            lineweight: 0.1, ltscale: 1, visible: true, closed: true, vertices: vA,
+          },
+          {
+            id: createId(), type: 'polyline', layer: '0', color: '#ef4444', linetype: 'CONTINUOUS',
+            lineweight: 0.1, ltscale: 1, visible: true, closed: true, vertices: vB,
+          },
+        ];
+        const trRes = prepareAiForLaser(triDoc, {
+          ...getAiLaserPreset('auto'),
+          mergeOverlappingCuts: mergeMode,
+          minFeatureMm: 0,
+          minWebMm: 0,
+        });
+        expect(trRes.ready).toBe(true);
+        expect(trRes.cutEntities.length).toBe(2);
+        expect(trRes.stats.crossingsBefore).toBe(0);
+        expect(trRes.stats.crossingsAfter).toBe(0);
+        expect(trRes.stats.mergedOverlapGroups).toBe(0);
+      }
+    }
+
+    // 100. Neon R27 P1-1: Removing stale Tier-1 `compRemainingOpen <= 1` makes merged multi-part components
+    // invariant under mirroring and unequal gap ordering!
+    const exactKeepOpts = {
+      ...getAiLaserPreset('exact-curves'),
+      joinToleranceMm: 0.2,
+      closeMicroGapMm: 0.2,
+      openInsideAction: 'keep-cut' as const,
+      openOutsideAction: 'keep-cut' as const,
+      mergeOverlappingCuts: 'off' as const,
+      minFeatureMm: 0,
+      minWebMm: 0,
+    };
+    for (const [gapTop, gapBot, flipY] of [[0.08, 0.12, false], [0.12, 0.08, false], [0.10, 0.10, true]] as const) {
+      const sy = flipY ? -1 : 1;
+      const mLine = (x1: number, y1: number, x2: number, y2: number) => mkLine(x1, y1 * sy, x2, y2 * sy);
+      const mpDoc = createBlankDocument('NeonR27MergedMultiPart', 'mm');
+      mpDoc.entities = [
+        mLine(0, 0, 50, 0), mLine(50, 0, 50, 40), mLine(50, 40, 0, 40), mLine(0, 40, 0, 0),
+        mLine(80, 20, 100, 20), mLine(100, 20, 100, 40), mLine(100, 40, 80, 40), mLine(80, 40, 80, 20),
+        mLine(80, 40, 50 + gapTop, 40), mLine(80, 20, 80, 0.10),
+        mLine(80, 0, 50 + gapBot, 0),
+      ];
+      const mpRes = prepareAiForLaser(mpDoc, exactKeepOpts);
+      expect(mpRes.ready).toBe(true);
+      expect(mpRes.cutEntities.length).toBe(3);
+      expect(mpRes.stats.openCutsAfter).toBe(0);
+    }
+
+    // 101. Neon R27 P1-2: Symmetric `hasTwoIndependentBridgesBetween` closes two-way bridge legs between 2 boxes!
+    const twoWayDoc = createBlankDocument('NeonR27TwoWayBridge', 'mm');
+    twoWayDoc.entities = [
+      mkLine(0, 0, 50, 0), mkLine(50, 0, 50, 50), mkLine(50, 50, 0, 50), mkLine(0, 50, 0, 0),
+      mkLine(50, 50, 99.92, 50),
+      mkLine(100, 0, 150, 0), mkLine(150, 0, 150, 50), mkLine(150, 50, 100, 50), mkLine(100, 50, 100, 0),
+      mkLine(100, 0, 50.12, 0),
+    ];
+    const twRes = prepareAiForLaser(twoWayDoc, exactKeepOpts);
+    expect(twRes.ready).toBe(true);
+    expect(twRes.cutEntities.length).toBe(3);
+    expect(twRes.stats.openCutsAfter).toBe(0);
+
+    // 102. Neon R27 P1-3: Fixed-point retries in Pass 1 & Pass 2 unlock earlier merges after later unification!
+    for (const [d1, d2, d3] of [[0.06, 0.08, 0.12], [0.12, 0.10, 0.06]] as const) {
+      const p1RetryDoc = createBlankDocument('NeonR27Pass1Retry', 'mm');
+      p1RetryDoc.entities = [
+        mkLine(0, -20, 50, -20), mkLine(50, -20, 50, 0), mkLine(50, 0, 50, 50), mkLine(50, 50, 0, 50), mkLine(0, 50, 0, -20),
+        mkLine(100, 0, 150, 0), mkLine(150, 0, 150, 50), mkLine(150, 50, 100, 50), mkLine(100, 50, 100, 0),
+        mkLine(100, 50, 50 + d1, 50), mkLine(100, 0, 75 + d2, 0),
+        mkLine(50 + d3, 0, 75, 0), mkLine(75, 0, 75, -20), mkLine(75, -20, 50 + d3, -20),
+      ];
+      const p1Res = prepareAiForLaser(p1RetryDoc, exactKeepOpts);
+      expect(p1Res.ready).toBe(true);
+      expect(p1Res.cutEntities.length).toBe(4);
+      expect(p1Res.stats.openCutsAfter).toBe(0);
+    }
+
+    for (const [dTop, dBot] of [[0.05, 0.09], [0.09, 0.05]] as const) {
+      const p2RetryDoc = createBlankDocument('NeonR27Pass2Retry', 'mm');
+      p2RetryDoc.entities = [
+        mkLine(0, 0, 50, 0), mkLine(50, 0, 100, 0), mkLine(100, 0, 100, 80),
+        mkLine(100, 80, 50, 80), mkLine(50, 80, 0, 80), mkLine(0, 80, 0, 0),
+        mkLine(30, 30, 70, 30), mkLine(70, 30, 70, 50), mkLine(70, 50, 30, 50), mkLine(30, 50, 30, 30),
+        mkLine(30, 30, 50 - dBot, 0.01), mkLine(70, 30, 50 + dBot, -0.01),
+        mkLine(30, 50, 49.98, 80 - dTop), mkLine(70, 50, 50.02, 80 - dTop),
+      ];
+      const p2Res = prepareAiForLaser(p2RetryDoc, exactKeepOpts);
+      expect(p2Res.ready).toBe(true);
+      expect(p2Res.cutEntities.length).toBe(5);
+      expect(p2Res.stats.openCutsAfter).toBe(0);
+    }
+
+    // 103. Neon R27 P2-1: Bridged `isStandaloneNearClosed` loops also undergo collinear partial-overlap splitting!
+    const bridgedOvDoc = createBlankDocument('NeonR27BridgedLoopOverlap', 'mm');
+    bridgedOvDoc.entities = [
+      {
+        id: createId(), type: 'polyline', layer: '0', color: '#ef4444', linetype: 'CONTINUOUS',
+        lineweight: 0.1, ltscale: 1, visible: true, closed: false,
+        vertices: [{ x: 0, y: 0 }, { x: 50, y: 0 }, { x: 50, y: 50 }, { x: 0, y: 50 }, { x: 0, y: 0.12 }],
+      },
+      mkLine(0, 0, -10, 0.06),
+      mkLine(-10, 0.06, 0, 0.12),
+      {
+        id: createId(), type: 'polyline', layer: '0', color: '#ef4444', linetype: 'CONTINUOUS',
+        lineweight: 0.1, ltscale: 1, visible: true, closed: false,
+        vertices: [{ x: 50, y: 10 }, { x: 50, y: 40 }, { x: 90, y: 40 }, { x: 90, y: 0 }, { x: 50, y: 0 }],
+      },
+    ];
+    const boRes = prepareAiForLaser(bridgedOvDoc, exactKeepOpts);
+    expect(boRes.ready).toBe(true);
+    expect(boRes.cutEntities.length).toBe(2);
+    expect(boRes.stats.openCutsAfter).toBe(0);
   });
 });

@@ -988,8 +988,29 @@ function segIntersectPoint(a: Point2D, b: Point2D, c: Point2D, d: Point2D): Poin
   const dy1 = b.y - a.y;
   const dx2 = d.x - c.x;
   const dy2 = d.y - c.y;
+  const len1Sq = dx1 * dx1 + dy1 * dy1;
+  const len2Sq = dx2 * dx2 + dy2 * dy2;
+  if (len1Sq < 1e-18 || len2Sq < 1e-18) return null;
+  const len1 = Math.sqrt(len1Sq);
+  const len2 = Math.sqrt(len2Sq);
+  const coordScale = Math.max(
+    1,
+    Math.abs(a.x), Math.abs(a.y), Math.abs(b.x), Math.abs(b.y),
+    Math.abs(c.x), Math.abs(c.y), Math.abs(d.x), Math.abs(d.y),
+  );
   const denom = dx1 * dy2 - dy1 * dx2;
-  if (Math.abs(denom) < 1e-11) return null;
+  // Scale- and coordinate-magnitude-invariant collinearity guard (prevents IEEE-754 rotation/translation
+  // rounding noise on shared collinear edges from producing false interior crossings!)
+  if (Math.abs(denom) <= len1 * len2 * Math.max(1e-9, 1e-12 * coordScale)) return null;
+  // Strict proper-crossing orientation check: endpoints of each segment must straddle the other segment's
+  // infinite line by strictly more than floating-point rounding noise on both sides!
+  const perpEps = Math.max(1e-9, 1e-11 * coordScale);
+  const pc = (dx1 * (c.y - a.y) - dy1 * (c.x - a.x)) / len1;
+  const pd = (dx1 * (d.y - a.y) - dy1 * (d.x - a.x)) / len1;
+  if (!((pc > perpEps && pd < -perpEps) || (pc < -perpEps && pd > perpEps))) return null;
+  const pa = (dx2 * (a.y - c.y) - dy2 * (a.x - c.x)) / len2;
+  const pb = (dx2 * (b.y - c.y) - dy2 * (b.x - c.x)) / len2;
+  if (!((pa > perpEps && pb < -perpEps) || (pa < -perpEps && pb > perpEps))) return null;
   const t = ((c.x - a.x) * dy2 - (c.y - a.y) * dx2) / denom;
   const u = ((c.x - a.x) * dy1 - (c.y - a.y) * dx1) / denom;
   if (t > 1e-6 && t < 1 - 1e-6 && u > 1e-6 && u < 1 - 1e-6) {
@@ -2113,7 +2134,12 @@ function joinOpenEntities(
 
   let used = new Uint8Array(items.length);
   const out: Array<{ entity: CadEntity; sourceLayer: string }> = [];
-  let joinedCount = 0;
+  const origIdByEntId = new Map<string, string>();
+  const joinedOrigIds = new Set<string>();
+  const markJoinedIdx = (idx: number) => {
+    const eid = items[idx].entity.id;
+    joinedOrigIds.add(origIdByEntId.get(eid) ?? eid);
+  };
 
   const isNativeCurved = (e: CadEntity): boolean =>
     e.type === 'circle' ||
@@ -2390,126 +2416,130 @@ function joinOpenEntities(
   };
   let isStandaloneNearClosed = computeStandaloneNearClosed(items, endpoints);
 
-  // Pre-normalize partially overlapping collinear straight segments (`line` or ANY straight sub-segment of a
-  // non-standalone-loop open `polyline`) BEFORE `isBridgedByNonLoopPath` and Phase-1 DCEL extraction!
-  // Skipping `isStandaloneNearClosed` loops keeps offset near-closed squares intact for `closeMicroGaps` while
-  // splitting multi-segment overlapping polylines cleanly so bridge BFS & DCEL see exact planar topology!
+  // Reusable O(N log N) sweep-line collinear partial-overlap splitter for `line` and multi-segment open `polyline`
+  // straight sub-segments on the same layer. Used first before `isBridgedByNonLoopPath` (skipping standalone
+  // near-closed loops so offset near-closed squares stay intact), and again on `byLayer` if any bridged
+  // near-closed loop enters Phase-1 DCEL!
   const splitTol = Math.min(tolMm, 1e-4);
-  interface StraightSegRef {
-    itemIdx: number;
-    segIdx: number;
-    p1: Point2D;
-    p2: Point2D;
-    minX: number;
-    maxX: number;
-    minY: number;
-    maxY: number;
-    dx: number;
-    dy: number;
-    len: number;
-  }
-  const segsByLayer = new Map<string, StraightSegRef[]>();
-  const pushSeg = (layer: string, itemIdx: number, segIdx: number, p1: Point2D, p2: Point2D) => {
-    const dx = p2.x - p1.x;
-    const dy = p2.y - p1.y;
-    const len = Math.hypot(dx, dy);
-    if (len <= splitTol) return;
-    const ref: StraightSegRef = {
-      itemIdx,
-      segIdx,
-      p1,
-      p2,
-      minX: Math.min(p1.x, p2.x) - splitTol,
-      maxX: Math.max(p1.x, p2.x) + splitTol,
-      minY: Math.min(p1.y, p2.y) - splitTol,
-      maxY: Math.max(p1.y, p2.y) + splitTol,
-      dx,
-      dy,
-      len,
+  const splitCollinearOverlaps = (
+    src: Array<{ entity: CadEntity; sourceLayer: string }>,
+    skipFlags: Uint8Array | null,
+  ): Array<{ entity: CadEntity; sourceLayer: string }> | null => {
+    interface StraightSegRef {
+      itemIdx: number;
+      segIdx: number;
+      p1: Point2D;
+      p2: Point2D;
+      minX: number;
+      maxX: number;
+      minY: number;
+      maxY: number;
+      dx: number;
+      dy: number;
+      len: number;
+    }
+    const segsByLayer = new Map<string, StraightSegRef[]>();
+    const pushSeg = (layer: string, itemIdx: number, segIdx: number, p1: Point2D, p2: Point2D) => {
+      const dx = p2.x - p1.x;
+      const dy = p2.y - p1.y;
+      const len = Math.hypot(dx, dy);
+      if (len <= splitTol) return;
+      const ref: StraightSegRef = {
+        itemIdx,
+        segIdx,
+        p1,
+        p2,
+        minX: Math.min(p1.x, p2.x) - splitTol,
+        maxX: Math.max(p1.x, p2.x) + splitTol,
+        minY: Math.min(p1.y, p2.y) - splitTol,
+        maxY: Math.max(p1.y, p2.y) + splitTol,
+        dx,
+        dy,
+        len,
+      };
+      const arr = segsByLayer.get(layer);
+      if (arr) arr.push(ref);
+      else segsByLayer.set(layer, [ref]);
     };
-    const arr = segsByLayer.get(layer);
-    if (arr) arr.push(ref);
-    else segsByLayer.set(layer, [ref]);
-  };
-  for (let i = 0; i < items.length; i++) {
-    if (isStandaloneNearClosed[i]) continue;
-    const e = items[i].entity;
-    const sl = items[i].sourceLayer;
-    if (e.type === 'line') {
-      pushSeg(sl, i, 0, e.p1, e.p2);
-    } else if (e.type === 'polyline' && !e.closed && e.vertices.length >= 2) {
-      for (let s = 0; s < e.vertices.length - 1; s++) {
-        if (Math.abs(e.vertices[s].bulge ?? 0) < 1e-6) {
-          pushSeg(sl, i, s, e.vertices[s], e.vertices[s + 1]);
+    for (let i = 0; i < src.length; i++) {
+      if (skipFlags && skipFlags[i]) continue;
+      const e = src[i].entity;
+      const sl = src[i].sourceLayer;
+      if (e.type === 'line') {
+        pushSeg(sl, i, 0, e.p1, e.p2);
+      } else if (e.type === 'polyline' && !e.closed && e.vertices.length >= 2) {
+        for (let s = 0; s < e.vertices.length - 1; s++) {
+          if (Math.abs(e.vertices[s].bulge ?? 0) < 1e-6) {
+            pushSeg(sl, i, s, e.vertices[s], e.vertices[s + 1]);
+          }
         }
       }
     }
-  }
-  const segSplits = new Map<string, number[]>();
-  const overlappedSegs = new Set<string>();
-  const itemsToNormalize = new Set<number>();
-  for (const segs of segsByLayer.values()) {
-    if (segs.length < 2) continue;
-    segs.sort((x, y) => x.minX - y.minX);
-    const addSplit = (itemIdx: number, segIdx: number, t: number) => {
-      const k = `${itemIdx}:${segIdx}`;
-      let arr = segSplits.get(k);
-      if (!arr) {
-        arr = [];
-        segSplits.set(k, arr);
-      }
-      arr.push(t);
-      itemsToNormalize.add(itemIdx);
-    };
-    const checkCollinearSplit = (host: StraightSegRef, other: StraightSegRef) => {
-      if (host.len <= splitTol || other.len <= splitTol) return;
-      const d1 = Math.abs(host.dx * (other.p1.y - host.p1.y) - host.dy * (other.p1.x - host.p1.x)) / host.len;
-      if (d1 > splitTol) return;
-      const d2 = Math.abs(host.dx * (other.p2.y - host.p1.y) - host.dy * (other.p2.x - host.p1.x)) / host.len;
-      if (d2 > splitTol) return;
-      const lenSq = host.len * host.len;
-      const tMin = splitTol / host.len;
-      const tMax = 1 - tMin;
-      const t1 = ((other.p1.x - host.p1.x) * host.dx + (other.p1.y - host.p1.y) * host.dy) / lenSq;
-      const t2 = ((other.p2.x - host.p1.x) * host.dx + (other.p2.y - host.p1.y) * host.dy) / lenSq;
-      const ovLo = Math.max(0, Math.min(t1, t2));
-      const ovHi = Math.min(1, Math.max(t1, t2));
-      if (ovHi - ovLo <= tMin) return;
-      const hostEnt = items[host.itemIdx].entity;
-      if (hostEnt.type === 'polyline' && hostEnt.vertices.length >= 3) {
-        overlappedSegs.add(`${host.itemIdx}:${host.segIdx}`);
-        itemsToNormalize.add(host.itemIdx);
-      }
-      if (host.len > splitTol * 2) {
-        if (t1 > tMin && t1 < tMax) addSplit(host.itemIdx, host.segIdx, t1);
-        if (t2 > tMin && t2 < tMax) addSplit(host.itemIdx, host.segIdx, t2);
-      }
-    };
-    for (let a = 0; a < segs.length; a++) {
-      const ba = segs[a];
-      for (let b = a + 1; b < segs.length; b++) {
-        const bb = segs[b];
-        if (bb.minX > ba.maxX) break;
-        if (bb.itemIdx === ba.itemIdx) continue;
-        if (bb.maxY < ba.minY || bb.minY > ba.maxY) continue;
-        checkCollinearSplit(ba, bb);
-        checkCollinearSplit(bb, ba);
+    const segSplits = new Map<string, number[]>();
+    const overlappedSegs = new Set<string>();
+    const itemsToNormalize = new Set<number>();
+    for (const segs of segsByLayer.values()) {
+      if (segs.length < 2) continue;
+      segs.sort((x, y) => x.minX - y.minX);
+      const addSplit = (itemIdx: number, segIdx: number, t: number) => {
+        const k = `${itemIdx}:${segIdx}`;
+        let arr = segSplits.get(k);
+        if (!arr) {
+          arr = [];
+          segSplits.set(k, arr);
+        }
+        arr.push(t);
+        itemsToNormalize.add(itemIdx);
+      };
+      const checkCollinearSplit = (host: StraightSegRef, other: StraightSegRef) => {
+        if (host.len <= splitTol || other.len <= splitTol) return;
+        const d1 = Math.abs(host.dx * (other.p1.y - host.p1.y) - host.dy * (other.p1.x - host.p1.x)) / host.len;
+        if (d1 > splitTol) return;
+        const d2 = Math.abs(host.dx * (other.p2.y - host.p1.y) - host.dy * (other.p2.x - host.p1.x)) / host.len;
+        if (d2 > splitTol) return;
+        const lenSq = host.len * host.len;
+        const tMin = splitTol / host.len;
+        const tMax = 1 - tMin;
+        const t1 = ((other.p1.x - host.p1.x) * host.dx + (other.p1.y - host.p1.y) * host.dy) / lenSq;
+        const t2 = ((other.p2.x - host.p1.x) * host.dx + (other.p2.y - host.p1.y) * host.dy) / lenSq;
+        const ovLo = Math.max(0, Math.min(t1, t2));
+        const ovHi = Math.min(1, Math.max(t1, t2));
+        if (ovHi - ovLo <= tMin) return;
+        const hostEnt = src[host.itemIdx].entity;
+        if (hostEnt.type === 'polyline' && hostEnt.vertices.length >= 3) {
+          overlappedSegs.add(`${host.itemIdx}:${host.segIdx}`);
+          itemsToNormalize.add(host.itemIdx);
+        }
+        if (host.len > splitTol * 2) {
+          if (t1 > tMin && t1 < tMax) addSplit(host.itemIdx, host.segIdx, t1);
+          if (t2 > tMin && t2 < tMax) addSplit(host.itemIdx, host.segIdx, t2);
+        }
+      };
+      for (let a = 0; a < segs.length; a++) {
+        const ba = segs[a];
+        for (let b = a + 1; b < segs.length; b++) {
+          const bb = segs[b];
+          if (bb.minX > ba.maxX) break;
+          if (bb.itemIdx === ba.itemIdx) continue;
+          if (bb.maxY < ba.minY || bb.minY > ba.maxY) continue;
+          checkCollinearSplit(ba, bb);
+          checkCollinearSplit(bb, ba);
+        }
       }
     }
-  }
-  if (itemsToNormalize.size > 0) {
+    if (itemsToNormalize.size === 0) return null;
     const normalized: Array<{ entity: CadEntity; sourceLayer: string }> = [];
-    for (let i = 0; i < items.length; i++) {
+    for (let i = 0; i < src.length; i++) {
       if (!itemsToNormalize.has(i)) {
-        normalized.push(items[i]);
+        normalized.push(src[i]);
         continue;
       }
-      const orig = items[i].entity;
-      const sl = items[i].sourceLayer;
+      const orig = src[i].entity;
+      const sl = src[i].sourceLayer;
       if (orig.type === 'line') {
         const ts = segSplits.get(`${i}:0`);
         if (!ts || ts.length === 0) {
-          normalized.push(items[i]);
+          normalized.push(src[i]);
           continue;
         }
         const len = Math.hypot(orig.p2.x - orig.p1.x, orig.p2.y - orig.p1.y);
@@ -2524,18 +2554,24 @@ function joinOpenEntities(
           pts.push({ x: orig.p1.x + (orig.p2.x - orig.p1.x) * t, y: orig.p1.y + (orig.p2.y - orig.p1.y) * t });
         }
         pts.push(orig.p2);
+        const origRootId = origIdByEntId.get(orig.id) ?? orig.id;
         for (let k = 0; k < pts.length - 1; k++) {
+          const newId = k === 0 ? orig.id : createId();
+          origIdByEntId.set(newId, origRootId);
           normalized.push({
-            entity: { ...orig, id: k === 0 ? orig.id : createId(), p1: pts[k], p2: pts[k + 1] },
+            entity: { ...orig, id: newId, p1: pts[k], p2: pts[k + 1] },
             sourceLayer: sl,
           });
         }
       } else if (orig.type === 'polyline' && !orig.closed && orig.vertices.length >= 2) {
         let emittedFirst = false;
+        const origRootId = origIdByEntId.get(orig.id) ?? orig.id;
         const emitSubPoly = (verts: PolylineVertex[]) => {
           if (verts.length < 2) return;
+          const newId = !emittedFirst ? orig.id : createId();
+          origIdByEntId.set(newId, origRootId);
           normalized.push({
-            entity: { ...orig, id: !emittedFirst ? orig.id : createId(), vertices: verts, closed: false },
+            entity: { ...orig, id: newId, vertices: verts, closed: false },
             sourceLayer: sl,
           });
           emittedFirst = true;
@@ -2577,10 +2613,14 @@ function joinOpenEntities(
         }
         if (curVerts.length >= 2) emitSubPoly(curVerts);
       } else {
-        normalized.push(items[i]);
+        normalized.push(src[i]);
       }
     }
-    items = normalized;
+    return normalized;
+  };
+  const preSplit = splitCollinearOverlaps(items, isStandaloneNearClosed);
+  if (preSplit) {
+    items = preSplit;
     used = new Uint8Array(items.length);
     endpoints = items.map((it) => entityEndpoints(it.entity));
     vertsCache = new Array(items.length).fill(null);
@@ -2659,7 +2699,8 @@ function joinOpenEntities(
     return false;
   };
 
-  const byLayer = new Map<string, number[]>();
+  let hasBridgedStandalone = false;
+  const unreserved: Array<{ entity: CadEntity; sourceLayer: string }> = [];
   for (let i = 0; i < items.length; i++) {
     const ep = endpoints[i];
     if (!ep) {
@@ -2667,20 +2708,48 @@ function joinOpenEntities(
       out.push(items[i]);
       continue;
     }
-    if (isStandaloneNearClosed[i] && !isBridgedByNonLoopPath(i)) {
-      const selfGap = dist(ep.start, ep.end);
-      used[i] = 1;
-      const ent = items[i].entity;
-      if (closeMicroGapMm <= 0 && selfGap <= 1e-6 && ent.type === 'polyline') {
-        const verts = ent.vertices.slice();
-        if (verts.length > 3 && dist(verts[0], verts[verts.length - 1]) <= 1e-5) verts.pop();
-        out.push({ entity: { ...ent, vertices: verts, closed: true }, sourceLayer: items[i].sourceLayer });
-      } else {
-        // Defer untouched to closeMicroGaps so microGapsClosed is counted identically to standalone contours
-        out.push(items[i]);
+    if (isStandaloneNearClosed[i]) {
+      if (!isBridgedByNonLoopPath(i)) {
+        const selfGap = dist(ep.start, ep.end);
+        used[i] = 1;
+        const ent = items[i].entity;
+        if (closeMicroGapMm <= 0 && selfGap <= 1e-6 && ent.type === 'polyline') {
+          const verts = ent.vertices.slice();
+          if (verts.length > 3 && dist(verts[0], verts[verts.length - 1]) <= 1e-5) verts.pop();
+          out.push({ entity: { ...ent, vertices: verts, closed: true }, sourceLayer: items[i].sourceLayer });
+        } else {
+          // Defer untouched to closeMicroGaps so microGapsClosed is counted identically to standalone contours
+          out.push(items[i]);
+        }
+        continue;
       }
-      continue;
+      hasBridgedStandalone = true;
     }
+    unreserved.push(items[i]);
+  }
+  // If any bridged `isStandaloneNearClosed` loop entered Phase 1, run collinear partial-overlap splitting across
+  // `unreserved` so collinear overlaps along its walls are resolved cleanly before DCEL face extraction!
+  if (hasBridgedStandalone && unreserved.length >= 2) {
+    const bridgedSplit = splitCollinearOverlaps(unreserved, null);
+    if (bridgedSplit) {
+      items = bridgedSplit;
+      used = new Uint8Array(items.length);
+      endpoints = items.map((it) => entityEndpoints(it.entity));
+      vertsCache = new Array(items.length).fill(null);
+    } else {
+      items = unreserved;
+      used = new Uint8Array(items.length);
+      endpoints = items.map((it) => entityEndpoints(it.entity));
+      vertsCache = new Array(items.length).fill(null);
+    }
+  } else {
+    items = unreserved;
+    used = new Uint8Array(items.length);
+    endpoints = items.map((it) => entityEndpoints(it.entity));
+    vertsCache = new Array(items.length).fill(null);
+  }
+  const byLayer = new Map<string, number[]>();
+  for (let i = 0; i < items.length; i++) {
     const sl = items[i].sourceLayer;
     const arr = byLayer.get(sl);
     if (arr) arr.push(i);
@@ -3182,31 +3251,69 @@ function joinOpenEntities(
         if (Math.abs(x.k2 - y.k2) > 1e-9) return x.k2 - y.k2;
         return x.k3 - y.k3;
       });
-      // Count how many distinct remaining unclosed open-tip classes in merged component `mcSrc` have ANY
-      // candidate merge targeting merged component `mcDst`. A single branch-rooted stem targeting a separate
-      // component can never close a face (only create a Tarjan bridge & distort the target corner!).
-      const countOpenTipClassesTargetingComp = (mcSrc: number, mcDst: number): number => {
-        const hitClasses = new Set<number>();
+      // Symmetric cut-crossing bridge check between two distinct live merged components `mcA !== mcB`:
+      // returns true iff there exist at least 2 valid candidate merges `(rA1, rB1)` and `(rA2, rB2)` across
+      // `(mcA, mcB)` with distinct junctions on BOTH sides (`rA1 !== rA2 && rB1 !== rB2`) and disjoint unclosed
+      // open-tip classes (supporting two-way bridge cells and merged multi-part components while blocking solo
+      // dangling stems or multi-stem boxes pointing at separate unrelated boxes!).
+      const hasTwoIndependentBridgesBetween = (mcA: number, mcB: number): boolean => {
+        const valid: Array<{ rA: number; rB: number; tipClasses: number[] }> = [];
         for (const cand of merges) {
           const r1 = findRoot(cand.a);
           const r2 = findRoot(cand.b);
           if (r1 === r2) continue;
+          if (exactClosed[r1] && exactClosed[r2]) continue;
+          if (activePairs.has(pairKey(r1, r2))) continue;
           const m1 = clusterMergedComp(r1);
           const m2 = clusterMergedComp(r2);
-          if (m1 === mcSrc && m2 === mcDst) {
-            for (const tip of clusterOpenTips[r1]) {
-              const tc = openTipClassId[tip];
-              if (tc >= 0 && !openTipClassClosed[tc]) hitClasses.add(tc);
-            }
-          } else if (m2 === mcSrc && m1 === mcDst) {
-            for (const tip of clusterOpenTips[r2]) {
-              const tc = openTipClassId[tip];
-              if (tc >= 0 && !openTipClassClosed[tc]) hitClasses.add(tc);
-            }
+          let rA = -1;
+          let rB = -1;
+          if (m1 === mcA && m2 === mcB) {
+            rA = r1;
+            rB = r2;
+          } else if (m1 === mcB && m2 === mcA) {
+            rA = r2;
+            rB = r1;
+          } else {
+            continue;
           }
-          if (hitClasses.size >= 2) return 2;
+          // Verify diameter guard still allows this candidate
+          let okDiam = true;
+          for (const pa of clusterMembers[rA]) {
+            for (const pb of clusterMembers[rB]) {
+              if (dist(pa, pb) > tolMm) {
+                okDiam = false;
+                break;
+              }
+            }
+            if (!okDiam) break;
+          }
+          if (!okDiam) continue;
+          const tcSet = new Set<number>();
+          for (const tip of clusterOpenTips[rA]) {
+            const tc = openTipClassId[tip];
+            if (tc >= 0 && !openTipClassClosed[tc]) tcSet.add(tc);
+          }
+          for (const tip of clusterOpenTips[rB]) {
+            const tc = openTipClassId[tip];
+            if (tc >= 0 && !openTipClassClosed[tc]) tcSet.add(tc);
+          }
+          if (tcSet.size === 0) continue;
+          const tipClasses = Array.from(tcSet);
+          for (const prev of valid) {
+            if (prev.rA === rA || prev.rB === rB) continue;
+            let disjoint = true;
+            for (const tc of tipClasses) {
+              if (prev.tipClasses.includes(tc)) {
+                disjoint = false;
+                break;
+              }
+            }
+            if (disjoint) return true;
+          }
+          valid.push({ rA, rB, tipClasses });
         }
-        return hitClasses.size;
+        return false;
       };
       const isCrossCompSoloStem = (stemR: number, targetR: number): boolean => {
         if (exactClosed[stemR] || clusterPhysGroups[stemR].size !== 1 || clusterOpenTips[stemR].length === 0) return false;
@@ -3215,25 +3322,23 @@ function joinOpenEntities(
         const mcStem = clusterMergedComp(stemR);
         const mcTarget = clusterMergedComp(targetR);
         if (mcStem < 0 || mcTarget < 0 || mcStem === mcTarget) return false;
-        if (compRemainingOpen[compId[tip]] <= 1) return true;
-        return countOpenTipClassesTargetingComp(mcStem, mcTarget) < 2;
+        return !hasTwoIndependentBridgesBetween(mcStem, mcTarget);
       };
-      const tryExecuteMerge = (m: (typeof merges)[number], prio3Stage: 0 | 1 | 2): void => {
+      const tryExecuteMerge = (m: (typeof merges)[number], prio3Stage: 0 | 1 | 2): boolean => {
         const ra = findRoot(m.a);
         const rb = findRoot(m.b);
-        if (ra === rb) return;
-        if (exactClosed[ra] && exactClosed[rb]) return;
-        if (activePairs.has(pairKey(ra, rb))) return;
+        if (ra === rb) return false;
+        if (exactClosed[ra] && exactClosed[rb]) return false;
+        if (activePairs.has(pairKey(ra, rb))) return false;
         if (prio3Stage > 0 && exactClosed[ra] !== exactClosed[rb]) {
           const fzR = exactClosed[ra] ? rb : ra;
-          if (prio3Stage === 1 && clusterPhysGroups[fzR].size >= 2) return;
-          if (prio3Stage === 2 && clusterPhysGroups[fzR].size < 2) return;
+          if (prio3Stage === 1 && clusterPhysGroups[fzR].size >= 2) return false;
+          if (prio3Stage === 2 && clusterPhysGroups[fzR].size < 2) return false;
         }
         // Block a branch-rooted dangling stem from merging into an already-closed cluster on a DIFFERENT merged
-        // component when fewer than 2 distinct open tips connect those two components (preventing corner distortion
-        // even for multi-stem boxes while allowing already-merged T-frames/combs/2x2 halves to close cleanly)!
-        if (clusterPhysGroups[rb].size >= 2 && isCrossCompSoloStem(ra, rb)) return;
-        if (clusterPhysGroups[ra].size >= 2 && isCrossCompSoloStem(rb, ra)) return;
+        // component unless there exist >= 2 symmetric independent cut-crossing bridges between those two components!
+        if (clusterPhysGroups[rb].size >= 2 && isCrossCompSoloStem(ra, rb)) return false;
+        if (clusterPhysGroups[ra].size >= 2 && isCrossCompSoloStem(rb, ra)) return false;
         // Block an already-closed fuzzy cluster (clusterPhysGroups.size >= 2) from being swallowed into a nearby
         // `exactClosed` vertex UNLESS a fuzzy chord crosses the exact node OR `exNode` is a 180-deg straight wall
         // split vertex with same-merged-component inbound ribs!
@@ -3251,7 +3356,7 @@ function joinOpenEntities(
               }
               if (blockedByDeg2Chain) break;
             }
-            if (blockedByDeg2Chain) return;
+            if (blockedByDeg2Chain) return false;
             let allowedJunction = false;
             for (const exNode of clusterExactNodes[exR]) {
               if (
@@ -3262,13 +3367,13 @@ function joinOpenEntities(
                 break;
               }
             }
-            if (!allowedJunction) return;
+            if (!allowedJunction) return false;
           }
         }
         // Strict cluster-diameter guard: every point in `ra` must stay within `tolMm` of every point in `rb`
         for (const pa of clusterMembers[ra]) {
           for (const pb of clusterMembers[rb]) {
-            if (dist(pa, pb) > tolMm) return;
+            if (dist(pa, pb) > tolMm) return false;
           }
         }
         // Merge `ra` into `rb`
@@ -3300,18 +3405,31 @@ function joinOpenEntities(
           const rv = findRoot(edgeV.get(idx)!);
           if (ru !== rv) activePairs.add(pairKey(ru, rv));
         }
+        return true;
       };
-      // Pass 0: all open+open merges (prio 0, 1, 2)
-      for (const m of merges) {
-        if (m.prio < 3) tryExecuteMerge(m, 0);
+      // Pass 0: fixed-point over all open+open merges (prio 0, 1, 2)
+      let progressed = true;
+      while (progressed) {
+        progressed = false;
+        for (const m of merges) {
+          if (m.prio < 3 && tryExecuteMerge(m, 0)) progressed = true;
+        }
       }
-      // Pass 1 of prio 3: single-group open -> exact merges (attaches floating V-brace rib roots to their frame!)
-      for (const m of merges) {
-        if (m.prio === 3) tryExecuteMerge(m, 1);
+      // Pass 1 of prio 3: fixed-point over single-group open -> exact merges (retries merges unlocked by unification!)
+      progressed = true;
+      while (progressed) {
+        progressed = false;
+        for (const m of merges) {
+          if (m.prio === 3 && tryExecuteMerge(m, 1)) progressed = true;
+        }
       }
-      // Pass 2 of prio 3: already-closed fuzzy -> exact merges (now evaluates live merged-component connectivity!)
-      for (const m of merges) {
-        if (m.prio === 3) tryExecuteMerge(m, 2);
+      // Pass 2 of prio 3: fixed-point over already-closed fuzzy -> exact merges (retries V-braces unlocked by chords!)
+      progressed = true;
+      while (progressed) {
+        progressed = false;
+        for (const m of merges) {
+          if (m.prio === 3 && tryExecuteMerge(m, 2)) progressed = true;
+        }
       }
       for (let c = 0; c < clusterPts.length; c++) {
         if (parent[c] === c && clusterMembers[c].length > 1) {
@@ -3686,7 +3804,7 @@ function joinOpenEntities(
       if (useCnt <= 0) continue;
       if (!used[eIdx]) {
         used[eIdx] = 1;
-        joinedCount++;
+        markJoinedIdx(eIdx);
       }
       const dups = parallelDups.get(eIdx);
       if (dups) {
@@ -3696,7 +3814,7 @@ function joinOpenEntities(
           if (used[dIdx]) continue;
           used[dIdx] = 1;
           if (k < consume) {
-            joinedCount++;
+            markJoinedIdx(dIdx);
           } else {
             // Snap unconsumed parallel duplicates to the same Tier-2 `clusterSnapPt` used by the canonical DCEL
             // boundary edge so post-join `isSegCovered` matches at 0.00 mm even when snap shift > 0.05 mm!
@@ -3786,7 +3904,7 @@ function joinOpenEntities(
     let chainHasCurved = isNativeCurved(items[i].entity);
     let head = ep.start;
     let tail = ep.end;
-    let members = 1;
+    const memberIdxs: number[] = [i];
     const base = items[i].entity;
     const sourceLayer = items[i].sourceLayer;
 
@@ -3844,7 +3962,7 @@ function joinOpenEntities(
         used[bestIdx] = 1;
         if (dupGroupId[bestIdx] >= 0) chainDupGroups.add(dupGroupId[bestIdx]);
         if (isNativeCurved(items[bestIdx].entity)) chainHasCurved = true;
-        members++;
+        memberIdxs.push(bestIdx);
         progress = true;
         if (!chainVerts) {
           chainVerts = getOpenVerts(i);
@@ -3970,8 +4088,8 @@ function joinOpenEntities(
       }
     }
 
-    if (members > 1 && chainVerts) {
-      joinedCount += members;
+    if (memberIdxs.length > 1 && chainVerts) {
+      for (const mIdx of memberIdxs) markJoinedIdx(mIdx);
       let closed = false;
       const finalGap = dist(chainVerts[0], chainVerts[chainVerts.length - 1]);
       if (finalGap <= tolMm) {
@@ -4014,7 +4132,7 @@ function joinOpenEntities(
     }
   }
 
-  return { joined: out, joinedCount, curvedSourceIds, joinedSegKinds };
+  return { joined: out, joinedCount: joinedOrigIds.size, curvedSourceIds, joinedSegKinds };
 }
 
 /** Expand an open stroke into a closed laser-cut slot of width `slotWidthMm` with rounded caps. */
