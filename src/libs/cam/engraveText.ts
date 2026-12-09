@@ -36,6 +36,65 @@ import { ellipseHasClosedContour, extractNestableParts } from './nestingEngine';
 
 export type EngraveOutputMode = 'text' | 'polylines';
 export type EngraveAlign = 'left' | 'center' | 'right';
+export type EngravePlacement =
+  | 'auto'
+  | 'top-left'
+  | 'top-center'
+  | 'top-right'
+  | 'middle-left'
+  | 'center'
+  | 'middle-right'
+  | 'bottom-left'
+  | 'bottom-center'
+  | 'bottom-right';
+export type EngraveExtraTextPosition = 'after' | 'below' | 'before';
+
+export type EngraveNameRule =
+  | {
+      kind: 'trim-left-delim';
+      delim: string;
+      /** 1-based occurrence index (1 = first occurrence, 2 = second, ...). */
+      count: number;
+      /** Count occurrences starting from the left or from the right end of the string. */
+      from: 'left' | 'right';
+      /** True removes the delimiter itself as well; false keeps the delimiter. */
+      includeDelim: boolean;
+    }
+  | {
+      kind: 'trim-right-delim';
+      delim: string;
+      count: number;
+      from: 'left' | 'right';
+      includeDelim: boolean;
+    }
+  | {
+      kind: 'trim-left-chars';
+      count: number;
+    }
+  | {
+      kind: 'trim-right-chars';
+      count: number;
+    }
+  | {
+      kind: 'replace';
+      find: string;
+      replaceWith: string;
+      regex?: boolean;
+      ignoreCase?: boolean;
+    };
+
+export const ENGRAVE_PLACEMENTS: readonly EngravePlacement[] = [
+  'auto',
+  'top-left',
+  'top-center',
+  'top-right',
+  'middle-left',
+  'center',
+  'middle-right',
+  'bottom-left',
+  'bottom-center',
+  'bottom-right',
+];
 
 export interface EngraveProfile {
   /** Display name of the saved preset. */
@@ -54,14 +113,22 @@ export interface EngraveProfile {
   maxWidthMm: number;
   /** Clearance in mm from the text block to every edge and hole. */
   marginMm: number;
+  /** Preferred placement zone inside the part contour (`'auto'` = largest free space near centre). */
+  placement: EngravePlacement;
   /** `'auto'` tries horizontal, vertical and the part's long-edge direction; a number fixes the angle in degrees. */
   rotation: 'auto' | number;
   /** Horizontal alignment of the two lines inside the text block. */
   align: EngraveAlign;
+  /** Ordered filename extraction / trimming / replace rules applied to `{base}` before rendering templates. */
+  nameRules: EngraveNameRule[];
   /** Template for the main line, e.g. `{base}`. */
   template: string;
   /** Template for the optional second (sub) line; empty = no sub line unless a file gives free text. */
   subTemplate: string;
+  /** Optional batch-wide extra text appended/prepended/stacked on all files (supports template tokens). */
+  extraText: string;
+  /** Where `extraText` is placed relative to the main text (`'after'`, `'below'`, or `'before'`). */
+  extraTextPosition: EngraveExtraTextPosition;
   /** Sub line height as a fraction of the main line height. */
   subLineRatio: number;
   /** `'text'` writes TEXT entities with a stroke-font style; `'polylines'` explodes them for machines that ignore TEXT. */
@@ -84,10 +151,14 @@ export const DEFAULT_ENGRAVE_PROFILE: Readonly<EngraveProfile> = Object.freeze({
   minTextHeightMm: 2,
   maxWidthMm: 0,
   marginMm: 2,
+  placement: 'auto',
   rotation: 'auto',
   align: 'center',
+  nameRules: [],
   template: '{base}',
   subTemplate: '',
+  extraText: '',
+  extraTextPosition: 'after',
   subLineRatio: 0.7,
   output: 'text',
   replaceExisting: true,
@@ -95,10 +166,43 @@ export const DEFAULT_ENGRAVE_PROFILE: Readonly<EngraveProfile> = Object.freeze({
 });
 
 const FONTS: readonly StrokeFontFamily[] = ['simplex', 'romans', 'iso', 'gothic'];
+const EXTRA_POSITIONS: readonly EngraveExtraTextPosition[] = ['after', 'below', 'before'];
 
 function num(v: unknown, fallback: number, min: number, max: number): number {
   const n = typeof v === 'number' ? v : typeof v === 'string' ? Number(v) : NaN;
   return Number.isFinite(n) ? Math.min(max, Math.max(min, n)) : fallback;
+}
+
+function sanitizeNameRule(raw: unknown): EngraveNameRule | null {
+  if (!raw || typeof raw !== 'object') return null;
+  const r = raw as Record<string, unknown>;
+  switch (r.kind) {
+    case 'trim-left-delim':
+    case 'trim-right-delim':
+      return {
+        kind: r.kind,
+        delim: typeof r.delim === 'string' ? r.delim.slice(0, 64) : '_',
+        count: Math.round(num(r.count, 1, 1, 50)),
+        from: r.from === 'right' ? 'right' : 'left',
+        includeDelim: typeof r.includeDelim === 'boolean' ? r.includeDelim : true,
+      };
+    case 'trim-left-chars':
+    case 'trim-right-chars':
+      return {
+        kind: r.kind,
+        count: Math.round(num(r.count, 1, 0, 500)),
+      };
+    case 'replace':
+      return {
+        kind: 'replace',
+        find: typeof r.find === 'string' ? r.find.slice(0, 128) : '',
+        replaceWith: typeof r.replaceWith === 'string' ? r.replaceWith.slice(0, 128) : '',
+        regex: r.regex === true,
+        ignoreCase: r.ignoreCase === true,
+      };
+    default:
+      return null;
+  }
 }
 
 /** Validate / clamp an untrusted (e.g. localStorage) profile into a safe `EngraveProfile`. */
@@ -108,6 +212,8 @@ export function sanitizeEngraveProfile(raw: unknown): EngraveProfile {
   const layer = typeof r.layer === 'string' && r.layer.trim() ? r.layer.trim().slice(0, 64) : d.layer;
   const textHeightMm = num(r.textHeightMm, d.textHeightMm, 0.1, 1000);
   const rot = r.rotation === 'auto' ? 'auto' : num(r.rotation, NaN, -360, 360);
+  const rawRules = Array.isArray(r.nameRules) ? r.nameRules.slice(0, 16) : [];
+  const nameRules = rawRules.map(sanitizeNameRule).filter((x): x is EngraveNameRule => x !== null);
   return {
     name: typeof r.name === 'string' && r.name.trim() ? r.name.trim().slice(0, 64) : d.name,
     layer: layer.replace(/[<>/\\":;?*|=`]/g, '_'),
@@ -118,10 +224,16 @@ export function sanitizeEngraveProfile(raw: unknown): EngraveProfile {
     minTextHeightMm: num(r.minTextHeightMm, d.minTextHeightMm, 0.05, 1000),
     maxWidthMm: num(r.maxWidthMm, d.maxWidthMm, 0, 100000),
     marginMm: num(r.marginMm, d.marginMm, 0, 1000),
+    placement: ENGRAVE_PLACEMENTS.includes(r.placement as EngravePlacement) ? (r.placement as EngravePlacement) : d.placement,
     rotation: Number.isFinite(rot as number) || rot === 'auto' ? (rot as 'auto' | number) : d.rotation,
     align: r.align === 'left' || r.align === 'right' || r.align === 'center' ? r.align : d.align,
+    nameRules,
     template: typeof r.template === 'string' ? r.template.slice(0, 500) : d.template,
     subTemplate: typeof r.subTemplate === 'string' ? r.subTemplate.slice(0, 500) : d.subTemplate,
+    extraText: typeof r.extraText === 'string' ? r.extraText.slice(0, 500) : d.extraText,
+    extraTextPosition: EXTRA_POSITIONS.includes(r.extraTextPosition as EngraveExtraTextPosition)
+      ? (r.extraTextPosition as EngraveExtraTextPosition)
+      : d.extraTextPosition,
     subLineRatio: num(r.subLineRatio, d.subLineRatio, 0.2, 1.5),
     output: r.output === 'polylines' ? 'polylines' : 'text',
     replaceExisting: typeof r.replaceExisting === 'boolean' ? r.replaceExisting : d.replaceExisting,
@@ -146,10 +258,13 @@ export interface EngraveTemplateContext {
   index: number;
   /** Date used for `{date}` (defaults to now). */
   date?: Date;
+  /** Optional ordered filename extraction rules applied to `{base}` / `{name-without-ext}`. */
+  nameRules?: readonly EngraveNameRule[];
 }
 
 export const ENGRAVE_TEMPLATE_TOKENS: ReadonlyArray<{ token: string; help: string }> = [
-  { token: '{base}', help: 'File name without extension' },
+  { token: '{base}', help: 'File name without extension (after Filename rules); supports |after:D:N |afterLast:D:N |before:D:N |beforeLast:D:N |skip:N |chop:N |slice:A:B |replace:F:R' },
+  { token: '{raw-base}', help: 'Original file name without extension (ignoring Filename rules)' },
   { token: '{name}', help: 'File name with extension' },
   { token: '{name-without-ext}', help: 'Same as {base}' },
   { token: '{ext}', help: 'Extension without dot (DXF)' },
@@ -174,27 +289,841 @@ function formatDate(d: Date, fmt: string): string {
   return fmt.replace(/YYYY/g, yyyy).replace(/YY/g, yyyy.slice(2)).replace(/MM/g, mm).replace(/DD/g, dd);
 }
 
+/** Find the 1-based Nth non-overlapping occurrence of `delim` starting from the left or right end. */
+function findNthDelim(str: string, delim: string, count: number, from: 'left' | 'right'): number {
+  if (!delim || count < 1) return -1;
+  if (from === 'left') {
+    let pos = -1;
+    let searchFrom = 0;
+    for (let i = 0; i < count; i++) {
+      pos = str.indexOf(delim, searchFrom);
+      if (pos < 0) return -1;
+      searchFrom = pos + delim.length;
+    }
+    return pos;
+  }
+  let pos = -1;
+  let searchFrom = str.length - delim.length;
+  for (let i = 0; i < count; i++) {
+    if (searchFrom < 0) return -1;
+    pos = str.lastIndexOf(delim, searchFrom);
+    if (pos < 0) return -1;
+    searchFrom = pos - delim.length;
+  }
+  return pos;
+}
+
+const MAX_ENGRAVE_TEXT_LEN = 512;
+const MAX_ENGRAVE_REGEX_LEN = 128;
+const MAX_VAR_REPEATS = 5;
+const MAX_OPTIONAL_QUANTS = 6;
+const MAX_ALT_BRANCHES = 10;
+const MAX_QUANT_BOUND = 50;
+
+function escapeRegExp(s: string): string {
+  return s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+}
+
+/** 128-bit ASCII bitmap plus non-ASCII space/non-space flags for sound regex-overlap analysis. */
+interface RegexCharSet {
+  w0: number;
+  w1: number;
+  w2: number;
+  w3: number;
+  nonAsciiSpace: boolean;
+  nonAsciiNonSpace: boolean;
+}
+
+function emptyCharSet(): RegexCharSet {
+  return { w0: 0, w1: 0, w2: 0, w3: 0, nonAsciiSpace: false, nonAsciiNonSpace: false };
+}
+
+function allCharSet(): RegexCharSet {
+  return { w0: ~0, w1: ~0, w2: ~0, w3: ~0, nonAsciiSpace: true, nonAsciiNonSpace: true };
+}
+
+function cloneCharSet(c: RegexCharSet | null): RegexCharSet | null {
+  return c
+    ? {
+        w0: c.w0,
+        w1: c.w1,
+        w2: c.w2,
+        w3: c.w3,
+        nonAsciiSpace: c.nonAsciiSpace,
+        nonAsciiNonSpace: c.nonAsciiNonSpace,
+      }
+    : null;
+}
+
+function isCharSetEmpty(c: RegexCharSet): boolean {
+  return !c.nonAsciiSpace && !c.nonAsciiNonSpace && (c.w0 | c.w1 | c.w2 | c.w3) === 0;
+}
+
+function unionCharSets(a: RegexCharSet, b: RegexCharSet): RegexCharSet {
+  return {
+    w0: a.w0 | b.w0,
+    w1: a.w1 | b.w1,
+    w2: a.w2 | b.w2,
+    w3: a.w3 | b.w3,
+    nonAsciiSpace: a.nonAsciiSpace || b.nonAsciiSpace,
+    nonAsciiNonSpace: a.nonAsciiNonSpace || b.nonAsciiNonSpace,
+  };
+}
+
+function unionNullableCharSets(a: RegexCharSet | null, b: RegexCharSet | null): RegexCharSet | null {
+  if (!a) return cloneCharSet(b);
+  if (!b) return cloneCharSet(a);
+  return unionCharSets(a, b);
+}
+
+function invertCharSet(c: RegexCharSet): RegexCharSet {
+  // Conservatively keep both non-ASCII buckets true on generic negated classes ([^...]).
+  return { w0: ~c.w0, w1: ~c.w1, w2: ~c.w2, w3: ~c.w3, nonAsciiSpace: true, nonAsciiNonSpace: true };
+}
+
+function charSetsOverlap(a: RegexCharSet, b: RegexCharSet): boolean {
+  return (
+    (a.nonAsciiSpace && b.nonAsciiSpace) ||
+    (a.nonAsciiNonSpace && b.nonAsciiNonSpace) ||
+    ((a.w0 & b.w0) | (a.w1 & b.w1) | (a.w2 & b.w2) | (a.w3 & b.w3)) !== 0
+  );
+}
+
+function setAsciiBit(cs: RegexCharSet, code: number): void {
+  const bit = 1 << (code & 31);
+  const word = code >>> 5;
+  if (word === 0) cs.w0 |= bit;
+  else if (word === 1) cs.w1 |= bit;
+  else if (word === 2) cs.w2 |= bit;
+  else if (word === 3) cs.w3 |= bit;
+}
+
+function addCodeToCharSet(cs: RegexCharSet, code: number, ignoreCase: boolean): void {
+  if (code < 0) return;
+  if (code >= 128) {
+    // Non-`u` JS RegExp Canonicalize (ECMA-262 §22.2.2.8.2) never folds non-ASCII to ASCII.
+    const ch = String.fromCharCode(code);
+    if (/^\s$/.test(ch)) cs.nonAsciiSpace = true;
+    else cs.nonAsciiNonSpace = true;
+    return;
+  }
+  setAsciiBit(cs, code);
+  if (ignoreCase) {
+    if (code >= 65 && code <= 90) setAsciiBit(cs, code + 32);
+    else if (code >= 97 && code <= 122) setAsciiBit(cs, code - 32);
+  }
+}
+
+function addRangeToCharSet(cs: RegexCharSet, start: number, end: number, ignoreCase: boolean): void {
+  const lo = Math.max(0, start);
+  const hi = Math.max(lo, end);
+  if (lo === hi) {
+    addCodeToCharSet(cs, lo, ignoreCase);
+    return;
+  }
+  const asciiHi = Math.min(127, hi);
+  for (let c = lo; c <= asciiHi; c++) addCodeToCharSet(cs, c, ignoreCase);
+  if (hi >= 128) {
+    cs.nonAsciiSpace = true;
+    cs.nonAsciiNonSpace = true;
+  }
+}
+
+function shorthandCharSet(ch: string): RegexCharSet | null {
+  if (ch === 'd' || ch === 'D') {
+    const cs = emptyCharSet();
+    for (let c = 48; c <= 57; c++) setAsciiBit(cs, c);
+    return ch === 'd' ? cs : invertCharSet(cs);
+  }
+  if (ch === 'w' || ch === 'W') {
+    const cs = emptyCharSet();
+    for (let c = 48; c <= 57; c++) setAsciiBit(cs, c);
+    for (let c = 65; c <= 90; c++) setAsciiBit(cs, c);
+    for (let c = 97; c <= 122; c++) setAsciiBit(cs, c);
+    setAsciiBit(cs, 95); // '_'
+    return ch === 'w' ? cs : invertCharSet(cs);
+  }
+  if (ch === 's' || ch === 'S') {
+    const cs = emptyCharSet();
+    for (const c of [9, 10, 11, 12, 13, 32]) setAsciiBit(cs, c);
+    if (ch === 's') {
+      cs.nonAsciiSpace = true;
+      return cs;
+    }
+    return { w0: ~cs.w0, w1: ~cs.w1, w2: ~cs.w2, w3: ~cs.w3, nonAsciiSpace: false, nonAsciiNonSpace: true };
+  }
+  return null;
+}
+
+function dotCharSet(dotAll: boolean): RegexCharSet {
+  if (dotAll) return allCharSet();
+  const cs = allCharSet();
+  cs.w0 &= ~((1 << 10) | (1 << 13)); // excludes \n and \r
+  return cs;
+}
+
+/**
+ * Parse one non-`u` JS RegExp escape starting at `pattern[pos] === '\\'`.
+ * Fails closed on unsupported escapes (`\p`, `\P`, `\c`, legacy octals) so the static
+ * analysis never disagrees with V8's actual non-`u` execution grammar.
+ */
+function parseRegexEscape(
+  pattern: string,
+  pos: number,
+  ignoreCase: boolean,
+  inCharClass: boolean,
+): { end: number; cs: RegexCharSet; singleCode?: number; error?: string } {
+  const next = pattern[pos + 1];
+  if (!next) return { end: pos, cs: emptyCharSet(), error: 'invalid regular expression (trailing backslash)' };
+  const sh = shorthandCharSet(next);
+  if (sh) return { end: pos + 1, cs: sh };
+  if (next === 'p' || next === 'P') {
+    return { end: pos + 1, cs: emptyCharSet(), error: 'unicode property escapes (\\p/\\P) are not supported in engraving regexes' };
+  }
+  if (next === 'c') {
+    return { end: pos + 1, cs: emptyCharSet(), error: 'control escapes (\\c) are not supported in engraving regexes' };
+  }
+  if (next >= '1' && next <= '9') {
+    return {
+      end: pos + 1,
+      cs: emptyCharSet(),
+      error: inCharClass
+        ? 'legacy octal escapes are not supported in engraving regexes'
+        : 'backreferences are not allowed in engraving regexes',
+    };
+  }
+  if (next === '0') {
+    const after = pattern[pos + 2];
+    if (after !== undefined && after >= '0' && after <= '7') {
+      return { end: pos + 2, cs: emptyCharSet(), error: 'legacy octal escapes are not supported in engraving regexes' };
+    }
+    const cs = emptyCharSet();
+    addCodeToCharSet(cs, 0, ignoreCase);
+    return { end: pos + 1, cs, singleCode: 0 };
+  }
+  let code: number;
+  let end = pos + 1;
+  if (inCharClass && next === 'b') code = 8; // In JS RegExp, [\b] matches U+0008 (backspace), not 'b'.
+  else if (next === 't') code = 9;
+  else if (next === 'n') code = 10;
+  else if (next === 'v') code = 11;
+  else if (next === 'f') code = 12;
+  else if (next === 'r') code = 13;
+  else if (next === 'x' && /^[0-9a-fA-F]{2}/.test(pattern.slice(pos + 2, pos + 4))) {
+    code = parseInt(pattern.slice(pos + 2, pos + 4), 16);
+    end = pos + 3;
+  } else if (next === 'u' && /^[0-9a-fA-F]{4}/.test(pattern.slice(pos + 2, pos + 6))) {
+    code = parseInt(pattern.slice(pos + 2, pos + 6), 16);
+    end = pos + 5;
+  } else {
+    code = next.charCodeAt(0);
+  }
+  const cs = emptyCharSet();
+  addCodeToCharSet(cs, code, ignoreCase);
+  return { end, cs, singleCode: code };
+}
+
+/** Parse a bracket character class starting at `pattern[start] === '['`. Fails closed on errors/unterminated classes. */
+function parseRegexCharClass(
+  pattern: string,
+  start: number,
+  ignoreCase: boolean,
+): { end: number; cs: RegexCharSet; error?: string } {
+  let i = start + 1;
+  const negated = pattern[i] === '^';
+  if (negated) i++;
+  let cs = emptyCharSet();
+  while (i < pattern.length) {
+    if (pattern[i] === ']') {
+      return { end: i, cs: negated ? invertCharSet(cs) : cs };
+    }
+    let itemCs: RegexCharSet;
+    let singleCode: number | undefined;
+    if (pattern[i] === '\\') {
+      const esc = parseRegexEscape(pattern, i, ignoreCase, true);
+      if (esc.error) return { end: esc.end, cs: emptyCharSet(), error: esc.error };
+      itemCs = esc.cs;
+      singleCode = esc.singleCode;
+      i = esc.end + 1;
+    } else {
+      singleCode = pattern.charCodeAt(i);
+      itemCs = emptyCharSet();
+      addCodeToCharSet(itemCs, singleCode, ignoreCase);
+      i++;
+    }
+    // Annex B `ClassAtom - ClassAtom` parses `-` + RHS greedily even when the LHS is a shorthand escape.
+    if (pattern[i] === '-' && i + 1 < pattern.length && pattern[i + 1] !== ']') {
+      const dashPos = i;
+      i++;
+      let endCode: number | undefined;
+      let endCs: RegexCharSet;
+      if (pattern[i] === '\\') {
+        const esc = parseRegexEscape(pattern, i, ignoreCase, true);
+        if (esc.error) return { end: esc.end, cs: emptyCharSet(), error: esc.error };
+        endCode = esc.singleCode;
+        endCs = esc.cs;
+        i = esc.end + 1;
+      } else {
+        endCode = pattern.charCodeAt(i);
+        endCs = emptyCharSet();
+        addCodeToCharSet(endCs, endCode, ignoreCase);
+        i++;
+      }
+      if (singleCode !== undefined && endCode !== undefined) {
+        if (singleCode > endCode) {
+          return { end: i - 1, cs: emptyCharSet(), error: 'invalid regular expression (range out of order in character class)' };
+        }
+        addRangeToCharSet(cs, singleCode, endCode, ignoreCase);
+      } else {
+        // Annex B shorthand range (e.g. `[\d-a]` or `[a-\d]`): union start, literal `-`, and rhs.
+        cs = unionCharSets(cs, itemCs);
+        addCodeToCharSet(cs, pattern.charCodeAt(dashPos), ignoreCase);
+        cs = unionCharSets(cs, endCs);
+      }
+    } else {
+      cs = unionCharSets(cs, itemCs);
+    }
+  }
+  return { end: pattern.length - 1, cs: emptyCharSet(), error: 'invalid regular expression (unterminated character class)' };
+}
+
+/**
+ * Sound, fail-closed guard against catastrophic-backtracking (ReDoS) regexes in user-typed
+ * filename rules and `{re:...}` templates (non-`u` JS RegExp mode). Rejects backreferences,
+ * unsupported escapes (`\p`/`\P`, `\c`, legacy octals), nested variable-length or repeated
+ * groups, excessive alternations/optionals, and any two overlapping variable-length repeating
+ * quantifiers whose disjointness cannot be proved (across character classes, `ignoreCase`,
+ * `dotAll`, optional atoms, and group boundaries), while accepting normal disjoint CAD patterns
+ * (`[A-Z]+\d+`, `REV\s*\d+`, `^\s*\S+`, `\D+\d+`, `\w+-\w+`, `^[^_]*_(\d+)$`, `(?<part>\d+)`,
+ * `(\d{2})$|(\d{4})`, `(?:rev)?\d+`, `-rev\d+$`, etc.).
+ */
+export function validateSafeEngraveRegex(pattern: string, ignoreCase = false): string | null {
+  if (pattern.length > MAX_ENGRAVE_REGEX_LEN) {
+    return `regex exceeds ${MAX_ENGRAVE_REGEX_LEN} characters`;
+  }
+  const readQuant = (
+    s: string,
+    pos: number,
+  ): { end: number; min: number; max: number; repeats: boolean; varLen: boolean; overBound: boolean } | null => {
+    if (pos >= s.length) return null;
+    const ch = s[pos];
+    if (ch === '*') {
+      const end = s[pos + 1] === '?' ? pos + 2 : pos + 1;
+      return { end, min: 0, max: Infinity, repeats: true, varLen: true, overBound: false };
+    }
+    if (ch === '+') {
+      const end = s[pos + 1] === '?' ? pos + 2 : pos + 1;
+      return { end, min: 1, max: Infinity, repeats: true, varLen: true, overBound: false };
+    }
+    if (ch === '?') {
+      const end = s[pos + 1] === '?' ? pos + 2 : pos + 1;
+      return { end, min: 0, max: 1, repeats: false, varLen: true, overBound: false };
+    }
+    if (ch === '{') {
+      const m = /^\{(\d+)(?:,(\d*))?\}\??/.exec(s.slice(pos));
+      if (!m) return null;
+      const min = Number(m[1]);
+      const max = m[2] === undefined ? min : m[2] === '' ? Infinity : Number(m[2]);
+      return {
+        end: pos + m[0].length,
+        min,
+        max,
+        repeats: max > 1,
+        varLen: min !== max,
+        overBound: min > MAX_QUANT_BOUND || (Number.isFinite(max) && max > MAX_QUANT_BOUND),
+      };
+    }
+    return null;
+  };
+
+  interface Frame {
+    entryActive: RegexCharSet | null;
+    branchActive: RegexCharSet | null;
+    exitActive: RegexCharSet | null;
+    allChars: RegexCharSet;
+    hasVarQuant: boolean;
+    hasAlt: boolean;
+    hasLookaround: boolean;
+    isLookaround: boolean;
+    ignoreCase: boolean;
+    dotAll: boolean;
+  }
+  const stack: Frame[] = [
+    {
+      entryActive: null,
+      branchActive: null,
+      exitActive: null,
+      allChars: emptyCharSet(),
+      hasVarQuant: false,
+      hasAlt: false,
+      hasLookaround: false,
+      isLookaround: false,
+      ignoreCase,
+      dotAll: false,
+    },
+  ];
+  let varRepeatCount = 0;
+  let optionalCount = 0;
+  let altCount = 0;
+
+  const handleAtom = (atomCs: RegexCharSet, afterPos: number): { nextIdx: number; error?: string } => {
+    const frame = stack[stack.length - 1];
+    const q = readQuant(pattern, afterPos);
+    if (!(q && q.max === 0)) {
+      frame.allChars = unionCharSets(frame.allChars, atomCs);
+    }
+    if (!q) {
+      if (frame.branchActive !== null && !charSetsOverlap(frame.branchActive, atomCs)) {
+        frame.branchActive = null;
+      }
+      return { nextIdx: afterPos - 1 };
+    }
+    if (q.overBound) {
+      return { nextIdx: q.end - 1, error: `quantifier bound exceeds ${MAX_QUANT_BOUND}` };
+    }
+    if (q.varLen && q.repeats) {
+      varRepeatCount++;
+      if (varRepeatCount > MAX_VAR_REPEATS) {
+        return { nextIdx: q.end - 1, error: `too many variable-length quantifiers (max ${MAX_VAR_REPEATS})` };
+      }
+      if (frame.branchActive !== null && charSetsOverlap(frame.branchActive, atomCs)) {
+        return { nextIdx: q.end - 1, error: 'overlapping variable-length quantifiers are not allowed' };
+      }
+      frame.branchActive = q.min === 0 ? unionNullableCharSets(frame.branchActive, atomCs) : cloneCharSet(atomCs);
+    } else if (q.varLen) {
+      optionalCount++;
+      if (optionalCount > MAX_OPTIONAL_QUANTS) {
+        return { nextIdx: q.end - 1, error: `too many optional quantifiers (max ${MAX_OPTIONAL_QUANTS})` };
+      }
+    } else if (q.min >= 1 && frame.branchActive !== null && !charSetsOverlap(frame.branchActive, atomCs)) {
+      frame.branchActive = null;
+    }
+    if (q.varLen || q.repeats) frame.hasVarQuant = true;
+    return { nextIdx: q.end - 1 };
+  };
+
+  for (let i = 0; i < pattern.length; i++) {
+    const ch = pattern[i];
+    const frame = stack[stack.length - 1];
+    if (ch === '\\') {
+      const next = pattern[i + 1];
+      if (!next) return 'invalid regular expression (trailing backslash)';
+      if ((next >= '1' && next <= '9') || next === 'k') {
+        return 'backreferences are not allowed in engraving regexes';
+      }
+      if (next === 'b' || next === 'B') {
+        // Zero-width word-boundary assertion: consumes no characters, cannot clear branchActive.
+        i++;
+        continue;
+      }
+      const esc = parseRegexEscape(pattern, i, frame.ignoreCase, false);
+      if (esc.error) return esc.error;
+      const res = handleAtom(esc.cs, esc.end + 1);
+      if (res.error) return res.error;
+      i = res.nextIdx;
+      continue;
+    }
+    if (ch === '[') {
+      const cls = parseRegexCharClass(pattern, i, frame.ignoreCase);
+      if (cls.error) return cls.error;
+      const res = handleAtom(cls.cs, cls.end + 1);
+      if (res.error) return res.error;
+      i = res.nextIdx;
+      continue;
+    }
+    if (ch === '(') {
+      let isLookaround = false;
+      let childIgnoreCase = frame.ignoreCase;
+      let childDotAll = frame.dotAll;
+      if (pattern[i + 1] === '?') {
+        const rest = pattern.slice(i + 2);
+        if (rest.startsWith(':')) {
+          i += 2;
+        } else if (rest.startsWith('=') || rest.startsWith('!')) {
+          isLookaround = true;
+          i += 2;
+        } else if (rest.startsWith('<=') || rest.startsWith('<!')) {
+          isLookaround = true;
+          i += 3;
+        } else if (rest.startsWith('<')) {
+          const gt = pattern.indexOf('>', i + 3);
+          if (gt <= i + 3) return 'invalid regular expression (named capture group)';
+          i = gt;
+        } else {
+          const mod = /^([ims]*)(?:-([ims]*))?:/.exec(rest);
+          if (!mod) return 'unsupported group syntax in engraving regex';
+          if (mod[1].includes('i')) childIgnoreCase = true;
+          else if (mod[2]?.includes('i')) childIgnoreCase = false;
+          if (mod[1].includes('s')) childDotAll = true;
+          else if (mod[2]?.includes('s')) childDotAll = false;
+          i += 1 + mod[0].length;
+        }
+      }
+      stack.push({
+        entryActive: cloneCharSet(frame.branchActive),
+        branchActive: cloneCharSet(frame.branchActive),
+        exitActive: null,
+        allChars: emptyCharSet(),
+        hasVarQuant: false,
+        hasAlt: false,
+        hasLookaround: isLookaround,
+        isLookaround,
+        ignoreCase: childIgnoreCase,
+        dotAll: childDotAll,
+      });
+      continue;
+    }
+    if (ch === ')') {
+      if (stack.length <= 1) return 'invalid regular expression (unbalanced parentheses)';
+      const popped = stack.pop()!;
+      const parent = stack[stack.length - 1];
+      const groupExit = unionNullableCharSets(popped.exitActive, popped.branchActive);
+      const q = readQuant(pattern, i + 1);
+      if (!popped.isLookaround && !(q && q.max === 0)) {
+        parent.allChars = unionCharSets(parent.allChars, popped.allChars);
+      }
+      // Always propagate descendant safety metadata through group wrappers (quantified or not).
+      if (popped.hasVarQuant) parent.hasVarQuant = true;
+      if (popped.hasAlt) parent.hasAlt = true;
+      if (popped.hasLookaround) parent.hasLookaround = true;
+      if (q) {
+        if (q.overBound) return `quantifier bound exceeds ${MAX_QUANT_BOUND}`;
+        if (q.repeats && (popped.hasVarQuant || popped.hasAlt || popped.hasLookaround)) {
+          return 'unsafe regex (nested quantifier or repeated alternation)';
+        }
+        if (q.repeats && isCharSetEmpty(popped.allChars)) {
+          return 'unsafe regex (repeated empty group)';
+        }
+        if (q.varLen && q.repeats) {
+          varRepeatCount++;
+          if (varRepeatCount > MAX_VAR_REPEATS) {
+            return `too many variable-length quantifiers (max ${MAX_VAR_REPEATS})`;
+          }
+          if (popped.entryActive !== null && charSetsOverlap(popped.entryActive, popped.allChars)) {
+            return 'overlapping variable-length quantifiers are not allowed';
+          }
+          if (!popped.isLookaround) {
+            parent.branchActive =
+              q.min === 0 ? unionNullableCharSets(popped.entryActive, popped.allChars) : cloneCharSet(popped.allChars);
+          }
+        } else if (q.varLen) {
+          optionalCount++;
+          if (optionalCount > MAX_OPTIONAL_QUANTS) {
+            return `too many optional quantifiers (max ${MAX_OPTIONAL_QUANTS})`;
+          }
+          if (!popped.isLookaround) {
+            parent.branchActive = unionNullableCharSets(popped.entryActive, groupExit);
+          }
+        } else if (!popped.isLookaround) {
+          parent.branchActive = q.min === 0 ? popped.entryActive : groupExit;
+        }
+        if (q.varLen || q.repeats) parent.hasVarQuant = true;
+        i = q.end - 1;
+      } else if (!popped.isLookaround) {
+        parent.branchActive = groupExit;
+      }
+      continue;
+    }
+    if (ch === '|') {
+      altCount++;
+      if (altCount > MAX_ALT_BRANCHES) {
+        return `too many alternations (max ${MAX_ALT_BRANCHES})`;
+      }
+      frame.hasAlt = true;
+      frame.exitActive = unionNullableCharSets(frame.exitActive, frame.branchActive);
+      frame.branchActive = cloneCharSet(frame.entryActive);
+      continue;
+    }
+    if (ch === '^' || ch === '$') {
+      // Zero-width anchors: do not consume characters and cannot act as barriers.
+      continue;
+    }
+    const atomCs = ch === '.' ? dotCharSet(frame.dotAll) : (() => {
+      const cs = emptyCharSet();
+      addCodeToCharSet(cs, ch.charCodeAt(0), frame.ignoreCase);
+      return cs;
+    })();
+    const res = handleAtom(atomCs, i + 1);
+    if (res.error) return res.error;
+    i = res.nextIdx;
+  }
+  if (stack.length !== 1) return 'invalid regular expression (unbalanced parentheses)';
+  return null;
+}
+
+/** Literal replace-all with a hard upper bound on output length (Unicode case-expansion safe). */
+function safeLiteralReplace(
+  input: string,
+  find: string,
+  replaceWith: string,
+  ignoreCase: boolean,
+  maxLen: number,
+): { text: string; exceeded: boolean } {
+  if (!find) return { text: input, exceeded: false };
+  if (ignoreCase) {
+    // Match directly against `input` so Unicode case expansion (e.g. "İ") never shifts slice indices.
+    const re = new RegExp(escapeRegExp(find), 'gi');
+    let out = '';
+    let lastIndex = 0;
+    let match: RegExpExecArray | null;
+    while ((match = re.exec(input)) !== null) {
+      const start = match.index;
+      if (out.length + (start - lastIndex) + replaceWith.length > maxLen) return { text: input, exceeded: true };
+      out += input.slice(lastIndex, start) + replaceWith;
+      lastIndex = start + match[0].length;
+    }
+    const tail = input.slice(lastIndex);
+    if (out.length + tail.length > maxLen) return { text: input, exceeded: true };
+    return { text: out + tail, exceeded: false };
+  }
+  let out = '';
+  let from = 0;
+  for (;;) {
+    const pos = input.indexOf(find, from);
+    if (pos < 0) {
+      const tail = input.slice(from);
+      if (out.length + tail.length > maxLen) return { text: input, exceeded: true };
+      return { text: out + tail, exceeded: false };
+    }
+    const nextLen = out.length + (pos - from) + replaceWith.length;
+    if (nextLen > maxLen) return { text: input, exceeded: true };
+    out += input.slice(from, pos) + replaceWith;
+    from = pos + find.length;
+  }
+}
+
+/** ECMAScript `GetSubstitution`-compatible replacement expansion (`$$`, `$&`, `` $` ``, `$'`, `$<name>`, `$n`, `$nn` with 1-digit fallback). */
+function expandRegexReplacement(replaceWith: string, input: string, match: RegExpExecArray): string {
+  const start = match.index;
+  const matched = match[0];
+  const groupCount = match.length - 1;
+  return replaceWith.replace(/\$(?:\$|&|`|'|<([^>]*)>|(\d{1,2}))/g, (tok, groupName?: string, numStr?: string) => {
+    if (tok === '$$') return '$';
+    if (tok === '$&') return matched;
+    if (tok === '$`') return input.slice(0, start);
+    if (tok === "$'") return input.slice(start + matched.length);
+    if (groupName !== undefined) {
+      if (!match.groups) return tok;
+      return match.groups[groupName] ?? '';
+    }
+    if (numStr !== undefined) {
+      const n = Number(numStr);
+      if (n >= 1 && n <= groupCount) return match[n] ?? '';
+      if (numStr.length === 2) {
+        const first = Number(numStr[0]);
+        if (first >= 1 && first <= groupCount) return (match[first] ?? '') + numStr[1];
+      }
+      return tok;
+    }
+    return tok;
+  });
+}
+
+/** Regex replace-all with safe-regex check and hard output length cap. */
+function safeRegexReplace(
+  input: string,
+  pattern: string,
+  replaceWith: string,
+  ignoreCase: boolean,
+  maxLen: number,
+): { text: string; error?: string } {
+  const unsafe = validateSafeEngraveRegex(pattern, ignoreCase);
+  if (unsafe) return { text: input, error: unsafe };
+  let re: RegExp;
+  try {
+    re = new RegExp(pattern, ignoreCase ? 'gi' : 'g');
+  } catch {
+    return { text: input, error: `invalid regular expression "${pattern}"` };
+  }
+  let out = '';
+  let lastIndex = 0;
+  let match: RegExpExecArray | null;
+  while ((match = re.exec(input)) !== null) {
+    const start = match.index;
+    const matched = match[0];
+    const expanded = expandRegexReplacement(replaceWith, input, match);
+    if (out.length + (start - lastIndex) + expanded.length > maxLen) {
+      return { text: input, error: `output exceeded ${maxLen} characters` };
+    }
+    out += input.slice(lastIndex, start) + expanded;
+    lastIndex = start + matched.length;
+    if (matched.length === 0) {
+      if (re.lastIndex >= input.length) break;
+      re.lastIndex++;
+    }
+  }
+  const tail = input.slice(lastIndex);
+  if (out.length + tail.length > maxLen) {
+    return { text: input, error: `output exceeded ${maxLen} characters` };
+  }
+  return { text: out + tail };
+}
+
+/** Apply an ordered list of filename extraction / trimming / replace rules to a base name. */
+export function applyEngraveNameRules(base: string, rules: readonly EngraveNameRule[] | undefined): EngraveTemplateResult {
+  const errors: string[] = [];
+  if (!rules || rules.length === 0) return { text: base, errors };
+  let out = base.slice(0, MAX_ENGRAVE_TEXT_LEN);
+  for (let idx = 0; idx < rules.length; idx++) {
+    const rule = rules[idx];
+    switch (rule.kind) {
+      case 'trim-left-delim': {
+        if (!rule.delim) break;
+        const pos = findNthDelim(out, rule.delim, Math.max(1, Math.floor(rule.count)), rule.from);
+        if (pos >= 0) out = out.slice(rule.includeDelim ? pos + rule.delim.length : pos);
+        break;
+      }
+      case 'trim-right-delim': {
+        if (!rule.delim) break;
+        const pos = findNthDelim(out, rule.delim, Math.max(1, Math.floor(rule.count)), rule.from);
+        if (pos >= 0) out = out.slice(0, rule.includeDelim ? pos : pos + rule.delim.length);
+        break;
+      }
+      case 'trim-left-chars': {
+        const n = Math.max(0, Math.floor(rule.count));
+        if (n > 0) out = out.slice(n);
+        break;
+      }
+      case 'trim-right-chars': {
+        const n = Math.max(0, Math.floor(rule.count));
+        if (n > 0) out = n >= out.length ? '' : out.slice(0, out.length - n);
+        break;
+      }
+      case 'replace': {
+        if (!rule.find) break;
+        if (rule.regex) {
+          const res = safeRegexReplace(out, rule.find, rule.replaceWith, Boolean(rule.ignoreCase), MAX_ENGRAVE_TEXT_LEN);
+          if (res.error) errors.push(`Filename rule ${idx + 1}: ${res.error}`);
+          else out = res.text;
+        } else {
+          const res = safeLiteralReplace(out, rule.find, rule.replaceWith, Boolean(rule.ignoreCase), MAX_ENGRAVE_TEXT_LEN);
+          if (res.exceeded) errors.push(`Filename rule ${idx + 1}: output exceeded ${MAX_ENGRAVE_TEXT_LEN} characters`);
+          else out = res.text;
+        }
+        break;
+      }
+    }
+  }
+  return { text: out, errors };
+}
+
 /** Error found while rendering a template (unknown token, bad regex …). */
 export interface EngraveTemplateResult {
   text: string;
   errors: string[];
 }
 
+/** Split `s` on unescaped colons (`\:`), unescaping `\:` to `:` in each segment. */
+function splitEscapedColon(s: string): string[] {
+  const parts: string[] = [];
+  let cur = '';
+  for (let i = 0; i < s.length; i++) {
+    if (s[i] === '\\' && i + 1 < s.length && (s[i + 1] === ':' || s[i + 1] === '|' || s[i + 1] === '\\')) {
+      cur += s[++i];
+    } else if (s[i] === ':') {
+      parts.push(cur);
+      cur = '';
+    } else {
+      cur += s[i];
+    }
+  }
+  parts.push(cur);
+  return parts;
+}
+
+const KNOWN_FILTER_RE = /^(?:upper|lower|trim|(?:after|afterlast|before|beforelast|skip|chop|slice|replace):[\s\S]*)$/i;
+
+/** Find the last unescaped `|` in `s`, or -1. */
+function lastUnescapedPipe(s: string): number {
+  for (let i = s.length - 1; i >= 0; i--) {
+    if (s[i] !== '|') continue;
+    let slashes = 0;
+    for (let k = i - 1; k >= 0 && s[k] === '\\'; k--) slashes++;
+    if (slashes % 2 === 0) return i;
+  }
+  return -1;
+}
+
+function applyTemplateFilter(out: string, rawFilter: string, body: string, errors: string[]): string {
+  const colon = rawFilter.indexOf(':');
+  const name = (colon >= 0 ? rawFilter.slice(0, colon) : rawFilter).toLowerCase();
+  const arg = colon >= 0 ? rawFilter.slice(colon + 1) : '';
+  if (name === 'upper') return out.toUpperCase();
+  if (name === 'lower') return out.toLowerCase();
+  if (name === 'trim') return out.trim();
+  if (name === 'after' || name === 'afterlast' || name === 'before' || name === 'beforelast') {
+    const parts = splitEscapedColon(arg);
+    const delim = parts[0] ?? '';
+    const count = parts.length > 1 && parts[1] !== '' ? Number(parts[1]) : 1;
+    if (!delim) {
+      errors.push(`{${body}}: |${name} needs a delimiter`);
+      return out;
+    }
+    if (!Number.isInteger(count) || count < 1) {
+      errors.push(`{${body}}: |${name} count must be 1, 2, …`);
+      return out;
+    }
+    const from: 'left' | 'right' = name.endsWith('last') ? 'right' : 'left';
+    const pos = findNthDelim(out, delim, count, from);
+    if (pos < 0) return out;
+    return name.startsWith('after') ? out.slice(pos + delim.length) : out.slice(0, pos);
+  }
+  if (name === 'skip' || name === 'chop') {
+    const n = Number(arg);
+    if (!Number.isInteger(n) || n < 0) {
+      errors.push(`{${body}}: |${name} count must be 0, 1, 2, …`);
+      return out;
+    }
+    if (n === 0) return out;
+    return name === 'skip' ? out.slice(n) : n >= out.length ? '' : out.slice(0, out.length - n);
+  }
+  if (name === 'slice') {
+    const parts = splitEscapedColon(arg);
+    const start = parts[0] === '' ? 0 : Number(parts[0]);
+    const end = parts.length > 1 && parts[1] !== '' ? Number(parts[1]) : undefined;
+    if (!Number.isInteger(start) || (end !== undefined && !Number.isInteger(end))) {
+      errors.push(`{${body}}: |slice needs integer indices`);
+      return out;
+    }
+    return out.slice(start, end);
+  }
+  if (name === 'replace') {
+    const parts = splitEscapedColon(arg);
+    const find = parts[0] ?? '';
+    const repl = parts[1] ?? '';
+    if (!find) return out;
+    const res = safeLiteralReplace(out, find, repl, false, MAX_ENGRAVE_TEXT_LEN);
+    if (res.exceeded) {
+      errors.push(`{${body}}: output exceeded ${MAX_ENGRAVE_TEXT_LEN} characters`);
+      return out;
+    }
+    return res.text;
+  }
+  return out;
+}
+
 function evalToken(body: string, ctx: EngraveTemplateContext, errors: string[]): string {
-  const { base, ext } = splitName(ctx.fileName);
-  // Filters are separated by `|` but a regex body may contain `|`, so only peel known filter names off the end.
+  const { base: rawBase, ext } = splitName(ctx.fileName);
+  const ruled = applyEngraveNameRules(rawBase, ctx.nameRules);
+  const base = ruled.text;
+  // Filters are separated by `|` but a regex body may contain `|`, so only peel known filter grammars off the end.
   const filters: string[] = [];
   let core = body;
   for (;;) {
-    const m = /\|(upper|lower|trim)$/i.exec(core);
-    if (!m) break;
-    filters.unshift(m[1].toLowerCase());
-    core = core.slice(0, m.index);
+    const pipe = lastUnescapedPipe(core);
+    if (pipe < 0) break;
+    const candidate = core.slice(pipe + 1);
+    if (!KNOWN_FILTER_RE.test(candidate)) break;
+    filters.unshift(candidate);
+    core = core.slice(0, pipe);
   }
   let out: string;
-  if (core === 'name') out = splitName(ctx.fileName).base + (ext ? `.${ext}` : '');
-  else if (core === 'base' || core === 'name-without-ext') out = base;
-  else if (core === 'ext') out = ext.toUpperCase();
+  if (core === 'name') out = rawBase + (ext ? `.${ext}` : '');
+  else if (core === 'raw-base') out = rawBase;
+  else if (core === 'base' || core === 'name-without-ext') {
+    for (const err of ruled.errors) if (!errors.includes(err)) errors.push(err);
+    out = base;
+  } else if (core === 'ext') out = ext.toUpperCase();
   else if (core === 'n' || core.startsWith('n:')) {
     const pad = core.startsWith('n:') ? Math.max(0, Math.min(9, Number(core.slice(2)) || 0)) : 0;
     out = String(ctx.index).padStart(pad, '0');
@@ -202,6 +1131,7 @@ function evalToken(body: string, ctx: EngraveTemplateContext, errors: string[]):
     out = formatDate(ctx.date ?? new Date(), core.startsWith('date:') ? core.slice(5) : 'YYYY-MM-DD');
   } else if (core.startsWith('part:')) {
     // {part:SEP:IDX} — SEP may itself be ':' only via the escape `\:`; IDX is 1-based, negative from the end.
+    for (const err of ruled.errors) if (!errors.includes(err)) errors.push(err);
     const rest = core.slice(5);
     const lastColon = rest.lastIndexOf(':');
     const sep = (lastColon > 0 ? rest.slice(0, lastColon) : rest).replace(/\\:/g, ':');
@@ -213,22 +1143,26 @@ function evalToken(body: string, ctx: EngraveTemplateContext, errors: string[]):
       out = '';
     } else out = parts[i] ?? '';
   } else if (core.startsWith('re:')) {
-    try {
-      const m = new RegExp(core.slice(3)).exec(base);
-      out = m ? (m.length > 1 && m[1] !== undefined ? m[1] : m[0]) : '';
-    } catch {
-      errors.push(`{${body}}: invalid regular expression`);
+    for (const err of ruled.errors) if (!errors.includes(err)) errors.push(err);
+    const pat = core.slice(3);
+    const unsafe = validateSafeEngraveRegex(pat);
+    if (unsafe) {
+      errors.push(`{${body}}: ${unsafe}`);
       out = '';
+    } else {
+      try {
+        const m = new RegExp(pat).exec(base.slice(0, MAX_ENGRAVE_TEXT_LEN));
+        out = m ? (m.length > 1 && m[1] !== undefined ? m[1] : m[0]) : '';
+      } catch {
+        errors.push(`{${body}}: invalid regular expression`);
+        out = '';
+      }
     }
   } else {
     errors.push(`Unknown token {${body}}`);
     return `{${body}}`;
   }
-  for (const f of filters) {
-    if (f === 'upper') out = out.toUpperCase();
-    else if (f === 'lower') out = out.toLowerCase();
-    else if (f === 'trim') out = out.trim();
-  }
+  for (const f of filters) out = applyTemplateFilter(out, f, body, errors);
   return out;
 }
 
@@ -265,11 +1199,63 @@ export function renderEngraveTemplateDetailed(template: string, ctx: EngraveTemp
     out += evalToken(template.slice(i + 1, j), ctx, errors);
     i = j + 1;
   }
-  return { text: out.replace(/\s+/g, ' ').trim(), errors };
+  const cleaned = out.replace(/\s+/g, ' ').trim();
+  if (cleaned.length > MAX_ENGRAVE_TEXT_LEN) {
+    errors.push(`Template output exceeded ${MAX_ENGRAVE_TEXT_LEN} characters`);
+    return { text: cleaned.slice(0, MAX_ENGRAVE_TEXT_LEN), errors };
+  }
+  return { text: cleaned, errors };
 }
 
 export function renderEngraveTemplate(template: string, ctx: EngraveTemplateContext): string {
   return renderEngraveTemplateDetailed(template, ctx).text;
+}
+
+function joinExtraInline(baseText: string, extraText: string, rawExtra: string, side: 'after' | 'before'): string {
+  if (!baseText) return extraText;
+  if (!extraText) return baseText;
+  if (side === 'after') {
+    const needsSpace = /^\s/.test(rawExtra) || !/^[-/_.:,]/.test(rawExtra);
+    return needsSpace ? `${baseText} ${extraText}` : `${baseText}${extraText}`;
+  }
+  const needsSpace = /\s$/.test(rawExtra) || !/[-/_.:,]$/.test(rawExtra);
+  return needsSpace ? `${extraText} ${baseText}` : `${extraText}${baseText}`;
+}
+
+export interface EngraveResolvedTexts {
+  text: string;
+  subText: string;
+  mainErrors: string[];
+  subErrors: string[];
+  extraErrors: string[];
+}
+
+/**
+ * Single source of truth for resolving a file's automatic main + sub text from a profile:
+ * applies `nameRules`, renders `template`, `subTemplate`, and `extraText`, then combines
+ * `extraText` according to `extraTextPosition` (`'after'`, `'below'`, or `'before'`).
+ */
+export function resolveEngraveProfileTexts(profile: EngraveProfile, ctx: EngraveTemplateContext): EngraveResolvedTexts {
+  const fullCtx: EngraveTemplateContext = { ...ctx, nameRules: profile.nameRules };
+  const mainRes = renderEngraveTemplateDetailed(profile.template, fullCtx);
+  const subRes = renderEngraveTemplateDetailed(profile.subTemplate, fullCtx);
+  const extraRes = profile.extraText ? renderEngraveTemplateDetailed(profile.extraText, fullCtx) : { text: '', errors: [] };
+  let text = mainRes.text;
+  let subText = subRes.text;
+  if (extraRes.text) {
+    if (profile.extraTextPosition === 'below') {
+      subText = subText ? `${subText} ${extraRes.text}` : extraRes.text;
+    } else {
+      text = joinExtraInline(text, extraRes.text, profile.extraText, profile.extraTextPosition);
+    }
+  }
+  return {
+    text,
+    subText,
+    mainErrors: mainRes.errors,
+    subErrors: subRes.errors,
+    extraErrors: extraRes.errors,
+  };
 }
 
 /** Characters the chosen stroke font cannot draw (they would silently disappear on the machine). */
@@ -528,12 +1514,15 @@ export interface EngraveFileInput {
   textOverride?: string;
   /** Free text for the sub line of this file (replaces the sub template). */
   subTextOverride?: string;
+  /** Optional per-file preferred cap height in mm (overrides `profile.textHeightMm` for this file). */
+  heightOverrideMm?: number;
   /**
-   * Manual placement on canvas: centre of the text block (drawing units), rotation in degrees and the
-   * optional main-line height (drawing units) the user saw while placing; it may still shrink towards
-   * the minimum height at that fixed spot.
+   * Manual placement on canvas: centre of the text block (drawing units), rotation in degrees, the
+   * optional main-line height (drawing units) the user saw while placing, and the global profile
+   * `textHeightMm` active when that height was recorded (so changing global Height or per-file H
+   * automatically supersedes the historical canvas height).
    */
-  manual?: { center: Point2D; rotationDeg: number; height?: number };
+  manual?: { center: Point2D; rotationDeg: number; height?: number; baseHeightMm?: number };
   /**
    * Noun-first: these entities choose which part gets the text (the part whose contour/holes they belong
    * to). Holes and other geometry of the drawing are still respected as obstacles.
@@ -581,8 +1570,10 @@ export interface EngravePlan {
   box: Point2D[];
   /** Single-line strokes in world coordinates (preview / polyline output). */
   strokes: Point2D[][];
-  /** Smallest clearance from the block to any edge/hole (drawing units); negative = overlaps. */
+  /** Smallest clearance from the block to any edge/hole (drawing units); negative = overlaps or outside part. */
   clearance: number;
+  /** True when a manual spot lies outside the outer contour or inside a hole. */
+  outsidePart?: boolean;
   /** Outer contour used for placement (world), if any. */
   outer: Point2D[] | null;
   holeCount: number;
@@ -1397,9 +2388,35 @@ function climbPeaks(region: Region): Array<{ x: number; y: number }> {
   return out;
 }
 
+function placementTarget(
+  placement: Exclude<EngravePlacement, 'auto'>,
+  bbox: Region['bbox'],
+  hw: number,
+  hh: number,
+  rotDeg: number,
+  margin: number,
+): Point2D {
+  const { minX, minY, maxX, maxY } = bbox;
+  const W = maxX - minX;
+  const H = maxY - minY;
+  const midX = (minX + maxX) / 2;
+  const midY = (minY + maxY) / 2;
+  const rad = (rotDeg * Math.PI) / 180;
+  const extX = Math.abs(hw * Math.cos(rad)) + Math.abs(hh * Math.sin(rad));
+  const extY = Math.abs(hw * Math.sin(rad)) + Math.abs(hh * Math.cos(rad));
+  const eps = Math.max(1e-4, Math.hypot(W, H) * 1e-6);
+  const hx = placement.endsWith('-left') ? -1 : placement.endsWith('-right') ? 1 : 0;
+  const vy = placement.startsWith('bottom-') ? -1 : placement.startsWith('top-') ? 1 : 0;
+  const rawX = hx < 0 ? minX + margin + extX + eps : hx > 0 ? maxX - margin - extX - eps : midX;
+  const rawY = vy < 0 ? minY + margin + extY + eps : vy > 0 ? maxY - margin - extY - eps : midY;
+  return pt(Math.min(maxX, Math.max(minX, rawX)), Math.min(maxY, Math.max(minY, rawY)));
+}
+
 /**
- * Search the best centre/rotation for a w×h block inside the region. Maximises clearance (capped so the
- * text does not drift into a far corner) and prefers the part centre on ties. Coarse grid + 2 refinements.
+ * Search the best centre/rotation for a w×h block inside the region.
+ * - `'auto'`: maximises clearance (capped so the text does not drift into a far corner) and prefers the part centre on ties.
+ * - Named placement (`'bottom-left'`, `'top-right'`, `'center'`, …): finds the valid spot closest to that corner/edge/centre
+ *   while still keeping `margin` clearance to every edge and hole.
  */
 function searchPlacement(
   region: Region,
@@ -1407,6 +2424,7 @@ function searchPlacement(
   hh: number,
   rotations: number[],
   margin: number,
+  placement: EngravePlacement = 'auto',
 ): Candidate | null {
   const { minX, minY, maxX, maxY } = region.bbox;
   const W = maxX - minX;
@@ -1417,16 +2435,55 @@ function searchPlacement(
   const diag = Math.hypot(W, H);
   const cap = margin + Math.max(hh, hw * 0.25);
   let best: Candidate | null = null;
+  const targetByRot = new Map<number, Point2D>();
+  if (placement !== 'auto') {
+    for (const rot of rotations) targetByRot.set(rot, placementTarget(placement, region.bbox, hw, hh, rot, margin));
+  }
+  const rotPenaltyFor = (rotDeg: number): number =>
+    rotDeg === rotations[0] ? 0 : placement === 'auto' ? 0.02 * cap : Math.max(diag * 0.005, cap * 0.02);
+  const canBeatBest = (x: number, y: number, rotDeg: number): boolean => {
+    if (placement === 'auto' || !best) return true;
+    const target = targetByRot.get(rotDeg) ?? pt(midX, midY);
+    const upperBound = -Math.hypot(x - target.x, y - target.y) - rotPenaltyFor(rotDeg) + cap * 1e-4;
+    return upperBound > best.score;
+  };
   const evalAt = (x: number, y: number, rotDeg: number, requireFit: boolean): Candidate | null => {
+    if (!canBeatBest(x, y, rotDeg)) return null;
     if (!insideMaterial(region, x, y)) return null;
     const clr = blockClearance(region, x, y, hw, hh, (rotDeg * Math.PI) / 180, requireFit ? margin : -Infinity);
     if (requireFit && clr < margin) return null;
-    const centreBias = Math.hypot(x - midX, y - midY) / diag;
-    const rotPenalty = rotDeg === rotations[0] ? 0 : 0.02 * cap;
-    return { x, y, rotDeg, clearance: clr, score: Math.min(clr, cap) - centreBias * cap * 0.5 - rotPenalty };
+    const rotPenalty = rotPenaltyFor(rotDeg);
+    if (placement === 'auto') {
+      const centreBias = Math.hypot(x - midX, y - midY) / diag;
+      return { x, y, rotDeg, clearance: clr, score: Math.min(clr, cap) - centreBias * cap * 0.5 - rotPenalty };
+    }
+    const target = targetByRot.get(rotDeg) ?? pt(midX, midY);
+    const dist = Math.hypot(x - target.x, y - target.y);
+    return { x, y, rotDeg, clearance: clr, score: -dist - rotPenalty + Math.min(clr, cap) * 1e-4 };
   };
   const N = 26;
   for (const rot of rotations) {
+    if (placement !== 'auto' && best && -rotPenaltyFor(rot) + cap * 1e-4 <= best.score) continue;
+    if (placement !== 'auto') {
+      const target = targetByRot.get(rot)!;
+      const direct = evalAt(target.x, target.y, rot, true);
+      if (direct && (!best || direct.score > best.score)) best = direct;
+      // Dense local grid around the requested corner/edge catches tight pockets near holes or fillets.
+      const rad = (rot * Math.PI) / 180;
+      const spanX = Math.min(W, Math.max((Math.abs(hw * Math.cos(rad)) + Math.abs(hh * Math.sin(rad))) * 4, W * 0.45));
+      const spanY = Math.min(H, Math.max((Math.abs(hw * Math.sin(rad)) + Math.abs(hh * Math.cos(rad))) * 4, H * 0.45));
+      const lx0 = Math.max(minX, target.x - spanX / 2);
+      const lx1 = Math.min(maxX, target.x + spanX / 2);
+      const ly0 = Math.max(minY, target.y - spanY / 2);
+      const ly1 = Math.min(maxY, target.y + spanY / 2);
+      const LN = 10;
+      for (let i = 0; i <= LN; i++) {
+        for (let j = 0; j <= LN; j++) {
+          const c = evalAt(lx0 + ((lx1 - lx0) * i) / LN, ly0 + ((ly1 - ly0) * j) / LN, rot, true);
+          if (c && (!best || c.score > best.score)) best = c;
+        }
+      }
+    }
     for (let i = 0; i <= N; i++) {
       for (let j = 0; j <= N; j++) {
         const c = evalAt(minX + (W * i) / N, minY + (H * j) / N, rot, true);
@@ -1449,8 +2506,9 @@ function searchPlacement(
     }
   }
   if (!best) return null;
-  let step = Math.max(W, H) / N;
-  for (let iter = 0; iter < 3; iter++) {
+  let step = Math.max(W, H) / (placement === 'auto' ? N : 18);
+  const refineIters = placement === 'auto' ? 3 : 4;
+  for (let iter = 0; iter < refineIters; iter++) {
     step /= 3;
     const base: Candidate = best;
     for (let i = -3; i <= 3; i++) {
@@ -1464,7 +2522,14 @@ function searchPlacement(
 }
 
 /** Best "least bad" spot when nothing fits: maximise clearance without the fit requirement. */
-function searchLeastBad(region: Region, hw: number, hh: number, rotations: number[]): Candidate | null {
+function searchLeastBad(
+  region: Region,
+  hw: number,
+  hh: number,
+  rotations: number[],
+  placement: EngravePlacement = 'auto',
+  margin = 0,
+): Candidate | null {
   const { minX, minY, maxX, maxY } = region.bbox;
   const W = maxX - minX;
   const H = maxY - minY;
@@ -1473,14 +2538,15 @@ function searchLeastBad(region: Region, hw: number, hh: number, rotations: numbe
   let best: Candidate | null = null;
   const N = 16;
   for (const rot of rotations) {
+    const target = placement === 'auto' ? pt(midX, midY) : placementTarget(placement, region.bbox, hw, hh, rot, margin);
     for (let i = 0; i <= N; i++) {
       for (let j = 0; j <= N; j++) {
         const x = minX + (W * i) / N;
         const y = minY + (H * j) / N;
         if (!insideMaterial(region, x, y)) continue;
         const clr = blockClearance(region, x, y, hw, hh, (rot * Math.PI) / 180, -Infinity);
-        // Ties (e.g. every spot overlaps) go to the spot nearest the part centre, not the bottom-left corner.
-        const d = Math.hypot(x - midX, y - midY);
+        // Ties (e.g. every spot overlaps) go to the spot nearest the target anchor (part centre for auto).
+        const d = Math.hypot(x - target.x, y - target.y);
         if (!best || clr > best.clearance + 1e-9 || (Math.abs(clr - best.clearance) <= 1e-9 && d < best.score)) {
           best = { x, y, rotDeg: rot, clearance: clr, score: d };
         }
@@ -1508,13 +2574,14 @@ export function planEngraving(
   const units = doc.settings.units;
   const warnings: string[] = [];
   const ctx: EngraveTemplateContext = { fileName: input.fileName, index: input.index, date: options.date };
-  const mainRes = renderEngraveTemplateDetailed(profile.template, ctx);
-  const subRes = renderEngraveTemplateDetailed(profile.subTemplate, ctx);
-  const text = normalizeEngraveText((input.textOverride ?? mainRes.text).trim(), profile.font);
-  const subText = normalizeEngraveText((input.subTextOverride ?? subRes.text).trim(), profile.font);
+  const resolved = resolveEngraveProfileTexts(profile, ctx);
+  const text = normalizeEngraveText((input.textOverride ?? resolved.text).trim(), profile.font);
+  const subText = normalizeEngraveText((input.subTextOverride ?? resolved.subText).trim(), profile.font);
+  const mainExtraErrors = profile.extraTextPosition === 'below' ? [] : resolved.extraErrors;
+  const subExtraErrors = profile.extraTextPosition === 'below' ? resolved.extraErrors : [];
   const templateErrors = [
-    ...(input.textOverride === undefined ? mainRes.errors : []),
-    ...(input.subTextOverride === undefined ? subRes.errors : []),
+    ...(input.textOverride === undefined ? [...resolved.mainErrors, ...mainExtraErrors] : []),
+    ...(input.subTextOverride === undefined ? [...resolved.subErrors, ...subExtraErrors] : []),
   ];
   if (templateErrors.length) warnings.push(`Template error: ${templateErrors.join('; ')} — fix the template or type the text for this file.`);
   const destLayer = doc.layers.find((l) => l.name.toUpperCase() === profile.layer.toUpperCase());
@@ -1535,7 +2602,11 @@ export function planEngraving(
   if (region.excludedFrames) {
     warnings.push('Reference frame layers and individually confirmed contours stay in the DXF and are excluded from part detection.');
   }
-  const prefH = mmToDocUnits(doc, profile.textHeightMm);
+  const prefHeightMm =
+    typeof input.heightOverrideMm === 'number' && Number.isFinite(input.heightOverrideMm) && input.heightOverrideMm > 0
+      ? Math.min(1000, Math.max(0.1, input.heightOverrideMm))
+      : profile.textHeightMm;
+  const prefH = mmToDocUnits(doc, prefHeightMm);
   const minH = Math.min(prefH, mmToDocUnits(doc, profile.minTextHeightMm));
   const margin = mmToDocUnits(doc, profile.marginMm);
   const maxW = profile.maxWidthMm > 0 ? mmToDocUnits(doc, profile.maxWidthMm) : Infinity;
@@ -1687,7 +2758,12 @@ export function planEngraving(
 
   if (input.manual) {
     const { center, rotationDeg: rotDeg } = input.manual;
-    const startH = input.manual.height && input.manual.height > 0 ? Math.max(minH, Math.min(input.manual.height, prefH)) : prefH;
+    const manualHeightValid =
+      input.heightOverrideMm === undefined &&
+      typeof input.manual.height === 'number' &&
+      input.manual.height > 0 &&
+      (input.manual.baseHeightMm === undefined || Math.abs(input.manual.baseHeightMm - profile.textHeightMm) < 1e-6);
+    const startH = manualHeightValid ? Math.max(minH, Math.min(input.manual.height!, prefH)) : prefH;
     let { h, layout } = widthLimited(startH);
     wideWarning();
     const rad = (rotDeg * Math.PI) / 180;
@@ -1723,7 +2799,10 @@ export function planEngraving(
         frameLayer: inFrame.layer, frameIds: inFrame.ids, framePolygon: inFrame.ring, frameSignature: inFrame.signature,
       };
     }
-    return finish(ok ? 'manual' : 'no-fit', center.x, center.y, rotDeg, h, layout, clr);
+    return {
+      ...finish(ok ? 'manual' : 'no-fit', center.x, center.y, rotDeg, h, layout, inside ? clr : -1),
+      ...(inside ? {} : { outsidePart: true }),
+    };
   }
 
   let { h, layout } = widthLimited(prefH);
@@ -1752,7 +2831,7 @@ export function planEngraving(
     let hh = h0;
     let lay = layout0;
     for (let iter = 0; iter < 40; iter++) {
-      const c = searchPlacement(reg, lay.width / 2, lay.height / 2, rotations, margin);
+      const c = searchPlacement(reg, lay.width / 2, lay.height / 2, rotations, margin, profile.placement);
       if (c) return { cand: c, h: hh, layout: lay };
       if (hh <= minH + 1e-9) break;
       hh = Math.max(minH, hh * 0.88);
@@ -1804,9 +2883,9 @@ export function planEngraving(
     h = minH;
     layout = layoutAt(h);
   }
-  const lb = searchLeastBad(region, layout.width / 2, layout.height / 2, rotations);
+  const lb = searchLeastBad(region, layout.width / 2, layout.height / 2, rotations, profile.placement, margin);
   warnings.push(
-    `Text does not fit inside the part even at the minimum height ${fmtLen(minH, units)} with a ${fmtLen(margin, units)} margin. Shorten the text, lower the minimum height or margin, or drag it to a free spot in the After view.`,
+    `Text does not fit inside the part even at the minimum height ${fmtLen(minH, units)} with a ${fmtLen(margin, units)} margin. Shorten the text, lower the minimum height or margin, or click a free spot in the preview.`,
   );
   if (!lb) {
     return finish('no-fit', (region.bbox.minX + region.bbox.maxX) / 2, (region.bbox.minY + region.bbox.maxY) / 2, rotations[0], h, layout, -1);

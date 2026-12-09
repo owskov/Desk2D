@@ -4,6 +4,7 @@ import { parseDxf, writeDxf } from '@dxf/index';
 import { sampleEllipticalArc } from '@geom/index';
 import { parseDxfWithStats } from '../dxf/parser';
 import {
+  applyEngraveNameRules,
   applyEngravePlan,
   DEFAULT_ENGRAVE_PROFILE,
   engravedOutputFileName,
@@ -12,7 +13,11 @@ import {
   planEngraving,
   renderEngraveTemplate,
   renderEngraveTemplateDetailed,
+  resolveEngraveProfileTexts,
   sanitizeEngraveProfile,
+  validateSafeEngraveRegex,
+  type EngraveNameRule,
+  type EngravePlacement,
   type EngravePlan,
   type EngraveProfile,
   engraveViewDoc,
@@ -217,7 +222,14 @@ describe('engrave placement inside the contour', () => {
     expect(good.center).toEqual({ x: 20, y: 20 });
     const bad = planEngraving(doc, { fileName: 'M.dxf', index: 1, manual: { center: { x: 50, y: 20 }, rotationDeg: 0 } }, P({ textHeightMm: 3 }));
     expect(bad.status).toBe('no-fit');
+    expect(bad.outsidePart).toBe(true);
+    expect(bad.clearance).toBeLessThan(0);
     expect(bad.warnings.join(' ')).toMatch(/hole|margin/);
+    // Clicking completely outside the outer contour must never report a positive clearance.
+    const outside = planEngraving(doc, { fileName: 'M.dxf', index: 1, manual: { center: { x: -20, y: 60 }, rotationDeg: 0 } }, P({ textHeightMm: 3 }));
+    expect(outside.status).toBe('no-fit');
+    expect(outside.outsidePart).toBe(true);
+    expect(outside.clearance).toBeLessThan(0);
   });
 
   it('a 0 mm margin still rejects text that crosses an edge or hole', () => {
@@ -1272,5 +1284,399 @@ describe('engrave apply + DXF output', () => {
     const t0 = performance.now();
     for (let i = 1; i <= 100; i++) planEngraving(doc, { fileName: `PART-${i}.dxf`, index: i }, P());
     expect(performance.now() - t0).toBeLessThan(15000);
+  });
+});
+
+describe('flexible filename extraction rules, batch extra text, and placement rules', () => {
+  it('extracts 1234-rev3 from 1_1234-rev3_dex2.dxf via trim-left and trim-right rules', () => {
+    const rules: EngraveNameRule[] = [
+      { kind: 'trim-left-delim', delim: '_', count: 1, from: 'left', includeDelim: true },
+      { kind: 'trim-right-delim', delim: '_', count: 1, from: 'right', includeDelim: true },
+    ];
+    expect(applyEngraveNameRules('1_1234-rev3_dex2', rules)).toEqual({ text: '1234-rev3', errors: [] });
+    const prof = P({ nameRules: rules });
+    const res = resolveEngraveProfileTexts(prof, { fileName: '1_1234-rev3_dex2.dxf', index: 1 });
+    expect(res.text).toBe('1234-rev3');
+    expect(res.subText).toBe('');
+    // Graceful no-op when a batch file does not contain the delimiter.
+    expect(resolveEngraveProfileTexts(prof, { fileName: 'PLAIN-PART.dxf', index: 2 }).text).toBe('PLAIN-PART');
+  });
+
+  it('supports Nth delimiter from left/right, includeDelim=false, char trims, and literal/regex replace', () => {
+    expect(
+      applyEngraveNameRules('A_B_1234-rev3_dex2_v4', [
+        { kind: 'trim-left-delim', delim: '_', count: 2, from: 'left', includeDelim: true },
+        { kind: 'trim-right-delim', delim: '_', count: 2, from: 'right', includeDelim: true },
+      ]).text,
+    ).toBe('1234-rev3');
+    expect(
+      applyEngraveNameRules('A_B_1234', [{ kind: 'trim-left-delim', delim: '_', count: 1, from: 'right', includeDelim: true }]).text,
+    ).toBe('1234');
+    expect(
+      applyEngraveNameRules('1234_S235_4MM', [{ kind: 'trim-right-delim', delim: '_', count: 1, from: 'left', includeDelim: false }]).text,
+    ).toBe('1234_');
+    expect(
+      applyEngraveNameRules('PRJ-2026-0042-A', [
+        { kind: 'trim-left-chars', count: 4 },
+        { kind: 'trim-right-chars', count: 2 },
+      ]).text,
+    ).toBe('2026-0042');
+    expect(
+      applyEngraveNameRules('part_1234_REV3', [
+        { kind: 'replace', find: 'PART_', replaceWith: '', ignoreCase: true },
+        { kind: 'replace', find: '_', replaceWith: '-' },
+      ]).text,
+    ).toBe('1234-REV3');
+    expect(
+      applyEngraveNameRules('1234-rev3', [{ kind: 'replace', find: '-rev\\d+$', replaceWith: '', regex: true, ignoreCase: true }]).text,
+    ).toBe('1234');
+    const badRe = applyEngraveNameRules('abc', [{ kind: 'replace', find: '(', replaceWith: '', regex: true }]);
+    expect(badRe.errors[0]).toMatch(/invalid regular expression/);
+  });
+
+  it('supports composable template filters (after, beforeLast, skip, chop, slice, replace) and {raw-base}', () => {
+    const ctx = { fileName: '1_1234-rev3_dex2.dxf', index: 1 };
+    expect(renderEngraveTemplate('{base|after:_|beforeLast:_}', ctx)).toBe('1234-rev3');
+    expect(renderEngraveTemplate('{base|skip:2|chop:5}', ctx)).toBe('1234-rev3');
+    expect(renderEngraveTemplate('{base|slice:2:-5}', ctx)).toBe('1234-rev3');
+    expect(renderEngraveTemplate('{base|after:_|beforeLast:_|replace:-: }', ctx)).toBe('1234 rev3');
+    expect(
+      renderEngraveTemplate('{base} ({raw-base})', {
+        ...ctx,
+        nameRules: [{ kind: 'trim-left-delim', delim: '_', count: 1, from: 'left', includeDelim: true }],
+      }),
+    ).toBe('1234-rev3_dex2 (1_1234-rev3_dex2)');
+    expect(renderEngraveTemplateDetailed('{base|after:_:0}', ctx).errors[0]).toMatch(/count must be/);
+    expect(renderEngraveTemplateDetailed('{base|skip:-1}', ctx).errors[0]).toMatch(/count must be/);
+  });
+
+  it('applies batch-wide extra text after, below, or before the text without duplicating overrides', () => {
+    const rules: EngraveNameRule[] = [
+      { kind: 'trim-left-delim', delim: '_', count: 1, from: 'left', includeDelim: true },
+      { kind: 'trim-right-delim', delim: '_', count: 1, from: 'right', includeDelim: true },
+    ];
+    const doc = plateDoc(rect(220, 80));
+    const afterPlan = planEngraving(
+      doc,
+      { fileName: '1_1234-rev3_dex2.dxf', index: 1 },
+      P({ nameRules: rules, extraText: ' charge 41235', extraTextPosition: 'after' }),
+    );
+    expect(afterPlan.fits).toBe(true);
+    expect(afterPlan.text).toBe('1234-REV3 CHARGE 41235');
+    expect(afterPlan.subText).toBe('');
+
+    const belowPlan = planEngraving(
+      doc,
+      { fileName: '1_1234-rev3_dex2.dxf', index: 1 },
+      P({ nameRules: rules, extraText: ' charge 41235', extraTextPosition: 'below', subLineRatio: 0.8 }),
+    );
+    expect(belowPlan.fits).toBe(true);
+    expect(belowPlan.text).toBe('1234-REV3');
+    expect(belowPlan.subText).toBe('CHARGE 41235');
+    expect(belowPlan.subHeight).toBeCloseTo(5 * 0.8, 6);
+
+    const beforePlan = planEngraving(
+      doc,
+      { fileName: '1_1234-rev3_dex2.dxf', index: 1 },
+      P({ nameRules: rules, extraText: 'charge 41235', extraTextPosition: 'before' }),
+    );
+    expect(beforePlan.text).toBe('CHARGE 41235 1234-REV3');
+
+    const tightSuffix = resolveEngraveProfileTexts(P({ extraText: '-A', extraTextPosition: 'after' }), { fileName: 'PART.dxf', index: 1 });
+    expect(tightSuffix.text).toBe('PART-A');
+
+    // Per-file override replaces the resolved line cleanly (never appends extraText twice).
+    const overridden = planEngraving(
+      doc,
+      { fileName: '1_1234-rev3_dex2.dxf', index: 1, textOverride: 'CUSTOM 1' },
+      P({ nameRules: rules, extraText: ' charge 41235', extraTextPosition: 'after' }),
+    );
+    expect(overridden.text).toBe('CUSTOM 1');
+  });
+
+  it('places text in every corner/edge zone (bottom-left, top-right, center, etc.) while keeping margin and avoiding holes', () => {
+    const outer = rect(200, 100);
+    const doc = plateDoc(outer);
+    const placements: Array<{ placement: EngravePlacement; check: (p: EngravePlan) => void }> = [
+      { placement: 'bottom-left', check: (p) => { expect(p.center.x).toBeLessThan(60); expect(p.center.y).toBeLessThan(20); } },
+      { placement: 'bottom-right', check: (p) => { expect(p.center.x).toBeGreaterThan(140); expect(p.center.y).toBeLessThan(20); } },
+      { placement: 'top-left', check: (p) => { expect(p.center.x).toBeLessThan(60); expect(p.center.y).toBeGreaterThan(80); } },
+      { placement: 'top-right', check: (p) => { expect(p.center.x).toBeGreaterThan(140); expect(p.center.y).toBeGreaterThan(80); } },
+      { placement: 'top-center', check: (p) => { expect(Math.abs(p.center.x - 100)).toBeLessThan(10); expect(p.center.y).toBeGreaterThan(80); } },
+      { placement: 'bottom-center', check: (p) => { expect(Math.abs(p.center.x - 100)).toBeLessThan(10); expect(p.center.y).toBeLessThan(20); } },
+      { placement: 'middle-left', check: (p) => { expect(p.center.x).toBeLessThan(60); expect(Math.abs(p.center.y - 50)).toBeLessThan(10); } },
+      { placement: 'middle-right', check: (p) => { expect(p.center.x).toBeGreaterThan(140); expect(Math.abs(p.center.y - 50)).toBeLessThan(10); } },
+      { placement: 'center', check: (p) => { expect(Math.abs(p.center.x - 100)).toBeLessThan(5); expect(Math.abs(p.center.y - 50)).toBeLessThan(5); } },
+    ];
+    for (const { placement, check } of placements) {
+      const plan = planEngraving(doc, { fileName: 'AB-12.dxf', index: 1 }, P({ placement, textHeightMm: 5, marginMm: 4 }));
+      expect(plan.fits).toBe(true);
+      expect(plan.clearance).toBeGreaterThanOrEqual(4 - 1e-4);
+      assertStrokesInside(plan, outer, [], 4);
+      check(plan);
+    }
+
+    // Bottom-left corner blocked by a mounting hole → shifts to the closest clear spot near bottom-left.
+    const holes = [{ x: 14, y: 12, r: 8 }];
+    const withHole = plateDoc(outer, holes);
+    const bl = planEngraving(withHole, { fileName: 'AB-12.dxf', index: 1 }, P({ placement: 'bottom-left', textHeightMm: 5, marginMm: 3 }));
+    expect(bl.fits).toBe(true);
+    expect(bl.center.x).toBeLessThan(80);
+    expect(bl.center.y).toBeLessThan(40);
+    assertStrokesInside(bl, outer, holes, 3);
+  });
+
+  it('supports per-file heightOverrideMm and sanitises new profile fields', () => {
+    const doc = plateDoc(rect(200, 100));
+    const plan = planEngraving(doc, { fileName: 'AB.dxf', index: 1, heightOverrideMm: 12 }, P({ textHeightMm: 5 }));
+    expect(plan.fits).toBe(true);
+    expect(plan.height).toBeCloseTo(12, 6);
+
+    const san = sanitizeEngraveProfile({
+      placement: 'bottom-left',
+      extraText: ' charge 41235',
+      extraTextPosition: 'below',
+      nameRules: [
+        { kind: 'trim-left-delim', delim: '_', count: 0, from: 'left', includeDelim: true },
+        { kind: 'invalid-kind' },
+      ],
+    });
+    expect(san.placement).toBe('bottom-left');
+    expect(san.extraText).toBe(' charge 41235');
+    expect(san.extraTextPosition).toBe('below');
+    expect(san.nameRules).toHaveLength(1);
+    expect(san.nameRules[0]).toEqual({ kind: 'trim-left-delim', delim: '_', count: 1, from: 'left', includeDelim: true });
+  });
+
+  it('does not let historical canvas manual.height cap an explicit heightOverrideMm or a changed global Height', () => {
+    const doc = plateDoc(rect(200, 100));
+    // Canvas placement recorded height=5 when global textHeightMm=5.
+    const unchanged = planEngraving(
+      doc,
+      { fileName: 'AB.dxf', index: 1, manual: { center: { x: 100, y: 50 }, rotationDeg: 0, height: 3.5, baseHeightMm: 5 } },
+      P({ textHeightMm: 5 }),
+    );
+    expect(unchanged.fits).toBe(true);
+    expect(unchanged.height).toBeCloseTo(3.5, 6);
+
+    // Explicit per-file H=12 must supersede the historical manual.height=3.5.
+    const overridden = planEngraving(
+      doc,
+      { fileName: 'AB.dxf', index: 1, heightOverrideMm: 12, manual: { center: { x: 100, y: 50 }, rotationDeg: 0, height: 3.5, baseHeightMm: 5 } },
+      P({ textHeightMm: 5 }),
+    );
+    expect(overridden.fits).toBe(true);
+    expect(overridden.height).toBeCloseTo(12, 6);
+
+    // Raising global textHeightMm from 5 -> 9 invalidates the historical manual.height recorded at 5.
+    const raisedGlobal = planEngraving(
+      doc,
+      { fileName: 'AB.dxf', index: 1, manual: { center: { x: 100, y: 50 }, rotationDeg: 0, height: 3.5, baseHeightMm: 5 } },
+      P({ textHeightMm: 9 }),
+    );
+    expect(raisedGlobal.fits).toBe(true);
+    expect(raisedGlobal.height).toBeCloseTo(9, 6);
+  });
+
+  it('rejects unsafe ReDoS regexes and bounds intermediate string expansion in filename rules and templates', () => {
+    expect(validateSafeEngraveRegex('(a+)+$')).not.toBeNull();
+    expect(validateSafeEngraveRegex('((a+)?)+$')).not.toBeNull();
+    expect(validateSafeEngraveRegex('((a|b)?)+$')).not.toBeNull();
+    expect(validateSafeEngraveRegex('((a|aa))+$')).not.toBeNull();
+    expect(validateSafeEngraveRegex('(a|aa)+$')).not.toBeNull();
+    expect(validateSafeEngraveRegex('(a?a)+$')).not.toBeNull();
+    expect(validateSafeEngraveRegex('(a{0,1}a)+$')).not.toBeNull();
+    expect(validateSafeEngraveRegex('.*.*')).not.toBeNull();
+    expect(validateSafeEngraveRegex('\\w+\\w+')).not.toBeNull();
+    expect(validateSafeEngraveRegex('(\\w+)\\1')).not.toBeNull();
+    expect(validateSafeEngraveRegex('(.*)(.*)(.*)(.*)(.*)(.*)X')).not.toBeNull();
+    // Overlapping character classes, case-insensitive overlaps, cross-group overlaps, and optional barriers.
+    expect(validateSafeEngraveRegex('[a-z]+\\w+')).not.toBeNull();
+    expect(validateSafeEngraveRegex('[0-9]+\\d+')).not.toBeNull();
+    expect(validateSafeEngraveRegex('.*\\w+.*\\w+.*!')).not.toBeNull();
+    expect(validateSafeEngraveRegex('.*\\d+')).not.toBeNull();
+    expect(validateSafeEngraveRegex('(\\w+)(\\w+)')).not.toBeNull();
+    expect(validateSafeEngraveRegex('a+(a+)')).not.toBeNull();
+    expect(validateSafeEngraveRegex('a+(?<g>a+)')).not.toBeNull();
+    expect(validateSafeEngraveRegex('(a+)b?(a+)')).not.toBeNull();
+    expect(validateSafeEngraveRegex('a+(?:b|a)a+')).not.toBeNull();
+    expect(validateSafeEngraveRegex('(ab)+(ab)+')).not.toBeNull();
+    expect(validateSafeEngraveRegex('a{0,50}a{0,50}')).not.toBeNull();
+    expect(validateSafeEngraveRegex('a?a?a?a?a?a?a?')).not.toBeNull();
+    // Case-insensitive overlap vs case-sensitive disjointness.
+    expect(validateSafeEngraveRegex('a+A+', false)).toBeNull();
+    expect(validateSafeEngraveRegex('a+A+', true)).not.toBeNull();
+    expect(validateSafeEngraveRegex('[a-z]+[A-Z]+', false)).toBeNull();
+    expect(validateSafeEngraveRegex('[a-z]+[A-Z]+', true)).not.toBeNull();
+    expect(validateSafeEngraveRegex('([a-z]+)([A-Z]+)', true)).not.toBeNull();
+    expect(
+      applyEngraveNameRules('aaaaAAAA!', [
+        { kind: 'replace', find: '[a-z]+[A-Z]+', replaceWith: 'X', regex: true, ignoreCase: true },
+      ]).errors[0],
+    ).toMatch(/overlapping/i);
+    // Fail-closed rejection of unsupported non-u escapes/syntax (\p, \P, \c, legacy octal, unbalanced/unterminated).
+    expect(validateSafeEngraveRegex('\\p{(a+)+}$')).not.toBeNull();
+    expect(validateSafeEngraveRegex('(\\p{1,})+$')).not.toBeNull();
+    expect(validateSafeEngraveRegex('[\\p{](a+)+}$')).not.toBeNull();
+    expect(validateSafeEngraveRegex('\\p{1,2}')).not.toBeNull();
+    expect(validateSafeEngraveRegex('\\P{L}')).not.toBeNull();
+    expect(validateSafeEngraveRegex('0+\\060+\\060+\\060+\\060+$')).not.toBeNull();
+    expect(validateSafeEngraveRegex('\\077')).not.toBeNull();
+    expect(validateSafeEngraveRegex('a+[\\141]+a+[\\141]+a+$')).not.toBeNull();
+    expect(validateSafeEngraveRegex('\\x10+[\\c0]+\\x10+[\\c0]+\\x10+$')).not.toBeNull();
+    expect(validateSafeEngraveRegex('\\cA')).not.toBeNull();
+    expect(validateSafeEngraveRegex('(\\u{1,2})+$')).not.toBeNull();
+    expect(validateSafeEngraveRegex('[abc')).not.toBeNull();
+    expect(validateSafeEngraveRegex('[z-a]')).not.toBeNull();
+    expect(validateSafeEngraveRegex('a)')).not.toBeNull();
+    expect(validateSafeEngraveRegex('(a')).not.toBeNull();
+    expect(validateSafeEngraveRegex('(?x:a)')).not.toBeNull();
+    // Annex B shorthand-range, non-u Unicode negation, and zero-count {0} group regressions.
+    expect(validateSafeEngraveRegex('[^\\d-a-z]+b+[^\\d-a-z]+b+[^\\d-a-z]+X', false)).not.toBeNull();
+    expect(validateSafeEngraveRegex('[^\\u212a]+k+[^\\u212a]+k+[^\\u212a]+X', true)).not.toBeNull();
+    expect(validateSafeEngraveRegex('(?i:[^\\u212a]+k+[^\\u212a]+k+[^\\u212a]+X)', false)).not.toBeNull();
+    expect(validateSafeEngraveRegex('[^\\u017f]+s+', true)).not.toBeNull();
+    expect(validateSafeEngraveRegex('[^\\u0131]+i+', true)).not.toBeNull();
+    expect(validateSafeEngraveRegex('a+(b{0})+a+(b{0})+a+X')).not.toBeNull();
+    expect(validateSafeEngraveRegex('a+((b){0})+a+((b){0})+a+X')).not.toBeNull();
+    expect(validateSafeEngraveRegex('a+(?:b{0}){1,2}a+(?:b{0}){1,2}a+X')).not.toBeNull();
+    // Exact non-u semantics for [\b] (0x08), standalone \0, scoped (?s:.), and disjoint \s/\S.
+    expect(validateSafeEngraveRegex('\\x08+[\\b]+')).not.toBeNull();
+    expect(validateSafeEngraveRegex('b+[\\b]+b+')).toBeNull();
+    expect(validateSafeEngraveRegex('\\0+\\x00+')).not.toBeNull();
+    expect(validateSafeEngraveRegex('0+\\0+0+')).toBeNull();
+    expect(validateSafeEngraveRegex('(?s:.)+\\n+')).not.toBeNull();
+    expect(validateSafeEngraveRegex('.+\\n+')).toBeNull();
+    expect(validateSafeEngraveRegex('^\\s*\\S+')).toBeNull();
+    expect(validateSafeEngraveRegex('\\s+\\S+')).toBeNull();
+    expect(validateSafeEngraveRegex('\\S+\\s+')).toBeNull();
+    // Standard disjoint CAD filename regexes must be accepted without false positives.
+    expect(validateSafeEngraveRegex('(\\d{2})$|(\\d{4})')).toBeNull();
+    expect(validateSafeEngraveRegex('-rev\\d+$')).toBeNull();
+    expect(validateSafeEngraveRegex('[A-Z]+\\d+')).toBeNull();
+    expect(validateSafeEngraveRegex('[A-Z]+\\d+', true)).toBeNull();
+    expect(validateSafeEngraveRegex('^[A-Z]+\\d+$')).toBeNull();
+    expect(validateSafeEngraveRegex('REV\\s*\\d+')).toBeNull();
+    expect(validateSafeEngraveRegex('\\D+\\d+')).toBeNull();
+    expect(validateSafeEngraveRegex('^[^_]*_(\\d+)$')).toBeNull();
+    expect(validateSafeEngraveRegex('\\w+-\\w+')).toBeNull();
+    expect(validateSafeEngraveRegex('(?:rev)?\\d+')).toBeNull();
+    expect(validateSafeEngraveRegex('(?<part>\\d+)')).toBeNull();
+    expect(validateSafeEngraveRegex('a+(?:b|c)a+')).toBeNull();
+
+    // Differential soundness check against native V8 RegExp across 31 representative atoms × 2 case modes:
+    // no tested atom pair may pass as disjoint if native RegExp matches any common character across ASCII 0..127 + Unicode samples.
+    const sampleChars = [
+      ...Array.from({ length: 128 }, (_, c) => String.fromCharCode(c)),
+      '\u00a0',
+      '\u2028',
+      'é',
+      'İ',
+      '\u0131',
+      '\u017f',
+      '\u212a',
+      'Ω',
+    ];
+    const atoms = [
+      '\\d', '\\D', '\\w', '\\W', '\\s', '\\S', '.', '(?s:.)',
+      '[\\b]', '\\x08', '\\0', '\\t', '\\n', '\\r', '\\u0041',
+      'a', 'A', 'b', 'i', 'k', 's', '[a-z]', '[A-Z]', '[^a-z]', '[0-9]',
+      '[^\\d-a-z]', '[^\\d--z]', '[^\\u212a]', '[^\\u017f]', '[^\\u0131]', '[^\\u0100-\\u0200]',
+    ];
+    for (const ignoreCase of [false, true]) {
+      const flags = ignoreCase ? 'i' : '';
+      const matchedSets = atoms.map((atom) => {
+        const re = new RegExp(`^(?:${atom})$`, flags);
+        return new Set(sampleChars.filter((ch) => re.test(ch)));
+      });
+      for (let i = 0; i < atoms.length; i++) {
+        for (let j = 0; j < atoms.length; j++) {
+          let nativeOverlaps = false;
+          for (const ch of matchedSets[i]) {
+            if (matchedSets[j].has(ch)) {
+              nativeOverlaps = true;
+              break;
+            }
+          }
+          if (nativeOverlaps) {
+            expect(
+              validateSafeEngraveRegex(`${atoms[i]}+${atoms[j]}+`, ignoreCase),
+              `Expected overlap rejection for ${atoms[i]}+${atoms[j]}+ (i=${ignoreCase})`,
+            ).not.toBeNull();
+          }
+        }
+      }
+    }
+
+    // Standard JS capture-substitution semantics ($<name>, $12 fallback) and Unicode case-insensitive literal replace.
+    expect(
+      applyEngraveNameRules('AB-1234', [
+        { kind: 'replace', find: '(?<part>\\d+)', replaceWith: '$<part>-R', regex: true },
+      ]),
+    ).toEqual({ text: 'AB-1234-R', errors: [] });
+    expect(
+      applyEngraveNameRules('AB-1234', [
+        { kind: 'replace', find: '(\\d+)', replaceWith: '$12', regex: true },
+      ]),
+    ).toEqual({ text: 'AB-12342', errors: [] });
+    expect(
+      applyEngraveNameRules('İAB', [
+        { kind: 'replace', find: 'AB', replaceWith: 'X', ignoreCase: true },
+      ]),
+    ).toEqual({ text: 'İX', errors: [] });
+
+    // Unsafe regex in filename rule returns a clear error instead of executing.
+    const redosRule = applyEngraveNameRules('aaaaaaaaaaaaaaaaaaaaaaaaaaaa!', [
+      { kind: 'replace', find: '(a+)+$', replaceWith: 'X', regex: true },
+    ]);
+    expect(redosRule.errors[0]).toMatch(/unsafe regex/i);
+
+    // Unsafe regex in template {re:...} returns a clear error.
+    const redosTpl = renderEngraveTemplateDetailed('{re:(a+)+$}', { fileName: 'aaaaaaaaaaaaaaaaaaaaaaaaaaaa!.dxf', index: 1 });
+    expect(redosTpl.errors[0]).toMatch(/unsafe regex/i);
+
+    // Chained literal replacements that would grow exponentially are bounded safely.
+    const blowup: EngraveNameRule[] = Array.from({ length: 8 }, () => ({
+      kind: 'replace',
+      find: 'A',
+      replaceWith: 'AAAA',
+    }));
+    const bounded = applyEngraveNameRules('AAAA', blowup);
+    expect(bounded.errors.some((e) => /exceeded \d+ characters/i.test(e))).toBe(true);
+    expect(bounded.text.length).toBeLessThanOrEqual(512);
+
+    // Regex replace output expansion is also bounded safely.
+    const reBlowup = applyEngraveNameRules('A'.repeat(200), [
+      { kind: 'replace', find: 'A', replaceWith: 'BBBB', regex: true },
+    ]);
+    expect(reBlowup.errors[0]).toMatch(/exceeded \d+ characters/i);
+  });
+
+  it('keeps named placement unit-invariant on meter drawings and fast on 100 files', () => {
+    // 0.2 m × 0.1 m plate with a hole blocking horizontal text at bottom-left, while vertical 90° fits along the left edge.
+    const outer = rect(0.2, 0.1);
+    const holes = [{ x: 0.032, y: 0.015, r: 0.014 }];
+    const doc = plateDoc(outer, holes, 'm');
+    const plan = planEngraving(
+      doc,
+      { fileName: '1234-REV3.dxf', index: 1 },
+      P({ placement: 'bottom-left', textHeightMm: 5, marginMm: 2, rotation: 'auto' }),
+    );
+    expect(plan.fits).toBe(true);
+    // Must stay near the bottom-left corner (x < 0.08 m), not jump across the 0.2 m plate due to a raw-unit penalty.
+    expect(plan.center.x).toBeLessThan(0.08);
+    assertStrokesInside(plan, outer, holes, 0.002);
+
+    // Escaped colon in template filters works cleanly.
+    expect(renderEngraveTemplate('{base|after:\\:|beforeLast:\\:}', { fileName: 'A:1234:B.dxf', index: 1 })).toBe('1234');
+
+    // Named placement stays fast across 100 files thanks to branch-and-bound pruning.
+    const mmDoc = plateDoc(rect(200, 100), [{ x: 100, y: 50, r: 15 }]);
+    const t0 = performance.now();
+    for (let i = 1; i <= 100; i++) {
+      const p = planEngraving(mmDoc, { fileName: `PART-${i}.dxf`, index: i }, P({ placement: 'bottom-left' }));
+      expect(p.fits).toBe(true);
+    }
+    expect(performance.now() - t0).toBeLessThan(3000);
   });
 });

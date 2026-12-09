@@ -114,6 +114,8 @@ export interface BatchOperation<R> {
   quietAddSuccess?: boolean;
   /** When true, enable interactive synchronized zoom/pan & almost-full-browser Before/After + Slider preview. */
   previewZoomPan?: boolean;
+  /** When true, plain left-click/drag in the preview belongs to the operation (e.g. click-to-place); middle-drag or Shift+drag pans when zoomed. */
+  previewLeftClickPlaces?: boolean;
   /** Base world width/height of the item's preview bbox (for 1:1 cursor-anchored zoom & pan). */
   getPreviewSize?: (item: BatchItem<R>) => { width: number; height: number } | null;
   /** Changing this key resets preview zoom/pan (e.g. switching Fit full / Fit cut). */
@@ -203,6 +205,8 @@ export interface BatchFileStudioProps<R> {
    * shown, keeps all rows/edits and ignores Esc until shown again.
    */
   hidden?: boolean;
+  /** Optional callback fired whenever the active/selected row changes (e.g. for live rule previews). */
+  onSelectionChange?: (item: BatchItem<R> | null) => void;
 }
 
 /** Frozen content of one Save (see `buildSnapshot`). */
@@ -531,7 +535,13 @@ export function BatchFileStudio<R>(props: BatchFileStudioProps<R>): React.ReactE
   }, [items, filter, search, sortKey, sortDir, columnById, orderIndex, selectedId]);
 
   const selected = useMemo(() => items.find((it) => it.id === selectedId) ?? null, [items, selectedId]);
+  const onSelectionChangeRef = useRef(props.onSelectionChange);
+  onSelectionChangeRef.current = props.onSelectionChange;
+  useEffect(() => {
+    onSelectionChangeRef.current?.(selected);
+  }, [selected]);
   const zoomPanEnabled = Boolean(operation.previewZoomPan);
+  const leftClickPlaces = Boolean(operation.previewLeftClickPlaces);
   const canZoomSelected = Boolean(selected && (selected.status === 'ready' || selected.status === 'warning'));
   const selectedSize = useMemo(
     () => (zoomPanEnabled && selected ? (operation.getPreviewSize?.(selected) ?? null) : null),
@@ -693,6 +703,7 @@ export function BatchFileStudio<R>(props: BatchFileStudioProps<R>): React.ReactE
     (e: React.PointerEvent<HTMLDivElement>) => {
       if (!zoomPanEnabled) return;
       if (e.button !== 0 && e.button !== 1) return;
+      if (opRef.current.previewLeftClickPlaces && e.button === 0 && !e.shiftKey) return;
       if (e.button === 1) e.preventDefault();
       if (pvStateRef.current.zoom <= 1.001) return;
       const rect = getPreviewRect(e.currentTarget);
@@ -752,7 +763,7 @@ export function BatchFileStudio<R>(props: BatchFileStudioProps<R>): React.ReactE
 
   const onPreviewDoubleClick = useCallback(
     (e: React.MouseEvent<HTMLDivElement>) => {
-      if (!zoomPanEnabled) return;
+      if (!zoomPanEnabled || opRef.current.previewLeftClickPlaces) return;
       if (pvStateRef.current.zoom > 1.01) {
         resetPreviewZoom();
         return;
@@ -2183,7 +2194,7 @@ export function BatchFileStudio<R>(props: BatchFileStudioProps<R>): React.ReactE
                   <figcaption>{da ? 'Før' : 'Before'}</figcaption>
                   <div
                     ref={beforeCanvasRef}
-                    className={`bfs-canvas ${zoomPanEnabled ? 'bfs-zoomable' : ''} ${zoomPanEnabled && pvZoom > 1.001 ? (pvPanning ? 'is-panning' : 'can-pan') : ''}`}
+                    className={`bfs-canvas ${zoomPanEnabled ? 'bfs-zoomable' : ''} ${zoomPanEnabled && pvZoom > 1.001 ? (pvPanning ? 'is-panning' : leftClickPlaces ? '' : 'can-pan') : ''}`}
                     data-zoom={zoomPanEnabled ? pvZoom.toFixed(2) : undefined}
                     onPointerDown={zoomPanEnabled ? onPreviewPointerDown : undefined}
                     onPointerMove={zoomPanEnabled ? onPreviewPointerMove : undefined}
@@ -2198,7 +2209,7 @@ export function BatchFileStudio<R>(props: BatchFileStudioProps<R>): React.ReactE
                   <figcaption>{da ? 'Efter' : 'After'}</figcaption>
                   <div
                     ref={afterCanvasRef}
-                    className={`bfs-canvas ${zoomPanEnabled ? 'bfs-zoomable' : ''} ${zoomPanEnabled && pvZoom > 1.001 ? (pvPanning ? 'is-panning' : 'can-pan') : ''}`}
+                    className={`bfs-canvas ${zoomPanEnabled ? 'bfs-zoomable' : ''} ${zoomPanEnabled && pvZoom > 1.001 ? (pvPanning ? 'is-panning' : leftClickPlaces ? '' : 'can-pan') : ''}`}
                     data-zoom={zoomPanEnabled ? pvZoom.toFixed(2) : undefined}
                     onPointerDown={zoomPanEnabled ? onPreviewPointerDown : undefined}
                     onPointerMove={zoomPanEnabled ? onPreviewPointerMove : undefined}
@@ -2214,7 +2225,7 @@ export function BatchFileStudio<R>(props: BatchFileStudioProps<R>): React.ReactE
               <div className="bfs-compare-slider">
                 <div
                   ref={sliderCanvasRef}
-                  className={`bfs-canvas bfs-slider-stack ${zoomPanEnabled ? 'bfs-zoomable' : ''} ${zoomPanEnabled && pvZoom > 1.001 ? (pvPanning ? 'is-panning' : 'can-pan') : ''}`}
+                  className={`bfs-canvas bfs-slider-stack ${zoomPanEnabled ? 'bfs-zoomable' : ''} ${zoomPanEnabled && pvZoom > 1.001 ? (pvPanning ? 'is-panning' : leftClickPlaces ? '' : 'can-pan') : ''}`}
                   data-zoom={zoomPanEnabled ? pvZoom.toFixed(2) : undefined}
                   onPointerDown={zoomPanEnabled ? onPreviewPointerDown : undefined}
                   onPointerMove={zoomPanEnabled ? onPreviewPointerMove : undefined}
@@ -2281,13 +2292,21 @@ export function BatchFileStudio<R>(props: BatchFileStudioProps<R>): React.ReactE
                   <span className="bfs-slider-tag bfs-slider-tag-r">{da ? 'Efter' : 'After'}</span>
                   {zoomPanEnabled && (
                     <span className="bfs-zoom-hint" aria-hidden="true">
-                      {pvZoom > 1.001
-                        ? da
-                          ? `${Math.round(pvZoom * 100)}% · Træk for panorering · Hjul = zoom · Dobbeltklik = tilpas`
-                          : `${Math.round(pvZoom * 100)}% · Drag to pan · Wheel = zoom · Double-click = fit`
-                        : da
-                          ? 'Musehjul = zoom · Dobbeltklik = zoom ind · Træk midterlinje'
-                          : 'Scroll wheel = zoom · Double-click = zoom in · Drag divider'}
+                      {leftClickPlaces
+                        ? pvZoom > 1.001
+                          ? da
+                            ? `${Math.round(pvZoom * 100)}% · Klik = placér · Shift/midter-træk = pan · Hjul = zoom`
+                            : `${Math.round(pvZoom * 100)}% · Click = place · Shift/mid-drag = pan · Wheel = zoom`
+                          : da
+                            ? 'Klik = placér · Musehjul = zoom · Træk midterlinje'
+                            : 'Click = place · Scroll wheel = zoom · Drag divider'
+                        : pvZoom > 1.001
+                          ? da
+                            ? `${Math.round(pvZoom * 100)}% · Træk for panorering · Hjul = zoom · Dobbeltklik = tilpas`
+                            : `${Math.round(pvZoom * 100)}% · Drag to pan · Wheel = zoom · Double-click = fit`
+                          : da
+                            ? 'Musehjul = zoom · Dobbeltklik = zoom ind · Træk midterlinje'
+                            : 'Scroll wheel = zoom · Double-click = zoom in · Drag divider'}
                     </span>
                   )}
                 </div>
@@ -2306,11 +2325,6 @@ export function BatchFileStudio<R>(props: BatchFileStudioProps<R>): React.ReactE
 
             {selected && (selected.status === 'ready' || selected.status === 'warning') && (
               <div className="bfs-details">
-                {!selected.reviewed && (
-                  <button type="button" className="mini-btn" data-testid="bfs-mark-reviewed" onClick={() => pick(selected.id)}>
-                    {da ? 'Marker forhåndsvisning gennemset' : 'Mark preview reviewed'}
-                  </button>
-                )}
                 {operation.renderDetails?.(selected, itemApi(selected.id))}
                 {selected.warnings.length > 0 && (
                   <ul className="bfs-warn-list" data-testid="bfs-warnings">
@@ -2318,6 +2332,11 @@ export function BatchFileStudio<R>(props: BatchFileStudioProps<R>): React.ReactE
                       <li key={i}>⚠ {w}</li>
                     ))}
                   </ul>
+                )}
+                {!selected.reviewed && (
+                  <button type="button" className="mini-btn bfs-mark-reviewed" data-testid="bfs-mark-reviewed" onClick={() => pick(selected.id)}>
+                    {da ? 'Marker forhåndsvisning gennemset' : 'Mark preview reviewed'}
+                  </button>
                 )}
               </div>
             )}
@@ -2487,13 +2506,15 @@ export function BatchFileStudio<R>(props: BatchFileStudioProps<R>): React.ReactE
                     ? da
                       ? 'Anvend på den åbne tegning (ét fortryd-trin)'
                       : 'Apply to the open drawing (one Undo step)'
-                    : selected && applied.has(selected.id)
+                    : selected && applyAction.oneShot !== false && applied.has(selected.id)
                       ? da
                         ? 'Allerede anvendt på tegningen — åbn værktøjet igen for at anvende på ny'
                         : 'Already applied to the drawing — reopen the tool to clean the drawing again'
-                      : da
-                        ? 'Vent til filen er behandlet — eller intet at anvende'
-                        : 'Wait until the drawing is processed — or nothing to change'
+                      : selected && blockedReason(selected)
+                        ? `${da ? 'Kan ikke anvende' : 'Cannot apply'}: ${blockedReason(selected)}`
+                        : da
+                          ? 'Vent til filen er behandlet — eller intet at anvende'
+                          : 'Wait until the drawing is processed — or nothing to change'
                 }
                 onClick={applySelected}
               >

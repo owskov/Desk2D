@@ -908,6 +908,232 @@ export default {
         return 'The loaded pen value is shown immediately and the old draft cannot overwrite it.';
       });
 
+      await recordStep('Engrave Name', 'Flexible filename rules, batch extra text, placement rules & click-to-place', 'Trim left/right, charge text after/below, bottom-left rule, click-to-place (Side + Slider) and saved DXF verified', async () => {
+        await openStudio();
+        await setProfile();
+        await page.getByTestId('eng-template').fill('{base}');
+        await page.getByTestId('eng-template').press('Enter');
+        await page.getByTestId('eng-output').selectOption('text');
+        const batchFile = (name, text) => ({ name, mimeType: 'application/dxf', buffer: Buffer.from(text) });
+        await page.getByTestId('bfs-file-input').setInputFiles([
+          batchFile('1_1234-rev3_dex2.dxf', plateDxf(200, 100, [{ x: 100, y: 50, r: 12 }])),
+          batchFile('2_5678-rev1_dex2.dxf', plateDxf(200, 100, [{ x: 100, y: 50, r: 12 }])),
+        ]);
+        const row1 = page.locator(`${studio} [data-testid="bfs-row"][data-file="1_1234-rev3_dex2.dxf"]`);
+        const row2 = page.locator(`${studio} [data-testid="bfs-row"][data-file="2_5678-rev1_dex2.dxf"]`);
+        await row1.waitFor();
+        await waitIdle();
+
+        // 1) Flexible filename trimming: 1_1234-rev3_dex2.dxf -> 1234-REV3
+        await page.getByTestId('eng-rule-add-trim-left').click();
+        await page.getByTestId('eng-rule-add-trim-right').click();
+        await waitRaf(page);
+        await waitIdle();
+        const t1 = await row1.getByTestId('bfs-edit-text').inputValue();
+        const t2 = await row2.getByTestId('bfs-edit-text').inputValue();
+        assert(t1 === '1234-REV3', `Expected 1234-REV3, got ${t1}`);
+        assert(t2 === '5678-REV1', `Expected 5678-REV1, got ${t2}`);
+
+        // Clearing a numeric rule count and pausing longer than the 250 ms debounce must not snap back.
+        const countInput = page.getByTestId('eng-rule-count').first();
+        await countInput.click();
+        await countInput.press('Backspace');
+        await page.waitForTimeout(350);
+        assert((await countInput.inputValue()) === '', `Cleared rule count snapped back after debounce pause: "${await countInput.inputValue()}"`);
+        await countInput.type('2');
+        await countInput.press('Enter');
+        await waitRaf(page);
+        await waitIdle();
+        assert((await countInput.inputValue()) === '2', 'Rule count must accept 2 after clearing and pausing');
+        await countInput.fill('1');
+        await countInput.press('Enter');
+        await waitRaf(page);
+        await waitIdle();
+        assert((await row1.getByTestId('bfs-edit-text').inputValue()) === '1234-REV3', 'Restoring count to 1 must restore 1234-REV3');
+
+        // 2) Batch-wide extra text: after (same line) and below (2nd line)
+        const extraInput = page.getByTestId('eng-extra-text');
+        await extraInput.fill(' charge 41235');
+        await extraInput.press('Enter');
+        await waitRaf(page);
+        await waitIdle();
+        const t1After = await row1.getByTestId('bfs-edit-text').inputValue();
+        const t2After = await row2.getByTestId('bfs-edit-text').inputValue();
+        assert(t1After === '1234-REV3 CHARGE 41235', `Extra after failed: ${t1After}`);
+        assert(t2After === '5678-REV1 CHARGE 41235', `Extra after row2 failed: ${t2After}`);
+
+        await page.getByTestId('eng-extra-pos').selectOption('below');
+        await waitRaf(page);
+        await waitIdle();
+        assert((await row1.getByTestId('bfs-edit-text').inputValue()) === '1234-REV3', 'Main line should restore when extra text moves below');
+        assert((await row1.getByTestId('bfs-edit-sub').inputValue()) === 'CHARGE 41235', `Extra below failed: ${await row1.getByTestId('bfs-edit-sub').inputValue()}`);
+        assert((await row2.getByTestId('bfs-edit-sub').inputValue()) === 'CHARGE 41235', 'Extra below must apply to all files');
+
+        // 3) Placement rule: Bottom-Left via 3x3 position grid
+        await page.getByTestId('eng-place-bottom-left').click();
+        await waitRaf(page);
+        await waitIdle();
+        await row1.click({ position: { x: 40, y: 8 } });
+        await waitRaf(page);
+        await waitIdle();
+        const blX = Number(await page.getByTestId('eng-x').inputValue());
+        const blY = Number(await page.getByTestId('eng-y').inputValue());
+        assert(blX < 75 && blY < 25, `Bottom-Left rule should place near bottom-left, got (${blX}, ${blY})`);
+        await capture('flexible-bottom-left');
+
+        // 4) Click-to-place (single click, zero drag) on After preview for row 1
+        const toScreen = (sel, wx, wy) =>
+          page.getByTestId(sel).evaluate((el, [x, y]) => {
+            const m = el.getScreenCTM();
+            const p = new DOMPoint(x, -y).matrixTransform(m);
+            return { x: p.x, y: p.y };
+          }, [wx, wy]);
+        const target1 = await toScreen('eng-preview-after', 155, 80);
+        await page.mouse.click(target1.x, target1.y);
+        await waitRaf(page);
+        await waitIdle();
+        assert((await row1.getByTestId('eng-fit').getAttribute('data-fit')) === 'manual', 'Single click on preview must place manually');
+        const clickX1 = Number(await page.getByTestId('eng-x').inputValue());
+        const clickY1 = Number(await page.getByTestId('eng-y').inputValue());
+        assert(Math.abs(clickX1 - 155) < 3 && Math.abs(clickY1 - 80) < 3, `Click-to-place landed at (${clickX1}, ${clickY1}) instead of ~(155, 80)`);
+
+        // Per-file height override on row 1 (while row 2 keeps global height)
+        const hIn = page.getByTestId('eng-item-height');
+        await hIn.fill('7');
+        await hIn.press('Enter');
+        await waitRaf(page);
+        await waitIdle();
+        assert(Math.abs(Number(await hIn.inputValue()) - 7) < 0.1, 'Per-file height must update to 7 mm');
+        assert((await page.getByTestId('eng-item-height-reset').count()) === 1, 'Per-file height reset button must appear');
+
+        // 5) Full-browser Before/After & Slider mode with synchronized zoom, Shift+drag pan, slider handle, and zoomed click-to-place
+        await row2.click({ position: { x: 40, y: 8 } });
+        await waitRaf(page);
+        await waitIdle();
+        await page.getByTestId('bfs-view-slider').click();
+        await waitRaf(page);
+        await page.getByTestId('bfs-preview-expand').click();
+        await waitRaf(page);
+        await waitRaf(page);
+        const fullMetrics = await page.evaluate(() => {
+          const modal = document.querySelector('[data-testid="batch-file-studio"]');
+          const stack = document.querySelector('.bfs-slider-stack');
+          if (!modal || !stack) return null;
+          const mr = modal.getBoundingClientRect();
+          const sr = stack.getBoundingClientRect();
+          return {
+            expanded: modal.getAttribute('data-preview-expanded'),
+            modalW: Math.round(mr.width),
+            modalH: Math.round(mr.height),
+            canvasW: Math.round(sr.width),
+            canvasH: Math.round(sr.height),
+            vw: window.innerWidth,
+            vh: window.innerHeight,
+          };
+        });
+        assert(
+          fullMetrics &&
+            fullMetrics.expanded === 'true' &&
+            fullMetrics.modalW >= fullMetrics.vw * 0.96 &&
+            fullMetrics.modalH >= fullMetrics.vh * 0.94 &&
+            fullMetrics.canvasW >= fullMetrics.modalW * 0.90 &&
+            fullMetrics.canvasH >= fullMetrics.vh * 0.65,
+          `Engrave Full-Browser preview did not fill viewport: ${JSON.stringify(fullMetrics)}`,
+        );
+
+        // Synchronized zoom updates Before and After SVG viewBoxes identically
+        const vbBeforeZoom = await page.evaluate(() => ({
+          b: document.querySelector('[data-testid="eng-preview-before"]')?.getAttribute('viewBox') || '',
+          a: document.querySelector('[data-testid="eng-preview-after"]')?.getAttribute('viewBox') || '',
+        }));
+        assert(vbBeforeZoom.b && vbBeforeZoom.b === vbBeforeZoom.a, `Before/After viewBox mismatch at 100%: ${JSON.stringify(vbBeforeZoom)}`);
+        await page.getByTestId('bfs-zoom-in').click();
+        await page.getByTestId('bfs-zoom-in').click();
+        await waitRaf(page);
+        const zoomPct = Number.parseInt((await page.getByTestId('bfs-zoom-reset').innerText()).trim(), 10);
+        assert(zoomPct >= 180, `Expected synchronized zoom >= 180%, got ${zoomPct}%`);
+        const vbAfterZoom = await page.evaluate(() => ({
+          b: document.querySelector('[data-testid="eng-preview-before"]')?.getAttribute('viewBox') || '',
+          a: document.querySelector('[data-testid="eng-preview-after"]')?.getAttribute('viewBox') || '',
+        }));
+        assert(vbAfterZoom.b !== vbBeforeZoom.b && vbAfterZoom.b === vbAfterZoom.a, `Synchronized SVG viewBox zoom failed: ${JSON.stringify(vbAfterZoom)}`);
+
+        // Shift+drag pans both Before and After SVGs identically without moving engraving
+        const stackBox = await page.locator('.bfs-slider-stack').boundingBox();
+        assert(stackBox, 'Slider stack missing in fullscreen');
+        const prePanX = Number(await page.getByTestId('eng-x').inputValue());
+        await page.keyboard.down('Shift');
+        await page.mouse.move(stackBox.x + stackBox.width * 0.35, stackBox.y + stackBox.height * 0.5);
+        await page.mouse.down();
+        await page.mouse.move(stackBox.x + stackBox.width * 0.52, stackBox.y + stackBox.height * 0.6, { steps: 6 });
+        await page.mouse.up();
+        await page.keyboard.up('Shift');
+        await waitRaf(page);
+        const vbAfterPan = await page.evaluate(() => ({
+          b: document.querySelector('[data-testid="eng-preview-before"]')?.getAttribute('viewBox') || '',
+          a: document.querySelector('[data-testid="eng-preview-after"]')?.getAttribute('viewBox') || '',
+        }));
+        assert(vbAfterPan.b !== vbAfterZoom.b && vbAfterPan.b === vbAfterPan.a, `Shift+drag pan failed: ${JSON.stringify(vbAfterPan)}`);
+        assert(Math.abs(Number(await page.getByTestId('eng-x').inputValue()) - prePanX) < 0.1, 'Shift+drag pan must not move engraving');
+
+        // Dragging interactive slider handle moves split without moving engraving
+        const handleBox = await page.getByTestId('bfs-slider-handle').boundingBox();
+        assert(handleBox, 'Interactive slider divider handle missing');
+        await page.mouse.move(handleBox.x + handleBox.width / 2, handleBox.y + handleBox.height / 2);
+        await page.mouse.down();
+        await page.mouse.move(stackBox.x + stackBox.width * 0.68, handleBox.y + handleBox.height / 2, { steps: 5 });
+        await page.mouse.up();
+        await waitRaf(page);
+        assert(Number(await page.getByTestId('bfs-slider').inputValue()) >= 60, 'Dragging slider handle did not move split');
+        assert(Math.abs(Number(await page.getByTestId('eng-x').inputValue()) - prePanX) < 0.1, 'Slider handle drag must not move engraving');
+
+        // Reset zoom and click-to-place in Full-Browser Slider mode (left/Before half)
+        await page.getByTestId('bfs-zoom-reset').click();
+        await waitRaf(page);
+        const target2 = await toScreen('eng-preview-before', 45, 78);
+        await page.mouse.click(target2.x, target2.y);
+        await waitRaf(page);
+        await waitIdle();
+        assert((await row2.getByTestId('eng-fit').getAttribute('data-fit')) === 'manual', 'Click on left side of Slider preview must place manually');
+        const clickX2 = Number(await page.getByTestId('eng-x').inputValue());
+        const clickY2 = Number(await page.getByTestId('eng-y').inputValue());
+        assert(Math.abs(clickX2 - 45) < 3 && Math.abs(clickY2 - 78) < 3, `Slider click landed at (${clickX2}, ${clickY2}) instead of ~(45, 78)`);
+
+        // Esc exits Full-Browser preview FIRST without closing the studio
+        await page.keyboard.press('Escape');
+        await waitRaf(page);
+        await waitRaf(page);
+        assert(await page.locator(studio).isVisible(), 'Esc in Full-Browser mode must not close the studio');
+        assert((await page.locator(studio).getAttribute('data-preview-expanded')) === 'false', 'Esc must exit Full-Browser mode');
+
+        // 6) Save ZIP and verify actual written DXF text, sub line, height, and clicked positions
+        const [dl] = await Promise.all([page.waitForEvent('download', { timeout: 30000 }), page.getByTestId('bfs-save').click()]);
+        const zip = readStoredZip(readFileSync(await dl.path()));
+        const dxf1 = zip['1_1234-rev3_dex2_engraved.dxf']?.toString('utf8') ?? '';
+        const dxf2 = zip['2_5678-rev1_dex2_engraved.dxf']?.toString('utf8') ?? '';
+        const texts1 = dxfEntities(dxf1).filter((e) => e.type === 'TEXT');
+        const texts2 = dxfEntities(dxf2).filter((e) => e.type === 'TEXT');
+        assert(texts1.some((t) => t.g[1] === '1234-REV3' && Math.abs(Number(t.g[40]) - 7) < 0.05), 'Saved DXF 1 must have trimmed text at 7 mm height');
+        assert(texts1.some((t) => t.g[1] === 'CHARGE 41235'), 'Saved DXF 1 must have batch extra text below');
+        assert(texts1.every((t) => Number(t.g[11] ?? t.g[10]) > 120 && Number(t.g[21] ?? t.g[20]) > 60), 'Saved DXF 1 must be at clicked top-right spot');
+        assert(texts2.some((t) => t.g[1] === '5678-REV1') && texts2.some((t) => t.g[1] === 'CHARGE 41235'), 'Saved DXF 2 must have trimmed text + extra text below');
+        assert(texts2.every((t) => Number(t.g[11] ?? t.g[10]) < 80 && Number(t.g[21] ?? t.g[20]) > 60), 'Saved DXF 2 must be at clicked top-left spot');
+
+        // Clean up rules so later runs start clean and close studio
+        await page.getByTestId('eng-rule-clear').click();
+        await page.getByTestId('eng-extra-text').fill('');
+        await page.getByTestId('eng-extra-text').press('Enter');
+        await page.getByTestId('eng-placement').selectOption('auto');
+        await page.getByTestId('bfs-view-side').click();
+        await waitIdle();
+        await page.keyboard.press('Escape');
+        if (await page.getByTestId('bfs-confirm-discard').isVisible().catch(() => false)) {
+          await page.getByTestId('bfs-confirm-discard').click();
+        }
+        await page.waitForSelector(studio, { state: 'detached', timeout: 3000 });
+        return 'Trim left/right (1234-REV3), extra text after+below (CHARGE 41235), Bottom-Left rule, click-to-place (Side+Slider), per-file height (7mm), and saved DXFs verified';
+      });
+
       ctx.assert(guards.telemetry.pageErrors.length === 0 && guards.telemetry.consoleErrors.length === 0, `Console/page errors: ${JSON.stringify([...guards.telemetry.pageErrors, ...guards.telemetry.consoleErrors]).slice(0, 400)}`);
     } finally {
       await context.close();
