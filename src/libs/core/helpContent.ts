@@ -258,7 +258,7 @@ export const HELP_ARTICLES: readonly HelpArticle[] = [
     tips: [
       'When layer 0 is current, fills use HATCH. Freehand, CV Spline, Ellip Arc and Spiral use a visible, unlocked current layer or fall back to CURVES. If CURVES is unavailable, they use a numbered CURVES layer. Blend takes the layer of the first curve.',
       'A SuperHatch fill is one group: click one item to select the whole fill. In DXF, whole items stay block references and cut items are exported clipped.',
-      'Aliases: REG, UNI, SUB, ISECT, GD, SHATCH, FREEHAND, HELIX, ELA, SPLCV, BLD (change them with ALIASEDIT).',
+      'Aliases: REG, UNI, SUB, ISECT, GD, SHATCH, FREEHAND, HELIX, ELA, SPLCV, BLD.',
     ],
     relatedCommands: ['REGION', 'UNION', 'SUBTRACT', 'INTERSECT', 'SUPERHATCH', 'GRADIENT', 'SKETCH', 'SPLINECV', 'ELLIPSEARC', 'BLEND', 'SPIRAL'],
     requiresFeatures: ['regions_boolean_curves'],
@@ -328,7 +328,7 @@ export const HELP_ARTICLES: readonly HelpArticle[] = [
       'Insert tab -> Symbol Library (TOOLPALETTES) opens a docked palette that stays open: pick a category or search, then click a symbol. It follows the cursor with live preview and OSNAP — click to stamp, keep clicking for more.',
       'While placing, press R to rotate 90° (Shift+R the other way) and F to flip. Click another symbol in the palette to switch without stopping. Enter or Esc finishes; a second Esc closes the palette.',
       'Symbols are drawn at real size and converted to your drawing units automatically (a 90 cm door becomes 900 in a mm drawing). Each tile shows the size; use Size % for other sizes. Recent and ★ Favorites keep your common symbols one click away.',
-      'Annotate -> Rooms & Wiring -> Wall Opening (WALLOPENING): click a door or window placed on a wall — the wall is found automatically, the door is centred in it and a square opening is cut. On MLINE walls the opening follows the door on MOVE and closes when the door is deleted. Walls drawn with LINE/PLINE get a one-time cut of both faces; when several parallel lines run along the door you click the wall face and then the other face (lines in between, e.g. a cavity, are not cut — trim them). Room Tag measures to the wall faces: any line drawn from wall to wall (a partition, a worktop line) splits the room.',
+      'Annotate -> Rooms & Wiring -> Wall Opening (WALLOPENING): click a door or window placed on a wall — the wall is found automatically, the door is centred in it and a square opening is cut. On MLINE walls the opening follows the door on MOVE and closes when the door is deleted. Walls drawn with LINE/PLINE get a one-time cut of both faces; when several parallel lines run along the door you click the wall face and then the other face (parallel wall/cavity lines between the two faces are cut across the opening too). Room Tag measures to the wall faces: any line drawn from wall to wall (a partition, a worktop line) splits the room.',
       'DXF and DWG exports keep MLINE openings as fixed wall geometry. Keep a Desk2D .f2d project to keep the link between the wall and its door or window.',
       'Annotate -> Room Tag (ROOMTAG): type a room name and click inside the room, or select a closed room outline first and type its name. The name and area are sized to the room and placed on layer A-ROOM. Keep clicking to tag more rooms. With automatic detection, visible boundary geometry such as a drawn column can reduce the measured area. Hide furniture and floor-pattern layers to exclude their geometry from detection. To measure the full area enclosed by a closed outline, select it and choose Use outline area before typing the name.',
       'Annotate -> Connect Wire (WIRECONNECT): pin ends light up under the cursor; click the first pin, then the second. A dashed preview shows the route. A pin can connect to several different pins. If the two pins already share a wire, the tool shows its number and lets you pick a different second pin. Wires get unique numbers (W001 …) shown on the drawing, on layer E-WIRE. Electrical symbols are designated automatically (F1, S1, H1 …).',
@@ -420,7 +420,7 @@ export const HELP_ARTICLES: readonly HelpArticle[] = [
   },
   {
     id: 'scripting-automation',
-    requiresFeatures: ['automation_scripting', 'compare_data_qa'],
+    requiresFeatures: ['automation_scripting'],
     category: 'desktop-tips',
     categoryLabel: HELP_CATEGORY_LABELS['desktop-tips'],
     title: 'CAD LISP (.lsp), Batch Scripts (.scr), DWG Compare & Audit',
@@ -634,6 +634,7 @@ export const HELP_ARTICLES: readonly HelpArticle[] = [
     category: 'files-plot',
     categoryLabel: HELP_CATEGORY_LABELS['files-plot'],
     title: 'Split Parts',
+    requiresFeatures: ['split_parts'],
     summary: 'Automatically split customer sheets containing multiple parts into separate DXF/DWG/F2D/SVG files while deleting or moving material & quantity text into free custom property fields.',
     keywords: [
       'split', 'splitparts', 'parts', 'multi-part', 'emner', 'opdel', 'material', 'quantity',

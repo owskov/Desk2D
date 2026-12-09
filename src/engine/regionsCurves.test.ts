@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it } from 'vitest';
-import { Point2D, polygonBooleanArea } from '@geom/index';
+import { distPointToSegment, Point2D, polygonBooleanArea, sampleArc } from '@geom/index';
 import {
   BlockDefinition,
   CadDocument,
@@ -7,8 +7,14 @@ import {
   clipEntitiesToPolygon,
   createBlankDocument,
   DEFAULT_SUPERHATCH_OPTIONS,
+  detectFillArea,
+  fillAreaOfShape,
+  groupSelectedFillAreas,
+  hoverFillArea,
   InsertEntity,
   isEntityVisible,
+  pointInLoops,
+  countSelectedHoles,
   resetFillAreaHoverCache,
   resolveInsertEntities,
   sampleSplineEntity,
@@ -22,7 +28,7 @@ import {
   isObjectPickStep,
   startCommand,
 } from './commandRunner';
-import { createSuperHatchFillState, createSuperHatchItemPickState, refreshGradientState } from './v3Commands';
+import { applySuperHatchFill, createSuperHatchFillState, createSuperHatchItemPickState, refreshGradientState } from './v3Commands';
 import { syncAssociativeHatches } from '@parametric/index';
 
 const base = { layer: '0', color: 'BYLAYER', linetype: 'BYLAYER' as const, lineweight: -1, ltscale: 1 };
@@ -73,6 +79,956 @@ function finishPickedBoolean(cmd: string, doc: CadDocument, ids: string[], keep 
 }
 
 describe('REGION & 2D booleans — verb-first, keep originals, clear messages', () => {
+  it('improves circle area without counting a kept cutter again in selected fills', () => {
+    const doc = gardenDoc();
+    const result = finishPickedBoolean('SUBTRACT', doc, ['terrace', 'tree'], true);
+    const cut = apply(doc, result);
+    const region = cut.entities.find((e) => e.type === 'region')!;
+    const hole = Math.PI * 40 ** 2;
+    const expected = 120000 - hole;
+    const error = Math.abs(polygonBooleanArea(region.loops) - expected);
+    expect(error / hole).toBeLessThan(0.0002);
+    expect(result.logs?.[0]).toContain('area ≈114970 cm²');
+    for (const entities of [cut.entities, [...cut.entities].reverse()]) {
+      const fills = groupSelectedFillAreas(entities);
+      expect(fills).toHaveLength(1);
+      expect(fills[0]).toHaveLength(2);
+      expect(polygonBooleanArea(fills[0])).toBeCloseTo(polygonBooleanArea(region.loops), 5);
+    }
+  });
+
+  it.each([
+    { radius: 40, keep: false },
+    { radius: 40, keep: true },
+    { radius: 500, keep: true },
+    { radius: 0.05, keep: false },
+    { radius: 0.05, keep: true },
+  ])('matches a legacy DXF hole with its finer REGION (radius $radius, keep originals $keep)', async ({ radius, keep }) => {
+    const { writeDxf, parseDxf } = await import('@dxf/index');
+    const inMetres = radius < 0.1;
+    const doc = inMetres ? createBlankDocument('slab', 'm') : gardenDoc();
+    doc.entities = inMetres
+      ? [rect('slab', 0, 0, 2, 1.6), circle('cutter', 1.2, 0.8, radius)]
+      : [rect('slab', 0, 0, radius * 10, radius * 8), circle('cutter', radius * 5, radius * 4, radius)];
+    const slab = doc.entities.find((e) => e.type === 'polyline')!;
+    const cutter = doc.entities.find((e) => e.type === 'circle')!;
+    const startAngle = radius === 500 ? Math.PI / 66 : 0;
+    const oldHole = sampleArc({ center: cutter.center, radius: cutter.radius, startAngle, endAngle: startAngle + 2 * Math.PI }, 48).slice(0, -1).reverse();
+    doc.entities.push({ ...base, id: 'legacy-slab', type: 'region', loops: [slab.vertices, oldHole] });
+    const legacy = parseDxf(writeDxf(doc), 'legacy.dxf');
+    const source = legacy.entities.find((e) => e.type === 'circle')!;
+    let mixed = apply(legacy, finishPickedBoolean('REGION', legacy, [source.id], keep));
+    if (inMetres) mixed = parseDxf(writeDxf(mixed), 'mixed.dxf');
+    const picked = new Set(mixed.entities.map((e) => e.id));
+    const gradient = apply(mixed, startCommand('GRADIENT', mixed, picked)).entities.find((e) => e.type === 'gradient')!;
+    expect(gradient.loops).toHaveLength(2);
+    expect(pointInLoops(source.center, gradient.loops)).toBe(false);
+    const fillAreas = groupSelectedFillAreas(mixed.entities);
+    expect(fillAreas).toHaveLength(1);
+    expect(fillAreas[0]).toHaveLength(2);
+    expect(pointInLoops(source.center, fillAreas[0])).toBe(false);
+    // A genuinely smaller concentric shape must still be a filled island.
+    const island = circle('island', source.center.x, source.center.y, source.radius * 0.99);
+    expect(groupSelectedFillAreas([...mixed.entities, island]).some((area) => pointInLoops(source.center, area))).toBe(true);
+  });
+
+  it.each([false, true])('does not count the retained outline of an island as a SuperHatch hole (metre DXF $0)', async (inMetres) => {
+    const center = inMetres ? { x: 1.2, y: 0.8 } : { x: 200, y: 150 };
+    const doc = inMetres ? {
+      ...createBlankDocument('slab', 'm'),
+      entities: [rect('terrace', 0, 0, 2, 1.6), circle('tree', center.x, center.y, 0.5)],
+    } : gardenDoc();
+    const cut = apply(doc, finishPickedBoolean('SUBTRACT', doc, ['terrace', 'tree']));
+    const island = circle('island', center.x, center.y, inMetres ? 0.05 : 10);
+    cut.entities.push(island);
+    let mixed = apply(cut, finishPickedBoolean('REGION', cut, [island.id], true));
+    if (inMetres) {
+      const { writeDxf, parseDxf } = await import('@dxf/index');
+      mixed = parseDxf(writeDxf(mixed), 'island.dxf');
+    }
+    const areas = groupSelectedFillAreas(mixed.entities);
+    expect(areas).toHaveLength(2);
+    expect(areas.filter((area) => pointInLoops(center, area))).toHaveLength(1);
+    expect(countSelectedHoles(mixed.entities, areas)).toBe(0);
+  });
+
+  it.each([
+    { radius: 39.95, offset: 0, keep: false, retainCutter: false, phase: 0, segments: 64 },
+    { radius: 39.96, offset: 0, keep: false, retainCutter: false, phase: 0, segments: 64 },
+    { radius: 39.96, offset: 0, keep: true, retainCutter: false, phase: 0, segments: 64 },
+    { radius: 39.96, offset: 0, keep: false, retainCutter: true, phase: 0.031, segments: 64 },
+    { radius: 39.99, offset: 0.005, keep: true, retainCutter: true, phase: 0.031, segments: 65 },
+    { radius: 39.99, offset: 0, keep: false, retainCutter: true, phase: 0, segments: 64 },
+    { radius: 39.99, offset: 0, keep: true, retainCutter: true, phase: 0, segments: 64 },
+    { radius: 39.99, offset: 0.02, keep: false, retainCutter: true, phase: 0.031, segments: 64, crosses: true },
+    { radius: 39.99, offset: 0.02, keep: true, retainCutter: true, phase: 0.031, segments: 65, crosses: true },
+  ])('fills an island only when it fits inside the legacy hole (radius $radius, offset $offset, keep $keep, phase $phase, $segments edges)', async ({ radius, offset, keep, retainCutter, phase, segments, crosses }) => {
+    const center = { x: 200, y: 150 };
+    const doc = gardenDoc();
+    const slab = doc.entities.find((e) => e.type === 'polyline')!;
+    const hole = Array.from({ length: segments }, (_, i) => {
+      const angle = phase + 2 * Math.PI * i / segments;
+      return { x: center.x + 40 * Math.cos(angle), y: center.y + 40 * Math.sin(angle) };
+    });
+    const island = circle('island', center.x + offset, center.y, radius);
+    doc.blocks = { T: tileBlock('T', 10, 10) };
+    doc.entities = [{ ...base, id: 'legacy-slab', type: 'region', loops: [slab.vertices, hole] }, island];
+    if (retainCutter) doc.entities.push(circle('original-cutter', center.x, center.y, 40));
+    const mixedDoc = apply(doc, finishPickedBoolean('REGION', doc, [island.id], keep));
+    const { writeDxf, parseDxf } = await import('@dxf/index');
+    const mixed = phase ? parseDxf(writeDxf(mixedDoc), 'rotated-cutter.dxf') : mixedDoc;
+    const selected = new Set(mixed.entities.map((e) => e.id));
+    const filled = syncAssociativeHatches(apply(mixed, startCommand('GRADIENT', mixed, selected)));
+    const gradient = filled.entities.find((e) => e.type === 'gradient')!;
+    const areas = groupSelectedFillAreas(mixed.entities);
+    expect(areas).toHaveLength(crosses ? 1 : 2);
+    expect(pointInLoops(center, gradient.loops)).toBe(!crosses);
+    if (crosses) return;
+    const gap = { x: center.x + (40 + radius + offset) / 2, y: center.y };
+    expect(pointInLoops(gap, gradient.loops)).toBe(false);
+    const islandSource = mixed.entities.find((e) => e.type === 'circle' && Math.abs(e.radius - radius) < 1e-8);
+    expect(gradient.associativeIds?.at(-1) ?? null).toBe(islandSource?.id ?? null);
+    if (retainCutter) {
+      const cutter = mixed.entities.find((e) => e.type === 'circle' && e.radius === 40)!;
+      expect(gradient.associativeIds ?? []).not.toContain(cutter.id);
+      const moved = { ...filled, entities: filled.entities.map((e) => e === cutter ? { ...e, center: { x: center.x + 50, y: center.y } } : e) };
+      expect(syncAssociativeHatches(moved).entities.find((e) => e.type === 'gradient')?.loops).toEqual(gradient.loops);
+    }
+    expect(countSelectedHoles(mixed.entities, areas)).toBe(retainCutter ? 1 : 0);
+    const islandArea = areas.find((area) => pointInLoops(center, area))!;
+    const tiled = apply(mixed, applySuperHatchFill(mixed, islandArea, { ...DEFAULT_SUPERHATCH_OPTIONS, items: ['T'], spacingX: 5, spacingY: 5 }, {}));
+    expect(tiled.entities.some((e) => e.type === 'insert' && !e.clipPolygon)).toBe(true);
+    expect(mixed.entities.find((e) => e.type === 'region')?.loops[1]).toHaveLength(segments);
+  });
+
+  it.each([false, true])('preserves nesting between a native circle and a finer region (keep originals %s)', (keep) => {
+    const doc = gardenDoc();
+    const center = { x: 200, y: 150 };
+    const island = circle('island', center.x, center.y, 39.96);
+    doc.entities.push(island);
+    const mixed = apply(doc, finishPickedBoolean('REGION', doc, [island.id], keep));
+    const full = groupSelectedFillAreas(mixed.entities);
+    expect(full).toHaveLength(2);
+    expect(full.some((area) => pointInLoops(center, area))).toBe(true);
+    const ring = groupSelectedFillAreas(mixed.entities.filter((e) => e.id !== 'terrace'));
+    expect(ring).toHaveLength(1);
+    expect(ring[0]).toHaveLength(2);
+    expect(pointInLoops(center, ring[0])).toBe(false);
+    const rim = mixed.entities.find((e) => e.id === 'tree')!;
+    const byEdge = fillAreaOfShape(mixed, rim)!;
+    expect(byEdge).toHaveLength(2);
+    expect(pointInLoops(center, byEdge)).toBe(false);
+  });
+
+  it.each([false, true])('keeps the refined outer circle of a new ring linked (keep originals %s)', (keep) => {
+    const doc = gardenDoc();
+    const outer = circle('outer', 200, 150, 40);
+    const inner = circle('inner', 200, 150, 39.96);
+    doc.entities = [outer, inner];
+    const mixed = apply(doc, finishPickedBoolean('REGION', doc, [inner.id], keep));
+    const gradientDoc = apply(mixed, startCommand('GRADIENT', mixed, new Set(mixed.entities.map((e) => e.id))));
+    const gradient = gradientDoc.entities.find((e) => e.type === 'gradient')!;
+    expect(gradient.associativeIds?.[0]).toBe(outer.id);
+    expect(gradient.loops[0].length).toBeGreaterThan(64);
+    // Reloaded vertices have new identities, so the update cannot rely on the refinement cache.
+    const reloaded = { ...gradientDoc, entities: gradientDoc.entities.map((e) => e.type === 'gradient'
+      ? { ...e, loops: e.loops.map((loop) => loop.map((p) => ({ ...p }))) }
+      : e) };
+    const moved = { ...reloaded, entities: reloaded.entities.map((e) => e.id === outer.id ? { ...outer, center: { x: 200.01, y: 150 } } : e) };
+    const updated = syncAssociativeHatches(moved).entities.find((e) => e.type === 'gradient')!;
+    expect(updated.loops[0]).toHaveLength(gradient.loops[0].length);
+    for (const [i, p] of updated.loops[0].entries()) {
+      expect(p.x - gradient.loops[0][i].x).toBeCloseTo(0.01, 8);
+      expect(p.y).toBeCloseTo(gradient.loops[0][i].y, 8);
+    }
+  });
+
+  it.each([false, true])('keeps an edited ring fill inside its outer boundary (keep originals %s)', async (keep) => {
+    const { serializeProject, deserializeProject } = await import('../libs/export/projectIO');
+    const doc = gardenDoc();
+    const outer = circle('outer', 200, 150, 40);
+    const inner = circle('inner', 200, 150, 39.96);
+    doc.entities = [outer, inner];
+    const mixed = apply(doc, finishPickedBoolean('REGION', doc, [inner.id], keep));
+    let active = apply(mixed, startCommand('GRADIENT', mixed, new Set(mixed.entities.map((e) => e.id))));
+    const original = active.entities.find((e) => e.type === 'gradient')!;
+    for (const x of [250, 310, 200]) {
+      active = syncAssociativeHatches({ ...active, entities: active.entities.map((e) => e.id === outer.id ? { ...outer, center: { x, y: 150 } } : e) });
+      const gradient = active.entities.find((e) => e.type === 'gradient')!;
+      expect(pointInLoops({ x: 200, y: 150 }, gradient.loops)).toBe(false);
+      expect(pointInLoops({ x: x + 20, y: 150 }, gradient.loops)).toBe(x !== 200);
+      if (x === 250) {
+        expect(pointInLoops({ x: 225, y: 150 }, gradient.loops)).toBe(false);
+        active = deserializeProject(serializeProject(active));
+      }
+    }
+    const restored = active.entities.find((e) => e.type === 'gradient')!;
+    expect(restored.loops.map((loop) => loop.length)).toEqual(original.loops.map((loop) => loop.length));
+    expect(restored.associativeIds).toEqual(original.associativeIds);
+  });
+
+  it.each([false, true])('selects a tight ring at either canvas point (keep originals %s)', (keep) => {
+    const doc = gardenDoc();
+    const inner = circle('inner', 200, 150, 39.96);
+    doc.entities = [circle('outer', 200, 150, 40), inner];
+    doc.blocks = { T: tileBlock('T', 4, 4) };
+    const mixed = apply(doc, finishPickedBoolean('REGION', doc, [inner.id], keep));
+    for (const point of [{ x: 239.98, y: 150 }, { x: 239.931842, y: 151.961726 }]) {
+      const gradientState = startCommand('GRADIENT', mixed, new Set()).nextState!;
+      const ghost = computeCommandPreview(gradientState, point, mixed).entities.find((e) => e.type === 'gradient');
+      const filled = apply(mixed, handleCommandPoint(gradientState, point, mixed, 0.004));
+      const gradient = filled.entities.find((e) => e.type === 'gradient')!;
+      expect(gradient?.loops).toHaveLength(2);
+      expect(pointInLoops(point, gradient.loops)).toBe(true);
+      expect(pointInLoops({ x: 200, y: 150 }, gradient.loops)).toBe(false);
+      expect(ghost?.loops).toEqual(gradient.loops);
+      const hatchState = createSuperHatchFillState(mixed, { ...DEFAULT_SUPERHATCH_OPTIONS, items: ['T'] });
+      const preview = computeCommandPreview(hatchState, point, mixed).entities.filter((e) => e.type === 'insert');
+      const tiled = apply(mixed, handleCommandPoint(hatchState, point, mixed, 0.004));
+      const inserts = tiled.entities.filter((e) => e.type === 'insert');
+      expect(inserts.length).toBeGreaterThan(0);
+      expect(inserts.some((e) => Math.hypot(e.position.x - 200, e.position.y - 150) < 30)).toBe(false);
+      expect(preview.map((e) => e.clipPolygon)).toEqual(inserts.map((e) => e.clipPolygon));
+    }
+  });
+
+  it.each([false, true])('previews the hole in a wide ring (enclosing frame %s)', (frame) => {
+    const doc = gardenDoc();
+    doc.entities = [circle('outer', 200, 150, 40), circle('inner', 200, 150, 20)];
+    if (frame) doc.entities.push(rect('frame', 0, 0, 400, 300));
+    doc.blocks = { T: tileBlock('T', 4, 4) };
+    const mixed = apply(doc, finishPickedBoolean('REGION', doc, ['inner'], false));
+    const point = { x: 230, y: 150 };
+    const center = { x: 200, y: 150 };
+    const gradientState = startCommand('GRADIENT', mixed, new Set()).nextState!;
+    const ghost = computeCommandPreview(gradientState, point, mixed).entities.find((e) => e.type === 'gradient');
+    const gradient = apply(mixed, handleCommandPoint(gradientState, point, mixed, 0.004)).entities.find((e) => e.type === 'gradient');
+    expect(ghost?.loops).toHaveLength(2);
+    expect(pointInLoops(center, ghost!.loops)).toBe(false);
+    expect(ghost!.loops).toEqual(gradient?.loops);
+
+    const hatchState = createSuperHatchFillState(mixed, { ...DEFAULT_SUPERHATCH_OPTIONS, items: ['T'] });
+    const preview = computeCommandPreview(hatchState, point, mixed).entities.filter((e) => e.type === 'insert');
+    const inserts = apply(mixed, handleCommandPoint(hatchState, point, mixed, 0.004)).entities.filter((e) => e.type === 'insert');
+    expect(preview.length).toBeGreaterThan(0);
+    expect(preview.map((e) => e.position)).toEqual(inserts.map((e) => e.position));
+    expect(preview.some((e) => Math.hypot(e.position.x - center.x, e.position.y - center.y) < 14)).toBe(false);
+  });
+
+  it.each([
+    { segments: 64, hole: 30 }, { segments: 65, hole: 30 },
+    { segments: 256, hole: 30 }, { segments: 256, hole: 1 },
+  ])('keeps the R$hole cutout of a $segments-point DXF ring with a retained outer circle', async ({ segments, hole }) => {
+    const { writeDxf, parseDxf } = await import('@dxf/index');
+    const doc = gardenDoc();
+    const center = { x: 200, y: 150 };
+    const sample = (radius: number) => Array.from({ length: segments }, (_, i) => ({
+      x: center.x + radius * Math.cos(2 * Math.PI * i / segments),
+      y: center.y + radius * Math.sin(2 * Math.PI * i / segments),
+    }));
+    doc.entities = [
+      circle('original', center.x, center.y, 40),
+      { ...base, id: 'ring', type: 'region', loops: [sample(40), sample(hole).reverse()] },
+    ];
+    doc.blocks = { T: tileBlock('T', 4, 4) };
+    const reopened = parseDxf(writeDxf(doc), 'ring-with-original.dxf');
+    for (const hatchIslandMode of ['normal', 'outer', 'ignore'] as const) {
+      const mixed = { ...reopened, settings: { ...reopened.settings, hatchIslandMode } };
+      for (const point of [{ x: 239.98, y: 150 }, { x: 239.931842, y: 151.961726 }]) {
+        const area = detectFillArea(mixed, point);
+        expect(area.loops).toHaveLength(2);
+        expect(pointInLoops(center, area.loops!)).toBe(false);
+        expect('fromRegion' in area && area.fromRegion).toBe(true);
+        const gradientState = startCommand('GRADIENT', mixed, new Set()).nextState!;
+        const ghost = computeCommandPreview(gradientState, point, mixed).entities.find((e) => e.type === 'gradient');
+        const filled = apply(mixed, handleCommandPoint(gradientState, point, mixed, 0.004));
+        expect(ghost?.loops).toEqual(area.loops);
+        expect(filled.entities.find((e) => e.type === 'gradient')?.loops).toEqual(area.loops);
+
+        const hatchState = createSuperHatchFillState(mixed, { ...DEFAULT_SUPERHATCH_OPTIONS, items: ['T'] });
+        const preview = computeCommandPreview(hatchState, point, mixed).entities.filter((e) => e.type === 'insert');
+        const tiled = apply(mixed, handleCommandPoint(hatchState, point, mixed, 0.004));
+        const inserts = tiled.entities.filter((e) => e.type === 'insert');
+        expect(inserts.length).toBeGreaterThan(0);
+        expect(preview.map((e) => e.position)).toEqual(inserts.map((e) => e.position));
+        for (const insert of inserts) {
+          let tiles = resolveInsertEntities(insert, tiled);
+          if (insert.clipPolygon) tiles = clipEntitiesToPolygon(tiles, insert.clipPolygon, tiled);
+          for (const tile of tiles) {
+            if (tile.type !== 'polyline') continue;
+            expect(tile.vertices.every((p) => Math.hypot(p.x - center.x, p.y - center.y) > hole * 0.998)).toBe(true);
+          }
+        }
+      }
+      const edge = { x: center.x + 40.001, y: center.y };
+      const original = mixed.entities.find((e) => e.type === 'circle')!;
+      const edgeLoops = fillAreaOfShape(mixed, original, edge);
+      expect(edgeLoops).toHaveLength(2);
+      expect(pointInLoops(center, edgeLoops!)).toBe(false);
+      const edgeState = createSuperHatchFillState(mixed, { ...DEFAULT_SUPERHATCH_OPTIONS, items: ['T'] });
+      const tiled = apply(mixed, handleCommandPoint(edgeState, edge, mixed, 0.004));
+      const onEdge = tiled.entities.filter((e) => e.type === 'insert');
+      const inside = apply(mixed, handleCommandPoint(edgeState, { x: 239.98, y: 150 }, mixed, 0.004));
+      expect(onEdge.map((e) => e.clipPolygon)).toEqual(inside.entities.filter((e) => e.type === 'insert').map((e) => e.clipPolygon));
+    }
+  });
+
+  it.each([
+    { radius: 40, pilot: 1, bolt: 5 }, { radius: 500, pilot: 15, bolt: 20 },
+  ])('preserves both holes after SUBTRACT from a retained R$radius circle', ({ radius, pilot, bolt }) => {
+    const doc = createBlankDocument('flange', 'mm');
+    doc.entities = [circle('flange', 0, 0, radius), circle('pilot', 0, 0, pilot)];
+    doc.blocks = { T: tileBlock('T', radius / 10, radius / 10) };
+    const converted = apply(doc, finishPickedBoolean('REGION', doc, ['flange'], true));
+    const ring = converted.entities.find((e) => e.type === 'region')!;
+    const cut = apply(converted, finishPickedBoolean('SUBTRACT', converted, [ring.id, 'pilot']));
+    const boltCenter = { x: radius / 2, y: 0 };
+    const entities = [...cut.entities, circle('bolt', boltCenter.x, boltCenter.y, bolt)];
+    for (const hatchIslandMode of ['normal', 'outer', 'ignore'] as const) {
+      const current = { ...cut, entities, settings: { ...cut.settings, hatchIslandMode } };
+      const angle = Math.PI / 64;
+      for (const point of [{ x: -radius / 2, y: 0 }, { x: (radius - 0.02) * Math.cos(angle), y: (radius - 0.02) * Math.sin(angle) }]) {
+        const area = detectFillArea(current, point);
+        expect(area.loops).toHaveLength(hatchIslandMode === 'ignore' ? 2 : 3);
+        expect(pointInLoops({ x: 0, y: 0 }, area.loops!)).toBe(false);
+        expect(pointInLoops(boltCenter, area.loops!)).toBe(hatchIslandMode === 'ignore');
+        const gradient = startCommand('GRADIENT', current, new Set()).nextState!;
+        expect(computeCommandPreview(gradient, point, current).entities.find((e) => e.type === 'gradient')?.loops).toEqual(area.loops);
+        const hatch = startCommand('HATCH', current, new Set()).nextState!;
+        const hatched = apply(current, handleCommandPoint(hatch, point, current, 0.004));
+        expect(hatched.entities.find((e) => e.type === 'hatch')?.loops).toEqual(area.loops);
+        const superHatch = createSuperHatchFillState(current, { ...DEFAULT_SUPERHATCH_OPTIONS, items: ['T'] });
+        const inside = apply(current, handleCommandPoint(superHatch, point, current, 0.004));
+        const onEdge = apply(current, handleCommandPoint(superHatch, { x: radius + 0.001, y: 0 }, current, 0.004));
+        const inserts = inside.entities.filter((e) => e.type === 'insert');
+        expect(inserts.length).toBeGreaterThan(0);
+        expect(inserts.map((e) => e.clipPolygon))
+          .toEqual(onEdge.entities.filter((e) => e.type === 'insert').map((e) => e.clipPolygon));
+      }
+    }
+  });
+
+  it.each([65, 256])('keeps the larger cutout in a %i-point REGION in both selection orders', (segments) => {
+    const doc = createBlankDocument('coincident circles', 'mm');
+    doc.blocks = { T: tileBlock('T', 4, 4) };
+    const outer = circle('outer', 0, 0, 40);
+    const sample = (radius: number, phase = 0) => Array.from({ length: segments }, (_, i) => {
+      const angle = phase + 2 * Math.PI * i / segments;
+      return { x: radius * Math.cos(angle), y: radius * Math.sin(angle) };
+    });
+    const small: CadEntity = { ...base, id: 'small', type: 'region', loops: [sample(40, 0.013), sample(1).reverse()] };
+    const large: CadEntity = { ...base, id: 'large', type: 'region', loops: [sample(40, 0.015), sample(6).reverse()] };
+    const options = { ...DEFAULT_SUPERHATCH_OPTIONS, items: ['T'] };
+    const edgePick = { x: 40.001, y: 0 };
+    const cutout = { x: 3, y: 0 };
+    const material = { x: 7, y: 0 };
+    for (const entities of [[outer, small, large], [outer, large, small], [small, large], [large, small]]) {
+      const current = { ...doc, entities };
+      const pick = { x: entities.includes(outer) ? 39.999 : 30, y: 0 };
+      const inside = detectFillArea(current, pick).loops!;
+      for (const shape of entities) expect(fillAreaOfShape(current, shape, edgePick)).toEqual(inside);
+      expect(pointInLoops(cutout, inside)).toBe(false);
+      expect(pointInLoops(material, inside)).toBe(true);
+      const selection = new Set(entities.map(({ id }) => id));
+      for (const [command, type] of [['HATCH', 'hatch'], ['GRADIENT', 'gradient']] as const) {
+        const selected = startCommand(command, current, selection);
+        const started = startCommand(command, current, new Set()).nextState!;
+        for (const result of [selected, handleCommandPoint(started, pick, current, 0.1)]) {
+          const fill = apply(current, result).entities.find((e) => e.type === 'hatch' || e.type === 'gradient');
+          expect(result.pushUndo).toBe(true);
+          expect(fill?.type).toBe(type);
+          expect(fill?.loops).toEqual(inside);
+        }
+      }
+      const [area] = groupSelectedFillAreas(entities);
+      const superHatch = createSuperHatchFillState(current, options);
+      const inserts = apply(current, applySuperHatchFill(current, area, options, {})).entities.filter((e) => e.type === 'insert');
+      expect(pointInLoops(cutout, area)).toBe(false);
+      expect(inserts.length).toBeGreaterThan(0);
+      for (const point of [pick, edgePick]) {
+        const placed = apply(current, handleCommandPoint(superHatch, point, current, 0.1)).entities.filter((e) => e.type === 'insert');
+        expect(placed.map((e) => e.clipPolygon)).toEqual(inserts.map((e) => e.clipPolygon));
+      }
+    }
+  });
+
+  it('uses the straight edges of a 64-sided REGION and its 64-sided cutout for point picks', async () => {
+    const { parseDxf, writeDxf } = await import('@dxf/index');
+    const at = (radius: number, angle: number) => ({ x: radius * Math.cos(angle), y: radius * Math.sin(angle) });
+    const polygon = (id: string, radius: number): CadEntity => ({
+      ...base, id, type: 'polyline', closed: true,
+      vertices: Array.from({ length: 64 }, (_, i) => at(radius, i * Math.PI / 32)),
+    });
+    const doc = createBlankDocument('faceted region', 'mm');
+    doc.entities = [polygon('outer', 5000)];
+    const region = apply(doc, finishPickedBoolean('REGION', doc, ['outer']));
+    const outside = at(4997, Math.PI / 64);
+    const inside = at(4990, Math.PI / 64);
+    const cutter = polygon('cutter', 4000);
+    const plate = { ...region, entities: [...region.entities, cutter] };
+    const cut = apply(plate, finishPickedBoolean('SUBTRACT', plate, plate.entities.map((e) => e.id)));
+    const cases = [
+      { source: region, point: outside, covered: false },
+      { source: region, point: inside, covered: true },
+      { source: cut, point: at(3997, Math.PI / 64), covered: true },
+      { source: cut, point: at(3990, Math.PI / 64), covered: false },
+      {
+        source: { ...cut, entities: [...cut.entities, circle('bolt', 3830, 0, 20)] },
+        point: at(3997, Math.PI / 64),
+        covered: true,
+      },
+    ];
+    for (const { source, point, covered } of cases) {
+      const reopened = parseDxf(writeDxf(source), 'faceted.dxf');
+      const outline = reopened.entities.find((e) => e.type === 'region')!;
+      expect(pointInLoops(point, outline.loops)).toBe(covered);
+      for (const command of ['HATCH', 'GRADIENT'] as const) {
+        resetFillAreaHoverCache();
+        const started = startCommand(command, reopened, new Set()).nextState!;
+        const ghost = computeCommandPreview(started, point, reopened).entities.length > 0;
+        const result = handleCommandPoint(started, point, reopened, 0.01);
+        const fill = apply(reopened, result).entities.find((e) => e.type === 'hatch' || e.type === 'gradient');
+        const label = `${command} at (${point.x.toFixed(3)}, ${point.y.toFixed(3)})`;
+        expect(ghost, `${label} preview`).toBe(covered);
+        expect(Boolean(fill), `${label} commit`).toBe(covered);
+        if (fill) expect(pointInLoops(point, fill.loops)).toBe(true);
+      }
+    }
+  });
+
+  it('keeps both straight boundaries of a narrow REGION ring when filling or exporting it', async () => {
+    const { parseDxf, writeDxf } = await import('@dxf/index');
+    const pointAt = (radius: number, angle: number) => ({ x: radius * Math.cos(angle), y: radius * Math.sin(angle) });
+    const polygon = (id: string, radius: number): CadEntity => ({
+      ...base, id, type: 'polyline', closed: true,
+      vertices: Array.from({ length: 64 }, (_, i) => pointAt(radius, i * Math.PI / 32)),
+    });
+    const doc = createBlankDocument('straight ring', 'mm');
+    doc.entities = [polygon('outer', 5000)];
+    const region = apply(doc, finishPickedBoolean('REGION', doc, ['outer']));
+    const source = { ...region, entities: [...region.entities, polygon('cutout', 4995)] };
+    const cut = apply(source, finishPickedBoolean('SUBTRACT', source, source.entities.map((e) => e.id)));
+    const reopened = parseDxf(writeDxf(cut), 'straight-ring.dxf');
+    const [outline] = reopened.entities.filter((e) => e.type === 'region');
+    const material = pointAt(4991, Math.PI / 64);
+    const outside = pointAt(4997, Math.PI / 64);
+    expect(outline.loops.map((loop) => loop.length)).toEqual([64, 64]);
+    expect(pointInLoops(material, outline.loops)).toBe(true);
+    expect(pointInLoops(outside, outline.loops)).toBe(false);
+    for (const hatchIslandMode of ['normal', 'outer', 'ignore'] as const) {
+      const current = { ...reopened, settings: { ...reopened.settings, hatchIslandMode } };
+      for (const command of ['HATCH', 'GRADIENT'] as const) {
+        const started = startCommand(command, current, new Set()).nextState!;
+        resetFillAreaHoverCache();
+        expect(computeCommandPreview(started, material, current).entities.length).toBeGreaterThan(0);
+        resetFillAreaHoverCache();
+        expect(computeCommandPreview(started, outside, current).entities).toHaveLength(0);
+        expect(handleCommandPoint(started, outside, current, 0.01).pushUndo).not.toBe(true);
+        for (const result of [
+          handleCommandPoint(started, material, current, 0.01),
+          handleCommandPoint(started, pointAt(4997, 0), current, 0.01),
+          startCommand(command, current, new Set([outline.id])),
+        ]) {
+          expect(result.pushUndo).toBe(true);
+          const exported = parseDxf(writeDxf(apply(current, result)), 'straight-ring-fill.dxf');
+          const fill = exported.entities.find((e) => e.type === 'hatch' || e.type === 'gradient')!;
+          expect(fill.loops.map((loop) => loop.length)).toEqual([64, 64]);
+          expect(pointInLoops(material, fill.loops)).toBe(true);
+          expect(pointInLoops(outside, fill.loops)).toBe(false);
+        }
+      }
+    }
+    const [ringArea] = groupSelectedFillAreas([outline, circle('distant', 11000, 0, 40)]);
+    expect(ringArea.map((loop) => loop.length)).toEqual([64, 64]);
+  });
+
+  it.each([
+    { segments: 64, inner: 4995, islandCenter: { x: 0, y: 0 }, radius: 4803, gap: { x: 4900, y: 0 } },
+    { segments: 64, inner: 4995, islandCenter: { x: 0, y: 0 }, radius: 4950, gap: { x: 4980, y: 0 } },
+    { segments: 64, inner: 4995, islandCenter: { x: 4982.441193506692, y: 244.77163999860838 }, radius: 0.25, gap: { x: 0, y: 0 } },
+    { segments: 256, inner: 4999.7, islandCenter: { x: 0, y: 0 }, radius: 4987.8, gap: { x: 4993, y: 0 } },
+  ])('keeps the explicit $segments-point ring and the separate R$radius island', async ({ segments, inner, islandCenter, radius, gap }) => {
+    const { parseDxf, writeDxf } = await import('@dxf/index');
+    const at = (r: number, angle: number) => ({ x: r * Math.cos(angle), y: r * Math.sin(angle) });
+    const polygon = (id: string, r: number): CadEntity => ({
+      ...base, id, type: 'polyline', closed: true,
+      vertices: Array.from({ length: segments }, (_, i) => at(r, i * 2 * Math.PI / segments)),
+    });
+    const doc = createBlankDocument('ring with separate island', 'mm');
+    doc.entities = segments === 64
+      ? [polygon('outer', 5000), polygon('inner', inner)]
+      : [circle('outer', 0, 0, 5000), circle('inner', 0, 0, inner)];
+    const cut = apply(doc, finishPickedBoolean('SUBTRACT', doc, ['outer', 'inner']));
+    const reopened = parseDxf(writeDxf({ ...cut, entities: [...cut.entities, circle('island', islandCenter.x, islandCenter.y, radius)] }), 'ring-with-island.dxf');
+    const angle = Math.PI / segments;
+    const chordRadius = 5000 * Math.cos(angle);
+    const material = at((5000 + inner) * Math.cos(angle) / 2, angle);
+    const outside = at((chordRadius + 5000) / 2, angle);
+    for (const command of ['HATCH', 'GRADIENT'] as const) {
+      const started = startCommand(command, reopened, new Set()).nextState!;
+      resetFillAreaHoverCache();
+      expect(computeCommandPreview(started, material, reopened).entities.length).toBeGreaterThan(0);
+      for (const result of [
+        handleCommandPoint(started, material, reopened, 0.01),
+        handleCommandPoint(started, at((5000 + inner) / 2, 0), reopened, 0.01),
+        startCommand(command, reopened, new Set(reopened.entities.map((entity) => entity.id))),
+      ]) {
+        expect(result.pushUndo).toBe(true);
+        const exported = parseDxf(writeDxf(apply(reopened, result)), 'ring-with-island-fill.dxf');
+        const fill = exported.entities.find((e) => e.type === 'hatch' || e.type === 'gradient')!;
+        expect(fill.loops.map((loop) => loop.length)).toEqual([segments, segments, 64]);
+        expect(pointInLoops(material, fill.loops)).toBe(true);
+        expect(pointInLoops(outside, fill.loops)).toBe(false);
+        expect(pointInLoops(gap, fill.loops)).toBe(false);
+        expect(pointInLoops(islandCenter, fill.loops)).toBe(true);
+      }
+    }
+  });
+
+  it('covers the pick between the retained native circle and the coincident REGION chords', async () => {
+    const { parseDxf, writeDxf } = await import('@dxf/index');
+    const doc = createBlankDocument('retained circle', 'mm');
+    const retained = circle('outer', 200, 150, 40);
+    const sample = (radius: number, phase = 0) => Array.from({ length: 65 }, (_, i) => {
+      const a = phase + 2 * Math.PI * i / 65;
+      return { x: 200 + radius * Math.cos(a), y: 150 + radius * Math.sin(a) };
+    });
+    const small = { ...base, id: 'small', type: 'region' as const, loops: [sample(40, 0.013), sample(1).reverse()] };
+    const large = { ...base, id: 'large', type: 'region' as const, loops: [sample(40, 0.015), sample(6).reverse()] };
+    const pick = { x: 239.921854, y: 151.961235 };
+    const phasePick = { x: 239.9949882241621, y: 150.4908369883522 };
+    const nearEdge = { x: 200 + 39.99995 * Math.cos(Math.PI / 256), y: 150 - 39.99995 * Math.sin(Math.PI / 256) };
+    const cutout = { x: 203, y: 150 };
+    expect(pointInLoops(pick, small.loops)).toBe(false);
+    expect(pointInLoops(pick, large.loops)).toBe(false);
+    for (const entities of [[retained, small, large], [retained, large, small]]) {
+      const current = parseDxf(writeDxf({ ...doc, entities }), 'coincident-circles.dxf');
+      for (const command of ['HATCH', 'GRADIENT'] as const) {
+        for (const point of [pick, phasePick, nearEdge]) {
+          const started = startCommand(command, current, new Set()).nextState!;
+          resetFillAreaHoverCache();
+          const preview = computeCommandPreview(started, point, current).entities;
+          expect(preview.length).toBeGreaterThan(0);
+          const result = handleCommandPoint(started, point, current, 0.01);
+          expect(result.pushUndo).toBe(true);
+          const exported = parseDxf(writeDxf(apply(current, result)), 'coincident-fill.dxf');
+          const fill = exported.entities.find((e) => e.type === 'hatch' || e.type === 'gradient')!;
+          expect(fill.loops).toHaveLength(2);
+          expect(pointInLoops(point, fill.loops)).toBe(true);
+          expect(pointInLoops({ x: 230, y: 150 }, fill.loops)).toBe(true);
+          expect(pointInLoops(cutout, fill.loops)).toBe(false);
+        }
+      }
+    }
+  });
+
+  it.each([false, true])('keeps a circle beyond a straight REGION edge separate (cutout %s)', async (cutout) => {
+    const { parseDxf, writeDxf } = await import('@dxf/index');
+    const at = (r: number, angle: number) => ({ x: r * Math.cos(angle), y: r * Math.sin(angle) });
+    const sample = (r: number) => Array.from({ length: 64 }, (_, i) => at(r, i * Math.PI / 32));
+    const doc = createBlankDocument('disjoint disk beyond straight edge', 'mm');
+    const diskCenter = at(4997, Math.PI / 64);
+    doc.entities = [
+      { ...base, id: 'region', type: 'region', loops: cutout ? [sample(5000), sample(4995).reverse()] : [sample(5000)] },
+      circle('disk', diskCenter.x, diskCenter.y, 0.25),
+    ];
+    const reopened = parseDxf(writeDxf(doc), 'disjoint-disk.dxf');
+    const material = at(4991, Math.PI / 64);
+    const gap = at(4997, Math.PI / 64 + 0.001);
+    const areas = groupSelectedFillAreas(reopened.entities);
+    expect(areas).toHaveLength(2);
+    expect(areas.flat().every((loop) => loop.length === 64)).toBe(true);
+    expect(areas.some((area) => pointInLoops(material, area) && !pointInLoops(diskCenter, area))).toBe(true);
+    expect(areas.some((area) => pointInLoops(diskCenter, area) && !pointInLoops(material, area))).toBe(true);
+    for (const command of ['HATCH', 'GRADIENT'] as const) {
+      const result = startCommand(command, reopened, new Set(reopened.entities.map((entity) => entity.id)));
+      expect(result.pushUndo).toBe(true);
+      const exported = parseDxf(writeDxf(apply(reopened, result)), 'disjoint-disk-fill.dxf');
+      const fill = exported.entities.find((e) => e.type === 'hatch' || e.type === 'gradient')!;
+      expect(fill.loops).toHaveLength(cutout ? 3 : 2);
+      expect(pointInLoops(material, fill.loops)).toBe(true);
+      expect(pointInLoops(diskCenter, fill.loops)).toBe(true);
+      expect(pointInLoops(gap, fill.loops)).toBe(false);
+    }
+  });
+
+  it.each([4800, 3830])('preserves the straight REGION outline with an interior bolt at X=%i', async (boltX) => {
+    const { parseDxf, writeDxf } = await import('@dxf/index');
+    const at = (r: number, angle: number) => ({ x: r * Math.cos(angle), y: r * Math.sin(angle) });
+    const doc = createBlankDocument('faceted plate with bolt', 'mm');
+    const polygon: CadEntity = { ...base, id: 'plate', type: 'polyline', closed: true,
+      vertices: Array.from({ length: 64 }, (_, i) => at(5000, i * Math.PI / 32)) };
+    doc.entities = [polygon];
+    const region = apply(doc, finishPickedBoolean('REGION', doc, [polygon.id]));
+    const reopened = parseDxf(writeDxf({ ...region, entities: [...region.entities, circle('bolt', boltX, 0, 20)] }), 'faceted-plate.dxf');
+    const material = at(4991, Math.PI / 64);
+    const outside = at(4997, Math.PI / 64);
+    const opposite = at(4997, Math.PI + Math.PI / 64);
+    for (const command of ['HATCH', 'GRADIENT'] as const) {
+      const started = startCommand(command, reopened, new Set()).nextState!;
+      resetFillAreaHoverCache();
+      expect(computeCommandPreview(started, outside, reopened).entities).toHaveLength(0);
+      for (const result of [
+        handleCommandPoint(started, material, reopened, 0.01),
+        startCommand(command, reopened, new Set(reopened.entities.map((entity) => entity.id))),
+      ]) {
+        expect(result.pushUndo).toBe(true);
+        const exported = parseDxf(writeDxf(apply(reopened, result)), 'faceted-plate-fill.dxf');
+        const fill = exported.entities.find((e) => e.type === 'hatch' || e.type === 'gradient')!;
+        expect(fill.loops.map((loop) => loop.length)).toEqual([64, 64]);
+        expect(pointInLoops(material, fill.loops)).toBe(true);
+        expect(pointInLoops(outside, fill.loops)).toBe(false);
+        expect(pointInLoops(opposite, fill.loops)).toBe(false);
+        expect(pointInLoops({ x: boltX, y: 0 }, fill.loops)).toBe(false);
+      }
+    }
+  });
+
+  it('keeps a bolt crossing one straight cutout edge from rounding the rest of the cutout', async () => {
+    const { parseDxf, writeDxf } = await import('@dxf/index');
+    const at = (r: number, angle: number) => ({ x: r * Math.cos(angle), y: r * Math.sin(angle) });
+    const sample = (r: number) => Array.from({ length: 64 }, (_, i) => at(r, i * Math.PI / 32));
+    const angle = Math.PI / 64;
+    const bolt = at(3979, angle);
+    const doc = createBlankDocument('faceted cutout with a nearby bolt', 'mm');
+    doc.entities = [
+      { ...base, id: 'plate', type: 'region', loops: [sample(5000), sample(4000).reverse()] },
+      circle('bolt', bolt.x, bolt.y, 20),
+    ];
+    const reopened = parseDxf(writeDxf(doc), 'faceted-cutout.dxf');
+    const material = at(3997, angle + 0.02);
+    for (const command of ['HATCH', 'GRADIENT'] as const) {
+      const started = startCommand(command, reopened, new Set()).nextState!;
+      const click = handleCommandPoint(started, { x: 4500, y: 0 }, reopened, 0.01);
+      for (const result of [
+        click,
+        startCommand(command, reopened, new Set(reopened.entities.map((entity) => entity.id))),
+      ]) {
+        expect(result.pushUndo).toBe(true);
+        const exported = parseDxf(writeDxf(apply(reopened, result)), 'faceted-cutout-fill.dxf');
+        const fill = exported.entities.find((e) => e.type === 'hatch' || e.type === 'gradient')!;
+        expect(fill.loops).toHaveLength(2);
+        if (result === click) expect(fill.loops.map((loop) => loop.length)).toEqual([64, 64]);
+        expect(pointInLoops(material, fill.loops)).toBe(true);
+        expect(pointInLoops({ x: 0, y: 0 }, fill.loops)).toBe(false);
+        expect(pointInLoops(bolt, fill.loops)).toBe(false);
+      }
+    }
+  });
+
+  it.each([false, true])('keeps a disk crossing one straight REGION edge from becoming a hole (cutout %s)', async (cutout) => {
+    const { parseDxf, writeDxf } = await import('@dxf/index');
+    const at = (r: number, angle: number) => ({ x: r * Math.cos(angle), y: r * Math.sin(angle) });
+    const sample = (r: number) => Array.from({ length: 64 }, (_, i) => at(r, i * Math.PI / 32));
+    const angle = Math.PI / 64;
+    const bolt = at(4994, angle);
+    const doc = createBlankDocument('faceted plate with a disk crossing one edge', 'mm');
+    doc.entities = [
+      { ...base, id: 'plate', type: 'region', loops: cutout ? [sample(5000), sample(4995).reverse()] : [sample(5000)] },
+      circle('bolt', bolt.x, bolt.y, 0.25),
+    ];
+    const reopened = parseDxf(writeDxf(doc), 'faceted-edge.dxf');
+    const pick = at(4991, angle);
+    const material = at(4993.9, angle);
+    const overhang = at(4994.1, angle);
+    const gap = at(4997, angle + 0.01);
+    for (const command of ['HATCH', 'GRADIENT'] as const) {
+      const started = startCommand(command, reopened, new Set()).nextState!;
+      const click = handleCommandPoint(started, pick, reopened, 0.01);
+      const selection = startCommand(command, reopened, new Set(reopened.entities.map((entity) => entity.id)));
+      for (const result of [click, selection]) {
+        expect(result.pushUndo).toBe(true);
+        const exported = parseDxf(writeDxf(apply(reopened, result)), 'faceted-edge-fill.dxf');
+        const fill = exported.entities.find((e) => e.type === 'hatch' || e.type === 'gradient')!;
+        expect(fill.loops).toHaveLength(cutout ? 2 : 1);
+        expect(pointInLoops(material, fill.loops)).toBe(true);
+        expect(pointInLoops(overhang, fill.loops)).toBe(result === selection);
+        expect(pointInLoops(gap, fill.loops)).toBe(false);
+      }
+    }
+  });
+
+  it.each([
+    { tangentTo: 'solid outer', hasHole: false, chordRadius: 100, expectedCenter: false },
+    { tangentTo: 'ring outer', hasHole: true, chordRadius: 100, expectedCenter: false },
+    { tangentTo: 'ring cutout', hasHole: true, chordRadius: 70, expectedCenter: true },
+  ])('keeps fill parity at internal tangency to the middle of a $tangentTo chord', async ({ hasHole, chordRadius, expectedCenter }) => {
+    const { parseDxf, writeDxf } = await import('@dxf/index');
+    const angle = Math.PI / 64;
+    const sample = (radius: number) => Array.from({ length: 64 }, (_, i) => ({
+      x: radius * Math.cos(angle + i * 2 * angle), y: radius * Math.sin(angle + i * 2 * angle),
+    }));
+    const doc = createBlankDocument('region tangent to a circle', 'mm');
+    const region = { ...base, id: 'plate', type: 'region' as const, loops: hasHole ? [sample(100), sample(70).reverse()] : [sample(100)] };
+    const radius = 1.25;
+    const center = { x: chordRadius * Math.cos(angle) - radius, y: 0 };
+    const tangent = circle('tangent', center.x, center.y, radius);
+    const material = { x: 85, y: 0 };
+    const outside = { x: 100 * Math.cos(angle) + 0.01, y: 2.5 };
+    for (const entities of [[region, tangent], [tangent, region]]) {
+      const current = parseDxf(writeDxf({ ...doc, entities }), 'tangent-chord.dxf');
+      for (const command of ['HATCH', 'GRADIENT'] as const) {
+        const started = startCommand(command, current, new Set()).nextState!;
+        resetFillAreaHoverCache();
+        for (const result of [
+          handleCommandPoint(started, material, current, 0.01),
+          startCommand(command, current, new Set(current.entities.map((entity) => entity.id))),
+        ]) {
+          expect(result.pushUndo).toBe(true);
+          const exported = parseDxf(writeDxf(apply(current, result)), 'tangent-fill.dxf');
+          const fill = exported.entities.find((e) => e.type === 'hatch' || e.type === 'gradient')!;
+          expect(fill.loops.map((loop) => loop.length)).toEqual(hasHole ? [64, 64, 64] : [64, 64]);
+          expect(pointInLoops(center, fill.loops)).toBe(expectedCenter);
+          expect(pointInLoops(material, fill.loops)).toBe(true);
+          expect(pointInLoops(outside, fill.loops)).toBe(false);
+        }
+      }
+    }
+  });
+
+  it.each([
+    { size: 0.3, centerX: 0.2, radius: 0.1 },
+    { size: 199.759091241, centerX: 198.459091241, radius: 1.3 },
+    { size: 100 / 3, centerX: 50 / 3, radius: 50 / 3 },
+  ])('preserves a tangent hole when decimal addition exceeds its host bounds ($size, $radius)', async ({ size, centerX, radius }) => {
+    const { parseDxf, writeDxf } = await import('@dxf/index');
+    const doc = createBlankDocument('decimal tangent', 'mm');
+    const region = { ...base, id: 'plate', type: 'region' as const, loops: [[
+      { x: 0, y: 0 }, { x: size, y: 0 }, { x: size, y: size }, { x: 0, y: size },
+    ]] };
+    const center = { x: centerX, y: size / 2 };
+    const tangent = circle('tangent', center.x, center.y, radius);
+    const material = { x: size / 12, y: size / 12 };
+    for (const entities of [[region, tangent], [tangent, region]]) {
+      const documents = [{ ...doc, entities }, parseDxf(writeDxf({ ...doc, entities }), 'decimal-tangent.dxf')];
+      const variants = documents.flatMap((current) => (['normal', 'outer'] as const).map((hatchIslandMode) => ({
+        ...current, settings: { ...current.settings, hatchIslandMode },
+      })));
+      for (const current of variants) {
+        const areas = groupSelectedFillAreas(current.entities);
+        expect(areas).toHaveLength(1);
+        expect(areas[0].map((loop) => loop.length)).toEqual([4, 64]);
+        expect(countSelectedHoles(current.entities, areas)).toBe(1);
+        resetFillAreaHoverCache();
+        const hovered = hoverFillArea(current, material)!;
+        expect(hovered).toHaveLength(2);
+        expect(pointInLoops(center, hovered)).toBe(false);
+        for (const command of ['HATCH', 'GRADIENT'] as const) {
+          const started = startCommand(command, current, new Set()).nextState!;
+          for (const result of [
+            handleCommandPoint(started, material, current, 0.01),
+            startCommand(command, current, new Set(current.entities.map((entity) => entity.id))),
+          ]) {
+            expect(result.pushUndo).toBe(true);
+            const exported = parseDxf(writeDxf(apply(current, result)), 'decimal-tangent-fill.dxf');
+            const fill = exported.entities.find((e) => e.type === 'hatch' || e.type === 'gradient')!;
+            expect(fill.loops.map((loop) => loop.length)).toEqual([4, 64]);
+            expect(pointInLoops(material, fill.loops)).toBe(true);
+            expect(pointInLoops(center, fill.loops)).toBe(false);
+          }
+        }
+      }
+    }
+  });
+
+  it.each([false, true])('tiles a fraction-sized plate once around its tangent hole (island %s)', async (hasIsland) => {
+    const { parseDxf, writeDxf } = await import('@dxf/index');
+    const size = 100 / 3;
+    const radius = size / 2;
+    const center = { x: radius, y: radius };
+    const doc = createBlankDocument('selected plate with a tangent hole', 'mm');
+    doc.blocks = { TILE3: tileBlock('TILE3', 3, 3) };
+    const plate = { ...base, id: 'plate', type: 'region' as const, loops: [[
+      { x: 0, y: 0 }, { x: size, y: 0 }, { x: size, y: size }, { x: 0, y: size },
+    ]] };
+    const entities = [plate, circle('hole', center.x, center.y, radius)];
+    if (hasIsland) entities.push(circle('island', center.x, center.y, 5));
+    const options = { ...DEFAULT_SUPERHATCH_OPTIONS, items: ['TILE3'], spacingX: 0, spacingY: 0 };
+    for (const sources of [entities, [...entities].reverse()]) {
+      const current = parseDxf(writeDxf({ ...doc, entities: sources }), 'fraction-plate.dxf');
+      const areas = groupSelectedFillAreas(current.entities);
+      expect(areas).toHaveLength(hasIsland ? 2 : 1);
+      expect(countSelectedHoles(current.entities, areas)).toBe(1);
+      let tiled = current;
+      for (const area of areas) tiled = apply(tiled, applySuperHatchFill(tiled, area, options, {}));
+      const inserts = tiled.entities.filter((e): e is InsertEntity => e.type === 'insert');
+      expect(inserts.length).toBeGreaterThan(0);
+      expect(new Set(inserts.map((insert) => insert.groupId)).size).toBe(hasIsland ? 2 : 1);
+      // Disconnected clipped fragments can share a tile origin. Whole tiles must occur only once.
+      const whole = inserts.filter((insert) => !insert.clipPolygon);
+      expect(new Set(whole.map((insert) => `${insert.position.x},${insert.position.y}`)).size).toBe(whole.length);
+      for (const insert of inserts) {
+        let geometry = resolveInsertEntities(insert, tiled);
+        if (insert.clipPolygon) geometry = clipEntitiesToPolygon(geometry, insert.clipPolygon, tiled);
+        for (const entity of geometry) {
+          const points = entity.type === 'polyline' ? entity.vertices : entity.type === 'line' ? [entity.p1, entity.p2] : [];
+          for (let i = 0; i + 1 < points.length; i++) {
+            const midpoint = { x: (points[i].x + points[i + 1].x) / 2, y: (points[i].y + points[i + 1].y) / 2 };
+            const distance = Math.hypot(midpoint.x - center.x, midpoint.y - center.y);
+            expect(distance >= radius * Math.cos(Math.PI / 64) - 1e-6 || hasIsland && distance <= 5 + 1e-6).toBe(true);
+          }
+        }
+      }
+    }
+  });
+
+  it.each([
+    { boundary: 'outer', scale: 100, radius: 1.25, expectedCenter: false },
+    { boundary: 'outer', scale: 5000, radius: 1.25, expectedCenter: false },
+    { boundary: 'cutout island', scale: 100, radius: 1.25, expectedCenter: true },
+    { boundary: 'cutout island', scale: 5000, radius: 2, expectedCenter: true },
+    { boundary: 'cutout material', scale: 100, radius: 2, expectedCenter: false },
+    { boundary: 'cutout material', scale: 5000, radius: 1.25, expectedCenter: false },
+    { boundary: 'cutout material', scale: 200, radius: 0.3, expectedCenter: false },
+    { boundary: 'cutout island', scale: 500, radius: 0.7, expectedCenter: true },
+    { boundary: 'cutout material', scale: 100, radius: 7 / 9, expectedCenter: false },
+    { boundary: 'cutout island', scale: 10, radius: 2 / 3, expectedCenter: true },
+    { boundary: 'outer', scale: 100, radius: 7 / 9, expectedCenter: false },
+  ].flatMap((testCase) => [0, 5e6, 1e7].map((offset) => ({ ...testCase, offset }))))('preserves rotated $boundary tangencies after DXF rounding (R$scale, r$radius, offset $offset)', async ({ boundary, scale, radius, expectedCenter, offset }) => {
+    const { parseDxf, writeDxf } = await import('@dxf/index');
+    const doc = createBlankDocument('rotated tangent', 'mm');
+    for (const orientation of [0, 2, 8, 11, 16, 32]) {
+      const angle = orientation * Math.PI / 32;
+      const sample = (r: number) => Array.from({ length: 64 }, (_, i) => ({
+        x: offset + r * Math.cos(angle - Math.PI / 64 + i * Math.PI / 32),
+        y: -offset + r * Math.sin(angle - Math.PI / 64 + i * Math.PI / 32),
+      }));
+      const hasCutout = boundary !== 'outer';
+      const region = { ...base, id: 'plate', type: 'region' as const,
+        loops: hasCutout ? [sample(scale), sample(scale * 0.7).reverse()] : [sample(scale)] };
+      const chordRadius = hasCutout ? scale * 0.7 : scale;
+      const centerRadius = chordRadius * Math.cos(Math.PI / 64) + (boundary === 'cutout material' ? radius : -radius);
+      const center = { x: offset + centerRadius * Math.cos(angle), y: -offset + centerRadius * Math.sin(angle) };
+      const tangent = circle('tangent', center.x, center.y, radius);
+      const material = { x: offset - 0.85 * scale * Math.cos(angle), y: -offset - 0.85 * scale * Math.sin(angle) };
+      const outside = { x: offset + (scale + 0.01) * Math.cos(angle), y: -offset + (scale + 0.01) * Math.sin(angle) };
+      for (const entities of [[region, tangent], [tangent, region]]) {
+        const current = parseDxf(writeDxf({ ...doc, entities }), 'rotated-tangent.dxf');
+        resetFillAreaHoverCache();
+        const hovered = hoverFillArea(current, material)!;
+        expect(hovered).toHaveLength(hasCutout ? 3 : 2);
+        expect(pointInLoops(center, hovered)).toBe(expectedCenter);
+        for (const command of ['HATCH', 'GRADIENT'] as const) {
+          const started = startCommand(command, current, new Set()).nextState!;
+          for (const result of [
+            handleCommandPoint(started, material, current, 0.01),
+            startCommand(command, current, new Set(current.entities.map((entity) => entity.id))),
+          ]) {
+            expect(result.pushUndo).toBe(true);
+            const exported = parseDxf(writeDxf(apply(current, result)), 'rotated-tangent-fill.dxf');
+            const fill = exported.entities.find((e) => e.type === 'hatch' || e.type === 'gradient')!;
+            expect(fill.loops.map((loop) => loop.length)).toEqual(hasCutout ? [64, 64, 64] : [64, 64]);
+            expect(pointInLoops(center, fill.loops)).toBe(expectedCenter);
+            expect(pointInLoops(material, fill.loops)).toBe(true);
+            expect(pointInLoops(outside, fill.loops)).toBe(false);
+          }
+        }
+      }
+    }
+  });
+
+  it('resolves equal-area cutouts on coincident regions consistently when the document order changes', () => {
+    const doc = createBlankDocument('equal cutouts', 'mm');
+    const sample = (x: number, radius: number) => Array.from({ length: 64 }, (_, i) => ({
+      x: x + radius * Math.cos(i * Math.PI / 32),
+      y: radius * Math.sin(i * Math.PI / 32),
+    }));
+    const left = { ...base, id: 'left', type: 'region' as const, loops: [sample(0, 40), sample(-7, 4)] };
+    const right = { ...base, id: 'right', type: 'region' as const, loops: [sample(0, 40), sample(7, 4)] };
+    for (const entities of [[left, right], [right, left]]) {
+      const current = { ...doc, entities };
+      const selected = groupSelectedFillAreas(entities)[0];
+      const inside = detectFillArea(current, { x: 30, y: 0 }).loops;
+      const edge = fillAreaOfShape(current, right, { x: 40.001, y: 0 });
+      expect(selected).toEqual(inside);
+      expect(edge).toEqual(inside);
+      expect(pointInLoops({ x: -7, y: 0 }, selected)).toBe(false);
+      expect(pointInLoops({ x: 7, y: 0 }, selected)).toBe(true);
+    }
+  });
+
+  it.each([
+    { excess: -0.001, keep: false }, { excess: -0.001, keep: true },
+    { excess: 0.001, keep: false }, { excess: 0.001, keep: true },
+  ])('distinguishes a $excess mm grazing crossing from clearance (keep originals $keep)', async ({ excess, keep }) => {
+    const doc = gardenDoc();
+    const plate = rect('plate', -100, -100, 200, 200);
+    if (plate.type !== 'polyline') throw new Error('Expected plate polyline');
+    const angle = Math.PI / 64;
+    const center = { x: (35 + excess) * Math.cos(angle), y: (35 + excess) * Math.sin(angle) };
+    const sample = (p: Point2D, r: number, n: number) => Array.from({ length: n }, (_, i) => ({
+      x: p.x + r * Math.cos(2 * Math.PI * i / n), y: p.y + r * Math.sin(2 * Math.PI * i / n),
+    }));
+    doc.entities = [
+      { ...base, id: 'legacy-plate', type: 'region', loops: [plate.vertices, sample({ x: 0, y: 0 }, 40, 256)] },
+      { ...base, id: 'candidate-region', type: 'region', loops: [sample(center, 5, 64)] },
+    ];
+    if (keep) doc.entities.push(circle('candidate', center.x, center.y, 5));
+    const { writeDxf, parseDxf } = await import('@dxf/index');
+    const reopened = parseDxf(writeDxf(doc), 'grazing.dxf');
+    const areas = groupSelectedFillAreas(reopened.entities);
+    expect(areas).toHaveLength(excess > 0 ? 1 : 2);
+    expect(areas.some((area) => pointInLoops(center, area))).toBe(excess < 0);
+  });
+
+  it('recognises a refined boundary with more than 512 samples on both canvas pick paths', () => {
+    const doc = gardenDoc();
+    const center = { x: 0, y: 0 };
+    const angle = 0.031;
+    const coarse = sampleArc({ center, radius: 2000, startAngle: angle, endAngle: angle + 2 * Math.PI }, 48).slice(0, -1);
+    const outer = { ...base, id: 'old-outer', type: 'region' as const, loops: [coarse] };
+    const inner = circle('inner', 0, 0, 1999.9);
+    doc.entities = [outer, inner];
+    const mixed = apply(doc, finishPickedBoolean('REGION', doc, [inner.id]));
+    const pick = { x: 1999.95 * Math.cos(angle), y: 1999.95 * Math.sin(angle) };
+    const edge = fillAreaOfShape(mixed, outer, pick);
+    const inside = detectFillArea(mixed, pick).loops;
+    for (const loops of [edge, inside]) {
+      expect(loops).toHaveLength(2);
+      expect(loops![0].length).toBeGreaterThan(512);
+      expect(pointInLoops(center, loops!)).toBe(false);
+    }
+  });
+
+  it('retains the fine gradient hole across repeated resizes after a metre DXF round-trip', async () => {
+    const { writeDxf, parseDxf } = await import('@dxf/index');
+    const doc = createBlankDocument('slab', 'm');
+    doc.entities = [rect('plate', -20, -20, 40, 40), circle('cutter', 1.2, 0.8, 0.05)];
+    const cut = apply(doc, finishPickedBoolean('SUBTRACT', doc, ['plate', 'cutter'], true));
+    let active = parseDxf(writeDxf(cut), 'small.dxf');
+    const cutter = active.entities.find((e) => e.type === 'circle')!;
+    active = apply(active, startCommand('GRADIENT', active, new Set(active.entities.map((e) => e.id))));
+    const gradient = active.entities.find((e) => e.type === 'gradient')!;
+    const holeIndex = gradient.associativeIds!.indexOf(cutter.id);
+    expect(holeIndex).toBeGreaterThanOrEqual(0);
+    for (const radius of [0.5, 0.6, 5, 6]) {
+      active = syncAssociativeHatches({ ...active, entities: active.entities.map((e) => e.id === cutter.id ? { ...cutter, radius } : e) });
+      const updated = active.entities.find((e) => e.type === 'gradient')!.loops[holeIndex];
+      expect(updated).toHaveLength(256);
+      expect(Math.max(...updated.map((p) => Math.abs(Math.hypot(p.x - 1.2, p.y - 0.8) - radius)))).toBeLessThan(1e-10);
+    }
+  });
+
+  it('updates a linked circle without replacing the finer gradient boundary with coarse chords', () => {
+    const doc = gardenDoc();
+    let cut = apply(doc, finishPickedBoolean('SUBTRACT', doc, ['terrace', 'tree'], true));
+    const island = circle('island', 200, 150, 39.96);
+    cut.entities.push(island);
+    cut = apply(cut, finishPickedBoolean('REGION', cut, [island.id]));
+    const picked = new Set(cut.entities.map((e) => e.id));
+    const filled = apply(cut, startCommand('GRADIENT', cut, picked));
+    const original = filled.entities.find((e) => e.type === 'gradient')!;
+    const holeIndex = original.associativeIds!.indexOf('tree');
+    expect(holeIndex).toBeGreaterThanOrEqual(0);
+    const resized = { ...filled, entities: filled.entities.map((e) => e.id === 'tree' ? { ...e, radius: 44 } : e) };
+    const updated = syncAssociativeHatches(resized).entities.find((e) => e.type === 'gradient')!;
+    expect(updated.loops[holeIndex]).toHaveLength(original.loops[holeIndex].length);
+    expect(Math.max(...updated.loops[holeIndex].map((p) => Math.hypot(p.x - 200, p.y - 150)))).toBeCloseTo(44, 8);
+    const angle = Math.PI / 64;
+    const rim = { x: 200 + 39.958 * Math.cos(angle), y: 150 + 39.958 * Math.sin(angle) };
+    expect(pointInLoops(rim, updated.loops)).toBe(true);
+  });
+
   it('REGION without a selection asks for shapes, then converts them on Enter', () => {
     let doc = gardenDoc();
     const start = startCommand('REGION', doc, new Set());
@@ -101,7 +1057,7 @@ describe('REGION & 2D booleans — verb-first, keep originals, clear messages', 
     st = handleCommandPoint(st, { x: 150, y: 50 }, doc, 3).nextState!;
     const res = handleCommandInput(st, '', doc, null, 3);
     doc = apply(doc, res);
-    expect(res.logs?.[0]).toContain('15000.00');
+    expect(res.logs?.[0]).toContain('area ≈15000 cm²');
     expect(res.logs?.[0]).toMatch(/originals? shape\(s\) were kept/);
     expect(doc.entities.map((e) => e.id)).toEqual(expect.arrayContaining(['a', 'b']));
     expect(doc.entities.filter((e) => e.type === 'region')).toHaveLength(1);
@@ -640,6 +1596,30 @@ describe('council round 4: SUBTRACT keeps tiny holes', () => {
 });
 
 describe('BLEND joined polyline', () => {
+  it('keeps the end chords but removes most bridge vertices within the stated geometric tolerance', () => {
+    const doc = gardenDoc();
+    const start = { x: 1250, y: 200 };
+    const end = { x: 1380, y: 400 };
+    doc.entities = [
+      { ...base, id: 'a', type: 'line', p1: { x: 1250, y: 0 }, p2: start },
+      { ...base, id: 'b', type: 'line', p1: end, p2: { x: 1600, y: 400 } },
+    ];
+    const ready = startCommand('BLEND', doc, new Set()).nextState!;
+    const picked = handleCommandPoint(ready, start, doc, 2).nextState!;
+    const spline = apply(doc, handleCommandPoint(picked, end, doc, 2)).entities.find((e) => e.type === 'spline')!;
+    const samples = sampleSplineEntity(spline, 128);
+    const join = handleCommandInput(picked, 'JOIN', doc, null, 2).nextState!;
+    const [path] = apply(doc, handleCommandPoint(join, end, doc, 2)).entities;
+    expect(path.type).toBe('polyline');
+    if (path.type !== 'polyline') return;
+    const bridge = path.vertices.slice(1, -1);
+    expect(bridge.length).toBeLessThan(24);
+    expect(bridge.slice(0, 2)).toEqual(samples.slice(0, 2));
+    expect(bridge.slice(-2)).toEqual(samples.slice(-2));
+    const error = Math.max(...samples.map((sample) => Math.min(...bridge.slice(1).map((vertex, i) => distPointToSegment(sample, bridge[i], vertex)))));
+    expect(error).toBeLessThanOrEqual(Math.hypot(end.x - start.x, end.y - start.y) * 0.001);
+  });
+
   it.each([[12, true], [12 + 1e-12, true], [8, false], [0, false]])('preserves matching source widths and rejects a different width (%s)', (width, matches) => {
     const doc = gardenDoc();
     doc.entities = [

@@ -40,9 +40,23 @@ npm run dev              # Local development server (clean v1 UI)
 - `npm run typecheck` — Strict TypeScript check (`tsc --noEmit`)
 - `npm test` — Run all Vitest unit & integration suites
 - `npm run check-licenses` — Audit all dependencies for GPL-3.0 compatibility
-- `npm run test:lab:build` / `test:lab:tier0` / `test:lab:tier1` / `test:lab:mutants` — Isolated Playwright/Edge E2E Test Lab, 15-mutant oracle gate & 3-mode Luna pilot (see [`docs/TEST_LAB_GUIDE.md`](./docs/TEST_LAB_GUIDE.md))
+- `npm run test:lab:build` / `test:lab:tier0` / `test:lab:tier1` / `test:lab:mutants` / `test:lab:webkit` — Isolated Playwright/Edge & WebKit E2E Test Lab, 15-mutant oracle gate & 3-mode Luna pilot (see [`docs/TEST_LAB_GUIDE.md`](./docs/TEST_LAB_GUIDE.md))
 - `npm run release:bump -- <patch|minor|major|X.Y.Z>` — Bump SemVer version across manifests
 - `npm run release:package` — Build & package portable Windows v1 ZIP + GPL source archive + SHA-256
+
+---
+
+## System Requirements
+
+Desk2D is strictly 2D and lightweight (~3 MB native desktop installer, no dedicated GPU required, works 100% offline):
+
+| Edition / Platform | Requirements | Notes |
+| --- | --- | --- |
+| **Browser (`/app/`)** | Modern Chromium desktop browser (Chrome, Edge, Brave) on Windows, macOS, or Linux | Runs 100% locally via WebAssembly + Web Workers; works offline after first load. Designed for desktop (not phones/tablets). |
+| **Windows Desktop** | Windows 10 or 11 (64-bit / `x64`) · Microsoft Edge WebView2 | Built into Windows 11 (auto-bootstrapped on Windows 10). `.exe`, `.msi`, Microsoft Store `.msix`, or zero-install Portable ZIP (no admin rights needed). |
+| **macOS Desktop** | macOS 11 Big Sur or newer · Universal (`arm64` Apple Silicon M1–M4 + `x86_64` Intel) | Unsigned open-source beta `.dmg` — approve first launch via *System Settings → Privacy & Security → Open Anyway*. |
+| **Linux Desktop** | 64-bit Linux (`x86_64`) · WebKitGTK 4.1 (`libwebkit2gtk-4.1-0`) | Built on Ubuntu 22.04 `glibc` baseline for broad distro compatibility. `.deb` installs dependencies automatically; `.AppImage` needs `chmod +x` and `libfuse2` (or `--appimage-extract-and-run`). |
+| **Hardware & Input (All)** | 64-bit CPU · 4 GB RAM (8 GB recommended for >50,000-entity DWGs) · < 50 MB disk · 1280 × 720+ display (960 × 640 min. window) | No dedicated GPU required. Scroll-wheel mouse recommended for pan/zoom. |
 
 ### Windows Desktop Launchers (Zero Admin Rights)
 - `desktop/Desk2D-App.cmd` — Dedicated frameless App window (loopback port `42741`, auto-shuts down after 30s idle when closed)

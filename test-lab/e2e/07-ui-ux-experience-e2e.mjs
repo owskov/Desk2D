@@ -38,7 +38,7 @@ function readExpectedDefaultCoreTabs() {
     if (!graduated) continue;
     for (const tm of tabsRaw.matchAll(/'([a-z]+)'/g)) active.add(tm[1]);
   }
-  const order = ['home', 'insert', 'annotate', 'parametric', 'view', 'tools', 'output'];
+  const order = ['home', 'insert', 'annotate', 'parametric', 'view', 'tools', 'poweredit', 'output'];
   const labels = {
     home: 'Home',
     insert: 'Insert',
@@ -46,6 +46,7 @@ function readExpectedDefaultCoreTabs() {
     parametric: 'Parametric',
     view: 'View',
     tools: 'Tools',
+    poweredit: 'Power Edit',
     output: 'Output',
   };
   return order.filter((t) => active.has(t)).map((t) => labels[t]);
@@ -762,10 +763,13 @@ export async function runUiUxExperienceSuite({ recordHistory = false, releaseCan
         });
         assert(updateDialogA11y, `${label}: CHECKUPDATE modal missing aria-labelledby="desk2d-modal-title"`);
         const updateModal = await auditModalContrast(page, label, [
-          { name: 'update_version_val', sel: '.update-version-value', min: 4.5 },
+          { name: 'update_version_pill', sel: '.update-ver-pill', min: 4.5 },
           { name: 'update_status_card', sel: '.update-status-card', min: 4.5 },
-          { name: 'update_pref_label', sel: '.update-pref-box .check-inline span', min: 4.5 },
-          { name: 'update_privacy_note', sel: '.update-pref-box .prop-hint', min: 4.5 },
+          { name: 'update_mode_name', sel: '.update-mode-tile.is-selected .update-mode-name', min: 4.5 },
+          { name: 'update_mode_desc', sel: '.update-mode-tile .update-mode-desc', min: 4.5 },
+          { name: 'update_action_title', sel: '.update-action-title', min: 4.5 },
+          { name: 'update_trace_active', sel: '.update-trace-row.is-active', min: 4.5 },
+          { name: 'update_download_link', sel: '.update-download-section-link', min: 4.5 },
         ]);
         await page.keyboard.press('Escape');
         await page.waitForFunction(() => !document.querySelector('.modal-card'), null, { timeout: 3000 });

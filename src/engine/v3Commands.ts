@@ -82,6 +82,7 @@ import {
   ParametricConstraint,
   pickBestEntity,
   PolylineEntity,
+  REGION_CIRCLE_SEGMENTS,
   RegionEntity,
   resolveDynamicInsertEntities,
   selectEntitiesByFence,
@@ -132,7 +133,8 @@ function entityToClosedLoops(ent: CadEntity): Point2D[][] | null {
     return [
       sampleArc(
         { center: ent.center, radius: ent.radius, startAngle: 0, endAngle: Math.PI * 2, clockwise: false },
-        48,
+        undefined,
+        REGION_CIRCLE_SEGMENTS,
       ).slice(0, -1),
     ];
   }
@@ -140,6 +142,10 @@ function entityToClosedLoops(ent: CadEntity): Point2D[][] | null {
   if (ent.type === 'hatch' || ent.type === 'gradient') return null;
   // Regions keep their holes; closed splines, full ellipses and wipeouts use the shared sampler.
   return entityFillLoops(ent);
+}
+
+function isRegionOperand(entity: CadEntity): boolean {
+  return entity.type === 'circle' || entityToClosedLoops(entity) !== null;
 }
 
 // ---------------------------------------------------------------------------
@@ -234,7 +240,8 @@ function runRegion(doc: CadDocument, ids: readonly string[], keep: boolean): Com
 }
 
 function areaLabel(doc: CadDocument, area: number): string {
-  return `area ${area.toFixed(2)} (${formatFillArea(area, doc.settings.units)})`;
+  // Regions keep polygon loops, including when a curved outline was sampled in an earlier command.
+  return `area ≈${Number(area.toPrecision(5))} ${doc.settings.units}² (${formatFillArea(area, doc.settings.units)})`;
 }
 
 function runBoolean(cmd: 'UNION' | 'SUBTRACT' | 'INTERSECT', doc: CadDocument, orderedIds: readonly string[], keep: boolean): CommandActionResult {
@@ -1486,8 +1493,13 @@ function joinBlendedCurves(first: CadEntity, blend: SplineEntity, second: CadEnt
   const sameSource = first.id === second.id;
   const firstPath = blendPathVertices(first);
   const secondPath = sameSource ? firstPath : blendPathVertices(second);
-  const bridge = blendPathVertices(blend);
-  if (firstPath.length < 2 || secondPath.length < 2 || bridge.length < 2) return null;
+  const samples = sampleSplineEntity(blend, 128);
+  if (firstPath.length < 2 || secondPath.length < 2 || samples.length < 4) return null;
+  const last = samples.length - 1;
+  const tolerance = dist(samples[0], samples[last]) * 0.001;
+  // Keep the first and last short chords for the tangents, and simplify the
+  // interior with a scale-relative deviation bound instead of keeping 129 grips.
+  const bridge = [samples[0], ...simplifyPolylineDP(samples.slice(1, last), tolerance), samples[last]];
 
   // Follow the picked ends in order. Other coincident endpoints can belong to
   // an earlier part of the path and must not take precedence over the blend.
@@ -2228,7 +2240,7 @@ export function tryStartV3Command(
       const byId = new Map(doc.entities.filter((e) => selectedIds.has(e.id)).map((e) => [e.id, e]));
       const usable = [...selectedIds].filter((id) => {
         const e = byId.get(id);
-        return e && !isEntityLocked(e, doc) && (cmd !== 'REGION' || e.type !== 'region') && entityToClosedLoops(e) !== null;
+        return e && !isEntityLocked(e, doc) && (cmd !== 'REGION' || e.type !== 'region') && isRegionOperand(e);
       });
       return { nextState: booleanSelectState(cmd, usable), selection: new Set(usable) };
     }
@@ -2482,7 +2494,7 @@ export function tryStartV3Command(
       // "fill selected": a shape inside another becomes its hole, duplicate outlines (a region over its
       // kept original) count once and overlapping cutouts merge — so the even-odd fill is never empty.
       const picked = doc.entities.filter(
-        (e) => selectedIds.has(e.id) && e.type !== 'gradient' && e.type !== 'hatch' && !isEntityLocked(e, doc) && entityToClosedLoops(e) !== null,
+        (e) => selectedIds.has(e.id) && !isEntityLocked(e, doc) && isRegionOperand(e),
       );
       const loops = normalizeFillLoops(groupSelectedFillAreas(picked).flat());
       if (loops.length > 0) {
@@ -2659,7 +2671,7 @@ export function tryHandleV3CommandPoint(
 
     case 'SUBTRACT': {
       if (state.mode !== 'PICK_BASE') return null;
-      const hit = pickBestEntity(doc, pt, pickTol, (e) => !isEntityLocked(e, doc) && entityToClosedLoops(e) !== null);
+      const hit = pickBestEntity(doc, pt, pickTol, (e) => !isEntityLocked(e, doc) && isRegionOperand(e));
       if (!hit) {
         return { nextState: state, logs: ['SUBTRACT: No closed shape there — click the edge of the shape to cut FROM.'] };
       }
@@ -2674,7 +2686,7 @@ export function tryHandleV3CommandPoint(
       const area = detectFillArea(doc, pt);
       if (!area.loops) {
         // Clicking a closed shape's edge also works.
-        const hit = pickBestEntity(doc, pt, pickTol, (e) => entityToClosedLoops(e) !== null && e.type !== 'insert');
+        const hit = pickBestEntity(doc, pt, pickTol, isRegionOperand);
         // Same islands as a click inside: closed shapes within the clicked outline stay empty.
         const loops = hit ? fillAreaOfShape(doc, hit, pt) : null;
         if (!loops) return { nextState: state, logs: ['SUPERHATCH: No closed area around that point — click inside a closed shape.'] };
@@ -3921,7 +3933,7 @@ export function tryComputeV3Preview(
           degree: 3,
         },
       ],
-      rubberBands: [{ p1: state.points[state.points.length - 1], p2: cursor, dashed: true }],
+      rubberBands: [],
     };
   }
   if (state.name === 'SPIRAL' && state.step === 2 && state.points.length >= 1) {

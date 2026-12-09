@@ -49,6 +49,14 @@ try {
   const bootstrap = path.join('src', 'libs', 'scripting', 'jsMacroFrame.js');
   fs.mkdirSync(path.dirname(path.join(tmp, bootstrap)), { recursive: true });
   fs.copyFileSync(path.resolve(SITE, '..', bootstrap), path.join(tmp, bootstrap));
+  for (const extraRel of ['vite.config.ts', path.join('public', 'sw.js')]) {
+    const srcFile = path.resolve(SITE, '..', extraRel);
+    if (fs.existsSync(srcFile)) {
+      const dstFile = path.join(tmp, extraRel);
+      fs.mkdirSync(path.dirname(dstFile), { recursive: true });
+      fs.copyFileSync(srcFile, dstFile);
+    }
+  }
   for (const [name, text] of Object.entries(variants)) {
     if (text === orig) { console.log(`✖ variant "${name}" did not change _headers (test is stale)`); ok = false; continue; }
     fs.writeFileSync(path.join(work, '_headers'), text);
@@ -272,6 +280,26 @@ try {
     console.log(`${r.status !== 0 && reason ? '✔ rejected' : '✖ NOT REJECTED BY THE AUDIT'}: non-/dl/ download redirectPath${reason ? ` — ${reason.trim().slice(0, 100)}` : ''}`);
     if (r.status === 0 || !reason) ok = false;
   }
+
+  const badStoreNoUrlCfg = JSON.parse(origCfg);
+  badStoreNoUrlCfg.downloads.microsoftStore = { enabled: true, url: '', redirectPath: '/dl/win-store' };
+  fs.writeFileSync(cfgPath, JSON.stringify(badStoreNoUrlCfg, null, 2));
+  {
+    const r = spawnSync(process.execPath, ['build.mjs'], { cwd: work, encoding: 'utf8' });
+    const reason = `${r.stdout}${r.stderr}`.split(/\r?\n/).find((l) => l.includes('downloads.microsoftStore.url')) || '';
+    console.log(`${r.status !== 0 && reason ? '✔ rejected' : '✖ NOT REJECTED BY THE AUDIT'}: microsoftStore enabled without url${reason ? ` — ${reason.trim().slice(0, 100)}` : ''}`);
+    if (r.status === 0 || !reason) ok = false;
+  }
+
+  const badStoreRedirectCfg = JSON.parse(origCfg);
+  badStoreRedirectCfg.downloads.microsoftStore = { enabled: true, url: 'https://apps.microsoft.com/detail/9PDX50LBDZB5', redirectPath: 'https://evil.example/store' };
+  fs.writeFileSync(cfgPath, JSON.stringify(badStoreRedirectCfg, null, 2));
+  {
+    const r = spawnSync(process.execPath, ['build.mjs'], { cwd: work, encoding: 'utf8' });
+    const reason = `${r.stdout}${r.stderr}`.split(/\r?\n/).find((l) => l.includes('must match /dl/<slug>')) || '';
+    console.log(`${r.status !== 0 && reason ? '✔ rejected' : '✖ NOT REJECTED BY THE AUDIT'}: non-/dl/ microsoftStore redirectPath${reason ? ` — ${reason.trim().slice(0, 100)}` : ''}`);
+    if (r.status === 0 || !reason) ok = false;
+  }
   fs.writeFileSync(cfgPath, origCfg);
 
   const relPath = path.join(work, 'content', 'releases.json');
@@ -377,6 +405,7 @@ try {
     c.downloads.installer.redirectPath = '';
     c.downloads.installer.sha256Url = '';
     c.downloads.installer.sourceUrl = '';
+    if (c.downloads.microsoftStore) c.downloads.microsoftStore.enabled = false;
     return c;
   };
   const matrixStates = [
@@ -436,25 +465,71 @@ try {
     console.log(`✔ verified render & JSON-LD exclusivity matrix: ${stateName} (EN + DA)`);
   }
 
-  // Verify live GitHub-backed config renders all cross-platform /dl/* desktop links in EN + DA
+  // Verify live GitHub-backed config renders all cross-platform /dl/* desktop links & 3-layer UX in EN + DA (both Store off and Store on)
   if (cfg.downloads?.primary?.url && cfg.downloads.primary.url.includes('github.com/')) {
-    const vars = { ...cfg, stats: { commands: 257, coreCommands: 136, previewCommands: 121, aliases: 303 }, _previewCommands: ['XREF', 'PUBLISH'] };
-    for (const lang of ['en', 'da']) {
-      const t = locales[lang];
-      const hJson = makeJsonLd({ lang, slug: '', t, config: cfg, vars, featuresData });
-      const h = renderHomePage({ t, lang, config: cfg, vars, featuresData, videosData, youtubeData, compareData, jsonLdTag: hJson });
-      for (const pathLink of ['/dl/win-setup', '/dl/win-msi', '/dl/win-portable', '/dl/macos-dmg', '/dl/linux-appimage', '/dl/linux-deb', '/dl/sha256sums', '/dl/source']) {
-        if (!h.includes(`href="${pathLink}"`)) {
-          console.log(`✖ live cross-platform links (${lang}): missing href="${pathLink}"`);
+    for (const storeMode of [false, true]) {
+      const modeCfg = JSON.parse(JSON.stringify(cfg));
+      modeCfg.downloads.microsoftStore = {
+        enabled: storeMode,
+        storeId: '9PDX50LBDZB5',
+        url: 'https://apps.microsoft.com/detail/9PDX50LBDZB5',
+        redirectPath: '/dl/win-store',
+      };
+      const vars = { ...modeCfg, stats: { commands: 257, coreCommands: 136, previewCommands: 121, aliases: 303 }, _previewCommands: ['XREF', 'PUBLISH'] };
+      for (const lang of ['en', 'da']) {
+        const t = locales[lang];
+        const hJson = makeJsonLd({ lang, slug: '', t, config: modeCfg, vars, featuresData });
+        const h = renderHomePage({ t, lang, config: modeCfg, vars, featuresData, videosData, youtubeData, compareData, jsonLdTag: hJson });
+        for (const pathLink of ['/dl/win-setup', '/dl/win-msi', '/dl/win-portable', '/dl/macos-dmg', '/dl/linux-appimage', '/dl/linux-deb', '/dl/sha256sums', '/dl/source']) {
+          if (!h.includes(`href="${pathLink}"`)) {
+            console.log(`✖ live cross-platform links (store=${storeMode}/${lang}): missing href="${pathLink}"`);
+            ok = false;
+          }
+        }
+        const expectedOtherTitle = t.s7.otherPlatformsTitle.replace(/&/g, '&amp;');
+        if (!h.includes(expectedOtherTitle) || !h.includes('<details class="download-more" id="other-downloads">')) {
+          console.log(`✖ live 3-layer UX (store=${storeMode}/${lang}): missing collapsible Layer 3 <details>`);
           ok = false;
         }
+        if (!h.includes(t.s7.guideTitle)) {
+          console.log(`✖ live 3-layer UX (store=${storeMode}/${lang}): missing Layer 2 guide heading`);
+          ok = false;
+        }
+        if (storeMode) {
+          if (!h.includes('href="/dl/win-store"') || !h.includes(t.s7.recWinStoreBtn) || !h.includes(t.s7.recWinStoreAltLink)) {
+            console.log(`✖ live Store mode (${lang}): missing /dl/win-store primary CTA or subtle .exe fallback`);
+            ok = false;
+          }
+        } else {
+          if (h.includes('href="/dl/win-store"') || !h.includes(t.s7.recWinExeBtn)) {
+            console.log(`✖ live non-Store mode (${lang}): leaked /dl/win-store or missing .exe recommended CTA`);
+            ok = false;
+          }
+        }
       }
-      if (!h.includes(t.s7.otherPlatformsTitle)) {
-        console.log(`✖ live cross-platform links (${lang}): missing "${t.s7.otherPlatformsTitle}" heading`);
+    }
+    console.log('✔ verified live GitHub cross-platform /dl/* download 3-layer UX (EN + DA, Store off + Store on)');
+
+    // Also run full build.mjs with microsoftStore.enabled = true to confirm strict CSP & privacy audit passes when Store is flipped on
+    const storeOnCfg = JSON.parse(origCfg);
+    storeOnCfg.downloads.microsoftStore = {
+      enabled: true,
+      storeId: '9PDX50LBDZB5',
+      url: 'https://apps.microsoft.com/detail/9PDX50LBDZB5',
+      redirectPath: '/dl/win-store',
+    };
+    fs.writeFileSync(cfgPath, JSON.stringify(storeOnCfg, null, 2));
+    {
+      const r = spawnSync(process.execPath, ['build.mjs'], { cwd: work, encoding: 'utf8' });
+      const verJsonPath = path.join(work, 'dist', 'version.json');
+      const verOk = r.status === 0 && fs.existsSync(verJsonPath) && JSON.parse(fs.readFileSync(verJsonPath, 'utf8')).downloads?.windowsStore === `${storeOnCfg.siteUrl}/dl/win-store`;
+      console.log(`${verOk ? '✔ verified' : '✖ FAILED'}: full build.mjs privacy/CSP audit + version.json with microsoftStore.enabled=true`);
+      if (!verOk) {
+        console.log((r.stdout || '') + (r.stderr || ''));
         ok = false;
       }
     }
-    console.log('✔ verified live GitHub cross-platform /dl/* download strip (EN + DA)');
+    fs.writeFileSync(cfgPath, origCfg);
   }
 
   if (hasAppDemo) {

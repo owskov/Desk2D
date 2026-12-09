@@ -11,6 +11,43 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Preview annotation tools: Auto Space orders shorter dimensions inside longer ones to avoid crossing extension lines. Dim Break can find crossings automatically in selected or all visible dimensions, with matching empty stroke gaps on canvas, SVG and PDF.
 - GD&T feature-control frames can be assembled from symbol, tolerance and datum menus with a live preview and multiple control rows before canvas placement.
 
+## [1.0.0-beta.8] - 2026-12-08
+
+Unified Web (`/app/`) and Cross-Platform Desktop release (`.exe`, `.msi`, Portable ZIP, macOS `.dmg`, Linux `.deb`/`.AppImage`) built from the exact same commit — graduating **7 major CAD toolsets** into the default Core UI alongside **customizable top-menu Ribbon tabs**.
+
+### Added
+- **7 Graduated CAD Toolsets Active by Default in Core UI (`featureRegistry.ts`):**
+  1. **Power Edit & Drafting Utilities (`power_edit_tools`):** Advanced polyline/edit workflows directly in the default Ribbon.
+  2. **Blocks, Attributes & XREF (`advanced_blocks_xref`):** Block editor (`BEDIT`), attributes, dynamic block tools, and external references (`XATTACH`/`XCLIP`).
+  3. **DXF Filename Engraving (`dxf_engrave_filename`):** Batch and single-part filename/text engraving (`ENGRAVETEXT`) for laser & CNC parts.
+  4. **Sheets, Publish, Packaging & View Drafting Aids (`sheets_publish_packaging`, `view_drafting_aids`):** Paper-space layouts (`LAYOUT`, `MVIEW`), multi-sheet `PUBLISH`, `SHEETSET`, `ETRANSMIT`, `LAYERSTATE`, `ISOPLANE`, and `VPORTS`.
+  5. **Parametric Constraints (`parametric_constraints`):** Geometric & dimensional constraints (`GEOMCONSTRAINT`, `DCDISTANCE`, `PARAMETERS`, `AUTOCONSTRAINT`, `CONSTRAINTINFER`).
+  6. **Compare, BOM & Quality Assurance (`compare_data_qa`):** Visual `DWGCOMPARE`, `COUNT`, `DATAEXTRACTION`, `TRACE`, `AUDIT`, `PREEXPORTAUDIT`, `SHAREVIEWER`, and `IMPORTREDLINES`.
+  7. **Symbol Library (`symbol_library`):** Interactive `TOOLPALETTES`, architectural wall/room helpers (`WALLOPENING`, `ROOMTAG`), and electrical wiring tools (`WIRECONNECT`, `WIREREPORT`, `AUTOWIRENUM`).
+- **Customizable Top-Menu Ribbon Tabs (`feat/customize-ribbon-tabs`):**
+  - Users can toggle individual Ribbon tabs on or off to tailor the top menu to their workflow, persisted cleanly in preferences.
+- **Website & YouTube Campaign Links:**
+  - Added 14 new cookie-free `/go/yt-*` campaign redirects for the 7 new feature-group walkthrough videos and kept the simplified OS-aware 3-layer download UX on `desk2d.com`.
+
+### Changed
+- **Preview Feature Groups (opt-in via Settings → Preview):**
+  - `split_parts` (`SPLITPARTS`) is now organized under Preview alongside `cam_nesting` (CNC/CAM), `automation_scripting` (LISP/Scripts/JS Macros), `regions_boolean_curves` (Regions/Booleans/Curves), `advanced_annotate_gdt` (Tables/GD&T), and `dxf_laser_cleanup` (DXF Laser Cleanup), all with hardened fill/tolerance/workflow fixes.
+
+## [1.0.0-beta.7] - 2026-12-08
+
+Unified Web (`/app/`) and Cross-Platform Desktop release (`.exe`, `.msi`, Portable ZIP, macOS `.dmg`, Linux `.deb`/`.AppImage`) built from the exact same commit — adding **Ctrl+V screenshot paste in Feedback**, **consent-gated anonymous update statistics**, and **free Windows MSIX/SignPath distribution & work-PC download UX**.
+
+### Added
+- **Direct Clipboard Screenshot Paste in Feedback (`FEEDBACK` & `desk2d.com/feedback/`):**
+  - Paste screenshots directly with `Ctrl+V`, drag and drop image files, and inspect/remove live thumbnail previews before submitting in both the in-app `FeedbackDialog` and `website/src/assets/feedback.js` (EN/DA).
+- **Consent-Gated Anonymous Update Statistics (`CHECKUPDATE`, `OPTIONS`, `/api/track`):**
+  - Added privacy-first, cookie-free anonymous update telemetry (app version, runtime/OS, and Cloudflare country/region/timezone — zero IP storage, zero user/device IDs).
+  - Automatic updates (`auto`) and 1-click in-app updates now require explicit opt-in to anonymous update statistics; manual updates via direct download links remain always available with zero telemetry.
+  - Updated bilingual EN/DA cookie & privacy policy copy on `desk2d.com`.
+- **Free Windows Distribution, MSIX Packaging & SignPath Readiness:**
+  - Added Microsoft Store MSIX packaging script (`scripts/build-msix.ps1`, `src-tauri/msix/AppxManifest.xml.template`), SignPath Foundation policy (`docs/CODE_SIGNING_POLICY.md`), conditional release workflow signing hook, and Windows distribution guide (`docs/WINDOWS_DISTRIBUTION_FREE.md`).
+  - Added clearer work-PC PWA & Windows SmartScreen guidance alongside direct cookie-free cross-platform `/dl/*` download links (Windows `.exe`/`.msi`/Portable ZIP, macOS `.dmg`, Linux `.AppImage`/`.deb`, `SHA256SUMS.txt`, GPL source) on `desk2d.com` (EN/DA).
+
 ## [1.0.0-beta.6] - 2026-12-08
 
 Unified Web (`/app/`) and Cross-Platform Desktop release (`.exe`, `.msi`, Portable ZIP, macOS `.dmg`, Linux `.deb`/`.AppImage`) built from the exact same commit — introducing **1-Click In-App Auto-Updates** across all runtimes alongside batch DXF production tools.

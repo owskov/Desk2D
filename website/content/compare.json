@@ -205,7 +205,7 @@
           "en": {
             "cap": "Vector SVG import (SVGIMPORT)",
             "cells": [
-              ["auto", "Auto", "Built-in SVGIMPORT (curve cleanup in Preview)"],
+              ["auto", "Auto", "Built-in SVGIMPORT + SIMPLIFYCURVES curve cleanup"],
               ["no", "No", "No native SVG import"],
               ["part", "CE / Pro", "CE basic SVG geometry; Pro/CAM add text & images"],
               ["no", "No", "No built-in SVG import"],
@@ -215,7 +215,7 @@
           "da": {
             "cap": "Vektor-SVG-import (SVGIMPORT)",
             "cells": [
-              ["auto", "Auto", "Indbygget SVGIMPORT (kurveforenkling i Preview)"],
+              ["auto", "Auto", "Indbygget SVGIMPORT + SIMPLIFYCURVES kurveforenkling"],
               ["no", "Nej", "Ingen indbygget SVG-import"],
               ["part", "CE / Pro", "CE basis SVG-geometri; Pro/CAM tilføjer tekst/billeder"],
               ["no", "Nej", "Ingen indbygget SVG-import"],
