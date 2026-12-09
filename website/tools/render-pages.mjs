@@ -1355,8 +1355,7 @@ ${renderHeader({ t, lang, slug: '', config })}
               <ul class="cmd-tags mono" aria-label="${esc(t.a11y.commands)}">${t.s2.woodCmds.map((c) => `<li${(t.s2._woodPreviewCommands || []).includes(c) ? ' class="is-preview-cmd"' : ''}>${esc(c)}</li>`).join('')}</ul>
             </div>
             <div class="split-panel__actions">
-              <a class="btn btn--quiet" href="#video-v4-joinery-dogbone-cutlist">${esc(t.s2.woodVideoLink)}</a>
-              <a class="btn btn--quiet" href="${esc(featuresHref)}#feat-joinery-cutlist">${esc(t.s2.woodLink)}</a>
+              <a class="btn btn--primary" href="${esc(featuresHref)}">${esc(t.s2.woodLink)}</a>
             </div>
           </article>
           <article class="split-panel">
@@ -1364,7 +1363,11 @@ ${renderHeader({ t, lang, slug: '', config })}
               <h3>${esc(t.s2.occasionalTitle)}</h3>
               <p>${esc(occasionalBody)}</p>
             </div>
-            <a class="btn btn--quiet" href="${esc(occasionalHref)}">${esc(occasionalCta)}</a>
+            <div class="split-panel__actions">
+              ${hasDemo
+                ? `<a class="btn btn--primary" href="${esc(occasionalHref)}" data-track-event="cta_launch_app" data-track-label="trades">${APP_ICON} ${esc(occasionalCta)}</a>`
+                : `<a class="btn btn--quiet" href="${esc(occasionalHref)}">${esc(occasionalCta)}</a>`}
+            </div>
           </article>
         </div>
         </div>
