@@ -3987,5 +3987,138 @@ describe('AI-to-Laser Studio Engine (aiToLaser.ts)', () => {
       .find((p) => p.vertices.some((v) => v.x > 95) && p.vertices.some((v) => v.y < 5));
     expect(rightArm).toBeTruthy();
     expect(Math.min(...(rightArm?.vertices.map((v) => v.x) ?? []))).toBeCloseTo(50.0, 3);
+
+    // 94. Sol R26 P1-1 + Neon R26 P1-2: Multi-segment open polylines (`vertices.length >= 3`) with collinear
+    // partial overlaps split cleanly before Phase-1 DCEL extraction (both 3-vertex collinear polyline AND
+    // 5-vertex open box sharing a partial wall)!
+    for (const revMid of [false, true]) {
+      const midVerts = [{ x: 0, y: 0 }, { x: -2.5, y: 0 }, { x: -5, y: 0 }];
+      if (revMid) midVerts.reverse();
+      const polyOvDoc = createBlankDocument('SolR26Collinear3VertPoly', 'mm');
+      polyOvDoc.entities = [
+        {
+          id: createId(), type: 'polyline', layer: '0', color: '#ef4444', linetype: 'CONTINUOUS',
+          lineweight: 0.1, ltscale: 1, visible: true, closed: false,
+          vertices: [{ x: 0, y: 0 }, { x: 20, y: 0 }, { x: 20, y: 20 }, { x: 0, y: 20 }, { x: 0, y: 0.12 }],
+        },
+        {
+          id: createId(), type: 'polyline', layer: '0', color: '#ef4444', linetype: 'CONTINUOUS',
+          lineweight: 0.1, ltscale: 1, visible: true, closed: false, vertices: midVerts,
+        },
+        mkLine(-5, 0, -5, -5),
+        mkLine(-5, 0, -1, 0),
+        mkLine(-1, 0, 0, 0.12),
+        mkLine(0, 0, -2, -5),
+        mkLine(-2, -5, -5, -5),
+      ];
+      const poRes = prepareAiForLaser(polyOvDoc, { ...getAiLaserPreset('auto'), minFeatureMm: 0, minWebMm: 0 });
+      expect(poRes.ready).toBe(true);
+      expect(poRes.cutEntities.length).toBe(2);
+      expect(poRes.scoreEntities.length).toBe(0);
+    }
+
+    const twoBoxPolyOvDoc = createBlankDocument('NeonR26MultiSegPolyOverlap', 'mm');
+    twoBoxPolyOvDoc.entities = [
+      {
+        id: createId(), type: 'polyline', layer: '0', color: '#ef4444', linetype: 'CONTINUOUS',
+        lineweight: 0.1, ltscale: 1, visible: true, closed: false,
+        vertices: [{ x: 10, y: 0 }, { x: 0, y: 0 }, { x: 0, y: 20 }, { x: 10, y: 20 }, { x: 10, y: 5 }],
+      },
+      {
+        id: createId(), type: 'polyline', layer: '0', color: '#ef4444', linetype: 'CONTINUOUS',
+        lineweight: 0.1, ltscale: 1, visible: true, closed: false,
+        vertices: [{ x: 10, y: 0 }, { x: 20, y: 0 }, { x: 20, y: 20 }, { x: 10, y: 20 }],
+      },
+      mkLine(10, 0, 10, 20),
+    ];
+    const tbpoRes = prepareAiForLaser(twoBoxPolyOvDoc, { ...getAiLaserPreset('auto'), minFeatureMm: 0, minWebMm: 0 });
+    expect(tbpoRes.ready).toBe(true);
+    expect(tbpoRes.cutEntities.length).toBe(2);
+    expect(tbpoRes.scoreEntities.length).toBe(0);
+
+    // 95. Sol R26 P1-2: `buildLoopHierarchy` uses strictly interior witness + bbox containment so rotated
+    // adjacent cells sharing vertices/edges are NEVER falsely classified as floating islands or bridged!
+    const rotCellsRaw = [
+      [[1.022970449977, 14.105088849719], [-5.513728043761, 21.664075813134], [-13.068013310893, 15.127036329246], [-6.536016513438, 7.568390355981]],
+      [[-5.513728043761, 21.664075813134], [1.022970449977, 14.105088849719], [8.587000099825, 20.646148049590], [2.050301606087, 28.205135013005]],
+      [[8.587000099825, 20.646148049590], [1.022970449977, 14.105088849719], [7.559668943715, 6.546101886304], [15.123698593563, 13.087161086175]],
+    ];
+    for (let shift = 0; shift < 4; shift++) {
+      const rotCellsDoc = createBlankDocument('SolR26RotatedAdjacentCells', 'mm');
+      rotCellsDoc.entities = rotCellsRaw.map((pts, idx) => {
+        const verts = pts.map(([x, y]) => ({ x, y }));
+        const shifted = idx === 0 ? [...verts.slice(shift), ...verts.slice(0, shift)] : verts;
+        return {
+          id: createId(), type: 'polyline', layer: '0', color: '#ef4444', linetype: 'CONTINUOUS',
+          lineweight: 0.1, ltscale: 1, visible: true, closed: true, vertices: shifted,
+        };
+      });
+      const rcRes = prepareAiForLaser(rotCellsDoc, { ...getAiLaserPreset('auto'), minFeatureMm: 0, minWebMm: 0 });
+      expect(rcRes.ready).toBe(true);
+      expect(rcRes.cutEntities.length).toBe(3);
+      expect(rcRes.stats.islandsBridged).toBe(0);
+    }
+
+    // 96. Neon R26 P1-1: Merged-component Union-Find lets Top-T + Bottom-U, Top-T + 2 Ls, and 2x2 half-split
+    // close their final divider rung cleanly (never blocked by `isCrossCompSoloStem` once components are joined)!
+    const topTBottomUDoc = createBlankDocument('NeonR26TopTBottomU', 'mm');
+    topTBottomUDoc.entities = [
+      mkLine(0, 20, 20, 20), mkLine(20, 20, 40, 20), mkLine(20, 20, 20, 0.05),
+      mkLine(0, 19.95, 0, 0), mkLine(0, 0, 20, 0), mkLine(20, 0, 40, 0), mkLine(40, 0, 40, 19.95),
+    ];
+    const tbuRes = prepareAiForLaser(topTBottomUDoc, { ...getAiLaserPreset('auto'), minFeatureMm: 0, minWebMm: 0 });
+    expect(tbuRes.ready).toBe(true);
+    expect(tbuRes.cutEntities.length).toBe(2);
+    expect(tbuRes.scoreEntities.length).toBe(0);
+
+    // 97. Neon R26 P1-3: 2-pass prio-3 + mergedComp in `isCollinearSplitWithInboundRibs` connects exploded
+    // V-brace trusses (3 CUT) while NEVER welding a separate rotated diamond onto a neighbor's split wall!
+    const vBraceDoc = createBlankDocument('NeonR26ExplodedVBrace', 'mm');
+    vBraceDoc.entities = [
+      mkLine(0, 0, 50, 0), mkLine(50, 0, 100, 0), mkLine(100, 0, 100, 40),
+      mkLine(100, 40, 80, 40), mkLine(80, 40, 20, 40), mkLine(20, 40, 0, 40), mkLine(0, 40, 0, 0),
+      mkLine(20, 39.97, 49.98, 0.04), mkLine(80, 39.97, 50.02, 0.04),
+    ];
+    const vbRes = prepareAiForLaser(vBraceDoc, { ...getAiLaserPreset('auto'), minFeatureMm: 0, minWebMm: 0 });
+    expect(vbRes.ready).toBe(true);
+    expect(vbRes.cutEntities.length).toBe(3);
+    expect(vbRes.scoreEntities.length).toBe(0);
+
+    const sepDiamondDoc = createBlankDocument('NeonR26SeparateRotatedDiamond', 'mm');
+    sepDiamondDoc.entities = [
+      mkLine(0, -20, 100, -20), mkLine(100, -20, 100, 0), mkLine(100, 0, 50, 0), mkLine(50, 0, 0, 0), mkLine(0, 0, 0, -20),
+      mkLine(40, 10.06, 49.98, 0.06), mkLine(60, 10.06, 50.02, 0.06), mkLine(40, 10.06, 60, 10.06),
+      mkLine(40, 10.06, 50, 20.06), mkLine(50, 20.06, 60, 10.06),
+    ];
+    const sdRes = prepareAiForLaser(sepDiamondDoc, {
+      ...getAiLaserPreset('auto'), mergeOverlappingCuts: 'off', minFeatureMm: 0, minWebMm: 0,
+    });
+    expect(sdRes.ready).toBe(true);
+    expect(sdRes.cutEntities.length).toBe(3);
+    const upperDiamMinY = Math.min(
+      ...sdRes.cutEntities
+        .filter((e): e is PolylineEntity => e.type === 'polyline' && e.vertices.some((v) => v.y > 5))
+        .flatMap((p) => p.vertices.map((v) => v.y)),
+    );
+    expect(upperDiamMinY).toBeCloseTo(0.06, 3);
+
+    // 98. Neon R26 P2-1: Multi-stem closed box with 2 stems pointing at 2 different fuzzy boxes never distorts
+    // either neighbor's already-closed fuzzy corner!
+    const multiStemDoc = createBlankDocument('NeonR26MultiStemNoDistort', 'mm');
+    multiStemDoc.entities = [
+      mkLine(0, 0, 10, 0), mkLine(10, 0, 10, 10), mkLine(10, 10, 0, 10), mkLine(0, 10, 0, 0),
+      mkLine(10, 0, 15.05, 0), mkLine(0, 0, -5.05, 0),
+      mkLine(15.10, 0, 25, 0), mkLine(25, 0, 25, 10), mkLine(25, 10, 15.10, 10), mkLine(15.10, 10, 15.10, 0.04),
+      mkLine(-15, 0, -5.10, 0), mkLine(-5.10, 0.04, -5.10, 10), mkLine(-5.10, 10, -15, 10), mkLine(-15, 10, -15, 0),
+    ];
+    const ms2Res = prepareAiForLaser(multiStemDoc, {
+      ...getAiLaserPreset('auto'), mergeOverlappingCuts: 'off', minFeatureMm: 0, minWebMm: 0,
+    });
+    expect(ms2Res.ready).toBe(true);
+    expect(ms2Res.cutEntities.length).toBe(3);
+    const box2Right = ms2Res.cutEntities
+      .filter((e): e is PolylineEntity => e.type === 'polyline')
+      .find((p) => p.vertices.some((v) => v.x > 20));
+    expect(Math.min(...(box2Right?.vertices.map((v) => v.x) ?? []))).toBeCloseTo(15.1, 4);
   });
 });
