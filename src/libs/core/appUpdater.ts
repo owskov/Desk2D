@@ -14,6 +14,7 @@
  *   Portable ZIP launcher endpoint is confirmed active or the user explicitly triggers a check.
  */
 import {
+  _resetUsageCounterPreferenceMemoryForTest,
   AppUpdateMode,
   getDefaultAppUpdateMode,
   getTauriInvoke,
@@ -59,6 +60,7 @@ import {
   UpdateTelemetryArch,
   UpdateTelemetryEnvironmentOptions,
   UpdateTelemetryErrorCode,
+  UpdateTelemetryOs,
   UpdateTelemetryTrigger,
 } from './updateTelemetry';
 
@@ -678,6 +680,22 @@ let onBeforeInstallFlushCb: (() => void | Promise<void>) | null = null;
 let detectedArch: UpdateTelemetryArch = 'unknown';
 let allowTelemetryInTests = false;
 let telemetryEndpointOverride: string | undefined = undefined;
+let usageCounterEnabledRuntime: boolean | null = null;
+
+/**
+ * Only pass `state.platform` (desktop-only classifier) for native Tauri desktop builds.
+ * On Web (`/app/`), omit the override so `detectTelemetryOs(navigator)` accurately
+ * distinguishes iOS, Android, ChromeOS, macOS, Windows, and Linux.
+ */
+function resolveTelemetryOsOverride(
+  runtime: AppUpdateRuntime = state.runtime,
+  platform: DesktopPlatform = state.platform,
+): UpdateTelemetryOs | undefined {
+  if (runtime === 'tauri' && platform !== 'unknown') {
+    return platform;
+  }
+  return undefined;
+}
 
 function getTelemetryOptions(): UpdateTelemetryEnvironmentOptions {
   return {
@@ -690,6 +708,7 @@ function getTelemetryOptions(): UpdateTelemetryEnvironmentOptions {
 
 function emitUpdateStartedTelemetry(trigger: UpdateTelemetryTrigger, toVersion: string | null): void {
   if (!readUpdateTelemetryConsent(storageRef)) return;
+  const telemetryOs = resolveTelemetryOsOverride();
   recordPendingUpdateTransition(
     {
       fromVersion: state.currentVersion,
@@ -697,7 +716,7 @@ function emitUpdateStartedTelemetry(trigger: UpdateTelemetryTrigger, toVersion: 
       trigger,
       runtime: state.runtime,
       bundleKind: state.bundleKind,
-      os: state.platform,
+      os: telemetryOs,
       arch: detectedArch,
     },
     storageRef,
@@ -708,7 +727,7 @@ function emitUpdateStartedTelemetry(trigger: UpdateTelemetryTrigger, toVersion: 
       trigger,
       runtime: state.runtime,
       bundleKind: state.bundleKind,
-      os: state.platform,
+      os: telemetryOs,
       arch: detectedArch,
       fromVersion: state.currentVersion,
       toVersion: toVersion ?? '',
@@ -731,7 +750,7 @@ function emitUpdateFailedTelemetry(
       trigger,
       runtime: state.runtime,
       bundleKind: state.bundleKind,
-      os: state.platform,
+      os: resolveTelemetryOsOverride(),
       arch: detectedArch,
       fromVersion: state.currentVersion,
       toVersion: toVersion ?? '',
@@ -1742,17 +1761,25 @@ export async function applyAppUpdate(options?: ApplyAppUpdateOptions): Promise<A
     });
   }
 
+  let deferredWebSwMode: AppUpdateMode | null = null;
   if (options?.nextMode) {
     const consentNow = readUpdateTelemetryConsent(storageRef);
     const requested = normalizeAppUpdateMode(options.nextMode, getDefaultAppUpdateMode(state.runtime, consentNow));
     const effective = resolveEffectiveAppUpdateMode(requested, consentNow);
     const savedMode = writeAppUpdateMode(effective, storageRef);
-    setSwUpdateMode(savedMode);
+    if (state.runtime === 'web' || state.updateSource === 'sw') {
+      // Defer updating SW auto-reload mode until after checkSwUpdateNow() so applyAppUpdate
+      // owns the flush + single 'manual' reload handoff without triggering a premature auto-reload.
+      deferredWebSwMode = savedMode;
+    } else {
+      setSwUpdateMode(savedMode);
+    }
     patchState({ mode: savedMode, telemetryConsent: consentNow });
   }
 
   // Opt-in anonymous update statistics gate for 1-click in-app updates (manual downloads remain zero update stats)
   if (requiresRestartOrReload && !readUpdateTelemetryConsent(storageRef)) {
+    if (deferredWebSwMode) setSwUpdateMode(deferredWebSwMode);
     patchState({
       telemetryConsent: false,
       error: null,
@@ -1768,8 +1795,9 @@ export async function applyAppUpdate(options?: ApplyAppUpdateOptions): Promise<A
     if (state.runtime === 'web' || state.updateSource === 'sw') {
       // Ensure a waiting SW is genuinely ready before reloading so we don't reload into the stale cache-first shell!
       if (!hasWaitingSwWorker()) {
-        const swRes = await checkSwUpdateNow();
+        const swRes = await checkSwUpdateNow({ suppressAutoReload: true });
         if (!swRes.waiting && !hasWaitingSwWorker()) {
+          if (deferredWebSwMode) setSwUpdateMode(deferredWebSwMode);
           patchState({
             status: 'available',
             error: 'New browser version is still preparing in the background. Please try again shortly.',
@@ -1779,6 +1807,7 @@ export async function applyAppUpdate(options?: ApplyAppUpdateOptions): Promise<A
           return { ok: false, action: 'sw-not-ready' };
         }
       }
+      if (deferredWebSwMode) setSwUpdateMode(deferredWebSwMode);
 
       // Re-check CAD Save Gate after SW check
       if (hasUnsavedWork && !allowDiscard) {
@@ -2089,8 +2118,13 @@ export async function openManualAppUpdateDownload(
   return { ok: false, action: 'noop', error: msg };
 }
 
+function isUsageCounterEnabledNow(): boolean {
+  if (usageCounterEnabledRuntime === false) return false;
+  return readUsageCounterEnabled(storageRef);
+}
+
 function triggerDailyUsagePingIfEnabled(): void {
-  if (!readUsageCounterEnabled(storageRef)) return;
+  if (!isUsageCounterEnabledNow()) return;
   if (state.runtime !== 'tauri' && state.runtime !== 'web') return;
 
   const opts = getTelemetryOptions();
@@ -2098,6 +2132,7 @@ function triggerDailyUsagePingIfEnabled(): void {
   if (state.runtime === 'tauri' && state.bundleKind === 'unknown' && invoke) {
     void invoke('get_updater_capabilities')
       .then((raw) => {
+        if (!isUsageCounterEnabledNow()) return;
         const parsed = normalizeCapabilities(raw, state.currentVersion);
         if (parsed) {
           const capArch = normalizeTelemetryArch(parsed.arch);
@@ -2107,7 +2142,7 @@ function triggerDailyUsagePingIfEnabled(): void {
               currentVersion: parsed.currentVersion,
               runtime: state.runtime,
               bundleKind: parsed.bundleKind,
-              os: parsed.platform !== 'unknown' ? parsed.platform : state.platform,
+              os: parsed.platform !== 'unknown' ? parsed.platform : resolveTelemetryOsOverride(),
               arch: capArch !== 'unknown' ? capArch : detectedArch,
             },
             opts,
@@ -2118,24 +2153,25 @@ function triggerDailyUsagePingIfEnabled(): void {
             currentVersion: state.currentVersion,
             runtime: state.runtime,
             bundleKind: state.bundleKind,
-            os: state.platform !== 'unknown' ? state.platform : undefined,
+            os: resolveTelemetryOsOverride(),
             arch: detectedArch,
           },
           opts,
         );
       })
-      .catch(() =>
-        reportDailyActiveUsageIfNeeded(
+      .catch(() => {
+        if (!isUsageCounterEnabledNow()) return;
+        return reportDailyActiveUsageIfNeeded(
           {
             currentVersion: state.currentVersion,
             runtime: state.runtime,
             bundleKind: state.bundleKind,
-            os: state.platform !== 'unknown' ? state.platform : undefined,
+            os: resolveTelemetryOsOverride(),
             arch: detectedArch,
           },
           opts,
-        ),
-      );
+        );
+      });
     return;
   }
 
@@ -2144,7 +2180,7 @@ function triggerDailyUsagePingIfEnabled(): void {
       currentVersion: state.currentVersion,
       runtime: state.runtime,
       bundleKind: state.bundleKind,
-      os: state.platform !== 'unknown' ? state.platform : undefined,
+      os: resolveTelemetryOsOverride(),
       arch: detectedArch,
     },
     opts,
@@ -2152,7 +2188,9 @@ function triggerDailyUsagePingIfEnabled(): void {
 }
 
 export function setAppUsageCounterEnabled(enabled: boolean): boolean {
-  const saved = writeUsageCounterEnabled(enabled, storageRef);
+  const next = Boolean(enabled);
+  usageCounterEnabledRuntime = next;
+  const saved = writeUsageCounterEnabled(next, storageRef);
   syncUsageCounterState(saved, storageRef);
   if (saved && initialized && Number.isFinite(startupDelayMsSetting)) {
     triggerDailyUsagePingIfEnabled();
@@ -2218,7 +2256,7 @@ export function initAppUpdater(options: InitAppUpdaterOptions): void {
                 currentVersion: parsed.currentVersion,
                 runtime,
                 bundleKind: parsed.bundleKind,
-                os: parsed.platform !== 'unknown' ? parsed.platform : platform,
+                os: parsed.platform !== 'unknown' ? parsed.platform : resolveTelemetryOsOverride(runtime, platform),
                 arch: capArch !== 'unknown' ? capArch : detectedArch,
               },
               bootOptions,
@@ -2229,7 +2267,7 @@ export function initAppUpdater(options: InitAppUpdaterOptions): void {
               currentVersion: state.currentVersion,
               runtime,
               bundleKind: state.bundleKind,
-              os: platform,
+              os: resolveTelemetryOsOverride(runtime, platform),
               arch: detectedArch,
             },
             bootOptions,
@@ -2241,7 +2279,7 @@ export function initAppUpdater(options: InitAppUpdaterOptions): void {
               currentVersion: state.currentVersion,
               runtime,
               bundleKind: state.bundleKind,
-              os: platform,
+              os: resolveTelemetryOsOverride(runtime, platform),
               arch: detectedArch,
             },
             bootOptions,
@@ -2253,7 +2291,7 @@ export function initAppUpdater(options: InitAppUpdaterOptions): void {
           currentVersion: state.currentVersion,
           runtime,
           bundleKind: state.bundleKind,
-          os: platform,
+          os: resolveTelemetryOsOverride(runtime, platform),
           arch: detectedArch,
         },
         bootOptions,
@@ -2320,6 +2358,7 @@ export function _resetAppUpdaterForTest(): void {
   setSwReloadAbortedHandler(null);
   setSwBeforeAutoReloadHandler(null);
   _resetUpdateTelemetryForTest();
+  _resetUsageCounterPreferenceMemoryForTest();
   initialized = false;
   storageRef = undefined;
   fetchImpl = null;
@@ -2328,6 +2367,7 @@ export function _resetAppUpdaterForTest(): void {
   detectedArch = 'unknown';
   allowTelemetryInTests = false;
   telemetryEndpointOverride = undefined;
+  usageCounterEnabledRuntime = null;
   startupDelayMsSetting = AUTO_CHECK_STARTUP_DELAY_MS;
   hasUnsavedWork = false;
   hasUserDrawingOpen = false;

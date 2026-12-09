@@ -418,19 +418,29 @@ export function writeUpdateTelemetryConsent(
   return next;
 }
 
+// In-memory overrides when storage is unavailable or setItem throws, so an explicit
+// opt-out (or opt-in) is always honored for the lifetime of the session.
+const usageCounterFailedWriteOverrides = new WeakMap<PreferenceStorageLike, boolean>();
+let usageCounterNullStorageOverride: boolean | null = null;
+
 /**
  * Read whether the anonymous, ID-free daily active usage counter (Model 2A) is enabled.
  * Defaults to `true` (opt-out toggle in Settings). Never stores user IDs, cookies, IP, or drawings.
  */
 export function readUsageCounterEnabled(storage?: PreferenceStorageLike | null): boolean {
   const store = storage === undefined ? getDefaultStorage() : storage;
-  if (!store) return true;
+  if (!store) {
+    return usageCounterNullStorageOverride ?? true;
+  }
+  if (usageCounterFailedWriteOverrides.has(store)) {
+    return usageCounterFailedWriteOverrides.get(store)!;
+  }
   try {
     const raw = store.getItem(USAGE_COUNTER_ENABLED_STORAGE_KEY);
     if (raw === null) return true;
     return raw !== '0' && raw !== 'false';
   } catch {
-    return true;
+    return usageCounterFailedWriteOverrides.get(store) ?? true;
   }
 }
 
@@ -440,14 +450,23 @@ export function writeUsageCounterEnabled(
 ): boolean {
   const next = Boolean(enabled);
   const store = storage === undefined ? getDefaultStorage() : storage;
-  if (store) {
-    try {
-      store.setItem(USAGE_COUNTER_ENABLED_STORAGE_KEY, next ? '1' : '0');
-    } catch {
-      // Ignore storage quota / privacy mode errors
-    }
+  if (!store) {
+    usageCounterNullStorageOverride = next;
+    return next;
+  }
+  try {
+    store.setItem(USAGE_COUNTER_ENABLED_STORAGE_KEY, next ? '1' : '0');
+    usageCounterFailedWriteOverrides.delete(store);
+  } catch {
+    // Storage quota / privacy mode error — retain explicit user choice in memory
+    usageCounterFailedWriteOverrides.set(store, next);
   }
   return next;
+}
+
+/** Test-only reset helper for in-memory usage-counter preference fallbacks. */
+export function _resetUsageCounterPreferenceMemoryForTest(): void {
+  usageCounterNullStorageOverride = null;
 }
 
 /**

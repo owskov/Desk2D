@@ -129,13 +129,13 @@ function triggerReloadOnce(): void {
   reloadFn();
 }
 
-function handleWaitingWorker(worker: ServiceWorker | null): void {
+function handleWaitingWorker(worker: ServiceWorker | null, suppressAutoReload = false): void {
   if (!worker) return;
   waitingWorker = worker;
 
   // Auto-apply immediately ONLY when auto mode is active and the workspace is clean & empty,
   // guarded against reload loops via sessionStorage.
-  if (isSafeForAutoReload() && canAutoReloadNow()) {
+  if (!suppressAutoReload && isSafeForAutoReload() && canAutoReloadNow()) {
     markAutoReloaded();
     reloadRequested = true;
     notifyBeforeAutoReloadOnce();
@@ -228,7 +228,7 @@ function waitForInstallingWorker(installing: ServiceWorker): Promise<boolean> {
   });
 }
 
-export async function checkSwUpdateNow(): Promise<SwCheckResult> {
+export async function checkSwUpdateNow(options?: { suppressAutoReload?: boolean }): Promise<SwCheckResult> {
   if (!activeRegistration) {
     return {
       supported: false,
@@ -238,17 +238,18 @@ export async function checkSwUpdateNow(): Promise<SwCheckResult> {
       failed: false,
     };
   }
+  const suppressAutoReload = Boolean(options?.suppressAutoReload);
   lastUpdateCheckAt = Date.now();
   try {
     await activeRegistration.update();
     if (activeRegistration.waiting) {
-      handleWaitingWorker(activeRegistration.waiting);
+      handleWaitingWorker(activeRegistration.waiting, suppressAutoReload);
       return { supported: true, checked: true, waiting: true, installing: false, failed: false };
     }
     if (activeRegistration.installing) {
       const becameInstalled = await waitForInstallingWorker(activeRegistration.installing);
       if (becameInstalled && activeRegistration.waiting) {
-        handleWaitingWorker(activeRegistration.waiting);
+        handleWaitingWorker(activeRegistration.waiting, suppressAutoReload);
         return { supported: true, checked: true, waiting: true, installing: false, failed: false };
       }
       return {

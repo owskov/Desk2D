@@ -277,7 +277,8 @@ export async function onRequestPost({ request, env }) {
     }
   }
 
-  const record = APP_USAGE_EVENTS.has(event)
+  const isAppUsageEvent = APP_USAGE_EVENTS.has(event);
+  const record = isAppUsageEvent
     ? {
         ts: iso,
         event,
@@ -290,10 +291,7 @@ export async function onRequestPost({ request, env }) {
         arch: cleanEnum(body.arch, ALLOWED_ARCH, 'unknown'),
         version: cleanSemver(body.version),
         lang: cleanLang(body.lang),
-        vp: cleanViewportBucket(body.vw),
         country,
-        region: cleanRegion(request.cf?.regionCode || request.cf?.region),
-        timezone: cleanTimezone(request.cf?.timezone),
       }
     : APP_UPDATE_EVENTS.has(event)
       ? {
@@ -330,14 +328,27 @@ export async function onRequestPost({ request, env }) {
   const bucket = env?.ANALYTICS_BUCKET || env?.FEEDBACK_BUCKET;
   if (bucket && typeof bucket.put === 'function') {
     const rand = (globalThis.crypto?.randomUUID?.() || `${Date.now()}-${Math.random().toString(16).slice(2)}`).replace(/[^a-z0-9-]/gi, '');
-    const key = `analytics/${day}/${hour}/${Date.now()}-${rand.slice(0, 12)}.json`;
+    const keyPrefix = isAppUsageEvent ? 'ping-' : '';
+    const key = `analytics/${day}/${hour}/${keyPrefix}${Date.now()}-${rand.slice(0, 12)}.json`;
     try {
       await bucket.put(key, JSON.stringify(record), {
         httpMetadata: { contentType: 'application/json; charset=utf-8' },
       });
     } catch {
-      // Never block or break UX if R2 write fails transiently
+      if (isAppUsageEvent) {
+        // Return a retryable 503 so clients do not permanently consume day/week/month period markers
+        return new Response(JSON.stringify({ ok: false, error: 'storage_write_failed' }), {
+          status: 503,
+          headers: headers(validOrigin),
+        });
+      }
+      // Never block or break website UX if R2 write fails transiently
     }
+  } else if (isAppUsageEvent) {
+    return new Response(JSON.stringify({ ok: false, error: 'storage_unavailable' }), {
+      status: 503,
+      headers: headers(validOrigin),
+    });
   }
 
   return new Response(JSON.stringify({ ok: true }), {

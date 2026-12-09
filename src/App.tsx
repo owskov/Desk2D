@@ -56,7 +56,6 @@ import {
   getAppUpdateState,
   initAppUpdater,
   notifyLoopbackLauncherAvailable,
-  openManualAppUpdateDownload,
   setAppUpdateMode,
   setAppUpdateSafetyContext,
   setAppUpdateTelemetryConsent,
@@ -1386,10 +1385,6 @@ export const App: React.FC = () => {
       setUpdateTelemetryConsent(getAppUpdateState().telemetryConsent);
     });
   }, []);
-
-  const handleManualDownloadAppUpdate = useCallback(() => {
-    void openManualAppUpdateDownload(undefined, uiLang);
-  }, [uiLang]);
 
   const handleSkipAppUpdate = useCallback(() => {
     skipAvailableAppUpdate();
@@ -8244,7 +8239,6 @@ export const App: React.FC = () => {
         onUpdateUsageCounterEnabled={handleUpdateUsageCounterEnabled}
         onCheckAppUpdates={handleCheckAppUpdates}
         onApplyAppUpdate={handleApplyAppUpdate}
-        onManualDownloadAppUpdate={handleManualDownloadAppUpdate}
         onSkipAppUpdate={handleSkipAppUpdate}
         onOpenUpdateDialog={() => {
           openModal('update');

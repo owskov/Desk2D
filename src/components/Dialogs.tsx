@@ -183,7 +183,6 @@ interface DialogsProps {
   onUpdateUsageCounterEnabled?: (enabled: boolean) => void;
   onCheckAppUpdates?: () => void;
   onApplyAppUpdate?: (options?: ApplyAppUpdateOptions) => void;
-  onManualDownloadAppUpdate?: () => void;
   onSkipAppUpdate?: () => void;
   onOpenUpdateDialog?: () => void;
   onSaveAllDrawings?: () => boolean | Promise<boolean>;
@@ -552,7 +551,6 @@ export const Dialogs: React.FC<DialogsProps> = (props) => {
             onClose={updateInstallLocked ? () => undefined : onClose}
             onCheckNow={() => props.onCheckAppUpdates?.()}
             onApplyUpdate={(opts) => props.onApplyAppUpdate?.(opts)}
-            onManualDownloadNoStats={() => props.onManualDownloadAppUpdate?.()}
             onSkipVersion={() => props.onSkipAppUpdate?.()}
             onChangeMode={(m) => props.onUpdateAppUpdateMode?.(m)}
             updateTelemetryConsent={Boolean(props.updateTelemetryConsent)}
@@ -1689,9 +1687,6 @@ const UnitsModal: React.FC<{
     if (telemetryConsent !== updateTelemetryConsent) {
       onSaveUpdateTelemetryConsent?.(telemetryConsent);
     }
-    if (usageCounter !== usageCounterEnabled) {
-      onSaveUsageCounterEnabled?.(usageCounter);
-    }
     const effectiveUpdateMode: AppUpdateMode = updateMode === 'auto' && !telemetryConsent ? 'notify' : updateMode;
     if (appUpdate && effectiveUpdateMode !== appUpdate.mode) {
       onSaveAppUpdateMode?.(effectiveUpdateMode);
@@ -1913,7 +1908,11 @@ const UnitsModal: React.FC<{
               type="checkbox"
               data-testid="settings-usage-counter-toggle"
               checked={usageCounter}
-              onChange={(e) => setUsageCounter(e.target.checked)}
+              onChange={(e) => {
+                const next = e.target.checked;
+                setUsageCounter(next);
+                onSaveUsageCounterEnabled?.(next);
+              }}
             />
             <span>
               <strong>{tUi('settings.updates.usageCounterToggle', uiLang)}</strong>

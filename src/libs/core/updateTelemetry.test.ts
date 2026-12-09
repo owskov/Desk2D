@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import {
+  _resetUsageCounterPreferenceMemoryForTest,
   PreferenceStorageLike,
   readUpdateTelemetryConsent,
   readUsageCounterEnabled,
@@ -753,62 +754,71 @@ describe('appUpdater + swUpdate end-to-end telemetry integration', () => {
     } as unknown as ServiceWorkerContainer;
     const reloadSpy = vi.fn();
 
-    initAppUpdater({
-      currentVersion: '1.0.0-beta.6',
-      runtime: 'web',
-      platform: 'macos',
-      storage: store,
-      fetchFn: fetchMock as unknown as typeof fetch,
-      startupDelayMs: Infinity,
+    vi.stubGlobal('navigator', {
+      webdriver: false,
+      platform: 'MacIntel',
+      userAgent: 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36',
     });
-    setAppUpdateMode('auto');
+    try {
+      initAppUpdater({
+        currentVersion: '1.0.0-beta.6',
+        runtime: 'web',
+        platform: 'macos',
+        storage: store,
+        fetchFn: fetchMock as unknown as typeof fetch,
+        startupDelayMs: Infinity,
+      });
+      setAppUpdateMode('auto');
 
-    initServiceWorkerUpdates({ swContainer, onReload: reloadSpy });
-    await Promise.resolve();
-    await Promise.resolve();
+      initServiceWorkerUpdates({ swContainer, onReload: reloadSpy });
+      await Promise.resolve();
+      await Promise.resolve();
 
-    expect(waitingWorker.postMessage).toHaveBeenCalled();
-    swListeners.get('controllerchange')?.();
-    expect(reloadSpy).toHaveBeenCalledTimes(1);
+      expect(waitingWorker.postMessage).toHaveBeenCalled();
+      swListeners.get('controllerchange')?.();
+      expect(reloadSpy).toHaveBeenCalledTimes(1);
 
-    const startedCalls = fetchMock.mock.calls.filter(([u]) => String(u).includes('/api/track'));
-    expect(startedCalls).toHaveLength(1);
-    const startedBody = JSON.parse(String(startedCalls[0][1]?.body));
-    expect(startedBody).toMatchObject({
-      event: 'app_update_started',
-      trigger: 'auto',
-      runtime: 'web',
-      bundleKind: 'pwa',
-      os: 'macos',
-      fromVersion: '1.0.0-beta.6',
-    });
+      const startedCalls = fetchMock.mock.calls.filter(([u]) => String(u).includes('/api/track'));
+      expect(startedCalls).toHaveLength(1);
+      const startedBody = JSON.parse(String(startedCalls[0][1]?.body));
+      expect(startedBody).toMatchObject({
+        event: 'app_update_started',
+        trigger: 'auto',
+        runtime: 'web',
+        bundleKind: 'pwa',
+        os: 'macos',
+        fromVersion: '1.0.0-beta.6',
+      });
 
-    // Boot into new web version -> emits app_update_completed with trigger: 'auto'
-    _resetAppUpdaterForTest();
-    _resetSwUpdateForTest();
-    initAppUpdater({
-      currentVersion: '1.0.0-beta.7',
-      runtime: 'web',
-      platform: 'macos',
-      storage: store,
-      fetchFn: fetchMock as unknown as typeof fetch,
-      startupDelayMs: Infinity,
-    });
-    await Promise.resolve();
-    await Promise.resolve();
+      // Boot into new web version -> emits app_update_completed with trigger: 'auto'
+      _resetAppUpdaterForTest();
+      _resetSwUpdateForTest();
+      initAppUpdater({
+        currentVersion: '1.0.0-beta.7',
+        runtime: 'web',
+        platform: 'macos',
+        storage: store,
+        fetchFn: fetchMock as unknown as typeof fetch,
+        startupDelayMs: Infinity,
+      });
+      await Promise.resolve();
+      await Promise.resolve();
 
-    const allTrackCalls = fetchMock.mock.calls.filter(([u]) => String(u).includes('/api/track'));
-    expect(allTrackCalls).toHaveLength(2);
-    const completedBody = JSON.parse(String((allTrackCalls[1] as [string, RequestInit])[1].body));
-    expect(completedBody).toMatchObject({
-      event: 'app_update_completed',
-      trigger: 'auto',
-      runtime: 'web',
-      bundleKind: 'pwa',
-      os: 'macos',
-      fromVersion: '1.0.0-beta.6',
-      toVersion: '1.0.0-beta.7',
-    });
+      const allTrackCalls = fetchMock.mock.calls.filter(([u]) => String(u).includes('/api/track'));
+      expect(allTrackCalls).toHaveLength(2);
+      const completedBody = JSON.parse(String((allTrackCalls[1] as [string, RequestInit])[1].body));
+      expect(completedBody).toMatchObject({
+        event: 'app_update_completed',
+        trigger: 'auto',
+        runtime: 'web',
+        bundleKind: 'pwa',
+        os: 'macos',
+        fromVersion: '1.0.0-beta.6',
+        toVersion: '1.0.0-beta.7',
+      });
+    } finally {
+      vi.unstubAllGlobals();
+    }
   });
 
   it('atomically enables consent & mode when applyAppUpdate is confirmed via UpdateDialog (no duplicate auto-download race)', async () => {
@@ -949,8 +959,8 @@ describe('Model 2A: ID-free daily active usage counter (DAU / WAU / MAU + platfo
       arch: 'arm64',
       version: '1.0.0-beta.8',
       lang: 'da',
-      vw: 1440,
     });
+    expect('vw' in p1).toBe(false);
     expect('sid' in p1).toBe(false);
     expect('userId' in p1).toBe(false);
 
@@ -1031,5 +1041,297 @@ describe('Model 2A: ID-free daily active usage counter (DAU / WAU / MAU + platfo
     );
     expect(okRes).toMatchObject({ sent: true, newDay: true, newWeek: true, newMonth: true });
     expect(readUsageCounterPeriods(store)).toEqual({ day: '2026-12-09', week: '2026-W50', month: '2026-12' });
+  });
+
+  it('allows packaged macOS/Linux Tauri (tauri://localhost) and official desk2d.com hosts while skipping tauri dev and self-hosted/LAN/preview web hosts', () => {
+    // Packaged macOS & Linux Tauri v2 uses tauri://localhost
+    expect(
+      shouldSkipTelemetryEnvironment('tauri', {
+        windowLike: { location: { protocol: 'tauri:', hostname: 'localhost' } },
+        navigatorLike: { webdriver: false },
+      }),
+    ).toBe(false);
+    // Packaged Windows Tauri v2 uses http://tauri.localhost
+    expect(
+      shouldSkipTelemetryEnvironment('tauri', {
+        windowLike: { location: { protocol: 'http:', hostname: 'tauri.localhost' } },
+        navigatorLike: { webdriver: false },
+      }),
+    ).toBe(false);
+    // Tauri dev server (http://localhost:5173) stays skipped
+    expect(
+      shouldSkipTelemetryEnvironment('tauri', {
+        windowLike: { location: { protocol: 'http:', hostname: 'localhost' } },
+        navigatorLike: { webdriver: false },
+      }),
+    ).toBe(true);
+    // Official web hosts allowed
+    for (const host of ['desk2d.com', 'www.desk2d.com', 'app.desk2d.com']) {
+      expect(
+        shouldSkipTelemetryEnvironment('web', {
+          windowLike: { location: { protocol: 'https:', hostname: host } },
+          navigatorLike: { webdriver: false },
+        }),
+      ).toBe(false);
+    }
+    // Self-hosted GPL-3.0 web deployments, LAN hosts, and Cloudflare Pages previews are skipped
+    for (const [protocol, hostname] of [
+      ['https:', 'cad.company.internal'],
+      ['http:', '192.168.1.42'],
+      ['https:', 'preview-123.desk2d.pages.dev'],
+    ]) {
+      expect(
+        shouldSkipTelemetryEnvironment('web', {
+          windowLike: { location: { protocol, hostname } },
+          navigatorLike: { webdriver: false },
+        }),
+      ).toBe(true);
+    }
+  });
+
+  it('honors explicit opt-out and prevents duplicate pings even when storage throws or is unavailable', async () => {
+    _resetUsageCounterPreferenceMemoryForTest();
+    const throwingStore: PreferenceStorageLike = {
+      getItem: () => {
+        throw new Error('storage read blocked');
+      },
+      setItem: () => {
+        throw new Error('storage write blocked');
+      },
+      removeItem: () => {
+        throw new Error('storage remove blocked');
+      },
+    };
+    const fetchMock = vi.fn().mockResolvedValue(makeOkResponse({ ok: true }, 202));
+
+    // Explicit opt-out with throwing storage must hold in memory & emit 0 requests
+    expect(writeUsageCounterEnabled(false, throwingStore)).toBe(false);
+    expect(readUsageCounterEnabled(throwingStore)).toBe(false);
+    const blocked = await reportDailyActiveUsageIfNeeded(
+      { currentVersion: '1.0.0-beta.8', runtime: 'web', nowMs: Date.parse('2026-12-09T09:00:00Z') },
+      { storage: throwingStore, fetchFn: fetchMock as unknown as typeof fetch, allowLoopback: true },
+    );
+    expect(blocked).toEqual({ sent: false, skipped: 'disabled' });
+    expect(fetchMock).not.toHaveBeenCalled();
+
+    // Even when enabled on null/throwing storage, sequential calls in the same session do not double-send
+    expect(writeUsageCounterEnabled(true, throwingStore)).toBe(true);
+    const first = await reportDailyActiveUsageIfNeeded(
+      { currentVersion: '1.0.0-beta.8', runtime: 'web', nowMs: Date.parse('2026-12-09T09:05:00Z') },
+      { storage: throwingStore, fetchFn: fetchMock as unknown as typeof fetch, allowLoopback: true },
+    );
+    expect(first).toMatchObject({ sent: true, newDay: true, newWeek: true, newMonth: true });
+    const second = await reportDailyActiveUsageIfNeeded(
+      { currentVersion: '1.0.0-beta.8', runtime: 'web', nowMs: Date.parse('2026-12-09T10:05:00Z') },
+      { storage: throwingStore, fetchFn: fetchMock as unknown as typeof fetch, allowLoopback: true },
+    );
+    expect(second).toMatchObject({ sent: false, skipped: 'already-reported-today' });
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+
+    // Null storage opt-out also holds via runtime state
+    expect(writeUsageCounterEnabled(false, null)).toBe(false);
+    expect(readUsageCounterEnabled(null)).toBe(false);
+    const blockedNull = await reportDailyActiveUsageIfNeeded(
+      { currentVersion: '1.0.0-beta.8', runtime: 'web', nowMs: Date.parse('2026-12-10T09:00:00Z') },
+      { storage: null, fetchFn: fetchMock as unknown as typeof fetch, allowLoopback: true },
+    );
+    expect(blockedNull).toEqual({ sent: false, skipped: 'disabled' });
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    _resetUsageCounterPreferenceMemoryForTest();
+  });
+
+  it('deduplicates concurrent usage pings across isolated contexts sharing storage and handles backward clock skew', async () => {
+    const sharedStore = makeMemoryStorage();
+    let resolveFetch!: (res: Response) => void;
+    const fetchMock = vi.fn(
+      () =>
+        new Promise<Response>((resolve) => {
+          resolveFetch = resolve;
+        }),
+    );
+
+    const p1 = reportDailyActiveUsageIfNeeded(
+      { currentVersion: '1.0.0-beta.8', runtime: 'web', nowMs: Date.parse('2026-12-09T11:00:00Z') },
+      { storage: sharedStore, fetchFn: fetchMock as unknown as typeof fetch, allowLoopback: true },
+    );
+
+    // Simulate a second isolated context/tab starting before p1 resolves by clearing only module-local in-flight state
+    _resetUpdateTelemetryForTest();
+    const p2 = reportDailyActiveUsageIfNeeded(
+      { currentVersion: '1.0.0-beta.8', runtime: 'web', nowMs: Date.parse('2026-12-09T11:00:01Z') },
+      { storage: sharedStore, fetchFn: fetchMock as unknown as typeof fetch, allowLoopback: true },
+    );
+
+    expect(await p2).toMatchObject({ sent: false, skipped: 'in-flight' });
+    resolveFetch(makeOkResponse({ ok: true }, 202));
+    expect(await p1).toMatchObject({ sent: true, newDay: true, newWeek: true, newMonth: true });
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+
+    // Backward clock skew after failure should not stall future retries
+    _resetUpdateTelemetryForTest();
+    const store2 = makeMemoryStorage();
+    const fetchFailThenOk = vi
+      .fn()
+      .mockResolvedValueOnce(makeOkResponse({ ok: false }, 503))
+      .mockResolvedValueOnce(makeOkResponse({ ok: true }, 202));
+
+    const rFail = await reportDailyActiveUsageIfNeeded(
+      { currentVersion: '1.0.0-beta.8', runtime: 'web', nowMs: Date.parse('2026-12-09T12:00:00Z') },
+      { storage: store2, fetchFn: fetchFailThenOk as unknown as typeof fetch, allowLoopback: true },
+    );
+    expect(rFail).toMatchObject({ sent: false, skipped: 'failed' });
+
+    // System clock jumps backward 5 minutes — backoff must NOT treat negative delta as still within 30 min
+    const rSkew = await reportDailyActiveUsageIfNeeded(
+      { currentVersion: '1.0.0-beta.8', runtime: 'web', nowMs: Date.parse('2026-12-09T11:55:00Z') },
+      { storage: store2, fetchFn: fetchFailThenOk as unknown as typeof fetch, allowLoopback: true },
+    );
+    expect(rSkew).toMatchObject({ sent: true });
+    expect(fetchFailThenOk).toHaveBeenCalledTimes(2);
+  });
+
+  it('reports iOS, Android, and ChromeOS accurately through initAppUpdater web runtime without desktop-platform shadowing', async () => {
+    const cases: Array<{ label: string; nav: Record<string, unknown>; expectedOs: string }> = [
+      {
+        label: 'iPhone',
+        nav: {
+          webdriver: false,
+          platform: 'iPhone',
+          userAgent: 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15',
+        },
+        expectedOs: 'ios',
+      },
+      {
+        label: 'Android',
+        nav: {
+          webdriver: false,
+          platform: 'Linux armv8l',
+          userAgent: 'Mozilla/5.0 (Linux; Android 15; Pixel 9) AppleWebKit/537.36 Chrome/131.0',
+        },
+        expectedOs: 'android',
+      },
+      {
+        label: 'ChromeOS',
+        nav: {
+          webdriver: false,
+          platform: 'Linux x86_64',
+          userAgent: 'Mozilla/5.0 (X11; CrOS x86_64 14541.0.0) AppleWebKit/537.36 Chrome/131.0',
+        },
+        expectedOs: 'chromeos',
+      },
+    ];
+
+    for (const tc of cases) {
+      _resetAppUpdaterForTest();
+      const store = makeMemoryStorage();
+      const fetchMock = vi.fn().mockResolvedValue(makeOkResponse({ ok: true }, 202));
+      vi.stubGlobal('navigator', tc.nav);
+      try {
+        initAppUpdater({
+          currentVersion: '1.0.0-beta.8',
+          runtime: 'web',
+          storage: store,
+          fetchFn: fetchMock as unknown as typeof fetch,
+          allowTelemetryInTests: true,
+          startupDelayMs: 0,
+        });
+        await vi.waitFor(() => {
+          const pingCall = fetchMock.mock.calls.find(([u]) => String(u).includes('/api/track'));
+          expect(pingCall).toBeDefined();
+        });
+        const pingCall = fetchMock.mock.calls.find(([u]) => String(u).includes('/api/track'))!;
+        const body = JSON.parse(String(pingCall[1]?.body));
+        expect(body.event).toBe('app_active_ping');
+        expect(body.os, tc.label).toBe(tc.expectedOs);
+      } finally {
+        vi.unstubAllGlobals();
+      }
+    }
+  });
+
+  it('defers SW auto-reload in applyAppUpdate(nextMode: auto) so flush runs first and only one manual app_update_started fires', async () => {
+    _resetAppUpdaterForTest();
+    _resetSwUpdateForTest();
+    const store = makeMemoryStorage();
+    const events: string[] = [];
+    const fetchMock = vi.fn(async (url: string | URL | Request, init?: RequestInit) => {
+      if (String(url).includes('/api/track')) {
+        const body = JSON.parse(String(init?.body ?? '{}'));
+        events.push(`track:${body.event}:${body.trigger}`);
+        return makeOkResponse({ ok: true }, 202);
+      }
+      return makeOkResponse(SAMPLE_MANIFEST, 200);
+    });
+
+    let updateCalls = 0;
+    const waitingWorker = {
+      state: 'installed',
+      postMessage: vi.fn(() => {
+        events.push('sw:skip_waiting');
+      }),
+    };
+    const fakeReg = {
+      waiting: null as unknown,
+      installing: null,
+      addEventListener: vi.fn(),
+      update: vi.fn(async () => {
+        updateCalls += 1;
+        // 1st update() on bindRegistration, 2nd on checkForAppUpdates, 3rd inside applyAppUpdate -> checkSwUpdateNow
+        if (updateCalls >= 3) {
+          fakeReg.waiting = waitingWorker;
+        }
+      }),
+    };
+    const fakeSwContainer = {
+      register: vi.fn().mockResolvedValue(fakeReg),
+      ready: Promise.resolve(fakeReg),
+      getRegistration: vi.fn().mockResolvedValue(fakeReg),
+      addEventListener: vi.fn(),
+      removeEventListener: vi.fn(),
+      controller: {},
+    } as unknown as ServiceWorkerContainer;
+    vi.stubGlobal('window', {
+      location: { origin: 'https://desk2d.com', hostname: 'desk2d.com', protocol: 'https:', reload: vi.fn() },
+      addEventListener: vi.fn(),
+      removeEventListener: vi.fn(),
+      setTimeout: globalThis.setTimeout,
+      clearTimeout: globalThis.clearTimeout,
+    });
+    vi.stubGlobal('navigator', {
+      webdriver: false,
+      platform: 'MacIntel',
+      userAgent: 'Macintosh',
+      serviceWorker: fakeSwContainer,
+    });
+    try {
+      initServiceWorkerUpdates({ swContainer: fakeSwContainer, onReload: vi.fn() });
+      await Promise.resolve();
+      await Promise.resolve();
+      initAppUpdater({
+        currentVersion: '1.0.0-beta.6',
+        runtime: 'web',
+        storage: store,
+        fetchFn: fetchMock as unknown as typeof fetch,
+        allowTelemetryInTests: true,
+        startupDelayMs: Infinity,
+        onBeforeInstallFlush: async () => {
+          events.push('flush');
+        },
+      });
+      await checkForAppUpdates({ manual: true });
+      expect(getAppUpdateState().status).toBe('available');
+
+      const res = await applyAppUpdate({ enableTelemetryConsent: true, nextMode: 'auto' });
+      expect(res).toEqual({ ok: true, action: 'reloaded' });
+      // Flush MUST happen BEFORE skip_waiting, and only ONE manual app_update_started (zero auto duplicates)
+      expect(events.indexOf('flush')).toBeGreaterThanOrEqual(0);
+      expect(events.indexOf('sw:skip_waiting')).toBeGreaterThan(events.indexOf('flush'));
+      expect(events.filter((e) => e.startsWith('track:app_update_started'))).toEqual([
+        'track:app_update_started:manual',
+      ]);
+      expect(waitingWorker.postMessage).toHaveBeenCalledTimes(1);
+    } finally {
+      vi.unstubAllGlobals();
+    }
   });
 });

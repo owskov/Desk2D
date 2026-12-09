@@ -353,7 +353,8 @@ function attachCf(req, cf) {
     assert.equal(res.status, 202, `app_active_ping should succeed for ${origin}/${os}`);
     assert.equal(res.headers.get('Set-Cookie'), null);
     assert.equal(bucket.items.size, 1);
-    const [[, rec]] = [...bucket.items.entries()];
+    const [[key, rec]] = [...bucket.items.entries()];
+    assert.match(key, /^analytics\/\d{4}-\d{2}-\d{2}\/\d{2}\/ping-/);
     assert.equal(rec.event, 'app_active_ping');
     assert.equal(rec.newDay, true);
     assert.equal(rec.newWeek, true);
@@ -365,12 +366,58 @@ function attachCf(req, cf) {
     assert.equal(rec.version, '1.0.0-beta.8');
     assert.equal(rec.lang, 'da');
     assert.equal(rec.country, 'DK');
+    // Strict data minimization on default-ON usage counter: no vp, region, timezone, city, sid, userId, IP, or filenames
+    assert.equal('vp' in rec, false);
+    assert.equal('region' in rec, false);
+    assert.equal('timezone' in rec, false);
     assert.equal('sid' in rec, false);
     assert.equal('userId' in rec, false);
     assert.equal('drawingFile' in rec, false);
     assert.equal('city' in rec, false);
     assert.equal(JSON.stringify(rec).includes('198.51.100.77'), false);
+    assert.equal(JSON.stringify(rec).includes('Europe/Copenhagen'), false);
   }
 }
 
-console.log('✔ /api/track function tests passed (9/9)');
+// 10) app_active_ping returns retryable 503 when R2 bucket is missing or put() throws so period markers are not lost
+{
+  const makeUsageReq = () =>
+    new Request('https://desk2d.com/api/track', {
+      method: 'POST',
+      headers: { Origin: 'https://desk2d.com', 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        event: 'app_active_ping',
+        newDay: true,
+        newWeek: true,
+        newMonth: true,
+        runtime: 'web',
+        bundleKind: 'pwa',
+        os: 'macos',
+        arch: 'arm64',
+        version: '1.0.0-beta.8',
+        lang: 'en',
+      }),
+    });
+
+  const missingBucketRes = await onRequestPost({ request: makeUsageReq(), env: {} });
+  assert.equal(missingBucketRes.status, 503);
+  const missingBody = await missingBucketRes.json();
+  assert.equal(missingBody.ok, false);
+  assert.equal(missingBody.error, 'storage_unavailable');
+
+  const failingBucket = {
+    async put() {
+      throw new Error('R2 transient failure');
+    },
+  };
+  const failedWriteRes = await onRequestPost({
+    request: makeUsageReq(),
+    env: { FEEDBACK_BUCKET: failingBucket },
+  });
+  assert.equal(failedWriteRes.status, 503);
+  const failedBody = await failedWriteRes.json();
+  assert.equal(failedBody.ok, false);
+  assert.equal(failedBody.error, 'storage_write_failed');
+}
+
+console.log('✔ /api/track function tests passed (10/10)');

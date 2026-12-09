@@ -504,7 +504,7 @@
     "privacyAppTitle": "The Desk2D app",
     "privacyApp": [
       "Processes, edits and exports every drawing 100% locally on your machine — nothing is uploaded unless you attach a drawing to a bug report yourself.",
-      "Runs with zero AI services, zero cookies, and zero user/device IDs. Inside the app, an anonymous ID-free daily usage counter is on by default (at most one ping per 24 hours with platform, desktop app vs. browser, version, and country — never drawings, filenames, or IP; 1-click opt-out in Settings). Anonymous update statistics are opt-in when choosing automatic or 1-click in-app updates; manual downloads via desk2d.com/#download work without update statistics. If something goes wrong, Desk2D asks before sending a scrubbed technical error report.",
+      "Runs with zero AI services, zero cookies, and zero user/device IDs. Inside the app, an anonymous ID-free daily usage counter is on by default (at most one ping per UTC calendar day with platform, desktop app vs. browser, package type, CPU architecture, version, UI language, and country — never drawings, filenames, or IP; immediate 1-click opt-out in Settings). Anonymous update statistics are opt-in when choosing automatic or 1-click in-app updates; manual downloads via desk2d.com/#download work without update statistics. If something goes wrong, Desk2D asks before sending a scrubbed technical error report.",
       "The portable Windows launcher listens strictly on 127.0.0.1 and shuts down when idle."
     ],
     "privacyPolicyLink": "Read Cookie & Privacy Policy →",
@@ -672,7 +672,7 @@
       },
       {
         "q": "Does Desk2D include AI or telemetry?",
-        "a": "The standard Desk2D app contains zero AI, zero cookies, and zero user or device IDs. To count active users (daily/weekly/monthly by platform and desktop app vs. browser), the app sends at most one ID-free ping per 24 hours by default (platform, version, country — never drawings, filenames, or IP), which can be turned off anytime in Settings. Anonymous update statistics are opt-in when you choose automatic or 1-click in-app updates; manual downloads via desk2d.com/#download work without update statistics. If an error occurs, the app asks before sending a scrubbed technical report. On desk2d.com, optional website analytics only run if you consent via the cookie banner."
+        "a": "The standard Desk2D app contains zero AI, zero cookies, and zero user or device IDs. To count active users (daily/weekly/monthly by platform and desktop app vs. browser), the app sends at most one ID-free ping per UTC calendar day by default (platform, package type, CPU architecture, version, UI language, and country — never drawings, filenames, or IP), which can be turned off immediately with one click in Settings. Anonymous update statistics are opt-in when you choose automatic or 1-click in-app updates; manual downloads via desk2d.com/#download work without update statistics. If an error occurs, the app asks before sending a scrubbed technical report. On desk2d.com, optional website analytics only run if you consent via the cookie banner."
       }
     ],
     "platformFaqQ": "Does it work on macOS and Linux, or only Windows?",
@@ -793,7 +793,7 @@
       "Strictly necessary cookies only store your cookie consent preference so we do not ask you on every page.",
       "Statistics/analytics cookies and event beacons only run if you actively click 'Accept analytics'. Before consent — or if you choose 'Necessary only' — no analytics cookies or tracking beacons are sent.",
       "We collect aggregate usage metrics (pages visited, referring domain, viewport category, language switches, and clicks on Launch App, Download and YouTube video links) to improve desk2d.com.",
-      "Inside the Desk2D app (/app/ and desktop), zero cookies and zero user or device IDs are stored, and your drawings stay 100% local. An anonymous, ID-free daily usage counter is on by default (at most one ping per 24 hours with platform, desktop app vs. browser, package type, version, UI language, and server-derived country/region without IP storage; can be disabled anytime with one click in Settings). Anonymous update statistics are additionally opt-in when choosing Automatic (*) or 1-Click in App (**) updates; Manual Download via desk2d.com/#download (***) sends no update statistics.",
+      "Inside the Desk2D app (/app/ and desktop), zero cookies and zero user or device IDs are stored, and your drawings stay 100% local. An anonymous, ID-free daily usage counter is on by default (at most one ping per UTC calendar day with OS/platform, desktop app vs. browser, package type, CPU architecture, version, UI language, and server-derived country without IP storage; can be disabled immediately with one click in Settings). Anonymous update statistics are additionally opt-in when choosing Automatic (*) or 1-Click in App (**) updates; Manual Download via desk2d.com/#download (***) sends no update statistics.",
       "We never sell data, never use advertising pixels, and never track you across other websites."
     ],
     "tableHeading": "Cookies & browser storage used on desk2d.com",
@@ -818,7 +818,7 @@
         "provider": "desk2d.com/app/",
         "category": "Necessary (app)",
         "duration": "Until cleared",
-        "purpose": "Used solely inside the /app/ CAD editor for offline availability, local crash-recovery autosave, local app preferences (including your anonymous daily usage counter and optional update statistics settings), plus three local calendar markers (day/week/month — never transmitted) to ensure at most one ID-free active ping per 24 hours. Drawings stay on your device."
+        "purpose": "Used solely inside the /app/ CAD editor for offline availability, local crash-recovery autosave, local app preferences (including your anonymous daily usage counter and optional update statistics settings), plus three local calendar markers (day/week/month — never transmitted) to ensure at most one ID-free active ping per UTC calendar day. Drawings stay on your device."
       }
     ],
     "neverHeading": "What we never collect",

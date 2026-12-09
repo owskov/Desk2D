@@ -504,7 +504,7 @@
     "privacyAppTitle": "Desk2D-programmet",
     "privacyApp": [
       "Åbner, redigerer og eksporterer alle tegninger 100% lokalt på din maskine — intet uploades, medmindre du selv vedhæfter en tegning til en fejlrapport.",
-      "Kører uden AI-tjenester, uden cookies og uden bruger-/enheds-ID. Inde i appen er en anonym, ID-fri daglig brugstæller slået til som standard (højst ét ping pr. 24 timer med platform, desktop-app vs. browser, version og land — aldrig tegninger, filnavne eller IP; kan slås fra med ét klik i Indstillinger). Anonym opdateringsstatistik er et aktivt tilvalg, når du vælger automatisk eller 1-kliks opdatering i appen; manuel hentning fra desk2d.com/da/#download virker uden opdateringsstatistik. Sker der en fejl, spørger Desk2D før der sendes en renset teknisk fejlrapport.",
+      "Kører uden AI-tjenester, uden cookies og uden bruger-/enheds-ID. Inde i appen er en anonym, ID-fri daglig brugstæller slået til som standard (højst ét ping pr. UTC-kalenderdag med OS/platform, desktop-app vs. browser, pakketype, CPU-arkitektur, version, sprog og land — aldrig tegninger, filnavne eller IP; slås fra med det samme med ét klik i Indstillinger). Anonym opdateringsstatistik er et aktivt tilvalg, når du vælger automatisk eller 1-kliks opdatering i appen; manuel hentning fra desk2d.com/da/#download virker uden opdateringsstatistik. Sker der en fejl, spørger Desk2D før der sendes en renset teknisk fejlrapport.",
       "Den portable Windows-launcher lytter kun på 127.0.0.1 og lukker selv ned i tomgang."
     ],
     "privacyPolicyLink": "Læs cookie- & privatlivspolitik →",
@@ -672,7 +672,7 @@
       },
       {
         "q": "Er der AI eller telemetri i Desk2D?",
-        "a": "Standardudgaven af Desk2D-appen indeholder nul AI, nul cookies og intet bruger- eller enheds-ID. For at tælle aktive brugere (dagligt/ugentligt/månedligt pr. platform og app vs. browser) sender appen som standard højst ét ID-frit ping pr. 24 timer (platform, version, land — aldrig tegninger, filnavne eller IP), som kan slås fra når som helst i Indstillinger. Anonym opdateringsstatistik er et tilvalg, når du vælger automatisk eller 1-kliks opdatering i appen; manuel hentning via desk2d.com/da/#download virker uden opdateringsstatistik. Sker der en fejl, spørger programmet før der sendes en renset teknisk fejlrapport. På desk2d.com kører valgfri besøgsstatistik kun, hvis du giver samtykke i cookie-banneret."
+        "a": "Standardudgaven af Desk2D-appen indeholder nul AI, nul cookies og intet bruger- eller enheds-ID. For at tælle aktive brugere (dagligt/ugentligt/månedligt pr. platform og app vs. browser) sender appen som standard højst ét ID-frit ping pr. UTC-kalenderdag (OS/platform, pakketype, CPU-arkitektur, version, sprog og land — aldrig tegninger, filnavne eller IP), som kan slås fra med det samme med ét klik i Indstillinger. Anonym opdateringsstatistik er et tilvalg, når du vælger automatisk eller 1-kliks opdatering i appen; manuel hentning via desk2d.com/da/#download virker uden opdateringsstatistik. Sker der en fejl, spørger programmet før der sendes en renset teknisk fejlrapport. På desk2d.com kører valgfri besøgsstatistik kun, hvis du giver samtykke i cookie-banneret."
       }
     ],
     "platformFaqQ": "Virker det på macOS og Linux, eller kun Windows?",
@@ -793,7 +793,7 @@
       "Strengt nødvendige cookies gemmer kun dit cookie-valg, så du ikke bliver spurgt på hver side.",
       "Statistik-cookies og hændelsesdata aktiveres kun, hvis du aktivt klikker 'Acceptér statistik'. Før samtykke — eller hvis du vælger 'Kun nødvendige' — sættes ingen statistik-cookies og sendes ingen sporingsdata.",
       "Vi indsamler overordnet, anonym brugsstatistik (besøgte sider, henvisningsdomæne, skærmstørrelse, sprogskift samt klik på Start app, Download og YouTube-videoguides) for at forbedre desk2d.com.",
-      "Inde i Desk2D-appen (/app/ og desktop) sættes ingen cookies og intet bruger- eller enheds-ID, og dine tegninger forbliver 100% lokale. En anonym, ID-fri daglig brugstæller er slået til som standard (højst ét ping pr. 24 timer med platform, app vs. browser, pakketype, version, sprog samt server-udledt land/region uden IP-lagring; kan slås fra med ét klik i Indstillinger). Derudover sendes anonym opdateringsstatistik kun, når du vælger automatisk (*) eller 1-kliks opdatering (**) i opdateringsdialogen eller Indstillinger; manuel hentning via desk2d.com/da/#download (***) sender ingen opdateringsstatistik.",
+      "Inde i Desk2D-appen (/app/ og desktop) sættes ingen cookies og intet bruger- eller enheds-ID, og dine tegninger forbliver 100% lokale. En anonym, ID-fri daglig brugstæller er slået til som standard (højst ét ping pr. UTC-kalenderdag med OS/platform, app vs. browser, pakketype, CPU-arkitektur, version, sprog samt server-udledt land uden IP-lagring; kan slås fra med det samme med ét klik i Indstillinger). Derudover sendes anonym opdateringsstatistik kun, når du vælger automatisk (*) eller 1-kliks opdatering (**) i opdateringsdialogen eller Indstillinger; manuel hentning via desk2d.com/da/#download (***) sender ingen opdateringsstatistik.",
       "Vi sælger aldrig data, bruger ingen annonce-pixels og sporer dig aldrig på tværs af andre hjemmesider."
     ],
     "tableHeading": "Cookies & lokal lagring på desk2d.com",
@@ -818,7 +818,7 @@
         "provider": "desk2d.com/app/",
         "category": "Nødvendig (app)",
         "duration": "Indtil ryddet",
-        "purpose": "Bruges udelukkende inde i /app/ CAD-programmet til offline-adgang, lokal nød-autosave, lokale app-indstillinger (herunder til-/fravalg af anonym daglig brugstæller og valgfri opdateringsstatistik) samt tre lokale datomarkører (dag/uge/måned — sendes aldrig ud af enheden) for at sikre højst ét ID-frit brugsping pr. 24 timer. Tegninger forlader aldrig din enhed."
+        "purpose": "Bruges udelukkende inde i /app/ CAD-programmet til offline-adgang, lokal nød-autosave, lokale app-indstillinger (herunder til-/fravalg af anonym daglig brugstæller og valgfri opdateringsstatistik) samt tre lokale datomarkører (dag/uge/måned — sendes aldrig ud af enheden) for at sikre højst ét ID-frit brugsping pr. UTC-kalenderdag. Tegninger forlader aldrig din enhed."
       }
     ],
     "neverHeading": "Hvad vi aldrig indsamler",
