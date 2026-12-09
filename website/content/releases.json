@@ -2,6 +2,40 @@
   "$comment": "Chronological changelog (newest first). Prepend a new release object here and run `npm run build` to publish it on /changelog/ and /da/changelog/. Set per-release `status` ('pre-release' | 'released') and optional `featureId` on highlights to deep-link into /features/.",
   "releases": [
     {
+      "version": "1.0.0-beta.11",
+      "date": "2026-12-09",
+      "status": "released",
+      "headlineEn": "AI → Laser Studio (Core), Flexible DXF Engraving, Store-Managed Updates & 38-Video Catalog",
+      "headlineDa": "AI → Laser Studio (Core), fleksibel DXF-gravering, Microsoft Store-opdateringer & 38 videoguides",
+      "headlinePreEn": "AI → Laser Studio, Flexible DXF Engraving & Store-Managed Updates (in preparation)",
+      "headlinePreDa": "AI → Laser Studio, fleksibel DXF-gravering & Store-opdateringer (under klargøring)",
+      "summaryEn": "Graduates Adobe Illustrator (.ai) import and AI → Laser Studio into the default Core UI, upgrades DXF Engraving with click-to-place positioning, placement rules, filename trimming, extra batch text, and synchronized full-browser before/after & split-slider vector preview, adds native Microsoft Store MSIX detection so Store installs route updates cleanly through Microsoft Store, and launches a searchable /videos/ catalog with all 38 video guides.",
+      "summaryDa": "Gør Adobe Illustrator (.ai)-import og AI → Laser Studio aktive som standard i værktøjslinjen, opgraderer DXF-gravering med klik-for-at-placere, placeringsregler, filnavns-trimning, ekstra batch-tekst og fuldskærms synkroniseret før/efter- & slider-forhåndsvisning, tilføjer indbygget Microsoft Store MSIX-detektion så Store-installationer opdaterer direkte gennem Microsoft Store, og lancerer et søgbart /da/videos/-katalog med alle 38 videoguides.",
+      "highlights": [
+        {
+          "tagEn": "AI → Laser Studio (Core)",
+          "tagDa": "AI → Laser Studio (Core)",
+          "commands": ["AIIMPORT", "AILASER"],
+          "en": "Adobe Illustrator (.ai) vector/layer import and AI → Laser Studio are now graduated into the default Core Ribbon and F1 Help — ready for laser cut-prep with automatic bridges, thin-web QA, and synchronized before/after preview.",
+          "da": "Adobe Illustrator (.ai)-import og AI → Laser Studio er nu gradueret til den aktive standard-værktøjslinje og F1 Hjælp — klar til laserskæring med automatiske broer, tyndvægs-QA og synkroniseret før/efter-forhåndsvisning."
+        },
+        {
+          "tagEn": "Flexible DXF Engraving",
+          "tagDa": "Fleksibel DXF-gravering",
+          "commands": ["ENGRAVETEXT"],
+          "en": "Upgraded DXF Engraving with click-to-place canvas positioning, placement rules, filename trimming, custom batch text lines, and a full-browser before/after & split-slider vector preview with synchronized zoom and pan.",
+          "da": "Opgraderet DXF-gravering med klik-for-at-placere direkte på tegningen, placeringsregler, filnavns-trimning, ekstra batch-tekstlinjer samt fuldskærms før/efter- og slider-vektorforhåndsvisning med synkroniseret zoom og panorering."
+        },
+        {
+          "tagEn": "Microsoft Store Updates & /videos/",
+          "tagDa": "Microsoft Store-opdateringer & /da/videos/",
+          "commands": ["CHECKUPDATE", "HELP"],
+          "en": "Windows Microsoft Store (MSIX) installations now automatically detect their Store package and show a dedicated Store-managed update screen with 1-click Open Microsoft Store — alongside the new searchable 38-video catalog at /videos/ and synchronized F1 Help tutorials.",
+          "da": "Microsoft Store (MSIX)-installationer på Windows genkender nu automatisk Store-pakken og viser en dedikeret Store-styret opdateringsskærm med 1-klik Åbn Microsoft Store — sammen med det nye søgbare katalog med 38 videoer på /da/videos/ og synkroniseret F1-hjælp."
+        }
+      ]
+    },
+    {
       "version": "1.0.0-beta.10",
       "date": "2026-12-09",
       "status": "released",

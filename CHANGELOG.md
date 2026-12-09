@@ -7,6 +7,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.0.0-beta.11] - 2026-12-09
+
+Unified Web (`/app/`) and Cross-Platform Desktop release (`.exe`, `.msi`, Microsoft Store `.msix` `0.99.11.0`, Portable ZIP, Universal macOS `.dmg`, Linux `.deb`/`.AppImage`) — graduating **Adobe Illustrator (`.ai`) & AI → Laser Studio** to Core UI, upgrading **Flexible DXF Engraving**, adding **native Microsoft Store MSIX update routing**, and launching the **searchable 38-video `/videos/` catalog**.
+
+### Added
+- **Adobe Illustrator (`.ai`) & AI → Laser Studio Graduated to Default Core UI (`33b0b2b9`):**
+  - `AIIMPORT` and `AILASER` are now active by default in the standard Ribbon and offline F1 Help Center (no longer hidden behind Settings → Preview).
+- **Flexible DXF Engraving (`d7a83406` / `db107e6f`):**
+  - Added interactive click-to-place positioning, configurable placement rules, filename trimming, custom batch text lines, and a full-browser before/after & split-slider vector preview with synchronized zoom/pan.
+- **Microsoft Store MSIX Detection & Store-Managed Updater (`ffcc265a`):**
+  - Detects packaged Microsoft Store installs via Win32 `GetCurrentPackageFullName` and routes updates to a dedicated *"Updates managed by Microsoft Store"* UI with a 1-click **Open Microsoft Store ↗** button (preventing side-by-side unsigned NSIS `.exe` installs on Store machines).
+- **Searchable `/videos/` & `/da/videos/` Catalog & Synchronized F1 Help (`561dc3e8`, `1582bb1c`):**
+  - Published a searchable bilingual video library with all 38 video guides, curated 5 homepage highlights, and synced Pack 7–12 tutorial links across F1 Help, `/v/*`, and `/go/*`.
+
 ## [1.0.0-beta.10] - 2026-12-09
 
 Hotfix release ensuring anonymous, ID-free daily usage summaries (`app_usage_summary`, Model 2A) reliably flush on real browser `pagehide` teardown and desktop window switching without delaying app close.
