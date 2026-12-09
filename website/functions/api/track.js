@@ -96,6 +96,7 @@ const ALLOWED_USAGE_FEATURE_GROUPS = new Set([
   'view_drafting_aids',
   'dxf_laser_cleanup',
   'ai_laser',
+  'ai_laser_studio',
 ]);
 
 const ALLOWED_USAGE_OPEN_FORMATS = new Set([
@@ -140,6 +141,7 @@ const ALLOWED_USAGE_HELP_ARTICLES = new Set([
   'v5-studio-production-tools',
   'split-parts-to-files',
   'power-edit-tools',
+  'ai-to-laser-studio',
 ]);
 
 const ALLOWED_USAGE_COMMANDS = new Set([
