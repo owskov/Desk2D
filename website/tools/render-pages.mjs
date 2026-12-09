@@ -1854,7 +1854,7 @@ ${renderHeader({ t, lang, slug: 'features', config })}
         </div>
         ${forumVideosSection}
         ${renderSubpageCta({ t, lang, config, vars })}
-        ${renderContinueBand({ href: `${home}#formats`, title: t.continueBand.featuresTitle, cta: t.continueBand.featuresCta, t })}
+        ${renderContinueBand({ href: `${home}#compare`, title: t.continueBand.featuresTitle, cta: t.continueBand.featuresCta, t })}
       </div>
     </section>
   </main>
