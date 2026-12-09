@@ -124,8 +124,10 @@ interface ManualField {
   x: number;
   y: number;
   r: number;
-  /** Main-line height in drawing units at the time of the move (kept so a move never resets the size). */
+  /** Main-line height in drawing units at the time of a canvas move (expires if global Height or per-file H changes). */
   h?: number;
+  /** Global `profile.textHeightMm` when `h` was recorded. */
+  baseH?: number;
 }
 function readManual(item: BatchItem<EngraveResult>): ManualField | null {
   const raw = item.fields?.[MANUAL_KEY];
@@ -133,7 +135,13 @@ function readManual(item: BatchItem<EngraveResult>): ManualField | null {
   try {
     const m = JSON.parse(raw) as ManualField;
     if (!(Number.isFinite(m.x) && Number.isFinite(m.y) && Number.isFinite(m.r))) return null;
-    return { x: m.x, y: m.y, r: m.r, h: typeof m.h === 'number' && Number.isFinite(m.h) && m.h > 0 ? m.h : undefined };
+    return {
+      x: m.x,
+      y: m.y,
+      r: m.r,
+      h: typeof m.h === 'number' && Number.isFinite(m.h) && m.h > 0 ? m.h : undefined,
+      baseH: typeof m.baseH === 'number' && Number.isFinite(m.baseH) && m.baseH > 0 ? m.baseH : undefined,
+    };
   } catch {
     return null;
   }
@@ -165,7 +173,15 @@ function readHeightOverride(item: BatchItem<EngraveResult>): number | undefined 
 
 function manualField(m: ManualField): Record<string, string> {
   const r4 = (v: number) => Number(v.toPrecision(12)); // exact enough that a spot checked on canvas re-checks the same
-  return { [MANUAL_KEY]: JSON.stringify({ x: r4(m.x), y: r4(m.y), r: m.r, ...(m.h ? { h: r4(m.h) } : {}) }) };
+  return {
+    [MANUAL_KEY]: JSON.stringify({
+      x: r4(m.x),
+      y: r4(m.y),
+      r: m.r,
+      ...(m.h ? { h: r4(m.h) } : {}),
+      ...(m.baseH ? { baseH: r4(m.baseH) } : {}),
+    }),
+  };
 }
 
 const PLACEMENT_LABELS: Record<EngravePlacement, string> = {
@@ -316,6 +332,9 @@ const EngravePreview: React.FC<{
     moved: boolean;
     grabbedText: boolean;
   } | null>(null);
+  useEffect(() => {
+    setDrag(null);
+  }, [item.id]);
   let { minX, minY, maxX, maxY } = bounds;
   for (const p of plan.box) {
     minX = Math.min(minX, p.x);
@@ -366,7 +385,11 @@ const EngravePreview: React.FC<{
         if (!interactive || e.button !== 0) return;
         const w = toWorld(e);
         if (!w) return;
-        (e.currentTarget as Element).setPointerCapture?.(e.pointerId);
+        try {
+          (e.currentTarget as Element).setPointerCapture?.(e.pointerId);
+        } catch {
+          /* synthetic pointer events may not have an active pointer id */
+        }
         const grabbedText = side === 'after' && pointInPolygon(w, plan.box);
         setDrag({ start: w, cur: w, sx: e.clientX, sy: e.clientY, moved: false, grabbedText });
       }}
@@ -452,6 +475,12 @@ const DraftInput = React.forwardRef<
     },
     [],
   );
+  useEffect(() => {
+    if (timerRef.current) {
+      clearTimeout(timerRef.current);
+      timerRef.current = null;
+    }
+  }, [revision]);
   const draft = edit?.revision === revision && edit.value === value ? edit.text : null;
   const commit = (textOverride?: string) => {
     if (timerRef.current) {
@@ -575,7 +604,7 @@ export function EngraveDialog(props: EngraveDialogProps): React.ReactElement {
       textOverride: item.fields?.text,
       subTextOverride: item.fields?.sub,
       heightOverrideMm: readHeightOverride(item),
-      manual: m ? { center: { x: m.x, y: m.y }, rotationDeg: m.r, height: m.h } : undefined,
+      manual: m ? { center: { x: m.x, y: m.y }, rotationDeg: m.r, height: m.h, baseHeightMm: m.baseH } : undefined,
       entityIds: data?.entityIds,
       marksOk: readMarks(item),
       frameOk: readMarks(item, FRAME_OK_KEY),
@@ -658,7 +687,10 @@ export function EngraveDialog(props: EngraveDialogProps): React.ReactElement {
           // …at the height it was placed with (it may have shrunk to keep the margin there).
           // The command's own checked centre when known (the stroke box differs from the fit box with SHX room).
           const at = committed ? committed.center : { x: u * c - v * sn, y: u * sn + v * c };
-          Object.assign(patch, manualField({ x: at.x, y: at.y, r: Number(rotDeg.toFixed(6)), h: committed?.height }));
+          Object.assign(
+            patch,
+            manualField({ x: at.x, y: at.y, r: Number(rotDeg.toFixed(6)), h: committed?.height, baseH: profile.textHeightMm }),
+          );
         }
       }
     }
@@ -970,7 +1002,12 @@ export function EngraveDialog(props: EngraveDialogProps): React.ReactElement {
           type="button"
           className="mini-btn"
           data-testid="eng-rule-add-trim-left"
-          title="Trim left side of filename up to the Nth delimiter (from left or right)"
+          disabled={profile.nameRules.length >= 16}
+          title={
+            profile.nameRules.length >= 16
+              ? 'Maximum 16 filename rules reached'
+              : 'Trim left side of filename up to the Nth delimiter (from left or right)'
+          }
           onClick={() => addNameRule({ kind: 'trim-left-delim', delim: '_', count: 1, from: 'left', includeDelim: true })}
         >
           + Trim left
@@ -979,7 +1016,12 @@ export function EngraveDialog(props: EngraveDialogProps): React.ReactElement {
           type="button"
           className="mini-btn"
           data-testid="eng-rule-add-trim-right"
-          title="Trim right side of filename from the Nth delimiter (from right or left)"
+          disabled={profile.nameRules.length >= 16}
+          title={
+            profile.nameRules.length >= 16
+              ? 'Maximum 16 filename rules reached'
+              : 'Trim right side of filename from the Nth delimiter (from right or left)'
+          }
           onClick={() => addNameRule({ kind: 'trim-right-delim', delim: '_', count: 1, from: 'right', includeDelim: true })}
         >
           + Trim right
@@ -988,7 +1030,12 @@ export function EngraveDialog(props: EngraveDialogProps): React.ReactElement {
           type="button"
           className="mini-btn"
           data-testid="eng-rule-add-replace"
-          title="Find and replace text (or regex) inside the extracted filename"
+          disabled={profile.nameRules.length >= 16}
+          title={
+            profile.nameRules.length >= 16
+              ? 'Maximum 16 filename rules reached'
+              : 'Find and replace text (or regex) inside the extracted filename'
+          }
           onClick={() => addNameRule({ kind: 'replace', find: '_', replaceWith: ' ', regex: false, ignoreCase: false })}
         >
           + Replace
@@ -999,7 +1046,10 @@ export function EngraveDialog(props: EngraveDialogProps): React.ReactElement {
           </button>
         )}
         <span className="eng-sep" aria-hidden="true" />
-        <label className="eng-extra-wrap" title="Text added to every file in the batch (updates live; supports tokens like {date})">
+        <label
+          className="eng-extra-wrap"
+          title="Text added to every file without a per-file override on that line (click ↺ on edited rows to inherit; supports tokens like {date})"
+        >
           Add to all files{' '}
           <DraftInput
             ref={extraTextRef}
@@ -1007,7 +1057,7 @@ export function EngraveDialog(props: EngraveDialogProps): React.ReactElement {
             className="eng-extra-input"
             placeholder="e.g. charge 41235"
             data-testid="eng-extra-text"
-            debounceMs={150}
+            debounceMs={250}
             value={profile.extraText}
             onFocus={() => setLastFocusedTemplate('extraText')}
             onCommit={(v) => setProfile({ extraText: v })}
@@ -1047,16 +1097,17 @@ export function EngraveDialog(props: EngraveDialogProps): React.ReactElement {
                 <>
                   <label>
                     #
-                    <input
+                    <DraftInput
                       type="number"
                       className="eng-w-xs"
                       min={1}
                       max={50}
                       data-testid="eng-rule-count"
                       aria-label={`Rule ${idx + 1} occurrence number`}
+                      debounceMs={250}
                       value={rule.count}
-                      onChange={(e) => {
-                        const c = Math.round(Number(e.target.value));
+                      onCommit={(v) => {
+                        const c = Math.round(num(v));
                         if (Number.isFinite(c) && c >= 1) updateNameRule(idx, { ...rule, count: c });
                       }}
                     />
@@ -1078,7 +1129,7 @@ export function EngraveDialog(props: EngraveDialogProps): React.ReactElement {
                       data-testid="eng-rule-delim"
                       aria-label={`Rule ${idx + 1} delimiter`}
                       placeholder="_"
-                      debounceMs={120}
+                      debounceMs={250}
                       value={rule.delim}
                       onCommit={(v) => updateNameRule(idx, { ...rule, delim: v })}
                     />
@@ -1096,16 +1147,17 @@ export function EngraveDialog(props: EngraveDialogProps): React.ReactElement {
               )}
               {(rule.kind === 'trim-left-chars' || rule.kind === 'trim-right-chars') && (
                 <label>
-                  <input
+                  <DraftInput
                     type="number"
                     className="eng-w-xs"
                     min={0}
                     max={500}
                     data-testid="eng-rule-count"
                     aria-label={`Rule ${idx + 1} character count`}
+                    debounceMs={250}
                     value={rule.count}
-                    onChange={(e) => {
-                      const c = Math.round(Number(e.target.value));
+                    onCommit={(v) => {
+                      const c = Math.round(num(v));
                       if (Number.isFinite(c) && c >= 0) updateNameRule(idx, { ...rule, count: c });
                     }}
                   />{' '}
@@ -1120,7 +1172,7 @@ export function EngraveDialog(props: EngraveDialogProps): React.ReactElement {
                     data-testid="eng-rule-find"
                     aria-label={`Rule ${idx + 1} find`}
                     placeholder="find…"
-                    debounceMs={120}
+                    debounceMs={250}
                     value={rule.find}
                     onCommit={(v) => updateNameRule(idx, { ...rule, find: v })}
                   />
@@ -1131,7 +1183,7 @@ export function EngraveDialog(props: EngraveDialogProps): React.ReactElement {
                     data-testid="eng-rule-replace"
                     aria-label={`Rule ${idx + 1} replace with`}
                     placeholder="replace…"
-                    debounceMs={120}
+                    debounceMs={250}
                     value={rule.replaceWith}
                     onCommit={(v) => updateNameRule(idx, { ...rule, replaceWith: v })}
                   />
@@ -1413,6 +1465,7 @@ export function EngraveDialog(props: EngraveDialogProps): React.ReactElement {
               </span>
               {(() => {
                 const heightOverride = readHeightOverride(item);
+                const clearManualHeight = manual?.h !== undefined ? manualField({ x: manual.x, y: manual.y, r: manual.r }) : {};
                 return (
                   <span className="eng-xy" title="Text height in mm for this file only — clear or click ↺ to use the global Height">
                     H{' '}
@@ -1425,11 +1478,14 @@ export function EngraveDialog(props: EngraveDialogProps): React.ReactElement {
                       value={heightOverride !== undefined ? Number(heightOverride.toFixed(2)) : Number((p.height * toMm).toFixed(2))}
                       onCommit={(v) => {
                         if (!v.trim()) {
-                          api.setFields({ [HEIGHT_KEY]: undefined });
+                          api.setFields({ [HEIGHT_KEY]: undefined, ...clearManualHeight });
                           return;
                         }
-                        const hMm = Number(v.replace(',', '.'));
-                        if (Number.isFinite(hMm) && hMm > 0) api.setFields({ [HEIGHT_KEY]: String(hMm) });
+                        const raw = Number(v.replace(',', '.'));
+                        if (Number.isFinite(raw) && raw > 0) {
+                          const clamped = Math.min(1000, Math.max(0.1, raw));
+                          api.setFields({ [HEIGHT_KEY]: String(clamped), ...clearManualHeight });
+                        }
                       }}
                     />
                     {heightOverride !== undefined && (
@@ -1439,7 +1495,7 @@ export function EngraveDialog(props: EngraveDialogProps): React.ReactElement {
                         data-testid="eng-item-height-reset"
                         aria-label="Reset file text height to global setting"
                         title="Back to global Height (mm)"
-                        onClick={() => api.setFields({ [HEIGHT_KEY]: undefined })}
+                        onClick={() => api.setFields({ [HEIGHT_KEY]: undefined, ...clearManualHeight })}
                       >
                         ↺
                       </button>

@@ -313,15 +313,221 @@ function findNthDelim(str: string, delim: string, count: number, from: 'left' | 
   return pos;
 }
 
-function escapeRegExp(s: string): string {
-  return s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+const MAX_ENGRAVE_TEXT_LEN = 512;
+const MAX_ENGRAVE_REGEX_LEN = 128;
+
+/**
+ * Lightweight linear-time guard against catastrophic-backtracking (ReDoS) regexes in user-typed
+ * filename rules and `{re:...}` templates. Rejects nested quantifiers, backreferences, and
+ * adjacent unbounded quantifiers while accepting normal CAD extraction patterns (`\d+`, `-rev\d+$`,
+ * `(\d{2})$|(\d{4})`, `^[A-Z]+-\d{3,4}`, etc.).
+ */
+export function validateSafeEngraveRegex(pattern: string): string | null {
+  if (pattern.length > MAX_ENGRAVE_REGEX_LEN) {
+    return `regex exceeds ${MAX_ENGRAVE_REGEX_LEN} characters`;
+  }
+  const readQuant = (s: string, pos: number): { end: number; unbounded: boolean; repeats: boolean } | null => {
+    if (pos >= s.length) return null;
+    const ch = s[pos];
+    if (ch === '*' || ch === '+') {
+      const end = s[pos + 1] === '?' ? pos + 2 : pos + 1;
+      return { end, unbounded: true, repeats: true };
+    }
+    if (ch === '?') {
+      const end = s[pos + 1] === '?' ? pos + 2 : pos + 1;
+      return { end, unbounded: false, repeats: false };
+    }
+    if (ch === '{') {
+      const m = /^\{(\d+)(?:,(\d*))?\}\??/.exec(s.slice(pos));
+      if (!m) return null;
+      const min = Number(m[1]);
+      const max = m[2] === undefined ? min : m[2] === '' ? Infinity : Number(m[2]);
+      return { end: pos + m[0].length, unbounded: !Number.isFinite(max) || max > 50, repeats: max > 1 };
+    }
+    return null;
+  };
+  interface Frame {
+    hasQuant: boolean;
+    hasAlt: boolean;
+    hasLookaround: boolean;
+  }
+  const stack: Frame[] = [{ hasQuant: false, hasAlt: false, hasLookaround: false }];
+  let inClass = false;
+  let prevUnbounded = false;
+  for (let i = 0; i < pattern.length; i++) {
+    const ch = pattern[i];
+    if (ch === '\\') {
+      const next = pattern[i + 1];
+      if (!next) break;
+      if (!inClass && ((next >= '1' && next <= '9') || next === 'k')) {
+        return 'backreferences are not allowed in engraving regexes';
+      }
+      i++;
+      const q = !inClass ? readQuant(pattern, i + 1) : null;
+      if (q) {
+        if (q.unbounded && prevUnbounded) return 'adjacent unbounded quantifiers are not allowed';
+        if (q.repeats) stack[stack.length - 1].hasQuant = true;
+        prevUnbounded = q.unbounded;
+        i = q.end - 1;
+      } else if (!inClass) {
+        prevUnbounded = false;
+      }
+      continue;
+    }
+    if (inClass) {
+      if (ch === ']') {
+        inClass = false;
+        const q = readQuant(pattern, i + 1);
+        if (q) {
+          if (q.unbounded && prevUnbounded) return 'adjacent unbounded quantifiers are not allowed';
+          if (q.repeats) stack[stack.length - 1].hasQuant = true;
+          prevUnbounded = q.unbounded;
+          i = q.end - 1;
+        } else {
+          prevUnbounded = false;
+        }
+      }
+      continue;
+    }
+    if (ch === '[') {
+      inClass = true;
+      continue;
+    }
+    if (ch === '(') {
+      let isLookaround = false;
+      if (pattern[i + 1] === '?') {
+        const tag = pattern.slice(i + 2, i + 4);
+        if (tag.startsWith('=') || tag.startsWith('!') || tag === '<=' || tag === '<!') {
+          isLookaround = true;
+        }
+      }
+      stack.push({ hasQuant: false, hasAlt: false, hasLookaround: isLookaround });
+      prevUnbounded = false;
+      continue;
+    }
+    if (ch === ')') {
+      if (stack.length > 1) {
+        const popped = stack.pop()!;
+        const parent = stack[stack.length - 1];
+        const q = readQuant(pattern, i + 1);
+        if (q) {
+          if (q.repeats && (popped.hasQuant || popped.hasAlt || popped.hasLookaround)) {
+            return 'unsafe regex (nested quantifier or repeated alternation)';
+          }
+          if (q.unbounded && prevUnbounded) return 'adjacent unbounded quantifiers are not allowed';
+          if (q.repeats) parent.hasQuant = true;
+          prevUnbounded = q.unbounded;
+          i = q.end - 1;
+        } else {
+          if (popped.hasQuant) parent.hasQuant = true;
+          if (popped.hasLookaround) parent.hasLookaround = true;
+          prevUnbounded = false;
+        }
+      }
+      continue;
+    }
+    if (ch === '|') {
+      stack[stack.length - 1].hasAlt = true;
+      prevUnbounded = false;
+      continue;
+    }
+    if (ch === '^' || ch === '$') {
+      prevUnbounded = false;
+      continue;
+    }
+    const q = readQuant(pattern, i + 1);
+    if (q) {
+      if (q.unbounded && prevUnbounded) return 'adjacent unbounded quantifiers are not allowed';
+      if (q.repeats) stack[stack.length - 1].hasQuant = true;
+      prevUnbounded = q.unbounded;
+      i = q.end - 1;
+    } else {
+      prevUnbounded = false;
+    }
+  }
+  return null;
+}
+
+/** Literal replace-all with a hard upper bound on output length (prevents chained exponential growth). */
+function safeLiteralReplace(
+  input: string,
+  find: string,
+  replaceWith: string,
+  ignoreCase: boolean,
+  maxLen: number,
+): { text: string; exceeded: boolean } {
+  if (!find) return { text: input, exceeded: false };
+  const haystack = ignoreCase ? input.toLowerCase() : input;
+  const needle = ignoreCase ? find.toLowerCase() : find;
+  let out = '';
+  let from = 0;
+  for (;;) {
+    const pos = haystack.indexOf(needle, from);
+    if (pos < 0) {
+      const tail = input.slice(from);
+      if (out.length + tail.length > maxLen) return { text: input, exceeded: true };
+      return { text: out + tail, exceeded: false };
+    }
+    const nextLen = out.length + (pos - from) + replaceWith.length;
+    if (nextLen > maxLen) return { text: input, exceeded: true };
+    out += input.slice(from, pos) + replaceWith;
+    from = pos + find.length;
+  }
+}
+
+/** Regex replace-all with safe-regex check and hard output length cap. */
+function safeRegexReplace(
+  input: string,
+  pattern: string,
+  replaceWith: string,
+  ignoreCase: boolean,
+  maxLen: number,
+): { text: string; error?: string } {
+  const unsafe = validateSafeEngraveRegex(pattern);
+  if (unsafe) return { text: input, error: unsafe };
+  let re: RegExp;
+  try {
+    re = new RegExp(pattern, ignoreCase ? 'gi' : 'g');
+  } catch {
+    return { text: input, error: `invalid regular expression "${pattern}"` };
+  }
+  let out = '';
+  let lastIndex = 0;
+  let match: RegExpExecArray | null;
+  while ((match = re.exec(input)) !== null) {
+    const start = match.index;
+    const matched = match[0];
+    const expanded = replaceWith.replace(/\$(?:\$|&|`|'|(\d\d?))/g, (tok, numStr?: string) => {
+      if (tok === '$$') return '$';
+      if (tok === '$&') return matched;
+      if (tok === '$`') return input.slice(0, start);
+      if (tok === "$'") return input.slice(start + matched.length);
+      const gi = Number(numStr);
+      if (gi >= 1 && gi < match!.length) return match![gi] ?? '';
+      return tok;
+    });
+    if (out.length + (start - lastIndex) + expanded.length > maxLen) {
+      return { text: input, error: `output exceeded ${maxLen} characters` };
+    }
+    out += input.slice(lastIndex, start) + expanded;
+    lastIndex = start + matched.length;
+    if (matched.length === 0) {
+      if (re.lastIndex >= input.length) break;
+      re.lastIndex++;
+    }
+  }
+  const tail = input.slice(lastIndex);
+  if (out.length + tail.length > maxLen) {
+    return { text: input, error: `output exceeded ${maxLen} characters` };
+  }
+  return { text: out + tail };
 }
 
 /** Apply an ordered list of filename extraction / trimming / replace rules to a base name. */
 export function applyEngraveNameRules(base: string, rules: readonly EngraveNameRule[] | undefined): EngraveTemplateResult {
   const errors: string[] = [];
   if (!rules || rules.length === 0) return { text: base, errors };
-  let out = base;
+  let out = base.slice(0, MAX_ENGRAVE_TEXT_LEN);
   for (let idx = 0; idx < rules.length; idx++) {
     const rule = rules[idx];
     switch (rule.kind) {
@@ -350,15 +556,13 @@ export function applyEngraveNameRules(base: string, rules: readonly EngraveNameR
       case 'replace': {
         if (!rule.find) break;
         if (rule.regex) {
-          try {
-            out = out.replace(new RegExp(rule.find, rule.ignoreCase ? 'gi' : 'g'), rule.replaceWith);
-          } catch {
-            errors.push(`Filename rule ${idx + 1}: invalid regular expression "${rule.find}"`);
-          }
-        } else if (rule.ignoreCase) {
-          out = out.replace(new RegExp(escapeRegExp(rule.find), 'gi'), () => rule.replaceWith);
+          const res = safeRegexReplace(out, rule.find, rule.replaceWith, Boolean(rule.ignoreCase), MAX_ENGRAVE_TEXT_LEN);
+          if (res.error) errors.push(`Filename rule ${idx + 1}: ${res.error}`);
+          else out = res.text;
         } else {
-          out = out.split(rule.find).join(rule.replaceWith);
+          const res = safeLiteralReplace(out, rule.find, rule.replaceWith, Boolean(rule.ignoreCase), MAX_ENGRAVE_TEXT_LEN);
+          if (res.exceeded) errors.push(`Filename rule ${idx + 1}: output exceeded ${MAX_ENGRAVE_TEXT_LEN} characters`);
+          else out = res.text;
         }
         break;
       }
@@ -452,7 +656,12 @@ function applyTemplateFilter(out: string, rawFilter: string, body: string, error
     const find = parts[0] ?? '';
     const repl = parts[1] ?? '';
     if (!find) return out;
-    return out.split(find).join(repl);
+    const res = safeLiteralReplace(out, find, repl, false, MAX_ENGRAVE_TEXT_LEN);
+    if (res.exceeded) {
+      errors.push(`{${body}}: output exceeded ${MAX_ENGRAVE_TEXT_LEN} characters`);
+      return out;
+    }
+    return res.text;
   }
   return out;
 }
@@ -499,12 +708,19 @@ function evalToken(body: string, ctx: EngraveTemplateContext, errors: string[]):
     } else out = parts[i] ?? '';
   } else if (core.startsWith('re:')) {
     for (const err of ruled.errors) if (!errors.includes(err)) errors.push(err);
-    try {
-      const m = new RegExp(core.slice(3)).exec(base);
-      out = m ? (m.length > 1 && m[1] !== undefined ? m[1] : m[0]) : '';
-    } catch {
-      errors.push(`{${body}}: invalid regular expression`);
+    const pat = core.slice(3);
+    const unsafe = validateSafeEngraveRegex(pat);
+    if (unsafe) {
+      errors.push(`{${body}}: ${unsafe}`);
       out = '';
+    } else {
+      try {
+        const m = new RegExp(pat).exec(base.slice(0, MAX_ENGRAVE_TEXT_LEN));
+        out = m ? (m.length > 1 && m[1] !== undefined ? m[1] : m[0]) : '';
+      } catch {
+        errors.push(`{${body}}: invalid regular expression`);
+        out = '';
+      }
     }
   } else {
     errors.push(`Unknown token {${body}}`);
@@ -547,7 +763,12 @@ export function renderEngraveTemplateDetailed(template: string, ctx: EngraveTemp
     out += evalToken(template.slice(i + 1, j), ctx, errors);
     i = j + 1;
   }
-  return { text: out.replace(/\s+/g, ' ').trim(), errors };
+  const cleaned = out.replace(/\s+/g, ' ').trim();
+  if (cleaned.length > MAX_ENGRAVE_TEXT_LEN) {
+    errors.push(`Template output exceeded ${MAX_ENGRAVE_TEXT_LEN} characters`);
+    return { text: cleaned.slice(0, MAX_ENGRAVE_TEXT_LEN), errors };
+  }
+  return { text: cleaned, errors };
 }
 
 export function renderEngraveTemplate(template: string, ctx: EngraveTemplateContext): string {
@@ -860,11 +1081,12 @@ export interface EngraveFileInput {
   /** Optional per-file preferred cap height in mm (overrides `profile.textHeightMm` for this file). */
   heightOverrideMm?: number;
   /**
-   * Manual placement on canvas: centre of the text block (drawing units), rotation in degrees and the
-   * optional main-line height (drawing units) the user saw while placing; it may still shrink towards
-   * the minimum height at that fixed spot.
+   * Manual placement on canvas: centre of the text block (drawing units), rotation in degrees, the
+   * optional main-line height (drawing units) the user saw while placing, and the global profile
+   * `textHeightMm` active when that height was recorded (so changing global Height or per-file H
+   * automatically supersedes the historical canvas height).
    */
-  manual?: { center: Point2D; rotationDeg: number; height?: number };
+  manual?: { center: Point2D; rotationDeg: number; height?: number; baseHeightMm?: number };
   /**
    * Noun-first: these entities choose which part gets the text (the part whose contour/holes they belong
    * to). Holes and other geometry of the drawing are still respected as obstacles.
@@ -1781,22 +2003,31 @@ function searchPlacement(
   if (placement !== 'auto') {
     for (const rot of rotations) targetByRot.set(rot, placementTarget(placement, region.bbox, hw, hh, rot, margin));
   }
+  const rotPenaltyFor = (rotDeg: number): number =>
+    rotDeg === rotations[0] ? 0 : placement === 'auto' ? 0.02 * cap : Math.max(diag * 0.005, cap * 0.02);
+  const canBeatBest = (x: number, y: number, rotDeg: number): boolean => {
+    if (placement === 'auto' || !best) return true;
+    const target = targetByRot.get(rotDeg) ?? pt(midX, midY);
+    const upperBound = -Math.hypot(x - target.x, y - target.y) - rotPenaltyFor(rotDeg) + cap * 1e-4;
+    return upperBound > best.score;
+  };
   const evalAt = (x: number, y: number, rotDeg: number, requireFit: boolean): Candidate | null => {
+    if (!canBeatBest(x, y, rotDeg)) return null;
     if (!insideMaterial(region, x, y)) return null;
     const clr = blockClearance(region, x, y, hw, hh, (rotDeg * Math.PI) / 180, requireFit ? margin : -Infinity);
     if (requireFit && clr < margin) return null;
+    const rotPenalty = rotPenaltyFor(rotDeg);
     if (placement === 'auto') {
       const centreBias = Math.hypot(x - midX, y - midY) / diag;
-      const rotPenalty = rotDeg === rotations[0] ? 0 : 0.02 * cap;
       return { x, y, rotDeg, clearance: clr, score: Math.min(clr, cap) - centreBias * cap * 0.5 - rotPenalty };
     }
     const target = targetByRot.get(rotDeg) ?? pt(midX, midY);
     const dist = Math.hypot(x - target.x, y - target.y);
-    const rotPenalty = rotDeg === rotations[0] ? 0 : Math.max(diag * 0.005, 0.25);
     return { x, y, rotDeg, clearance: clr, score: -dist - rotPenalty + Math.min(clr, cap) * 1e-4 };
   };
   const N = 26;
   for (const rot of rotations) {
+    if (placement !== 'auto' && best && -rotPenaltyFor(rot) + cap * 1e-4 <= best.score) continue;
     if (placement !== 'auto') {
       const target = targetByRot.get(rot)!;
       const direct = evalAt(target.x, target.y, rot, true);
@@ -2091,7 +2322,12 @@ export function planEngraving(
 
   if (input.manual) {
     const { center, rotationDeg: rotDeg } = input.manual;
-    const startH = input.manual.height && input.manual.height > 0 ? Math.max(minH, Math.min(input.manual.height, prefH)) : prefH;
+    const manualHeightValid =
+      input.heightOverrideMm === undefined &&
+      typeof input.manual.height === 'number' &&
+      input.manual.height > 0 &&
+      (input.manual.baseHeightMm === undefined || Math.abs(input.manual.baseHeightMm - profile.textHeightMm) < 1e-6);
+    const startH = manualHeightValid ? Math.max(minH, Math.min(input.manual.height!, prefH)) : prefH;
     let { h, layout } = widthLimited(startH);
     wideWarning();
     const rad = (rotDeg * Math.PI) / 180;

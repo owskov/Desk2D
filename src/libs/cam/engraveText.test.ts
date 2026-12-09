@@ -15,6 +15,7 @@ import {
   renderEngraveTemplateDetailed,
   resolveEngraveProfileTexts,
   sanitizeEngraveProfile,
+  validateSafeEngraveRegex,
   type EngraveNameRule,
   type EngravePlacement,
   type EngravePlan,
@@ -1445,5 +1446,98 @@ describe('flexible filename extraction rules, batch extra text, and placement ru
     expect(san.extraTextPosition).toBe('below');
     expect(san.nameRules).toHaveLength(1);
     expect(san.nameRules[0]).toEqual({ kind: 'trim-left-delim', delim: '_', count: 1, from: 'left', includeDelim: true });
+  });
+
+  it('does not let historical canvas manual.height cap an explicit heightOverrideMm or a changed global Height', () => {
+    const doc = plateDoc(rect(200, 100));
+    // Canvas placement recorded height=5 when global textHeightMm=5.
+    const unchanged = planEngraving(
+      doc,
+      { fileName: 'AB.dxf', index: 1, manual: { center: { x: 100, y: 50 }, rotationDeg: 0, height: 3.5, baseHeightMm: 5 } },
+      P({ textHeightMm: 5 }),
+    );
+    expect(unchanged.fits).toBe(true);
+    expect(unchanged.height).toBeCloseTo(3.5, 6);
+
+    // Explicit per-file H=12 must supersede the historical manual.height=3.5.
+    const overridden = planEngraving(
+      doc,
+      { fileName: 'AB.dxf', index: 1, heightOverrideMm: 12, manual: { center: { x: 100, y: 50 }, rotationDeg: 0, height: 3.5, baseHeightMm: 5 } },
+      P({ textHeightMm: 5 }),
+    );
+    expect(overridden.fits).toBe(true);
+    expect(overridden.height).toBeCloseTo(12, 6);
+
+    // Raising global textHeightMm from 5 -> 9 invalidates the historical manual.height recorded at 5.
+    const raisedGlobal = planEngraving(
+      doc,
+      { fileName: 'AB.dxf', index: 1, manual: { center: { x: 100, y: 50 }, rotationDeg: 0, height: 3.5, baseHeightMm: 5 } },
+      P({ textHeightMm: 9 }),
+    );
+    expect(raisedGlobal.fits).toBe(true);
+    expect(raisedGlobal.height).toBeCloseTo(9, 6);
+  });
+
+  it('rejects unsafe ReDoS regexes and bounds intermediate string expansion in filename rules and templates', () => {
+    expect(validateSafeEngraveRegex('(a+)+$')).not.toBeNull();
+    expect(validateSafeEngraveRegex('(a|aa)+$')).not.toBeNull();
+    expect(validateSafeEngraveRegex('.*.*')).not.toBeNull();
+    expect(validateSafeEngraveRegex('(\\w+)\\1')).not.toBeNull();
+    expect(validateSafeEngraveRegex('(\\d{2})$|(\\d{4})')).toBeNull();
+    expect(validateSafeEngraveRegex('-rev\\d+$')).toBeNull();
+
+    // Unsafe regex in filename rule returns a clear error instead of executing.
+    const redosRule = applyEngraveNameRules('aaaaaaaaaaaaaaaaaaaaaaaaaaaa!', [
+      { kind: 'replace', find: '(a+)+$', replaceWith: 'X', regex: true },
+    ]);
+    expect(redosRule.errors[0]).toMatch(/unsafe regex/i);
+
+    // Unsafe regex in template {re:...} returns a clear error.
+    const redosTpl = renderEngraveTemplateDetailed('{re:(a+)+$}', { fileName: 'aaaaaaaaaaaaaaaaaaaaaaaaaaaa!.dxf', index: 1 });
+    expect(redosTpl.errors[0]).toMatch(/unsafe regex/i);
+
+    // Chained literal replacements that would grow exponentially are bounded safely.
+    const blowup: EngraveNameRule[] = Array.from({ length: 8 }, () => ({
+      kind: 'replace',
+      find: 'A',
+      replaceWith: 'AAAA',
+    }));
+    const bounded = applyEngraveNameRules('AAAA', blowup);
+    expect(bounded.errors.some((e) => /exceeded \d+ characters/i.test(e))).toBe(true);
+    expect(bounded.text.length).toBeLessThanOrEqual(512);
+
+    // Regex replace output expansion is also bounded safely.
+    const reBlowup = applyEngraveNameRules('A'.repeat(200), [
+      { kind: 'replace', find: 'A', replaceWith: 'BBBB', regex: true },
+    ]);
+    expect(reBlowup.errors[0]).toMatch(/exceeded \d+ characters/i);
+  });
+
+  it('keeps named placement unit-invariant on meter drawings and fast on 100 files', () => {
+    // 0.2 m × 0.1 m plate with a hole blocking horizontal text at bottom-left, while vertical 90° fits along the left edge.
+    const outer = rect(0.2, 0.1);
+    const holes = [{ x: 0.032, y: 0.015, r: 0.014 }];
+    const doc = plateDoc(outer, holes, 'm');
+    const plan = planEngraving(
+      doc,
+      { fileName: '1234-REV3.dxf', index: 1 },
+      P({ placement: 'bottom-left', textHeightMm: 5, marginMm: 2, rotation: 'auto' }),
+    );
+    expect(plan.fits).toBe(true);
+    // Must stay near the bottom-left corner (x < 0.08 m), not jump across the 0.2 m plate due to a raw-unit penalty.
+    expect(plan.center.x).toBeLessThan(0.08);
+    assertStrokesInside(plan, outer, holes, 0.002);
+
+    // Escaped colon in template filters works cleanly.
+    expect(renderEngraveTemplate('{base|after:\\:|beforeLast:\\:}', { fileName: 'A:1234:B.dxf', index: 1 })).toBe('1234');
+
+    // Named placement stays fast across 100 files thanks to branch-and-bound pruning.
+    const mmDoc = plateDoc(rect(200, 100), [{ x: 100, y: 50, r: 15 }]);
+    const t0 = performance.now();
+    for (let i = 1; i <= 100; i++) {
+      const p = planEngraving(mmDoc, { fileName: `PART-${i}.dxf`, index: i }, P({ placement: 'bottom-left' }));
+      expect(p.fits).toBe(true);
+    }
+    expect(performance.now() - t0).toBeLessThan(3000);
   });
 });

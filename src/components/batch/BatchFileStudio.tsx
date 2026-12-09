@@ -1621,11 +1621,15 @@ export function BatchFileStudio<R>(props: BatchFileStudioProps<R>): React.ReactE
                         if (r.width <= 0) return;
                         setSliderPct(Math.round(Math.max(0, Math.min(100, ((clientX - r.left) / r.width) * 100))));
                       };
-                      e.currentTarget.setPointerCapture?.(e.pointerId);
+                      try {
+                        e.currentTarget.setPointerCapture?.(e.pointerId);
+                      } catch {
+                        /* synthetic pointer events may not have an active pointer id */
+                      }
                       update(e.clientX);
                     }}
                     onPointerMove={(e) => {
-                      if (e.buttons !== 1 || !e.currentTarget.hasPointerCapture?.(e.pointerId)) return;
+                      if ((e.buttons & 1) === 0 || !e.currentTarget.hasPointerCapture?.(e.pointerId)) return;
                       e.stopPropagation();
                       const stack = e.currentTarget.parentElement;
                       if (!stack) return;
