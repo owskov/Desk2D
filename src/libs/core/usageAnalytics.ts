@@ -2284,8 +2284,11 @@ function mutateEnvelopeAtomically(
   }
 
   const hasWebLock = opts?.alreadyHoldingWebLock === true;
-  const mutex = hasWebLock ? null : tryAcquireStorageMutex(store);
-  if (!hasWebLock && !mutex) {
+  // Always acquire the fast synchronous storage mutex (even while holding a Web Lock)
+  // so a synchronous `pagehide` (`mode: 'exit'`) flush cannot race a sibling tab's
+  // Web-Lock-guarded mutation on `USAGE_SUMMARY_STORAGE_KEY`.
+  const mutex = tryAcquireStorageMutex(store);
+  if (!mutex) {
     return 'contended';
   }
 
@@ -3513,7 +3516,9 @@ export async function flushUsageSummaryIfNeeded(
       try {
         const res = await doFetch(endpoint, {
           method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
+          // Use CORS-safelisted `text/plain` on `exit` (`pagehide`) so cross-origin
+          // Tauri WebView2 (`http://tauri.localhost`) skips the OPTIONS preflight roundtrip.
+          headers: { 'Content-Type': ctx.mode === 'exit' ? 'text/plain;charset=UTF-8' : 'application/json' },
           body: JSON.stringify(built.payload),
           credentials: 'omit',
           referrerPolicy: 'no-referrer',
@@ -3742,17 +3747,18 @@ export async function flushUsageSummaryIfNeeded(
     };
 
     let outcome: MutateEnvelopeOutcome;
-    if (navLocks) {
+    // Never await `navigator.locks.request` during `mode: 'exit'` (`pagehide`):
+    // Chromium/WebView2/WebKit freeze or tear down the page before an async Web Lock IPC
+    // callback resolves, preventing `fetch(..., { keepalive: true })` from ever starting.
+    // Instead run the synchronous Lamport-mutex path directly (which mutually excludes
+    // Web-Lock-guarded writers via `tryAcquireStorageMutex` and preserves `spilledOnExit`
+    // if contended) so `doFetch` is initiated synchronously inside `pagehide`.
+    if (navLocks && ctx.mode !== 'exit') {
       try {
         outcome = await navLocks.request(
           SUMMARY_WEB_LOCK_NAME,
-          ctx.mode === 'exit' ? { mode: 'exclusive', ifAvailable: true } : { mode: 'exclusive' },
-          async (lock) => {
-            if (ctx.mode === 'exit' && !lock) {
-              return 'contended' as const;
-            }
-            return executePrepareTransaction(true);
-          },
+          { mode: 'exclusive' },
+          async () => executePrepareTransaction(true),
         );
       } catch {
         outcome = executePrepareTransaction(false);
@@ -3812,7 +3818,7 @@ export async function flushUsageSummaryIfNeeded(
     try {
       const res = await doFetch(endpoint, {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: { 'Content-Type': ctx.mode === 'exit' ? 'text/plain;charset=UTF-8' : 'application/json' },
         body: JSON.stringify(active.built.payload),
         credentials: 'omit',
         referrerPolicy: 'no-referrer',
@@ -3832,18 +3838,26 @@ export async function flushUsageSummaryIfNeeded(
             wasBaseDayPayload,
             store,
           };
-          const ackOutcome = await mutateEnvelopeWithRetryAsync(
-            storage,
-            generationAtStart,
-            (latest) => {
-              const matching = findDayBucket(latest, active.dayKey);
-              if (!matching && !latest.doneDays?.[active.dayKey]) return false;
-              applyReconciliationOpToEnvelope(latest, ackOp);
-              return true;
-            },
-            POST_FETCH_ACK_MAX_RETRIES,
-            effectiveOpts,
-          );
+          const ackOutcome =
+            ctx.mode === 'exit'
+              ? mutateEnvelopeAtomically(storage, generationAtStart, (latest) => {
+                  const matching = findDayBucket(latest, active.dayKey);
+                  if (!matching && !latest.doneDays?.[active.dayKey]) return false;
+                  applyReconciliationOpToEnvelope(latest, ackOp);
+                  return true;
+                })
+              : await mutateEnvelopeWithRetryAsync(
+                  storage,
+                  generationAtStart,
+                  (latest) => {
+                    const matching = findDayBucket(latest, active.dayKey);
+                    if (!matching && !latest.doneDays?.[active.dayKey]) return false;
+                    applyReconciliationOpToEnvelope(latest, ackOp);
+                    return true;
+                  },
+                  POST_FETCH_ACK_MAX_RETRIES,
+                  effectiveOpts,
+                );
           if (ackOutcome === 'contended') {
             enqueuePendingReconciliation(ackOp, effectiveOpts);
           }

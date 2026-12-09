@@ -261,6 +261,7 @@ export function getManualDownloadSectionUrl(lang?: AppLanguage): string {
 }
 
 const AUTO_CHECK_INTERVAL_MS = 6 * 60 * 60 * 1000; // 6 hours
+const USAGE_SUMMARY_ACTIVE_FLUSH_INTERVAL_MS = 3 * 60 * 1000; // 3 minutes (no-op when idle; cooldown-gated)
 const AUTO_CHECK_STARTUP_DELAY_MS = 4_000;
 const MANIFEST_FETCH_TIMEOUT_MS = 8_000;
 const PROGRESS_POLL_INTERVAL_MS = 250;
@@ -790,8 +791,10 @@ let applyInFlight = false;
 let autoDownloadTriggeredVersion: string | null = null;
 let startupTimer: ReturnType<typeof setTimeout> | null = null;
 let periodicTimer: ReturnType<typeof setInterval> | null = null;
+let usageFlushTimer: ReturnType<typeof setInterval> | null = null;
 let visibilityHandler: (() => void) | null = null;
 let pagehideHandler: (() => void) | null = null;
+let blurHandler: (() => void) | null = null;
 
 function createInitialState(
   currentVersion = '1.0.0',
@@ -2388,11 +2391,23 @@ export function initAppUpdater(options: InitAppUpdaterOptions): void {
       document.addEventListener('visibilitychange', visibilityHandler);
     }
 
+    if (runtime === 'tauri' || runtime === 'web') {
+      usageFlushTimer = setInterval(() => {
+        triggerUsageSummaryFlushIfEnabled('background');
+      }, USAGE_SUMMARY_ACTIVE_FLUSH_INTERVAL_MS);
+    }
+
     if (typeof window !== 'undefined' && typeof window.addEventListener === 'function') {
       pagehideHandler = () => {
         triggerUsageSummaryFlushIfEnabled('exit');
       };
       window.addEventListener('pagehide', pagehideHandler);
+      if (runtime === 'tauri') {
+        blurHandler = () => {
+          triggerUsageSummaryFlushIfEnabled('background');
+        };
+        window.addEventListener('blur', blurHandler);
+      }
     }
   }
 }
@@ -2416,6 +2431,10 @@ export function _resetAppUpdaterForTest(): void {
     clearInterval(periodicTimer);
     periodicTimer = null;
   }
+  if (usageFlushTimer) {
+    clearInterval(usageFlushTimer);
+    usageFlushTimer = null;
+  }
   if (visibilityHandler && typeof document !== 'undefined') {
     document.removeEventListener('visibilitychange', visibilityHandler);
     visibilityHandler = null;
@@ -2423,6 +2442,10 @@ export function _resetAppUpdaterForTest(): void {
   if (pagehideHandler && typeof window !== 'undefined' && typeof window.removeEventListener === 'function') {
     window.removeEventListener('pagehide', pagehideHandler);
     pagehideHandler = null;
+  }
+  if (blurHandler && typeof window !== 'undefined' && typeof window.removeEventListener === 'function') {
+    window.removeEventListener('blur', blurHandler);
+    blurHandler = null;
   }
   setSwReloadAbortedHandler(null);
   setSwBeforeAutoReloadHandler(null);

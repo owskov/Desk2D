@@ -1121,8 +1121,10 @@ describe('Anonymous ID-free usage pattern & feature summary analytics (F-003)', 
       });
     });
 
-    // While Tab A holds the Web Lock, Tab B gets `exit` (pagehide) with CIRCLE:
+    // While Tab A holds the Web Lock AND the synchronous storage mutex (simulating an active
+    // cross-tab mutation in progress), Tab B gets `exit` (pagehide) with CIRCLE:
     // Tab B MUST NOT touch USAGE_SUMMARY_STORAGE_KEY; instead it spills CIRCLE to its isolated spill key!
+    backing.set(USAGE_SUMMARY_MUTEX_Y_KEY, JSON.stringify({ token: 'tab-a-active-mutation', exp: Date.now() + 200 }));
     tabB.recordUsageCommand('CIRCLE', 'ribbon', { nowMs: t1, env: envB });
     const exitRes = await tabB.flushUsageSummaryIfNeeded(
       { mode: 'exit', currentVersion: '1.0.0-beta.8', runtime: 'web', nowMs: t1 + 1_000 },
@@ -1132,7 +1134,8 @@ describe('Anonymous ID-free usage pattern & feature summary analytics (F-003)', 
     const spillKeys = Array.from(backing.keys()).filter((k) => k.startsWith(USAGE_SUMMARY_SPILL_PREFIX));
     expect(spillKeys.length).toBeGreaterThanOrEqual(1);
 
-    // Release the exclusive Web Lock; next flush sweeps Tab B's spill key and delivers BOTH LINE & CIRCLE!
+    // Release the storage mutex and exclusive Web Lock; next flush sweeps Tab B's spill key and delivers BOTH LINE & CIRCLE!
+    backing.delete(USAGE_SUMMARY_MUTEX_Y_KEY);
     releaseLock();
     await lockHeld;
     await new Promise((r) => setTimeout(r, 15));
@@ -1459,16 +1462,16 @@ describe('Anonymous ID-free usage pattern & feature summary analytics (F-003)', 
       envDying,
     );
     // Immediately followed by pagehide (`exit`) BEFORE the lock is released!
+    // Because `exit` runs synchronously without awaiting Web Locks (which Chromium/WebView2
+    // abort during pagehide teardown), it spills CIRCLE durably and immediately flushes it
+    // synchronously when the storage mutex is free — while `bgPromise` sees 0 remaining deltas!
     const exitRes = await tabDying.flushUsageSummaryIfNeeded(
       { mode: 'exit', currentVersion: '1.0.0-beta.8', runtime: 'web', nowMs: t1 + 10 },
       envDying,
     );
-    expect(exitRes).toEqual({ sent: false, skipped: 'in-flight' });
-    // CIRCLE MUST have been durably spilled to storage so page termination cannot lose it!
-    const spillKeys = Array.from(backing.keys()).filter((k) => k.startsWith(USAGE_SUMMARY_SPILL_PREFIX));
-    expect(spillKeys.length).toBeGreaterThanOrEqual(1);
+    expect(exitRes.sent).toBe(true);
 
-    // Simulate page termination of `tabDying` (don't even need bgPromise to finish first — survivor sees spill!)
+    // Simulate page termination of `tabDying` and release the lock so `bgPromise` finishes:
     releaseLock();
     await heldPromise;
     await bgPromise;
@@ -2179,5 +2182,54 @@ describe('Anonymous ID-free usage pattern & feature summary analytics (F-003)', 
       collectorA._resetUsageAnalyticsForTest();
       collectorB._resetUsageAnalyticsForTest();
     }
+  });
+
+  it('initiates keepalive fetch synchronously during pagehide exit even when navigator.locks never resolves', async () => {
+    const store = makeMemoryStorage();
+    const calls: Array<{ url: string; init?: RequestInit }> = [];
+    const fetchMock = vi.fn(async (url: string, init?: RequestInit) => {
+      calls.push({ url, init });
+      return { ok: true, status: 202 };
+    });
+    // Simulate real Chromium/WebView2 pagehide teardown where async Web Lock IPC never resolves
+    const neverSettlingLocks = {
+      request: vi.fn(() => new Promise<never>(() => {})),
+    };
+    const env = {
+      storage: store,
+      fetchFn: fetchMock as unknown as typeof fetch,
+      allowLoopback: true,
+      windowLike: { location: { origin: 'https://desk2d.com', hostname: 'desk2d.com', protocol: 'https:' } },
+      navigatorLike: { userAgent: 'Mozilla/5.0', webdriver: false, locks: neverSettlingLocks },
+    };
+    configureUsageAnalyticsRuntime('web', env);
+
+    const t1 = Date.UTC(2026, 11, 9, 17, 0, 0);
+    recordUsageCommand('LINE', 'ribbon', { nowMs: t1, env });
+    recordUsageCommand('CIRCLE', 'cli', { nowMs: t1, env });
+
+    // Clear lock calls from the earlier recording calls; `exit` itself must NOT touch navigator.locks
+    neverSettlingLocks.request.mockClear();
+
+    // Invoke `mode: 'exit'` WITHOUT awaiting yet: `fetchFn` MUST have fired synchronously!
+    const exitPromise = flushUsageSummaryIfNeeded(
+      { mode: 'exit', currentVersion: '1.0.0-beta.10', runtime: 'web', nowMs: t1 + 500 },
+      env,
+    );
+    expect(calls).toHaveLength(1);
+    expect(calls[0].init?.keepalive).toBe(true);
+    expect((calls[0].init?.headers as Record<string, string>)?.['Content-Type']).toBe('text/plain;charset=UTF-8');
+    expect(neverSettlingLocks.request).not.toHaveBeenCalled();
+
+    const res = await exitPromise;
+    expect(res.sent).toBe(true);
+    const body = JSON.parse(String(calls[0].init?.body));
+    expect(body).toMatchObject({
+      event: 'app_usage_summary',
+      runtime: 'web',
+      version: '1.0.0-beta.10',
+      c: { LINE: 1, CIRCLE: 1 },
+      in: { ribbon: 1, cli: 1 },
+    });
   });
 });

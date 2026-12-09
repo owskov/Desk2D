@@ -590,6 +590,29 @@ function attachCf(req, cf) {
     env: {},
   });
   assert.equal(noBucketRes.status, 503);
+
+  // 13) Accepts CORS-safelisted text/plain JSON payload from Tauri on pagehide exit (no preflight)
+  const bucketPlain = makeMockBucket();
+  const plainRes = await onRequestPost({
+    request: new Request('https://desk2d.com/api/track', {
+      method: 'POST',
+      headers: { Origin: 'http://tauri.localhost', 'Content-Type': 'text/plain;charset=UTF-8' },
+      body: JSON.stringify({
+        event: 'app_usage_summary',
+        day: todayUtc,
+        runtime: 'tauri',
+        os: 'windows',
+        version: '1.0.0-beta.10',
+        cont: false,
+        g: { core_drafting: 2 },
+        c: { LINE: 2 },
+      }),
+    }),
+    env: { FEEDBACK_BUCKET: bucketPlain },
+  });
+  assert.equal(plainRes.status, 202);
+  assert.equal(plainRes.headers.get('Access-Control-Allow-Origin'), 'http://tauri.localhost');
+  assert.equal(bucketPlain.items.size, 1);
 }
 
-console.log('✔ /api/track function tests passed (12/12)');
+console.log('✔ /api/track function tests passed (13/13)');

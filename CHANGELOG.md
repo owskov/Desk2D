@@ -7,6 +7,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.0.0-beta.10] - 2026-12-09
+
+Hotfix release ensuring anonymous, ID-free daily usage summaries (`app_usage_summary`, Model 2A) reliably flush on real browser `pagehide` teardown and desktop window switching without delaying app close.
+
+### Fixed
+- **Synchronous `pagehide` Exit Flush (`src/libs/core/usageAnalytics.ts`):**
+  - Removed `await navigator.locks.request(...)` from `mode: 'exit'` so `fetch(..., { keepalive: true })` is initiated synchronously inside `pagehide` before Chromium/WebView2/WebKit freezes or tears down the page context.
+  - Always acquires the fast synchronous Lamport storage mutex in `mutateEnvelopeAtomically` so synchronous `exit` flushes and Web-Lock-guarded sibling writers remain mutually exclusive with zero double-counting or lost deltas.
+  - Uses CORS-safelisted `Content-Type: text/plain;charset=UTF-8` on `mode: 'exit'` so packaged Tauri desktop origins (`http://tauri.localhost` → `https://desk2d.com/api/track`) skip the `OPTIONS` preflight roundtrip during teardown.
+- **Desktop Active-Session & Blur Flushing (`src/libs/core/appUpdater.ts`):**
+  - Added cooldown-gated 3-minute active-session background flushes (no-op when idle) and Tauri `window` `blur` background flushes so desktop users who close the app without minimizing still deliver aggregated feature usage summaries cleanly.
+
 ## [1.0.0-beta.9] - 2026-12-09
 
 Unified Web (`/app/`) and Cross-Platform Desktop release (`.exe`, `.msi`, `.msix`, Portable ZIP, Universal macOS `.dmg`, Linux `.deb`/`.AppImage`) built from the exact same commit — graduating **Regions, 2D Booleans & Curves** to the default Core UI, adding **Adobe Illustrator (`.ai`) import & AI-to-Laser Studio** in Preview, redesigning the **Update dialog**, and adding **ID-free daily usage summaries**.

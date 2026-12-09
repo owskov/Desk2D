@@ -2,6 +2,33 @@
   "$comment": "Chronological changelog (newest first). Prepend a new release object here and run `npm run build` to publish it on /changelog/ and /da/changelog/. Set per-release `status` ('pre-release' | 'released') and optional `featureId` on highlights to deep-link into /features/.",
   "releases": [
     {
+      "version": "1.0.0-beta.10",
+      "date": "2026-12-09",
+      "status": "released",
+      "headlineEn": "Reliable Tab-Close & Desktop Usage Summaries (Privacy-First Model 2A)",
+      "headlineDa": "Pålidelig levering af anonym funktionsstatistik ved fane- og desktop-lukning",
+      "headlinePreEn": "Reliable Tab-Close & Desktop Usage Summaries (in preparation)",
+      "headlinePreDa": "Pålidelig levering af anonym funktionsstatistik (under klargøring)",
+      "summaryEn": "Fixes anonymous ID-free daily usage summaries during browser pagehide/navigation teardown and desktop window switching by dispatching keepalive exit flushes synchronously (no async Web Lock stalls or cross-origin preflight roundtrips) while preserving full 1-click opt-out and multi-tab integrity.",
+      "summaryDa": "Retter levering af anonym, ID-fri daglig funktionsstatistik ved fanelukning/navigation og desktop-vinduesskift ved at sende keepalive-opsummeringer synkront uden asynkron Web Lock-ventetid eller CORS-preflight — med uændret 1-kliks fravalg og fuld multi-fane-sikkerhed.",
+      "highlights": [
+        {
+          "tagEn": "Browser & Desktop Reliability",
+          "tagDa": "Browser- & desktop-stabilitet",
+          "commands": ["OPTIONS"],
+          "en": "Exit flushes on pagehide now run synchronously with CORS-safelisted keepalive requests so web sessions reliably deliver their anonymous feature summary even on immediate tab close or navigation.",
+          "da": "Afslutningskald ved pagehide kører nu synkront med CORS-simple keepalive-kald, så web-sessioner pålideligt leverer den anonyme funktionsopsummering selv ved hurtig fanelukning eller navigation."
+        },
+        {
+          "tagEn": "Desktop Window Blur & Active Flush",
+          "tagDa": "Desktop vinduesskift & aktiv flush",
+          "commands": ["OPTIONS"],
+          "en": "Desktop builds (Windows, macOS, Linux) also flush anonymous aggregated usage summaries on window blur and every 3 minutes when active (cooldown-gated, no-op when idle, zero delay on app close).",
+          "da": "Desktop-udgaven (Windows, macOS, Linux) sender nu også aggregerede funktionsopsummeringer ved vinduesskift og hvert 3. minut ved aktiv brug (rate-begrænset, no-op ved stilstand, nul forsinkelse ved lukning)."
+        }
+      ]
+    },
+    {
       "version": "1.0.0-beta.9",
       "date": "2026-12-09",
       "status": "released",
