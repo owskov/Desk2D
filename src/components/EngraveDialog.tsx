@@ -504,6 +504,8 @@ const DraftInput = React.forwardRef<
         if (debounceMs && debounceMs > 0) {
           timerRef.current = setTimeout(() => {
             timerRef.current = null;
+            // Keep an empty/incomplete numeric draft in the field while the user pauses mid-edit; blur/Enter reverts it.
+            if (rest.type === 'number' && (nextText.trim() === '' || !Number.isFinite(Number(nextText)))) return;
             if (nextText !== String(value)) onCommitRef.current(nextText);
             setEdit(null);
           }, debounceMs);
@@ -1465,7 +1467,8 @@ export function EngraveDialog(props: EngraveDialogProps): React.ReactElement {
               </span>
               {(() => {
                 const heightOverride = readHeightOverride(item);
-                const clearManualHeight = manual?.h !== undefined ? manualField({ x: manual.x, y: manual.y, r: manual.r }) : {};
+                const clearManualHeight =
+                  manual?.h !== undefined || manual?.baseH !== undefined ? manualField({ x: manual.x, y: manual.y, r: manual.r }) : {};
                 return (
                   <span className="eng-xy" title="Text height in mm for this file only — clear or click ↺ to use the global Height">
                     H{' '}

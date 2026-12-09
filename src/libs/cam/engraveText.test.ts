@@ -1480,11 +1480,42 @@ describe('flexible filename extraction rules, batch extra text, and placement ru
 
   it('rejects unsafe ReDoS regexes and bounds intermediate string expansion in filename rules and templates', () => {
     expect(validateSafeEngraveRegex('(a+)+$')).not.toBeNull();
+    expect(validateSafeEngraveRegex('((a+)?)+$')).not.toBeNull();
+    expect(validateSafeEngraveRegex('((a|b)?)+$')).not.toBeNull();
+    expect(validateSafeEngraveRegex('((a|aa))+$')).not.toBeNull();
     expect(validateSafeEngraveRegex('(a|aa)+$')).not.toBeNull();
+    expect(validateSafeEngraveRegex('(a?a)+$')).not.toBeNull();
+    expect(validateSafeEngraveRegex('(a{0,1}a)+$')).not.toBeNull();
     expect(validateSafeEngraveRegex('.*.*')).not.toBeNull();
+    expect(validateSafeEngraveRegex('\\w+\\w+')).not.toBeNull();
     expect(validateSafeEngraveRegex('(\\w+)\\1')).not.toBeNull();
+    expect(validateSafeEngraveRegex('(.*)(.*)(.*)(.*)(.*)(.*)X')).not.toBeNull();
+    // Standard CAD filename regexes must be accepted without false positives.
     expect(validateSafeEngraveRegex('(\\d{2})$|(\\d{4})')).toBeNull();
     expect(validateSafeEngraveRegex('-rev\\d+$')).toBeNull();
+    expect(validateSafeEngraveRegex('[A-Z]+\\d+')).toBeNull();
+    expect(validateSafeEngraveRegex('^[A-Z]+\\d+$')).toBeNull();
+    expect(validateSafeEngraveRegex('REV\\s*\\d+')).toBeNull();
+    expect(validateSafeEngraveRegex('\\D+\\d+')).toBeNull();
+    expect(validateSafeEngraveRegex('^.*?\\d+')).toBeNull();
+    expect(validateSafeEngraveRegex('(?:rev)?\\d+')).toBeNull();
+
+    // Standard JS capture-substitution semantics ($<name>, $12 fallback) and Unicode case-insensitive literal replace.
+    expect(
+      applyEngraveNameRules('AB-1234', [
+        { kind: 'replace', find: '(?<part>\\d+)', replaceWith: '$<part>-R', regex: true },
+      ]),
+    ).toEqual({ text: 'AB-1234-R', errors: [] });
+    expect(
+      applyEngraveNameRules('AB-1234', [
+        { kind: 'replace', find: '(\\d+)', replaceWith: '$12', regex: true },
+      ]),
+    ).toEqual({ text: 'AB-12342', errors: [] });
+    expect(
+      applyEngraveNameRules('İAB', [
+        { kind: 'replace', find: 'AB', replaceWith: 'X', ignoreCase: true },
+      ]),
+    ).toEqual({ text: 'İX', errors: [] });
 
     // Unsafe regex in filename rule returns a clear error instead of executing.
     const redosRule = applyEngraveNameRules('aaaaaaaaaaaaaaaaaaaaaaaaaaaa!', [

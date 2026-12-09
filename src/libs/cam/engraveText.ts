@@ -315,45 +315,88 @@ function findNthDelim(str: string, delim: string, count: number, from: 'left' | 
 
 const MAX_ENGRAVE_TEXT_LEN = 512;
 const MAX_ENGRAVE_REGEX_LEN = 128;
+const MAX_UNBOUNDED_QUANTS = 5;
+
+function escapeRegExp(s: string): string {
+  return s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+}
 
 /**
  * Lightweight linear-time guard against catastrophic-backtracking (ReDoS) regexes in user-typed
- * filename rules and `{re:...}` templates. Rejects nested quantifiers, backreferences, and
- * adjacent unbounded quantifiers while accepting normal CAD extraction patterns (`\d+`, `-rev\d+$`,
- * `(\d{2})$|(\d{4})`, `^[A-Z]+-\d{3,4}`, etc.).
+ * filename rules and `{re:...}` templates. Rejects nested variable-length quantifiers, repeated
+ * alternations/lookarounds, backreferences, excessive unbounded quantifiers, and overlapping
+ * adjacent unbounded quantifiers while accepting standard CAD patterns (`[A-Z]+\d+`, `REV\s*\d+`,
+ * `\D+\d+`, `.*?\d+`, `(?<part>\d+)`, `(\d{2})$|(\d{4})`, `-rev\d+$`, etc.).
  */
 export function validateSafeEngraveRegex(pattern: string): string | null {
   if (pattern.length > MAX_ENGRAVE_REGEX_LEN) {
     return `regex exceeds ${MAX_ENGRAVE_REGEX_LEN} characters`;
   }
-  const readQuant = (s: string, pos: number): { end: number; unbounded: boolean; repeats: boolean } | null => {
+  const readQuant = (
+    s: string,
+    pos: number,
+  ): { end: number; unbounded: boolean; repeats: boolean; varLen: boolean } | null => {
     if (pos >= s.length) return null;
     const ch = s[pos];
     if (ch === '*' || ch === '+') {
       const end = s[pos + 1] === '?' ? pos + 2 : pos + 1;
-      return { end, unbounded: true, repeats: true };
+      return { end, unbounded: true, repeats: true, varLen: true };
     }
     if (ch === '?') {
       const end = s[pos + 1] === '?' ? pos + 2 : pos + 1;
-      return { end, unbounded: false, repeats: false };
+      return { end, unbounded: false, repeats: false, varLen: true };
     }
     if (ch === '{') {
       const m = /^\{(\d+)(?:,(\d*))?\}\??/.exec(s.slice(pos));
       if (!m) return null;
       const min = Number(m[1]);
       const max = m[2] === undefined ? min : m[2] === '' ? Infinity : Number(m[2]);
-      return { end: pos + m[0].length, unbounded: !Number.isFinite(max) || max > 50, repeats: max > 1 };
+      return {
+        end: pos + m[0].length,
+        unbounded: !Number.isFinite(max) || max > 50,
+        repeats: max > 1,
+        varLen: min !== max,
+      };
     }
     return null;
   };
+  const atomsOverlap = (a: string, b: string): boolean => {
+    if (a === b) return true;
+    return (a === '.' && b === '\\S') || (a === '\\S' && b === '.');
+  };
   interface Frame {
-    hasQuant: boolean;
+    hasVarQuant: boolean;
     hasAlt: boolean;
     hasLookaround: boolean;
   }
-  const stack: Frame[] = [{ hasQuant: false, hasAlt: false, hasLookaround: false }];
+  const stack: Frame[] = [{ hasVarQuant: false, hasAlt: false, hasLookaround: false }];
   let inClass = false;
-  let prevUnbounded = false;
+  let classStart = 0;
+  let prevUnboundedAtom: string | null = null;
+  let unboundedCount = 0;
+
+  const handleAtomQuant = (atom: string, afterPos: number): { nextIdx: number; error?: string } => {
+    const q = readQuant(pattern, afterPos);
+    if (!q) {
+      prevUnboundedAtom = null;
+      return { nextIdx: afterPos - 1 };
+    }
+    if (q.unbounded) {
+      unboundedCount++;
+      if (unboundedCount > MAX_UNBOUNDED_QUANTS) {
+        return { nextIdx: q.end - 1, error: `too many unbounded quantifiers (max ${MAX_UNBOUNDED_QUANTS})` };
+      }
+      if (prevUnboundedAtom !== null && atomsOverlap(prevUnboundedAtom, atom)) {
+        return { nextIdx: q.end - 1, error: 'adjacent overlapping unbounded quantifiers are not allowed' };
+      }
+      prevUnboundedAtom = atom;
+    } else {
+      prevUnboundedAtom = null;
+    }
+    if (q.varLen || q.repeats) stack[stack.length - 1].hasVarQuant = true;
+    return { nextIdx: q.end - 1 };
+  };
+
   for (let i = 0; i < pattern.length; i++) {
     const ch = pattern[i];
     if (ch === '\\') {
@@ -362,35 +405,28 @@ export function validateSafeEngraveRegex(pattern: string): string | null {
       if (!inClass && ((next >= '1' && next <= '9') || next === 'k')) {
         return 'backreferences are not allowed in engraving regexes';
       }
+      const atom = `\\${next}`;
       i++;
-      const q = !inClass ? readQuant(pattern, i + 1) : null;
-      if (q) {
-        if (q.unbounded && prevUnbounded) return 'adjacent unbounded quantifiers are not allowed';
-        if (q.repeats) stack[stack.length - 1].hasQuant = true;
-        prevUnbounded = q.unbounded;
-        i = q.end - 1;
-      } else if (!inClass) {
-        prevUnbounded = false;
+      if (!inClass) {
+        const res = handleAtomQuant(atom, i + 1);
+        if (res.error) return res.error;
+        i = res.nextIdx;
       }
       continue;
     }
     if (inClass) {
       if (ch === ']') {
         inClass = false;
-        const q = readQuant(pattern, i + 1);
-        if (q) {
-          if (q.unbounded && prevUnbounded) return 'adjacent unbounded quantifiers are not allowed';
-          if (q.repeats) stack[stack.length - 1].hasQuant = true;
-          prevUnbounded = q.unbounded;
-          i = q.end - 1;
-        } else {
-          prevUnbounded = false;
-        }
+        const atom = pattern.slice(classStart, i + 1);
+        const res = handleAtomQuant(atom, i + 1);
+        if (res.error) return res.error;
+        i = res.nextIdx;
       }
       continue;
     }
     if (ch === '[') {
       inClass = true;
+      classStart = i;
       continue;
     }
     if (ch === '(') {
@@ -401,8 +437,8 @@ export function validateSafeEngraveRegex(pattern: string): string | null {
           isLookaround = true;
         }
       }
-      stack.push({ hasQuant: false, hasAlt: false, hasLookaround: isLookaround });
-      prevUnbounded = false;
+      stack.push({ hasVarQuant: false, hasAlt: false, hasLookaround: isLookaround });
+      prevUnboundedAtom = null;
       continue;
     }
     if (ch === ')') {
@@ -410,45 +446,51 @@ export function validateSafeEngraveRegex(pattern: string): string | null {
         const popped = stack.pop()!;
         const parent = stack[stack.length - 1];
         const q = readQuant(pattern, i + 1);
+        // Always propagate descendant safety metadata through group wrappers (quantified or not).
+        if (popped.hasVarQuant) parent.hasVarQuant = true;
+        if (popped.hasAlt) parent.hasAlt = true;
+        if (popped.hasLookaround) parent.hasLookaround = true;
         if (q) {
-          if (q.repeats && (popped.hasQuant || popped.hasAlt || popped.hasLookaround)) {
+          if (q.repeats && (popped.hasVarQuant || popped.hasAlt || popped.hasLookaround)) {
             return 'unsafe regex (nested quantifier or repeated alternation)';
           }
-          if (q.unbounded && prevUnbounded) return 'adjacent unbounded quantifiers are not allowed';
-          if (q.repeats) parent.hasQuant = true;
-          prevUnbounded = q.unbounded;
+          if (q.unbounded) {
+            unboundedCount++;
+            if (unboundedCount > MAX_UNBOUNDED_QUANTS) {
+              return `too many unbounded quantifiers (max ${MAX_UNBOUNDED_QUANTS})`;
+            }
+            if (prevUnboundedAtom === '()') {
+              return 'adjacent overlapping unbounded quantifiers are not allowed';
+            }
+            prevUnboundedAtom = '()';
+          } else {
+            prevUnboundedAtom = null;
+          }
+          if (q.varLen || q.repeats) parent.hasVarQuant = true;
           i = q.end - 1;
         } else {
-          if (popped.hasQuant) parent.hasQuant = true;
-          if (popped.hasLookaround) parent.hasLookaround = true;
-          prevUnbounded = false;
+          prevUnboundedAtom = null;
         }
       }
       continue;
     }
     if (ch === '|') {
       stack[stack.length - 1].hasAlt = true;
-      prevUnbounded = false;
+      prevUnboundedAtom = null;
       continue;
     }
     if (ch === '^' || ch === '$') {
-      prevUnbounded = false;
+      prevUnboundedAtom = null;
       continue;
     }
-    const q = readQuant(pattern, i + 1);
-    if (q) {
-      if (q.unbounded && prevUnbounded) return 'adjacent unbounded quantifiers are not allowed';
-      if (q.repeats) stack[stack.length - 1].hasQuant = true;
-      prevUnbounded = q.unbounded;
-      i = q.end - 1;
-    } else {
-      prevUnbounded = false;
-    }
+    const res = handleAtomQuant(ch, i + 1);
+    if (res.error) return res.error;
+    i = res.nextIdx;
   }
   return null;
 }
 
-/** Literal replace-all with a hard upper bound on output length (prevents chained exponential growth). */
+/** Literal replace-all with a hard upper bound on output length (Unicode case-expansion safe). */
 function safeLiteralReplace(
   input: string,
   find: string,
@@ -457,12 +499,26 @@ function safeLiteralReplace(
   maxLen: number,
 ): { text: string; exceeded: boolean } {
   if (!find) return { text: input, exceeded: false };
-  const haystack = ignoreCase ? input.toLowerCase() : input;
-  const needle = ignoreCase ? find.toLowerCase() : find;
+  if (ignoreCase) {
+    // Match directly against `input` so Unicode case expansion (e.g. "İ") never shifts slice indices.
+    const re = new RegExp(escapeRegExp(find), 'gi');
+    let out = '';
+    let lastIndex = 0;
+    let match: RegExpExecArray | null;
+    while ((match = re.exec(input)) !== null) {
+      const start = match.index;
+      if (out.length + (start - lastIndex) + replaceWith.length > maxLen) return { text: input, exceeded: true };
+      out += input.slice(lastIndex, start) + replaceWith;
+      lastIndex = start + match[0].length;
+    }
+    const tail = input.slice(lastIndex);
+    if (out.length + tail.length > maxLen) return { text: input, exceeded: true };
+    return { text: out + tail, exceeded: false };
+  }
   let out = '';
   let from = 0;
   for (;;) {
-    const pos = haystack.indexOf(needle, from);
+    const pos = input.indexOf(find, from);
     if (pos < 0) {
       const tail = input.slice(from);
       if (out.length + tail.length > maxLen) return { text: input, exceeded: true };
@@ -473,6 +529,33 @@ function safeLiteralReplace(
     out += input.slice(from, pos) + replaceWith;
     from = pos + find.length;
   }
+}
+
+/** ECMAScript `GetSubstitution`-compatible replacement expansion (`$$`, `$&`, `` $` ``, `$'`, `$<name>`, `$n`, `$nn` with 1-digit fallback). */
+function expandRegexReplacement(replaceWith: string, input: string, match: RegExpExecArray): string {
+  const start = match.index;
+  const matched = match[0];
+  const groupCount = match.length - 1;
+  return replaceWith.replace(/\$(?:\$|&|`|'|<([^>]*)>|(\d{1,2}))/g, (tok, groupName?: string, numStr?: string) => {
+    if (tok === '$$') return '$';
+    if (tok === '$&') return matched;
+    if (tok === '$`') return input.slice(0, start);
+    if (tok === "$'") return input.slice(start + matched.length);
+    if (groupName !== undefined) {
+      if (!match.groups) return tok;
+      return match.groups[groupName] ?? '';
+    }
+    if (numStr !== undefined) {
+      const n = Number(numStr);
+      if (n >= 1 && n <= groupCount) return match[n] ?? '';
+      if (numStr.length === 2) {
+        const first = Number(numStr[0]);
+        if (first >= 1 && first <= groupCount) return (match[first] ?? '') + numStr[1];
+      }
+      return tok;
+    }
+    return tok;
+  });
 }
 
 /** Regex replace-all with safe-regex check and hard output length cap. */
@@ -497,15 +580,7 @@ function safeRegexReplace(
   while ((match = re.exec(input)) !== null) {
     const start = match.index;
     const matched = match[0];
-    const expanded = replaceWith.replace(/\$(?:\$|&|`|'|(\d\d?))/g, (tok, numStr?: string) => {
-      if (tok === '$$') return '$';
-      if (tok === '$&') return matched;
-      if (tok === '$`') return input.slice(0, start);
-      if (tok === "$'") return input.slice(start + matched.length);
-      const gi = Number(numStr);
-      if (gi >= 1 && gi < match!.length) return match![gi] ?? '';
-      return tok;
-    });
+    const expanded = expandRegexReplacement(replaceWith, input, match);
     if (out.length + (start - lastIndex) + expanded.length > maxLen) {
       return { text: input, error: `output exceeded ${maxLen} characters` };
     }
