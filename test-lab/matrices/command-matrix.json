@@ -1,9 +1,9 @@
 {
-  "generatedAt": "2026-12-08T08:00:27.153Z",
+  "generatedAt": "2026-12-09T15:22:02.209Z",
   "totals": {
-    "declared": 290,
-    "v1Active": 289,
-    "v2Active": 290,
+    "declared": 292,
+    "v1Active": 291,
+    "v2Active": 292,
     "families": 11,
     "byFamily": {
       "draw": 29,
@@ -14,15 +14,15 @@
       "view": 22,
       "settings": 31,
       "layers": 16,
-      "file": 33,
+      "file": 34,
       "parametric": 24,
-      "express": 19
+      "express": 20
     },
     "byMaturity": {
       "L0": 1,
       "L1": 238,
       "L2": 30,
-      "L3": 21
+      "L3": 23
     }
   },
   "commands": [
@@ -7307,6 +7307,64 @@
         "l1Engine": true,
         "l2UiChrome": false,
         "l3Workflow": false
+      }
+    },
+    {
+      "canonicalName": "AIIMPORT",
+      "aliases": [
+        "AIIN",
+        "ILLUSTRATOR"
+      ],
+      "label": "Import Illustrator (.ai)",
+      "category": "file",
+      "v1Active": true,
+      "v2Active": true,
+      "entryPoints": [
+        "cli"
+      ],
+      "spacePolicy": {
+        "model": "supported",
+        "paper": "pan_no_op"
+      },
+      "inputPaths": [
+        "cli_coords"
+      ],
+      "oracleFamily": "file",
+      "maturity": {
+        "level": "L3",
+        "l1Engine": true,
+        "l2UiChrome": true,
+        "l3Workflow": true
+      }
+    },
+    {
+      "canonicalName": "AILASER",
+      "aliases": [
+        "AILASERSTUDIO",
+        "AITOLASER",
+        "LASERAI",
+        "AI2LASER"
+      ],
+      "label": "AI → Laser Studio",
+      "category": "express",
+      "v1Active": true,
+      "v2Active": true,
+      "entryPoints": [
+        "cli"
+      ],
+      "spacePolicy": {
+        "model": "supported",
+        "paper": "pan_no_op"
+      },
+      "inputPaths": [
+        "cli_coords"
+      ],
+      "oracleFamily": "express",
+      "maturity": {
+        "level": "L3",
+        "l1Engine": true,
+        "l2UiChrome": true,
+        "l3Workflow": true
       }
     },
     {

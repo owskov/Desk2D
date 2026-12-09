@@ -101,6 +101,7 @@ export const SUITE07_MODAL_CLI_COMMANDS = [
   'TILEDPLOT',
   'TRACE',
   'PREEXPORTAUDIT',
+  'AILASER',
 ];
 
 const SUITE07_ALIAS_TO_CANONICAL = { CAM: 'GCODEOUT' };
@@ -118,10 +119,11 @@ export const SUITE07_UI_VERIFIED_COMMANDS = Array.from(
     'TOOLPALETTES',
     // Docked (non-modal) Script Console, verified in 7.2 side panels
     'JSRUN',
-    // Interactive canvas-pick / shared BEDIT & XREF dialog commands verified alongside BEDIT/XREF
+    // Interactive canvas-pick / shared BEDIT, XREF & AI Import commands verified alongside their studio modals
     'DYNBLOCKEDITOR',
     'XATTACH',
     'XCLIP',
+    'AIIMPORT',
     ...SUITE07_MODAL_CLI_COMMANDS.map((cmd) => SUITE07_ALIAS_TO_CANONICAL[cmd] ?? cmd),
   ]),
 );
