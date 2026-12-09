@@ -254,6 +254,8 @@ export const DESK2D_CHANGELOG_URL_DA = 'https://desk2d.com/da/changelog/';
 export const DESK2D_DOWNLOAD_SECTION_URL_EN = 'https://desk2d.com/#download';
 export const DESK2D_DOWNLOAD_SECTION_URL_DA = 'https://desk2d.com/da/#download';
 export const DESK2D_RELEASES_URL = 'https://desk2d.com/changelog/';
+export const DESK2D_MS_STORE_WEB_URL = 'https://apps.microsoft.com/detail/9PDX50LBDZB5';
+export const DESK2D_MS_STORE_APP_URL = 'ms-windows-store://pdp/?productid=9PDX50LBDZB5';
 
 export function getManualDownloadSectionUrl(lang?: AppLanguage): string {
   const effectiveLang = lang ?? readAppLanguage(storageRef);
@@ -352,11 +354,17 @@ export function isAllowedUpdateUrl(raw: unknown): boolean {
   if (lower.includes('..') || lower.includes('%2e') || lower.includes('%2f') || lower.includes('%5c')) {
     return false;
   }
+  if (lower === DESK2D_MS_STORE_APP_URL.toLowerCase()) {
+    return true;
+  }
   try {
     const u = new URL(trimmed);
     if (u.protocol !== 'https:' || u.username || u.password || u.port) return false;
     const host = u.hostname.toLowerCase();
     if (host === 'desk2d.com' || host === 'www.desk2d.com') return true;
+    if (host === 'apps.microsoft.com' && u.pathname.toLowerCase() === '/detail/9pdx50lbdzb5') {
+      return true;
+    }
     if (
       host === 'github.com' &&
       (u.pathname === '/owskov/Desk2D/releases' || u.pathname.startsWith('/owskov/Desk2D/releases/'))
@@ -469,6 +477,14 @@ export function selectManifestDownload(
   const dl = manifest.downloads;
   const fallback = dl.releasesPage ?? DESK2D_RELEASES_URL;
 
+  if (bundleKind === 'msix') {
+    return {
+      url: DESK2D_MS_STORE_APP_URL,
+      labelEn: `Update via Microsoft Store (v${manifest.version})`,
+      labelDa: `Opdatér via Microsoft Store (v${manifest.version})`,
+    };
+  }
+
   if (bundleKind === 'portable' && dl.windowsPortable) {
     return {
       url: dl.windowsPortable,
@@ -545,18 +561,28 @@ export function selectManifestDownload(
 export async function openAllowedUpdateUrl(url: string, win?: Window | null): Promise<boolean> {
   const trimmed = url.trim();
   if (!isAllowedUpdateUrl(trimmed)) return false;
+  const isStoreProtocol = trimmed.toLowerCase().startsWith('ms-windows-store://');
   const targetWin = win !== undefined ? win : typeof window !== 'undefined' ? window : null;
-  const tauriInvoke = getTauriInvoke(targetWin);
+  const tauriInvoke = win !== undefined ? getTauriInvoke(targetWin) : getActiveTauriInvoke();
   if (tauriInvoke) {
     try {
       const ok = await tauriInvoke('open_external_url', { url: trimmed });
       if (ok === true) return true;
     } catch {
-      // Fall through to browser open fallback
+      // Fall through to fallback
+    }
+    if (isStoreProtocol) {
+      try {
+        const webOk = await tauriInvoke('open_external_url', { url: DESK2D_MS_STORE_WEB_URL });
+        if (webOk === true) return true;
+      } catch {
+        // Fall through to browser open fallback
+      }
     }
   }
+  const browserTarget = isStoreProtocol ? DESK2D_MS_STORE_WEB_URL : trimmed;
   if (targetWin && typeof targetWin.open === 'function') {
-    targetWin.open(trimmed, '_blank', 'noopener,noreferrer');
+    targetWin.open(browserTarget, '_blank', 'noopener,noreferrer');
     return true;
   }
   return false;
@@ -2127,7 +2153,7 @@ export async function openManualAppUpdateDownload(
       : { ok: false, action: 'noop', error: 'Could not open the manual update link in your browser.' };
   }
 
-  const dlPageUrl = getManualDownloadSectionUrl(lang);
+  const dlPageUrl = state.bundleKind === 'msix' ? DESK2D_MS_STORE_APP_URL : getManualDownloadSectionUrl(lang);
   const opened = await openAllowedUpdateUrl(dlPageUrl, win);
   if (opened) {
     return { ok: true, action: 'opened-download' };

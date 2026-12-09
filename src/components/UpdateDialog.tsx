@@ -6,6 +6,8 @@ import {
   ApplyAppUpdateOptions,
   DESK2D_CHANGELOG_URL_DA,
   DESK2D_CHANGELOG_URL_EN,
+  DESK2D_MS_STORE_APP_URL,
+  DESK2D_MS_STORE_WEB_URL,
   getManualDownloadSectionUrl,
   hasActionableAppUpdate,
   openAllowedUpdateUrl,
@@ -50,7 +52,9 @@ function resolveInitialChoice(
   updateState: AppUpdateState,
   telemetryConsent: boolean,
 ): UpdateChoice {
-  if (updateState.updateSource === 'manifest-download') return 'manual';
+  if (updateState.bundleKind === 'msix' || updateState.updateSource === 'manifest-download') {
+    return 'manual';
+  }
   if (telemetryConsent && updateState.mode === 'auto') return 'auto';
   if (telemetryConsent) return 'oneclick';
   if (updateState.mode === 'off') return 'manual';
@@ -200,12 +204,12 @@ export const UpdateDialog: React.FC<UpdateDialogProps> = ({
     return () => window.clearTimeout(t);
   }, [justSavedChoice]);
 
-  // Sync default tile when an update switches to manifest-download (e.g. MSI / Portable fallback)
+  // Sync default tile when an update switches to manifest-download (e.g. MSI / Portable / MSIX Store)
   // OR when opening during checking/idle and an actionable update arrives before the user clicks a card.
   useEffect(() => {
     const becameActionable = actionable && !prevActionableRef.current;
     prevActionableRef.current = actionable;
-    if (updateState.updateSource === 'manifest-download') {
+    if (updateState.bundleKind === 'msix' || updateState.updateSource === 'manifest-download') {
       setSelectedChoice('manual');
       return;
     }
@@ -239,8 +243,9 @@ export const UpdateDialog: React.FC<UpdateDialogProps> = ({
     return () => window.removeEventListener('focus', onFocus);
   }, [updateState.runtime]);
 
+  const isMsixStore = updateState.bundleKind === 'msix';
   const isWebUpdate = updateState.runtime === 'web' || updateState.updateSource === 'sw';
-  const isManifestOnly = updateState.updateSource === 'manifest-download';
+  const isManifestOnly = isMsixStore || updateState.updateSource === 'manifest-download';
   const inAppChoiceSelected = selectedChoice === 'auto' || selectedChoice === 'oneclick';
   const requiresRestartOrReload =
     inAppChoiceSelected && (isWebUpdate || updateState.updateSource === 'tauri-native');
@@ -525,13 +530,41 @@ export const UpdateDialog: React.FC<UpdateDialogProps> = ({
           </div>
         )}
 
-        {/* 3 Visual Mode Selector Cards (Proposal C with * / ** / ***) */}
-        <div
-          className="update-mode-grid"
-          role="radiogroup"
-          aria-label={tUi('settings.updates.modeLabel', uiLang)}
-          data-testid="update-mode-grid"
-        >
+        {isMsixStore ? (
+          <div className="update-action-bar" data-testid="update-store-managed-bar">
+            <div className="update-action-copy">
+              <strong className="update-action-title">
+                {tUi('update.dialog.storeManagedTitle', uiLang)}
+              </strong>
+              <span className="update-action-sub">
+                {actionable
+                  ? tUi('update.dialog.storeManagedAvailableSub', uiLang)
+                  : tUi('update.dialog.storeManagedSub', uiLang)}
+              </span>
+            </div>
+            <div className="update-action-controls">
+              <a
+                href={DESK2D_MS_STORE_WEB_URL}
+                className="update-download-section-link"
+                target="_blank"
+                rel="noopener noreferrer"
+                data-testid="update-ms-store-link"
+                onClick={(e) => handleOpenExternal(e, DESK2D_MS_STORE_APP_URL)}
+              >
+                <IconDownload />
+                <span>{tUi('update.dialog.openMicrosoftStore', uiLang)} ↗</span>
+              </a>
+            </div>
+          </div>
+        ) : (
+          <>
+            {/* 3 Visual Mode Selector Cards (Proposal C with * / ** / ***) */}
+            <div
+              className="update-mode-grid"
+              role="radiogroup"
+              aria-label={tUi('settings.updates.modeLabel', uiLang)}
+              data-testid="update-mode-grid"
+            >
           <button
             ref={(el) => { radioRefs.current.auto = el; }}
             type="button"
@@ -797,6 +830,8 @@ export const UpdateDialog: React.FC<UpdateDialogProps> = ({
             </div>
           </div>
         </div>
+          </>
+        )}
 
         {/* Collapsible Release Notes Drawer (keeps actions above the fold with zero scrolling!) */}
         {notes && (actionable || updateState.status === 'up-to-date') && (

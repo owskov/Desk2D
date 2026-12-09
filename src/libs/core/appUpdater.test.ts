@@ -4,12 +4,16 @@ import {
   applyAppUpdate,
   checkForAppUpdates,
   compareSemver,
+  DESK2D_MS_STORE_APP_URL,
+  DESK2D_MS_STORE_WEB_URL,
   getAppUpdateState,
   hasActionableAppUpdate,
   initAppUpdater,
   isAllowedUpdateUrl,
   isNewerVersion,
   notifyLoopbackLauncherAvailable,
+  openAllowedUpdateUrl,
+  openManualAppUpdateDownload,
   parseSemver,
   parseVersionManifest,
   refreshAppUpdateSafetyStatus,
@@ -1163,5 +1167,90 @@ describe('appUpdater coordinator across Web, Tauri & Portable runtimes', () => {
     expect(backing.get('desk2d_usage_counter_enabled_v1')).toBe('0');
     expect(backing.has('desk2d_usage_spill_v1_tab1_2026-12-09')).toBe(false);
     expect(backing.has('desk2d_usage_log_v1_tab1_1')).toBe(false);
+  });
+
+  it('validates Microsoft Store URLs strictly and routes MSIX builds through Microsoft Store instead of NSIS', async () => {
+    expect(isAllowedUpdateUrl(DESK2D_MS_STORE_APP_URL)).toBe(true);
+    expect(isAllowedUpdateUrl(DESK2D_MS_STORE_WEB_URL)).toBe(true);
+    expect(isAllowedUpdateUrl(`${DESK2D_MS_STORE_WEB_URL}?hl=da-dk`)).toBe(true);
+    expect(isAllowedUpdateUrl('ms-windows-store://pdp/?productid=9OTHERAPP000')).toBe(false);
+    expect(isAllowedUpdateUrl('ms-windows-store://pdp/?productid=9PDX50LBDZB5&extra=1')).toBe(false);
+    expect(isAllowedUpdateUrl('https://apps.microsoft.com/detail/9OTHERAPP000')).toBe(false);
+    expect(isAllowedUpdateUrl('https://apps.microsoft.com/store/apps')).toBe(false);
+
+    const parsed = parseVersionManifest(SAMPLE_MANIFEST);
+    expect(parsed).not.toBeNull();
+    const storeDl = selectManifestDownload(parsed!, 'windows', 'msix');
+    expect(storeDl.url).toBe(DESK2D_MS_STORE_APP_URL);
+    expect(storeDl.labelEn).toContain('Microsoft Store');
+    expect(storeDl.labelDa).toContain('Microsoft Store');
+
+    const store = makeMemoryStorage();
+    writeUpdateTelemetryConsent(true, store);
+    writeAppUpdateMode('auto', store);
+
+    let failProtocolOnce = true;
+    const openedUrls: string[] = [];
+    const invoke = vi.fn(async (cmd: string, args?: Record<string, unknown>) => {
+      if (cmd === 'get_updater_capabilities') {
+        return {
+          configured: true,
+          inAppSupported: false,
+          platform: 'windows',
+          arch: 'x86_64',
+          bundleKind: 'msix',
+          currentVersion: '1.0.0-beta.5',
+          runningInstanceCount: 1,
+          sameSessionInstanceCount: 1,
+          otherSessionInstanceCount: 0,
+          instanceProbeFailed: false,
+          otherInstancesRunning: false,
+        };
+      }
+      if (cmd === 'get_running_instance_count') {
+        return { totalCount: 1, sameSessionCount: 1, otherSessionCount: 0, probeFailed: false };
+      }
+      if (cmd === 'open_external_url') {
+        const url = String(args?.url ?? '');
+        openedUrls.push(url);
+        if (url === DESK2D_MS_STORE_APP_URL && failProtocolOnce) {
+          failProtocolOnce = false;
+          throw new Error('protocol unavailable');
+        }
+        return true;
+      }
+      return null;
+    });
+
+    initAppUpdater({
+      currentVersion: '1.0.0-beta.5',
+      runtime: 'tauri',
+      platform: 'windows',
+      storage: store,
+      fetchFn: vi.fn().mockResolvedValue(makeJsonResponse(SAMPLE_MANIFEST)) as unknown as typeof fetch,
+      tauriInvoke: invoke,
+      startupDelayMs: Infinity,
+    });
+
+    const state = await checkForAppUpdates({ manual: true });
+    expect(state.bundleKind).toBe('msix');
+    expect(state.nativeInstallSupported).toBe(false);
+    expect(state.updateSource).toBe('manifest-download');
+    expect(state.status).toBe('available');
+    expect(state.releaseNotes?.downloadUrl).toBe(DESK2D_MS_STORE_APP_URL);
+    expect(invoke).not.toHaveBeenCalledWith('check_desktop_update', expect.anything());
+    expect(invoke).not.toHaveBeenCalledWith('download_desktop_update', expect.anything());
+    expect(invoke).not.toHaveBeenCalledWith('install_desktop_update', expect.anything());
+
+    // First manual download call attempts native Store protocol, then falls back cleanly to Store web PDP
+    const openedFallback = await openManualAppUpdateDownload();
+    expect(openedFallback).toEqual({ ok: true, action: 'opened-download' });
+    expect(openedUrls).toEqual([DESK2D_MS_STORE_APP_URL, DESK2D_MS_STORE_WEB_URL]);
+
+    // Subsequent Store launch succeeds directly via ms-windows-store:// protocol
+    openedUrls.length = 0;
+    const openedDirect = await openAllowedUpdateUrl(DESK2D_MS_STORE_APP_URL);
+    expect(openedDirect).toBe(true);
+    expect(openedUrls).toEqual([DESK2D_MS_STORE_APP_URL]);
   });
 });

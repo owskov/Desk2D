@@ -1854,66 +1854,90 @@ const UnitsModal: React.FC<{
 
         <div className="span-2 prop-section-title" style={{ marginTop: 6 }}>{tUi('settings.updates.section', uiLang)}</div>
         <div className="span-2 feature-gate-box">
-          <div className="settings-update-row">
-            <label style={{ flex: 1, minWidth: 220 }}>
-              {tUi('settings.updates.modeLabel', uiLang)}
-              <select
-                data-testid="settings-update-mode"
-                value={telemetryConsent ? updateMode : updateMode === 'auto' ? 'notify' : updateMode}
-                onChange={(e) => {
-                  const next = e.target.value as AppUpdateMode;
-                  if (next === 'auto' && !telemetryConsent) return;
-                  setUpdateMode(next);
-                }}
-              >
-                <option value="notify">{tUi('settings.updates.modeNotify', uiLang)}</option>
-                <option value="auto" disabled={!telemetryConsent}>
-                  {telemetryConsent
-                    ? tUi('settings.updates.modeAuto', uiLang)
-                    : tUi('settings.updates.modeAutoRequiresConsent', uiLang)}
-                </option>
-                <option value="off">{tUi('settings.updates.modeOff', uiLang)}</option>
-              </select>
-            </label>
-            {onOpenUpdateDialog && (
-              <button
-                type="button"
-                className="mini-btn accent"
-                data-testid="settings-check-updates-btn"
-                onClick={() => {
-                  commitAllSettings();
-                  onOpenUpdateDialog();
-                }}
-              >
-                {tUi('settings.updates.checkBtn', uiLang)}
-              </button>
-            )}
-          </div>
-          <label className="check-inline" style={{ marginTop: 8 }}>
-            <input
-              type="checkbox"
-              data-testid="settings-update-telemetry-toggle"
-              checked={telemetryConsent}
-              onChange={(e) => {
-                const checked = e.target.checked;
-                setTelemetryConsent(checked);
-                if (!checked && updateMode === 'auto') {
-                  setUpdateMode('notify');
-                }
-              }}
-            />
-            <span>
-              <strong>{tUi('settings.updates.telemetryToggle', uiLang)}</strong>
-            </span>
-          </label>
-          <p className="prop-hint" style={{ margin: '4px 0 0' }}>
-            {tUi('settings.updates.telemetryDesc', uiLang)}
-          </p>
-          {!telemetryConsent && (
-            <p className="prop-hint" data-testid="settings-auto-consent-hint" style={{ margin: '4px 0 0' }}>
-              {tUi('settings.updates.autoConsentHint', uiLang)}
-            </p>
-          )}
+          {(() => {
+            const isMsixStore = appUpdate?.bundleKind === 'msix';
+            const effectiveMode = isMsixStore
+              ? updateMode === 'off'
+                ? 'off'
+                : 'notify'
+              : telemetryConsent
+                ? updateMode
+                : updateMode === 'auto'
+                  ? 'notify'
+                  : updateMode;
+            return (
+              <>
+                <div className="settings-update-row">
+                  <label style={{ flex: 1, minWidth: 220 }}>
+                    {tUi('settings.updates.modeLabel', uiLang)}
+                    <select
+                      data-testid="settings-update-mode"
+                      value={effectiveMode}
+                      onChange={(e) => {
+                        const next = e.target.value as AppUpdateMode;
+                        if (next === 'auto' && (isMsixStore || !telemetryConsent)) return;
+                        setUpdateMode(next);
+                      }}
+                    >
+                      <option value="notify">{tUi('settings.updates.modeNotify', uiLang)}</option>
+                      <option value="auto" disabled={isMsixStore || !telemetryConsent}>
+                        {!isMsixStore && telemetryConsent
+                          ? tUi('settings.updates.modeAuto', uiLang)
+                          : tUi('settings.updates.modeAutoRequiresConsent', uiLang)}
+                      </option>
+                      <option value="off">{tUi('settings.updates.modeOff', uiLang)}</option>
+                    </select>
+                  </label>
+                  {onOpenUpdateDialog && (
+                    <button
+                      type="button"
+                      className="mini-btn accent"
+                      data-testid="settings-check-updates-btn"
+                      onClick={() => {
+                        commitAllSettings();
+                        onOpenUpdateDialog();
+                      }}
+                    >
+                      {tUi('settings.updates.checkBtn', uiLang)}
+                    </button>
+                  )}
+                </div>
+                {isMsixStore ? (
+                  <p className="prop-hint" data-testid="settings-store-managed-hint" style={{ margin: '6px 0 0' }}>
+                    {tUi('settings.updates.storeManagedHint', uiLang)}
+                  </p>
+                ) : (
+                  <>
+                    <label className="check-inline" style={{ marginTop: 8 }}>
+                      <input
+                        type="checkbox"
+                        data-testid="settings-update-telemetry-toggle"
+                        checked={telemetryConsent}
+                        onChange={(e) => {
+                          const checked = e.target.checked;
+                          setTelemetryConsent(checked);
+                          if (!checked && updateMode === 'auto') {
+                            setUpdateMode('notify');
+                          }
+                        }}
+                      />
+                      <span>
+                        <strong>{tUi('settings.updates.telemetryToggle', uiLang)}</strong>
+                      </span>
+                    </label>
+                    <p className="prop-hint" style={{ margin: '4px 0 0' }}>
+                      {tUi('settings.updates.telemetryDesc', uiLang)}
+                    </p>
+                    {!telemetryConsent && (
+                      <p className="prop-hint" data-testid="settings-auto-consent-hint" style={{ margin: '4px 0 0' }}>
+                        {tUi('settings.updates.autoConsentHint', uiLang)}
+                      </p>
+                    )}
+                  </>
+                )}
+              </>
+            );
+          })()}
           <label className="check-inline" style={{ marginTop: 10 }}>
             <input
               type="checkbox"

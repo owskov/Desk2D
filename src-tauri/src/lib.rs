@@ -306,7 +306,49 @@ fn probe_running_desk2d_instances() -> RunningInstanceProbe {
     }
 }
 
+#[cfg(any(target_os = "windows", test))]
+fn is_msix_windows_apps_path(raw: &str) -> bool {
+    let normalized = raw.replace('/', "\\").to_ascii_lowercase();
+    normalized.contains("\\windowsapps\\")
+}
+
+#[cfg(target_os = "windows")]
+fn is_running_as_msix_package() -> bool {
+    // Official Windows 10/11 AppModel MSIX / Microsoft Store package identity probe:
+    // GetCurrentPackageFullName returns ERROR_INSUFFICIENT_BUFFER (122) or ERROR_SUCCESS (0)
+    // when running with MSIX package identity, and APPMODEL_ERROR_NO_PACKAGE (15700) otherwise.
+    const ERROR_SUCCESS: i32 = 0;
+    const ERROR_INSUFFICIENT_BUFFER: i32 = 122;
+    #[link(name = "kernel32")]
+    extern "system" {
+        fn GetCurrentPackageFullName(
+            package_full_name_length: *mut u32,
+            package_full_name: *mut u16,
+        ) -> i32;
+    }
+    let mut len: u32 = 0;
+    let rc = unsafe { GetCurrentPackageFullName(&mut len, std::ptr::null_mut()) };
+    if rc == ERROR_INSUFFICIENT_BUFFER || (rc == ERROR_SUCCESS && len > 0) {
+        return true;
+    }
+    std::env::current_exe()
+        .ok()
+        .map(|p| is_msix_windows_apps_path(&p.to_string_lossy()))
+        .unwrap_or(false)
+}
+
+#[cfg(not(target_os = "windows"))]
+fn is_running_as_msix_package() -> bool {
+    false
+}
+
 fn detect_desktop_bundle_kind() -> (&'static str, bool) {
+    // Check MSIX / Microsoft Store package identity BEFORE Tauri's compile-time bundle type,
+    // because Store MSIX packages wrap the standard Windows binary and MUST update exclusively
+    // through Microsoft Store (never running a GitHub NSIS installer side-by-side).
+    if is_running_as_msix_package() {
+        return ("msix", false);
+    }
     use tauri::utils::config::BundleType;
     match tauri::utils::platform::bundle_type() {
         Some(BundleType::Nsis) => ("nsis", true),
@@ -2947,6 +2989,10 @@ fn is_allowed_external_url(raw: &str) -> bool {
     {
         return false;
     }
+    // Exact Microsoft Store protocol deep link for Desk2D only (Store ID 9PDX50LBDZB5)
+    if trimmed.eq_ignore_ascii_case("ms-windows-store://pdp/?productid=9PDX50LBDZB5") {
+        return true;
+    }
     let rest = match trimmed.strip_prefix("https://") {
         Some(r) if !r.is_empty() => r,
         _ => return false,
@@ -2966,6 +3012,16 @@ fn is_allowed_external_url(raw: &str) -> bool {
         "desk2d.com" | "www.desk2d.com" | "youtu.be" | "www.youtube.com" | "youtube.com"
     ) {
         return true;
+    }
+    if host_lower == "apps.microsoft.com" {
+        let path_only = path_and_more
+            .split(['?', '#'])
+            .next()
+            .unwrap_or("")
+            .to_ascii_lowercase();
+        if path_only == "/detail/9pdx50lbdzb5" {
+            return true;
+        }
     }
     if host_lower == "github.com"
         && (path_and_more == "/owskov/Desk2D/releases"
@@ -4526,5 +4582,48 @@ mod tests {
         let _ = std::fs::remove_file(&second_dxf);
         let _ = std::fs::remove_file(&dest);
         let _ = std::fs::remove_dir(&dir);
+    }
+
+    #[test]
+    fn msix_package_detection_and_store_url_allowlist_are_strict() {
+        assert!(is_msix_windows_apps_path(
+            r"C:\Program Files\WindowsApps\Desk2D.Desk2D_0.99.10.0_x64__abc123\desk2d.exe"
+        ));
+        assert!(is_msix_windows_apps_path(
+            "C:/Program Files/WindowsApps/Desk2D.Desk2D_0.99.10.0_x64__abc123/desk2d.exe"
+        ));
+        assert!(!is_msix_windows_apps_path(r"C:\Program Files\Desk2D\desk2d.exe"));
+        assert!(!is_msix_windows_apps_path(r"D:\Portable\Desk2D\desk2d.exe"));
+        // Cargo test binary runs unpackaged
+        assert!(!is_running_as_msix_package());
+
+        // Microsoft Store allowlist: only Desk2D Store ID 9PDX50LBDZB5
+        assert!(is_allowed_external_url(
+            "ms-windows-store://pdp/?productid=9PDX50LBDZB5"
+        ));
+        assert!(is_allowed_external_url(
+            "ms-windows-store://pdp/?productid=9pdx50lbdzb5"
+        ));
+        assert!(is_allowed_external_url(
+            "https://apps.microsoft.com/detail/9PDX50LBDZB5"
+        ));
+        assert!(is_allowed_external_url(
+            "https://apps.microsoft.com/detail/9pdx50lbdzb5?hl=en-US&gl=DK"
+        ));
+
+        // Reject other Store apps, arbitrary protocols, and traversal attempts
+        assert!(!is_allowed_external_url(
+            "ms-windows-store://pdp/?productid=9OTHERAPP000"
+        ));
+        assert!(!is_allowed_external_url(
+            "ms-windows-store://pdp/?productid=9PDX50LBDZB5&extra=1"
+        ));
+        assert!(!is_allowed_external_url(
+            "https://apps.microsoft.com/detail/9OTHERAPP000"
+        ));
+        assert!(!is_allowed_external_url(
+            "https://apps.microsoft.com/detail/9PDX50LBDZB5/../other"
+        ));
+        assert!(!is_allowed_external_url("https://apps.microsoft.com/home"));
     }
 }
