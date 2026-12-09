@@ -33,6 +33,7 @@
     const ropePath = topbar.querySelector('.topbar__rope-path');
     const railLine = topbar.querySelector('.topbar__rail-line');
     const railDot = topbar.querySelector('.topbar__rail-dot');
+    const railLabel = topbar.querySelector('.topbar__rail-label');
     const items = [brand, ...navLinks, ...actionLinks].filter(Boolean);
     items.forEach((el) => el.classList.add('topbar__item'));
 
@@ -72,6 +73,8 @@
     let railAxisX = 14;
     let railLineY1 = 0;
     let railLineY2 = 0;
+    let railLabelX = 24;
+    let railLabelY = 0;
     let lastTopbarH = 68;
     let curT = 0;
     let targetT = 0;
@@ -179,7 +182,7 @@
         const navStep = Math.max(34, Math.ceil(maxNavH) + 2);
         const actStep = Math.max(40, Math.ceil(maxActH) + 6);
         const navGapBefore = 10;
-        const navGroupGap = 14;
+        const navGroupGap = 28;
         const actGapBefore = 14;
         const hasGroupSplit = navLinks.some((a) => a.dataset.navGroup === 'sections') && navLinks.some((a) => a.dataset.navGroup === 'pages');
         const totalRailH = brandH + navGapBefore + navLinks.length * navStep + (hasGroupSplit ? navGroupGap : 0) + actGapBefore + actionLinks.length * actStep;
@@ -201,6 +204,8 @@
           const railX = Math.max(18, Math.round(contentLeft - idealOffset));
           const railTop = Math.max(20, Math.min(72, Math.round((availH - totalRailH) * 0.22)));
           railAxisX = Math.max(8, railX - 10);
+          railLabelX = railX + 6;
+          railLabelY = 0;
 
           const activeRailGroup = railPinned ? 'pages' : 'sections';
           let curY = railTop;
@@ -212,7 +217,10 @@
           railTargets = rects.map((r) => {
             if (navLinkSet.has(r.el)) {
               const grp = r.el.dataset.navGroup || '';
-              if (prevNavGroup && grp && grp !== prevNavGroup) curY += navGroupGap;
+              if (prevNavGroup && grp && grp !== prevNavGroup) {
+                curY += navGroupGap;
+                if (grp === 'sections') railLabelY = curY - 8;
+              }
               prevNavGroup = grp;
             }
             const y = curY;
@@ -377,6 +385,10 @@
         railLine.setAttribute('y1', String(Math.round(railLineY1)));
         railLine.setAttribute('y2', String(Math.round(railLineY2)));
         topbar.style.setProperty('--rail-line-alpha', (railAlpha * 0.9).toFixed(3));
+        if (railLabel && railLabelY > 0) {
+          railLabel.setAttribute('x', String(Math.round(railLabelX)));
+          railLabel.setAttribute('y', String(Math.round(railLabelY)));
+        }
 
         if (railAlpha > 0.05 && activeDotY !== null) {
           railDot.setAttribute('cx', String(railAxisX));

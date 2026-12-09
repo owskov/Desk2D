@@ -262,7 +262,7 @@ function renderHeader({ t, lang, slug, config }) {
 
   return `  <a class="skip-link" href="#main">${esc(t.skip)}</a>
   <header class="topbar" id="top"${isHome ? '' : ' data-rail-pinned="true"'}>
-    <svg class="topbar__rope" aria-hidden="true" focusable="false"><line class="topbar__rail-line" x1="0" y1="0" x2="0" y2="0"/><path class="topbar__rope-path" d=""/><circle class="topbar__rail-dot" cx="0" cy="0" r="4"/></svg>
+    <svg class="topbar__rope" aria-hidden="true" focusable="false"><line class="topbar__rail-line" x1="0" y1="0" x2="0" y2="0"/><path class="topbar__rope-path" d=""/><circle class="topbar__rail-dot" cx="0" cy="0" r="4"/><text class="topbar__rail-label mono" x="0" y="0">${esc(t.nav.railSectionsLabel)}</text></svg>
     <div class="container topbar__inner">
       <a class="brand-lockup" href="${esc(home)}" aria-label="${esc(t.nav.homeAria)}">
         ${BRAND_SVG}
@@ -270,15 +270,15 @@ function renderHeader({ t, lang, slug, config }) {
         <span class="brand-lockup__ver mono">v${esc(config.release.version)}</span>
       </a>
       <nav class="topbar__nav" aria-label="${esc(t.nav.primaryAria)}">
-        <a href="${esc(anc('familiar'))}" data-nav-group="sections">${esc(t.nav.workflow)}</a>
-        <a href="${esc(anc('trades'))}" data-nav-group="sections">${esc(t.nav.trades)}</a>
-        <a href="${esc(anc('compare'))}" data-nav-group="sections">${esc(t.nav.compare)}</a>
-        <a href="${esc(anc('faq'))}" data-nav-group="sections">${esc(t.nav.faq)}</a>
-        <span class="topbar__nav-sep" aria-hidden="true"></span>
         <a href="${esc(videosHref)}" data-nav-group="pages"${slug === 'videos' ? ' aria-current="page"' : ''}>${esc(t.nav.videos)}</a>
         <a href="${esc(featuresHref)}" data-nav-group="pages"${slug === 'features' ? ' aria-current="page"' : ''}>${esc(t.nav.features)}</a>
         <a href="${esc(changelogHref)}" data-nav-group="pages"${slug === 'changelog' ? ' aria-current="page"' : ''}>${esc(t.nav.changelog)}</a>
         <a href="${esc(feedbackHref)}" data-nav-group="pages"${slug === 'feedback' ? ' aria-current="page"' : ''}>${esc(t.nav.feedback)}</a>
+        <span class="topbar__nav-sep" aria-hidden="true"></span>
+        <a href="${esc(anc('familiar'))}" data-nav-group="sections">${esc(t.nav.workflow)}</a>
+        <a href="${esc(anc('trades'))}" data-nav-group="sections">${esc(t.nav.trades)}</a>
+        <a href="${esc(anc('compare'))}" data-nav-group="sections">${esc(t.nav.compare)}</a>
+        <a href="${esc(anc('faq'))}" data-nav-group="sections">${esc(t.nav.faq)}</a>
       </nav>
       <div class="topbar__actions">
         <a class="topbar__lang mono" href="${esc(otherHref)}" hreflang="${esc(t.otherLang)}" lang="${esc(t.otherLang)}" data-track-event="lang_switch" data-track-label="${esc(t.otherLang)}">${esc(t.nav.langText)}</a>
@@ -288,15 +288,15 @@ function renderHeader({ t, lang, slug, config }) {
         <summary class="topbar__menu-btn" aria-label="${esc(t.nav.sectionsAria)}">${MENU_ICON}</summary>
         <nav class="topbar__menu-panel" aria-label="${esc(t.nav.sectionsAria)}">
           ${mobileCtaLink}
-          <a href="${esc(anc('familiar'))}">${esc(t.nav.workflow)}</a>
-          <a href="${esc(anc('trades'))}">${esc(t.nav.trades)}</a>
-          <a href="${esc(anc('compare'))}">${esc(t.nav.compare)}</a>
-          <a href="${esc(anc('faq'))}">${esc(t.nav.faq)}</a>
-          <span class="topbar__menu-sep" aria-hidden="true"></span>
           <a href="${esc(videosHref)}"${slug === 'videos' ? ' aria-current="page"' : ''}>${esc(t.nav.videos)}</a>
           <a href="${esc(featuresHref)}"${slug === 'features' ? ' aria-current="page"' : ''}>${esc(t.nav.features)}</a>
           <a href="${esc(changelogHref)}"${slug === 'changelog' ? ' aria-current="page"' : ''}>${esc(t.nav.changelog)}</a>
           <a href="${esc(feedbackHref)}"${slug === 'feedback' ? ' aria-current="page"' : ''}>${esc(t.nav.feedback)}</a>
+          <span class="topbar__menu-sep" aria-hidden="true"></span>
+          <a href="${esc(anc('familiar'))}">${esc(t.nav.workflow)}</a>
+          <a href="${esc(anc('trades'))}">${esc(t.nav.trades)}</a>
+          <a href="${esc(anc('compare'))}">${esc(t.nav.compare)}</a>
+          <a href="${esc(anc('faq'))}">${esc(t.nav.faq)}</a>
           <a href="${esc(otherHref)}" hreflang="${esc(t.otherLang)}" lang="${esc(t.otherLang)}" data-track-event="lang_switch" data-track-label="${esc(t.otherLang)}">${esc(t.otherLabel)}</a>
         </nav>
       </details>
