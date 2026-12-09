@@ -248,7 +248,9 @@ function runWallCut(
     selection: new Set([insId]),
     logs: [
       check.partnerFound
-        ? 'WALLOPENING: Opening cut in the LINE/PLINE wall (both faces + jambs). Note: unlike MLINE walls this cut is fixed — it does not follow the door if you move it.'
+        ? check.cavityCutCount && check.cavityCutCount > 0
+          ? `WALLOPENING: Opening cut in the LINE/PLINE wall (both faces, ${plural(check.cavityCutCount, 'inner wall line', 'inner wall lines')} + jambs). Note: unlike MLINE walls this cut is fixed — it does not follow the door if you move it.`
+          : 'WALLOPENING: Opening cut in the LINE/PLINE wall (both faces + jambs). Note: unlike MLINE walls this cut is fixed — it does not follow the door if you move it.'
         : 'WALLOPENING: Only one wall line found — cut that line. Tip: draw walls with MLINE for openings that follow the door.',
     ],
   };
@@ -550,11 +552,15 @@ export function handleSymbolDomainPoint(
       }
       const pickedIns =
         (pickBestEntity(doc, worldPt, pickTol, (e) => isOpeningSymbol(doc, e)) as InsertEntity | null) ?? openingSymbolAround(doc, worldPt);
-      // A wall click right next to another symbol (socket, label …) picks the wall when the wall is closer
+      // A wall click right next to a non-door symbol (socket, sofa, label …) picks the wall when the wall is closer,
+      // whereas a click directly on or inside a door/window overlapping a wall prioritizes the door/window.
       const nearestInsert = pickedIns ?? pickBestEntity(doc, worldPt, pickTol, (e) => e.type === 'insert');
       const wallHit = pickBestEntity(doc, worldPt, pickTol, (e) => isWallCandidate(e, doc));
       const wallFirst =
-        wallHit && nearestInsert && entityDistanceToPoint(wallHit, worldPt, doc) < entityDistanceToPoint(nearestInsert, worldPt, doc) - 1e-9;
+        !pickedIns &&
+        wallHit &&
+        nearestInsert &&
+        entityDistanceToPoint(wallHit, worldPt, doc) < entityDistanceToPoint(nearestInsert, worldPt, doc) - 1e-9;
       const ins = wallFirst ? null : pickedIns;
       if (ins && isInsertInLineWallOpening(doc, ins.id)) {
         return { nextState: state, logs: ['WALLOPENING: This door/window already has its opening — click another door or window.'] };

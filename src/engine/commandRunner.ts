@@ -1558,7 +1558,7 @@ export function startCommand(
           step: 0,
           numbers: [defMlW],
           mode: doc.settings.mlineJustification || 'zero',
-          prompt: `MLINE (Width=${defMlW}, Justify=${doc.settings.mlineJustification || 'zero'}) Specify start point or [Width/Justify]:`,
+          prompt: `MLINE (Width=${defMlW}, Justify=${doc.settings.mlineJustification || 'zero'}) Specify start point or [Width/Scale/Justify]:`,
           options: [
             { label: 'Width', keyword: 'W' },
             { label: 'Top', keyword: 'TOP' },
@@ -6327,22 +6327,67 @@ function handleCommandInputInner(
 
   // MLINE options
   if (state.name === 'MLINE') {
-    if (upper === 'W') return { nextState: { ...state, mode: 'WAIT_W', prompt: 'MLINE Enter wall width:', options: [] } };
-    if (state.mode === 'WAIT_W' && parsed.kind === 'number' && parsed.value > 0) {
+    const mlineStartOpts = [
+      { label: 'Width', keyword: 'W' },
+      { label: 'Top', keyword: 'TOP' },
+      { label: 'Zero', keyword: 'ZERO' },
+      { label: 'Bottom', keyword: 'BOT' },
+    ];
+    if (upper === 'W' || upper === 'WIDTH' || upper === 'S' || upper === 'SCALE') {
+      return { nextState: { ...state, mode: 'WAIT_W', prompt: 'MLINE Enter wall width (scale):', options: [] } };
+    }
+    if (state.mode === 'WAIT_W' && parsed.kind === 'number') {
+      if (parsed.value <= 0) {
+        return { nextState: state, logs: ['MLINE: Wall width must be a positive number.'] };
+      }
+      const just = doc.settings.mlineJustification || 'zero';
       return {
         nextState: {
           ...state,
-          mode: doc.settings.mlineJustification || 'zero',
+          mode: just,
           numbers: [parsed.value],
-          prompt: `MLINE (Width=${parsed.value}) Specify start point:`,
+          prompt:
+            state.points.length === 0
+              ? `MLINE (Width=${parsed.value}, Justify=${just}) Specify start point or [Width/Scale/Justify]:`
+              : `MLINE (W=${parsed.value}, ${just}) Specify next point or [Close/Undo] (Enter to finish):`,
+          options:
+            state.points.length === 0
+              ? mlineStartOpts
+              : [
+                  ...(state.points.length >= 3 ? [{ label: 'Close', keyword: 'C' }] : []),
+                  { label: 'Finish', keyword: 'DONE' },
+                  { label: 'Undo', keyword: 'U' },
+                ],
         },
         docPatch: (d) => ({ ...d, settings: { ...d.settings, mlineWidth: parsed.value } }),
       };
     }
-    if (upper === 'TOP' || upper === 'ZERO' || upper === 'BOT') {
-      const j = upper === 'TOP' ? 'top' : upper === 'BOT' ? 'bottom' : 'zero';
+    if (upper === 'J' || upper === 'JUSTIFY') {
       return {
-        nextState: { ...state, mode: j, prompt: `MLINE (Justify=${j}) Specify start point:` },
+        nextState: {
+          ...state,
+          prompt: `MLINE Choose justification [Top/Zero/Bottom] (current=${doc.settings.mlineJustification || 'zero'}):`,
+          options: [
+            { label: 'Top', keyword: 'TOP' },
+            { label: 'Zero', keyword: 'ZERO' },
+            { label: 'Bottom', keyword: 'BOT' },
+          ],
+        },
+      };
+    }
+    if (upper === 'TOP' || upper === 'T' || upper === 'ZERO' || upper === 'Z' || upper === 'BOT' || upper === 'BOTTOM' || upper === 'B') {
+      const j = upper === 'TOP' || upper === 'T' ? 'top' : upper === 'BOT' || upper === 'BOTTOM' || upper === 'B' ? 'bottom' : 'zero';
+      const w = state.numbers?.[0] ?? doc.settings.mlineWidth ?? 20;
+      return {
+        nextState: {
+          ...state,
+          mode: j,
+          prompt:
+            state.points.length === 0
+              ? `MLINE (Width=${w}, Justify=${j}) Specify start point or [Width/Scale/Justify]:`
+              : `MLINE (W=${w}, ${j}) Specify next point or [Close/Undo] (Enter to finish):`,
+          options: state.points.length === 0 ? mlineStartOpts : state.options,
+        },
         docPatch: (d) => ({ ...d, settings: { ...d.settings, mlineJustification: j } }),
       };
     }

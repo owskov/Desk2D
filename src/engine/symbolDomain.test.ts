@@ -1147,10 +1147,11 @@ describe('Symbol library & smart domain tools', () => {
     expect(r.logs?.[0]).toContain('Skipped');
   });
 
-  it('WALLOPENING door-first never cuts a guide line: with several parallel lines it asks for the wall face, then the other face', () => {
+  it('WALLOPENING door-first asks for wall face then other face when several parallel lines exist, cuts inner cavity lines, and leaves outside guides untouched', () => {
     const doc = createBlankDocument('Lines', 'mm');
+    const outsideGuide = lineAt(doc, 0, -30, 12000, -30);
     const f1 = lineAt(doc, 0, 0, 12000, 0);
-    const guide = lineAt(doc, 0, 35, 12000, 35);
+    const inner = lineAt(doc, 0, 35, 12000, 35);
     const f2 = lineAt(doc, 0, 150, 12000, 150);
     const door = addInsert(doc, 'DOOR-SINGLE-90', 1500, 20, 10);
     const st = startCommand('WALLOPENING', doc, new Set([door.id]));
@@ -1160,9 +1161,14 @@ describe('Symbol library & smart domain tools', () => {
     expect(face.docPatch).toBeUndefined();
     expect(face.nextState?.mode).toBe('PARTNER');
     const after = handleCommandPoint(face.nextState!, { x: 4000, y: 150 }, doc, 10).docPatch!(doc);
-    expect(after.entities.find((e) => e.id === guide.id)).toEqual(guide);
+    // Outside guide stays completely untouched
+    expect(after.entities.find((e) => e.id === outsideGuide.id)).toEqual(outsideGuide);
+    // Both picked faces AND the inner parallel wall line at y=35 are cut cleanly across the opening
     expect(after.entities.some((e) => e.id === f1.id)).toBe(false);
     expect(after.entities.some((e) => e.id === f2.id)).toBe(false);
+    expect(after.entities.some((e) => e.id === inner.id)).toBe(false);
+    const innerPieces = after.entities.filter((e): e is LineEntity => e.type === 'line' && !e.wallJamb && Math.abs(e.p1.y - 35) < 1e-6 && Math.abs(e.p2.y - 35) < 1e-6);
+    expect(innerPieces).toHaveLength(2);
     // the same in the verb-first door click
     const v = handleCommandPoint(startCommand('WALLOPENING', doc, new Set()).nextState!, currentOpeningCenter(door, doc), doc, 1);
     expect(v.docPatch).toBeUndefined();
@@ -1922,5 +1928,222 @@ describe('Symbol library & smart domain tools', () => {
     expect(ids.slice(0, firstOther < 0 ? ids.length : firstOther).length).toBeGreaterThanOrEqual(3);
     expect(ids.slice(firstOther < 0 ? ids.length : firstOther).every((id) => !id.includes('DOOR'))).toBe(true);
     expect(searchSymbolLibrary('window')[0].id).toContain('WINDOW');
+  });
+
+  it('WALLOPENING cuts inner cavity/insulation lines on 3-line, 4-line and offset-polyline cavity walls (while keeping locked/hidden/wire lines intact)', () => {
+    // 3-line cavity wall (0, 150, 300) + locked/hidden lines inside
+    const doc = createBlankDocument('Cavity', 'mm');
+    doc.layers = [
+      ...doc.layers,
+      { name: 'LOCKED_MID', color: '#888888', linetype: 'CONTINUOUS', lineweight: 0.25, visible: true, frozen: false, locked: true, printable: true },
+      { name: 'HIDDEN_MID', color: '#888888', linetype: 'CONTINUOUS', lineweight: 0.25, visible: false, frozen: false, locked: false, printable: true },
+    ];
+    const f1 = lineAt(doc, 0, 0, 4500, 0);
+    const mid = lineAt(doc, 0, 150, 4500, 150);
+    const f2 = lineAt(doc, 0, 300, 4500, 300);
+    const lockedMid = { ...makeBaseProps(doc), id: createId(), type: 'line', layer: 'LOCKED_MID', p1: { x: 0, y: 100 }, p2: { x: 4500, y: 100 } } as LineEntity;
+    const hiddenMid = { ...makeBaseProps(doc), id: createId(), type: 'line', layer: 'HIDDEN_MID', p1: { x: 0, y: 200 }, p2: { x: 4500, y: 200 } } as LineEntity;
+    doc.entities.push(lockedMid, hiddenMid);
+    const door = addInsert(doc, 'DOOR-SINGLE-90', 1800, 150, 10);
+
+    const st = startCommand('WALLOPENING', doc, new Set()).nextState!;
+    const s1 = handleCommandPoint(st, { x: 2250, y: 400 }, doc, 20); // click door swing
+    expect(s1.nextState?.mode).toBe('WALL');
+    const s2 = handleCommandPoint(s1.nextState!, { x: 500, y: 0 }, doc, 20);
+    expect(s2.nextState?.mode).toBe('PARTNER');
+    const s3 = handleCommandPoint(s2.nextState!, { x: 500, y: 300 }, doc, 20);
+    expect(s3.docPatch).toBeDefined();
+    expect(s3.logs?.[0]).toContain('1 inner wall line');
+    const after = s3.docPatch!(doc);
+    expect(after.entities.some((e) => e.id === f1.id)).toBe(false);
+    expect(after.entities.some((e) => e.id === f2.id)).toBe(false);
+    expect(after.entities.some((e) => e.id === mid.id)).toBe(false);
+    // Middle insulation line split cleanly around door [1760..2740] with no piece spanning inside
+    const midPieces = after.entities.filter((e): e is LineEntity => e.type === 'line' && !e.wallJamb && e.layer === '0' && Math.abs(e.p1.y - 150) < 1e-6 && Math.abs(e.p2.y - 150) < 1e-6);
+    expect(midPieces).toHaveLength(2);
+    expect(midPieces.every((p) => Math.max(p.p1.x, p.p2.x) <= 1760.1 || Math.min(p.p1.x, p.p2.x) >= 2739.9)).toBe(true);
+    // Locked and hidden lines stay untouched
+    expect(after.entities.find((e) => e.id === lockedMid.id)).toEqual(lockedMid);
+    expect(after.entities.find((e) => e.id === hiddenMid.id)).toEqual(hiddenMid);
+    // Two jamb lines span full 300 mm thickness
+    const jambs = after.entities.filter((e): e is LineEntity => e.type === 'line' && Boolean(e.wallJamb));
+    expect(jambs).toHaveLength(2);
+    expect(jambs.every((j) => Math.abs(Math.abs(j.p2.y - j.p1.y) - 300) < 1e-6)).toBe(true);
+
+    // 4-line Danish cavity wall (0, 108, 233, 350) + concentric 3-polyline cavity room
+    const doc4 = createBlankDocument('Cavity4', 'mm');
+    const o1 = lineAt(doc4, 0, 0, 5000, 0);
+    const c1 = lineAt(doc4, 0, 108, 5000, 108);
+    const c2 = lineAt(doc4, 0, 233, 5000, 233);
+    const o2 = lineAt(doc4, 0, 350, 5000, 350);
+    const d4 = addInsert(doc4, 'DOOR-SINGLE-90', 1800, 175, 10);
+    const cut4 = cutOpeningInLineWall(doc4, o1.id, d4.id, { x: 500, y: 0 }, { point: { x: 500, y: 350 }, entityId: o2.id });
+    expect(cut4.aligned).toBe(true);
+    expect(cut4.cavityCutCount).toBe(2);
+    expect(cut4.doc.entities.some((e) => e.id === c1.id || e.id === c2.id)).toBe(false);
+
+    // 3 concentric closed RECTANG polylines
+    const docPl = createBlankDocument('CavityPL', 'mm');
+    const rectPl = (pad: number): CadEntity => ({
+      ...makeBaseProps(docPl),
+      id: createId(),
+      type: 'polyline',
+      closed: true,
+      vertices: [
+        { x: pad, y: pad },
+        { x: 5000 - pad, y: pad },
+        { x: 5000 - pad, y: 4000 - pad },
+        { x: pad, y: 4000 - pad },
+      ],
+    });
+    const plOut = rectPl(0);
+    const plMid = rectPl(150);
+    const plIn = rectPl(300);
+    docPl.entities.push(plOut, plMid, plIn);
+    const dPl = addInsert(docPl, 'DOOR-SINGLE-90', 2000, 150, 10);
+    const cutPl = cutOpeningInLineWall(docPl, plOut.id, dPl.id, { x: 1000, y: 0 }, { point: { x: 1000, y: 300 }, entityId: plIn.id });
+    expect(cutPl.aligned).toBe(true);
+    expect(cutPl.cavityCutCount).toBe(1);
+    expect(cutPl.doc.entities.some((e) => e.id === plMid.id)).toBe(false);
+    // Middle closed polyline is now opened (closed: false)
+    const openedPl = cutPl.doc.entities.filter((e) => e.type === 'polyline');
+    expect(openedPl.every((e) => e.type === 'polyline' && !e.closed)).toBe(true);
+  });
+
+  it('WALLOPENING cuts a tight straddling double-line wall in 1 click despite a parallel worktop/furniture line 600 mm away', () => {
+    const doc = createBlankDocument('Worktop', 'mm');
+    const f1 = lineAt(doc, 0, 2500, 4500, 2500);
+    const f2 = lineAt(doc, 0, 2700, 4500, 2700);
+    const worktop = lineAt(doc, 0, 3300, 4500, 3300);
+    const counterOtherSide = lineAt(doc, 0, 1900, 4500, 1900);
+    const door = addInsert(doc, 'DOOR-SINGLE-90', 1800, 2600, 10);
+
+    // Verb-first 1-click on door swing
+    const st = startCommand('WALLOPENING', doc, new Set()).nextState!;
+    const r = handleCommandPoint(st, { x: 2250, y: 3000 }, doc, 20);
+    expect(r.docPatch).toBeDefined();
+    expect(r.nextState?.mode).toBeUndefined();
+    const after = r.docPatch!(doc);
+    expect(after.entities.some((e) => e.id === f1.id)).toBe(false);
+    expect(after.entities.some((e) => e.id === f2.id)).toBe(false);
+    // Worktop and counter on the other side remain completely untouched
+    expect(after.entities.find((e) => e.id === worktop.id)).toEqual(worktop);
+    expect(after.entities.find((e) => e.id === counterOtherSide.id)).toEqual(counterOtherSide);
+    const jambs = after.entities.filter((e): e is LineEntity => e.type === 'line' && Boolean(e.wallJamb));
+    expect(jambs).toHaveLength(2);
+    expect(jambs.every((j) => Math.abs(Math.abs(j.p2.y - j.p1.y) - 200) < 1e-6)).toBe(true);
+
+    // Noun-first (door selected) also cuts in 1 step
+    const nf = startCommand('WALLOPENING', doc, new Set([door.id]));
+    expect(nf.docPatch).toBeDefined();
+
+    // Door OSNAP-snapped onto either wall face (y=2500 or y=2700) with worktop 600 mm away also cuts in 1 click
+    for (const faceY of [2500, 2700]) {
+      const dSnapDoc = createBlankDocument('WorktopFaceSnap', 'mm');
+      const s1 = lineAt(dSnapDoc, 0, 2500, 4500, 2500);
+      const s2 = lineAt(dSnapDoc, 0, 2700, 4500, 2700);
+      const wt = lineAt(dSnapDoc, 0, 3300, 4500, 3300);
+      const snapDoor = addInsert(dSnapDoc, 'DOOR-SINGLE-90', 1800, faceY, 10);
+      const snapCut = startCommand('WALLOPENING', dSnapDoc, new Set([snapDoor.id]));
+      expect(snapCut.docPatch).toBeDefined();
+      const snapAfter = snapCut.docPatch!(dSnapDoc);
+      expect(snapAfter.entities.some((e) => e.id === s1.id)).toBe(false);
+      expect(snapAfter.entities.some((e) => e.id === s2.id)).toBe(false);
+      expect(snapAfter.entities.find((e) => e.id === wt.id)).toEqual(wt);
+    }
+
+    // Still asks when a 3rd parallel line is close (e.g. 150 mm cavity wall, not a distant worktop)
+    const docClose = createBlankDocument('Close3', 'mm');
+    lineAt(docClose, 0, 0, 4500, 0);
+    lineAt(docClose, 0, 150, 4500, 150);
+    lineAt(docClose, 0, 300, 4500, 300);
+    const dClose = addInsert(docClose, 'DOOR-SINGLE-90', 1800, 160, 10);
+    const ask = startCommand('WALLOPENING', docClose, new Set([dClose.id]));
+    expect(ask.docPatch).toBeUndefined();
+    expect(ask.nextState?.mode).toBe('WALL');
+  });
+
+  it('WALLOPENING prioritizes a door/window over an overlapping single-line PLINE or RECTANG when clicked at the hinge', () => {
+    const doc = createBlankDocument('SinglePline', 'mm');
+    const rect: CadEntity = {
+      ...makeBaseProps(doc),
+      id: createId(),
+      type: 'polyline',
+      closed: true,
+      vertices: [
+        { x: 0, y: 0 },
+        { x: 5000, y: 0 },
+        { x: 5000, y: 4000 },
+        { x: 0, y: 4000 },
+      ],
+    };
+    doc.entities.push(rect);
+    addInsert(doc, 'DOOR-SINGLE-90', 1800, 0, 10);
+
+    // Clicking directly on the door hinge lying right on top of the RECTANG edge (y=0) cuts in 1 click
+    const st = startCommand('WALLOPENING', doc, new Set()).nextState!;
+    const r = handleCommandPoint(st, { x: 1780, y: 0 }, doc, 30);
+    expect(r.docPatch).toBeDefined();
+    expect(r.nextState?.mode).toBeUndefined();
+    const after = r.docPatch!(doc);
+    expect(after.entities.some((e) => e.id === rect.id)).toBe(false);
+
+    // Clicking on the wall far away from the door still enters wall-first mode
+    const w = handleCommandPoint(st, { x: 500, y: 0 }, doc, 30);
+    expect(w.nextState?.mode).toBe('DOOR');
+    expect(w.nextState?.entityIds).toEqual([rect.id]);
+  });
+
+  it('WINDOW-120 has vertically centred origin (y=-10..10), cuts in 1 click when snapped to a wall face, and keeps legacy DXF compatibility', () => {
+    const doc = createBlankDocument('WinCentered', 'mm');
+    const f1 = lineAt(doc, 0, 0, 5000, 0);
+    const f2 = lineAt(doc, 0, 200, 5000, 200);
+    // Snapping WINDOW-120 directly onto the top wall face (y=200)
+    const win = addInsert(doc, 'WINDOW-120', 1800, 200, 10);
+    expect(doc.blocks[win.blockName].wallCenterY).toBe(0);
+    expect(currentOpeningCenter(win, doc)).toEqual({ x: 2400, y: 200 });
+
+    // 1-click cut centres the window at y=100 and cuts both faces
+    const st = startCommand('WALLOPENING', doc, new Set()).nextState!;
+    const r = handleCommandPoint(st, { x: 2400, y: 200 }, doc, 30);
+    expect(r.docPatch).toBeDefined();
+    const after = r.docPatch!(doc);
+    expect(after.entities.some((e) => e.id === f1.id)).toBe(false);
+    expect(after.entities.some((e) => e.id === f2.id)).toBe(false);
+    const placed = after.entities.find((e) => e.id === win.id) as InsertEntity;
+    expect(currentOpeningCenter(placed, after).y).toBeCloseTo(100, 6);
+
+    // Legacy pre-fix DXF WINDOW-120 (0..20 without wallCenterY) still resolves centre at y=10 (100 at scale 10)
+    const legacyDoc = createBlankDocument('LegacyWin', 'mm');
+    legacyDoc.blocks['WINDOW-120'] = {
+      name: 'WINDOW-120',
+      basePoint: { x: 0, y: 0 },
+      entities: [
+        {
+          ...makeBaseProps(legacyDoc),
+          id: createId(),
+          type: 'polyline',
+          closed: true,
+          vertices: [
+            { x: 0, y: 0 },
+            { x: 120, y: 0 },
+            { x: 120, y: 20 },
+            { x: 0, y: 20 },
+          ],
+        },
+      ],
+    };
+    const legacyIns: InsertEntity = {
+      ...makeBaseProps(legacyDoc),
+      id: createId(),
+      type: 'insert',
+      blockName: 'WINDOW-120',
+      position: { x: 1000, y: 0 },
+      scaleX: 10,
+      scaleY: 10,
+      rotation: 0,
+    };
+    legacyDoc.entities.push(legacyIns);
+    expect(currentOpeningCenter(legacyIns, legacyDoc)).toEqual({ x: 1600, y: 100 });
   });
 });

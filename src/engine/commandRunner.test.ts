@@ -214,14 +214,34 @@ describe('Command Engine — Interactive AutoCAD Workflows', () => {
     doc = boRes.docPatch!(doc);
     expect(doc.entities.some((e) => e.type === 'polyline' && e.closed)).toBe(true);
 
-    // MLINE double-line wall
+    // MLINE double-line wall (including S/Scale alias for Width and J/Justify shortcuts)
     let mlSt = startCommand('MLINE', doc, new Set()).nextState!;
+    mlSt = handleCommandInput(mlSt, 'S', doc, null, 5).nextState!;
+    expect(mlSt.mode).toBe('WAIT_W');
+    const badW = handleCommandInput(mlSt, '-10', doc, null, 5);
+    expect(badW.nextState?.mode).toBe('WAIT_W');
+    expect(badW.logs?.[0]).toContain('positive');
+    const mlWidthRes = handleCommandInput(mlSt, '250', doc, null, 5);
+    doc = mlWidthRes.docPatch!(doc);
+    mlSt = mlWidthRes.nextState!;
+    expect(mlSt.numbers?.[0]).toBe(250);
+    expect(mlSt.options?.some((o) => o.keyword === 'W')).toBe(true);
+    mlSt = handleCommandInput(mlSt, 'J', doc, null, 5).nextState!;
+    const mlJustRes = handleCommandInput(mlSt, 'T', doc, null, 5);
+    doc = mlJustRes.docPatch!(doc);
+    mlSt = mlJustRes.nextState!;
+    expect(mlSt.mode).toBe('top');
     mlSt = handleCommandPoint(mlSt, { x: 200, y: 0 }, doc, 5).nextState!;
     mlSt = handleCommandPoint(mlSt, { x: 350, y: 0 }, doc, 5).nextState!;
     mlSt = handleCommandPoint(mlSt, { x: 350, y: 120 }, doc, 5).nextState!;
     const mlDone = handleCommandInput(mlSt, '', doc, null, 5);
     doc = mlDone.docPatch!(doc);
-    expect(doc.entities.some((e) => e.type === 'mline')).toBe(true);
+    const createdMline = doc.entities.find((e) => e.type === 'mline');
+    expect(createdMline).toBeDefined();
+    if (createdMline?.type === 'mline') {
+      expect(createdMline.width).toBe(250);
+      expect(createdMline.justification).toBe('top');
+    }
 
     // WIPEOUT polygon mask
     let wiSt = startCommand('WIPEOUT', doc, new Set()).nextState!;
