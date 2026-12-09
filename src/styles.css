@@ -6872,7 +6872,78 @@ html, body, #root {
 .bfs-layer { position: absolute; inset: 0; }
 .bfs-layer-after { background: var(--bg-canvas); }
 .bfs-slider-line { position: absolute; top: 0; bottom: 0; width: 2px; background: var(--accent); pointer-events: none; }
-.bfs-slider-tag { position: absolute; top: 4px; font-size: 10.5px; padding: 1px 5px; border-radius: 3px; background: var(--bg-banner); color: var(--text-dim); }
+.bfs-slider-line.bfs-slider-line-interactive {
+  width: 24px;
+  background: transparent;
+  pointer-events: auto;
+  cursor: ew-resize;
+  transform: translateX(-50%);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  z-index: 3;
+  outline: none;
+}
+.bfs-slider-line.bfs-slider-line-interactive::before {
+  content: '';
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 50%;
+  width: 2px;
+  transform: translateX(-50%);
+  background: var(--accent);
+}
+.bfs-slider-grip {
+  position: relative;
+  z-index: 1;
+  width: 26px;
+  height: 26px;
+  border-radius: 999px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 12px;
+  font-weight: 700;
+  line-height: 1;
+  background: var(--accent-strong);
+  color: var(--text-on-strong);
+  border: 2px solid var(--bg-panel);
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.45);
+  transition: transform 0.1s ease;
+}
+.bfs-slider-line-interactive:hover .bfs-slider-grip,
+.bfs-slider-line-interactive.dragging .bfs-slider-grip,
+.bfs-slider-line-interactive:focus-visible .bfs-slider-grip {
+  transform: scale(1.1);
+  outline: 2px solid var(--focus);
+  outline-offset: 2px;
+}
+.cad-app .bfs-slider-line.bfs-slider-line-interactive:focus-visible {
+  outline: none;
+}
+.bfs-zoomable { touch-action: none; user-select: none; }
+.bfs-zoomable.can-pan { cursor: grab; }
+.bfs-zoomable.is-panning { cursor: grabbing; }
+.bfs-zoom-group .bfs-zoom-readout { min-width: 42px; text-align: center; font-variant-numeric: tabular-nums; }
+.bfs-zoom-group .bfs-seg-btn:disabled { opacity: 0.45; cursor: default; }
+.bfs-zoom-hint {
+  position: absolute;
+  bottom: 6px;
+  right: 6px;
+  font-size: 10.5px;
+  padding: 2px 7px;
+  border-radius: 4px;
+  background: var(--bg-banner);
+  color: var(--text-dim);
+  pointer-events: none;
+  z-index: 2;
+  max-width: calc(100% - 16px);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.bfs-slider-tag { position: absolute; top: 4px; font-size: 10.5px; padding: 1px 5px; border-radius: 3px; background: var(--bg-banner); color: var(--text-dim); pointer-events: none; z-index: 2; }
 .bfs-slider-tag-l { left: 4px; }
 .bfs-slider-tag-r { right: 4px; }
 .bfs-details { font-size: 12px; display: flex; flex-direction: column; gap: 4px; }
@@ -6884,6 +6955,7 @@ html, body, #root {
 .bfs-override.overridden { color: var(--amber); }
 .bfs-footer { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; }
 .bfs-save-opts { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; font-size: 12px; color: var(--text-dim); }
+.bfs-inline-check { display: inline-flex; align-items: center; gap: 4px; cursor: pointer; }
 .bfs-save-opts select, .bfs-suffix { font-size: 12px; padding: 2px 4px; background: var(--bg-panel-alt); color: var(--text-main); border: 1px solid var(--border); border-radius: 3px; }
 .bfs-suffix { width: 80px; }
 .bfs-footer-actions { display: flex; gap: 6px; flex-wrap: wrap; }
@@ -6968,6 +7040,128 @@ html, body, #root {
   .bfs-modal[data-operation="laser-clean"] .bfs-file { max-width: 152px; }
   .bfs-modal[data-operation="laser-clean"] .bfs-note { min-width: 65px; }
   .bfs-modal[data-operation="laser-clean"] .bfs-warn-cell { max-width: 78px; }
+}
+
+/* ===== AI -> Laser Studio (src/components/AiToLaserDialog.tsx) ===== */
+.bfs-modal[data-operation="ai-to-laser"]:not(.bfs-preview-expanded) { width: min(1680px, 98vw); max-width: 98vw; height: min(980px, 95vh); max-height: 95vh; }
+.bfs-modal[data-operation="ai-to-laser"] .bfs-toolbar { padding: 6px 12px; gap: 5px; }
+.bfs-modal[data-operation="ai-to-laser"] .bfs-settings { padding: 5px 12px; max-height: 22vh; }
+.bfs-modal[data-operation="ai-to-laser"]:not(.bfs-preview-expanded) .bfs-body { grid-template-columns: minmax(0, 1.04fr) minmax(0, 1.16fr); }
+.bfs-modal[data-operation="ai-to-laser"] .bfs-table-wrap { scrollbar-width: thin; }
+.bfs-modal[data-operation="ai-to-laser"] .bfs-table { font-size: 11.5px; }
+.bfs-modal[data-operation="ai-to-laser"] .bfs-sort-btn { padding: 4px 4px; font-size: 11px; }
+.bfs-modal[data-operation="ai-to-laser"] .bfs-th-plain { padding: 0 4px; font-size: 11px; }
+.bfs-modal[data-operation="ai-to-laser"] .bfs-row td { padding: 3px 4px; }
+.bfs-modal[data-operation="ai-to-laser"] .bfs-file { max-width: 138px; }
+.bfs-modal[data-operation="ai-to-laser"] .bfs-note { min-width: 64px; max-width: 96px; font-size: 11.5px; padding: 2px 4px; }
+.bfs-modal[data-operation="ai-to-laser"] .laser-thumb { width: 46px; height: 24px; }
+.bfs-modal[data-operation="ai-to-laser"] .bfs-preview-pane { padding: 6px 10px; gap: 5px; scrollbar-gutter: stable; scrollbar-width: thin; }
+.bfs-modal[data-operation="ai-to-laser"] .bfs-preview-bar { top: -6px; padding: 2px 0; gap: 5px; }
+.bfs-modal[data-operation="ai-to-laser"]:not(.bfs-preview-expanded) .bfs-compare-side .bfs-canvas { height: clamp(140px, 25vh, 340px); }
+.bfs-modal[data-operation="ai-to-laser"]:not(.bfs-preview-expanded) .bfs-slider-stack { height: clamp(154px, 29vh, 380px); }
+.bfs-modal[data-operation="ai-to-laser"] .bfs-compare-slider input[type="range"] { width: 100%; margin: 2px 0 0; }
+.bfs-modal[data-operation="ai-to-laser"] .bfs-overrides { padding: 3px 8px; font-size: 11.5px; }
+.ailaser-settings { gap: 4px; font-size: 11.5px; }
+.ailaser-settings-row { gap: 4px 10px; }
+.ailaser-settings input.ailaser-num { width: 58px; }
+.ailaser-settings select { max-width: 195px; font-size: 11.5px; }
+.ailaser-details { gap: 4px; }
+.ailaser-scorebar {
+  display: flex; flex-wrap: wrap; align-items: center; gap: 3px 10px;
+  font-size: 11.5px; color: var(--text-main);
+}
+.ailaser-badge {
+  display: inline-flex; align-items: center; padding: 1px 7px; border-radius: 10px;
+  font-size: 11px; font-weight: 600; border: 1px solid var(--border);
+}
+.ailaser-badge.ready { background: rgba(34, 197, 94, 0.16); color: #22c55e; border-color: rgba(34, 197, 94, 0.45); }
+.ailaser-badge.warn { background: rgba(245, 158, 11, 0.16); color: #f59e0b; border-color: rgba(245, 158, 11, 0.45); }
+[data-theme="light"] .ailaser-badge.ready { background: rgba(22, 163, 74, 0.12); color: #15803d; border-color: rgba(22, 163, 74, 0.4); }
+[data-theme="light"] .ailaser-badge.warn { background: rgba(217, 119, 6, 0.12); color: #b45309; border-color: rgba(217, 119, 6, 0.4); }
+.ailaser-layers {
+  display: flex; flex-wrap: wrap; align-items: center; gap: 4px 6px;
+  font-size: 11px; padding: 2px 0; max-height: 82px; overflow: auto;
+}
+.ailaser-layers-title { font-weight: 600; color: var(--text-main); }
+.ailaser-layer-chip {
+  display: inline-flex; align-items: center; gap: 4px;
+  padding: 1px 5px; border-radius: 4px; border: 1px solid var(--border);
+  background: var(--bg-panel); color: var(--text-main);
+}
+.ailaser-layer-chip.cut { border-left: 3px solid #ef4444; }
+.ailaser-layer-chip.score { border-left: 3px solid #38bdf8; }
+.ailaser-layer-chip.engrave { border-left: 3px solid #4ade80; }
+.ailaser-layer-chip.ignore { border-left: 3px solid #64748b; opacity: 0.75; }
+.ailaser-layer-name { max-width: 120px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ailaser-layer-chip select {
+  font-size: 10.5px; padding: 1px 3px; background: var(--bg-app); color: var(--text-main);
+  border: 1px solid var(--border); border-radius: 3px;
+}
+.bfs-modal[data-operation="ai-to-laser"] .laser-notes { margin: 0; font-size: 11px; line-height: 1.3; }
+.bfs-modal[data-operation="ai-to-laser"] .laser-legend { gap: 3px 8px; font-size: 11px; align-items: center; }
+
+/* Almost full-browser Before/After & Slider inspection mode (must trail per-operation rules) */
+.bfs-modal.bfs-preview-expanded {
+  width: 98vw;
+  max-width: 98vw;
+  height: 96vh;
+  max-height: 96vh;
+}
+.bfs-modal.bfs-preview-expanded .bfs-header,
+.bfs-modal.bfs-preview-expanded .bfs-toolbar,
+.bfs-modal.bfs-preview-expanded .bfs-settings,
+.bfs-modal.bfs-preview-expanded .bfs-banner-info,
+.bfs-modal.bfs-preview-expanded .bfs-list-pane,
+.bfs-modal.bfs-preview-expanded .bfs-footer,
+.bfs-modal.bfs-preview-expanded .bfs-overrides,
+.bfs-modal.bfs-preview-expanded .ailaser-layers,
+.bfs-modal.bfs-preview-expanded .laser-notes {
+  display: none;
+}
+.bfs-modal.bfs-preview-expanded .bfs-body {
+  grid-template-columns: 1fr;
+  grid-template-rows: minmax(0, 1fr);
+}
+.bfs-modal.bfs-preview-expanded .bfs-preview-pane {
+  overflow: hidden;
+  padding: 8px 12px;
+  gap: 6px;
+}
+.bfs-modal.bfs-preview-expanded .bfs-preview-bar {
+  position: static;
+  top: auto;
+  padding: 0;
+  flex: 0 0 auto;
+}
+.bfs-modal.bfs-preview-expanded .bfs-compare-side {
+  flex: 1;
+  min-height: 0;
+  height: 100%;
+  align-items: stretch;
+}
+.bfs-modal.bfs-preview-expanded .bfs-fig {
+  height: 100%;
+  min-height: 0;
+}
+.bfs-modal.bfs-preview-expanded .bfs-compare-side .bfs-canvas {
+  flex: 1;
+  height: auto;
+  min-height: 0;
+}
+.bfs-modal.bfs-preview-expanded .bfs-compare-slider {
+  flex: 1;
+  min-height: 0;
+  height: 100%;
+}
+.bfs-modal.bfs-preview-expanded .bfs-slider-stack {
+  flex: 1;
+  height: auto;
+  min-height: 0;
+}
+.bfs-modal.bfs-preview-expanded .bfs-details {
+  flex: 0 0 auto;
+  max-height: 96px;
+  overflow: auto;
 }
 /* ============================================================================
    Properties Panel — Drawing Custom Properties (DWGPROPS / Split Parts)

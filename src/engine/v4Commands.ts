@@ -516,6 +516,18 @@ export function tryStartV4Command(
       return { nextState: null, exportAction: 'dwgModern', logs: ['DWGOUTMODERN: Exporting DWG (R2000 AC1015 binary + companion AC1015 DXF)...'] };
     case 'SVGIMPORT':
       return { nextState: null, exportAction: 'svgImport', logs: ['SVGIMPORT: Choose a vector .svg file to import into editable 2D CAD geometry...'] };
+    case 'AIIMPORT':
+      return { nextState: null, exportAction: 'aiImport', logs: ['AIIMPORT: Choose an Adobe Illustrator (.ai) file to import into editable 2D CAD geometry...'] };
+    case 'AILASER':
+      return {
+        nextState: null,
+        openDialog: 'aiToLaser',
+        logs: [
+          selectedIds.size > 0
+            ? `AILASER: Preparing ${selectedIds.size} selected object(s) in AI → Laser Studio — review before/after, then Apply or Save.`
+            : 'AILASER: Opened AI → Laser Studio — drop .ai/.svg/.pdf files or review the current drawing, then Apply or Save.',
+        ],
+      };
     case 'SAVEGIT':
       return { nextState: null, exportAction: 'saveCanonicalGit', logs: ['SAVEGIT: Saving deterministic Git-friendly canonical .f2d file...'] };
     case 'GCODEOUT':

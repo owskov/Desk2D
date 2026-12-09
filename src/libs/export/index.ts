@@ -1,7 +1,19 @@
 export { exportDocumentToSvg, type SvgExportOptions } from './svgExporter';
 export { exportDocumentToPdf } from './pdfExporter';
 export { serializeProject, deserializeProject } from './projectIO';
-export { importPdfToCadDocument, parsePdfPagesForUnderlay } from './pdfImporter';
+export {
+  importPdfToCadDocument,
+  parsePdfPagesForUnderlay,
+  type PdfImportOptions,
+  type PdfImportResult,
+} from './pdfImporter';
+export {
+  importAiToCadDocument,
+  AI_DEFAULT_GEOMETRY_LAYER,
+  AI_DEFAULT_TEXT_LAYER,
+  type AiImportOptions,
+  type AiImportResult,
+} from './aiImporter';
 export {
   exportMultiLayoutPdf,
   exportMultiDocumentPdf,

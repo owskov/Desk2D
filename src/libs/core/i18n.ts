@@ -165,6 +165,7 @@ export const UI_TRANSLATIONS: Record<AppLanguage, Record<string, string>> = {
     'dialog.stdpart.title': 'ISO / DIN Standard Parts & Gears (STDPART)',
     'dialog.datalink.title': 'CSV / Excel Data Link (DATALINK)',
     'dialog.isoproj.title': '2D Isometric / Oblique / Cylinder Projection (ISOPROJECT)',
+    'dialog.ailaser.title': 'AI → Laser Studio (AILASER)',
     'lang.switched': 'UI language switched to English (international CAD commands remain active).',
   },
   da: {
@@ -326,6 +327,7 @@ export const UI_TRANSLATIONS: Record<AppLanguage, Record<string, string>> = {
     'dialog.stdpart.title': 'ISO / DIN-normdele & Tandhjul (STDPART)',
     'dialog.datalink.title': 'CSV / Excel Data Link (DATALINK)',
     'dialog.isoproj.title': '2D Isometrisk / Skrå / Cylinder-projektion (ISOPROJECT)',
+    'dialog.ailaser.title': 'AI → Laser Studio (AILASER)',
     'lang.switched': 'Brugerfladesprog skiftet til Dansk (internationale CAD-kommandoer virker fortsat).',
   },
 };
