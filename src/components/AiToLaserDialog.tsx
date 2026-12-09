@@ -85,6 +85,31 @@ const AiLaserPreviewSvg = React.memo(function AiLaserPreviewSvg({
   da: boolean;
 }) {
   const bb = (fit === 'cut' ? result.preview.cutBBox : null) ?? result.preview.bbox;
+  const paths = side === 'before' ? result.preview.before : result.preview.after;
+  const pathNodes = useMemo(
+    () =>
+      paths.map((p, i) => {
+        const isIslandTag = p.tag === 'island';
+        const stroke = isIslandTag ? '#c084fc' : ROLE_COLORS[p.role];
+        const strokeWidth = isIslandTag ? 2.2 : p.role === 'cut' ? 1.5 : p.role === 'ignore' ? 0.9 : 1.25;
+        const dash = isIslandTag ? '5 3' : p.role === 'ignore' ? '3 3' : undefined;
+        const opacity = p.role === 'ignore' ? 0.45 : 1;
+        return (
+          <path
+            key={`${p.role}-${p.tag ?? 'p'}-${i}`}
+            d={p.d}
+            data-role={p.role}
+            data-tag={p.tag}
+            stroke={stroke}
+            strokeWidth={strokeWidth}
+            strokeOpacity={opacity}
+            strokeDasharray={dash}
+            vectorEffect="non-scaling-stroke"
+          />
+        );
+      }),
+    [paths],
+  );
   if (!bb) {
     return <div className="bfs-preview-empty bfs-dim">{da ? 'Intet at vise.' : 'Nothing to draw.'}</div>;
   }
@@ -113,7 +138,6 @@ const AiLaserPreviewSvg = React.memo(function AiLaserPreviewSvg({
     viewY = -(cy + viewH / 2);
   }
   const viewBox = `${viewX} ${viewY} ${viewW} ${viewH}`;
-  const paths = side === 'before' ? result.preview.before : result.preview.after;
   const dotR = !thumb && viewport ? Math.min(viewW, viewH) * 0.011 : Math.max(w, h) * 0.009;
   const label =
     side === 'before'
@@ -127,26 +151,7 @@ const AiLaserPreviewSvg = React.memo(function AiLaserPreviewSvg({
   return (
     <svg viewBox={viewBox} preserveAspectRatio="xMidYMid meet" role="img" aria-label={label} data-paths={paths.length}>
       <g transform="scale(1,-1)" fill="none" strokeLinejoin="round" strokeLinecap="round">
-        {paths.map((p, i) => {
-          const isIslandTag = p.tag === 'island';
-          const stroke = isIslandTag ? '#c084fc' : ROLE_COLORS[p.role];
-          const strokeWidth = isIslandTag ? 2.2 : p.role === 'cut' ? 1.5 : p.role === 'ignore' ? 0.9 : 1.25;
-          const dash = isIslandTag ? '5 3' : p.role === 'ignore' ? '3 3' : undefined;
-          const opacity = p.role === 'ignore' ? 0.45 : 1;
-          return (
-            <path
-              key={`${p.role}-${p.tag ?? 'p'}-${i}`}
-              d={p.d}
-              data-role={p.role}
-              data-tag={p.tag}
-              stroke={stroke}
-              strokeWidth={strokeWidth}
-              strokeOpacity={opacity}
-              strokeDasharray={dash}
-              vectorEffect="non-scaling-stroke"
-            />
-          );
-        })}
+        {pathNodes}
         {!thumb &&
           side === 'before' &&
           result.preview.beforeOpenEnds.slice(0, 120).map((pt, i) => (

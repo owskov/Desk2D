@@ -6483,6 +6483,9 @@ html, body, #root {
   outline: 2px solid var(--focus);
   outline-offset: 2px;
 }
+.cad-app .bfs-slider-line.bfs-slider-line-interactive:focus-visible {
+  outline: none;
+}
 .bfs-zoomable { touch-action: none; user-select: none; }
 .bfs-zoomable.can-pan { cursor: grab; }
 .bfs-zoomable.is-panning { cursor: grabbing; }

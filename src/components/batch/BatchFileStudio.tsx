@@ -528,6 +528,7 @@ export function BatchFileStudio<R>(props: BatchFileStudioProps<R>): React.ReactE
 
   const selected = useMemo(() => items.find((it) => it.id === selectedId) ?? null, [items, selectedId]);
   const zoomPanEnabled = Boolean(operation.previewZoomPan);
+  const canZoomSelected = Boolean(selected && (selected.status === 'ready' || selected.status === 'warning'));
   const selectedSize = useMemo(
     () => (zoomPanEnabled && selected ? (operation.getPreviewSize?.(selected) ?? null) : null),
     [zoomPanEnabled, selected, operation],
@@ -544,6 +545,9 @@ export function BatchFileStudio<R>(props: BatchFileStudioProps<R>): React.ReactE
 
   // Reset zoom & pan cleanly when switching file or switching Fit full / Fit cut
   useEffect(() => {
+    pvStateRef.current.zoom = 1;
+    pvStateRef.current.panX = 0;
+    pvStateRef.current.panY = 0;
     setPvZoom(1);
     setPvPan({ x: 0, y: 0 });
   }, [selectedId, operation.previewResetKey]);
@@ -552,6 +556,24 @@ export function BatchFileStudio<R>(props: BatchFileStudioProps<R>): React.ReactE
   useEffect(() => {
     if (!selected && previewExpanded) setPreviewExpanded(false);
   }, [selected, previewExpanded]);
+
+  // Keep keyboard focus inside the dialog when Full-Browser mode hides/restores panes (prevents focus dropping to BODY)
+  const didToggleExpandRef = useRef(false);
+  useEffect(() => {
+    if (!didToggleExpandRef.current) {
+      didToggleExpandRef.current = true;
+      return;
+    }
+    const rafId = requestAnimationFrame(() => {
+      const active = document.activeElement as HTMLElement | null;
+      const inCard = Boolean(active && cardRef.current?.contains(active));
+      const hiddenPane = Boolean(active && active.offsetParent === null);
+      if (!inCard || hiddenPane) {
+        (previewExpanded ? cardRef.current : (listRef.current ?? cardRef.current))?.focus({ preventScroll: true });
+      }
+    });
+    return () => cancelAnimationFrame(rafId);
+  }, [previewExpanded]);
 
   const clampPreviewPan = useCallback((px: number, py: number, z: number): { x: number; y: number } => {
     if (z <= 1.0001) return { x: 0, y: 0 };
@@ -562,12 +584,24 @@ export function BatchFileStudio<R>(props: BatchFileStudioProps<R>): React.ReactE
     };
   }, []);
 
+  const getPreviewRect = useCallback((el: HTMLElement): DOMRect => {
+    const svg = el.querySelector('svg');
+    if (svg) {
+      const sr = svg.getBoundingClientRect();
+      if (sr.width > 1 && sr.height > 1) return sr;
+    }
+    return el.getBoundingClientRect();
+  }, []);
+
   const zoomPreviewAt = useCallback(
     (factor: number, relX: number, relY: number, elemW?: number, elemH?: number) => {
       const st = pvStateRef.current;
       const oldZoom = st.zoom;
       const nextZoom = Math.max(1, Math.min(50, +(oldZoom * factor).toFixed(4)));
       if (nextZoom <= 1.001) {
+        st.zoom = 1;
+        st.panX = 0;
+        st.panY = 0;
         setPvZoom(1);
         setPvPan({ x: 0, y: 0 });
         return;
@@ -581,13 +615,21 @@ export function BatchFileStudio<R>(props: BatchFileStudioProps<R>): React.ReactE
       const viewHNew = fitH / nextZoom;
       const nextPanX = st.panX + (relX * (viewWOld - viewWNew)) / st.baseW;
       const nextPanY = st.panY - (relY * (viewHOld - viewHNew)) / st.baseH;
+      const clamped = clampPreviewPan(nextPanX, nextPanY, nextZoom);
+      // Update ref synchronously so rapid multi-event wheel bursts within one animation frame compound cleanly!
+      st.zoom = nextZoom;
+      st.panX = clamped.x;
+      st.panY = clamped.y;
       setPvZoom(nextZoom);
-      setPvPan(clampPreviewPan(nextPanX, nextPanY, nextZoom));
+      setPvPan(clamped);
     },
     [clampPreviewPan],
   );
 
   const resetPreviewZoom = useCallback(() => {
+    pvStateRef.current.zoom = 1;
+    pvStateRef.current.panX = 0;
+    pvStateRef.current.panY = 0;
     setPvZoom(1);
     setPvPan({ x: 0, y: 0 });
   }, []);
@@ -606,9 +648,10 @@ export function BatchFileStudio<R>(props: BatchFileStudioProps<R>): React.ReactE
     const measure = () => {
       const el = activeEl ?? targets[0];
       if (!el) return;
-      const r = el.getBoundingClientRect();
+      const r = getPreviewRect(el);
       if (r.width > 10 && r.height > 10) {
         const nextAspect = r.width / r.height;
+        pvStateRef.current.aspect = nextAspect;
         setPvAspect((prev) => (Math.abs(prev - nextAspect) > 0.002 ? nextAspect : prev));
       }
     };
@@ -622,7 +665,7 @@ export function BatchFileStudio<R>(props: BatchFileStudioProps<R>): React.ReactE
 
     const onWheel = (e: WheelEvent) => {
       const el = e.currentTarget as HTMLDivElement;
-      const rect = el.getBoundingClientRect();
+      const rect = getPreviewRect(el);
       if (rect.width <= 1 || rect.height <= 1) return;
       e.preventDefault();
       e.stopPropagation();
@@ -640,7 +683,7 @@ export function BatchFileStudio<R>(props: BatchFileStudioProps<R>): React.ReactE
       ro?.disconnect();
       for (const el of targets) el.removeEventListener('wheel', onWheel);
     };
-  }, [zoomPanEnabled, viewMode, previewExpanded, selected?.id, selected?.status, zoomPreviewAt]);
+  }, [zoomPanEnabled, viewMode, previewExpanded, selected?.id, selected?.status, zoomPreviewAt, getPreviewRect]);
 
   const onPreviewPointerDown = useCallback(
     (e: React.PointerEvent<HTMLDivElement>) => {
@@ -648,7 +691,7 @@ export function BatchFileStudio<R>(props: BatchFileStudioProps<R>): React.ReactE
       if (e.button !== 0 && e.button !== 1) return;
       if (e.button === 1) e.preventDefault();
       if (pvStateRef.current.zoom <= 1.001) return;
-      const rect = e.currentTarget.getBoundingClientRect();
+      const rect = getPreviewRect(e.currentTarget);
       if (rect.width <= 1 || rect.height <= 1) return;
       try {
         e.currentTarget.setPointerCapture(e.pointerId);
@@ -666,7 +709,7 @@ export function BatchFileStudio<R>(props: BatchFileStudioProps<R>): React.ReactE
       };
       setPvPanning(true);
     },
-    [zoomPanEnabled],
+    [zoomPanEnabled, getPreviewRect],
   );
 
   const onPreviewPointerMove = useCallback(
@@ -683,7 +726,10 @@ export function BatchFileStudio<R>(props: BatchFileStudioProps<R>): React.ReactE
       const dy = e.clientY - drag.startY;
       const nextPanX = drag.startPanX - ((dx / drag.elemW) * viewW) / st.baseW;
       const nextPanY = drag.startPanY + ((dy / drag.elemH) * viewH) / st.baseH;
-      setPvPan(clampPreviewPan(nextPanX, nextPanY, st.zoom));
+      const clamped = clampPreviewPan(nextPanX, nextPanY, st.zoom);
+      st.panX = clamped.x;
+      st.panY = clamped.y;
+      setPvPan(clamped);
     },
     [clampPreviewPan],
   );
@@ -707,23 +753,26 @@ export function BatchFileStudio<R>(props: BatchFileStudioProps<R>): React.ReactE
         resetPreviewZoom();
         return;
       }
-      const rect = e.currentTarget.getBoundingClientRect();
+      const rect = getPreviewRect(e.currentTarget);
       if (rect.width <= 1 || rect.height <= 1) return;
       const relX = (e.clientX - rect.left) / rect.width - 0.5;
       const relY = (e.clientY - rect.top) / rect.height - 0.5;
       zoomPreviewAt(2.5, relX, relY, rect.width, rect.height);
     },
-    [zoomPanEnabled, resetPreviewZoom, zoomPreviewAt],
+    [zoomPanEnabled, resetPreviewZoom, zoomPreviewAt, getPreviewRect],
   );
 
-  const updateSliderFromClientX = useCallback((clientX: number) => {
-    const el = sliderCanvasRef.current;
-    if (!el) return;
-    const r = el.getBoundingClientRect();
-    if (r.width <= 1) return;
-    const pct = Math.max(0, Math.min(100, ((clientX - r.left) / r.width) * 100));
-    setSliderPct(Math.round(pct * 10) / 10);
-  }, []);
+  const updateSliderFromClientX = useCallback(
+    (clientX: number) => {
+      const el = sliderCanvasRef.current;
+      if (!el) return;
+      const r = getPreviewRect(el);
+      if (r.width <= 1) return;
+      const pct = Math.max(0, Math.min(100, ((clientX - r.left) / r.width) * 100));
+      setSliderPct(Math.round(pct * 10) / 10);
+    },
+    [getPreviewRect],
+  );
 
   const onSliderHandlePointerDown = useCallback(
     (e: React.PointerEvent<HTMLDivElement>) => {
@@ -1426,6 +1475,7 @@ export function BatchFileStudio<R>(props: BatchFileStudioProps<R>): React.ReactE
         requestClose();
         return;
       }
+      if (confirmClose || overwritePrompt) return;
       if (!zoomPanEnabled || !selected || e.defaultPrevented || e.altKey || e.ctrlKey || e.metaKey) return;
       const textLike =
         t &&
@@ -1435,15 +1485,16 @@ export function BatchFileStudio<R>(props: BatchFileStudioProps<R>): React.ReactE
           t.isContentEditable);
       if (textLike) return;
       if (e.key === 'f' || e.key === 'F') {
+        if (!previewExpanded && !canZoomSelected) return;
         e.preventDefault();
         setPreviewExpanded((v) => !v);
-      } else if (e.key === '+' || e.key === '=') {
+      } else if (canZoomSelected && (e.key === '+' || e.key === '=')) {
         e.preventDefault();
         zoomPreviewAt(1.4, 0, 0);
-      } else if (e.key === '-' || e.key === '_') {
+      } else if (canZoomSelected && (e.key === '-' || e.key === '_')) {
         e.preventDefault();
         zoomPreviewAt(1 / 1.4, 0, 0);
-      } else if (e.key === '0') {
+      } else if (canZoomSelected && e.key === '0') {
         e.preventDefault();
         resetPreviewZoom();
       } else if (
@@ -1451,6 +1502,7 @@ export function BatchFileStudio<R>(props: BatchFileStudioProps<R>): React.ReactE
         ['ArrowDown', 'ArrowUp', 'PageDown', 'PageUp'].includes(e.key) &&
         visible.length > 0 &&
         !(t && t.tagName === 'INPUT' && (t as HTMLInputElement).type === 'range') &&
+        t?.getAttribute('role') !== 'slider' &&
         (!t || !cardRef.current?.contains(t))
       ) {
         e.preventDefault();
@@ -1468,6 +1520,7 @@ export function BatchFileStudio<R>(props: BatchFileStudioProps<R>): React.ReactE
     previewExpanded,
     props.hidden,
     zoomPanEnabled,
+    canZoomSelected,
     selected,
     zoomPreviewAt,
     resetPreviewZoom,
@@ -1520,7 +1573,7 @@ export function BatchFileStudio<R>(props: BatchFileStudioProps<R>): React.ReactE
     if (!['ArrowDown', 'ArrowUp', 'PageDown', 'PageUp'].includes(e.key)) return;
     const t = e.target as HTMLElement;
     const textLike = t.tagName === 'INPUT' && !['checkbox', 'radio', 'button', 'submit'].includes((t as HTMLInputElement).type);
-    if (textLike || t.tagName === 'SELECT' || t.tagName === 'TEXTAREA' || t.isContentEditable) return;
+    if (textLike || t.tagName === 'SELECT' || t.tagName === 'TEXTAREA' || t.isContentEditable || t.getAttribute('role') === 'slider') return;
     if (visible.length === 0) return;
     e.preventDefault();
     const cur = visible.findIndex((v) => v.id === selectedId);
@@ -1632,6 +1685,158 @@ export function BatchFileStudio<R>(props: BatchFileStudioProps<R>): React.ReactE
       {count !== undefined ? ` (${count})` : ''}
     </button>
   );
+
+  // Memoize table rows so high-frequency preview zoom/pan/slider updates never re-render 100+ file rows.
+  const rowActionsRef = useRef({ pick, patchItem, setNote, setFields, removeItem });
+  rowActionsRef.current = { pick, patchItem, setNote, setFields, removeItem };
+  const tableRows = useMemo(() => {
+    const statusMap = da ? STATUS_LABEL_DA : STATUS_LABEL_EN;
+    const applyLabel = operation.applyToDrawing?.label ?? (da ? 'Anvend' : 'Apply');
+    return visible.map((it) => {
+      const isSel = it.id === selectedId;
+      const excludedFromSave = operation.saveCustomSources === false && it.source.kind === 'custom';
+      const blocked =
+        it.result && (it.status === 'ready' || it.status === 'warning') ? (operation.saveBlocker?.(it) ?? null) : null;
+      return (
+        <tr
+          key={it.id}
+          data-row-id={it.id}
+          data-testid="bfs-row"
+          data-file={it.fileName}
+          data-status={it.status}
+          aria-selected={isSel}
+          className={`bfs-row ${isSel ? 'selected' : ''} ${it.include ? '' : 'excluded'} bfs-status-${it.status}`}
+          onMouseDown={() => rowActionsRef.current.pick(it.id)}
+        >
+          <td className="bfs-center bfs-save-cell">
+            {excludedFromSave ? (
+              <span
+                className="bfs-inplace"
+                data-testid="bfs-inplace"
+                title={
+                  da
+                    ? `Ikke med i batch-gem — brug “${applyLabel}” for at ændre den åbne tegning direkte`
+                    : `Not part of the batch Save — use “${applyLabel}” to change the open drawing in place`
+                }
+                aria-label={da ? 'Ændres direkte, gemmes ikke i batchen' : 'Changed in place, not saved with the batch'}
+              >
+                ✎
+              </span>
+            ) : (
+              <>
+                <input
+                  type="checkbox"
+                  aria-label={da ? `Gem ${it.fileName}` : `Save ${it.fileName}`}
+                  data-testid="bfs-include"
+                  checked={it.include}
+                  onChange={(e) => rowActionsRef.current.patchItem(it.id, { include: e.target.checked })}
+                />
+                {/* A ticked row that Save will still leave out (operation's saveBlocker) must not look "will be saved". */}
+                {it.include && blocked && (
+                  <span
+                    className="bfs-blocked"
+                    data-testid="bfs-blocked"
+                    title={da ? `Udelades ved gem indtil rettet: ${blocked}` : `Left out of Save until fixed: ${blocked}`}
+                    aria-label={da ? `Udelades ved gem: ${blocked}` : `Left out of Save: ${blocked}`}
+                  >
+                    ⛔
+                  </span>
+                )}
+              </>
+            )}
+          </td>
+          <td className="bfs-right bfs-dim">{orderIndex.get(it.id)}</td>
+          <td className="bfs-file" title={it.relPath ?? it.fileName}>
+            <span className="bfs-file-name">{it.fileName}</span>
+            {it.sizeBytes !== undefined && <span className="bfs-dim"> · {formatBatchBytes(it.sizeBytes)}</span>}
+            {it.savedAs && <span className="bfs-saved" title={da ? `Gemt som ${it.savedAs}` : `Saved as ${it.savedAs}`}> ✓ {da ? 'gemt' : 'saved'}</span>}
+            {!it.reviewed && (it.status === 'ready' || it.status === 'warning') && (
+              <span className="bfs-unseen" title={da ? 'Ikke gennemset endnu' : 'Not reviewed yet'} aria-label={da ? 'Ikke gennemset endnu' : 'Not reviewed yet'}>
+                ●
+              </span>
+            )}
+          </td>
+          <td>
+            <span className={`bfs-status bfs-status-pill-${it.status}`} title={it.error ?? ''}>
+              {statusMap[it.status] ?? it.status}
+            </span>
+          </td>
+          <td className="bfs-note-cell">
+            <input
+              type="text"
+              className="bfs-note"
+              data-testid="bfs-note-input"
+              data-bfs-cell="note"
+              aria-label={da ? `Note til ${it.fileName}` : `Note for ${it.fileName}`}
+              placeholder="Note…"
+              value={it.note}
+              onFocus={() => rowActionsRef.current.pick(it.id)}
+              onChange={(e) => rowActionsRef.current.setNote(it.id, e.target.value)}
+            />
+          </td>
+          <td className="bfs-warn-cell" title={[...it.warnings, it.error ?? ''].filter(Boolean).join('\n')}>
+            {it.error ? <span className="bfs-err-text">{it.error}</span> : it.warnings.length > 0 ? `⚠ ${it.warnings.length}` : ''}
+          </td>
+          {operation.columns.map((c) => {
+            if (c.editable) {
+              const own = it.fields?.[c.id];
+              return (
+                <td key={c.id} className="bfs-edit-cell" data-col={c.id}>
+                  <input
+                    type="text"
+                    className={`bfs-note bfs-edit ${own !== undefined ? 'bfs-edited' : ''}`}
+                    data-testid={`bfs-edit-${c.id}`}
+                    data-bfs-cell={c.id}
+                    aria-label={`${c.editable.ariaLabel ?? c.header} for ${it.fileName}`}
+                    placeholder={c.editable.placeholder ?? ''}
+                    maxLength={c.editable.maxLength}
+                    value={own ?? String(c.value(it) ?? '')}
+                    title={own ?? String(c.value(it) ?? '')}
+                    onFocus={() => rowActionsRef.current.pick(it.id)}
+                    onChange={(e) => rowActionsRef.current.setFields(it.id, { [c.id]: e.target.value })}
+                  />
+                  {own !== undefined && (
+                    <button
+                      type="button"
+                      className="bfs-remove"
+                      data-testid={`bfs-reset-${c.id}`}
+                      aria-label={da ? `Nulstil ${c.header} for ${it.fileName}` : `Reset ${c.header} for ${it.fileName}`}
+                      title={da ? 'Tilbage til automatisk værdi' : 'Back to the automatic value'}
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        rowActionsRef.current.setFields(it.id, { [c.id]: undefined });
+                      }}
+                    >
+                      ↺
+                    </button>
+                  )}
+                </td>
+              );
+            }
+            return (
+              <td key={c.id} className={c.align ? `bfs-${c.align}` : ''} data-col={c.id}>
+                {c.render ? c.render(it) : String(c.value(it) ?? '')}
+              </td>
+            );
+          })}
+          <td>
+            <button
+              type="button"
+              className="bfs-remove"
+              aria-label={da ? `Fjern ${it.fileName} fra listen` : `Remove ${it.fileName} from list`}
+              title={da ? 'Fjern fra listen (Del)' : 'Remove from list (Del)'}
+              onClick={(e) => {
+                e.stopPropagation();
+                rowActionsRef.current.removeItem(it.id);
+              }}
+            >
+              ✕
+            </button>
+          </td>
+        </tr>
+      );
+    });
+  }, [visible, selectedId, orderIndex, operation, da]);
 
   return (
     <div
@@ -1830,147 +2035,7 @@ export function BatchFileStudio<R>(props: BatchFileStudioProps<R>): React.ReactE
                     </tr>
                   </thead>
                   <tbody>
-                    {visible.map((it) => {
-                      const isSel = it.id === selectedId;
-                      return (
-                        <tr
-                          key={it.id}
-                          data-row-id={it.id}
-                          data-testid="bfs-row"
-                          data-file={it.fileName}
-                          data-status={it.status}
-                          aria-selected={isSel}
-                          className={`bfs-row ${isSel ? 'selected' : ''} ${it.include ? '' : 'excluded'} bfs-status-${it.status}`}
-                          onMouseDown={() => pick(it.id)}
-                        >
-                          <td className="bfs-center bfs-save-cell">
-                            {isSaveExcluded(it) ? (
-                              <span
-                                className="bfs-inplace"
-                                data-testid="bfs-inplace"
-                                title={
-                                  da
-                                    ? `Ikke med i batch-gem — brug “${applyAction?.label ?? 'Anvend'}” for at ændre den åbne tegning direkte`
-                                    : `Not part of the batch Save — use “${applyAction?.label ?? 'Apply'}” to change the open drawing in place`
-                                }
-                                aria-label={da ? 'Ændres direkte, gemmes ikke i batchen' : 'Changed in place, not saved with the batch'}
-                              >
-                                ✎
-                              </span>
-                            ) : (
-                              <>
-                                <input
-                                  type="checkbox"
-                                  aria-label={da ? `Gem ${it.fileName}` : `Save ${it.fileName}`}
-                                  data-testid="bfs-include"
-                                  checked={it.include}
-                                  onChange={(e) => patchItem(it.id, { include: e.target.checked })}
-                                />
-                                {/* A ticked row that Save will still leave out (operation's saveBlocker) must not look "will be saved". */}
-                                {it.include && blockedReason(it) && (
-                                  <span
-                                    className="bfs-blocked"
-                                    data-testid="bfs-blocked"
-                                    title={da ? `Udelades ved gem indtil rettet: ${blockedReason(it)}` : `Left out of Save until fixed: ${blockedReason(it)}`}
-                                    aria-label={da ? `Udelades ved gem: ${blockedReason(it)}` : `Left out of Save: ${blockedReason(it)}`}
-                                  >
-                                    ⛔
-                                  </span>
-                                )}
-                              </>
-                            )}
-                          </td>
-                          <td className="bfs-right bfs-dim">{orderIndex.get(it.id)}</td>
-                          <td className="bfs-file" title={it.relPath ?? it.fileName}>
-                            <span className="bfs-file-name">{it.fileName}</span>
-                            {it.sizeBytes !== undefined && <span className="bfs-dim"> · {formatBatchBytes(it.sizeBytes)}</span>}
-                            {it.savedAs && <span className="bfs-saved" title={da ? `Gemt som ${it.savedAs}` : `Saved as ${it.savedAs}`}> ✓ {da ? 'gemt' : 'saved'}</span>}
-                            {!it.reviewed && (it.status === 'ready' || it.status === 'warning') && (
-                              <span className="bfs-unseen" title={da ? 'Ikke gennemset endnu' : 'Not reviewed yet'} aria-label={da ? 'Ikke gennemset endnu' : 'Not reviewed yet'}>
-                                ●
-                              </span>
-                            )}
-                          </td>
-                          <td>
-                            <span className={`bfs-status bfs-status-pill-${it.status}`} title={it.error ?? ''}>
-                              {STATUS_LABEL[it.status] ?? it.status}
-                            </span>
-                          </td>
-                          <td className="bfs-note-cell">
-                            <input
-                              type="text"
-                              className="bfs-note"
-                              data-testid="bfs-note-input"
-                              data-bfs-cell="note"
-                              aria-label={da ? `Note til ${it.fileName}` : `Note for ${it.fileName}`}
-                              placeholder="Note…"
-                              value={it.note}
-                              onFocus={() => pick(it.id)}
-                              onChange={(e) => setNote(it.id, e.target.value)}
-                            />
-                          </td>
-                          <td className="bfs-warn-cell" title={[...it.warnings, it.error ?? ''].filter(Boolean).join('\n')}>
-                            {it.error ? <span className="bfs-err-text">{it.error}</span> : it.warnings.length > 0 ? `⚠ ${it.warnings.length}` : ''}
-                          </td>
-                          {operation.columns.map((c) => {
-                            if (c.editable) {
-                              const own = it.fields?.[c.id];
-                              return (
-                                <td key={c.id} className="bfs-edit-cell" data-col={c.id}>
-                                  <input
-                                    type="text"
-                                    className={`bfs-note bfs-edit ${own !== undefined ? 'bfs-edited' : ''}`}
-                                    data-testid={`bfs-edit-${c.id}`}
-                                    data-bfs-cell={c.id}
-                                    aria-label={`${c.editable.ariaLabel ?? c.header} for ${it.fileName}`}
-                                    placeholder={c.editable.placeholder ?? ''}
-                                    maxLength={c.editable.maxLength}
-                                    value={own ?? String(c.value(it) ?? '')}
-                                    title={own ?? String(c.value(it) ?? '')}
-                                    onFocus={() => pick(it.id)}
-                                    onChange={(e) => setFields(it.id, { [c.id]: e.target.value })}
-                                  />
-                                  {own !== undefined && (
-                                    <button
-                                      type="button"
-                                      className="bfs-remove"
-                                      data-testid={`bfs-reset-${c.id}`}
-                                      aria-label={da ? `Nulstil ${c.header} for ${it.fileName}` : `Reset ${c.header} for ${it.fileName}`}
-                                      title={da ? 'Tilbage til automatisk værdi' : 'Back to the automatic value'}
-                                      onClick={(e) => {
-                                        e.stopPropagation();
-                                        setFields(it.id, { [c.id]: undefined });
-                                      }}
-                                    >
-                                      ↺
-                                    </button>
-                                  )}
-                                </td>
-                              );
-                            }
-                            return (
-                              <td key={c.id} className={c.align ? `bfs-${c.align}` : ''} data-col={c.id}>
-                                {c.render ? c.render(it) : String(c.value(it) ?? '')}
-                              </td>
-                            );
-                          })}
-                          <td>
-                            <button
-                              type="button"
-                              className="bfs-remove"
-                              aria-label={da ? `Fjern ${it.fileName} fra listen` : `Remove ${it.fileName} from list`}
-                              title={da ? 'Fjern fra listen (Del)' : 'Remove from list (Del)'}
-                              onClick={(e) => {
-                                e.stopPropagation();
-                                removeItem(it.id);
-                              }}
-                            >
-                              ✕
-                            </button>
-                          </td>
-                        </tr>
-                      );
-                    })}
+                    {tableRows}
                     {visible.length === 0 && (
                       <tr>
                         <td colSpan={8 + operation.columns.length} className="bfs-dim" style={{ padding: 16 }}>
@@ -2030,60 +2095,60 @@ export function BatchFileStudio<R>(props: BatchFileStudioProps<R>): React.ReactE
                   {da ? 'Skyder' : 'Slider'}
                 </button>
               </div>
-              {zoomPanEnabled && selected && (selected.status === 'ready' || selected.status === 'warning') && (
-                <>
-                  <div className="bfs-seg bfs-zoom-group" role="group" aria-label={da ? 'Forhåndsvisningszoom' : 'Preview zoom controls'}>
-                    <button
-                      type="button"
-                      className="bfs-seg-btn"
-                      data-testid="bfs-zoom-out"
-                      disabled={pvZoom <= 1.001}
-                      title={da ? 'Zoom ud (−)' : 'Zoom out (−)'}
-                      aria-label={da ? 'Zoom ud' : 'Zoom out'}
-                      onClick={() => zoomPreviewAt(1 / 1.4, 0, 0)}
-                    >
-                      −
-                    </button>
-                    <button
-                      type="button"
-                      className="bfs-seg-btn bfs-zoom-readout"
-                      data-testid="bfs-zoom-reset"
-                      title={da ? 'Nulstil zoom og panorering (0 / dobbeltklik)' : 'Reset zoom and pan (0 / double-click)'}
-                      onClick={resetPreviewZoom}
-                    >
-                      {Math.round(pvZoom * 100)}%
-                    </button>
-                    <button
-                      type="button"
-                      className="bfs-seg-btn"
-                      data-testid="bfs-zoom-in"
-                      disabled={pvZoom >= 49.9}
-                      title={da ? 'Zoom ind (+ / musehjul)' : 'Zoom in (+ / scroll wheel)'}
-                      aria-label={da ? 'Zoom ind' : 'Zoom in'}
-                      onClick={() => zoomPreviewAt(1.4, 0, 0)}
-                    >
-                      +
-                    </button>
-                  </div>
+              {zoomPanEnabled && canZoomSelected && (
+                <div className="bfs-seg bfs-zoom-group" role="group" aria-label={da ? 'Forhåndsvisningszoom' : 'Preview zoom controls'}>
                   <button
                     type="button"
-                    className={`mini-btn ${previewExpanded ? 'accent' : ''}`}
-                    data-testid="bfs-preview-expand"
-                    aria-pressed={previewExpanded}
-                    title={
-                      previewExpanded
-                        ? da
-                          ? 'Afslut fuld visning (F / Esc)'
-                          : 'Exit full view (F / Esc)'
-                        : da
-                          ? 'Vis før/efter i næsten fuld browser (F)'
-                          : 'Expand before/after to near-full browser (F)'
-                    }
-                    onClick={() => setPreviewExpanded((v) => !v)}
+                    className="bfs-seg-btn"
+                    data-testid="bfs-zoom-out"
+                    disabled={pvZoom <= 1.001}
+                    title={da ? 'Zoom ud (−)' : 'Zoom out (−)'}
+                    aria-label={da ? 'Zoom ud' : 'Zoom out'}
+                    onClick={() => zoomPreviewAt(1 / 1.4, 0, 0)}
                   >
-                    {previewExpanded ? (da ? '⤡ Tilbage' : '⤡ Split') : da ? '⤢ Fuld' : '⤢ Full'}
+                    −
                   </button>
-                </>
+                  <button
+                    type="button"
+                    className="bfs-seg-btn bfs-zoom-readout"
+                    data-testid="bfs-zoom-reset"
+                    title={da ? 'Nulstil zoom og panorering (0 / dobbeltklik)' : 'Reset zoom and pan (0 / double-click)'}
+                    onClick={resetPreviewZoom}
+                  >
+                    {Math.round(pvZoom * 100)}%
+                  </button>
+                  <button
+                    type="button"
+                    className="bfs-seg-btn"
+                    data-testid="bfs-zoom-in"
+                    disabled={pvZoom >= 49.9}
+                    title={da ? 'Zoom ind (+ / musehjul)' : 'Zoom in (+ / scroll wheel)'}
+                    aria-label={da ? 'Zoom ind' : 'Zoom in'}
+                    onClick={() => zoomPreviewAt(1.4, 0, 0)}
+                  >
+                    +
+                  </button>
+                </div>
+              )}
+              {zoomPanEnabled && (previewExpanded || canZoomSelected) && (
+                <button
+                  type="button"
+                  className={`mini-btn ${previewExpanded ? 'accent' : ''}`}
+                  data-testid="bfs-preview-expand"
+                  aria-pressed={previewExpanded}
+                  title={
+                    previewExpanded
+                      ? da
+                        ? 'Afslut fuld visning (F / Esc)'
+                        : 'Exit full view (F / Esc)'
+                      : da
+                        ? 'Vis før/efter i næsten fuld browser (F)'
+                        : 'Expand before/after to near-full browser (F)'
+                  }
+                  onClick={() => setPreviewExpanded((v) => !v)}
+                >
+                  {previewExpanded ? (da ? '⤡ Tilbage' : '⤡ Split') : da ? '⤢ Fuld' : '⤢ Full'}
+                </button>
               )}
             </div>
 
@@ -2173,12 +2238,30 @@ export function BatchFileStudio<R>(props: BatchFileStudioProps<R>): React.ReactE
                       onPointerCancel={onSliderHandlePointerUp}
                       onDoubleClick={(e) => e.stopPropagation()}
                       onKeyDown={(e) => {
-                        if (e.key === 'ArrowLeft') {
+                        if (e.key === 'ArrowLeft' || e.key === 'ArrowDown') {
                           e.preventDefault();
+                          e.stopPropagation();
                           setSliderPct((p) => Math.max(0, +(p - 2).toFixed(1)));
-                        } else if (e.key === 'ArrowRight') {
+                        } else if (e.key === 'ArrowRight' || e.key === 'ArrowUp') {
                           e.preventDefault();
+                          e.stopPropagation();
                           setSliderPct((p) => Math.min(100, +(p + 2).toFixed(1)));
+                        } else if (e.key === 'PageDown') {
+                          e.preventDefault();
+                          e.stopPropagation();
+                          setSliderPct((p) => Math.max(0, +(p - 10).toFixed(1)));
+                        } else if (e.key === 'PageUp') {
+                          e.preventDefault();
+                          e.stopPropagation();
+                          setSliderPct((p) => Math.min(100, +(p + 10).toFixed(1)));
+                        } else if (e.key === 'Home') {
+                          e.preventDefault();
+                          e.stopPropagation();
+                          setSliderPct(0);
+                        } else if (e.key === 'End') {
+                          e.preventDefault();
+                          e.stopPropagation();
+                          setSliderPct(100);
                         }
                       }}
                     >

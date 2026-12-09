@@ -243,14 +243,49 @@ export default {
         const vbAfterSliderDrag = await page.evaluate(() => document.querySelector('[data-testid="bfs-before"] svg')?.getAttribute('viewBox') || '');
         assert(vbAfterSliderDrag === vbAfterPan.b, 'Dragging slider divider unexpectedly panned the canvas');
 
-        // Reset zoom to 100%, then Esc exits Full-Browser mode FIRST without closing studio
+        // WAI-ARIA divider keyboard navigation: ArrowDown/ArrowUp/Home/End adjust divider WITHOUT switching file or resetting zoom!
+        const fileBeforeHandleKeys = (await page.locator('[data-testid="bfs-preview-name"]').innerText()).trim();
+        const zoomBeforeHandleKeys = (await page.locator('[data-testid="bfs-zoom-reset"]').innerText()).trim();
+        await page.locator('[data-testid="bfs-slider-handle"]').focus();
+        await page.keyboard.press('ArrowDown');
+        await page.keyboard.press('Home');
+        await ctx.waitRaf(page);
+        assert((await page.locator('[data-testid="bfs-preview-name"]').innerText()).trim() === fileBeforeHandleKeys, 'ArrowDown on slider handle unexpectedly changed selected file');
+        assert((await page.locator('[data-testid="bfs-zoom-reset"]').innerText()).trim() === zoomBeforeHandleKeys, 'ArrowDown on slider handle unexpectedly reset zoom');
+        assert(Number(await page.locator('[data-testid="bfs-slider"]').inputValue()) === 0, 'Home on slider handle did not jump to 0%');
+        await page.keyboard.press('End');
+        await ctx.waitRaf(page);
+        assert(Number(await page.locator('[data-testid="bfs-slider"]').inputValue()) === 100, 'End on slider handle did not jump to 100%');
+
+        // Rapid burst of 5 wheel events within one frame must compound cleanly (not drop events via stale ref)
+        await page.locator('[data-testid="bfs-zoom-reset"]').click();
+        await ctx.waitRaf(page);
+        await page.evaluate(() => {
+          const el = document.querySelector('.bfs-slider-stack');
+          if (!el) return;
+          const r = el.getBoundingClientRect();
+          for (let i = 0; i < 5; i++) {
+            el.dispatchEvent(new WheelEvent('wheel', { deltaY: -120, clientX: r.left + r.width * 0.5, clientY: r.top + r.height * 0.5, bubbles: true, cancelable: true }));
+          }
+        });
+        await ctx.waitRaf(page);
+        const burstZoom = Number.parseInt((await page.locator('[data-testid="bfs-zoom-reset"]').innerText()).trim(), 10);
+        assert(burstZoom >= 300, `5-event rapid wheel burst should compound >= 300%, got ${burstZoom}%`);
+
+        // Reset zoom to 100%, then Esc exits Full-Browser mode FIRST without closing studio AND restores keyboard list browsing!
         await page.locator('[data-testid="bfs-zoom-reset"]').click();
         await ctx.waitRaf(page);
         assert((await page.locator('[data-testid="bfs-zoom-reset"]').innerText()).trim() === '100%', 'Zoom reset did not restore 100%');
         await page.keyboard.press('Escape');
         await ctx.waitRaf(page);
+        await ctx.waitRaf(page);
         assert(await studio.isVisible(), 'Escape in Full-Browser preview closed the entire studio instead of returning to split mode');
         assert((await studio.getAttribute('data-preview-expanded')) === 'false', 'Escape did not exit Full-Browser preview');
+        await page.keyboard.press('ArrowDown');
+        await ctx.waitRaf(page);
+        assert(/BadgeOutline\.ai/.test(await page.locator('[data-testid="bfs-preview-name"]').innerText()), 'ArrowDown after exiting Full-Browser did not browse to next file');
+        await page.keyboard.press('ArrowUp');
+        await ctx.waitRaf(page);
 
         await page.locator('[data-testid="bfs-view-side"]').click();
         await ctx.waitRaf(page);
