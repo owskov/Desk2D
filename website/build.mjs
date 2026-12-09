@@ -476,7 +476,39 @@ if (demoUrl) {
     if (!fs.existsSync(file)) fail(`Corresponding source file missing: .app-build/source/${f} — ${rebuild}.`);
     if (createHash('sha256').update(fs.readFileSync(file)).digest('hex') !== manifest.files[f].sha256) fail(`Corresponding source file changed since the app build: .app-build/source/${f} — ${rebuild}.`);
   }
-  const zipBuf = fs.readFileSync(path.join(srcRoot, `desk2d-${config.release.version}-source.zip`));
+  const sourcesTxt = fs.existsSync(path.join(srcRoot, 'SOURCES.txt')) ? fs.readFileSync(path.join(srcRoot, 'SOURCES.txt'), 'utf8') : '';
+  const declaredSha = (name) => {
+    const split = sourcesTxt.match(new RegExp(`SHA-256 of ${path.posix.basename(name).replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}: ([0-9a-f]{64})`));
+    if (split) return split[1];
+    const lines = sourcesTxt.split(/\r?\n/);
+    const at = lines.findIndex((l) => l.trim() === name);
+    const sha = at < 0 ? null : lines.slice(at + 1).find((l) => /^\s+SHA-256: [0-9a-f]{64}\s*$/.test(l));
+    return sha ? sha.trim().slice('SHA-256: '.length) : null;
+  };
+  const component = (label, re) => {
+    const whole = listed.filter((f) => re.test(f));
+    const parts = listed.map((f) => f.match(new RegExp(`^(${re.source.slice(1, -1)})\\.part(\\d+)-of-(\\d+)$`))).filter(Boolean);
+    const bases = new Set([...whole, ...parts.map((m) => m[1])]);
+    if (bases.size !== 1 || (whole.length && parts.length)) fail(`The GPL source offer must contain exactly one ${label} — ${rebuild}.`);
+    const [name] = bases;
+    let bytes;
+    if (whole.length) bytes = fs.readFileSync(path.join(srcRoot, name));
+    else {
+      const n = Number(parts[0][3]);
+      const nums = parts.map((m) => Number(m[2])).sort((a, b) => a - b);
+      if (!parts.every((m) => Number(m[3]) === n) || nums.length !== n || nums.some((k, i) => k !== i + 1)) fail(`${label} split parts invalid — ${rebuild}.`);
+      bytes = Buffer.concat(nums.map((k) => fs.readFileSync(path.join(srcRoot, `${name}.part${k}-of-${n}`))));
+    }
+    if (name === 'SOURCES.txt') return bytes;
+    const want = declaredSha(name);
+    if (!want) fail(`SOURCES.txt states no SHA-256 for ${name} — ${rebuild}.`);
+    if (createHash('sha256').update(bytes).digest('hex') !== want) fail(`${name} does not match SHA-256 in SOURCES.txt — ${rebuild}.`);
+    return bytes;
+  };
+  const zipBuf = component(
+    `desk2d-${config.release.version}-source.zip`,
+    new RegExp(`^desk2d-${config.release.version.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}-source\\.zip$`),
+  );
   const zipEntry = (buf, name) => {
     let eocd = buf.length - 22;
     while (eocd >= 0 && buf.readUInt32LE(eocd) !== 0x06054b50) eocd--;
@@ -505,36 +537,7 @@ if (demoUrl) {
       if (lf(inZip) !== lf(fs.readFileSync(path.join(REPO, f)))) fail(`${f} differs from the copy in desk2d-${config.release.version}-source.zip — ${rebuild}.`);
     }
   };
-  const sourcesTxt = fs.existsSync(path.join(srcRoot, 'SOURCES.txt')) ? fs.readFileSync(path.join(srcRoot, 'SOURCES.txt'), 'utf8') : '';
-  const declaredSha = (name) => {
-    const split = sourcesTxt.match(new RegExp(`SHA-256 of ${path.posix.basename(name).replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}: ([0-9a-f]{64})`));
-    if (split) return split[1];
-    const lines = sourcesTxt.split(/\r?\n/);
-    const at = lines.findIndex((l) => l.trim() === name);
-    const sha = at < 0 ? null : lines.slice(at + 1).find((l) => /^\s+SHA-256: [0-9a-f]{64}\s*$/.test(l));
-    return sha ? sha.trim().slice('SHA-256: '.length) : null;
-  };
-  const component = (label, re) => {
-    const whole = listed.filter((f) => re.test(f));
-    const parts = listed.map((f) => f.match(new RegExp(`^(${re.source.slice(1, -1)})\\.part(\\d+)-of-(\\d+)$`))).filter(Boolean);
-    const bases = new Set([...whole, ...parts.map((m) => m[1])]);
-    if (bases.size !== 1 || (whole.length && parts.length)) fail(`The GPL source offer must contain exactly one ${label} — ${rebuild}.`);
-    const [name] = bases;
-    let bytes;
-    if (whole.length) bytes = fs.readFileSync(path.join(srcRoot, name));
-    else {
-      const n = Number(parts[0][3]);
-      const nums = parts.map((m) => Number(m[2])).sort((a, b) => a - b);
-      if (!parts.every((m) => Number(m[3]) === n) || nums.length !== n || nums.some((k, i) => k !== i + 1)) fail(`${label} split parts invalid — ${rebuild}.`);
-      bytes = Buffer.concat(nums.map((k) => fs.readFileSync(path.join(srcRoot, `${name}.part${k}-of-${n}`))));
-    }
-    if (name === 'SOURCES.txt') return;
-    const want = declaredSha(name);
-    if (!want) fail(`SOURCES.txt states no SHA-256 for ${name} — ${rebuild}.`);
-    if (createHash('sha256').update(bytes).digest('hex') !== want) fail(`${name} does not match SHA-256 in SOURCES.txt — ${rebuild}.`);
-  };
   for (const [label, re] of [
-    [`desk2d-${config.release.version}-source.zip`, new RegExp(`^desk2d-${config.release.version.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}-source\\.zip$`)],
     ['SOURCES.txt', /^SOURCES\.txt$/],
     ['@mlightcad/libredwg-web source archive', /^third-party\/mlightcad-libredwg-web-[\d.]+-src\.tar\.gz$/],
     ['GNU LibreDWG source archive', /^third-party\/gnu-libredwg-[\d.]+\.tar\.gz$/],

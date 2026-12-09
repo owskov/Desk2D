@@ -102,7 +102,31 @@ try {
   fs.rmSync(tmpIndex, { force: true });
 }
 const websiteCommitted = tree === git(['rev-parse', 'HEAD^{tree}']);
-run('git', ['archive', '--format=zip', `--prefix=desk2d-${version}/`, '-o', path.join(srcDir, zipName), tree]);
+const zipPath = path.join(srcDir, zipName);
+run('git', ['archive', '--format=zip', `--prefix=desk2d-${version}/`, '-o', zipPath, tree]);
+const PART = 20 * 1024 * 1024;
+const desk2dZipBuf = fs.readFileSync(zipPath);
+const desk2dZipSha = createHash('sha256').update(desk2dZipBuf).digest('hex');
+let desk2dFiles = [zipName];
+let desk2dSplitLines = [];
+if (desk2dZipBuf.length > PART) {
+  const n = Math.ceil(desk2dZipBuf.length / PART);
+  desk2dFiles = [];
+  for (let i = 0; i < n; i++) {
+    const partName = `${zipName}.part${i + 1}-of-${n}`;
+    fs.writeFileSync(path.join(srcDir, partName), desk2dZipBuf.subarray(i * PART, (i + 1) * PART));
+    desk2dFiles.push(partName);
+  }
+  fs.rmSync(zipPath, { force: true });
+  desk2dSplitLines = [
+    `  Split into ${n} byte-exact parts (hosting limit). Join them, then check the SHA-256:`,
+    `    Windows:     copy /b ${desk2dFiles.join(' + ')} ${zipName}`,
+    `    macOS/Linux: cat ${desk2dFiles.join(' ')} > ${zipName}`,
+    `  SHA-256 of ${zipName}: ${desk2dZipSha}`,
+  ];
+} else {
+  desk2dSplitLines = [`  SHA-256: ${desk2dZipSha}`];
+}
 
 // 4) Corresponding source: bundled third-party GPL components (same pins as scripts/package-v1-release.ps1)
 const wrapperVersion = JSON.parse(fs.readFileSync(path.join(REPO, 'node_modules', '@mlightcad', 'libredwg-web', 'package.json'), 'utf8')).version;
@@ -157,7 +181,6 @@ for (const tp of thirdParty) {
   }
   if (!first.startsWith(tp.root)) fail(`${tp.file} does not contain the upstream source tree "${tp.root}" (first entry: "${first}") — delete it from ${path.relative(REPO, CACHE)} and rebuild.`);
   // Cloudflare Pages serves files up to 25 MiB: larger archives are split into byte-exact parts
-  const PART = 20 * 1024 * 1024;
   const buf = fs.readFileSync(cached);
   if (buf.length <= PART) {
     fs.copyFileSync(cached, path.join(srcDir, 'third-party', tp.file));
@@ -186,14 +209,14 @@ fs.writeFileSync(
   [
     `Desk2D ${version} — complete corresponding source for the online app (GNU GPL v3.0 or later)`,
     '',
-    `${zipName}`,
+    ...desk2dFiles,
     websiteCommitted
       ? `  Desk2D itself: git archive of commit ${commit} — the exact commit the published app was built from.`
       : `  Desk2D itself: git tree ${tree} = commit ${commit} (the app) plus the website/ folder exactly as it was built.`,
     `  Build: npm ci && npm run build   (see README.md inside the archive)`,
     `  The online app is that build as published by website/build.mjs, which adds the app's CSP as a <meta> tag`,
     `  to index.html and patches sw.js to keep the security headers on its cached page (see website/README.md).`,
-    `  SHA-256: ${sha256(path.join(srcDir, zipName))}`,
+    ...desk2dSplitLines,
     '',
     ...lines,
     'Other bundled components (React, ReactDOM, Vite runtime helpers) are MIT-licensed; see LICENSES.md in the Desk2D archive.',
@@ -207,7 +230,7 @@ const files = Object.fromEntries(
     .map((f) => [path.relative(srcDir, f).split(path.sep).join('/'), { bytes: fs.statSync(f).size, sha256: sha256(f) }])
     .sort(([a], [b]) => a.localeCompare(b)),
 );
-const required = [zipName, 'SOURCES.txt', ...thirdParty.flatMap((tp) => (tp.parts || [tp.file]).map((f) => `third-party/${f}`))];
+const required = [...desk2dFiles, 'SOURCES.txt', ...thirdParty.flatMap((tp) => (tp.parts || [tp.file]).map((f) => `third-party/${f}`))];
 for (const f of required) if (!files[f]) fail(`Corresponding source is missing ${f}`);
 // …and every file of the built app itself (HTML, JS, CSS, WASM, service worker, icons), so a changed bundle
 // cannot be published next to source that no longer matches it
