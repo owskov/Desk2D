@@ -283,6 +283,7 @@ function renderHeader({ t, lang, slug, config }) {
         <a href="${esc(anc('wishes'))}"${slug === 'features' ? ' aria-current="page"' : ''}>${esc(t.nav.features)}</a>
         <a href="${esc(anc('compare'))}">${esc(t.nav.compare)}</a>
         <a href="${esc(anc('changelog'))}"${slug === 'changelog' ? ' aria-current="page"' : ''}>${esc(t.nav.changelog)}</a>
+        <a href="${esc(anc('download'))}">${esc(t.nav.getStarted)}</a>
         <a href="${esc(anc('faq'))}">${esc(t.nav.faq)}</a>
         <a href="${esc(anc('feedback'))}"${slug === 'feedback' ? ' aria-current="page"' : ''}>${esc(t.nav.feedback)}</a>
       </nav>
@@ -300,6 +301,7 @@ function renderHeader({ t, lang, slug, config }) {
           <a href="${esc(anc('wishes'))}"${slug === 'features' ? ' aria-current="page"' : ''}>${esc(t.nav.features)}</a>
           <a href="${esc(anc('compare'))}">${esc(t.nav.compare)}</a>
           <a href="${esc(anc('changelog'))}"${slug === 'changelog' ? ' aria-current="page"' : ''}>${esc(t.nav.changelog)}</a>
+          <a href="${esc(anc('download'))}">${esc(t.nav.getStarted)}</a>
           <a href="${esc(anc('faq'))}">${esc(t.nav.faq)}</a>
           <a href="${esc(anc('feedback'))}"${slug === 'feedback' ? ' aria-current="page"' : ''}>${esc(t.nav.feedback)}</a>
           <a href="${esc(otherHref)}" hreflang="${esc(t.otherLang)}" lang="${esc(t.otherLang)}" data-track-event="lang_switch" data-track-label="${esc(t.otherLang)}">${esc(t.otherLabel)}</a>

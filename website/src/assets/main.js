@@ -49,8 +49,8 @@
       });
     }
 
-    // Collect in-page anchor targets for scroll-spy in DOM document order
-    const anchorLinks = [...navLinks, ...actionLinks, ...mobileLinks].filter((a) => {
+    // Collect in-page anchor targets for scroll-spy in DOM document order (nav links only so the rail dot stays on the vertical line)
+    const anchorLinks = [...navLinks, ...mobileLinks].filter((a) => {
       const href = a.getAttribute('href') || '';
       return href.startsWith('#') && href.length > 1;
     });
