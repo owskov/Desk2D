@@ -324,29 +324,39 @@ function escapeRegExp(s: string): string {
   return s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 }
 
-/** 128-bit ASCII bitmap plus a conservative non-ASCII flag for sound regex-overlap analysis. */
+/** 128-bit ASCII bitmap plus non-ASCII space/non-space flags for sound regex-overlap analysis. */
 interface RegexCharSet {
   w0: number;
   w1: number;
   w2: number;
   w3: number;
-  nonAscii: boolean;
+  nonAsciiSpace: boolean;
+  nonAsciiNonSpace: boolean;
 }
 
 function emptyCharSet(): RegexCharSet {
-  return { w0: 0, w1: 0, w2: 0, w3: 0, nonAscii: false };
+  return { w0: 0, w1: 0, w2: 0, w3: 0, nonAsciiSpace: false, nonAsciiNonSpace: false };
 }
 
 function allCharSet(): RegexCharSet {
-  return { w0: ~0, w1: ~0, w2: ~0, w3: ~0, nonAscii: true };
+  return { w0: ~0, w1: ~0, w2: ~0, w3: ~0, nonAsciiSpace: true, nonAsciiNonSpace: true };
 }
 
 function cloneCharSet(c: RegexCharSet | null): RegexCharSet | null {
-  return c ? { w0: c.w0, w1: c.w1, w2: c.w2, w3: c.w3, nonAscii: c.nonAscii } : null;
+  return c
+    ? {
+        w0: c.w0,
+        w1: c.w1,
+        w2: c.w2,
+        w3: c.w3,
+        nonAsciiSpace: c.nonAsciiSpace,
+        nonAsciiNonSpace: c.nonAsciiNonSpace,
+      }
+    : null;
 }
 
 function isCharSetEmpty(c: RegexCharSet): boolean {
-  return !c.nonAscii && (c.w0 | c.w1 | c.w2 | c.w3) === 0;
+  return !c.nonAsciiSpace && !c.nonAsciiNonSpace && (c.w0 | c.w1 | c.w2 | c.w3) === 0;
 }
 
 function unionCharSets(a: RegexCharSet, b: RegexCharSet): RegexCharSet {
@@ -355,7 +365,8 @@ function unionCharSets(a: RegexCharSet, b: RegexCharSet): RegexCharSet {
     w1: a.w1 | b.w1,
     w2: a.w2 | b.w2,
     w3: a.w3 | b.w3,
-    nonAscii: a.nonAscii || b.nonAscii,
+    nonAsciiSpace: a.nonAsciiSpace || b.nonAsciiSpace,
+    nonAsciiNonSpace: a.nonAsciiNonSpace || b.nonAsciiNonSpace,
   };
 }
 
@@ -366,13 +377,14 @@ function unionNullableCharSets(a: RegexCharSet | null, b: RegexCharSet | null): 
 }
 
 function invertCharSet(c: RegexCharSet): RegexCharSet {
-  // Conservatively keep nonAscii=true on negated classes since 65k+ non-ASCII code units exist.
-  return { w0: ~c.w0, w1: ~c.w1, w2: ~c.w2, w3: ~c.w3, nonAscii: true };
+  // Conservatively keep both non-ASCII buckets true on generic negated classes ([^...]).
+  return { w0: ~c.w0, w1: ~c.w1, w2: ~c.w2, w3: ~c.w3, nonAsciiSpace: true, nonAsciiNonSpace: true };
 }
 
 function charSetsOverlap(a: RegexCharSet, b: RegexCharSet): boolean {
   return (
-    (a.nonAscii && b.nonAscii) ||
+    (a.nonAsciiSpace && b.nonAsciiSpace) ||
+    (a.nonAsciiNonSpace && b.nonAsciiNonSpace) ||
     ((a.w0 & b.w0) | (a.w1 & b.w1) | (a.w2 & b.w2) | (a.w3 & b.w3)) !== 0
   );
 }
@@ -389,9 +401,10 @@ function setAsciiBit(cs: RegexCharSet, code: number): void {
 function addCodeToCharSet(cs: RegexCharSet, code: number, ignoreCase: boolean): void {
   if (code < 0) return;
   if (code >= 128) {
-    cs.nonAscii = true;
+    const ch = String.fromCharCode(code);
+    if (/^\s$/.test(ch)) cs.nonAsciiSpace = true;
+    else cs.nonAsciiNonSpace = true;
     if (ignoreCase) {
-      const ch = String.fromCharCode(code);
       const lo = ch.toLowerCase();
       const hi = ch.toUpperCase();
       if (lo.length === 1 && lo.charCodeAt(0) < 128) addCodeToCharSet(cs, lo.charCodeAt(0), true);
@@ -409,12 +422,16 @@ function addCodeToCharSet(cs: RegexCharSet, code: number, ignoreCase: boolean): 
 function addRangeToCharSet(cs: RegexCharSet, start: number, end: number, ignoreCase: boolean): void {
   const lo = Math.max(0, start);
   const hi = Math.max(lo, end);
+  if (lo === hi) {
+    addCodeToCharSet(cs, lo, ignoreCase);
+    return;
+  }
   const asciiHi = Math.min(127, hi);
   for (let c = lo; c <= asciiHi; c++) addCodeToCharSet(cs, c, ignoreCase);
   if (hi >= 128) {
-    cs.nonAscii = true;
+    cs.nonAsciiSpace = true;
+    cs.nonAsciiNonSpace = true;
     if (ignoreCase) {
-      // Unicode characters whose case folding crosses into ASCII (İ, ı, ſ, K).
       for (const special of [0x0130, 0x0131, 0x017f, 0x212a]) {
         if (special >= lo && special <= hi) addCodeToCharSet(cs, special, true);
       }
@@ -440,51 +457,74 @@ function shorthandCharSet(ch: string): RegexCharSet | null {
     const cs = emptyCharSet();
     for (const c of [9, 10, 11, 12, 13, 32]) setAsciiBit(cs, c);
     if (ch === 's') {
-      cs.nonAscii = true;
+      cs.nonAsciiSpace = true;
       return cs;
     }
-    return invertCharSet(cs);
+    return { w0: ~cs.w0, w1: ~cs.w1, w2: ~cs.w2, w3: ~cs.w3, nonAsciiSpace: false, nonAsciiNonSpace: true };
   }
   return null;
 }
 
-function dotCharSet(): RegexCharSet {
+function dotCharSet(dotAll: boolean): RegexCharSet {
+  if (dotAll) return allCharSet();
   const cs = allCharSet();
   cs.w0 &= ~((1 << 10) | (1 << 13)); // excludes \n and \r
   return cs;
 }
 
-/** Parse one escape starting at `pattern[pos] === '\\'`. Returns end index (inclusive), optional single char code, and CharSet. */
+/**
+ * Parse one non-`u` JS RegExp escape starting at `pattern[pos] === '\\'`.
+ * Fails closed on unsupported escapes (`\p`, `\P`, `\c`, legacy octals) so the static
+ * analysis never disagrees with V8's actual non-`u` execution grammar.
+ */
 function parseRegexEscape(
   pattern: string,
   pos: number,
   ignoreCase: boolean,
-): { end: number; cs: RegexCharSet; singleCode?: number } {
+  inCharClass: boolean,
+): { end: number; cs: RegexCharSet; singleCode?: number; error?: string } {
   const next = pattern[pos + 1];
-  if (!next) return { end: pos, cs: allCharSet() };
+  if (!next) return { end: pos, cs: emptyCharSet(), error: 'invalid regular expression (trailing backslash)' };
   const sh = shorthandCharSet(next);
   if (sh) return { end: pos + 1, cs: sh };
   if (next === 'p' || next === 'P') {
-    const close = pattern[pos + 2] === '{' ? pattern.indexOf('}', pos + 3) : -1;
-    return { end: close >= 0 ? close : pos + 1, cs: allCharSet() };
+    return { end: pos + 1, cs: emptyCharSet(), error: 'unicode property escapes (\\p/\\P) are not supported in engraving regexes' };
   }
-  let code: number | undefined;
+  if (next === 'c') {
+    return { end: pos + 1, cs: emptyCharSet(), error: 'control escapes (\\c) are not supported in engraving regexes' };
+  }
+  if (next >= '1' && next <= '9') {
+    return {
+      end: pos + 1,
+      cs: emptyCharSet(),
+      error: inCharClass
+        ? 'legacy octal escapes are not supported in engraving regexes'
+        : 'backreferences are not allowed in engraving regexes',
+    };
+  }
+  if (next === '0') {
+    const after = pattern[pos + 2];
+    if (after !== undefined && after >= '0' && after <= '7') {
+      return { end: pos + 2, cs: emptyCharSet(), error: 'legacy octal escapes are not supported in engraving regexes' };
+    }
+    const cs = emptyCharSet();
+    addCodeToCharSet(cs, 0, ignoreCase);
+    return { end: pos + 1, cs, singleCode: 0 };
+  }
+  let code: number;
   let end = pos + 1;
-  if (next === 't') code = 9;
+  if (inCharClass && next === 'b') code = 8; // In JS RegExp, [\b] matches U+0008 (backspace), not 'b'.
+  else if (next === 't') code = 9;
   else if (next === 'n') code = 10;
   else if (next === 'v') code = 11;
   else if (next === 'f') code = 12;
   else if (next === 'r') code = 13;
-  else if (next === '0') code = 0;
   else if (next === 'x' && /^[0-9a-fA-F]{2}/.test(pattern.slice(pos + 2, pos + 4))) {
     code = parseInt(pattern.slice(pos + 2, pos + 4), 16);
     end = pos + 3;
   } else if (next === 'u' && /^[0-9a-fA-F]{4}/.test(pattern.slice(pos + 2, pos + 6))) {
     code = parseInt(pattern.slice(pos + 2, pos + 6), 16);
     end = pos + 5;
-  } else if (next === 'c' && pos + 2 < pattern.length && /[A-Za-z]/.test(pattern[pos + 2])) {
-    code = pattern.charCodeAt(pos + 2) & 31;
-    end = pos + 2;
   } else {
     code = next.charCodeAt(0);
   }
@@ -493,12 +533,12 @@ function parseRegexEscape(
   return { end, cs, singleCode: code };
 }
 
-/** Parse a bracket character class starting at `pattern[start] === '['`. Returns null if unterminated. */
+/** Parse a bracket character class starting at `pattern[start] === '['`. Fails closed on errors/unterminated classes. */
 function parseRegexCharClass(
   pattern: string,
   start: number,
   ignoreCase: boolean,
-): { end: number; cs: RegexCharSet } | null {
+): { end: number; cs: RegexCharSet; error?: string } {
   let i = start + 1;
   const negated = pattern[i] === '^';
   if (negated) i++;
@@ -510,7 +550,8 @@ function parseRegexCharClass(
     let itemCs: RegexCharSet;
     let singleCode: number | undefined;
     if (pattern[i] === '\\') {
-      const esc = parseRegexEscape(pattern, i, ignoreCase);
+      const esc = parseRegexEscape(pattern, i, ignoreCase, true);
+      if (esc.error) return { end: esc.end, cs: emptyCharSet(), error: esc.error };
       itemCs = esc.cs;
       singleCode = esc.singleCode;
       i = esc.end + 1;
@@ -527,7 +568,8 @@ function parseRegexCharClass(
       let endCode: number | undefined;
       let endCs: RegexCharSet;
       if (pattern[i] === '\\') {
-        const esc = parseRegexEscape(pattern, i, ignoreCase);
+        const esc = parseRegexEscape(pattern, i, ignoreCase, true);
+        if (esc.error) return { end: esc.end, cs: emptyCharSet(), error: esc.error };
         endCode = esc.singleCode;
         endCs = esc.cs;
         i = esc.end + 1;
@@ -549,17 +591,18 @@ function parseRegexCharClass(
       cs = unionCharSets(cs, itemCs);
     }
   }
-  return null;
+  return { end: pattern.length - 1, cs: emptyCharSet(), error: 'invalid regular expression (unterminated character class)' };
 }
 
 /**
- * Sound, conservative guard against catastrophic-backtracking (ReDoS) regexes in user-typed
- * filename rules and `{re:...}` templates. Rejects backreferences, nested variable-length or
- * repeated groups, excessive alternations/optionals, and any two overlapping variable-length
- * repeating quantifiers whose disjointness cannot be proved (across character classes,
- * case-insensitive matching, optional atoms, and group boundaries), while accepting normal
- * disjoint CAD patterns (`[A-Z]+\d+`, `REV\s*\d+`, `\D+\d+`, `\w+-\w+`, `^[^_]*_(\d+)$`,
- * `(?<part>\d+)`, `(\d{2})$|(\d{4})`, `(?:rev)?\d+`, `-rev\d+$`, etc.).
+ * Sound, fail-closed guard against catastrophic-backtracking (ReDoS) regexes in user-typed
+ * filename rules and `{re:...}` templates (non-`u` JS RegExp mode). Rejects backreferences,
+ * unsupported escapes (`\p`/`\P`, `\c`, legacy octals), nested variable-length or repeated
+ * groups, excessive alternations/optionals, and any two overlapping variable-length repeating
+ * quantifiers whose disjointness cannot be proved (across character classes, `ignoreCase`,
+ * `dotAll`, optional atoms, and group boundaries), while accepting normal disjoint CAD patterns
+ * (`[A-Z]+\d+`, `REV\s*\d+`, `^\s*\S+`, `\D+\d+`, `\w+-\w+`, `^[^_]*_(\d+)$`, `(?<part>\d+)`,
+ * `(\d{2})$|(\d{4})`, `(?:rev)?\d+`, `-rev\d+$`, etc.).
  */
 export function validateSafeEngraveRegex(pattern: string, ignoreCase = false): string | null {
   if (pattern.length > MAX_ENGRAVE_REGEX_LEN) {
@@ -610,6 +653,7 @@ export function validateSafeEngraveRegex(pattern: string, ignoreCase = false): s
     hasLookaround: boolean;
     isLookaround: boolean;
     ignoreCase: boolean;
+    dotAll: boolean;
   }
   const stack: Frame[] = [
     {
@@ -622,6 +666,7 @@ export function validateSafeEngraveRegex(pattern: string, ignoreCase = false): s
       hasLookaround: false,
       isLookaround: false,
       ignoreCase,
+      dotAll: false,
     },
   ];
   let varRepeatCount = 0;
@@ -667,7 +712,7 @@ export function validateSafeEngraveRegex(pattern: string, ignoreCase = false): s
     const frame = stack[stack.length - 1];
     if (ch === '\\') {
       const next = pattern[i + 1];
-      if (!next) break;
+      if (!next) return 'invalid regular expression (trailing backslash)';
       if ((next >= '1' && next <= '9') || next === 'k') {
         return 'backreferences are not allowed in engraving regexes';
       }
@@ -676,7 +721,8 @@ export function validateSafeEngraveRegex(pattern: string, ignoreCase = false): s
         i++;
         continue;
       }
-      const esc = parseRegexEscape(pattern, i, frame.ignoreCase);
+      const esc = parseRegexEscape(pattern, i, frame.ignoreCase, false);
+      if (esc.error) return esc.error;
       const res = handleAtom(esc.cs, esc.end + 1);
       if (res.error) return res.error;
       i = res.nextIdx;
@@ -684,7 +730,7 @@ export function validateSafeEngraveRegex(pattern: string, ignoreCase = false): s
     }
     if (ch === '[') {
       const cls = parseRegexCharClass(pattern, i, frame.ignoreCase);
-      if (!cls) return null; // Unterminated class will be reported as invalid regex by `new RegExp`.
+      if (cls.error) return cls.error;
       const res = handleAtom(cls.cs, cls.end + 1);
       if (res.error) return res.error;
       i = res.nextIdx;
@@ -693,6 +739,7 @@ export function validateSafeEngraveRegex(pattern: string, ignoreCase = false): s
     if (ch === '(') {
       let isLookaround = false;
       let childIgnoreCase = frame.ignoreCase;
+      let childDotAll = frame.dotAll;
       if (pattern[i + 1] === '?') {
         const rest = pattern.slice(i + 2);
         if (rest.startsWith(':')) {
@@ -705,14 +752,16 @@ export function validateSafeEngraveRegex(pattern: string, ignoreCase = false): s
           i += 3;
         } else if (rest.startsWith('<')) {
           const gt = pattern.indexOf('>', i + 3);
-          if (gt > i + 3) i = gt;
+          if (gt <= i + 3) return 'invalid regular expression (named capture group)';
+          i = gt;
         } else {
-          const mod = /^([a-z]*)(?:-([a-z]*))?:/.exec(rest);
-          if (mod) {
-            if (mod[1].includes('i')) childIgnoreCase = true;
-            else if (mod[2]?.includes('i')) childIgnoreCase = false;
-            i += 1 + mod[0].length;
-          }
+          const mod = /^([ims]*)(?:-([ims]*))?:/.exec(rest);
+          if (!mod) return 'unsupported group syntax in engraving regex';
+          if (mod[1].includes('i')) childIgnoreCase = true;
+          else if (mod[2]?.includes('i')) childIgnoreCase = false;
+          if (mod[1].includes('s')) childDotAll = true;
+          else if (mod[2]?.includes('s')) childDotAll = false;
+          i += 1 + mod[0].length;
         }
       }
       stack.push({
@@ -725,58 +774,58 @@ export function validateSafeEngraveRegex(pattern: string, ignoreCase = false): s
         hasLookaround: isLookaround,
         isLookaround,
         ignoreCase: childIgnoreCase,
+        dotAll: childDotAll,
       });
       continue;
     }
     if (ch === ')') {
-      if (stack.length > 1) {
-        const popped = stack.pop()!;
-        const parent = stack[stack.length - 1];
-        const groupExit = unionNullableCharSets(popped.exitActive, popped.branchActive);
-        if (!popped.isLookaround) {
-          parent.allChars = unionCharSets(parent.allChars, popped.allChars);
+      if (stack.length <= 1) return 'invalid regular expression (unbalanced parentheses)';
+      const popped = stack.pop()!;
+      const parent = stack[stack.length - 1];
+      const groupExit = unionNullableCharSets(popped.exitActive, popped.branchActive);
+      if (!popped.isLookaround) {
+        parent.allChars = unionCharSets(parent.allChars, popped.allChars);
+      }
+      // Always propagate descendant safety metadata through group wrappers (quantified or not).
+      if (popped.hasVarQuant) parent.hasVarQuant = true;
+      if (popped.hasAlt) parent.hasAlt = true;
+      if (popped.hasLookaround) parent.hasLookaround = true;
+      const q = readQuant(pattern, i + 1);
+      if (q) {
+        if (q.overBound) return `quantifier bound exceeds ${MAX_QUANT_BOUND}`;
+        if (q.repeats && (popped.hasVarQuant || popped.hasAlt || popped.hasLookaround)) {
+          return 'unsafe regex (nested quantifier or repeated alternation)';
         }
-        // Always propagate descendant safety metadata through group wrappers (quantified or not).
-        if (popped.hasVarQuant) parent.hasVarQuant = true;
-        if (popped.hasAlt) parent.hasAlt = true;
-        if (popped.hasLookaround) parent.hasLookaround = true;
-        const q = readQuant(pattern, i + 1);
-        if (q) {
-          if (q.overBound) return `quantifier bound exceeds ${MAX_QUANT_BOUND}`;
-          if (q.repeats && (popped.hasVarQuant || popped.hasAlt || popped.hasLookaround)) {
-            return 'unsafe regex (nested quantifier or repeated alternation)';
+        if (q.repeats && isCharSetEmpty(popped.allChars)) {
+          return 'unsafe regex (repeated empty group)';
+        }
+        if (q.varLen && q.repeats) {
+          varRepeatCount++;
+          if (varRepeatCount > MAX_VAR_REPEATS) {
+            return `too many variable-length quantifiers (max ${MAX_VAR_REPEATS})`;
           }
-          if (q.repeats && isCharSetEmpty(popped.allChars)) {
-            return 'unsafe regex (repeated empty group)';
+          if (popped.entryActive !== null && charSetsOverlap(popped.entryActive, popped.allChars)) {
+            return 'overlapping variable-length quantifiers are not allowed';
           }
-          if (q.varLen && q.repeats) {
-            varRepeatCount++;
-            if (varRepeatCount > MAX_VAR_REPEATS) {
-              return `too many variable-length quantifiers (max ${MAX_VAR_REPEATS})`;
-            }
-            if (popped.entryActive !== null && charSetsOverlap(popped.entryActive, popped.allChars)) {
-              return 'overlapping variable-length quantifiers are not allowed';
-            }
-            if (!popped.isLookaround) {
-              parent.branchActive =
-                q.min === 0 ? unionNullableCharSets(popped.entryActive, popped.allChars) : cloneCharSet(popped.allChars);
-            }
-          } else if (q.varLen) {
-            optionalCount++;
-            if (optionalCount > MAX_OPTIONAL_QUANTS) {
-              return `too many optional quantifiers (max ${MAX_OPTIONAL_QUANTS})`;
-            }
-            if (!popped.isLookaround) {
-              parent.branchActive = unionNullableCharSets(popped.entryActive, groupExit);
-            }
-          } else if (!popped.isLookaround) {
-            parent.branchActive = q.min === 0 ? popped.entryActive : groupExit;
+          if (!popped.isLookaround) {
+            parent.branchActive =
+              q.min === 0 ? unionNullableCharSets(popped.entryActive, popped.allChars) : cloneCharSet(popped.allChars);
           }
-          if (q.varLen || q.repeats) parent.hasVarQuant = true;
-          i = q.end - 1;
+        } else if (q.varLen) {
+          optionalCount++;
+          if (optionalCount > MAX_OPTIONAL_QUANTS) {
+            return `too many optional quantifiers (max ${MAX_OPTIONAL_QUANTS})`;
+          }
+          if (!popped.isLookaround) {
+            parent.branchActive = unionNullableCharSets(popped.entryActive, groupExit);
+          }
         } else if (!popped.isLookaround) {
-          parent.branchActive = groupExit;
+          parent.branchActive = q.min === 0 ? popped.entryActive : groupExit;
         }
+        if (q.varLen || q.repeats) parent.hasVarQuant = true;
+        i = q.end - 1;
+      } else if (!popped.isLookaround) {
+        parent.branchActive = groupExit;
       }
       continue;
     }
@@ -794,7 +843,7 @@ export function validateSafeEngraveRegex(pattern: string, ignoreCase = false): s
       // Zero-width anchors: do not consume characters and cannot act as barriers.
       continue;
     }
-    const atomCs = ch === '.' ? dotCharSet() : (() => {
+    const atomCs = ch === '.' ? dotCharSet(frame.dotAll) : (() => {
       const cs = emptyCharSet();
       addCodeToCharSet(cs, ch.charCodeAt(0), frame.ignoreCase);
       return cs;
@@ -803,6 +852,7 @@ export function validateSafeEngraveRegex(pattern: string, ignoreCase = false): s
     if (res.error) return res.error;
     i = res.nextIdx;
   }
+  if (stack.length !== 1) return 'invalid regular expression (unbalanced parentheses)';
   return null;
 }
 

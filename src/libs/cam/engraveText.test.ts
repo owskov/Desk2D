@@ -1514,6 +1514,32 @@ describe('flexible filename extraction rules, batch extra text, and placement ru
         { kind: 'replace', find: '[a-z]+[A-Z]+', replaceWith: 'X', regex: true, ignoreCase: true },
       ]).errors[0],
     ).toMatch(/overlapping/i);
+    // Fail-closed rejection of unsupported non-u escapes/syntax (\p, \P, \c, legacy octal, unbalanced/unterminated).
+    expect(validateSafeEngraveRegex('\\p{(a+)+}$')).not.toBeNull();
+    expect(validateSafeEngraveRegex('(\\p{1,})+$')).not.toBeNull();
+    expect(validateSafeEngraveRegex('[\\p{](a+)+}$')).not.toBeNull();
+    expect(validateSafeEngraveRegex('\\p{1,2}')).not.toBeNull();
+    expect(validateSafeEngraveRegex('\\P{L}')).not.toBeNull();
+    expect(validateSafeEngraveRegex('0+\\060+\\060+\\060+\\060+$')).not.toBeNull();
+    expect(validateSafeEngraveRegex('\\077')).not.toBeNull();
+    expect(validateSafeEngraveRegex('a+[\\141]+a+[\\141]+a+$')).not.toBeNull();
+    expect(validateSafeEngraveRegex('\\x10+[\\c0]+\\x10+[\\c0]+\\x10+$')).not.toBeNull();
+    expect(validateSafeEngraveRegex('\\cA')).not.toBeNull();
+    expect(validateSafeEngraveRegex('(\\u{1,2})+$')).not.toBeNull();
+    expect(validateSafeEngraveRegex('[abc')).not.toBeNull();
+    expect(validateSafeEngraveRegex('a)')).not.toBeNull();
+    expect(validateSafeEngraveRegex('(a')).not.toBeNull();
+    expect(validateSafeEngraveRegex('(?x:a)')).not.toBeNull();
+    // Exact non-u semantics for [\b] (0x08), standalone \0, scoped (?s:.), and disjoint \s/\S.
+    expect(validateSafeEngraveRegex('\\x08+[\\b]+')).not.toBeNull();
+    expect(validateSafeEngraveRegex('b+[\\b]+b+')).toBeNull();
+    expect(validateSafeEngraveRegex('\\0+\\x00+')).not.toBeNull();
+    expect(validateSafeEngraveRegex('0+\\0+0+')).toBeNull();
+    expect(validateSafeEngraveRegex('(?s:.)+\\n+')).not.toBeNull();
+    expect(validateSafeEngraveRegex('.+\\n+')).toBeNull();
+    expect(validateSafeEngraveRegex('^\\s*\\S+')).toBeNull();
+    expect(validateSafeEngraveRegex('\\s+\\S+')).toBeNull();
+    expect(validateSafeEngraveRegex('\\S+\\s+')).toBeNull();
     // Standard disjoint CAD filename regexes must be accepted without false positives.
     expect(validateSafeEngraveRegex('(\\d{2})$|(\\d{4})')).toBeNull();
     expect(validateSafeEngraveRegex('-rev\\d+$')).toBeNull();
@@ -1527,6 +1553,46 @@ describe('flexible filename extraction rules, batch extra text, and placement ru
     expect(validateSafeEngraveRegex('(?:rev)?\\d+')).toBeNull();
     expect(validateSafeEngraveRegex('(?<part>\\d+)')).toBeNull();
     expect(validateSafeEngraveRegex('a+(?:b|c)a+')).toBeNull();
+
+    // Exhaustive soundness check against native V8 RegExp: no supported atom pair may pass as disjoint
+    // if native RegExp matches any common character across ASCII 0..127 + Unicode samples.
+    const sampleChars = [
+      ...Array.from({ length: 128 }, (_, c) => String.fromCharCode(c)),
+      '\u00a0',
+      '\u2028',
+      'é',
+      'İ',
+      'Ω',
+    ];
+    const atoms = [
+      '\\d', '\\D', '\\w', '\\W', '\\s', '\\S', '.', '(?s:.)',
+      '[\\b]', '\\x08', '\\0', '\\t', '\\n', '\\r', '\\u0041',
+      'a', 'A', 'b', '[a-z]', '[A-Z]', '[^a-z]', '[0-9]',
+    ];
+    for (const ignoreCase of [false, true]) {
+      const flags = ignoreCase ? 'i' : '';
+      const matchedSets = atoms.map((atom) => {
+        const re = new RegExp(`^(?:${atom})$`, flags);
+        return new Set(sampleChars.filter((ch) => re.test(ch)));
+      });
+      for (let i = 0; i < atoms.length; i++) {
+        for (let j = 0; j < atoms.length; j++) {
+          let nativeOverlaps = false;
+          for (const ch of matchedSets[i]) {
+            if (matchedSets[j].has(ch)) {
+              nativeOverlaps = true;
+              break;
+            }
+          }
+          if (nativeOverlaps) {
+            expect(
+              validateSafeEngraveRegex(`${atoms[i]}+${atoms[j]}+`, ignoreCase),
+              `Expected overlap rejection for ${atoms[i]}+${atoms[j]}+ (i=${ignoreCase})`,
+            ).not.toBeNull();
+          }
+        }
+      }
+    }
 
     // Standard JS capture-substitution semantics ($<name>, $12 fallback) and Unicode case-insensitive literal replace.
     expect(
