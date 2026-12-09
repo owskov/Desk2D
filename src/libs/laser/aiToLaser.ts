@@ -384,7 +384,8 @@ function isArcFullCircle(a: ArcEntity): boolean {
 
 function ellipseCcwSweep(e: Extract<CadEntity, { type: 'ellipse' }>): number {
   if (e.startAngle === undefined || e.endAngle === undefined) return TWO_PI;
-  if (Math.abs(e.endAngle - e.startAngle) < 1e-12) return TWO_PI;
+  const rawDiff = Math.abs(e.endAngle - e.startAngle);
+  if (rawDiff < 1e-12 || rawDiff >= TWO_PI - 1e-12) return TWO_PI;
   let sweep = (e.endAngle - e.startAngle) % TWO_PI;
   if (sweep <= 1e-12) sweep += TWO_PI;
   return sweep;
@@ -533,6 +534,259 @@ function sampleNurbsAdaptive(e: SplineEntity, tolMm: number): { pts: Point2D[]; 
   return { pts: out, truncated };
 }
 
+/**
+ * Per-span error-bounded sampler for unweighted CV B-splines (`mode: 'cv'`).
+ * Sizes each knot span independently from its own control polygon (eliminating `diag / spans`
+ * underestimation on compound paths mixing huge curves with tiny spans), emits 1 segment for
+ * flat straight spans, keeps uniform per-span spacing for compact smooth bi-arc fitting, and
+ * adaptively refines any chord exceeding `tolMm * 0.45` (setting `truncated: true` if budget hits).
+ */
+function sampleCvSplinePerSpan(e: SplineEntity, tolMm: number): { pts: Point2D[]; truncated: boolean } {
+  const controlPoints = e.points;
+  const n = controlPoints.length;
+  if (n < 2) return { pts: controlPoints.map((p) => ({ x: p.x, y: p.y })), truncated: false };
+  const p = Math.max(1, Math.min(Math.round(e.degree ?? 3), n - 1));
+  const hasKnots = Boolean(e.knots && e.knots.length >= n + p + 1);
+  let ptsIn = controlPoints;
+  let K: number[];
+  let m = n;
+  if (hasKnots && e.knots) {
+    K = e.knots.slice(0, n + p + 1);
+  } else if (e.closed && n >= 3) {
+    let baseCount = n;
+    if (dist(controlPoints[0], controlPoints[n - 1]) < 1e-9) baseCount = n - 1;
+    const basePts = controlPoints.slice(0, baseCount);
+    const pClosed = Math.max(1, Math.min(p, baseCount - 1));
+    ptsIn = [...basePts, ...basePts.slice(0, pClosed)];
+    m = ptsIn.length;
+    K = [];
+    for (let i = 0; i <= m + pClosed; i++) K.push(i);
+  } else {
+    K = [];
+    const interior = n - p;
+    for (let i = 0; i <= p; i++) K.push(0);
+    for (let i = 1; i < interior; i++) K.push(i);
+    for (let i = 0; i <= p; i++) K.push(Math.max(1, interior));
+  }
+
+  const degEff = Math.min(p, Math.max(1, K.length - m - 1));
+  const dxBuf = new Float64Array(degEff + 1);
+  const dyBuf = new Float64Array(degEff + 1);
+  const evalBspline = (span: number, u: number): Point2D => {
+    for (let j = 0; j <= degEff; j++) {
+      const idx = Math.max(0, Math.min(m - 1, j + span - degEff));
+      dxBuf[j] = ptsIn[idx].x;
+      dyBuf[j] = ptsIn[idx].y;
+    }
+    for (let r = 1; r <= degEff; r++) {
+      for (let j = degEff; j >= r; j--) {
+        const left = K[j + span - degEff];
+        const right = K[j + 1 + span - r];
+        const denom = right - left;
+        const alpha = Math.abs(denom) > 1e-15 ? (u - left) / denom : 0;
+        const oma = 1 - alpha;
+        dxBuf[j] = dxBuf[j - 1] * oma + dxBuf[j] * alpha;
+        dyBuf[j] = dyBuf[j - 1] * oma + dyBuf[j] * alpha;
+      }
+    }
+    return { x: dxBuf[degEff], y: dyBuf[degEff] };
+  };
+
+  let activeSpans = 0;
+  for (let span = degEff; span < m; span++) {
+    if (K[span + 1] > K[span] + 1e-12) activeSpans++;
+  }
+  const targetErr = Math.max(1e-4, tolMm * 0.45);
+  const baseSteps = tolMm <= 0.02 ? 16 : tolMm <= 0.05 ? 12 : 8;
+  const maxPts = Math.min(65_536, Math.max(4096, activeSpans * 512));
+  const out: Point2D[] = [];
+  let started = false;
+  let truncated = false;
+
+  const emitChord = (span: number, uA: number, pA: Point2D, uB: number, pB: Point2D, depth: number) => {
+    const uM = (uA + uB) * 0.5;
+    const pM = evalBspline(span, uM);
+    const uQ1 = uA + (uB - uA) * 0.25;
+    const pQ1 = evalBspline(span, uQ1);
+    const uQ3 = uA + (uB - uA) * 0.75;
+    const pQ3 = evalBspline(span, uQ3);
+    const err = Math.max(
+      pointToSegDist(pM, pA, pB).d,
+      pointToSegDist(pQ1, pA, pB).d,
+      pointToSegDist(pQ3, pA, pB).d,
+    );
+    if (err > targetErr) {
+      if (out.length >= maxPts || depth >= 18 || uB - uA <= 1e-12) {
+        truncated = true;
+        out.push(pB);
+        return;
+      }
+      emitChord(span, uA, pA, uM, pM, depth + 1);
+      emitChord(span, uM, pM, uB, pB, depth + 1);
+    } else {
+      out.push(pB);
+    }
+  };
+
+  for (let span = degEff; span < m; span++) {
+    const u0 = K[span];
+    const u1 = K[span + 1];
+    if (!(u1 > u0 + 1e-12)) continue;
+    const p0 = evalBspline(span, u0);
+    const p1 = evalBspline(span, u1);
+    if (!started) {
+      out.push(p0);
+      started = true;
+    }
+
+    // Measure this span's own control polygon flatness and second-difference bound
+    let maxSecDiff = 0;
+    let spanFlatErr = 0;
+    const cFirst = ptsIn[Math.max(0, Math.min(m - 1, span - degEff))];
+    const cLast = ptsIn[Math.max(0, Math.min(m - 1, span))];
+    for (let j = 1; j < degEff; j++) {
+      const prev = ptsIn[Math.max(0, Math.min(m - 1, j - 1 + span - degEff))];
+      const cur = ptsIn[Math.max(0, Math.min(m - 1, j + span - degEff))];
+      const next = ptsIn[Math.max(0, Math.min(m - 1, j + 1 + span - degEff))];
+      const sdx = prev.x - 2 * cur.x + next.x;
+      const sdy = prev.y - 2 * cur.y + next.y;
+      const sd = Math.hypot(sdx, sdy);
+      if (sd > maxSecDiff) maxSecDiff = sd;
+      const fErr = pointToSegDist(cur, cFirst, cLast).d;
+      if (fErr > spanFlatErr) spanFlatErr = fErr;
+    }
+
+    // Monotonic flat/straight span shortcut: 1 segment instead of wasting points on straight spans
+    if (degEff === 1 || spanFlatErr <= Math.min(targetErr * 0.25, 1e-4)) {
+      const pM = evalBspline(span, (u0 + u1) * 0.5);
+      const pQ1 = evalBspline(span, u0 + (u1 - u0) * 0.25);
+      const pQ3 = evalBspline(span, u0 + (u1 - u0) * 0.75);
+      const flatChordErr = Math.max(
+        pointToSegDist(pM, p0, p1).d,
+        pointToSegDist(pQ1, p0, p1).d,
+        pointToSegDist(pQ3, p0, p1).d,
+      );
+      const polyPath = dist(p0, pQ1) + dist(pQ1, pM) + dist(pM, pQ3) + dist(pQ3, p1);
+      if (flatChordErr <= targetErr * 0.25 && polyPath <= dist(p0, p1) + targetErr * 0.25) {
+        out.push(p1);
+        continue;
+      }
+    }
+
+    const secBound = degEff >= 2 ? ((degEff * (degEff - 1)) / 8) * maxSecDiff : 0;
+    const nFromSec = secBound > 0 ? Math.ceil(Math.sqrt(secBound / targetErr)) : 0;
+    const nSpan = Math.min(1024, Math.max(baseSteps, nFromSec));
+
+    let prevU = u0;
+    let prevP = p0;
+    for (let s = 1; s <= nSpan; s++) {
+      const nextU = s === nSpan ? u1 : u0 + ((u1 - u0) * s) / nSpan;
+      const nextP = s === nSpan ? p1 : evalBspline(span, nextU);
+      emitChord(span, prevU, prevP, nextU, nextP, 0);
+      prevU = nextU;
+      prevP = nextP;
+    }
+  }
+  return { pts: out, truncated };
+}
+
+/**
+ * Per-span error-bounded sampler for centripetal Catmull-Rom fit splines (`mode: 'fit'`).
+ * Matches `sampleSpline` identically while sizing each span from its own length & curvature.
+ */
+function sampleFitSplinePerSpan(e: SplineEntity, tolMm: number): { pts: Point2D[]; truncated: boolean } {
+  const points = e.points;
+  const n = points.length;
+  if (n < 2) return { pts: points.map((p) => ({ x: p.x, y: p.y })), truncated: false };
+  if (n === 2) return { pts: [{ x: points[0].x, y: points[0].y }, { x: points[1].x, y: points[1].y }], truncated: false };
+
+  const closed = Boolean(e.closed);
+  const totalSpans = closed ? n : n - 1;
+  const alpha = 0.5;
+  const targetErr = Math.max(1e-4, tolMm * 0.45);
+  const baseSteps = tolMm <= 0.02 ? 16 : tolMm <= 0.05 ? 12 : 8;
+  const maxPts = Math.min(65_536, Math.max(4096, totalSpans * 512));
+
+  const getP = (idx: number): Point2D => {
+    if (closed) return points[((idx % n) + n) % n];
+    if (idx < 0) return { x: 2 * points[0].x - points[1].x, y: 2 * points[0].y - points[1].y };
+    if (idx >= n) return { x: 2 * points[n - 1].x - points[n - 2].x, y: 2 * points[n - 1].y - points[n - 2].y };
+    return points[idx];
+  };
+
+  const interpCR = (a: Point2D, b: Point2D, ta: number, tb: number, t: number): Point2D => {
+    const denom = tb - ta;
+    if (Math.abs(denom) < 1e-12) return a;
+    const u = (t - ta) / denom;
+    return { x: a.x + (b.x - a.x) * u, y: a.y + (b.y - a.y) * u };
+  };
+
+  const out: Point2D[] = [{ x: points[0].x, y: points[0].y }];
+  let truncated = false;
+
+  for (let i = 0; i < totalSpans; i++) {
+    const p0 = getP(i - 1);
+    const p1 = getP(i);
+    const p2 = getP(i + 1);
+    const p3 = getP(i + 2);
+
+    const d01 = Math.max(dist(p0, p1), 1e-4);
+    const d12 = Math.max(dist(p1, p2), 1e-4);
+    const d23 = Math.max(dist(p2, p3), 1e-4);
+
+    const t0 = 0;
+    const t1 = t0 + Math.pow(d01, alpha);
+    const t2 = t1 + Math.pow(d12, alpha);
+    const t3 = t2 + Math.pow(d23, alpha);
+
+    const evalFit = (t: number): Point2D => {
+      const A1 = interpCR(p0, p1, t0, t1, t);
+      const A2 = interpCR(p1, p2, t1, t2, t);
+      const A3 = interpCR(p2, p3, t2, t3, t);
+      const B1 = interpCR(A1, A2, t0, t2, t);
+      const B2 = interpCR(A2, A3, t1, t3, t);
+      return interpCR(B1, B2, t1, t2, t);
+    };
+
+    const emitChord = (tA: number, ptA: Point2D, tB: number, ptB: Point2D, depth: number) => {
+      const tM = (tA + tB) * 0.5;
+      const ptM = evalFit(tM);
+      const tQ1 = tA + (tB - tA) * 0.25;
+      const ptQ1 = evalFit(tQ1);
+      const tQ3 = tA + (tB - tA) * 0.75;
+      const ptQ3 = evalFit(tQ3);
+      const err = Math.max(
+        pointToSegDist(ptM, ptA, ptB).d,
+        pointToSegDist(ptQ1, ptA, ptB).d,
+        pointToSegDist(ptQ3, ptA, ptB).d,
+      );
+      if (err > targetErr) {
+        if (out.length >= maxPts || depth >= 18 || tB - tA <= 1e-12) {
+          truncated = true;
+          out.push(ptB);
+          return;
+        }
+        emitChord(tA, ptA, tM, ptM, depth + 1);
+        emitChord(tM, ptM, tB, ptB, depth + 1);
+      } else {
+        out.push(ptB);
+      }
+    };
+
+    const nSpan = Math.min(512, Math.max(baseSteps, Math.ceil(Math.sqrt(d12 / Math.max(tolMm, 0.002)) * 2.5)));
+    let prevT = t1;
+    let prevP = { x: p1.x, y: p1.y };
+    for (let s = 1; s <= nSpan; s++) {
+      const nextT = s === nSpan ? t2 : t1 + ((t2 - t1) * s) / nSpan;
+      const nextP = s === nSpan ? { x: p2.x, y: p2.y } : evalFit(nextT);
+      emitChord(prevT, prevP, nextT, nextP, 0);
+      prevT = nextT;
+      prevP = nextP;
+    }
+  }
+  return { pts: out, truncated };
+}
+
 function bulgeArcPoints(p1: Point2D, p2: Point2D, bulge: number, tolMm: number): Point2D[] {
   const chord = dist(p1, p2);
   if (!bulge || chord < 1e-9) return [p1, p2];
@@ -620,13 +874,16 @@ function sampleEntityPoints(
     case 'ellipse': {
       const maxR = Math.max(e.rx, e.ry, 1);
       const sweep = ellipseCcwSweep(e);
-      const ratio = Math.min(0.5, Math.max(1e-7, tolMm / Math.max(maxR, tolMm * 2)));
-      const dTheta = 2 * Math.acos(1 - ratio);
-      const steps = Math.max(32, Math.min(2048, Math.ceil(sweep / Math.max(dTheta, 0.002))));
+      const ratio = Math.min(0.5, Math.max(1e-9, tolMm / Math.max(maxR, tolMm * 2)));
+      const dTheta = Math.max(1e-5, 2 * Math.acos(1 - ratio));
+      const MAX_ELLIPSE_STEPS = 16_384;
+      const reqSteps = Math.max(32, Math.ceil(sweep / dTheta));
+      const truncated = reqSteps > MAX_ELLIPSE_STEPS;
+      const steps = Math.min(MAX_ELLIPSE_STEPS, reqSteps);
       const pts = getCachedEllipsePoints(e, steps).map((p) => ({ x: p.x, y: p.y }));
       const closed = isEllipseFullCircle(e);
       if (closed && pts.length > 3 && samePt(pts[0], pts[pts.length - 1], 1e-6)) pts.pop();
-      return { pts, closed };
+      return { pts, closed, truncated };
     }
     case 'spline': {
       if (e.points.length < 2) return { pts: [], closed: false };
@@ -636,36 +893,15 @@ function sampleEntityPoints(
           e.weights.length >= e.points.length &&
           e.weights.some((w) => Number.isFinite(w) && w > 1e-12 && Math.abs(w - 1) > 1e-6),
       );
-      if (hasNonUnitWeights) {
-        const res = sampleNurbsAdaptive(e, tolMm);
-        const pts = res.pts;
-        const closed = Boolean(e.closed) || (pts.length >= 3 && samePt(pts[0], pts[pts.length - 1], 1e-3));
-        if (closed && pts.length > 3 && samePt(pts[0], pts[pts.length - 1], 1e-3)) pts.pop();
-        return { pts, closed, truncated: res.truncated };
-      }
-      // Adapt unweighted spline sampling density to span size vs `tolMm` without premature 128-seg cap,
-      // keeping uniform per-span spacing for compact smooth bi-arc fitting while falling back to adaptive
-      // Cox–de Boor subdivision if a gigantic span requires > 2048 steps!
-      const bb = bboxOfPts(e.points);
-      const diag = bb ? Math.hypot(bb.maxX - bb.minX, bb.maxY - bb.minY) : 0;
-      const spans = Math.max(1, Math.ceil((e.points.length - 1) / Math.max(1, e.degree ?? 3)));
-      const estSpanLen = diag / spans;
-      const baseSteps = tolMm <= 0.02 ? 16 : tolMm <= 0.05 ? 12 : 8;
-      const adaptiveSteps =
-        estSpanLen > 0 ? Math.ceil(Math.sqrt(estSpanLen / Math.max(tolMm, 0.002)) * 2.5) : baseSteps;
-      if (e.mode === 'cv' && adaptiveSteps > 2048) {
-        const res = sampleNurbsAdaptive(e, tolMm);
-        const pts = res.pts;
-        const closed = Boolean(e.closed) || (pts.length >= 3 && samePt(pts[0], pts[pts.length - 1], 1e-3));
-        if (closed && pts.length > 3 && samePt(pts[0], pts[pts.length - 1], 1e-3)) pts.pop();
-        return { pts, closed, truncated: res.truncated };
-      }
-      const segsPerSpan = Math.min(2048, Math.max(baseSteps, adaptiveSteps));
-      const raw = getCachedSplinePoints(e, segsPerSpan);
-      const pts = raw.map((p) => ({ x: p.x, y: p.y }));
+      const res = hasNonUnitWeights
+        ? sampleNurbsAdaptive(e, tolMm)
+        : e.mode === 'cv'
+          ? sampleCvSplinePerSpan(e, tolMm)
+          : sampleFitSplinePerSpan(e, tolMm);
+      const pts = res.pts;
       const closed = Boolean(e.closed) || (pts.length >= 3 && samePt(pts[0], pts[pts.length - 1], 1e-3));
       if (closed && pts.length > 3 && samePt(pts[0], pts[pts.length - 1], 1e-3)) pts.pop();
-      return { pts, closed };
+      return { pts, closed, truncated: res.truncated };
     }
     default:
       return { pts: [], closed: false };
@@ -1469,7 +1705,7 @@ function tryFitArcSubrange(
     prevAng = ang;
     if (Math.abs(totalSweep) > Math.PI * 0.85) return null;
   }
-  if (Math.abs(totalSweep) < 0.02) return null;
+  if (Math.abs(totalSweep) < 0.001) return null;
 
   // Verify endpoint tangency: first & last chords must be nearly perpendicular to their radii (< ~18 deg)
   const checkEndTangent = (pEnd: Point2D, pAdj: Point2D, dirSign: number): boolean => {
@@ -3309,6 +3545,34 @@ function entityToPreviewD(e: CadEntity, tolMm = 0.08): string {
       }
       return e.closed ? `${d}Z` : d;
     }
+    case 'ellipse': {
+      if (e.rx <= 1e-6 || e.ry <= 1e-6) return '';
+      const cosR = Math.cos(e.rotation);
+      const sinR = Math.sin(e.rotation);
+      const rotDeg = (e.rotation * 180) / Math.PI;
+      const ptAt = (t: number): Point2D => {
+        const lx = e.rx * Math.cos(t);
+        const ly = e.ry * Math.sin(t);
+        return {
+          x: e.center.x + lx * cosR - ly * sinR,
+          y: e.center.y + lx * sinR + ly * cosR,
+        };
+      };
+      if (isEllipseFullCircle(e)) {
+        const p0 = ptAt(0);
+        const p1 = ptAt(Math.PI);
+        return `M${fmtSvg(p0.x)} ${fmtSvg(p0.y)}A${fmtSvg(e.rx)} ${fmtSvg(e.ry)} ${fmtSvg(rotDeg)} 1 1 ${fmtSvg(p1.x)} ${fmtSvg(p1.y)}A${fmtSvg(e.rx)} ${fmtSvg(e.ry)} ${fmtSvg(rotDeg)} 1 1 ${fmtSvg(p0.x)} ${fmtSvg(p0.y)}Z`;
+      }
+      const s = e.startAngle ?? 0;
+      const sweep = ellipseCcwSweep(e);
+      const pStart = ptAt(s);
+      const pEnd = ptAt(s + sweep);
+      if (sweep > Math.PI) {
+        const pMid = ptAt(s + sweep * 0.5);
+        return `M${fmtSvg(pStart.x)} ${fmtSvg(pStart.y)}A${fmtSvg(e.rx)} ${fmtSvg(e.ry)} ${fmtSvg(rotDeg)} 0 1 ${fmtSvg(pMid.x)} ${fmtSvg(pMid.y)}A${fmtSvg(e.rx)} ${fmtSvg(e.ry)} ${fmtSvg(rotDeg)} 0 1 ${fmtSvg(pEnd.x)} ${fmtSvg(pEnd.y)}`;
+      }
+      return `M${fmtSvg(pStart.x)} ${fmtSvg(pStart.y)}A${fmtSvg(e.rx)} ${fmtSvg(e.ry)} ${fmtSvg(rotDeg)} 0 1 ${fmtSvg(pEnd.x)} ${fmtSvg(pEnd.y)}`;
+    }
     default: {
       const sampled = sampleEntityPoints(e, tolMm);
       if (sampled.pts.length < 2) return '';
@@ -3836,31 +4100,72 @@ export function prepareAiForLaser(
       pts: Point2D[];
       closed: boolean;
       bbox: BBox | null;
+      bbDiag: number;
       ownerOpenIdx: number;
       len: number;
       isCurved: boolean;
+      isBezierHost: boolean;
     }> = [];
     for (const c of cutClosed) {
       const s = sampleEntityPoints(c.entity, covSampleTol);
+      const hasBulge = c.entity.type === 'polyline' && c.entity.vertices.some((v) => Boolean(v.bulge && Math.abs(v.bulge) > 1e-6));
+      const isBezierHost = c.entity.type === 'spline' || (c.entity.type === 'polyline' && !hasBulge && s.pts.length >= 12);
       const isCurved =
-        c.entity.type === 'spline' ||
+        isBezierHost ||
         c.entity.type === 'circle' ||
         c.entity.type === 'arc' ||
         c.entity.type === 'ellipse' ||
-        (c.entity.type === 'polyline' && s.pts.length >= 12);
-      boundaryPaths.push({ pts: s.pts, closed: true, bbox: bboxOfPts(s.pts), ownerOpenIdx: -1, len: Infinity, isCurved });
+        hasBulge;
+      const bb = bboxOfPts(s.pts);
+      const bbDiag = bb ? Math.hypot(bb.maxX - bb.minX, bb.maxY - bb.minY) : 0;
+      boundaryPaths.push({ pts: s.pts, closed: true, bbox: bb, bbDiag, ownerOpenIdx: -1, len: Infinity, isCurved, isBezierHost });
     }
     const openSampled = cutOpen.map((o, idx) => {
-      const s = sampleEntityPoints(o.entity, covSampleTol);
-      const len = polylinePerimeter(s.pts, false);
-      const bb = bboxOfPts(s.pts);
+      let pts: Point2D[];
+      let segKinds: Array<'straight' | 'exact-curve' | 'spline'>;
+      let hasBulge = false;
+      if (o.entity.type === 'polyline') {
+        const v = o.entity.vertices;
+        pts = [];
+        segKinds = [];
+        for (let i = 0; i < v.length - 1; i++) {
+          const a = v[i];
+          const b = v[i + 1];
+          if (a.bulge && Math.abs(a.bulge) > 1e-6) {
+            hasBulge = true;
+            const arcPts = bulgeArcPoints(a, b, a.bulge, covSampleTol);
+            for (let k = 0; k < arcPts.length - 1; k++) {
+              pts.push(arcPts[k]);
+              segKinds.push('exact-curve');
+            }
+          } else {
+            pts.push({ x: a.x, y: a.y });
+            segKinds.push('straight');
+          }
+        }
+        if (v.length > 0) pts.push({ x: v[v.length - 1].x, y: v[v.length - 1].y });
+      } else {
+        const s = sampleEntityPoints(o.entity, covSampleTol);
+        pts = s.pts;
+        const kind: 'straight' | 'exact-curve' | 'spline' =
+          o.entity.type === 'spline'
+            ? 'spline'
+            : o.entity.type === 'arc' || o.entity.type === 'ellipse'
+              ? 'exact-curve'
+              : 'straight';
+        segKinds = new Array(Math.max(0, pts.length - 1)).fill(kind);
+      }
+      const len = polylinePerimeter(pts, false);
+      const bb = bboxOfPts(pts);
+      const bbDiag = bb ? Math.hypot(bb.maxX - bb.minX, bb.maxY - bb.minY) : 0;
+      const isBezierHost = o.entity.type === 'spline' || (o.entity.type === 'polyline' && !hasBulge && pts.length >= 12);
       const isCurved =
-        o.entity.type === 'spline' ||
+        isBezierHost ||
         o.entity.type === 'arc' ||
         o.entity.type === 'ellipse' ||
-        (o.entity.type === 'polyline' && s.pts.length >= 12);
-      boundaryPaths.push({ pts: s.pts, closed: false, bbox: bb, ownerOpenIdx: idx, len, isCurved });
-      return { pts: s.pts, len, bbox: bb };
+        hasBulge;
+      boundaryPaths.push({ pts, closed: false, bbox: bb, bbDiag, ownerOpenIdx: idx, len, isCurved, isBezierHost });
+      return { pts, segKinds, len, bbox: bb, bbDiag };
     });
     const droppedOpen = new Uint8Array(cutOpen.length);
     const isSegCovered = (
@@ -3868,15 +4173,26 @@ export function prepareAiForLaser(
       q: Point2D,
       selfOpenIdx: number,
       selfLen: number,
-      baseTol = 0.05,
-      curvedHostTol = baseTol,
+      segKind: 'straight' | 'exact-curve' | 'spline',
+      selfBbDiag: number,
     ): boolean => {
       const segLen = Math.hypot(q.x - p.x, q.y - p.y);
-      const maxTol = Math.max(baseTol, curvedHostTol);
+      const maxTol = segKind === 'straight' ? 0.05 : 0.1;
       const minX = Math.min(p.x, q.x) - maxTol;
       const maxX = Math.max(p.x, q.x) + maxTol;
       const minY = Math.min(p.y, q.y) - maxTol;
       const maxY = Math.max(p.y, q.y) + maxTol;
+      // Apply the Bezier circle-approximation allowance (up to 0.10 mm) ONLY when at least one side
+      // is a Bezier/spline representation and the other is curved — keeping exact native Circle/Arc/Ellipse
+      // comparisons strictly at 0.05 mm so distinct 0.08 mm offset native arcs are NEVER deleted!
+      const tolForHost = (bp: typeof boundaryPaths[number]): number => {
+        const allowBez =
+          (segKind === 'spline' && bp.isCurved) ||
+          (segKind === 'exact-curve' && bp.isBezierHost);
+        return allowBez
+          ? Math.max(0.05, Math.min(0.1, Math.max(selfBbDiag, bp.bbDiag) * 0.00025))
+          : 0.05;
+      };
       const eligible = (bp: typeof boundaryPaths[number]): boolean => {
         if (!bp.bbox || bp.bbox.maxX < minX || bp.bbox.minX > maxX || bp.bbox.maxY < minY || bp.bbox.minY > maxY) return false;
         if (bp.ownerOpenIdx === selfOpenIdx) return false;
@@ -3892,7 +4208,7 @@ export function prepareAiForLaser(
       if (segLen <= 1e-5) {
         for (const bp of boundaryPaths) {
           if (!eligible(bp)) continue;
-          const tol = bp.isCurved ? curvedHostTol : baseTol;
+          const tol = tolForHost(bp);
           const n = bp.pts.length;
           const segCount = bp.closed ? n : n - 1;
           for (let k = 0; k < segCount; k++) {
@@ -3906,7 +4222,7 @@ export function prepareAiForLaser(
       const intervals: Array<[number, number]> = [];
       for (const bp of boundaryPaths) {
         if (!eligible(bp)) continue;
-        const tol = bp.isCurved ? curvedHostTol : baseTol;
+        const tol = tolForHost(bp);
         const n = bp.pts.length;
         const segCount = bp.closed ? n : n - 1;
         for (let k = 0; k < segCount; k++) {
@@ -3958,19 +4274,11 @@ export function prepareAiForLaser(
       (a, b) => openSampled[a].len - openSampled[b].len || b - a,
     );
     for (const oi of evalOrder) {
-      const item = cutOpen[oi];
-      const { pts, len, bbox } = openSampled[oi];
+      const { pts, segKinds, len, bbDiag } = openSampled[oi];
       if (pts.length >= 2) {
-        // Symmetrically allow up to `0.0003 * bboxDiag` (capped at 0.10 mm) for cubic-Bezier quarter-circle
-        // approximation error (`0.027% * R`) whether the open duplicate is a spline OR a native arc lying on a
-        // curved spline/polyline host, while keeping straight line-vs-line tolerances strictly at 0.05 mm!
-        const bbDiag = bbox ? Math.hypot(bbox.maxX - bbox.minX, bbox.maxY - bbox.minY) : 0;
-        const bezTol = Math.max(0.05, Math.min(0.1, bbDiag * 0.0003));
-        const baseTol = item.entity.type === 'spline' ? bezTol : 0.05;
-        const curvedHostTol = item.entity.type === 'spline' || item.entity.type === 'arc' ? bezTol : 0.05;
         let allCovered = true;
         for (let k = 0; k < pts.length - 1; k++) {
-          if (!isSegCovered(pts[k], pts[k + 1], oi, len, baseTol, curvedHostTol)) {
+          if (!isSegCovered(pts[k], pts[k + 1], oi, len, segKinds[k] ?? 'straight', bbDiag)) {
             allCovered = false;
             break;
           }
@@ -4160,18 +4468,29 @@ export function prepareAiForLaser(
     engraveItems = dedupeList(engraveItems, (x) => x);
   }
 
+  // Reject degenerate zero-area / sub-kerf chord-discretization pinch slivers from 2D Boolean ops
+  const isValidBooleanLoop = (loop: readonly Point2D[]): boolean => {
+    if (loop.length < 3) return false;
+    const area = Math.abs(polygonSignedArea(loop));
+    if (area < 1e-3) return false;
+    if (area < 0.02) {
+      const perim = polylinePerimeter(loop, true);
+      if (perim > 1e-9 && (2 * area) / perim < 0.05) return false;
+    }
+    return true;
+  };
+
   // 6. Self-Intersection Repair on closed CUT contours
   let selfIntersectionsRepaired = 0;
   if (options.repairSelfIntersections && cutClosed.length > 0) {
     const repaired: Array<{ entity: CadEntity; sourceLayer: string }> = [];
     for (const item of cutClosed) {
-      const s = sampleEntityPoints(item.entity, sampleTol);
+      const s = sampleEntityPoints(item.entity, Math.min(0.01, sampleTol * 0.5));
       if (s.closed && s.pts.length >= 3 && hasSelfIntersection(s.pts, true)) {
-        const fixedLoops = booleanLoops2D([s.pts], [], 'union');
+        const fixedLoops = booleanLoops2D([s.pts], [], 'union').filter(isValidBooleanLoop);
         if (fixedLoops.length > 0) {
           selfIntersectionsRepaired++;
           for (const loop of fixedLoops) {
-            if (loop.length < 3) continue;
             repaired.push({
               sourceLayer: item.sourceLayer,
               entity: {
@@ -4254,11 +4573,11 @@ export function prepareAiForLaser(
           const next = booleanLoops2D(acc, [loopData[cluster[k]].pts], 'union');
           if (next.length > 0) acc = next;
         }
-        if (acc.length > 0) {
+        const validAcc = acc.filter(isValidBooleanLoop);
+        if (validAcc.length > 0) {
           mergedOverlapGroups++;
           const baseItem = loopData[cluster[0]].item;
-          for (const loop of acc) {
-            if (loop.length < 3) continue;
+          for (const loop of validAcc) {
             merged.push({
               sourceLayer: baseItem.sourceLayer,
               entity: {
@@ -4394,6 +4713,7 @@ export function prepareAiForLaser(
               bridgedLoops = booleanLoops2D(bridgedLoops, [br], 'subtract');
               if (bridgedLoops.length === 0) break;
             }
+            bridgedLoops = bridgedLoops.filter(isValidBooleanLoop);
             if (bridgedLoops.length > 0) {
               // Verify actual physical neck width across ALL placed bridges (both 1-bridge C-cutouts
               // and 2+-bridge split cutouts) against requested bridgeWidthMm.
@@ -4561,6 +4881,24 @@ export function prepareAiForLaser(
     arcsFitted += r.arcsFitted;
     if (r.samplingTruncated) curveSamplingTruncated = true;
     optEngrave.push(styleEntityForRole(r.entity, 'engrave'));
+  }
+
+  // When `exact` curve mode targets a format that must discretize splines/ellipses at export time
+  // (DXF R12 for splines/ellipses; SVG for splines), verify sampling budgets up-front so truncation blocks `ready`.
+  if (options.curveMode === 'exact' && options.outputFormat !== 'dxf-r2000') {
+    const expTol =
+      options.outputFormat === 'dxf-r12'
+        ? Math.min(0.01, Math.max(0.005, options.curveToleranceMm) * 0.25)
+        : Math.max(0.002, options.curveToleranceMm * 0.5);
+    const checkExportSampling = (e: CadEntity) => {
+      if (e.type === 'spline' || (e.type === 'ellipse' && options.outputFormat === 'dxf-r12')) {
+        if (sampleEntityPoints(e, expTol).truncated) curveSamplingTruncated = true;
+      }
+    };
+    for (const c of optCutClosed) checkExportSampling(c.entity);
+    for (const c of optCutOpen) checkExportSampling(c);
+    for (const s of optScore) checkExportSampling(s);
+    for (const g of optEngrave) checkExportSampling(g);
   }
 
   // 10. Compute exact final output bounds (`cutBBox` for Fit Cut preview, `allOutBBox` for 1:1 SVG export & dimensions)
@@ -5225,7 +5563,7 @@ export function writeAiLaserSvg(result: AiLaserResult, name = 'laser_ready'): st
   const renderGroup = (id: string, stroke: string, entities: readonly CadEntity[]): string => {
     if (entities.length === 0) return '';
     const paths = entities
-      .map((e) => entityToPreviewD(e, Math.max(0.005, result.options.curveToleranceMm)))
+      .map((e) => entityToPreviewD(e, Math.max(0.002, result.options.curveToleranceMm * 0.5)))
       .filter(Boolean)
       .map((d) => `    <path d="${d}" />`)
       .join('\n');
