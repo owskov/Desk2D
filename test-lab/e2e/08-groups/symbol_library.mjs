@@ -546,8 +546,20 @@ export default {
         await clickWorld(500, 0);
         await clickWorld(500, 300);
         doc = await getActiveDoc(page);
+        const cavJambs = doc.entities.filter((e) => e.type === 'line' && e.wallJamb);
+        assert(cavJambs.length === 2, `Expected 2 cavity jambs, got ${cavJambs.length}`);
+        const [cavLeft, cavRight] = cavJambs.map((j) => j.p1.x).sort((a, b) => a - b);
         const midLines = doc.entities.filter((e) => e.type === 'line' && !e.wallJamb && near(e.p1.y, 150, 1e-6) && near(e.p2.y, 150, 1e-6));
         assert(midLines.length === 2, `Cavity middle line should be split into 2 pieces, got ${midLines.length}`);
+        assert(
+          midLines.every((m) => Math.max(m.p1.x, m.p2.x) <= cavLeft + 0.01 || Math.min(m.p1.x, m.p2.x) >= cavRight - 0.01),
+          'Cavity middle line still crosses inside the door opening',
+        );
+        const midEnds = midLines.flatMap((m) => [m.p1.x, m.p2.x]);
+        assert(
+          midEnds.some((x) => near(x, cavLeft, 0.01)) && midEnds.some((x) => near(x, cavRight, 0.01)),
+          `Cavity middle line endpoints do not meet jambs (${cavLeft}, ${cavRight})`,
+        );
         // 2) Double-line wall with worktop 600 mm away: 1-click cuts wall and leaves y=2000 untouched
         { const p = onArc(dWork); await clickWorld(p.x, p.y); }
         doc = await getActiveDoc(page);

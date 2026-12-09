@@ -552,26 +552,23 @@ export function handleSymbolDomainPoint(
       }
       const pickedIns =
         (pickBestEntity(doc, worldPt, pickTol, (e) => isOpeningSymbol(doc, e)) as InsertEntity | null) ?? openingSymbolAround(doc, worldPt);
-      // A wall click right next to a non-door symbol (socket, sofa, label …) picks the wall when the wall is closer,
-      // whereas a click directly on or inside a door/window overlapping a wall prioritizes the door/window.
-      const nearestInsert = pickedIns ?? pickBestEntity(doc, worldPt, pickTol, (e) => e.type === 'insert');
+      if (pickedIns && isInsertInLineWallOpening(doc, pickedIns.id)) {
+        return { nextState: state, logs: ['WALLOPENING: This door/window already has its opening — click another door or window.'] };
+      }
+      if (pickedIns) {
+        const auto = findNearbyMlineWall(doc, insertCenter(pickedIns, doc)) ?? findNearbyLineWall(doc, insertCenter(pickedIns, doc), new Set([pickedIns.id]));
+        if (auto) return runWallCut(doc, auto, pickedIns.id, count, undefined, undefined, true);
+        return {
+          nextState: wallOpeningState(count, 'WALLOPENING: No wall near this door/window — now click the wall to cut:', { step: 1, mode: 'WALL', entityIds: [pickedIns.id] }),
+        };
+      }
+      // A wall click right next to a non-door symbol (socket, sofa, label …) picks the wall when the wall is closer
+      const nearestInsert = pickBestEntity(doc, worldPt, pickTol, (e) => e.type === 'insert');
       const wallHit = pickBestEntity(doc, worldPt, pickTol, (e) => isWallCandidate(e, doc));
       const wallFirst =
-        !pickedIns &&
         wallHit &&
         nearestInsert &&
         entityDistanceToPoint(wallHit, worldPt, doc) < entityDistanceToPoint(nearestInsert, worldPt, doc) - 1e-9;
-      const ins = wallFirst ? null : pickedIns;
-      if (ins && isInsertInLineWallOpening(doc, ins.id)) {
-        return { nextState: state, logs: ['WALLOPENING: This door/window already has its opening — click another door or window.'] };
-      }
-      if (ins) {
-        const auto = findNearbyMlineWall(doc, insertCenter(ins, doc)) ?? findNearbyLineWall(doc, insertCenter(ins, doc), new Set([ins.id]));
-        if (auto) return runWallCut(doc, auto, ins.id, count, undefined, undefined, true);
-        return {
-          nextState: wallOpeningState(count, 'WALLOPENING: No wall near this door/window — now click the wall to cut:', { step: 1, mode: 'WALL', entityIds: [ins.id] }),
-        };
-      }
       if (nearestInsert && !wallFirst) {
         return { nextState: state, logs: ['WALLOPENING: That is not a door or window — click a door or window symbol (or a wall).'] };
       }

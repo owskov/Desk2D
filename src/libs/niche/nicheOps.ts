@@ -1045,8 +1045,10 @@ export function cutOpeningInLineWall(
   const onFace = (s: number, off: number) => pt(face.a.x + ux * s + nx * off, face.a.y + uy * s + ny * off);
 
   // Collect intermediate parallel wall/cavity lines strictly between the two outer faces that span the opening
-  // (short sill/threshold lines lying inside the opening are left untouched).
+  // as connected collinear runs (handling polylines with collinear vertices or closed-polyline seams inside the
+  // opening, as well as adjoining collinear LINEs, while leaving isolated short sill/threshold lines untouched).
   const cavityCuts: Array<{ entityId: string; p1: Point2D; p2: Point2D }> = [];
+  let cavityRunCount = 0;
   if (partner) {
     const p1Off = partnerOffAt(s1);
     const p2Off = partnerOffAt(s2);
@@ -1054,6 +1056,24 @@ export function cutOpeningInLineWall(
     const sign2 = Math.sign(p2Off);
     const epsOff = Math.max(1e-6, Math.abs(partnerOff) * 1e-4);
     if (sign1 !== 0 && sign1 === sign2) {
+      interface CavitySeg {
+        seg: StraightSeg;
+        vx: number;
+        vy: number;
+        t0: number;
+        t1: number;
+        tMin: number;
+        tMax: number;
+        o0: number;
+        o1: number;
+        offAt: (sv: number) => number;
+      }
+      const isStrictlyBetween = (sv: number, mv: number): boolean => {
+        const pv = partnerOffAt(sv);
+        const sg = Math.sign(pv);
+        return sg === sign1 && mv * sg > epsOff && mv * sg < Math.abs(pv) - epsOff;
+      };
+      const cavitySegs: CavitySeg[] = [];
       for (const e of doc.entities) {
         if (e.type !== 'line' && e.type !== 'polyline') continue;
         if (e.type === 'line' && e.wallJamb) continue;
@@ -1068,21 +1088,99 @@ export function cutOpeningInLineWall(
           if (Math.abs(ux * vy - uy * vx) > 0.01) continue;
           const t0 = (s.a.x - face.a.x) * ux + (s.a.y - face.a.y) * uy;
           const t1 = (s.b.x - face.a.x) * ux + (s.b.y - face.a.y) * uy;
-          if (Math.min(t0, t1) > s1 + eps || Math.max(t0, t1) < s2 - eps) continue;
+          const tMin = Math.min(t0, t1);
+          const tMax = Math.max(t0, t1);
           const o0 = (s.a.x - face.a.x) * nx + (s.a.y - face.a.y) * ny;
           const o1 = (s.b.x - face.a.x) * nx + (s.b.y - face.a.y) * ny;
           const offAt = (sv: number) => (Math.abs(t1 - t0) > 1e-12 ? o0 + ((o1 - o0) * (sv - t0)) / (t1 - t0) : o0);
-          const m1 = offAt(s1);
-          const m2 = offAt(s2);
-          if (
-            m1 * sign1 > epsOff &&
-            m1 * sign1 < Math.abs(p1Off) - epsOff &&
-            m2 * sign2 > epsOff &&
-            m2 * sign2 < Math.abs(p2Off) - epsOff
-          ) {
-            cavityCuts.push({ entityId: s.entityId, p1: onFace(s1, m1), p2: onFace(s2, m2) });
+          // Check strict interior containment at segment midpoint (and across its opening overlap if it crosses [s1, s2])
+          const tMid = (t0 + t1) / 2;
+          if (!isStrictlyBetween(tMid, offAt(tMid))) continue;
+          if (tMax > s1 + eps && tMin < s2 - eps) {
+            const ov1 = Math.max(tMin, s1);
+            const ov2 = Math.min(tMax, s2);
+            if (!isStrictlyBetween(ov1, offAt(ov1)) || !isStrictlyBetween(ov2, offAt(ov2))) continue;
+          }
+          cavitySegs.push({ seg: s, vx, vy, t0, t1, tMin, tMax, o0, o1, offAt });
+        }
+      }
+
+      // Group interior parallel segments into connected collinear runs (joining shared endpoints within joinTol)
+      const joinTol = Math.max(1e-4, len * 1e-6);
+      const visited = new Uint8Array(cavitySegs.length);
+      const segsJoin = (a: CavitySeg, b: CavitySeg): boolean => {
+        if (Math.abs(a.vx * b.vy - a.vy * b.vx) > 0.01) return false;
+        return (
+          dist(a.seg.a, b.seg.a) <= joinTol ||
+          dist(a.seg.a, b.seg.b) <= joinTol ||
+          dist(a.seg.b, b.seg.a) <= joinTol ||
+          dist(a.seg.b, b.seg.b) <= joinTol
+        );
+      };
+      for (let i = 0; i < cavitySegs.length; i++) {
+        if (visited[i]) continue;
+        visited[i] = 1;
+        const run: CavitySeg[] = [cavitySegs[i]];
+        for (let q = 0; q < run.length; q++) {
+          for (let j = 0; j < cavitySegs.length; j++) {
+            if (visited[j]) continue;
+            if (segsJoin(run[q], cavitySegs[j])) {
+              visited[j] = 1;
+              run.push(cavitySegs[j]);
+            }
           }
         }
+        let runMin = Infinity;
+        let runMax = -Infinity;
+        for (const r of run) {
+          if (r.tMin < runMin) runMin = r.tMin;
+          if (r.tMax > runMax) runMax = r.tMax;
+        }
+        // Only cut connected collinear runs that span the full opening (never isolated short sills inside [s1, s2])
+        if (runMin > s1 + eps || runMax < s2 - eps) continue;
+
+        const byEntity = new Map<string, CavitySeg[]>();
+        for (const r of run) {
+          if (r.tMax <= s1 + eps || r.tMin >= s2 - eps) continue;
+          const list = byEntity.get(r.seg.entityId);
+          if (list) list.push(r);
+          else byEntity.set(r.seg.entityId, [r]);
+        }
+        let runAdded = false;
+        for (const [entityId, eSegs] of byEntity) {
+          // Group same-entity segments into contiguous collinear sub-runs (so a U-turn polyline bridged by
+          // another entity trims each leg individually instead of deleting the loop between them).
+          const eVisited = new Uint8Array(eSegs.length);
+          for (let ei = 0; ei < eSegs.length; ei++) {
+            if (eVisited[ei]) continue;
+            eVisited[ei] = 1;
+            const sub: CavitySeg[] = [eSegs[ei]];
+            for (let sq = 0; sq < sub.length; sq++) {
+              for (let ej = 0; ej < eSegs.length; ej++) {
+                if (eVisited[ej]) continue;
+                if (segsJoin(sub[sq], eSegs[ej])) {
+                  eVisited[ej] = 1;
+                  sub.push(eSegs[ej]);
+                }
+              }
+            }
+            let eMin = Infinity;
+            let eMax = -Infinity;
+            for (const r of sub) {
+              if (r.tMin < eMin) eMin = r.tMin;
+              if (r.tMax > eMax) eMax = r.tMax;
+            }
+            const c1 = Math.max(eMin, s1);
+            const c2 = Math.min(eMax, s2);
+            if (c2 - c1 <= eps) continue;
+            const segFor = (sv: number) => sub.find((r) => sv >= r.tMin - eps && sv <= r.tMax + eps) ?? sub[0];
+            const m1 = segFor(c1).offAt(c1);
+            const m2 = segFor(c2).offAt(c2);
+            cavityCuts.push({ entityId, p1: onFace(c1, m1), p2: onFace(c2, m2) });
+            runAdded = true;
+          }
+        }
+        if (runAdded) cavityRunCount++;
       }
     }
   }
@@ -1135,7 +1233,7 @@ export function cutOpeningInLineWall(
     const { _wallCutFrom: _drop, ...rest } = e as CadEntity & { _wallCutFrom?: string };
     return rest as CadEntity;
   });
-  return { doc: { ...doc, entities }, aligned: true, partnerFound: Boolean(partner), cavityCutCount: cavityCuts.length };
+  return { doc: { ...doc, entities }, aligned: true, partnerFound: Boolean(partner), cavityCutCount: cavityRunCount };
 }
 
 /** Text height for room tags: readable at normal zoom, scaled to the room and clamped to 10–30 cm. */

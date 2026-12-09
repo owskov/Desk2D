@@ -2010,6 +2010,83 @@ describe('Symbol library & smart domain tools', () => {
     expect(openedPl.every((e) => e.type === 'polyline' && !e.closed)).toBe(true);
   });
 
+  it('WALLOPENING cuts cavity polylines with collinear vertices, closed-polyline seams, and adjoining collinear LINEs inside the opening (and scales in metre drawings)', () => {
+    // 1) Open polyline with collinear vertex (2250, 150) right inside door opening [1760..2740]
+    const docVert = createBlankDocument('CollinearVert', 'mm');
+    const f1 = lineAt(docVert, 0, 0, 4500, 0);
+    const f2 = lineAt(docVert, 0, 300, 4500, 300);
+    const midPl: CadEntity = {
+      ...makeBaseProps(docVert),
+      id: createId(),
+      type: 'polyline',
+      closed: false,
+      vertices: [{ x: 0, y: 150 }, { x: 2250, y: 150 }, { x: 4500, y: 150 }],
+    };
+    docVert.entities.push(midPl);
+    const door = addInsert(docVert, 'DOOR-SINGLE-90', 1800, 150, 10);
+    const rVert = cutOpeningInLineWall(docVert, f1.id, door.id, { x: 500, y: 0 }, { point: { x: 500, y: 300 }, entityId: f2.id });
+    expect(rVert.aligned).toBe(true);
+    expect(rVert.cavityCutCount).toBe(1);
+    expect(rVert.doc.entities.some((e) => e.id === midPl.id)).toBe(false);
+    const vertPieces = rVert.doc.entities.filter((e): e is PolylineEntity => e.type === 'polyline');
+    expect(vertPieces).toHaveLength(2);
+    expect(vertPieces.every((p) => Math.max(...p.vertices.map((v) => v.x)) <= 1760.1 || Math.min(...p.vertices.map((v) => v.x)) >= 2739.9)).toBe(true);
+
+    // 2) Closed cavity polyline whose start/end seam (2250, 150) lies inside the opening
+    const docSeam = createBlankDocument('ClosedSeam', 'mm');
+    const s1 = lineAt(docSeam, 0, 0, 4500, 0);
+    const s2 = lineAt(docSeam, 0, 300, 4500, 300);
+    const seamPl: CadEntity = {
+      ...makeBaseProps(docSeam),
+      id: createId(),
+      type: 'polyline',
+      closed: true,
+      vertices: [{ x: 2250, y: 150 }, { x: 4500, y: 150 }, { x: 4500, y: 3850 }, { x: 0, y: 3850 }, { x: 0, y: 150 }],
+    };
+    docSeam.entities.push(seamPl);
+    const dSeam = addInsert(docSeam, 'DOOR-SINGLE-90', 1800, 150, 10);
+    const rSeam = cutOpeningInLineWall(docSeam, s1.id, dSeam.id, { x: 500, y: 0 }, { point: { x: 500, y: 300 }, entityId: s2.id });
+    expect(rSeam.aligned).toBe(true);
+    expect(rSeam.cavityCutCount).toBe(1);
+    const seamResult = rSeam.doc.entities.filter((e): e is PolylineEntity => e.type === 'polyline');
+    expect(seamResult).toHaveLength(1);
+    expect(seamResult[0].closed).toBe(false);
+    // Endpoints of the opened polyline meet the jambs at x=1760 and x=2740
+    const endXs = [seamResult[0].vertices[0].x, seamResult[0].vertices[seamResult[0].vertices.length - 1].x].sort((a, b) => a - b);
+    expect(endXs[0]).toBeCloseTo(1760, 1);
+    expect(endXs[1]).toBeCloseTo(2740, 1);
+
+    // 3) Three adjoining collinear LINEs with middle piece wholly inside opening + isolated short sill preserved
+    const docSplit = createBlankDocument('CollinearLines', 'mm');
+    const l1 = lineAt(docSplit, 0, 0, 4500, 0);
+    const l2 = lineAt(docSplit, 0, 300, 4500, 300);
+    const cLeft = lineAt(docSplit, 0, 150, 1950, 150);
+    const cMid = lineAt(docSplit, 1950, 150, 2500, 150);
+    const cRight = lineAt(docSplit, 2500, 150, 4500, 150);
+    const shortSill = lineAt(docSplit, 2000, 80, 2400, 80); // isolated short sill inside opening
+    const dSplit = addInsert(docSplit, 'DOOR-SINGLE-90', 1800, 150, 10);
+    const rSplit = cutOpeningInLineWall(docSplit, l1.id, dSplit.id, { x: 500, y: 0 }, { point: { x: 500, y: 300 }, entityId: l2.id });
+    expect(rSplit.aligned).toBe(true);
+    expect(rSplit.cavityCutCount).toBe(1);
+    expect(rSplit.doc.entities.some((e) => e.id === cLeft.id || e.id === cMid.id || e.id === cRight.id)).toBe(false);
+    const remaining150 = rSplit.doc.entities.filter((e): e is LineEntity => e.type === 'line' && !e.wallJamb && Math.abs(e.p1.y - 150) < 1e-6 && Math.abs(e.p2.y - 150) < 1e-6);
+    expect(remaining150).toHaveLength(2);
+    expect(remaining150.every((p) => Math.max(p.p1.x, p.p2.x) <= 1760.1 || Math.min(p.p1.x, p.p2.x) >= 2739.9)).toBe(true);
+    expect(rSplit.doc.entities.find((e) => e.id === shortSill.id)).toEqual(shortSill);
+
+    // 4) Non-mm units ('m'): 0.20 m wall with 0.60 m distant worktop cuts in 1 click, 0.30 m cavity wall cuts middle line
+    const docM = createBlankDocument('Metres', 'm');
+    const mf1 = lineAt(docM, 0, 0, 5, 0);
+    const mf2 = lineAt(docM, 0, 0.2, 5, 0.2);
+    const mWorktop = lineAt(docM, 0, 0.8, 5, 0.8);
+    const mDoor = addInsert(docM, 'DOOR-SINGLE-90', 1.8, 0.1, 0.01);
+    const mRes = startCommand('WALLOPENING', docM, new Set([mDoor.id]));
+    expect(mRes.docPatch).toBeDefined();
+    const mAfter = mRes.docPatch!(docM);
+    expect(mAfter.entities.some((e) => e.id === mf1.id || e.id === mf2.id)).toBe(false);
+    expect(mAfter.entities.find((e) => e.id === mWorktop.id)).toEqual(mWorktop);
+  });
+
   it('WALLOPENING cuts a tight straddling double-line wall in 1 click despite a parallel worktop/furniture line 600 mm away', () => {
     const doc = createBlankDocument('Worktop', 'mm');
     const f1 = lineAt(doc, 0, 2500, 4500, 2500);

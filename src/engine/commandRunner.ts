@@ -1237,6 +1237,18 @@ export function applyDraftingToggle(
 /**
  * Start a command cleanly, returning either immediate execution or an ActiveCommandState.
  */
+function mlineJustification(mode: string | undefined, doc: CadDocument): 'top' | 'zero' | 'bottom' {
+  return mode === 'top' || mode === 'zero' || mode === 'bottom' ? mode : (doc.settings.mlineJustification || 'zero');
+}
+
+function mlineDrawOptions(pointCount: number): Array<{ label: string; keyword: string }> {
+  return [
+    ...(pointCount >= 3 ? [{ label: 'Close', keyword: 'C' }] : []),
+    { label: 'Finish', keyword: 'DONE' },
+    { label: 'Undo', keyword: 'U' },
+  ];
+}
+
 export function startCommand(
   cmdName: string,
   doc: CadDocument,
@@ -4673,19 +4685,16 @@ export function handleCommandPoint(
     case 'MLINE': {
       const pts = [...state.points, worldPt];
       const width = state.numbers?.[0] ?? doc.settings.mlineWidth ?? 20;
-      const just = (state.mode as 'top' | 'zero' | 'bottom') || 'zero';
+      const just = mlineJustification(state.mode, doc);
       return {
         nextState: {
           ...state,
           step: pts.length,
+          mode: just,
           points: pts,
           basePoint: worldPt,
           prompt: `MLINE (W=${width}, ${just}) Specify next point or [Close/Undo] (Enter to finish):`,
-          options: [
-            ...(pts.length >= 3 ? [{ label: 'Close', keyword: 'C' }] : []),
-            { label: 'Finish', keyword: 'DONE' },
-            { label: 'Undo', keyword: 'U' },
-          ],
+          options: mlineDrawOptions(pts.length),
         },
       };
     }
@@ -5737,7 +5746,7 @@ function handleCommandInputInner(
         type: 'mline',
         points: state.points,
         width: state.numbers?.[0] ?? doc.settings.mlineWidth ?? 20,
-        justification: (state.mode as 'top' | 'zero' | 'bottom') || 'zero',
+        justification: mlineJustification(state.mode, doc),
         closed: false,
         caps: true,
       };
@@ -6350,23 +6359,18 @@ function handleCommandInputInner(
             state.points.length === 0
               ? `MLINE (Width=${parsed.value}, Justify=${just}) Specify start point or [Width/Scale/Justify]:`
               : `MLINE (W=${parsed.value}, ${just}) Specify next point or [Close/Undo] (Enter to finish):`,
-          options:
-            state.points.length === 0
-              ? mlineStartOpts
-              : [
-                  ...(state.points.length >= 3 ? [{ label: 'Close', keyword: 'C' }] : []),
-                  { label: 'Finish', keyword: 'DONE' },
-                  { label: 'Undo', keyword: 'U' },
-                ],
+          options: state.points.length === 0 ? mlineStartOpts : mlineDrawOptions(state.points.length),
         },
         docPatch: (d) => ({ ...d, settings: { ...d.settings, mlineWidth: parsed.value } }),
       };
     }
     if (upper === 'J' || upper === 'JUSTIFY') {
+      const just = mlineJustification(state.mode, doc);
       return {
         nextState: {
           ...state,
-          prompt: `MLINE Choose justification [Top/Zero/Bottom] (current=${doc.settings.mlineJustification || 'zero'}):`,
+          mode: just,
+          prompt: `MLINE Choose justification [Top/Zero/Bottom] (current=${just}):`,
           options: [
             { label: 'Top', keyword: 'TOP' },
             { label: 'Zero', keyword: 'ZERO' },
@@ -6386,7 +6390,7 @@ function handleCommandInputInner(
             state.points.length === 0
               ? `MLINE (Width=${w}, Justify=${j}) Specify start point or [Width/Scale/Justify]:`
               : `MLINE (W=${w}, ${j}) Specify next point or [Close/Undo] (Enter to finish):`,
-          options: state.points.length === 0 ? mlineStartOpts : state.options,
+          options: state.points.length === 0 ? mlineStartOpts : mlineDrawOptions(state.points.length),
         },
         docPatch: (d) => ({ ...d, settings: { ...d.settings, mlineJustification: j } }),
       };
@@ -6397,7 +6401,7 @@ function handleCommandInputInner(
         type: 'mline',
         points: state.points,
         width: state.numbers?.[0] ?? doc.settings.mlineWidth ?? 20,
-        justification: (state.mode as 'top' | 'zero' | 'bottom') || 'zero',
+        justification: mlineJustification(state.mode, doc),
         closed: upper === 'C' && state.points.length >= 3,
         caps: true,
       };
@@ -6405,7 +6409,16 @@ function handleCommandInputInner(
     }
     if (upper === 'U' && state.points.length > 0) {
       const pts = state.points.slice(0, -1);
-      return { nextState: { ...state, points: pts, basePoint: pts[pts.length - 1] ?? null } };
+      const just = mlineJustification(state.mode, doc);
+      return {
+        nextState: {
+          ...state,
+          mode: just,
+          points: pts,
+          basePoint: pts[pts.length - 1] ?? null,
+          options: pts.length === 0 ? mlineStartOpts : mlineDrawOptions(pts.length),
+        },
+      };
     }
   }
 
@@ -7592,7 +7605,7 @@ export function computeCommandPreview(
           type: 'mline',
           points: [...state.points, cursor],
           width: state.numbers?.[0] ?? doc.settings.mlineWidth ?? 20,
-          justification: (state.mode as 'top' | 'zero' | 'bottom') || 'zero',
+          justification: mlineJustification(state.mode, doc),
           closed: false,
           caps: true,
         });
