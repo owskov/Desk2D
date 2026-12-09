@@ -3768,5 +3768,118 @@ describe('AI-to-Laser Studio Engine (aiToLaser.ts)', () => {
     const p2sRes = prepareAiForLaser(p2ShortStubDoc, { ...getAiLaserPreset('auto'), minFeatureMm: 0, minWebMm: 0 });
     expect(p2sRes.ready).toBe(true);
     expect(p2sRes.cutEntities.length).toBe(3);
+
+    // 86. Sol R24 P1: Jittered duplicate stem tips share a physical dup group, peel cleanly in Tier-1, and never
+    // poison a neighboring fuzzy square across ANY input order (with or without an unrelated circle)!
+    for (const stemFirst of [true, false]) {
+      for (const withCircle of [false, true]) {
+        const s1 = mkLine(-0.09, -0.04, -2, 1);
+        const s2 = mkLine(-0.087, -0.038, -2, 1);
+        const sq = [
+          mkLine(0, 20, 20, 20),
+          mkLine(0, 20, 0, 0),
+          mkLine(20, 20, 20, 0),
+          mkLine(20, 0, 0.14, 0),
+        ];
+        const jitDoc = createBlankDocument('JitteredDupStemOrder', 'mm');
+        jitDoc.entities = stemFirst ? [s1, s2, ...sq] : [sq[0], s1, s2, ...sq.slice(1)];
+        if (withCircle) {
+          jitDoc.entities.push({
+            id: createId(), type: 'circle', layer: '0', color: '#ef4444', linetype: 'CONTINUOUS',
+            lineweight: 0.1, ltscale: 1, visible: true, center: { x: 50, y: 50 }, radius: 5,
+          });
+        }
+        const jRes = prepareAiForLaser(jitDoc, getAiLaserPreset('auto'));
+        expect(jRes.ready).toBe(true);
+        expect(jRes.cutEntities.length).toBe(withCircle ? 2 : 1);
+        expect(jRes.scoreEntities.length).toBe(1);
+      }
+    }
+
+    // 87. Neon R24 P1-1: Already-closed open+open Tier-2 clusters must NOT merge into nearby exactClosed corners
+    // (preserving disjoint nearby boxes, close inner holes, 2-seg micro-notches, & R=0.05 split-arc fillets)
+    // while still merging mixed exact+fuzzy 4-way crosses (Probe G)!
+    const boxABDoc = createBlankDocument('CloseBoxAExactBoxBFuzzy', 'mm');
+    boxABDoc.entities = [
+      mkLine(-10, 0, 0, 0), mkLine(0, 0, 0, 10), mkLine(0, 10, -10, 10), mkLine(-10, 10, -10, 0),
+      mkLine(0.06, 0, 10.06, 0), mkLine(10.06, 0, 10.06, 10), mkLine(10.06, 10, 0.06, 10), mkLine(0.06, 10, 0.06, 0.08),
+    ];
+    const boxABRes = prepareAiForLaser(boxABDoc, { ...getAiLaserPreset('auto'), minFeatureMm: 0, minWebMm: 0 });
+    expect(boxABRes.ready).toBe(true);
+    expect(boxABRes.cutEntities.length).toBe(2);
+    const boxBVerts = boxABRes.cutEntities
+      .filter((e): e is PolylineEntity => e.type === 'polyline')
+      .find((p) => p.vertices.some((v) => v.x > 5))?.vertices ?? [];
+    expect(Math.min(...boxBVerts.map((v) => v.x))).toBeCloseTo(0.06, 3);
+
+    const microNotchDoc = createBlankDocument('MicroNotchNextToGap', 'mm');
+    microNotchDoc.entities = [
+      mkLine(0, 0, 20, 0), mkLine(20, 0, 20, 20), mkLine(20, 20, 0, 20), mkLine(0, 20, 0, 0.14),
+      mkLine(0, 0.14, 0.04, 0.11), mkLine(0.04, 0.11, 0, 0.08),
+    ];
+    const mnRes = prepareAiForLaser(microNotchDoc, { ...getAiLaserPreset('auto'), minFeatureMm: 0, minWebMm: 0 });
+    expect(mnRes.ready).toBe(true);
+    expect(mnRes.cutEntities.length).toBe(1);
+    expect(mnRes.cutEntities[0].type).toBe('polyline');
+    if (mnRes.cutEntities[0].type === 'polyline') {
+      expect(mnRes.cutEntities[0].vertices.length).toBe(6);
+    }
+
+    const cross4Doc = createBlankDocument('Cross4WayMixedExactFuzzy', 'mm');
+    cross4Doc.entities = [
+      mkLine(0, 0, 10, 0), mkLine(10, 0, 20, 0),
+      mkLine(20, 0, 20, 10), mkLine(20, 10, 20, 20),
+      mkLine(20, 20, 10, 20), mkLine(10, 20, 0, 20),
+      mkLine(0, 20, 0, 10), mkLine(0, 10, 0, 0),
+      mkLine(10, 0, 10, 10), mkLine(10, 10, 10, 20),
+      mkLine(0, 10, 9.95, 10), mkLine(10.05, 10, 20, 10),
+    ];
+    const c4Res = prepareAiForLaser(cross4Doc, getAiLaserPreset('auto'));
+    expect(c4Res.ready).toBe(true);
+    expect(c4Res.cutEntities.length).toBe(4);
+
+    // 88. Neon R24 P1-2: Attached dangling stem (single OR jittered duplicate) on Box 1 near Box 2's 0.10 mm gap
+    // never steals Box 2's corner (same-component priority + solo-tip guard)!
+    for (const dupStem of [false, true]) {
+      const attStemDoc = createBlankDocument('AttachedStemNearBox2Gap', 'mm');
+      attStemDoc.entities = [
+        mkLine(0, 0, 5, 0), mkLine(5, 0, 5, 10), mkLine(5, 10, 0, 10), mkLine(0, 10, 0, 0),
+        mkLine(5, 0, 10.05, 0),
+        ...(dupStem ? [mkLine(5, 0, 10.053, 0.002)] : []),
+        mkLine(10.22, 0, 20, 0), mkLine(20, 0, 20, 10), mkLine(20, 10, 10.12, 10), mkLine(10.12, 10, 10.12, 0),
+      ];
+      const asRes = prepareAiForLaser(attStemDoc, getAiLaserPreset('auto'));
+      expect(asRes.ready).toBe(true);
+      expect(asRes.cutEntities.length).toBe(2);
+      expect(asRes.scoreEntities.length).toBe(1);
+    }
+
+    // 89. Neon R24 P2-1: Directed `visitedHalf` in `isBridgedByNonLoopPath` makes bridge detection 100% invariant
+    // under `self` polyline reversal even when a shorter collinear trap visits a shared edge forward first!
+    const probeHResults: Array<{ cut: number; score: number; mg: number }> = [];
+    for (const revSelf of [false, true]) {
+      const verts = [{ x: 0, y: 0 }, { x: 20, y: 0 }, { x: 20, y: 20 }, { x: 0, y: 20 }, { x: 0, y: 0.12 }];
+      if (revSelf) verts.reverse();
+      const phDoc = createBlankDocument('BridgeDirectedHalfSym', 'mm');
+      phDoc.entities = [
+        {
+          id: createId(), type: 'polyline', layer: '0', color: '#ef4444', linetype: 'CONTINUOUS',
+          lineweight: 0.1, ltscale: 1, visible: true, closed: false, vertices: verts,
+        },
+        mkLine(0, 0, -5, 0),
+        mkLine(-5, 0, -5, -5),
+        mkLine(-5, 0, -1, 0),
+        mkLine(-1, 0, 0, 0.12),
+        mkLine(0, 0, -2, -5),
+        mkLine(-2, -5, -5, -5),
+      ];
+      const phRes = prepareAiForLaser(phDoc, { ...getAiLaserPreset('auto'), minFeatureMm: 0, minWebMm: 0 });
+      probeHResults.push({
+        cut: phRes.cutEntities.length,
+        score: phRes.scoreEntities.length,
+        mg: phRes.stats.microGapsClosed,
+      });
+    }
+    expect(probeHResults[0]).toEqual(probeHResults[1]);
   });
 });
