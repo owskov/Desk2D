@@ -12,6 +12,8 @@ export const COMMAND_LEARNING_HINTS_STORAGE_KEY = 'desk2d_command_learning_hints
 export const APP_UPDATE_MODE_STORAGE_KEY = 'desk2d_app_update_mode_v1';
 export const APP_UPDATE_SKIPPED_VERSION_STORAGE_KEY = 'desk2d_app_update_skipped_version_v1';
 export const HIDDEN_RIBBON_TABS_STORAGE_KEY = 'desk2d_hidden_ribbon_tabs_v1';
+export const UPDATE_TELEMETRY_CONSENT_STORAGE_KEY = 'desk2d_update_telemetry_consent_v1';
+export const USAGE_COUNTER_ENABLED_STORAGE_KEY = 'desk2d_usage_counter_enabled_v1';
 export const RECENT_SYMBOLS_STORAGE_KEY = 'desk2d_recent_symbols_v1';
 export const MAX_RECENT_SYMBOLS = 16;
 
@@ -52,6 +54,7 @@ export interface FileAssociationStatusResponse {
 export interface PreferenceStorageLike {
   getItem(key: string): string | null;
   setItem(key: string, value: string): void;
+  removeItem?(key: string): void;
 }
 
 function getDefaultStorage(): PreferenceStorageLike | null {
@@ -224,16 +227,28 @@ export function normalizeAppUpdateMode(value: unknown, fallback: AppUpdateMode =
 }
 
 /**
- * Default update mode by runtime:
- * - Online web PWA (`/app/`): `'auto'` so returning visitors with clean tabs always receive fresh builds
- *   (while tabs with unsaved drawings show the non-blocking update button/banner).
- * - Native desktop & portable loopback: `'notify'` so a compact update button appears when a release is out
- *   without restarting the desktop app unless the user explicitly enables `'auto'`.
+ * Default update mode by runtime & telemetry consent:
+ * - While `updateTelemetryConsent` is `false` (default), Desk2D stays strictly zero-tracking
+ *   and defaults to `'notify'` across every runtime (never auto-downloading/reloading without opt-in).
+ * - Once opted in on Web PWA (`/app/`), `'auto'` is available and recommended for clean tabs;
+ *   native desktop & portable loopback default to `'notify'` unless the user opts into `'auto'`.
  */
 export function getDefaultAppUpdateMode(
   runtime: 'web' | 'tauri' | 'desktop-loopback' | 'unknown' = 'unknown',
+  telemetryConsent = false,
 ): AppUpdateMode {
-  return runtime === 'web' ? 'auto' : 'notify';
+  return runtime === 'web' && telemetryConsent ? 'auto' : 'notify';
+}
+
+/**
+ * Resolve the effective update mode honoring the opt-in telemetry consent requirement:
+ * automatic updates (`'auto'`) are never active while `telemetryConsent` is `false`.
+ */
+export function resolveEffectiveAppUpdateMode(
+  mode: AppUpdateMode,
+  telemetryConsent: boolean,
+): AppUpdateMode {
+  return mode === 'auto' && !telemetryConsent ? 'notify' : mode;
 }
 
 export function readAppUpdateMode(
@@ -370,6 +385,88 @@ export function setRibbonTabVisibility(
     hiddenSet.add(tab);
   }
   return normalizeHiddenRibbonTabs(Array.from(hiddenSet));
+}
+
+/**
+ * Read whether the user explicitly opted in to anonymous in-app update statistics.
+ * Defaults strictly to `false` so Desk2D stays 100% zero-tracking by default.
+ */
+export function readUpdateTelemetryConsent(storage?: PreferenceStorageLike | null): boolean {
+  const store = storage === undefined ? getDefaultStorage() : storage;
+  if (!store) return false;
+  try {
+    const raw = store.getItem(UPDATE_TELEMETRY_CONSENT_STORAGE_KEY);
+    return raw === '1' || raw === 'true';
+  } catch {
+    return false;
+  }
+}
+
+export function writeUpdateTelemetryConsent(
+  enabled: boolean,
+  storage?: PreferenceStorageLike | null,
+): boolean {
+  const next = Boolean(enabled);
+  const store = storage === undefined ? getDefaultStorage() : storage;
+  if (store) {
+    try {
+      store.setItem(UPDATE_TELEMETRY_CONSENT_STORAGE_KEY, next ? '1' : '0');
+    } catch {
+      // Ignore storage quota / privacy mode errors
+    }
+  }
+  return next;
+}
+
+// In-memory overrides when storage is unavailable or setItem throws, so an explicit
+// opt-out (or opt-in) is always honored for the lifetime of the session.
+const usageCounterFailedWriteOverrides = new WeakMap<PreferenceStorageLike, boolean>();
+let usageCounterNullStorageOverride: boolean | null = null;
+
+/**
+ * Read whether the anonymous, ID-free daily active usage counter (Model 2A) is enabled.
+ * Defaults to `true` (opt-out toggle in Settings). Never stores user IDs, cookies, IP, or drawings.
+ */
+export function readUsageCounterEnabled(storage?: PreferenceStorageLike | null): boolean {
+  const store = storage === undefined ? getDefaultStorage() : storage;
+  if (!store) {
+    return usageCounterNullStorageOverride ?? true;
+  }
+  if (usageCounterFailedWriteOverrides.has(store)) {
+    return usageCounterFailedWriteOverrides.get(store)!;
+  }
+  try {
+    const raw = store.getItem(USAGE_COUNTER_ENABLED_STORAGE_KEY);
+    if (raw === null) return true;
+    return raw !== '0' && raw !== 'false';
+  } catch {
+    return usageCounterFailedWriteOverrides.get(store) ?? true;
+  }
+}
+
+export function writeUsageCounterEnabled(
+  enabled: boolean,
+  storage?: PreferenceStorageLike | null,
+): boolean {
+  const next = Boolean(enabled);
+  const store = storage === undefined ? getDefaultStorage() : storage;
+  if (!store) {
+    usageCounterNullStorageOverride = next;
+    return next;
+  }
+  try {
+    store.setItem(USAGE_COUNTER_ENABLED_STORAGE_KEY, next ? '1' : '0');
+    usageCounterFailedWriteOverrides.delete(store);
+  } catch {
+    // Storage quota / privacy mode error — retain explicit user choice in memory
+    usageCounterFailedWriteOverrides.set(store, next);
+  }
+  return next;
+}
+
+/** Test-only reset helper for in-memory usage-counter preference fallbacks. */
+export function _resetUsageCounterPreferenceMemoryForTest(): void {
+  usageCounterNullStorageOverride = null;
 }
 
 /**

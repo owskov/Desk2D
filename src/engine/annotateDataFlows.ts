@@ -339,7 +339,7 @@ export function startDimAutoSpace(doc: CadDocument, selectedIds: ReadonlySet<str
       pendingEntities: ghost,
       name: 'DIMAUTOSPACE',
       step: 0,
-      prompt: `DIMAUTOSPACE: ${preview.adjustedCount} crowded dimension label(s) in the drawing (ghost shows where they go). Move them all outward, or pick which ones:`,
+      prompt: `DIMAUTOSPACE: ${preview.adjustedCount} dimension(s) need spacing or have crossing extension lines (ghost shows the result: shorter inside, longer outside). Move them all outward, or pick which ones:`,
       options: [
         { label: `Move all ${preview.adjustedCount}`, keyword: 'ALL' },
         { label: 'Pick dimensions', keyword: 'PICK' },
@@ -375,10 +375,10 @@ function applyDimAutoSpace(doc: CadDocument, onlyIds: ReadonlySet<string> | unde
       executed: true,
       logs: [
         res.unresolvedCount > 0
-          ? `DIMAUTOSPACE: ${res.unresolvedCount} dimension label(s) are still crowded — move them with grips.`
+          ? `DIMAUTOSPACE: ${res.unresolvedCount} dimension(s) still have crowded text or crossing lines — select both dimensions, or adjust with grips and use Dim Break > Automatic.`
           : onlyIds
-            ? `DIMAUTOSPACE: None of the ${onlyIds.size} selected dimension(s) overlap another label.`
-            : 'DIMAUTOSPACE: No overlapping dimension labels found.',
+            ? `DIMAUTOSPACE: None of the ${onlyIds.size} selected dimension(s) have overlapping labels or crossing extension lines.`
+            : 'DIMAUTOSPACE: No overlapping dimension labels or crossing extension lines found.',
       ],
     };
   }
@@ -389,8 +389,8 @@ function applyDimAutoSpace(doc: CadDocument, onlyIds: ReadonlySet<string> | unde
     pushUndo: true,
     selection: new Set(movedIds),
     logs: [
-      `DIMAUTOSPACE: Moved ${res.adjustedCount} overlapping dimension(s) outward, away from the geometry (now selected; Ctrl+Z undoes)${
-        res.unresolvedCount > 0 ? `; ${res.unresolvedCount} still crowded` : ''
+      `DIMAUTOSPACE: Moved ${res.adjustedCount} dimension(s) outward, shorter inside and longer outside (now selected; Ctrl+Z undoes)${
+        res.unresolvedCount > 0 ? `; ${res.unresolvedCount} still crowded or crossing — select both dimensions or use Dim Break > Automatic` : ''
       }.`,
     ],
   };

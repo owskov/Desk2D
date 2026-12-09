@@ -83,6 +83,7 @@ import {
   DimensionEntity,
   DimStyle,
   EllipseEntity,
+  GradientEntity,
   HatchEntity,
   InsertEntity,
   Layer,
@@ -92,6 +93,7 @@ import {
   PdfUnderlayEntity,
   SplineEntity,
   PolylineEntity,
+  RegionEntity,
   TextEntity,
   UcsState,
   XrefEntity,
@@ -107,6 +109,17 @@ import {
 } from './spatialIndex';
 
 let _idCounter = 1;
+
+function transformFillLoops(entity: HatchEntity | GradientEntity | RegionEntity, transform: (p: Point2D) => Point2D): void {
+  entity.loops = entity.loops.map((loop) => loop.map(transform));
+  if (entity.type !== 'region' && entity.associativeBoundary) {
+    entity.associativeBoundary = {
+      ...entity.associativeBoundary,
+      loops: entity.associativeBoundary.loops.map((loop) => loop.map(transform)),
+    };
+  }
+}
+
 export function createId(prefix = 'e'): string {
   return `${prefix}_${Date.now().toString(36)}_${(_idCounter++).toString(36)}`;
 }
@@ -182,12 +195,18 @@ function fastDeepCloneEntity<T extends CadEntity>(entity: T): T {
         ...(entity.knots ? { knots: entity.knots.slice() } : {}),
         ...(entity.weights ? { weights: entity.weights.slice() } : {}),
       };
-    case 'hatch':
+    case 'hatch': {
+      const { associativeBoundary } = entity;
       return {
         ...entity,
-        loops: entity.loops.map((loop) => loop.map((p) => ({ x: p.x, y: p.y }))),
+        loops: entity.loops.map((loop) => loop.map((p) => ({ ...p }))),
         ...(entity.associativeIds ? { associativeIds: entity.associativeIds.slice() } : {}),
+        ...(associativeBoundary ? { associativeBoundary: {
+          loops: associativeBoundary.loops.map((loop) => loop.map((p) => ({ ...p }))),
+          pieces: associativeBoundary.pieces.map(({ outer, holes }) => ({ outer, holes: holes.slice() })),
+        } } : {}),
       };
+    }
     case 'wipeout':
       return {
         ...entity,
@@ -1310,7 +1329,7 @@ function stretchLocalBlockEntity(
     case 'hatch':
     case 'gradient':
     case 'region':
-      e.loops = e.loops.map((loop) => loop.map(shiftPt));
+      transformFillLoops(e, shiftPt);
       break;
     case 'leader':
     case 'wipeout':
@@ -4033,7 +4052,7 @@ export function translateEntity<T extends CadEntity>(entity: T, dx: number, dy: 
     case 'hatch':
     case 'gradient':
     case 'region':
-      e.loops = e.loops.map((loop) => loop.map(mv));
+      transformFillLoops(e, mv);
       break;
     case 'tolerance':
       e.position = mv(e.position);
@@ -4225,15 +4244,12 @@ export function rotateEntity<T extends CadEntity>(
       if (e.clipPolygon) e.clipPolygon = e.clipPolygon.map(rt);
       break;
     case 'hatch':
-      e.loops = e.loops.map((loop) => loop.map(rt));
-      e.angle = (e.angle + angleRad * RAD2DEG) % 360;
-      break;
     case 'gradient':
-      e.loops = e.loops.map((loop) => loop.map(rt));
+      transformFillLoops(e, rt);
       e.angle = (e.angle + angleRad * RAD2DEG) % 360;
       break;
     case 'region':
-      e.loops = e.loops.map((loop) => loop.map(rt));
+      transformFillLoops(e, rt);
       break;
     case 'tolerance':
       e.position = rt(e.position);
@@ -4363,12 +4379,12 @@ export function scaleEntity<T extends CadEntity>(
       if (e.clipPolygon) e.clipPolygon = e.clipPolygon.map(sc);
       break;
     case 'hatch':
-      e.loops = e.loops.map((loop) => loop.map(sc));
+      transformFillLoops(e, sc);
       e.scale *= absF;
       break;
     case 'gradient':
     case 'region':
-      e.loops = e.loops.map((loop) => loop.map(sc));
+      transformFillLoops(e, sc);
       break;
     case 'tolerance':
       e.position = sc(e.position);
@@ -4609,11 +4625,11 @@ export function mirrorEntity<T extends CadEntity>(
       break;
     case 'hatch':
     case 'gradient':
-      e.loops = e.loops.map((loop) => loop.map(mr));
+      transformFillLoops(e, mr);
       e.angle = (2 * axisAngle * RAD2DEG - e.angle + 360) % 360;
       break;
     case 'region':
-      e.loops = e.loops.map((loop) => loop.map(mr));
+      transformFillLoops(e, mr);
       break;
     case 'tolerance':
       e.position = mr(e.position);
@@ -5010,7 +5026,7 @@ export function transformEntityByMatrix(entity: CadEntity, m: Matrix2D): CadEnti
       break;
     }
     case 'hatch': {
-      e.loops = e.loops.map((l) => l.map(tx));
+      transformFillLoops(e, tx);
       e.scale *= avgScale;
       const ha = (e.angle * Math.PI) / 180;
       const hx = Math.cos(ha);
@@ -5146,7 +5162,7 @@ export function transformEntityByMatrix(entity: CadEntity, m: Matrix2D): CadEnti
       break;
     }
     case 'gradient': {
-      e.loops = e.loops.map((l) => l.map(tx));
+      transformFillLoops(e, tx);
       const ga = (e.angle * Math.PI) / 180;
       const gx = Math.cos(ga);
       const gy = Math.sin(ga);
@@ -5154,7 +5170,7 @@ export function transformEntityByMatrix(entity: CadEntity, m: Matrix2D): CadEnti
       break;
     }
     case 'region':
-      e.loops = e.loops.map((l) => l.map(tx));
+      transformFillLoops(e, tx);
       break;
     case 'tolerance': {
       e.position = tx(e.position);
@@ -5266,7 +5282,7 @@ export function stretchEntity<T extends CadEntity>(
       e.points = e.points.map(mvIf);
       break;
     case 'hatch':
-      e.loops = e.loops.map((loop) => loop.map(mvIf));
+      transformFillLoops(e, mvIf);
       break;
     case 'dimension':
       e.p1 = mvIf(e.p1);

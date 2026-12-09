@@ -3,6 +3,7 @@
 // Zero dependencies; exercises validation, honeypot, CORS, size/extension caps, 503 fallback, and R2 mock storage.
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
+import vm from 'node:vm';
 import { getActiveRateLockCount, onRequestOptions, onRequestPost } from '../functions/api/feedback.js';
 
 function makeFormReq(fields, files = [], origin = 'https://desk2d.com') {
@@ -951,4 +952,292 @@ function makeFormReq(fields, files = [], origin = 'https://desk2d.com') {
   }
 }
 
-console.log('✔ functions/api/feedback.js passed all 20 tests');
+// 21) Backend accepts pasted screenshot images (.png, .jpg, .webp) cleanly and stores them in R2
+{
+  const stored = new Map();
+  const req = makeFormReq(
+    { kind: 'bug', category: 'ui-crash', description: 'Attached pasted screenshots via Ctrl+V', source: 'website' },
+    [
+      { name: 'pasted-screenshot-20261208-134012.png', bytes: new Uint8Array([0x89, 0x50, 0x4e, 0x47]), type: 'image/png' },
+      { name: 'pasted-screenshot-20261208-134012-2.jpg', bytes: new Uint8Array([0xff, 0xd8, 0xff]), type: 'image/jpeg' },
+      { name: 'pasted-screenshot-20261208-134012-3.webp', bytes: new Uint8Array([0x52, 0x49, 0x46, 0x46]), type: 'image/webp' },
+    ],
+  );
+  req.headers.set('CF-Connecting-IP', '203.0.113.220');
+  const res = await onRequestPost({
+    request: req,
+    env: {
+      FEEDBACK_BUCKET: {
+        put: async (key, data, opts) => {
+          stored.set(key, { data, opts });
+        },
+      },
+    },
+  });
+  assert.equal(res.status, 200);
+  const body = await res.json();
+  assert.equal(body.ok, true);
+  assert.deepEqual(body.delivered, ['r2']);
+  assert.equal(stored.size, 4);
+  const keys = [...stored.keys()];
+  assert.ok(keys.some((k) => k.endsWith('/1-pasted-screenshot-20261208-134012.png')));
+  assert.ok(keys.some((k) => k.endsWith('/2-pasted-screenshot-20261208-134012-2.jpg')));
+  assert.ok(keys.some((k) => k.endsWith('/3-pasted-screenshot-20261208-134012-3.webp')));
+  const manifestKey = keys.find((k) => k.endsWith('/report.json'));
+  const manifest = JSON.parse(stored.get(manifestKey).data);
+  assert.equal(manifest.files.length, 3);
+}
+
+// 22) Website feedback.js client: Ctrl+V screenshot paste, plain-text non-interference, thumbnails,
+//     blob URL revocation on remove/reset/pagehide, hidden-form guard, MAX_FILES cap, and EN/DA Ctrl+V copy
+{
+  const makeEl = (tag, id = '') => {
+    const listeners = new Map();
+    const classes = new Set();
+    const attrs = new Map();
+    const el = {
+      tagName: tag.toUpperCase(),
+      id,
+      hidden: false,
+      disabled: false,
+      checked: true,
+      value: '',
+      textContent: '',
+      placeholder: '',
+      className: '',
+      dataset: {},
+      children: [],
+      parentElement: null,
+      files: [],
+      classList: {
+        add: (...cs) => cs.forEach((c) => classes.add(c)),
+        remove: (...cs) => cs.forEach((c) => classes.delete(c)),
+        toggle: (c, force) => (force === undefined ? (classes.has(c) ? classes.delete(c) : classes.add(c)) : (force ? classes.add(c) : classes.delete(c))),
+        contains: (c) => classes.has(c),
+      },
+      setAttribute: (k, v) => attrs.set(k, String(v)),
+      getAttribute: (k) => attrs.get(k) ?? null,
+      addEventListener: (ev, fn) => {
+        if (!listeners.has(ev)) listeners.set(ev, []);
+        listeners.get(ev).push(fn);
+      },
+      dispatch: (ev, eventObj = {}) => {
+        for (const fn of listeners.get(ev) || []) fn(eventObj);
+      },
+      appendChild: (child) => {
+        child.parentElement = el;
+        el.children.push(child);
+        return child;
+      },
+      append: (...kids) => {
+        for (const k of kids) el.appendChild(k);
+      },
+      querySelectorAll: () => [],
+      contains: () => false,
+      focus: () => {},
+      click: () => el.dispatch('click', { preventDefault() {} }),
+      reset: () => {},
+      remove: () => {},
+    };
+    Object.defineProperty(el, 'innerHTML', {
+      get: () => '',
+      set: (v) => {
+        if (v === '') el.children.length = 0;
+      },
+    });
+    return el;
+  };
+
+  const els = {
+    'feedback-app': makeEl('div', 'feedback-app'),
+    'fb-form': makeEl('form', 'fb-form'),
+    'fb-chips-bug': makeEl('div', 'fb-chips-bug'),
+    'fb-chips-feature': makeEl('div', 'fb-chips-feature'),
+    'fb-desc-label': makeEl('label', 'fb-desc-label'),
+    'fb-desc': makeEl('textarea', 'fb-desc'),
+    'fb-email': makeEl('input', 'fb-email'),
+    'fb-hp': makeEl('input', 'fb-hp'),
+    'fb-drop': makeEl('div', 'fb-drop'),
+    'fb-file-input': makeEl('input', 'fb-file-input'),
+    'fb-file-list': makeEl('ul', 'fb-file-list'),
+    'fb-size-badge': makeEl('span', 'fb-size-badge'),
+    'fb-diag-check': makeEl('input', 'fb-diag-check'),
+    'fb-diag-pre': makeEl('pre', 'fb-diag-pre'),
+    'fb-submit': makeEl('button', 'fb-submit'),
+    'fb-download-zip': makeEl('button', 'fb-download-zip'),
+    'fb-error': makeEl('div', 'fb-error'),
+    'fb-success': makeEl('div', 'fb-success'),
+    'fb-success-ref': makeEl('strong', 'fb-success-ref'),
+    'fb-another': makeEl('button', 'fb-another'),
+    'fb-fallback': makeEl('div', 'fb-fallback'),
+    'fb-fallback-msg': makeEl('p', 'fb-fallback-msg'),
+    'fb-fallback-download': makeEl('button', 'fb-fallback-download'),
+    'fb-fallback-copy': makeEl('button', 'fb-fallback-copy'),
+  };
+  els['feedback-app'].dataset = {
+    version: '1.0.0-beta.6',
+    descLabelBug: 'What happened?',
+    descLabelFeature: 'Feature?',
+    descPlaceholderBug: 'Bug placeholder',
+    descPlaceholderFeature: 'Feature placeholder',
+    submitBug: 'Send bug report',
+    submitFeature: 'Send feature request',
+    removeAria: 'Remove',
+    errTooMany: 'Maximum 5 files allowed.',
+    errTooLarge: 'Files exceed 14 MB.',
+    errBadType: 'Unsupported file type.',
+  };
+
+  const docListeners = new Map();
+  const winListeners = new Map();
+  let blobSeq = 0;
+  const createdUrls = [];
+  const revokedUrls = [];
+
+  const mockDocument = {
+    documentElement: { lang: 'en' },
+    body: makeEl('body'),
+    getElementById: (id) => els[id] || null,
+    createElement: (tag) => makeEl(tag),
+    addEventListener: (ev, fn) => {
+      if (!docListeners.has(ev)) docListeners.set(ev, []);
+      docListeners.get(ev).push(fn);
+    },
+  };
+  const mockWindow = {
+    location: { hash: '' },
+    innerWidth: 1280,
+    innerHeight: 800,
+    devicePixelRatio: 1,
+    addEventListener: (ev, fn) => {
+      if (!winListeners.has(ev)) winListeners.set(ev, []);
+      winListeners.get(ev).push(fn);
+    },
+  };
+  const mockUrl = {
+    createObjectURL: () => {
+      const u = `blob:https://desk2d.com/mock-${++blobSeq}`;
+      createdUrls.push(u);
+      return u;
+    },
+    revokeObjectURL: (u) => {
+      revokedUrls.push(u);
+    },
+  };
+
+  const fbClientSrc = fs.readFileSync(new URL('../src/assets/feedback.js', import.meta.url), 'utf8');
+  vm.runInNewContext(fbClientSrc, {
+    document: mockDocument,
+    window: mockWindow,
+    navigator: { userAgent: 'MockBrowser/1.0', platform: 'Win32', language: 'en-US' },
+    screen: { width: 1920, height: 1080 },
+    URL: mockUrl,
+    File,
+    Blob,
+    FormData,
+    TextEncoder,
+    Uint8Array,
+    Uint32Array,
+    DataView,
+    Date,
+    Set,
+    Map,
+    Array,
+    String,
+    Number,
+    Math,
+    JSON,
+    setTimeout: (fn) => {
+      // keep timer handle simple without holding the Node event loop open
+      return { fn };
+    },
+    clearTimeout: () => {},
+  });
+
+  const firePaste = (clipboardData) => {
+    let prevented = false;
+    const ev = {
+      clipboardData,
+      preventDefault: () => {
+        prevented = true;
+      },
+    };
+    for (const fn of docListeners.get('paste') || []) fn(ev);
+    return prevented;
+  };
+
+  // (a) Plain text paste MUST NOT be intercepted
+  const textPrevented = firePaste({
+    items: [{ kind: 'string', type: 'text/plain', getAsFile: () => null }],
+  });
+  assert.equal(textPrevented, false);
+  assert.equal(els['fb-file-list'].children.length, 0);
+
+  // (b) Pasting a PNG screenshot attaches it, creates a blob thumbnail, and prevents default
+  const png1 = new File([new Uint8Array([0x89, 0x50, 0x4e, 0x47, 1, 2])], 'image.png', { type: 'image/png' });
+  const img1Prevented = firePaste({
+    items: [{ kind: 'file', type: 'image/png', getAsFile: () => png1 }],
+  });
+  assert.equal(img1Prevented, true);
+  assert.equal(els['fb-file-list'].hidden, false);
+  assert.equal(els['fb-file-list'].children.length, 1);
+  assert.equal(createdUrls.length, 1);
+  const firstLi = els['fb-file-list'].children[0];
+  const firstInfo = firstLi.children[0];
+  const firstImg = firstInfo.children.find((c) => c.tagName === 'IMG');
+  const firstMeta = firstInfo.children.find((c) => c.tagName === 'SPAN');
+  assert.ok(firstImg && firstImg.className === 'fb-file-thumb' && firstImg.src === createdUrls[0]);
+  assert.match(firstMeta.textContent, /^pasted-screenshot-\d{8}-\d{6}\.png \(6 B\)$/);
+
+  // (c) Pasting a second PNG in the same second gets a unique deduped filename and second thumbnail
+  const png2 = new File([new Uint8Array([0x89, 0x50, 0x4e, 0x47, 3, 4, 5])], 'image.png', { type: 'image/png' });
+  firePaste({
+    items: [{ kind: 'file', type: 'image/png', getAsFile: () => png2 }],
+  });
+  assert.equal(els['fb-file-list'].children.length, 2);
+  assert.equal(createdUrls.length, 2);
+  const secondMeta = els['fb-file-list'].children[1].children[0].children.find((c) => c.tagName === 'SPAN');
+  assert.notEqual(firstMeta.textContent.split(' ')[0], secondMeta.textContent.split(' ')[0]);
+
+  // (d) Removing the first attached screenshot immediately revokes its blob URL (leaving #2 active)
+  const firstRemoveBtn = els['fb-file-list'].children[0].children[1];
+  firstRemoveBtn.click();
+  assert.equal(els['fb-file-list'].children.length, 1);
+  assert.deepEqual(revokedUrls, [createdUrls[0]]);
+
+  // (e) Pasting while form is hidden (post-submit success view) is ignored
+  els['fb-form'].hidden = true;
+  const hiddenPrevented = firePaste({
+    items: [{ kind: 'file', type: 'image/png', getAsFile: () => png1 }],
+  });
+  assert.equal(hiddenPrevented, false);
+  assert.equal(els['fb-file-list'].children.length, 1);
+  els['fb-form'].hidden = false;
+
+  // (f) Resetting via "Send another" revokes remaining blob URLs
+  els['fb-another'].click();
+  assert.equal(els['fb-file-list'].children.length, 0);
+  assert.deepEqual(revokedUrls, [createdUrls[0], createdUrls[1]]);
+
+  // (g) Enforces MAX_FILES = 5 when pasting 6 screenshots
+  for (let i = 0; i < 6; i++) {
+    firePaste({
+      items: [{ kind: 'file', type: 'image/webp', getAsFile: () => new File([new Uint8Array([1, 2, 3])], 'x.webp', { type: 'image/webp' }) }],
+    });
+  }
+  assert.equal(els['fb-file-list'].children.length, 5);
+  assert.equal(els['fb-error'].hidden, false);
+  assert.equal(els['fb-error'].textContent, 'Maximum 5 files allowed.');
+
+  // (h) pagehide cleans up all remaining blob URLs
+  for (const fn of winListeners.get('pagehide') || []) fn();
+  assert.equal(revokedUrls.length, createdUrls.length);
+
+  // (i) EN & DA locales mention Ctrl+V in feedbackPage drop-zone copy
+  const enLocale = JSON.parse(fs.readFileSync(new URL('../content/locales/en.json', import.meta.url), 'utf8'));
+  const daLocale = JSON.parse(fs.readFileSync(new URL('../content/locales/da.json', import.meta.url), 'utf8'));
+  assert.match(enLocale.feedbackPage.dropHint, /Ctrl\+V/);
+  assert.match(daLocale.feedbackPage.dropHint, /Ctrl\+V/);
+}
+
+console.log('✔ functions/api/feedback.js and website feedback client passed all 22 tests');

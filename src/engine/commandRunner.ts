@@ -42,6 +42,10 @@ import {
   getDesignatorPrefix,
   nextFreeDesignator,
   detectFillArea,
+  groupSelectedFillAreas,
+  matchLoopsToSources,
+  normalizeFillLoops,
+  sameLoop,
   aciToHex,
   alignEntities2Point,
   allocateUniqueTableHandle,
@@ -1233,6 +1237,18 @@ export function applyDraftingToggle(
 /**
  * Start a command cleanly, returning either immediate execution or an ActiveCommandState.
  */
+function mlineJustification(mode: string | undefined, doc: CadDocument): 'top' | 'zero' | 'bottom' {
+  return mode === 'top' || mode === 'zero' || mode === 'bottom' ? mode : (doc.settings.mlineJustification || 'zero');
+}
+
+function mlineDrawOptions(pointCount: number): Array<{ label: string; keyword: string }> {
+  return [
+    ...(pointCount >= 3 ? [{ label: 'Close', keyword: 'C' }] : []),
+    { label: 'Finish', keyword: 'DONE' },
+    { label: 'Undo', keyword: 'U' },
+  ];
+}
+
 export function startCommand(
   cmdName: string,
   doc: CadDocument,
@@ -1554,7 +1570,7 @@ export function startCommand(
           step: 0,
           numbers: [defMlW],
           mode: doc.settings.mlineJustification || 'zero',
-          prompt: `MLINE (Width=${defMlW}, Justify=${doc.settings.mlineJustification || 'zero'}) Specify start point or [Width/Justify]:`,
+          prompt: `MLINE (Width=${defMlW}, Justify=${doc.settings.mlineJustification || 'zero'}) Specify start point or [Width/Scale/Justify]:`,
           options: [
             { label: 'Width', keyword: 'W' },
             { label: 'Top', keyword: 'TOP' },
@@ -2038,17 +2054,31 @@ export function startCommand(
       };
 
     case 'HATCH': {
-      // If closed entities are already selected, immediately hatch them (with associativeIds)!
-      const selLoops: Point2D[][] = [];
-      const assocIds: string[] = [];
-      for (const e of selEntities) {
-        const loop = extractClosedLoop(e);
-        if (loop) {
-          selLoops.push(loop);
-          assocIds.push(e.id);
+      const regionLoops = selEntities.flatMap((e) => e.type === 'region' ? e.loops.filter((loop) => loop.length >= 3) : []);
+      let selLoops: Point2D[][] = [];
+      let assocIds: (string | null)[] = [];
+      if (regionLoops.length > 0) {
+        // Resolve holes, retained boundaries and differences in circular sampling as for other fills.
+        const loops = normalizeFillLoops(groupSelectedFillAreas(selEntities).flat());
+        const plain = { ...doc, entities: selEntities.filter((e) => e.type !== 'region') };
+        const sources = matchLoopsToSources(plain, loops);
+        // Keep REGION boundaries as snapshots, including when a retained copy was also selected.
+        assocIds = loops.map((loop, i) => {
+          const source = sources[i];
+          return source !== null && !regionLoops.some((boundary) => sameLoop(boundary, loop)) ? source : null;
+        });
+        selLoops = loops.map((loop) => loop.map((point) => ({ ...point })));
+      } else {
+        for (const e of selEntities) {
+          const loop = extractClosedLoop(e);
+          if (loop) {
+            selLoops.push(loop);
+            assocIds.push(e.id);
+          }
         }
       }
       if (selLoops.length > 0) {
+        const hasAnyAssoc = assocIds.some((id) => id !== null);
         const hEntity: CadEntity = {
           ...makeBaseProps(doc),
           type: 'hatch',
@@ -2056,13 +2086,13 @@ export function startCommand(
           pattern: doc.settings.hatchPattern,
           scale: doc.settings.hatchScale,
           angle: doc.settings.hatchAngle,
-          associativeIds: assocIds,
+          ...(hasAnyAssoc ? { associativeIds: assocIds } : {}),
         };
         return {
           nextState: null,
           docPatch: (d) => ({ ...d, entities: [hEntity, ...d.entities] }),
           pushUndo: true,
-          logs: [`HATCH: Filled ${selLoops.length} selected boundary loop(s) with ${doc.settings.hatchPattern} (associative).`],
+          logs: [`HATCH: Filled ${selLoops.length} selected boundary loop(s) with ${doc.settings.hatchPattern}${hasAnyAssoc ? ' (associative)' : ''}.`],
         };
       }
       return {
@@ -4655,19 +4685,16 @@ export function handleCommandPoint(
     case 'MLINE': {
       const pts = [...state.points, worldPt];
       const width = state.numbers?.[0] ?? doc.settings.mlineWidth ?? 20;
-      const just = (state.mode as 'top' | 'zero' | 'bottom') || 'zero';
+      const just = mlineJustification(state.mode, doc);
       return {
         nextState: {
           ...state,
           step: pts.length,
+          mode: just,
           points: pts,
           basePoint: worldPt,
           prompt: `MLINE (W=${width}, ${just}) Specify next point or [Close/Undo] (Enter to finish):`,
-          options: [
-            ...(pts.length >= 3 ? [{ label: 'Close', keyword: 'C' }] : []),
-            { label: 'Finish', keyword: 'DONE' },
-            { label: 'Undo', keyword: 'U' },
-          ],
+          options: mlineDrawOptions(pts.length),
         },
       };
     }
@@ -5719,7 +5746,7 @@ function handleCommandInputInner(
         type: 'mline',
         points: state.points,
         width: state.numbers?.[0] ?? doc.settings.mlineWidth ?? 20,
-        justification: (state.mode as 'top' | 'zero' | 'bottom') || 'zero',
+        justification: mlineJustification(state.mode, doc),
         closed: false,
         caps: true,
       };
@@ -6309,22 +6336,62 @@ function handleCommandInputInner(
 
   // MLINE options
   if (state.name === 'MLINE') {
-    if (upper === 'W') return { nextState: { ...state, mode: 'WAIT_W', prompt: 'MLINE Enter wall width:', options: [] } };
-    if (state.mode === 'WAIT_W' && parsed.kind === 'number' && parsed.value > 0) {
+    const mlineStartOpts = [
+      { label: 'Width', keyword: 'W' },
+      { label: 'Top', keyword: 'TOP' },
+      { label: 'Zero', keyword: 'ZERO' },
+      { label: 'Bottom', keyword: 'BOT' },
+    ];
+    if (upper === 'W' || upper === 'WIDTH' || upper === 'S' || upper === 'SCALE') {
+      return { nextState: { ...state, mode: 'WAIT_W', prompt: 'MLINE Enter wall width (scale):', options: [] } };
+    }
+    if (state.mode === 'WAIT_W' && parsed.kind === 'number') {
+      if (parsed.value <= 0) {
+        return { nextState: state, logs: ['MLINE: Wall width must be a positive number.'] };
+      }
+      const just = doc.settings.mlineJustification || 'zero';
       return {
         nextState: {
           ...state,
-          mode: doc.settings.mlineJustification || 'zero',
+          mode: just,
           numbers: [parsed.value],
-          prompt: `MLINE (Width=${parsed.value}) Specify start point:`,
+          prompt:
+            state.points.length === 0
+              ? `MLINE (Width=${parsed.value}, Justify=${just}) Specify start point or [Width/Scale/Justify]:`
+              : `MLINE (W=${parsed.value}, ${just}) Specify next point or [Close/Undo] (Enter to finish):`,
+          options: state.points.length === 0 ? mlineStartOpts : mlineDrawOptions(state.points.length),
         },
         docPatch: (d) => ({ ...d, settings: { ...d.settings, mlineWidth: parsed.value } }),
       };
     }
-    if (upper === 'TOP' || upper === 'ZERO' || upper === 'BOT') {
-      const j = upper === 'TOP' ? 'top' : upper === 'BOT' ? 'bottom' : 'zero';
+    if (upper === 'J' || upper === 'JUSTIFY') {
+      const just = mlineJustification(state.mode, doc);
       return {
-        nextState: { ...state, mode: j, prompt: `MLINE (Justify=${j}) Specify start point:` },
+        nextState: {
+          ...state,
+          mode: just,
+          prompt: `MLINE Choose justification [Top/Zero/Bottom] (current=${just}):`,
+          options: [
+            { label: 'Top', keyword: 'TOP' },
+            { label: 'Zero', keyword: 'ZERO' },
+            { label: 'Bottom', keyword: 'BOT' },
+          ],
+        },
+      };
+    }
+    if (upper === 'TOP' || upper === 'T' || upper === 'ZERO' || upper === 'Z' || upper === 'BOT' || upper === 'BOTTOM' || upper === 'B') {
+      const j = upper === 'TOP' || upper === 'T' ? 'top' : upper === 'BOT' || upper === 'BOTTOM' || upper === 'B' ? 'bottom' : 'zero';
+      const w = state.numbers?.[0] ?? doc.settings.mlineWidth ?? 20;
+      return {
+        nextState: {
+          ...state,
+          mode: j,
+          prompt:
+            state.points.length === 0
+              ? `MLINE (Width=${w}, Justify=${j}) Specify start point or [Width/Scale/Justify]:`
+              : `MLINE (W=${w}, ${j}) Specify next point or [Close/Undo] (Enter to finish):`,
+          options: state.points.length === 0 ? mlineStartOpts : mlineDrawOptions(state.points.length),
+        },
         docPatch: (d) => ({ ...d, settings: { ...d.settings, mlineJustification: j } }),
       };
     }
@@ -6334,7 +6401,7 @@ function handleCommandInputInner(
         type: 'mline',
         points: state.points,
         width: state.numbers?.[0] ?? doc.settings.mlineWidth ?? 20,
-        justification: (state.mode as 'top' | 'zero' | 'bottom') || 'zero',
+        justification: mlineJustification(state.mode, doc),
         closed: upper === 'C' && state.points.length >= 3,
         caps: true,
       };
@@ -6342,7 +6409,21 @@ function handleCommandInputInner(
     }
     if (upper === 'U' && state.points.length > 0) {
       const pts = state.points.slice(0, -1);
-      return { nextState: { ...state, points: pts, basePoint: pts[pts.length - 1] ?? null } };
+      const just = mlineJustification(state.mode, doc);
+      const w = state.numbers?.[0] ?? doc.settings.mlineWidth ?? 20;
+      return {
+        nextState: {
+          ...state,
+          mode: just,
+          points: pts,
+          basePoint: pts[pts.length - 1] ?? null,
+          prompt:
+            pts.length === 0
+              ? `MLINE (Width=${w}, Justify=${just}) Specify start point or [Width/Scale/Justify]:`
+              : `MLINE (W=${w}, ${just}) Specify next point or [Close/Undo] (Enter to finish):`,
+          options: pts.length === 0 ? mlineStartOpts : mlineDrawOptions(pts.length),
+        },
+      };
     }
   }
 
@@ -7529,7 +7610,7 @@ export function computeCommandPreview(
           type: 'mline',
           points: [...state.points, cursor],
           width: state.numbers?.[0] ?? doc.settings.mlineWidth ?? 20,
-          justification: (state.mode as 'top' | 'zero' | 'bottom') || 'zero',
+          justification: mlineJustification(state.mode, doc),
           closed: false,
           caps: true,
         });

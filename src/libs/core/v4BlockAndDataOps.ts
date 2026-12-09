@@ -1,4 +1,4 @@
-import { bboxExpand, bboxUnion, emptyBBox, isBBoxValid, Point2D, pt } from '@geom/index';
+import { bboxExpand, bboxUnion, emptyBBox, intersectSegments, isBBoxValid, Point2D, pt } from '@geom/index';
 import {
   BlockAttrParamLink,
   BlockDefinition,
@@ -33,11 +33,17 @@ export function resolveDimensionCollisions(
     return !l || (l.visible !== false && !l.frozen);
   };
   const all = doc.entities.filter((e): e is DimensionEntity => e.type === 'dimension' && e.visible !== false && shown(e.layer));
-  // Fixed dimensions are placed first so the movable ones make room around them.
-  const dims = movable ? [...all.filter((d) => !movable(d)), ...all.filter((d) => movable(d))] : all;
+  // Place short dimensions first. Longer enclosing dimensions then move outside their extension lines.
+  // Fixed dimensions remain obstacles, including dimensions outside the selected set.
+  const dims = [...all].sort((a, b) => {
+    const fixedA = movable && !movable(a) ? 1 : 0;
+    const fixedB = movable && !movable(b) ? 1 : 0;
+    return fixedB - fixedA || computeDimensionGeometry(a, doc).value - computeDimensionGeometry(b, doc).value;
+  });
   if (dims.length < 2) return { doc, adjustedCount: 0, unresolvedCount: 0, unresolvedIds: [] };
 
   const placed: Array<{ x: number; y: number; w: number; h: number }> = [];
+  const placedLines: Array<{ geometry: ReturnType<typeof computeDimensionGeometry>; direction: Point2D }> = [];
   const updates = new Map<string, Point2D>();
   const unresolvedIds: string[] = [];
   let adjustedCount = 0;
@@ -91,7 +97,21 @@ export function resolveDimensionCollisions(
 
     let moved = false;
     const fixed = movable ? !movable(d) : false;
-    let resolved = !collidesAt(box);
+    const extensions = (g: ReturnType<typeof computeDimensionGeometry>): Array<[Point2D, Point2D]> => [
+      ...(g.ext1Start && g.ext1End ? [[g.ext1Start, g.ext1End] as [Point2D, Point2D]] : []),
+      ...(g.ext2Start && g.ext2End ? [[g.ext2Start, g.ext2End] as [Point2D, Point2D]] : []),
+    ];
+    const crosses = (g: ReturnType<typeof computeDimensionGeometry>) => placedLines.some((p) => {
+      if (g.arc || p.geometry.arc || dir.x * p.direction.x + dir.y * p.direction.y < 1 - 1e-6) return false;
+      const hits = (line: ReturnType<typeof computeDimensionGeometry>, ext: ReturnType<typeof computeDimensionGeometry>) =>
+        extensions(ext).some(([a, b]) => {
+          const hit = intersectSegments(line.dimLineStart, line.dimLineEnd, a, b);
+          return hit && hit.t1 > 1e-6 && hit.t1 < 1 - 1e-6 && hit.t2 > 1e-6 && hit.t2 < 1 - 1e-6;
+        });
+      return hits(g, p.geometry) || hits(p.geometry, g);
+    });
+    let geometry = g0;
+    let resolved = !collidesAt(box) && !crosses(geometry);
     // Always outward, away from the measured geometry (never into the part), and only to a position where the
     // dimension still measures the same thing.
     for (let k = 1; !fixed && !resolved && k <= 32; k++) {
@@ -100,10 +120,11 @@ export function resolveDimensionCollisions(
       const g = computeDimensionGeometry({ ...d, textPos: pt(cx, cy) }, doc);
       if (g.label !== g0.label || Math.abs(g.value - g0.value) > 1e-9 * Math.max(1, Math.abs(g0.value))) continue;
       const b = drawnBox(cx, cy);
-      if (collidesAt(b)) continue;
+      if (collidesAt(b) || crosses(g)) continue;
       tx = cx;
       ty = cy;
       box = b;
+      geometry = g;
       moved = true;
       resolved = true;
     }
@@ -113,6 +134,7 @@ export function resolveDimensionCollisions(
     }
 
     placed.push(box);
+    placedLines.push({ geometry, direction: dir });
     if (moved) {
       adjustedCount++;
       updates.set(d.id, pt(tx, ty));
@@ -123,7 +145,8 @@ export function resolveDimensionCollisions(
   const entities = doc.entities.map((e) => {
     const nextPos = updates.get(e.id);
     if (nextPos && e.type === 'dimension') {
-      return { ...e, textPos: nextPos };
+      const dx = nextPos.x - e.textPos.x, dy = nextPos.y - e.textPos.y;
+      return { ...e, textPos: nextPos, ...(e.breaks ? { breaks: e.breaks.map((p) => pt(p.x + dx, p.y + dy)) } : {}) };
     }
     return e;
   });

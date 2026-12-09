@@ -17,7 +17,6 @@ import {
   samplePolyline,
 } from '@geom/index';
 import {
-  breakEntityAtPoints,
   CadDocument,
   CadEntity,
   computeBlockLocalBounds,
@@ -379,7 +378,12 @@ function blockWallLineEndpoints(ins: InsertEntity, doc: CadDocument): { l: Point
   return { l: pt(bx + lb.minX, cy), r: pt(bx + lb.maxX, cy) };
 }
 
-let builtInWallCentres: Map<string, { cy: number; minX: number; maxX: number; minY: number; maxY: number }> | null = null;
+let builtInWallCentres: Map<string, Array<{ cy: number; minX: number; maxX: number; minY: number; maxY: number }>> | null = null;
+
+/** Legacy extents for pre-fix DXF files whose WINDOW-120 block was drawn 0..20 instead of -10..10. */
+const LEGACY_BUILT_IN_WALL_CENTRES: Record<string, { cy: number; minX: number; maxX: number; minY: number; maxY: number }> = {
+  'WINDOW-120': { cy: 10, minX: 0, maxX: 120, minY: 0, maxY: 20 },
+};
 
 /**
  * Wall centre line of a built-in door/window by block name (DXF does not keep `wallCenterY`, e.g.
@@ -392,15 +396,21 @@ function builtInWallCenterY(name: string, lb: { minX: number; maxX: number; minY
     for (const s of getAllBuiltInSymbols()) {
       if (s.block.wallCenterY === undefined) continue;
       const b = computeBlockLocalBounds(s.block);
-      builtInWallCentres.set(s.block.name.toUpperCase(), { cy: s.block.wallCenterY, minX: b.minX, maxX: b.maxX, minY: b.minY, maxY: b.maxY });
+      const key = s.block.name.toUpperCase();
+      const entry = { cy: s.block.wallCenterY, minX: b.minX, maxX: b.maxX, minY: b.minY, maxY: b.maxY };
+      const legacy = LEGACY_BUILT_IN_WALL_CENTRES[key];
+      builtInWallCentres.set(key, legacy ? [entry, legacy] : [entry]);
     }
   }
-  const ref = builtInWallCentres.get(name.replace(/_\d+$/, '').toUpperCase());
-  if (!ref) return undefined;
-  const tol = 1e-6 * Math.max(1, ref.maxX - ref.minX, ref.maxY - ref.minY);
-  const same =
-    Math.abs(lb.minX - ref.minX) <= tol && Math.abs(lb.maxX - ref.maxX) <= tol && Math.abs(lb.minY - ref.minY) <= tol && Math.abs(lb.maxY - ref.maxY) <= tol;
-  return same ? ref.cy : undefined;
+  const refs = builtInWallCentres.get(name.replace(/_\d+$/, '').toUpperCase());
+  if (!refs) return undefined;
+  for (const ref of refs) {
+    const tol = 1e-6 * Math.max(1, ref.maxX - ref.minX, ref.maxY - ref.minY);
+    const same =
+      Math.abs(lb.minX - ref.minX) <= tol && Math.abs(lb.maxX - ref.maxX) <= tol && Math.abs(lb.minY - ref.minY) <= tol && Math.abs(lb.maxY - ref.maxY) <= tol;
+    if (same) return ref.cy;
+  }
+  return undefined;
 }
 
 function computeOpeningSpan(ins: InsertEntity, doc: CadDocument, a: Point2D, b: Point2D): OpeningSpan | null {
@@ -678,6 +688,149 @@ interface StraightSeg {
   b: Point2D;
 }
 
+function copyEntityStyle(entity: CadEntity) {
+  return {
+    layer: entity.layer,
+    color: entity.color,
+    linetype: entity.linetype,
+    lineweight: entity.lineweight,
+    ltscale: entity.ltscale,
+    visible: entity.visible,
+    ...(entity.transparency !== undefined ? { transparency: entity.transparency } : {}),
+    ...(entity.groupId !== undefined ? { groupId: entity.groupId } : {}),
+    ...(entity.url !== undefined ? { url: entity.url } : {}),
+    ...(entity.annotative !== undefined ? { annotative: entity.annotative } : {}),
+  };
+}
+
+/** Merge normalized [u0, u1] cut intervals inside [0, 1] and return the complementary kept spans. */
+function keptUnitSpans(cuts: Array<{ u0: number; u1: number }>, segLen: number): Array<[number, number]> {
+  const clamped = cuts
+    .map(({ u0, u1 }) => [Math.max(0, Math.min(1, Math.min(u0, u1))), Math.max(0, Math.min(1, Math.max(u0, u1)))] as [number, number])
+    .filter(([a, b]) => b - a > 1e-9)
+    .sort((a, b) => a[0] - b[0]);
+  const merged: Array<[number, number]> = [];
+  for (const [a, b] of clamped) {
+    if (merged.length > 0 && a <= merged[merged.length - 1][1] + 1e-7) {
+      if (b > merged[merged.length - 1][1]) merged[merged.length - 1][1] = b;
+    } else {
+      merged.push([a, b]);
+    }
+  }
+  const kept: Array<[number, number]> = [];
+  let cur = 0;
+  for (const [a, b] of merged) {
+    if (a - cur > 1e-6 && (a - cur) * segLen > 1e-4) kept.push([cur, a]);
+    cur = Math.max(cur, b);
+  }
+  if (1 - cur > 1e-6 && (1 - cur) * segLen > 1e-4) kept.push([cur, 1]);
+  return kept;
+}
+
+/** Remove one or more normalized [u0, u1] spans from a LineEntity without coordinate-projection ambiguity. */
+function removeLineSpans(line: LineEntity, cuts: Array<{ u0: number; u1: number }>): LineEntity[] {
+  const segLen = dist(line.p1, line.p2);
+  const style = copyEntityStyle(line);
+  const pAt = (u: number) => ({
+    x: line.p1.x + (line.p2.x - line.p1.x) * u,
+    y: line.p1.y + (line.p2.y - line.p1.y) * u,
+  });
+  return keptUnitSpans(cuts, segLen).map(([a, b]) => ({
+    ...style,
+    id: createId(),
+    type: 'line',
+    p1: a <= 1e-6 ? { ...line.p1 } : pAt(a),
+    p2: b >= 1 - 1e-6 ? { ...line.p2 } : pAt(b),
+  }));
+}
+
+/**
+ * Remove normalized [u0, u1] spans from specific straight segments of a PolylineEntity by exact segment
+ * index, preserving untouched segments/arcs and non-collinear excursions even if the polyline revisits a vertex.
+ */
+function removePolylineSegmentSpans(
+  pl: PolylineEntity,
+  cuts: Array<{ segIndex: number; u0: number; u1: number }>,
+): PolylineEntity[] {
+  type PV = PolylineEntity['vertices'][number];
+  const verts = pl.vertices;
+  const n = verts.length;
+  const segCount = pl.closed ? n : n - 1;
+  if (n < 2 || segCount < 1) return [pl];
+  const cutsBySeg = new Map<number, Array<{ u0: number; u1: number }>>();
+  for (const c of cuts) {
+    const list = cutsBySeg.get(c.segIndex);
+    if (list) list.push({ u0: c.u0, u1: c.u1 });
+    else cutsBySeg.set(c.segIndex, [{ u0: c.u0, u1: c.u1 }]);
+  }
+  const chains: Array<{ verts: PV[]; startsAtV0: boolean; endsAtV0: boolean }> = [];
+  let cur: PV[] | null = null;
+  let curStartsAtV0 = false;
+  const flush = (endsAtV0: boolean) => {
+    if (cur && cur.length >= 2) chains.push({ verts: cur, startsAtV0: curStartsAtV0, endsAtV0 });
+    cur = null;
+  };
+  for (let i = 0; i < segCount; i++) {
+    const vA = verts[i];
+    const vB = verts[(i + 1) % n];
+    const segCuts = cutsBySeg.get(i);
+    if (!segCuts || segCuts.length === 0) {
+      if (!cur) {
+        cur = [{ ...vA }, { x: vB.x, y: vB.y }];
+        curStartsAtV0 = i === 0;
+      } else {
+        cur[cur.length - 1] = { ...vA };
+        cur.push({ x: vB.x, y: vB.y });
+      }
+      continue;
+    }
+    const segLen = Math.hypot(vB.x - vA.x, vB.y - vA.y);
+    const kept = keptUnitSpans(segCuts, segLen);
+    if (kept.length === 0) {
+      flush(false);
+      continue;
+    }
+    for (const [a, b] of kept) {
+      const pStart: PV = a <= 1e-6 ? { x: vA.x, y: vA.y } : { x: vA.x + (vB.x - vA.x) * a, y: vA.y + (vB.y - vA.y) * a };
+      const pEnd: PV = b >= 1 - 1e-6 ? { x: vB.x, y: vB.y } : { x: vA.x + (vB.x - vA.x) * b, y: vA.y + (vB.y - vA.y) * b };
+      if (a <= 1e-6) {
+        if (cur) {
+          cur[cur.length - 1] = { x: vA.x, y: vA.y };
+          cur.push(pEnd);
+        } else {
+          cur = [pStart, pEnd];
+          curStartsAtV0 = i === 0;
+        }
+      } else {
+        flush(false);
+        cur = [pStart, pEnd];
+        curStartsAtV0 = false;
+      }
+      if (b < 1 - 1e-6) flush(false);
+    }
+  }
+  flush(Boolean(pl.closed && cur !== null));
+  if (pl.closed && chains.length >= 2 && chains[chains.length - 1].endsAtV0 && chains[0].startsAtV0) {
+    const last = chains.pop()!;
+    const first = chains[0];
+    chains[0] = {
+      verts: [...last.verts.slice(0, -1), ...first.verts],
+      startsAtV0: last.startsAtV0,
+      endsAtV0: first.endsAtV0,
+    };
+  }
+  const style = copyEntityStyle(pl);
+  const widthProp = pl.width !== undefined ? { width: pl.width } : {};
+  return chains.map((c) => ({
+    ...style,
+    ...widthProp,
+    id: createId(),
+    type: 'polyline',
+    vertices: c.verts,
+    closed: false,
+  }));
+}
+
 function straightSegmentsOf(e: CadEntity): StraightSeg[] {
   if (e.type === 'line') return [{ entityId: e.id, index: -1, a: e.p1, b: e.p2 }];
   if (e.type !== 'polyline' || e.vertices.length < 2) return [];
@@ -862,7 +1015,7 @@ export function cutOpeningInLineWall(
   partnerPick?: { point: Point2D; entityId: string },
   /** The wall line was found automatically near the door (the user clicked neither face) */
   autoFace?: boolean,
-): { doc: CadDocument; aligned: boolean; partnerFound: boolean; alreadyOpen?: boolean; ambiguous?: boolean; needFace?: boolean; reason?: string } {
+): { doc: CadDocument; aligned: boolean; partnerFound: boolean; cavityCutCount?: number; alreadyOpen?: boolean; ambiguous?: boolean; needFace?: boolean; reason?: string } {
   const wallEnt = doc.entities.find((e) => e.id === wallEntityId && (e.type === 'line' || e.type === 'polyline'));
   const ins = doc.entities.find((e): e is InsertEntity => e.id === insertId && e.type === 'insert');
   if (!wallEnt || !ins) return { doc, aligned: false, partnerFound: false };
@@ -879,7 +1032,8 @@ export function cutOpeningInLineWall(
   const uy = (face.b.y - face.a.y) / len;
   const nx = -uy;
   const ny = ux;
-  const maxThk = 800 / mmPerUnit(doc.settings.units);
+  const perMm = mmPerUnit(doc.settings.units);
+  const maxThk = 800 / perMm;
   const sProbe = (probe.x - face.a.x) * ux + (probe.y - face.a.y) * uy;
   // Which side of the picked face the door sits on (0 = on the face itself)
   const probeOff = (probe.x - face.a.x) * nx + (probe.y - face.a.y) * ny;
@@ -894,6 +1048,8 @@ export function cutOpeningInLineWall(
   let partnerFull = false;
   let fullCount = 0;
   let fullAll = 0; // full-length parallel lines on either side of the face
+  const fullCandidates: Array<{ seg: StraightSeg; off: number }> = [];
+  const nonFullOffsets: number[] = [];
   let sidesSeen = 0; // bit 1 = +side candidate, bit 2 = -side candidate
   let hintBest = Infinity;
   const partnerHint = partnerPick?.point;
@@ -931,7 +1087,12 @@ export function cutOpeningInLineWall(
       if (Math.abs(off) < 1e-6 || Math.abs(off) > maxThk) continue;
       sidesSeen |= off > 0 ? 1 : 2;
       const full = Math.min(t0, t1) <= sProbe - halfW + 1e-6 && Math.max(t0, t1) >= sProbe + halfW - 1e-6;
-      if (full) fullAll++;
+      if (full) {
+        fullAll++;
+        fullCandidates.push({ seg: s, off });
+      } else {
+        nonFullOffsets.push(off);
+      }
       if (doorSide !== 0 && Math.sign(off) !== doorSide && !partnerHint) continue;
       if (partnerHint) {
         // The user clicked the other face: take the candidate closest to that click
@@ -958,14 +1119,37 @@ export function cutOpeningInLineWall(
   if (partnerPick && !partner) {
     return { doc, aligned: false, partnerFound: false, ambiguous: true, reason: 'That line is not a parallel wall face within 80 cm along the door — click the OTHER face line of this wall.' };
   }
+  // When the door sits inside (or snapped directly onto one face of) a tight 2-face wall pair and
+  // every other full-length parallel line (e.g. a kitchen worktop or furniture edge) is well separated
+  // outside that wall (at least 1.5x wall thickness and >= 30 cm away), cut the wall pair directly
+  // instead of triggering false ambiguity.
+  const unambiguousWallPair =
+    !partnerPick &&
+    partner !== null &&
+    partnerFull &&
+    (() => {
+      const doorInsidePair =
+        doorSide !== 0 && Math.sign(partnerOff) === doorSide && Math.abs(probeOff) < Math.abs(partnerOff) - onFaceTol;
+      const lo = Math.min(0, partnerOff);
+      const hi = Math.max(0, partnerOff);
+      const thk = hi - lo;
+      const clearance = Math.max(thk * 1.5, 300 / perMm) - 1e-6;
+      const doorOnFaceOfPair =
+        doorSide === 0 &&
+        !nonFullOffsets.some((o) => Math.sign(o) !== Math.sign(partnerOff) && Math.abs(o) < clearance);
+      if (!doorInsidePair && !doorOnFaceOfPair) return false;
+      return fullCandidates.every(
+        (c) => (c.seg.entityId === partner!.entityId && c.seg.index === partner!.index) || c.off <= lo - clearance || c.off >= hi + clearance,
+      );
+    })();
   // Never guess the other face: door beside the face with lines only on the far side, lines on both
-  // sides, or several full-length parallel lines (guide/hatch lines) — ask the user to click it
+  // sides, or several full-length parallel lines (guide/hatch/cavity lines) — ask the user to click it
   // Face found automatically and more than one other full-length line runs along the door: the nearest
   // line (even one the door sits on) may be a guide, not a wall face — let the user click the wall face first (nothing is changed yet)
-  if (autoFace && !partnerPick && fullAll > 1) {
+  if (autoFace && !partnerPick && fullAll > 1 && !unambiguousWallPair) {
     return { doc, aligned: false, partnerFound: false, ambiguous: true, needFace: true, reason: 'Several parallel lines run along this door — click the wall face line to cut.' };
   }
-  if (!partnerPick) {
+  if (!partnerPick && !unambiguousWallPair) {
     let reason: string | null = null;
     if (!partner && doorSide !== 0 && sidesSeen !== 0) reason = 'The door/window sits beside this wall line — click the OTHER face of the wall (or move the door onto the wall).';
     else if (doorSide === 0 && sidesSeen === 3) reason = 'There are parallel lines on both sides of this wall line — click the OTHER face of the wall.';
@@ -1002,52 +1186,166 @@ export function cutOpeningInLineWall(
   }
   const onFace = (s: number, off: number) => pt(face.a.x + ux * s + nx * off, face.a.y + uy * s + ny * off);
 
-  let entities = doc.entities.map((e) => (e.id === ins.id ? alignedIns : e));
-  const breakNear = (list: CadEntity[], entityId: string, p1: Point2D, p2: Point2D): CadEntity[] => {
-    const mid = pt((p1.x + p2.x) / 2, (p1.y + p2.y) / 2);
-    // After a first break the same polyline may have been split: pick the piece closest to this cut.
-    let targetIdx = list.findIndex((e) => e.id === entityId);
-    if (targetIdx < 0) {
-      let bestD = Infinity;
-      list.forEach((e, idx) => {
-        if (!(e.type === 'line' || e.type === 'polyline') || !(e as { _wallCut?: boolean })._wallCut) return;
-        const s = nearestStraightSeg(e, mid);
-        if (!s) return;
-        const dx = s.b.x - s.a.x, dy = s.b.y - s.a.y;
-        const l2 = dx * dx + dy * dy;
-        const t = l2 > 0 ? Math.max(0, Math.min(1, ((mid.x - s.a.x) * dx + (mid.y - s.a.y) * dy) / l2)) : 0;
-        const d = Math.hypot(s.a.x + t * dx - mid.x, s.a.y + t * dy - mid.y);
-        if (d < bestD) {
-          bestD = d;
-          targetIdx = idx;
-        }
-      });
-    }
-    if (targetIdx < 0) return list;
-    const pieces = breakEntityAtPoints(list[targetIdx], p1, p2);
-    if (!pieces) return list;
-    const tagged = pieces.map((p) => Object.assign(p, { _wallCut: true }));
-    return [...list.slice(0, targetIdx), ...tagged, ...list.slice(targetIdx + 1)];
+  // Collect exact segment-index & parameter [u0, u1] cuts per entity (for face, partner, and any
+  // intermediate collinear wall/cavity runs strictly between the two outer faces that span the opening).
+  // Using segment index + normalized parameter avoids coordinate-projection ambiguity when a polyline
+  // revisits a vertex or makes an excursion outside the wall.
+  type SegCut = { segIndex: number; u0: number; u1: number };
+  const cutsByEntity = new Map<string, SegCut[]>();
+  const addSegCut = (seg: StraightSeg, t0: number, t1: number, c1: number, c2: number) => {
+    const dt = t1 - t0;
+    if (Math.abs(dt) < 1e-12) return;
+    const ra = (c1 - t0) / dt;
+    const rb = (c2 - t0) / dt;
+    const u0 = Math.max(0, Math.min(1, Math.min(ra, rb)));
+    const u1 = Math.max(0, Math.min(1, Math.max(ra, rb)));
+    if (u1 - u0 <= 1e-9) return;
+    const list = cutsByEntity.get(seg.entityId);
+    if (list) list.push({ segIndex: seg.index, u0, u1 });
+    else cutsByEntity.set(seg.entityId, [{ segIndex: seg.index, u0, u1 }]);
   };
-  entities = breakNear(entities, face.entityId, onFace(s1, 0), onFace(s2, 0));
+
+  addSegCut(face, 0, len, s1, s2);
+  let cavityRunCount = 0;
+  if (partner) {
+    addSegCut(partner, partnerT0, partnerT1, s1, s2);
+    const p1Off = partnerOffAt(s1);
+    const p2Off = partnerOffAt(s2);
+    const sign1 = Math.sign(p1Off);
+    const sign2 = Math.sign(p2Off);
+    const epsOff = Math.max(1e-6, Math.abs(partnerOff) * 1e-4);
+    const pLo = Math.min(partnerT0, partnerT1);
+    const pHi = Math.max(partnerT0, partnerT1);
+    if (sign1 !== 0 && sign1 === sign2) {
+      interface CavitySeg {
+        seg: StraightSeg;
+        vx: number;
+        vy: number;
+        t0: number;
+        t1: number;
+        tMin: number;
+        tMax: number;
+        o0: number;
+        o1: number;
+        offAt: (sv: number) => number;
+      }
+      const isStrictlyBetween = (sv: number, mv: number): boolean => {
+        const clampedS = Math.max(pLo, Math.min(pHi, sv));
+        const pv = partnerOffAt(clampedS);
+        const sg = Math.sign(pv);
+        return sg === sign1 && mv * sg > epsOff && mv * sg < Math.abs(pv) - epsOff;
+      };
+      const cavitySegs: CavitySeg[] = [];
+      for (const e of doc.entities) {
+        if (e.type !== 'line' && e.type !== 'polyline') continue;
+        if (e.type === 'line' && e.wallJamb) continue;
+        if (wireIds?.has(e.id)) continue;
+        if (!isEntityVisible(e, doc) || isEntityLocked(e, doc)) continue;
+        for (const s of straightSegmentsOf(e)) {
+          if (s.entityId === face.entityId && s.index === face.index) continue;
+          if (s.entityId === partner.entityId && s.index === partner.index) continue;
+          const sl = dist(s.a, s.b);
+          if (sl < 1e-9) continue;
+          const vx = (s.b.x - s.a.x) / sl, vy = (s.b.y - s.a.y) / sl;
+          if (Math.abs(ux * vy - uy * vx) > 0.01) continue;
+          const t0 = (s.a.x - face.a.x) * ux + (s.a.y - face.a.y) * uy;
+          const t1 = (s.b.x - face.a.x) * ux + (s.b.y - face.a.y) * uy;
+          const tMin = Math.min(t0, t1);
+          const tMax = Math.max(t0, t1);
+          const o0 = (s.a.x - face.a.x) * nx + (s.a.y - face.a.y) * ny;
+          const o1 = (s.b.x - face.a.x) * nx + (s.b.y - face.a.y) * ny;
+          const offAt = (sv: number) => (Math.abs(t1 - t0) > 1e-12 ? o0 + ((o1 - o0) * (sv - t0)) / (t1 - t0) : o0);
+          // For segments overlapping [s1, s2], check containment directly across the opening overlap (avoiding
+          // far-off extrapolation on slightly angled walls); for outer extension segments, check at the end nearest [s1, s2].
+          if (tMax > s1 + eps && tMin < s2 - eps) {
+            const ov1 = Math.max(tMin, s1);
+            const ov2 = Math.min(tMax, s2);
+            if (!isStrictlyBetween(ov1, offAt(ov1)) || !isStrictlyBetween(ov2, offAt(ov2))) continue;
+          } else {
+            const nearS = tMax <= s1 + eps ? tMax : tMin;
+            if (!isStrictlyBetween(nearS, offAt(nearS))) continue;
+          }
+          cavitySegs.push({ seg: s, vx, vy, t0, t1, tMin, tMax, o0, o1, offAt });
+        }
+      }
+
+      // Group interior parallel segments into connected collinear runs (joining touching OR overlapping
+      // collinear segments on the same supporting line within joinTol).
+      const joinTol = Math.max(1e-4, len * 1e-6);
+      const visited = new Uint8Array(cavitySegs.length);
+      const segsJoin = (a: CavitySeg, b: CavitySeg): boolean => {
+        if (Math.abs(a.vx * b.vy - a.vy * b.vx) > 0.01) return false;
+        const ovA = Math.max(a.tMin, b.tMin);
+        const ovB = Math.min(a.tMax, b.tMax);
+        if (ovA > ovB + joinTol) return false;
+        return Math.abs(a.offAt(ovA) - b.offAt(ovA)) <= joinTol && Math.abs(a.offAt(ovB) - b.offAt(ovB)) <= joinTol;
+      };
+      for (let i = 0; i < cavitySegs.length; i++) {
+        if (visited[i]) continue;
+        visited[i] = 1;
+        const run: CavitySeg[] = [cavitySegs[i]];
+        for (let q = 0; q < run.length; q++) {
+          for (let j = 0; j < cavitySegs.length; j++) {
+            if (visited[j]) continue;
+            if (segsJoin(run[q], cavitySegs[j])) {
+              visited[j] = 1;
+              run.push(cavitySegs[j]);
+            }
+          }
+        }
+        let runMin = Infinity;
+        let runMax = -Infinity;
+        for (const r of run) {
+          if (r.tMin < runMin) runMin = r.tMin;
+          if (r.tMax > runMax) runMax = r.tMax;
+        }
+        // Only cut connected collinear runs that span the full opening (never isolated short sills inside [s1, s2])
+        if (runMin > s1 + eps || runMax < s2 - eps) continue;
+
+        let runAdded = false;
+        for (const r of run) {
+          if (r.tMax <= s1 + eps || r.tMin >= s2 - eps) continue;
+          const c1 = Math.max(r.tMin, s1);
+          const c2 = Math.min(r.tMax, s2);
+          if (c2 - c1 <= eps) continue;
+          addSegCut(r.seg, r.t0, r.t1, c1, c2);
+          runAdded = true;
+        }
+        if (runAdded) cavityRunCount++;
+      }
+    }
+  }
+
+  let entities: CadEntity[] = [];
+  for (const e of doc.entities) {
+    if (e.id === ins.id) {
+      entities.push(alignedIns);
+      continue;
+    }
+    const segCuts = cutsByEntity.get(e.id);
+    if (!segCuts) {
+      entities.push(e);
+      continue;
+    }
+    if (e.type === 'line') {
+      entities.push(...removeLineSpans(e, segCuts));
+    } else if (e.type === 'polyline') {
+      entities.push(...removePolylineSegmentSpans(e, segCuts));
+    } else {
+      entities.push(e);
+    }
+  }
   if (partner) {
     // Jambs run square to the picked face and end exactly on the partner line (even if it is slightly angled)
     const q1 = onFace(s1, partnerOffAt(s1));
     const q2 = onFace(s2, partnerOffAt(s2));
-    entities = breakNear(entities, partner.entityId, q1, q2);
     const style = { layer: wallEnt.layer, color: wallEnt.color, linetype: wallEnt.linetype, lineweight: wallEnt.lineweight, ltscale: wallEnt.ltscale, visible: true };
     const wallJamb = createId();
     const jamb1: LineEntity = { ...style, id: createId(), type: 'line', p1: onFace(s1, 0), p2: q1, wallJamb };
     const jamb2: LineEntity = { ...style, id: createId(), type: 'line', p1: onFace(s2, 0), p2: q2, wallJamb };
-    entities = [...entities, jamb1, jamb2];
+    entities.push(jamb1, jamb2);
   }
-  // Strip the internal marker
-  entities = entities.map((e) => {
-    if (!(e as { _wallCut?: boolean })._wallCut) return e;
-    const { _wallCut: _drop, ...rest } = e as CadEntity & { _wallCut?: boolean };
-    return rest as CadEntity;
-  });
-  return { doc: { ...doc, entities }, aligned: true, partnerFound: Boolean(partner) };
+  return { doc: { ...doc, entities }, aligned: true, partnerFound: Boolean(partner), cavityCutCount: cavityRunCount };
 }
 
 /** Text height for room tags: readable at normal zoom, scaled to the room and clamped to 10–30 cm. */

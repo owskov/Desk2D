@@ -491,7 +491,96 @@ export default {
           assert(!face.some((e) => Math.min(e.p1.x, e.p2.x) < right - 0.001 && Math.max(e.p1.x, e.p2.x) > left + 0.001), 'Reopened DXF closed the wall opening');
         }
         await capture('WALLOPENING-reopened-dxf');
-        return 'verb-first prompt; MLINE cut centred 980 mm; 1 Undo; noun-first; MOVE follows; delete closes; LINE wall 2 square jambs; no double cut; reopened DXF retains both gaps and jambs';
+
+        // Cavity wall (3 parallel lines), worktop 600 mm away (1-click), single-line RECTANG hinge click, WINDOW-120 face snap, and MLINE S alias
+        await startBlankViaRibbon(page);
+        // MLINE S (Scale) alias sets wall width to 200
+        await submitCli(page, 'MLINE');
+        await submitCli(page, 'S');
+        await submitCli(page, '200');
+        await submitCli(page, '0,3000');
+        await submitCli(page, '4000,3000');
+        await submitCli(page, '');
+        doc = await getActiveDoc(page);
+        assert(doc.entities.some((e) => e.type === 'mline' && near(e.width, 200, 1e-6)), 'MLINE S alias did not set width 200');
+        // 3-line cavity wall (y=0, 150, 300)
+        for (const y of [0, 150, 300]) {
+          await submitCli(page, 'LINE');
+          await submitCli(page, `0,${y}`);
+          await submitCli(page, `4500,${y}`);
+          await submitCli(page, '');
+        }
+        // 200 mm double-line wall (y=1200, 1400) + parallel worktop 600 mm away (y=2000)
+        for (const y of [1200, 1400, 2000]) {
+          await submitCli(page, 'LINE');
+          await submitCli(page, `0,${y}`);
+          await submitCli(page, `4500,${y}`);
+          await submitCli(page, '');
+        }
+        // Single-line RECTANG (x=5500..9000, y=0..2000) and a clean 200 mm wall above it for face-snapped WINDOW-120
+        await submitCli(page, 'RECTANG');
+        await submitCli(page, '5500,0');
+        await submitCli(page, '9000,2000');
+        for (const y of [2800, 3000]) {
+          await submitCli(page, 'LINE');
+          await submitCli(page, `5500,${y}`);
+          await submitCli(page, `9000,${y}`);
+          await submitCli(page, '');
+        }
+        await zoomWindow(-400, -600, 9600, 3600);
+        await esc();
+        await openPalette();
+        await pickTile('DOOR-SINGLE-90');
+        await clickWorld(1800, 150); // cavity wall door
+        await clickWorld(1800, 1300); // worktop-nearby wall door
+        await clickWorld(6800, 0); // single-line RECTANG door
+        await pickTile('WINDOW-120');
+        await clickWorld(6600, 3000); // snapped onto top face of 200 mm wall
+        await esc();
+        await closePalette();
+        doc = await getActiveDoc(page);
+        const [dCav, dWork, dRect, wFace] = inserts(doc);
+        // 1) Cavity wall: pick door -> pick y=0 -> pick y=300 -> middle y=150 is also cut cleanly
+        await annotateTool(/^Wall Opening$/i);
+        { const p = onArc(dCav); await clickWorld(p.x, p.y); }
+        await clickWorld(500, 0);
+        await clickWorld(500, 300);
+        doc = await getActiveDoc(page);
+        const cavJambs = doc.entities.filter((e) => e.type === 'line' && e.wallJamb);
+        assert(cavJambs.length === 2, `Expected 2 cavity jambs, got ${cavJambs.length}`);
+        const [cavLeft, cavRight] = cavJambs.map((j) => j.p1.x).sort((a, b) => a - b);
+        const midLines = doc.entities.filter((e) => e.type === 'line' && !e.wallJamb && near(e.p1.y, 150, 1e-6) && near(e.p2.y, 150, 1e-6));
+        assert(midLines.length === 2, `Cavity middle line should be split into 2 pieces, got ${midLines.length}`);
+        assert(
+          midLines.every((m) => Math.max(m.p1.x, m.p2.x) <= cavLeft + 0.01 || Math.min(m.p1.x, m.p2.x) >= cavRight - 0.01),
+          'Cavity middle line still crosses inside the door opening',
+        );
+        const midEnds = midLines.flatMap((m) => [m.p1.x, m.p2.x]);
+        assert(
+          midEnds.some((x) => near(x, cavLeft, 0.01)) && midEnds.some((x) => near(x, cavRight, 0.01)),
+          `Cavity middle line endpoints do not meet jambs (${cavLeft}, ${cavRight})`,
+        );
+        // 2) Double-line wall with worktop 600 mm away: 1-click cuts wall and leaves y=2000 untouched
+        { const p = onArc(dWork); await clickWorld(p.x, p.y); }
+        doc = await getActiveDoc(page);
+        const worktopIntact = doc.entities.filter((e) => e.type === 'line' && !e.wallJamb && near(e.p1.y, 2000, 1e-6) && near(e.p2.y, 2000, 1e-6));
+        assert(worktopIntact.length === 1 && near(Math.abs(worktopIntact[0].p2.x - worktopIntact[0].p1.x), 4500, 1e-6), 'Worktop 600 mm away should stay untouched');
+        assert(
+          doc.entities.filter((e) => e.type === 'line' && e.wallJamb).length === 4,
+          `Worktop-nearby wall did not cut in 1 click (dWork=${JSON.stringify(dWork.position)}, jambs=${doc.entities.filter((e) => e.type === 'line' && e.wallJamb).length}, logs=${await lastLogs(4)})`,
+        );
+        // 3) Single-line RECTANG: clicking directly on the door hinge (overlapping y=0) cuts in 1 click
+        await clickWorld(dRect.position.x - 10, dRect.position.y);
+        doc = await getActiveDoc(page);
+        assert(!doc.entities.some((e) => e.type === 'polyline' && e.closed), 'Single-line RECTANG hinge click did not cut in 1 click');
+        // 4) WINDOW-120 snapped to top face (y=3000) cuts in 1 click and centres at y=2900
+        assert(near(doc.blocks[wFace.blockName].wallCenterY ?? 99, 0, 1e-6), 'WINDOW-120 wallCenterY should be 0');
+        await clickWorld(wFace.position.x + 600, wFace.position.y);
+        doc = await getActiveDoc(page);
+        assert(doc.entities.filter((e) => e.type === 'line' && e.wallJamb).length === 6, 'Face-snapped WINDOW-120 did not cut in 1 click');
+        assert(near(byId(doc, wFace.id).position.y, 2900, 1e-6), `WINDOW-120 not centred at y=2900: y=${byId(doc, wFace.id).position.y}`);
+        await esc();
+        return 'verb-first prompt; MLINE cut centred 980 mm; 1 Undo; noun-first; MOVE follows; delete closes; LINE wall 2 square jambs; cavity 3-line cut; worktop 600 mm 1-click; RECTANG hinge priority; WINDOW-120 centred; MLINE S alias; reopened DXF retains gaps and jambs';
       });
 
       // ------------------------------------------------------------------------------------------

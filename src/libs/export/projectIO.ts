@@ -48,6 +48,15 @@ function isValidPointArray(arr: unknown): boolean {
   return Array.isArray(arr) && arr.every(isValidPoint);
 }
 
+function isValidAssociativeBoundary(value: unknown): boolean {
+  if (value === undefined) return true;
+  if (!isPlainObject(value) || !Array.isArray(value.loops) || !Array.isArray(value.pieces)) return false;
+  const loops = value.loops;
+  const isLoopIndex = (index: unknown) => typeof index === 'number' && Number.isInteger(index) && index >= 0 && index < loops.length;
+  return loops.every(isValidPointArray) && value.pieces.every((p: unknown) =>
+    isPlainObject(p) && isLoopIndex(p.outer) && Array.isArray(p.holes) && p.holes.every(isLoopIndex));
+}
+
 const VALID_UNITS = new Set(['mm', 'cm', 'm', 'in', 'ft']);
 const VALID_PAPER_SIZES = new Set(['A4', 'A3', 'A2', 'A1', 'A0', 'Letter', 'ArchD']);
 const FORBIDDEN_KEYS = new Set(['__proto__', 'constructor', 'prototype']);
@@ -282,6 +291,7 @@ function isValidEntityRecord(e: unknown, depth = 0): boolean {
       return (
         Array.isArray(e.loops) &&
         e.loops.every(isValidPointArray) &&
+        isValidAssociativeBoundary(e.associativeBoundary) &&
         typeof e.pattern === 'string' &&
         !isForbiddenKey(e.pattern) &&
         isFiniteNum(e.scale) &&
@@ -292,6 +302,7 @@ function isValidEntityRecord(e: unknown, depth = 0): boolean {
       return (
         Array.isArray(e.loops) &&
         e.loops.every(isValidPointArray) &&
+        isValidAssociativeBoundary(e.associativeBoundary) &&
         isValidColorString(e.color1) &&
         isValidColorString(e.color2) &&
         typeof e.gradientStyle === 'string' &&

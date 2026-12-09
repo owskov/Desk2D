@@ -174,14 +174,18 @@ interface DialogsProps {
   commandLearningHints: boolean;
   onUpdateCommandLearningHints: (enabled: boolean) => void;
   appUpdate?: AppUpdateState;
+  updateTelemetryConsent?: boolean;
+  usageCounterEnabled?: boolean;
   hasUnsavedWork?: boolean;
   hasActiveBedit?: boolean;
   onUpdateAppUpdateMode?: (mode: AppUpdateMode) => void;
+  onUpdateTelemetryConsent?: (enabled: boolean) => void;
+  onUpdateUsageCounterEnabled?: (enabled: boolean) => void;
   onCheckAppUpdates?: () => void;
   onApplyAppUpdate?: (options?: ApplyAppUpdateOptions) => void;
   onSkipAppUpdate?: () => void;
   onOpenUpdateDialog?: () => void;
-  onSaveAllDrawings?: () => boolean;
+  onSaveAllDrawings?: () => boolean | Promise<boolean>;
   uiLang?: AppLanguage;
   fileAssocStatus: FileAssociationStatusResponse | null;
   fileAssocLoading: boolean;
@@ -342,7 +346,7 @@ export const Dialogs: React.FC<DialogsProps> = (props) => {
     <div className={`modal-backdrop${docked ? ' modal-docked-host' : ''}`} onMouseDown={docked || updateInstallLocked ? undefined : onClose}>
       <div
         ref={cardRef}
-        className={`modal-card${dialog === 'help' ? ' modal-help' : ''}${dialog === 'feedback' ? ' modal-feedback' : ''}${dialog === 'palettes' ? ' modal-palettes' : ''}${dialog === 'superhatch' ? ' modal-superhatch' : ''}${docked ? ' modal-docked' : ''}`}
+        className={`modal-card${dialog === 'help' ? ' modal-help' : ''}${dialog === 'feedback' ? ' modal-feedback' : ''}${dialog === 'palettes' ? ' modal-palettes' : ''}${dialog === 'superhatch' ? ' modal-superhatch' : ''}${dialog === 'update' ? ' modal-update' : ''}${docked ? ' modal-docked' : ''}`}
         role="dialog"
         aria-modal={docked ? 'false' : 'true'}
         aria-labelledby={dialog === 'update' ? 'desk2d-modal-title' : undefined}
@@ -443,6 +447,8 @@ export const Dialogs: React.FC<DialogsProps> = (props) => {
             hiddenRibbonTabs={props.hiddenRibbonTabs}
             commandLearningHints={props.commandLearningHints}
             appUpdate={props.appUpdate}
+            updateTelemetryConsent={Boolean(props.updateTelemetryConsent)}
+            usageCounterEnabled={props.usageCounterEnabled ?? true}
             uiLang={props.uiLang ?? 'en'}
             fileAssocStatus={props.fileAssocStatus}
             fileAssocLoading={props.fileAssocLoading}
@@ -455,6 +461,8 @@ export const Dialogs: React.FC<DialogsProps> = (props) => {
             onSaveHiddenRibbonTabs={props.onUpdateHiddenRibbonTabs}
             onSaveCommandLearningHints={props.onUpdateCommandLearningHints}
             onSaveAppUpdateMode={props.onUpdateAppUpdateMode}
+            onSaveUpdateTelemetryConsent={props.onUpdateTelemetryConsent}
+            onSaveUsageCounterEnabled={props.onUpdateUsageCounterEnabled}
             onOpenUpdateDialog={props.onOpenUpdateDialog}
             onRefreshFileAssociations={props.onRefreshFileAssociations}
             onApplyFileAssociations={props.onApplyFileAssociations}
@@ -545,6 +553,8 @@ export const Dialogs: React.FC<DialogsProps> = (props) => {
             onApplyUpdate={(opts) => props.onApplyAppUpdate?.(opts)}
             onSkipVersion={() => props.onSkipAppUpdate?.()}
             onChangeMode={(m) => props.onUpdateAppUpdateMode?.(m)}
+            updateTelemetryConsent={Boolean(props.updateTelemetryConsent)}
+            onChangeTelemetryConsent={props.onUpdateTelemetryConsent}
             onSaveAllDrawings={props.onSaveAllDrawings}
           />
         )}
@@ -1527,6 +1537,8 @@ const UnitsModal: React.FC<{
   hiddenRibbonTabs: readonly RibbonTabId[];
   commandLearningHints: boolean;
   appUpdate?: AppUpdateState;
+  updateTelemetryConsent: boolean;
+  usageCounterEnabled: boolean;
   uiLang: AppLanguage;
   fileAssocStatus: FileAssociationStatusResponse | null;
   fileAssocLoading: boolean;
@@ -1539,6 +1551,8 @@ const UnitsModal: React.FC<{
   onSaveHiddenRibbonTabs: (hiddenTabs: RibbonTabId[]) => void;
   onSaveCommandLearningHints: (enabled: boolean) => void;
   onSaveAppUpdateMode?: (mode: AppUpdateMode) => void;
+  onSaveUpdateTelemetryConsent?: (enabled: boolean) => void;
+  onSaveUsageCounterEnabled?: (enabled: boolean) => void;
   onOpenUpdateDialog?: () => void;
   onRefreshFileAssociations: () => void;
   onApplyFileAssociations: (
@@ -1557,6 +1571,8 @@ const UnitsModal: React.FC<{
   hiddenRibbonTabs,
   commandLearningHints,
   appUpdate,
+  updateTelemetryConsent,
+  usageCounterEnabled,
   uiLang,
   fileAssocStatus,
   fileAssocLoading,
@@ -1569,6 +1585,8 @@ const UnitsModal: React.FC<{
   onSaveHiddenRibbonTabs,
   onSaveCommandLearningHints,
   onSaveAppUpdateMode,
+  onSaveUpdateTelemetryConsent,
+  onSaveUsageCounterEnabled,
   onOpenUpdateDialog,
   onRefreshFileAssociations,
   onApplyFileAssociations,
@@ -1584,6 +1602,8 @@ const UnitsModal: React.FC<{
   const [stagedHiddenTabs, setStagedHiddenTabs] = useState<RibbonTabId[]>(() => [...hiddenRibbonTabs]);
   const [hintsEnabled, setHintsEnabled] = useState<boolean>(commandLearningHints);
   const [updateMode, setUpdateMode] = useState<AppUpdateMode>(appUpdate?.mode ?? 'notify');
+  const [telemetryConsent, setTelemetryConsent] = useState<boolean>(updateTelemetryConsent);
+  const [usageCounter, setUsageCounter] = useState<boolean>(usageCounterEnabled);
   const [suppressPrompt, setSuppressPrompt] = useState<boolean>(suppressDefaultAppPrompt);
 
   useEffect(() => {
@@ -1591,6 +1611,12 @@ const UnitsModal: React.FC<{
       setUpdateMode(appUpdate.mode);
     }
   }, [appUpdate?.mode]);
+  useEffect(() => {
+    setTelemetryConsent(updateTelemetryConsent);
+  }, [updateTelemetryConsent]);
+  useEffect(() => {
+    setUsageCounter(usageCounterEnabled);
+  }, [usageCounterEnabled]);
   const graduationSummary = useMemo(() => getFeatureGraduationSummary(), []);
   const settingsAvailableTabs = useMemo(() => getVisibleRibbonTabs(previewEnabled), [previewEnabled]);
   const settingsVisibleTabs = useMemo(
@@ -1658,8 +1684,12 @@ const UnitsModal: React.FC<{
     if (hintsEnabled !== commandLearningHints) {
       onSaveCommandLearningHints(hintsEnabled);
     }
-    if (appUpdate && updateMode !== appUpdate.mode) {
-      onSaveAppUpdateMode?.(updateMode);
+    if (telemetryConsent !== updateTelemetryConsent) {
+      onSaveUpdateTelemetryConsent?.(telemetryConsent);
+    }
+    const effectiveUpdateMode: AppUpdateMode = updateMode === 'auto' && !telemetryConsent ? 'notify' : updateMode;
+    if (appUpdate && effectiveUpdateMode !== appUpdate.mode) {
+      onSaveAppUpdateMode?.(effectiveUpdateMode);
     }
     if (suppressPrompt !== suppressDefaultAppPrompt) {
       onSaveSuppressDefaultAppPrompt(suppressPrompt);
@@ -1724,9 +1754,9 @@ const UnitsModal: React.FC<{
             </span>
           </label>
           <p className="prop-hint" style={{ margin: '4px 0 6px' }}>
-            By default Desk2D shows only verified Core 2D Drafting tools. Enable Preview Features to reveal
-            Parametric Constraints, CNC/CAM, Symbol Palettes, CAD LISP, Compare/BOM, XREFs &amp; Power Tools
-            while their CAD workflows are being verified. Existing DWG/DXF drawings always open and save normally.
+            By default Desk2D shows all verified Core and graduated 2D CAD tools. Enable Preview Features to reveal
+            CNC/CAM, Split Parts, Scripts &amp; Macros (LISP/.scr/JS), Tables/GD&amp;T &amp; DXF Laser Cleanup
+            while their workflows are finalized. Existing DWG/DXF drawings always open and save normally.
           </p>
           <div className="settings-ribbon-tabs-section">
             <div className="settings-ribbon-tabs-header">
@@ -1818,11 +1848,19 @@ const UnitsModal: React.FC<{
               {tUi('settings.updates.modeLabel', uiLang)}
               <select
                 data-testid="settings-update-mode"
-                value={updateMode}
-                onChange={(e) => setUpdateMode(e.target.value as AppUpdateMode)}
+                value={telemetryConsent ? updateMode : updateMode === 'auto' ? 'notify' : updateMode}
+                onChange={(e) => {
+                  const next = e.target.value as AppUpdateMode;
+                  if (next === 'auto' && !telemetryConsent) return;
+                  setUpdateMode(next);
+                }}
               >
                 <option value="notify">{tUi('settings.updates.modeNotify', uiLang)}</option>
-                <option value="auto">{tUi('settings.updates.modeAuto', uiLang)}</option>
+                <option value="auto" disabled={!telemetryConsent}>
+                  {telemetryConsent
+                    ? tUi('settings.updates.modeAuto', uiLang)
+                    : tUi('settings.updates.modeAutoRequiresConsent', uiLang)}
+                </option>
                 <option value="off">{tUi('settings.updates.modeOff', uiLang)}</option>
               </select>
             </label>
@@ -1840,6 +1878,49 @@ const UnitsModal: React.FC<{
               </button>
             )}
           </div>
+          <label className="check-inline" style={{ marginTop: 8 }}>
+            <input
+              type="checkbox"
+              data-testid="settings-update-telemetry-toggle"
+              checked={telemetryConsent}
+              onChange={(e) => {
+                const checked = e.target.checked;
+                setTelemetryConsent(checked);
+                if (!checked && updateMode === 'auto') {
+                  setUpdateMode('notify');
+                }
+              }}
+            />
+            <span>
+              <strong>{tUi('settings.updates.telemetryToggle', uiLang)}</strong>
+            </span>
+          </label>
+          <p className="prop-hint" style={{ margin: '4px 0 0' }}>
+            {tUi('settings.updates.telemetryDesc', uiLang)}
+          </p>
+          {!telemetryConsent && (
+            <p className="prop-hint" data-testid="settings-auto-consent-hint" style={{ margin: '4px 0 0' }}>
+              {tUi('settings.updates.autoConsentHint', uiLang)}
+            </p>
+          )}
+          <label className="check-inline" style={{ marginTop: 10 }}>
+            <input
+              type="checkbox"
+              data-testid="settings-usage-counter-toggle"
+              checked={usageCounter}
+              onChange={(e) => {
+                const next = e.target.checked;
+                setUsageCounter(next);
+                onSaveUsageCounterEnabled?.(next);
+              }}
+            />
+            <span>
+              <strong>{tUi('settings.updates.usageCounterToggle', uiLang)}</strong>
+            </span>
+          </label>
+          <p className="prop-hint" style={{ margin: '4px 0 0' }}>
+            {tUi('settings.updates.usageCounterDesc', uiLang)}
+          </p>
           <p className="prop-hint" style={{ margin: '6px 0 0' }}>
             {appUpdate ? `Desk2D v${appUpdate.currentVersion} · ` : ''}
             {tUi('settings.updates.privacyHint', uiLang)}

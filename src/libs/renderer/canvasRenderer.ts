@@ -27,6 +27,7 @@ import {
   CompiledInsert,
   computeDimensionArrowheads,
   computeDimensionGeometry,
+  dimensionStrokeSegments,
   computeDimensionTextPos,
   computeDimensionTicks,
   computeMLineOutlineSegments,
@@ -1362,6 +1363,21 @@ function renderModelPaneOverlay(
 
   // 4. Ghost Preview Entities (during active Draw / Modify command)
   for (const ghost of overlay.previewEntities) {
+    const controlPoints = overlay.activeCommand === 'SPLINECV' && ghost.type === 'spline' ? ghost.points : null;
+    if (controlPoints && controlPoints.length > 1) {
+      ctx.save();
+      ctx.strokeStyle = isDark ? '#fbbf24' : '#92400e';
+      ctx.lineWidth = 1.25;
+      ctx.setLineDash([5, 4]);
+      ctx.beginPath();
+      for (let i = 0; i < controlPoints.length; i++) {
+        const p = toScreen(controlPoints[i]);
+        if (i === 0) ctx.moveTo(p.x, p.y);
+        else ctx.lineTo(p.x, p.y);
+      }
+      ctx.stroke();
+      ctx.restore();
+    }
     drawEntity(ctx, ghost, doc, {
       toScreen,
       zoom: camera.zoom,
@@ -1369,9 +1385,19 @@ function renderModelPaneOverlay(
       selected: false,
       hovered: false,
       ghost: true,
-      solidGhost: overlay.activeCommand === 'ELLIPSEARC' && ghost.type === 'ellipse' && ghost.startAngle !== undefined && ghost.endAngle !== undefined,
+      solidGhost: controlPoints !== null || (overlay.activeCommand === 'ELLIPSEARC' && ghost.type === 'ellipse' && ghost.startAngle !== undefined && ghost.endAngle !== undefined),
       viewDiagWorld,
     });
+    if (controlPoints) {
+      ctx.save();
+      ctx.fillStyle = isDark ? '#fbbf24' : '#92400e';
+      // The final point follows the cursor; mark only the points already placed.
+      for (let i = 0; i < controlPoints.length - 1; i++) {
+        const p = toScreen(controlPoints[i]);
+        ctx.fillRect(p.x - 3, p.y - 3, 6, 6);
+      }
+      ctx.restore();
+    }
   }
 
   // 4b. Live Inferred Constraint Badges & Alignment Guides while drawing (CONSTRAINTINFER)
@@ -2184,11 +2210,12 @@ function drawEntity(
       const sc = entity.dimScale ?? ds.scale ?? 1;
       const th = ds.textHeight * sc;
       const arr = ds.arrowSize * sc;
+      const hasBreaks = !!entity.breaks?.length;
 
       if (!dc.selected) ctx.setLineDash([]);
       ctx.lineWidth = Math.max(1, strokeWidth * 0.9);
 
-      if (g.ext1Start && g.ext1End) {
+      if (!hasBreaks && g.ext1Start && g.ext1End) {
         const a = toScreen(g.ext1Start);
         const b = toScreen(g.ext1End);
         ctx.beginPath();
@@ -2196,7 +2223,7 @@ function drawEntity(
         ctx.lineTo(b.x, b.y);
         ctx.stroke();
       }
-      if (g.ext2Start && g.ext2End) {
+      if (!hasBreaks && g.ext2Start && g.ext2End) {
         const a = toScreen(g.ext2Start);
         const b = toScreen(g.ext2End);
         ctx.beginPath();
@@ -2241,7 +2268,19 @@ function drawEntity(
         }
       };
 
-      if (g.arc) {
+      if (hasBreaks) {
+        // Draw only surviving stroke pieces. Background overpainting would also erase
+        // the geometry crossing the dimension and make exports disagree with canvas.
+        ctx.beginPath();
+        for (const [start, end] of dimensionStrokeSegments(entity, g, doc)) {
+          const a = toScreen(start);
+          const b = toScreen(end);
+          ctx.moveTo(a.x, a.y);
+          ctx.lineTo(b.x, b.y);
+        }
+        ctx.stroke();
+        drawResolvedTicks();
+      } else if (g.arc) {
         const c = toScreen(g.arc.center);
         ctx.beginPath();
         ctx.arc(c.x, c.y, g.arc.radius * zoom, -g.arc.startAngle, -g.arc.endAngle, true);
