@@ -62,6 +62,7 @@ import {
   setAppUsageCounterEnabled,
   skipAvailableAppUpdate,
   subscribeAppUpdate,
+  syncAppUsageCounterEnabledFromStorage,
   syncSwUpdateToAppUpdater,
   detachOwnAutosaveForRecovery,
   detachOwnLargeAutosaveIdb,
@@ -831,7 +832,7 @@ export const App: React.FC = () => {
         setUpdateTelemetryConsent(nextConsent);
         setAppUpdateTelemetryConsent(nextConsent);
       } else if (e.key === USAGE_COUNTER_ENABLED_STORAGE_KEY) {
-        setUsageCounterEnabled(readUsageCounterEnabled());
+        setUsageCounterEnabled(syncAppUsageCounterEnabledFromStorage());
       } else if (e.key === DEFAULT_APP_PROMPT_SUPPRESSED_KEY) {
         setSuppressDefaultAppPrompt(readSuppressDefaultAppPrompt());
       }

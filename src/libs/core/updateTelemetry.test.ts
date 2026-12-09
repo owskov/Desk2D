@@ -1253,6 +1253,10 @@ describe('Model 2A: ID-free daily active usage counter (DAU / WAU / MAU + platfo
     _resetAppUpdaterForTest();
     _resetSwUpdateForTest();
     const store = makeMemoryStorage();
+    // Start with ALREADY saved consent + auto mode (the hardest case: SW updatefound/statechange
+    // listener would otherwise auto-reload before flush!)
+    writeUpdateTelemetryConsent(true, store);
+    writeAppUpdateMode('auto', store);
     const events: string[] = [];
     const fetchMock = vi.fn(async (url: string | URL | Request, init?: RequestInit) => {
       if (String(url).includes('/api/track')) {
@@ -1264,21 +1268,33 @@ describe('Model 2A: ID-free daily active usage counter (DAU / WAU / MAU + platfo
     });
 
     let updateCalls = 0;
-    const waitingWorker = {
-      state: 'installed',
+    const regListeners = new Map<string, () => void>();
+    const swListeners = new Map<string, () => void>();
+    const workerListeners = new Map<string, () => void>();
+    const installingWorker = {
+      state: 'installing',
+      addEventListener: vi.fn((ev: string, cb: () => void) => {
+        workerListeners.set(ev, cb);
+      }),
       postMessage: vi.fn(() => {
         events.push('sw:skip_waiting');
       }),
     };
     const fakeReg = {
       waiting: null as unknown,
-      installing: null,
-      addEventListener: vi.fn(),
+      installing: null as unknown,
+      addEventListener: vi.fn((ev: string, cb: () => void) => {
+        regListeners.set(ev, cb);
+      }),
       update: vi.fn(async () => {
         updateCalls += 1;
         // 1st update() on bindRegistration, 2nd on checkForAppUpdates, 3rd inside applyAppUpdate -> checkSwUpdateNow
         if (updateCalls >= 3) {
-          fakeReg.waiting = waitingWorker;
+          fakeReg.installing = installingWorker;
+          regListeners.get('updatefound')?.();
+          installingWorker.state = 'installed';
+          fakeReg.waiting = installingWorker;
+          workerListeners.get('statechange')?.();
         }
       }),
     };
@@ -1286,12 +1302,17 @@ describe('Model 2A: ID-free daily active usage counter (DAU / WAU / MAU + platfo
       register: vi.fn().mockResolvedValue(fakeReg),
       ready: Promise.resolve(fakeReg),
       getRegistration: vi.fn().mockResolvedValue(fakeReg),
-      addEventListener: vi.fn(),
+      addEventListener: vi.fn((ev: string, cb: () => void) => {
+        swListeners.set(ev, cb);
+      }),
       removeEventListener: vi.fn(),
       controller: {},
     } as unknown as ServiceWorkerContainer;
+    const reloadSpy = vi.fn(() => {
+      events.push('sw:reload');
+    });
     vi.stubGlobal('window', {
-      location: { origin: 'https://desk2d.com', hostname: 'desk2d.com', protocol: 'https:', reload: vi.fn() },
+      location: { origin: 'https://desk2d.com', hostname: 'desk2d.com', protocol: 'https:', reload: reloadSpy },
       addEventListener: vi.fn(),
       removeEventListener: vi.fn(),
       setTimeout: globalThis.setTimeout,
@@ -1300,11 +1321,12 @@ describe('Model 2A: ID-free daily active usage counter (DAU / WAU / MAU + platfo
     vi.stubGlobal('navigator', {
       webdriver: false,
       platform: 'MacIntel',
+      maxTouchPoints: 0,
       userAgent: 'Macintosh',
       serviceWorker: fakeSwContainer,
     });
     try {
-      initServiceWorkerUpdates({ swContainer: fakeSwContainer, onReload: vi.fn() });
+      initServiceWorkerUpdates({ swContainer: fakeSwContainer, onReload: reloadSpy });
       await Promise.resolve();
       await Promise.resolve();
       initAppUpdater({
@@ -1315,6 +1337,8 @@ describe('Model 2A: ID-free daily active usage counter (DAU / WAU / MAU + platfo
         allowTelemetryInTests: true,
         startupDelayMs: Infinity,
         onBeforeInstallFlush: async () => {
+          // Even if controllerchange fires during flush, suppression must hold until manual handoff
+          swListeners.get('controllerchange')?.();
           events.push('flush');
         },
       });
@@ -1323,15 +1347,87 @@ describe('Model 2A: ID-free daily active usage counter (DAU / WAU / MAU + platfo
 
       const res = await applyAppUpdate({ enableTelemetryConsent: true, nextMode: 'auto' });
       expect(res).toEqual({ ok: true, action: 'reloaded' });
-      // Flush MUST happen BEFORE skip_waiting, and only ONE manual app_update_started (zero auto duplicates)
+      // Flush MUST happen BEFORE reload/skip_waiting, and only ONE manual app_update_started (zero auto duplicates)
       expect(events.indexOf('flush')).toBeGreaterThanOrEqual(0);
-      expect(events.indexOf('sw:skip_waiting')).toBeGreaterThan(events.indexOf('flush'));
+      expect(events.indexOf('sw:reload')).toBeGreaterThan(events.indexOf('flush'));
       expect(events.filter((e) => e.startsWith('track:app_update_started'))).toEqual([
         'track:app_update_started:manual',
       ]);
-      expect(waitingWorker.postMessage).toHaveBeenCalledTimes(1);
+      expect(reloadSpy).toHaveBeenCalledTimes(1);
     } finally {
       vi.unstubAllGlobals();
     }
+  });
+
+  it('prefers in-memory period fallback over stale readable storage when setItem fails', async () => {
+    const staleMap = new Map<string, string>([
+      [
+        USAGE_COUNTER_PERIODS_STORAGE_KEY,
+        JSON.stringify({ day: '2026-12-08', week: '2026-W50', month: '2026-12' }),
+      ],
+    ]);
+    const readOnlyStore: PreferenceStorageLike = {
+      getItem: (k) => (staleMap.has(k) ? staleMap.get(k)! : null),
+      setItem: () => {
+        throw new Error('QuotaExceededError');
+      },
+      removeItem: () => {
+        throw new Error('QuotaExceededError');
+      },
+    };
+    const fetchMock = vi.fn().mockResolvedValue(makeOkResponse({ ok: true }, 202));
+
+    // Call 1 on Dec 9 sends newDay: true and records Dec 9 in memory because setItem throws
+    const r1 = await reportDailyActiveUsageIfNeeded(
+      { currentVersion: '1.0.0-beta.8', runtime: 'web', nowMs: Date.parse('2026-12-09T09:00:00Z') },
+      { storage: readOnlyStore, fetchFn: fetchMock as unknown as typeof fetch, allowLoopback: true },
+    );
+    expect(r1).toMatchObject({ sent: true, newDay: true, newWeek: false, newMonth: false });
+    expect(readUsageCounterPeriods(readOnlyStore)).toEqual({
+      day: '2026-12-09',
+      week: '2026-W50',
+      month: '2026-12',
+    });
+
+    // Call 2 on Dec 9 must see the newer in-memory marker (NOT stale Dec 8) and skip cleanly
+    const r2 = await reportDailyActiveUsageIfNeeded(
+      { currentVersion: '1.0.0-beta.8', runtime: 'web', nowMs: Date.parse('2026-12-09T10:00:00Z') },
+      { storage: readOnlyStore, fetchFn: fetchMock as unknown as typeof fetch, allowLoopback: true },
+    );
+    expect(r2).toMatchObject({ sent: false, skipped: 'already-reported-today' });
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
+
+  it('classifies iPadOS desktop-mode Safari as ios while keeping regular macOS and Windows touchscreens accurate', () => {
+    // iPadOS 13+ desktop Safari reports MacIntel + macOS Safari UA + maxTouchPoints: 5
+    expect(
+      detectTelemetryOs({
+        platform: 'MacIntel',
+        maxTouchPoints: 5,
+        userAgent: 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Safari/605.1.15',
+      }),
+    ).toBe('ios');
+    // Regular macOS desktop/MacBook reports maxTouchPoints: 0 (or omitted)
+    expect(
+      detectTelemetryOs({
+        platform: 'MacIntel',
+        maxTouchPoints: 0,
+        userAgent: 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Safari/605.1.15',
+      }),
+    ).toBe('macos');
+    expect(
+      detectTelemetryOs({
+        platform: 'MacIntel',
+        userAgent: 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36',
+      }),
+    ).toBe('macos');
+    // Windows touchscreen laptop must stay windows (not ios!)
+    expect(
+      detectTelemetryOs({
+        platform: 'Win32',
+        maxTouchPoints: 10,
+        userAgent: 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36',
+      }),
+    ).toBe('windows');
   });
 });

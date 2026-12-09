@@ -91,6 +91,7 @@ export interface UpdateTelemetryEnvironmentOptions {
   navigatorLike?: {
     userAgent?: string;
     platform?: string;
+    maxTouchPoints?: number;
     webdriver?: boolean;
     userAgentData?: { architecture?: string; platform?: string };
   } | null;
@@ -281,7 +282,12 @@ export function normalizeTelemetryOs(raw: unknown): UpdateTelemetryOs {
 }
 
 export function detectTelemetryOs(
-  nav?: { userAgent?: string; platform?: string; userAgentData?: { platform?: string } } | null,
+  nav?: {
+    userAgent?: string;
+    platform?: string;
+    maxTouchPoints?: number;
+    userAgentData?: { platform?: string };
+  } | null,
 ): UpdateTelemetryOs {
   const source =
     nav !== undefined
@@ -290,12 +296,26 @@ export function detectTelemetryOs(
         ? (navigator as Navigator & { userAgentData?: { platform?: string } })
         : null;
   if (!source) return 'unknown';
+
+  const hasMultiTouch =
+    typeof source.maxTouchPoints === 'number' &&
+    Number.isFinite(source.maxTouchPoints) &&
+    source.maxTouchPoints > 1;
+
   const chPlatform = source.userAgentData?.platform?.trim();
   if (chPlatform) {
     const fromCh = normalizeTelemetryOs(chPlatform);
+    if (fromCh === 'macos' && hasMultiTouch) return 'ios';
     if (fromCh !== 'unknown') return fromCh;
   }
-  return normalizeTelemetryOs(`${source.platform ?? ''} ${source.userAgent ?? ''}`);
+
+  const combined = normalizeTelemetryOs(`${source.platform ?? ''} ${source.userAgent ?? ''}`);
+  // Safari on iPadOS 13+ in desktop mode reports `platform: "MacIntel"` and a macOS Safari UA,
+  // but exposes `maxTouchPoints > 1` (unlike macOS desktops/MacBooks which report 0).
+  if (combined === 'macos' && hasMultiTouch) {
+    return 'ios';
+  }
+  return combined;
 }
 
 export function normalizeTelemetryArch(raw: unknown): UpdateTelemetryArch {
@@ -835,20 +855,25 @@ export function readUsageCounterPeriods(
 ): UsageCounterPeriods | null {
   const store = storage === undefined ? getDefaultStorage() : storage;
   if (!store) return usagePeriodsNullStorage;
+  // When a previous write failed (e.g. quota/private mode), prefer the newer in-memory
+  // period markers over stale readable storage until a subsequent write succeeds.
+  if (usagePeriodsMemoryByStorage.has(store)) {
+    return usagePeriodsMemoryByStorage.get(store)!;
+  }
   try {
     const raw = store.getItem(USAGE_COUNTER_PERIODS_STORAGE_KEY);
-    if (!raw || !raw.trim()) return usagePeriodsMemoryByStorage.get(store) ?? null;
+    if (!raw || !raw.trim()) return null;
     const obj = JSON.parse(raw) as Record<string, unknown>;
     if (!obj || typeof obj !== 'object' || Array.isArray(obj)) {
-      return usagePeriodsMemoryByStorage.get(store) ?? null;
+      return null;
     }
     const day = typeof obj.day === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(obj.day) ? obj.day : '';
     const week = typeof obj.week === 'string' && /^\d{4}-W\d{2}$/.test(obj.week) ? obj.week : '';
     const month = typeof obj.month === 'string' && /^\d{4}-\d{2}$/.test(obj.month) ? obj.month : '';
-    if (!day && !week && !month) return usagePeriodsMemoryByStorage.get(store) ?? null;
+    if (!day && !week && !month) return null;
     return { day, week, month };
   } catch {
-    return usagePeriodsMemoryByStorage.get(store) ?? null;
+    return null;
   }
 }
 

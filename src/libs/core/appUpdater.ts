@@ -35,6 +35,7 @@ import { AppLanguage, readAppLanguage } from './i18n';
 import { detectRuntimeMode } from './diagnostics';
 import {
   applyPendingSwUpdate,
+  beginSwManualUpdateHandoff,
   checkSwUpdateNow,
   hasWaitingSwWorker,
   setSwBeforeAutoReloadHandler,
@@ -1793,71 +1794,28 @@ export async function applyAppUpdate(options?: ApplyAppUpdateOptions): Promise<A
   try {
     // 1) Web PWA or Portable ZIP Service Worker reload
     if (state.runtime === 'web' || state.updateSource === 'sw') {
-      // Ensure a waiting SW is genuinely ready before reloading so we don't reload into the stale cache-first shell!
-      if (!hasWaitingSwWorker()) {
-        const swRes = await checkSwUpdateNow({ suppressAutoReload: true });
-        if (!swRes.waiting && !hasWaitingSwWorker()) {
-          if (deferredWebSwMode) setSwUpdateMode(deferredWebSwMode);
-          patchState({
-            status: 'available',
-            error: 'New browser version is still preparing in the background. Please try again shortly.',
-            errorPhase: 'download',
-            errorCode: 'sw-not-ready',
-          });
-          return { ok: false, action: 'sw-not-ready' };
+      // Keep SW auto-reload suppressed across checkSwUpdateNow (including updatefound/statechange
+      // and controllerchange listeners), runBeforeInstallFlush, and the single manual handoff.
+      const releaseManualSwHandoff = beginSwManualUpdateHandoff();
+      try {
+        // Ensure a waiting SW is genuinely ready before reloading so we don't reload into the stale cache-first shell!
+        if (!hasWaitingSwWorker()) {
+          const swRes = await checkSwUpdateNow({ suppressAutoReload: true });
+          if (!swRes.waiting && !hasWaitingSwWorker()) {
+            if (deferredWebSwMode) setSwUpdateMode(deferredWebSwMode);
+            patchState({
+              status: 'available',
+              error: 'New browser version is still preparing in the background. Please try again shortly.',
+              errorPhase: 'download',
+              errorCode: 'sw-not-ready',
+            });
+            return { ok: false, action: 'sw-not-ready' };
+          }
         }
-      }
-      if (deferredWebSwMode) setSwUpdateMode(deferredWebSwMode);
+        if (deferredWebSwMode) setSwUpdateMode(deferredWebSwMode);
 
-      // Re-check CAD Save Gate after SW check
-      if (hasUnsavedWork && !allowDiscard) {
-        patchState({
-          status: 'ready-to-restart',
-          autoUpdateDeferredReason: 'unsaved-work',
-          error: null,
-          errorPhase: null,
-          errorCode: 'unsaved-work',
-        });
-        return { ok: false, action: 'blocked-unsaved' };
-      }
-
-      await runBeforeInstallFlush();
-
-      // CRITICAL: Re-check CAD Save Gate AFTER async autosave flush completes (last line before handoff!)
-      if (hasUnsavedWork && !allowDiscard) {
-        patchState({
-          status: 'ready-to-restart',
-          autoUpdateDeferredReason: 'unsaved-work',
-          error: null,
-          errorPhase: null,
-          errorCode: 'unsaved-work',
-        });
-        return { ok: false, action: 'blocked-unsaved' };
-      }
-
-      setSwReloadAbortedHandler(() => {
-        clearPendingUpdateTransition(storageRef);
-        if (state.status === 'installing') {
-          patchState({
-            status: 'ready-to-restart',
-            autoUpdateDeferredReason: computeDeferredReason(
-              { totalCount: 1, sameSessionCount: 1, otherSessionCount: 0, probeFailed: false },
-              state.mode,
-            ),
-            ...(hasUnsavedWork ? { errorCode: 'unsaved-work' as AppUpdateErrorCode } : {}),
-          });
-        }
-      });
-
-      patchState({ status: 'installing', error: null, errorPhase: null, errorCode: null });
-      emitUpdateStartedTelemetry('manual', state.availableVersion);
-      const applied = applyPendingSwUpdate({
-        allowReloadWithoutWaiting: false,
-        allowDiscardUnsaved: allowDiscard,
-      });
-      if (!applied) {
+        // Re-check CAD Save Gate after SW check
         if (hasUnsavedWork && !allowDiscard) {
-          clearPendingUpdateTransition(storageRef);
           patchState({
             status: 'ready-to-restart',
             autoUpdateDeferredReason: 'unsaved-work',
@@ -1867,16 +1825,66 @@ export async function applyAppUpdate(options?: ApplyAppUpdateOptions): Promise<A
           });
           return { ok: false, action: 'blocked-unsaved' };
         }
-        emitUpdateFailedTelemetry('manual', state.availableVersion, 'sw-not-ready');
-        patchState({
-          status: 'available',
-          error: 'New browser version is not yet ready to activate.',
-          errorPhase: 'download',
-          errorCode: 'sw-not-ready',
+
+        await runBeforeInstallFlush();
+
+        // CRITICAL: Re-check CAD Save Gate AFTER async autosave flush completes (last line before handoff!)
+        if (hasUnsavedWork && !allowDiscard) {
+          patchState({
+            status: 'ready-to-restart',
+            autoUpdateDeferredReason: 'unsaved-work',
+            error: null,
+            errorPhase: null,
+            errorCode: 'unsaved-work',
+          });
+          return { ok: false, action: 'blocked-unsaved' };
+        }
+
+        setSwReloadAbortedHandler(() => {
+          clearPendingUpdateTransition(storageRef);
+          if (state.status === 'installing') {
+            patchState({
+              status: 'ready-to-restart',
+              autoUpdateDeferredReason: computeDeferredReason(
+                { totalCount: 1, sameSessionCount: 1, otherSessionCount: 0, probeFailed: false },
+                state.mode,
+              ),
+              ...(hasUnsavedWork ? { errorCode: 'unsaved-work' as AppUpdateErrorCode } : {}),
+            });
+          }
         });
-        return { ok: false, action: 'sw-not-ready' };
+
+        patchState({ status: 'installing', error: null, errorPhase: null, errorCode: null });
+        emitUpdateStartedTelemetry('manual', state.availableVersion);
+        const applied = applyPendingSwUpdate({
+          allowReloadWithoutWaiting: false,
+          allowDiscardUnsaved: allowDiscard,
+        });
+        if (!applied) {
+          if (hasUnsavedWork && !allowDiscard) {
+            clearPendingUpdateTransition(storageRef);
+            patchState({
+              status: 'ready-to-restart',
+              autoUpdateDeferredReason: 'unsaved-work',
+              error: null,
+              errorPhase: null,
+              errorCode: 'unsaved-work',
+            });
+            return { ok: false, action: 'blocked-unsaved' };
+          }
+          emitUpdateFailedTelemetry('manual', state.availableVersion, 'sw-not-ready');
+          patchState({
+            status: 'available',
+            error: 'New browser version is not yet ready to activate.',
+            errorPhase: 'download',
+            errorCode: 'sw-not-ready',
+          });
+          return { ok: false, action: 'sw-not-ready' };
+        }
+        return { ok: true, action: 'reloaded' };
+      } finally {
+        releaseManualSwHandoff();
       }
-      return { ok: true, action: 'reloaded' };
     }
 
     // 2) Native Tauri in-app updater
@@ -2196,6 +2204,13 @@ export function setAppUsageCounterEnabled(enabled: boolean): boolean {
     triggerDailyUsagePingIfEnabled();
   }
   return saved;
+}
+
+/** Sync in-memory runtime usage-counter override when another tab updates localStorage. */
+export function syncAppUsageCounterEnabledFromStorage(): boolean {
+  const current = readUsageCounterEnabled(storageRef);
+  usageCounterEnabledRuntime = current;
+  return current;
 }
 
 export function initAppUpdater(options: InitAppUpdaterOptions): void {
