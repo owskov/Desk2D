@@ -166,6 +166,8 @@ export interface BatchFileStudioProps<R> {
    * shown, keeps all rows/edits and ignores Esc until shown again.
    */
   hidden?: boolean;
+  /** Optional callback fired whenever the active/selected row changes (e.g. for live rule previews). */
+  onSelectionChange?: (item: BatchItem<R> | null) => void;
 }
 
 /** Frozen content of one Save (see `buildSnapshot`). */
@@ -457,6 +459,11 @@ export function BatchFileStudio<R>(props: BatchFileStudioProps<R>): React.ReactE
   }, [items, filter, search, sortKey, sortDir, columnById, orderIndex, selectedId]);
 
   const selected = useMemo(() => items.find((it) => it.id === selectedId) ?? null, [items, selectedId]);
+  const onSelectionChangeRef = useRef(props.onSelectionChange);
+  onSelectionChangeRef.current = props.onSelectionChange;
+  useEffect(() => {
+    onSelectionChangeRef.current?.(selected);
+  }, [selected]);
   const isSaveExcluded = useCallback(
     (it: BatchItem<R>) => opRef.current.saveCustomSources === false && it.source.kind === 'custom',
     [],

@@ -4,6 +4,7 @@ import { parseDxf, writeDxf } from '@dxf/index';
 import { sampleEllipticalArc } from '@geom/index';
 import { parseDxfWithStats } from '../dxf/parser';
 import {
+  applyEngraveNameRules,
   applyEngravePlan,
   DEFAULT_ENGRAVE_PROFILE,
   engravedOutputFileName,
@@ -12,7 +13,10 @@ import {
   planEngraving,
   renderEngraveTemplate,
   renderEngraveTemplateDetailed,
+  resolveEngraveProfileTexts,
   sanitizeEngraveProfile,
+  type EngraveNameRule,
+  type EngravePlacement,
   type EngravePlan,
   type EngraveProfile,
   engraveViewDoc,
@@ -1272,5 +1276,167 @@ describe('engrave apply + DXF output', () => {
     const t0 = performance.now();
     for (let i = 1; i <= 100; i++) planEngraving(doc, { fileName: `PART-${i}.dxf`, index: i }, P());
     expect(performance.now() - t0).toBeLessThan(15000);
+  });
+});
+
+describe('flexible filename extraction rules, batch extra text, and placement rules', () => {
+  it('extracts 1234-rev3 from 1_1234-rev3_dex2.dxf via trim-left and trim-right rules', () => {
+    const rules: EngraveNameRule[] = [
+      { kind: 'trim-left-delim', delim: '_', count: 1, from: 'left', includeDelim: true },
+      { kind: 'trim-right-delim', delim: '_', count: 1, from: 'right', includeDelim: true },
+    ];
+    expect(applyEngraveNameRules('1_1234-rev3_dex2', rules)).toEqual({ text: '1234-rev3', errors: [] });
+    const prof = P({ nameRules: rules });
+    const res = resolveEngraveProfileTexts(prof, { fileName: '1_1234-rev3_dex2.dxf', index: 1 });
+    expect(res.text).toBe('1234-rev3');
+    expect(res.subText).toBe('');
+    // Graceful no-op when a batch file does not contain the delimiter.
+    expect(resolveEngraveProfileTexts(prof, { fileName: 'PLAIN-PART.dxf', index: 2 }).text).toBe('PLAIN-PART');
+  });
+
+  it('supports Nth delimiter from left/right, includeDelim=false, char trims, and literal/regex replace', () => {
+    expect(
+      applyEngraveNameRules('A_B_1234-rev3_dex2_v4', [
+        { kind: 'trim-left-delim', delim: '_', count: 2, from: 'left', includeDelim: true },
+        { kind: 'trim-right-delim', delim: '_', count: 2, from: 'right', includeDelim: true },
+      ]).text,
+    ).toBe('1234-rev3');
+    expect(
+      applyEngraveNameRules('A_B_1234', [{ kind: 'trim-left-delim', delim: '_', count: 1, from: 'right', includeDelim: true }]).text,
+    ).toBe('1234');
+    expect(
+      applyEngraveNameRules('1234_S235_4MM', [{ kind: 'trim-right-delim', delim: '_', count: 1, from: 'left', includeDelim: false }]).text,
+    ).toBe('1234_');
+    expect(
+      applyEngraveNameRules('PRJ-2026-0042-A', [
+        { kind: 'trim-left-chars', count: 4 },
+        { kind: 'trim-right-chars', count: 2 },
+      ]).text,
+    ).toBe('2026-0042');
+    expect(
+      applyEngraveNameRules('part_1234_REV3', [
+        { kind: 'replace', find: 'PART_', replaceWith: '', ignoreCase: true },
+        { kind: 'replace', find: '_', replaceWith: '-' },
+      ]).text,
+    ).toBe('1234-REV3');
+    expect(
+      applyEngraveNameRules('1234-rev3', [{ kind: 'replace', find: '-rev\\d+$', replaceWith: '', regex: true, ignoreCase: true }]).text,
+    ).toBe('1234');
+    const badRe = applyEngraveNameRules('abc', [{ kind: 'replace', find: '(', replaceWith: '', regex: true }]);
+    expect(badRe.errors[0]).toMatch(/invalid regular expression/);
+  });
+
+  it('supports composable template filters (after, beforeLast, skip, chop, slice, replace) and {raw-base}', () => {
+    const ctx = { fileName: '1_1234-rev3_dex2.dxf', index: 1 };
+    expect(renderEngraveTemplate('{base|after:_|beforeLast:_}', ctx)).toBe('1234-rev3');
+    expect(renderEngraveTemplate('{base|skip:2|chop:5}', ctx)).toBe('1234-rev3');
+    expect(renderEngraveTemplate('{base|slice:2:-5}', ctx)).toBe('1234-rev3');
+    expect(renderEngraveTemplate('{base|after:_|beforeLast:_|replace:-: }', ctx)).toBe('1234 rev3');
+    expect(
+      renderEngraveTemplate('{base} ({raw-base})', {
+        ...ctx,
+        nameRules: [{ kind: 'trim-left-delim', delim: '_', count: 1, from: 'left', includeDelim: true }],
+      }),
+    ).toBe('1234-rev3_dex2 (1_1234-rev3_dex2)');
+    expect(renderEngraveTemplateDetailed('{base|after:_:0}', ctx).errors[0]).toMatch(/count must be/);
+    expect(renderEngraveTemplateDetailed('{base|skip:-1}', ctx).errors[0]).toMatch(/count must be/);
+  });
+
+  it('applies batch-wide extra text after, below, or before the text without duplicating overrides', () => {
+    const rules: EngraveNameRule[] = [
+      { kind: 'trim-left-delim', delim: '_', count: 1, from: 'left', includeDelim: true },
+      { kind: 'trim-right-delim', delim: '_', count: 1, from: 'right', includeDelim: true },
+    ];
+    const doc = plateDoc(rect(220, 80));
+    const afterPlan = planEngraving(
+      doc,
+      { fileName: '1_1234-rev3_dex2.dxf', index: 1 },
+      P({ nameRules: rules, extraText: ' charge 41235', extraTextPosition: 'after' }),
+    );
+    expect(afterPlan.fits).toBe(true);
+    expect(afterPlan.text).toBe('1234-REV3 CHARGE 41235');
+    expect(afterPlan.subText).toBe('');
+
+    const belowPlan = planEngraving(
+      doc,
+      { fileName: '1_1234-rev3_dex2.dxf', index: 1 },
+      P({ nameRules: rules, extraText: ' charge 41235', extraTextPosition: 'below', subLineRatio: 0.8 }),
+    );
+    expect(belowPlan.fits).toBe(true);
+    expect(belowPlan.text).toBe('1234-REV3');
+    expect(belowPlan.subText).toBe('CHARGE 41235');
+    expect(belowPlan.subHeight).toBeCloseTo(5 * 0.8, 6);
+
+    const beforePlan = planEngraving(
+      doc,
+      { fileName: '1_1234-rev3_dex2.dxf', index: 1 },
+      P({ nameRules: rules, extraText: 'charge 41235', extraTextPosition: 'before' }),
+    );
+    expect(beforePlan.text).toBe('CHARGE 41235 1234-REV3');
+
+    const tightSuffix = resolveEngraveProfileTexts(P({ extraText: '-A', extraTextPosition: 'after' }), { fileName: 'PART.dxf', index: 1 });
+    expect(tightSuffix.text).toBe('PART-A');
+
+    // Per-file override replaces the resolved line cleanly (never appends extraText twice).
+    const overridden = planEngraving(
+      doc,
+      { fileName: '1_1234-rev3_dex2.dxf', index: 1, textOverride: 'CUSTOM 1' },
+      P({ nameRules: rules, extraText: ' charge 41235', extraTextPosition: 'after' }),
+    );
+    expect(overridden.text).toBe('CUSTOM 1');
+  });
+
+  it('places text in every corner/edge zone (bottom-left, top-right, center, etc.) while keeping margin and avoiding holes', () => {
+    const outer = rect(200, 100);
+    const doc = plateDoc(outer);
+    const placements: Array<{ placement: EngravePlacement; check: (p: EngravePlan) => void }> = [
+      { placement: 'bottom-left', check: (p) => { expect(p.center.x).toBeLessThan(60); expect(p.center.y).toBeLessThan(20); } },
+      { placement: 'bottom-right', check: (p) => { expect(p.center.x).toBeGreaterThan(140); expect(p.center.y).toBeLessThan(20); } },
+      { placement: 'top-left', check: (p) => { expect(p.center.x).toBeLessThan(60); expect(p.center.y).toBeGreaterThan(80); } },
+      { placement: 'top-right', check: (p) => { expect(p.center.x).toBeGreaterThan(140); expect(p.center.y).toBeGreaterThan(80); } },
+      { placement: 'top-center', check: (p) => { expect(Math.abs(p.center.x - 100)).toBeLessThan(10); expect(p.center.y).toBeGreaterThan(80); } },
+      { placement: 'bottom-center', check: (p) => { expect(Math.abs(p.center.x - 100)).toBeLessThan(10); expect(p.center.y).toBeLessThan(20); } },
+      { placement: 'middle-left', check: (p) => { expect(p.center.x).toBeLessThan(60); expect(Math.abs(p.center.y - 50)).toBeLessThan(10); } },
+      { placement: 'middle-right', check: (p) => { expect(p.center.x).toBeGreaterThan(140); expect(Math.abs(p.center.y - 50)).toBeLessThan(10); } },
+      { placement: 'center', check: (p) => { expect(Math.abs(p.center.x - 100)).toBeLessThan(5); expect(Math.abs(p.center.y - 50)).toBeLessThan(5); } },
+    ];
+    for (const { placement, check } of placements) {
+      const plan = planEngraving(doc, { fileName: 'AB-12.dxf', index: 1 }, P({ placement, textHeightMm: 5, marginMm: 4 }));
+      expect(plan.fits).toBe(true);
+      expect(plan.clearance).toBeGreaterThanOrEqual(4 - 1e-4);
+      assertStrokesInside(plan, outer, [], 4);
+      check(plan);
+    }
+
+    // Bottom-left corner blocked by a mounting hole → shifts to the closest clear spot near bottom-left.
+    const holes = [{ x: 14, y: 12, r: 8 }];
+    const withHole = plateDoc(outer, holes);
+    const bl = planEngraving(withHole, { fileName: 'AB-12.dxf', index: 1 }, P({ placement: 'bottom-left', textHeightMm: 5, marginMm: 3 }));
+    expect(bl.fits).toBe(true);
+    expect(bl.center.x).toBeLessThan(80);
+    expect(bl.center.y).toBeLessThan(40);
+    assertStrokesInside(bl, outer, holes, 3);
+  });
+
+  it('supports per-file heightOverrideMm and sanitises new profile fields', () => {
+    const doc = plateDoc(rect(200, 100));
+    const plan = planEngraving(doc, { fileName: 'AB.dxf', index: 1, heightOverrideMm: 12 }, P({ textHeightMm: 5 }));
+    expect(plan.fits).toBe(true);
+    expect(plan.height).toBeCloseTo(12, 6);
+
+    const san = sanitizeEngraveProfile({
+      placement: 'bottom-left',
+      extraText: ' charge 41235',
+      extraTextPosition: 'below',
+      nameRules: [
+        { kind: 'trim-left-delim', delim: '_', count: 0, from: 'left', includeDelim: true },
+        { kind: 'invalid-kind' },
+      ],
+    });
+    expect(san.placement).toBe('bottom-left');
+    expect(san.extraText).toBe(' charge 41235');
+    expect(san.extraTextPosition).toBe('below');
+    expect(san.nameRules).toHaveLength(1);
+    expect(san.nameRules[0]).toEqual({ kind: 'trim-left-delim', delim: '_', count: 1, from: 'left', includeDelim: true });
   });
 });

@@ -25,6 +25,8 @@ export interface EngravePlacePayload {
   entityIds?: string[];
   /** Main-line height (drawing units) shown in the studio; may still shrink to the minimum at the clicked spot. */
   height?: number;
+  /** Optional per-file preferred height in mm (overrides `profile.textHeightMm` when larger than the profile height). */
+  heightOverrideMm?: number;
   /** Rotation shown in the studio (degrees); the canvas ghost starts with it. */
   rotationDeg?: number;
   /** The user confirmed the closed shapes on the engraving layer are marks, not cuts (studio row). */
@@ -47,6 +49,10 @@ function readPayload(state: ActiveCommandState): EngravePlacePayload | null {
       entityIds: Array.isArray(raw.entityIds) ? raw.entityIds.filter((x): x is string => typeof x === 'string') : undefined,
       rotationDeg: typeof raw.rotationDeg === 'number' && Number.isFinite(raw.rotationDeg) ? raw.rotationDeg : undefined,
       height: typeof raw.height === 'number' && Number.isFinite(raw.height) && raw.height > 0 ? raw.height : undefined,
+      heightOverrideMm:
+        typeof raw.heightOverrideMm === 'number' && Number.isFinite(raw.heightOverrideMm) && raw.heightOverrideMm > 0
+          ? raw.heightOverrideMm
+          : undefined,
       marksOk:
         raw.marksOk && typeof raw.marksOk.layer === 'string' && Array.isArray(raw.marksOk.ids)
           ? { layer: raw.marksOk.layer, ids: raw.marksOk.ids.filter((x): x is string => typeof x === 'string') }
@@ -94,6 +100,7 @@ function planAt(doc: CadDocument, p: EngravePlacePayload, center: Point2D, rotDe
       index: 1,
       textOverride: p.text,
       subTextOverride: p.subText,
+      heightOverrideMm: p.heightOverrideMm,
       manual: { center, rotationDeg: rotDeg, height: p.height },
       entityIds: p.entityIds,
       marksOk: p.marksOk,
