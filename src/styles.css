@@ -6403,8 +6403,8 @@ html, body, #root {
 .bfs-modal {
   width: min(1480px, 97vw);
   max-width: 97vw;
-  height: min(920px, 94vh);
-  max-height: 94vh;
+  height: min(940px, 96vh);
+  max-height: 96vh;
   position: relative;
   outline: none;
 }
@@ -6516,9 +6516,11 @@ html, body, #root {
 .bfs-drop-overlay { position: absolute; inset: 0; z-index: 5; display: flex; align-items: center; justify-content: center; background: rgba(var(--accent-rgb), 0.12); border: 2px dashed var(--accent); pointer-events: none; }
 .bfs-drop-card { padding: 18px 26px; background: var(--bg-panel); border-radius: 6px; font-weight: 600; }
 /* ENGRAVETEXT operation (settings panel + details) on top of BatchFileStudio */
-.bfs-modal[data-operation="engrave"] .bfs-settings { padding: 6px 12px; max-height: clamp(148px, 26vh, 260px); overflow-y: auto; }
+.bfs-modal[data-operation="engrave"] .bfs-settings { padding: 5px 12px; max-height: 36vh; overflow-y: auto; }
 .bfs-modal[data-operation="engrave"] .bfs-preview-pane { scrollbar-gutter: stable; scrollbar-color: var(--text-muted) var(--bg-panel-alt); }
-.eng-settings { display: flex; flex-direction: column; gap: 4px; font-size: 11.5px; }
+.bfs-mark-reviewed { align-self: flex-start; }
+.eng-live-example { margin-left: auto; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 48%; }
+.eng-settings { display: flex; flex-direction: column; gap: 3px; font-size: 11.5px; }
 .eng-row { display: flex; flex-wrap: wrap; gap: 4px 10px; align-items: center; }
 .eng-row label { display: inline-flex; align-items: center; gap: 4px; white-space: nowrap; }
 .eng-row input[type="text"], .eng-row input[type="number"], .eng-row select { padding: 2px 5px; font-size: 11.5px; background: var(--bg-panel-alt); color: var(--text-main); border: 1px solid var(--border); border-radius: 3px; }
@@ -6539,7 +6541,7 @@ html, body, #root {
 .eng-extra-wrap { flex: 1 1 190px; }
 .eng-extra-input { flex: 1; min-width: 110px; }
 .eng-rules-bar { gap: 4px 8px; }
-.eng-rules-list { display: flex; flex-wrap: wrap; gap: 4px 8px; }
+.eng-rules-list { display: flex; flex-wrap: wrap; gap: 3px 8px; max-height: 64px; overflow-y: auto; }
 .eng-rule-item { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 3px 6px; font-size: 11.5px; padding: 2px 6px; border: 1px solid var(--border-subtle); border-radius: 4px; background: var(--bg-panel); }
 .eng-rule-item input[type="text"], .eng-rule-item input[type="number"], .eng-rule-item select { padding: 1px 4px; font-size: 11.5px; background: var(--bg-panel-alt); color: var(--text-main); border: 1px solid var(--border); border-radius: 3px; }
 .eng-rule-item label { display: inline-flex; align-items: center; gap: 3px; white-space: nowrap; }
@@ -6564,8 +6566,8 @@ html, body, #root {
 .bfs-modal[data-operation="engrave"] .bfs-edit-cell[data-col="sub"] .bfs-edit { min-width: 105px; }
 .bfs-modal[data-operation="engrave"] .bfs-file { max-width: 160px; }
 .bfs-modal[data-operation="engrave"] .bfs-note { min-width: 56px; }
-.bfs-modal[data-operation="engrave"] .bfs-compare-side .bfs-canvas { height: clamp(108px, 16vh, 280px); }
-.bfs-modal[data-operation="engrave"] .bfs-slider-stack { height: clamp(120px, 19vh, 340px); }
+.bfs-modal[data-operation="engrave"] .bfs-compare-side .bfs-canvas { height: clamp(104px, 15.5vh, 270px); }
+.bfs-modal[data-operation="engrave"] .bfs-slider-stack { height: clamp(110px, 16.5vh, 320px); }
 .bfs-table td[data-col="height"], .bfs-table td[data-col="fit"] { white-space: nowrap; }
 @media (max-width: 900px) {
   .bfs-body, .bfs-modal[data-operation="engrave"] .bfs-body { grid-template-columns: 1fr; grid-template-rows: minmax(0, 1fr) auto; }

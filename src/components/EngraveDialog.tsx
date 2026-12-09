@@ -801,6 +801,21 @@ export function EngraveDialog(props: EngraveDialogProps): React.ReactElement {
             Delete preset
           </button>
         )}
+        <span className="bfs-dim eng-live-example" data-testid="eng-template-example">
+          {templateErrors.length > 0 ? (
+            <span className="bfs-err-text">⚠ {templateErrors.join(' · ')}</span>
+          ) : (
+            <>
+              e.g. “{sampleFileName}” → <b>{normalizeEngraveText(exampleCheck.text, profile.font) || '(empty)'}</b>
+              {exampleCheck.subText && (
+                <>
+                  {' '}
+                  / <b>{normalizeEngraveText(exampleCheck.subText, profile.font)}</b>
+                </>
+              )}
+            </>
+          )}
+        </span>
       </div>
       <div className="eng-row">
         <label>
@@ -1215,21 +1230,6 @@ export function EngraveDialog(props: EngraveDialogProps): React.ReactElement {
             {t.token}
           </button>
         ))}
-        <span className="bfs-dim" data-testid="eng-template-example">
-          {templateErrors.length > 0 ? (
-            <span className="bfs-err-text">⚠ {templateErrors.join(' · ')}</span>
-          ) : (
-            <>
-              e.g. “{sampleFileName}” → <b>{normalizeEngraveText(exampleCheck.text, profile.font) || '(empty)'}</b>
-              {exampleCheck.subText && (
-                <>
-                  {' '}
-                  / <b>{normalizeEngraveText(exampleCheck.subText, profile.font)}</b>
-                </>
-              )}
-            </>
-          )}
-        </span>
       </div>
     </div>
   );
@@ -1356,6 +1356,135 @@ export function EngraveDialog(props: EngraveDialogProps): React.ReactElement {
               Unsupported drawing units. Open a corrected file with verified units to engrave it.
             </div>
           ) : (
+            <div className="eng-detail-actions">
+              <button
+                type="button"
+                className="mini-btn"
+                data-testid="eng-rotate"
+                disabled={blockPlacement}
+                onClick={() => {
+                  let r2 = p.rotationDeg + 90;
+                  while (r2 > 180) r2 -= 360;
+                  api.setFields(manualField({ x: p.center.x, y: p.center.y, r: r2 }));
+                }}
+              >
+                Rotate 90°
+              </button>
+              <button
+                type="button"
+                className="mini-btn"
+                data-testid="eng-auto"
+                title="Reset manual position back to the active Placement rule"
+                disabled={!manual || blockPlacement}
+                onClick={() => api.setFields({ [MANUAL_KEY]: undefined })}
+              >
+                Auto place
+              </button>
+              {/* Exact spot for any file (e.g. measured from a corner or hole): text centre in drawing units. */}
+              <span className="eng-xy" title="Exact text centre in drawing coordinates — type a value and press Enter">
+                X{' '}
+                <DraftInput
+                  className="bfs-edit eng-xy-input"
+                  data-testid="eng-x"
+                  aria-label="Text centre X"
+                  inputMode="decimal"
+                  disabled={blockPlacement}
+                  value={Number(p.center.x.toFixed(3))}
+                  onCommit={(v) => {
+                    if (!v.trim()) return; // a cleared field keeps the position (never jumps to 0)
+                    const x = Number(v.replace(',', '.'));
+                    if (Number.isFinite(x)) api.setFields(manualField({ x, y: p.center.y, r: p.rotationDeg }));
+                  }}
+                />{' '}
+                Y{' '}
+                <DraftInput
+                  className="bfs-edit eng-xy-input"
+                  data-testid="eng-y"
+                  aria-label="Text centre Y"
+                  inputMode="decimal"
+                  disabled={blockPlacement}
+                  value={Number(p.center.y.toFixed(3))}
+                  onCommit={(v) => {
+                    if (!v.trim()) return;
+                    const y = Number(v.replace(',', '.'));
+                    if (Number.isFinite(y)) api.setFields(manualField({ x: p.center.x, y, r: p.rotationDeg }));
+                  }}
+                />
+              </span>
+              {(() => {
+                const heightOverride = readHeightOverride(item);
+                return (
+                  <span className="eng-xy" title="Text height in mm for this file only — clear or click ↺ to use the global Height">
+                    H{' '}
+                    <DraftInput
+                      className={`bfs-edit eng-xy-input eng-h-input ${heightOverride !== undefined ? 'bfs-edited' : ''}`}
+                      data-testid="eng-item-height"
+                      aria-label="Text height (mm) for this file"
+                      inputMode="decimal"
+                      disabled={blockPlacement}
+                      value={heightOverride !== undefined ? Number(heightOverride.toFixed(2)) : Number((p.height * toMm).toFixed(2))}
+                      onCommit={(v) => {
+                        if (!v.trim()) {
+                          api.setFields({ [HEIGHT_KEY]: undefined });
+                          return;
+                        }
+                        const hMm = Number(v.replace(',', '.'));
+                        if (Number.isFinite(hMm) && hMm > 0) api.setFields({ [HEIGHT_KEY]: String(hMm) });
+                      }}
+                    />
+                    {heightOverride !== undefined && (
+                      <button
+                        type="button"
+                        className="bfs-remove"
+                        data-testid="eng-item-height-reset"
+                        aria-label="Reset file text height to global setting"
+                        title="Back to global Height (mm)"
+                        onClick={() => api.setFields({ [HEIGHT_KEY]: undefined })}
+                      >
+                        ↺
+                      </button>
+                    )}
+                  </span>
+                );
+              })()}
+              {isDrawing && (
+                <button
+                  type="button"
+                  className="mini-btn accent"
+                  data-testid="eng-place-canvas"
+                  disabled={
+                    props.drawingActive === false ||
+                    blockPlacement ||
+                    (!profile.replaceExisting && liveOwnIds().length > 0)
+                  }
+                  title="Hide the studio and click the position on the drawing (ghost preview + object snaps, R = rotate, Esc = cancel). With other files in the list the studio comes back afterwards."
+                  onClick={() => {
+                    takeLastEngravePlacement(); // drop any stale record from an earlier placement
+                    awaitingPlaceRef.current = { rotationDeg: p.rotationDeg };
+                    props.onStartCanvasPlace(
+                      {
+                        fileName: item.fileName,
+                        text: p.text,
+                        subText: p.subText,
+                        profile,
+                        entityIds: item.source.kind === 'custom' ? (item.source.data as DrawingSourceData).entityIds : undefined,
+                        height: p.height,
+                        heightOverrideMm: readHeightOverride(item),
+                        rotationDeg: p.rotationDeg,
+                        marksOk: readMarks(item),
+                        frameOk: readMarks(item, FRAME_OK_KEY),
+                        ownIds: liveOwnIds(),
+                      },
+                      api.itemCount > 1,
+                    );
+                  }}
+                >
+                  Place on Canvas →
+                </button>
+              )}
+            </div>
+          )}
+          {!unknownUnits && (
             <div className="bfs-dim">
               {FIT_LABEL[p.status]} · height {(p.height * toMm).toFixed(1)} mm · rotation {Number(p.rotationDeg.toFixed(1))}° · clearance{' '}
               {p.outsidePart
@@ -1367,6 +1496,7 @@ export function EngraveDialog(props: EngraveDialogProps): React.ReactElement {
                     : `${(p.clearance * toMm).toFixed(1)} mm`}{' '}
               · layer <b>{profile.layer}</b> pen <b>{profile.aci}</b>
               {p.holeCount > 0 ? ` · ${p.holeCount} hole(s) avoided` : ''}
+              {!blockPlacement ? ' · click or drag preview to place' : ''}
             </div>
           )}
           {(p.status === 'layer-conflict' || p.marksConfirmed) && p.conflictIds.length > 0 && (
@@ -1504,134 +1634,13 @@ export function EngraveDialog(props: EngraveDialogProps): React.ReactElement {
               )}
             </div>
           )}
-          <div className="eng-detail-actions">
-            {!blockPlacement && <span className="bfs-dim">Click or drag in preview to place, or enter X / Y.</span>}
-            <button
-              type="button"
-              className="mini-btn"
-              data-testid="eng-rotate"
-              disabled={blockPlacement}
-              onClick={() => {
-                let r2 = p.rotationDeg + 90;
-                while (r2 > 180) r2 -= 360;
-                api.setFields(manualField({ x: p.center.x, y: p.center.y, r: r2 }));
-              }}
-            >
-              Rotate 90°
-            </button>
-            <button
-              type="button"
-              className="mini-btn"
-              data-testid="eng-auto"
-              title="Reset manual position back to the active Placement rule"
-              disabled={!manual || blockPlacement}
-              onClick={() => api.setFields({ [MANUAL_KEY]: undefined })}
-            >
-              Auto place
-            </button>
-            {/* Exact spot for any file (e.g. measured from a corner or hole): text centre in drawing units. */}
-            <span className="eng-xy" title="Exact text centre in drawing coordinates — type a value and press Enter">
-              X{' '}
-              <DraftInput
-                className="bfs-edit eng-xy-input"
-                data-testid="eng-x"
-                aria-label="Text centre X"
-                inputMode="decimal"
-                disabled={blockPlacement}
-                value={Number(p.center.x.toFixed(3))}
-                onCommit={(v) => {
-                  if (!v.trim()) return; // a cleared field keeps the position (never jumps to 0)
-                  const x = Number(v.replace(',', '.'));
-                  if (Number.isFinite(x)) api.setFields(manualField({ x, y: p.center.y, r: p.rotationDeg }));
-                }}
-              />{' '}
-              Y{' '}
-              <DraftInput
-                className="bfs-edit eng-xy-input"
-                data-testid="eng-y"
-                aria-label="Text centre Y"
-                inputMode="decimal"
-                disabled={blockPlacement}
-                value={Number(p.center.y.toFixed(3))}
-                onCommit={(v) => {
-                  if (!v.trim()) return;
-                  const y = Number(v.replace(',', '.'));
-                  if (Number.isFinite(y)) api.setFields(manualField({ x: p.center.x, y, r: p.rotationDeg }));
-                }}
-              />
-            </span>
-            {(() => {
-              const heightOverride = readHeightOverride(item);
-              return (
-                <span className="eng-xy" title="Text height in mm for this file only — clear or click ↺ to use the global Height">
-                  H{' '}
-                  <DraftInput
-                    className={`bfs-edit eng-xy-input eng-h-input ${heightOverride !== undefined ? 'bfs-edited' : ''}`}
-                    data-testid="eng-item-height"
-                    aria-label="Text height (mm) for this file"
-                    inputMode="decimal"
-                    disabled={blockPlacement}
-                    value={heightOverride !== undefined ? Number(heightOverride.toFixed(2)) : Number((p.height * toMm).toFixed(2))}
-                    onCommit={(v) => {
-                      if (!v.trim()) {
-                        api.setFields({ [HEIGHT_KEY]: undefined });
-                        return;
-                      }
-                      const hMm = Number(v.replace(',', '.'));
-                      if (Number.isFinite(hMm) && hMm > 0) api.setFields({ [HEIGHT_KEY]: String(hMm) });
-                    }}
-                  />
-                  {heightOverride !== undefined && (
-                    <button
-                      type="button"
-                      className="bfs-remove"
-                      data-testid="eng-item-height-reset"
-                      aria-label="Reset file text height to global setting"
-                      title="Back to global Height (mm)"
-                      onClick={() => api.setFields({ [HEIGHT_KEY]: undefined })}
-                    >
-                      ↺
-                    </button>
-                  )}
-                </span>
-              );
-            })()}
-            {isDrawing && (
-              <button
-                type="button"
-                className="mini-btn accent"
-                data-testid="eng-place-canvas"
-                disabled={
-                  props.drawingActive === false ||
-                  blockPlacement ||
-                  (!profile.replaceExisting && liveOwnIds().length > 0)
-                }
-                title="Hide the studio and click the position on the drawing (ghost preview + object snaps, R = rotate, Esc = cancel). With other files in the list the studio comes back afterwards."
-                onClick={() => {
-                  takeLastEngravePlacement(); // drop any stale record from an earlier placement
-                  awaitingPlaceRef.current = { rotationDeg: p.rotationDeg };
-                  props.onStartCanvasPlace(
-                    {
-                      fileName: item.fileName,
-                      text: p.text,
-                      subText: p.subText,
-                      profile,
-                      entityIds: item.source.kind === 'custom' ? (item.source.data as DrawingSourceData).entityIds : undefined,
-                      height: p.height,
-                      heightOverrideMm: readHeightOverride(item),
-                      rotationDeg: p.rotationDeg,
-                      marksOk: readMarks(item),
-                      frameOk: readMarks(item, FRAME_OK_KEY),
-                      ownIds: liveOwnIds(),
-                    },
-                    api.itemCount > 1,
-                  );
-                }}
-              >
+          {unknownUnits && isDrawing && (
+            <div className="eng-detail-actions">
+              <button type="button" className="mini-btn accent" data-testid="eng-place-canvas" disabled>
                 Place on Canvas →
               </button>
-            )}
-          </div>
+            </div>
+          )}
           {profile.output === 'text' && p.fits && (
             <div className="bfs-dim" data-testid="eng-shx-note">
               Fit measured with Desk2D’s single-line {profile.font.toUpperCase()} — the file stores TEXT with an SHX font reference. A CAM program that

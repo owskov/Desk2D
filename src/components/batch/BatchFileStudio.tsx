@@ -1656,11 +1656,6 @@ export function BatchFileStudio<R>(props: BatchFileStudioProps<R>): React.ReactE
 
             {selected && (selected.status === 'ready' || selected.status === 'warning') && (
               <div className="bfs-details">
-                {!selected.reviewed && (
-                  <button type="button" className="mini-btn" data-testid="bfs-mark-reviewed" onClick={() => pick(selected.id)}>
-                    Mark preview reviewed
-                  </button>
-                )}
                 {operation.renderDetails?.(selected, itemApi(selected.id))}
                 {selected.warnings.length > 0 && (
                   <ul className="bfs-warn-list" data-testid="bfs-warnings">
@@ -1668,6 +1663,11 @@ export function BatchFileStudio<R>(props: BatchFileStudioProps<R>): React.ReactE
                       <li key={i}>⚠ {w}</li>
                     ))}
                   </ul>
+                )}
+                {!selected.reviewed && (
+                  <button type="button" className="mini-btn bfs-mark-reviewed" data-testid="bfs-mark-reviewed" onClick={() => pick(selected.id)}>
+                    Mark preview reviewed
+                  </button>
                 )}
               </div>
             )}
