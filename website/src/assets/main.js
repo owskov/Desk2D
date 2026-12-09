@@ -386,15 +386,20 @@
     // WCAG 2.2 §2.4.11 (Focus Not Obscured): ensure keyboard focus never lands behind the sticky topbar (notably WebKit/Safari Shift+Tab)
     document.addEventListener('focusin', (e) => {
       if (canRope || !topbar || topbar.contains(e.target)) return;
-      if (!(e.target instanceof Element) || e.target.closest('dialog')) return;
-      if (getComputedStyle(topbar).position !== 'sticky') return;
-      const tbRect = topbar.getBoundingClientRect();
-      if (tbRect.height <= 0 || tbRect.bottom <= 0) return;
-      const r = e.target.getBoundingClientRect();
-      const minTop = tbRect.bottom + 12;
-      if (r.height > 0 && r.top < minTop && r.bottom > -r.height) {
-        window.scrollBy({ top: Math.round(r.top - minTop), behavior: 'auto' });
-      }
+      const target = e.target;
+      if (!(target instanceof Element) || target.closest('dialog')) return;
+      requestAnimationFrame(() => {
+        if (canRope || document.activeElement !== target) return;
+        try { if (!target.matches(':focus-visible')) return; } catch { /* ignore */ }
+        if (getComputedStyle(topbar).position !== 'sticky') return;
+        const tbRect = topbar.getBoundingClientRect();
+        if (tbRect.height <= 0 || tbRect.bottom <= 0) return;
+        const r = target.getBoundingClientRect();
+        const minTop = tbRect.bottom + 12;
+        if (r.height > 0 && r.top < minTop) {
+          window.scrollBy({ top: Math.round(r.top - minTop), behavior: 'auto' });
+        }
+      });
     });
 
     window.addEventListener('scroll', scheduleTick, { passive: true });
