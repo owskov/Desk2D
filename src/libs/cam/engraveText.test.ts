@@ -1527,9 +1527,19 @@ describe('flexible filename extraction rules, batch extra text, and placement ru
     expect(validateSafeEngraveRegex('\\cA')).not.toBeNull();
     expect(validateSafeEngraveRegex('(\\u{1,2})+$')).not.toBeNull();
     expect(validateSafeEngraveRegex('[abc')).not.toBeNull();
+    expect(validateSafeEngraveRegex('[z-a]')).not.toBeNull();
     expect(validateSafeEngraveRegex('a)')).not.toBeNull();
     expect(validateSafeEngraveRegex('(a')).not.toBeNull();
     expect(validateSafeEngraveRegex('(?x:a)')).not.toBeNull();
+    // Annex B shorthand-range, non-u Unicode negation, and zero-count {0} group regressions.
+    expect(validateSafeEngraveRegex('[^\\d-a-z]+b+[^\\d-a-z]+b+[^\\d-a-z]+X', false)).not.toBeNull();
+    expect(validateSafeEngraveRegex('[^\\u212a]+k+[^\\u212a]+k+[^\\u212a]+X', true)).not.toBeNull();
+    expect(validateSafeEngraveRegex('(?i:[^\\u212a]+k+[^\\u212a]+k+[^\\u212a]+X)', false)).not.toBeNull();
+    expect(validateSafeEngraveRegex('[^\\u017f]+s+', true)).not.toBeNull();
+    expect(validateSafeEngraveRegex('[^\\u0131]+i+', true)).not.toBeNull();
+    expect(validateSafeEngraveRegex('a+(b{0})+a+(b{0})+a+X')).not.toBeNull();
+    expect(validateSafeEngraveRegex('a+((b){0})+a+((b){0})+a+X')).not.toBeNull();
+    expect(validateSafeEngraveRegex('a+(?:b{0}){1,2}a+(?:b{0}){1,2}a+X')).not.toBeNull();
     // Exact non-u semantics for [\b] (0x08), standalone \0, scoped (?s:.), and disjoint \s/\S.
     expect(validateSafeEngraveRegex('\\x08+[\\b]+')).not.toBeNull();
     expect(validateSafeEngraveRegex('b+[\\b]+b+')).toBeNull();
@@ -1554,20 +1564,24 @@ describe('flexible filename extraction rules, batch extra text, and placement ru
     expect(validateSafeEngraveRegex('(?<part>\\d+)')).toBeNull();
     expect(validateSafeEngraveRegex('a+(?:b|c)a+')).toBeNull();
 
-    // Exhaustive soundness check against native V8 RegExp: no supported atom pair may pass as disjoint
-    // if native RegExp matches any common character across ASCII 0..127 + Unicode samples.
+    // Differential soundness check against native V8 RegExp across 31 representative atoms × 2 case modes:
+    // no tested atom pair may pass as disjoint if native RegExp matches any common character across ASCII 0..127 + Unicode samples.
     const sampleChars = [
       ...Array.from({ length: 128 }, (_, c) => String.fromCharCode(c)),
       '\u00a0',
       '\u2028',
       'é',
       'İ',
+      '\u0131',
+      '\u017f',
+      '\u212a',
       'Ω',
     ];
     const atoms = [
       '\\d', '\\D', '\\w', '\\W', '\\s', '\\S', '.', '(?s:.)',
       '[\\b]', '\\x08', '\\0', '\\t', '\\n', '\\r', '\\u0041',
-      'a', 'A', 'b', '[a-z]', '[A-Z]', '[^a-z]', '[0-9]',
+      'a', 'A', 'b', 'i', 'k', 's', '[a-z]', '[A-Z]', '[^a-z]', '[0-9]',
+      '[^\\d-a-z]', '[^\\d--z]', '[^\\u212a]', '[^\\u017f]', '[^\\u0131]', '[^\\u0100-\\u0200]',
     ];
     for (const ignoreCase of [false, true]) {
       const flags = ignoreCase ? 'i' : '';

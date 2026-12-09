@@ -401,15 +401,10 @@ function setAsciiBit(cs: RegexCharSet, code: number): void {
 function addCodeToCharSet(cs: RegexCharSet, code: number, ignoreCase: boolean): void {
   if (code < 0) return;
   if (code >= 128) {
+    // Non-`u` JS RegExp Canonicalize (ECMA-262 §22.2.2.8.2) never folds non-ASCII to ASCII.
     const ch = String.fromCharCode(code);
     if (/^\s$/.test(ch)) cs.nonAsciiSpace = true;
     else cs.nonAsciiNonSpace = true;
-    if (ignoreCase) {
-      const lo = ch.toLowerCase();
-      const hi = ch.toUpperCase();
-      if (lo.length === 1 && lo.charCodeAt(0) < 128) addCodeToCharSet(cs, lo.charCodeAt(0), true);
-      if (hi.length === 1 && hi.charCodeAt(0) < 128) addCodeToCharSet(cs, hi.charCodeAt(0), true);
-    }
     return;
   }
   setAsciiBit(cs, code);
@@ -431,11 +426,6 @@ function addRangeToCharSet(cs: RegexCharSet, start: number, end: number, ignoreC
   if (hi >= 128) {
     cs.nonAsciiSpace = true;
     cs.nonAsciiNonSpace = true;
-    if (ignoreCase) {
-      for (const special of [0x0130, 0x0131, 0x017f, 0x212a]) {
-        if (special >= lo && special <= hi) addCodeToCharSet(cs, special, true);
-      }
-    }
   }
 }
 
@@ -561,8 +551,8 @@ function parseRegexCharClass(
       addCodeToCharSet(itemCs, singleCode, ignoreCase);
       i++;
     }
-    // Check range `a-z` (only when left side is a single char and `-` is not right before `]`).
-    if (singleCode !== undefined && pattern[i] === '-' && i + 1 < pattern.length && pattern[i + 1] !== ']') {
+    // Annex B `ClassAtom - ClassAtom` parses `-` + RHS greedily even when the LHS is a shorthand escape.
+    if (pattern[i] === '-' && i + 1 < pattern.length && pattern[i + 1] !== ']') {
       const dashPos = i;
       i++;
       let endCode: number | undefined;
@@ -579,10 +569,13 @@ function parseRegexCharClass(
         addCodeToCharSet(endCs, endCode, ignoreCase);
         i++;
       }
-      if (endCode !== undefined && singleCode <= endCode) {
+      if (singleCode !== undefined && endCode !== undefined) {
+        if (singleCode > endCode) {
+          return { end: i - 1, cs: emptyCharSet(), error: 'invalid regular expression (range out of order in character class)' };
+        }
         addRangeToCharSet(cs, singleCode, endCode, ignoreCase);
       } else {
-        // Non-range (e.g. `[a-\d]`): union start, literal `-`, and rhs conservatively.
+        // Annex B shorthand range (e.g. `[\d-a]` or `[a-\d]`): union start, literal `-`, and rhs.
         cs = unionCharSets(cs, itemCs);
         addCodeToCharSet(cs, pattern.charCodeAt(dashPos), ignoreCase);
         cs = unionCharSets(cs, endCs);
@@ -675,8 +668,10 @@ export function validateSafeEngraveRegex(pattern: string, ignoreCase = false): s
 
   const handleAtom = (atomCs: RegexCharSet, afterPos: number): { nextIdx: number; error?: string } => {
     const frame = stack[stack.length - 1];
-    frame.allChars = unionCharSets(frame.allChars, atomCs);
     const q = readQuant(pattern, afterPos);
+    if (!(q && q.max === 0)) {
+      frame.allChars = unionCharSets(frame.allChars, atomCs);
+    }
     if (!q) {
       if (frame.branchActive !== null && !charSetsOverlap(frame.branchActive, atomCs)) {
         frame.branchActive = null;
@@ -783,14 +778,14 @@ export function validateSafeEngraveRegex(pattern: string, ignoreCase = false): s
       const popped = stack.pop()!;
       const parent = stack[stack.length - 1];
       const groupExit = unionNullableCharSets(popped.exitActive, popped.branchActive);
-      if (!popped.isLookaround) {
+      const q = readQuant(pattern, i + 1);
+      if (!popped.isLookaround && !(q && q.max === 0)) {
         parent.allChars = unionCharSets(parent.allChars, popped.allChars);
       }
       // Always propagate descendant safety metadata through group wrappers (quantified or not).
       if (popped.hasVarQuant) parent.hasVarQuant = true;
       if (popped.hasAlt) parent.hasAlt = true;
       if (popped.hasLookaround) parent.hasLookaround = true;
-      const q = readQuant(pattern, i + 1);
       if (q) {
         if (q.overBound) return `quantifier bound exceeds ${MAX_QUANT_BOUND}`;
         if (q.repeats && (popped.hasVarQuant || popped.hasAlt || popped.hasLookaround)) {
