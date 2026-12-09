@@ -54,6 +54,8 @@
     "featuresDesc": "Funktionskatalog for Desk2D: velkendt 2D-tegning, CNC/laser/snedkeri, parametriske 2D-bindinger, dynamiske blokke, smarte vægge, situationsplaner, el-diagrammer og åbne formater.",
     "videosTitle": "Videoguides — Desk2D 2D CAD",
     "videosDesc": "Korte YouTube-gennemgange og 1-minuts guider til Desk2D: DWG-lag, PDF i målestok, 2D-nesting, Illustrator til laser, blokke, bindinger og CAD-kommandoer.",
+    "tradesTitle": "Fagområder & arbejdsgange — Desk2D 2D CAD",
+    "tradesDesc": "Se hvordan Desk2D dækker CNC & laser, arkitektur & indretning, grund- & haveplaner, mekanik & prototyper, el-diagrammer, snedkeri og hurtig DWG-gennemgang.",
     "changelogTitle": "Ændringslog & nyheder — Desk2D 2D CAD",
     "changelogDesc": "Udgivelseshistorik og nye funktioner i Desk2D — et hurtigt, lokalt 2D CAD-program.",
     "feedbackTitle": "Rapportér fejl eller foreslå funktion — Desk2D",
@@ -711,10 +713,20 @@
     "scrollHint": "Klik — eller scroll videre forbi bunden for at glide direkte tilbage",
     "videosTitle": "03 Fagområder",
     "videosCta": "Fortsæt til Fagområder →",
-    "featuresTitle": "04 Funktioner",
-    "featuresCta": "Fortsæt til Funktioner →",
+    "tradesTitle": "04 Funktioner",
+    "tradesCta": "Fortsæt til Funktioner →",
+    "featuresTitle": "05 Filer, output & hastighed",
+    "featuresCta": "Fortsæt til Filer & output →",
     "changelogTitle": "09 Kom i gang",
     "changelogCta": "Fortsæt til Download →"
+  },
+  "tradesPage": {
+    "tag": "Fagområder & arbejdsgange",
+    "title": "Bygget til dit fag.",
+    "lede": "Alle fagområder Desk2D dækker samlet ét sted — med uretoucherede optagelser på syntetiske tegninger, typiske opgaver og de konkrete CAD-kommandoer i hver arbejdsgang.",
+    "backHome": "← Tilbage til forsiden",
+    "viewFeatures": "Funktionskatalog →",
+    "viewVideos": "Videoguides →"
   },
   "videosPage": {
     "tag": "Videoguides",

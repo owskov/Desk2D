@@ -11,7 +11,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { effectiveHeaders, parseCsp, parseHeaders } from './tools/headers.mjs';
 import { acquireBuildLock } from './tools/build-lock.mjs';
-import { makeJsonLd, renderChangelogPage, renderCookiesPage, renderFeaturesPage, renderFeedbackPage, renderHomePage, renderVideosPage } from './tools/render-pages.mjs';
+import { makeJsonLd, renderChangelogPage, renderCookiesPage, renderFeaturesPage, renderFeedbackPage, renderHomePage, renderTradesPage, renderVideosPage } from './tools/render-pages.mjs';
 
 const ROOT = path.dirname(fileURLToPath(import.meta.url));
 const REPO = path.resolve(ROOT, '..');
@@ -464,7 +464,7 @@ if (!/^https:\/\/[^/]+$/.test(config.siteUrl)) fail('site.config.json: siteUrl m
 if (!isValidCalendarDate(config.release.date)) fail(`site.config.json: release.date must be a valid calendar date YYYY-MM-DD (got "${config.release.date}")`);
 const demoUrl = get(config, 'demo.url') || '';
 if (demoUrl && !/^\/[\w-]+\/$/.test(demoUrl)) fail('site.config.json: "demo.url" must be a root-relative folder like /app/ (or empty)');
-if (['/assets/', '/media/', '/fonts/', '/da/', '/videos/', '/features/', '/changelog/'].includes(demoUrl)) {
+if (['/assets/', '/media/', '/fonts/', '/da/', '/videos/', '/trades/', '/features/', '/changelog/'].includes(demoUrl)) {
   fail(`site.config.json: "demo.url" ${demoUrl} is reserved for the site's own routes`);
 }
 if (demoUrl) config.demo.displayUrl = `${new URL(config.siteUrl).host}${demoUrl.replace(/\/$/, '')}`;
@@ -866,6 +866,7 @@ for (const lang of ['en', 'da']) {
   const t = locales[lang];
   writePage(`${prefix}index.html`, renderHomePage({ t, lang, config, vars, featuresData, releasesData, videosData, youtubeData, compareData, jsonLdTag: makeJsonLd({ lang, slug: '', t, config, vars, featuresData }) }));
   writePage(`${prefix}videos/index.html`, renderVideosPage({ t, lang, config, vars, youtubeData, jsonLdTag: makeJsonLd({ lang, slug: 'videos', t, config, vars, featuresData }) }));
+  writePage(`${prefix}trades/index.html`, renderTradesPage({ t, lang, config, vars, jsonLdTag: makeJsonLd({ lang, slug: 'trades', t, config, vars, featuresData }) }));
   writePage(`${prefix}features/index.html`, renderFeaturesPage({ t, lang, config, vars, featuresData, videosData, jsonLdTag: makeJsonLd({ lang, slug: 'features', t, config, vars, featuresData }) }));
   writePage(`${prefix}changelog/index.html`, renderChangelogPage({ t, lang, config, vars, releasesData, jsonLdTag: makeJsonLd({ lang, slug: 'changelog', t, config, vars, featuresData }) }));
   writePage(`${prefix}feedback/index.html`, renderFeedbackPage({ t, lang, config, vars, jsonLdTag: makeJsonLd({ lang, slug: 'feedback', t, config, vars, featuresData }) }));
@@ -874,7 +875,7 @@ for (const lang of ['en', 'da']) {
 writePage('404.html', fs.readFileSync(path.join(SRC, '404.html'), 'utf8'));
 
 // Multilingual sitemap.xml with hreflang alternates
-const routes = ['', 'videos/', 'features/', 'changelog/', 'feedback/', 'cookies/'];
+const routes = ['', 'videos/', 'trades/', 'features/', 'changelog/', 'feedback/', 'cookies/'];
 const sitemapEntries = [];
 for (const r of routes) {
   const enLoc = `${config.siteUrl}/${r}`;
@@ -1179,7 +1180,7 @@ const SITE = {
   'connect-src': "'self'", 'manifest-src': "'none'", 'frame-src': "'none'", 'worker-src': "'none'", 'object-src': "'none'",
   'base-uri': "'none'", 'form-action': "'none'", 'frame-ancestors': "'none'",
 };
-const strictPaths = ['/', '/index.html', '/da/', '/videos/', '/da/videos/', '/features/', '/da/features/', '/changelog/', '/da/changelog/', '/cookies/', '/da/cookies/', '/version.json', '/404.html', '/no-such-page', '/assets/x.js', '/media/x.webp', '/fonts/x.woff2'];
+const strictPaths = ['/', '/index.html', '/da/', '/videos/', '/da/videos/', '/trades/', '/da/trades/', '/features/', '/da/features/', '/changelog/', '/da/changelog/', '/cookies/', '/da/cookies/', '/version.json', '/404.html', '/no-such-page', '/assets/x.js', '/media/x.webp', '/fonts/x.woff2'];
 if (demoUrl) strictPaths.push(`${demoUrl}no-such-page`, `${demoUrl}assets/x.js`, `${demoUrl}wasm/x.wasm`, `${demoUrl}source/`, `${demoUrl}source/index.html`);
 for (const p of strictPaths) {
   const d = policyOf(p);
@@ -1268,7 +1269,7 @@ const total = files.reduce((s, f) => s + fs.statSync(f).size, 0);
 console.log(`✔ Derived clean catalog stats from commands.ts: ${stats.commands} commands (${stats.coreCommands} core, ${stats.previewCommands} preview), ${stats.aliases} aliases`);
 console.log(`✔ Synced featureRegistry.ts (${featureReg.graduatedGroups.size} graduated, ${featureReg.previewGroups.size} preview groups; ${autoGatedCompareRows} compare rows, ${autoGatedTabs}/${locales.en.s2.tabs.length} trade tabs, ${autoGatedWishes}/${locales.en.s3.wishes.length} wishes, ${autoGatedVideos}/${(videosData.videos || []).length} videos auto-marked Preview/Experimental)`);
 if (appFiles.length) console.log(`✔ Online app published at ${demoUrl} (${appFiles.length} files)`);
-console.log(`✔ Built ${files.length} bilingual site files (EN + DA: home, /videos/, /features/, /changelog/, /feedback/, /cookies/) into website/dist (${kb(total)} total)`);
+console.log(`✔ Built ${files.length} bilingual site files (EN + DA: home, /videos/, /trades/, /features/, /changelog/, /feedback/, /cookies/) into website/dist (${kb(total)} total)`);
 console.log('✔ Security & consent audit passed: strict same-origin CSP, no third-party requests, no inline scripts/styles, consent-gated analytics');
 for (const w of warnings) console.log(`! ${w}`);
 

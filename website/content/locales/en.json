@@ -54,6 +54,8 @@
     "featuresDesc": "Feature catalog for Desk2D: familiar 2D drafting, CNC/laser/woodworking tools, 2D constraints, dynamic blocks, smart walls, site plans, electrical wiring and open formats.",
     "videosTitle": "Video Guides — Desk2D 2D CAD",
     "videosDesc": "Short YouTube walkthroughs and 1-minute guides for Desk2D: DWG layers, PDF plotting, 2D nesting, Illustrator-to-laser prep, blocks, constraints and CAD commands.",
+    "tradesTitle": "Trades & Workflows — Desk2D 2D CAD",
+    "tradesDesc": "See how Desk2D fits CNC & laser cutting, architecture & interiors, site & garden plans, mechanical drafting, electrical schematics, woodworking and quick DWG review.",
     "changelogTitle": "Changelog & Releases — Desk2D 2D CAD",
     "changelogDesc": "Release history and new capabilities in Desk2D — a fast, local-first 2D CAD studio.",
     "feedbackTitle": "Report a Bug or Request a Feature — Desk2D",
@@ -711,10 +713,20 @@
     "scrollHint": "Click — or keep scrolling past the bottom to glide straight there",
     "videosTitle": "03 Built for your trade",
     "videosCta": "Continue to Trades →",
-    "featuresTitle": "04 Built from real CAD pain",
-    "featuresCta": "Continue to Features →",
+    "tradesTitle": "04 Built from real CAD pain",
+    "tradesCta": "Continue to Features →",
+    "featuresTitle": "05 Files, output & speed",
+    "featuresCta": "Continue to Files & Output →",
     "changelogTitle": "09 Get Desk2D",
     "changelogCta": "Continue to Download →"
+  },
+  "tradesPage": {
+    "tag": "Trades & workflows",
+    "title": "Built for your trade.",
+    "lede": "Every trade Desk2D serves in one place — with unretouched captures on synthetic drawings, typical tasks and the exact CAD commands used in each workflow.",
+    "backHome": "← Back to overview",
+    "viewFeatures": "Feature catalog →",
+    "viewVideos": "Video guides →"
   },
   "videosPage": {
     "tag": "Video guides",

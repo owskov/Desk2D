@@ -95,11 +95,13 @@ export function makeJsonLd({ lang, slug, t, config, vars, featuresData }) {
       ? t.meta.featuresTitle
       : slug === 'videos'
         ? t.meta.videosTitle
-        : slug === 'feedback'
-          ? t.meta.feedbackTitle
-          : slug === 'cookies'
-            ? t.meta.cookiesTitle
-            : t.meta.changelogTitle,
+        : slug === 'trades'
+          ? t.meta.tradesTitle
+          : slug === 'feedback'
+            ? t.meta.feedbackTitle
+            : slug === 'cookies'
+              ? t.meta.cookiesTitle
+              : t.meta.changelogTitle,
     vars,
   );
   const pageDesc = interpolate(
@@ -107,22 +109,26 @@ export function makeJsonLd({ lang, slug, t, config, vars, featuresData }) {
       ? t.meta.featuresDesc
       : slug === 'videos'
         ? t.meta.videosDesc
-        : slug === 'feedback'
-          ? t.meta.feedbackDesc
-          : slug === 'cookies'
-            ? t.meta.cookiesDesc
-            : t.meta.changelogDesc,
+        : slug === 'trades'
+          ? t.meta.tradesDesc
+          : slug === 'feedback'
+            ? t.meta.feedbackDesc
+            : slug === 'cookies'
+              ? t.meta.cookiesDesc
+              : t.meta.changelogDesc,
     vars,
   );
   const crumbName = slug === 'features'
     ? t.nav.features
     : slug === 'videos'
       ? t.nav.videos
-      : slug === 'feedback'
-        ? t.nav.feedback
-        : slug === 'cookies'
-          ? t.nav.cookies
-          : t.nav.changelog;
+      : slug === 'trades'
+        ? t.nav.trades
+        : slug === 'feedback'
+          ? t.nav.feedback
+          : slug === 'cookies'
+            ? t.nav.cookies
+            : t.nav.changelog;
   const pageType = slug === 'feedback' ? 'ContactPage' : (slug === 'cookies' ? 'WebPage' : 'CollectionPage');
   const graph = {
     '@context': 'https://schema.org',
@@ -234,6 +240,7 @@ function renderHead({ t, lang, slug, title, description, config, preloadHero, js
 function renderHeader({ t, lang, slug, config }) {
   const home = pageUrl(lang, '');
   const videosHref = pageUrl(lang, 'videos');
+  const tradesHref = pageUrl(lang, 'trades');
   const featuresHref = pageUrl(lang, 'features');
   const changelogHref = pageUrl(lang, 'changelog');
   const feedbackHref = pageUrl(lang, 'feedback');
@@ -272,7 +279,7 @@ function renderHeader({ t, lang, slug, config }) {
       <nav class="topbar__nav" aria-label="${esc(t.nav.primaryAria)}">
         <a href="${esc(anc('familiar'))}">${esc(t.nav.workflow)}</a>
         <a href="${esc(anc('videos'))}"${slug === 'videos' ? ' aria-current="page"' : ''}>${esc(t.nav.videos)}</a>
-        <a href="${esc(anc('trades'))}">${esc(t.nav.trades)}</a>
+        <a href="${esc(anc('trades'))}"${slug === 'trades' ? ' aria-current="page"' : ''}>${esc(t.nav.trades)}</a>
         <a href="${esc(anc('wishes'))}"${slug === 'features' ? ' aria-current="page"' : ''}>${esc(t.nav.features)}</a>
         <a href="${esc(anc('compare'))}">${esc(t.nav.compare)}</a>
         <a href="${esc(anc('changelog'))}"${slug === 'changelog' ? ' aria-current="page"' : ''}>${esc(t.nav.changelog)}</a>
@@ -289,7 +296,7 @@ function renderHeader({ t, lang, slug, config }) {
           ${mobileCtaLink}
           <a href="${esc(anc('familiar'))}">${esc(t.nav.workflow)}</a>
           <a href="${esc(anc('videos'))}"${slug === 'videos' ? ' aria-current="page"' : ''}>${esc(t.nav.videos)}</a>
-          <a href="${esc(anc('trades'))}">${esc(t.nav.trades)}</a>
+          <a href="${esc(anc('trades'))}"${slug === 'trades' ? ' aria-current="page"' : ''}>${esc(t.nav.trades)}</a>
           <a href="${esc(anc('wishes'))}"${slug === 'features' ? ' aria-current="page"' : ''}>${esc(t.nav.features)}</a>
           <a href="${esc(anc('compare'))}">${esc(t.nav.compare)}</a>
           <a href="${esc(anc('changelog'))}"${slug === 'changelog' ? ' aria-current="page"' : ''}>${esc(t.nav.changelog)}</a>
@@ -305,6 +312,7 @@ function renderHeader({ t, lang, slug, config }) {
 function renderFooter({ t, lang, slug, config, vars, includeLightbox, extraScripts = '' }) {
   const home = pageUrl(lang, '');
   const videosHref = pageUrl(lang, 'videos');
+  const tradesHref = pageUrl(lang, 'trades');
   const featuresHref = pageUrl(lang, 'features');
   const changelogHref = pageUrl(lang, 'changelog');
   const feedbackHref = pageUrl(lang, 'feedback');
@@ -596,6 +604,7 @@ export function renderHomePage({ t, lang, config, vars, featuresData, releasesDa
   const primaryHref = config.downloads?.primary?.redirectPath || config.downloads?.primary?.url || '';
   const isGhReleaseDl = hasDl && /^https:\/\/github\.com\/[^/\s]+\/[^/\s]+\/releases\/download\/v[^/\s]+\//.test(String(config.downloads?.primary?.url || '').trim());
   const videosHref = pageUrl(lang, 'videos');
+  const tradesHref = pageUrl(lang, 'trades');
   const featuresHref = pageUrl(lang, 'features');
   const changelogHref = pageUrl(lang, 'changelog');
   const feedbackHref = pageUrl(lang, 'feedback');
@@ -1284,7 +1293,7 @@ ${renderHeader({ t, lang, slug: '', config })}
               <ul class="cmd-tags mono" aria-label="${esc(t.a11y.commands)}">${t.s2.woodCmds.map((c) => `<li${(t.s2._woodPreviewCommands || []).includes(c) ? ' class="is-preview-cmd"' : ''}>${esc(c)}</li>`).join('')}</ul>
             </div>
             <div class="split-panel__actions">
-              <a class="btn btn--primary" href="${esc(featuresHref)}">${esc(t.s2.woodLink)}</a>
+              <a class="btn btn--primary" href="${esc(tradesHref)}">${esc(t.s2.woodLink)}</a>
             </div>
           </article>
           <article class="split-panel">
@@ -1569,6 +1578,117 @@ ${renderHeader({ t, lang, slug: 'videos', config })}
 ${renderFooter({ t, lang, slug: 'videos', config, vars, includeLightbox: false })}`;
 }
 
+export function renderTradesPage({ t, lang, config, vars, jsonLdTag }) {
+  const I = (s) => esc(interpolate(s, vars));
+  const home = pageUrl(lang, '');
+  const videosHref = pageUrl(lang, 'videos');
+  const featuresHref = pageUrl(lang, 'features');
+  const hasDl = Boolean(config.downloads?.primary?.url);
+  const hasDemo = Boolean(config.demo?.url);
+  const isLive = hasDl || hasDemo;
+  const globalPreviewSet = new Set(vars?._previewCommands || []);
+  const hasAnyPreview = (vars?.stats?.previewCommands ?? globalPreviewSet.size) > 0;
+  const renderMaturityPill = (maturity) => (
+    maturity === 'preview'
+      ? `<span class="tag tag--preview">${esc(t.featuresPage.statusPreview)}</span>`
+      : (maturity === 'mixed'
+          ? `<span class="tag tag--preview">${esc(t.featuresPage.statusMixed)}</span>`
+          : '')
+  );
+  const previewNoticeHtml = hasAnyPreview && t.s2.previewNotice
+    ? `<p class="preview-note mono"><span class="tag tag--preview">${esc(t.featuresPage.statusPreview)}</span> <span>${I(t.s2.previewNotice)}</span></p>`
+    : '';
+  const jumpNav = `<nav class="release-jump mono" aria-label="${esc(t.s2.tabsAria)}">${t.s2.tabs.map((tab) => `<a href="#trade-${esc(tab.id)}">${esc(tab.label)}</a>`).join(' · ')} · <a href="#trade-wood">${esc(t.s2.woodTitle)}</a></nav>`;
+
+  const tradeCardsHtml = t.s2.tabs.map((tab) => {
+    const tabPrevSet = new Set(tab._previewCommands || []);
+    const tabBadge = renderMaturityPill(tab._maturity);
+    return `
+          <article class="studio-panel trade-showcase" id="trade-${esc(tab.id)}">
+            <figure class="media-frame studio-panel__figure">
+              <div class="media-frame__body">
+                <button class="studio-zoom" type="button" aria-label="${esc(t.a11y.openLargerPrefix)} ${esc(tab.imgAlt)}" data-full="${esc(tab.imgFull)}" data-caption="${esc(tab.zoomCap)}">
+                  <img src="${esc(tab.imgThumb)}" srcset="${esc(tab.imgThumb)} 960w, ${esc(tab.imgFull)} ${tab.imgW}w" sizes="(min-width: 1180px) 680px, (min-width: 1080px) 58vw, 100vw" width="${tab.imgW}" height="${tab.imgH}" loading="lazy" decoding="async" alt="${esc(tab.imgAlt)}">
+                </button>
+              </div>
+              <figcaption class="media-frame__caption mono">${esc(tab.figCap)}</figcaption>
+            </figure>
+            <div class="studio-panel__body">
+              <div class="studio-panel__kicker-row mono"><p class="studio-panel__kicker">${esc(tab.kicker)}</p>${tabBadge}</div>
+              <h2>${esc(tab.title)}</h2>
+              <p>${esc(tab.body)}</p>
+              <h3 class="label mono">${esc(t.s2.typicalLabel)}</h3>
+              <ul class="dash-list">${tab.typical.map((x) => `<li>${esc(x)}</li>`).join('')}</ul>
+              <h3 class="label mono">${esc(t.s2.cmdsLabel)}</h3>
+              <ul class="cmd-tags mono" aria-label="${esc(t.a11y.commands)}">${tab.cmds.map((c) => `<li${tabPrevSet.has(c) ? ' class="is-preview-cmd"' : ''}>${esc(c)}</li>`).join('')}</ul>
+            </div>
+          </article>`;
+  }).join('');
+
+  const woodBody = (config.media?.woodCaptureReady || isLive) ? t.s2.woodBodyLive : t.s2.woodBodyPre;
+  const occasionalBody = hasDemo ? t.s2.occasionalBodyDemo : t.s2.occasionalBodyNoDemo;
+  const occasionalHref = hasDemo ? config.demo.url : `${home}#download`;
+  const occasionalCta = hasDemo ? t.s2.occasionalCtaDemo : (hasDl ? t.s2.occasionalCtaDl : t.s2.occasionalCtaPre);
+
+  return `${renderHead({
+    t,
+    lang,
+    slug: 'trades',
+    title: interpolate(t.meta.tradesTitle, vars),
+    description: interpolate(t.meta.tradesDesc, vars),
+    config,
+    preloadHero: false,
+    jsonLdTag,
+  })}
+<body>
+${renderHeader({ t, lang, slug: 'trades', config })}
+  <main id="main">
+    <section class="page-hero">
+      <div class="container">
+        <p class="crumbs mono"><a href="${esc(home)}">${esc(t.tradesPage.backHome)}</a> · <a href="${esc(videosHref)}">${esc(t.tradesPage.viewVideos)}</a> · <a href="${esc(featuresHref)}">${esc(t.tradesPage.viewFeatures)}</a></p>
+        <div class="page-hero__grid">
+          <div>
+            <p class="band__kicker mono"><span class="band__num">03</span> ${esc(t.tradesPage.tag)}</p>
+            <h1>${esc(t.tradesPage.title)}</h1>
+          </div>
+          <p class="page-hero__lede">${I(t.tradesPage.lede)}</p>
+        </div>
+        ${previewNoticeHtml}
+        ${jumpNav}
+        <div class="trades-stack">
+          ${tradeCardsHtml}
+        </div>
+        <div class="split-panels" id="trade-wood">
+          <article class="split-panel">
+            <div>
+              <div class="split-panel__head"><h2>${esc(t.s2.woodTitle)}</h2>${renderMaturityPill(t.s2._woodMaturity)}</div>
+              <p>${esc(woodBody)}</p>
+              <ul class="cmd-tags mono" aria-label="${esc(t.a11y.commands)}">${t.s2.woodCmds.map((c) => `<li${(t.s2._woodPreviewCommands || []).includes(c) ? ' class="is-preview-cmd"' : ''}>${esc(c)}</li>`).join('')}</ul>
+            </div>
+            <div class="split-panel__actions">
+              <a class="btn btn--quiet" href="${esc(featuresHref)}">${esc(t.tradesPage.viewFeatures)}</a>
+            </div>
+          </article>
+          <article class="split-panel">
+            <div>
+              <h2>${esc(t.s2.occasionalTitle)}</h2>
+              <p>${esc(occasionalBody)}</p>
+            </div>
+            <div class="split-panel__actions">
+              ${hasDemo
+                ? `<a class="btn btn--primary" href="${esc(occasionalHref)}" data-track-event="cta_launch_app" data-track-label="trades-page">${APP_ICON} ${esc(occasionalCta)}</a>`
+                : `<a class="btn btn--quiet" href="${esc(occasionalHref)}">${esc(occasionalCta)}</a>`}
+            </div>
+          </article>
+        </div>
+        ${renderSubpageCta({ t, lang, config, vars })}
+        ${renderContinueBand({ href: `${home}#wishes`, title: t.continueBand.tradesTitle, cta: t.continueBand.tradesCta, t })}
+      </div>
+    </section>
+  </main>
+${renderFooter({ t, lang, slug: 'trades', config, vars, includeLightbox: true })}`;
+}
+
 export function renderFeaturesPage({ t, lang, config, vars, featuresData, videosData = { categories: [], videos: [] }, jsonLdTag }) {
   const I = (s) => esc(interpolate(s, vars));
   const home = pageUrl(lang, '');
@@ -1734,7 +1854,7 @@ ${renderHeader({ t, lang, slug: 'features', config })}
         </div>
         ${forumVideosSection}
         ${renderSubpageCta({ t, lang, config, vars })}
-        ${renderContinueBand({ href: `${home}#wishes`, title: t.continueBand.featuresTitle, cta: t.continueBand.featuresCta, t })}
+        ${renderContinueBand({ href: `${home}#formats`, title: t.continueBand.featuresTitle, cta: t.continueBand.featuresCta, t })}
       </div>
     </section>
   </main>
