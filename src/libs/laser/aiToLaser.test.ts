@@ -3224,5 +3224,169 @@ describe('AI-to-Laser Studio Engine (aiToLaser.ts)', () => {
       if (d > maxTuErr) maxTuErr = d;
     }
     expect(maxTuErr).toBeLessThanOrEqual(0.005);
+
+    // 70. Sol R20 P2-2: 16-vertex unbulged straight polyline bowtie preserves BOTH genuine faces (no 16-vertex heuristic!)
+    const poly16Verts = [
+      { x: -0.12, y: -0.12 },
+      ...Array.from({ length: 14 }, (_, i) => ({
+        x: 10 * Math.cos((Math.PI * i) / 13),
+        y: 10 + 10 * Math.sin((Math.PI * i) / 13),
+      })),
+      { x: 0.12, y: -0.12 },
+    ];
+    const poly16Doc = createBlankDocument('Poly16StraightBowtie', 'mm');
+    poly16Doc.entities = [
+      {
+        id: createId(), type: 'polyline', layer: '0', color: '#ef4444', linetype: 'CONTINUOUS', lineweight: 0.1, ltscale: 1, visible: true, closed: true,
+        vertices: poly16Verts,
+      },
+    ];
+    const p16Res = prepareAiForLaser(poly16Doc, {
+      ...getAiLaserPreset('exact-curves'),
+      repairSelfIntersections: true,
+      removeMicroSegmentsMm: 0,
+      mergeOverlappingCuts: 'off',
+      minFeatureMm: 0,
+      minWebMm: 0,
+    });
+    expect(p16Res.ready).toBe(true);
+    expect(p16Res.stats.selfIntersectionsRepaired).toBe(1);
+    expect(p16Res.cutEntities.length).toBe(2);
+
+    // 71. Neon R20 P1-1: curveToleranceMm = 0.005 holds AND fits smooth arcs across merged circles, bridged circles, & joined Beziers!
+    const mergedCircDoc = createBlankDocument('MergedCircles005', 'mm');
+    mergedCircDoc.entities = [
+      { id: createId(), type: 'circle', layer: '0', color: '#ef4444', linetype: 'CONTINUOUS', lineweight: 0.1, ltscale: 1, visible: true, center: { x: 0, y: 0 }, radius: 50 },
+      { id: createId(), type: 'circle', layer: '0', color: '#ef4444', linetype: 'CONTINUOUS', lineweight: 0.1, ltscale: 1, visible: true, center: { x: 60, y: 0 }, radius: 50 },
+    ];
+    const mcRes = prepareAiForLaser(mergedCircDoc, { ...getAiLaserPreset('auto'), curveToleranceMm: 0.005 });
+    expect(mcRes.ready).toBe(true);
+    expect(mcRes.stats.arcsFitted).toBeGreaterThanOrEqual(2);
+    let mcMaxErr = 0;
+    for (let i = 0; i < 64; i++) {
+      const a = (Math.PI * 0.65) + ((Math.PI * 0.7) * i) / 63; // left arc far from overlap
+      const d = distToFittedPolyline({ x: 50 * Math.cos(a), y: 50 * Math.sin(a) }, mcRes.cutEntities[0]);
+      if (d > mcMaxErr) mcMaxErr = d;
+    }
+    expect(mcMaxErr).toBeLessThanOrEqual(0.005);
+
+    const bridgedCircDoc = createBlankDocument('BridgedCircles005', 'mm');
+    bridgedCircDoc.entities = [
+      { id: createId(), type: 'circle', layer: '0', color: '#ef4444', linetype: 'CONTINUOUS', lineweight: 0.1, ltscale: 1, visible: true, center: { x: 0, y: 0 }, radius: 100 },
+      { id: createId(), type: 'circle', layer: '0', color: '#ef4444', linetype: 'CONTINUOUS', lineweight: 0.1, ltscale: 1, visible: true, center: { x: 0, y: 0 }, radius: 70 },
+      { id: createId(), type: 'circle', layer: '0', color: '#ef4444', linetype: 'CONTINUOUS', lineweight: 0.1, ltscale: 1, visible: true, center: { x: 0, y: 0 }, radius: 40 },
+    ];
+    const brcRes = prepareAiForLaser(bridgedCircDoc, {
+      ...getAiLaserPreset('auto'),
+      curveToleranceMm: 0.005,
+      bridgeCount: 1,
+      bridgeWidthMm: 4,
+    });
+    expect(brcRes.ready).toBe(true);
+    expect(brcRes.stats.arcsFitted).toBeGreaterThanOrEqual(2);
+    const bridgedPoly = brcRes.cutEntities.find((e) => e.type === 'polyline')!;
+    expect(bridgedPoly).toBeTruthy();
+    const bpPt = brcRes.preview.bridgePoints[0];
+    const oppAng = Math.atan2(-bpPt.y, -bpPt.x);
+    expect(distToFittedPolyline({ x: 70 * Math.cos(oppAng), y: 70 * Math.sin(oppAng) }, bridgedPoly)).toBeLessThanOrEqual(0.005);
+
+    const k50R20 = (4 / 3) * Math.tan(Math.PI / 8) * 50;
+    const joined4BezDoc = createBlankDocument('Joined4Bez005', 'mm');
+    joined4BezDoc.entities = [
+      { id: createId(), type: 'spline', layer: '0', color: '#ef4444', linetype: 'CONTINUOUS', lineweight: 0.1, ltscale: 1, visible: true, mode: 'cv', degree: 3, closed: false, knots: [0,0,0,0,1,1,1,1], points: [{ x: 50, y: 0 }, { x: 50, y: k50R20 }, { x: k50R20, y: 50 }, { x: 0, y: 50 }] },
+      { id: createId(), type: 'spline', layer: '0', color: '#ef4444', linetype: 'CONTINUOUS', lineweight: 0.1, ltscale: 1, visible: true, mode: 'cv', degree: 3, closed: false, knots: [0,0,0,0,1,1,1,1], points: [{ x: 0, y: 50 }, { x: -k50R20, y: 50 }, { x: -50, y: k50R20 }, { x: -50, y: 0 }] },
+      { id: createId(), type: 'spline', layer: '0', color: '#ef4444', linetype: 'CONTINUOUS', lineweight: 0.1, ltscale: 1, visible: true, mode: 'cv', degree: 3, closed: false, knots: [0,0,0,0,1,1,1,1], points: [{ x: -50, y: 0 }, { x: -50, y: -k50R20 }, { x: -k50R20, y: -50 }, { x: 0, y: -50 }] },
+      { id: createId(), type: 'spline', layer: '0', color: '#ef4444', linetype: 'CONTINUOUS', lineweight: 0.1, ltscale: 1, visible: true, mode: 'cv', degree: 3, closed: false, knots: [0,0,0,0,1,1,1,1], points: [{ x: 0, y: -50 }, { x: k50R20, y: -50 }, { x: 50, y: -k50R20 }, { x: 50, y: 0 }] },
+    ];
+    const j4bRes = prepareAiForLaser(joined4BezDoc, { ...getAiLaserPreset('auto'), curveToleranceMm: 0.005 });
+    expect(j4bRes.ready).toBe(true);
+    expect(j4bRes.stats.arcsFitted).toBeGreaterThanOrEqual(4);
+    const bezMid = { x: 0.125 * 50 + 0.375 * 50 + 0.375 * k50R20, y: 0.375 * k50R20 + 0.375 * 50 + 0.125 * 50 };
+    expect(distToFittedPolyline(bezMid, j4bRes.cutEntities[0])).toBeLessThanOrEqual(0.005);
+
+    // 72. Neon R20 P2-2: Exact provenance `joinedSegKinds` deduplicates mixed Arc+Bezier on Circle(250) AND preserves
+    // a distinct 0.08 mm offset straight line joined tangentially to a Bezier corner!
+    const arcPlusBezDoc = createBlankDocument('CirclePlusArcBez', 'mm');
+    arcPlusBezDoc.entities = [
+      { id: createId(), type: 'circle', layer: '0', color: '#ef4444', linetype: 'CONTINUOUS', lineweight: 0.1, ltscale: 1, visible: true, center: { x: 0, y: 0 }, radius: 250 },
+      mkArcEnt(0, 0, 250, 0, 90),
+      {
+        id: createId(), type: 'spline', layer: '0', color: '#ef4444', linetype: 'CONTINUOUS', lineweight: 0.1, ltscale: 1, visible: true,
+        mode: 'cv', degree: 3, closed: false, knots: [0,0,0,0,1,1,1,1],
+        points: [{ x: 0, y: 250 }, { x: -k250, y: 250 }, { x: -250, y: k250 }, { x: -250, y: 0 }],
+      },
+    ];
+    const abRes = prepareAiForLaser(arcPlusBezDoc, getAiLaserPreset('auto'));
+    expect(abRes.ready).toBe(true);
+    expect(abRes.cutEntities.length).toBe(1);
+    expect(abRes.scoreEntities.length).toBe(0);
+    expect(abRes.stats.duplicatesRemoved).toBe(1);
+
+    const k20 = (4 / 3) * Math.tan(Math.PI / 8) * 20;
+    const b90 = Math.tan(Math.PI / 8);
+    const rrOffsetDoc = createBlankDocument('RoundedRectPlusOffsetLineBez', 'mm');
+    rrOffsetDoc.entities = [
+      {
+        id: createId(), type: 'polyline', layer: '0', color: '#ef4444', linetype: 'CONTINUOUS', lineweight: 0.1, ltscale: 1, visible: true, closed: true,
+        vertices: [
+          { x: 20, y: 0 }, { x: 380, y: 0, bulge: b90 },
+          { x: 400, y: 20 }, { x: 400, y: 180, bulge: b90 },
+          { x: 380, y: 200 }, { x: 20, y: 200, bulge: b90 },
+          { x: 0, y: 180 }, { x: 0, y: 20, bulge: b90 },
+        ],
+      },
+      mkLine(20, -0.08, 380, -0.08),
+      {
+        id: createId(), type: 'spline', layer: '0', color: '#ef4444', linetype: 'CONTINUOUS', lineweight: 0.1, ltscale: 1, visible: true,
+        mode: 'cv', degree: 3, closed: false, knots: [0,0,0,0,1,1,1,1],
+        points: [{ x: 380, y: -0.08 }, { x: 380 + k20, y: -0.08 }, { x: 400.08, y: 20 - k20 }, { x: 400.08, y: 20 }],
+      },
+    ];
+    const rroRes = prepareAiForLaser(rrOffsetDoc, { ...getAiLaserPreset('auto'), openOutsideAction: 'keep-cut' });
+    expect(rroRes.stats.duplicatesRemoved).toBe(0);
+    expect(rroRes.cutEntities.length).toBe(2);
+    expect(rroRes.stats.openCutsAfter).toBe(1);
+
+    // 73. Neon R20 P2-3: Near-closed contour bridged by another open entity joins cleanly (NEVER stolen by micro-gap reservation!)
+    const narrowSlotDoc = createBlankDocument('NarrowRoundedSlot', 'mm');
+    narrowSlotDoc.entities = [
+      {
+        id: createId(), type: 'polyline', layer: '0', color: '#ef4444', linetype: 'CONTINUOUS', lineweight: 0.1, ltscale: 1, visible: true, closed: false,
+        vertices: [{ x: 0, y: 0 }, { x: 20, y: 0 }, { x: 20, y: 0.2 }, { x: 0, y: 0.2 }],
+      },
+      {
+        id: createId(), type: 'arc', layer: '0', color: '#ef4444', linetype: 'CONTINUOUS', lineweight: 0.1, ltscale: 1, visible: true,
+        center: { x: 0, y: 0.1 }, radius: 0.1, startAngle: Math.PI * 0.5, endAngle: Math.PI * 1.5, clockwise: false,
+      },
+    ];
+    const nsRes = prepareAiForLaser(narrowSlotDoc, getAiLaserPreset('auto'));
+    expect(nsRes.ready).toBe(true);
+    expect(nsRes.stats.joinedSegments).toBe(2);
+    expect(nsRes.stats.microGapsClosed).toBe(0);
+    expect(nsRes.cutEntities.length).toBe(1);
+    expect(nsRes.scoreEntities.length).toBe(0);
+
+    const tightClosedDoc = createBlankDocument('TightUTurnPlusClosingLine', 'mm');
+    tightClosedDoc.entities = [
+      {
+        id: createId(), type: 'spline', layer: '0', color: '#ef4444', linetype: 'CONTINUOUS', lineweight: 0.1, ltscale: 1, visible: true,
+        mode: 'cv', degree: 3, closed: false, knots: [0,0,0,0,1,1,1,1],
+        points: [{ x: 0, y: 0 }, { x: 1, y: 0 }, { x: 1, y: 0.1 }, { x: 0, y: 0.1 }],
+      },
+      mkLine(0, 0.1, 0, 0),
+    ];
+    const tcRes = prepareAiForLaser(tightClosedDoc, { ...getAiLaserPreset('auto'), curveToleranceMm: 0.005 });
+    expect(tcRes.ready).toBe(true);
+    expect(tcRes.stats.joinedSegments).toBe(2);
+    expect(tcRes.stats.microGapsClosed).toBe(0);
+    let maxTcErr = 0;
+    for (let i = 0; i <= 40; i++) {
+      const t = i / 40, mt = 1 - t;
+      const x = 3 * mt * mt * t + 3 * mt * t * t;
+      const y = 3 * mt * t * t * 0.1 + t * t * t * 0.1;
+      const d = distToFittedPolyline({ x, y }, tcRes.cutEntities[0]);
+      if (d > maxTcErr) maxTcErr = d;
+    }
+    expect(maxTcErr).toBeLessThanOrEqual(0.005);
   });
 });

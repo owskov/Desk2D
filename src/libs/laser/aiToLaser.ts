@@ -1911,13 +1911,19 @@ function optimizeEntityCurves(
   mode: AiLaserCurveMode,
   tolMm: number,
   minSegMm: number,
+  isFreshCurved = false,
 ): { entity: CadEntity; microRemoved: number; arcsFitted: number; samplingTruncated?: boolean } {
   if (e.type === 'circle' || e.type === 'arc' || e.type === 'line') {
     return { entity: e, microRemoved: 0, arcsFitted: 0 };
   }
 
   if (mode === 'exact') {
-    if (e.type === 'polyline' && minSegMm > 0 && !e.vertices.some((v) => v.bulge && Math.abs(v.bulge) > 1e-6)) {
+    if (
+      !isFreshCurved &&
+      e.type === 'polyline' &&
+      minSegMm > 0 &&
+      !e.vertices.some((v) => v.bulge && Math.abs(v.bulge) > 1e-6)
+    ) {
       const cleaned = cleanMicroSegments(e.vertices, Boolean(e.closed), minSegMm);
       if (cleaned.removed > 0) {
         return {
@@ -1954,9 +1960,11 @@ function optimizeEntityCurves(
           i++;
         }
         if (runPts.length >= 4) {
-          const cleaned = cleanMicroSegments(runPts, false, minSegMm);
+          const cleaned = isFreshCurved
+            ? { pts: runPts, removed: 0 }
+            : cleanMicroSegments(runPts, false, Math.min(minSegMm, tolMm * 0.25));
           totalMicro += cleaned.removed;
-          const fitted = fitSmoothArcsToPoints(cleaned.pts, false, tolMm);
+          const fitted = fitSmoothArcsToPoints(cleaned.pts, false, isFreshCurved ? tolMm * 0.75 : tolMm);
           totalArcs += fitted.arcCount;
           for (let k = 0; k < fitted.vertices.length - 1; k++) newVerts.push(fitted.vertices[k]);
         } else {
@@ -1986,10 +1994,11 @@ function optimizeEntityCurves(
   const sampled = sampleEntityPoints(e, isParametricCurve ? Math.min(0.01, tolMm * 0.25) : Math.max(0.01, tolMm * 0.5));
   if (sampled.pts.length < 2) return { entity: e, microRemoved: 0, arcsFitted: 0, samplingTruncated: sampled.truncated };
 
-  const cleaned = isParametricCurve
+  const preserveSampledTolerance = isParametricCurve || isFreshCurved;
+  const cleaned = preserveSampledTolerance
     ? { pts: sampled.pts, removed: 0 }
     : cleanMicroSegments(sampled.pts, sampled.closed, minSegMm);
-  const fitted = fitSmoothArcsToPoints(cleaned.pts, sampled.closed, isParametricCurve ? tolMm * 0.75 : tolMm);
+  const fitted = fitSmoothArcsToPoints(cleaned.pts, sampled.closed, preserveSampledTolerance ? tolMm * 0.75 : tolMm);
 
   const baseStyle = {
     id: e.id,
@@ -2083,17 +2092,37 @@ function reversePolylineVertices(verts: readonly PolylineVertex[]): PolylineVert
   return out;
 }
 
+type JoinSegKind = 'straight' | 'exact-curve' | 'spline';
+
 function joinOpenEntities(
   items: Array<{ entity: CadEntity; sourceLayer: string }>,
   tolMm: number,
   curveTolMm: number,
   closeMicroGapMm = 0,
-): { joined: Array<{ entity: CadEntity; sourceLayer: string }>; joinedCount: number } {
-  if (items.length < 2 || tolMm <= 0) return { joined: items, joinedCount: 0 };
+): {
+  joined: Array<{ entity: CadEntity; sourceLayer: string }>;
+  joinedCount: number;
+  curvedSourceIds: Set<string>;
+  splineSourceIds: Set<string>;
+  joinedSegKinds: Map<string, JoinSegKind[]>;
+} {
+  const curvedSourceIds = new Set<string>();
+  const splineSourceIds = new Set<string>();
+  const joinedSegKinds = new Map<string, JoinSegKind[]>();
+  if (items.length < 2 || tolMm <= 0) {
+    return { joined: items, joinedCount: 0, curvedSourceIds, splineSourceIds, joinedSegKinds };
+  }
 
   const used = new Uint8Array(items.length);
   const out: Array<{ entity: CadEntity; sourceLayer: string }> = [];
   let joinedCount = 0;
+
+  const isNativeCurved = (e: CadEntity): boolean =>
+    e.type === 'circle' ||
+    e.type === 'arc' ||
+    e.type === 'ellipse' ||
+    e.type === 'spline' ||
+    (e.type === 'polyline' && e.vertices.some((v) => Boolean(v.bulge && Math.abs(v.bulge) > 1e-6)));
 
   const endpoints = items.map((it) => entityEndpoints(it.entity));
   const vertsCache: Array<PolylineVertex[] | null> = new Array(items.length).fill(null);
@@ -2104,6 +2133,21 @@ function joinOpenEntities(
       vertsCache[idx] = v;
     }
     return v;
+  };
+  const getOpenSegKinds = (idx: number): JoinSegKind[] => {
+    const e = items[idx].entity;
+    const v = getOpenVerts(idx);
+    const segCount = Math.max(0, v.length - 1);
+    if (e.type === 'spline') return new Array(segCount).fill('spline');
+    if (e.type === 'arc' || e.type === 'ellipse') return new Array(segCount).fill('exact-curve');
+    if (e.type === 'polyline') {
+      const kinds: JoinSegKind[] = new Array(segCount);
+      for (let k = 0; k < segCount; k++) {
+        kinds[k] = v[k].bulge && Math.abs(v[k].bulge!) > 1e-6 ? 'exact-curve' : 'straight';
+      }
+      return kinds;
+    }
+    return new Array(segCount).fill('straight');
   };
 
   // Exact analytical midpoint of a straight or bulged polyline segment (O(1), symmetric under reversal!)
@@ -2334,22 +2378,55 @@ function joinOpenEntities(
     const selfGap = dist(ep.start, ep.end);
     const reserveGap = closeMicroGapMm > 0 ? closeMicroGapMm : 1e-6;
     if (selfGap <= reserveGap) {
-      const s = sampleEntityPoints(items[i].entity, curveTolMm);
-      const perim = polylinePerimeter(s.pts, false);
-      const area = s.pts.length >= 3 ? Math.abs(polygonSignedArea(s.pts)) : 0;
-      const isSelfX = s.pts.length >= 4 && hasSelfIntersection(s.pts, true);
-      if (s.pts.length >= 3 && perim > Math.max(selfGap * 3, 1.0) && (area > 1e-3 || isSelfX)) {
-        used[i] = 1;
-        const ent = items[i].entity;
-        if (closeMicroGapMm <= 0 && selfGap <= 1e-6 && ent.type === 'polyline') {
-          const verts = ent.vertices.slice();
-          if (verts.length > 3 && dist(verts[0], verts[verts.length - 1]) <= 1e-5) verts.pop();
-          out.push({ entity: { ...ent, vertices: verts, closed: true }, sourceLayer: items[i].sourceLayer });
-        } else {
-          // Defer untouched to closeMicroGaps so microGapsClosed is counted identically to standalone contours
-          out.push(items[i]);
+      // Do NOT reserve a near-closed contour when another open entity (e.g. a narrow-slot end cap arc or
+      // explicit closing line on a tight U-turn Bezier) bridges its start and end on the same layer!
+      let bridgedByOther = false;
+      if (selfGap > 1e-6) {
+        const slSelf = items[i].sourceLayer;
+        let startNeighbor = -1;
+        let endNeighbor = -1;
+        for (let j = 0; j < items.length; j++) {
+          if (j === i || items[j].sourceLayer !== slSelf) continue;
+          const epJ = endpoints[j];
+          if (!epJ) continue;
+          const sMatch = dist(ep.start, epJ.start) <= tolMm || dist(ep.start, epJ.end) <= tolMm;
+          const eMatch = dist(ep.end, epJ.start) <= tolMm || dist(ep.end, epJ.end) <= tolMm;
+          if (
+            (dist(ep.start, epJ.start) <= tolMm && dist(ep.end, epJ.end) <= tolMm) ||
+            (dist(ep.start, epJ.end) <= tolMm && dist(ep.end, epJ.start) <= tolMm)
+          ) {
+            bridgedByOther = true;
+            break;
+          }
+          if (selfGap > tolMm) {
+            if (sMatch && startNeighbor < 0) startNeighbor = j;
+            else if (eMatch && endNeighbor < 0) endNeighbor = j;
+            else if (sMatch && endNeighbor >= 0 && startNeighbor < 0) startNeighbor = j;
+            else if (eMatch && startNeighbor >= 0 && endNeighbor < 0) endNeighbor = j;
+          }
         }
-        continue;
+        if (!bridgedByOther && startNeighbor >= 0 && endNeighbor >= 0 && startNeighbor !== endNeighbor) {
+          bridgedByOther = true;
+        }
+      }
+      if (!bridgedByOther) {
+        const s = sampleEntityPoints(items[i].entity, curveTolMm);
+        const perim = polylinePerimeter(s.pts, false);
+        const area = s.pts.length >= 3 ? Math.abs(polygonSignedArea(s.pts)) : 0;
+        const isSelfX = s.pts.length >= 4 && hasSelfIntersection(s.pts, true);
+        if (s.pts.length >= 3 && perim > Math.max(selfGap * 3, 1.0) && (area > 1e-3 || isSelfX)) {
+          used[i] = 1;
+          const ent = items[i].entity;
+          if (closeMicroGapMm <= 0 && selfGap <= 1e-6 && ent.type === 'polyline') {
+            const verts = ent.vertices.slice();
+            if (verts.length > 3 && dist(verts[0], verts[verts.length - 1]) <= 1e-5) verts.pop();
+            out.push({ entity: { ...ent, vertices: verts, closed: true }, sourceLayer: items[i].sourceLayer });
+          } else {
+            // Defer untouched to closeMicroGaps so microGapsClosed is counted identically to standalone contours
+            out.push(items[i]);
+          }
+          continue;
+        }
       }
     }
     const sl = items[i].sourceLayer;
@@ -2658,9 +2735,12 @@ function joinOpenEntities(
 
         for (const eIdx of cycEdges) edgeUseCount.set(eIdx, (edgeUseCount.get(eIdx) ?? 0) + 1);
         const base = items[cycEdges[0]].entity;
+        const newId = createId();
+        if (cycEdges.some((eIdx) => isNativeCurved(items[eIdx].entity))) curvedSourceIds.add(newId);
+        if (cycEdges.some((eIdx) => items[eIdx].entity.type === 'spline')) splineSourceIds.add(newId);
         out.push({
           entity: {
-            id: createId(),
+            id: newId,
             type: 'polyline',
             layer: base.layer,
             color: base.color,
@@ -2748,6 +2828,9 @@ function joinOpenEntities(
     const chainDupGroups = new Set<number>();
     if (dupGroupId[i] >= 0) chainDupGroups.add(dupGroupId[i]);
     let chainVerts: PolylineVertex[] | null = null;
+    let chainSegKinds: JoinSegKind[] | null = null;
+    let chainHasCurved = isNativeCurved(items[i].entity);
+    let chainHasSpline = items[i].entity.type === 'spline';
     let head = ep.start;
     let tail = ep.end;
     let members = 1;
@@ -2807,18 +2890,28 @@ function joinOpenEntities(
       if (bestIdx >= 0) {
         used[bestIdx] = 1;
         if (dupGroupId[bestIdx] >= 0) chainDupGroups.add(dupGroupId[bestIdx]);
+        if (isNativeCurved(items[bestIdx].entity)) chainHasCurved = true;
+        if (items[bestIdx].entity.type === 'spline') chainHasSpline = true;
         members++;
         progress = true;
-        if (!chainVerts) chainVerts = getOpenVerts(i);
+        if (!chainVerts) {
+          chainVerts = getOpenVerts(i);
+          chainSegKinds = getOpenSegKinds(i);
+        }
         const nextVerts = getOpenVerts(bestIdx);
+        const nextKinds = getOpenSegKinds(bestIdx);
         if (bestMode === 'tail-start') {
           chainVerts = [...chainVerts.slice(0, -1), ...nextVerts];
+          chainSegKinds = [...chainSegKinds!, ...nextKinds];
         } else if (bestMode === 'tail-end') {
           chainVerts = [...chainVerts.slice(0, -1), ...reversePolylineVertices(nextVerts)];
+          chainSegKinds = [...chainSegKinds!, ...nextKinds.slice().reverse()];
         } else if (bestMode === 'head-end') {
           chainVerts = [...nextVerts.slice(0, -1), ...chainVerts];
+          chainSegKinds = [...nextKinds, ...chainSegKinds!];
         } else {
           chainVerts = [...reversePolylineVertices(nextVerts).slice(0, -1), ...chainVerts];
+          chainSegKinds = [...nextKinds.slice().reverse(), ...chainSegKinds!];
         }
         head = chainVerts[0];
         tail = chainVerts[chainVerts.length - 1];
@@ -2839,9 +2932,13 @@ function joinOpenEntities(
         closed = Math.abs(check.signedArea) > 1e-3 || (check.pts.length >= 4 && hasSelfIntersection(check.pts, true));
       }
       if (closed) chainVerts = chainVerts.slice(0, -1);
+      const newId = createId();
+      if (chainHasCurved) curvedSourceIds.add(newId);
+      if (chainHasSpline) splineSourceIds.add(newId);
+      if (!closed && chainSegKinds) joinedSegKinds.set(newId, chainSegKinds);
       out.push({
         entity: {
-          id: createId(),
+          id: newId,
           type: 'polyline',
           layer: base.layer,
           color: base.color,
@@ -2860,7 +2957,7 @@ function joinOpenEntities(
     }
   }
 
-  return { joined: out, joinedCount };
+  return { joined: out, joinedCount, curvedSourceIds, splineSourceIds, joinedSegKinds };
 }
 
 /** Expand an open stroke into a closed laser-cut slot of width `slotWidthMm` with rounded caps. */
@@ -3658,7 +3755,8 @@ export function prepareAiForLaser(
   const warnings: string[] = [];
   const notes: string[] = [];
   const toMm = unitToMmFactor(doc.settings.units);
-  const sampleTol = Math.max(0.02, options.curveToleranceMm);
+  const sampleTol = Math.max(0.005, options.curveToleranceMm);
+  const curveSampleTol = Math.min(0.01, sampleTol * 0.25);
 
   // 1. Flatten top-level entities (resolve inserts & regions to world vectors, convert to mm if needed)
   interface RawItem {
@@ -4126,9 +4224,15 @@ export function prepareAiForLaser(
   };
 
   let joinedSegments = 0;
+  const curvedSourceIds = new Set<string>();
+  const splineSourceIds = new Set<string>();
+  let joinedSegKinds = new Map<string, JoinSegKind[]>();
   if (cutOpen.length > 1 && options.joinToleranceMm > 0) {
-    const jRes = joinOpenEntities(cutOpen, options.joinToleranceMm, sampleTol, options.closeMicroGapMm);
+    const jRes = joinOpenEntities(cutOpen, options.joinToleranceMm, curveSampleTol, options.closeMicroGapMm);
     joinedSegments = jRes.joinedCount;
+    for (const id of jRes.curvedSourceIds) curvedSourceIds.add(id);
+    for (const id of jRes.splineSourceIds) splineSourceIds.add(id);
+    joinedSegKinds = jRes.joinedSegKinds;
     const stillOpen: Array<{ entity: CadEntity; sourceLayer: string }> = [];
     for (const item of jRes.joined) {
       if (isEntityClosed(item.entity)) cutClosed.push(item);
@@ -4157,9 +4261,13 @@ export function prepareAiForLaser(
     for (const c of cutClosed) {
       const s = sampleEntityPoints(c.entity, covSampleTol);
       const hasBulge = c.entity.type === 'polyline' && c.entity.vertices.some((v) => Boolean(v.bulge && Math.abs(v.bulge) > 1e-6));
-      const isBezierHost = c.entity.type === 'spline' || (c.entity.type === 'polyline' && !hasBulge && s.pts.length >= 12);
+      const isBezierHost =
+        c.entity.type === 'spline' ||
+        splineSourceIds.has(c.entity.id) ||
+        (c.entity.type === 'polyline' && !hasBulge && s.pts.length >= 12);
       const isCurved =
         isBezierHost ||
+        curvedSourceIds.has(c.entity.id) ||
         c.entity.type === 'circle' ||
         c.entity.type === 'arc' ||
         c.entity.type === 'ellipse' ||
@@ -4170,10 +4278,11 @@ export function prepareAiForLaser(
     }
     const openSampled = cutOpen.map((o, idx) => {
       let pts: Point2D[];
-      let segKinds: Array<'straight' | 'exact-curve' | 'spline'>;
+      let segKinds: JoinSegKind[];
       let hasBulge = false;
       if (o.entity.type === 'polyline') {
         const v = o.entity.vertices;
+        const rawKinds = joinedSegKinds.get(o.entity.id);
         pts = [];
         segKinds = [];
         for (let i = 0; i < v.length - 1; i++) {
@@ -4188,14 +4297,14 @@ export function prepareAiForLaser(
             }
           } else {
             pts.push({ x: a.x, y: a.y });
-            segKinds.push('straight');
+            segKinds.push(rawKinds?.[i] ?? 'straight');
           }
         }
         if (v.length > 0) pts.push({ x: v[v.length - 1].x, y: v[v.length - 1].y });
       } else {
         const s = sampleEntityPoints(o.entity, covSampleTol);
         pts = s.pts;
-        const kind: 'straight' | 'exact-curve' | 'spline' =
+        const kind: JoinSegKind =
           o.entity.type === 'spline'
             ? 'spline'
             : o.entity.type === 'arc' || o.entity.type === 'ellipse'
@@ -4206,32 +4315,13 @@ export function prepareAiForLaser(
       const len = polylinePerimeter(pts, false);
       const bb = bboxOfPts(pts);
       const bbDiag = bb ? Math.hypot(bb.maxX - bb.minX, bb.maxY - bb.minY) : 0;
-      const isBezierHost = o.entity.type === 'spline' || (o.entity.type === 'polyline' && !hasBulge && pts.length >= 12);
-      // Classify smoothly curving runs on joined sampled-spline polylines as `'spline'` so joined Bezier
-      // quarter-arcs on a native Circle deduplicate identically to single Bezier fragments, while keeping
-      // collinear straight runs strictly at `'straight'` (0.05 mm)!
-      if (o.entity.type === 'polyline' && !hasBulge && pts.length >= 12) {
-        const cosMaxTurn = Math.cos((20 * Math.PI) / 180);
-        const segCount = pts.length - 1;
-        const vertexSmooth = new Uint8Array(pts.length);
-        for (let k = 1; k < pts.length - 1; k++) {
-          const ax = pts[k].x - pts[k - 1].x;
-          const ay = pts[k].y - pts[k - 1].y;
-          const bx = pts[k + 1].x - pts[k].x;
-          const by = pts[k + 1].y - pts[k].y;
-          const la = Math.hypot(ax, ay);
-          const lb = Math.hypot(bx, by);
-          if (la > 1e-6 && lb > 1e-6) {
-            const cos = (ax * bx + ay * by) / (la * lb);
-            if (cos > cosMaxTurn && cos < 1 - 1e-8) vertexSmooth[k] = 1;
-          }
-        }
-        for (let k = 0; k < segCount; k++) {
-          if (vertexSmooth[k] || vertexSmooth[k + 1]) segKinds[k] = 'spline';
-        }
-      }
+      const isBezierHost =
+        o.entity.type === 'spline' ||
+        splineSourceIds.has(o.entity.id) ||
+        (o.entity.type === 'polyline' && !hasBulge && pts.length >= 12);
       const isCurved =
         isBezierHost ||
+        curvedSourceIds.has(o.entity.id) ||
         o.entity.type === 'arc' ||
         o.entity.type === 'ellipse' ||
         hasBulge;
@@ -4514,8 +4604,9 @@ export function prepareAiForLaser(
         else openOutsideRoutedToEngrave++;
       } else if (action === 'expand-slot') {
         const w = item.entity.lineweight >= 0.4 ? item.entity.lineweight : options.expandSlotWidthMm;
-        const slot = expandOpenStrokeToSlot(item.entity, w, sampleTol);
+        const slot = expandOpenStrokeToSlot(item.entity, w, curveSampleTol);
         if (slot) {
+          curvedSourceIds.add(slot.id);
           cutClosed.push({ entity: slot, sourceLayer: item.sourceLayer });
           openExpandedToSlots++;
         }
@@ -4539,30 +4630,12 @@ export function prepareAiForLaser(
     engraveItems = dedupeList(engraveItems, (x) => x);
   }
 
-  // Distinguish curved source geometry (which can emit chord-discretization pinch slivers in 2D Booleans)
-  // from purely straight-edged polygons (where small faces like 0.0144 mm^2 are genuine source features!).
+  // Distinguish curved source geometry (exact provenance — zero vertex-count heuristics!)
+  // from purely straight-edged polygons so genuine small polygon faces are NEVER deleted.
   const entityHasCurvedSource = (e: CadEntity): boolean => {
     if (e.type === 'circle' || e.type === 'arc' || e.type === 'ellipse' || e.type === 'spline') return true;
-    if (e.type !== 'polyline') return false;
-    if (e.vertices.some((v) => Boolean(v.bulge && Math.abs(v.bulge) > 1e-6))) return true;
-    if (e.vertices.length >= 16) {
-      const cosMaxTurn = Math.cos((20 * Math.PI) / 180);
-      let smoothCount = 0;
-      const n = e.vertices.length;
-      for (let i = 0; i < n; i++) {
-        const p0 = e.vertices[(i - 1 + n) % n];
-        const p1 = e.vertices[i];
-        const p2 = e.vertices[(i + 1) % n];
-        const ax = p1.x - p0.x, ay = p1.y - p0.y;
-        const bx = p2.x - p1.x, by = p2.y - p1.y;
-        const la = Math.hypot(ax, ay), lb = Math.hypot(bx, by);
-        if (la > 1e-6 && lb > 1e-6) {
-          const cos = (ax * bx + ay * by) / (la * lb);
-          if (cos > cosMaxTurn && cos < 1 - 1e-8) smoothCount++;
-        }
-      }
-      if (smoothCount >= 8) return true;
-    }
+    if (curvedSourceIds.has(e.id)) return true;
+    if (e.type === 'polyline' && e.vertices.some((v) => Boolean(v.bulge && Math.abs(v.bulge) > 1e-6))) return true;
     return false;
   };
   const isValidBooleanLoop = (loop: readonly Point2D[], hasCurvedSource: boolean): boolean => {
@@ -4584,17 +4657,19 @@ export function prepareAiForLaser(
   if (options.repairSelfIntersections && cutClosed.length > 0) {
     const repaired: Array<{ entity: CadEntity; sourceLayer: string }> = [];
     for (const item of cutClosed) {
-      const s = sampleEntityPoints(item.entity, Math.min(0.01, sampleTol * 0.5));
+      const s = sampleEntityPoints(item.entity, curveSampleTol);
       if (s.closed && s.pts.length >= 3 && hasSelfIntersection(s.pts, true)) {
         const curvedSrc = entityHasCurvedSource(item.entity);
         const fixedLoops = booleanLoops2D([s.pts], [], 'union').filter((loop) => isValidBooleanLoop(loop, curvedSrc));
         if (fixedLoops.length > 0) {
           selfIntersectionsRepaired++;
           for (const loop of fixedLoops) {
+            const newId = createId();
+            if (curvedSrc) curvedSourceIds.add(newId);
             repaired.push({
               sourceLayer: item.sourceLayer,
               entity: {
-                id: createId(),
+                id: newId,
                 type: 'polyline',
                 layer: item.entity.layer,
                 color: item.entity.color,
@@ -4620,7 +4695,7 @@ export function prepareAiForLaser(
   let mergedOverlapGroups = 0;
   if (options.mergeOverlappingCuts !== 'off' && cutClosed.length >= 2) {
     const loopData = cutClosed.map((item) => {
-      const s = sampleEntityPoints(item.entity, sampleTol);
+      const s = sampleEntityPoints(item.entity, curveSampleTol);
       return { item, pts: s.pts, bbox: bboxOfPts(s.pts) };
     });
 
@@ -4679,10 +4754,12 @@ export function prepareAiForLaser(
           mergedOverlapGroups++;
           const baseItem = loopData[cluster[0]].item;
           for (const loop of validAcc) {
+            const newId = createId();
+            if (clusterCurved) curvedSourceIds.add(newId);
             merged.push({
               sourceLayer: baseItem.sourceLayer,
               entity: {
-                id: createId(),
+                id: newId,
                 type: 'polyline',
                 layer: baseItem.entity.layer,
                 color: baseItem.entity.color,
@@ -4713,7 +4790,7 @@ export function prepareAiForLaser(
   const bridgePoints: Point2D[] = [];
 
   if (cutClosed.length >= 3 && options.floatingIslands !== 'warn') {
-    const hierarchy = buildLoopHierarchy(cutClosed, sampleTol);
+    const hierarchy = buildLoopHierarchy(cutClosed, curveSampleTol);
     const floatingIndices = hierarchy
       .map((r, idx) => ({ r, idx }))
       .filter(({ r }) => r.depth >= 2 && r.depth % 2 === 0 && r.parentIdx >= 0);
@@ -4916,10 +4993,12 @@ export function prepareAiForLaser(
               }
               for (const loop of bridgedLoops) {
                 if (loop.length < 3) continue;
+                const newId = createId();
+                if (bridgeCurved) curvedSourceIds.add(newId);
                 bridgeReplacements.push({
                   sourceLayer: hole.sourceLayer,
                   entity: {
-                    id: createId(),
+                    id: newId,
                     type: 'polyline',
                     layer: hole.entity.layer,
                     color: hole.entity.color,
@@ -4955,7 +5034,13 @@ export function prepareAiForLaser(
   let curveSamplingTruncated = false;
   const optCutClosed: Array<{ entity: CadEntity; sourceLayer: string }> = [];
   for (const item of cutClosed) {
-    const r = optimizeEntityCurves(item.entity, options.curveMode, options.curveToleranceMm, options.removeMicroSegmentsMm);
+    const r = optimizeEntityCurves(
+      item.entity,
+      options.curveMode,
+      options.curveToleranceMm,
+      options.removeMicroSegmentsMm,
+      curvedSourceIds.has(item.entity.id),
+    );
     microSegmentsRemoved += r.microRemoved;
     arcsFitted += r.arcsFitted;
     if (r.samplingTruncated) curveSamplingTruncated = true;
@@ -4963,7 +5048,13 @@ export function prepareAiForLaser(
   }
   const optCutOpen: CadEntity[] = [];
   for (const item of cutOpen) {
-    const r = optimizeEntityCurves(item.entity, options.curveMode, options.curveToleranceMm, options.removeMicroSegmentsMm);
+    const r = optimizeEntityCurves(
+      item.entity,
+      options.curveMode,
+      options.curveToleranceMm,
+      options.removeMicroSegmentsMm,
+      curvedSourceIds.has(item.entity.id),
+    );
     microSegmentsRemoved += r.microRemoved;
     arcsFitted += r.arcsFitted;
     if (r.samplingTruncated) curveSamplingTruncated = true;
@@ -4971,7 +5062,13 @@ export function prepareAiForLaser(
   }
   const optScore: CadEntity[] = [];
   for (const e of scoreItems) {
-    const r = optimizeEntityCurves(e, options.curveMode, options.curveToleranceMm, options.removeMicroSegmentsMm);
+    const r = optimizeEntityCurves(
+      e,
+      options.curveMode,
+      options.curveToleranceMm,
+      options.removeMicroSegmentsMm,
+      curvedSourceIds.has(e.id),
+    );
     microSegmentsRemoved += r.microRemoved;
     arcsFitted += r.arcsFitted;
     if (r.samplingTruncated) curveSamplingTruncated = true;
@@ -4979,7 +5076,13 @@ export function prepareAiForLaser(
   }
   const optEngrave: CadEntity[] = [];
   for (const e of engraveItems) {
-    const r = optimizeEntityCurves(e, options.curveMode, options.curveToleranceMm, options.removeMicroSegmentsMm);
+    const r = optimizeEntityCurves(
+      e,
+      options.curveMode,
+      options.curveToleranceMm,
+      options.removeMicroSegmentsMm,
+      curvedSourceIds.has(e.id),
+    );
     microSegmentsRemoved += r.microRemoved;
     arcsFitted += r.arcsFitted;
     if (r.samplingTruncated) curveSamplingTruncated = true;

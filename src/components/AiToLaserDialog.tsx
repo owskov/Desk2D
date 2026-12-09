@@ -325,11 +325,8 @@ export function AiToLaserDialog(props: AiToLaserDialogProps): React.ReactElement
     ];
   }, [da]);
 
-  const configKey = JSON.stringify({
-    ...options,
-    outputFormat: options.curveMode === 'exact' ? options.outputFormat : undefined,
-    uiLang,
-  });
+  // Include outputFormat unconditionally so per-file `bfs-override-fitArcs` (exact) overrides also revalidate on format switch
+  const configKey = JSON.stringify({ ...options, uiLang });
   const outputKey = options.outputFormat;
 
   const renderDetails = useCallback(
