@@ -79,6 +79,19 @@ export interface BatchSaveFile {
   mimeType?: string;
 }
 
+/** Live synchronized viewport handed to `renderPreview` when `operation.previewZoomPan` is enabled. */
+export interface BatchPreviewViewport {
+  /** Zoom factor: 1 = fit whole artwork, up to 50 (5000%). */
+  zoom: number;
+  /** Pan offset from artwork center in fractions of base artwork width/height (0,0 = centered). */
+  panX: number;
+  panY: number;
+  /** Current preview canvas pixel aspect ratio (width / height) so zoomed viewBox fills the full frame. */
+  aspect: number;
+  /** True when the user toggled Full-Browser Preview mode. */
+  expanded: boolean;
+}
+
 export interface BatchOperation<R> {
   /** Short id, used in report/zip names (e.g. `laser-clean`). */
   id: string;
@@ -99,6 +112,12 @@ export interface BatchOperation<R> {
   directSingleFileDownload?: boolean;
   /** When true, omit the persistent "Added N file." info banner when all files were added cleanly (keeps vertical space free). */
   quietAddSuccess?: boolean;
+  /** When true, enable interactive synchronized zoom/pan & almost-full-browser Before/After + Slider preview. */
+  previewZoomPan?: boolean;
+  /** Base world width/height of the item's preview bbox (for 1:1 cursor-anchored zoom & pan). */
+  getPreviewSize?: (item: BatchItem<R>) => { width: number; height: number } | null;
+  /** Changing this key resets preview zoom/pan (e.g. switching Fit full / Fit cut). */
+  previewResetKey?: string;
   /** Optional rules the user may force on/off per file (exceptions). */
   rules?: readonly BatchRuleToggle<R>[];
   /** Any change re-processes every item (e.g. a JSON of the active profile). */
@@ -111,7 +130,12 @@ export interface BatchOperation<R> {
   outputKey?: string;
   process: (item: BatchItem<R>) => Promise<BatchProcessResult<R>>;
   columns: readonly BatchColumn<R>[];
-  renderPreview: (item: BatchItem<R>, side: 'before' | 'after', api: BatchItemApi) => React.ReactNode;
+  renderPreview: (
+    item: BatchItem<R>,
+    side: 'before' | 'after',
+    api: BatchItemApi,
+    viewport?: BatchPreviewViewport,
+  ) => React.ReactNode;
   /** Extra per-item details under the preview (e.g. removed objects per category). */
   renderDetails?: (item: BatchItem<R>, api: BatchItemApi) => React.ReactNode;
   /**
@@ -302,6 +326,12 @@ export function BatchFileStudio<R>(props: BatchFileStudioProps<R>): React.ReactE
   const [sortDir, setSortDir] = useState<'asc' | 'desc'>('asc');
   const [viewMode, setViewMode] = useState<ViewMode>('side');
   const [sliderPct, setSliderPct] = useState(50);
+  const [previewExpanded, setPreviewExpanded] = useState(false);
+  const [pvZoom, setPvZoom] = useState(1);
+  const [pvPan, setPvPan] = useState<{ x: number; y: number }>({ x: 0, y: 0 });
+  const [pvAspect, setPvAspect] = useState(1.6);
+  const [pvPanning, setPvPanning] = useState(false);
+  const [sliderDragging, setSliderDragging] = useState(false);
   const [saveTarget, setSaveTarget] = useState<SaveTarget>('zip');
   const [naming, setNaming] = useState<BatchOutputNaming>({ mode: 'suffix', suffix: operation.defaultSuffix, ext: operation.outputExt });
   useEffect(() => {
@@ -335,9 +365,22 @@ export function BatchFileStudio<R>(props: BatchFileStudioProps<R>): React.ReactE
   const cardRef = useRef<HTMLDivElement>(null);
   const listRef = useRef<HTMLDivElement>(null);
   const previewRef = useRef<HTMLDivElement>(null);
+  const beforeCanvasRef = useRef<HTMLDivElement>(null);
+  const afterCanvasRef = useRef<HTMLDivElement>(null);
+  const sliderCanvasRef = useRef<HTMLDivElement>(null);
+  const panDragRef = useRef<{
+    pointerId: number;
+    startX: number;
+    startY: number;
+    startPanX: number;
+    startPanY: number;
+    elemW: number;
+    elemH: number;
+  } | null>(null);
+  const sliderDragPointerRef = useRef<number | null>(null);
   useEffect(() => {
     if (previewRef.current) previewRef.current.scrollTop = 0;
-  }, [selectedId, viewMode]);
+  }, [selectedId, viewMode, previewExpanded]);
   const fileInputRef = useRef<HTMLInputElement>(null);
   const folderInputRef = useRef<HTMLInputElement>(null);
   const itemsRef = useRef(items);
@@ -484,6 +527,249 @@ export function BatchFileStudio<R>(props: BatchFileStudioProps<R>): React.ReactE
   }, [items, filter, search, sortKey, sortDir, columnById, orderIndex, selectedId]);
 
   const selected = useMemo(() => items.find((it) => it.id === selectedId) ?? null, [items, selectedId]);
+  const zoomPanEnabled = Boolean(operation.previewZoomPan);
+  const selectedSize = useMemo(
+    () => (zoomPanEnabled && selected ? (operation.getPreviewSize?.(selected) ?? null) : null),
+    [zoomPanEnabled, selected, operation],
+  );
+  const pvStateRef = useRef({ zoom: 1, panX: 0, panY: 0, aspect: 1.6, baseW: 100, baseH: 100 });
+  pvStateRef.current = {
+    zoom: pvZoom,
+    panX: pvPan.x,
+    panY: pvPan.y,
+    aspect: pvAspect,
+    baseW: Math.max(selectedSize?.width ?? 100, 1e-6),
+    baseH: Math.max(selectedSize?.height ?? 100, 1e-6),
+  };
+
+  // Reset zoom & pan cleanly when switching file or switching Fit full / Fit cut
+  useEffect(() => {
+    setPvZoom(1);
+    setPvPan({ x: 0, y: 0 });
+  }, [selectedId, operation.previewResetKey]);
+
+  // Zero dead-end invariant: exit Full-Browser Preview automatically if no file remains selected
+  useEffect(() => {
+    if (!selected && previewExpanded) setPreviewExpanded(false);
+  }, [selected, previewExpanded]);
+
+  const clampPreviewPan = useCallback((px: number, py: number, z: number): { x: number; y: number } => {
+    if (z <= 1.0001) return { x: 0, y: 0 };
+    const lim = 0.65;
+    return {
+      x: Math.max(-lim, Math.min(lim, px)),
+      y: Math.max(-lim, Math.min(lim, py)),
+    };
+  }, []);
+
+  const zoomPreviewAt = useCallback(
+    (factor: number, relX: number, relY: number, elemW?: number, elemH?: number) => {
+      const st = pvStateRef.current;
+      const oldZoom = st.zoom;
+      const nextZoom = Math.max(1, Math.min(50, +(oldZoom * factor).toFixed(4)));
+      if (nextZoom <= 1.001) {
+        setPvZoom(1);
+        setPvPan({ x: 0, y: 0 });
+        return;
+      }
+      const aspect = elemW && elemH && elemH > 1 ? elemW / elemH : st.aspect;
+      const fitW = Math.max(st.baseW, st.baseH * aspect);
+      const fitH = fitW / Math.max(aspect, 0.05);
+      const viewWOld = fitW / oldZoom;
+      const viewHOld = fitH / oldZoom;
+      const viewWNew = fitW / nextZoom;
+      const viewHNew = fitH / nextZoom;
+      const nextPanX = st.panX + (relX * (viewWOld - viewWNew)) / st.baseW;
+      const nextPanY = st.panY - (relY * (viewHOld - viewHNew)) / st.baseH;
+      setPvZoom(nextZoom);
+      setPvPan(clampPreviewPan(nextPanX, nextPanY, nextZoom));
+    },
+    [clampPreviewPan],
+  );
+
+  const resetPreviewZoom = useCallback(() => {
+    setPvZoom(1);
+    setPvPan({ x: 0, y: 0 });
+  }, []);
+
+  // Measure live canvas aspect ratio & bind non-passive wheel zoom so scrolling zooms cleanly without scrolling the modal
+  useEffect(() => {
+    if (!zoomPanEnabled) return;
+    const activeEl = viewMode === 'slider' ? sliderCanvasRef.current : beforeCanvasRef.current;
+    const targets = (
+      viewMode === 'slider'
+        ? [sliderCanvasRef.current]
+        : [beforeCanvasRef.current, afterCanvasRef.current]
+    ).filter((el): el is HTMLDivElement => Boolean(el));
+    if (targets.length === 0) return;
+
+    const measure = () => {
+      const el = activeEl ?? targets[0];
+      if (!el) return;
+      const r = el.getBoundingClientRect();
+      if (r.width > 10 && r.height > 10) {
+        const nextAspect = r.width / r.height;
+        setPvAspect((prev) => (Math.abs(prev - nextAspect) > 0.002 ? nextAspect : prev));
+      }
+    };
+    measure();
+    const rafId = requestAnimationFrame(measure);
+    let ro: ResizeObserver | null = null;
+    if (typeof ResizeObserver !== 'undefined' && activeEl) {
+      ro = new ResizeObserver(measure);
+      ro.observe(activeEl);
+    }
+
+    const onWheel = (e: WheelEvent) => {
+      const el = e.currentTarget as HTMLDivElement;
+      const rect = el.getBoundingClientRect();
+      if (rect.width <= 1 || rect.height <= 1) return;
+      e.preventDefault();
+      e.stopPropagation();
+      const rawDy = e.deltaMode === 1 ? e.deltaY * 16 : e.deltaY;
+      const clampedDy = Math.max(-240, Math.min(240, rawDy));
+      const factor = Math.exp(-clampedDy * 0.0022);
+      const relX = (e.clientX - rect.left) / rect.width - 0.5;
+      const relY = (e.clientY - rect.top) / rect.height - 0.5;
+      zoomPreviewAt(factor, relX, relY, rect.width, rect.height);
+    };
+
+    for (const el of targets) el.addEventListener('wheel', onWheel, { passive: false });
+    return () => {
+      cancelAnimationFrame(rafId);
+      ro?.disconnect();
+      for (const el of targets) el.removeEventListener('wheel', onWheel);
+    };
+  }, [zoomPanEnabled, viewMode, previewExpanded, selected?.id, selected?.status, zoomPreviewAt]);
+
+  const onPreviewPointerDown = useCallback(
+    (e: React.PointerEvent<HTMLDivElement>) => {
+      if (!zoomPanEnabled) return;
+      if (e.button !== 0 && e.button !== 1) return;
+      if (e.button === 1) e.preventDefault();
+      if (pvStateRef.current.zoom <= 1.001) return;
+      const rect = e.currentTarget.getBoundingClientRect();
+      if (rect.width <= 1 || rect.height <= 1) return;
+      try {
+        e.currentTarget.setPointerCapture(e.pointerId);
+      } catch {
+        // Synthetic events in tests may not have an active pointer id
+      }
+      panDragRef.current = {
+        pointerId: e.pointerId,
+        startX: e.clientX,
+        startY: e.clientY,
+        startPanX: pvStateRef.current.panX,
+        startPanY: pvStateRef.current.panY,
+        elemW: rect.width,
+        elemH: rect.height,
+      };
+      setPvPanning(true);
+    },
+    [zoomPanEnabled],
+  );
+
+  const onPreviewPointerMove = useCallback(
+    (e: React.PointerEvent<HTMLDivElement>) => {
+      const drag = panDragRef.current;
+      if (!drag || drag.pointerId !== e.pointerId) return;
+      const st = pvStateRef.current;
+      const aspect = drag.elemW / Math.max(drag.elemH, 1);
+      const fitW = Math.max(st.baseW, st.baseH * aspect);
+      const fitH = fitW / Math.max(aspect, 0.05);
+      const viewW = fitW / st.zoom;
+      const viewH = fitH / st.zoom;
+      const dx = e.clientX - drag.startX;
+      const dy = e.clientY - drag.startY;
+      const nextPanX = drag.startPanX - ((dx / drag.elemW) * viewW) / st.baseW;
+      const nextPanY = drag.startPanY + ((dy / drag.elemH) * viewH) / st.baseH;
+      setPvPan(clampPreviewPan(nextPanX, nextPanY, st.zoom));
+    },
+    [clampPreviewPan],
+  );
+
+  const onPreviewPointerUp = useCallback((e: React.PointerEvent<HTMLDivElement>) => {
+    const drag = panDragRef.current;
+    if (!drag || drag.pointerId !== e.pointerId) return;
+    panDragRef.current = null;
+    setPvPanning(false);
+    try {
+      if (e.currentTarget.hasPointerCapture(e.pointerId)) e.currentTarget.releasePointerCapture(e.pointerId);
+    } catch {
+      // ignore
+    }
+  }, []);
+
+  const onPreviewDoubleClick = useCallback(
+    (e: React.MouseEvent<HTMLDivElement>) => {
+      if (!zoomPanEnabled) return;
+      if (pvStateRef.current.zoom > 1.01) {
+        resetPreviewZoom();
+        return;
+      }
+      const rect = e.currentTarget.getBoundingClientRect();
+      if (rect.width <= 1 || rect.height <= 1) return;
+      const relX = (e.clientX - rect.left) / rect.width - 0.5;
+      const relY = (e.clientY - rect.top) / rect.height - 0.5;
+      zoomPreviewAt(2.5, relX, relY, rect.width, rect.height);
+    },
+    [zoomPanEnabled, resetPreviewZoom, zoomPreviewAt],
+  );
+
+  const updateSliderFromClientX = useCallback((clientX: number) => {
+    const el = sliderCanvasRef.current;
+    if (!el) return;
+    const r = el.getBoundingClientRect();
+    if (r.width <= 1) return;
+    const pct = Math.max(0, Math.min(100, ((clientX - r.left) / r.width) * 100));
+    setSliderPct(Math.round(pct * 10) / 10);
+  }, []);
+
+  const onSliderHandlePointerDown = useCallback(
+    (e: React.PointerEvent<HTMLDivElement>) => {
+      if (e.button !== 0) return;
+      e.stopPropagation();
+      e.preventDefault();
+      try {
+        e.currentTarget.setPointerCapture(e.pointerId);
+      } catch {
+        // ignore
+      }
+      sliderDragPointerRef.current = e.pointerId;
+      setSliderDragging(true);
+      updateSliderFromClientX(e.clientX);
+    },
+    [updateSliderFromClientX],
+  );
+
+  const onSliderHandlePointerMove = useCallback(
+    (e: React.PointerEvent<HTMLDivElement>) => {
+      if (sliderDragPointerRef.current !== e.pointerId) return;
+      e.stopPropagation();
+      updateSliderFromClientX(e.clientX);
+    },
+    [updateSliderFromClientX],
+  );
+
+  const onSliderHandlePointerUp = useCallback((e: React.PointerEvent<HTMLDivElement>) => {
+    if (sliderDragPointerRef.current !== e.pointerId) return;
+    e.stopPropagation();
+    sliderDragPointerRef.current = null;
+    setSliderDragging(false);
+    try {
+      if (e.currentTarget.hasPointerCapture(e.pointerId)) e.currentTarget.releasePointerCapture(e.pointerId);
+    } catch {
+      // ignore
+    }
+  }, []);
+
+  const previewViewport = useMemo<BatchPreviewViewport | undefined>(
+    () =>
+      zoomPanEnabled
+        ? { zoom: pvZoom, panX: pvPan.x, panY: pvPan.y, aspect: pvAspect, expanded: previewExpanded }
+        : undefined,
+    [zoomPanEnabled, pvZoom, pvPan.x, pvPan.y, pvAspect, previewExpanded],
+  );
   const isSaveExcluded = useCallback(
     (it: BatchItem<R>) => opRef.current.saveCustomSources === false && it.source.kind === 'custom',
     [],
@@ -1131,11 +1417,16 @@ export function BatchFileStudio<R>(props: BatchFileStudioProps<R>): React.ReactE
         setConfirmClose(false);
         return;
       }
+      // Esc in Full-Browser Preview returns to the split studio first without discarding or closing.
+      if (previewExpanded) {
+        setPreviewExpanded(false);
+        return;
+      }
       requestClose();
     };
     window.addEventListener('keydown', onKey, true);
     return () => window.removeEventListener('keydown', onKey, true);
-  }, [requestClose, overwritePrompt, confirmClose, props.hidden]);
+  }, [requestClose, overwritePrompt, confirmClose, previewExpanded, props.hidden]);
 
   const onListKeyDown = (e: React.KeyboardEvent) => {
     const target = e.target as HTMLElement;
@@ -1175,13 +1466,35 @@ export function BatchFileStudio<R>(props: BatchFileStudioProps<R>): React.ReactE
     }
   };
 
-  /** ↑/↓/PgUp/PgDn anywhere in the studio (outside text fields) browse the list. */
+  /** ↑/↓/PgUp/PgDn browse the list; when previewZoomPan is enabled, F toggles full view and +/-/0 zoom. */
   const onCardKeyDown = (e: React.KeyboardEvent) => {
     if (e.defaultPrevented || e.altKey || e.ctrlKey || e.metaKey) return;
-    if (!['ArrowDown', 'ArrowUp', 'PageDown', 'PageUp'].includes(e.key)) return;
     const t = e.target as HTMLElement;
     const textLike = t.tagName === 'INPUT' && !['checkbox', 'radio', 'button', 'submit'].includes((t as HTMLInputElement).type);
     if (textLike || t.tagName === 'SELECT' || t.tagName === 'TEXTAREA' || t.isContentEditable) return;
+    if (zoomPanEnabled && selected) {
+      if (e.key === 'f' || e.key === 'F') {
+        e.preventDefault();
+        setPreviewExpanded((v) => !v);
+        return;
+      }
+      if (e.key === '+' || e.key === '=') {
+        e.preventDefault();
+        zoomPreviewAt(1.4, 0, 0);
+        return;
+      }
+      if (e.key === '-' || e.key === '_') {
+        e.preventDefault();
+        zoomPreviewAt(1 / 1.4, 0, 0);
+        return;
+      }
+      if (e.key === '0') {
+        e.preventDefault();
+        resetPreviewZoom();
+        return;
+      }
+    }
+    if (!['ArrowDown', 'ArrowUp', 'PageDown', 'PageUp'].includes(e.key)) return;
     if (visible.length === 0) return;
     e.preventDefault();
     const cur = visible.findIndex((v) => v.id === selectedId);
@@ -1299,16 +1612,21 @@ export function BatchFileStudio<R>(props: BatchFileStudioProps<R>): React.ReactE
       className="modal-backdrop bfs-backdrop"
       style={props.hidden ? { display: 'none' } : undefined}
       aria-hidden={props.hidden ? true : undefined}
-      onMouseDown={(e) => e.target === e.currentTarget && requestClose()}
+      onMouseDown={(e) => {
+        if (e.target !== e.currentTarget) return;
+        if (previewExpanded) setPreviewExpanded(false);
+        else requestClose();
+      }}
     >
       <div
         ref={cardRef}
-        className={`modal-card bfs-modal ${dragOver ? 'drag-over' : ''}`}
+        className={`modal-card bfs-modal ${dragOver ? 'drag-over' : ''} ${previewExpanded ? 'bfs-preview-expanded' : ''}`}
         role="dialog"
         aria-modal="true"
         aria-labelledby={titleId}
         data-testid="batch-file-studio"
         data-operation={operation.id}
+        data-preview-expanded={previewExpanded ? 'true' : 'false'}
         tabIndex={-1}
         onKeyDown={onCardKeyDown}
         onDragEnter={onDragEnter}
@@ -1686,6 +2004,61 @@ export function BatchFileStudio<R>(props: BatchFileStudioProps<R>): React.ReactE
                   {da ? 'Skyder' : 'Slider'}
                 </button>
               </div>
+              {zoomPanEnabled && selected && (selected.status === 'ready' || selected.status === 'warning') && (
+                <>
+                  <div className="bfs-seg bfs-zoom-group" role="group" aria-label={da ? 'Forhåndsvisningszoom' : 'Preview zoom controls'}>
+                    <button
+                      type="button"
+                      className="bfs-seg-btn"
+                      data-testid="bfs-zoom-out"
+                      disabled={pvZoom <= 1.001}
+                      title={da ? 'Zoom ud (−)' : 'Zoom out (−)'}
+                      aria-label={da ? 'Zoom ud' : 'Zoom out'}
+                      onClick={() => zoomPreviewAt(1 / 1.4, 0, 0)}
+                    >
+                      −
+                    </button>
+                    <button
+                      type="button"
+                      className="bfs-seg-btn bfs-zoom-readout"
+                      data-testid="bfs-zoom-reset"
+                      title={da ? 'Nulstil zoom og panorering (0 / dobbeltklik)' : 'Reset zoom and pan (0 / double-click)'}
+                      onClick={resetPreviewZoom}
+                    >
+                      {Math.round(pvZoom * 100)}%
+                    </button>
+                    <button
+                      type="button"
+                      className="bfs-seg-btn"
+                      data-testid="bfs-zoom-in"
+                      disabled={pvZoom >= 49.9}
+                      title={da ? 'Zoom ind (+ / musehjul)' : 'Zoom in (+ / scroll wheel)'}
+                      aria-label={da ? 'Zoom ind' : 'Zoom in'}
+                      onClick={() => zoomPreviewAt(1.4, 0, 0)}
+                    >
+                      +
+                    </button>
+                  </div>
+                  <button
+                    type="button"
+                    className={`mini-btn ${previewExpanded ? 'accent' : ''}`}
+                    data-testid="bfs-preview-expand"
+                    aria-pressed={previewExpanded}
+                    title={
+                      previewExpanded
+                        ? da
+                          ? 'Afslut fuld visning (F / Esc)'
+                          : 'Exit full view (F / Esc)'
+                        : da
+                          ? 'Vis før/efter i næsten fuld browser (F)'
+                          : 'Expand before/after to near-full browser (F)'
+                    }
+                    onClick={() => setPreviewExpanded((v) => !v)}
+                  >
+                    {previewExpanded ? (da ? '⤡ Tilbage' : '⤡ Split') : da ? '⤢ Fuld' : '⤢ Full'}
+                  </button>
+                </>
+              )}
             </div>
 
             {!selected ? (
@@ -1710,30 +2083,103 @@ export function BatchFileStudio<R>(props: BatchFileStudioProps<R>): React.ReactE
               <div className="bfs-compare-side">
                 <figure className="bfs-fig" data-testid="bfs-before">
                   <figcaption>{da ? 'Før' : 'Before'}</figcaption>
-                  <div className="bfs-canvas">{operation.renderPreview(selected, 'before', itemApi(selected.id))}</div>
+                  <div
+                    ref={beforeCanvasRef}
+                    className={`bfs-canvas ${zoomPanEnabled ? 'bfs-zoomable' : ''} ${zoomPanEnabled && pvZoom > 1.001 ? (pvPanning ? 'is-panning' : 'can-pan') : ''}`}
+                    data-zoom={zoomPanEnabled ? pvZoom.toFixed(2) : undefined}
+                    onPointerDown={zoomPanEnabled ? onPreviewPointerDown : undefined}
+                    onPointerMove={zoomPanEnabled ? onPreviewPointerMove : undefined}
+                    onPointerUp={zoomPanEnabled ? onPreviewPointerUp : undefined}
+                    onPointerCancel={zoomPanEnabled ? onPreviewPointerUp : undefined}
+                    onDoubleClick={zoomPanEnabled ? onPreviewDoubleClick : undefined}
+                  >
+                    {operation.renderPreview(selected, 'before', itemApi(selected.id), previewViewport)}
+                  </div>
                 </figure>
                 <figure className="bfs-fig" data-testid="bfs-after">
                   <figcaption>{da ? 'Efter' : 'After'}</figcaption>
-                  <div className="bfs-canvas">{operation.renderPreview(selected, 'after', itemApi(selected.id))}</div>
+                  <div
+                    ref={afterCanvasRef}
+                    className={`bfs-canvas ${zoomPanEnabled ? 'bfs-zoomable' : ''} ${zoomPanEnabled && pvZoom > 1.001 ? (pvPanning ? 'is-panning' : 'can-pan') : ''}`}
+                    data-zoom={zoomPanEnabled ? pvZoom.toFixed(2) : undefined}
+                    onPointerDown={zoomPanEnabled ? onPreviewPointerDown : undefined}
+                    onPointerMove={zoomPanEnabled ? onPreviewPointerMove : undefined}
+                    onPointerUp={zoomPanEnabled ? onPreviewPointerUp : undefined}
+                    onPointerCancel={zoomPanEnabled ? onPreviewPointerUp : undefined}
+                    onDoubleClick={zoomPanEnabled ? onPreviewDoubleClick : undefined}
+                  >
+                    {operation.renderPreview(selected, 'after', itemApi(selected.id), previewViewport)}
+                  </div>
                 </figure>
               </div>
             ) : (
               <div className="bfs-compare-slider">
-                <div className="bfs-canvas bfs-slider-stack">
+                <div
+                  ref={sliderCanvasRef}
+                  className={`bfs-canvas bfs-slider-stack ${zoomPanEnabled ? 'bfs-zoomable' : ''} ${zoomPanEnabled && pvZoom > 1.001 ? (pvPanning ? 'is-panning' : 'can-pan') : ''}`}
+                  data-zoom={zoomPanEnabled ? pvZoom.toFixed(2) : undefined}
+                  onPointerDown={zoomPanEnabled ? onPreviewPointerDown : undefined}
+                  onPointerMove={zoomPanEnabled ? onPreviewPointerMove : undefined}
+                  onPointerUp={zoomPanEnabled ? onPreviewPointerUp : undefined}
+                  onPointerCancel={zoomPanEnabled ? onPreviewPointerUp : undefined}
+                  onDoubleClick={zoomPanEnabled ? onPreviewDoubleClick : undefined}
+                >
                   <div className="bfs-layer" data-testid="bfs-before">
-                    {operation.renderPreview(selected, 'before', itemApi(selected.id))}
+                    {operation.renderPreview(selected, 'before', itemApi(selected.id), previewViewport)}
                   </div>
                   <div className="bfs-layer bfs-layer-after" data-testid="bfs-after" style={{ clipPath: `inset(0 0 0 ${sliderPct}%)` }}>
-                    {operation.renderPreview(selected, 'after', itemApi(selected.id))}
+                    {operation.renderPreview(selected, 'after', itemApi(selected.id), previewViewport)}
                   </div>
-                  <div className="bfs-slider-line" style={{ left: `${sliderPct}%` }} aria-hidden="true" />
+                  {zoomPanEnabled ? (
+                    <div
+                      className={`bfs-slider-line bfs-slider-line-interactive ${sliderDragging ? 'dragging' : ''}`}
+                      style={{ left: `${sliderPct}%` }}
+                      data-testid="bfs-slider-handle"
+                      role="slider"
+                      aria-label={da ? 'Træk for at sammenligne før og efter' : 'Drag to compare before and after'}
+                      aria-valuemin={0}
+                      aria-valuemax={100}
+                      aria-valuenow={Math.round(sliderPct)}
+                      tabIndex={0}
+                      onPointerDown={onSliderHandlePointerDown}
+                      onPointerMove={onSliderHandlePointerMove}
+                      onPointerUp={onSliderHandlePointerUp}
+                      onPointerCancel={onSliderHandlePointerUp}
+                      onDoubleClick={(e) => e.stopPropagation()}
+                      onKeyDown={(e) => {
+                        if (e.key === 'ArrowLeft') {
+                          e.preventDefault();
+                          setSliderPct((p) => Math.max(0, +(p - 2).toFixed(1)));
+                        } else if (e.key === 'ArrowRight') {
+                          e.preventDefault();
+                          setSliderPct((p) => Math.min(100, +(p + 2).toFixed(1)));
+                        }
+                      }}
+                    >
+                      <span className="bfs-slider-grip" aria-hidden="true">⇔</span>
+                    </div>
+                  ) : (
+                    <div className="bfs-slider-line" style={{ left: `${sliderPct}%` }} aria-hidden="true" />
+                  )}
                   <span className="bfs-slider-tag bfs-slider-tag-l">{da ? 'Før' : 'Before'}</span>
                   <span className="bfs-slider-tag bfs-slider-tag-r">{da ? 'Efter' : 'After'}</span>
+                  {zoomPanEnabled && (
+                    <span className="bfs-zoom-hint" aria-hidden="true">
+                      {pvZoom > 1.001
+                        ? da
+                          ? `${Math.round(pvZoom * 100)}% · Træk for panorering · Hjul = zoom · Dobbeltklik = tilpas`
+                          : `${Math.round(pvZoom * 100)}% · Drag to pan · Wheel = zoom · Double-click = fit`
+                        : da
+                          ? 'Musehjul = zoom · Dobbeltklik = zoom ind · Træk midterlinje'
+                          : 'Scroll wheel = zoom · Double-click = zoom in · Drag divider'}
+                    </span>
+                  )}
                 </div>
                 <input
                   type="range"
                   min={0}
                   max={100}
+                  step={0.5}
                   value={sliderPct}
                   aria-label={da ? 'Før / efter-deling' : 'Before / after split'}
                   data-testid="bfs-slider"

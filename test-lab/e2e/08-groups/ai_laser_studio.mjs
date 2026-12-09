@@ -165,6 +165,92 @@ export default {
           };
         });
         assert(sliderCheck.ok, `1280x720 Slider layout clipped: ${JSON.stringify(sliderCheck)}`);
+
+        // Verify Full-Browser Preview + Synchronized Crisp Vector Zoom/Pan + Direct Slider Handle + Esc-exits-full-first
+        await page.locator('[data-testid="bfs-preview-expand"]').click();
+        await ctx.waitRaf(page);
+        await ctx.waitRaf(page);
+        const fullMetrics = await page.evaluate(() => {
+          const modal = document.querySelector('[data-testid="batch-file-studio"]');
+          const stack = document.querySelector('.bfs-slider-stack');
+          if (!modal || !stack) return null;
+          const mr = modal.getBoundingClientRect();
+          const sr = stack.getBoundingClientRect();
+          return {
+            expanded: modal.getAttribute('data-preview-expanded'),
+            modalW: Math.round(mr.width),
+            modalH: Math.round(mr.height),
+            canvasW: Math.round(sr.width),
+            canvasH: Math.round(sr.height),
+            vw: window.innerWidth,
+            vh: window.innerHeight,
+          };
+        });
+        assert(
+          fullMetrics &&
+            fullMetrics.expanded === 'true' &&
+            fullMetrics.modalW >= fullMetrics.vw * 0.95 &&
+            fullMetrics.modalH >= fullMetrics.vh * 0.90 &&
+            fullMetrics.canvasH >= fullMetrics.vh * 0.65,
+          `Full-browser preview did not fill viewport: ${JSON.stringify(fullMetrics)}`,
+        );
+
+        // Synchronized mouse-wheel zoom + pointer pan on Before/After SVGs
+        const vbBeforeZoom = await page.evaluate(() => ({
+          b: document.querySelector('[data-testid="bfs-before"] svg')?.getAttribute('viewBox') || '',
+          a: document.querySelector('[data-testid="bfs-after"] svg')?.getAttribute('viewBox') || '',
+        }));
+        assert(vbBeforeZoom.b && vbBeforeZoom.b === vbBeforeZoom.a, `Before/After viewBox mismatch at 100%: ${JSON.stringify(vbBeforeZoom)}`);
+
+        const stackBox = await page.locator('.bfs-slider-stack').boundingBox();
+        assert(stackBox, 'Slider stack bounding box missing');
+        await page.mouse.move(stackBox.x + stackBox.width * 0.35, stackBox.y + stackBox.height * 0.45);
+        await page.mouse.wheel(0, -300);
+        await ctx.waitRaf(page);
+        await page.locator('[data-testid="bfs-zoom-in"]').click();
+        await ctx.waitRaf(page);
+        const zoomLabel = (await page.locator('[data-testid="bfs-zoom-reset"]').innerText()).trim();
+        assert(Number.parseInt(zoomLabel, 10) > 120, `Expected zoom > 120% after wheel + zoom-in, got "${zoomLabel}"`);
+        const vbAfterZoom = await page.evaluate(() => ({
+          b: document.querySelector('[data-testid="bfs-before"] svg')?.getAttribute('viewBox') || '',
+          a: document.querySelector('[data-testid="bfs-after"] svg')?.getAttribute('viewBox') || '',
+        }));
+        assert(vbAfterZoom.b !== vbBeforeZoom.b && vbAfterZoom.b === vbAfterZoom.a, `Synchronized SVG viewBox zoom failed: ${JSON.stringify(vbAfterZoom)}`);
+
+        // Pointer drag pan moves BOTH Before and After SVGs identically
+        await page.mouse.move(stackBox.x + stackBox.width * 0.3, stackBox.y + stackBox.height * 0.5);
+        await page.mouse.down();
+        await page.mouse.move(stackBox.x + stackBox.width * 0.48, stackBox.y + stackBox.height * 0.62, { steps: 6 });
+        await page.mouse.up();
+        await ctx.waitRaf(page);
+        const vbAfterPan = await page.evaluate(() => ({
+          b: document.querySelector('[data-testid="bfs-before"] svg')?.getAttribute('viewBox') || '',
+          a: document.querySelector('[data-testid="bfs-after"] svg')?.getAttribute('viewBox') || '',
+        }));
+        assert(vbAfterPan.b !== vbAfterZoom.b && vbAfterPan.b === vbAfterPan.a, `Synchronized pan failed: ${JSON.stringify(vbAfterPan)}`);
+
+        // Direct on-canvas divider handle drag moves slider without changing pan
+        const handleBox = await page.locator('[data-testid="bfs-slider-handle"]').boundingBox();
+        assert(handleBox, 'Interactive slider divider handle missing');
+        await page.mouse.move(handleBox.x + handleBox.width / 2, handleBox.y + handleBox.height / 2);
+        await page.mouse.down();
+        await page.mouse.move(stackBox.x + stackBox.width * 0.72, handleBox.y + handleBox.height / 2, { steps: 6 });
+        await page.mouse.up();
+        await ctx.waitRaf(page);
+        const sliderValAfterDrag = Number(await page.locator('[data-testid="bfs-slider"]').inputValue());
+        assert(sliderValAfterDrag >= 65 && sliderValAfterDrag <= 80, `Direct divider drag expected ~72%, got ${sliderValAfterDrag}`);
+        const vbAfterSliderDrag = await page.evaluate(() => document.querySelector('[data-testid="bfs-before"] svg')?.getAttribute('viewBox') || '');
+        assert(vbAfterSliderDrag === vbAfterPan.b, 'Dragging slider divider unexpectedly panned the canvas');
+
+        // Reset zoom to 100%, then Esc exits Full-Browser mode FIRST without closing studio
+        await page.locator('[data-testid="bfs-zoom-reset"]').click();
+        await ctx.waitRaf(page);
+        assert((await page.locator('[data-testid="bfs-zoom-reset"]').innerText()).trim() === '100%', 'Zoom reset did not restore 100%');
+        await page.keyboard.press('Escape');
+        await ctx.waitRaf(page);
+        assert(await studio.isVisible(), 'Escape in Full-Browser preview closed the entire studio instead of returning to split mode');
+        assert((await studio.getAttribute('data-preview-expanded')) === 'false', 'Escape did not exit Full-Browser preview');
+
         await page.locator('[data-testid="bfs-view-side"]').click();
         await ctx.waitRaf(page);
 

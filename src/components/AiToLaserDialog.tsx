@@ -5,7 +5,13 @@
  */
 import React, { useCallback, useMemo, useRef, useState } from 'react';
 import type { AppLanguage, CadDocument } from '@core/index';
-import { BatchFileStudio, type BatchColumn, type BatchItemApi, type BatchOperation } from './batch/BatchFileStudio';
+import {
+  BatchFileStudio,
+  type BatchColumn,
+  type BatchItemApi,
+  type BatchOperation,
+  type BatchPreviewViewport,
+} from './batch/BatchFileStudio';
 import type { BatchItem, BatchSource } from '../libs/batch/batchModel';
 import { parseExternalCadFileForNesting } from './nestingFileLoader';
 import {
@@ -67,12 +73,14 @@ const AiLaserPreviewSvg = React.memo(function AiLaserPreviewSvg({
   result,
   side,
   fit,
+  viewport,
   thumb = false,
   da,
 }: {
   result: AiLaserResult;
   side: 'before' | 'after';
   fit: PreviewFit;
+  viewport?: BatchPreviewViewport;
   thumb?: boolean;
   da: boolean;
 }) {
@@ -83,9 +91,30 @@ const AiLaserPreviewSvg = React.memo(function AiLaserPreviewSvg({
   const w = Math.max(bb.maxX - bb.minX, 1e-6);
   const h = Math.max(bb.maxY - bb.minY, 1e-6);
   const pad = Math.max(w, h) * 0.04;
-  const viewBox = `${bb.minX - pad} ${-(bb.maxY + pad)} ${w + pad * 2} ${h + pad * 2}`;
+  const baseW = w + pad * 2;
+  const baseH = h + pad * 2;
+  const cx0 = (bb.minX + bb.maxX) / 2;
+  const cy0 = (bb.minY + bb.maxY) / 2;
+
+  let viewX = bb.minX - pad;
+  let viewY = -(bb.maxY + pad);
+  let viewW = baseW;
+  let viewH = baseH;
+  if (!thumb && viewport && Number.isFinite(viewport.aspect) && viewport.aspect > 0.05) {
+    const z = Math.max(1, Math.min(50, viewport.zoom));
+    const aspect = viewport.aspect;
+    const fitW = Math.max(baseW, baseH * aspect);
+    const fitH = fitW / aspect;
+    viewW = fitW / z;
+    viewH = fitH / z;
+    const cx = cx0 + viewport.panX * baseW;
+    const cy = cy0 + viewport.panY * baseH;
+    viewX = cx - viewW / 2;
+    viewY = -(cy + viewH / 2);
+  }
+  const viewBox = `${viewX} ${viewY} ${viewW} ${viewH}`;
   const paths = side === 'before' ? result.preview.before : result.preview.after;
-  const dotR = Math.max(w, h) * 0.009;
+  const dotR = !thumb && viewport ? Math.min(viewW, viewH) * 0.011 : Math.max(w, h) * 0.009;
   const label =
     side === 'before'
       ? da
@@ -497,6 +526,18 @@ export function AiToLaserDialog(props: AiToLaserDialogProps): React.ReactElement
       downloadOnly: true,
       directSingleFileDownload: true,
       quietAddSuccess: true,
+      previewZoomPan: true,
+      previewResetKey: fit,
+      getPreviewSize: (item) => {
+        if (!item.result) return null;
+        const r = item.result.res;
+        const bb = (fit === 'cut' ? r.preview.cutBBox : null) ?? r.preview.bbox;
+        if (!bb) return null;
+        const w = Math.max(bb.maxX - bb.minX, 1e-6);
+        const h = Math.max(bb.maxY - bb.minY, 1e-6);
+        const pad = Math.max(w, h) * 0.04;
+        return { width: w + pad * 2, height: h + pad * 2 };
+      },
       configKey,
       outputKey,
       rules: [
@@ -540,8 +581,8 @@ export function AiToLaserDialog(props: AiToLaserDialogProps): React.ReactElement
       onRemoveItems: (ids) => {
         for (const id of ids) parsedCache.current.delete(id);
       },
-      renderPreview: (item, side) =>
-        item.result ? <AiLaserPreviewSvg result={item.result.res} side={side} fit={fit} da={da} /> : null,
+      renderPreview: (item, side, _api, viewport) =>
+        item.result ? <AiLaserPreviewSvg result={item.result.res} side={side} fit={fit} viewport={viewport} da={da} /> : null,
       renderDetails,
       buildOutput: (item) => {
         if (!item.result || item.result.res.allEntities.length === 0) return null;
